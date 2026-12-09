@@ -41,6 +41,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure
 
+open Symbolic.Swarm.TRREF.SpqrSemOf (spqrModelOf)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
@@ -53,11 +55,8 @@ open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPure
 
 /-- Hypothesis bundle for an accepting whisper receive call. -/
 structure PureRcvAcceptCall (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (who : List Participant) (ok : Nat → Bool)
-    (j : Nat) (p : Participant)
-    (records : Participant → Option HwBytes)
-    (sent accepted : List HwBytes) (opkUsed : Bool)
-    (acc mid : List MachineEvent) (rec body : HwBytes)
+    (who : List Participant) (ok : Nat → Bool) (j : Nat) (p : Participant) (records : Participant → Option HwBytes)
+    (sent accepted : List HwBytes) (opkUsed : Bool) (acc mid : List MachineEvent) (rec body : HwBytes)
     (sm : StateAndMessage) : Prop where
   hclean₀    : ∃ g ms, CleanBy interpretation r S who ok g ms acc
   hrel       : PureCRel interpretation r S who ok records sent accepted acc
@@ -76,14 +75,13 @@ structure PureRcvAcceptCall (interpretation : ExternInterpretation) (r : Protoco
   hstate_lt  : sm.state.length < 2 ^ 64
   hwc        : TR.Pure.WireRecCanon sm.state
   hcanon_out : sm.state.length < 2 ^ 32 - 2 ^ 20 → TR.Pure.TRRecordCanon r p sm.state
-  heval      : ∃ (g_rw : RecvWireGhost) (coins : BitVec 256),
-    g_rw.who = (if p = r.alice then 0 else 1) ∧
+  heval      : ∃ (g_rw : RecvWireGhost) (coins : BitVec 256), g_rw.who = (if p = r.alice then 0 else 1) ∧
     g_rw.wireBytes = wireWhisperTag :: body ∧
     TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q rec g_rw.sess ∧
     ((coins = 0#256 ∧ mid = [] ∧
         Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.recvWireMissFact (cryptoOf' interpretation)
           (Proofs.libsignal.SR.interpW interpretation)
-          (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)
+          (spqrModelOf interpretation)
           g_rw) ∨
       (∃ rngBytes : List (BitVec 8), mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧
         coins = Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.purePinCoins (some rngBytes) ∧
@@ -91,9 +89,8 @@ structure PureRcvAcceptCall (interpretation : ExternInterpretation) (r : Protoco
           TR.PureRecvEval.pureDrawsCoins (cryptoOf' interpretation) g_rw.sess.state msg.senderRatchetKey = true))) ∧
     (∀ msg, SignalMessage.tryFrom protoSignalCodec body = .ok msg →
       TR.PureRecvEval.PureDecryptCoinsOk (cryptoOf' interpretation) g_rw.sess.state msg.senderRatchetKey coins) ∧
-    TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
-      (Proofs.libsignal.SR.interpW interpretation)
-      (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)
+    TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
+      (spqrModelOf interpretation)
       g_rw coins = some (sm.state, sm.message)
 
 variable (interpretation : ExternInterpretation)
@@ -102,42 +99,33 @@ variable (interpretation : ExternInterpretation)
 `current.aliceBaseKey`. -/
 theorem rcv_evalRecvWireWithCoinsW_out_recordBytes
     {recBytes rec_out pt_out : HwBytes} {g : RecvWireGhost}
-    {coins : BitVec 256} {rr₀ : RecordRec}
-    (hrec : recBytes = recordBytes rr₀)
+    {coins : BitVec 256} {rr₀ : RecordRec} (hrec : recBytes = recordBytes rr₀)
     (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes g.sess)
-    (hwc : TR.Pure.WireRecCanon rec_out)
-    (hev : TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
+    (hwc : TR.Pure.WireRecCanon rec_out) (hev : TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
       (Proofs.libsignal.SR.interpW interpretation)
-      (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)
+      (spqrModelOf interpretation)
       g coins =
       some (rec_out, pt_out)) :
-    ∃ rr' : RecordRec,
-      rec_out = recordBytes rr' ∧ rr'.current.aliceBaseKey = rr₀.current.aliceBaseKey := by
-  obtain ⟨_body, msg, role, _hw, _hm, _hopen, henc⟩ :=
-    TR.PureRecvEval.pureEvalRecvWireWithCoinsW_some_inv hev
+    ∃ rr' : RecordRec, rec_out = recordBytes rr' ∧ rr'.current.aliceBaseKey = rr₀.current.aliceBaseKey := by
+  obtain ⟨_body, msg, role, _hw, _hm, _hopen, henc⟩ := TR.PureRecvEval.pureEvalRecvWireWithCoinsW_some_inv hev
   have hbytes_out :=
-    recordBytes_storedSession_decryptW_eq_encodeRecord
-      (C := cryptoOf' interpretation)
+    recordBytes_storedSession_decryptW_eq_encodeRecord (C := cryptoOf' interpretation)
       (W := Proofs.libsignal.SR.interpW interpretation)
-      (S := Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)
+      (S := spqrModelOf interpretation)
       hcanon_q hwc henc
-  have hnorm_in : TR.normPending rr₀ =
-      TR.normPending (TR.RecvDecStep.sessionToRecordRecPending g.sess) :=
+  have hnorm_in : TR.normPending rr₀ = TR.normPending (TR.RecvDecStep.sessionToRecordRecPending g.sess) :=
     TR.PureRecvEval.rec_eq_sessionToRecordRec_of_pureCanonical_Q hrec hcanon_q
   have hbk_in : rr₀.current.aliceBaseKey = g.sess.aliceBaseKey :=
     congrArg (fun r : RecordRec => r.current.aliceBaseKey) hnorm_in
   refine ⟨_, hbytes_out.symm, ?_⟩
-  rcases storedSession_decryptW_post_hw
-      (cryptoOf' interpretation)
-      (Proofs.libsignal.SR.interpW interpretation)
-      (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)
+  rcases storedSession_decryptW_post_hw (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
+      (spqrModelOf interpretation)
       TR.PureRecvEval.pureSerializeRole msg
       role.peer role coins g.sess with heq | ⟨_, _, heq, _⟩
   · exact (congrArg (fun s => s.aliceBaseKey) heq).trans hbk_in.symm
   · exact (congrArg (fun s => s.aliceBaseKey) heq).trans hbk_in.symm
 
-theorem rcv_invisible_runMoves {tr : ExecTrace} {ms : List Move}
-    (h : MovesFrom InvisibleNoEffect tr ms) :
+theorem rcv_invisible_runMoves {tr : ExecTrace} {ms : List Move} (h : MovesFrom InvisibleNoEffect tr ms) :
     (runMoves ms tr).2 = [] ∧ visActorsFrom ms tr = [] := by
   induction ms generalizing tr with
   | nil => exact ⟨rfl, rfl⟩
@@ -156,10 +144,8 @@ and `who[(callStarts acc).length]? = some p` imply `DeltaFaithful p (runTraceMov
 theorem rcv_deltaFaithful_of_roleFaithful
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant}
     {g : Ghost} {ms₀ δ : List Move} {acc blk : List MachineEvent} {p : Participant}
-    (hB : XplBlock interpretation r S who g ms₀ δ acc blk)
-    (hshape : RecvBlockShape blk)
-    (hrf : RoleFaithful r who (ms₀ ++ δ))
-    (hwho : who[(callStarts acc).length]? = some p) :
+    (hB : XplBlock interpretation r S who g ms₀ δ acc blk) (hshape : RecvBlockShape blk)
+    (hrf : RoleFaithful r who (ms₀ ++ δ)) (hwho : who[(callStarts acc).length]? = some p) :
     DeltaFaithful p (runTraceMoves r ms₀) δ := by
   obtain ⟨body, hhd⟩ := hshape.head
   have hne : blk ≠ [] := by rintro rfl; simp at hhd
@@ -173,8 +159,7 @@ theorem rcv_deltaFaithful_of_roleFaithful
     rcases hshape.tail e he with h | h <;> rw [h]
     · exact ⟨by rintro ⟨⟩, by rintro ⟨⟩, by rintro ⟨⟩⟩
     · exact ⟨by rintro ⟨⟩, by rintro ⟨⟩, by rintro ⟨⟩⟩
-  obtain ⟨pre, m, post, hδ, hpre, ⟨_, _, hm_rel⟩, hpost⟩ :=
-    xpl_oneMove hB hhead_ok hne htail_ok
+  obtain ⟨pre, m, post, hδ, hpre, ⟨_, _, hm_rel⟩, hpost⟩ := xpl_oneMove hB hhead_ok hne htail_ok
   subst hδ
   obtain ⟨hpre_vis, hpre_act⟩ := rcv_invisible_runMoves hpre
   obtain ⟨_, hpost_act⟩ := rcv_invisible_runMoves hpost
@@ -218,16 +203,14 @@ theorem rcv_deltaFaithful_of_roleFaithful
     rw [htake, hcc, hwho] at hrf_m
     exact Or.inr (Or.inr (congrArg some (Option.some.inj hrf_m).symm))
 
-theorem aliceBaseKey_eq_of_recordBytes_eq {r₁ r₂ : RecordRec}
-    (h : recordBytes r₁ = recordBytes r₂) :
+theorem aliceBaseKey_eq_of_recordBytes_eq {r₁ r₂ : RecordRec} (h : recordBytes r₁ = recordBytes r₂) :
     r₁.current.aliceBaseKey = r₂.current.aliceBaseKey := by
   have hn := Symbolic.Swarm.CREF.TR.recordBytes_injective h
   simpa [Symbolic.Swarm.CREF.TR.normPending, Symbolic.Swarm.CREF.TR.normPendingS] using
     congrArg (fun r : RecordRec => r.current.aliceBaseKey) hn
 
 theorem rcv_bka_of_non_bob {r : ProtocolSetup} {records : Participant → Option HwBytes}
-    {accepted : List HwBytes} {p : Participant} {st' : HwBytes}
-    (hp : p ≠ r.bob)
+    {accepted : List HwBytes} {p : Participant} {st' : HwBytes} (hp : p ≠ r.bob)
     (hbka : BobRecordBaseKeyInAccepted r records accepted) :
     BobRecordBaseKeyInAccepted r (fun q => if q = p then some st' else records q) accepted := by
   intro rr hrr
@@ -237,9 +220,7 @@ theorem rcv_bka_of_non_bob {r : ProtocolSetup} {records : Participant → Option
 
 theorem rcv_bka_of_same_baseKey {r : ProtocolSetup} {records : Participant → Option HwBytes}
     {accepted : List HwBytes} {p : Participant} {rec st' : HwBytes} {rr₀ rr₁ : RecordRec}
-    (hrec : records p = some rec)
-    (hrr₀ : rec = recordBytes rr₀)
-    (hrr₁ : st' = recordBytes rr₁)
+    (hrec : records p = some rec) (hrr₀ : rec = recordBytes rr₀) (hrr₁ : st' = recordBytes rr₁)
     (hbase : rr₁.current.aliceBaseKey = rr₀.current.aliceBaseKey)
     (hbka : BobRecordBaseKeyInAccepted r records accepted) :
     BobRecordBaseKeyInAccepted r (fun q => if q = p then some st' else records q) accepted := by
@@ -260,26 +241,20 @@ theorem rcv_canonPend_of_pureCRel {r : ProtocolSetup} {S : OpaqueSymbolSemantics
     {records : Participant → Option HwBytes} {sent accepted : List HwBytes}
     {acc : List MachineEvent} {p : Participant} {rec : HwBytes}
     (hclean₀ : ∃ g ms, CleanBy interpretation r S who ok g ms acc)
-    (hrel : PureCRel interpretation r S who ok records sent accepted acc)
-    (hrec : records p = some rec)
-    (hss : SingleSession rec)
-    (hlen : rec.length < 2 ^ 32 - 2 ^ 20) :
-    TRRecordCanonPend rec ∧
-      ∃ rr : RecordRec, rec = recordBytes rr ∧ rr.current.sessionVersion = 4#32 := by
+    (hrel : PureCRel interpretation r S who ok records sent accepted acc) (hrec : records p = some rec)
+    (hss : SingleSession rec) (hlen : rec.length < 2 ^ 32 - 2 ^ 20) :
+    TRRecordCanonPend rec ∧ ∃ rr : RecordRec, rec = recordBytes rr ∧ rr.current.sessionVersion = 4#32 := by
   obtain ⟨g₀, ms₀, hc₀⟩ := hclean₀
-  have hcr₀ : PureCRecRel interpretation r S g₀ ms₀ p rec :=
-    pureCRecRelH_single (hrel.recs hc₀ p rec hrec).2.2 hss
+  have hcr₀ : PureCRecRel interpretation r S g₀ ms₀ p rec := pureCRecRelH_single (hrel.recs hc₀ p rec hrec).2.2 hss
   exact rcv_canonPend_of_recRel hcr₀ (hrel.oooAll p rec hrec) hlen
 
 theorem rcv_accMid_filter_head {mid : List MachineEvent} {pt : HwBytes}
     (hmid : mid = [] ∨ ∃ rb : HwBytes, rb.length = 32 ∧ mid = [.rng rb]) :
-    ((mid ++ [MachineEvent.accept pt]).filter fun e => eventKind e != .rng).head? =
-      some (.accept pt) := by
+    ((mid ++ [MachineEvent.accept pt]).filter fun e => eventKind e != .rng).head? = some (.accept pt) := by
   rcases hmid with rfl | ⟨rb, -, rfl⟩ <;> rfl
 
 theorem rcv_callStarts_fail_blk' (body : HwBytes) (ds : List HwBytes) :
-    callStarts (.recv (wireWhisperTag :: body) :: ds.map MachineEvent.rng) =
-      [.recv (wireWhisperTag :: body)] := by
+    callStarts (.recv (wireWhisperTag :: body) :: ds.map MachineEvent.rng) = [.recv (wireWhisperTag :: body)] := by
   have hds : callStarts (ds.map MachineEvent.rng) = [] := by
     induction ds with
     | nil => rfl
@@ -289,17 +264,14 @@ theorem rcv_callStarts_fail_blk' (body : HwBytes) (ds : List HwBytes) :
 
 theorem rcv_cleanBy_reject {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
     {g : Ghost} {ms : List Move} {acc : List MachineEvent} {body : HwBytes} {ds : List HwBytes}
-    (hc : Clean interpretation r S who ok g ms acc)
-    (hok : ok (callStarts acc).length = false) :
+    (hc : Clean interpretation r S who ok g ms acc) (hok : ok (callStarts acc).length = false) :
     Clean interpretation r S who ok g (ms ++ [Move.reject (ds.map List.length)])
       (acc ++ (.recv (wireWhisperTag :: body) :: ds.map MachineEvent.rng)) := by
-  have hcc_ms : callCount (runVis r ms) = (callStarts acc).length :=
-    matchedPrefix_callCount_eq hc.1.1
+  have hcc_ms : callCount (runVis r ms) = (callStarts acc).length := matchedPrefix_callCount_eq hc.1.1
   have hpath_ext : PathFaithful interpretation r S g ms
       (acc ++ (.recv (wireWhisperTag :: body) :: ds.map MachineEvent.rng)) := by
     intro i m promote b p hi hpath hcs hparse
-    have hcs_app :
-        callStarts (acc ++ (.recv (wireWhisperTag :: body) :: ds.map MachineEvent.rng)) =
+    have hcs_app : callStarts (acc ++ (.recv (wireWhisperTag :: body) :: ds.map MachineEvent.rng)) =
           callStarts acc ++ [.recv (wireWhisperTag :: body)] := by
       unfold callStarts
       rw [List.filter_append]
@@ -308,8 +280,7 @@ theorem rcv_cleanBy_reject {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who 
     by_cases hk : callCount (runVis r (ms.take i)) < (callStarts acc).length
     · rw [List.getElem?_append_left hk] at hcs
       exact hc.1.1.2.2.2.1 i m promote b p hi hpath hcs hparse
-    · have hk_lt :
-          callCount (runVis r (ms.take i)) <
+    · have hk_lt : callCount (runVis r (ms.take i)) <
             (callStarts acc ++ [MachineEvent.recv (wireWhisperTag :: body)]).length :=
         (List.getElem?_eq_some_iff.mp hcs).1
       simp only [List.length_append, List.length_singleton] at hk_lt
@@ -319,11 +290,9 @@ theorem rcv_cleanBy_reject {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who 
       subst hcs
       rw [xpl_parsePreKeyWire_whisper] at hparse
       cases hparse
-  refine ⟨⟨Symbolic.Swarm.Leaves.IC12Stage1MP.matchedPrefix_snoc_reject
-    (wireWhisperTag :: body) ds hc.1.1 hpath_ext,
+  refine ⟨⟨Symbolic.Swarm.Leaves.IC12Stage1MP.matchedPrefix_snoc_reject (wireWhisperTag :: body) ds hc.1.1 hpath_ext,
     outcomeFaithful_snoc_reject (ds.map List.length) hc.1.2 (by rwa [hcc_ms])⟩, ?_⟩
-  exact not_readCollision_append_noAccept hc.2
-    (fun e he pt heq => by
+  exact not_readCollision_append_noAccept hc.2 (fun e he pt heq => by
       subst heq
       simp only [List.mem_cons, List.mem_map] at he
       rcases he with h | ⟨_, _, h⟩ <;> cases h)
@@ -334,8 +303,7 @@ theorem rcv_cleanBy_reject {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who 
 
 private theorem rcv_attackerKnows_of_getMessageSentAt {tr : ExecTrace} {idx : Nat} {t : DY.Bytes}
     (hget : tr.getMessageSentAt idx = some t) : t.AttackerKnows tr :=
-  Trace.MessageSentAt_implies_AttackerKnows tr t idx
-    ((Trace.MessageSentAt_eq_getMessageSentAt t idx tr).mpr hget)
+  Trace.MessageSentAt_implies_AttackerKnows tr t idx ((Trace.MessageSentAt_eq_getMessageSentAt t idx tr).mpr hget)
 
 private theorem rcv_invisible_vis_nil :
     ∀ (δ : List Move) (tr : ExecTrace), MovesFrom InvisibleNoEffect tr δ → (runMoves δ tr).2 = []
@@ -357,8 +325,7 @@ theorem rcv_rep_of_clean {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : 
   have hpre_vis : (runMoves pre (runTraceMoves r ms₀)).2 = [] := rcv_invisible_vis_nil pre _ hpre
   have hpost_vis : (runMoves post (m.next (runMoves pre (runTraceMoves r ms₀)).1)).2 = [] :=
     rcv_invisible_vis_nil post _ hpost
-  have hvis_all : runVis r (ms₀ ++ (pre ++ m :: post)) =
-      runVis r ms₀ ++ m.vis (runTraceMoves r (ms₀ ++ pre)) := by
+  have hvis_all : runVis r (ms₀ ++ (pre ++ m :: post)) = runVis r ms₀ ++ m.vis (runTraceMoves r (ms₀ ++ pre)) := by
     rw [runVis_append, b5_runMoves_append_snd, hpre_vis, List.nil_append,
       runMoves_cons_snd, hpost_vis, List.append_nil, TR.runTrace_append]
   have hlen_acc : acc.length = (runVis r ms₀).length := hB.pre.2.2.2.2.2.length_eq
@@ -366,13 +333,11 @@ theorem rcv_rep_of_clean {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : 
       (.recv (wireWhisperTag :: body) :: (mid ++ [.accept sm.message]))
       (m.vis (runTraceMoves r (ms₀ ++ pre))) := by
     have hm := hB.matched
-    rw [b5_runMoves_append_snd, hpre_vis, List.nil_append, runMoves_cons_snd,
-      hpost_vis, List.append_nil] at hm
+    rw [b5_runMoves_append_snd, hpre_vis, List.nil_append, runMoves_cons_snd, hpost_vis, List.append_nil] at hm
     rwa [TR.runTrace_append]
   have hrf_all := hc.matched.2.2.2.2.1
   clear hc hB hpre hpost hpre_vis hpost_vis
-  have hwrap_vis : ∀ stateIdx msgIdx wrapped,
-      (runTraceMoves r (ms₀ ++ pre)).getMessageSentAt msgIdx = some t →
+  have hwrap_vis : ∀ stateIdx msgIdx wrapped, (runTraceMoves r (ms₀ ++ pre)).getMessageSentAt msgIdx = some t →
       m.vis (runTraceMoves r (ms₀ ++ pre)) =
         decVis (runTraceMoves r (ms₀ ++ pre)) (m.next (runTraceMoves r (ms₀ ++ pre))) stateIdx msgIdx wrapped ++
           exposures (runTraceMoves r (ms₀ ++ pre)) (m.next (runTraceMoves r (ms₀ ++ pre))) →
@@ -422,8 +387,7 @@ theorem rcv_not_recvCollision_of_clean {r : ProtocolSetup} {S : OpaqueSymbolSema
     (hmid : mid = [] ∨ ∃ rb : HwBytes, rb.length = 32 ∧ mid = [.rng rb])
     (ht : rcvMoveTerm (runTraceMoves r (ms₀ ++ pre)) m = some t) :
     ¬ RecvCollision interpretation r S g (ms₀ ++ pre) t :=
-  not_recvCollision_of_not_readCollision hc.not_readCollision
-    hB.pre.2.2.2.2.2 (rcv_invisible_vis_nil pre _ hpre)
+  not_recvCollision_of_not_readCollision hc.not_readCollision hB.pre.2.2.2.2.2 (rcv_invisible_vis_nil pre _ hpre)
     (rcv_accMid_filter_head hmid) (Or.inl ⟨rfl, rfl⟩) ht
 
 end Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure

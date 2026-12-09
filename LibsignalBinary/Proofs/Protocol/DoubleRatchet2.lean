@@ -17,6 +17,7 @@ public import LibsignalBinary.Proofs.Runtime.Defs -- proof-setup: allow-public-i
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.PanicHookSpec
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsCrypto -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
@@ -33,7 +34,6 @@ import LibsignalBinary.Proofs.Protocol.RatchetKeys1a
 import LibsignalBinary.Proofs.Protocol.SessionClone0
 import LibsignalBinary.Proofs.Protocol.SessionMutators1
 import LibsignalBinary.Proofs.Protocol.DoubleRatchet2b
-import LibsignalBinary.Proofs.Protocol.DoubleRatchet2d
 import LibsignalBinary.Proofs.Protocol.DoubleRatchet2h2
 import LibsignalBinary.Proofs.ConsumeMessageKey.ModelProofs.AdvanceAndFrame
 
@@ -56,11 +56,11 @@ namespace LibsignalBinary.Proofs.Protocol.DoubleRatchet2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac StackBelow SepProp SepPersistent Entails Reaches regsOwn
+open AtomSep (AbiSpec AbiCallOk Dfrac StackBelow SepProp SepPersistent Entails Reaches regsOwn
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit ptsToUninit_add sepExists_intro sepExists_mono
   pure_sepConj_elim_left pure_sepConj_intro_left emp_sepConj sepConj_emp
   sepConj_mono_left sepConj_mono_right)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost)
 open VerifiedLibraries.MuslRust (memmoveInBufSpec memmoveInBufSpec_frameX16 memmoveInBufSpec_frameX30
@@ -77,8 +77,11 @@ open LibsignalBinary.Proofs.Runtime.Defs (panicWithHookSym optionExpectFailedSym
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.PanicHookSpec (PANIC_HOOK_HEAP_PHYS PANIC_HOOK_HEAP_SLOTS)
 open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolAllocDropCtx
-  ProtocolCoreCtx ProtocolCryptoCtx ProtocolSessionCtx ProtocolRatchetPqxdhCtx
+  ProtocolCoreCtx ProtocolCryptoCtx ProtocolSessionCoreCtx
   ProtocolMergedRoCtx maxLogLevelFilterSym subtleBlackBoxDalekSym)
+open LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (
+  ProtocolFindRecvChainCtx ProtocolConsumeMkCtx
+)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (messageTypeByte PublicKeyAt ChainKeyAt
   OptSenderChainAt VecProtoChainOwn RatchetStateOwn)
 open LibsignalBinary.Proofs.Protocol.DefsSpecsCrypto (EdPointRep ProtocolExtCrypto)
@@ -99,7 +102,6 @@ open LibsignalBinary.Proofs.Protocol.DoubleRatchet2a (ratchetConsumeMessageKeySp
   ratchetConsumeMkSlotsNeed_le_max ratchetConsumeMkStackNeed ConsumeSavedRegs)
 open LibsignalBinary.Proofs.Protocol.DoubleRatchet2b (IsVDecErrBranch
   ratchet_consume_message_key_vdec_err_ok)
-open LibsignalBinary.Proofs.Protocol.DoubleRatchet2d (consume_lt_found_04c)
 open LibsignalBinary.Proofs.Protocol.DoubleRatchet2h (reallocPhysCost_20000_eq reallocSlotsCost_20000_eq
   optionExpectAtSpec optionExpectAt_of_hook StepIterRegs)
 open LibsignalBinary.Proofs.Protocol.DoubleRatchet2i (panicConstAtSpec panicConstAddAt_of_hook
@@ -132,20 +134,6 @@ private theorem ph_phys_le_2mp32 : PANIC_HOOK_HEAP_PHYS ≤ 2 * mallocPhysCost 3
 private theorem ph_slots_le_2ms32 : PANIC_HOOK_HEAP_SLOTS ≤ 2 * mallocSlotsCost 32 := by decide
 private theorem ph_phys_le_11rp : PANIC_HOOK_HEAP_PHYS ≤ 11 * reallocPhysCost 20000 := by decide
 private theorem ph_slots_le_11rs : PANIC_HOOK_HEAP_SLOTS ≤ 11 * reallocSlotsCost 20000 := by decide
-
-private theorem merge_entry_lt_stack (spF : BitVec 64) :
-    (ptsToUninit spF 124 ∗ ptsToUninit (spF + 124#64) 4 ∗ ptsToUninit (spF + 128#64) 16 ∗
-      ptsToUninit (spF + 144#64) 4 ∗ ptsToUninit (spF + 148#64) 4 ∗
-      ptsToUninit (spF + 152#64) 8 ∗ ptsToUninit (spF + 160#64) 224) =
-    ptsToUninit spF 0x180 := by
-  have j1 := ptsToUninit_add (addr := spF + 152#64) (m := 8) (n := 224) (by decide)
-  have j2 := ptsToUninit_add (addr := spF + 148#64) (m := 4) (n := 232) (by decide)
-  have j3 := ptsToUninit_add (addr := spF + 144#64) (m := 4) (n := 236) (by decide)
-  have j4 := ptsToUninit_add (addr := spF + 128#64) (m := 16) (n := 240) (by decide)
-  have j5 := ptsToUninit_add (addr := spF + 124#64) (m := 4) (n := 256) (by decide)
-  have j6 := ptsToUninit_add (addr := spF) (m := 124) (n := 260) (by decide)
-  simp only [BitVec.add_assoc, BitVec.reduceAdd, Nat.reduceAdd] at j1 j2 j3 j4 j5 j6
-  rw [← j1, ← j2, ← j3, ← j4, ← j5, ← j6]
 
 attribute [local irreducible]
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost growCredits
@@ -182,23 +170,7 @@ msgType @ w4, addr @ x5/x6, sret @ x8 : 88 B)` with `abortPre` (`rfl`-identical 
       RatchetStateOwn block rsPtr .full rs' ∗ PublicKeyAt theirEkPtr dqEk theirEk ∗
       ptsToUninit ckPtr 36 ∗ ptsTo addrStrPtr dqAddr addrStr ∗ heap pa sa
 
-@[simp] theorem ratchetConsumeMessageKeyAbortSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (abortPre : SepProp)
-    (sretPtr rsPtr theirEkPtr ckPtr addrStrPtr : BitVec 64) (dqEk dqCk dqAddr : Dfrac)
-    (rs : RatchetState) (theirEk : PublicKey) (ck : ChainKey) (counter : BitVec 32)
-    (msgType : MessageType) (addrStr : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (ratchetConsumeMessageKeyAbortSpec F heap block abortPre sretPtr rsPtr theirEkPtr ckPtr
-      addrStrPtr dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem ratchetConsumeMessageKeyAbortSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (abortPre : SepProp)
-    (sretPtr rsPtr theirEkPtr ckPtr addrStrPtr : BitVec 64) (dqEk dqCk dqAddr : Dfrac)
-    (rs : RatchetState) (theirEk : PublicKey) (ck : ChainKey) (counter : BitVec 32)
-    (msgType : MessageType) (addrStr : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (ratchetConsumeMessageKeyAbortSpec F heap block abortPre sretPtr rsPtr theirEkPtr ckPtr
-      addrStrPtr dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames ratchetConsumeMessageKeyAbortSpec
 
 /-! ## 2. Top-Level `AbiCallOk` Contracts (`P109`) -/
 
@@ -218,7 +190,8 @@ theorem ratchet_consume_message_key_abort_at_atom_ok {onExit : ProcessOutcome �
     (hstack : ratchetConsumeMkStackNeed m panicStack ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
     (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl) (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl) (hfind : ctx ⊢ ProtocolFindRecvChainCtx pl)
+    (hcmk : ctx ⊢ ProtocolConsumeMkCtx pl)
     (hro : ctx ⊢ ProtocolMergedRoCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ m.Ctx) (hlog : ctx ⊢ MaxLogOffCtx pl)
     (hextCrypto : ProtocolExtCrypto onExit pl ctx m.Heap F Rep kyberDecaps)
@@ -254,20 +227,20 @@ theorem ratchet_consume_message_key_abort_at_atom_ok {onExit : ProcessOutcome �
   · have hnp : (RatchetState.consumeMessageKey F theirEk ck counter msgType rs).1 ≠ .error .panic := by
       intro hp
       have ⟨hle, hj, _⟩ := (consumeMessageKey_panic_iff_thm F rs theirEk ck counter msgType).mp hp
-      rcases herr with ⟨_, hlt_j⟩ | ⟨hlt_c, _⟩
+      rcases herr with ⟨_, hlt_j⟩ | hlt_c
       · exact Nat.not_lt.mpr hj hlt_j
       · exact BitVec.not_lt.mpr hle hlt_c
     refine AbiCallOk.def_iff.mpr fun rb cap hsp hle => ?_
     dsimp only [ratchetConsumeMessageKeyAbortSpec]
     simp only [hnp, ↓reduceIte, sepConj_emp]
     refine reaches_pure_4th fun ⟨hx8, hx0, hx1, hx2, hw3, hw4, hx5, hx6,
-      hsret_al, hsret_bnd, haddr63, haddrBnd, hdqCk, _hchains, hmaxJumps, hpn_le, hsln_le⟩ => ?_
+      hsret_al, hsret_bnd, haddr63, haddrBnd, hdqCk, hchains, hmaxJumps, hpn_le, hsln_le⟩ => ?_
     subst hdqCk
     have hv := AbiCallOk.def_iff.mp
       (ratchet_consume_message_key_vdec_err_ok m F sretPtr rsPtr theirEkPtr ckPtr addrStrPtr
         dqEk dqAddr rs theirEk ck counter msgType addrStr physAvail slotsAvail physNeed slotsNeed
-        panicStack stackNeed herr hmaxJumps hphys hslots hstack hpl hcore hsess hrat hro hrt hm hlog
-        hbb hlog_align hlog_bnd) rb cap hsp hle
+        panicStack stackNeed herr hchains hmaxJumps hphys hslots hstack hpl hcore hfind hcmk hro hrt hm hlog
+        hbb hmemmove hlog_align hlog_bnd) rb cap hsp hle
     dsimp only [ratchetConsumeMessageKeySpec] at hv
     refine Reaches.conseq ?_ (fun _ => Entails.rfl) hv
     rw [pure_eq_emp ⟨hx8, hx0, hx1, hx2, hw3, hw4, hx5, hx6, hsret_al, hsret_bnd,
@@ -282,16 +255,16 @@ theorem ratchet_consume_message_key_abort_at_atom_ok {onExit : ProcessOutcome �
       physAvail slotsAvail physNeed slotsNeed (480 + stackRem))
     hstack (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
   have hcode : ctx ⊢ CodeAtomLoaded ratchetConsumeMessageKeyAtom pl :=
-    Entails.trans hrat (by unfold ProtocolRatchetPqxdhCtx; sep_cancel)
+    Entails.trans hcmk (by unfold ProtocolConsumeMkCtx; sep_cancel)
   have hro170 : ctx ⊢ RODataAtomLoaded cst16_off170Atom pl :=
-    Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel)
+    Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel)
   have hmemcpy := fun dq srcBs => memcpy_in_rt (onExit := onExit) dq srcBs hpl hrt
   have hhmac := fun paH saH outPtr keyPtr dataPtr dqK dqD key data =>
     hmac_sha256_atom_ok F (m.Heap paH saH) outPtr keyPtr dataPtr dqK dqD key data
       hcrypto hpl.no_veneers (hextCrypto.sha256_compress_ok paH saH) hmemcpy hmemset
   have hfindIdx := fun bufPtr dqRs rcs =>
     find_receiver_chain_index_atom_ok m.Block bufPtr theirEkPtr dqRs dqEk rcs theirEk
-      hpl hcore hrat hsess hro hlog hbb hlog_align hlog_bnd
+      hpl hcore hfind hro hlog hbb hlog_align hlog_bnd
   have hst_hmac : 5120 ≤ stackRem := Nat.le_max_left _ _
   have hst_r1 : Nat.max (112 + Nat.max m.mallocStackNeed (Nat.max 64 m.reallocStackNeed))
       (Nat.max m.freeStackNeed (240 + panicStack)) ≤ stackRem := Nat.le_max_right _ _
@@ -557,46 +530,8 @@ theorem ratchet_consume_message_key_abort_at_atom_ok {onExit : ProcessOutcome �
         have hz : (BitVec.zeroExtend 64 (counter - ck.index)).toNat = (counter - ck.index).toNat := by bv_omega
         rwa [hz] at hhs_jmp
       exact herr (Or.inl ⟨hle, hmax_lt⟩)
-  · have hlt : counter < ck.index := by
-      simp only [decide_eq_false_iff_not] at hhs_ctr; bv_omega
-    have ⟨ci, ch, targetPos, hci, hch, hfind⟩ :
-        ∃ ci ch targetPos, rs.findReceiverChainIndex theirEk = some ci ∧
-          rs.receiverChains[ci]? = some ch ∧
-          ch.messageKeys.findIdx? (fun mk => mk.counter == counter) = some targetPos := by
-      cases hci : rs.findReceiverChainIndex theirEk with
-      | none => exact absurd (Or.inr ⟨hlt, Or.inl hci⟩) herr
-      | some ci =>
-        have hlt_ci : ci < rs.receiverChains.length := findIdx_lt_length hci
-        obtain ⟨ch, hch⟩ : ∃ ch, rs.receiverChains[ci]? = some ch :=
-          ⟨rs.receiverChains[ci], List.getElem?_eq_getElem hlt_ci⟩
-        cases hpos : ch.messageKeys.findIdx? (fun mk => mk.counter == counter) with
-        | none => exact absurd (Or.inr ⟨hlt, Or.inr ⟨ci, ch, hci, hch, hpos⟩⟩) herr
-        | some targetPos => exact ⟨ci, ch, targetPos, rfl, hch, hpos⟩
-    have hnp : (RatchetState.consumeMessageKey F theirEk ck counter msgType rs).1 ≠ .error .panic :=
-      fun hp => absurd ((consumeMessageKey_panic_iff_thm F rs theirEk ck counter msgType).mp hp).1
-        (BitVec.not_le.mpr hlt)
-    simp only [hnp, ↓reduceIte, sepConj_emp]
-    refine reaches_forget_ptsTo ckPtr 32 (by sep_frame; exact Entails.rfl) hkey32 ?_
-    refine reaches_forget_ptsTo (ckPtr + 32#64) 4 (by sep_frame; exact Entails.rfl) (by simp) ?_
-    refine reaches_merge_uninit ckPtr 32 4 (by decide) (by sep_frame; exact Entails.rfl) ?_
-    refine reaches_forget_ptsTo (spF + 124#64) 4 (by sep_frame; exact Entails.rfl) (by simp) ?_
-    refine reaches_forget_ptsTo (spF + 128#64) 16 (by sep_frame; exact Entails.rfl) (by simp) ?_
-    refine reaches_forget_ptsTo (spF + 148#64) 4 (by sep_frame; exact Entails.rfl) (by simp) ?_
-    sep_rw [Entails.of_eq (merge_entry_lt_stack spF)]
-    sym_bind_regs r04c
-    have hw20_4c : r04c.x20.truncate 32 = counter := by dsimp only [r04c]; simp
-    have hlt_br := consume_lt_found_04c m F rb0 r04c sretPtr rsPtr theirEkPtr dqEk
-      rs theirEk ck counter msgType ci targetPos physAvail slotsAvail stackRem ch
-      (ptsToUninit ckPtr 36 ∗ ptsTo addrStrPtr dqAddr addrStr)
-      hpl hrat hrt hm (fun bufPtr rcs => hfindIdx bufPtr .full rcs) hmemmove
-      hsp_bound hsp_al (by omega) hst_free hsret_al hsret_bnd hlt hchains hci hch hfind
-      rfl rfl rfl rfl rfl hw20_4c (simdCsEq_refl rb0)
-    refine Reaches.mono_pre (by sep_frame) (Reaches.mono_post ?_ hlt_br)
-    intro _; refine sepConj_mono_right _ (sepExists_mono fun _ =>
-      sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
-    refine Entails.trans ?_ (sepExists_intro _ physAvail)
-    refine Entails.trans ?_ (sepExists_intro _ slotsAvail)
-    rw [pure_eq_emp ⟨Nat.sub_le _ _, Nat.sub_le _ _⟩, emp_sepConj]; sep_frame
+  · exfalso
+    exact herr (Or.inr (by simp only [decide_eq_false_iff_not] at hhs_ctr; bv_omega))
 
 /-- Atom-level `0-sorry` contract for `RatchetState::consume_message_key` (`P109`) with `abortPre`. -/
 theorem ratchet_consume_message_key_abort_atom_ok {onExit : ProcessOutcome → Prop}
@@ -612,7 +547,8 @@ theorem ratchet_consume_message_key_abort_atom_ok {onExit : ProcessOutcome → P
     (hstack : ratchetConsumeMkStackNeed m panicStack ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
     (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl) (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl) (hfind : ctx ⊢ ProtocolFindRecvChainCtx pl)
+    (hcmk : ctx ⊢ ProtocolConsumeMkCtx pl)
     (hro : ctx ⊢ ProtocolMergedRoCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hlog : ctx ⊢ MaxLogOffCtx pl) (hextCrypto : ProtocolExtCrypto onExit pl ctx m.Heap F Rep kyberDecaps)
     (hbb : AbiCallOk onExit (pl.symAddr subtleBlackBoxDalekSym) ctx subtleBlackBoxU8Spec)
@@ -628,7 +564,7 @@ theorem ratchet_consume_message_key_abort_atom_ok {onExit : ProcessOutcome → P
         physAvail slotsAvail physNeed slotsNeed stackNeed) :=
   ratchet_consume_message_key_abort_at_atom_ok m F abortPre sretPtr rsPtr theirEkPtr ckPtr addrStrPtr
     dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr physAvail slotsAvail physNeed slotsNeed
-    panicStack stackNeed hphys hslots hstack hpl halloc hcore hcrypto hsess hrat hro hrt hm hlog
+    panicStack stackNeed hphys hslots hstack hpl halloc hcore hcrypto hsess hfind hcmk hro hrt hm hlog
     hextCrypto hbb hmemset hmemmove
     (fun hp _ _ => optionExpectAt_of_hook m.Heap panicStack _ 47 _ _ _ abortPre hpl hrt (hpanic hp))
     (fun hp paP saP _ _ => optionExpectAt_of_hook m.Heap panicStack _ 52 _ paP saP abortPre hpl hrt (hpanic hp))
@@ -648,7 +584,8 @@ theorem ratchet_consume_message_key_abort_sym_ok {onExit : ProcessOutcome → Pr
     (hstack : ratchetConsumeMkStackNeed m panicStack ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
     (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl) (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl) (hfind : ctx ⊢ ProtocolFindRecvChainCtx pl)
+    (hcmk : ctx ⊢ ProtocolConsumeMkCtx pl)
     (hro : ctx ⊢ ProtocolMergedRoCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hlog : ctx ⊢ MaxLogOffCtx pl) (hextCrypto : ProtocolExtCrypto onExit pl ctx m.Heap F Rep kyberDecaps)
     (hbb : AbiCallOk onExit (pl.symAddr subtleBlackBoxDalekSym) ctx subtleBlackBoxU8Spec)
@@ -665,7 +602,7 @@ theorem ratchet_consume_message_key_abort_sym_ok {onExit : ProcessOutcome → Pr
   unfold ratchetConsumeMessageKeySym; rw [hpl.sym_05]
   exact ratchet_consume_message_key_abort_atom_ok m F abortPre sretPtr rsPtr theirEkPtr ckPtr
     addrStrPtr dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr physAvail slotsAvail physNeed
-    slotsNeed panicStack stackNeed hphys hslots hstack hpl halloc hcore hcrypto hsess hrat hro hrt
+    slotsNeed panicStack stackNeed hphys hslots hstack hpl halloc hcore hcrypto hsess hfind hcmk hro hrt
     hm hlog hextCrypto hbb hmemset hmemmove hpanic hlog_align hlog_bnd
 
 /-! ## 3. Corollaries for `DoubleRatchet2a.ratchetConsumeMessageKeySpec` (`abortPre := emp`) -/
@@ -685,7 +622,8 @@ theorem ratchet_consume_message_key_atom_ok {onExit : ProcessOutcome → Prop} {
     (hstack : ratchetConsumeMkStackNeed m panicStack ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
     (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl) (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl) (hfind : ctx ⊢ ProtocolFindRecvChainCtx pl)
+    (hcmk : ctx ⊢ ProtocolConsumeMkCtx pl)
     (hro : ctx ⊢ ProtocolMergedRoCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hlog : ctx ⊢ MaxLogOffCtx pl) (hextCrypto : ProtocolExtCrypto onExit pl ctx m.Heap F Rep kyberDecaps)
     (hbb : AbiCallOk onExit (pl.symAddr subtleBlackBoxDalekSym) ctx subtleBlackBoxU8Spec)
@@ -706,7 +644,7 @@ theorem ratchet_consume_message_key_atom_ok {onExit : ProcessOutcome → Prop} {
     (Nat.le_refl _) (fun _ => ?_) (fun _ _ => Entails.rfl)
     (ratchet_consume_message_key_abort_atom_ok m F emp sretPtr rsPtr theirEkPtr ckPtr addrStrPtr
       dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr physAvail slotsAvail physNeed slotsNeed
-      panicStack stackNeed hphys hslots hstack hpl halloc hcore hcrypto hsess hrat hro hrt hm hlog
+      panicStack stackNeed hphys hslots hstack hpl halloc hcore hcrypto hsess hfind hcmk hro hrt hm hlog
       hextCrypto hbb hmemset hmemmove hpanic hlog_align hlog_bnd)
   dsimp only [ratchetConsumeMessageKeySpec, ratchetConsumeMessageKeyAbortSpec]
   simp only [ite_self, sepConj_emp]
@@ -729,7 +667,8 @@ theorem ratchet_consume_message_key_sym_ok {onExit : ProcessOutcome → Prop} {p
     (hstack : ratchetConsumeMkStackNeed m panicStack ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
     (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl) (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl) (hfind : ctx ⊢ ProtocolFindRecvChainCtx pl)
+    (hcmk : ctx ⊢ ProtocolConsumeMkCtx pl)
     (hro : ctx ⊢ ProtocolMergedRoCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hlog : ctx ⊢ MaxLogOffCtx pl) (hextCrypto : ProtocolExtCrypto onExit pl ctx m.Heap F Rep kyberDecaps)
     (hbb : AbiCallOk onExit (pl.symAddr subtleBlackBoxDalekSym) ctx subtleBlackBoxU8Spec)
@@ -746,7 +685,7 @@ theorem ratchet_consume_message_key_sym_ok {onExit : ProcessOutcome → Prop} {p
   unfold ratchetConsumeMessageKeySym; rw [hpl.sym_05]
   exact ratchet_consume_message_key_atom_ok m F sretPtr rsPtr theirEkPtr ckPtr addrStrPtr dqEk dqCk
     dqAddr rs theirEk ck counter msgType addrStr physAvail slotsAvail physNeed slotsNeed panicStack
-    stackNeed hdqCk hchains hmaxJumps hphys hslots hstack hpl halloc hcore hcrypto hsess hrat hro
+    stackNeed hdqCk hchains hmaxJumps hphys hslots hstack hpl halloc hcore hcrypto hsess hfind hcmk hro
     hrt hm hlog hextCrypto hbb hmemset hmemmove hpanic hlog_align hlog_bnd
 
 /-- Zero-`hpanic` symbol-level corollary whenever `consumeMessageKey` does not hit `.error .panic`. -/
@@ -765,7 +704,8 @@ theorem ratchet_consume_message_key_valid_sym_ok {onExit : ProcessOutcome → Pr
     (hstack : ratchetConsumeMkStackNeed m 0 ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
     (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl) (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl) (hfind : ctx ⊢ ProtocolFindRecvChainCtx pl)
+    (hcmk : ctx ⊢ ProtocolConsumeMkCtx pl)
     (hro : ctx ⊢ ProtocolMergedRoCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hlog : ctx ⊢ MaxLogOffCtx pl) (hextCrypto : ProtocolExtCrypto onExit pl ctx m.Heap F Rep kyberDecaps)
     (hbb : AbiCallOk onExit (pl.symAddr subtleBlackBoxDalekSym) ctx subtleBlackBoxU8Spec)
@@ -779,7 +719,7 @@ theorem ratchet_consume_message_key_valid_sym_ok {onExit : ProcessOutcome → Pr
         physAvail slotsAvail physNeed slotsNeed stackNeed) :=
   ratchet_consume_message_key_sym_ok m F sretPtr rsPtr theirEkPtr ckPtr addrStrPtr dqEk dqCk dqAddr
     rs theirEk ck counter msgType addrStr physAvail slotsAvail physNeed slotsNeed 0 stackNeed
-    hdqCk hchains hmaxJumps hphys hslots hstack hpl halloc hcore hcrypto hsess hrat hro hrt hm hlog
+    hdqCk hchains hmaxJumps hphys hslots hstack hpl halloc hcore hcrypto hsess hfind hcmk hro hrt hm hlog
     hextCrypto hbb hmemset hmemmove (fun hp => absurd hp hvalid) hlog_align hlog_bnd
 
 end LibsignalBinary.Proofs.Protocol.DoubleRatchet2

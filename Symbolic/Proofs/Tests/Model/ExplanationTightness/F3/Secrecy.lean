@@ -85,6 +85,8 @@ open DY.Libsignal.TripleRatchet (kdfCk TRState TREvent)
 open Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon (mkTestTracePredicates)
 open DY.Libsignal.PQXDH (PQXDHEvent PQXDHState pqxdhKdf pqxdhIkm agree)
 
+open Symbolic.Swarm.COMPOSED.CompTrace (at?_append_of_lt)
+
 /-- Every random value except Bob's identity secret (5) and Alice's base key (22). -/
 abbrev SecL (t : Nat) : Prop := t ≠ 22 ∧ t ≠ 5
 
@@ -105,8 +107,7 @@ theorem NetPub.nil : NetPub Trace.nil := fun _ h => by
   rw [DY.Trace.BaseAttackerKnows_eq_1] at h
   exact False.elim h
 
-theorem NetPub.net {tr : ExecTrace} {m : Bytes} (h : NetPub tr) (hm : Pub SecL m) :
-    NetPub (tr.append (NetE m)) := by
+theorem NetPub.net {tr : ExecTrace} {m : Bytes} (h : NetPub tr) (hm : Pub SecL m) : NetPub (tr.append (NetE m)) := by
   intro y hy
   rcases (baseAttackerKnows_append_net tr m y).1 hy with rfl | hy
   · exact hm
@@ -118,8 +119,7 @@ theorem NetPub.rand {tr : ExecTrace} {n : Nat} (h : NetPub tr) : NetPub (tr.appe
 theorem NetPub.trEv {tr : ExecTrace} {e : TREvent} (h : NetPub tr) : NetPub (tr.append (EvT e)) :=
   fun y hy => h y ((baseAttackerKnows_append_trEv tr e y).1 hy)
 
-theorem NetPub.pqEv {tr : ExecTrace} {e : PQXDHEvent} (h : NetPub tr) :
-    NetPub (tr.append (EvP e)) :=
+theorem NetPub.pqEv {tr : ExecTrace} {e : PQXDHEvent} (h : NetPub tr) : NetPub (tr.append (EvP e)) :=
   fun y hy => h y ((baseAttackerKnows_append_ev tr e y).1 hy)
 
 theorem NetPub.cEv {tr : ExecTrace} {e : ComposedEvent} (h : NetPub tr) : NetPub (tr.append (EvC e)) :=
@@ -141,13 +141,11 @@ theorem NetPub.registerIdentityTr {tr : ExecTrace} {p : Participant} (h : NetPub
 
 theorem NetPub.genSignedPrekeyTr {tr : ExecTrace} {b : Participant} {ik : Bytes} (h : NetPub tr) :
     NetPub (genSignedPrekeyTr tr b ik) :=
-  NetPub.net (NetPub.net (NetPub.stP (NetPub.pqEv (NetPub.rand (NetPub.rand h)))) (.dhPub _))
-    (.sig _ _ _)
+  NetPub.net (NetPub.net (NetPub.stP (NetPub.pqEv (NetPub.rand (NetPub.rand h)))) (.dhPub _)) (.sig _ _ _)
 
 theorem NetPub.genPQPrekeyTr {tr : ExecTrace} {b : Participant} {ik : Bytes} (h : NetPub tr) :
     NetPub (genPQPrekeyTr tr b ik) :=
-  NetPub.net (NetPub.net (NetPub.stP (NetPub.pqEv (NetPub.rand (NetPub.rand h)))) (.kemPub _))
-    (.sig _ _ _)
+  NetPub.net (NetPub.net (NetPub.stP (NetPub.pqEv (NetPub.rand (NetPub.rand h)))) (.kemPub _)) (.sig _ _ _)
 
 theorem pub_aliceOut_ct (tr : ExecTrace) (ikA ikBPk spkPk pqPk : Bytes) (opk : Option Bytes) :
     Pub SecL (aliceOutOpt tr ikA ikBPk spkPk pqPk opk).ct :=
@@ -176,8 +174,7 @@ theorem t1_eq : t1 = registerIdentityTr Trace.nil "alice" :=
     rfl)).2
 
 theorem t2_eq : t2 = registerIdentityTr t1 "bob" := by
-  have hat_none : ∀ {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) {i : Nat}
-      (hi : i = tr.length)
+  have hat_none : ∀ {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) {i : Nat} (hi : i = tr.length)
       (_ : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
         Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by rfl),
       ((tr.append e).at? i : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by
@@ -186,8 +183,7 @@ theorem t2_eq : t2 = registerIdentityTr t1 "bob" := by
     have hlt : tr.length < (tr.append e).length := by
       simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     simp only [DY.Trace.at?, hlt, ↓reduceDIte]
-    simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2,
-      ↓reduceDIte]
+    simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, ↓reduceDIte]
     exact hproj
   let ik0 := rnd (Trace.nil : ExecTrace).length 32
   let p1 := (Trace.nil : ExecTrace).append (RndE 32)
@@ -197,56 +193,42 @@ theorem t2_eq : t2 = registerIdentityTr t1 "bob" := by
   let p5 := p4.append (StP "alice" { kind := .identity, sk := ik0 })
   have hp5 : t1 = p5 := t1_eq
   have h0 : (p5.at? 0 : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by
-    rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt p4 _
-        (by simp [p4, p3, p2, p1, DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1]),
-      Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt p3 _
-        (by simp [p3, p2, p1, DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1]),
-      Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt p2 _
-        (by simp [p2, p1, DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1]),
-      Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt p1 _
-        (by simp [p1, DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1])]
+    rw [at?_append_of_lt p4 _
+        (by simp [p4, p3, p2, p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1]),
+      at?_append_of_lt p3 _
+        (by simp [p3, p2, p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1]),
+      at?_append_of_lt p2 _
+        (by simp [p2, p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1]),
+      at?_append_of_lt p1 _
+        (by simp [p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])]
     exact hat_none Trace.nil (RndE 32) (by simp [DY.Trace.length_eq_1])
   have h1 : (p5.at? 1 : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) =
       some (EvP (.IdentityRegistered "alice" (dhPk ik0) (DY.Signature.vk ik0) true)) := by
-    rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt p4 _
-        (by simp [p4, p3, p2, p1, DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1]),
-      Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt p3 _
-        (by simp [p3, p2, p1, DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1]),
-      Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt p2 _
-        (by simp [p2, p1, DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1])]
+    rw [at?_append_of_lt p4 _
+        (by simp [p4, p3, p2, p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1]),
+      at?_append_of_lt p3 _
+        (by simp [p3, p2, p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1]),
+      at?_append_of_lt p2 _
+        (by simp [p2, p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])]
     have hp1_len : p1.length = 1 := by
-      simp [p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2,
-        DY.Trace.length_eq_1]
+      simp [p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1]
     exact hp1_len ▸ DY.Trace.at?_append p1
       (EvP (.IdentityRegistered "alice" (dhPk ik0) (DY.Signature.vk ik0) true))
   have h2 : (p5.at? 2 : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by
-    rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt p4 _
-        (by simp [p4, p3, p2, p1, DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1]),
-      Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt p3 _
-        (by simp [p3, p2, p1, DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1])]
+    rw [at?_append_of_lt p4 _
+        (by simp [p4, p3, p2, p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1]),
+      at?_append_of_lt p3 _
+        (by simp [p3, p2, p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])]
     exact hat_none p2 (NetE (dhPk ik0))
-      (by simp [p2, p1, DY.Trace.append_eq_1,
-        DY.Trace.length_eq_2, DY.Trace.length_eq_1])
+      (by simp [p2, p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
   have h3 : (p5.at? 3 : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by
-    rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt p4 _
-        (by simp [p4, p3, p2, p1, DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1])]
+    rw [at?_append_of_lt p4 _
+        (by simp [p4, p3, p2, p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])]
     exact hat_none p3 (NetE (DY.Signature.vk ik0))
-      (by simp [p3, p2, p1, DY.Trace.append_eq_1,
-        DY.Trace.length_eq_2, DY.Trace.length_eq_1])
+      (by simp [p3, p2, p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
   have h4 : (p5.at? 4 : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none :=
     hat_none p4 (StP "alice" { kind := .identity, sk := ik0 })
-      (by simp [p4, p3, p2, p1, DY.Trace.append_eq_1,
-        DY.Trace.length_eq_2, DY.Trace.length_eq_1])
+      (by simp [p4, p3, p2, p1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
   have hunregB : (!DY.Libsignal.PQXDH.isRegisteredB t1 "bob") = true := by
     have hne : (("alice" : Participant) == "bob") = false := beq_false_of_ne (by decide)
     unfold DY.Libsignal.PQXDH.isRegisteredB; rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
@@ -265,8 +247,7 @@ theorem t3_eq : t3 = genSignedPrekeyTr t2 "bob" ikB := by
       (EvP (.IdentityRegistered "bob" (dhPk ikB) (DY.Signature.vk ikB) true))).append
       (NetE (dhPk ikB))).append (NetE (DY.Signature.vk ikB)))
     have hq_len : q.length = 9 := by
-      simp [q, DY.Trace.append_eq_1, DY.Trace.length_eq_2,
-        t1_length]
+      simp [q, DY.Trace.append_eq_1, DY.Trace.length_eq_2, t1_length]
     exact hq_len ▸ DY.Trace.at?_append q (StP "bob" { kind := .identity, sk := ikB })
   exact (Runs.genSignedPrekey (tr := t2) (b := "bob") (idH := 9) (ik := ikB) hik2).2
 
@@ -280,8 +261,7 @@ theorem t4_eq : t4 = genPQPrekeyTr t3 "bob" ikB := by
       (EvP (.IdentityRegistered "bob" (dhPk ikB) (DY.Signature.vk ikB) true))).append
       (NetE (dhPk ikB))).append (NetE (DY.Signature.vk ikB)))
     have hq_len : q.length = 9 := by
-      simp [q, DY.Trace.append_eq_1, DY.Trace.length_eq_2,
-        t1_length]
+      simp [q, DY.Trace.append_eq_1, DY.Trace.length_eq_2, t1_length]
     exact hq_len ▸ DY.Trace.at?_append q (StP "bob" { kind := .identity, sk := ikB })
   have hle23 : t2 ≤ t3 := ((DY.Libsignal.PQXDH.genSignedPrekey "bob" 9).run t2).2.property
   exact (Runs.genPQPrekey (tr := t3) (b := "bob") (idH := 9) (ik := ikB)
@@ -331,11 +311,9 @@ theorem not_pub_rk : ¬ Pub SecL keys1.rk := by
     rfl
   rw [hkeys]
   exact Pub.not_pqxdhKdf_rk (ikm := pqxdhIkm (agree (dhPk spkB) ikA) (agree (dhPk ikB) (rnd 22 32))
-    (agree (dhPk spkB) (rnd 22 32)) none (kemEncap (kemPk pqskB) (rnd 23 32)).2)
-    (Pub.not_pqxdhIkm not_pub_dh2)
+    (agree (dhPk spkB) (rnd 22 32)) none (kemEncap (kemPk pqskB) (rnd 23 32)).2) (Pub.not_pqxdhIkm not_pub_dh2)
 
-theorem not_pub_cks : ¬ Pub SecL stA0.cks :=
-  Pub.not_createChain_snd (rk := keys1.rk) (dhPk spkB) dhsA not_pub_rk
+theorem not_pub_cks : ¬ Pub SecL stA0.cks := Pub.not_createChain_snd (rk := keys1.rk) (dhPk spkB) dhsA not_pub_rk
 
 theorem not_pub_mkA : ¬ Pub SecL mkA := Pub.not_kdfCk_snd not_pub_cks
 

@@ -47,7 +47,7 @@ namespace LibsignalBinary.Proofs.Spqr.ChainFromVn
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn
   sepExists_intro sepExists_elim sepExists_sepConj_left
@@ -55,8 +55,8 @@ open Carbon (
   pure_sepConj_elim_left pure_sepConj_intro_left
   ptsTo_append ptsTo_nil
 )
-open Carbon.Pure (readSlice)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.Pure (readSlice)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (
   rustNoAllocShimSym rustNoAllocShimSpec rustAllocSym rdlAllocSpec
@@ -219,7 +219,7 @@ theorem vnOwn_split_some (block : BitVec 64 → Nat → SepProp)
     else emp
   have h1c : vnPtr + 0x18#64 + 4#64 = vnPtr + 0x1c#64 := addr_add_nat_add vnPtr 24 4
   have h20 : vnPtr + 0x18#64 + 8#64 = vnPtr + 0x20#64 := addr_add_nat_add vnPtr 24 8
-  rw [Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_assoc]
   apply pure_sepConj_elim_left; rintro ⟨hvec_bnd, hlen_le, hcap_lt, hbuf_ne, hbuf_bnd⟩
   unfold OptChainParamsPBOwn; rw [hp, h1c, h20]; dsimp only
   have hopt_bnd : (vnPtr + 0x18#64).toNat + 12 ≤ 2 ^ 64 := add_ofNat_bound (n1 := 24) (n2 := 12) (by omega)
@@ -232,7 +232,7 @@ theorem vnOwn_split_some (block : BitVec 64 → Nat → SepProp)
     by_cases hc0 : cap = 0
     · subst hc0
       rw [List.eq_nil_of_length_eq_zero (l := vn.authKey) (by omega), ptsTo_nil]
-      simp only [eq_self, ite_true, Carbon.sepConj_emp]
+      simp only [eq_self, ite_true, AtomSep.sepConj_emp]
     · simp only [hc0, ite_false]
   let Hvn : SepProp :=
     ptsToU64 vnPtr dq (BitVec.ofNat 64 cap) ∗
@@ -335,7 +335,7 @@ theorem detach_chainOwn_88 (block : BitVec 64 → Nat → SepProp)
          ptsToUninit (bufPtr + BitVec.ofNat 64 (wrapLen * 112)) ((head - wrapLen) * 112) ∗
          block bufPtr (cap * 112)
        else emp)
-  rw [Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_assoc]
   apply pure_sepConj_elim_left
   rintro ⟨_, hln_le, hcap112, hhd0, hhd_lt, hbuf_ne, hbuf_al, hbuf_bnd⟩
   have hcap63 : cap < 2 ^ 63 := by omega
@@ -359,7 +359,7 @@ theorem detach_chainOwn_88 (block : BitVec 64 → Nat → SepProp)
     (Entails.trans (sepConj_mono_left (ptsToU64 srcPtr .full (BitVec.ofNat 64 cap) ∗ Rvd) happ80) ?_)
   rw [sepExists_sepConj_left]; apply sepExists_elim; intro bs80
   rw [sepExists_sepConj_left]; apply sepExists_elim; intro H80
-  rw [Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_assoc]
   apply pure_sepConj_elim_left; rintro ⟨hbs80, hrec80⟩
   apply Entails.trans _ (sepExists_intro _ cap)
   apply Entails.trans _ (sepExists_intro _ bs80)
@@ -427,22 +427,6 @@ theorem detach_chainOwn_88 (block : BitVec 64 → Nat → SepProp)
       (chainFromVersionNegotiation (spqrHkdfWith F) vn) ∗
     VersionNegotiationPBOwn block vnPtr dqVn vn ∗
     heap (physAvail - chainFromVnPhysCost vn) (slotsAvail - chainFromVnSlotsCost vn)
-
-theorem chainFromVnSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (dqVn : Dfrac) (vnPtr sretPtr : BitVec 64) (vn : VersionNegotiationPB)
-    (physAvail slotsAvail hkdfStackNeed allocStackNeed reallocStackNeed : Nat) :
-    (chainFromVnSpec F heap block dqVn vnPtr sretPtr vn
-      physAvail slotsAvail hkdfStackNeed allocStackNeed reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem chainFromVnSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (dqVn : Dfrac) (vnPtr sretPtr : BitVec 64) (vn : VersionNegotiationPB)
-    (physAvail slotsAvail hkdfStackNeed allocStackNeed reallocStackNeed : Nat) :
-    (chainFromVnSpec F heap block dqVn vnPtr sretPtr vn
-      physAvail slotsAvail hkdfStackNeed allocStackNeed reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 section ChainFromVnProof
 attribute [local irreducible] spqrHkdfWith
@@ -538,7 +522,7 @@ theorem chain_from_vn_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       sym_steps to 0x44
       rw [hvn_res, hcp, hcs]
       refine Reaches.mono_post (fun pc' =>
-        sepConj_mono_right _ (Carbon.sepExists_mono fun rb' =>
+        sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' =>
           sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
             (sepConj_mono_right _ (sepConj_mono_left _ hrec_vn)))))) ?_
       have hnew := chain_new_atom_ok F m dqVn rb0.x8 bufPtr vn.authKey dir p

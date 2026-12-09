@@ -20,7 +20,7 @@ unfolded by the promoted concrete `(t, ε) → (t', ε')` statements in
 `LibsignalCli/ConcreteProfiles.lean` (see `Computational/docs/TRUSTED_BASE.md` for the exact
 trusted-vs-checked partition). Its
 import closure contains only `Complexity/{Machine,AdversaryClass,InSec,TwoClause}`,
-`MainSecurity/*`, and Mathlib/VCVio — nothing from `Reductions/ReductionDsl/` or `Proofs/`.
+`MainSecurity/*`, and Mathlib/VCVio — nothing from `Proofs/ReductionDsl/` or `Proofs/`.
 
 Packages the concrete-security `(t, ε) → (t', ε')` contract and its explicit contrapositive
 refutation theorem:
@@ -94,27 +94,18 @@ def Holds (c : HardnessClaim.{u}) : Prop :=
 def Broken (c : HardnessClaim.{u}) : Prop :=
   ∃ A : c.Adv, c.admissible A ∧ c.eps < c.advantage A
 
-/-- `c.Holds` iff every admissible adversary has advantage at most `c.eps`. -/
-theorem holds_iff_forall_le (c : HardnessClaim.{u}) :
-    c.Holds ↔ ∀ A : c.Adv, c.admissible A → c.advantage A ≤ c.eps :=
-  inSecOf_le_iff
-
 /-- `c.Holds` iff no admissible adversary strictly beats `c.eps`. -/
 theorem holds_iff_not_broken (c : HardnessClaim.{u}) :
     c.Holds ↔ ¬ c.Broken :=
   inSecOf_le_iff_no_attack
 
-/-- Exact contrapositive duality: a concrete hardness claim fails iff an admissible attack breaks
-it. -/
-theorem not_holds_iff_broken (c : HardnessClaim.{u}) :
-    ¬ c.Holds ↔ c.Broken := by
-  rw [holds_iff_not_broken, not_not]
-
+/-- Universe lifting preserves `HardnessClaim.Holds`. -/
 theorem ulift_holds_iff.{v', u'} (c : HardnessClaim.{u'}) :
     (c.ulift.{v'}).Holds ↔ c.Holds := by
   unfold Holds ulift
   rw [inSecOf_ulift]
 
+/-- Universe lifting preserves `HardnessClaim.Broken`. -/
 theorem ulift_broken_iff.{v', u'} (c : HardnessClaim.{u'}) :
     (c.ulift.{v'}).Broken ↔ c.Broken := by
   constructor
@@ -143,29 +134,6 @@ noncomputable def weightedInSecSum : List WeightedTerm.{u} → ℝ≥0∞
 noncomputable def weightedEpsSum : List WeightedTerm.{u} → ℝ≥0∞
   | [] => 0
   | t :: ts => t.coeff * t.claim.eps + weightedEpsSum ts
-
-@[simp] theorem weightedInSecSum_nil : weightedInSecSum ([] : List WeightedTerm.{u}) = 0 := rfl
-
-@[simp] theorem weightedInSecSum_cons (t : WeightedTerm.{u}) (ts : List WeightedTerm.{u}) :
-    weightedInSecSum (t :: ts) =
-      t.coeff * inSecOf t.claim.admissible t.claim.advantage + weightedInSecSum ts := rfl
-
-@[simp] theorem weightedEpsSum_nil : weightedEpsSum ([] : List WeightedTerm.{u}) = 0 := rfl
-
-@[simp] theorem weightedEpsSum_cons (t : WeightedTerm.{u}) (ts : List WeightedTerm.{u}) :
-    weightedEpsSum (t :: ts) = t.coeff * t.claim.eps + weightedEpsSum ts := rfl
-
-theorem weightedInSecSum_append (ts₁ ts₂ : List WeightedTerm.{u}) :
-    weightedInSecSum (ts₁ ++ ts₂) = weightedInSecSum ts₁ + weightedInSecSum ts₂ := by
-  induction ts₁ with
-  | nil => simp
-  | cons t ts ih => simp [ih, add_assoc]
-
-theorem weightedEpsSum_append (ts₁ ts₂ : List WeightedTerm.{u}) :
-    weightedEpsSum (ts₁ ++ ts₂) = weightedEpsSum ts₁ + weightedEpsSum ts₂ := by
-  induction ts₁ with
-  | nil => simp
-  | cons t ts ih => simp [ih, add_assoc]
 
 /-- Monotonicity of `weightedInSecSum` when every active (`coeff ≠ 0`) hardness claim holds. -/
 theorem weightedInSecSum_le_weightedEpsSum_of_active {terms : List WeightedTerm.{u}}
@@ -234,142 +202,5 @@ theorem attack_breaks_some_claim
     ∃ t ∈ terms, t.claim.Broken := by
   rcases attack_breaks_some_active_claim hRed hBudget hAttack with ⟨t, ht, _, hBreak⟩
   exact ⟨t, ht, hBreak⟩
-
-/-! ## 4. Two-clause concrete-security and contrapositive companions -/
-
-/-- **Clause 1 (standard model) concrete-security instantiation** of `TwoClauseSecurity`:
-bounds `adv ≤ epsTarget` from the protocol-level real-HKDF handshake claim `keyIndClaim` and
-the common (session) assumption list `commonTermsList`, with zero random-oracle hypothesis. -/
-theorem concrete_twoClause_standardModel
-    {adv commonTerms realKeyIndTerm roPrimTerm stat epsTarget : ℝ≥0∞}
-    {roSound : ℝ≥0∞ → Prop} {wireBits : ℕ}
-    {keyIndClaim : HardnessClaim.{u}} {commonTermsList : List WeightedTerm.{v}}
-    (hTC : TwoClauseSecurity adv commonTerms realKeyIndTerm roPrimTerm roSound wireBits)
-    (hKeyInd : realKeyIndTerm ≤ inSecOf keyIndClaim.admissible keyIndClaim.advantage)
-    (hCommon : commonTerms ≤ weightedInSecSum commonTermsList + stat)
-    (hKeyIndHolds : keyIndClaim.Holds)
-    (hCommonHolds : ∀ t ∈ commonTermsList, t.claim.Holds)
-    (hBudget : 2 * keyIndClaim.eps + (weightedEpsSum commonTermsList + stat) ≤ epsTarget) :
-    adv ≤ epsTarget := by
-  have h1 : 2 * realKeyIndTerm ≤ 2 * keyIndClaim.eps :=
-    mul_le_mul_right (hKeyInd.trans hKeyIndHolds) 2
-  have h2 : commonTerms ≤ weightedEpsSum commonTermsList + stat :=
-    hCommon.trans (add_le_add_left (weightedInSecSum_le_weightedEpsSum hCommonHolds) stat)
-  exact hTC.standardModel.trans ((add_le_add h1 h2).trans hBudget)
-
-/-- **Clause 1 (standard model) contrapositive refutation:**
-any attack strictly beating `epsTarget` under Clause 1 breaks either the real-HKDF handshake
-claim `keyIndClaim` or at least one assumption in `commonTermsList` (no ROM caveat). -/
-theorem attack_breaks_standardModel_or_term
-    {adv commonTerms realKeyIndTerm roPrimTerm stat epsTarget : ℝ≥0∞}
-    {roSound : ℝ≥0∞ → Prop} {wireBits : ℕ}
-    {keyIndClaim : HardnessClaim.{u}} {commonTermsList : List WeightedTerm.{v}}
-    (hTC : TwoClauseSecurity adv commonTerms realKeyIndTerm roPrimTerm roSound wireBits)
-    (hKeyInd : realKeyIndTerm ≤ inSecOf keyIndClaim.admissible keyIndClaim.advantage)
-    (hCommon : commonTerms ≤ weightedInSecSum commonTermsList + stat)
-    (hBudget : 2 * keyIndClaim.eps + (weightedEpsSum commonTermsList + stat) ≤ epsTarget)
-    (hAttack : epsTarget < adv) :
-    keyIndClaim.Broken ∨ ∃ t ∈ commonTermsList, t.claim.Broken := by
-  by_contra hNoBreak
-  have hKeyIndHolds : keyIndClaim.Holds := by
-    rw [HardnessClaim.holds_iff_not_broken]
-    intro hB
-    exact hNoBreak (Or.inl hB)
-  have hCommonHolds : ∀ t ∈ commonTermsList, t.claim.Holds := by
-    intro t ht
-    rw [HardnessClaim.holds_iff_not_broken]
-    intro hB
-    exact hNoBreak (Or.inr ⟨t, ht, hB⟩)
-  exact not_lt_of_ge
-    (concrete_twoClause_standardModel hTC hKeyInd hCommon hKeyIndHolds hCommonHolds hBudget)
-    hAttack
-
-/-- **Clause 2 (shared lazy RO, `DEV-CLI16`) concrete-security instantiation** of
-`TwoClauseSecurity`: given `wireBits ≤ ramWireMax`, a shared-RO soundness witness `roSound ε_ro`,
-and concrete hardness for both `roPrimTermsList` (PQXDH primitives) and `commonTermsList`
-(Session primitives), concludes `adv ≤ epsTarget`. -/
-theorem concrete_twoClause_underSharedRo
-    {adv commonTerms realKeyIndTerm roPrimTerm roStat commonStat ε_ro epsTarget : ℝ≥0∞}
-    {roSound : ℝ≥0∞ → Prop} {wireBits : ℕ}
-    {roPrimTermsList : List WeightedTerm.{u}} {commonTermsList : List WeightedTerm.{v}}
-    (hTC : TwoClauseSecurity adv commonTerms realKeyIndTerm roPrimTerm roSound wireBits)
-    (hWire : wireBits ≤ ramWireMax)
-    (hRoSound : roSound ε_ro)
-    (hRoPrim : roPrimTerm ≤ weightedInSecSum roPrimTermsList + roStat)
-    (hCommon : commonTerms ≤ weightedInSecSum commonTermsList + commonStat)
-    (hRoPrimHolds : ∀ t ∈ roPrimTermsList, t.claim.Holds)
-    (hCommonHolds : ∀ t ∈ commonTermsList, t.claim.Holds)
-    (hBudget :
-      2 * (weightedEpsSum roPrimTermsList + roStat + ε_ro) +
-        (weightedEpsSum commonTermsList + commonStat) ≤ epsTarget) :
-    adv ≤ epsTarget := by
-  have hRo : roPrimTerm ≤ weightedEpsSum roPrimTermsList + roStat :=
-    hRoPrim.trans (add_le_add_left (weightedInSecSum_le_weightedEpsSum hRoPrimHolds) roStat)
-  have h1 : 2 * (roPrimTerm + ε_ro) ≤ 2 * (weightedEpsSum roPrimTermsList + roStat + ε_ro) :=
-    mul_le_mul_right (add_le_add_left hRo ε_ro) 2
-  have h2 : commonTerms ≤ weightedEpsSum commonTermsList + commonStat :=
-    hCommon.trans (add_le_add_left (weightedInSecSum_le_weightedEpsSum hCommonHolds) commonStat)
-  exact (hTC.underSharedRo hWire ε_ro hRoSound).trans ((add_le_add h1 h2).trans hBudget)
-
-/-- **Clause 2 (shared lazy RO, `DEV-CLI16`) contrapositive refutation:**
-any attack strictly beating `epsTarget` at `wireBits ≤ ramWireMax` refutes either:
-1. the shared-RO soundness assumption `roSound ε_ro` (`DEV-CLI16`), or
-2. a concrete handshake primitive assumption in `roPrimTermsList`, or
-3. a concrete session/common primitive assumption in `commonTermsList`. -/
-theorem attack_breaks_sharedRo_or_term
-    {adv commonTerms realKeyIndTerm roPrimTerm roStat commonStat ε_ro epsTarget : ℝ≥0∞}
-    {roSound : ℝ≥0∞ → Prop} {wireBits : ℕ}
-    {roPrimTermsList : List WeightedTerm.{u}} {commonTermsList : List WeightedTerm.{v}}
-    (hTC : TwoClauseSecurity adv commonTerms realKeyIndTerm roPrimTerm roSound wireBits)
-    (hWire : wireBits ≤ ramWireMax)
-    (hRoPrim : roPrimTerm ≤ weightedInSecSum roPrimTermsList + roStat)
-    (hCommon : commonTerms ≤ weightedInSecSum commonTermsList + commonStat)
-    (hBudget :
-      2 * (weightedEpsSum roPrimTermsList + roStat + ε_ro) +
-        (weightedEpsSum commonTermsList + commonStat) ≤ epsTarget)
-    (hAttack : epsTarget < adv) :
-    ¬ roSound ε_ro ∨
-      (∃ t ∈ roPrimTermsList, t.claim.Broken) ∨
-      (∃ t ∈ commonTermsList, t.claim.Broken) := by
-  by_contra hNoBreak
-  have hRoSound : roSound ε_ro := by
-    by_contra hNotRo
-    exact hNoBreak (Or.inl hNotRo)
-  have hRoPrimHolds : ∀ t ∈ roPrimTermsList, t.claim.Holds := by
-    intro t ht
-    rw [HardnessClaim.holds_iff_not_broken]
-    intro hB
-    exact hNoBreak (Or.inr (Or.inl ⟨t, ht, hB⟩))
-  have hCommonHolds : ∀ t ∈ commonTermsList, t.claim.Holds := by
-    intro t ht
-    rw [HardnessClaim.holds_iff_not_broken]
-    intro hB
-    exact hNoBreak (Or.inr (Or.inr ⟨t, ht, hB⟩))
-  exact not_lt_of_ge
-    (concrete_twoClause_underSharedRo hTC hWire hRoSound hRoPrim hCommon
-      hRoPrimHolds hCommonHolds hBudget)
-    hAttack
-
-/-- Specialization of `attack_breaks_sharedRo_or_term` when `roSound ε_ro` holds (e.g., idealized
-ROM at `ε_ro = 0`), directly blaming a concrete primitive claim in `roPrimTermsList` or
-`commonTermsList`. -/
-theorem attack_breaks_prim_or_common_of_roSound
-    {adv commonTerms realKeyIndTerm roPrimTerm roStat commonStat ε_ro epsTarget : ℝ≥0∞}
-    {roSound : ℝ≥0∞ → Prop} {wireBits : ℕ}
-    {roPrimTermsList : List WeightedTerm.{u}} {commonTermsList : List WeightedTerm.{v}}
-    (hTC : TwoClauseSecurity adv commonTerms realKeyIndTerm roPrimTerm roSound wireBits)
-    (hWire : wireBits ≤ ramWireMax)
-    (hRoSound : roSound ε_ro)
-    (hRoPrim : roPrimTerm ≤ weightedInSecSum roPrimTermsList + roStat)
-    (hCommon : commonTerms ≤ weightedInSecSum commonTermsList + commonStat)
-    (hBudget :
-      2 * (weightedEpsSum roPrimTermsList + roStat + ε_ro) +
-        (weightedEpsSum commonTermsList + commonStat) ≤ epsTarget)
-    (hAttack : epsTarget < adv) :
-    (∃ t ∈ roPrimTermsList, t.claim.Broken) ∨ (∃ t ∈ commonTermsList, t.claim.Broken) := by
-  rcases attack_breaks_sharedRo_or_term hTC hWire hRoPrim hCommon hBudget hAttack with
-    hNotRo | hRest
-  · exact (hNotRo hRoSound).elim
-  · exact hRest
 
 end MainSecurity.Complexity

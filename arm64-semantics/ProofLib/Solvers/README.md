@@ -12,7 +12,7 @@
 
 Reach for **`list_solve`** whenever your goal is a pure `List α` or byte-buffer obligation involving any combination of:
 
-- **Slice / concatenation algebra**: `[]`, `::`, `++`, `List.take`, `List.drop`, `List.extract`, `List.replicate`, `List.map`, `Carbon.Pure.readSlice`, `Carbon.Pure.writeSlice`, `List.set`
+- **Slice / concatenation algebra**: `[]`, `::`, `++`, `List.take`, `List.drop`, `List.extract`, `List.replicate`, `List.map`, `AtomSep.Pure.readSlice`, `AtomSep.Pure.writeSlice`, `List.set`
 - **Adjacent segment coalescing & splitting**: e.g. `bs.take n ++ (bs.drop n).take m = bs.take (n + m)`, `(bs.drop off).take (rem + 1) = bs[off] :: (bs.drop (off + 1)).take rem`, `xs.extract a b ++ xs.extract b c = xs.extract a c`, `k ++ replicate n 0 ++ replicate (64 - (k ++ replicate n 0).length) 0 = k ++ replicate (64 - k.length) 0`
 - **Prefix-loop invariants** with explicit unfolding: `list_solve [mapPrefix]`, `list_solve [copyPrefix]`, `list_solve [fillPrefix]`, or `list_solve [myDef1, myDef2]`
 - **Little-endian byte-list roundtrips & splits**: `Arm64.leBytes{16,32,64,128} (Arm64.word*OfBytesLE bs off)`, `Arm64.leBytes128 (hi ++ lo)`, and slicing `leBytes128` into `leBytes64 ++ leBytes64`

@@ -141,7 +141,6 @@ open Symbolic.BugInjection
 
 set_option maxRecDepth 200000 in
 /-- Satisfiability of `CliSetupMatches` on `setup`. -/
-theorem nonvacuous : ∃ iw r, CliSetupMatches setup iw r :=
-  cliSetupMatches_satisfiable setup (by decide +kernel)
+theorem nonvacuous : ∃ iw r, CliSetupMatches setup iw r := cliSetupMatches_satisfiable setup (by decide +kernel)
 
 end Symbolic.Proofs.Tests.Refinement.Cli.Cheval26.Fixture

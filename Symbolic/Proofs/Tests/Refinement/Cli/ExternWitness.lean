@@ -95,12 +95,19 @@ open CryptoVerification.SignalSession (Inputs Outcome PublicBundle CliHooks file
   baseKeysFile fileOfEntry SameFiles filesFold dirsFold NoFiles initFsState_entries)
 open Symbolic.Proofs.Swarm.WIT.Pure
 
+open CryptoGames.CBC (AesKey)
+open CryptoGames.LibsignalSession (aesCbcDecrypt aesCbcEncrypt)
+open CryptoVerification.LibsignalProtoCodec (encodeVarintAux)
+open CryptoVerification.SignalSession.Address (text)
+open DY.Libsignal.Composed.Refinement.Cli (textBytes)
+open DY.Libsignal.Refinement (torsionShift)
+open Symbolic.Swarm.CREF (b1_setupRandomsAt_eq)
+
 /-! ## AES-256-CBC over the Identity Block Cipher -/
 
 section AesCbcIdentity
 
-@[expose] def idBlock : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block :=
-  fun _ b => b
+@[expose] def idBlock : AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block := fun _ b => b
 
 private theorem cbcEncrypt_eq (f : ByteSpecs.Block → ByteSpecs.Block) :
     ∀ (iv : ByteSpecs.Block) {n : Nat} (P : List.Vector ByteSpecs.Block n),
@@ -110,45 +117,38 @@ private theorem cbcEncrypt_eq (f : ByteSpecs.Block → ByteSpecs.Block) :
     simp only [CryptoGames.CBC.cbcEncrypt, ByteSpecs.cbcEncrypt]
     rw [cbcEncrypt_eq f (f (P.head ^^^ iv)) P.tail]
 
-private theorem cbcDecryptBlocks_eq (g : ByteSpecs.Block → ByteSpecs.Block)
-    (iv : ByteSpecs.Block) :
-    ∀ (cs : List ByteSpecs.Block),
-      CryptoGames.CBC.cbcDecryptBlocks g iv cs = ByteSpecs.cbcDecryptBlocks g iv cs
+private theorem cbcDecryptBlocks_eq (g : ByteSpecs.Block → ByteSpecs.Block) (iv : ByteSpecs.Block) :
+    ∀ (cs : List ByteSpecs.Block), CryptoGames.CBC.cbcDecryptBlocks g iv cs = ByteSpecs.cbcDecryptBlocks g iv cs
   | [] => rfl
   | c :: cs => by
     simp only [CryptoGames.CBC.cbcDecryptBlocks, ByteSpecs.cbcDecryptBlocks]
     rw [cbcDecryptBlocks_eq g c cs]
 
-private theorem aesCbcEncrypt_eq_byteSpecs
-    (E : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
-    (k : CryptoGames.CBC.AesKey) (iv : CryptoGames.CBC.Block) (p : List (BitVec 8)) :
-    CryptoGames.LibsignalSession.aesCbcEncrypt E k iv p =
-      (ByteSpecs.cbcEncrypt (E k) iv
+theorem aesCbcEncrypt_eq_byteSpecs (E : AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
+    (k : AesKey) (iv : CryptoGames.CBC.Block) (p : List (BitVec 8)) :
+    aesCbcEncrypt E k iv p = (ByteSpecs.cbcEncrypt (E k) iv
         (ByteSpecs.pkcs7Blocks (⟨p, rfl⟩ : ByteSpecs.Plain p.length))).toList.flatMap
         ByteSpecs.blockToBytesLE := by
   let vp : List.Vector (BitVec 8) p.length := ⟨p, rfl⟩
   change (CryptoGames.CBC.cbcEncrypt (E k) iv (CryptoGames.CBC.pkcs7Blocks vp)).toList.flatMap
       CryptoGames.CBC.blockToBytesLE =
-    (ByteSpecs.cbcEncrypt (E k) iv (ByteSpecs.pkcs7Blocks vp)).toList.flatMap
-      ByteSpecs.blockToBytesLE
+    (ByteSpecs.cbcEncrypt (E k) iv (ByteSpecs.pkcs7Blocks vp)).toList.flatMap ByteSpecs.blockToBytesLE
   have hpk : CryptoGames.CBC.pkcs7Blocks vp = ByteSpecs.pkcs7Blocks vp := rfl
   have hbl : CryptoGames.CBC.blockToBytesLE = ByteSpecs.blockToBytesLE := rfl
   rw [hbl]
   exact congrArg (fun v => v.toList.flatMap ByteSpecs.blockToBytesLE)
     (hpk ▸ cbcEncrypt_eq (E k) iv (ByteSpecs.pkcs7Blocks vp))
 
-private theorem aesCbcDecrypt_eq_byteSpecs
-    (D : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
-    (k : CryptoGames.CBC.AesKey) (iv : CryptoGames.CBC.Block) (c : List (BitVec 8)) :
-    CryptoGames.LibsignalSession.aesCbcDecrypt D k iv c = ByteSpecs.cbcDecRaw D k iv c := by
-  unfold CryptoGames.LibsignalSession.aesCbcDecrypt CryptoGames.CBC.cbcDecRaw ByteSpecs.cbcDecRaw
+theorem aesCbcDecrypt_eq_byteSpecs (D : AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
+    (k : AesKey) (iv : CryptoGames.CBC.Block) (c : List (BitVec 8)) :
+    aesCbcDecrypt D k iv c = ByteSpecs.cbcDecRaw D k iv c := by
+  unfold aesCbcDecrypt CryptoGames.CBC.cbcDecRaw ByteSpecs.cbcDecRaw
   have hch : CryptoGames.CBC.chunks16 c = ByteSpecs.chunks16 c := rfl
   have hbl : CryptoGames.CBC.blockToBytesLE = ByteSpecs.blockToBytesLE := rfl
   have hunp : CryptoGames.CBC.pkcs7Unpad = ByteSpecs.pkcs7Unpad := rfl
   rw [hch, cbcDecryptBlocks_eq, hbl, hunp]
 
-private theorem eq_replicate_of_all_beq :
-    ∀ (l : List (BitVec 8)) (x : BitVec 8),
+private theorem eq_replicate_of_all_beq : ∀ (l : List (BitVec 8)) (x : BitVec 8),
       l.all (· == x) = true → l = List.replicate l.length x
   | [], _, _ => rfl
   | y :: ys, x, h => by
@@ -158,28 +158,26 @@ private theorem eq_replicate_of_all_beq :
     exact ih
 
 private theorem length_cbcDecryptBlocks (g : ByteSpecs.Block → ByteSpecs.Block) :
-    ∀ (iv : ByteSpecs.Block) (cs : List ByteSpecs.Block),
-      (ByteSpecs.cbcDecryptBlocks g iv cs).length = cs.length
+    ∀ (iv : ByteSpecs.Block) (cs : List ByteSpecs.Block), (ByteSpecs.cbcDecryptBlocks g iv cs).length = cs.length
   | _, [] => rfl
   | iv, c :: cs => by simp [ByteSpecs.cbcDecryptBlocks, length_cbcDecryptBlocks g c cs]
 
-private theorem length_flatMap_blockToBytesLE :
-    ∀ (cs : List ByteSpecs.Block),
+private theorem length_flatMap_blockToBytesLE : ∀ (cs : List ByteSpecs.Block),
       (cs.flatMap ByteSpecs.blockToBytesLE).length = 16 * cs.length
   | [] => rfl
   | c :: cs => by
     have h16 : (ByteSpecs.blockToBytesLE c).length = 16 := by simp [ByteSpecs.blockToBytesLE]
-    simp only [List.flatMap_cons, List.length_append, h16, length_flatMap_blockToBytesLE cs,
-      List.length_cons]
+    simp only [List.flatMap_cons, List.length_append, h16, length_flatMap_blockToBytesLE cs, List.length_cons]
     omega
 
-private def cbcEncryptList (iv : ByteSpecs.Block) : List ByteSpecs.Block → List ByteSpecs.Block
+private def cbcEncryptListF (f : ByteSpecs.Block → ByteSpecs.Block) (iv : ByteSpecs.Block) :
+    List ByteSpecs.Block → List ByteSpecs.Block
   | [] => []
-  | b :: bs => (b ^^^ iv) :: cbcEncryptList (b ^^^ iv) bs
+  | b :: bs => f (b ^^^ iv) :: cbcEncryptListF f (f (b ^^^ iv)) bs
 
-private theorem toList_cbcEncrypt_id :
+private theorem toList_cbcEncrypt_f (f : ByteSpecs.Block → ByteSpecs.Block) :
     ∀ (iv : ByteSpecs.Block) {n : Nat} (P : List.Vector ByteSpecs.Block n),
-      (ByteSpecs.cbcEncrypt (fun x => x) iv P).toList = cbcEncryptList iv P.toList
+      (ByteSpecs.cbcEncrypt f iv P).toList = cbcEncryptListF f iv P.toList
   | _, 0, P => by
     cases P with
     | mk l hl =>
@@ -188,28 +186,25 @@ private theorem toList_cbcEncrypt_id :
       | cons _ _ => cases hl
   | iv, _ + 1, P => by
     simp only [ByteSpecs.cbcEncrypt, List.Vector.toList_cons]
-    rw [toList_cbcEncrypt_id (P.head ^^^ iv) P.tail]
+    rw [toList_cbcEncrypt_f f (f (P.head ^^^ iv)) P.tail]
     cases P with
     | mk l hl =>
       cases l with
       | nil => cases hl
       | cons b bs => rfl
 
-private theorem cbcEncryptList_cbcDecryptBlocks_id :
+private theorem cbcEncryptListF_cbcDecryptBlocks (f : ByteSpecs.Block → ByteSpecs.Block) (hf : ∀ x, f (f x) = x) :
     ∀ (iv : ByteSpecs.Block) (cs : List ByteSpecs.Block),
-      cbcEncryptList iv (ByteSpecs.cbcDecryptBlocks (fun x => x) iv cs) = cs
+      cbcEncryptListF f iv (ByteSpecs.cbcDecryptBlocks f iv cs) = cs
   | _, [] => rfl
   | iv, c :: cs => by
-    have hxor : (c ^^^ iv) ^^^ iv = c := by
-      rw [BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
-    simp only [ByteSpecs.cbcDecryptBlocks, cbcEncryptList, hxor,
-      cbcEncryptList_cbcDecryptBlocks_id c cs]
+    have hxor : f ((f c ^^^ iv) ^^^ iv) = c := by
+      rw [BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero, hf]
+    simp only [ByteSpecs.cbcDecryptBlocks, cbcEncryptListF, hxor, cbcEncryptListF_cbcDecryptBlocks f hf c cs]
 
-private theorem flatMap_ofFn_chunks16 (m : Nat) :
-    ∀ (bs : List (BitVec 8)), bs.length = 16 * m →
+private theorem flatMap_ofFn_chunks16 (m : Nat) : ∀ (bs : List (BitVec 8)), bs.length = 16 * m →
       (List.ofFn fun i : Fin m =>
-        ByteSpecs.bytesToBlock ((bs.drop (16 * i.val)).take 16)).flatMap
-          ByteSpecs.blockToBytesLE = bs := by
+        ByteSpecs.bytesToBlock ((bs.drop (16 * i.val)).take 16)).flatMap ByteSpecs.blockToBytesLE = bs := by
   induction m with
   | zero =>
     intro bs h
@@ -239,8 +234,7 @@ private theorem chunks16_pkcs7Bytes (p : List (BitVec 8)) :
       (ByteSpecs.pkcs7Blocks (⟨p, rfl⟩ : ByteSpecs.Plain p.length)).toList := by
   unfold ByteSpecs.chunks16 ByteSpecs.pkcs7Blocks
   rw [List.Vector.toList_ofFn]
-  have hlen :
-      (ByteSpecs.pkcs7Bytes (⟨p, rfl⟩ : ByteSpecs.Plain p.length)).length / 16 =
+  have hlen : (ByteSpecs.pkcs7Bytes (⟨p, rfl⟩ : ByteSpecs.Plain p.length)).length / 16 =
         ByteSpecs.nBlocks p.length := by
     simp only [ByteSpecs.pkcs7Bytes, List.length_append, List.Vector.toList_mk,
       List.length_replicate, ByteSpecs.padLen, ByteSpecs.nBlocks]
@@ -249,10 +243,10 @@ private theorem chunks16_pkcs7Bytes (p : List (BitVec 8)) :
   · simp [hlen]
   · simp
 
-private theorem aesCbcEncrypt_of_decrypt_id (c p : List (BitVec 8))
-    (k : CryptoGames.CBC.AesKey) (iv : CryptoGames.CBC.Block)
-    (hdec : CryptoGames.LibsignalSession.aesCbcDecrypt idBlock k iv c = some p) :
-    CryptoGames.LibsignalSession.aesCbcEncrypt idBlock k iv p = c := by
+theorem aesCbcEncrypt_of_decrypt_involutive (B : AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
+    (hinv : ∀ k b, B k (B k b) = b) (c p : List (BitVec 8)) (k : AesKey) (iv : CryptoGames.CBC.Block)
+    (hdec : aesCbcDecrypt B k iv c = some p) :
+    aesCbcEncrypt B k iv p = c := by
   rw [aesCbcDecrypt_eq_byteSpecs] at hdec
   rw [aesCbcEncrypt_eq_byteSpecs]
   unfold ByteSpecs.cbcDecRaw at hdec
@@ -261,17 +255,13 @@ private theorem aesCbcEncrypt_of_decrypt_id (c p : List (BitVec 8))
   · rename_i hct
     push Not at hct
     obtain ⟨hcne, hmod⟩ := hct
-    have hpos : 0 < c.length := List.length_pos_iff.mpr hcne
     let m := c.length / 16
-    have hm1 : 1 ≤ m := by dsimp [m]; omega
-    have hclen : c.length = 16 * m := by dsimp [m]; omega
-    set P := ByteSpecs.cbcDecryptBlocks (idBlock k) iv (ByteSpecs.chunks16 c)
+    set P := ByteSpecs.cbcDecryptBlocks (B k) iv (ByteSpecs.chunks16 c)
     set bs := P.flatMap ByteSpecs.blockToBytesLE
     have hPlen : P.length = m := by
       simp [P, length_cbcDecryptBlocks, ByteSpecs.chunks16, m]
     have hbslen : bs.length = 16 * m := by
-      rw [show bs = P.flatMap ByteSpecs.blockToBytesLE from rfl,
-        length_flatMap_blockToBytesLE, hPlen]
+      rw [show bs = P.flatMap ByteSpecs.blockToBytesLE from rfl, length_flatMap_blockToBytesLE, hPlen]
     unfold ByteSpecs.pkcs7Unpad at hdec
     cases hlast : bs.getLast? with
     | none => simp [hlast] at hdec
@@ -287,8 +277,7 @@ private theorem aesCbcEncrypt_of_decrypt_id (c p : List (BitVec 8))
           injection hdec with hp
           have hdrop_len : (bs.drop (bs.length - last.toNat)).length = last.toNat := by
             rw [List.length_drop]; omega
-          have hdrop : bs.drop (bs.length - last.toNat) =
-              List.replicate last.toNat last := by
+          have hdrop : bs.drop (bs.length - last.toNat) = List.replicate last.toNat last := by
             have := eq_replicate_of_all_beq _ _ hall
             rwa [hdrop_len] at this
           have hplen : p.length = 16 * m - last.toNat := by
@@ -307,16 +296,25 @@ private theorem aesCbcEncrypt_of_decrypt_id (c p : List (BitVec 8))
           have hP_eq : P = (ByteSpecs.pkcs7Blocks (⟨p, rfl⟩ : ByteSpecs.Plain p.length)).toList := by
             have hch := congrArg ByteSpecs.chunks16 hbs_eq
             simpa [bs, ByteSpecs.chunks16_flatMap, chunks16_pkcs7Bytes] using hch
-          have henc : (ByteSpecs.cbcEncrypt (idBlock k) iv
+          have henc : (ByteSpecs.cbcEncrypt (B k) iv
               (ByteSpecs.pkcs7Blocks (⟨p, rfl⟩ : ByteSpecs.Plain p.length))).toList =
               ByteSpecs.chunks16 c := by
-            change (ByteSpecs.cbcEncrypt (fun x => x) iv
-              (ByteSpecs.pkcs7Blocks (⟨p, rfl⟩ : ByteSpecs.Plain p.length))).toList =
-              ByteSpecs.chunks16 c
-            rw [toList_cbcEncrypt_id, ← hP_eq]
-            exact cbcEncryptList_cbcDecryptBlocks_id iv (ByteSpecs.chunks16 c)
+            rw [toList_cbcEncrypt_f (B k), ← hP_eq]
+            exact cbcEncryptListF_cbcDecryptBlocks (B k) (hinv k) iv (ByteSpecs.chunks16 c)
           rw [henc, flatMap_chunks16 c hmod]
         · cases hdec
+
+theorem le_length_aesCbcEncrypt (E : AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
+    (k : AesKey) (iv : CryptoGames.CBC.Block) (p : List (BitVec 8)) :
+    16 ≤ (aesCbcEncrypt E k iv p).length := by
+  rw [aesCbcEncrypt_eq_byteSpecs, length_flatMap_blockToBytesLE, List.Vector.toList_length]
+  simp only [ByteSpecs.nBlocks]
+  omega
+
+private theorem aesCbcEncrypt_of_decrypt_id (c p : List (BitVec 8)) (k : AesKey) (iv : CryptoGames.CBC.Block)
+    (hdec : aesCbcDecrypt idBlock k iv c = some p) :
+    aesCbcEncrypt idBlock k iv p = c :=
+  aesCbcEncrypt_of_decrypt_involutive idBlock (fun _ _ => rfl) c p k iv hdec
 
 end AesCbcIdentity
 
@@ -326,19 +324,16 @@ end AesCbcIdentity
   if s = aesCbcEncryptSymbol then
     match args with
     | [p, k, iv] =>
-      some (CryptoGames.LibsignalSession.aesCbcEncrypt idBlock
-        (CryptoGames.HKDF.bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) p)
+      some (aesCbcEncrypt idBlock (CryptoGames.HKDF.bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) p)
     | _ => none
   else if s = aesCbcDecryptSymbol then
     match args with
     | [c, k, iv] =>
-      CryptoGames.LibsignalSession.aesCbcDecrypt idBlock
-        (CryptoGames.HKDF.bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) c
+      aesCbcDecrypt idBlock (CryptoGames.HKDF.bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) c
     | _ => none
   else witnessInterpretation s args
 
-private theorem cliWitnessInterp_other {s : String}
-    (he : s ≠ aesCbcEncryptSymbol) (hd : s ≠ aesCbcDecryptSymbol) :
+private theorem cliWitnessInterp_other {s : String} (he : s ≠ aesCbcEncryptSymbol) (hd : s ≠ aesCbcDecryptSymbol) :
     cliWitnessInterp s = witnessInterpretation s := by
   funext args; simp [cliWitnessInterp, he, hd]
 
@@ -352,12 +347,8 @@ private theorem cliWitnessInterp_of_witnessLength {s : String} {n : Nat}
 
 theorem cliWitnessInterp_total : ExternInterpretationTotalOnUsedSymbols cliWitnessInterp := by
   have rl : ∀ {s n}, witnessLength s = some n → ∀ args, ReturnsLength cliWitnessInterp s args n :=
-    fun hw args => ⟨List.replicate _ 0#8, cliWitnessInterp_of_witnessLength hw args,
-      List.length_replicate⟩
-  exact
-    ⟨fun _ _ _ _ => rl (by decide) _,
-     fun _ _ _ _ => rl (by decide) _,
-     fun _ _ _ _ => rl (by decide) _,
+    fun hw args => ⟨List.replicate _ 0#8, cliWitnessInterp_of_witnessLength hw args, List.length_replicate⟩
+  exact ⟨fun _ _ _ _ => rl (by decide) _, fun _ _ _ _ => rl (by decide) _, fun _ _ _ _ => rl (by decide) _,
      fun _ _ => rl (by decide) _,
      fun _ _ _ => rl (by decide) _,
      fun _ _ _ _ => rl (by decide) _,
@@ -372,9 +363,8 @@ theorem cliWitnessInterp_cryptoEquationsHold : ExternCryptoLawsHold cliWitnessIn
     cliWitnessInterp_other (by decide) (by decide)
   have ht : cliWitnessInterp x25519TorsionSymbol = witnessInterpretation x25519TorsionSymbol :=
     cliWitnessInterp_other (by decide) (by decide)
-  have hts : ∀ p t, DY.Libsignal.Refinement.torsionShift cliWitnessInterp p t =
-      DY.Libsignal.Refinement.torsionShift witnessInterpretation p t := fun p t => by
-    unfold DY.Libsignal.Refinement.torsionShift; rw [ht]
+  have hts : ∀ p t, torsionShift cliWitnessInterp p t = torsionShift witnessInterpretation p t := fun p t => by
+    unfold torsionShift; rw [ht]
   have hwEq := witnessInterpretation_cryptoEquationsHold
   refine
     { x25519_agreement_commutes := fun a b => by
@@ -412,21 +402,17 @@ theorem cliWitnessInterp_contracts : ExternContractsHoldCli cliWitnessInterp := 
     exact witnessInterpretation_pubCanonical s
   · intro s t k _ hu hne _
     apply hne
-    have hts : DY.Libsignal.Refinement.torsionShift cliWitnessInterp
-        ((cliWitnessInterp x25519PublicKeySymbol [s]).getD []) t =
+    have hts : torsionShift cliWitnessInterp ((cliWitnessInterp x25519PublicKeySymbol [s]).getD []) t =
         (cliWitnessInterp x25519PublicKeySymbol [s]).getD [] := by
-      unfold DY.Libsignal.Refinement.torsionShift
-      rw [cliWitnessInterp_other (by decide) (by decide),
-        witnessInterpretation_of_none (by decide)]
+      unfold torsionShift
+      rw [cliWitnessInterp_other (by decide) (by decide), witnessInterpretation_of_none (by decide)]
       split <;> rfl
     rwa [hts] at hu
 
 @[expose] def cliWitnessMlKem : CryptoVerification.LibsignalSpqrV1.MlKem where
   keyPair _ := List.Vector.replicate 2400 0#8
   encaps1 _ _ :=
-    some (List.Vector.replicate 960 0#8,
-          List.Vector.replicate 2080 0#8,
-          List.Vector.replicate 32 0#8)
+    some (List.Vector.replicate 960 0#8, List.Vector.replicate 2080 0#8, List.Vector.replicate 32 0#8)
   encaps2 _ _ := List.Vector.replicate 128 0#8
   decaps _ _ _ := List.Vector.replicate 32 0#8
   validPk _ _ := true
@@ -449,8 +435,7 @@ theorem cliWitnessBcmp_ok (a b : List (BitVec 8)) (_ : a.length = b.length) :
       D := idBlock
       X := fun a b => ⟨exampleAgreement a.toList b.toList, length_exampleAgreement a.toList b.toList⟩
       pubKey := fun a =>
-        ⟨exampleAgreement a.toList exampleBasepoint,
-         length_exampleAgreement a.toList exampleBasepoint⟩ }
+        ⟨exampleAgreement a.toList exampleBasepoint, length_exampleAgreement a.toList exampleBasepoint⟩ }
   Q :=
     { F512 := fun st _ => st
       encaps := fun _ _ => (List.Vector.replicate 1568 0#8, List.Vector.replicate 32 0#8)
@@ -470,12 +455,10 @@ theorem cliWitnessHooks_agree : HooksMatchInterpretation cliWitnessInterp cliWit
     simp only [cliWitnessInterp, hne, ↓reduceIte]
     rfl
   · intro a b
-    rw [cliWitnessInterp_other (by decide) (by decide),
-      witnessInterpretation_of_none (by decide)]
+    rw [cliWitnessInterp_other (by decide) (by decide), witnessInterpretation_of_none (by decide)]
     rfl
   · intro a
-    rw [cliWitnessInterp_other (by decide) (by decide),
-      witnessInterpretation_of_none (by decide)]
+    rw [cliWitnessInterp_other (by decide) (by decide), witnessInterpretation_of_none (by decide)]
     rfl
   · intro pk rand
     rw [cliWitnessInterp_of_witnessLength (n := 1600) (by decide)]
@@ -487,8 +470,7 @@ theorem cliWitnessHooks_agree : HooksMatchInterpretation cliWitnessInterp cliWit
 
 /-- `CompExternsSatisfiableCli` holds, witnessed by `cliWitnessInterp` and `cliWitnessHooks`. -/
 theorem comp_externsSatisfiable_cli_test : CompExternsSatisfiableCli :=
-  ⟨cliWitnessInterp, cliWitnessHooks, cliWitnessInterp_total, cliWitnessInterp_contracts,
-   cliWitnessHooks_agree⟩
+  ⟨cliWitnessInterp, cliWitnessHooks, cliWitnessInterp_total, cliWitnessInterp_contracts, cliWitnessHooks_agree⟩
 
 /-! ## Pointwise `filesOf` Overlay and Boundedness Helpers -/
 
@@ -496,11 +478,9 @@ theorem comp_externsSatisfiable_cli_test : CompExternsSatisfiableCli :=
   ["bundle", "identities", "sessions", "signed-pre-keys", "one-time-pre-keys",
    "one-time-kyber-pre-keys", "last-resort-kyber-pre-keys"]
 
-@[expose] def CliFilePath (p : String) : Prop :=
-  (normalizePath p).isEmpty = false ∧
+@[expose] def CliFilePath (p : String) : Prop := (normalizePath p).isEmpty = false ∧
   (∀ d ∈ cliParentDirs, normalizePath p ≠ [d]) ∧
-  (∀ pref ∈ (FsPath.nonEmptyPrefixes (normalizePath p)).dropLast,
-    ∃ d ∈ cliParentDirs, pref = [d]) ∧
+  (∀ pref ∈ (FsPath.nonEmptyPrefixes (normalizePath p)).dropLast, ∃ d ∈ cliParentDirs, pref = [d]) ∧
   normalizePath p ∉ stdioPaths.map normalizePath ∧
   Arm64.hasLeadingSlash p = false ∧
   Arm64.hasDotDot p = false
@@ -508,11 +488,9 @@ theorem comp_externsSatisfiable_cli_test : CompExternsSatisfiableCli :=
 instance (p : String) : Decidable (CliFilePath p) := by
   unfold CliFilePath; infer_instance
 
-private def NoCliDirFiles (a : FsState) : Prop :=
-  ∀ d ∈ cliParentDirs, fileOfEntry (a.entries [d]) = none
+private def NoCliDirFiles (a : FsState) : Prop := ∀ d ∈ cliParentDirs, fileOfEntry (a.entries [d]) = none
 
-private theorem foldl_cliAnc_keep {a : FsState} {prefs : List FsPath}
-    (ha : NoCliDirFiles a)
+private theorem foldl_cliAnc_keep {a : FsState} {prefs : List FsPath} (ha : NoCliDirFiles a)
     (hp : ∀ pref ∈ prefs, ∃ d ∈ cliParentDirs, pref = [d]) :
     NoCliDirFiles (prefs.foldl (fun acc pref => acc.setEntry pref (some .dir)) a) ∧
     SameFiles (prefs.foldl (fun acc pref => acc.setEntry pref (some .dir)) a) a := by
@@ -544,8 +522,7 @@ private theorem foldl_cliAnc_keep {a : FsState} {prefs : List FsPath}
 @[expose] def cliEvalAt (q : FsPath) (v : Option HwBytes) (l : List (String × HwBytes)) : Option HwBytes :=
   l.foldl (cliStepAt q) v
 
-private theorem filesFold_cliEvalAt :
-    ∀ (l : List (String × HwBytes)) (a : FsState),
+private theorem filesFold_cliEvalAt : ∀ (l : List (String × HwBytes)) (a : FsState),
       (∀ x ∈ l, CliFilePath x.1) → NoCliDirFiles a →
       ∀ q, fileOfEntry ((filesFold l a).entries q) = cliEvalAt q (fileOfEntry (a.entries q)) l
   | [], a, _, _, _ => rfl
@@ -581,8 +558,7 @@ private theorem filesFold_cliEvalAt :
     have ih := filesFold_cliEvalAt rest a2 (fun x hx => hl x (List.mem_cons_of_mem _ hx)) ha2 q
     simpa [filesFold, cliEvalAt, hstep_q] using ih
 
-theorem cliFilesOf_eq_evalAt {l : List (String × HwBytes)}
-    (hl : ∀ x ∈ l, CliFilePath x.1) (p : String) :
+theorem cliFilesOf_eq_evalAt {l : List (String × HwBytes)} (hl : ∀ x ∈ l, CliFilePath x.1) (p : String) :
     filesOf l p =
       if normalizePath p ∈ stdioPaths.map normalizePath then none
       else if (normalizePath p).isEmpty then none
@@ -601,20 +577,17 @@ theorem cliFilesOf_eq_evalAt {l : List (String × HwBytes)}
       have hnd : NoCliDirFiles ({} : FsState) := fun d _ => NoFiles.base [d]
       rw [filesFold_cliEvalAt l {} hl hnd (normalizePath p), NoFiles.base (normalizePath p)]
 
-private theorem option_or_assoc {α : Type} (a b c : Option α) :
-    (a.or b).or c = a.or (b.or c) := by
+private theorem option_or_assoc {α : Type} (a b c : Option α) : (a.or b).or c = a.or (b.or c) := by
   cases a <;> cases b <;> rfl
 
-theorem cliEvalAt_or (q : FsPath) :
-    ∀ (l2 : List (String × HwBytes)) (v1 : Option HwBytes),
+theorem cliEvalAt_or (q : FsPath) : ∀ (l2 : List (String × HwBytes)) (v1 : Option HwBytes),
       cliEvalAt q v1 l2 = (cliEvalAt q none l2).or v1
   | [], _ => rfl
   | x :: xs, v1 => by
     have hstep : cliStepAt q v1 x = (cliStepAt q none x).or v1 := by
       unfold cliStepAt; split <;> rfl
     change cliEvalAt q (cliStepAt q v1 x) xs = (cliEvalAt q (cliStepAt q none x) xs).or v1
-    rw [cliEvalAt_or q xs (cliStepAt q v1 x), cliEvalAt_or q xs (cliStepAt q none x),
-      option_or_assoc, hstep]
+    rw [cliEvalAt_or q xs (cliStepAt q v1 x), cliEvalAt_or q xs (cliStepAt q none x), option_or_assoc, hstep]
 
 theorem filesOf_append_or {l1 l2 : List (String × HwBytes)}
     (hl1 : ∀ x ∈ l1, CliFilePath x.1) (hl2 : ∀ x ∈ l2, CliFilePath x.1) (p : String) :
@@ -631,13 +604,11 @@ theorem filesOf_append_or {l1 l2 : List (String × HwBytes)}
     · simp only [cliEvalAt, List.foldl_append]
       exact cliEvalAt_or (normalizePath p) l2 (cliEvalAt (normalizePath p) none l1)
 
-theorem cliEvalAt_idle {q : FsPath} :
-    ∀ {l : List (String × HwBytes)}, (∀ x ∈ l, normalizePath x.1 ≠ q) →
+theorem cliEvalAt_idle {q : FsPath} : ∀ {l : List (String × HwBytes)}, (∀ x ∈ l, normalizePath x.1 ≠ q) →
       ∀ (v : Option HwBytes), cliEvalAt q v l = v
   | [], _, v => rfl
   | x :: xs, h, v => by
-    have hx : (q = normalizePath x.1) = False :=
-      eq_false (fun he => h x (List.mem_cons_self ..) he.symm)
+    have hx : (q = normalizePath x.1) = False := eq_false (fun he => h x (List.mem_cons_self ..) he.symm)
     simp only [cliEvalAt, List.foldl_cons, cliStepAt, hx, ↓reduceIte]
     exact cliEvalAt_idle (fun y hy => h y (List.mem_cons_of_mem _ hy)) v
 
@@ -667,8 +638,7 @@ theorem filesBounded_of_cliFilePaths {l : List (String × HwBytes)}
       · cases hnone
       · exact hb x hx
 
-theorem bundleFiles_cliFilePath (b : PublicBundle) :
-    ∀ x ∈ b.files bundleDir, CliFilePath x.1 := by
+theorem bundleFiles_cliFilePath (b : PublicBundle) : ∀ x ∈ b.files bundleDir, CliFilePath x.1 := by
   intro x hx
   simp only [PublicBundle.files, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hx
   rcases hx with (rfl | rfl | rfl | rfl) | hot
@@ -682,16 +652,14 @@ theorem bundleFiles_cliFilePath (b : PublicBundle) :
       simp only [hot', List.mem_singleton] at hot
       subst hot; dsimp only; decide
 
-theorem extra_cliFilePath (c : CliCall) (hb : ∀ x ∈ c.bundle, CliFilePath x.1) :
-    ∀ x ∈ c.extra, CliFilePath x.1 := by
+theorem extra_cliFilePath (c : CliCall) (hb : ∀ x ∈ c.bundle, CliFilePath x.1) : ∀ x ∈ c.extra, CliFilePath x.1 := by
   intro x hx
   simp only [CliCall.extra, List.mem_append, List.mem_singleton] at hx
   rcases hx with h1 | rfl
   · exact hb x h1
   · dsimp only; decide
 
-theorem filesVisible_of_cliFilePaths {l : List (String × HwBytes)}
-    (hl : ∀ x ∈ l, CliFilePath x.1)
+theorem filesVisible_of_cliFilePaths {l : List (String × HwBytes)} (hl : ∀ x ∈ l, CliFilePath x.1)
     (hlen : ∀ x ∈ l, x.2.length ≤ Arm64.MAX_LFS_FILESIZE) : FilesVisible l := by
   intro f hf
   obtain ⟨hne, _, _, hstdio, hsl, hdd⟩ := hl f hf
@@ -699,19 +667,15 @@ theorem filesVisible_of_cliFilePaths {l : List (String × HwBytes)}
   intro hempty
   simp [hempty] at hne
 
-theorem inputsFor_of_cliFilePaths (c : CliCall) (base : List (String × HwBytes))
-    (hbase : ∀ x ∈ base, CliFilePath x.1)
-    (hbundle : ∀ x ∈ c.bundle, CliFilePath x.1)
-    (hbase_len : ∀ x ∈ base, x.2.length < 2 ^ 31)
-    (hbundle_len : ∀ x ∈ c.bundle, x.2.length < 2 ^ 31)
-    (hcoins_len : c.coins.length < 2 ^ 31) :
+theorem inputsFor_of_cliFilePaths (c : CliCall) (base : List (String × HwBytes)) (hbase : ∀ x ∈ base, CliFilePath x.1)
+    (hbundle : ∀ x ∈ c.bundle, CliFilePath x.1) (hbase_len : ∀ x ∈ base, x.2.length < 2 ^ 31)
+    (hbundle_len : ∀ x ∈ c.bundle, x.2.length < 2 ^ 31) (hcoins_len : c.coins.length < 2 ^ 31) :
     InputsFor c (filesOf base)
       { argv := c.cmd.argv
         dirs := partyDirs ++ (match c.cmd with | .init _ dir => [dir] | _ => [])
         files := base ++ c.extra
         stdin := c.stdin } := by
-  have hextra : ∀ x ∈ c.extra, CliFilePath x.1 :=
-    extra_cliFilePath c hbundle
+  have hextra : ∀ x ∈ c.extra, CliFilePath x.1 := extra_cliFilePath c hbundle
   have hall : ∀ x ∈ base ++ c.extra, CliFilePath x.1 := fun x hx => by
     rcases List.mem_append.mp hx with h1 | h2
     · exact hbase x h1
@@ -735,13 +699,10 @@ theorem scrub_dot_coins (d : DirectorySnapshot) : scrub d "./coins" = none := rf
 
 theorem scrub_dot_bundle (d : DirectorySnapshot) : scrub d "./bundle/identity-key" = none := rfl
 
-theorem scrub_filesOf_eq {base extra : List (String × HwBytes)}
-    (hbase : ∀ x ∈ base, CliFilePath x.1)
-    (hextra : ∀ x ∈ extra, CliFilePath x.1)
-    (hno : ∀ x ∈ base, normalizePath x.1 ≠ [coinsFile] ∧
+theorem scrub_filesOf_eq {base extra : List (String × HwBytes)} (hbase : ∀ x ∈ base, CliFilePath x.1)
+    (hextra : ∀ x ∈ extra, CliFilePath x.1) (hno : ∀ x ∈ base, normalizePath x.1 ≠ [coinsFile] ∧
       (normalizePath x.1).head? ≠ some bundleDir)
-    (honly : ∀ x ∈ extra, normalizePath x.1 = [coinsFile] ∨
-      (normalizePath x.1).head? = some bundleDir) :
+    (honly : ∀ x ∈ extra, normalizePath x.1 = [coinsFile] ∨ (normalizePath x.1).head? = some bundleDir) :
     scrub (filesOf (base ++ extra)) = filesOf base := by
   have hcoins : normalizePath coinsFile = [coinsFile] := by decide
   funext p
@@ -777,10 +738,8 @@ theorem scrub_filesOf_eq {base extra : List (String × HwBytes)}
     simp [hex_none]
 
 theorem clearSession_filesOf_eq {r : ProtocolSetup} {p : Participant}
-    {base : List (String × HwBytes)} {sPath : String} {recBytes : HwBytes}
-    (hbase : ∀ x ∈ base, CliFilePath x.1)
-    (hs_fp : CliFilePath sPath)
-    (hno : ∀ x ∈ base, normalizePath x.1 ≠ normalizePath (sessionPathOf r p))
+    {base : List (String × HwBytes)} {sPath : String} {recBytes : HwBytes} (hbase : ∀ x ∈ base, CliFilePath x.1)
+    (hs_fp : CliFilePath sPath) (hno : ∀ x ∈ base, normalizePath x.1 ≠ normalizePath (sessionPathOf r p))
     (hs : SamePath sPath (sessionPathOf r p) = true)
     (other : Participant → DirectorySnapshot) (sent : List HwBytes) (bobOff : Bool) :
     (({ dirs := fun q => if q = p then filesOf (base ++ [(sPath, recBytes)]) else other q
@@ -835,8 +794,7 @@ theorem clearSession_filesOf_eq {r : ProtocolSetup} {p : Participant}
   kyberSig := r.opaqueBytes (setupPublic r 7)
   oneTime := none
 
-private theorem slice_mid {a b c : HwBytes} {off len : Nat}
-    (ha : a.length = off) (hb : b.length = len) :
+private theorem slice_mid {a b c : HwBytes} {off len : Nat} (ha : a.length = off) (hb : b.length = len) :
     slice (a ++ b ++ c) off len = b := by
   unfold slice
   rw [List.append_assoc, List.drop_left' ha, List.take_left' hb]
@@ -859,26 +817,19 @@ theorem honestBundleDir_honestPublicBundle {interp : ExternInterpretation} {r : 
   refine ⟨⟨hid, rfl, hspk, rfl, hss, hkpk, rfl, hks, fun _ _ h => by cases h⟩, fun _ => ?_⟩
   let p0 := le32 r.regIdB ++ List.replicate 38 0#8 ++ le32 r.spkId
   have hp0 : p0.length = 46 := by simp [p0, hle4]
-  have hblob : bundleBlob (honestPublicBundle interp r) =
-      p0 ++ sk ++ ss ++ le32 r.kpkId ++ kk ++ ks ++ ik := by
+  have hblob : bundleBlob (honestPublicBundle interp r) = p0 ++ sk ++ ss ++ le32 r.kpkId ++ kk ++ ks ++ ik := by
     simp [bundleBlob, honestPublicBundle, p0, sk, ss, kk, ks, ik, List.append_assoc,
       ProtocolSetup.ikBSecBytes, ProtocolSetup.spkSecBytes, ProtocolSetup.spkSigTerm,
       ProtocolSetup.pqpkPubTerm, ProtocolSetup.pqpkSigTerm]
   rw [hblob]
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · simpa only [List.append_assoc] using
-      slice_mid (a := p0) (b := sk)
+  · simpa only [List.append_assoc] using slice_mid (a := p0) (b := sk)
         (c := ss ++ le32 r.kpkId ++ kk ++ ks ++ ik) hp0 hspk
-  · simpa only [List.append_assoc] using
-      slice_mid (a := p0 ++ sk) (b := ss)
-        (c := le32 r.kpkId ++ kk ++ ks ++ ik)
+  · simpa only [List.append_assoc] using slice_mid (a := p0 ++ sk) (b := ss) (c := le32 r.kpkId ++ kk ++ ks ++ ik)
         (by rw [List.length_append, hp0, hspk]) hss
-  · simpa only [List.append_assoc] using
-      slice_mid (a := p0 ++ sk ++ ss ++ le32 r.kpkId) (b := kk)
-        (c := ks ++ ik)
+  · simpa only [List.append_assoc] using slice_mid (a := p0 ++ sk ++ ss ++ le32 r.kpkId) (b := kk) (c := ks ++ ik)
         (by simp only [List.length_append, hp0, hspk, hss, hle4]) hkpk
-  · simpa only [List.append_assoc] using
-      slice_mid (a := p0 ++ sk ++ ss ++ le32 r.kpkId ++ kk) (b := ks) (c := ik)
+  · simpa only [List.append_assoc] using slice_mid (a := p0 ++ sk ++ ss ++ le32 r.kpkId ++ kk) (b := ks) (c := ik)
         (by simp only [List.length_append, hp0, hspk, hss, hle4, hkpk]) hks
   · have hlast : p0 ++ sk ++ ss ++ le32 r.kpkId ++ kk ++ ks ++ ik =
         (p0 ++ sk ++ ss ++ le32 r.kpkId ++ kk ++ ks) ++ ik ++ [] := by
@@ -893,8 +844,7 @@ private theorem drop_getElem_cons {α : Type} :
   | _ :: _, 0, _ => rfl
   | _ :: xs, i + 1, h => drop_getElem_cons xs i (Nat.lt_of_succ_lt_succ h)
 
-private theorem drop_of_le {α : Type} :
-    ∀ (xs : List α) (i : Nat), xs.length ≤ i → xs.drop i = []
+private theorem drop_of_le {α : Type} : ∀ (xs : List α) (i : Nat), xs.length ≤ i → xs.drop i = []
   | [], _, _ => by simp
   | _ :: _, 0, h => absurd h (Nat.not_succ_le_zero _)
   | _ :: xs, i + 1, h => drop_of_le xs i (Nat.le_of_succ_le_succ h)
@@ -928,45 +878,39 @@ private theorem toList_toByteArray_eq (l : List UInt8) : l.toByteArray.toList = 
   rw [h1, byteArray_loop_eq]
   simp
 
-theorem textBytes_eq_flatMap (s : String) :
-    DY.Libsignal.Composed.Refinement.Cli.textBytes s =
+theorem textBytes_eq_flatMap (s : String) : textBytes s =
       (s.toList.flatMap String.utf8EncodeChar).map fun b => BitVec.ofNat 8 b.toNat := by
   have hs : String.ofList s.toList = s := by simp
   conv_lhs => rw [← hs]
-  unfold DY.Libsignal.Composed.Refinement.Cli.textBytes
+  unfold textBytes CryptoVerification.Wire.utf8
   simp only [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode, toList_toByteArray_eq]
 
-theorem length_textBytes_alice :
-    (DY.Libsignal.Composed.Refinement.Cli.textBytes
+theorem length_textBytes_alice : (textBytes
       ({ name := aliceUuid, device := 1 } : CryptoVerification.SignalSession.Address).text).length = 38 := by
   have h1 : toString (1 : Nat) = "1" := by
     rw [Nat.toString_eq_repr, Nat.repr_of_lt (by omega), Nat.digitChar_eq_one.mpr rfl]; rfl
   rw [textBytes_eq_flatMap]
-  simp only [CryptoVerification.SignalSession.Address.text, aliceUuid, h1, String.toList_append]
+  simp only [text, aliceUuid, h1, String.toList_append]
   rfl
 
-theorem length_textBytes_bob :
-    (DY.Libsignal.Composed.Refinement.Cli.textBytes
+theorem length_textBytes_bob : (textBytes
       ({ name := bobUuid, device := 1 } : CryptoVerification.SignalSession.Address).text).length = 38 := by
   have h1 : toString (1 : Nat) = "1" := by
     rw [Nat.toString_eq_repr, Nat.repr_of_lt (by omega), Nat.digitChar_eq_one.mpr rfl]; rfl
   rw [textBytes_eq_flatMap]
-  simp only [CryptoVerification.SignalSession.Address.text, bobUuid, h1, String.toList_append]
+  simp only [text, bobUuid, h1, String.toList_append]
   rfl
 
-theorem length_encodeVarintAux :
-    ∀ (k : Nat) (v : BitVec 64),
-      (CryptoVerification.LibsignalProtoCodec.encodeVarintAux k v).length ≤ k
-  | 0, _ => by simp [CryptoVerification.LibsignalProtoCodec.encodeVarintAux]
+theorem length_encodeVarintAux : ∀ (k : Nat) (v : BitVec 64), (encodeVarintAux k v).length ≤ k
+  | 0, _ => by simp [encodeVarintAux]
   | k + 1, v => by
-    unfold CryptoVerification.LibsignalProtoCodec.encodeVarintAux
+    unfold encodeVarintAux
     split
     · simp
     · simp only [List.length_cons]
       exact Nat.succ_le_succ (length_encodeVarintAux k _)
 
-theorem length_encodeVarint (v : BitVec 64) :
-    (CryptoVerification.LibsignalProtoCodec.encodeVarint v).length ≤ 10 :=
+theorem length_encodeVarint (v : BitVec 64) : (CryptoVerification.LibsignalProtoCodec.encodeVarint v).length ≤ 10 :=
   length_encodeVarintAux 10 v
 
 theorem length_encodeBytes3 (tag : Nat) (v : List (BitVec 8)) :
@@ -1000,8 +944,7 @@ theorem commonFiles_alice_cliFilePath (interp : ExternInterpretation) (r : Proto
   simp only [commonFiles, hpeer, List.mem_cons, List.not_mem_nil, or_false] at hx
   rcases hx with rfl | rfl | rfl | rfl <;> (dsimp only; decide)
 
-theorem commonFiles_bob_cliFilePath {interp : ExternInterpretation} {r : ProtocolSetup}
-    (hne : r.alice ≠ r.bob) :
+theorem commonFiles_bob_cliFilePath {interp : ExternInterpretation} {r : ProtocolSetup} (hne : r.alice ≠ r.bob) :
     ∀ x ∈ commonFiles interp r r.bob, CliFilePath x.1 := by
   intro x hx
   have hba : r.bob ≠ r.alice := hne.symm
@@ -1032,9 +975,9 @@ theorem commonFiles_alice_bounded {interp : ExternInterpretation} {r : ProtocolS
   intro x hx
   have hsec0 : (secretBytes r 0).length = 32 := by
     have hmem : (0, 32) ∈ setupRandomsAt r := by
-      rw [Symbolic.Swarm.CREF.b1_setupRandomsAt_eq r hr.1]; simp
+      rw [b1_setupRandomsAt_eq r hr.1]; simp
     have hl := hr.2.1 (0, 32) hmem
-    simpa [secretBytes, Symbolic.Swarm.CREF.b1_setupRandomsAt_eq r hr.1] using hl
+    simpa [secretBytes, b1_setupRandomsAt_eq r hr.1] using hl
   have hec0 : (ecKey (pubBytes interp (secretBytes r 0))).length = 33 := by
     simp [ecKey, pubBytes, hEq.x25519_public_key_length]
   have hpub1 : (pubBytes interp (secretBytes r 1)).length = 32 := by
@@ -1061,9 +1004,9 @@ theorem commonFiles_bob_bounded {interp : ExternInterpretation} {r : ProtocolSet
   have hba : r.bob ≠ r.alice := hr.1.symm
   have hsec1 : (secretBytes r 1).length = 32 := by
     have hmem : (5, 32) ∈ setupRandomsAt r := by
-      rw [Symbolic.Swarm.CREF.b1_setupRandomsAt_eq r hr.1]; simp
+      rw [b1_setupRandomsAt_eq r hr.1]; simp
     have hl := hr.2.1 (5, 32) hmem
-    simpa [secretBytes, Symbolic.Swarm.CREF.b1_setupRandomsAt_eq r hr.1] using hl
+    simpa [secretBytes, b1_setupRandomsAt_eq r hr.1] using hl
   have hpub0 : (pubBytes interp (secretBytes r 0)).length = 32 := by
     simp [pubBytes, hEq.x25519_public_key_length]
   have hec1 : (ecKey (pubBytes interp (secretBytes r 1))).length = 33 := by
@@ -1089,9 +1032,9 @@ theorem bobPreKeyFiles_bounded {interp : ExternInterpretation} {r : ProtocolSetu
   obtain ⟨hne, hrand, _, hs5, hk6, hs7, hsecB, _⟩ := hr
   have hsec2 : r.spkSecBytes.length = 32 := by
     have hmem : (10, 32) ∈ setupRandomsAt r := by
-      rw [Symbolic.Swarm.CREF.b1_setupRandomsAt_eq r hne]; simp
+      rw [b1_setupRandomsAt_eq r hne]; simp
     have hl := hrand (10, 32) hmem
-    simpa [ProtocolSetup.spkSecBytes, secretBytes, Symbolic.Swarm.CREF.b1_setupRandomsAt_eq r hne] using hl
+    simpa [ProtocolSetup.spkSecBytes, secretBytes, b1_setupRandomsAt_eq r hne] using hl
   have hec2 : (ecKey (pubBytes interp r.spkSecBytes)).length = 33 := by
     simp [ecKey, pubBytes, hEq.x25519_public_key_length]
   have hkyb6 : (kyberKey (r.opaqueBytes r.pqpkPubTerm)).length = 1569 := by
@@ -1133,12 +1076,11 @@ theorem initDirs_alice_no_session (interp : ExternInterpretation) (r : ProtocolS
   have hbase := commonFiles_alice_cliFilePath interp r
   have hsess : sessionPathOf r r.alice = sessionFile ⟨bobUuid, 1⟩ := by
     simp [sessionPathOf, peerOf, peerNameOf]
-  have hidle : ∀ x ∈ commonFiles interp r r.alice,
-      normalizePath x.1 ≠ normalizePath (sessionFile ⟨bobUuid, 1⟩) := by
+  have hidle : ∀ x ∈ commonFiles interp r r.alice, normalizePath x.1 ≠ normalizePath (sessionFile ⟨bobUuid, 1⟩) := by
     have h1 : toString (1 : Nat) = "1" := by
       rw [Nat.toString_eq_repr, Nat.repr_of_lt (by omega), Nat.digitChar_eq_one.mpr rfl]; rfl
     have hs : sessionFile ⟨bobUuid, 1⟩ = "sessions/" ++ (bobUuid ++ "." ++ "1") := by
-      simp only [sessionFile, CryptoVerification.SignalSession.Address.text, h1]
+      simp only [sessionFile, text, h1]
     rw [hs]
     have hpeer : peerNameOf r r.alice = bobUuid := by simp [peerNameOf]
     intro x hx
@@ -1154,8 +1096,7 @@ theorem initDirs_alice_no_session (interp : ExternInterpretation) (r : ProtocolS
   simp [CliTurn.records, CliTurn.init, hfiles]
 
 theorem filesOf_last_session {base : List (String × HwBytes)} {sPath : String} {recBytes : HwBytes}
-    (hbase : ∀ x ∈ base, CliFilePath x.1)
-    (hs_fp : CliFilePath sPath)
+    (hbase : ∀ x ∈ base, CliFilePath x.1) (hs_fp : CliFilePath sPath)
     (hnst : normalizePath sPath ∉ stdioPaths.map normalizePath) :
     filesOf (base ++ [(sPath, recBytes)]) sPath = some recBytes := by
   have hsingle : ∀ x ∈ [(sPath, recBytes)], CliFilePath x.1 := by
@@ -1163,8 +1104,7 @@ theorem filesOf_last_session {base : List (String × HwBytes)} {sPath : String} 
   rw [filesOf_append_or hbase hsingle sPath, cliFilesOf_eq_evalAt hsingle sPath]
   simp [hnst, hs_fp.1, cliEvalAt, cliStepAt]
 
-theorem pqFromHonest_of_mem {sent : List HwBytes} {body : HwBytes} (h : body ∈ sent) :
-    PqFromHonest sent body :=
+theorem pqFromHonest_of_mem {sent : List HwBytes} {body : HwBytes} (h : body ∈ sent) : PqFromHonest sent body :=
   fun m hm => ⟨body, h, m, hm, rfl⟩
 
 theorem bytesField_aliceBaseKey_isInfix_recordBytes (rr : DY.Libsignal.Rust.RecordRec) :
@@ -1176,8 +1116,7 @@ theorem bytesField_aliceBaseKey_isInfix_recordBytes (rr : DY.Libsignal.Rust.Reco
     s.receiverChains.flatMap (msgField 7 ∘ chainBytes) ++
     ((s.pendingPreKey.map fun p => msgField 9 (p.1 ++ p.2)).getD []) ++
     u32Field 10 s.remoteRegistrationId ++ u32Field 11 s.localRegistrationId
-  let post := ((s.pendingKyberPreKey.map fun p => msgField 14 (p.1 ++ p.2)).getD []) ++
-    bytesField 15 s.pqRatchetState
+  let post := ((s.pendingKyberPreKey.map fun p => msgField 14 (p.1 ++ p.2)).getD []) ++ bytesField 15 s.pqRatchetState
   let body := pre ++ bytesField 13 s.aliceBaseKey ++ post
   refine ⟨(DY.Libsignal.Refinement.paddedVarint (1 * 8 + 2) 0 ++
       DY.Libsignal.Refinement.paddedVarint body.length 0) ++ pre,
@@ -1225,8 +1164,7 @@ unseal DY.Bytes in
 private local instance :
     DY.Bytes.SubFunction (concretizeKemPk testSem) (concretizeAll cliWitnessInterp testSem testGhost) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
-      DY.Libsignal.Composed.Refinement.kemFuns,
+    simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns, DY.Libsignal.Composed.Refinement.kemFuns,
       DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
@@ -1234,21 +1172,18 @@ unseal DY.Bytes in
 private local instance :
     DY.Bytes.SubFunction (concretizeSign testSem) (concretizeAll cliWitnessInterp testSem testGhost) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
-      DY.Libsignal.Composed.Refinement.sigFuns,
+    simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns, DY.Libsignal.Composed.Refinement.sigFuns,
       DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 private theorem test_gamma_kemPk (sk : DY.Bytes) :
     gamma cliWitnessInterp testSem testGhost (DY.PQKem.kemPk sk) = List.replicate 1568 0#8 := by
   unfold gamma gamma'
-  show ((({sk} : DY.PQKem.Pk.SubF DY.Bytes).pack).rec
-    (concretizeAll cliWitnessInterp testSem testGhost)).bytes = _
+  show ((({sk} : DY.PQKem.Pk.SubF DY.Bytes).pack).rec (concretizeAll cliWitnessInterp testSem testGhost)).bytes = _
   rw [DY.Bytes.rec_eq (concretizeKemPk testSem) (concretizeAll cliWitnessInterp testSem testGhost)]; rfl
 
 private theorem test_gamma_sign (sk n m : DY.Bytes) :
-    gamma cliWitnessInterp testSem testGhost (DY.Signature.sign sk n m) =
-      List.replicate 64 0#8 := by
+    gamma cliWitnessInterp testSem testGhost (DY.Signature.sign sk n m) = List.replicate 64 0#8 := by
   unfold gamma gamma'
   show ((({sk, nonce := n, msg := m} : DY.Signature.Sign.SubF DY.Bytes).pack).rec
     (concretizeAll cliWitnessInterp testSem testGhost)).bytes = _
@@ -1256,17 +1191,14 @@ private theorem test_gamma_sign (sk n m : DY.Bytes) :
 
 theorem testRecords_wf : ProtocolSetupWF testRecords := by
   have hNe : testRecords.alice ≠ testRecords.bob := by show "alice" ≠ "bob"; decide
-  have hR : setupRandomsAt testRecords =
-      [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64)] :=
-    Symbolic.Swarm.CREF.b1_setupRandomsAt_eq testRecords hNe
-  have h5 : setupPublic testRecords 5 =
-      DY.Signature.sign (randTerm 5 32) (randTerm 11 64)
+  have hR : setupRandomsAt testRecords = [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64)] :=
+    b1_setupRandomsAt_eq testRecords hNe
+  have h5 : setupPublic testRecords 5 = DY.Signature.sign (randTerm 5 32) (randTerm 11 64)
         (DY.Libsignal.PQXDH.encodeEC (DY.DiffieHellman.dhPk (randTerm 10 32))) :=
     Symbolic.Swarm.CREF.b1_setupPublic_5 testRecords hNe
   have h6 : setupPublic testRecords 6 = DY.PQKem.kemPk (randTerm 16 64) :=
     Symbolic.Swarm.CREF.b1_setupPublic_6 testRecords hNe
-  have h7 : setupPublic testRecords 7 =
-      DY.Signature.sign (randTerm 5 32) (randTerm 17 64)
+  have h7 : setupPublic testRecords 7 = DY.Signature.sign (randTerm 5 32) (randTerm 17 64)
         (DY.Libsignal.PQXDH.encodeKEM (DY.PQKem.kemPk (randTerm 16 64))) :=
     Symbolic.Swarm.CREF.b1_setupPublic_7 testRecords hNe
   have o5 : testRecords.opaqueBytes (setupPublic testRecords 5) = List.replicate 64 0#8 := by
@@ -1315,15 +1247,13 @@ theorem honestBundleDir_to_flat_and_honest {interp : ExternInterpretation} {r : 
   stdin := []
   coins := List.replicate 192 0#8
 
-private theorem cliNextCall_testInitCall :
-    ValidCall cliWitnessInterp testRecords
+private theorem cliNextCall_testInitCall : ValidCall cliWitnessInterp testRecords
       (CliTurn.init (initDirs cliWitnessInterp testRecords)) testInitCall := by
   have hEq := cliWitnessInterp_cryptoEquationsHold
   have hr := testRecords_wf
   have hbase := commonFiles_alice_cliFilePath cliWitnessInterp testRecords
   have hbd := commonFiles_alice_bounded hEq hr
-  have hdirs :
-      (CliTurn.init (initDirs cliWitnessInterp testRecords)).dirs testRecords.alice =
+  have hdirs : (CliTurn.init (initDirs cliWitnessInterp testRecords)).dirs testRecords.alice =
         filesOf (commonFiles cliWitnessInterp testRecords testRecords.alice) := by
     simp [CliTurn.init, initDirs]
   dsimp only [ValidCall, StdinBounded, BobCallAllowed, testInitCall]
@@ -1334,23 +1264,19 @@ private theorem cliNextCall_testInitCall :
   exact filesBounded_of_cliFilePaths hbase hbd
 
 /-- `ValidCall` is satisfiable at the initial turn `CliTurn.init (initDirs ...)`. -/
-theorem cliNextCall_alice_init_satisfiable :
-    ∃ c : CliCall,
-      ValidCall cliWitnessInterp testRecords
+theorem cliNextCall_alice_init_satisfiable : ∃ c : CliCall, ValidCall cliWitnessInterp testRecords
         (CliTurn.init (initDirs cliWitnessInterp testRecords)) c :=
   ⟨testInitCall, cliNextCall_testInitCall⟩
 
 /-- `CliTracesMoves` admits a non-empty 1-step trace from `CliTurn.init (initDirs ...)`. -/
-theorem cliTraces_one_step_satisfiable :
-    ∃ (Rel : Inputs → Option Outcome → Prop) (τ : List MachineEvent)
+theorem cliTraces_one_step_satisfiable : ∃ (Rel : Inputs → Option Outcome → Prop) (τ : List MachineEvent)
       (calls : List (DY.Participant × Bool)),
       τ ≠ [] ∧ calls ≠ [] ∧
       CliTracesMoves Rel cliWitnessInterp testRecords
         (CliTurn.init (initDirs cliWitnessInterp testRecords)) τ calls := by
   have hbase := commonFiles_alice_cliFilePath cliWitnessInterp testRecords
   let t0 := CliTurn.init (initDirs cliWitnessInterp testRecords)
-  have hdirs : t0.dirs testInitCall.party =
-      filesOf (commonFiles cliWitnessInterp testRecords testRecords.alice) := by
+  have hdirs : t0.dirs testInitCall.party = filesOf (commonFiles cliWitnessInterp testRecords testRecords.alice) := by
     simp [t0, CliTurn.init, initDirs, testInitCall]
   let inp : Inputs :=
     { argv := testInitCall.cmd.argv
@@ -1366,19 +1292,15 @@ theorem cliTraces_one_step_satisfiable :
       (by dsimp only [testInitCall]; rw [List.length_replicate]; decide)
   refine ⟨fun _ _ => True, cliEntryEvents testInitCall ++ cliExitEvents testInitCall 0 [],
     [(testInitCall.party, true)], by simp [cliEntryEvents, testInitCall], by simp, ?_⟩
-  have hstep := CliTracesMoves.step
-    (Rel := fun _ _ => True) (interp := cliWitnessInterp) (r := testRecords)
+  have hstep := CliTracesMoves.step (Rel := fun _ _ => True) (interp := cliWitnessInterp) (r := testRecords)
     (t := t0) (leaks := []) (c := testInitCall) (i := inp) (code := 0) (out := [])
-    (files := t0.dirs testInitCall.party)
-    (fun _ h => nomatch h) cliNextCall_testInitCall hinp trivial
+    (files := t0.dirs testInitCall.party) (fun _ h => nomatch h) cliNextCall_testInitCall hinp trivial
     (CliTracesMoves.done (t0.after testRecords testInitCall 0 [] (t0.dirs testInitCall.party)))
   simpa using hstep
 
 /-- Regression witness (`SamePath` / `scrub`): after a call leaves `./`-prefixed `coins` and
 `bundle/` entries in `filesOf`, `InputsFor` is satisfiable on `scrub` of that output. -/
-theorem inputsFor_after_scrub_dot_paths :
-    ∃ i : Inputs,
-      InputsFor testInitCall
+theorem inputsFor_after_scrub_dot_paths : ∃ i : Inputs, InputsFor testInitCall
         (scrub (filesOf (commonFiles cliWitnessInterp testRecords testRecords.alice ++
           [("./coins", [1#8]), ("./bundle/identity-key", [5#8])]))) i := by
   have hbase := commonFiles_alice_cliFilePath cliWitnessInterp testRecords
@@ -1409,15 +1331,13 @@ theorem inputsFor_after_scrub_dot_paths :
     (by dsimp only [testInitCall]; rw [List.length_replicate]; decide)⟩
 
 /-- `CliTracesMoves.stop` admits an aborting run (`some .aborted`) from `initDirs`. -/
-theorem cliTraces_oom_stop_satisfiable :
-    ∃ (τ : List MachineEvent) (calls : List (DY.Participant × Bool)),
+theorem cliTraces_oom_stop_satisfiable : ∃ (τ : List MachineEvent) (calls : List (DY.Participant × Bool)),
       τ ≠ [] ∧ calls = [(testRecords.alice, false)] ∧
       CliTracesMoves (fun _ o => o = some .aborted) cliWitnessInterp testRecords
         (CliTurn.init (initDirs cliWitnessInterp testRecords)) τ calls := by
   have hbase := commonFiles_alice_cliFilePath cliWitnessInterp testRecords
   let t0 := CliTurn.init (initDirs cliWitnessInterp testRecords)
-  have hdirs : t0.dirs testInitCall.party =
-      filesOf (commonFiles cliWitnessInterp testRecords testRecords.alice) := by
+  have hdirs : t0.dirs testInitCall.party = filesOf (commonFiles cliWitnessInterp testRecords testRecords.alice) := by
     simp [t0, CliTurn.init, initDirs, testInitCall]
   let inp : Inputs :=
     { argv := testInitCall.cmd.argv
@@ -1431,8 +1351,7 @@ theorem cliTraces_oom_stop_satisfiable :
       (fun x hx => ((honestBundleDir_to_flat_and_honest
         (honestBundleDir_honestPublicBundle cliWitnessInterp_cryptoEquationsHold testRecords_wf)).1 x hx).2)
       (by dsimp only [testInitCall]; rw [List.length_replicate]; decide)
-  refine ⟨cliEntryEvents testInitCall, [(testRecords.alice, false)],
-    by simp [cliEntryEvents, testInitCall], rfl, ?_⟩
+  refine ⟨cliEntryEvents testInitCall, [(testRecords.alice, false)], by simp [cliEntryEvents, testInitCall], rfl, ?_⟩
   have hstop := CliTracesMoves.stop
     (Rel := fun _ o => o = some .aborted) (interp := cliWitnessInterp) (r := testRecords)
     (t := t0) (leaks := []) (c := testInitCall) (i := inp) (o := some .aborted)
@@ -1443,8 +1362,7 @@ theorem cliTraces_oom_stop_satisfiable :
 conjunct from `elfRelPlaced`) only adds admitted CLI traces. -/
 theorem cliTraces_mono
     {Rel Rel' : Inputs → Option Outcome → Prop} {interp : ExternInterpretation} {r : ProtocolSetup}
-    {t : CliTurn} {τ : List MachineEvent} {calls : List (DY.Participant × Bool)}
-    (hrel : ∀ i o, Rel i o → Rel' i o)
+    {t : CliTurn} {τ : List MachineEvent} {calls : List (DY.Participant × Bool)} (hrel : ∀ i o, Rel i o → Rel' i o)
     (htr : CliTracesMoves Rel interp r t τ calls) :
     CliTracesMoves Rel' interp r t τ calls := by
   induction htr with

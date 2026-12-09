@@ -83,23 +83,6 @@ evaluated through `interp` by `gamma`. -/
 @[expose] def RealPrimsMatchKg (interp : ExternInterpretation) : Prop :=
   HooksMatchInterpretationKg interp realCliHooksKg
 
-/-- Admissibility of the real ELF primitives under the symbolic extern contracts. -/
-@[expose] def _root_.DY.Libsignal.Composed.Refinement.Cli.RealPrimsAdmissible : Prop :=
-  ∃ interp : ExternInterpretation, ExternContractsHoldKeygen interp ∧ RealPrimsMatchKg interp
-
-/-- Compatibility alias for `Cli.RealPrimsAdmissible`. -/
-abbrev RealPrimsAdmissibleKg : Prop :=
-  DY.Libsignal.Composed.Refinement.Cli.RealPrimsAdmissible
-
-/-- Hook-free `Program.pureMem` ELF run relation (`cliRun elf`). -/
-@[expose] def _root_.DY.Libsignal.Composed.Refinement.Cli.elfRel (elf : ElfImage) :
-    Inputs → Option Outcome → Prop :=
-  runFnToRelationKg (cliRun elf)
-
-/-- Compatibility alias for `Cli.elfRel`. -/
-abbrev elfRelKg (elf : ElfImage) : Inputs → Option Outcome → Prop :=
-  DY.Libsignal.Composed.Refinement.Cli.elfRel elf
-
 /-! ## Closed 11-Field `OpaqueSymbolSemantics` (`realOpaqueSem`, Zero Existential `T`) -/
 
 @[expose] def spqrDirOfParamsKg? (p : HwBytes) : Option CryptoVerification.LibsignalSpqrV1.Direction :=
@@ -207,7 +190,31 @@ Round-3 Kyber-1024, and XEdDSA implementations (zero existential `SetupSymbolSem
   vk := pubBytes interp
   sign := realXeddsaSignSym
 
+end DY.Libsignal.Composed.Refinement.Keygen
+
+namespace DY.Libsignal.Composed.Refinement.Cli
+
+open CryptoProofLib.Refinement (ExternInterpretation)
+open DY.Libsignal (HwBytes)
+open CryptoVerification.SignalSession (
+  Address Inputs Outcome cliRun CliReachesSampleNttStuck CliReachesSampleNttStuckKeygen
+)
+open Arm64.Process (ElfImage)
+open DY.Libsignal.Composed.Refinement.Keygen (
+  CliCallKg CliReachableKeygen CliTurnKg CompRefinesCliKeygen ExternContractsHoldKeygen
+  InputsForKg KeygenBoot KeygenInputsFor KeygenSetup KeygenSetupWF RealPrimsMatchKg
+  ValidCallKeygen keygenCoinsLen realOpaqueSem runFnToRelationKg
+)
+
 /-! ## Progress and Whole-Process Directory-Opaque Refinement -/
+
+/-- Admissibility of the real ELF primitives under the symbolic extern contracts. -/
+@[expose] def RealPrimsAdmissible : Prop :=
+  ∃ interp : ExternInterpretation, ExternContractsHoldKeygen interp ∧ RealPrimsMatchKg interp
+
+/-- Hook-free `Program.pureMem` ELF run relation (`cliRun elf`). -/
+@[expose] def elfRel (elf : ElfImage) : Inputs → Option Outcome → Prop :=
+  runFnToRelationKg (cliRun elf)
 
 /-- Progress up to `SampleNTT` seed divergence (`CliReachesSampleNttStuckKeygen` on `keygen`
 covering all 6 targets including `kyber1024KeyGenSym`, and `CliReachesSampleNttStuck` on post-boot
@@ -216,46 +223,58 @@ covering all 6 targets including `kyber1024KeyGenSym`, and `CliReachesSampleNttS
    coins): exits `0` with empty `stdout`, or reaches 6-target `SampleNTT` divergence;
 2. Every post-boot guarded `init` / `send` / `recv` call at any turn reachable from
    `KeygenBoot.initDirs`: halts with an outcome, or reaches 5-target `SampleNTT` divergence. -/
-@[expose] def _root_.DY.Libsignal.Composed.Refinement.Cli.CliElfProgress (elf : ElfImage) : Prop :=
+@[expose] def CliElfProgress (elf : ElfImage) : Prop :=
   (∀ (me : Address) (n : Nat) (coins : HwBytes) (i : Inputs),
     ValidCliAddress me → n ≤ 100 → coins.length = keygenCoinsLen n →
     KeygenInputsFor me n coins i →
     (∃ d, cliRun elf i = some (.exited 0 [] d)) ∨ CliReachesSampleNttStuckKeygen elf i) ∧
   (∀ interp : ExternInterpretation, ExternContractsHoldKeygen interp → RealPrimsMatchKg interp →
     ∀ ks : KeygenSetup, KeygenSetupWF ks →
-    ∀ kb : KeygenBoot (DY.Libsignal.Composed.Refinement.Cli.elfRel elf) ks,
+    ∀ kb : KeygenBoot (elfRel elf) ks,
     ∀ t : CliTurnKg,
-      CliReachableKeygen (DY.Libsignal.Composed.Refinement.Cli.elfRel elf) ks kb.rawDirB
-        (CliTurnKg.init kb.initDirs) t →
+      CliReachableKeygen (elfRel elf) ks kb.rawDirB (CliTurnKg.init kb.initDirs) t →
     ∀ (c : CliCallKg) (i : Inputs),
       ValidCallKeygen ks kb.rawDirB t c → InputsForKg c (t.dirs c.party) i →
       cliRun elf i ≠ none ∨ CliReachesSampleNttStuck elf i)
 
-/-- Compatibility alias for `Cli.CliElfProgress`. -/
-abbrev CliElfProgressKeygen (elf : ElfImage) : Prop :=
-  DY.Libsignal.Composed.Refinement.Cli.CliElfProgress elf
-
 /-- Directory-opaque CLI trace refinement over run relation `R` starting from `emptyDirs` +
 `KeygenBoot` + `pinPeerIdentity` with closed `realOpaqueSem` (zero existential `T`). -/
-@[expose] def _root_.DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliFor
-    (R : Inputs → Option Outcome → Prop) : Prop :=
+@[expose] def CompRefinesCliFor (R : Inputs → Option Outcome → Prop) : Prop :=
   CompRefinesCliKeygen RealPrimsMatchKg CryptoGames.MLKEM.kyber1024KeyPair realOpaqueSem R
-
-/-- Compatibility alias for `Cli.CompRefinesCliFor`. -/
-abbrev CompRefinesCliKeygenFor (R : Inputs → Option Outcome → Prop) : Prop :=
-  DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliFor R
 
 /-- Whole-process directory-opaque trace refinement and progress for ELF image `bytes` starting
 from `emptyDirs` through `keygen` → `pinPeerIdentity` → `init` / `send` / `recv` with closed
 `realOpaqueSem` (zero `RecordCodecs/Proto.lean`, zero `PqDir.lean`, zero `∃ T`). -/
-@[expose] def _root_.DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliBinary
-    (bytes : List (BitVec 8)) : Prop :=
-  DY.Libsignal.Composed.Refinement.Cli.RealPrimsAdmissible ∧
+@[expose] def CompRefinesCliBinary (bytes : List (BitVec 8)) : Prop :=
+  RealPrimsAdmissible ∧
   ∃ elf : ElfImage,
     ElfImage.parse bytes = .ok elf ∧
-    DY.Libsignal.Composed.Refinement.Cli.CliElfProgress elf ∧
-    DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliFor
-      (DY.Libsignal.Composed.Refinement.Cli.elfRel elf)
+    CliElfProgress elf ∧
+    CompRefinesCliFor (elfRel elf)
+
+end DY.Libsignal.Composed.Refinement.Cli
+
+namespace DY.Libsignal.Composed.Refinement.Keygen
+
+/-- Compatibility alias for `Cli.RealPrimsAdmissible`. -/
+abbrev RealPrimsAdmissibleKg : Prop :=
+  DY.Libsignal.Composed.Refinement.Cli.RealPrimsAdmissible
+
+/-- Compatibility alias for `Cli.elfRel`. -/
+abbrev elfRelKg (elf : Arm64.Process.ElfImage) :
+    CryptoVerification.SignalSession.Inputs →
+      Option CryptoVerification.SignalSession.Outcome → Prop :=
+  DY.Libsignal.Composed.Refinement.Cli.elfRel elf
+
+/-- Compatibility alias for `Cli.CliElfProgress`. -/
+abbrev CliElfProgressKeygen (elf : Arm64.Process.ElfImage) : Prop :=
+  DY.Libsignal.Composed.Refinement.Cli.CliElfProgress elf
+
+/-- Compatibility alias for `Cli.CompRefinesCliFor`. -/
+abbrev CompRefinesCliKeygenFor
+    (R : CryptoVerification.SignalSession.Inputs →
+      Option CryptoVerification.SignalSession.Outcome → Prop) : Prop :=
+  DY.Libsignal.Composed.Refinement.Cli.CompRefinesCliFor R
 
 /-- Compatibility alias for `Cli.CompRefinesCliBinary`. -/
 abbrev CompRefinesCliKeygenBinary (bytes : List (BitVec 8)) : Prop :=

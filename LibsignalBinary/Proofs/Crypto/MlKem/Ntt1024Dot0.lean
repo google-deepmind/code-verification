@@ -45,13 +45,13 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot0
 
 open Arm64 (leBytes16 leBytes32 leBytes64 leBytes128 ConditionHolds)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp SepPersistent Entails Reaches regsOwn MachineRegs ptsTo ptsToUninit subPState
   sepConj_assoc sepConj_comm sepConj_left_comm sepConj_elim_left sepConj_elim_right
   sepConj_mono sepConj_mono_left sepConj_mono_right bupd_frame_l bupd_frame_r
   ptsTo_uninit_of_full bv64_aligned16_iff_mod16
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded roDataAtomLoaded_noRelocs)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded roDataAtomLoaded_noRelocs)
 open CryptoGames.MLKEM (
   Poly Poly16 zeroPoly zetasTimesMontgomeryR sqdmulh16
   neonMontgomeryReduce16 neonMontgomeryMul16 neonPolyNttMul16 vecDotNtt bytesToPoly16
@@ -180,7 +180,7 @@ theorem roDataAtomLoaded_zetaTreeNtt (pl : LinkPlacement) :
 /-- Enter a relocation-free `subAtom` while duplicating persistent `CodeAtomLoaded` and
     `RODataAtomLoaded zetaAtom pl` into a chosen byte-tree `zt`. -/
 theorem reaches_enter_subAtom_zeta_of {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement}
     {idx totalLen start len : Nat} {bs zt : List (BitVec 8)}
     {rb : MachineRegs} {P : SepProp} {post : BitVec 64 → SepProp}
     (hzeta : RODataAtomLoaded zetaAtom pl ⊢ ptsTo (pl.atomAddr zetaAtom.id) .discarded zt)
@@ -225,7 +225,7 @@ theorem reaches_enter_subAtom_zeta_of {onExit : ProcessOutcome → Prop}
   exact sepConj_mono hsub (sepConj_mono_right _ (sepConj_mono_left _ hzeta))
 
 theorem reaches_enter_subAtom_zeta {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement}
     {idx totalLen start len : Nat} {bs : List (BitVec 8)}
     {rb : MachineRegs} {P : SepProp} {post : BitVec 64 → SepProp}
     (halen : atom.bytes.length = totalLen)
@@ -250,7 +250,7 @@ theorem reaches_enter_subAtom_zeta {onExit : ProcessOutcome → Prop}
     halen hbs hlen4 hstart4 halign hbnd hrel hbody
 
 theorem reaches_enter_subAtom_zetaNtt {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement}
     {idx totalLen start len : Nat} {bs : List (BitVec 8)}
     {rb : MachineRegs} {P : SepProp} {post : BitVec 64 → SepProp}
     (halen : atom.bytes.length = totalLen)
@@ -276,7 +276,7 @@ theorem reaches_enter_subAtom_zetaNtt {onExit : ProcessOutcome → Prop}
 
 /-- Drop temporary `subAtom` and `zetaAtom` byte-tree persistent facts at `stopOff`. -/
 theorem reaches_exit_subAtom_zeta {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement}
     {idx start stopOff endOff : Nat} {bs zt : List (BitVec 8)}
     {rb : MachineRegs} {P : SepProp} {post : BitVec 64 → SepProp}
     (hend : start + stopOff = endOff)
@@ -710,7 +710,7 @@ theorem poly32Bytes_of_pairs
 
 /-- Enter a relocation-free `subAtom` without `zetaAtom` duplication. -/
 theorem reaches_enter_subAtom {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement}
     {idx totalLen start len : Nat} {bs : List (BitVec 8)}
     {rb : MachineRegs} {P : SepProp} {post : BitVec 64 → SepProp}
     (halen : atom.bytes.length = totalLen)
@@ -747,7 +747,7 @@ theorem reaches_enter_subAtom {onExit : ProcessOutcome → Prop}
 
 /-- Drop temporary `subAtom` persistent fact at `stopOff`. -/
 theorem reaches_exit_subAtom {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement}
     {idx start stopOff endOff : Nat} {bs : List (BitVec 8)}
     {rb : MachineRegs} {P : SepProp} {post : BitVec 64 → SepProp}
     (hend : start + stopOff = endOff)

@@ -32,7 +32,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Protocol.PoolAlloc4b1
 
-open Carbon (VaGranularity)
+open AtomSep (VaGranularity)
 open VerifiedLibraries.Mallocng (HeapStatePred Gib2IfacePred SlottedOpenStepAt Mmap63OpenStepAt
   FreeBlockOpenPost freePhysRefund_le_unmap mallocngStateInv_group_props inv_groupId_nodup
   nodup_groupId_filter)

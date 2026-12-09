@@ -46,9 +46,9 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Base
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac SepProp sepConj Entails Reaches regsOwn MachineRegs SimdRegs
+open AtomSep (Dfrac SepProp sepConj Entails Reaches regsOwn MachineRegs SimdRegs
   ptsTo ptsTo_append ptsToUninit ptsToUninit_add emp)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.MLKEM (Poly Poly16 mlkemQ byteDecodeRaw byteDecodeMod bytesToPoly16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
   lane8 lane16 lane32 pack16x8 pack8x16 dup8x16 PolyVec128 vec128ToPoly16 readLE
@@ -99,7 +99,7 @@ elab "kyber_slice_bytes%" ppSpace atomId:ident ppSpace startStx:num ppSpace lenS
     unless cur.isAppOfArity ``List.cons 3 do
       throwError "kyber_slice_bytes%: list shorter than start+len {start + len}"
     let hd := cur.getArg! 1
-    let some bv ← Carbon.SymExecImpl.evalClosedBitVecNat? 8 hd
+    let some bv ← AtomSep.SymExecImpl.evalClosedBitVecNat? 8 hd
       | throwError "kyber_slice_bytes%: non-closed byte {hd}"
     elems := elems.push bv.toNat
     cur := cur.getArg! 2
@@ -115,13 +115,13 @@ elab "kyber_slice_bytes%" ppSpace atomId:ident ppSpace startStx:num ppSpace lenS
 
 open Lean Meta in
 meta def ensureFastLayout (mvarId : MVarId) (atomConst : Expr) : MetaM MVarId := do
-  let mut curGoal ← Carbon.SymExecImpl.normGoalRegsInPlace mvarId (etaBareFVar := true)
+  let mut curGoal ← AtomSep.SymExecImpl.normGoalRegsInPlace mvarId (etaBareFVar := true)
   curGoal ← curGoal.withContext do
     let ty := (← instantiateMVars (← curGoal.getType)).cleanupAnnotations
     unless ty.isAppOfArity ``Reaches 4 do return curGoal
     let (onExit, pc, P, post) := (ty.getArg! 0, ty.getArg! 1, ty.getArg! 2, ty.getArg! 3)
     let mut pcCanon := pc
-    if let some (_, _, curOff, _) ← Carbon.SymExecImpl.parseAtomPc? pc then
+    if let some (_, _, curOff, _) ← AtomSep.SymExecImpl.parseAtomPc? pc then
       let pcC := pc.cleanupAnnotations
       if pcC.isAppOfArity ``HAdd.hAdd 6 then
         let rawOff := mkApp2 (mkConst ``BitVec.ofNat) (mkRawNatLit 64) (mkRawNatLit curOff)
@@ -133,7 +133,7 @@ meta def ensureFastLayout (mvarId : MVarId) (atomConst : Expr) : MetaM MVarId :=
     if pC.isAppOfArity ``sepConj 2 && (pC.getArg! 0).cleanupAnnotations.isAppOfArity ``CodeAtomLoaded 2 &&
        (pC.getArg! 0).cleanupAnnotations.getArg! 0 == atomConst && (pC.getArg! 1).cleanupAnnotations.isAppOfArity ``sepConj 2 &&
        ((pC.getArg! 1).cleanupAnnotations.getArg! 0).cleanupAnnotations.isAppOfArity ``regsOwn 1 then return g1
-    let flat ← Carbon.flattenSepConj P
+    let flat ← AtomSep.flattenSepConj P
     let mut codeIdx? : Option Nat := none
     let mut regsIdx? : Option Nat := none
     for idx in [0 : flat.atoms.size] do
@@ -141,10 +141,10 @@ meta def ensureFastLayout (mvarId : MVarId) (atomConst : Expr) : MetaM MVarId :=
       if codeIdx?.isNone && a.isAppOfArity ``CodeAtomLoaded 2 && a.getArg! 0 == atomConst then codeIdx? := some idx
       else if regsIdx?.isNone && a.isAppOfArity ``regsOwn 1 then regsIdx? := some idx
     let (some cIdx, some rIdx) := (codeIdx?, regsIdx?) | return g1
-    let (arrGoal, _) ← Carbon.SymExecImpl.rearrangeReachesGoal g1 onExit pcCanon pcCanon none P post
+    let (arrGoal, _) ← AtomSep.SymExecImpl.rearrangeReachesGoal g1 onExit pcCanon pcCanon none P post
       #[flat.atoms[cIdx]!, flat.atoms[rIdx]!] flat.atoms #[cIdx, rIdx]
-    Carbon.SymExecImpl.finishStepCont arrGoal (Carbon.SymExecImpl.mkBv64OfNat 0) 0 (normPcAndRegs := false) (reassocPre := true)
-  Carbon.SymExecImpl.normGoalRegsInPlace curGoal (etaBareFVar := true)
+    AtomSep.SymExecImpl.finishStepCont arrGoal (AtomSep.SymExecImpl.mkBv64OfNat 0) 0 (normPcAndRegs := false) (reassocPre := true)
+  AtomSep.SymExecImpl.normGoalRegsInPlace curGoal (etaBareFVar := true)
 
 open Lean Meta in
 meta def runFastSegChunk (mvarId0 : MVarId) (atomConst atomBytesExpr segLenExpr : Expr)
@@ -156,13 +156,13 @@ meta def runFastSegChunk (mvarId0 : MVarId) (atomConst atomBytesExpr segLenExpr 
     let goalTy := (← instantiateMVars (← curGoal.getType)).cleanupAnnotations
     unless goalTy.isAppOfArity ``Reaches 4 do throwError "sym_kyber_fast: expected `Reaches` goal"
     let (onExit, pc0, P0, post) := (goalTy.getArg! 0, goalTy.getArg! 1, goalTy.getArg! 2, goalTy.getArg! 3)
-    if let some (_, _, off0, _) ← Carbon.SymExecImpl.parseAtomPc? pc0 then
+    if let some (_, _, off0, _) ← AtomSep.SymExecImpl.parseAtomPc? pc0 then
       if off0 == stopOff then return (curGoal, 0, true)
-    let mPcNext ← mkFreshExprMVar Carbon.SymExecImpl.bv64Type
+    let mPcNext ← mkFreshExprMVar AtomSep.SymExecImpl.bv64Type
     let mPNext ← mkFreshExprMVar (mkConst ``SepProp)
-    let midPost := Expr.lam `pc' Carbon.SymExecImpl.bv64Type
+    let midPost := Expr.lam `pc' AtomSep.SymExecImpl.bv64Type
       (mkApp2 (mkConst ``sepConj)
-        (mkApp (mkConst ``Carbon.pure) (mkApp3 (mkConst ``Eq [Level.one]) Carbon.SymExecImpl.bv64Type (.bvar 0) mPcNext)) mPNext) .default
+        (mkApp (mkConst ``AtomSep.pure) (mkApp3 (mkConst ``Eq [Level.one]) AtomSep.SymExecImpl.bv64Type (.bvar 0) mPcNext)) mPNext) .default
     let rawChunkTy := mkApp4 (mkConst ``Reaches) onExit pc0 P0 midPost
     let mChunk ← mkFreshExprSyntheticOpaqueMVar rawChunkTy
     let mut subGoal := mChunk.mvarId!
@@ -171,7 +171,7 @@ meta def runFastSegChunk (mvarId0 : MVarId) (atomConst atomBytesExpr segLenExpr 
     while stepsDone < maxSteps do
       let ty := (← instantiateMVars (← subGoal.getType)).cleanupAnnotations
       let (pc, P) := (ty.getArg! 1, ty.getArg! 2)
-      if let some (_, _, curOffCheck, _) ← subGoal.withContext (Carbon.SymExecImpl.parseAtomPc? pc) then
+      if let some (_, _, curOffCheck, _) ← subGoal.withContext (AtomSep.SymExecImpl.parseAtomPc? pc) then
         if curOffCheck == stopOff then reachedStop := true; break
       match ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Step.tryFastStepMVar?
                 subGoal onExit midPost atomConst atomBytesExpr segLenExpr
@@ -182,7 +182,7 @@ meta def runFastSegChunk (mvarId0 : MVarId) (atomConst atomBytesExpr segLenExpr 
         let nPc := nTy.getArg! 1
         let nPcC := nPc.cleanupAnnotations
         if nPcC.isAppOfArity ``HAdd.hAdd 6 then
-          if let some (_, _, nOff, _) ← subGoal.withContext (Carbon.SymExecImpl.parseAtomPc? nPc) then
+          if let some (_, _, nOff, _) ← subGoal.withContext (AtomSep.SymExecImpl.parseAtomPc? nPc) then
             let rawOff := mkApp2 (mkConst ``BitVec.ofNat) (mkRawNatLit 64) (mkRawNatLit nOff)
             let nPcCanon := mkApp2 nPcC.appFn!.appFn! (nPcC.getArg! 4) rawOff
             if nPcCanon != nPc then
@@ -192,14 +192,14 @@ meta def runFastSegChunk (mvarId0 : MVarId) (atomConst atomBytesExpr segLenExpr 
         subGoal ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.stepSingleMlkemInstr subGoal
         subGoal ← ensureFastLayout subGoal atomConst
       stepsDone := stepsDone + 1
-    subGoal ← Carbon.SymExecImpl.finishStepCont subGoal (Carbon.SymExecImpl.mkBv64OfNat 0) 0
+    subGoal ← AtomSep.SymExecImpl.finishStepCont subGoal (AtomSep.SymExecImpl.mkBv64OfNat 0) 0
       (normPcAndRegs := false) (reassocPre := true)
-    subGoal ← Carbon.SymExecImpl.normGoalRegsInPlace subGoal (etaBareFVar := true)
+    subGoal ← AtomSep.SymExecImpl.normGoalRegsInPlace subGoal (etaBareFVar := true)
     let (pcEnd, PEnd, endHit) ← subGoal.withContext do
       let endTy := (← instantiateMVars (← subGoal.getType)).cleanupAnnotations
       let pcE := endTy.getArg! 1
       let pE := endTy.getArg! 2
-      let hit ← match ← Carbon.SymExecImpl.parseAtomPc? pcE with
+      let hit ← match ← AtomSep.SymExecImpl.parseAtomPc? pcE with
         | some (_, _, curOffCheck, _) => Pure.pure (curOffCheck == stopOff)
         | none => Pure.pure false
       unless (← isDefEq mPcNext pcE) && (← isDefEq mPNext pE) do
@@ -211,7 +211,7 @@ meta def runFastSegChunk (mvarId0 : MVarId) (atomConst atomBytesExpr segLenExpr 
     let chunkTy ← instantiateMVars rawChunkTy
     let nextGoalTy := mkApp4 (mkConst ``Reaches) onExit pcEnd PEnd post
     let mNext ← mkFreshExprSyntheticOpaqueMVar nextGoalTy
-    let cutBody := mkAppN (mkConst ``Carbon.Reaches.cut_at)
+    let cutBody := mkAppN (mkConst ``AtomSep.Reaches.cut_at)
       #[onExit, pc0, pcEnd, P0, PEnd, post, .bvar 0, mNext]
     let cutLam := Expr.lam `_hChunk chunkTy cutBody .default
     curGoal.assign (mkApp cutLam chunkPrf)
@@ -228,11 +228,11 @@ elab "sym_kyber_fast" ppSpace atomId:ident ppSpace hlenId:ident ppSpace hnorelId
     let hnorel := mkConst (← resolveGlobalConstNoOverload hnorelId)
     let hal := mkConst (← resolveGlobalConstNoOverload halId)
     let stopOff := stopStx.getNat
-    let g' ← Carbon.SymExecImpl.withStepperRecDepth <| Carbon.SymExecImpl.withDeepSliceMode do
+    let g' ← AtomSep.SymExecImpl.withStepperRecDepth <| AtomSep.SymExecImpl.withDeepSliceMode do
       let (atomConst, rawBytes) ←
         LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Step.extractConstAtomBytes atomNm
       let segLenExpr := mkNatLit rawBytes.size
-      let atomBytesExpr := mkApp (mkConst ``Carbon.ObjLink.CodeAtom.bytes) atomConst
+      let atomBytesExpr := mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.bytes) atomConst
       let decCacheRef ← IO.mkRef ({} : Std.HashMap UInt32 (Option (Expr × Expr)))
       let mut curGoal := g
       for _ in [0 : 96] do
@@ -246,32 +246,32 @@ elab "sym_kyber_fast" ppSpace atomId:ident ppSpace hlenId:ident ppSpace hnorelId
     replaceMainGoal [g']
 
 theorem reaches_keep_ctx_subslice {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx P : SepProp} [Carbon.SepPersistent ctx] {post : BitVec 64 → SepProp}
-    {sub : Carbon.ObjLink.CodeAtom} {plSub : LinkPlacement}
+    {ctx P : SepProp} [AtomSep.SepPersistent ctx] {post : BitVec 64 → SepProp}
+    {sub : AtomSep.ObjLink.CodeAtom} {plSub : LinkPlacement}
     (hsub : ctx ⊢ CodeAtomLoaded sub plSub)
     (h : Reaches onExit pc (CodeAtomLoaded sub plSub ∗ (P ∗ ctx)) post) :
     Reaches onExit pc (ctx ∗ P) post := by
-  refine Carbon.Reaches.mono_pre ?_ h
-  nth_rw 1 [Carbon.pers_dup ctx]
+  refine AtomSep.Reaches.mono_pre ?_ h
+  nth_rw 1 [AtomSep.pers_dup ctx]
   have hPerm : ((ctx ∗ ctx) ∗ P) = (ctx ∗ (P ∗ ctx)) := by sep_perm
   rw [hPerm]
-  exact Carbon.sepConj_mono_left (P ∗ ctx) hsub
+  exact AtomSep.sepConj_mono_left (P ∗ ctx) hsub
 
 theorem reaches_drop_sub {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {sub : Carbon.ObjLink.CodeAtom} {plSub : LinkPlacement}
+    {sub : AtomSep.ObjLink.CodeAtom} {plSub : LinkPlacement}
     {Q : SepProp} {post : BitVec 64 → SepProp}
     (h : Reaches onExit pc Q post) :
     Reaches onExit pc (CodeAtomLoaded sub plSub ∗ Q) post :=
-  Carbon.Reaches.mono_pre (Carbon.sepConj_elim_right _ _) h
+  AtomSep.Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) h
 
 theorem shiftPl_addr_zero (pl : LinkPlacement) (base : BitVec 64)
-    (sub : Carbon.ObjLink.CodeAtom) :
+    (sub : AtomSep.ObjLink.CodeAtom) :
     (LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base.shiftPl pl base).atomAddr sub.id + 0#64 =
       base := by
   simp [LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base.shiftPl]
 
-theorem shiftPl_addr_off (pl : LinkPlacement) (atomId : Carbon.ObjLink.AtomId)
-    (sub : Carbon.ObjLink.CodeAtom) (start off endOff : Nat) (h : start + off = endOff) :
+theorem shiftPl_addr_off (pl : LinkPlacement) (atomId : AtomSep.ObjLink.AtomId)
+    (sub : AtomSep.ObjLink.CodeAtom) (start off endOff : Nat) (h : start + off = endOff) :
     (LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base.shiftPl pl
       (pl.atomAddr atomId + BitVec.ofNat 64 start)).atomAddr sub.id + BitVec.ofNat 64 off =
     pl.atomAddr atomId + BitVec.ofNat 64 endOff := by
@@ -296,7 +296,7 @@ theorem polyVecPrefixBytes_succ (vecs : Nat → BitVec 128) (n : Nat) :
   | 0 => rfl
   | n + 1 => by
     rw [polyVecPrefixBytes_succ, List.length_append, polyVecPrefixBytes_length vecs n,
-        Carbon.Pure.leBytes128_length]
+        AtomSep.Pure.leBytes128_length]
     omega
 
 theorem getD_polyVecPrefixBytes (vecs : Nat → BitVec 128) :
@@ -338,7 +338,7 @@ theorem bytesToPoly16_polyVecPrefixBytes (vecs : Nat → BitVec 128) :
       rw [getD_polyVecPrefixBytes vecs 32 _ hk,
           show (16 * v.val + b / 8) / 16 = v.val by omega,
           show (16 * v.val + b / 8) % 16 = b / 8 by omega,
-          Carbon.Pure.getD_leBytes128, Carbon.Pure.lane8_eq_extractLsb',
+          AtomSep.Pure.getD_leBytes128, AtomSep.Pure.lane8_eq_extractLsb',
           BitVec.getLsbD_extractLsb']
       simp [show b % 8 < 8 by omega, show (b / 8) * 8 + b % 8 = b by omega]
     · have hbSub : b - 64 < 64 := by omega
@@ -347,7 +347,7 @@ theorem bytesToPoly16_polyVecPrefixBytes (vecs : Nat → BitVec 128) :
       rw [getD_polyVecPrefixBytes vecs 32 _ hk,
           show ((16 * v.val + 8) + (b - 64) / 8) / 16 = v.val by omega,
           show ((16 * v.val + 8) + (b - 64) / 8) % 16 = 8 + (b - 64) / 8 by omega,
-          Carbon.Pure.getD_leBytes128, Carbon.Pure.lane8_eq_extractLsb',
+          AtomSep.Pure.getD_leBytes128, AtomSep.Pure.lane8_eq_extractLsb',
           BitVec.getLsbD_extractLsb']
       simp [show (b - 64) % 8 < 8 by omega,
             show (8 + (b - 64) / 8) * 8 + (b - 64) % 8 = b by omega]
@@ -389,7 +389,7 @@ theorem ptsTo_polyVecPrefixBytes_snoc (base : BitVec 64)
   have _ := hc
   rw [polyVecPrefixBytes_succ]
   have hl1 : (polyVecPrefixBytes vecs c).length = 16 * c := polyVecPrefixBytes_length vecs c
-  have hl2 : (Arm64.leBytes128 (vecs c)).length = 16 := Carbon.Pure.leBytes128_length _
+  have hl2 : (Arm64.leBytes128 (vecs c)).length = 16 := AtomSep.Pure.leBytes128_length _
   rw [ptsTo_append (by rw [hl1, hl2]; omega), hl1]
 
 theorem ptsTo_polyPairPrefixBytes_snoc (base : BitVec 64)
@@ -401,8 +401,8 @@ theorem ptsTo_polyPairPrefixBytes_snoc (base : BitVec 64)
   have _ := hc
   rw [polyPairPrefixBytes_succ]
   have hl1 : (polyPairPrefixBytes pairs c).length = 32 * c := polyPairPrefixBytes_length pairs c
-  have hl2 : (Arm64.leBytes128 (pairs c).1).length = 16 := Carbon.Pure.leBytes128_length _
-  have hl3 : (Arm64.leBytes128 (pairs c).2).length = 16 := Carbon.Pure.leBytes128_length _
+  have hl2 : (Arm64.leBytes128 (pairs c).1).length = 16 := AtomSep.Pure.leBytes128_length _
+  have hl3 : (Arm64.leBytes128 (pairs c).2).length = 16 := AtomSep.Pure.leBytes128_length _
   rw [ptsTo_append (by rw [List.length_append, hl1, hl2, hl3]; omega),
       ptsTo_append (by rw [hl1, hl2]; omega)]
   have ha1 : base + BitVec.ofNat 64 (polyPairPrefixBytes pairs c).length =
@@ -414,27 +414,27 @@ theorem ptsTo_polyPairPrefixBytes_snoc (base : BitVec 64)
 /-- Reading a 16-byte slice at `16 * vIdx` from a 512-byte buffer gives `PolyVec128 (bytesToPoly16 bs) vIdx`. -/
 theorem word128_readSlice16_eq_polyVec128 {bs : List (BitVec 8)} (hbs : bs.length = 512)
     (vIdx : Fin 32) :
-    Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs (16 * vIdx.val) 16) 0 =
+    Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs (16 * vIdx.val) 16) 0 =
       PolyVec128 (bytesToPoly16 bs) vIdx := by
   rw [polyVec128_bytesToPoly16]
-  have hsub_len : (Carbon.Pure.readSlice bs (16 * vIdx.val) 16).length = 16 :=
-    Carbon.Pure.readSlice_length (by omega)
-  have hbytes : Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs (16 * vIdx.val) 16) 0) =
-      Carbon.Pure.readSlice bs (16 * vIdx.val) 16 := by
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (xs := Carbon.Pure.readSlice bs (16 * vIdx.val) 16)
+  have hsub_len : (AtomSep.Pure.readSlice bs (16 * vIdx.val) 16).length = 16 :=
+    AtomSep.Pure.readSlice_length (by omega)
+  have hbytes : Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs (16 * vIdx.val) 16) 0) =
+      AtomSep.Pure.readSlice bs (16 * vIdx.val) 16 := by
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := AtomSep.Pure.readSlice bs (16 * vIdx.val) 16)
           (off := 0) (by omega), List.drop_zero, List.take_of_length_le (by omega)]
   apply BitVec.eq_of_getLsbD_eq; intro b hb
   have hget : ∀ k < 16,
-      (Carbon.Pure.readSlice bs (16 * vIdx.val) 16).getD k 0#8 = bs.getD (16 * vIdx.val + k) 0#8 := by
-    intro k hk; simp [Carbon.Pure.readSlice, List.getD_eq_getElem?_getD, List.getElem?_drop, hk]
-  have hlhs : (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs (16 * vIdx.val) 16) 0).getLsbD b =
+      (AtomSep.Pure.readSlice bs (16 * vIdx.val) 16).getD k 0#8 = bs.getD (16 * vIdx.val + k) 0#8 := by
+    intro k hk; simp [AtomSep.Pure.readSlice, List.getD_eq_getElem?_getD, List.getElem?_drop, hk]
+  have hlhs : (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs (16 * vIdx.val) 16) 0).getLsbD b =
       (bs.getD (16 * vIdx.val + b / 8) 0#8).getLsbD (b % 8) := by
-    have hext : ((Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs (16 * vIdx.val) 16) 0).extractLsb'
+    have hext : ((Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs (16 * vIdx.val) 16) 0).extractLsb'
         ((b / 8) * 8) 8).getLsbD (b % 8) =
-        (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs (16 * vIdx.val) 16) 0).getLsbD b := by
+        (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs (16 * vIdx.val) 16) 0).getLsbD b := by
       rw [BitVec.getLsbD_extractLsb']
       simp [show b % 8 < 8 by omega, show (b / 8) * 8 + b % 8 = b by omega]
-    rw [← hext, ← Carbon.Pure.lane8_eq_extractLsb', ← Carbon.Pure.getD_leBytes128, hbytes,
+    rw [← hext, ← AtomSep.Pure.lane8_eq_extractLsb', ← AtomSep.Pure.getD_leBytes128, hbytes,
         hget (b / 8) (by omega)]
   rw [hlhs, BitVec.getLsbD_append]
   by_cases hb64 : b < 64
@@ -450,15 +450,15 @@ theorem word128_readSlice16_eq_polyVec128 {bs : List (BitVec 8)} (hbs : bs.lengt
 
 theorem ptsTo_readSlice24_split (p : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
     (off : Nat) (hoff : off + 24 ≤ bs.length) :
-    ptsTo p dq (Carbon.Pure.readSlice bs off 24) =
-      (ptsTo p dq (Carbon.Pure.readSlice bs off 8) ∗
-       ptsTo (p + 8#64) dq (Carbon.Pure.readSlice bs (off + 8) 4) ∗
-       ptsTo (p + 12#64) dq (Carbon.Pure.readSlice bs (off + 12) 8) ∗
-       ptsTo (p + 20#64) dq (Carbon.Pure.readSlice bs (off + 20) 4)) := by
-  have hs : Carbon.Pure.readSlice bs off 24 =
-      (Carbon.Pure.readSlice bs off 8 ++ Carbon.Pure.readSlice bs (off + 8) 4) ++
-      (Carbon.Pure.readSlice bs (off + 12) 8 ++ Carbon.Pure.readSlice bs (off + 20) 4) := by
-    dsimp only [Carbon.Pure.readSlice]
+    ptsTo p dq (AtomSep.Pure.readSlice bs off 24) =
+      (ptsTo p dq (AtomSep.Pure.readSlice bs off 8) ∗
+       ptsTo (p + 8#64) dq (AtomSep.Pure.readSlice bs (off + 8) 4) ∗
+       ptsTo (p + 12#64) dq (AtomSep.Pure.readSlice bs (off + 12) 8) ∗
+       ptsTo (p + 20#64) dq (AtomSep.Pure.readSlice bs (off + 20) 4)) := by
+  have hs : AtomSep.Pure.readSlice bs off 24 =
+      (AtomSep.Pure.readSlice bs off 8 ++ AtomSep.Pure.readSlice bs (off + 8) 4) ++
+      (AtomSep.Pure.readSlice bs (off + 12) 8 ++ AtomSep.Pure.readSlice bs (off + 20) 4) := by
+    dsimp only [AtomSep.Pure.readSlice]
     have h1 : ((bs.drop off).take 24).take 12 = (bs.drop off).take 12 := by rw [List.take_take]; rfl
     have h2 : ((bs.drop off).take 24).drop 12 = (bs.drop (off + 12)).take 12 := by rw [List.drop_take, List.drop_drop]
     have h1a : ((bs.drop off).take 12).take 8 = (bs.drop off).take 8 := by rw [List.take_take]; rfl
@@ -472,10 +472,10 @@ theorem ptsTo_readSlice24_split (p : BitVec 64) (dq : Dfrac) (bs : List (BitVec 
       _ = ((bs.drop off).take 8 ++ (bs.drop (off + 8)).take 4) ++
           ((bs.drop (off + 12)).take 8 ++ (bs.drop (off + 20)).take 4) := by
             rw [← h1a, ← h1b, ← h2a, ← h2b, List.take_append_drop 8, List.take_append_drop 8]
-  have hl0 : (Carbon.Pure.readSlice bs off 8).length = 8 := Carbon.Pure.readSlice_length (by omega)
-  have hl1 : (Carbon.Pure.readSlice bs (off + 8) 4).length = 4 := Carbon.Pure.readSlice_length (by omega)
-  have hl2 : (Carbon.Pure.readSlice bs (off + 12) 8).length = 8 := Carbon.Pure.readSlice_length (by omega)
-  have hl3 : (Carbon.Pure.readSlice bs (off + 20) 4).length = 4 := Carbon.Pure.readSlice_length (by omega)
+  have hl0 : (AtomSep.Pure.readSlice bs off 8).length = 8 := AtomSep.Pure.readSlice_length (by omega)
+  have hl1 : (AtomSep.Pure.readSlice bs (off + 8) 4).length = 4 := AtomSep.Pure.readSlice_length (by omega)
+  have hl2 : (AtomSep.Pure.readSlice bs (off + 12) 8).length = 8 := AtomSep.Pure.readSlice_length (by omega)
+  have hl3 : (AtomSep.Pure.readSlice bs (off + 20) 4).length = 4 := AtomSep.Pure.readSlice_length (by omega)
   rw [hs,
       ptsTo_append (by rw [List.length_append, List.length_append, hl0, hl1, hl2, hl3]; decide),
       ptsTo_append (by rw [hl0, hl1]; decide),
@@ -639,10 +639,10 @@ theorem lane16_deser12ModVec (vRaw : BitVec 128) (j : Fin 8)
 
 /-- Pair of raw 128-bit vectors produced on chunk `c` (`24` bytes) of `bs`. -/
 @[expose] def deser12RawPairAt (bs : List (BitVec 8)) (c : Nat) : BitVec 128 × BitVec 128 :=
-  (deser12RawVec (word64OfBytesLE (Carbon.Pure.readSlice bs (24 * c) 8) 0)
-     (word32OfBytesLE (Carbon.Pure.readSlice bs (24 * c + 8) 4) 0),
-   deser12RawVec (word64OfBytesLE (Carbon.Pure.readSlice bs (24 * c + 12) 8) 0)
-     (word32OfBytesLE (Carbon.Pure.readSlice bs (24 * c + 20) 4) 0))
+  (deser12RawVec (word64OfBytesLE (AtomSep.Pure.readSlice bs (24 * c) 8) 0)
+     (word32OfBytesLE (AtomSep.Pure.readSlice bs (24 * c + 8) 4) 0),
+   deser12RawVec (word64OfBytesLE (AtomSep.Pure.readSlice bs (24 * c + 12) 8) 0)
+     (word32OfBytesLE (AtomSep.Pure.readSlice bs (24 * c + 20) 4) 0))
 
 /-- Pair of mod-`3329` 128-bit vectors produced on chunk `c` (`24` bytes) of `bs`. -/
 @[expose] def deser12ModPairAt (bs : List (BitVec 8)) (c : Nat) : BitVec 128 × BitVec 128 :=
@@ -651,13 +651,13 @@ theorem lane16_deser12ModVec (vRaw : BitVec 128) (j : Fin 8)
 
 private theorem rawPair_slices_eq (bs : List (BitVec 8)) (c : Nat) (hlen : 24 * (c + 1) ≤ bs.length) :
     let chunk24 := (bs.drop (24 * c)).take 24
-    Carbon.Pure.readSlice bs (24 * c) 8 = (chunk24.take 12).take 8 ∧
-    Carbon.Pure.readSlice bs (24 * c + 8) 4 = ((chunk24.take 12).drop 8).take 4 ∧
-    Carbon.Pure.readSlice bs (24 * c + 12) 8 = (chunk24.drop 12).take 8 ∧
-    Carbon.Pure.readSlice bs (24 * c + 20) 4 = ((chunk24.drop 12).drop 8).take 4 ∧
+    AtomSep.Pure.readSlice bs (24 * c) 8 = (chunk24.take 12).take 8 ∧
+    AtomSep.Pure.readSlice bs (24 * c + 8) 4 = ((chunk24.take 12).drop 8).take 4 ∧
+    AtomSep.Pure.readSlice bs (24 * c + 12) 8 = (chunk24.drop 12).take 8 ∧
+    AtomSep.Pure.readSlice bs (24 * c + 20) 4 = ((chunk24.drop 12).drop 8).take 4 ∧
     (chunk24.take 12).length = 12 ∧ chunk24.length = 24 := by
   have _ := hlen
-  dsimp only [Carbon.Pure.readSlice]
+  dsimp only [AtomSep.Pure.readSlice]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [List.take_take, List.take_take]; rfl
   · rw [List.take_take, List.drop_take, List.drop_drop, List.take_take]; rfl

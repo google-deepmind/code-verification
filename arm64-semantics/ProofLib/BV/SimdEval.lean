@@ -14,21 +14,21 @@ public import ProofLib.Pure.SimdLanes
 public import ProofLib.BV.EvalPure
 
 /-!
-# AdvSIMD Lane Unfolding & Evaluator-to-`Carbon.Pure` Bridges (`ProofLib.BV.SimdEval`)
+# AdvSIMD Lane Unfolding & Evaluator-to-`AtomSep.Pure` Bridges (`ProofLib.BV.SimdEval`)
 
 - **Layer / Role**: Untrusted proof infrastructure (`ProofLib:Proof`, `Init`-only).
 - **Purpose**: Public `List.range`-fold bridges for `Arm64.zipSimdLanes`, `Arm64.mapSimdLanes`,
   and `Arm64.narrowSimdLanes`, lane-wise `simdLaneUInt` / `simdLaneSInt` correspondence lemmas,
   and `@[simp]` rewrite bridges normalizing stepped AdvSIMD vector operations (`XTN`/`XTN2`,
   `SHRN`/`SHRN2`, `USRA`/`SSRA`, `SSHR`, `MUL`/`MLA`/`MLS`, `SQDMULH`/`SQRDMULH`, `BSL`/`BIT`/`BIF`)
-  directly into `Carbon.Pure` lane combinators.
+  directly into `AtomSep.Pure` lane combinators.
 -/
 
 set_option autoImplicit false
 
 public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 
@@ -1463,7 +1463,7 @@ private theorem setWidth32_aslSignedSat32 (x : Int) :
   by_cases h1 : 2147483647 < q <;> by_cases h2 : q < -2147483648 <;> simp [h1, h2]
 
 /-- `SQDMULH Vd.8H, Vn.8H, Vm.8H` (`q = true, u = false, size = 1#2, opcode = 22#5`) in
-    `Arm64.evalSimdThreeSameExt` equals `Carbon.Pure.simdSqdmulh16 vn vm`. -/
+    `Arm64.evalSimdThreeSameExt` equals `AtomSep.Pure.simdSqdmulh16 vn vm`. -/
 @[simp] theorem evalSimdThreeSameExt_sqdmulh_8h (vd vn vm : BitVec 128) :
     evalSimdThreeSameExt true false 1#2 22#5 vd vn vm = .ok (Pure.simdSqdmulh16 vn vm) := by
   dsimp only [evalSimdThreeSameExt]
@@ -1472,7 +1472,7 @@ private theorem setWidth32_aslSignedSat32 (x : Int) :
   rw [h16, zipSimdLanes_sqdmulh_8h]
 
 /-- `SQRDMULH Vd.8H, Vn.8H, Vm.8H` (`q = true, u = true, size = 1#2, opcode = 22#5`) in
-    `Arm64.evalSimdThreeSameExt` equals `Carbon.Pure.simdSqrdmulh16 vn vm`. -/
+    `Arm64.evalSimdThreeSameExt` equals `AtomSep.Pure.simdSqrdmulh16 vn vm`. -/
 @[simp] theorem evalSimdThreeSameExt_sqrdmulh_8h (vd vn vm : BitVec 128) :
     evalSimdThreeSameExt true true 1#2 22#5 vd vn vm = .ok (Pure.simdSqrdmulh16 vn vm) := by
   dsimp only [evalSimdThreeSameExt]
@@ -1481,7 +1481,7 @@ private theorem setWidth32_aslSignedSat32 (x : Int) :
   rw [h16, zipSimdLanes_sqrdmulh_8h]
 
 /-- `SQDMULH Vd.4S, Vn.4S, Vm.4S` (`q = true, u = false, size = 2#2, opcode = 22#5`) in
-    `Arm64.evalSimdThreeSameExt` equals `Carbon.Pure.simdSqdmulh32 vn vm`. -/
+    `Arm64.evalSimdThreeSameExt` equals `AtomSep.Pure.simdSqdmulh32 vn vm`. -/
 @[simp] theorem evalSimdThreeSameExt_sqdmulh_4s (vd vn vm : BitVec 128) :
     evalSimdThreeSameExt true false 2#2 22#5 vd vn vm = .ok (Pure.simdSqdmulh32 vn vm) := by
   dsimp only [evalSimdThreeSameExt]
@@ -1490,7 +1490,7 @@ private theorem setWidth32_aslSignedSat32 (x : Int) :
   rw [h32, zipSimdLanes_sqdmulh_4s]
 
 /-- `SQRDMULH Vd.4S, Vn.4S, Vm.4S` (`q = true, u = true, size = 2#2, opcode = 22#5`) in
-    `Arm64.evalSimdThreeSameExt` equals `Carbon.Pure.simdSqrdmulh32 vn vm`. -/
+    `Arm64.evalSimdThreeSameExt` equals `AtomSep.Pure.simdSqrdmulh32 vn vm`. -/
 @[simp] theorem evalSimdThreeSameExt_sqrdmulh_4s (vd vn vm : BitVec 128) :
     evalSimdThreeSameExt true true 2#2 22#5 vd vn vm = .ok (Pure.simdSqrdmulh32 vn vm) := by
   dsimp only [evalSimdThreeSameExt]
@@ -1559,7 +1559,7 @@ private theorem setWidth32_aslSignedSat32 (x : Int) :
   rfl
 
 namespace Pure
-export Carbon (
+export AtomSep (
   lane8_foldl_range lane16_foldl_range lane32_foldl_range lane64_foldl_range
   zipSimdLanes_true_8 zipSimdLanes_false_8 zipSimdLanes_true_16 zipSimdLanes_false_16
   zipSimdLanes_true_32 zipSimdLanes_false_32 zipSimdLanes_true_64
@@ -1575,4 +1575,4 @@ export Carbon (
 )
 end Pure
 
-end Carbon
+end AtomSep

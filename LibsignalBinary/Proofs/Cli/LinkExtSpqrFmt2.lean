@@ -36,7 +36,7 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CodeAtomLoaded Dfrac Entails
   RODataAtomLoaded Reaches SepPersistent SepProp StackBelow
   bupd_frame_l bupd_frame_r pers_dup
@@ -45,7 +45,7 @@ open Carbon (
   sepConj_assoc sepConj_elim_right
   sepConj_mono sepConj_mono_right sepExists_mono
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ reallocPhysCost reallocSlotsCost)
 open VerifiedLibraries.RustStd (
@@ -89,12 +89,7 @@ attribute [local simp]
     ptsTo strPtr dq bs ∗ recv dataPtr rem
   post := fun _ rb' =>
     ptsTo strPtr dq bs ∗ ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ recv dataPtr (rem - bs.length)
-@[simp] theorem bfmtWriteStrSpec_frameX16 (sn : Nat) (recv : BitVec 64 → Nat → SepProp)
-    (dp sp : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (rem : Nat) :
-    (bfmtWriteStrSpec sn recv dp sp dq bs rem).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem bfmtWriteStrSpec_frameX30 (sn : Nat) (recv : BitVec 64 → Nat → SepProp)
-    (dp sp : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (rem : Nat) :
-    (bfmtWriteStrSpec sn recv dp sp dq bs rem).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bfmtWriteStrSpec
 
 /-- Bounded-capacity `core::fmt::Write` vtable bundle tracking remaining byte allowance `rem : Nat`. -/
 structure BoundedFmtVtable (onExit : ProcessOutcome → Prop) (ctx : SepProp) where
@@ -156,10 +151,10 @@ theorem allocCliStringVtable_props {pl : LinkPlacement} :
         (leBytes64 (pl.atomAddr allocCliStringWriteStrAtom.id)) := by
   refine Entails.trans (Entails.of_eq (pers_dup _)) (sepConj_mono ?_ ?_)
   · refine Entails.trans (roDataAtomLoaded_bounds allocCliStringVtableAtom pl)
-      (Carbon.pure_elim fun ⟨hal, hb⟩ => pure_intro ⟨hal, by change _ + 48 ≤ 2 ^ 48 at hb; omega⟩)
+      (AtomSep.pure_elim fun ⟨hal, hb⟩ => pure_intro ⟨hal, by change _ + 48 ≤ 2 ^ 48 at hb; omega⟩)
   · refine Entails.trans (rodata_slot_both (atom := allocCliStringVtableAtom) (off := 24)
       (tgt := .atom allocCliStringWriteStrAtom.id 0)) ?_
-    dsimp only [ptsToU64, Carbon.ObjLink.LinkPlacement.targetBase]; rw [BitVec.add_zero]
+    dsimp only [ptsToU64, AtomSep.ObjLink.LinkPlacement.targetBase]; rw [BitVec.add_zero]
     exact sepConj_elim_right _ _
 
 /-! ## 2. Bounded `Formatter::{write_str, pad_integral}` & `<u64 as Display>::fmt` -/
@@ -178,14 +173,7 @@ theorem allocCliStringVtable_props {pl : LinkPlacement} :
   post := fun _ rb' =>
     ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
     ptsTo strPtr sdq bs ∗ ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ vt.recv dataPtr (rem - bs.length)
-@[simp] theorem bfmtFormatterWriteStrSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    (vt : BoundedFmtVtable onExit ctx) (fp dp : BitVec 64) (fdq : Dfrac) (fl : BitVec 32)
-    (w p : BitVec 16) (sp : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) (rem : Nat) :
-    (bfmtFormatterWriteStrSpec vt fp dp fdq fl w p sp sdq bs rem).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem bfmtFormatterWriteStrSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    (vt : BoundedFmtVtable onExit ctx) (fp dp : BitVec 64) (fdq : Dfrac) (fl : BitVec 32)
-    (w p : BitVec 16) (sp : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) (rem : Nat) :
-    (bfmtFormatterWriteStrSpec vt fp dp fdq fl w p sp sdq bs rem).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bfmtFormatterWriteStrSpec
 
 theorem bfmt_formatter_write_str_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (vt : BoundedFmtVtable onExit ctx)
@@ -239,14 +227,7 @@ theorem bfmt_formatter_write_str_ok {onExit : ProcessOutcome → Prop} {pl : Lin
   post := fun _ rb' =>
     ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags 0#16 prec) ∗
     ptsTo digitsPtr ddq digits ∗ ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ vt.recv dataPtr (rem - digits.length)
-@[simp] theorem bfmtPadIntegralSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    (vt : BoundedFmtVtable onExit ctx) (fp dp : BitVec 64) (fdq : Dfrac) (fl : BitVec 32)
-    (p : BitVec 16) (digP : BitVec 64) (ddq : Dfrac) (digs : List (BitVec 8)) (rem : Nat) :
-    (bfmtPadIntegralSpec vt fp dp fdq fl p digP ddq digs rem).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem bfmtPadIntegralSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    (vt : BoundedFmtVtable onExit ctx) (fp dp : BitVec 64) (fdq : Dfrac) (fl : BitVec 32)
-    (p : BitVec 16) (digP : BitVec 64) (ddq : Dfrac) (digs : List (BitVec 8)) (rem : Nat) :
-    (bfmtPadIntegralSpec vt fp dp fdq fl p digP ddq digs rem).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bfmtPadIntegralSpec
 
 private theorem flags_bit21_zero_and {flags : BitVec 32} (h21 : flags &&& 0x200000#32 = 0#32) :
     (BitVec.zeroExtend 64 flags &&& 0x200000#64).truncate 32 = 0#32 := by
@@ -377,12 +358,7 @@ theorem bfmt_pad_integral_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   post := fun _ rb' =>
     argRes ∗ ptsTo fmtPtr .full (formatterBytes dataPtr vt.vtablePtr defaultFmtFlags 0#16 0#16) ∗
     ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ vt.recv dataPtr (rem - budget)
-@[simp] theorem bfmtArgSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    (vt : BoundedFmtVtable onExit ctx) (sn b : Nat) (ar : SepProp) (vp fp dp : BitVec 64) (r : Nat) :
-    (bfmtArgSpec vt sn b ar vp fp dp r).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem bfmtArgSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    (vt : BoundedFmtVtable onExit ctx) (sn b : Nat) (ar : SepProp) (vp fp dp : BitVec 64) (r : Nat) :
-    (bfmtArgSpec vt sn b ar vp fp dp r).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bfmtArgSpec
 
 private theorem disp_off_56 (s : BitVec 64) : s + 48#64 + 8#64 = s + 56#64 := by rw [BitVec.add_assoc]; rfl
 private theorem sub_twenty_sub_len {L : Nat} (hL : L ≤ 20) :

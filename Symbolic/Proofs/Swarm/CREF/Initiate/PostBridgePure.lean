@@ -51,8 +51,7 @@ open CryptoVerification.E2E.Record
   let agr0 := aliceLitAgreement r bundle ds
   let pqr0 := gamma interpretation S0 g0 agr0.2.pqr
   let pqBytes := S0.init pqr0 [0#8]
-  ∃ (ourIdentity theirIdentity : IdentityKey)
-    (theirRatchetKey baseKey : PublicKey) (rk1 : RootKey) (ck0 : BitVec 256)
+  ∃ (ourIdentity theirIdentity : IdentityKey) (theirRatchetKey baseKey : PublicKey) (rk1 : RootKey) (ck0 : BitVec 256)
     (sendingKeyPair : KeyPair) (ck1 : ChainKey) (opkId? : Option (BitVec 32))
     (spkId kyberPreKeyId remoteRegId : BitVec 32),
     let sess := aliceInitiatedSessionV1
@@ -68,14 +67,10 @@ open CryptoVerification.E2E.Record
     baseKey.serialize = ecKey (pubBytes interpretation (ds.getD 0 [])) ∧
     sendingKeyPair.publicKey.bytes.toList = pubBytes interpretation (ds.getD 33 []) ∧
     ck1.index = 0#32 ∧
-    CryptoGames.HMAC.keyToBytes32 ck1.key =
-      gamma interpretation S0 g0
-        (DY.Libsignal.PQXDH.createChain agr0.2.rk
+    CryptoGames.HMAC.keyToBytes32 ck1.key = gamma interpretation S0 g0 (DY.Libsignal.PQXDH.createChain agr0.2.rk
           (DY.DiffieHellman.dhPk (hwLit (secretBytes r 2)))
           (hwLit (ds.getD 33 []))).2 ∧
-    CryptoGames.HMAC.keyToBytes32 rk1 =
-      gamma interpretation S0 g0
-        (DY.Libsignal.TripleRatchet.createChain agr0.2.rk
+    CryptoGames.HMAC.keyToBytes32 rk1 = gamma interpretation S0 g0 (DY.Libsignal.TripleRatchet.createChain agr0.2.rk
           (DY.DiffieHellman.dhPk (hwLit (secretBytes r 2)))
           (hwLit (ds.getD 33 []))).1 ∧
     sendingKeyPair.privateKey.bytes.toList = clamp (ds.getD 33 []) ∧
@@ -87,19 +82,15 @@ theorem gamma_tr_createChain_fst (interpretation : ExternInterpretation)
     (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
     (S : OpaqueSymbolSemantics) (g : Ghost) (rk theirPk ourSk : DY.Bytes) :
     gamma interpretation S g (DY.Libsignal.TripleRatchet.createChain rk theirPk ourSk).1 =
-      createChainRootBytes interpretation
-        (gamma interpretation S g rk) (gamma interpretation S g theirPk)
+      createChainRootBytes interpretation (gamma interpretation S g rk) (gamma interpretation S g theirPk)
         (gamma interpretation S g ourSk) := by
-  have hcc : (DY.Libsignal.TripleRatchet.createChain rk theirPk ourSk).1 =
-      DY.Libsignal.TripleRatchet.hkdfBlock1
+  have hcc : (DY.Libsignal.TripleRatchet.createChain rk theirPk ourSk).1 = DY.Libsignal.TripleRatchet.hkdfBlock1
         (DY.Libsignal.TripleRatchet.hmac rk (PQXDH.agree theirPk ourSk))
         (DY.Libsignal.TripleRatchet.lit "WhisperRatchet") := rfl
-  rw [hcc, TR.gamma_hkdfBlock1, TR.gamma_hmac, TR.gamma_agree interpretation hEq,
-      TR.gamma_whisperRatchet]; rfl
+  rw [hcc, TR.gamma_hkdfBlock1, TR.gamma_hmac, TR.gamma_agree interpretation hEq, TR.gamma_whisperRatchet]; rfl
 
 /-- Pure byte-level form of `AliceInitiatedV1PostPure`. -/
-theorem aliceInitiatedV1_bytes_pure
-    (interpretation : ExternInterpretation)
+theorem aliceInitiatedV1_bytes_pure (interpretation : ExternInterpretation)
     (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
     (r : ProtocolSetup) (bundle : HwBytes) (ds : List HwBytes) (recState : HwBytes)
     (hV1 : AliceInitiatedV1PostPure interpretation r bundle ds recState) :
@@ -123,11 +114,9 @@ theorem aliceInitiatedV1_bytes_pure
       baseKey.serialize = ecKey (pubBytes interpretation (ds.getD 0 [])) ∧
       sendingKeyPair.publicKey.bytes.toList = pubBytes interpretation (ds.getD 33 []) ∧
       ck1.index = 0#32 ∧
-      CryptoGames.HMAC.keyToBytes32 ck1.key =
-        createChainKeyBytes interpretation
+      CryptoGames.HMAC.keyToBytes32 ck1.key = createChainKeyBytes interpretation
           kdfB.1 (pubBytes interpretation (secretBytes r 2)) (ds.getD 33 []) ∧
-      CryptoGames.HMAC.keyToBytes32 rk1 =
-        createChainRootBytes interpretation
+      CryptoGames.HMAC.keyToBytes32 rk1 = createChainRootBytes interpretation
           kdfB.1 (pubBytes interpretation (secretBytes r 2)) (ds.getD 33 []) ∧
       sendingKeyPair.privateKey.bytes.toList = clamp (ds.getD 33 []) ∧
       theirRatchetKey.serialize = ecKey (pubBytes interpretation (secretBytes r 2)) ∧
@@ -138,13 +127,11 @@ theorem aliceInitiatedV1_bytes_pure
   let S0 : OpaqueSymbolSemantics := compSemOf interpretation r
   let agr0 := aliceLitAgreement r bundle ds
   have hstate := hV1
-  have ⟨hct, hrk, hck, hpqr⟩ :
-      gamma interpretation S0 g0 agr0.1 = ctB ∧
+  have ⟨hct, hrk, hck, hpqr⟩ : gamma interpretation S0 g0 agr0.1 = ctB ∧
       gamma interpretation S0 g0 agr0.2.rk = kdfB.1 ∧
       gamma interpretation S0 g0 agr0.2.ck = kdfB.2.1 ∧
       gamma interpretation S0 g0 agr0.2.pqr = kdfB.2.2 := by
-    have hopk0 :
-        ((if bundle[4]? = some 1#8 then some (hwLit (slice bundle 10 32)) else none).map
+    have hopk0 : ((if bundle[4]? = some 1#8 then some (hwLit (slice bundle 10 32)) else none).map
           (gamma interpretation S0 g0)) =
         if bundle[4]? = some 1#8 then some (slice bundle 10 32) else none := by
       split_ifs <;> [exact congrArg some (gamma_hwLit interpretation S0 g0 (slice bundle 10 32)); rfl]
@@ -156,24 +143,16 @@ theorem aliceInitiatedV1_bytes_pure
       (gamma_hwLit interpretation S0 g0 (r.opaqueBytes (setupPublic r 6)))
       hopk0
       (gamma_hwLit interpretation S0 g0 (entropyBytes ds))
-  have hcc2 :
-      gamma interpretation S0 g0
-        (DY.Libsignal.PQXDH.createChain agr0.2.rk
+  have hcc2 : gamma interpretation S0 g0 (DY.Libsignal.PQXDH.createChain agr0.2.rk
           (DY.DiffieHellman.dhPk (hwLit (secretBytes r 2)))
           (hwLit (ds.getD 33 []))).2 =
-      createChainKeyBytes interpretation
-        kdfB.1 (pubBytes interpretation (secretBytes r 2)) (ds.getD 33 []) := by
-    rw [gamma_pqxdh_createChain_snd interpretation hEq S0 g0, hrk,
-        gamma_dhPk, gamma_hwLit, gamma_hwLit]; rfl
-  have hcc1 :
-      gamma interpretation S0 g0
-        (DY.Libsignal.TripleRatchet.createChain agr0.2.rk
+      createChainKeyBytes interpretation kdfB.1 (pubBytes interpretation (secretBytes r 2)) (ds.getD 33 []) := by
+    rw [gamma_pqxdh_createChain_snd interpretation hEq S0 g0, hrk, gamma_dhPk, gamma_hwLit, gamma_hwLit]; rfl
+  have hcc1 : gamma interpretation S0 g0 (DY.Libsignal.TripleRatchet.createChain agr0.2.rk
           (DY.DiffieHellman.dhPk (hwLit (secretBytes r 2)))
           (hwLit (ds.getD 33 []))).1 =
-      createChainRootBytes interpretation
-        kdfB.1 (pubBytes interpretation (secretBytes r 2)) (ds.getD 33 []) := by
-    rw [gamma_tr_createChain_fst interpretation hEq S0 g0, hrk,
-        gamma_dhPk, gamma_hwLit, gamma_hwLit]; rfl
+      createChainRootBytes interpretation kdfB.1 (pubBytes interpretation (secretBytes r 2)) (ds.getD 33 []) := by
+    rw [gamma_tr_createChain_fst interpretation hEq S0 g0, hrk, gamma_dhPk, gamma_hwLit, gamma_hwLit]; rfl
   have ⟨ourIdentity, theirIdentity, theirRatchetKey, baseKey, rk1, ck0,
     sendingKeyPair, ck1, opkId?, spkId, kyberPreKeyId, remoteRegId,
     hcanon, hscopeP, hscopeQ, hlen62, hourId, htheirId, hbaseKey, hsendPub, hckIdx, hckKey,
@@ -198,10 +177,8 @@ for `recState`. -/
 theorem initiate_post_bridge (interpretation : ExternInterpretation)
     (hext : PureExternContracts interpretation) (r : ProtocolSetup) (hwf : ProtocolSetupWF r)
     {who : List Participant} (g : Ghost) (ms : List Move) (acc : List MachineEvent)
-    (bundle : HwBytes) (ds : List HwBytes) (recState : HwBytes)
-    (bh : DY.Libsignal.PQXDH.BundleHandles)
-    (hhon : HonestBundle interpretation r bundle)
-    (hV1 : AliceInitiatedV1PostPure interpretation r bundle ds recState)
+    (bundle : HwBytes) (ds : List HwBytes) (recState : HwBytes) (bh : DY.Libsignal.PQXDH.BundleHandles)
+    (hhon : HonestBundle interpretation r bundle) (hV1 : AliceInitiatedV1PostPure interpretation r bundle ds recState)
     (hds_lens : ds.map List.length = initiateFullDrawLengths)
     (hm : MatchedPrefix interpretation r (compSemOf interpretation r) who g
       (ms ++ [.aliceStart r.alice r.bob 4 6 bh 35])
@@ -261,8 +238,7 @@ theorem initiate_post_bridge (interpretation : ExternInterpretation)
     have htr' : runTraceMoves r (ms ++ [.aliceStart r.alice r.bob 4 6 bh 35]) = aliceStartTrOfOut tr r.alice r.bob o := by
       rw [runTrace_snoc]; exact hnext_ok
     have hF_all := hhm_for; rw [runVis_snoc, vis_aliceStart_35 hnext_ok] at hF_all
-    have hlen35 :
-        ((.recv bundle :: ds.map MachineEvent.rng) : List MachineEvent).length =
+    have hlen35 : ((.recv bundle :: ds.map MachineEvent.rng) : List MachineEvent).length =
         ((⟨.recv, received tr ([bh.spk, bh.spkSig, bh.pqpk, bh.pqpkSig] ++ bh.opk.toList), .bundle, none⟩ : VisEntry) ::
           (rngEntry (randTerm tr.length 32) :: kyberCoinEntries (randTerm (tr.length + 1) 32) ++
             [{ rngEntry (randTerm (tr.length + 2) 32) with anchor := some (tr.length + 5) }])).length := by
@@ -338,8 +314,7 @@ theorem initiate_post_bridge (interpretation : ExternInterpretation)
       · rw [htr']; exact getMessageSentAt_ek_aliceStartTrOfOut tr r.alice r.bob o
       · rw [htr']; exact getMessageSentAt_ct_aliceStartTrOfOut tr r.alice r.bob o
       · rw [hbaseKey, ho_ek, gamma_dhPk, hγ_ek]; rfl
-      · refine ⟨sessionToRecordRecPending sess, ?_,
-          aliceStart_stateRel_pending interpretation r g tr o
+      · refine ⟨sessionToRecordRecPending sess, ?_, aliceStart_stateRel_pending interpretation r g tr o
             ourIdentity theirIdentity theirRatchetKey baseKey rk1 ck0 sendingKeyPair ck1
             opkId? spkId kyberPreKeyId remoteRegId (kyberKey ctB) pqBytes
             hdhs_len hck0_len hourId_st htheirId_st hrk1_st hsendPub_st hsendPriv_st

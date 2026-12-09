@@ -18,7 +18,7 @@ public import VCVio.OracleComp.Constructions.SampleableType.Basic
 # Session primitive oracle (DSL-free)
 
 **Trusted: the statement.** See `Computational/docs/TRUSTED_BASE.md`. Its import
-closure contains nothing from `Reductions/ReductionDsl/`.
+closure contains nothing from `Proofs/ReductionDsl/`.
 
 1. In namespace `ReductionDsl`: primitive operation enums (`AtomicSymOp`, `AtomicGroupOp`,
    `AtomicSpqrKemOp`, `AtomicCurveCheckOp`, `AtomicPtEncOp`, `AtomicPtDecOp`), SPQR V1 helpers
@@ -74,22 +74,10 @@ inductive AtomicSpqrKemOp where
   | kem768FromSeed | kem768Encaps1 | kem768Encaps2 | kem768Decaps | kem768ValidPk
   deriving DecidableEq, Repr
 
-/-! ## SPQR V1 structured values -/
-
-/-- `ChainParamsPB` as `(maxJump, maxOooKeys)`. -/
-abbrev SpqrParamsV := BitVec 32 × BitVec 32
-/-- `VersionNegotiationPB` as `(authKey, direction, minVersion, chainParams?)`. -/
-abbrev SpqrVnV := Bytes × BitVec 32 × BitVec 32 × Option SpqrParamsV
-/-- One previous-key entry `(index, key)` of an epoch direction. -/
-abbrev SpqrPrevEntryV := BitVec 32 × BitVec 256
-/-- `EpochDirectionPB` as `(ctr, next, prevEntries, prevTail)`. -/
-abbrev SpqrDirV := BitVec 32 × Bytes × List SpqrPrevEntryV × Bytes
-/-- `ChainEpochPB` as `(send?, recv?)`. -/
-abbrev SpqrEpochLinkV := Option SpqrDirV × Option SpqrDirV
-/-- `ChainPB` as `(direction, currentEpoch, links, nextRoot, sendEpoch, params?)`. -/
-abbrev SpqrChainV := BitVec 32 × BitVec 64 × List SpqrEpochLinkV × Bytes × BitVec 64 × Option SpqrParamsV
-
 section SpqrHelpers
+
+open CryptoVerification CryptoVerification.E2E CryptoVerification.LibsignalProtoCodec
+open CryptoGames HMAC HKDF
 
 /-- Big-endian `u32` from the first four bytes (`0` if shorter). -/
 def e2eReadU32BE : Bytes → BitVec 32
@@ -111,10 +99,7 @@ def splitSpqrPrev : ℕ → Bytes → List (BitVec 32 × BitVec 256) × Bytes
 def joinSpqrPrev (entries : List (BitVec 32 × BitVec 256)) (tail : Bytes) : Bytes :=
   (entries.flatMap fun (idx, key) => HMAC.toBEBytes 4 idx ++ HMAC.keyToBytes32 key) ++ tail.take 35
 
-end SpqrHelpers
-
-section CryptoHelpers
-
+/-- Serializes the SPQR V1 message-type byte and chunk payload suffix (capped at 64 bytes). -/
 def spqrMsgPayloadSuffix {P : LibsignalSpqrV1.PolyApi}
     (m : LibsignalSpqrV1.Message P) : Bytes :=
   let tByte := [(LibsignalSpqrV1.MessageType.from_payload m.payload).toU8]
@@ -124,7 +109,7 @@ def spqrMsgPayloadSuffix {P : LibsignalSpqrV1.PolyApi}
     | .none | .ct1Ack _ => []
   (tByte ++ body).take 64
 
-end CryptoHelpers
+end SpqrHelpers
 
 end ReductionDsl
 
@@ -132,42 +117,69 @@ namespace SessionPrim
 
 open OracleSpec OracleComp
 open MainSecurity (BitCodec)
-open ReductionDsl
 open CryptoVerification CryptoVerification.E2E CryptoVerification.LibsignalProtoCodec
 open CryptoGames
 open Ratchet LibsignalInst LibsignalSession LibsignalSessionApi HMAC HKDF CBC LibsignalAead SM CKA
+
+export ReductionDsl (
+  AtomicCurveCheckOp AtomicPtEncOp AtomicPtDecOp AtomicSymOp AtomicGroupOp AtomicSpqrKemOp
+  e2eReadU32BE splitSpqrPrev joinSpqrPrev spqrMsgPayloadSuffix
+)
+
+/-! ## SPQR V1 structured values -/
+
+/-- `ChainParamsPB` as `(maxJump, maxOooKeys)`. -/
+abbrev SpqrParamsV := BitVec 32 × BitVec 32
+/-- `VersionNegotiationPB` as `(authKey, direction, minVersion, chainParams?)`. -/
+abbrev SpqrVnV := Bytes × BitVec 32 × BitVec 32 × Option SpqrParamsV
+/-- One previous-key entry `(index, key)` of an epoch direction. -/
+abbrev SpqrPrevEntryV := BitVec 32 × BitVec 256
+/-- `EpochDirectionPB` as `(ctr, next, prevEntries, prevTail)`. -/
+abbrev SpqrDirV := BitVec 32 × Bytes × List SpqrPrevEntryV × Bytes
+/-- `ChainEpochPB` as `(send?, recv?)`. -/
+abbrev SpqrEpochLinkV := Option SpqrDirV × Option SpqrDirV
+/-- `ChainPB` as `(direction, currentEpoch, links, nextRoot, sendEpoch, params?)`. -/
+abbrev SpqrChainV := BitVec 32 × BitVec 64 × List SpqrEpochLinkV × Bytes × BitVec 64 × Option SpqrParamsV
 
 /-! ## SPQR V1 conversion and transition helpers -/
 
 section SpqrHelpers
 
+/-- Converts `ChainParamsPB` into its flat tuple representation `SpqrParamsV`. -/
 def spqrParamsToV (p : LibsignalSpqrV1.ChainParamsPB) : SpqrParamsV :=
   (p.maxJump, p.maxOooKeys)
 
+/-- Reconstructs `ChainParamsPB` from its flat tuple representation `SpqrParamsV`. -/
 def spqrParamsOfV (v : SpqrParamsV) : LibsignalSpqrV1.ChainParamsPB :=
   { maxJump := v.1, maxOooKeys := v.2 }
 
+/-- Converts `VersionNegotiationPB` into its flat tuple representation `SpqrVnV`. -/
 def spqrVnToV (vn : LibsignalSpqrV1.VersionNegotiationPB) : SpqrVnV :=
   (vn.authKey.take 64, (vn.direction, (vn.minVersion,
     vn.chainParams.map (spqrParamsToV))))
 
+/-- Reconstructs `VersionNegotiationPB` from its flat tuple representation `SpqrVnV`. -/
 def spqrVnOfV (v : SpqrVnV) : LibsignalSpqrV1.VersionNegotiationPB :=
   { authKey := v.1, direction := v.2.1, minVersion := v.2.2.1,
     chainParams := v.2.2.2.map (spqrParamsOfV) }
 
+/-- Converts `EpochDirectionPB` into its flat tuple representation `SpqrDirV`. -/
 def spqrDirToV (d : LibsignalSpqrV1.EpochDirectionPB) : SpqrDirV :=
   let (entries, tail) := splitSpqrPrev 2201 d.prev
   (d.ctr, (d.next.take 64, (entries, tail)))
 
+/-- Reconstructs `EpochDirectionPB` from its flat tuple representation `SpqrDirV`. -/
 def spqrDirOfV (v : SpqrDirV) : LibsignalSpqrV1.EpochDirectionPB :=
   { ctr := v.1, next := v.2.1, prev := joinSpqrPrev v.2.2.1 v.2.2.2 }
 
+/-- Converts `ChainPB` into its flat tuple representation `SpqrChainV`. -/
 def spqrChainToV (c : LibsignalSpqrV1.ChainPB) : SpqrChainV :=
   let links := (c.links.take 4).map fun lk =>
     (lk.send.map (spqrDirToV), lk.recv.map (spqrDirToV))
   (c.direction, (c.currentEpoch, (links, (c.nextRoot.take 64, (c.sendEpoch,
     c.params.map (spqrParamsToV))))))
 
+/-- Reconstructs `ChainPB` from its flat tuple representation `SpqrChainV`. -/
 def spqrChainOfV (v : SpqrChainV) : LibsignalSpqrV1.ChainPB :=
   let links := v.2.2.1.map fun (s?, r?) =>
     ({ send := s?.map (spqrDirOfV),
@@ -176,6 +188,8 @@ def spqrChainOfV (v : SpqrChainV) : LibsignalSpqrV1.ChainPB :=
     nextRoot := v.2.2.2.1, sendEpoch := v.2.2.2.2.1,
     params := v.2.2.2.2.2.map (spqrParamsOfV) }
 
+/-- Evaluates one SPQR V1 braid `send` step on serialized `V1State` bytes and 512-bit coins,
+returning `(panicked, some (newV1, msgEpoch, epochSecret?, payloadSuffix))`. -/
 def spqrBraidSendEval (F : ShaCompress) (K : LibsignalSpqrV1.MlKem)
     (v1Raw : Bytes) (coins : BitVec 512) :
     Bool × Option (Bytes × BitVec 64 × Option (BitVec 64 × BitVec 256) × Bytes) :=
@@ -195,6 +209,8 @@ def spqrBraidSendEval (F : ShaCompress) (K : LibsignalSpqrV1.MlKem)
         let epSec? := sOut.key.map fun es => (es.epoch, HKDF.bytesToKey32 es.secret)
         (false, some (newV1, (sOut.msg.epoch, (epSec?, spqrMsgPayloadSuffix sOut.msg))))
 
+/-- Evaluates one SPQR V1 braid `recv` step on serialized `V1State` bytes and incoming message
+payload, returning `(panicked, isStateDecodeErr, some (epochSecret?, newV1))`. -/
 def spqrBraidRecvEval (F : ShaCompress) (K : LibsignalSpqrV1.MlKem)
     (v1Raw : Bytes) (msgEpoch : BitVec 64) (remaining : Bytes) :
     Bool × Bool × Option (Option (BitVec 64 × BitVec 256) × Bytes) :=
@@ -217,6 +233,8 @@ def spqrBraidRecvEval (F : ShaCompress) (K : LibsignalSpqrV1.MlKem)
           let epSec? := rOut.key.map fun es => (es.epoch, HKDF.bytesToKey32 es.secret)
           (false, false, some (epSec?, newV1))
 
+/-- Evaluates SPQR V1 version-negotiation initialization (`initInner`), returning
+`(panicked, some v1Raw?)`. -/
 def spqrNegotiateInitEval (F : ShaCompress) (K : LibsignalSpqrV1.MlKem)
     (verByte : BitVec 8) (dirI32 : BitVec 32) (authKey : Bytes) :
     Bool × Option (Option Bytes) :=
@@ -231,6 +249,7 @@ def spqrNegotiateInitEval (F : ShaCompress) (K : LibsignalSpqrV1.MlKem)
       | .ok pb? =>
         (false, some (pb?.map fun pb => (LibsignalSpqrV1.V1State.encodeRaw pb).take 48000))
 
+/-- Evaluates `chainFromVersionNegotiation` over flat tuple representations `SpqrVnV → Option SpqrChainV`. -/
 def spqrChainFromVnEval (F : ShaCompress) (vn : SpqrVnV) :
     Option SpqrChainV :=
   match LibsignalSpqrV1.chainFromVersionNegotiation
@@ -238,6 +257,7 @@ def spqrChainFromVnEval (F : ShaCompress) (vn : SpqrVnV) :
   | .ok c => some (spqrChainToV c.intoPb)
   | .error _ => none
 
+/-- Evaluates `Chain.addEpoch` on a flat `SpqrChainV`, returning `(panicked, some newChain)`. -/
 def spqrChainAddEpochEval (F : ShaCompress)
     (ch : SpqrChainV) (ep : BitVec 64) (sec : BitVec 256) :
     Bool × Option SpqrChainV :=
@@ -248,6 +268,7 @@ def spqrChainAddEpochEval (F : ShaCompress)
     | .error _ => (true, none)
     | .ok c1 => (false, some (spqrChainToV c1.intoPb))
 
+/-- Evaluates `ChainEpochDirection.nextKeyInternal`, returning `(panicked, some (next', idx, key))`. -/
 def spqrChainNextKeyEval (F : ShaCompress) (next : Bytes) (ctr : BitVec 32) :
     Bool × Option (Bytes × BitVec 32 × BitVec 256) :=
   match LibsignalSpqrV1.ChainEpochDirection.nextKeyInternal
@@ -635,3 +656,14 @@ instance instBitCodecSessPrimSigma :
 end Codecs
 
 end SessionPrim
+
+namespace ReductionDsl
+-- Backward-compatibility aliases of SPQR tuple abbreviations moved to `SessionPrim`
+-- for proof-side `ReductionDsl` / `WordRAM` modules.
+abbrev SpqrParamsV := SessionPrim.SpqrParamsV
+abbrev SpqrVnV := SessionPrim.SpqrVnV
+abbrev SpqrPrevEntryV := SessionPrim.SpqrPrevEntryV
+abbrev SpqrDirV := SessionPrim.SpqrDirV
+abbrev SpqrEpochLinkV := SessionPrim.SpqrEpochLinkV
+abbrev SpqrChainV := SessionPrim.SpqrChainV
+end ReductionDsl

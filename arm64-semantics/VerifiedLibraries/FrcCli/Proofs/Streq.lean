@@ -12,6 +12,8 @@ module
 public import ProofLib
 public import VerifiedLibraries.FrcCli.Generated.FrcCliAtoms
 public import VerifiedLibraries.FrcCli.Proofs.Pure
+import ProofLib.VDec.V2
+import VerifiedLibraries.FrcCli.Generated.StreqDecomp
 
 /-!
 # `frc_streq` Proof (`VerifiedLibraries.FrcCli.Proofs.Streq`)
@@ -21,19 +23,17 @@ Verifies `frc_streqAtom` (`0x34` bytes, `stackNeed = 0`) comparing two NUL-termi
 returning `1#64` (`w0 = 1#32`) iff `s1 = s2` and `0#64` (`w0 = 0#32`) otherwise.
 -/
 
-@[expose] public section
+public section
 
 set_option autoImplicit false
 
 namespace VerifiedLibraries.FrcCli
 
-open Arm64
-open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2 AtomSep.IPM VDec.IR VDec.V2
+open VerifiedLibraries.FrcCli.Generated.StreqDecomp
 
 /-- AAPCS64 contract for `frc_streq(a, b)` (`stackNeed = 0`). -/
-def frcStreqSpec (dq1 dq2 : Dfrac) (s1 s2 : List (BitVec 8)) : AbiSpec where
+@[expose] def frcStreqSpec (dq1 dq2 : Dfrac) (s1 s2 : List (BitVec 8)) : AbiSpec where
   stackNeed := 0
   pre := fun rb =>
     ⌜0#8 ∉ s1 ∧ 0#8 ∉ s2 ∧ s1.length + 1 ≤ 2 ^ 64 ∧ s2.length + 1 ≤ 2 ^ 64⌝ ∗
@@ -44,388 +44,239 @@ def frcStreqSpec (dq1 dq2 : Dfrac) (s1 s2 : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x0 dq1 (s1 ++ [0#8]) ∗
     ptsTo rb.x1 dq2 (s2 ++ [0#8])
 
-theorem frcStreqSpec_frameX16 (dq1 dq2 : Dfrac) (s1 s2 : List (BitVec 8)) :
-    (frcStreqSpec dq1 dq2 s1 s2).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames frcStreqSpec
 
-theorem frcStreqSpec_frameX30 (dq1 dq2 : Dfrac) (s1 s2 : List (BitVec 8)) :
-    (frcStreqSpec dq1 dq2 s1 s2).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private abbrev frcStreqCallSpec (dq1 dq2 : Dfrac) (s1 s2 : List (BitVec 8)) : CallSpec :=
+  .fn2 (stackNeed := 0)
+    (pre := fun p1 p2 =>
+      ⌜0#8 ∉ s1 ∧ 0#8 ∉ s2 ∧ s1.length + 1 ≤ 2 ^ 64 ∧ s2.length + 1 ≤ 2 ^ 64⌝ ∗
+      ptsTo p1 dq1 (s1 ++ [0#8]) ∗
+      ptsTo p2 dq2 (s2 ++ [0#8]))
+    (post := fun p1 p2 r =>
+      ⌜r = if s1 = s2 then 1#64 else 0#64⌝ ∗
+      ptsTo p1 dq1 (s1 ++ [0#8]) ∗
+      ptsTo p2 dq2 (s2 ++ [0#8]))
 
-private theorem with_cur_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx : SepProp} {rb : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
-    (h : let r := rb; Reaches onExit pc (ctx ∗ regsOwn r ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) post :=
-  h
+private theorem cstr_getElem_eq_zero_iff {s : List (BitVec 8)} {i : Nat}
+    (hnn : 0#8 ∉ s) (hi : i ≤ s.length) :
+    (s ++ [0#8])[i]'(by simp; omega) = 0#8 ↔ i = s.length := by
+  by_cases hlt : i < s.length
+  · rw [List.getElem_append_left hlt]
+    constructor
+    · intro h0
+      exact False.elim (hnn (h0 ▸ List.getElem_mem hlt))
+    · intro heq; omega
+  · have heq : i = s.length := by omega
+    subst heq
+    simp
 
-private theorem ptsTo_cons_eq (addr : BitVec 64) (dq : Dfrac) (b : BitVec 8)
-    (rest : List (BitVec 8)) (h : rest.length + 1 ≤ 2 ^ 64) :
-    ptsTo addr dq (b :: rest) = (ptsTo addr dq [b] ∗ ptsTo (addr + 1#64) dq rest) := by
-  have h1 : ([b] : List (BitVec 8)).length + rest.length ≤ 2 ^ 64 := by
-    simp only [List.length_singleton]; omega
-  simpa using ptsTo_append (addr := addr) (dq := dq) (bs1 := [b]) (bs2 := rest) h1
+private theorem cstr_nul_eq_res {s1 s2 : List (BitVec 8)} {i : Nat}
+    (hnn2 : 0#8 ∉ s2) (hi1 : i = s1.length) (hi2 : i ≤ s2.length)
+    (htake : s1.take i = s2.take i) :
+    (if (0#8 : BitVec 8) = (s2 ++ [0#8])[i]'(by simp; omega) then (1#64 : BitVec 64) else 0#64) =
+    (if s1 = s2 then 1#64 else 0#64) := by
+  by_cases hlen2 : i = s2.length
+  · have h0 : (s2 ++ [0#8])[i]'(by simp; omega) = 0#8 :=
+      (cstr_getElem_eq_zero_iff hnn2 hi2).mpr hlen2
+    have heq : s1 = s2 := by
+      have ht1 : s1.take i = s1 := List.take_of_length_le (by omega)
+      have ht2 : s2.take i = s2 := List.take_of_length_le (by omega)
+      rw [← ht1, ← ht2, htake]
+    simp [h0, heq]
+  · have hne0 : (s2 ++ [0#8])[i]'(by simp; omega) ≠ 0#8 :=
+      mt (cstr_getElem_eq_zero_iff hnn2 hi2).mp hlen2
+    have hsne : s1 ≠ s2 := by intro h; subst h; omega
+    simp [Ne.symm hne0, hsne]
 
-private theorem zext_eq_iff (w : Nat) (hw : 8 ≤ w) (b1 b2 : BitVec 8) :
-    b1.zeroExtend w = b2.zeroExtend w ↔ b1 = b2 := by
-  constructor
-  · intro h
-    apply BitVec.eq_of_toNat_eq
-    have hnat := congrArg BitVec.toNat h
-    simp only [BitVec.toNat_setWidth] at hnat
-    have hpow : 256 ≤ 2 ^ w := by
-      have : 2 ^ 8 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hw
-      omega
-    have h1 : b1.toNat < 256 := b1.isLt
-    have h2 : b2.toNat < 256 := b2.isLt
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hnat
-    exact hnat
-  · rintro rfl; rfl
+private theorem cond_ne_byte (b c : BitVec 8) :
+    Arm64.ConditionHolds .NE
+      (subPState ((b.zeroExtend 64).truncate 32) (c.zeroExtend 32)) = decide (b ≠ c) := by
+  simp only [AtomSep.conditionHolds_NE_subPState]
+  by_cases h : b = c <;> simp [h] <;> bv_omega
 
-private theorem zext32_bne_eq (b1 b2 : BitVec 8) :
-    (b1.zeroExtend 32 != b2.zeroExtend 32) = (b1 != b2) := by
-  cases hb : (b1 != b2)
-  · rw [bne_eq_false_iff_eq] at hb ⊢
-    exact congrArg (BitVec.zeroExtend 32) hb
-  · rw [bne_iff_ne] at hb ⊢
-    exact fun h => hb ((zext_eq_iff 32 (by decide) b1 b2).mp h)
+private theorem zext32_eq_zero_iff (b : BitVec 8) :
+    b.zeroExtend 32 = 0#32 ↔ b = 0#8 := by
+  constructor <;> (intro h; bv_omega)
 
-private theorem zext64_beq_zero (b : BitVec 8) :
-    (b.zeroExtend 64 == 0#64) = (b == 0#8) := by
-  have h0 : (0#8 : BitVec 8).zeroExtend 64 = 0#64 := rfl
-  rw [← h0]
-  cases hb : (b == 0#8)
-  · rw [beq_eq_false_iff_ne] at hb ⊢
-    exact fun h => hb ((zext_eq_iff 64 (by decide) b 0#8).mp h)
-  · rw [beq_iff_eq] at hb ⊢
-    exact congrArg (BitVec.zeroExtend 64) hb
+private theorem zext32_64_byte (b : BitVec 8) :
+    (b.zeroExtend 32).zeroExtend 64 = b.zeroExtend 64 := by
+  simp
 
-private theorem zext64_bne_zero_of_ne (b : BitVec 8) (hb : b ≠ 0#8) :
-    (b.zeroExtend 64 != 0#64) = true := by
-  rw [bne_iff_ne]
-  intro h
-  exact hb ((zext_eq_iff 64 (by decide) b 0#8).mp h)
+private theorem ptsTo_focus_byte_ro_zero {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
+    (hlt : 0 < bs.length) :
+    ptsTo base dq bs ⊢ ptsTo base dq [bs[0]] ∗ (ptsTo base dq [bs[0]] -∗ ptsTo base dq bs) := by
+  have h0 : base + BitVec.ofNat 64 0 = base := by bv_omega
+  simpa only [h0] using EnvsEntails.ptsTo_focus_byte_ro (base := base) (dq := dq) (bs := bs) hlt
 
-private theorem cset_eq_byte_val (b1 b2 : BitVec 8) :
-    BitVec.zeroExtend 64
-      (BitVec.truncate 32
-        (if (b1.zeroExtend 32 != b2.zeroExtend 32) = true then
-          BitVec.zeroExtend 64 (BitVec.truncate 32 0#64)
-        else BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) + 1#64)) =
-    (if b1 == b2 then 1#64 else 0#64) := by
-  rw [zext32_bne_eq]
-  cases hb : (b1 == b2)
-  · have hne : (b1 != b2) = true := by simp [bne, hb]
-    rw [hne]; decide
-  · have hne : (b1 != b2) = false := by simp [bne, hb]
-    rw [hne]; decide
+/-- Block 4: compare `b` (`x8`) against `(s2 ++ [0#8])[i]` at `p2 + i` and return `1` iff equal. -/
+private theorem streq_blk4
+    {onExit : ProcessOutcome → Prop} {cfg : CallCfg} {allocaBase : AllocaId → BitVec 64}
+    {post tailPost : List Val → SepProp}
+    {p1 p2 : BitVec 64} {dq1 dq2 : Dfrac} {s1 s2 : List (BitVec 8)}
+    (i : Nat) (b : BitVec 8) (hi : i ≤ s2.length)
+    (hres : (if b = (s2 ++ [0#8])[i]'(by simp; omega) then (1#64 : BitVec 64) else 0#64) =
+      (if s1 = s2 then 1#64 else 0#64))
+    (hpost :
+      (ptsTo p1 dq1 (s1 ++ [0#8]) ∗ ptsTo p2 dq2 (s2 ++ [0#8])) ⊢
+        post [.i64 (if s1 = s2 then 1#64 else 0#64)]) :
+    (ptsTo p1 dq1 (s1 ++ [0#8]) ∗ ptsTo p2 dq2 (s2 ++ [0#8])) ⊢
+      VDec.V2.wpBlock onExit cfg frcStreqIR allocaBase post 4
+        [.i64 (p2 + BitVec.ofNat 64 i), .i64 (b.zeroExtend 64)] tailPost := by
+  iStart as [h1 h2]
+  have hlt : i < (s2 ++ [0#8]).length := by simp; omega
+  iDestruct (EnvsEntails.ptsTo_focus_byte_ro (base := p2) (dq := dq2) (bs := s2 ++ [0#8])
+    (off := i) hlt) as [hByte hBack]
+  wp_steps
+  iApplyWand hBack hByte as h2
+  wp_ret_raw
+  rw [cond_ne_byte]
+  have hret :
+      (if decide (b ≠ (s2 ++ [0#8])[i]) then (0#32 : BitVec 32) else 0#32 + 1#32).zeroExtend 64 =
+      (if b = (s2 ++ [0#8])[i] then 1#64 else 0#64) := by
+    by_cases h : b = (s2 ++ [0#8])[i] <;> simp [h]
+  rw [hret, hres]
+  iApply (hpost)
+  iFrame
 
-private def streqTailRes (b : BitVec 8) (s2 : List (BitVec 8)) : BitVec 64 :=
-  match s2 with
-  | [] => if b == 0#8 then 1#64 else 0#64
-  | c :: _ => if b == c then 1#64 else 0#64
-
-private theorem cs_step {rb0 rb rb' : MachineRegs}
-    (hcs : CalleeSavedPreserved rb0 rb)
-    (h19 : rb'.x19 = rb.x19 := by rfl) (h20 : rb'.x20 = rb.x20 := by rfl)
-    (h21 : rb'.x21 = rb.x21 := by rfl) (h22 : rb'.x22 = rb.x22 := by rfl)
-    (h23 : rb'.x23 = rb.x23 := by rfl) (h24 : rb'.x24 = rb.x24 := by rfl)
-    (h25 : rb'.x25 = rb.x25 := by rfl) (h26 : rb'.x26 = rb.x26 := by rfl)
-    (h27 : rb'.x27 = rb.x27 := by rfl) (h28 : rb'.x28 = rb.x28 := by rfl)
-    (h29 : rb'.x29 = rb.x29 := by rfl) (hsp : rb'.sp = rb.sp := by rfl)
-    (hd8 : rb'.simd.v8.truncate 64 = rb.simd.v8.truncate 64 := by rfl)
-    (hd9 : rb'.simd.v9.truncate 64 = rb.simd.v9.truncate 64 := by rfl)
-    (hd10 : rb'.simd.v10.truncate 64 = rb.simd.v10.truncate 64 := by rfl)
-    (hd11 : rb'.simd.v11.truncate 64 = rb.simd.v11.truncate 64 := by rfl)
-    (hd12 : rb'.simd.v12.truncate 64 = rb.simd.v12.truncate 64 := by rfl)
-    (hd13 : rb'.simd.v13.truncate 64 = rb.simd.v13.truncate 64 := by rfl)
-    (hd14 : rb'.simd.v14.truncate 64 = rb.simd.v14.truncate 64 := by rfl)
-    (hd15 : rb'.simd.v15.truncate 64 = rb.simd.v15.truncate 64 := by rfl) :
-    CalleeSavedPreserved rb0 rb' :=
-  ⟨h19.trans hcs.x19_eq, h20.trans hcs.x20_eq, h21.trans hcs.x21_eq, h22.trans hcs.x22_eq,
-   h23.trans hcs.x23_eq, h24.trans hcs.x24_eq, h25.trans hcs.x25_eq, h26.trans hcs.x26_eq,
-   h27.trans hcs.x27_eq, h28.trans hcs.x28_eq, h29.trans hcs.x29_eq, hsp.trans hcs.sp_eq,
-   hd8.trans hcs.d8_eq, hd9.trans hcs.d9_eq, hd10.trans hcs.d10_eq, hd11.trans hcs.d11_eq,
-   hd12.trans hcs.d12_eq, hd13.trans hcs.d13_eq, hd14.trans hcs.d14_eq, hd15.trans hcs.d15_eq⟩
-
-/-- Tail at `+0x24..+0x30`: `ldrb w9, [x1]; cmp w8, w9; cset w0, eq; ret`. -/
-private theorem streq_tail_at_0x24
-    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (R : SepProp)
-    (rb0 rb : MachineRegs) (b : BitVec 8) (p2 : BitVec 64) (dq2 : Dfrac)
-    (s2 : List (BitVec 8))
-    (_hsp0 : rb0.sp.toNat % 16 = 0)
-    (hcs : CalleeSavedPreserved rb0 rb) (hx30 : rb.x30 = rb0.x30)
-    (hx8 : rb.x8 = b.zeroExtend 64) (hx1 : rb.x1 = p2)
-    (hlen2 : s2.length + 1 ≤ 2 ^ 64)
-    (Q : MachineRegs → SepProp)
-    (hpost : ∀ rb' : MachineRegs,
-      rb'.x0 = streqTailRes b s2 →
-      (ptsTo p2 dq2 (s2 ++ [0#8]) ∗ R) ⊢ Q rb') :
-    Reaches onExit (pl.atomAddr frc_streqAtom.id + 0x24#64)
-      (CodeAtomLoaded frc_streqAtom pl ∗ regsOwn rb ∗ ptsTo p2 dq2 (s2 ++ [0#8]) ∗ R)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ Q rb') := by
-  have hrb : rb = { rb with x8 := b.zeroExtend 64, x1 := p2, x30 := rb0.x30, sp := rb0.sp } := by
-    rw [Carbon.MachineRegs.eta_eq rb, hx8, hx1, hx30, hcs.sp_eq]
-  have hcs' : CalleeSavedPreserved rb0
-      { rb with x8 := b.zeroExtend 64, x1 := p2, x30 := rb0.x30, sp := rb0.sp } := hrb ▸ hcs
-  rw [hrb]
-  cases s2 with
-  | nil =>
-    simp only [List.nil_append] at hpost ⊢
-    sym_steps 3
-    sym_ret
-    have hx0_eq :
-        BitVec.zeroExtend 64
-          (BitVec.truncate 32
-            (if (b.zeroExtend 32 != BitVec.truncate 32 0#64) = true then
-              BitVec.zeroExtend 64 (BitVec.truncate 32 0#64)
-            else BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) + 1#64)) =
-        streqTailRes b [] := by
-      have h0 : BitVec.truncate 32 0#64 = (0#8 : BitVec 8).zeroExtend 32 := rfl
-      rw [h0]
-      exact cset_eq_byte_val b 0#8
-    refine Entails.trans ?_ (bupd_intro _)
-    refine Entails.trans ?_ (hpost _ hx0_eq)
-    sep_cancel
-  | cons c s2' =>
-    have hsplit : ptsTo p2 dq2 ((c :: s2') ++ [0#8]) =
-        (ptsTo p2 dq2 [c] ∗ ptsTo (p2 + 1#64) dq2 (s2' ++ [0#8])) := by
-      simp only [List.cons_append]
-      exact ptsTo_cons_eq p2 dq2 c (s2' ++ [0#8])
-        (by simp only [List.length_cons, List.length_append] at hlen2 ⊢; omega)
-    rw [hsplit]
-    sym_steps 3
-    sym_ret
-    have hx0_eq :
-        BitVec.zeroExtend 64
-          (BitVec.truncate 32
-            (if (b.zeroExtend 32 != c.zeroExtend 32) = true then
-              BitVec.zeroExtend 64 (BitVec.truncate 32 0#64)
-            else BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) + 1#64)) =
-        streqTailRes b (c :: s2') :=
-      cset_eq_byte_val b c
-    refine Entails.trans ?_ (bupd_intro _)
-    refine Entails.trans ?_ (hpost _ hx0_eq)
-    rw [hsplit]
-    sep_cancel
-
-/-- Loop at `+0x0c..+0x20`: compares `b :: s1` against `s2` with `b ≠ 0#8` already loaded in `w8`,
-    `p1` (`x9`) pointing at `s1 ++ [0#8]`, and `p2` (`x1`) pointing at `s2 ++ [0#8]`. -/
-private theorem streq_loop_at_0x0c
-    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (dq1 dq2 : Dfrac)
-    (rb0 : MachineRegs) (hsp0 : rb0.sp.toNat % 16 = 0) :
-    ∀ (s1 : List (BitVec 8)) (b : BitVec 8) (s2 : List (BitVec 8))
-      (p1 p2 : BitVec 64) (rb : MachineRegs) (R : SepProp) (Q : MachineRegs → SepProp),
-      b ≠ 0#8 →
-      0#8 ∉ s1 → 0#8 ∉ s2 →
-      s1.length + 1 ≤ 2 ^ 64 → s2.length + 1 ≤ 2 ^ 64 →
-      CalleeSavedPreserved rb0 rb → rb.x30 = rb0.x30 →
-      rb.x8 = b.zeroExtend 64 → rb.x9 = p1 → rb.x1 = p2 →
-      (∀ rb' : MachineRegs,
-        rb'.x0 = (if b :: s1 = s2 then 1#64 else 0#64) →
-        (ptsTo p1 dq1 (s1 ++ [0#8]) ∗ ptsTo p2 dq2 (s2 ++ [0#8]) ∗ R) ⊢ Q rb') →
-      Reaches onExit (pl.atomAddr frc_streqAtom.id + 0x0c#64)
-        (CodeAtomLoaded frc_streqAtom pl ∗ regsOwn rb ∗
-          ptsTo p1 dq1 (s1 ++ [0#8]) ∗ ptsTo p2 dq2 (s2 ++ [0#8]) ∗ R)
-        (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ Q rb') := by
-  intro s1
-  induction s1 with
-  | nil =>
-    intro b s2 p1 p2 rb R Q hb_ne _ hnn2 _ hlen2 hcs hx30 hx8 hx9 hx1 hpost
-    simp only [List.nil_append] at hpost ⊢
-    have hrb : rb = { rb with x8 := b.zeroExtend 64, x9 := p1, x1 := p2, x30 := rb0.x30, sp := rb0.sp } := by
-      rw [Carbon.MachineRegs.eta_eq rb, hx8, hx9, hx1, hx30, hcs.sp_eq]
-    have hcs' : CalleeSavedPreserved rb0
-        { rb with x8 := b.zeroExtend 64, x9 := p1, x1 := p2, x30 := rb0.x30, sp := rb0.sp } := hrb ▸ hcs
-    rw [hrb]
-    cases s2 with
-    | nil =>
-      simp only [List.nil_append]
-      sym_steps 2
-      sym_branch hne
-      · apply with_cur_regs; intro rb_cur
-        refine Reaches.mono_pre (by sep_perm)
-          (streq_tail_at_0x24 onExit pl (ptsTo p1 dq1 [0#8] ∗ R) rb0 rb_cur b p2 dq2 [] hsp0
-            (cs_step hcs') rfl rfl rfl hlen2 Q fun rb' hx0' => ?_)
-        dsimp only [streqTailRes] at hx0'
-        rw [beq_eq_false_iff_ne.mpr hb_ne] at hx0'
-        refine Entails.trans (by sep_perm) (hpost rb' ?_)
-        simpa using hx0'
-      · have h0 : BitVec.truncate 32 0#64 = (0#8 : BitVec 8).zeroExtend 32 := rfl
-        rw [h0, zext32_bne_eq, bne_eq_false_iff_eq] at hne
-        exact absurd hne hb_ne
-    | cons c s2' =>
-      have hc_ne : c ≠ 0#8 := fun h => hnn2 (h ▸ List.mem_cons_self ..)
-      have hnn2' : 0#8 ∉ s2' := fun h => hnn2 (List.mem_cons_of_mem c h)
-      have hlen2' : s2'.length + 1 ≤ 2 ^ 64 := by simp only [List.length_cons] at hlen2; omega
-      have hsplit2 : ptsTo p2 dq2 ((c :: s2') ++ [0#8]) =
-          (ptsTo p2 dq2 [c] ∗ ptsTo (p2 + 1#64) dq2 (s2' ++ [0#8])) := by
-        simp only [List.cons_append]
-        exact ptsTo_cons_eq p2 dq2 c (s2' ++ [0#8]) (by simp only [List.length_append]; omega)
-      rw [hsplit2]
-      sym_steps 2
-      sym_branch hne
-      · rw [zext32_bne_eq, bne_iff_ne] at hne
-        apply with_cur_regs; intro rb_cur
-        refine Reaches.mono_pre (by rw [hsplit2]; sep_perm)
-          (streq_tail_at_0x24 onExit pl (ptsTo p1 dq1 [0#8] ∗ R) rb0 rb_cur b p2 dq2 (c :: s2') hsp0
-            (cs_step hcs') rfl rfl rfl hlen2 Q fun rb' hx0' => ?_)
-        dsimp only [streqTailRes] at hx0'
-        rw [beq_eq_false_iff_ne.mpr hne] at hx0'
-        refine Entails.trans (by sep_perm) (hpost rb' ?_)
-        simp only [List.cons.injEq, hne, false_and, ↓reduceIte]
-        exact hx0'
-      · rw [zext32_bne_eq, bne_eq_false_iff_eq] at hne
-        subst hne
-        sym_steps 3
-        apply with_cur_regs; intro rb_cur
-        refine Reaches.mono_pre (by sep_perm)
-          (streq_tail_at_0x24 onExit pl (ptsTo p1 dq1 [0#8] ∗ ptsTo p2 dq2 [b] ∗ R)
-            rb0 rb_cur 0#8 (p2 + 1#64) dq2 s2' hsp0
-            (cs_step hcs') rfl rfl rfl hlen2' Q fun rb' hx0' => ?_)
-        have hrecomb :
-            (ptsTo (p2 + 1#64) dq2 (s2' ++ [0#8]) ∗
-              (ptsTo p1 dq1 [0#8] ∗ ptsTo p2 dq2 [b] ∗ R)) ⊢
-            (ptsTo p1 dq1 [0#8] ∗ ptsTo p2 dq2 ((b :: s2') ++ [0#8]) ∗ R) := by
-          rw [hsplit2]; sep_perm
-        refine Entails.trans hrecomb (hpost rb' ?_)
-        cases s2' with
-        | nil => simpa [streqTailRes] using hx0'
-        | cons d s2'' =>
-          have hd_ne : d ≠ 0#8 := fun h => hnn2' (h ▸ List.mem_cons_self ..)
-          have h0d : (0#8 == d) = false := beq_eq_false_iff_ne.mpr (Ne.symm hd_ne)
-          dsimp only [streqTailRes] at hx0'
-          rw [h0d] at hx0'
-          simpa using hx0'
-  | cons b' s1' ih =>
-    intro b s2 p1 p2 rb R Q hb_ne hnn1 hnn2 hlen1 hlen2 hcs hx30 hx8 hx9 hx1 hpost
-    have hb'_ne : b' ≠ 0#8 := fun h => hnn1 (h ▸ List.mem_cons_self ..)
-    have hnn1' : 0#8 ∉ s1' := fun h => hnn1 (List.mem_cons_of_mem b' h)
-    have hlen1' : s1'.length + 1 ≤ 2 ^ 64 := by simp only [List.length_cons] at hlen1; omega
-    have hrb : rb = { rb with x8 := b.zeroExtend 64, x9 := p1, x1 := p2, x30 := rb0.x30, sp := rb0.sp } := by
-      rw [Carbon.MachineRegs.eta_eq rb, hx8, hx9, hx1, hx30, hcs.sp_eq]
-    have hcs' : CalleeSavedPreserved rb0
-        { rb with x8 := b.zeroExtend 64, x9 := p1, x1 := p2, x30 := rb0.x30, sp := rb0.sp } := hrb ▸ hcs
-    rw [hrb]
-    cases s2 with
-    | nil =>
-      simp only [List.nil_append]
-      sym_steps 2
-      sym_branch hne
-      · apply with_cur_regs; intro rb_cur
-        refine Reaches.mono_pre (by sep_perm)
-          (streq_tail_at_0x24 onExit pl (ptsTo p1 dq1 ((b' :: s1') ++ [0#8]) ∗ R) rb0 rb_cur b p2 dq2 [] hsp0
-            (cs_step hcs') rfl rfl rfl hlen2 Q fun rb' hx0' => ?_)
-        dsimp only [streqTailRes] at hx0'
-        rw [beq_eq_false_iff_ne.mpr hb_ne] at hx0'
-        refine Entails.trans (by sep_perm) (hpost rb' ?_)
-        simpa using hx0'
-      · have h0 : BitVec.truncate 32 0#64 = (0#8 : BitVec 8).zeroExtend 32 := rfl
-        rw [h0, zext32_bne_eq, bne_eq_false_iff_eq] at hne
-        exact absurd hne hb_ne
-    | cons c s2' =>
-      have hc_ne : c ≠ 0#8 := fun h => hnn2 (h ▸ List.mem_cons_self ..)
-      have hnn2' : 0#8 ∉ s2' := fun h => hnn2 (List.mem_cons_of_mem c h)
-      have hlen2' : s2'.length + 1 ≤ 2 ^ 64 := by simp only [List.length_cons] at hlen2; omega
-      have hsplit1 : ptsTo p1 dq1 ((b' :: s1') ++ [0#8]) =
-          (ptsTo p1 dq1 [b'] ∗ ptsTo (p1 + 1#64) dq1 (s1' ++ [0#8])) := by
-        simp only [List.cons_append]
-        exact ptsTo_cons_eq p1 dq1 b' (s1' ++ [0#8]) (by simp only [List.length_append]; omega)
-      have hsplit2 : ptsTo p2 dq2 ((c :: s2') ++ [0#8]) =
-          (ptsTo p2 dq2 [c] ∗ ptsTo (p2 + 1#64) dq2 (s2' ++ [0#8])) := by
-        simp only [List.cons_append]
-        exact ptsTo_cons_eq p2 dq2 c (s2' ++ [0#8]) (by simp only [List.length_append]; omega)
-      rw [hsplit2]
-      sym_steps 2
-      sym_branch hne
-      · rw [zext32_bne_eq, bne_iff_ne] at hne
-        apply with_cur_regs; intro rb_cur
-        refine Reaches.mono_pre (by rw [hsplit2]; sep_perm)
-          (streq_tail_at_0x24 onExit pl (ptsTo p1 dq1 ((b' :: s1') ++ [0#8]) ∗ R) rb0 rb_cur b p2 dq2 (c :: s2') hsp0
-            (cs_step hcs') rfl rfl rfl hlen2 Q fun rb' hx0' => ?_)
-        dsimp only [streqTailRes] at hx0'
-        rw [beq_eq_false_iff_ne.mpr hne] at hx0'
-        refine Entails.trans (by sep_perm) (hpost rb' ?_)
-        simp only [List.cons.injEq, hne, false_and, ↓reduceIte]
-        exact hx0'
-      · rw [zext32_bne_eq, bne_eq_false_iff_eq] at hne
-        subst hne
-        rw [hsplit1]
-        sym_steps 2
-        sym_branch hnz
-        · apply with_cur_regs; intro rb_cur
-          refine Reaches.mono_pre (by sep_perm)
-            (ih b' s2' (p1 + 1#64) (p2 + 1#64) rb_cur (ptsTo p1 dq1 [b'] ∗ ptsTo p2 dq2 [b] ∗ R) Q
-              hb'_ne hnn1' hnn2' hlen1' hlen2'
-              (cs_step hcs') rfl rfl rfl rfl fun rb' hx0' => ?_)
-          have hrecomb :
-              (ptsTo (p1 + 1#64) dq1 (s1' ++ [0#8]) ∗ ptsTo (p2 + 1#64) dq2 (s2' ++ [0#8]) ∗
-                (ptsTo p1 dq1 [b'] ∗ ptsTo p2 dq2 [b] ∗ R)) ⊢
-              (ptsTo p1 dq1 ((b' :: s1') ++ [0#8]) ∗ ptsTo p2 dq2 ((b :: s2') ++ [0#8]) ∗ R) := by
-            rw [hsplit1, hsplit2]; sep_perm
-          refine Entails.trans hrecomb (hpost rb' ?_)
-          simpa using hx0'
-        · exact absurd (zext64_bne_zero_of_ne b' hb'_ne) (by simp [hnz])
+/-- Loop at Block 2 (and Block 3): invariant at byte index `i` with `s1.take i = s2.take i`,
+    `i < s1.length`, `i ≤ s2.length`, and `s1[i]` already loaded in `x8`. -/
+private theorem streq_blk2
+    {onExit : ProcessOutcome → Prop} {cfg : CallCfg} {allocaBase : AllocaId → BitVec 64}
+    {post tailPost : List Val → SepProp}
+    {p1 p2 : BitVec 64} {dq1 dq2 : Dfrac} {s1 s2 : List (BitVec 8)}
+    (hnn1 : 0#8 ∉ s1) (hnn2 : 0#8 ∉ s2)
+    (hpost :
+      (ptsTo p1 dq1 (s1 ++ [0#8]) ∗ ptsTo p2 dq2 (s2 ++ [0#8])) ⊢
+        post [.i64 (if s1 = s2 then 1#64 else 0#64)]) :
+    ∀ (rem i : Nat), rem = s1.length - i → (hi1 : i < s1.length) → i ≤ s2.length →
+      s1.take i = s2.take i →
+      (ptsTo p1 dq1 (s1 ++ [0#8]) ∗ ptsTo p2 dq2 (s2 ++ [0#8])) ⊢
+        VDec.V2.wpBlock onExit cfg frcStreqIR allocaBase post 2
+          [.i64 (p2 + BitVec.ofNat 64 i),
+           .i64 (((s1 ++ [0#8])[i]'(by simp; omega)).zeroExtend 64),
+           .i64 (p1 + BitVec.ofNat 64 (i + 1))] tailPost
+  | 0, i, hrem, hi1, _, _ => by omega
+  | rem + 1, i, hrem, hi1, hi2, htake => by
+    iStart as [h1 h2]
+    have hlt1 : i < (s1 ++ [0#8]).length := by simp; omega
+    have hlt2 : i < (s2 ++ [0#8]).length := by simp; omega
+    have hb_ne : (s1 ++ [0#8])[i] ≠ 0#8 :=
+      mt (cstr_getElem_eq_zero_iff hnn1 (by omega)).mp (by omega)
+    iDestruct (EnvsEntails.ptsTo_focus_byte_ro (base := p2) (dq := dq2) (bs := s2 ++ [0#8])
+      (off := i) hlt2) as [h2b h2back]
+    wp_steps
+    iApplyWand h2back h2b as h2
+    wp_branch hne
+    · -- Bytes differ: jump to Block 4 and return `0#64`.
+      rw [cond_ne_byte, decide_eq_true_eq] at hne
+      have hsne : s1 ≠ s2 := by intro h; subst h; exact hne rfl
+      have hres :
+          (if (s1 ++ [0#8])[i] = (s2 ++ [0#8])[i] then (1#64 : BitVec 64) else 0#64) =
+          (if s1 = s2 then 1#64 else 0#64) := by
+        simp [hne, hsne]
+      iApply (streq_blk4 i (s1 ++ [0#8])[i] hi2 hres hpost)
+      iFrame
+    · -- Bytes match: advance to Block 3 and load `(s1 ++ [0#8])[i + 1]`.
+      rw [cond_ne_byte, decide_eq_false_iff_not, Classical.not_not] at hne
+      have hi2_lt : i < s2.length :=
+        match Nat.lt_or_eq_of_le hi2 with
+        | .inl h => h
+        | .inr heq =>
+          False.elim (hb_ne (hne.trans ((cstr_getElem_eq_zero_iff hnn2 hi2).mpr heq)))
+      have htake' : s1.take (i + 1) = s2.take (i + 1) := by
+        have hget : s1[i] = s2[i] := by
+          simpa [List.getElem_append_left hi1, List.getElem_append_left hi2_lt] using hne
+        rw [List.take_succ_eq_append_getElem hi1, List.take_succ_eq_append_getElem hi2_lt, htake, hget]
+      have hlt1' : i + 1 < (s1 ++ [0#8]).length := by simp; omega
+      iDestruct (EnvsEntails.ptsTo_focus_byte_ro (base := p1) (dq := dq1) (bs := s1 ++ [0#8])
+        (off := i + 1) hlt1') as [h1b h1back]
+      wp_steps
+      iApplyWand h1back h1b as h1
+      wp_branch hnz
+      · -- Next byte of `s1` is non-zero: continue loop at `i + 1`.
+        have hb'_ne : (s1 ++ [0#8])[i + 1] ≠ 0#8 :=
+          mt (zext32_eq_zero_iff _).mpr (bne_iff_ne.mp hnz)
+        have hi1' : i + 1 < s1.length := by
+          have hne_len : i + 1 ≠ s1.length :=
+            mt (cstr_getElem_eq_zero_iff hnn1 (by omega)).mpr hb'_ne
+          omega
+        rw [zext32_64_byte]
+        iApply (streq_blk2 hnn1 hnn2 hpost rem (i + 1) (by omega) hi1' (by omega) htake')
+        iFrame
+      · -- Reached NUL of `s1` (`i + 1 = s1.length`): jump to Block 4 at `i + 1`.
+        have hb'_eq : (s1 ++ [0#8])[i + 1] = 0#8 :=
+          (zext32_eq_zero_iff _).mp (bne_eq_false_iff_eq.mp hnz)
+        have hlen1 : i + 1 = s1.length := (cstr_getElem_eq_zero_iff hnn1 (by omega)).mp hb'_eq
+        rw [zext32_64_byte, hb'_eq]
+        iApply (streq_blk4 (i + 1) 0#8 (by omega)
+          (cstr_nul_eq_res hnn2 hlen1 (by omega) htake') hpost)
+        iFrame
 
 /-- `frc_streqAtom` satisfies `frcStreqSpec` (`stackNeed = 0`). -/
 theorem frc_streq_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dq1 dq2 : Dfrac) (s1 s2 : List (BitVec 8)) :
     AbiCallOk onExit (pl.atomAddr frc_streqAtom.id)
       (CodeAtomLoaded frc_streqAtom pl) (frcStreqSpec dq1 dq2 s1 s2) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb0 hsp0
-  dsimp only [frcStreqSpec]
-  apply Reaches.assert_pure
-    (φ := 0#8 ∉ s1 ∧ 0#8 ∉ s2 ∧ s1.length + 1 ≤ 2 ^ 64 ∧ s2.length + 1 ≤ 2 ^ 64)
-    (by sep_cancel)
-  rintro ⟨hnn1, hnn2, hlen1, hlen2⟩
-  have hcs0 : CalleeSavedPreserved rb0 rb0 :=
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  cases s1 with
-  | nil =>
-    simp only [List.nil_append]
-    sym_step
-    sym_branch hz
-    · apply with_cur_regs; intro rb_cur
-      refine Reaches.mono_pre (by sep_cancel)
-        (streq_tail_at_0x24 onExit pl (StackBelow rb0.sp 0 ∗ ptsTo rb0.x0 dq1 [0#8])
-          rb0 rb_cur 0#8 rb0.x1 dq2 s2 hsp0
-          (cs_step hcs0) rfl rfl rfl hlen2 _ fun rb' hx0' => ?_)
-      have hx0_eq : rb'.x0 = (if ([] : List (BitVec 8)) = s2 then 1#64 else 0#64) := by
-        cases s2 with
-        | nil => simpa [streqTailRes] using hx0'
-        | cons c s2' =>
-          have hc_ne : c ≠ 0#8 := fun h => hnn2 (h ▸ List.mem_cons_self ..)
-          have h0c : (0#8 == c) = false := beq_eq_false_iff_ne.mpr (Ne.symm hc_ne)
-          dsimp only [streqTailRes] at hx0'
-          rw [h0c] at hx0'
-          simpa using hx0'
-      refine Entails.trans ?_
-        (sepConj_mono_right _ (pure_sepConj_intro_left hx0_eq Entails.rfl))
-      sep_cancel
-  | cons b s1' =>
-    have hb_ne : b ≠ 0#8 := fun h => hnn1 (h ▸ List.mem_cons_self ..)
-    have hnn1' : 0#8 ∉ s1' := fun h => hnn1 (List.mem_cons_of_mem b h)
-    have hlen1' : s1'.length + 1 ≤ 2 ^ 64 := by simp only [List.length_cons] at hlen1; omega
-    have hsplit1 : ptsTo rb0.x0 dq1 ((b :: s1') ++ [0#8]) =
-        (ptsTo rb0.x0 dq1 [b] ∗ ptsTo (rb0.x0 + 1#64) dq1 (s1' ++ [0#8])) := by
-      simp only [List.cons_append]
-      exact ptsTo_cons_eq rb0.x0 dq1 b (s1' ++ [0#8]) (by simp only [List.length_append]; omega)
-    rw [hsplit1]
-    sym_step
-    sym_branch hz
-    · rw [zext64_beq_zero, beq_iff_eq] at hz
-      exact absurd hz hb_ne
-    · sym_step
-      apply with_cur_regs; intro rb_cur
-      refine Reaches.mono_pre (by sep_cancel)
-        (streq_loop_at_0x0c onExit pl dq1 dq2 rb0 hsp0 s1' b s2 (rb0.x0 + 1#64) rb0.x1 rb_cur
-          (StackBelow rb0.sp 0 ∗ ptsTo rb0.x0 dq1 [b]) _
-          hb_ne hnn1' hnn2 hlen1' hlen2
-          (cs_step hcs0) rfl rfl rfl rfl fun rb' hx0' => ?_)
-      refine Entails.trans ?_
-        (sepConj_mono_right _ (pure_sepConj_intro_left hx0' Entails.rfl))
-      sep_cancel
+  change AbiCallOk onExit (pl.atomAddr frc_streqAtom.id)
+    (CodeAtomLoaded frc_streqAtom pl) (frcStreqCallSpec dq1 dq2 s1 s2).toAbiSpec
+  refine VDec.V2.liftFn_abiCallOk_decompiled_noRelocs
+    frc_streqAtom frcStreqMachCFG frcStreqHints frcStreqIR
+    (frcStreqCallSpec dq1 dq2 s1 s2)
+    Entails.rfl frcStreq_decompiled ?_
+    (hrel := frcStreq_relocs_eq)
+    (hchkSpec := by dsimp only [frcStreqCallSpec, CallSpec.fn2]; decide)
+  v2_start
+  iDestruct H1 as %hpre
+  rcases hpre with ⟨hnn1, hnn2, _, _⟩
+  let postFn : List Val → SepProp := fun retVals =>
+    (⌜CallSpec.a64 (retVals.map abiValOfVal) 0 = if s1 = s2 then 1#64 else 0#64⌝ ∗
+      ptsTo a0 dq1 (s1 ++ [0#8]) ∗ ptsTo a1 dq2 (s2 ++ [0#8])) ∗ emp
+  have hpost :
+      (ptsTo a0 dq1 (s1 ++ [0#8]) ∗ ptsTo a1 dq2 (s2 ++ [0#8])) ⊢
+        postFn [.i64 (if s1 = s2 then 1#64 else 0#64)] := by
+    dsimp only [postFn, CallSpec.a64, CallSpec.listGetD, AbiVal.as64, abiValOfVal, List.map]
+    iStart as [h1 h2]
+    iSplitR []
+    · iSplitL []
+      · iPureIntro; rfl
+      · iFrame
+    · iPureIntro
+  have hlt1 : 0 < (s1 ++ [0#8]).length := by simp
+  iDestruct (ptsTo_focus_byte_ro_zero (base := a0) (dq := dq1) (bs := s1 ++ [0#8]) hlt1)
+    as [h1b h1back]
+  wp_steps
+  iApplyWand h1back h1b as h1
+  wp_branch hz
+  · -- `s1 = []`: jump to Block 4 at index 0.
+    have hb0 : (s1 ++ [0#8])[0] = 0#8 :=
+      (zext32_eq_zero_iff _).mp (beq_iff_eq.mp hz)
+    have hlen1 : 0 = s1.length := (cstr_getElem_eq_zero_iff hnn1 (by omega)).mp hb0
+    have hargs :
+        [Val.i64 a1, Val.i64 (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 (s1 ++ [0#8])[0]))] =
+        [Val.i64 (a1 + BitVec.ofNat 64 0), Val.i64 ((0#8 : BitVec 8).zeroExtend 64)] := by
+      simp [hb0]
+    rw [hargs]
+    iApply (streq_blk4 (post := postFn) 0 0#8 (Nat.zero_le _)
+      (cstr_nul_eq_res hnn2 hlen1 (Nat.zero_le _) rfl) hpost)
+    iFrame
+  · -- `s1 ≠ []`: step Block 1 (`p1 + 1`) and enter loop at Block 2 with `i = 0`.
+    have hb0_ne : (s1 ++ [0#8])[0] ≠ 0#8 :=
+      mt (zext32_eq_zero_iff _).mpr (beq_eq_false_iff_ne.mp hz)
+    have hi1 : 0 < s1.length := by
+      have hne_len : 0 ≠ s1.length := mt (cstr_getElem_eq_zero_iff hnn1 (by omega)).mpr hb0_ne
+      omega
+    wp_steps
+    wp_jump
+    have hargs :
+        [Val.i64 a1, Val.i64 (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 (s1 ++ [0#8])[0])),
+         Val.i64 (a0 + 1#64)] =
+        [Val.i64 (a1 + BitVec.ofNat 64 0), Val.i64 (((s1 ++ [0#8])[0]).zeroExtend 64),
+         Val.i64 (a0 + BitVec.ofNat 64 (0 + 1))] := by
+      simp
+    rw [hargs]
+    iApply (streq_blk2 (post := postFn) hnn1 hnn2 hpost
+      s1.length 0 (by omega) hi1 (Nat.zero_le _) rfl)
+    iFrame
 
 end VerifiedLibraries.FrcCli
 

@@ -49,7 +49,7 @@ namespace LibsignalBinary.Proofs.Spqr.KdfAuthDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU64 ptsToUninit regsOwn StackBelow Reaches Reaches_ptsTo_va_bound
   ptsTo_nil ptsTo_append ptsToUninit_add ptsToUninit_zero ptsTo_uninit_of_full
@@ -57,7 +57,7 @@ open Carbon (
   sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left
   bupd_mono bupd_sepConj
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (CALLOC_ALLZEROP_ZERO_MAX MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ MAX_HEAP_PHYS_INIT MMAP_THRESHOLD mallocPhysCost mallocSlotsCost
@@ -583,7 +583,7 @@ theorem reaches_open_budget_5th {onExit : ProcessOutcome → Prop} {pc : BitVec 
     Reaches onExit pc (A ∗ B ∗ C ∗ D ∗ (∃ₛ pa sa : Nat, P pa sa) ∗ R) Q := by
   have heq : (A ∗ B ∗ C ∗ D ∗ (∃ₛ pa sa : Nat, P pa sa) ∗ R) =
       (∃ₛ pa sa : Nat, A ∗ B ∗ C ∗ D ∗ P pa sa ∗ R) := by
-    simp only [Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_right]
+    simp only [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right]
   rw [heq]; apply Reaches.exists_left; intro pa; apply Reaches.exists_left; intro sa
   exact h pa sa
 
@@ -615,7 +615,7 @@ theorem unpack_rootKey_vec (block : BitVec 64 → Nat → SepProp)
              block rkPtr rkCap) ∗ R) Q) :
     Reaches onExit pc (A ∗ B ∗ C ∗ D ∗ SpqrByteVecOwn block vecPtr .full rk ∗ R) Q := by
   unfold SpqrByteVecOwn
-  simp only [↓reduceIte, Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_right]
+  simp only [↓reduceIte, AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right]
   apply Reaches.exists_left; intro rkCap; apply Reaches.exists_left; intro rkPtr
   refine Reaches.mono_pre (by sep_perm : _ ⊢ (A ∗ B) ∗ C ∗ D ∗
     ⌜vecPtr.toNat + 24 ≤ 2 ^ 64 ∧ rk.length ≤ rkCap ∧ rkCap < 2 ^ 63 ∧

@@ -44,6 +44,9 @@ cref_hide_foreign_instances
 namespace Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
 open Symbolic.Swarm.CREF.TR
 
+open CryptoGames.HKDF (bytesToKey32)
+open CryptoGames.HMAC (keyToBytes32)
+
 cref_open
 open DY DY.Comparse DY.Literal DY.Libsignal
 open DY.Libsignal.TripleRatchet (SessionInfo RecvChain findRecvChain setRecvChain consumeMessageKey
@@ -73,33 +76,27 @@ private theorem extractLsb'_zero_bytesToKey32_cons_tr (b : BitVec 8) (acc : BitV
   have h256 : i < 256 := by omega
   simp [hi, h256]
 
-private theorem extractLsb'_succ_bytesToKey32_cons_tr (b : BitVec 8) (acc : BitVec 256) (j : Nat)
-    (hj : j + 1 < 32) :
-    ((acc <<< 8) ||| b.zeroExtend 256).extractLsb' (8 * (j + 1)) 8 =
-      acc.extractLsb' (8 * j) 8 :=
+private theorem extractLsb'_succ_bytesToKey32_cons_tr (b : BitVec 8) (acc : BitVec 256) (j : Nat) (hj : j + 1 < 32) :
+    ((acc <<< 8) ||| b.zeroExtend 256).extractLsb' (8 * (j + 1)) 8 = acc.extractLsb' (8 * j) 8 :=
   _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.extractLsb'_succ_bytesToKey32_cons b acc j hj
 
-private theorem extractLsb'_bytesToKey32_tr (bs : List (BitVec 8)) (j : Nat)
-    (hj : j < bs.length) (h32 : j < 32) :
-    (CryptoGames.HKDF.bytesToKey32 bs).extractLsb' (8 * j) 8 = bs[j] := by
+private theorem extractLsb'_bytesToKey32_tr (bs : List (BitVec 8)) (j : Nat) (hj : j < bs.length) (h32 : j < 32) :
+    (bytesToKey32 bs).extractLsb' (8 * j) 8 = bs[j] := by
   induction bs generalizing j with
   | nil => simp at hj
   | cons b rest ih =>
     cases j with
     | zero =>
-      simpa [CryptoGames.HKDF.bytesToKey32] using
-        extractLsb'_zero_bytesToKey32_cons_tr b (CryptoGames.HKDF.bytesToKey32 rest)
+      simpa [bytesToKey32] using extractLsb'_zero_bytesToKey32_cons_tr b (bytesToKey32 rest)
     | succ j =>
-      have hcons : CryptoGames.HKDF.bytesToKey32 (b :: rest) =
-          (CryptoGames.HKDF.bytesToKey32 rest <<< 8) ||| b.zeroExtend 256 := rfl
-      rw [hcons, extractLsb'_succ_bytesToKey32_cons_tr b (CryptoGames.HKDF.bytesToKey32 rest) j h32,
-        List.getElem_cons_succ]
+      have hcons : bytesToKey32 (b :: rest) = (bytesToKey32 rest <<< 8) ||| b.zeroExtend 256 := rfl
+      rw [hcons, extractLsb'_succ_bytesToKey32_cons_tr b (bytesToKey32 rest) j h32, List.getElem_cons_succ]
       exact ih j (by simpa using hj) (by omega)
 
 theorem keyToBytes32_bytesToKey32_tr (bs : List (BitVec 8)) (h : bs.length = 32) :
-    CryptoGames.HMAC.keyToBytes32 (CryptoGames.HKDF.bytesToKey32 bs) = bs := by
-  refine List.ext_getElem (by simp [CryptoGames.HMAC.keyToBytes32, h]) fun j h1 h2 => ?_
-  simp only [CryptoGames.HMAC.keyToBytes32, List.getElem_ofFn]
+    keyToBytes32 (bytesToKey32 bs) = bs := by
+  refine List.ext_getElem (by simp [keyToBytes32, h]) fun j h1 h2 => ?_
+  simp only [keyToBytes32, List.getElem_ofFn]
   exact extractLsb'_bytesToKey32_tr bs j h2 (by omega)
 
 theorem length_hmacWith_tr (F : CryptoGames.HMAC.ShaState → List (BitVec 8) → CryptoGames.HMAC.ShaState)
@@ -110,8 +107,7 @@ theorem length_hmacWith_tr (F : CryptoGames.HMAC.ShaState → List (BitVec 8) �
   rcases s with ⟨l, hl⟩
   simp [CryptoGames.HMAC.toBEBytes, List.length_flatMap, hl]
 
-theorem run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    ((x >>= f).run tr).1 =
+theorem run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) : ((x >>= f).run tr).1 =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).1
       | none => none := by
@@ -120,8 +116,7 @@ theorem run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (
   · rfl
   · rcases (f a).run tr1.val with ⟨_, _⟩; rfl
 
-theorem run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    ((x >>= f).run tr).2.val =
+theorem run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) : ((x >>= f).run tr).2.val =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).2.val
       | none => (x.run tr).2.val := by
@@ -135,8 +130,7 @@ theorem getLocalState_fst (me : Participant) (stH : Nat) (tr : ExecTrace) :
       match (tr.at? stH : Option StEntry) with
       | some ⟨⟨p, st⟩⟩ => if p = me then some st else none
       | none => none := by
-  simp only [DY.PersistentLocalState.getLocalState_eq_1,
-    DY.PersistentGlobalState.getGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1,
     DY.getEntry_eq_1, _root_.guard]
   rw [run_bind_fst, run_bind_fst, run_bind_snd, Traceful.run_mk]
   rcases (tr.at? stH : Option StEntry) with _ | ⟨⟨p, st⟩⟩
@@ -159,8 +153,7 @@ theorem at?_eq_none_of_le {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) {i 
   have h : ¬ i < tr.length := by omega
   simp only [Trace.at?, h, ↓reduceDIte]
 
-theorem trace_snoc_at_length {Entry : Type} (tr : DY.Trace Entry) (x : Entry)
-    (h : tr.length < (tr.snoc x).length) :
+theorem trace_snoc_at_length {Entry : Type} (tr : DY.Trace Entry) (x : Entry) (h : tr.length < (tr.snoc x).length) :
     (tr.snoc x).at tr.length h = x := by
   simp only [DY.Trace.at_eq_2, DY.Trace.nil_length_not_lt, ↓reduceDIte]
 
@@ -170,10 +163,8 @@ theorem trace_append_at_length {Entry E1 : Type} [DY.TraceEntryHas E1 Entry]
   simp only [DY.Trace.append_eq_1] at h ⊢
   exact trace_snoc_at_length tr (DY.TraceEntryHas.inj e) h
 
-theorem at?_append_non_entry {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
-    (tr : ExecTrace) (e : E1)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = none)
-    (i : Nat) :
+theorem at?_append_non_entry {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2] (tr : ExecTrace) (e : E1)
+    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = none) (i : Nat) :
     ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) := by
   by_cases hlt : i < tr.length
   · exact at?_append_of_lt tr e hlt
@@ -187,8 +178,7 @@ theorem at?_append_non_entry {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTy
             simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
           at?_eq_none_of_le tr (by omega)]
 
-theorem isCurrentSnapshot_append_non_st {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E)
+theorem isCurrentSnapshot_append_non_st {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
     (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option StEntry) = none)
     (stateIdx : Nat) :
     isCurrentSnapshot (tr.append e) stateIdx = isCurrentSnapshot tr stateIdx := by
@@ -204,11 +194,9 @@ theorem isCurrentSnapshot_append_non_st {E : Type} [ExecTraceTypes.Has E]
     have hsum : (stateIdx + 1) + 1 * (tr.length - (stateIdx + 1)) = tr.length := by
       have := Trace.at?_eq_some_implies_length_le (EntryT := StEntry) tr stateIdx
       rw [h] at this; omega
-    have hlast : (tr.at? tr.length : Option StEntry) = none :=
-      at?_eq_none_of_le tr (Nat.le_refl _)
+    have hlast : (tr.at? tr.length : Option StEntry) = none := at?_eq_none_of_le tr (Nat.le_refl _)
     rw [hlen, List.range'_concat, hsum]
-    simp only [List.all_append, List.all_cons, List.all_nil,
-      at?_append_non_entry tr e hnone, hlast, Bool.and_true]
+    simp only [List.all_append, List.all_cons, List.all_nil, at?_append_non_entry tr e hnone, hlast, Bool.and_true]
 
 @[expose] def logSkippedKeysTr (s : SessionInfo) (pk : DY.Bytes) (rIdx sourceStateIdx : Nat) :
     DY.Bytes → UInt32 → Nat → ExecTrace → ExecTrace
@@ -237,16 +225,14 @@ theorem logSkippedKeysTr_le (s : SessionInfo) (pk : DY.Bytes) (rIdx sourceStateI
 
 theorem at?_stEntry_logSkippedKeysTr (s : SessionInfo) (pk : DY.Bytes) (rIdx sourceStateIdx : Nat)
     (ck : DY.Bytes) (n : UInt32) (k : Nat) (tr : ExecTrace) (i : Nat) :
-    ((logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).at? i : Option StEntry) =
-      (tr.at? i : Option StEntry) := by
+    ((logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).at? i : Option StEntry) = (tr.at? i : Option StEntry) := by
   induction k generalizing ck n tr with
   | zero => rfl
   | succ k ih => unfold logSkippedKeysTr; rw [ih, at?_append_non_entry _ _ rfl]
 
 theorem at?_trEntry_logSkippedKeysTr_lt (s : SessionInfo) (pk : DY.Bytes) (rIdx sourceStateIdx : Nat)
     (ck : DY.Bytes) (n : UInt32) (k : Nat) (tr : ExecTrace) {i : Nat} (hi : i < tr.length) :
-    ((logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).at? i : Option TREntry) =
-      (tr.at? i : Option TREntry) := by
+    ((logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).at? i : Option TREntry) = (tr.at? i : Option TREntry) := by
   have hle := logSkippedKeysTr_le s pk rIdx sourceStateIdx ck n k tr
   have hi' : i < (logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).length :=
     Nat.lt_of_lt_of_le hi (Trace.length_le _ _ hle)
@@ -264,8 +250,7 @@ theorem at?_trEntry_logSkippedKeysTr_add (s : SessionInfo) (pk : DY.Bytes) (rIdx
     cases j with
     | zero =>
       rw [Nat.add_zero]
-      rw [at?_trEntry_logSkippedKeysTr_lt _ _ _ _ _ _ _ _
-        (show tr.length < (tr.append _).length by
+      rw [at?_trEntry_logSkippedKeysTr_lt _ _ _ _ _ _ _ _ (show tr.length < (tr.append _).length by
           simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
       rw [Trace.at?_append]
       have hn : n + UInt32.ofNat 0 = n := UInt32.add_zero n
@@ -283,13 +268,11 @@ theorem at?_trEntry_logSkippedKeysTr_add (s : SessionInfo) (pk : DY.Bytes) (rIdx
       rw [hn]; rfl
 
 @[expose] def decTailTr (tr_pre : ExecTrace) (me : Participant) (stateIdx : Nat)
-    (st1 : TRState) (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes)
-    (n : UInt32) : ExecTrace :=
+    (st1 : TRState) (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) : ExecTrace :=
   let tr_sk := logSkippedKeysTr (st1.sessionInfo me) pk c.rIdx stateIdx c.chainKey c.index
     (n.toNat - c.index.toNat) tr_pre
   let tr_rcv := tr_sk.append (⟨TREvent.Received me st1.peer pk n ptTerm⟩ : TREntry)
-  (tr_rcv.append
-    (⟨TREvent.MessageKey (st1.sessionInfo me) .receiver seed pqSalt n c.rIdx stateIdx⟩ : TREntry)).append
+  (tr_rcv.append (⟨TREvent.MessageKey (st1.sessionInfo me) .receiver seed pqSalt n c.rIdx stateIdx⟩ : TREntry)).append
     (⟨⟨me, { st1 with recv := setRecvChain st1.recv c', spqr := spqr' }⟩⟩ : StEntry)
 
 theorem decTailTr_length (tr_pre : ExecTrace) (me : Participant) (stateIdx : Nat)
@@ -390,12 +373,11 @@ theorem consumeMessageKey_eq_some_iff_tr (c : RecvChain) (counter : UInt32) (see
 
 theorem stateRel_sessionToRecordRec_iff_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (st : TRState) (s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))) :
-    StateRel interpretation S g st (sessionToRecordRec s) ↔
-      eraseSkipped (eraseUnmodelled (sessionToSessionRec s)) =
+    StateRel interpretation S g st (sessionToRecordRec s) ↔ eraseSkipped (eraseUnmodelled (sessionToSessionRec s)) =
         sessionOf interpretation (gamma interpretation S g) st := by simp [StateRel, sessionToRecordRec]
 @[expose] def modelRecvChainOfTr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (c : RecvChain) : ReceiverChain :=
   { senderRatchetKey := ⟨vec32 (gamma interpretation S g c.ratchetKey)⟩
-    chainKey := some ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g c.chainKey), c.index.toBitVec⟩
+    chainKey := some ⟨bytesToKey32 (gamma interpretation S g c.chainKey), c.index.toBitVec⟩
     messageKeys := [] }
 @[simp] theorem eraseRecvChain_modelRecvChainOfTr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (c : RecvChain) :
     eraseRecvChain (modelRecvChainOfTr interpretation S g c) = modelRecvChainOfTr interpretation S g c := rfl

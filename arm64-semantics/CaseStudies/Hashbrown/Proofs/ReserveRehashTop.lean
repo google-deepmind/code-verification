@@ -34,7 +34,7 @@ set_option autoImplicit false
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries VerifiedLibraries.Mallocng
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries VerifiedLibraries.Mallocng
 open VerifiedLibraries.RustStd
 
 /-! ## 1. Pure Hardware Arithmetic & `TableBackingOwn` Fact Helpers -/

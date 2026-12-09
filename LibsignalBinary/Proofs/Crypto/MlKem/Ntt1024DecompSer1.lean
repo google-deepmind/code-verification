@@ -47,8 +47,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DecompSer1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac SepProp Reaches SepPersistent regsOwn MachineRegs ptsTo ptsToUninit)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (Dfrac SepProp Reaches SepPersistent regsOwn MachineRegs ptsTo ptsToUninit)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.MLKEM (Poly bytesToPoly16 compressCoeff compressAndEncode)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
   lane16 dup8x16 PolyVec128 lane16_polyVec128
@@ -75,18 +75,18 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Base (
   reaches_keep_ctx_subslice reaches_drop_sub shiftPl_addr_zero shiftPl_addr_off
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Raw (
-  carbon_ushl8h_eq
+  atomsep_ushl8h_eq
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024SerBase (
   polyBounded16_imp_compress_bounds chunkPrefixBytes chunkPrefixBytes_eq_flatten_range
   ptsTo_chunkPrefixBytes_snoc ptsToUninit_init_chunks uninitSlots_step_stride
   ptsTo_focus_slice32 word128_readSlice32_lo word128_readSlice32_hi
-  carbon_cmltZero8h_eq carbon_add8h_eq
+  atomsep_cmltZero8h_eq atomsep_add8h_eq
 )
 
 /-! ## 1. Sub-Atom `2200` & Pure `compress_1 + serialize_1` Algebra -/
 
-@[expose] def ser1LoopAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def ser1LoopAtom : AtomSep.ObjLink.CodeAtom :=
   subAtom 2200 (kyber_slice_bytes% kyberDecapsNeonAtom 0x3918 0x78)
 theorem ser1LoopAtom_len : ser1LoopAtom.bytes.length = 0x78 := by decide +kernel
 theorem ser1LoopAtom_norel : ser1LoopAtom.relocs = [] := rfl
@@ -171,9 +171,9 @@ private theorem mask_bic_0xf2ff_128_eq :
     (~~~advSimdExpandImm true 11#4 13#8 ++ ~~~advSimdExpandImm true 11#4 13#8) =
       dup8x16 0xf2ff#16 := by decide
 
-private theorem carbon_sub8h_eq (vn vm : BitVec 128) :
+private theorem atomsep_sub8h_eq (vn vm : BitVec 128) :
     zipSimdLanes true 16 vn vm (fun a b => a - b) = simdSub8h vn vm := by
-  let s0 : Carbon.SimdRegs := ⟨vn, vm, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128,
+  let s0 : AtomSep.SimdRegs := ⟨vn, vm, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128,
     0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128,
     0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128,
     0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128⟩
@@ -183,17 +183,17 @@ private theorem carbon_sub8h_eq (vn vm : BitVec 128) :
     0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64,
     ⟨false, false, false, false⟩, 0#32, s0⟩
   have h := Ntt1024Base.evalPure_simdSub8h 0#64 1#5 0#5 2#5 rb
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdThreeSamePure?] at h
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdThreeSamePure?] at h
   simp (config := { decide := true }) only [↓reduceIte] at h
   exact congrArg (fun x => x.2.simd.v2) (Option.some.inj h)
 
-private theorem carbon_addv8h_sum_eq (v : BitVec 128) :
+private theorem atomsep_addv8h_sum_eq (v : BitVec 128) :
     (((((((((0#128 + (v &&& 65535#128)) + ((v >>> 16) &&& 65535#128)) +
         ((v >>> 32) &&& 65535#128)) + ((v >>> 48) &&& 65535#128)) +
         ((v >>> 64) &&& 65535#128)) + ((v >>> 80) &&& 65535#128)) +
         ((v >>> 96) &&& 65535#128)) + ((v >>> 112) &&& 65535#128)) &&& 65535#128) =
       (simdAddv8h v).zeroExtend 128 := by
-  let s0 : Carbon.SimdRegs := ⟨v, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128,
+  let s0 : AtomSep.SimdRegs := ⟨v, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128,
     0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128,
     0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128,
     0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128⟩
@@ -203,7 +203,7 @@ private theorem carbon_addv8h_sum_eq (v : BitVec 128) :
     0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64,
     ⟨false, false, false, false⟩, 0#32, s0⟩
   have h := Ntt1024Simd.evalPure_simdAddv8h 0#64 0#5 1#5 rb
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdAcrossLanesPure?] at h
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdAcrossLanesPure?] at h
   simp (config := { decide := true }) only [↓reduceIte,
     Std.Legacy.Range.forIn_eq_forIn_range', bind, pure, Id.run] at h
   exact congrArg (fun x => x.2.simd.v1) (Option.some.inj h)
@@ -213,7 +213,7 @@ elab "let_goal_pts_at" addrStx:term " => " id:ident : tactic => withMainContext 
   let addrTarget ← elabTerm addrStx (some (mkApp (mkConst ``BitVec) (mkRawNatLit 64)))
   let g ← getMainGoal
   let ty := (← instantiateMVars (← g.getType)).cleanupAnnotations
-  let flat ← Carbon.flattenSepConj (ty.getArg! 2)
+  let flat ← AtomSep.flattenSepConj (ty.getArg! 2)
   let mut found? : Option Expr := none
   for a in flat.atoms do
     let ac := a.cleanupAnnotations
@@ -264,8 +264,8 @@ private theorem ser1Loop_step {onExit : ProcessOutcome → Prop} {plSub : LinkPl
         ptsTo outPtr .full (chunkPrefixBytes (ser1ChunkAt bs) c) ∗
         uninitSlots outPtr (2 * c) 2 (16 - c) ∗ R) post := by
   rcases hrb with ⟨x10, x11, x12, nz, v4, v5, v6, v7, rfl⟩
-  have hsl_len : (Carbon.Pure.readSlice bs (32 * c) 32).length = 32 :=
-    Carbon.Pure.readSlice_length (by omega)
+  have hsl_len : (AtomSep.Pure.readSlice bs (32 * c) 32).length = 32 :=
+    AtomSep.Pure.readSlice_length (by omega)
   have hfocus := ptsTo_focus_slice32 inPtr dq bs hbs c hc
   have hoff : inPtr + BitVec.ofNat 64 (32 * c) =
       inPtr + BitVec.ofNat 64 (32 * c + 16 + 18446744073709551600) := by
@@ -294,11 +294,11 @@ private theorem ser1Loop_step {onExit : ProcessOutcome → Prop} {plSub : LinkPl
       show (BitfieldOp.BFM == BitfieldOp.UBFM) = false from rfl,
       show (BitfieldOp.BFM == BitfieldOp.SBFM) = false from rfl,
       show Nat.shiftLeft 1 24 - 1 = 16777215 from rfl,
-      Bool.false_eq_true, ↓reduceIte, carbon_cmltZero8h_eq, mask_0xf2ff_128_eq, mask_bic_0xf2ff_128_eq,
-      carbon_sub8h_eq, carbon_add8h_eq, carbon_ushl8h_eq,
+      Bool.false_eq_true, ↓reduceIte, atomsep_cmltZero8h_eq, mask_0xf2ff_128_eq, mask_bic_0xf2ff_128_eq,
+      atomsep_sub8h_eq, atomsep_add8h_eq, atomsep_ushl8h_eq,
       Std.Legacy.Range.forIn_eq_forIn_range', hrng,
       List.forIn_cons, List.forIn_nil, bind, pure, Id.run,
-      Nat.zero_mul, Nat.reduceMul, BitVec.ushiftRight_zero, carbon_addv8h_sum_eq]
+      Nat.zero_mul, Nat.reduceMul, BitVec.ushiftRight_zero, atomsep_addv8h_sum_eq]
     unfold ser1ChunkAt neonSerialize1MsbHalf neonCompress1PreShift8h
     simp only [Nat.mod_eq_of_lt hc]
     set s0 := simdAddv8h
@@ -364,17 +364,17 @@ private theorem ser1Loop_step {onExit : ProcessOutcome → Prop} {plSub : LinkPl
          dsimp +zetaDelta only [rbEnd]; rw [hv0, hv1, hv2, hv3]
          rw [← BitVec.ofNat_add c 1,
              show 32 * c + 16 + 32 = 32 * (c + 1) + 16 by omega]⟩
-    exact Carbon.Reaches.mono_pre (by sep_perm) hnext
+    exact AtomSep.Reaches.mono_pre (by sep_perm) hnext
   · have hc15 : c = 15 := by
       by_contra hne; exact Bool.false_ne_true (hbr.symm.trans (cmp16_bne_lt15 (by omega)))
     sep_rw [hmerge_in]; sep_rw [hmerge_out]; subst hc15
-    sep_rw [show uninitSlots outPtr (2 * (15 + 1)) 2 (16 - (15 + 1)) = Carbon.emp from rfl]
+    sep_rw [show uninitSlots outPtr (2 * (15 + 1)) 2 (16 - (15 + 1)) = AtomSep.emp from rfl]
     let_goal_rb rbEnd
     have hnext := hdone rfl rbEnd
       ⟨rbEnd.x10, rbEnd.x11, rbEnd.x12, rbEnd.pstate,
        rbEnd.simd.v4, rbEnd.simd.v5, rbEnd.simd.v6, rbEnd.simd.v7, by
          dsimp +zetaDelta only [rbEnd]; rw [hv0, hv1, hv2, hv3]; rfl⟩
-    exact Carbon.Reaches.mono_pre (by sep_perm) hnext
+    exact AtomSep.Reaches.mono_pre (by sep_perm) hnext
 
 private theorem ser1Loop_from (m : Nat) :
     ∀ {onExit : ProcessOutcome → Prop} {plSub : LinkPlacement} {R : SepProp}
@@ -451,7 +451,7 @@ theorem dec_ser1_loop_3918 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       rw [shiftPl_addr_off pl kyberDecapsNeonAtom.id ser1LoopAtom 0x3918 0x78 0x3990 rfl,
           ser1ChunkAt_flatten_eq_compressAndEncode hf
             (polyBounded16_imp_compress_bounds hB hbnd) hrep]
-      exact Carbon.Reaches.mono_pre (by sep_perm) (hcont rb' hrb'))
-  exact Carbon.Reaches.mono_pre (by sep_perm) hloop
+      exact AtomSep.Reaches.mono_pre (by sep_perm) (hcont rb' hrb'))
+  exact AtomSep.Reaches.mono_pre (by sep_perm) hloop
 
 end LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DecompSer1

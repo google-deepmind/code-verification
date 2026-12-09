@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Consolidation Invariant Preservation Across `insertMmap63GroupState` -/
 
@@ -242,7 +242,7 @@ private theorem step_zero_unmap_seq_loop {onExit : ProcessOutcome → Prop}
         (ptsTo (ctxAddr + BitVec.ofNat 64 (0x350 + k)) .full [unmapSeq.getD k 0#8] ∗
           sepRangeFrom (fun i => ptsTo (ctxAddr + BitVec.ofNat 64 (0x350 + i)) .full
             [unmapSeq.getD i 0#8]) (k + 1) r) ∗ F) post
-    conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx1, hx2]
+    conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx1, hx2]
     sym_steps 2
     have htr0 : BitVec.truncate 8 0#64 = 0#8 := rfl
     rw [htr0, show 848 + k + 1 = 0x350 + (k + 1) by omega]
@@ -466,7 +466,7 @@ theorem step_seq_advance_224_to_240 {onExit : ProcessOutcome → Prop}
   have hseq_def : ∀ s, mmap63_seqByteSep ctxAddr s = ptsTo (ctxAddr + 0x390#64) .full [s] := by
     intro s; unfold mmap63_seqByteSep; rfl
   rw [hseq_def st.seq]
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb]
   sym_steps 2
   rw [add_pageOf_lo12Of, ← hmca]
   sym_steps 2
@@ -513,7 +513,7 @@ theorem step_seq_advance_224_to_240 {onExit : ProcessOutcome → Prop}
       rw [sepRangeFrom_zero_eq_sepList, hgetd0]
       unfold mmap63_unmapSeqSep; rfl
     rw [hunm_zero]
-    conv => lhs; rw [Carbon.MachineRegs.eta_eq rb_ac, hx25_ac]
+    conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb_ac, hx25_ac]
     sym_steps 1
     rw [add_pageOf_lo12Of, ← hmca]
     sym_steps 3

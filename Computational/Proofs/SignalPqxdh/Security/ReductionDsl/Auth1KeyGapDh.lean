@@ -277,7 +277,8 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
   bindV (.queryPrimC .chainKdfNext (.snd (.fst (v rkOut)))) fun ck11 =>
   bindV (.queryPrimC (.spqrInitSend 32 authMaxWireLen)
       (.pair (.snd (.snd (.fst (v dr)))) (v spqrCoins))) fun sp? =>
-  caseOptV (v sp?) (.ret (.pair aNone (v sim))) fun sp =>
+  caseOptV (v sp?)
+    (.ret (.pair aNone (fsUpd (v sim) (fgL := .snd (v dr)) (rootL := .snd (v rkOut))))) fun sp =>
   bindV (.queryPrimC (.deriveMsgKeys 32) (.pair (v mkSeed) (.fst (.snd (v sp))))) fun mk =>
   letV (firstMsgADE (peIkAPk (.snd (v uE))) (buIkB (v bu)) (v ephPk) (.snd (.snd (v sp))))
     fun ad =>
@@ -529,5 +530,55 @@ end TupleBranches
 
 abbrev fgAuth1KeyGapDhDslProg (S : Setup) (b : QueryBudget) :=
   fgAuth1KeyGapDhProg S b.q_total
+
+/-- Case-C (`DH3`-only) target-role sampler for `fgAuth1KeyGapDhSendAdv`. -/
+@[expose] def sampleRoleSend2C (S : Setup) {Δ : List (Ty pqSig)} : CG Δ a1gRole2Ty :=
+  if S.N_id = 0 then
+    .ret (.inr (.inl (.pair (.litNat 0) (.litNat 0))))
+  else if S.N_send_opk_tot = 0 then
+    if S.N_send_no_opk_tot = 0 then
+      .ret (.inr (.inl (.pair (.litNat 0) (.litNat 0))))
+    else
+      bindV (.sampleIndexC S.N_id) fun uT =>
+      bindV (.sampleIndexC S.N_send_no_opk) fun iT =>
+      .ret (.inr (.inr (.pair (v uT) (v iT))))
+  else if S.N_send_no_opk_tot = 0 then
+    bindV (.sampleIndexC S.N_id) fun uT =>
+    bindV (.sampleIndexC S.N_send_opk) fun iT =>
+    .ret (.inr (.inl (.pair (v uT) (v iT))))
+  else
+    bindV (.sampleIndexC S.N_id) fun uT =>
+    bindV (bernoulliRatioC S.N_send_opk S.N_send_no_opk) fun useOpk =>
+    .iteC (v useOpk)
+      (bindV (.sampleIndexC S.N_send_opk) fun iT =>
+       .ret (.inr (.inl (.pair (v uT) (v iT)))))
+      (bindV (.sampleIndexC S.N_send_no_opk) fun iT =>
+       .ret (.inr (.inr (.pair (v uT) (v iT)))))
+
+@[expose] def fgInitSend2Dsl (S : Setup) : CG [.prod (B 32) (B 32)] (.prod .unit gs2Ty) :=
+  bindV (sampleRoleSend2C S) fun role =>
+  bindV (sampleSpkPair2C S) fun spk? =>
+  bindV .sampleBoolC fun secb =>
+  let uv : Expr pqxdhOps [.bool, .opt (.prod .nat .nat), a1gRole2Ty, .prod (B 32) (B 32)]
+      (.prod (B 32) (B 32)) := .var (.vs (.vs (.vs .vz)))
+  .ret (.pair .litUnit (.pair
+    (.pair (.fst uv) (.pair (.snd uv) (.pair (v role) (v spk?))))
+    (emptySimE (v secb))))
+
+@[expose] def a1g2SendInitDsl (S : Setup) (K : Nat) : CS [.prod (B 32) (B 32)] (.prod .unit a1g2StTy) :=
+  bindV (KeyInd1KeyGapDh.liftGdhComp (fgInitSend2Dsl S)) fun r =>
+  .ret (.pair .unit (.pair (.snd (v r)) (.litNat (min K (min S.N_spk_tot S.N_recv)))))
+
+/-- `ReductionDsl` program for Case-C (`DH3`-only) `fgAuth1KeyGapDhSendAdv S b` at list capacity `K`. -/
+@[expose] def fgAuth1KeyGapDhSendProg (S : Setup) (K : Nat) :
+    CostedReduction pqxdhOps pqSigAndDdhIface (authSpec S) (authCodec S)
+      (.prod (B 32) (B 32)) .unit .bool (B 32) where
+  σ      := a1g2StTy
+  init   := a1g2SendInitDsl S K
+  handle := a1g2HandleDsl S K
+  finish := a1g2FinishDsl S K
+
+abbrev fgAuth1KeyGapDhSendDslProg (S : Setup) (b : QueryBudget) :=
+  fgAuth1KeyGapDhSendProg S b.q_total
 
 end SignalPqxdh.Security.ReductionDsl.AuthHs

@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## 1. Metadata & BitVec Helpers -/
 
@@ -74,6 +74,7 @@ theorem fnSetLoc_meta {st st' : FnLiftState} {loc : Loc} {optSv : Option SymVal}
         | v128 =>
           simp only [FnLiftState.setLoc, Option.some.injEq] at hs
           subst hs; exact ⟨rfl, rfl, rfl, rfl⟩
+  | stackArg _ => simp [FnLiftState.setLoc] at hs
 
 theorem fnDelta_cons (op : Op) {xs base : List Op}
     (h : ∃ d, xs = d ++ base) : ∃ d, op :: xs = d ++ base := by

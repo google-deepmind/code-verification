@@ -45,14 +45,11 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 /-- Asserts `P g ms acc` at every clean explanation `(g, ms)` of `acc` on an accepting,
 non-colliding promote call. -/
 @[expose] def PromCtxAt (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (who : List Participant) (ok : Nat → Bool)
-    (P : Ghost → List Move → List MachineEvent → Prop) : Prop :=
+    (who : List Participant) (ok : Nat → Bool) (P : Ghost → List Move → List MachineEvent → Prop) : Prop :=
   ∀ (j : Nat) (e' : PromTurn) (mid acc : List MachineEvent)
-    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields)
-    (sess sess' : Session (List (BitVec 8)))
+    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields) (sess sess' : Session (List (BitVec 8)))
     (coins : BitVec 256) (expected : Option (List (BitVec 8))) (pt : List (BitVec 8)),
-    PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec b sm pf
-      sess sess' coins expected pt →
+    PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt →
     ¬ CollisionAt interpretation r S who ok (acc ++ promAccBlk b mid pt) →
     ∀ g ms, CleanBy interpretation r S who ok g ms acc → P g ms acc
 
@@ -63,8 +60,7 @@ theorem prom_cHist_at_clean
     {rec b : HwBytes} {sm : StateAndMessage} {pf : PreKeyFields}
     {sess sess' : Session (List (BitVec 8))}
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
-    (hC : PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec b sm pf
-      sess sess' coins expected pt)
+    (hC : PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt)
     {g : Ghost} {ms : List Move} (hc : CleanBy interpretation r S who ok g ms acc) :
     CHist interpretation r S g ms :=
   hC.entry.ready.2.1.hist hc
@@ -76,10 +72,8 @@ theorem prom_recvAtFacts_at_clean
     {rec b : HwBytes} {sm : StateAndMessage} {pf : PreKeyFields}
     {sess sess' : Session (List (BitVec 8))}
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
-    (hC : PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec b sm pf
-      sess sess' coins expected pt)
-    {g : Ghost} {ms : List Move} (hc : CleanBy interpretation r S who ok g ms acc)
-    (hfresh : TR.TRRecvFreshAll r ms) :
+    (hC : PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt)
+    {g : Ghost} {ms : List Move} (hc : CleanBy interpretation r S who ok g ms acc) (hfresh : TR.TRRecvFreshAll r ms) :
     TR.RecvDecStepAt.RecvAtFacts interpretation r S g ms := by
   obtain ⟨hlen, hlow, hbf, hh⟩ := prom_cHist_at_clean hC hc
   exact ⟨hlen, hlow, hbf, hh, hfresh⟩

@@ -1864,17 +1864,6 @@ private theorem reSampR2_totalCost_le {S : Sig} {O : Ops S} {ι κ : Type}
   (totalCost_reSampR2 f R q).trans_le h
 
 omit [Inhabited Pt] [Zero Pt] [SampleableType Pt] in
-private theorem prgRedZeroR_chDone_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → IdentityKey}
-    {w : ℕ} {hw : 0 < w} (qR m : ℕ) (wt) :
-    (liftC (coinOnlyBaseIfaceR ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt)) (fsTblCoin ℓ Pt P.C P.encT)
-      (noStbl (coinOnlyBaseIfaceR ℓ Pt w hw))
-      (reSampR2 (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).prgRedZero m)).chDone).queries
-      wt (fun _ => 0) = 0 := by
-  dsimp only [fsCostedRedsInst]
-  exact reSampR2_guard_chDone_zero _ _ _ _ _ wt rfl rfl
-
-omit [Inhabited Pt] [Zero Pt] [SampleableType Pt] in
 theorem prgRedZeroR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → IdentityKey}
     {w : ℕ} {hw : 0 < w} (qR m : ℕ) (wt) :
     (liftC (coinOnlyBaseIfaceR ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt)) (fsTblCoin ℓ Pt P.C P.encT)
@@ -1884,17 +1873,6 @@ theorem prgRedZeroR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → 
       wt (fun _ => 0) = 0 := by
   dsimp only [fsCostedRedsInst]
   exact reSampR2_guard_handlePost_zero _ _ _ _ _ wt rfl rfl
-
-omit [Inhabited Pt] [Zero Pt] [SampleableType Pt] in
-private theorem prgRedAuthR_chDone_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → IdentityKey}
-    {w : ℕ} {hw : 0 < w} (qR m : ℕ) (wt) :
-    (liftC (coinOnlyBaseIfaceR ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt)) (fsTblCoin ℓ Pt P.C P.encT)
-      (noStbl (coinOnlyBaseIfaceR ℓ Pt w hw))
-      (reSampR2 (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).prgRedAuth m)).chDone).queries
-      wt (fun _ => 0) = 0 := by
-  dsimp only [fsCostedRedsInst]
-  exact reSampR2_guard_chDone_zero _ _ _ _ _ wt rfl rfl
 
 omit [Inhabited Pt] [Zero Pt] [SampleableType Pt] in
 theorem prgRedAuthR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → IdentityKey}
@@ -1908,17 +1886,6 @@ theorem prgRedAuthR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → 
   exact reSampR2_guard_handlePost_zero _ _ _ _ _ wt rfl rfl
 
 omit [Inhabited Pt] [Zero Pt] [SampleableType Pt] in
-private theorem multiRedR_chDone_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → IdentityKey}
-    {w : ℕ} {hw : 0 < w} (qR : ℕ) (la : Bool) (wt) :
-    (liftC (slotOtccaTargetIfaceR ℓ Pt w hw) (TEmbed.mid (sessPrimSpec ℓ Pt) (SlotG Pt ℓ))
-      (fsTblAdv ℓ Pt P.C P.encT (SlotG Pt ℓ)) (noStbl (slotOtccaTargetIfaceR ℓ Pt w hw))
-      (reSampR2 (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).multiRed la)).chDone).queries
-      wt (fun _ => 0) = 0 := by
-  dsimp only [fsCostedRedsInst]
-  exact reSampR2_guard_chDone_zero _ _ _ _ _ wt rfl rfl
-
-omit [Inhabited Pt] [Zero Pt] [SampleableType Pt] in
 theorem multiRedR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → IdentityKey}
     {w : ℕ} {hw : 0 < w} (qR : ℕ) (la : Bool) (wt) :
     (liftC (slotOtccaTargetIfaceR ℓ Pt w hw) (TEmbed.mid (sessPrimSpec ℓ Pt) (SlotG Pt ℓ))
@@ -1928,17 +1895,6 @@ theorem multiRedR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → Id
       wt (fun _ => 0) = 0 := by
   dsimp only [fsCostedRedsInst]
   exact reSampR2_guard_handlePost_zero _ _ _ _ _ wt rfl rfl
-
-omit [Inhabited Pt] [Zero Pt] [SampleableType Pt] in
-private theorem multiRedAuthR_chDone_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → IdentityKey}
-    {w : ℕ} {hw : 0 < w} (qR : ℕ) (la : Bool) (wt) :
-    (liftC (slotOtccaTargetIfaceR ℓ Pt w hw) (TEmbed.mid (sessPrimSpec ℓ Pt) (SlotG Pt ℓ))
-      (fsTblAdv ℓ Pt P.C P.encT (SlotG Pt ℓ)) (noStbl (slotOtccaTargetIfaceR ℓ Pt w hw))
-      (reSampR2 (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).multiRedAuth la)).chDone).queries
-      wt (fun _ => 0) = 0 := by
-  dsimp only [fsCostedRedsInst]
-  exact reSampR2_guard_chDone_zero _ _ _ _ _ wt rfl rfl
 
 omit [Inhabited Pt] [Zero Pt] [SampleableType Pt] in
 theorem multiRedAuthR_handlePost_zero {P : SessPrimArgs ℓ Pt} {idOf : Party → IdentityKey}
@@ -1972,45 +1928,47 @@ private theorem liftRestRed2_advCls_bound {ιW κ : Type} {W : OracleSpec ιW}
     Computational.Proofs.WordRAM.Session.LiftCompileJ.liftRestRed2,
     inlRed2_eval1, inlRed2_eval2] using h j
 
-private theorem pubRed_simRW {idOf : Party → IdentityKey} {P : SessPrimArgs ℓ Pt}
-    {WF : WFits Pt ℓ} {w : ℕ} {hw : 0 < w} {qR : ℕ} (qep : ℕ)
-    {cd : FsAdv1Code ℓ Pt P.C P.encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw)}
-    {K_fs : FsAdv Pt ℓ → Prop}
-    (hp : FsInstAdv1SimRW P WF.pub (fsaeadPubWireSurjR ℓ Pt w hw) (gameOf (FsG Pt ℓ)) K_fs w qR cd
-      (reSampR (fsSampFn ℓ Pt w hw)
-        (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).pubRed)) :
-    FsAdv1SimW P WF.pub (fsaeadPubWireSurjR ℓ Pt w hw) (gameOf (FsG Pt ℓ)) K_fs w qR qR
-      (ratchetFsAdapterBudgetN qR qep) cd
-      (reSampR (fsSampFn ℓ Pt w hw)
-        (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).pubRed) := by
-  have hb := (fsCostedRedsInst_bounds (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR qep).1
+private theorem fsInstAdv1SimRW_to_simW {P : SessPrimArgs ℓ Pt} {ιW κ : Type} {W : OracleSpec ιW}
+    [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [∀ t, Inhabited (W t)]
+    {WFit : ∀ t : W.Domain, W.Range t → Prop}
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {f : SampFn I}
+    {hI : WireSurj W (reSampI I f)}
+    (hIU : ∀ u, I.fwdU u =
+      (liftM ((unifSpec + W).query (.inl u)) : OracleComp (unifSpec + W) (unifSpec.Range u)))
+    {G : OracleSpec κ} {g : GameWireCodec G} {Cd : GameCodec (atomicSig ℓ Pt) G}
+    {K_in : OracleComp (unifSpec + G) Bool → Prop}
+    {w qF qOut cc : ℕ} {cd : FsAdv1Code ℓ Pt P.C P.encT W (reSampI I f)}
+    {R : CostedReduction (atomicFsOps ℓ Pt P.C P.encT) I G Cd .unit .unit .bool .bool}
+    (hp : FsInstAdv1SimRW P WFit hI g K_in w qF cd (reSampR f R))
+    (hQ : R.totalQueries (fun _ => 1) (fun _ => 0) qF ≤ qOut)
+    (hC : R.totalCost qF ≤ cc) :
+    FsAdv1SimW P WFit hI g K_in w qF qOut cc cd (reSampR f R) := by
   obtain ⟨hB, hwB, enc, A, Q_in, Q, InvN, Reach, hh, hQi, hQs, hQf, hd, hpi, hpr, hc, hK⟩ := hp
   refine ⟨hB, hwB, enc, A, Q_in, Q, InvN, Reach, hh, hQi, hQs, hQf, hd, hpi, hpr, hc,
     fun X hX => ?_⟩
-  obtain ⟨hQ, hG⟩ := hK X hX
-  exact ⟨hQ, hG, liftRed_advCls_queryBound (I := fsaeadPubTargetIfaceR ℓ Pt w hw) _
-    (fsTblAdv_one_le_cost P.C P.encT _) (fsTblAdv_advCls0_false P.C P.encT _)
-    (fsaeadPubTargetIface_fwdU ℓ Pt)
-    (reSampR (fsSampFn ℓ Pt w hw)
-      (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).pubRed)
-    (reSampR_totalQueries_le (fsaeadPubTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-      (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).pubRed hb.2.2.1)
-    (reSampR_totalCost_le (fsaeadPubTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-      (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).pubRed hb.1)
-    (fun _ => X) () (fun _ => hQ)⟩
+  obtain ⟨hQ', hG⟩ := hK X hX
+  exact ⟨hQ', hG, liftRed_advCls_queryBound (I := reSampI I f) _
+    (fsTblAdv_one_le_cost P.C P.encT _) (fsTblAdv_advCls0_false P.C P.encT _) hIU
+    (reSampR f R) (reSampR_totalQueries_le I f R hQ) (reSampR_totalCost_le I f R hC)
+    (fun _ => X) () (fun _ => hQ')⟩
 
-private theorem prgRedZero_simRW {idOf : Party → IdentityKey} {P : SessPrimArgs ℓ Pt}
-    {w : ℕ} {hw : 0 < w} {qR : ℕ} (qep : ℕ) {j : ℕ} (hj : j < fsSlotCount qR)
-    {cd : FsCoin2CodeR ℓ Pt P.C P.encT w hw} {K_pub : FsPubAdv Pt ℓ → Prop}
-    (hp : FsInstCoin2SimRW P (gameOf (FsPubG Pt ℓ)) K_pub w hw qR cd
-      (reSampR2 (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).prgRedZero
-          (slotToHybridHopIndex qR j)))) :
-    FsCoin2SimRW P (gameOf (FsPubG Pt ℓ)) K_pub w hw qR (fsRatchetCostBudgetN qR qep) cd
-      (reSampR2 (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).prgRedZero
-          (slotToHybridHopIndex qR j))) := by
-  have hb := (fsCostedRedsInst_bounds (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR qep).2.1 j hj
+private theorem fsInstCoin2SimRW_to_simRW {P : SessPrimArgs ℓ Pt} {κ : Type}
+    {G : OracleSpec κ} {g : GameWireCodec G} {Cd : GameCodec (atomicSig ℓ Pt) G}
+    {K_in : OracleComp (unifSpec + G) Bool → Prop}
+    {w : ℕ} {hw : 0 < w} {qF cc : ℕ} {cd : FsCoin2CodeR ℓ Pt P.C P.encT w hw}
+    {R : TwoStageCostedReduction (atomicFsOps ℓ Pt P.C P.encT) (coinOnlyBaseIface ℓ Pt) G Cd
+      (.prod BV256 BV256) .unit .bool .unit .unit .bool}
+    (hp : FsInstCoin2SimRW P g K_in w hw qF cd (reSampR2 (fsSampFn ℓ Pt w hw) R))
+    (hChDone : ∀ wt,
+      (liftC (coinOnlyBaseIfaceR ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt))
+        (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w hw))
+        (reSampR2 (fsSampFn ℓ Pt w hw) R).chDone).queries wt (fun _ => 0) = 0)
+    (hPost : ∀ wt,
+      (liftC (coinOnlyBaseIfaceR ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt))
+        (fsTblCoin ℓ Pt P.C P.encT) (noStbl (coinOnlyBaseIfaceR ℓ Pt w hw))
+        (reSampR2 (fsSampFn ℓ Pt w hw) R).handlePost).queries wt (fun _ => 0) = 0)
+    (hC : R.totalCost qF ≤ cc) :
+    FsCoin2SimRW P g K_in w hw qF cc cd (reSampR2 (fsSampFn ℓ Pt w hw) R) := by
   obtain ⟨hB, hwB, hrc⟩ := hp
   refine ⟨hB, hwB, fun rc => ?_⟩
   obtain ⟨enc, A, Q_in, YOK, QT, Inv1, Inv2, InvP, Reach1, Reach2, ReachP, hy, hh, hd, himpl,
@@ -2020,243 +1978,43 @@ private theorem prgRedZero_simRW {idOf : Party → IdentityKey} {P : SessPrimArg
   obtain ⟨hG, hQT⟩ := hK X hX
   exact ⟨hG, hQT, liftRed2_coinCls_queryBound (I := coinOnlyBaseIfaceR ℓ Pt w hw)
     Empty.elim _ (fsTblCoin_one_le_cost P.C P.encT) (coinOnlyBaseIface_fwdU ℓ Pt)
-    (reSampR2 (fsSampFn ℓ Pt w hw)
-      ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).prgRedZero
-        (slotToHybridHopIndex qR j)))
-    (prgRedZeroR_chDone_zero qR _) (prgRedZeroR_handlePost_zero qR _)
-    (reSampR2_totalCost_le (coinOnlyBaseIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-      ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).prgRedZero
-        (slotToHybridHopIndex qR j))
-      hb.1)
-    (fun _ => X) rc⟩
+    (reSampR2 (fsSampFn ℓ Pt w hw) R) hChDone hPost
+    (reSampR2_totalCost_le (coinOnlyBaseIface ℓ Pt) (fsSampFn ℓ Pt w hw) R hC) (fun _ => X) rc⟩
 
-private theorem multiRed_simRW {idOf : Party → IdentityKey} {P : SessPrimArgs ℓ Pt}
-    {WF : WFits Pt ℓ} {w : ℕ} {hw : 0 < w} {qR : ℕ} (qep : ℕ) (la : Bool)
-    {cd : FsAdv2Code ℓ Pt P.C P.encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw)}
-    {K_pub : FsPubAdv Pt ℓ → Prop}
-    (hp : FsInstAdv2SimRW P WF.slot (slotOtccaWireSurjR ℓ Pt w hw) (gameOf (FsPubG Pt ℓ)) K_pub w qR
-      cd (reSampR2 (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).multiRed la))) :
-    FsAdv2SimW P WF.slot (slotOtccaWireSurjR ℓ Pt w hw) (gameOf (FsPubG Pt ℓ)) K_pub w qR qR
-      (fsRatchetCostBudgetN qR qep) cd
-      (reSampR2 (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).multiRed la)) := by
-  have hb := (fsCostedRedsInst_bounds (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR qep).2.2.1 la
+private theorem fsInstAdv2SimRW_to_simW {P : SessPrimArgs ℓ Pt} {ιW κ : Type} {W : OracleSpec ιW}
+    [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)] [∀ t, Inhabited (W t)]
+    {WFit : ∀ t : W.Domain, W.Range t → Prop}
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {f : SampFn I}
+    {hI : WireSurj W (reSampI I f)}
+    (hIU : ∀ u, I.fwdU u =
+      (liftM ((unifSpec + W).query (.inl u)) : OracleComp (unifSpec + W) (unifSpec.Range u)))
+    {G : OracleSpec κ} {g : GameWireCodec G} {Cd : GameCodec (atomicSig ℓ Pt) G}
+    {K_in : OracleComp (unifSpec + G) Bool → Prop}
+    {w qF qOut cc : ℕ} {cd : FsAdv2Code ℓ Pt P.C P.encT W (reSampI I f)}
+    {R : TwoStageCostedReduction (atomicFsOps ℓ Pt P.C P.encT) I G Cd .unit .unit .bool .unit .unit
+      .bool}
+    (hp : FsInstAdv2SimRW P WFit hI g K_in w qF cd (reSampR2 f R))
+    (hChDone : ∀ wt,
+      (liftC (reSampI I f) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+        (fsTblAdv ℓ Pt P.C P.encT W) (noStbl (reSampI I f))
+        (reSampR2 f R).chDone).queries wt (fun _ => 0) = 0)
+    (hPost : ∀ wt,
+      (liftC (reSampI I f) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+        (fsTblAdv ℓ Pt P.C P.encT W) (noStbl (reSampI I f))
+        (reSampR2 f R).handlePost).queries wt (fun _ => 0) = 0)
+    (hQ : R.totalQueries (fun _ => 1) (fun _ => 0) qF ≤ qOut)
+    (hC : R.totalCost qF ≤ cc) :
+    FsAdv2SimW P WFit hI g K_in w qF qOut cc cd (reSampR2 f R) := by
   obtain ⟨hB, hwB, enc, A, Q_in, YOK, QT, Inv1, Inv2, InvP, Reach1, Reach2, ReachP, hy, hh, hd,
     hp0, hc, hK⟩ := hp
   refine ⟨hB, hwB, enc, A, Q_in, YOK, QT, Inv1, Inv2, InvP, Reach1, Reach2, ReachP, hy, hh, hd,
     hp0, hc, fun X hX => ?_⟩
   obtain ⟨hG, hQT⟩ := hK X hX
   exact ⟨hG, hQT, liftRestRed2_advCls_bound X
-    (liftRed2_advCls_queryBound (I := slotOtccaTargetIfaceR ℓ Pt w hw) _
-      (fsTblAdv_one_le_cost P.C P.encT _) (fsTblAdv_advCls0_false P.C P.encT _)
-      (slotOtccaTargetIface_fwdU ℓ Pt)
-      (reSampR2 (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).multiRed la))
-      (multiRedR_chDone_zero qR la) (multiRedR_handlePost_zero qR la)
-      (reSampR2_totalQueries_le (slotOtccaTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).multiRed la)
-        hb.2.2.1)
-      (reSampR2_totalCost_le (slotOtccaTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).multiRed la)
-        hb.1)
-      (fun _ => X) ())⟩
-
-private theorem slotSaltRed_simRW {idOf : Party → IdentityKey} {P : SessPrimArgs ℓ Pt}
-    {WF : WFits Pt ℓ} {w : ℕ} {hw : 0 < w} {qR : ℕ} (qep : ℕ) {j : ℕ} (hj : j < fsSlotCount qR)
-    {cd : FsAdv1Code ℓ Pt P.C P.encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw)}
-    {K_slot : SlotAdv Pt ℓ → Prop}
-    (hp : FsInstAdv1SimRW P WF.slot (slotOtccaWireSurjR ℓ Pt w hw) (gameOf (SlotG Pt ℓ)) K_slot w qR
-      cd (reSampR (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).slotSaltRed
-          (slotToHybridHopIndex qR j)))) :
-    FsAdv1SimW P WF.slot (slotOtccaWireSurjR ℓ Pt w hw) (gameOf (SlotG Pt ℓ)) K_slot w qR qR
-      (ratchetFsAdapterBudgetN qR qep) cd
-      (reSampR (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).slotSaltRed
-          (slotToHybridHopIndex qR j))) := by
-  have hb :=
-    (fsCostedRedsInst_bounds (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR qep).2.2.2.1 j hj
-  obtain ⟨hB, hwB, enc, A, Q_in, Q, InvN, Reach, hh, hQi, hQs, hQf, hd, hpi, hpr, hc, hK⟩ := hp
-  refine ⟨hB, hwB, enc, A, Q_in, Q, InvN, Reach, hh, hQi, hQs, hQf, hd, hpi, hpr, hc,
-    fun X hX => ?_⟩
-  obtain ⟨hQ, hG⟩ := hK X hX
-  exact ⟨hQ, hG, liftRed_advCls_queryBound (I := slotOtccaTargetIfaceR ℓ Pt w hw) _
-    (fsTblAdv_one_le_cost P.C P.encT _) (fsTblAdv_advCls0_false P.C P.encT _)
-    (slotOtccaTargetIface_fwdU ℓ Pt)
-    (reSampR (fsSampFn ℓ Pt w hw)
-      ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).slotSaltRed
-        (slotToHybridHopIndex qR j)))
-    (reSampR_totalQueries_le (slotOtccaTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-      ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).slotSaltRed
-        (slotToHybridHopIndex qR j))
-      hb.2.2.1)
-    (reSampR_totalCost_le (slotOtccaTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-      ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).slotSaltRed
-        (slotToHybridHopIndex qR j))
-      hb.1)
-    (fun _ => X) () (fun _ => hQ)⟩
-
-private theorem lSaltRed_simRW {idOf : Party → IdentityKey} {P : SessPrimArgs ℓ Pt}
-    {w : ℕ} {hw : 0 < w} {qR : ℕ} (qep : ℕ)
-    {cd : FsAdv1Code ℓ Pt P.C P.encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w hw)}
-    {K_slot : SlotAdv Pt ℓ → Prop}
-    (hp : FsInstAdv1SimRW P (fun _ _ => True) (saltPrfWireSurjR ℓ Pt w hw) (gameOf (SlotG Pt ℓ))
-      K_slot w qR cd (reSampR (fsSampFn ℓ Pt w hw)
-        (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).lSaltRed)) :
-    FsAdv1SimW P (fun _ _ => True) (saltPrfWireSurjR ℓ Pt w hw) (gameOf (SlotG Pt ℓ)) K_slot w qR qR
-      (ratchetFsAdapterBudgetN qR qep) cd
-      (reSampR (fsSampFn ℓ Pt w hw)
-        (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).lSaltRed) := by
-  have hb := (fsCostedRedsInst_bounds (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR qep).2.2.2.2.1
-  obtain ⟨hB, hwB, enc, A, Q_in, Q, InvN, Reach, hh, hQi, hQs, hQf, hd, hpi, hpr, hc, hK⟩ := hp
-  refine ⟨hB, hwB, enc, A, Q_in, Q, InvN, Reach, hh, hQi, hQs, hQf, hd, hpi, hpr, hc,
-    fun X hX => ?_⟩
-  obtain ⟨hQ, hG⟩ := hK X hX
-  exact ⟨hQ, hG, liftRed_advCls_queryBound (I := saltPrfTargetIfaceR ℓ Pt w hw) _
-    (fsTblAdv_one_le_cost P.C P.encT _) (fsTblAdv_advCls0_false P.C P.encT _)
-    (saltPrfTargetIface_fwdU ℓ Pt)
-    (reSampR (fsSampFn ℓ Pt w hw)
-      (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).lSaltRed)
-    (reSampR_totalQueries_le (saltPrfTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-      (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).lSaltRed
-      hb.2.2.1)
-    (reSampR_totalCost_le (saltPrfTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-      (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).lSaltRed
-      hb.1)
-    (fun _ => X) () (fun _ => hQ)⟩
-
-private theorem slotWireRed_simRW {idOf : Party → IdentityKey} {P : SessPrimArgs ℓ Pt}
-    {WF : WFits Pt ℓ} {w : ℕ} {hw : 0 < w} {qR : ℕ} (qep : ℕ) {j : ℕ} (hj : j < fsSlotCount qR)
-    {cd : FsAdv1Code ℓ Pt P.C P.encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw)}
-    {K_slot : SlotAdv Pt ℓ → Prop}
-    (hp : FsInstAdv1SimRW P WF.slot (slotOtccaWireSurjR ℓ Pt w hw) (gameOf (SlotG Pt ℓ)) K_slot w qR
-      cd (reSampR (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).slotWireRed
-          (slotToHybridHopIndex qR j)))) :
-    FsAdv1SimW P WF.slot (slotOtccaWireSurjR ℓ Pt w hw) (gameOf (SlotG Pt ℓ)) K_slot w qR qR
-      (ratchetFsAdapterBudgetN qR qep) cd
-      (reSampR (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).slotWireRed
-          (slotToHybridHopIndex qR j))) := by
-  have hb :=
-    (fsCostedRedsInst_bounds (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR qep).2.2.2.2.2.1 j hj
-  obtain ⟨hB, hwB, enc, A, Q_in, Q, InvN, Reach, hh, hQi, hQs, hQf, hd, hpi, hpr, hc, hK⟩ := hp
-  refine ⟨hB, hwB, enc, A, Q_in, Q, InvN, Reach, hh, hQi, hQs, hQf, hd, hpi, hpr, hc,
-    fun X hX => ?_⟩
-  obtain ⟨hQ, hG⟩ := hK X hX
-  exact ⟨hQ, hG, liftRed_advCls_queryBound (I := slotOtccaTargetIfaceR ℓ Pt w hw) _
-    (fsTblAdv_one_le_cost P.C P.encT _) (fsTblAdv_advCls0_false P.C P.encT _)
-    (slotOtccaTargetIface_fwdU ℓ Pt)
-    (reSampR (fsSampFn ℓ Pt w hw)
-      ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).slotWireRed
-        (slotToHybridHopIndex qR j)))
-    (reSampR_totalQueries_le (slotOtccaTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-      ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).slotWireRed
-        (slotToHybridHopIndex qR j))
-      hb.2.2.1)
-    (reSampR_totalCost_le (slotOtccaTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-      ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).slotWireRed
-        (slotToHybridHopIndex qR j))
-      hb.1)
-    (fun _ => X) () (fun _ => hQ)⟩
-
-private theorem lWireRed_simRW {idOf : Party → IdentityKey} {P : SessPrimArgs ℓ Pt}
-    {WF : WFits Pt ℓ} {w : ℕ} {hw : 0 < w} {qR : ℕ} (qep : ℕ)
-    {cd : FsAdv1Code ℓ Pt P.C P.encT (WireG ℓ) (wireOtccaTargetIfaceR ℓ Pt w hw)}
-    {K_slot : SlotAdv Pt ℓ → Prop}
-    (hp : FsInstAdv1SimRW P WF.wire (wireOtccaSurjR ℓ Pt w hw) (gameOf (SlotG Pt ℓ)) K_slot w qR cd
-      (reSampR (fsSampFn ℓ Pt w hw)
-        (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).lWireRed)) :
-    FsAdv1SimW P WF.wire (wireOtccaSurjR ℓ Pt w hw) (gameOf (SlotG Pt ℓ)) K_slot w qR qR
-      (ratchetFsAdapterBudgetN qR qep) cd
-      (reSampR (fsSampFn ℓ Pt w hw)
-        (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).lWireRed) := by
-  have hb :=
-    (fsCostedRedsInst_bounds (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR qep).2.2.2.2.2.2.1
-  obtain ⟨hB, hwB, enc, A, Q_in, Q, InvN, Reach, hh, hQi, hQs, hQf, hd, hpi, hpr, hc, hK⟩ := hp
-  refine ⟨hB, hwB, enc, A, Q_in, Q, InvN, Reach, hh, hQi, hQs, hQf, hd, hpi, hpr, hc,
-    fun X hX => ?_⟩
-  obtain ⟨hQ, hG⟩ := hK X hX
-  exact ⟨hQ, hG, liftRed_advCls_queryBound (I := wireOtccaTargetIfaceR ℓ Pt w hw) _
-    (fsTblAdv_one_le_cost P.C P.encT _) (fsTblAdv_advCls0_false P.C P.encT _)
-    (wireOtccaTargetIface_fwdU ℓ Pt)
-    (reSampR (fsSampFn ℓ Pt w hw)
-      (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).lWireRed)
-    (reSampR_totalQueries_le (wireOtccaTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-      (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).lWireRed
-      hb.2.2.1)
-    (reSampR_totalCost_le (wireOtccaTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-      (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).lWireRed
-      hb.1)
-    (fun _ => X) () (fun _ => hQ)⟩
-
-private theorem prgRedAuth_simRW {idOf : Party → IdentityKey} {P : SessPrimArgs ℓ Pt}
-    {w : ℕ} {hw : 0 < w} {qR : ℕ} (qep : ℕ) {j : ℕ} (hj : j < fsSlotCount qR)
-    {cd : FsCoin2CodeR ℓ Pt P.C P.encT w hw} {K_pub : FsPubAdv Pt ℓ → Prop}
-    (hp : FsInstCoin2SimRW P (gameOf (FsPubG Pt ℓ)) K_pub w hw qR cd
-      (reSampR2 (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).prgRedAuth
-          (slotToHybridHopIndex qR j)))) :
-    FsCoin2SimRW P (gameOf (FsPubG Pt ℓ)) K_pub w hw qR (fsRatchetCostBudgetN qR qep) cd
-      (reSampR2 (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).prgRedAuth
-          (slotToHybridHopIndex qR j))) := by
-  have hb :=
-    (fsCostedRedsInst_bounds (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR qep).2.2.2.2.2.2.2.1
-      j hj
-  obtain ⟨hB, hwB, hrc⟩ := hp
-  refine ⟨hB, hwB, fun rc => ?_⟩
-  obtain ⟨enc, A, Q_in, YOK, QT, Inv1, Inv2, InvP, Reach1, Reach2, ReachP, hy, hh, hd, himpl,
-    hK⟩ := hrc rc
-  refine ⟨enc, A, Q_in, YOK, QT, Inv1, Inv2, InvP, Reach1, Reach2, ReachP, hy, hh, hd, himpl,
-    fun X hX => ?_⟩
-  obtain ⟨hG, hQT⟩ := hK X hX
-  exact ⟨hG, hQT, liftRed2_coinCls_queryBound (I := coinOnlyBaseIfaceR ℓ Pt w hw)
-    Empty.elim _ (fsTblCoin_one_le_cost P.C P.encT) (coinOnlyBaseIface_fwdU ℓ Pt)
-    (reSampR2 (fsSampFn ℓ Pt w hw)
-      ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).prgRedAuth
-        (slotToHybridHopIndex qR j)))
-    (prgRedAuthR_chDone_zero qR _) (prgRedAuthR_handlePost_zero qR _)
-    (reSampR2_totalCost_le (coinOnlyBaseIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-      ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).prgRedAuth
-        (slotToHybridHopIndex qR j))
-      hb.1)
-    (fun _ => X) rc⟩
-
-private theorem multiRedAuth_simRW {idOf : Party → IdentityKey} {P : SessPrimArgs ℓ Pt}
-    {WF : WFits Pt ℓ} {w : ℕ} {hw : 0 < w} {qR : ℕ} (qep : ℕ) (la : Bool)
-    {cd : FsAdv2Code ℓ Pt P.C P.encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw)}
-    {K_pub : FsPubAdv Pt ℓ → Prop}
-    (hp : FsInstAdv2SimRW P WF.slot (slotOtccaWireSurjR ℓ Pt w hw) (gameOf (FsPubG Pt ℓ)) K_pub w qR
-      cd (reSampR2 (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).multiRedAuth la))) :
-    FsAdv2SimW P WF.slot (slotOtccaWireSurjR ℓ Pt w hw) (gameOf (FsPubG Pt ℓ)) K_pub w qR qR
-      (fsRatchetCostBudgetN qR qep) cd
-      (reSampR2 (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).multiRedAuth la)) := by
-  have hb :=
-    (fsCostedRedsInst_bounds (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR qep).2.2.2.2.2.2.2.2
-      la
-  obtain ⟨hB, hwB, enc, A, Q_in, YOK, QT, Inv1, Inv2, InvP, Reach1, Reach2, ReachP, hy, hh, hd,
-    hp0, hc, hK⟩ := hp
-  refine ⟨hB, hwB, enc, A, Q_in, YOK, QT, Inv1, Inv2, InvP, Reach1, Reach2, ReachP, hy, hh, hd,
-    hp0, hc, fun X hX => ?_⟩
-  obtain ⟨hG, hQT⟩ := hK X hX
-  exact ⟨hG, hQT, liftRestRed2_advCls_bound X
-    (liftRed2_advCls_queryBound (I := slotOtccaTargetIfaceR ℓ Pt w hw) _
-      (fsTblAdv_one_le_cost P.C P.encT _) (fsTblAdv_advCls0_false P.C P.encT _)
-      (slotOtccaTargetIface_fwdU ℓ Pt)
-      (reSampR2 (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).multiRedAuth la))
-      (multiRedAuthR_chDone_zero qR la) (multiRedAuthR_handlePost_zero qR la)
-      (reSampR2_totalQueries_le (slotOtccaTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).multiRedAuth la)
-        hb.2.2.1)
-      (reSampR2_totalCost_le (slotOtccaTargetIface ℓ Pt) (fsSampFn ℓ Pt w hw)
-        ((fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR).multiRedAuth la)
-        hb.1)
-      (fun _ => X) ())⟩
+    (liftRed2_advCls_queryBound (I := reSampI I f) _
+      (fsTblAdv_one_le_cost P.C P.encT _) (fsTblAdv_advCls0_false P.C P.encT _) hIU
+      (reSampR2 f R) hChDone hPost
+      (reSampR2_totalQueries_le I f R hQ) (reSampR2_totalCost_le I f R hC) (fun _ => X) ())⟩
 
 theorem FsInstSimRW.toFsCompileSimRW {idOf : Party → IdentityKey} {P : SessPrimArgs ℓ Pt}
     {WF : WFits Pt ℓ} {w : ℕ} {hw : 0 < w} {qR : ℕ} (qep : ℕ)
@@ -2265,16 +2023,32 @@ theorem FsInstSimRW.toFsCompileSimRW {idOf : Party → IdentityKey} {P : SessPri
     (h : FsInstSimRW (idOf := idOf) P WF w hw qR cd K_fs K_pub K_slot) :
     FsCompileSimRW P WF w hw qR qep cd
       (fsCostedRedsInst (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR)
-      K_fs K_pub K_slot where
-  pubRed := pubRed_simRW qep h.pubRed
-  prgRedZero j hj := prgRedZero_simRW qep hj (h.prgRedZero j hj)
-  multiRed la := multiRed_simRW qep la (h.multiRed la)
-  slotSaltRed j hj := slotSaltRed_simRW qep hj (h.slotSaltRed j hj)
-  lSaltRed := lSaltRed_simRW qep h.lSaltRed
-  slotWireRed j hj := slotWireRed_simRW qep hj (h.slotWireRed j hj)
-  lWireRed := lWireRed_simRW qep h.lWireRed
-  prgRedAuth j hj := prgRedAuth_simRW qep hj (h.prgRedAuth j hj)
-  multiRedAuth la := multiRedAuth_simRW qep la (h.multiRedAuth la)
+      K_fs K_pub K_slot := by
+  have hb := fsCostedRedsInst_bounds (Pt := Pt) P.C protoSignalCodec ℓ P.encT idOf qR qep
+  exact
+    { pubRed := fsInstAdv1SimRW_to_simW (fsaeadPubTargetIface_fwdU ℓ Pt) h.pubRed hb.1.2.2.1 hb.1.1
+      prgRedZero := fun j hj => fsInstCoin2SimRW_to_simRW (h.prgRedZero j hj)
+        (fun wt => by dsimp only [fsCostedRedsInst]; exact reSampR2_guard_chDone_zero _ _ _ _ _ wt rfl rfl)
+        (prgRedZeroR_handlePost_zero qR _) (hb.2.1 j hj).1
+      multiRed := fun la => fsInstAdv2SimRW_to_simW (slotOtccaTargetIface_fwdU ℓ Pt) (h.multiRed la)
+        (fun wt => by dsimp only [fsCostedRedsInst]; exact reSampR2_guard_chDone_zero _ _ _ _ _ wt rfl rfl)
+        (multiRedR_handlePost_zero qR la) (hb.2.2.1 la).2.2.1 (hb.2.2.1 la).1
+      slotSaltRed := fun j hj => fsInstAdv1SimRW_to_simW (slotOtccaTargetIface_fwdU ℓ Pt)
+        (h.slotSaltRed j hj) (hb.2.2.2.1 j hj).2.2.1 (hb.2.2.2.1 j hj).1
+      lSaltRed := fsInstAdv1SimRW_to_simW (saltPrfTargetIface_fwdU ℓ Pt) h.lSaltRed
+        hb.2.2.2.2.1.2.2.1 hb.2.2.2.2.1.1
+      slotWireRed := fun j hj => fsInstAdv1SimRW_to_simW (slotOtccaTargetIface_fwdU ℓ Pt)
+        (h.slotWireRed j hj) (hb.2.2.2.2.2.1 j hj).2.2.1 (hb.2.2.2.2.2.1 j hj).1
+      lWireRed := fsInstAdv1SimRW_to_simW (wireOtccaTargetIface_fwdU ℓ Pt) h.lWireRed
+        hb.2.2.2.2.2.2.1.2.2.1 hb.2.2.2.2.2.2.1.1
+      prgRedAuth := fun j hj => fsInstCoin2SimRW_to_simRW (h.prgRedAuth j hj)
+        (fun wt => by dsimp only [fsCostedRedsInst]; exact reSampR2_guard_chDone_zero _ _ _ _ _ wt rfl rfl)
+        (prgRedAuthR_handlePost_zero qR _) (hb.2.2.2.2.2.2.2.1 j hj).1
+      multiRedAuth := fun la => fsInstAdv2SimRW_to_simW (slotOtccaTargetIface_fwdU ℓ Pt)
+        (h.multiRedAuth la)
+        (fun wt => by dsimp only [fsCostedRedsInst]; exact reSampR2_guard_chDone_zero _ _ _ _ _ wt rfl rfl)
+        (multiRedAuthR_handlePost_zero qR la) (hb.2.2.2.2.2.2.2.2 la).2.2.1
+        (hb.2.2.2.2.2.2.2.2 la).1 }
 
 
 /-- **`MapsCongr.FsAgreeW` for `compileFsRAMRedsR` on `fsCostedRedsInst`** (`hY` discharged). -/

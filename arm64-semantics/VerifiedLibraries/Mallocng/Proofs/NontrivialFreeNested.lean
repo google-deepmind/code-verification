@@ -19,7 +19,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Stepping `get_meta` Suffix (`+0x390 .. +0x3fc`) & Full `get_meta` (`+0x304 .. +0x3fc`) -/
 
@@ -164,7 +164,7 @@ theorem step_nested_get_meta_390 {vg : VaGranularity} {onExit : ProcessOutcome �
         x0 := pg.metaAddr, x1 := BitVec.ofNat 64 pidx, x3 := g.groupAddr,
         x4 := BitVec.zeroExtend 64 (BitVec.ofNat 16 off16), x19 := g.metaAddr } by
         dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rbMid, hx0, hx1, hx3, hx4, hx19,
-          Carbon.SimdRegs.eta_eq rbMid.simd]]
+          AtomSep.SimdRegs.eta_eq rbMid.simd]]
   unfold ptsToU64 ptsToU16 at hpg_fl16 ⊢
   sym_step
   rw [hpg_page, ← hpl.sym_malloc_context]
@@ -423,7 +423,7 @@ theorem nontrivialFree_nested_304 {vg : VaGranularity} {onExit : ProcessOutcome 
       x19 := g.metaAddr, x20 := Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtom.id),
       sp := rb0.sp - 0x20#64 } by
     dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb1, hx0_1, hx1_1, hx3_1, hx19_1, hx20_1,
-      hcs1.sp_eq, Carbon.SimdRegs.eta_eq rb1.simd]]
+      hcs1.sp_eq, AtomSep.SimdRegs.eta_eq rb1.simd]]
   unfold ptsToU64
   sym_steps 2
   -- Collapse child group + parent `.nestedGroup` slot into `stNext`:

@@ -33,10 +33,9 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Default 10 production `*Atoms.lean` suites for `--census-default`.
+/// Default 9 production `*Atoms.lean` suites for `--census-default`.
 pub const DEFAULT_CENSUS_SUITES: &[(&str, &str)] = &[
     ("rfc3339", "CaseStudies/FormalRfcsRfc3339/Generated/CTimestampAtoms.lean"),
-    ("tinycbor", "CaseStudies/FormalRfcsCbor/Generated/TinycborAtoms.lean"),
     ("zlib", "CaseStudies/Zlib/Generated/ZlibAtoms.lean"),
     ("ryu", "CaseStudies/Ryu/Generated/RyuAtoms.lean"),
     ("hashbrown", "CaseStudies/Hashbrown/Generated/HashbrownAtoms.lean"),
@@ -416,6 +415,8 @@ fn synthesize_call_sigs(
                 target,
                 arg_count,
                 ret_count,
+                varg_count: 0,
+                vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
             }
@@ -429,6 +430,7 @@ fn default_indirect_sigs(call_ret_count: usize) -> IndirectSigs {
         blr_default: Some((0, call_ret_count)),
         tail_br_by_off: BTreeMap::new(),
         tail_br_default: Some(0),
+        ..IndirectSigs::default()
     }
 }
 
@@ -801,6 +803,8 @@ fn try_fn_lift(atom: &ParsedCodeAtom, bytes: &[u8], rodata: &RodataStore) -> Res
             target: self_target.clone(),
             arg_count: 0,
             ret_count: ret_regs.len(),
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: entry_args.contains(&8),
             sret_override: None,
         };
@@ -834,12 +838,15 @@ fn try_fn_lift(atom: &ParsedCodeAtom, bytes: &[u8], rodata: &RodataStore) -> Res
                     blr_default: Some((0, call_ret)),
                     tail_br_by_off: tail_br_args,
                     tail_br_default: Some(0),
+                    ..IndirectSigs::default()
                 };
                 let self_sig = CallSig {
                     sym_id: call_sigs.len(),
                     target: self_target.clone(),
                     arg_count: direct_args.get(&self_target).copied().unwrap_or(0),
                     ret_count: ret_regs.len(),
+                    varg_count: 0,
+                    vret_count: 0,
                     uses_sret: entry_args.contains(&8),
                     sret_override: None,
                 };
@@ -1038,6 +1045,7 @@ fn classify_lifted_ir(
         hints: &default_hints,
         emit_lenses: false,
         rodata: None,
+        typed_calls: false,
     };
     let high_kind = if high_emit::emit_high_section(ident, ir, &high_opts).is_ok() {
         Some(if is_cyclic {
@@ -1357,6 +1365,22 @@ fn classify_raw_word_blocker(w: u32, off: usize, has_reloc_at_off: bool) -> Opti
                 ..
             } => {
                 if crate::fn_lift::simd::simd_ld_st1_single_info(q, opcode, s_bit, size).is_some() {
+                    None
+                } else {
+                    Some(LiftBlocker::FpScalarVector)
+                }
+            }
+            Instr::SimdLdStSingle {
+                q,
+                selem,
+                scale,
+                s_bit,
+                size,
+                ..
+            } => {
+                if (selem == 2 || selem == 4)
+                    && crate::fn_lift::simd::simd_ld_st_single_info(q, scale, s_bit, size).is_some()
+                {
                     None
                 } else {
                     Some(LiftBlocker::FpScalarVector)
@@ -2641,34 +2665,34 @@ mod tests {
         let atoms_src = format!(
             r#"
 namespace Synth
-@[expose] def pure_addAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def pure_addAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.pure_add",
   bytes := [{}],
   relocs := []
 }}
-@[expose] def pair_loadAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def pair_loadAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.pair_load",
   bytes := [{}],
   relocs := []
 }}
-@[expose] def call_pureAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def call_pureAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.call_pure",
   bytes := [{}],
   relocs := [
     {{ offset := 4, kind := .call26, target := .sym "pure_add" false, addend := 0 }}
   ]
 }}
-@[expose] def atomic_failAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def atomic_failAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.atomic_fail",
   bytes := [{}],
   relocs := []
 }}
-@[expose] def empty_stubAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def empty_stubAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.empty_stub",
   bytes := [],
   relocs := []
 }}
-@[expose] def pure_addExport : Carbon.ObjLink.ExportDef :=
+@[expose] def pure_addExport : AtomSep.ObjLink.ExportDef :=
   {{ name := "pure_add", atom := pure_addAtomId, offset := 0, weak := false }}
 "#,
             fmt_words(&pure_words),
@@ -2726,33 +2750,33 @@ namespace Synth
         let atoms_src = format!(
             r#"
 namespace Synth2
-@[expose] def ro_loadAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def ro_loadAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.ro_load",
   bytes := [{}],
   relocs := []
 }}
-@[expose] def tail_wrapAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def tail_wrapAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.tail_wrap",
   bytes := [{}],
   relocs := [
     {{ offset := 0, kind := .jump26, target := .sym "ro_load" false, addend := 0 }}
   ]
 }}
-@[expose] def call_roAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def call_roAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.call_ro",
   bytes := [{}],
   relocs := [
     {{ offset := 4, kind := .call26, target := .atom ro_loadAtomId 0, addend := 0 }}
   ]
 }}
-@[expose] def call_extAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def call_extAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.call_ext",
   bytes := [{}],
   relocs := [
     {{ offset := 4, kind := .call26, target := .sym "malloc" false, addend := 0 }}
   ]
 }}
-@[expose] def multi_failAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def multi_failAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.multi_fail",
   bytes := [{}],
   relocs := []
@@ -2828,19 +2852,19 @@ namespace Synth2
         let atoms_src = format!(
             r#"
 namespace SynthCallAlloca
-@[expose] def callee_okAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def callee_okAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.callee_ok",
   bytes := [{}],
   relocs := []
 }}
-@[expose] def call_allocaAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def call_allocaAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.call_alloca",
   bytes := [{}],
   relocs := [
     {{ offset := 8, kind := .call26, target := .sym "callee_ok" false, addend := 0 }}
   ]
 }}
-@[expose] def two_calls_allocaAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def two_calls_allocaAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.two_calls_alloca",
   bytes := [{}],
   relocs := [
@@ -2922,12 +2946,12 @@ namespace SynthCallAlloca
         let atoms_src = format!(
             r#"
 namespace SynthLdpSw
-@[expose] def ldpsw_rorAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def ldpsw_rorAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.ldpsw_ror",
   bytes := [{}],
   relocs := []
 }}
-@[expose] def pure_logical_rorAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def pure_logical_rorAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.pure_logical_ror",
   bytes := [{}],
   relocs := []
@@ -2997,17 +3021,17 @@ namespace SynthLdpSw
         let atoms_src = format!(
             r#"
 namespace SynthMonadic
-@[expose] def pure_fnAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def pure_fnAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.pure_fn",
   bytes := [{}],
   relocs := []
 }}
-@[expose] def alloca_only_fnAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def alloca_only_fnAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.alloca_only_fn",
   bytes := [{}],
   relocs := []
 }}
-@[expose] def call_with_allocaAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def call_with_allocaAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.call_with_alloca",
   bytes := [{}],
   relocs := [
@@ -3054,17 +3078,17 @@ namespace SynthMonadic
         let atoms_src = format!(
             r#"
 namespace SynthHighDwarf
-@[expose] def read_ctrAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def read_ctrAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.read_ctr",
   bytes := [{}],
   relocs := []
 }}
-@[expose] def spin_downAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def spin_downAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.spin_down",
   bytes := [{}],
   relocs := []
 }}
-@[expose] def call_wrapAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def call_wrapAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.call_wrap",
   bytes := [{}],
   relocs := [
@@ -3170,12 +3194,12 @@ namespace SynthHighDwarf
         let atoms_src = format!(
             r#"
 namespace SynthW75
-@[expose] def atomic_addAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def atomic_addAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.atomic_add",
   bytes := [{}],
   relocs := []
 }}
-@[expose] def sret_simd_failAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def sret_simd_failAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.sret_simd_fail",
   bytes := [{}],
   relocs := []

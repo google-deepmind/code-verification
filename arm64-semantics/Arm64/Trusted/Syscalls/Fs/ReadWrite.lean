@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Syscalls.Common
+public import Arm64.Trusted.Syscalls.Include.Uapi
 
 /-!
 # Linux VFS Read, Write, and Seek Syscalls
@@ -216,23 +216,16 @@ def execLseek (s : State) : State :=
   let rawFd  := s.readReg32 Reg.x0
   let offS   := (s.readReg64 Reg.x1).toInt
   let whence := s.readReg32 Reg.x2
-  if rawFd.slt 0#32 then (s.writeReg64 Reg.x0 (-EBADF)).advancePC
-  else
-    let fd := rawFd.zeroExtend 64
-    match s.fs.fds fd with
-    | none =>
-      if fd < 3#64 then s.setStatus (.Exception "unmodeled stdio fd")
-      else (s.writeReg64 Reg.x0 (-EBADF)).advancePC
-    | some desc =>
-      if desc.kind != .localFile then s.setStatus (.Exception "unmodeled non-file fd")
-      else
-        let fileLen : Int := match s.fs.files desc.path with | some (.file bs) => bs.length | _ => 0
-        if whence == 3#32 || whence == 4#32 then
-          if decide (offS ≥ fileLen) then
-            (s.writeReg64 Reg.x0 (-ENXIO)).advancePC
-          else
-            s.setStatus (.Exception "unmodeled SEEK_DATA/SEEK_HOLE in-bounds offset")
+  withOpenFd s rawFd fun fd desc =>
+    if desc.kind != .localFile then s.setStatus (.Exception "unmodeled non-file fd")
+    else
+      let fileLen : Int := match s.fs.files desc.path with | some (.file bs) => bs.length | _ => 0
+      if whence == 3#32 || whence == 4#32 then
+        if decide (offS ≥ fileLen) then
+          (s.writeReg64 Reg.x0 (-ENXIO)).advancePC
         else
+          s.setStatus (.Exception "unmodeled SEEK_DATA/SEEK_HOLE in-bounds offset")
+      else
           let baseOff? : Option Int :=
             if whence == 0#32 then some 0
             else if whence == 1#32 then some (Int.ofNat desc.offset)

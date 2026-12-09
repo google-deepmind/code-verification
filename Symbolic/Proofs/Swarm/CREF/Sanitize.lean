@@ -52,12 +52,10 @@ of range on `tr`, leaving `Move.next` and `Move.vis` unchanged so stuck wrapped 
     .decryptSkipped me si mi k pq sp (w && (tr.getMessageSentAt mi).isSome)
   | m => m
 
-@[simp] theorem clearStuckWrap_next (tr t : ExecTrace) (m : Move) :
-    (clearStuckWrap tr m).next t = m.next t := by
+@[simp] theorem clearStuckWrap_next (tr t : ExecTrace) (m : Move) : (clearStuckWrap tr m).next t = m.next t := by
   cases m <;> rfl
 
-@[simp] theorem clearStuckWrap_vis (tr : ExecTrace) (m : Move) :
-    (clearStuckWrap tr m).vis tr = m.vis tr := by
+@[simp] theorem clearStuckWrap_vis (tr : ExecTrace) (m : Move) : (clearStuckWrap tr m).vis tr = m.vis tr := by
   cases m <;> try rfl
   case decrypt me si mi pq sp w =>
     rcases hm : tr.getMessageSentAt mi with _ | b
@@ -68,12 +66,10 @@ of range on `tr`, leaving `Move.next` and `Move.vis` unchanged so stuck wrapped 
     · simp only [clearStuckWrap, hm, Option.isSome_none, Bool.and_false, Move.vis, decVis]; rfl
     · simp [clearStuckWrap, hm]
 
-@[simp] theorem clearStuckWrap_party? (tr : ExecTrace) (m : Move) :
-    (clearStuckWrap tr m).party? = m.party? := by
+@[simp] theorem clearStuckWrap_party? (tr : ExecTrace) (m : Move) : (clearStuckWrap tr m).party? = m.party? := by
   cases m <;> rfl
 
-@[simp] theorem clearStuckWrap_isSetup (tr : ExecTrace) (m : Move) :
-    (clearStuckWrap tr m).isSetup = m.isSetup := by
+@[simp] theorem clearStuckWrap_isSetup (tr : ExecTrace) (m : Move) : (clearStuckWrap tr m).isSetup = m.isSetup := by
   cases m <;> rfl
 
 @[simp] theorem clearStuckWrap_peerOk (r : ProtocolSetup) (tr : ExecTrace) (m : Move) :
@@ -89,8 +85,7 @@ of range on `tr`, leaving `Move.next` and `Move.vis` unchanged so stuck wrapped 
   cases m <;> simp [clearStuckWrap]
 
 theorem callCount_pos_of_clearStuckWrap_prekeyPath? {m : Move} {tr : ExecTrace}
-    {promote : Bool} (ha : m.LogsSessionCompletion tr)
-    (hp : (clearStuckWrap tr m).prekeyPath? = some promote) :
+    {promote : Bool} (ha : m.LogsSessionCompletion tr) (hp : (clearStuckWrap tr m).prekeyPath? = some promote) :
     0 < callCount (m.vis tr) := by
   rw [xpl_vis_eq]
   unfold callCount
@@ -139,8 +134,7 @@ running trace. -/
     runVis r (sanitizeMoves (setupTrace r) ms) = runVis r ms := by
   simp [runVis, runMoves, setupMove_next_nil]
 
-theorem getElem?_sanitizeMoves (tr : ExecTrace) (ms : List Move) (i : Nat) :
-    (sanitizeMoves tr ms)[i]? =
+theorem getElem?_sanitizeMoves (tr : ExecTrace) (ms : List Move) (i : Nat) : (sanitizeMoves tr ms)[i]? =
       (ms[i]?).map (clearStuckWrap (runMoves (ms.take i) tr).1) := by
   induction ms generalizing tr i with
   | nil => rfl
@@ -153,8 +147,7 @@ theorem getElem?_sanitizeMoves (tr : ExecTrace) (ms : List Move) (i : Nat) :
     (clearStuckWrap tr m).stateLoad? = m.stateLoad? := by
   cases m <;> rfl
 
-@[simp] theorem clearStuckWrap_act (tr : ExecTrace) (m : Move) :
-    (clearStuckWrap tr m).act = m.act := by
+@[simp] theorem clearStuckWrap_act (tr : ExecTrace) (m : Move) : (clearStuckWrap tr m).act = m.act := by
   cases m <;> rfl
 
 @[simp] theorem movesAnchored_sanitizeMoves (tr : ExecTrace) (ms : List Move) :
@@ -191,8 +184,7 @@ theorem getElem?_sanitizeMoves (tr : ExecTrace) (ms : List Move) (i : Nat) :
     honestSalts r (sanitizeMoves (setupTrace r) ms) = honestSalts r ms := by
   simp [honestSalts]
 
-theorem mem_sanitizeMoves {tr : ExecTrace} {ms : List Move} {m' : Move}
-    (hm' : m' ∈ sanitizeMoves tr ms) :
+theorem mem_sanitizeMoves {tr : ExecTrace} {ms : List Move} {m' : Move} (hm' : m' ∈ sanitizeMoves tr ms) :
     ∃ t m, m ∈ ms ∧ m' = clearStuckWrap t m := by
   induction ms generalizing tr with
   | nil => cases hm'
@@ -286,12 +278,10 @@ theorem outcomeFaithful_sanitizeMoves {r : ProtocolSetup} {ok : Nat → Bool} {m
         readColMove_sanitizeMoves_iff] at hF₁ hcol
       exact ⟨i, τ₁, e, τ₂, m, rfl, hm, hF₁, hacc, hcol⟩
   · rintro ⟨i, τ₁, e, τ₂, m, rfl, hm, hF₁, hacc, hcol⟩
-    refine ⟨i, τ₁, e, τ₂, clearStuckWrap (runMoves (ms.take i) (setupTrace r)).1 m, rfl, ?_, ?_,
-      hacc, ?_⟩
+    refine ⟨i, τ₁, e, τ₂, clearStuckWrap (runMoves (ms.take i) (setupTrace r)).1 m, rfl, ?_, ?_, hacc, ?_⟩
     · rw [getElem?_sanitizeMoves, hm]; rfl
     · simpa [sanitizeMoves_take, runVis_sanitizeMoves] using hF₁
-    · simpa [sanitizeMoves_take, readColMove_clearStuckWrap, readColMove_sanitizeMoves_iff]
-        using hcol
+    · simpa [sanitizeMoves_take, readColMove_clearStuckWrap, readColMove_sanitizeMoves_iff] using hcol
 
 theorem callCount_of_forall₂ {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {τ : List MachineEvent} {vis : List VisEntry}
@@ -308,11 +298,9 @@ theorem callCount_of_forall₂ {interpretation : ExternInterpretation} {r : Prot
 theorem callCount_take_lt_of_sanitizeMoves_prekeyPath?
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant}
     {g : Ghost} {ms : List Move} {acc : List MachineEvent} {i : Nat} {m' : Move} {promote : Bool}
-    (hm : MatchedPrefix interpretation r S who g ms acc)
-    (hi : (sanitizeMoves (setupTrace r) ms)[i]? = some m')
+    (hm : MatchedPrefix interpretation r S who g ms acc) (hi : (sanitizeMoves (setupTrace r) ms)[i]? = some m')
     (hp : m'.prekeyPath? = some promote) :
-    callCount (runVis r ((sanitizeMoves (setupTrace r) ms).take i)) <
-      (callStarts acc).length := by
+    callCount (runVis r ((sanitizeMoves (setupTrace r) ms).take i)) < (callStarts acc).length := by
   simp only [sanitizeMoves_take, runVis_sanitizeMoves]
   rw [getElem?_sanitizeMoves] at hi
   rcases hmi : ms[i]? with _ | m
@@ -336,8 +324,7 @@ theorem callCount_take_lt_of_sanitizeMoves_prekeyPath?
       rw [xpl_runTrace_eq]
     rw [htr_eq] at hp
     have hpos := callCount_pos_of_clearStuckWrap_prekeyPath? hanc_m hp
-    have hvis : runVis r ms = runVis r (ms.take i) ++
-        (m.vis (runTraceMoves r (ms.take i)) ++
+    have hvis : runVis r ms = runVis r (ms.take i) ++ (m.vis (runTraceMoves r (ms.take i)) ++
           (runMoves (ms.drop (i + 1)) (m.next (runTraceMoves r (ms.take i)))).2) := by
       conv_lhs => rw [hms]
       rw [runVis_append, runMoves_cons_snd]

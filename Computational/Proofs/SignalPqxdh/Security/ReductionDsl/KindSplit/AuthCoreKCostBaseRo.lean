@@ -221,104 +221,69 @@ theorem roRootShadowStepC_size_le {ι : Type} {T : OracleSpec ι} (A : AtomicIfa
   omega
 
 private theorem baseRoCacheE_cost {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ authBaseAtomicTy) :
-    (baseRoCacheE e).cost ≤ e.cost + 20 := by
-  rw [baseRoCacheE]; refine liftExpr1_cost_le _ e ?_; decide
-
+    (baseRoCacheE e).cost ≤ e.cost + 20 := liftExpr1_cost_le _ e (by decide)
 private theorem baseRoCacheE_size {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ authBaseAtomicTy) :
-    (baseRoCacheE e).size ≤ e.size + 20 := by
-  rw [baseRoCacheE]; refine liftExpr1_size_le _ e ?_; decide
-
+    (baseRoCacheE e).size ≤ e.size + 20 := liftExpr1_size_le _ e (by decide)
 private theorem baseRootRoCacheE_cost {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ authBaseAtomicTy) :
-    (baseRootRoCacheE e).cost ≤ e.cost + 20 := by
-  rw [baseRootRoCacheE]; refine liftExpr1_cost_le _ e ?_; decide
-
+    (baseRootRoCacheE e).cost ≤ e.cost + 20 := liftExpr1_cost_le _ e (by decide)
 private theorem baseRootRoCacheE_size {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ authBaseAtomicTy) :
-    (baseRootRoCacheE e).size ≤ e.size + 20 := by
-  rw [baseRootRoCacheE]; refine liftExpr1_size_le _ e ?_; decide
-
+    (baseRootRoCacheE e).size ≤ e.size + 20 := liftExpr1_size_le _ e (by decide)
 private theorem fixedRoCacheE_cost {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ authFixedAtomicTy) :
-    (fixedRoCacheE e).cost ≤ e.cost + 22 := by
-  rw [fixedRoCacheE]; refine liftExpr1_cost_le _ e ?_; decide
-
+    (fixedRoCacheE e).cost ≤ e.cost + 22 := liftExpr1_cost_le _ e (by decide)
 private theorem fixedRoCacheE_size {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ authFixedAtomicTy) :
-    (fixedRoCacheE e).size ≤ e.size + 25 := by
-  rw [fixedRoCacheE]; refine liftExpr1_size_le _ e ?_; decide
-
+    (fixedRoCacheE e).size ≤ e.size + 25 := liftExpr1_size_le _ e (by decide)
 private theorem fixedRootRoCacheE_cost {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ authFixedAtomicTy) :
-    (fixedRootRoCacheE e).cost ≤ e.cost + 22 := by
-  rw [fixedRootRoCacheE]; refine liftExpr1_cost_le _ e ?_; decide
-
+    (fixedRootRoCacheE e).cost ≤ e.cost + 22 := liftExpr1_cost_le _ e (by decide)
 private theorem fixedRootRoCacheE_size {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ authFixedAtomicTy) :
-    (fixedRootRoCacheE e).size ≤ e.size + 25 := by
-  rw [fixedRootRoCacheE]; refine liftExpr1_size_le _ e ?_; decide
-
+    (fixedRootRoCacheE e).size ≤ e.size + 25 := liftExpr1_size_le _ e (by decide)
 private theorem fixedHasWonE_cost {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ authFixedAtomicTy) :
-    (fixedHasWonE e).cost ≤ e.cost + 12 := by
-  rw [fixedHasWonE]; refine liftExpr1_cost_le _ e ?_; decide
-
+    (fixedHasWonE e).cost ≤ e.cost + 12 := liftExpr1_cost_le _ e (by decide)
 private theorem fixedHasWonE_size {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ authFixedAtomicTy) :
-    (fixedHasWonE e).size ≤ e.size + 25 := by
-  rw [fixedHasWonE]; refine liftExpr1_size_le _ e ?_; decide
-
+    (fixedHasWonE e).size ≤ e.size + 25 := liftExpr1_size_le _ e (by decide)
 private theorem aDrKeyAtomicE_cost {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (drKeyT (ℓ := 0) (Pt := Empty))) :
-    (aDrKeyAtomicE e).cost ≤ e.cost + 15 := by
-  rw [aDrKeyAtomicE]; refine liftExpr1_cost_le _ _ ?_; decide
-
+    (aDrKeyAtomicE e).cost ≤ e.cost + 15 := liftExpr1_cost_le _ _ (by decide)
 private theorem aDrKeyAtomicE_size {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (drKeyT (ℓ := 0) (Pt := Empty))) :
-    (aDrKeyAtomicE e).size ≤ e.size + 15 := by
-  rw [aDrKeyAtomicE]; refine liftExpr1_size_le _ _ ?_; decide
-
+    (aDrKeyAtomicE e).size ≤ e.size + 15 := liftExpr1_size_le _ _ (by decide)
 private theorem aRootKdfAtomicE_cost {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) :
-    (aRootKdfAtomicE e).cost ≤ e.cost + 25 := by
-  rw [aRootKdfAtomicE]; refine liftExpr1_cost_le _ _ ?_; decide
-
+    (aRootKdfAtomicE e).cost ≤ e.cost + 25 := liftExpr1_cost_le _ _ (by decide)
 private theorem aRootKdfAtomicE_size {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) :
-    (aRootKdfAtomicE e).size ≤ e.size + 25 := by
-  rw [aRootKdfAtomicE]; refine liftExpr1_size_le _ _ ?_; decide
-
+    (aRootKdfAtomicE e).size ≤ e.size + 25 := liftExpr1_size_le _ _ (by decide)
 private theorem baseSetRoCacheE_cost {Γ : List (Ty pqAtomicSig)}
     (stE : Expr pqAtomicOps Γ authBaseAtomicTy) (roE : Expr pqAtomicOps Γ roListAtomicTy) :
     (baseSetRoCacheE stE roE).cost ≤ stE.cost + roE.cost + 260 := by
-  rw [baseSetRoCacheE]; refine liftExpr2_cost_le _ _ _ ?_; decide
-
+  unfold baseSetRoCacheE; exact liftExpr2_cost_le _ _ _ (by decide)
 private theorem baseSetRoCacheE_size {Γ : List (Ty pqAtomicSig)}
     (stE : Expr pqAtomicOps Γ authBaseAtomicTy) (roE : Expr pqAtomicOps Γ roListAtomicTy) :
     (baseSetRoCacheE stE roE).size ≤ stE.size + roE.size + 260 := by
-  rw [baseSetRoCacheE]; refine liftExpr2_size_le _ _ _ ?_; decide
-
+  unfold baseSetRoCacheE; exact liftExpr2_size_le _ _ _ (by decide)
 private theorem baseSetRootRoCacheE_cost {Γ : List (Ty pqAtomicSig)}
     (stE : Expr pqAtomicOps Γ authBaseAtomicTy) (rootE : Expr pqAtomicOps Γ roRootListAtomicTy) :
     (baseSetRootRoCacheE stE rootE).cost ≤ stE.cost + rootE.cost + 260 := by
-  rw [baseSetRootRoCacheE]; refine liftExpr2_cost_le _ _ _ ?_; decide
-
+  unfold baseSetRootRoCacheE; exact liftExpr2_cost_le _ _ _ (by decide)
 private theorem baseSetRootRoCacheE_size {Γ : List (Ty pqAtomicSig)}
     (stE : Expr pqAtomicOps Γ authBaseAtomicTy) (rootE : Expr pqAtomicOps Γ roRootListAtomicTy) :
     (baseSetRootRoCacheE stE rootE).size ≤ stE.size + rootE.size + 260 := by
-  rw [baseSetRootRoCacheE]; refine liftExpr2_size_le _ _ _ ?_; decide
-
+  unfold baseSetRootRoCacheE; exact liftExpr2_size_le _ _ _ (by decide)
 private theorem fixedSetRoCacheE_cost {Γ : List (Ty pqAtomicSig)}
     (fhstE : Expr pqAtomicOps Γ authFixedAtomicTy) (roE : Expr pqAtomicOps Γ roListAtomicTy) :
     (fixedSetRoCacheE fhstE roE).cost ≤ fhstE.cost + roE.cost + 245 := by
-  rw [fixedSetRoCacheE]; refine liftExpr2_cost_le _ _ _ ?_; decide
-
+  unfold fixedSetRoCacheE; exact liftExpr2_cost_le _ _ _ (by decide)
 private theorem fixedSetRoCacheE_size {Γ : List (Ty pqAtomicSig)}
     (fhstE : Expr pqAtomicOps Γ authFixedAtomicTy) (roE : Expr pqAtomicOps Γ roListAtomicTy) :
     (fixedSetRoCacheE fhstE roE).size ≤ fhstE.size + roE.size + 245 := by
-  rw [fixedSetRoCacheE]; refine liftExpr2_size_le _ _ _ ?_; decide
-
+  unfold fixedSetRoCacheE; exact liftExpr2_size_le _ _ _ (by decide)
 private theorem fixedSetRootRoCacheE_cost {Γ : List (Ty pqAtomicSig)}
     (fhstE : Expr pqAtomicOps Γ authFixedAtomicTy) (rootE : Expr pqAtomicOps Γ roRootListAtomicTy) :
     (fixedSetRootRoCacheE fhstE rootE).cost ≤ fhstE.cost + rootE.cost + 245 := by
-  rw [fixedSetRootRoCacheE]; refine liftExpr2_cost_le _ _ _ ?_; decide
-
+  unfold fixedSetRootRoCacheE; exact liftExpr2_cost_le _ _ _ (by decide)
 private theorem fixedSetRootRoCacheE_size {Γ : List (Ty pqAtomicSig)}
     (fhstE : Expr pqAtomicOps Γ authFixedAtomicTy) (rootE : Expr pqAtomicOps Γ roRootListAtomicTy) :
     (fixedSetRootRoCacheE fhstE rootE).size ≤ fhstE.size + rootE.size + 245 := by
-  rw [fixedSetRootRoCacheE]; refine liftExpr2_size_le _ _ _ ?_; decide
+  unfold fixedSetRootRoCacheE; exact liftExpr2_size_le _ _ _ (by decide)
 
 theorem roBaseShadowArmC_queries_zero {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
     (w : A.toIface.Tag → ℕ) (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
@@ -332,19 +297,14 @@ theorem roBaseShadowArmC_cost_le {ι : Type} {T : OracleSpec ι} (A : AtomicIfac
     (roBaseShadowArmC A cap sE secE).cost ≤
       4420 * bits cap + 1515 + sE.cost + secE.cost := by
   unfold roBaseShadowArmC
-  have h1 := roShadowStepC_cost_le A cap
-    (Γ := .prod authBaseShadowStTy (PB 192) :: Γ)
-    (baseRoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0)
-  have h2 := baseRoCacheE_cost (Γ := .prod authBaseShadowStTy (PB 192) :: Γ) (.fst (.fst .v0))
-  have h3 := aDrKeyAtomicE_cost
-    (Γ := .prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy) ::
-      .prod authBaseShadowStTy (PB 192) :: Γ) (.fst .v0)
-  have h4 := baseSetRoCacheE_cost
-    (Γ := .prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy) ::
-      .prod authBaseShadowStTy (PB 192) :: Γ) (.fst (.fst .v1)) (.fst (.snd .v0))
-  dsimp only [Expr.v0, Expr.v1] at h1 h2 h3 h4 ⊢
-  simp only [Comp.cost, Expr.cost] at h1 h2 h3 h4 ⊢
-  omega
+  let G0 := .prod authBaseShadowStTy (PB 192) :: Γ
+  let G1 := .prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy) :: G0
+  have h1 := roShadowStepC_cost_le A cap (Γ := G0) (baseRoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0)
+  have h2 := baseRoCacheE_cost (Γ := G0) (.fst (.fst .v0))
+  have h3 := aDrKeyAtomicE_cost (Γ := G1) (.fst .v0)
+  have h4 := baseSetRoCacheE_cost (Γ := G1) (.fst (.fst .v1)) (.fst (.snd .v0))
+  dsimp only [G0, G1, Expr.v0, Expr.v1] at h1 h2 h3 h4 ⊢
+  simp only [Comp.cost, Expr.cost] at h1 h2 h3 h4 ⊢; omega
 
 theorem roBaseShadowArmC_var_cost_le {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
     (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
@@ -359,19 +319,14 @@ theorem roBaseShadowArmC_size_le {ι : Type} {T : OracleSpec ι} (A : AtomicIfac
     (roBaseShadowArmC A cap sE secE).size ≤
       2200 + 2 * bits (avlHeightCap cap) + sE.size + secE.size := by
   unfold roBaseShadowArmC
-  have h1 := roShadowStepC_size_le A cap
-    (Γ := .prod authBaseShadowStTy (PB 192) :: Γ)
-    (baseRoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0)
-  have h2 := baseRoCacheE_size (Γ := .prod authBaseShadowStTy (PB 192) :: Γ) (.fst (.fst .v0))
-  have h3 := aDrKeyAtomicE_size
-    (Γ := .prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy) ::
-      .prod authBaseShadowStTy (PB 192) :: Γ) (.fst .v0)
-  have h4 := baseSetRoCacheE_size
-    (Γ := .prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy) ::
-      .prod authBaseShadowStTy (PB 192) :: Γ) (.fst (.fst .v1)) (.fst (.snd .v0))
-  dsimp only [Expr.v0, Expr.v1] at h1 h2 h3 h4 ⊢
-  simp only [Comp.size, Expr.size] at h1 h2 h3 h4 ⊢
-  omega
+  let G0 := .prod authBaseShadowStTy (PB 192) :: Γ
+  let G1 := .prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy) :: G0
+  have h1 := roShadowStepC_size_le A cap (Γ := G0) (baseRoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0)
+  have h2 := baseRoCacheE_size (Γ := G0) (.fst (.fst .v0))
+  have h3 := aDrKeyAtomicE_size (Γ := G1) (.fst .v0)
+  have h4 := baseSetRoCacheE_size (Γ := G1) (.fst (.fst .v1)) (.fst (.snd .v0))
+  dsimp only [G0, G1, Expr.v0, Expr.v1] at h1 h2 h3 h4 ⊢
+  simp only [Comp.size, Expr.size] at h1 h2 h3 h4 ⊢; omega
 
 theorem roRootBaseShadowArmC_queries_zero {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
     (w : A.toIface.Tag → ℕ) (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
@@ -387,20 +342,15 @@ theorem roRootBaseShadowArmC_cost_le {ι : Type} {T : OracleSpec ι} (A : Atomic
     (roRootBaseShadowArmC A cap sE inpE).cost ≤
       4080 * bits cap + 1120 + sE.cost + inpE.cost := by
   unfold roRootBaseShadowArmC
-  have h1 := roRootShadowStepC_cost_le A cap
-    (Γ := .prod authBaseShadowStTy (.prod (PB 32) (PB 32)) :: Γ)
-    (baseRootRoCacheE (.fst (.fst .v0))) (.snd (.snd (.fst .v0))) (.snd .v0)
-  have h2 := baseRootRoCacheE_cost
-    (Γ := .prod authBaseShadowStTy (.prod (PB 32) (PB 32)) :: Γ) (.fst (.fst .v0))
-  have h3 := aRootKdfAtomicE_cost
-    (Γ := .prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy) ::
-      .prod authBaseShadowStTy (.prod (PB 32) (PB 32)) :: Γ) (.fst .v0)
-  have h4 := baseSetRootRoCacheE_cost
-    (Γ := .prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy) ::
-      .prod authBaseShadowStTy (.prod (PB 32) (PB 32)) :: Γ) (.fst (.fst .v1)) (.fst (.snd .v0))
-  dsimp only [Expr.v0, Expr.v1] at h1 h2 h3 h4 ⊢
-  simp only [Comp.cost, Expr.cost] at h1 h2 h3 h4 ⊢
-  omega
+  let G0 := .prod authBaseShadowStTy (.prod (PB 32) (PB 32)) :: Γ
+  let G1 := .prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy) :: G0
+  have h1 := roRootShadowStepC_cost_le A cap (Γ := G0) (baseRootRoCacheE (.fst (.fst .v0))) (.snd (.snd
+      (.fst .v0))) (.snd .v0)
+  have h2 := baseRootRoCacheE_cost (Γ := G0) (.fst (.fst .v0))
+  have h3 := aRootKdfAtomicE_cost (Γ := G1) (.fst .v0)
+  have h4 := baseSetRootRoCacheE_cost (Γ := G1) (.fst (.fst .v1)) (.fst (.snd .v0))
+  dsimp only [G0, G1, Expr.v0, Expr.v1] at h1 h2 h3 h4 ⊢
+  simp only [Comp.cost, Expr.cost] at h1 h2 h3 h4 ⊢; omega
 
 theorem roRootBaseShadowArmC_var_cost_le {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
     (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
@@ -419,20 +369,15 @@ theorem roRootBaseShadowArmC_size_le {ι : Type} {T : OracleSpec ι} (A : Atomic
     (roRootBaseShadowArmC A cap sE inpE).size ≤
       2250 + 2 * bits (avlHeightCap cap) + sE.size + inpE.size := by
   unfold roRootBaseShadowArmC
-  have h1 := roRootShadowStepC_size_le A cap
-    (Γ := .prod authBaseShadowStTy (.prod (PB 32) (PB 32)) :: Γ)
-    (baseRootRoCacheE (.fst (.fst .v0))) (.snd (.snd (.fst .v0))) (.snd .v0)
-  have h2 := baseRootRoCacheE_size
-    (Γ := .prod authBaseShadowStTy (.prod (PB 32) (PB 32)) :: Γ) (.fst (.fst .v0))
-  have h3 := aRootKdfAtomicE_size
-    (Γ := .prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy) ::
-      .prod authBaseShadowStTy (.prod (PB 32) (PB 32)) :: Γ) (.fst .v0)
-  have h4 := baseSetRootRoCacheE_size
-    (Γ := .prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy) ::
-      .prod authBaseShadowStTy (.prod (PB 32) (PB 32)) :: Γ) (.fst (.fst .v1)) (.fst (.snd .v0))
-  dsimp only [Expr.v0, Expr.v1] at h1 h2 h3 h4 ⊢
-  simp only [Comp.size, Expr.size] at h1 h2 h3 h4 ⊢
-  omega
+  let G0 := .prod authBaseShadowStTy (.prod (PB 32) (PB 32)) :: Γ
+  let G1 := .prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy) :: G0
+  have h1 := roRootShadowStepC_size_le A cap (Γ := G0) (baseRootRoCacheE (.fst (.fst .v0))) (.snd (.snd
+      (.fst .v0))) (.snd .v0)
+  have h2 := baseRootRoCacheE_size (Γ := G0) (.fst (.fst .v0))
+  have h3 := aRootKdfAtomicE_size (Γ := G1) (.fst .v0)
+  have h4 := baseSetRootRoCacheE_size (Γ := G1) (.fst (.fst .v1)) (.fst (.snd .v0))
+  dsimp only [G0, G1, Expr.v0, Expr.v1] at h1 h2 h3 h4 ⊢
+  simp only [Comp.size, Expr.size] at h1 h2 h3 h4 ⊢; omega
 
 theorem roFixedShadowArmC_queries_zero {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
     (w : A.toIface.Tag → ℕ) (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
@@ -446,20 +391,15 @@ theorem roFixedShadowArmC_cost_le {ι : Type} {T : OracleSpec ι} (A : AtomicIfa
     (roFixedShadowArmC A cap fsE secE).cost ≤
       4420 * bits cap + 1525 + fsE.cost + secE.cost := by
   unfold roFixedShadowArmC
-  have hw := fixedHasWonE_cost (Γ := .prod authFixedShadowStTy (PB 192) :: Γ) (.fst (.fst .v0))
-  have h1 := roShadowStepC_cost_le A cap
-    (Γ := .prod authFixedShadowStTy (PB 192) :: Γ)
-    (fixedRoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0)
-  have h2 := fixedRoCacheE_cost (Γ := .prod authFixedShadowStTy (PB 192) :: Γ) (.fst (.fst .v0))
-  have h3 := aDrKeyAtomicE_cost
-    (Γ := .prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy) ::
-      .prod authFixedShadowStTy (PB 192) :: Γ) (.fst .v0)
-  have h4 := fixedSetRoCacheE_cost
-    (Γ := .prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy) ::
-      .prod authFixedShadowStTy (PB 192) :: Γ) (.fst (.fst .v1)) (.fst (.snd .v0))
-  dsimp only [aNoneAtomicE, Expr.v0, Expr.v1] at hw h1 h2 h3 h4 ⊢
-  simp only [Comp.cost, Expr.cost] at hw h1 h2 h3 h4 ⊢
-  omega
+  let G0 := .prod authFixedShadowStTy (PB 192) :: Γ
+  let G1 := .prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy) :: G0
+  have hw := fixedHasWonE_cost (Γ := G0) (.fst (.fst .v0))
+  have h1 := roShadowStepC_cost_le A cap (Γ := G0) (fixedRoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0)
+  have h2 := fixedRoCacheE_cost (Γ := G0) (.fst (.fst .v0))
+  have h3 := aDrKeyAtomicE_cost (Γ := G1) (.fst .v0)
+  have h4 := fixedSetRoCacheE_cost (Γ := G1) (.fst (.fst .v1)) (.fst (.snd .v0))
+  dsimp only [G0, G1, aNoneAtomicE, Expr.v0, Expr.v1] at hw h1 h2 h3 h4 ⊢
+  simp only [Comp.cost, Expr.cost] at hw h1 h2 h3 h4 ⊢; omega
 
 theorem roFixedShadowArmC_var_cost_le {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
     (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
@@ -474,20 +414,15 @@ theorem roFixedShadowArmC_size_le {ι : Type} {T : OracleSpec ι} (A : AtomicIfa
     (roFixedShadowArmC A cap fsE secE).size ≤
       2350 + 2 * bits (avlHeightCap cap) + fsE.size + secE.size := by
   unfold roFixedShadowArmC
-  have hw := fixedHasWonE_size (Γ := .prod authFixedShadowStTy (PB 192) :: Γ) (.fst (.fst .v0))
-  have h1 := roShadowStepC_size_le A cap
-    (Γ := .prod authFixedShadowStTy (PB 192) :: Γ)
-    (fixedRoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0)
-  have h2 := fixedRoCacheE_size (Γ := .prod authFixedShadowStTy (PB 192) :: Γ) (.fst (.fst .v0))
-  have h3 := aDrKeyAtomicE_size
-    (Γ := .prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy) ::
-      .prod authFixedShadowStTy (PB 192) :: Γ) (.fst .v0)
-  have h4 := fixedSetRoCacheE_size
-    (Γ := .prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy) ::
-      .prod authFixedShadowStTy (PB 192) :: Γ) (.fst (.fst .v1)) (.fst (.snd .v0))
-  dsimp only [aNoneAtomicE, Expr.v0, Expr.v1] at hw h1 h2 h3 h4 ⊢
-  simp only [Comp.size, Expr.size] at hw h1 h2 h3 h4 ⊢
-  omega
+  let G0 := .prod authFixedShadowStTy (PB 192) :: Γ
+  let G1 := .prod (drKeyT (ℓ := 0) (Pt := Empty)) (.prod roListAtomicTy roAvlTy) :: G0
+  have hw := fixedHasWonE_size (Γ := G0) (.fst (.fst .v0))
+  have h1 := roShadowStepC_size_le A cap (Γ := G0) (fixedRoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0)
+  have h2 := fixedRoCacheE_size (Γ := G0) (.fst (.fst .v0))
+  have h3 := aDrKeyAtomicE_size (Γ := G1) (.fst .v0)
+  have h4 := fixedSetRoCacheE_size (Γ := G1) (.fst (.fst .v1)) (.fst (.snd .v0))
+  dsimp only [G0, G1, aNoneAtomicE, Expr.v0, Expr.v1] at hw h1 h2 h3 h4 ⊢
+  simp only [Comp.size, Expr.size] at hw h1 h2 h3 h4 ⊢; omega
 
 theorem roRootFixedShadowArmC_queries_zero {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
     (w : A.toIface.Tag → ℕ) (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
@@ -503,22 +438,16 @@ theorem roRootFixedShadowArmC_cost_le {ι : Type} {T : OracleSpec ι} (A : Atomi
     (roRootFixedShadowArmC A cap fsE inpE).cost ≤
       4080 * bits cap + 1135 + fsE.cost + inpE.cost := by
   unfold roRootFixedShadowArmC
-  have hw := fixedHasWonE_cost
-    (Γ := .prod authFixedShadowStTy (.prod (PB 32) (PB 32)) :: Γ) (.fst (.fst .v0))
-  have h1 := roRootShadowStepC_cost_le A cap
-    (Γ := .prod authFixedShadowStTy (.prod (PB 32) (PB 32)) :: Γ)
-    (fixedRootRoCacheE (.fst (.fst .v0))) (.snd (.snd (.fst .v0))) (.snd .v0)
-  have h2 := fixedRootRoCacheE_cost
-    (Γ := .prod authFixedShadowStTy (.prod (PB 32) (PB 32)) :: Γ) (.fst (.fst .v0))
-  have h3 := aRootKdfAtomicE_cost
-    (Γ := .prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy) ::
-      .prod authFixedShadowStTy (.prod (PB 32) (PB 32)) :: Γ) (.fst .v0)
-  have h4 := fixedSetRootRoCacheE_cost
-    (Γ := .prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy) ::
-      .prod authFixedShadowStTy (.prod (PB 32) (PB 32)) :: Γ) (.fst (.fst .v1)) (.fst (.snd .v0))
-  dsimp only [aNoneAtomicE, Expr.v0, Expr.v1] at hw h1 h2 h3 h4 ⊢
-  simp only [Comp.cost, Expr.cost] at hw h1 h2 h3 h4 ⊢
-  omega
+  let G0 := .prod authFixedShadowStTy (.prod (PB 32) (PB 32)) :: Γ
+  let G1 := .prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy) :: G0
+  have hw := fixedHasWonE_cost (Γ := G0) (.fst (.fst .v0))
+  have h1 := roRootShadowStepC_cost_le A cap (Γ := G0) (fixedRootRoCacheE (.fst (.fst .v0))) (.snd (.snd
+      (.fst .v0))) (.snd .v0)
+  have h2 := fixedRootRoCacheE_cost (Γ := G0) (.fst (.fst .v0))
+  have h3 := aRootKdfAtomicE_cost (Γ := G1) (.fst .v0)
+  have h4 := fixedSetRootRoCacheE_cost (Γ := G1) (.fst (.fst .v1)) (.fst (.snd .v0))
+  dsimp only [G0, G1, aNoneAtomicE, Expr.v0, Expr.v1] at hw h1 h2 h3 h4 ⊢
+  simp only [Comp.cost, Expr.cost] at hw h1 h2 h3 h4 ⊢; omega
 
 theorem roRootFixedShadowArmC_var_cost_le {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
     (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
@@ -537,22 +466,16 @@ theorem roRootFixedShadowArmC_size_le {ι : Type} {T : OracleSpec ι} (A : Atomi
     (roRootFixedShadowArmC A cap fsE inpE).size ≤
       2400 + 2 * bits (avlHeightCap cap) + fsE.size + inpE.size := by
   unfold roRootFixedShadowArmC
-  have hw := fixedHasWonE_size
-    (Γ := .prod authFixedShadowStTy (.prod (PB 32) (PB 32)) :: Γ) (.fst (.fst .v0))
-  have h1 := roRootShadowStepC_size_le A cap
-    (Γ := .prod authFixedShadowStTy (.prod (PB 32) (PB 32)) :: Γ)
-    (fixedRootRoCacheE (.fst (.fst .v0))) (.snd (.snd (.fst .v0))) (.snd .v0)
-  have h2 := fixedRootRoCacheE_size
-    (Γ := .prod authFixedShadowStTy (.prod (PB 32) (PB 32)) :: Γ) (.fst (.fst .v0))
-  have h3 := aRootKdfAtomicE_size
-    (Γ := .prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy) ::
-      .prod authFixedShadowStTy (.prod (PB 32) (PB 32)) :: Γ) (.fst .v0)
-  have h4 := fixedSetRootRoCacheE_size
-    (Γ := .prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy) ::
-      .prod authFixedShadowStTy (.prod (PB 32) (PB 32)) :: Γ) (.fst (.fst .v1)) (.fst (.snd .v0))
-  dsimp only [aNoneAtomicE, Expr.v0, Expr.v1] at hw h1 h2 h3 h4 ⊢
-  simp only [Comp.size, Expr.size] at hw h1 h2 h3 h4 ⊢
-  omega
+  let G0 := .prod authFixedShadowStTy (.prod (PB 32) (PB 32)) :: Γ
+  let G1 := .prod (.prod (PB 32) (PB 32)) (.prod roRootListAtomicTy roRootAvlTy) :: G0
+  have hw := fixedHasWonE_size (Γ := G0) (.fst (.fst .v0))
+  have h1 := roRootShadowStepC_size_le A cap (Γ := G0) (fixedRootRoCacheE (.fst (.fst .v0))) (.snd (.snd
+      (.fst .v0))) (.snd .v0)
+  have h2 := fixedRootRoCacheE_size (Γ := G0) (.fst (.fst .v0))
+  have h3 := aRootKdfAtomicE_size (Γ := G1) (.fst .v0)
+  have h4 := fixedSetRootRoCacheE_size (Γ := G1) (.fst (.fst .v1)) (.fst (.snd .v0))
+  dsimp only [G0, G1, aNoneAtomicE, Expr.v0, Expr.v1] at hw h1 h2 h3 h4 ⊢
+  simp only [Comp.size, Expr.size] at hw h1 h2 h3 h4 ⊢; omega
 
 end ShadowRoBounds
 
@@ -711,20 +634,12 @@ theorem syncBaseShadowRespC_cost_le (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
     (syncBaseShadowRespC (I := I) cap rsE roBothE).cost ≤
       8500 * bits cap + 2050 + rsE.cost + roBothE.cost := by
   unfold syncBaseShadowRespC
-  have h1 := syncRoBothC_cost_le (I := I) cap
-    (Γ := .prod (.prod authRespAtomicTy authBaseAtomicTy) roBothAvlTy :: Γ)
-    (baseRoCacheE (.snd (.fst .v0)))
-    (baseRootRoCacheE (.snd (.fst .v0)))
-    (.snd .v0)
-  have h2 := baseRoCacheE_cost
-    (Γ := .prod (.prod authRespAtomicTy authBaseAtomicTy) roBothAvlTy :: Γ)
-    (.snd (.fst .v0))
-  have h3 := baseRootRoCacheE_cost
-    (Γ := .prod (.prod authRespAtomicTy authBaseAtomicTy) roBothAvlTy :: Γ)
-    (.snd (.fst .v0))
-  dsimp only [Expr.v0, Expr.v1] at h1 h2 h3 ⊢
-  simp only [Comp.cost, Expr.cost] at h1 h2 h3 ⊢
-  omega
+  let G0 := .prod (.prod authRespAtomicTy authBaseAtomicTy) roBothAvlTy :: Γ
+  have h1 := syncRoBothC_cost_le (I := I) cap (Γ := G0) (baseRoCacheE (.snd (.fst .v0))) (baseRootRoCacheE (.snd
+      (.fst .v0))) (.snd .v0)
+  have h2 := baseRoCacheE_cost (Γ := G0) (.snd (.fst .v0))
+  have h3 := baseRootRoCacheE_cost (Γ := G0) (.snd (.fst .v0))
+  dsimp only [G0, Expr.v0, Expr.v1] at h1 h2 h3 ⊢; simp only [Comp.cost, Expr.cost] at h1 h2 h3 ⊢; omega
 
 theorem syncBaseShadowRespC_size_le (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
     (rsE : Expr pqAtomicOps Γ (.prod authRespAtomicTy authBaseAtomicTy))
@@ -732,20 +647,12 @@ theorem syncBaseShadowRespC_size_le (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
     (syncBaseShadowRespC (I := I) cap rsE roBothE).size ≤
       3850 + 4 * bits (avlHeightCap cap) + rsE.size + roBothE.size := by
   unfold syncBaseShadowRespC
-  have h1 := syncRoBothC_size_le (I := I) cap
-    (Γ := .prod (.prod authRespAtomicTy authBaseAtomicTy) roBothAvlTy :: Γ)
-    (baseRoCacheE (.snd (.fst .v0)))
-    (baseRootRoCacheE (.snd (.fst .v0)))
-    (.snd .v0)
-  have h2 := baseRoCacheE_size
-    (Γ := .prod (.prod authRespAtomicTy authBaseAtomicTy) roBothAvlTy :: Γ)
-    (.snd (.fst .v0))
-  have h3 := baseRootRoCacheE_size
-    (Γ := .prod (.prod authRespAtomicTy authBaseAtomicTy) roBothAvlTy :: Γ)
-    (.snd (.fst .v0))
-  dsimp only [Expr.v0, Expr.v1] at h1 h2 h3 ⊢
-  simp only [Comp.size, Expr.size] at h1 h2 h3 ⊢
-  omega
+  let G0 := .prod (.prod authRespAtomicTy authBaseAtomicTy) roBothAvlTy :: Γ
+  have h1 := syncRoBothC_size_le (I := I) cap (Γ := G0) (baseRoCacheE (.snd (.fst .v0))) (baseRootRoCacheE (.snd
+      (.fst .v0))) (.snd .v0)
+  have h2 := baseRoCacheE_size (Γ := G0) (.snd (.fst .v0))
+  have h3 := baseRootRoCacheE_size (Γ := G0) (.snd (.fst .v0))
+  dsimp only [G0, Expr.v0, Expr.v1] at h1 h2 h3 ⊢; simp only [Comp.size, Expr.size] at h1 h2 h3 ⊢; omega
 
 theorem syncFixedShadowRespC_queries_zero (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ)
     (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
@@ -760,20 +667,12 @@ theorem syncFixedShadowRespC_cost_le (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
     (syncFixedShadowRespC (I := I) cap rsfE roBothE).cost ≤
       8500 * bits cap + 2050 + rsfE.cost + roBothE.cost := by
   unfold syncFixedShadowRespC
-  have h1 := syncRoBothC_cost_le (I := I) cap
-    (Γ := .prod (.prod authRespAtomicTy authFixedAtomicTy) roBothAvlTy :: Γ)
-    (fixedRoCacheE (.snd (.fst .v0)))
-    (fixedRootRoCacheE (.snd (.fst .v0)))
-    (.snd .v0)
-  have h2 := fixedRoCacheE_cost
-    (Γ := .prod (.prod authRespAtomicTy authFixedAtomicTy) roBothAvlTy :: Γ)
-    (.snd (.fst .v0))
-  have h3 := fixedRootRoCacheE_cost
-    (Γ := .prod (.prod authRespAtomicTy authFixedAtomicTy) roBothAvlTy :: Γ)
-    (.snd (.fst .v0))
-  dsimp only [Expr.v0, Expr.v1] at h1 h2 h3 ⊢
-  simp only [Comp.cost, Expr.cost] at h1 h2 h3 ⊢
-  omega
+  let G0 := .prod (.prod authRespAtomicTy authFixedAtomicTy) roBothAvlTy :: Γ
+  have h1 := syncRoBothC_cost_le (I := I) cap (Γ := G0) (fixedRoCacheE (.snd (.fst .v0))) (fixedRootRoCacheE (.snd
+      (.fst .v0))) (.snd .v0)
+  have h2 := fixedRoCacheE_cost (Γ := G0) (.snd (.fst .v0))
+  have h3 := fixedRootRoCacheE_cost (Γ := G0) (.snd (.fst .v0))
+  dsimp only [G0, Expr.v0, Expr.v1] at h1 h2 h3 ⊢; simp only [Comp.cost, Expr.cost] at h1 h2 h3 ⊢; omega
 
 theorem syncFixedShadowRespC_size_le (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
     (rsfE : Expr pqAtomicOps Γ (.prod authRespAtomicTy authFixedAtomicTy))
@@ -781,20 +680,12 @@ theorem syncFixedShadowRespC_size_le (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
     (syncFixedShadowRespC (I := I) cap rsfE roBothE).size ≤
       3900 + 4 * bits (avlHeightCap cap) + rsfE.size + roBothE.size := by
   unfold syncFixedShadowRespC
-  have h1 := syncRoBothC_size_le (I := I) cap
-    (Γ := .prod (.prod authRespAtomicTy authFixedAtomicTy) roBothAvlTy :: Γ)
-    (fixedRoCacheE (.snd (.fst .v0)))
-    (fixedRootRoCacheE (.snd (.fst .v0)))
-    (.snd .v0)
-  have h2 := fixedRoCacheE_size
-    (Γ := .prod (.prod authRespAtomicTy authFixedAtomicTy) roBothAvlTy :: Γ)
-    (.snd (.fst .v0))
-  have h3 := fixedRootRoCacheE_size
-    (Γ := .prod (.prod authRespAtomicTy authFixedAtomicTy) roBothAvlTy :: Γ)
-    (.snd (.fst .v0))
-  dsimp only [Expr.v0, Expr.v1] at h1 h2 h3 ⊢
-  simp only [Comp.size, Expr.size] at h1 h2 h3 ⊢
-  omega
+  let G0 := .prod (.prod authRespAtomicTy authFixedAtomicTy) roBothAvlTy :: Γ
+  have h1 := syncRoBothC_size_le (I := I) cap (Γ := G0) (fixedRoCacheE (.snd (.fst .v0))) (fixedRootRoCacheE (.snd
+      (.fst .v0))) (.snd .v0)
+  have h2 := fixedRoCacheE_size (Γ := G0) (.snd (.fst .v0))
+  have h3 := fixedRootRoCacheE_size (Γ := G0) (.snd (.fst .v0))
+  dsimp only [G0, Expr.v0, Expr.v1] at h1 h2 h3 ⊢; simp only [Comp.size, Expr.size] at h1 h2 h3 ⊢; omega
 
 end SyncRoBothBounds
 

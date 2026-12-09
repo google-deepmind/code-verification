@@ -63,8 +63,7 @@ private def rpkRel_sessionFieldsBytes (s : SessionRec) : HwBytes :=
     ((s.pendingKyberPreKey.map fun p => msgField 14 (p.1 ++ p.2)).getD []) ++
     bytesField 15 s.pqRatchetState
 
-private theorem rpkRel_recordBytes_eq_fields (rr : RecordRec) :
-    recordBytes rr =
+private theorem rpkRel_recordBytes_eq_fields (rr : RecordRec) : recordBytes rr =
       msgField 1 (rpkRel_sessionFieldsBytes rr.current) ++ rr.previous.flatMap (msgField 2) :=
   rfl
 
@@ -79,13 +78,11 @@ private theorem rpkRel_record_current {pf : PreKeyFields} {smN : StateAndMessage
       rr₀.current.aliceBaseKey = pf.baseKey.take 33 ∧
       rr₀.current.pendingKyberPreKey = none := by
   obtain ⟨st', f248, regIdB, hscope, hinv, hclamp, hsm⟩ := hBin.record
-  obtain ⟨rr₀, hsm₀, hprev₀, hcur₀, -, hkyb₀⟩ :=
-    recvPrekey_accept_record hscope hinv hlenA hclamp hsm
+  obtain ⟨rr₀, hsm₀, hprev₀, hcur₀, -, hkyb₀⟩ := recvPrekey_accept_record hscope hinv hlenA hclamp hsm
   exact ⟨rr₀, hsm₀, hprev₀, by rw [hcur₀]; rfl, hkyb₀⟩
 
 private theorem rpkRel_current_fields {pf : PreKeyFields} {smN : StateAndMessage}
-    (hBin : RpkAcceptBin pf smN) (hlenA : (pf.baseKey.take 33).length = 33)
-    (ps : List HwBytes) {rr : RecordRec}
+    (hBin : RpkAcceptBin pf smN) (hlenA : (pf.baseKey.take 33).length = 33) (ps : List HwBytes) {rr : RecordRec}
     (hrr : smN.state ++ ps.flatMap (msgField 2) = recordBytes rr) :
     rr.current.aliceBaseKey = pf.baseKey.take 33 ∧ rr.current.pendingKyberPreKey = none := by
   obtain ⟨rr₀, hN, h0, hbk₀, hkyb₀⟩ := rpkRel_record_current hBin hlenA
@@ -107,16 +104,13 @@ theorem rpk_accept_cRel_ps {interpretation : ExternInterpretation}
     {records : Participant → Option HwBytes} {sent accepted : List HwBytes} {opkUsed : Bool}
     {acc : List MachineEvent}
     {b : HwBytes} {sm smN : StateAndMessage} {pf : PreKeyFields} {d ct_wire pt : HwBytes}
-    (hext : DY.Libsignal.Composed.Refinement.Cli.ExternContractsHoldCli interpretation)
-    (hwf : ProtocolSetupWF r)
+    (hext : DY.Libsignal.Composed.Refinement.Cli.ExternContractsHoldCli interpretation) (hwf : ProtocolSetupWF r)
     (hSeq : S = compSemOf interpretation r)
     (hA : RpkAcceptHypsPure interpretation r S who ok records sent accepted opkUsed acc b sm pf d ct_wire pt)
     (hBin : RpkAcceptBin pf smN) (hTie : AcceptD.AcceptTieD interpretation r pf d pt smN)
     (ps : List HwBytes) (hst : sm.state = smN.state ++ ps.flatMap (msgField 2))
     (_hcol : ¬ CollisionAt interpretation r S who ok (acc ++ [.recv b, .rng d, .accept pt])) :
-    PureCRel interpretation r S who ok
-      (fun q => if q = r.bob then some sm.state else records q)
-      sent
+    PureCRel interpretation r S who ok (fun q => if q = r.bob then some sm.state else records q) sent
       (accepted ++ [pf.baseKey.take 33])
       (acc ++ [.recv b, .rng d, .accept pt]) := by
   have hrel := hA.ready.2.1
@@ -127,8 +121,7 @@ theorem rpk_accept_cRel_ps {interpretation : ExternInterpretation}
     refine cOOO_step_update hrel.oooAll ?_
     rw [hst, rpkRel_state_eq h0₀ hN₀ ps, pqStateOf_recordBytes, ← pqStateOf_recordBytes rr₀, ← hN₀]
     exact AcceptD.newOoo_of_acceptTieD hext.1 hwf hA.contract.baseKey_ok.1 hTie
-  have hbka' : BobRecordBaseKeyInAccepted r
-      (fun q => if q = r.bob then some sm.state else records q)
+  have hbka' : BobRecordBaseKeyInAccepted r (fun q => if q = r.bob then some sm.state else records q)
       (accepted ++ [pf.baseKey.take 33]) := by
     intro rr hrr; simp only [↓reduceIte, Option.some.injEq] at hrr
     rw [(rpkRel_current_fields hBin hlenA ps (hst ▸ hrr)).1]
@@ -142,27 +135,22 @@ theorem rpk_accept_cRel_ps {interpretation : ExternInterpretation}
     have h := hA.state_lt; rw [hst, List.length_append] at h; omega
   obtain ⟨hlen0, hlow0⟩ := rpkBH_senderRatchetKey_len_notLow hext.1 hTie
   have hwho_cs : who[(callStarts acc).length]? = some r.bob := hA.who_cs
-  refine ⟨hooo', TR.sendsFit_append hrel.sendsFit (rpk_accept_sendsFit b d pt), hbka', hbkn',
-    fun g ms hc => ?_⟩
+  refine ⟨hooo', TR.sendsFit_append hrel.sendsFit (rpk_accept_sendsFit b d pt), hbka', hbkn', fun g ms hc => ?_⟩
   have hmp := hc.matched
   obtain ⟨ms₀, δ, rfl, hpre₀, hmatch⟩ :=
     matchedPrefix_split hmp (rpkA2_blockHead b d pt) (matchedPrefix_prefix_reachable hmp)
   have hc₀ : Clean interpretation r S who ok g ms₀ acc := clean_prefix hpre₀.2.2.2.2.2.length_eq hc
   obtain ⟨⟨hrecs₀, ⟨hs₀, hns₀, ha1₀, ha2₀⟩, hch₀, hrole₀⟩, -⟩ := hrel.clean g ms₀ hc₀
-  have hB : XplBlock interpretation r S who g ms₀ δ acc [.recv b, .rng d, .accept pt] :=
-    ⟨hpre₀, hmp.2.1, hmatch⟩
+  have hB : XplBlock interpretation r S who g ms₀ δ acc [.recv b, .rng d, .accept pt] := ⟨hpre₀, hmp.2.1, hmatch⟩
   have hdf := rpk_deltaFaithful_of_roleFaithful rfl hB hmp.2.2.1 hwho_cs
   have hrole' := rpk_roleSnapshots_accept hwf hB hdf hrole₀
-  obtain ⟨pre, m, post, rfl, hpre, ⟨_, _, hacc⟩, hpost⟩ :=
-    xplInv_rpk hB hdf (rpkA2_blockShape b d pt)
+  obtain ⟨pre, m, post, rfl, hpre, ⟨_, _, hacc⟩, hpost⟩ := xplInv_rpk hB hdf (rpkA2_blockShape b d pt)
   have hnodec := rpk_noDecrypt_of_pathFaithful hA.contract.parse hA.fresh hB hpre hpost
     hmp.2.2.2.1 ⟨hs₀, hns₀, ha1₀, ha2₀⟩
   have hbs : BobStartBy r.bob m := (hacc (rpkA2_blockAccept b d pt)).resolve_right hnodec
-  have hbob : ∀ a kh regA mh pqIdx spqrMsgIdx shown,
-      m = .bobStart r.bob a kh regA mh pqIdx spqrMsgIdx shown →
+  have hbob : ∀ a kh regA mh pqIdx spqrMsgIdx shown, m = .bobStart r.bob a kh regA mh pqIdx spqrMsgIdx shown →
       ∃ w : BobStartOk (runTraceMoves r (ms₀ ++ pre)) r.bob a kh regA mh pqIdx spqrMsgIdx,
-        RpkRecRel interpretation S g (runTraceMoves r ((ms₀ ++ pre) ++ [m])) r.bob (rpkR_finalSt w)
-          smN.state ∧
+        RpkRecRel interpretation S g (runTraceMoves r ((ms₀ ++ pre) ++ [m])) r.bob (rpkR_finalSt w) smN.state ∧
         TR.TRKeyShape interpretation S g (rpkR_finalSt w) ∧
         gamma interpretation S g w.msg.ratchetKey = pf.inner.senderRatchetKey.bytes.toList := by
     intro a kh regA mh pqIdx spqrMsgIdx shown hm
@@ -185,8 +173,7 @@ theorem rpk_accept_cRel_ps {interpretation : ExternInterpretation}
         dsimp only; rw [TR.gamma_hmac]; exact TR.length_hmacWith _ _ _
       · dsimp only [rpkR_finalSt, bobRatchetedSt]; rw [TR.gamma_serializedIk]; rfl
       · dsimp only [rpkR_finalSt, bobRatchetedSt]; rw [TR.gamma_serializedIk]; rfl
-    have hrk_eq : gamma interpretation S g w.msg.ratchetKey =
-        pf.inner.senderRatchetKey.bytes.toList := by
+    have hrk_eq : gamma interpretation S g w.msg.ratchetKey = pf.inner.senderRatchetKey.bytes.toList := by
       rw [hG.their]
       exact (Proofs.libsignal.RngG.CliPure.DecCrypto.vec32_toList_of_length_eq_32 _ hG.pkLen).symm
     exact ⟨w, hrecRel, hks, hrk_eq⟩
@@ -209,10 +196,8 @@ theorem rpk_accept_cRel_ps {interpretation : ExternInterpretation}
   obtain ⟨ek, hek, hγ⟩ := rpkT_tie_baseKey hA.contract.parse hB hpre hbs
   have hkeys : bobDoneBaseKeys (runTraceMoves r (ms₀ ++ (pre ++ m :: post))) =
       bobDoneBaseKeys (runTraceMoves r ms₀) ++ [ek] := by
-    rw [XplQuiet.quiet_bobDoneBaseKeys (b2_quietPost hpost), hek,
-      XplQuiet.quiet_bobDoneBaseKeys (b2_quietPre hpre)]
-  have hns' : TR.TRNsBound r (ms₀ ++ (pre ++ m :: post)) sent :=
-    rpkA2_nsBound hB hpre hpost hbs hns₀
+    rw [XplQuiet.quiet_bobDoneBaseKeys (b2_quietPost hpost), hek, XplQuiet.quiet_bobDoneBaseKeys (b2_quietPre hpre)]
+  have hns' : TR.TRNsBound r (ms₀ ++ (pre ++ m :: post)) sent := rpkA2_nsBound hB hpre hpost hbs hns₀
   have hbks' : BobRecordBaseKeyInSession interpretation r S g (ms₀ ++ (pre ++ m :: post))
       (fun q => if q = r.bob then some sm.state else records q) := by
     intro rr hrr; simp only [↓reduceIte, Option.some.injEq] at hrr
@@ -254,15 +239,12 @@ theorem rpk_accept_cRel {interpretation : ExternInterpretation}
     {records : Participant → Option HwBytes} {sent accepted : List HwBytes} {opkUsed : Bool}
     {acc : List MachineEvent}
     {b : HwBytes} {sm : StateAndMessage} {pf : PreKeyFields} {d ct_wire pt : HwBytes}
-    (hext : DY.Libsignal.Composed.Refinement.Cli.ExternContractsHoldCli interpretation)
-    (hwf : ProtocolSetupWF r)
+    (hext : DY.Libsignal.Composed.Refinement.Cli.ExternContractsHoldCli interpretation) (hwf : ProtocolSetupWF r)
     (hSeq : S = compSemOf interpretation r)
     (hA : RpkAcceptHypsPure interpretation r S who ok records sent accepted opkUsed acc b sm pf d ct_wire pt)
     (hBin : RpkAcceptBin pf sm) (hTie : AcceptD.AcceptTieD interpretation r pf d pt sm)
     (hcol : ¬ CollisionAt interpretation r S who ok (acc ++ [.recv b, .rng d, .accept pt])) :
-    PureCRel interpretation r S who ok
-      (fun q => if q = r.bob then some sm.state else records q)
-      sent
+    PureCRel interpretation r S who ok (fun q => if q = r.bob then some sm.state else records q) sent
       (accepted ++ [pf.baseKey.take 33])
       (acc ++ [.recv b, .rng d, .accept pt]) :=
   rpk_accept_cRel_ps hext hwf hSeq hA hBin hTie [] (by simp) hcol

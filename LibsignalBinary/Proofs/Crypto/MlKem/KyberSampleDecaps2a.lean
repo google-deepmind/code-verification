@@ -32,8 +32,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleDecaps2a
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent MachineRegs Reaches regsOwn ptsTo ptsToUninit)
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp SepPersistent MachineRegs Reaches regsOwn ptsTo ptsToUninit)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (lane64)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec (packHalfwordsLE)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base (
@@ -128,7 +128,7 @@ theorem enter_clamp2_block {onExit : ProcessOutcome → Prop}
       (ctx ∗ (regsOwn rb ∗ (c4 ∗ (wu ∗ (rd ∗ rAfter))))) post := by
   refine enter_seg_block startOff hcode hsub ?_
   rw [BitVec.add_zero]
-  exact Carbon.Reaches.mono_pre (by sep_perm) hstep
+  exact AtomSep.Reaches.mono_pre (by sep_perm) hstep
 
 theorem exit_clamp2_done_block {onExit : ProcessOutcome → Prop}
     {ctx c4' wr rd rAfter : SepProp}
@@ -141,7 +141,7 @@ theorem exit_clamp2_done_block {onExit : ProcessOutcome → Prop}
         BitVec.ofNat 64 relOff)
       (CodeAtomLoaded seg (shiftPl pl (pl.atomAddr parent.id + BitVec.ofNat 64 startOff)) ∗
         regsOwn rb' ∗ c4' ∗ wr ∗ rd ∗ (rAfter ∗ ctx)) post := by
-  refine Carbon.Reaches.mono_pre ?_
+  refine AtomSep.Reaches.mono_pre ?_
     (exit_seg_block (ctx := ctx) (parent := parent) (seg := seg) startOff relOff hcont)
   sep_perm
 
@@ -157,7 +157,7 @@ theorem exit_clamp2_more_block {onExit : ProcessOutcome → Prop}
         BitVec.ofNat 64 backOff)
       (CodeAtomLoaded seg (shiftPl pl (pl.atomAddr parent.id + BitVec.ofNat 64 startOff)) ∗
         regsOwn rb' ∗ c4' ∗ wr ∗ rd ∗ (rAfter ∗ ctx)) post := by
-  refine Carbon.Reaches.mono_pre ?_
+  refine AtomSep.Reaches.mono_pre ?_
     (exit_seg_block_back (ctx := ctx) (parent := parent) (seg := seg) startOff backOff hle hcont)
   sep_perm
 
@@ -183,7 +183,7 @@ theorem bupd_sqz4_168_to_uninit {onExit : ProcessOutcome → Prop} {pc : BitVec 
   rw [show (sp + 0x6f50#64) + BitVec.ofNat 64 168 = sp + 0x6ff8#64 by bv_omega,
       show (sp + 0x6f50#64) + BitVec.ofNat 64 (2 * 168) = sp + 0x70a0#64 by bv_omega,
       show (sp + 0x6f50#64) + BitVec.ofNat 64 (3 * 168) = sp + 0x7148#64 by bv_omega]
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
   refine bupd_uninit_at_tail hb0 rfl ?_
   pull_sp sp [0x6ff8]
   refine bupd_uninit_at_tail hb1 rfl ?_
@@ -199,9 +199,9 @@ theorem bupd_sqz4_168_to_uninit {onExit : ProcessOutcome → Prop} {pc : BitVec 
         ptsToUninit (sp + 0x6f50#64) 672 := by
     symm
     rw [show (672 : Nat) = 168 + (168 + (168 + 168)) from rfl,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x6f50 168,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x6ff8 168,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x70a0 168]
+        AtomSep.ptsToUninit_add (by decide), AtomSep.atomAddr_add_off_add sp 0x6f50 168,
+        AtomSep.ptsToUninit_add (by decide), AtomSep.atomAddr_add_off_add sp 0x6ff8 168,
+        AtomSep.ptsToUninit_add (by decide), AtomSep.atomAddr_add_off_add sp 0x70a0 168]
   rw [hmerge]
   exact hcont
 

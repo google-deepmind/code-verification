@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.SignalMsgCanonicalMac.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `SignalMsgCanonicalMac`. -/
@@ -19,10 +21,24 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.SignalMsgCanonicalMac.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.SignalMsgCanonicalMac.FastInputs (
-  smFastKgInpA smKgFilesA smFastKgInpB smKgFilesB smFastInp0 smFiles0
-  smFastInp1 smFiles1 smFastOut1 smFastInp2 smFiles2 smFastOut2
-  smFastInp3 smFiles3 smFastOut3 smFastInp4 smFiles4 smFastOut4
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.SignalMsgCanonicalMac.FastInputs (
+  smFastKgInpARaw smFastKgInpBRaw smFastInp0Raw smFastInp1Raw smFastInp2Raw smFastInp3Raw
+  smFastInp4Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.SignalMsgCanonicalMac.FastInputs (
+  smKgFilesA smKgFilesB smFiles0 smFiles1 smFastOut1 smFiles2 smFastOut2 smFiles3 smFastOut3
+  smFiles4 smFastOut4
+)
+
+def smFastKgInpA : Inputs := toCliInputs smFastKgInpARaw
+def smFastKgInpB : Inputs := toCliInputs smFastKgInpBRaw
+def smFastInp0 : Inputs := toCliInputs smFastInp0Raw
+def smFastInp1 : Inputs := toCliInputs smFastInp1Raw
+def smFastInp2 : Inputs := toCliInputs smFastInp2Raw
+def smFastInp3 : Inputs := toCliInputs smFastInp3Raw
+def smFastInp4 : Inputs := toCliInputs smFastInp4Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.SignalMsgCanonicalMac.Files

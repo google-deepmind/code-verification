@@ -42,7 +42,7 @@ namespace LibsignalBinary.Proofs.Spqr.StatesRecvArmSendEkCommon
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU8 ptsToU64 regsOwn StackBelow Reaches
   sepConj_assoc sepConj_comm sepConj_mono sepConj_mono_right
@@ -80,7 +80,7 @@ private theorem le_max_r {a b c : Nat} (h : a ≤ c) : a ≤ Nat.max b c :=
   Nat.le_trans h (Nat.le_max_right b c)
 
 theorem sendEk_callee_stack_bounds {F : ShaCompress} {K : MlKem}
-    {onExit : ProcessOutcome → Prop} {pl : Carbon.ObjLink.LinkPlacement}
+    {onExit : ProcessOutcome → Prop} {pl : AtomSep.ObjLink.LinkPlacement}
     {ctx : SepProp} {m : MallocngIface onExit pl}
     (deps : SpqrRecvDeps F K onExit pl ctx m)
     (contracts : SpqrChunkedRecvContracts F K onExit pl ctx m) :

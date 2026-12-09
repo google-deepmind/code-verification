@@ -12,18 +12,21 @@ module
 public import Arm64.Trusted.Process.Loader
 public import Arm64.Trusted.Process.Assumptions
 public import Arm64.Trusted.Syscalls
+public import Arm64.Trusted.Linux.Effects
 
 /-!
 # Whole-Binary ELF Process Semantics & Safety/Correctness Specifications (`Arm64.Trusted.Process.Semantics`)
 
 - **Layer / Role**: `Arm64` Trusted Computing Base (`Role::Spec`, definitions only, 0 theorems).
 - **Purpose & Key Exports**: Process-level termination and safety relations over `Arm64.Step` /
-  `Arm64.Steps` (`Program.pureWithSvc`, `Program.pureMem`, `ProcessTerminatedOutcome`,
-  `ProcessExitsWith`, the partial-correctness `ProcessPartialRunsTo`, `ProcessTerminates`, and the
-  total `ProcessRunsTo := ProcessTerminates ∧ ProcessPartialRunsTo`) and the top-level
-  whole-binary specifications over raw ELF bytes, an input precondition `pre`, and a relational
-  postcondition `post`: total `ElfRunsTo` (with the wrappers `ElfCorrect` (exit `0`) and `ElfSafe`
-  (exit `0`, trivial `post`)) and partial `ElfPartialRunsTo` (no termination claim).
+  `Arm64.Steps` / `Arm64.StepsTrace` / `Arm64.StepReachesTrace` (`Program.pureWithSvc`,
+  `Program.pureMem`, `ProcessTerminatedOutcome`, `ProcessExitsWith`, `ProcessExitsWithTrace`,
+  partial-correctness `ProcessPartialRunsTo`, and demonic total-correctness `ProcessRunsTo`) and
+  the top-level whole-binary specifications over raw
+  ELF bytes, an input precondition `pre`, a relational postcondition `post`, and an optional
+  effect-trace postcondition `tracePost` (defaulting to `True` so trace-unaware specifications are
+  unaffected): total `ElfRunsTo` (with the wrappers `ElfCorrect` (exit `0`) and `ElfSafe` (exit `0`,
+  trivial `post`)) and partial `ElfPartialRunsTo` (no termination claim).
 - **When to read**: Read when auditing a whole-binary theorem statement (`ElfRunsTo`,
   `ElfPartialRunsTo`, `ElfCorrect`, `ElfSafe`). Proof rules, per-image stepping stones, and
   executable runners live in `ProofLib/Process.lean`.
@@ -33,15 +36,14 @@ public import Arm64.Trusted.Syscalls
 
 namespace Arm64
 
-/-- Hook-free `Program` (`externs = none`, `overrides = none`) executing supervisor calls via
-    bundle `svc`. Passing a minimal bundle (such as `Program.stdioCli` or `Program.fileIo`) to
-    `ElfSafe`, `ElfCorrect`, or `ElfRunsTo` excludes unused syscall families from the
-    specification's constant closure. -/
-def Program.pureWithSvc (svc : State → State) : Program :=
+/-- `Program` executing supervisor calls via relation `svc`. Passing a minimal bundle (such as
+    `Program.stdioCli` or `Program.fileIo`) to `ElfSafe`, `ElfCorrect`, or `ElfRunsTo` excludes
+    unused syscall families from the specification's constant closure. -/
+def Program.pureWithSvc (svc : Syscall.SyscallRel) : Program :=
   CpuProgram.ofSvc svc
 
-/-- Hook-free `Program` trapping on every supervisor call (`noSyscalls`). -/
-def Program.noSyscalls : Program := Program.pureWithSvc Arm64.noSyscalls
+/-- `Program` trapping on every supervisor call (`Syscall.none`). -/
+def Program.noSyscalls : Program := Program.pureWithSvc Syscall.none
 
 /-- Hook-free `Program` permitting only `write` (`Syscall.stdioWrite`). -/
 def Program.stdioWrite : Program := Program.pureWithSvc Syscall.stdioWrite
@@ -78,78 +80,90 @@ def ProcessExitsWith (prog : Program) (s0 : State) (out : ProcessOutcome) : Prop
     Steps prog s0 sf ∧
     ProcessTerminatedOutcome sf out
 
+/-- Trace-recording variant of `ProcessExitsWith`: execution of `prog` from initial state `s0`
+    reaches a terminated state `sf` (`.Exited` or `.Signaled`) whose observable outcome
+    (`exitCode`, `signal`, `stdout`, `stderr`, `fs`) is `out` and whose emitted effect trace is
+    `tr`. -/
+def ProcessExitsWithTrace (prog : Program) (s0 : State) (out : ProcessOutcome)
+    (tr : List Effect) : Prop :=
+  ∃ sf,
+    StepsTrace prog s0 sf tr ∧
+    ProcessTerminatedOutcome sf out
+
 /-- Partial correctness (step safety) of the process run of `prog` from initial state `s0`: every
-    state `s'` reachable from `s0` under `Steps prog` either
+    state `s'` reachable from `s0` under `StepsTrace prog` with effect trace `tr` either
     - has terminated (`ProcessTerminatedOutcome s' out`, `.Exited` or `.Signaled`) with
-      `post out`,
+      `post out` and `tracePost out tr` (default `True`),
     - has stopped with virtual or physical memory exhaustion (`.OutOfMemory` in
       `brk`/`mmap`/`mprotect`/`mremap`) and satisfies `oom s'` (default `False`), or
     - is `.Running` and can take a valid `Step prog` transition.
     In particular, no reachable state ever faults (`.Exception`), halts on unmapped/undecodable
     memory (`.Halted`), or hits a hook panic (`.Panicked`), and every terminated outcome satisfies
-    `post`. This makes **no termination claim**: a run that never stops satisfies it as long as it
-    never gets stuck, so `post` and `oom` constrain only the runs that do stop. -/
+    `post` and `tracePost`. This makes **no termination claim**: a run that never stops satisfies
+    it as long as it never gets stuck, so `post`, `oom`, and `tracePost` constrain only the runs
+    that do stop. -/
 def ProcessPartialRunsTo (prog : Program) (s0 : State)
     (post : ProcessOutcome → Prop)
-    (oom : State → Prop := fun _ => False) : Prop :=
-  ∀ s', Steps prog s0 s' →
-    (∃ out, ProcessTerminatedOutcome s' out ∧ post out) ∨
+    (oom : State → Prop := fun _ => False)
+    (tracePost : ProcessOutcome → List Effect → Prop := fun _ _ => True) : Prop :=
+  ∀ s' tr, StepsTrace prog s0 s' tr →
+    (∃ out, ProcessTerminatedOutcome s' out ∧ post out ∧ tracePost out tr) ∨
     (s'.status = .OutOfMemory ∧ oom s') ∨
     (s'.status = .Running ∧ ∃ s'', Step prog s' s'')
 
-/-- Termination of the process run of `prog` from initial state `s0`: some run reaches a
-    terminated state (`ProcessExitsWith prog s0 out`, `.Exited` or `.Signaled`) whose outcome
-    satisfies `post out`, or stops with `.OutOfMemory` in a state satisfying `oom`
-    (default `False`). -/
-def ProcessTerminates (prog : Program) (s0 : State)
-    (post : ProcessOutcome → Prop)
-    (oom : State → Prop := fun _ => False) : Prop :=
-  (∃ out, ProcessExitsWith prog s0 out ∧ post out) ∨
-  (∃ sf, Steps prog s0 sf ∧ sf.status = .OutOfMemory ∧ oom sf)
-
-/-- Total correctness of the process run of `prog` from initial state `s0`: the run terminates
-    (`ProcessTerminates`) and satisfies step safety (`ProcessPartialRunsTo`) with the same `post`
-    and `oom`. -/
+/-- Total correctness (demonic reachability, `StepReachesTrace`) of the process run of `prog` from
+    initial state `s0`: every execution branch terminates in finitely many `Step prog` transitions
+    with accumulated effect trace `tr` at a state `sf` that either has terminated
+    (`ProcessTerminatedOutcome sf out`, `.Exited` or `.Signaled`) with `post out` and
+    `tracePost out tr` (default `True`), or has stopped with virtual or physical memory exhaustion
+    (`.OutOfMemory`) satisfying `oom sf` (default `False`), without ever faulting, halting on
+    unmapped memory, getting stuck, or diverging. -/
 def ProcessRunsTo (prog : Program) (s0 : State)
     (post : ProcessOutcome → Prop)
-    (oom : State → Prop := fun _ => False) : Prop :=
-  ProcessTerminates prog s0 post oom ∧ ProcessPartialRunsTo prog s0 post oom
+    (oom : State → Prop := fun _ => False)
+    (tracePost : ProcessOutcome → List Effect → Prop := fun _ _ => True) : Prop :=
+  StepReachesTrace prog (fun sf tr =>
+    (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out tr) ∨
+    (sf.status = .OutOfMemory ∧ oom sf)) s0 []
 
 /-- Whole-binary specification over raw ELF64 `ET_EXEC` bytes:
     1. `elfBytes` parses (`ElfImage.parse`) to a `WellFormed` static image `img`, unconditionally
        (even if `pre` is unsatisfiable), and
     2. for **every** `inputs : ProcessInputs` satisfying `pre inputs`, loading `img` with `inputs`
        succeeds (`img.loadState inputs = .ok s0`) and the run of `prog` from `s0` satisfies
-       `ProcessRunsTo prog s0 (post inputs) (oom inputs)`.
-    `post` and `oom` relate the outcome to the inputs. Passing a minimal syscall bundle
-    (`(prog := Program.stdioCli)`, `Program.fileIo`) keeps unused syscall families out of the
-    statement's constant closure. -/
+       `ProcessRunsTo prog s0 (post inputs) (oom inputs) (tracePost inputs)`.
+    `post`, `oom`, and `tracePost` (default `True`) relate the outcome and emitted effect trace to
+    the inputs. Passing a minimal syscall bundle (`(prog := Program.stdioCli)`, `Program.fileIo`)
+    keeps unused syscall families out of the statement's constant closure. -/
 def ElfRunsTo (elfBytes : List (BitVec 8))
     (pre : ProcessInputs → Prop)
     (post : ProcessInputs → ProcessOutcome → Prop)
     (oom : ProcessInputs → State → Prop := fun _ _ => False)
-    (prog : Program := Program.pureMem) : Prop :=
+    (prog : Program := Program.pureMem)
+    (tracePost : ProcessInputs → ProcessOutcome → List Effect → Prop := fun _ _ _ => True) : Prop :=
   ∃ img,
     ElfImage.parse elfBytes = .ok img ∧
     ∀ inputs, pre inputs →
       ∃ s0, img.loadState inputs = .ok s0 ∧
-        ProcessRunsTo prog s0 (post inputs) (oom inputs)
+        ProcessRunsTo prog s0 (post inputs) (oom inputs) (tracePost inputs)
 
 /-- Whole-binary **partial-correctness** specification: `ElfRunsTo` with `ProcessPartialRunsTo` in
     place of `ProcessRunsTo`. `elfBytes` parses to a `WellFormed` image `img` unconditionally, and
     for every `inputs` satisfying `pre inputs`, loading succeeds and every reachable state is
-    terminated with `post inputs`, out of memory with `oom inputs`, or `.Running` with a next step.
-    It makes **no termination claim**: it holds vacuously of the outcome for runs that diverge. -/
+    terminated with `post inputs` and `tracePost inputs`, out of memory with `oom inputs`, or
+    `.Running` with a next step. It makes **no termination claim**: it holds vacuously of the
+    outcome for runs that diverge. -/
 def ElfPartialRunsTo (elfBytes : List (BitVec 8))
     (pre : ProcessInputs → Prop)
     (post : ProcessInputs → ProcessOutcome → Prop)
     (oom : ProcessInputs → State → Prop := fun _ _ => False)
-    (prog : Program := Program.pureMem) : Prop :=
+    (prog : Program := Program.pureMem)
+    (tracePost : ProcessInputs → ProcessOutcome → List Effect → Prop := fun _ _ _ => True) : Prop :=
   ∃ img,
     ElfImage.parse elfBytes = .ok img ∧
     ∀ inputs, pre inputs →
       ∃ s0, img.loadState inputs = .ok s0 ∧
-        ProcessPartialRunsTo prog s0 (post inputs) (oom inputs)
+        ProcessPartialRunsTo prog s0 (post inputs) (oom inputs) (tracePost inputs)
 
 /-- Whole-binary functional correctness: `ElfRunsTo` where every run with at least
     `minPhysMem inputs` bytes of initial dynamic physical memory

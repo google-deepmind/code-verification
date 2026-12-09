@@ -37,17 +37,17 @@ attribute [list_solve_len]
   List.length_take List.length_drop List.length_set
   List.length_map List.length_replicate List.length_reverse
   List.length_range List.length_ofFn
-  Carbon.Solvers.len_extract_eq
-  Carbon.Solvers.sliceSeg_length
-  Carbon.Solvers.readSlice_length_uncond
-  Carbon.Solvers.writeSlice_length_uncond
-  Carbon.Pure.leBytes16_length Carbon.Pure.leBytes32_length
-  Carbon.Pure.leBytes64_length Carbon.Pure.leBytes128_length
-  Carbon.Pure.bytesLE_length Carbon.Pure.bytesOfWordLE_length
-  Carbon.Pure.mapPrefix_length
+  AtomSep.Solvers.len_extract_eq
+  AtomSep.Solvers.sliceSeg_length
+  AtomSep.Solvers.readSlice_length_uncond
+  AtomSep.Solvers.writeSlice_length_uncond
+  AtomSep.Pure.leBytes16_length AtomSep.Pure.leBytes32_length
+  AtomSep.Pure.leBytes64_length AtomSep.Pure.leBytes128_length
+  AtomSep.Pure.bytesLE_length AtomSep.Pure.bytesOfWordLE_length
+  AtomSep.Pure.mapPrefix_length
 
 attribute [list_solve_elem]
-  Carbon.Pure.readSlice Carbon.Pure.writeSlice Carbon.Solvers.sliceSeg
+  AtomSep.Pure.readSlice AtomSep.Pure.writeSlice AtomSep.Solvers.sliceSeg
   List.extract_eq_take_drop
   List.getElem_cons List.getElem_append List.getElem_take List.getElem_drop
   List.getElem_set List.getElem_replicate List.getElem_map
@@ -59,7 +59,7 @@ end
 
 public meta section
 
-namespace Carbon.Solvers
+namespace AtomSep.Solvers
 
 open Lean Meta Elab Tactic Term
 
@@ -176,22 +176,22 @@ private structure Seg where
 
 /-- Construct a `Seg.slice base lo len` with simplified `lenExpr`. -/
 private def mkSliceSeg (base lo len : Expr) : TermElabM Seg := do
-  let expr ← mkAppM ``Carbon.Solvers.sliceSeg #[base, lo, len]
+  let expr ← mkAppM ``AtomSep.Solvers.sliceSeg #[base, lo, len]
   let baseLen ← mkListLen base
   let loPlusLen ← mkNatAdd lo len
   if let some hBound ← tryProveNatLe loPlusLen baseLen then
-    let lenEq ← mkAppM ``Carbon.Solvers.sliceSeg_length_of_le #[base, lo, len, hBound]
+    let lenEq ← mkAppM ``AtomSep.Solvers.sliceSeg_length_of_le #[base, lo, len, hBound]
     return { kind := .slice base lo len, expr, lenExpr := len, lenEq }
   else
     let rem ← mkNatSub baseLen lo
     let lenExpr ← mkNatMin len rem
-    let lenEq ← mkAppM ``Carbon.Solvers.sliceSeg_length #[base, lo, len]
+    let lenEq ← mkAppM ``AtomSep.Solvers.sliceSeg_length #[base, lo, len]
     return { kind := .slice base lo len, expr, lenExpr, lenEq }
 
 /-- Construct a `Seg.rep len val`. -/
 private def mkRepSeg (len val : Expr) : MetaM Seg := do
   let expr ← mkAppM ``List.replicate #[len, val]
-  let lenEq ← mkAppM ``Carbon.Solvers.len_replicate_eq #[len, val]
+  let lenEq ← mkAppM ``AtomSep.Solvers.len_replicate_eq #[len, val]
   return { kind := .rep len val, expr, lenExpr := len, lenEq }
 
 /-- Right-associated concatenation `s₀ ++ (s₁ ++ ...)` for an array of segments. -/
@@ -222,7 +222,7 @@ private def computeSegsTotalLen (elemTy : Expr) (u : Level) (segs : Array Seg) :
   let mut prfAcc := segs.back!.lenEq
   for i in [1:segs.size] do
     let s := segs[segs.size - 1 - i]!
-    let lenApp ← mkAppM ``Carbon.Solvers.len_append_eq #[s.expr, exprAcc]
+    let lenApp ← mkAppM ``AtomSep.Solvers.len_append_eq #[s.expr, exprAcc]
     let pStep ← mkAddCongr s.lenEq prfAcc
     prfAcc ← mkEqTransOpt lenApp pStep
     lenAcc ← mkNatAdd s.lenExpr lenAcc
@@ -234,11 +234,11 @@ private partial def proveAppendSegs (elemTy : Expr) (u : Level)
     (s1 s2 : Array Seg) : MetaM (Array Seg × Expr) := do
   if s1.isEmpty then
     let e2 ← evalSegs elemTy u s2
-    let p ← mkAppM ``Carbon.Solvers.nil_append_eq #[e2]
+    let p ← mkAppM ``AtomSep.Solvers.nil_append_eq #[e2]
     return (s2, p)
   if s2.isEmpty then
     let e1 ← evalSegs elemTy u s1
-    let p ← mkAppM ``Carbon.Solvers.append_nil_eq #[e1]
+    let p ← mkAppM ``AtomSep.Solvers.append_nil_eq #[e1]
     return (s1, p)
   if s1.size == 1 then
     let e ← evalSegs elemTy u (s1 ++ s2)
@@ -247,9 +247,9 @@ private partial def proveAppendSegs (elemTy : Expr) (u : Level)
   let tl := s1.extract 1 s1.size
   let eTl ← evalSegs elemTy u tl
   let e2 ← evalSegs elemTy u s2
-  let pAssoc ← mkAppM ``Carbon.Solvers.append_assoc_eq #[hd.expr, eTl, e2]
+  let pAssoc ← mkAppM ``AtomSep.Solvers.append_assoc_eq #[hd.expr, eTl, e2]
   let (tl2, pRec) ← proveAppendSegs elemTy u tl s2
-  let pCongr ← mkAppM ``Carbon.Solvers.append_congr #[← mkEqRefl hd.expr, pRec]
+  let pCongr ← mkAppM ``AtomSep.Solvers.append_congr #[← mkEqRefl hd.expr, pRec]
   return (#[hd] ++ tl2, ← mkEqTransOpt pAssoc pCongr)
 
 /-! ## 3. Segment Coalescing -/
@@ -267,7 +267,7 @@ private def tryMergeAdjacent (s1 s2 : Seg) : TermElabM (Option (Seg × Expr)) :=
     if let some hAdj ← tryProveNatEq lo1PlusN1 lo2 then
       let newLen ← mkNatAdd n1 n2
       let merged ← mkSliceSeg b1 lo1 newLen
-      let prf ← mkAppM ``Carbon.Solvers.sliceSeg_append_adjacent_eq #[b1, lo1, n1, lo2, n2, hAdj]
+      let prf ← mkAppM ``AtomSep.Solvers.sliceSeg_append_adjacent_eq #[b1, lo1, n1, lo2, n2, hAdj]
       return some (merged, prf)
     return none
   | .rep n1 v1, .rep n2 v2 =>
@@ -277,7 +277,7 @@ private def tryMergeAdjacent (s1 s2 : Seg) : TermElabM (Option (Seg × Expr)) :=
     if !sameVal then return none
     let newLen ← mkNatAdd n1 n2
     let merged ← mkRepSeg newLen v1
-    let prf ← mkAppM ``Carbon.Solvers.replicate_append_replicate #[n1, n2, v1]
+    let prf ← mkAppM ``AtomSep.Solvers.replicate_append_replicate #[n1, n2, v1]
     return some (merged, prf)
   | _, _ => return none
 
@@ -285,7 +285,7 @@ private def tryMergeAdjacent (s1 s2 : Seg) : TermElabM (Option (Seg × Expr)) :=
 private def tryProveSegEmpty (s : Seg) : TermElabM (Option Expr) := do
   if let some hZero ← tryProveNatEq s.lenExpr (mkNatLit 0) then
     let hLenZero ← mkEqTransOpt s.lenEq hZero
-    let p ← mkAppM ``Carbon.Solvers.sliceSeg_eq_nil_of_len_zero #[hLenZero]
+    let p ← mkAppM ``AtomSep.Solvers.sliceSeg_eq_nil_of_len_zero #[hLenZero]
     return some p
   return none
 
@@ -304,15 +304,15 @@ private partial def dropEmptySegs (elemTy : Expr) (u : Level) (segs : Array Seg)
   let (tl', pTl) ← dropEmptySegs elemTy u tl
   if let some hHdEmpty ← tryProveSegEmpty hd then
     let eTl' ← evalSegs elemTy u tl'
-    let p1 ← mkAppM ``Carbon.Solvers.append_congr #[hHdEmpty, pTl]
-    let p2 ← mkAppM ``Carbon.Solvers.nil_append_eq #[eTl']
+    let p1 ← mkAppM ``AtomSep.Solvers.append_congr #[hHdEmpty, pTl]
+    let p2 ← mkAppM ``AtomSep.Solvers.nil_append_eq #[eTl']
     return (tl', ← mkEqTransOpt p1 p2)
   else if tl'.isEmpty then
-    let p1 ← mkAppM ``Carbon.Solvers.append_congr #[← mkEqRefl hd.expr, pTl]
-    let p2 ← mkAppM ``Carbon.Solvers.append_nil_eq #[hd.expr]
+    let p1 ← mkAppM ``AtomSep.Solvers.append_congr #[← mkEqRefl hd.expr, pTl]
+    let p2 ← mkAppM ``AtomSep.Solvers.append_nil_eq #[hd.expr]
     return (#[hd], ← mkEqTransOpt p1 p2)
   else
-    let p1 ← mkAppM ``Carbon.Solvers.append_congr #[← mkEqRefl hd.expr, pTl]
+    let p1 ← mkAppM ``AtomSep.Solvers.append_congr #[← mkEqRefl hd.expr, pTl]
     return (#[hd] ++ tl', p1)
 
 /-- Coalesce adjacent compatible segments right-to-left. -/
@@ -324,24 +324,24 @@ private partial def coalesceAdjacent (elemTy : Expr) (u : Level) (segs : Array S
   let tl := segs.extract 1 segs.size
   let (tl', pTl) ← coalesceAdjacent elemTy u tl
   if tl'.isEmpty then
-    let p1 ← mkAppM ``Carbon.Solvers.append_congr #[← mkEqRefl hd.expr, pTl]
-    let p2 ← mkAppM ``Carbon.Solvers.append_nil_eq #[hd.expr]
+    let p1 ← mkAppM ``AtomSep.Solvers.append_congr #[← mkEqRefl hd.expr, pTl]
+    let p2 ← mkAppM ``AtomSep.Solvers.append_nil_eq #[hd.expr]
     return (#[hd], ← mkEqTransOpt p1 p2)
   let next := tl'[0]!
   let rest := tl'.extract 1 tl'.size
   if let some (merged, pMerge) ← tryMergeAdjacent hd next then
-    let p1 ← mkAppM ``Carbon.Solvers.append_congr #[← mkEqRefl hd.expr, pTl]
+    let p1 ← mkAppM ``AtomSep.Solvers.append_congr #[← mkEqRefl hd.expr, pTl]
     if rest.isEmpty then
       return (#[merged], ← mkEqTransOpt p1 pMerge)
     else
       let eRest ← evalSegs elemTy u rest
-      let pAssoc ← mkAppM ``Carbon.Solvers.append_assoc_symm #[hd.expr, next.expr, eRest]
-      let p2 ← mkAppM ``Carbon.Solvers.append_congr #[pMerge, ← mkEqRefl eRest]
+      let pAssoc ← mkAppM ``AtomSep.Solvers.append_assoc_symm #[hd.expr, next.expr, eRest]
+      let p2 ← mkAppM ``AtomSep.Solvers.append_congr #[pMerge, ← mkEqRefl eRest]
       let pCombined ← mkEqTransOpt (← mkEqTransOpt p1 pAssoc) p2
       let (finalSegs, pMore) ← coalesceAdjacent elemTy u (#[merged] ++ rest)
       return (finalSegs, ← mkEqTransOpt pCombined pMore)
   else
-    let p1 ← mkAppM ``Carbon.Solvers.append_congr #[← mkEqRefl hd.expr, pTl]
+    let p1 ← mkAppM ``AtomSep.Solvers.append_congr #[← mkEqRefl hd.expr, pTl]
     return (#[hd] ++ tl', p1)
 
 /-- Full coalescing: drop zero-length segments, then merge adjacent compatible segments. -/
@@ -358,12 +358,12 @@ private partial def takeSegs (elemTy : Expr) (u : Level) (segs : Array Seg) (k :
     TermElabM (Array Seg × Expr) := do
   let eSegs ← evalSegs elemTy u segs
   if segs.isEmpty then
-    let p ← mkAppOptM ``Carbon.Solvers.take_nil_eq #[some elemTy, some k]
+    let p ← mkAppOptM ``AtomSep.Solvers.take_nil_eq #[some elemTy, some k]
     return (#[], p)
   if let some hk0 ← tryProveNatEq k (mkNatLit 0) then
     let fn ← mkUnaryLambda `n (mkConst ``Nat) fun n => mkAppM ``List.take #[n, eSegs]
     let p1 ← mkCongrArg fn hk0
-    let p2 ← mkAppM ``Carbon.Solvers.take_zero_eq #[eSegs]
+    let p2 ← mkAppM ``AtomSep.Solvers.take_zero_eq #[eSegs]
     return (#[], ← mkEqTransOpt p1 p2)
   let (totLen, pTotLen) ← computeSegsTotalLen elemTy u segs
   if let some hLe ← tryProveNatLe totLen k then
@@ -379,25 +379,25 @@ private partial def takeSegs (elemTy : Expr) (u : Level) (segs : Array Seg) (k :
       -- Avoid introducing `min b.length k` when taking from full `sliceSeg b 0 b.length`
       if (lo == mkNatLit 0) && (n == bLen) then
         let s' ← mkSliceSeg b (mkNatLit 0) k
-        let p ← mkAppM ``Carbon.Solvers.sliceSeg_take_full #[b, k]
+        let p ← mkAppM ``AtomSep.Solvers.sliceSeg_take_full #[b, k]
         let (fs, pf) ← coalesceSegs elemTy u #[s']
         return (fs, ← mkEqTransOpt p pf)
       -- Avoid introducing `min (b.length - lo) k` when taking from tail `sliceSeg b lo (b.length - lo)`
       let tailLen ← mkNatSub bLen lo
       if n == tailLen then
         let s' ← mkSliceSeg b lo k
-        let p ← mkAppM ``Carbon.Solvers.sliceSeg_take_tail #[b, lo, k]
+        let p ← mkAppM ``AtomSep.Solvers.sliceSeg_take_tail #[b, lo, k]
         let (fs, pf) ← coalesceSegs elemTy u #[s']
         return (fs, ← mkEqTransOpt p pf)
       -- Simplify `min n k` to `k` if `k ≤ n`
-      let pTake ← mkAppM ``Carbon.Solvers.sliceSeg_take #[b, lo, n, k]
+      let pTake ← mkAppM ``AtomSep.Solvers.sliceSeg_take #[b, lo, n, k]
       let minNK ← mkNatMin n k
       if let some hkn ← tryProveNatLe k n then
         let _ := hkn
         let eff1 ← mkNatMin minNK (← mkNatSub bLen lo)
         let eff2 ← mkNatMin k (← mkNatSub bLen lo)
         if let some hEff ← tryProveNatEq eff1 eff2 then
-          let pSimp ← mkAppM ``Carbon.Solvers.sliceSeg_congr #[b, lo, minNK, lo, k, ← mkEqRefl lo, hEff]
+          let pSimp ← mkAppM ``AtomSep.Solvers.sliceSeg_congr #[b, lo, minNK, lo, k, ← mkEqRefl lo, hEff]
           let s' ← mkSliceSeg b lo k
           let (fs, pf) ← coalesceSegs elemTy u #[s']
           return (fs, ← mkEqTransOpt (← mkEqTransOpt pTake pSimp) pf)
@@ -407,7 +407,7 @@ private partial def takeSegs (elemTy : Expr) (u : Level) (segs : Array Seg) (k :
     | .rep n v =>
       let newLen ← mkNatMin k n
       let s' ← mkRepSeg newLen v
-      let p ← mkAppM ``Carbon.Solvers.replicate_take #[n, k, v]
+      let p ← mkAppM ``AtomSep.Solvers.replicate_take #[n, k, v]
       let (fs, pf) ← coalesceSegs elemTy u #[s']
       return (fs, ← mkEqTransOpt p pf)
   let hd := segs[0]!
@@ -416,26 +416,26 @@ private partial def takeSegs (elemTy : Expr) (u : Level) (segs : Array Seg) (k :
   if let some hLe ← tryProveNatLe k hd.lenExpr then
     let pred ← mkUnaryLambda `n (mkConst ``Nat) fun n => mkNatLe k n
     let hLe' ← mkEqMP (← mkCongrArg pred (← mkEqSymm hd.lenEq)) hLe
-    let p1 ← mkAppM ``Carbon.Solvers.take_append_of_le #[hd.expr, eTl, hLe']
+    let p1 ← mkAppM ``AtomSep.Solvers.take_append_of_le #[hd.expr, eTl, hLe']
     let (res, p2) ← takeSegs elemTy u #[hd] k
     return (res, ← mkEqTransOpt p1 p2)
   if let some hGe ← tryProveNatLe hd.lenExpr k then
     let pred ← mkUnaryLambda `n (mkConst ``Nat) fun n => mkNatLe n k
     let hGe' ← mkEqMP (← mkCongrArg pred (← mkEqSymm hd.lenEq)) hGe
-    let p1 ← mkAppM ``Carbon.Solvers.take_append_of_ge #[hd.expr, eTl, hGe']
+    let p1 ← mkAppM ``AtomSep.Solvers.take_append_of_ge #[hd.expr, eTl, hGe']
     let kRem ← mkNatSub k hd.lenExpr
     let fn ← mkUnaryLambda `n (mkConst ``Nat) fun n => do
       mkAppM ``List.take #[← mkNatSub k n, eTl]
     let pSub ← mkCongrArg fn hd.lenEq
     let (resTl, pTl) ← takeSegs elemTy u tl kRem
     let pTlFull ← mkEqTransOpt pSub pTl
-    let pCongr ← mkAppM ``Carbon.Solvers.append_congr #[← mkEqRefl hd.expr, pTlFull]
+    let pCongr ← mkAppM ``AtomSep.Solvers.append_congr #[← mkEqRefl hd.expr, pTlFull]
     let (appSegs, pApp) ← proveAppendSegs elemTy u #[hd] resTl
     let (coalSegs, pCoal) ← coalesceSegs elemTy u appSegs
     return (coalSegs, ← mkEqTransOpt (← mkEqTransOpt (← mkEqTransOpt p1 pCongr) pApp) pCoal)
   -- Undecidable symbolic split: keep as atomic `sliceSeg eSegs 0 k`
   let s ← mkSliceSeg eSegs (mkNatLit 0) k
-  let p ← mkAppM ``Carbon.Solvers.take_eq_sliceSeg #[eSegs, k]
+  let p ← mkAppM ``AtomSep.Solvers.take_eq_sliceSeg #[eSegs, k]
   return (#[s], p)
 
 /-- Compute `(evalSegs segs).drop k = evalSegs segs'`. -/
@@ -443,12 +443,12 @@ private partial def dropSegs (elemTy : Expr) (u : Level) (segs : Array Seg) (k :
     TermElabM (Array Seg × Expr) := do
   let eSegs ← evalSegs elemTy u segs
   if segs.isEmpty then
-    let p ← mkAppOptM ``Carbon.Solvers.drop_nil_eq #[some elemTy, some k]
+    let p ← mkAppOptM ``AtomSep.Solvers.drop_nil_eq #[some elemTy, some k]
     return (#[], p)
   if let some hk0 ← tryProveNatEq k (mkNatLit 0) then
     let fn ← mkUnaryLambda `n (mkConst ``Nat) fun n => mkAppM ``List.drop #[n, eSegs]
     let p1 ← mkCongrArg fn hk0
-    let p2 ← mkAppM ``Carbon.Solvers.drop_zero_eq #[eSegs]
+    let p2 ← mkAppM ``AtomSep.Solvers.drop_zero_eq #[eSegs]
     return (segs, ← mkEqTransOpt p1 p2)
   let (totLen, pTotLen) ← computeSegsTotalLen elemTy u segs
   if let some hLe ← tryProveNatLe totLen k then
@@ -462,7 +462,7 @@ private partial def dropSegs (elemTy : Expr) (u : Level) (segs : Array Seg) (k :
     | .slice b lo n =>
       let newLo ← mkNatAdd lo k
       let newLen ← mkNatSub n k
-      let pDrop ← mkAppM ``Carbon.Solvers.sliceSeg_drop #[b, lo, n, k]
+      let pDrop ← mkAppM ``AtomSep.Solvers.sliceSeg_drop #[b, lo, n, k]
       -- Simplify `0 + k` to `k` for cleaner offsets
       if lo == mkNatLit 0 then
         let bLen ← mkListLen b
@@ -471,7 +471,7 @@ private partial def dropSegs (elemTy : Expr) (u : Level) (segs : Array Seg) (k :
           let eff1 ← mkNatMin newLen (← mkNatSub bLen newLo)
           let eff2 ← mkNatMin newLen (← mkNatSub bLen k)
           if let some hEff ← tryProveNatEq eff1 eff2 then
-            let pSimp ← mkAppM ``Carbon.Solvers.sliceSeg_congr #[b, newLo, newLen, k, newLen, hLo, hEff]
+            let pSimp ← mkAppM ``AtomSep.Solvers.sliceSeg_congr #[b, newLo, newLen, k, newLen, hLo, hEff]
             let s' ← mkSliceSeg b k newLen
             let (fs, pf) ← coalesceSegs elemTy u #[s']
             return (fs, ← mkEqTransOpt (← mkEqTransOpt pDrop pSimp) pf)
@@ -481,7 +481,7 @@ private partial def dropSegs (elemTy : Expr) (u : Level) (segs : Array Seg) (k :
     | .rep n v =>
       let newLen ← mkNatSub n k
       let s' ← mkRepSeg newLen v
-      let p ← mkAppM ``Carbon.Solvers.replicate_drop #[n, k, v]
+      let p ← mkAppM ``AtomSep.Solvers.replicate_drop #[n, k, v]
       let (fs, pf) ← coalesceSegs elemTy u #[s']
       return (fs, ← mkEqTransOpt p pf)
   let hd := segs[0]!
@@ -490,16 +490,16 @@ private partial def dropSegs (elemTy : Expr) (u : Level) (segs : Array Seg) (k :
   if let some hLe ← tryProveNatLe k hd.lenExpr then
     let pred ← mkUnaryLambda `n (mkConst ``Nat) fun n => mkNatLe k n
     let hLe' ← mkEqMP (← mkCongrArg pred (← mkEqSymm hd.lenEq)) hLe
-    let p1 ← mkAppM ``Carbon.Solvers.drop_append_of_le #[hd.expr, eTl, hLe']
+    let p1 ← mkAppM ``AtomSep.Solvers.drop_append_of_le #[hd.expr, eTl, hLe']
     let (resHd, pHd) ← dropSegs elemTy u #[hd] k
-    let pCongr ← mkAppM ``Carbon.Solvers.append_congr #[pHd, ← mkEqRefl eTl]
+    let pCongr ← mkAppM ``AtomSep.Solvers.append_congr #[pHd, ← mkEqRefl eTl]
     let (appSegs, pApp) ← proveAppendSegs elemTy u resHd tl
     let (coalSegs, pCoal) ← coalesceSegs elemTy u appSegs
     return (coalSegs, ← mkEqTransOpt (← mkEqTransOpt (← mkEqTransOpt p1 pCongr) pApp) pCoal)
   if let some hGe ← tryProveNatLe hd.lenExpr k then
     let pred ← mkUnaryLambda `n (mkConst ``Nat) fun n => mkNatLe n k
     let hGe' ← mkEqMP (← mkCongrArg pred (← mkEqSymm hd.lenEq)) hGe
-    let p1 ← mkAppM ``Carbon.Solvers.drop_append_of_ge #[hd.expr, eTl, hGe']
+    let p1 ← mkAppM ``AtomSep.Solvers.drop_append_of_ge #[hd.expr, eTl, hGe']
     let kRem ← mkNatSub k hd.lenExpr
     let fn ← mkUnaryLambda `n (mkConst ``Nat) fun n => do
       mkAppM ``List.drop #[← mkNatSub k n, eTl]
@@ -509,14 +509,14 @@ private partial def dropSegs (elemTy : Expr) (u : Level) (segs : Array Seg) (k :
   -- Undecidable symbolic split: keep as atomic `sliceSeg eSegs k (eSegs.length - k)`
   let rem ← mkNatSub (← mkListLen eSegs) k
   let s ← mkSliceSeg eSegs k rem
-  let p ← mkAppM ``Carbon.Solvers.drop_eq_sliceSeg #[eSegs, k]
+  let p ← mkAppM ``AtomSep.Solvers.drop_eq_sliceSeg #[eSegs, k]
   return (#[s], p)
 
 /-- Push `List.map f` inward through every segment. -/
 private partial def mapSegs (f : Expr) (dstElemTy : Expr) (dstU : Level)
     (segs : Array Seg) : TermElabM (Array Seg × Expr) := do
   if segs.isEmpty then
-    let p ← mkAppM ``Carbon.Solvers.map_nil_eq #[f]
+    let p ← mkAppM ``AtomSep.Solvers.map_nil_eq #[f]
     return (#[], p)
   if segs.size == 1 then
     let s := segs[0]!
@@ -524,22 +524,22 @@ private partial def mapSegs (f : Expr) (dstElemTy : Expr) (dstU : Level)
     | .slice b lo n =>
       let bMap ← mkAppM ``List.map #[f, b]
       let s' ← mkSliceSeg bMap lo n
-      let p ← mkAppM ``Carbon.Solvers.map_sliceSeg #[f, b, lo, n]
+      let p ← mkAppM ``AtomSep.Solvers.map_sliceSeg #[f, b, lo, n]
       return (#[s'], p)
     | .rep n v =>
       let fv := mkApp f v
       let s' ← mkRepSeg n fv
-      let p ← mkAppM ``Carbon.Solvers.map_replicate #[f, n, v]
+      let p ← mkAppM ``AtomSep.Solvers.map_replicate #[f, n, v]
       return (#[s'], p)
   let hd := segs[0]!
   let tl := segs.extract 1 segs.size
   let srcElemTy := (← inferType hd.expr).appArg!
   let srcU ← getLevel srcElemTy
   let eTl ← evalSegs srcElemTy srcU tl
-  let pApp ← mkAppM ``Carbon.Solvers.map_append_eq #[f, hd.expr, eTl]
+  let pApp ← mkAppM ``AtomSep.Solvers.map_append_eq #[f, hd.expr, eTl]
   let (hd', pHd) ← mapSegs f dstElemTy dstU #[hd]
   let (tl', pTl) ← mapSegs f dstElemTy dstU tl
-  let pCongr ← mkAppM ``Carbon.Solvers.append_congr #[pHd, pTl]
+  let pCongr ← mkAppM ``AtomSep.Solvers.append_congr #[pHd, pTl]
   let (joined, pJoin) ← proveAppendSegs dstElemTy dstU hd' tl'
   let (coal, pCoal) ← coalesceSegs dstElemTy dstU joined
   return (coal, ← mkEqTransOpt (← mkEqTransOpt (← mkEqTransOpt pApp pCongr) pJoin) pCoal)
@@ -567,12 +567,12 @@ private def matchListGetD? (x : Expr) : Option (Expr × Expr × Expr) :=
 private def normalizeSingleton (x : Expr) : TermElabM (Array Seg × Expr) := do
   if let some (base, idx, h) := matchListGetElem? x then
     let s ← mkSliceSeg base idx (mkNatLit 1)
-    let p ← mkAppM ``Carbon.Solvers.getElem_eq_sliceSeg_one #[base, h]
+    let p ← mkAppM ``AtomSep.Solvers.getElem_eq_sliceSeg_one #[base, h]
     return (#[s], p)
   if let some (base, idx, d) := matchListGetD? x then
     if let some h ← tryProveNatLt idx (← mkListLen base) then
       let s ← mkSliceSeg base idx (mkNatLit 1)
-      let p ← mkAppM ``Carbon.Solvers.getD_eq_sliceSeg_one #[base, idx, d, h]
+      let p ← mkAppM ``AtomSep.Solvers.getD_eq_sliceSeg_one #[base, idx, d, h]
       return (#[s], p)
   if let .app f arg := x then
     if !(f.hasLooseBVars) then
@@ -582,7 +582,7 @@ private def normalizeSingleton (x : Expr) : TermElabM (Array Seg × Expr) := do
           if fTy.isArrow then
             let baseMap ← mkAppM ``List.map #[f, base]
             let s ← mkSliceSeg baseMap idx (mkNatLit 1)
-            let p ← mkAppM ``Carbon.Solvers.map_getElem_eq_sliceSeg_one #[f, base, h]
+            let p ← mkAppM ``AtomSep.Solvers.map_getElem_eq_sliceSeg_one #[f, base, h]
             return (#[s], p)
         catch _ => pure ()
       if let some (base, idx, d) := matchListGetD? arg then
@@ -592,11 +592,11 @@ private def normalizeSingleton (x : Expr) : TermElabM (Array Seg × Expr) := do
             if let some h ← tryProveNatLt idx (← mkListLen base) then
               let baseMap ← mkAppM ``List.map #[f, base]
               let s ← mkSliceSeg baseMap idx (mkNatLit 1)
-              let p ← mkAppM ``Carbon.Solvers.map_getD_eq_sliceSeg_one #[f, base, idx, d, h]
+              let p ← mkAppM ``AtomSep.Solvers.map_getD_eq_sliceSeg_one #[f, base, idx, d, h]
               return (#[s], p)
         catch _ => pure ()
   let s ← mkRepSeg (mkNatLit 1) x
-  let p ← mkAppM ``Carbon.Solvers.singleton_eq_replicate #[x]
+  let p ← mkAppM ``AtomSep.Solvers.singleton_eq_replicate #[x]
   return (#[s], p)
 
 /-- Normalize any `List α` expression `e` into a coalesced `Array Seg` with proof `e = evalSegs segs`. -/
@@ -608,10 +608,10 @@ private partial def normalizeList (e : Expr) (elemTy : Expr) (u : Level)
   if e.isAppOfArity ``List.cons 3 then
     let x := e.getAppArgs[1]!
     let xs := e.getAppArgs[2]!
-    let pCons ← mkAppM ``Carbon.Solvers.cons_eq_singleton_append #[x, xs]
+    let pCons ← mkAppM ``AtomSep.Solvers.cons_eq_singleton_append #[x, xs]
     let (sX, pX) ← normalizeSingleton x
     let (sXs, pXs) ← normalizeList xs elemTy u expandLeBytes128
-    let pCongr ← mkAppM ``Carbon.Solvers.append_congr #[pX, pXs]
+    let pCongr ← mkAppM ``AtomSep.Solvers.append_congr #[pX, pXs]
     let (joined, pJoin) ← proveAppendSegs elemTy u sX sXs
     let (coal, pCoal) ← coalesceSegs elemTy u joined
     return (coal, ← mkEqTransOpt (← mkEqTransOpt (← mkEqTransOpt pCons pCongr) pJoin) pCoal)
@@ -620,7 +620,7 @@ private partial def normalizeList (e : Expr) (elemTy : Expr) (u : Level)
     let (a, b) := if e.isAppOf ``HAppend.hAppend then (args[4]!, args[5]!) else (args[1]!, args[2]!)
     let (sA, pA) ← normalizeList a elemTy u expandLeBytes128
     let (sB, pB) ← normalizeList b elemTy u expandLeBytes128
-    let pCongr ← mkAppM ``Carbon.Solvers.append_congr #[pA, pB]
+    let pCongr ← mkAppM ``AtomSep.Solvers.append_congr #[pA, pB]
     let (joined, pJoin) ← proveAppendSegs elemTy u sA sB
     let (coal, pCoal) ← coalesceSegs elemTy u joined
     return (coal, ← mkEqTransOpt (← mkEqTransOpt pCongr pJoin) pCoal)
@@ -644,34 +644,34 @@ private partial def normalizeList (e : Expr) (elemTy : Expr) (u : Level)
     let xs := e.getAppArgs[1]!
     let s := e.getAppArgs[2]!
     let stop := e.getAppArgs[3]!
-    let pExt ← mkAppM ``Carbon.Solvers.extract_eq_sliceSeg #[xs, s, stop]
+    let pExt ← mkAppM ``AtomSep.Solvers.extract_eq_sliceSeg #[xs, s, stop]
     let len ← mkNatSub stop s
     let (sXs, pXs) ← normalizeList xs elemTy u expandLeBytes128
-    let fn ← mkUnaryLambda `l (← inferType xs) fun l => mkAppM ``Carbon.Solvers.sliceSeg #[l, s, len]
+    let fn ← mkUnaryLambda `l (← inferType xs) fun l => mkAppM ``AtomSep.Solvers.sliceSeg #[l, s, len]
     let pCongr ← mkCongrArg fn pXs
     let (dropped, pDrop) ← dropSegs elemTy u sXs s
     let fnTake ← mkUnaryLambda `l (← inferType xs) fun l => mkAppM ``List.take #[len, l]
     let pCongrTake ← mkCongrArg fnTake pDrop
     let (taken, pTake) ← takeSegs elemTy u dropped len
     return (taken, ← mkEqTransOpt (← mkEqTransOpt (← mkEqTransOpt pExt pCongr) pCongrTake) pTake)
-  if e.isAppOfArity ``Carbon.Solvers.sliceSeg 4 || e.isAppOfArity ``Carbon.Pure.readSlice 3 then
+  if e.isAppOfArity ``AtomSep.Solvers.sliceSeg 4 || e.isAppOfArity ``AtomSep.Pure.readSlice 3 then
     let args := e.getAppArgs
     let (xs, lo, len) :=
-      if e.isAppOf ``Carbon.Solvers.sliceSeg then (args[1]!, args[2]!, args[3]!)
+      if e.isAppOf ``AtomSep.Solvers.sliceSeg then (args[1]!, args[2]!, args[3]!)
       else (args[0]!, args[1]!, args[2]!)
     let (sXs, pXs) ← normalizeList xs elemTy u expandLeBytes128
-    let fn ← mkUnaryLambda `l (← inferType xs) fun l => mkAppM ``Carbon.Solvers.sliceSeg #[l, lo, len]
+    let fn ← mkUnaryLambda `l (← inferType xs) fun l => mkAppM ``AtomSep.Solvers.sliceSeg #[l, lo, len]
     let pCongr ← mkCongrArg fn pXs
     let (dropped, pDrop) ← dropSegs elemTy u sXs lo
     let fnTake ← mkUnaryLambda `l (← inferType xs) fun l => mkAppM ``List.take #[len, l]
     let pCongrTake ← mkCongrArg fnTake pDrop
     let (taken, pTake) ← takeSegs elemTy u dropped len
     return (taken, ← mkEqTransOpt (← mkEqTransOpt pCongr pCongrTake) pTake)
-  if e.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+  if e.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
     let bs := e.getAppArgs[0]!
     let off := e.getAppArgs[1]!
     let patch := e.getAppArgs[2]!
-    let pWs ← mkAppM ``Carbon.Solvers.writeSlice_eq_append #[bs, off, patch]
+    let pWs ← mkAppM ``AtomSep.Solvers.writeSlice_eq_append #[bs, off, patch]
     let rhs := (← inferType pWs).appArg!
     let (res, pNorm) ← normalizeList rhs elemTy u expandLeBytes128
     return (res, ← mkEqTransOpt pWs pNorm)
@@ -681,12 +681,12 @@ private partial def normalizeList (e : Expr) (elemTy : Expr) (u : Level)
     let val := e.getAppArgs[3]!
     let xsLen ← mkListLen xs
     if let some hLt ← tryProveNatLt idx xsLen then
-      let pSet ← mkAppM ``Carbon.Solvers.set_eq_slices_of_lt #[xs, val, hLt]
+      let pSet ← mkAppM ``AtomSep.Solvers.set_eq_slices_of_lt #[xs, val, hLt]
       let rhs := (← inferType pSet).appArg!
       let (res, pNorm) ← normalizeList rhs elemTy u expandLeBytes128
       return (res, ← mkEqTransOpt pSet pNorm)
     if let some hGe ← tryProveNatLe xsLen idx then
-      let pSet ← mkAppM ``Carbon.Solvers.set_eq_self_of_ge #[xs, val, hGe]
+      let pSet ← mkAppM ``AtomSep.Solvers.set_eq_self_of_ge #[xs, val, hGe]
       let (res, pNorm) ← normalizeList xs elemTy u expandLeBytes128
       return (res, ← mkEqTransOpt pSet pNorm)
   if e.isAppOfArity ``List.replicate 3 then
@@ -710,7 +710,7 @@ private partial def normalizeList (e : Expr) (elemTy : Expr) (u : Level)
     if w.isAppOfArity ``Arm64.word16OfBytesLE 2 then
       let xs := w.getAppArgs[0]!; let off := w.getAppArgs[1]!
       if let some h ← tryProveNatLe (← mkNatAdd off (mkNatLit 2)) (← mkListLen xs) then
-        let p ← mkAppM ``Carbon.Solvers.leBytes16_word16OfBytesLE_seg #[h]
+        let p ← mkAppM ``AtomSep.Solvers.leBytes16_word16OfBytesLE_seg #[h]
         let (res, pNorm) ← normalizeList (← inferType p).appArg! elemTy u expandLeBytes128
         return (res, ← mkEqTransOpt p pNorm)
   if e.isAppOfArity ``Arm64.leBytes32 1 then
@@ -718,7 +718,7 @@ private partial def normalizeList (e : Expr) (elemTy : Expr) (u : Level)
     if w.isAppOfArity ``Arm64.word32OfBytesLE 2 then
       let xs := w.getAppArgs[0]!; let off := w.getAppArgs[1]!
       if let some h ← tryProveNatLe (← mkNatAdd off (mkNatLit 4)) (← mkListLen xs) then
-        let p ← mkAppM ``Carbon.Solvers.leBytes32_word32OfBytesLE_seg #[h]
+        let p ← mkAppM ``AtomSep.Solvers.leBytes32_word32OfBytesLE_seg #[h]
         let (res, pNorm) ← normalizeList (← inferType p).appArg! elemTy u expandLeBytes128
         return (res, ← mkEqTransOpt p pNorm)
   if e.isAppOfArity ``Arm64.Obj.bytesOfWordLE 1 then
@@ -726,7 +726,7 @@ private partial def normalizeList (e : Expr) (elemTy : Expr) (u : Level)
     if w.isAppOfArity ``Arm64.Obj.wordOfBytesLE 2 then
       let xs := w.getAppArgs[0]!; let off := w.getAppArgs[1]!
       if let some h ← tryProveNatLe (← mkNatAdd off (mkNatLit 4)) (← mkListLen xs) then
-        let p ← mkAppM ``Carbon.Solvers.bytesOfWordLE_wordOfBytesLE_seg #[h]
+        let p ← mkAppM ``AtomSep.Solvers.bytesOfWordLE_wordOfBytesLE_seg #[h]
         let (res, pNorm) ← normalizeList (← inferType p).appArg! elemTy u expandLeBytes128
         return (res, ← mkEqTransOpt p pNorm)
   if e.isAppOfArity ``Arm64.leBytes64 1 then
@@ -734,7 +734,7 @@ private partial def normalizeList (e : Expr) (elemTy : Expr) (u : Level)
     if w.isAppOfArity ``Arm64.word64OfBytesLE 2 then
       let xs := w.getAppArgs[0]!; let off := w.getAppArgs[1]!
       if let some h ← tryProveNatLe (← mkNatAdd off (mkNatLit 8)) (← mkListLen xs) then
-        let p ← mkAppM ``Carbon.Solvers.leBytes64_word64OfBytesLE_seg #[h]
+        let p ← mkAppM ``AtomSep.Solvers.leBytes64_word64OfBytesLE_seg #[h]
         let (res, pNorm) ← normalizeList (← inferType p).appArg! elemTy u expandLeBytes128
         return (res, ← mkEqTransOpt p pNorm)
   if e.isAppOfArity ``Arm64.leBytes128 1 then
@@ -742,23 +742,23 @@ private partial def normalizeList (e : Expr) (elemTy : Expr) (u : Level)
     if w.isAppOfArity ``Arm64.word128OfBytesLE 2 then
       let xs := w.getAppArgs[0]!; let off := w.getAppArgs[1]!
       if let some h ← tryProveNatLe (← mkNatAdd off (mkNatLit 16)) (← mkListLen xs) then
-        let p ← mkAppM ``Carbon.Solvers.leBytes128_word128OfBytesLE_seg #[h]
+        let p ← mkAppM ``AtomSep.Solvers.leBytes128_word128OfBytesLE_seg #[h]
         let (res, pNorm) ← normalizeList (← inferType p).appArg! elemTy u expandLeBytes128
         return (res, ← mkEqTransOpt p pNorm)
     if w.isAppOfArity ``HAppend.hAppend 6 then
       let hi := w.getAppArgs[4]!; let lo := w.getAppArgs[5]!
       try
-        let p ← mkAppM ``Carbon.Pure.leBytes128_append #[hi, lo]
+        let p ← mkAppM ``AtomSep.Pure.leBytes128_append #[hi, lo]
         let (res, pNorm) ← normalizeList (← inferType p).appArg! elemTy u expandLeBytes128
         return (res, ← mkEqTransOpt p pNorm)
       catch _ => pure ()
     if expandLeBytes128 then
-      let p ← mkAppM ``Carbon.Pure.leBytes128_eq_append_leBytes64 #[w]
+      let p ← mkAppM ``AtomSep.Pure.leBytes128_eq_append_leBytes64 #[w]
       let (res, pNorm) ← normalizeList (← inferType p).appArg! elemTy u false
       return (res, ← mkEqTransOpt p pNorm)
   -- Default: atomic base list `e = sliceSeg e 0 e.length`
   let s ← mkSliceSeg e (mkNatLit 0) (← mkListLen e)
-  let pSelf ← mkAppM ``Carbon.Solvers.sliceSeg_self #[e]
+  let pSelf ← mkAppM ``AtomSep.Solvers.sliceSeg_self #[e]
   let (coal, pCoal) ← coalesceSegs elemTy u #[s]
   return (coal, ← mkEqTransOpt pSelf pCoal)
 
@@ -779,7 +779,7 @@ private partial def matchSingleSeg (sL sR : Seg) : TermElabM (Option Expr) := do
     let eff1 ← mkNatMin n1 (← mkNatSub bLen lo1)
     let eff2 ← mkNatMin n2 (← mkNatSub bLen lo2)
     let some hN ← tryProveNatEq eff1 eff2 | return none
-    let p ← mkAppM ``Carbon.Solvers.sliceSeg_congr #[b1, lo1, n1, lo2, n2, hLo, hN]
+    let p ← mkAppM ``AtomSep.Solvers.sliceSeg_congr #[b1, lo1, n1, lo2, n2, hLo, hN]
     return some p
   | .rep n1 v1, .rep n2 v2 =>
     let some hN ← tryProveNatEq n1 n2 | return none
@@ -789,7 +789,7 @@ private partial def matchSingleSeg (sL sR : Seg) : TermElabM (Option Expr) := do
         pure (some (← mkExpectedTypeHint (← mkEqRefl v1) (← mkEq v1 v2)))
       else tryProveNatProp (← mkEq v1 v2)
     let some hV := hV? | return none
-    let p ← mkAppM ``Carbon.Solvers.replicate_congr #[hN, hV]
+    let p ← mkAppM ``AtomSep.Solvers.replicate_congr #[hN, hV]
     return some p
   | .slice b lo n, .rep m v =>
     if let some hm1 ← tryProveNatEq m (mkNatLit 1) then
@@ -798,12 +798,12 @@ private partial def matchSingleSeg (sL sR : Seg) : TermElabM (Option Expr) := do
         let eff ← mkNatMin n (← mkNatSub bLen lo)
         let effOne ← mkNatMin (mkNatLit 1) (← mkNatSub bLen lo)
         if let some hn1 ← tryProveNatEq eff effOne then
-          let pS1 ← mkAppM ``Carbon.Solvers.sliceSeg_congr #[b, lo, n, lo, mkNatLit 1, ← mkEqRefl lo, hn1]
-          let pElem ← mkAppM ``Carbon.Solvers.sliceSeg_one_eq_getElem #[b, hLt]
+          let pS1 ← mkAppM ``AtomSep.Solvers.sliceSeg_congr #[b, lo, n, lo, mkNatLit 1, ← mkEqRefl lo, hn1]
+          let pElem ← mkAppM ``AtomSep.Solvers.sliceSeg_one_eq_getElem #[b, hLt]
           let bElem ← mkAppM ``GetElem.getElem #[b, lo, hLt]
           if let some hV ← tryProveNatProp (← mkEq bElem v) then
-            let pSing ← mkAppM ``Carbon.Solvers.singleton_eq_replicate #[bElem]
-            let pRep ← mkAppM ``Carbon.Solvers.replicate_congr #[← mkEqSymm hm1, hV]
+            let pSing ← mkAppM ``AtomSep.Solvers.singleton_eq_replicate #[bElem]
+            let pRep ← mkAppM ``AtomSep.Solvers.replicate_congr #[← mkEqSymm hm1, hV]
             return some (← mkEqTransOpt (← mkEqTransOpt (← mkEqTransOpt pS1 pElem) pSing) pRep)
     return none
   | .rep _ _, .slice _ _ _ =>
@@ -818,14 +818,14 @@ private def splitSegAt (s : Seg) (k : Expr) : TermElabM (Option (Seg × Seg × E
     if let some hk ← tryProveNatLe k n then
       let s1 ← mkSliceSeg b lo k
       let s2 ← mkSliceSeg b (← mkNatAdd lo k) (← mkNatSub n k)
-      let p ← mkAppM ``Carbon.Solvers.sliceSeg_split #[b, lo, n, k, hk]
+      let p ← mkAppM ``AtomSep.Solvers.sliceSeg_split #[b, lo, n, k, hk]
       return some (s1, s2, p)
     return none
   | .rep n v =>
     if let some hk ← tryProveNatLe k n then
       let s1 ← mkRepSeg k v
       let s2 ← mkRepSeg (← mkNatSub n k) v
-      let p ← mkAppM ``Carbon.Solvers.replicate_split #[n, k, v, hk]
+      let p ← mkAppM ``AtomSep.Solvers.replicate_split #[n, k, v, hk]
       return some (s1, s2, p)
     return none
 
@@ -846,20 +846,20 @@ private partial def matchSegs (elemTy : Expr) (u : Level)
       if tlL.isEmpty && tlR.isEmpty then
         return some pHd
       else if !tlL.isEmpty && !tlR.isEmpty then
-        return some (← mkAppM ``Carbon.Solvers.append_congr #[pHd, pTl])
+        return some (← mkAppM ``AtomSep.Solvers.append_congr #[pHd, pTl])
   if let some _ ← tryProveNatLe hdL.lenExpr hdR.lenExpr then
     if !tlL.isEmpty then
       if let some (r1, r2, pSplit) ← splitSegAt hdR hdL.lenExpr then
         if let some pHd ← matchSingleSeg hdL r1 then
           let newR := #[r2] ++ tlR
           if let some pTail ← matchSegs elemTy u tlL newR (fuel - 1) then
-            let p1 ← mkAppM ``Carbon.Solvers.append_congr #[pHd, pTail]
+            let p1 ← mkAppM ``AtomSep.Solvers.append_congr #[pHd, pTail]
             if tlR.isEmpty then
               return some (← mkEqTransOpt p1 (← mkEqSymm pSplit))
             else
               let eTlR ← evalSegs elemTy u tlR
-              let pAssoc ← mkAppM ``Carbon.Solvers.append_assoc_symm #[r1.expr, r2.expr, eTlR]
-              let pBack ← mkAppM ``Carbon.Solvers.append_congr #[← mkEqSymm pSplit, ← mkEqRefl eTlR]
+              let pAssoc ← mkAppM ``AtomSep.Solvers.append_assoc_symm #[r1.expr, r2.expr, eTlR]
+              let pBack ← mkAppM ``AtomSep.Solvers.append_congr #[← mkEqSymm pSplit, ← mkEqRefl eTlR]
               return some (← mkEqTransOpt (← mkEqTransOpt p1 pAssoc) pBack)
   if let some _ ← tryProveNatLe hdR.lenExpr hdL.lenExpr then
     if !tlR.isEmpty then
@@ -868,13 +868,13 @@ private partial def matchSegs (elemTy : Expr) (u : Level)
           let newL := #[l2] ++ tlL
           if let some pTail ← matchSegs elemTy u newL tlR (fuel - 1) then
             if tlL.isEmpty then
-              let p1 ← mkAppM ``Carbon.Solvers.append_congr #[pHd, pTail]
+              let p1 ← mkAppM ``AtomSep.Solvers.append_congr #[pHd, pTail]
               return some (← mkEqTransOpt pSplit p1)
             else
               let eTlL ← evalSegs elemTy u tlL
-              let pFwd ← mkAppM ``Carbon.Solvers.append_congr #[pSplit, ← mkEqRefl eTlL]
-              let pAssoc ← mkAppM ``Carbon.Solvers.append_assoc_eq #[l1.expr, l2.expr, eTlL]
-              let pMatch ← mkAppM ``Carbon.Solvers.append_congr #[pHd, pTail]
+              let pFwd ← mkAppM ``AtomSep.Solvers.append_congr #[pSplit, ← mkEqRefl eTlL]
+              let pAssoc ← mkAppM ``AtomSep.Solvers.append_assoc_eq #[l1.expr, l2.expr, eTlL]
+              let pMatch ← mkAppM ``AtomSep.Solvers.append_congr #[pHd, pTail]
               return some (← mkEqTransOpt (← mkEqTransOpt pFwd pAssoc) pMatch)
   return none
 
@@ -900,27 +900,27 @@ private partial def reduceGetElem?OnSegs (segs : Array Seg) (idx : Expr) (elemTy
     TermElabM (Option (Expr × Expr)) := do
   if segs.isEmpty then
     let noneE := mkApp (mkConst ``Option.none [u]) elemTy
-    let p ← mkAppOptM ``Carbon.Solvers.getElem?_nil_eq #[some elemTy, some idx]
+    let p ← mkAppOptM ``AtomSep.Solvers.getElem?_nil_eq #[some elemTy, some idx]
     return some (noneE, p)
   if segs.size == 1 then
     let s := segs[0]!
     match s.kind with
     | .slice b lo n =>
       if let some hLt ← tryProveNatLt idx n then
-        let p ← mkAppM ``Carbon.Solvers.sliceSeg_getElem?_of_lt #[b, lo, n, idx, hLt]
+        let p ← mkAppM ``AtomSep.Solvers.sliceSeg_getElem?_of_lt #[b, lo, n, idx, hLt]
         return some ((← inferType p).appArg!, p)
       if let some hGe ← tryProveNatLe n idx then
-        let p ← mkAppM ``Carbon.Solvers.sliceSeg_getElem?_of_ge #[b, lo, n, idx, hGe]
+        let p ← mkAppM ``AtomSep.Solvers.sliceSeg_getElem?_of_ge #[b, lo, n, idx, hGe]
         return some ((← inferType p).appArg!, p)
       return none
     | .rep n v =>
       if let some hLt ← tryProveNatLt idx n then
         let rhs ← mkAppM ``Option.some #[v]
-        let p ← mkAppM ``Carbon.Solvers.getElem?_replicate_of_lt #[n, v, idx, hLt]
+        let p ← mkAppM ``AtomSep.Solvers.getElem?_replicate_of_lt #[n, v, idx, hLt]
         return some (rhs, p)
       if let some hGe ← tryProveNatLe n idx then
         let noneE := mkApp (mkConst ``Option.none [u]) elemTy
-        let p ← mkAppM ``Carbon.Solvers.getElem?_replicate_of_ge #[n, v, idx, hGe]
+        let p ← mkAppM ``AtomSep.Solvers.getElem?_replicate_of_ge #[n, v, idx, hGe]
         return some (noneE, p)
       return none
   let hd := segs[0]!
@@ -929,14 +929,14 @@ private partial def reduceGetElem?OnSegs (segs : Array Seg) (idx : Expr) (elemTy
   if let some hLt ← tryProveNatLt idx hd.lenExpr then
     let pred ← mkUnaryLambda `n (mkConst ``Nat) fun n => mkNatLt idx n
     let hLt' ← mkEqMP (← mkCongrArg pred (← mkEqSymm hd.lenEq)) hLt
-    let p1 ← mkAppM ``Carbon.Solvers.getElem?_append_left_eq #[hd.expr, eTl, idx, hLt']
+    let p1 ← mkAppM ``AtomSep.Solvers.getElem?_append_left_eq #[hd.expr, eTl, idx, hLt']
     if let some (res, p2) ← reduceGetElem?OnSegs #[hd] idx elemTy u then
       return some (res, ← mkEqTransOpt p1 p2)
     return some ((← inferType p1).appArg!, p1)
   if let some hGe ← tryProveNatLe hd.lenExpr idx then
     let pred ← mkUnaryLambda `n (mkConst ``Nat) fun n => mkNatLe n idx
     let hGe' ← mkEqMP (← mkCongrArg pred (← mkEqSymm hd.lenEq)) hGe
-    let p1 ← mkAppM ``Carbon.Solvers.getElem?_append_right_eq #[hd.expr, eTl, idx, hGe']
+    let p1 ← mkAppM ``AtomSep.Solvers.getElem?_append_right_eq #[hd.expr, eTl, idx, hGe']
     let idx' ← mkNatSub idx hd.lenExpr
     let fn ← mkUnaryLambda `n (mkConst ``Nat) fun n => do
       mkAppM ``GetElem?.getElem? #[eTl, ← mkNatSub idx n]
@@ -951,25 +951,25 @@ private partial def reduceGetElem?OnSegs (segs : Array Seg) (idx : Expr) (elemTy
 private partial def reduceGetDOnSegs (segs : Array Seg) (idx d : Expr) (elemTy : Expr) (u : Level) :
     TermElabM (Option (Expr × Expr)) := do
   if segs.isEmpty then
-    let p ← mkAppM ``Carbon.Solvers.getD_nil_eq #[idx, d]
+    let p ← mkAppM ``AtomSep.Solvers.getD_nil_eq #[idx, d]
     return some (d, p)
   if segs.size == 1 then
     let s := segs[0]!
     match s.kind with
     | .slice b lo n =>
       if let some hLt ← tryProveNatLt idx n then
-        let p ← mkAppM ``Carbon.Solvers.sliceSeg_getD_of_lt #[b, lo, n, idx, d, hLt]
+        let p ← mkAppM ``AtomSep.Solvers.sliceSeg_getD_of_lt #[b, lo, n, idx, d, hLt]
         return some ((← inferType p).appArg!, p)
       if let some hGe ← tryProveNatLe n idx then
-        let p ← mkAppM ``Carbon.Solvers.sliceSeg_getD_of_ge #[b, lo, n, idx, d, hGe]
+        let p ← mkAppM ``AtomSep.Solvers.sliceSeg_getD_of_ge #[b, lo, n, idx, d, hGe]
         return some ((← inferType p).appArg!, p)
       return none
     | .rep n v =>
       if let some hLt ← tryProveNatLt idx n then
-        let p ← mkAppM ``Carbon.Solvers.getD_replicate_of_lt #[n, v, d, idx, hLt]
+        let p ← mkAppM ``AtomSep.Solvers.getD_replicate_of_lt #[n, v, d, idx, hLt]
         return some (v, p)
       if let some hGe ← tryProveNatLe n idx then
-        let p ← mkAppM ``Carbon.Solvers.getD_replicate_of_ge #[n, v, d, idx, hGe]
+        let p ← mkAppM ``AtomSep.Solvers.getD_replicate_of_ge #[n, v, d, idx, hGe]
         return some (d, p)
       return none
   let hd := segs[0]!
@@ -978,14 +978,14 @@ private partial def reduceGetDOnSegs (segs : Array Seg) (idx d : Expr) (elemTy :
   if let some hLt ← tryProveNatLt idx hd.lenExpr then
     let pred ← mkUnaryLambda `n (mkConst ``Nat) fun n => mkNatLt idx n
     let hLt' ← mkEqMP (← mkCongrArg pred (← mkEqSymm hd.lenEq)) hLt
-    let p1 ← mkAppM ``Carbon.Solvers.getD_append_left_eq #[hd.expr, eTl, idx, d, hLt']
+    let p1 ← mkAppM ``AtomSep.Solvers.getD_append_left_eq #[hd.expr, eTl, idx, d, hLt']
     if let some (res, p2) ← reduceGetDOnSegs #[hd] idx d elemTy u then
       return some (res, ← mkEqTransOpt p1 p2)
     return some ((← inferType p1).appArg!, p1)
   if let some hGe ← tryProveNatLe hd.lenExpr idx then
     let pred ← mkUnaryLambda `n (mkConst ``Nat) fun n => mkNatLe n idx
     let hGe' ← mkEqMP (← mkCongrArg pred (← mkEqSymm hd.lenEq)) hGe
-    let p1 ← mkAppM ``Carbon.Solvers.getD_append_right_eq #[hd.expr, eTl, idx, d, hGe']
+    let p1 ← mkAppM ``AtomSep.Solvers.getD_append_right_eq #[hd.expr, eTl, idx, d, hGe']
     let idx' ← mkNatSub idx hd.lenExpr
     let fn ← mkUnaryLambda `n (mkConst ``Nat) fun n => do
       mkAppM ``List.getD #[eTl, ← mkNatSub idx n, d]
@@ -1063,7 +1063,7 @@ private partial def solveElemGoal (depth : Nat) : TacticM Unit := do
           let hName ← mkFreshUserName `hsplit
           let g ← getMainGoal
           let decInst ← synthInstance (← mkAppM ``Decidable #[c])
-          let splitPrf ← mkAppOptM ``Carbon.Solvers.split_decidable #[some c, some tgt, some decInst]
+          let splitPrf ← mkAppOptM ``AtomSep.Solvers.split_decidable #[some c, some tgt, some decInst]
           let [gPos, gNeg] ← g.apply splitPrf | throwError "list_solve: unexpected split"
           let (fPos, gPos') ← gPos.intro hName
           let (fNeg, gNeg') ← gNeg.intro hName
@@ -1082,8 +1082,8 @@ private partial def solveElemGoal (depth : Nat) : TacticM Unit := do
       | rfl
       | assumption
       | omega
-      | (apply Carbon.Solvers.getElem_idx_congr; omega)
-      | (congr 1; first | rfl | omega | (apply Carbon.Solvers.getElem_idx_congr; omega))))
+      | (apply AtomSep.Solvers.getElem_idx_congr; omega)
+      | (congr 1; first | rfl | omega | (apply AtomSep.Solvers.getElem_idx_congr; omega))))
 
 /-- Core `list_solve` tactic (scoped to the main goal via `focus`). -/
 def listSolveCore : TacticM Unit := focus do
@@ -1098,11 +1098,11 @@ def listSolveCore : TacticM Unit := focus do
         let u ← getLevel elemTy
         if rhs.isAppOf ``List.nil then
           if let some hZero ← tryProveNatEq (← mkListLen lhs) (mkNatLit 0) then
-            g.assign (← mkAppM ``Carbon.Solvers.sliceSeg_eq_nil_of_len_zero #[hZero])
+            g.assign (← mkAppM ``AtomSep.Solvers.sliceSeg_eq_nil_of_len_zero #[hZero])
             return
         if lhs.isAppOf ``List.nil then
           if let some hZero ← tryProveNatEq (← mkListLen rhs) (mkNatLit 0) then
-            g.assign (← mkEqSymm (← mkAppM ``Carbon.Solvers.sliceSeg_eq_nil_of_len_zero #[hZero]))
+            g.assign (← mkEqSymm (← mkAppM ``AtomSep.Solvers.sliceSeg_eq_nil_of_len_zero #[hZero]))
             return
         if let some prf ← solveListEqBySegments lhs rhs elemTy u then
           g.assign prf
@@ -1177,11 +1177,11 @@ def listSolveCore : TacticM Unit := focus do
       if ty.isAppOf ``List then
         if rhs.isAppOf ``List.nil then
           if let some hPos ← tryProveNatLt (mkNatLit 0) (← mkListLen lhs) then
-            g.assign (← mkAppM ``Carbon.Solvers.list_ne_nil_of_len_pos #[hPos])
+            g.assign (← mkAppM ``AtomSep.Solvers.list_ne_nil_of_len_pos #[hPos])
             return
         if lhs.isAppOf ``List.nil then
           if let some hPos ← tryProveNatLt (mkNatLit 0) (← mkListLen rhs) then
-            let hNe ← mkAppM ``Carbon.Solvers.list_ne_nil_of_len_pos #[hPos]
+            let hNe ← mkAppM ``AtomSep.Solvers.list_ne_nil_of_len_pos #[hPos]
             g.assign (← mkAppM ``Ne.symm #[hNe])
             return
     -- 4. Length / `Nat` arithmetic goals involving `List.length`
@@ -1227,4 +1227,4 @@ elab_rules : tactic
 /-- Normalize `List` expressions to coalesced `sliceSeg`/`replicate` form or simplify `List.length`. -/
 elab "list_norm" : tactic => listNormCore
 
-end Carbon.Solvers
+end AtomSep.Solvers

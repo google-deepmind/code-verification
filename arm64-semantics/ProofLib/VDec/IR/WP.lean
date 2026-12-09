@@ -12,18 +12,19 @@ module
 public import ProofLib.Logic.World
 public import ProofLib.Pure.Slice
 public import ProofLib.VDec.IR.Syntax
+public import ProofLib.VDec.IR.WPGeneric
 import ProofLib.Sep.Tactics
 import ProofLib.Sep.Focus
 
 /-!
-# Shallow-over-Deep `LowIR` Weakest Precondition into `Carbon.SepProp` (`VDec.IR.WP`)
+# Shallow-over-Deep `LowIR` Weakest Precondition into `AtomSep.SepProp` (`VDec.IR.WP`)
 
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
 - **Design**:
-  - `wpOps`, `wpTerm`, and `wpBlock` interpret deep `LowIR` syntax directly into `Carbon.SepProp`
+  - `wpOps`, `wpTerm`, and `wpBlock` interpret deep `LowIR` syntax directly into `AtomSep.SepProp`
     with zero secondary heap model and zero `env.get`/`Env.set` simplification overhead.
   - `IRReaches` is defined inductively (least fixpoint), so total-correctness transfer to
-    `Carbon.Reaches` is direct structural induction with zero fuel or stuttering arguments.
+    `AtomSep.Reaches` is direct structural induction with zero fuel or stuttering arguments.
 -/
 
 public section
@@ -32,18 +33,24 @@ set_option autoImplicit false
 
 namespace VDec.IR
 
-open Arm64 Arm64.Process Carbon
+open Arm64 Arm64.Process AtomSep
 
-/-- Function contract at the `LowIR` level: pure argument/return `Val` lists + `Carbon.SepProp` heap. -/
+/-- Function contract at the `LowIR` level: pure argument/return `Val` lists + `AtomSep.SepProp` heap. -/
 structure IRCallSpec where
   pre : List Val → SepProp
   post : List Val → List Val → SepProp
+  isSret : Bool := false
+  vargCount : Nat := 0
+  vretCount : Nat := 0
 
 /-- Environment mapping interned `SymId`s and indirect target addresses to callable `IRCallSpec`s. -/
 structure CalleeEnv where
   symAddr : SymId → BitVec 64
   hasCall : SymId → IRCallSpec → Prop
   hasCallAddr : BitVec 64 → IRCallSpec → Prop := fun _ _ => False
+  hasTailCall : SymId → IRCallSpec → Prop := hasCall
+  hasCall_to_tail : ∀ sym spec, hasCall sym spec → hasTailCall sym spec := by
+    exact fun _ _ h => h
 
 /-- Single-operation step relation for `LowIR` weakest preconditions. -/
 @[expose, reducible] def wpOpStep (callees : CalleeEnv) (allocaBase : AllocaId → BitVec 64) :
@@ -179,23 +186,43 @@ structure CalleeEnv where
         (P ⊢ ptsTo addr .full oldBs ∗ exclFuel fuel ∗ R) ∧
         k (.i32 0#32 :: env) (ptsTo addr .full bsNew ∗ exclFuel fuel ∗ R) ∧
         (0 < fuel → k (.i32 1#32 :: env) (ptsTo addr .full oldBs ∗ exclFuel (fuel - 1) ∗ R))
-  | .call sym argIdxs retCount, env, P, k =>
+  | .call sym argIdxs retCount vretCount, env, P, k =>
       let argVals := envGetList env argIdxs
-      ∃ (spec : IRCallSpec) (R : SepProp),
-        callees.hasCall sym spec ∧
-        (P ⊢ spec.pre argVals ∗ R) ∧
-        (∀ retVals : List Val, retVals.length = retCount →
-          (∀ v ∈ retVals, ∃ x : BitVec 64, v = .i64 x) →
-          k (retVals.reverse ++ env) (spec.post argVals retVals ∗ R))
-  | .callIndirect targetIdx argIdxs retCount, env, P, k =>
+      match vretCount with
+      | 0 =>
+          ∃ (spec : IRCallSpec) (R : SepProp),
+            callees.hasCall sym spec ∧
+            (P ⊢ spec.pre argVals ∗ R) ∧
+            (∀ retVals : List Val, retVals.length = retCount →
+              (∀ v ∈ retVals, ∃ x : BitVec 64, v = .i64 x) →
+              k (retVals.reverse ++ env) (spec.post argVals retVals ∗ R))
+      | _ + 1 =>
+          ∃ (spec : IRCallSpec) (R : SepProp),
+            callees.hasCall sym spec ∧
+            (P ⊢ spec.pre argVals ∗ R) ∧
+            (∀ retVals : List Val, retValsValid retCount vretCount retVals →
+              k (retVals.reverse ++ env) (spec.post argVals retVals ∗ R))
+  | .callIndirect targetIdx argIdxs retCount isSret vargCount vretCount, env, P, k =>
       let target := (envGet env targetIdx).as64
       let argVals := envGetList env argIdxs
-      ∃ (spec : IRCallSpec) (R : SepProp),
-        callees.hasCallAddr target spec ∧
-        (P ⊢ spec.pre argVals ∗ R) ∧
-        (∀ retVals : List Val, retVals.length = retCount →
-          (∀ v ∈ retVals, ∃ x : BitVec 64, v = .i64 x) →
-          k (retVals.reverse ++ env) (spec.post argVals retVals ∗ R))
+      match vargCount, vretCount with
+      | 0, 0 =>
+          ∃ (spec : IRCallSpec) (R : SepProp),
+            callees.hasCallAddr target spec ∧
+            spec.isSret = isSret ∧
+            (P ⊢ spec.pre argVals ∗ R) ∧
+            (∀ retVals : List Val, retVals.length = retCount →
+              (∀ v ∈ retVals, ∃ x : BitVec 64, v = .i64 x) →
+              k (retVals.reverse ++ env) (spec.post argVals retVals ∗ R))
+      | _, _ =>
+          ∃ (spec : IRCallSpec) (R : SepProp),
+            callees.hasCallAddr target spec ∧
+            spec.isSret = isSret ∧
+            spec.vargCount = vargCount ∧
+            spec.vretCount = vretCount ∧
+            (P ⊢ spec.pre argVals ∗ R) ∧
+            (∀ retVals : List Val, retValsValid retCount vretCount retVals →
+              k (retVals.reverse ++ env) (spec.post argVals retVals ∗ R))
 
 /-- Weakest precondition for a straight-line sequence of `LowIR` operations, with mid-block
     consequence, basic update, pure-left, existential-left, and uninitialized-memory
@@ -266,12 +293,12 @@ theorem wpOps_step {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
       match allocas with
       | [] =>
           ∃ (spec : IRCallSpec) (R : SepProp),
-            callees.hasCall sym spec ∧
+            callees.hasTailCall sym spec ∧
             (P ⊢ spec.pre argVals ∗ R) ∧
             (∀ retVals : List Val, onRet retVals (spec.post argVals retVals ∗ R))
       | _ :: _ =>
           ∃ (spec : IRCallSpec) (R : SepProp),
-            callees.hasCall sym spec ∧
+            callees.hasTailCall sym spec ∧
             (P ⊢ spec.pre argVals ∗ allocasUninit allocaBase allocas 0 ∗ R) ∧
             (∀ retVals : List Val, onTailRet retVals (spec.post argVals retVals ∗ R))
   | .callNoRet sym argIdxs =>
@@ -280,18 +307,36 @@ theorem wpOps_step {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
         callees.hasCall sym spec ∧
         (P ⊢ spec.pre argVals ∗ R) ∧
         (∀ retVals : List Val, spec.post argVals retVals ⊢ ⌜False⌝)
-  | .tailCallIndirect targetIdx argIdxs =>
+  | .tailCallIndirect targetIdx argIdxs vargCount vretCount =>
       let target := (envGet env targetIdx).as64
       let argVals := envGetList env argIdxs
-      match allocas with
-      | [] =>
+      match vargCount, vretCount, allocas with
+      | 0, 0, [] =>
           ∃ (spec : IRCallSpec) (R : SepProp),
             callees.hasCallAddr target spec ∧
+            spec.isSret = false ∧
             (P ⊢ spec.pre argVals ∗ R) ∧
             (∀ retVals : List Val, onRet retVals (spec.post argVals retVals ∗ R))
-      | _ :: _ =>
+      | 0, 0, _ :: _ =>
           ∃ (spec : IRCallSpec) (R : SepProp),
             callees.hasCallAddr target spec ∧
+            spec.isSret = false ∧
+            (P ⊢ spec.pre argVals ∗ allocasUninit allocaBase allocas 0 ∗ R) ∧
+            (∀ retVals : List Val, onTailRet retVals (spec.post argVals retVals ∗ R))
+      | _, _, [] =>
+          ∃ (spec : IRCallSpec) (R : SepProp),
+            callees.hasCallAddr target spec ∧
+            spec.isSret = false ∧
+            spec.vargCount = vargCount ∧
+            spec.vretCount = vretCount ∧
+            (P ⊢ spec.pre argVals ∗ R) ∧
+            (∀ retVals : List Val, onRet retVals (spec.post argVals retVals ∗ R))
+      | _, _, _ :: _ =>
+          ∃ (spec : IRCallSpec) (R : SepProp),
+            callees.hasCallAddr target spec ∧
+            spec.isSret = false ∧
+            spec.vargCount = vargCount ∧
+            spec.vretCount = vretCount ∧
             (P ⊢ spec.pre argVals ∗ allocasUninit allocaBase allocas 0 ∗ R) ∧
             (∀ retVals : List Val, onTailRet retVals (spec.post argVals retVals ∗ R))
   | .switch scrut cases =>
@@ -426,6 +471,114 @@ theorem IRReaches.or_left_frame {fn : IRFn} {callees : CalleeEnv} {allocaBase : 
     (h2 : IRReaches fn callees allocaBase post bid args (P2 ∗ R) tailPost) :
     IRReaches fn callees allocaBase post bid args ((P1 ∨ₛ P2) ∗ R) tailPost :=
   IRReachesCore.conseq (Entails.of_eq (sepOr_sepConj_left P1 P2 R)) (IRReaches.or_left h1 h2)
+
+/-- Total-correctness inductive Hoare judgment for `LowIR` extended with an early-exit hook
+    `exitHook bid args P` allowing execution to hand off to an external continuation at selected
+    blocks (for example, blocks with custom or unlifted machine-level continuations). -/
+inductive IRReachesExit (fn : IRFn) (callees : CalleeEnv) (allocaBase : AllocaId → BitVec 64)
+    (post tailPost : List Val → SepProp)
+    (exitHook : BlockId → List Val → SepProp → Prop) :
+    BlockId → List Val → SepProp → Prop where
+  | exit_hook {bid args P} :
+      exitHook bid args P →
+      IRReachesExit fn callees allocaBase post tailPost exitHook bid args P
+  | conseq {bid args P P'} :
+      (P ⊢ P') →
+      IRReachesExit fn callees allocaBase post tailPost exitHook bid args P' →
+      IRReachesExit fn callees allocaBase post tailPost exitHook bid args P
+  | bupd {bid args P P'} :
+      (P ⊢ |==> P') →
+      IRReachesExit fn callees allocaBase post tailPost exitHook bid args P' →
+      IRReachesExit fn callees allocaBase post tailPost exitHook bid args P
+  | pure_left {bid args} {φ : Prop} {P} :
+      (φ → IRReachesExit fn callees allocaBase post tailPost exitHook bid args P) →
+      IRReachesExit fn callees allocaBase post tailPost exitHook bid args (⌜φ⌝ ∗ P)
+  | exists_left {α : Type} {bid args} {Φ : α → SepProp} :
+      (∀ x, IRReachesExit fn callees allocaBase post tailPost exitHook bid args (Φ x)) →
+      IRReachesExit fn callees allocaBase post tailPost exitHook bid args (∃ₛ x, Φ x)
+  | materialize_uninit {bid args R} (addr : BitVec 64) (len : Nat) :
+      (∀ bs : List (BitVec 8), bs.length = len →
+        IRReachesExit fn callees allocaBase post tailPost exitHook bid args
+          (ptsTo addr .full bs ∗ R)) →
+      IRReachesExit fn callees allocaBase post tailPost exitHook bid args
+        (ptsToUninit addr len ∗ R)
+  | step_block {bid args P} {b : BasicBlock} {K : BlockId → List Val → SepProp → Prop} :
+      fn.blocks[bid]? = some b →
+      wpBlock callees allocaBase b K (fun retVals P' => P' ⊢ |==> post retVals) args P
+        fn.allocas (fun retVals P' => P' ⊢ |==> tailPost retVals) →
+      (∀ nextBid nextArgs P', K nextBid nextArgs P' →
+        IRReachesExit fn callees allocaBase post tailPost exitHook nextBid nextArgs P') →
+      IRReachesExit fn callees allocaBase post tailPost exitHook bid args P
+
+/-- Lift any `IRReaches` derivation into `IRReachesExit` with an arbitrary `exitHook`. -/
+theorem IRReaches.toExit {fn : IRFn} {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {post tailPost : List Val → SepProp}
+    {exitHook : BlockId → List Val → SepProp → Prop}
+    {bid : BlockId} {args : List Val} {P : SepProp}
+    (h : IRReaches fn callees allocaBase post bid args P tailPost) :
+    IRReachesExit fn callees allocaBase post tailPost exitHook bid args P := by
+  induction h with
+  | conseq hpre _ ih => exact .conseq hpre ih
+  | bupd hupd _ ih => exact .bupd hupd ih
+  | pure_left _ ih => exact .pure_left fun hp => ih hp
+  | exists_left _ ih => exact .exists_left fun x => ih x
+  | materialize_uninit addr len _ ih => exact .materialize_uninit addr len fun bs hbs => ih bs hbs
+  | step_block hb hwp _ ih => exact .step_block hb hwp ih
+
+/-- Materialize `ptsToUninit addr len` from any precondition `P ⊢ ptsToUninit addr len ∗ R`
+    inside `IRReachesExit`. -/
+theorem IRReachesExit.materialize_uninit_pre {fn : IRFn} {callees : CalleeEnv}
+    {allocaBase : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
+    {exitHook : BlockId → List Val → SepProp → Prop}
+    {bid : BlockId} {args : List Val} {P R : SepProp}
+    (addr : BitVec 64) (len : Nat)
+    (hent : P ⊢ ptsToUninit addr len ∗ R)
+    (h : ∀ bs : List (BitVec 8), bs.length = len →
+      IRReachesExit fn callees allocaBase post tailPost exitHook bid args
+        (ptsTo addr .full bs ∗ R)) :
+    IRReachesExit fn callees allocaBase post tailPost exitHook bid args P :=
+  IRReachesExit.conseq hent (IRReachesExit.materialize_uninit addr len h)
+
+/-- Split a spatial disjunction `P1 ∨ₛ P2` at the precondition of `IRReachesExit`. -/
+theorem IRReachesExit.or_left {fn : IRFn} {callees : CalleeEnv}
+    {allocaBase : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
+    {exitHook : BlockId → List Val → SepProp → Prop}
+    {bid : BlockId} {args : List Val} {P1 P2 : SepProp}
+    (h1 : IRReachesExit fn callees allocaBase post tailPost exitHook bid args P1)
+    (h2 : IRReachesExit fn callees allocaBase post tailPost exitHook bid args P2) :
+    IRReachesExit fn callees allocaBase post tailPost exitHook bid args (P1 ∨ₛ P2) :=
+  IRReachesExit.conseq
+    (sepOr_elim
+      (sepExists_intro (fun b : Bool => if b then P1 else P2) true)
+      (sepExists_intro (fun b : Bool => if b then P1 else P2) false))
+    (IRReachesExit.exists_left fun b => by cases b <;> assumption)
+
+/-- Split a framed spatial disjunction `(P1 ∨ₛ P2) ∗ R` at the precondition of `IRReachesExit`. -/
+theorem IRReachesExit.or_left_frame {fn : IRFn} {callees : CalleeEnv}
+    {allocaBase : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
+    {exitHook : BlockId → List Val → SepProp → Prop}
+    {bid : BlockId} {args : List Val} {P1 P2 R : SepProp}
+    (h1 : IRReachesExit fn callees allocaBase post tailPost exitHook bid args (P1 ∗ R))
+    (h2 : IRReachesExit fn callees allocaBase post tailPost exitHook bid args (P2 ∗ R)) :
+    IRReachesExit fn callees allocaBase post tailPost exitHook bid args ((P1 ∨ₛ P2) ∗ R) :=
+  IRReachesExit.conseq (Entails.of_eq (sepOr_sepConj_left P1 P2 R)) (IRReachesExit.or_left h1 h2)
+
+/-- Weaken the `exitHook` predicate of an `IRReachesExit` derivation. -/
+theorem IRReachesExit.mono_exitHook {fn : IRFn} {callees : CalleeEnv}
+    {allocaBase : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
+    {h1 h2 : BlockId → List Val → SepProp → Prop}
+    {bid : BlockId} {args : List Val} {P : SepProp}
+    (hmono : ∀ b a Q, h1 b a Q → h2 b a Q)
+    (h : IRReachesExit fn callees allocaBase post tailPost h1 bid args P) :
+    IRReachesExit fn callees allocaBase post tailPost h2 bid args P := by
+  induction h with
+  | exit_hook hex => exact .exit_hook (hmono _ _ _ hex)
+  | conseq hpre _ ih => exact .conseq hpre ih
+  | bupd hupd _ ih => exact .bupd hupd ih
+  | pure_left _ ih => exact .pure_left fun hp => ih hp
+  | exists_left _ ih => exact .exists_left fun x => ih x
+  | materialize_uninit addr len _ ih => exact .materialize_uninit addr len fun bs hbs => ih bs hbs
+  | step_block hb hwp _ ih => exact .step_block hb hwp ih
 
 /-- Pure invariants guaranteed for every stack-allocated buffer `i` of `fn`:
     non-null (`≠ 0`), 8-byte alignment (`% 8 = 0`), and no 64-bit wraparound
@@ -662,6 +815,79 @@ theorem IRFnOk.toWith {inv : (AllocaId → BitVec 64) → Prop}
     (h : IRFnOk fn callees spec) : IRFnOkWith inv fn callees spec :=
   fun allocaBase args _ => h allocaBase args
 
+/-- Whole-function `LowIR` correctness judgment with an early-exit hook `exitHook` (parameterized
+    by the function's `allocaBase` map and entry `args`) and a pure alloca-base invariant `inv`. -/
+@[expose] def IRFnOkExitWith (inv : (AllocaId → BitVec 64) → Prop)
+    (exitHook : (AllocaId → BitVec 64) → List Val → BlockId → List Val → SepProp → Prop)
+    (fn : IRFn) (callees : CalleeEnv) (spec : IRCallSpec) : Prop :=
+  ∀ (allocaBase : AllocaId → BitVec 64) (args : List Val),
+    inv allocaBase →
+    IRReachesExit fn callees allocaBase
+      (fun retVals => spec.post args retVals ∗ allocasUninit allocaBase fn.allocas 0)
+      (match fn.allocas with
+        | [] => fun rv => spec.post args rv ∗ allocasUninit allocaBase [] 0
+        | _ => spec.post args)
+      (exitHook allocaBase args)
+      fn.entry args
+      (spec.pre args ∗ allocasUninit allocaBase fn.allocas 0)
+
+/-- Whole-function `LowIR` correctness judgment with an early-exit hook `exitHook` and no
+    alloca-base precondition. -/
+@[expose] def IRFnOkExit
+    (exitHook : (AllocaId → BitVec 64) → List Val → BlockId → List Val → SepProp → Prop)
+    (fn : IRFn) (callees : CalleeEnv) (spec : IRCallSpec) : Prop :=
+  ∀ (allocaBase : AllocaId → BitVec 64) (args : List Val),
+    IRReachesExit fn callees allocaBase
+      (fun retVals => spec.post args retVals ∗ allocasUninit allocaBase fn.allocas 0)
+      (match fn.allocas with
+        | [] => fun rv => spec.post args rv ∗ allocasUninit allocaBase [] 0
+        | _ => spec.post args)
+      (exitHook allocaBase args)
+      fn.entry args
+      (spec.pre args ∗ allocasUninit allocaBase fn.allocas 0)
+
+/-- Whole-function `LowIR` correctness judgment with `exitHook` assuming
+    `AllocaBaseOk fn.allocas allocaBase`. -/
+abbrev IRFnOkAllocaExit
+    (exitHook : (AllocaId → BitVec 64) → List Val → BlockId → List Val → SepProp → Prop)
+    (fn : IRFn) (callees : CalleeEnv) (spec : IRCallSpec) : Prop :=
+  IRFnOkExitWith (AllocaBaseOk fn.allocas) exitHook fn callees spec
+
+/-- Whole-function `LowIR` correctness judgment with `exitHook` assuming alignment-agnostic
+    `AllocaBaseBoundsOk fn.allocas allocaBase`. -/
+abbrev IRFnOkAllocaBoundsExit
+    (exitHook : (AllocaId → BitVec 64) → List Val → BlockId → List Val → SepProp → Prop)
+    (fn : IRFn) (callees : CalleeEnv) (spec : IRCallSpec) : Prop :=
+  IRFnOkExitWith (AllocaBaseBoundsOk fn.allocas) exitHook fn callees spec
+
+/-- Whole-function `LowIR` correctness judgment with `exitHook` assuming
+    `AllocaBaseBoundsMod16Ok fn.allocas allocaOffs allocaBase`. -/
+abbrev IRFnOkAllocaBoundsMod16Exit (allocaOffs : List Nat)
+    (exitHook : (AllocaId → BitVec 64) → List Val → BlockId → List Val → SepProp → Prop)
+    (fn : IRFn) (callees : CalleeEnv) (spec : IRCallSpec) : Prop :=
+  IRFnOkExitWith (AllocaBaseBoundsMod16Ok fn.allocas allocaOffs) exitHook fn callees spec
+
+theorem IRFnOkExit.toWith {inv : (AllocaId → BitVec 64) → Prop}
+    {exitHook : (AllocaId → BitVec 64) → List Val → BlockId → List Val → SepProp → Prop}
+    {fn : IRFn} {callees : CalleeEnv} {spec : IRCallSpec}
+    (h : IRFnOkExit exitHook fn callees spec) :
+    IRFnOkExitWith inv exitHook fn callees spec :=
+  fun allocaBase args _ => h allocaBase args
+
+theorem IRFnOkWith.toExit {inv : (AllocaId → BitVec 64) → Prop}
+    {exitHook : (AllocaId → BitVec 64) → List Val → BlockId → List Val → SepProp → Prop}
+    {fn : IRFn} {callees : CalleeEnv} {spec : IRCallSpec}
+    (h : IRFnOkWith inv fn callees spec) :
+    IRFnOkExitWith inv exitHook fn callees spec :=
+  fun allocaBase args hinv => (h allocaBase args hinv).toExit
+
+theorem IRFnOk.toExit
+    {exitHook : (AllocaId → BitVec 64) → List Val → BlockId → List Val → SepProp → Prop}
+    {fn : IRFn} {callees : CalleeEnv} {spec : IRCallSpec}
+    (h : IRFnOk fn callees spec) :
+    IRFnOkExit exitHook fn callees spec :=
+  fun allocaBase args => (h allocaBase args).toExit
+
 private theorem allocasUninit_extract_from {ab : AllocaId → BitVec 64} :
     ∀ (allocas : List Nat) (idx i sz : Nat),
       allocas[i]? = some sz →
@@ -701,7 +927,7 @@ theorem allocasUninit_mem_entails {ab : AllocaId → BitVec 64} {allocas : List 
 theorem allocasUninit_va_bound {ab : AllocaId → BitVec 64} {allocas : List Nat} {i sz : Nat}
     (hi : allocas[i]? = some sz) (hpos : 0 < sz) :
     allocasUninit ab allocas 0 ⊢ ⌜(ab i).toNat + sz ≤ USER_VA_LIMIT⌝ :=
-  Entails.trans (allocasUninit_mem_entails hi) (Carbon.ptsToUninit_va_bound hpos)
+  Entails.trans (allocasUninit_mem_entails hi) (AtomSep.ptsToUninit_va_bound hpos)
 
 /-- Address-range disjointness between a non-empty `ptsTo` buffer and the `i`-th stack alloca. -/
 theorem allocasUninit_disjoint_ptsTo {ab : AllocaId → BitVec 64} {allocas : List Nat}
@@ -711,7 +937,7 @@ theorem allocasUninit_disjoint_ptsTo {ab : AllocaId → BitVec 64} {allocas : Li
       ⌜(ab i).toNat + sz ≤ ptr.toNat ∨ ptr.toNat + bs.length ≤ (ab i).toNat⌝ := by
   refine Entails.trans (sepConj_mono_right (ptsTo ptr dq bs) (allocasUninit_mem_entails hi)) ?_
   refine Entails.trans (Entails.of_eq (sepConj_comm _ _)) ?_
-  refine Entails.trans Carbon.ptsToUninit_disjoint_ptsTo ?_
+  refine Entails.trans AtomSep.ptsToUninit_disjoint_ptsTo ?_
   exact pure_elim fun h => pure_intro (by omega)
 
 /-- Address-range disjointness between a non-empty `ptsToUninit` buffer and the `i`-th stack alloca. -/
@@ -722,7 +948,7 @@ theorem allocasUninit_disjoint_uninit {ab : AllocaId → BitVec 64} {allocas : L
       ⌜(ab i).toNat + sz ≤ ptr.toNat ∨ ptr.toNat + n ≤ (ab i).toNat⌝ := by
   refine Entails.trans (sepConj_mono_right (ptsToUninit ptr n) (allocasUninit_mem_entails hi)) ?_
   refine Entails.trans (Entails.of_eq (sepConj_comm _ _)) ?_
-  refine Entails.trans Carbon.ptsToUninit_disjoint_uninit ?_
+  refine Entails.trans AtomSep.ptsToUninit_disjoint_uninit ?_
   exact pure_elim fun h => pure_intro (by omega)
 
 /-! ## Structural, Monotonicity, Append, & `Reaches` Transfer Lemmas -/
@@ -786,12 +1012,24 @@ theorem wpOpStep_mono {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64
   | stxr w a v =>
     rcases h with ⟨hal, fuel, oldBs, R, hlen, hent, hok, hfail⟩
     exact ⟨hal, fuel, oldBs, R, hlen, hent, hk _ _ hok, fun hf => hk _ _ (hfail hf)⟩
-  | call sym args rc =>
-    rcases h with ⟨sp, R, hcall, hent, hnext⟩
-    exact ⟨sp, R, hcall, hent, fun rv hlen hi64 => hk _ _ (hnext rv hlen hi64)⟩
-  | callIndirect tgt args rc =>
-    rcases h with ⟨sp, R, hcall, hent, hnext⟩
-    exact ⟨sp, R, hcall, hent, fun rv hlen hi64 => hk _ _ (hnext rv hlen hi64)⟩
+  | call sym args rc vrc =>
+    cases vrc with
+    | zero =>
+      rcases h with ⟨sp, R, hcall, hent, hnext⟩
+      exact ⟨sp, R, hcall, hent, fun rv hlen hi64 => hk _ _ (hnext rv hlen hi64)⟩
+    | succ vrc' =>
+      rcases h with ⟨sp, R, hcall, hent, hnext⟩
+      exact ⟨sp, R, hcall, hent, fun rv hval => hk _ _ (hnext rv hval)⟩
+  | callIndirect tgt args rc isSret vac vrc =>
+    cases vac <;> cases vrc
+    · rcases h with ⟨sp, R, hcall, hsret, hent, hnext⟩
+      exact ⟨sp, R, hcall, hsret, hent, fun rv hlen hi64 => hk _ _ (hnext rv hlen hi64)⟩
+    · rcases h with ⟨sp, R, hcall, hsret, hvac, hvrc, hent, hnext⟩
+      exact ⟨sp, R, hcall, hsret, hvac, hvrc, hent, fun rv hval => hk _ _ (hnext rv hval)⟩
+    · rcases h with ⟨sp, R, hcall, hsret, hvac, hvrc, hent, hnext⟩
+      exact ⟨sp, R, hcall, hsret, hvac, hvrc, hent, fun rv hval => hk _ _ (hnext rv hval)⟩
+    · rcases h with ⟨sp, R, hcall, hsret, hvac, hvrc, hent, hnext⟩
+      exact ⟨sp, R, hcall, hsret, hvac, hvrc, hent, fun rv hval => hk _ _ (hnext rv hval)⟩
 
 theorem wpOpStep_frame {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
     {op : Op} {env : List Val} {P F : SepProp} {k : List Val → SepProp → Prop}
@@ -923,18 +1161,42 @@ theorem wpOpStep_frame {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 6
           ((ptsTo (envGet env a).as64 .full oldBs ∗ exclFuel (fuel - 1) ∗ R) ∗ F) := by
         rw [sepConj_assoc, sepConj_assoc]
       rw [heq]; exact hfail hf
-  | call sym args rc =>
-    rcases h with ⟨sp, R, hcall, hent, hnext⟩
-    refine ⟨sp, R ∗ F, hcall,
-      Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)), ?_⟩
-    intro rv hlen hi64
-    rw [← sepConj_assoc]; exact hnext rv hlen hi64
-  | callIndirect tgt args rc =>
-    rcases h with ⟨sp, R, hcall, hent, hnext⟩
-    refine ⟨sp, R ∗ F, hcall,
-      Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)), ?_⟩
-    intro rv hlen hi64
-    rw [← sepConj_assoc]; exact hnext rv hlen hi64
+  | call sym args rc vrc =>
+    cases vrc with
+    | zero =>
+      rcases h with ⟨sp, R, hcall, hent, hnext⟩
+      refine ⟨sp, R ∗ F, hcall,
+        Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)), ?_⟩
+      intro rv hlen hi64
+      rw [← sepConj_assoc]; exact hnext rv hlen hi64
+    | succ vrc' =>
+      rcases h with ⟨sp, R, hcall, hent, hnext⟩
+      refine ⟨sp, R ∗ F, hcall,
+        Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)), ?_⟩
+      intro rv hval
+      rw [← sepConj_assoc]; exact hnext rv hval
+  | callIndirect tgt args rc isSret vac vrc =>
+    cases vac <;> cases vrc
+    · rcases h with ⟨sp, R, hcall, hsret, hent, hnext⟩
+      refine ⟨sp, R ∗ F, hcall, hsret,
+        Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)), ?_⟩
+      intro rv hlen hi64
+      rw [← sepConj_assoc]; exact hnext rv hlen hi64
+    · rcases h with ⟨sp, R, hcall, hsret, hvac, hvrc, hent, hnext⟩
+      refine ⟨sp, R ∗ F, hcall, hsret, hvac, hvrc,
+        Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)), ?_⟩
+      intro rv hval
+      rw [← sepConj_assoc]; exact hnext rv hval
+    · rcases h with ⟨sp, R, hcall, hsret, hvac, hvrc, hent, hnext⟩
+      refine ⟨sp, R ∗ F, hcall, hsret, hvac, hvrc,
+        Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)), ?_⟩
+      intro rv hval
+      rw [← sepConj_assoc]; exact hnext rv hval
+    · rcases h with ⟨sp, R, hcall, hsret, hvac, hvrc, hent, hnext⟩
+      refine ⟨sp, R ∗ F, hcall, hsret, hvac, hvrc,
+        Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)), ?_⟩
+      intro rv hval
+      rw [← sepConj_assoc]; exact hnext rv hval
 
 theorem wpOps_mono {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
     {ops : List Op} {env : List Val} {P : SepProp} {k1 k2 : List Val → SepProp → Prop}
@@ -1002,14 +1264,18 @@ theorem wpTerm_mono_tail {callees : CalleeEnv}
   | callNoRet sym args =>
     rcases h with ⟨sp, R, hcall, hent, hfalse⟩
     exact ⟨sp, R, hcall, hent, hfalse⟩
-  | tailCallIndirect tgt args =>
-    cases allocas with
-    | nil =>
-      rcases h with ⟨sp, R, hcall, hent, hnext⟩
-      exact ⟨sp, R, hcall, hent, fun rv => hr rv _ (hnext rv)⟩
-    | cons _ _ =>
-      rcases h with ⟨sp, R, hcall, hent, hnext⟩
-      exact ⟨sp, R, hcall, hent, fun rv => htr rv _ (hnext rv)⟩
+  | tailCallIndirect tgt args vac vrc =>
+    cases vac <;> cases vrc <;> cases allocas
+    · rcases h with ⟨sp, R, hcall, hsret, hent, hnext⟩
+      exact ⟨sp, R, hcall, hsret, hent, fun rv => hr rv _ (hnext rv)⟩
+    · rcases h with ⟨sp, R, hcall, hsret, hent, hnext⟩
+      exact ⟨sp, R, hcall, hsret, hent, fun rv => htr rv _ (hnext rv)⟩
+    all_goals
+      first
+      | (rcases h with ⟨sp, R, hcall, hsret, hvac, hvrc, hent, hnext⟩
+         exact ⟨sp, R, hcall, hsret, hvac, hvrc, hent, fun rv => hr rv _ (hnext rv)⟩)
+      | (rcases h with ⟨sp, R, hcall, hsret, hvac, hvrc, hent, hnext⟩
+         exact ⟨sp, R, hcall, hsret, hvac, hvrc, hent, fun rv => htr rv _ (hnext rv)⟩)
   | switch scrut cases => exact wpSwitch_mono hj h
   | unreachable => exact h
 
@@ -1053,6 +1319,26 @@ theorem IRReaches.step {fn : IRFn} {callees : CalleeEnv} {allocaBase : AllocaId 
       fn.allocas (fun retVals P' => P' ⊢ tailPost retVals)) :
     IRReaches fn callees allocaBase post bid args P tailPost :=
   IRReaches.step_block hb hwp (fun _ _ _ h => h)
+
+/-- Direct block-stepping rule instantiating the continuation predicate `K` to `IRReachesExit`. -/
+theorem IRReachesExit.step {fn : IRFn} {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {post tailPost : List Val → SepProp} {exitHook : BlockId → List Val → SepProp → Prop}
+    {bid : BlockId} {args : List Val} {P : SepProp} {b : BasicBlock}
+    (hb : fn.blocks[bid]? = some b)
+    (hwp : wpBlock callees allocaBase b
+      (fun nextBid nextArgs P' =>
+        IRReachesExit fn callees allocaBase post tailPost exitHook nextBid nextArgs P')
+      (fun retVals P' => P' ⊢ post retVals)
+      args P
+      fn.allocas (fun retVals P' => P' ⊢ tailPost retVals)) :
+    IRReachesExit fn callees allocaBase post tailPost exitHook bid args P :=
+  IRReachesExit.step_block hb
+    (wpOps_mono (fun _ _ ht =>
+      wpTerm_mono_tail (fun _ _ _ h => h)
+        (fun vs _ hret => Entails.trans hret (bupd_intro (post vs)))
+        (fun vs _ hret => Entails.trans hret (bupd_intro (tailPost vs)))
+        ht) hwp)
+    (fun _ _ _ h => h)
 
 theorem IRReaches.mono_posts {fn : IRFn} {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
     {post1 post2 tailPost1 tailPost2 : List Val → SepProp}
@@ -1133,7 +1419,7 @@ theorem IRReaches.bupd_ret_post {fn : IRFn} {callees : CalleeEnv} {allocaBase : 
 /-- `true` when a `Term` is neither `.tailCall` nor `.tailCallIndirect`. -/
 @[expose] def Term.noTailCall : Term → Bool
   | .tailCall _ _ => false
-  | .tailCallIndirect _ _ => false
+  | .tailCallIndirect _ _ _ _ => false
   | _ => true
 
 /-- `true` when a `BasicBlock`'s terminator is neither `.tailCall` nor `.tailCallIndirect`. -/
@@ -1164,7 +1450,7 @@ theorem IRReaches.change_tailPost_of_noTailCall
     | ret vals => rw [hbt] at ht; exact ht
     | tailCall sym a => simp [BasicBlock.noTailCall, Term.noTailCall, hbt] at hnt
     | callNoRet sym a => rw [hbt] at ht; exact ht
-    | tailCallIndirect tgt a => simp [BasicBlock.noTailCall, Term.noTailCall, hbt] at hnt
+    | tailCallIndirect tgt a _ _ => simp [BasicBlock.noTailCall, Term.noTailCall, hbt] at hnt
     | switch scrut cases => rw [hbt] at ht; exact ht
     | unreachable => rw [hbt] at ht; exact ht
 
@@ -1420,26 +1706,39 @@ theorem IRReaches.frame {fn : IRFn} {callees : CalleeEnv} {allocaBase : AllocaId
         exact ⟨sp, R ∗ F, hcall,
           Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)),
           hfalse⟩
-      | tailCallIndirect tgt args =>
+      | tailCallIndirect tgt args vac vrc =>
         rw [hbt] at ht
-        cases hall : fn.allocas with
-        | nil =>
-          rw [hall] at ht
-          rcases ht with ⟨sp, R, hcall, hent, hnext⟩
-          refine ⟨sp, R ∗ F, hcall,
+        cases vac <;> cases vrc <;> cases hall : fn.allocas
+        · rw [hall] at ht
+          rcases ht with ⟨sp, R, hcall, hsret, hent, hnext⟩
+          refine ⟨sp, R ∗ F, hcall, hsret,
             Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)),
             fun rv => ?_⟩
           rw [← sepConj_assoc]
           exact Entails.trans (sepConj_mono_left F (hnext rv)) (bupd_frame_r _ _)
-        | cons sz rest =>
-          rw [hall] at ht
-          rcases ht with ⟨sp, R, hcall, hent, hnext⟩
-          refine ⟨sp, R ∗ F, hcall,
+        · rw [hall] at ht
+          rcases ht with ⟨sp, R, hcall, hsret, hent, hnext⟩
+          refine ⟨sp, R ∗ F, hcall, hsret,
             Entails.trans (sepConj_mono_left F hent)
               (Entails.of_eq (by rw [sepConj_assoc, sepConj_assoc])),
             fun rv => ?_⟩
           rw [← sepConj_assoc]
           exact Entails.trans (sepConj_mono_left F (hnext rv)) (bupd_frame_r _ _)
+        all_goals
+          rw [hall] at ht
+          rcases ht with ⟨sp, R, hcall, hsret, hvac, hvrc, hent, hnext⟩
+          first
+          | (refine ⟨sp, R ∗ F, hcall, hsret, hvac, hvrc,
+              Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)),
+              fun rv => ?_⟩
+             rw [← sepConj_assoc]
+             exact Entails.trans (sepConj_mono_left F (hnext rv)) (bupd_frame_r _ _))
+          | (refine ⟨sp, R ∗ F, hcall, hsret, hvac, hvrc,
+              Entails.trans (sepConj_mono_left F hent)
+                (Entails.of_eq (by rw [sepConj_assoc, sepConj_assoc])),
+              fun rv => ?_⟩
+             rw [← sepConj_assoc]
+             exact Entails.trans (sepConj_mono_left F (hnext rv)) (bupd_frame_r _ _))
       | switch scrut cases =>
         rw [hbt] at ht
         exact wpSwitch_map (fun _ _ hk => ⟨P', hk, rfl⟩) ht
@@ -1565,7 +1864,7 @@ theorem wpOps_load64 {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
     wpOps callees allocaBase (.load .X64 false true addrIdx :: rest) env P k := by
   refine wpOps_step ⟨dq, leBytes64 v, R, by simp [leBytes64], hent, ?_⟩
   have hdec : decodeLoadVal .X64 false true (leBytes64 v) = .i64 v := by
-    simp [decodeLoadVal, Carbon.Pure.word64OfBytesLE_leBytes64]
+    simp [decodeLoadVal, AtomSep.Pure.word64OfBytesLE_leBytes64]
   rw [hdec]
   exact hnext
 
@@ -1633,6 +1932,29 @@ theorem wpOps_loadD {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
     wpOps callees allocaBase (.loadD addrIdx :: rest) env P k :=
   wpOps_step ⟨dq, bs, R, hlen, hent, hnext⟩
 
+/-- 64-bit D-register store (`str d, [addr]`) into an initialized 8-byte `ptsTo` cell. -/
+theorem wpOps_storeD {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {addrIdx valIdx : Nat} {rest : List Op} {env : List Val} {P R : SepProp}
+    {oldBs : List (BitVec 8)} {k : List Val → SepProp → Prop}
+    (hlen : oldBs.length = 8)
+    (hent : P ⊢ ptsTo (envGet env addrIdx).as64 .full oldBs ∗ R)
+    (hnext : wpOps callees allocaBase rest env
+      (ptsTo (envGet env addrIdx).as64 .full
+        (leBytes64 ((envGet env valIdx).as128.truncate 64)) ∗ R) k) :
+    wpOps callees allocaBase (.storeD addrIdx valIdx :: rest) env P k :=
+  wpOps_step ⟨R, Or.inr ⟨oldBs, hlen, hent⟩, hnext⟩
+
+/-- 64-bit D-register store (`str d, [addr]`) into 8 uninitialized bytes. -/
+theorem wpOps_storeD_uninit {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {addrIdx valIdx : Nat} {rest : List Op} {env : List Val} {P R : SepProp}
+    {k : List Val → SepProp → Prop}
+    (hent : P ⊢ ptsToUninit (envGet env addrIdx).as64 8 ∗ R)
+    (hnext : wpOps callees allocaBase rest env
+      (ptsTo (envGet env addrIdx).as64 .full
+        (leBytes64 ((envGet env valIdx).as128.truncate 64)) ∗ R) k) :
+    wpOps callees allocaBase (.storeD addrIdx valIdx :: rest) env P k :=
+  wpOps_step ⟨R, Or.inl hent, hnext⟩
+
 /-- 128-bit Q-register load (`ldr q, [addr]`) from a 16-byte `ptsTo` cell. -/
 theorem wpOps_loadQ {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
     {addrIdx : Nat} {rest : List Op} {env : List Val} {P R : SepProp}
@@ -1644,6 +1966,17 @@ theorem wpOps_loadQ {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
     wpOps callees allocaBase (.loadQ addrIdx :: rest) env P k :=
   wpOps_step ⟨dq, bs, R, hlen, hent, hnext⟩
 
+/-- 128-bit Q-register store (`str q, [addr]`) into an initialized 16-byte `ptsTo` cell. -/
+theorem wpOps_storeQ {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {addrIdx valIdx : Nat} {rest : List Op} {env : List Val} {P R : SepProp}
+    {oldBs : List (BitVec 8)} {k : List Val → SepProp → Prop}
+    (hlen : oldBs.length = 16)
+    (hent : P ⊢ ptsTo (envGet env addrIdx).as64 .full oldBs ∗ R)
+    (hnext : wpOps callees allocaBase rest env
+      (ptsTo (envGet env addrIdx).as64 .full (leBytes128 (envGet env valIdx).as128) ∗ R) k) :
+    wpOps callees allocaBase (.storeQ addrIdx valIdx :: rest) env P k :=
+  wpOps_step ⟨R, Or.inr ⟨oldBs, hlen, hent⟩, hnext⟩
+
 /-- 128-bit Q-register store (`str q, [addr]`) into 16 uninitialized bytes. -/
 theorem wpOps_storeQ_uninit {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
     {addrIdx valIdx : Nat} {rest : List Op} {env : List Val} {P R : SepProp}
@@ -1653,6 +1986,50 @@ theorem wpOps_storeQ_uninit {callees : CalleeEnv} {allocaBase : AllocaId → Bit
       (ptsTo (envGet env addrIdx).as64 .full (leBytes128 (envGet env valIdx).as128) ∗ R) k) :
     wpOps callees allocaBase (.storeQ addrIdx valIdx :: rest) env P k :=
   wpOps_step ⟨R, Or.inl hent, hnext⟩
+
+/-- 256-bit pair Q-register load (`ldp q1, q2, [addr]`) from a 32-byte `ptsTo` cell. -/
+theorem wpOps_loadPairQ {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {addrIdx : Nat} {rest : List Op} {env : List Val} {P R : SepProp}
+    {dq : Dfrac} {bs : List (BitVec 8)} {k : List Val → SepProp → Prop}
+    (hlen : bs.length = 32)
+    (hent : P ⊢ ptsTo (envGet env addrIdx).as64 dq bs ∗ R)
+    (hnext : wpOps callees allocaBase rest
+      (.v128 (Arm64.word128OfBytesLE (bs.drop 16) 0) ::
+        .v128 (Arm64.word128OfBytesLE (bs.take 16) 0) :: env)
+      (ptsTo (envGet env addrIdx).as64 dq bs ∗ R) k) :
+    wpOps callees allocaBase (.loadPairQ addrIdx :: rest) env P k := by
+  have h1 : (bs.take 16).length = 16 := by simp [hlen]
+  have h2 : (bs.drop 16).length = 16 := by simp [hlen]
+  have hsplit : ptsTo (envGet env addrIdx).as64 dq bs =
+      (ptsTo (envGet env addrIdx).as64 dq (bs.take 16) ∗
+        ptsTo ((envGet env addrIdx).as64 + 16#64) dq (bs.drop 16)) := by
+    have happ := ptsTo_append (addr := (envGet env addrIdx).as64) (dq := dq)
+      (bs1 := bs.take 16) (bs2 := bs.drop 16) (by omega)
+    simpa [List.take_append_drop, h1] using happ
+  refine wpOps_step ⟨dq, bs.take 16, bs.drop 16, R, h1, h2, ?_, ?_⟩
+  · refine Entails.trans hent ?_
+    rw [hsplit]
+    exact Entails.of_eq (sepConj_assoc _ _ _)
+  · refine wpOps.conseq ?_ hnext
+    rw [hsplit]
+    exact Entails.of_eq (sepConj_assoc _ _ _).symm
+
+/-- 256-bit pair Q-register store (`stp q1, q2, [addr]`) into an initialized 32-byte `ptsTo` cell. -/
+theorem wpOps_storePairQ {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {addrIdx val1Idx val2Idx : Nat} {rest : List Op} {env : List Val} {P R : SepProp}
+    {oldBs : List (BitVec 8)} {k : List Val → SepProp → Prop}
+    (hlen : oldBs.length = 32)
+    (hent : P ⊢ ptsTo (envGet env addrIdx).as64 .full oldBs ∗ R)
+    (hnext : wpOps callees allocaBase rest env
+      (ptsTo (envGet env addrIdx).as64 .full (leBytes128 (envGet env val1Idx).as128) ∗
+        ptsTo ((envGet env addrIdx).as64 + 16#64) .full (leBytes128 (envGet env val2Idx).as128) ∗ R) k) :
+    wpOps callees allocaBase (.storePairQ addrIdx val1Idx val2Idx :: rest) env P k := by
+  refine wpOps_step ⟨R, ?_, hnext⟩
+  refine Entails.trans hent ?_
+  have huninit : ptsTo (envGet env addrIdx).as64 .full oldBs ⊢
+      |==> ptsToUninit (envGet env addrIdx).as64 32 := by
+    simpa [hlen] using ptsTo_uninit_of_full (envGet env addrIdx).as64 oldBs
+  exact Entails.trans (sepConj_mono_left R huninit) (bupd_frame_r _ _)
 
 /-- 256-bit pair Q-register store (`stp q1, q2, [addr]`) into 32 uninitialized bytes. -/
 theorem wpOps_storePairQ_uninit {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
@@ -1840,14 +2217,15 @@ theorem wpTerm_conseq {callees : CalleeEnv} {fn : IRFn} {allocaBase : AllocaId �
   | callNoRet sym args =>
     rcases h with ⟨sp, R, hcall, hent, hfalse⟩
     exact ⟨sp, R, hcall, Entails.trans hpre hent, hfalse⟩
-  | tailCallIndirect tgt args =>
-    cases allocas with
-    | nil =>
-      rcases h with ⟨sp, R, hcall, hent, hnext⟩
-      exact ⟨sp, R, hcall, Entails.trans hpre hent, hnext⟩
-    | cons _ _ =>
-      rcases h with ⟨sp, R, hcall, hent, hnext⟩
-      exact ⟨sp, R, hcall, Entails.trans hpre hent, hnext⟩
+  | tailCallIndirect tgt args vac vrc =>
+    cases vac <;> cases vrc <;> cases allocas
+    · rcases h with ⟨sp, R, hcall, hsret, hent, hnext⟩
+      exact ⟨sp, R, hcall, hsret, Entails.trans hpre hent, hnext⟩
+    · rcases h with ⟨sp, R, hcall, hsret, hent, hnext⟩
+      exact ⟨sp, R, hcall, hsret, Entails.trans hpre hent, hnext⟩
+    all_goals
+      rcases h with ⟨sp, R, hcall, hsret, hvac, hvrc, hent, hnext⟩
+      exact ⟨sp, R, hcall, hsret, hvac, hvrc, Entails.trans hpre hent, hnext⟩
   | switch scrut cases => exact wpSwitch_map (fun _ _ h0 => .conseq hpre h0) h
   | unreachable => exact h
 
@@ -1859,8 +2237,8 @@ theorem wpOps_conseq {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
   .conseq hpre h
 
 theorem readSlice_one_eq {bs : List (BitVec 8)} {off : Nat} (hoff : off < bs.length) :
-    Carbon.Pure.readSlice bs off 1 = [bs[off]'hoff] := by
-  unfold Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice bs off 1 = [bs[off]'hoff] := by
+  unfold AtomSep.Pure.readSlice
   cases h : bs.drop off with
   | nil =>
     have := congrArg List.length h
@@ -1873,8 +2251,8 @@ theorem readSlice_one_eq {bs : List (BitVec 8)} {off : Nat} (hoff : off < bs.len
 
 theorem writeSlice_singleton_eq_set {bs : List (BitVec 8)} {off : Nat} {b : BitVec 8}
     (hoff : off < bs.length) :
-    Carbon.Pure.writeSlice bs off [b] = bs.set off b := by
-  unfold Carbon.Pure.writeSlice
+    AtomSep.Pure.writeSlice bs off [b] = bs.set off b := by
+  unfold AtomSep.Pure.writeSlice
   apply List.ext_getElem
   · simp; omega
   · intro i h1 h2
@@ -1897,11 +2275,11 @@ theorem writeSlice_singleton_eq_set {bs : List (BitVec 8)} {off : Nat} {b : BitV
           Nat.min_eq_left (by omega : off ≤ bs.length), List.getElem_drop]
         congr 1; omega
 
-/-- An in-bounds `Carbon.Pure.writeSlice bs off patch` preserves `bs.length`. -/
+/-- An in-bounds `AtomSep.Pure.writeSlice bs off patch` preserves `bs.length`. -/
 theorem writeSlice_length_of_le {bs : List (BitVec 8)} {off : Nat} {patch : List (BitVec 8)}
     (h : off + patch.length ≤ bs.length) :
-    (Carbon.Pure.writeSlice bs off patch).length = bs.length :=
-  Carbon.Pure.writeSlice_length h
+    (AtomSep.Pure.writeSlice bs off patch).length = bs.length :=
+  AtomSep.Pure.writeSlice_length h
 
 theorem wpOps_loadD_slice {callees : CalleeEnv}
     {allocaBase : AllocaId → BitVec 64}
@@ -1912,11 +2290,11 @@ theorem wpOps_loadD_slice {callees : CalleeEnv}
     (haddr : (envGet env addrIdx).as64 = base + BitVec.ofNat 64 off)
     (hbnd : off + 8 ≤ fullBs.length)
     (hnext : wpOps callees allocaBase rest
-      (.v128 ((Arm64.word64OfBytesLE (Carbon.Pure.readSlice fullBs off 8) 0).zeroExtend 128) :: env)
+      (.v128 ((Arm64.word64OfBytesLE (AtomSep.Pure.readSlice fullBs off 8) 0).zeroExtend 128) :: env)
       (ptsTo base dq fullBs ∗ R) k) :
     wpOps callees allocaBase (.loadD addrIdx :: rest) env P k := by
-  have hlen : (Carbon.Pure.readSlice fullBs off 8).length = 8 := by
-    simp [Carbon.Pure.readSlice]; omega
+  have hlen : (AtomSep.Pure.readSlice fullBs off 8).length = 8 := by
+    simp [AtomSep.Pure.readSlice]; omega
   refine wpOps_loadD (dq := dq) (R := PtsToFocusedRest base dq fullBs off 8 ∗ R) hlen ?_ ?_
   · exact Entails.trans hent (Entails.trans
       (sepConj_mono_left R (Entails.of_eq (ptsTo_focus_eq haddr hbnd)))
@@ -2054,7 +2432,7 @@ theorem wpOps_load32_u32 {callees : CalleeEnv} {allocaBase : AllocaId → BitVec
     wpOps callees allocaBase (.load .W32 false false addrIdx :: rest) env P k := by
   refine wpOps_step ⟨dq, leBytes32 v, R, by simp [leBytes32], hent, ?_⟩
   have hdec : decodeLoadVal .W32 false false (leBytes32 v) = .i32 v := by
-    simp [decodeLoadVal, Carbon.Pure.word32OfBytesLE_leBytes32]
+    simp [decodeLoadVal, AtomSep.Pure.word32OfBytesLE_leBytes32]
   rw [hdec]
   exact hnext
 
@@ -2144,7 +2522,7 @@ theorem IRReaches.ptsToUninit_va_bound {fn : IRFn} {callees : CalleeEnv}
     (h : ptr.toNat + len ≤ USER_VA_LIMIT →
       IRReaches fn callees allocaBase post bid args (ptsToUninit ptr len ∗ R) tailPost) :
     IRReaches fn callees allocaBase post bid args (ptsToUninit ptr len ∗ R) tailPost :=
-  IRReaches.assert_pure (Entails.trans (sepConj_elim_left _ _) (Carbon.ptsToUninit_va_bound hpos)) h
+  IRReaches.assert_pure (Entails.trans (sepConj_elim_left _ _) (AtomSep.ptsToUninit_va_bound hpos)) h
 
 /-- Extract address-range disjointness between `ptsToUninit` and `ptsTo` inside `IRReaches`. -/
 theorem IRReaches.ptsToUninit_disjoint_ptsTo {fn : IRFn} {callees : CalleeEnv}
@@ -2156,7 +2534,7 @@ theorem IRReaches.ptsToUninit_disjoint_ptsTo {fn : IRFn} {callees : CalleeEnv}
     IRReaches fn callees allocaBase post bid args (ptsToUninit a1 n1 ∗ ptsTo a2 dq bs ∗ R) tailPost :=
   IRReaches.assert_pure
     (Entails.trans (Entails.of_eq (sepConj_assoc _ _ _).symm)
-      (Entails.trans (sepConj_elim_left _ _) Carbon.ptsToUninit_disjoint_ptsTo)) h
+      (Entails.trans (sepConj_elim_left _ _) AtomSep.ptsToUninit_disjoint_ptsTo)) h
 
 /-- Extract address-range disjointness between two `ptsToUninit` regions inside `IRReaches`. -/
 theorem IRReaches.ptsToUninit_disjoint_uninit {fn : IRFn} {callees : CalleeEnv}
@@ -2168,7 +2546,7 @@ theorem IRReaches.ptsToUninit_disjoint_uninit {fn : IRFn} {callees : CalleeEnv}
     IRReaches fn callees allocaBase post bid args (ptsToUninit a1 n1 ∗ ptsToUninit a2 n2 ∗ R) tailPost :=
   IRReaches.assert_pure
     (Entails.trans (Entails.of_eq (sepConj_assoc _ _ _).symm)
-      (Entails.trans (sepConj_elim_left _ _) Carbon.ptsToUninit_disjoint_uninit)) h
+      (Entails.trans (sepConj_elim_left _ _) AtomSep.ptsToUninit_disjoint_uninit)) h
 
 /-- Extract the user-VA non-wraparound bound for the `i`-th stack alloca inside `IRReaches`. -/
 theorem IRReaches.alloca_va_bound {fn : IRFn} {callees : CalleeEnv}
@@ -2272,7 +2650,7 @@ theorem wpOps_call2 {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
     · simp at hlen⟩
 
 theorem wpOps_callIndirect {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
-    {targetIdx : VarId} {argIdxs : List VarId} {retCount : Nat} {rest : List Op}
+    {targetIdx : VarId} {argIdxs : List VarId} {retCount : Nat} {isSret : Bool} {rest : List Op}
     {env : List Val} {P R : SepProp} {spec : IRCallSpec}
     {k : List Val → SepProp → Prop}
     (hcall : callees.hasCallAddr (envGet env targetIdx).as64 spec)
@@ -2280,33 +2658,36 @@ theorem wpOps_callIndirect {callees : CalleeEnv} {allocaBase : AllocaId → BitV
     (hnext : ∀ retVals : List Val, retVals.length = retCount →
       (∀ v ∈ retVals, ∃ x : BitVec 64, v = .i64 x) →
       wpOps callees allocaBase rest (retVals.reverse ++ env)
-        (spec.post (envGetList env argIdxs) retVals ∗ R) k) :
-    wpOps callees allocaBase (.callIndirect targetIdx argIdxs retCount :: rest) env P k :=
-  wpOps_step ⟨spec, R, hcall, hent, hnext⟩
+        (spec.post (envGetList env argIdxs) retVals ∗ R) k)
+    (hsret : spec.isSret = isSret := by rfl) :
+    wpOps callees allocaBase (.callIndirect targetIdx argIdxs retCount isSret :: rest) env P k :=
+  wpOps_step ⟨spec, R, hcall, hsret, hent, hnext⟩
 
 theorem wpOps_callIndirect0 {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
-    {targetIdx : VarId} {argIdxs : List VarId} {rest : List Op}
+    {targetIdx : VarId} {argIdxs : List VarId} {isSret : Bool} {rest : List Op}
     {env : List Val} {P R : SepProp} {spec : IRCallSpec}
     {k : List Val → SepProp → Prop}
     (hcall : callees.hasCallAddr (envGet env targetIdx).as64 spec)
     (hent : P ⊢ spec.pre (envGetList env argIdxs) ∗ R)
-    (hnext : wpOps callees allocaBase rest env (spec.post (envGetList env argIdxs) [] ∗ R) k) :
-    wpOps callees allocaBase (.callIndirect targetIdx argIdxs 0 :: rest) env P k :=
-  wpOps_step ⟨spec, R, hcall, hent, fun rv hlen _ => by
+    (hnext : wpOps callees allocaBase rest env (spec.post (envGetList env argIdxs) [] ∗ R) k)
+    (hsret : spec.isSret = isSret := by rfl) :
+    wpOps callees allocaBase (.callIndirect targetIdx argIdxs 0 isSret :: rest) env P k :=
+  wpOps_step ⟨spec, R, hcall, hsret, hent, fun rv hlen _ => by
     cases rv with
     | nil => exact hnext
     | cons _ _ => simp at hlen⟩
 
 theorem wpOps_callIndirect1 {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
-    {targetIdx : VarId} {argIdxs : List VarId} {rest : List Op}
+    {targetIdx : VarId} {argIdxs : List VarId} {isSret : Bool} {rest : List Op}
     {env : List Val} {P R : SepProp} {spec : IRCallSpec}
     {k : List Val → SepProp → Prop}
     (hcall : callees.hasCallAddr (envGet env targetIdx).as64 spec)
     (hent : P ⊢ spec.pre (envGetList env argIdxs) ∗ R)
     (hnext : ∀ v0 : BitVec 64,
-      wpOps callees allocaBase rest (.i64 v0 :: env) (spec.post (envGetList env argIdxs) [.i64 v0] ∗ R) k) :
-    wpOps callees allocaBase (.callIndirect targetIdx argIdxs 1 :: rest) env P k :=
-  wpOps_step ⟨spec, R, hcall, hent, fun rv hlen hi64 => by
+      wpOps callees allocaBase rest (.i64 v0 :: env) (spec.post (envGetList env argIdxs) [.i64 v0] ∗ R) k)
+    (hsret : spec.isSret = isSret := by rfl) :
+    wpOps callees allocaBase (.callIndirect targetIdx argIdxs 1 isSret :: rest) env P k :=
+  wpOps_step ⟨spec, R, hcall, hsret, hent, fun rv hlen hi64 => by
     rcases rv with _ | ⟨v0, _ | _⟩
     · simp at hlen
     · obtain ⟨x0, rfl⟩ := hi64 v0 (by simp)
@@ -2314,16 +2695,17 @@ theorem wpOps_callIndirect1 {callees : CalleeEnv} {allocaBase : AllocaId → Bit
     · simp at hlen⟩
 
 theorem wpOps_callIndirect2 {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
-    {targetIdx : VarId} {argIdxs : List VarId} {rest : List Op}
+    {targetIdx : VarId} {argIdxs : List VarId} {isSret : Bool} {rest : List Op}
     {env : List Val} {P R : SepProp} {spec : IRCallSpec}
     {k : List Val → SepProp → Prop}
     (hcall : callees.hasCallAddr (envGet env targetIdx).as64 spec)
     (hent : P ⊢ spec.pre (envGetList env argIdxs) ∗ R)
     (hnext : ∀ v0 v1 : BitVec 64,
       wpOps callees allocaBase rest (.i64 v1 :: .i64 v0 :: env)
-        (spec.post (envGetList env argIdxs) [.i64 v0, .i64 v1] ∗ R) k) :
-    wpOps callees allocaBase (.callIndirect targetIdx argIdxs 2 :: rest) env P k :=
-  wpOps_step ⟨spec, R, hcall, hent, fun rv hlen hi64 => by
+        (spec.post (envGetList env argIdxs) [.i64 v0, .i64 v1] ∗ R) k)
+    (hsret : spec.isSret = isSret := by rfl) :
+    wpOps callees allocaBase (.callIndirect targetIdx argIdxs 2 isSret :: rest) env P k :=
+  wpOps_step ⟨spec, R, hcall, hsret, hent, fun rv hlen hi64 => by
     rcases rv with _ | ⟨v0, _ | ⟨v1, _ | _⟩⟩
     · simp at hlen
     · simp at hlen
@@ -2331,6 +2713,252 @@ theorem wpOps_callIndirect2 {callees : CalleeEnv} {allocaBase : AllocaId → Bit
       obtain ⟨x1, rfl⟩ := hi64 v1 (by simp)
       exact hnext x0 x1
     · simp at hlen⟩
+
+/-! ## `arm64VDecWorld` Instance & `WPGeneric ↔ WP` Equivalence Bridge -/
+
+/-- Canonical `VDecWorld` instance backed by `AtomSep.SepProp`. -/
+@[expose] def arm64VDecWorld : VDecWorld where
+  Prop_ := AtomSep.SepProp
+  Entails := AtomSep.Entails
+  emp := AtomSep.emp
+  pure := AtomSep.pure
+  sepConj := AtomSep.sepConj
+  sepExists := fun Φ => AtomSep.sepExists Φ
+  bupd := AtomSep.bupd
+  ptsTo := AtomSep.ptsTo
+  ptsToUninit := AtomSep.ptsToUninit
+  exclFuel := AtomSep.exclFuel
+  vaLimit := USER_VA_LIMIT
+  vaLimit_le := by decide
+  entails_refl := Entails.rfl
+  entails_trans := Entails.trans
+  sepConj_assoc := AtomSep.sepConj_assoc
+  sepConj_comm := AtomSep.sepConj_comm
+  emp_sepConj := AtomSep.emp_sepConj
+  sepConj_mono := AtomSep.sepConj_mono
+  sepConj_elim_left := AtomSep.sepConj_elim_left
+  pure_true := AtomSep.pure_true
+  pure_intro := AtomSep.pure_intro
+  pure_elim := AtomSep.pure_elim
+  pure_sepConj_elim_left := AtomSep.pure_sepConj_elim_left
+  pure_sepConj_intro_left := AtomSep.pure_sepConj_intro_left
+  assert_pure_left := AtomSep.assert_pure_left
+  sepExists_elim := AtomSep.sepExists_elim
+  sepExists_intro := fun x h => Entails.trans h (AtomSep.sepExists_intro _ x)
+  sepExists_sepConj_l := AtomSep.sepExists_sepConj_left
+  bupd_intro := AtomSep.bupd_intro
+  bupd_mono := AtomSep.bupd_mono
+  bupd_idemp := fun P => Entails.of_eq (AtomSep.bupd_trans P)
+  bupd_frame_r := AtomSep.bupd_frame_r
+  bupd_pure_elim := AtomSep.bupd_pure_elim_sep
+  ptsTo_nil := AtomSep.ptsTo_nil
+  ptsTo_append := AtomSep.ptsTo_append
+  ptsTo_length_le := AtomSep.ptsTo_length_le
+  ptsToUninit_zero := AtomSep.ptsToUninit_zero
+  ptsToUninit_add := AtomSep.ptsToUninit_add
+  ptsToUninit_length_le := AtomSep.ptsToUninit_length_le
+  ptsTo_uninit_of_full := AtomSep.ptsTo_uninit_of_full
+  ptsTo_va_bound := AtomSep.ptsTo_va_bound
+  ptsToUninit_va_bound := AtomSep.ptsToUninit_va_bound
+  ptsToUninit_disjoint_ptsTo := AtomSep.ptsToUninit_disjoint_ptsTo
+  ptsToUninit_disjoint_uninit := AtomSep.ptsToUninit_disjoint_uninit
+
+/-- Lift an ARM64 `IRCallSpec` to `IRCallSpecW arm64VDecWorld`. -/
+@[expose, reducible] def IRCallSpec.toW (s : IRCallSpec) : IRCallSpecW arm64VDecWorld :=
+  { pre := s.pre, post := s.post, isSret := s.isSret,
+    vargCount := s.vargCount, vretCount := s.vretCount }
+
+/-- Lower an `IRCallSpecW arm64VDecWorld` back to `IRCallSpec`. -/
+@[expose, reducible] def IRCallSpecW.ofW (s : IRCallSpecW arm64VDecWorld) : IRCallSpec :=
+  { pre := s.pre, post := s.post, isSret := s.isSret,
+    vargCount := s.vargCount, vretCount := s.vretCount }
+
+/-- Lift an ARM64 `CalleeEnv` to `CalleeEnvW arm64VDecWorld`. -/
+@[expose, reducible] def CalleeEnv.toW (c : CalleeEnv) : CalleeEnvW arm64VDecWorld :=
+  { symAddr := c.symAddr
+    hasCall := fun sym s => c.hasCall sym s.ofW
+    hasCallAddr := fun addr s => c.hasCallAddr addr s.ofW
+    hasTailCall := fun sym s => c.hasTailCall sym s.ofW
+    hasCall_to_tail := fun sym s h => c.hasCall_to_tail sym s.ofW h }
+
+theorem allocasUninitW_arm64_eq (ab : AllocaId → BitVec 64) (allocas : List Nat) (idx : Nat) :
+    allocasUninitW arm64VDecWorld ab allocas idx = allocasUninit ab allocas idx := by
+  induction allocas generalizing idx with
+  | nil => rfl
+  | cons sz rest ih =>
+      simp only [allocasUninitW, allocasUninit, ih]
+      rfl
+
+theorem wpOpStep_of_W {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {op : Op} {env : List Val} {P : SepProp} {k : List Val → SepProp → Prop}
+    (h : wpOpStepW arm64VDecWorld callees.toW allocaBase op env P k) :
+    wpOpStep callees allocaBase op env P k := by
+  cases op with
+  | pure _ _ | undef64 | load _ _ _ _ | loadPair64 _ | loadD _ | loadQ _ | loadPairQ _
+  | loadVecN _ _ _ | store _ _ _ | storePair64 _ _ _ | storeD _ _ | storeQ _ _
+  | storePairQ _ _ _ | storeVecN _ _ _ | loadAtomic _ _ _ | storeAtomic _ _ _
+  | atomicRmw _ _ _ _ _ | cas _ _ _ _ _ | stxr _ _ _ =>
+      exact h
+  | call sym args rc vrc =>
+      cases vrc with
+      | zero =>
+          rcases h with ⟨spec, R, hcall, hent, hk⟩
+          exact ⟨spec.ofW, R, hcall, hent, hk⟩
+      | succ vrc' =>
+          rcases h with ⟨spec, R, hcall, hent, hk⟩
+          exact ⟨spec.ofW, R, hcall, hent, hk⟩
+  | callIndirect tgt args rc isSret vac vrc =>
+      cases vac <;> cases vrc
+      · rcases h with ⟨spec, R, hcall, hsret, hent, hk⟩
+        exact ⟨spec.ofW, R, hcall, hsret, hent, hk⟩
+      · rcases h with ⟨spec, R, hcall, hsret, hva, hvr, hent, hk⟩
+        exact ⟨spec.ofW, R, hcall, hsret, hva, hvr, hent, hk⟩
+      · rcases h with ⟨spec, R, hcall, hsret, hva, hvr, hent, hk⟩
+        exact ⟨spec.ofW, R, hcall, hsret, hva, hvr, hent, hk⟩
+      · rcases h with ⟨spec, R, hcall, hsret, hva, hvr, hent, hk⟩
+        exact ⟨spec.ofW, R, hcall, hsret, hva, hvr, hent, hk⟩
+
+private theorem wpOps_of_W_aux {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {ops : List Op} {env : List Val} {P : arm64VDecWorld.Prop_}
+    {k : List Val → arm64VDecWorld.Prop_ → Prop}
+    (h : wpOpsW arm64VDecWorld callees.toW allocaBase ops env P k) :
+    wpOps callees allocaBase ops env P k := by
+  induction h with
+  | nil hk => exact .nil hk
+  | step hstep _ ih => exact .step (wpOpStep_of_W hstep) ih
+  | conseq hent _ ih => exact .conseq hent ih
+  | bupd _ ih => exact .bupd ih
+  | pure_left _ ih => exact .pure_left ih
+  | exists_left _ ih => exact .exists_left ih
+  | materialize_uninit addr len _ ih => exact .materialize_uninit addr len ih
+
+theorem wpOps_of_W {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {ops : List Op} {env : List Val} {P : SepProp} {k : List Val → SepProp → Prop}
+    (h : wpOpsW arm64VDecWorld callees.toW allocaBase ops env P k) :
+    wpOps callees allocaBase ops env P k :=
+  wpOps_of_W_aux h
+
+theorem wpOpsW_of_wpOps {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {ops : List Op} {env : List Val} {P : SepProp} {k : List Val → SepProp → Prop}
+    (h : wpOps callees allocaBase ops env P k) :
+    wpOpsW arm64VDecWorld callees.toW allocaBase ops env P k := by
+  induction h with
+  | nil hk => exact .nil hk
+  | @step op rest env P k K hstep _ ih =>
+      refine .step ?_ ih
+      cases op with
+      | pure _ _ | undef64 | load _ _ _ _ | loadPair64 _ | loadD _ | loadQ _ | loadPairQ _
+      | loadVecN _ _ _ | store _ _ _ | storePair64 _ _ _ | storeD _ _ | storeQ _ _
+      | storePairQ _ _ _ | storeVecN _ _ _ | loadAtomic _ _ _ | storeAtomic _ _ _
+      | atomicRmw _ _ _ _ _ | cas _ _ _ _ _ | stxr _ _ _ =>
+          exact hstep
+      | call sym args rc vrc =>
+          cases vrc with
+          | zero =>
+              rcases hstep with ⟨spec, R, hcall, hent, hk⟩
+              exact ⟨spec.toW, R, hcall, hent, hk⟩
+          | succ vrc' =>
+              rcases hstep with ⟨spec, R, hcall, hent, hk⟩
+              exact ⟨spec.toW, R, hcall, hent, hk⟩
+      | callIndirect tgt args rc isSret vac vrc =>
+          cases vac <;> cases vrc
+          · rcases hstep with ⟨spec, R, hcall, hsret, hent, hk⟩
+            exact ⟨spec.toW, R, hcall, hsret, hent, hk⟩
+          · rcases hstep with ⟨spec, R, hcall, hsret, hva, hvr, hent, hk⟩
+            exact ⟨spec.toW, R, hcall, hsret, hva, hvr, hent, hk⟩
+          · rcases hstep with ⟨spec, R, hcall, hsret, hva, hvr, hent, hk⟩
+            exact ⟨spec.toW, R, hcall, hsret, hva, hvr, hent, hk⟩
+          · rcases hstep with ⟨spec, R, hcall, hsret, hva, hvr, hent, hk⟩
+            exact ⟨spec.toW, R, hcall, hsret, hva, hvr, hent, hk⟩
+  | conseq hent _ ih => exact .conseq hent ih
+  | bupd _ ih => exact .bupd ih
+  | pure_left _ ih => exact .pure_left ih
+  | exists_left _ ih => exact .exists_left ih
+  | materialize_uninit addr len _ ih => exact .materialize_uninit addr len ih
+
+theorem wpSwitch_of_W {onJump : BlockId → List Val → SepProp → Prop}
+    {env : List Val} {v : BitVec 64} {P : SepProp}
+    {cases : List (BitVec 64 × BlockId × List Nat)}
+    (h : wpSwitchW arm64VDecWorld onJump env v P cases) :
+    wpSwitch onJump env v P cases := by
+  induction cases with
+  | nil => exact h
+  | cons hd rest ih =>
+      rcases hd with ⟨k, tgt, args⟩
+      exact ⟨h.1, fun hne => ih (h.2 hne)⟩
+
+theorem wpTerm_of_W {callees : CalleeEnv}
+    {onJump : BlockId → List Val → SepProp → Prop}
+    {onRet onTailRet : List Val → SepProp → Prop}
+    {t : Term} {env : List Val} {P : SepProp}
+    {allocas : List Nat} {allocaBase : AllocaId → BitVec 64}
+    (h : wpTermW arm64VDecWorld callees.toW onJump onRet t env P allocas allocaBase onTailRet) :
+    wpTerm callees onJump onRet t env P allocas allocaBase onTailRet := by
+  cases t with
+  | jump _ _ | condBr _ _ _ _ _ | ret _ | unreachable => exact h
+  | switch _ _ => exact wpSwitch_of_W h
+  | tailCall sym args =>
+      cases allocas with
+      | nil =>
+          rcases h with ⟨spec, R, hcall, hent, hr⟩
+          exact ⟨spec.ofW, R, hcall, hent, hr⟩
+      | cons sz rest =>
+          rcases h with ⟨spec, R, hcall, hent, hr⟩
+          rw [allocasUninitW_arm64_eq] at hent
+          exact ⟨spec.ofW, R, hcall, hent, hr⟩
+  | callNoRet sym args =>
+      rcases h with ⟨spec, R, hcall, hent, hbot⟩
+      exact ⟨spec.ofW, R, hcall, hent, hbot⟩
+  | tailCallIndirect tgt args vac vrc =>
+      cases vac <;> cases vrc <;> cases allocas
+      · rcases h with ⟨spec, R, hcall, hsret, hent, hr⟩
+        exact ⟨spec.ofW, R, hcall, hsret, hent, hr⟩
+      · rcases h with ⟨spec, R, hcall, hsret, hent, hr⟩
+        rw [allocasUninitW_arm64_eq] at hent
+        exact ⟨spec.ofW, R, hcall, hsret, hent, hr⟩
+      · rcases h with ⟨spec, R, hcall, hsret, hva, hvr, hent, hr⟩
+        exact ⟨spec.ofW, R, hcall, hsret, hva, hvr, hent, hr⟩
+      · rcases h with ⟨spec, R, hcall, hsret, hva, hvr, hent, hr⟩
+        rw [allocasUninitW_arm64_eq] at hent
+        exact ⟨spec.ofW, R, hcall, hsret, hva, hvr, hent, hr⟩
+      · rcases h with ⟨spec, R, hcall, hsret, hva, hvr, hent, hr⟩
+        exact ⟨spec.ofW, R, hcall, hsret, hva, hvr, hent, hr⟩
+      · rcases h with ⟨spec, R, hcall, hsret, hva, hvr, hent, hr⟩
+        rw [allocasUninitW_arm64_eq] at hent
+        exact ⟨spec.ofW, R, hcall, hsret, hva, hvr, hent, hr⟩
+      · rcases h with ⟨spec, R, hcall, hsret, hva, hvr, hent, hr⟩
+        exact ⟨spec.ofW, R, hcall, hsret, hva, hvr, hent, hr⟩
+      · rcases h with ⟨spec, R, hcall, hsret, hva, hvr, hent, hr⟩
+        rw [allocasUninitW_arm64_eq] at hent
+        exact ⟨spec.ofW, R, hcall, hsret, hva, hvr, hent, hr⟩
+
+theorem wpBlock_of_W {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {b : BasicBlock} {onJump : BlockId → List Val → SepProp → Prop}
+    {onRet onTailRet : List Val → SepProp → Prop}
+    {args : List Val} {P : SepProp} {allocas : List Nat}
+    (h : wpBlockW arm64VDecWorld callees.toW allocaBase b onJump onRet args P allocas onTailRet) :
+    wpBlock callees allocaBase b onJump onRet args P allocas onTailRet :=
+  wpOps_of_W (wpOpsW_mono_k h fun _ _ ht => wpTerm_of_W ht)
+
+private theorem irReaches_of_W_aux {fn : IRFn} {callees : CalleeEnv}
+    {allocaBase : AllocaId → BitVec 64}
+    {post tailPost : List Val → arm64VDecWorld.Prop_} {bid : BlockId} {args : List Val}
+    {P : arm64VDecWorld.Prop_}
+    (h : IRReachesW arm64VDecWorld fn callees.toW allocaBase post bid args P tailPost) :
+    IRReaches fn callees allocaBase post bid args P tailPost := by
+  induction h with
+  | conseq hpre _ ih => exact .conseq hpre ih
+  | bupd hupd _ ih => exact .bupd hupd ih
+  | pure_left _ ih => exact .pure_left ih
+  | exists_left _ ih => exact .exists_left ih
+  | materialize_uninit addr len _ ih => exact .materialize_uninit addr len ih
+  | step_block hb hwp _ ih => exact IRReachesCore.step_block hb (wpBlock_of_W hwp) ih
+
+theorem irReaches_of_W {fn : IRFn} {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {post tailPost : List Val → SepProp} {bid : BlockId} {args : List Val} {P : SepProp}
+    (h : IRReachesW arm64VDecWorld fn callees.toW allocaBase post bid args P tailPost) :
+    IRReaches fn callees allocaBase post bid args P tailPost :=
+  irReaches_of_W_aux h
 
 /-! ## Reduced-Postcondition Call & Tail-Call Helpers (for `ir_call`) -/
 
@@ -2370,29 +2998,31 @@ theorem wpOps_call2_post_rw {callees : CalleeEnv} {allocaBase : AllocaId → Bit
   wpOps_bupd hent (wpOps_call2 hcall Entails.rfl fun v0 v1 => (hpostEq v0 v1) ▸ hnext v0 v1)
 
 theorem wpOps_callIndirect0_post_rw {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
-    {targetIdx : VarId} {argIdxs : List VarId} {rest : List Op}
+    {targetIdx : VarId} {argIdxs : List VarId} {isSret : Bool} {rest : List Op}
     {env : List Val} {P R postP : SepProp} {spec : IRCallSpec}
     {k : List Val → SepProp → Prop}
     (hcall : callees.hasCallAddr (envGet env targetIdx).as64 spec)
     (hent : P ⊢ |==> (spec.pre (envGetList env argIdxs) ∗ R))
     (hpostEq : spec.post (envGetList env argIdxs) [] = postP)
-    (hnext : wpOps callees allocaBase rest env (postP ∗ R) k) :
-    wpOps callees allocaBase (.callIndirect targetIdx argIdxs 0 :: rest) env P k :=
-  wpOps_bupd hent (wpOps_callIndirect0 hcall Entails.rfl (hpostEq ▸ hnext))
+    (hnext : wpOps callees allocaBase rest env (postP ∗ R) k)
+    (hsret : spec.isSret = isSret := by rfl) :
+    wpOps callees allocaBase (.callIndirect targetIdx argIdxs 0 isSret :: rest) env P k :=
+  wpOps_bupd hent (wpOps_callIndirect0 hcall Entails.rfl (hpostEq ▸ hnext) hsret)
 
 theorem wpOps_callIndirect1_post_rw {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
-    {targetIdx : VarId} {argIdxs : List VarId} {rest : List Op}
+    {targetIdx : VarId} {argIdxs : List VarId} {isSret : Bool} {rest : List Op}
     {env : List Val} {P R : SepProp} {postP : BitVec 64 → SepProp} {spec : IRCallSpec}
     {k : List Val → SepProp → Prop}
     (hcall : callees.hasCallAddr (envGet env targetIdx).as64 spec)
     (hent : P ⊢ |==> (spec.pre (envGetList env argIdxs) ∗ R))
     (hpostEq : ∀ v0 : BitVec 64, spec.post (envGetList env argIdxs) [.i64 v0] = postP v0)
-    (hnext : ∀ v0 : BitVec 64, wpOps callees allocaBase rest (.i64 v0 :: env) (postP v0 ∗ R) k) :
-    wpOps callees allocaBase (.callIndirect targetIdx argIdxs 1 :: rest) env P k :=
-  wpOps_bupd hent (wpOps_callIndirect1 hcall Entails.rfl fun v0 => (hpostEq v0) ▸ hnext v0)
+    (hnext : ∀ v0 : BitVec 64, wpOps callees allocaBase rest (.i64 v0 :: env) (postP v0 ∗ R) k)
+    (hsret : spec.isSret = isSret := by rfl) :
+    wpOps callees allocaBase (.callIndirect targetIdx argIdxs 1 isSret :: rest) env P k :=
+  wpOps_bupd hent (wpOps_callIndirect1 hcall Entails.rfl (fun v0 => (hpostEq v0) ▸ hnext v0) hsret)
 
 theorem wpOps_callIndirect2_post_rw {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
-    {targetIdx : VarId} {argIdxs : List VarId} {rest : List Op}
+    {targetIdx : VarId} {argIdxs : List VarId} {isSret : Bool} {rest : List Op}
     {env : List Val} {P R : SepProp} {postP : BitVec 64 → BitVec 64 → SepProp} {spec : IRCallSpec}
     {k : List Val → SepProp → Prop}
     (hcall : callees.hasCallAddr (envGet env targetIdx).as64 spec)
@@ -2400,16 +3030,17 @@ theorem wpOps_callIndirect2_post_rw {callees : CalleeEnv} {allocaBase : AllocaId
     (hpostEq : ∀ v0 v1 : BitVec 64,
       spec.post (envGetList env argIdxs) [.i64 v0, .i64 v1] = postP v0 v1)
     (hnext : ∀ v0 v1 : BitVec 64,
-      wpOps callees allocaBase rest (.i64 v1 :: .i64 v0 :: env) (postP v0 v1 ∗ R) k) :
-    wpOps callees allocaBase (.callIndirect targetIdx argIdxs 2 :: rest) env P k :=
-  wpOps_bupd hent (wpOps_callIndirect2 hcall Entails.rfl fun v0 v1 => (hpostEq v0 v1) ▸ hnext v0 v1)
+      wpOps callees allocaBase rest (.i64 v1 :: .i64 v0 :: env) (postP v0 v1 ∗ R) k)
+    (hsret : spec.isSret = isSret := by rfl) :
+    wpOps callees allocaBase (.callIndirect targetIdx argIdxs 2 isSret :: rest) env P k :=
+  wpOps_bupd hent (wpOps_callIndirect2 hcall Entails.rfl (fun v0 v1 => (hpostEq v0 v1) ▸ hnext v0 v1) hsret)
 
 theorem wpOps_tailCall_nil_post_rw {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
     {sym : SymId} {argIdxs : List Nat} {env : List Val} {P R : SepProp}
     {postP : List Val → SepProp} {spec : IRCallSpec}
     {onJump : BlockId → List Val → SepProp → Prop}
     {onRet onTailRet : List Val → SepProp → Prop}
-    (hcall : callees.hasCall sym spec)
+    (hcall : callees.hasTailCall sym spec)
     (hent : P ⊢ |==> (spec.pre (envGetList env argIdxs) ∗ R))
     (hpostEq : ∀ rv : List Val, spec.post (envGetList env argIdxs) rv = postP rv)
     (hret : ∀ rv : List Val, onRet rv (postP rv ∗ R)) :
@@ -2423,7 +3054,7 @@ theorem wpOps_tailCall_alloca_post_rw {callees : CalleeEnv} {allocaBase : Alloca
     {postP : List Val → SepProp} {spec : IRCallSpec}
     {onJump : BlockId → List Val → SepProp → Prop}
     {onRet onTailRet : List Val → SepProp → Prop}
-    (hcall : callees.hasCall sym spec)
+    (hcall : callees.hasTailCall sym spec)
     (hent : P ⊢ |==> (spec.pre (envGetList env argIdxs) ∗ allocasUninit allocaBase (sz :: restAllocas) 0 ∗ R))
     (hpostEq : ∀ rv : List Val, spec.post (envGetList env argIdxs) rv = postP rv)
     (hret : ∀ rv : List Val, onTailRet rv (postP rv ∗ R)) :
@@ -2437,7 +3068,7 @@ theorem wpTerm_tailCall_nil_post_rw {callees : CalleeEnv} {allocaBase : AllocaId
     {postP : List Val → SepProp} {spec : IRCallSpec}
     {onJump : BlockId → List Val → SepProp → Prop}
     {onRet onTailRet : List Val → SepProp → Prop}
-    (hcall : callees.hasCall sym spec)
+    (hcall : callees.hasTailCall sym spec)
     (hent : P ⊢ spec.pre (envGetList env argIdxs) ∗ R)
     (hpostEq : ∀ rv : List Val, spec.post (envGetList env argIdxs) rv = postP rv)
     (hret : ∀ rv : List Val, onRet rv (postP rv ∗ R)) :
@@ -2450,11 +3081,148 @@ theorem wpTerm_tailCall_alloca_post_rw {callees : CalleeEnv} {allocaBase : Alloc
     {postP : List Val → SepProp} {spec : IRCallSpec}
     {onJump : BlockId → List Val → SepProp → Prop}
     {onRet onTailRet : List Val → SepProp → Prop}
-    (hcall : callees.hasCall sym spec)
+    (hcall : callees.hasTailCall sym spec)
     (hent : P ⊢ spec.pre (envGetList env argIdxs) ∗ allocasUninit allocaBase (sz :: restAllocas) 0 ∗ R)
     (hpostEq : ∀ rv : List Val, spec.post (envGetList env argIdxs) rv = postP rv)
     (hret : ∀ rv : List Val, onTailRet rv (postP rv ∗ R)) :
     wpTerm callees onJump onRet (.tailCall sym argIdxs) env P (sz :: restAllocas) allocaBase onTailRet :=
   ⟨spec, R, hcall, hent, fun rv => (hpostEq rv) ▸ hret rv⟩
+
+theorem wpOps_tailCallIndirect_nil_post_rw {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {targetIdx : VarId} {argIdxs : List VarId} {env : List Val} {P R : SepProp}
+    {postP : List Val → SepProp} {spec : IRCallSpec}
+    {onJump : BlockId → List Val → SepProp → Prop}
+    {onRet onTailRet : List Val → SepProp → Prop}
+    (hcall : callees.hasCallAddr (envGet env targetIdx).as64 spec)
+    (hent : P ⊢ |==> (spec.pre (envGetList env argIdxs) ∗ R))
+    (hpostEq : ∀ rv : List Val, spec.post (envGetList env argIdxs) rv = postP rv)
+    (hret : ∀ rv : List Val, onRet rv (postP rv ∗ R))
+    (hsret : spec.isSret = false := by rfl) :
+    wpOps callees allocaBase [] env P
+      (fun env' P' => wpTerm callees onJump onRet (.tailCallIndirect targetIdx argIdxs) env' P' [] allocaBase onTailRet) :=
+  wpOps_bupd hent (wpOps_nil_intro ⟨spec, R, hcall, hsret, Entails.rfl, fun rv => (hpostEq rv) ▸ hret rv⟩)
+
+theorem wpOps_tailCallIndirect_alloca_post_rw {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {targetIdx : VarId} {argIdxs : List VarId} {env : List Val} {P R : SepProp}
+    {sz : Nat} {restAllocas : List Nat}
+    {postP : List Val → SepProp} {spec : IRCallSpec}
+    {onJump : BlockId → List Val → SepProp → Prop}
+    {onRet onTailRet : List Val → SepProp → Prop}
+    (hcall : callees.hasCallAddr (envGet env targetIdx).as64 spec)
+    (hent : P ⊢ |==> (spec.pre (envGetList env argIdxs) ∗ allocasUninit allocaBase (sz :: restAllocas) 0 ∗ R))
+    (hpostEq : ∀ rv : List Val, spec.post (envGetList env argIdxs) rv = postP rv)
+    (hret : ∀ rv : List Val, onTailRet rv (postP rv ∗ R))
+    (hsret : spec.isSret = false := by rfl) :
+    wpOps callees allocaBase [] env P
+      (fun env' P' => wpTerm callees onJump onRet (.tailCallIndirect targetIdx argIdxs) env' P'
+        (sz :: restAllocas) allocaBase onTailRet) :=
+  wpOps_bupd hent (wpOps_nil_intro ⟨spec, R, hcall, hsret, Entails.rfl, fun rv => (hpostEq rv) ▸ hret rv⟩)
+
+theorem wpTerm_tailCallIndirect_nil_post_rw {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {targetIdx : VarId} {argIdxs : List VarId} {env : List Val} {P R : SepProp}
+    {postP : List Val → SepProp} {spec : IRCallSpec}
+    {onJump : BlockId → List Val → SepProp → Prop}
+    {onRet onTailRet : List Val → SepProp → Prop}
+    (hcall : callees.hasCallAddr (envGet env targetIdx).as64 spec)
+    (hent : P ⊢ spec.pre (envGetList env argIdxs) ∗ R)
+    (hpostEq : ∀ rv : List Val, spec.post (envGetList env argIdxs) rv = postP rv)
+    (hret : ∀ rv : List Val, onRet rv (postP rv ∗ R))
+    (hsret : spec.isSret = false := by rfl) :
+    wpTerm callees onJump onRet (.tailCallIndirect targetIdx argIdxs) env P [] allocaBase onTailRet :=
+  ⟨spec, R, hcall, hsret, hent, fun rv => (hpostEq rv) ▸ hret rv⟩
+
+theorem wpTerm_tailCallIndirect_alloca_post_rw {callees : CalleeEnv} {allocaBase : AllocaId → BitVec 64}
+    {targetIdx : VarId} {argIdxs : List VarId} {env : List Val} {P R : SepProp}
+    {sz : Nat} {restAllocas : List Nat}
+    {postP : List Val → SepProp} {spec : IRCallSpec}
+    {onJump : BlockId → List Val → SepProp → Prop}
+    {onRet onTailRet : List Val → SepProp → Prop}
+    (hcall : callees.hasCallAddr (envGet env targetIdx).as64 spec)
+    (hent : P ⊢ spec.pre (envGetList env argIdxs) ∗ allocasUninit allocaBase (sz :: restAllocas) 0 ∗ R)
+    (hpostEq : ∀ rv : List Val, spec.post (envGetList env argIdxs) rv = postP rv)
+    (hret : ∀ rv : List Val, onTailRet rv (postP rv ∗ R))
+    (hsret : spec.isSret = false := by rfl) :
+    wpTerm callees onJump onRet (.tailCallIndirect targetIdx argIdxs) env P (sz :: restAllocas) allocaBase onTailRet :=
+  ⟨spec, R, hcall, hsret, hent, fun rv => (hpostEq rv) ▸ hret rv⟩
+
+/-! ## Switch / Jump-Table WP Helpers -/
+
+/-- Unfold one arm of a `wpSwitch` obligation. -/
+theorem wpSwitch_cons {onJump : BlockId → List Val → SepProp → Prop}
+    {env : List Val} {v k : BitVec 64} {P : SepProp}
+    {tgt : BlockId} {args : List Nat}
+    {rest : List (BitVec 64 × BlockId × List Nat)} :
+    wpSwitch onJump env v P ((k, tgt, args) :: rest) ↔
+      (v = k → onJump tgt (envGetList env args) P) ∧
+      (v ≠ k → wpSwitch onJump env v P rest) :=
+  Iff.rfl
+
+/-- Select the head arm of `wpSwitch` when the scrutinee matches its key. -/
+theorem wpSwitch_select_head {onJump : BlockId → List Val → SepProp → Prop}
+    {env : List Val} {v k : BitVec 64} {P : SepProp}
+    {tgt : BlockId} {args : List Nat}
+    {rest : List (BitVec 64 × BlockId × List Nat)}
+    (h : v = k)
+    (hjump : onJump tgt (envGetList env args) P) :
+    wpSwitch onJump env v P ((k, tgt, args) :: rest) :=
+  ⟨fun _ => hjump, fun hne => absurd h hne⟩
+
+/-- Skip the head arm of `wpSwitch` when the scrutinee does not match its key. -/
+theorem wpSwitch_select_tail {onJump : BlockId → List Val → SepProp → Prop}
+    {env : List Val} {v k : BitVec 64} {P : SepProp}
+    {tgt : BlockId} {args : List Nat}
+    {rest : List (BitVec 64 × BlockId × List Nat)}
+    (h : v ≠ k)
+    (hrest : wpSwitch onJump env v P rest) :
+    wpSwitch onJump env v P ((k, tgt, args) :: rest) :=
+  ⟨fun heq => absurd heq h, fun _ => hrest⟩
+
+/-- Reduce a `wpSwitch` obligation to the first matching arm returned by `List.find?`. -/
+theorem wpSwitch_of_mem_eq {onJump : BlockId → List Val → SepProp → Prop}
+    {env : List Val} {v k : BitVec 64} {P : SepProp}
+    {tgt : BlockId} {args : List Nat}
+    {cases : List (BitVec 64 × BlockId × List Nat)}
+    (hfind : cases.find? (fun c => decide (v = c.1)) = some (k, tgt, args))
+    (hjump : onJump tgt (envGetList env args) P) :
+    wpSwitch onJump env v P cases := by
+  induction cases with
+  | nil => simp at hfind
+  | cons hd rest ih =>
+      rcases hd with ⟨k', t', args'⟩
+      constructor
+      · intro hvk
+        have hEq : some (k', t', args') = some (k, tgt, args) := by
+          simpa [List.find?, hvk] using hfind
+        cases hEq
+        exact hjump
+      · intro hne
+        have hrest : rest.find? (fun c => decide (v = c.1)) = some (k, tgt, args) := by
+          simpa [List.find?, hne] using hfind
+        exact ih hrest
+
+/-- Reduce a `wpTerm` switch terminator directly to `wpSwitch`. -/
+theorem wpTerm_switch {callees : CalleeEnv}
+    {onJump : BlockId → List Val → SepProp → Prop}
+    {onRet : List Val → SepProp → Prop}
+    {scrut : Nat} {cases : List (BitVec 64 × BlockId × List Nat)}
+    {env : List Val} {P : SepProp}
+    {allocas : List Nat} {allocaBase : AllocaId → BitVec 64}
+    {onTailRet : List Val → SepProp → Prop} :
+    wpTerm callees onJump onRet (.switch scrut cases) env P allocas allocaBase onTailRet ↔
+      wpSwitch onJump env (envGet env scrut).as64 P cases :=
+  Iff.rfl
+
+/-- Step an empty op list ending in `Term.switch` directly to the arm selected by `List.find?`. -/
+theorem wpOps_nil_switch_select {callees : CalleeEnv} {allocaBase allocaBaseTerm : AllocaId → BitVec 64}
+    {env : List Val} {P : SepProp}
+    {onJ : BlockId → List Val → SepProp → Prop} {onR : List Val → SepProp → Prop}
+    {allocas : List Nat} {onTR : List Val → SepProp → Prop}
+    {scrut : Nat} {cases : List (BitVec 64 × BlockId × List Nat)}
+    {k : BitVec 64} {tgt : BlockId} {args : List Nat}
+    (hfind : cases.find? (fun c => decide ((envGet env scrut).as64 = c.1)) = some (k, tgt, args))
+    (hjump : onJ tgt (envGetList env args) P) :
+    wpOps callees allocaBase [] env P
+      (fun e Q => wpTerm callees onJ onR (.switch scrut cases) e Q allocas allocaBaseTerm onTR) :=
+  wpOps_nil_switch_intro (wpSwitch_of_mem_eq hfind hjump)
 
 end VDec.IR

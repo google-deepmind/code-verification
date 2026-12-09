@@ -31,12 +31,12 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon.Testing
+namespace AtomSep.Testing
 
 open Arm64
 open Arm64.Obj
 open Arm64.Process
-open Carbon.ObjLink
+open AtomSep.ObjLink
 
 @[expose] def wordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
   ws.flatMap Arm64.leBytes32
@@ -638,7 +638,7 @@ theorem a21_elfRunsTo_oomTrue_of_budgeted_test
     ElfRunsTo elfBytes (fun inputs => inputs.Valid)
       (fun inputs out => out.exitCode = 0#64 ∧ out.stdout = inputs.stdin)
       (fun _ _ => True) Program.pureMem :=
-  Carbon.Process.elfRunsTo_oomTrue_of_budgeted (fun inputs => 8192 + 4 * inputs.stdin.length) hbud
+  AtomSep.Process.elfRunsTo_oomTrue_of_budgeted (fun inputs => 8192 + 4 * inputs.stdin.length) hbud
 
 -- Negative test (`A21`, `#guard_msgs`): `elfRunsTo_oomTrue_of_budgeted`'s default `hpre_shift`
 -- rightly rejects a precondition `pre` that smuggles in a `physMemAvail` dependence.
@@ -661,7 +661,7 @@ example (elfBytes : List (BitVec 8))
     ElfRunsTo elfBytes (fun inputs => inputs.init.physMemAvail = 0)
       (fun inputs out => out.exitCode = 0#64 ∧ out.stdout = inputs.stdin)
       (fun _ _ => True) Program.pureMem :=
-  Carbon.Process.elfRunsTo_oomTrue_of_budgeted (fun _ => 4096) hbud
+  AtomSep.Process.elfRunsTo_oomTrue_of_budgeted (fun _ => 4096) hbud
 
 /-! ## Signal Disposition Ownership (`sigActionsOwn`) Regression Tests -/
 
@@ -1073,18 +1073,18 @@ example (m : BitVec 64) :
     ] }
 
 /-- Positive test: `step_sys_getrandom_zero_in_ctx` steps `syscall(SYS_getrandom, 1, 0, 0)` using
-    only `regsOwn` (without `ptsTo`/`ptsToUninit`, `oracleOwn`, or `oracleIdxOwn`), returning
-    `0#64` in `x0` and preserving any framed `oracleIdxOwn lb` untouched. -/
+    only `regsOwn` (without `ptsTo`/`ptsToUninit`), returning `0#64` in `x0` and preserving any
+    framed separation-logic assertion `R` untouched. -/
 theorem wave0_getrandom_zero_probe
-    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (rb0 : MachineRegs) (lb : Nat) :
+    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (rb0 : MachineRegs) (R : SepProp) :
     Reaches onExit (pl.atomAddr wave0GetrandomZeroAtom.id)
       (CodeAtomLoaded wave0GetrandomZeroAtom pl ∗
         regsOwn rb0 ∗
-        oracleIdxOwn lb)
+        R)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗
         ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
           regsOwn rb' ∗
-          oracleIdxOwn lb ∗
+          R ∗
           ⌜rb'.x0 = 0#64⌝) := by
   sym_steps
   refine with_atom_svc_word wave0GetrandomZeroAtom 16 fun hcode halign => ?_
@@ -1158,4 +1158,4 @@ theorem wave0_step_sys_mprotect_rx_in_ctx_surface
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) post :=
   Reaches.step_sys_mprotect_rx_in_ctx hcode hrx halign hnr hprot hpg hlim hbs_len hcont
 
-end Carbon.Testing
+end AtomSep.Testing

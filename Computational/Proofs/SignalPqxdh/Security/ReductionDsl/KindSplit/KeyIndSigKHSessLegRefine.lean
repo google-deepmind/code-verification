@@ -81,48 +81,19 @@ theorem simulateQ_primElimL_embedGdhSigDdh {α : Type} (mx : OracleComp GdhSimSp
   induction mx using OracleComp.inductionOn with
   | pure a => rfl
   | query_bind q k ih =>
-    rcases q with (n | pq) | dq
-    · change simulateQ (primElimL sigAndDdhSpec P)
-          (liftM (OracleSpec.query (spec := SigDdhSimSpec) (Sum.inl (Sum.inl n))) >>=
-            fun u => embedGdhSigDdh (k u)) =
-        embedGdhSigDdh (simulateQ (primElimL gapDhOracleSpec P)
-          (liftM (OracleSpec.query (spec := GdhSimSpec) (Sum.inl (Sum.inl n))) >>= k))
-      rw [simulateQ_bind, simulateQ_bind, embedGdhSigDdh_bind]
-      have hq : simulateQ (primElimL sigAndDdhSpec P)
-          (liftM (OracleSpec.query (spec := SigDdhSimSpec) (Sum.inl (Sum.inl n)))) =
-          embedGdhSigDdh (simulateQ (primElimL gapDhOracleSpec P)
-            (liftM (OracleSpec.query (spec := GdhSimSpec) (Sum.inl (Sum.inl n))))) := by
-        simp only [simulateQ_query, primElimL]
-        exact (bind_pure _).symm
-      rw [hq]
-      congr 1; funext u; exact ih u
-    · change simulateQ (primElimL sigAndDdhSpec P)
-          (liftM (OracleSpec.query (spec := SigDdhSimSpec) (Sum.inl (Sum.inr pq))) >>=
-            fun u => embedGdhSigDdh (k u)) =
-        embedGdhSigDdh (simulateQ (primElimL gapDhOracleSpec P)
-          (liftM (OracleSpec.query (spec := GdhSimSpec) (Sum.inl (Sum.inr pq))) >>= k))
-      rw [simulateQ_bind, simulateQ_bind, embedGdhSigDdh_bind]
-      have hq : simulateQ (primElimL sigAndDdhSpec P)
-          (liftM (OracleSpec.query (spec := SigDdhSimSpec) (Sum.inl (Sum.inr pq)))) =
-          embedGdhSigDdh (simulateQ (primElimL gapDhOracleSpec P)
-            (liftM (OracleSpec.query (spec := GdhSimSpec) (Sum.inl (Sum.inr pq))))) := by
-        simp [primElimL]
-      rw [hq]
-      congr 1; funext u; exact ih u
-    · change simulateQ (primElimL sigAndDdhSpec P)
-          (liftM (OracleSpec.query (spec := SigDdhSimSpec) (Sum.inr (Sum.inr dq))) >>=
-            fun u => embedGdhSigDdh (k u)) =
-        embedGdhSigDdh (simulateQ (primElimL gapDhOracleSpec P)
-          (liftM (OracleSpec.query (spec := GdhSimSpec) (Sum.inr dq)) >>= k))
-      rw [simulateQ_bind, simulateQ_bind, embedGdhSigDdh_bind]
-      have hq : simulateQ (primElimL sigAndDdhSpec P)
-          (liftM (OracleSpec.query (spec := SigDdhSimSpec) (Sum.inr (Sum.inr dq)))) =
-          embedGdhSigDdh (simulateQ (primElimL gapDhOracleSpec P)
-            (liftM (OracleSpec.query (spec := GdhSimSpec) (Sum.inr dq)))) := by
-        simp only [simulateQ_query, primElimL]
-        exact (bind_pure _).symm
-      rw [hq]
-      congr 1; funext u; exact ih u
+    rw [embedGdhSigDdh_bind, simulateQ_bind, simulateQ_bind, embedGdhSigDdh_bind]
+    congr 1
+    · rcases q with (n | pq) | dq
+      · change simulateQ (primElimL sigAndDdhSpec P)
+            (liftM (OracleSpec.query (spec := SigDdhSimSpec) (Sum.inl (Sum.inl n))) >>= pure) = _
+        rw [bind_pure]; simp only [simulateQ_query, primElimL]; exact (bind_pure _).symm
+      · change simulateQ (primElimL sigAndDdhSpec P)
+            (liftM (OracleSpec.query (spec := SigDdhSimSpec) (Sum.inl (Sum.inr pq))) >>= pure) = _
+        rw [bind_pure]; simp [primElimL]
+      · change simulateQ (primElimL sigAndDdhSpec P)
+            (liftM (OracleSpec.query (spec := SigDdhSimSpec) (Sum.inr (Sum.inr dq))) >>= pure) = _
+        rw [bind_pure]; simp only [simulateQ_query, primElimL]; exact (bind_pure _).symm
+    · funext u; exact ih u
 
 /-! ## State lifts -/
 
@@ -250,25 +221,8 @@ theorem embedGdhSigDdh_support_mem {α : Type} {m : OracleComp GdhSimSpec α} {x
     rw [embedGdhSigDdh_pure, support_pure] at hx
     simpa [support_pure] using hx
   | query_bind q k ih =>
-    rcases q with (n | pq) | dq
-    · change x ∈ support
-          (liftM (OracleSpec.query (spec := SigDdhSimSpec) (Sum.inl (Sum.inl n))) >>=
-            fun u => embedGdhSigDdh (k u)) at hx
-      rw [mem_support_bind_iff] at hx ⊢
-      obtain ⟨u, _, hx'⟩ := hx
-      exact ⟨u, by simp, ih u hx'⟩
-    · change x ∈ support
-          (liftM (OracleSpec.query (spec := SigDdhSimSpec) (Sum.inl (Sum.inr pq))) >>=
-            fun u => embedGdhSigDdh (k u)) at hx
-      rw [mem_support_bind_iff] at hx ⊢
-      obtain ⟨u, _, hx'⟩ := hx
-      exact ⟨u, by simp, ih u hx'⟩
-    · change x ∈ support
-          (liftM (OracleSpec.query (spec := SigDdhSimSpec) (Sum.inr (Sum.inr dq))) >>=
-            fun u => embedGdhSigDdh (k u)) at hx
-      rw [mem_support_bind_iff] at hx ⊢
-      obtain ⟨u, _, hx'⟩ := hx
-      exact ⟨u, by simp, ih u hx'⟩
+    rw [embedGdhSigDdh_bind, mem_support_bind_iff] at hx
+    rw [mem_support_bind_iff]; obtain ⟨u, _, hx'⟩ := hx; exact ⟨u, by simp, ih u hx'⟩
 
 theorem embedGdhSigDdh_coinDropRel {α : Type} {m₁ m₂ : OracleComp GdhSimSpec α}
     (h : CoinDropRel m₁ m₂) : CoinDropRel (embedGdhSigDdh m₁) (embedGdhSigDdh m₂) := by

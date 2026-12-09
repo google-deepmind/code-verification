@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Carbon Carbon.ObjLink VDec.IR
+open Arm64 AtomSep AtomSep.ObjLink VDec.IR
 
 /-- Pointwise relation over two equal-length lists (zero-overhead `List.Forall₂` replacement). -/
 inductive ListForall2 {α β : Type _} (R : α → β → Prop) : List α → List β → Prop where
@@ -45,6 +45,15 @@ theorem ListForall2.append {α β : Type _} {R : α → β → Prop}
   induction h1 with
   | nil => exact h2
   | cons ha _ ih => exact .cons ha ih
+
+theorem ListForall2.append_zipIdx {α β : Type _} {R : α × Nat → β → Prop}
+    {xs1 xs2 : List α} {ys1 ys2 : List β} {k : Nat} (k2 : Nat)
+    (h1 : ListForall2 R (xs1.zipIdx k) ys1)
+    (h2 : ListForall2 R (xs2.zipIdx k2) ys2)
+    (hk : k + xs1.length = k2 := by decide +kernel) :
+    ListForall2 R ((xs1 ++ xs2).zipIdx k) (ys1 ++ ys2) := by
+  rw [List.zipIdx_append, hk]
+  exact h1.append h2
 
 /-! ## 1. Linear Byte-Chunk Matching -/
 
@@ -139,7 +148,8 @@ theorem word32OfBytesLE_append_cons4 (pre : List (BitVec 8)) (b0 b1 b2 b3 : BitV
     match mi.reloc with
     | .none =>
         (relocSiteAt relocs off).isNone && (Arm64.decode w == some mi.inst)
-    | .call26 _ target argCount retCount _ addend | .call26Sret _ target argCount retCount _ addend =>
+    | .call26 _ target argCount retCount _ addend vargCount vretCount
+    | .call26Sret _ target argCount retCount _ addend vargCount vretCount =>
         match relocSiteAt relocs off with
         | some r =>
             (r.kind == .call26) &&
@@ -148,9 +158,12 @@ theorem word32OfBytesLE_append_cons4 (pre : List (BitVec 8)) (b0 b1 b2 b3 : BitV
             (r.target == target) &&
             ((w &&& 0xfc000000#32) == 0x94000000#32) &&
             decide (argCount ≤ 8) &&
-            decide (retCount ≤ 2)
+            decide (retCount ≤ 2) &&
+            decide (vargCount ≤ 8) &&
+            decide (vretCount ≤ 8)
         | none => false
-    | .jump26 _ target argCount addend | .jump26Sret _ target argCount addend =>
+    | .jump26 _ target argCount addend vargCount
+    | .jump26Sret _ target argCount addend vargCount =>
         match relocSiteAt relocs off with
         | some r =>
             (r.kind == .jump26) &&
@@ -158,7 +171,8 @@ theorem word32OfBytesLE_append_cons4 (pre : List (BitVec 8)) (b0 b1 b2 b3 : BitV
             validCallAddend target addend &&
             (r.target == target) &&
             ((w &&& 0xfc000000#32) == 0x14000000#32) &&
-            decide (argCount ≤ 8)
+            decide (argCount ≤ 8) &&
+            decide (vargCount ≤ 8)
         | none => false
     | .adrpAdd _ _ _ _ | .gotPair _ _ _ | .stackProbeLoop _ _ _ => false
     | .adrpPage _ target addend rd =>
@@ -214,23 +228,26 @@ theorem word32OfBytesLE_append_cons4 (pre : List (BitVec 8)) (b0 b1 b2 b3 : BitV
             (w.extractLsb' 5 5 != 31#5)
         | none => false
     | .ldstLo12 _ target addend kind =>
-        match isLdstLo12Kind kind, Carbon.lo12RelocScale? kind, relocSiteAt relocs off with
+        match isLdstLo12Kind kind, AtomSep.lo12RelocScale? kind, relocSiteAt relocs off with
         | true, some scale, some r =>
             (r.kind == kind) &&
             (r.target == target) &&
             (r.addend == addend) &&
             (Arm64.decode w == some mi.inst) &&
-            (Carbon.decodeLo12MemWord? scale w 0#64 == some mi.inst)
+            (AtomSep.decodeLo12MemWord? scale w 0#64 == some mi.inst)
         | _, _, _ => false
-    | .blr argCount retCount _ =>
+    | .blr argCount retCount _ _ vargCount vretCount =>
         (relocSiteAt relocs off).isNone &&
         (Arm64.decode w == some mi.inst) &&
         decide (argCount ≤ 8) &&
-        decide (retCount ≤ 2)
-    | .tailBr argCount =>
+        decide (retCount ≤ 2) &&
+        decide (vargCount ≤ 8) &&
+        decide (vretCount ≤ 8)
+    | .tailBr argCount vargCount =>
         (relocSiteAt relocs off).isNone &&
         (Arm64.decode w == some mi.inst) &&
-        decide (argCount ≤ 8)
+        decide (argCount ≤ 8) &&
+        decide (vargCount ≤ 8)
     | .adrAnchor anchorOff =>
         (relocSiteAt relocs off).isNone &&
         (Arm64.decode w == some mi.inst) &&
@@ -247,18 +264,21 @@ theorem word32OfBytesLE_append_cons4 (pre : List (BitVec 8)) (b0 b1 b2 b3 : BitV
          | .br rn => (rn != .sp) && (rn != .xzr)
          | _ => false) &&
         !cases.isEmpty
-    | .selfCall _ argCount retCount _ _ =>
+    | .selfCall _ argCount retCount _ _ vargCount vretCount =>
         (relocSiteAt relocs off).isNone &&
         (Arm64.decode w == some mi.inst) &&
         decide (argCount ≤ 8) &&
         decide (retCount ≤ 2) &&
+        decide (vargCount ≤ 8) &&
+        decide (vretCount ≤ 8) &&
         match mi.inst with
         | .bl imm => BitVec.ofNat 64 off + imm == 0#64
         | _ => false
-    | .selfTailCall _ argCount _ =>
+    | .selfTailCall _ argCount _ vargCount =>
         (relocSiteAt relocs off).isNone &&
         (Arm64.decode w == some mi.inst) &&
         decide (argCount ≤ 8) &&
+        decide (vargCount ≤ 8) &&
         match mi.inst with
         | .b imm => BitVec.ofNat 64 off + imm == 0#64
         | _ => false
@@ -630,7 +650,8 @@ theorem peekRelocAt_eq_relocSiteAt {rs : List RelocSite} {off : Nat}
         | r :: rest =>
             if r.offset == off then (false, r :: rest)
             else (Arm64.decode w == some mi.inst, r :: rest)
-    | .call26 _ target argCount retCount _ addend | .call26Sret _ target argCount retCount _ addend =>
+    | .call26 _ target argCount retCount _ addend vargCount vretCount
+    | .call26Sret _ target argCount retCount _ addend vargCount vretCount =>
         match advanceRelocs off rs with
         | [] => (false, [])
         | r :: rest =>
@@ -641,9 +662,12 @@ theorem peekRelocAt_eq_relocSiteAt {rs : List RelocSite} {off : Nat}
                (r.target == target) &&
                ((w &&& 0xfc000000#32) == 0x94000000#32) &&
                decide (argCount ≤ 8) &&
-               decide (retCount ≤ 2), r :: rest)
+               decide (retCount ≤ 2) &&
+               decide (vargCount ≤ 8) &&
+               decide (vretCount ≤ 8), r :: rest)
             else (false, r :: rest)
-    | .jump26 _ target argCount addend | .jump26Sret _ target argCount addend =>
+    | .jump26 _ target argCount addend vargCount
+    | .jump26Sret _ target argCount addend vargCount =>
         match advanceRelocs off rs with
         | [] => (false, [])
         | r :: rest =>
@@ -653,7 +677,8 @@ theorem peekRelocAt_eq_relocSiteAt {rs : List RelocSite} {off : Nat}
                validCallAddend target addend &&
                (r.target == target) &&
                ((w &&& 0xfc000000#32) == 0x14000000#32) &&
-               decide (argCount ≤ 8), r :: rest)
+               decide (argCount ≤ 8) &&
+               decide (vargCount ≤ 8), r :: rest)
             else (false, r :: rest)
     | .adrpAdd _ _ _ _ | .gotPair _ _ _ | .stackProbeLoop _ _ _ => (false, rs)
     | .adrpPage _ target addend rd =>
@@ -725,37 +750,43 @@ theorem peekRelocAt_eq_relocSiteAt {rs : List RelocSite} {off : Nat}
         | [] => (false, [])
         | r :: rest =>
             if r.offset == off then
-              match isLdstLo12Kind kind, Carbon.lo12RelocScale? kind with
+              match isLdstLo12Kind kind, AtomSep.lo12RelocScale? kind with
               | true, some scale =>
                   ((r.kind == kind) &&
                    (r.target == target) &&
                    (r.addend == addend) &&
                    (Arm64.decode w == some mi.inst) &&
-                   (Carbon.decodeLo12MemWord? scale w 0#64 == some mi.inst), r :: rest)
+                   (AtomSep.decodeLo12MemWord? scale w 0#64 == some mi.inst), r :: rest)
               | _, _ => (false, r :: rest)
             else (false, r :: rest)
-    | .blr argCount retCount _ =>
+    | .blr argCount retCount _ _ vargCount vretCount =>
         match advanceRelocs off rs with
         | [] =>
             ((Arm64.decode w == some mi.inst) &&
              decide (argCount ≤ 8) &&
-             decide (retCount ≤ 2), [])
+             decide (retCount ≤ 2) &&
+             decide (vargCount ≤ 8) &&
+             decide (vretCount ≤ 8), [])
         | r :: rest =>
             if r.offset == off then (false, r :: rest)
             else
               ((Arm64.decode w == some mi.inst) &&
                decide (argCount ≤ 8) &&
-               decide (retCount ≤ 2), r :: rest)
-    | .tailBr argCount =>
+               decide (retCount ≤ 2) &&
+               decide (vargCount ≤ 8) &&
+               decide (vretCount ≤ 8), r :: rest)
+    | .tailBr argCount vargCount =>
         match advanceRelocs off rs with
         | [] =>
             ((Arm64.decode w == some mi.inst) &&
-             decide (argCount ≤ 8), [])
+             decide (argCount ≤ 8) &&
+             decide (vargCount ≤ 8), [])
         | r :: rest =>
             if r.offset == off then (false, r :: rest)
             else
               ((Arm64.decode w == some mi.inst) &&
-               decide (argCount ≤ 8), r :: rest)
+               decide (argCount ≤ 8) &&
+               decide (vargCount ≤ 8), r :: rest)
     | .adrAnchor anchorOff =>
         let ok :=
           (Arm64.decode w == some mi.inst) &&
@@ -782,11 +813,13 @@ theorem peekRelocAt_eq_relocSiteAt {rs : List RelocSite} {off : Nat}
         | r :: rest =>
             if r.offset == off then (false, r :: rest)
             else (ok, r :: rest)
-    | .selfCall _ argCount retCount _ _ =>
+    | .selfCall _ argCount retCount _ _ vargCount vretCount =>
         let ok :=
           (Arm64.decode w == some mi.inst) &&
           decide (argCount ≤ 8) &&
           decide (retCount ≤ 2) &&
+          decide (vargCount ≤ 8) &&
+          decide (vretCount ≤ 8) &&
           match mi.inst with
           | .bl imm => BitVec.ofNat 64 off + imm == 0#64
           | _ => false
@@ -795,10 +828,11 @@ theorem peekRelocAt_eq_relocSiteAt {rs : List RelocSite} {off : Nat}
         | r :: rest =>
             if r.offset == off then (false, r :: rest)
             else (ok, r :: rest)
-    | .selfTailCall _ argCount _ =>
+    | .selfTailCall _ argCount _ vargCount =>
         let ok :=
           (Arm64.decode w == some mi.inst) &&
           decide (argCount ≤ 8) &&
+          decide (vargCount ≤ 8) &&
           match mi.inst with
           | .b imm => BitVec.ofNat 64 off + imm == 0#64
           | _ => false
@@ -925,7 +959,8 @@ theorem checkFnMachInstWordCursor_eq {orig rs : List RelocSite} {off : Nat} {w :
             · simp only [heq, ↓reduceIte] at hcase ⊢; simp [hcase.1]
             · have hf : (r.offset == off) = false := Bool.eq_false_iff.mpr heq
               simp only [hf, Bool.false_eq_true, ↓reduceIte] at hcase ⊢; simp [hcase]
-    | call26 _ target argCount retCount _ addend | call26Sret _ target argCount retCount _ addend =>
+    | call26 _ target argCount retCount _ addend vargCount vretCount
+    | call26Sret _ target argCount retCount _ addend vargCount vretCount =>
         have hcase := advanceRelocs_cases_relocSiteAt hinv (Nat.sub_le off 4)
         cases h : advanceRelocs off rs with
         | nil => simp only [h] at hcase; simp [hcase]
@@ -935,7 +970,8 @@ theorem checkFnMachInstWordCursor_eq {orig rs : List RelocSite} {off : Nat} {w :
             · simp only [heq, ↓reduceIte] at hcase ⊢; simp [hcase.1]
             · have hf : (r.offset == off) = false := Bool.eq_false_iff.mpr heq
               simp only [hf, Bool.false_eq_true, ↓reduceIte] at hcase ⊢; simp [hcase]
-    | jump26 _ target argCount addend | jump26Sret _ target argCount addend =>
+    | jump26 _ target argCount addend vargCount
+    | jump26Sret _ target argCount addend vargCount =>
         have hcase := advanceRelocs_cases_relocSiteAt hinv (Nat.sub_le off 4)
         cases h : advanceRelocs off rs with
         | nil => simp only [h] at hcase; simp [hcase]
@@ -1046,16 +1082,16 @@ theorem checkFnMachInstWordCursor_eq {orig rs : List RelocSite} {off : Nat} {w :
         cases h : advanceRelocs off rs with
         | nil =>
             simp only [h] at hcase
-            cases isLdstLo12Kind kind <;> cases Carbon.lo12RelocScale? kind <;> simp [hcase]
+            cases isLdstLo12Kind kind <;> cases AtomSep.lo12RelocScale? kind <;> simp [hcase]
         | cons r rest =>
             simp only [h] at hcase
             by_cases heq : (r.offset == off) = true
             · simp only [heq, ↓reduceIte] at hcase ⊢
-              cases isLdstLo12Kind kind <;> cases Carbon.lo12RelocScale? kind <;> simp [hcase.1]
+              cases isLdstLo12Kind kind <;> cases AtomSep.lo12RelocScale? kind <;> simp [hcase.1]
             · have hf : (r.offset == off) = false := Bool.eq_false_iff.mpr heq
               simp only [hf, Bool.false_eq_true, ↓reduceIte] at hcase ⊢
-              cases isLdstLo12Kind kind <;> cases Carbon.lo12RelocScale? kind <;> simp [hcase]
-    | blr argCount retCount _ =>
+              cases isLdstLo12Kind kind <;> cases AtomSep.lo12RelocScale? kind <;> simp [hcase]
+    | blr argCount retCount _ _ vargCount vretCount =>
         have hcase := advanceRelocs_cases_relocSiteAt hinv (Nat.sub_le off 4)
         cases h : advanceRelocs off rs with
         | nil => simp only [h] at hcase; simp [hcase]
@@ -1065,7 +1101,7 @@ theorem checkFnMachInstWordCursor_eq {orig rs : List RelocSite} {off : Nat} {w :
             · simp only [heq, ↓reduceIte] at hcase ⊢; simp [hcase.1]
             · have hf : (r.offset == off) = false := Bool.eq_false_iff.mpr heq
               simp only [hf, Bool.false_eq_true, ↓reduceIte] at hcase ⊢; simp [hcase]
-    | tailBr argCount =>
+    | tailBr argCount vargCount =>
         have hcase := advanceRelocs_cases_relocSiteAt hinv (Nat.sub_le off 4)
         cases h : advanceRelocs off rs with
         | nil => simp only [h] at hcase; simp [hcase]
@@ -1095,7 +1131,7 @@ theorem checkFnMachInstWordCursor_eq {orig rs : List RelocSite} {off : Nat} {w :
             · simp only [heq, ↓reduceIte] at hcase ⊢; simp [hcase.1]
             · have hf : (r.offset == off) = false := Bool.eq_false_iff.mpr heq
               simp only [hf, Bool.false_eq_true, ↓reduceIte] at hcase ⊢; simp [hcase]
-    | selfCall _ argCount retCount _ _ =>
+    | selfCall _ argCount retCount _ _ vargCount vretCount =>
         have hcase := advanceRelocs_cases_relocSiteAt hinv (Nat.sub_le off 4)
         cases h : advanceRelocs off rs with
         | nil => simp only [h] at hcase; simp [hcase]
@@ -1105,7 +1141,7 @@ theorem checkFnMachInstWordCursor_eq {orig rs : List RelocSite} {off : Nat} {w :
             · simp only [heq, ↓reduceIte] at hcase ⊢; simp [hcase.1]
             · have hf : (r.offset == off) = false := Bool.eq_false_iff.mpr heq
               simp only [hf, Bool.false_eq_true, ↓reduceIte] at hcase ⊢; simp [hcase]
-    | selfTailCall _ argCount _ =>
+    | selfTailCall _ argCount _ vargCount =>
         have hcase := advanceRelocs_cases_relocSiteAt hinv (Nat.sub_le off 4)
         cases h : advanceRelocs off rs with
         | nil => simp only [h] at hcase; simp [hcase]
@@ -1129,9 +1165,9 @@ theorem checkFnMachInstWordCursor_snd_inv {orig rs : List RelocSite} {off : Nat}
     rcases mi with ⟨inst, rel⟩
     cases rel with
     | adrpAdd _ _ _ _ | gotPair _ _ _ | stackProbeLoop _ _ _ => simp at hok
-    | none | call26 _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ | jump26 _ _ _ _ | jump26Sret _ _ _ _
-    | adrpPage _ _ _ _ | adrGotPage _ _ _ | blr _ _ _ | tailBr _
-    | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ | selfTailCall _ _ _ =>
+    | none | call26 _ _ _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ _ _ | jump26 _ _ _ _ _ | jump26Sret _ _ _ _ _
+    | adrpPage _ _ _ _ | adrGotPage _ _ _ | blr _ _ _ _ _ _ | tailBr _ _
+    | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ _ _ | selfTailCall _ _ _ _ =>
         cases h : advanceRelocs off rs with
         | nil => rw [h] at hadv; exact hadv
         | cons r rest =>
@@ -1147,7 +1183,7 @@ theorem checkFnMachInstWordCursor_snd_inv {orig rs : List RelocSite} {off : Nat}
             rw [h] at hadv
             by_cases heq : (r.offset == off) = true
             · simp only [heq, ↓reduceIte]
-              cases isLdstLo12Kind kind <;> cases Carbon.lo12RelocScale? kind <;> exact hadv
+              cases isLdstLo12Kind kind <;> cases AtomSep.lo12RelocScale? kind <;> exact hadv
             · have hf : (r.offset == off) = false := Bool.eq_false_iff.mpr heq
               simp only [hf, Bool.false_eq_true, ↓reduceIte]; exact hadv
     | addLo12 _ _ _ _ _ | ld64GotLo12 _ _ _ _ =>
@@ -1187,9 +1223,9 @@ theorem checkFnMachInstWords2Cursor_eq {orig rs : List RelocSite} {off : Nat} {w
   · simp only [hmod, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     rcases mi with ⟨inst, rel⟩
     cases rel with
-    | none | call26 _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ | jump26 _ _ _ _ | jump26Sret _ _ _ _
+    | none | call26 _ _ _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ _ _ | jump26 _ _ _ _ _ | jump26Sret _ _ _ _ _
     | adrpPage _ _ _ _ | addLo12 _ _ _ _ _ | adrGotPage _ _ _ | ld64GotLo12 _ _ _ _
-    | ldstLo12 _ _ _ _ | blr _ _ _ | tailBr _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ | selfTailCall _ _ _ | stackProbeLoop _ _ _ => rfl
+    | ldstLo12 _ _ _ _ | blr _ _ _ _ _ _ | tailBr _ _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ _ _ | selfTailCall _ _ _ _ | stackProbeLoop _ _ _ => rfl
     | adrpAdd _ target addend rd =>
         have hr1 : (peekRelocAt off rs).1 = relocSiteAt orig off :=
           peekRelocAt_fst_eq hinv (Nat.sub_le off 4)
@@ -1252,9 +1288,9 @@ theorem checkFnMachInstWords2Cursor_snd_inv {orig rs : List RelocSite} {off : Na
   · simp only [hmod, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hok ⊢
     rcases mi with ⟨inst, rel⟩
     cases rel with
-    | none | call26 _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ | jump26 _ _ _ _ | jump26Sret _ _ _ _
+    | none | call26 _ _ _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ _ _ | jump26 _ _ _ _ _ | jump26Sret _ _ _ _ _
     | adrpPage _ _ _ _ | addLo12 _ _ _ _ _ | adrGotPage _ _ _ | ld64GotLo12 _ _ _ _
-    | ldstLo12 _ _ _ _ | blr _ _ _ | tailBr _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ | selfTailCall _ _ _ | stackProbeLoop _ _ _ => simp at hok
+    | ldstLo12 _ _ _ _ | blr _ _ _ _ _ _ | tailBr _ _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ _ _ | selfTailCall _ _ _ _ | stackProbeLoop _ _ _ => simp at hok
     | adrpAdd _ target addend rd | gotPair _ target rd =>
         have hinv1 := peekRelocAt_snd_inv hinv (Nat.sub_le off 4)
         have hadv2 := hinv1.advance (by omega : off + 1 ≤ off + 4)
@@ -1273,10 +1309,10 @@ theorem checkFnMachInstWords4Cursor_eq {orig rs : List RelocSite} {off : Nat}
   · simp only [hmod, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     rcases mi with ⟨inst, rel⟩
     cases rel with
-    | none | call26 _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ | jump26 _ _ _ _ | jump26Sret _ _ _ _
+    | none | call26 _ _ _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ _ _ | jump26 _ _ _ _ _ | jump26Sret _ _ _ _ _
     | adrpAdd _ _ _ _ | adrpPage _ _ _ _ | addLo12 _ _ _ _ _
     | gotPair _ _ _ | adrGotPage _ _ _ | ld64GotLo12 _ _ _ _
-    | ldstLo12 _ _ _ _ | blr _ _ _ | tailBr _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ | selfTailCall _ _ _ => rfl
+    | ldstLo12 _ _ _ _ | blr _ _ _ _ _ _ | tailBr _ _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ _ _ | selfTailCall _ _ _ _ => rfl
     | stackProbeLoop limReg stepPages strBeforeCmp =>
         have hr0 : (peekRelocAt off rs).1 = relocSiteAt orig off :=
           peekRelocAt_fst_eq hinv (Nat.sub_le off 4)
@@ -1321,10 +1357,10 @@ theorem checkFnMachInstWords4Cursor_snd_inv {orig rs : List RelocSite} {off : Na
   · simp only [hmod, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hok ⊢
     rcases mi with ⟨inst, rel⟩
     cases rel with
-    | none | call26 _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ | jump26 _ _ _ _ | jump26Sret _ _ _ _
+    | none | call26 _ _ _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ _ _ | jump26 _ _ _ _ _ | jump26Sret _ _ _ _ _
     | adrpAdd _ _ _ _ | adrpPage _ _ _ _ | addLo12 _ _ _ _ _
     | gotPair _ _ _ | adrGotPage _ _ _ | ld64GotLo12 _ _ _ _
-    | ldstLo12 _ _ _ _ | blr _ _ _ | tailBr _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ | selfTailCall _ _ _ => simp at hok
+    | ldstLo12 _ _ _ _ | blr _ _ _ _ _ _ | tailBr _ _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ _ _ | selfTailCall _ _ _ _ => simp at hok
     | stackProbeLoop limReg stepPages strBeforeCmp =>
         have hinv0 := peekRelocAt_snd_inv hinv (Nat.sub_le off 4)
         have hinv1 := peekRelocAt_snd_inv hinv0 (by omega : off + 1 ≤ off + 4)
@@ -1402,9 +1438,9 @@ theorem checkFnMachBytesCursor_eq (orig : List RelocSite) :
           | [_, _, _, _, _, _, _, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _, _, _, _, _, _, _]
           | [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _] =>
               unfold checkFnMachBytesCursor checkFnMachBytes; simp [hrel]
-      | none | call26 _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ | jump26 _ _ _ _ | jump26Sret _ _ _ _
+      | none | call26 _ _ _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ _ _ | jump26 _ _ _ _ _ | jump26Sret _ _ _ _ _
       | adrpPage _ _ _ _ | addLo12 _ _ _ _ _ | adrGotPage _ _ _ | ld64GotLo12 _ _ _ _
-      | ldstLo12 _ _ _ _ | blr _ _ _ | tailBr _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ | selfTailCall _ _ _ =>
+      | ldstLo12 _ _ _ _ | blr _ _ _ _ _ _ | tailBr _ _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ _ _ | selfTailCall _ _ _ _ =>
           match bs with
           | b0 :: b1 :: b2 :: b3 :: bsRest =>
               unfold checkFnMachBytesCursor checkFnMachBytes
@@ -1467,9 +1503,9 @@ theorem checkFnMachInst_of_word {atom : CodeAtom} {pre post : List (BitVec 8)}
       rcases mi with ⟨inst, rel⟩
       cases rel with
       | adrpAdd _ _ _ _ | gotPair _ _ _ | stackProbeLoop _ _ _ => simp at hchk
-      | none | call26 _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ | jump26 _ _ _ _ | jump26Sret _ _ _ _
+      | none | call26 _ _ _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ _ _ | jump26 _ _ _ _ _ | jump26Sret _ _ _ _ _
       | adrpPage _ _ _ _ | addLo12 _ _ _ _ _ | adrGotPage _ _ _ | ld64GotLo12 _ _ _ _
-      | ldstLo12 _ _ _ _ | blr _ _ _ | tailBr _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ | selfTailCall _ _ _ =>
+      | ldstLo12 _ _ _ _ | blr _ _ _ _ _ _ | tailBr _ _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ _ _ | selfTailCall _ _ _ _ =>
         simp [FnMachInst.byteSize, hmod, hlen]
     unfold checkFnMachInst
     dsimp only
@@ -1478,9 +1514,9 @@ theorem checkFnMachInst_of_word {atom : CodeAtom} {pre post : List (BitVec 8)}
     rcases mi with ⟨inst, rel⟩
     cases rel with
     | adrpAdd _ _ _ _ | gotPair _ _ _ | stackProbeLoop _ _ _ => simp at hchk
-    | none | blr _ _ _ | tailBr _ => simpa [hw] using hchk
-    | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ | selfTailCall _ _ _ => rw [hw]; exact hchk
-    | call26 _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ | jump26 _ _ _ _ | jump26Sret _ _ _ _ =>
+    | none | blr _ _ _ _ _ _ | tailBr _ _ => simpa [hw] using hchk
+    | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ _ _ | selfTailCall _ _ _ _ => rw [hw]; exact hchk
+    | call26 _ _ _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ _ _ | jump26 _ _ _ _ _ | jump26Sret _ _ _ _ _ =>
       cases hr : relocSiteAt atom.relocs pre.length with
       | none => simp [hr] at hchk
       | some r =>
@@ -1495,7 +1531,7 @@ theorem checkFnMachInst_of_word {atom : CodeAtom} {pre post : List (BitVec 8)}
       cases hk : isLdstLo12Kind kind with
       | false => simp [hk] at hchk
       | true =>
-        cases hsc : Carbon.lo12RelocScale? kind with
+        cases hsc : AtomSep.lo12RelocScale? kind with
         | none => simp [hk, hsc] at hchk
         | some scale =>
           cases hr : relocSiteAt atom.relocs pre.length with
@@ -1537,9 +1573,9 @@ theorem checkFnMachInst_of_words2 {atom : CodeAtom} {pre post : List (BitVec 8)}
   · simp only [hmod, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hchk
     rcases mi with ⟨inst, rel⟩
     cases rel with
-    | none | call26 _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ | jump26 _ _ _ _ | jump26Sret _ _ _ _
+    | none | call26 _ _ _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ _ _ | jump26 _ _ _ _ _ | jump26Sret _ _ _ _ _
     | adrpPage _ _ _ _ | addLo12 _ _ _ _ _ | adrGotPage _ _ _ | ld64GotLo12 _ _ _ _
-    | ldstLo12 _ _ _ _ | blr _ _ _ | tailBr _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ | selfTailCall _ _ _ | stackProbeLoop _ _ _ => simp at hchk
+    | ldstLo12 _ _ _ _ | blr _ _ _ _ _ _ | tailBr _ _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ _ _ | selfTailCall _ _ _ _ | stackProbeLoop _ _ _ => simp at hchk
     | adrpAdd symId target addend rd =>
       have hbase :
           (decide (pre.length % 4 = 0) &&
@@ -1607,10 +1643,10 @@ theorem checkFnMachInst_of_words4 {atom : CodeAtom} {pre post : List (BitVec 8)}
   · simp only [hmod, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hchk
     rcases mi with ⟨inst, rel⟩
     cases rel with
-    | none | call26 _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ | jump26 _ _ _ _ | jump26Sret _ _ _ _
+    | none | call26 _ _ _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ _ _ | jump26 _ _ _ _ _ | jump26Sret _ _ _ _ _
     | adrpAdd _ _ _ _ | adrpPage _ _ _ _ | addLo12 _ _ _ _ _
     | gotPair _ _ _ | adrGotPage _ _ _ | ld64GotLo12 _ _ _ _
-    | ldstLo12 _ _ _ _ | blr _ _ _ | tailBr _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ | selfTailCall _ _ _ => simp at hchk
+    | ldstLo12 _ _ _ _ | blr _ _ _ _ _ _ | tailBr _ _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ _ _ | selfTailCall _ _ _ _ => simp at hchk
     | stackProbeLoop limReg stepPages strBeforeCmp =>
       have hbase :
           (decide (pre.length % 4 = 0) &&
@@ -1691,9 +1727,9 @@ theorem checkFnMachBytes_sound {atom : CodeAtom} :
           | [_, _, _, _, _, _, _, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _, _, _, _, _, _, _]
           | [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _] =>
               simp [checkFnMachBytes] at hchk
-      | none | call26 _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ | jump26 _ _ _ _ | jump26Sret _ _ _ _
+      | none | call26 _ _ _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ _ _ | jump26 _ _ _ _ _ | jump26Sret _ _ _ _ _
       | adrpPage _ _ _ _ | addLo12 _ _ _ _ _ | adrGotPage _ _ _ | ld64GotLo12 _ _ _ _
-      | ldstLo12 _ _ _ _ | blr _ _ _ | tailBr _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ | selfTailCall _ _ _ =>
+      | ldstLo12 _ _ _ _ | blr _ _ _ _ _ _ | tailBr _ _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ _ _ | selfTailCall _ _ _ _ =>
           match bs with
           | b0 :: b1 :: b2 :: b3 :: bsRest =>
               unfold checkFnMachBytes at hchk
@@ -1792,11 +1828,12 @@ theorem findBlockIdxByOff_map (m : FnMachCFG) (targetOff : Nat) :
 
 /-- Lightweight terminator lifter taking only `offs : List Nat` instead of the full `FnMachCFG`. -/
 @[expose] def liftFnTermFast (offs : List Nat) (hints : FnHints) (st : FnLiftState) (termOff : Nat)
-    (term? : Option FnMachInst) (flavor : Carbon.AbiFlavor := .sysv) : Option (Term × FnLiftState) :=
+    (term? : Option FnMachInst) (flavor : AtomSep.AbiFlavor := .sysv)
+    (stackArgs : List (Option Nat) := []) : Option (Term × FnLiftState) :=
   match term? with
   | none => do
       let tgt ← findBlockIdxByOff offs termOff
-      let (args, st1) ← liftFnJumpArgs hints st tgt
+      let (args, st1) ← liftFnJumpArgs hints st tgt stackArgs
       some (.jump tgt args, st1)
   | some mi =>
       match mi.reloc with
@@ -1806,17 +1843,21 @@ theorem findBlockIdxByOff_map (m : FnMachCFG) (targetOff : Nat) :
               if st.spOff != 0 then none
               if !checkAllCalleeRestored st flavor then none
               let (retIds, st1) ← liftFnReadRetRegs hints.layout st hints.retRegs
-              some (.ret (retIds.map (toDeBruijn st1.nextId)), st1)
+              match hints.retVRegs with
+              | [] => some (.ret (retIds.map (toDeBruijn st1.nextId)), st1)
+              | vrs =>
+                  let retVIds ← liftFnReadRetVRegs st1 vrs
+                  some (.ret ((retIds ++ retVIds).map (toDeBruijn st1.nextId)), st1)
           | .b imm => do
               let tgt ← resolveFnBranchTargetFast offs termOff imm
-              let (args, st1) ← liftFnJumpArgs hints st tgt
+              let (args, st1) ← liftFnJumpArgs hints st tgt stackArgs
               some (.jump tgt args, st1)
           | .bCond cond imm => do
               let fId ← st.flags
               let tBid ← resolveFnBranchTargetFast offs termOff imm
               let fBid ← findBlockIdxByOff offs (termOff + 4)
-              let (tArgs, st1) ← liftFnJumpArgs hints st tBid
-              let (fArgs, st2) ← liftFnJumpArgs hints st1 fBid
+              let (tArgs, st1) ← liftFnJumpArgs hints st tBid stackArgs
+              let (fArgs, st2) ← liftFnJumpArgs hints st1 fBid stackArgs
               let shift := st2.nextId - st1.nextId
               let tArgsShifted := tArgs.map (fun d => d + shift)
               some (.condBr (.flags cond (toDeBruijn st2.nextId fId)) tBid tArgsShifted fBid fArgs, st2)
@@ -1824,8 +1865,8 @@ theorem findBlockIdxByOff_map (m : FnMachCFG) (targetOff : Nat) :
               let (vId, st0) ← st.readRegW hints.layout w rt
               let tBid ← resolveFnBranchTargetFast offs termOff imm
               let fBid ← findBlockIdxByOff offs (termOff + 4)
-              let (tArgs, st1) ← liftFnJumpArgs hints st0 tBid
-              let (fArgs, st2) ← liftFnJumpArgs hints st1 fBid
+              let (tArgs, st1) ← liftFnJumpArgs hints st0 tBid stackArgs
+              let (fArgs, st2) ← liftFnJumpArgs hints st1 fBid stackArgs
               let shift := st2.nextId - st1.nextId
               let tArgsShifted := tArgs.map (fun d => d + shift)
               let c : Cond := match w, isNonZero with
@@ -1838,8 +1879,8 @@ theorem findBlockIdxByOff_map (m : FnMachCFG) (targetOff : Nat) :
               let (vId, st0) ← st.readReg64 hints.layout rt
               let tBid ← resolveFnBranchTargetFast offs termOff imm
               let fBid ← findBlockIdxByOff offs (termOff + 4)
-              let (tArgs, st1) ← liftFnJumpArgs hints st0 tBid
-              let (fArgs, st2) ← liftFnJumpArgs hints st1 fBid
+              let (tArgs, st1) ← liftFnJumpArgs hints st0 tBid stackArgs
+              let (fArgs, st2) ← liftFnJumpArgs hints st1 fBid stackArgs
               let shift := st2.nextId - st1.nextId
               let tArgsShifted := tArgs.map (fun d => d + shift)
               let c : Cond := match isNonZero with
@@ -1847,69 +1888,64 @@ theorem findBlockIdxByOff_map (m : FnMachCFG) (targetOff : Nat) :
                 | true  => .bitOne64 (toDeBruijn st2.nextId vId) bit
               some (.condBr c tBid tArgsShifted fBid fArgs, st2)
           | _ => none
-      | .tailBr argCount =>
+      | .tailBr argCount vargCount =>
           match mi.inst with
           | .br rn => do
               if rn == .sp then none
               if st.spOff != 0 then none
               if !checkAllCalleeRestored st flavor then none
-              if !decide (argCount ≤ 8) then none
-              if !isStandardRetRegs hints.retRegs then none
+              if !decide (argCount ≤ 8) || !decide (vargCount ≤ 8) then none
+              if !isStandardRetLocs hints.retRegs hints.retVRegs then none
               let (targetId, st1) ← st.readReg64 hints.layout rn
-              let (argIds, st2) ← liftCallArgsAux hints.layout 0 argCount st1
+              let (argIds, st2) ← liftCallAllArgs hints.layout false argCount vargCount st1
               let dbTarget := toDeBruijn st2.nextId targetId
               let dbArgs := argIds.map (toDeBruijn st2.nextId)
-              some (.tailCallIndirect dbTarget dbArgs, st2)
+              some (.tailCallIndirect dbTarget dbArgs vargCount hints.retVRegs.length, st2)
           | _ => none
-      | .jump26 symId _ argCount _ =>
+      | .jump26 symId _ argCount _ vargCount =>
           match mi.inst with
           | .b imm => do
               if imm != 0#64 then none
               if st.spOff != 0 then none
               if !checkAllCalleeRestored st flavor then none
-              if !decide (argCount ≤ 8) then none
-              if !isStandardRetRegs hints.retRegs then none
-              let (argIds, st1) ← liftCallArgsAux hints.layout 0 argCount st
+              if !decide (argCount ≤ 8) || !decide (vargCount ≤ 8) then none
+              if !isStandardRetLocs hints.retRegs hints.retVRegs then none
+              let (argIds, st1) ← liftCallAllArgs hints.layout false argCount vargCount st
               some (.tailCall symId (argIds.map (toDeBruijn st1.nextId)), st1)
           | _ => none
-      | .jump26Sret symId _ argCount _ =>
+      | .jump26Sret symId _ argCount _ vargCount =>
           match mi.inst with
           | .b imm => do
               if imm != 0#64 then none
               if st.spOff != 0 then none
               if !checkAllCalleeRestored st flavor then none
-              if !decide (argCount ≤ 8) then none
-              if !isStandardRetRegs hints.retRegs then none
-              let (x8Id, st0) ← st.readReg64 hints.layout (.gpr 8#5)
-              let (argIds, st1) ← liftCallArgsAux hints.layout 0 argCount st0
-              some (.tailCall symId ((x8Id :: argIds).map (toDeBruijn st1.nextId)), st1)
+              if !decide (argCount ≤ 8) || !decide (vargCount ≤ 8) then none
+              if !isStandardRetLocs hints.retRegs hints.retVRegs then none
+              let (argIds, st1) ← liftCallAllArgs hints.layout true argCount vargCount st
+              some (.tailCall symId (argIds.map (toDeBruijn st1.nextId)), st1)
           | _ => none
-      | .selfTailCall symId argCount isSret =>
+      | .selfTailCall symId argCount isSret vargCount =>
           match mi.inst with
           | .b _ => do
               if st.spOff != 0 then none
               if !checkAllCalleeRestored st flavor then none
-              if !decide (argCount ≤ 8) then none
-              if !isStandardRetRegs hints.retRegs then none
-              if isSret then
-                let (x8Id, st0) ← st.readReg64 hints.layout (.gpr 8#5)
-                let (argIds, st1) ← liftCallArgsAux hints.layout 0 argCount st0
-                some (.tailCall symId ((x8Id :: argIds).map (toDeBruijn st1.nextId)), st1)
-              else
-                let (argIds, st1) ← liftCallArgsAux hints.layout 0 argCount st
-                some (.tailCall symId (argIds.map (toDeBruijn st1.nextId)), st1)
+              if !decide (argCount ≤ 8) || !decide (vargCount ≤ 8) then none
+              if !isStandardRetLocs hints.retRegs hints.retVRegs then none
+              let (argIds, st1) ← liftCallAllArgs hints.layout isSret argCount vargCount st
+              some (.tailCall symId (argIds.map (toDeBruijn st1.nextId)), st1)
           | _ => none
-      | .call26 symId _ argCount retCount _ _ => do
+      | .call26 symId _ argCount retCount _ _ vargCount vretCount => do
           if st.spOff != -(Int.ofNat hints.layout.frameSize) then none
-          if !decide (argCount ≤ 8) || !decide (retCount ≤ 2) then none
-          let (argIds, st1) ← liftCallArgsAux hints.layout 0 argCount st
+          if !decide (argCount ≤ 8) || !decide (retCount ≤ 2) ||
+             !decide (vargCount ≤ 8) || !decide (vretCount ≤ 8) then none
+          let (argIds, st1) ← liftCallAllArgs hints.layout false argCount vargCount st
           some (.callNoRet symId (argIds.map (toDeBruijn st1.nextId)), st1)
-      | .call26Sret symId _ argCount retCount _ _ => do
+      | .call26Sret symId _ argCount retCount _ _ vargCount vretCount => do
           if st.spOff != -(Int.ofNat hints.layout.frameSize) then none
-          if !decide (argCount ≤ 8) || !decide (retCount ≤ 2) then none
-          let (x8Id, st0) ← st.readReg64 hints.layout (.gpr 8#5)
-          let (argIds, st1) ← liftCallArgsAux hints.layout 0 argCount st0
-          some (.callNoRet symId ((x8Id :: argIds).map (toDeBruijn st1.nextId)), st1)
+          if !decide (argCount ≤ 8) || !decide (retCount ≤ 2) ||
+             !decide (vargCount ≤ 8) || !decide (vretCount ≤ 8) then none
+          let (argIds, st1) ← liftCallAllArgs hints.layout true argCount vargCount st
+          some (.callNoRet symId (argIds.map (toDeBruijn st1.nextId)), st1)
       | .jumpTable cases =>
           match mi.inst with
           | .br rn => do
@@ -1917,53 +1953,60 @@ theorem findBlockIdxByOff_map (m : FnMachCFG) (targetOff : Nat) :
               if cases.isEmpty then none
               match st.readGpr rn with
               | some (.codeTarget anchorOff offId shift) => do
-                  let (rawArms, stEnd) ← liftFnSwitchArmsAux (findBlockIdxByOff offs) hints anchorOff shift st cases
+                  let (rawArms, stEnd) ← liftFnSwitchArmsAux (findBlockIdxByOff offs) hints anchorOff shift st cases stackArgs
                   let arms := shiftSwitchArms stEnd.nextId rawArms
                   some (.switch (toDeBruijn stEnd.nextId offId) arms, stEnd)
               | _ => none
           | _ => none
       | _ => none
 
-/-- Check that a terminator's `.jump26` / `.jump26Sret` / `.selfTailCall` symbol signature matches the caller's `retCount`. -/
+/-- Check that a terminator's `.jump26` / `.jump26Sret` / `.selfTailCall` symbol signature matches the caller's `(retCount, vretCount)`. -/
 @[expose] def checkFnTermJump26Sig (symSigs : List (TargetRef × Nat × Nat)) (retCount : Nat)
-    (term? : Option FnMachInst) : Bool :=
+    (term? : Option FnMachInst)
+    (symSimdSigs : List (SymId × Nat × Nat) := []) (vretCount : Nat := 0) : Bool :=
   match term? with
-  | some { reloc := .jump26 symId target argCount addend, .. }
-  | some { reloc := .jump26Sret symId target argCount addend, .. } =>
-      symSigs[symId]? == some (effectiveCallTarget target addend, argCount, retCount)
-  | some { reloc := .selfTailCall symId argCount _, .. } =>
+  | some { reloc := .jump26 symId target argCount addend vargCount, .. }
+  | some { reloc := .jump26Sret symId target argCount addend vargCount, .. } =>
+      (symSigs[symId]? == some (effectiveCallTarget target addend, argCount, retCount)) &&
+      (symSimdSigOf symSimdSigs symId == (vargCount, vretCount))
+  | some { reloc := .selfTailCall symId argCount _ vargCount, .. } =>
+      (symSimdSigOf symSimdSigs symId == (vargCount, vretCount)) &&
       match symSigs[symId]? with
       | some (_, ac, rc) => (ac == argCount) && (rc == retCount)
       | none => false
   | _ => true
 
-/-- Check all block terminators' `.jump26` symbol signatures match `retCount`. -/
-@[expose] def checkFnBlocksJump26Sigs (symSigs : List (TargetRef × Nat × Nat)) (retCount : Nat) :
-    List FnMachBlock → Bool
+/-- Check all block terminators' `.jump26` symbol signatures match `(retCount, vretCount)`. -/
+@[expose] def checkFnBlocksJump26Sigs (symSigs : List (TargetRef × Nat × Nat)) (retCount : Nat)
+    (bs : List FnMachBlock)
+    (symSimdSigs : List (SymId × Nat × Nat) := []) (vretCount : Nat := 0) : Bool :=
+  match bs with
   | [] => true
   | b :: rest =>
-      checkFnTermJump26Sig symSigs retCount b.term &&
-      checkFnBlocksJump26Sigs symSigs retCount rest
+      checkFnTermJump26Sig symSigs retCount b.term symSimdSigs vretCount &&
+      checkFnBlocksJump26Sigs symSigs retCount rest symSimdSigs vretCount
 
 /-- Lightweight single-block lifter taking `offs : List Nat` instead of the full `FnMachCFG`. -/
 @[expose] def liftFnBlockFast (offs : List Nat) (hints : FnHints) (bid : Nat) (b : FnMachBlock)
-    (flavor : Carbon.AbiFlavor := .sysv) :
+    (flavor : AtomSep.AbiFlavor := .sysv) :
     Option BasicBlock := do
   let bin ← hints.blockIns[bid]?
   let (st0, paramTys) ← initFnBlockState hints.layout bin
+  let stackArgs ← blockStackArgs hints.layout bin
   if b.isUnreachable then
     some { params := paramTys, ops := [], term := .unreachable }
   else
-    let st1 ← liftFnInsts hints.layout st0 b.insts flavor
+    let st1 ← liftFnInsts hints.layout st0 b.insts flavor stackArgs
     let termOff := b.startOff + fnMachInstsByteLen b.insts
-    let (irTerm, st2) ← liftFnTermFast offs hints st1 termOff b.term flavor
+    let (irTerm, st2) ← liftFnTermFast offs hints st1 termOff b.term flavor stackArgs
     some { params := paramTys, ops := st2.revOps.reverse, term := irTerm }
 
 theorem liftFnTermFast_eq (m : FnMachCFG) (hints : FnHints) (st : FnLiftState) (termOff : Nat)
-    (term? : Option FnMachInst) (flavor : Carbon.AbiFlavor := .sysv)
-    (hjump : checkFnTermJump26Sig m.symSigs hints.retRegs.length term? = true) :
-    liftFnTermFast (m.blocks.map (·.startOff)) hints st termOff term? flavor =
-      liftFnTerm m hints st termOff term? flavor := by
+    (term? : Option FnMachInst) (flavor : AtomSep.AbiFlavor := .sysv)
+    (stackArgs : List (Option Nat) := [])
+    (hjump : checkFnTermJump26Sig m.symSigs hints.retRegs.length term? m.symSimdSigs hints.retVRegs.length = true) :
+    liftFnTermFast (m.blocks.map (·.startOff)) hints st termOff term? flavor stackArgs =
+      liftFnTerm m hints st termOff term? flavor stackArgs := by
   have hfn : findBlockIdxByOff (m.blocks.map (·.startOff)) = m.findBlockByOff :=
     funext (findBlockIdxByOff_map m)
   unfold liftFnTermFast liftFnTerm resolveFnBranchTargetFast resolveFnBranchTarget
@@ -1973,38 +2016,44 @@ theorem liftFnTermFast_eq (m : FnMachCFG) (hints : FnHints) (st : FnLiftState) (
   | some mi =>
     rcases mi with ⟨inst, reloc⟩
     cases reloc with
-    | jump26 symId target argCount addend | jump26Sret symId target argCount addend =>
+    | jump26 symId target argCount addend vargCount
+    | jump26Sret symId target argCount addend vargCount =>
+      simp only [checkFnTermJump26Sig, Bool.and_eq_true, beq_iff_eq] at hjump
       have hsig : (m.symSigs[symId]? != some (effectiveCallTarget target addend, argCount, hints.retRegs.length)) = false := by
-        simp only [checkFnTermJump26Sig, beq_iff_eq] at hjump
-        simp [hjump]
-      cases inst <;> simp [hsig]
-    | selfTailCall symId argCount isSret =>
-      simp only [checkFnTermJump26Sig] at hjump
+        simp [hjump.1]
+      have hsimd : (symSimdSigOf m.symSimdSigs symId != (vargCount, hints.retVRegs.length)) = false := by
+        simp [hjump.2]
+      cases inst <;> simp [hsig, hsimd]
+    | selfTailCall symId argCount isSret vargCount =>
+      simp only [checkFnTermJump26Sig, Bool.and_eq_true, beq_iff_eq] at hjump
+      have hsimd : (symSimdSigOf m.symSimdSigs symId != (vargCount, hints.retVRegs.length)) = false := by
+        simp [hjump.1]
       cases hget : m.symSigs[symId]? with
       | none => simp [hget] at hjump
       | some s =>
         rcases s with ⟨t, ac, rc⟩
-        simp only [hget, Bool.and_eq_true, beq_iff_eq] at hjump
-        cases inst <;> simp [hget, hjump.1, hjump.2]
-    | none | call26 _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ | adrpAdd _ _ _ _ | adrpPage _ _ _ _ | addLo12 _ _ _ _ _
+        have h2 := hjump.2
+        simp only [hget, Bool.and_eq_true, beq_iff_eq] at h2
+        cases inst <;> simp [hget, hsimd, h2.1, h2.2]
+    | none | call26 _ _ _ _ _ _ _ _ | call26Sret _ _ _ _ _ _ _ _ | adrpAdd _ _ _ _ | adrpPage _ _ _ _ | addLo12 _ _ _ _ _
     | gotPair _ _ _ | adrGotPage _ _ _ | ld64GotLo12 _ _ _ _
-    | ldstLo12 _ _ _ _ | blr _ _ _ | tailBr _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ | stackProbeLoop _ _ _ => rfl
+    | ldstLo12 _ _ _ _ | blr _ _ _ _ _ _ | tailBr _ _ | adrAnchor _ | jumpTable _ | selfCall _ _ _ _ _ _ _ | stackProbeLoop _ _ _ => rfl
 
 theorem liftFnBlockFast_eq (m : FnMachCFG) (hints : FnHints) (bid : Nat) (b : FnMachBlock)
-    (flavor : Carbon.AbiFlavor := .sysv)
-    (hjump : checkFnTermJump26Sig m.symSigs hints.retRegs.length b.term = true) :
+    (flavor : AtomSep.AbiFlavor := .sysv)
+    (hjump : checkFnTermJump26Sig m.symSigs hints.retRegs.length b.term m.symSimdSigs hints.retVRegs.length = true) :
     liftFnBlockFast (m.blocks.map (·.startOff)) hints bid b flavor =
       liftFnBlock m hints bid b flavor := by
   unfold liftFnBlockFast liftFnBlock
   cases b.isUnreachable with
   | true => rfl
-  | false => simp only [Bool.false_eq_true, ↓reduceIte, liftFnTermFast_eq m hints _ _ b.term flavor hjump]
+  | false => simp only [Bool.false_eq_true, ↓reduceIte, liftFnTermFast_eq m hints _ _ b.term flavor _ hjump]
 
 theorem liftFnBlocks_of_forall2 {m : FnMachCFG} {hints : FnHints} {offs : List Nat}
-    {flavor : Carbon.AbiFlavor}
+    {flavor : AtomSep.AbiFlavor}
     (hoffs : offs = m.blocks.map (·.startOff)) :
     ∀ {idx : Nat} {bs : List FnMachBlock} {irs : List BasicBlock},
-      checkFnBlocksJump26Sigs m.symSigs hints.retRegs.length bs = true →
+      checkFnBlocksJump26Sigs m.symSigs hints.retRegs.length bs m.symSimdSigs hints.retVRegs.length = true →
       ListForall2 (fun p ir => (liftFnBlockFast offs hints p.2 p.1 flavor == some ir) = true)
         (bs.zipIdx idx) irs →
       liftFnBlocks m hints idx bs flavor = some irs
@@ -2027,19 +2076,19 @@ theorem liftFnBlocks_of_forall2 {m : FnMachCFG} {hints : FnHints} {offs : List N
   decide (Nat.max atom.align 4 % 4 = 0) &&
   eqBytesGapped atom.bytes chunks tail &&
   chunksMatchStartOffs 0 chunks m.blocks &&
-  checkFnMachBlocksSym m.symSigs m.blocks m.sretSyms (some atom.id) &&
-  checkFnBlocksJump26Sigs m.symSigs hints.retRegs.length m.blocks &&
+  checkFnMachBlocksSym m.symSigs m.blocks m.sretSyms (some atom.id) m.symSimdSigs &&
+  checkFnBlocksJump26Sigs m.symSigs hints.retRegs.length m.blocks m.symSimdSigs hints.retVRegs.length &&
   hints.layout.checkValid &&
   (hints.blockIns.length == m.blocks.length) &&
   (offs == m.blocks.map (·.startOff)) &&
   (match hints.blockIns[m.entry]?, m.blocks[m.entry]? with
    | some entryBin, some entryMb =>
        (entryMb.startOff == m.entryOff) &&
-       checkEntryBin entryBin &&
+       checkEntryBin entryBin hints.layout.numStackArgs &&
        (fn.name == "") &&
        (fn.entry == m.entry) &&
        (fn.params == entryBin.ssaLocs.map Prod.snd) &&
-       (fn.retTys == hints.retRegs.map Prod.snd) &&
+       (fn.retTys == retTysOfHints hints) &&
        (fn.allocas == hints.layout.allocaSizes)
    | _, _ => false)
 
@@ -2048,7 +2097,7 @@ theorem liftFnBlocks_of_forall2 {m : FnMachCFG} {hints : FnHints} {offs : List N
     1. One linear `O(N)` metadata + byte-chunk equality check (`checkFnCertMeta`),
     2. Independent per-block `O(|b|)` machine-code certificates (`checkFnMachBlockBytes`), and
     3. Independent per-block `O(|b|)` lifting certificates (`liftFnBlockFast`). -/
-theorem checkFnDecompiledGotAtFor_of_perBlock (flavor : Carbon.AbiFlavor)
+theorem checkFnDecompiledGotAtFor_of_perBlock (flavor : AtomSep.AbiFlavor)
     {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints} {fn : IRFn}
     (chunks : List (List (BitVec 8) × List (BitVec 8))) (tail : List (BitVec 8))
     (offs : List Nat)
@@ -2078,7 +2127,7 @@ theorem checkFnDecompiledGotAtFor_of_perBlock (flavor : Carbon.AbiFlavor)
           have hlift_blks : liftFnBlocks m hints 0 m.blocks flavor = some fn.blocks :=
             liftFnBlocks_of_forall2 hoffs_eq hjump26 hlift
           have hfn_eq : IRFn.mk "" m.entry (entryBin.ssaLocs.map Prod.snd)
-              (hints.retRegs.map Prod.snd) hints.layout.allocaSizes fn.blocks = fn := by
+              (retTysOfHints hints) hints.layout.allocaSizes fn.blocks = fn := by
             cases fn
             simp only [IRFn.mk.injEq] at *
             exact ⟨hname.symm, hent.symm, hparams.symm, hret.symm, halloc.symm, trivial⟩
@@ -2090,7 +2139,7 @@ theorem checkFnDecompiledGotAtFor_of_perBlock (flavor : Carbon.AbiFlavor)
 
 /-- Assemble a full `checkFnDecompiledAt atom m hints fn flavor = true` certificate (arbitrary
     `m.entryOff`, no GOT-slot relocations). -/
-theorem checkFnDecompiledAtFor_of_perBlock (flavor : Carbon.AbiFlavor)
+theorem checkFnDecompiledAtFor_of_perBlock (flavor : AtomSep.AbiFlavor)
     {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints} {fn : IRFn}
     (chunks : List (List (BitVec 8) × List (BitVec 8))) (tail : List (BitVec 8))
     (offs : List Nat)
@@ -2120,7 +2169,7 @@ theorem checkFnDecompiledAt_of_perBlock {atom : CodeAtom} {m : FnMachCFG} {hints
 
 /-- Assemble a full `checkFnDecompiledGot atom m hints fn flavor = true` certificate (entry offset `0`,
     allowing GOT-slot relocations). -/
-theorem checkFnDecompiledGotFor_of_perBlock (flavor : Carbon.AbiFlavor)
+theorem checkFnDecompiledGotFor_of_perBlock (flavor : AtomSep.AbiFlavor)
     {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints} {fn : IRFn}
     (chunks : List (List (BitVec 8) × List (BitVec 8))) (tail : List (BitVec 8))
     (offs : List Nat)
@@ -2154,7 +2203,7 @@ theorem checkFnDecompiledGot_of_perBlock {atom : CodeAtom} {m : FnMachCFG} {hint
 
 /-- Assemble a full `checkFnDecompiled atom m hints fn flavor = true` certificate (entry offset `0`,
     no GOT-slot relocations). -/
-theorem checkFnDecompiledFor_of_perBlock (flavor : Carbon.AbiFlavor)
+theorem checkFnDecompiledFor_of_perBlock (flavor : AtomSep.AbiFlavor)
     {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints} {fn : IRFn}
     (chunks : List (List (BitVec 8) × List (BitVec 8))) (tail : List (BitVec 8))
     (offs : List Nat)

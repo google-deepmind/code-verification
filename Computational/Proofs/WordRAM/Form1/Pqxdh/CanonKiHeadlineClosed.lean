@@ -42,10 +42,8 @@ open _root_.SignalPqxdh.Security.Abstract (PqxdhAbstractδ PqxdhAbstractδAt
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiFuelsT (KeyIndCanonExecHypsT)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiHeadlineT (KeyIndChainHonestHypsT
   KeyIndQueryCapHypsT KeyIndSimHoleHypsT form1KeyIndForAbstract_35_of_leavesT
-  form1KeyIndForAbstract_of_leavesT keyIndCanonExecHypsT_of_leaves pqxdhAbstractδAt_35_38_of_leavesT
-  pqxdhAbstractδ_of_leavesT pqxdhCorrectAndSecureAbstractδAt_35_38_of_leavesT
-  pqxdhCorrectAndSecureAbstractδ_of_leavesT pqxdhKeyIndAbstractδAt_35_of_leavesT
-  pqxdhKeyIndAbstractδ_of_leavesT)
+  form1KeyIndForAbstract_of_leavesT keyIndCanonExecHypsT_of_leaves
+  pqxdhKeyIndAbstractδAt_35_of_leavesT pqxdhKeyIndAbstractδ_of_leavesT)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiSimCloseT
   (canonKiSimCloseT_witness_regimeB_w192_n20_q30 keyIndSimHoleHypsT_of_shcr_closed
    kiTGdh_kernelSim1_closed kiTSig_kernelSim1_closed)
@@ -134,54 +132,6 @@ theorem pqxdhKeyIndAbstractδ_closed (S : Setup) : PqxdhKeyIndAbstractδAt (2 ^ 
     (keyIndChainHonestHypsT_closed S)
     (keyIndQueryCapHypsT_closed S)
     (keyIndSimHoleHypsT_closed S)
-
-/-! ## 3. Combined Lemma 1 Corollaries Parameterized by `Auth` Alone -/
-
-/-- **Combined Lemma 1 (`PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S`)** with `KeyInd` discharged
-unconditionally. -/
-theorem pqxdhAbstractδAt_35_38_of_auth {S : Setup}
-    (hCHAu : AuthChainHonestHyps S) (hQCAu : AuthQueryCapHyps S) (hSimAu : AuthSimHoleHyps S) :
-    PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S :=
-  pqxdhAbstractδAt_35_38_of_leavesT
-    (keyIndChainHonestHypsT_closed S)
-    (keyIndQueryCapHypsT_closed S)
-    (keyIndSimHoleHypsT_closed S)
-    hCHAu hQCAu hSimAu
-
-/-- Legacy combined Lemma 1 at `(2 ^ 35, 2 ^ 38)` with `KeyInd` discharged unconditionally. -/
-theorem pqxdhAbstractδ_of_auth {S : Setup}
-    (hCHAu : AuthChainHonestHyps S) (hQCAu : AuthQueryCapHyps S) (hSimAu : AuthSimHoleHyps S) :
-    PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S :=
-  pqxdhAbstractδ_of_leavesT
-    (keyIndChainHonestHypsT_closed S)
-    (keyIndQueryCapHypsT_closed S)
-    (keyIndSimHoleHypsT_closed S)
-    hCHAu hQCAu hSimAu
-
-/-- **Top-level Lemma 1 (`PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38)`)** with `KeyInd`
-discharged unconditionally. -/
-theorem pqxdhCorrectAndSecureAbstractδAt_35_38_of_auth
-    (hCHAu : ∀ S : Setup, AuthChainHonestHyps S)
-    (hQCAu : ∀ S : Setup, AuthQueryCapHyps S)
-    (hSimAu : ∀ S : Setup, AuthSimHoleHyps S) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδAt_35_38_of_leavesT
-    keyIndChainHonestHypsT_closed
-    keyIndQueryCapHypsT_closed
-    keyIndSimHoleHypsT_closed
-    hCHAu hQCAu hSimAu
-
-/-- Legacy top-level Lemma 1 at `(2 ^ 35, 2 ^ 38)` with `KeyInd` discharged unconditionally. -/
-theorem pqxdhCorrectAndSecureAbstractδ_of_auth
-    (hCHAu : ∀ S : Setup, AuthChainHonestHyps S)
-    (hQCAu : ∀ S : Setup, AuthQueryCapHyps S)
-    (hSimAu : ∀ S : Setup, AuthSimHoleHyps S) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδ_of_leavesT
-    keyIndChainHonestHypsT_closed
-    keyIndQueryCapHypsT_closed
-    keyIndSimHoleHypsT_closed
-    hCHAu hQCAu hSimAu
 
 /-! ## 4. Zero-Hypothesis Concrete Witnesses (Regime A `w = 64` & Regime B `w = 192`) -/
 

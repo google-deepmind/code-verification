@@ -438,22 +438,37 @@ private theorem resolveSigPkC_eval_eq (S : Setup) {K₁ K₂ n : ℕ} {Γ₁ Δ�
         simp only [eCaseOpt, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peIkSignPk,
           v, Expr.eval, Ext.refl_wk, env_get_zero])
 
+private theorem eval_eq_of_fuel_eq_ren2 {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {A B R : PT} {Γ₁ Γ₂ Δ₁ Γ₃ Γ₄ Δ₂ : List PT}
+    (cK₁ : ∀ {Γ₁ Γ₂ Δ : List PT}, Var Γ₁ A → Var Γ₂ B → [Ext Γ₁ Δ] → [Ext Γ₂ Δ] → Comp pqxdhOps I Δ R)
+    (cK₂ : ∀ {Γ₁ Γ₂ Δ : List PT}, Var Γ₁ A → Var Γ₂ B → [Ext Γ₁ Δ] → [Ext Γ₂ Δ] → Comp pqxdhOps I Δ R)
+    (vA₁ : Var Γ₁ A) (vB₁ : Var Γ₂ B) [h₁ : Ext Γ₁ Δ₁] [h₂ : Ext Γ₂ Δ₁] (env₁ : Env Δ₁)
+    (vA₂ : Var Γ₃ A) (vB₂ : Var Γ₄ B) [h₃ : Ext Γ₃ Δ₂] [h₄ : Ext Γ₄ Δ₂] (env₂ : Env Δ₂)
+    (hFuel : (cK₁ vA₁ vB₁).eval env₁ = (cK₂ vA₁ vB₁).eval env₁)
+    (hRen₁ : compRename (ren2 (h₁.wk vA₁) (h₂.wk vB₁)) (cK₂ (Γ₁ := [A, B]) (Γ₂ := [B]) (Δ := [A,
+        B]) .zero .zero) = cK₂ vA₁ vB₁)
+    (hRen₂ : compRename (ren2 (h₃.wk vA₂) (h₄.wk vB₂)) (cK₂ (Γ₁ := [A, B]) (Γ₂ := [B]) (Δ := [A,
+        B]) .zero .zero) = cK₂ vA₂ vB₂)
+    (hA : env₁.get (h₁.wk vA₁) = env₂.get (h₃.wk vA₂))
+    (hB : env₁.get (h₂.wk vB₁) = env₂.get (h₄.wk vB₂)) :
+    (cK₁ vA₁ vB₁).eval env₁ = (cK₂ vA₂ vB₂).eval env₂ := by
+  rw [hFuel,
+    eval_ren2 (h₁.wk vA₁) (h₂.wk vB₁) (cK₂ (Γ₁ := [A, B]) (Γ₂ := [B]) (Δ := [A,
+        B]) .zero .zero) (cK₂ vA₁ vB₁) env₁ hRen₁,
+    eval_ren2 (h₃.wk vA₂) (h₄.wk vB₂) (cK₂ (Γ₁ := [A, B]) (Γ₂ := [B]) (Δ := [A,
+        B]) .zero .zero) (cK₂ vA₂ vB₂) env₂ hRen₂,
+    hA, hB]
+
 private theorem koskBundleOkC_eval_eq (S : Setup) {K₁ K₂ n : ℕ}
     {Γ₁ Γ₂ Δ₁ Γ₃ Γ₄ Δ₂ : List PT}
     (st₁ : Var Γ₁ authStateTy) (bu₁ : Var Γ₂ preKeyBundleTy) [h₁ : Ext Γ₁ Δ₁] [h₂ : Ext Γ₂ Δ₁] (env₁ : Env Δ₁)
     (st₂ : Var Γ₃ authStateTy) (bu₂ : Var Γ₄ preKeyBundleTy) [h₃ : Ext Γ₃ Δ₂] [h₄ : Ext Γ₄ Δ₂] (env₂ : Env Δ₂)
     (hst : env₁.get (h₁.wk st₁) = env₂.get (h₃.wk st₂))
     (hbu : env₁.get (h₂.wk bu₁) = env₂.get (h₄.wk bu₂))
-    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁) :))
-    (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
-    (koskBundleOkC S K₁ st₁ bu₁).eval env₁ = (koskBundleOkC S K₂ st₂ bu₂).eval env₂ := by
-  rw [koskBundleOkC_fuel_eq S st₁ bu₁ env₁ hb hK₁ hK₂,
-    eval_ren2 (h₁.wk st₁) (h₂.wk bu₁)
-      (koskBundleOkC S K₂ (Γ₁ := [authStateTy, preKeyBundleTy]) (Γ₂ := [preKeyBundleTy]) .zero .zero)
-      (koskBundleOkC S K₂ st₁ bu₁) env₁ rfl,
-    eval_ren2 (h₃.wk st₂) (h₄.wk bu₂)
-      (koskBundleOkC S K₂ (Γ₁ := [authStateTy, preKeyBundleTy]) (Γ₂ := [preKeyBundleTy]) .zero .zero)
-      (koskBundleOkC S K₂ st₂ bu₂) env₂ rfl, hst, hbu]
+    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁) :)) (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
+    (koskBundleOkC S K₁ st₁ bu₁).eval env₁ = (koskBundleOkC S K₂ st₂ bu₂).eval env₂ :=
+  eval_eq_of_fuel_eq_ren2 (koskBundleOkC S K₁) (koskBundleOkC S K₂) st₁ bu₁ env₁ st₂ bu₂ env₂
+    (koskBundleOkC_fuel_eq S st₁ bu₁ env₁ hb hK₁ hK₂) rfl rfl hst hbu
 
 private theorem checkBundleSpkHonIdealC_eval_eq (S : Setup) {K₁ K₂ n : ℕ}
     {Γ₁ Γ₂ Δ₁ Γ₃ Γ₄ Δ₂ : List PT}
@@ -461,16 +476,10 @@ private theorem checkBundleSpkHonIdealC_eval_eq (S : Setup) {K₁ K₂ n : ℕ}
     (st₂ : Var Γ₃ authStateTy) (bu₂ : Var Γ₄ preKeyBundleTy) [h₃ : Ext Γ₃ Δ₂] [h₄ : Ext Γ₄ Δ₂] (env₂ : Env Δ₂)
     (hst : env₁.get (h₁.wk st₁) = env₂.get (h₃.wk st₂))
     (hbu : env₁.get (h₂.wk bu₁) = env₂.get (h₄.wk bu₂))
-    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁) :))
-    (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
-    (checkBundleSpkHonIdealC S K₁ st₁ bu₁).eval env₁ = (checkBundleSpkHonIdealC S K₂ st₂ bu₂).eval env₂ := by
-  rw [checkBundleSpkHonIdealC_fuel_eq S st₁ bu₁ env₁ hb hK₁ hK₂,
-    eval_ren2 (h₁.wk st₁) (h₂.wk bu₁)
-      (checkBundleSpkHonIdealC S K₂ (Γ₁ := [authStateTy, preKeyBundleTy]) (Γ₂ := [preKeyBundleTy]) .zero .zero)
-      (checkBundleSpkHonIdealC S K₂ st₁ bu₁) env₁ rfl,
-    eval_ren2 (h₃.wk st₂) (h₄.wk bu₂)
-      (checkBundleSpkHonIdealC S K₂ (Γ₁ := [authStateTy, preKeyBundleTy]) (Γ₂ := [preKeyBundleTy]) .zero .zero)
-      (checkBundleSpkHonIdealC S K₂ st₂ bu₂) env₂ rfl, hst, hbu]
+    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁) :)) (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
+    (checkBundleSpkHonIdealC S K₁ st₁ bu₁).eval env₁ = (checkBundleSpkHonIdealC S K₂ st₂ bu₂).eval env₂ :=
+  eval_eq_of_fuel_eq_ren2 (checkBundleSpkHonIdealC S K₁) (checkBundleSpkHonIdealC S K₂) st₁ bu₁ env₁ st₂ bu₂ env₂
+    (checkBundleSpkHonIdealC_fuel_eq S st₁ bu₁ env₁ hb hK₁ hK₂) rfl rfl hst hbu
 
 private theorem prepareAuthHybridRecvC_eval_eq (S : Setup) {K₁ K₂ n : ℕ} (opk : Bool)
     {Γ₁ Γ₂ Δ₁ Γ₃ Γ₄ Δ₂ : List PT}
@@ -478,17 +487,11 @@ private theorem prepareAuthHybridRecvC_eval_eq (S : Setup) {K₁ K₂ n : ℕ} (
     (hst₂ : Var Γ₃ authHybridStateTy) (x₂ : Var Γ₄ recvQTy) [h₃ : Ext Γ₃ Δ₂] [h₄ : Ext Γ₄ Δ₂] (env₂ : Env Δ₂)
     (hhst : env₁.get (h₁.wk hst₁) = env₂.get (h₃.wk hst₂))
     (hx : env₁.get (h₂.wk x₁) = env₂.get (h₄.wk x₂))
-    (hb : AuthHybridValOnlineBounded n (env₁.get (h₁.wk hst₁)))
-    (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
-    (prepareAuthHybridRecvC S K₁ opk hst₁ x₁).eval env₁ =
-      (prepareAuthHybridRecvC S K₂ opk hst₂ x₂).eval env₂ := by
-  rw [prepareAuthHybridRecvC_fuel_eq S opk hst₁ x₁ env₁ hb hK₁ hK₂,
-    eval_ren2 (h₁.wk hst₁) (h₂.wk x₁)
-      (prepareAuthHybridRecvC S K₂ opk (Γ₁ := [authHybridStateTy, recvQTy]) (Γ₂ := [recvQTy]) .zero .zero)
-      (prepareAuthHybridRecvC S K₂ opk hst₁ x₁) env₁ (by cases opk <;> rfl),
-    eval_ren2 (h₃.wk hst₂) (h₄.wk x₂)
-      (prepareAuthHybridRecvC S K₂ opk (Γ₁ := [authHybridStateTy, recvQTy]) (Γ₂ := [recvQTy]) .zero .zero)
-      (prepareAuthHybridRecvC S K₂ opk hst₂ x₂) env₂ (by cases opk <;> rfl), hhst, hx]
+    (hb : AuthHybridValOnlineBounded n (env₁.get (h₁.wk hst₁))) (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
+    (prepareAuthHybridRecvC S K₁ opk hst₁ x₁).eval env₁ = (prepareAuthHybridRecvC S K₂ opk hst₂ x₂).eval env₂ :=
+  eval_eq_of_fuel_eq_ren2 (prepareAuthHybridRecvC S K₁ opk) (prepareAuthHybridRecvC S K₂ opk)
+    hst₁ x₁ env₁ hst₂ x₂ env₂ (prepareAuthHybridRecvC_fuel_eq S opk hst₁ x₁ env₁ hb hK₁ hK₂)
+    (by cases opk <;> rfl) (by cases opk <;> rfl) hhst hx
 
 private theorem recvFinishTagRunC_eval_eq (S : Setup) {K₁ K₂ n : ℕ}
     {ro0 : List (List UInt8 × _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.drKeyTy.denote)}
@@ -500,8 +503,7 @@ private theorem recvFinishTagRunC_eval_eq (S : Setup) {K₁ K₂ n : ℕ}
     (res₂ : Expr pqxdhOps Δ₂ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.recvFinishResTy) (env₂ : Env Δ₂)
     (htag : env₁.get (h₁.wk tag₁) = env₂.get (h₂.wk tag₂))
     (hres : res₁.eval env₁ = res₂.eval env₂)
-    (hbTag : RecvTagValBounded n ro0 root0 (env₁.get (h₁.wk tag₁)))
-    (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
+    (hbTag : RecvTagValBounded n ro0 root0 (env₁.get (h₁.wk tag₁))) (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
     (recvFinishTagRunC S K₁ tag₁ res₁).eval env₁ = (recvFinishTagRunC S K₂ tag₂ res₂).eval env₂ := by
   rw [recvFinishTagRunC_fuel_eq S tag₁ rfl hbTag hK₁ hK₂]
   let c0 := recvFinishTagRunC S K₂
@@ -518,19 +520,15 @@ private theorem checkBundleProvenanceExactC_eval_eq (S : Setup) {K₁ K₂ n : �
     (st₂ : Var Γ₃ authStateTy) (bu₂ : Var Γ₄ preKeyBundleTy) [h₃ : Ext Γ₃ Δ₂] [h₄ : Ext Γ₄ Δ₂] (env₂ : Env Δ₂)
     (hst : env₁.get (h₁.wk st₁) = env₂.get (h₃.wk st₂))
     (hbu : env₁.get (h₂.wk bu₁) = env₂.get (h₄.wk bu₂))
-    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁) :))
-    (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
+    (hb : AuthBaseValOnlineBounded n (env₁.get (h₁.wk st₁) :)) (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
     (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.checkBundleProvenanceExactC S K₁ st₁ bu₁).eval env₁ =
-      (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.checkBundleProvenanceExactC S K₂ st₂ bu₂).eval env₂ := by
-  rw [_root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimPrfBase.checkBundleProvenanceExactC_fuel_eq S st₁ bu₁ env₁ hb hK₁ hK₂,
-    eval_ren2 (h₁.wk st₁) (h₂.wk bu₁)
-      (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.checkBundleProvenanceExactC S K₂
-        (Γ₁ := [authStateTy, preKeyBundleTy]) (Γ₂ := [preKeyBundleTy]) .zero .zero)
-      (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.checkBundleProvenanceExactC S K₂ st₁ bu₁) env₁ rfl,
-    eval_ren2 (h₃.wk st₂) (h₄.wk bu₂)
-      (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.checkBundleProvenanceExactC S K₂
-        (Γ₁ := [authStateTy, preKeyBundleTy]) (Γ₂ := [preKeyBundleTy]) .zero .zero)
-      (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.checkBundleProvenanceExactC S K₂ st₂ bu₂) env₂ rfl, hst, hbu]
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.checkBundleProvenanceExactC S K₂ st₂ bu₂).eval env₂ :=
+  eval_eq_of_fuel_eq_ren2
+    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.checkBundleProvenanceExactC S K₁)
+    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.checkBundleProvenanceExactC S K₂)
+    st₁ bu₁ env₁ st₂ bu₂ env₂
+    (_root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimPrfBase.checkBundleProvenanceExactC_fuel_eq S st₁ bu₁ env₁ hb hK₁ hK₂)
+    rfl rfl hst hbu
 
 set_option linter.unusedSimpArgs false in
 private theorem finishAuthHybridSendC_eval_eq (S : Setup) {K₁ K₂ n : ℕ}
@@ -917,6 +915,26 @@ private theorem finishRecvUnmatchedMkPreC_eval_eq (S : Setup) {K₁ K₂ n : ℕ
           (by simpa [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hbPrep) hK₁ hK₂) fun _ =>
           ret_congr₂ (by ret_mk_eq)
 
+private theorem finishRecvMk_ret_leaves (S : Setup) (K n : ℕ)
+    {ro0 : List (List UInt8 × drKeyTy.denote)} {root0 : List ((List UInt8 × List UInt8) × (List UInt8 × List UInt8))}
+    {Γ₁ Γ₂ Δ : List PT} {msg : Var Γ₁ preKeyMsgTy} {prep : Var Γ₂ preparedAuthRecvTy}
+    [Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ] {drKey : Expr pqxdhOps Δ drKeyTy}
+    {rk1 ck1_1 : Expr pqxdhOps Δ (B 32)} {rc' : Expr pqxdhOps Δ .nat}
+    {cache' : Expr pqxdhOps Δ authMkSaltCacheTy} {mks : Expr pqxdhOps Δ msgKeysTy}
+    {secbE : Expr pqxdhOps (RSF :: Δ) .bool} {idxE : Expr pqxdhOps (RSF :: Δ) .nat}
+    {sentE : Expr pqxdhOps (RSF :: Δ) .bool} {slotsE : Expr pqxdhOps (RSF :: Δ) authSlotStateTy} {env : Env Δ}
+    (hbPrep : PreparedRecvValBounded n ro0 root0 (env.get (h₂.wk prep)))
+    (hCache : (cache'.eval env).length ≤ n + 1) :
+    AllLeaves (MkPreLeafOk n ro0 root0)
+      ((bindV (finishAuthRecvMkC S K msg prep drKey rk1 ck1_1 rc' cache' mks) fun res =>
+          .ret (.inl (.pair (.fst (v res)) (mkcMk secbE idxE sentE (ahsfUpdSlots (.snd (v res))
+              (slots := slotsE)))))).eval env) :=
+  bindV_allLeaves (finishAuthRecvMkC_leaves S K n ro0 root0 hbPrep hCache) fun _ ⟨hB, hRo, hRoot⟩ =>
+    ret_allLeaves (by
+      dsimp only [MkPreLeafOk, mkcMk, ahsfUpdSlots, ahsfMkSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
+        v, Expr.eval, Ext.step_wk, Ext.refl_wk]
+      simp only [env_get_zero]; exact ⟨fixed_withSlots hB, hRo, hRoot⟩)
+
 private theorem finishRecvUnmatchedMkPreC_leaves (S : Setup) (K n : ℕ)
     (ro0 : List (List UInt8 × drKeyTy.denote)) (root0 : List ((List UInt8 × List UInt8) × (List UInt8 × List UInt8)))
     {Γ₁ Γ₂ Γ₃ Δ : List PT} {core : Var Γ₁ prfMkCoreTy} {msg : Var Γ₂ preKeyMsgTy} {prep : Var Γ₃ preparedAuthRecvTy}
@@ -933,34 +951,17 @@ private theorem finishRecvUnmatchedMkPreC_leaves (S : Setup) (K n : ℕ)
     have : cVal = (env.get (h₁.wk core)).2.2.2.2.2.1 := by
       simpa [ahsfMkSaltCache, mkcFhst, v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hcVal
     rw [this]; exact hCache
-  refine letV_allLeaves fun _ => ?_; refine ite_allLeaves ?_ (ite_allLeaves ?_ ?_)
-  · refine bindV_allLeaves_const fun _ => ite_allLeaves ?_ ?_
-    · refine ret_allLeaves ?_
-      dsimp only [MkPreLeafOk, MkContBounded, v, Expr.eval, Ext.step_wk, Ext.refl_wk]
-      simp only [env_get_succ, env_get_zero]; exact ⟨hbPrep, hcLen⟩
-    · refine bindV_allLeaves_const fun _ => bindV_allLeaves (finishAuthRecvMkC_leaves S K n ro0 root0
-        (by simpa [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hbPrep)
-        (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using Nat.le_trans hcLen (Nat.le_succ n))) fun res ⟨hB, hRo, hRoot⟩ => ?_
-      refine ret_allLeaves ?_
-      dsimp only [MkPreLeafOk, mkcMk, ahsfUpdSlots, ahsfMkSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
-        v, Expr.eval, Ext.step_wk, Ext.refl_wk]; simp only [env_get_succ, env_get_zero]
-      exact ⟨fixed_withSlots hB, hRo, hRoot⟩
-  · refine bindV_allLeaves_const fun _ => bindV_allLeaves_const fun _ =>
-      bindV_allLeaves (finishAuthRecvMkC_leaves S K n ro0 root0
-        (by simpa [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hbPrep)
-        (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using Nat.le_trans hcLen (Nat.le_succ n))) fun res ⟨hB, hRo, hRoot⟩ => ?_
-    refine ret_allLeaves ?_
-    dsimp only [MkPreLeafOk, mkcMk, ahsfUpdSlots, ahsfMkSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
-      v, Expr.eval, Ext.step_wk, Ext.refl_wk]; simp only [env_get_succ, env_get_zero]
-    exact ⟨fixed_withSlots hB, hRo, hRoot⟩
-  · refine bindV_allLeaves_const fun _ => bindV_allLeaves_const fun _ => bindV_allLeaves_const fun _ =>
-      bindV_allLeaves (finishAuthRecvMkC_leaves S K n ro0 root0
-        (by simpa [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hbPrep)
-        (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using Nat.le_trans hcLen (Nat.le_succ n))) fun res ⟨hB, hRo, hRoot⟩ => ?_
-    refine ret_allLeaves ?_
-    dsimp only [MkPreLeafOk, mkcMk, ahsfUpdSlots, ahsfMkSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
-      v, Expr.eval, Ext.step_wk, Ext.refl_wk]; simp only [env_get_succ, env_get_zero]
-    exact ⟨fixed_withSlots hB, hRo, hRoot⟩
+  have hcLen1 : cVal.length ≤ n + 1 := Nat.le_trans hcLen (Nat.le_succ n)
+  refine letV_allLeaves fun _ => ?_
+  repeat' first
+    | with_reducible refine ite_allLeaves ?_ ?_
+    | (with_reducible refine finishRecvMk_ret_leaves S K n ?_ ?_
+       focus (simpa [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hbPrep)
+       focus (simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hcLen1))
+    | with_reducible refine bindV_allLeaves_const fun _ => ?_
+  refine ret_allLeaves ?_
+  dsimp only [MkPreLeafOk, MkContBounded, v, Expr.eval, Ext.step_wk, Ext.refl_wk]
+  simp only [env_get_succ, env_get_zero]; exact ⟨hbPrep, hcLen⟩
 
 set_option linter.unusedSimpArgs false in
 private theorem prfMkStepPostC_eval_eq (S : Setup) {K₁ K₂ n : ℕ}
@@ -1286,6 +1287,29 @@ private theorem finishAuthHybridSendC_allLeaves (S : Setup) (K n : ℕ)
       ((finishAuthHybridSendC S K hst args).eval env) := by
   rw [← hRo0, ← hRoot0]; exact finishAuthHybridSendC_leaves S K hst args env hb (hRo0 ▸ hRo) (hRoot0 ▸ hRoot)
 
+private theorem finishSendMk_ret_leaves (S : Setup) (K n : ℕ)
+    {ro0 : List (List UInt8 × drKeyTy.denote)} {root0 : List ((List UInt8 × List UInt8) × (List UInt8 × List UInt8))}
+    {Γ₁ Δ : List PT} {fhst : Var Γ₁ authHybridStateFixedTy} [h₁ : Ext Γ₁ Δ]
+    {sid : Expr pqxdhOps Δ sessionIdTy} {uE : Expr pqxdhOps Δ principalEntryTy}
+    {pp : Expr pqxdhOps Δ (.opt (.prod .nat principalEntryTy))} {isFresh : Expr pqxdhOps Δ .bool}
+    {bu : Expr pqxdhOps Δ preKeyBundleTy} {m01 : Expr pqxdhOps Δ (.prod (B authMaxMsgLen) (B authMaxMsgLen))}
+    {keys6 : Expr pqxdhOps Δ keys6Ty} {drKey : Expr pqxdhOps Δ drKeyTy}
+    {rk1 mkSeed ck1_1 : Expr pqxdhOps Δ (B 32)} {spqrSalt? : Expr pqxdhOps Δ (.opt (B 32))}
+    {pqMsg : Expr pqxdhOps Δ (B authMaxWireLen)} {msgPlain : Expr pqxdhOps Δ (B authMaxMsgLen)}
+    {mks : Expr pqxdhOps Δ msgKeysTy}
+    {secbE : Expr pqxdhOps (RSF :: Δ) .bool} {idxE : Expr pqxdhOps (RSF :: Δ) .nat}
+    {sentE : Expr pqxdhOps (RSF :: Δ) .bool} {env : Env Δ}
+    (hb : AuthFixedValOnlineBounded n (env.get (h₁.wk fhst)) ∧
+      valRoCache (env.get (h₁.wk fhst)).1.1 = ro0 ∧ valRootRoCache (env.get (h₁.wk fhst)).1.1 = root0) :
+    Leaves (MkPreLeafOk n ro0 root0)
+      ((bindV (finishAuthSendMkC S K fhst sid uE pp isFresh bu m01 keys6 drKey rk1 mkSeed ck1_1
+          spqrSalt? pqMsg msgPlain mks) fun res =>
+          .ret (.inl (.pair (.fst (v res)) (mkcMk secbE idxE sentE (.snd (v res)))))).eval env) :=
+  bindV_leavesL (finishAuthSendMkC_leaves S K n hb.1) fun _ ⟨hB, hRo, hRoot⟩ =>
+    ret_leavesL (by
+      dsimp only [MkPreLeafOk, mkcMk, v, Expr.eval, Ext.step_wk, Ext.refl_wk]
+      simp only [env_get_zero]; exact ⟨hB, hb.2.1 ▸ hRo, hb.2.2 ▸ hRoot⟩)
+
 private theorem authMkSendPreKB_leaves (S : Setup) (K_on K_ro n : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List PT}
     (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ sendQTy) [h₁ : Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ)
@@ -1307,8 +1331,7 @@ private theorem authMkSendPreKB_leaves (S : Setup) (K_on K_ro n : ℕ) (opk : Bo
   refine letV_leavesL_eq fun fhst hfhst => ?_
   have hfhstEq : fhst = core0.2.2.2 := by
     simpa [mkcFhst, v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, core0] using hfhst
-  refine letV_leavesL fun _ => ?_
-  refine letV_leavesL_eq fun noneDone hnd => ?_
+  refine letV_leavesL fun _ => letV_leavesL_eq fun noneDone hnd => ?_
   have hND : MkPreLeafOk n ro0 root0 noneDone := by
     have : ∃ r, noneDone = .inl (r, core0) :=
       ⟨_, by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, core0] using hnd⟩
@@ -1321,24 +1344,13 @@ private theorem authMkSendPreKB_leaves (S : Setup) (K_on K_ro n : ℕ) (opk : Bo
   refine letV_leavesL_eq fun st hstB => ?_
   have hstEq : st = core0.2.2.2.1.1 := by
     simpa [ahsBase, v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, hhstEq] using hstB
-  refine ite_leavesL (ret_leavesL (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hND)) ?_
-  iterate 4 refine letV_leavesL fun _ => ?_
-  iterate 2 refine ite_leavesL (ret_leavesL (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hND)) ?_
-  refine caseOptV_leavesL (ret_leavesL (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hND)) fun _ => ?_
-  refine letV_leavesL fun _ => ?_
-  refine bindV_leavesL_const fun _ => ?_
-  refine letV_leavesL fun _ => ?_
-  refine ite_leavesL (ret_leavesL (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hND)) ?_
-  refine letV_leavesL fun _ => ?_
-  refine bindV_leavesL_const fun _ => ?_
-  refine ite_leavesL (ret_leavesL (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hND)) ?_
-  iterate 7 refine bindV_leavesL_const fun _ => ?_
-  refine ite_leavesL (ret_leavesL (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hND)) ?_
-  refine bindV_leavesL_const fun _ => ?_
-  refine caseOptV_leavesL (ret_leavesL (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hND)) fun _ => ?_
-  iterate 2 refine letV_leavesL fun _ => ?_
-  iterate 3 refine bindV_leavesL_const fun _ => ?_
-  iterate 3 refine letV_leavesL fun _ => ?_
+  repeat' first
+    | (with_reducible refine ite_leavesL ?_ ?_
+       focus (exact ret_leavesL (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hND)))
+    | (with_reducible refine caseOptV_leavesL ?_ fun _ => ?_
+       focus (exact ret_leavesL (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hND)))
+    | with_reducible refine letV_leavesL fun _ => ?_
+    | with_reducible refine bindV_leavesL_const fun _ => ?_
   refine ite_leavesL ?_ ?_
   · iterate 3 refine bindV_leavesL_const fun _ => ?_
     refine caseOptV_leavesL (ret_leavesL (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hND)) fun _ => ?_
@@ -1349,43 +1361,24 @@ private theorem authMkSendPreKB_leaves (S : Setup) (K_on K_ro n : ℕ) (opk : Bo
         simpa [ahsfUpdSlots, ahsfMkSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
           v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, hfhstEq] using
           congrArg (fun q => (q.1, q.2.1, q.2.2.1)) hfhst'
-      have hShape : fhst' = (core0.2.2.2.1, core0.2.2.2.2.1, core0.2.2.2.2.2.1, fhst'.2.2.2) := by
-        rcases fhst' with ⟨a, b, c, d⟩; rcases hEq with ⟨rfl, rfl, rfl⟩; rfl
-      rw [hShape]; exact ⟨fixed_withSlots hb, rfl, rfl⟩
+      rcases fhst' with ⟨a, b, c, d⟩; rcases hEq with ⟨rfl, rfl, rfl⟩
+      exact ⟨fixed_withSlots hb, rfl, rfl⟩
     refine ite_leavesL (bindV_leavesL_const fun _ => ret_leavesL ?_) (ite_leavesL ?_ ?_)
     · dsimp only [MkPreLeafOk, MkContBounded, v, Expr.eval, Ext.step_wk, Ext.refl_wk]
       simp only [env_get_succ, env_get_zero]; exact hbFhst'
     · iterate 2 refine bindV_leavesL_const fun _ => ?_
-      refine bindV_leavesL (finishAuthSendMkC_leaves S K_on n
-        (by simpa [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hbFhst'.1)) fun res ⟨hB, hRo, hRoot⟩ => ?_
-      have hRo' : CacheStepAtMostOne ro0 (valRoCache res.2.1.1) := by
-        rw [← hbFhst'.2.1]; simpa [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hRo
-      have hRoot' : CacheStepAtMostOne root0 (valRootRoCache res.2.1.1) := by
-        rw [← hbFhst'.2.2]; simpa [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hRoot
-      refine ret_leavesL ?_
-      dsimp only [MkPreLeafOk, mkcMk, v, Expr.eval, Ext.step_wk, Ext.refl_wk]
-      simp only [env_get_zero]; exact ⟨hB, hRo', hRoot'⟩
+      exact finishSendMk_ret_leaves S K_on n (by simpa [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hbFhst')
     · iterate 3 refine bindV_leavesL_const fun _ => ?_
-      refine bindV_leavesL (finishAuthSendMkC_leaves S K_on n
-        (by simpa [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hbFhst'.1)) fun res ⟨hB, hRo, hRoot⟩ => ?_
-      have hRo' : CacheStepAtMostOne ro0 (valRoCache res.2.1.1) := by
-        rw [← hbFhst'.2.1]; simpa [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hRo
-      have hRoot' : CacheStepAtMostOne root0 (valRootRoCache res.2.1.1) := by
-        rw [← hbFhst'.2.2]; simpa [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hRoot
-      refine ret_leavesL ?_
-      dsimp only [MkPreLeafOk, mkcMk, v, Expr.eval, Ext.step_wk, Ext.refl_wk]
-      simp only [env_get_zero]; exact ⟨hB, hRo', hRoot'⟩
+      exact finishSendMk_ret_leaves S K_on n (by simpa [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hbFhst')
   · iterate 4 refine bindV_leavesL_const fun _ => ?_
     refine letV_leavesL fun _ => ?_
     refine bindV_leavesL (hkdfRoC_allLeaves
       (by simp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, hstEq]; rfl) hRoK) fun drOut hDrRo => ?_
-    refine letV_leavesL fun _ => ?_
-    refine letV_leavesL_eq fun roC' hroC' => ?_
+    refine letV_leavesL fun _ => letV_leavesL_eq fun roC' hroC' => ?_
     have hRoC' : CacheStepAtMostOne ro0 roC' := by
       have : roC' = drOut.2 := by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hroC'
       rw [this]; exact hDrRo
-    refine bindV_leavesL_const fun _ => ?_
-    refine bindV_leavesL (rootRoC_allLeaves
+    refine bindV_leavesL_const fun _ => bindV_leavesL (rootRoC_allLeaves
       (by simp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, hstEq]; rfl) hRootK) fun rkOut hRkRoot => ?_
     iterate 2 refine letV_leavesL fun _ => ?_
     refine letV_leavesL_eq fun rootC' hrootC' => ?_
@@ -1395,34 +1388,19 @@ private theorem authMkSendPreKB_leaves (S : Setup) (K_on K_ro n : ℕ) (opk : Bo
     iterate 3 refine bindV_leavesL_const fun _ => ?_
     refine caseOptV_leavesL (ret_leavesL (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hND)) fun _ => ?_
     iterate 2 refine letV_leavesL fun _ => ?_
-    refine bindV_leavesL_const fun _ => ?_
-    refine letV_leavesL fun _ => ?_
-    refine bindV_leavesL_const fun _ => ?_
+    refine bindV_leavesL_const fun _ => letV_leavesL fun _ => bindV_leavesL_const fun _ => ?_
     refine bindV_leavesL (finishAuthHybridSendC_allLeaves S K_on n ro0 root0
       (by simpa [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, hhstEq, core0] using fixed_toHybrid hb)
       (by simp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, hhstEq]; rfl)
       (by simp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, hhstEq]; rfl)
       (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hRoC')
       (by simpa [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] using hRootC'))
-      fun out ⟨hOutB, hOutRo, hOutRoot⟩ => ?_
-    refine ret_leavesL ?_
+      fun out ⟨hOutB, hOutRo, hOutRoot⟩ => ret_leavesL ?_
     dsimp only [MkPreLeafOk, mkcMk, ahsfUpd, ahsfMkSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache, ahsfSlots,
       v, Expr.eval, Ext.step_wk, Ext.refl_wk]
     simp only [env_get_succ, env_get_zero, hfhstEq]
     exact ⟨⟨hOutB.base_le, hOutB.initKemRecs_le, hOutB.recvKemRecs_le, hOutB.idealSessions_le,
       Nat.le_trans hb.mkSaltCache_le (Nat.le_succ n)⟩, hOutRo, hOutRoot⟩
-
-private theorem eFind_congr₂ {Δ₁ Δ₂ : List PT} {τ : PT} {K₁ K₂ n : ℕ}
-    {xs₁ : Expr pqxdhOps Δ₁ (.list τ)} {xs₂ : Expr pqxdhOps Δ₂ (.list τ)}
-    {p₁ : Var (τ :: Δ₁) τ → Expr pqxdhOps (τ :: Δ₁) .bool}
-    {p₂ : Var (τ :: Δ₂) τ → Expr pqxdhOps (τ :: Δ₂) .bool}
-    {env₁ : Env Δ₁} {env₂ : Env Δ₂}
-    (hxs : xs₁.eval env₁ = xs₂.eval env₂)
-    (hp : ∀ x : τ.denote, (p₁ .zero).eval (.cons x env₁) = (p₂ .zero).eval (.cons x env₂))
-    (hLen : (xs₁.eval env₁).length ≤ n) (hK₁ : n ≤ K₁) (hK₂ : n ≤ K₂) :
-    (eFind K₁ xs₁ p₁).eval env₁ = (eFind K₂ xs₂ p₂).eval env₂ := by
-  simp only [eFind, Expr.eval, ← hxs, take_eq_of_le (Nat.le_trans hLen hK₁) (Nat.le_trans hLen hK₂)]
-  congr 1; funext x; exact hp x
 
 private theorem sidEq_congr₂ {Δ₁ Δ₂ : List PT}
     {a₁ b₁ : Expr pqxdhOps Δ₁ sessionIdTy} {env₁ : Env Δ₁}
@@ -1459,6 +1437,7 @@ local macro "env_norm" : tactic =>
     dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk]
     simp only [env_get_succ, env_get_zero]))
 
+set_option maxHeartbeats 400000 in
 private theorem authMkRecvPreKB_eval_eq (S : Setup) {K_on K_ro K n : ℕ} (opk : Bool)
     {Γ₁ Γ₂ Δ₁ Γ₃ Γ₄ Δ₂ : List PT}
     (core₁ : Var Γ₁ prfMkCoreTy) (x₁ : Var Γ₂ recvQTy) [h₁ : Ext Γ₁ Δ₁] [h₂ : Ext Γ₂ Δ₁] (env₁ : Env Δ₁)
@@ -1481,44 +1460,37 @@ private theorem authMkRecvPreKB_eval_eq (S : Setup) {K_on K_ro K n : ℕ} (opk :
   refine letV_congr₂ (by dsimp only [mkcSentChal, v, Expr.eval, Ext.step_wk]; simp only [env_get_succ]; rw [hcore]) fun _ => ?_
   refine letV_congr₂_eq (by dsimp only [mkcFhst, v, Expr.eval, Ext.step_wk]; simp only [env_get_succ]; rw [hcore]) fun fhst hfhst => ?_
   have hfhstEq : fhst = (env₁.get (h₁.wk core₁)).2.2.2 := by
-    dsimp only [mkcFhst, v, Expr.eval, Ext.step_wk] at hfhst
-    simp only [env_get_succ] at hfhst
-    exact hfhst.symm
+    dsimp only [mkcFhst, v, Expr.eval, Ext.step_wk] at hfhst; simp only [env_get_succ] at hfhst; exact hfhst.symm
   have hbFhst : AuthFixedValOnlineBounded n fhst := hfhstEq ▸ hb
-  refine letV_congr₂ (by val_rfl0) fun _ => ?_
-  refine letV_congr₂_eq (by val_rfl) fun hst hhst => ?_
+  refine letV_congr₂ (by val_rfl0) fun _ => letV_congr₂_eq (by val_rfl) fun hst hhst => ?_
   have hhstEq : hst = fhst.1 := by
     dsimp only [ahsfHybrid, v, Expr.eval, Ext.step_wk, Ext.refl_wk] at hhst
     simp only [env_get_succ, env_get_zero] at hhst
     exact hhst.symm
   have hbHst : AuthHybridValOnlineBounded n hst := hhstEq ▸ fixed_toHybrid hbFhst
-  refine letV_congr₂ (by val_rfl) fun _ => ?_
-  refine letV_congr₂_eq (by val_rfl) fun cache hcache => ?_
-  have hcacheEq : cache = fhst.2.2.1 := by
-    dsimp only [ahsfMkSaltCache, v, Expr.eval, Ext.step_wk, Ext.refl_wk] at hcache
-    simp only [env_get_succ, env_get_zero] at hcache
-    exact hcache.symm
-  have hcLen : cache.length ≤ n := hcacheEq ▸ hbFhst.mkSaltCache_le
-  refine letV_congr₂ (by dsimp only [v, Expr.eval, Ext.step_wk]; simp only [env_get_succ]; rw [hx]) fun _ => ?_
-  refine letV_congr₂ (by val_rfl) fun _ => ?_
+  refine letV_congr₂ (by val_rfl) fun _ => letV_congr₂_eq (by val_rfl) fun cache hcache => ?_
+  have hcLen : cache.length ≤ n := by
+    have : cache = fhst.2.2.1 := by
+      dsimp only [ahsfMkSaltCache, v, Expr.eval, Ext.step_wk, Ext.refl_wk] at hcache
+      simp only [env_get_succ, env_get_zero] at hcache
+      exact hcache.symm
+    exact this ▸ hbFhst.mkSaltCache_le
+  refine letV_congr₂ (by dsimp only [v, Expr.eval, Ext.step_wk]; simp only [env_get_succ]; rw [hx]) fun _ =>
+    letV_congr₂ (by val_rfl) fun _ => ?_
   have hhstRo : valRoCache hst.1 = ro0 := by rw [hhstEq, hfhstEq]
   have hhstRoot : valRootRoCache hst.1 = root0 := by rw [hhstEq, hfhstEq]
   refine bindV_congr₂_leaves
     (prepareAuthHybridRecvC_eval_eq S opk _ _ _ _ _ _ (by val_rfl)
       (by dsimp only [Ext.step_wk]; simp only [env_get_succ]; exact hx)
       (by env_norm; exact hbHst) hKon hK)
-    (prepareAuthHybridRecvC_leaves S K_on opk _ _ _
-      (by env_norm; exact hbHst))
+    (prepareAuthHybridRecvC_leaves S K_on opk _ _ _ (by env_norm; exact hbHst))
     fun prep? hprepL => ?_
   refine caseOptV_congr₂_eq (by val_rfl0) (ret_congr₂ (by val_rfl)) fun prep hprepSome => ?_
   have hbPrep : PreparedRecvValBounded n ro0 root0 prep := by
-    dsimp only [v, Expr.eval, Ext.refl_wk] at hprepSome
-    simp only [env_get_zero] at hprepSome
+    dsimp only [v, Expr.eval, Ext.refl_wk] at hprepSome; simp only [env_get_zero] at hprepSome
     have hP := hprepL prep hprepSome
-    dsimp only [Ext.step_wk, Ext.refl_wk] at hP
-    simp only [env_get_succ, env_get_zero] at hP
-    rw [hhstRo, hhstRoot] at hP
-    exact hP
+    dsimp only [Ext.step_wk, Ext.refl_wk] at hP; simp only [env_get_succ, env_get_zero] at hP
+    rw [hhstRo, hhstRoot] at hP; exact hP
   refine letV_congr₂_eq (by val_rfl0) fun st hstVal => ?_
   have hstEq : st = prep.2.2.2.2.2.2.2.2.1.1 := by
     dsimp only [ahsBase, parHstDec, v, Expr.eval, Ext.step_wk, Ext.refl_wk] at hstVal
@@ -1527,107 +1499,102 @@ private theorem authMkRecvPreKB_eval_eq (S : Setup) {K_on K_ro K n : ℕ} (opk :
   have hstRo : valRoCache st = ro0 := hstEq ▸ hbPrep.ro_eq
   have hstRoot : valRootRoCache st = root0 := hstEq ▸ hbPrep.root_eq
   refine letV_congr₂_eq (by val_rfl) fun fTag hfTag => ?_
-  have hfTagEq : fTag = prep.2.2.2.2.2.2.2.2.2 := by
-    dsimp only [parFinishTag, v, Expr.eval, Ext.step_wk, Ext.refl_wk] at hfTag
-    simp only [env_get_succ, env_get_zero] at hfTag
-    exact hfTag.symm
-  have hbTag : RecvTagValBounded n ro0 root0 fTag := hfTagEq ▸ hbPrep.tag_bounded
-  refine letV_congr₂ (by val_rfl) fun _ => ?_
-  refine ite_congr₂ (by val_rfl0) ?_ ?_
+  have hbTag : RecvTagValBounded n ro0 root0 fTag := by
+    have : fTag = prep.2.2.2.2.2.2.2.2.2 := by
+      dsimp only [parFinishTag, v, Expr.eval, Ext.step_wk, Ext.refl_wk] at hfTag
+      simp only [env_get_succ, env_get_zero] at hfTag
+      exact hfTag.symm
+    exact this ▸ hbPrep.tag_bounded
+  refine letV_congr₂ (by val_rfl) fun _ => ite_congr₂ (by val_rfl0) ?_ ?_
   · refine caseOptV_congr₂ (by val_rfl) ?_ fun _ => ?_
     · refine bindV_congr₂ rfl fun _ => bindV_congr₂ rfl fun _ =>
-        bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun _ => ?_
-      refine caseOptV_congr₂ (by val_rfl0) ?_ fun _ => ?_
-      · refine bindV_congr₂ (recvFinishTagRunC_eval_eq S _ _ _ _ _ _ (by val_rfl) rfl
-          (by env_norm; exact hbTag) hKon hK) fun _ =>
-          ret_congr₂ (by val_rfl)
-      · refine letV_congr₂ (allocRecvSlotE_eval_congr (by val_rfl) (by val_rfl)) fun _ => ?_
-        refine letV_congr₂ (by val_rfl) fun _ => ?_
-        exact finishRecvUnmatchedMkPreC_eval_eq S (by val_rfl0) (by val_rfl) (by val_rfl) (by val_rfl)
-          (by env_norm; exact hbPrep) hKon hK
+        bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun _ =>
+        caseOptV_congr₂ (by val_rfl0)
+          (bindV_congr₂ (recvFinishTagRunC_eval_eq S _ _ _ _ _ _ (by val_rfl) rfl
+              (by env_norm; exact hbTag) hKon hK) fun _ => ret_congr₂ (by val_rfl))
+          fun _ => letV_congr₂ (allocRecvSlotE_eval_congr (by val_rfl) (by val_rfl)) fun _ =>
+            letV_congr₂ (by val_rfl) fun _ =>
+            finishRecvUnmatchedMkPreC_eval_eq S (by val_rfl0) (by val_rfl) (by val_rfl) (by val_rfl) (by env_norm; exact hbPrep) hKon hK
     · refine ite_congr₂ (by val_rfl) ?_ ?_
-      · refine bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun _ => ?_
-        refine caseOptV_congr₂ (by val_rfl0) ?_ fun _ => ?_
-        · refine bindV_congr₂ (recvFinishTagRunC_eval_eq S _ _ _ _ _ _ (by val_rfl) rfl
-            (by env_norm; exact hbTag) hKon hK) fun _ =>
-            ret_congr₂ (by val_rfl)
-        · refine letV_congr₂ (by val_rfl0) fun _ => ?_
-          refine letV_congr₂ (lookupSendSlotOrZeroE_eval_congr (by val_rfl) (by val_rfl)) fun _ => ?_
-          refine letV_congr₂ (by val_rfl) fun _ => ?_
-          refine ite_congr₂ (by val_rfl) ?_ ?_
-          · refine ite_congr₂ (by val_rfl) ?_ ?_
-            · refine bindV_congr₂ (finishAuthRecvMkC_eval_eq S (by val_rfl) (by val_rfl) (by val_rfl)
-                (by env_norm; exact hbPrep) hKon hK) fun _ =>
-                ret_congr₂ (by val_rfl)
-            · refine caseOptV_congr₂
-                (eFind_congr₂ (by val_rfl)
-                  (fun _ => by
-                    dsimp only [Expr.eval]
-                    exact congrArg₂ and (sidEq_congr₂ (by val_rfl0) (by val_rfl)) (by val_rfl))
-                  (by env_norm; exact hcLen)
-                  hKon hK)
-                (ret_congr₂ (by val_rfl)) fun _ => ?_
-              refine bindV_congr₂ (finishAuthRecvMkC_eval_eq S (by val_rfl) (by val_rfl) (by val_rfl)
-                (by env_norm; exact hbPrep) hKon hK) fun _ =>
-                ret_congr₂ (by val_rfl)
-          · refine ite_congr₂ (by val_rfl) ?_ ?_
-            · refine ite_congr₂ (by val_rfl) ?_ ?_
-              · refine bindV_congr₂ (finishAuthRecvMkC_eval_eq S (by val_rfl) (by val_rfl) (by val_rfl)
-                  (by env_norm; exact hbPrep) hKon hK) fun _ =>
-                  ret_congr₂ (by val_rfl)
-              · refine caseOptV_congr₂
-                  (eFind_congr₂ (by val_rfl)
-                    (fun _ => by
-                      dsimp only [Expr.eval]
-                      exact congrArg₂ and (sidEq_congr₂ (by val_rfl0) (by val_rfl)) (by val_rfl))
-                    (by env_norm; exact hcLen)
-                    hKon hK)
-                  ?_ fun _ => ?_
-                · refine bindV_congr₂ rfl fun _ => letV_congr₂ (by val_rfl) fun _ =>
-                    bindV_congr₂ (finishAuthRecvMkC_eval_eq S (by val_rfl) (by val_rfl) (by val_rfl)
-                      (by env_norm; exact hbPrep) hKon hK) fun _ =>
-                      ret_congr₂ (by val_rfl)
-                · refine bindV_congr₂ (finishAuthRecvMkC_eval_eq S (by val_rfl) (by val_rfl) (by val_rfl)
-                    (by env_norm; exact hbPrep) hKon hK) fun _ =>
-                    ret_congr₂ (by val_rfl)
-            · refine bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun _ =>
-                bindV_congr₂ (finishAuthRecvMkC_eval_eq S (by val_rfl) (by val_rfl) (by val_rfl)
-                  (by env_norm; exact hbPrep) hKon hK) fun _ =>
-                  ret_congr₂ (by val_rfl)
-      · refine bindV_congr₂ rfl fun _ => bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun _ => ?_
-        refine caseOptV_congr₂ (by val_rfl0) ?_ fun _ => ?_
-        · refine bindV_congr₂ (recvFinishTagRunC_eval_eq S _ _ _ _ _ _ (by val_rfl) rfl
-            (by env_norm; exact hbTag) hKon hK) fun _ =>
-            ret_congr₂ (by val_rfl)
-        · refine letV_congr₂ (allocRecvSlotE_eval_congr (by val_rfl) (by val_rfl)) fun _ => ?_
-          refine letV_congr₂ (by val_rfl) fun _ => ?_
-          exact finishRecvUnmatchedMkPreC_eval_eq S (by val_rfl0) (by val_rfl) (by val_rfl) (by val_rfl)
-            (by env_norm; exact hbPrep) hKon hK
+      · refine bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun _ =>
+          caseOptV_congr₂ (by val_rfl0)
+            (bindV_congr₂ (recvFinishTagRunC_eval_eq S _ _ _ _ _ _ (by val_rfl) rfl
+                (by env_norm; exact hbTag) hKon hK) fun _ => ret_congr₂ (by val_rfl))
+            fun _ => letV_congr₂ (by val_rfl0) fun _ =>
+              letV_congr₂ (lookupSendSlotOrZeroE_eval_congr (by val_rfl) (by val_rfl)) fun _ =>
+              letV_congr₂ (by val_rfl) fun _ => ite_congr₂ (by val_rfl) ?_ ?_
+        · refine ite_congr₂ (by val_rfl)
+            (bindV_congr₂ (finishAuthRecvMkC_eval_eq S (by val_rfl) (by val_rfl) (by val_rfl)
+                (by env_norm; exact hbPrep) hKon hK) fun _ => ret_congr₂ (by val_rfl))
+            (caseOptV_congr₂ (eFind_eval_eq (by val_rfl) (by env_norm; exact hcLen) hKon hK
+                (fun _ => by dsimp only [Expr.eval]; exact congrArg₂ and (sidEq_congr₂ (by val_rfl0) (by val_rfl)) (by val_rfl)))
+              (ret_congr₂ (by val_rfl)) fun _ =>
+              bindV_congr₂ (finishAuthRecvMkC_eval_eq S (by val_rfl) (by val_rfl) (by val_rfl)
+                  (by env_norm; exact hbPrep) hKon hK) fun _ => ret_congr₂ (by val_rfl))
+        · refine ite_congr₂ (by val_rfl)
+            (ite_congr₂ (by val_rfl)
+              (bindV_congr₂ (finishAuthRecvMkC_eval_eq S (by val_rfl) (by val_rfl) (by val_rfl)
+                  (by env_norm; exact hbPrep) hKon hK) fun _ => ret_congr₂ (by val_rfl))
+              (caseOptV_congr₂ (eFind_eval_eq (by val_rfl) (by env_norm; exact hcLen) hKon hK
+                  (fun _ => by dsimp only [Expr.eval]; exact congrArg₂ and (sidEq_congr₂ (by val_rfl0) (by val_rfl)) (by val_rfl)))
+                (bindV_congr₂ rfl fun _ => letV_congr₂ (by val_rfl) fun _ =>
+                  bindV_congr₂ (finishAuthRecvMkC_eval_eq S (by val_rfl) (by val_rfl) (by val_rfl)
+                      (by env_norm; exact hbPrep) hKon hK) fun _ => ret_congr₂ (by val_rfl))
+                fun _ => bindV_congr₂ (finishAuthRecvMkC_eval_eq S (by val_rfl) (by val_rfl) (by val_rfl)
+                    (by env_norm; exact hbPrep) hKon hK) fun _ => ret_congr₂ (by val_rfl)))
+            (bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun _ =>
+              bindV_congr₂ (finishAuthRecvMkC_eval_eq S (by val_rfl) (by val_rfl) (by val_rfl)
+                  (by env_norm; exact hbPrep) hKon hK) fun _ => ret_congr₂ (by val_rfl))
+      · refine bindV_congr₂ rfl fun _ => bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun _ =>
+          caseOptV_congr₂ (by val_rfl0)
+            (bindV_congr₂ (recvFinishTagRunC_eval_eq S _ _ _ _ _ _ (by val_rfl) rfl
+                (by env_norm; exact hbTag) hKon hK) fun _ => ret_congr₂ (by val_rfl))
+            fun _ => letV_congr₂ (allocRecvSlotE_eval_congr (by val_rfl) (by val_rfl)) fun _ =>
+              letV_congr₂ (by val_rfl) fun _ =>
+              finishRecvUnmatchedMkPreC_eval_eq S (by val_rfl0) (by val_rfl) (by val_rfl) (by val_rfl) (by env_norm; exact hbPrep) hKon hK
   · refine bindV_congr₂ (hkdfRoC_eval_eq _ _ _ _ _ _ (by val_rfl) (by val_rfl)
-      (nRo := ro0.length)
-      (by env_norm; rw [hstRo]) hRoK hRoOld) fun _ => ?_
-    refine letV_congr₂ (by val_rfl0) fun _ => ?_
-    refine letV_congr₂ (by val_rfl) fun _ => ?_
+      (nRo := ro0.length) (by env_norm; rw [hstRo]) hRoK hRoOld) fun _ => ?_
+    refine letV_congr₂ (by val_rfl0) fun _ => letV_congr₂ (by val_rfl) fun _ => ?_
     refine bindV_congr₂ (rootRoC_eval_eq _ _ _ _ _ _ _ _ (by val_rfl) (by val_rfl) (by val_rfl)
-      (nRoot := root0.length)
-      (by env_norm; rw [hstRoot]) hRootK hRootOld) fun _ => ?_
-    refine letV_congr₂ (by val_rfl0) fun _ => ?_
-    iterate 2 refine letV_congr₂ (by val_rfl) fun _ => ?_
-    refine bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun _ => ?_
-    refine bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun _ => ?_
-    refine bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun _ => ?_
-    refine caseOptV_congr₂ (by val_rfl0) ?_ fun _ => ?_
-    · refine bindV_congr₂ (recvFinishTagRunC_eval_eq S _ _ _ _ _ _ (by val_rfl) rfl
-        (by env_norm; exact hbTag) hKon hK) fun _ =>
-        ret_congr₂ (by val_rfl)
-    · refine bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun _ => ?_
-      refine letV_congr₂ (by val_rfl) fun _ => ?_
-      refine bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun pt? => ?_
-      refine letV_congr₂ (by cases pt? with | none => val_rfl0 | some _ => val_rfl) fun _ => ?_
-      refine bindV_congr₂ (recvFinishTagRunC_eval_eq S _ _ _ _ _ _ (by val_rfl) (by val_rfl0)
-        (by env_norm; exact hbTag) hKon hK) fun _ =>
-        ret_congr₂ (by val_rfl)
+      (nRoot := root0.length) (by env_norm; rw [hstRoot]) hRootK hRootOld) fun _ => ?_
+    refine letV_congr₂ (by val_rfl0) fun _ => letV_congr₂ (by val_rfl) fun _ => letV_congr₂ (by val_rfl) fun _ => ?_
+    iterate 3 refine bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun _ => ?_
+    refine caseOptV_congr₂ (by val_rfl0)
+      (bindV_congr₂ (recvFinishTagRunC_eval_eq S _ _ _ _ _ _ (by val_rfl) rfl
+          (by env_norm; exact hbTag) hKon hK) fun _ =>
+        ret_congr₂ (by val_rfl)) fun _ => ?_
+    refine bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun _ => letV_congr₂ (by val_rfl) fun _ =>
+      bindV_congr₂ (queryPrim_congr₂ _ (by val_rfl)) fun pt? => ?_
+    refine letV_congr₂ (by cases pt? with | none => val_rfl0 | some _ => val_rfl) fun _ =>
+      bindV_congr₂ (recvFinishTagRunC_eval_eq S _ _ _ _ _ _ (by val_rfl) (by val_rfl0)
+          (by env_norm; exact hbTag) hKon hK) fun _ =>
+      ret_congr₂ (by val_rfl)
 
+private theorem recvFinishTag_ret_leaves (S : Setup) (K n : ℕ)
+    {ro0 : List (List UInt8 × drKeyTy.denote)} {root0 : List ((List UInt8 × List UInt8) × (List UInt8 × List UInt8))}
+    {Γ₁ Δ : List PT} {tag : Var Γ₁ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.recvFinishTagTy}
+    [h₁ : Ext Γ₁ Δ] {res : Expr pqxdhOps Δ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.recvFinishResTy}
+    {secbE : Expr pqxdhOps (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.RSH :: Δ) .bool}
+    {idxE : Expr pqxdhOps (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.RSH :: Δ) .nat}
+    {sentE : Expr pqxdhOps (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.RSH :: Δ) .bool}
+    {rcE : Expr pqxdhOps (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.RSH :: Δ) .nat}
+    {cacheE : Expr pqxdhOps (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.RSH :: Δ) authMkSaltCacheTy}
+    {slotsE : Expr pqxdhOps (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.RSH :: Δ) authSlotStateTy} {env : Env Δ}
+    (hbTag : RecvTagValBounded n ro0 root0 (env.get (h₁.wk tag)))
+    (hRes : ∀ r, res.eval env = some r → CacheStepAtMostOne ro0 r.2.2.2.2.1 ∧ CacheStepAtMostOne root0 r.2.2.2.2.2)
+    (hCache : ∀ out, (cacheE.eval (.cons out env)).length ≤ n + 1) :
+    Leaves (MkPreLeafOk n ro0 root0)
+      ((bindV (recvFinishTagRunC S K tag res) fun out =>
+          .ret (.inl (.pair (.fst (v out)) (mkcMk secbE idxE sentE (ahsfMkSlots (.snd
+              (v out)) rcE cacheE slotsE))))).eval env) :=
+  bindV_leavesL (recvFinishTagRunC_leaves S K (n := n) (ro0 := ro0) (root0 := root0) _ _ _ hbTag hRes) fun out ⟨hOutB,
+      hOutRo, hOutRoot⟩ =>
+    ret_leavesL (by
+      dsimp only [MkPreLeafOk, mkcMk, ahsfMkSlots, v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]
+      exact ⟨⟨hOutB.base_le, hOutB.initKemRecs_le, hOutB.recvKemRecs_le, hOutB.idealSessions_le, hCache out⟩, hOutRo,
+          hOutRoot⟩)
+
+set_option maxHeartbeats 400000 in
 private theorem authMkRecvPreKB_leaves (S : Setup) (K_on K_ro : ℕ) {n : ℕ} (opk : Bool)
     {Γ₁ Γ₂ Δ : List PT}
     (core : Var Γ₁ prfMkCoreTy) (x : Var Γ₂ recvQTy) [h₁ : Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ)
@@ -1647,35 +1614,31 @@ private theorem authMkRecvPreKB_leaves (S : Setup) (K_on K_ro : ℕ) {n : ℕ} (
   refine letV_leavesL_eq fun fhst hfhst => ?_
   have hfhstEq : fhst = fhst0 := by
     dsimp only [mkcFhst, v, Expr.eval, Ext.step_wk, env_get_succ, fhst0] at hfhst; exact hfhst
-  refine letV_leavesL fun _ => ?_
-  refine letV_leavesL_eq fun hst hhst => ?_
+  refine letV_leavesL fun _ => letV_leavesL_eq fun hst hhst => ?_
   have hhstEq : hst = fhst0.1 := by
-    dsimp only [ahsfHybrid, v, Expr.eval, Ext.step_wk, env_get_succ] at hhst
-    rw [hfhstEq] at hhst; exact hhst
-  refine letV_leavesL fun _ => ?_
-  refine letV_leavesL_eq fun cache hcache => ?_
-  have hcacheEq : cache = fhst0.2.2.1 := by
-    dsimp only [ahsfMkSaltCache, v, Expr.eval, Ext.step_wk, env_get_succ] at hcache
-    rw [hfhstEq] at hcache; exact hcache
-  have hcLen : cache.length ≤ n := hcacheEq ▸ hb.mkSaltCache_le
+    dsimp only [ahsfHybrid, v, Expr.eval, Ext.step_wk, env_get_succ] at hhst; rw [hfhstEq] at hhst; exact hhst
+  refine letV_leavesL fun _ => letV_leavesL_eq fun cache hcache => ?_
+  have hcLen : cache.length ≤ n := by
+    have : cache = fhst0.2.2.1 := by
+      dsimp only [ahsfMkSaltCache, v, Expr.eval, Ext.step_wk, env_get_succ] at hcache
+      rw [hfhstEq] at hcache
+      exact hcache
+    exact this ▸ hb.mkSaltCache_le
   have hcLen1 : cache.length ≤ n + 1 := Nat.le_trans hcLen (Nat.le_succ n)
   iterate 2 refine letV_leavesL fun _ => ?_
   refine bindV_leavesL (prepareAuthHybridRecvC_leaves S K_on opk _ _ _
     (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; rw [hhstEq]; exact fixed_toHybrid hb))
-    fun prep? hprepL => ?_
-  refine caseOptV_leavesL_eq ?_ fun prep hprepSome => ?_
+    fun prep? hprepL => caseOptV_leavesL_eq ?_ fun prep hprepSome => ?_
   · refine ret_leavesL ?_
     dsimp only [MkPreLeafOk, mkcMk, ahsfUpd, ahsfHybrid, ahsfMkSaltCache, ahsfSlots, aNone,
       v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]
-    rw [hfhstEq]
-    have hb1 := hb.mono (Nat.le_succ n)
+    rw [hfhstEq]; have hb1 := hb.mono (Nat.le_succ n)
     exact ⟨⟨hb1.base_le, hb1.initKemRecs_le, hb1.recvKemRecs_le, hb1.idealSessions_le, hb1.mkSaltCache_le⟩,
       CacheStepAtMostOne.refl ro0, CacheStepAtMostOne.refl root0⟩
   · have hbPrep : PreparedRecvValBounded n ro0 root0 prep := by
       dsimp only [v, Expr.eval, Ext.refl_wk, env_get_zero] at hprepSome
       have hP := hprepL prep hprepSome
-      dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] at hP
-      rw [hhstEq] at hP; exact hP
+      dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] at hP; rw [hhstEq] at hP; exact hP
     refine letV_leavesL_eq fun st hstVal => ?_
     have hstEq : st = prep.2.2.2.2.2.2.2.2.1.1 := by
       dsimp only [ahsBase, parHstDec, v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] at hstVal
@@ -1683,177 +1646,102 @@ private theorem authMkRecvPreKB_leaves (S : Setup) (K_on K_ro : ℕ) {n : ℕ} (
     have hstRo : valRoCache st = ro0 := hstEq ▸ hbPrep.ro_eq
     have hstRoot : valRootRoCache st = root0 := hstEq ▸ hbPrep.root_eq
     refine letV_leavesL_eq fun fTag hfTag => ?_
-    have hfTagEq : fTag = prep.2.2.2.2.2.2.2.2.2 := by
-      dsimp only [parFinishTag, v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] at hfTag
-      exact hfTag
-    have hbTag : RecvTagValBounded n ro0 root0 fTag := hfTagEq ▸ hbPrep.tag_bounded
-    refine letV_leavesL fun _ => ?_
-    refine ite_leavesL ?_ ?_
+    have hbTag : RecvTagValBounded n ro0 root0 fTag := by
+      have : fTag = prep.2.2.2.2.2.2.2.2.2 := by
+        dsimp only [parFinishTag, v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] at hfTag
+        exact hfTag
+      exact this ▸ hbPrep.tag_bounded
+    refine letV_leavesL fun _ => ite_leavesL ?_ ?_
     · refine caseOptV_leavesL ?_ fun _ => ?_
       · iterate 3 refine bindV_leavesL_const fun _ => ?_
-        refine caseOptV_leavesL ?_ fun _ => ?_
-        · refine bindV_leavesL (recvFinishTagRunC_leaves S K_on (n := n) (ro0 := ro0) (root0 := root0) _ _ _
-            (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbTag)
-            (by rintro _ ⟨⟩)) fun out ⟨hOutB, hOutRo, hOutRoot⟩ => ?_
-          refine ret_leavesL ?_
-          dsimp only [MkPreLeafOk, mkcMk, ahsfMkSlots, v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]
-          exact ⟨⟨hOutB.base_le, hOutB.initKemRecs_le, hOutB.recvKemRecs_le, hOutB.idealSessions_le, hcLen1⟩,
-            hOutRo, hOutRoot⟩
-        · refine letV_leavesL fun _ => ?_
-          refine letV_leavesL_eq fun core' hcore' => ?_
-          have hcCore' : core'.2.2.2.2.2.1.length ≤ n := by
-            dsimp only [mkcMk, ahsfUpdSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
-              v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] at hcore'
-            rw [hcore', hfhstEq]; exact hb.mkSaltCache_le
-          exact ⟨finishRecvUnmatchedMkPreC_leaves S K_on n ro0 root0
-            (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
-            (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcCore')⟩
-      · refine ite_leavesL ?_ ?_
-        · refine bindV_leavesL_const fun _ => ?_
-          refine caseOptV_leavesL ?_ fun _ => ?_
-          · refine bindV_leavesL (recvFinishTagRunC_leaves S K_on (n := n) (ro0 := ro0) (root0 := root0) _ _ _
-              (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbTag)
-              (by rintro _ ⟨⟩)) fun out ⟨hOutB, hOutRo, hOutRoot⟩ => ?_
-            refine ret_leavesL ?_
-            dsimp only [MkPreLeafOk, mkcMk, ahsfMkSlots, v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]
-            exact ⟨⟨hOutB.base_le, hOutB.initKemRecs_le, hOutB.recvKemRecs_le, hOutB.idealSessions_le, hcLen1⟩,
-              hOutRo, hOutRoot⟩
-          · iterate 3 refine letV_leavesL fun _ => ?_
-            refine ite_leavesL ?_ ?_
-            · refine ite_leavesL ?_ ?_
-              · refine bindV_leavesL (finishAuthRecvMkC_leaves S K_on n ro0 root0
-                  (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
-                  (by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1))
-                  fun res ⟨hB, hRo, hRoot⟩ => ?_
-                refine ret_leavesL ?_
-                dsimp only [MkPreLeafOk, mkcMk, ahsfUpdSlots, ahsfMkSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
-                  v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]
-                exact ⟨fixed_withSlots hB, hRo, hRoot⟩
-              · refine caseOptV_leavesL ?_ fun _ => ?_
-                · refine ret_leavesL ?_
-                  dsimp only [MkPreLeafOk, MkContBounded, v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]
-                  exact ⟨hbPrep, hcLen⟩
-                · refine bindV_leavesL (finishAuthRecvMkC_leaves S K_on n ro0 root0
-                    (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
-                    (by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1))
-                    fun res ⟨hB, hRo, hRoot⟩ => ?_
-                  refine ret_leavesL ?_
-                  dsimp only [MkPreLeafOk, mkcMk, ahsfUpdSlots, ahsfMkSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
-                    v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]
-                  exact ⟨fixed_withSlots hB, hRo, hRoot⟩
-            · refine ite_leavesL ?_ ?_
-              · refine ite_leavesL ?_ ?_
-                · refine bindV_leavesL (finishAuthRecvMkC_leaves S K_on n ro0 root0
-                    (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
-                    (by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1))
-                    fun res ⟨hB, hRo, hRoot⟩ => ?_
-                  refine ret_leavesL ?_
-                  dsimp only [MkPreLeafOk, mkcMk, ahsfUpdSlots, ahsfMkSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
-                    v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]
-                  exact ⟨fixed_withSlots hB, hRo, hRoot⟩
-                · refine caseOptV_leavesL ?_ fun _ => ?_
-                  · refine bindV_leavesL_const fun _ => ?_
-                    refine letV_leavesL_eq fun cache' hcache' => ?_
-                    have hc'Len : cache'.length ≤ n + 1 := by
-                      dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk] at hcache'
-                      simp only [env_get_succ, env_get_zero] at hcache'
-                      rw [hcache']; simp only [List.length_cons]; omega
-                    refine bindV_leavesL (finishAuthRecvMkC_leaves S K_on n ro0 root0
-                      (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
-                      (by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hc'Len))
-                      fun res ⟨hB, hRo, hRoot⟩ => ?_
-                    refine ret_leavesL ?_
-                    dsimp only [MkPreLeafOk, mkcMk, ahsfUpdSlots, ahsfMkSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
-                      v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]
-                    exact ⟨fixed_withSlots hB, hRo, hRoot⟩
-                  · refine bindV_leavesL (finishAuthRecvMkC_leaves S K_on n ro0 root0
-                      (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
-                      (by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1))
-                      fun res ⟨hB, hRo, hRoot⟩ => ?_
-                    refine ret_leavesL ?_
-                    dsimp only [MkPreLeafOk, mkcMk, ahsfUpdSlots, ahsfMkSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
-                      v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]
-                    exact ⟨fixed_withSlots hB, hRo, hRoot⟩
-              · refine bindV_leavesL_const fun _ => ?_
-                refine bindV_leavesL (finishAuthRecvMkC_leaves S K_on n ro0 root0
-                  (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
-                  (by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1))
-                  fun res ⟨hB, hRo, hRoot⟩ => ?_
-                refine ret_leavesL ?_
-                dsimp only [MkPreLeafOk, mkcMk, ahsfUpdSlots, ahsfMkSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
-                  v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]
-                exact ⟨fixed_withSlots hB, hRo, hRoot⟩
-        · iterate 2 refine bindV_leavesL_const fun _ => ?_
-          refine caseOptV_leavesL ?_ fun _ => ?_
-          · refine bindV_leavesL (recvFinishTagRunC_leaves S K_on (n := n) (ro0 := ro0) (root0 := root0) _ _ _
-              (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbTag)
-              (by rintro _ ⟨⟩)) fun out ⟨hOutB, hOutRo, hOutRoot⟩ => ?_
-            refine ret_leavesL ?_
-            dsimp only [MkPreLeafOk, mkcMk, ahsfMkSlots, v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]
-            exact ⟨⟨hOutB.base_le, hOutB.initKemRecs_le, hOutB.recvKemRecs_le, hOutB.idealSessions_le, hcLen1⟩,
-              hOutRo, hOutRoot⟩
-          · refine letV_leavesL fun _ => ?_
-            refine letV_leavesL_eq fun core' hcore' => ?_
-            have hcCore' : core'.2.2.2.2.2.1.length ≤ n := by
-              dsimp only [mkcMk, ahsfUpdSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
-                v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] at hcore'
-              rw [hcore', hfhstEq]; exact hb.mkSaltCache_le
-            exact ⟨finishRecvUnmatchedMkPreC_leaves S K_on n ro0 root0
+        refine caseOptV_leavesL
+          (recvFinishTag_ret_leaves S K_on n
+            (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbTag) (by rintro _ ⟨⟩)
+            (fun _ => by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1))
+          fun _ => letV_leavesL fun _ => letV_leavesL_eq fun core' hcore' =>
+            ⟨finishRecvUnmatchedMkPreC_leaves S K_on n ro0 root0
               (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
-              (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcCore')⟩
-    · refine bindV_leavesL
-        (hkdfRoC_allLeaves
-          (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hstRo) hRoK)
-        fun drOut hDrRo => ?_
-      refine letV_leavesL fun _ => ?_
-      refine letV_leavesL_eq fun roC' hroC' => ?_
+              (by dsimp only [mkcMk, ahsfUpdSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
+                    v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] at hcore' ⊢
+                  rw [hcore', hfhstEq]; exact hb.mkSaltCache_le)⟩
+      · refine ite_leavesL ?_ ?_
+        · refine bindV_leavesL_const fun _ => caseOptV_leavesL
+            (recvFinishTag_ret_leaves S K_on n
+                (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbTag)
+              (by rintro _ ⟨⟩) (fun _ => by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1))
+            fun _ => letV_leavesL fun _ => letV_leavesL fun _ => letV_leavesL fun _ => ite_leavesL ?_ ?_
+          · refine ite_leavesL
+              ⟨finishRecvMk_ret_leaves S K_on n
+                  (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
+                (by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1)⟩
+              (caseOptV_leavesL
+                (ret_leavesL (by dsimp only [MkPreLeafOk, MkContBounded, v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact ⟨hbPrep, hcLen⟩))
+                fun _ => ⟨finishRecvMk_ret_leaves S K_on n
+                    (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
+                  (by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1)⟩)
+          · refine ite_leavesL
+              (ite_leavesL
+                ⟨finishRecvMk_ret_leaves S K_on n
+                    (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
+                  (by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1)⟩
+                (caseOptV_leavesL
+                  (bindV_leavesL_const fun _ => letV_leavesL_eq fun cache' hcache' =>
+                    ⟨finishRecvMk_ret_leaves S K_on n
+                        (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
+                      (by simp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] at hcache' ⊢
+                          rw [hcache']; simp only [List.length_cons]; omega)⟩)
+                  fun _ => ⟨finishRecvMk_ret_leaves S K_on n
+                      (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
+                    (by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1)⟩))
+              (bindV_leavesL_const fun _ =>
+                ⟨finishRecvMk_ret_leaves S K_on n
+                    (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
+                  (by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1)⟩)
+        · refine bindV_leavesL_const fun _ => bindV_leavesL_const fun _ => caseOptV_leavesL
+            (recvFinishTag_ret_leaves S K_on n
+                (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbTag)
+              (by rintro _ ⟨⟩) (fun _ => by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1))
+            fun _ => letV_leavesL fun _ => letV_leavesL_eq fun core' hcore' =>
+              ⟨finishRecvUnmatchedMkPreC_leaves S K_on n ro0 root0
+                (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbPrep)
+                (by dsimp only [mkcMk, ahsfUpdSlots, ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache,
+                      v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] at hcore' ⊢
+                    rw [hcore', hfhstEq]; exact hb.mkSaltCache_le)⟩
+    · refine bindV_leavesL (hkdfRoC_allLeaves
+        (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hstRo) hRoK) fun drOut hDrRo => ?_
+      refine letV_leavesL fun _ => letV_leavesL_eq fun roC' hroC' => ?_
       have hRoC' : CacheStepAtMostOne ro0 roC' := by
         dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] at hroC'
-        rw [hroC']; exact hDrRo
-      refine bindV_leavesL
-        (rootRoC_allLeaves
-          (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hstRoot) hRootK)
-        fun rkOut hRkRoot => ?_
+        rw [hroC']
+        exact hDrRo
+      refine bindV_leavesL (rootRoC_allLeaves
+        (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hstRoot) hRootK) fun rkOut hRkRoot => ?_
       iterate 2 refine letV_leavesL fun _ => ?_
       refine letV_leavesL_eq fun rootC' hrootC' => ?_
       have hRootC' : CacheStepAtMostOne root0 rootC' := by
         dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero] at hrootC'
-        rw [hrootC']; exact hRkRoot
+        rw [hrootC']
+        exact hRkRoot
       iterate 3 refine bindV_leavesL_const fun _ => ?_
-      refine caseOptV_leavesL ?_ fun _ => ?_
-      · refine bindV_leavesL (recvFinishTagRunC_leaves S K_on (n := n) (ro0 := ro0) (root0 := root0) _ _ _
-          (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbTag)
-          (by rintro _ ⟨⟩)) fun out ⟨hOutB, hOutRo, hOutRoot⟩ => ?_
-        refine ret_leavesL ?_
-        dsimp only [MkPreLeafOk, mkcMk, ahsfMkSlots, v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]
-        exact ⟨⟨hOutB.base_le, hOutB.initKemRecs_le, hOutB.recvKemRecs_le, hOutB.idealSessions_le, hcLen1⟩,
-          hOutRo, hOutRoot⟩
-      · refine bindV_leavesL_const fun _ => ?_
-        refine letV_leavesL fun _ => ?_
-        refine bindV_leavesL_const fun pt? => ?_
-        refine letV_leavesL_eq fun res? hres? => ?_
-        refine bindV_leavesL (recvFinishTagRunC_leaves S K_on (n := n) (ro0 := ro0) (root0 := root0) _ _ _
-          (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbTag)
-          ?_) fun out ⟨hOutB, hOutRo, hOutRoot⟩ => ?_
-        · intro r hr
-          dsimp only [v, Expr.eval, Ext.refl_wk] at hr
-          simp only [env_get_zero] at hr
-          rw [hr] at hres?
-          cases pt? with
-          | none =>
-            dsimp only [eCaseOpt, v, Expr.eval, Ext.refl_wk] at hres?
-            simp only [env_get_zero] at hres?
-            cases hres?
-          | some pt =>
-            dsimp only [eCaseOpt, v, Expr.eval, Ext.step_wk, Ext.refl_wk] at hres?
-            simp only [env_get_succ, env_get_zero] at hres?
-            injection hres? with hEq
-            subst hEq
-            exact ⟨hRoC', hRootC'⟩
-        · refine ret_leavesL ?_
-          dsimp only [MkPreLeafOk, mkcMk, ahsfMkSlots, v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]
-          exact ⟨⟨hOutB.base_le, hOutB.initKemRecs_le, hOutB.recvKemRecs_le, hOutB.idealSessions_le, hcLen1⟩,
-            hOutRo, hOutRoot⟩
+      refine caseOptV_leavesL
+        (recvFinishTag_ret_leaves S K_on n
+          (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbTag) (by rintro _ ⟨⟩)
+          (fun _ => by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1))
+        fun _ => ?_
+      refine bindV_leavesL_const fun _ => letV_leavesL fun _ => bindV_leavesL_const fun pt? =>
+        letV_leavesL_eq fun res? hres? => ?_
+      refine recvFinishTag_ret_leaves S K_on n
+        (by dsimp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hbTag) ?_
+        (fun _ => by dsimp only [v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; exact hcLen1)
+      intro r hr
+      dsimp only [v, Expr.eval, Ext.refl_wk] at hr; simp only [env_get_zero] at hr; rw [hr] at hres?
+      cases pt? with
+      | none =>
+        dsimp only [eCaseOpt, v, Expr.eval, Ext.refl_wk] at hres?; simp only [env_get_zero] at hres?; cases hres?
+      | some pt =>
+        dsimp only [eCaseOpt, v, Expr.eval, Ext.step_wk, Ext.refl_wk] at hres?
+        simp only [env_get_succ, env_get_zero] at hres?
+        injection hres? with hEq; subst hEq; exact ⟨hRoC', hRootC'⟩
 
 /-! ## Outer `ForgetSim` Simulation Assembly -/
 
@@ -2115,6 +2003,49 @@ private theorem mkBaseArm_sim (S : Setup) (b : QueryBudget) {arg : Ty pqSig}
     have hGe2 : c 2 ≤ bumpPred (authSimPred S) c t 2 := by dsimp only [bumpPred]; split_ifs <;> omega
     exact ⟨hBump, hSh.mono (by omega) (by omega) (by omega)⟩
 
+private theorem roShadowArm_sim (S : Setup) (b : QueryBudget) {arg : PT}
+    (c : Fin 4 → ℕ) (s' : authMkShadowStTy.denote) (t : AuthQuery S) (xAtom : (embedTy arg).denote)
+    (armC : Comp pqAtomicOps pqPrfMkIface
+      [embedTy arg, .prod (embedTy prfMkStTy) roBothAvlTy, (authCodec S).Q]
+      (.prod (authCodec S).R authFixedShadowStTy))
+    (oldC : Comp pqxdhOps pqPrimIface [authHybridStateFixedTy, arg] RSF)
+    (n0' n1' n2' : ℕ)
+    (hroom : ∀ j : Fin 4, authSimPred S j t → c j + 1 ≤ authSimBounds b j)
+    (hInv : AuthMkInv S b c s')
+    (hSim :
+      let ρ := Env.cons xAtom (.cons s' (.cons ((authCodec S).qenc t) .nil))
+      Prod.map id forgetAuthFixedShadow <$> armC.eval ρ =
+        (mapComp tlPrfMk (liftPrimComp (C := msgKeyPrfOracle) oldC)).eval
+          (.cons (mkShadowFixed s').1 (.cons xAtom .nil)) ∧
+      ∀ q0 ∈ support (armC.eval ρ), AuthFixedShadowAt S b n0' n1' n2' q0.2)
+    (hPre : (prfMkStepPre1KeyC S b.q_total
+        (.zero : Var [prfMkCoreTy, .nat, prfMkStTy, prfMkStTy, authQueryTy] prfMkCoreTy)
+        (.succ .zero : Var [prfMkStTy, authQueryTy] authQueryTy)).eval
+        (mkPreEnv S (projVal prfMkStTy s'.1) t) =
+      (oldC.eval (.cons (projVal authHybridStateFixedTy s'.1.2.2.2.2) (.cons (projVal arg xAtom) .nil)) >>=
+        fun r => pure (Sum.inl (r.1, (s'.1.2.1, (s'.1.2.2.1, (s'.1.2.2.2.1, r.2)))))))
+    (hLe0 : n0' ≤ bumpPred (authSimPred S) c t 0)
+    (hLe1 : n1' ≤ bumpPred (authSimPred S) c t 0 + bumpPred (authSimPred S) c t 1)
+    (hLe2 : n2' ≤ bumpPred (authSimPred S) c t 0 + bumpPred (authSimPred S) c t 2) :
+    let ρ := Env.cons xAtom (.cons s' (.cons ((authCodec S).qenc t) .nil))
+    let arm := Comp.bind armC (.ret (.pair (.fst .v0) (mkRebuildE (.fst .v2) (.snd .v0))))
+    Prod.map id forgetMk <$> arm.eval ρ =
+      (prfMkOldAtomicProg S b).handle.eval (.cons (forgetMk s') (.cons ((authCodec S).qenc t) .nil)) ∧
+    ∀ p ∈ support (arm.eval ρ), AuthMkInv S b (bumpPred (authSimPred S) c t) p.2 := by
+  intro ρ arm
+  refine ⟨?_, ?_⟩
+  · dsimp only [mkShadowFixed] at hSim
+    refine (?_ : _ = ((Prod.map id forgetAuthFixedShadow <$> armC.eval ρ) >>=
+        fun rsf => pure (rsf.1, (s'.1.1, (s'.1.2.1, (s'.1.2.2.1, (s'.1.2.2.2.1, rsf.2))))))).trans
+      ((bind_const_congr hSim.1).trans (mkOther_rhs_eq S b (arg := arg) s' t xAtom oldC hPre).symm)
+    dsimp only [arm, Comp.eval]; rw [map_bind, bind_map_left]
+    exact congrArg (_ >>= ·) (funext fun _ => by rw [map_pure]; rfl)
+  · dsimp only [arm, Comp.eval]; intro p hp
+    erw [mem_support_bind_iff] at hp; rcases hp with ⟨q0, hq0, hp⟩
+    simp only [mkRebuildE, Expr.eval, Expr.v0, Expr.v2, Env.get, ρ, support_pure, Set.mem_singleton_iff] at hp
+    subst hp
+    exact ⟨AuthCounterInv.bump t hInv.counter_inv hroom, (hSim.2 q0 hq0).mono hLe0 hLe1 hLe2⟩
+
 private theorem roArm_sim (S : Setup) (b : QueryBudget)
     (c : Fin 4 → ℕ) (s' : authMkShadowStTy.denote) (sec : (PB 192).denote)
     (hroom : ∀ j : Fin 4, authSimPred S j (.roQuery sec) → c j + 1 ≤ authSimBounds b j)
@@ -2131,47 +2062,22 @@ private theorem roArm_sim (S : Setup) (b : QueryBudget)
   intro F t ρ arm
   have hRoPred : authSimPred S 1 t := trivial
   have ⟨_, hOld, hKR⟩ := AuthCounterInv.ro_step_bounds hInv.counter_inv hRoPred hroom
-  have hSim := roFixedShadowArmC_sim_mk S b
-    (.pair (.snd (.snd (.snd (.snd (.fst .v1))))) (.snd .v1)) .v0 ρ (mkShadowFixed s') sec
-    rfl rfl hInv.shadow_ok (by omega) (by omega)
-  have hPre : (prfMkStepPre1KeyC S b.q_total
-        (.zero : Var [prfMkCoreTy, .nat, prfMkStTy, prfMkStTy, authQueryTy] prfMkCoreTy)
-        (.succ .zero : Var [prfMkStTy, authQueryTy] authQueryTy)).eval
-        (mkPreEnv S (projVal prfMkStTy s'.1) t) =
-      ((roFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, B 192]) (Γ₂ := [B 192])
-          (Δ := [authHybridStateFixedTy, B 192]) .zero .zero).eval
-        (.cons (projVal authHybridStateFixedTy s'.1.2.2.2.2) (.cons (projVal (B 192) sec) .nil)) >>=
-        fun r => pure (Sum.inl (r.1, (s'.1.2.1, (s'.1.2.2.1, (s'.1.2.2.2.1, r.2)))))) := by
-    simp only [mkPreEnv, prfMkStepPre1KeyC, wrapMkBase, mkcMk, mkcSecb, mkcIdx, mkcSentChal, mkcFhst,
-      letV, eval_letC, caseSumV, bindV, v,
-      _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
-      Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_zero, env_get_succ, projVal, t]
-    exact bind_const_congr (eval_ren2_eq
-      (roFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, B 192]) (Γ₂ := [B 192])
-        (Δ := [authHybridStateFixedTy, B 192]) .zero .zero) rfl rfl rfl)
-  refine ⟨?_, ?_⟩
-  · dsimp only [mkShadowFixed] at hSim
-    refine (?_ : _ = ((Prod.map id forgetAuthFixedShadow <$>
-        (roFixedShadowArmC aiPrfMk F.K_cap
-          (.pair (.snd (.snd (.snd (.snd (.fst .v1))))) (.snd .v1)) .v0).eval ρ) >>=
-        fun rsf => pure (rsf.1, (s'.1.1, (s'.1.2.1, (s'.1.2.2.1, (s'.1.2.2.2.1, rsf.2))))))).trans
-      ((bind_const_congr hSim.1).trans (mkOther_rhs_eq S b (arg := B 192) s' t sec _ hPre).symm)
-    dsimp only [arm, Comp.eval]
-    rw [map_bind, bind_map_left]
-    refine congrArg (_ >>= ·) (funext fun x => ?_)
-    rw [map_pure]; rfl
-  · dsimp only [arm, Comp.eval]; intro p hp
-    erw [mem_support_bind_iff] at hp; rcases hp with ⟨q0, hq0, hp⟩
-    simp only [mkRebuildE, Expr.eval, Expr.v0, Expr.v2, Env.get, ρ, support_pure, Set.mem_singleton_iff] at hp
-    subst hp
-    have hBump := AuthCounterInv.bump t hInv.counter_inv hroom
-    have hSh := hSim.2 q0 hq0
-    have hB0 : bumpPred (authSimPred S) c t 0 = c 0 := by
-      simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery, t]
-    have hB1 : bumpPred (authSimPred S) c t 1 = c 1 + 1 := by simp [bumpPred, hRoPred]
-    have hB2 : bumpPred (authSimPred S) c t 2 = c 2 := by
-      simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthRoRootQuery, t]
-    exact ⟨hBump, hSh.mono (by omega) (by omega) (by omega)⟩
+  refine roShadowArm_sim S b (arg := B 192) c s' t sec _
+    (roFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, B 192]) (Γ₂ := [B 192]) (Δ := [authHybridStateFixedTy,
+        B 192]) .zero .zero)
+    (c 0) (c 0 + c 1 + 1) (c 0 + c 2) hroom hInv
+    (roFixedShadowArmC_sim_mk S b (.pair (.snd (.snd (.snd (.snd (.fst .v1))))) (.snd .v1)) .v0 ρ
+      (mkShadowFixed s') sec rfl rfl hInv.shadow_ok (by omega) (by omega))
+    (by simp only [mkPreEnv, prfMkStepPre1KeyC, wrapMkBase, mkcMk, mkcSecb, mkcIdx, mkcSentChal, mkcFhst,
+          letV, eval_letC, caseSumV, bindV, v, _root_.SignalPqxdh.LegacyCosted.authCodec,
+          _root_.SignalPqxdh.LegacyCosted.authQenc, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
+          env_get_zero, env_get_succ, projVal, t]
+        exact bind_const_congr (eval_ren2_eq
+          (roFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, B 192]) (Γ₂ := [B 192])
+            (Δ := [authHybridStateFixedTy, B 192]) .zero .zero) rfl rfl rfl))
+    (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery, t])
+    (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery, _root_.SignalPqxdh.isAuthRoQuery, t])
+    (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery, _root_.SignalPqxdh.isAuthRoRootQuery, t])
 
 private theorem roRootArm_sim (S : Setup) (b : QueryBudget)
     (c : Fin 4 → ℕ) (s' : authMkShadowStTy.denote) (rk dh : (PB 32).denote)
@@ -2189,50 +2095,23 @@ private theorem roRootArm_sim (S : Setup) (b : QueryBudget)
   intro F t ρ arm
   have hRtPred : authSimPred S 2 t := trivial
   have ⟨_, hOld, hKR⟩ := AuthCounterInv.roRoot_step_bounds hInv.counter_inv hRtPred hroom
-  have hSim := roRootFixedShadowArmC_sim_mk S b
-    (.pair (.snd (.snd (.snd (.snd (.fst .v1))))) (.snd .v1)) .v0 ρ (mkShadowFixed s') (rk, dh)
-    rfl rfl hInv.shadow_ok (by omega) (by omega)
-  have hPre : (prfMkStepPre1KeyC S b.q_total
-        (.zero : Var [prfMkCoreTy, .nat, prfMkStTy, prfMkStTy, authQueryTy] prfMkCoreTy)
-        (.succ .zero : Var [prfMkStTy, authQueryTy] authQueryTy)).eval
-        (mkPreEnv S (projVal prfMkStTy s'.1) t) =
-      ((roRootFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .prod (B 32) (B 32)])
-          (Γ₂ := [.prod (B 32) (B 32)]) (Δ := [authHybridStateFixedTy, .prod (B 32) (B 32)]) .zero .zero).eval
-        (.cons (projVal authHybridStateFixedTy s'.1.2.2.2.2)
-          (.cons (projVal (.prod (B 32) (B 32)) (rk, dh)) .nil)) >>=
-        fun r => pure (Sum.inl (r.1, (s'.1.2.1, (s'.1.2.2.1, (s'.1.2.2.2.1, r.2)))))) := by
-    simp only [mkPreEnv, prfMkStepPre1KeyC, wrapMkBase, mkcMk, mkcSecb, mkcIdx, mkcSentChal, mkcFhst,
-      letV, eval_letC, caseSumV, bindV, v,
-      _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
-      Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_zero, env_get_succ, projVal, t]
-    exact bind_const_congr (eval_ren2_eq
-      (roRootFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .prod (B 32) (B 32)])
-        (Γ₂ := [.prod (B 32) (B 32)]) (Δ := [authHybridStateFixedTy, .prod (B 32) (B 32)]) .zero .zero)
-      rfl rfl rfl)
-  refine ⟨?_, ?_⟩
-  · dsimp only [mkShadowFixed] at hSim
-    refine (?_ : _ = ((Prod.map id forgetAuthFixedShadow <$>
-        (roRootFixedShadowArmC aiPrfMk F.K_cap
-          (.pair (.snd (.snd (.snd (.snd (.fst .v1))))) (.snd .v1)) .v0).eval ρ) >>=
-        fun rsf => pure (rsf.1, (s'.1.1, (s'.1.2.1, (s'.1.2.2.1, (s'.1.2.2.2.1, rsf.2))))))).trans
-      ((bind_const_congr hSim.1).trans
-        (mkOther_rhs_eq S b (arg := .prod (B 32) (B 32)) s' t (rk, dh) _ hPre).symm)
-    dsimp only [arm, Comp.eval]
-    rw [map_bind, bind_map_left]
-    refine congrArg (_ >>= ·) (funext fun x => ?_)
-    rw [map_pure]; rfl
-  · dsimp only [arm, Comp.eval]; intro p hp
-    erw [mem_support_bind_iff] at hp; rcases hp with ⟨q0, hq0, hp⟩
-    simp only [mkRebuildE, Expr.eval, Expr.v0, Expr.v2, Env.get, ρ, support_pure, Set.mem_singleton_iff] at hp
-    subst hp
-    have hBump := AuthCounterInv.bump t hInv.counter_inv hroom
-    have hSh := hSim.2 q0 hq0
-    have hB0 : bumpPred (authSimPred S) c t 0 = c 0 := by
-      simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery, t]
-    have hB1 : bumpPred (authSimPred S) c t 1 = c 1 := by
-      simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthRoQuery, t]
-    have hB2 : bumpPred (authSimPred S) c t 2 = c 2 + 1 := by simp [bumpPred, hRtPred]
-    exact ⟨hBump, hSh.mono (by omega) (by omega) (by omega)⟩
+  refine roShadowArm_sim S b (arg := .prod (B 32) (B 32)) c s' t (rk, dh) _
+    (roRootFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .prod (B 32) (B 32)])
+      (Γ₂ := [.prod (B 32) (B 32)]) (Δ := [authHybridStateFixedTy, .prod (B 32) (B 32)]) .zero .zero)
+    (c 0) (c 0 + c 1) (c 0 + c 2 + 1) hroom hInv
+    (roRootFixedShadowArmC_sim_mk S b (.pair (.snd (.snd (.snd (.snd (.fst .v1))))) (.snd .v1)) .v0 ρ
+      (mkShadowFixed s') (rk, dh) rfl rfl hInv.shadow_ok (by omega) (by omega))
+    (by simp only [mkPreEnv, prfMkStepPre1KeyC, wrapMkBase, mkcMk, mkcSecb, mkcIdx, mkcSentChal, mkcFhst,
+          letV, eval_letC, caseSumV, bindV, v, _root_.SignalPqxdh.LegacyCosted.authCodec,
+          _root_.SignalPqxdh.LegacyCosted.authQenc, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
+          env_get_zero, env_get_succ, projVal, t]
+        exact bind_const_congr (eval_ren2_eq
+          (roRootFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .prod (B 32) (B 32)])
+            (Γ₂ := [.prod (B 32) (B 32)]) (Δ := [authHybridStateFixedTy, .prod (B 32) (B 32)]) .zero .zero)
+          rfl rfl rfl))
+    (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery, t])
+    (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery, _root_.SignalPqxdh.isAuthRoQuery, t])
+    (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery, _root_.SignalPqxdh.isAuthRoRootQuery, t])
 
 private theorem revealDh_sim (S : Setup) (b : QueryBudget)
     (c : Fin 4 → ℕ) (s' : authMkShadowStTy.denote)
@@ -2552,6 +2431,13 @@ private theorem mkOnlineStep_bounds (S : Setup) (b : QueryBudget)
     rw [← atomRootRoCache_embedVal, hSt]; exact hInv.shadow_ok.root_len_le
   exact ⟨hb0, by omega, by omega, by omega, by omega, by omega, by omega⟩
 
+local macro "mk_base_pre" oldC:term : tactic => `(tactic| (
+  simp only [mkPreEnv, prfMkStepPre1KeyC, wrapMkBase, mkcMk, mkcSecb, mkcIdx, mkcSentChal, mkcFhst,
+    letV, eval_letC, caseSumV, bindV, v, _root_.SignalPqxdh.LegacyCosted.authCodec,
+    _root_.SignalPqxdh.LegacyCosted.authQenc, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
+    env_get_zero, env_get_succ, projVal]
+  exact bind_const_congr (eval_ren2_eq $oldC rfl rfl rfl)))
+
 set_option linter.constructorNameAsVariable false in
 set_option maxHeartbeats 400000 in
 private theorem prfMsgKeys1KeyKindProg_handle_sim (S : Setup) (b : QueryBudget)
@@ -2575,192 +2461,122 @@ private theorem prfMsgKeys1KeyKindProg_handle_sim (S : Setup) (b : QueryBudget)
   cases t with
   | initPrin u =>
     have ⟨hn, _, _, _⟩ := AuthCounterInv.online_step_bounds hInv.counter_inv (t := .initPrin u) trivial hroom
-    exact mkBaseArm_sim S b (arg := .nat)
-      (fun fhst x => initPrin1KeyFixedKB F fhst x) (fun fhst x => initPrin1KeyFixedB b.q_total fhst x)
+    exact mkBaseArm_sim S b (arg := .nat) (fun fhst x => initPrin1KeyFixedKB F fhst x) (fun fhst x => initPrin1KeyFixedB b.q_total fhst x)
       (fun _ _ => rfl) c s' (.initPrin u) u trivial hroom hInv
-      (initPrinFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr
-        mem_support_liftPrimComp S b (mkShadowFixed s') u hInv.shadow_ok hn)
-      (by simp only [mkPreEnv, prfMkStepPre1KeyC, wrapMkBase, mkcMk, mkcSecb, mkcIdx, mkcSentChal, mkcFhst,
-            letV, eval_letC, caseSumV, bindV, v, _root_.SignalPqxdh.LegacyCosted.authCodec,
-            _root_.SignalPqxdh.LegacyCosted.authQenc, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
-            env_get_zero, env_get_succ, projVal]
-          exact bind_const_congr (eval_ren2_eq (initPrin1KeyFixedB b.q_total
-            (Γ₁ := [authHybridStateFixedTy, .nat]) (Γ₂ := [.nat])
-            (Δ := [authHybridStateFixedTy, .nat]) .zero .zero) rfl rfl rfl))
+      (initPrinFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr mem_support_liftPrimComp S b
+          (mkShadowFixed s') u hInv.shadow_ok hn)
+      (by mk_base_pre (initPrin1KeyFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .nat]) (Γ₂ := [.nat]) (Δ := [authHybridStateFixedTy, .nat]) .zero .zero))
   | corruptIK u =>
     have ⟨hn, _, _, _⟩ := AuthCounterInv.online_step_bounds hInv.counter_inv (t := .corruptIK u) trivial hroom
-    exact mkBaseArm_sim S b (arg := .nat)
-      (fun fhst x => corruptFixedKB F fhst x) (fun fhst x => corruptFixedB b.q_total fhst x)
+    exact mkBaseArm_sim S b (arg := .nat) (fun fhst x => corruptFixedKB F fhst x) (fun fhst x => corruptFixedB b.q_total fhst x)
       (fun _ _ => rfl) c s' (.corruptIK u) u trivial hroom hInv
-      (corruptFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr
-        mem_support_liftPrimComp S b (mkShadowFixed s') u hInv.shadow_ok hn)
-      (by simp only [mkPreEnv, prfMkStepPre1KeyC, wrapMkBase, mkcMk, mkcSecb, mkcIdx, mkcSentChal, mkcFhst,
-            letV, eval_letC, caseSumV, bindV, v, _root_.SignalPqxdh.LegacyCosted.authCodec,
-            _root_.SignalPqxdh.LegacyCosted.authQenc, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
-            env_get_zero, env_get_succ, projVal]
-          exact bind_const_congr (eval_ren2_eq (corruptFixedB b.q_total
-            (Γ₁ := [authHybridStateFixedTy, .nat]) (Γ₂ := [.nat])
-            (Δ := [authHybridStateFixedTy, .nat]) .zero .zero) rfl rfl rfl))
+      (corruptFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr mem_support_liftPrimComp S b
+          (mkShadowFixed s') u hInv.shadow_ok hn)
+      (by mk_base_pre (corruptFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .nat]) (Γ₂ := [.nat]) (Δ := [authHybridStateFixedTy, .nat]) .zero .zero))
   | genSPK u j =>
     have ⟨hn, _, _, _⟩ := AuthCounterInv.online_step_bounds hInv.counter_inv (t := .genSPK u j) trivial hroom
-    exact mkBaseArm_sim S b (arg := .prod .nat .nat)
-      (fun fhst x => genSpkFixedKB F fhst x) (fun fhst x => genSpkFixedB b.q_total fhst x)
+    exact mkBaseArm_sim S b (arg := .prod .nat .nat) (fun fhst x => genSpkFixedKB F fhst x) (fun fhst x => genSpkFixedB b.q_total fhst x)
       (fun _ _ => rfl) c s' (.genSPK u j) (u, j) trivial hroom hInv
-      (genSpkFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr
-        mem_support_liftPrimComp S b (mkShadowFixed s') (u, j) hInv.shadow_ok hn)
-      (by simp only [mkPreEnv, prfMkStepPre1KeyC, wrapMkBase, mkcMk, mkcSecb, mkcIdx, mkcSentChal, mkcFhst,
-            letV, eval_letC, caseSumV, bindV, v, _root_.SignalPqxdh.LegacyCosted.authCodec,
-            _root_.SignalPqxdh.LegacyCosted.authQenc, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
-            env_get_zero, env_get_succ, projVal]
-          exact bind_const_congr (eval_ren2_eq (genSpkFixedB b.q_total
-            (Γ₁ := [authHybridStateFixedTy, .prod .nat .nat]) (Γ₂ := [.prod .nat .nat])
-            (Δ := [authHybridStateFixedTy, .prod .nat .nat]) .zero .zero) rfl rfl rfl))
+      (genSpkFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr mem_support_liftPrimComp S b
+          (mkShadowFixed s') (u, j) hInv.shadow_ok hn)
+      (by mk_base_pre (genSpkFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .prod .nat .nat]) (Γ₂ := [.prod .nat .nat]) (Δ := [authHybridStateFixedTy, .prod .nat .nat]) .zero .zero))
   | genOPK u j o =>
     have ⟨hn, _, _, _⟩ := AuthCounterInv.online_step_bounds hInv.counter_inv (t := .genOPK u j o) trivial hroom
-    exact mkBaseArm_sim S b (arg := .prod .nat (.prod .nat .nat))
-      (fun fhst x => genOpkFixedKB F fhst x) (fun fhst x => genOpkFixedB b.q_total fhst x)
+    exact mkBaseArm_sim S b (arg := .prod .nat
+        (.prod .nat .nat)) (fun fhst x => genOpkFixedKB F fhst x) (fun fhst x => genOpkFixedB b.q_total fhst x)
       (fun _ _ => rfl) c s' (.genOPK u j o) (u, (j, o)) trivial hroom hInv
-      (genOpkFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr
-        mem_support_liftPrimComp S b (mkShadowFixed s') (u, (j, o)) hInv.shadow_ok hn)
-      (by simp only [mkPreEnv, prfMkStepPre1KeyC, wrapMkBase, mkcMk, mkcSecb, mkcIdx, mkcSentChal, mkcFhst,
-            letV, eval_letC, caseSumV, bindV, v, _root_.SignalPqxdh.LegacyCosted.authCodec,
-            _root_.SignalPqxdh.LegacyCosted.authQenc, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
-            env_get_zero, env_get_succ, projVal]
-          exact bind_const_congr (eval_ren2_eq (genOpkFixedB b.q_total
-            (Γ₁ := [authHybridStateFixedTy, .prod .nat (.prod .nat .nat)])
-            (Γ₂ := [.prod .nat (.prod .nat .nat)])
-            (Δ := [authHybridStateFixedTy, .prod .nat (.prod .nat .nat)]) .zero .zero) rfl rfl rfl))
+      (genOpkFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr mem_support_liftPrimComp S b
+          (mkShadowFixed s') (u, (j, o)) hInv.shadow_ok hn)
+      (by mk_base_pre (genOpkFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .prod .nat (.prod .nat .nat)]) (Γ₂ := [.prod .nat (.prod .nat .nat)]) (Δ := [authHybridStateFixedTy, .prod .nat (.prod .nat .nat)]) .zero .zero))
   | sendOPK u i bu m0 m1 =>
-    obtain ⟨s0, hs0⟩ : ∃ s0, projVal prfMkStTy s'.1 = s0 := ⟨_, rfl⟩
-    obtain ⟨hb0, hKon, hK, hRoK, hRoOld, hRootK, hRootOld⟩ :=
-      mkOnlineStep_bounds S b c s' (.sendOPK u i bu m0 m1) s0 hs0 trivial hroom hInv
+    let s0 := projVal prfMkStTy s'.1
+    have ⟨hb0, hKon, hK, hRoK, hRoOld, hRootK, hRootOld⟩ :=
+      mkOnlineStep_bounds S b c s' (.sendOPK u i bu m0 m1) s0 rfl trivial hroom hInv
     exact mkOnlineArm_sim S b (arg := sendQTy) (fun core x => authMkSendPreKB S F.K_on F.K_ro true core x)
-      c s' (.sendOPK u i bu m0 m1) s0 hs0 trivial hroom hInv
+      c s' (.sendOPK u i bu m0 m1) s0 rfl trivial hroom hInv
       (by dsimp only [mkPreEnv, prfMkStepPre1KeyC, letV, caseSumV]; rw [eval_letC]
-          dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec,
-            _root_.SignalPqxdh.LegacyCosted.authQenc, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
+          dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
+              Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
           simp only [env_get_zero, env_get_succ]
-          apply authMkSendPreKB_eval_eq S true
-          · rfl
-          · dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
-            rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;> rfl
-          · exact hb0
-          · exact hKon
-          · exact hK
-          · exact hRoK
-          · exact hRoOld
-          · exact hRootK
-          · exact hRootOld)
+          exact authMkSendPreKB_eval_eq S true _ _ _ _ _ _ rfl
+            (by dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
+                cases bu with | mk _ _ _ _ opk? _ _ _ => cases opk? <;> rfl)
+            hb0 hKon hK hRoK hRoOld hRootK hRootOld)
       (by intro x0
           exact authMkSendPreKB_leaves S F.K_on F.K_ro (c 0) true
             (Γ₁ := [prfMkCoreTy, .nat, sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
             (Γ₂ := [sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
             (Δ := [prfMkCoreTy, .nat, sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
-            .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil)))))
-            hb0 hRoK hRootK)
+            .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil))))) hb0 hRoK hRootK)
   | sendNoOPK u i bu m0 m1 =>
-    obtain ⟨s0, hs0⟩ : ∃ s0, projVal prfMkStTy s'.1 = s0 := ⟨_, rfl⟩
-    obtain ⟨hb0, hKon, hK, hRoK, hRoOld, hRootK, hRootOld⟩ :=
-      mkOnlineStep_bounds S b c s' (.sendNoOPK u i bu m0 m1) s0 hs0 trivial hroom hInv
+    let s0 := projVal prfMkStTy s'.1
+    have ⟨hb0, hKon, hK, hRoK, hRoOld, hRootK, hRootOld⟩ :=
+      mkOnlineStep_bounds S b c s' (.sendNoOPK u i bu m0 m1) s0 rfl trivial hroom hInv
     exact mkOnlineArm_sim S b (arg := sendQTy) (fun core x => authMkSendPreKB S F.K_on F.K_ro false core x)
-      c s' (.sendNoOPK u i bu m0 m1) s0 hs0 trivial hroom hInv
+      c s' (.sendNoOPK u i bu m0 m1) s0 rfl trivial hroom hInv
       (by dsimp only [mkPreEnv, prfMkStepPre1KeyC, letV, caseSumV]; rw [eval_letC]
-          dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec,
-            _root_.SignalPqxdh.LegacyCosted.authQenc, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
+          dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
+              Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
           simp only [env_get_zero, env_get_succ]
-          apply authMkSendPreKB_eval_eq S false
-          · rfl
-          · dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
-            rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;> rfl
-          · exact hb0
-          · exact hKon
-          · exact hK
-          · exact hRoK
-          · exact hRoOld
-          · exact hRootK
-          · exact hRootOld)
+          exact authMkSendPreKB_eval_eq S false _ _ _ _ _ _ rfl
+            (by dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
+                cases bu with | mk _ _ _ _ opk? _ _ _ => cases opk? <;> rfl)
+            hb0 hKon hK hRoK hRoOld hRootK hRootOld)
       (by intro x0
           exact authMkSendPreKB_leaves S F.K_on F.K_ro (c 0) false
             (Γ₁ := [prfMkCoreTy, .nat, sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
             (Γ₂ := [sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
             (Δ := [prfMkCoreTy, .nat, sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
-            .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil)))))
-            hb0 hRoK hRootK)
+            .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil))))) hb0 hRoK hRootK)
   | recvOPK k j o msg =>
-    obtain ⟨s0, hs0⟩ : ∃ s0, projVal prfMkStTy s'.1 = s0 := ⟨_, rfl⟩
-    obtain ⟨hb0, hKon, hK, hRoK, hRoOld, hRootK, hRootOld⟩ :=
-      mkOnlineStep_bounds S b c s' (.recvOPK k j o msg) s0 hs0 trivial hroom hInv
+    let s0 := projVal prfMkStTy s'.1
+    have ⟨hb0, hKon, hK, hRoK, hRoOld, hRootK, hRootOld⟩ :=
+      mkOnlineStep_bounds S b c s' (.recvOPK k j o msg) s0 rfl trivial hroom hInv
     exact mkOnlineArm_sim S b (arg := recvQTy) (fun core x => authMkRecvPreKB S F.K_on F.K_ro true core x)
-      c s' (.recvOPK k j o msg) s0 hs0 trivial hroom hInv
+      c s' (.recvOPK k j o msg) s0 rfl trivial hroom hInv
       (by dsimp only [mkPreEnv, prfMkStepPre1KeyC, letV, caseSumV]; rw [eval_letC]
-          dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec,
-            _root_.SignalPqxdh.LegacyCosted.authQenc, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
+          dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
+              Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
           simp only [env_get_zero, env_get_succ]
-          apply authMkRecvPreKB_eval_eq S true
-          · rfl
-          · dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
-            rcases msg with ⟨⟨_, _, _, _ | _, _, _⟩, _, _, _⟩ <;> rfl
-          · exact hb0
-          · exact hKon
-          · exact hK
-          · exact hRoK
-          · exact hRoOld
-          · exact hRootK
-          · exact hRootOld)
+          exact authMkRecvPreKB_eval_eq S true _ _ _ _ _ _ rfl
+            (by dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
+                cases msg with | mk hdr _ _ _ => cases hdr with | mk _ _ _ opk? _ _ => cases opk? <;> rfl)
+            hb0 hKon hK hRoK hRoOld hRootK hRootOld)
       (by intro x0
           exact authMkRecvPreKB_leaves S F.K_on F.K_ro true
             (Γ₁ := [prfMkCoreTy, .nat, recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
             (Γ₂ := [recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
             (Δ := [prfMkCoreTy, .nat, recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
-            .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil)))))
-            hb0 hRoK hRootK)
+            .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil))))) hb0 hRoK hRootK)
   | recvNoOPK k j l msg =>
-    obtain ⟨s0, hs0⟩ : ∃ s0, projVal prfMkStTy s'.1 = s0 := ⟨_, rfl⟩
-    obtain ⟨hb0, hKon, hK, hRoK, hRoOld, hRootK, hRootOld⟩ :=
-      mkOnlineStep_bounds S b c s' (.recvNoOPK k j l msg) s0 hs0 trivial hroom hInv
+    let s0 := projVal prfMkStTy s'.1
+    have ⟨hb0, hKon, hK, hRoK, hRoOld, hRootK, hRootOld⟩ :=
+      mkOnlineStep_bounds S b c s' (.recvNoOPK k j l msg) s0 rfl trivial hroom hInv
     exact mkOnlineArm_sim S b (arg := recvQTy) (fun core x => authMkRecvPreKB S F.K_on F.K_ro false core x)
-      c s' (.recvNoOPK k j l msg) s0 hs0 trivial hroom hInv
+      c s' (.recvNoOPK k j l msg) s0 rfl trivial hroom hInv
       (by dsimp only [mkPreEnv, prfMkStepPre1KeyC, letV, caseSumV]; rw [eval_letC]
-          dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec,
-            _root_.SignalPqxdh.LegacyCosted.authQenc, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
+          dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
+              Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
           simp only [env_get_zero, env_get_succ]
-          apply authMkRecvPreKB_eval_eq S false
-          · rfl
-          · dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
-            rcases msg with ⟨⟨_, _, _, _ | _, _, _⟩, _, _, _⟩ <;> rfl
-          · exact hb0
-          · exact hKon
-          · exact hK
-          · exact hRoK
-          · exact hRoOld
-          · exact hRootK
-          · exact hRootOld)
+          exact authMkRecvPreKB_eval_eq S false _ _ _ _ _ _ rfl
+            (by dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
+                cases msg with | mk hdr _ _ _ => cases hdr with | mk _ _ _ opk? _ _ => cases opk? <;> rfl)
+            hb0 hKon hK hRoK hRoOld hRootK hRootOld)
       (by intro x0
           exact authMkRecvPreKB_leaves S F.K_on F.K_ro false
             (Γ₁ := [prfMkCoreTy, .nat, recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
             (Γ₂ := [recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
             (Δ := [prfMkCoreTy, .nat, recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
-            .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil)))))
-            hb0 hRoK hRootK)
-  | roQuery sec =>
-    exact roArm_sim S b c s' sec hroom hInv
-  | roRootQuery rk dh =>
-    exact roRootArm_sim S b c s' rk dh hroom hInv
-  | revealDhSecrets =>
-    exact revealDh_sim S b c s' hroom hInv
+            .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil))))) hb0 hRoK hRootK)
+  | roQuery sec => exact roArm_sim S b c s' sec hroom hInv
+  | roRootQuery rk dh => exact roRootArm_sim S b c s' rk dh hroom hInv
+  | revealDhSecrets => exact revealDh_sim S b c s' hroom hInv
   | registerKey sk =>
-    exact mkBaseArm_sim S b (arg := B 32)
-      (fun fhst x => registerFixedKB fhst x) (fun fhst x => registerFixedB fhst x)
+    exact mkBaseArm_sim S b (arg := B 32) (fun fhst x => registerFixedKB fhst x) (fun fhst x => registerFixedB fhst x)
       (fun _ _ => rfl) c s' (.registerKey sk) sk trivial hroom hInv
-      ⟨rfl, registerFixedShadowB_sim tlPrfMk liftPrimComp mem_support_liftPrimComp
-        S b (mkShadowFixed s') sk hInv.shadow_ok⟩
-      (by simp only [mkPreEnv, prfMkStepPre1KeyC, wrapMkBase, mkcMk, mkcSecb, mkcIdx, mkcSentChal, mkcFhst,
-            letV, eval_letC, caseSumV, bindV, v, _root_.SignalPqxdh.LegacyCosted.authCodec,
-            _root_.SignalPqxdh.LegacyCosted.authQenc, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
-            env_get_zero, env_get_succ, projVal]
-          exact bind_const_congr (eval_ren2_eq (registerFixedB
-            (Γ₁ := [authHybridStateFixedTy, B 32]) (Γ₂ := [B 32])
-            (Δ := [authHybridStateFixedTy, B 32]) .zero .zero) rfl rfl rfl))
+      ⟨rfl, registerFixedShadowB_sim tlPrfMk liftPrimComp mem_support_liftPrimComp S b
+          (mkShadowFixed s') sk hInv.shadow_ok⟩
+      (by mk_base_pre (registerFixedB (Γ₁ := [authHybridStateFixedTy, B 32]) (Γ₂ := [B 32]) (Δ := [authHybridStateFixedTy, B 32]) .zero .zero))
 
 /-- Forgetful simulation bundle for `prfMsgKeys1KeyKindProg` against `prfMkOldAtomicProg`. -/
 theorem prfMsgKeys1KeyKindProg_forgetSim (S : Setup) (b : QueryBudget) (x : Unit) :

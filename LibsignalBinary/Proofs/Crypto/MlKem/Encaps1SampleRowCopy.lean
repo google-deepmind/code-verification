@@ -52,9 +52,9 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleRowCopy
 open Lean Meta Elab Tactic
 open Arm64 (leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (MachineRegs SepProp Reaches Dfrac emp regsOwn ptsTo ptsTo_append)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
-open Carbon.SymExecImpl (
+open AtomSep (MachineRegs SepProp Reaches Dfrac emp regsOwn ptsTo ptsTo_append)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.SymExecImpl (
   parseAtomPc? evalClosedBitVecNat? mkCheckedDecideProof? proveCheckMemSPAligned
   proveSpMod16Zero? tryCanonSignedAtomPc? preReduceConcreteRegs mkBv64OfNat
   applyStepLemma finishStepCont normGoalRegsInPlace bv64Type
@@ -272,51 +272,51 @@ private meta def fastSpAlignCopy (instExpr baseReg rbExpr : Expr) : MetaM Expr :
   if !baseReg.cleanupAnnotations.isConstOf ``Arm64.Reg.sp then
     return ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true))
       (mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``Bool)
-        (mkApp2 (mkConst ``Carbon.checkMemSPAligned) instExpr rbExpr) (mkConst ``Bool.true))
+        (mkApp2 (mkConst ``AtomSep.checkMemSPAligned) instExpr rbExpr) (mkConst ``Bool.true))
   let rbC := rbExpr.cleanupAnnotations
-  if rbC.isAppOfArity ``Carbon.MachineRegs.mk 35 then
+  if rbC.isAppOfArity ``AtomSep.MachineRegs.mk 35 then
     if let some hMod16 ← proveSpMod16Zero? (rbC.getArg! 31) then
-      return ← mkExpectedTypeHint (mkApp2 (mkConst ``Carbon.spAligned_of_mod16) rbExpr hMod16)
-        (← mkEq (mkApp2 (mkConst ``Carbon.checkMemSPAligned) instExpr rbExpr) (mkConst ``Bool.true))
+      return ← mkExpectedTypeHint (mkApp2 (mkConst ``AtomSep.spAligned_of_mod16) rbExpr hMod16)
+        (← mkEq (mkApp2 (mkConst ``AtomSep.checkMemSPAligned) instExpr rbExpr) (mkConst ``Bool.true))
   proveCheckMemSPAligned instExpr rbExpr
 
 private meta def fastFinishCopy (contGoal : MVarId) (baseExpr : Expr) (curOff : Nat)
     (rbPrev : Expr) : MetaM MVarId :=
   contGoal.withContext do
     let goalTy := (← instantiateMVars (← contGoal.getType)).cleanupAnnotations
-    if goalTy.isAppOfArity ``Carbon.Reaches 4 then
+    if goalTy.isAppOfArity ``AtomSep.Reaches 4 then
       let (onExit, pcRaw, preRaw, post) := (goalTy.getArg! 0, goalTy.getArg! 1, (goalTy.getArg! 2).cleanupAnnotations, goalTy.getArg! 3)
-      if preRaw.isAppOfArity ``Carbon.sepConj 2 then
+      if preRaw.isAppOfArity ``AtomSep.sepConj 2 then
         let ctx := preRaw.getArg! 0; let rest1 := (preRaw.getArg! 1).cleanupAnnotations
-        if rest1.isAppOfArity ``Carbon.sepConj 2 && (rest1.getArg! 0).cleanupAnnotations.isAppOfArity ``Carbon.regsOwn 1 then
+        if rest1.isAppOfArity ``AtomSep.sepConj 2 && (rest1.getArg! 0).cleanupAnnotations.isAppOfArity ``AtomSep.regsOwn 1 then
           let rbRaw := (rest1.getArg! 0).cleanupAnnotations.getArg! 0; let rTail := rest1.getArg! 1
           let rbPrevC := rbPrev.cleanupAnnotations; let rbRawC := rbRaw.cleanupAnnotations
           if let some (pcNorm, hPc) ← tryCanonSignedAtomPc? baseExpr curOff pcRaw then
             if rbRawC == rbPrevC then
-              let hRb := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Carbon.MachineRegs) rbPrev
-              let newPre := mkApp2 (mkConst ``Carbon.sepConj) ctx
-                (mkApp2 (mkConst ``Carbon.sepConj) (mkApp (mkConst ``Carbon.regsOwn) rbPrev) rTail)
-              let mNext ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pcNorm newPre post)
-              contGoal.assign (mkAppN (mkConst ``Carbon.Reaches.congr_pc_regs_ctx)
+              let hRb := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``AtomSep.MachineRegs) rbPrev
+              let newPre := mkApp2 (mkConst ``AtomSep.sepConj) ctx
+                (mkApp2 (mkConst ``AtomSep.sepConj) (mkApp (mkConst ``AtomSep.regsOwn) rbPrev) rTail)
+              let mNext ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pcNorm newPre post)
+              contGoal.assign (mkAppN (mkConst ``AtomSep.Reaches.congr_pc_regs_ctx)
                 #[onExit, pcRaw, pcNorm, ctx, rTail, rbRaw, rbPrev, post, hPc, hRb, mNext])
               return mNext.mvarId!
-            if rbPrevC.isAppOfArity ``Carbon.MachineRegs.mk 35 &&
-               (rbPrevC.getArg! 34).cleanupAnnotations.isAppOfArity ``Carbon.SimdRegs.mk 32 &&
-               rbRawC.isAppOfArity ``Carbon.MachineRegs.writeVReg128 3 &&
+            if rbPrevC.isAppOfArity ``AtomSep.MachineRegs.mk 35 &&
+               (rbPrevC.getArg! 34).cleanupAnnotations.isAppOfArity ``AtomSep.SimdRegs.mk 32 &&
+               rbRawC.isAppOfArity ``AtomSep.MachineRegs.writeVReg128 3 &&
                (rbRawC.getArg! 0).cleanupAnnotations == rbPrevC then
               if let some vtBv ← evalClosedBitVecNat? 5 (rbRawC.getArg! 1) then
                 if vtBv.toNat < 32 then
                   let f34 := rbPrevC.getAppArgs.extract 0 34
                   let sv32 := (rbPrevC.getArg! 34).cleanupAnnotations.getAppArgs
-                  let rbNorm := mkAppN (mkConst ``Carbon.MachineRegs.mk)
-                    (f34.push (mkAppN (mkConst ``Carbon.SimdRegs.mk) (sv32.set! vtBv.toNat (rbRawC.getArg! 2))))
+                  let rbNorm := mkAppN (mkConst ``AtomSep.MachineRegs.mk)
+                    (f34.push (mkAppN (mkConst ``AtomSep.SimdRegs.mk) (sv32.set! vtBv.toNat (rbRawC.getArg! 2))))
                   let hRb ← mkExpectedTypeHint
-                    (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Carbon.MachineRegs) rbNorm)
+                    (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``AtomSep.MachineRegs) rbNorm)
                     (← mkEq rbRaw rbNorm)
-                  let newPre := mkApp2 (mkConst ``Carbon.sepConj) ctx
-                    (mkApp2 (mkConst ``Carbon.sepConj) (mkApp (mkConst ``Carbon.regsOwn) rbNorm) rTail)
-                  let mNext ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pcNorm newPre post)
-                  contGoal.assign (mkAppN (mkConst ``Carbon.Reaches.congr_pc_regs_ctx)
+                  let newPre := mkApp2 (mkConst ``AtomSep.sepConj) ctx
+                    (mkApp2 (mkConst ``AtomSep.sepConj) (mkApp (mkConst ``AtomSep.regsOwn) rbNorm) rTail)
+                  let mNext ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pcNorm newPre post)
+                  contGoal.assign (mkAppN (mkConst ``AtomSep.Reaches.congr_pc_regs_ctx)
                     #[onExit, pcRaw, pcNorm, ctx, rTail, rbRaw, rbNorm, post, hPc, hRb, mNext])
                   return mNext.mvarId!
     finishStepCont contGoal baseExpr curOff (normPcAndRegs := true)
@@ -335,10 +335,10 @@ private meta def stepCopyOne (mvarId : MVarId) (c : Ntt768Step.CachedAtomFacts) 
     let decW ← whnf (mkApp (mkConst ``Arm64.decode) wLit)
     let instExpr ← preReduceConcreteRegs (decW.getArg! 1)
     let instC := instExpr.cleanupAnnotations
-    let baseExpr := mkApp2 (mkConst ``Carbon.ObjLink.LinkPlacement.atomAddr) plExpr
-      (mkApp (mkConst ``Carbon.ObjLink.CodeAtom.id) atomExpr)
+    let baseExpr := mkApp2 (mkConst ``AtomSep.ObjLink.LinkPlacement.atomAddr) plExpr
+      (mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.id) atomExpr)
     let targetPc ← mkAppM ``HAdd.hAdd #[baseExpr, mkBv64OfNat curOff]
-    let hCode0 := mkApp (mkConst ``Carbon.Entails.refl) ctx0
+    let hCode0 := mkApp (mkConst ``AtomSep.Entails.refl) ctx0
     let some hLeLit ← mkCheckedDecideProof? (← mkAppM ``LE.le #[mkNatLit (curOff + 4), mkNatLit c.atomLen])
       | throwError "copy: bound decide failed"
     let hBnd ← mkAppM ``Eq.mp #[← mkCongrArg (← mkAppM ``LE.le #[mkNatLit (curOff + 4)]) c.hAtomLenSymm, hLeLit]
@@ -374,17 +374,17 @@ private meta def stepCopyOne (mvarId : MVarId) (c : Ntt768Step.CachedAtomFacts) 
       for i in [:restAtoms.size] do
         if !usedIdxs.contains i then rem := rem.push restAtoms[i]!
       let targetRest := Encaps1SampleMeta.mkSepChainI (frontRest ++ rem)
-      let targetPre := mkApp2 (mkConst ``Carbon.sepConj) ctx0
-        (mkApp2 (mkConst ``Carbon.sepConj) regsAtom targetRest)
+      let targetPre := mkApp2 (mkConst ``AtomSep.sepConj) ctx0
+        (mkApp2 (mkConst ``AtomSep.sepConj) regsAtom targetRest)
       let hPerm ← Encaps1SampleMeta.proveDirectPermI P targetPre
       let curG ← do
         if let some hPc := hPcEq? then
-          let mPc ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit targetPc P post)
-          mvarId.assign (mkAppN (mkConst ``Carbon.Reaches.congr_pc) #[onExit, pcOrig, targetPc, P, post, hPc, mPc])
+          let mPc ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit targetPc P post)
+          mvarId.assign (mkAppN (mkConst ``AtomSep.Reaches.congr_pc) #[onExit, pcOrig, targetPc, P, post, hPc, mPc])
           Pure.pure mPc.mvarId!
         else Pure.pure mvarId
-      let mPre ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit targetPc targetPre post)
-      curG.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, targetPc, P, targetPre, post, hPerm, mPre])
+      let mPre ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit targetPc targetPre post)
+      curG.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, targetPc, P, targetPre, post, hPerm, mPre])
       return mPre.mvarId!
     let simdArgs := (rbC.getArg! 34).cleanupAnnotations.getAppArgs
     if isStpQ then
@@ -395,21 +395,21 @@ private meta def stepCopyOne (mvarId : MVarId) (c : Ntt768Step.CachedAtomFacts) 
       let mut hit1? : Option (Nat × Expr) := none; let mut hit2? : Option (Nat × Expr) := none
       for i in [:restAtoms.size] do
         let a := restAtoms[i]!.cleanupAnnotations
-        if a.isAppOfArity ``Carbon.ptsTo 3 then
+        if a.isAppOfArity ``AtomSep.ptsTo 3 then
           if let some (pb, po) := parseBaseOff? (a.getArg! 0) then
             if hit1?.isNone && pb == baseVal && po == immNat then hit1? := some (i, a.getArg! 0)
             else if hit2?.isNone && pb == baseVal && po == immNat + 16 then hit2? := some (i, a.getArg! 0)
       let (some (idx1, pAddr1), some (idx2, _)) := (hit1?, hit2?)
         | throwError "copy: missing stp two16 slots at offset {immNat}"
       let hA1 ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) bv64Type pAddr1)
-        (← mkEq (← mkAppM ``HAdd.hAdd #[mkApp2 (mkConst ``Carbon.MachineRegs.readReg64) rbExpr baseReg, imm]) pAddr1)
+        (← mkEq (← mkAppM ``HAdd.hAdd #[mkApp2 (mkConst ``AtomSep.MachineRegs.readReg64) rbExpr baseReg, imm]) pAddr1)
       let nNext := mkNatLit (immNat + 16)
       let hA2 := mkApp4 (mkConst ``add_off_16) baseVal (mkNatLit immNat) nNext
         (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) nNext)
       let hV1 ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) bv128Ty vtVal1)
-        (← mkEq (mkApp2 (mkConst ``Carbon.MachineRegs.readVReg128) rbExpr vt1) vtVal1)
+        (← mkEq (mkApp2 (mkConst ``AtomSep.MachineRegs.readVReg128) rbExpr vt1) vtVal1)
       let hV2 ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) bv128Ty vtVal2)
-        (← mkEq (mkApp2 (mkConst ``Carbon.MachineRegs.readVReg128) rbExpr vt2) vtVal2)
+        (← mkEq (mkApp2 (mkConst ``AtomSep.MachineRegs.readVReg128) rbExpr vt2) vtVal2)
       let arrGoal ← prepPerm #[restAtoms[idx1]!, restAtoms[idx2]!] #[idx1, idx2]
       let contGoal ← applyStepLemma arrGoal ``step_atom_stpQ128_two16
         (baseArgs ++ #[(`hsp, hSp), (`ha1, hA1), (`ha2, hA2), (`hv1, hV1), (`hv2, hV2)])
@@ -419,33 +419,33 @@ private meta def stepCopyOne (mvarId : MVarId) (c : Ntt768Step.CachedAtomFacts) 
       let mut ptsHit? : Option (Nat × Expr × Expr) := none
       for i in [:restAtoms.size] do
         let a := restAtoms[i]!.cleanupAnnotations
-        if a.isAppOfArity ``Carbon.ptsTo 3 && parseBaseOff? (a.getArg! 0) == some (baseVal, immNat) then
+        if a.isAppOfArity ``AtomSep.ptsTo 3 && parseBaseOff? (a.getArg! 0) == some (baseVal, immNat) then
           ptsHit? := some (i, a.getArg! 0, (a.getArg! 2).cleanupAnnotations.getArg! 0); break
       let some (ptsIdx, pAddr, oldVal) := ptsHit?
         | throwError "copy: missing q128 slot at offset {immNat}"
       let hAddr ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) bv64Type pAddr)
-        (← mkEq (← mkAppM ``HAdd.hAdd #[mkApp2 (mkConst ``Carbon.MachineRegs.readReg64) rbExpr baseReg, imm]) pAddr)
+        (← mkEq (← mkAppM ``HAdd.hAdd #[mkApp2 (mkConst ``AtomSep.MachineRegs.readReg64) rbExpr baseReg, imm]) pAddr)
       let arrGoal ← prepPerm #[restAtoms[ptsIdx]!] #[ptsIdx]
       if isLdrQ then
         let hAd := mkAppN (mkConst ``Ntt768SimdMoves.evalMemReadAddr_ldrQ128_addr) #[targetPc, vt, baseReg, imm, pAddr, rbExpr, hAddr]
         let hFin := mkAppN (mkConst ``Ntt768SimdMoves.evalMemReadFinish_ldrQ128_leBytes128) #[targetPc, vt, baseReg, imm, rbExpr, oldVal]
-        let contGoal ← applyStepLemma arrGoal ``Carbon.step_atom_memRead_noReloc
-          (baseArgs ++ #[(`hsp, hSp), (`had, hAd), (`hlen, mkApp (mkConst ``Carbon.length_leBytes128) oldVal), (`hfin, hFin)])
+        let contGoal ← applyStepLemma arrGoal ``AtomSep.step_atom_memRead_noReloc
+          (baseArgs ++ #[(`hsp, hSp), (`had, hAd), (`hlen, mkApp (mkConst ``AtomSep.length_leBytes128) oldVal), (`hfin, hFin)])
         return (← fastFinishCopy contGoal baseExpr curOff rbExpr)
       else
         let some vtBv ← evalClosedBitVecNat? 5 vt | throwError "copy: non-const vt"
         let vtVal := simdArgs[vtBv.toNat]!
         let hVal ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) bv128Ty vtVal)
-          (← mkEq (mkApp2 (mkConst ``Carbon.MachineRegs.readVReg128) rbExpr vt) vtVal)
+          (← mkEq (mkApp2 (mkConst ``AtomSep.MachineRegs.readVReg128) rbExpr vt) vtVal)
         let hEval := mkAppN (mkConst ``Ntt768SimdMoves.evalMemWrite_strQ128_addr) #[targetPc, vt, baseReg, imm, pAddr, rbExpr, vtVal, hAddr, hVal]
-        let contGoal ← applyStepLemma arrGoal ``Carbon.step_atom_memWrite_ptsTo_noReloc
+        let contGoal ← applyStepLemma arrGoal ``AtomSep.step_atom_memWrite_ptsTo_noReloc
           (baseArgs ++ #[(`hsp, hSp), (`heval, hEval), (`hlen, mkApp2 (mkConst ``Ntt768SimdMoves.leBytes128_len_eq) oldVal vtVal)])
         return (← fastFinishCopy contGoal baseExpr curOff rbExpr)
 
 private meta def atStopOffCopy (goal : MVarId) (stopOff : Nat) : MetaM Bool :=
   goal.withContext do
     let gTy := (← instantiateMVars (← goal.getType)).cleanupAnnotations
-    if gTy.isAppOfArity ``Carbon.Reaches 4 then
+    if gTy.isAppOfArity ``AtomSep.Reaches 4 then
       if let some (_, _, curOff, _) ← parseAtomPc? (gTy.getArg! 1) then
         return curOff == stopOff
     return false
@@ -524,7 +524,7 @@ theorem step_copy_col0 {onExit : ProcessOutcome → Prop}
         spSlots16 sp (PolyVec128 a0) 0x10f0 2 30 ∗
         vecSlotsFrom rowBase .full (fun _ => 0#128) 0 0 32 ∗ R) post := by
   dsimp only [spSlots16, vecSlotsFrom, Nat.reduceAdd, Nat.reduceMod]
-  simp only [Carbon.sepConj_emp]
+  simp only [AtomSep.sepConj_emp]
   rcases rb with ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15,
     x16, x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, spR, pst, fpsr,
     ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15,
@@ -537,7 +537,7 @@ theorem step_copy_col0 {onExit : ProcessOutcome → Prop}
   conv => arg 2; rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x288#64 =
     (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x288#64)).atomAddr (subAtom 281 copyCol0Bytes).id from rfl]
   copy_slots_steps to 0xb8
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x288#64)).atomAddr (subAtom 281 copyCol0Bytes).id + 0xb8#64 =
     pl.atomAddr encapsulate1SerializedAtom.id + 0x340#64 by
       change (pl.atomAddr encapsulate1SerializedAtom.id + 0x288#64) + 0xb8#64 = _; rw [BitVec.add_assoc]; rfl]
@@ -548,7 +548,7 @@ theorem step_copy_col0 {onExit : ProcessOutcome → Prop}
       (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl)
       (by subst hrb'; rfl) (by subst hrb'; rfl))
   dsimp only [spSlots16, vecSlotsFrom, Nat.reduceAdd, Nat.reduceMod]
-  simp only [Carbon.sepConj_emp]
+  simp only [AtomSep.sepConj_emp]
   invntt_frame
 
 theorem step_copy_col1 {onExit : ProcessOutcome → Prop}
@@ -579,7 +579,7 @@ theorem step_copy_col1 {onExit : ProcessOutcome → Prop}
   conv => arg 2; rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x340#64 =
     (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x340#64)).atomAddr (subAtom 282 copyCol1Bytes).id from rfl]
   copy_slots_steps to 0xc0
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x340#64)).atomAddr (subAtom 282 copyCol1Bytes).id + 0xc0#64 =
     pl.atomAddr encapsulate1SerializedAtom.id + 0x400#64 by
       change (pl.atomAddr encapsulate1SerializedAtom.id + 0x340#64) + 0xc0#64 = _; rw [BitVec.add_assoc]; rfl]
@@ -602,7 +602,7 @@ theorem step_copy_col2 {onExit : ProcessOutcome → Prop}
     (hrb_x24 : rb.x24 = 544#64) (hrb_x25 : rb.x25 = sp + 0x37c8#64)
     (hrb_x26 : rb.x26 = (sp + 0x36c0#64) + 11#64) (hrb_x27 : rb.x27 = 256#64)
     (hrb_x28 : rb.x28 = sp + 0x36c0#64) (hrb_x29 : rb.x29 = sp + 0x4240#64)
-    (hrb_pst : rb.pstate = Carbon.subPState (BitVec.ofNat 64 (r + 1)) 3#64)
+    (hrb_pst : rb.pstate = AtomSep.subPState (BitVec.ofNat 64 (r + 1)) 3#64)
     (hcont : ∀ rb' : MachineRegs,
       rb' = sampleNttOuterRegs rb' pl sp (BitVec.ofNat 64 (r + 1)) →
       Reaches onExit (pl.atomAddr encapsulate1SerializedAtom.id + (if r = 2 then 0x3280#64 else 0x504#64))
@@ -629,35 +629,35 @@ theorem step_copy_col2 {onExit : ProcessOutcome → Prop}
     · exfalso; exact absurd hbr (by decide)
     · exfalso; exact absurd hbr (by decide)
     · simp only [↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x400#64)).atomAddr (subAtom 283 copyCol2Bytes).id + 0x2e80#64 =
         pl.atomAddr encapsulate1SerializedAtom.id + 0x3280#64 by
           change (pl.atomAddr encapsulate1SerializedAtom.id + 0x400#64) + 0x2e80#64 = _; rw [BitVec.add_assoc]; rfl]
       refine (fun {r R} (h : ∀ rb', rb' = r → Reaches onExit _ (regsOwn rb' ∗ R) post) => h r rfl) fun rb' hrb' => ?_
       refine Reaches.mono_pre ?_ (hcont rb' (by subst hrb'; rfl))
       dsimp only [spSlots16, vecSlotsFrom, Nat.reduceAdd, Nat.reduceMod]
-      simp only [Carbon.sepConj_emp]
+      simp only [AtomSep.sepConj_emp]
       invntt_frame
   · rcases (by omega : r = 0 ∨ r = 1 ∨ r = 2) with rfl | rfl | rfl
     · simp only [Nat.reduceEqDiff, ↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x400#64)).atomAddr (subAtom 283 copyCol2Bytes).id + 0x104#64 =
         pl.atomAddr encapsulate1SerializedAtom.id + 0x504#64 by
           change (pl.atomAddr encapsulate1SerializedAtom.id + 0x400#64) + 0x104#64 = _; rw [BitVec.add_assoc]; rfl]
       refine (fun {r R} (h : ∀ rb', rb' = r → Reaches onExit _ (regsOwn rb' ∗ R) post) => h r rfl) fun rb' hrb' => ?_
       refine Reaches.mono_pre ?_ (hcont rb' (by subst hrb'; rfl))
       dsimp only [spSlots16, vecSlotsFrom, Nat.reduceAdd, Nat.reduceMod]
-      simp only [Carbon.sepConj_emp]
+      simp only [AtomSep.sepConj_emp]
       invntt_frame
     · simp only [Nat.reduceEqDiff, ↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x400#64)).atomAddr (subAtom 283 copyCol2Bytes).id + 0x104#64 =
         pl.atomAddr encapsulate1SerializedAtom.id + 0x504#64 by
           change (pl.atomAddr encapsulate1SerializedAtom.id + 0x400#64) + 0x104#64 = _; rw [BitVec.add_assoc]; rfl]
       refine (fun {r R} (h : ∀ rb', rb' = r → Reaches onExit _ (regsOwn rb' ∗ R) post) => h r rfl) fun rb' hrb' => ?_
       refine Reaches.mono_pre ?_ (hcont rb' (by subst hrb'; rfl))
       dsimp only [spSlots16, vecSlotsFrom, Nat.reduceAdd, Nat.reduceMod]
-      simp only [Carbon.sepConj_emp]
+      simp only [AtomSep.sepConj_emp]
       invntt_frame
     · exfalso; exact absurd hbr (by decide)
 
@@ -673,7 +673,7 @@ theorem step_copy_hdr {onExit : ProcessOutcome → Prop}
       rb1.x19 = rb.x19 → rb1.x20 = rb.x20 → rb1.x21 = rb.x21 → rb1.x23 = rb.x23 →
       rb1.x24 = rb.x24 → rb1.x25 = rb.x25 → rb1.x26 = rb.x26 → rb1.x27 = rb.x27 →
       rb1.x28 = rb.x28 → rb1.x29 = rb.x29 →
-      rb1.pstate = Carbon.subPState (BitVec.ofNat 64 (r + 1)) 3#64 →
+      rb1.pstate = AtomSep.subPState (BitVec.ofNat 64 (r + 1)) 3#64 →
       rb1.simd.v0 = PolyVec128 a0 0 → rb1.simd.v1 = PolyVec128 a0 1 →
       Reaches onExit (pl.atomAddr encapsulate1SerializedAtom.id + 0x288#64)
         (Encaps1LoadedCtx pl ∗ regsOwn rb1 ∗
@@ -693,7 +693,7 @@ theorem step_copy_hdr {onExit : ProcessOutcome → Prop}
   conv => arg 2; rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x26c#64 =
     (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x26c#64)).atomAddr (subAtom 280 copyHdrBytes).id from rfl]
   ntt768_chunk_steps to 0x1c
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x26c#64)).atomAddr (subAtom 280 copyHdrBytes).id + 0x1c#64 =
     pl.atomAddr encapsulate1SerializedAtom.id + 0x288#64 by
       change (pl.atomAddr encapsulate1SerializedAtom.id + 0x26c#64) + 0x1c#64 = _; rw [BitVec.add_assoc]; rfl]

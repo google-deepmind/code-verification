@@ -40,15 +40,15 @@ namespace LibsignalBinary.Proofs.Cli.MainExecStartup2
 
 open Arm64 ProofLib
 open Arm64.Process (ElfImage ProcessOutcome STACK_BASE_MIN initFsState)
-open Carbon (SepProp SepPersistent Dfrac GName VaGranularity Entails MachineRegs AbiSpec AbiCallOk
+open AtomSep (SepProp SepPersistent Dfrac GName VaGranularity Entails MachineRegs AbiSpec AbiCallOk
   CalleeSavedPreserved ExecAt Reaches fullStateWorldAt memPool StackBelow emp ptsTo ptsToU8
   ptsToU32 ptsToU64 ptsTo_persist regsOwn tpidrOwn brkOwn physMem fdCredit fdCredit_add
   vaSlotsAt sigActionsOwn sigAltStackOwn sigMaskOwn sigPendingOwn stdinStream fdOwn stdioOutFdEntry
   stdoutStream stderrStream fsEntries false_elim pers_dup pure_sepConj_elim_left pure_sepConj_intro_left
   sepExists_intro sepExists_elim sepExists_mono sepConj_assoc sepConj_emp sepConj_mono
   sepConj_mono_left sepConj_mono_right bupd_bind bupd_frame_r bupd_mono)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RWDataAtomInit BssDataAtomInit)
-open Carbon.Process (initMachineRegs execveStackBaseNat execveArgvPtr execveAuxvPtr)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RWDataAtomInit BssDataAtomInit)
+open AtomSep.Process (initMachineRegs execveStackBaseNat execveArgvPtr execveAuxvPtr)
 open VerifiedLibraries.MuslRust (MuslRustTlsPhdrLayout MuslRustStage2Hooks MuslRustStartupGlobalsInit
   MuslRustStdioGlobalsInit LibcPostInitCtx ErrnoOwn MuslAllocDepsCtx StdioExitUntouchedGlobals
   UntouchedFileBytes getauxvalSpec
@@ -163,7 +163,7 @@ theorem abiCallOk_divergeSpec_exists {α : Type} {onExit : ProcessOutcome → Pr
   have hex :
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp s ∗ ∃ₛ a : α, Q a) ⊢
       ∃ₛ a : α, ctx ∗ regsOwn rb ∗ StackBelow rb.sp s ∗ Q a := by
-    simp only [Carbon.sepExists_sepConj_right]
+    simp only [AtomSep.sepExists_sepConj_right]
     exact Entails.rfl
   refine Reaches.mono_pre hex (Reaches.exists_left fun a => ?_)
   exact hok a rb s hsp (Nat.le_refl s)
@@ -176,7 +176,7 @@ theorem abiCallOk_divergeSpec_exists {α : Type} {onExit : ProcessOutcome → Pr
   ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .discarded lseFlag ∗
   ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .discarded featWord ∗
   tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32 ∗
-  ptsToU64 (pl.symAddr "__environ") .discarded (Carbon.Process.execveEnvpPtr sp0 (cliInputs0 i)) ∗
+  ptsToU64 (pl.symAddr "__environ") .discarded (AtomSep.Process.execveEnvpPtr sp0 (cliInputs0 i)) ∗
   TransparentExecveStackLayout sp0 (cliInputs0 i) phdrAddr 56 phnum entryAddr
 
 instance instSepPersistentCliMainStartupCtx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -420,7 +420,7 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
       initLibcRustGlobalsInit pl ∗ tpidrOwn .full 0#64 ∗ initArrGlobals ∗ mainRest
     refine Entails.trans (by dsimp only [Urest]; sep_perm : _ ⊢ MuslRustStdioGlobalsInit pl ∗ Urest) ?_
     refine Entails.trans (sepConj_mono_left Urest (unpack_muslRustStdioGlobalsInit hpl.full.startup)) ?_
-    rw [Carbon.sepExists_sepConj_left]; exact sepExists_mono fun _ => by dsimp only [Urest]; sep_perm
+    rw [AtomSep.sepExists_sepConj_left]; exact sepExists_mono fun _ => by dsimp only [Urest]; sep_perm
   refine Reaches.mono_pre hunpack_stdio (Reaches.exists_left fun fileBs => Reaches.pure_left fun hunt => ?_)
   let postCtx := LibcPostInitCtx (pl.symAddr "__libc") auxvPtr
   let stage2Ctx := crtCtx ∗ postCtx
@@ -452,7 +452,7 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
       (lock_sym_ok .discarded hpl.cliAll.sym_lock)
   let tlsTail := ptsTo (tp + 0x10#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
     tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32
-  let envSlot := ptsToU64 (pl.symAddr "__environ") .full (Carbon.Process.execveEnvpPtr sp0 inputs)
+  let envSlot := ptsToU64 (pl.symAddr "__environ") .full (AtomSep.Process.execveEnvpPtr sp0 inputs)
   let auxShared := ptsToU64 (pl.symAddr "__libc" + 8#64) .discarded auxvPtr ∗
     ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗ ErrnoOwn
   let P0 := auxShared ∗ ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full 0#8 ∗
@@ -524,10 +524,10 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
           ((mallocPre ∗ ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full lseVal ∗
             ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full featWord ∗ envSlot) ∗ callKeep) := by
       dsimp only [P3, callKeep]
-      simp only [Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_right]
+      simp only [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right]
       exact sepExists_mono fun _ => by sep_perm
     refine Reaches.mono_pre hex_feat (Reaches.exists_left fun featWord => Reaches.pure_left fun hfeat_nz => ?_)
-    let envPers := ptsToU64 (pl.symAddr "__environ") .discarded (Carbon.Process.execveEnvpPtr sp0 inputs)
+    let envPers := ptsToU64 (pl.symAddr "__environ") .discarded (AtomSep.Process.execveEnvpPtr sp0 inputs)
     have hbupd_m :
         (mallocPre ∗ ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full lseVal ∗
           ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full featWord ∗ envSlot) ⊢
@@ -536,12 +536,12 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
           ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .discarded featWord ∗ envPers := by
       refine Entails.trans (sepConj_mono hmk_init (sepConj_mono (ptsTo_persist _ _ _)
         (sepConj_mono (ptsTo_persist _ _ _) (ptsTo_persist _ _ _)))) ?_
-      refine Entails.trans (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (Carbon.bupd_sepConj _ _))) ?_
-      refine Entails.trans (sepConj_mono Entails.rfl (Carbon.bupd_sepConj _ _)) ?_
-      refine Entails.trans (Carbon.bupd_sepConj _ _) (bupd_mono ?_)
-      rw [Carbon.sepExists_sepConj_left]; exact Entails.rfl
+      refine Entails.trans (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (AtomSep.bupd_sepConj _ _))) ?_
+      refine Entails.trans (sepConj_mono Entails.rfl (AtomSep.bupd_sepConj _ _)) ?_
+      refine Entails.trans (AtomSep.bupd_sepConj _ _) (bupd_mono ?_)
+      rw [AtomSep.sepExists_sepConj_left]; exact Entails.rfl
     refine Reaches.bupd_left (Entails.trans (sepConj_mono_left callKeep hbupd_m) (bupd_frame_r _ callKeep)) ?_
-    rw [Carbon.sepExists_sepConj_left]; refine Reaches.exists_left fun γ => ?_
+    rw [AtomSep.sepExists_sepConj_left]; refine Reaches.exists_left fun γ => ?_
     let m := mkM γ
     let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ ExtraCtx) sp0 i phdrAddr entryAddr tp phnum lseVal featWord
     let abortEnv := CliAbortEnv pl tp tdataBytes
@@ -669,7 +669,7 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
           ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full 0#8 ∗
           ptsTo (pl.atomAddr initialized_3266Atom.id) .full [0#8] ∗
           ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full 0#64 ∗
-          ptsToU64 (pl.symAddr "__environ") .full (Carbon.Process.execveEnvpPtr sp0 inputs) ∗
+          ptsToU64 (pl.symAddr "__environ") .full (AtomSep.Process.execveEnvpPtr sp0 inputs) ∗
           ptsTo (tp + 0x10#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
           tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32)) ?_
       exact Entails.trans (sepConj_mono_left _ hdup_p) (by sep_perm))
@@ -680,7 +680,7 @@ theorem cli_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage} {i : 
       exact pure_sepConj_intro_left ⟨hx0, hx1⟩ (by sep_cancel))
     (fun _ rb_main _ _ _ _ _ => by
       dsimp only [outerMainSpec, MuslRustStage2Hooks.exitSpec, exitRustSpec, hk]
-      rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun code => ?_
+      rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun code => ?_
       rw [sepConj_assoc]; refine pure_sepConj_elim_left fun ⟨hcode, hx0_c, hP⟩ => ?_
       rw [sepConj_emp]; refine pure_sepConj_intro_left (fun fs hfs_ent => ?_) (by sep_perm)
       refine ⟨.exited code finalOut (fsView fs), ?_, ?_⟩

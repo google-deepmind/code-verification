@@ -38,8 +38,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 attribute [local simp]
@@ -79,15 +79,7 @@ def dropHandlerZeroSpec (pl : LinkPlacement) (tp : BitVec 64)
   post := fun _ _ =>
     dropHandlerMutexSep pl tp dqLse dqPanic dqRoot dqPoison lseFlag
 
-@[simp] theorem dropHandlerZeroSpec_frameX16 (pl : LinkPlacement) (tp : BitVec 64)
-    (dqLse dqPanic dqRoot dqPoison : Dfrac) (lseFlag : BitVec 8) :
-    (dropHandlerZeroSpec pl tp dqLse dqPanic dqRoot dqPoison lseFlag).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem dropHandlerZeroSpec_frameX30 (pl : LinkPlacement) (tp : BitVec 64)
-    (dqLse dqPanic dqRoot dqPoison : Dfrac) (lseFlag : BitVec 8) :
-    (dropHandlerZeroSpec pl tp dqLse dqPanic dqRoot dqPoison lseFlag).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropHandlerZeroSpec
 
 /-- Contract for `drop_handler(base + 4096)` (`stackNeed := 304` = `240` local + `64` `munmap`). -/
 def dropHandlerActiveSpec (pl : LinkPlacement) (tp libcAddr auxvPtr base : BitVec 64)
@@ -127,21 +119,7 @@ def dropHandlerActiveSpec (pl : LinkPlacement) (tp libcAddr auxvPtr base : BitVe
     physMem (pgLen - 4096) ∗
     dropHandlerMutexSep pl tp dqLse dqPanic dqRoot dqPoison lseFlag
 
-@[simp] theorem dropHandlerActiveSpec_frameX16 (pl : LinkPlacement)
-    (tp libcAddr auxvPtr base : BitVec 64)
-    (dqLse dqPanic dqRoot dqPoison dqPage dqLibc dqAuxv : Dfrac)
-    (lseFlag : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64)) :
-    (dropHandlerActiveSpec pl tp libcAddr auxvPtr base
-      dqLse dqPanic dqRoot dqPoison dqPage dqLibc dqAuxv lseFlag auxPairs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem dropHandlerActiveSpec_frameX30 (pl : LinkPlacement)
-    (tp libcAddr auxvPtr base : BitVec 64)
-    (dqLse dqPanic dqRoot dqPoison dqPage dqLibc dqAuxv : Dfrac)
-    (lseFlag : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64)) :
-    (dropHandlerActiveSpec pl tp libcAddr auxvPtr base
-      dqLse dqPanic dqRoot dqPoison dqPage dqLibc dqAuxv lseFlag auxPairs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropHandlerActiveSpec
 
 private theorem unixGlobals_align_facts {u : BitVec 64} (halign : u.toNat % 8 = 0)
     (hbnd : u.toNat + 96 ≤ 2 ^ 64) :

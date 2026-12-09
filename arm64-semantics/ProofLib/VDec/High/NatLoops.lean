@@ -38,7 +38,7 @@ namespace VDec.High
 
 universe u v w
 
-open Carbon VDec.IR VDec.Extract VDec.Transfer
+open AtomSep VDec.IR VDec.Extract VDec.Transfer
 
 /-! ## 1. Core Definitions -/
 

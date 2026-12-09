@@ -40,8 +40,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768DecodeNtt67
 
 open Arm64 (PState leBytes128 word32OfBytesLE word64OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac Entails MachineRegs Reaches SepProp emp ptsTo ptsTo_append regsOwn subPState)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
+open AtomSep (Dfrac Entails MachineRegs Reaches SepProp emp ptsTo ptsTo_append regsOwn subPState)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
 open LibsignalBinary.Generated.Crypto
   (libcrux_ml_kem_cst16_off3d0Atom libcrux_ml_kem_cst16_off3e0Atom
    rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom)
@@ -98,20 +98,20 @@ private theorem zetas_slices_extract (zBase : BitVec 64) :
       ptsTo (zBase + 64#64) .discarded ((zetasAtom.bytes.drop 64).take 64) := by
     rw [sliceSlots_eq_ptsTo (zBase + 64#64) .discarded (zetasAtom.bytes.drop 64) 0 4 16
       (by simp [hlen]) (by simp [hlen])]
-    simp [Carbon.Pure.readSlice]
+    simp [AtomSep.Pure.readSlice]
   have hs7 : sliceSlots (zBase + 128#64) .discarded (zetasAtom.bytes.drop 128) 0 8 16 =
       ptsTo (zBase + 128#64) .discarded (zetasAtom.bytes.drop 128) := by
     rw [sliceSlots_eq_ptsTo (zBase + 128#64) .discarded (zetasAtom.bytes.drop 128) 0 8 16
       (by simp [hlen]) (by simp [hlen])]
-    have hr : Carbon.Pure.readSlice (zetasAtom.bytes.drop 128) 0 128 = zetasAtom.bytes.drop 128 := by
-      simp [Carbon.Pure.readSlice, hd128_len]
+    have hr : AtomSep.Pure.readSlice (zetasAtom.bytes.drop 128) 0 128 = zetasAtom.bytes.drop 128 := by
+      simp [AtomSep.Pure.readSlice, hd128_len]
     simp [hr]
   have haddr128 : (zBase + 64#64) + 64#64 = zBase + 128#64 := by
     rw [BitVec.add_assoc]; rfl
   rw [hs6, hs7]
   conv => lhs; rw [hsplit1, ptsTo_append (by rw [ht1_len, List.length_drop, hlen]; omega), ht1_len,
     hsplit2, ptsTo_append (by rw [ht2_len, hd128_len]; omega), ht2_len, haddr128]
-  exact Entails.trans (Carbon.sepConj_elim_right _ _) (by sep_perm)
+  exact Entails.trans (AtomSep.sepConj_elim_right _ _) (by sep_perm)
 
 /-! ## 2. Pure Hardware Butterfly Equivalences for Stage 6 & Stage 7 -/
 
@@ -126,7 +126,7 @@ private theorem hwStage6Pair_eq {s5 s6 : Poly16} (hs5 : s5.size = 256)
     (hv8 : v8 = dup8x16 0x0d01#16) :
     let vLo := PolyVec128 s5 ⟨(2 * b) % 32, Nat.mod_lt _ (by decide)⟩
     let vHi := PolyVec128 s5 ⟨(2 * b + 1) % 32, Nat.mod_lt _ (by decide)⟩
-    let zSlice := Carbon.Pure.readSlice (zetasAtom.bytes.drop 64) (4 * b) 4
+    let zSlice := AtomSep.Pure.readSlice (zetasAtom.bytes.drop 64) (4 * b) 4
     let zVec := simdTbl16b ((word32OfBytesLE zSlice 0).zeroExtend 128) v6
     let a := simdZip1_2d vLo vHi
     let bZip := simdZip2_2d vLo vHi
@@ -141,9 +141,9 @@ private theorem hwStage6Pair_eq {s5 s6 : Poly16} (hs5 : s5.size = 256)
     ext; dsimp only; omega
   have hfin1 : (⟨(2 * b + 1) % 32, Nat.mod_lt _ (by decide)⟩ : Fin 32) = ⟨2 * b + 1, by omega⟩ := by
     ext; dsimp only; omega
-  have hzSlice : Carbon.Pure.readSlice (zetasAtom.bytes.drop 64) (4 * b) 4 =
-      Carbon.Pure.readSlice zetasAtom.bytes (64 + 4 * b) 4 := by
-    simp [Carbon.Pure.readSlice, List.drop_drop, Nat.add_comm]
+  have hzSlice : AtomSep.Pure.readSlice (zetasAtom.bytes.drop 64) (4 * b) 4 =
+      AtomSep.Pure.readSlice zetasAtom.bytes (64 + 4 * b) 4 := by
+    simp [AtomSep.Pure.readSlice, List.drop_drop, Nat.add_comm]
   dsimp only
   rw [hfin0, hfin1, hzSlice, hwStage6_tbl_eq b hb, hwMontMulRuntime_eq _ _ _ _ rfl rfl, simdAdd8h_comm]
   exact nttStage4_vec_pair hs5 hs6 b hb
@@ -156,7 +156,7 @@ private theorem hwStage7Pair_eq {s6 s7 : Poly16} (hs6 : s6.size = 256)
     (hv8 : v8 = dup8x16 0x0d01#16) :
     let vLo := PolyVec128 s6 ⟨(2 * b) % 32, Nat.mod_lt _ (by decide)⟩
     let vHi := PolyVec128 s6 ⟨(2 * b + 1) % 32, Nat.mod_lt _ (by decide)⟩
-    let zSlice := Carbon.Pure.readSlice (zetasAtom.bytes.drop 128) (8 * b) 8
+    let zSlice := AtomSep.Pure.readSlice (zetasAtom.bytes.drop 128) (8 * b) 8
     let zVec := simdTbl16b ((word64OfBytesLE zSlice 0).zeroExtend 128) v6
     let a := simdTrn1_4s vLo vHi
     let bTrn := simdTrn2_4s vLo vHi
@@ -171,9 +171,9 @@ private theorem hwStage7Pair_eq {s6 s7 : Poly16} (hs6 : s6.size = 256)
     ext; dsimp only; omega
   have hfin1 : (⟨(2 * b + 1) % 32, Nat.mod_lt _ (by decide)⟩ : Fin 32) = ⟨2 * b + 1, by omega⟩ := by
     ext; dsimp only; omega
-  have hzSlice : Carbon.Pure.readSlice (zetasAtom.bytes.drop 128) (8 * b) 8 =
-      Carbon.Pure.readSlice zetasAtom.bytes (128 + 8 * b) 8 := by
-    simp [Carbon.Pure.readSlice, List.drop_drop, Nat.add_comm]
+  have hzSlice : AtomSep.Pure.readSlice (zetasAtom.bytes.drop 128) (8 * b) 8 =
+      AtomSep.Pure.readSlice zetasAtom.bytes (128 + 8 * b) 8 := by
+    simp [AtomSep.Pure.readSlice, List.drop_drop, Nat.add_comm]
   dsimp only
   rw [hfin0, hfin1, hzSlice, hwStage7_tbl_eq b hb, hwMontMulRuntime_eq _ _ _ _ rfl rfl,
       simdAdd8h_comm]
@@ -230,7 +230,7 @@ private theorem step_stage6_body {onExit : ProcessOutcome → Prop}
       Reaches onExit (pl.atomAddr stage6SubAtom.id + 0x005c#64)
         (CodeAtomLoaded stage6SubAtom pl ∗ regsOwn rb1 ∗
           ptsTo ((zBase + 64#64) + BitVec.ofNat 64 (4 * b)) .discarded
-            (Carbon.Pure.readSlice (zetasAtom.bytes.drop 64) (4 * b) 4) ∗
+            (AtomSep.Pure.readSlice (zetasAtom.bytes.drop 64) (4 * b) 4) ∗
           ptsTo (x21 + BitVec.ofNat 64 (32 * b)) .full
             (leBytes128 (PolyVec128 s6 ⟨(2 * b) % 32, Nat.mod_lt _ (by decide)⟩) ++
              leBytes128 (PolyVec128 s6 ⟨(2 * b + 1) % 32, Nat.mod_lt _ (by decide)⟩)) ∗
@@ -238,7 +238,7 @@ private theorem step_stage6_body {onExit : ProcessOutcome → Prop}
     Reaches onExit (pl.atomAddr stage6SubAtom.id)
       (CodeAtomLoaded stage6SubAtom pl ∗ regsOwn rb ∗
         ptsTo ((zBase + 64#64) + BitVec.ofNat 64 (4 * b)) .discarded
-          (Carbon.Pure.readSlice (zetasAtom.bytes.drop 64) (4 * b) 4) ∗
+          (AtomSep.Pure.readSlice (zetasAtom.bytes.drop 64) (4 * b) 4) ∗
         ptsTo (x21 + BitVec.ofNat 64 (32 * b)) .full
           (leBytes128 (PolyVec128 s5 ⟨(2 * b) % 32, Nat.mod_lt _ (by decide)⟩) ++
            leBytes128 (PolyVec128 s5 ⟨(2 * b + 1) % 32, Nat.mod_lt _ (by decide)⟩)) ∗
@@ -252,9 +252,9 @@ private theorem step_stage6_body {onExit : ProcessOutcome → Prop}
       (x21 + BitVec.ofNat 64 (32 * (b + 1))) + 16#64 := by
     simp only [BitVec.add_assoc]; congr 1
     apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  have hzLen : (Carbon.Pure.readSlice (zetasAtom.bytes.drop 64) (4 * b) 4).length = 4 := by
+  have hzLen : (AtomSep.Pure.readSlice (zetasAtom.bytes.drop 64) (4 * b) 4).length = 4 := by
     have : zetasAtom.bytes.length = 256 := by decide
-    simp [Carbon.Pure.readSlice, this]; omega
+    simp [AtomSep.Pure.readSlice, this]; omega
   rw [hzAddr]
   have hpa_align : (x21 + BitVec.ofNat 64 (32 * b)).toNat % 16 = 0 := by
     rw [BitVec.toNat_add_of_lt (by simp [BitVec.toNat_ofNat]; omega)]
@@ -359,7 +359,7 @@ private theorem step_stage6_sub_from {onExit : ProcessOutcome → Prop}
         refine Reaches.mono_pre ?_
           (ih (b + 1)
             (R := ptsTo ((zBase + 64#64) + BitVec.ofNat 64 (4 * b)) .discarded
-                (Carbon.Pure.readSlice (zetasAtom.bytes.drop 64) (4 * b) 4) ∗
+                (AtomSep.Pure.readSlice (zetasAtom.bytes.drop 64) (4 * b) 4) ∗
               ptsTo (x21 + BitVec.ofNat 64 (32 * b)) .full
                 (leBytes128 (PolyVec128 s6 ⟨(2 * b) % 32, Nat.mod_lt _ (by decide)⟩) ++
                  leBytes128 (PolyVec128 s6 ⟨(2 * b + 1) % 32, Nat.mod_lt _ (by decide)⟩)) ∗ R)
@@ -405,7 +405,7 @@ private theorem step_stage7_body {onExit : ProcessOutcome → Prop}
       Reaches onExit (pl.atomAddr stage7SubAtom.id + 0x0054#64)
         (CodeAtomLoaded stage7SubAtom pl ∗ regsOwn rb1 ∗
           ptsTo ((zBase + 128#64) + BitVec.ofNat 64 (8 * b)) .discarded
-            (Carbon.Pure.readSlice (zetasAtom.bytes.drop 128) (8 * b) 8) ∗
+            (AtomSep.Pure.readSlice (zetasAtom.bytes.drop 128) (8 * b) 8) ∗
           ptsTo (x21 + BitVec.ofNat 64 (32 * b)) .full
             (leBytes128 (PolyVec128 s7 ⟨(2 * b) % 32, Nat.mod_lt _ (by decide)⟩) ++
              leBytes128 (PolyVec128 s7 ⟨(2 * b + 1) % 32, Nat.mod_lt _ (by decide)⟩)) ∗
@@ -413,7 +413,7 @@ private theorem step_stage7_body {onExit : ProcessOutcome → Prop}
     Reaches onExit (pl.atomAddr stage7SubAtom.id)
       (CodeAtomLoaded stage7SubAtom pl ∗ regsOwn rb ∗
         ptsTo ((zBase + 128#64) + BitVec.ofNat 64 (8 * b)) .discarded
-          (Carbon.Pure.readSlice (zetasAtom.bytes.drop 128) (8 * b) 8) ∗
+          (AtomSep.Pure.readSlice (zetasAtom.bytes.drop 128) (8 * b) 8) ∗
         ptsTo (x21 + BitVec.ofNat 64 (32 * b)) .full
           (leBytes128 (PolyVec128 s6 ⟨(2 * b) % 32, Nat.mod_lt _ (by decide)⟩) ++
            leBytes128 (PolyVec128 s6 ⟨(2 * b + 1) % 32, Nat.mod_lt _ (by decide)⟩)) ∗
@@ -427,9 +427,9 @@ private theorem step_stage7_body {onExit : ProcessOutcome → Prop}
       (x21 + BitVec.ofNat 64 (32 * (b + 1))) + 16#64 := by
     simp only [BitVec.add_assoc]; congr 1
     apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  have hzLen : (Carbon.Pure.readSlice (zetasAtom.bytes.drop 128) (8 * b) 8).length = 8 := by
+  have hzLen : (AtomSep.Pure.readSlice (zetasAtom.bytes.drop 128) (8 * b) 8).length = 8 := by
     have : zetasAtom.bytes.length = 256 := by decide
-    simp [Carbon.Pure.readSlice, this]; omega
+    simp [AtomSep.Pure.readSlice, this]; omega
   rw [hzAddr]
   have hpa_align : (x21 + BitVec.ofNat 64 (32 * b)).toNat % 16 = 0 := by
     rw [BitVec.toNat_add_of_lt (by simp [BitVec.toNat_ofNat]; omega)]
@@ -537,7 +537,7 @@ private theorem step_stage7_sub_from {onExit : ProcessOutcome → Prop}
         refine Reaches.mono_pre ?_
           (ih (b + 1)
             (R := ptsTo ((zBase + 128#64) + BitVec.ofNat 64 (8 * b)) .discarded
-                (Carbon.Pure.readSlice (zetasAtom.bytes.drop 128) (8 * b) 8) ∗
+                (AtomSep.Pure.readSlice (zetasAtom.bytes.drop 128) (8 * b) 8) ∗
               ptsTo (x21 + BitVec.ofNat 64 (32 * b)) .full
                 (leBytes128 (PolyVec128 s7 ⟨(2 * b) % 32, Nat.mod_lt _ (by decide)⟩) ++
                  leBytes128 (PolyVec128 s7 ⟨(2 * b + 1) % 32, Nat.mod_lt _ (by decide)⟩)) ∗ R)
@@ -664,12 +664,12 @@ theorem step_ntt67 {onExit : ProcessOutcome → Prop}
          ptsTo (sp + 0x240#64) .full libcrux_ml_kem_cst16_off3e0Atom.bytes ∗
          R ∗ CodeAtomLoaded decapsulateNeonAtom pl0)) := by
     simp only [Nat.mul_zero]
-    conv => lhs; lhs; rw [Carbon.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl0)]
-    conv => lhs; rhs; rhs; lhs; rw [Carbon.pers_dup (ptsTo zBase .discarded zetasAtom.bytes)]
+    conv => lhs; lhs; rw [AtomSep.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl0)]
+    conv => lhs; rhs; rhs; lhs; rw [AtomSep.pers_dup (ptsTo zBase .discarded zetasAtom.bytes)]
     refine Entails.trans
-      (Carbon.sepConj_mono (Carbon.sepConj_mono hSub6 (Entails.refl _))
-        (Carbon.sepConj_mono (Entails.refl _)
-          (Carbon.sepConj_mono (Carbon.sepConj_mono hZeta (Entails.refl _)) (Entails.refl _)))) ?_
+      (AtomSep.sepConj_mono (AtomSep.sepConj_mono hSub6 (Entails.refl _))
+        (AtomSep.sepConj_mono (Entails.refl _)
+          (AtomSep.sepConj_mono (AtomSep.sepConj_mono hZeta (Entails.refl _)) (Entails.refl _)))) ?_
     sep_perm
   have hx9_0 : rb.x9 = (x21 + BitVec.ofNat 64 (32 * 0)) + 16#64 := by simpa using hx9
   refine Reaches.mono_pre hDup ?_
@@ -700,12 +700,12 @@ theorem step_ntt67 {onExit : ProcessOutcome → Prop}
         CodeAtomLoaded stage7SetupSubAtom
           (shiftPl pl0 (pl0.atomAddr decapsulateNeonAtom.id + 0x1504#64)) ∗
           CodeAtomLoaded decapsulateNeonAtom pl0 := by
-      conv => lhs; rw [Carbon.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl0)]
-      exact Carbon.sepConj_mono hSub7S (Entails.refl _)
-    refine Entails.trans (Carbon.sepConj_mono (Entails.refl _) <| Carbon.sepConj_mono (Entails.refl _) <|
-      Carbon.sepConj_mono (Entails.refl _) <| Carbon.sepConj_mono (Entails.refl _) <|
-      Carbon.sepConj_mono (Entails.refl _) <| Carbon.sepConj_mono (Entails.refl _) <|
-      Carbon.sepConj_mono (Entails.refl _) <| Carbon.sepConj_mono (Entails.refl _) hpParent) ?_
+      conv => lhs; rw [AtomSep.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl0)]
+      exact AtomSep.sepConj_mono hSub7S (Entails.refl _)
+    refine Entails.trans (AtomSep.sepConj_mono (Entails.refl _) <| AtomSep.sepConj_mono (Entails.refl _) <|
+      AtomSep.sepConj_mono (Entails.refl _) <| AtomSep.sepConj_mono (Entails.refl _) <|
+      AtomSep.sepConj_mono (Entails.refl _) <| AtomSep.sepConj_mono (Entails.refl _) <|
+      AtomSep.sepConj_mono (Entails.refl _) <| AtomSep.sepConj_mono (Entails.refl _) hpParent) ?_
     sep_perm
   refine Reaches.mono_pre hToSetup ?_
   refine step_stage7_setup_sub (pl := shiftPl pl0 (pl0.atomAddr decapsulateNeonAtom.id + 0x1504#64))
@@ -733,12 +733,12 @@ theorem step_ntt67 {onExit : ProcessOutcome → Prop}
         CodeAtomLoaded stage7SubAtom
           (shiftPl pl0 (pl0.atomAddr decapsulateNeonAtom.id + 0x1510#64)) ∗
           CodeAtomLoaded decapsulateNeonAtom pl0 := by
-      conv => lhs; rw [Carbon.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl0)]
-      exact Carbon.sepConj_mono hSub7 (Entails.refl _)
-    refine Entails.trans (Carbon.sepConj_mono (Entails.refl _) <| Carbon.sepConj_mono (Entails.refl _) <|
-      Carbon.sepConj_mono (Entails.refl _) <| Carbon.sepConj_mono (Entails.refl _) <|
-      Carbon.sepConj_mono (Entails.refl _) <| Carbon.sepConj_mono (Entails.refl _) <|
-      Carbon.sepConj_mono (Entails.refl _) hpParent) ?_
+      conv => lhs; rw [AtomSep.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl0)]
+      exact AtomSep.sepConj_mono hSub7 (Entails.refl _)
+    refine Entails.trans (AtomSep.sepConj_mono (Entails.refl _) <| AtomSep.sepConj_mono (Entails.refl _) <|
+      AtomSep.sepConj_mono (Entails.refl _) <| AtomSep.sepConj_mono (Entails.refl _) <|
+      AtomSep.sepConj_mono (Entails.refl _) <| AtomSep.sepConj_mono (Entails.refl _) <|
+      AtomSep.sepConj_mono (Entails.refl _) hpParent) ?_
     sep_perm
   have k3_0 : rb2.x9 = (x21 + BitVec.ofNat 64 (32 * 0)) + 16#64 := by simpa using k3
   refine Reaches.mono_pre hTo7 ?_

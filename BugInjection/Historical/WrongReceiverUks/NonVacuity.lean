@@ -11,26 +11,14 @@ limitations under the License.
 module
 
 public import BugInjection.Historical.WrongReceiverUks.Witness
-import BugInjection.Framework.KeygenSatisfiable
+public import BugInjection.Framework.KeygenSatisfiable
 
-/-! Non-vacuity of witness `cv2fstar26-wrong-receiver-uks-cli` (generated): proves that `keygenSetup` and `traceKg`
-satisfy `KeygenSetupWF`, `CoinsFreshKeygen`, and `RealPrimsAdmissibleKg`, so the specification
-refutation `(S)` is not vacuous. -/
+/-! Non-vacuity of witness `cv2fstar26-wrong-receiver-uks-cli` (generated). -/
 
 @[expose] public section
-
 set_option autoImplicit false
-
-namespace BugInjection.Historical.WrongReceiverUks.NonVacuity
-
-open Symbolic.BugInjection Symbolic.BugInjection.Witnesses.Cv2fstar26WrongReceiverUksCli
-
+open Symbolic.BugInjection Symbolic.BugInjection.Witnesses.Cv2fstar26WrongReceiverUksCli in
 set_option maxRecDepth 200000 in
 /-- **Non-vacuity** (kernel-checked). -/
-theorem nonvacuous :
-    DY.Libsignal.Composed.Refinement.Keygen.KeygenSetupWF keygenSetup ∧
-    DY.Libsignal.Composed.Refinement.Keygen.CoinsFreshKeygen keygenSetup traceKg ∧
-    DY.Libsignal.Composed.Refinement.Keygen.RealPrimsAdmissibleKg :=
-  keygen_witness_nonvacuous keygenSetup traceKg (by decide +kernel) (by decide +kernel)
-
-end BugInjection.Historical.WrongReceiverUks.NonVacuity
+theorem BugInjection.Historical.WrongReceiverUks.NonVacuity.nonvacuous : KeygenWitnessNonvacuous keygenSetup traceKg :=
+  KeygenCarrier.nonvacuous ⟨keygenSetup, traceKg⟩

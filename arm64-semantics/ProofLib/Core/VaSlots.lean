@@ -18,10 +18,10 @@ public import Arm64.Trusted.Syscalls.Mm.Mmap
 - **Layer / Role**: Internal soundness model (`ProofLib:Core`).
 - **Purpose**: Proves the core invariants of `vaSlotsAt` / `vmaTokenAt` via interval-gap pigeonhole
   accounting in `[2 ^ 38, 2 ^ 48)`:
-  1. **Non-OOM (`findUnmappedArea` / `sanitizeMmapAddr`)**: Holding `vaSlotsAt g k` with `0 < k`
-     guarantees an unmapped page-aligned window of size `g.maxVmaBytes`, ensuring `sanitizeMmapAddr`
-     succeeds for every page-aligned `0 < size ≤ g.maxVmaBytes` (and for `≤ 3 * 2 ^ 31` at `.gib2`
-     when `87380 ≤ k`), regardless of adversarial oracle hints.
+  1. **Non-OOM (`ValidMmapAddr`)**: Holding `vaSlotsAt g k` with `0 < k` guarantees a valid
+     unmapped page-aligned window `∃ base, ValidMmapAddr m base size` for every page-aligned
+     `0 < size ≤ g.maxVmaBytes` (and for `≤ 3 * 2 ^ 31` at `.gib2` when `87380 ≤ k`, or up to
+     `g.maxLargeVmaBytes` when `g.largeMmapReserve size ≤ k`).
   2. **Bounded Slot Consumption & Redeemable VMA Tokens**: Standard anonymous `mmap` (`≤ g.maxVmaBytes`)
      consumes `2` VA slots (minting a redeemable `vmaTokenAt g base size`), `munmap` redeems
      `vmaTokenAt` for `2` VA slots, and `mremap` atomically replaces `vmaTokenAt` in-place.
@@ -34,7 +34,7 @@ public import Arm64.Trusted.Syscalls.Mm.Mmap
 
 set_option autoImplicit false
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 
@@ -103,7 +103,7 @@ theorem vaSlotsRel_freeVaSlots (m : Memory) :
     VaSlotsRel m { gib64 := { val := freeVaSlots m } } :=
   vaSlotsRel_freeVaSlots_at .gib64 m
 
-/-! ## 2. Interval-Gap Pigeonhole & `sanitizeMmapAddr` Non-OOM -/
+/-! ## 2. Interval-Gap Pigeonhole & `ValidMmapAddr` Non-OOM -/
 
 private def insertObs (e : Nat × Nat) : List (Nat × Nat) → List (Nat × Nat)
   | [] => [e]
@@ -253,153 +253,60 @@ private theorem allPerm_unmapped_shift (m : Memory) (base : BitVec 64) (curOff r
     rw [h1]
     exact h (k + 1) (Nat.succ_lt_succ hk)
 
-private theorem findMappedByte_none_iff_unmapped (m : Memory) (base : BitVec 64) (curOff rem : Nat)
-    (hnone : findMappedByte m base curOff rem = none) :
-    ∀ k < rem, (m.perm (base + BitVec.ofNat 64 (curOff + k))).mapped = false := by
-  induction rem generalizing curOff with
-  | zero => intro _ hk; omega
-  | succ r ih =>
-    simp only [findMappedByte] at hnone
-    by_cases hm : (m.perm (base + BitVec.ofNat 64 curOff)).mapped = true
-    · simp [hm] at hnone
-    · simp only [Bool.not_eq_true] at hm
-      simp only [hm, Bool.false_eq_true, ↓reduceIte] at hnone
-      intro k hk
-      cases k with
-      | zero => simpa using hm
-      | succ k' =>
-        have h1 : curOff + (k' + 1) = (curOff + 1) + k' := by omega
-        rw [h1]
-        exact ih (curOff + 1) hnone k' (by omega)
-
-private theorem findMappedByte_some_props (m : Memory) (base : BitVec 64) (curOff rem off : Nat)
-    (hsome : findMappedByte m base curOff rem = some off) :
-    curOff ≤ off ∧ off < curOff + rem ∧ (m.perm (base + BitVec.ofNat 64 off)).mapped = true := by
-  induction rem generalizing curOff with
-  | zero => cases hsome
-  | succ r ih =>
-    simp only [findMappedByte] at hsome
-    by_cases hm : (m.perm (base + BitVec.ofNat 64 curOff)).mapped = true
-    · simp only [hm, ↓reduceIte] at hsome
-      injection hsome with heq
-      subst heq
-      exact ⟨Nat.le_refl _, by omega, hm⟩
-    · simp only [hm, Bool.false_eq_true, ↓reduceIte] at hsome
-      obtain ⟨h1, h2, h3⟩ := ih (curOff + 1) hsome
-      exact ⟨by omega, by omega, h3⟩
-
-private theorem findUnmappedAreaLoop_of_page_window {m : Memory} {w size fuel addr : Nat}
-    (hw_mod : w % 4096 = 0)
-    (hw_lim : w + size ≤ USER_VA_LIMIT)
-    (hw_unmap : ∀ off < size, m.perm (BitVec.ofNat 64 (w + off)) = none)
-    (hmin : MMAP_MIN_ADDR ≤ addr)
-    (halign : addr % PAGE_SIZE = 0)
-    (hle_w : addr ≤ w)
-    (hfuel : (w - addr) / PAGE_SIZE < fuel) :
-    ∃ base : BitVec 64,
-      findUnmappedAreaLoop m size fuel addr = some base ∧
-      MMAP_MIN_ADDR ≤ base.toNat ∧
-      base.toNat % PAGE_SIZE = 0 ∧
-      base.toNat + size ≤ USER_VA_LIMIT ∧
-      m.canMap base size = true := by
-  induction fuel generalizing addr with
-  | zero => exact False.elim (Nat.not_lt_zero _ hfuel)
-  | succ f ih =>
-    have hlim_def : USER_VA_LIMIT = 2 ^ 48 := rfl
-    have hpg_def : PAGE_SIZE = 4096 := rfl
-    have hmin_def : MMAP_MIN_ADDR = 65536 := rfl
-    have hfit : addr + size ≤ USER_VA_LIMIT := by omega
-    have haddr_lt64 : addr < 2 ^ 64 := by omega
-    simp only [findUnmappedAreaLoop, decide_eq_true hfit, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    let base := BitVec.ofNat 64 addr
-    have hbase_nat : base.toNat = addr := by
-      dsimp only [base]
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt haddr_lt64]
-    cases hfm : findMappedByte m base 0 size with
-    | none =>
-      refine ⟨base, rfl, by omega, ?_, by omega, ?_⟩
-      · rw [hbase_nat]; exact halign
-      · unfold Mem.canMap
-        have hun := findMappedByte_none_iff_unmapped m base 0 size hfm
-        have h0 : base + BitVec.ofNat 64 0 = base := by simp
-        rw [← h0]
-        exact allPerm_unmapped_shift m base 0 size hun
-    | some off =>
-      dsimp only
-      obtain ⟨_, hoff_lt, hmapped⟩ := findMappedByte_some_props m base 0 size off hfm
-      rw [Nat.zero_add] at hoff_lt
-      have hao_lt_w : addr + off < w := by
-        apply Classical.byContradiction
-        intro hge
-        have hoff_w : (addr + off) - w < size := by omega
-        have hbv_eq : base + BitVec.ofNat 64 off = BitVec.ofNat 64 (w + ((addr + off) - w)) := by
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_add, hbase_nat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-            Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          omega
-        have hperm_none := hw_unmap ((addr + off) - w) hoff_w
-        rw [hbv_eq, hperm_none] at hmapped
-        cases hmapped
-      let nextPage := ((addr + off) / PAGE_SIZE + 1) * PAGE_SIZE
-      have halign4 : addr % 4096 = 0 := by rw [← hpg_def]; exact halign
-      have hfuel4 : (w - addr) / 4096 < f + 1 := by rw [← hpg_def]; exact hfuel
-      have hnext_def : nextPage = ((addr + off) / 4096 + 1) * 4096 := rfl
-      have hnext_le_w : nextPage ≤ w := by omega
-      have hnext_align : nextPage % PAGE_SIZE = 0 := Nat.mul_mod_left _ _
-      have hnext_fuel : (w - nextPage) / PAGE_SIZE < f := by rw [hpg_def]; omega
-      exact ih (by omega) hnext_align hnext_le_w hnext_fuel
-
-private theorem sanitizeMmapAddr_some_of_page_window {m : Memory} {w size : Nat} (cand : BitVec 64)
+private theorem validMmapAddr_of_page_window {m : Memory} {w size : Nat}
     (hw_min : MMAP_MIN_ADDR ≤ w)
     (hw_mod : w % 4096 = 0)
     (hw_lim : w + size ≤ USER_VA_LIMIT)
     (hw_unmap : ∀ off < size, m.perm (BitVec.ofNat 64 (w + off)) = none)
     (hpos : 0 < size)
     (halign : size % PAGE_SIZE = 0) :
-    ∃ base : BitVec 64,
-      sanitizeMmapAddr m cand size = some base ∧
-      MMAP_MIN_ADDR ≤ base.toNat ∧
-      base.toNat % PAGE_SIZE = 0 ∧
-      base.toNat + size ≤ USER_VA_LIMIT ∧
-      m.canMap base size = true := by
-  have hsz0 : (size == 0) = false := Bool.eq_false_iff.mpr fun h => by
-    have := eq_of_beq h; omega
-  have hszp : (size % PAGE_SIZE != 0) = false := by simp [halign]
-  unfold sanitizeMmapAddr
-  rw [hsz0, hszp, Bool.false_or]
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  by_cases hcand : (decide (MMAP_MIN_ADDR ≤ cand.toNat) && (cand.toNat % PAGE_SIZE == 0) &&
-      decide (cand.toNat + size ≤ USER_VA_LIMIT) && m.canMap cand size) = true
-  · simp only [hcand, ↓reduceIte]
-    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcand
-    exact ⟨cand, rfl, hcand.1.1.1, hcand.1.1.2, hcand.1.2, hcand.2⟩
-  · simp only [hcand, Bool.false_eq_true, ↓reduceIte]
-    unfold findUnmappedArea
-    rw [hsz0, hszp, Bool.false_or]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    have hlim_def : USER_VA_LIMIT = 2 ^ 48 := rfl
-    have hpg_def : PAGE_SIZE = 4096 := rfl
-    have hmin_def : MMAP_MIN_ADDR = 65536 := rfl
-    refine findUnmappedAreaLoop_of_page_window hw_mod hw_lim hw_unmap (Nat.le_refl _) ?_ hw_min ?_
-    · rw [hpg_def, hmin_def]
-    · rw [hpg_def, hmin_def, hlim_def]; omega
+    ∃ base : BitVec 64, ValidMmapAddr m base size := by
+  have hlim_def : USER_VA_LIMIT = 2 ^ 48 := rfl
+  have hw_lt64 : w < 2 ^ 64 := by omega
+  let base := BitVec.ofNat 64 w
+  have hbase_nat : base.toNat = w := by
+    dsimp only [base]
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt64]
+  refine ⟨base, hpos, halign, by omega, by rw [hbase_nat]; exact hw_mod, by omega, ?_⟩
+  unfold Mem.canMap
+  have h0 : base + BitVec.ofNat 64 0 = base := by simp
+  rw [← h0]
+  apply allPerm_unmapped_shift m base 0 size
+  intro k hk
+  rw [Nat.zero_add]
+  have hbv : base + BitVec.ofNat 64 k = BitVec.ofNat 64 (w + k) := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_add, hbase_nat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+      Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  rw [hbv, hw_unmap k hk]
+  rfl
 
 private theorem obs_budget_step_normal (g : VaGranularity) (sz : Nat)
-    (he : sz ≤ g.maxVmaBytes ∨ (g = .gib2 ∧ sz ≤ 3 * g.slotBytes)) :
+    (he : sz ≤ g.maxVmaBytes ∨
+      (g = .gib2 ∧ sz ≤ 3 * g.slotBytes) ∨
+      (g = .mib64 ∧ sz ≤ VaGranularity.mib64LargeMaxVmaBytes)) :
     2 * ((g.maxVmaBytes + 4095) + sz) ≤ vaObsSlotCost g sz * (2 * g.maxVmaBytes + 4095) := by
-  unfold vaObsSlotCost
-  split
-  · next hle => omega
-  · next hgt =>
-    rcases he with hle | ⟨hg2, h3⟩
-    · exact absurd hle hgt
+  by_cases hle : sz ≤ g.maxVmaBytes
+  · rw [vaObsSlotCost_eq_two_of_le g hle]; omega
+  · rcases he with h1 | ⟨hg2, h3⟩ | ⟨hg64, h64⟩
+    · exact absurd h1 hle
     · subst hg2
+      have hcost : vaObsSlotCost .gib2 sz = 4 := by simp [vaObsSlotCost, hle]
+      rw [hcost]
       have h3' : sz ≤ 3 * 2147483648 := h3
       show 2 * ((2147483648 + 4095) + sz) ≤ 4 * (2 * 2147483648 + 4095)
       omega
+    · subst hg64
+      have hcost : vaObsSlotCost .mib64 sz = 6 := by simp [vaObsSlotCost, hle]
+      rw [hcost]
+      have h64' : sz ≤ 2 ^ 28 + 2 ^ 17 := h64
+      show 2 * ((67108864 + 4095) + sz) ≤ 6 * (2 * 67108864 + 4095)
+      omega
 
 private theorem obs_budget_bound_normal (g : VaGranularity) (obs : List (Nat × Nat))
-    (hobs : ∀ e ∈ obs, e.2 ≤ g.maxVmaBytes ∨ (g = .gib2 ∧ e.2 ≤ 3 * g.slotBytes)) :
+    (hobs : ∀ e ∈ obs, e.2 ≤ g.maxVmaBytes ∨
+      (g = .gib2 ∧ e.2 ≤ 3 * g.slotBytes) ∨
+      (g = .mib64 ∧ e.2 ≤ VaGranularity.mib64LargeMaxVmaBytes)) :
     2 * (obs.length * (g.maxVmaBytes + 4095) + (obs.map Prod.snd).sum) ≤
       (obs.map (fun e => vaObsSlotCost g e.2)).sum * (2 * g.maxVmaBytes + 4095) := by
   induction obs with
@@ -444,27 +351,49 @@ private theorem obs_budget_bound_gib2_triple (obs : List (Nat × Nat))
           (es.map (fun e => vaObsSlotCost .gib2 e.2)).sum * (4 * 2147483648 + 4095) :=
         Nat.add_le_add hstep hih
 
+private theorem obs_budget_step_mib64_large (sz : Nat)
+    (he : sz ≤ 67108864 ∨ sz ≤ 268566528) :
+    2 * ((268566528 + 4095) + sz) ≤ vaObsSlotCost .mib64 sz * 335679487 := by
+  unfold vaObsSlotCost
+  change 2 * ((268566528 + 4095) + sz) ≤
+    (if sz ≤ 67108864 then 2 else 6) * 335679487
+  split
+  · omega
+  · rcases he with h | h <;> omega
+
+private theorem obs_budget_bound_mib64_large (obs : List (Nat × Nat))
+    (hobs : ∀ e ∈ obs, e.2 ≤ 67108864 ∨ e.2 ≤ 268566528) :
+    2 * (obs.length * (268566528 + 4095) + (obs.map Prod.snd).sum) ≤
+      (obs.map (fun e => vaObsSlotCost .mib64 e.2)).sum * 335679487 := by
+  induction obs with
+  | nil => simp
+  | cons e es ih =>
+    have hstep := obs_budget_step_mib64_large e.2 (hobs e List.mem_cons_self)
+    have hih := ih (fun x hx => hobs x (List.mem_cons_of_mem _ hx))
+    simp only [List.length_cons, List.map_cons, List.sum_cons, Nat.add_mul, Nat.one_mul]
+    calc 2 * (es.length * (268566528 + 4095) + (268566528 + 4095) +
+            (e.2 + (es.map Prod.snd).sum))
+        = 2 * ((268566528 + 4095) + e.2) +
+          2 * (es.length * (268566528 + 4095) + (es.map Prod.snd).sum) := by omega
+      _ ≤ vaObsSlotCost .mib64 e.2 * 335679487 +
+          (es.map (fun e => vaObsSlotCost .mib64 e.2)).sum * 335679487 :=
+        Nat.add_le_add hstep hih
+
 private theorem gap_margin_normal (g : VaGranularity) :
     (g.initSupply - 1) * (2 * g.maxVmaBytes + 4095) +
       2 * ((g.maxVmaBytes + 4095) + 2 * g.slotBytes + g.maxVmaBytes) ≤
       2 * (2 ^ 48 - 2 ^ 38) := by
   cases g <;> (dsimp only [VaGranularity.initSupply, VaGranularity.maxVmaBytes, VaGranularity.slotBytes]; omega)
 
-/-- Holding `vaSlotsAt g k` with `0 < k` guarantees `sanitizeMmapAddr` succeeds for every
-    page-aligned `0 < size ≤ g.maxVmaBytes` and arbitrary adversarial oracle hint `cand`. -/
-theorem vaSlotsRel_sanitizeMmapAddr_some_at (g : VaGranularity) {m : Memory} {k size : Nat}
-    (cand : BitVec 64)
+/-- Holding `vaSlotsAt g k` with `0 < k` guarantees a valid unmapped placement
+    (`∃ base, ValidMmapAddr m base size`) for every page-aligned `0 < size ≤ g.maxVmaBytes`. -/
+theorem vaSlotsRel_validMmapAddr_exists_at (g : VaGranularity) {m : Memory} {k size : Nat}
     (hk : 0 < k)
     (hr : VaSlotsRel m (VaAccount.ofPool g { val := k }))
     (hpos : 0 < size)
     (hle : size ≤ g.maxVmaBytes)
     (halign : size % PAGE_SIZE = 0) :
-    ∃ base : BitVec 64,
-      sanitizeMmapAddr m cand size = some base ∧
-      MMAP_MIN_ADDR ≤ base.toNat ∧
-      base.toNat % PAGE_SIZE = 0 ∧
-      base.toNat + size ≤ USER_VA_LIMIT ∧
-      m.canMap base size = true := by
+    ∃ base : BitVec 64, ValidMmapAddr m base size := by
   obtain ⟨obstacles, stackLo, stackSize, hst, hunmap, hobs, hbud⟩ := vaSlotsRel_to_gap g hk hr
   let allObs : List (Nat × Nat) := (stackLo, stackSize) :: obstacles
   let sorted := sortObs allObs
@@ -483,7 +412,7 @@ theorem vaSlotsRel_sanitizeMmapAddr_some_at (g : VaGranularity) {m : Memory} {k 
     omega
   obtain ⟨w, hw_ge, hw_mod, hw_lim, hw_out⟩ :=
     find_gap_in_sorted (R := 2 ^ 48) hpos sorted (2 ^ 38) (pairwise_sortObs allObs) (by decide) hbud_sorted
-  refine sanitizeMmapAddr_some_of_page_window cand
+  refine validMmapAddr_of_page_window
     (by unfold MMAP_MIN_ADDR; omega) hw_mod hw_lim ?_ hpos halign
   intro off hoff
   have hlt64 : w + off < 2 ^ 64 := by omega
@@ -496,30 +425,26 @@ theorem vaSlotsRel_sanitizeMmapAddr_some_at (g : VaGranularity) {m : Memory} {k 
     rw [hnat]
     exact hw_out e ((mem_sortObs_iff _ _).mpr (List.mem_cons_of_mem _ he)) (w + off) (by omega) (by omega)
 
-/-- Holding `vaSlotsAt .gib2 k` with `87380 ≤ k` guarantees `sanitizeMmapAddr` succeeds for every
-    page-aligned `0 < size ≤ 3 * VaGranularity.gib2.slotBytes` (`6 GiB`). -/
-theorem vaSlotsRel_sanitizeMmapAddr_some_gib2_triple {m : Memory} {k size : Nat}
-    (cand : BitVec 64)
+/-- Holding `vaSlotsAt .gib2 k` with `87380 ≤ k` guarantees a valid unmapped placement
+    (`∃ base, ValidMmapAddr m base size`) for every page-aligned
+    `0 < size ≤ 3 * VaGranularity.gib2.slotBytes` (`6 GiB`). -/
+theorem vaSlotsRel_validMmapAddr_exists_gib2_triple {m : Memory} {k size : Nat}
     (hk : 87380 ≤ k)
     (hr : VaSlotsRel m (VaAccount.ofPool .gib2 { val := k }))
     (hpos : 0 < size)
     (hle : size ≤ 3 * VaGranularity.gib2.slotBytes)
     (halign : size % PAGE_SIZE = 0) :
-    ∃ base : BitVec 64,
-      sanitizeMmapAddr m cand size = some base ∧
-      MMAP_MIN_ADDR ≤ base.toNat ∧
-      base.toNat % PAGE_SIZE = 0 ∧
-      base.toNat + size ≤ USER_VA_LIMIT ∧
-      m.canMap base size = true := by
+    ∃ base : BitVec 64, ValidMmapAddr m base size := by
   obtain ⟨obstacles, stackLo, stackSize, hst, hunmap, hobs, hbud⟩ :=
     vaSlotsRel_to_gap .gib2 (by omega) hr
   have hst' : stackSize ≤ 2 * 2147483648 := hst
   have hle' : size ≤ 3 * 2147483648 := hle
   have hbud' : k + (obstacles.map (fun e => vaObsSlotCost .gib2 e.2)).sum ≤ 130800 := hbud
   have hobs' : ∀ e ∈ obstacles, e.2 ≤ 2147483648 ∨ e.2 ≤ 3 * 2147483648 := fun e he => by
-    rcases hobs e he with h1 | ⟨_, h2⟩
+    rcases hobs e he with h1 | ⟨_, h2⟩ | ⟨hbad, _⟩
     · exact Or.inl h1
     · exact Or.inr h2
+    · nomatch hbad
   let allObs : List (Nat × Nat) := (stackLo, stackSize) :: obstacles
   let sorted := sortObs allObs
   have hobs_b := obs_budget_bound_gib2_triple obstacles hobs'
@@ -538,7 +463,7 @@ theorem vaSlotsRel_sanitizeMmapAddr_some_gib2_triple {m : Memory} {k size : Nat}
     omega
   obtain ⟨w, hw_ge, hw_mod, hw_lim, hw_out⟩ :=
     find_gap_in_sorted (R := 2 ^ 48) hpos sorted (2 ^ 38) (pairwise_sortObs allObs) (by decide) hbud_sorted
-  refine sanitizeMmapAddr_some_of_page_window cand
+  refine validMmapAddr_of_page_window
     (by unfold MMAP_MIN_ADDR; clear hobs hobs' hobs_b hst hle hbud hbud' hunmap hcost_mul hlen_mul; omega)
     hw_mod hw_lim ?_ hpos halign
   intro off hoff
@@ -558,6 +483,87 @@ theorem vaSlotsRel_sanitizeMmapAddr_some_gib2_triple {m : Memory} {k size : Nat}
   · intro e he
     rw [hnat]
     exact hw_out e ((mem_sortObs_iff _ _).mpr (List.mem_cons_of_mem _ he)) (w + off) hw_lo hw_hi
+
+/-- Holding `vaSlotsAt .mib64 k` with `VaGranularity.mib64LargeVaReserve ≤ k` (`2,514,600 ≤ k`)
+    guarantees a valid unmapped placement (`∃ base, ValidMmapAddr m base size`) for every
+    page-aligned `0 < size ≤ VaGranularity.mib64LargeMaxVmaBytes` (`256 MiB + 128 KiB`). -/
+theorem vaSlotsRel_validMmapAddr_exists_mib64_large {m : Memory} {k size : Nat}
+    (hk : VaGranularity.mib64LargeVaReserve ≤ k)
+    (hr : VaSlotsRel m (VaAccount.ofPool .mib64 { val := k }))
+    (hpos : 0 < size)
+    (hle : size ≤ VaGranularity.mib64LargeMaxVmaBytes)
+    (halign : size % PAGE_SIZE = 0) :
+    ∃ base : BitVec 64, ValidMmapAddr m base size := by
+  have hk' : 2514600 ≤ k := hk
+  obtain ⟨obstacles, stackLo, stackSize, hst, hunmap, hobs, hbud⟩ :=
+    vaSlotsRel_to_gap .mib64 (by omega) hr
+  have hst' : stackSize ≤ 2 * 67108864 := hst
+  have hle' : size ≤ 268566528 := hle
+  have hbud' : k + (obstacles.map (fun e => vaObsSlotCost .mib64 e.2)).sum ≤ 4190000 := hbud
+  have hobs' : ∀ e ∈ obstacles, e.2 ≤ 67108864 ∨ e.2 ≤ 268566528 := fun e he => by
+    rcases hobs e he with h1 | ⟨hbad, _⟩ | ⟨_, h2⟩
+    · exact Or.inl h1
+    · nomatch hbad
+    · exact Or.inr h2
+  let allObs : List (Nat × Nat) := (stackLo, stackSize) :: obstacles
+  let sorted := sortObs allObs
+  have hobs_b := obs_budget_bound_mib64_large obstacles hobs'
+  have hcost_le : (obstacles.map (fun e => vaObsSlotCost .mib64 e.2)).sum ≤ 1675400 := by
+    clear hobs hobs' hobs_b hst hle hunmap; omega
+  have hcost_mul : (obstacles.map (fun e => vaObsSlotCost .mib64 e.2)).sum * 335679487 ≤
+      1675400 * 335679487 :=
+    Nat.mul_le_mul_right _ hcost_le
+  have hlen_mul : obstacles.length * (size + 4095) ≤ obstacles.length * (268566528 + 4095) :=
+    Nat.mul_le_mul_left _ (by clear hobs hobs' hobs_b hst hle hbud hbud' hunmap; omega)
+  have hbud_sorted : 2 ^ 38 + sorted.length * (size + 4095) + (sorted.map Prod.snd).sum + size ≤ 2 ^ 48 := by
+    rw [sortObs_length, sortObs_sum]
+    dsimp only [allObs]
+    simp only [List.length_cons, List.map_cons, List.sum_cons, Nat.add_mul, Nat.one_mul]
+    clear hobs hobs' hst hle hbud hbud' hunmap
+    omega
+  obtain ⟨w, hw_ge, hw_mod, hw_lim, hw_out⟩ :=
+    find_gap_in_sorted (R := 2 ^ 48) hpos sorted (2 ^ 38) (pairwise_sortObs allObs) (by decide) hbud_sorted
+  refine validMmapAddr_of_page_window
+    (by unfold MMAP_MIN_ADDR; clear hobs hobs' hobs_b hst hle hbud hbud' hunmap hcost_mul hlen_mul; omega)
+    hw_mod hw_lim ?_ hpos halign
+  intro off hoff
+  have hlt64 : w + off < 2 ^ 64 := by
+    clear hobs hobs' hobs_b hst hle hbud hbud' hunmap hcost_mul hlen_mul; omega
+  have hnat : (BitVec.ofNat 64 (w + off)).toNat = w + off := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt64]
+  have hlo_w : 2 ^ 38 ≤ w + off := by
+    clear hobs hobs' hobs_b hst hle hbud hbud' hunmap hcost_mul hlen_mul; omega
+  have hhi_w : w + off < 2 ^ 48 := by
+    clear hobs hobs' hobs_b hst hle hbud hbud' hunmap hcost_mul hlen_mul; omega
+  have hw_lo : w ≤ w + off := Nat.le_add_right w off
+  have hw_hi : w + off < w + size := Nat.add_lt_add_left hoff w
+  apply hunmap (BitVec.ofNat 64 (w + off)) (by rw [hnat]; exact hlo_w) (by rw [hnat]; exact hhi_w)
+  · rw [hnat]
+    exact hw_out (stackLo, stackSize) ((mem_sortObs_iff _ _).mpr List.mem_cons_self) (w + off) hw_lo hw_hi
+  · intro e he
+    rw [hnat]
+    exact hw_out e ((mem_sortObs_iff _ _).mpr (List.mem_cons_of_mem _ he)) (w + off) hw_lo hw_hi
+
+/-- Unified granularity-parameterized `ValidMmapAddr` existence lemma covering both standard
+    `≤ g.maxVmaBytes` requests (`0 < k`) and `.mib64` multi-slot large requests up to
+    `g.maxLargeVmaBytes` (`g.largeMmapReserve size ≤ k`). -/
+theorem vaSlotsRel_validMmapAddr_exists_large_at (g : VaGranularity) {m : Memory} {k size : Nat}
+    (hk_pos : 0 < k)
+    (hk_res : g.largeMmapReserve size ≤ k)
+    (hr : VaSlotsRel m (VaAccount.ofPool g { val := k }))
+    (hpos : 0 < size)
+    (hle : size ≤ g.maxLargeVmaBytes)
+    (halign : size % PAGE_SIZE = 0) :
+    ∃ base : BitVec 64, ValidMmapAddr m base size := by
+  by_cases hstd : size ≤ g.maxVmaBytes
+  · exact vaSlotsRel_validMmapAddr_exists_at g hk_pos hr hpos hstd halign
+  · cases g with
+    | mib64 =>
+      have hk_mib : VaGranularity.mib64LargeVaReserve ≤ k := by
+        simpa [VaGranularity.largeMmapReserve, hstd] using hk_res
+      exact vaSlotsRel_validMmapAddr_exists_mib64_large hk_mib hr hpos hle halign
+    | gib64 | gib2 | gib1 | mib512 | mib256 =>
+      exact absurd hle hstd
 
 /-! ## 3. `VaSlotsRel` Combinators & Redeemable `vmaToken` Accounting -/
 
@@ -636,7 +642,7 @@ private theorem vaPoolRelAt_preserve_after_map (g : VaGranularity) {m m' : Memor
       · exact Or.inl hsize
       · exact hobs e hmem
     · have hv_op : (VaPool.add { val := 2 } p).val = 2 + p.val := rfl
-      have hc : vaObsSlotCost g size = 2 := by simp [vaObsSlotCost, hsize]
+      have hc : vaObsSlotCost g size = 2 := vaObsSlotCost_eq_two_of_le g hsize
       simp only [List.map_cons, List.sum_cons, hc]
       omega
 
@@ -698,10 +704,10 @@ private theorem vaPoolRelAt_preserve_after_map3_gib2 {m m' : Memory}
         (hunmap a hlo hhi hs he (fun e hmem => ho e (List.mem_cons_of_mem _ hmem)))
     · intro e he
       rcases List.mem_cons.mp he with rfl | hmem
-      · exact Or.inr ⟨rfl, hsize⟩
+      · exact Or.inr (Or.inl ⟨rfl, hsize⟩)
       · exact hobs e hmem
     · have hv_op : (VaPool.add { val := 4 } p).val = 4 + p.val := rfl
-      have hcost : vaObsSlotCost .gib2 size ≤ 4 := by unfold vaObsSlotCost; split <;> omega
+      have hcost : vaObsSlotCost .gib2 size ≤ 4 := by dsimp only [vaObsSlotCost]; split <;> omega
       simp only [List.map_cons, List.sum_cons]
       omega
 
@@ -739,6 +745,81 @@ theorem vaSlotsRel_preserve_after_map3_gib2 {m m' : Memory}
     dsimp only [VaPool.add] at h0
     omega
 
+private theorem vaPoolRelAt_preserve_after_map_large_mib64 {m m' : Memory}
+    {p : VaPool} {baseNat size : Nat}
+    (hr : VaPoolRelAt .mib64 m (VaPool.add { val := 6 } p))
+    (hsize : size ≤ VaGranularity.mib64LargeMaxVmaBytes)
+    (hunmap_out : ∀ a : BitVec 64,
+      (a.toNat < baseNat ∨ baseNat + size ≤ a.toNat) → m.perm a = none → m'.perm a = none) :
+    VaPoolRelAt .mib64 m' p := by
+  rcases hr with hemp | ⟨entries, obstacles, stackLo, stackSize, hst, hcnt, hbnd, hunmap, hobs, hbud⟩
+  · have h0 := hemp.1; dsimp only [VaPool.add] at h0; omega
+  · refine Or.inr ⟨entries, (baseNat, size) :: obstacles, stackLo, stackSize, hst,
+      fun addr sz => by have hc := hcnt addr sz; change entries.count (addr, sz) = 0 + p.tokens addr sz at hc; omega,
+      hbnd, ?_, ?_, ?_⟩
+    · intro a hlo hhi hs he ho
+      have hout_b := ho (baseNat, size) List.mem_cons_self
+      exact hunmap_out a hout_b
+        (hunmap a hlo hhi hs he (fun e hmem => ho e (List.mem_cons_of_mem _ hmem)))
+    · intro e he
+      rcases List.mem_cons.mp he with rfl | hmem
+      · exact Or.inr (Or.inr ⟨rfl, hsize⟩)
+      · exact hobs e hmem
+    · have hv_op : (VaPool.add { val := 6 } p).val = 6 + p.val := rfl
+      have hcost : vaObsSlotCost .mib64 size ≤ 6 := by dsimp only [vaObsSlotCost]; split <;> omega
+      simp only [List.map_cons, List.sum_cons]
+      omega
+
+/-- Mapping `[baseNat, baseNat + size)` with `size ≤ VaGranularity.mib64LargeMaxVmaBytes`
+    (`256 MiB + 128 KiB`) preserves framed `VaSlotsRel` when consuming `fragVaSlotsAt .mib64 6`. -/
+theorem vaSlotsRel_preserve_after_map_large_mib64 {m m' : Memory}
+    {va : VaAccount} {baseNat size : Nat}
+    (hr : VaSlotsRel m ((fragVaSlotsAt .mib64 6).vaSlots • va))
+    (hsize : size ≤ VaGranularity.mib64LargeMaxVmaBytes)
+    (hunmap_out : ∀ a : BitVec 64,
+      (a.toNat < baseNat ∨ baseNat + size ≤ a.toNat) → m.perm a = none → m'.perm a = none) :
+    VaSlotsRel m' va := by
+  have hbw : va.brkWin = none :=
+    brkWin_none_of_pool_nonempty .mib64 hr (fun he => absurd he.1 (by decide))
+  have hbw_in : ((fragVaSlotsAt .mib64 6).vaSlots • va).brkWin = none :=
+    (Iris.UCMRA.unit_left_id (x := va.brkWin)).trans hbw
+  unfold VaSlotsRel at hr ⊢
+  rw [hbw_in] at hr
+  rw [hbw]
+  obtain ⟨g0, hemp, hr0⟩ := hr
+  by_cases hgg : VaGranularity.mib64 = g0
+  · subst hgg
+    refine ⟨.mib64, fun g' hne => ?_, ?_⟩
+    · have he := hemp g' hne
+      dsimp only [fragVaSlotsAt] at he
+      rw [VaAccount.pool_op] at he
+      exact (VaPool.empty_of_add he).2
+    · dsimp only [fragVaSlotsAt] at hr0
+      rw [VaAccount.pool_op, VaAccount.pool_ofPool_self] at hr0
+      exact vaPoolRelAt_preserve_after_map_large_mib64 hr0 hsize hunmap_out
+  · have he := hemp .mib64 hgg
+    dsimp only [fragVaSlotsAt] at he
+    rw [VaAccount.pool_op, VaAccount.pool_ofPool_self] at he
+    have h0 := he.1
+    dsimp only [VaPool.add] at h0
+    omega
+
+private theorem list_map_sum_erase_of_mem {α : Type} [BEq α] [LawfulBEq α] (f : α → Nat) :
+    ∀ {l : List α} {x : α}, x ∈ l → ((l.erase x).map f).sum + f x = (l.map f).sum
+  | [], _, h => nomatch h
+  | y :: ys, x, h => by
+    simp only [List.erase_cons]
+    by_cases hyx : (y == x) = true
+    · have hyeq : y = x := eq_of_beq hyx
+      subst hyeq
+      simp only [beq_self_eq_true, ↓reduceIte, List.map_cons, List.sum_cons]
+      omega
+    · simp only [hyx, Bool.false_eq_true, ↓reduceIte, List.map_cons, List.sum_cons]
+      rcases List.mem_cons.mp h with rfl | hmem
+      · exact absurd (beq_self_eq_true (a := x)) hyx
+      · have ih := list_map_sum_erase_of_mem f hmem
+        omega
+
 private theorem mem_of_count_pos {α : Type} [BEq α] [LawfulBEq α] {x : α} :
     ∀ {l : List α}, 0 < l.count x → x ∈ l
   | [], h => by rw [List.count_nil] at h; omega
@@ -768,18 +849,19 @@ private theorem mem_or_mem_erase {α : Type} [BEq α] [LawfulBEq α] (x : α) :
 private def singleTokenPool (base : BitVec 64) (size : Nat) : VaPool :=
   { tokens := fun a sz => if (size != 0) && (a == base && sz == size) then 1 else 0 }
 
-private theorem vaPoolRelAt_issue_vmaToken (g : VaGranularity) {m m' : Memory} {p : VaPool}
+private theorem vaPoolRelAt_issue_vmaToken_large (g : VaGranularity) {m m' : Memory} {p : VaPool}
     {base : BitVec 64} {size : Nat}
-    (hr : VaPoolRelAt g m (VaPool.add { val := 2 } p))
+    (hr : VaPoolRelAt g m (VaPool.add { val := vmaTokenSlotCost g size } p))
     (hpos : 0 < size)
-    (hsize : size ≤ g.maxVmaBytes)
+    (hsize : size ≤ g.maxLargeVmaBytes)
     (hnowrap : base.toNat + size ≤ 2 ^ 64)
     (hunmap_out : ∀ a : BitVec 64,
       (a.toNat < base.toNat ∨ base.toNat + size ≤ a.toNat) → m.perm a = none → m'.perm a = none) :
     VaPoolRelAt g m' (VaPool.add (singleTokenPool base size) p) := by
+  have hge2 := vmaTokenSlotCost_ge_two g size
   rcases hr with hemp | ⟨entries, obstacles, stackLo, stackSize, hst, hcnt, hbnd, hunmap, hobs, hbud⟩
   · have h0 := hemp.1; dsimp only [VaPool.add] at h0; omega
-  · have hv_op : (VaPool.add { val := 2 } p).val = 2 + p.val := rfl
+  · have hv_op : (VaPool.add { val := vmaTokenSlotCost g size } p).val = vmaTokenSlotCost g size + p.val := rfl
     have hsz_ne : (size != 0) = true := bne_iff_ne.mpr (by omega)
     have hf_tok : singleTokenPool base size =
         { tokens := fun a sz => if a == base && sz == size then 1 else 0 } := by
@@ -810,23 +892,26 @@ private theorem vaPoolRelAt_issue_vmaToken (g : VaGranularity) {m m' : Memory} {
       have hout_base := hout_ent (base, size) List.mem_cons_self
       exact hunmap_out a hout_base
         (hunmap a hlo hhi hs (fun e he => hout_ent e (List.mem_cons_of_mem _ he)) hout_obs)
-    · change (0 + p.val) + 2 * ((base, size) :: entries).length +
+    · have hcost_eq : vaObsSlotCost g size = vmaTokenSlotCost g size :=
+        vaObsSlotCost_eq_vmaTokenSlotCost g hsize
+      change (0 + p.val) + (((base, size) :: entries).map (fun e => vaObsSlotCost g e.2)).sum +
         (obstacles.map (fun e => vaObsSlotCost g e.2)).sum ≤ g.initSupply
-      simp only [List.length_cons]
+      simp only [List.map_cons, List.sum_cons, hcost_eq]
       omega
 
-theorem vaSlotsRel_issue_vmaToken_at (g : VaGranularity) {m m' : Memory} {va : VaAccount}
+theorem vaSlotsRel_issue_vmaToken_large_at (g : VaGranularity) {m m' : Memory} {va : VaAccount}
     {base : BitVec 64} {size : Nat}
-    (hr : VaSlotsRel m ((fragVaSlotsAt g 2).vaSlots • va))
+    (hr : VaSlotsRel m ((fragVaSlotsAt g (vmaTokenSlotCost g size)).vaSlots • va))
     (hpos : 0 < size)
-    (hsize : size ≤ g.maxVmaBytes)
+    (hsize : size ≤ g.maxLargeVmaBytes)
     (hnowrap : base.toNat + size ≤ 2 ^ 64)
     (hunmap_out : ∀ a : BitVec 64,
       (a.toNat < base.toNat ∨ base.toNat + size ≤ a.toNat) → m.perm a = none → m'.perm a = none) :
     VaSlotsRel m' ((fragVmaTokenAt g base size).vaSlots • va) := by
+  have hge2 := vmaTokenSlotCost_ge_two g size
   have hbw : va.brkWin = none :=
-    brkWin_none_of_pool_nonempty g hr (fun he => absurd he.1 (by decide))
-  have hbw_in : ((fragVaSlotsAt g 2).vaSlots • va).brkWin = none := by
+    brkWin_none_of_pool_nonempty g hr (fun he => by have h0 := he.1; dsimp only at h0; omega)
+  have hbw_in : ((fragVaSlotsAt g (vmaTokenSlotCost g size)).vaSlots • va).brkWin = none := by
     cases g <;> exact (Iris.UCMRA.unit_left_id (x := va.brkWin)).trans hbw
   have hbw_out : ((fragVmaTokenAt g base size).vaSlots • va).brkWin = none := by
     cases g <;> exact (Iris.UCMRA.unit_left_id (x := va.brkWin)).trans hbw
@@ -847,13 +932,28 @@ theorem vaSlotsRel_issue_vmaToken_at (g : VaGranularity) {m m' : Memory} {va : V
       rw [VaAccount.pool_op, VaAccount.pool_ofPool_self] at hr0
       dsimp only [fragVmaTokenAt]
       rw [VaAccount.pool_op, VaAccount.pool_ofPool_self]
-      exact vaPoolRelAt_issue_vmaToken g hr0 hpos hsize hnowrap hunmap_out
+      exact vaPoolRelAt_issue_vmaToken_large g hr0 hpos hsize hnowrap hunmap_out
   · have he := hemp g hgg
     dsimp only [fragVaSlotsAt] at he
     rw [VaAccount.pool_op, VaAccount.pool_ofPool_self] at he
     have h0 := he.1
     dsimp only [VaPool.add] at h0
     omega
+
+theorem vaSlotsRel_issue_vmaToken_at (g : VaGranularity) {m m' : Memory} {va : VaAccount}
+    {base : BitVec 64} {size : Nat}
+    (hr : VaSlotsRel m ((fragVaSlotsAt g 2).vaSlots • va))
+    (hpos : 0 < size)
+    (hsize : size ≤ g.maxVmaBytes)
+    (hnowrap : base.toNat + size ≤ 2 ^ 64)
+    (hunmap_out : ∀ a : BitVec 64,
+      (a.toNat < base.toNat ∨ base.toNat + size ≤ a.toNat) → m.perm a = none → m'.perm a = none) :
+    VaSlotsRel m' ((fragVmaTokenAt g base size).vaSlots • va) := by
+  have hcost : vmaTokenSlotCost g size = 2 := by
+    rw [← vaObsSlotCost_eq_vmaTokenSlotCost g (Nat.le_trans hsize g.maxVmaBytes_le_maxLargeVmaBytes)]
+    exact vaObsSlotCost_eq_two_of_le g hsize
+  exact vaSlotsRel_issue_vmaToken_large_at g (hcost.symm ▸ hr) hpos
+    (Nat.le_trans hsize g.maxVmaBytes_le_maxLargeVmaBytes) hnowrap hunmap_out
 
 theorem vaSlotsRel_issue_vmaToken {m m' : Memory} {va : VaAccount}
     {base : BitVec 64} {size : Nat}
@@ -866,13 +966,13 @@ theorem vaSlotsRel_issue_vmaToken {m m' : Memory} {va : VaAccount}
     VaSlotsRel m' ((fragVmaToken base size).vaSlots • va) :=
   vaSlotsRel_issue_vmaToken_at .gib64 hr hpos hsize hnowrap hunmap_out
 
-private theorem vaPoolRelAt_redeem_vmaToken (g : VaGranularity) {m m' : Memory} {p : VaPool}
+private theorem vaPoolRelAt_redeem_vmaToken_exact (g : VaGranularity) {m m' : Memory} {p : VaPool}
     {addr : BitVec 64} {size : Nat}
     (hr : VaPoolRelAt g m (VaPool.add (singleTokenPool addr size) p))
     (hpos : 0 < size)
     (hunmap_in : ∀ a : BitVec 64, (a - addr).toNat < size → m'.perm a = none)
     (hunmap_mono : ∀ a : BitVec 64, m.perm a = none → m'.perm a = none) :
-    VaPoolRelAt g m' (VaPool.add { val := 2 } p) := by
+    VaPoolRelAt g m' (VaPool.add { val := vmaTokenSlotCost g size } p) := by
   have hsz_ne : (size != 0) = true := bne_iff_ne.mpr (by omega)
   have hf_tok : singleTokenPool addr size =
       { tokens := fun a sz => if a == addr && sz == size then 1 else 0 } := by
@@ -890,13 +990,14 @@ private theorem vaPoolRelAt_redeem_vmaToken (g : VaGranularity) {m m' : Memory} 
       simp only [beq_self_eq_true, Bool.and_self, ↓reduceIte] at hc
       exact hc
     have hmem : (addr, size) ∈ entries := mem_of_count_pos (by omega)
+    have hsz_le : size ≤ g.maxLargeVmaBytes := (hbnd (addr, size) hmem).1
     have hnowrap : addr.toNat + size ≤ 2 ^ 64 := (hbnd (addr, size) hmem).2
     let entries' := entries.erase (addr, size)
-    have helen : entries'.length = entries.length - 1 := List.length_erase_of_mem hmem
-    have hepos : 1 ≤ entries.length := by
-      cases entries with
-      | nil => cases hmem
-      | cons _ _ => simp
+    have hsum_er : (entries'.map (fun e => vaObsSlotCost g e.2)).sum + vaObsSlotCost g size =
+        (entries.map (fun e => vaObsSlotCost g e.2)).sum :=
+      list_map_sum_erase_of_mem (fun e => vaObsSlotCost g e.2) hmem
+    have hcost_eq : vaObsSlotCost g size = vmaTokenSlotCost g size :=
+      vaObsSlotCost_eq_vmaTokenSlotCost g hsz_le
     refine Or.inr ⟨entries', obstacles, stackLo, stackSize, hst, fun a sz => ?_,
       fun e he => hbnd e (List.mem_of_mem_erase he), ?_, hobs, ?_⟩
     · by_cases heq : (a, sz) = (addr, size)
@@ -932,19 +1033,20 @@ private theorem vaPoolRelAt_redeem_vmaToken (g : VaGranularity) {m m' : Memory} 
         rcases mem_or_mem_erase (addr, size) he with rfl | her
         · dsimp only; omega
         · exact hout_ent e her
-    · change (0 + p.val) + 2 * entries.length +
+    · change (0 + p.val) + (entries.map (fun e => vaObsSlotCost g e.2)).sum +
         (obstacles.map (fun e => vaObsSlotCost g e.2)).sum ≤ g.initSupply at hbud
-      change (2 + p.val) + 2 * entries'.length +
+      change (vmaTokenSlotCost g size + p.val) +
+        (entries'.map (fun e => vaObsSlotCost g e.2)).sum +
         (obstacles.map (fun e => vaObsSlotCost g e.2)).sum ≤ g.initSupply
       omega
 
-theorem vaSlotsRel_redeem_vmaToken_at (g : VaGranularity) {m m' : Memory} {va : VaAccount}
+theorem vaSlotsRel_redeem_vmaToken_exact_at (g : VaGranularity) {m m' : Memory} {va : VaAccount}
     {addr : BitVec 64} {size : Nat}
     (hr : VaSlotsRel m ((fragVmaTokenAt g addr size).vaSlots • va))
     (hpos : 0 < size)
     (hunmap_in : ∀ a : BitVec 64, (a - addr).toNat < size → m'.perm a = none)
     (hunmap_mono : ∀ a : BitVec 64, m.perm a = none → m'.perm a = none) :
-    VaSlotsRel m' ((fragVaSlotsAt g 2).vaSlots • va) := by
+    VaSlotsRel m' ((fragVaSlotsAt g (vmaTokenSlotCost g size)).vaSlots • va) := by
   have hsz_ne : (size != 0) = true := bne_iff_ne.mpr (by omega)
   have hbw : va.brkWin = none :=
     brkWin_none_of_pool_nonempty g hr (fun he => by
@@ -953,7 +1055,7 @@ theorem vaSlotsRel_redeem_vmaToken_at (g : VaGranularity) {m m' : Memory} {va : 
       omega)
   have hbw_in : ((fragVmaTokenAt g addr size).vaSlots • va).brkWin = none := by
     cases g <;> exact (Iris.UCMRA.unit_left_id (x := va.brkWin)).trans hbw
-  have hbw_out : ((fragVaSlotsAt g 2).vaSlots • va).brkWin = none := by
+  have hbw_out : ((fragVaSlotsAt g (vmaTokenSlotCost g size)).vaSlots • va).brkWin = none := by
     cases g <;> exact (Iris.UCMRA.unit_left_id (x := va.brkWin)).trans hbw
   unfold VaSlotsRel at hr ⊢
   rw [hbw_in] at hr
@@ -972,7 +1074,7 @@ theorem vaSlotsRel_redeem_vmaToken_at (g : VaGranularity) {m m' : Memory} {va : 
       rw [VaAccount.pool_op, VaAccount.pool_ofPool_self] at hr0
       dsimp only [fragVaSlotsAt]
       rw [VaAccount.pool_op, VaAccount.pool_ofPool_self]
-      exact vaPoolRelAt_redeem_vmaToken g hr0 hpos hunmap_in hunmap_mono
+      exact vaPoolRelAt_redeem_vmaToken_exact g hr0 hpos hunmap_in hunmap_mono
   · have he := hemp g hgg
     dsimp only [fragVmaTokenAt] at he
     rw [VaAccount.pool_op, VaAccount.pool_ofPool_self] at he
@@ -980,6 +1082,27 @@ theorem vaSlotsRel_redeem_vmaToken_at (g : VaGranularity) {m m' : Memory} {va : 
     dsimp only [VaPool.add] at h0
     simp only [hsz_ne, beq_self_eq_true, Bool.and_self, ↓reduceIte] at h0
     omega
+
+theorem vaSlotsRel_redeem_vmaToken_at (g : VaGranularity) {m m' : Memory} {va : VaAccount}
+    {addr : BitVec 64} {size : Nat}
+    (hr : VaSlotsRel m ((fragVmaTokenAt g addr size).vaSlots • va))
+    (hpos : 0 < size)
+    (hunmap_in : ∀ a : BitVec 64, (a - addr).toNat < size → m'.perm a = none)
+    (hunmap_mono : ∀ a : BitVec 64, m.perm a = none → m'.perm a = none) :
+    VaSlotsRel m' ((fragVaSlotsAt g 2).vaSlots • va) := by
+  have hex := vaSlotsRel_redeem_vmaToken_exact_at g hr hpos hunmap_in hunmap_mono
+  have hge2 := vmaTokenSlotCost_ge_two g size
+  have hsplit : (fragVaSlotsAt g (vmaTokenSlotCost g size)).vaSlots =
+      (fragVaSlotsAt g 2).vaSlots • (fragVaSlotsAt g (vmaTokenSlotCost g size - 2)).vaSlots := by
+    have heq : vmaTokenSlotCost g size = 2 + (vmaTokenSlotCost g size - 2) := by omega
+    conv => lhs; rw [heq]
+    exact congrArg MachineFragFor.vaSlots (fragVaSlotsAt_add g 2 (vmaTokenSlotCost g size - 2))
+  rw [hsplit] at hex
+  have hreassoc : ((fragVaSlotsAt g 2).vaSlots • (fragVaSlotsAt g (vmaTokenSlotCost g size - 2)).vaSlots) • va =
+      ((fragVaSlotsAt g 2).vaSlots • va) • (fragVaSlotsAt g (vmaTokenSlotCost g size - 2)).vaSlots := by
+    rw [← Iris.CMRA.assoc, Iris.CMRA.comm (x := (fragVaSlotsAt g (vmaTokenSlotCost g size - 2)).vaSlots), Iris.CMRA.assoc]
+  rw [hreassoc] at hex
+  exact vaSlotsRel_mono_left hex
 
 theorem vaSlotsRel_redeem_vmaToken {m m' : Memory} {va : VaAccount}
     {addr : BitVec 64} {size : Nat}
@@ -990,20 +1113,21 @@ theorem vaSlotsRel_redeem_vmaToken {m m' : Memory} {va : VaAccount}
     VaSlotsRel m' ((fragVaSlots 2).vaSlots • va) :=
   vaSlotsRel_redeem_vmaToken_at .gib64 hr hpos hunmap_in hunmap_mono
 
-private theorem vaPoolRelAt_remap_vmaToken (g : VaGranularity) {m m' : Memory} {p : VaPool}
-    {oldAddr newBase : BitVec 64} {oldSize newSize : Nat}
-    (hr : VaPoolRelAt g m (VaPool.add (singleTokenPool oldAddr oldSize) (VaPool.add { val := 2 } p)))
+private theorem vaPoolRelAt_remap_vmaToken_large (g : VaGranularity) {m m' : Memory} {p : VaPool}
+    {oldAddr newBase : BitVec 64} {oldSize newSize kIn kOut : Nat}
+    (hr : VaPoolRelAt g m (VaPool.add (singleTokenPool oldAddr oldSize) (VaPool.add { val := kIn } p)))
     (hold_pos : 0 < oldSize)
     (hnew_pos : 0 < newSize)
-    (hnew_le : newSize ≤ g.maxVmaBytes)
+    (hnew_le : newSize ≤ g.maxLargeVmaBytes)
     (hnew_nowrap : newBase.toNat + newSize ≤ 2 ^ 64)
+    (hk_bal : kOut + vmaTokenSlotCost g newSize ≤ kIn + vmaTokenSlotCost g oldSize)
     (hunmap_old : ∀ a : BitVec 64,
       (a.toNat < newBase.toNat ∨ newBase.toNat + newSize ≤ a.toNat) →
       (a - oldAddr).toNat < oldSize → m'.perm a = none)
     (hunmap_out : ∀ a : BitVec 64,
       (a.toNat < newBase.toNat ∨ newBase.toNat + newSize ≤ a.toNat) →
       ¬ (a - oldAddr).toNat < oldSize → m.perm a = none → m'.perm a = none) :
-    VaPoolRelAt g m' (VaPool.add (singleTokenPool newBase newSize) (VaPool.add { val := 2 } p)) := by
+    VaPoolRelAt g m' (VaPool.add (singleTokenPool newBase newSize) (VaPool.add { val := kOut } p)) := by
   have hold_ne : (oldSize != 0) = true := bne_iff_ne.mpr (by omega)
   have hnew_ne : (newSize != 0) = true := bne_iff_ne.mpr (by omega)
   have hf_old : singleTokenPool oldAddr oldSize =
@@ -1015,7 +1139,10 @@ private theorem vaPoolRelAt_remap_vmaToken (g : VaGranularity) {m m' : Memory} {
   rw [hf_old] at hr
   rw [hf_new]
   rcases hr with hemp | ⟨entries, obstacles, stackLo, stackSize, hst, hcnt, hbnd, hunmap, hobs, hbud⟩
-  · have h0 := hemp.1; dsimp only [VaPool.add] at h0; omega
+  · have h0 := hemp.2 oldAddr oldSize
+    dsimp only [VaPool.add] at h0
+    simp only [beq_self_eq_true, Bool.and_self, ↓reduceIte] at h0
+    omega
   · have hcnt_self : entries.count (oldAddr, oldSize) = 1 + (0 + p.tokens oldAddr oldSize) := by
       have hc := hcnt oldAddr oldSize
       change entries.count (oldAddr, oldSize) =
@@ -1024,13 +1151,16 @@ private theorem vaPoolRelAt_remap_vmaToken (g : VaGranularity) {m m' : Memory} {
       simp only [beq_self_eq_true, Bool.and_self, ↓reduceIte] at hc
       exact hc
     have hmem : (oldAddr, oldSize) ∈ entries := mem_of_count_pos (by omega)
+    have hold_sz_le : oldSize ≤ g.maxLargeVmaBytes := (hbnd (oldAddr, oldSize) hmem).1
     have hold_nowrap : oldAddr.toNat + oldSize ≤ 2 ^ 64 := (hbnd (oldAddr, oldSize) hmem).2
     let mid := entries.erase (oldAddr, oldSize)
-    have hmid_len : mid.length = entries.length - 1 := List.length_erase_of_mem hmem
-    have hepos : 1 ≤ entries.length := by
-      cases entries with
-      | nil => cases hmem
-      | cons _ _ => simp
+    have hsum_er : (mid.map (fun e => vaObsSlotCost g e.2)).sum + vaObsSlotCost g oldSize =
+        (entries.map (fun e => vaObsSlotCost g e.2)).sum :=
+      list_map_sum_erase_of_mem (fun e => vaObsSlotCost g e.2) hmem
+    have hold_cost_eq : vaObsSlotCost g oldSize = vmaTokenSlotCost g oldSize :=
+      vaObsSlotCost_eq_vmaTokenSlotCost g hold_sz_le
+    have hnew_cost_eq : vaObsSlotCost g newSize = vmaTokenSlotCost g newSize :=
+      vaObsSlotCost_eq_vmaTokenSlotCost g hnew_le
     have hmid_cnt : ∀ a sz, mid.count (a, sz) = p.tokens a sz := by
       intro a sz
       by_cases heq : (a, sz) = (oldAddr, oldSize)
@@ -1098,39 +1228,47 @@ private theorem vaPoolRelAt_remap_vmaToken (g : VaGranularity) {m m' : Memory} {
         rcases mem_or_mem_erase (oldAddr, oldSize) he with rfl | her
         · dsimp only; omega
         · exact hout_ent e (List.mem_cons_of_mem _ her)
-    · change (0 + (2 + p.val)) + 2 * entries.length +
+    · change (0 + (kIn + p.val)) + (entries.map (fun e => vaObsSlotCost g e.2)).sum +
         (obstacles.map (fun e => vaObsSlotCost g e.2)).sum ≤ g.initSupply at hbud
-      change (0 + (2 + p.val)) + 2 * ((newBase, newSize) :: mid).length +
+      change (0 + (kOut + p.val)) +
+        (((newBase, newSize) :: mid).map (fun e => vaObsSlotCost g e.2)).sum +
         (obstacles.map (fun e => vaObsSlotCost g e.2)).sum ≤ g.initSupply
-      simp only [List.length_cons]
+      simp only [List.map_cons, List.sum_cons]
       omega
 
-theorem vaSlotsRel_remap_vmaToken_at (g : VaGranularity) {m m' : Memory} {va : VaAccount}
-    {oldAddr newBase : BitVec 64} {oldSize newSize : Nat}
-    (hr : VaSlotsRel m ((fragVmaTokenAt g oldAddr oldSize).vaSlots • ((fragVaSlotsAt g 2).vaSlots • va)))
+theorem vaSlotsRel_remap_vmaToken_large_at (g : VaGranularity) {m m' : Memory} {va : VaAccount}
+    {oldAddr newBase : BitVec 64} {oldSize newSize kIn kOut : Nat}
+    (hr : VaSlotsRel m ((fragVmaTokenAt g oldAddr oldSize).vaSlots • ((fragVaSlotsAt g kIn).vaSlots • va)))
     (hold_pos : 0 < oldSize)
     (hnew_pos : 0 < newSize)
-    (hnew_le : newSize ≤ g.maxVmaBytes)
+    (hnew_le : newSize ≤ g.maxLargeVmaBytes)
     (hnew_nowrap : newBase.toNat + newSize ≤ 2 ^ 64)
+    (hk_bal : kOut + vmaTokenSlotCost g newSize ≤ kIn + vmaTokenSlotCost g oldSize)
     (hunmap_old : ∀ a : BitVec 64,
       (a.toNat < newBase.toNat ∨ newBase.toNat + newSize ≤ a.toNat) →
       (a - oldAddr).toNat < oldSize → m'.perm a = none)
     (hunmap_out : ∀ a : BitVec 64,
       (a.toNat < newBase.toNat ∨ newBase.toNat + newSize ≤ a.toNat) →
       ¬ (a - oldAddr).toNat < oldSize → m.perm a = none → m'.perm a = none) :
-    VaSlotsRel m' ((fragVmaTokenAt g newBase newSize).vaSlots • ((fragVaSlotsAt g 2).vaSlots • va)) := by
+    VaSlotsRel m' ((fragVmaTokenAt g newBase newSize).vaSlots • ((fragVaSlotsAt g kOut).vaSlots • va)) := by
   have hsz_old : (oldSize != 0) = true := bne_iff_ne.mpr (by omega)
-  have hbw_inner : ((fragVaSlotsAt g 2).vaSlots • va).brkWin = none :=
+  have hbw_inner : ((fragVaSlotsAt g kIn).vaSlots • va).brkWin = none :=
     brkWin_none_of_pool_nonempty g hr (fun he => by
       have h0 := he.2 oldAddr oldSize
       simp only [hsz_old, beq_self_eq_true, Bool.and_self, ↓reduceIte] at h0
       omega)
+  have hbw_va : va.brkWin = none := by
+    have h1 : ((fragVaSlotsAt g kIn).vaSlots • va).brkWin = va.brkWin := by
+      cases g <;> exact Iris.UCMRA.unit_left_id (x := va.brkWin)
+    exact h1.symm.trans hbw_inner
+  have hbw_out_inner : ((fragVaSlotsAt g kOut).vaSlots • va).brkWin = none := by
+    cases g <;> exact (Iris.UCMRA.unit_left_id (x := va.brkWin)).trans hbw_va
   have hbw_in : ((fragVmaTokenAt g oldAddr oldSize).vaSlots •
-      ((fragVaSlotsAt g 2).vaSlots • va)).brkWin = none := by
-    cases g <;> exact (Iris.UCMRA.unit_left_id (x := ((fragVaSlotsAt _ 2).vaSlots • va).brkWin)).trans hbw_inner
+      ((fragVaSlotsAt g kIn).vaSlots • va)).brkWin = none := by
+    cases g <;> exact (Iris.UCMRA.unit_left_id (x := ((fragVaSlotsAt _ kIn).vaSlots • va).brkWin)).trans hbw_inner
   have hbw_out : ((fragVmaTokenAt g newBase newSize).vaSlots •
-      ((fragVaSlotsAt g 2).vaSlots • va)).brkWin = none := by
-    cases g <;> exact (Iris.UCMRA.unit_left_id (x := ((fragVaSlotsAt _ 2).vaSlots • va).brkWin)).trans hbw_inner
+      ((fragVaSlotsAt g kOut).vaSlots • va)).brkWin = none := by
+    cases g <;> exact (Iris.UCMRA.unit_left_id (x := ((fragVaSlotsAt _ kOut).vaSlots • va).brkWin)).trans hbw_out_inner
   unfold VaSlotsRel at hr ⊢
   rw [hbw_in] at hr
   rw [hbw_out]
@@ -1152,15 +1290,38 @@ theorem vaSlotsRel_remap_vmaToken_at (g : VaGranularity) {m m' : Memory} {va : V
       dsimp only [fragVmaTokenAt, fragVaSlotsAt]
       rw [VaAccount.pool_op, VaAccount.pool_op,
         VaAccount.pool_ofPool_self, VaAccount.pool_ofPool_self]
-      exact vaPoolRelAt_remap_vmaToken g hr0 hold_pos hnew_pos hnew_le
-        hnew_nowrap hunmap_old hunmap_out
+      exact vaPoolRelAt_remap_vmaToken_large g hr0 hold_pos hnew_pos hnew_le
+        hnew_nowrap hk_bal hunmap_old hunmap_out
   · have he := hemp g hgg
     dsimp only [fragVmaTokenAt, fragVaSlotsAt] at he
     rw [VaAccount.pool_op, VaAccount.pool_op,
       VaAccount.pool_ofPool_self, VaAccount.pool_ofPool_self] at he
-    have h0 := he.1
+    have h0 := he.2 oldAddr oldSize
     dsimp only [VaPool.add] at h0
+    simp only [hsz_old, beq_self_eq_true, Bool.and_self, ↓reduceIte] at h0
     omega
+
+theorem vaSlotsRel_remap_vmaToken_at (g : VaGranularity) {m m' : Memory} {va : VaAccount}
+    {oldAddr newBase : BitVec 64} {oldSize newSize : Nat}
+    (hr : VaSlotsRel m ((fragVmaTokenAt g oldAddr oldSize).vaSlots • ((fragVaSlotsAt g 2).vaSlots • va)))
+    (hold_pos : 0 < oldSize)
+    (hnew_pos : 0 < newSize)
+    (hnew_le : newSize ≤ g.maxVmaBytes)
+    (hnew_nowrap : newBase.toNat + newSize ≤ 2 ^ 64)
+    (hunmap_old : ∀ a : BitVec 64,
+      (a.toNat < newBase.toNat ∨ newBase.toNat + newSize ≤ a.toNat) →
+      (a - oldAddr).toNat < oldSize → m'.perm a = none)
+    (hunmap_out : ∀ a : BitVec 64,
+      (a.toNat < newBase.toNat ∨ newBase.toNat + newSize ≤ a.toNat) →
+      ¬ (a - oldAddr).toNat < oldSize → m.perm a = none → m'.perm a = none) :
+    VaSlotsRel m' ((fragVmaTokenAt g newBase newSize).vaSlots • ((fragVaSlotsAt g 2).vaSlots • va)) := by
+  have hnew_cost : vmaTokenSlotCost g newSize = 2 := by
+    rw [← vaObsSlotCost_eq_vmaTokenSlotCost g (Nat.le_trans hnew_le g.maxVmaBytes_le_maxLargeVmaBytes)]
+    exact vaObsSlotCost_eq_two_of_le g hnew_le
+  have hold_ge2 := vmaTokenSlotCost_ge_two g oldSize
+  exact vaSlotsRel_remap_vmaToken_large_at g hr hold_pos hnew_pos
+    (Nat.le_trans hnew_le g.maxVmaBytes_le_maxLargeVmaBytes) hnew_nowrap (by omega)
+    hunmap_old hunmap_out
 
 theorem vaSlotsRel_remap_vmaToken {m m' : Memory} {va : VaAccount}
     {oldAddr newBase : BitVec 64} {oldSize newSize : Nat}
@@ -1178,4 +1339,4 @@ theorem vaSlotsRel_remap_vmaToken {m m' : Memory} {va : VaAccount}
     VaSlotsRel m' ((fragVmaToken newBase newSize).vaSlots • ((fragVaSlots 2).vaSlots • va)) :=
   vaSlotsRel_remap_vmaToken_at .gib64 hr hold_pos hnew_pos hnew36 hnew_nowrap hunmap_old hunmap_out
 
-end Carbon
+end AtomSep

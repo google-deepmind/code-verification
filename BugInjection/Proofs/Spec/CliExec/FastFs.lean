@@ -12,14 +12,15 @@ module
 public import Arm64.Trusted.Linux.State
 public import Arm64.Trusted.ISA.Memory
 public import Arm64.Trusted.Process.Loader
-public import LibsignalBinary.Specifications.SignalSession.Run
 public import BugInjection.Proofs.Spec.CliExec.RadixMemAux
 
 /-!
 # Closure-Free File-System State (`FastFs`)
 
 Backs `Arm64.FsState` with association lists (`assocLookup`, `assocSet`), constructs initial process
-file systems (`initFastFs`), and decides `fsView fs = filesOf expected` via `fastFsMatchesFilesOf`.
+file systems (`initFastFs`), and decides observable regular-file equality via `fastFsMatchesFilesOf`
+without importing `LibsignalBinary.Specifications.*` (soundness against `fsView`/`filesOf` lives in
+`PlacedExecSpec`).
 -/
 
 @[expose] public section
@@ -29,7 +30,6 @@ set_option autoImplicit false
 namespace Symbolic.BugInjection.Proofs.CliExec.FastFs
 
 open Arm64 Arm64.Process
-open CryptoVerification.SignalSession (fsView filesOf stdioPaths)
 open Symbolic.BugInjection.Proofs.CliExec.RadixMemAux (withForcedListSpine withForcedListSpine_eq)
 
 def assocLookup {α β : Type} [BEq α] (k : α) : List (α × β) → Option β
@@ -241,54 +241,32 @@ theorem initFastFs_agrees (inputs : ProcessInputs) :
     (FastFs.setFd_agrees (FastFs.setFd_agrees hfiles 0#64 fd0) 1#64 fd12) 2#64 fd12
   exact ⟨hfd2.1, rfl, hfd2.2.2⟩
 
-/-- Regular-file contents at normalized path `q` (`none` on `stdioPaths` and directories). -/
+/-- Spec-free mirror of `CryptoVerification.SignalSession.stdioPaths`, proved equal in
+`PlacedExecSpec.fastStdioPaths_eq`. -/
+def fastStdioPaths : List String := ["<stdin>", "<stdout>", "<stderr>"]
+
+/-- Regular-file contents at normalized path `q` (`none` on `fastStdioPaths` and directories). -/
 def FastFs.fileBytesAt (ffs : FastFs) (q : FsPath) : Option (List (BitVec 8)) :=
-  if (stdioPaths.map normalizePath).contains q then none
+  if (fastStdioPaths.map normalizePath).contains q then none
   else match ffs.getEntry q with
     | some (.file bs) => some bs
     | _ => none
 
-private theorem fsView_eq_fileBytesAt {ffs : FastFs} {fs : FsState} (h : ffs.Agrees fs)
-    (p : String) :
-    fsView fs p = ffs.fileBytesAt (normalizePath p) := by
-  simp only [fsView, FastFs.fileBytesAt, ← FastFs.files_eq h p, FastFs.files, List.contains_iff_mem]
-  by_cases hm : normalizePath p ∈ stdioPaths.map normalizePath
-  · simp [hm]
-  · simp only [hm, ↓reduceIte]
-    rcases ffs.getEntry (normalizePath p) with _ | ⟨_ | _⟩ <;> rfl
-
-private theorem fileBytesAt_eq_none_of_not_mem {ffs : FastFs} {q : FsPath}
+theorem fileBytesAt_eq_none_of_not_mem {ffs : FastFs} {q : FsPath}
     (h : q ∉ ffs.entries.map Prod.fst) :
     ffs.fileBytesAt q = none := by
   simp only [FastFs.fileBytesAt]
-  cases hc : (stdioPaths.map normalizePath).contains q
+  cases hc : (fastStdioPaths.map normalizePath).contains q
   · simp only [Bool.false_eq_true, ↓reduceIte, FastFs.getEntry]
     cases hq : q.isEmpty
     · simp only [Bool.false_eq_true, ↓reduceIte, assocLookup_eq_none_of_not_mem h, Option.join_none]
     · simp only [↓reduceIte]
   · simp only [↓reduceIte]
 
-/-- Decides whether `ffs` has the same observable regular files as `filesOf expected`. -/
+/-- Decides whether `ffs` has the same observable regular files as `initFastFs { files := expected }`. -/
 def fastFsMatchesFilesOf (ffs : FastFs) (expected : List (String × List (BitVec 8))) : Bool :=
   let ffsExp := initFastFs { files := expected }
   let keys := ffs.entries.map Prod.fst ++ ffsExp.entries.map Prod.fst
   keys.all fun q => ffs.fileBytesAt q == ffsExp.fileBytesAt q
-
-theorem fastFsMatchesFilesOf_sound {ffs : FastFs} {fs : FsState}
-    {expected : List (String × List (BitVec 8))}
-    (hag : ffs.Agrees fs) (hm : fastFsMatchesFilesOf ffs expected = true) :
-    fsView fs = filesOf expected := by
-  funext p
-  unfold filesOf
-  have hexp := initFastFs_agrees { files := expected }
-  rw [fsView_eq_fileBytesAt hag p, fsView_eq_fileBytesAt hexp p]
-  unfold fastFsMatchesFilesOf at hm
-  simp only [List.all_eq_true] at hm
-  by_cases hmem : normalizePath p ∈
-      ffs.entries.map Prod.fst ++ (initFastFs { files := expected }).entries.map Prod.fst
-  · exact eq_of_beq (hm (normalizePath p) hmem)
-  · simp only [List.mem_append, not_or] at hmem
-    rw [fileBytesAt_eq_none_of_not_mem hmem.1, fileBytesAt_eq_none_of_not_mem hmem.2]
-
 
 end Symbolic.BugInjection.Proofs.CliExec.FastFs

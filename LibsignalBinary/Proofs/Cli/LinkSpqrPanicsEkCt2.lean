@@ -56,9 +56,9 @@ namespace LibsignalBinary.Proofs.Cli.LinkSpqrPanicsEkCt2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac Entails MachineRegs Reaches SepPersistent SepProp StackBelow ptsTo ptsToU64 ptsToUninit regsOwn sepConj_assoc sepConj_elim_left pers_dup sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_sepConj_left bupd_intro ptsTo_append ptsTo_uninit_of_full ptsToUninit_add)
-open Carbon.Pure (leBytes128_append)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (AbiSpec AbiCallOk Dfrac Entails MachineRegs Reaches SepPersistent SepProp StackBelow ptsTo ptsToU64 ptsToUninit regsOwn sepConj_assoc sepConj_elim_left pers_dup sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_sepConj_left bupd_intro ptsTo_append ptsTo_uninit_of_full ptsToUninit_add)
+open AtomSep.Pure (leBytes128_append)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30)
@@ -357,13 +357,7 @@ theorem states_recv_panic_cases_of_bok {F : ShaCompress} {K : MlKem} {st : State
     ChunkOwn chunkPtr dqChunk chunk ∗ heap physAvail slotsAvail ∗ abortPre
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem ekSentCt1RecvCt2PanicSpec_frameX16 (F : ShaCompress) (K : MlKem) (h : Nat → Nat → SepProp) (b : BitVec 64 → Nat → SepProp) (op sp cp : BitVec 64) (dq : Dfrac) (s : CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.EkSentCt1Received spqrPolyApi (spqrAuthApi F))
-    (ep : Epoch) (ch : Chunk) (ap : SepProp) (pa sa pn sln sn : Nat) :
-    (ekSentCt1RecvCt2PanicSpec F K h b op sp cp dq s ep ch ap pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem ekSentCt1RecvCt2PanicSpec_frameX30 (F : ShaCompress) (K : MlKem) (h : Nat → Nat → SepProp) (b : BitVec 64 → Nat → SepProp) (op sp cp : BitVec 64) (dq : Dfrac) (s : CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.EkSentCt1Received spqrPolyApi (spqrAuthApi F))
-    (ep : Epoch) (ch : Chunk) (ap : SepProp) (pa sa pn sln sn : Nat) :
-    (ekSentCt1RecvCt2PanicSpec F K h b op sp cp dq s ep ch ap pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames ekSentCt1RecvCt2PanicSpec
 
 attribute [local simp] ekSentCt1RecvCt2PanicSpec_frameX16 ekSentCt1RecvCt2PanicSpec_frameX30
 
@@ -484,7 +478,7 @@ private theorem ek_ct2_panic_from_128 {F : ShaCompress} {K : MlKem} {onExit : Pr
   simp only [BitVec.add_zero, BitVec.add_assoc, BitVec.reduceAdd] at hdk_pair hct1_pair ha_split
   rw [ptsTo_128_split rb1.x21 hct2_len, ptsToUninit_split2 rb1.x0 64 64 (by decide), ptsToUninit_split2 rb1.x0 32 32 (by decide), ptsToUninit_split2 (rb1.x0 + 64#64) 32 32 (by decide), ha_split, split_off rb1.sp 0x490#64 0x4a0#64 16 32 48, split_off rb1.sp 0x4a0#64 0x4b0#64 16 16 32, split_off rb1.sp 0x4c0#64 0x4d0#64 16 8 24]
   sep_rw [Entails.of_eq hdk_pair, Entails.of_eq hct1_pair]; simp only [BitVec.add_assoc, BitVec.reduceAdd]; sym_steps 1; rw [hx23_1, hx27_1, hx29_1]; sym_steps 21; repeat rw [word128_readSlice32_0]; repeat rw [word128_readSlice32_16]
-  (try simp only [Carbon.word128OfBytesLE_append_leBytes128_zero]); (try simp only [Carbon.word128OfBytesLE_append_leBytes128_sixteen]); (try simp only [Carbon.word128OfBytesLE_leBytes128])
+  (try simp only [AtomSep.word128OfBytesLE_append_leBytes128_zero]); (try simp only [AtomSep.word128OfBytesLE_append_leBytes128_sixteen]); (try simp only [AtomSep.word128OfBytesLE_leBytes128])
   sym_branch hbr_960
   have h4c0_back : ptsTo (rb1.sp + 0x4c0#64) .full (leBytes128 (ct1Ptr ++ BitVec.ofNat 64 ct1Cap)) = (ptsToU64 (rb1.sp + 0x4c0#64) .full (BitVec.ofNat 64 ct1Cap) ∗ ptsToU64 (rb1.sp + 0x4c8#64) .full ct1Ptr) := by
     rw [leBytes128_append]; simpa only [BitVec.add_assoc, BitVec.reduceAdd] using (u64_pair_eq_ptsTo16 (rb1.sp + 0x4c0#64) (BitVec.ofNat 64 ct1Cap) ct1Ptr).symm
@@ -493,7 +487,7 @@ private theorem ek_ct2_panic_from_128 {F : ShaCompress} {K : MlKem} {onExit : Pr
   have hsp_490_bnd := add_ofNat_bound (ptr := rb1.sp) (n1 := 0x490) (n2 := 48) (by omega); sep_rw [Entails.of_eq (ptsTo_128_quad_eq rb1.x0 hct2_len), Entails.of_eq (ptsTo_128_split rb1.x21 hct2_len).symm, Entails.of_eq h4c0_back, Entails.of_eq h490_auth, hauth_rec (rb1.sp + 0x490#64) hsp_490_bnd]
   sym_steps 4; (try simp only [movw_960]); (try simp only [show BitVec.zeroExtend 64 (BitVec.truncate 32 960#64) = 960#64 from rfl]); have hsp_4e0_bnd := add_ofNat_bound (ptr := rb1.sp) (n1 := 0x4e0) (n2 := 960) (by omega); have hpure_mc_ct1 := memcpy_pure ct1Vec.toList (rb1.sp + 0x4e0#64) ct1Ptr 960#64 960 rfl hct1_len hsp_4e0_bnd (by omega); sym_call (deps.memcpy_ok .full ct1Vec.toList)
   rw [ptsTo_128_split rb1.x0 hct2_len, split_off rb1.sp 0x8a0#64 0x8c0#64 32 96 128, split_off rb1.sp 0x8c0#64 0x8e0#64 32 64 96, split_off rb1.sp 0x8e0#64 0x900#64 32 32 64]; sym_steps 9; repeat rw [word128_readSlice32_0]; repeat rw [word128_readSlice32_16]
-  (try simp only [Carbon.word128OfBytesLE_append_leBytes128_zero]); (try simp only [Carbon.word128OfBytesLE_append_leBytes128_sixteen]); (try simp only [Carbon.word128OfBytesLE_leBytes128])
+  (try simp only [AtomSep.word128OfBytesLE_append_leBytes128_zero]); (try simp only [AtomSep.word128OfBytesLE_append_leBytes128_sixteen]); (try simp only [AtomSep.word128OfBytesLE_leBytes128])
   sym_branch hbr_2400
   sym_branch hbr_dk0; (on_goal 1 => exact absurd (beq_iff_eq.mp hbr_dk0) hdk_nz)
   sym_steps 6; repeat rw [sp_frame_sub]; have hct2_8a0 := ptsTo_128_quad_eq (rb1.sp + 0x8a0#64) hct2_len; simp only [BitVec.add_assoc, BitVec.reduceAdd] at hct2_8a0
@@ -506,9 +500,9 @@ private theorem ek_ct2_panic_from_128 {F : ShaCompress} {K : MlKem} {onExit : Pr
   sep_rw [hu_4e0_960, hu_8a0_128]; sym_call deps.shim_ok; sym_steps 2; (try simp only [movw_32]); (try simp only [movw_1]); (try simp only [show BitVec.zeroExtend 64 (BitVec.truncate 32 32#64) = 32#64 from rfl]); sym_call (deps.alloc_ok pa_m sa_m); rw [← sepConj_assoc, ← sepConj_assoc, ← sepConj_assoc]
   refine reaches_intro_regs fun rb_ss0 hrb_ss0 => reaches_pure_pull (φ := rb_ss0.x0 ≠ 0#64 ∧ rb_ss0.x0.toNat % 16 = 0 ∧ rb_ss0.x0.toNat + 32 ≤ Arm64.USER_VA_LIMIT ∧ rb_ss0.x0.toNat + 32 ≤ 2 ^ 64) (by sep_cancel <;> first | exact Entails.rfl | simp_all) fun ⟨hss0_nz, _, _, hss0_bnd⟩ => ?_
   rw [hrb_ss0]; sym_branch hbr_ss0_oom; (on_goal 1 => have hnz' := hss0_nz; rw [hrb_ss0] at hnz'; exact absurd (beq_iff_eq.mp hbr_ss0_oom) hnz'); rw [split_off rb1.sp 0x8a0#64 0x8a8#64 8 16 24, split_off rb1.sp 0x4e0#64 0x4e8#64 8 40 48, split_off rb1.sp 0x4e8#64 0x4f0#64 8 32 40, split_off rb1.sp 0x4f0#64 0x4f8#64 8 24 32, split_off rb1.sp 0x4f8#64 0x500#64 8 16 24]
-  sym_steps 17; repeat rw [word128_readSlice32_0]; repeat rw [word128_readSlice32_16]; (try simp only [Carbon.word128OfBytesLE_append_leBytes128_zero]); (try simp only [Carbon.word128OfBytesLE_append_leBytes128_sixteen]); (try simp only [Carbon.word128OfBytesLE_leBytes128]); repeat rw [sp_frame_sub]; (try simp only [movw_33]); (try simp only [movw_8]); (try simp only [movw_2]); (try simp only [show BitVec.zeroExtend 64 (BitVec.truncate 32 33#64) = 33#64 from rfl]); (try simp only [show BitVec.zeroExtend 64 (BitVec.truncate 32 8#64) = 8#64 from rfl]); (try simp only [show BitVec.zeroExtend 64 (BitVec.truncate 32 2#64) = 2#64 from rfl])
+  sym_steps 17; repeat rw [word128_readSlice32_0]; repeat rw [word128_readSlice32_16]; (try simp only [AtomSep.word128OfBytesLE_append_leBytes128_zero]); (try simp only [AtomSep.word128OfBytesLE_append_leBytes128_sixteen]); (try simp only [AtomSep.word128OfBytesLE_leBytes128]); repeat rw [sp_frame_sub]; (try simp only [movw_33]); (try simp only [movw_8]); (try simp only [movw_2]); (try simp only [show BitVec.zeroExtend 64 (BitVec.truncate 32 33#64) = 33#64 from rfl]); (try simp only [show BitVec.zeroExtend 64 (BitVec.truncate 32 8#64) = 8#64 from rfl]); (try simp only [show BitVec.zeroExtend 64 (BitVec.truncate 32 2#64) = 2#64 from rfl])
   have hss0_pair : leBytes128 (word128OfBytesLE ss0 0) ++ leBytes128 (word128OfBytesLE ss0 16) = ss0 := by
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), Carbon.Pure.leBytes128_word128OfBytesLE (by omega)]; simp only [List.drop_zero, show (ss0.drop 16).take 16 = ss0.drop 16 from List.take_of_length_le (by simp [hss0_len])]
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]; simp only [List.drop_zero, show (ss0.drop 16).take 16 = ss0.drop 16 from List.take_of_length_le (by simp [hss0_len])]
     exact List.take_append_drop 16 ss0
   rw [hss0_pair]; have hu_928 : ptsTo (rb1.sp + 0x928#64) .full ss0 ⊢ |==> (ptsToUninit (rb1.sp + 0x928#64) 24 ∗ ptsToUninit (rb1.sp + 0x940#64) 8) := by
     have hu := ptsTo_uninit_of_full (rb1.sp + 0x928#64) ss0; rw [hss0_len, split_off rb1.sp 0x928#64 0x940#64 24 8 32] at hu; exact hu
@@ -525,12 +519,12 @@ private theorem ek_ct2_panic_from_128 {F : ShaCompress} {K : MlKem} {onExit : Pr
   simp only [hl_info, BitVec.add_assoc, BitVec.reduceAdd]; have h930_pair := u64_pair_eq_ptsTo16 (rb1.sp + 0x930#64) infoPtr 41#64; have h18_u64 := (u64_pair_eq_ptsTo16 (rb1.sp + 0x18#64) dkPtr (BitVec.ofNat 64 decCap)).symm
   have hu_4e0_24 := u64_triple_uninit (rb1.sp + 0x4e0#64) (pl.atomAddr sckaLabelAtom.id) 33#64 (rb1.sp + 0x8a0#64); simp only [BitVec.add_assoc, BitVec.reduceAdd] at h930_pair h18_u64 hu_4e0_24
   have hu_4e0_back : (ptsToU64 (rb1.sp + 0x4e0#64) .full (pl.atomAddr sckaLabelAtom.id) ∗ ptsToU64 (rb1.sp + 0x4e8#64) .full 33#64 ∗ ptsToU64 (rb1.sp + 0x4f0#64) .full (rb1.sp + 0x8a0#64) ∗ ptsToU64 (rb1.sp + 0x4f8#64) .full 8#64 ∗ ptsToUninit (rb1.sp + 0x500#64) 16) ⊢ |==> ptsToUninit (rb1.sp + 0x4e0#64) 48 := by
-    have hu8 : ptsToU64 (rb1.sp + 0x4f8#64) .full 8#64 ⊢ |==> ptsToUninit (rb1.sp + 0x4f8#64) 8 := by simpa [ptsToU64, Carbon.Pure.leBytes64_length] using ptsTo_uninit_of_full (rb1.sp + 0x4f8#64) (leBytes64 8#64)
+    have hu8 : ptsToU64 (rb1.sp + 0x4f8#64) .full 8#64 ⊢ |==> ptsToUninit (rb1.sp + 0x4f8#64) 8 := by simpa [ptsToU64, AtomSep.Pure.leBytes64_length] using ptsTo_uninit_of_full (rb1.sp + 0x4f8#64) (leBytes64 8#64)
     sep_rw [hu_4e0_24, hu8, Entails.of_eq (split_off rb1.sp 0x4f8#64 0x500#64 8 16 24).symm, Entails.of_eq (split_off rb1.sp 0x4e0#64 0x4f8#64 24 24 48).symm]; exact bupd_intro _
   have hu_8a0_24 : (ptsTo (rb1.sp + 0x8a0#64) .full (u64ToBeBytes rb1.x22) ∗ ptsToUninit (rb1.sp + 0x8a8#64) 16) ⊢ |==> ptsToUninit (rb1.sp + 0x8a0#64) 24 := by have hu := ptsTo_uninit_of_full (rb1.sp + 0x8a0#64) (u64ToBeBytes rb1.x22); rw [hl_u64be] at hu; sep_rw [hu, Entails.of_eq (split_off rb1.sp 0x8a0#64 0x8a8#64 8 16 24).symm]; exact bupd_intro _
   sep_rw [Entails.of_eq h930_pair, Entails.of_eq h18_u64, hu_4e0_back, hu_8a0_24]; sym_steps 1
   have hu_930 : ptsTo (rb1.sp + 0x930#64) .full (leBytes64 infoPtr ++ leBytes64 41#64) ⊢ |==> (ptsToUninit (rb1.sp + 0x930#64) 8 ∗ ptsToUninit (rb1.sp + 0x938#64) 8) := by
-    have hu := ptsTo_uninit_of_full (rb1.sp + 0x930#64) (leBytes64 infoPtr ++ leBytes64 41#64); simp only [List.length_append, Carbon.Pure.leBytes64_length] at hu; rw [split_off rb1.sp 0x930#64 0x938#64 8 8 16] at hu; exact hu
+    have hu := ptsTo_uninit_of_full (rb1.sp + 0x930#64) (leBytes64 infoPtr ++ leBytes64 41#64); simp only [List.length_append, AtomSep.Pure.leBytes64_length] at hu; rw [split_off rb1.sp 0x930#64 0x938#64 8 8 16] at hu; exact hu
   sep_rw [hu_930]; sym_call deps.shim_ok; sym_steps 2; (try simp only [movw_32]); (try simp only [movw_1]); (try simp only [show BitVec.zeroExtend 64 (BitVec.truncate 32 32#64) = 32#64 from rfl])
   let pa_c2 := pa_m - mallocPhysCost 32 - optAllocPhysCost 41; let sa_c2 := sa_m - mallocSlotsCost 32 - optAllocSlotsCost 41
   sym_call (deps.alloc_zeroed_ok pa_c2 sa_c2); rw [← sepConj_assoc, ← sepConj_assoc, ← sepConj_assoc]
@@ -557,7 +551,7 @@ private theorem ek_ct2_panic_from_128 {F : ShaCompress} {K : MlKem} {onExit : Pr
   refine reaches_exists_pull (by sep_cancel; exact Entails.rfl) fun pa_au => ?_
   rw [sepExists_sepConj_left]; apply Reaches.exists_left; intro sa_au; rw [sepConj_assoc]; apply Reaches.pure_left; rintro ⟨hpa_au, hsa_au⟩
   let auth' := authSelf.update F rb1.x22 ss; obtain ⟨hrk'_len, hmk'_len⟩ := authUpdate_lengths F authSelf rb1.x22 ss; change auth'.rootKey.length = 32 at hrk'_len; change auth'.macKey.length = 32 at hmk'_len
-  have hu_4d0 : ptsToU64 (rb1.sp + 0x4d0#64) .full 960#64 ⊢ |==> ptsToUninit (rb1.sp + 0x4d0#64) 8 := by simpa [ptsToU64, Carbon.Pure.leBytes64_length] using ptsTo_uninit_of_full (rb1.sp + 0x4d0#64) (leBytes64 960#64)
+  have hu_4d0 : ptsToU64 (rb1.sp + 0x4d0#64) .full 960#64 ⊢ |==> ptsToUninit (rb1.sp + 0x4d0#64) 8 := by simpa [ptsToU64, AtomSep.Pure.leBytes64_length] using ptsTo_uninit_of_full (rb1.sp + 0x4d0#64) (leBytes64 960#64)
   have hct1_bv_ge : (0x3c0#64 : BitVec 64) ≤ BitVec.ofNat 64 ct1Cap := by rw [BitVec.le_def]; simp only [BitVec.toNat_ofNat]; omega
   have hcf' : (compare_prefix mac ((hmacWith F auth'.macKey (Authenticator.ctLabel ++ toBEBytes 8 (BitVec.allOnes 64) ++ (ct1Vec.toList ++ ct2Vec.toList))).take 32) != 0#8) = false := by dsimp only [auth', ss, info, ss0]; rw [hx22_1]; exact hcmp_false
   sym_steps 3; by_cases hgrow : ct1Cap ≤ 1087
@@ -649,7 +643,7 @@ theorem ek_sent_ct1_recv_ct2_panic_loc_ok {F : ShaCompress} {K : MlKem} {onExit 
   sep_rw [hu_dec_mac]; sym_call deps.shim_ok; sym_steps 2; simp only [movw_128, movw_1]; sym_call (deps.alloc_ok (pa2 - mallocPhysCost 32) (sa2 - mallocSlotsCost 32)); rw [← sepConj_assoc, ← sepConj_assoc, ← sepConj_assoc]
   refine reaches_intro_regs fun rb_ct2 hrb_ct2 => reaches_pure_pull (φ := rb_ct2.x0 ≠ 0#64 ∧ rb_ct2.x0.toNat % 16 = 0 ∧ rb_ct2.x0.toNat + 128 ≤ Arm64.USER_VA_LIMIT ∧ rb_ct2.x0.toNat + 128 ≤ 2 ^ 64) (by sep_cancel <;> first | exact Entails.rfl | simp_all) fun ⟨hct2_nz, _, _, hct2_bnd⟩ => ?_
   rw [hrb_ct2]; sym_branch hbr_ct2_oom; (on_goal 1 => have hnz' := hct2_nz; rw [hrb_ct2] at hnz'; exact absurd (beq_iff_eq.mp hbr_ct2_oom) hnz')
-  have hu_sp0 : ptsTo (rb.sp - 0x9c0#64) .full (leBytes64 0#64) ⊢ |==> ptsToUninit (rb.sp - 0x9c0#64) 8 := by simpa [Carbon.Pure.leBytes64_length] using ptsTo_uninit_of_full (rb.sp - 0x9c0#64) (leBytes64 0#64)
+  have hu_sp0 : ptsTo (rb.sp - 0x9c0#64) .full (leBytes64 0#64) ⊢ |==> ptsToUninit (rb.sp - 0x9c0#64) 8 := by simpa [AtomSep.Pure.leBytes64_length] using ptsTo_uninit_of_full (rb.sp - 0x9c0#64) (leBytes64 0#64)
   sep_rw [hu_sp0]; refine reaches_pull_regs (by sep_cancel; exact Entails.rfl) fun rb1 hrb1 => ?_
   have hsp1 : rb.sp - 0x9c0#64 = rb1.sp := by rw [hrb1]
   have hx0_1 : rb1.x0 = rb_ct2.x0 := by rw [hrb1, hrb_ct2]
@@ -678,11 +672,7 @@ theorem ek_sent_ct1_recv_ct2_panic_loc_ok {F : ShaCompress} {K : MlKem} {onExit 
     MessageOwnCt1AckByte msgPtr dqMsg msg ∗ heap physAvail slotsAvail ∗ abortPre
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem statesRecvCt1AckBytePanicSpec_frameX16 (F : ShaCompress) (K : MlKem) (h : Nat → Nat → SepProp) (b : BitVec 64 → Nat → SepProp) (op sp mp : BitVec 64) (dq : Dfrac) (st : States spqrPolyApi (spqrAuthApi F)) (msg : Message spqrPolyApi) (ap : SepProp) (pa sa pn sln sn : Nat) :
-    (statesRecvCt1AckBytePanicSpec F K h b op sp mp dq st msg ap pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem statesRecvCt1AckBytePanicSpec_frameX30 (F : ShaCompress) (K : MlKem) (h : Nat → Nat → SepProp) (b : BitVec 64 → Nat → SepProp) (op sp mp : BitVec 64) (dq : Dfrac) (st : States spqrPolyApi (spqrAuthApi F)) (msg : Message spqrPolyApi) (ap : SepProp) (pa sa pn sln sn : Nat) :
-    (statesRecvCt1AckBytePanicSpec F K h b op sp mp dq st msg ap pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames statesRecvCt1AckBytePanicSpec
 
 set_option maxHeartbeats 600000 in
 /-- Location-aware `AbiCallOk` panic contract for `statesRecvAtom` under `BOk st`. -/

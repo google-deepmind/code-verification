@@ -11,14 +11,16 @@ module
 
 public import Arm64
 public import Arm64.Trusted.Process
+public import Arm64.Testing.Harness.SyscallExec
 
 /-!
 # Linux AArch64 Syscall Regression Tests
 
 Kernel-checked conformance and fail-closed `.Exception` regression tests for `execPpoll`,
-`execMmap`, `execMremap` (`MREMAP_MAYMOVE` and `flags = 0`), `execRtSigaction`/`execTkill`/`execTgkill`,
-`FdKind.localDir` VFS descriptors (`openatPure`, `MAX_LFS_FILESIZE`), `execSigaltstack`/`MAP_STACK`,
-and `execFutex` (`FUTEX_WAKE` / `FUTEX_WAKE_PRIVATE`).
+`execMmapRel`/`execMmapWith`, `execMremapRel`/`execMremapWith` (`MREMAP_MAYMOVE` and `flags = 0`),
+`execRtSigaction`/`execTkill`/`execTgkill`, `FdKind.localDir` VFS descriptors (`openatPure`,
+`MAX_LFS_FILESIZE`), `execSigaltstack`/`MAP_STACK`, and `execFutex` (`FUTEX_WAKE` /
+`FUTEX_WAKE_PRIVATE`).
 -/
 
 @[expose] public section
@@ -31,9 +33,9 @@ set_option maxRecDepth 100000
 
 /-! ## Shared Syscall and Memory Construction Helpers -/
 
-/-- Dispatch a 6-argument Linux AArch64 supervisor call through `execSyscall` (`Syscall.standard`). -/
+/-- Dispatch a 6-argument Linux AArch64 supervisor call through `execSyscallDefault`. -/
 def callSyscall6 (s : State) (nr x0 x1 x2 x3 x4 x5 : BitVec 64) : State :=
-  execSyscall
+  execSyscallDefault
     (((((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2).writeReg64
       .x3 x3).writeReg64 .x4 x4).writeReg64 .x5 x5)
 
@@ -118,28 +120,28 @@ def checkPpollValidProbes : Bool :=
 theorem ppoll_valid_probes_ok : checkPpollValidProbes = true := by
   decide +kernel
 
-/-- Isolated `Syscall.poll` non-allocator bundle probe (kept separate from `callSyscall6` so its
-    constant closure stays strictly outside `Arm64.Trusted.Syscalls.Alloc`). -/
-def checkPpollBundleProbe : Bool :=
-  let ufds := 0x20000#64
-  let tsp  := 0x20040#64
-  let mem0 := memOfRegions
-    [{ start := ufds
-       perm := .rw
-       bytes := pollfdBytes 0#32 0#16 0x7fff#16 ++
-                pollfdBytes 1#32 0#16 0x7fff#16 ++
-                pollfdBytes 2#32 0#16 0x7fff#16 },
-     { start := tsp, perm := .rw, bytes := timespecBytes 0#64 0#64 }]
-  let fsAllOpen := (({} : FsState).setFd 0#64 (some (stdioDesc .rdonly)))
-    |>.setFd 1#64 (some (stdioDesc .wronly))
-    |>.setFd 2#64 (some (stdioDesc .wronly))
-  let sBase : State := { pc := 0x1000#64, mem := mem0, os := { fs := fsAllOpen } }
-  let sBundle := Syscall.poll
-    ((((((sBase.writeReg64 .x8 SYS_PPOLL).writeReg64 .x0 ufds).writeReg64 .x1 3#64).writeReg64
-      .x2 tsp).writeReg64 .x3 0#64).writeReg64 .x4 8#64)
-  sBundle.status == .Running && sBundle.pc == 0x1004#64 && sBundle.readReg64 .x0 == 0#64
-
-theorem ppoll_bundle_probe_ok : checkPpollBundleProbe = true := by
+/-- Isolated `Syscall.poll` non-allocator relational bundle probe (kept separate from `callSyscall6`
+    so its constant closure stays strictly outside `Arm64.Trusted.Syscalls.Alloc`). -/
+theorem ppoll_bundle_probe_ok :
+    let ufds := 0x20000#64
+    let tsp  := 0x20040#64
+    let mem0 := memOfRegions
+      [{ start := ufds
+         perm := .rw
+         bytes := pollfdBytes 0#32 0#16 0x7fff#16 ++
+                  pollfdBytes 1#32 0#16 0x7fff#16 ++
+                  pollfdBytes 2#32 0#16 0x7fff#16 },
+       { start := tsp, perm := .rw, bytes := timespecBytes 0#64 0#64 }]
+    let fsAllOpen := (({} : FsState).setFd 0#64 (some (stdioDesc .rdonly)))
+      |>.setFd 1#64 (some (stdioDesc .wronly))
+      |>.setFd 2#64 (some (stdioDesc .wronly))
+    let sBase : State := { pc := 0x1000#64, mem := mem0, os := { fs := fsAllOpen } }
+    let sIn :=
+      ((((((sBase.writeReg64 .x8 SYS_PPOLL).writeReg64 .x0 ufds).writeReg64 .x1 3#64).writeReg64
+        .x2 tsp).writeReg64 .x3 0#64).writeReg64 .x4 8#64)
+    ∃ sBundle, Syscall.poll sIn sBundle ∧
+      sBundle.status = .Running ∧ sBundle.pc = 0x1004#64 ∧ sBundle.readReg64 .x0 = 0#64 := by
+  refine ⟨execPpoll _, rfl, ?_⟩
   decide +kernel
 
 /-- Negative errno and fail-closed `.Exception` checks for `ppoll`. -/
@@ -193,45 +195,48 @@ def checkPpollErrorsAndTraps : Bool :=
 theorem ppoll_errors_and_traps_ok : checkPpollErrorsAndTraps = true := by
   decide +kernel
 
-/-! ## Sanitized `mmap` (`SYS_MMAP = 222`) -/
+/-! ## Sanitized & Relational `mmap` (`SYS_MMAP = 222`) -/
 
-/-- Invoke anonymous private `PROT_READ | PROT_WRITE` `mmap(0, len, 3, 0x22, -1, 0)`. -/
-def callAnonRwMmap (s : State) (len : BitVec 64) : State :=
-  callSyscall6 s SYS_MMAP 0#64 len MMAP_PROT_RW MMAP_FLAGS_PRIVATE_ANON (-1#64) 0#64
+/-- Set up registers for anonymous private `PROT_READ | PROT_WRITE` `mmap(0, len, 3, 0x22, -1, 0)`. -/
+def prepAnonRwMmap (s : State) (len : BitVec 64) : State :=
+  (((((((s.writeReg64 .x8 SYS_MMAP).writeReg64 .x0 0#64).writeReg64 .x1 len).writeReg64 .x2
+    MMAP_PROT_RW).writeReg64 .x3 MMAP_FLAGS_PRIVATE_ANON).writeReg64 .x4 (-1#64)).writeReg64 .x5 0#64)
 
-/-- Valid `oracle.mmap` placement, `Process.defaultOracle` 256 KiB overlap fallback to `0x10000`,
-    sanitization of `0` / misaligned / `>= 2^48` candidates (and sequential advance to `0x11000`),
-    and `.OutOfMemory` on VA-space exhaustion (`len = 2^48`) or `physMemAvail` exhaustion. -/
+/-- Invoke anonymous private `PROT_READ | PROT_WRITE` `mmap(0, len, 3, 0x22, -1, 0)` with explicit
+    candidate address `cand`. -/
+def callAnonRwMmapWith (cand : BitVec 64) (s : State) (len : BitVec 64) : State :=
+  execMmapWith cand (prepAnonRwMmap s len)
+
+/-- Valid candidate placement, 256 KiB overlap fallback to `0x10000`, sanitization of `0` /
+    misaligned / `>= 2^48` candidates (and sequential advance to `0x11000`), and `.OutOfMemory` on
+    VA-space exhaustion (`len = 2^48`) or `physMemAvail` exhaustion. -/
 def checkSanitizedMmap : Bool :=
   let sDefault0 : State :=
-    { pc := 0x1000#64, os := { physMemAvail := 0x10000, oracle := Process.defaultOracle, oracleIdx := 0 } }
-  let sDirect := callAnonRwMmap sDefault0 0x1000#64
-  -- 256 KiB (`0x40000`) mapped at `0x600000000000` (`oracleIdx = 0`), then 4 KiB (`0x1000`) at
-  -- `oracleIdx = 1` (`defaultOracle.mmap 1 = 0x600000010000`, inside `[0x600000000000, +0x40000)`):
-  -- falls back to `0x10000` (`MMAP_MIN_ADDR`).
+    { pc := 0x1000#64, os := { physMemAvail := 0x10000 } }
+  let sDirect := callAnonRwMmapWith defaultMmapCandidate sDefault0 0x1000#64
+  -- 256 KiB (`0x40000`) mapped at `0x600000000000`, then 4 KiB (`0x1000`) with colliding candidate
+  -- `0x600000010000` (inside `[0x600000000000, +0x40000)`): falls back to `0x10000` (`MMAP_MIN_ADDR`).
   let s256k : State :=
     { pc := 0x1004#64
       mem := Mem.empty.mapZero 0x600000000000#64 0x40000
-      os := { physMemAvail := 0x10000, oracle := Process.defaultOracle, oracleIdx := 1 } }
-  let sColl := callAnonRwMmap s256k 0x1000#64
-  let sZero1 := callAnonRwMmap
-    { pc := 0x1000#64, os := { physMemAvail := 0x10000, oracle := { mmap := fun _ => 0#64 } } } 0x1000#64
-  let sZero2 := callAnonRwMmap sZero1 0x1000#64
-  let sMisal := callAnonRwMmap
-    { pc := 0x1000#64, os := { physMemAvail := 0x10000, oracle := { mmap := fun _ => 0x10001#64 } } } 0x1000#64
-  let sPastVa := callAnonRwMmap
-    { pc := 0x1000#64, os := { physMemAvail := 0x10000, oracle := { mmap := fun _ => 0x0001000000000000#64 } } } 0x1000#64
-  let sOom := callAnonRwMmap sDefault0 0x0001000000000000#64
+      os := { physMemAvail := 0x10000 } }
+  let sColl := callAnonRwMmapWith 0x600000010000#64 s256k 0x1000#64
+  let sZero1 := callAnonRwMmapWith 0#64
+    { pc := 0x1000#64, os := { physMemAvail := 0x10000 } } 0x1000#64
+  let sZero2 := callAnonRwMmapWith 0#64 sZero1 0x1000#64
+  let sMisal := callAnonRwMmapWith 0x10001#64
+    { pc := 0x1000#64, os := { physMemAvail := 0x10000 } } 0x1000#64
+  let sPastVa := callAnonRwMmapWith 0x0001000000000000#64
+    { pc := 0x1000#64, os := { physMemAvail := 0x10000 } } 0x1000#64
+  let sOom := callAnonRwMmapWith defaultMmapCandidate sDefault0 0x0001000000000000#64
   BitVec.ofNat 64 MMAP_MIN_ADDR == 0x10000#64 &&
-  Process.defaultOracle.mmap 0 == 0x600000000000#64 &&
-  Process.defaultOracle.mmap 1 == 0x600000010000#64 &&
-  sDirect.status == .Running && sDirect.pc == 0x1004#64 && sDirect.oracleIdx == 1 &&
+  sDirect.status == .Running && sDirect.pc == 0x1004#64 &&
   sDirect.readReg64 .x0 == 0x600000000000#64 &&
   sDirect.mem.perm 0x600000000000#64 == some Perm.rw &&
   sDirect.mem.perm 0x600000000fff#64 == some Perm.rw &&
   sDirect.mem.perm 0x600000001000#64 == none &&
   sDirect.mem.read64 0x600000000000#64 == 0#64 &&
-  sColl.status == .Running && sColl.pc == 0x1008#64 && sColl.oracleIdx == 2 &&
+  sColl.status == .Running && sColl.pc == 0x1008#64 &&
   sColl.readReg64 .x0 == 0x10000#64 &&
   sColl.mem.perm 0x10000#64 == some Perm.rw &&
   sColl.mem.perm 0x10fff#64 == some Perm.rw &&
@@ -242,36 +247,76 @@ def checkSanitizedMmap : Bool :=
   sColl.mem.perm 0x600000040000#64 == none &&
   sColl.mem.read64 0x10000#64 == 0#64 &&
   sColl.mem.read64 0x10ff8#64 == 0#64 &&
-  sZero1.status == .Running && sZero1.oracleIdx == 1 && sZero1.readReg64 .x0 == 0x10000#64 &&
-  sZero2.status == .Running && sZero2.oracleIdx == 2 && sZero2.readReg64 .x0 == 0x11000#64 &&
+  sZero1.status == .Running && sZero1.readReg64 .x0 == 0x10000#64 &&
+  sZero2.status == .Running && sZero2.readReg64 .x0 == 0x11000#64 &&
   sZero2.mem.perm 0x11000#64 == some Perm.rw &&
   sZero2.mem.perm 0x11fff#64 == some Perm.rw &&
   sZero2.mem.read64 0x11000#64 == 0#64 &&
-  sMisal.status == .Running && sMisal.oracleIdx == 1 && sMisal.readReg64 .x0 == 0x10000#64 &&
-  sPastVa.status == .Running && sPastVa.oracleIdx == 1 && sPastVa.readReg64 .x0 == 0x10000#64 &&
+  sMisal.status == .Running && sMisal.readReg64 .x0 == 0x10000#64 &&
+  sPastVa.status == .Running && sPastVa.readReg64 .x0 == 0x10000#64 &&
   sOom.status == .OutOfMemory
 
 theorem sanitized_mmap_ok : checkSanitizedMmap = true := by
   decide +kernel
 
+/-- Direct relational conformance of `execMmapRel`:
+    - accepts arbitrary valid placements (`0x600000000000#64` and `0x10000#64`),
+    - forces `.OutOfMemory` when no `ValidMmapAddr` exists (`len = 2^48`). -/
+theorem mmap_rel_conformance :
+    let s0 : State := { pc := 0x1000#64, os := { physMemAvail := 0x10000 } }
+    let sIn := prepAnonRwMmap s0 0x1000#64
+    let sOomIn := prepAnonRwMmap s0 0x0001000000000000#64
+    execMmapRel sIn (execMmapAt sIn 0x600000000000#64 0x1000 MMAP_PROT_RW) ∧
+    execMmapRel sIn (execMmapAt sIn 0x10000#64 0x1000 MMAP_PROT_RW) ∧
+    (∀ s', execMmapRel sOomIn s' → s'.status = .OutOfMemory) := by
+  refine ⟨?_, ?_, ?_⟩
+  · unfold execMmapRel
+    refine Or.inl ⟨0x600000000000#64, ?_, rfl⟩
+    unfold ValidMmapAddr
+    decide +kernel
+  · unfold execMmapRel
+    refine Or.inl ⟨0x10000#64, ?_, rfl⟩
+    unfold ValidMmapAddr
+    decide +kernel
+  · intro s' h
+    unfold execMmapRel at h
+    rcases h with ⟨base, hval, _⟩ | ⟨_, rfl⟩
+    · exfalso
+      rcases hval with ⟨_, _, hmin, _, hlim, _⟩
+      have hmin' : 0x10000 ≤ base.toNat := hmin
+      have hlim' : base.toNat + 0x1000000000000 ≤ 0x1000000000000 := hlim
+      omega
+    · rfl
+
 /-! ## `mremap` (`SYS_MREMAP = 216`) -/
 
-/-- Invoke `mremap(oldAddr, oldLen, newLen, flags)` via `execSyscall`. -/
+/-- Set up registers for `mremap(oldAddr, oldLen, newLen, flags)`. -/
+def prepMremap (s : State) (oldAddr oldLen newLen flags : BitVec 64) : State :=
+  (((((((s.writeReg64 .x8 SYS_MREMAP).writeReg64 .x0 oldAddr).writeReg64 .x1 oldLen).writeReg64
+    .x2 newLen).writeReg64 .x3 flags).writeReg64 .x4 0#64).writeReg64 .x5 0#64)
+
+/-- Invoke `mremap(oldAddr, oldLen, newLen, flags)` via `execMremapWith`. -/
+def callMremapWith (cand : BitVec 64 := defaultMmapCandidate)
+    (refusal : Option MremapRefusal := none)
+    (s : State) (oldAddr oldLen newLen flags : BitVec 64) : State :=
+  execMremapWith cand refusal (prepMremap s oldAddr oldLen newLen flags)
+
+/-- Invoke `mremap(oldAddr, oldLen, newLen, flags)` via `execSyscallDefault`. -/
 def callMremap (s : State) (oldAddr oldLen newLen flags : BitVec 64) : State :=
   callSyscall6 s SYS_MREMAP oldAddr oldLen newLen flags 0#64 0#64
 
-/-- Relocating growth (`MREMAP_MAYMOVE`, 4 KiB -> 8 KiB) to a valid oracle address and to a
-    sanitized fallback address (`0x10000`) when `oracle.mmap = 0`. -/
+/-- Relocating growth (`MREMAP_MAYMOVE`, 4 KiB -> 8 KiB) to a valid candidate address and to a
+    sanitized fallback address (`0x10000`) when candidate is `0`. -/
 def checkMremapRelocateGrowth : Bool :=
   let oldAddr := 0x20000#64
   let mem4k := patternedRwMem 0x20000 0x20fff
-  let sReloc := callMremap
-    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x1000, oracle := { mmap := fun _ => 0x600000000000#64 } } }
+  let sReloc := callMremapWith 0x600000000000#64 none
+    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x1000 } }
     oldAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
-  let sSan := callMremap
-    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x1000, oracle := { mmap := fun _ => 0#64 } } }
+  let sSan := callMremapWith 0#64 none
+    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x1000 } }
     oldAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
-  sReloc.status == .Running && sReloc.pc == 0x1004#64 && sReloc.oracleIdx == 1 &&
+  sReloc.status == .Running && sReloc.pc == 0x1004#64 &&
   sReloc.readReg64 .x0 == 0x600000000000#64 &&
   sReloc.mem.read8 0x600000000000#64 == 0xa5#8 &&
   sReloc.mem.read8 0x600000000fff#64 == 0x5a#8 &&
@@ -281,7 +326,7 @@ def checkMremapRelocateGrowth : Bool :=
   sReloc.mem.perm 0x600000001fff#64 == some Perm.rw &&
   sReloc.mem.perm oldAddr == none &&
   sReloc.mem.perm (oldAddr + 0xfff#64) == none &&
-  sSan.status == .Running && sSan.pc == 0x1004#64 && sSan.oracleIdx == 1 &&
+  sSan.status == .Running && sSan.pc == 0x1004#64 &&
   sSan.readReg64 .x0 == 0x10000#64 &&
   sSan.mem.read8 0x10000#64 == 0xa5#8 &&
   sSan.mem.read8 0x10fff#64 == 0x5a#8 &&
@@ -295,34 +340,30 @@ def checkMremapRelocateGrowth : Bool :=
 theorem mremap_relocate_growth_ok : checkMremapRelocateGrowth = true := by
   decide +kernel
 
-/-- In-place growth (`4 KiB -> 8 KiB`), in-place shrink (`8 KiB -> 4 KiB`), `mremapRefusal`
+/-- In-place growth (`4 KiB -> 8 KiB`), in-place shrink (`8 KiB -> 4 KiB`), `MremapRefusal`
     (`some .enomem` and `some .efault`), and VA-exhaustion (`newLen = 2^48`) `-ENOMEM` refusal
     preserving the original mapping. -/
 def checkMremapInPlaceAndRefusal : Bool :=
   let oldAddr := 0x20000#64
   let mem4k := patternedRwMem 0x20000 0x20fff
   let mem8k := patternedRwMem 0x20000 0x21fff
-  let sGrowInPlace := callMremap
-    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x1000, oracle := { mmap := fun _ => oldAddr } } }
+  let sGrowInPlace := callMremapWith oldAddr none
+    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x1000 } }
     oldAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
-  let sShrinkInPlace := callMremap
-    { pc := 0x1000#64, mem := mem8k, os := { oracle := { mmap := fun _ => oldAddr } } }
+  let sShrinkInPlace := callMremapWith oldAddr none
+    { pc := 0x1000#64, mem := mem8k, os := {} }
     oldAddr 0x2000#64 0x1000#64 MREMAP_MAYMOVE
-  let sRefuse := callMremap
-    { pc := 0x1000#64
-      mem := mem4k
-      os := { oracle := { mmap := fun _ => 0x600000000000#64, mremapRefusal := fun _ => some .enomem } } }
+  let sRefuse := callMremapWith 0x600000000000#64 (some .enomem)
+    { pc := 0x1000#64, mem := mem4k, os := {} }
     oldAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
-  let sRefuseEf := callMremap
-    { pc := 0x1000#64
-      mem := mem4k
-      os := { oracle := { mmap := fun _ => 0x600000000000#64, mremapRefusal := fun _ => some .efault } } }
+  let sRefuseEf := callMremapWith 0x600000000000#64 (some .efault)
+    { pc := 0x1000#64, mem := mem4k, os := {} }
     oldAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
-  let sVaFull := callMremap
-    { pc := 0x1000#64, mem := mem4k, os := { oracle := { mmap := fun _ => 0x600000000000#64 } } }
+  let sVaFull := callMremapWith 0x600000000000#64 none
+    { pc := 0x1000#64, mem := mem4k, os := {} }
     oldAddr 0x1000#64 0x0001000000000000#64 MREMAP_MAYMOVE
   (-ENOMEM) == (-12#64) &&
-  sGrowInPlace.status == .Running && sGrowInPlace.pc == 0x1004#64 && sGrowInPlace.oracleIdx == 1 &&
+  sGrowInPlace.status == .Running && sGrowInPlace.pc == 0x1004#64 &&
   sGrowInPlace.readReg64 .x0 == oldAddr &&
   sGrowInPlace.mem.read8 oldAddr == 0xa5#8 &&
   sGrowInPlace.mem.read8 (oldAddr + 0xfff#64) == 0x5a#8 &&
@@ -331,23 +372,23 @@ def checkMremapInPlaceAndRefusal : Bool :=
   sGrowInPlace.mem.perm (oldAddr + 0x1000#64) == some Perm.rw &&
   sGrowInPlace.mem.perm (oldAddr + 0x1fff#64) == some Perm.rw &&
   sShrinkInPlace.status == .Running && sShrinkInPlace.pc == 0x1004#64 &&
-  sShrinkInPlace.oracleIdx == 1 && sShrinkInPlace.readReg64 .x0 == oldAddr &&
+  sShrinkInPlace.readReg64 .x0 == oldAddr &&
   sShrinkInPlace.mem.read8 oldAddr == 0xa5#8 &&
   sShrinkInPlace.mem.read8 (oldAddr + 0xfff#64) == 0x5a#8 &&
   sShrinkInPlace.mem.perm oldAddr == some Perm.rw &&
   sShrinkInPlace.mem.perm (oldAddr + 0xfff#64) == some Perm.rw &&
   sShrinkInPlace.mem.perm (oldAddr + 0x1000#64) == none &&
   sShrinkInPlace.mem.perm (oldAddr + 0x1fff#64) == none &&
-  sRefuse.status == .Running && sRefuse.pc == 0x1004#64 && sRefuse.oracleIdx == 1 &&
+  sRefuse.status == .Running && sRefuse.pc == 0x1004#64 &&
   sRefuse.readReg64 .x0 == -ENOMEM &&
-  sRefuseEf.status == .Running && sRefuseEf.pc == 0x1004#64 && sRefuseEf.oracleIdx == 1 &&
+  sRefuseEf.status == .Running && sRefuseEf.pc == 0x1004#64 &&
   sRefuseEf.readReg64 .x0 == EFAULT_RET &&
   sRefuse.mem.read8 oldAddr == 0xa5#8 &&
   sRefuse.mem.read8 (oldAddr + 0xfff#64) == 0x5a#8 &&
   sRefuse.mem.perm oldAddr == some Perm.rw &&
   sRefuse.mem.perm (oldAddr + 0xfff#64) == some Perm.rw &&
   sRefuse.mem.perm 0x600000000000#64 == none &&
-  sVaFull.status == .Running && sVaFull.pc == 0x1004#64 && sVaFull.oracleIdx == 1 &&
+  sVaFull.status == .Running && sVaFull.pc == 0x1004#64 &&
   sVaFull.readReg64 .x0 == -ENOMEM &&
   sVaFull.mem.read8 oldAddr == 0xa5#8 &&
   sVaFull.mem.read8 (oldAddr + 0xfff#64) == 0x5a#8 &&
@@ -356,6 +397,106 @@ def checkMremapInPlaceAndRefusal : Bool :=
 
 theorem mremap_inplace_and_refusal_ok : checkMremapInPlaceAndRefusal = true := by
   decide +kernel
+
+/-- Helper reducing `execMremapRel` when all upfront validation guards pass. -/
+private theorem execMremapRel_enomem_of_guards (s : State)
+    (hflags : (s.readReg64 Reg.x3 != 0#64 && s.readReg64 Reg.x3 != MREMAP_MAYMOVE) = false)
+    (heinval : ((untaggedAddr (s.readReg64 Reg.x0)).toNat % PAGE_SIZE != 0 ||
+      (s.readReg64 Reg.x2).toNat == 0 ||
+      !decide ((s.readReg64 Reg.x2).toNat ≤ USER_VA_LIMIT)) = false)
+    (hold : ((s.readReg64 Reg.x1).toNat == 0 ||
+      !decide ((s.readReg64 Reg.x1).toNat ≤ 2 ^ 64 - PAGE_SIZE)) = false) :
+    execMremapRel s ((s.writeReg64 Reg.x0 (-ENOMEM)).advancePC) := by
+  unfold execMremapRel
+  simp only [hflags, heinval, hold, Bool.false_eq_true, ↓reduceIte]
+  exact Or.inl trivial
+
+/-- Helper reducing `execMremapRel` past VMA checks into the `-EFAULT` / `MREMAP_MAYMOVE` branch. -/
+private theorem execMremapRel_maymove_body (s : State) (s' : State)
+    (hflags : (s.readReg64 Reg.x3 != 0#64 && s.readReg64 Reg.x3 != MREMAP_MAYMOVE) = false)
+    (heinval : ((untaggedAddr (s.readReg64 Reg.x0)).toNat % PAGE_SIZE != 0 ||
+      (s.readReg64 Reg.x2).toNat == 0 ||
+      !decide ((s.readReg64 Reg.x2).toNat ≤ USER_VA_LIMIT)) = false)
+    (hold : ((s.readReg64 Reg.x1).toNat == 0 ||
+      !decide ((s.readReg64 Reg.x1).toNat ≤ 2 ^ 64 - PAGE_SIZE)) = false)
+    (hlim : (!decide ((untaggedAddr (s.readReg64 Reg.x0)).toNat +
+      pageAlignUp (s.readReg64 Reg.x1).toNat ≤ USER_VA_LIMIT)) = false)
+    (hfrz : (!s.mem.allPerm (fun p => !p.frozen) (untaggedAddr (s.readReg64 Reg.x0))
+      (pageAlignUp (s.readReg64 Reg.x1).toNat)) = false)
+    (hmap : s.mem.canMap (untaggedAddr (s.readReg64 Reg.x0))
+      (pageAlignUp (s.readReg64 Reg.x1).toNat) = false)
+    (hrw : (!s.mem.allPerm (· == some Perm.rw) (untaggedAddr (s.readReg64 Reg.x0))
+      (pageAlignUp (s.readReg64 Reg.x1).toNat)) = false)
+    (hanon : (!s.mem.allAnon (untaggedAddr (s.readReg64 Reg.x0))
+      (pageAlignUp (s.readReg64 Reg.x1).toNat)) = false)
+    (hfl0 : (s.readReg64 Reg.x3 == 0#64) = false)
+    (hbody :
+      s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC ∨
+      let oldAddr := untaggedAddr (s.readReg64 Reg.x0)
+      let oldAligned := pageAlignUp (s.readReg64 Reg.x1).toNat
+      let newAligned := pageAlignUp (s.readReg64 Reg.x2).toNat
+      let mUnmapped := s.mem.unmapNonFrozen oldAddr oldAligned
+      ∃ newBase, ValidMmapAddr mUnmapped newBase newAligned ∧
+        s' = (if !decide (newAligned ≤ s.physMemAvail + oldAligned) then
+          s.setStatus .OutOfMemory
+        else
+          let mem' := s.mem.remapRw oldAddr oldAligned newBase newAligned
+          (((s.setMem mem').setPhysMemAvail
+            (s.physMemAvail + oldAligned - newAligned)).writeReg64
+            Reg.x0 newBase).advancePC)) :
+    execMremapRel s s' := by
+  unfold execMremapRel
+  simp only [hflags, heinval, hold, Bool.false_eq_true, ↓reduceIte]
+  refine Or.inr ?_
+  simp only [hlim, hfrz, hmap, hrw, hanon, Bool.false_eq_true, ↓reduceIte]
+  rcases hbody with hef | hreloc
+  · exact Or.inl hef
+  · refine Or.inr ?_
+    simp only [hfl0, Bool.false_eq_true, ↓reduceIte]
+    exact Or.inl hreloc
+
+/-- Direct relational conformance of `execMremapRel`:
+    - allows early `-ENOMEM`, `-EFAULT`, and relocating growth to `0x600000000000#64` on a valid
+      `MREMAP_MAYMOVE` call,
+    - allows early `-ENOMEM` before `vma_lookup` on an unmapped address. -/
+theorem mremap_rel_conformance :
+    let oldAddr := 0x20000#64
+    let mem4k := patternedRwMem 0x20000 0x20fff
+    let sIn := prepMremap { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x1000 } }
+      oldAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
+    let sEmptyIn := prepMremap { pc := 0x1000#64, mem := Mem.empty, os := {} }
+      0x50000#64 0x1000#64 0x2000#64 MREMAP_MAYMOVE
+    execMremapRel sIn ((sIn.writeReg64 .x0 (-ENOMEM)).advancePC) ∧
+    execMremapRel sIn ((sIn.writeReg64 .x0 EFAULT_RET).advancePC) ∧
+    execMremapRel sIn
+      ((((sIn.setMem (sIn.mem.remapRw oldAddr 0x1000 0x600000000000#64 0x2000)).setPhysMemAvail
+        0).writeReg64 .x0 0x600000000000#64).advancePC) ∧
+    execMremapRel sEmptyIn ((sEmptyIn.writeReg64 .x0 (-ENOMEM)).advancePC) := by
+  intro oldAddr mem4k sIn sEmptyIn
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · exact execMremapRel_enomem_of_guards sIn
+      (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · exact execMremapRel_maymove_body sIn _
+      (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      (Or.inl rfl)
+  · exact execMremapRel_maymove_body sIn _
+      (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      (Or.inr ⟨0x600000000000#64,
+        ⟨by decide +kernel, by decide +kernel, by decide +kernel,
+         by decide +kernel, by decide +kernel, by decide +kernel⟩,
+        by
+          have ha : untaggedAddr (sIn.readReg64 Reg.x0) = oldAddr := by decide +kernel
+          have h1 : pageAlignUp (sIn.readReg64 Reg.x1).toNat = 0x1000 := by decide +kernel
+          have h2 : pageAlignUp (sIn.readReg64 Reg.x2).toNat = 0x2000 := by decide +kernel
+          have hp : sIn.physMemAvail = 0x1000 := rfl
+          simp only [ha, h1, h2, hp]
+          rfl⟩)
+  · exact execMremapRel_enomem_of_guards sEmptyIn
+      (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 /-- Errno validation and fail-closed `.Exception` checks for `mremap`. -/
 def checkMremapErrorsAndTraps : Bool :=
@@ -387,9 +528,8 @@ def checkMremapErrorsAndTraps : Bool :=
   let sOldNoResizeMm := callMremap sTopMapped 0x0000fffffffff000#64 0x2000#64 0x2000#64 MREMAP_MAYMOVE
   let sOldShrink0    := callMremap sTopMapped 0x0000fffffffff000#64 0x2000#64 0x1000#64 0#64
   let sOldShrinkMm   := callMremap sTopMapped 0x0000fffffffff000#64 0x2000#64 0x1000#64 MREMAP_MAYMOVE
-  -- S3: `check_map_count_against_split_early` (`mremapRefusal = some .enomem`) runs before `vma_lookup` (`-EFAULT`).
-  let sEarlyEnomemUnmapped := callMremap
-    { sEmpty with os := { sEmpty.os with oracle := { mremapRefusal := fun _ => some .enomem } } }
+  -- S3: `check_map_count_against_split_early` (`some .enomem`) runs before `vma_lookup` (`-EFAULT`).
+  let sEarlyEnomemUnmapped := callMremapWith defaultMmapCandidate (some .enomem) sEmpty
     0x50000#64 0x1000#64 0x2000#64 MREMAP_MAYMOVE
   let sUnmapped := callMremap sEmpty 0x50000#64 0x1000#64 0x2000#64 MREMAP_MAYMOVE
   let sUnmapped0 := callMremap sEmpty 0x50000#64 0x1000#64 0x2000#64 0#64
@@ -401,35 +541,35 @@ def checkMremapErrorsAndTraps : Bool :=
   let sFrozenRx := callMremap (mkPage 0x31000 0x31fff .rx) rxAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
   let sProtNone := callMremap (mkPage 0x32000 0x32fff .protNone) noneAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
   let sPartial  := callMremap sPartMem rwAddr 0x1000#64 0x2000#64 MREMAP_MAYMOVE
-  sMisal.status == .Running && sMisal.pc == 0x1004#64 && sMisal.oracleIdx == 0 &&
+  sMisal.status == .Running && sMisal.pc == 0x1004#64 &&
   sMisal.readReg64 .x0 == -EINVAL &&
-  sMisal0.status == .Running && sMisal0.pc == 0x1004#64 && sMisal0.oracleIdx == 0 &&
+  sMisal0.status == .Running && sMisal0.pc == 0x1004#64 &&
   sMisal0.readReg64 .x0 == -EINVAL &&
-  sNewZero.status == .Running && sNewZero.pc == 0x1004#64 && sNewZero.oracleIdx == 0 &&
+  sNewZero.status == .Running && sNewZero.pc == 0x1004#64 &&
   sNewZero.readReg64 .x0 == -EINVAL &&
-  sNewZero0.status == .Running && sNewZero0.pc == 0x1004#64 && sNewZero0.oracleIdx == 0 &&
+  sNewZero0.status == .Running && sNewZero0.pc == 0x1004#64 &&
   sNewZero0.readReg64 .x0 == -EINVAL &&
-  sNewOvfl.status == .Running && sNewOvfl.pc == 0x1004#64 && sNewOvfl.oracleIdx == 0 &&
+  sNewOvfl.status == .Running && sNewOvfl.pc == 0x1004#64 &&
   sNewOvfl.readReg64 .x0 == -EINVAL &&
-  sNewOvfl0.status == .Running && sNewOvfl0.pc == 0x1004#64 && sNewOvfl0.oracleIdx == 0 &&
+  sNewOvfl0.status == .Running && sNewOvfl0.pc == 0x1004#64 &&
   sNewOvfl0.readReg64 .x0 == -EINVAL &&
-  sOldPast.status == .Running && sOldPast.pc == 0x1004#64 && sOldPast.oracleIdx == 1 &&
+  sOldPast.status == .Running && sOldPast.pc == 0x1004#64 &&
   sOldPast.readReg64 .x0 == EFAULT_RET &&
-  sOldPast0.status == .Running && sOldPast0.pc == 0x1004#64 && sOldPast0.oracleIdx == 1 &&
+  sOldPast0.status == .Running && sOldPast0.pc == 0x1004#64 &&
   sOldPast0.readReg64 .x0 == EFAULT_RET &&
-  sOldNoResize0.status == .Running && sOldNoResize0.oracleIdx == 1 &&
+  sOldNoResize0.status == .Running &&
   sOldNoResize0.readReg64 .x0 == 0x0000fffffffff000#64 &&
-  sOldNoResizeMm.status == .Running && sOldNoResizeMm.oracleIdx == 1 &&
+  sOldNoResizeMm.status == .Running &&
   sOldNoResizeMm.readReg64 .x0 == 0x0000fffffffff000#64 &&
-  sOldShrink0.status == .Running && sOldShrink0.oracleIdx == 1 &&
+  sOldShrink0.status == .Running &&
   sOldShrink0.readReg64 .x0 == -EINVAL &&
-  sOldShrinkMm.status == .Running && sOldShrinkMm.oracleIdx == 1 &&
+  sOldShrinkMm.status == .Running &&
   sOldShrinkMm.readReg64 .x0 == -EINVAL &&
-  sEarlyEnomemUnmapped.status == .Running && sEarlyEnomemUnmapped.oracleIdx == 1 &&
+  sEarlyEnomemUnmapped.status == .Running &&
   sEarlyEnomemUnmapped.readReg64 .x0 == -ENOMEM &&
-  sUnmapped.status == .Running && sUnmapped.pc == 0x1004#64 && sUnmapped.oracleIdx == 1 &&
+  sUnmapped.status == .Running && sUnmapped.pc == 0x1004#64 &&
   sUnmapped.readReg64 .x0 == EFAULT_RET &&
-  sUnmapped0.status == .Running && sUnmapped0.pc == 0x1004#64 && sUnmapped0.oracleIdx == 1 &&
+  sUnmapped0.status == .Running && sUnmapped0.pc == 0x1004#64 &&
   sUnmapped0.readReg64 .x0 == EFAULT_RET &&
   isExceptionStatus sFlags2.status &&
   isExceptionStatus sFlags3.status &&
@@ -444,7 +584,7 @@ theorem mremap_errors_and_traps_ok : checkMremapErrorsAndTraps = true := by
   decide +kernel
 
 /-- In-place `mremap(..., flags = 0)` shrink, same-page no-op, unblocked grow, blocked-tail
-    `-ENOMEM`, `USER_VA_LIMIT` `-ENOMEM`, `mremapRefusal` refusal, and `.OutOfMemory`. -/
+    `-ENOMEM`, `USER_VA_LIMIT` `-ENOMEM`, `MremapRefusal` refusal, and `.OutOfMemory`. -/
 def checkMremapFlagsZero : Bool :=
   let oldAddr := 0x20000#64
   let mem4k := patternedRwMem 0x20000 0x20fff
@@ -460,54 +600,49 @@ def checkMremapFlagsZero : Bool :=
     let n := a.toNat
     cond (Nat.ble 0x0000fffffffff000 n && Nat.ble n 0x0000ffffffffffff)
       (some (some (Perm.rw, {}), 0x11#8)) none⟩
-  -- `oracle.mmap` points elsewhere (`0x600000000000`), verifying `flags = 0` never relocates.
-  let oraElsewhere : Oracle := { mmap := fun _ => 0x600000000000#64 }
-  let sShrink := callMremap
-    { pc := 0x1000#64, mem := mem8k, os := { physMemAvail := 0x3000, oracle := oraElsewhere } }
+  -- Candidate points elsewhere (`0x600000000000`), verifying `flags = 0` never relocates.
+  let sShrink := callMremapWith 0x600000000000#64 none
+    { pc := 0x1000#64, mem := mem8k, os := { physMemAvail := 0x3000 } }
     oldAddr 0x2000#64 0x1000#64 0#64
-  let sSamePage := callMremap
-    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x3000, oracle := oraElsewhere } }
+  let sSamePage := callMremapWith 0x600000000000#64 none
+    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x3000 } }
     oldAddr 0x1000#64 2000#64 0#64
-  let sGrow := callMremap
-    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x3000, oracle := oraElsewhere } }
+  let sGrow := callMremapWith 0x600000000000#64 none
+    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x3000 } }
     oldAddr 0x1000#64 0x2000#64 0#64
-  let sBlocked := callMremap
-    { pc := 0x1000#64, mem := memBlocked, os := { physMemAvail := 0x3000, oracle := oraElsewhere } }
+  let sBlocked := callMremapWith 0x600000000000#64 none
+    { pc := 0x1000#64, mem := memBlocked, os := { physMemAvail := 0x3000 } }
     oldAddr 0x1000#64 0x2000#64 0#64
-  let sTopOverflow := callMremap
-    { pc := 0x1000#64, mem := memTopPage, os := { physMemAvail := 0x3000, oracle := oraElsewhere } }
+  let sTopOverflow := callMremapWith 0x600000000000#64 none
+    { pc := 0x1000#64, mem := memTopPage, os := { physMemAvail := 0x3000 } }
     topPageAddr 0x1000#64 0x2000#64 0#64
-  let sFailOra := callMremap
-    { pc := 0x1000#64
-      mem := mem4k
-      os :=
-        { physMemAvail := 0x3000
-          oracle := { mmap := fun _ => 0x600000000000#64, mremapRefusal := fun _ => some .enomem } } }
+  let sFailRef := callMremapWith 0x600000000000#64 (some .enomem)
+    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0x3000 } }
     oldAddr 0x1000#64 0x2000#64 0#64
-  let sOom := callMremap
-    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0, oracle := oraElsewhere } }
+  let sOom := callMremapWith 0x600000000000#64 none
+    { pc := 0x1000#64, mem := mem4k, os := { physMemAvail := 0 } }
     oldAddr 0x1000#64 0x2000#64 0#64
-  sShrink.status == .Running && sShrink.pc == 0x1004#64 && sShrink.oracleIdx == 1 &&
+  sShrink.status == .Running && sShrink.pc == 0x1004#64 &&
   sShrink.readReg64 .x0 == oldAddr && sShrink.physMemAvail == 0x4000 &&
   sShrink.mem.read8 oldAddr == 0xa5#8 && sShrink.mem.read8 (oldAddr + 0xfff#64) == 0x5a#8 &&
   sShrink.mem.perm oldAddr == some Perm.rw && sShrink.mem.perm (oldAddr + 0x1000#64) == none &&
-  sSamePage.status == .Running && sSamePage.pc == 0x1004#64 && sSamePage.oracleIdx == 1 &&
+  sSamePage.status == .Running && sSamePage.pc == 0x1004#64 &&
   sSamePage.readReg64 .x0 == oldAddr && sSamePage.physMemAvail == 0x3000 &&
   sSamePage.mem.read8 oldAddr == 0xa5#8 && sSamePage.mem.perm (oldAddr + 0xfff#64) == some Perm.rw &&
-  sGrow.status == .Running && sGrow.pc == 0x1004#64 && sGrow.oracleIdx == 1 &&
+  sGrow.status == .Running && sGrow.pc == 0x1004#64 &&
   sGrow.readReg64 .x0 == oldAddr && sGrow.physMemAvail == 0x2000 &&
   sGrow.mem.read8 oldAddr == 0xa5#8 && sGrow.mem.read8 (oldAddr + 0xfff#64) == 0x5a#8 &&
   sGrow.mem.read64 (oldAddr + 0x1000#64) == 0#64 && sGrow.mem.read64 (oldAddr + 0x1ff8#64) == 0#64 &&
   sGrow.mem.perm (oldAddr + 0x1000#64) == some Perm.rw &&
   sGrow.mem.perm (oldAddr + 0x1fff#64) == some Perm.rw &&
   sGrow.mem.perm 0x600000000000#64 == none &&
-  sBlocked.status == .Running && sBlocked.pc == 0x1004#64 && sBlocked.oracleIdx == 1 &&
+  sBlocked.status == .Running && sBlocked.pc == 0x1004#64 &&
   sBlocked.readReg64 .x0 == -ENOMEM && sBlocked.physMemAvail == 0x3000 &&
   sBlocked.mem.read8 oldAddr == 0xa5#8 && sBlocked.mem.read8 (oldAddr + 0x1000#64) == 0x77#8 &&
-  sTopOverflow.status == .Running && sTopOverflow.pc == 0x1004#64 && sTopOverflow.oracleIdx == 1 &&
+  sTopOverflow.status == .Running && sTopOverflow.pc == 0x1004#64 &&
   sTopOverflow.readReg64 .x0 == -ENOMEM && sTopOverflow.mem.read8 topPageAddr == 0x11#8 &&
-  sFailOra.status == .Running && sFailOra.pc == 0x1004#64 && sFailOra.oracleIdx == 1 &&
-  sFailOra.readReg64 .x0 == -ENOMEM && sFailOra.physMemAvail == 0x3000 &&
+  sFailRef.status == .Running && sFailRef.pc == 0x1004#64 &&
+  sFailRef.readReg64 .x0 == -ENOMEM && sFailRef.physMemAvail == 0x3000 &&
   sOom.status == .OutOfMemory
 
 theorem mremap_flags_zero_ok : checkMremapFlagsZero = true := by
@@ -515,7 +650,7 @@ theorem mremap_flags_zero_ok : checkMremapFlagsZero = true := by
 
 /-! ## Per-Signal `rt_sigaction` (`134`), `tkill` (`130`), and `tgkill` (`131`) -/
 
-/-- Invoke `rt_sigaction(signum, act, oldact, sigsetsize)` via `execSyscall`. -/
+/-- Invoke `rt_sigaction(signum, act, oldact, sigsetsize)` via `execSyscallDefault`. -/
 def callRtSigaction (s : State) (signum act oldact sigsetsize : BitVec 64) : State :=
   callSyscall6 s SYS_RT_SIGACTION signum act oldact sigsetsize 0#64 0#64
 
@@ -617,7 +752,7 @@ def checkRtSigactionAndTkill : Bool :=
 theorem rt_sigaction_and_tkill_ok : checkRtSigactionAndTkill = true := by
   decide +kernel
 
-/-- Invoke `rt_sigprocmask(how, set, oldset, sigsetsize)` via `execSyscall`. -/
+/-- Invoke `rt_sigprocmask(how, set, oldset, sigsetsize)` via `execSyscallDefault`. -/
 def callRtSigprocmask (s : State) (how set oldset sigsetsize : BitVec 64) : State :=
   callSyscall6 s SYS_RT_SIGPROCMASK how set oldset sigsetsize 0#64 0#64
 
@@ -942,7 +1077,7 @@ theorem vfs_localdir_openatpure_and_lfs_ok : checkVfsLocalDirOpenatPureAndLfs = 
 def stackTBytesWithPad (sp : BitVec 64) (flags pad : BitVec 32) (size : BitVec 64) : List (BitVec 8) :=
   leBytes64 sp ++ leBytes32 flags ++ leBytes32 pad ++ leBytes64 size
 
-/-- Invoke `sigaltstack(uss, uoss)` via `execSyscall`. -/
+/-- Invoke `sigaltstack(uss, uoss)` via `execSyscallDefault`. -/
 def callSigaltstack (s : State) (uss uoss : BitVec 64) : State :=
   callSyscall6 s SYS_SIGALTSTACK uss uoss 0#64 0#64 0#64 0#64
 
@@ -1003,10 +1138,10 @@ def checkSigaltstackAndMapStack : Bool :=
   let sZeroInit := callSigaltstack s0 ussZero uossBuf2
   let sZeroDis  := callSigaltstack sDropH ussZero 0#64
   (-EPERM) == (-1#64) &&
-  sMmapStackRw.status == .Running && sMmapStackRw.readReg64 .x0 == 0x10000#64 &&
-  sMmapStackRw.mem.perm 0x10000#64 == some Perm.rw &&
-  sMmapStackNone.status == .Running && sMmapStackNone.readReg64 .x0 == 0x10000#64 &&
-  sMmapStackNone.mem.perm 0x10000#64 == some Perm.protNone &&
+  sMmapStackRw.status == .Running && sMmapStackRw.readReg64 .x0 == defaultMmapCandidate &&
+  sMmapStackRw.mem.perm defaultMmapCandidate == some Perm.rw &&
+  sMmapStackNone.status == .Running && sMmapStackNone.readReg64 .x0 == defaultMmapCandidate &&
+  sMmapStackNone.mem.perm defaultMmapCandidate == some Perm.protNone &&
   isExceptionStatus sMmapFixedStk.status &&
   sInitQ.status == .Running && sInitQ.readReg64 .x0 == 0#64 &&
   sInitQ.mem.read64 uossBuf1 == 0#64 &&
@@ -1054,7 +1189,7 @@ theorem sigaltstack_and_map_stack_ok : checkSigaltstackAndMapStack = true := by
 
 /-! ## Single-Threaded `futex` (`SYS_FUTEX = 98`, `FUTEX_WAKE` / `FUTEX_WAKE_PRIVATE`) -/
 
-/-- Invoke `futex(uaddr, op, val, utime, uaddr2, val3)` via `execSyscall`. -/
+/-- Invoke `futex(uaddr, op, val, utime, uaddr2, val3)` via `execSyscallDefault`. -/
 def callFutex (s : State) (uaddr op val : BitVec 64) : State :=
   callSyscall6 s SYS_FUTEX uaddr op val 0#64 0#64 0#64
 
@@ -1091,13 +1226,13 @@ def checkFutexWake : Bool :=
   let sWakeRt     := callFutex s0 rwAddr 257#64 1#64 -- FUTEX_WAKE | FUTEX_CLOCK_REALTIME
   let sRequeue    := callFutex s0 rwAddr 3#64 1#64
   SYS_FUTEX == 98#64 &&
-  sPrivRw.status == .Running && sPrivRw.pc == 0x1004#64 && sPrivRw.oracleIdx == 0 &&
+  sPrivRw.status == .Running && sPrivRw.pc == 0x1004#64 &&
   sPrivRw.readReg64 .x0 == 0#64 && sPrivRw.mem.read32 rwAddr == 3#32 &&
   sPrivUnmap.status == .Running && sPrivUnmap.readReg64 .x0 == 0#64 &&
   sPrivNone.status == .Running && sPrivNone.readReg64 .x0 == 0#64 &&
   sPrivTopOk.status == .Running && sPrivTopOk.readReg64 .x0 == 0#64 &&
   sPrivHiBits.status == .Running && sPrivHiBits.readReg64 .x0 == 0#64 &&
-  sShrdRw.status == .Running && sShrdRw.pc == 0x1004#64 && sShrdRw.oracleIdx == 0 &&
+  sShrdRw.status == .Running && sShrdRw.pc == 0x1004#64 &&
   sShrdRw.readReg64 .x0 == 0#64 && sShrdRw.mem.read32 rwAddr == 3#32 &&
   sShrdUnmap.status == .Running && sShrdUnmap.readReg64 .x0 == EFAULT_RET &&
   sShrdNone.status == .Running && sShrdNone.readReg64 .x0 == EFAULT_RET &&

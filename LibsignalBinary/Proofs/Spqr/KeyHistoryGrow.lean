@@ -37,11 +37,11 @@ namespace LibsignalBinary.Proofs.Spqr.KeyHistoryGrow
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Entails emp ptsTo ptsToU64 ptsToUninit Reaches
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Entails emp ptsTo ptsToU64 ptsToUninit Reaches
   sepExists_elim sepExists_mono sepExists_sepConj_left sepConj_mono sepConj_mono_left
   sepConj_mono_right pure_sepConj_elim_left bupd_frame_l bupd_frame_r bupd_sepExists
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_add ptsToUninit_zero)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost)
@@ -107,9 +107,9 @@ private theorem relocatable_chainEpochDirOwn (block : BitVec 64 → Nat → SepP
   refine Relocatable.congr (fun p _ => ?_) hcore
   simp only [BitVec.add_assoc]; refine ⟨?_, ?_⟩
   · apply pure_sepConj_elim_left; intro hp; apply pure_sepConj_elim_left; intro hpad
-    exact Carbon.pure_sepConj_intro_left ⟨hp, hpad⟩ (by sep_perm)
+    exact AtomSep.pure_sepConj_intro_left ⟨hp, hpad⟩ (by sep_perm)
   · apply pure_sepConj_elim_left; rintro ⟨hp, hpad⟩
-    exact Carbon.pure_sepConj_intro_left hp (Carbon.pure_sepConj_intro_left hpad (by sep_perm))
+    exact AtomSep.pure_sepConj_intro_left hp (AtomSep.pure_sepConj_intro_left hpad (by sep_perm))
 
 private theorem relocatable_chainEpochSliceOwn (block : BitVec 64 → Nat → SepProp) :
     ∀ es : List ChainEpoch,
@@ -191,12 +191,6 @@ theorem abiCallOk_bupd_post {onExit : ProcessOutcome → Prop} {entry : BitVec 6
     ptsToUninit rb.x1 srcBs.length ∗
     ⌜rb'.x0 = rb.x0⌝
 
-theorem memcpyConsumeSrcSpec_frameX16 (srcBs : List (BitVec 8)) :
-    (memcpyConsumeSrcSpec srcBs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem memcpyConsumeSrcSpec_frameX30 (srcBs : List (BitVec 8)) :
-    (memcpyConsumeSrcSpec srcBs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 theorem memcpy_consume_src_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} (srcBs : List (BitVec 8))
     (hmemcpy : AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec .full srcBs)) :
@@ -209,7 +203,7 @@ theorem memcpy_consume_src_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     have hlen : rb.x2.toNat = srcBs.length := by
       rw [hx2, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
     rw [hlen]
-    exact Carbon.pure_sepConj_intro_left ⟨rfl, hdst, hsrc⟩ Entails.rfl
+    exact AtomSep.pure_sepConj_intro_left ⟨rfl, hdst, hsrc⟩ Entails.rfl
   · dsimp only [memcpyUninitSpec, memcpyConsumeSrcSpec]
     refine Entails.trans
       (sepConj_mono Entails.rfl (sepConj_mono (ptsTo_uninit_of_full rb.x1 srcBs) Entails.rfl)) ?_
@@ -247,24 +241,10 @@ theorem memcpy_consume_src_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     VecDequeChainEpochWithCapOwn block hdrPtr .full newCap links ∗
     heap (physAvail - vecDequeGrowPhysCost oldCap) (slotsAvail - vecDequeGrowSlotsCost oldCap)
 
-theorem vecDequeChainEpochGrowSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (hdrPtr : BitVec 64) (oldCap : Nat)
-    (links : List ChainEpoch) (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) :
-    (vecDequeChainEpochGrowSpec heap block hdrPtr oldCap links
-      physAvail slotsAvail allocStackNeed reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem vecDequeChainEpochGrowSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (hdrPtr : BitVec 64) (oldCap : Nat)
-    (links : List ChainEpoch) (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) :
-    (vecDequeChainEpochGrowSpec heap block hdrPtr oldCap links
-      physAvail slotsAvail allocStackNeed reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private def exactAbiPost (rb : Carbon.MachineRegs) (spec : AbiSpec) (pc' : BitVec 64) : SepProp :=
+private def exactAbiPost (rb : AtomSep.MachineRegs) (spec : AbiSpec) (pc' : BitVec 64) : SepProp :=
   ⌜pc' = rb.x30⌝ ∗
-    ∃ₛ rb', ⌜Carbon.CalleeSavedPreserved rb rb'⌝ ∗
-      Carbon.regsOwn rb' ∗ Carbon.StackBelow rb.sp spec.stackNeed ∗ spec.post rb rb'
+    ∃ₛ rb', ⌜AtomSep.CalleeSavedPreserved rb rb'⌝ ∗
+      AtomSep.regsOwn rb' ∗ AtomSep.StackBelow rb.sp spec.stackNeed ∗ spec.post rb rb'
 
 private theorem grow_phys_le {oldCap : Nat} (physAvail : Nat) (hc0 : oldCap ≠ 0) :
     physAvail - vecDequeGrowPhysCost oldCap ≤
@@ -318,7 +298,7 @@ private theorem vec_deque_grow_fresh_case {onExit : ProcessOutcome → Prop} {pl
   sym_steps to 0x94
   sym_stack_free
   sym_pack_post unfold [VecDequeChainEpochWithCapOwn] [0, newPtr]
-  refine Entails.trans ?_ (Carbon.bupd_intro _)
+  refine Entails.trans ?_ (AtomSep.bupd_intro _)
   have h4_ne0 : (4 : Nat) ≠ 0 := by decide
   have h0_le4 : (0 : Nat) ≤ 4 := by decide
   simp only [Defs.ChainEpochSliceOwn, List.length_nil, Nat.zero_mul, Nat.add_zero, Nat.sub_zero,
@@ -331,7 +311,7 @@ private theorem vec_deque_grow_nowrap_case {onExit : ProcessOutcome → Prop} {p
     (m : MallocngIface onExit pl) (hdrPtr bufPtr : BitVec 64)
     (oldCap head : Nat) (links : List ChainEpoch)
     (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat)
-    (rb0 : Carbon.MachineRegs) (hsp0 : rb0.sp.toNat % 16 = 0)
+    (rb0 : AtomSep.MachineRegs) (hsp0 : rb0.sp.toNat % 16 = 0)
     (hc0 : oldCap ≠ 0) (hwrap : head + links.length ≤ oldCap)
     (hhdr : hdrPtr.toNat + 0x20 ≤ 2 ^ 64)
     (hlen_le : links.length ≤ oldCap) (hold_lt63 : oldCap * 112 < 2 ^ 63)
@@ -350,8 +330,8 @@ private theorem vec_deque_grow_nowrap_case {onExit : ProcessOutcome → Prop} {p
         (rdlReallocGrowSpec m.Heap m.Block oldPtr bs oldReq pa sa reallocStackNeed))
     (hx0 : rb0.x0 = hdrPtr) :
     Reaches onExit (pl.atomAddr vecDequeChainEpochGrowAtom.id)
-      (ctx ∗ Carbon.regsOwn rb0 ∗
-        Carbon.StackBelow rb0.sp (144 + allocStackNeed + reallocStackNeed) ∗
+      (ctx ∗ AtomSep.regsOwn rb0 ∗
+        AtomSep.StackBelow rb0.sp (144 + allocStackNeed + reallocStackNeed) ∗
         (ptsToU64 hdrPtr .full (BitVec.ofNat 64 oldCap) ∗
           ptsToU64 (hdrPtr + 8#64) .full bufPtr ∗
           ptsToU64 (hdrPtr + 0x10#64) .full (BitVec.ofNat 64 head) ∗
@@ -405,7 +385,7 @@ private theorem vec_deque_grow_nowrap_case {onExit : ProcessOutcome → Prop} {p
       decide (BitVec.ofNat 64 head ≤ BitVec.ofNat 64 (oldCap - links.length)) = true := by
     rw [decide_ofNat64_le_iff (by omega) (by omega), decide_eq_true_iff]; omega
   sym_steps to 0x20
-  conv in Carbon.regsOwn _ =>
+  conv in AtomSep.regsOwn _ =>
     rw [ofNat64_sub (a := oldCap) (b := links.length) hlen_le (by omega)]
   sym_steps to 0x94
   sym_stack_free
@@ -430,7 +410,7 @@ private theorem vec_deque_grow_nowrap_case {onExit : ProcessOutcome → Prop} {p
   dsimp only [vecDequeChainEpochGrowSpec]
   sym_pack_post unfold [VecDequeChainEpochWithCapOwn] [head, newPtr]
   simp only [hnew_ne0, hnew_no_wrap, ite_false, ite_true]
-  refine Entails.trans ?_ (Carbon.bupd_intro _)
+  refine Entails.trans ?_ (AtomSep.bupd_intro _)
   have hhp := m.Heap_mono (grow_phys_le physAvail hc0) (grow_slots_le slotsAvail hc0)
   refine Entails.trans ?_ (sepConj_mono Entails.rfl hhp)
   sep_cancel
@@ -441,7 +421,7 @@ private theorem vec_deque_grow_wrap_case {onExit : ProcessOutcome → Prop} {pl 
     (m : MallocngIface onExit pl) (hdrPtr bufPtr : BitVec 64)
     (oldCap head : Nat) (links : List ChainEpoch)
     (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat)
-    (rb0 : Carbon.MachineRegs) (hsp0 : rb0.sp.toNat % 16 = 0)
+    (rb0 : AtomSep.MachineRegs) (hsp0 : rb0.sp.toNat % 16 = 0)
     (hc0 : oldCap ≠ 0) (hwrap : ¬ head + links.length ≤ oldCap)
     (hhdr : hdrPtr.toNat + 0x20 ≤ 2 ^ 64)
     (hlen_le : links.length ≤ oldCap) (hold_lt63 : oldCap * 112 < 2 ^ 63)
@@ -464,8 +444,8 @@ private theorem vec_deque_grow_wrap_case {onExit : ProcessOutcome → Prop} {pl 
       AbiCallOk onExit (pl.symAddr "memmove") ctx (memmoveSpec .full dstBs srcBs))
     (hx0 : rb0.x0 = hdrPtr) :
     Reaches onExit (pl.atomAddr vecDequeChainEpochGrowAtom.id)
-      (ctx ∗ Carbon.regsOwn rb0 ∗
-        Carbon.StackBelow rb0.sp (144 + allocStackNeed + reallocStackNeed) ∗
+      (ctx ∗ AtomSep.regsOwn rb0 ∗
+        AtomSep.StackBelow rb0.sp (144 + allocStackNeed + reallocStackNeed) ∗
         (ptsToU64 hdrPtr .full (BitVec.ofNat 64 oldCap) ∗
           ptsToU64 (hdrPtr + 8#64) .full bufPtr ∗
           ptsToU64 (hdrPtr + 0x10#64) .full (BitVec.ofNat 64 head) ∗
@@ -533,7 +513,7 @@ private theorem vec_deque_grow_wrap_case {onExit : ProcessOutcome → Prop} {pl 
         (112 * oldCap - (bsWrap ++ gapMid ++ bsFirst).length) := by
     rw [hfull_len, Nat.sub_self, ptsToUninit_zero]
   refine Reaches.mono_pre
-    (Entails.trans (by rw [← Carbon.emp_sepConj (P := ctx ∗ _)]; exact Entails.rfl)
+    (Entails.trans (by rw [← AtomSep.emp_sepConj (P := ctx ∗ _)]; exact Entails.rfl)
       (by rw [hu0]; exact Entails.rfl)) ?_
   rw [show oldCap * 112 = 112 * oldCap by omega]
   simp only [List.length_append]
@@ -548,10 +528,10 @@ private theorem vec_deque_grow_wrap_case {onExit : ProcessOutcome → Prop} {pl 
       decide (BitVec.ofNat 64 head ≤ BitVec.ofNat 64 (oldCap - links.length)) = false := by
     rw [decide_ofNat64_le_iff (by omega) (by omega), decide_eq_false_iff_not]; omega
   sym_steps to 0x20
-  conv in Carbon.regsOwn _ =>
+  conv in AtomSep.regsOwn _ =>
     rw [ofNat64_sub (a := oldCap) (b := links.length) hlen_le (by omega)]
   sym_steps to 0x34
-  conv in Carbon.regsOwn _ =>
+  conv in AtomSep.regsOwn _ =>
     rw [ofNat64_sub (a := oldCap) (b := head) (by omega) (by omega),
       ofNat64_sub (a := links.length) (b := firstLen) (by omega) (by omega)]
   refine reaches_split_ptsTo newPtr (bsWrap ++ gapMid) bsFirst
@@ -571,7 +551,7 @@ private theorem vec_deque_grow_wrap_case {onExit : ProcessOutcome → Prop} {pl 
     let newHead := newCap - firstLen
     have hnh_ge_old : oldCap ≤ newHead := by omega
     sym_steps to 0x84
-    conv in Carbon.regsOwn _ =>
+    conv in AtomSep.regsOwn _ =>
       rw [ofNat64_sub (a := newCap) (b := firstLen) (by omega) (by omega),
         madd_112_eq newPtr (k := head) (by omega),
         madd_112_eq newPtr (k := newHead) (by omega),
@@ -628,7 +608,7 @@ private theorem vec_deque_grow_wrap_case {onExit : ProcessOutcome → Prop} {pl 
     dsimp only [vecDequeChainEpochGrowSpec]
     sym_pack_post unfold [VecDequeChainEpochWithCapOwn] [newHead, newPtr]
     simp only [hnew_ne0, hnew_wrap, hnew_first_eq, ite_false, ite_true]
-    refine Entails.trans ?_ (Carbon.bupd_intro _)
+    refine Entails.trans ?_ (AtomSep.bupd_intro _)
     have hhp := m.Heap_mono (grow_phys_le physAvail hc0) (grow_slots_le slotsAvail hc0)
     refine Entails.trans ?_ (sepConj_mono Entails.rfl hhp)
     sep_cancel
@@ -643,12 +623,12 @@ private theorem vec_deque_grow_wrap_case {onExit : ProcessOutcome → Prop} {pl 
       rw [decide_ofNat64_lt_iff (by change newCap - oldCap < 2 ^ 64; omega) (by omega),
         decide_eq_false_iff_not]; change ¬ newCap - oldCap < wrapLen; omega
     sym_steps to 0x40
-    conv in Carbon.regsOwn _ =>
+    conv in AtomSep.regsOwn _ =>
       rw [ofNat64_sub (a := rawVecGrowOneCap oldCap) (b := oldCap)
         (by change oldCap ≤ newCap; omega) (by change newCap < 2 ^ 64; omega)]
     sym_steps to 0x64
     sym_stack_free
-    conv in Carbon.regsOwn _ =>
+    conv in AtomSep.regsOwn _ =>
       rw [madd_112_eq newPtr (k := oldCap) (by omega),
         lsl7_sub_lsl4 (cap := links.length - firstLen) (by omega)]
     refine reaches_forget_ptsTo (newPtr + BitVec.ofNat 64 (wrapLen * 112))
@@ -672,7 +652,7 @@ private theorem vec_deque_grow_wrap_case {onExit : ProcessOutcome → Prop} {pl 
     have hsrc_mc : newPtr.toNat + bsWrap.length ≤ 2 ^ 64 := by rw [hbsWrap]; omega
     have hx2_mc : BitVec.ofNat 64 ((links.length - firstLen) * 112) =
         BitVec.ofNat 64 bsWrap.length := by rw [hbsWrap]
-    conv in Carbon.regsOwn _ => rw [hx2_mc]
+    conv in AtomSep.regsOwn _ => rw [hx2_mc]
     rw [← hbsWrap]
     sym_call (memcpy_consume_src_ok bsWrap (hmemcpy bsWrap))
     rw [hbsWrap]

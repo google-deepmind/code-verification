@@ -41,9 +41,9 @@ set_option autoImplicit false
 public section
 namespace LibsignalBinary.Proofs.Spqr.Poly
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac Entails ptsToU8 ptsToUninit Reaches
+open AtomSep (AbiCallOk SepProp SepPersistent Dfrac Entails ptsToU8 ptsToUninit Reaches
   sepConj_mono sepConj_mono_right sepExists_intro sepExists_elim sepExists_mono pure_sepConj_elim_left pure_sepConj_intro_left pers_dup)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.LibsignalSpqrV1 (PolyEncoder ProtoPolynomialEncoder PolyDecoder ProtoPolynomialDecoder SortedSetPt Chunk EncodingError PolynomialError)
 open LibsignalBinary.Proofs.Spqr.Defs (spqrPolyEncoderEncodeBytesSym spqrPolyEncoderNextChunkSym spqrPolyDecoderAddChunkSym

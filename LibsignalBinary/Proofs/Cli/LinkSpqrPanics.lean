@@ -69,10 +69,10 @@ export LibsignalBinary.Proofs.Cli.LinkSpqrPanics1 (
 export LibsignalBinary.Proofs.Cli.LinkSpqrPanics3 (spqr_recv_panic_of_deps_ok)
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk Dfrac Entails GName MachineRegs Reaches SepPersistent SepProp StackBelow
+open AtomSep (AbiCallOk Dfrac Entails GName MachineRegs Reaches SepPersistent SepProp StackBelow
   ptsToUninit regsOwn sepConj_mono sepExists_elim sepExists_sepConj_left sepExists_sepConj_right
   pure_sepConj_intro_left pure_sepConj_elim_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.MuslRust (memsetSpec memmoveSpec)
 open CryptoGames.LibsignalSession (ShaCompress)
@@ -192,11 +192,11 @@ theorem spqr_recv_panic_reaches (F : ShaCompress) (K : MlKem)
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
         ((spqrRecvPanicSpec F K m.Heap m.Block stPtr msgPtr sretPtr dqSt dqMsg stBs msgBs abortPre pa sa pn sln sn).frame
           (SpqrOnceStorageInv pl)).pre rb) := by
-    dsimp only [Carbon.AbiSpec.frame, spqrRecvPanicSpec, RustVecU8Own, SpqrByteVecOwn]
+    dsimp only [AtomSep.AbiSpec.frame, spqrRecvPanicSpec, RustVecU8Own, SpqrByteVecOwn]
     exact Entails.trans (pure_sepConj_intro_left hcond Entails.rfl) (by sep_perm)
   refine Reaches.mono_pre hpre ?_
   refine Reaches.mono_post ?_ ((hcall.frame (SpqrOnceStorageInv pl)) rb cap hsp hcap)
-  intro _; dsimp only [Carbon.AbiSpec.frame, spqrRecvPanicSpec]
+  intro _; dsimp only [AtomSep.AbiSpec.frame, spqrRecvPanicSpec]
   refine pure_sepConj_elim_left fun _ => sepExists_elim fun _ => pure_sepConj_elim_left fun _ => ?_
   sep_frame
 
@@ -254,7 +254,7 @@ theorem cliPanicLocContracts_mSharedOnce_of_mGib2 {onExit : ProcessOutcome → P
           (hp_sha.option_expect_loc_ok stackNeed msgPtr msgLen locPtr pa0 sa0)
           (Nat.le_refl _)
           (fun _ => by dsimp only [optionExpectLocSpec, mSharedOnce_heap, mSharedSha_heap]; sep_perm)
-          (fun _ _ => by dsimp only [optionExpectLocSpec]; exact Carbon.sepConj_elim_left _ _) }
+          (fun _ _ => by dsimp only [optionExpectLocSpec]; exact AtomSep.sepConj_elim_left _ _) }
 
 /-- Pooled `.gib2` `spqr::recv` panic contract (`64 MiB` / `16,384` slots) entering `mSharedOnce`
 and discharging both `States::recv` and `Chain::recv_key` (`12,000,000` B / `1,620` slots) panics. -/
@@ -377,7 +377,7 @@ theorem spqr_recv_panic_sharedOnce_ok (F : ShaCompress) (K : MlKem)
       SpqrByteVecOwn (VerifiedLibraries.Mallocng.MallocngBlock γ) stateVecPtr dqSt stateBs ∗
       SpqrByteVecOwn (VerifiedLibraries.Mallocng.MallocngBlock γ) msgVecPtr dqMsg msgBs ∗
       (SpqrOnceStorageInv pl ∗ shaInv) ∗ abortPre)) ?_
-  refine Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ ?_))
+  refine AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ ?_))
   exact pure_sepConj_intro_left
     ⟨hx0, hx1, hx8, hst_nz, hst_al, hst_b, hmsg_nz, hmsg_al, hmsg_b,
       hsr_nz, hsr_al, hsr_b, htight, hmsg_lt, hpan, hp_b, hs_b⟩ (by sep_perm)

@@ -106,7 +106,7 @@ open Computational.Proofs.WordRAM.Session.AbstractBridge (SessionChainInLeafClas
   allGameQueriesFit_of_gameAdvRAMWithinAt ramWidthOK_sessionRAMTimeMax_of_timeH
   sessAbstractLeafPredsEqOn sessLeafPredsBounded_evalSessInSecs_eqOn
   sessionBoundScalar_eq_sessionAbstractBound sessionSecureAbstract_of_ramLink
-  session_bias_le_GMW_of_agreeW slotMultiWireAnsFit toScalarVals)
+  session_bias_le_GMW_of_agreeW session_bias_le_GMW_of_agreeW_honestCoins slotMultiWireAnsFit toScalarVals)
 open Computational.Proofs.WordRAM.Session.ChainLink (spkDslMaps_v1SpkHaltedTier1_eq_clamped
   v1SpkHaltedTier1)
 open Computational.Proofs.WordRAM.Session.DslMaps (dslMaps spkDslMaps)
@@ -911,8 +911,8 @@ theorem sessionSecureAbstract_of_remaining3_and_tightDynChain {Pt : Type} [Decid
       ∀ (w n : ℕ) (hWin : RAMWordWindow w), DynSessionRemaining3HolesTight Pt ℓ w n hWin)
     (hDyn : ℓ < 10 ^ 6 → DynSessionChainInLeafClassesTight (Pt := Pt) (2 ^ 60) ℓ) :
     SessionSecureAbstractAt (Pt := Pt) (2 ^ 60) ℓ := by
-  intro hLaw hPtFixed C K Dh encPt encT decT idA idB s δ_dh hOK qep q hq32 w n T_A D_A
-    _nIO hWin hnMin hW hFitsDA A hAq hARAM
+  intro hLaw hPtFixed C K Dh encPt encT decT idA idB s δ_dh δ_spqr hOK hSpqr qep q hq32 w n T_A D_A
+    _nIO hWin hnMin hW hFitsDA A hAq hHC hARAM
   have hℓ : ℓ < 10 ^ 6 := hOK.plain_bound
   have hPtLe : ∀ p : Pt, (BitCodec.encode p).length ≤ 512 := by
     obtain ⟨k, hk512, hk⟩ := hPtFixed
@@ -928,10 +928,12 @@ theorem sessionSecureAbstract_of_remaining3_and_tightDynChain {Pt : Type} [Decid
     C K idA idB Dh encPt encT decT 0 qep q
   have hInjEncT : Function.Injective encT := fun a b hab =>
     Option.some.inj ((hOK.dec_enc a).symm.trans (hab ▸ hOK.dec_enc b))
-  have hBias := session_bias_le_GMW_of_agreeW ℓ n C K Dh encPt encT decT
+  have hBias := session_bias_le_GMW_of_agreeW_honestCoins ℓ n C K Dh encPt encT decT
     hOK.encaps1_total hOK.sym_roundtrip hOK.plain_bound hOK.dh_commutes hOK.x25519_realizes
-    hOK.dec_enc hOK.enc_ne_dummy hOK.dh_zero hOK.dh_ker_uniform qep q hq32 δ_dh hOK.dh_base_coll
+    hOK.dec_enc hOK.enc_ne_dummy hOK.dh_zero hOK.dh_ker_uniform qep q hq32 δ_dh δ_spqr
+    hOK.dh_base_coll hSpqr
     (pure ()) (fun _ => idA) (fun _ => idB) (fun _ => s) (fun _ => A) (fun _ _ => hAq)
+    (fun _ _ => hHC)
     (dynAssembleWFitsTight S C qep q) (fsWF_slot_slotMultiWireAnsFit hWin.1 hℓ)
     (relaxClassesWF (dynAssembleWFitsTight S C qep q) (sessionClassesAbs Pt ℓ w n q))
     (fun X hX => relaxClassesWF_sessionClassesAbs_slot _ X hX)

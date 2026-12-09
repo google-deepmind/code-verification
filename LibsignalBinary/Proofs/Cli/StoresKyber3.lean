@@ -42,8 +42,8 @@ namespace LibsignalBinary.Proofs.Cli.StoresKyber3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp fdCredit fsEntries ptsTo ptsToU64 ptsToU128 ptsToUninit ptsToUninit_zero ptsToUninit_add)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp fdCredit fsEntries ptsTo ptsToU64 ptsToU128 ptsToUninit ptsToUninit_zero ptsToUninit_add)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.LibsignalSession (PublicKey)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost)
@@ -61,12 +61,7 @@ open LibsignalBinary.Proofs.Cli.StoresKyber1 (markKyberPreKeyUsedPollAtom rodata
 open LibsignalBinary.Proofs.Cli.StoresKyber3a (SimdCsEq eq_restore_gpr_cs ptsTo_leBytes64_pair ptsTo_add_assoc bv_add_ofNat merge_base_keys_suffix)
 open LibsignalBinary.Generated.Cli (lanon_003f00a79e91920624d59726495b7b90_29Atom)
 
-private theorem cliSliceConcat2ExactSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sr sl p0 p1 : BitVec 64) (dA d0 d1 : Dfrac) (s0 s1 : List (BitVec 8)) (pa sa asn : Nat) :
-    (cliSliceConcat2ExactSpec heap block sr sl p0 p1 dA d0 d1 s0 s1 pa sa asn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-private theorem cliSliceConcat2ExactSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sr sl p0 p1 : BitVec 64) (dA d0 d1 : Dfrac) (s0 s1 : List (BitVec 8)) (pa sa asn : Nat) :
-    (cliSliceConcat2ExactSpec heap block sr sl p0 p1 dA d0 d1 s0 s1 pa sa asn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames cliSliceConcat2ExactSpec
 
 attribute [local simp] freeBlockNoRefundSpec_frameX16 freeBlockNoRefundSpec_frameX30 doReserveGrowSpec_frameX16 doReserveGrowSpec_frameX30 decimalSpec_frameX16 decimalSpec_frameX30 dirGetSpec_frameX16 dirGetSpec_frameX30 publicKeySerializeSpec_frameX16 publicKeySerializeSpec_frameX30 cliSliceConcat2ExactSpec_frameX16 cliSliceConcat2ExactSpec_frameX30
 

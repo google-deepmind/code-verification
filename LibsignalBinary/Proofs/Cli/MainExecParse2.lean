@@ -36,12 +36,12 @@ namespace LibsignalBinary.Proofs.Cli.MainExecParse2
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails AbiCallOk CodeAtomLoaded MachineRegs StackBelow Reaches
   ptsTo ptsToU64 ptsToUninit regsOwn
   ptsTo_append sepConj_mono_left sepConj_elim_left pers_dup
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ reallocPhysCost reallocSlotsCost freePhysRefund
@@ -55,9 +55,8 @@ open VerifiedLibraries.RustStd (
 open LibsignalBinary.Proofs.Runtime.Defs (
   utf8Validate FromUtf8ResultOwn fromUtf8Spec_frameX16 fromUtf8Spec_frameX30
 )
-open LibsignalBinary.Proofs.Cli.Base (CliLoadedCtx)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmLoadedCtx)
-open LibsignalBinary.Proofs.Cli.HrmSpecs (cliAllLoadedCtx_to_hrm cliAllLoadedCtx_to_parse)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliMainCoreLoadedCtx)
+open LibsignalBinary.Proofs.Cli.HrmSpecs (cliAllLoadedCtx_to_mainCore cliAllLoadedCtx_to_parse)
 open LibsignalBinary.Proofs.Cli.IoDefs (
   FILE_CAP IO_STEP_PHYS IO_STEP_SLOTS file_cap_le_max_malloc_req
   reallocPhysCost_le_io_step reallocSlotsCost_le_io_step
@@ -105,10 +104,10 @@ theorem rawVecGrowCapGen_argv {cap : Nat} (h4 : 4 ≤ cap) :
   simp only [hne, ↓reduceIte, Nat.max_def]
   repeat (split <;> try omega)
 
-@[expose] def csRetRegs {c d : MachineRegs} (_ : Carbon.CalleeSavedPreserved c d) : MachineRegs := d
+@[expose] def csRetRegs {c d : MachineRegs} (_ : AtomSep.CalleeSavedPreserved c d) : MachineRegs := d
 
 theorem mainSimdPreserved_step {a b c d : MachineRegs}
-    (hab : MainSimdPreserved a b) (hcd : Carbon.CalleeSavedPreserved c d)
+    (hab : MainSimdPreserved a b) (hcd : AtomSep.CalleeSavedPreserved c d)
     (hbc : b.simd = c.simd := by rfl) : MainSimdPreserved a d := by
   unfold MainSimdPreserved at hab ⊢
   rw [hbc] at hab
@@ -186,7 +185,7 @@ private theorem main_push_after_append {onExit : ProcessOutcome → Prop} {pl : 
       rw [BitVec.add_assoc]; congr 1
       rw [show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl, ← BitVec.ofNat_add]
       exact congrArg (BitVec.ofNat 64) (by omega)
-    rw [heq, Carbon.ptsToUninit_add (m := 16) (n := 16 * (cap - (pushed + 1))) (by omega), haddr]
+    rw [heq, AtomSep.ptsToUninit_add (m := 16) (n := 16 * (cap - (pushed + 1))) (by omega), haddr]
   have hx8_plus16 : strBufPtr + BitVec.ofNat 64 (16 * (pushed - 1) + 16) =
       strBufPtr + BitVec.ofNat 64 (16 * pushed) :=
     congrArg (strBufPtr + BitVec.ofNat 64 ·) (by omega)
@@ -325,9 +324,7 @@ theorem main_push_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           ptsTo strBufPtr .full (sliceDescsBytes (pairs.take pushed)) ∗
           ptsToUninit (strBufPtr + BitVec.ofNat 64 (16 * pushed)) (16 * (cap - pushed)) ∗
           m.Block strBufPtr (16 * cap) ∗ m.Heap physAvail slotsAvail ∗ rest) post := by
-  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl :=
-    Entails.trans (cliAllLoadedCtx_to_hrm deps.loadedCtx)
-      (by unfold CliHrmLoadedCtx CliLoadedCtx; sep_cancel)
+  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := deps.mainCode
   have hven_12c := deps.placement.hrm.no_veneers mainAtom.id 0x12c
   have hven_180 := deps.placement.hrm.no_veneers mainAtom.id 0x180
   have hsret_props :
@@ -365,7 +362,7 @@ theorem main_push_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           m.Block strBufPtr (16 * cap) ∗ m.Heap physAvail slotsAvail ∗
           ptsTo pairs[pushed].1 .discarded pairs[pushed].2 ∗ rest))
       (by
-        conv_lhs => rw [pers_dup ctx, Carbon.sepConj_assoc]
+        conv_lhs => rw [pers_dup ctx, AtomSep.sepConj_assoc]
         exact Entails.trans (sepConj_mono_left _ hslice_ctx) (by sep_perm)) ?_
     refine Reaches.pure_left fun ⟨hpk_nz, _, hpk_bnd⟩ => ?_
     have htk_len : (pairs.take pushed).length = pushed :=
@@ -388,7 +385,7 @@ theorem main_push_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
             (by rw [List.length_append, hlen1, hlen2, hlen3]; omega),
           ptsTo_append (bs1 := sliceDescsBytes (pairs.take pushed))
             (by rw [hlen1, hlen2]; omega),
-          List.length_append, hlen1, hlen2, Carbon.sepConj_assoc,
+          List.length_append, hlen1, hlen2, AtomSep.sepConj_assoc,
           congrArg (cstrBufPtr + BitVec.ofNat 64 ·) (show 16 * pushed + 16 = 16 * (pushed + 1) by omega)]
     have hrb_eq : rb = { rb with
         sp := spF, x19 := cstrBufPtr, x20 := strBufPtr, x21 := BitVec.ofNat 64 pushed,
@@ -412,7 +409,7 @@ theorem main_push_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       (deps.runtime.from_utf8_ok pairs[pushed].1 (spF + 0x1b8#64) .discarded
         pairs[pushed].2 deps.runtimeCtx))
     have hcs1 : MainSimdPreserved rb _ :=
-      mainSimdPreserved_step (mainSimdPreserved_refl rb) ‹Carbon.CalleeSavedPreserved _ _›
+      mainSimdPreserved_step (mainSimdPreserved_refl rb) ‹AtomSep.CalleeSavedPreserved _ _›
     clear hcs
     rw [hutf8 pushed hpushed_lt]
     dsimp only [FromUtf8ResultOwn]
@@ -425,7 +422,7 @@ theorem main_push_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       have ha2 : (spF + 0x1b8#64) + 16#64 = (spF + 0x1c0#64) + 8#64 := by
         rw [BitVec.add_assoc, BitVec.add_assoc]; rfl
       rw [ha1, ha2, ← ptsTo_leBytes64_pair]
-    rw [Carbon.sepConj_assoc, hsret_pair]
+    rw [AtomSep.sepConj_assoc, hsret_pair]
     unfold ptsToU64 at *
     sym_steps 1
     sym_branch hbr_utf8
@@ -526,7 +523,7 @@ theorem main_push_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         (sliceDescsBytes (pairs.take pushed)) physAvail slotsAvail
         deps.placement.parse (cliAllLoadedCtx_to_parse deps.loadedCtx)
         deps.runtimeCtx deps.mallocCtx)
-      have hcs2 := mainSimdPreserved_step hcs1 ‹Carbon.CalleeSavedPreserved _ _›
+      have hcs2 := mainSimdPreserved_step hcs1 ‹AtomSep.CalleeSavedPreserved _ _›
       sym_open_inv as ⟨newPtr, hnew_nz, hnew_al, _, hnew_bnd⟩
       rw [hnewCap_eq] at hnew_bnd ⊢
       rw [sliceDescsBytes_length, htk_len]

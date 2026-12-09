@@ -40,6 +40,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.CliPure
 
+open CryptoVerification.E2E.Record (encSession lenField)
+
 cref_open
 cref_open_tr
 
@@ -64,8 +66,7 @@ open Symbolic.Swarm.CREF.TR (normPending)
 open Symbolic.Swarm.CREF.CliPure.RecvPrekeyProm
 open Symbolic.Swarm.CREF.CliPure.RpkCli
 
-abbrev ho_PromStEntry :=
-  PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
+abbrev ho_PromStEntry := PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
 abbrev ho_PromTREntry := DY.ProtocolEvent.ExecEntryT TREvent
 
 /-! ## Post-move `PureTRRecordStateInv` and `RoleSnapshots` -/
@@ -88,14 +89,12 @@ theorem quiet_trRecordStateInv_symm {interpretation : ExternInterpretation} {r :
 
 theorem prom_inv_of_cRecRel_post
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ms₀ pre post : List Move} {m : Move} {state : HwBytes}
-    (hwf : ProtocolSetupWF r)
+    {g : Ghost} {ms₀ pre post : List Move} {m : Move} {state : HwBytes} (hwf : ProtocolSetupWF r)
     (hpost : MovesFrom InvisibleNoEffect (m.next (runTraceMoves r (ms₀ ++ pre))) post)
     (hrec' : PureCRecRel interpretation r S g (ms₀ ++ (pre ++ m :: post)) r.bob state) :
     TR.PureTRRecordStateInv interpretation r S (pureTrSlots r) g (ms₀ ++ pre ++ [m])
       (fun q => if q = r.bob then some state else none) := by
-  have hinv_post : TR.PureTRRecordStateInv interpretation r S (pureTrSlots r) g
-      (ms₀ ++ (pre ++ m :: post))
+  have hinv_post : TR.PureTRRecordStateInv interpretation r S (pureTrSlots r) g (ms₀ ++ (pre ++ m :: post))
       (fun q => if q = r.bob then some state else none) := by
     rcases hrec' with htr | ⟨hab, _⟩
     · exact htr
@@ -103,10 +102,8 @@ theorem prom_inv_of_cRecRel_post
   exact quiet_trRecordStateInv_symm (prom_quietPost hpost) hinv_post
 
 theorem prom_role_pair_of_roleSnapshots
-    {r : ProtocolSetup} {ms₀ pre : List Move} {m : Move}
-    (hwf : ProtocolSetupWF r)
-    (hrole₀ : RoleSnapshots r (runTraceMoves r ms₀))
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
+    {r : ProtocolSetup} {ms₀ pre : List Move} {m : Move} (hwf : ProtocolSetupWF r)
+    (hrole₀ : RoleSnapshots r (runTraceMoves r ms₀)) (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
     (hm : DecryptBy r.bob m) :
     ∀ (st₁ st₂ : TRState) (i j : Nat),
       ((runTraceMoves r (ms₀ ++ pre ++ [m])).at? i : Option ho_PromStEntry) = some ⟨⟨r.bob, st₁⟩⟩ →
@@ -123,21 +120,17 @@ theorem prom_role_pair_of_roleSnapshots
 
 /-! ## Receiver-chain inclusion and `recordBytes` across `tryDecryptWithStateW` -/
 
-@[local simp] theorem ho_exec_pure_hw {σ α : Type} (a : α) (s : σ) :
-    Mut.exec (pure a : Mut σ α) s = (.ok a, s) := rfl
+@[local simp] theorem ho_exec_pure_hw {σ α : Type} (a : α) (s : σ) : Mut.exec (pure a : Mut σ α) s = (.ok a, s) := rfl
 
-@[local simp] theorem ho_exec_get_hw {σ : Type} (s : σ) :
-    Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
+@[local simp] theorem ho_exec_get_hw {σ : Type} (s : σ) : Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
 
-@[local simp] theorem ho_exec_set_hw {σ : Type} (s' s : σ) :
-    Mut.exec (set s' : Mut σ PUnit) s = (.ok (), s') := rfl
+@[local simp] theorem ho_exec_set_hw {σ : Type} (s' s : σ) : Mut.exec (set s' : Mut σ PUnit) s = (.ok (), s') := rfl
 
 @[local simp] theorem ho_exec_liftE_hw {σ α : Type} (r : Except SignalProtocolError α) (s : σ) :
     Mut.exec (liftE r : Mut σ α) s = (r, s) := by
   cases r <;> rfl
 
-@[local simp] theorem ho_exec_bind_hw {σ α β : Type} (m : Mut σ α) (f : α → Mut σ β) (s : σ) :
-    Mut.exec (m >>= f) s =
+@[local simp] theorem ho_exec_bind_hw {σ α β : Type} (m : Mut σ α) (f : α → Mut σ β) (s : σ) : Mut.exec (m >>= f) s =
       match Mut.exec m s with
       | (.ok a, s') => Mut.exec (f a) s'
       | (.error e, s') => (.error e, s') := by
@@ -170,8 +163,7 @@ private theorem prom_dhRatchetStep_srk_mem {C : Crypto} {their : PublicKey} {coi
     {r0 r1 : RatchetState} {ck : ChainKey}
     (hDh : Mut.exec (RatchetState.dhRatchetStep C their coins) r0 = (.ok ck, r1))
     {rc' : ReceiverChain} (hrc' : rc' ∈ r1.receiverChains) :
-    (∃ rc₀ ∈ r0.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey) ∨
-      rc'.senderRatchetKey = their :=
+    (∃ rc₀ ∈ r0.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey) ∨ rc'.senderRatchetKey = their :=
   _root_.Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.dhRatchetStep_senderRatchetKey_mem hDh hrc'
 
 /-- Across a successful `SessionState.tryDecryptWithStateW`, either every receiver chain in `st'`
@@ -181,15 +173,11 @@ theorem tryDecryptWithStateW_receiverChains_cases {PQ PQC : Type} [Inhabited PQ]
     {C : Crypto} {W : AesW} {spqr : Spqr PQ PQC}
     {expected : Option (List (BitVec 8))} {msg : SignalMessage} {msgType : MessageType}
     {coins : BitVec 256} {st st' : SessionState PQ} {pt : List (BitVec 8)}
-    (hok : Mut.exec (SessionState.tryDecryptWithStateW C W spqr expected msg msgType coins) st =
-      (.ok pt, st')) :
-    (∀ rc' ∈ st'.receiverChains,
-      ∃ rc₀ ∈ st.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey) ∨
+    (hok : Mut.exec (SessionState.tryDecryptWithStateW C W spqr expected msg msgType coins) st = (.ok pt, st')) :
+    (∀ rc' ∈ st'.receiverChains, ∃ rc₀ ∈ st.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey) ∨
     (∃ (ck : ChainKey) (r1 : RatchetState),
-      Mut.exec (RatchetState.dhRatchetStep C msg.senderRatchetKey coins) (ratchetStateOf st) =
-        (.ok ck, r1) ∧
-      ∀ rc' ∈ st'.receiverChains,
-        (∃ rc₀ ∈ st.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey) ∨
+      Mut.exec (RatchetState.dhRatchetStep C msg.senderRatchetKey coins) (ratchetStateOf st) = (.ok ck, r1) ∧
+      ∀ rc' ∈ st'.receiverChains, (∃ rc₀ ∈ st.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey) ∨
           rc'.senderRatchetKey = msg.senderRatchetKey) := by
   obtain ⟨remIk, tr_out, _, hTr, hSt2⟩ := tryDecryptWithStateW_ok_inv hok
   obtain ⟨ck0, r1_0, r2, mkGen, newPqrState, pqrKey, hEnsure, hConsume, _, hMac, _, hTrOut⟩ :=
@@ -207,16 +195,14 @@ theorem tryDecryptWithStateW_receiverChains_cases {PQ PQC : Type} [Inhabited PQ]
     have hmem : rc' ∈ (Mut.exec (RatchetState.takeSkippedKey msg.senderRatchetKey msg.counter)
         (ratchetStateOf st)).2.receiverChains := by
       erw [hTake]; exact hrc'
-    simpa [hrc_r0] using
-      prom_takeSkippedKey_srk_mem msg.senderRatchetKey msg.counter (ratchetStateOf st) hmem
+    simpa [hrc_r0] using prom_takeSkippedKey_srk_mem msg.senderRatchetKey msg.counter (ratchetStateOf st) hmem
   · left
     intro rc' hrc'
     rw [hrc_st'] at hrc'
     have hmemSet : rc' ∈ (Mut.exec (RatchetState.setReceiverChainKey msg.senderRatchetKey ck_next)
         r_adv).2.receiverChains := by
       rw [hSet]; exact hrc'
-    obtain ⟨rc₁, hrc₁, heq₁⟩ :=
-      prom_setReceiverChainKey_srk_mem msg.senderRatchetKey ck_next r_adv hmemSet
+    obtain ⟨rc₁, hrc₁, heq₁⟩ := prom_setReceiverChainKey_srk_mem msg.senderRatchetKey ck_next r_adv hmemSet
     have hmemAdv : rc₁ ∈ (Mut.exec (RatchetState.advanceChain C.F msg.senderRatchetKey msg.counter
         (msg.counter - ck.index).toNat ck) (ratchetStateOf st)).2.receiverChains := by
       erw [hAdv]; exact hrc₁
@@ -230,14 +216,12 @@ theorem tryDecryptWithStateW_receiverChains_cases {PQ PQC : Type} [Inhabited PQ]
     have hmemSet : rc' ∈ (Mut.exec (RatchetState.setReceiverChainKey msg.senderRatchetKey ck_next)
         r_adv).2.receiverChains := by
       rw [hSet]; exact hrc'
-    obtain ⟨rc₂, hrc₂, heq₂⟩ :=
-      prom_setReceiverChainKey_srk_mem msg.senderRatchetKey ck_next r_adv hmemSet
+    obtain ⟨rc₂, hrc₂, heq₂⟩ := prom_setReceiverChainKey_srk_mem msg.senderRatchetKey ck_next r_adv hmemSet
     have hmemAdv : rc₂ ∈ (Mut.exec (RatchetState.advanceChain C.F msg.senderRatchetKey msg.counter
         (msg.counter - ck.index).toNat ck) r1).2.receiverChains := by
       rw [hAdv]; exact hrc₂
     obtain ⟨rc₁, hrc₁, heq₁⟩ :=
-      prom_advanceChain_srk_mem C.F msg.senderRatchetKey msg.counter
-        (msg.counter - ck.index).toNat ck r1 hmemAdv
+      prom_advanceChain_srk_mem C.F msg.senderRatchetKey msg.counter (msg.counter - ck.index).toNat ck r1 hmemAdv
     rcases prom_dhRatchetStep_srk_mem hDh hrc₁ with ⟨rc₀, hrc₀, heq₀⟩ | hnew
     · exact Or.inl ⟨rc₀, by simpa [hrc_r0] using hrc₀, (heq₂.trans heq₁).trans heq₀⟩
     · exact Or.inr ((heq₂.trans heq₁).trans hnew)
@@ -246,13 +230,11 @@ private theorem seedsLen32_of_tryDecryptWithStateW {PQC : Type}
     {C : Crypto} {W : AesW} {spqr : Spqr (List (BitVec 8)) PQC}
     {expected : Option (List (BitVec 8))} {msg : SignalMessage} {msgType : MessageType}
     {coins : BitVec 256} {st st' : SessionState (List (BitVec 8))} {pt : List (BitVec 8)}
-    (hok : Mut.exec (SessionState.tryDecryptWithStateW C W spqr expected msg msgType coins) st =
-      (.ok pt, st'))
+    (hok : Mut.exec (SessionState.tryDecryptWithStateW C W spqr expected msg msgType coins) st = (.ok pt, st'))
     (hSeeds : SeedsLen32 st) :
     SeedsLen32 st' := by
   obtain ⟨remIk, tr_out, _, hTr, hSt'⟩ := tryDecryptWithStateW_ok_inv hok
-  obtain ⟨ck, r1, r2, mkGen, newPqrState, pqrKey, hens, hcmk, _, _, _, hTrOut⟩ :=
-    tripleRatchet_decryptW_ok_inv hTr
+  obtain ⟨ck, r1, r2, mkGen, newPqrState, pqrKey, hens, hcmk, _, _, _, hTrOut⟩ := tripleRatchet_decryptW_ok_inv hTr
   rw [hSt', hTrOut]
   have h1 : RatchetSeedsLen32 r1 := by
     have h := ensureReceiverChain_preserves C msg.senderRatchetKey coins
@@ -260,36 +242,31 @@ private theorem seedsLen32_of_tryDecryptWithStateW {PQC : Type}
       hSeeds
     simpa [hens] using h
   have h2 : RatchetSeedsLen32 r2 := by
-    have h := consumeMessageKey_preserves C.F msg.senderRatchetKey ck
-      msg.counter msgType r1 h1
+    have h := consumeMessageKey_preserves C.F msg.senderRatchetKey ck msg.counter msgType r1 h1
     simpa [hcmk] using h
   exact h2
 
 private theorem flatten_map_lenField_length_ge_prom {α : Type} (tag : Nat) (f : α → List (BitVec 8))
     (l : List α) (x : α) (hx : x ∈ l) :
-    (f x).length ≤
-      ((l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten).length := by
+    (f x).length ≤ ((l.map fun c => lenField tag (f c)).flatten).length := by
   induction l with
   | nil => cases hx
   | cons y ys ih =>
     simp only [List.map_cons, List.flatten_cons, List.length_append]
     rcases List.mem_cons.mp hx with rfl | hmem
-    · unfold CryptoVerification.E2E.Record.lenField; simp only [List.length_append]; omega
+    · unfold lenField; simp only [List.length_append]; omega
     · have := ih hmem; omega
 
 private theorem encReceiverChain_length_le_encSession_prom (s : Session (List (BitVec 8)))
     (rc : ReceiverChain) (hrc : rc ∈ s.state.receiverChains) :
-    (CryptoVerification.E2E.Record.encReceiverChain rc).length ≤
-      (CryptoVerification.E2E.Record.encSession s).length := by
+    (CryptoVerification.E2E.Record.encReceiverChain rc).length ≤ (encSession s).length := by
   have h1 := flatten_map_lenField_length_ge_prom 7 CryptoVerification.E2E.Record.encReceiverChain
     s.state.receiverChains rc hrc
-  unfold CryptoVerification.E2E.Record.encSession; simp only [List.length_append]; omega
+  unfold encSession; simp only [List.length_append]; omega
 
-private theorem encSession_length_le_encodeRecord_prom (s : Session (List (BitVec 8))) :
-    (CryptoVerification.E2E.Record.encSession s).length ≤
+private theorem encSession_length_le_encodeRecord_prom (s : Session (List (BitVec 8))) : (encSession s).length ≤
       (CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩).length := by
-  unfold CryptoVerification.E2E.Record.encodeRecord CryptoVerification.E2E.Record.msgField
-    CryptoVerification.E2E.Record.lenField
+  unfold CryptoVerification.E2E.Record.encodeRecord CryptoVerification.E2E.Record.msgField lenField
   dsimp only [Option.map_some]
   simp only [List.length_append]
   omega
@@ -316,7 +293,7 @@ theorem recordBytes_of_promAcceptOut
     intro rc hrc mk hmk
     have h32 := hSeeds' rc hrc mk hmk
     omega
-  have hsess_len : (CryptoVerification.E2E.Record.encSession sess').length < 2 ^ 64 := by
+  have hsess_len : (encSession sess').length < 2 ^ 64 := by
     have hle := encSession_length_le_encodeRecord_prom sess'
     rw [← hOut.hstate] at hle
     omega
@@ -337,8 +314,7 @@ theorem prom_sm_recordBytes
 
 theorem ho_prom_normPending_of_canonical_Q
     {Q : List (BitVec 8) → Prop} {rec : HwBytes} {rr₀ : RecordRec} {sess : Session (List (BitVec 8))}
-    (hrec : rec = recordBytes rr₀)
-    (hcan : Symbolic.Swarm.CREF.TR.Pure.slots_RecordCanonical_Q Q rec sess) :
+    (hrec : rec = recordBytes rr₀) (hcan : Symbolic.Swarm.CREF.TR.Pure.slots_RecordCanonical_Q Q rec sess) :
     normPending rr₀ = normPending (sessionToRecordRecPending sess) := by
   apply TR.recordBytes_injective
   rw [← hrec, (recordBytes_sessionToRecordRecPending_of_canonical_Q hcan).2]

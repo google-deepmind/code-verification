@@ -32,11 +32,11 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.ChunkedRecvSendCt2Pure
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac ptsTo ptsToU16 ptsTo_append
   word128OfBytesLE_append_leBytes128_sixteen
 )
-open Carbon.Pure (leBytes128_length leBytes128_word128OfBytesLE word128OfBytesLE_leBytes128)
+open AtomSep.Pure (leBytes128_length leBytes128_word128OfBytesLE word128OfBytesLE_leBytes128)
 open VerifiedLibraries.Mallocng.Pure (
   MMAP_THRESHOLD mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost
 )
@@ -294,7 +294,7 @@ private theorem leBytes64_even (u : BitVec 64) : (leBytes64 u).length % 2 = 0 :=
 theorem leBytes128_rev16_128 (v : BitVec 128) :
     leBytes128 (rev16_128 v) = swapAdjacentPairs (leBytes128 v) := by
   unfold rev16_128
-  rw [Carbon.array_leBytes128_append64, Arm64.leBytes128.eq_1 v]
+  rw [AtomSep.array_leBytes128_append64, Arm64.leBytes128.eq_1 v]
   have htr : v.truncate 64 = v.extractLsb' 0 64 := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
   rw [htr, swapAdjacentPairs_append_even _ _ (leBytes64_even _), leBytes64_rev16_64, leBytes64_rev16_64]

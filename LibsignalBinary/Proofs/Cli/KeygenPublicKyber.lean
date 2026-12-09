@@ -42,14 +42,14 @@ namespace LibsignalBinary.Proofs.Cli.KeygenPublicKyber
 
 open Arm64 (leBytes32 leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails GName AbiSpec AbiCallOk Reaches MachineRegs
   CalleeSavedPreserved StackBelow CodeAtomLoaded
   regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsToUninit_add bupd_intro sepExists_intro
   pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoVerification.RecordCodecs (SignedPreKeyRecordStructure)
 open CryptoVerification.SignalSession (le32)
 open VerifiedLibraries.Mallocng (MallocngBlock)
@@ -179,12 +179,12 @@ private theorem pull_vec_exists {block : BitVec 64 → Nat → SepProp}
             else emp)) ∗ R) ⊢ Q) :
     (RustVecU8Own block ptr dq bs ∗ R) ⊢ Q := by
   dsimp only [RustVecU8Own]
-  rw [Carbon.sepExists_sepConj_left]
-  refine Carbon.sepExists_elim fun cap => ?_
-  rw [Carbon.sepExists_sepConj_left]
-  refine Carbon.sepExists_elim fun bufPtr => ?_
-  rw [Carbon.sepConj_assoc]
-  refine Carbon.pure_sepConj_elim_left fun ⟨h24, hle, h63, hne, hbnd⟩ => ?_
+  rw [AtomSep.sepExists_sepConj_left]
+  refine AtomSep.sepExists_elim fun cap => ?_
+  rw [AtomSep.sepExists_sepConj_left]
+  refine AtomSep.sepExists_elim fun bufPtr => ?_
+  rw [AtomSep.sepConj_assoc]
+  refine AtomSep.pure_sepConj_elim_left fun ⟨h24, hle, h63, hne, hbnd⟩ => ?_
   exact Entails.trans (by sep_perm) (h cap bufPtr h24 hle h63 hne hbnd)
 
 private theorem open_spk_pub_sig {block : BitVec 64 → Nat → SepProp}
@@ -220,7 +220,7 @@ private theorem open_spk_pub_sig {block : BitVec 64 → Nat → SepProp}
         ptsToU32 (ptr + 80#64) dq rec.id ∗
         ptsTo (ptr + 84#64) dq pad4 := by
   dsimp only [SignedPreKeyRecordStructureOwn]
-  refine Carbon.sepExists_elim fun pad4 => Carbon.pure_sepConj_elim_left fun ⟨h88, hp4⟩ => ?_
+  refine AtomSep.sepExists_elim fun pad4 => AtomSep.pure_sepConj_elim_left fun ⟨h88, hp4⟩ => ?_
   refine pull_vec_exists fun pkCap pkPtr hpk24 hpk_le hpk63 hpk_ne hpk_bnd => ?_
   refine Entails.trans (by sep_cancel; exact Entails.rfl)
     (pull_vec_exists (ptr := ptr + 48#64) (bs := rec.signature)
@@ -324,7 +324,7 @@ private theorem sp208_bounds {sp : BitVec 64} (h208 : 208 ≤ sp.toNat) :
     rw [BitVec.toNat_add, hsub]; change (sp.toNat - 208 + 64) % 2 ^ 64 = _; exact Nat.mod_eq_of_lt (by omega)
   omega
 
-private def sliceConcat3NzDeserSpec (γ : GName) (pl : LinkPlacement)
+@[expose] def sliceConcat3NzDeserSpec (γ : GName) (pl : LinkPlacement)
     (sret slicesPtr p0 p1 p2 : BitVec 64) (dqArr dq0 dq1 dq2 : Dfrac)
     (s0 s1 s2 : List (BitVec 8))
     (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) : AbiSpec where
@@ -354,25 +354,16 @@ private def sliceConcat3NzDeserSpec (γ : GName) (pl : LinkPlacement)
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys tot) (remSlots6400 - poolAllocSlots6400 tot)
 
-@[local simp] private theorem sliceConcat3NzDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sret slicesPtr p0 p1 p2 : BitVec 64) (dqArr dq0 dq1 dq2 : Dfrac) (s0 s1 s2 : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (sliceConcat3NzDeserSpec γ pl sret slicesPtr p0 p1 p2 dqArr dq0 dq1 dq2 s0 s1 s2
-      gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[local simp] private theorem sliceConcat3NzDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sret slicesPtr p0 p1 p2 : BitVec 64) (dqArr dq0 dq1 dq2 : Dfrac) (s0 s1 s2 : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (sliceConcat3NzDeserSpec γ pl sret slicesPtr p0 p1 p2 dqArr dq0 dq1 dq2 s0 s1 s2
-      gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sliceConcat3NzDeserSpec
 
 set_option maxHeartbeats 400000 in
-private theorem slice_concat3_nz_deser_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+theorem slice_concat3_nz_deser_gen_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (hplR : RuntimePlacement pl) (hplK : CliKeygenPlacement pl)
-    (hctxS : ctx ⊢ CliStoresLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hplR : RuntimePlacement pl)
+    (hno_ven : ∀ off, pl.veneerAt cliSliceConcatAtom.id off = none)
+    (hcode : ctx ⊢ CodeAtomLoaded cliSliceConcatAtom pl)
+    (hmc_ctx : ctx ⊢ CodeAtomLoaded memcpyAtom pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (pool : KeygenPoolContracts onExit pl ctx γ)
     (sret slicesPtr p0 p1 p2 : BitVec 64) (dqArr dq0 dq1 dq2 : Dfrac)
     (s0 s1 s2 : List (BitVec 8))
@@ -380,15 +371,11 @@ private theorem slice_concat3_nz_deser_ok {onExit : ProcessOutcome → Prop} {pl
     AbiCallOk onExit (pl.atomAddr cliSliceConcatAtom.id) ctx
       (sliceConcat3NzDeserSpec γ pl sret slicesPtr p0 p1 p2 dqArr dq0 dq1 dq2 s0 s1 s2
         gid0 ma0 m0 paFloor saFloor remPhys remSlots6400) := by
-  have hcode : ctx ⊢ CodeAtomLoaded cliSliceConcatAtom pl :=
-    Entails.trans hctxS (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart1; sep_cancel)
-  have hmc_ctx : ctx ⊢ CodeAtomLoaded memcpyAtom pl :=
-    Entails.trans hctxS (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart1; sep_cancel)
-  have hven_shim := hplK.no_veneers cliSliceConcatAtom.id 0x5c
-  have hven_alloc := hplK.no_veneers cliSliceConcatAtom.id 0x68
-  have hven_mc0 := hplK.no_veneers cliSliceConcatAtom.id 0xa8
-  have hven_mc1 := hplK.no_veneers cliSliceConcatAtom.id 0xe0
-  have hven_mc2 := hplK.no_veneers cliSliceConcatAtom.id 0x11c
+  have hven_shim := hno_ven 0x5c
+  have hven_alloc := hno_ven 0x68
+  have hven_mc0 := hno_ven 0xa8
+  have hven_mc1 := hno_ven 0xe0
+  have hven_mc2 := hno_ven 0x11c
   have hshim := rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) (pl := pl) hplR hrt
   have halloc := pool.rust_alloc_ok gid0 ma0 m0 paFloor saFloor
     (s0.length + s1.length + s2.length) remPhys remSlots6400
@@ -542,6 +529,22 @@ private theorem slice_concat3_nz_deser_ok {onExit : ProcessOutcome → Prop} {pl
                         refine Entails.trans ?_ (bupd_intro _)
                         sep_rw [hmerge01]; sep_rw [hmerge012]; sep_rw [hpack]; sep_cancel
       · exfalso; rw [bit63_false_of_lt_pow63 htot63] at hbr_tbz; simp at hbr_tbz
+
+private theorem slice_concat3_nz_deser_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {γ : GName}
+    (hplR : RuntimePlacement pl) (hplK : CliKeygenPlacement pl)
+    (hctxS : ctx ⊢ CliStoresLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (pool : KeygenPoolContracts onExit pl ctx γ)
+    (sret slicesPtr p0 p1 p2 : BitVec 64) (dqArr dq0 dq1 dq2 : Dfrac)
+    (s0 s1 s2 : List (BitVec 8))
+    (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
+    AbiCallOk onExit (pl.atomAddr cliSliceConcatAtom.id) ctx
+      (sliceConcat3NzDeserSpec γ pl sret slicesPtr p0 p1 p2 dqArr dq0 dq1 dq2 s0 s1 s2
+        gid0 ma0 m0 paFloor saFloor remPhys remSlots6400) :=
+  slice_concat3_nz_deser_gen_ok hplR (hplK.no_veneers cliSliceConcatAtom.id)
+    (Entails.trans hctxS (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart1; sep_cancel))
+    (Entails.trans hctxS (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart1; sep_cancel))
+    hrt pool sret slicesPtr p0 p1 p2 dqArr dq0 dq1 dq2 s0 s1 s2 gid0 ma0 m0 paFloor saFloor remPhys remSlots6400
 
 set_option maxHeartbeats 600000 in
 private theorem cli_pub_kyber_tail_1b8_ok
@@ -1075,12 +1078,12 @@ private theorem cli_pub_kyber_pre_key_deser_atom_impl
           (Reaches.frame (SignedPreKeyRecordStructureOwn (MallocngBlock γ) rb.x4 dqRec rec) htail))
         · rw [hx3, hpk_eq]; sep_perm
         · intro pc'
-          rw [Carbon.sepConj_assoc]
-          refine Carbon.sepConj_mono_right _ ?_
-          rw [Carbon.sepExists_sepConj_left]
-          refine Carbon.sepExists_mono fun rb' => ?_
-          rw [Carbon.sepConj_assoc]
-          exact Carbon.pure_sepConj_elim_left fun hcs => pure_sepConj_intro_left hcs (by rw [hpk_eq]; sep_perm)
+          rw [AtomSep.sepConj_assoc]
+          refine AtomSep.sepConj_mono_right _ ?_
+          rw [AtomSep.sepExists_sepConj_left]
+          refine AtomSep.sepExists_mono fun rb' => ?_
+          rw [AtomSep.sepConj_assoc]
+          exact AtomSep.pure_sepConj_elim_left fun hcs => pure_sepConj_intro_left hcs (by rw [hpk_eq]; sep_perm)
 
 /-- Pooled `PublicFiles::kyber_pre_key` atom contract on `DeserHeap0` (`C11`). -/
 theorem cli_pub_kyber_pre_key_deser_atom_ok

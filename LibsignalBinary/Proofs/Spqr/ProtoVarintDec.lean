@@ -32,11 +32,11 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoVarintDec
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails Reaches emp ptsTo ptsToU64
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails Reaches emp ptsTo ptsToU64
   ptsToUninit sepExists sepExists_intro sepConj_mono sepConj_mono_left sepConj_mono_right
   sepConj_elim_left sepConj_elim_right pure_sepConj_intro_left bupd_frame_r
   ptsTo_uninit_of_full ptsTo_append)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1.Proto (DecodeErr decodeVarint decodeVarintAux)
 open CryptoVerification.LibsignalTripleRatchet (varintSlow)
 open GeneratedLean.VDec.SpqrDecodeVarintDecomp (spqrDecodeVarintMachCFG spqrDecodeVarintHints
@@ -266,7 +266,7 @@ private theorem prostErrFromUninitPad_ok {onExit : ProcessOutcome → Prop} {pl 
   intro rb cap hsp hcap; dsimp only [prostErrFromUninitPadSpec] at hcap ⊢
   refine Reaches.mono_pre
     (P' := ⌜rb.x0 = kindPtr ∧ kindPtr.toNat + 48 ≤ 2 ^ 64 ∧ mallocPhysCost 72 ≤ pa ∧ mallocSlotsCost 72 ≤ sa⌝ ∗
-      (ptsToUninit (kindPtr + 8#64) 40 ∗ (ctx ∗ Carbon.regsOwn rb ∗ Carbon.StackBelow rb.sp cap ∗
+      (ptsToUninit (kindPtr + 8#64) 40 ∗ (ctx ∗ AtomSep.regsOwn rb ∗ AtomSep.StackBelow rb.sp cap ∗
         ptsToU64 kindPtr .full invalidVarintKindWord ∗ heap pa sa)))
     (by sep_perm) (Reaches.pure_left fun ⟨hx0, h48, hpa, hsa⟩ =>
       Reaches.materialize_uninit (kindPtr + 8#64) 40 fun padBs hpad_len => ?_)
@@ -275,7 +275,7 @@ private theorem prostErrFromUninitPad_ok {onExit : ProcessOutcome → Prop} {pl 
     have hl8 : (leBytes64 invalidVarintKindWord).length = 8 := by simp [leBytes64]
     rw [ptsTo_append (by rw [hl8, hpad_len]; omega), hl8]
   have hlen48 : (leBytes64 invalidVarintKindWord ++ padBs).length = 48 := by rw [List.length_append, hpad_len]; rfl
-  refine Reaches.mono_post (fun _ => sepConj_mono_right _ (Carbon.sepExists_mono fun rb' =>
+  refine Reaches.mono_post (fun _ => sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' =>
     sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))))
     (Reaches.mono_pre ?_ (herr_from kindPtr (leBytes64 invalidVarintKindWord ++ padBs) pa sa rb cap hsp hcap))
   · dsimp only [prostDecodeErrorFromSpec]
@@ -283,7 +283,7 @@ private theorem prostErrFromUninitPad_ok {onExit : ProcessOutcome → Prop} {pl 
       (prostDecodeErrOwn_of_inner_zero block rb'.x0 _ (prostKindNonOwning_of_word padBs (k := 1) (by omega) rfl)))) ?_
     rw [hlen48]; exact bupd_frame_r _ _
   · dsimp only [prostDecodeErrorFromSpec]
-    refine Entails.trans (by sep_perm : _ ⊢ ctx ∗ Carbon.regsOwn rb ∗ Carbon.StackBelow rb.sp cap ∗
+    refine Entails.trans (by sep_perm : _ ⊢ ctx ∗ AtomSep.regsOwn rb ∗ AtomSep.StackBelow rb.sp cap ∗
       ((ptsTo kindPtr .full (leBytes64 invalidVarintKindWord) ∗ ptsTo (kindPtr + 8#64) .full padBs) ∗ heap pa sa)) ?_
     rw [hmerge48]
     exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -440,7 +440,7 @@ private theorem dec_err_blk31 {pl : LinkPlacement}
       ptsToU64 (slicePtr + 8#64) .full (BitVec.ofNat 64 bs.length) ∗ ptsTo dataPtr dq bs ∗ heap pa sa)) ?_
   refine IRReaches.ptsToUninit_va_bound (by decide : 0 < 48) fun hab_va => ?_
   have hab48 : (ab 0).toNat + 48 ≤ 2 ^ 64 := le_trans hab_va (by decide)
-  rw [show (48 : Nat) = 8 + 40 from rfl, Carbon.ptsToUninit_add (by omega)]
+  rw [show (48 : Nat) = 8 + 40 from rfl, AtomSep.ptsToUninit_add (by omega)]
   ir_blk; refine VDec.IR.wpOps_store64_uninit (by ir_pull_frame) ?_; ir_pure
   refine wpOps_call1 (spec := abiCallSpec 1 1 (prostErrFromUninitPadSpec heap block (ab 0) pa sa sn))
     (R := ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToU64 slicePtr .full dataPtr ∗
@@ -488,8 +488,8 @@ private theorem dec_slow_blk32 {pl : LinkPlacement}
         ptsToU64 (slicePtr + 8#64) .full (BitVec.ofNat 64 (bs.length - min 10 bs.length)) ∗ ptsTo dataPtr dq bs ∗
         ProstDecodeErrorInnerOwn block r1 (leBytes64 invalidVarintKindWord ++ padBs) 0 [] ∗
         heap (pa - mallocPhysCost 72) (sa - mallocSlotsCost 72) ∗ ptsToUninit (ab 0) 48)
-      · simp only [Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_right]
-        exact Carbon.sepExists_mono fun _ => by sep_perm
+      · simp only [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right]
+        exact AtomSep.sepExists_mono fun _ => by sep_perm
       ir_exists padBs; ir_pure_left hr; rcases hr with ⟨rfl, _⟩
       have hforget : (ptsToU64 slicePtr .full (dataPtr + BitVec.ofNat 64 (min 10 bs.length)) ∗
           ptsToU64 (slicePtr + 8#64) .full (BitVec.ofNat 64 (bs.length - min 10 bs.length))) ⊢ |==> ptsToUninit slicePtr 16 := by
@@ -519,8 +519,7 @@ set_option hygiene false in
 local macro "fast32_cc_dead" cst:term "," valNat:term : tactic =>
   `(tactic| (
     ir_blk; ir_branch_bv hcc
-    · exfalso; try ir_bv at hcc
-      have h_cst_val : ($cst : BitVec 32).toNat = $valNat := by decide
+    · exfalso; rw [show ($cst : BitVec 32).toNat = $valNat from rfl] at hcc
       have := of_decide_eq_true hcc; omega))
 
 private theorem dec_fast_blk16 {pl : LinkPlacement}
@@ -714,7 +713,7 @@ private theorem decode_varint_ir_ok (pl : LinkPlacement)
   apply irFnOk_abi1; intro ab a0
   rw [show spqrDecodeVarintIR.allocas = [48] from rfl]
   dsimp only [prostDecodeVarintSpec, ProstBufCursorOwn, allocasUninit]
-  refine IRReaches.conseq (by unfold DecState; rw [Carbon.sepConj_emp]; sep_perm : _ ⊢
+  refine IRReaches.conseq (by unfold DecState; rw [AtomSep.sepConj_emp]; sep_perm : _ ⊢
     ⌜a0 = bufPtrPtr ∧ mallocPhysCost 72 ≤ pa ∧ mallocSlotsCost 72 ≤ sa⌝ ∗
     (⌜bufPtrPtr.toNat + 8 ≤ 2 ^ 64 ∧ slicePtr.toNat + 16 ≤ 2 ^ 64 ∧ dataPtr.toNat + bs.length ≤ 2 ^ 64⌝ ∗
       DecState heap bufPtrPtr slicePtr dataPtr dq bs pa sa ab)) ?_
@@ -794,7 +793,7 @@ theorem prost_decode_varint_of_code {onExit : ProcessOutcome → Prop} {pl : Lin
   · intro rb cap _ _; dsimp only [prostDecodeVarintSpec]
     exact Reaches.mono_pre
       (P' := ⌜rb.x0 = bufPtrPtr ∧ mallocPhysCost 72 ≤ physAvail ∧ mallocSlotsCost 72 ≤ slotsAvail⌝ ∗
-        (ctx ∗ Carbon.regsOwn rb ∗ Carbon.StackBelow rb.sp cap ∗
+        (ctx ∗ AtomSep.regsOwn rb ∗ AtomSep.StackBelow rb.sp cap ∗
           ProstBufCursorOwn bufPtrPtr slicePtr dataPtr bs ∗ ptsTo dataPtr dq bs ∗ heap physAvail slotsAvail))
       (by sep_perm) (Reaches.pure_left fun ⟨_, hpa, hsa⟩ => absurd ⟨hpa, hsa⟩ hbudget)
 

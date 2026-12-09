@@ -28,7 +28,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 /-! ## 1. Step-Indexed `RawVecInner::finish_grow` (Fresh) & Generic-Heap Realloc -/
@@ -68,17 +68,7 @@ def finishGrowFreshStepSpec (initHeap : Nat → Nat → Nat → SepProp)
     initHeap (k + 1) (physAvail - Mallocng.Pure.mallocPhysCost newReq)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost newReq)
 
-theorem finishGrowFreshStepSpec_frameX16 (initHeap : Nat → Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (outPtr : BitVec 64)
-    (k physAvail slotsAvail allocStackNeed : Nat) :
-    (finishGrowFreshStepSpec initHeap block outPtr k physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem finishGrowFreshStepSpec_frameX30 (initHeap : Nat → Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (outPtr : BitVec 64)
-    (k physAvail slotsAvail allocStackNeed : Nat) :
-    (finishGrowFreshStepSpec initHeap block outPtr k physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames finishGrowFreshStepSpec
 
 attribute [local simp]
   rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
@@ -312,17 +302,7 @@ def doReserveFreshU8StepSpec (initHeap : Nat → Nat → Nat → SepProp)
       initHeap (k + 1) (physAvail - Mallocng.Pure.mallocPhysCost newCap)
         (slotsAvail - Mallocng.Pure.mallocSlotsCost newCap)
 
-theorem doReserveFreshU8StepSpec_frameX16 (initHeap : Nat → Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (k physAvail slotsAvail allocStackNeed : Nat) :
-    (doReserveFreshU8StepSpec initHeap block selfPtr oldPtr k physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem doReserveFreshU8StepSpec_frameX30 (initHeap : Nat → Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (k physAvail slotsAvail allocStackNeed : Nat) :
-    (doReserveFreshU8StepSpec initHeap block selfPtr oldPtr k physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doReserveFreshU8StepSpec
 
 attribute [local simp] doReserveFreshU8StepSpec_frameX16 doReserveFreshU8StepSpec_frameX30
 
@@ -546,19 +526,7 @@ def smallProbeReadNonEmptyStepSpec (initHeap : Nat → Nat → Nat → SepProp)
       initHeap (k + 1) (physAvail - Mallocng.Pure.mallocPhysCost cap0)
         (slotsAvail - Mallocng.Pure.mallocSlotsCost cap0)
 
-theorem smallProbeReadNonEmptyStepSpec_frameX16 (initHeap : Nat → Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (vecPtr oldPtr : BitVec 64)
-    (origStdin : List (BitVec 8)) (k physAvail slotsAvail allocStackNeed : Nat) :
-    (smallProbeReadNonEmptyStepSpec initHeap block vecPtr oldPtr origStdin
-      k physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem smallProbeReadNonEmptyStepSpec_frameX30 (initHeap : Nat → Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (vecPtr oldPtr : BitVec 64)
-    (origStdin : List (BitVec 8)) (k physAvail slotsAvail allocStackNeed : Nat) :
-    (smallProbeReadNonEmptyStepSpec initHeap block vecPtr oldPtr origStdin
-      k physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames smallProbeReadNonEmptyStepSpec
 
 private theorem reaches_pure_4th_pr {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C rest : SepProp} {P : Prop} {post : BitVec 64 → SepProp}

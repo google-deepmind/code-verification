@@ -21,6 +21,9 @@ public import Computational.Proofs.IntermediateSpecs.LegacyHeadlines.Session
 public import Computational.Proofs.IntermediateSpecs.LegacyHeadlines.Composition
 public import Computational.Proofs.IntermediateSpecs.LegacyHeadlines.LibsignalCli
 public import Computational.Proofs.IntermediateSpecs.LegacyHeadlines.HeadlineKeygenAbstract
+import Computational.Proofs.SpecLemmas.Complexity.AdversaryClassLemmas
+import Computational.Proofs.SpecLemmas.Complexity.MachineLemmas
+import Computational.Proofs.SpecLemmas.Complexity.TwoClauseLemmas
 
 /-!
 # Kernel-Checked `old ↔ new` Headline Equivalences (23 `↔` Theorems, `std3`-Only)
@@ -43,6 +46,11 @@ set_option autoImplicit false
 
 open scoped BigOperators ENNReal
 open OracleComp OracleSpec
+open Computational.Proofs.SpecLemmas.Complexity.AdversaryClassLemmas
+  (wordRAMGameRealizesBudget_single_eq wordRAMGameRealizes_single_uniform_eq)
+open Computational.Proofs.SpecLemmas.Complexity.MachineLemmas
+  (forall_admissibleBudget_wireMax_iff)
+open Computational.Proofs.SpecLemmas.Complexity.TwoClauseLemmas (iff_and iff_and_split)
 
 namespace SignalPqxdh.Security.Abstract
 
@@ -365,26 +373,28 @@ theorem sessionSecureAt_iff_abstract {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sam
     [BitCodec Pt] [Inhabited Pt] (advice : SessionAdvice) (ℓ : ℕ) :
     SessionSecureAt (Pt := Pt) advice ℓ ↔ SessionSecureAbstractAt (Pt := Pt) advice.session ℓ := by
   unfold SessionSecureAt SessionSecureAbstractAt
-  dsimp only
+  dsimp only [SessionScenario.spqrKemFailTerm]
   constructor
-  · intro h hLawful ⟨k, hk, hEncLen⟩ C K Dh encPt encT decT idA idB s δ_dh hOK
-      qep q hq32 w n T_A D_A hWin hMin hWidth hFits A hQ hRAM
+  · intro h hLawful ⟨k, hk, hEncLen⟩ C K Dh encPt encT decT idA idB s δ_dh δ_spqr hOK hSpqr
+      qep q hq32 w n T_A D_A hWin hMin hWidth hFits A hQ hCoins hRAM
     have hFits' : Fits w (1 * D_A + 0) := by rw [Nat.one_mul, Nat.add_zero]; exact hFits
     let sc : SessionScenario Pt ℓ :=
-      ⟨⟨hLawful, k, hk, hEncLen⟩, C, K, qep, decT, encT, Dh, encPt, δ_dh, idA, idB, s, hOK⟩
+      ⟨⟨hLawful, k, hk, hEncLen⟩, C, K, qep, decT, encT, Dh, encPt, δ_dh, δ_spqr, idA, idB, s,
+        hOK, hSpqr⟩
     let qp : SessionQueryProfile := ⟨q, hq32⟩
     let res : AdmissibleBudget (sc.machineReq qp) :=
       ⟨w, n, T_A, D_A, hWin, hMin, hWidth, hFits'⟩
-    exact h sc qp res A hQ hRAM
-  · intro h sc qp res A hQ hRAM
+    exact h sc qp res A hQ hCoins hRAM
+  · intro h sc qp res A hQ hCoins hRAM
     have hFits : Fits res.w res.advice := by
       have h' := res.hAdviceFits
       dsimp only [SessionScenario.machineReq] at h'
       rwa [Nat.one_mul, Nat.add_zero] at h'
     exact h sc.ptCodec.hLawful ⟨sc.ptCodec.width, sc.ptCodec.hWidthLe, sc.ptCodec.hEncodeLen⟩
-      sc.C sc.K sc.Dh sc.encPt sc.encT sc.decT sc.idA sc.idB sc.s sc.δ_dh sc.hGroupKem
+      sc.C sc.K sc.Dh sc.encPt sc.encT sc.decT sc.idA sc.idB sc.s sc.δ_dh sc.δ_spqr
+      sc.hGroupKem sc.hSpqrKem
       sc.qep qp.q qp.hCounterFits32 res.w res.n res.steps res.advice
-      res.hWindow res.hWireMin res.hWidthOK hFits A hQ hRAM
+      res.hWindow res.hWireMin res.hWidthOK hFits A hQ hCoins hRAM
 
 /-- Exact logical equivalence between clean `SessionSecure` and legacy `SessionSecureAbstract` at
 `SessionAdvice.default.session = sessionAdviceBudget = 2 ^ 33`. -/
@@ -403,24 +413,25 @@ theorem modelSecureAt_iff_abstract {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampl
     ModelSecureAt (Pt := Pt) advice S ℓ ↔
       ModelSecureAbstractAt (Pt := Pt) advice.comp advice.keyIndPrim advice.session S ℓ := by
   unfold ModelSecureAt ModelSecureAbstractAt
-  dsimp only
+  dsimp only [CompositionScenario.spqrKemFailTerm, MultiSessionQueryProfile.qDR]
   constructor
-  · intro h hLawful ⟨k, hk, hEncLen⟩ hSetup P C K qep decT encT Dh encPt δ_kem δ_dh
-      hWF hSpqr hKem hOK b qStart qs hq32 w n T_A D_A hWin hMin hWidth hFits A hBnd hRAM
+  · intro h hLawful ⟨k, hk, hEncLen⟩ hSetup P C K qep decT encT Dh encPt δ_kem δ_dh δ_spqr
+      hWF hSpqr hKem hOK hSpqrKem b qStart qs hq32 w n T_A D_A hWin hMin hWidth hFits A hBnd
+      hCoins hRAM
     let sc : CompositionScenario Pt S ℓ :=
       ⟨⟨hLawful, k, hk, hEncLen⟩, hSetup, P, C, K, qep, decT, encT, Dh, encPt, δ_kem, δ_dh,
-        hWF, hSpqr, hKem, hOK⟩
+        δ_spqr, hWF, hSpqr, hKem, hOK, hSpqrKem⟩
     let qp : MultiSessionQueryProfile := ⟨b, qStart, qs, hq32⟩
     let res : AdmissibleBudget (sc.machineReq advice qp) :=
       ⟨w, n, T_A, D_A, hWin, hMin, hWidth, hFits⟩
-    exact TwoClauseSecurity.iff_and_split.mp (h sc qp res A hBnd hRAM)
-  · intro h sc qp res A hBnd hRAM
-    exact TwoClauseSecurity.iff_and_split.mpr
+    exact iff_and_split.mp (h sc qp res A hBnd hCoins hRAM)
+  · intro h sc qp res A hBnd hCoins hRAM
+    exact iff_and_split.mpr
       (h sc.ptCodec.hLawful ⟨sc.ptCodec.width, sc.ptCodec.hWidthLe, sc.ptCodec.hEncodeLen⟩
-        sc.hSetup sc.P sc.C sc.K sc.qep sc.decT sc.encT sc.Dh sc.encPt sc.δ_kem sc.δ_dh
-        sc.hWF sc.hSpqr sc.hKem sc.hGroupKem qp.b qp.qStart qp.qs qp.hCounterFits32
+        sc.hSetup sc.P sc.C sc.K sc.qep sc.decT sc.encT sc.Dh sc.encPt sc.δ_kem sc.δ_dh sc.δ_spqr
+        sc.hWF sc.hSpqr sc.hKem sc.hGroupKem sc.hSpqrKem qp.b qp.qStart qp.qs qp.hCounterFits32
         res.w res.n res.steps res.advice res.hWindow res.hWireMin res.hWidthOK res.hAdviceFits
-        A hBnd hRAM)
+        A hBnd hCoins hRAM)
 
 /-- Exact logical equivalence between clean `ModelSecure` and legacy `ModelSecureAbstract` at
 `CompositionAdvice.default = (2 ^ 28, 2 ^ 31, 2 ^ 33)`. -/
@@ -450,7 +461,7 @@ private theorem cliRunner_twoClause_iff_conclusion {kem : KemChoice} {S : Setup}
     let ov := sc.overhead advice qp res
     TwoClauseSecurity
         (adv            := sc.advantage run A)
-        (commonTerms    := ov.sessionBoundSum + sc.kemFailureTerms run A
+        (commonTerms    := ov.sessionBoundSum + sc.kemFailureTerms qp
                            + sc.excusedAbortTerm run exc? A)
         (realKeyIndTerm := ov.inSecKeyIndReal)
         (roPrimTerm     := ov.pqxdhPrimBound)
@@ -458,11 +469,11 @@ private theorem cliRunner_twoClause_iff_conclusion {kem : KemChoice} {S : Setup}
         (wireBits       := res.n) ↔
       CliAbstractConclusion advice.cli advice.keyIndPrim advice.session S ℓ
         res.w res.n res.steps res.advice run kem.unreachedPrims kem.primitives exc?
-        sc.δ_kem sc.qep qp.b qp.qStart qp.qs A := by
+        sc.δ_kem sc.δ_spqr sc.qep qp.b qp.qStart qp.qs A := by
   dsimp only [CliScenario.overhead, CliScenario.advantage, CliScenario.kemFailureTerms,
-    CliScenario.cliKemFailProb, CliAbstractConclusion, KemChoice.modelPrimsBundle,
-    MultiSessionQueryProfile.b_ki]
-  rw [TwoClauseSecurity.iff_and]
+    CliAbstractConclusion, KemChoice.modelPrimsBundle,
+    MultiSessionQueryProfile.b_ki, MultiSessionQueryProfile.qDR]
+  rw [iff_and]
   simp only [withExcusedAbortTerm_eq_add, add_assoc]
 
 /-- Exact equivalence between direct-style `CliRunnerSecure advice .kyber1024` and the CPS-encoded
@@ -477,10 +488,10 @@ theorem cliRunnerSecure_kyber1024_iff_abstract (advice : CliAdvice)
     CliScenario.gameAnsBudget, MultiSessionQueryProfile.BoundsCli, MultiSessionQueryProfile.qTot,
     MultiSessionQueryProfile.qDR]
   constructor
-  · intro h hSetup hKemColl ε hGap qep hℓ b qStart qs hq32 w n T_A D_A
-      hWin hMin hWidth hFits A hBnd hRAM
+  · intro h hSetup hKemColl ε hGap δ_spqr hSpqrKem qep hℓ b qStart qs hq32 w n T_A D_A
+      hWin hMin hWidth hFits A hBnd hCoins hRAM
     let sc : CliScenario .kyber1024 S ℓ :=
-      ⟨hSetup, hℓ, qep, hKemColl, .kyber1024 ε hGap⟩
+      ⟨hSetup, hℓ, qep, hKemColl, .kyber1024 ε hGap, δ_spqr, hSpqrKem⟩
     let qp : MultiSessionQueryProfile := ⟨b, qStart, qs, hq32⟩
     let res : AdmissibleBudget (sc.machineReq advice qp) :=
       ⟨w, n, T_A, D_A, hWin, hMin, hWidth, hFits⟩
@@ -492,17 +503,17 @@ theorem cliRunnerSecure_kyber1024_iff_abstract (advice : CliAdvice)
       rw [wordRAMGameRealizesBudget_single_eq]
       exact hRAM
     exact (cliRunner_twoClause_iff_conclusion advice run exc? sc qp res A).mp
-      (h sc qp res A hBnd hRAM')
-  · intro h sc qp res A hBnd hRAM
+      (h sc qp res A hBnd hCoins hRAM')
+  · intro h sc qp res A hBnd hCoins hRAM
     rw [wordRAMGameRealizesBudget_single_eq] at hRAM
-    rcases sc with ⟨hSetup, hℓ, qep, hKemColl, kemEv⟩
+    rcases sc with ⟨hSetup, hℓ, qep, hKemColl, kemEv, δ_spqr, hSpqrKem⟩
     cases kemEv with
     | kyber1024 ε hGap =>
       exact (cliRunner_twoClause_iff_conclusion advice run exc?
-          ⟨hSetup, hℓ, qep, hKemColl, .kyber1024 ε hGap⟩ qp res A).mpr
-        (h hSetup hKemColl ε hGap qep hℓ qp.b qp.qStart qp.qs qp.hCounterFits32
+          ⟨hSetup, hℓ, qep, hKemColl, .kyber1024 ε hGap, δ_spqr, hSpqrKem⟩ qp res A).mpr
+        (h hSetup hKemColl ε hGap δ_spqr hSpqrKem qep hℓ qp.b qp.qStart qp.qs qp.hCounterFits32
           res.w res.n res.steps res.advice res.hWindow res.hWireMin res.hWidthOK res.hAdviceFits
-          A hBnd hRAM)
+          A hBnd hCoins hRAM)
 
 /-- Exact equivalence between direct-style `∀ kemKeyGen, CliRunnerSecure advice (.anyValid kemKeyGen)`
 and the CPS-encoded `CliPqxdhSecurityForAnyKemAbstractAt` specialized to `(run, exc?)`. -/
@@ -517,10 +528,10 @@ theorem cliRunnerSecure_anyKem_iff_abstract (advice : CliAdvice)
     CliScenario.gameAnsBudget, MultiSessionQueryProfile.BoundsCli, MultiSessionQueryProfile.qTot,
     MultiSessionQueryProfile.qDR]
   constructor
-  · intro h hSetup kemKeyGen hValid hKemColl δ_kem hDelta qep hℓ b qStart qs hq32
-      w n T_A D_A hWin hMin hWidth hFits A hBnd hRAM
+  · intro h hSetup kemKeyGen hValid hKemColl δ_kem hDelta δ_spqr hSpqrKem qep hℓ b qStart qs hq32
+      w n T_A D_A hWin hMin hWidth hFits A hBnd hCoins hRAM
     let sc : CliScenario (.anyValid kemKeyGen) S ℓ :=
-      ⟨hSetup, hℓ, qep, hKemColl, .anyValid kemKeyGen hValid δ_kem hDelta⟩
+      ⟨hSetup, hℓ, qep, hKemColl, .anyValid kemKeyGen hValid δ_kem hDelta, δ_spqr, hSpqrKem⟩
     let qp : MultiSessionQueryProfile := ⟨b, qStart, qs, hq32⟩
     let res : AdmissibleBudget (sc.machineReq advice qp) :=
       ⟨w, n, T_A, D_A, hWin, hMin, hWidth, hFits⟩
@@ -532,17 +543,18 @@ theorem cliRunnerSecure_anyKem_iff_abstract (advice : CliAdvice)
       rw [wordRAMGameRealizesBudget_single_eq]
       exact hRAM
     exact (cliRunner_twoClause_iff_conclusion advice run exc? sc qp res A).mp
-      (h kemKeyGen sc qp res A hBnd hRAM')
-  · intro h kemKeyGen sc qp res A hBnd hRAM
+      (h kemKeyGen sc qp res A hBnd hCoins hRAM')
+  · intro h kemKeyGen sc qp res A hBnd hCoins hRAM
     rw [wordRAMGameRealizesBudget_single_eq] at hRAM
-    rcases sc with ⟨hSetup, hℓ, qep, hKemColl, kemEv⟩
+    rcases sc with ⟨hSetup, hℓ, qep, hKemColl, kemEv, δ_spqr, hSpqrKem⟩
     cases kemEv with
     | anyValid _ hValid δ_kem hDelta =>
       exact (cliRunner_twoClause_iff_conclusion advice run exc?
-          ⟨hSetup, hℓ, qep, hKemColl, .anyValid kemKeyGen hValid δ_kem hDelta⟩ qp res A).mpr
-        (h hSetup kemKeyGen hValid hKemColl δ_kem hDelta qep hℓ qp.b qp.qStart qp.qs
+          ⟨hSetup, hℓ, qep, hKemColl, .anyValid kemKeyGen hValid δ_kem hDelta, δ_spqr, hSpqrKem⟩
+          qp res A).mpr
+        (h hSetup kemKeyGen hValid hKemColl δ_kem hDelta δ_spqr hSpqrKem qep hℓ qp.b qp.qStart qp.qs
           qp.hCounterFits32 res.w res.n res.steps res.advice res.hWindow res.hWireMin res.hWidthOK
-          res.hAdviceFits A hBnd hRAM)
+          res.hAdviceFits A hBnd hCoins hRAM)
 
 
 private theorem withExcusedAbortTermWithKeygen_eq_add {S : Setup} {ℓ : ℕ}
@@ -563,7 +575,7 @@ private theorem cliKeygenRunner_twoClause_iff_conclusion {S : Setup} {ℓ : ℕ}
     let ov := sc.overhead advice qp res
     TwoClauseSecurity
         (adv            := sc.advantage run A)
-        (commonTerms    := ov.sessionBoundSum + sc.kemFailureTerms run A
+        (commonTerms    := ov.sessionBoundSum + sc.kemFailureTerms qp
                            + sc.excusedAbortTerm run exc? A)
         (realKeyIndTerm := ov.inSecKeyIndReal)
         (roPrimTerm     := ov.pqxdhPrimBound)
@@ -571,11 +583,11 @@ private theorem cliKeygenRunner_twoClause_iff_conclusion {S : Setup} {ℓ : ℕ}
         (wireBits       := res.n) ↔
       CliAbstractKeygenConclusion advice.cli advice.keyIndPrim advice.session S ℓ
         res.w res.n res.steps res.advice run realMathOracles realPEParamsWithKeygen
-        keygenPrimitives exc? sc.δ_kem sc.qep qp.b qp.qStart qp.qs A := by
+        keygenPrimitives exc? sc.δ_kem sc.δ_spqr sc.qep qp.b qp.qStart qp.qs A := by
   dsimp only [KeygenCliScenario.overhead, KeygenCliScenario.advantage,
-    KeygenCliScenario.kemFailureTerms, KeygenCliScenario.cliKemFailProb,
-    CliAbstractKeygenConclusion, keygenModelPrimsBundle, MultiSessionQueryProfile.b_ki]
-  rw [TwoClauseSecurity.iff_and]
+    KeygenCliScenario.kemFailureTerms, CliAbstractKeygenConclusion, keygenModelPrimsBundle,
+    MultiSessionQueryProfile.b_ki, MultiSessionQueryProfile.qDR]
+  rw [iff_and]
   simp only [withExcusedAbortTermWithKeygen_eq_add, add_assoc]
 
 /-- Exact equivalence between direct-style `CliKeygenRunnerSecure` and the CPS-encoded
@@ -591,9 +603,9 @@ theorem cliKeygenRunnerSecure_iff_abstract (advice : CliAdvice)
     KeygenCliScenario.gameAnsBudget, MultiSessionQueryProfile.BoundsKeygenCli,
     MultiSessionQueryProfile.qTot, MultiSessionQueryProfile.qDR]
   constructor
-  · intro h hSetup hKemColl ε hGap qep hℓ b qStart qs hq32 w n T_A D_A
-      hWin hMin hWidth hFits A hBnd hRAM
-    let sc : KeygenCliScenario S ℓ := ⟨hSetup, hℓ, qep, hKemColl, ε, hGap⟩
+  · intro h hSetup hKemColl ε hGap δ_spqr hSpqrKem qep hℓ b qStart qs hq32 w n T_A D_A
+      hWin hMin hWidth hFits A hBnd hCoins hRAM
+    let sc : KeygenCliScenario S ℓ := ⟨hSetup, hℓ, qep, hKemColl, ε, hGap, δ_spqr, hSpqrKem⟩
     let qp : MultiSessionQueryProfile := ⟨b, qStart, qs, hq32⟩
     let res : AdmissibleBudget (sc.machineReq advice qp) :=
       ⟨w, n, T_A, D_A, hWin, hMin, hWidth, hFits⟩
@@ -605,13 +617,13 @@ theorem cliKeygenRunnerSecure_iff_abstract (advice : CliAdvice)
       rw [wordRAMGameRealizesBudget_single_eq]
       exact hRAM
     exact (cliKeygenRunner_twoClause_iff_conclusion advice run exc? sc qp res A).mp
-      (h sc qp res A hBnd hRAM')
-  · intro h sc qp res A hBnd hRAM
+      (h sc qp res A hBnd hCoins hRAM')
+  · intro h sc qp res A hBnd hCoins hRAM
     rw [wordRAMGameRealizesBudget_single_eq] at hRAM
     exact (cliKeygenRunner_twoClause_iff_conclusion advice run exc? sc qp res A).mpr
-      (h sc.hSetup sc.hKemColl sc.ε sc.hGap sc.qep sc.hℓ qp.b qp.qStart qp.qs qp.hCounterFits32
-        res.w res.n res.steps res.advice res.hWindow res.hWireMin res.hWidthOK res.hAdviceFits
-        A hBnd hRAM)
+      (h sc.hSetup sc.hKemColl sc.ε sc.hGap sc.δ_spqr sc.hSpqrKem sc.qep sc.hℓ qp.b qp.qStart qp.qs
+        qp.hCounterFits32 res.w res.n res.steps res.advice res.hWindow res.hWireMin res.hWidthOK
+        res.hAdviceFits A hBnd hCoins hRAM)
 
 
 end CryptoVerification.E2E.Abstract

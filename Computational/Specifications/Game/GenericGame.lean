@@ -59,6 +59,28 @@ secure-messaging oracles (`cliGameSpec S ℓ (BitVec 512)` at `St = BinState`). 
 abbrev composedSpec (S : SignalPqxdh.Setup) (ℓ : ℕ) (St : Type) :=
   unifSpec + SignalPqxdh.keyIndSpec S + bhDrCtlSpec S + composedDrSpec ℓ St
 
+/-- Whether a `composedSpec` oracle query supplies adversary-chosen send coins (`r = some _`) to a
+promoted session's `transmit` or `chall` oracle. -/
+def composedChoosesCoins {S : SignalPqxdh.Setup} {ℓ : ℕ} {St : Type} :
+    (composedSpec S ℓ St).Domain → Bool
+  | .inr ⟨_, .inl (.inl (.inl (.inl (_, _, r))))⟩ => r.isSome
+  | .inr ⟨_, .inl (.inl (.inl (.inr (_, _, _, r))))⟩ => r.isSome
+  | _ => false
+
+/-- Honest-send-coin predicate on a multi-session composed-game adversary `A`: every `transmit` and
+`chall` query to every promoted session passes `r = none`, so the game draws fresh uniform SPQR V1
+send coins (`$ᵗ BitVec 512`, `DEV-LS1`, `DEV-LS35`). -/
+def ComposedHonestSendCoins {S : SignalPqxdh.Setup} {ℓ : ℕ} {St : Type}
+    (A : OracleComp (composedSpec S ℓ St) Bool) : Prop :=
+  A.IsQueryBoundP (fun t => composedChoosesCoins t = true) 0
+
+/-- Honest-send-coin predicate on a multi-session CLI adversary `A`: every `transmit` and `chall`
+query to every promoted session passes `r = none`, so the game draws fresh uniform SPQR V1 send
+coins (`$ᵗ BitVec 512`). -/
+abbrev CliHonestSendCoins {S : SignalPqxdh.Setup} {l : Nat}
+    (A : CliGameAdversary S l (BitVec 512)) : Prop :=
+  ComposedHonestSendCoins A.run
+
 /-- Protocol interface `Σ` instantiating the composed game `G(Σ)`. -/
 structure ComposedIface (S : SignalPqxdh.Setup) (ℓ : ℕ) where
   /-- State leaked upon party corruption. -/

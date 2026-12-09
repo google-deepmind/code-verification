@@ -33,14 +33,19 @@ namespace CryptoVerification.LibsignalSpqrV1
 
 /-! ## Wire type aliases and `Version` (`src/lib.rs:42–48, 177–195, 237–240`) -/
 
+/-- Optional 32-byte SPQR message key (`Option<Vec<u8>>`). -/
 abbrev MessageKey := Option Bytes
 
+/-- Serialized SPQR ratchet state (`Vec<u8>`). -/
 abbrev SerializedState := Bytes
 
+/-- Serialized SPQR wire message (`Vec<u8>`). -/
 abbrev SerializedMessage := Bytes
 
+/-- Empty serialized SPQR state (`[]`, representing uninitialized / V0 state). -/
 def empty_state : SerializedState := []
 
+/-- CamelCase alias for `empty_state`. -/
 abbrev emptyState : SerializedState := empty_state
 
 /-- SPQR protocol version (`pub enum Version`, `src/proto/pq_ratchet.proto:213–216`). -/
@@ -51,23 +56,29 @@ inductive Version where
 
 namespace Version
 
+/-- Alias for protocol version `V1` (`.v1`). -/
 abbrev V1 : Version := .v1
 
+/-- Maximum supported SPQR protocol version (`.v1`). -/
 abbrev MAX : Version := .v1
 
+/-- Wire byte encoding of a `Version` (`v0 ↦ 0`, `v1 ↦ 1`). -/
 def toU8 : Version → BitVec 8
   | .v0 => 0#8
   | .v1 => 1#8
 
+/-- Parses a wire byte into a `Version` (`0 ↦ v0`, `1 ↦ v1`, else `none`). -/
 def fromU8? (value : BitVec 8) : Option Version :=
   if value == 0#8 then some .v0
   else if value == 1#8 then some .v1
   else none
 
+/-- Protobuf `i32` enum value of a `Version` (`v0 ↦ 0`, `v1 ↦ 1`). -/
 def toI32 : Version → BitVec 32
   | .v0 => 0#32
   | .v1 => 1#32
 
+/-- Parses a protobuf `i32` enum value into a `Version`. -/
 def fromI32? (value : BitVec 32) : Option Version :=
   if value == 0#32 then some .v0
   else if value == 1#32 then some .v1
@@ -77,8 +88,10 @@ end Version
 
 /-! ## Varint encoding/decoding and `msg_preamble` (`src/lib.rs:507–590`) -/
 
+/-- Maximum byte length of an unsigned 64-bit LEB128 varint (`10`). -/
 def MAX_VARINT_BYTES_LEN : Nat := 10
 
+/-- Fuel-bounded LEB128 varint encoder emitting 7 bits per byte. -/
 def encodeVarintLoop : Nat → BitVec 64 → Bytes
   | 0, _ => []
   | fuel + 1, a =>
@@ -92,6 +105,7 @@ def encodeVarintLoop : Nat → BitVec 64 → Bytes
 def encode_varint (a : BitVec 64) (into : SerializedMessage := []) : SerializedMessage :=
   into ++ encodeVarintLoop MAX_VARINT_BYTES_LEN a
 
+/-- CamelCase alias for `encode_varint`. -/
 abbrev encodeVarint (a : BitVec 64) (into : SerializedMessage := []) : SerializedMessage :=
   encode_varint a into
 
@@ -115,6 +129,7 @@ def decode_varint (fromSlice : Bytes) : Except Error (BitVec 64 × Bytes) :=
   | some res => .ok res
   | none => .error .msgDecode
 
+/-- CamelCase alias for `decode_varint`. -/
 abbrev decodeVarint := decode_varint
 
 /-- Index-based `decode_varint` (`src/lib.rs:524–554`), returning `(value, newAtIdx)`. -/
@@ -127,6 +142,7 @@ def decode_varint_at (fromBytes : Bytes) (atIdx : Nat) : Except Error (BitVec 64
     | some (val, rest) => .ok (val, fromBytes.length - rest.length)
     | none => .error .msgDecode
 
+/-- CamelCase alias for `decode_varint_at`. -/
 abbrev decodeVarintAt := decode_varint_at
 
 /-- Parsed SPQR message header (`struct MsgPreamble<'a>`, `src/lib.rs:556–561`). -/
@@ -139,6 +155,7 @@ structure MsgPreamble where
 
 namespace MsgPreamble
 
+/-- Converts a `LibsignalSpqr.MsgPreamble` into `LibsignalSpqrV1.MsgPreamble`. -/
 def ofLibsignalSpqr (p : CryptoVerification.LibsignalSpqr.MsgPreamble) : MsgPreamble :=
   ⟨p.version, p.epoch, p.index, p.remaining⟩
 
@@ -160,10 +177,12 @@ def msg_preamble (msg : SerializedMessage) : Except Error MsgPreamble :=
       else
         .error .msgDecode
 
+/-- CamelCase alias for `msg_preamble`. -/
 abbrev msgPreamble := msg_preamble
 
 /-! ## Equivalence with `CryptoVerification.LibsignalSpqr` (`LibsignalSpqr.lean`) -/
 
+/-- `decodeVarintLoop` agrees with `LibsignalSpqr.spqrVarintAux`. -/
 theorem decodeVarintLoop_eq_spqrVarintAux (i : Nat) (out : BitVec 64) (bs : Bytes) :
     decodeVarintLoop i out bs = CryptoVerification.LibsignalSpqr.spqrVarintAux i out bs := by
   induction bs generalizing i out with
@@ -175,6 +194,7 @@ theorem decodeVarintLoop_eq_spqrVarintAux (i : Nat) (out : BitVec 64) (bs : Byte
     · rfl
     · by_cases h10 : i + 1 = 10 <;> simp [h10, ih]
 
+/-- `decode_varint` matches `LibsignalSpqr.spqrDecodeVarint`, mapping `none` to `.error .msgDecode`. -/
 theorem decode_varint_eq_spqrDecodeVarint (bs : Bytes) :
     decode_varint bs =
       match CryptoVerification.LibsignalSpqr.spqrDecodeVarint bs with
@@ -184,6 +204,7 @@ theorem decode_varint_eq_spqrDecodeVarint (bs : Bytes) :
     decodeVarintLoop_eq_spqrVarintAux]
   rfl
 
+/-- `msg_preamble` matches `LibsignalSpqr.msgPreamble?`, mapping `none` to `.error .msgDecode`. -/
 theorem msg_preamble_eq_msgPreamble? (msg : SerializedMessage) :
     msg_preamble msg =
       match CryptoVerification.LibsignalSpqr.msgPreamble? msg with

@@ -36,7 +36,7 @@ public section
 
 namespace VerifiedLibraries.Libcxx
 
-open Carbon
+open AtomSep
 
 /-! ## 1. Pure In-Place Value Update Along In-Order Lookup (`rbUpdateAt`) -/
 

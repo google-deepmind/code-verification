@@ -468,7 +468,7 @@ private theorem simSendStep_preserves_simInvCXTrack
   rw [hbase, hhon_eq]
   simp only [honestWiresOf, List.map_cons, hsender, hinv.hhw]
 
-theorem closeByStateCTrack_transmit_step {α : Type} (P : Params PQ (BitVec 512)) (K : MlKem)
+private theorem closeByStateCTrack_send_step {α : Type} (P : Params PQ (BitVec 512)) (K : MlKem)
     (Inv : ℕ → PQ → Prop) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -478,6 +478,327 @@ theorem closeByStateCTrack_transmit_step {α : Type} (P : Params PQ (BitVec 512)
     (hid : idOf .A = P.idA ∧ idOf .B = P.idB)
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (_hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
+    (hr : 0 < r) (post : α → Bool) (Q : Party) (m₀ : Plain ℓ) (chal : Option (Plain ℓ))
+    (rc : Option (BitVec 512))
+    (q_sm : (SM.spec (GhostState PQ) (Plain ℓ) (BitVec 512) (List (BitVec 8))).Domain)
+    (hq_sm : q_sm = match chal with
+      | none => .inl (.inl (.inl (.inl (Q, m₀, rc))))
+      | some m₁ => .inl (.inl (.inl (.inr (Q, m₀, m₁, rc)))))
+    (cont : Option (List (BitVec 8)) →
+      SM.AdversaryComp (GhostState PQ) (Plain ℓ) (BitVec 512) (List (BitVec 8)) α)
+    (x₀ : BitVec 256)
+    (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
+    (stTrR : KemFailTrackBridge.KemFailSessionTrack P.C.F (List (BitVec 8)))
+    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (trC : KemFailTrackState P.C.F)
+    (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
+    (ec : Party → BitVec 256) (winBefore : ℕ → Bool) (epExp : ℕ → BitVec 256)
+    (hinv : SimInvCXTrack P Inv ℓ Dh encPt encT idOf lam qep q r x₀ s_R stTrR sC trC s_fig8 ec
+      winBefore epExp)
+    (hcC : trC.cand = none)
+    (ih : ∀ ans s_R' stTrR' sC' trC' s_fig8' fl' ec' winBefore' epExp',
+      SimInvCXTrack P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' stTrR' sC' trC' s_fig8'
+        ec' winBefore' epExp' →
+      CloseByStateCTrack P K ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' stTrR'
+        sC' trC' s_fig8' fl' ec' winBefore') :
+    CloseByStateCTrack P K ℓ Dh encPt encT decT idOf lam qep q δ post
+      (liftM (OracleSpec.query
+        (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) (BitVec 512) (List (BitVec 8)))
+        (.inr q_sm)) >>= (fun a => cont (cast (by subst hq_sm; cases chal <;> rfl) a)))
+      s_R stTrR sC trC s_fig8 false ec winBefore := by
+  subst hq_sm
+  let s := sC.base
+  let q_sm : (SM.spec (GhostState PQ) (Plain ℓ) (BitVec 512) (List (BitVec 8))).Domain :=
+    match chal with
+    | none => .inl (.inl (.inl (.inl (Q, m₀, rc))))
+    | some m₁ => .inl (.inl (.inl (.inr (Q, m₀, m₁, rc))))
+  have hrange : (SM.spec (GhostState PQ) (Plain ℓ) (BitVec 512) (List (BitVec 8))).Range q_sm =
+      Option (List (BitVec 8)) := by
+    cases chal <;> rfl
+  have hD0 := stepRTrack_D0_eq_of_simInvC P K (InvB Inv q r) ℓ Dh encPt encT decT lam qep q r x₀
+    q_sm s_R stTrR s s_fig8 ec winBefore epExp hinv.hcx.hsim
+    (by cases chal <;> (intro _ h; dsimp [q_sm] at h; nomatch h))
+  have hwin_R := hinv.hcx.hsim.hmeta.hwin_R
+  have hwin_mir := hinv.hcx.hsim.hmeta.hwin_mir
+  have hwin_fig8 := hinv.hcx.hsim.hmeta.hwin_fig8
+  have hstop := hinv.hcx.hsim.hmeta.hstop
+  have hnoBob_R := hinv.hcx.hsim.hmeta.noBobEpoch0_R Q
+  have hW0 := spqrCLocal_total hS hr
+  have hstepSim_def : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
+      (sC, s_fig8, false) trC ec =
+      (stepSimCEagerSendTrack P K ℓ Dh encPt encT decT idOf lam qep k Q m₀ chal rc
+        (sC, s_fig8, false) trC ec >>= fun r => pure (cast hrange.symm r.1, r.2)) := by
+    intro k; cases chal <;> simp [q_sm, stepSimCEagerTrack]
+  have hstepR_early_guard : (!SM.noBobSendInEpoch0 s.mir Q) = true →
+      stepRTrack P.C.F K (libsignalSessionScheme P ℓ encPt lam) 3 qep
+        (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R stTrR =
+        pure ((cast hrange.symm none, s_R), stTrR) := by
+    intro hguard
+    cases chal with
+    | none =>
+      dsimp only [q_sm]; rw [stepRTrack_transmit_eq]
+      change (if (!noBobSendInEpoch0 s_R Q || s_R.win) = true then pure ((none, s_R), stTrR) else _) = _
+      rw [hnoBob_R, hwin_R, hguard, Bool.true_or, ite_eq_left rfl]; rfl
+    | some m₁ =>
+      dsimp only [q_sm]; rw [stepRTrack_chall_eq]
+      change (if (!noBobSendInEpoch0 s_R Q || s_R.win) = true then pure ((none, s_R), stTrR) else _) = _
+      rw [hnoBob_R, hwin_R, hguard, Bool.true_or, ite_eq_left rfl]; rfl
+  have hstepR_early_ep : (!SM.noBobSendInEpoch0 s.mir Q) = false → s_R.epMgmt 3 qep Q rc.isSome = none →
+      stepRTrack P.C.F K (libsignalSessionScheme P ℓ encPt lam) 3 qep
+        (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R stTrR =
+        samCoin rc >>= fun _ => pure ((cast hrange.symm none, s_R), stTrR) := by
+    intro hguard_f hep_R
+    cases chal with
+    | none =>
+      dsimp only [q_sm]; rw [stepRTrack_transmit_eq]
+      change (if (!noBobSendInEpoch0 s_R Q || s_R.win) = true then pure ((none, s_R), stTrR) else _) = _
+      rw [hnoBob_R, hwin_R, hguard_f, Bool.false_or, ite_eq_right Bool.false_ne_true]
+      congr 1; funext rq; rw [hep_R]; rfl
+    | some m₁ =>
+      dsimp only [q_sm]; rw [stepRTrack_chall_eq]
+      change (if (!noBobSendInEpoch0 s_R Q || s_R.win) = true then pure ((none, s_R), stTrR) else _) = _
+      rw [hnoBob_R, hwin_R, hguard_f, Bool.false_or, ite_eq_right Bool.false_ne_true]
+      congr 1; funext rq; rw [hep_R]; rfl
+  cases hnoBob_mir : SM.noBobSendInEpoch0 s.mir Q
+  · have hguard : (!SM.noBobSendInEpoch0 s.mir Q) = true := by rw [hnoBob_mir]; rfl
+    have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
+        (sC, s_fig8, false) trC ec = pure (cast hrange.symm none, (((sC, s_fig8, false), trC), ec)) := by
+      intro k
+      rw [hstepSim_def k]; unfold stepSimCEagerSendTrack; dsimp only
+      rw [hstop, hwin_mir, hguard, Bool.false_or, Bool.false_or, Bool.not_true, Bool.and_false,
+        ite_eq_right Bool.false_ne_true,
+        simSendCTrackHalted_early_eq P K Dh encPt encT idOf lam qep Q m₀ chal rc sC trC s_fig8
+          (Or.inl (by simp [s, hstop, hwin_mir, hnoBob_mir])), pure_bind]
+      simp
+    exact closeByStateCTrack_inr_same_amb_pure P K ℓ Dh encPt encT decT idOf lam qep q δ post
+      q_sm (fun a => cont (cast hrange a)) s_R s_R stTrR stTrR sC sC trC trC s_fig8 s_fig8 false false
+      ec ec winBefore (cast hrange.symm none) hD0 (hstepR_early_guard hguard) (hstepSim none)
+      (fun idx _ => hstepSim (some idx)) rfl le_rfl
+      (by simpa using (ih none s_R stTrR sC trC s_fig8 false ec winBefore epExp
+        ⟨hinv.hcx.mono_r (Nat.sub_le r 1), hinv.htr, hinv.hhw⟩))
+  · have hguard_f : (!SM.noBobSendInEpoch0 s.mir Q) = false := by rw [hnoBob_mir]; rfl
+    cases hep_mir : s.mir.epMgmt 3 qep Q rc.isSome with
+    | none =>
+      have hep_R := hinv.hcx.hsim.hmeta.epMgmt_none Q qep rc.isSome hep_mir
+      have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
+          (sC, s_fig8, false) trC ec = pure (cast hrange.symm none, (((sC, s_fig8, false), trC), ec)) := by
+        intro k
+        rw [hstepSim_def k]; unfold stepSimCEagerSendTrack; dsimp only
+        split
+        · rw [hep_mir]; simp
+        · rw [simSendCTrackHalted_early_eq P K Dh encPt encT idOf lam qep Q m₀ chal rc sC trC s_fig8
+            (Or.inr (Or.inl hep_mir)), pure_bind]
+          simp
+      exact closeByStateCTrack_inr_same_amb_bind_const_R P K ℓ Dh encPt encT decT idOf lam qep q δ
+        post q_sm (fun a => cont (cast hrange a)) s_R s_R stTrR stTrR sC sC trC trC s_fig8 s_fig8
+        false false ec ec winBefore (samCoin rc) (cast hrange.symm none) hD0
+        (hstepR_early_ep hguard_f hep_R) (hstepSim none) (fun idx _ => hstepSim (some idx)) rfl le_rfl
+        (by simpa using (ih none s_R stTrR sC trC s_fig8 false ec winBefore epExp
+          ⟨hinv.hcx.mono_r (Nat.sub_le r 1), hinv.htr, hinv.hhw⟩))
+    | some s₁ =>
+      rcases hinv.hcx.hsim.hmeta.epMgmt_some Q qep rc.isSome hep_mir with
+        ⟨s_R₁, _, hep_R, _, _, _, hmeta₁⟩
+      by_cases hch_bad : (chal.isSome && !(s₁.safeCh 3 Q)) = true
+      · have ⟨m₁, hm₁⟩ : ∃ m₁, chal = some m₁ := by
+          cases chal with | none => simp at hch_bad | some m₁ => exact ⟨m₁, rfl⟩
+        subst hm₁
+        have hsafeCh : s₁.safeCh 3 Q = false := by simpa using hch_bad
+        have hsafe_neg : (!s₁.safeCh 3 Q) = true := by rw [hsafeCh]; rfl
+        have hsafe_R : s_R₁.safeCh 3 Q = s₁.safeCh 3 Q := hmeta₁.safeCh_R 3 Q
+        have hstepR : stepRTrack P.C.F K (libsignalSessionScheme P ℓ encPt lam) 3 qep
+            (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R stTrR =
+            samCoin rc >>= fun _ => pure ((cast hrange.symm none, s_R), stTrR) := by
+          dsimp only [q_sm]; rw [stepRTrack_chall_eq]
+          change (if (!noBobSendInEpoch0 s_R Q || s_R.win) = true then pure ((none, s_R), stTrR) else _) = _
+          rw [hnoBob_R, hwin_R, hguard_f, Bool.false_or, ite_eq_right Bool.false_ne_true]
+          congr 1; funext rq; rw [hep_R]; dsimp only
+          rw [hsafe_R, hsafe_neg, Bool.true_or, ite_eq_left rfl]; rfl
+        have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
+            (sC, s_fig8, false) trC ec = pure (cast hrange.symm none, (((sC, s_fig8, false), trC), ec)) := by
+          intro k
+          rw [hstepSim_def k]; unfold stepSimCEagerSendTrack; dsimp only
+          split
+          · rw [hep_mir]; simp [hsafeCh]
+          · rw [simSendCTrackHalted_early_eq P K Dh encPt encT idOf lam qep Q m₀ (some m₁) rc sC trC
+              s_fig8 (Or.inr (Or.inr ⟨s₁, hep_mir, hch_bad⟩)), pure_bind]
+            simp
+        exact closeByStateCTrack_inr_same_amb_bind_const_R P K ℓ Dh encPt encT decT idOf lam qep q δ
+          post q_sm (fun a => cont (cast hrange a)) s_R s_R stTrR stTrR sC sC trC trC s_fig8 s_fig8
+          false false ec ec winBefore (samCoin rc) (cast hrange.symm none) hD0 hstepR (hstepSim none)
+          (fun idx _ => hstepSim (some idx)) rfl le_rfl
+          (by simpa using (ih none s_R stTrR sC trC s_fig8 false ec winBefore epExp
+            ⟨hinv.hcx.mono_r (Nat.sub_le r 1), hinv.htr, hinv.hhw⟩))
+      · have hch_f : (chal.isSome && !(s₁.safeCh 3 Q)) = false := Bool.eq_false_iff.mpr hch_bad
+        have hsafeCh_imp : chal.isSome = true → s₁.safeCh 3 Q = true := by
+          intro hcs; simp only [hcs, Bool.true_and, Bool.not_eq_false'] at hch_f; exact hch_f
+        let tr' := fun rq => stepKemFailSend P.C.F K trC Q rq
+        let fR_base := fun rq => chal.elim
+          (transmitPure (libsignalSessionScheme P ℓ encPt lam).sendPart 3 qep Q m₀ rq rc.isSome s_R)
+          (fun m₁ => challPure (libsignalSessionScheme P ℓ encPt lam).sendPart 3 qep SM.Config.h1
+            Q m₀ m₁ rq rc.isSome s_R)
+        let res := fun rq => simSendStep P ℓ Dh encPt encT idOf lam qep Q m₀ chal rc.isSome s₁
+          rq (ec Q) (s, s_fig8)
+        let ec'_act := if inReceiveOnlyEpoch s.mir Q then Function.update ec Q 0 else ec
+        let sC'_act := fun rq => cxSend P Dh encPt encT idOf lam Q sC (res rq).2.1 (res rq).1
+        let fR_track := fun rq =>
+          if (tr' rq).cand.isSome then
+            ((cast hrange.symm none, s_R), (ofRefTrack { trC with cand := (tr' rq).cand }, stTrR.2))
+          else
+            ((cast hrange.symm (fR_base rq).1, (fR_base rq).2),
+             (ofRefTrack (tr' rq), ((fR_base rq).1.getD [], Q) :: stTrR.2))
+        let fS_track := fun rq =>
+          if (tr' rq).cand.isSome then
+            (cast hrange.symm none, (((sC, s_fig8, false), { trC with cand := (tr' rq).cand }), ec))
+          else
+            (cast hrange.symm (res rq).1, (((sC'_act rq, (res rq).2.2, false), tr' rq), ec'_act))
+        have hpres := fun rq => simSendStep_preserves_simInvCXTrack P K Inv ℓ Dh hDh encPt encT decT
+          idOf hX hD hrt hid lam qep q r hS hq32 hr Q m₀ chal rc.isSome s₁ rq x₀ s_R stTrR sC
+          trC s_fig8 ec winBefore epExp hinv hnoBob_mir hep_mir hsafeCh_imp
+        have hstepR : stepRTrack P.C.F K (libsignalSessionScheme P ℓ encPt lam) 3 qep
+            (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R stTrR =
+            samCoin rc >>= fun rq => pure (fR_track rq) := by
+          cases chal with
+          | none =>
+            dsimp only [q_sm]; rw [stepRTrack_transmit_eq]
+            change (if (!noBobSendInEpoch0 s_R Q || s_R.win) = true then pure ((none, s_R), stTrR) else _) = _
+            rw [hnoBob_R, hwin_R, hguard_f, Bool.false_or, ite_eq_right Bool.false_ne_true]
+            congr 1; funext rq; rw [hep_R]; dsimp only
+            rw [hinv.htr, ← ofRefTrack_stepSend P.C.F K trC Q rq, ofRefTrack_cand]
+            dsimp only [fR_track, tr', fR_base]
+            by_cases hc' : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = true
+            · rw [hc', ite_eq_left rfl, ite_eq_left rfl]
+              have hcand_of : { ofRefTrack trC with cand := (stepKemFailSend P.C.F K trC Q rq).cand } =
+                  ofRefTrack { trC with cand := (stepKemFailSend P.C.F K trC Q rq).cand } := by
+                cases trC; rfl
+              rw [hcand_of]; rfl
+            · have hc'_f := Bool.eq_false_iff.mpr hc'
+              rw [hc'_f, ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]
+              unfold transmitPure; rw [hep_R]; rfl
+          | some m₁ =>
+            have hsafe_R : (!s_R₁.safeCh 3 Q) = false := by
+              rw [hmeta₁.safeCh_R 3 Q, hsafeCh_imp rfl]; rfl
+            have hcond_R :
+                (!(s_R₁.safeCh 3 Q) ||
+                  !((configR1OnCurve (St := GhostState PQ) (Msg := Plain ℓ)
+                      (ratchetKeyAdmissible P.codec decT encT)).base.challAllowedIn
+                    (s_R₁.epoch Q))) = false := by rw [hsafe_R]; rfl
+            dsimp only [q_sm]; rw [stepRTrack_chall_eq]
+            change (if (!noBobSendInEpoch0 s_R Q || s_R.win) = true then pure ((none, s_R), stTrR) else _) = _
+            rw [hnoBob_R, hwin_R, hguard_f, Bool.false_or, ite_eq_right Bool.false_ne_true]
+            congr 1; funext rq; rw [hep_R]; dsimp only
+            rw [hcond_R, ite_eq_right Bool.false_ne_true, hinv.htr,
+              ← ofRefTrack_stepSend P.C.F K trC Q rq, ofRefTrack_cand]
+            dsimp only [fR_track, tr', fR_base]
+            by_cases hc' : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = true
+            · rw [hc', ite_eq_left rfl, ite_eq_left rfl]
+              have hcand_of : { ofRefTrack trC with cand := (stepKemFailSend P.C.F K trC Q rq).cand } =
+                  ofRefTrack { trC with cand := (stepKemFailSend P.C.F K trC Q rq).cand } := by
+                cases trC; rfl
+              rw [hcand_of]; rfl
+            · have hc'_f := Bool.eq_false_iff.mpr hc'
+              rw [hc'_f, ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]
+              unfold challPure; rw [hep_R]; dsimp only; rw [hsafe_R]; rfl
+        have hans : ∀ rq, (fR_track rq).1.1 = (fS_track rq).1 := by
+          intro rq; dsimp only [fR_track, fS_track]; split
+          · rfl
+          · rcases hpres rq with ⟨w, hwR, hwS, _⟩
+            exact congrArg (cast hrange.symm) (hwR.trans hwS.symm)
+        have hamb_tr : ∀ rq, (fS_track rq).2.1.1.1.base.amb = sC.base.amb := by
+          intro rq; dsimp only [fS_track]; split
+          · rfl
+          · rw [c7_cxSend_base]; exact (hpres rq).choose_spec.2.2.1
+        have hrem_tr : ∀ rq, remWin qep (fS_track rq).2.1.1.1.base.mir ≤ remWin qep sC.base.mir := by
+          intro rq; dsimp only [fS_track]; split
+          · exact le_rfl
+          · rw [c7_cxSend_base]; exact (hpres rq).choose_spec.2.2.2.1
+        have hcont_tr : ∀ rq, CloseByStateCTrack P K ℓ Dh encPt encT decT idOf lam qep q δ post
+            (cont (cast hrange (fS_track rq).1)) (fR_track rq).1.2 (fR_track rq).2 (fS_track rq).2.1.1.1
+            (fS_track rq).2.1.2 (fS_track rq).2.1.1.2.1 (fS_track rq).2.1.1.2.2 (fS_track rq).2.2
+            winBefore := by
+          intro rq; dsimp only [fR_track, fS_track]
+          by_cases hc' : (tr' rq).cand.isSome = true
+          · simp only [hc', ite_true, cast_cast, cast_eq]
+            exact ih none s_R (ofRefTrack { trC with cand := (tr' rq).cand }, stTrR.2) sC
+              { trC with cand := (tr' rq).cand } s_fig8 false ec winBefore epExp
+              ⟨hinv.hcx.mono_r (Nat.sub_le r 1), rfl, hinv.hhw⟩
+          · have hc'_f := Bool.eq_false_iff.mpr hc'
+            simp only [hc'_f, Bool.false_eq_true, ite_false, cast_cast, cast_eq]
+            rcases hpres rq with ⟨w, hwR, hwS, _, _, _, _, hinv'⟩
+            rw [hwR]; dsimp only [Option.getD]
+            exact ih (res rq).1 (fR_base rq).2 (ofRefTrack (tr' rq), (w, Q) :: stTrR.2) (sC'_act rq)
+              (tr' rq) (res rq).2.2 false ec'_act winBefore epExp hinv'
+        cases hinw : inReceiveOnlyEpoch s.mir Q with
+        | true =>
+          have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
+              (sC, s_fig8, false) trC ec = samCoin rc >>= fun rq => pure (fS_track rq) := by
+            intro k
+            rw [hstepSim_def k]; unfold stepSimCEagerSendTrack; dsimp only
+            rw [hwin_fig8, hinw, hstop, hwin_mir, hguard_f, Bool.not_false, Bool.true_and,
+              Bool.false_or, Bool.false_or, Bool.not_false, Bool.and_true, ite_eq_left rfl, hep_mir]
+            dsimp only
+            rw [hch_f, ite_eq_right Bool.false_ne_true, bind_assoc]
+            congr 1
+            · generalize rc = r; cases r <;> rfl
+            · funext rq
+              dsimp only [s, fS_track, tr', res, sC'_act, ec'_act, JointC.sim]
+              by_cases hc' : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = true
+              · simp [hc']
+              · have hc'_f := Bool.eq_false_iff.mpr hc'
+                rcases hpres rq with ⟨w, _, hwS, _, _, hinw_t, _⟩
+                simp only [hc'_f, hwS, Option.isSome_some, Bool.false_eq_true, ite_false, ite_true,
+                  bind_assoc, pure_bind]
+                rw [hinw_t hinw, pure_bind]
+          exact closeByStateCTrack_inr_same_amb_bind P K ℓ Dh encPt encT decT idOf lam qep q δ post
+            q_sm (fun a => cont (cast hrange a)) s_R stTrR sC trC s_fig8 false ec winBefore
+            (samCoin rc) fR_track fS_track hans hD0 hstepR (hstepSim none)
+            (fun idx _ => hstepSim (some idx)) hamb_tr hrem_tr hcont_tr
+        | false =>
+          let M : BitVec 512 → ProbComp (BitVec 256) := fun rq =>
+            if (tr' rq).cand.isSome then pure 0 else ($ᵗ BitVec 256 : ProbComp (BitVec 256))
+          have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
+              (sC, s_fig8, false) trC ec =
+              samCoin rc >>= fun rq => M rq >>= fun _ => pure (fS_track rq) := by
+            intro k
+            rw [hstepSim_def k]; unfold stepSimCEagerSendTrack; dsimp only
+            rw [hinw, Bool.and_false, Bool.false_and, ite_eq_right Bool.false_ne_true]
+            have hg_f : (sC.base.stopped || sC.base.mir.win || !(SM.noBobSendInEpoch0 sC.base.mir Q)) = false := by
+              simp [s, hstop, hwin_mir, hnoBob_mir]
+            have hsome : ∀ rq c_cka, (stepKemFailSend P.C.F K trC Q rq).cand.isSome = false →
+                (simSendStep P ℓ Dh encPt encT idOf lam qep Q m₀ chal rc.isSome s₁ rq c_cka
+                  (sC.base, s_fig8)).1.isSome = true := by
+              intro rq c_cka _
+              rcases hpres rq with ⟨w, _, hwS, _, _, _, hinw_f, _⟩
+              rcases hinw_f hinw with ⟨_, hcoins⟩
+              rw [hcoins c_cka, hwS]; rfl
+            rw [simSendCTrackHalted_active_eq P K (InvB Inv q r) Dh encPt encT idOf lam qep Q m₀
+              chal rc s₁ sC trC s_fig8 hg_f hep_mir hch_f hwin_fig8 hinv.hcx.hsim.hpqInv hW0
+              hsome, bind_assoc, bind_assoc]
+            congr 1; funext rq
+            dsimp only [M, fS_track, tr', res, sC'_act, ec'_act]
+            by_cases hc' : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = true
+            · simp [hc']
+            · have hc'_f := Bool.eq_false_iff.mpr hc'
+              simp only [hc'_f, Bool.false_eq_true, ite_false, bind_assoc, pure_bind]
+              congr 1; funext c_cka
+              rcases hpres rq with ⟨w, _, hwS, _, _, _, hinw_f, _⟩
+              rcases hinw_f hinw with ⟨hupd, hcoins⟩
+              rw [hcoins c_cka, hwS]
+              simp only [Option.isNone, Bool.false_eq_true, ite_false]
+              rw [c7_cxSend_base, hupd, pure_bind, pure_bind]
+          exact closeByStateCTrack_inr_same_amb_bind_const_sim_dep P K ℓ Dh encPt encT decT idOf lam
+            qep q δ post q_sm (fun a => cont (cast hrange a)) s_R stTrR sC trC s_fig8 false ec
+            winBefore (samCoin rc) M fR_track fS_track hans hD0 hstepR (hstepSim none)
+            (fun idx _ => hstepSim (some idx)) hamb_tr hrem_tr hcont_tr
+
+theorem closeByStateCTrack_transmit_step {α : Type} (P : Params PQ (BitVec 512)) (K : MlKem)
+    (Inv : ℕ → PQ → Prop) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
+    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (idOf : Party → IdentityKey)
+    (hX : X25519RealizesDh P.C Dh encPt encT) (hdec : ∀ T, decT (encT T) = some T)
+    (hD : ∀ k x, P.C.D k (P.C.E k x) = x) (hrt : RoundTrip.RtHyp P ℓ)
+    (hinj : Function.Injective encT) (hdum : ∀ T, encT T ≠ dummyKey) (hz : ∀ x, Dh.dh x 0 = 0)
+    (hid : idOf .A = P.idA ∧ idOf .B = P.idB)
+    (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
+    (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r) (post : α → Bool) (Q : Party) (m : Plain ℓ) (rc : Option (BitVec 512))
     (cont : Option (List (BitVec 8)) →
       SM.AdversaryComp (GhostState PQ) (Plain ℓ) (BitVec 512) (List (BitVec 8)) α)
@@ -499,240 +820,21 @@ theorem closeByStateCTrack_transmit_step {α : Type} (P : Params PQ (BitVec 512)
       (liftM (OracleSpec.query
         (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) (BitVec 512) (List (BitVec 8)))
         (.inr (.inl (.inl (.inl (.inl (Q, m, rc))))))) >>= cont)
-      s_R stTrR sC trC s_fig8 false ec winBefore := by
-  let s := sC.base
-  set q_sm : (SM.spec (GhostState PQ) (Plain ℓ) (BitVec 512) (List (BitVec 8))).Domain :=
-    .inl (.inl (.inl (.inl (Q, m, rc))))
-  have hD0 := stepRTrack_D0_eq_of_simInvC P K (InvB Inv q r) ℓ Dh encPt encT decT lam qep q r x₀
-    q_sm s_R stTrR s s_fig8 ec winBefore epExp hinv.hcx.hsim
-    (by intro _ h; dsimp [q_sm] at h; nomatch h)
-  have hwin_R := hinv.hcx.hsim.hmeta.hwin_R
-  have hwin_mir := hinv.hcx.hsim.hmeta.hwin_mir
-  have hwin_fig8 := hinv.hcx.hsim.hmeta.hwin_fig8
-  have hstop := hinv.hcx.hsim.hmeta.hstop
-  have hnoBob_R := hinv.hcx.hsim.hmeta.noBobEpoch0_R Q
-  have hW0 := spqrCLocal_total hS hr
-  cases hnoBob_mir : SM.noBobSendInEpoch0 s.mir Q
-  · have hguard : (!SM.noBobSendInEpoch0 s.mir Q) = true := by rw [hnoBob_mir]; rfl
-    have hstepR : stepRTrack P.C.F K (libsignalSessionScheme P ℓ encPt lam) 3 qep
-        (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R stTrR =
-        pure ((none, s_R), stTrR) := by
-      rw [stepRTrack_transmit_eq]
-      change (if (!noBobSendInEpoch0 s_R Q || s_R.win) = true then pure ((none, s_R), stTrR) else _) = _
-      rw [hnoBob_R, hwin_R, hguard, Bool.true_or, ite_eq_left rfl]
-    have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
-        (sC, s_fig8, false) trC ec = pure (none, (((sC, s_fig8, false), trC), ec)) := by
-      intro k
-      change stepSimCEagerSendTrack P K ℓ Dh encPt encT decT idOf lam qep k Q m none rc
-        (sC, s_fig8, false) trC ec = _
-      unfold stepSimCEagerSendTrack
-      dsimp only
-      rw [hstop, hwin_mir, hguard, Bool.false_or, Bool.false_or, Bool.not_true, Bool.and_false,
-        ite_eq_right Bool.false_ne_true,
-        simSendCTrackHalted_early_eq P K Dh encPt encT idOf lam qep Q m none rc sC trC s_fig8
-          (Or.inl (by simp [s, hstop, hwin_mir, hnoBob_mir])),
-        pure_bind]
-      rfl
-    exact closeByStateCTrack_inr_same_amb_pure P K ℓ Dh encPt encT decT idOf lam qep q δ post
-      q_sm cont s_R s_R stTrR stTrR sC sC trC trC s_fig8 s_fig8 false false ec ec winBefore none
-      hD0 hstepR (hstepSim none) (fun idx _ => hstepSim (some idx)) rfl le_rfl
-      (ih none s_R stTrR sC trC s_fig8 false ec winBefore epExp
-        ⟨hinv.hcx.mono_r (Nat.sub_le r 1), hinv.htr, hinv.hhw⟩)
-  · have hguard_f : (!SM.noBobSendInEpoch0 s.mir Q) = false := by rw [hnoBob_mir]; rfl
-    cases hep_mir : s.mir.epMgmt 3 qep Q rc.isSome with
-    | none =>
-      have hep_R : s_R.epMgmt 3 qep Q rc.isSome = none :=
-        hinv.hcx.hsim.hmeta.epMgmt_none Q qep rc.isSome hep_mir
-      have hstepR : stepRTrack P.C.F K (libsignalSessionScheme P ℓ encPt lam) 3 qep
-          (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R stTrR =
-          samCoin rc >>= fun _ => pure ((none, s_R), stTrR) := by
-        rw [stepRTrack_transmit_eq]
-        change (if (!noBobSendInEpoch0 s_R Q || s_R.win) = true then pure ((none, s_R), stTrR) else _) = _
-        rw [hnoBob_R, hwin_R, hguard_f, Bool.false_or, ite_eq_right Bool.false_ne_true]
-        congr 1; funext rq; rw [hep_R]
-      have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
-          (sC, s_fig8, false) trC ec = pure (none, (((sC, s_fig8, false), trC), ec)) := by
-        intro k
-        change stepSimCEagerSendTrack P K ℓ Dh encPt encT decT idOf lam qep k Q m none rc
-          (sC, s_fig8, false) trC ec = _
-        unfold stepSimCEagerSendTrack
-        dsimp only
-        split
-        · rw [hep_mir]
-        · rw [simSendCTrackHalted_early_eq P K Dh encPt encT idOf lam qep Q m none rc sC trC s_fig8
-            (Or.inr (Or.inl hep_mir)), pure_bind]
-          rfl
-      exact closeByStateCTrack_inr_same_amb_bind_const_R P K ℓ Dh encPt encT decT idOf lam qep q δ
-        post q_sm cont s_R s_R stTrR stTrR sC sC trC trC s_fig8 s_fig8 false false ec ec winBefore
-        (samCoin rc) none hD0 hstepR (hstepSim none) (fun idx _ => hstepSim (some idx)) rfl le_rfl
-        (ih none s_R stTrR sC trC s_fig8 false ec winBefore epExp
-          ⟨hinv.hcx.mono_r (Nat.sub_le r 1), hinv.htr, hinv.hhw⟩)
-    | some s₁ =>
-      rcases hinv.hcx.hsim.hmeta.epMgmt_some Q qep rc.isSome hep_mir with
-        ⟨s_R₁, _, hep_R, _, _, _, _⟩
-      let tr' := fun rq => stepKemFailSend P.C.F K trC Q rq
-      let fR_base := fun rq => transmitPure (libsignalSessionScheme P ℓ encPt lam).sendPart 3 qep
-        Q m rq rc.isSome s_R
-      let res := fun rq => simSendStep P ℓ Dh encPt encT idOf lam qep Q m none rc.isSome s₁ rq
-        (ec Q) (s, s_fig8)
-      let ec'_act := if inReceiveOnlyEpoch s.mir Q then Function.update ec Q 0 else ec
-      let sC'_act := fun rq => cxSend P Dh encPt encT idOf lam Q sC (res rq).2.1 (res rq).1
-      let fR_track := fun rq =>
-        if (tr' rq).cand.isSome then
-          ((none, s_R), (ofRefTrack { trC with cand := (tr' rq).cand }, stTrR.2))
-        else
-          (fR_base rq, (ofRefTrack (tr' rq), ((fR_base rq).1.getD [], Q) :: stTrR.2))
-      let fS_track := fun rq =>
-        if (tr' rq).cand.isSome then
-          (none, (((sC, s_fig8, false), { trC with cand := (tr' rq).cand }), ec))
-        else
-          ((res rq).1, (((sC'_act rq, (res rq).2.2, false), tr' rq), ec'_act))
-      have hpres := fun rq => simSendStep_preserves_simInvCXTrack P K Inv ℓ Dh hDh encPt encT decT
-        idOf hX hD hrt hid lam qep q r hS hq32 hr Q m none rc.isSome s₁ rq x₀ s_R stTrR sC trC
-        s_fig8 ec winBefore epExp hinv hnoBob_mir hep_mir (fun h => by cases h)
-      have hstepR : stepRTrack P.C.F K (libsignalSessionScheme P ℓ encPt lam) 3 qep
-          (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R stTrR =
-          samCoin rc >>= fun rq => pure (fR_track rq) := by
-        rw [stepRTrack_transmit_eq]
-        change (if (!noBobSendInEpoch0 s_R Q || s_R.win) = true then pure ((none, s_R), stTrR) else _) = _
-        rw [hnoBob_R, hwin_R, hguard_f, Bool.false_or, ite_eq_right Bool.false_ne_true]
-        congr 1; funext rq
-        rw [hep_R]
-        dsimp only
-        rw [hinv.htr, ← ofRefTrack_stepSend P.C.F K trC Q rq, ofRefTrack_cand]
-        dsimp only [fR_track, tr', fR_base]
-        by_cases hc' : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = true
-        · rw [hc', ite_eq_left rfl, ite_eq_left rfl]
-          have hcand_of : { ofRefTrack trC with cand := (stepKemFailSend P.C.F K trC Q rq).cand } =
-              ofRefTrack { trC with cand := (stepKemFailSend P.C.F K trC Q rq).cand } := by
-            cases trC; rfl
-          rw [hcand_of]
-        · have hc'_f : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = false :=
-            Bool.eq_false_iff.mpr hc'
-          rw [hc'_f, ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]
-          unfold transmitPure
-          rw [hep_R]
-          rfl
-      have hans : ∀ rq, (fR_track rq).1.1 = (fS_track rq).1 := by
-        intro rq
-        dsimp only [fR_track, fS_track]
-        split
-        · rfl
-        · rcases hpres rq with ⟨w, hwR, hwS, _⟩
-          exact hwR.trans hwS.symm
-      have hamb_tr : ∀ rq, (fS_track rq).2.1.1.1.base.amb = sC.base.amb := by
-        intro rq
-        dsimp only [fS_track]
-        split
-        · rfl
-        · rw [c7_cxSend_base]
-          rcases hpres rq with ⟨_, _, _, hamb, _⟩
-          exact hamb
-      have hrem_tr : ∀ rq, remWin qep (fS_track rq).2.1.1.1.base.mir ≤ remWin qep sC.base.mir := by
-        intro rq
-        dsimp only [fS_track]
-        split
-        · exact le_rfl
-        · rw [c7_cxSend_base]
-          rcases hpres rq with ⟨_, _, _, _, hrem, _⟩
-          exact hrem
-      have hcont_tr : ∀ rq, CloseByStateCTrack P K ℓ Dh encPt encT decT idOf lam qep q δ post
-          (cont (fS_track rq).1) (fR_track rq).1.2 (fR_track rq).2 (fS_track rq).2.1.1.1
-          (fS_track rq).2.1.2 (fS_track rq).2.1.1.2.1 (fS_track rq).2.1.1.2.2 (fS_track rq).2.2
-          winBefore := by
-        intro rq
-        dsimp only [fR_track, fS_track]
-        by_cases hc' : (tr' rq).cand.isSome = true
-        · simp only [hc', ite_true]
-          exact ih none s_R (ofRefTrack { trC with cand := (tr' rq).cand }, stTrR.2) sC
-            { trC with cand := (tr' rq).cand } s_fig8 false ec winBefore epExp
-            ⟨hinv.hcx.mono_r (Nat.sub_le r 1), rfl, hinv.hhw⟩
-        · have hc'_f : (tr' rq).cand.isSome = false := Bool.eq_false_iff.mpr hc'
-          simp only [hc'_f, Bool.false_eq_true, ite_false]
-          rcases hpres rq with ⟨w, hwR, hwS, _, _, _, _, hinv'⟩
-          dsimp only [Option.elim] at hwR
-          rw [hwR]
-          dsimp only [Option.getD]
-          exact ih (res rq).1 (fR_base rq).2 (ofRefTrack (tr' rq), (w, Q) :: stTrR.2) (sC'_act rq)
-            (tr' rq) (res rq).2.2 false ec'_act winBefore epExp hinv'
-      cases hinw : inReceiveOnlyEpoch s.mir Q with
-      | true =>
-        have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
-            (sC, s_fig8, false) trC ec = samCoin rc >>= fun rq => pure (fS_track rq) := by
-          intro k
-          change stepSimCEagerSendTrack P K ℓ Dh encPt encT decT idOf lam qep k Q m none rc
-            (sC, s_fig8, false) trC ec = _
-          unfold stepSimCEagerSendTrack
-          dsimp only
-          rw [hwin_fig8, hinw, hstop, hwin_mir, hguard_f, Bool.not_false, Bool.true_and,
-            Bool.false_or, Bool.false_or, Bool.not_false, Bool.and_true, ite_eq_left rfl, hep_mir]
-          simp only [Option.isSome_none, Bool.false_and, Bool.false_eq_true, ite_false]
-          congr 1
-          · generalize rc = r; cases r <;> rfl
-          · funext rq
-            dsimp only [s, fS_track, tr', res, sC'_act, ec'_act, JointC.sim]
-            by_cases hc' : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = true
-            · simp [hc']
-            · have hc'_f : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = false :=
-                Bool.eq_false_iff.mpr hc'
-              rcases hpres rq with ⟨w, _, hwS, _, _, hinw_t, _⟩
-              simp only [hc'_f, hwS, Option.isSome_some, Bool.false_eq_true, ite_false, ite_true]
-              rw [hinw_t hinw, pure_bind]
-        exact closeByStateCTrack_inr_same_amb_bind P K ℓ Dh encPt encT decT idOf lam qep q δ post
-          q_sm cont s_R stTrR sC trC s_fig8 false ec winBefore (samCoin rc) fR_track fS_track
-          hans hD0 hstepR (hstepSim none) (fun idx _ => hstepSim (some idx)) hamb_tr hrem_tr hcont_tr
-      | false =>
-        let M : BitVec 512 → ProbComp (BitVec 256) := fun rq =>
-          if (tr' rq).cand.isSome then pure 0 else ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-        have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
-            (sC, s_fig8, false) trC ec =
-            samCoin rc >>= fun rq => M rq >>= fun _ => pure (fS_track rq) := by
-          intro k
-          change stepSimCEagerSendTrack P K ℓ Dh encPt encT decT idOf lam qep k Q m none rc
-            (sC, s_fig8, false) trC ec = _
-          unfold stepSimCEagerSendTrack
-          dsimp only
-          rw [hinw, Bool.and_false, Bool.false_and, ite_eq_right Bool.false_ne_true]
-          have hg_f : (sC.base.stopped || sC.base.mir.win || !(SM.noBobSendInEpoch0 sC.base.mir Q)) = false := by
-            simp [s, hstop, hwin_mir, hnoBob_mir]
-          have hsome : ∀ rq c_cka, (stepKemFailSend P.C.F K trC Q rq).cand.isSome = false →
-              (simSendStep P ℓ Dh encPt encT idOf lam qep Q m none rc.isSome s₁ rq c_cka
-                (sC.base, s_fig8)).1.isSome = true := by
-            intro rq c_cka _
-            rcases hpres rq with ⟨w, _, hwS, _, _, _, hinw_f, _⟩
-            rcases hinw_f hinw with ⟨_, hcoins⟩
-            rw [hcoins c_cka, hwS]; rfl
-          rw [simSendCTrackHalted_active_eq P K (InvB Inv q r) Dh encPt encT idOf lam qep Q m none
-            rc s₁ sC trC s_fig8 hg_f hep_mir rfl hwin_fig8 hinv.hcx.hsim.hpqInv hW0 hsome,
-            bind_assoc]
-          congr 1; funext rq
-          dsimp only [M, fS_track, tr', res, sC'_act, ec'_act]
-          by_cases hc' : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = true
-          · simp [hc']
-          · have hc'_f : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = false :=
-              Bool.eq_false_iff.mpr hc'
-            simp only [hc'_f, Bool.false_eq_true, ite_false, bind_assoc, pure_bind]
-            congr 1; funext c_cka
-            rcases hpres rq with ⟨w, _, hwS, _, _, _, hinw_f, _⟩
-            rcases hinw_f hinw with ⟨hupd, hcoins⟩
-            rw [hcoins c_cka, hwS]
-            simp only [Option.isNone, Bool.false_eq_true, ite_false]
-            rw [c7_cxSend_base, hupd, pure_bind]
-        exact closeByStateCTrack_inr_same_amb_bind_const_sim_dep P K ℓ Dh encPt encT decT idOf lam
-          qep q δ post q_sm cont s_R stTrR sC trC s_fig8 false ec winBefore (samCoin rc) M fR_track
-          fS_track hans hD0 hstepR (hstepSim none) (fun idx _ => hstepSim (some idx)) hamb_tr
-          hrem_tr hcont_tr
+      s_R stTrR sC trC s_fig8 false ec winBefore :=
+  closeByStateCTrack_send_step P K Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt hinj hdum hz
+    hid lam qep q r hS hq32 δ hδ hr post Q m none rc (.inl (.inl (.inl (.inl (Q, m, rc))))) rfl
+    cont x₀ s_R stTrR sC trC s_fig8 ec winBefore epExp hinv hcC ih
 
 theorem closeByStateCTrack_chall_step {α : Type} (P : Params PQ (BitVec 512)) (K : MlKem)
     (Inv : ℕ → PQ → Prop) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
-    (hX : X25519RealizesDh P.C Dh encPt encT) (_hdec : ∀ T, decT (encT T) = some T)
+    (hX : X25519RealizesDh P.C Dh encPt encT) (hdec : ∀ T, decT (encT T) = some T)
     (hD : ∀ k x, P.C.D k (P.C.E k x) = x) (hrt : RoundTrip.RtHyp P ℓ)
-    (_hinj : Function.Injective encT) (_hdum : ∀ T, encT T ≠ dummyKey) (_hz : ∀ x, Dh.dh x 0 = 0)
+    (hinj : Function.Injective encT) (hdum : ∀ T, encT T ≠ dummyKey) (hz : ∀ x, Dh.dh x 0 = 0)
     (hid : idOf .A = P.idA ∧ idOf .B = P.idB)
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
-    (_hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
+    (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r) (post : α → Bool) (Q : Party) (m₀ m₁ : Plain ℓ) (rc : Option (BitVec 512))
     (cont : Option (List (BitVec 8)) →
       SM.AdversaryComp (GhostState PQ) (Plain ℓ) (BitVec 512) (List (BitVec 8)) α)
@@ -754,274 +856,10 @@ theorem closeByStateCTrack_chall_step {α : Type} (P : Params PQ (BitVec 512)) (
       (liftM (OracleSpec.query
         (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) (BitVec 512) (List (BitVec 8)))
         (.inr (.inl (.inl (.inl (.inr (Q, m₀, m₁, rc))))))) >>= cont)
-      s_R stTrR sC trC s_fig8 false ec winBefore := by
-  let s := sC.base
-  set q_sm : (SM.spec (GhostState PQ) (Plain ℓ) (BitVec 512) (List (BitVec 8))).Domain :=
-    .inl (.inl (.inl (.inr (Q, m₀, m₁, rc))))
-  have hD0 := stepRTrack_D0_eq_of_simInvC P K (InvB Inv q r) ℓ Dh encPt encT decT lam qep q r x₀
-    q_sm s_R stTrR s s_fig8 ec winBefore epExp hinv.hcx.hsim
-    (by intro _ h; dsimp [q_sm] at h; nomatch h)
-  have hwin_R := hinv.hcx.hsim.hmeta.hwin_R
-  have hwin_mir := hinv.hcx.hsim.hmeta.hwin_mir
-  have hwin_fig8 := hinv.hcx.hsim.hmeta.hwin_fig8
-  have hstop := hinv.hcx.hsim.hmeta.hstop
-  have hnoBob_R := hinv.hcx.hsim.hmeta.noBobEpoch0_R Q
-  have hW0 := spqrCLocal_total hS hr
-  cases hnoBob_mir : SM.noBobSendInEpoch0 s.mir Q
-  · have hguard : (!SM.noBobSendInEpoch0 s.mir Q) = true := by rw [hnoBob_mir]; rfl
-    have hstepR : stepRTrack P.C.F K (libsignalSessionScheme P ℓ encPt lam) 3 qep
-        (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R stTrR =
-        pure ((none, s_R), stTrR) := by
-      rw [stepRTrack_chall_eq]
-      change (if (!noBobSendInEpoch0 s_R Q || s_R.win) = true then pure ((none, s_R), stTrR) else _) = _
-      rw [hnoBob_R, hwin_R, hguard, Bool.true_or, ite_eq_left rfl]
-    have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
-        (sC, s_fig8, false) trC ec = pure (none, (((sC, s_fig8, false), trC), ec)) := by
-      intro k
-      change stepSimCEagerSendTrack P K ℓ Dh encPt encT decT idOf lam qep k Q m₀ (some m₁) rc
-        (sC, s_fig8, false) trC ec = _
-      unfold stepSimCEagerSendTrack
-      dsimp only
-      rw [hstop, hwin_mir, hguard, Bool.false_or, Bool.false_or, Bool.not_true, Bool.and_false,
-        ite_eq_right Bool.false_ne_true,
-        simSendCTrackHalted_early_eq P K Dh encPt encT idOf lam qep Q m₀ (some m₁) rc sC trC s_fig8
-          (Or.inl (by simp [s, hstop, hwin_mir, hnoBob_mir])),
-        pure_bind]
-      rfl
-    exact closeByStateCTrack_inr_same_amb_pure P K ℓ Dh encPt encT decT idOf lam qep q δ post
-      q_sm cont s_R s_R stTrR stTrR sC sC trC trC s_fig8 s_fig8 false false ec ec winBefore none
-      hD0 hstepR (hstepSim none) (fun idx _ => hstepSim (some idx)) rfl le_rfl
-      (ih none s_R stTrR sC trC s_fig8 false ec winBefore epExp
-        ⟨hinv.hcx.mono_r (Nat.sub_le r 1), hinv.htr, hinv.hhw⟩)
-  · have hguard_f : (!SM.noBobSendInEpoch0 s.mir Q) = false := by rw [hnoBob_mir]; rfl
-    cases hep_mir : s.mir.epMgmt 3 qep Q rc.isSome with
-    | none =>
-      have hep_R : s_R.epMgmt 3 qep Q rc.isSome = none :=
-        hinv.hcx.hsim.hmeta.epMgmt_none Q qep rc.isSome hep_mir
-      have hstepR : stepRTrack P.C.F K (libsignalSessionScheme P ℓ encPt lam) 3 qep
-          (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R stTrR =
-          samCoin rc >>= fun _ => pure ((none, s_R), stTrR) := by
-        rw [stepRTrack_chall_eq]
-        change (if (!noBobSendInEpoch0 s_R Q || s_R.win) = true then pure ((none, s_R), stTrR) else _) = _
-        rw [hnoBob_R, hwin_R, hguard_f, Bool.false_or, ite_eq_right Bool.false_ne_true]
-        congr 1; funext rq; rw [hep_R]
-      have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
-          (sC, s_fig8, false) trC ec = pure (none, (((sC, s_fig8, false), trC), ec)) := by
-        intro k
-        change stepSimCEagerSendTrack P K ℓ Dh encPt encT decT idOf lam qep k Q m₀ (some m₁) rc
-          (sC, s_fig8, false) trC ec = _
-        unfold stepSimCEagerSendTrack
-        dsimp only
-        split
-        · rw [hep_mir]
-        · rw [simSendCTrackHalted_early_eq P K Dh encPt encT idOf lam qep Q m₀ (some m₁) rc sC trC
-            s_fig8 (Or.inr (Or.inl hep_mir)), pure_bind]
-          rfl
-      exact closeByStateCTrack_inr_same_amb_bind_const_R P K ℓ Dh encPt encT decT idOf lam qep q δ
-        post q_sm cont s_R s_R stTrR stTrR sC sC trC trC s_fig8 s_fig8 false false ec ec winBefore
-        (samCoin rc) none hD0 hstepR (hstepSim none) (fun idx _ => hstepSim (some idx)) rfl le_rfl
-        (ih none s_R stTrR sC trC s_fig8 false ec winBefore epExp
-          ⟨hinv.hcx.mono_r (Nat.sub_le r 1), hinv.htr, hinv.hhw⟩)
-    | some s₁ =>
-      rcases hinv.hcx.hsim.hmeta.epMgmt_some Q qep rc.isSome hep_mir with
-        ⟨s_R₁, _, hep_R, _, _, _, hmeta₁⟩
-      cases hsafeCh : s₁.safeCh 3 Q
-      · have hsafe_neg : (!s₁.safeCh 3 Q) = true := by rw [hsafeCh]; rfl
-        have hsafe_R : s_R₁.safeCh 3 Q = s₁.safeCh 3 Q := hmeta₁.safeCh_R 3 Q
-        have hstepR : stepRTrack P.C.F K (libsignalSessionScheme P ℓ encPt lam) 3 qep
-            (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R stTrR =
-            samCoin rc >>= fun _ => pure ((none, s_R), stTrR) := by
-          rw [stepRTrack_chall_eq]
-          change (if (!noBobSendInEpoch0 s_R Q || s_R.win) = true then pure ((none, s_R), stTrR) else _) = _
-          rw [hnoBob_R, hwin_R, hguard_f, Bool.false_or, ite_eq_right Bool.false_ne_true]
-          congr 1; funext rq
-          rw [hep_R]
-          dsimp only
-          rw [hsafe_R, hsafe_neg, Bool.true_or, ite_eq_left rfl]
-        have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
-            (sC, s_fig8, false) trC ec = pure (none, (((sC, s_fig8, false), trC), ec)) := by
-          intro k
-          change stepSimCEagerSendTrack P K ℓ Dh encPt encT decT idOf lam qep k Q m₀ (some m₁) rc
-            (sC, s_fig8, false) trC ec = _
-          unfold stepSimCEagerSendTrack
-          dsimp only
-          split
-          · rw [hep_mir]
-            simp only [Option.isSome, Bool.true_and, hsafeCh, Bool.not_false, ite_true]
-          · rw [simSendCTrackHalted_early_eq P K Dh encPt encT idOf lam qep Q m₀ (some m₁) rc sC trC
-              s_fig8 (Or.inr (Or.inr ⟨s₁, hep_mir, by simp [hsafeCh]⟩)), pure_bind]
-            rfl
-        exact closeByStateCTrack_inr_same_amb_bind_const_R P K ℓ Dh encPt encT decT idOf lam qep q δ
-          post q_sm cont s_R s_R stTrR stTrR sC sC trC trC s_fig8 s_fig8 false false ec ec winBefore
-          (samCoin rc) none hD0 hstepR (hstepSim none) (fun idx _ => hstepSim (some idx)) rfl le_rfl
-          (ih none s_R stTrR sC trC s_fig8 false ec winBefore epExp
-            ⟨hinv.hcx.mono_r (Nat.sub_le r 1), hinv.htr, hinv.hhw⟩)
-      · have hsafe_f : (!s₁.safeCh 3 Q) = false := by rw [hsafeCh]; rfl
-        have hsafe_R : (!s_R₁.safeCh 3 Q) = false := by
-          rw [hmeta₁.safeCh_R 3 Q, hsafeCh]; rfl
-        have hcond_R :
-            (!(s_R₁.safeCh 3 Q) ||
-              !((configR1OnCurve (St := GhostState PQ) (Msg := Plain ℓ)
-                  (ratchetKeyAdmissible P.codec decT encT)).base.challAllowedIn
-                (s_R₁.epoch Q))) = false := by
-          rw [hsafe_R]; rfl
-        let tr' := fun rq => stepKemFailSend P.C.F K trC Q rq
-        let fR_base := fun rq => challPure (libsignalSessionScheme P ℓ encPt lam).sendPart 3 qep
-          SM.Config.h1 Q m₀ m₁ rq rc.isSome s_R
-        let res := fun rq => simSendStep P ℓ Dh encPt encT idOf lam qep Q m₀ (some m₁) rc.isSome s₁
-          rq (ec Q) (s, s_fig8)
-        let ec'_act := if inReceiveOnlyEpoch s.mir Q then Function.update ec Q 0 else ec
-        let sC'_act := fun rq => cxSend P Dh encPt encT idOf lam Q sC (res rq).2.1 (res rq).1
-        let fR_track := fun rq =>
-          if (tr' rq).cand.isSome then
-            ((none, s_R), (ofRefTrack { trC with cand := (tr' rq).cand }, stTrR.2))
-          else
-            (fR_base rq, (ofRefTrack (tr' rq), ((fR_base rq).1.getD [], Q) :: stTrR.2))
-        let fS_track := fun rq =>
-          if (tr' rq).cand.isSome then
-            (none, (((sC, s_fig8, false), { trC with cand := (tr' rq).cand }), ec))
-          else
-            ((res rq).1, (((sC'_act rq, (res rq).2.2, false), tr' rq), ec'_act))
-        have hpres := fun rq => simSendStep_preserves_simInvCXTrack P K Inv ℓ Dh hDh encPt encT decT
-          idOf hX hD hrt hid lam qep q r hS hq32 hr Q m₀ (some m₁) rc.isSome s₁ rq x₀ s_R stTrR sC
-          trC s_fig8 ec winBefore epExp hinv hnoBob_mir hep_mir (fun _ => hsafeCh)
-        have hstepR : stepRTrack P.C.F K (libsignalSessionScheme P ℓ encPt lam) 3 qep
-            (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R stTrR =
-            samCoin rc >>= fun rq => pure (fR_track rq) := by
-          rw [stepRTrack_chall_eq]
-          change (if (!noBobSendInEpoch0 s_R Q || s_R.win) = true then pure ((none, s_R), stTrR) else _) = _
-          rw [hnoBob_R, hwin_R, hguard_f, Bool.false_or, ite_eq_right Bool.false_ne_true]
-          congr 1; funext rq
-          rw [hep_R]
-          dsimp only
-          rw [hcond_R, ite_eq_right Bool.false_ne_true, hinv.htr,
-            ← ofRefTrack_stepSend P.C.F K trC Q rq, ofRefTrack_cand]
-          dsimp only [fR_track, tr', fR_base]
-          by_cases hc' : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = true
-          · rw [hc', ite_eq_left rfl, ite_eq_left rfl]
-            have hcand_of : { ofRefTrack trC with cand := (stepKemFailSend P.C.F K trC Q rq).cand } =
-                ofRefTrack { trC with cand := (stepKemFailSend P.C.F K trC Q rq).cand } := by
-              cases trC; rfl
-            rw [hcand_of]
-          · have hc'_f : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = false :=
-              Bool.eq_false_iff.mpr hc'
-            rw [hc'_f, ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]
-            unfold challPure
-            rw [hep_R]
-            dsimp only
-            rw [hsafe_R]
-            rfl
-        have hans : ∀ rq, (fR_track rq).1.1 = (fS_track rq).1 := by
-          intro rq
-          dsimp only [fR_track, fS_track]
-          split
-          · rfl
-          · rcases hpres rq with ⟨w, hwR, hwS, _⟩
-            exact hwR.trans hwS.symm
-        have hamb_tr : ∀ rq, (fS_track rq).2.1.1.1.base.amb = sC.base.amb := by
-          intro rq
-          dsimp only [fS_track]
-          split
-          · rfl
-          · rw [c7_cxSend_base]
-            rcases hpres rq with ⟨_, _, _, hamb, _⟩
-            exact hamb
-        have hrem_tr : ∀ rq, remWin qep (fS_track rq).2.1.1.1.base.mir ≤ remWin qep sC.base.mir := by
-          intro rq
-          dsimp only [fS_track]
-          split
-          · exact le_rfl
-          · rw [c7_cxSend_base]
-            rcases hpres rq with ⟨_, _, _, _, hrem, _⟩
-            exact hrem
-        have hcont_tr : ∀ rq, CloseByStateCTrack P K ℓ Dh encPt encT decT idOf lam qep q δ post
-            (cont (fS_track rq).1) (fR_track rq).1.2 (fR_track rq).2 (fS_track rq).2.1.1.1
-            (fS_track rq).2.1.2 (fS_track rq).2.1.1.2.1 (fS_track rq).2.1.1.2.2 (fS_track rq).2.2
-            winBefore := by
-          intro rq
-          dsimp only [fR_track, fS_track]
-          by_cases hc' : (tr' rq).cand.isSome = true
-          · simp only [hc', ite_true]
-            exact ih none s_R (ofRefTrack { trC with cand := (tr' rq).cand }, stTrR.2) sC
-              { trC with cand := (tr' rq).cand } s_fig8 false ec winBefore epExp
-              ⟨hinv.hcx.mono_r (Nat.sub_le r 1), rfl, hinv.hhw⟩
-          · have hc'_f : (tr' rq).cand.isSome = false := Bool.eq_false_iff.mpr hc'
-            simp only [hc'_f, Bool.false_eq_true, ite_false]
-            rcases hpres rq with ⟨w, hwR, hwS, _, _, _, _, hinv'⟩
-            dsimp only [Option.elim] at hwR
-            rw [hwR]
-            dsimp only [Option.getD]
-            exact ih (res rq).1 (fR_base rq).2 (ofRefTrack (tr' rq), (w, Q) :: stTrR.2) (sC'_act rq)
-              (tr' rq) (res rq).2.2 false ec'_act winBefore epExp hinv'
-        cases hinw : inReceiveOnlyEpoch s.mir Q with
-        | true =>
-          have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
-              (sC, s_fig8, false) trC ec = samCoin rc >>= fun rq => pure (fS_track rq) := by
-            intro k
-            change stepSimCEagerSendTrack P K ℓ Dh encPt encT decT idOf lam qep k Q m₀ (some m₁) rc
-              (sC, s_fig8, false) trC ec = _
-            unfold stepSimCEagerSendTrack
-            dsimp only
-            rw [hwin_fig8, hinw, hstop, hwin_mir, hguard_f, Bool.not_false, Bool.true_and,
-              Bool.false_or, Bool.false_or, Bool.not_false, Bool.and_true, ite_eq_left rfl, hep_mir]
-            simp only [Option.isSome_some, Bool.true_and, hsafe_f, Bool.false_eq_true, ite_false]
-            congr 1
-            · generalize rc = r; cases r <;> rfl
-            · funext rq
-              dsimp only [s, fS_track, tr', res, sC'_act, ec'_act, JointC.sim]
-              by_cases hc' : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = true
-              · simp [hc']
-              · have hc'_f : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = false :=
-                  Bool.eq_false_iff.mpr hc'
-                rcases hpres rq with ⟨w, _, hwS, _, _, hinw_t, _⟩
-                simp only [hc'_f, hwS, Option.isSome_some, Bool.false_eq_true, ite_false, ite_true]
-                rw [hinw_t hinw, pure_bind]
-          exact closeByStateCTrack_inr_same_amb_bind P K ℓ Dh encPt encT decT idOf lam qep q δ post
-            q_sm cont s_R stTrR sC trC s_fig8 false ec winBefore (samCoin rc) fR_track fS_track
-            hans hD0 hstepR (hstepSim none) (fun idx _ => hstepSim (some idx)) hamb_tr hrem_tr hcont_tr
-        | false =>
-          let M : BitVec 512 → ProbComp (BitVec 256) := fun rq =>
-            if (tr' rq).cand.isSome then pure 0 else ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-          have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k q_sm
-              (sC, s_fig8, false) trC ec =
-              samCoin rc >>= fun rq => M rq >>= fun _ => pure (fS_track rq) := by
-            intro k
-            change stepSimCEagerSendTrack P K ℓ Dh encPt encT decT idOf lam qep k Q m₀ (some m₁) rc
-              (sC, s_fig8, false) trC ec = _
-            unfold stepSimCEagerSendTrack
-            dsimp only
-            rw [hinw, Bool.and_false, Bool.false_and, ite_eq_right Bool.false_ne_true]
-            have hg_f : (sC.base.stopped || sC.base.mir.win || !(SM.noBobSendInEpoch0 sC.base.mir Q)) = false := by
-              simp [s, hstop, hwin_mir, hnoBob_mir]
-            have hch_f : ((some m₁).isSome && !(s₁.safeCh 3 Q)) = false := by
-              simp [hsafeCh]
-            have hsome : ∀ rq c_cka, (stepKemFailSend P.C.F K trC Q rq).cand.isSome = false →
-                (simSendStep P ℓ Dh encPt encT idOf lam qep Q m₀ (some m₁) rc.isSome s₁ rq c_cka
-                  (sC.base, s_fig8)).1.isSome = true := by
-              intro rq c_cka _
-              rcases hpres rq with ⟨w, _, hwS, _, _, _, hinw_f, _⟩
-              rcases hinw_f hinw with ⟨_, hcoins⟩
-              rw [hcoins c_cka, hwS]; rfl
-            rw [simSendCTrackHalted_active_eq P K (InvB Inv q r) Dh encPt encT idOf lam qep Q m₀
-              (some m₁) rc s₁ sC trC s_fig8 hg_f hep_mir hch_f hwin_fig8 hinv.hcx.hsim.hpqInv hW0
-              hsome, bind_assoc]
-            congr 1; funext rq
-            dsimp only [M, fS_track, tr', res, sC'_act, ec'_act]
-            by_cases hc' : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = true
-            · simp [hc']
-            · have hc'_f : (stepKemFailSend P.C.F K trC Q rq).cand.isSome = false :=
-                Bool.eq_false_iff.mpr hc'
-              simp only [hc'_f, Bool.false_eq_true, ite_false, bind_assoc, pure_bind]
-              congr 1; funext c_cka
-              rcases hpres rq with ⟨w, _, hwS, _, _, _, hinw_f, _⟩
-              rcases hinw_f hinw with ⟨hupd, hcoins⟩
-              rw [hcoins c_cka, hwS]
-              simp only [Option.isNone, Bool.false_eq_true, ite_false]
-              rw [c7_cxSend_base, hupd, pure_bind]
-          exact closeByStateCTrack_inr_same_amb_bind_const_sim_dep P K ℓ Dh encPt encT decT idOf lam
-            qep q δ post q_sm cont s_R stTrR sC trC s_fig8 false ec winBefore (samCoin rc) M fR_track
-            fS_track hans hD0 hstepR (hstepSim none) (fun idx _ => hstepSim (some idx)) hamb_tr
-            hrem_tr hcont_tr
+      s_R stTrR sC trC s_fig8 false ec winBefore :=
+  closeByStateCTrack_send_step P K Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt hinj hdum hz
+    hid lam qep q r hS hq32 δ hδ hr post Q m₀ (some m₁) rc (.inl (.inl (.inl (.inr (Q, m₀, m₁, rc))))) rfl
+    cont x₀ s_R stTrR sC trC s_fig8 ec winBefore epExp hinv hcC ih
 
 end StepSendRecv
 

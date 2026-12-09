@@ -49,14 +49,11 @@ open Symbolic.Swarm.CREF.CliPure.RpkCli (pureCoinsOf)
 plaintext `pt`, and encoded record `sm` for an accepting pre-key call. -/
 @[expose] def AcceptTieD (interpretation : ExternInterpretation) (r : ProtocolSetup) (p : PreKeyFields)
     (d pt : HwBytes) (sm : StateAndMessage) : Prop :=
-  ∃ (st0 st' : SessionState HwBytes) (expected : Option HwBytes),
-    AcceptRecTie r p (p.baseKey.take 33) st' sm ∧
+  ∃ (st0 st' : SessionState HwBytes) (expected : Option HwBytes), AcceptRecTie r p (p.baseKey.take 33) st' sm ∧
     AcceptSt0ModelInvs interpretation r p st0 ∧
-    (∀ sc, st0.senderChain = some sc → sc.ratchetKey.privateKey.bytes =
-      List.Vector.ofFn (fun i =>
+    (∀ sc, st0.senderChain = some sc → sc.ratchetKey.privateKey.bytes = List.Vector.ofFn (fun i =>
         (DY.Libsignal.TripleRatchet.Refinement.clamp (secretBytes r 2)).getD i.val 0#8)) ∧
-    Mut.exec
-      (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW
+    Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW
         (Proofs.libsignal.Hooks2.cryptoOf' interpretation) (interpW interpretation)
         (pureSpqrEmptyAsNone (sha256CompressFunction interpretation)
           (Symbolic.Swarm.SHARED.HookAuth.mlkemOf interpretation)
@@ -76,25 +73,21 @@ open Swarm.Phase0WholeFunctionBridge (sessionToRecordRec)
 `gamma`. -/
 @[expose] def rpkSpkPub (interpretation : ExternInterpretation) (r : ProtocolSetup) :
     CryptoGames.LibsignalSession.PublicKey :=
-  ⟨DY.Libsignal.TripleRatchet.Refinement.vec32
-    ((interpretation DY.Libsignal.Refinement.x25519PublicKeySymbol
+  ⟨DY.Libsignal.TripleRatchet.Refinement.vec32 ((interpretation DY.Libsignal.Refinement.x25519PublicKeySymbol
       [DY.Libsignal.TripleRatchet.Refinement.clamp (secretBytes r 2)]).getD [])⟩
 
 theorem rpkSpkPub_serialize {interpretation : ExternInterpretation}
-    (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
-    (r : ProtocolSetup) :
+    (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation) (r : ProtocolSetup) :
     (rpkSpkPub interpretation r).serialize =
       TR.serializedKey ((interpretation DY.Libsignal.Refinement.x25519PublicKeySymbol
         [DY.Libsignal.TripleRatchet.Refinement.clamp (secretBytes r 2)]).getD []) := by
   unfold rpkSpkPub CryptoGames.LibsignalSession.PublicKey.serialize TR.serializedKey
   congr 1
-  exact Proofs.libsignal.RngG.CliPure.DecCrypto.vec32_toList_of_length_eq_32 _
-    (hEq.x25519_public_key_length _)
+  exact Proofs.libsignal.RngG.CliPure.DecCrypto.vec32_toList_of_length_eq_32 _ (hEq.x25519_public_key_length _)
 
 theorem rpkN_acceptSt0ModelInvs_norm {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {p : PreKeyFields}
-    {s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))}
-    (P : CryptoGames.LibsignalSession.PublicKey)
+    {s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))} (P : CryptoGames.LibsignalSession.PublicKey)
     (hinv : AcceptSt0ModelInvs interpretation r p s.state) :
     AcceptSt0ModelInvs interpretation r p (RpkDHa.rpkSessionNorm P s).state := by
   obtain ⟨ct_wire, hver, hrc, hct, hlen, hbase, hmsg, hrem, hloc, hrk, ⟨_pubKp, hsc⟩, hpq⟩ := hinv
@@ -110,14 +103,12 @@ theorem rpkN_stateRel_norm {interpretation : ExternInterpretation}
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {S : OpaqueSymbolSemantics}
     (hInit : S.init = Symbolic.Swarm.SHARED.SpqrBytes.spqrInitOf interpretation)
     {g : Ghost} (hCompat : GhostAndSemMatchSetup interpretation r S g)
-    {b : HwBytes} {p : PreKeyFields}
-    (hp : parsePreKeyWire b = some p)
+    {b : HwBytes} {p : PreKeyFields} (hp : parsePreKeyWire b = some p)
     {ms : List Move} {x : PreKeyRep} (hx : x ∈ preKeyRepresentations interpretation r S g ms b)
     (hnk : ¬ KyberMismatchOn interpretation r S g p x)
     {keys : PQXDH.HandshakeKeys} (hkeys : TR.bobKeys r p x = some keys)
     {s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))}
-    (hinv : AcceptSt0ModelInvs interpretation r p s.state)
-    (rt : DY.Bytes) :
+    (hinv : AcceptSt0ModelInvs interpretation r p s.state) (rt : DY.Bytes) :
     TR.StateRel interpretation S g
       { peer := r.alice, myIk := PQXDH.serializedIk (DY.DiffieHellman.dhPk (setupSecret r 1)),
         peerIk := PQXDH.serializedIk (setupPublic r 0), rk := keys.rk, dhs := setupSecret r 2,

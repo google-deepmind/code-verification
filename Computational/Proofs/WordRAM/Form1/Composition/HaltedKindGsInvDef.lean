@@ -14,15 +14,7 @@ public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindGsTransWF
 -- proof-setup: allow-public-import (`drvTy` / `sessHTy` in the exported definition)
 public import Computational.Proofs.E2E.Dsl.HaltedStartSessionSim
 
-/-!
-# `KindGsInv`: the reach-side `gs.trans` invariant (definition only, #66 GENERIC-KOK B′)
-
-Untrusted, definition only; kept light so that `HaltedKindReachInst` can import it (it imports
-neither `HaltedKindReachInst` nor anything downstream of it). Every live instance's atomic game
-state (`insts` slot `d.2.2.2.2.2 : Option gs`, as in `KindReachSem` clause 2) satisfies
-`GsTransWF ℓ`. Preservation over init / handle is proved in `HaltedKindGsInv` (DR step arm, P3)
-and `HaltedKindGsInvHandle` (init, ki / fs arms, P4a).
--/
+/-! # `KindGsInv`: reach-side `gs.trans` invariant (`HaltedKindGsInvDef`) -/
 
 public section
 
@@ -34,7 +26,6 @@ open _root_.SignalPqxdh (Setup)
 open Computational.Proofs.E2E.Dsl.HaltedStartSessionSim (drvTy sessHTy)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindGsTransWFDef (GsTransWF)
 
-/-- **Reach-side `gs.trans` invariant**: every instance's game state satisfies `GsTransWF ℓ`. -/
 @[expose] def KindGsInv (S : Setup) (ℓ : ℕ) {Pt : Type}
     (s : (drvTy S ℓ Pt).denote × List (sessHTy ℓ Pt).denote) : Prop :=
   ∀ d ∈ s.1.2.2.2.1, ∀ gs ∈ d.2.2.2.2.2, GsTransWF ℓ gs

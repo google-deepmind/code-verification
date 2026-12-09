@@ -37,38 +37,38 @@ public section
 
 attribute [enc_cursor_simp]
   -- Convert `SeqRight` (`*>` / `;` in `do`-blocks) to `Bind.bind` so fused bind rules fire
-  Carbon.Solvers.enc_seqRight_runs_iff
+  AtomSep.Solvers.enc_seqRight_runs_iff
   -- Fused `Specs.Codec.Enc` bind rules (matched before low-priority generic `enc_bind_runs_iff`)
-  Carbon.Solvers.enc_pure_bind_runs_iff
-  Carbon.Solvers.enc_fail_bind_runs_iff
-  Carbon.Solvers.enc_emit_bind_runs_iff
-  Carbon.Solvers.enc_check_bind_runs_iff
-  Carbon.Solvers.enc_checkCanon_bind_runs_iff
-  Carbon.Solvers.enc_limit_bind_runs_iff
-  Carbon.Solvers.enc_pick_bind_runs_iff
-  Carbon.Solvers.enc_pickCanon_bind_runs_iff
-  Carbon.Solvers.enc_capture_bind_runs_iff
-  Carbon.Solvers.enc_bind_assoc_runs_iff
-  Carbon.Solvers.enc_bind_pure_right_runs_iff
+  AtomSep.Solvers.enc_pure_bind_runs_iff
+  AtomSep.Solvers.enc_fail_bind_runs_iff
+  AtomSep.Solvers.enc_emit_bind_runs_iff
+  AtomSep.Solvers.enc_check_bind_runs_iff
+  AtomSep.Solvers.enc_checkCanon_bind_runs_iff
+  AtomSep.Solvers.enc_limit_bind_runs_iff
+  AtomSep.Solvers.enc_pick_bind_runs_iff
+  AtomSep.Solvers.enc_pickCanon_bind_runs_iff
+  AtomSep.Solvers.enc_capture_bind_runs_iff
+  AtomSep.Solvers.enc_bind_assoc_runs_iff
+  AtomSep.Solvers.enc_bind_pure_right_runs_iff
   -- Atomic `Specs.Codec.Enc` rules
-  Carbon.Solvers.enc_pure_runs_iff
-  Carbon.Solvers.enc_fail_runs_iff
-  Carbon.Solvers.enc_emit_runs_iff
-  Carbon.Solvers.enc_check_runs_iff
-  Carbon.Solvers.enc_checkCanon_runs_iff
-  Carbon.Solvers.enc_limit_runs_iff
-  Carbon.Solvers.enc_pick_runs_iff
-  Carbon.Solvers.enc_pickCanon_runs_iff
-  Carbon.Solvers.enc_or_runs_iff
-  Carbon.Solvers.enc_orElse_runs_iff
-  Carbon.Solvers.enc_capture_runs_iff
-  Carbon.Solvers.enc_ofFn_runs_iff
-  Carbon.Solvers.enc_encodeBy_runs_iff
+  AtomSep.Solvers.enc_pure_runs_iff
+  AtomSep.Solvers.enc_fail_runs_iff
+  AtomSep.Solvers.enc_emit_runs_iff
+  AtomSep.Solvers.enc_check_runs_iff
+  AtomSep.Solvers.enc_checkCanon_runs_iff
+  AtomSep.Solvers.enc_limit_runs_iff
+  AtomSep.Solvers.enc_pick_runs_iff
+  AtomSep.Solvers.enc_pickCanon_runs_iff
+  AtomSep.Solvers.enc_or_runs_iff
+  AtomSep.Solvers.enc_orElse_runs_iff
+  AtomSep.Solvers.enc_capture_runs_iff
+  AtomSep.Solvers.enc_ofFn_runs_iff
+  AtomSep.Solvers.enc_encodeBy_runs_iff
   -- Wire append & cursor-monad structural normalization
   List.append_assoc List.nil_append List.append_nil List.cons_append
   List.append_eq_nil_iff
-  Carbon.Solvers.option_cursor_bind_some Carbon.Solvers.option_cursor_bind_none
-  Carbon.Solvers.except_cursor_bind_ok Carbon.Solvers.except_cursor_bind_error
+  AtomSep.Solvers.option_cursor_bind_some AtomSep.Solvers.option_cursor_bind_none
+  AtomSep.Solvers.except_cursor_bind_ok AtomSep.Solvers.except_cursor_bind_error
   Option.bind_some Option.bind_none
   Option.some.injEq Except.ok.injEq Prod.mk.injEq
   -- Logic & existential collapse
@@ -79,13 +79,13 @@ attribute [enc_cursor_simp]
   eq_self
 
 attribute [enc_cursor_simp low]
-  Carbon.Solvers.enc_bind_runs_iff
+  AtomSep.Solvers.enc_bind_runs_iff
 
 end
 
 public meta section
 
-namespace Carbon.Solvers
+namespace AtomSep.Solvers
 
 open Lean Meta Elab Tactic Term
 
@@ -191,14 +191,14 @@ private def unpackOneCursorHyp : TacticM Bool := do
             rhs.getAppArgs[1]!.isAppOfArity ``Prod.mk 4 then
           let saved ← saveState
           try
-            evalTactic (← `(tactic| rw [Carbon.Solvers.option_cursor_bind_eq_some_iff] at $idStx:ident))
+            evalTactic (← `(tactic| rw [AtomSep.Solvers.option_cursor_bind_eq_some_iff] at $idStx:ident))
             return true
           catch _ => restoreState saved
         if lhs.isAppOf ``Bind.bind && rhs.isAppOfArity ``Except.ok 3 &&
             rhs.getAppArgs[2]!.isAppOfArity ``Prod.mk 4 then
           let saved ← saveState
           try
-            evalTactic (← `(tactic| rw [Carbon.Solvers.except_cursor_bind_eq_ok_iff] at $idStx:ident))
+            evalTactic (← `(tactic| rw [AtomSep.Solvers.except_cursor_bind_eq_ok_iff] at $idStx:ident))
             return true
           catch _ => restoreState saved
       -- 4. Safe `subst` on `x = e` or `e = x` when `x` is a free data variable not in `e`
@@ -241,9 +241,9 @@ private def reduceOneTakeDropAppend : TacticM Bool := do
             try
               let lem ←
                 if sub.isAppOfArity ``List.take 3 then
-                  mkAppOptM ``Carbon.Solvers.take_append_of_length_eq #[none, none, none, some r, some hLen]
+                  mkAppOptM ``AtomSep.Solvers.take_append_of_length_eq #[none, none, none, some r, some hLen]
                 else
-                  mkAppOptM ``Carbon.Solvers.drop_append_of_length_eq #[none, none, none, some r, some hLen]
+                  mkAppOptM ``AtomSep.Solvers.drop_append_of_length_eq #[none, none, none, some r, some hLen]
               let lemTy ← inferType lem
               let hName ← mkFreshUserName `htd
               let g ← getMainGoal
@@ -296,7 +296,7 @@ private def cancelOneAppendHyp : TacticM Bool := do
           if let some hLen ← tryProveLenEq (← mkEq lenW₁ lenW₂) then
             let saved ← saveState
             try
-              let prf ← mkAppM ``Carbon.Solvers.append_inj_of_length_eq_left #[mkFVar decl.fvarId, hLen]
+              let prf ← mkAppM ``AtomSep.Solvers.append_inj_of_length_eq_left #[mkFVar decl.fvarId, hLen]
               let prfTy ← inferType prf
               let hName ← mkFreshUserName `hsplit
               let g ← getMainGoal
@@ -313,7 +313,7 @@ private def cancelOneAppendHyp : TacticM Bool := do
           if let some hLen ← tryProveLenEq (← mkEq lenR₁ lenR₂) then
             let saved ← saveState
             try
-              let prf ← mkAppM ``Carbon.Solvers.append_inj_of_length_eq_right #[mkFVar decl.fvarId, hLen]
+              let prf ← mkAppM ``AtomSep.Solvers.append_inj_of_length_eq_right #[mkFVar decl.fvarId, hLen]
               let prfTy ← inferType prf
               let hName ← mkFreshUserName `hsplit
               let g ← getMainGoal
@@ -494,4 +494,4 @@ elab_rules : tactic
   | `(tactic| cursor_solve) => focus (encCursorSolveClose #[] 6)
   | `(tactic| cursor_solve [ $xs,* ]) => focus (encCursorSolveClose xs.getElems 6)
 
-end Carbon.Solvers
+end AtomSep.Solvers

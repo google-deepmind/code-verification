@@ -31,16 +31,16 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open MemcpyTac
 
 /-! ### Medium Size Cases (`33 .. 128`) -/
 
 private theorem readSlice_append_adj {bs : List (BitVec 8)} {off w1 w2 : Nat} :
-    Carbon.Pure.readSlice bs off w1 ++ Carbon.Pure.readSlice bs (off + w1) w2 =
-      Carbon.Pure.readSlice bs off (w1 + w2) := by
-  unfold Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice bs off w1 ++ AtomSep.Pure.readSlice bs (off + w1) w2 =
+      AtomSep.Pure.readSlice bs off (w1 + w2) := by
+  unfold AtomSep.Pure.readSlice
   rw [List.take_add, List.drop_drop]
 
 private theorem split_uninit_97_128 {dst : BitVec 64} {n : Nat}
@@ -52,7 +52,7 @@ private theorem split_uninit_97_128 {dst : BitVec 64} {n : Nat}
         ptsToUninit (dst + BitVec.ofNat 64 (n - 32)) 32) := by
   conv => lhs; rw [show n = (n - 64) + (16 + (16 + 32)) by omega]
   rw [ptsToUninit_add (by omega), ptsToUninit_add (by omega), ptsToUninit_add (by omega)]
-  simp only [Carbon.atomAddr_add_off_add,
+  simp only [AtomSep.atomAddr_add_off_add,
     show (n - 64) + 16 = n - 48 by omega,
     show (n - 48) + 16 = n - 32 by omega]
 
@@ -61,58 +61,58 @@ private theorem reanchor_97_128 {dst : BitVec 64} {srcBs : List (BitVec 8)}
     (hn_lo : 97 ≤ srcBs.length) (hn_hi : srcBs.length ≤ 128) :
     (ptsToUninit dst (srcBs.length - 64) ∗
       ptsTo (dst + BitVec.ofNat 64 (srcBs.length - 64)) .full
-        (Carbon.Pure.readSlice srcBs (srcBs.length - 64) 16) ∗
+        (AtomSep.Pure.readSlice srcBs (srcBs.length - 64) 16) ∗
       ptsTo (dst + BitVec.ofNat 64 (srcBs.length - 48)) .full
-        (Carbon.Pure.readSlice srcBs (srcBs.length - 48) 16)) ⊢
+        (AtomSep.Pure.readSlice srcBs (srcBs.length - 48) 16)) ⊢
       |==> (DstPrefix dst srcBs 64 0 ∗
-        ptsTo (dst + 64#64) .full (Carbon.Pure.readSlice srcBs 64 (srcBs.length - 96))) := by
+        ptsTo (dst + 64#64) .full (AtomSep.Pure.readSlice srcBs 64 (srcBs.length - 96))) := by
   have _ := hdst_bound
   let n := srcBs.length
-  have hlen16a : (Carbon.Pure.readSlice srcBs (n - 64) 16).length = 16 :=
-    Carbon.Pure.readSlice_length (by omega)
-  have hlen16b : (Carbon.Pure.readSlice srcBs (n - 64 + 16) 16).length = 16 :=
-    Carbon.Pure.readSlice_length (by omega)
+  have hlen16a : (AtomSep.Pure.readSlice srcBs (n - 64) 16).length = 16 :=
+    AtomSep.Pure.readSlice_length (by omega)
+  have hlen16b : (AtomSep.Pure.readSlice srcBs (n - 64 + 16) 16).length = 16 :=
+    AtomSep.Pure.readSlice_length (by omega)
   have hmerge32 :
-      (ptsTo (dst + BitVec.ofNat 64 (n - 64)) .full (Carbon.Pure.readSlice srcBs (n - 64) 16) ∗
-        ptsTo (dst + BitVec.ofNat 64 (n - 48)) .full (Carbon.Pure.readSlice srcBs (n - 48) 16)) =
-      ptsTo (dst + BitVec.ofNat 64 (n - 64)) .full (Carbon.Pure.readSlice srcBs (n - 64) 32) := by
+      (ptsTo (dst + BitVec.ofNat 64 (n - 64)) .full (AtomSep.Pure.readSlice srcBs (n - 64) 16) ∗
+        ptsTo (dst + BitVec.ofNat 64 (n - 48)) .full (AtomSep.Pure.readSlice srcBs (n - 48) 16)) =
+      ptsTo (dst + BitVec.ofNat 64 (n - 64)) .full (AtomSep.Pure.readSlice srcBs (n - 64) 32) := by
     have h48_eq : (n - 64) + 16 = n - 48 := by omega
     have haddr48 : dst + BitVec.ofNat 64 (n - 48) =
         (dst + BitVec.ofNat 64 (n - 64)) + BitVec.ofNat 64 16 := by
-      rw [Carbon.atomAddr_add_off_add, h48_eq]
+      rw [AtomSep.atomAddr_add_off_add, h48_eq]
     have happ := ptsTo_append (addr := dst + BitVec.ofNat 64 (n - 64)) (dq := .full)
-      (bs1 := Carbon.Pure.readSlice srcBs (n - 64) 16)
-      (bs2 := Carbon.Pure.readSlice srcBs (n - 64 + 16) 16)
+      (bs1 := AtomSep.Pure.readSlice srcBs (n - 64) 16)
+      (bs2 := AtomSep.Pure.readSlice srcBs (n - 64 + 16) 16)
       (by rw [hlen16a, hlen16b]; omega)
     rw [readSlice_append_adj, hlen16a, ← haddr48, h48_eq] at happ
     exact happ.symm
   have hsplit32 :
-      ptsTo (dst + BitVec.ofNat 64 (n - 64)) .full (Carbon.Pure.readSlice srcBs (n - 64) 32) =
+      ptsTo (dst + BitVec.ofNat 64 (n - 64)) .full (AtomSep.Pure.readSlice srcBs (n - 64) 32) =
       (ptsTo (dst + BitVec.ofNat 64 (n - 64)) .full
-          (Carbon.Pure.readSlice srcBs (n - 64) (128 - n)) ∗
-        ptsTo (dst + 64#64) .full (Carbon.Pure.readSlice srcBs 64 (n - 96))) := by
-    have hslice_eq : Carbon.Pure.readSlice srcBs (n - 64) 32 =
-        Carbon.Pure.readSlice srcBs (n - 64) (128 - n) ++
-          Carbon.Pure.readSlice srcBs 64 (n - 96) := by
-      calc Carbon.Pure.readSlice srcBs (n - 64) 32
-        _ = Carbon.Pure.readSlice srcBs (n - 64) ((128 - n) + (n - 96)) := by
+          (AtomSep.Pure.readSlice srcBs (n - 64) (128 - n)) ∗
+        ptsTo (dst + 64#64) .full (AtomSep.Pure.readSlice srcBs 64 (n - 96))) := by
+    have hslice_eq : AtomSep.Pure.readSlice srcBs (n - 64) 32 =
+        AtomSep.Pure.readSlice srcBs (n - 64) (128 - n) ++
+          AtomSep.Pure.readSlice srcBs 64 (n - 96) := by
+      calc AtomSep.Pure.readSlice srcBs (n - 64) 32
+        _ = AtomSep.Pure.readSlice srcBs (n - 64) ((128 - n) + (n - 96)) := by
               congr 1; omega
-        _ = Carbon.Pure.readSlice srcBs (n - 64) (128 - n) ++
-              Carbon.Pure.readSlice srcBs ((n - 64) + (128 - n)) (n - 96) :=
+        _ = AtomSep.Pure.readSlice srcBs (n - 64) (128 - n) ++
+              AtomSep.Pure.readSlice srcBs ((n - 64) + (128 - n)) (n - 96) :=
               readSlice_append_adj.symm
-        _ = Carbon.Pure.readSlice srcBs (n - 64) (128 - n) ++
-              Carbon.Pure.readSlice srcBs 64 (n - 96) := by
+        _ = AtomSep.Pure.readSlice srcBs (n - 64) (128 - n) ++
+              AtomSep.Pure.readSlice srcBs 64 (n - 96) := by
               rw [show (n - 64) + (128 - n) = 64 by omega]
-    have hlen_l : (Carbon.Pure.readSlice srcBs (n - 64) (128 - n)).length = 128 - n :=
-      Carbon.Pure.readSlice_length (by omega)
-    have hlen_r : (Carbon.Pure.readSlice srcBs 64 (n - 96)).length = n - 96 :=
-      Carbon.Pure.readSlice_length (by omega)
+    have hlen_l : (AtomSep.Pure.readSlice srcBs (n - 64) (128 - n)).length = 128 - n :=
+      AtomSep.Pure.readSlice_length (by omega)
+    have hlen_r : (AtomSep.Pure.readSlice srcBs 64 (n - 96)).length = n - 96 :=
+      AtomSep.Pure.readSlice_length (by omega)
     rw [hslice_eq]
     have happ := ptsTo_append (addr := dst + BitVec.ofNat 64 (n - 64)) (dq := .full)
-      (bs1 := Carbon.Pure.readSlice srcBs (n - 64) (128 - n))
-      (bs2 := Carbon.Pure.readSlice srcBs 64 (n - 96))
+      (bs1 := AtomSep.Pure.readSlice srcBs (n - 64) (128 - n))
+      (bs2 := AtomSep.Pure.readSlice srcBs 64 (n - 96))
       (by rw [hlen_l, hlen_r]; omega)
-    rw [hlen_l, Carbon.atomAddr_add_off_add, show (n - 64) + (128 - n) = 64 by omega] at happ
+    rw [hlen_l, AtomSep.atomAddr_add_off_add, show (n - 64) + (128 - n) = 64 by omega] at happ
     exact happ
   have hu64 :
       (ptsToUninit dst (n - 64) ∗
@@ -122,17 +122,17 @@ private theorem reanchor_97_128 {dst : BitVec 64} {srcBs : List (BitVec 8)}
     symm
     conv => lhs; rw [show (64 : Nat) = (n - 64) + (128 - n) by omega]
     exact ptsToUninit_add (by omega)
-  have hlen_l : (Carbon.Pure.readSlice srcBs (n - 64) (128 - n)).length = 128 - n :=
-    Carbon.Pure.readSlice_length (by omega)
+  have hlen_l : (AtomSep.Pure.readSlice srcBs (n - 64) (128 - n)).length = 128 - n :=
+    AtomSep.Pure.readSlice_length (by omega)
   change (ptsToUninit dst (n - 64) ∗
-    (ptsTo (dst + BitVec.ofNat 64 (n - 64)) .full (Carbon.Pure.readSlice srcBs (n - 64) 16) ∗
-      ptsTo (dst + BitVec.ofNat 64 (n - 48)) .full (Carbon.Pure.readSlice srcBs (n - 48) 16))) ⊢ _
+    (ptsTo (dst + BitVec.ofNat 64 (n - 64)) .full (AtomSep.Pure.readSlice srcBs (n - 64) 16) ∗
+      ptsTo (dst + BitVec.ofNat 64 (n - 48)) .full (AtomSep.Pure.readSlice srcBs (n - 48) 16))) ⊢ _
   rw [hmerge32, hsplit32]
   refine Entails.trans ?_
     (bupd_mono (P := (ptsToUninit dst (n - 64) ∗
         ptsToUninit (dst + BitVec.ofNat 64 (n - 64))
-          (Carbon.Pure.readSlice srcBs (n - 64) (128 - n)).length) ∗
-      ptsTo (dst + 64#64) .full (Carbon.Pure.readSlice srcBs 64 (srcBs.length - 96)))
+          (AtomSep.Pure.readSlice srcBs (n - 64) (128 - n)).length) ∗
+      ptsTo (dst + 64#64) .full (AtomSep.Pure.readSlice srcBs 64 (srcBs.length - 96)))
       (by rw [hlen_l, hu64]; exact Entails.rfl))
   sep_frame
 
@@ -142,12 +142,12 @@ private theorem frame_reanchor_97_128 {A B C F : SepProp} {dst : BitVec 64}
     (hn_lo : 97 ≤ srcBs.length) (hn_hi : srcBs.length ≤ 128) :
     (A ∗ B ∗ C ∗
       ptsTo (dst + BitVec.ofNat 64 (srcBs.length - 48)) .full
-        (Carbon.Pure.readSlice srcBs (srcBs.length - 48) 16) ∗
+        (AtomSep.Pure.readSlice srcBs (srcBs.length - 48) 16) ∗
       (ptsToUninit dst (srcBs.length - 64) ∗
         ptsTo (dst + BitVec.ofNat 64 (srcBs.length - 64)) .full
-          (Carbon.Pure.readSlice srcBs (srcBs.length - 64) 16) ∗ F)) ⊢
+          (AtomSep.Pure.readSlice srcBs (srcBs.length - 64) 16) ∗ F)) ⊢
       |==> (A ∗ B ∗ C ∗ DstPrefix dst srcBs 64 0 ∗
-        (ptsTo (dst + 64#64) .full (Carbon.Pure.readSlice srcBs 64 (srcBs.length - 96)) ∗ F)) := by
+        (ptsTo (dst + 64#64) .full (AtomSep.Pure.readSlice srcBs 64 (srcBs.length - 96)) ∗ F)) := by
   have hr := reanchor_97_128 hdst_bound hn_lo hn_hi
   sep_frame
   exact Entails.trans (by sep_perm) hr
@@ -156,7 +156,7 @@ private theorem combine_97_128 {dst : BitVec 64} {srcBs : List (BitVec 8)}
     (hdst_bound : dst.toNat + srcBs.length ≤ 2 ^ 64)
     (hn_lo : 97 ≤ srcBs.length) (hn_hi : srcBs.length ≤ 128) :
     (DstPrefix dst srcBs 64 64 ∗
-      ptsTo (dst + 64#64) .full (Carbon.Pure.readSlice srcBs 64 (srcBs.length - 96)) ∗
+      ptsTo (dst + 64#64) .full (AtomSep.Pure.readSlice srcBs 64 (srcBs.length - 96)) ∗
       ptsToUninit (dst + BitVec.ofNat 64 (srcBs.length - 32)) 32) =
     DstPrefix dst srcBs srcBs.length (srcBs.length - 32) := by
   have _ := hdst_bound
@@ -164,15 +164,15 @@ private theorem combine_97_128 {dst : BitVec 64} {srcBs : List (BitVec 8)}
   simp only [Nat.sub_self, ptsToUninit_zero, sepConj_emp,
     show srcBs.length - (srcBs.length - 32) = 32 by omega]
   have hlen64 : (srcBs.take 64).length = 64 := by simp; omega
-  have hlen_r : (Carbon.Pure.readSlice srcBs 64 (srcBs.length - 96)).length =
-      srcBs.length - 96 := Carbon.Pure.readSlice_length (by omega)
+  have hlen_r : (AtomSep.Pure.readSlice srcBs 64 (srcBs.length - 96)).length =
+      srcBs.length - 96 := AtomSep.Pure.readSlice_length (by omega)
   have happ := ptsTo_append (addr := dst) (dq := .full)
-    (bs1 := srcBs.take 64) (bs2 := Carbon.Pure.readSlice srcBs 64 (srcBs.length - 96))
+    (bs1 := srcBs.take 64) (bs2 := AtomSep.Pure.readSlice srcBs 64 (srcBs.length - 96))
     (by rw [hlen64, hlen_r]; omega)
   rw [hlen64, take_append_readSlice, show 64 + (srcBs.length - 96) = srcBs.length - 32 by omega]
     at happ
   change (ptsTo dst .full (srcBs.take 64) ∗
-    ptsTo (dst + BitVec.ofNat 64 64) .full (Carbon.Pure.readSlice srcBs 64 (srcBs.length - 96)) ∗
+    ptsTo (dst + BitVec.ofNat 64 64) .full (AtomSep.Pure.readSlice srcBs 64 (srcBs.length - 96)) ∗
     ptsToUninit (dst + BitVec.ofNat 64 (srcBs.length - 32)) 32) = _
   rw [← sepConj_assoc, ← happ]
 
@@ -260,7 +260,7 @@ private theorem memcpy_case_33_128 {onExit : ProcessOutcome → Prop}
         ptsTo rb.x1 dq srcBs ∗ ptsToUninit (rb.x0 + BitVec.ofNat 64 (srcBs.length - 48)) 16 ∗
         (ptsToUninit rb.x0 (srcBs.length - 64) ∗
           ptsTo (rb.x0 + BitVec.ofNat 64 (srcBs.length - 64)) .full
-            (Carbon.Pure.readSlice srcBs (srcBs.length - 64) 16) ∗
+            (AtomSep.Pure.readSlice srcBs (srcBs.length - 64) 16) ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 (srcBs.length - 32)) 32 ∗
           StackBelow rb.sp 0)) (by sep_cancel) ?_
       memcpy_store_uninit 0xdc (srcBs.length - 48) 16
@@ -333,12 +333,12 @@ private theorem bv64_ofNat_sub {a b : Nat} (hle : b ≤ a) :
 private theorem extract_single_byte_ptsTo {addr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
     {idx : Nat} (hidx : idx < bs.length) (hbnd : bs.length ≤ 2 ^ 64) :
     ptsTo addr dq bs ⊢
-      ptsTo (addr + BitVec.ofNat 64 idx) dq (Carbon.Pure.readSlice bs idx 1) := by
-  have hsplit : bs = bs.take idx ++ (Carbon.Pure.readSlice bs idx 1 ++ bs.drop (idx + 1)) := by
+      ptsTo (addr + BitVec.ofNat 64 idx) dq (AtomSep.Pure.readSlice bs idx 1) := by
+  have hsplit : bs = bs.take idx ++ (AtomSep.Pure.readSlice bs idx 1 ++ bs.drop (idx + 1)) := by
     rw [← List.append_assoc, take_append_readSlice, List.take_append_drop]
   have hlen_t : (bs.take idx).length = idx := List.length_take_of_le (by omega)
-  have hlen_s : (Carbon.Pure.readSlice bs idx 1).length = 1 :=
-    Carbon.Pure.readSlice_length (by omega)
+  have hlen_s : (AtomSep.Pure.readSlice bs idx 1).length = 1 :=
+    AtomSep.Pure.readSlice_length (by omega)
   have hlen_d : (bs.drop (idx + 1)).length = bs.length - (idx + 1) := List.length_drop
   conv => lhs; rw [hsplit]
   rw [ptsTo_append (by rw [hlen_t, List.length_append, hlen_s, hlen_d]; omega), hlen_t]
@@ -387,17 +387,17 @@ private theorem len_add_low_lt_two_pow_64 {dst src : BitVec 64} {dq : Dfrac}
       omega
     have hext0 :
         ptsTo dst .full (srcBs.take 16) ⊢
-          ptsTo 15#64 .full (Carbon.Pure.readSlice (srcBs.take 16) i0 1) := by
+          ptsTo 15#64 .full (AtomSep.Pure.readSlice (srcBs.take 16) i0 1) := by
       rw [← haddr0]
       exact extract_single_byte_ptsTo hi0_lt (by rw [hlen_t16]; omega)
     have hext1 :
-        ptsTo src dq srcBs ⊢ ptsTo 15#64 dq (Carbon.Pure.readSlice srcBs i1 1) := by
+        ptsTo src dq srcBs ⊢ ptsTo 15#64 dq (AtomSep.Pure.readSlice srcBs i1 1) := by
       rw [← haddr1]
       exact extract_single_byte_ptsTo hi1_lt (by omega)
-    have hpos0 : 0 < (Carbon.Pure.readSlice (srcBs.take 16) i0 1).length := by
-      rw [Carbon.Pure.readSlice_length (by omega)]; omega
-    have hpos1 : 0 < (Carbon.Pure.readSlice srcBs i1 1).length := by
-      rw [Carbon.Pure.readSlice_length (by omega)]; omega
+    have hpos0 : 0 < (AtomSep.Pure.readSlice (srcBs.take 16) i0 1).length := by
+      rw [AtomSep.Pure.readSlice_length (by omega)]; omega
+    have hpos1 : 0 < (AtomSep.Pure.readSlice srcBs i1 1).length := by
+      rw [AtomSep.Pure.readSlice_length (by omega)]; omega
     have hfalse : (ptsTo dst .full (srcBs.take 16) ∗ ptsTo src dq srcBs ∗ R) ⊢ ⌜False⌝ := by
       refine Entails.trans (sepConj_mono hext0 (sepConj_elim_left _ _)) ?_
       refine Entails.trans (sepConj_mono_right _ hext1) ?_
@@ -438,14 +438,14 @@ private theorem memcpy_epilogue_ge_129 {onExit : ProcessOutcome → Prop}
           x3 := rb.x0 + BitVec.ofNat 64 curOff - 16#64,
           x4 := rb.x1 + BitVec.ofNat 64 srcBs.length,
           x5 := rb.x0 + BitVec.ofNat 64 srcBs.length,
-          x6 := word64OfBytesLE (Carbon.Pure.readSlice srcBs curOff 16) 0,
-          x7 := word64OfBytesLE (Carbon.Pure.readSlice srcBs curOff 16) 8,
-          x8 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 16) 16) 0,
-          x9 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 16) 16) 8,
-          x10 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 32) 16) 0,
-          x11 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 32) 16) 8,
-          x12 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 48) 16) 0,
-          x13 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 48) 16) 8,
+          x6 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs curOff 16) 0,
+          x7 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs curOff 16) 8,
+          x8 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 16) 16) 0,
+          x9 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 16) 16) 8,
+          x10 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 32) 16) 0,
+          x11 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 32) 16) 8,
+          x12 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 48) 16) 0,
+          x13 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 48) 16) 8,
           x14 := x14Init,
           pstate := psInit } ∗
         ptsTo rb.x1 dq srcBs ∗
@@ -494,14 +494,14 @@ private theorem memcpy_loop_ge_129 {onExit : ProcessOutcome → Prop}
           x3 := rb.x0 + BitVec.ofNat 64 curOff - 16#64,
           x4 := rb.x1 + BitVec.ofNat 64 srcBs.length,
           x5 := rb.x0 + BitVec.ofNat 64 srcBs.length,
-          x6 := word64OfBytesLE (Carbon.Pure.readSlice srcBs curOff 16) 0,
-          x7 := word64OfBytesLE (Carbon.Pure.readSlice srcBs curOff 16) 8,
-          x8 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 16) 16) 0,
-          x9 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 16) 16) 8,
-          x10 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 32) 16) 0,
-          x11 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 32) 16) 8,
-          x12 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 48) 16) 0,
-          x13 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 48) 16) 8,
+          x6 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs curOff 16) 0,
+          x7 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs curOff 16) 8,
+          x8 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 16) 16) 0,
+          x9 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 16) 16) 8,
+          x10 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 32) 16) 0,
+          x11 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 32) 16) 8,
+          x12 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 48) 16) 0,
+          x13 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 48) 16) 8,
           x14 := x14Init,
           pstate := psInit } ∗
         ptsTo rb.x1 dq srcBs ∗

@@ -60,8 +60,7 @@ open PQXDH (PQXDHEvent)
 
 /-- No session entry (stored state, PQXDH / TR / composed event) at index `i` of `t`. -/
 @[expose] def XNone (t : ExecTrace) (i : Nat) : Prop :=
-  (t.at? i : Option (PersistentGlobalState.State.ExecEntryT
-      (PersistentLocalState.LocalState TRState))) = none ∧
+  (t.at? i : Option (PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState))) = none ∧
     (t.at? i : Option (ProtocolEvent.ExecEntryT PQXDHEvent)) = none ∧
     (t.at? i : Option (ProtocolEvent.ExecEntryT TREvent)) = none ∧
     (t.at? i : Option (ProtocolEvent.ExecEntryT ComposedEvent)) = none
@@ -70,8 +69,7 @@ open PQXDH (PQXDHEvent)
 @[expose] def XQuietFrom (n : Nat) (t : ExecTrace) : Prop := ∀ i, n ≤ i → XNone t i
 
 /-- `x` never adds a session entry. -/
-@[expose] def XQuiet {α : Type} (x : Traceful α) : Prop :=
-  ∀ tr, XQuietFrom tr.length (x.run tr).2.val
+@[expose] def XQuiet {α : Type} (x : Traceful α) : Prop := ∀ tr, XQuietFrom tr.length (x.run tr).2.val
 
 theorem xat?_le_eq {E : Type} [ExecTraceTypes.Has E] {t t' : ExecTrace} (hle : t ≤ t')
     {i : Nat} (hi : i < t.length) : (t'.at? i : Option E) = (t.at? i : Option E) := by
@@ -79,8 +77,7 @@ theorem xat?_le_eq {E : Type} [ExecTraceTypes.Has E] {t t' : ExecTrace} (hle : t
   simp only [DY.Trace.at?, hi, hi', ↓reduceDIte]
   rw [← DY.Trace.at_le t t' i hi hle]
 
-theorem xnone_le {t t' : ExecTrace} (hle : t ≤ t') {i : Nat} (hi : i < t.length)
-    (h : XNone t i) : XNone t' i := by
+theorem xnone_le {t t' : ExecTrace} (hle : t ≤ t') {i : Nat} (hi : i < t.length) (h : XNone t i) : XNone t' i := by
   obtain ⟨h1, h2, h3, h4⟩ := h
   exact ⟨(xat?_le_eq hle hi).trans h1, (xat?_le_eq hle hi).trans h2,
     (xat?_le_eq hle hi).trans h3, (xat?_le_eq hle hi).trans h4⟩
@@ -99,8 +96,7 @@ theorem xquietFrom_trans {n : Nat} {t t' : ExecTrace} (hle : t ≤ t')
   · exact xnone_le hle hlt (h1 i hi)
   · exact h2 i (by omega)
 
-theorem xquietFrom_self (t : ExecTrace) : XQuietFrom t.length t :=
-  fun _ hi => xnone_of_ge hi
+theorem xquietFrom_self (t : ExecTrace) : XQuietFrom t.length t := fun _ hi => xnone_of_ge hi
 
 theorem xquiet_bind {α β : Type} {x : Traceful α} {f : α → Traceful β} (hx : XQuiet x)
     (hf : ∀ a, XQuiet (f a)) : XQuiet (x >>= f) := by
@@ -115,8 +111,7 @@ theorem xquiet_of_fix {α : Type} {x : Traceful α} (hx : XFix x) : XQuiet x := 
 
 theorem xquietFrom_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
     (h1 : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option (PersistentGlobalState.State.ExecEntryT
-        (PersistentLocalState.LocalState TRState))) = none)
+      Option (PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState))) = none)
     (h2 : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
       Option (ProtocolEvent.ExecEntryT PQXDHEvent)) = none)
     (h3 : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
@@ -142,8 +137,7 @@ theorem xquiet_genRand (n : Nat) : XQuiet (DY.Random.genRand n : Traceful DY.Byt
 
 theorem xquiet_sendMessage (b : DY.Bytes) : XQuiet (Network.sendMessage b) := by
   intro tr
-  simp only [DY.Network.sendMessage_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact xquietFrom_append tr (⟨b⟩ : Network.ExecEntryT) rfl rfl rfl rfl
 
 theorem xfix_receiveMessage (i : Nat) : XFix (Network.receiveMessage i : Traceful DY.Bytes) := by
@@ -178,8 +172,7 @@ theorem xquiet_receiveSignalMsg (i : Nat) : XQuiet (TripleRatchet.receiveSignalM
   unfold TripleRatchet.receiveSignalMsg
   repeat' xquiet_step
 
-theorem xquiet_dhRatchetStep (st : TRState) (pk : DY.Bytes) :
-    XQuiet (TripleRatchet.dhRatchetStep st pk) := by
+theorem xquiet_dhRatchetStep (st : TRState) (pk : DY.Bytes) : XQuiet (TripleRatchet.dhRatchetStep st pk) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   repeat' xquiet_step
 
@@ -239,8 +232,7 @@ theorem xest_bind_left {α β : Type} {Q : Nat → ExecTrace → Prop} (hQ : QMo
 /-- `x` never fails. -/
 @[expose] def XTotal {α : Type} (x : Traceful α) : Prop := ∀ tr, ∃ a, (x.run tr).1 = some a
 
-theorem xrun_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    ((x >>= f).run tr).1 =
+theorem xrun_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) : ((x >>= f).run tr).1 =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).1
       | none => none := by
@@ -265,13 +257,11 @@ theorem xest_bind_total {α β : Type} {Q : Nat → ExecTrace → Prop} (hQ : QA
   rw [xrun_bind_snd, ha]
   exact hQ _ _ _ (DY.Trace.length_le _ _ (xrun_le x tr)) (hf a _)
 
-theorem xtotal_logEvent_tr (ev : TREvent) :
-    XTotal (ProtocolEvent.logEvent ev : Traceful Unit) :=
+theorem xtotal_logEvent_tr (ev : TREvent) : XTotal (ProtocolEvent.logEvent ev : Traceful Unit) :=
   fun _ => ⟨(), by simp only [DY.ProtocolEvent.logEvent_eq_1,
     DY.Traceful.run_bind, DY.appendEntry_eq_1, DY.Traceful.run_mk,
     DY.Traceful.run_pure]⟩
-theorem xtotal_logEvent_pq (ev : PQXDHEvent) :
-    XTotal (ProtocolEvent.logEvent ev : Traceful Unit) :=
+theorem xtotal_logEvent_pq (ev : PQXDHEvent) : XTotal (ProtocolEvent.logEvent ev : Traceful Unit) :=
   fun _ => ⟨(), by simp only [DY.ProtocolEvent.logEvent_eq_1,
     DY.Traceful.run_bind, DY.appendEntry_eq_1, DY.Traceful.run_mk,
     DY.Traceful.run_pure]⟩
@@ -347,8 +337,7 @@ def isReceivedEv : TREvent → Bool
 
 /-! ## The four receive / start transitions -/
 
-theorem xquiet_lookupIdentity (p : Participant) (i : Nat) :
-    XQuiet (PQXDH.lookupIdentity p i) := by
+theorem xquiet_lookupIdentity (p : Participant) (i : Nat) : XQuiet (PQXDH.lookupIdentity p i) := by
   unfold PQXDH.lookupIdentity
   repeat' xquiet_step
 
@@ -406,8 +395,7 @@ theorem xnl_of_quietFrom {n : Nat} {t : ExecTrace} (h : XQuietFrom n t) : XNL n 
   · have h3 := (h i hi).2.2.1
     simp only [DY.Trace.getEventAt_eq_1] at he; rw [h3] at he; simp at he
 
-theorem xnoleak_of_quiet {α : Type} {x : Traceful α} (h : XQuiet x) : XNoLeak x :=
-  fun tr => xnl_of_quietFrom (h tr)
+theorem xnoleak_of_quiet {α : Type} {x : Traceful α} (h : XQuiet x) : XNoLeak x := fun tr => xnl_of_quietFrom (h tr)
 
 theorem xgetEventAt_le_eq {E : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT E)]
     {t t' : ExecTrace} (hle : t ≤ t') {i : Nat} (hi : i < t.length) :
@@ -415,8 +403,7 @@ theorem xgetEventAt_le_eq {E : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntr
   simp only [DY.Trace.getEventAt_eq_1]
   rw [xat?_le_eq hle hi]
 
-theorem xnl_trans {n : Nat} {t t' : ExecTrace} (hle : t ≤ t') (h1 : XNL n t)
-    (h2 : XNL t.length t') : XNL n t' := by
+theorem xnl_trans {n : Nat} {t t' : ExecTrace} (hle : t ≤ t') (h1 : XNL n t) (h2 : XNL t.length t') : XNL n t' := by
   refine ⟨fun i ev hi he => ?_, fun i ev hi he => ?_⟩
   · by_cases hlt : i < t.length
     · rw [xgetEventAt_le_eq hle hlt] at he; exact h1.1 i ev hi he
@@ -445,16 +432,14 @@ theorem xnl_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
   · have hlt := xlt_of_getEventAt he
     obtain rfl : i = tr.length := by omega
     simp only [DY.Trace.getEventAt_eq_1] at he
-    rcases hx : ((tr.append e).at? tr.length : Option (ProtocolEvent.ExecEntryT PQXDHEvent))
-      with _ | x
+    rcases hx : ((tr.append e).at? tr.length : Option (ProtocolEvent.ExecEntryT PQXDHEvent)) with _ | x
     · rw [hx] at he; cases he
     · rw [hx] at he; simp only [Option.some.injEq] at he
       subst he; exact h1 x hx
   · have hlt := xlt_of_getEventAt he
     obtain rfl : i = tr.length := by omega
     simp only [DY.Trace.getEventAt_eq_1] at he
-    rcases hx : ((tr.append e).at? tr.length : Option (ProtocolEvent.ExecEntryT TREvent))
-      with _ | x
+    rcases hx : ((tr.append e).at? tr.length : Option (ProtocolEvent.ExecEntryT TREvent)) with _ | x
     · rw [hx] at he; cases he
     · rw [hx] at he; simp only [Option.some.injEq] at he
       subst he; exact h2 x hx
@@ -485,8 +470,7 @@ theorem xnoleak_logEvent_tr (ev : TREvent) (hl : xplTrLeakEv ev = false) :
     cases hx
   · rw [Trace.at?_append] at hx; cases hx; exact hl
 
-theorem xnoleak_logEvent_c (ev : ComposedEvent) :
-    XNoLeak (ProtocolEvent.logEvent ev : Traceful Unit) := by
+theorem xnoleak_logEvent_c (ev : ComposedEvent) : XNoLeak (ProtocolEvent.logEvent ev : Traceful Unit) := by
   intro tr
   simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
     DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
@@ -505,8 +489,7 @@ theorem xnoleak_logEvent_c (ev : ComposedEvent) :
 theorem xnoleak_storeLocalState (p : Participant) (st : TRState) :
     XNoLeak (PersistentLocalState.storeLocalState p st) := by
   intro tr
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, DY.Traceful.run_mk]
   have hlt : tr.length < (tr.append (⟨⟨p, st⟩⟩ : PersistentGlobalState.State.ExecEntryT
       (PersistentLocalState.LocalState TRState))).length := by
@@ -533,8 +516,7 @@ theorem xnoleak_logSkippedKeys (s : TripleRatchet.SessionInfo) (pk : DY.Bytes) (
     exact xnoleak_bind (xnoleak_logEvent_tr _ rfl) fun _ => xnoleak_logSkippedKeys s pk r src k _ _
 
 theorem xnoleak_logMessageKeyAndStore (me : Participant) (s : TripleRatchet.SessionInfo)
-    (dir : TripleRatchet.KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (r p : Nat)
-    (st : TRState) :
+    (dir : TripleRatchet.KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (r p : Nat) (st : TRState) :
     XNoLeak (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n r p st) := by
   unfold TripleRatchet.logMessageKeyAndStore
   exact xnoleak_bind (xnoleak_logEvent_tr _ rfl) fun _ => xnoleak_storeLocalState _ _
@@ -602,8 +584,7 @@ theorem xnoleak_bobStart (b a : Participant) (kh : PQXDH.BobKeyHandles) (r : Nat
   repeat' xnl_step
   all_goals rfl
 
-theorem xnoleak_move {m : Move} (hs : m.isSetup = false) (hk : ¬ LeakKind m) :
-    XNoLeak m.act := by
+theorem xnoleak_move {m : Move} (hs : m.isSetup = false) (hk : ¬ LeakKind m) : XNoLeak m.act := by
   cases m
   case setup => cases hs
   case aliceStart a b i r h _ =>
@@ -822,8 +803,7 @@ theorem xpl_take_append_anchor {X Y : List VisEntry} {n : Nat} {v : VisEntry}
     simp only [List.length_take, List.length_append] at hpos ⊢
     omega
 
-theorem xpl_kyberCoinEntries_anchor {e : DY.Bytes} :
-    ∀ w ∈ kyberCoinEntries e, w.anchor = none := by
+theorem xpl_kyberCoinEntries_anchor {e : DY.Bytes} : ∀ w ∈ kyberCoinEntries e, w.anchor = none := by
   intro w hw
   unfold kyberCoinEntries at hw
   obtain ⟨j, _, rfl⟩ := List.mem_map.1 hw
@@ -865,8 +845,7 @@ theorem noSessionEffect_of_no_accept' {m : Move} {tr : ExecTrace} (hk : RpkKind 
     (ha : m.LogsSessionCompletion tr) (hacc : ∀ v ∈ m.vis tr, v.kind ≠ .accept) : NoSessionEffect tr m := by
   cases m
   case decrypt me si mi pq sp w =>
-    rcases xmix_move_decrypt tr (me := me) (si := si) (mi := mi) (pq := pq) (sp := sp) (w := w)
-      with h | h
+    rcases xmix_move_decrypt tr (me := me) (si := si) (mi := mi) (pq := pq) (sp := sp) (w := w) with h | h
     · exact xpl_noEff_of_quietFrom h
     · obtain ⟨pt, hpt⟩ := Option.ne_none_iff_exists'.1 (xpl_receivedPlaintext_ne_none h)
       refine absurd rfl (hacc ⟨.accept, [pt], .single, none⟩ ?_)
@@ -900,8 +879,7 @@ theorem noSessionEffect_of_no_accept' {m : Move} {tr : ExecTrace} (hk : RpkKind 
         (m := .bobStart b a kh r mh pq sp shown) rfl (fun h => nomatch h)
       rw [xpl_vis_eq, hex, List.append_nil] at hv'
       dsimp only [xpl_ownVis] at hv'
-      exact absurd (xpl_bobVis_anchor_kind (List.mem_of_mem_take hv') (by rw [hva]; simp))
-        (hacc v hv)
+      exact absurd (xpl_bobVis_anchor_kind (List.mem_of_mem_take hv') (by rw [hva]; simp)) (hacc v hv)
   case reject draws =>
     exact xpl_noEff_of_next_eq (by unfold Move.next Move.act; simp only [DY.Traceful.run_pure])
   all_goals cases hk
@@ -953,8 +931,7 @@ theorem exposures_nil_of_not_leakKind {m : Move} {tr : ExecTrace} (hs : m.isSetu
   XplSteps.exposures_nil_of_not_leakKind' hs hk
 
 /-- The head visible entry of a non-setup move has kind `.recv`, `.pt`, or `.leak`. -/
-theorem xpl_vis_head_kind {m : Move} {tr : ExecTrace} (hs : m.isSetup = false)
-    (ha : m.LogsSessionCompletion tr) :
+theorem xpl_vis_head_kind {m : Move} {tr : ExecTrace} (hs : m.isSetup = false) (ha : m.LogsSessionCompletion tr) :
     ∀ v ∈ (m.vis tr).head?, v.kind = .recv ∨ v.kind = .pt ∨ v.kind = .leak :=
   XplSteps.xpl_vis_head_kind' hs ha
 

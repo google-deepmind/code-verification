@@ -59,7 +59,6 @@ import LibsignalBinary.Proofs.Cli.MainRun
 import LibsignalBinary.Proofs.Cli.MainExec
 import LibsignalBinary.Proofs.Cli.MainExecKeygenTop
 import LibsignalBinary.Proofs.Cli.MainBridge
-import LibsignalBinary.Proofs.Cli.MainBridgeKeygen
 
 /-!
 # Whole-Crate `libsignal-cli` Top-Level Assembly (`Cli.Main`)
@@ -78,14 +77,14 @@ namespace LibsignalBinary.Proofs.Cli.Main
 
 open Arm64
 open Arm64.Process (ElfImage ProcessInputs ProcessOutcome STACK_BASE_MIN bytesOfString initFsState)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac GName VaGranularity Entails MachineRegs AbiCallOk Reaches StackBelow
   memPool emp regsOwn stdinStream fdCredit stdoutStream stderrStream fsEntries cStringOfBytes
   false_elim pure_elim pure_intro pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro
   sepExists_elim sepConj_emp sepConj_mono sepConj_mono_right sepExists_sepConj_left
 )
-open Carbon.ObjLink (LinkPlacement)
-open Carbon.Process (execveArgvPtr)
+open AtomSep.ObjLink (LinkPlacement)
+open AtomSep.Process (execveArgvPtr)
 open VerifiedLibraries.MuslRust (MuslRustTlsPhdrLayout builtin_tlsAtom)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
@@ -100,7 +99,10 @@ open LibsignalBinary.Proofs.SignalSession.Cli.Parity (LoadableFile)
 open LibsignalBinary.Proofs.LinkBase (
   CliAllPlacement CliAllLoadedCtx
   LibsignalCliCoreLoaded LibsignalCliStaticLoaded LibsignalCliStaticWritable
-  libsignalCliStaticLoaded_to_wire libsignalCliStaticLoaded_to_cliAll
+  libsignalCliStaticLoaded_to_core libsignalCliStaticLoaded_to_wire libsignalCliStaticLoaded_to_cliAll
+  libsignalCliStaticLoaded_to_cliStoresDirPut
+  libsignalCliStaticLoaded_to_hrm libsignalCliStaticLoaded_to_handshakeInit
+  libsignalCliStaticLoaded_to_tryDecrypt
 )
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx RuntimeSatisfiesModule)
 open LibsignalBinary.Proofs.Runtime.StartupCli.Defs (transparentArgvPairs)
@@ -127,10 +129,10 @@ open LibsignalBinary.Proofs.Cli.ParseDefs (
 open LibsignalBinary.Proofs.Cli.SpqrSendExtDeps (CliSpqrSendBudgets)
 open LibsignalBinary.Proofs.Cli.SpqrSendEncryptPure (otrEncryptPhysNeed otrEncryptSlotsNeed)
 open LibsignalBinary.Proofs.Cli.SpqrSend (spqrSendPhysNeed spqrSendSlotsNeed)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (SampleNttExcuseCtx SampleNttStuckAdequacy)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (SampleNttExcuseCtx)
 open LibsignalBinary.Proofs.Cli.ExtDepsProtocol (CliProtocolModelOps)
 open LibsignalBinary.Proofs.Cli.HrmSpecs (
-  cliAllLoadedCtx_to_hrm cliAllLoadedCtx_to_parse cliAllLoadedCtx_to_stores CliHrmContracts
+  cliAllLoadedCtx_to_mainCore cliAllLoadedCtx_to_parse cliAllLoadedCtx_to_stores CliHrmContracts
 )
 open LibsignalBinary.Proofs.Cli.HandshakeInitiate0 (handshakeInitPhys handshakeInitSlots)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 (
@@ -148,7 +150,7 @@ open LibsignalBinary.Proofs.Cli.MainExecDefs (
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
   CliStartupPlacement cliMainSym cliMuslAllocDepsGib2 cliInputs0 cliInputs0_valid cli_loadState_sp_and_cap
   transparentArgvPairs_cliInputs0_length transparentArgvPairs_cliInputs0_snd
-  sampleNttStuckAdequacy_holds
+  SampleNttStuckAdequacyDet sampleNttStuckAdequacyDet_holds
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup2 (
   CliAbortEnv CliAbortTidEnv CliAbortRunEnv CliAbortPre
@@ -170,7 +172,7 @@ open LibsignalBinary.Proofs.Cli.MainDeps (
 )
 
 export LibsignalBinary.Proofs.LinkBase (CliAllPlacement CliAllLoadedCtx)
-export MainExecStartup1 (CliStartupPlacement sampleNttStuckAdequacy_holds)
+export MainExecStartup1 (CliStartupPlacement SampleNttStuckAdequacyDet sampleNttStuckAdequacyDet_holds)
 export MainExecStartup2 (CliAbortEnv CliAbortTidEnv CliAbortRunEnv CliAbortPre)
 export MainExecStartup (cliMkMallocngGib2)
 export MainDeps (
@@ -473,16 +475,16 @@ private theorem cli_elf_rejects_malformed_gib2 {elf : ElfImage}
       have htail_bnd : (execveArgvPtr s0.sp + 8#64).toNat + 8 * pairs.length ≤ 2 ^ 64 := by
         rw [hsp_eq]; exact transparent_argvPtr_tail_bound hv0
       dsimp only [CliMainSpatialPre, pairs, entries0, VaGranularity.initSupply]
-      simp only [Bool.false_eq_true, ↓reduceIte, Carbon.sepConj_emp]
-      conv => rhs; rw [Carbon.sepConj_assoc]
+      simp only [Bool.false_eq_true, ↓reduceIte, AtomSep.sepConj_emp]
+      conv => rhs; rw [AtomSep.sepConj_assoc]
       exact pure_sepConj_intro_left
         ⟨hx0, hx1, hplen, fun k hk _ => transparentArgvPairs_cliInputs0_snd i k hk,
           hascii, hfit, hmal, htail_bnd, by decide, by decide⟩
         (by sep_perm)
     · intro _ rb_out _ _ _
       dsimp only; simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun pa' => ?_
-      rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun sa' => ?_
+      rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun pa' => ?_
+      rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun sa' => ?_
       have hpure_p :
           ((⌜2 ^ 30 - MAIN_MALFORMED_PHYS ≤ pa' ∧ 130800 - MAIN_MALFORMED_SLOTS ≤ sa' ∧ rb_out.x0 = 2#64⌝ ∗
               m.Heap pa' sa') ∗
@@ -520,7 +522,7 @@ theorem cli_extended_elf_correct_of_deps {elf : ElfImage}
     (hlog_al : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0 := by decide)
     (htls : MuslRustTlsPhdrLayout phdrAddr phnum tdataVaddr tlsIdx phdrBytes tdataBytes)
     (hrt : RuntimeSatisfiesModule pl) (hwire : WireSatisfiesModule pl)
-    (hsymtab : CryptoSampleNttSymtab elf pl) (hadeq : SampleNttStuckAdequacy elf pl)
+    (hsymtab : CryptoSampleNttSymtab elf pl) (hadeq : SampleNttStuckAdequacyDet elf pl)
     (hwf : elf.WellFormed = true) (hentry : elf.entry = entryAddr)
     (hphdr : elf.phdrVaddr = phdrAddr) (hphent : elf.phent = 56) (hphnum : elf.phnum = phnum)
     (hbrk : elf.brkStart.toNat ≤ STACK_BASE_MIN)
@@ -607,21 +609,26 @@ theorem cli_extended_elf_correct_of_deps {elf : ElfImage}
       fun args {onExit ctx} _ m argv0Ptr pairs hload_ctx hcli_ctx hrt_ctx hm_ctx h64 => ?_
     obtain ⟨hkem, hsvc, hpw, hdv⟩ := hext_mal m hload_ctx hm_ctx h64
     have hio_ctx : ctx ⊢ IoBase.IoLoadedCtx pl :=
-      Entails.trans (cliAllLoadedCtx_to_hrm hcli_ctx) (by unfold ExtDepsPlacement.CliHrmLoadedCtx; sep_cancel)
+      Entails.trans (cliAllLoadedCtx_to_mainCore hcli_ctx)
+        (by unfold ExtDepsPlacement.CliMainCoreLoadedCtx; sep_cancel)
     have hp_mal : CliParseExtDeps onExit pl ctx m :=
       { runtime := hrt, runtimeCtx := hrt_ctx, mallocCtx := hm_ctx, wire := hpw
         decode_varint_slow_ok := hdv, kem_pub_key_len_ok := hkem, service_id_parse_ok := hsvc
         read_file_missing_ok := fun sr pp df dp ent pb => Io.read_file_missing_sym_ok sr pp df dp ent pb hpl.cliAll.io hio_ctx
         read_file_existing_ok := fun sr pp df dp ent pb ct pa sa =>
           Io.read_file_existing_sym_ok m sr pp df dp ent pb ct pa sa hpl.cliAll.io hio_ctx hm_ctx }
+    have hmain_code : ctx ⊢ AtomSep.ObjLink.CodeAtomLoaded LibsignalBinary.Generated.Cli.mainAtom pl :=
+      Entails.trans (libsignalCliStaticLoaded_to_core (Entails.trans hload_ctx hloaded_static))
+        (by unfold LibsignalCliCoreLoaded LibsignalBinary.Proofs.Cli.Base.CliLoadedCtx; sep_cancel)
     have hdeps_mal : MainCalleeDeps onExit pl ctx m (fun _ _ _ _ _ => False) (fun _ _ _ _ _ => .err)
         (fun _ => 0) (fun _ => 0) rstkMax emp :=
-      { placement := hpl.cliAll, loadedCtx := hcli_ctx, runtime := hrt, runtimeCtx := hrt_ctx, mallocCtx := hm_ctx
+      { placement := hpl.cliAll, loadedCtx := hcli_ctx, mainCode := hmain_code,
+        runtime := hrt, runtimeCtx := hrt_ctx, mallocCtx := hm_ctx
         address_ok := Stores1.cli_address_ok m hpl.cliAll.parse (cliAllLoadedCtx_to_parse hcli_ctx) hp_mal
         run_ok := fun sr cp sp ip np di df dt ent c st inp tp pa sa =>
           vacuous_cliRun_ok m rstkMax sr cp sp ip np di df dt ent c st inp tp pa sa }
     exact MainExec.cli_exec_main_malformed_ok hdeps_mal argv0Ptr args pairs (2 ^ 30) 130800
-  have hkeygen := MainBridgeKeygen.cli_bridge_keygen_for_ok
+  have hkeygen := MainBridge.cli_bridge_keygen_for_ok
     (fun addr n haddr hn t hcommit =>
       MainExecKeygenTop.cli_keygen_exec_adequacy_of_link_gib2_for
         hpl htls hrt hwire hsymtab (MainExecKeygenTop.sampleNttStuckAdequacyKeygen_holds elf pl)
@@ -630,64 +637,85 @@ theorem cli_extended_elf_correct_of_deps {elf : ElfImage}
     (handshakeInitPhys pops sops) (handshakeInitSlots pops sops)
     (fun n => Nat.max (handshakeDecPrekeyPhys pops sops n) (ratchetPhys pops sops n))
     (fun n => Nat.max (handshakeDecPrekeySlots pops sops n) (ratchetSlots pops sops n))
-    hrmStk hmal hkeygen MainBridgeKeygen.dirReadEquiv_cliRun
+    hrmStk hmal hkeygen MainBridge.dirReadEquiv_cliRun
     fun i _peer _bundleDir cmd coins Q hargv hcmd hascii hfit hdirs hfiles _hstdin_le hcoins_ent hpre hQ => ?_
   have hnot_kg : ∀ me n, cmd ≠ .keygen me n := by
     intro me n hEq; rcases hcmd with h | h | h <;> rw [h] at hEq <;> cases hEq
   let fs0 := initFsState (cliProcessInputs i)
   let t := cliExecTarget (cliRunEval hops) cmd fs0.entries coins i.stdin
-  refine cli_elf_run_plain_adequacy_of_main_gib2 (finalOut := t.1) (finalEntries := t.2.1)
-    hpl htls hsymtab hadeq hwf hentry hphdr hphent hphnum hbrk hascii hfit hdirs hfiles
+  let Q0 : Outcome → Prop := (· = cliExecEval (cliRunEval hops) cmd fs0 coins i.stdin)
+  have hQ0 : Q0 (cliExecEval (cliRunEval hops) cmd fs0 coins i.stdin) := rfl
+  suffices hres : CryptoVerification.SignalSession.OutcomeOrExcusedAbort
+      (CryptoVerification.SignalSession.CliReachesSampleNttStuck elf)
+      (CryptoVerification.SignalSession.cliRun elf) i Q0 by
+    exact hres.imp (fun ⟨o, hrun, ho⟩ => ⟨o, hrun, ho ▸ hQ⟩) id
+  refine cli_elf_run_plain_adequacy_of_main_gib2 (P := Q0) (finalOut := t.1) (finalEntries := t.2.1)
+    hpl htls hsymtab hadeq (fun _ _ h1 h2 => h1.trans h2.symm)
+    hwf hentry hphdr hphent hphnum hbrk hascii hfit hdirs hfiles
     (fun _ hl => hcarve hl) hloaded_static hloaded_cli hwritable
     fun s0 hload γ lseFlag featWord hnz => ?_
-  let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+  let onExit := fun out => ∃ o, Q0 o ∧ OutcomeMatchesProcess o out
   let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
-  let m := cliMkMallocngGib2 hpl s0.sp i Q phdrAddr phnum γ
+  let m := cliMkMallocngGib2 hpl s0.sp i Q0 phdrAddr phnum γ
   let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ SampleNttExcuseCtx onExit pl) s0.sp i phdrAddr entryAddr tp phnum lseFlag featWord
   let abortEnv := CliAbortEnv pl tp tdataBytes
-  let abortTidEnv := CliAbortTidEnv pl Q tp tdataBytes
-  let ext := hext i Q s0 hload γ lseFlag featWord hnz
+  let abortTidEnv := CliAbortTidEnv pl Q0 tp tdataBytes
+  let ext := hext i Q0 s0 hload γ lseFlag featWord hnz
   have hload_proj : mainCtx ⊢ LoadedCtx := by dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel
   have hcli_ctx : mainCtx ⊢ CliAllLoadedCtx pl := Entails.trans hload_proj hloaded_cli
   have hm_ctx : mainCtx ⊢ m.Ctx := by dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel
   have hpExt := mkCliParseExtDeps hpl.cliAll hcli_ctx hm_ctx ext
   have hsExt := mkCliStoresExtDeps hpl.cliAll hcli_ctx hm_ctx ext
-  have hs := mkCliExtStoresSpqr hpl.cliAll hsyms hcli_ctx hm_ctx hlog_al hdec_p hdec_s hadd_p hadd_s ext
+  have hdirPut_ctx : mainCtx ⊢ StoresSpecs.CliStoresDirPutCtx pl :=
+    libsignalCliStaticLoaded_to_cliStoresDirPut (Entails.trans hload_proj hloaded_static)
+  have hs := mkCliExtStoresSpqr hpl.cliAll hsyms hcli_ctx hdirPut_ctx hm_ctx hlog_al hdec_p hdec_s hadd_p hadd_s ext
   have hleaf := Stores1.cliMainRunLeafDeps_mk hpl.cliAll.parse (cliAllLoadedCtx_to_parse hcli_ctx) hpExt
     hpl.cliAll.stores (cliAllLoadedCtx_to_stores hcli_ctx) hsExt fun s dP nP dqD dqN d n pa sa =>
       Parse.path_stores_ok m s dP nP dqD dqN d n pa sa hpl.cliAll.stores
         (cliAllLoadedCtx_to_stores hcli_ctx) ext.runtimeCtx hm_ctx
   obtain ⟨hstk_init, hstk_dec, hstk_rt⟩ := hrmStack_bounds m pops sops
+  have hhrm_ctx : mainCtx ⊢ ExtDepsPlacement.CliHrmLoadedCtx pl :=
+    libsignalCliStaticLoaded_to_hrm (Entails.trans hload_proj hloaded_static)
+  have hhinit_ctx : mainCtx ⊢ ExtDepsPlacement.CliHandshakeInitCodeCtx pl :=
+    libsignalCliStaticLoaded_to_handshakeInit (Entails.trans hload_proj hloaded_static)
+  have htry_ctx : mainCtx ⊢ ExtDepsPlacement.CliTryDecryptCodeCtx pl :=
+    libsignalCliStaticLoaded_to_tryDecrypt (Entails.trans hload_proj hloaded_static)
   have hpool_hs : HandshakeDecryptPrekey2a.HandshakeSmallPool onExit pl mainCtx m :=
     HandshakeDecryptPrekey2a.handshakeSmallPool_withFrame
       (HandshakeDecryptPrekey2a.handshakeSmallPool_of_mkMallocngIface hpl.full.mallocng _ _ _ _ _ 0#8 γ
-        hpl.cliAll.hrm hwire (cliAllLoadedCtx_to_hrm hcli_ctx) (Entails.trans hload_proj hloaded_wire)
+        hpl.cliAll.hrm hwire hhrm_ctx (Entails.trans hload_proj hloaded_wire)
         ext.runtimeCtx hm_ctx)
       (cliShaHwStorageInv pl) hpl.cliAll.hrm hwire
       (Entails.trans hload_proj hloaded_wire) ext.runtimeCtx
   have hpool_rt : Ratchet.RatchetSmallPool onExit pl mainCtx m :=
     Ratchet.ratchetSmallPool_withFrame
       (Ratchet.ratchetSmallPool_of_mkMallocngIface hpl.full.mallocng _ _ _ _ _ 0#8 γ
-        hpl.cliAll.hrm (cliAllLoadedCtx_to_hrm hcli_ctx) ext.runtimeCtx hm_ctx)
+        hpl.cliAll.hrm hhrm_ctx ext.runtimeCtx hm_ctx)
       (cliShaHwStorageInv pl)
   have hhs_c := Handshake.cliHandshakeContracts_ok m hpool_hs realCrypto.F realPqxdhPrims.K pops sops hops
-    (CliAbortRunEnv abortTidEnv) hpl.cliAll.hrm hndef_mc (cliAllLoadedCtx_to_hrm hcli_ctx) hm_ctx
+    (CliAbortRunEnv abortTidEnv) hpl.cliAll.hrm hndef_mc hhrm_ctx hhinit_ctx htry_ctx hm_ctx
     ext.protocol hs (cliAbortRunEnv_with_fsEntries abortTidEnv) rfl rfl rfl rfl
     (Nat.le_refl _) (Nat.le_refl _) hstk_init (fun _ => Nat.le_max_left _ _) (fun _ => Nat.le_max_left _ _) hstk_dec
+    (hevict := hlaws.dhRatchetEvict_eq) (hcommit := hlaws.commitSpqrState_eq) (hmlkem := hlaws.allow_ml_kem)
   have hrt_c := Ratchet.cliRatchetContracts_ok m hpool_rt realCrypto.F realPqxdhPrims.K pops sops hops
-    (CliAbortRunEnv abortTidEnv) hpl.cliAll.hrm hndef_mc (cliAllLoadedCtx_to_hrm hcli_ctx) hm_ctx
+    (CliAbortRunEnv abortTidEnv) hpl.cliAll.hrm hndef_mc hhrm_ctx htry_ctx hm_ctx
     ext.protocol hs (cliAbortRunEnv_with_fsEntries abortTidEnv) rfl rfl rfl rfl
     (fun _ => Nat.le_max_right _ _) (fun _ => Nat.le_max_right _ _) hstk_rt
+    (hevict := hlaws.dhRatchetEvict_eq) (hcommit := hlaws.commitSpqrState_eq) (hmlkem := hlaws.allow_ml_kem)
   have hrm : CliHrmContracts onExit pl mainCtx m hops (CliAbortRunEnv abortTidEnv) :=
     ⟨hhs_c.initiate_ok, hhs_c.decrypt_prekey_ok, hrt_c.encrypt_ok, hrt_c.decrypt_signal_ok⟩
+  have hmain_code : mainCtx ⊢ AtomSep.ObjLink.CodeAtomLoaded LibsignalBinary.Generated.Cli.mainAtom pl :=
+    Entails.trans (libsignalCliStaticLoaded_to_core (Entails.trans hload_proj hloaded_static))
+      (by unfold LibsignalCliCoreLoaded LibsignalBinary.Proofs.Cli.Base.CliLoadedCtx; sep_cancel)
   have hmain_deps : MainCalleeDeps onExit pl mainCtx m (MainExec.BoundedRunDom (cliRunDom hops))
       (cliRunEval hops) (cliRunPhys pops hops) (cliRunSlots pops hops) (cliRunStack m pops hops)
       (CliAbortRunEnv abortTidEnv) :=
-    { placement := hpl.cliAll, loadedCtx := hcli_ctx, runtime := hrt
+    { placement := hpl.cliAll, loadedCtx := hcli_ctx, mainCode := hmain_code, runtime := hrt
       runtimeCtx := ext.runtimeCtx, mallocCtx := hm_ctx, address_ok := hleaf.cli_address_ok
       run_ok := fun sr cp sp ip np di df dt ent c st inp tp pa sa =>
         MainRun.cli_run_ok m pops hops ext.protocol hleaf hrm hpl.cliAll hcli_ctx
-          ext.runtimeCtx hm_ctx sr cp sp ip np di df dt ent c st inp tp pa sa }
+          ext.runtimeCtx hm_ctx sr cp sp ip np di df dt ent c st inp tp pa sa
+          hlaws.signalMsgTryFromDom_true hlaws.signalMsgTryFromEval_eq hlaws.allow_pksm_try_from }
   let v := validArgvOfCmd cmd
   let pairs := transparentArgvPairs (cliInputs0 i)
   refine ⟨MainExec.cliMainSpec m (cliRunDom hops) (cliRunEval hops) (cliRunPhys pops hops)
@@ -729,21 +757,21 @@ theorem cli_extended_elf_correct_of_deps {elf : ElfImage}
     refine pure_sepConj_intro_left
       ⟨hx0, hx1, hplen, hpbs, by rwa [hv_raw, ← hargv], by rwa [hv_raw, ← hargv], htail_bnd,
         hcoins_ent, hpa_ok, hsa_ok, hpre_v⟩ ?_
-    have hab_al := cliAbort_pre_align (cliRunEval hops) cmd hnot_kg fs0 coins i.stdin hQ abortEnv
+    have hab_al := cliAbort_pre_align (cliRunEval hops) cmd hnot_kg fs0 coins i.stdin hQ0 abortEnv
     refine Entails.trans (sepConj_mono (Entails.trans (by sep_cancel : _ ⊢
       MainExec.CliArgvCstrsOwn (execveArgvPtr s0.sp + 8#64) pairs ∗ Coins.CoinsGlobalsOwn pl 1#64 0 ∗
-        Carbon.stdinStream i.stdin ∗ Crypto.Aes.CpuFeatures.AesHwStorageInv pl ∗ Spqr.Spec.SpqrWritableInit pl ∗ Carbon.fdCredit 1 ∗
+        AtomSep.stdinStream i.stdin ∗ Crypto.Aes.CpuFeatures.AesHwStorageInv pl ∗ Spqr.Spec.SpqrWritableInit pl ∗ AtomSep.fdCredit 1 ∗
         fsEntries .full fs0.entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)
       (by sep_rw [Spqr.Gf16Accel.spqrOnceStorageInv_of_init pl]; dsimp only [CliHwStorageInv]; sep_cancel : _ ⊢
         MainExec.CliArgvCstrsOwn (execveArgvPtr s0.sp + 8#64) pairs ∗ Coins.CoinsGlobalsOwn pl 1#64 0 ∗
-          Carbon.stdinStream i.stdin ∗ CliHwStorageInv pl ∗ Carbon.fdCredit 1 ∗
+          AtomSep.stdinStream i.stdin ∗ CliHwStorageInv pl ∗ AtomSep.fdCredit 1 ∗
           fsEntries .full fs0.entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)) hab_al) ?_
     dsimp only [v, abortEnv, abortTidEnv, CliAbortTidEnv]
-    repeat rw [Carbon.sepConj_assoc]
+    repeat rw [AtomSep.sepConj_assoc]
     exact Entails.rfl
   · intro _ rb_out _ _ _
     exact cliMainPost_align m (cliRunEval hops) (cliRunPhys pops hops) (cliRunSlots pops hops)
-      cmd hnot_kg fs0 coins i.stdin (2 ^ 30) 130800 rb_out hQ (by dsimp only [abortEnv, CliAbortEnv]; sep_cancel)
+      cmd hnot_kg fs0 coins i.stdin (2 ^ 30) 130800 rb_out hQ0 (by dsimp only [abortEnv, CliAbortEnv]; sep_cancel)
 
 /-- Turnkey `.gib2` link-level specialization of `cli_extended_elf_correct_of_deps` discharging
 `SampleNttStuckAdequacy`, `CliAllLoadedCtx`, `WireLoadedCtx`, `CliStoresTraitSymPlacement`, and
@@ -838,7 +866,7 @@ theorem cli_extended_elf_correct_of_link_gib2 {elf : ElfImage}
     CliExtendedElfCorrect elf :=
   cli_extended_elf_correct_of_deps scp scs kcp kcs dmp dms amp ams callocStack hookStack otrMaxPhys otrMaxSlots
     hpl hpl.full.cliStoresSyms hpl.full.ndef_memcpy hlog_al htls hrt hwire hsymtab
-    (sampleNttStuckAdequacy_holds elf pl) hwf hentry hphdr hphent hphnum hbrk hcarve
+    (sampleNttStuckAdequacyDet_holds elf pl) hwf hentry hphdr hphent hphnum hbrk hcarve
     hloaded_static (libsignalCliStaticLoaded_to_cliAll hloaded_static)
     (libsignalCliStaticLoaded_to_wire hloaded_static) hwritable hlaws
     hdec_p hdec_s hadd_p hadd_s hotr_p hotr_s hphys_gib2 hslots_gib2 hstack_mal hstack_main hext_mal hext

@@ -35,30 +35,25 @@ cref_open
 open DY
 open DY.Libsignal.TripleRatchet (TRSignalMsg parseTrSignalMsg)
 
-theorem length_pack_kemPk (x : DY.PQKem.Pk.SubF DY.Bytes) :
-    (BytesView.pack x : DY.Bytes).length = 1568 := by
+theorem length_pack_kemPk (x : DY.PQKem.Pk.SubF DY.Bytes) : (BytesView.pack x : DY.Bytes).length = 1568 := by
   rw [DY.Bytes.length.eq]; rfl
 
-theorem length_pack_kemEncap (x : DY.PQKem.Encap.SubF DY.Bytes) :
-    (BytesView.pack x : DY.Bytes).length = 1568 := by
+theorem length_pack_kemEncap (x : DY.PQKem.Encap.SubF DY.Bytes) : (BytesView.pack x : DY.Bytes).length = 1568 := by
   rw [DY.Bytes.length.eq]; rfl
 
 theorem length_pack_kemSharedSecret (x : DY.PQKem.SharedSecret.SubF DY.Bytes) :
     (BytesView.pack x : DY.Bytes).length = 32 := by
   rw [DY.Bytes.length.eq]; rfl
 
-theorem length_pack_sigVk (x : DY.Signature.Vk.SubF DY.Bytes) :
-    (BytesView.pack x : DY.Bytes).length = 32 := by
+theorem length_pack_sigVk (x : DY.Signature.Vk.SubF DY.Bytes) : (BytesView.pack x : DY.Bytes).length = 32 := by
   rw [DY.Bytes.length.eq]; rfl
 
-theorem length_pack_sigSign (x : DY.Signature.Sign.SubF DY.Bytes) :
-    (BytesView.pack x : DY.Bytes).length = 64 := by
+theorem length_pack_sigSign (x : DY.Signature.Sign.SubF DY.Bytes) : (BytesView.pack x : DY.Bytes).length = 64 := by
   rw [DY.Bytes.length.eq]; rfl
 
 private theorem view?_isNone_of_pack_length_gt
     {SubF : Type → Type} [SubBytesFunctor SubF] [BytesFunctor.Has SubF]
-    {u : DY.Bytes} {n : Nat}
-    (hlen : ∀ x : SubF DY.Bytes, (BytesView.pack x : DY.Bytes).length = n)
+    {u : DY.Bytes} {n : Nat} (hlen : ∀ x : SubF DY.Bytes, (BytesView.pack x : DY.Bytes).length = n)
     (hle : u.length ≤ 8) (hgt : 8 < n) :
     (u.view? SubF).isNone = true := by
   have hv := DY.Bytes.pack_view? SubF u
@@ -70,8 +65,7 @@ private theorem view?_isNone_of_pack_length_gt
     rw [← hv, hlen x] at hle
     omega
 
-theorem notOpaqueHeaded_of_length_le_8 {u : DY.Bytes} (hle : u.length ≤ 8) :
-    notOpaqueHeaded u :=
+theorem notOpaqueHeaded_of_length_le_8 {u : DY.Bytes} (hle : u.length ≤ 8) : notOpaqueHeaded u :=
   ⟨view?_isNone_of_pack_length_gt length_pack_kemPk hle (by decide),
    view?_isNone_of_pack_length_gt length_pack_kemEncap hle (by decide),
    view?_isNone_of_pack_length_gt length_pack_kemSharedSecret hle (by decide),
@@ -81,10 +75,8 @@ theorem notOpaqueHeaded_of_length_le_8 {u : DY.Bytes} (hle : u.length ≤ 8) :
 /-- For any `t₀` and `msg₀` with `parseTrSignalMsg t₀ = some msg₀`, `notOpaqueHeaded msg₀.mac`
 holds unconditionally. -/
 theorem notOpaqueHeaded_mac_of_parseTrSignalMsg
-    {t₀ : DY.Bytes} {msg₀ : TRSignalMsg}
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀) :
+    {t₀ : DY.Bytes} {msg₀ : TRSignalMsg} (hparse₀ : parseTrSignalMsg t₀ = some msg₀) :
     notOpaqueHeaded msg₀.mac :=
-  notOpaqueHeaded_of_length_le_8
-    (parseTrSignalMsg_eq_some_concat_and_mac_length_le_8_tr32 hparse₀).2
+  notOpaqueHeaded_of_length_le_8 (parseTrSignalMsg_eq_some_concat_and_mac_length_le_8_tr32 hparse₀).2
 
 end Symbolic.Swarm.CREF.TR.G1

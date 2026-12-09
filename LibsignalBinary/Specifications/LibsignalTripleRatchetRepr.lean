@@ -10,7 +10,9 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
-import all Init.Data.String.Defs
+public import LibsignalBinary.Specifications.Wire.ByteUtils
+import Init.Data.String.Lemmas.Basic
+import Init.Data.ByteArray.Lemmas
 
 /-!
 # Pure address parsers and byte encodings of libsignal protocol addresses
@@ -31,8 +33,7 @@ recipient address bytes.
 
 namespace CryptoVerification.LibsignalTripleRatchetRepr
 
-/-- A string literal's UTF-8 bytes. -/
-def utf8 (s : String) : List (BitVec 8) := s.toUTF8.toList.map fun b => BitVec.ofNat 8 b.toNat
+export CryptoVerification.Wire (utf8)
 
 /-! ## `ProtocolAddress` and `ServiceId` parsing -/
 
@@ -101,7 +102,29 @@ def pniPrefix : List (BitVec 8) := utf8 "PNI:"
 
 /-- Guard (kernel-checked): `pniPrefix` is `[0x50, 0x4e, 0x49, 0x3a]`. -/
 theorem pniPrefix_word : pniPrefix = [0x50#8, 0x4e#8, 0x49#8, 0x3a#8] := by
-  decide +kernel
+  unfold pniPrefix utf8
+  have h1 : "PNI:" = String.ofList (['P'] ++ ['N'] ++ ['I'] ++ [':']) := by decide
+  rw [h1, String.toUTF8_eq_toByteArray, String.toByteArray_ofList,
+    List.utf8Encode_append, List.utf8Encode_append, List.utf8Encode_append,
+    List.utf8Encode_singleton, List.utf8Encode_singleton,
+    List.utf8Encode_singleton, List.utf8Encode_singleton]
+  have hP : String.utf8EncodeChar 'P' = [('P' : Char).val.toUInt8] :=
+    String.utf8EncodeChar_eq_singleton (by decide)
+  have hN : String.utf8EncodeChar 'N' = [('N' : Char).val.toUInt8] :=
+    String.utf8EncodeChar_eq_singleton (by decide)
+  have hI : String.utf8EncodeChar 'I' = [('I' : Char).val.toUInt8] :=
+    String.utf8EncodeChar_eq_singleton (by decide)
+  have hC : String.utf8EncodeChar ':' = [(':' : Char).val.toUInt8] :=
+    String.utf8EncodeChar_eq_singleton (by decide)
+  rw [hP, hN, hI, hC]
+  simp only [← List.toByteArray_append, List.cons_append, List.nil_append]
+  have hba : (['P'.val.toUInt8, 'N'.val.toUInt8, 'I'.val.toUInt8, ':'.val.toUInt8].toByteArray) =
+      ByteArray.mk #['P'.val.toUInt8, 'N'.val.toUInt8, 'I'.val.toUInt8, ':'.val.toUInt8] := by
+    apply ByteArray.ext
+    exact List.data_toByteArray
+  rw [hba]
+  simp [ByteArray.toList, ByteArray.toList.loop, ByteArray.size]
+  decide
 
 /-- `uuid::fmt::Hyphenated::LENGTH` (uuid 1.26.1, `src/fmt.rs:366`). -/
 def hyphenatedLength : Nat := 36

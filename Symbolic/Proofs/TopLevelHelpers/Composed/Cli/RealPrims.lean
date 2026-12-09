@@ -12,7 +12,9 @@ module
 public import LibsignalBinary.Specifications.SignalSession.CliElf
 public import Symbolic.Specifications.Refinement.ElfBinding
 public import Symbolic.Specifications.Security.Binary
+public import Symbolic.Specifications.Security.Readable
 import Symbolic.Proofs.Keygen.RefinementKeygen
+import Symbolic.Proofs.Readable.HeadlineEquiv
 import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrimsSecBridge
 import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RefinementElf
 import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RefinementPreservation
@@ -41,6 +43,8 @@ namespace Symbolic.Proofs.TopLevelHelpers.Composed.Cli
 open CryptoVerification.SignalSession (cliElfBytes)
 open DY.Libsignal.Composed.Refinement.Cli (RealPrimsAdmissible CompRefinesCliBinary)
 open DY.Libsignal.Composed.Security (SignalSessionSecure)
+open DY.Libsignal.Composed.Security.Readable (CompRefinesCliBinaryReadable
+  SignalSessionSecureReadable)
 
 theorem real_prims_admissible_proof : RealPrimsAdmissible :=
   Symbolic.Proofs.Keygen.RefinementKeygen.real_prims_admissible_kg_proof
@@ -53,5 +57,13 @@ theorem signal_session_secure_proof : SignalSessionSecure cliElfBytes :=
     model_security_proof
     comp_refinement_preservation_cli_proof
     comp_refines_cli_proof
+
+theorem comp_refines_cli_readable_proof : CompRefinesCliBinaryReadable cliElfBytes :=
+  (Symbolic.Proofs.Readable.HeadlineEquiv.compRefinesCliBinaryReadable_iff cliElfBytes).mpr
+    comp_refines_cli_proof
+
+theorem signal_session_secure_readable_proof : SignalSessionSecureReadable cliElfBytes :=
+  (Symbolic.Proofs.Readable.HeadlineEquiv.signalSessionSecureReadable_iff cliElfBytes).mpr
+    signal_session_secure_proof
 
 end Symbolic.Proofs.TopLevelHelpers.Composed.Cli

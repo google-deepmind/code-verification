@@ -11,7 +11,6 @@ module
 
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.HKDFDefs
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Core
-import all Init.Data.Range.Basic
 
 /-!
 # SPQR V1: HKDF-SHA256 key derivation (`spqr/src/kdf.rs`)
@@ -44,12 +43,14 @@ abbrev kdfInvalidLengthPanic : SpqrPanic :=
 def hkdfExtractBytes (F : ShaState → List (BitVec 8) → ShaState) (salt ikm : Bytes) : Bytes :=
   hmacWith F salt ikm
 
+/-- `hkdfExtractBytes` agrees with `hkdfExtract` when `salt : Salt` is unpacked (defaulting to 32 zero bytes). -/
 theorem hkdfExtractBytes_of_salt (F : ShaState → List (BitVec 8) → ShaState)
     (salt : Salt) (ikm : Bytes) :
     hkdfExtractBytes F ((salt.map List.Vector.toList).getD (List.replicate 32 0)) ikm =
       hkdfExtract F salt ikm :=
   rfl
 
+/-- Unchecked HKDF-SHA256 extract-then-expand without the `255 * 32` length panic guard. -/
 def hkdfToSliceUnchecked (F : ShaState → List (BitVec 8) → ShaState)
     (salt ikm info : Bytes) (okmLen : ℕ) : Bytes :=
   hkdfExpand F (hkdfExtractBytes F salt ikm) info okmLen
@@ -63,6 +64,7 @@ def hkdfToSlice (F : ShaState → List (BitVec 8) → ShaState)
   else
     .error kdfInvalidLengthPanic
 
+/-- Unchecked vector-returning alias for `hkdfToSliceUnchecked`. -/
 def hkdfToVecUnchecked (F : ShaState → List (BitVec 8) → ShaState)
     (salt ikm info : Bytes) (okmLen : ℕ) : Bytes :=
   hkdfToSliceUnchecked F salt ikm info okmLen
@@ -72,11 +74,13 @@ def hkdfToVec (F : ShaState → List (BitVec 8) → ShaState)
     (salt ikm info : Bytes) (okmLen : ℕ) : Except SpqrPanic Bytes :=
   hkdfToSlice F salt ikm info okmLen
 
+/-- When `okmLen ≤ hkdfMaxOkmLen`, `hkdfToSlice` succeeds with `hkdfToSliceUnchecked`. -/
 theorem hkdfToSlice_of_le (F : ShaState → List (BitVec 8) → ShaState)
     (salt ikm info : Bytes) {okmLen : ℕ} (h : okmLen ≤ hkdfMaxOkmLen) :
     hkdfToSlice F salt ikm info okmLen = .ok (hkdfToSliceUnchecked F salt ikm info okmLen) := by
   simp [hkdfToSlice, h]
 
+/-- When `okmLen ≤ hkdfMaxOkmLen`, `hkdfToVec` succeeds with `hkdfToVecUnchecked`. -/
 theorem hkdfToVec_of_le (F : ShaState → List (BitVec 8) → ShaState)
     (salt ikm info : Bytes) {okmLen : ℕ} (h : okmLen ≤ hkdfMaxOkmLen) :
     hkdfToVec F salt ikm info okmLen = .ok (hkdfToVecUnchecked F salt ikm info okmLen) :=
@@ -95,14 +99,20 @@ def K256 : List (BitVec 32) :=
    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]
 
+/-- SHA-256 $\Sigma_0(x) = \mathrm{ROTR}^2(x) \oplus \mathrm{ROTR}^{13}(x) \oplus \mathrm{ROTR}^{22}(x)$. -/
 def bigS0 (x : BitVec 32) : BitVec 32 := x.rotateRight 2 ^^^ x.rotateRight 13 ^^^ x.rotateRight 22
+/-- SHA-256 $\Sigma_1(x) = \mathrm{ROTR}^6(x) \oplus \mathrm{ROTR}^{11}(x) \oplus \mathrm{ROTR}^{25}(x)$. -/
 def bigS1 (x : BitVec 32) : BitVec 32 := x.rotateRight 6 ^^^ x.rotateRight 11 ^^^ x.rotateRight 25
+/-- SHA-256 $\sigma_0(x) = \mathrm{ROTR}^7(x) \oplus \mathrm{ROTR}^{18}(x) \oplus \mathrm{SHR}^3(x)$. -/
 def smallS0 (x : BitVec 32) : BitVec 32 := x.rotateRight 7 ^^^ x.rotateRight 18 ^^^ (x >>> 3)
+/-- SHA-256 $\sigma_1(x) = \mathrm{ROTR}^{17}(x) \oplus \mathrm{ROTR}^{19}(x) \oplus \mathrm{SHR}^{10}(x)$. -/
 def smallS1 (x : BitVec 32) : BitVec 32 := x.rotateRight 17 ^^^ x.rotateRight 19 ^^^ (x >>> 10)
 
+/-- Parses a big-endian 32-bit word from a byte list. -/
 def be32 (b : List (BitVec 8)) : BitVec 32 :=
   b.foldl (fun acc x => (acc <<< 8) ||| x.zeroExtend 32) 0
 
+/-- Computes the 64-word SHA-256 message schedule `W[0..63]` from a 64-byte block. -/
 def schedule (blk : List (BitVec 8)) : Array (BitVec 32) := Id.run do
   let mut w : Array (BitVec 32) := #[]
   for t in [0:16] do

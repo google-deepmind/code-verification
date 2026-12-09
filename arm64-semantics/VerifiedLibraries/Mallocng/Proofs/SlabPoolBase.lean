@@ -43,7 +43,7 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Budget Aliases, `CompactSlabPoolBudget`, `SlabPoolBoundsOk`, & Custom Specs -/
 
@@ -257,15 +257,7 @@ theorem liveSlabPoolStateInv_pre_call_headroom_of_cfg {cfg : Pure.SlabPoolBounds
   pre := fun rb => heapPre rb.x0.toNat
   post := fun rb rb' => heapPost rb.x0.toNat rb'.x0
 
-theorem mallocCustomSpec_frameX16 (stackNeed : Nat)
-    (heapPre : Nat → SepProp) (heapPost : Nat → BitVec 64 → SepProp) :
-    (mallocCustomSpec stackNeed heapPre heapPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mallocCustomSpec_frameX30 (stackNeed : Nat)
-    (heapPre : Nat → SepProp) (heapPost : Nat → BitVec 64 → SepProp) :
-    (mallocCustomSpec stackNeed heapPre heapPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mallocCustomSpec
 
 /-- Custom AAPCS64 `free(ptr)` contract parameterized by arbitrary `heapPre` and `heapPost`. -/
 @[expose] def freeCustomSpec (stackNeed : Nat)
@@ -274,15 +266,7 @@ theorem mallocCustomSpec_frameX30 (stackNeed : Nat)
   pre := fun rb => heapPre rb.x0
   post := fun rb _ => heapPost rb.x0
 
-theorem freeCustomSpec_frameX16 (stackNeed : Nat)
-    (heapPre heapPost : BitVec 64 → SepProp) :
-    (freeCustomSpec stackNeed heapPre heapPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem freeCustomSpec_frameX30 (stackNeed : Nat)
-    (heapPre heapPost : BitVec 64 → SepProp) :
-    (freeCustomSpec stackNeed heapPre heapPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeCustomSpec
 
 /-- Custom AAPCS64 `realloc(ptr, newReq)` contract parameterized by arbitrary `heapPre` and `heapPost`. -/
 @[expose] def reallocCustomSpec (stackNeed : Nat)
@@ -292,17 +276,7 @@ theorem freeCustomSpec_frameX30 (stackNeed : Nat)
   pre := fun rb => heapPre rb.x0 rb.x1.toNat
   post := fun rb rb' => heapPost rb.x0 rb.x1.toNat rb'.x0
 
-theorem reallocCustomSpec_frameX16 (stackNeed : Nat)
-    (heapPre : BitVec 64 → Nat → SepProp)
-    (heapPost : BitVec 64 → Nat → BitVec 64 → SepProp) :
-    (reallocCustomSpec stackNeed heapPre heapPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem reallocCustomSpec_frameX30 (stackNeed : Nat)
-    (heapPre : BitVec 64 → Nat → SepProp)
-    (heapPost : BitVec 64 → Nat → BitVec 64 → SepProp) :
-    (reallocCustomSpec stackNeed heapPre heapPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames reallocCustomSpec
 
 /-- Custom AAPCS64 `calloc(nmemb, sz)` contract parameterized by arbitrary `heapPre` and `heapPost`. -/
 @[expose] def slabCallocCustomSpec (stackNeed : Nat)
@@ -312,15 +286,7 @@ theorem reallocCustomSpec_frameX30 (stackNeed : Nat)
   pre := fun rb => heapPre rb.x0.toNat rb.x1.toNat
   post := fun rb rb' => heapPost rb.x0.toNat rb.x1.toNat rb'.x0
 
-theorem slabCallocCustomSpec_frameX16 (stackNeed : Nat)
-    (heapPre : Nat → Nat → SepProp) (heapPost : Nat → Nat → BitVec 64 → SepProp) :
-    (slabCallocCustomSpec stackNeed heapPre heapPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem slabCallocCustomSpec_frameX30 (stackNeed : Nat)
-    (heapPre : Nat → Nat → SepProp) (heapPost : Nat → Nat → BitVec 64 → SepProp) :
-    (slabCallocCustomSpec stackNeed heapPre heapPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames slabCallocCustomSpec
 
 /-- Canonical block token shared across `mkSlabPoolMallocngIface` and `LiveSlabPool`. -/
 @[expose] def SlabPoolBlock (γ : GName) (ptr : BitVec 64) (req : Nat) : SepProp :=

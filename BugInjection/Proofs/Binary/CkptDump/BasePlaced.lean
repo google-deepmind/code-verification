@@ -37,7 +37,7 @@ open Symbolic.BugInjection.Disproofs.Impl.CkptDump.CommonPlaced (encodeHooks enc
   extractOptFlag fmtBv64Lit jsonEscape jsonStrArray prebuildDirectFromElfPath)
 
 def dumpBaseDirectJson (elfPath outPath : String) : IO Unit := do
-  let (elf, _cliAddrs, pb) ← prebuildDirectFromElfPath elfPath
+  let (elf, pb) ← prebuildDirectFromElfPath elfPath
   let addrs := pb.prog.addrs
   let hooksChunks := encodeHooks pb.prog.hooks
   let subsChunks := (List.range 16).map fun m =>

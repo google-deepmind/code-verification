@@ -51,11 +51,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsDecrypt0c
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Entails MachineRegs Reaches SepPersistent SepProp
   ptsTo ptsTo_append ptsToU128 ptsToUninit regsOwn sepConj_mono_left sepConj_mono_right
 )
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded)
 open CryptoGames.MLKEM (Poly16)
 open LibsignalBinary.Generated.Crypto (
   cst16_off2140Atom cst16_off2150Atom cst16_off2160Atom cst16_off2170Atom
@@ -94,7 +94,7 @@ theorem polyBounded16_mono {B1 B2 : Int} {p : Poly16}
 theorem dup_ctx1 {C A1 R : SepProp} [SepPersistent C] (h1 : C ⊢ A1) :
     (C ∗ R) ⊢ (A1 ∗ (C ∗ R)) := by
   have hp : C ⊢ A1 ∗ C :=
-    Entails.trans (Entails.of_eq (Carbon.pers_dup C)) (sepConj_mono_left C h1)
+    Entails.trans (Entails.of_eq (AtomSep.pers_dup C)) (sepConj_mono_left C h1)
   refine Entails.trans (sepConj_mono_left R hp) ?_; sep_perm
 
 theorem dup_ctx2 {C A1 A2 R : SepProp} [SepPersistent C]
@@ -155,7 +155,7 @@ private theorem slots16_zero_eq_ptsTo_replicate (sp : BitVec 64) :
     ∀ (off n : Nat), off + 16 * n ≤ 2 ^ 64 →
       slots16 sp off (List.replicate n 0#128) =
         ptsTo (sp + BitVec.ofNat 64 off) .full (List.replicate (16 * n) 0#8)
-  | off, 0, _ => by simp [slots16, Carbon.ptsTo_nil]
+  | off, 0, _ => by simp [slots16, AtomSep.ptsTo_nil]
   | off, n + 1, hbnd => by
     dsimp only [List.replicate, slots16]
     rw [slots16_zero_eq_ptsTo_replicate sp (off + 16) n (by omega), leBytes128_zero_eq_replicate,
@@ -214,10 +214,10 @@ elab "kyber_slice_relocs%" ppSpace atomId:ident ppSpace startStx:num ppSpace len
     let some off := (rArgs[0]!).rawNatLit? <|> (← whnf rArgs[0]!).rawNatLit?
       | throwError "kyber_slice_relocs%: non-literal offset"
     if start ≤ off && off < stop then
-      let r' := mkApp4 (mkConst ``Carbon.ObjLink.RelocSite.mk)
+      let r' := mkApp4 (mkConst ``AtomSep.ObjLink.RelocSite.mk)
         (mkNatLit (off - start)) rArgs[1]! rArgs[2]! rArgs[3]!
       kept := kept.push r'
-  let siteTy := mkConst ``Carbon.ObjLink.RelocSite
+  let siteTy := mkConst ``AtomSep.ObjLink.RelocSite
   let mut res := mkApp (mkConst ``List.nil [0]) siteTy
   let consFn := mkApp (mkConst ``List.cons [0]) siteTy
   for i in [0 : kept.size] do
@@ -296,12 +296,12 @@ private theorem dup8h_fcc0_eq :
     dup8x16 0xfcc0#16 := by
   dsimp only [Arm64.mapSimdLanes]; simp only [Std.Legacy.Range.forIn_eq_forIn_range']; decide
 
-private theorem shiftAtomPl_resolve_atom (pl : LinkPlacement) {id subId : Carbon.ObjLink.AtomId}
+private theorem shiftAtomPl_resolve_atom (pl : LinkPlacement) {id subId : AtomSep.ObjLink.AtomId}
     (startOff : Nat) (addend : Int) (hne : id ≠ subId := by decide) :
     (shiftAtomPl pl kyberDecapsNeonAtom.id subId startOff).resolveTarget
         (.atom id 0) addend =
       pl.atomAddr id + BitVec.ofInt 64 addend := by
-  simp [Carbon.ObjLink.LinkPlacement.resolveTarget, Carbon.ObjLink.LinkPlacement.targetBase,
+  simp [AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase,
     shiftAtomPl_atomAddr_ne pl kyberDecapsNeonAtom.id subId id startOff hne]
 
 theorem step_dot_stu_setup {onExit : ProcessOutcome → Prop}
@@ -357,7 +357,7 @@ theorem step_dot_stu_setup {onExit : ProcessOutcome → Prop}
       (RODataAtomLoaded zetaAtom plPre ∗
         (Kyber1024LoadedCtx pl ∗ (regsOwn rbA ∗ ptsToUninit (sp + 0x930#64) 208 ∗
           ptsToUninit (sp + 0x6f50#64) 512 ∗ R)))) ?_
-    exact Entails.trans (Carbon.sepConj_elim_right _ _) (Carbon.sepConj_elim_right _ _)
+    exact Entails.trans (AtomSep.sepConj_elim_right _ _) (AtomSep.sepConj_elim_right _ _)
   refine Reaches.mono_pre hdrop ?_
   have hsub : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecDotFill (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + BitVec.ofNat 64 0x1978)) :=
@@ -374,7 +374,7 @@ theorem step_dot_stu_setup {onExit : ProcessOutcome → Prop}
       uninitSlots sp 0x6f50 16 32 ∗ uninitSlots sp 0x930 16 13 ∗ (Kyber1024LoadedCtx pl ∗ R))
     (by sep_rw [hs930]; sep_rw [hs6f50]; sep_frame) ?_
   subst hrbA
-  dsimp only [uninitSlots]; simp only [Nat.reduceAdd, Carbon.sepConj_emp]
+  dsimp only [uninitSlots]; simp only [Nat.reduceAdd, AtomSep.sepConj_emp]
   sym_kyber_seg segDecDotFill segDecDotFill_len segDecDotFill_norel segDecDotFill_al to 0x0144
   apply bind_regs; intro rb' hrb'
   subst hplSub
@@ -385,7 +385,7 @@ theorem step_dot_stu_setup {onExit : ProcessOutcome → Prop}
     (P' := slots16 sp 0x6f50 (List.replicate 32 0#128) ∗
       (slots16 sp 0x930 (List.replicate 13 0#128) ∗
         Kyber1024LoadedCtx pl ∗ regsOwn rb' ∗ R))
-    (by dsimp only [List.replicate, slots16]; simp only [Nat.reduceAdd, Carbon.sepConj_emp]; sep_frame) ?_
+    (by dsimp only [List.replicate, slots16]; simp only [Nat.reduceAdd, AtomSep.sepConj_emp]; sep_frame) ?_
   refine reaches_restore_slots16 0x6f50 (List.replicate 32 0#128) (by decide) ?_
   rw [slots16_zero_eq_ptsTo_replicate sp 0x930 13 (by decide)]
   refine Reaches.mono_pre (by sep_frame)
@@ -449,8 +449,8 @@ theorem step_inv_l2_setup {onExit : ProcessOutcome → Prop}
       refine Entails.trans (by sep_perm : _ ⊢ CodeAtomLoaded segDecInvL2Pre plSub ∗
         (RODataAtomLoaded cst16_off2140Atom plSub ∗
           (RODataAtomLoaded zetaAtom plSub ∗ (Kyber1024LoadedCtx pl ∗ regsOwn rb' ∗ R)))) ?_
-      refine Entails.trans (Carbon.sepConj_elim_right _ _) ?_
-      exact Entails.trans (Carbon.sepConj_elim_right _ _) (Carbon.sepConj_elim_right _ _)) ?_
+      refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
+      exact Entails.trans (AtomSep.sepConj_elim_right _ _) (AtomSep.sepConj_elim_right _ _)) ?_
   exact hcont rb' (by subst hrb'; rfl) (by subst hrb'; rfl)
     (by subst hrb'; rfl)
     (by subst hrb'; dsimp only [plSub]; rw [shiftAtomPl_resolve_atom]; rfl)
@@ -511,7 +511,7 @@ theorem step_inv_l4_setup {onExit : ProcessOutcome → Prop}
       pl.atomAddr kyberDecapsNeonAtom.id + 0x1f40#64 by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_assoc]; rfl]
   refine reaches_demote_ptsTo (addr := sp + 0x880#64) (bs := leBytes64 x880Val) (n := 8)
-    (Carbon.Pure.leBytes64_length x880Val) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (AtomSep.Pure.leBytes64_length x880Val) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn rb' ∗
       (ptsTo (sp + 0xa0#64) .full (leBytes128 0x01000100050405040302030207060706#128) ∗
@@ -523,8 +523,8 @@ theorem step_inv_l4_setup {onExit : ProcessOutcome → Prop}
             (Kyber1024LoadedCtx pl ∗ regsOwn rb' ∗
               (ptsTo (sp + 0xa0#64) .full (leBytes128 0x01000100050405040302030207060706#128) ∗
                 ptsToUninit (sp + 0x880#64) 8 ∗ R))))) ?_
-      refine Entails.trans (Carbon.sepConj_elim_right _ _) ?_
-      exact Entails.trans (Carbon.sepConj_elim_right _ _) (Carbon.sepConj_elim_right _ _)) ?_
+      refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
+      exact Entails.trans (AtomSep.sepConj_elim_right _ _) (AtomSep.sepConj_elim_right _ _)) ?_
   refine Reaches.mono_pre (by sep_frame)
     (hcont rb' (by subst hrb'; rfl) (by subst hrb'; rfl)
       (by subst hrb'; rfl)
@@ -577,9 +577,9 @@ theorem step_w_pre {onExit : ProcessOutcome → Prop}
       segDecWPre.id + 0x0024#64 = pl.atomAddr kyberDecapsNeonAtom.id + 0x3824#64 by
     dsimp [shiftPl]; rw [BitVec.add_assoc]; rfl]
   refine reaches_demote_ptsTo (addr := sp + 0x990#64) (bs := leBytes128 (dup8x16 20159#16)) (n := 16)
-    (Carbon.Pure.leBytes128_length _) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (AtomSep.Pure.leBytes128_length _) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine reaches_demote_ptsTo (addr := sp + 0x9e0#64) (bs := leBytes128 (dup8x16 3329#16)) (n := 16)
-    (Carbon.Pure.leBytes128_length _) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (AtomSep.Pure.leBytes128_length _) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn _ ∗
       (ptsToUninit (sp + 0x990#64) 16 ∗ ptsToUninit (sp + 0x9e0#64) 16 ∗ R))
@@ -724,9 +724,9 @@ theorem step_ser1_setup {onExit : ProcessOutcome → Prop}
       pl.atomAddr kyberDecapsNeonAtom.id + 0x3918#64 by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_assoc]; rfl]
   refine reaches_demote_ptsTo (addr := sp + 0x6f50#64) (bs := leBytes128 0#128) (n := 16)
-    (Carbon.Pure.leBytes128_length _) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (AtomSep.Pure.leBytes128_length _) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine reaches_demote_ptsTo (addr := sp + 0x6f60#64) (bs := leBytes128 0#128) (n := 16)
-    (Carbon.Pure.leBytes128_length _) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (AtomSep.Pure.leBytes128_length _) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn rb' ∗ (ptsToUninit (sp + 0x6f50#64) 32 ∗ R))
     (by
@@ -735,8 +735,8 @@ theorem step_ser1_setup {onExit : ProcessOutcome → Prop}
         (RODataAtomLoaded cst16_off2160Atom plSub ∗
           (RODataAtomLoaded cst16_off2170Atom plSub ∗
             (Kyber1024LoadedCtx pl ∗ regsOwn rb' ∗ (ptsToUninit (sp + 0x6f50#64) 32 ∗ R))))) ?_
-      refine Entails.trans (Carbon.sepConj_elim_right _ _) ?_
-      exact Entails.trans (Carbon.sepConj_elim_right _ _) (Carbon.sepConj_elim_right _ _)) ?_
+      refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
+      exact Entails.trans (AtomSep.sepConj_elim_right _ _) (AtomSep.sepConj_elim_right _ _)) ?_
   refine Reaches.mono_pre (by sep_frame)
     (hcont rb' (by subst hrb'; rfl) (by subst hrb'; rfl)
       (by subst hrb'; rfl) (by subst hrb'; dsimp only; rw [BitVec.add_assoc]; rfl) (by subst hrb'; rfl)

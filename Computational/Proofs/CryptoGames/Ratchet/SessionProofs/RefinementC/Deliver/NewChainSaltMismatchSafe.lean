@@ -22,7 +22,7 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject
 /-!
 # Deliver step of the C coupling: new epoch, salt mismatch under `safeInj 3`
 
-Proves `closeByStateC_deliver_newChain_saltMismatch_safe`, closing a new-epoch `deliver` step with
+Proves `closeByStateCK_deliver_newChain_saltMismatch_safe`, closing a new-epoch `deliver` step with
 steered SPQR salt when `safeInj 3` holds.
 -/
 
@@ -44,24 +44,6 @@ set_option linter.style.haveILetI false
 
 variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inhabited PQ]
   [SampleableType PQC] {ℓ : ℕ}
-
-private theorem dnsms_srk_ne_spkKey {ℓ : ℕ} (P : Params PQ PQC) (Inv : PQ → Prop)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey)
-    (hinj : Function.Injective encT) (qep q r : ℕ) (x₀ : BitVec 256)
-    {s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8))}
-    {s : SimState PQ Pt ℓ}
-    {s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt)}
-    {ec : Party → BitVec 256} {winBefore : ℕ → Bool} {epExp : ℕ → BitVec 256}
-    (hinv : SimInvC P Inv ℓ Dh encPt encT qep q r x₀ s_R s s_fig8 ec winBefore epExp)
-    {t : ℕ} (ht1 : 1 ≤ t)
-    (ht_le : t ≤ max (maxActiveEp s.mir .A) (maxActiveEp s.mir .B)) :
-    encT (Dh.dh (epExp t) Dh.base) ≠ encT (Dh.dh x₀ Dh.base) := by
-  intro heq
-  have hdh : Dh.dh (epExp t) Dh.base = Dh.dh (epExp 0) Dh.base := by
-    rw [hinv.hepExp0]
-    exact hinj heq
-  have ht0 : t = 0 := hinv.hcoll t 0 ht_le (Nat.zero_le _) hdh
-  omega
 
 private theorem dnsms_simRecvStep_deliver_inTransit_mismatch_eq (P : Params PQ PQC) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt)
@@ -181,7 +163,7 @@ private theorem dnsms_simRecvStepC_deliver_inTransit_mismatch_eq (P : Params PQ 
 
 /-- Closes the `deliver` step for a new epoch with a salt mismatch under `safeInj 3` by injecting
 the salt-steered record `c'` into Fig. 8. -/
-theorem closeByStateC_deliver_newChain_saltMismatch_safe {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_deliver_newChain_saltMismatch_safe (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -192,9 +174,8 @@ theorem closeByStateC_deliver_newChain_saltMismatch_safe {α : Type} (P : Params
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -221,11 +202,9 @@ theorem closeByStateC_deliver_newChain_saltMismatch_safe {α : Type} (P : Params
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
       s_R sC s_fig8 false ec winBefore := by
   letI : DecidableEq PQ := Classical.decEq PQ
   have hsim := hinv.hsim
@@ -258,16 +237,8 @@ theorem closeByStateC_deliver_newChain_saltMismatch_safe {α : Type} (P : Params
     dnsms_simRecvStepC_deliver_inTransit_mismatch_eq P ℓ Dh encPt encT decT idOf lam qep
       Q w sC s_fig8 hmeta.hstop hmeta.hwin_mir r_mir htr_mir hlen h body hparse haddrs c pq' salt
       hspqr hpan hsalt hhonC hfind hepoch
-  let spkKey := encT (Dh.dh x₀ Dh.base)
   set i := h.counter.toNat + 1
   set sm := lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam
-  have hsrk_ne_spk : h.senderRatchetKey ≠ spkKey := by
-    rw [hsrk]
-    exact dnsms_srk_ne_spkKey P (InvB Inv q r) Dh encPt encT hinj qep q r x₀ hsim ht1 hc_le_M
-  have hT_dec : decT h.senderRatchetKey = some (Dh.dh (epExp c.1.1) Dh.base) := by
-    rw [hsrk, hdec]
-  have hT_ne0 : Dh.dh (epExp c.1.1) Dh.base ≠ 0 :=
-    hM.dh_ne_zero (epExp c.1.1) Dh.base hM.base_ne_zero
   have hdec_ne_f : decide (c.1.1 ≠ sC.base.mir.epoch Q + 1) = false :=
     decide_eq_false (not_not.mpr hepoch)
   have hs_succ : Party.senderOf (sC.base.mir.epoch Q + 1) = Q.other := by
@@ -275,98 +246,33 @@ theorem closeByStateC_deliver_newChain_saltMismatch_safe {α : Type} (P : Params
   rcases inWin_eq_false_of_senderOf_succ sC.base.mir Q hs_succ with ⟨hinw_Q, hQ_recv⟩
   let t := sC.base.mir.epoch Q + 1
   let T := Dh.dh (epExp t) Dh.base
-  have hT_dec' : decT h.senderRatchetKey = some T := by
-    dsimp only [T, t]; rw [← hepoch]; exact hT_dec
-  have hT_ne0' : T ≠ 0 := by
-    dsimp only [T, t]; rw [← hepoch]; exact hT_ne0
-  have hsrk' : h.senderRatchetKey = encT T := by
-    dsimp only [T, t]; rw [← hepoch]; exact hsrk
+  have hsrk' : h.senderRatchetKey = encT T := by dsimp only [T, t]; rw [← hepoch]; exact hsrk
+  have hT_dec' : decT h.senderRatchetKey = some T := by rw [hsrk', hdec]
+  have hT_ne0' : T ≠ 0 := hM.dh_ne_zero (epExp t) Dh.base hM.base_ne_zero
   have hzero_f : (decT h.senderRatchetKey == some 0) = false := by
     rw [hT_dec']; simp [beq_eq_false_iff_ne, hT_ne0']
-  have hzero_T : (some T == some (0 : Pt)) = false := by
-    simp [beq_eq_false_iff_ne, hT_ne0']
+  have hzero_T : (some T == some (0 : Pt)) = false := by simp [beq_eq_false_iff_ne, hT_ne0']
   have hnone_beq : ((none : Option ℕ) == some sC.base.amb) = false := rfl
-  have hst_R_Q : s_R.st Q = toGhost P (resolveSim spkKey sC.base) Q (s_fig8.st Q) := by
-    rw [hsim.hst_R Q]; simp [expectedGhost, hinw_Q, spkKey]
-  rcases hsim.hspur Q with ⟨rk_base, T_base, _, hspur_notinw, _⟩
-  rcases hspur_notinw hinw_Q with ⟨hγ_Q, _, v_prev, hvS_Q, hv_last⟩
-  have hmir_ep_tcur : (resolveSim spkKey sC.base).mir.epoch Q = (s_fig8.st Q).tcur :=
-    (hsim.htcur Q).symm
-  have hrecv_tcur : Q.sendsIn ((s_fig8.st Q).tcur + 1) = false := by
-    rw [hsim.htcur Q]; exact hQ_recv
-  have hfind_res : ((resolveSim spkKey sC.base).chains Q).findIdx? (fun g => g.key == some h.senderRatchetKey) = none := by
-    rw [resolveSim_findIdx_eq_of_ne spkKey sC.base Q h.senderRatchetKey hsrk_ne_spk]
-    exact hfind
-  have hdummy_res : ∀ g' ∈ (resolveSim spkKey sC.base).chains Q, g'.key = none → h.senderRatchetKey ≠ dummyKey := by
-    intro _ _ _; rw [hsrk]; exact hdum _
-  have hchains_ep_res : ∀ g' ∈ (resolveSim spkKey sC.base).chains Q, g'.epoch ≠ (s_fig8.st Q).tcur + 1 := by
-    intro g' hg'
-    have hmem_ep : g'.epoch ∈ (sC.base.chains Q).map (·.epoch) := by
-      rw [← resolveSim_chains_map_epoch spkKey sC.base Q]
-      exact List.mem_map_of_mem hg'
-    rw [List.mem_map] at hmem_ep
-    rcases hmem_ep with ⟨g₀, hg₀, hgep⟩
-    have hg₀_le := (hsim.hchains_sync Q g₀ hg₀).1
-    rw [hsim.htcur Q, ← hgep]
-    omega
-  have hpos_mir_t : r_mir.pos.epoch = sC.base.mir.epoch Q + 1 := by
-    rw [hpos_mir_ep, hepoch]
-  have hmir'_ep_tcur : (sC.base.mir.accept Q () r_mir.pos).epoch Q = (s_fig8.st Q).tcur + 1 := by
-    dsimp only [SM.GameState.accept, SM.GameState.delete]
-    simp [Function.update_self, hpos_mir_t, hsim.htcur Q, Nat.max_eq_right (Nat.le_succ _)]
   let ser := w.take (w.length - 8)
   let tag := bytesToWord64LE (w.drop (w.length - 8))
   let c' : Fig8C Pt := ((sC.base.mir.epoch Q + 1, some T), (i, ((ser, tag), effectiveHkdfSalt32 salt)))
-  have hc'_eq_tcur : (((s_fig8.st Q).tcur + 1, some T), i, (ser, tag), effectiveHkdfSalt32 salt) = c' := by
-    dsimp only [c']
-    rw [hsim.htcur Q]
-  have hnew := receive_newChain_toGhost_eq (ℓ := ℓ) P Dh encPt encT idOf lam hX hid
-    (resolveSim spkKey sC.base) Q (s_fig8.st Q) (hsim.hst_id Q) hmir_ep_tcur hrecv_tcur
-    (epExp (sC.base.mir.epoch Q)) hγ_Q v_prev hvS_Q w hlen h body hparse haddrs
-    pq' salt hspqr hpan hfind_res hdummy_res hchains_ep_res T hT_ne0' hsrk'.symm
-    (sC.base.mir.accept Q () r_mir.pos) hmir'_ep_tcur
-  dsimp only at hnew
-  rw [hc'_eq_tcur, hsim.htcur Q] at hnew
-  have hsm_rcv_eq : (lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam).receive (s_fig8.st Q) c' =
-      sm.receive (s_fig8.st Q) c' := rfl
-  set g_init : GhostChain := ⟨some h.senderRatchetKey, t, 0, []⟩
-  have hg_rej_eq : g_init.rejects i = decide (25000 < i - 1) :=
-    g_init_rejects_eq (some h.senderRatchetKey) t i (by dsimp only [i]; omega) (by dsimp only [i]; omega)
-  have hi32_f : decide (2 ^ 32 ≤ i) = false :=
-    decide_eq_false (by dsimp only [i]; omega)
+  have hghost := deliver_newChain_toGhost_none_and_pos P (InvB Inv q r) ℓ Dh encPt encT idOf hX
+    hinj hdum hid lam qep q r x₀ hsim Q w hlen hparse haddrs hspqr hpan hfind hinw_Q hQ_recv
+    ht1 hc_le_M hsrk hjump (by dsimp only [i] at hi32 ⊢; omega)
+  have hghost' : (sm.receive (s_fig8.st Q) c' = none → ∀ rc, P.receive (s_R.st Q) w rc = none) ∧
+      (∀ st' t' i' pub m, sm.receive (s_fig8.st Q) c' = some (st', t', i', pub, m) →
+        t' = sC.base.mir.epoch Q + 1 ∧ i' = h.counter.toNat + 1) := by
+    simpa only [sm, c', T, t, ← hepoch, i, ser, tag] using hghost
+  have hi32_f : decide (2 ^ 32 ≤ i) = false := decide_eq_false (by dsimp only [i]; omega)
   have hjump_f : decide (25000 < i - 1) = false := decide_eq_false hjump
-  have hrej_false : g_init.rejects i = false := by
-    rw [hg_rej_eq]; exact hjump_f
   have hc'_not_hon : ∀ wc ∈ sC.base.honest, wc.2 ≠ c' := by
     intro wc hwc heq_c'
     have hpos_eq := hinv.huniq wc hwc (w, c) hc_mem
       (by rw [heq_c']; dsimp only [c']; exact hepoch.symm)
       (by rw [heq_c']; dsimp only [c', i]; exact hctr)
-    have hc_eq_c' : c = c' := (congrArg Prod.snd hpos_eq).symm.trans heq_c'
-    exact hsalt (congrArg (fun x : Fig8C Pt => x.2.2.2) hc_eq_c')
-  have hfwd_c' : ∀ s₁ : SimState PQ Pt ℓ, s₁.honest = sC.base.honest →
-      fwdPure sm 3 (qep + 1) SM.Config.h1 s₁ Q c' s_fig8 =
-        injectPure sm 3 (qep + 1) SM.Config.h1 Q c' s_fig8 := by
-    intro s₁ hs₁
-    unfold fwdPure
-    have hany : s₁.honest.any (fun wc => decide (wc.2 = c') && (s₁.mir.inTransit Q.other wc.1).isSome) = false := by
-      rw [hs₁, List.any_eq_false]
-      intro wc hwc
-      simp [hc'_not_hon wc hwc]
-    rw [hany]
-    rfl
-  have htr_fig8_c' : (s_fig8.inTransit Q.other c').isSome = false := by
-    rw [Bool.eq_false_iff]
-    intro hsome
-    rcases Option.isSome_iff_exists.mp hsome with ⟨r_f, hr_f⟩
-    have hmem_f : r_f ∈ s_fig8.trans := List.mem_of_find?_eq_some hr_f
-    have hpred_f := List.find?_some hr_f
-    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hpred_f
-    have hhon_f := (hsim.htrans_hon r_f hmem_f).1
-    exact hc'_not_hon (LibsignalSim.toWire r_f.ct, r_f.ct) hhon_f hpred_f.2
-  have hguard_fig8 : (s_fig8.win || (s_fig8.inTransit Q.other c').isSome || !s_fig8.safeInj 3) = false := by
-    rw [hmeta.hwin_fig8, htr_fig8_c', hmeta.safeInj_fig8 3, hsafe]
-    rfl
+    exact hsalt (congrArg (fun x : Fig8C Pt => x.2.2.2) ((congrArg Prod.snd hpos_eq).symm.trans heq_c'))
+  obtain ⟨hfwd_c', hguard_fig8⟩ := deliver_fwdPure_eq_injectPure_and_guard P (InvB Inv q r) ℓ
+    Dh encPt encT idOf lam qep q r x₀ hsim Q c' hsafe hc'_not_hon
   set spkAmb := (Q == Party.A && (sC.base.chains Q).any (·.key.isNone))
   have hstop_amb : spkAmb = true →
       (simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep (some sC.base.amb) Q w true (sC.base, s_fig8) ec).2.1.stopped = true := by
@@ -378,14 +284,8 @@ theorem closeByStateC_deliver_newChain_saltMismatch_safe {α : Type} (P : Params
   cases hfig8_rcv : sm.receive (s_fig8.st Q) c' with
   | none =>
     have hinj_fig8 : injectPure sm 3 (qep + 1) SM.Config.h1 Q c' s_fig8 = (some .rejected, s_fig8) := by
-      unfold injectPure
-      simp [hguard_fig8, hfig8_rcv]
-    have hnone_R : ∀ rc, P.receive (s_R.st Q) w rc = none := by
-      intro rc
-      rw [hst_R_Q]
-      have h2 := (hnew rc).2 hrej_false
-      rw [hsm_rcv_eq, hfig8_rcv] at h2
-      exact h2
+      unfold injectPure; simp [hguard_fig8, hfig8_rcv]
+    have hnone_R : ∀ rc, P.receive (s_R.st Q) w rc = none := hghost'.1 hfig8_rcv
     cases hspk : spkAmb with
     | false =>
       have hres_k : ∀ k,
@@ -413,8 +313,8 @@ theorem closeByStateC_deliver_newChain_saltMismatch_safe {α : Type} (P : Params
                 (a.1, ({ sC with base := a.2, kept := kept' }, z.2, false))) = _
         rw [hfwd_c' sC.base rfl, hinj_fig8]
         rfl
-      exact closeByStateC_deliver_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀
-        Q w cont s_R sC s_fig8 ec winBefore epExp hinv htr_mir hnone_R huse_all hres_k hresC ih
+      exact closeByStateCK_deliver_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀
+        Q w E s_R sC s_fig8 ec winBefore epExp hinv htr_mir hnone_R huse_all hres_k hresC ih
     | true =>
       have hstop0 := hstop_amb hspk
       have hres_none :
@@ -451,15 +351,13 @@ theorem closeByStateC_deliver_newChain_saltMismatch_safe {α : Type} (P : Params
           (simRecvStops_eq_false_of P ℓ Dh encPt encT decT idOf lam qep none Q w true (sC.base, s_fig8)
             (by rw [hres_none]; exact hmeta.hstop))
           _ hresC rfl
-      exact closeByStateC_deliver_amb_reject (hnpW := recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan) P Inv ℓ Dh encPt encT decT idOf lam qep q r hr δ post x₀
-        Q w cont s_R sC s_fig8 ec winBefore epExp hinv htr_mir hnone_R hstop0 hstepSim_none
+      exact closeByStateCK_deliver_amb_reject (hnpW := recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan) P Inv ℓ Dh encPt encT decT idOf lam qep q r hr δ x₀
+        Q w E s_R sC s_fig8 ec winBefore epExp hinv htr_mir hnone_R hstop0 hstepSim_none
         (fun s_R' sC' s_fig8' fl' ec' winBefore' epExp' hinv' =>
           ih (some .rejected) s_R' sC' s_fig8' fl' ec' winBefore' epExp' hinv')
   | some val =>
     rcases val with ⟨st', t', i', pub, m⟩
-    have hnew0 := (hnew 0).2 hrej_false
-    rw [hsm_rcv_eq, hfig8_rcv] at hnew0
-    rcases hnew0 with ⟨ht', hi', _, _, _⟩
+    obtain ⟨ht', hi'⟩ := hghost'.2 st' t' i' pub m hfig8_rcv
     subst ht' hi'
     have hnot_gt_fig8 : ¬ ((qep + 1) + 1 < sC.base.mir.epoch Q + 1) := by
       have hep_le := hsim.hep_le Q
@@ -520,13 +418,8 @@ theorem closeByStateC_deliver_newChain_saltMismatch_safe {α : Type} (P : Params
         (simRecvStops_eq_false_of P ℓ Dh encPt encT decT idOf lam qep none Q w true (sC.base, s_fig8)
           (by rw [hres_none]; exact hs₁_stop))
         _ hresC (by dsimp only; rw [hs₁_mir])
-    unfold CloseByStateC
-    refine closeByRefinesH_of_win_eq_one (k₀ := 0)
-      (Finset.mem_range.mpr (Nat.zero_lt_succ q)) ?_
-    unfold runWinAtC
-    rw [runSimCEager_inr_bind, hstepSim_none, pure_bind]
-    exact evalDist_runSimCEager_win_true P ℓ Dh encPt encT decT idOf lam qep
-      (cont (some .rejected)) ({ sC with base := s₁ }, s_fig8', false) ec rfl _
-      (fun z hz => by simp [hz])
+    exact closeByStateCK_inr_fig8_win P ℓ Dh encPt encT decT idOf lam qep q δ
+      (.inl (.inl (.inr (Q, w)))) E s_R sC { sC with base := s₁ } s_fig8 s_fig8' false false
+      ec ec winBefore (some .rejected) hstepSim_none rfl
 
 end CryptoGames.LibsignalSM.Proofs.Refinement

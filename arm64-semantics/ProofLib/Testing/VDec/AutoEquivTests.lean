@@ -22,7 +22,7 @@ End-to-end regression suite exercising `VDec.Transfer.AutoEquiv` (`vdec_tv_pure`
 `sim_whileStepM_lockstep_fuel`, `sim_licm_hoist_whileStepM_ro`, `sim_licm_hoist_forRangeM_ro`,
 `sim_forRangeM_unroll_k_auto`, `sim_inline_callee_auto`, `sim_inline_callee_bind`, and
 `liftFnAtom_autoEquiv_*`) on real compiled/assembled AArch64 `CodeAtom`s, ending in
-`Carbon.AbiCallOk` with strict `[propext, Classical.choice, Quot.sound]` axiom pins:
+`AtomSep.AbiCallOk` with strict `[propext, Classical.choice, Quot.sound]` axiom pins:
 
 1. **Test 1 — Cross-Opt Acyclic Pure Transfer**:
    - Verbatim auto-generated equivalence certificate between Clang `-O1` (`widget_classify_o1Atom`)
@@ -56,7 +56,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.AutoEquiv
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
 open VDec.Transfer VDec.Testing.CrossOpt
 
 private abbrev autoEquivCalleeSymLocs : List (Loc × SymVal) :=
@@ -83,15 +83,15 @@ private theorem condHolds_cc_subPState (a b : BitVec 64) :
 private theorem readMemRegions_single_u64 (addr val : BitVec 64) (dq : Dfrac) :
     readMemRegions (sepRegionsToMem [(addr, dq, Arm64.leBytes64 val)]) addr .X64 =
       some (Arm64.leBytes64 val) := by
-  simp [sepRegionsToMem, readMemRegions, Carbon.Pure.leBytes64_length]
+  simp [sepRegionsToMem, readMemRegions, AtomSep.Pure.leBytes64_length]
 
 private theorem writeRWRegions_single_u64 (addr oldVal newVal : BitVec 64) :
     writeRWRegions [RWRegion.init addr (Arm64.leBytes64 oldVal)] addr (Arm64.leBytes64 newVal) =
       some [RWRegion.init addr (Arm64.leBytes64 newVal)] := by
   simp only [RWRegion.init, writeRWRegions, BitVec.sub_self, BitVec.toNat_zero, Nat.zero_add,
-    List.length_map, Carbon.Pure.leBytes64_length, Nat.le_refl, decide_true, ↓reduceIte,
+    List.length_map, AtomSep.Pure.leBytes64_length, Nat.le_refl, decide_true, ↓reduceIte,
     writeOptSlice, List.take_zero, List.nil_append,
-    List.drop_of_length_le (by simp [Carbon.Pure.leBytes64_length] :
+    List.drop_of_length_le (by simp [AtomSep.Pure.leBytes64_length] :
       (List.map some (Arm64.leBytes64 oldVal)).length ≤ 8), List.append_nil]
 
 /-! ## Test 1: Verbatim Cross-Opt Acyclic Pure Transfer (`widget_classify` & `widget_mix10`) -/
@@ -113,7 +113,7 @@ theorem widget_classify_auto_pure_equiv (x0 x1 x2 : BitVec 64) :
     widget_classify_o3PureBlk4, widget_classify_o3PureBlk5]
   vdec_tv_pure
 
-/-- Verbatim `Carbon.AbiCallOk` transfer onto Clang `-O3` `widget_classify_o3Atom` matching the
+/-- Verbatim `AtomSep.AbiCallOk` transfer onto Clang `-O3` `widget_classify_o3Atom` matching the
     certificate emitted by `arm64-decompile --prove-equiv`. -/
 theorem widget_classify_auto_abiCallOk
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -296,7 +296,7 @@ theorem widget_mix10_auto_pure_equiv (a b : BitVec 64) :
   dsimp only [widget_mix10_mulPure, widget_mix10_saPure]
   vdec_tv_pure
 
-/-- End-to-end `Carbon.AbiCallOk` transfer onto the shift-add binary `widget_mix10_saAtom`
+/-- End-to-end `AtomSep.AbiCallOk` transfer onto the shift-add binary `widget_mix10_saAtom`
     from the multiply reference `widget_mix10_mulPure` via `liftFnAtom_autoEquiv_pure_reg`. -/
 theorem widget_mix10_sa_auto_abiCallOk
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -618,7 +618,7 @@ private theorem widgetLicmSrc_ok (callees : CalleeEnv) (tailPost : List Val → 
         some (Arm64.leBytes64 c) := by
       simp only [readStateMem, readRWRegions, readMemRegions_single_u64]
     refine MProgOk.readMem hread ?_
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64]
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
     apply MProgOk.ret
     dsimp only [widgetLicmMixPure, rwRegionsOwn, regionsOwn]
     sep_frame
@@ -638,7 +638,7 @@ private theorem widgetLicmSrc_ok (callees : CalleeEnv) (tailPost : List Val → 
         some (Arm64.leBytes64 c) := by
       simp only [readStateMem, readRWRegions, readMemRegions_single_u64]
     refine MProgOk.readMem hread ?_
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64]
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
     exact ih (c + (acc ^^^ (acc <<< 1))) (n - 1#64) hsub
 
 /-- Separation-logic ABI specification for `widget_licm_mix(cfg, acc, n)`. -/
@@ -649,7 +649,7 @@ private theorem widgetLicmSrc_ok (callees : CalleeEnv) (tailPost : List Val → 
     ⌜rb'.x0 = widgetLicmMixPure c rb.x2.toNat rb.x1⌝ ∗
     ptsTo rb.x0 dq (Arm64.leBytes64 c)
 
-/-- End-to-end `Carbon.AbiCallOk` for the real `-O2` LICM-hoisted binary `widget_licm_mixAtom`
+/-- End-to-end `AtomSep.AbiCallOk` for the real `-O2` LICM-hoisted binary `widget_licm_mixAtom`
     transferred from the unhoisted source loop via `sim_licm_hoist_whileStepM_ro` +
     `liftFnAtom_autoEquiv_monadic`. -/
 theorem widget_licm_mix_auto_abiCallOk
@@ -1083,7 +1083,7 @@ private theorem widgetUnrollSrc_ok (callees : CalleeEnv) (tailPost : List Val �
   pre := fun _ => emp
   post := fun rb rb' => ⌜rb'.x0 = widgetUnrollMixPure rb.x1 rb.x2.toNat rb.x0⌝
 
-/-- End-to-end `Carbon.AbiCallOk` for the real `-O2` 4-way unrolled binary
+/-- End-to-end `AtomSep.AbiCallOk` for the real `-O2` 4-way unrolled binary
     `widget_unroll4_mixAtom` (20 AArch64 instructions) transferred from the 1-step `forRangeM`
     source loop via `sim_forRangeM_unroll_k_auto` + `liftFnAtom_autoEquiv_monadic`. -/
 theorem widget_unroll4_mix_auto_abiCallOk
@@ -1370,7 +1370,7 @@ private theorem widgetInlinePostSrc_ok (tailPost : List Val → SepProp)
     let out := widgetHelperPure rb.x1 rb.x2 + 7#64
     ⌜rb'.x0 = out⌝ ∗ ptsTo rb.x0 .full (Arm64.leBytes64 out)
 
-/-- End-to-end `Carbon.AbiCallOk` for the real `-O2` inlined binary `widget_inline_postAtom`
+/-- End-to-end `AtomSep.AbiCallOk` for the real `-O2` inlined binary `widget_inline_postAtom`
     (7 AArch64 instructions, 0 `BL` calls) transferred from `widgetInlinePostSrc_ok` via
     `sim_inline_callee_bind` + `vdec_tv_mprog` + `liftFnAtom_autoEquiv_monadic`. -/
 theorem widget_inline_post_auto_abiCallOk

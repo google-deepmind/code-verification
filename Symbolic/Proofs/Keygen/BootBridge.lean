@@ -85,6 +85,9 @@ open Symbolic.Proofs.Keygen.PqPartyInvN (
 )
 open Symbolic.Proofs.SpecLemmas.CliPureBytes (clampScalar_idem)
 
+open CryptoVerification.SignalSession (stride4Bytes64)
+open DY.Libsignal.Composed.Refinement.Keygen (stride4Bytes)
+
 /-! ## 1. Byte-Level Equivalences (`pqKeygenModel` ↔ `StatementKeygen` / `realOpaqueSem`) -/
 
 private theorem toByteVec_toList_of_len {n : Nat} {bs : HwBytes} (h : bs.length = n) :
@@ -100,8 +103,7 @@ private theorem slice_length {bs : HwBytes} {off len : Nat} (h : off + len ≤ b
 private theorem clampScalar_toList_eq_clamp (v : List.Vector (BitVec 8) 32) :
     (clampScalar v).toList = clamp v.toList := by
   rcases v with ⟨l, hl⟩
-  have hrhs : (clampScalar ⟨l, hl⟩).toList =
-      (l.set 0 (l[0] &&& 0xf8#8)).set 31 ((l[31] &&& 0x7f#8) ||| 0x40#8) := rfl
+  have hrhs : (clampScalar ⟨l, hl⟩).toList = (l.set 0 (l[0] &&& 0xf8#8)).set 31 ((l[31] &&& 0x7f#8) ||| 0x40#8) := rfl
   rw [List.Vector.toList_mk, hrhs]
   refine List.ext_getElem (by simp [clamp, hl]) fun i h1 _ => ?_
   simp only [clamp, hl, ↓reduceIte, List.getElem_mapIdx, List.getElem_set, clampByte]
@@ -111,19 +113,16 @@ private theorem clampScalar_toList_eq_clamp (v : List.Vector (BitVec 8) 32) :
     · subst h31; simp
     · split_ifs <;> first | rfl | omega
 
-private theorem clamp_length_32 {bs : HwBytes} (h : bs.length = 32) :
-    (clamp bs).length = 32 := by
+private theorem clamp_length_32 {bs : HwBytes} (h : bs.length = 32) : (clamp bs).length = 32 := by
   simp [clamp, h]
 
 private theorem clampScalar_toByteVec_eq {bs : HwBytes} (h : bs.length = 32) :
     clampScalar (toByteVec 32 bs) = toByteVec 32 (clamp bs) := by
   apply Subtype.ext
   change (clampScalar (toByteVec 32 bs)).toList = (toByteVec 32 (clamp bs)).toList
-  rw [clampScalar_toList_eq_clamp, toByteVec_toList_of_len h,
-    toByteVec_toList_of_len (clamp_length_32 h)]
+  rw [clampScalar_toList_eq_clamp, toByteVec_toList_of_len h, toByteVec_toList_of_len (clamp_length_32 h)]
 
-private theorem clamp_clamp_32 {bs : HwBytes} (h : bs.length = 32) :
-    clamp (clamp bs) = clamp bs := by
+private theorem clamp_clamp_32 {bs : HwBytes} (h : bs.length = 32) : clamp (clamp bs) = clamp bs := by
   have h1 := clampScalar_idem (toByteVec 32 bs)
   rw [clampScalar_toByteVec_eq h] at h1
   have h2 := congrArg List.Vector.toList h1
@@ -132,8 +131,7 @@ private theorem clamp_clamp_32 {bs : HwBytes} (h : bs.length = 32) :
 
 private theorem keyPairOf_pubKey_eq_pubBytes {interp : ExternInterpretation}
     (hmatch : RealPrimsMatchKg interp) {bs : HwBytes} (h : bs.length = 32) :
-    (keyPairOf realPEParams.C (toByteVec 32 (clamp bs))).publicKey.bytes.toList =
-      pubBytes interp (clamp bs) := by
+    (keyPairOf realPEParams.C (toByteVec 32 (clamp bs))).publicKey.bytes.toList = pubBytes interp (clamp bs) := by
   have hcl : clampScalar (toByteVec 32 (clamp bs)) = toByteVec 32 (clamp bs) := by
     rw [← clampScalar_toByteVec_eq h, clampScalar_idem]
   have hpk := hmatch.2.2.2.2.1 (toByteVec 32 (clamp bs))
@@ -155,8 +153,7 @@ private theorem pubBytes_clamp_length {interp : ExternInterpretation}
   rw [← keyPairOf_pubKey_eq_pubBytes hmatch h]
   exact (keyPairOf realPEParams.C (toByteVec 32 (clamp bs))).publicKey.bytes.2
 
-private theorem le32Val_eq_decodeLe32 {bs : HwBytes} (h : bs.length = 4) :
-    le32Val bs = decodeLe32 bs := by
+private theorem le32Val_eq_decodeLe32 {bs : HwBytes} (h : bs.length = 4) : le32Val bs = decodeLe32 bs := by
   rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | _⟩⟩⟩⟩ <;> simp at h
   unfold le32Val decodeLe32 bundleU32
   simp only [List.getD_cons_zero, List.getD_cons_succ, Option.getD_some]
@@ -181,15 +178,10 @@ private theorem le32Val_eq_decodeLe32 {bs : HwBytes} (h : bs.length = 4) :
           BitVec.getLsbD_of_ge b0 i (by omega), BitVec.getLsbD_of_ge b1 (i - 8) (by omega),
           BitVec.getLsbD_of_ge b2 (i - 16) (by omega)]
 
-private theorem stride4Bytes64_toList (bs : HwBytes) (off : Nat) :
-    (CryptoVerification.SignalSession.stride4Bytes64 bs off).toList =
-      DY.Libsignal.Composed.Refinement.Keygen.stride4Bytes bs off 64 := by
-  refine List.ext_getElem
-    (by simp [CryptoVerification.SignalSession.stride4Bytes64,
-      DY.Libsignal.Composed.Refinement.Keygen.stride4Bytes])
-    fun i h1 _ => ?_
-  simp only [CryptoVerification.SignalSession.stride4Bytes64,
-    DY.Libsignal.Composed.Refinement.Keygen.stride4Bytes,
+private theorem stride4Bytes64_toList (bs : HwBytes) (off : Nat) : (stride4Bytes64 bs off).toList =
+      stride4Bytes bs off 64 := by
+  refine List.ext_getElem (by simp [stride4Bytes64, stride4Bytes]) fun i h1 _ => ?_
+  simp only [stride4Bytes64, stride4Bytes,
     List.Vector.toList_ofFn, List.getElem_ofFn, List.getElem_map, List.getElem_range,
     List.getD_eq_getElem?_getD]
 
@@ -198,35 +190,28 @@ private theorem realXeddsaPrims_compress_len (P : VerifiedLibraries.Common.EdPoi
   simp [realXeddsaPrims, realXeddsaPrimsBase, VerifiedLibraries.Common.encodeEd,
     VerifiedLibraries.Common.natToLeBytes]
 
-private theorem realXeddsaPrims_scalarAdd_len (a b : List UInt8) :
-    (realXeddsaPrims.scalarAdd a b).length = 32 := by
-  simp [realXeddsaPrims, realXeddsaPrimsBase, CryptoGames.XEdDSA.realScalarAdd,
-    VerifiedLibraries.Common.natToLeBytes]
+private theorem realXeddsaPrims_scalarAdd_len (a b : List UInt8) : (realXeddsaPrims.scalarAdd a b).length = 32 := by
+  simp [realXeddsaPrims, realXeddsaPrimsBase, CryptoGames.XEdDSA.realScalarAdd, VerifiedLibraries.Common.natToLeBytes]
 
-private theorem realXeddsaSign_length (sk m rand : List UInt8) :
-    (realXeddsaSign sk m rand).length = 64 := by
+private theorem realXeddsaSign_length (sk m rand : List UInt8) : (realXeddsaSign sk m rand).length = 64 := by
   unfold realXeddsaSign
   dsimp only
   simp only [List.length_append, List.length_take, List.length_singleton,
     realXeddsaPrims_compress_len, realXeddsaPrims_scalarAdd_len]
   omega
 
-private theorem realXeddsaSignVec_toList_eq {sk m rand : HwBytes}
-    (hsk : sk.length = 32) (hrand : rand.length = 64) :
-    (realXeddsaSignVec (toByteVec 32 sk) m (toByteVec 64 rand)).toList =
-      realXeddsaSignSym sk rand m := by
+private theorem realXeddsaSignVec_toList_eq {sk m rand : HwBytes} (hsk : sk.length = 32) (hrand : rand.length = 64) :
+    (realXeddsaSignVec (toByteVec 32 sk) m (toByteVec 64 rand)).toList = realXeddsaSignSym sk rand m := by
   unfold realXeddsaSignVec u8Vec realXeddsaSignSym
   simp only [List.Vector.toList_mk, toByteVec_toList_of_len hsk, toByteVec_toList_of_len hrand]
   have hlen : ((realXeddsaSign (sk.map UInt8.ofBitVec) (m.map UInt8.ofBitVec)
       (rand.map UInt8.ofBitVec)).map UInt8.toBitVec).length = 64 := by
     rw [List.length_map, realXeddsaSign_length]
-  rw [List.take_append_of_le_length (Nat.le_of_eq hlen.symm),
-    List.take_of_length_le (Nat.le_of_eq hlen)]
+  rw [List.take_append_of_le_length (Nat.le_of_eq hlen.symm), List.take_of_length_le (Nat.le_of_eq hlen)]
 
 private theorem realXeddsaSignVec_eq_toByteVec {sk m rand : HwBytes}
     (hsk : sk.length = 32) (hrand : rand.length = 64) :
-    realXeddsaSignVec (toByteVec 32 sk) m (toByteVec 64 rand) =
-      toByteVec 64 (realXeddsaSignSym sk rand m) := by
+    realXeddsaSignVec (toByteVec 32 sk) m (toByteVec 64 rand) = toByteVec 64 (realXeddsaSignSym sk rand m) := by
   apply Subtype.ext
   have hlen : (realXeddsaSignSym sk rand m).length = 64 := by
     unfold realXeddsaSignSym
@@ -235,8 +220,7 @@ private theorem realXeddsaSignVec_eq_toByteVec {sk m rand : HwBytes}
     (toByteVec 64 (realXeddsaSignSym sk rand m)).toList
   rw [realXeddsaSignVec_toList_eq hsk hrand, toByteVec_toList_of_len hlen]
 
-private theorem kyber1024KeyPair_fst_length (seed : HwBytes) :
-    (kyber1024KeyPair seed).1.length = 1568 := by
+private theorem kyber1024KeyPair_fst_length (seed : HwBytes) : (kyber1024KeyPair seed).1.length = 1568 := by
   simp [kyber1024KeyPair]
 
 private theorem kyberKey_toByteVec_eq (seed : HwBytes) :
@@ -245,11 +229,9 @@ private theorem kyberKey_toByteVec_eq (seed : HwBytes) :
   unfold CryptoVerification.E2E.kyberKey DY.Libsignal.Composed.Refinement.kyberKey realKemPk
   rw [toByteVec_toList_of_len (kyber1024KeyPair_fst_length seed)]
 
-private theorem cliTextBytes_eq_signalTextBytes (s : String) :
-    DY.Libsignal.Composed.Refinement.Cli.textBytes s =
+private theorem cliTextBytes_eq_signalTextBytes (s : String) : DY.Libsignal.Composed.Refinement.Cli.textBytes s =
       CryptoVerification.SignalSession.textBytes s := by
-  unfold DY.Libsignal.Composed.Refinement.Cli.textBytes
-    CryptoVerification.SignalSession.textBytes
+  unfold DY.Libsignal.Composed.Refinement.Cli.textBytes CryptoVerification.SignalSession.textBytes
     CryptoVerification.LibsignalTripleRatchetRepr.utf8
   refine List.map_congr_left fun b _ => ?_
   apply BitVec.eq_of_toNat_eq; simp
@@ -257,8 +239,7 @@ private theorem cliTextBytes_eq_signalTextBytes (s : String) :
 /-! ## 2. Depth-Generic `FlatFsEntries` & `filesOf` Fold Algebra -/
 
 private def FlatFsEntries (files : List (String × HwBytes)) : Prop :=
-  (∀ f ∈ files, Arm64.normalizePath f.1 ≠ [] ∧
-    Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath) ∧
+  (∀ f ∈ files, Arm64.normalizePath f.1 ≠ [] ∧ Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath) ∧
   (∀ f ∈ files, ∀ g ∈ files,
     Arm64.normalizePath f.1 ∉ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath g.1)).dropLast)
 
@@ -275,24 +256,20 @@ private def filesFold (files : List (String × HwBytes)) (a : Arm64.FsState) : A
     (((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast).foldl
       (fun acc pref => acc.setEntry pref (some .dir)) fs).setFile p (some (.file bs))) a
 
-private def optFold (files : List (String × HwBytes)) (q : Arm64.FsPath)
-    (init : Option HwBytes) : Option HwBytes :=
+private def optFold (files : List (String × HwBytes)) (q : Arm64.FsPath) (init : Option HwBytes) : Option HwBytes :=
   files.foldl (fun acc f => if q == Arm64.normalizePath f.1 then some f.2 else acc) init
 
-private theorem fileOfEntry_empty (q : Arm64.FsPath) :
-    fileOfEntry (({} : Arm64.FsState).entries q) = none := by
+private theorem fileOfEntry_empty (q : Arm64.FsPath) : fileOfEntry (({} : Arm64.FsState).entries q) = none := by
   show fileOfEntry (if q.isEmpty then some .dir else none) = none
   split <;> rfl
 
 private theorem fileOfEntry_filesFold_dirOnly {files : List (String × HwBytes)} {q : Arm64.FsPath}
-    (hne_all : ∀ f ∈ files, q ≠ Arm64.normalizePath f.1)
-    (a : Arm64.FsState) (ha : fileOfEntry (a.entries q) = none) :
+    (hne_all : ∀ f ∈ files, q ≠ Arm64.normalizePath f.1) (a : Arm64.FsState) (ha : fileOfEntry (a.entries q) = none) :
     fileOfEntry ((filesFold files a).entries q) = none := by
   induction files generalizing a with
   | nil => exact ha
   | cons f fs ih =>
-    have hne : (q == Arm64.normalizePath f.1) = false :=
-      beq_false_of_ne (hne_all f List.mem_cons_self)
+    have hne : (q == Arm64.normalizePath f.1) = false := beq_false_of_ne (hne_all f List.mem_cons_self)
     apply ih (fun x hx => hne_all x (List.mem_cons_of_mem f hx))
     have hfold : fileOfEntry ((((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast).foldl
         (fun acc pref => acc.setEntry pref (some .dir)) a).entries q) = none := by
@@ -345,12 +322,10 @@ private theorem optFold_none_of_forall_ne {files : List (String × HwBytes)} {q 
   induction files with
   | nil => rfl
   | cons f fs ih =>
-    simp only [optFold, List.foldl_cons, beq_false_of_ne (hne f List.mem_cons_self),
-      Bool.false_eq_true, ↓reduceIte]
+    simp only [optFold, List.foldl_cons, beq_false_of_ne (hne f List.mem_cons_self), Bool.false_eq_true, ↓reduceIte]
     exact ih (fun x hx => hne x (List.mem_cons_of_mem f hx))
 
-private theorem optFold_or (files : List (String × HwBytes)) (q : Arm64.FsPath)
-    (init : Option HwBytes) :
+private theorem optFold_or (files : List (String × HwBytes)) (q : Arm64.FsPath) (init : Option HwBytes) :
     optFold files q init = (optFold files q none).or init := by
   induction files generalizing init with
   | nil => simp [optFold]
@@ -367,8 +342,7 @@ private theorem optFold_append (l₁ l₂ : List (String × HwBytes)) (q : Arm64
   rw [List.foldl_append]
   exact optFold_or l₂ q (optFold l₁ q none)
 
-private theorem filesOf_eq_optFold_flat {files : List (String × HwBytes)}
-    (hflat : FlatFsEntries files) (p : String) :
+private theorem filesOf_eq_optFold_flat {files : List (String × HwBytes)} (hflat : FlatFsEntries files) (p : String) :
     filesOf files p = optFold files (Arm64.normalizePath p) none := by
   unfold filesOf fsView
   by_cases hstd : Arm64.normalizePath p ∈ stdioPaths.map Arm64.normalizePath
@@ -388,10 +362,8 @@ private theorem filesOf_eq_optFold_flat {files : List (String × HwBytes)}
       · rcases hdir with ⟨g, hg, hmem⟩
         have hne : ∀ f ∈ files, Arm64.normalizePath p ≠ Arm64.normalizePath f.1 :=
           fun f hf he => hflat.2 f hf g hg (he ▸ hmem)
-        rw [fileOfEntry_filesFold_dirOnly hne _ (fileOfEntry_empty _),
-          optFold_none_of_forall_ne hne]
-      · have hndir : ∀ g ∈ files,
-            Arm64.normalizePath p ∉
+        rw [fileOfEntry_filesFold_dirOnly hne _ (fileOfEntry_empty _), optFold_none_of_forall_ne hne]
+      · have hndir : ∀ g ∈ files, Arm64.normalizePath p ∉
               (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath g.1)).dropLast :=
           fun g hg hm => hdir ⟨g, hg, hm⟩
         rw [fileOfEntry_filesFold_nonDir hndir, fileOfEntry_empty]
@@ -401,11 +373,9 @@ private theorem filesOf_append_flat {l₁ l₂ : List (String × HwBytes)}
     filesOf (l₁ ++ l₂) p = (filesOf l₂ p).or (filesOf l₁ p) := by
   have h1 : FlatFsEntries l₁ := hflat.sublist fun f hf => List.mem_append_left l₂ hf
   have h2 : FlatFsEntries l₂ := hflat.sublist fun f hf => List.mem_append_right l₁ hf
-  rw [filesOf_eq_optFold_flat hflat, filesOf_eq_optFold_flat h1, filesOf_eq_optFold_flat h2,
-    optFold_append]
+  rw [filesOf_eq_optFold_flat hflat, filesOf_eq_optFold_flat h1, filesOf_eq_optFold_flat h2, optFold_append]
 
-private theorem filesOf_none_of_forall_ne {files : List (String × HwBytes)}
-    (hflat : FlatFsEntries files) {p : String}
+private theorem filesOf_none_of_forall_ne {files : List (String × HwBytes)} (hflat : FlatFsEntries files) {p : String}
     (hne : ∀ f ∈ files, Arm64.normalizePath p ≠ Arm64.normalizePath f.1) :
     filesOf files p = none := by
   rw [filesOf_eq_optFold_flat hflat, optFold_none_of_forall_ne hne]
@@ -425,8 +395,7 @@ private theorem splitSlash_go_cons_ne {c : Char} (cur cs : List Char) (hc : c �
     subst h1 h2
     rfl
 
-private theorem splitSlash_go_slash (cur cs : List Char) :
-    Arm64.splitSlash.go cur ('/' :: cs) =
+private theorem splitSlash_go_slash (cur cs : List Char) : Arm64.splitSlash.go cur ('/' :: cs) =
       String.ofList cur.reverse :: Arm64.splitSlash.go [] cs := by
   conv_lhs => unfold Arm64.splitSlash.go
   rfl
@@ -449,8 +418,7 @@ private theorem splitSlash_go_no_slash (cur cs : List Char) (h : ∀ c ∈ cs, c
       ih (c :: cur) (fun x hx => h x (List.mem_cons_of_mem c hx))]
     simp [List.reverse_cons, List.append_assoc]
 
-private theorem normalizePath_public_sub_nat (sub : String)
-    (hsub_sl : ∀ c ∈ sub.toList, c ≠ '/')
+private theorem normalizePath_public_sub_nat (sub : String) (hsub_sl : ∀ c ∈ sub.toList, c ≠ '/')
     (hsub_keep : (!sub.isEmpty && sub != ".") = true) (a : Nat) :
     Arm64.normalizePath ("public/" ++ sub ++ "/" ++ toString a) = ["public", sub, toString a] := by
   obtain ⟨hsl, _, hemp, hndot⟩ := toString_nat_seg a
@@ -466,8 +434,7 @@ private theorem normalizePath_public_sub_nat (sub : String)
     rw [splitSlash_go_prefix [] "public".toList _ (by decide), splitSlash_go_slash,
       splitSlash_go_prefix [] sub.toList _ hsub_sl, splitSlash_go_slash,
       splitSlash_go_no_slash [] (toString a).toList hslash]
-    simp only [List.append_nil, List.reverse_nil, List.nil_append, List.reverse_reverse,
-      String.ofList_toList]
+    simp only [List.append_nil, List.reverse_nil, List.nil_append, List.reverse_reverse, String.ofList_toList]
   unfold Arm64.normalizePath
   rw [hgo]
   have hpub_keep : (!"public".isEmpty && "public" != ".") = true := by decide
@@ -529,14 +496,12 @@ private theorem toString_one : toString (1 : Nat) = "1" := by
   have hd1 : Nat.digitChar 1 = '1' := Nat.digitChar_eq_one.mpr rfl
   simp [h1, hd1]
 
-private theorem normalizePath_pub_spk1 :
-    Arm64.normalizePath (publicSignedPreKeyFile 1#32) =
+private theorem normalizePath_pub_spk1 : Arm64.normalizePath (publicSignedPreKeyFile 1#32) =
       ["public", "signed-pre-keys", "1"] := by
   change Arm64.normalizePath ("public/" ++ "signed-pre-keys" ++ "/" ++ toString (1 : Nat)) = _
   rw [normalizePath_public_sub_nat "signed-pre-keys" (by decide) (by decide) 1, toString_one]
 
-private theorem normalizePath_pub_klr1 :
-    Arm64.normalizePath (publicLastResortKyberPreKeyFile 1#32) =
+private theorem normalizePath_pub_klr1 : Arm64.normalizePath (publicLastResortKyberPreKeyFile 1#32) =
       ["public", "last-resort-kyber-pre-keys", "1"] := by
   change Arm64.normalizePath ("public/" ++ "last-resort-kyber-pre-keys" ++ "/" ++ toString (1 : Nat)) = _
   rw [normalizePath_public_sub_nat "last-resort-kyber-pre-keys" (by decide) (by decide) 1, toString_one]
@@ -551,13 +516,11 @@ private theorem normalizePath_pub_kot_str (a : Nat) :
       ["public", "one-time-kyber-pre-keys", toString a] :=
   normalizePath_public_sub_nat "one-time-kyber-pre-keys" (by decide) (by decide) a
 
-private theorem normalizePath_pub_opk (id : BitVec 32) :
-    Arm64.normalizePath (publicOneTimePreKeyFile id) =
+private theorem normalizePath_pub_opk (id : BitVec 32) : Arm64.normalizePath (publicOneTimePreKeyFile id) =
       ["public", "one-time-pre-keys", toString id.toNat] :=
   normalizePath_pub_opk_str id.toNat
 
-private theorem normalizePath_pub_kot (id : BitVec 32) :
-    Arm64.normalizePath (publicOneTimeKyberPreKeyFile id) =
+private theorem normalizePath_pub_kot (id : BitVec 32) : Arm64.normalizePath (publicOneTimeKyberPreKeyFile id) =
       ["public", "one-time-kyber-pre-keys", toString id.toNat] :=
   normalizePath_pub_kot_str id.toNat
 
@@ -573,22 +536,19 @@ private theorem normalizePath_opk (id : BitVec 32) :
     normalizePath_dir_nat_suf (d := "one-time-pre-keys") (suf := "") id.toNat
       (by decide) (by decide) (by decide) (by decide)
 
-private theorem normalizePath_kot (id : BitVec 32) :
-    Arm64.normalizePath (oneTimeKyberPreKeyFile id) =
+private theorem normalizePath_kot (id : BitVec 32) : Arm64.normalizePath (oneTimeKyberPreKeyFile id) =
       ["one-time-kyber-pre-keys", toString id.toNat] := by
   simpa [oneTimeKyberPreKeyFile] using
     normalizePath_dir_nat_suf (d := "one-time-kyber-pre-keys") (suf := "") id.toNat
       (by decide) (by decide) (by decide) (by decide)
 
-private theorem normalizePath_klr (id : BitVec 32) :
-    Arm64.normalizePath (lastResortKyberPreKeyFile id) =
+private theorem normalizePath_klr (id : BitVec 32) : Arm64.normalizePath (lastResortKyberPreKeyFile id) =
       ["last-resort-kyber-pre-keys", toString id.toNat] := by
   simpa [lastResortKyberPreKeyFile] using
     normalizePath_dir_nat_suf (d := "last-resort-kyber-pre-keys") (suf := "") id.toNat
       (by decide) (by decide) (by decide) (by decide)
 
-private theorem normalizePath_baseKeys (id : BitVec 32) :
-    Arm64.normalizePath (baseKeysFile id) =
+private theorem normalizePath_baseKeys (id : BitVec 32) : Arm64.normalizePath (baseKeysFile id) =
       ["last-resort-kyber-pre-keys", toString id.toNat ++ ".base-keys"] := by
   simpa [baseKeysFile] using
     normalizePath_dir_nat_suf (d := "last-resort-kyber-pre-keys") (suf := ".base-keys") id.toNat
@@ -647,8 +607,7 @@ private theorem flatFsEntries_of_keygenShape {files : List (String × HwBytes)}
 private theorem keygenModel_priv_shape {P : Party} {addr : Address} {n : Nat}
     {t : List.Vector (BitVec 8) (keygenTapeLen n)} :
     let st := (pqKeygenModel realPEParams realXeddsaSignVec P n t).1
-    ∀ f ∈ encodeDirForNoEmptyBaseKeys realPEParams addr st,
-      IsKeygenPathShape (Arm64.normalizePath f.1) ∧
+    ∀ f ∈ encodeDirForNoEmptyBaseKeys realPEParams addr st, IsKeygenPathShape (Arm64.normalizePath f.1) ∧
       isPublicPath f.1 = false ∧
       samePath f.1 coinsFile = false ∧
       (Arm64.normalizePath f.1).head? ≠ some bundleDir ∧
@@ -661,21 +620,15 @@ private theorem keygenModel_priv_shape {P : Party} {addr : Address} {n : Nat}
   simp only [List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil,
     or_false, List.mem_map, List.mem_flatten, or_assoc] at hf
   rcases hf with rfl | rfl | rfl | h | h | h | h
-  · simp [normalizePath_address, IsKeygenPathShape, isPublicPath, samePath, normalizePath_coins,
-      bundleDir]
-  · simp [normalizePath_idkp, IsKeygenPathShape, isPublicPath, samePath, normalizePath_coins,
-      bundleDir]
-  · simp [normalizePath_regid, IsKeygenPathShape, isPublicPath, samePath, normalizePath_coins,
-      bundleDir]
+  · simp [normalizePath_address, IsKeygenPathShape, isPublicPath, samePath, normalizePath_coins, bundleDir]
+  · simp [normalizePath_idkp, IsKeygenPathShape, isPublicPath, samePath, normalizePath_coins, bundleDir]
+  · simp [normalizePath_regid, IsKeygenPathShape, isPublicPath, samePath, normalizePath_coins, bundleDir]
   · rcases h with ⟨⟨i, _⟩, _, rfl⟩
-    simp [normalizePath_spk, IsKeygenPathShape, isPublicPath, samePath, normalizePath_coins,
-      bundleDir]
+    simp [normalizePath_spk, IsKeygenPathShape, isPublicPath, samePath, normalizePath_coins, bundleDir]
   · rcases h with ⟨⟨i, _⟩, _, rfl⟩
-    simp [normalizePath_opk, IsKeygenPathShape, isPublicPath, samePath, normalizePath_coins,
-      bundleDir]
+    simp [normalizePath_opk, IsKeygenPathShape, isPublicPath, samePath, normalizePath_coins, bundleDir]
   · rcases h with ⟨⟨i, _⟩, _, rfl⟩
-    simp [normalizePath_kot, IsKeygenPathShape, isPublicPath, samePath, normalizePath_coins,
-      bundleDir]
+    simp [normalizePath_kot, IsKeygenPathShape, isPublicPath, samePath, normalizePath_coins, bundleDir]
   · rcases h with ⟨l, ⟨⟨i, k, seen⟩, hmem, rfl⟩, hl⟩
     have hseen : seen = [] := by
       change (i, k, seen) ∈ [(1#32, _, [])] at hmem
@@ -684,21 +637,17 @@ private theorem keygenModel_priv_shape {P : Party} {addr : Address} {n : Nat}
     subst hseen
     simp only [List.isEmpty_nil, ↓reduceIte, List.mem_singleton] at hl
     subst hl
-    simp [normalizePath_klr, IsKeygenPathShape, isPublicPath, samePath, normalizePath_coins,
-      bundleDir]
+    simp [normalizePath_klr, IsKeygenPathShape, isPublicPath, samePath, normalizePath_coins, bundleDir]
 
-private theorem keygenModel_pub_shape {P : Party} {n : Nat}
-    {t : List.Vector (BitVec 8) (keygenTapeLen n)} :
+private theorem keygenModel_pub_shape {P : Party} {n : Nat} {t : List.Vector (BitVec 8) (keygenTapeLen n)} :
     let pub := (pqKeygenModel realPEParams realXeddsaSignVec P n t).2
-    ∀ f ∈ encodePublicDir pub,
-      IsKeygenPathShape (Arm64.normalizePath f.1) ∧ isPublicPath f.1 = true := by
+    ∀ f ∈ encodePublicDir pub, IsKeygenPathShape (Arm64.normalizePath f.1) ∧ isPublicPath f.1 = true := by
   intro pub f hf
   have hspk1 : pub.signedPreKey.1 = 1#32 := rfl
   have hklr1 : pub.lastResort.1 = 1#32 := rfl
   unfold encodePublicDir at hf
   rw [hspk1, hklr1] at hf
-  simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_map,
-    or_assoc] at hf
+  simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_map, or_assoc] at hf
   rcases hf with rfl | rfl | rfl | rfl | ⟨⟨i, _⟩, _, rfl⟩ | ⟨⟨i, _, _⟩, _, rfl⟩
   · simp [normalizePath_pub_id, IsKeygenPathShape, isPublicPath]
   · simp [normalizePath_pub_reg, IsKeygenPathShape, isPublicPath]
@@ -709,8 +658,7 @@ private theorem keygenModel_pub_shape {P : Party} {n : Nat}
 
 private theorem keygenOut_flat {P : Party} {addr : Address} {n : Nat}
     {t : List.Vector (BitVec 8) (keygenTapeLen n)} (coins : HwBytes) :
-    FlatFsEntries (encodeKeygenOutFor realPEParams addr
-      (pqKeygenModel realPEParams realXeddsaSignVec P n t).1
+    FlatFsEntries (encodeKeygenOutFor realPEParams addr (pqKeygenModel realPEParams realXeddsaSignVec P n t).1
       (pqKeygenModel realPEParams realXeddsaSignVec P n t).2 coins) := by
   apply flatFsEntries_of_keygenShape
   intro f hf
@@ -722,21 +670,17 @@ private theorem keygenOut_flat {P : Party} {addr : Address} {n : Nat}
   · exact (keygenModel_pub_shape (P := P) (n := n) (t := t) f hpub).1
 
 private theorem keygenOut_public_eq {P : Party} {addr : Address} {n : Nat}
-    {t : List.Vector (BitVec 8) (keygenTapeLen n)} (coins : HwBytes) {p : String}
-    (hp : isPublicPath p = true) :
-    filesOf (encodeKeygenOutFor realPEParams addr
-      (pqKeygenModel realPEParams realXeddsaSignVec P n t).1
+    {t : List.Vector (BitVec 8) (keygenTapeLen n)} (coins : HwBytes) {p : String} (hp : isPublicPath p = true) :
+    filesOf (encodeKeygenOutFor realPEParams addr (pqKeygenModel realPEParams realXeddsaSignVec P n t).1
       (pqKeygenModel realPEParams realXeddsaSignVec P n t).2 coins) p =
       filesOf (encodePublicDir (pqKeygenModel realPEParams realXeddsaSignVec P n t).2) p := by
   have hflat := keygenOut_flat (P := P) (addr := addr) (n := n) (t := t) coins
   unfold encodeKeygenOutFor at hflat ⊢
   rw [filesOf_append_flat hflat]
-  have hpre : FlatFsEntries ([(coinsFile, coins)] ++
-      encodeDirForNoEmptyBaseKeys realPEParams addr
+  have hpre : FlatFsEntries ([(coinsFile, coins)] ++ encodeDirForNoEmptyBaseKeys realPEParams addr
         (pqKeygenModel realPEParams realXeddsaSignVec P n t).1) :=
     hflat.sublist fun f hf => List.mem_append_left _ hf
-  have hnone : filesOf ([(coinsFile, coins)] ++
-      encodeDirForNoEmptyBaseKeys realPEParams addr
+  have hnone : filesOf ([(coinsFile, coins)] ++ encodeDirForNoEmptyBaseKeys realPEParams addr
         (pqKeygenModel realPEParams realXeddsaSignVec P n t).1) p = none := by
     apply filesOf_none_of_forall_ne hpre
     intro f hf heq
@@ -754,10 +698,8 @@ private theorem keygenOut_public_eq {P : Party} {addr : Address} {n : Nat}
 /-! ## 4. Public Directory Lookup Lemmas (`PartyPublicMatches`) -/
 
 private theorem optFold_unique_hit {files : List (String × HwBytes)} {q : Arm64.FsPath}
-    {l₁ l₂ : List (String × HwBytes)} {k : String} {v : HwBytes}
-    (hsplit : files = l₁ ++ (k, v) :: l₂)
-    (hq : q = Arm64.normalizePath k)
-    (hdisj : ∀ f ∈ l₂, q ≠ Arm64.normalizePath f.1) :
+    {l₁ l₂ : List (String × HwBytes)} {k : String} {v : HwBytes} (hsplit : files = l₁ ++ (k, v) :: l₂)
+    (hq : q = Arm64.normalizePath k) (hdisj : ∀ f ∈ l₂, q ≠ Arm64.normalizePath f.1) :
     optFold files q none = some v := by
   rw [hsplit, optFold_append]
   have htail : optFold ((k, v) :: l₂) q none = some v := by
@@ -783,13 +725,9 @@ private theorem list_range_split {n k : Nat} (hk : k < n) :
         simp only [hm, List.getElem_cons_succ, List.getElem_map, List.getElem_range]
         omega
 
-private theorem partyPublicMatches_of_keygenModel
-    (interp : ExternInterpretation)
-    (hmatch : RealPrimsMatchKg interp)
-    (P : Party) (addr : Address) (n : Nat) (hn : n ≤ 100)
-    (coins : HwBytes) (hlen : coins.length = keygenTapeLen n) :
-    PartyPublicMatches interp (realOpaqueSem interp) coins n
-      (filesOf (encodeKeygenOutFor realPEParams addr
+private theorem partyPublicMatches_of_keygenModel (interp : ExternInterpretation) (hmatch : RealPrimsMatchKg interp)
+    (P : Party) (addr : Address) (n : Nat) (hn : n ≤ 100) (coins : HwBytes) (hlen : coins.length = keygenTapeLen n) :
+    PartyPublicMatches interp (realOpaqueSem interp) coins n (filesOf (encodeKeygenOutFor realPEParams addr
         (pqKeygenModel realPEParams realXeddsaSignVec P n ⟨coins, hlen⟩).1
         (pqKeygenModel realPEParams realXeddsaSignVec P n ⟨coins, hlen⟩).2 coins)) := by
   set res := pqKeygenModel realPEParams realXeddsaSignVec P n ⟨coins, hlen⟩
@@ -804,8 +742,7 @@ private theorem partyPublicMatches_of_keygenModel
   have hflat_pub : FlatFsEntries (encodePublicDir pub) :=
     flatFsEntries_of_keygenShape fun f hf =>
       (keygenModel_pub_shape (P := P) (n := n) (t := ⟨coins, hlen⟩) f hf).1
-  have hpub_eq : ∀ p, isPublicPath p = true →
-      filesOf (encodeKeygenOutFor realPEParams addr st pub coins) p =
+  have hpub_eq : ∀ p, isPublicPath p = true → filesOf (encodeKeygenOutFor realPEParams addr st pub coins) p =
       optFold (encodePublicDir pub) (Arm64.normalizePath p) none := fun p hp => by
     rw [keygenOut_public_eq (P := P) (addr := addr) (n := n) (t := ⟨coins, hlen⟩) coins hp,
       filesOf_eq_optFold_flat hflat_pub]
@@ -817,30 +754,25 @@ private theorem partyPublicMatches_of_keygenModel
       (clampScalar (toByteVec 32 ((coins.drop 0).take 32)))).publicKey.bytes =
       ecKey (pubBytes interp (keygenIkSec coins)) := by
     rw [hik]; exact djbKey_keyPairOf_eq_ecKey hmatch hlen_ik
-  have hreg : le32Val ((coins.drop 32).take 4) = keygenRegId coins :=
-    le32Val_eq_decodeLe32 hlen_reg
+  have hreg : le32Val ((coins.drop 32).take 4) = keygenRegId coins := le32Val_eq_decodeLe32 hlen_reg
   have hspkPub : djbKey (keyPairOf realPEParams.C
       (clampScalar (toByteVec 32 ((coins.drop 36).take 32)))).publicKey.bytes =
       ecKey (pubBytes interp (keygenSpkSec coins)) := by
     rw [hspk]; exact djbKey_keyPairOf_eq_ecKey hmatch hlen_spk
-  have hspkSig : (realXeddsaSignVec
-      (clampScalar (toByteVec 32 ((coins.drop 0).take 32)))
-      (djbKey (keyPairOf realPEParams.C
-        (clampScalar (toByteVec 32 ((coins.drop 36).take 32)))).publicKey.bytes)
+  have hspkSig : (realXeddsaSignVec (clampScalar (toByteVec 32 ((coins.drop 0).take 32)))
+      (djbKey (keyPairOf realPEParams.C (clampScalar (toByteVec 32 ((coins.drop 36).take 32)))).publicKey.bytes)
       (toByteVec 64 ((coins.drop 68).take 64))).toList =
       realXeddsaSignSym (keygenIkSec coins) (keygenSpkNonce coins)
         (ecKey (pubBytes interp (keygenSpkSec coins))) := by
     rw [hik, hspkPub]
     exact realXeddsaSignVec_toList_eq (clamp_length_32 hlen_ik) hlen_spkN
   have hlrPub : CryptoVerification.E2E.kyberKey (toByteVec 1568
-      (kyber1024KeyPair (CryptoVerification.SignalSession.stride4Bytes64 coins 132).toList).1) =
+      (kyber1024KeyPair (stride4Bytes64 coins 132).toList).1) =
       DY.Libsignal.Composed.Refinement.kyberKey (realKemPk (keygenLrKyberSeed coins)) := by
     rw [stride4Bytes64_toList]
     exact kyberKey_toByteVec_eq (keygenLrKyberSeed coins)
-  have hlrSig : (realXeddsaSignVec
-      (clampScalar (toByteVec 32 ((coins.drop 0).take 32)))
-      (CryptoVerification.E2E.kyberKey (toByteVec 1568
-        (kyber1024KeyPair (CryptoVerification.SignalSession.stride4Bytes64 coins 132).toList).1))
+  have hlrSig : (realXeddsaSignVec (clampScalar (toByteVec 32 ((coins.drop 0).take 32)))
+      (CryptoVerification.E2E.kyberKey (toByteVec 1568 (kyber1024KeyPair (stride4Bytes64 coins 132).toList).1))
       (toByteVec 64 ((coins.drop 388).take 64))).toList =
       realXeddsaSignSym (keygenIkSec coins) (keygenLrKyberNonce coins)
         (DY.Libsignal.Composed.Refinement.kyberKey (realKemPk (keygenLrKyberSeed coins))) := by
@@ -884,8 +816,7 @@ private theorem partyPublicMatches_of_keygenModel
     have hk_eq : Arm64.normalizePath "public/signed-pre-keys/1" =
         Arm64.normalizePath (publicSignedPreKeyFile 1#32) := by
       rw [normalizePath_pub_spk1]; decide
-    rw [optFold_unique_hit
-      (l₁ := [(publicIdentityKeyFile, pub.identityKey),
+    rw [optFold_unique_hit (l₁ := [(publicIdentityKeyFile, pub.identityKey),
         (publicRegistrationIdFile, le32 pub.regId)])
       (k := publicSignedPreKeyFile pub.signedPreKey.1)
       (hsplit := by unfold encodePublicDir; rfl) (hq := by rw [hspk1]; exact hk_eq)]
@@ -896,15 +827,13 @@ private theorem partyPublicMatches_of_keygenModel
         List.mem_map, or_assoc] at hf
       rw [hklr1] at hf
       rcases hf with rfl | ⟨⟨i, _⟩, _, rfl⟩ | ⟨⟨i, _, _⟩, _, rfl⟩ <;>
-        simp [hk_eq, normalizePath_pub_spk1, normalizePath_pub_klr1,
-          normalizePath_pub_opk, normalizePath_pub_kot]
+        simp [hk_eq, normalizePath_pub_spk1, normalizePath_pub_klr1, normalizePath_pub_opk, normalizePath_pub_kot]
   · -- `public/last-resort-kyber-pre-keys/1`
     rw [hpub_eq "public/last-resort-kyber-pre-keys/1" (by decide)]
     have hk_eq : Arm64.normalizePath "public/last-resort-kyber-pre-keys/1" =
         Arm64.normalizePath (publicLastResortKyberPreKeyFile 1#32) := by
       rw [normalizePath_pub_klr1]; decide
-    rw [optFold_unique_hit
-      (l₁ := [(publicIdentityKeyFile, pub.identityKey),
+    rw [optFold_unique_hit (l₁ := [(publicIdentityKeyFile, pub.identityKey),
         (publicRegistrationIdFile, le32 pub.regId),
         (publicSignedPreKeyFile pub.signedPreKey.1,
           le32 pub.signedPreKey.1 ++ pub.signedPreKey.2.1 ++ pub.signedPreKey.2.2)])
@@ -928,16 +857,13 @@ private theorem partyPublicMatches_of_keygenModel
         (clampScalar (toByteVec 32 ((coins.drop (452 + 352 * k)).take 32)))).publicKey.bytes =
         ecKey (pubBytes interp (keygenOpkSec coins k)) := by
       rw [hopk]; exact djbKey_keyPairOf_eq_ecKey hmatch hlen_opk
-    have hotPub : CryptoVerification.E2E.kyberKey (toByteVec 1568
-        (kyber1024KeyPair (CryptoVerification.SignalSession.stride4Bytes64 coins
+    have hotPub : CryptoVerification.E2E.kyberKey (toByteVec 1568 (kyber1024KeyPair (stride4Bytes64 coins
           (452 + 352 * k + 32)).toList).1) =
         DY.Libsignal.Composed.Refinement.kyberKey (realKemPk (keygenOtKyberSeed coins k)) := by
       rw [stride4Bytes64_toList]
       exact kyberKey_toByteVec_eq (keygenOtKyberSeed coins k)
-    have hotSig : (realXeddsaSignVec
-        (clampScalar (toByteVec 32 ((coins.drop 0).take 32)))
-        (CryptoVerification.E2E.kyberKey (toByteVec 1568
-          (kyber1024KeyPair (CryptoVerification.SignalSession.stride4Bytes64 coins
+    have hotSig : (realXeddsaSignVec (clampScalar (toByteVec 32 ((coins.drop 0).take 32)))
+        (CryptoVerification.E2E.kyberKey (toByteVec 1568 (kyber1024KeyPair (stride4Bytes64 coins
             (452 + 352 * k + 32)).toList).1))
         (toByteVec 64 ((coins.drop (452 + 352 * k + 288)).take 64))).toList =
         realXeddsaSignSym (keygenIkSec coins) (keygenOtKyberNonce coins k)
@@ -949,28 +875,21 @@ private theorem partyPublicMatches_of_keygenModel
     have hto2 : (BitVec.ofNat 32 (k + 2)).toNat = k + 2 := by
       rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
     let hdrPub : List (String × HwBytes) :=
-      [(publicIdentityKeyFile, pub.identityKey),
-       (publicRegistrationIdFile, le32 pub.regId),
+      [(publicIdentityKeyFile, pub.identityKey), (publicRegistrationIdFile, le32 pub.regId),
        (publicSignedPreKeyFile 1#32, le32 1#32 ++ pub.signedPreKey.2.1 ++ pub.signedPreKey.2.2),
-       (publicLastResortKyberPreKeyFile 1#32,
-         le32 1#32 ++ pub.lastResort.2.1 ++ pub.lastResort.2.2)]
+       (publicLastResortKyberPreKeyFile 1#32, le32 1#32 ++ pub.lastResort.2.1 ++ pub.lastResort.2.2)]
     let fOpk (j : Nat) : String × HwBytes :=
-      (publicOneTimePreKeyFile (BitVec.ofNat 32 (j + 1)),
-        le32 (BitVec.ofNat 32 (j + 1)) ++
+      (publicOneTimePreKeyFile (BitVec.ofNat 32 (j + 1)), le32 (BitVec.ofNat 32 (j + 1)) ++
           djbKey (keyPairOf realPEParams.C (clampScalar (toByteVec 32
             ((coins.drop (452 + 352 * j)).take 32)))).publicKey.bytes)
     let fKot (j : Nat) : String × HwBytes :=
       let off := 452 + 352 * j
       let kotId := BitVec.ofNat 32 (j + 2)
-      let kotPub := toByteVec 1568
-        (kyber1024KeyPair (CryptoVerification.SignalSession.stride4Bytes64 coins
-          (off + 32)).toList).1
-      let kotSig := realXeddsaSignVec
-        (clampScalar (toByteVec 32 ((coins.drop 0).take 32)))
+      let kotPub := toByteVec 1568 (kyber1024KeyPair (stride4Bytes64 coins (off + 32)).toList).1
+      let kotSig := realXeddsaSignVec (clampScalar (toByteVec 32 ((coins.drop 0).take 32)))
         (CryptoVerification.E2E.kyberKey kotPub)
         (toByteVec 64 ((coins.drop (off + 288)).take 64))
-      (publicOneTimeKyberPreKeyFile kotId,
-        le32 kotId ++ CryptoVerification.E2E.kyberKey kotPub ++ kotSig.toList)
+      (publicOneTimeKyberPreKeyFile kotId, le32 kotId ++ CryptoVerification.E2E.kyberKey kotPub ++ kotSig.toList)
     have hmap_opk : pub.oneTime.map (fun (id, pk) => (publicOneTimePreKeyFile id, le32 id ++ pk)) =
         (List.range n).map fOpk := by
       simp only [pub, res, pqKeygenModel, List.map_map]; rfl
@@ -983,8 +902,7 @@ private theorem partyPublicMatches_of_keygenModel
       have hp : isPublicPath ("public/one-time-pre-keys/" ++ toString (k + 1)) = true := by
         unfold isPublicPath; rw [normalizePath_pub_opk_str]; rfl
       rw [hpub_eq _ hp]
-      have hsplit : encodePublicDir pub =
-          (hdrPub ++ (List.range k).map fOpk) ++
+      have hsplit : encodePublicDir pub = (hdrPub ++ (List.range k).map fOpk) ++
           fOpk k :: (((List.range (n - 1 - k)).map (· + (k + 1))).map fOpk ++
             pub.kyberOneTime.map fun (id, pk, sig) =>
               (publicOneTimeKyberPreKeyFile id, le32 id ++ pk ++ sig)) := by
@@ -1043,23 +961,13 @@ private theorem isPublicPath_eq_true_iff {q : String} (h : isPublicPath q = true
     · exact ⟨tl, by rw [hp]⟩
     · simp [hp] at h
 
-private theorem partyInvN_of_keygen_boot
-    (interp : ExternInterpretation)
-    (hmatch : RealPrimsMatchKg interp)
-    (ks : KeygenSetup)
-    (p : Participant)
-    (myTag : Party) (myAddr peerAddr : Address)
-    (n : Nat) (hn : n ≤ 100)
-    (coins peerCoins : HwBytes)
-    (hlen : coins.length = keygenTapeLen n)
-    (hpeer_len : 32 ≤ peerCoins.length)
-    (hpeer_valid : ValidCliAddress peerAddr)
-    (hTag : partyTagOf ks p = myTag)
-    (hCoins : coinsOfParty ks p = (coins, n))
-    (hPeerIk : peerIkSecOf ks p = keygenIkSec peerCoins)
+private theorem partyInvN_of_keygen_boot (interp : ExternInterpretation) (hmatch : RealPrimsMatchKg interp)
+    (ks : KeygenSetup) (p : Participant) (myTag : Party) (myAddr peerAddr : Address) (n : Nat) (hn : n ≤ 100)
+    (coins peerCoins : HwBytes) (hlen : coins.length = keygenTapeLen n) (hpeer_len : 32 ≤ peerCoins.length)
+    (hpeer_valid : ValidCliAddress peerAddr) (hTag : partyTagOf ks p = myTag)
+    (hCoins : coinsOfParty ks p = (coins, n)) (hPeerIk : peerIkSecOf ks p = keygenIkSec peerCoins)
     (hMyAddr : addrOfPair ks.alice ks.aliceAddr ks.bobAddr p = myAddr)
-    (hPeerAddr : peerOfPair ks.alice ks.aliceAddr ks.bobAddr p = peerAddr)
-    (myRawDir peerRawDir : DirectorySnapshot)
+    (hPeerAddr : peerOfPair ks.alice ks.aliceAddr ks.bobAddr p = peerAddr) (myRawDir peerRawDir : DirectorySnapshot)
     (hmy_eq : myRawDir = filesOf (encodeKeygenOutFor realPEParams myAddr
       (pqKeygenModel realPEParams realXeddsaSignVec myTag n ⟨coins, hlen⟩).1
       (pqKeygenModel realPEParams realXeddsaSignVec myTag n ⟨coins, hlen⟩).2 coins))
@@ -1082,16 +990,13 @@ private theorem partyInvN_of_keygen_boot
       toByteVec 32 (keygenIkSec coins) := clampScalar_toByteVec_eq hlen_ik
   have hspk : clampScalar (toByteVec 32 ((coins.drop 36).take 32)) =
       toByteVec 32 (keygenSpkSec coins) := clampScalar_toByteVec_eq hlen_spk
-  have hreg : le32Val ((coins.drop 32).take 4) = keygenRegId coins :=
-    le32Val_eq_decodeLe32 hlen_reg
+  have hreg : le32Val ((coins.drop 32).take 4) = keygenRegId coins := le32Val_eq_decodeLe32 hlen_reg
   have hspkPub : djbKey (keyPairOf realPEParams.C
       (clampScalar (toByteVec 32 ((coins.drop 36).take 32)))).publicKey.bytes =
       0x05#8 :: pubBytes interp (keygenSpkSec coins) := by
     rw [hspk]; exact djbKey_keyPairOf_eq_ecKey hmatch hlen_spk
-  have hspkSig : realXeddsaSignVec
-      (clampScalar (toByteVec 32 ((coins.drop 0).take 32)))
-      (djbKey (keyPairOf realPEParams.C
-        (clampScalar (toByteVec 32 ((coins.drop 36).take 32)))).publicKey.bytes)
+  have hspkSig : realXeddsaSignVec (clampScalar (toByteVec 32 ((coins.drop 0).take 32)))
+      (djbKey (keyPairOf realPEParams.C (clampScalar (toByteVec 32 ((coins.drop 36).take 32)))).publicKey.bytes)
       (toByteVec 64 ((coins.drop 68).take 64)) =
       toByteVec 64 (realXeddsaSignSym (keygenIkSec coins) (keygenSpkNonce coins)
         (0x05#8 :: pubBytes interp (keygenSpkSec coins))) := by
@@ -1126,8 +1031,7 @@ private theorem partyInvN_of_keygen_boot
           apply slice_length; rw [hlen]; unfold keygenTapeLen; omega
         have hopk : clampScalar (toByteVec 32 ((coins.drop (452 + 352 * k)).take 32)) =
             toByteVec 32 (keygenOpkSec coins k) := clampScalar_toByteVec_eq hlen_opk
-        show st0.oneTime[k]? =
-          some (BitVec.ofNat 32 (k + 1), some (toByteVec 32 (keygenOpkSec coins k)))
+        show st0.oneTime[k]? = some (BitVec.ofNat 32 (k + 1), some (toByteVec 32 (keygenOpkSec coins k)))
         simp only [st0, res, pqKeygenModel, List.Vector.toList_mk, List.map_map, List.getElem?_map,
           List.getElem?_range hk, Option.map_some, Function.comp_apply, hopk]
       kyberOneTime_len := by
@@ -1140,16 +1044,13 @@ private theorem partyInvN_of_keygen_boot
         left
         have hlen_otN : (slice coins (452 + 352 * k + 288) 64).length = 64 := by
           apply slice_length; rw [hlen]; unfold keygenTapeLen; omega
-        show st0.kyberOneTime[k]? =
-          some (BitVec.ofNat 32 (k + 2),
-            some (expectedKyberKey (keygenIkSec coins) (keygenOtKyberSeed coins k)
-              (keygenOtKyberNonce coins k)))
+        show st0.kyberOneTime[k]? = some (BitVec.ofNat 32 (k + 2),
+            some (expectedKyberKey (keygenIkSec coins) (keygenOtKyberSeed coins k) (keygenOtKyberNonce coins k)))
         simp only [st0, res, pqKeygenModel, expectedKyberKey, List.Vector.toList_mk, List.map_map,
           List.getElem?_map, List.getElem?_range hk, Option.map_some, Function.comp_apply,
           stride4Bytes64_toList, hik]
         have hsig_eq : realXeddsaSignVec (toByteVec 32 (keygenIkSec coins))
-            (0x08#8 :: (toByteVec 1568 (kyber1024KeyPair
-              (DY.Libsignal.Composed.Refinement.Keygen.stride4Bytes coins (452 + 352 * k + 32) 64)).1).toList)
+            (0x08#8 :: (toByteVec 1568 (kyber1024KeyPair (stride4Bytes coins (452 + 352 * k + 32) 64)).1).toList)
             (toByteVec 64 ((coins.drop (452 + 352 * k + 288)).take 64)) =
             toByteVec 64 (realXeddsaSignSym (keygenIkSec coins) (keygenOtKyberNonce coins k)
               (0x08#8 :: (toByteVec 1568 (kyber1024KeyPair (keygenOtKyberSeed coins k)).1).toList)) :=
@@ -1160,14 +1061,11 @@ private theorem partyInvN_of_keygen_boot
       kyberLastResort_inv := by
         rw [hCoins]
         refine ⟨[], ?_, (by intro _ h; cases h), fun _ bk => ?_⟩
-        · show st0.kyberLastResort =
-            [(1#32, expectedKyberKey (keygenIkSec coins) (keygenLrKyberSeed coins)
+        · show st0.kyberLastResort = [(1#32, expectedKyberKey (keygenIkSec coins) (keygenLrKyberSeed coins)
               (keygenLrKyberNonce coins), [])]
-          simp only [st0, res, pqKeygenModel, expectedKyberKey, List.Vector.toList_mk,
-            stride4Bytes64_toList, hik]
+          simp only [st0, res, pqKeygenModel, expectedKyberKey, List.Vector.toList_mk, stride4Bytes64_toList, hik]
           have hsig_eq : realXeddsaSignVec (toByteVec 32 (keygenIkSec coins))
-              (0x08#8 :: (toByteVec 1568 (kyber1024KeyPair
-                (DY.Libsignal.Composed.Refinement.Keygen.stride4Bytes coins 132 64)).1).toList)
+              (0x08#8 :: (toByteVec 1568 (kyber1024KeyPair (stride4Bytes coins 132 64)).1).toList)
               (toByteVec 64 ((coins.drop 388).take 64)) =
               toByteVec 64 (realXeddsaSignSym (keygenIkSec coins) (keygenLrKyberNonce coins)
                 (0x08#8 :: (toByteVec 1568 (kyber1024KeyPair (keygenLrKyberSeed coins)).1).toList)) :=
@@ -1183,10 +1081,8 @@ private theorem partyInvN_of_keygen_boot
       public_matches := ?_ }
   · -- `dir_read_equiv`
     rw [hMyAddr, hPeerAddr]
-    have hflat_out := keygenOut_flat (P := myTag) (addr := myAddr) (n := n)
-      (t := ⟨coins, hlen⟩) coins
-    have hpriv_shape := keygenModel_priv_shape (P := myTag) (addr := myAddr) (n := n)
-      (t := ⟨coins, hlen⟩)
+    have hflat_out := keygenOut_flat (P := myTag) (addr := myAddr) (n := n) (t := ⟨coins, hlen⟩) coins
+    have hpriv_shape := keygenModel_priv_shape (P := myTag) (addr := myAddr) (n := n) (t := ⟨coins, hlen⟩)
     have hpub_shape := keygenModel_pub_shape (P := myTag) (n := n) (t := ⟨coins, hlen⟩)
     have hflat_priv : FlatFsEntries (encodeDirForNoEmptyBaseKeys realPEParams myAddr st0) :=
       hflat_out.sublist fun f hf => by
@@ -1217,8 +1113,7 @@ private theorem partyInvN_of_keygen_boot
         simp only [List.isEmpty_nil, ↓reduceIte, List.mem_singleton] at hl
         subst hl
         simp [normalizePath_klr, IsKeygenPathShape]
-    have haddrs_eq : ∀ q : String,
-        filesOf (encodeDirForAddrs realPEParams myAddr peerAddr st) q =
+    have haddrs_eq : ∀ q : String, filesOf (encodeDirForAddrs realPEParams myAddr peerAddr st) q =
           if samePath q (identityFile peerAddr.name) then some peerIdKey.serialize
           else filesOf (encodeDirForNoEmptyBaseKeys realPEParams myAddr st0) q := by
       intro q
@@ -1255,8 +1150,7 @@ private theorem partyInvN_of_keygen_boot
         simp only [st, hdr, tail, cliTextBytes_eq_signalTextBytes, List.append_nil,
           List.append_assoc, List.cons_append]
         rfl
-      have htail_ne : ∀ f ∈ tail,
-          Arm64.normalizePath f.1 ≠ Arm64.normalizePath (identityFile peerAddr.name) := by
+      have htail_ne : ∀ f ∈ tail, Arm64.normalizePath f.1 ≠ Arm64.normalizePath (identityFile peerAddr.name) := by
         intro f hf heq
         have hmem : f ∈ encodeDirForNoEmptyBaseKeys realPEParams myAddr st0 := by
           rw [hpriv_split]; exact List.mem_append_right hdr hf
@@ -1318,8 +1212,7 @@ private theorem partyInvN_of_keygen_boot
               encodeDirForNoEmptyBaseKeys realPEParams myAddr st0) :=
             hflat_out.sublist fun f hf => List.mem_append_left _ hf
           rw [filesOf_append_flat hflat_pre]
-          have hflat_c : FlatFsEntries [(coinsFile, coins)] :=
-            hflat_pre.sublist fun f hf => List.mem_append_left _ hf
+          have hflat_c : FlatFsEntries [(coinsFile, coins)] := hflat_pre.sublist fun f hf => List.mem_append_left _ hf
           have hcoins_none : filesOf [(coinsFile, coins)] q = none := by
             apply filesOf_none_of_forall_ne hflat_c
             intro f hf heq
@@ -1363,8 +1256,7 @@ private theorem partyInvN_of_keygen_boot
       unfold pinPeerIdentity scrubDir
       simp [hne_id, hne_coins, hne_bundle]
     rcases hpm_raw with ⟨h1, h2, h3, h4, h5⟩
-    refine ⟨by rw [hd_pub _ (by decide)]; exact h1,
-            by rw [hd_pub _ (by decide)]; exact h2,
+    refine ⟨by rw [hd_pub _ (by decide)]; exact h1, by rw [hd_pub _ (by decide)]; exact h2,
             by rw [hd_pub _ (by decide)]; exact h3,
             by rw [hd_pub _ (by decide)]; exact h4,
             fun k hk => ?_⟩
@@ -1372,8 +1264,7 @@ private theorem partyInvN_of_keygen_boot
       unfold isPublicPath; rw [normalizePath_pub_opk_str]; rfl
     have hq_kot : isPublicPath ("public/one-time-kyber-pre-keys/" ++ toString (k + 2)) = true := by
       unfold isPublicPath; rw [normalizePath_pub_kot_str]; rfl
-    exact ⟨by rw [hd_pub _ hq_opk]; exact (h5 k hk).1,
-           by rw [hd_pub _ hq_kot]; exact (h5 k hk).2⟩
+    exact ⟨by rw [hd_pub _ hq_opk]; exact (h5 k hk).1, by rw [hd_pub _ hq_kot]; exact (h5 k hk).2⟩
 
 /-! ## 6. Public Exported Bridge Theorems (`S02`) -/
 
@@ -1393,14 +1284,9 @@ equals `filesOf (encodeKeygenOutFor realPEParams addr st pub coins)` from `pqKey
 
 /-- Executing `KeygenBoot` under `KeygenRunMatchesModel` implies `KeygenPublicMatches` against
 the closed zero-existential `realOpaqueSem interp`. -/
-theorem keygenBoot_publicMatches
-    {Rel : Inputs → Option Outcome → Prop}
-    (hmod : KeygenRunMatchesModel Rel)
-    (interp : ExternInterpretation)
-    (hcontracts : ExternContractsHoldKeygen interp)
-    (hmatch : RealPrimsMatchKg interp)
-    (ks : KeygenSetup) (hwf : KeygenSetupWF ks)
-    (kb : KeygenBoot Rel ks) :
+theorem keygenBoot_publicMatches {Rel : Inputs → Option Outcome → Prop} (hmod : KeygenRunMatchesModel Rel)
+    (interp : ExternInterpretation) (hcontracts : ExternContractsHoldKeygen interp) (hmatch : RealPrimsMatchKg interp)
+    (ks : KeygenSetup) (hwf : KeygenSetupWF ks) (kb : KeygenBoot Rel ks) :
     KeygenPublicMatches interp ks (realOpaqueSem interp) kb := by
   have _ := hcontracts
   have hrawA := hmod .A ks.aliceAddr ks.nA ks.coinsA kb.inA kb.rawDirA
@@ -1410,22 +1296,15 @@ theorem keygenBoot_publicMatches
   dsimp only at hrawA hrawB
   refine ⟨?_, ?_⟩
   · rw [hrawA]
-    exact partyPublicMatches_of_keygenModel interp hmatch .A ks.aliceAddr ks.nA
-      hwf.2.2.1 ks.coinsA hwf.2.2.2.2.1
+    exact partyPublicMatches_of_keygenModel interp hmatch .A ks.aliceAddr ks.nA hwf.2.2.1 ks.coinsA hwf.2.2.2.2.1
   · rw [hrawB]
-    exact partyPublicMatches_of_keygenModel interp hmatch .B ks.bobAddr ks.nB
-      hwf.2.2.2.1 ks.coinsB hwf.2.2.2.2.2
+    exact partyPublicMatches_of_keygenModel interp hmatch .B ks.bobAddr ks.nB hwf.2.2.2.1 ks.coinsB hwf.2.2.2.2.2
 
 /-- Executing `KeygenBoot` from `emptyDirs` + `pinPeerIdentity` establishes `PqDirInvN` at the
 initial post-boot turn `CliTurnKg.init kb.initDirs` with `accepted = []`. -/
-theorem keygenBoot_establishes_pqDirInv
-    {Rel : Inputs → Option Outcome → Prop}
-    (hmod : KeygenRunMatchesModel Rel)
-    (interp : ExternInterpretation)
-    (hcontracts : ExternContractsHoldKeygen interp)
-    (hmatch : RealPrimsMatchKg interp)
-    (ks : KeygenSetup) (hwf : KeygenSetupWF ks)
-    (kb : KeygenBoot Rel ks) :
+theorem keygenBoot_establishes_pqDirInv {Rel : Inputs → Option Outcome → Prop} (hmod : KeygenRunMatchesModel Rel)
+    (interp : ExternInterpretation) (hcontracts : ExternContractsHoldKeygen interp) (hmatch : RealPrimsMatchKg interp)
+    (ks : KeygenSetup) (hwf : KeygenSetupWF ks) (kb : KeygenBoot Rel ks) :
     PqDirInvN interp realPEParams ks (CliTurnKg.init kb.initDirs) [] := by
   have hpub := keygenBoot_publicMatches hmod interp hcontracts hmatch ks hwf kb
   have hrawA := hmod .A ks.aliceAddr ks.nA ks.coinsA kb.inA kb.rawDirA
@@ -1452,31 +1331,23 @@ theorem keygenBoot_establishes_pqDirInv
       (by simp [partyTagOf, hne]) (by simp [coinsOfParty, hne]) (by simp [peerIkSecOf, hne])
       (by simp [addrOfPair, hne]) (by simp [peerOfPair, hne])
       kb.rawDirB kb.rawDirA hrawB hpub.1.1
-    simpa only [CliTurnKg.init, PqBobInvN, KeygenBoot.initDirs, hne, ↓reduceIte,
-      Bool.false_eq_true] using hB
+    simpa only [CliTurnKg.init, PqBobInvN, KeygenBoot.initDirs, hne, ↓reduceIte, Bool.false_eq_true] using hB
   · -- Other participants
     intro p hpA hpB
     simp [CliTurnKg.init, KeygenBoot.initDirs, hpA, hpB]
 
 /-- Raw `bundleFromPublic kb.rawDirB kpkChoice opkChoice` equals `filesOf ((publicBundleOf b).files "bundle")`
 for a matching `PreKeyBundleFields` `b`. -/
-theorem keygenBoot_bundleFromPublic_eq
-    {Rel : Inputs → Option Outcome → Prop}
-    (hmod : KeygenRunMatchesModel Rel)
-    (ks : KeygenSetup) (hwf : KeygenSetupWF ks)
-    (kb : KeygenBoot Rel ks)
-    (kpkChoice : Sum Unit Nat) (opkChoice : Option Nat)
-    (hchoice : ValidBundleChoice ks.nB kpkChoice opkChoice) :
-    ∃ b : PreKeyBundleFields,
-      filesOf (bundleFromPublic kb.rawDirB kpkChoice opkChoice) =
+theorem keygenBoot_bundleFromPublic_eq {Rel : Inputs → Option Outcome → Prop} (hmod : KeygenRunMatchesModel Rel)
+    (ks : KeygenSetup) (hwf : KeygenSetupWF ks) (kb : KeygenBoot Rel ks)
+    (kpkChoice : Sum Unit Nat) (opkChoice : Option Nat) (hchoice : ValidBundleChoice ks.nB kpkChoice opkChoice) :
+    ∃ b : PreKeyBundleFields, filesOf (bundleFromPublic kb.rawDirB kpkChoice opkChoice) =
         filesOf ((publicBundleOf b).files "bundle") := by
   have hrawB := hmod .B ks.bobAddr ks.nB ks.coinsB kb.inB kb.rawDirB
     hwf.2.1.2.1 hwf.2.2.2.1 hwf.2.2.2.2.2 kb.inputsB kb.runB
   dsimp only at hrawB
-  have hpub_eq : ∀ p, isPublicPath p = true →
-      kb.rawDirB p = filesOf (encodePublicDir
-        (pqKeygenModel realPEParams realXeddsaSignVec .B ks.nB
-          ⟨ks.coinsB, hwf.2.2.2.2.2⟩).2) p := fun p hp => by
+  have hpub_eq : ∀ p, isPublicPath p = true → kb.rawDirB p = filesOf (encodePublicDir
+        (pqKeygenModel realPEParams realXeddsaSignVec .B ks.nB ⟨ks.coinsB, hwf.2.2.2.2.2⟩).2) p := fun p hp => by
     rw [hrawB]
     exact keygenOut_public_eq (P := .B) (addr := ks.bobAddr) (n := ks.nB)
       (t := ⟨ks.coinsB, hwf.2.2.2.2.2⟩) ks.coinsB hp

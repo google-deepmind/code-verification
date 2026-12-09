@@ -41,11 +41,11 @@ open DY.Libsignal.Composed (ComposedEvent)
 open DY.Libsignal.Composed.Refinement
   (ProtocolSetup Step VisEntry setupTrace runTrace runSteps stepView
    aliceVis pendingPreKey sessionHasDecrypted
-   newIndices newRandoms received eventIdx isAliceDone
+   newIndices newRandoms lastSent encDraws encSendEntry received eventIdx isAliceDone
    exposures pqExposureAt trExposureAt rngEntry kyberCoinEntries randTerm
    runWrapped)
 open Symbolic.Proofs.Tests.Shared.Composed.Runs
-  (Runs RndE NetE EvP EvT EvC StP StT rnd encSt
+  (Runs RndE NetE EvP EvT EvC StP StT rnd encSt encMsg
    aliceTr aliceTrOpt registerIdentityTr genSignedPrekeyTr genPQPrekeyTr)
 open Symbolic.Proofs.Tests.Shared.Composed.HonestSession
   (ikA ikB spkB spkNonce pqskB pqNonce dhsA
@@ -61,8 +61,6 @@ open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunTr
    encTrGen encTrGen_length encTrGen_le
    coins1Clean stA1Clean m1Clean trClean2 trClean2_length
    m2Clean s0_next_ok s1_next_ok s2_next_ok)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunStepInvSend
-  (encTrGen_stepView_ok)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunTrace
   (ssClean_succ)
 
@@ -661,6 +659,146 @@ theorem pendingPreKey_trClean2_eq (cls : Nat → Nat) :
   rw [hat]; dsimp only [StT, Option.map, Option.bind]
   simp only [hdec, Bool.false_eq_true, ↓reduceIte]
   exact findSome?_range_29 (encTrGen_le ..) hlen2 hsinfo
+
+private theorem encTrGen_newIndices (tr : ExecTrace) (me : Participant) (stH cl : Nat)
+    (st : TRState) (pq : Bytes) :
+    newIndices tr (encTrGen tr me stH cl st pq) =
+      [tr.length, tr.length + 1, tr.length + 2, tr.length + 3,
+       tr.length + 4, tr.length + 5, tr.length + 6] := by
+  unfold newIndices
+  rw [encTrGen_length, Nat.add_sub_cancel_left]
+  simp [List.range', Nat.add_assoc]
+
+private theorem at?_append_proj_at {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
+    (tr : ExecTrace) (e : E1) {i : Nat} (hi : i = tr.length) :
+    ((tr.append e).at? i : Option E2) =
+      DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) := by
+  subst hi; exact at?_append_self_proj tr e
+
+private theorem encTrGen_newRandoms (tr : ExecTrace) (me : Participant) (stH cl : Nat)
+    (st : TRState) (pq : Bytes) :
+    newRandoms tr (encTrGen tr me stH cl st pq) =
+      [(randTerm tr.length 32, 32), (randTerm (tr.length + 1) cl, cl)] := by
+  unfold newRandoms
+  rw [encTrGen_newIndices]
+  let tr' := encTrGen tr me stH cl st pq
+  have h0 : (tr'.at? tr.length : Option DY.Random.ExecEntryT) = some (RndE 32) := by
+    dsimp only [tr', encTrGen]
+    iterate 6 rw [at?_append_of_lt _ _ (by simp only [append_len]; omega)]
+    exact at?_append_at _ _ rfl
+  have h1 : (tr'.at? (tr.length + 1) : Option DY.Random.ExecEntryT) = some (RndE cl) := by
+    dsimp only [tr', encTrGen]
+    iterate 5 rw [at?_append_of_lt _ _ (by simp only [append_len]; omega)]
+    exact at?_append_at _ _ (by simp only [append_len])
+  have h2 : (tr'.at? (tr.length + 2) : Option DY.Random.ExecEntryT) = none := by
+    dsimp only [tr', encTrGen]
+    iterate 4 rw [at?_append_of_lt _ _ (by simp only [append_len]; omega)]
+    rw [at?_append_proj_at _ _ (by simp only [append_len])]; rfl
+  have h3 : (tr'.at? (tr.length + 3) : Option DY.Random.ExecEntryT) = none := by
+    dsimp only [tr', encTrGen]
+    iterate 3 rw [at?_append_of_lt _ _ (by simp only [append_len]; omega)]
+    rw [at?_append_proj_at _ _ (by simp only [append_len])]; rfl
+  have h4 : (tr'.at? (tr.length + 4) : Option DY.Random.ExecEntryT) = none := by
+    dsimp only [tr', encTrGen]
+    iterate 2 rw [at?_append_of_lt _ _ (by simp only [append_len]; omega)]
+    rw [at?_append_proj_at _ _ (by simp only [append_len])]; rfl
+  have h5 : (tr'.at? (tr.length + 5) : Option DY.Random.ExecEntryT) = none := by
+    dsimp only [tr', encTrGen]
+    rw [at?_append_of_lt _ _ (by simp only [append_len]; omega)]
+    rw [at?_append_proj_at _ _ (by simp only [append_len])]; rfl
+  have h6 : (tr'.at? (tr.length + 6) : Option DY.Random.ExecEntryT) = none := by
+    dsimp only [tr', encTrGen]
+    rw [at?_append_proj_at _ _ (by simp only [append_len])]; rfl
+  change List.filterMap (fun i => (tr'.at? i : Option DY.Random.ExecEntryT).map _) _ = _
+  simp [h0, h1, h2, h3, h4, h5, h6, RndE]
+
+private theorem encTrGen_lastSent (tr : ExecTrace) (me : Participant) (stH cl : Nat)
+    (st : TRState) (pq : Bytes) :
+    lastSent tr (encTrGen tr me stH cl st pq) =
+      some (encMsg st (rnd (tr.length + 1) cl) pq (rnd tr.length 32)) := by
+  unfold lastSent
+  rw [encTrGen_length]
+  have hlt : tr.length < tr.length + 7 := by omega
+  have hsub : tr.length + 7 - 1 = tr.length + 6 := by omega
+  simp only [hlt, ↓reduceIte, hsub, DY.Trace.getMessageSentAt_eq_1]
+  have hat : ((encTrGen tr me stH cl st pq).at? (tr.length + 6) : Option DY.Network.ExecEntryT) =
+      some (NetE (encMsg st (rnd (tr.length + 1) cl) pq (rnd tr.length 32))) := by
+    dsimp only [encTrGen]
+    exact at?_append_at _ _ (by simp only [append_len])
+  rw [hat]
+
+private theorem encTrGen_exposures (tr : ExecTrace) (me : Participant) (stH cl : Nat)
+    (st : TRState) (pq : Bytes) :
+    exposures tr (encTrGen tr me stH cl st pq) = [] := by
+  unfold exposures
+  rw [encTrGen_newIndices]
+  let t0 := tr
+  let t1 := t0.append (RndE 32)
+  let t2 := t1.append (RndE cl)
+  let t3 := t2.append (NetE (DY.Spqr.spqrSend st.spqr (rnd (tr.length + 1) cl)).2.1)
+  let t4' := t3.append (EvT (.Sent me st.peer (dhPk st.dhs) st.ns (rnd tr.length 32)))
+  let t5' := t4'.append (EvT (.MessageKey (st.sessionInfo me) .sender
+    (DY.Libsignal.TripleRatchet.kdfCk st.cks).2 pq st.ns st.rIdx stH))
+  let t6 := t5'.append (StT me (encSt st (rnd (tr.length + 1) cl)))
+  let t7 := encTrGen tr me stH cl st pq
+  have h67 : t6 ≤ t7 := DY.Trace.append_le _ _
+  have h57 : t5' ≤ t7 := le_append_of_le (DY.Trace.append_le _ _) _
+  have h47' : t4' ≤ t7 := DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _) h57
+  have h37 : t3 ≤ t7 := DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _) h47'
+  have h27 : t2 ≤ t7 := DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _) h37
+  have h17 : t1 ≤ t7 := DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _) h27
+  have hp0 := pqExp_non tr.length h17 rfl rfl
+  have hp1 := pqExp_non (tr.length + 1) h27 (by simp only [t1, t0, append_len]) rfl
+  have hp2 := pqExp_non (tr.length + 2) h37 (by simp only [t2, t1, t0, append_len]) rfl
+  have hp3 := pqExp_non (tr.length + 3) h47' (by simp only [t3, t2, t1, t0, append_len]) rfl
+  have hp4 := pqExp_non (tr.length + 4) h57 (by simp only [t4', t3, t2, t1, t0, append_len]) rfl
+  have hp5 := pqExp_non (tr.length + 5) h67 (by simp only [t5', t4', t3, t2, t1, t0, append_len]) rfl
+  have hp6 := pqExp_non (tr.length + 6) (DY.Trace.le_refl t7)
+    (by simp only [append_len]) rfl
+  have ht0 := trExp_non tr.length h17 rfl rfl
+  have ht1 := trExp_non (tr.length + 1) h27 (by simp only [t1, t0, append_len]) rfl
+  have ht2 := trExp_non (tr.length + 2) h37 (by simp only [t2, t1, t0, append_len]) rfl
+  have ht5 := trExp_non (tr.length + 5) h67 (by simp only [t5', t4', t3, t2, t1, t0, append_len]) rfl
+  have ht6 := trExp_non (tr.length + 6) (DY.Trace.le_refl t7)
+    (by simp only [append_len]) rfl
+  have ht3 : trExposureAt t7 (tr.length + 3) = none := by
+    unfold trExposureAt
+    have hat : (t7.at? (tr.length + 3) : Option (DY.ProtocolEvent.ExecEntryT TREvent)) =
+        some (EvT (.Sent me st.peer (dhPk st.dhs) st.ns (rnd tr.length 32))) :=
+      at?_mono h47' (at?_append_at t3 _ (by simp only [t3, t2, t1, t0, append_len]))
+    simp [DY.Trace.getEventAt_eq_1, hat, EvT]
+  have ht4 : trExposureAt t7 (tr.length + 4) = none := by
+    unfold trExposureAt
+    have hat : (t7.at? (tr.length + 4) : Option (DY.ProtocolEvent.ExecEntryT TREvent)) =
+        some (EvT (.MessageKey (st.sessionInfo me) .sender
+          (DY.Libsignal.TripleRatchet.kdfCk st.cks).2 pq st.ns st.rIdx stH)) :=
+      at?_mono h57 (at?_append_at t4' _ (by simp only [t4', t3, t2, t1, t0, append_len]))
+    simp [DY.Trace.getEventAt_eq_1, hat, EvT]
+  change List.filterMap (pqExposureAt t7) _ ++ List.filterMap (trExposureAt t7) _ = []
+  simp [hp0, hp1, hp2, hp3, hp4, hp5, hp6, ht0, ht1, ht2, ht3, ht4, ht5, ht6]
+
+def encSendList (wrapped : Bool) (ppk : Option (Bytes × Bytes)) (m : Bytes) : List VisEntry :=
+  match wrapped, ppk with
+  | true, some (ek, ct) => [⟨.send, [ek, ct, m], .preKeySend, none⟩]
+  | false, none => [⟨.send, [m], .whisper, none⟩]
+  | _, _ => []
+
+theorem encTrGen_stepView_ok {tr : ExecTrace} {me : Participant} {stH cl pqH : Nat}
+    {st : TRState} {pq : Bytes} {wrapped : Bool}
+    (hok : (Step.messageEncrypt me stH cl pqH).ok tr = true)
+    (hnext : (Step.messageEncrypt me stH cl pqH).next tr = encTrGen tr me stH cl st pq) :
+    stepView (.messageEncrypt me stH cl pqH) tr wrapped =
+      ⟨.pt, [randTerm tr.length 32], .single, none⟩ ::
+      ((if cl != 0 then [rngEntry (randTerm (tr.length + 1) cl)] else []) ++
+       encSendList wrapped (pendingPreKey tr stH)
+         (encMsg st (rnd (tr.length + 1) cl) pq (rnd tr.length 32))) := by
+  unfold stepView
+  simp only [hok, ↓reduceIte]
+  rw [hnext, encTrGen_newRandoms, encTrGen_exposures, List.append_nil]
+  unfold encDraws encSendEntry encSendList
+  rw [encTrGen_lastSent]
+  by_cases hcl : cl = 0 <;> simp [hcl, List.cons_append] <;>
+    (rcases wrapped with _ | _ <;> rcases pendingPreKey tr stH with _ | ⟨_, _⟩ <;> rfl)
 
 theorem stepView_s1 (cls : Nat → Nat) :
     stepView (.messageEncrypt "alice" 30 (cls 0) 33) t5 true =

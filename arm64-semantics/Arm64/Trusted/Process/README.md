@@ -1,18 +1,17 @@
 # `Arm64/Trusted/Process/`: Static ELF64 Process Loading & Whole-Binary Semantics
 
 - **Layer / Role:** `Arm64` Trusted Computing Base (`Role::Spec`, definitions only, 0 theorems).
-- **Umbrella Module:** [`Arm64/Trusted/Process.lean`](../Process.lean) (`import Arm64.Trusted.Process`). It does not re-export [`Overrides.lean`](Overrides.lean) (symbol-keyed hook overrides, needed only by statements that use `ElfRunsToWithOverrides`); import it directly. Program logic (`SafeRun`, `ExecAt`, `Reaches`, `ReachesAt` in [`../../../ProofLib/Core/Model.lean`](../../../ProofLib/Core/Model.lean) and [`../../../ProofLib/Logic/Hoare.lean`](../../../ProofLib/Logic/Hoare.lean)) and per-atom relocatable library code/data ownership (`CodeAtomLoaded`, `RODataAtomLoaded` in [`../../../ProofLib/Core/ObjUnit.lean`](../../../ProofLib/Core/ObjUnit.lean)) are untrusted and live outside the TCB.
+- **Umbrella Module:** [`Arm64/Trusted/Process.lean`](../Process.lean) (`import Arm64.Trusted.Process`). Program logic (`SafeRun`, `ExecAt`, `Reaches`, `ReachesAt` in [`../../../ProofLib/Core/Model.lean`](../../../ProofLib/Core/Model.lean) and [`../../../ProofLib/Logic/Hoare.lean`](../../../ProofLib/Logic/Hoare.lean)) and per-atom relocatable library code/data ownership (`CodeAtomLoaded`, `RODataAtomLoaded` in [`../../../ProofLib/Core/ObjUnit.lean`](../../../ProofLib/Core/ObjUnit.lean)) are untrusted and live outside the TCB.
 
 ## Which file to read for X
 
 | Need | File |
 |---|---|
-| Process inputs (`ProcessInputs`: user inputs `argv`, `envp`, `execfn`, `stdin` bytes, initial `files`/`dirs`, plus kernel/environment initialization record `init : ProcessInit` holding `AuxvConfig` incl. `AT_SECURE` and baseline `AT_HWCAP = 0x3`, `stackTop`, `8 MiB` `defaultStackSize`, and `oracle`), parsed `ElfImage`, and observable outcome (`ProcessOutcome`) | [`Types.lean`](Types.lean) |
+| Process inputs (`ProcessInputs`: user inputs `argv`, `envp`, `execfn`, `stdin` bytes, initial `files`/`dirs`, plus kernel/environment initialization record `init : ProcessInit` holding `AuxvConfig` incl. `AT_SECURE` and baseline `AT_HWCAP = 0x3`, `stackTop`, `8 MiB` `defaultStackSize`, `physMemAvail`, and `exclFails`), parsed `ElfImage`, and observable outcome (`ProcessOutcome`) | [`Types.lean`](Types.lean) |
 | Shared Linux `execve(2)` input validity (`ProcessInit.Valid := AuxvValid ∧ StackValid`, `ProcessInputs.Valid := ArgsValid ∧ ProcessInit.Valid ∧ FsValid`), kernel-cited limit constants (`MAX_ARG_STRLEN`, `ARG_MAX`, `NAME_MAX`, `STK_LIM`, `STACK_SIZE_MAX`, `TASK_SIZE`, `STACK_BASE_MIN`, `MAX_LFS_FILESIZE`, `argLimit`, `argBytes`), boolean mirrors (`*.check`), and `Decidable` instances | [`Assumptions.lean`](Assumptions.lean) |
 | Fail-closed static ELF64 `ET_EXEC` parser (`ElfImage.parse`), deterministic Linux AArch64 initial stack/auxv construction (`buildInitialStack`), initial `FsState` (`initFsState` with `fd 0/1/2`), and initial `State` construction (`ElfImage.loadState`, `loadElf`); SHA-256-pinned file-byte literal (`file_bytes%`) in [`../Surface/FileBytes.lean`](../Surface/FileBytes.lean) (re-exported by [`../Process.lean`](../Process.lean)) | [`Loader.lean`](Loader.lean) |
-| Whole-binary run/exit relations (`ProcessTerminatedOutcome`, `ProcessExitsWith`, `ProcessPartialRunsTo`, `ProcessTerminates`, `ProcessRunsTo`), the top-level total-correctness contract `ElfRunsTo elfBytes pre post` (with the wrappers `ElfCorrect` and `ElfSafe`), and the partial-correctness contract `ElfPartialRunsTo elfBytes pre post` | [`Semantics.lean`](Semantics.lean) |
+| Whole-binary run/exit relations (`ProcessTerminatedOutcome`, `ProcessExitsWith`, `ProcessPartialRunsTo`, demonic `ProcessRunsTo`), the top-level total-correctness contract `ElfRunsTo elfBytes pre post` (with the wrappers `ElfCorrect` and `ElfSafe`), and the partial-correctness contract `ElfPartialRunsTo elfBytes pre post` | [`Semantics.lean`](Semantics.lean) |
 | Untrusted Hoare execution judgments (`SafeRun`, `ExecAt`, `Reaches`, `ReachesAt`) and per-atom relocatable code/data ownership (`CodeAtomLoaded`, `RODataAtomLoaded`) outside the TCB | [`../../../ProofLib/Logic/Hoare.lean`](../../../ProofLib/Logic/Hoare.lean), [`../../../ProofLib/Core/ObjUnit.lean`](../../../ProofLib/Core/ObjUnit.lean) |
-| Whole-binary judgments that replace named functions by Lean models, selected by `.symtab` name and resolved fail-closed (`parseSymtabFull`, `resolveSym`, `resolveAddrs`, `Program.ofSites`, `ElfRunsToWithOverrides`) | [`Overrides.lean`](Overrides.lean) |
 
 ---
 
@@ -21,7 +20,7 @@
 1. **Fail-Closed Static `ET_EXEC` Validation (`ElfImage.parse`):**
    - Requires ELF64 little-endian (`EI_CLASS = 2`, `EI_DATA = 1`), static executable (`e_type = ET_EXEC = 2`), AArch64 (`e_machine = EM_AARCH64 = 183`), `e_phentsize = 56`, and `e_phnum > 0`.
    - Rejects relocatable objects (`ET_REL = 1`), position-independent executables (`ET_DYN = 3` / PIE), dynamic linking (`PT_INTERP = 3`, `PT_DYNAMIC = 2`), W+X `PT_LOAD` segments (`PF_W && PF_X`), executable stacks (`PT_GNU_STACK` with `PF_X`), non-writable `PT_LOAD` segments with `.bss` (`p_filesz < p_memsz` without `PF_W`), misaligned `p_vaddr % 4096 != p_offset % 4096`, and overlapping or out-of-range page mappings.
-   - Extracts non-local defined `STT_FUNC` symbols from `SHT_SYMTAB` + `SHT_STRTAB` when section headers are present (`symbols = []` when `e_shnum == 0` or no `SHT_SYMTAB` section is present).
+   - Extracts defined `STT_FUNC` symbols from `SHT_SYMTAB` + `SHT_STRTAB` when section headers are present (`symbols = []` when `e_shnum == 0` or no `SHT_SYMTAB` section is present): all global/weak entries first, then `STB_LOCAL` entries whose name maps to a single address (`filterUnambiguousSymbols`). First-match lookups (`Specs.Dsl.findSymbolAddr?`) therefore prefer global definitions and fail closed on a local-only name defined at two or more distinct addresses.
    - Accepts metadata headers `PT_NULL`, `PT_PHDR`, `PT_NOTE`, `PT_TLS` (`.tdata`/`.tbss` template inside a `PT_LOAD` segment, consumed by user-space `crt` startup before setting `tpidr_el0`), `PT_GNU_EH_FRAME`, `PT_GNU_STACK` (non-executable), `PT_GNU_RELRO`, and `PT_GNU_PROPERTY`.
 2. **Page-Aligned `PT_LOAD` Mapping (`parseProgramHeader` vs Linux `fs/binfmt_elf.c`, 4 KiB Pages):**
    - The loader assumes a 4 KiB AArch64 page size (`Obj.pageSize = 4096`, `AT_PAGESZ = 4096`, `AT_CLKTCK = 100`); binaries linked with 64 KiB `p_align` (`0x10000`, such as `zig cc`, `rustc`, and `go`) are supported as long as `p_vaddr % 4096 == p_offset % 4096`.
@@ -45,11 +44,10 @@ ElfRunsTo elfBytes (pre : ProcessInputs → Prop) (post : ProcessInputs → Proc
 - `elfBytes` must parse (`ElfImage.parse elfBytes = .ok img`) **outside** `∀ inputs`, so the binary
   is validated as a `WellFormed` static `ET_EXEC` image even when `pre` is unsatisfiable.
 - For every `inputs` with `pre inputs`, loading succeeds and `ProcessRunsTo prog s0 (post inputs)
-  (oom inputs)` holds. `ProcessRunsTo` is `ProcessTerminates ∧ ProcessPartialRunsTo`:
-  - `ProcessTerminates`: some run terminates with an outcome satisfying `post` (or stops with
-    `.OutOfMemory` satisfying `oom`);
-  - `ProcessPartialRunsTo`: every reachable state is terminated with `post`, OOM with `oom`, or
-    `.Running` with a next step.
+  (oom inputs)` holds. `ProcessRunsTo` is defined via inductive demonic reachability (`StepReaches`):
+  every possible execution branch terminates in finitely many `Step prog` transitions at a state
+  that either has terminated with an outcome satisfying `post` or stopped with `.OutOfMemory`
+  satisfying `oom`, without ever faulting, halting on unmapped memory, getting stuck, or diverging.
 - `ElfPartialRunsTo elfBytes pre post (oom := …) (prog := …)` has the same shape with
   `ProcessPartialRunsTo` in place of `ProcessRunsTo`. It is **partial correctness**: it makes no
   termination claim and holds vacuously for runs that never stop, but every run that does stop
@@ -86,30 +84,6 @@ When `ProcessInputs` is configured with the QEMU run's `execfn` (`snap.elf.path`
 3. **Gap #3 (Stack info-block 16-byte alignment padding: `qemu-aarch64` vs Linux `fs/binfmt_elf.c`)**:
    - Both Lean `buildInitialStack` and `qemu-aarch64` (`linux-user/elfload.c` `create_elf_tables`) copy `"aarch64\0"` (`AT_PLATFORM`) immediately below `argv[0]` and then align the stack pointer down to 16 bytes (`infoBase` is `0 mod 16`) when allocating the 16-byte `AT_RANDOM` buffer, placing the `< 16` zero alignment bytes between `AT_RANDOM + 16` and `AT_PLATFORM` so `[infoBase, stackTop)` matches `qemu-aarch64` byte-for-byte.
    - By contrast, the Linux kernel (`fs/binfmt_elf.c` `create_elf_tables`, `arch/arm64/kernel/process.c` `arch_align_stack`) subtracts an intra-page random offset (`0..4095` bytes when ASLR is enabled) and aligns `p &= ~0xf` *before* pushing `"aarch64\0"` (`k_platform`, 8 bytes) and `u_rand_bytes` (16 bytes), so on Linux the random offset and the `< 16` zero alignment bytes (only the latter under `ADDR_NO_RANDOMIZE`) sit between `argv[0]` (above) and `AT_PLATFORM` (below). Consequently, for the same `stackTop` the `argv`, `envp`, and `execfn` string addresses are identical in both layouts, whereas Linux's `AT_PLATFORM` and `AT_RANDOM` addresses (under `ADDR_NO_RANDOMIZE`, `(argv[0] & ~0xf) - 8` and `(argv[0] & ~0xf) - 24`; always `8 mod 16` rather than 16-byte-aligned) — and hence `sp` — differ, alongside other unmodeled kernel details documented in `docs/trust-story/trust-story.md` (`AT_PHDR` edge cases, post-`.bss` `brk` guard/ASLR gap, `auxv` ordering and `AT_HWCAP3`/`AT_MINSIGSTKSZ`/`AT_RSEQ_*`, and `PT_GNU_PROPERTY`).
-
----
-
-## Symbol-Keyed Overrides (`Overrides.lean`)
-
-`ElfRunsToWithOverrides svc os elfBytes pre post` runs the binary with each function named in
-`os : List (String × (State → State))` replaced by its Lean model. The model fires when `pc` equals
-the function's entry address. Names are resolved through a full parse of the first `SHT_SYMTAB`
-section (`parseSymtabFull`, local and global entries). The judgment is `False` unless resolution
-succeeds (`resolveAddrs`); parsing and resolution sit outside `∀ inputs`, so they are checked
-even when `pre` is unsatisfiable. For each name, resolution requires:
-
-- **exactly one** `.symtab` entry with that name, of any type or binding (so duplicate local
-  symbols, such as two `static` functions with the same name, fail);
-- `STT_FUNC` (`st_info & 0xf = 2`), `st_size ≠ 0`, and `st_value % 4 = 0`;
-- a regular section index (`0 < st_shndx < SHN_LORESERVE`) that names an `SHT_PROGBITS` section with
-  `SHF_ALLOC | SHF_EXECINSTR`, and `[st_value, st_value + st_size)` inside that section;
-- `[st_value, st_value + st_size)` inside one executable (`PF_X`) `PT_LOAD` segment of the parsed
-  image (any executable segment, not only the one containing `e_entry`);
-- pairwise distinct names and pairwise distinct resolved addresses.
-
-Hooks are address-keyed (`Program.ofSites`, `base = 0`), so a model fires exactly at its resolved
-address and nowhere else. `ElfImage.symbols` (non-local functions only) is not used. Process steps fetch instructions from memory, so the hook
-program's empty `code` is never read.
 
 ---
 

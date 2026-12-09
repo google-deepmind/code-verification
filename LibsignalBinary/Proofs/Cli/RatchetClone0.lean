@@ -27,27 +27,27 @@ namespace LibsignalBinary.Proofs.Cli.RatchetClone0
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
   Entails Reaches regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsTo_append
   ptsToUninit_add ptsToUninit_zero ptsTo_uninit_of_full sepExists_intro sepExists_elim
   sepExists_mono sepExists_sepConj_left sepExists_sepConj_right sepImp_intro sepImp_mp pure_true
   pure_sepConj_elim_left sepConj_assoc emp_sepConj sepConj_emp sepConj_elim_left sepConj_mono_left
   sepConj_mono_right bupd_frame_r false_elim)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memcpy_uninit_sym_ok)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement CliHrmLoadedCtx)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement CliHrmLoadedCtx CliRatchetDecryptLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord RustVecU8Own
   ProtoMessageKeyData ProtoMessageKeyOwn ProtoMessageKeySliceOwn VecProtoMessageKeyOwn
   ProtoChainKeyData OptProtoChainKeyOwn ProtoChainData ProtoChainOwn ProtoChainSliceOwn
   VecProtoChainOwn OptProtoChainOwn ProtoPendingPreKeyData OptPendingPreKeyOwn
   ProtoPendingKyberData OptPendingKyberOwn ProtoSessionData SessionStructureOwn)
-open LibsignalBinary.Proofs.Cli.RatchetDefs (ctx_memcpy_code)
+open LibsignalBinary.Proofs.Cli.RatchetDefs (ctx_memcpy_code rd_ctx_memcpy_code)
 
 /-! ## 1. Shared Pure, Uninit, SIMD, & Byte-Relocation Helpers -/
 
 theorem pure_eq_emp {P : Prop} (h : P) : (⌜P⌝ : SepProp) = emp :=
-  (congrArg Carbon.pure (propext ⟨fun _ => trivial, fun _ => h⟩)).trans pure_true
+  (congrArg AtomSep.pure (propext ⟨fun _ => trivial, fun _ => h⟩)).trans pure_true
 
 theorem reaches_contradict_false {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {R : SepProp}
     {post : BitVec 64 → SepProp} (hf : R ⊢ ⌜False⌝) : Reaches onExit pc R post :=
@@ -412,6 +412,12 @@ theorem memcpy_in_hrm {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {c
     (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl) :
     AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq bs) :=
   AbiCallOk.mono_ctx (ctx_memcpy_code hctx) (memcpy_uninit_sym_ok dq bs hpl.sym_memcpy)
+
+theorem memcpy_in_rd {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
+    [SepPersistent ctx] (dq : Dfrac) (bs : List (BitVec 8))
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) :
+    AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq bs) :=
+  AbiCallOk.mono_ctx (rd_ctx_memcpy_code hctx) (memcpy_uninit_sym_ok dq bs hpl.sym_memcpy)
 
 @[expose] def ClonedOptCkParts (block : BitVec 64 → Nat → SepProp) (wCap wBuf : BitVec 64) (wIdx : BitVec 32) :
     Option ProtoChainKeyData → SepProp

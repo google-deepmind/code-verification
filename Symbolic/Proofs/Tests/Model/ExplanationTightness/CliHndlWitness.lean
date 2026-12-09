@@ -40,8 +40,7 @@ open DY.Libsignal.Composed.Refinement.Cli
 /-- There exist an extern interpretation, model parameters, well-formed setup records, and a
 guarded CLI trace with an `invertDH` event whose `Explains` witness completes a handshake
 (`AliceDone` at `i`), logs `BrokenDH`, and satisfies `HNDLPremise` for that session. -/
-theorem cli_hndl_witness :
-    ∃ (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup) (evs : List CliEvent)
+theorem cli_hndl_witness : ∃ (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup) (evs : List CliEvent)
       (S : OpaqueSymbolSemantics) (g : Ghost) (ss : List Step) (vis : List VisEntry),
       ExternContractsHoldCli interp ∧ ModelAgree interp P ∧ ProtocolSetupWF r ∧
       CliTraces (PqModelRel interp P) interp r (CliTurn.init (initDirs interp r)) evs ∧

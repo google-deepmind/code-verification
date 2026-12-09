@@ -82,11 +82,9 @@ theorem a2b_trRecvFreshAll_of_quietExt {r₀ : ProtocolSetup} {ms ms' : List Mov
   rw [PureXplQuiet.quiet_getLocalState hq] at hget
   rw [PureXplQuiet.quiet_isCurrentSnapshot hq] at hcur
   obtain ⟨hc, hs⟩ := h q stateIdx st hqab hget hcur
-  exact ⟨TR.trRecvCountersFresh_of_imp
-      (fun _ _ _ _ _ _ hl => (PureXplQuiet.quiet_eventLoggedAt hq _ _).mp hl)
+  exact ⟨TR.trRecvCountersFresh_of_imp (fun _ _ _ _ _ _ hl => (PureXplQuiet.quiet_eventLoggedAt hq _ _).mp hl)
       (fun _ _ _ _ _ _ hl => (PureXplQuiet.quiet_eventLoggedAt hq _ _).mp hl) hc,
-    TR.trSkippedRIdxChainRel_of_imp
-      (fun _ _ _ _ _ _ hl => (PureXplQuiet.quiet_eventLoggedAt hq _ _).mp hl) hs⟩
+    TR.trSkippedRIdxChainRel_of_imp (fun _ _ _ _ _ _ hl => (PureXplQuiet.quiet_eventLoggedAt hq _ _).mp hl) hs⟩
 
 theorem a2b_roleSnapshots_of_quietPre {r₀ : ProtocolSetup} {ms₀ pre : List Move}
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
@@ -110,10 +108,8 @@ theorem a2b_rkAlias_rIdx_ne
     {r : ProtocolSetup} {ms : List Move}
     {q : Participant} {skIdx rIdx_s srcIdx : Nat}
     {st : TRState} {c : RecvChain} {msg : TRSignalMsg} {seed_s : DY.Bytes}
-    (hskRel : TR.TRSkippedRIdxChainRel (runTraceMoves r ms) q st)
-    (hc : c ∈ st.recv)
-    (hfind : findRecvChain st.recv msg.ratchetKey = none)
-    (hsk : ((runTraceMoves r ms).at? skIdx : Option TREntry) =
+    (hskRel : TR.TRSkippedRIdxChainRel (runTraceMoves r ms) q st) (hc : c ∈ st.recv)
+    (hfind : findRecvChain st.recv msg.ratchetKey = none) (hsk : ((runTraceMoves r ms).at? skIdx : Option TREntry) =
       some ⟨TREvent.SkippedKeyStored (st.sessionInfo q) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx⟩) :
     rIdx_s ≠ c.rIdx := by
   intro hrIdx_eq
@@ -128,11 +124,9 @@ theorem a2b_rkAlias_false_of_shape_eq
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move}
     {q : Participant} {stateIdx skIdx rIdx_s srcIdx : Nat}
     {st : TRState} {c c' : RecvChain} {msg : TRSignalMsg} {seed_s seed_c : DY.Bytes}
-    (hreach : ReachableTrace (runTraceMoves r ms))
-    (hskRel : TR.TRSkippedRIdxChainRel (runTraceMoves r ms) q st)
+    (hreach : ReachableTrace (runTraceMoves r ms)) (hskRel : TR.TRSkippedRIdxChainRel (runTraceMoves r ms) q st)
     (hst : ((PersistentLocalState.getLocalState q stateIdx : Traceful TRState).run (runTraceMoves r ms)).1 = some st)
-    (hc : c ∈ st.recv)
-    (hfind : findRecvChain st.recv msg.ratchetKey = none)
+    (hc : c ∈ st.recv) (hfind : findRecvChain st.recv msg.ratchetKey = none)
     (hcons : consumeMessageKey c msg.counter = some (seed_c, c'))
     (hsk : ((runTraceMoves r ms).at? skIdx : Option TREntry) =
       some ⟨TREvent.SkippedKeyStored (st.sessionInfo q) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx⟩)
@@ -141,8 +135,7 @@ theorem a2b_rkAlias_false_of_shape_eq
   have hInv := Symbolic.Swarm.COMPOSED.CompRatchet.compScheduleInv_reachable hreach
   have hst_at : Symbolic.Swarm.COMPOSED.CompTrace.TRStateStoredAt q st stateIdx (runTraceMoves r ms) :=
     getLocalState_some_iff_trStateStoredAt.mp hst
-  obtain ⟨_, _, _, ⟨doneIdx_c, ikm_c, dh₁_c, hs_c, _, _, hrecv_c⟩, _⟩ :=
-    hInv.stateOK q st stateIdx hst_at
+  obtain ⟨_, _, _, ⟨doneIdx_c, ikm_c, dh₁_c, hs_c, _, _, hrecv_c⟩, _⟩ := hInv.stateOK q st stateIdx hst_at
   have hc_sched := hrecv_c c hc
   have hc_pos : 1 ≤ c.rIdx := hc_sched.1
   obtain ⟨_, _, _, _, _, ck₀_c, hroot_c, _hck_c, hseed_c, _⟩ :=
@@ -151,8 +144,7 @@ theorem a2b_rkAlias_false_of_shape_eq
     hInv.eventOK (TREvent.SkippedKeyStored (st.sessionInfo q) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx)
       ⟨skIdx, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr hsk⟩
   obtain ⟨rfl, rfl⟩ := compSessionAt_same_sinfo_eq hs_c hs_s
-  have hsh_ck₀ :
-      (gamma' interpretation S g ck₀_c).shape = (gamma' interpretation S g ck₀_s).shape :=
+  have hsh_ck₀ : (gamma' interpretation S g ck₀_c).shape = (gamma' interpretation S g ck₀_s).shape :=
     shape_chainKeyAt_inj' interpretation S g msg.counter.toNat
       (shape_kdfCk_snd_inj' interpretation S g (by rwa [← hseed_c, ← hseed_s]))
   have hm_eq : c.rIdx - 1 = rIdx_s - 1 :=
@@ -165,13 +157,10 @@ theorem a2b_rkAlias_false_of_shape_eq
 @[expose] def A2bRkAliasShapeNe (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (g : Ghost) (ms : List Move) (t : DY.Bytes) : Prop :=
   let tr := runTraceMoves r ms
-  ∃ msg, parseTrSignalMsg t = some msg ∧
-    msg.version = messageVersion ∧
-    ∃ seed_s ∈ skippedSeedsFor tr msg, (∃ ks ms_, seed_s = hmac ks ms_) ∧ ∃ pqSalt st,
-      st ∈ availableStates r tr ∧
+  ∃ msg, parseTrSignalMsg t = some msg ∧ msg.version = messageVersion ∧
+    ∃ seed_s ∈ skippedSeedsFor tr msg, (∃ ks ms_, seed_s = hmac ks ms_) ∧ ∃ pqSalt st, st ∈ availableStates r tr ∧
       msg.mac = computeMac (trMsgKeys pqSalt seed_s).macKey st.peerIk st.myIk msg.wire ∧
-      ∃ c ∈ st.toDRState.recv, ∃ seed_c c',
-        findRecvChain st.recv msg.ratchetKey = none ∧
+      ∃ c ∈ st.toDRState.recv, ∃ seed_c c', findRecvChain st.recv msg.ratchetKey = none ∧
         gamma interpretation S g c.ratchetKey = gamma interpretation S g msg.ratchetKey ∧
         consumeMessageKey c msg.counter = some (seed_c, c') ∧
         gamma interpretation S g seed_c = gamma interpretation S g seed_s ∧
@@ -192,8 +181,7 @@ theorem a2b_rkAliasShapeNeExcl
   refine Or.inl ?_
   unfold MemoCollisionOn
   dsimp only
-  have ht_cat : t = DY.Concat.concat msg.wire msg.mac :=
-    TR.G1.parseTrSignalMsg_eq_concat hparse
+  have ht_cat : t = DY.Concat.concat msg.wire msg.mac := TR.G1.parseTrSignalMsg_eq_concat hparse
   have hs_t : (seed_s, (gamma' interpretation S g seed_s).shape, gamma interpretation S g seed_s) ∈
       (gamma' interpretation S g t).memo := by
     rw [ht_cat]
@@ -202,8 +190,7 @@ theorem a2b_rkAliasShapeNeExcl
     exact TR.RecvDecStepTiePure.a2b_memo_mem_computeMac_seed interpretation S g _ _ _ _ _
       (TR.RecvDecStepTiePure.a2b_self_memo_of_hmac interpretation S g hs_form)
   have hc_rt : computeMac (trMsgKeys DY.Spqr.zeroKey seed_c).macKey st.peerIk st.myIk msg.wire ∈
-      (whisperTrials interpretation r S g (runTraceMoves r ms) msg).flatMap
-        (trialTerms (honestSalts r ms) msg) :=
+      (whisperTrials interpretation r S g (runTraceMoves r ms) msg).flatMap (trialTerms (honestSalts r ms) msg) :=
     Symbolic.Swarm.CREF.Stage1Trials.computeMac_mem_whisperTrialTerms_of_byteChain
       hver hst_av hc hγrk hcons (List.mem_cons_self ..)
   have hc_new : (seed_c, (gamma' interpretation S g seed_c).shape, gamma interpretation S g seed_c) ∈
@@ -214,16 +201,14 @@ theorem a2b_rkAliasShapeNeExcl
       TR.RecvDecStepTiePure.a2b_memo_mem_computeMac_seed interpretation S g _ _ _ _ _
         (TR.RecvDecStepTiePure.a2b_self_memo_of_hmac interpretation S g hc_form)⟩
   have hs_npt : seed_s ∉ plaintextTerms (runVis r ms) := by
-    have h := TR.G1.not_mem_ptAtoms_of_view_random_isNone r ms [] (fun _ h => absurd h List.not_mem_nil)
-      seed_s (by
+    have h := TR.G1.not_mem_ptAtoms_of_view_random_isNone r ms [] (fun _ h => absurd h List.not_mem_nil) seed_s (by
         subst hs_form
         dsimp only [hmac, DY.KdfExtract.kdfExtract, DY.KdfExtract.CanKdfExtract.kdfExtract]
         rw [DY.BytesView.view?_pack_eq_none DY.Random.Random _]
         rfl)
     rwa [List.append_nil] at h
   have hc_npt : seed_c ∉ plaintextTerms (runVis r ms) := by
-    have h := TR.G1.not_mem_ptAtoms_of_view_random_isNone r ms [] (fun _ h => absurd h List.not_mem_nil)
-      seed_c (by
+    have h := TR.G1.not_mem_ptAtoms_of_view_random_isNone r ms [] (fun _ h => absurd h List.not_mem_nil) seed_c (by
         subst hc_form
         dsimp only [hmac, DY.KdfExtract.kdfExtract, DY.KdfExtract.CanKdfExtract.kdfExtract]
         rw [DY.BytesView.view?_pack_eq_none DY.Random.Random _]

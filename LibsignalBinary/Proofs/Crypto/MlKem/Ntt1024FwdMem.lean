@@ -33,7 +33,7 @@ open Arm64 (
   word16OfBytesLE word32OfBytesLE word64OfBytesLE word128OfBytesLE
 )
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp Entails Reaches emp regsOwn MachineRegs ptsTo ptsToUninit
   ptsTo_append sepConj_emp sepConj_assoc sepConj_comm sepConj_left_comm
   checkMemSPAligned evalAddrModePure applyAddrWritebackPure
@@ -43,7 +43,7 @@ open Carbon (
   word64OfBytesLE_leBytes64 word128OfBytesLE_leBytes128
   word128OfBytesLE_append_leBytes128_zero word128OfBytesLE_append_leBytes128_sixteen
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded relocSiteAt step_atom_pure_noReloc)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded relocSiteAt step_atom_pure_noReloc)
 
 private theorem length_leBytes16 (v : BitVec 16) : (leBytes16 v).length = 2 := rfl
 private theorem length_leBytes32 (v : BitVec 32) : (leBytes32 v).length = 4 := rfl
@@ -138,8 +138,8 @@ theorem reaches_realign_write2 {onExit : ProcessOutcome → Prop}
 theorem evalPure_mov_x (pc : BitVec 64) (rd rm : Reg) (rb : MachineRegs) :
     evalPureInstr? pc (.logicalShift .W64 .ORR rd .xzr rm .LSL 0) rb =
       some (pc + 4#64, rb.writeReg64 rd (rb.readReg64 rm)) := by
-  dsimp only [evalPureInstr?, Carbon.evalLogicalShiftPure, Carbon.evalLogicalPure,
-    Carbon.applyOptPState, Arm64.shiftVal, Arm64.shift64, MachineRegs.readReg,
+  dsimp only [evalPureInstr?, AtomSep.evalLogicalShiftPure, AtomSep.evalLogicalPure,
+    AtomSep.applyOptPState, Arm64.shiftVal, Arm64.shift64, MachineRegs.readReg,
     MachineRegs.readReg64, MachineRegs.writeReg]
   simp only [Nat.zero_mod, BitVec.shiftLeft_zero, BitVec.zero_or, Bool.false_eq_true, ↓reduceIte]
 
@@ -149,8 +149,8 @@ theorem evalPure_add_imm64 (pc : BitVec 64) (rd rn : Reg) (imm12 : BitVec 12) (s
       res) :
     evalPureInstr? pc (.addSubImm .W64 .ADD rd rn imm12 sh) rb =
       some (pc + 4#64, rb.writeReg64 rd res) := by
-  dsimp only [evalPureInstr?, Carbon.evalAddSubImmPure, Carbon.evalAddSubNoCarry,
-    Carbon.applyOptPState, MachineRegs.readReg, MachineRegs.writeReg]
+  dsimp only [evalPureInstr?, AtomSep.evalAddSubImmPure, AtomSep.evalAddSubNoCarry,
+    AtomSep.applyOptPState, MachineRegs.readReg, MachineRegs.writeReg]
   rw [hres]
 
 theorem evalPure_add_reg64 (pc : BitVec 64) (rd rn rm : Reg) (amt : Nat)
@@ -158,8 +158,8 @@ theorem evalPure_add_reg64 (pc : BitVec 64) (rd rn rm : Reg) (amt : Nat)
     (hres : rb.readReg64 rn + Arm64.shift64 (rb.readReg64 rm) .LSL amt = res) :
     evalPureInstr? pc (.addSubShift .W64 .ADD rd rn rm .LSL amt) rb =
       some (pc + 4#64, rb.writeReg64 rd res) := by
-  dsimp only [evalPureInstr?, Carbon.evalAddSubShiftPure, Carbon.evalAddSubNoCarry,
-    Carbon.applyOptPState, Arm64.shiftVal, MachineRegs.readReg, MachineRegs.writeReg]
+  dsimp only [evalPureInstr?, AtomSep.evalAddSubShiftPure, AtomSep.evalAddSubNoCarry,
+    AtomSep.applyOptPState, Arm64.shiftVal, MachineRegs.readReg, MachineRegs.writeReg]
   rw [hres]
 
 theorem step_seg_bcond {onExit : ProcessOutcome → Prop} {R : SepProp}
@@ -227,11 +227,11 @@ theorem step_seg_ldr128 {onExit : ProcessOutcome → Prop} {R : SepProp}
   have hfin : evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (.ldrSimd .Q128 vt addrMode) rb (leBytes128 v) =
       some ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64, rb') := by
-    dsimp only [evalMemReadFinish?, Carbon.decodeSimdSizedPure]
+    dsimp only [evalMemReadFinish?, AtomSep.decodeSimdSizedPure]
     rw [hpair, word128OfBytesLE_leBytes128, hwb, hrb']
   refine step_atom_memRead_noReloc (Entails.refl _) hoff_al (hlen ▸ hoff_bnd)
     hrel_none hal_atom hdec' hsp had (length_leBytes128 v) hfin ?_
-  rw [Carbon.atomAddr_add_off_add4, hoff4]; exact hcont
+  rw [AtomSep.atomAddr_add_off_add4, hoff4]; exact hcont
 
 theorem step_seg_str128 {onExit : ProcessOutcome → Prop} {R : SepProp}
     {atom : CodeAtom} {pl : LinkPlacement} {len off off4 : Nat} {w : BitVec 32}
@@ -262,12 +262,12 @@ theorem step_seg_str128 {onExit : ProcessOutcome → Prop} {R : SepProp}
   have heval : evalMemWrite? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (.strSimd .Q128 vt addrMode) rb =
       some (ea, leBytes128 vNew, (pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64, rb') := by
-    dsimp only [evalMemWrite?, Carbon.encodeSimdSizedPure]
+    dsimp only [evalMemWrite?, AtomSep.encodeSimdSizedPure]
     rw [hpair, hea, hv, hrb']
   have hlenEq : (leBytes128 vOld).length = (leBytes128 vNew).length := rfl
   refine step_atom_memWrite_ptsTo_noReloc (Entails.refl _) hoff_al (hlen ▸ hoff_bnd)
     hrel_none hal_atom hdec' hsp heval hlenEq ?_
-  rw [Carbon.atomAddr_add_off_add4, hoff4]; exact hcont
+  rw [AtomSep.atomAddr_add_off_add4, hoff4]; exact hcont
 
 theorem step_seg_ldp128 {onExit : ProcessOutcome → Prop} {R : SepProp}
     {atom : CodeAtom} {pl : LinkPlacement} {len off off4 : Nat} {w : BitVec 32}
@@ -315,12 +315,12 @@ theorem step_seg_ldp128 {onExit : ProcessOutcome → Prop} {R : SepProp}
   have hfin : evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (.ldpSimd .Q128 vt1 vt2 addrMode) rb (leBytes128 v1 ++ leBytes128 v2) =
       some ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64, rb') := by
-    dsimp only [evalMemReadFinish?, Carbon.decodeSimdSizedPure, SimdMemSize.bytes]
+    dsimp only [evalMemReadFinish?, AtomSep.decodeSimdSizedPure, SimdMemSize.bytes]
     rw [hpair, word128OfBytesLE_append_leBytes128_zero, word128OfBytesLE_append_leBytes128_sixteen,
       word128OfBytesLE_leBytes128, hwb, hrb']
   refine step_atom_memRead_noReloc (Entails.refl _) hoff_al (hlen ▸ hoff_bnd)
     hrel_none hal_atom hdec' hsp had hlen32 hfin ?_
-  rw [Carbon.atomAddr_add_off_add4, hoff4, ← hmerge v1 v2 (regsOwn rb')]
+  rw [AtomSep.atomAddr_add_off_add4, hoff4, ← hmerge v1 v2 (regsOwn rb')]
   exact hcont
 
 theorem step_seg_stp128 {onExit : ProcessOutcome → Prop} {R : SepProp}
@@ -367,13 +367,13 @@ theorem step_seg_stp128 {onExit : ProcessOutcome → Prop} {R : SepProp}
       (.stpSimd .Q128 vt1 vt2 addrMode) rb =
       some (ea, leBytes128 v1New ++ leBytes128 v2New,
         (pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64, rb') := by
-    dsimp only [evalMemWrite?, Carbon.encodeSimdSizedPure]
+    dsimp only [evalMemWrite?, AtomSep.encodeSimdSizedPure]
     rw [hpair, hea, hv1, hv2, hrb']
   have hlenEq : (leBytes128 v1Old ++ leBytes128 v2Old).length =
       (leBytes128 v1New ++ leBytes128 v2New).length := rfl
   refine step_atom_memWrite_ptsTo_noReloc (Entails.refl _) hoff_al (hlen ▸ hoff_bnd)
     hrel_none hal_atom hdec' hsp heval hlenEq ?_
-  rw [Carbon.atomAddr_add_off_add4, hoff4, ← hmerge v1New v2New (regsOwn rb')]
+  rw [AtomSep.atomAddr_add_off_add4, hoff4, ← hmerge v1New v2New (regsOwn rb')]
   exact hcont
 
 theorem step_seg_ldr32_simd {onExit : ProcessOutcome → Prop} {R : SepProp}
@@ -410,11 +410,11 @@ theorem step_seg_ldr32_simd {onExit : ProcessOutcome → Prop} {R : SepProp}
   have hfin : evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (.ldrSimd .S32 vt addrMode) rb (leBytes32 w32) =
       some ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64, rb') := by
-    dsimp only [evalMemReadFinish?, Carbon.decodeSimdSizedPure]
+    dsimp only [evalMemReadFinish?, AtomSep.decodeSimdSizedPure]
     rw [hpair, word32OfBytesLE_leBytes32, hval, hwb, hrb']
   refine step_atom_memRead_noReloc (Entails.refl _) hoff_al (hlen ▸ hoff_bnd)
     hrel_none hal_atom hdec' hsp had (length_leBytes32 w32) hfin ?_
-  rw [Carbon.atomAddr_add_off_add4, hoff4]; exact hcont
+  rw [AtomSep.atomAddr_add_off_add4, hoff4]; exact hcont
 
 theorem step_seg_ldr64_simd {onExit : ProcessOutcome → Prop} {R : SepProp}
     {atom : CodeAtom} {pl : LinkPlacement} {len off off4 : Nat} {w : BitVec 32}
@@ -450,11 +450,11 @@ theorem step_seg_ldr64_simd {onExit : ProcessOutcome → Prop} {R : SepProp}
   have hfin : evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (.ldrSimd .D64 vt addrMode) rb (leBytes64 w64) =
       some ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64, rb') := by
-    dsimp only [evalMemReadFinish?, Carbon.decodeSimdSizedPure]
+    dsimp only [evalMemReadFinish?, AtomSep.decodeSimdSizedPure]
     rw [hpair, word64OfBytesLE_leBytes64, hval, hwb, hrb']
   refine step_atom_memRead_noReloc (Entails.refl _) hoff_al (hlen ▸ hoff_bnd)
     hrel_none hal_atom hdec' hsp had (length_leBytes64 w64) hfin ?_
-  rw [Carbon.atomAddr_add_off_add4, hoff4]; exact hcont
+  rw [AtomSep.atomAddr_add_off_add4, hoff4]; exact hcont
 
 private theorem zext16_trunc32_zext64 (w16 : BitVec 16) :
     ((w16.zeroExtend 64).truncate 32).zeroExtend 64 = w16.zeroExtend 64 := by
@@ -504,13 +504,13 @@ theorem step_seg_ldrh16 {onExit : ProcessOutcome → Prop} {R : SepProp}
   have hfin : evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (.ldr .W32 .H16 false rt addrMode) rb (leBytes16 w16) =
       some ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64, rb') := by
-    dsimp only [evalMemReadFinish?, Carbon.decodeMemSizedPure, MachineRegs.writeReg,
+    dsimp only [evalMemReadFinish?, AtomSep.decodeMemSizedPure, MachineRegs.writeReg,
       MachineRegs.writeReg32]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [hpair, word16OfBytesLE_leBytes16, zext16_trunc32_zext64, hval, hwb, hrb']
   refine step_atom_memRead_noReloc (Entails.refl _) hoff_al (hlen ▸ hoff_bnd)
     hrel_none hal_atom hdec' hsp had (length_leBytes16 w16) hfin ?_
-  rw [Carbon.atomAddr_add_off_add4, hoff4]; exact hcont
+  rw [AtomSep.atomAddr_add_off_add4, hoff4]; exact hcont
 
 /-! ## 4. Slot-Tree Decompositions (`polySlot8`, `zetaSlot16`, `uninit` 16B Scratch) -/
 
@@ -690,20 +690,20 @@ theorem reaches_with_slots16 {onExit : ProcessOutcome → Prop}
     Reaches onExit pc (ptsToUninit (base + BitVec.ofNat 64 startOff) (16 * n) ∗ R) post := by
   induction n generalizing startOff R with
   | zero =>
-    simp only [Nat.mul_zero, Carbon.ptsToUninit_zero]
-    rw [Carbon.emp_sepConj]
+    simp only [Nat.mul_zero, AtomSep.ptsToUninit_zero]
+    rw [AtomSep.emp_sepConj]
     have h0 := h [] rfl
-    simpa [slots16, Carbon.emp_sepConj] using h0
+    simpa [slots16, AtomSep.emp_sepConj] using h0
   | succ k ih =>
     have hmul : 16 * (k + 1) = 16 + 16 * k := by omega
-    rw [hmul, Carbon.ptsToUninit_add (by omega)]
+    rw [hmul, AtomSep.ptsToUninit_add (by omega)]
     have hadd : (base + BitVec.ofNat 64 startOff) + 16#64 =
         base + BitVec.ofNat 64 (startOff + 16) := by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
     rw [hadd, sepConj_assoc]
     refine Reaches.materialize_uninit (base + BitVec.ofNat 64 startOff) 16 fun bs hbs => ?_
     have hbs128 : bs = leBytes128 (word128OfBytesLE bs 0) := by
-      have htake := Carbon.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega)
+      have htake := AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega)
       rw [List.drop_zero, List.take_of_length_le (by omega)] at htake
       exact htake.symm
     rw [hbs128, show (ptsTo (base + BitVec.ofNat 64 startOff) .full
@@ -731,7 +731,7 @@ theorem reaches_restore_slots16 {onExit : ProcessOutcome → Prop}
     Reaches onExit pc (slots16 base startOff vs ∗ R) post := by
   induction vs generalizing startOff R with
   | nil =>
-    simpa [slots16, Carbon.ptsToUninit_zero] using h
+    simpa [slots16, AtomSep.ptsToUninit_zero] using h
   | cons v vs ih =>
     dsimp only [slots16, List.length_cons] at hbnd h ⊢
     rw [sepConj_assoc]
@@ -747,15 +747,15 @@ theorem reaches_restore_slots16 {onExit : ProcessOutcome → Prop}
     refine Reaches.bupd_left
       (Q := ptsToUninit (base + BitVec.ofNat 64 startOff) 16 ∗
         (ptsToUninit (base + BitVec.ofNat 64 (startOff + 16)) (16 * vs.length) ∗ R)) ?_ ?_
-    · have hu := Carbon.ptsTo_uninit_of_full (base + BitVec.ofNat 64 startOff) (leBytes128 v)
+    · have hu := AtomSep.ptsTo_uninit_of_full (base + BitVec.ofNat 64 startOff) (leBytes128 v)
       rw [length_leBytes128] at hu
-      exact Entails.trans (Carbon.sepConj_mono_left _ hu) (Carbon.bupd_frame_r _ _)
+      exact Entails.trans (AtomSep.sepConj_mono_left _ hu) (AtomSep.bupd_frame_r _ _)
     · rw [← sepConj_assoc]
       have hadd : (base + BitVec.ofNat 64 startOff) + 16#64 =
           base + BitVec.ofNat 64 (startOff + 16) := by
         rw [BitVec.add_assoc, ← BitVec.ofNat_add]
       have hmul : 16 + 16 * vs.length = 16 * (vs.length + 1) := by omega
-      rw [← hadd, ← Carbon.ptsToUninit_add (by omega), hmul]
+      rw [← hadd, ← AtomSep.ptsToUninit_add (by omega), hmul]
       exact h
 
 end LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdMem

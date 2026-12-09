@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Carbon Carbon.ObjLink VDec.IR
+open Arm64 AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## 1. Total Stack Frame Partition (`FrameLayout`) -/
 
@@ -45,12 +45,18 @@ inductive FrameRegion where
   | pad (off : Nat) (sz : Nat)
   deriving Repr
 
-/-- Complete static stack-frame partition for a function. -/
+/-- Complete static stack-frame partition for a function, plus optional byte size (multiple of 8)
+    of the read-only incoming caller stack argument area `[entrySp + 0, entrySp + stackArgsBytes)`. -/
 structure FrameLayout where
   frameSize : Nat
   maxCalleeStack : Nat
   regions : List FrameRegion
+  stackArgsBytes : Nat := 0
   deriving Repr
+
+/-- Number of 8-byte read-only incoming caller stack argument slots. -/
+@[expose] def FrameLayout.numStackArgs (lay : FrameLayout) : Nat :=
+  lay.stackArgsBytes / 8
 
 /-- Check that `regions` form an exact contiguous partition of `[curOff, frameSize)` with
     sequential alloca/slot IDs and aligned 4/8/16-byte private slots. -/
@@ -68,10 +74,12 @@ structure FrameLayout where
       (off == curOff) && decide (0 < sz) &&
       checkFramePartitionAux frameSize (curOff + sz) nextAlloca nextSlot rest
 
-/-- Validate frame alignment, size cap (`≤ 1048576`), callee stack alignment, and total partition. -/
+/-- Validate frame alignment, size cap (`≤ 1048576`), caller stack-arg alignment/cap, and total partition. -/
 @[expose] def FrameLayout.checkValid (lay : FrameLayout) : Bool :=
   (lay.frameSize % 16 == 0) &&
   decide (lay.frameSize ≤ 1048576) &&
+  (lay.stackArgsBytes % 8 == 0) &&
+  decide (lay.stackArgsBytes ≤ 1048576) &&
   checkFramePartitionAux lay.frameSize 0 0 0 lay.regions
 
 /-- Check that every escaped `alloca` starts at an 8-byte aligned offset from frame bottom. -/
@@ -109,6 +117,12 @@ theorem FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le (lay : FrameLayou
   rcases h with hpos | hall
   · left; omega
   · right; exact hall
+
+/-- Setting `maxCalleeStack` to any `mcs` preserves `allAllocasNonNull` when it already holds at `0`. -/
+theorem FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero (lay : FrameLayout) (mcs : Nat)
+    (h : ({ lay with maxCalleeStack := 0 } : FrameLayout).allAllocasNonNull = true) :
+    ({ lay with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
+  FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le { lay with maxCalleeStack := 0 } h (Nat.zero_le mcs)
 
 /-- Byte sizes of all escaped `alloca` regions in order `0 .. n-1`. -/
 @[expose] def FrameLayout.allocaSizesAux : List FrameRegion → List Nat
@@ -215,7 +229,7 @@ inductive CalleeReg where
   [.x19, .x20, .x21, .x22, .x23, .x24, .x25, .x26, .x27, .x28, .x29, .x30]
 
 /-- Callee-saved GPRs plus `x30` required to be restored under `flavor`. -/
-@[expose] def CalleeReg.allFor : Carbon.AbiFlavor → List CalleeReg
+@[expose] def CalleeReg.allFor : AtomSep.AbiFlavor → List CalleeReg
   | .sysv => CalleeReg.all
   | .fixedX18 => .x18 :: CalleeReg.all
 
@@ -263,11 +277,13 @@ inductive SymVal where
   | .codeTarget _ _ _ => false
   | .ssa _ _ => false
 
-/-- Unified abstract location (register, private stack slot, or SIMD vector register). -/
+/-- Unified abstract location (register, private stack slot, SIMD vector register,
+    or read-only incoming caller stack argument slot). -/
 inductive Loc where
   | gpr (idx : BitVec 5)
   | slot (id : Nat)
   | vreg (idx : BitVec 5)
+  | stackArg (idx : Nat)
   deriving Repr
 
 /-- Per-block entry certificate emitted by `arm64-decompile` and checked at every edge. -/
@@ -284,6 +300,7 @@ structure FnHints where
   layout : FrameLayout
   blockIns : List FnBlockInHint
   retRegs : List (Reg × Ty) := []
+  retVRegs : List VReg := []
   deriving Repr
 
 /-! ## 3. Function Lifter State (`FnLiftState`) & Helpers -/
@@ -319,11 +336,11 @@ end
     nextId := st.nextId + retCount
     revOps := op :: st.revOps })
 
-@[expose] def FnLiftState.pushCall (st : FnLiftState) (sym : SymId) (argDbs : List Nat) (retCount : Nat) :
-    Nat × FnLiftState :=
+@[expose] def FnLiftState.pushCall (st : FnLiftState) (sym : SymId) (argDbs : List Nat)
+    (retCount : Nat) (vretCount : Nat := 0) : Nat × FnLiftState :=
   (st.nextId, { st with
-    nextId := st.nextId + retCount
-    revOps := .call sym argDbs retCount :: st.revOps })
+    nextId := st.nextId + (retCount + vretCount)
+    revOps := .call sym argDbs retCount vretCount :: st.revOps })
 
 /-- Predicate selecting AAPCS64 callee-saved SIMD registers (`d8..d15`). -/
 @[expose] def isCalleeSavedVregIdx (idx : Nat) : Bool :=
@@ -333,6 +350,7 @@ end
   | .gpr idx => if decide (idx.toNat < 31) then st.gpr.get idx.toNat else none
   | .slot id => (st.slots[id]?).join
   | .vreg idx => (st.vreg.get idx.toNat).map (fun id => .ssa id .v128)
+  | .stackArg _ => none
 
 @[expose] def FnLiftState.setLoc (st : FnLiftState) : Loc → Option SymVal → Option FnLiftState
   | .gpr idx, v =>
@@ -344,6 +362,7 @@ end
   | .vreg idx, some (.ssa id .v128) =>
       some { st with vreg := st.vreg.set (some id) idx.toNat }
   | .vreg _, some _ => none
+  | .stackArg _, _ => none
 
 @[expose] def FnLiftState.writeGpr (st : FnLiftState) (rd : Reg) (v : SymVal) : Option FnLiftState :=
   match rd with
@@ -396,6 +415,17 @@ end
 
 @[expose] def FnLiftState.emit3 (st : FnLiftState) (op : PureOp) (a b c : Nat) : Nat × FnLiftState :=
   st.pushOp (.pure op [toDeBruijn st.nextId a, toDeBruijn st.nextId b, toDeBruijn st.nextId c])
+
+/-- Read a `.v128` SSA ID from a SIMD vector register, materializing an undefined register
+    (`none`) via two `.undef64` ops combined with `.fmovDFrom64` + `.fmovHiDFrom64`. -/
+@[expose] def FnLiftState.readVregOrUndef (st : FnLiftState) (vn : VReg) : Nat × FnLiftState :=
+  match st.readVreg vn with
+  | some id => (id, st)
+  | none =>
+      let (lo, st1) := st.pushOp .undef64
+      let (hi, st2) := st1.pushOp .undef64
+      let (v0, st3) := st2.emit1 .fmovDFrom64 lo
+      st3.emit2 .fmovHiDFrom64 v0 hi
 
 /-- Materialize an `.entrySp off` symbolic pointer as a `PureOp.allocaAddr` SSA value using `lay`. -/
 @[expose] def materializeEntrySp (lay : FrameLayout) (st : FnLiftState) (off : Int) :
@@ -526,7 +556,7 @@ end
 
 /-- Predicate selecting callee-saved GPRs preserved across calls under `flavor`
     (`x19..x29` under `.sysv`; `x18..x29` under `.fixedX18`). -/
-@[expose] def isCalleeSavedGprIdxFor (flavor : Carbon.AbiFlavor) (idx : Nat) : Bool :=
+@[expose] def isCalleeSavedGprIdxFor (flavor : AtomSep.AbiFlavor) (idx : Nat) : Bool :=
   match flavor with
   | .sysv => isCalleeSavedGprIdx idx
   | .fixedX18 => decide (idx = 18) || isCalleeSavedGprIdx idx
@@ -556,7 +586,7 @@ end
     `.fixedX18`), `flags`, and SIMD registers (preserving low 64 bits of `d8..d15` selected by
     `preserveDMask` with an `.undef64` upper half). -/
 @[expose] def FnLiftState.clobberForCall (st : FnLiftState)
-    (flavor : Carbon.AbiFlavor := .sysv) (preserveDMask : BitVec 8 := 0#8) : FnLiftState :=
+    (flavor : AtomSep.AbiFlavor := .sysv) (preserveDMask : BitVec 8 := 0#8) : FnLiftState :=
   let st0 : FnLiftState := { st with
     gpr := maskRegTreeAux (isCalleeSavedGprIdxFor flavor) 0 1 st.gpr
     vreg := RegTree.mk32 none
@@ -604,6 +634,53 @@ end
           match lay.findSlotExact relInt.toNat 8, lay.findSlotExact (relInt.toNat + 8) 8 with
           | some s1, some s2 => some (s1, s2)
           | _, _ => none
+        else none
+    | _ => none
+
+/-- Resolve a direct frame-pointer-relative address `(baseOff + imm)` with `effOff ≥ 0` to an
+    incoming read-only caller stack argument slot `(slotIdx, byteOff)` where
+    `effOff = 8 * slotIdx + byteOff`, `slotIdx < lay.numStackArgs`, and `byteOff + width ≤ 8`. -/
+@[expose] def resolveDirectStackArg (lay : FrameLayout) (rn : Reg) (st : FnLiftState)
+    (imm : BitVec 64) (width : Nat) : Option (Nat × Nat) :=
+  let isFrameBase : Bool :=
+    match rn with
+    | .sp => true
+    | .gpr idx => idx == 29#5
+    | .xzr => false
+  if !isFrameBase then none
+  else
+    match st.readRegSym rn with
+    | some (.entrySp baseOff) =>
+        let effOff : Int := baseOff + imm.toInt
+        if decide (0 ≤ effOff) then
+          let offNat : Nat := effOff.toNat
+          let slotIdx : Nat := offNat / 8
+          let byteOff : Nat := offNat % 8
+          if decide (slotIdx < lay.numStackArgs) && decide (byteOff + width ≤ 8) then
+            some (slotIdx, byteOff)
+          else none
+        else none
+    | _ => none
+
+/-- Resolve a direct frame-pointer-relative 16-byte pair address `(baseOff + imm)` with `effOff ≥ 0`
+    and `effOff % 8 = 0` to two adjacent incoming caller stack argument slots `(slotIdx, slotIdx + 1)`. -/
+@[expose] def resolveDirectStackArgPair (lay : FrameLayout) (rn : Reg) (st : FnLiftState)
+    (imm : BitVec 64) : Option (Nat × Nat) :=
+  let isFrameBase : Bool :=
+    match rn with
+    | .sp => true
+    | .gpr idx => idx == 29#5
+    | .xzr => false
+  if !isFrameBase then none
+  else
+    match st.readRegSym rn with
+    | some (.entrySp baseOff) =>
+        let effOff : Int := baseOff + imm.toInt
+        if decide (0 ≤ effOff) && (effOff % 8 == 0) then
+          let slotIdx : Nat := effOff.toNat / 8
+          if decide (slotIdx + 1 < lay.numStackArgs) then
+            some (slotIdx, slotIdx + 1)
+          else none
         else none
     | _ => none
 

@@ -63,8 +63,7 @@ variable (interpretation : ExternInterpretation)
 theorem prom_not_recvCollision_of_not_dirtyAt₂ {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {g : Ghost}
     {ms₀ pre post : List Move} {m : Move} {acc mid : List MachineEvent}
-    {b pt : HwBytes} {pf : PreKeyFields} {t : DY.Bytes}
-    (hpf : parsePreKeyWire b = some pf)
+    {b pt : HwBytes} {pf : PreKeyFields} {t : DY.Bytes} (hpf : parsePreKeyWire b = some pf)
     (hc : CleanBy interpretation r S who ok g (ms₀ ++ (pre ++ m :: post)) (acc ++ promAccBlk b mid pt))
     (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc (promAccBlk b mid pt))
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
@@ -76,8 +75,7 @@ theorem prom_not_recvCollision_of_not_dirtyAt₂ {r : ProtocolSetup} {S : Opaque
 theorem prom_currentRead_of_not_dirtyAt₂ {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
     {g : Ghost} {ms₀ pre post : List Move} {m : Move}
-    {acc mid : List MachineEvent} {b pt : HwBytes} {pf : PreKeyFields}
-    (hpf : parsePreKeyWire b = some pf)
+    {acc mid : List MachineEvent} {b pt : HwBytes} {pf : PreKeyFields} (hpf : parsePreKeyWire b = some pf)
     (hc : CleanBy interpretation r S who ok g (ms₀ ++ (pre ++ m :: post)) (acc ++ promAccBlk b mid pt))
     (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc (promAccBlk b mid pt))
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)

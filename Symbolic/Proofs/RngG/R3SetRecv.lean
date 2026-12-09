@@ -36,13 +36,11 @@ theorem set_append_singleton_last {α : Type} (xs : List α) (x x' : α) :
     rw [hIdx]
     exact congrArg (a :: ·) ih
 
-theorem drop_append_singleton_of_le {α : Type} {xs : List α} {x : α} {k : Nat}
-    (hk : k ≤ xs.length) :
+theorem drop_append_singleton_of_le {α : Type} {xs : List α} {x : α} {k : Nat} (hk : k ≤ xs.length) :
     (xs ++ [x]).drop k = xs.drop k ++ [x] :=
   List.drop_append_of_le_length hk
 
-theorem uint32_ofBitVec_le_iff (a : UInt32) (b : BitVec 32) :
-    a ≤ UInt32.ofBitVec b ↔ a.toBitVec ≤ b := by
+theorem uint32_ofBitVec_le_iff (a : UInt32) (b : BitVec 32) : a ≤ UInt32.ofBitVec b ↔ a.toBitVec ≤ b := by
   rfl
 
 theorem uint32_ofBitVec_ne_u32Max_of_ne_allOnes {b : BitVec 32}

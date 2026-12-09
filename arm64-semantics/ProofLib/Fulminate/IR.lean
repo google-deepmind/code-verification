@@ -31,7 +31,7 @@ public meta section
 
 set_option autoImplicit false
 
-namespace Carbon.Fulminate
+namespace AtomSep.Fulminate
 
 open Lean Meta
 
@@ -407,8 +407,8 @@ def isErasedType (ty : Expr) : MetaM Bool := do
   match fn with
   | .const c _ =>
     if c == ``Nat then return false
-    if c == `Carbon.Dfrac || c == `Carbon.Qp || c == `Carbon.GName ||
-       c == `Carbon.VaGranularity || c == `Arm64.Process.ProcessOutcome then
+    if c == `AtomSep.Dfrac || c == `AtomSep.Qp || c == `AtomSep.GName ||
+       c == `AtomSep.VaGranularity || c == `Arm64.Process.ProcessOutcome then
       return true
     if ty.isForall then
       let bodyTy := ty.bindingBody!
@@ -420,26 +420,26 @@ def isErasedType (ty : Expr) : MetaM Bool := do
     return false
   | _ => return false
 
-/-- Check if a Lean type is `Carbon.Dfrac`. -/
+/-- Check if a Lean type is `AtomSep.Dfrac`. -/
 def isDfracType (ty : Expr) : MetaM Bool := do
   let ty ← whnf ty
-  return ty.getAppFn.isConstOf `Carbon.Dfrac
+  return ty.getAppFn.isConstOf `AtomSep.Dfrac
 
-/-- Check if a Lean type is `Carbon.GName` (checking before `whnf` unfolds `abbrev GName := Nat`). -/
+/-- Check if a Lean type is `AtomSep.GName` (checking before `whnf` unfolds `abbrev GName := Nat`). -/
 def isGNameType (ty : Expr) : Bool :=
-  ty.getAppFn.isConstOf `Carbon.GName
+  ty.getAppFn.isConstOf `AtomSep.GName
 
-/-- Check if a Lean type is `Carbon.ObjLink.LinkPlacement`. -/
+/-- Check if a Lean type is `AtomSep.ObjLink.LinkPlacement`. -/
 def isLinkPlacementType (ty : Expr) : MetaM Bool := do
-  if ty.getAppFn.isConstOf `Carbon.ObjLink.LinkPlacement then return true
+  if ty.getAppFn.isConstOf `AtomSep.ObjLink.LinkPlacement then return true
   let ty ← whnf ty
-  return ty.getAppFn.isConstOf `Carbon.ObjLink.LinkPlacement
+  return ty.getAppFn.isConstOf `AtomSep.ObjLink.LinkPlacement
 
-/-- Check if a Lean type is `Carbon.MachineRegs`. -/
+/-- Check if a Lean type is `AtomSep.MachineRegs`. -/
 def isMachineRegsType (ty : Expr) : MetaM Bool := do
-  if ty.getAppFn.isConstOf `Carbon.MachineRegs then return true
+  if ty.getAppFn.isConstOf `AtomSep.MachineRegs then return true
   let ty ← whnf ty
-  return ty.getAppFn.isConstOf `Carbon.MachineRegs
+  return ty.getAppFn.isConstOf `AtomSep.MachineRegs
 
 /-- Evaluate a closed `Nat` expression to a concrete `Nat` when possible. -/
 partial def evalNatConst? (e : Expr) : MetaM (Option Nat) := do
@@ -477,14 +477,14 @@ mutual
     types into `CompileState.rustMod`. -/
 partial def lowerType (ty : Expr) : CompileM RustTy := do
   if isGNameType ty then return .erased
-  if ty.getAppFn.isConstOf `Carbon.Dfrac then return .erased
-  if ty.getAppFn.isConstOf `Carbon.Qp then return .erased
-  if ty.getAppFn.isConstOf `Carbon.VaGranularity then return .erased
-  if ty.getAppFn.isConstOf `Carbon.ObjLink.LinkPlacement then return .ref .elfSymTab
-  if ty.getAppFn.isConstOf `Carbon.MachineRegs then return .guestState
-  if ty.getAppFn.isConstOf `Carbon.SimdRegs then return .simdRegs
+  if ty.getAppFn.isConstOf `AtomSep.Dfrac then return .erased
+  if ty.getAppFn.isConstOf `AtomSep.Qp then return .erased
+  if ty.getAppFn.isConstOf `AtomSep.VaGranularity then return .erased
+  if ty.getAppFn.isConstOf `AtomSep.ObjLink.LinkPlacement then return .ref .elfSymTab
+  if ty.getAppFn.isConstOf `AtomSep.MachineRegs then return .guestState
+  if ty.getAppFn.isConstOf `AtomSep.SimdRegs then return .simdRegs
   if ty.getAppFn.isConstOf `Arm64.PState then return .pstate
-  if ty.getAppFn.isConstOf `Carbon.SepProp then return .result .unit .string
+  if ty.getAppFn.isConstOf `AtomSep.SepProp then return .result .unit .string
 
   let ty ← whnf ty
   if ty.isSort then return .erased
@@ -514,12 +514,12 @@ partial def lowerType (ty : Expr) : CompileM RustTy := do
     return .option (← lowerType elemTy)
   | .const ``Prod _, #[aTy, bTy] =>
     return .tuple [← lowerType aTy, ← lowerType bTy]
-  | .const `Carbon.MachineRegs _, _ => return .guestState
-  | .const `Carbon.SimdRegs _, _ => return .simdRegs
+  | .const `AtomSep.MachineRegs _, _ => return .guestState
+  | .const `AtomSep.SimdRegs _, _ => return .simdRegs
   | .const `Arm64.PState _, _ => return .pstate
-  | .const `Carbon.ObjLink.LinkPlacement _, _ => return .ref .elfSymTab
-  | .const `Carbon.SepProp _, _ => return .result .unit .string
-  | .const `Carbon.Dfrac _, _ | .const `Carbon.Qp _, _ | .const `Carbon.VaGranularity _, _ =>
+  | .const `AtomSep.ObjLink.LinkPlacement _, _ => return .ref .elfSymTab
+  | .const `AtomSep.SepProp _, _ => return .result .unit .string
+  | .const `AtomSep.Dfrac _, _ | .const `AtomSep.Qp _, _ | .const `AtomSep.VaGranularity _, _ =>
     return .erased
   | .const indName _, _ =>
     let env ← getEnv
@@ -600,4 +600,4 @@ partial def ensureInductiveEmitted (indName : Name) (indVal : InductiveVal) : Co
 
 end
 
-end Carbon.Fulminate
+end AtomSep.Fulminate

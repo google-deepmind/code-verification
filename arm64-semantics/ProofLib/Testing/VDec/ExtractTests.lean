@@ -19,13 +19,13 @@ Exercises the full verified pure / read-only decompilation-into-logic pipeline w
 IR proof lines**:
 1. Pure register-only 10-instruction AArch64 DAG (`cmp`, `b.cc`, `madd`, `extr`/`ror`, `cset`, `ret`)
    → `checkFnDecompiled` (`decide +kernel`) + `extractPure` (`decide +kernel`) + `evalPure`
-   translation validation + `liftFnAtom_extractPure_reg_sound` → `Carbon.AbiCallOk`, with axioms
+   translation validation + `liftFnAtom_extractPure_reg_sound` → `AtomSep.AbiCallOk`, with axioms
    pinned strictly to `[propext, Classical.choice, Quot.sound]`.
 2. Read-only struct DAG (`ldrsh`, `ldr x`, `cmp`, `ccmp`, `cset`, `ret`) over `ptsTo base dq bs`
-   → `regionsOwn [(base, dq, bs)]` → `liftFnAtom_extractPure_sound` → `Carbon.AbiCallOk`, plus
+   → `regionsOwn [(base, dq, bs)]` → `liftFnAtom_extractPure_sound` → `AtomSep.AbiCallOk`, plus
    `abiCallOk_of_pure_spec_conseq` transfer to a custom `AbiSpec`.
 3. Fuel-indexed byte-slice sum loop over `ptsTo base dq bs` → `evalPureFuel_sound` with
-   `fuel := len + 2` → `liftFnAtom_pure_sound` → `Carbon.AbiCallOk`.
+   `fuel := len + 2` → `liftFnAtom_pure_sound` → `AtomSep.AbiCallOk`.
 4. `#guard_msgs` negative tests confirming `extractPure` rejects functions with `.store`, `.call`,
    `.allocaAddr`, or CFG cycles.
 -/
@@ -36,7 +36,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 private def extractCalleeSymLocs : List (Loc × SymVal) :=
   CalleeReg.all.map (fun c => (.gpr c.toIdx, .savedCallee c))
@@ -174,7 +174,7 @@ private theorem pureRegDag_eval_eq (symAddr : SymId → BitVec 64) (x0 x1 x2 : B
     cases (x0 ^^^ x1) == x2 <;> rfl
   · simp only [hlt, decide_false, Bool.false_eq_true, ↓reduceIte]
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` with **0 manual IR proof lines**. -/
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` with **0 manual IR proof lines**. -/
 theorem pureRegDag_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]
     (hctx : ctx ⊢ CodeAtomLoaded pureRegDagAtom pl) :
@@ -271,17 +271,17 @@ private theorem readStructDag_extracted_ok :
 
 /-- Pure functional model for the read-only struct inspection DAG. -/
 def readStructDagModel (bs : List (BitVec 8)) (thresh : BitVec 64) : BitVec 64 :=
-  let h16 : BitVec 64 := (word16OfBytesLE (Carbon.Pure.readSlice bs 0 2) 0).signExtend 64
-  let u64 : BitVec 64 := word64OfBytesLE (Carbon.Pure.readSlice bs 8 8) 0
+  let h16 : BitVec 64 := (word16OfBytesLE (AtomSep.Pure.readSlice bs 0 2) 0).signExtend 64
+  let u64 : BitVec 64 := word64OfBytesLE (AtomSep.Pure.readSlice bs 8 8) 0
   if ConditionHolds .GE (subPState h16 0#64) && (u64 == thresh) then 1#64 else 0#64
 
 private theorem readStructDag_eval_eq (symAddr : SymId → BitVec 64)
     (base thresh : BitVec 64) (bs : List (BitVec 8)) (hlen : bs.length = 16) :
     evalPure readStructDagProg symAddr [(base, bs)] [.i64 base, .i64 thresh] =
       some [.i64 (readStructDagModel bs thresh)] := by
-  have hread0 : readMemRegions [(base, bs)] base .H16 = some (Carbon.Pure.readSlice bs 0 2) := by
+  have hread0 : readMemRegions [(base, bs)] base .H16 = some (AtomSep.Pure.readSlice bs 0 2) := by
     simp [readMemRegions, MemWidth.bytes, hlen]
-  have hread8 : readMemRegions [(base, bs)] (base + 8#64) .X64 = some (Carbon.Pure.readSlice bs 8 8) := by
+  have hread8 : readMemRegions [(base, bs)] (base + 8#64) .X64 = some (AtomSep.Pure.readSlice bs 8 8) := by
     have hsub : (base + 8#64 - base).toNat = 8 := by
       rw [BitVec.add_comm, BitVec.add_sub_cancel]; rfl
     simp [readMemRegions, MemWidth.bytes, hsub, hlen]
@@ -291,16 +291,16 @@ private theorem readStructDag_eval_eq (symAddr : SymId → BitVec 64)
   ir_extract_eq
   rw [hread8]
   ir_extract_eq
-  cases hge : ConditionHolds .GE (subPState ((word16OfBytesLE (Carbon.Pure.readSlice bs 0 2) 0).signExtend 64) 0#64)
+  cases hge : ConditionHolds .GE (subPState ((word16OfBytesLE (AtomSep.Pure.readSlice bs 0 2) 0).signExtend 64) 0#64)
   · simp [ConditionHolds, PState.ofBits4]
   · simp only [↓reduceIte, Bool.true_and]
-    have hne : ConditionHolds .NE (subPState (word64OfBytesLE (Carbon.Pure.readSlice bs 8 8) 0) thresh) =
-        !(word64OfBytesLE (Carbon.Pure.readSlice bs 8 8) 0 == thresh) := by
+    have hne : ConditionHolds .NE (subPState (word64OfBytesLE (AtomSep.Pure.readSlice bs 8 8) 0) thresh) =
+        !(word64OfBytesLE (AtomSep.Pure.readSlice bs 8 8) 0 == thresh) := by
       simp [ConditionHolds, subPState_z]
     rw [hne]
-    cases (word64OfBytesLE (Carbon.Pure.readSlice bs 8 8) 0 == thresh) <;> rfl
+    cases (word64OfBytesLE (AtomSep.Pure.readSlice bs 8 8) 0 == thresh) <;> rfl
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` via `liftFnAtom_extractPure_sound` (0 manual IR proof lines). -/
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` via `liftFnAtom_extractPure_sound` (0 manual IR proof lines). -/
 theorem readStructDag_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]
     (dq : Dfrac) (bs : List (BitVec 8))
@@ -476,8 +476,8 @@ private theorem byteSumLoop_body_eval (symAddr : SymId → BitVec 64)
       have hdrop : bs.drop off = bs[off] :: bs.drop (off + 1) :=
         List.drop_eq_getElem_cons hoffLt
       have hread : readMemRegions [(base, bs)] (base + BitVec.ofNat 64 off) .B8 = some [bs[off]] := by
-        have hslice : Carbon.Pure.readSlice bs off 1 = [bs[off]] := by
-          rw [Carbon.Pure.readSlice, hdrop]; rfl
+        have hslice : AtomSep.Pure.readSlice bs off 1 = [bs[off]] := by
+          rw [AtomSep.Pure.readSlice, hdrop]; rfl
         have hbnd : off + 1 ≤ bs.length := by omega
         simp [readMemRegions, MemWidth.bytes, hsub, hbnd, hslice]
       rw [evalPureFuel_succ, byteSumLoop_blk1]
@@ -555,7 +555,7 @@ private theorem byteSumLoop_eval (symAddr : SymId → BitVec 64)
     have hbody := byteSumLoop_body_eval symAddr base bs hlt len.toNat 0 0#64 hpos (by omega)
     simpa [List.drop_zero] using hbody
 
-/-- End-to-end loop `CodeAtom` → `Carbon.AbiCallOk` via `liftFnAtom_pure_sound` (0 manual IR proof lines). -/
+/-- End-to-end loop `CodeAtom` → `AtomSep.AbiCallOk` via `liftFnAtom_pure_sound` (0 manual IR proof lines). -/
 theorem byteSumLoop_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]
     (dq : Dfrac) (bs : List (BitVec 8))

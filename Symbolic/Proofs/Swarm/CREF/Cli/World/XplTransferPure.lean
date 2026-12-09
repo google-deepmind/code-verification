@@ -81,8 +81,7 @@ abbrev QCE := ProtocolEvent.ExecEntryT ComposedEvent
     (tr'.at? i : Option QStE) = none ∧ Symbolic.Proofs.Swarm.CREF.Cli.MoveBrkLemmas.NonSessionPQAt tr' i ∧
       (tr'.at? i : Option QTrE) = none ∧ (tr'.at? i : Option QCE) = none
 
-theorem quietExt_len {tr tr' : ExecTrace} (h : QuietExt tr tr') : tr.length ≤ tr'.length :=
-  Trace.length_le tr tr' h.1
+theorem quietExt_len {tr tr' : ExecTrace} (h : QuietExt tr tr') : tr.length ≤ tr'.length := Trace.length_le tr tr' h.1
 
 theorem quietExt_at?_lt {EntryT : Type} [TraceEntryHas EntryT ExecTrace.Entry] {tr tr' : ExecTrace}
     (h : QuietExt tr tr') {j : Nat} (hj : j < tr.length) :
@@ -94,8 +93,7 @@ theorem at?_none_of_ge {EntryT : Type} [TraceEntryHas EntryT ExecTrace.Entry]
     {tr : ExecTrace} {j : Nat} (hj : tr.length ≤ j) : (tr.at? j : Option EntryT) = none := by
   simp only [Trace.at?, show ¬ j < tr.length by omega, dite_false]
 
-theorem quietExt_refl (tr : ExecTrace) : QuietExt tr tr :=
-  ⟨Trace.le_refl tr, fun _ h1 h2 => absurd h2 (by omega)⟩
+theorem quietExt_refl (tr : ExecTrace) : QuietExt tr tr := ⟨Trace.le_refl tr, fun _ h1 h2 => absurd h2 (by omega)⟩
 
 theorem quietExt_trans {tr₁ tr₂ tr₃ : ExecTrace} (h₁ : QuietExt tr₁ tr₂) (h₂ : QuietExt tr₂ tr₃) :
     QuietExt tr₁ tr₃ := by
@@ -122,8 +120,7 @@ theorem quietExt_of_movesFrom :
     simp only [runMoves]
     exact quietExt_trans (quietExt_of_noSessionEffect h) (quietExt_of_movesFrom (m.next tr) δ hδ)
 
-theorem quietExt_st {tr tr' : ExecTrace} (h : QuietExt tr tr') (j : Nat) :
-    (tr'.at? j : Option QStE) = tr.at? j := by
+theorem quietExt_st {tr tr' : ExecTrace} (h : QuietExt tr tr') (j : Nat) : (tr'.at? j : Option QStE) = tr.at? j := by
   by_cases hj : j < tr.length
   · exact quietExt_at?_lt h hj
   · rw [at?_none_of_ge (by omega : tr.length ≤ j)]
@@ -131,8 +128,7 @@ theorem quietExt_st {tr tr' : ExecTrace} (h : QuietExt tr tr') (j : Nat) :
     · exact (h.2 j (by omega) hj').1
     · exact at?_none_of_ge (by omega)
 
-theorem quietExt_tr {tr tr' : ExecTrace} (h : QuietExt tr tr') (j : Nat) :
-    (tr'.at? j : Option QTrE) = tr.at? j := by
+theorem quietExt_tr {tr tr' : ExecTrace} (h : QuietExt tr tr') (j : Nat) : (tr'.at? j : Option QTrE) = tr.at? j := by
   by_cases hj : j < tr.length
   · exact quietExt_at?_lt h hj
   · rw [at?_none_of_ge (by omega : tr.length ≤ j)]
@@ -140,8 +136,7 @@ theorem quietExt_tr {tr tr' : ExecTrace} (h : QuietExt tr tr') (j : Nat) :
     · exact (h.2 j (by omega) hj').2.2.1
     · exact at?_none_of_ge (by omega)
 
-theorem q_run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    ((x >>= f).run tr).1 =
+theorem q_run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) : ((x >>= f).run tr).1 =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).1
       | none => none := by
@@ -150,16 +145,14 @@ theorem q_run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β)
   · rfl
   · rcases (f a).run tr1.val with ⟨_, _⟩; rfl
 
-theorem q_getGlobalState_fst (stateIdx : Nat) (tr : ExecTrace) :
-    ((PersistentGlobalState.getGlobalState stateIdx :
+theorem q_getGlobalState_fst (stateIdx : Nat) (tr : ExecTrace) : ((PersistentGlobalState.getGlobalState stateIdx :
       Traceful (PersistentLocalState.LocalState TRState)).run tr).1 =
       (tr.at? stateIdx : Option QStE).map (·.st) := by
   simp only [DY.PersistentGlobalState.getGlobalState_eq_1, DY.getEntry_eq_1]
   rw [q_run_bind_fst]; simp only [Traceful.run_mk, Traceful.run_pure]
   rcases (tr.at? stateIdx : Option QStE) with _ | e <;> rfl
 
-theorem quiet_getLocalState {tr tr' : ExecTrace} (h : QuietExt tr tr') (p : Participant)
-    (stateIdx : Nat) :
+theorem quiet_getLocalState {tr tr' : ExecTrace} (h : QuietExt tr tr') (p : Participant) (stateIdx : Nat) :
     ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run tr').1 =
       ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run tr).1 := by
   simp only [DY.PersistentLocalState.getLocalState_eq_1]
@@ -169,21 +162,17 @@ theorem quiet_getLocalState {tr tr' : ExecTrace} (h : QuietExt tr tr') (p : Part
   · simp only [Option.map, q_run_bind_fst]
     unfold _root_.guard; split_ifs <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
-theorem q_all_congr_mem {l : List Nat} {f g : Nat → Bool} (h : ∀ j ∈ l, f j = g j) :
-    l.all f = l.all g := by
+theorem q_all_congr_mem {l : List Nat} {f g : Nat → Bool} (h : ∀ j ∈ l, f j = g j) : l.all f = l.all g := by
   induction l with
   | nil => rfl
   | cons a l ih =>
-    simp only [List.all_cons, h a List.mem_cons_self,
-      ih (fun j hj => h j (List.mem_cons_of_mem a hj))]
+    simp only [List.all_cons, h a List.mem_cons_self, ih (fun j hj => h j (List.mem_cons_of_mem a hj))]
 
-theorem q_any_congr_mem {l : List Nat} {f g : Nat → Bool} (h : ∀ j ∈ l, f j = g j) :
-    l.any f = l.any g := by
+theorem q_any_congr_mem {l : List Nat} {f g : Nat → Bool} (h : ∀ j ∈ l, f j = g j) : l.any f = l.any g := by
   induction l with
   | nil => rfl
   | cons a l ih =>
-    simp only [List.any_cons, h a List.mem_cons_self,
-      ih (fun j hj => h j (List.mem_cons_of_mem a hj))]
+    simp only [List.any_cons, h a List.mem_cons_self, ih (fun j hj => h j (List.mem_cons_of_mem a hj))]
 
 theorem quiet_isCurrentSnapshot {tr tr' : ExecTrace} (h : QuietExt tr tr') (stateIdx : Nat) :
     TripleRatchet.isCurrentSnapshot tr' stateIdx = TripleRatchet.isCurrentSnapshot tr stateIdx := by
@@ -196,26 +185,22 @@ theorem quiet_isCurrentSnapshot {tr tr' : ExecTrace} (h : QuietExt tr tr') (stat
       have := Trace.at?_eq_some_implies_length_le (EntryT := QStE) tr stateIdx
       rw [hs] at this; exact this
     have hlen := quietExt_len h
-    rw [show tr'.length - (stateIdx + 1) =
-        (tr.length - (stateIdx + 1)) + (tr'.length - tr.length) by omega,
+    rw [show tr'.length - (stateIdx + 1) = (tr.length - (stateIdx + 1)) + (tr'.length - tr.length) by omega,
       ← List.range'_append_1, List.all_append]
     simp only [show stateIdx + 1 + (tr.length - (stateIdx + 1)) = tr.length by omega]
-    rw [q_all_congr_mem (l := List.range' tr.length (tr'.length - tr.length))
-      (g := fun _ => true) (fun j hj => by
+    rw [q_all_congr_mem (l := List.range' tr.length (tr'.length - tr.length)) (g := fun _ => true) (fun j hj => by
         rw [List.mem_range'_1] at hj
         rw [at?_none_of_ge (by omega : tr.length ≤ j)])]
     simp
 
 theorem quiet_someEventOnTraceB {tr tr' : ExecTrace} (h : QuietExt tr tr') (P : TREvent → Bool) :
     (TripleRatchet.anyEventOnTrace TripleRatchet.TREvent) tr' P = (TripleRatchet.anyEventOnTrace TripleRatchet.TREvent) tr P := by
-  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?,
-      DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
+  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?, DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
   simp only [quietExt_tr h]
   have hlen := quietExt_len h
   rw [show tr'.length = tr.length + (tr'.length - tr.length) by omega, List.range_add,
     List.any_append, List.any_map]
-  rw [q_any_congr_mem (l := List.range (tr'.length - tr.length)) (g := fun _ => false)
-    (fun j _ => by
+  rw [q_any_congr_mem (l := List.range (tr'.length - tr.length)) (g := fun _ => false) (fun j _ => by
       simp only [Function.comp_apply]
       rw [at?_none_of_ge (by omega : tr.length ≤ tr.length + j)])]
   simp
@@ -267,8 +252,7 @@ theorem quiet_roleSnapshots {r : ProtocolSetup} {tr tr' : ExecTrace} (h : QuietE
   fun p st i hget => hr p st i ((quietExt_st h i).symm.trans hget)
 
 theorem quiet_pureAliceInitPending {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ms ms' : List Move} {b : HwBytes}
-    (h : QuietExt (runTraceMoves r ms) (runTraceMoves r ms'))
+    {g : Ghost} {ms ms' : List Move} {b : HwBytes} (h : QuietExt (runTraceMoves r ms) (runTraceMoves r ms'))
     (hp : PureAliceInitPending interp r S g ms b) :
     PureAliceInitPending interp r S g ms' b := by
   obtain ⟨sess, sc, remote, items, kpk, st, stateIdx, ekIdx, ctIdx, ek, ct,
@@ -287,11 +271,9 @@ theorem quiet_pureCRecRel {interp : ExternInterpretation} {r : ProtocolSetup}
   · exact Or.inr ⟨hpa, quiet_pureAliceInitPending h hc⟩
 
 theorem quiet_availableStates {r : ProtocolSetup} {tr tr' : ExecTrace} (h : QuietExt tr tr')
-    {st : TRState}
-    (hst : st ∈ DY.Libsignal.Composed.Refinement.availableStates r tr') :
+    {st : TRState} (hst : st ∈ DY.Libsignal.Composed.Refinement.availableStates r tr') :
     st ∈ DY.Libsignal.Composed.Refinement.availableStates r tr := by
-  unfold DY.Libsignal.Composed.Refinement.availableStates
-    DY.Libsignal.Composed.Refinement.storedStates
+  unfold DY.Libsignal.Composed.Refinement.availableStates DY.Libsignal.Composed.Refinement.storedStates
     DY.Libsignal.Composed.Refinement.newIndices
     DY.ExecTrace.getLocalStateAt at hst ⊢
   obtain ⟨ls, hls, rfl⟩ := List.mem_map.mp hst
@@ -302,8 +284,7 @@ theorem quiet_availableStates {r : ProtocolSetup} {tr tr' : ExecTrace} (h : Quie
     by_contra hge
     rw [at?_none_of_ge (by omega : tr.length ≤ i)] at hget
     simp at hget
-  exact List.mem_map.mpr ⟨ls, List.mem_filterMap.mpr
-    ⟨i, List.mem_range'_1.mpr ⟨hi.1, by omega⟩, hget⟩, rfl⟩
+  exact List.mem_map.mpr ⟨ls, List.mem_filterMap.mpr ⟨i, List.mem_range'_1.mpr ⟨hi.1, by omega⟩, hget⟩, rfl⟩
 
 theorem quiet_cHist {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ms ms' : List Move} (h : QuietExt (runTraceMoves r ms) (runTraceMoves r ms'))
@@ -321,8 +302,7 @@ end PureXplQuiet
 theorem pureCRelAt_quiet {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {records : Participant → Option HwBytes}
     {sent accepted : List HwBytes}
-    {acc blk : List MachineEvent} {g : Ghost} {ms₀ δ : List Move}
-    (_hB : XplBlock interp r S who g ms₀ δ acc blk)
+    {acc blk : List MachineEvent} {g : Ghost} {ms₀ δ : List Move} (_hB : XplBlock interp r S who g ms₀ δ acc blk)
     (hquiet : MovesFrom (fun tr m => NoSessionEffect tr m) (runTraceMoves r ms₀) δ)
     (hsent : TR.sentBodies (acc ++ blk) = TR.sentBodies acc)
     (hrel : PureCRelAt interp r S g ms₀ records sent accepted acc) :
@@ -354,11 +334,8 @@ effect (`NoSessionEffect`), emit no `.send` events, and start with `.recv` or `.
 theorem pureCRel_transfer_quiet {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
     {records : Participant → Option HwBytes} {sent accepted : List HwBytes}
-    {acc blk : List MachineEvent}
-    (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
-    (hnosend : ∀ b, MachineEvent.send b ∉ blk)
-    (hquiet_all : ∀ g ms₀ δ,
-      XplBlock interp r S who g ms₀ δ acc blk →
+    {acc blk : List MachineEvent} (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
+    (hnosend : ∀ b, MachineEvent.send b ∉ blk) (hquiet_all : ∀ g ms₀ δ, XplBlock interp r S who g ms₀ δ acc blk →
       MovesFrom (fun tr m => NoSessionEffect tr m) (runTraceMoves r ms₀) δ)
     (hrel : PureCRel interp r S who ok records sent accepted acc) :
     PureCRel interp r S who ok records sent accepted (acc ++ blk) where
@@ -368,10 +345,8 @@ theorem pureCRel_transfer_quiet {interp : ExternInterpretation} {r : ProtocolSet
   bkn := hrel.bkn
   clean := fun g ms hc => by
     have hmp := hc.matched
-    obtain ⟨ms₀, δ, rfl, hpre_mp, hmatch⟩ :=
-      matchedPrefix_split hmp hhead (matchedPrefix_prefix_reachable hmp)
-    have hc₀ : Clean interp r S who ok g ms₀ acc :=
-      clean_prefix hpre_mp.2.2.2.2.2.length_eq hc
+    obtain ⟨ms₀, δ, rfl, hpre_mp, hmatch⟩ := matchedPrefix_split hmp hhead (matchedPrefix_prefix_reachable hmp)
+    have hc₀ : Clean interp r S who ok g ms₀ acc := clean_prefix hpre_mp.2.2.2.2.2.length_eq hc
     have hB : XplBlock interp r S who g ms₀ δ acc blk := ⟨hpre_mp, hmp.2.1, hmatch⟩
     have hq := hquiet_all g ms₀ δ hB
     have hsb_nil : TR.sentBodies blk = [] := by
@@ -387,8 +362,7 @@ theorem pureCRel_transfer_quiet {interp : ExternInterpretation} {r : ProtocolSet
 
 /-! ## `CoinSplit` Event-List Algebra -/
 
-theorem coinSplit_append {τ₁ τ₁' τ₂ τ₂' : List MachineEvent}
-    (h₁ : CoinSplit τ₁ τ₁') (h₂ : CoinSplit τ₂ τ₂') :
+theorem coinSplit_append {τ₁ τ₁' τ₂ τ₂' : List MachineEvent} (h₁ : CoinSplit τ₁ τ₁') (h₂ : CoinSplit τ₂ τ₂') :
     CoinSplit (τ₁ ++ τ₂) (τ₁' ++ τ₂') := by
   induction h₁ with
   | nil => exact h₂
@@ -397,17 +371,14 @@ theorem coinSplit_append {τ₁ τ₁' τ₂ τ₂' : List MachineEvent}
     rw [List.append_assoc]
     exact .split hne hpref ih
 
-theorem coinSplit_refl_of_no_rng {evs : List MachineEvent}
-    (hno : ∀ e ∈ evs, ∀ b, e ≠ .rng b) :
+theorem coinSplit_refl_of_no_rng {evs : List MachineEvent} (hno : ∀ e ∈ evs, ∀ b, e ≠ .rng b) :
     CoinSplit evs evs := by
   induction evs with
   | nil => exact .nil
   | cons e tl ih =>
-    exact .keep (hno e (List.mem_cons_self ..))
-      (ih fun e' he' => hno e' (List.mem_cons_of_mem _ he'))
+    exact .keep (hno e (List.mem_cons_self ..)) (ih fun e' he' => hno e' (List.mem_cons_of_mem _ he'))
 
-theorem coinSplit_leaks {leaks : List MachineEvent}
-    (hleaks : ∀ e ∈ leaks, ∃ k, e = .leak k) :
+theorem coinSplit_leaks {leaks : List MachineEvent} (hleaks : ∀ e ∈ leaks, ∃ k, e = .leak k) :
     CoinSplit leaks leaks :=
   coinSplit_refl_of_no_rng fun e he _ => by
     obtain ⟨_, rfl⟩ := hleaks e he; rintro ⟨⟩
@@ -419,12 +390,10 @@ theorem coinSplit_cliEntry_pieces (c : CliCall) {pieces : List HwBytes}
   refine .keep ?_ (by simpa using CoinSplit.split hne hpref CoinSplit.nil)
   rcases c with ⟨_, _ | _ | _, _ | _, _, _⟩ <;> rintro _ ⟨⟩
 
-theorem coinSplit_cliEntry_drop_rng (c : CliCall) :
-    CoinSplit (cliEntryEvents c) [cliInputEvent c] := by
+theorem coinSplit_cliEntry_drop_rng (c : CliCall) : CoinSplit (cliEntryEvents c) [cliInputEvent c] := by
   simpa using coinSplit_cliEntry_pieces c (pieces := []) (fun _ h => nomatch h) List.nil_prefix
 
-theorem coinSplit_cliEntry_one_piece (c : CliCall) {d : HwBytes}
-    (hne : d ≠ []) (hpref : d <+: c.coins) :
+theorem coinSplit_cliEntry_one_piece (c : CliCall) {d : HwBytes} (hne : d ≠ []) (hpref : d <+: c.coins) :
     CoinSplit (cliEntryEvents c) [cliInputEvent c, .rng d] := by
   refine coinSplit_cliEntry_pieces c (pieces := [d])
     (fun p hp => by rcases List.mem_singleton.mp hp with rfl; exact hne) ?_

@@ -211,11 +211,11 @@ theorem fgAuthStepCoupling_cutoff_latched_initPrin1Key
     (s35 s3 : AuthAdvLatchedState S) (hInv : AuthG3G3_5CoupledInv P s35 s3) : RelProbUpToBad
       (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3_5 S P (.initPrin u)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P (.initPrin u)).run s3) :=
   relProbUpToBad_of_withAuthAdvLatchedRoCache_comm1Key P (.initPrin u)
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hInv.1
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hInv.1
     (pqxdhAuthAdvLatchedStageImpl_initPrin_withAuthAdvLatchedRoCache1Key S P u _ s3)
     (fun _ hy3 _ => Or.inl
       (authG3G3_5CoupledInv_of_nonRo_query1Key P (.initPrin u) s35 s3 rfl hInv hy3))
@@ -224,11 +224,11 @@ theorem fgAuthStepCoupling_cutoff_latched_corruptIK1Key
     (s35 s3 : AuthAdvLatchedState S) (hInv : AuthG3G3_5CoupledInv P s35 s3) : RelProbUpToBad
       (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3_5 S P (.corruptIK u)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P (.corruptIK u)).run s3) :=
   relProbUpToBad_of_withAuthAdvLatchedRoCache_comm1Key P (.corruptIK u)
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hInv.1
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hInv.1
     (pqxdhAuthAdvLatchedStageImpl_corruptIK_withAuthAdvLatchedRoCache1Key S P u _ s3)
     (fun _ hy3 _ => Or.inl
       (authG3G3_5CoupledInv_of_nonRo_query1Key P (.corruptIK u) s35 s3 rfl hInv hy3))
@@ -237,11 +237,11 @@ theorem fgAuthStepCoupling_cutoff_latched_genSPK1Key
     (s35 s3 : AuthAdvLatchedState S) (hInv : AuthG3G3_5CoupledInv P s35 s3) : RelProbUpToBad
       (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3_5 S P (.genSPK u j)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P (.genSPK u j)).run s3) :=
   relProbUpToBad_of_withAuthAdvLatchedRoCache_comm1Key P (.genSPK u j)
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hInv.1
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hInv.1
     (pqxdhAuthAdvLatchedStageImpl_genSPK_withAuthAdvLatchedRoCache1Key S P u j _ s3)
     (fun _ hy3 _ => Or.inl
       (authG3G3_5CoupledInv_of_nonRo_query1Key P (.genSPK u j) s35 s3 rfl hInv hy3))
@@ -250,11 +250,11 @@ theorem fgAuthStepCoupling_cutoff_latched_genOPK1Key
     (s35 s3 : AuthAdvLatchedState S) (hInv : AuthG3G3_5CoupledInv P s35 s3) : RelProbUpToBad
       (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3_5 S P (.genOPK u j o)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P (.genOPK u j o)).run s3) :=
   relProbUpToBad_of_withAuthAdvLatchedRoCache_comm1Key P (.genOPK u j o)
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hInv.1
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hInv.1
     (pqxdhAuthAdvLatchedStageImpl_genOPK_withAuthAdvLatchedRoCache1Key S P u j o _ s3)
     (fun _ hy3 _ => Or.inl
       (authG3G3_5CoupledInv_of_nonRo_query1Key P (.genOPK u j o) s35 s3 rfl hInv hy3))
@@ -263,11 +263,11 @@ theorem fgAuthStepCoupling_cutoff_latched_registerKey1Key
     (s35 s3 : AuthAdvLatchedState S) (hInv : AuthG3G3_5CoupledInv P s35 s3) : RelProbUpToBad
       (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3_5 S P (.registerKey sk)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P (.registerKey sk)).run s3) :=
   relProbUpToBad_of_withAuthAdvLatchedRoCache_comm1Key P (.registerKey sk)
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hInv.1
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hInv.1
     (pqxdhAuthAdvLatchedStageImpl_registerKey_withAuthAdvLatchedRoCache1Key S P sk _ s3)
     (fun _ hy3 _ => Or.inl
       (authG3G3_5CoupledInv_of_nonRo_query1Key P (.registerKey sk) s35 s3 rfl hInv hy3))
@@ -276,11 +276,11 @@ theorem fgAuthStepCoupling_cutoff_latched_roRootQuery1Key
     (s35 s3 : AuthAdvLatchedState S) (hInv : AuthG3G3_5CoupledInv P s35 s3) : RelProbUpToBad
       (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3_5 S P (.roRootQuery rk dh)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P (.roRootQuery rk dh)).run s3) :=
   relProbUpToBad_of_withAuthAdvLatchedRoCache_comm1Key P (.roRootQuery rk dh)
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hInv.1
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hInv.1
     (pqxdhAuthAdvLatchedStageImpl_roRootQuery_withAuthAdvLatchedRoCache1Key S P rk dh _ s3)
     (fun _ hy3 _ => Or.inl
       (authG3G3_5CoupledInv_of_nonRo_query1Key P (.roRootQuery rk dh) s35 s3 rfl hInv hy3))
@@ -288,11 +288,11 @@ theorem fgAuthStepCoupling_cutoff_latched_revealDhSecrets1Key (S : Setup) (P : P
     (s35 s3 : AuthAdvLatchedState S) (hInv : AuthG3G3_5CoupledInv P s35 s3) : RelProbUpToBad
       (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3_5 S P .revealDhSecrets).run s35)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P .revealDhSecrets).run s3) :=
   relProbUpToBad_of_withAuthAdvLatchedRoCache_comm1Key P .revealDhSecrets
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hInv.1
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hInv.1
     (pqxdhAuthAdvLatchedStageImpl_revealDhSecrets_withAuthAdvLatchedRoCache1Key S P _ s3)
     (fun _ hy3 _ => Or.inl
       (authG3G3_5CoupledInv_of_nonRo_query1Key P .revealDhSecrets s35 s3 rfl hInv hy3))
@@ -314,14 +314,14 @@ theorem fgAuthStepCoupling_cutoff_latched_roQuery1Key
     (hRoStep : s3.adv.advRoLog.length + 1 ≤ maxRo) : RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3_5 S P (.roQuery secrets)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P (.roQuery secrets)).run s3) := by
   have hw := hP.toWellFormedPrimitivesδ
   rcases hInv with ⟨hAg, hRun, hSub35, hIdealIn3, hOrigin3, hDiffIdeal⟩
   refine relProbUpToBad_roQuery_of_cache_agree_or_bad1Key P secrets
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hAg
-    (fun c' => badAuthFgAnyLatchedMono_updateRoQueryLatched P maxRo secrets c' s3)
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hAg
+    (fun c' => badAuthFgDh3AnyMono_updateRoQueryLatched P maxRo secrets c' s3)
     (hSub35 secrets) ?_ ?_ ?_
   · intro _
     refine ⟨?_, hRun, hSub35, hIdealIn3, ?_, hDiffIdeal⟩
@@ -407,7 +407,7 @@ theorem fgAuthStepCoupling_cutoff_latched_sendOPK_or_respEkColl1Key
     (hRespLen : s3.adv.respRecs.length ≤ S.N_sess_tot) : RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg ||
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg ||
                  latchRespEkCollSendStep P s3 y3.2 false)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3_5 S P (.sendOPK u i bundle m0 m1)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P (.sendOPK u i bundle m0 m1)).run s3) := by
@@ -416,7 +416,7 @@ theorem fgAuthStepCoupling_cutoff_latched_sendOPK_or_respEkColl1Key
         (fun y35 y3 =>
           (y35.1 = y3.1 ∧ AuthAdvLatchedAgreeOffRo y35.2 y3.2 ∧ AuthRoCacheCoupled P y35.2 y3.2) ∨
           (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-        (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg ||
+        (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg ||
                    latchRespEkCollSendStep P s3 y3.2 false)
         ((pqxdhAuthAdvLatchedStageImpl1Key .g3_5 S P (.sendOPK u i bundle m0 m1)).run s35)
         ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P (.sendOPK u i bundle m0 m1)).run s3) := by
@@ -447,7 +447,7 @@ theorem fgAuthStepCoupling_cutoff_latched_sendNoOPK_or_respEkColl1Key
     (hLogLen : s3.adv.advRoLog.length ≤ maxRo) (hRespLen : s3.adv.respRecs.length ≤ S.N_sess_tot) :
     RelProbUpToBad (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg ||
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg ||
                  latchRespEkCollSendStep P s3 y3.2 false)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3_5 S P (.sendNoOPK u i bundle m0 m1)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P (.sendNoOPK u i bundle m0 m1)).run s3) := by
@@ -456,7 +456,7 @@ theorem fgAuthStepCoupling_cutoff_latched_sendNoOPK_or_respEkColl1Key
         (fun y35 y3 =>
           (y35.1 = y3.1 ∧ AuthAdvLatchedAgreeOffRo y35.2 y3.2 ∧ AuthRoCacheCoupled P y35.2 y3.2) ∨
           (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-        (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg ||
+        (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg ||
                    latchRespEkCollSendStep P s3 y3.2 false)
         ((pqxdhAuthAdvLatchedStageImpl1Key .g3_5 S P (.sendNoOPK u i bundle m0 m1)).run s35)
         ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P (.sendNoOPK u i bundle m0 m1)).run s3) := by

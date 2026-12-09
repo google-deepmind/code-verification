@@ -12,6 +12,7 @@ module
 public import ProofLib
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProstSpecs -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Protocol.CodecsProst2
@@ -32,15 +33,16 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsProst3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
   ptsTo ptsToU64 ptsToUninit regsOwn StackBelow Reaches sepConj_assoc
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoVerification.LibsignalProtoCodec (decodeVarint)
-open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolCodecsCtx)
+open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore)
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
 open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (ProtocolExtWire)
 open LibsignalBinary.Proofs.Protocol.CodecsProstSpecs (
   decodeVarintSliceAtom decodeVarintSliceSpec
@@ -521,13 +523,13 @@ theorem decode_varint_slice_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     {ctx : SepProp} [SepPersistent ctx]
     (m : MallocngIface onExit pl) (sretPtr dataPtr : BitVec 64)
     (dq : Dfrac) (bs : List (BitVec 8)) (physAvail slotsAvail : Nat)
-    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
     (hwire : ProtocolExtWire onExit pl ctx m) :
     AbiCallOk onExit (pl.atomAddr decodeVarintSliceAtom.id) ctx
       (decodeVarintSliceSpec m.Heap m.Block sretPtr dataPtr dq bs
         physAvail slotsAvail m.mallocStackNeed) := by
   have hcode : ctx ⊢ CodeAtomLoaded decodeVarintSliceAtom pl :=
-    Entails.trans hcodecs (by unfold ProtocolCodecsCtx; sep_cancel)
+    Entails.trans hcodecs (by unfold ProtocolCodecsCoreNoTryFromCtx; sep_cancel)
   have hven24c := hpl.no_veneers decodeVarintSliceAtom.id 0x24c
   apply AbiCallOk.of_exact_stack; intro rb hsp
   conv => arg 3; dsimp only [decodeVarintSliceSpec]

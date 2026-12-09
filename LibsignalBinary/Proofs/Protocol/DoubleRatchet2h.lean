@@ -49,12 +49,12 @@ namespace LibsignalBinary.Proofs.Protocol.DoubleRatchet2h
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp
   SepPersistent Entails Reaches ReachesAt regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   ptsToUninit_add ptsToUninit_zero sepExists_intro sepExists_elim sepExists_mono sepImp_intro sepImp_mp
   sepImp_mp_symm pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc emp_sepConj
   sepConj_emp sepConj_comm sepConj_mono sepConj_mono_left sepConj_mono_right sepConj_elim_right)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost)
 open VerifiedLibraries.MuslRust (memmoveInBufSpec memmoveInBufSpec_frameX16 memmoveInBufSpec_frameX30)
@@ -256,13 +256,7 @@ theorem chainSplitAtCi_to_slice (block : BitVec 64 → Nat → SepProp)
     ⌜rb.x0 = msgPtr ∧ rb.x1 = BitVec.ofNat 64 msgLen ∧ rb.x2 = locPtr⌝ ∗ heap pa sa ∗ abortPre
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem optionExpectAtSpec_frameX16 (h : Nat → Nat → SepProp) (s : Nat) (mp : BitVec 64) (ml : Nat)
-    (lp : BitVec 64) (pa sa : Nat) (P : SepProp) :
-    (optionExpectAtSpec h s mp ml lp pa sa P).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem optionExpectAtSpec_frameX30 (h : Nat → Nat → SepProp) (s : Nat) (mp : BitVec 64) (ml : Nat)
-    (lp : BitVec 64) (pa sa : Nat) (P : SepProp) :
-    (optionExpectAtSpec h s mp ml lp pa sa P).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames optionExpectAtSpec
 
 attribute [local simp] optionExpectAtSpec_frameX16 optionExpectAtSpec_frameX30
 
@@ -439,11 +433,7 @@ theorem advance_chain_panic_none_at_360 {onExit : ProcessOutcome → Prop} {pl :
       ptr.toNat + 32 ≤ USER_VA_LIMIT ∧ ptr.toNat + 32 ≤ 2 ^ 64⌝ ∗
     ptsToUninit ptr 32 ∗ block ptr 32 ∗ heapOut
 
-@[simp] theorem seed32AllocSpec_frameX16 (hIn hOut : SepProp) (b : BitVec 64 → Nat → SepProp) (sn : Nat) :
-    (seed32AllocSpec hIn hOut b sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem seed32AllocSpec_frameX30 (hIn hOut : SepProp) (b : BitVec 64 → Nat → SepProp) (sn : Nat) :
-    (seed32AllocSpec hIn hOut b sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames seed32AllocSpec
 
 attribute [local simp] seed32AllocSpec_frameX16 seed32AllocSpec_frameX30
 

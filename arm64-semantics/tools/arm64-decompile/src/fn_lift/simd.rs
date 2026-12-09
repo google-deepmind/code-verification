@@ -346,6 +346,31 @@ pub(crate) fn classify_fmov_gpr_vec(
     }
 }
 
+pub(crate) fn simd_ld_st_single_info(
+    q: bool,
+    scale: u8,
+    s_bit: bool,
+    size: u8,
+) -> Option<(MemWidth, usize)> {
+    if !crate::decode::valid_simd_ld_st_single(scale, s_bit, size) {
+        return None;
+    }
+    let q_nat = if q { 1usize } else { 0 };
+    let s_nat = if s_bit { 1usize } else { 0 };
+    if scale == 0 {
+        Some((MemWidth::B8, (q_nat << 3) | (s_nat << 2) | (size as usize)))
+    } else if scale == 1 {
+        Some((
+            MemWidth::H16,
+            (q_nat << 2) | (s_nat << 1) | (((size >> 1) & 1) as usize),
+        ))
+    } else if (size & 1) == 0 {
+        Some((MemWidth::W32, (q_nat << 1) | s_nat))
+    } else {
+        Some((MemWidth::X64, q_nat))
+    }
+}
+
 pub(crate) fn simd_ld_st1_single_info(
     q: bool,
     opcode: u8,
@@ -430,6 +455,30 @@ impl FnLiftState {
                 self.vreg[vt as usize] = None;
                 self.set_d_saved(vt);
                 return Ok(());
+            }
+            if let Some((slot_idx, 0)) = self.resolve_direct_stack_arg(lay, rn, imm, 8) {
+                let Some(id) = self.stack_args.get(slot_idx).copied().flatten() else {
+                    bail!("ldrSimd D64 uninitialized incoming stackArg slot {}", slot_idx);
+                };
+                let val_id = self.emit1(PureOp::FmovDFrom64, id);
+                return self.write_vreg(vt, val_id);
+            }
+        }
+        if let (
+            SimdMemSize::Q128,
+            AddrMode::Offset(rn, imm) | AddrMode::UnscaledOffset(rn, imm),
+        ) = (sz, addr)
+        {
+            if let Some((s1, s2)) = self.resolve_direct_stack_arg_pair(lay, rn, imm) {
+                let Some(id1) = self.stack_args.get(s1).copied().flatten() else {
+                    bail!("ldrSimd Q128 uninitialized incoming stackArg slot {}", s1);
+                };
+                let Some(id2) = self.stack_args.get(s2).copied().flatten() else {
+                    bail!("ldrSimd Q128 uninitialized incoming stackArg slot {}", s2);
+                };
+                let v0_id = self.emit1(PureOp::FmovDFrom64, id1);
+                let val_id = self.emit2(PureOp::FmovHiDFrom64, v0_id, id2);
+                return self.write_vreg(vt, val_id);
             }
         }
         let (addr_id, wb) = self.lift_addr_mode(lay, addr)?;
@@ -1385,6 +1434,255 @@ impl FnLiftState {
                 addr: d_addr,
                 val: d_val,
             });
+            if let Some((wb_reg, wb_id)) = wb {
+                self.write_gpr(wb_reg, SymVal::Ssa(wb_id, IrTy::I64))?;
+            }
+            Ok(())
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn lift_simd_ld_st_single(
+        &mut self,
+        lay: &FrameLayout,
+        is_load: bool,
+        q: bool,
+        post_idx: bool,
+        selem: usize,
+        rm: u8,
+        scale: u8,
+        s_bit: bool,
+        size: u8,
+        rn: Reg,
+        vt: u8,
+    ) -> Result<()> {
+        if !(selem == 2 || selem == 4) {
+            bail!("unsupported simdLdStSingle selem={}", selem);
+        }
+        let Some((msz, idx)) = simd_ld_st_single_info(q, scale, s_bit, size) else {
+            bail!("unsupported simdLdStSingle");
+        };
+        let total = selem * msz.bytes();
+        let (addr_id, wb) = self.lift_simd_mem_addr(lay, rn, post_idx, rm, total)?;
+        if is_load {
+            if selem == 2 {
+                let old0 = self.read_vreg(vt)?;
+                let old1 = self.read_vreg((vt + 1) & 31)?;
+                let d_addr = to_db(self.next_id, addr_id);
+                let load_op = match msz {
+                    MemWidth::B8 => Op::Load {
+                        width: MemWidth::H16,
+                        signed: false,
+                        out64: false,
+                        addr: d_addr,
+                    },
+                    MemWidth::H16 => Op::Load {
+                        width: MemWidth::W32,
+                        signed: false,
+                        out64: false,
+                        addr: d_addr,
+                    },
+                    MemWidth::W32 => Op::Load {
+                        width: MemWidth::X64,
+                        signed: false,
+                        out64: true,
+                        addr: d_addr,
+                    },
+                    MemWidth::X64 => Op::LoadQ { addr: d_addr },
+                };
+                let raw = self.push_op(load_op);
+                let r0 = self.emit2(
+                    PureOp::SimdSetLaneFromChunk { w: msz, idx, s: 0 },
+                    old0,
+                    raw,
+                );
+                let r1 = self.emit2(
+                    PureOp::SimdSetLaneFromChunk { w: msz, idx, s: 1 },
+                    old1,
+                    raw,
+                );
+                if let Some((wb_reg, wb_id)) = wb {
+                    self.write_gpr(wb_reg, SymVal::Ssa(wb_id, IrTy::I64))?;
+                }
+                self.write_vreg(vt, r0)?;
+                self.write_vreg((vt + 1) & 31, r1)
+            } else {
+                let old0 = self.read_vreg(vt)?;
+                let old1 = self.read_vreg((vt + 1) & 31)?;
+                let old2 = self.read_vreg((vt + 2) & 31)?;
+                let old3 = self.read_vreg((vt + 3) & 31)?;
+                let d_addr = to_db(self.next_id, addr_id);
+                let (r0, r1, r2, r3) = if msz == MemWidth::X64 {
+                    let (raw0, raw1) = self.push_pair_op(Op::LoadPairQ { addr: d_addr });
+                    let r0 = self.emit2(
+                        PureOp::SimdSetLaneFromChunk {
+                            w: MemWidth::X64,
+                            idx,
+                            s: 0,
+                        },
+                        old0,
+                        raw0,
+                    );
+                    let r1 = self.emit2(
+                        PureOp::SimdSetLaneFromChunk {
+                            w: MemWidth::X64,
+                            idx,
+                            s: 1,
+                        },
+                        old1,
+                        raw0,
+                    );
+                    let r2 = self.emit2(
+                        PureOp::SimdSetLaneFromChunk {
+                            w: MemWidth::X64,
+                            idx,
+                            s: 0,
+                        },
+                        old2,
+                        raw1,
+                    );
+                    let r3 = self.emit2(
+                        PureOp::SimdSetLaneFromChunk {
+                            w: MemWidth::X64,
+                            idx,
+                            s: 1,
+                        },
+                        old3,
+                        raw1,
+                    );
+                    (r0, r1, r2, r3)
+                } else {
+                    let load_op = match msz {
+                        MemWidth::B8 => Op::Load {
+                            width: MemWidth::W32,
+                            signed: false,
+                            out64: false,
+                            addr: d_addr,
+                        },
+                        MemWidth::H16 => Op::Load {
+                            width: MemWidth::X64,
+                            signed: false,
+                            out64: true,
+                            addr: d_addr,
+                        },
+                        _ => Op::LoadQ { addr: d_addr },
+                    };
+                    let raw = self.push_op(load_op);
+                    let r0 = self.emit2(
+                        PureOp::SimdSetLaneFromChunk { w: msz, idx, s: 0 },
+                        old0,
+                        raw,
+                    );
+                    let r1 = self.emit2(
+                        PureOp::SimdSetLaneFromChunk { w: msz, idx, s: 1 },
+                        old1,
+                        raw,
+                    );
+                    let r2 = self.emit2(
+                        PureOp::SimdSetLaneFromChunk { w: msz, idx, s: 2 },
+                        old2,
+                        raw,
+                    );
+                    let r3 = self.emit2(
+                        PureOp::SimdSetLaneFromChunk { w: msz, idx, s: 3 },
+                        old3,
+                        raw,
+                    );
+                    (r0, r1, r2, r3)
+                };
+                if let Some((wb_reg, wb_id)) = wb {
+                    self.write_gpr(wb_reg, SymVal::Ssa(wb_id, IrTy::I64))?;
+                }
+                self.write_vreg(vt, r0)?;
+                self.write_vreg((vt + 1) & 31, r1)?;
+                self.write_vreg((vt + 2) & 31, r2)?;
+                self.write_vreg((vt + 3) & 31, r3)
+            }
+        } else if selem == 2 {
+            let v0 = self.read_vreg(vt)?;
+            let v1 = self.read_vreg((vt + 1) & 31)?;
+            let val = self.emit_many(PureOp::SimdPackSingle { w: msz, idx }, &[v0, v1]);
+            let d_addr = to_db(self.next_id, addr_id);
+            let d_val = to_db(self.next_id, val);
+            let store_op = match msz {
+                MemWidth::B8 => Op::Store {
+                    width: MemWidth::H16,
+                    addr: d_addr,
+                    val: d_val,
+                },
+                MemWidth::H16 => Op::Store {
+                    width: MemWidth::W32,
+                    addr: d_addr,
+                    val: d_val,
+                },
+                MemWidth::W32 => Op::Store {
+                    width: MemWidth::X64,
+                    addr: d_addr,
+                    val: d_val,
+                },
+                MemWidth::X64 => Op::StoreQ {
+                    addr: d_addr,
+                    val: d_val,
+                },
+            };
+            self.push_effect(store_op);
+            if let Some((wb_reg, wb_id)) = wb {
+                self.write_gpr(wb_reg, SymVal::Ssa(wb_id, IrTy::I64))?;
+            }
+            Ok(())
+        } else {
+            let v0 = self.read_vreg(vt)?;
+            let v1 = self.read_vreg((vt + 1) & 31)?;
+            let v2 = self.read_vreg((vt + 2) & 31)?;
+            let v3 = self.read_vreg((vt + 3) & 31)?;
+            if msz == MemWidth::X64 {
+                let c0 = self.emit_many(
+                    PureOp::SimdPackSingle {
+                        w: MemWidth::X64,
+                        idx,
+                    },
+                    &[v0, v1],
+                );
+                let c1 = self.emit_many(
+                    PureOp::SimdPackSingle {
+                        w: MemWidth::X64,
+                        idx,
+                    },
+                    &[v2, v3],
+                );
+                let d_addr = to_db(self.next_id, addr_id);
+                let d_c0 = to_db(self.next_id, c0);
+                let d_c1 = to_db(self.next_id, c1);
+                self.push_effect(Op::StorePairQ {
+                    addr: d_addr,
+                    val1: d_c0,
+                    val2: d_c1,
+                });
+            } else {
+                let val = self.emit_many(
+                    PureOp::SimdPackSingle { w: msz, idx },
+                    &[v0, v1, v2, v3],
+                );
+                let d_addr = to_db(self.next_id, addr_id);
+                let d_val = to_db(self.next_id, val);
+                let store_op = match msz {
+                    MemWidth::B8 => Op::Store {
+                        width: MemWidth::W32,
+                        addr: d_addr,
+                        val: d_val,
+                    },
+                    MemWidth::H16 => Op::Store {
+                        width: MemWidth::X64,
+                        addr: d_addr,
+                        val: d_val,
+                    },
+                    _ => Op::StoreQ {
+                        addr: d_addr,
+                        val: d_val,
+                    },
+                };
+                self.push_effect(store_op);
+            }
             if let Some((wb_reg, wb_id)) = wb {
                 self.write_gpr(wb_reg, SymVal::Ssa(wb_id, IrTy::I64))?;
             }

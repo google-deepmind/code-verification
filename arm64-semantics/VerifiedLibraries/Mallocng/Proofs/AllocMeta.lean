@@ -30,7 +30,7 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Post-Init Dispatch at `0x1c` (`free_meta_head` / `avail_meta_count` / Slow Path) -/
 
@@ -53,7 +53,7 @@ private theorem stack80_split (sp' : BitVec 64) :
     - `allocMeta_carve_avail` (`0x264`) if `freeMetaRing = []` and `0 < availMetaCount`,
     - `allocMeta_slow` (`0xe4`) if `freeMetaRing = []` and `availMetaCount = 0`. -/
 theorem allocMeta_at_1c {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {deps : MallocngDepsIfaceAt vg onExit pl}
+    {pl : LinkPlacement} {deps : MallocngCoreDepsIfaceAt vg onExit pl}
     {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
     {randPtr : BitVec 64} {rand16 : List (BitVec 8)}
     {secureByte : BitVec 8}
@@ -74,7 +74,7 @@ theorem allocMeta_at_1c {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     (hmguard : metaShiftGuardAt vg st 0) :
     let sp' := rb0.sp - 0x50#64
     Reaches onExit (pl.atomAddr malloc_alloc_metaAtom.id + 0x1c#64)
-      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
         regsOwn rb ∗
         ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
         ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
@@ -110,16 +110,16 @@ theorem allocMeta_at_1c {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
       rw [hl, BitVec.add_assoc]; rfl
     rw [happ, hadd]; rfl
   have hcode :
-      MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ⊢
+      MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ⊢
         CodeAtomLoaded malloc_alloc_metaAtom pl := by
-    unfold MallocngCodeRodataCtx; sep_frame
+    unfold MallocngCoreCodeRodataCtx; sep_frame
   refine Reaches.mono_pre (sepConj_mono_left _ hcode) ?_
   have hx20' : rb.x20 = Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId) := by
     rw [← hmca]; exact hx20
   have hrb : rb = { etaRegs rb with sp := sp',
                                     x20 := Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId) } := by
     dsimp only [etaRegs, sp']
-    rw [← hf.sp_eq, ← hx20', ← Carbon.SimdRegs.eta_eq rb.simd]
+    rw [← hf.sp_eq, ← hx20', ← AtomSep.SimdRegs.eta_eq rb.simd]
   unfold allocMetaStateSepAt
   rw [mallocCtxSep_eq_arrays, hmca, h18_split, hrb]
   sym_step
@@ -215,24 +215,25 @@ theorem allocMeta_at_1c {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
 
 /-! ## 2. Top-Level `AbiCallOk` & `@[fn_spec "__malloc_alloc_meta"]` -/
 
-/-- Granularity-parameterized `AbiCallOk` proof for `malloc_alloc_metaAtom`. -/
-theorem malloc_alloc_meta_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+/-- Granularity-parameterized core (non-`mremap`, non-`realloc`) `AbiCallOk` proof for
+    `malloc_alloc_metaAtom`. -/
+theorem malloc_alloc_meta_core_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
     (randPtr : BitVec 64) (rand16 : List (BitVec 8))
     (secureByte : BitVec 8)
     (st : Pure.MallocngState) (physBudget slotsBudget : Nat)
     (hpl : MallocngPlacement pl) :
     AbiCallOk onExit (pl.atomAddr malloc_alloc_metaAtom.id)
-      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
       (allocMetaSpecAt vg pl st physBudget slotsBudget) := by
   apply AbiCallOk.of_exact_stack
   intro rb0 hsp0
   dsimp only [allocMetaSpecAt]
   apply Reaches.dupl_pers
   have hpure :
-      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
-        MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+        MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
         regsOwn rb0 ∗
         StackBelow rb0.sp 144 ∗
         ⌜Pure.MallocngStateInv st ∧
@@ -293,8 +294,8 @@ theorem malloc_alloc_meta_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutco
     have hpre :
         (StackBelow (rb0.sp - 80#64) 64 ∗
           ptsToUninit (rb0.sp - 80#64) 80 ∗
-          MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
-          MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+          MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+          MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
           regsOwn rb0 ∗
           ⌜Pure.MallocngStateInv st ∧
             16384 ≤ physBudget ∧
@@ -305,15 +306,15 @@ theorem malloc_alloc_meta_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutco
             metaShiftGuardAt vg st 0⌝ ∗
           allocMetaStateSepAt vg pl st physBudget slotsBudget) ⊢
         (CodeAtomLoaded malloc_alloc_metaAtom pl ∗
-          MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+          MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
           regsOwn rb0 ∗
           ptsToUninit (rb0.sp - 80#64) 80 ∗
           StackBelow (rb0.sp - 80#64) (144 - 80) ∗
           allocMetaStateSepAt vg pl st physBudget slotsBudget) := by
       have hcode :
-          MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ⊢
+          MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ⊢
             CodeAtomLoaded malloc_alloc_metaAtom pl := by
-        unfold MallocngCodeRodataCtx; sep_frame
+        unfold MallocngCoreCodeRodataCtx; sep_frame
       refine Entails.trans
         (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ hcode))) ?_
       sep_frame
@@ -377,6 +378,36 @@ theorem malloc_alloc_meta_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutco
       rw [mallocCtxSep_eq_arrays, hmca, hinit1]
       dsimp only [rb_1c, etaRegs, sp']
       exact Entails.trans (sepConj_elim_right _ _) (Entails.of_eq (by ac_rfl))
+
+/-- Granularity-parameterized `AbiCallOk` proof for `malloc_alloc_metaAtom`. -/
+theorem malloc_alloc_meta_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8))
+    (secureByte : BitVec 8)
+    (st : Pure.MallocngState) (physBudget slotsBudget : Nat)
+    (hpl : MallocngPlacement pl) :
+    AbiCallOk onExit (pl.atomAddr malloc_alloc_metaAtom.id)
+      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (allocMetaSpecAt vg pl st physBudget slotsBudget) :=
+  AbiCallOk.mono_ctx
+    (MallocngCodeRodataCtx_to_core pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (malloc_alloc_meta_core_atom_ok_at deps.toCore auxvPtr pairs randPtr rand16 secureByte
+      st physBudget slotsBudget hpl)
+
+theorem malloc_alloc_meta_core_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8))
+    (secureByte : BitVec 8)
+    (st : Pure.MallocngState) (physBudget slotsBudget : Nat)
+    (hpl : MallocngPlacement pl) :
+    AbiCallOk onExit (pl.symAddr "__malloc_alloc_meta")
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (allocMetaSpecAt vg pl st physBudget slotsBudget) := by
+  rw [hpl.sym_alloc_meta]
+  exact malloc_alloc_meta_core_atom_ok_at deps auxvPtr pairs randPtr rand16 secureByte
+    st physBudget slotsBudget hpl
 
 theorem malloc_alloc_meta_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)

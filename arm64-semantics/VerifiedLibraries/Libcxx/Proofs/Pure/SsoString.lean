@@ -137,7 +137,7 @@ theorem isLongWord_word64OfBytesLE {bs : List (BitVec 8)} (h : 8 ≤ bs.length) 
   rw [← isLongTag_leBytes64_byte0]
   congr 1
   have hbytes : Arm64.leBytes64 (Arm64.word64OfBytesLE bs 0) = bs.take 8 := by
-    simpa using Carbon.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega)
+    simpa using AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega)
   simp [hbytes]
 
 /-! ## 3. SSO Header Byte Encoding & Round-Trip -/
@@ -419,11 +419,11 @@ for the trailing NUL byte). -/
 
 theorem recommendCap_ge (newSize : Nat) :
     newSize + 1 ≤ recommendCap newSize :=
-  Carbon.Pure.le_alignUp16 (newSize + 1)
+  AtomSep.Pure.le_alignUp16 (newSize + 1)
 
 theorem recommendCap_mod16 (newSize : Nat) :
     recommendCap newSize % 16 = 0 :=
-  Carbon.Pure.alignUp16_mod (newSize + 1)
+  AtomSep.Pure.alignUp16_mod (newSize + 1)
 
 theorem recommendCap_even (newSize : Nat) :
     recommendCap newSize % 2 = 0 := by

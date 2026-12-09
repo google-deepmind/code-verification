@@ -15,6 +15,7 @@ import Computational.Proofs.Game.PromotedCostedReds.SimFig8SpqrDesc
 public import Computational.Proofs.Game.PromotedCostedReds.KemFailRedLoopAndCost -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.Fig8Atomic -- proof-setup: allow-public-import
+import Computational.Proofs.Tactics.RdslBoundTactic
 
 /-!
 # Atomic Figure 8 Party Operations and `Kept` Invariants
@@ -684,13 +685,7 @@ theorem sameWireFig8AtomicE_cost {Γ : List (Ty ASig)}
     (c1 c2 : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (sameWireFig8AtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) c1 c2).cost ≤ c1.cost + c2.cost + (ℓ / 16 + 180) := by
-  let Γ1 := .prod (fig8CtT (ℓ := ℓ) (Pt := Pt)) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ
-  have hopt := optPtEqAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γ1) (.snd (.fst (.fst .v0))) (.snd (.fst (.snd .v0)))
-  simp only [Expr.cost, Expr.v0] at hopt
-  simp only [sameWireFig8AtomicE, cost_eLet, cost_opPure, AtomicPureOp.cost, Expr.cost,
-    Expr.v0, PNat.val_ofNat]
-  omega
+  rdsl_ub! using [optPtEqAtomicE_cost, cost_opPure]
 
 theorem eqFig8CAtomicE_eval {Γ : List (Ty ASig)}
     (c1 c2 : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) (ρ : Env Γ) (x y : Fig8C Pt)
@@ -735,12 +730,7 @@ theorem eqFig8CAtomicE_cost {Γ : List (Ty ASig)}
     (c1 c2 : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (eqFig8CAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) c1 c2).cost ≤ c1.cost + c2.cost + (ℓ / 16 + 210) := by
-  let Γ1 := .prod (fig8CtT (ℓ := ℓ) (Pt := Pt)) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ
-  have hsw := sameWireFig8AtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γ1) (.fst .v0) (.snd .v0)
-  simp only [Expr.cost, Expr.v0] at hsw
-  simp only [eqFig8CAtomicE, cost_eLet, cost_opPure, AtomicPureOp.cost, Expr.cost, Expr.v0]
-  omega
+  rdsl_ub! using [sameWireFig8AtomicE_cost, cost_opPure]
 
 omit [DecidableEq Pt] [Zero Pt] in
 @[simp] theorem senderToFreshVrAtomicE_eval {O' : Ops ASig} {Γ : List (Ty ASig)}
@@ -827,32 +817,7 @@ theorem fig8InitAtomicE_cost (idA idB : IdentityKey) {Γ : List (Ty ASig)}
     (k12E : Expr AOps Γ (.prod BV256 BV256)) :
     (fig8InitAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB k12E).cost ≤ k12E.cost + 1000 := by
-  let Γ1 := .prod (BV256 (ℓ := ℓ) (Pt := Pt)) BV256 :: Γ
-  let Γ2 := .prod (BV256 (ℓ := ℓ) (Pt := Pt)) BV256 :: Γ1
-  have hlam := cost_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ1) (lamIExpr ℓ Pt C Dh encPt encT lam) .unit
-  have hup := cost_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ1) (prngUpExpr ℓ Pt C Dh encPt encT lam)
-    (.pair (.fst .v0) (runFig8WithIds idA idB (lamIExpr ℓ Pt C Dh encPt encT lam) .unit))
-  have hcka := cost_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ2) (ckaInitAExpr ℓ Pt C Dh encPt encT lam) (.snd .v1)
-  have hc_lam := lamIExpr_cost ℓ Pt C Dh encPt encT lam
-  have hc_up := prngUpExpr_cost ℓ Pt C Dh encPt encT lam
-  have hc_cka := ckaInitAExpr_cost ℓ Pt C Dh encPt encT lam
-  have hb0 : bits 0 = 1 := bits_zero
-  dsimp only [Expr.cost, Expr.v0, Expr.v1] at hlam hup hcka
-  dsimp only [fig8InitAtomicE, f8Mk, cost_eLet, Expr.cost, Expr.v0, Expr.v1]
-  simp only [hb0]
-  generalize (runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ1) (lamIExpr ℓ Pt C Dh encPt encT lam)
-    .unit).cost = c_lam at hlam hup ⊢
-  generalize (runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ1) (prngUpExpr ℓ Pt C Dh encPt encT lam)
-    _).cost = c_up at hup ⊢
-  generalize (runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ2) (ckaInitAExpr ℓ Pt C Dh encPt encT lam)
-    _).cost = c_cka at hcka ⊢
-  omega
+  rdsl_ub! using [cost_runFig8WithIds, lamIExpr_cost, prngUpExpr_cost, ckaInitAExpr_cost]
 
 theorem fsReceiveAtomicE_eval (idA idB : IdentityKey) (B0 B : ℕ) {Γ : List (Ty ASig)}
     (vE : Expr AOps Γ (fsRecvStT (ℓ := ℓ) (Pt := Pt)))
@@ -883,11 +848,7 @@ theorem fsReceiveAtomicE_cost (idA idB : IdentityKey) (B0 B : ℕ) {Γ : List (T
     (fsReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB B0 B vE cE).cost ≤
       vE.cost + cE.cost + 20 * B0 + 3 * bits B + 16 * (ℓ / 32) + 220030000 := by
-  have hr := cost_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (fsRecvExpr ℓ Pt C Dh encPt encT lam B0 B) (.pair vE cE)
-  have hf := fsRecvExpr_cost ℓ Pt C Dh encPt encT lam B0 B
-  simp only [fsReceiveAtomicE, Expr.cost] at hr ⊢
-  omega
+  rdsl_ub! using [cost_runFig8WithIds, fsRecvExpr_cost]
 
 private theorem ite_lt_eq_min (a B : ℕ) : (if decide (a < B) = true then a else B) = min a B := by
   by_cases h : a < B <;> simp [h, Nat.min_def] <;> omega
@@ -1059,56 +1020,8 @@ theorem fig8SendStepAtomicE_cost (idA idB : IdentityKey) (B : ℕ) {Γ : List (T
     (fig8SendStepAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB B stE mcOptE).cost ≤
       stE.cost + mcOptE.cost + 3 * bits B + 13 * (ℓ / 32) + 230000 := by
-  have hdef := defaultMcAtomicE_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
-  let t0 := Ty.prod (fig8StT (ℓ := ℓ) (Pt := Pt))
-    (.prod (.prod (lpubT (ℓ := ℓ) (Pt := Pt)) PlainT) BV256)
-  let Γ1 := t0 :: Γ
-  let tCka := Ty.prod (ckaStT (ℓ := ℓ) (Pt := Pt)) (.prod PtT PtT)
-  let Γ2 := tCka :: Γ1
-  have hcka := cost_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ1) (ckaSendExpr ℓ Pt C Dh encPt encT lam)
-    (.pair (f8Gamma (.fst .v0)) (.snd (.snd .v0)))
-  have hup := cost_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ2) (prngUpExpr ℓ Pt C Dh encPt encT lam)
-    (.pair (f8Root (.fst .v1)) (.snd (.snd .v0)))
-  let t1 := Ty.prod .bool
-    (.prod (fig8StT (ℓ := ℓ) (Pt := Pt)) (.prod (lpubT (ℓ := ℓ) (Pt := Pt)) PlainT))
-  let Γ3 := t1 :: Γ1
-  let Γ4 := fsSendStT (ℓ := ℓ) (Pt := Pt) :: Γ3
-  have hdefE := cost_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ3) (defaultEExpr ℓ Pt C Dh encPt encT lam) .unit
-  have hfs := cost_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ4) (fsSendExpr ℓ Pt C Dh encPt encT lam)
-    (.pair .v0 (.pair (.pair (f8Tcur (.fst (.snd .v1))) (f8Cur (.fst (.snd .v1))))
-      (.snd (.snd .v1))))
-  have hc_cka := ckaSendExpr_cost ℓ Pt C Dh encPt encT lam
-  have hc_up := prngUpExpr_cost ℓ Pt C Dh encPt encT lam
-  have hc_defE := defaultEExpr_cost ℓ Pt C Dh encPt encT lam
-  have hc_fs := fsSendExpr_cost ℓ Pt C Dh encPt encT lam
-  have hb0 : bits 0 = 1 := bits_zero
-  have hb1 : bits 1 = 1 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  have hb2 : bits 2 ≤ 2 := bits_le_of_lt_pow (by omega) (by omega)
-  unfold fig8SendStepAtomicE
-  dsimp only [f8Mk, f8Id, f8Root, f8VS, f8VR, f8Gamma, f8Cur, f8Tcur, sendsInE,
-    Expr.v0, Expr.v1, Expr.v2] at hcka hup hfs ⊢
-  generalize defaultMcAtomicE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) = e_def at hdef ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ1) (ckaSendExpr ℓ Pt C Dh encPt encT lam)
-    _ = e_rcka at hcka ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ2) (prngUpExpr ℓ Pt C Dh encPt encT lam)
-    _ = e_rup at hup ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ3) (defaultEExpr ℓ Pt C Dh encPt encT lam)
-    .unit = e_rdefE at hdefE ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ4) (fsSendExpr ℓ Pt C Dh encPt encT lam)
-    _ = e_rfs at hfs ⊢
-  dsimp only [cost_eLet, Expr.cost] at hcka hup hdefE hfs ⊢
-  simp only [hb0, hb1] at hcka hup hdefE hfs ⊢
-  omega
+  rdsl_ub! using [defaultMcAtomicE_cost, cost_runFig8WithIds, ckaSendExpr_cost, prngUpExpr_cost,
+    defaultEExpr_cost, fsSendExpr_cost]
 
 private theorem caseOpt_eval {S : Sig} {O' : Ops S} {Γ0 : List (Ty S)} {t u : Ty S}
     (e : Expr O' Γ0 (.opt t)) (n : Expr O' Γ0 u) (s : Expr O' (t :: Γ0) u) (ρ0 : Env Γ0) :
@@ -1304,38 +1217,7 @@ theorem fig8ReceiveAtomicE_cost (idA idB : IdentityKey) (B0 B : ℕ) {Γ : List 
     (fig8ReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB B0 B stE cE).cost ≤
       stE.cost + cE.cost + 20 * B0 + 5 * bits B + 16 * (ℓ / 32) + 220150000 := by
-  let t0 := Ty.prod (fig8StT (ℓ := ℓ) (Pt := Pt)) (fig8CtT (ℓ := ℓ) (Pt := Pt))
-  let Γ1 := t0 :: Γ
-  let Γ2 := PtT (ℓ := ℓ) (Pt := Pt) :: Γ1
-  let Γ3 := Ty.prod (ckaStT (ℓ := ℓ) (Pt := Pt)) PtT :: Γ2
-  have hcka := cost_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ2) (ckaRecvExpr ℓ Pt C Dh encPt encT lam)
-    (.pair (f8Gamma (.fst .v1)) .v0)
-  have hup := cost_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ3) (prngUpExpr ℓ Pt C Dh encPt encT lam)
-    (.pair (f8Root (.fst .v2)) (.snd .v0))
-  let Γ4 := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: fig8StT (ℓ := ℓ) (Pt := Pt) :: Γ1
-  have hfs := fsReceiveAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB B0 B (Γ := Γ4) .v0 (.snd .v2)
-  have hc_cka := ckaRecvExpr_cost ℓ Pt C Dh encPt encT lam
-  have hc_up := prngUpExpr_cost ℓ Pt C Dh encPt encT lam
-  have hb0 : bits 0 = 1 := bits_zero
-  have hb1 : bits 1 = 1 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  have hb2 : bits 2 ≤ 2 := bits_le_of_lt_pow (by omega) (by omega)
-  unfold fig8ReceiveAtomicE
-  dsimp only [f8Mk, f8Id, f8Root, f8VS, f8VR, f8Gamma, f8Cur, f8Tcur, orE, sendsInE,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hcka hup hfs ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ2) (ckaRecvExpr ℓ Pt C Dh encPt encT lam)
-    _ = e_rcka at hcka ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ3) (prngUpExpr ℓ Pt C Dh encPt encT lam)
-    _ = e_rup at hup ⊢
-  generalize fsReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB B0 B (Γ := Γ4) _ _ = e_rfs at hfs ⊢
-  dsimp only [cost_eLet, Expr.cost] at hcka hup hfs ⊢
-  simp only [hb0, hb1] at hcka hup hfs ⊢
-  omega
+  rdsl_ub! using [cost_runFig8WithIds, ckaRecvExpr_cost, prngUpExpr_cost, fsReceiveAtomicE_cost]
 
 /-! ## Sanitizers and `Kept` operations -/
 
@@ -1449,17 +1331,7 @@ theorem sanAtAtomicE_cost (T : ℕ) {Γ : List (Ty ASig)}
     (tE : Expr AOps Γ .nat) (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
     (sanAtAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) T tE stE).cost ≤ tE.cost + stE.cost + bits T + 320 := by
-  let tP := Ty.prod .nat (fig8StT (ℓ := ℓ) (Pt := Pt))
-  have hrs := sanRSAtomicE_cost (ℓ := ℓ) (Pt := Pt) (O' := AOps) T
-    (Γ := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: tP :: Γ) .v0
-  have hγ := sanGammaAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := tP :: Γ) (.snd .v0)
-  dsimp only [sanAtAtomicE, f8Mk, f8Id, f8Root, f8VS, f8VR, f8Cur, f8Tcur, Expr.v0] at hrs hγ ⊢
-  generalize sanRSAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) T _ = e_rs at hrs ⊢
-  generalize sanGammaAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) _ = e_g at hγ ⊢
-  dsimp only [cost_eLet, Expr.cost] at hrs hγ ⊢
-  omega
+  rdsl_ub! using [sanRSAtomicE_cost, sanGammaAtomicE_cost]
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem fig8CkaInv_sanAt (T : ℕ) (t : ℕ) (st : Fig8St Pt) :
@@ -1552,18 +1424,7 @@ theorem keptSendAtomicE_cost (idA idB : IdentityKey) {Γ : List (Ty ASig)}
     (keptSendAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB kE).cost ≤
       kE.cost + 13 * (ℓ / 32) + 240000 := by
-  let Γ1 := fig8StT (ℓ := ℓ) (Pt := Pt) :: keptT ℓ Pt :: Γ
-  have hstep := fig8SendStepAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB 0 (Γ := Γ1) .v0 .none
-  have hb0 : bits 0 = 1 := bits_zero
-  have hb1 : bits 1 = 1 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  have hb2 : bits 2 ≤ 2 := bits_le_of_lt_pow (by omega) (by omega)
-  dsimp only [keptSendAtomicE, sendsInE, f8Id, f8Tcur, f8VR, Expr.v0, Expr.v1] at hstep ⊢
-  generalize fig8SendStepAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB 0 (Γ := Γ1) _ _ = e_s at hstep ⊢
-  dsimp only [cost_eLet, Expr.cost] at hstep ⊢
-  simp only [hb0, hb1] at hstep ⊢
-  omega
+  rdsl_ub! using [fig8SendStepAtomicE_cost]
 
 @[expose] def keptRecvAtomicE (idA idB : IdentityKey) (T : ℕ) {Γ : List (Ty ASig)}
     (kE : Expr AOps Γ (keptT ℓ Pt))
@@ -1664,31 +1525,9 @@ theorem keptRecvAtomicE_cost (idA idB : IdentityKey) (T : ℕ) {Γ : List (Ty AS
     (keptRecvAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB T kE cE).cost ≤
       kE.cost + cE.cost + 21 * T + 16 * (ℓ / 32) + 220250000 := by
-  let tKC := Ty.prod (keptT ℓ Pt) (fig8CtT (ℓ := ℓ) (Pt := Pt))
-  let ΓN := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: tKC :: Γ
-  let ΓS := fig8StT (ℓ := ℓ) (Pt := Pt) :: tKC :: Γ
-  have hrs := sanRSAtomicE_cost (ℓ := ℓ) (Pt := Pt) (O' := AOps) T (Γ := ΓN) .v0
-  have hfs := fsReceiveAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T 0 (Γ := ΓN)
-    (sanRSAtomicE T .v0) (.snd .v1)
-  have hat := sanAtAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) T (Γ := ΓS) (.fst (.fst (.snd .v1))) .v0
-  have hf8 := fig8ReceiveAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T 0 (Γ := ΓS)
-    (sanAtAtomicE T (.fst (.fst (.snd .v1))) .v0) (.snd .v1)
-  have hb0 : bits 0 = 1 := bits_zero
-  have hbT : bits T ≤ T + 1 := bits_le_succ_nat T
-  dsimp only [keptRecvAtomicE, f8VR, Expr.v0, Expr.v1, Expr.v2] at hrs hfs hat hf8 ⊢
-  generalize fsReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T 0 (Γ := ΓN) _ _ = e_fs at hfs ⊢
-  generalize fig8ReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T 0 (Γ := ΓS) _ _ = e_f8 at hf8 ⊢
-  generalize sanRSAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) T (Γ := ΓN) _ = e_rs at hrs hfs ⊢
-  generalize sanAtAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) T (Γ := ΓS) _ _ = e_at at hat hf8 ⊢
-  dsimp only [cost_eLet, Expr.cost] at hrs hfs hat hf8 ⊢
-  simp only [hb0] at hrs hfs hat hf8 ⊢
-  omega
+  have _ : bits T ≤ T + 1 := bits_le_succ_nat T
+  rdsl_ub! using [sanRSAtomicE_cost, fsReceiveAtomicE_cost, sanAtAtomicE_cost,
+    fig8ReceiveAtomicE_cost]
 
 @[expose] def keptEvalAtomicE (idA idB : IdentityKey) (T B : ℕ) {Γ : List (Ty ASig)}
     (kE : Expr AOps Γ (keptT ℓ Pt))
@@ -1781,29 +1620,9 @@ theorem keptEvalAtomicE_cost (idA idB : IdentityKey) (T B : ℕ) {Γ : List (Ty 
     (keptEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB T B kE cE).cost ≤
       kE.cost + cE.cost + 21 * T + 5 * bits B + 16 * (ℓ / 32) + 220250000 := by
-  let tKC := Ty.prod (keptT ℓ Pt) (fig8CtT (ℓ := ℓ) (Pt := Pt))
-  let ΓN := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: tKC :: Γ
-  let ΓS := fig8StT (ℓ := ℓ) (Pt := Pt) :: tKC :: Γ
-  have hrs := sanRSAtomicE_cost (ℓ := ℓ) (Pt := Pt) (O' := AOps) T (Γ := ΓN) .v0
-  have hfs := fsReceiveAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T B (Γ := ΓN)
-    (sanRSAtomicE T .v0) (.snd .v1)
-  have hat := sanAtAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) T (Γ := ΓS) (.fst (.fst (.snd .v1))) .v0
-  have hf8 := fig8ReceiveAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T B (Γ := ΓS)
-    (sanAtAtomicE T (.fst (.fst (.snd .v1))) .v0) (.snd .v1)
-  have hbT : bits T ≤ T + 1 := bits_le_succ_nat T
-  dsimp only [keptEvalAtomicE, Expr.v0, Expr.v1, Expr.v2] at hrs hfs hat hf8 ⊢
-  generalize fsReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T B (Γ := ΓN) _ _ = e_fs at hfs ⊢
-  generalize fig8ReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T B (Γ := ΓS) _ _ = e_f8 at hf8 ⊢
-  generalize sanRSAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) T (Γ := ΓN) _ = e_rs at hrs hfs ⊢
-  generalize sanAtAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) T (Γ := ΓS) _ _ = e_at at hat hf8 ⊢
-  dsimp only [cost_eLet, Expr.cost] at hrs hfs hat hf8 ⊢
-  omega
+  have _ : bits T ≤ T + 1 := bits_le_succ_nat T
+  rdsl_ub! using [sanRSAtomicE_cost, fsReceiveAtomicE_cost, sanAtAtomicE_cost,
+    fig8ReceiveAtomicE_cost]
 
 private theorem list_find?_map {α β : Type} (f : α → β) (p : β → Bool) :
     ∀ xs : List α, (xs.map f).find? p = (xs.find? (fun x => p (f x))).map f
@@ -1899,27 +1718,8 @@ theorem sentEvalAtomicE_cost (idA idB : IdentityKey) (L B : ℕ) {Γ : List (Ty 
       (decT := decT) (lam := lam) idA idB L B sentE cE c'E).cost ≤
       sentE.cost + cE.cost + c'E.cost + L * (ℓ / 16 + 230) +
         3 * bits B + 16 * (ℓ / 32) + 220100000 := by
-  let t0 := Ty.prod (.list (sentEntryT ℓ Pt))
-    (.prod (fig8CtT (ℓ := ℓ) (Pt := Pt)) (fig8CtT (ℓ := ℓ) (Pt := Pt)))
-  let Γ1 := sentEntryT ℓ Pt :: t0 :: Γ
-  have heq := eqFig8CAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γ1) (.fst .v0) (.fst (.snd .v1))
-  have hvr := senderToFreshVrAtomicE_cost (ℓ := ℓ) (Pt := Pt) (O' := AOps) (Γ := Γ1) (.snd .v0)
-  have hfs := fsReceiveAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB 0 B (Γ := Γ1)
-    (senderToFreshVrAtomicE (.snd .v0)) (.snd (.snd .v1))
-  dsimp only [Expr.cost, Expr.v0, Expr.v1] at heq hvr
-  have hmul : L * ((eqFig8CAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) (Γ := Γ1) (.fst .v0) (.fst (.snd .v1))).cost + 1) ≤
-      L * (ℓ / 16 + 230) :=
-    Nat.mul_le_mul_left L (by dsimp only [Expr.v0, Expr.v1]; omega)
-  dsimp only [sentEvalAtomicE, Expr.v0, Expr.v1, Expr.v2] at heq hvr hfs hmul ⊢
-  generalize eqFig8CAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γ1) _ _ = e_eq at heq hmul ⊢
-  generalize fsReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB 0 B (Γ := Γ1) _ _ = e_fs at hfs ⊢
-  generalize senderToFreshVrAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) (Γ := Γ1) _ = e_vr at hvr hfs ⊢
-  dsimp only [cost_eLet, Expr.cost] at hfs ⊢
+  rdsl_ub_step! using [eqFig8CAtomicE_cost, senderToFreshVrAtomicE_cost, fsReceiveAtomicE_cost]
+  have := Nat.mul_le_mul_left L (by omega : 5 + (ℓ / 16 + 210) + 1 ≤ ℓ / 16 + 230)
   omega
 
 end Fig8AtomicOps
@@ -1940,21 +1740,12 @@ local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 local notation "ADesc" => atomicSessionOpDescBits (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
   (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
 
-@[local simp] private theorem ab_c0 : bits 0 = 1 := bits_zero
-@[local simp] private theorem ab_c1 : bits 1 = 1 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-@[local simp] private theorem ab_c2 : bits 2 = 2 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-@[local simp] private theorem ab_c3 : bits 3 = 2 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-@[local simp] private theorem ab_c32 : bits 32 = 6 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-@[local simp] private theorem ab_p32 : bits ((32 : ℕ+) : ℕ) = 6 := ab_c32
-
 theorem optPtEqAtomicE_descBits_le {Γ : List (Ty ASig)} (a b : Expr AOps Γ (.opt PtT)) :
     atomicExprDescBits ADesc
       (optPtEqAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) a b) ≤
       atomicExprDescBits ADesc a + atomicExprDescBits ADesc b + 150 := by
-  simp only [optPtEqAtomicE, descBits_eLet, descBits_opGroup, Expr.v0, Expr.v1, varIdx,
-    atomicExprDescBits, Nat.reduceAdd, ab_c0, ab_c1]
-  omega
+  rdsl_ub! using [descBits_opGroup]
 
 theorem sameWireFig8AtomicE_descBits_le {Γ : List (Ty ASig)}
     (c1 c2 : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
@@ -1962,16 +1753,7 @@ theorem sameWireFig8AtomicE_descBits_le {Γ : List (Ty ASig)}
       (sameWireFig8AtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) c1 c2) ≤
       atomicExprDescBits ADesc c1 + atomicExprDescBits ADesc c2 + 800 := by
-  let Γ1 := Ty.prod (fig8CtT (ℓ := ℓ) (Pt := Pt)) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ
-  have hopt := optPtEqAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1)
-    (.snd (.fst (.fst .v0))) (.snd (.fst (.snd .v0)))
-  dsimp only [sameWireFig8AtomicE]
-  generalize optPtEqAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γ1) _ _ = e_opt at hopt ⊢
-  simp only [descBits_eLet, descBits_opPure, atomicPureOpDescBits, Expr.v0, varIdx,
-    atomicExprDescBits, ab_c0, ab_c32, ab_p32] at hopt ⊢
-  omega
+  rdsl_ub! using [optPtEqAtomicE_descBits_le, descBits_opPure]
 
 theorem eqFig8CAtomicE_descBits_le {Γ : List (Ty ASig)}
     (c1 c2 : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
@@ -1979,32 +1761,19 @@ theorem eqFig8CAtomicE_descBits_le {Γ : List (Ty ASig)}
       (eqFig8CAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) c1 c2) ≤
       atomicExprDescBits ADesc c1 + atomicExprDescBits ADesc c2 + 1000 := by
-  let Γ1 := Ty.prod (fig8CtT (ℓ := ℓ) (Pt := Pt)) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ
-  have hsw := sameWireFig8AtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) (.fst .v0) (.snd .v0)
-  dsimp only [eqFig8CAtomicE]
-  generalize sameWireFig8AtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γ1) _ _ = e_sw at hsw ⊢
-  simp only [descBits_eLet, descBits_opPure, atomicPureOpDescBits, Expr.v0, varIdx,
-    atomicExprDescBits, ab_c0] at hsw ⊢
-  omega
+  rdsl_ub! using [sameWireFig8AtomicE_descBits_le, descBits_opPure]
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem senderToFreshVrAtomicE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) {Γ : List (Ty ASig)}
     (vE : Expr O' Γ (fsSendStT (ℓ := ℓ) (Pt := Pt))) :
     atomicExprDescBits opB (senderToFreshVrAtomicE vE) ≤ atomicExprDescBits opB vE + 100 := by
-  simp only [senderToFreshVrAtomicE, descBits_eLet, BV256, Expr.v0, varIdx,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, ab_c0]
-  omega
+  rdsl_ub!
 
 theorem defaultMcAtomicE_descBits_le {Γ : List (Ty ASig)} :
     atomicExprDescBits ADesc
       (defaultMcAtomicE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
         (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)) ≤ 800 := by
-  simp only [defaultMcAtomicE, descBits_opPure, atomicPureOpDescBits, B,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, List.length_nil,
-    ab_c0, ab_c32, ab_p32]
-  omega
+  rdsl_ub! using [descBits_opPure]
 
 theorem fig8InitAtomicE_descBits_le (idA idB : IdentityKey) {Γ : List (Ty ASig)}
     (k12E : Expr AOps Γ (.prod BV256 BV256)) :
@@ -2012,39 +1781,8 @@ theorem fig8InitAtomicE_descBits_le (idA idB : IdentityKey) {Γ : List (Ty ASig)
       (fig8InitAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) idA idB k12E) ≤
       atomicExprDescBits ADesc k12E + 500000 := by
-  let Γ1 := Ty.prod (BV256 (ℓ := ℓ) (Pt := Pt)) BV256 :: Γ
-  let Γ2 := Ty.prod (BV256 (ℓ := ℓ) (Pt := Pt)) BV256 :: Γ1
-  have hlam := descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ1)
-    (lamIExpr ℓ Pt C Dh encPt encT lam) .unit
-  have hup := descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ1)
-    (prngUpExpr ℓ Pt C Dh encPt encT lam)
-    (.pair (.fst .v0) (runFig8WithIds idA idB (lamIExpr ℓ Pt C Dh encPt encT lam) .unit))
-  have hcka := descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ2)
-    (ckaInitAExpr ℓ Pt C Dh encPt encT lam) (.snd .v1)
-  have hd_lam := lamIExpr_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam)
-  have hd_up := prngUpExpr_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam)
-  have hd_cka := ckaInitAExpr_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam)
-  have ht_fsS := atomicTyDescBits_fsSendStT (ℓ := ℓ) (Pt := Pt)
-  have ht_fsR := atomicTyDescBits_fsRecvStT (ℓ := ℓ) (Pt := Pt)
-  dsimp only [fig8InitAtomicE, f8Mk, Expr.v0, Expr.v1] at hlam hup hcka ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ1) (prngUpExpr ℓ Pt C Dh encPt encT lam)
-    _ = e_up at hup ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ1) (lamIExpr ℓ Pt C Dh encPt encT lam)
-    .unit = e_lam at hlam hup ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ2) (ckaInitAExpr ℓ Pt C Dh encPt encT lam)
-    _ = e_cka at hcka ⊢
-  simp only [descBits_eLet, BV256, PtT, varIdx, atomicExprDescBits, atomicTyDescBits,
-    atomicSortDescBits, Nat.reduceAdd, ab_c0, ab_c1] at hlam hup hcka ⊢
-  omega
+  rdsl_ub! using [descBits_runFig8WithIds, lamIExpr_descBits_le, prngUpExpr_descBits_le,
+    ckaInitAExpr_descBits_le]
 
 theorem fig8SendStepAtomicE_descBits_le (idA idB : IdentityKey) (B : ℕ) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt)))
@@ -2054,56 +1792,8 @@ theorem fig8SendStepAtomicE_descBits_le (idA idB : IdentityKey) (B : ℕ) {Γ : 
         (decT := decT) (lam := lam) idA idB B stE mcOptE) ≤
       atomicExprDescBits ADesc stE + atomicExprDescBits ADesc mcOptE +
         8 * bits B + 1500000 := by
-  have hdef := defaultMcAtomicE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
-  let t0 := Ty.prod (fig8StT (ℓ := ℓ) (Pt := Pt))
-    (.prod (.prod (lpubT (ℓ := ℓ) (Pt := Pt)) PlainT) BV256)
-  let Γ1 := t0 :: Γ
-  let Γ2 := Ty.prod (ckaStT (ℓ := ℓ) (Pt := Pt)) (.prod PtT PtT) :: Γ1
-  let Γ3 := Ty.prod .bool
-    (.prod (fig8StT (ℓ := ℓ) (Pt := Pt)) (.prod (lpubT (ℓ := ℓ) (Pt := Pt)) PlainT)) :: Γ1
-  let Γ4 := fsSendStT (ℓ := ℓ) (Pt := Pt) :: Γ3
-  have hcka := descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ1)
-    (ckaSendExpr ℓ Pt C Dh encPt encT lam) (.pair (f8Gamma (.fst .v0)) (.snd (.snd .v0)))
-  have hup := descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ2)
-    (prngUpExpr ℓ Pt C Dh encPt encT lam) (.pair (f8Root (.fst .v1)) (.snd (.snd .v0)))
-  have hdefE := descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ3)
-    (defaultEExpr ℓ Pt C Dh encPt encT lam) .unit
-  have hfs := descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ4)
-    (fsSendExpr ℓ Pt C Dh encPt encT lam)
-    (.pair .v0 (.pair (.pair (f8Tcur (.fst (.snd .v1))) (f8Cur (.fst (.snd .v1))))
-      (.snd (.snd .v1))))
-  have hd_cka := ckaSendExpr_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam)
-  have hd_up := prngUpExpr_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam)
-  have hd_defE := defaultEExpr_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam)
-  have hd_fs := fsSendExpr_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam)
-  dsimp only [fig8SendStepAtomicE, f8Mk, f8Id, f8Root, f8VS, f8VR, f8Gamma, f8Cur, f8Tcur,
-    sendsInE, Expr.v0, Expr.v1, Expr.v2] at hcka hup hdefE hfs ⊢
-  generalize defaultMcAtomicE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) = e_def at hdef ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ1) (ckaSendExpr ℓ Pt C Dh encPt encT lam)
-    _ = e_rcka at hcka ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ2) (prngUpExpr ℓ Pt C Dh encPt encT lam)
-    _ = e_rup at hup ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ3) (defaultEExpr ℓ Pt C Dh encPt encT lam)
-    .unit = e_rdefE at hdefE ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ4) (fsSendExpr ℓ Pt C Dh encPt encT lam)
-    _ = e_rfs at hfs ⊢
-  simp only [descBits_eLet, varIdx, atomicExprDescBits, Nat.reduceAdd,
-    ab_c0, ab_c1, ab_c2] at hcka hup hdefE hfs ⊢
-  omega
+  rdsl_ub! using [defaultMcAtomicE_descBits_le, descBits_runFig8WithIds, ckaSendExpr_descBits_le,
+    prngUpExpr_descBits_le, defaultEExpr_descBits_le, fsSendExpr_descBits_le]
 
 theorem fsReceiveAtomicE_descBits_le (idA idB : IdentityKey) (B0 B : ℕ) {Γ : List (Ty ASig)}
     (vE : Expr AOps Γ (fsRecvStT (ℓ := ℓ) (Pt := Pt)))
@@ -2113,13 +1803,7 @@ theorem fsReceiveAtomicE_descBits_le (idA idB : IdentityKey) (B0 B : ℕ) {Γ : 
         (decT := decT) (lam := lam) idA idB B0 B vE cE) ≤
       atomicExprDescBits ADesc vE + atomicExprDescBits ADesc cE +
         6 * bits B0 + 4 * bits B + 1800000 := by
-  have hr := descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ)
-    (fsRecvExpr ℓ Pt C Dh encPt encT lam B0 B) (.pair vE cE)
-  have hf := fsRecvExpr_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam) B0 B
-  simp only [fsReceiveAtomicE, atomicExprDescBits] at hr ⊢
-  omega
+  rdsl_ub! using [descBits_runFig8WithIds, fsRecvExpr_descBits_le]
 
 theorem fig8ReceiveAtomicE_descBits_le (idA idB : IdentityKey) (B0 B : ℕ) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt)))
@@ -2129,46 +1813,15 @@ theorem fig8ReceiveAtomicE_descBits_le (idA idB : IdentityKey) (B0 B : ℕ) {Γ 
         (decT := decT) (lam := lam) idA idB B0 B stE cE) ≤
       atomicExprDescBits ADesc stE + atomicExprDescBits ADesc cE +
         6 * bits B0 + 8 * bits B + 2500000 := by
-  let t0 := Ty.prod (fig8StT (ℓ := ℓ) (Pt := Pt)) (fig8CtT (ℓ := ℓ) (Pt := Pt))
-  let Γ1 := t0 :: Γ
-  let Γ2 := PtT (ℓ := ℓ) (Pt := Pt) :: Γ1
-  let Γ3 := Ty.prod (ckaStT (ℓ := ℓ) (Pt := Pt)) PtT :: Γ2
-  let Γ4 := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: fig8StT (ℓ := ℓ) (Pt := Pt) :: Γ1
-  have hcka := descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ2)
-    (ckaRecvExpr ℓ Pt C Dh encPt encT lam) (.pair (f8Gamma (.fst .v1)) .v0)
-  have hup := descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ3)
-    (prngUpExpr ℓ Pt C Dh encPt encT lam) (.pair (f8Root (.fst .v2)) (.snd .v0))
-  have hfs := fsReceiveAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB B0 B (Γ := Γ4) .v0 (.snd .v2)
-  have hd_cka := ckaRecvExpr_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam)
-  have hd_up := prngUpExpr_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam)
-  have ht_f8 := atomicTyDescBits_fig8StT (ℓ := ℓ) (Pt := Pt)
-  dsimp only [fig8ReceiveAtomicE, f8Mk, f8Id, f8Root, f8VS, f8VR, f8Gamma, f8Cur, f8Tcur,
-    orE, sendsInE, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hcka hup hfs ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ2) (ckaRecvExpr ℓ Pt C Dh encPt encT lam)
-    _ = e_rcka at hcka ⊢
-  generalize runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ3) (prngUpExpr ℓ Pt C Dh encPt encT lam)
-    _ = e_rup at hup ⊢
-  generalize fsReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB B0 B (Γ := Γ4) _ _ = e_rfs at hfs ⊢
-  simp only [descBits_eLet, lpubT, PlainT, ReductionDsl.B, U32, BV256, varIdx,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd,
-    ab_c0, ab_c1, ab_c2, ab_c3, ab_c32, ab_p32] at hcka hup hfs ⊢
-  omega
+  rdsl_ub! using [descBits_runFig8WithIds, ckaRecvExpr_descBits_le, prngUpExpr_descBits_le,
+    fsReceiveAtomicE_descBits_le]
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem sanRSAtomicE_descBits_le (T : ℕ) {O' : Ops ASig} (opB : O'.Op → ℕ) {Γ : List (Ty ASig)}
     (vE : Expr O' Γ (fsRecvStT (ℓ := ℓ) (Pt := Pt))) :
     atomicExprDescBits opB (sanRSAtomicE T vE) ≤
       atomicExprDescBits opB vE + 2 * bits T + 100 := by
-  simp only [sanRSAtomicE, descBits_eLet, Expr.v0, varIdx, atomicExprDescBits, ab_c0]
-  omega
+  rdsl_ub!
 
 theorem sanGammaAtomicE_descBits_le {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
@@ -2176,10 +1829,7 @@ theorem sanGammaAtomicE_descBits_le {Γ : List (Ty ASig)}
       (sanGammaAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) stE) ≤
       atomicExprDescBits ADesc stE + 700 := by
-  simp only [sanGammaAtomicE, sendsInE, f8Id, f8Tcur, f8Gamma, descBits_eLet,
-    descBits_opGroup, descBits_opPure, atomicPureOpDescBits, PtT, BV256, Expr.v0, varIdx,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, ab_c0, ab_c1, ab_c2]
-  omega
+  rdsl_ub! using [descBits_opGroup, descBits_opPure]
 
 theorem sanAtAtomicE_descBits_le (T : ℕ) {Γ : List (Ty ASig)}
     (tE : Expr AOps Γ .nat) (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
@@ -2187,25 +1837,13 @@ theorem sanAtAtomicE_descBits_le (T : ℕ) {Γ : List (Ty ASig)}
       (sanAtAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) T tE stE) ≤
       atomicExprDescBits ADesc tE + atomicExprDescBits ADesc stE + 2 * bits T + 150000 := by
-  let tP := Ty.prod .nat (fig8StT (ℓ := ℓ) (Pt := Pt))
-  have hrs := sanRSAtomicE_descBits_le (ℓ := ℓ) (Pt := Pt) T ADesc
-    (Γ := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: tP :: Γ) .v0
-  have hγ := sanGammaAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := tP :: Γ) (.snd .v0)
-  have ht_fsR := atomicTyDescBits_fsRecvStT (ℓ := ℓ) (Pt := Pt)
-  dsimp only [sanAtAtomicE, f8Mk, f8Id, f8Root, f8VS, f8VR, f8Cur, f8Tcur, Expr.v0] at hrs hγ ⊢
-  generalize sanRSAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) T _ = e_rs at hrs ⊢
-  generalize sanGammaAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) _ = e_g at hγ ⊢
-  simp only [descBits_eLet, varIdx, atomicExprDescBits, ab_c0] at hrs hγ ⊢
-  omega
+  rdsl_ub! using [sanRSAtomicE_descBits_le, sanGammaAtomicE_descBits_le]
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem keptOfStAtomicE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) {Γ : List (Ty ASig)}
     (stE : Expr O' Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
     atomicExprDescBits opB (keptOfStAtomicE stE) ≤ atomicExprDescBits opB stE + 80 := by
-  simp only [keptOfStAtomicE, f8VR, descBits_eLet, Expr.v0, varIdx, atomicExprDescBits, ab_c0]
-  omega
+  rdsl_ub!
 
 theorem keptSendAtomicE_descBits_le (idA idB : IdentityKey) {Γ : List (Ty ASig)}
     (kE : Expr AOps Γ (keptT ℓ Pt)) :
@@ -2213,17 +1851,7 @@ theorem keptSendAtomicE_descBits_le (idA idB : IdentityKey) {Γ : List (Ty ASig)
       (keptSendAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) idA idB kE) ≤
       atomicExprDescBits ADesc kE + 1650000 := by
-  let Γ1 := fig8StT (ℓ := ℓ) (Pt := Pt) :: keptT ℓ Pt :: Γ
-  have hstep := fig8SendStepAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB 0 (Γ := Γ1) .v0 .none
-  have ht_f8 := atomicTyDescBits_fig8StT (ℓ := ℓ) (Pt := Pt)
-  dsimp only [keptSendAtomicE, sendsInE, f8Id, f8Tcur, f8VR, Expr.v0, Expr.v1] at hstep ⊢
-  generalize fig8SendStepAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB 0 (Γ := Γ1) _ _ = e_s at hstep ⊢
-  simp only [descBits_eLet, lpubT, PlainT, ReductionDsl.B, U32, BV256, varIdx,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd,
-    ab_c0, ab_c1, ab_c2, ab_c32, ab_p32] at hstep ⊢
-  omega
+  rdsl_ub! using [fig8SendStepAtomicE_descBits_le]
 
 theorem keptRecvAtomicE_descBits_le (idA idB : IdentityKey) (T : ℕ) {Γ : List (Ty ASig)}
     (kE : Expr AOps Γ (keptT ℓ Pt))
@@ -2233,31 +1861,8 @@ theorem keptRecvAtomicE_descBits_le (idA idB : IdentityKey) (T : ℕ) {Γ : List
         (decT := decT) (lam := lam) idA idB T kE cE) ≤
       atomicExprDescBits ADesc kE + atomicExprDescBits ADesc cE +
         16 * bits T + 5000000 := by
-  let tKC := Ty.prod (keptT ℓ Pt) (fig8CtT (ℓ := ℓ) (Pt := Pt))
-  let ΓN := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: tKC :: Γ
-  let ΓS := fig8StT (ℓ := ℓ) (Pt := Pt) :: tKC :: Γ
-  have hrs := sanRSAtomicE_descBits_le (ℓ := ℓ) (Pt := Pt) T ADesc (Γ := ΓN) .v0
-  have hfs := fsReceiveAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T 0 (Γ := ΓN)
-    (sanRSAtomicE T .v0) (.snd .v1)
-  have hat := sanAtAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) T (Γ := ΓS) (.fst (.fst (.snd .v1))) .v0
-  have hf8 := fig8ReceiveAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T 0 (Γ := ΓS)
-    (sanAtAtomicE T (.fst (.fst (.snd .v1))) .v0) (.snd .v1)
-  have ht_f8 := atomicTyDescBits_fig8StT (ℓ := ℓ) (Pt := Pt)
-  have ht_fsR := atomicTyDescBits_fsRecvStT (ℓ := ℓ) (Pt := Pt)
-  dsimp only [keptRecvAtomicE, f8VR, Expr.v0, Expr.v1, Expr.v2] at hrs hfs hat hf8 ⊢
-  generalize fsReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T 0 (Γ := ΓN) _ _ = e_fs at hfs ⊢
-  generalize fig8ReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T 0 (Γ := ΓS) _ _ = e_f8 at hf8 ⊢
-  generalize sanRSAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) T (Γ := ΓN) _ = e_rs at hrs hfs ⊢
-  generalize sanAtAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) T (Γ := ΓS) _ _ = e_at at hat hf8 ⊢
-  simp only [descBits_eLet, varIdx, atomicExprDescBits, Nat.reduceAdd,
-    ab_c0, ab_c1, ab_c2] at hrs hfs hat hf8 ⊢
-  omega
+  rdsl_ub! using [sanRSAtomicE_descBits_le, fsReceiveAtomicE_descBits_le,
+    sanAtAtomicE_descBits_le, fig8ReceiveAtomicE_descBits_le]
 
 theorem keptEvalAtomicE_descBits_le (idA idB : IdentityKey) (T B : ℕ) {Γ : List (Ty ASig)}
     (kE : Expr AOps Γ (keptT ℓ Pt))
@@ -2267,30 +1872,8 @@ theorem keptEvalAtomicE_descBits_le (idA idB : IdentityKey) (T B : ℕ) {Γ : Li
         (decT := decT) (lam := lam) idA idB T B kE cE) ≤
       atomicExprDescBits ADesc kE + atomicExprDescBits ADesc cE +
         16 * bits T + 12 * bits B + 5000000 := by
-  let tKC := Ty.prod (keptT ℓ Pt) (fig8CtT (ℓ := ℓ) (Pt := Pt))
-  let ΓN := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: tKC :: Γ
-  let ΓS := fig8StT (ℓ := ℓ) (Pt := Pt) :: tKC :: Γ
-  have hrs := sanRSAtomicE_descBits_le (ℓ := ℓ) (Pt := Pt) T ADesc (Γ := ΓN) .v0
-  have hfs := fsReceiveAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T B (Γ := ΓN)
-    (sanRSAtomicE T .v0) (.snd .v1)
-  have hat := sanAtAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) T (Γ := ΓS) (.fst (.fst (.snd .v1))) .v0
-  have hf8 := fig8ReceiveAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T B (Γ := ΓS)
-    (sanAtAtomicE T (.fst (.fst (.snd .v1))) .v0) (.snd .v1)
-  dsimp only [keptEvalAtomicE, Expr.v0, Expr.v1, Expr.v2] at hrs hfs hat hf8 ⊢
-  generalize fsReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T B (Γ := ΓN) _ _ = e_fs at hfs ⊢
-  generalize fig8ReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB T B (Γ := ΓS) _ _ = e_f8 at hf8 ⊢
-  generalize sanRSAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) T (Γ := ΓN) _ = e_rs at hrs hfs ⊢
-  generalize sanAtAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) T (Γ := ΓS) _ _ = e_at at hat hf8 ⊢
-  simp only [descBits_eLet, lpubT, PlainT, ReductionDsl.B, U32, BV256, varIdx,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd,
-    ab_c0, ab_c1, ab_c2, ab_c32, ab_p32] at hrs hfs hat hf8 ⊢
-  omega
+  rdsl_ub! using [sanRSAtomicE_descBits_le, fsReceiveAtomicE_descBits_le,
+    sanAtAtomicE_descBits_le, fig8ReceiveAtomicE_descBits_le]
 
 theorem sentEvalAtomicE_descBits_le (idA idB : IdentityKey) (L B : ℕ) {Γ : List (Ty ASig)}
     (sentE : Expr AOps Γ (.list (sentEntryT ℓ Pt)))
@@ -2300,25 +1883,8 @@ theorem sentEvalAtomicE_descBits_le (idA idB : IdentityKey) (L B : ℕ) {Γ : Li
         (decT := decT) (lam := lam) idA idB L B sentE cE c'E) ≤
       atomicExprDescBits ADesc sentE + atomicExprDescBits ADesc cE +
         atomicExprDescBits ADesc c'E + 2 * bits L + 4 * bits B + 2200000 := by
-  let t0 := Ty.prod (.list (sentEntryT ℓ Pt))
-    (.prod (fig8CtT (ℓ := ℓ) (Pt := Pt)) (fig8CtT (ℓ := ℓ) (Pt := Pt)))
-  let Γ1 := sentEntryT ℓ Pt :: t0 :: Γ
-  have heq := eqFig8CAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) (.fst .v0) (.fst (.snd .v1))
-  have hvr := senderToFreshVrAtomicE_descBits_le (ℓ := ℓ) (Pt := Pt) ADesc (Γ := Γ1) (.snd .v0)
-  have hfs := fsReceiveAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB 0 B (Γ := Γ1)
-    (senderToFreshVrAtomicE (.snd .v0)) (.snd (.snd .v1))
-  dsimp only [sentEvalAtomicE, Expr.v0, Expr.v1, Expr.v2] at heq hvr hfs ⊢
-  generalize eqFig8CAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) _ _ = e_eq at heq ⊢
-  generalize fsReceiveAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB 0 B (Γ := Γ1) _ _ = e_fs at hfs ⊢
-  generalize senderToFreshVrAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) (Γ := Γ1) _ = e_vr at hvr hfs ⊢
-  simp only [descBits_eLet, lpubT, PlainT, ReductionDsl.B, U32, BV256, varIdx,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd,
-    ab_c0, ab_c1, ab_c2, ab_c32, ab_p32] at heq hvr hfs ⊢
-  omega
+  rdsl_ub! using [eqFig8CAtomicE_descBits_le, senderToFreshVrAtomicE_descBits_le,
+    fsReceiveAtomicE_descBits_le]
 
 end AtomicKeptBounds
 

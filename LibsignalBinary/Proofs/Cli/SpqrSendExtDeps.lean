@@ -50,8 +50,8 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendExtDeps
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac AbiSpec AbiCallOk MachineRegs Reaches StackBelow emp ptsTo ptsToU8 ptsToU32 ptsToUninit regsOwn)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (SepProp SepPersistent Dfrac AbiSpec AbiCallOk MachineRegs Reaches StackBelow emp ptsTo ptsToU8 ptsToU32 ptsToUninit regsOwn)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open CryptoGames.AES256 (aes256Enc)
@@ -63,7 +63,7 @@ open CryptoGames.Ratchet (chainHmac chainKeySeed)
 open CryptoGames.LibsignalSession (ShaCompress PublicKey IdentityKey ChainKey MessageKeyGenerator MessageKeys SignalProtocolError SignalMessage OutgoingTripleRatchet aesCbcEncrypt)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.LibsignalTripleRatchetRepr (UuidParser serviceIdParse addrBytes uuidTryParse)
-open CryptoVerification.LibsignalSpqrV1 (Epoch Authenticator PolyEncoder PolyDecoder EncodingError Chunk Chain ChainPB VersionNegotiationPB EpochSecret Message Error V1State States spqrPolyApi spqrAuthApi spqrDeps spqrHkdfWith spqrV1 send sendPanicsPureB sendPanicsB MlKem)
+open CryptoVerification.LibsignalSpqrV1 (Epoch Authenticator PolyEncoder PolyDecoder EncodingError Chunk Chain ChainPB VersionNegotiationPB EpochSecret Message Error V1State States spqrPolyApi spqrAuthApi spqrDeps spqrHkdfWith spqrDecodeState spqrV1 send sendPanicsPureB sendPanicsB MlKem)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeSatisfiesModule)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own OptVecU8Own PublicKeyAt IdentityKeyAt ChainKeyAt ProtocolAddressOwn OutgoingTripleRatchetOwn SignalMessageResultOwn)
 open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (MaxLogOffCtx)
@@ -98,17 +98,7 @@ under `Mlkem768FromSeedTerminates seed`. -/
     ptsTo sretPtr .full (K.keyPair seed).toList ∗
     ptsTo seedPtr dqSeed seed.toList
 
-@[simp] theorem mlkemFromSeedCallSpec_frameX16 (K : MlKem)
-    (seedPtr sretPtr : BitVec 64) (dqSeed : Dfrac)
-    (seed : List.Vector (BitVec 8) 64) (sn : Nat) :
-    (mlkemFromSeedCallSpec K seedPtr sretPtr dqSeed seed sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem mlkemFromSeedCallSpec_frameX30 (K : MlKem)
-    (seedPtr sretPtr : BitVec 64) (dqSeed : Dfrac)
-    (seed : List.Vector (BitVec 8) 64) (sn : Nat) :
-    (mlkemFromSeedCallSpec K seedPtr sretPtr dqSeed seed sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mlkemFromSeedCallSpec
 
 /-- `961`-byte `Result<[u8; 960], Error>` output of `mlkem768::incremental::encapsulate1`:
 `Ok(ct1)` stores `[0#8] ++ ct1.toList` (`961` B); `Err(_)` stores `[1#8]` + `960` B tail. -/
@@ -155,17 +145,7 @@ under `Mlkem768FromSeedTerminates seed`. -/
     ptsTo hdrPtr dqHdr hdr ∗
     ptsTo randPtr dqRand rand.toList
 
-@[simp] theorem mlkemEncaps1CallSpec_frameX16 (K : MlKem)
-    (hdrPtr randPtr esPtr ssPtr sretPtr : BitVec 64) (dqHdr dqRand : Dfrac)
-    (hdr : List (BitVec 8)) (rand : List.Vector (BitVec 8) 32) (sn : Nat) :
-    (mlkemEncaps1CallSpec K hdrPtr randPtr esPtr ssPtr sretPtr dqHdr dqRand hdr rand sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem mlkemEncaps1CallSpec_frameX30 (K : MlKem)
-    (hdrPtr randPtr esPtr ssPtr sretPtr : BitVec 64) (dqHdr dqRand : Dfrac)
-    (hdr : List (BitVec 8)) (rand : List.Vector (BitVec 8) 32) (sn : Nat) :
-    (mlkemEncaps1CallSpec K hdrPtr randPtr esPtr ssPtr sretPtr dqHdr dqRand hdr rand sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mlkemEncaps1CallSpec
 
 /-! ## 4. External `Protocol` & `alloc::fmt` Callee Contracts for `<OutgoingTripleRatchet>::encrypt` -/
 
@@ -234,24 +214,19 @@ valid `ProtocolAddressOwn` at `localAddrOptPtr` and `remoteAddrPtr`. -/
       ChainKeyAt ckPtr dqCk ck ∗
       heap physAfter slotsAfter
 
-@[simp] theorem chainKeyMessageKeysCallSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey) (pa sa sn : Nat) :
-    (chainKeyMessageKeysCallSpec F heap block ckPtr sretPtr dqCk ck pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainKeyMessageKeysCallSpec
 
-@[simp] theorem chainKeyMessageKeysCallSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey) (pa sa sn : Nat) :
-    (chainKeyMessageKeysCallSpec F heap block ckPtr sretPtr dqCk ck pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+/-- Pure key-derivation interface for `MessageKeyGenerator::generate_keys`
+(default: `fun g s => g.generateKeys F s`). -/
+abbrev MkgGenerator := MessageKeyGenerator → Salt → MessageKeys
 
 /-- `MessageKeyGenerator::generate_keys(self @ x0, pqr_key @ x1, sret @ x8)`
 (`messageKeyGenGenerateKeysSym`): consumes both `MessageKeyGenerator` and `Option<Vec<u8>>`. -/
 @[expose] def messageKeyGenGenerateKeysCallSpec (F : ShaCompress)
     (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (mkgPtr optKeyPtr sretPtr : BitVec 64) (mkg : MessageKeyGenerator) (salt : Salt)
-    (physAvail slotsAvail stackNeed : Nat) : AbiSpec where
+    (physAvail slotsAvail stackNeed : Nat)
+    (mkgGen : MkgGenerator := fun g s => g.generateKeys F s) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     ⌜rb.x0 = mkgPtr ∧ rb.x1 = optKeyPtr ∧ rb.x8 = sretPtr ∧
@@ -264,24 +239,12 @@ valid `ProtocolAddressOwn` at `localAddrOptPtr` and `remoteAddrPtr`. -/
   post := fun _ _ =>
     ∃ₛ physAfter slotsAfter : Nat,
       ⌜physAvail ≤ physAfter ∧ slotsAvail ≤ slotsAfter⌝ ∗
-      MessageKeysAt sretPtr .full (mkg.generateKeys F salt) ∗
+      MessageKeysAt sretPtr .full (mkgGen mkg salt) ∗
       ptsToUninit mkgPtr 0x58 ∗
       ptsToUninit optKeyPtr 24 ∗
       heap physAfter slotsAfter
 
-@[simp] theorem messageKeyGenGenerateKeysCallSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (mkgPtr optKeyPtr sretPtr : BitVec 64) (mkg : MessageKeyGenerator) (salt : Salt)
-    (pa sa sn : Nat) :
-    (messageKeyGenGenerateKeysCallSpec F heap block mkgPtr optKeyPtr sretPtr mkg salt pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem messageKeyGenGenerateKeysCallSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (mkgPtr optKeyPtr sretPtr : BitVec 64) (mkg : MessageKeyGenerator) (salt : Salt)
-    (pa sa sn : Nat) :
-    (messageKeyGenGenerateKeysCallSpec F heap block mkgPtr optKeyPtr sretPtr mkg salt pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames messageKeyGenGenerateKeysCallSpec
 
 /-- `ChainKey::next_chain_key(&self @ x0, sret @ x8)` (`chainKeyNextChainKeySym`) when
 `ck.index ≠ BitVec.allOnes 32`. -/
@@ -301,15 +264,12 @@ valid `ProtocolAddressOwn` at `localAddrOptPtr` and `remoteAddrPtr`. -/
     ChainKeyAt ckPtr dqCk ck ∗
     heap pa sa
 
-@[simp] theorem chainKeyNextChainKeyCallSpec_frameX16 (F : ShaCompress) (heap : Nat → Nat → SepProp)
-    (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey) (pa sa sn : Nat) :
-    (chainKeyNextChainKeyCallSpec F heap ckPtr sretPtr dqCk ck pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainKeyNextChainKeyCallSpec
 
-@[simp] theorem chainKeyNextChainKeyCallSpec_frameX30 (F : ShaCompress) (heap : Nat → Nat → SepProp)
-    (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey) (pa sa sn : Nat) :
-    (chainKeyNextChainKeyCallSpec F heap ckPtr sretPtr dqCk ck pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+/-- Pure constructor interface for `SignalMessage::new` (default: `SignalMessage.new F protoSignalCodec`). -/
+abbrev SignalMessageBuilder :=
+  BitVec 8 → BitVec 256 → Option (List (BitVec 8)) → PublicKey → BitVec 32 → BitVec 32 →
+  List (BitVec 8) → IdentityKey → IdentityKey → List (BitVec 8) → SignalMessage
 
 /-- `SignalMessage::new` (`signalMessageNewSym`): reads register arguments `x0..x8` and the `48`-byte
 stack argument area `[rb.sp .. rb.sp + 0x30]` (`(ctPtr, ct.length)`, `(localIkPtr, remoteIkPtr)`,
@@ -323,7 +283,8 @@ stack argument area `[rb.sp .. rb.sp + 0x30]` (`(ctPtr, ct.length)`, `(localIkPt
     (addrOwn : SepProp) (serializedAddrs : Option (List (BitVec 8)))
     (srk : PublicKey) (counter prevCounter : BitVec 32)
     (ct pqMsg : List (BitVec 8)) (localIk remoteIk : IdentityKey)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
+    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
+    (smBuild : SignalMessageBuilder := SignalMessage.new F protoSignalCodec) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     let stackArgsBytes :=
@@ -358,11 +319,10 @@ stack argument area `[rb.sp .. rb.sp + 0x30]` (`(ctPtr, ct.length)`, `(localIkPt
       leBytes64 ctPtr ++ leBytes64 (BitVec.ofNat 64 ct.length) ++
       leBytes64 localIkPtr ++ leBytes64 remoteIkPtr ++
       leBytes64 pqMsgPtr ++ leBytes64 (BitVec.ofNat 64 pqMsg.length)
-    let sm := SignalMessage.new F protoSignalCodec ver macKey serializedAddrs srk
-      counter prevCounter ct localIk remoteIk pqMsg
+    let sm := smBuild ver macKey serializedAddrs srk counter prevCounter ct localIk remoteIk pqMsg
     ∃ₛ physAfter slotsAfter : Nat,
       ⌜physAvail - physNeed ≤ physAfter ∧ slotsAvail - slotsNeed ≤ slotsAfter⌝ ∗
-      SignalMessageResultOwn block sretPtr .full (.ok (sm, serializedAddrs)) ∗
+      SignalMessageResultOwn block sretPtr .full (.ok (sm, sm.addresses)) ∗
       ptsTo rb.sp .full stackArgsBytes ∗
       ptsTo macKeyPtr dqMac (keyToBytes32 macKey) ∗
       PublicKeyAt srkPtr dqSrk srk ∗
@@ -373,37 +333,7 @@ stack argument area `[rb.sp .. rb.sp + 0x30]` (`(ctPtr, ct.length)`, `(localIkPt
       addrOwn ∗
       heap physAfter slotsAfter
 
-@[simp] theorem signalMessageNewCallSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (macKeyPtr localAddrOptPtr remoteAddrPtr srkPtr ctPtr localIkPtr remoteIkPtr pqMsgPtr
-      sretPtr : BitVec 64)
-    (dqMac dqSrk dqCt dqLik dqRik dqPq : Dfrac)
-    (ver : BitVec 8) (macKey : BitVec 256)
-    (addrOwn : SepProp) (serializedAddrs : Option (List (BitVec 8)))
-    (srk : PublicKey) (counter prevCounter : BitVec 32)
-    (ct pqMsg : List (BitVec 8)) (localIk remoteIk : IdentityKey)
-    (pa sa pn sln sn : Nat) :
-    (signalMessageNewCallSpec F heap block macKeyPtr localAddrOptPtr remoteAddrPtr srkPtr ctPtr
-      localIkPtr remoteIkPtr pqMsgPtr sretPtr dqMac dqSrk dqCt dqLik dqRik dqPq ver macKey
-      addrOwn serializedAddrs srk counter prevCounter ct pqMsg localIk remoteIk
-      pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem signalMessageNewCallSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (macKeyPtr localAddrOptPtr remoteAddrPtr srkPtr ctPtr localIkPtr remoteIkPtr pqMsgPtr
-      sretPtr : BitVec 64)
-    (dqMac dqSrk dqCt dqLik dqRik dqPq : Dfrac)
-    (ver : BitVec 8) (macKey : BitVec 256)
-    (addrOwn : SepProp) (serializedAddrs : Option (List (BitVec 8)))
-    (srk : PublicKey) (counter prevCounter : BitVec 32)
-    (ct pqMsg : List (BitVec 8)) (localIk remoteIk : IdentityKey)
-    (pa sa pn sln sn : Nat) :
-    (signalMessageNewCallSpec F heap block macKeyPtr localAddrOptPtr remoteAddrPtr srkPtr ctPtr
-      localIkPtr remoteIkPtr pqMsgPtr sretPtr dqMac dqSrk dqCt dqLik dqRik dqPq ver macKey
-      addrOwn serializedAddrs srk counter prevCounter ct pqMsg localIk remoteIk
-      pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames signalMessageNewCallSpec
 
 /-- `alloc::fmt::format::format_inner(pieces @ x0, args @ x1, sret @ x8)` (`allocFormatInnerSym`)
 invoked on `"post-quantum ratchet send error: {e}"` (`str1_1_off567Atom`) in
@@ -430,21 +360,7 @@ invoked on `"post-quantum ratchet send error: {e}"` (`str1_1_off567Atom`) in
       SpqrErrorOwn errPtr dqErr err ∗
       heap physAfter slotsAfter
 
-@[simp] theorem allocFmtFormatInnerErrSpec_frameX16 (pl : LinkPlacement)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (piecesPtr argsPtr errPtr sretPtr : BitVec 64) (dqErr : Dfrac) (err : Error)
-    (pa sa pn sln sn : Nat) :
-    (allocFmtFormatInnerErrSpec pl heap block piecesPtr argsPtr errPtr sretPtr dqErr err
-      pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem allocFmtFormatInnerErrSpec_frameX30 (pl : LinkPlacement)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (piecesPtr argsPtr errPtr sretPtr : BitVec 64) (dqErr : Dfrac) (err : Error)
-    (pa sa pn sln sn : Nat) :
-    (allocFmtFormatInnerErrSpec pl heap block piecesPtr argsPtr errPtr sretPtr dqErr err
-      pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames allocFmtFormatInnerErrSpec
 
 /-! ## 5. Headline `spqr::send::<Coins>` & `<OutgoingTripleRatchet>::encrypt::<Coins>` Specs -/
 
@@ -454,13 +370,24 @@ invoked on `"post-quantum ratchet send error: {e}"` (`str1_1_off567Atom`) in
   let tape' := spqrSendTapeAfter F K stateBs tape
   nextPtr + BitVec.ofNat 64 (tape.length - tape'.length)
 
+/-- Either ML-KEM callees are available (`allowMlKem`), or `stateBs` does not decode to an
+ML-KEM-calling `States` variant (`keysUnsampled` / `headerReceived`). -/
+@[expose] def SpqrSendMlKemOk (F : ShaCompress) (allowMlKem : Prop)
+    (stateBs : List (BitVec 8)) : Prop :=
+  allowMlKem ∨ ∀ stPb pb st0,
+    spqrDecodeState stateBs = .ok stPb →
+    stPb.inner = some (.v1 pb) →
+    States.from_pb spqrPolyApi (spqrAuthApi F) pb = .ok st0 →
+    (∀ s, st0 ≠ .keysUnsampled s) ∧ (∀ s, st0 ≠ .headerReceived s)
+
 /-- Headline `AbiSpec` for `spqr::send::<libsignal_cli_ratchet::Coins>` (`spqrSendCoinsAtom`,
 Rust ABI: `sretPtr @ x0`, `stateHdrPtr @ x1`, `&mut Coins` ZST ignored). -/
 @[expose] def spqrSendCoinsSpec (pl : LinkPlacement) (F : ShaCompress) (K : MlKem)
     (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (sretPtr stateHdrPtr nextPtr : BitVec 64) (dqState dqTape : Dfrac)
     (stateBs tape : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
+    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
+    (allowMlKem : Prop := True) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     let padded := coinsTapePad tape
@@ -471,6 +398,7 @@ Rust ABI: `sretPtr @ x0`, `stateHdrPtr @ x1`, `&mut Coins` ZST ignored). -/
       TopStateTight F K stateBs ∧
       SpqrSendSampleNttTerminates F stateBs padded ∧
       sendPanicsPureB (spqrDeps F K) (spqrHkdfWith F) stateBs padded = false ∧
+      SpqrSendMlKemOk F allowMlKem stateBs ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 0x48 ∗
     RustVecU8Own block stateHdrPtr dqState stateBs ∗
@@ -488,19 +416,29 @@ Rust ABI: `sretPtr @ x0`, `stateHdrPtr @ x1`, `&mut Coins` ZST ignored). -/
       SpqrOnceStorageInv pl ∗
       heap physAfter slotsAfter
 
-@[simp] theorem spqrSendCoinsSpec_frameX16 (pl : LinkPlacement) (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr stateHdrPtr nextPtr : BitVec 64) (dqState dqTape : Dfrac)
-    (stateBs tape : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (spqrSendCoinsSpec pl F K heap block sretPtr stateHdrPtr nextPtr dqState dqTape stateBs tape
-      pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrSendCoinsSpec
 
-@[simp] theorem spqrSendCoinsSpec_frameX30 (pl : LinkPlacement) (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr stateHdrPtr nextPtr : BitVec 64) (dqState dqTape : Dfrac)
-    (stateBs tape : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (spqrSendCoinsSpec pl F K heap block sretPtr stateHdrPtr nextPtr dqState dqTape stateBs tape
-      pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+/-- Pure result of `<OutgoingTripleRatchet>::encrypt::<Coins>` parameterized over `smBuild`
+and `mkgGen`. -/
+@[expose] def otrEncryptPureWith (F : ShaCompress) (K : MlKem) (smBuild : SignalMessageBuilder)
+    (otr : OutgoingTripleRatchet (List (BitVec 8)))
+    (ptext : List (BitVec 8)) (serializedAddrs : Option (List (BitVec 8)))
+    (paddedTape : List (BitVec 8))
+    (mkgGen : MkgGenerator := fun g s => g.generateKeys F s) :
+    Except SignalProtocolError
+      (SignalMessage × OutgoingTripleRatchet (List (BitVec 8))) :=
+  match (spqrV1 F K).send otr.pqrState paddedTape with
+  | Option.none => .error .invalidState
+  | Option.some (newPqrState, pqrKey, pqrMsg) =>
+    let mks := mkgGen (otr.senderChainKey.messageKeys F) pqrKey
+    let ctext := aesCbcEncrypt aes256Enc mks.cipherKey mks.iv ptext
+    let sm := smBuild otr.sessionVersion mks.macKey serializedAddrs
+      otr.senderRatchetKey.publicKey otr.senderChainKey.index otr.previousCounter ctext
+      otr.localIdentityKey otr.remoteIdentityKey pqrMsg
+    let nextCk : ChainKey :=
+      ⟨bytesToKey32 (chainHmac F otr.senderChainKey.key chainKeySeed),
+       otr.senderChainKey.index + 1⟩
+    .ok (sm, { otr with senderChainKey := nextCk, pqrState := newPqrState })
 
 /-- Pure result of `<OutgoingTripleRatchet>::encrypt::<Coins>` aligned with
 `OutgoingTripleRatchet.encrypt` (`LibsignalSession.lean:566–583`). -/
@@ -510,18 +448,7 @@ Rust ABI: `sretPtr @ x0`, `stateHdrPtr @ x1`, `&mut Coins` ZST ignored). -/
     (paddedTape : List (BitVec 8)) :
     Except SignalProtocolError
       (SignalMessage × OutgoingTripleRatchet (List (BitVec 8))) :=
-  match (spqrV1 F K).send otr.pqrState paddedTape with
-  | Option.none => .error .invalidState
-  | Option.some (newPqrState, pqrKey, pqrMsg) =>
-    let mks := (otr.senderChainKey.messageKeys F).generateKeys F pqrKey
-    let ctext := aesCbcEncrypt aes256Enc mks.cipherKey mks.iv ptext
-    let sm := SignalMessage.new F protoSignalCodec otr.sessionVersion mks.macKey serializedAddrs
-      otr.senderRatchetKey.publicKey otr.senderChainKey.index otr.previousCounter ctext
-      otr.localIdentityKey otr.remoteIdentityKey pqrMsg
-    let nextCk : ChainKey :=
-      ⟨bytesToKey32 (chainHmac F otr.senderChainKey.key chainKeySeed),
-       otr.senderChainKey.index + 1⟩
-    .ok (sm, { otr with senderChainKey := nextCk, pqrState := newPqrState })
+  otrEncryptPureWith F K (SignalMessage.new F protoSignalCodec) otr ptext serializedAddrs paddedTape
 
 /-- Headline `AbiSpec` for `<OutgoingTripleRatchet>::encrypt::<libsignal_cli_ratchet::Coins>`
 (`otrEncryptCoinsAtom`, Rust ABI: `sret @ x0`, `self @ x1`, `pt @ x2/x3`, `addrs @ x4/x5`). -/
@@ -533,7 +460,10 @@ Rust ABI: `sretPtr @ x0`, `stateHdrPtr @ x1`, `&mut Coins` ZST ignored). -/
     (ptext : List (BitVec 8))
     (addrOwn : SepProp) (serializedAddrs : Option (List (BitVec 8)))
     (tape : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
+    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
+    (smBuild : SignalMessageBuilder := SignalMessage.new F protoSignalCodec)
+    (mkgGen : MkgGenerator := fun g s => g.generateKeys F s)
+    (allowMlKem : Prop := True) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     let padded := coinsTapePad tape
@@ -549,6 +479,7 @@ Rust ABI: `sretPtr @ x0`, `stateHdrPtr @ x1`, `&mut Coins` ZST ignored). -/
       otr.senderChainKey.index ≠ BitVec.allOnes 32 ∧
       SpqrSendSampleNttTerminates F otr.pqrState padded ∧
       sendPanicsB (spqrDeps F K) (spqrHkdfWith F) otr.pqrState padded = false ∧
+      SpqrSendMlKemOk F allowMlKem otr.pqrState ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 120 ∗
     OutgoingTripleRatchetOwn block selfPtr .full otr ∗
@@ -562,9 +493,9 @@ Rust ABI: `sretPtr @ x0`, `stateHdrPtr @ x1`, `&mut Coins` ZST ignored). -/
     ∃ₛ physAfter slotsAfter : Nat, ∃ₛ aesSt : BitVec 8,
       ⌜physAvail - physNeed ≤ physAfter ∧ slotsAvail - slotsNeed ≤ slotsAfter ∧
         (aesSt = 0xff#8 ∨ aesSt = 1#8)⌝ ∗
-      (match otrEncryptPure F K otr ptext serializedAddrs padded with
+      (match otrEncryptPureWith F K smBuild otr ptext serializedAddrs padded mkgGen with
        | .ok (sm, otr') =>
-         SignalMessageResultOwn block sretPtr .full (.ok (sm, serializedAddrs)) ∗
+         SignalMessageResultOwn block sretPtr .full (.ok (sm, sm.addresses)) ∗
          OutgoingTripleRatchetOwn block selfPtr .full otr'
        | .error err =>
          SignalMessageResultOwn block sretPtr .full (.error err) ∗
@@ -574,23 +505,7 @@ Rust ABI: `sretPtr @ x0`, `stateHdrPtr @ x1`, `&mut Coins` ZST ignored). -/
         (spqrSendTapeAfter F K otr.pqrState tape) ∗
       ptsToU8 (pl.symAddr featuresAesStorageSym) .full aesSt ∗ SpqrOnceStorageInv pl ∗ heap physAfter slotsAfter
 
-@[simp] theorem otrEncryptCoinsSpec_frameX16 (pl : LinkPlacement) (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr ptPtr localAddrOptPtr remoteAddrPtr nextPtr : BitVec 64)
-    (dqPt dqTape : Dfrac) (otr : OutgoingTripleRatchet (List (BitVec 8)))
-    (ptext : List (BitVec 8)) (addrOwn : SepProp) (serializedAddrs : Option (List (BitVec 8)))
-    (tape : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (otrEncryptCoinsSpec pl F K heap block sretPtr selfPtr ptPtr localAddrOptPtr remoteAddrPtr
-      nextPtr dqPt dqTape otr ptext addrOwn serializedAddrs tape pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem otrEncryptCoinsSpec_frameX30 (pl : LinkPlacement) (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr ptPtr localAddrOptPtr remoteAddrPtr nextPtr : BitVec 64)
-    (dqPt dqTape : Dfrac) (otr : OutgoingTripleRatchet (List (BitVec 8)))
-    (ptext : List (BitVec 8)) (addrOwn : SepProp) (serializedAddrs : Option (List (BitVec 8)))
-    (tape : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (otrEncryptCoinsSpec pl F K heap block sretPtr selfPtr ptPtr localAddrOptPtr remoteAddrPtr
-      nextPtr dqPt dqTape otr ptext addrOwn serializedAddrs tape pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames otrEncryptCoinsSpec
 
 /-! ## 6. External Callee Contract Bundle (`CliSpqrSendExtDeps`) -/
 
@@ -641,7 +556,11 @@ structure CliSpqrSendBudgets where
 directly during whole-binary linking. -/
 structure CliSpqrSendExtDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx] (m : MallocngIface onExit pl)
-    (F : ShaCompress) (K : MlKem) (B : CliSpqrSendBudgets) : Prop where
+    (F : ShaCompress) (K : MlKem) (B : CliSpqrSendBudgets)
+    (smBuild : SignalMessageBuilder := SignalMessage.new F protoSignalCodec)
+    (allowOtr : Prop := True)
+    (mkgGen : MkgGenerator := fun g s => g.generateKeys F s)
+    (allowMlKem : Prop := True) : Prop where
   runtime : RuntimeSatisfiesModule pl
   crypto_pl : CryptoSampleNttPlacement pl
   ctx_max_log : ctx ⊢ MaxLogOffCtx pl
@@ -742,10 +661,11 @@ structure CliSpqrSendExtDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
       (messageSerializeCallSpec m.Heap m.Block msgPtr sretPtr dqMsg msg index pa sa
         B.msgSerializePhys B.msgSerializeSlots B.msgSerializeStack)
   -- Crypto ML-KEM-768 & AES-256-CBC exports:
-  mlkem_from_seed_ok : ∀ (seedPtr sretPtr : BitVec 64) (dqSeed : Dfrac) (seed : List.Vector (BitVec 8) 64),
-    AbiCallOk onExit (pl.symAddr mlkemFromSeedSym) ctx
-      (mlkemFromSeedCallSpec K seedPtr sretPtr dqSeed seed B.mlkemFromSeedStack)
-  mlkem_from_seed_stuck :
+  mlkem_from_seed_ok : allowMlKem →
+    ∀ (seedPtr sretPtr : BitVec 64) (dqSeed : Dfrac) (seed : List.Vector (BitVec 8) 64),
+      AbiCallOk onExit (pl.symAddr mlkemFromSeedSym) ctx
+        (mlkemFromSeedCallSpec K seedPtr sretPtr dqSeed seed B.mlkemFromSeedStack)
+  mlkem_from_seed_stuck : allowMlKem →
     ∀ (rb : MachineRegs) (seedPtr sretPtr : BitVec 64) (dqSeed : Dfrac)
       (seed : List.Vector (BitVec 8) 64) (cap : Nat),
       rb.sp.toNat % 16 = 0 → B.mlkemFromSeedStack ≤ cap →
@@ -754,11 +674,12 @@ structure CliSpqrSendExtDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
       Reaches onExit (pl.symAddr mlkemFromSeedSym)
         (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ ptsToUninit sretPtr 2400 ∗ ptsTo seedPtr dqSeed seed.toList)
         (SampleNttStuckPost pl)
-  mlkem_encaps1_ok : ∀ (hdrPtr randPtr esPtr ssPtr sretPtr : BitVec 64) (dqHdr dqRand : Dfrac)
+  mlkem_encaps1_ok : allowMlKem →
+    ∀ (hdrPtr randPtr esPtr ssPtr sretPtr : BitVec 64) (dqHdr dqRand : Dfrac)
       (hdr : List (BitVec 8)) (rand : List.Vector (BitVec 8) 32),
-    AbiCallOk onExit (pl.symAddr mlkemEncaps1Sym) ctx
-      (mlkemEncaps1CallSpec K hdrPtr randPtr esPtr ssPtr sretPtr dqHdr dqRand hdr rand B.mlkemEncaps1Stack)
-  mlkem_encaps1_stuck :
+      AbiCallOk onExit (pl.symAddr mlkemEncaps1Sym) ctx
+        (mlkemEncaps1CallSpec K hdrPtr randPtr esPtr ssPtr sretPtr dqHdr dqRand hdr rand B.mlkemEncaps1Stack)
+  mlkem_encaps1_stuck : allowMlKem →
     ∀ (rb : MachineRegs) (hdrPtr randPtr esPtr ssPtr sretPtr : BitVec 64)
       (dqHdr dqRand : Dfrac) (hdr : List (BitVec 8)) (rand : List.Vector (BitVec 8) 32) (cap : Nat),
       rb.sp.toNat % 16 = 0 → B.mlkemEncaps1Stack ≤ cap →
@@ -778,16 +699,20 @@ structure CliSpqrSendExtDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
       (aes256CbcEncryptSpec pl m.Heap m.Block sretPtr ptPtr keyPtr ivPtr dqPt dqKey dqIv
         pt keyBytes ivBytes MAX_MALLOC_REQ pa sa m.mallocStackNeed B.aesInitStack)
   -- Protocol & format exports:
-  ck_message_keys_ok : ∀ (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey) (pa sa : Nat),
-    AbiCallOk onExit (pl.symAddr chainKeyMessageKeysSym) ctx
-      (chainKeyMessageKeysCallSpec F m.Heap m.Block ckPtr sretPtr dqCk ck pa sa B.ckMessageKeysStack)
-  mkg_generate_keys_ok : ∀ (mkgPtr optKeyPtr sretPtr : BitVec 64) (mkg : MessageKeyGenerator) (salt : Salt) (pa sa : Nat),
-    AbiCallOk onExit (pl.symAddr messageKeyGenGenerateKeysSym) ctx
-      (messageKeyGenGenerateKeysCallSpec F m.Heap m.Block mkgPtr optKeyPtr sretPtr mkg salt pa sa B.mkgGenerateKeysStack)
-  ck_next_chain_key_ok : ∀ (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey) (pa sa : Nat),
-    AbiCallOk onExit (pl.symAddr chainKeyNextChainKeySym) ctx
-      (chainKeyNextChainKeyCallSpec F m.Heap ckPtr sretPtr dqCk ck pa sa B.ckNextChainKeyStack)
-  signal_message_new_ok :
+  ck_message_keys_ok : allowOtr →
+    ∀ (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey) (pa sa : Nat),
+      AbiCallOk onExit (pl.symAddr chainKeyMessageKeysSym) ctx
+        (chainKeyMessageKeysCallSpec F m.Heap m.Block ckPtr sretPtr dqCk ck pa sa B.ckMessageKeysStack)
+  mkg_generate_keys_ok : allowOtr →
+    ∀ (mkgPtr optKeyPtr sretPtr : BitVec 64) (mkg : MessageKeyGenerator) (salt : Salt) (pa sa : Nat),
+      AbiCallOk onExit (pl.symAddr messageKeyGenGenerateKeysSym) ctx
+        (messageKeyGenGenerateKeysCallSpec F m.Heap m.Block mkgPtr optKeyPtr sretPtr mkg salt pa sa
+          B.mkgGenerateKeysStack mkgGen)
+  ck_next_chain_key_ok : allowOtr →
+    ∀ (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey) (pa sa : Nat),
+      AbiCallOk onExit (pl.symAddr chainKeyNextChainKeySym) ctx
+        (chainKeyNextChainKeyCallSpec F m.Heap ckPtr sretPtr dqCk ck pa sa B.ckNextChainKeyStack)
+  signal_message_new_ok : allowOtr →
     ∀ (macKeyPtr localAddrOptPtr remoteAddrPtr srkPtr ctPtr localIkPtr remoteIkPtr pqMsgPtr sretPtr : BitVec 64)
       (dqMac dqSrk dqCt dqLik dqRik dqPq : Dfrac) (ver : BitVec 8) (macKey : BitVec 256)
       (addrOwn : SepProp) (serializedAddrs : Option (List (BitVec 8))) (srk : PublicKey)
@@ -798,7 +723,7 @@ structure CliSpqrSendExtDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
           ctPtr localIkPtr remoteIkPtr pqMsgPtr sretPtr dqMac dqSrk dqCt dqLik dqRik dqPq
           ver macKey addrOwn serializedAddrs srk counter prevCounter ct pqMsg localIk remoteIk
           pa sa (B.signalMsgNewPhys ct.length pqMsg.length)
-          (B.signalMsgNewSlots ct.length pqMsg.length) B.signalMsgNewStack)
+          (B.signalMsgNewSlots ct.length pqMsg.length) B.signalMsgNewStack smBuild)
   fmt_inner_err_ok : ∀ (piecesPtr argsPtr errPtr sretPtr : BitVec 64) (dqErr : Dfrac) (err : Error) (pa sa : Nat),
     piecesPtr = pl.atomAddr LibsignalBinary.Generated.Cli.str1_1_off567Atom.id →
     (match err with | .invalidParams msg => msg.toUTF8.data.toList.length ≤ 1048576 | _ => True) →

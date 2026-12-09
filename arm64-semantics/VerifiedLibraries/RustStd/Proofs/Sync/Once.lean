@@ -37,7 +37,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-- Already-completed contract for `Once::call(oncePtr, ignore_poisoning, closurePtr, vtablePtr, panicLoc)`:
     when `[oncePtr] = ONCE_COMPLETE` (`0#32`), returns without invoking the closure or atomics. -/
@@ -49,13 +49,7 @@ def onceCallCompleteSpec (oncePtr : BitVec 64) : AbiSpec where
   post := fun _ _ =>
     ptsToU32 oncePtr .full Pure.ONCE_COMPLETE
 
-theorem onceCallCompleteSpec_frameX16 (oncePtr : BitVec 64) :
-    (onceCallCompleteSpec oncePtr).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem onceCallCompleteSpec_frameX30 (oncePtr : BitVec 64) :
-    (onceCallCompleteSpec oncePtr).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames onceCallCompleteSpec
 
 /-- Closure contract for `&mut dyn FnMut(&OnceState)` invoked by `Once::call` with `x0 = closurePtr`. -/
 def onceClosureSpec (closurePtr : BitVec 64) (closureStack : Nat)
@@ -64,15 +58,7 @@ def onceClosureSpec (closurePtr : BitVec 64) (closureStack : Nat)
   pre := fun rb => ⌜rb.x0 = closurePtr⌝ ∗ closurePre
   post := fun _ _ => closurePost
 
-theorem onceClosureSpec_frameX16 (closurePtr : BitVec 64) (closureStack : Nat)
-    (closurePre closurePost : SepProp) :
-    (onceClosureSpec closurePtr closureStack closurePre closurePost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem onceClosureSpec_frameX30 (closurePtr : BitVec 64) (closureStack : Nat)
-    (closurePre closurePost : SepProp) :
-    (onceClosureSpec closurePtr closureStack closurePre closurePost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames onceClosureSpec
 
 /-- First-initialization contract for `Once::call`: transitions `[oncePtr]` from `ONCE_INCOMPLETE`
     (`3#32`) to `ONCE_COMPLETE` (`0#32`) while transforming `closurePre` into `closurePost` via
@@ -96,19 +82,7 @@ def onceCallIncompleteSpec (lseAddr oncePtr closurePtr vtablePtr fnPtr : BitVec 
     ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗
     closurePost
 
-theorem onceCallIncompleteSpec_frameX16 (lseAddr oncePtr closurePtr vtablePtr fnPtr : BitVec 64)
-    (dqLse dqVtab : Dfrac) (lseFlag : BitVec 8) (closureStack : Nat)
-    (closurePre closurePost : SepProp) :
-    (onceCallIncompleteSpec lseAddr oncePtr closurePtr vtablePtr fnPtr
-      dqLse dqVtab lseFlag closureStack closurePre closurePost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem onceCallIncompleteSpec_frameX30 (lseAddr oncePtr closurePtr vtablePtr fnPtr : BitVec 64)
-    (dqLse dqVtab : Dfrac) (lseFlag : BitVec 8) (closureStack : Nat)
-    (closurePre closurePost : SepProp) :
-    (onceCallIncompleteSpec lseAddr oncePtr closurePtr vtablePtr fnPtr
-      dqLse dqVtab lseFlag closureStack closurePre closurePost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames onceCallIncompleteSpec
 
 private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C rest : SepProp} {P : Prop} {post : BitVec 64 → SepProp}
@@ -130,15 +104,15 @@ private theorem callee_saved_regs_eq {pre post : MachineRegs} (h : CalleeSavedPr
   cases post; cases h; subst_vars; rfl
 
 private theorem readSlice16_eq (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b :=
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b :=
   List.take_of_length_le (by simp [leBytes64])
 
 private theorem readSlice16_word0 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
   rw [readSlice16_eq, word64OfBytesLE_append_leBytes64_zero]
 
 private theorem readSlice16_word8 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
   rw [readSlice16_eq, word64OfBytesLE_append_leBytes64_eight]
   exact (List.append_nil (leBytes64 b)) ▸ word64OfBytesLE_append_leBytes64_zero b []
 

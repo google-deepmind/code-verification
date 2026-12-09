@@ -10,15 +10,14 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.SignalSession.CliElf
-public import Symbolic.Specifications.Security.Binary
+public import Symbolic.Specifications.Security.Readable
 
 /-!
 # Comparator challenge: symbolic security of the binary (`Symbolic/Theorems/Security.lean`)
 
-**Trusted: the statement.** The theorem below (`signal_session_secure`) has the same name and the
-same statement, byte for byte, as the theorem of `Symbolic/Theorems/Security.lean` (lake library
-`CliElfLib`), with `sorry` as its proof. It imports the specification modules that `Security.lean`
-imports publicly, and no proof module. See `comparator/README.md`.
+**Trusted: the statement.** `signal_session_secure` has the same name and statement as in
+`Symbolic/Theorems/Security.lean` (lake library `CliElfLib`), with `sorry` as its proof, importing
+only specification modules. See `comparator/README.md`.
 -/
 
 @[expose] public section
@@ -28,10 +27,10 @@ set_option autoImplicit false
 namespace Proven.Security
 
 open CryptoVerification.SignalSession (cliElfBytes)
-open DY.Libsignal.Composed.Security (SignalSessionSecure)
+open DY.Libsignal.Composed.Security.Readable (SignalSessionSecureReadable)
 
 theorem signal_session_secure :
-    SignalSessionSecure cliElfBytes :=
+    SignalSessionSecureReadable cliElfBytes :=
   sorry
 
 end Proven.Security

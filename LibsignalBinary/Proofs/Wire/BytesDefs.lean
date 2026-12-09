@@ -33,11 +33,11 @@ namespace LibsignalBinary.Proofs.Wire.BytesDefs
 
 open Arm64 (USER_VA_LIMIT countLeadingZeros leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk
   emp ptsTo ptsToU8 ptsToU64 ptsToUninit CodeAtomLoaded RODataAtomLoaded
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund

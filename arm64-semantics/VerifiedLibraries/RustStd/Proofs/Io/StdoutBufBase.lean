@@ -33,7 +33,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 attribute [local simp]
@@ -98,15 +98,7 @@ theorem stdout_reentrant_fields_align {s : BitVec 64}
   post := fun _ rb' =>
     ⌜rb'.x0 = stdoutGlobalAddr pl⌝ ∗ StdoutInstanceReady pl m bufBytes
 
-theorem stdoutReadySpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (bufBytes : List (BitVec 8)) :
-    (stdoutReadySpec pl m bufBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdoutReadySpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (bufBytes : List (BitVec 8)) :
-    (stdoutReadySpec pl m bufBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdoutReadySpec
 
 theorem stdout_ready_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -148,17 +140,7 @@ theorem stdout_ready_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     m.Heap (physAvail - Mallocng.Pure.mallocPhysCost Pure.STDOUT_BUF_CAP)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost Pure.STDOUT_BUF_CAP)
 
-theorem stdoutFirstInitSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (stdoutFirstInitSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdoutFirstInitSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (stdoutFirstInitSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdoutFirstInitSpec
 
 theorem stdout_first_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -230,15 +212,7 @@ theorem stdout_first_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     ⌜rb'.x0 = 0#64⌝ ∗ bufWriterStdoutFields bwPtr cap bufPtr 0 ∗ ptsToUninit bufPtr cap.toNat ∗
     ptsTo strPtr dq bs ∗ stdoutStream (outBytes ++ bs)
 
-theorem bufWriterWriteAllColdEmptySpec_frameX16 (bwPtr cap bufPtr strPtr : BitVec 64)
-    (dq : Dfrac) (bs outBytes : List (BitVec 8)) :
-    (bufWriterWriteAllColdEmptySpec bwPtr cap bufPtr strPtr dq bs outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem bufWriterWriteAllColdEmptySpec_frameX30 (bwPtr cap bufPtr strPtr : BitVec 64)
-    (dq : Dfrac) (bs outBytes : List (BitVec 8)) :
-    (bufWriterWriteAllColdEmptySpec bwPtr cap bufPtr strPtr dq bs outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bufWriterWriteAllColdEmptySpec
 
 attribute [local simp] bufWriterWriteAllColdEmptySpec_frameX16 bufWriterWriteAllColdEmptySpec_frameX30
 
@@ -445,15 +419,7 @@ theorem buf_writer_write_all_cold_empty_atom_ok {onExit : ProcessOutcome → Pro
       ⌜flushed ++ bufAfter = bs ∧ Pure.LineWriterBufInv 1024 bufAfter⌝ ∗
       stdoutRefCellWriter reentrantPtr 1024#64 bufPtr bufAfter ∗ stdoutStream (outBytes ++ flushed)
 
-theorem stdoutLockWriteAllFromEmptySpec_frameX16 (lockPtr : BitVec 64) (ldq : Dfrac)
-    (reentrantPtr bufPtr strPtr : BitVec 64) (dq : Dfrac) (bs outBytes : List (BitVec 8)) :
-    (stdoutLockWriteAllFromEmptySpec lockPtr ldq reentrantPtr bufPtr strPtr dq bs outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdoutLockWriteAllFromEmptySpec_frameX30 (lockPtr : BitVec 64) (ldq : Dfrac)
-    (reentrantPtr bufPtr strPtr : BitVec 64) (dq : Dfrac) (bs outBytes : List (BitVec 8)) :
-    (stdoutLockWriteAllFromEmptySpec lockPtr ldq reentrantPtr bufPtr strPtr dq bs outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdoutLockWriteAllFromEmptySpec
 
 attribute [local simp]
   stdoutLockWriteAllFromEmptySpec_frameX16 stdoutLockWriteAllFromEmptySpec_frameX30

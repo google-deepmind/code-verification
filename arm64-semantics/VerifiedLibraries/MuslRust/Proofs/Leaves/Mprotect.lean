@@ -31,8 +31,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 private theorem with_atom_svc_word {onExit : ProcessOutcome → Prop}
     {Q : SepProp} (atom : CodeAtom) {pl : LinkPlacement} (off : Nat)
@@ -95,7 +95,7 @@ private theorem pgLen_idem (n : Nat) :
   Pure.pageAlignUp_idem n
 
 private theorem pgLen_pos {n : Nat} (hn : 0 < n) : 0 < Arm64.pageAlignUp n :=
-  Nat.lt_of_lt_of_le hn (Carbon.Pure.le_pageAlignUp n)
+  Nat.lt_of_lt_of_le hn (AtomSep.Pure.le_pageAlignUp n)
 
 /-! ### 1. `mprotectUninitToProtNoneSpec` -/
 
@@ -302,10 +302,7 @@ def mprotectZeroSpec (libcAddr : BitVec 64) (dqLibc : Dfrac) : AbiSpec where
     ⌜rb'.x0 = 0#64⌝ ∗
     ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64
 
-theorem mprotectZeroSpec_frameX16 (libcAddr : BitVec 64) (dqLibc : Dfrac) :
-    (mprotectZeroSpec libcAddr dqLibc).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem mprotectZeroSpec_frameX30 (libcAddr : BitVec 64) (dqLibc : Dfrac) :
-    (mprotectZeroSpec libcAddr dqLibc).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mprotectZeroSpec
 
 /-- `mprotectAtom` satisfies `mprotectZeroSpec`. -/
 theorem mprotect_zero_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)

@@ -34,18 +34,15 @@ open DY.Libsignal.TripleRatchet (TRState TREvent isCurrentSnapshot)
 
 /-- Receiver-counter freshness of snapshot `st` of `p` on `tr`. -/
 @[expose] def TRRecvCountersFresh (tr : ExecTrace) (p : Participant) (st : TRState) : Prop :=
-  (∀ c ∈ st.recv,
-    (∀ seed pqSalt n pIdx i,
+  (∀ c ∈ st.recv, (∀ seed pqSalt n pIdx i,
       tr.EventLoggedAt (TREvent.MessageKey (st.sessionInfo p) .receiver seed pqSalt n c.rIdx pIdx) i →
       n < c.index) ∧
-    (∀ pk n seed srcIdx i,
-      tr.EventLoggedAt (TREvent.SkippedKeyStored (st.sessionInfo p) pk n seed c.rIdx srcIdx) i →
+    (∀ pk n seed srcIdx i, tr.EventLoggedAt (TREvent.SkippedKeyStored (st.sessionInfo p) pk n seed c.rIdx srcIdx) i →
       n < c.index)) ∧
   (∀ seed pqSalt n r pIdx i,
     tr.EventLoggedAt (TREvent.MessageKey (st.sessionInfo p) .receiver seed pqSalt n r pIdx) i →
     r ≤ st.rIdx) ∧
-  (∀ pk n seed r srcIdx i,
-    tr.EventLoggedAt (TREvent.SkippedKeyStored (st.sessionInfo p) pk n seed r srcIdx) i →
+  (∀ pk n seed r srcIdx i, tr.EventLoggedAt (TREvent.SkippedKeyStored (st.sessionInfo p) pk n seed r srcIdx) i →
     r ≤ st.rIdx) ∧
   (∀ c ∈ st.recv, c.rIdx ≤ st.rIdx) ∧
   (st.recv.map RecvChain.rIdx).Nodup
@@ -67,8 +64,7 @@ open DY.Libsignal.TripleRatchet (TRState TREvent isCurrentSnapshot)
 /-- Receiver-counter freshness and skipped-key index invariants across all current snapshots of
 `r₀.alice` and `r₀.bob` on `runTraceMoves r₀ ms`. -/
 @[expose] def TRRecvFreshAll (r₀ : ProtocolSetup) (ms : List Move) : Prop :=
-  ∀ q stateIdx st,
-    (q = r₀.alice ∨ q = r₀.bob) →
+  ∀ q stateIdx st, (q = r₀.alice ∨ q = r₀.bob) →
     ((PersistentLocalState.getLocalState q stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 = some st →
     isCurrentSnapshot (runTraceMoves r₀ ms) stateIdx = true →
     TRRecvCountersFresh (runTraceMoves r₀ ms) q st ∧ TRSkippedRIdxChainRel (runTraceMoves r₀ ms) q st
@@ -78,8 +74,7 @@ theorem trRecvCountersFresh_of_imp {tr tr' : ExecTrace} {p : Participant} {st : 
     (hmk : ∀ seed pqSalt n r pIdx i,
       tr'.EventLoggedAt (TREvent.MessageKey (st.sessionInfo p) .receiver seed pqSalt n r pIdx) i →
       tr.EventLoggedAt (TREvent.MessageKey (st.sessionInfo p) .receiver seed pqSalt n r pIdx) i)
-    (hsk : ∀ pk n seed r src i,
-      tr'.EventLoggedAt (TREvent.SkippedKeyStored (st.sessionInfo p) pk n seed r src) i →
+    (hsk : ∀ pk n seed r src i, tr'.EventLoggedAt (TREvent.SkippedKeyStored (st.sessionInfo p) pk n seed r src) i →
       tr.EventLoggedAt (TREvent.SkippedKeyStored (st.sessionInfo p) pk n seed r src) i)
     (h : TRRecvCountersFresh tr p st) :
     TRRecvCountersFresh tr' p st := by
@@ -101,8 +96,7 @@ theorem trSkippedRIdxChainRel_of_imp {tr tr' : ExecTrace} {p : Participant} {st 
     TRSkippedRIdxChainRel tr' p st := by
   refine ⟨?_, ?_⟩
   · intro pk₁ n₁ seed₁ srcIdx₁ i₁ pk₂ n₂ seed₂ srcIdx₂ i₂ rIdx h₁ h₂
-    exact hRel.1 pk₁ n₁ seed₁ srcIdx₁ i₁ pk₂ n₂ seed₂ srcIdx₂ i₂ rIdx
-      (himp pk₁ n₁ seed₁ rIdx srcIdx₁ i₁ h₁)
+    exact hRel.1 pk₁ n₁ seed₁ srcIdx₁ i₁ pk₂ n₂ seed₂ srcIdx₂ i₂ rIdx (himp pk₁ n₁ seed₁ rIdx srcIdx₁ i₁ h₁)
       (himp pk₂ n₂ seed₂ rIdx srcIdx₂ i₂ h₂)
   · intro c hc pk n seed srcIdx i hlog
     exact hRel.2 c hc pk n seed srcIdx i (himp pk n seed c.rIdx srcIdx i hlog)

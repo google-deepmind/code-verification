@@ -16,6 +16,7 @@ public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Proofs.Runtime.PanicHookSpec
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsCrypto -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DoubleRatchet2i -- proof-setup: allow-public-import
@@ -54,10 +55,10 @@ namespace LibsignalBinary.Proofs.Cli.LinkSpqrPanicsAux
 
 open Arm64
 open Arm64.Process (ProcessOutcome bytesOfString)
-open Carbon (AbiSpec AbiCallOk Dfrac Entails MachineRegs Reaches SepPersistent SepProp StackBelow
+open AtomSep (AbiSpec AbiCallOk Dfrac Entails MachineRegs Reaches SepPersistent SepProp StackBelow
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_mono sepConj_mono_left pers_dup)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec
   freeBlockBudgetSpec_frameX16 freeBlockBudgetSpec_frameX30)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
@@ -76,13 +77,16 @@ open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.PanicHookSpec (PanicConstLocationCtx PANIC_HOOK_STACK CliPanicLocContracts)
 open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolCryptoCtx
   ProtocolRatchetPqxdhCtx)
+open LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (
+  ProtocolChainKeyNextCtx protocolRatchetPqxdhCtx_to_ckNext
+)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (ChainKeyAt)
 open LibsignalBinary.Proofs.Protocol.DefsSpecsCrypto (EdPointRep ProtocolExtCrypto)
 open LibsignalBinary.Proofs.Protocol.CryptoHmac (hmacSha256Spec_frameX16 hmacSha256Spec_frameX30
   hmac_sha256_atom_ok)
 open LibsignalBinary.Proofs.Protocol.SessionClone0 (pure_eq_emp reaches_pure_4th memcpy_in_rt)
 open LibsignalBinary.Proofs.Protocol.DoubleRatchet2i (ProtocolRatchetPanicPlacement
-  ProtocolRatchetPanicRoCtx panicConstAtSpec panicConstAtSpec_frameX16 panicConstAtSpec_frameX30
+  ProtocolRatchetPanicCoreRoCtx panicConstAtSpec panicConstAtSpec_frameX16 panicConstAtSpec_frameX30
   panicConstLocationCtx_of_roAtoms)
 open LibsignalBinary.Proofs.Spqr.Defs (spqrChainSendKeySym SpqrByteVecOwn ChainEpochDirOwn
   ChainEpochOwn ChainEpochSliceOwn ChainOwn)
@@ -164,17 +168,7 @@ instance instSepPersistentCliSpqrPanicRoCtx (pl : LinkPlacement) :
     ptsToUninit sretPtr 0x28 ∗ ChainOwn block selfPtr .full ch ∗ heap pa sa ∗ abortPre
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem chainSendKeyPanicSpec_frameX16 (F : ShaCompress) (h : Nat → Nat → SepProp)
-    (b : BitVec 64 → Nat → SepProp) (sp sr : BitVec 64) (ch : Chain) (ep : Epoch)
-    (cp : ChainPanic) (ap : SepProp) (pa sa pn sln sn : Nat) :
-    (chainSendKeyPanicSpec F h b sp sr ch ep cp ap pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem chainSendKeyPanicSpec_frameX30 (F : ShaCompress) (h : Nat → Nat → SepProp)
-    (b : BitVec 64 → Nat → SepProp) (sp sr : BitVec 64) (ch : Chain) (ep : Epoch)
-    (cp : ChainPanic) (ap : SepProp) (pa sa pn sln sn : Nat) :
-    (chainSendKeyPanicSpec F h b sp sr ch ep cp ap pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainSendKeyPanicSpec
 
 @[expose] def chainKeyNextChainKeyPanicSpec (heap : Nat → Nat → SepProp)
     (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac)
@@ -186,13 +180,7 @@ instance instSepPersistentCliSpqrPanicRoCtx (pl : LinkPlacement) :
     ptsToUninit sretPtr 36 ∗ ChainKeyAt ckPtr dqCk ck ∗ heap pa sa ∗ abortPre
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem chainKeyNextChainKeyPanicSpec_frameX16 (h : Nat → Nat → SepProp)
-    (ck sr : BitVec 64) (dq : Dfrac) (k : ChainKey) (ap : SepProp) (pa sa sn : Nat) :
-    (chainKeyNextChainKeyPanicSpec h ck sr dq k ap pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem chainKeyNextChainKeyPanicSpec_frameX30 (h : Nat → Nat → SepProp)
-    (ck sr : BitVec 64) (dq : Dfrac) (k : ChainKey) (ap : SepProp) (pa sa sn : Nat) :
-    (chainKeyNextChainKeyPanicSpec h ck sr dq k ap pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainKeyNextChainKeyPanicSpec
 
 theorem panicConstAddAt_of_loc' {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {heap : Nat → Nat → SepProp}
@@ -253,16 +241,17 @@ theorem reaches_false_of_call {onExit : ProcessOutcome → Prop} {pc : BitVec 64
 
 /-! ## 2. `ck_next_chain_key_panic_loc_ok` (`ChainKey::next_chain_key`) -/
 
-/-- Location-aware `AbiCallOk` panic contract for `chainKeyNextChainKeySym` (`ck.index = u32::MAX`). -/
-theorem ck_next_chain_key_panic_loc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+/-- Location-aware `AbiCallOk` panic contract for `chainKeyNextChainKeySym` (`ck.index = u32::MAX`)
+from focused `ProtocolChainKeyNextCtx`. -/
+theorem ck_next_chain_key_panic_loc_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {heap : Nat → Nat → SepProp}
     {Rep : EdPointRep} {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
     (F : ShaCompress) (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey)
     (abortPre : SepProp) (pa sa stackNeed : Nat) (hstack : 80 + PANIC_HOOK_STACK ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl) (hpl_rat : ProtocolRatchetPanicPlacement pl)
     (hpl_spqr : CliSpqrPanicPlacement pl)
-    (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl) (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hro_rat : ctx ⊢ ProtocolRatchetPanicRoCtx pl)
+    (hck : ctx ⊢ ProtocolChainKeyNextCtx pl) (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hro_rat : ctx ⊢ ProtocolRatchetPanicCoreRoCtx pl)
     (hextCrypto : ProtocolExtCrypto onExit pl ctx heap F Rep kyberDecaps)
     (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec)
     (hp : CliPanicLocContracts onExit pl ctx heap abortPre) :
@@ -275,15 +264,14 @@ theorem ck_next_chain_key_panic_loc_ok {onExit : ProcessOutcome → Prop} {pl : 
     (spec := chainKeyNextChainKeyPanicSpec heap ckPtr sretPtr dqCk ck abortPre pa sa
       (80 + Nat.max 5120 PANIC_HOOK_STACK))
     hstk0 (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
-  have hcode : ctx ⊢ CodeAtomLoaded chainKeyNextChainKeyAtom pl :=
-    Entails.trans hrat (by unfold ProtocolRatchetPqxdhCtx; sep_cancel)
+  have hcode : ctx ⊢ CodeAtomLoaded chainKeyNextChainKeyAtom pl := hck
   have hven34 := hpl.no_veneers chainKeyNextChainKeyAtom.id 0x34
   have hven70 := hpl_spqr.no_ven_ck_panic
   have hmemcpy := fun dq srcBs => memcpy_in_rt (onExit := onExit) dq srcBs hpl hrt
   have h321 : ctx ⊢ RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_321Atom pl :=
-    Entails.trans hro_rat (by unfold ProtocolRatchetPanicRoCtx; sep_cancel)
+    Entails.trans hro_rat (by unfold ProtocolRatchetPanicCoreRoCtx; sep_cancel)
   have hf5a1 : ctx ⊢ RODataAtomLoaded str1_1_off5a1Atom pl :=
-    Entails.trans hro_rat (by unfold ProtocolRatchetPanicRoCtx; sep_cancel)
+    Entails.trans hro_rat (by unfold ProtocolRatchetPanicCoreRoCtx; sep_cancel)
   have hloc321 := panicConstLocationCtx_of_roAtoms (bytesOfString "attempt to add with overflow") _ str1_1_off5a1Atom 50 0x000000a8#32 0x00000014#32
     h321 hf5a1 hpl_rat.ro321_nz hpl_rat.ro_str5a1_nz
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0
@@ -319,6 +307,25 @@ theorem ck_next_chain_key_panic_loc_ok {onExit : ProcessOutcome → Prop} {pl : 
       (stackNeed := Nat.max 5120 PANIC_HOOK_STACK) (Nat.le_max_right _ _) hp)
     exact reaches_false_of_call
   · exfalso; rw [hidxMax] at hbr_ovf; exact Bool.noConfusion hbr_ovf
+
+/-- Location-aware `AbiCallOk` panic contract for `chainKeyNextChainKeySym` (`ck.index = u32::MAX`). -/
+theorem ck_next_chain_key_panic_loc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {heap : Nat → Nat → SepProp}
+    {Rep : EdPointRep} {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
+    (F : ShaCompress) (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey)
+    (abortPre : SepProp) (pa sa stackNeed : Nat) (hstack : 80 + PANIC_HOOK_STACK ≤ stackNeed)
+    (hpl : ProtocolPlacementCore pl) (hpl_rat : ProtocolRatchetPanicPlacement pl)
+    (hpl_spqr : CliSpqrPanicPlacement pl)
+    (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl) (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hro_rat : ctx ⊢ ProtocolRatchetPanicCoreRoCtx pl)
+    (hextCrypto : ProtocolExtCrypto onExit pl ctx heap F Rep kyberDecaps)
+    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec)
+    (hp : CliPanicLocContracts onExit pl ctx heap abortPre) :
+    AbiCallOk onExit (pl.symAddr chainKeyNextChainKeySym) ctx
+      (chainKeyNextChainKeyPanicSpec heap ckPtr sretPtr dqCk ck abortPre pa sa stackNeed) :=
+  ck_next_chain_key_panic_loc_of_ctx_ok F ckPtr sretPtr dqCk ck abortPre pa sa stackNeed hstack
+    hpl hpl_rat hpl_spqr (Entails.trans hrat protocolRatchetPqxdhCtx_to_ckNext)
+    hcrypto hrt hro_rat hextCrypto hmemset hp
 
 /-! ## 3. `next_key_internal_panic_loc_ok` & `chain_send_key_panic_loc_ok` -/
 
@@ -410,11 +417,7 @@ theorem sendKey_panic_eq_ctrOverflow_of_chainOk {F : ShaCompress} {authKey : Lis
     ptsToU32 ctrPtr dqCtr 0xffffffff#32 ∗ abortPre
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem nextKeyInternalPanicSpec_frameX16 (o n c : BitVec 64) (d : Dfrac) (P : SepProp) (s : Nat) :
-    (nextKeyInternalPanicSpec o n c d P s).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem nextKeyInternalPanicSpec_frameX30 (o n c : BitVec 64) (d : Dfrac) (P : SepProp) (s : Nat) :
-    (nextKeyInternalPanicSpec o n c d P s).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames nextKeyInternalPanicSpec
 
 attribute [local simp] nextKeyInternalPanicSpec_frameX16 nextKeyInternalPanicSpec_frameX30
 
@@ -439,7 +442,7 @@ theorem next_key_internal_panic_loc_ok {onExit : ProcessOutcome → Prop} {pl : 
   sym_open_inv as ⟨hx0, hx1, hx2, hx3, hctr_bnd⟩
   subst hx0 hx1 hx3
   have hrb0 : rb0 = { rb0 with x2 := 32#64 } := by cases rb0; subst hx2; rfl
-  conv in Carbon.regsOwn _ => rw [hrb0]
+  conv in AtomSep.regsOwn _ => rw [hrb0]
   sym_stack_alloc 176
   sym_steps to 0x10c
   sym_call (panicConstAddAt_of_loc' hloc160 (Nat.le_refl _) hp)

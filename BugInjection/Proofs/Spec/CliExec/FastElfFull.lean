@@ -18,7 +18,7 @@ public meta import Arm64.Trusted.Surface.IncludeBytes
 /-!
 # Descriptor-Based `ElfImage.parse` Fast Checker, `elf_image%`, and `elab_mutant_parse_certs`
 
-Verifies `ElfImage.parse bytes = .ok img` via `Carbon.Process.fastCheckElfDesc` (header, program
+Verifies `ElfImage.parse bytes = .ok img` via `AtomSep.Process.fastCheckElfDesc` (header, program
 headers, well-formedness, and `.symtab`/`.strtab` bounds without materializing symbol strings)
 paired with chunked zero-allocation monomorphic `BitVec 8` segment-byte matchers so Lean's kernel
 destroys its `m_whnf` cache between independent 256 KiB certificate theorems (keeping peak RSS near
@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Proofs.CliExec.FastElfFull
 
-open Arm64 Arm64.Process Carbon.Process
+open Arm64 Arm64.Process AtomSep.Process
 open CryptoVerification.SignalSession (CliElfAddrs resolveCliElfAddrs)
 open Symbolic.BugInjection.Proofs.CliExec.FastElfSymtab
   (parse_symbols_eq_of_parse fastCheckCliElfAddrsSymtab fastCheckCliElfAddrsSymtabAt
@@ -747,8 +747,7 @@ def parseMetaElfSummary (ba : ByteArray) : Except String MetaElfSummary := do
         let shOff := eShoff + i * 64
         if baReadU32LE ba (shOff + 4) == 2 then
           let shOffset := baReadU64LE ba (shOff + 24)
-          let shInfo   := baReadU32LE ba (shOff + 44)
-          symStart? := some (shOffset + shInfo * 24)
+          symStart? := some shOffset
   return {
     fileSize  := fileSize
     entry     := eEntry
@@ -764,7 +763,7 @@ def parseMetaElfSummary (ba : ByteArray) : Except String MetaElfSummary := do
 def metaSegToExpr (s : MetaSegDesc) : Expr :=
   let permE := mkAppN (Lean.mkConst ``Arm64.Perm.mk)
     #[toExpr s.permR, toExpr s.permW, toExpr s.permX]
-  mkAppN (Lean.mkConst ``Carbon.Process.FastSegDesc.mk)
+  mkAppN (Lean.mkConst ``AtomSep.Process.FastSegDesc.mk)
     #[Arm64.IncludeBytes.bv64Expr s.start,
       permE,
       mkNatLit s.regionSize,
@@ -774,9 +773,9 @@ def metaSegToExpr (s : MetaSegDesc) : Expr :=
       mkNatLit s.nonAnonLen]
 
 def metaSummaryToDescExpr (s : MetaElfSummary) : Expr :=
-  let segTy := Lean.mkConst ``Carbon.Process.FastSegDesc
+  let segTy := Lean.mkConst ``AtomSep.Process.FastSegDesc
   let segsE := Arm64.IncludeBytes.listExpr segTy (s.segments.map metaSegToExpr)
-  mkAppN (Lean.mkConst ``Carbon.Process.FastElfDesc.mk)
+  mkAppN (Lean.mkConst ``AtomSep.Process.FastElfDesc.mk)
     #[Arm64.IncludeBytes.bv64Expr s.entry,
       Arm64.IncludeBytes.bv64Expr s.phdrVaddr,
       mkNatLit s.phent,
@@ -837,7 +836,7 @@ def elabMutantParseCerts : CommandElab := fun stx => do
 
     -- 1. Descriptor parse certificate (`fastCheckElfDesc bytes desc = true`)
     let descOkName := mkDeclName "desc_ok"
-    let descOkTy := mkBoolEqTrue (mkApp2 (Lean.mkConst ``Carbon.Process.fastCheckElfDesc) bytesE descE)
+    let descOkTy := mkBoolEqTrue (mkApp2 (Lean.mkConst ``AtomSep.Process.fastCheckElfDesc) bytesE descE)
     liftTermElabM <| addDecl (.thmDecl {
       name := descOkName
       levelParams := []
@@ -856,7 +855,7 @@ def elabMutantParseCerts : CommandElab := fun stx => do
       let segBytesOkName := mkDeclName s!"seg{segIdx}_bytes_eq"
       let segBytesEqTy :=
         mkApp3 (Lean.mkConst ``Eq [Level.one]) bv8ListTy rBytesE
-          (mkApp2 (Lean.mkConst ``Carbon.Process.FastSegDesc.toBytes) bytesE segDescE)
+          (mkApp2 (Lean.mkConst ``AtomSep.Process.FastSegDesc.toBytes) bytesE segDescE)
       let segBytesPrf : Expr ← do
         if seg.fileLen == 0 then
           let zName := mkDeclName s!"seg{segIdx}_zeros_ok"
@@ -913,7 +912,7 @@ def elabMutantParseCerts : CommandElab := fun stx => do
       segBytesPrfs := segBytesPrfs.push (segDescE, Lean.mkConst segBytesOkName)
 
     -- 3. Assemble `desc.segments.map (FastSegDesc.toRegion bytes) = img.segments`
-    let segTy := Lean.mkConst ``Carbon.Process.FastSegDesc
+    let segTy := Lean.mkConst ``AtomSep.Process.FastSegDesc
     let mut dsTailE := mkApp (Lean.mkConst ``List.nil [Level.zero]) segTy
     let mut segsEqPrf : Expr :=
       mkAppN (Lean.mkConst ``segs_eq_nil_at) #[bytesE, imgSegsE, mkNatLit segsArr.size, eqTrue]

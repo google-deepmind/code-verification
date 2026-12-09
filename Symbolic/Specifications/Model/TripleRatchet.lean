@@ -22,6 +22,8 @@ public import Symbolic.Specifications.Model.MsgKeys
 /-!
 # Symbolic Triple Ratchet (Double Ratchet + SPQR V1)
 
+**Trusted: definitions used by the statement.**
+
 DyLean model of libsignal's Triple Ratchet session state, symmetric and DH ratchet KDFs, wire
 codec, encryption/decryption transitions, and per-component state exposure. Each `TRState` carries
 an opaque `Spqr` state whose per-message keys are published and mixed into `trMsgKeys` via an
@@ -37,39 +39,39 @@ export DY.X25519 (x25519LowOrder agree)
 public section ExecBytesConfig
 
 class HasExecBytes where
-  [bytesFunc: BytesFunctor]
-  [bytesFunc0: BytesFunctor.Has Random.SubF]
-  [bytesFunc1: BytesFunctor.Has Literal.SubF]
-  [bytesFunc2: BytesFunctor.Has Concat.SubF]
-  [bytesFunc3: BytesFunctor.Has DiffieHellman.SubF]
-  [bytesFunc4: BytesFunctor.Has KdfExtract.SubF]
-  [bytesFunc5: BytesFunctor.Has SymEnc.SubF]
-  [bytesFunc6: BytesFunctor.Has Trunc.SubF]
-  [bytesFunc8: BytesFunctor.Has X25519.SubF]
-  [bytesFuncSpqr: BytesFunctor.Has Spqr.SubF]
-  [bytesFuncTrWire: BytesFunctor.Has TrWire.SubF]
-  [bytesLen: BytesLength]
-  [bytesLen0: BytesLength.Has Random.SubF.length]
-  [bytesLen1: BytesLength.Has Literal.SubF.length]
-  [bytesLen2: BytesLength.Has Concat.SubF.length]
-  [bytesLen3: BytesLength.Has DiffieHellman.SubF.length]
-  [bytesLen4: BytesLength.Has KdfExtract.SubF.length]
-  [bytesLen5: BytesLength.Has SymEnc.SubF.length]
-  [bytesLen6: BytesLength.Has Trunc.SubF.length]
-  [bytesLen8: BytesLength.Has X25519.SubF.length]
-  [bytesLenSpqr: BytesLength.Has Spqr.SubF.length]
-  [bytesLenTrWire: BytesLength.Has TrWire.SubF.length]
-  [att: AttackerKnowledge]
-  [att0: AttackerKnowledge.Has Random.attackerKnowledge]
-  [att1: AttackerKnowledge.Has Literal.attackerKnowledge]
-  [att2: AttackerKnowledge.Has Concat.attackerKnowledge]
-  [att3: AttackerKnowledge.Has DiffieHellman.attackerKnowledge]
-  [att4: AttackerKnowledge.Has KdfExtract.attackerKnowledge]
-  [att5: AttackerKnowledge.Has SymEnc.attackerKnowledge]
-  [att6: AttackerKnowledge.Has Trunc.attackerKnowledge]
-  [att8: AttackerKnowledge.Has X25519.attackerKnowledge]
-  [attSpqr: AttackerKnowledge.Has Spqr.attackerKnowledge]
-  [attTrWire: AttackerKnowledge.Has TrWire.attackerKnowledge]
+  [bytesFunc : BytesFunctor]
+  [bytesFunc0 : BytesFunctor.Has Random.SubF]
+  [bytesFunc1 : BytesFunctor.Has Literal.SubF]
+  [bytesFunc2 : BytesFunctor.Has Concat.SubF]
+  [bytesFunc3 : BytesFunctor.Has DiffieHellman.SubF]
+  [bytesFunc4 : BytesFunctor.Has KdfExtract.SubF]
+  [bytesFunc5 : BytesFunctor.Has SymEnc.SubF]
+  [bytesFunc6 : BytesFunctor.Has Trunc.SubF]
+  [bytesFunc8 : BytesFunctor.Has X25519.SubF]
+  [bytesFuncSpqr : BytesFunctor.Has Spqr.SubF]
+  [bytesFuncTrWire : BytesFunctor.Has TrWire.SubF]
+  [bytesLen : BytesLength]
+  [bytesLen0 : BytesLength.Has Random.SubF.length]
+  [bytesLen1 : BytesLength.Has Literal.SubF.length]
+  [bytesLen2 : BytesLength.Has Concat.SubF.length]
+  [bytesLen3 : BytesLength.Has DiffieHellman.SubF.length]
+  [bytesLen4 : BytesLength.Has KdfExtract.SubF.length]
+  [bytesLen5 : BytesLength.Has SymEnc.SubF.length]
+  [bytesLen6 : BytesLength.Has Trunc.SubF.length]
+  [bytesLen8 : BytesLength.Has X25519.SubF.length]
+  [bytesLenSpqr : BytesLength.Has Spqr.SubF.length]
+  [bytesLenTrWire : BytesLength.Has TrWire.SubF.length]
+  [att : AttackerKnowledge]
+  [att0 : AttackerKnowledge.Has Random.attackerKnowledge]
+  [att1 : AttackerKnowledge.Has Literal.attackerKnowledge]
+  [att2 : AttackerKnowledge.Has Concat.attackerKnowledge]
+  [att3 : AttackerKnowledge.Has DiffieHellman.attackerKnowledge]
+  [att4 : AttackerKnowledge.Has KdfExtract.attackerKnowledge]
+  [att5 : AttackerKnowledge.Has SymEnc.attackerKnowledge]
+  [att6 : AttackerKnowledge.Has Trunc.attackerKnowledge]
+  [att8 : AttackerKnowledge.Has X25519.attackerKnowledge]
+  [attSpqr : AttackerKnowledge.Has Spqr.attackerKnowledge]
+  [attTrWire : AttackerKnowledge.Has TrWire.attackerKnowledge]
 
 attribute [reducible, scoped instance] HasExecBytes.bytesFunc HasExecBytes.bytesFunc0
   HasExecBytes.bytesFunc1 HasExecBytes.bytesFunc2 HasExecBytes.bytesFunc3 HasExecBytes.bytesFunc4
@@ -93,38 +95,38 @@ variable [HasExecBytes]
 /-- Receiver chain entry: peer ratchet public key, chain key at `index`, and ghost ratchet index
 `rIdx` at which the chain was created. -/
 structure RecvChain where
-  ratchetKey: Bytes
-  chainKey: Bytes
-  index: UInt32
-  rIdx: Nat := 0
+  ratchetKey : Bytes
+  chainKey : Bytes
+  index : UInt32
+  rIdx : Nat := 0
 
 /-- Base Double Ratchet session state (version 4, without SPQR or cached skipped message keys). -/
 structure DRState where
-  peer: Participant
-  myIk: Bytes
-  peerIk: Bytes
-  rk: Bytes
+  peer : Participant
+  myIk : Bytes
+  peerIk : Bytes
+  rk : Bytes
   /-- Current sending ratchet private key (`dhPk dhs` is sent on the wire). -/
-  dhs: Bytes
-  cks: Bytes
-  ns: UInt32
-  pn: UInt32
+  dhs : Bytes
+  cks : Bytes
+  ns : UInt32
+  pn : UInt32
   /-- Ghost session identifier (`concat firstRatchetPk handshakeRk`). -/
-  sid: Bytes
+  sid : Bytes
   /-- Ghost initiator flag (`true` for Alice). -/
-  initiator: Bool
+  initiator : Bool
   /-- Ghost ratchet epoch index of this snapshot. -/
-  rIdx: Nat
+  rIdx : Nat
   /-- Active receiver chains, oldest first (at most `maxReceiverChains`). -/
-  recv: List RecvChain
+  recv : List RecvChain
 
 @[expose] section
 /-- Ghost session descriptor `(sid, initiator, me, peer)`. -/
 structure SessionInfo where
-  sid: Bytes
-  initiator: Bool
-  me: Participant
-  peer: Participant
+  sid : Bytes
+  initiator : Bool
+  me : Participant
+  peer : Participant
 deriving DecidableEq
 end
 
@@ -137,40 +139,40 @@ inductive KeyComponent where
   | rk
   | dhs
   | cks
-  | ckr (pk: Bytes)
+  | ckr (pk : Bytes)
 
 /-- Triple Ratchet session snapshot: `DRState` paired with the opaque `spqr` state term. -/
 structure TRState extends DRState where
-  spqr: Bytes
+  spqr : Bytes
 
 /-- Decoded Triple Ratchet `SignalMessage` (`SignalMsg` plus `pqRatchet`). -/
 structure TRSignalMsg extends SignalMsg where
-  pqRatchet: Bytes
+  pqRatchet : Bytes
 
 /-- Functional and ghost events logged by Triple Ratchet transitions. Logging an event does not
 reveal terms to the attacker (`ProtocolEvent.baseAttackerKnowledge` is `False`). -/
 inductive TREvent where
-  | InitSession (alice bob: Participant) (pkA pkB: Bytes)
-  | Sent (me peer: Participant) (pk: Bytes) (n: UInt32) (m: Bytes)
-  | Received (me peer: Participant) (pk: Bytes) (n: UInt32) (m: Bytes)
-  | DHRatchet (me peer: Participant) (theirPk myPk: Bytes)
-  | ExposedRK (s: SessionInfo) (rk: Bytes) (rIdx: Nat)
-  | ExposedDHs (s: SessionInfo) (dhs: Bytes) (rIdx: Nat)
-  | ExposedCKs (s: SessionInfo) (ck: Bytes) (n: UInt32) (rIdx: Nat)
-  | ExposedCKr (s: SessionInfo) (ck: Bytes) (n: UInt32) (rIdx: Nat)
-  | ExposedMK (s: SessionInfo) (seed: Bytes) (n: UInt32) (rIdx: Nat)
-  | ExposedSpqr (s: SessionInfo) (spqr: Bytes) (rIdx: Nat)
+  | InitSession (alice bob : Participant) (pkA pkB : Bytes)
+  | Sent (me peer : Participant) (pk : Bytes) (n : UInt32) (m : Bytes)
+  | Received (me peer : Participant) (pk : Bytes) (n : UInt32) (m : Bytes)
+  | DHRatchet (me peer : Participant) (theirPk myPk : Bytes)
+  | ExposedRK (s : SessionInfo) (rk : Bytes) (rIdx : Nat)
+  | ExposedDHs (s : SessionInfo) (dhs : Bytes) (rIdx : Nat)
+  | ExposedCKs (s : SessionInfo) (ck : Bytes) (n : UInt32) (rIdx : Nat)
+  | ExposedCKr (s : SessionInfo) (ck : Bytes) (n : UInt32) (rIdx : Nat)
+  | ExposedMK (s : SessionInfo) (seed : Bytes) (n : UInt32) (rIdx : Nat)
+  | ExposedSpqr (s : SessionInfo) (spqr : Bytes) (rIdx : Nat)
   /-- Fresh DH ratchet key `dhs` generated at pre-step ratchet index `rIdx`. -/
-  | HonestDH (s: SessionInfo) (dhs: Bytes) (rIdx: Nat)
+  | HonestDH (s : SessionInfo) (dhs : Bytes) (rIdx : Nat)
   /-- Derived hybrid message keys `trMsgKeys pqSalt seed` for counter `n` at `rIdx` from snapshot
   `parentStateIdx`. -/
-  | MessageKey (s: SessionInfo) (dir: KeyDir) (seed pqSalt: Bytes) (n: UInt32)
-      (rIdx parentStateIdx: Nat)
+  | MessageKey (s : SessionInfo) (dir : KeyDir) (seed pqSalt : Bytes) (n : UInt32)
+      (rIdx parentStateIdx : Nat)
   /-- Cached skipped message-key `seed` at counter `n` on `pk`'s receive chain. -/
-  | SkippedKeyStored (s: SessionInfo) (pk: Bytes) (n: UInt32) (seed: Bytes) (rIdx: Nat)
-      (sourceStateIdx: Nat)
+  | SkippedKeyStored (s : SessionInfo) (pk : Bytes) (n : UInt32) (seed : Bytes) (rIdx : Nat)
+      (sourceStateIdx : Nat)
   /-- Consumed and deleted the skipped key logged at `skippedKeyEventIdx`. -/
-  | SkippedKeyUsed (s: SessionInfo) (skippedKeyEventIdx: Nat)
+  | SkippedKeyUsed (s : SessionInfo) (skippedKeyEventIdx : Nat)
 
 end Structures
 
@@ -179,18 +181,18 @@ public section Formats
 variable [HasExecBytes]
 
 public
-instance RecvChain.ps: ParseableSerializeableNE RecvChain := .make <|
+instance RecvChain.ps : ParseableSerializeableNE RecvChain := .make <|
   .triviallyIsomorphic
     (.prod .slowBytes (.prod .slowBytes (.prod .uint32 .slowNat)))
     (fun (ratchetKey, chainKey, index, rIdx) => { ratchetKey, chainKey, index, rIdx })
     (fun { ratchetKey, chainKey, index, rIdx } => (ratchetKey, chainKey, index, rIdx))
 
-instance: RecvChain.ps.mf.ParseConsumes := by
+instance : RecvChain.ps.mf.ParseConsumes := by
   dsimp only [ParseableSerializeableNE.mf]
   infer_instance
 
 public
-instance: ParseableSerializeable TRState := .make <|
+instance : ParseableSerializeable TRState := .make <|
   .triviallyIsomorphic
     (.prod .slowString (.prod .slowBytes (.prod .slowBytes (.prod .slowBytes (.prod .slowBytes
       (.prod .slowBytes (.prod .uint32 (.prod .uint32 (.prod .slowBytes (.prod .bool
@@ -205,12 +207,12 @@ end Formats
 public section ExecTraceConfig
 
 class HasExecTrace extends HasExecBytes where
-  [traceExec: ExecTraceTypes]
-  [traceExec0: ExecTraceTypes.Has Network.ExecEntryT]
-  [traceExec1: ExecTraceTypes.Has Random.ExecEntryT]
-  [traceExec2: ExecTraceTypes.Has (ProtocolEvent.ExecEntryT TREvent)]
-  [traceExec3: ExecTraceTypes.Has (PersistentLocalState.CompromisableState.ExecEntryT TRState)]
-  [attBase: BaseAttackerKnowledge]
+  [traceExec : ExecTraceTypes]
+  [traceExec0 : ExecTraceTypes.Has Network.ExecEntryT]
+  [traceExec1 : ExecTraceTypes.Has Random.ExecEntryT]
+  [traceExec2 : ExecTraceTypes.Has (ProtocolEvent.ExecEntryT TREvent)]
+  [traceExec3 : ExecTraceTypes.Has (PersistentLocalState.CompromisableState.ExecEntryT TRState)]
+  [attBase : BaseAttackerKnowledge]
 
 attribute [reducible, scoped instance] HasExecTrace.traceExec HasExecTrace.traceExec0
   HasExecTrace.traceExec1 HasExecTrace.traceExec2 HasExecTrace.traceExec3 HasExecTrace.attBase
@@ -225,48 +227,48 @@ open Literal Concat DiffieHellman KdfExtract
 
 /-- `RootKey::create_chain` on a DH shared secret: expands `"WhisperRatchet"` from `hmac rk dhOut`
 into `(newRk, newCk)`. -/
-def kdfRk (rk dhOut: Bytes): Bytes × Bytes :=
+def kdfRk (rk dhOut : Bytes) : Bytes × Bytes :=
   let prk := hmac rk dhOut
   (hkdfBlock1 prk (lit "WhisperRatchet"), hkdfBlock2 prk (lit "WhisperRatchet"))
 
 /-- `RootKey::create_chain`: `kdfRk rk (agree theirPk ourSk)` (normalizing `theirPk`). -/
-def createChain (rk theirPk ourSk: Bytes): Bytes × Bytes :=
+def createChain (rk theirPk ourSk : Bytes) : Bytes × Bytes :=
   kdfRk rk (agree theirPk ourSk)
 
 /-- Symmetric-ratchet step `(nextCk = hmac ck [0x02], seed = hmac ck [0x01])`. -/
-def kdfCk (ck: Bytes): Bytes × Bytes :=
+def kdfCk (ck : Bytes) : Bytes × Bytes :=
   (hmac ck (litByte 0x02), hmac ck (litByte 0x01))
 
 /-- Advance symmetric chain key `ck` by `n` steps. -/
-def chainKeyAt (ck: Bytes): Nat → Bytes
+def chainKeyAt (ck : Bytes) : Nat → Bytes
   | 0 => ck
   | n + 1 => chainKeyAt (kdfCk ck).1 n
 
 /-- `seed` is derived from `ck` after `steps ≥ 0` symmetric-ratchet steps. -/
-def DerivesMsgKey (ck seed: Bytes): Prop :=
+def DerivesMsgKey (ck seed : Bytes) : Prop :=
   ∃ steps : Nat, seed = (kdfCk (chainKeyAt ck steps)).2
 
 /-- Reflexive-transitive closure of DH-ratchet root-key updates `(createChain _ theirPk ourSk).1`. -/
-inductive RootDescends (rk: Bytes): Bytes → Prop where
+inductive RootDescends (rk : Bytes) : Bytes → Prop where
   | refl : RootDescends rk rk
   | step {rk' theirPk ourSk} :
       RootDescends rk rk' → RootDescends rk (createChain rk' theirPk ourSk).1
 
 /-- `ck` is the chain-key output `(createChain rk' theirPk ourSk).2` of some root key `rk'`
 descending from `rk`. -/
-def DerivesChain (rk ck: Bytes): Prop :=
+def DerivesChain (rk ck : Bytes) : Prop :=
   ∃ rk' theirPk ourSk, RootDescends rk rk' ∧ ck = (createChain rk' theirPk ourSk).2
 
 /-- `SignalMessage::compute_mac`: 8-byte truncated `HMAC(macKey, senderIk || receiverIk || wire)`. -/
-def computeMac (macKey senderIk receiverIk wire: Bytes): Bytes :=
+def computeMac (macKey senderIk receiverIk wire : Bytes) : Bytes :=
   Trunc.trunc8 (hmac macKey (concat senderIk (concat receiverIk wire)))
 
 /-- `consts::MAX_RECEIVER_CHAINS`. -/
-def maxReceiverChains: Nat := 5
+def maxReceiverChains : Nat := 5
 
 /-- `consume_message_key`: rejects duplicate counters (`< c.index`), jumps exceeding
 `maxForwardJumps`, and `u32Max`; otherwise returns `(seed, advancedChain)`. -/
-def consumeMessageKey (c: RecvChain) (counter: UInt32): Option (Bytes × RecvChain) :=
+def consumeMessageKey (c : RecvChain) (counter : UInt32) : Option (Bytes × RecvChain) :=
   if counter < c.index then none
   else if counter.toNat - c.index.toNat > maxForwardJumps then none
   else if counter = u32Max then none
@@ -274,39 +276,39 @@ def consumeMessageKey (c: RecvChain) (counter: UInt32): Option (Bytes × RecvCha
     let ck := chainKeyAt c.chainKey (counter.toNat - c.index.toNat)
     some ((kdfCk ck).2, { c with chainKey := (kdfCk ck).1, index := counter + 1 })
 
-def findRecvChain (recv: List RecvChain) (theirPk: Bytes): Option RecvChain :=
+def findRecvChain (recv : List RecvChain) (theirPk : Bytes) : Option RecvChain :=
   recv.find? (·.ratchetKey == theirPk)
 
-def setRecvChain (recv: List RecvChain) (c: RecvChain): List RecvChain :=
+def setRecvChain (recv : List RecvChain) (c : RecvChain) : List RecvChain :=
   recv.map fun c' => if c'.ratchetKey == c.ratchetKey then c else c'
 
 /-- Append `c` and drop the oldest chain if the list exceeds `maxReceiverChains`. -/
-def pushRecvChain (recv: List RecvChain) (c: RecvChain): List RecvChain :=
+def pushRecvChain (recv : List RecvChain) (c : RecvChain) : List RecvChain :=
   (recv ++ [c]).drop ((recv.length + 1) - maxReceiverChains)
 
 /-- Receiving half of `dh_ratchet_step`: rejects low-order `theirPk`, otherwise computes
 `createChain st.rk theirPk st.dhs` at `rIdx := st.rIdx + 2`. -/
-def recvHalfStep (st: DRState) (theirPk: Bytes): Option (Bytes × RecvChain) :=
+def recvHalfStep (st : DRState) (theirPk : Bytes) : Option (Bytes × RecvChain) :=
   if x25519LowOrder theirPk then none
   else
     let (rk1, ckr) := createChain st.rk theirPk st.dhs
     some (rk1, { ratchetKey := theirPk, chainKey := ckr, index := 0, rIdx := st.rIdx + 2 })
 
 /-- Message-key seeds skipped when `c` advances to `counter`. -/
-def skippedSeeds (c: RecvChain) (counter: UInt32): List Bytes :=
+def skippedSeeds (c : RecvChain) (counter : UInt32) : List Bytes :=
   (List.range (counter.toNat - c.index.toNat)).map fun j =>
     (kdfCk (chainKeyAt c.chainKey j)).2
 
-def DRState.sessionInfo (st: DRState) (me: Participant): SessionInfo :=
+def DRState.sessionInfo (st : DRState) (me : Participant) : SessionInfo :=
   { sid := st.sid, initiator := st.initiator, me, peer := st.peer }
 
-abbrev spqrA2B: Bytes := Spqr.encodeSpqrDirectionParams .a2b
+abbrev spqrA2B : Bytes := Spqr.encodeSpqrDirectionParams .a2b
 
-abbrev spqrB2A: Bytes := Spqr.encodeSpqrDirectionParams .b2a
+abbrev spqrB2A : Bytes := Spqr.encodeSpqrDirectionParams .b2a
 
 /-- `initialize_alice_session`: Alice's initial `TRState` from sending ratchet secret `dhsA`, Bob's
 signed prekey `theirSpk`, and handshake outputs `(rk, ck, pqr)`. -/
-def initAliceState (peer: Participant) (myIk peerIk dhsA theirSpk rk ck pqr: Bytes): TRState :=
+def initAliceState (peer : Participant) (myIk peerIk dhsA theirSpk rk ck pqr : Bytes) : TRState :=
   let (rkA, cksA) := createChain rk theirSpk dhsA
   { peer, myIk, peerIk, rk := rkA, dhs := dhsA, cks := cksA, ns := 0, pn := 0,
     sid := concat (dhPk dhsA) rk, initiator := true, rIdx := 1,
@@ -315,7 +317,7 @@ def initAliceState (peer: Participant) (myIk peerIk dhsA theirSpk rk ck pqr: Byt
 
 /-- `initialize_bob_session`: Bob's initial in-memory `TRState` before decrypting the opening
 message. -/
-def initBobState (peer: Participant) (myIk peerIk spkSk ratchetKey rk ck pqr: Bytes): TRState :=
+def initBobState (peer : Participant) (myIk peerIk spkSk ratchetKey rk ck pqr : Bytes) : TRState :=
   { peer, myIk, peerIk, rk, dhs := spkSk, cks := ck, ns := 0, pn := 0,
     sid := concat (X25519.normalizeX25519Key ratchetKey) rk, initiator := false, rIdx := 0,
     recv := [], spqr := Spqr.spqrInit pqr spqrB2A }
@@ -327,8 +329,8 @@ end KeySchedule
 variable [HasExecBytes]
 
 /-- Canonical `SignalMessage::new` body (without trailing MAC). -/
-def trHonestWireMsg (ratchetKey: Bytes) (counter previousCounter: UInt32)
-    (ciphertext pqRatchet: Bytes) : Bytes :=
+def trHonestWireMsg (ratchetKey : Bytes) (counter previousCounter : UInt32)
+    (ciphertext pqRatchet : Bytes) : Bytes :=
   TrWire.trWireMsg messageVersion ratchetKey counter previousCounter ciphertext pqRatchet
     TrWire.canonicalVariation
 
@@ -341,7 +343,7 @@ variable [HasExecBytes]
 open Concat
 
 /-- `SignalMessage::try_from`: splits off the 8-byte MAC and decodes the `trWireMsg` header. -/
-def parseTrSignalMsg (t: Bytes): Option TRSignalMsg := do
+def parseTrSignalMsg (t : Bytes) : Option TRSignalMsg := do
   let (wire, mac) ← split t (t.length - Trunc.trunc8Length)
   let x ← TrWire.trWireMsgFields? wire
   pure { wire, mac, version := x.version % 16, ratchetKey := x.senderRatchetKey,
@@ -361,7 +363,7 @@ open ProtocolEvent (logEvent)
 
 /-- `dh_ratchet_step`: runs `recvHalfStep`, draws a fresh sending ratchet secret `dhs`, derives the
 new sending chain, and pushes the new receiver chain (leaving `spqr` unchanged). -/
-def dhRatchetStep (st: TRState) (theirPk: Bytes): Traceful (TRState × RecvChain) := do
+def dhRatchetStep (st : TRState) (theirPk : Bytes) : Traceful (TRState × RecvChain) := do
   let some (rk1, c) := recvHalfStep st.toDRState theirPk | failure
   let dhs ← genRand 32
   let (rk2, cks) := createChain rk1 theirPk dhs
@@ -370,7 +372,7 @@ def dhRatchetStep (st: TRState) (theirPk: Bytes): Traceful (TRState × RecvChain
                   recv := pushRecvChain st.recv c }, c)
 
 /-- `ensure_receiver_chain`: looks up `theirPk` in `st.recv`, or runs `dhRatchetStep` if absent. -/
-def ensureReceiverChain (st: TRState) (theirPk: Bytes): Traceful (TRState × RecvChain × Bool) := do
+def ensureReceiverChain (st : TRState) (theirPk : Bytes) : Traceful (TRState × RecvChain × Bool) := do
   match findRecvChain st.recv theirPk with
   | some c => pure (st, c, false)
   | none =>
@@ -381,16 +383,16 @@ def ensureReceiverChain (st: TRState) (theirPk: Bytes): Traceful (TRState × Rec
 def traceLength : Traceful Nat :=
   Traceful.mk fun tr => (some tr.length, ⟨tr, by grind⟩)
 
-def logMessageKeyAndStore (me: Participant) (s: SessionInfo) (dir: KeyDir) (seed pqSalt: Bytes)
-    (n: UInt32) (rIdx parentStateIdx: Nat) (st: TRState) : Traceful Nat := do
+def logMessageKeyAndStore (me : Participant) (s : SessionInfo) (dir : KeyDir) (seed pqSalt : Bytes)
+    (n : UInt32) (rIdx parentStateIdx : Nat) (st : TRState) : Traceful Nat := do
   logEvent (TREvent.MessageKey s dir seed pqSalt n rIdx parentStateIdx)
   storeLocalState me st
 
 /-- `OutgoingTripleRatchet::encrypt`: draws a fresh 32-byte plaintext and `coinsLen` SPQR coins,
 runs `spqrSend` and publishes its SPQR key, mixes `seed` with network term `pqIdx` via `trMsgKeys`,
 stores the updated `TRState`, and sends `wire || mac`. -/
-def messageEncrypt (me: Participant) (stateIdx coinsLen pqIdx: Nat) : Traceful Nat := do
-  let st: TRState ← getLocalState me stateIdx
+def messageEncrypt (me : Participant) (stateIdx coinsLen pqIdx : Nat) : Traceful Nat := do
+  let st : TRState ← getLocalState me stateIdx
   guard (st.ns ≠ u32Max)
   let m ← genRand 32
   let coins ← genRand coinsLen
@@ -406,24 +408,24 @@ def messageEncrypt (me: Participant) (stateIdx coinsLen pqIdx: Nat) : Traceful N
   sendMessage (Concat.concat wire mac)
 
 /-- Aborted `message_encrypt` that draws its plaintext randomness before failing. -/
-def messageEncryptAbort (me: Participant) (stateIdx: Nat) : Traceful Nat := do
-  let _st: TRState ← getLocalState me stateIdx
+def messageEncryptAbort (me : Participant) (stateIdx : Nat) : Traceful Nat := do
+  let _st : TRState ← getLocalState me stateIdx
   let _ ← genRand 32
   failure
 
-def logSkippedKeys (s: SessionInfo) (pk: Bytes) (rIdx sourceStateIdx: Nat) :
+def logSkippedKeys (s : SessionInfo) (pk : Bytes) (rIdx sourceStateIdx : Nat) :
     Bytes → UInt32 → Nat → Traceful Unit
   | _, _, 0 => pure ()
   | ck, n, k + 1 => do
     logEvent (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx sourceStateIdx)
     logSkippedKeys s pk rIdx sourceStateIdx (kdfCk ck).1 (n + 1) k
 
-def receiveSignalMsg (msgIdx: Nat) : Traceful TRSignalMsg := do
+def receiveSignalMsg (msgIdx : Nat) : Traceful TRSignalMsg := do
   let some msg := parseTrSignalMsg (← receiveMessage msgIdx) | failure
   guard (msg.version = messageVersion)
   pure msg
 
-def verifyMacAndDecrypt (st: TRState) (msg: TRSignalMsg) (pqSalt seed: Bytes) :
+def verifyMacAndDecrypt (st : TRState) (msg : TRSignalMsg) (pqSalt seed : Bytes) :
     Traceful Bytes := do
   let keys := trMsgKeys pqSalt seed
   guard (msg.mac = computeMac keys.macKey st.peerIk st.myIk msg.wire)
@@ -431,20 +433,20 @@ def verifyMacAndDecrypt (st: TRState) (msg: TRSignalMsg) (pqSalt seed: Bytes) :
 
 /-- Uncommitted output of `decryptInMemory`, shared by `messageDecrypt` and `Composed.bobStart`. -/
 structure PendingDecrypt where
-  st: TRState
-  msg: TRSignalMsg
-  c: RecvChain
-  c': RecvChain
-  ratcheted: Bool
-  spqr': Bytes
-  pqSalt: Bytes
-  seed: Bytes
-  plaintext: Bytes
+  st : TRState
+  msg : TRSignalMsg
+  c : RecvChain
+  c' : RecvChain
+  ratcheted : Bool
+  spqr' : Bytes
+  pqSalt : Bytes
+  seed : Bytes
+  plaintext : Bytes
 
 /-- In-memory decryption (`try_decrypt_from_record`): runs `ensureReceiverChain`,
 `consumeMessageKey`, `spqrRecv` (publishing its SPQR key), and `verifyMacAndDecrypt` under salt
 `pqIdx`, without logging events or storing state. -/
-def decryptInMemory (st0: TRState) (msg: TRSignalMsg) (pqIdx: Nat) (spqrMsgIdx: UInt32) :
+def decryptInMemory (st0 : TRState) (msg : TRSignalMsg) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Traceful PendingDecrypt := do
   let (st, c, ratcheted) ← ensureReceiverChain st0 msg.ratchetKey
   let some (seed, c') := consumeMessageKey c msg.counter | failure
@@ -454,7 +456,7 @@ def decryptInMemory (st0: TRState) (msg: TRSignalMsg) (pqIdx: Nat) (spqrMsgIdx: 
   let plaintext ← verifyMacAndDecrypt st msg pqSalt seed
   pure { st, msg, c, c', ratcheted, spqr', pqSalt, seed, plaintext }
 
-def PendingDecrypt.logRatchet (p: PendingDecrypt) (me: Participant) : Traceful Unit := do
+def PendingDecrypt.logRatchet (p : PendingDecrypt) (me : Participant) : Traceful Unit := do
   if p.ratcheted then
     logEvent (TREvent.DHRatchet me p.st.peer p.msg.ratchetKey (dhPk p.st.dhs))
     logEvent (TREvent.HonestDH (p.st.sessionInfo me) p.st.dhs (p.st.rIdx - 2))
@@ -462,11 +464,11 @@ def PendingDecrypt.logRatchet (p: PendingDecrypt) (me: Participant) : Traceful U
 /-- Commit skipped-key events, `Received`, `MessageKey (.receiver)`, and the updated `TRState` for
 `p`. When `parentStateIdx = none` (`Composed.bobStart`), lineage points to the newly stored snapshot
 itself. -/
-def PendingDecrypt.commit (p: PendingDecrypt) (me: Participant)
-    (parentStateIdx: Option Nat := none) : Traceful Nat := do
+def PendingDecrypt.commit (p : PendingDecrypt) (me : Participant)
+    (parentStateIdx : Option Nat := none) : Traceful Nat := do
   let s := p.st.sessionInfo me
   let skipped := p.msg.counter.toNat - p.c.index.toNat
-  let commitTail (lineageIdx: Nat) : Traceful Nat := do
+  let commitTail (lineageIdx : Nat) : Traceful Nat := do
     logSkippedKeys s p.msg.ratchetKey p.c.rIdx lineageIdx p.c.chainKey p.c.index skipped
     logEvent (TREvent.Received me p.st.peer p.msg.ratchetKey p.msg.counter p.plaintext)
     logMessageKeyAndStore me s .receiver p.seed p.pqSalt p.msg.counter p.c.rIdx
@@ -476,17 +478,17 @@ def PendingDecrypt.commit (p: PendingDecrypt) (me: Participant)
   | none => do commitTail ((← traceLength) + skipped + 2)
 
 /-- `TripleRatchet::decrypt` on a stored session snapshot. -/
-def messageDecrypt (me: Participant) (stateIdx msgIdx pqIdx: Nat) (spqrMsgIdx: UInt32) :
+def messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Traceful Nat := do
-  let st: TRState ← getLocalState me stateIdx
+  let st : TRState ← getLocalState me stateIdx
   let msg ← receiveSignalMsg msgIdx
   let pending ← decryptInMemory st msg pqIdx spqrMsgIdx
   pending.logRatchet me
   pending.commit me (some stateIdx)
 
 /-- Leak a single key component (`rk`, `dhs`, `cks`, or `ckr pk`) from snapshot `stateIdx`. -/
-def exposeKey (me: Participant) (stateIdx: Nat) (k: KeyComponent) : Traceful Nat := do
-  let st: TRState ← getLocalState me stateIdx
+def exposeKey (me : Participant) (stateIdx : Nat) (k : KeyComponent) : Traceful Nat := do
+  let st : TRState ← getLocalState me stateIdx
   match k with
   | .rk =>
     logEvent (TREvent.ExposedRK (st.sessionInfo me) st.rk st.rIdx)
@@ -503,17 +505,17 @@ def exposeKey (me: Participant) (stateIdx: Nat) (k: KeyComponent) : Traceful Nat
     sendMessage c.chainKey
 
 /-- Leak the serialized SPQR state `st.spqr` from snapshot `stateIdx`. -/
-def exposeSpqr (me: Participant) (stateIdx: Nat) : Traceful Nat := do
-  let st: TRState ← getLocalState me stateIdx
+def exposeSpqr (me : Participant) (stateIdx : Nat) : Traceful Nat := do
+  let st : TRState ← getLocalState me stateIdx
   logEvent (TREvent.ExposedSpqr (st.sessionInfo me) st.spqr st.rIdx)
   sendMessage st.spqr
 
-def skippedKeyUsedB (tr: ExecTrace) (skippedKeyEventIdx: Nat) : Bool :=
+def skippedKeyUsedB (tr : ExecTrace) (skippedKeyEventIdx : Nat) : Bool :=
   anyEventOnTrace TREvent tr fun
     | .SkippedKeyUsed _ skippedKeyEventIdx' => skippedKeyEventIdx' == skippedKeyEventIdx
     | _ => false
 
-def receiverKeyUsedB (tr: ExecTrace) (s: SessionInfo) (seed: Bytes) (n: UInt32) (rIdx: Nat) :
+def receiverKeyUsedB (tr : ExecTrace) (s : SessionInfo) (seed : Bytes) (n : UInt32) (rIdx : Nat) :
     Bool :=
   anyEventOnTrace TREvent tr fun
     | .MessageKey s' .receiver seed' _ n' rIdx' _ =>
@@ -521,8 +523,8 @@ def receiverKeyUsedB (tr: ExecTrace) (s: SessionInfo) (seed: Bytes) (n: UInt32) 
     | _ => false
 
 /-- Leak an unconsumed cached skipped message-key seed logged at `skippedKeyEventIdx`. -/
-def exposeSkipped (skippedKeyEventIdx: Nat) : Traceful Nat := do
-  let e: ProtocolEvent.ExecEntryT TREvent ← getEntry skippedKeyEventIdx
+def exposeSkipped (skippedKeyEventIdx : Nat) : Traceful Nat := do
+  let e : ProtocolEvent.ExecEntryT TREvent ← getEntry skippedKeyEventIdx
   let .SkippedKeyStored s _ n seed rIdx _ := e.ev | failure
   guardTrace fun tr => !receiverKeyUsedB tr s seed n rIdx
   logEvent (TREvent.ExposedMK s seed n rIdx)
@@ -530,11 +532,11 @@ def exposeSkipped (skippedKeyEventIdx: Nat) : Traceful Nat := do
 
 /-- Decrypt an out-of-order message using the unconsumed skipped seed at `skippedKeyEventIdx`
 (while `pk` remains in `st.recv`), advancing `st.spqr` via `spqrRecv`. -/
-def messageDecryptSkipped (me: Participant) (stateIdx msgIdx skippedKeyEventIdx pqIdx: Nat)
-    (spqrMsgIdx: UInt32) : Traceful Nat := do
-  let st: TRState ← getLocalState me stateIdx
+def messageDecryptSkipped (me : Participant) (stateIdx msgIdx skippedKeyEventIdx pqIdx : Nat)
+    (spqrMsgIdx : UInt32) : Traceful Nat := do
+  let st : TRState ← getLocalState me stateIdx
   let msg ← receiveSignalMsg msgIdx
-  let e: ProtocolEvent.ExecEntryT TREvent ← getEntry skippedKeyEventIdx
+  let e : ProtocolEvent.ExecEntryT TREvent ← getEntry skippedKeyEventIdx
   let .SkippedKeyStored s pk n seed rIdx _sourceStateIdx := e.ev | failure
   guard (s = st.sessionInfo me ∧ pk = msg.ratchetKey ∧ n = msg.counter ∧
     (findRecvChain st.toDRState.recv pk).isSome)
@@ -581,29 +583,29 @@ public section Reachability
 variable [HasExecTrace]
 
 @[expose] public section
-def messageEncrypt.reachability: ReachabilityConfig where
+def messageEncrypt.reachability : ReachabilityConfig where
   Input := Participant × Nat × Nat × Nat
   PreCond := fun (_, stateIdx, _, _) tr => isCurrentSnapshot tr stateIdx = true
   step := fun (me, stateIdx, coinsLen, pqIdx) => ⟨_, messageEncrypt me stateIdx coinsLen pqIdx⟩
-def messageEncryptAbort.reachability: ReachabilityConfig where
+def messageEncryptAbort.reachability : ReachabilityConfig where
   Input := Participant × Nat
   PreCond := fun (_, stateIdx) tr => isCurrentSnapshot tr stateIdx = true
   step := fun (me, stateIdx) => ⟨_, messageEncryptAbort me stateIdx⟩
-def messageDecrypt.reachability: ReachabilityConfig where
+def messageDecrypt.reachability : ReachabilityConfig where
   Input := Participant × Nat × Nat × Nat × UInt32
   PreCond := fun (_, stateIdx, _, _, _) tr => isCurrentSnapshot tr stateIdx = true
   step := fun (me, stateIdx, msgIdx, pqIdx, spqrMsgIdx) =>
     ⟨_, messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx⟩
-def messageDecryptSkipped.reachability: ReachabilityConfig where
+def messageDecryptSkipped.reachability : ReachabilityConfig where
   Input := Participant × Nat × Nat × Nat × Nat × UInt32
   PreCond := fun (_, stateIdx, _, _, _, _) tr => isCurrentSnapshot tr stateIdx = true
   step := fun (me, stateIdx, msgIdx, skippedKeyEventIdx, pqIdx, spqrMsgIdx) =>
     ⟨_, messageDecryptSkipped me stateIdx msgIdx skippedKeyEventIdx pqIdx spqrMsgIdx⟩
-def exposeKey.reachability: ReachabilityConfig :=
+def exposeKey.reachability : ReachabilityConfig :=
   .make (fun (me, stateIdx, k) => exposeKey me stateIdx k)
-def exposeSpqr.reachability: ReachabilityConfig :=
+def exposeSpqr.reachability : ReachabilityConfig :=
   .make (fun (me, stateIdx) => exposeSpqr me stateIdx)
-def exposeSkipped.reachability: ReachabilityConfig :=
+def exposeSkipped.reachability : ReachabilityConfig :=
   .make (fun skippedKeyEventIdx => exposeSkipped skippedKeyEventIdx)
 end
 

@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.LiftCeiling
 
-open Arm64 Arm64.Process Arm64.Obj Carbon Carbon.ObjLink Carbon.Pure
+open Arm64 Arm64.Process Arm64.Obj AtomSep AtomSep.ObjLink AtomSep.Pure
 open VDec.IR VDec.Lift
 
 private abbrev leBytes32 (w : BitVec 32) : List (BitVec 8) :=

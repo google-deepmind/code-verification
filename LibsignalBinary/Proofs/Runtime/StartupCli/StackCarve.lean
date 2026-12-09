@@ -35,17 +35,17 @@ open Arm64 ProofLib
 open Arm64.Process (ElfImage ProcessInputs AuxvValid ProcessOutcome alignUp16
   buildInitialStack initFsState
   argBytes argLimit ARG_MAX STK_LIM STACK_BASE_MIN TASK_SIZE)
-open Carbon (Dfrac SepProp VaGranularity Entails fullStateWorldAt stateBaseWorldAt
+open AtomSep (Dfrac SepProp VaGranularity Entails fullStateWorldAt stateBaseWorldAt
   fullStateWorldAt_eq stateBaseWorldAt_eq memPool addrRangeDom memPool_range_rw
   StackBelow emp ptsTo ptsToU64 ptsTo_append ptsTo_persist ptsTo_uninit_of_full
   regsOwn tpidrOwn brkOwn physMem fdCredit vaSlotsAt vaSlotsAt_add
-  sigActionsOwn sigAltStackOwn sigMaskOwn sigPendingOwn oracleOwn oracleIdxOwn
+  sigActionsOwn sigAltStackOwn sigMaskOwn sigPendingOwn
   stdinStream fdOwn stdioOutFdEntry stdoutStream stderrStream fsEntries
   countFreeDynamicFds countFreeDynamicFds_initFsState countFreeVaSlotsAt
   pers_dup affine_elim pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro
   sepConj_mono sepConj_mono_left sepConj_mono_right sepConj_elim_left sepConj_elim_right
   bupd_bind bupd_frame_l bupd_frame_r bupd_mono bupd_sepConj)
-open Carbon.Process (initMachineRegs platformCStringBytes execveStackBaseNat execveStackBase
+open AtomSep.Process (initMachineRegs platformCStringBytes execveStackBaseNat execveStackBase
   execveArgvPtr execveAuxvPtr memPool_split_at_bound memPool_carve_above memPool_range_split
   loadState_state_props loadState_vaSlots_and_sigAltStack_at loadState_sigActions
   loadState_sigMask_and_sigPending)
@@ -383,7 +383,6 @@ theorem world_init_transparent_at (g : VaGranularity)
         physMem inputs.init.physMemAvail ∗ fdCredit (FsState.maxOpenFds - 3) ∗
         (vaSlotsAt g g.initSupply ∗ vaSlotsAt g (countFreeVaSlotsAt g s0.mem - g.initSupply)) ∗
         sigActionsOwn (fun _ => {}) ∗ sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗ sigPendingOwn 0#64 ∗
-        oracleOwn .full s0.oracle ∗ oracleIdxOwn s0.oracleIdx ∗
         stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full (initFsState inputs).entries ∗
         (memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ∗
           memPool s0.mem (fun a => decide (STACK_BASE_MIN ≤ a.toNat)))) ⊢

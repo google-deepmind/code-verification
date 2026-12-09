@@ -37,7 +37,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 abbrev outputCaptureUsedAtom : ObjDataAtom := rNvNtNtCsiKaSbYLw9fL_3std2io5stdio19OUTPUT_CAPTURE_USED_0Atom
@@ -46,15 +46,7 @@ abbrev printToBufferIfCaptureUsedSym : String := "_RNvNtNtCsiKaSbYLw9fL_3std2io5
 abbrev stdoutWriteFmtAtom : CodeAtom := rNvXsf_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StdoutNtB7_5Write9write_fmtAtom
 abbrev stdoutWriteFmtSym : String := "_RNvXsf_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StdoutNtB7_5Write9write_fmt"
 
-theorem coreFmtWriteTargetSpec_frameX16 (adapterPtr vtablePtr templatePtr argsPtr : BitVec 64)
-    (innerNeed : Nat) (P Q : SepProp) (expectedRet : BitVec 32 := 0#32) :
-    (coreFmtWriteTargetSpec adapterPtr vtablePtr templatePtr argsPtr innerNeed P Q expectedRet).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem coreFmtWriteTargetSpec_frameX30 (adapterPtr vtablePtr templatePtr argsPtr : BitVec 64)
-    (innerNeed : Nat) (P Q : SepProp) (expectedRet : BitVec 32 := 0#32) :
-    (coreFmtWriteTargetSpec adapterPtr vtablePtr templatePtr argsPtr innerNeed P Q expectedRet).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames coreFmtWriteTargetSpec
 
 attribute [local simp]
   aarch64Cas4AcqSpec_frameX16 aarch64Cas4AcqSpec_frameX30
@@ -62,13 +54,13 @@ attribute [local simp]
   coreFmtWriteTargetSpec_frameX16 coreFmtWriteTargetSpec_frameX30
 
 private theorem readSlice16_word0 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
-  rw [show Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
+  rw [show AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
     List.take_of_length_le (by simp [leBytes64]), word64OfBytesLE_append_leBytes64_zero]
 
 private theorem readSlice16_word8 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
-  rw [show Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
+  rw [show AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
     List.take_of_length_le (by simp [leBytes64]), word64OfBytesLE_append_leBytes64_eight]
   exact (List.append_nil (leBytes64 b)) ▸ word64OfBytesLE_append_leBytes64_zero b []
 
@@ -99,11 +91,7 @@ def printToBufferIfCaptureUsedSpec (pl : LinkPlacement) (dqCap : Dfrac) : AbiSpe
   pre := fun _ => ptsToU8 (pl.atomAddr outputCaptureUsedAtom.id) dqCap 0#8
   post := fun _ rb' => ⌜rb'.x0 = 0#64⌝ ∗ ptsToU8 (pl.atomAddr outputCaptureUsedAtom.id) dqCap 0#8
 
-theorem printToBufferIfCaptureUsedSpec_frameX16 (pl : LinkPlacement) (dqCap : Dfrac) :
-    (printToBufferIfCaptureUsedSpec pl dqCap).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem printToBufferIfCaptureUsedSpec_frameX30 (pl : LinkPlacement) (dqCap : Dfrac) :
-    (printToBufferIfCaptureUsedSpec pl dqCap).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames printToBufferIfCaptureUsedSpec
 
 /-- Atom-level proof of `print_to_buffer_if_capture_used` (`OUTPUT_CAPTURE_USED = 0#8`). -/
 theorem print_to_buffer_if_capture_used_atom_ok {onExit : ProcessOutcome → Prop}
@@ -206,21 +194,7 @@ def stdoutWriteFmtSpec (pl : LinkPlacement)
     ⌜rb'.x0 = 0#64⌝ ∗
     stdoutWriteFmtPost pl selfRefPtr stdoutStructPtr tp tid dqRef dqStd dqTp dqTid dqLse lseFlag fmtPost
 
-theorem stdoutWriteFmtSpec_frameX16 (pl : LinkPlacement)
-    (selfRefPtr stdoutStructPtr templatePtr argsPtr tp tid : BitVec 64)
-    (dqRef dqStd dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (fmtNeed : Nat) (fmtPre fmtPost : SepProp) :
-    (stdoutWriteFmtSpec pl selfRefPtr stdoutStructPtr templatePtr argsPtr tp tid
-      dqRef dqStd dqTp dqTid dqLse lseFlag fmtNeed fmtPre fmtPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdoutWriteFmtSpec_frameX30 (pl : LinkPlacement)
-    (selfRefPtr stdoutStructPtr templatePtr argsPtr tp tid : BitVec 64)
-    (dqRef dqStd dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (fmtNeed : Nat) (fmtPre fmtPost : SepProp) :
-    (stdoutWriteFmtSpec pl selfRefPtr stdoutStructPtr templatePtr argsPtr tp tid
-      dqRef dqStd dqTp dqTid dqLse lseFlag fmtNeed fmtPre fmtPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdoutWriteFmtSpec
 
 set_option maxHeartbeats 400000 in
 /-- Continuation of `<&Stdout as Write>::write_fmt` at `+0x100` after `bl core::fmt::write`. -/
@@ -458,23 +432,7 @@ def stdoutWriteFmtU64Spec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement
     StdoutPayloadReady pl m [] ∗
     stdoutStream (outBytes ++ ((bufBytes ++ formatDecimalNat v.toNat) ++ [0x0a#8]))
 
-theorem stdoutWriteFmtU64Spec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (selfRefPtr stdoutStructPtr templatePtr : BitVec 64) (tdq : Dfrac)
-    (argsPtr valPtr fmtFn : BitVec 64) (argsDq valDq : Dfrac) (v : BitVec 64)
-    (tp tid : BitVec 64) (dqRef dqStd dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (bufBytes outBytes : List (BitVec 8)) :
-    (stdoutWriteFmtU64Spec pl m selfRefPtr stdoutStructPtr templatePtr tdq argsPtr valPtr fmtFn
-      argsDq valDq v tp tid dqRef dqStd dqTp dqTid dqLse lseFlag bufBytes outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdoutWriteFmtU64Spec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (selfRefPtr stdoutStructPtr templatePtr : BitVec 64) (tdq : Dfrac)
-    (argsPtr valPtr fmtFn : BitVec 64) (argsDq valDq : Dfrac) (v : BitVec 64)
-    (tp tid : BitVec 64) (dqRef dqStd dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (bufBytes outBytes : List (BitVec 8)) :
-    (stdoutWriteFmtU64Spec pl m selfRefPtr stdoutStructPtr templatePtr tdq argsPtr valPtr fmtFn
-      argsDq valDq v tp tid dqRef dqStd dqTp dqTid dqLse lseFlag bufBytes outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdoutWriteFmtU64Spec
 
 /-- Unpack `StdoutPayloadReady pl m bufBytes` exposing `stdoutRefCellWriter`. -/
 theorem stdoutPayloadReady_to_refCell {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)

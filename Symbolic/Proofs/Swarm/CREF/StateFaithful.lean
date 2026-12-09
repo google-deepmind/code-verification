@@ -30,15 +30,13 @@ open DY DY.Libsignal DY.Libsignal.Composed DY.Libsignal.Composed.Refinement
 
 /-- `ms ++ δ` is state-faithful if `ms` is state-faithful, `δ` is state-faithful from the
 post-`ms` trace, and no move in `δ` loads a snapshot already consumed by `ms`. -/
-theorem stateFaithful_append {r : ProtocolSetup} {ms δ : List Move}
-    (h : StateFaithful r ms)
+theorem stateFaithful_append {r : ProtocolSetup} {ms δ : List Move} (h : StateFaithful r ms)
     (hδ : ∀ (i j : Nat) (mi mj : Move) (p : Participant) (k : Nat) (b : Bool), i < j →
       δ[i]? = some mi → δ[j]? = some mj →
       mi.stateLoad? = some (p, k, true) →
       (mi.act.run (runTraceMoves r (ms ++ δ.take i))).1.isSome = true →
       mj.stateLoad? = some (p, k, b) → False)
-    (hnew : ∀ (i j : Nat) (mi mj : Move) (p : Participant) (k : Nat) (b : Bool),
-      ms[i]? = some mi → δ[j]? = some mj →
+    (hnew : ∀ (i j : Nat) (mi mj : Move) (p : Participant) (k : Nat) (b : Bool), ms[i]? = some mi → δ[j]? = some mj →
       mi.stateLoad? = some (p, k, true) →
       (mi.act.run (runTraceMoves r (ms.take i))).1.isSome = true →
       mj.stateLoad? = some (p, k, b) → False) :
@@ -50,8 +48,7 @@ theorem stateFaithful_append {r : ProtocolSetup} {ms δ : List Move}
     rw [List.getElem?_append_left hjm] at hj
     rw [List.take_append_of_le_length (Nat.le_of_lt him)] at hs
     exact h i j mi mj p k b hij hi hj hl hs hl'
-  · have hj' : (ms ++ δ)[j]? = δ[j - ms.length]? :=
-      List.getElem?_append_right (Nat.le_of_not_lt hjm)
+  · have hj' : (ms ++ δ)[j]? = δ[j - ms.length]? := List.getElem?_append_right (Nat.le_of_not_lt hjm)
     rw [hj'] at hj
     by_cases him : i < ms.length
     · rw [List.getElem?_append_left him] at hi
@@ -66,8 +63,7 @@ theorem stateFaithful_append {r : ProtocolSetup} {ms δ : List Move}
 
 /-- Appending a move that does not reload any snapshot already consumed by a successful
 state-storing move preserves `StateFaithful`. -/
-theorem stateFaithful_snoc {r : ProtocolSetup} {ms : List Move} {m : Move}
-    (h : StateFaithful r ms)
+theorem stateFaithful_snoc {r : ProtocolSetup} {ms : List Move} {m : Move} (h : StateFaithful r ms)
     (hm : ∀ (i : Nat) (mi : Move) (p : Participant) (k : Nat) (b : Bool),
       ms[i]? = some mi → mi.stateLoad? = some (p, k, true) →
       (mi.act.run (runTraceMoves r (ms.take i))).1.isSome = true →

@@ -281,32 +281,46 @@ theorem authHybridExtends_pqxdhAuthHybridKoskImpl1Key {S : Setup} (stage : AuthH
                       · exact ⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
                           List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
                           List.sublist_cons_self _ _⟩
-                      · cases schedRes with
-                      | none =>
-                        exact authHybridExtends_pure_noneResp P _ hy
-                      | some out =>
-                        rcases out with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩
-                        dsimp only at hy
-                        cases hFS : findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
+                      · rcases schedRes with ⟨res?, roCache', rootRoCache'⟩; dsimp only at hy
+                        rw [StateT.run_bind, StateT.run_set, pure_bind] at hy
+                        let hstC : AuthHybridState S :=
+                          { base := { hst.base with roCache := roCache', rootRoCache := rootRoCache' },
+                            initKemRecs := hst.initKemRecs,
+                            recvKemRecs :=
+                              { k := k.val, j := j.val, pqspkPk := bEntry.pqspkPk,
+                                pqspkSk := bEntry.pqspkSk, kemCt := msg.hdr.kemCt, kemSs := ss } ::
+                                hst.recvKemRecs,
+                            idealSessions := hst.idealSessions }
+                        refine AuthHybridExtends.trans (hst2 := hstC)
+                          ⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+                           List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+                           List.Sublist.refl _⟩ ?_
+                        cases res? with
                         | none =>
-                          rw [hFS] at hy; dsimp only at hy
-                          rw [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-                            mem_support_pure_iff] at hy
-                          rcases hy with ⟨_, rfl⟩
-                          refine ⟨List.Sublist.refl _, List.Sublist.refl _, ?_,
-                            List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
-                              List.Sublist.refl _⟩
-                          dsimp only; rw [map_opk_opkPk_consume]
-                        | some se =>
-                          rcases se with ⟨_, senderEntry⟩; rw [hFS] at hy; dsimp only at hy
-                          split_ifs at hy <;>
-                            (rw [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-                              mem_support_pure_iff] at hy;
-                             rcases hy with ⟨_, rfl⟩;
-                             refine ⟨List.Sublist.refl _, List.Sublist.refl _, ?_,
-                               List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
-                                 List.Sublist.refl _⟩;
-                             dsimp only; rw [map_opk_opkPk_consume])
+                          dsimp only at hy; exact authHybridExtends_pure_noneResp P hstC hy
+                        | some out =>
+                          rcases out with ⟨drKey, rk1, ck1_1, pt⟩
+                          dsimp only at hy
+                          cases hFS : findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
+                          | none =>
+                            rw [hFS] at hy; dsimp only at hy
+                            rw [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
+                              mem_support_pure_iff] at hy
+                            rcases hy with ⟨_, rfl⟩
+                            refine ⟨List.Sublist.refl _, List.Sublist.refl _, ?_,
+                              List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+                                List.Sublist.refl _⟩
+                            dsimp only; rw [map_opk_opkPk_consume]
+                          | some se =>
+                            rcases se with ⟨_, senderEntry⟩; rw [hFS] at hy; dsimp only at hy
+                            split_ifs at hy <;>
+                              (rw [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
+                                mem_support_pure_iff] at hy;
+                               rcases hy with ⟨_, rfl⟩;
+                               refine ⟨List.Sublist.refl _, List.Sublist.refl _, ?_,
+                                 List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+                                   List.Sublist.refl _⟩;
+                               dsimp only; rw [map_opk_opkPk_consume])
   | recvNoOPK k j l msg =>
     dsimp only at hy
     refine authHybridExtends_if_noneResp P _ _ hst (fun hy => ?_) hy
@@ -335,30 +349,44 @@ theorem authHybridExtends_pqxdhAuthHybridKoskImpl1Key {S : Setup} (stage : AuthH
                   · exact ⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
                       List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
                       List.sublist_cons_self _ _⟩
-                  · cases schedRes with
-                  | none =>
-                    exact authHybridExtends_pure_noneResp P _ hy
-                  | some out =>
-                    rcases out with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩
-                    dsimp only at hy
-                    cases hFS : findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
+                  · rcases schedRes with ⟨res?, roCache', rootRoCache'⟩; dsimp only at hy
+                    rw [StateT.run_bind, StateT.run_set, pure_bind] at hy
+                    let hstC : AuthHybridState S :=
+                      { base := { hst.base with roCache := roCache', rootRoCache := rootRoCache' },
+                        initKemRecs := hst.initKemRecs,
+                        recvKemRecs :=
+                          { k := k.val, j := j.val, pqspkPk := bEntry.pqspkPk,
+                            pqspkSk := bEntry.pqspkSk, kemCt := msg.hdr.kemCt, kemSs := ss } ::
+                            hst.recvKemRecs,
+                        idealSessions := hst.idealSessions }
+                    refine AuthHybridExtends.trans (hst2 := hstC)
+                      ⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+                       List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+                       List.Sublist.refl _⟩ ?_
+                    cases res? with
                     | none =>
-                      rw [hFS] at hy; dsimp only at hy
-                      rw [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-                        mem_support_pure_iff] at hy
-                      rcases hy with ⟨_, rfl⟩
-                      exact ⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
-                        List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
-                          List.Sublist.refl _⟩
-                    | some se =>
-                      rcases se with ⟨_, senderEntry⟩; rw [hFS] at hy; dsimp only at hy
-                      split_ifs at hy <;>
-                        (rw [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-                          mem_support_pure_iff] at hy;
-                         rcases hy with ⟨_, rfl⟩;
-                         exact ⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
-                           List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
-                             List.Sublist.refl _⟩)
+                      dsimp only at hy; exact authHybridExtends_pure_noneResp P hstC hy
+                    | some out =>
+                      rcases out with ⟨drKey, rk1, ck1_1, pt⟩
+                      dsimp only at hy
+                      cases hFS : findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
+                      | none =>
+                        rw [hFS] at hy; dsimp only at hy
+                        rw [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
+                          mem_support_pure_iff] at hy
+                        rcases hy with ⟨_, rfl⟩
+                        exact ⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+                          List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+                            List.Sublist.refl _⟩
+                      | some se =>
+                        rcases se with ⟨_, senderEntry⟩; rw [hFS] at hy; dsimp only at hy
+                        split_ifs at hy <;>
+                          (rw [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
+                            mem_support_pure_iff] at hy;
+                           rcases hy with ⟨_, rfl⟩;
+                           exact ⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+                             List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+                               List.Sublist.refl _⟩)
   | initPrin u =>
     refine authHybridExtends_of_liftAuthBase P _ hst (fun p hp => ?_) hy
     unfold pqxdhAuthImpl1KeyG at hp

@@ -38,7 +38,7 @@ set_option autoImplicit false
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries VerifiedLibraries.Mallocng VerifiedLibraries.RustStd
 open CaseStudies.Hashbrown.Pure
 
@@ -211,15 +211,7 @@ def bytesEqSpec (ptrA : BitVec 64) (dqA : Dfrac) (bsA : List (BitVec 8))
     ptsTo ptrA dqA bsA ∗
     ptsTo ptrB dqB bsB
 
-theorem bytesEqSpec_frameX16 (ptrA : BitVec 64) (dqA : Dfrac) (bsA : List (BitVec 8))
-    (ptrB : BitVec 64) (dqB : Dfrac) (bsB : List (BitVec 8)) :
-    (bytesEqSpec ptrA dqA bsA ptrB dqB bsB).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem bytesEqSpec_frameX30 (ptrA : BitVec 64) (dqA : Dfrac) (bsA : List (BitVec 8))
-    (ptrB : BitVec 64) (dqB : Dfrac) (bsB : List (BitVec 8)) :
-    (bytesEqSpec ptrA dqA bsA ptrB dqB bsB).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bytesEqSpec
 
 private theorem ptsTo_cons_eq (ptr : BitVec 64) (dq : Dfrac) (b : BitVec 8) (rest : List (BitVec 8))
     (hbnd : ptr.toNat + (b :: rest).length ≤ 2 ^ 64) :
@@ -481,15 +473,7 @@ def stripPrefixSpec (bsPtr : BitVec 64) (dqBs : Dfrac) (bs : List (BitVec 8))
     ptsTo bsPtr dqBs bs ∗
     ptsTo pfxPtr dqPfx pfx
 
-theorem stripPrefixSpec_frameX16 (bsPtr : BitVec 64) (dqBs : Dfrac) (bs : List (BitVec 8))
-    (pfxPtr : BitVec 64) (dqPfx : Dfrac) (pfx : List (BitVec 8)) :
-    (stripPrefixSpec bsPtr dqBs bs pfxPtr dqPfx pfx).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stripPrefixSpec_frameX30 (bsPtr : BitVec 64) (dqBs : Dfrac) (bs : List (BitVec 8))
-    (pfxPtr : BitVec 64) (dqPfx : Dfrac) (pfx : List (BitVec 8)) :
-    (stripPrefixSpec bsPtr dqBs bs pfxPtr dqPfx pfx).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stripPrefixSpec
 
 attribute [local simp] bytesEqSpec_frameX16 bytesEqSpec_frameX30
   stripPrefixSpec_frameX16 stripPrefixSpec_frameX30
@@ -663,15 +647,7 @@ def splitOnceSpaceSpec (outPtr bsPtr : BitVec 64) (dqBs : Dfrac)
     ptsTo bsPtr dqBs bs ∗
     SplitOnceSlotOwn outPtr bsPtr (Pure.splitFirstByte 0x20#8 bs)
 
-theorem splitOnceSpaceSpec_frameX16 (outPtr bsPtr : BitVec 64) (dqBs : Dfrac)
-    (bs : List (BitVec 8)) :
-    (splitOnceSpaceSpec outPtr bsPtr dqBs bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem splitOnceSpaceSpec_frameX30 (outPtr bsPtr : BitVec 64) (dqBs : Dfrac)
-    (bs : List (BitVec 8)) :
-    (splitOnceSpaceSpec outPtr bsPtr dqBs bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames splitOnceSpaceSpec
 
 theorem splitFirstByte_of_prefix_not_mem (sep : BitVec 8) :
     ∀ (pre suf : List (BitVec 8)),
@@ -1171,13 +1147,7 @@ def parseDecimalU64Spec (bsPtr : BitVec 64) (dqBs : Dfrac) (bs : List (BitVec 8)
       | none => rb'.x0 = 0#64⌝ ∗
     ptsTo bsPtr dqBs bs
 
-theorem parseDecimalU64Spec_frameX16 (bsPtr : BitVec 64) (dqBs : Dfrac) (bs : List (BitVec 8)) :
-    (parseDecimalU64Spec bsPtr dqBs bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem parseDecimalU64Spec_frameX30 (bsPtr : BitVec 64) (dqBs : Dfrac) (bs : List (BitVec 8)) :
-    (parseDecimalU64Spec bsPtr dqBs bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames parseDecimalU64Spec
 
 private theorem parse_decimal_u64_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -1534,15 +1504,7 @@ def parseCommandSpec (outPtr linePtr : BitVec 64) (dqLine : Dfrac)
     ptsTo linePtr dqLine line ∗
     CliCmdSlotOwn outPtr (Pure.parseCliCommand line)
 
-theorem parseCommandSpec_frameX16 (outPtr linePtr : BitVec 64) (dqLine : Dfrac)
-    (line : List (BitVec 8)) :
-    (parseCommandSpec outPtr linePtr dqLine line).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem parseCommandSpec_frameX30 (outPtr linePtr : BitVec 64) (dqLine : Dfrac)
-    (line : List (BitVec 8)) :
-    (parseCommandSpec outPtr linePtr dqLine line).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames parseCommandSpec
 
 attribute [local simp]
   splitOnceSpaceSpec_frameX16 splitOnceSpaceSpec_frameX30
@@ -1934,15 +1896,7 @@ private def bytesEqRoSpec (ptrA : BitVec 64) (dqA : Dfrac) (bsA : List (BitVec 8
     ⌜rb'.x0 = (if bsA == atom.bytes then 1#64 else 0#64)⌝ ∗
     ptsTo ptrA dqA bsA
 
-private theorem bytesEqRoSpec_frameX16 (ptrA : BitVec 64) (dqA : Dfrac) (bsA : List (BitVec 8))
-    (pl : LinkPlacement) (atom : ObjDataAtom) :
-    (bytesEqRoSpec ptrA dqA bsA pl atom).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem bytesEqRoSpec_frameX30 (ptrA : BitVec 64) (dqA : Dfrac) (bsA : List (BitVec 8))
-    (pl : LinkPlacement) (atom : ObjDataAtom) :
-    (bytesEqRoSpec ptrA dqA bsA pl atom).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames bytesEqRoSpec
 
 private theorem bytes_eq_ro_atom_ok {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx]
@@ -1997,15 +1951,7 @@ private def stripPrefixRoSpec (bsPtr : BitVec 64) (dqBs : Dfrac) (bs : List (Bit
       | none => rb'.x0 = 0#64⌝ ∗
     ptsTo bsPtr dqBs bs
 
-private theorem stripPrefixRoSpec_frameX16 (bsPtr : BitVec 64) (dqBs : Dfrac) (bs : List (BitVec 8))
-    (pl : LinkPlacement) (atom : ObjDataAtom) :
-    (stripPrefixRoSpec bsPtr dqBs bs pl atom).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem stripPrefixRoSpec_frameX30 (bsPtr : BitVec 64) (dqBs : Dfrac) (bs : List (BitVec 8))
-    (pl : LinkPlacement) (atom : ObjDataAtom) :
-    (stripPrefixRoSpec bsPtr dqBs bs pl atom).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames stripPrefixRoSpec
 
 attribute [local simp]
   bytesEqRoSpec_frameX16 bytesEqRoSpec_frameX30
@@ -3098,7 +3044,6 @@ theorem parse_command_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       (parseCommandSpec outPtr linePtr dqLine line) := by
   rw [hpl.sym_parse_command]
   exact parse_command_atom_ok outPtr linePtr dqLine line hpl hctx
-
 
 /-! ## 7. `Stdout` Literal Fast Path, `print_bool`, & `print_u64` -/
 

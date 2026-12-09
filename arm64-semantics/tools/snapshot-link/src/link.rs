@@ -184,6 +184,20 @@ pub fn obj_file(tag: usize, i: usize) -> String {
     }
 }
 
+/// Section name used when staging `.note.gnu.property` for `ld.lld`: `ld.lld` consumes input
+/// sections literally named `.note.gnu.property` into its synthetic `GnuPropertySection` and
+/// discards the input section before linker-script matching, so `snapshot-link` renames it during
+/// `llvm-objcopy` staging to pin its bytes verbatim inside `.img.rodata`.
+pub(crate) const SNAP_GNU_PROPERTY_SEC: &str = ".rodata.__snap_note_gnu_property";
+
+pub(crate) fn pinned_sec_name(sec_name: &str) -> &str {
+    if sec_name == ".note.gnu.property" {
+        SNAP_GNU_PROPERTY_SEC
+    } else {
+        sec_name
+    }
+}
+
 /// The image sections of `objs` of kinds `want`, in image-offset order, as `(file, section,
 /// offset, size)`; `file(i)` names the input file of object `i`.
 pub fn pinned_sections(
@@ -202,15 +216,20 @@ pub fn pinned_sections(
             if !want.contains(&k) || s.size == 0 {
                 continue;
             }
+            let out_sec = pinned_sec_name(&s.name);
             ensure!(
-                o.sections.iter().filter(|t| t.name == s.name).count() == 1,
-                "object {} has several sections named {}; cannot pin them by name",
+                o.sections
+                    .iter()
+                    .filter(|t| pinned_sec_name(&t.name) == out_sec)
+                    .count()
+                    == 1,
+                "object {} has several sections mapped to {}; cannot pin them by name",
                 o.name,
-                s.name
+                out_sec
             );
             out.push(Pinned {
                 file: file(i),
-                sec: s.name.clone(),
+                sec: out_sec.to_string(),
                 off,
                 size: s.size,
             });
@@ -2488,6 +2507,11 @@ fn link_images_with_driver(
                     ExternData::sym_in(tag, k)
                 ));
             }
+            if o.sections.iter().any(|s| s.name == ".note.gnu.property") {
+                c.arg(format!(
+                    "--rename-section=.note.gnu.property={SNAP_GNU_PROPERTY_SEC}"
+                ));
+            }
             run_cmd(c.arg(&raw).arg(&p))?;
             paths.push(p);
         }
@@ -3209,6 +3233,11 @@ pub fn link_std_images(
                         "--redefine-sym={}={}",
                         d.raw,
                         ExternData::sym_in(tag, k)
+                    ));
+                }
+                if o.sections.iter().any(|s| s.name == ".note.gnu.property") {
+                    c.arg(format!(
+                        "--rename-section=.note.gnu.property={SNAP_GNU_PROPERTY_SEC}"
                     ));
                 }
                 run_cmd(c.arg(&raw).arg(&p))?;

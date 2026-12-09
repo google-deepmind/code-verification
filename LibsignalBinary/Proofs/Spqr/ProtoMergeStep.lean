@@ -38,12 +38,12 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoMergeStep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU64 ptsToUninit regsOwn StackBelow Reaches ReachesAt
   sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_intro sepExists_elim
   sepExists_sepConj_left sepExists_sepConj_right pure_sepConj_elim_left pure_sepConj_intro_left
   ptsTo_append ptsTo_uninit_of_full bupd_frame_l bupd_frame_r length_leBytes64)
-open Carbon.ObjLink (AtomId LinkPlacement)
+open AtomSep.ObjLink (AtomId LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost
   reallocPhysCost reallocSlotsCost)
@@ -339,58 +339,6 @@ theorem dealloc_no_refund_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     ptsToUninit kindPtr 48 ∗ ProstDecodeErrOwn block rb'.x0 maxStack ∗
     heap (pa - prostErrStepPhys) (sa - prostErrStepSlots)
 
-theorem err_from_uninit_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
-    (deps : SpqrProtoCodecDeps onExit pl ctx m)
-    (kindPtr : BitVec 64) (initBytes : List (BitVec 8)) (maxStack pa sa : Nat) :
-    AbiCallOk onExit (pl.symAddr extProstDecodeErrorFromSym) ctx
-      (prostErrFromUninitSpec m.Heap m.Block kindPtr initBytes maxStack pa sa deps.allocStack) := by
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [prostErrFromUninitSpec]
-  refine Reaches.mono_pre (by sep_perm : _ ⊢
-    ⌜rb.x0 = kindPtr ∧ kindPtr.toNat + 48 ≤ 2 ^ 64 ∧ initBytes.length ≤ 48 ∧ 8 ≤ initBytes.length ∧
-      (∃ k : Nat, k < 11 ∧ initBytes.take 8 = leBytes64 (0x8000000000000000#64 + BitVec.ofNat 64 k)) ∧
-      prostErrStepPhys ≤ pa ∧ prostErrStepSlots ≤ sa⌝ ∗
-    (ptsToUninit (kindPtr + BitVec.ofNat 64 initBytes.length) (48 - initBytes.length) ∗
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (32 + deps.allocStack) ∗
-        ptsTo kindPtr .full initBytes ∗ m.Heap pa sa)))
-    (Reaches.pure_left fun ⟨hx0, hbnd, hle48, hge8, ⟨k, hk11, htake8⟩, hp, hs⟩ => ?_)
-  refine Reaches.materialize_uninit _ _ fun pad hpad => ?_
-  have hfull_len : (initBytes ++ pad).length = 48 := by rw [List.length_append, hpad]; omega
-  have hpts_join := (ptsTo_append (addr := kindPtr) (dq := .full) (bs1 := initBytes) (bs2 := pad) (by omega)).symm
-  have hnonown : ProstKindNonOwning (initBytes ++ pad) :=
-    ⟨k, hk11, by rw [List.take_append_of_le_length hge8, htake8]⟩
-  have ⟨hm72p, hm72s⟩ := malloc_72_le_step
-  have hcall := deps.err_from_ok kindPtr .full (initBytes ++ pad) pa sa rb (32 + deps.allocStack) hsp (Nat.le_refl _)
-  dsimp only [prostDecodeErrorFromSpec] at hcall
-  refine Reaches.mono_pre ?_ (ReachesAt.to_reaches hcall (Reaches.exists_left fun rb' => ?_))
-  · refine Entails.trans (by sep_perm : _ ⊢
-      ctx ∗ regsOwn rb ∗ StackBelow rb.sp (32 + deps.allocStack) ∗
-      ((ptsTo kindPtr .full initBytes ∗ ptsTo (kindPtr + BitVec.ofNat 64 initBytes.length) .full pad) ∗ m.Heap pa sa)) ?_
-    rw [hpts_join]
-    exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-      (pure_sepConj_intro_left ⟨hx0, hbnd, hfull_len, by omega, by omega⟩ Entails.rfl)))
-  · refine Reaches.mono_pre (by sep_perm : _ ⊢
-      ⌜CalleeSavedPreserved rb rb'⌝ ∗
-      (ptsTo kindPtr .full (initBytes ++ pad) ∗
-        (regsOwn rb' ∗ StackBelow rb.sp (32 + deps.allocStack) ∗
-          ProstDecodeErrorInnerOwn m.Block rb'.x0 (initBytes ++ pad) 0 [] ∗
-          m.Heap (pa - mallocPhysCost 72) (sa - mallocSlotsCost 72))))
-      (Reaches.pure_left fun hcs => ?_)
-    refine Reaches.bupd_left
-      (Q := ptsToUninit kindPtr 48 ∗ (regsOwn rb' ∗ StackBelow rb.sp (32 + deps.allocStack) ∗
-        ProstDecodeErrOwn m.Block rb'.x0 maxStack ∗
-        m.Heap (pa - prostErrStepPhys) (sa - prostErrStepSlots))) ?_ ?_
-    · have herr := prostDecodeErrOwn_of_from m.Block rb'.x0 (initBytes ++ pad) maxStack hnonown
-      have hheap := m.Heap_mono (by omega : pa - prostErrStepPhys ≤ pa - mallocPhysCost 72)
-        (by omega : sa - prostErrStepSlots ≤ sa - mallocSlotsCost 72)
-      have huninit : ptsTo kindPtr .full (initBytes ++ pad) ⊢ |==> ptsToUninit kindPtr 48 := by
-        simpa [hfull_len] using ptsTo_uninit_of_full kindPtr (initBytes ++ pad)
-      exact Entails.trans (sepConj_mono huninit (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono herr hheap))))
-        (bupd_frame_r _ _)
-    · refine Reaches.mono_pre ?_ (Reaches.refl_post onExit rb.x30 _)
-      refine pure_sepConj_intro_left rfl (Entails.trans ?_ (sepExists_intro _ rb'))
-      refine pure_sepConj_intro_left hcs ?_; sep_perm
-
 @[expose] def prostErrPushWrapSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (selfPtr boxPtr : BitVec 64) (entry : ProstStackEntry) (k pa sa allocStack reallocStack : Nat) : AbiSpec where
   stackNeed := 176 + Nat.max allocStack reallocStack
@@ -401,43 +349,6 @@ theorem err_from_uninit_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   post := fun _ _ =>
     ∃ₛ pa' sa' : Nat, ⌜pa - prostErrStepPhys ≤ pa' ∧ sa - prostErrStepSlots ≤ sa'⌝ ∗
       ptsToU64 selfPtr .full boxPtr ∗ ProstDecodeErrOwn block boxPtr (k + 1) ∗ heap pa' sa'
-
-theorem err_push_wrap_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
-    (deps : SpqrProtoCodecDeps onExit pl ctx m)
-    (selfPtr boxPtr : BitVec 64) (entry : ProstStackEntry) (k pa sa : Nat) :
-    AbiCallOk onExit (pl.symAddr extProstDecodeErrorPushSym) ctx
-      (prostErrPushWrapSpec m.Heap m.Block selfPtr boxPtr entry k pa sa deps.allocStack deps.reallocStack) := by
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [prostErrPushWrapSpec, ProstDecodeErrOwn]
-  rw [sepExists_sepConj_left, sepExists_sepConj_right, sepExists_sepConj_right, sepExists_sepConj_right, sepExists_sepConj_right, sepExists_sepConj_right]
-  refine Reaches.exists_left fun kindBytes => ?_
-  rw [sepExists_sepConj_left, sepExists_sepConj_right, sepExists_sepConj_right, sepExists_sepConj_right, sepExists_sepConj_right, sepExists_sepConj_right]
-  refine Reaches.exists_left fun stackCap => ?_
-  rw [sepExists_sepConj_left, sepExists_sepConj_right, sepExists_sepConj_right, sepExists_sepConj_right, sepExists_sepConj_right, sepExists_sepConj_right]
-  refine Reaches.exists_left fun es => ?_
-  refine Reaches.mono_pre (by sep_perm : _ ⊢
-    ⌜rb.x0 = selfPtr ∧ rb.x1 = entry.msgPtr ∧ rb.x2 = entry.msgLen ∧
-      rb.x3 = entry.fieldPtr ∧ rb.x4 = entry.fieldLen ∧ k ≤ 5 ∧ prostErrStepPhys ≤ pa ∧ prostErrStepSlots ≤ sa⌝ ∗
-    (⌜boxPtr ≠ 0#64 ∧ ProstKindNonOwning kindBytes ∧ es.length ≤ k ∧ stackCap ≤ 4 * es.length⌝ ∗
-     (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (176 + Nat.max deps.allocStack deps.reallocStack) ∗
-      ptsToU64 selfPtr .full boxPtr ∗ ProstDecodeErrorInnerOwn m.Block boxPtr kindBytes stackCap es ∗ m.Heap pa sa)))
-    (Reaches.pure_left fun ⟨hx0, hx1, hx2, hx3, hx4, hk5, hp, hs⟩ =>
-      Reaches.pure_left fun ⟨hne, hkind, hes, hcap⟩ => ?_)
-  have ⟨hbud, hpa', hsa', hcap'⟩ := prostPushBudget_of_step (Nat.le_trans hes hk5) hcap hp hs
-  have hcall := deps.err_push_ok selfPtr .full boxPtr kindBytes stackCap es entry pa sa
-    rb (176 + Nat.max deps.allocStack deps.reallocStack) hsp (Nat.le_refl _)
-  dsimp only [prostDecodeErrorPushSpec] at hcall
-  refine Reaches.mono_pre ?_ (ReachesAt.to_reaches hcall (Reaches.exists_left fun rb' => ?_))
-  · exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-      (pure_sepConj_intro_left ⟨hx0, hx1, hx2, hx3, hx4, hbud⟩ Entails.rfl)))
-  · refine Reaches.mono_pre ?_ (Reaches.refl_post onExit rb.x30 _)
-    apply pure_sepConj_elim_left; intro hcs
-    refine pure_sepConj_intro_left rfl (Entails.trans ?_ (sepExists_intro _ rb'))
-    refine pure_sepConj_intro_left hcs (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-    refine Entails.trans ?_ (sepExists_intro _ (prostPushPhysAfter stackCap es.length pa))
-    refine Entails.trans ?_ (sepExists_intro _ (prostPushSlotsAfter stackCap es.length sa))
-    exact pure_sepConj_intro_left ⟨hpa', hsa'⟩ (sepConj_mono_right _ (sepConj_mono_left _
-      (prostDecodeErrOwn_of_push m.Block boxPtr kindBytes stackCap k es entry hne hkind hes hcap')))
 
 theorem prostSubCursorOwn_forget_slice (bufPtrPtr slicePtr basePtr : BitVec 64)
     (baseBs cur : List (BitVec 8)) :
@@ -481,35 +392,6 @@ theorem prostSubCursorOwn_finish_ok (bufPtrPtr slicePtr basePtr : BitVec 64)
   refine pure_sepConj_intro_left hdrop_eq ?_
   rw [← hdrop_eq]; exact Entails.rfl
 
-private theorem sub_cursor_lift_pre {P R : SepProp}
-    {bufPtrPtr slicePtr basePtr : BitVec 64} {dq : Dfrac} {baseBs cur : List (BitVec 8)} :
-    (P ∗ ProstSubCursorOwn bufPtrPtr slicePtr basePtr baseBs cur ∗
-      ptsTo basePtr dq baseBs ∗ R) ⊢
-      ((P ∗ ProstBufCursorOwn bufPtrPtr slicePtr
-          (basePtr + BitVec.ofNat 64 (baseBs.length - cur.length)) cur ∗
-        ptsTo (basePtr + BitVec.ofNat 64 (baseBs.length - cur.length)) dq cur ∗ R) ∗
-        (ptsTo basePtr dq (baseBs.take (baseBs.length - cur.length)) ∗
-          ⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧
-            cur = baseBs.drop (baseBs.length - cur.length)⌝)) := by
-  refine Entails.trans (by sep_perm : _ ⊢
-    (ProstSubCursorOwn bufPtrPtr slicePtr basePtr baseBs cur ∗ ptsTo basePtr dq baseBs) ∗ (P ∗ R)) ?_
-  refine Entails.trans (sepConj_mono_left _ (prostSubCursorOwn_split bufPtrPtr slicePtr basePtr
-    dq baseBs cur)) ?_
-  dsimp only
-  refine Entails.trans (by sep_perm : _ ⊢
-    ⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧
-      cur = baseBs.drop (baseBs.length - cur.length)⌝ ∗
-    ((P ∗ ProstBufCursorOwn bufPtrPtr slicePtr
-        (basePtr + BitVec.ofNat 64 (baseBs.length - cur.length)) cur ∗
-      ptsTo (basePtr + BitVec.ofNat 64 (baseBs.length - cur.length)) dq cur ∗ R) ∗
-     ptsTo basePtr dq (baseBs.take (baseBs.length - cur.length)))) ?_
-  apply pure_sepConj_elim_left; intro hsub
-  have hp_emp : emp ⊢ ⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧
-      cur = baseBs.drop (baseBs.length - cur.length)⌝ := by
-    rw [← sepConj_emp ⌜_⌝]; exact pure_sepConj_intro_left hsub Entails.rfl
-  exact sepConj_mono_right _ (Entails.trans (Entails.of_eq (sepConj_emp _).symm)
-    (sepConj_mono_right _ hp_emp))
-
 @[expose] def subDecodeVarintSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (bufPtrPtr slicePtr basePtr : BitVec 64) (dq : Dfrac) (baseBs cur : List (BitVec 8))
     (pa sa physNeed slotsNeed stackNeed : Nat) : AbiSpec where
@@ -526,49 +408,6 @@ private theorem sub_cursor_lift_pre {P R : SepProp}
       ∃ₛ pa' sa' : Nat, ⌜rb'.x0 = 1#64 ∧ pa - physNeed ≤ pa' ∧ sa - slotsNeed ≤ sa'⌝ ∗
         ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo basePtr dq baseBs ∗
         ProstDecodeErrOwn block rb'.x1 0 ∗ heap pa' sa'
-
-theorem sub_decode_varint_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} {m : MallocngIface onExit pl} (deps : SpqrProtoCodecDeps onExit pl ctx m)
-    (bufPtrPtr slicePtr basePtr : BitVec 64) (dq : Dfrac) (baseBs cur : List (BitVec 8))
-    (pa sa : Nat) (hcur_max : cur.length ≤ deps.maxWireLen) :
-    AbiCallOk onExit (pl.atomAddr decodeVarintAtom.id) ctx
-      (subDecodeVarintSpec m.Heap m.Block bufPtrPtr slicePtr basePtr dq baseBs cur
-        pa sa deps.varintPhys deps.varintSlots deps.varintStack) := by
-  let k := baseBs.length - cur.length
-  let frameProp := ptsTo basePtr dq (baseBs.take k) ∗
-    ⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧ cur = baseBs.drop k⌝
-  refine AbiCallOk.conseq
-    (spec := (prostDecodeVarintSpec m.Heap m.Block bufPtrPtr slicePtr (basePtr + BitVec.ofNat 64 k)
-      dq cur pa sa deps.varintPhys deps.varintSlots deps.varintStack).frame frameProp)
-    (Nat.le_refl _) (fun rb => ?_) (fun _ rb' => ?_)
-    (AbiCallOk.frame frameProp
-      (deps.decode_varint_ok bufPtrPtr slicePtr (basePtr + BitVec.ofNat 64 k) dq cur pa sa hcur_max))
-  · dsimp only [subDecodeVarintSpec, AbiSpec.frame, prostDecodeVarintSpec, frameProp, k]; exact sub_cursor_lift_pre
-  · dsimp only [subDecodeVarintSpec, AbiSpec.frame, prostDecodeVarintSpec, frameProp]
-    rcases hdv : decodeVarint cur with _ | ⟨val, cur'⟩
-    · dsimp only; rw [sepExists_sepConj_left]; apply sepExists_elim; intro pa'
-      rw [sepExists_sepConj_left]; apply sepExists_elim; intro sa'
-      refine Entails.trans (by sep_perm : _ ⊢
-        ⌜rb'.x0 = 1#64 ∧ pa - deps.varintPhys ≤ pa' ∧ sa - deps.varintSlots ≤ sa'⌝ ∗
-        (⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧ cur = baseBs.drop k⌝ ∗
-         (ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗
-          (ptsTo (basePtr + BitVec.ofNat 64 k) dq cur ∗ ptsTo basePtr dq (baseBs.take k)) ∗
-          ProstDecodeErrOwn m.Block rb'.x1 0 ∗ m.Heap pa' sa'))) ?_
-      apply pure_sepConj_elim_left; intro hp; apply pure_sepConj_elim_left; rintro ⟨hle, hbnd, hcur⟩
-      refine Entails.trans ?_ (sepExists_intro _ pa'); refine Entails.trans ?_ (sepExists_intro _ sa')
-      exact pure_sepConj_intro_left hp (sepConj_mono_right _ (sepConj_mono_right _
-        (sepConj_mono_left _ (prostSubCursorOwn_rejoin_ptsTo basePtr dq baseBs cur hle hbnd hcur))))
-    · dsimp only; have ⟨hlt2, hd2⟩ := decodeVarint_suffix hdv
-      refine Entails.trans (by sep_perm : _ ⊢
-        ⌜rb'.x0 = 0#64 ∧ rb'.x1 = val⌝ ∗
-        (⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧ cur = baseBs.drop k⌝ ∗
-         ((ProstBufCursorOwn bufPtrPtr slicePtr
-            ((basePtr + BitVec.ofNat 64 k) + BitVec.ofNat 64 (cur.length - cur'.length)) cur' ∗
-           ptsTo (basePtr + BitVec.ofNat 64 k) dq cur ∗ ptsTo basePtr dq (baseBs.take k)) ∗ m.Heap pa sa))) ?_
-      apply pure_sepConj_elim_left; intro hp; apply pure_sepConj_elim_left; rintro ⟨hle, hbnd, hcur⟩
-      refine pure_sepConj_intro_left hp (Entails.trans (sepConj_mono_left _
-        (prostSubCursorOwn_advance bufPtrPtr slicePtr basePtr dq baseBs cur cur' hle hbnd hcur (Nat.le_of_lt hlt2) hd2)) ?_)
-      sep_perm
 
 @[expose] def subSkipFieldSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (wt : WireType) (tag : BitVec 32) (depth : Nat)
@@ -588,50 +427,6 @@ theorem sub_decode_varint_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       ∃ₛ pa' sa' : Nat, ⌜pa - physNeed ≤ pa' ∧ sa - slotsNeed ≤ sa'⌝ ∗
         ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo basePtr dq baseBs ∗
         ProstDecodeErrOwn block rb'.x0 0 ∗ heap pa' sa'
-
-theorem sub_skip_field_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} {m : MallocngIface onExit pl} (deps : SpqrProtoCodecDeps onExit pl ctx m)
-    (wt : WireType) (tag : BitVec 32) (depth : Nat)
-    (bufPtrPtr slicePtr basePtr : BitVec 64) (dq : Dfrac) (baseBs cur : List (BitVec 8))
-    (pa sa : Nat) (hcur_max : cur.length ≤ deps.maxWireLen) :
-    AbiCallOk onExit (pl.atomAddr skipFieldAtom.id) ctx
-      (subSkipFieldSpec m.Heap m.Block wt tag depth bufPtrPtr slicePtr basePtr dq baseBs cur
-        pa sa deps.skipPhys deps.skipSlots deps.skipStack) := by
-  let k := baseBs.length - cur.length
-  let frameProp := ptsTo basePtr dq (baseBs.take k) ∗
-    ⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧ cur = baseBs.drop k⌝
-  refine AbiCallOk.conseq
-    (spec := (prostSkipFieldSpec m.Heap m.Block wt tag depth bufPtrPtr slicePtr
-      (basePtr + BitVec.ofNat 64 k) dq cur pa sa deps.skipPhys deps.skipSlots deps.skipStack).frame frameProp)
-    (Nat.le_refl _) (fun rb => ?_) (fun _ rb' => ?_)
-    (AbiCallOk.frame frameProp
-      (deps.skip_field_ok wt tag depth bufPtrPtr slicePtr (basePtr + BitVec.ofNat 64 k) dq cur pa sa hcur_max))
-  · dsimp only [subSkipFieldSpec, AbiSpec.frame, prostSkipFieldSpec, frameProp, k]; exact sub_cursor_lift_pre
-  · dsimp only [subSkipFieldSpec, AbiSpec.frame, prostSkipFieldSpec, frameProp]
-    rcases hsk : skipField wt tag cur depth with _ | cur'
-    · dsimp only; rw [sepExists_sepConj_left]; apply sepExists_elim; intro pa'
-      rw [sepExists_sepConj_left]; apply sepExists_elim; intro sa'
-      refine Entails.trans (by sep_perm : _ ⊢
-        ⌜pa - deps.skipPhys ≤ pa' ∧ sa - deps.skipSlots ≤ sa'⌝ ∗
-        (⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧ cur = baseBs.drop k⌝ ∗
-         (ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗
-          (ptsTo (basePtr + BitVec.ofNat 64 k) dq cur ∗ ptsTo basePtr dq (baseBs.take k)) ∗
-          ProstDecodeErrOwn m.Block rb'.x0 0 ∗ m.Heap pa' sa'))) ?_
-      apply pure_sepConj_elim_left; intro hp; apply pure_sepConj_elim_left; rintro ⟨hle, hbnd, hcur⟩
-      refine Entails.trans ?_ (sepExists_intro _ pa'); refine Entails.trans ?_ (sepExists_intro _ sa')
-      exact pure_sepConj_intro_left hp (sepConj_mono_right _ (sepConj_mono_right _
-        (sepConj_mono_left _ (prostSubCursorOwn_rejoin_ptsTo basePtr dq baseBs cur hle hbnd hcur))))
-    · dsimp only; have ⟨hle2, hd2⟩ := skipField_suffix hsk
-      refine Entails.trans (by sep_perm : _ ⊢
-        ⌜rb'.x0 = 0#64⌝ ∗
-        (⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧ cur = baseBs.drop k⌝ ∗
-         ((ProstBufCursorOwn bufPtrPtr slicePtr
-            ((basePtr + BitVec.ofNat 64 k) + BitVec.ofNat 64 (cur.length - cur'.length)) cur' ∗
-           ptsTo (basePtr + BitVec.ofNat 64 k) dq cur ∗ ptsTo basePtr dq (baseBs.take k)) ∗ m.Heap pa sa))) ?_
-      apply pure_sepConj_elim_left; intro hp; apply pure_sepConj_elim_left; rintro ⟨hle, hbnd, hcur⟩
-      refine pure_sepConj_intro_left hp (Entails.trans (sepConj_mono_left _
-        (prostSubCursorOwn_advance bufPtrPtr slicePtr basePtr dq baseBs cur cur' hle hbnd hcur hle2 hd2)) ?_)
-      sep_perm
 
 @[expose] def subBytesMergeSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (wt : WireType) (vecPtr bufPtrPtr slicePtr basePtr : BitVec 64)
@@ -653,60 +448,6 @@ theorem sub_skip_field_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
         SpqrByteVecOwn block vecPtr .full oldBs ∗
         ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo basePtr dq baseBs ∗
         ProstDecodeErrOwn block rb'.x0 0 ∗ heap pa' sa'
-
-theorem sub_bytes_merge_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} {m : MallocngIface onExit pl} (deps : SpqrProtoCodecDeps onExit pl ctx m)
-    (wt : WireType) (vecPtr bufPtrPtr slicePtr basePtr : BitVec 64)
-    (dq : Dfrac) (oldBs baseBs cur : List (BitVec 8))
-    (pa sa : Nat) (hcur_max : cur.length ≤ deps.maxWireLen) :
-    AbiCallOk onExit (pl.atomAddr bytesMergeAtom.id) ctx
-      (subBytesMergeSpec m.Heap m.Block wt vecPtr bufPtrPtr slicePtr basePtr dq oldBs baseBs cur
-        pa sa deps.bytesPhys deps.bytesSlots deps.bytesStack) := by
-  let k := baseBs.length - cur.length
-  let frameProp := ptsTo basePtr dq (baseBs.take k) ∗
-    ⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧ cur = baseBs.drop k⌝
-  refine AbiCallOk.conseq
-    (spec := (prostBytesMergeSpec m.Heap m.Block wt vecPtr bufPtrPtr slicePtr
-      (basePtr + BitVec.ofNat 64 k) dq oldBs cur pa sa deps.bytesPhys deps.bytesSlots deps.bytesStack).frame frameProp)
-    (Nat.le_refl _) (fun rb => ?_) (fun _ rb' => ?_)
-    (AbiCallOk.frame frameProp
-      (deps.bytes_merge_ok wt vecPtr bufPtrPtr slicePtr (basePtr + BitVec.ofNat 64 k) dq oldBs cur pa sa hcur_max))
-  · dsimp only [subBytesMergeSpec, AbiSpec.frame, prostBytesMergeSpec, frameProp, k]
-    refine Entails.trans (by sep_perm : _ ⊢
-      (⌜rb.x0.truncate 8 = wt.toU32.truncate 8 ∧ rb.x1 = vecPtr ∧ rb.x2 = bufPtrPtr ∧
-        cur.length < 2 ^ 62 ∧ deps.bytesPhys ≤ pa ∧ deps.bytesSlots ≤ sa⌝ ∗
-        SpqrByteVecOwn m.Block vecPtr .full oldBs) ∗
-      ProstSubCursorOwn bufPtrPtr slicePtr basePtr baseBs cur ∗
-      ptsTo basePtr dq baseBs ∗ m.Heap pa sa) (Entails.trans sub_cursor_lift_pre ?_); sep_perm
-  · dsimp only [subBytesMergeSpec, AbiSpec.frame, prostBytesMergeSpec, frameProp]
-    rcases hmb : mergeBytes wt cur with _ | ⟨newBs, cur'⟩
-    · dsimp only; rw [sepExists_sepConj_left]; apply sepExists_elim; intro pa'
-      rw [sepExists_sepConj_left]; apply sepExists_elim; intro sa'
-      refine Entails.trans (by sep_perm : _ ⊢
-        ⌜pa - deps.bytesPhys ≤ pa' ∧ sa - deps.bytesSlots ≤ sa'⌝ ∗
-        (⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧ cur = baseBs.drop k⌝ ∗
-         (SpqrByteVecOwn m.Block vecPtr .full oldBs ∗ ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗
-          (ptsTo (basePtr + BitVec.ofNat 64 k) dq cur ∗ ptsTo basePtr dq (baseBs.take k)) ∗
-          ProstDecodeErrOwn m.Block rb'.x0 0 ∗ m.Heap pa' sa'))) ?_
-      apply pure_sepConj_elim_left; intro hp; apply pure_sepConj_elim_left; rintro ⟨hle, hbnd, hcur⟩
-      refine Entails.trans ?_ (sepExists_intro _ pa'); refine Entails.trans ?_ (sepExists_intro _ sa')
-      exact pure_sepConj_intro_left hp (sepConj_mono_right _ (sepConj_mono_right _
-        (sepConj_mono_right _ (sepConj_mono_left _ (prostSubCursorOwn_rejoin_ptsTo basePtr dq baseBs cur hle hbnd hcur)))))
-    · dsimp only; have ⟨hlt2, hd2⟩ := mergeBytes_suffix hmb
-      rw [sepExists_sepConj_left]; apply sepExists_elim; intro pa'
-      rw [sepExists_sepConj_left]; apply sepExists_elim; intro sa'
-      refine Entails.trans (by sep_perm : _ ⊢
-        ⌜rb'.x0 = 0#64 ∧ pa - deps.bytesPhys ≤ pa' ∧ sa - deps.bytesSlots ≤ sa'⌝ ∗
-        (⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧ cur = baseBs.drop k⌝ ∗
-         (SpqrByteVecOwn m.Block vecPtr .full newBs ∗
-          (ProstBufCursorOwn bufPtrPtr slicePtr
-            ((basePtr + BitVec.ofNat 64 k) + BitVec.ofNat 64 (cur.length - cur'.length)) cur' ∗
-           ptsTo (basePtr + BitVec.ofNat 64 k) dq cur ∗ ptsTo basePtr dq (baseBs.take k)) ∗ m.Heap pa' sa'))) ?_
-      apply pure_sepConj_elim_left; intro hp; apply pure_sepConj_elim_left; rintro ⟨hle, hbnd, hcur⟩
-      refine Entails.trans ?_ (sepExists_intro _ pa'); refine Entails.trans ?_ (sepExists_intro _ sa')
-      refine pure_sepConj_intro_left hp (sepConj_mono_right _ (Entails.trans (sepConj_mono_left _
-        (prostSubCursorOwn_advance bufPtrPtr slicePtr basePtr dq baseBs cur cur' hle hbnd hcur (Nat.le_of_lt hlt2) hd2)) ?_))
-      sep_perm
 
 @[expose] def subMessageMergeSpec {M : Type}
     (msgOwn : (BitVec 64 → Nat → SepProp) → BitVec 64 → Dfrac → M → SepProp)
@@ -731,63 +472,5 @@ theorem sub_bytes_merge_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         msgOwn block msgPtr .full mErr ∗
         ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo basePtr dq baseBs ∗
         ProstDecodeErrOwn block rb'.x0 maxStack ∗ heap pa' sa'
-
-theorem sub_message_merge_ok {M : Type} {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
-    {ctx : SepProp} {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
-    {msgOwn : (BitVec 64 → Nat → SepProp) → BitVec 64 → Dfrac → M → SepProp}
-    {mergeField : M → BitVec 32 → WireType → List (BitVec 8) → Nat → Except DecodeErr (M × List (BitVec 8))}
-    {wt : WireType} {depth maxStack : Nat} {msgPtr bufPtrPtr slicePtr basePtr : BitVec 64}
-    {dq : Dfrac} {msg : M} {baseBs cur : List (BitVec 8)} {pa sa physNeed slotsNeed stackNeed : Nat}
-    (hok : AbiCallOk onExit entry ctx
-      (prostMessageMergeSpec msgOwn mergeField heap block wt depth maxStack msgPtr bufPtrPtr slicePtr
-        (basePtr + BitVec.ofNat 64 (baseBs.length - cur.length)) dq msg cur pa sa physNeed slotsNeed stackNeed)) :
-    AbiCallOk onExit entry ctx
-      (subMessageMergeSpec msgOwn mergeField heap block wt depth maxStack
-        msgPtr bufPtrPtr slicePtr basePtr dq msg baseBs cur pa sa physNeed slotsNeed stackNeed) := by
-  let k := baseBs.length - cur.length
-  let frameProp := ptsTo basePtr dq (baseBs.take k) ∗
-    ⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧ cur = baseBs.drop k⌝
-  refine AbiCallOk.conseq
-    (spec := (prostMessageMergeSpec msgOwn mergeField heap block wt depth maxStack
-      msgPtr bufPtrPtr slicePtr (basePtr + BitVec.ofNat 64 k) dq msg cur pa sa physNeed slotsNeed stackNeed).frame frameProp)
-    (Nat.le_refl _) (fun rb => ?_) (fun _ rb' => ?_) (AbiCallOk.frame frameProp hok)
-  · dsimp only [subMessageMergeSpec, AbiSpec.frame, prostMessageMergeSpec, frameProp, k]
-    refine Entails.trans (by sep_perm : _ ⊢
-      (⌜rb.x0.truncate 8 = wt.toU32.truncate 8 ∧ rb.x1 = msgPtr ∧ rb.x2 = bufPtrPtr ∧
-        depth ≤ RECURSION_LIMIT ∧ cur.length < 2 ^ 62 ∧ physNeed ≤ pa ∧ slotsNeed ≤ sa⌝ ∗
-        msgOwn block msgPtr .full msg) ∗
-      ProstSubCursorOwn bufPtrPtr slicePtr basePtr baseBs cur ∗
-      ptsTo basePtr dq baseBs ∗ heap pa sa) (Entails.trans sub_cursor_lift_pre ?_); sep_perm
-  · dsimp only [subMessageMergeSpec, AbiSpec.frame, prostMessageMergeSpec, frameProp]
-    rcases hmm : mergeMessage mergeField wt msg cur depth with _ | ⟨msg', cur'⟩
-    · dsimp only; rw [sepExists_sepConj_left]; apply sepExists_elim; intro mErr
-      rw [sepExists_sepConj_left]; apply sepExists_elim; intro pa'
-      rw [sepExists_sepConj_left]; apply sepExists_elim; intro sa'
-      refine Entails.trans (by sep_perm : _ ⊢
-        ⌜pa - physNeed ≤ pa' ∧ sa - slotsNeed ≤ sa'⌝ ∗
-        (⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧ cur = baseBs.drop k⌝ ∗
-         (msgOwn block msgPtr .full mErr ∗ ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗
-          (ptsTo (basePtr + BitVec.ofNat 64 k) dq cur ∗ ptsTo basePtr dq (baseBs.take k)) ∗
-          ProstDecodeErrOwn block rb'.x0 maxStack ∗ heap pa' sa'))) ?_
-      apply pure_sepConj_elim_left; intro hp; apply pure_sepConj_elim_left; rintro ⟨hle, hbnd, hcur⟩
-      refine Entails.trans ?_ (sepExists_intro _ mErr)
-      refine Entails.trans ?_ (sepExists_intro _ pa'); refine Entails.trans ?_ (sepExists_intro _ sa')
-      exact pure_sepConj_intro_left hp (sepConj_mono_right _ (sepConj_mono_right _
-        (sepConj_mono_right _ (sepConj_mono_left _ (prostSubCursorOwn_rejoin_ptsTo basePtr dq baseBs cur hle hbnd hcur)))))
-    · dsimp only; have ⟨hlt2, hd2⟩ := mergeMessage_suffix hmm
-      rw [sepExists_sepConj_left]; apply sepExists_elim; intro pa'
-      rw [sepExists_sepConj_left]; apply sepExists_elim; intro sa'
-      refine Entails.trans (by sep_perm : _ ⊢
-        ⌜rb'.x0 = 0#64 ∧ pa - physNeed ≤ pa' ∧ sa - slotsNeed ≤ sa'⌝ ∗
-        (⌜cur.length ≤ baseBs.length ∧ basePtr.toNat + baseBs.length ≤ 2 ^ 64 ∧ cur = baseBs.drop k⌝ ∗
-         (msgOwn block msgPtr .full msg' ∗
-          (ProstBufCursorOwn bufPtrPtr slicePtr
-            ((basePtr + BitVec.ofNat 64 k) + BitVec.ofNat 64 (cur.length - cur'.length)) cur' ∗
-           ptsTo (basePtr + BitVec.ofNat 64 k) dq cur ∗ ptsTo basePtr dq (baseBs.take k)) ∗ heap pa' sa'))) ?_
-      apply pure_sepConj_elim_left; intro hp; apply pure_sepConj_elim_left; rintro ⟨hle, hbnd, hcur⟩
-      refine Entails.trans ?_ (sepExists_intro _ pa'); refine Entails.trans ?_ (sepExists_intro _ sa')
-      refine pure_sepConj_intro_left hp (sepConj_mono_right _ (Entails.trans (sepConj_mono_left _
-        (prostSubCursorOwn_advance bufPtrPtr slicePtr basePtr dq baseBs cur cur' hle hbnd hcur (Nat.le_of_lt hlt2) hd2)) ?_))
-      sep_perm
 
 end LibsignalBinary.Proofs.Spqr.ProtoMergeStep

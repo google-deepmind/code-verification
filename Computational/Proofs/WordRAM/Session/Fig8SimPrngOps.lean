@@ -15,33 +15,9 @@ public import Computational.Proofs.WordRAM.Session.Fig8CkaAdaptersSOK  -- proof-
 public import Computational.Proofs.WordRAM.Session.Fig8CkaEngineHandlers  -- proof-setup: allow-public-import Engine invariants and PureAuxBundle helpers appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.Fig8PrngHooksSOK  -- proof-setup: allow-public-import PRNG hook budgets and prngPureAuxBundle helpers appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.Fig8SimResidualInst  -- proof-setup: allow-public-import Fig8SimPkg and SessAdvUnliftSimHoles target types for #45 and #46
-import Computational.Proofs.SessionCostedFig8.Bundles
 import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
-import Computational.Proofs.WordRAM.Compile.CompFitsVal
-import Computational.Proofs.WordRAM.Compile.CompMFTable
-import Computational.Proofs.WordRAM.Compile.DynSites
-import Computational.Proofs.WordRAM.Compile.Interface
-import Computational.Proofs.WordRAM.Native.PqLay
 import Computational.Proofs.WordRAM.Session.AutoSessFig8FsDynFsOps
-import Computational.Proofs.WordRAM.Session.Fig8AstOps
-import Computational.Proofs.WordRAM.Session.Fig8CkaEngineSOK
-import Computational.Proofs.WordRAM.Session.Fig8CkaOpLift
-import Computational.Proofs.WordRAM.Session.Fig8Compile
-import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
-import Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs
-import Computational.Proofs.WordRAM.Session.Fig8PrngQueryCerts
-import Computational.Proofs.WordRAM.Session.Fig8ProtoLen
-import Computational.Proofs.WordRAM.Session.Fig8RedParamsInst
-import Computational.Proofs.WordRAM.Session.Fig8SimAssembler
-import Computational.Proofs.WordRAM.Session.Fig8SimBridge
-import Computational.Proofs.WordRAM.Session.Fig8SimCertOfPkgCka
-import Computational.Proofs.WordRAM.Session.LiftReC
-import Computational.Proofs.WordRAM.Session.LinkInst
-import Computational.Proofs.WordRAM.Session.LinkSlices
-import Computational.Proofs.WordRAM.Session.OuterDFPrngOps
 import Computational.Proofs.WordRAM.Session.OuterDFPrngOpsOpCap
-import Computational.Proofs.WordRAM.Session.OuterDFSimHooks
-import Computational.Proofs.WordRAM.Session.SessOpAnsCap
 
 /-!
 # PRNG Primitive, Sampler, Query, & Arithmetic `SessOK` Sub-Certificates
@@ -54,6 +30,7 @@ for leaves **#45 (`redPRNGAuth`)** and **#46 (`redPRNGPriv`)**.
 
 LEAVES: #45 (`redPRNGAuth`), #46 (`redPRNGPriv`).
 -/
+
 public section
 
 set_option autoImplicit false
@@ -74,9 +51,6 @@ open MainSecurity (BitCodec Fits LawfulBitCodec RAMMacros RAMWidthOK RAMWordWind
 open ReductionDsl (BV256 Comp Env IdKey Iface Ops PlainT PtT Sig Ty atomicPureOps atomicSessionOps
   ckaStOfV ckaStT fig8HdrT fig8SmCodec fsRecvStOfV fsRecvStT fsSendStOfV fsSendStT lctOfV lctT
   lpubOfV lpubT prngTargetIface)
-
-namespace Computational.Proofs.WordRAM.Session.Fig8SimPrngOps
-
 open Computational.Proofs.ReductionDsl.MacroLift (mapTy)
 open Computational.Proofs.SessionCostedFig8.Bundles (fSortCKA fig8SplitIn prngPureAuxBundle)
 open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_bv8_list_len
@@ -86,7 +60,6 @@ open Computational.Proofs.WordRAM.Compile.CompMFTable (compSz)
 open Computational.Proofs.WordRAM.Compile.DynSites (SiteD)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred ValFitsW opFitsK)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
-open Computational.Proofs.WordRAM.Session.OuterDFCkaDFAdapters (encode_ckaStOfV_len_le encode_fsRecvStOfV_len_le encode_fsSendStOfV_len_eq encode_lctOfV_len_eq encode_lpubOfV_len_eq encode_nat_len_le_of_lt_pow encode_optRecv_list_len_eq encode_opt_pt_len_le fig8SmRTSer_bits_arm0_some_le_of_lct fig8SmRTSer_bits_arm2_some_eq fig8SplitIn_sessOK_sessDynKit)
 open Computational.Proofs.WordRAM.Session.AutoSessFig8FsDynFsOps (fsRecvExpr_fits_of_prim
   fsSendExpr_fits_of_prim)
 open Computational.Proofs.WordRAM.Session.Fig8AstOps (sessDynKit)
@@ -111,6 +84,10 @@ open Computational.Proofs.WordRAM.Session.LiftReC (liftReC liftReE)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
 open Computational.Proofs.WordRAM.Session.LinkSlices (fig8QueryFit sessQueryMaxF8
   sessQueryMaxSlot sessQueryMaxSlot_fits_headroom48 sessSendMaxF8)
+open Computational.Proofs.WordRAM.Session.OuterDFCkaDFAdapters (encode_ckaStOfV_len_le
+  encode_fsRecvStOfV_len_le encode_fsSendStOfV_len_eq encode_lctOfV_len_eq encode_lpubOfV_len_eq
+  encode_nat_len_le_of_lt_pow encode_optRecv_list_len_eq encode_opt_pt_len_le
+  fig8SmRTSer_bits_arm0_some_le_of_lct fig8SmRTSer_bits_arm2_some_eq fig8SplitIn_sessOK_sessDynKit)
 open Computational.Proofs.WordRAM.Session.OuterDFPrngOps (PrimQueryBnd bytesEq_work_le
   ckaInitAExpr_ok ckaInitBExpr_ok ckaRecvExpr_ok ckaSendExpr_ok eqPtExpr_ok fsInitRecvExpr_ok
   fsInitSendExpr_ok fsRecv_n_slope_exact lamIExpr_ok prngUpExpr_ok)
@@ -118,6 +95,8 @@ open Computational.Proofs.WordRAM.Session.OuterDFPrngOpsOpCap (primAnsOk_prng_op
   primQueryBnd_of_sessDynKit_opCap primQueryBnd_prng_opCap)
 open Computational.Proofs.WordRAM.Session.OuterDFSimHooks (sessionRAMTimeMax_fits_headroom64)
 open Computational.Proofs.WordRAM.Session.SessOpAnsCap (ckaPrngAnsCap sessOpAnsCap)
+
+namespace Computational.Proofs.WordRAM.Session.Fig8SimPrngOps
 
 /-! ## §0. Generic `SessOK` Combinators, `prngBmax`, & Unconditional `Fig8Slice` Arithmetic -/
 
@@ -142,7 +121,6 @@ theorem sessOK_withValFitsW {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι
     SessOK w enc A Wd P cm (fun ρ y => Q ρ y ∧ ValFitsW w enc t y) B :=
   SessOK.withValFitsW h
 
-
 /-- Top-down budget weakening on `SessOK` preserving `P` and `Q` verbatim so expected types
 (`Γ`, `t`, `P`, `cm`, `Q`) propagate directly into `h` before `hB` is elaborated. -/
 theorem sessOK_le {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
@@ -152,7 +130,6 @@ theorem sessOK_le {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Ifa
     (h : SessOK w enc A Wd P cm Q B₀) (hB : B₀ ≤ B) :
     SessOK w enc A Wd P cm Q B :=
   h.conseq (fun _ hp => hp) (fun _ _ _ hq => hq) hB
-
 
 end FoundationalCombinators
 
@@ -200,7 +177,6 @@ theorem prngBmax_eq (q : ℕ) : prngBmax q = (q + 1) * 25001 := rfl
 
 theorem q_le_prngBmax (q : ℕ) : q ≤ prngBmax q := by
   rw [prngBmax_eq]; omega
-
 
 /-- Unconditional `Fits w` headroom for `prngBmax q + 2 * maxForwardJumps + 100` across all
 `64 ≤ w ≤ 192` (splits on `q + 2 < 2 ^ 24` vs `2 ^ 24 ≤ q + 2`). -/
@@ -347,9 +323,9 @@ theorem adaptQVal_qenc_bounds {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt
             (BitCodec.encode salt ++ BitCodec.encode ad?))) ++ BitCodec.encode pl) ++
               BitCodec.encode r))).length
       simp only [List.length_cons, List.length_append, encode_bv8_list_len]
-      cases ad? with
-      | none => rw [encode_option_none_len]; dsimp only [optBytesLen]; omega
-      | some ad => rw [encode_option_some_len, encode_bv8_list_len]; dsimp only [optBytesLen]; omega
+      cases ad? <;>
+        simp only [encode_option_none_len, encode_option_some_len, encode_bv8_list_len, optBytesLen] <;>
+        omega
     have hsum : pq.length + optBytesLen ad? ≤ prngMCap ℓ := by dsimp only [prngMCap]; omega
     change (pq.length ≤ prngMCap ℓ ∧ optBytesLen ad? ≤ prngMCap ℓ) ∧ True
     exact ⟨⟨by omega, by omega⟩, trivial⟩
@@ -378,34 +354,20 @@ theorem adaptQVal_qenc_bounds {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt
     exact ⟨⟨by omega, by omega⟩, ⟨by omega, by omega⟩, trivial⟩
   · dsimp only [fig8QueryFit] at hfit
     rcases ct with ⟨idx, ⟨ser, tag⟩, salt⟩
-    have henc : 9 * ser.length ≤
-        (BitCodec.encode (Sum.inl (Sum.inl (Sum.inr (p, (hdr, (idx, ⟨⟨ser, tag⟩, salt⟩))))) :
-          (Fig8G Pt ℓ).Domain)).length := by
-      change 9 * ser.length ≤
-        (false :: false :: true ::
-          (BitCodec.encode p ++ (BitCodec.encode hdr ++
-            (BitCodec.encode idx ++ ((BitCodec.encode ser ++ BitCodec.encode tag) ++
-              BitCodec.encode salt))))).length
-      simp only [List.length_cons, List.length_append, encode_bv8_list_len]
-      omega
+    have henc : (false :: false :: true :: (BitCodec.encode p ++ (BitCodec.encode hdr ++
+        (BitCodec.encode idx ++ ((BitCodec.encode ser ++ BitCodec.encode tag) ++
+          BitCodec.encode salt))))).length ≤ sessQueryMaxF8 ℓ n := hfit
+    simp only [List.length_cons, List.length_append, encode_bv8_list_len] at henc
     refine ⟨hptOpt hdr.2, ?_⟩
-    dsimp only [ReductionDsl.fig8CtV, ReductionDsl.lctV, ReductionDsl.wireSaltCtV, prngWLen]
-    omega
+    dsimp only [ReductionDsl.fig8CtV, ReductionDsl.lctV, ReductionDsl.wireSaltCtV, prngWLen]; omega
   · dsimp only [fig8QueryFit] at hfit
     rcases ct with ⟨idx, ⟨ser, tag⟩, salt⟩
-    have henc : 9 * ser.length ≤
-        (BitCodec.encode (Sum.inl (Sum.inr (p, (hdr, (idx, ⟨⟨ser, tag⟩, salt⟩)))) :
-          (Fig8G Pt ℓ).Domain)).length := by
-      change 9 * ser.length ≤
-        (false :: true ::
-          (BitCodec.encode p ++ (BitCodec.encode hdr ++
-            (BitCodec.encode idx ++ ((BitCodec.encode ser ++ BitCodec.encode tag) ++
-              BitCodec.encode salt))))).length
-      simp only [List.length_cons, List.length_append, encode_bv8_list_len]
-      omega
+    have henc : (false :: true :: (BitCodec.encode p ++ (BitCodec.encode hdr ++
+        (BitCodec.encode idx ++ ((BitCodec.encode ser ++ BitCodec.encode tag) ++
+          BitCodec.encode salt))))).length ≤ sessQueryMaxF8 ℓ n := hfit
+    simp only [List.length_cons, List.length_append, encode_bv8_list_len] at henc
     refine ⟨hptOpt hdr.2, ?_⟩
-    dsimp only [ReductionDsl.fig8CtV, ReductionDsl.lctV, ReductionDsl.wireSaltCtV, prngWLen]
-    omega
+    dsimp only [ReductionDsl.fig8CtV, ReductionDsl.lctV, ReductionDsl.wireSaltCtV, prngWLen]; omega
   · exact trivial
 
 /-! ### `k = 192` (`< 2 ^ 192`) `Fig8ROutBound` Bridges (Unconditional via `ValFitsW w` + `w ≤ 192`!) -/
@@ -516,13 +478,10 @@ theorem fig8ROutBound_arm2_lt192 {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
           have htl := ih (fun x hx => hks x (List.mem_cons_of_mem _ hx))
           simp only [List.map_cons, List.sum_cons, List.length_cons]
           cases hk : vrTbl k with
-          | none =>
-              simp only [Option.map_none]
-              rw [encode_option_none_len]; omega
+          | none => simp only [Option.map_none]; rw [encode_option_none_len]; omega
           | some rs =>
               rcases rs with ⟨rck, ri, sk⟩
-              simp only [Option.map_some]
-              rw [encode_option_some_len]
+              simp only [Option.map_some]; rw [encode_option_some_len]
               obtain ⟨hri, hsk⟩ := hNat k (hks k List.mem_cons_self) rck ri sk hk
               have hrec := encode_fsRecvStOfV_len_le (ℓ := ℓ) (Pt := Pt) rck ri sk hri hsk
               omega
@@ -531,12 +490,8 @@ theorem fig8ROutBound_arm2_lt192 {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
         fun k => match vrTbl k with | none => 0 | some rs => rs.2.2.length).sum =
         vrCostSum prngRsvCost tc vrTbl := by
       dsimp only [vrCostSum, prngRsvCost]
-      congr 1
-      apply List.map_congr_left
-      intro k _
-      cases vrTbl k <;> rfl
-    rw [List.length_range, hEq] at h
-    omega
+      congr 1; apply List.map_congr_left; intro k _; cases vrTbl k <;> rfl
+    rw [List.length_range, hEq] at h; omega
   have h1 : 647 * (tc + 1) ≤ 647 * (2 * q + 5) := Nat.mul_le_mul_left _ (by omega)
   have h2 : 645 * vrCostSum prngRsvCost tc vrTbl ≤ 645 * ((q + 2) * 50000) :=
     Nat.mul_le_mul_left _ hSkSum
@@ -624,7 +579,6 @@ private theorem prngQB_eqs {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq 
 /-- Closed `fsReceive B0` dynamic site budget on `prngSiteD` (`490 * n ≤ 500 * n ≤ 600 * n` slope!). -/
 @[expose] def prngFsRecvBudget (ℓ n : ℕ) : ℕ := 500 * n + 80000 * ℓ + 200000000000
 
-
 /-- Concrete **`fig8SplitIn` `SessOK`** on `prngCertAns` / `prngQC` (`B = 560000`). -/
 theorem fig8SplitIn_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
@@ -644,13 +598,18 @@ theorem fig8SplitIn_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decid
 
 /-! ### Closed Concrete `CKASamp` & `PRNGTag` Sub-Certificates -/
 
-private theorem prngSampMacro_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    (s : CKASamp)
+section PrngBundleWithPt
+
+variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
+  (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+  (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+  (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
+
+include hPt
+
+private theorem prngSampMacro_sessOK_prngQC (s : CKASamp)
     {P : Env [mapTy (fSortCKA ℓ Pt)
       ((prngIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
         (BitVec 256) (BitVec 256) (BitVec 256)
@@ -670,13 +629,7 @@ private theorem prngSampMacro_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec 
     hWin.1 hWin.2 RAMMacros.none hLawfulPt hPt idOf B0 sampBV (K_b := 512) (N_b := 0) le_rfl s).conseq
     (fun _ _ => trivial) (fun _ _ _ _ => trivial) (by cases s <;> dsimp only <;> omega)
 
-theorem prngSamp_k_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [.unit, .prod IdKey IdKey] → Prop} :
+theorem prngSamp_k_sessOK_prngQC {P : Env [.unit, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
@@ -684,13 +637,7 @@ theorem prngSamp_k_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decida
       (fun _ _ => True) 6 :=
   prngSampMacro_sessOK_prngQC hWin hLawfulPt hPt C K Dh encPt encT decT idOf lam B0 sampBV .k
 
-theorem prngSamp_bit_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [.unit, .prod IdKey IdKey] → Prop} :
+theorem prngSamp_bit_sessOK_prngQC {P : Env [.unit, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
@@ -698,13 +645,7 @@ theorem prngSamp_bit_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Deci
       (fun _ _ => True) 6 :=
   prngSampMacro_sessOK_prngQC hWin hLawfulPt hPt C K Dh encPt encT decT idOf lam B0 sampBV .bit
 
-theorem prngSamp_kc_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [.unit, .prod IdKey IdKey] → Prop} :
+theorem prngSamp_kc_sessOK_prngQC {P : Env [.unit, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
@@ -712,13 +653,7 @@ theorem prngSamp_kc_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decid
       (fun _ _ => True) 6 :=
   prngSampMacro_sessOK_prngQC hWin hLawfulPt hPt C K Dh encPt encT decT idOf lam B0 sampBV .kc
 
-theorem prngSamp_ccoins_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [.unit, .prod IdKey IdKey] → Prop} :
+theorem prngSamp_ccoins_sessOK_prngQC {P : Env [.unit, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
@@ -726,13 +661,7 @@ theorem prngSamp_ccoins_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [D
       (fun _ _ => True) 6 :=
   prngSampMacro_sessOK_prngQC hWin hLawfulPt hPt C K Dh encPt encT decT idOf lam B0 sampBV .ccoins
 
-private theorem prngQueryMacro_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    (g : PRNGTag)
+private theorem prngQueryMacro_sessOK_prngQC (g : PRNGTag)
     {P : Env [mapTy (fSortCKA ℓ Pt)
       ((prngIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
         (BitVec 256) (BitVec 256) (BitVec 256)
@@ -753,13 +682,7 @@ private theorem prngQueryMacro_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec
     (fun _ _ => trivial) (fun _ _ _ _ => trivial)
     (by cases g <;> dsimp only [toTargetPRNGTag, prngChalXQBound, ckaPrngAnsCap] <;> omega)
 
-theorem prngQuery_process_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [.opt PtT, .prod IdKey IdKey] → Prop} :
+theorem prngQuery_process_sessOK_prngQC {P : Env [.opt PtT, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
@@ -767,13 +690,7 @@ theorem prngQuery_process_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] 
       (fun _ _ => True) 800000 :=
   prngQueryMacro_sessOK_prngQC hWin hLawfulPt hPt C K Dh encPt encT decT idOf lam B0 sampBV .process
 
-theorem prngQuery_challPrng_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [.opt PtT, .prod IdKey IdKey] → Prop} :
+theorem prngQuery_challPrng_sessOK_prngQC {P : Env [.opt PtT, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
@@ -781,13 +698,7 @@ theorem prngQuery_challPrng_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt
       (fun _ _ => True) 800000 :=
   prngQueryMacro_sessOK_prngQC hWin hLawfulPt hPt C K Dh encPt encT decT idOf lam B0 sampBV .challPrng
 
-theorem prngQuery_challPrf_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [PtT, .prod IdKey IdKey] → Prop} :
+theorem prngQuery_challPrf_sessOK_prngQC {P : Env [PtT, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
@@ -795,19 +706,15 @@ theorem prngQuery_challPrf_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
       (fun _ _ => True) 800000 :=
   prngQueryMacro_sessOK_prngQC hWin hLawfulPt hPt C K Dh encPt encT decT idOf lam B0 sampBV .challPrf
 
-theorem prngQuery_corr_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [.unit, .prod IdKey IdKey] → Prop} :
+theorem prngQuery_corr_sessOK_prngQC {P : Env [.unit, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
         ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).queryMacro .corr))
       (fun _ _ => True) 800000 :=
   prngQueryMacro_sessOK_prngQC hWin hLawfulPt hPt C K Dh encPt encT decT idOf lam B0 sampBV .corr
+
+end PrngBundleWithPt
 
 /-! ### Closed Concrete `CKAOp` Sub-Certificates & Engine Site Helpers -/
 
@@ -835,7 +742,8 @@ theorem prngSiteD_pure_lit_bounds {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decid
   · exact (qb.ok_pure (.bytesLit 32 []) ()).trans (by
       rw [show (atomicPureOps ℓ Pt).cost (.bytesLit 32 []) = 32 from rfl,
         show compSz (ℓ := ℓ) (Pt := Pt) w (.bytesLit 32 []) () = 2 from by
-          simp only [compSz, Ops.ioW, ReductionDsl.AtomicPureOp.eval, Ty.io, ReductionDsl.AtomicSort.io, List.length_nil]]
+          simp only [compSz, Ops.ioW, ReductionDsl.AtomicPureOp.eval, Ty.io,
+            ReductionDsl.AtomicSort.io, List.length_nil]]
       clear! qb; omega)
   · exact (qb.ok_pure (.u64Lit 0#64) ()).trans (by clear! qb; change 1377 * 2 + 1377 * 2 ≤ 10000; omega)
   · exact (qb.ok_pure (.bv256Lit 0#256) ()).trans (by clear! qb; change 1377 * 2 + 1377 * 2 ≤ 10000; omega)
@@ -875,13 +783,18 @@ theorem prngSiteD_bytesEq_msg_le {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decida
   have hmcap : prngMCap ℓ ≤ 4 * ℓ + 116509 := by dsimp only [prngMCap, sessSendMaxF8]; omega
   exact hb.trans (by omega)
 
-theorem ckaOp_ckaInitA_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [BV256, .prod IdKey IdKey] → Prop} :
+section PrngCkaOpWithPt
+
+variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
+  (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+  (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+  (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
+
+include hPt
+
+theorem ckaOp_ckaInitA_sessOK_prngQC {P : Env [BV256, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReE C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
@@ -894,26 +807,7 @@ theorem ckaOp_ckaInitA_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [De
     hWin.1 (fun p => (hPt p).trans (by norm_num)) qb P).conseq (fun _ h => h) (fun _ _ _ _ => trivial)
     (by rcases heq with ⟨_, _, _, _, _, _, _, _, _, _, h1, _, h2, _⟩; rw [h1, h2]; clear! qb; omega)
 
-theorem ckaOp_ckaInitB_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [BV256, .prod IdKey IdKey] → Prop} :
-    SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
-      (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
-      (liftReE C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
-        ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).opMacro .ckaInitB))
-      (fun _ _ => True) 0 :=
-  ckaInitBExpr_ok P
-
-theorem ckaOp_ckaSend_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [.prod ckaStT BV256, .prod IdKey IdKey] → Prop} :
+theorem ckaOp_ckaSend_sessOK_prngQC {P : Env [.prod ckaStT BV256, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReE C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
@@ -926,13 +820,7 @@ theorem ckaOp_ckaSend_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Dec
     hWin.1 (fun p => (hPt p).trans (by norm_num)) qb P).conseq (fun _ h => h) (fun _ _ _ _ => trivial)
     (by rcases heq with ⟨_, _, _, _, _, _, _, _, _, _, h1, _, h2, _⟩; rw [h1, h2]; clear! qb; omega)
 
-theorem ckaOp_ckaReceive_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [.prod ckaStT PtT, .prod IdKey IdKey] → Prop} :
+theorem ckaOp_ckaReceive_sessOK_prngQC {P : Env [.prod ckaStT PtT, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReE C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
@@ -945,13 +833,7 @@ theorem ckaOp_ckaReceive_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [
     hWin.1 (fun p => (hPt p).trans (by norm_num)) qb P).conseq (fun _ h => h) (fun _ _ _ _ => trivial)
     (by rcases heq with ⟨_, _, _, _, _, _, _, _, _, _, h1, _, h2, _⟩; rw [h1, h2]; clear! qb; omega)
 
-theorem ckaOp_prngUp_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [.prod BV256 PtT, .prod IdKey IdKey] → Prop} :
+theorem ckaOp_prngUp_sessOK_prngQC {P : Env [.prod BV256 PtT, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReE C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
@@ -964,39 +846,7 @@ theorem ckaOp_prngUp_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Deci
     hWin.1 qb P).conseq (fun _ h => h) (fun _ _ _ _ => trivial)
     (by rcases heq with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, h1, h2, _⟩; rw [h1, h2]; clear! qb; omega)
 
-theorem ckaOp_fsInitSender_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [BV256, .prod IdKey IdKey] → Prop} :
-    SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
-      (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
-      (liftReE C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
-        ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).opMacro .fsInitSender))
-      (fun _ s => s.2 = 0) 0 :=
-  fsInitSendExpr_ok hWin.1 P
-
-theorem ckaOp_fsInitReceiver_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [BV256, .prod IdKey IdKey] → Prop} :
-    SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
-      (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
-      (liftReE C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
-        ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).opMacro .fsInitReceiver))
-      (fun _ s => s.2.1 = 0 ∧ s.2.2 = []) 0 :=
-  fsInitRecvExpr_ok hWin.1 P
-
-theorem ckaOp_lamI_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [.unit, .prod IdKey IdKey] → Prop} :
+theorem ckaOp_lamI_sessOK_prngQC {P : Env [.unit, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReE C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
@@ -1009,13 +859,7 @@ theorem ckaOp_lamI_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decida
     hWin.1 (fun p => (hPt p).trans (by norm_num)) qb P).conseq (fun _ h => h) (fun _ _ _ _ => trivial)
     (by rcases heq with ⟨_, _, _, _, _, _, _, _, _, _, _, h1, _⟩; rw [h1]; clear! qb; omega)
 
-theorem ckaOp_eqT_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [.prod PtT PtT, .prod IdKey IdKey] → Prop} :
+theorem ckaOp_eqT_sessOK_prngQC {P : Env [.prod PtT PtT, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReE C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
@@ -1028,19 +872,49 @@ theorem ckaOp_eqT_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decidab
     (fun _ h => h) (fun _ _ _ _ => trivial)
     (by rcases heq with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h1, _⟩; rw [h1]; clear! qb; omega)
 
-theorem ckaOp_eqI_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
-    {P : Env [.prod PtT PtT, .prod IdKey IdKey] → Prop} :
+theorem ckaOp_eqI_sessOK_prngQC {P : Env [.prod PtT PtT, .prod IdKey IdKey] → Prop} :
     SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
       (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
       (liftReE C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
         ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).opMacro .eqI))
       (fun _ _ => True) 3250000 :=
   ckaOp_eqT_sessOK_prngQC hWin hLawfulPt hPt C K Dh encPt encT decT idOf lam B0 sampBV
+
+end PrngCkaOpWithPt
+
+section PrngCkaOpNoPt
+
+variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
+  (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+  (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
+
+theorem ckaOp_ckaInitB_sessOK_prngQC {P : Env [BV256, .prod IdKey IdKey] → Prop} :
+    SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
+      (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
+      (liftReE C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
+        ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).opMacro .ckaInitB))
+      (fun _ _ => True) 0 :=
+  ckaInitBExpr_ok P
+
+theorem ckaOp_fsInitSender_sessOK_prngQC {P : Env [BV256, .prod IdKey IdKey] → Prop} :
+    SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
+      (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
+      (liftReE C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
+        ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).opMacro .fsInitSender))
+      (fun _ s => s.2 = 0) 0 :=
+  fsInitSendExpr_ok hWin.1 P
+
+theorem ckaOp_fsInitReceiver_sessOK_prngQC {P : Env [BV256, .prod IdKey IdKey] → Prop} :
+    SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
+      (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam) P
+      (liftReE C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
+        ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).opMacro .fsInitReceiver))
+      (fun _ s => s.2.1 = 0 ∧ s.2.2 = []) 0 :=
+  fsInitRecvExpr_ok hWin.1 P
+
+end PrngCkaOpNoPt
 
 /-- **Op 13/16 (`CKAOp.fsSend`)** closed `SessOK` on `prngCertAns` / `prngQC` across all `64 ≤ w ≤ 192`. -/
 theorem ckaOp_fsSend_sessOK_prngQC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]

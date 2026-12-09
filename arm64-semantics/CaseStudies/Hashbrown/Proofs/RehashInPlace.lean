@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries VerifiedLibraries.Mallocng
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries VerifiedLibraries.Mallocng
 open VerifiedLibraries.RustStd
 
 /-! ## 1. Shared SIMD, Byte/Word Slice Focus, & Bucket-Slot Focus Helpers -/
@@ -154,9 +154,9 @@ theorem ptsTo_focus_u64 (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
     ptsTo addr dq bs =
       (ptsTo (addr + BitVec.ofNat 64 off) dq (leBytes64 (Pure.leWord64 bs off)) ∗
         ptsToSliceHole addr dq bs off 8) := by
-  have hsplit := Carbon.Pure.split_slice_three hbnd
-  have hword : Carbon.Pure.readSlice bs off 8 = leBytes64 (Pure.leWord64 bs off) :=
-    (Carbon.Pure.leBytes64_word64OfBytesLE hbnd).symm
+  have hsplit := AtomSep.Pure.split_slice_three hbnd
+  have hword : AtomSep.Pure.readSlice bs off 8 = leBytes64 (Pure.leWord64 bs off) :=
+    (AtomSep.Pure.leBytes64_word64OfBytesLE hbnd).symm
   rw [hword, List.append_assoc] at hsplit
   conv => lhs; rw [hsplit]
   have htlen : (bs.take off).length = off := by simp; omega
@@ -514,7 +514,7 @@ theorem leBytes128_word128OfBytesLE_pair (k v : BitVec 64) :
     leBytes128 (word128OfBytesLE (leBytes64 k ++ leBytes64 v) 0) =
       leBytes64 k ++ leBytes64 v := by
   have hbnd : 0 + 16 ≤ (leBytes64 k ++ leBytes64 v).length := by simp
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE hbnd]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE hbnd]
   simp only [List.drop_zero]
   exact List.take_of_length_le (by simp)
 
@@ -561,7 +561,7 @@ private theorem leWord64_convPrefix_self (initBs : List (BitVec 8)) {n : Nat}
   have hbytes :
       leBytes64 (Pure.leWord64 (convPrefix initBs n) n) =
         leBytes64 (Pure.leWord64 initBs n) := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE hbnd_c, Carbon.Pure.leBytes64_word64OfBytesLE hbnd, hd]
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE hbnd_c, AtomSep.Pure.leBytes64_word64OfBytesLE hbnd, hd]
   calc
     Pure.leWord64 (convPrefix initBs n) n
       = word64OfBytesLE (leBytes64 (Pure.leWord64 (convPrefix initBs n) n)) 0 :=
@@ -597,7 +597,7 @@ private theorem convPrefix_step_eight (initBs : List (BitVec 8)) {n : Nat}
       _ = (initBs.drop n).drop 8 := by rw [convPrefix_drop_self initBs (by omega)]
       _ = initBs.drop (n + 8) := by rw [List.drop_drop, Nat.add_comm]
   have hw : leBytes64 (Pure.leWord64 initBs n) = (initBs.drop n).take 8 :=
-    Carbon.Pure.leBytes64_word64OfBytesLE hbnd
+    AtomSep.Pure.leBytes64_word64OfBytesLE hbnd
   rw [ht, hd, hw]
   unfold convPrefix
   rw [take_add_eq_take_append_drop_take initBs n 8, List.map_append, List.append_assoc]
@@ -608,13 +608,7 @@ private theorem truncate64_or128 (vn vm : BitVec 128) :
   intro i hi
   simp [hi]
 
-theorem memmoveSpec_frameX16 (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) :
-    (MuslRust.memmoveSpec dq dstBs srcBs).FrameX16 :=
-  MuslRust.memcpySpec_frameX16 dq dstBs srcBs
-
-theorem memmoveSpec_frameX30 (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) :
-    (MuslRust.memmoveSpec dq dstBs srcBs).FrameX30 :=
-  MuslRust.memcpySpec_frameX30 dq dstBs srcBs
+#derive_abi_frames MuslRust.memmoveSpec
 
 attribute [local simp]
   rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
@@ -1401,7 +1395,7 @@ theorem rehash_convert_and_mirror_ok {onExit : ProcessOutcome → Prop} {pl : Li
           convBs.take 0 ++ leBytes64 (Pure.leWord64 convBs 0) ++ convBs.drop (0 + 8) =
             convBs := by
         rw [List.take_zero, List.nil_append,
-            Carbon.Pure.leBytes64_word64OfBytesLE (by rw [hconv_len]; omega),
+            AtomSep.Pure.leBytes64_word64OfBytesLE (by rw [hconv_len]; omega),
             List.drop_zero]
         exact List.take_append_drop 8 convBs
       rw [hadd0, hrest0] at hunfocus0
@@ -1426,7 +1420,7 @@ theorem rehash_convert_and_mirror_ok {onExit : ProcessOutcome → Prop} {pl : Li
         dsimp only [initBs]
         rw [initBs_take_buckets entries hk2 hlen]
       have hw0_eq : leBytes64 (Pure.leWord64 convBs 0) = mapped.take 8 := by
-        rw [Carbon.Pure.leBytes64_word64OfBytesLE (by rw [hconv_len]; omega), List.drop_zero]
+        rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by rw [hconv_len]; omega), List.drop_zero]
         calc
           convBs.take 8 = (convBs.take (2 ^ k)).take 8 := by
             rw [List.take_take, Nat.min_eq_left (by omega)]
@@ -1462,7 +1456,6 @@ theorem rehash_convert_and_mirror_ok {onExit : ProcessOutcome → Prop} {pl : Li
       · rfl
       · rfl
       · rfl
-
 
 /-! ## 3. `rehash_in_place` Slot Relocation Loop (`+0xb8..+0x228`, `0x225768..0x2258d8`) -/
 
@@ -2214,7 +2207,6 @@ private theorem rehash_select_slot_ok {onExit : ProcessOutcome → Prop} {pl : L
         x22_eq := hregs.x22_eq, x23_eq := rfl, x24_eq := hregs.x24_eq }
       rfl rfl rfl rfl (congrArg (BitVec.ofNat 64) hpos0_eq) rfl rfl
 
-
 private theorem countP_pos_of_getElem {α : Type} {p : α → Bool}
     (xs : List α) {i : Nat} (hi : i < xs.length) (hp : p (xs[i]'hi) = true) :
     1 ≤ xs.countP p := by
@@ -2622,7 +2614,7 @@ private theorem rehash_place_slot_ok {onExit : ProcessOutcome → Prop} {pl : Li
               hf2_em]
         -- `+0x210..+0x218`: `ldr q0, [x11]; str q0, [x13]; b +0x1d4`
         sym_steps 3
-        rw [Carbon.Pure.leBytes128_append]
+        rw [AtomSep.Pure.leBytes128_append]
         -- Reclaim old `ptsTo (bucketSlotAddr ctrl scanIdx) .full (leBytes64 key ++ leBytes64 val)` to `ptsToUninit`
         have hu2_em := tableOptSlotsOwn_unfocus2 ctrl slots (i := newIdx) (j := scanIdx)
           (by omega) (by omega) hne_idx (some (key, val)) none
@@ -3152,7 +3144,6 @@ theorem rehash_outer_scan_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       x22_eq := hx22, x23_eq := hx23, x24_eq := hx24 }
     rfl
 
-
 /-! ## 4. Shared `reserve_rehash(mapPtr, 1, _, 1)` ABI Specification (`reserveRehashOneSpec`) -/
 
 /-- AAPCS64 contract for `RawTable::reserve_rehash(mapPtr, additional=1, _, Fallibility::Infallible=1)`
@@ -3191,19 +3182,7 @@ def reserveRehashOneSpec (pool : Nat → Nat → Nat → Bool → SepProp)
       pool netBudget (liveUsed - liveTableCost entries + liveTableCost entries₁)
         (liveTableCount entries₁) sc
 
-theorem reserveRehashOneSpec_frameX16 (pool : Nat → Nat → Nat → Bool → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (mapPtr k : BitVec 64)
-    (entries : List Pure.BucketEntry) (m : CliMap)
-    (nb lu : Nat) (sc : Bool) (msn fsn : Nat) :
-    (reserveRehashOneSpec pool block mapPtr k entries m nb lu sc msn fsn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem reserveRehashOneSpec_frameX30 (pool : Nat → Nat → Nat → Bool → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (mapPtr k : BitVec 64)
-    (entries : List Pure.BucketEntry) (m : CliMap)
-    (nb lu : Nat) (sc : Bool) (msn fsn : Nat) :
-    (reserveRehashOneSpec pool block mapPtr k entries m nb lu sc msn fsn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames reserveRehashOneSpec
 
 end CaseStudies.Hashbrown
 

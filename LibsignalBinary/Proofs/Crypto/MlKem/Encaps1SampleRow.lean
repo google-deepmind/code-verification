@@ -40,11 +40,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleRow
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   MachineRegs SepProp Entails Reaches StackBelow
   regsOwn ptsTo ptsToUninit ptsTo_append ptsToUninit_add
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.MLKEM (
   Poly16 zeroPoly Shake128MatrixTerminates sampleNtt sampleMatrixWith bytesToPoly16
 )
@@ -97,11 +97,11 @@ private theorem free_row_temps (sp : BitVec 64) {hws0 hws1 hws2 : List (BitVec 1
              ptsTo (sp + 0x12f0#64) .full (packHalfwordsLE hws1) ∗
              ptsTo (sp + 0x1510#64) .full (packHalfwordsLE hws2)) ⊢
       |==> ptsToUninit (sp + 0x10d0#64) 0x660 := by
-    refine Carbon.goal_bupd_trans _ _ _
-      (Entails.trans (Carbon.sepConj_mono f0
-        (Entails.trans (Carbon.sepConj_mono f1 f2) (Carbon.bupd_sepConj _ _)))
-        (Carbon.bupd_sepConj _ _))
-      (Entails.trans ?_ (Carbon.bupd_intro _))
+    refine AtomSep.goal_bupd_trans _ _ _
+      (Entails.trans (AtomSep.sepConj_mono f0
+        (Entails.trans (AtomSep.sepConj_mono f1 f2) (AtomSep.bupd_sepConj _ _)))
+        (AtomSep.bupd_sepConj _ _))
+      (Entails.trans ?_ (AtomSep.bupd_intro _))
     apply Entails.of_eq
     have m2 : (ptsToUninit (sp + 0x12f0#64) 544 ∗ ptsToUninit (sp + 0x1510#64) 544) =
         ptsToUninit (sp + 0x12f0#64) 1088 := by
@@ -113,11 +113,11 @@ private theorem free_row_temps (sp : BitVec 64) {hws0 hws1 hws2 : List (BitVec 1
              ptsTo (sp + 0x30c8#64) .full (leBytes64 256#64) ∗
              ptsTo (sp + 0x30d0#64) .full (leBytes64 256#64)) ⊢
       |==> ptsToUninit (sp + 0x30c0#64) 0x18 := by
-    refine Carbon.goal_bupd_trans _ _ _
-      (Entails.trans (Carbon.sepConj_mono c0
-        (Entails.trans (Carbon.sepConj_mono c1 c2) (Carbon.bupd_sepConj _ _)))
-        (Carbon.bupd_sepConj _ _))
-      (Entails.trans ?_ (Carbon.bupd_intro _))
+    refine AtomSep.goal_bupd_trans _ _ _
+      (Entails.trans (AtomSep.sepConj_mono c0
+        (Entails.trans (AtomSep.sepConj_mono c1 c2) (AtomSep.bupd_sepConj _ _)))
+        (AtomSep.bupd_sepConj _ _))
+      (Entails.trans ?_ (AtomSep.bupd_intro _))
     apply Entails.of_eq
     have m2 : (ptsToUninit (sp + 0x30c8#64) 8 ∗ ptsToUninit (sp + 0x30d0#64) 8) =
         ptsToUninit (sp + 0x30c8#64) 16 := by
@@ -142,11 +142,11 @@ private theorem free_row_temps (sp : BitVec 64) {hws0 hws1 hws2 : List (BitVec 1
         ptsTo (sp + 0x30c8#64) .full (leBytes64 256#64) ∗
         ptsTo (sp + 0x30d0#64) .full (leBytes64 256#64))) := by sep_perm
   refine Entails.trans hreord ?_
-  refine Carbon.goal_bupd_trans _ _ _
-    (Entails.trans (Carbon.sepConj_mono (Carbon.bupd_intro _)
-      (Entails.trans (Carbon.sepConj_mono h1 h2) (Carbon.bupd_sepConj _ _)))
-      (Carbon.bupd_sepConj _ _))
-    (Entails.trans ?_ (Carbon.bupd_intro _))
+  refine AtomSep.goal_bupd_trans _ _ _
+    (Entails.trans (AtomSep.sepConj_mono (AtomSep.bupd_intro _)
+      (Entails.trans (AtomSep.sepConj_mono h1 h2) (AtomSep.bupd_sepConj _ _)))
+      (AtomSep.bupd_sepConj _ _))
+    (Entails.trans ?_ (AtomSep.bupd_intro _))
   have hm_1a0 :
       (ptsToUninit (sp + 0x1a0#64) 0xf30 ∗ ptsToUninit (sp + 0x10d0#64) 0x660 ∗
        ptsToUninit (sp + 0x1730#64) 0x360) = ptsToUninit (sp + 0x1a0#64) 0x18f0 := by
@@ -255,7 +255,7 @@ private theorem step_sample_full_row {onExit : ProcessOutcome → Prop} {pl : Li
     change (ptsTo (sp + 0x10d0#64) .full (leBytes128 (PolyVec128 a0 0)) ∗
       (ptsTo (sp + 0x10e0#64) .full (leBytes128 (PolyVec128 a0 1)) ∗
        (spSlots16 sp (PolyVec128 a0) 0x10f0 2 30 ∗ d0))) = _
-    rw [← Carbon.sepConj_assoc _ _ d0, ← Carbon.sepConj_assoc _ _ d0, ← hs0_unfold, ← hs0]
+    rw [← AtomSep.sepConj_assoc _ _ d0, ← AtomSep.sepConj_assoc _ _ d0, ← hs0_unfold, ← hs0]
   have hs1_back :
       (spSlots16 sp (PolyVec128 a1) 0x12f0 0 32 ∗
        ptsTo (sp + BitVec.ofNat 64 (0x12f0 + 512)) .full ((packHalfwordsLE hws1).drop 512)) =
@@ -301,10 +301,10 @@ private theorem step_sample_full_row {onExit : ProcessOutcome → Prop} {pl : Li
     invntt_frame
   refine Reaches.bupd_left
     (Entails.trans hpre_free
-      (Carbon.goal_bupd_trans _ _ _
-        (Entails.trans (Carbon.sepConj_mono (free_row_temps sp hcl0.1.1 hcl1.1.1 hcl2.1.1)
-          (Carbon.bupd_intro _)) (Carbon.bupd_sepConj _ _))
-        (Entails.trans (by rw [← hrb4]; invntt_frame) (Carbon.bupd_intro _))))
+      (AtomSep.goal_bupd_trans _ _ _
+        (Entails.trans (AtomSep.sepConj_mono (free_row_temps sp hcl0.1.1 hcl1.1.1 hcl2.1.1)
+          (AtomSep.bupd_intro _)) (AtomSep.bupd_sepConj _ _))
+        (Entails.trans (by rw [← hrb4]; invntt_frame) (AtomSep.bupd_intro _))))
     (hcont rb4 a0 a1 a2 ⟨ha0_b, ha1_b, ha2_b⟩ ⟨ha0_r, ha1_r, ha2_r⟩)
 
 private theorem free_sampleNttConstSlots (sp : BitVec 64) (seed : List (BitVec 8)) :
@@ -312,37 +312,37 @@ private theorem free_sampleNttConstSlots (sp : BitVec 64) (seed : List (BitVec 8
   unfold sampleNttConstSlots seedDupSlots
   have f28 := free_leBytes64 (sp + 0x28#64) (sp + 0xdc8#64)
   have f30 : ptsTo (sp + 0x30#64) .full libcrux_ml_kem_cst16_off20Atom.bytes ⊢ |==> ptsToUninit (sp + 0x30#64) 16 :=
-    Carbon.stackFrame_ptsTo_to_uninit_len (by decide)
+    AtomSep.stackFrame_ptsTo_to_uninit_len (by decide)
   have f40 : ptsTo (sp + 0x40#64) .full libcrux_ml_kem_cst16_off10Atom.bytes ⊢ |==> ptsToUninit (sp + 0x40#64) 16 :=
-    Carbon.stackFrame_ptsTo_to_uninit_len (by decide)
+    AtomSep.stackFrame_ptsTo_to_uninit_len (by decide)
   have f58 := free_leBytes64 (sp + 0x58#64) ((sp + 0x8b0#64) + 11#64)
   have f150 : ptsTo (sp + 0x150#64) .full libcrux_ml_kem_cst16_off0Atom.bytes ⊢ |==> ptsToUninit (sp + 0x150#64) 16 :=
-    Carbon.stackFrame_ptsTo_to_uninit_len (by decide)
+    AtomSep.stackFrame_ptsTo_to_uninit_len (by decide)
   have f160 := free_leBytes128 (sp + 0x160#64) (seedDupVec seed 3)
   have f170 := free_leBytes128 (sp + 0x170#64) (seedDupVec seed 2)
   have f180 := free_leBytes128 (sp + 0x180#64) (seedDupVec seed 1)
   have f190 := free_leBytes128 (sp + 0x190#64) (seedDupVec seed 0)
   have step_all :=
-    Entails.trans (Carbon.sepConj_mono f28
-      (Entails.trans (Carbon.sepConj_mono f30
-        (Entails.trans (Carbon.sepConj_mono f40
-          (Entails.trans (Carbon.sepConj_mono (Carbon.bupd_intro (ptsToUninit (sp + 0x50#64) 8))
-            (Entails.trans (Carbon.sepConj_mono f58
-              (Entails.trans (Carbon.sepConj_mono (Carbon.bupd_intro (ptsToUninit (sp + 0x60#64) 0xf0))
-                (Entails.trans (Carbon.sepConj_mono f150
-                  (Entails.trans (Carbon.sepConj_mono f160
-                    (Entails.trans (Carbon.sepConj_mono f170
-                      (Entails.trans (Carbon.sepConj_mono f180 f190) (Carbon.bupd_sepConj _ _)))
-                      (Carbon.bupd_sepConj _ _)))
-                    (Carbon.bupd_sepConj _ _)))
-                  (Carbon.bupd_sepConj _ _)))
-                (Carbon.bupd_sepConj _ _)))
-              (Carbon.bupd_sepConj _ _)))
-            (Carbon.bupd_sepConj _ _)))
-          (Carbon.bupd_sepConj _ _)))
-        (Carbon.bupd_sepConj _ _)))
-      (Carbon.bupd_sepConj _ _)
-  refine Carbon.goal_bupd_trans _ _ _ step_all (Entails.trans ?_ (Carbon.bupd_intro _))
+    Entails.trans (AtomSep.sepConj_mono f28
+      (Entails.trans (AtomSep.sepConj_mono f30
+        (Entails.trans (AtomSep.sepConj_mono f40
+          (Entails.trans (AtomSep.sepConj_mono (AtomSep.bupd_intro (ptsToUninit (sp + 0x50#64) 8))
+            (Entails.trans (AtomSep.sepConj_mono f58
+              (Entails.trans (AtomSep.sepConj_mono (AtomSep.bupd_intro (ptsToUninit (sp + 0x60#64) 0xf0))
+                (Entails.trans (AtomSep.sepConj_mono f150
+                  (Entails.trans (AtomSep.sepConj_mono f160
+                    (Entails.trans (AtomSep.sepConj_mono f170
+                      (Entails.trans (AtomSep.sepConj_mono f180 f190) (AtomSep.bupd_sepConj _ _)))
+                      (AtomSep.bupd_sepConj _ _)))
+                    (AtomSep.bupd_sepConj _ _)))
+                  (AtomSep.bupd_sepConj _ _)))
+                (AtomSep.bupd_sepConj _ _)))
+              (AtomSep.bupd_sepConj _ _)))
+            (AtomSep.bupd_sepConj _ _)))
+          (AtomSep.bupd_sepConj _ _)))
+        (AtomSep.bupd_sepConj _ _)))
+      (AtomSep.bupd_sepConj _ _)
+  refine AtomSep.goal_bupd_trans _ _ _ step_all (Entails.trans ?_ (AtomSep.bupd_intro _))
   apply Entails.of_eq
   have spu : ∀ (off m n : Nat), m + n ≤ 2 ^ 64 →
       ptsToUninit (sp + BitVec.ofNat 64 off) (m + n) =
@@ -494,14 +494,14 @@ theorem step_ser_phase1_sample {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         polySlots128 (sp + 0x2ad0#64) .full (PolyVec128 a22) ∗ R)) := by invntt_frame
   refine Reaches.bupd_left
     (Entails.trans hpull_cst
-      (Carbon.goal_bupd_trans _ _ _
-        (Entails.trans (Carbon.sepConj_mono (free_sampleNttConstSlots sp seed) (Carbon.bupd_intro _))
-          (Carbon.bupd_sepConj _ _))
-        (Entails.trans ?_ (Carbon.bupd_intro _))))
+      (AtomSep.goal_bupd_trans _ _ _
+        (Entails.trans (AtomSep.sepConj_mono (free_sampleNttConstSlots sp seed) (AtomSep.bupd_intro _))
+          (AtomSep.bupd_sepConj _ _))
+        (Entails.trans ?_ (AtomSep.bupd_intro _))))
     (hcont rbFin a00 a01 a02 a10 a11 a12 a20 a21 a22 rfl rfl
       ⟨hb0.1, hb0.2.1, hb0.2.2, hb1.1, hb1.2.1, hb1.2.2, hb2.1, hb2.2.1, hb2.2.2⟩
       hr0 hr1 hr2)
-  rw [← split_uninit_2cd0_sample sp, ← Carbon.sepConj_assoc, hm_28]
+  rw [← split_uninit_2cd0_sample sp, ← AtomSep.sepConj_assoc, hm_28]
   invntt_frame
 
 end LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleRow

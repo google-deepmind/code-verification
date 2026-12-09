@@ -60,8 +60,8 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.PoolAlloc5b
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac GName)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (AbiCallOk SepProp SepPersistent Dfrac GName)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (memsetSpec memmoveSpec)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoGames.LibsignalSession (ShaCompress)

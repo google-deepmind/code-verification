@@ -10,7 +10,8 @@ limitations under the License.
 module
 
 public import Arm64.Trusted.Linux.Program
-public import Arm64.Trusted.Object.Reloc
+public import Arm64.Trusted.Pure.Align
+public import Arm64.Trusted.Pure.Bytes
 public import Arm64.Trusted.Surface.IncludeBytes
 
 /-!
@@ -29,12 +30,35 @@ namespace Testing.Generators
 
 open Arm64
 
-/-- Untrusted test-only relocatable text block for `CompiledBinaryFixture` (`D11.A`). -/
+/-- Local test-only relocation kinds used by `CompiledBinaryFixture`. -/
+inductive FixtureRelocKind where
+  | call26 | jump26 | adrpHi21 | addLo12 | abs64
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Local test-only relocation entry for `CompiledBinaryFixture`. -/
+structure FixtureRelocEntry where
+  off : Nat
+  kind : FixtureRelocKind
+  sym : String
+  addend : Int := 0
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Local test-only `.rodata` symbol entry for `CompiledBinaryFixture`. -/
+structure FixtureSymDataInfo where
+  sym : String
+  align : Nat := 1
+  readOnly : Bool := true
+  bytes : List (BitVec 8) := []
+  zeroTail : Nat := 0
+  relocs : List FixtureRelocEntry := []
+  deriving Inhabited
+
+/-- Untrusted test-only relocatable text block for `CompiledBinaryFixture`. -/
 structure FixtureCodeBlock where
   code : List (BitVec 8)
   align : Nat := 4
   symbols : List (String × Nat) := []
-  relocs : List Obj.RelocEntry := []
+  relocs : List FixtureRelocEntry := []
   externs : List String := []
   deriving Inhabited
 
@@ -42,7 +66,7 @@ structure FixtureCodeBlock where
 structure FixturePlacedLib where
   name : String
   text : FixtureCodeBlock
-  data : List Obj.SymDataInfo := []
+  data : List FixtureSymDataInfo := []
   exports : List String := []
   deriving Inhabited
 
@@ -65,22 +89,33 @@ def FixtureCodeBlock.patchedWord (blk : FixtureCodeBlock) (pl : FixturePlacement
     let target := if r.addend == 0 then symAddr else symAddr + BitVec.ofInt 64 r.addend
     let place := pl.base + BitVec.ofNat 64 off
     match r.kind with
-    | .call26 | .jump26 => Obj.branchWord w place target
-    | .adrpHi21 | .adrpHi21Nc | .adrGotPage | .tlsieAdrGottprelPage21 => Obj.adrpWord w place target
-    | .addLo12 | .ldst8Lo12 => Obj.lo12Word 0 w target
-    | .ldst16Lo12 => Obj.lo12Word 1 w target
-    | .ldst32Lo12 => Obj.lo12Word 2 w target
-    | .ldst64Lo12 | .ld64GotLo12Nc | .tlsieLd64GottprelLo12Nc => Obj.lo12Word 3 w target
-    | .ldst128Lo12 => Obj.lo12Word 4 w target
-    | _ => w
+    | .call26 | .jump26 =>
+      let imm26 : BitVec 32 := ((target - place) >>> 2).truncate 32 &&& 0x03ffffff#32
+      (w &&& 0xfc000000#32) ||| imm26
+    | .adrpHi21 =>
+      let pgOff := (Obj.pageOf target - Obj.pageOf place) >>> 12
+      let immlo : BitVec 32 := (pgOff.truncate 32 &&& 0x3#32) <<< 29
+      let immhi : BitVec 32 := ((pgOff >>> 2).truncate 32 &&& 0x7ffff#32) <<< 5
+      (w &&& 0x9f00001f#32) ||| immlo ||| immhi
+    | .addLo12 =>
+      let imm12 : BitVec 32 := (Obj.lo12Of target).truncate 32 <<< 10
+      (w &&& 0xffc003ff#32) ||| imm12
+    | .abs64 => w
 
 /-- Relocated text bytes of `FixtureCodeBlock` under `pl`. -/
 def FixtureCodeBlock.patched (blk : FixtureCodeBlock) (pl : FixturePlacement) : List (BitVec 8) :=
   (List.range (blk.code.length / 4)).flatMap fun j =>
     Obj.bytesOfWordLE (blk.patchedWord pl (4 * j))
 
-/-- Materialize `FixturePlacedLib` at `pl` as an `Arm64.Program`. -/
-def FixturePlacedLib.program (lib : FixturePlacedLib) (pl : FixturePlacement) : Program :=
+/-- Test-only relocated code image container for `CompiledBinary`. -/
+structure FixtureImage where
+  base : BitVec 64
+  code : List (BitVec 8)
+  symbols : List (String × Nat)
+  stubs : List (String × Nat)
+
+/-- Materialize `FixturePlacedLib` at `pl` as a `FixtureImage`. -/
+def FixturePlacedLib.image (lib : FixturePlacedLib) (pl : FixturePlacement) : FixtureImage :=
   { base := pl.base
     code := lib.text.patched pl
     symbols := lib.text.symbols
@@ -211,7 +246,7 @@ def fixtureText : FixtureCodeBlock where
     "_RNvNtCskxtBwYRO61I_4core9panicking5panic"]
 
 /-- The data objects of the compiled fixture. -/
-def fixtureData : List Obj.SymDataInfo := [
+def fixtureData : List FixtureSymDataInfo := [
   { sym := "examples:.rodata..Lanon.0"
     align := 1
     readOnly := true

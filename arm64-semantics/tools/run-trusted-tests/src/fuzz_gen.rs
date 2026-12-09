@@ -344,8 +344,8 @@ pub fn load_risu_patterns(path: &Path) -> Vec<RisuPattern> {
     out
 }
 
-/// Names of the 49 instruction families in `Arm64.decode` (`Decode.lean`).
-pub const FAMILY_NAMES: [&str; 49] = [
+/// Names of the 51 instruction families in `Arm64.decode` (`Decode.lean`).
+pub const FAMILY_NAMES: [&str; 51] = [
     "01_nop_hint_dmb_clrex",
     "02_pc_rel_adr_adrp",
     "03_add_sub_imm",
@@ -395,9 +395,11 @@ pub const FAMILY_NAMES: [&str; 49] = [
     "47_fp_dataproc_1_2_cmp_imm_ccmp_csel",
     "48_fp_dataproc_3_fmadd_fmsub_fnmadd_fnmsub",
     "49_fp_fixed_point_conv",
+    "50_simd_by_element",
+    "51_simd_scalar",
 ];
 
-/// Generate one 16-word (128-byte) single-instruction batch record for family `fam_idx` (`0..49`).
+/// Generate one 16-word (128-byte) single-instruction batch record for family `fam_idx` (`0..51`).
 pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16] {
     let r = rng.next_u32();
     let rd = r & 0x1f;
@@ -637,19 +639,62 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
             (q << 30) | 0x0c00_0000 | (l_bit << 22) | (opcode << 12) | (sz_use << 10) | (rn << 5) | rd
         }
         35 => {
+            // AdvSIMD LD1R..LD4R (no-offset, post-index #imm, post-index Xm)
             let q = (r >> 30) & 1;
             let sz = (r >> 10) & 3;
-            match (r >> 12) & 3 {
-                0 => (q << 30) | 0x0d40_c000 | (sz << 10) | (rn << 5) | rd, // LD1R (no offset)
-                1 => (q << 30) | 0x0d60_e000 | (sz << 10) | (rn << 5) | rd, // LD4R (no offset)
-                2 => (q << 30) | 0x0dff_e000 | (sz << 10) | (rn << 5) | rd, // LD4R (post-index #imm)
-                _ => (q << 30) | 0x0de0_e000 | (rm << 16) | (sz << 10) | (rn << 5) | rd, // LD4R (post-index Xm)
-            }
+            let r_bit = (r >> 21) & 1;
+            let opc_lo = (r >> 13) & 1;
+            let post_idx = (r >> 23) & 1;
+            let rm_field = if post_idx == 0 {
+                0u32
+            } else if ((r >> 16) & 1) == 0 {
+                31u32
+            } else {
+                rm
+            };
+            let opc = 0b110u32 | opc_lo;
+            (q << 30)
+                | 0x0d40_0000
+                | (post_idx << 23)
+                | (r_bit << 21)
+                | (rm_field << 16)
+                | (opc << 13)
+                | (sz << 10)
+                | (rn << 5)
+                | rd
         }
         36 => {
+            // AdvSIMD LD1-LD4 / ST1-ST4 single-structure (no-offset, post-index #imm, post-index Xm)
             let q = (r >> 30) & 1;
-            let (opc, s_bit, sz) = [(0u32, 0u32, 0u32), (2, 0, 0), (4, 0, 0), (4, 0, 1)][(r as usize) % 4];
-            (q << 30) | 0x0d9f_0000 | (opc << 13) | (s_bit << 12) | (sz << 10) | (rn << 5) | rd // ST1 single post #imm
+            let l_bit = (r >> 22) & 1;
+            let r_bit = (r >> 21) & 1;
+            let opc_lo = (r >> 13) & 1;
+            let post_idx = (r >> 23) & 1;
+            let rm_field = if post_idx == 0 {
+                0u32
+            } else if ((r >> 16) & 1) == 0 {
+                31u32
+            } else {
+                rm
+            };
+            let (scale, s_bit, sz) = [
+                (0u32, (r >> 12) & 1, (r >> 10) & 3),
+                (1, (r >> 12) & 1, ((r >> 11) & 1) << 1),
+                (2, (r >> 12) & 1, 0),
+                (2, 0, 1),
+            ][((r >> 24) as usize) % 4];
+            let opc = (scale << 1) | opc_lo;
+            (q << 30)
+                | 0x0d00_0000
+                | (post_idx << 23)
+                | (l_bit << 22)
+                | (r_bit << 21)
+                | (rm_field << 16)
+                | (opc << 13)
+                | (s_bit << 12)
+                | (sz << 10)
+                | (rn << 5)
+                | rd
         }
         37 => {
             // Crypto / Hash / Polynomial: AES, PMULL, SHA-1, SHA-256, SHA-512, SHA-3
@@ -977,13 +1022,132 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
             let o0 = (r >> 15) & 1;
             0x1f00_0000 | (ftype << 22) | (o1 << 21) | (rm << 16) | (o0 << 15) | (ra << 10) | (rn << 5) | rd
         }
-        _ => {
+        48 => {
             // Scalar FP fixed-point conversion: SCVTF, UCVTF, FCVTZS, FCVTZU
             let ftype = (r >> 22) & 1;
             let fbits = if sf == 1 { ((r >> 10) % 64) + 1 } else { ((r >> 10) % 32) + 1 };
             let scale = 64 - fbits;
             let (rmode, opc) = [(3u32, 0u32), (3, 1), (0, 2), (0, 3)][(r as usize) % 4];
             (sf << 31) | 0x1e00_0000 | (ftype << 22) | (rmode << 19) | (opc << 16) | (scale << 10) | (rn << 5) | rd
+        }
+        49 => {
+            // AdvSIMD vector and scalar by indexed element (integer, widening, saturating, RDM, DotProd, FP16/32/64)
+            let q = (r >> 30) & 1;
+            let l = (r >> 21) & 1;
+            let m = (r >> 20) & 1;
+            let h = (r >> 11) & 1;
+            let rm4 = rm & 0xf;
+            let mode = (r >> 24) % 4;
+            match mode {
+                0 => {
+                    // Vector integer by-element (MUL, MLA, MLS, SMLAL, UMLAL, SMLSL, UMLSL, SMULL, UMULL,
+                    // SQDMULH, SQRDMULH, SQRDMLAH, SQRDMLSH, SQDMLAL, SQDMLSL, SQDMULL)
+                    let (u, opc) = [
+                        (0u32, 0x2u32), (0, 0x3), (0, 0x6), (0, 0x7), (0, 0x8), (0, 0xa), (0, 0xb),
+                        (0, 0xc), (0, 0xd), (1, 0x0), (1, 0x2), (1, 0x4), (1, 0x6), (1, 0xa), (1, 0xd), (1, 0xf),
+                    ][(r as usize >> 12) % 16];
+                    let sz = 1 + ((r >> 22) & 1); // 01 (16-bit) or 10 (32-bit)
+                    (q << 30) | (u << 29) | 0x0f00_0000 | (sz << 22) | (l << 21) | (m << 20) | (rm4 << 16) | (opc << 12) | (h << 11) | (rn << 5) | rd
+                }
+                1 => {
+                    // Scalar integer by-element (SQDMLAL, SQDMLSL, SQDMULL, SQDMULH, SQRDMULH, SQRDMLAH, SQRDMLSH)
+                    let (u, opc) = [
+                        (0u32, 0x3u32), (0, 0x7), (0, 0xb), (0, 0xc), (0, 0xd), (1, 0xd), (1, 0xf),
+                    ][(r as usize >> 12) % 7];
+                    let sz = 1 + ((r >> 22) & 1);
+                    (u << 29) | 0x5f00_0000 | (sz << 22) | (l << 21) | (m << 20) | (rm4 << 16) | (opc << 12) | (h << 11) | (rn << 5) | rd
+                }
+                2 => {
+                    // SDOT / UDOT by element
+                    let u = (r >> 29) & 1;
+                    (q << 30) | (u << 29) | 0x0f80_e000 | (l << 21) | (m << 20) | (rm4 << 16) | (h << 11) | (rn << 5) | rd
+                }
+                _ => {
+                    // Vector or scalar FP by-element: FMLA, FMLS, FMUL, FMULX (half/single/double)
+                    let scalar = (r >> 28) & 1;
+                    let (u, opc) = [(0u32, 0x1u32), (0, 0x5), (0, 0x9), (1, 0x9)][(r as usize >> 12) % 4];
+                    let (sz, l_use, q_use) = match (r >> 22) % 3 {
+                        0 => (0u32, l, q),            // half precision (FEAT_FP16)
+                        1 => (2u32, l, q),            // single precision
+                        _ => (3u32, 0u32, 1u32),      // double precision (`L=0`, `Q=1` for vector)
+                    };
+                    let base = if scalar == 1 { 0x5f00_0000 } else { (q_use << 30) | 0x0f00_0000 };
+                    base | (u << 29) | (sz << 22) | (l_use << 21) | (m << 20) | (rm4 << 16) | (opc << 12) | (h << 11) | (rn << 5) | rd
+                }
+            }
+        }
+        _ => {
+            // AdvSIMD scalar: shiftImm, threeSame, threeDiff, twoRegMisc, pairwise FP
+            let sub = (r >> 24) % 5;
+            match sub {
+                0 => {
+                    // Scalar shift by immediate
+                    let immb = (r >> 16) & 7;
+                    let (u, opc, mode) = [
+                        (0u32, 0b00000u32, 0u32), (1, 0b00000, 0), (0, 0b00010, 0), (1, 0b00010, 0),
+                        (0, 0b00100, 0), (1, 0b00100, 0), (0, 0b00110, 0), (1, 0b00110, 0),
+                        (1, 0b01000, 0), (1, 0b01010, 0),
+                        (1, 0b01100, 1), (0, 0b01110, 1), (1, 0b01110, 1),
+                        (1, 0b10000, 2), (1, 0b10001, 2), (0, 0b10010, 2), (1, 0b10010, 2),
+                        (0, 0b10011, 2), (1, 0b10011, 2),
+                        (0, 0b11100, 3), (1, 0b11100, 3), (0, 0b11111, 3), (1, 0b11111, 3),
+                    ][(r as usize >> 11) % 23];
+                    let immh = match mode {
+                        0 => 8u32 | ((r >> 19) & 7),             // 64-bit
+                        1 => 1u32 + ((r >> 19) % 15),            // any non-zero
+                        2 => 1u32 + ((r >> 19) % 7),             // narrowing (immh[3]=0)
+                        _ => 4u32 + ((r >> 19) % 12),            // fixed-point 32/64-bit (immh >= 4)
+                    };
+                    (u << 29) | 0x5f00_0400 | (immh << 19) | (immb << 16) | (opc << 11) | (rn << 5) | rd
+                }
+                1 => {
+                    // Scalar three same (integer + FP)
+                    let sz = (r >> 22) & 3;
+                    let (u, opc, sz_use) = [
+                        (0u32, 0b00001u32, sz), (1, 0b00001, sz), (0, 0b00101, sz), (1, 0b00101, sz),
+                        (0, 0b01001, sz), (1, 0b01001, sz), (0, 0b01011, sz), (1, 0b01011, sz),
+                        (0, 0b00110, 3), (1, 0b00110, 3), (0, 0b00111, 3), (1, 0b00111, 3),
+                        (0, 0b01000, 3), (1, 0b01000, 3), (0, 0b01010, 3), (1, 0b01010, 3),
+                        (0, 0b10000, 3), (1, 0b10000, 3), (0, 0b10001, 3), (1, 0b10001, 3),
+                        (0, 0b10110, 1 + (sz & 1)), (1, 0b10110, 1 + (sz & 1)),
+                        (0, 0b11011, sz & 1), (0, 0b11100, sz & 1), (0, 0b11111, sz),
+                        (1, 0b11100, sz), (1, 0b11101, sz),
+                    ][(r as usize >> 11) % 27];
+                    (u << 29) | 0x5e20_0400 | (sz_use << 22) | (rm << 16) | (opc << 11) | (rn << 5) | rd
+                }
+                2 => {
+                    // Scalar three different: SQDMLAL, SQDMLSL, SQDMULL
+                    let sz = 1 + ((r >> 22) & 1);
+                    let opc = [9u32, 11, 13][(r as usize >> 12) % 3];
+                    0x5e20_0000 | (sz << 22) | (rm << 16) | (opc << 12) | (rn << 5) | rd
+                }
+                3 => {
+                    // Scalar two-register miscellaneous
+                    let sz = (r >> 22) & 3;
+                    let (u, opc, sz_use) = [
+                        (0u32, 0b00011u32, sz), (1, 0b00011, sz), (0, 0b00111, sz), (1, 0b00111, sz),
+                        (0, 0b01000, 3), (1, 0b01000, 3), (0, 0b01001, 3), (1, 0b01001, 3),
+                        (0, 0b01010, 3), (0, 0b01011, 3), (1, 0b01011, 3),
+                        (1, 0b10010, sz % 3), (0, 0b10100, sz % 3), (1, 0b10100, sz % 3),
+                        (1, 0b10110, 1), // FCVTXN
+                        (0, 0b11010, sz), (1, 0b11010, sz), // FCVTN/P
+                        (0, 0b11011, sz & 1), (1, 0b11011, sz & 1), // FCVTM
+                        (0, 0b11100, sz & 1), (1, 0b11100, sz & 1), // FCVTA
+                        (0, 0b11101, 2 | (sz & 1)), (1, 0b11101, 2 | (sz & 1)), // FRECPE/FRSQRTE
+                        (0, 0b01100, 2 | (sz & 1)), (1, 0b01100, 2 | (sz & 1)), // FCMGT/GE #0.0
+                        (0, 0b01101, 2 | (sz & 1)), (1, 0b01101, 2 | (sz & 1)), // FCMEQ/LE #0.0
+                        (0, 0b01110, 2 | (sz & 1)), // FCMLT #0.0
+                        (0, 0b11111, 2 | (sz & 1)), // FRECPX
+                    ][(r as usize >> 12) % 29];
+                    (u << 29) | 0x5e20_0800 | (sz_use << 22) | (opc << 12) | (rn << 5) | rd
+                }
+                _ => {
+                    // Scalar pairwise FP: FMAXNMP, FMINNMP, FMAXP, FMINP
+                    let sz = (r >> 22) & 3;
+                    let opc = if ((r >> 12) & 1) == 0 { 0b01100u32 } else { 0b01111u32 };
+                    0x7e30_0800 | (sz << 22) | (opc << 12) | (rn << 5) | rd
+                }
+            }
         }
     };
 

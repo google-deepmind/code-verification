@@ -64,11 +64,11 @@ theorem LineWriterBufInv_last_ne_newline {cap : Nat} {bufBytes : List (BitVec 8)
     bufBytes[bufBytes.length - 1]'(by omega) ≠ NEWLINE_BYTE :=
   hinv.2 _ (List.getElem_mem (by omega))
 
-/-- `Carbon.Pure.readSlice` of the final byte of a non-empty `bufBytes` yields `[bufBytes[len - 1]]`. -/
+/-- `AtomSep.Pure.readSlice` of the final byte of a non-empty `bufBytes` yields `[bufBytes[len - 1]]`. -/
 theorem readSlice_last_byte {bufBytes : List (BitVec 8)} (hpos : 0 < bufBytes.length) :
-    Carbon.Pure.readSlice bufBytes (bufBytes.length - 1) 1 =
+    AtomSep.Pure.readSlice bufBytes (bufBytes.length - 1) 1 =
       [bufBytes[bufBytes.length - 1]'(by omega)] := by
-  unfold Carbon.Pure.readSlice
+  unfold AtomSep.Pure.readSlice
   have hdrop_len : (bufBytes.drop (bufBytes.length - 1)).length = 1 := by
     rw [List.length_drop]
     omega

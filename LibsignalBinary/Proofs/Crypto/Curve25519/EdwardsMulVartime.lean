@@ -33,12 +33,12 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulVartime
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac AbiCallOk AbiSpec Entails emp
   ptsTo ptsToUninit ptsToU64 ptsToU128 ptsToUninit_add
   sepConj_assoc sepConj_mono_left sepConj_mono_right sepExists bupd_intro
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Common (
   EdPoint edZero edBasepoint edOnCurve edAdd edSub edSmul leBytesToNat fpMul
 )
@@ -173,10 +173,10 @@ private theorem wpOps_call_mul {pl ab argIdxs rest env P R dst pA pB dqA dqB a b
   · rw [hargs]; ir_abi_simp; dsimp only [fe51MulSpec]
     exact Entails.trans hent
       (Entails.trans (by sep_perm)
-        (sepConj_mono_left R (Carbon.pure_sepConj_intro_left ⟨rfl, rfl, rfl, ha, hb, hdst, hpA, hpB⟩ Entails.rfl)))
+        (sepConj_mono_left R (AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, rfl, ha, hb, hdst, hpA, hpB⟩ Entails.rfl)))
   · rw [hargs]; ir_abi_simp; dsimp only [fe51MulSpec]
     refine VDec.IR.wpOps.conseq (by sep_perm) ?_
-    rw [Carbon.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro t
+    rw [AtomSep.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro t
     rw [sepConj_assoc]; apply VDec.IR.wpOps_pure_left; rintro ⟨ht, hfp⟩
     exact VDec.IR.wpOps.conseq (by sep_perm) (hnext t ht hfp)
 
@@ -196,10 +196,10 @@ private theorem wpOps_call_pow2k {pl ab argIdxs rest env P R dst src dqIn fe k k
       apply BitVec.eq_of_toNat_eq; simp
     exact Entails.trans hent
       (Entails.trans (by sep_perm)
-        (sepConj_mono_left R (Carbon.pure_sepConj_intro_left ⟨rfl, rfl, htr, hk0, hk32, hfe, hdst, hsrc⟩ Entails.rfl)))
+        (sepConj_mono_left R (AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, htr, hk0, hk32, hfe, hdst, hsrc⟩ Entails.rfl)))
   · rw [hargs]; ir_abi_simp; dsimp only [fe51Pow2kSpec]
     refine VDec.IR.wpOps.conseq (by sep_perm) ?_
-    rw [Carbon.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro t
+    rw [AtomSep.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro t
     rw [sepConj_assoc]; apply VDec.IR.wpOps_pure_left; rintro ⟨ht, hfp⟩
     exact VDec.IR.wpOps.conseq (by sep_perm) (hnext t ht hfp)
 
@@ -217,15 +217,15 @@ private theorem wpOps_call_double {pl ab argIdxs rest env P R dst src dqIn p Q k
   · rw [hargs]; ir_abi_simp; dsimp only [projDoubleSpec]
     exact Entails.trans hent
       (Entails.trans (by sep_perm)
-        (sepConj_mono_left R (Carbon.pure_sepConj_intro_left ⟨rfl, rfl, hp, hdst, hsrc⟩ Entails.rfl)))
+        (sepConj_mono_left R (AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, hp, hdst, hsrc⟩ Entails.rfl)))
   · rw [hargs]; ir_abi_simp; dsimp only [projDoubleSpec]
     refine VDec.IR.wpOps.conseq (by sep_perm) ?_
-    rw [Carbon.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro c
+    rw [AtomSep.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro c
     rw [sepConj_assoc]; apply VDec.IR.wpOps_pure_left; intro hc
     exact VDec.IR.wpOps.conseq (by sep_perm) (hnext c hc)
 
 private theorem wpOps_call_edOp {pl ab symIdx argIdxs rest env P R dst sPtr oPtr dqS dqO p n kCont}
-    {spec : Carbon.AbiSpec} {outPt : EdPoint}
+    {spec : AtomSep.AbiSpec} {outPt : EdPoint}
     (hmem : (vtCallees pl).2 symIdx (VDec.Lift.abiCallSpecSret 2 0 spec))
     (hpre : ∀ rb, rb.x8 = dst → rb.x0 = sPtr → rb.x1 = oPtr →
       (ptsToUninit dst 160 ∗ ptsTo sPtr dqS (ed51Bytes p) ∗ ptsTo oPtr dqO n) ⊢ spec.pre rb)
@@ -243,7 +243,7 @@ private theorem wpOps_call_edOp {pl ab symIdx argIdxs rest env P R dst sPtr oPtr
     exact Entails.trans hent (Entails.trans (by sep_perm) (sepConj_mono_left R (hpre _ rfl rfl rfl)))
   · rw [hargs]; ir_abi_simp
     refine VDec.IR.wpOps.conseq (Entails.trans (sepConj_mono_left R (hpost _ _)) (by sep_perm)) ?_
-    rw [Carbon.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro c
+    rw [AtomSep.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro c
     rw [sepConj_assoc]; apply VDec.IR.wpOps_pure_left; intro hc
     exact VDec.IR.wpOps.conseq (by sep_perm) (hnext c hc)
 
@@ -366,7 +366,7 @@ private theorem naf5_vdec_reaches {pl ab post tailPost}
         nafEval (List.replicate 256 0#8) + (((leBytesToNat aBytes) / 2 ^ 0 + 0 : Nat) : Int) * (2 ^ 0 : Int) =
           (leBytesToNat aBytes : Int)⌝ ∗
       ptsTo (ab 0) .full (List.replicate 256 0#8) ∗ wordsP)
-    (Carbon.pure_sepConj_intro_left ⟨by decide, by decide, List.length_replicate,
+    (AtomSep.pure_sepConj_intro_left ⟨by decide, by decide, List.length_replicate,
       fun j _ => Or.inl (getD_replicate_zero 256 j), fun j _ _ => getD_replicate_zero 256 j,
       by rw [nafEval_replicate_zero]; simp⟩ Entails.rfl) ?_
   refine irReaches_nat_loop_tail (α := Nat × Nat × List (BitVec 8))
@@ -407,11 +407,11 @@ private theorem naf5_vdec_reaches {pl ab post tailPost}
       have hodd : buf % 2 = 1 := (naf_bit0_iff (by omega)).1.mp hodd_b
       obtain ⟨hc'_le, hd_val, hd_eq, hc'_hi⟩ := naf5_odd_props hbuf_lt hodd
       obtain ⟨_, hc'_ir, hd_ir⟩ := naf5_ir_step hbuf_lt
-      ir_enter; ir_steps_q
+      ir_enter; ir_pure
       apply VDec.IR.wpOps_store8_byte (base := ab 0) (off := pos) (fullBs := ds)
         (by sep_perm) (by simp [VDec.IR.envGet]) (by omega)
       ir_steps_q
-      have hval_st : ((if Arm64.ConditionHolds .HI (Carbon.subPState (BitVec.ofNat 64 buf) 0xf#64) then
+      have hval_st : ((if Arm64.ConditionHolds .HI (AtomSep.subPState (BitVec.ofNat 64 buf) 0xf#64) then
             (BitVec.zeroExtend 64 (0xffffffe0#32 : BitVec 32)).truncate 32 else 0#32) +
           (BitVec.ofNat 64 buf).truncate 32).truncate 8 = naf5Digit buf := hd_ir
       simp only [hval_st, hc'_ir]
@@ -441,7 +441,7 @@ private theorem naf5_vdec_reaches {pl ab post tailPost}
         simp only [hpos5]
         refine VDec.IR.IRReaches.conseq ?_ (ih (pos + 5, naf5Carry buf, ds') (by dsimp; omega))
         dsimp only
-        refine Carbon.pure_sepConj_intro_left ⟨by omega, hc'_le, hds'_len, hds'_val, ?_, hinv'⟩ Entails.rfl
+        refine AtomSep.pure_sepConj_intro_left ⟨by omega, hc'_le, hds'_len, hds'_val, ?_, hinv'⟩ Entails.rfl
         intro j hge hj
         rw [show ds'.getD j 0#8 = ds.getD j 0#8 by
           simp [ds', List.getD, List.getElem?_set_ne (show pos ≠ j by omega)]]
@@ -480,7 +480,7 @@ private theorem naf5_vdec_reaches {pl ab post tailPost}
           rw [← hp1, BitVec.sub_sub]
         rw [hp1, hnp1]
         refine VDec.IR.IRReaches.conseq ?_ (ih (pos + 1, carry, ds) (by dsimp; omega))
-        exact Carbon.pure_sepConj_intro_left ⟨hlt256, hcarry, hds_len, hds_val,
+        exact AtomSep.pure_sepConj_intro_left ⟨hlt256, hcarry, hds_len, hds_val,
           fun j hge hj => hds_zero j (by omega) hj, hinv'⟩ Entails.rfl
       · -- Not taken (`pos = 255`) → BLK 6 → BLK 8
         intro hne
@@ -492,7 +492,7 @@ private theorem naf5_vdec_reaches {pl ab post tailPost}
         ir_enter; ir_steps_q
         exact hcont ds hds_len hds_val heval
   -- Execute BLK 2 (and optional BLK 3 seam load)
-  ir_enter; ir_steps_q
+  ir_enter; ir_pure
   apply words5_load_at (base := ab 0 + 512#64) (w0 := w0) (w1 := w1) (w2 := w2) (w3 := w3) (q := pos / 64)
     (R := ptsTo (ab 0) .full ds ∗ R)
     (by omega) (by simp [VDec.IR.envGet, addr_off_word_pos hpos])
@@ -507,7 +507,7 @@ private theorem naf5_vdec_reaches {pl ab post tailPost}
   · -- Not taken (`59 ≤ pos % 64`): BLK 3 seam load → BLK 4
     intro hcc
     have hge59 : 59 ≤ pos % 64 := (pos_cc_lt59_iff hpos).2.mp hcc
-    ir_enter; ir_steps_q
+    ir_enter; ir_pure
     apply words5_load_at (base := ab 0 + 512#64) (w0 := w0) (w1 := w1) (w2 := w2) (w3 := w3) (q := pos / 64 + 1)
       (R := ptsTo (ab 0) .full ds ∗ R)
       (by omega) (by
@@ -552,7 +552,7 @@ private theorem naf8_vdec_reaches {pl ab post tailPost}
         nafEval (List.replicate 256 0#8) + (((leBytesToNat bBytes) / 2 ^ 0 + 0 : Nat) : Int) * (2 ^ 0 : Int) =
           (leBytesToNat bBytes : Int)⌝ ∗
       ptsTo (ab 0 + 256#64) .full (List.replicate 256 0#8) ∗ wordsP)
-    (Carbon.pure_sepConj_intro_left ⟨by decide, by decide, List.length_replicate,
+    (AtomSep.pure_sepConj_intro_left ⟨by decide, by decide, List.length_replicate,
       fun j _ => Or.inl (getD_replicate_zero 256 j), fun j _ _ => getD_replicate_zero 256 j,
       by rw [nafEval_replicate_zero]; simp⟩ Entails.rfl) ?_
   refine irReaches_nat_loop_tail (α := Nat × Nat × List (BitVec 8))
@@ -590,7 +590,7 @@ private theorem naf8_vdec_reaches {pl ab post tailPost}
       have hodd : buf % 2 = 1 := (naf_bit0_iff hbuf_lt).1.mp hodd_b
       obtain ⟨hc'_le, hd_val, hd_eq, hc'_hi⟩ := naf8_odd_props hbuf_lt hodd
       have hc'_ir := naf8_ir_carry hbuf_lt
-      ir_enter; ir_steps_q
+      ir_enter; ir_pure
       apply VDec.IR.wpOps_store8_byte (base := ab 0 + 256#64) (off := pos) (fullBs := ds)
         (by sep_perm) (by simp [VDec.IR.envGet]) (by omega)
       ir_steps_q
@@ -623,7 +623,7 @@ private theorem naf8_vdec_reaches {pl ab post tailPost}
         simp only [hpos8]
         refine VDec.IR.IRReaches.conseq ?_ (ih (pos + 8, naf8Carry buf, ds') (by dsimp; omega))
         dsimp only
-        refine Carbon.pure_sepConj_intro_left ⟨by omega, hc'_le, hds'_len, hds'_val, ?_, hinv'⟩ Entails.rfl
+        refine AtomSep.pure_sepConj_intro_left ⟨by omega, hc'_le, hds'_len, hds'_val, ?_, hinv'⟩ Entails.rfl
         intro j hge hj
         rw [show ds'.getD j 0#8 = ds.getD j 0#8 by
           simp [ds', List.getD, List.getElem?_set_ne (show pos ≠ j by omega)]]
@@ -661,7 +661,7 @@ private theorem naf8_vdec_reaches {pl ab post tailPost}
           rw [← hp1, BitVec.sub_sub]
         rw [hp1, hnp1]
         refine VDec.IR.IRReaches.conseq ?_ (ih (pos + 1, carry, ds) (by dsimp; omega))
-        exact Carbon.pure_sepConj_intro_left ⟨hlt256, hcarry, hds_len, hds_val,
+        exact AtomSep.pure_sepConj_intro_left ⟨hlt256, hcarry, hds_len, hds_val,
           fun j hge hj => hds_zero j (by omega) hj, hinv'⟩ Entails.rfl
       · intro hne
         have hp255 : pos = 255 := (pos_ne_256_iff hpos).2.mp hne
@@ -671,7 +671,7 @@ private theorem naf8_vdec_reaches {pl ab post tailPost}
           subst hp255; rw [hdiv0, hc0] at hinv; simpa using hinv
         ir_enter; ir_steps_q
         exact hcont ds hds_len hds_val heval
-  ir_enter; ir_steps_q
+  ir_enter; ir_pure
   apply words5_load_at (base := ab 0 + 512#64) (w0 := w0) (w1 := w1) (w2 := w2) (w3 := w3) (q := pos / 64)
     (R := ptsTo (ab 0 + 256#64) .full ds ∗ R)
     (by omega) (by simp [VDec.IR.envGet, addr_off_word_pos hpos])
@@ -684,7 +684,7 @@ private theorem naf8_vdec_reaches {pl ab post tailPost}
       (hblk12 _ fun b hb => extract_single_word_bits hb_len hb_lt pos 8 hpos (by omega) b hb)
   · intro hcc
     have hge56 : 56 ≤ pos % 64 := (pos_cc_lt56_iff hpos).2.mp hcc
-    ir_enter; ir_steps_q
+    ir_enter; ir_pure
     apply words5_load_at (base := ab 0 + 512#64) (w0 := w0) (w1 := w1) (w2 := w2) (w3 := w3) (q := pos / 64 + 1)
       (R := ptsTo (ab 0 + 256#64) .full ds ∗ R)
       (by omega) (by
@@ -711,7 +711,7 @@ private theorem scan_top_vdec_reaches {pl ab post tailPost}
       ⌜255 < 256 ∧ (∀ j, 255 < j → j < 256 → aNaf.getD j 0#8 = 0#8) ∧
         (∀ j, 255 < j → j < 256 → bNaf.getD j 0#8 = 0#8)⌝ ∗
       ptsTo (ab 0) .full aNaf ∗ ptsTo (ab 0 + 256#64) .full bNaf ∗ R)
-    (Carbon.pure_sepConj_intro_left ⟨by decide, fun _ h1 h2 => by omega, fun _ h1 h2 => by omega⟩ Entails.rfl) ?_
+    (AtomSep.pure_sepConj_intro_left ⟨by decide, fun _ h1 h2 => by omega, fun _ h1 h2 => by omega⟩ Entails.rfl) ?_
   refine irReaches_nat_loop_tail (α := Nat)
     (measure := id)
     (argsOf := fun idx => [.i64 (BitVec.ofNat 64 idx), .i64 ptPtr, .i64 outPtr])
@@ -728,7 +728,7 @@ private theorem scan_top_vdec_reaches {pl ab post tailPost}
     hcont idx hidx
       (nafEval_drop_zero_of_all_zero aNaf (idx + 1) fun j h1 h2 => hza j (by omega) (by omega))
       (nafEval_drop_zero_of_all_zero bNaf (idx + 1) fun j h1 h2 => hzb j (by omega) (by omega))
-  ir_enter; ir_steps_q
+  ir_enter; ir_pure
   apply VDec.IR.wpOps_load8_u32_byte (base := ab 0) (dq := .full) (off := idx) (fullBs := aNaf)
     (by sep_perm) (by simp [VDec.IR.envGet]) (by omega)
   ir_steps_q
@@ -751,7 +751,7 @@ private theorem scan_top_vdec_reaches {pl ab post tailPost}
         cases idx with
         | zero => exact absurd hnz (by decide)
         | succ _ => omega
-      ir_enter; ir_steps_q
+      ir_enter; ir_pure
       apply VDec.IR.wpOps_load8_u32_byte (base := ab 0 + 256#64) (dq := .full) (off := idx) (fullBs := bNaf)
         (by sep_perm) (by simp [VDec.IR.envGet]) (by omega)
       ir_steps_q
@@ -769,7 +769,7 @@ private theorem scan_top_vdec_reaches {pl ab post tailPost}
           apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_sub]; omega
         rw [hsub]
         refine VDec.IR.IRReaches.conseq ?_ (ih (idx - 1) (by dsimp; omega))
-        refine Entails.trans (by sep_perm) (Carbon.pure_sepConj_intro_left ⟨by omega, ?_, ?_⟩ Entails.rfl)
+        refine Entails.trans (by sep_perm) (AtomSep.pure_sepConj_intro_left ⟨by omega, ?_, ?_⟩ Entails.rfl)
         · intro j h1 h2; by_cases hj : j = idx
           · subst hj; exact ha0
           · exact hza j (by omega) h2
@@ -833,7 +833,7 @@ private theorem straus_vdec_reaches {pl ab}
       ptsTo (ab 0 + 1792#64) .full (proj51Bytes r0) ∗
       ptsToUninit (ab 0 + 1920#64) 160 ∗ ptsToUninit (ab 0 + 2080#64) 160 ∗ R_const)
     (Entails.trans (by dsimp only [R_const]; sep_perm)
-      (Carbon.pure_sepConj_intro_left ⟨htop, hr0⟩ Entails.rfl)) ?_
+      (AtomSep.pure_sepConj_intro_left ⟨htop, hr0⟩ Entails.rfl)) ?_
   refine irReaches_nat_loop_tail (α := Nat × Proj51Point)
     (measure := Prod.fst)
     (argsOf := fun s => [.i64 (BitVec.ofNat 64 s.1), .i64 160#64, .i64 120#64, .i64 oddAddr, .i64 outPtr])
@@ -1019,8 +1019,8 @@ private theorem straus_vdec_reaches {pl ab}
           sepExists fun out : Ed51Point =>
             ⌜Ed51Valid out (edAdd (edSmul (leBytesToNat aBytes) P) (edSmul (leBytesToNat bBytes) edBasepoint))⌝ ∗
             ptsTo outPtr .full (ed51Bytes out) :=
-        Entails.trans (Carbon.pure_sepConj_intro_left hout_val Entails.rfl)
-          (Carbon.sepExists_intro (fun out : Ed51Point =>
+        Entails.trans (AtomSep.pure_sepConj_intro_left hout_val Entails.rfl)
+          (AtomSep.sepExists_intro (fun out : Ed51Point =>
             ⌜Ed51Valid out (edAdd (edSmul (leBytesToNat aBytes) P) (edSmul (leBytesToNat bBytes) edBasepoint))⌝ ∗
             ptsTo outPtr .full (ed51Bytes out)) outPt)
       exact Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _ hex) (by sep_perm))
@@ -1035,7 +1035,7 @@ private theorem straus_vdec_reaches {pl ab}
         apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_sub]; omega
       rw [hsub]
       refine VDec.IR.IRReaches.conseq ?_ (ih (idx - 1, nextR) (by dsimp; omega))
-      exact Carbon.pure_sepConj_intro_left ⟨by omega, by simpa [show idx - 1 + 1 = idx by omega] using hnextR⟩ Entails.rfl
+      exact AtomSep.pure_sepConj_intro_left ⟨by omega, by simpa [show idx - 1 + 1 = idx by omega] using hnextR⟩ Entails.rfl
   -- Shared continuation from BLK 29 (`dB ≠ 0`: add or sub `oddNs[j]` → BLK 34)
   have hblk29 : ∀ comp : Completed51Point, dB ≠ 0#8 →
       Completed51Valid comp (edAdd (edZSmul (nafEval (aNaf.drop idx)) P) (edZSmul (2 * zB) edBasepoint)) →
@@ -1077,7 +1077,7 @@ private theorem straus_vdec_reaches {pl ab}
             (edSmul (2 * j + 1) edBasepoint))
           ⟨ab 0 + 1920#64, ab 0 + 2080#64, oddAddr + BitVec.ofNat 64 (j * 120), .full, .discarded,
             ed, oddNs.getD j fe51AffineNielsZero, _, _, rfl⟩
-          (fun _ h8 h0 h1 => Carbon.pure_sepConj_intro_left
+          (fun _ h8 h0 h1 => AtomSep.pure_sepConj_intro_left
             ⟨h8, h0, h1, hed, hodd_at j hj_lt, ab_slot_bnd hab (off := 1920) (by decide),
              ab_slot_bnd hab (off := 2080) (by decide), hsub_bnd⟩ Entails.rfl)
           (fun _ _ => Entails.rfl)
@@ -1120,7 +1120,7 @@ private theorem straus_vdec_reaches {pl ab}
             (edSmul (2 * j + 1) edBasepoint))
           ⟨ab 0 + 1920#64, ab 0 + 2080#64, oddAddr + BitVec.ofNat 64 (j * 120), .full, .discarded,
             ed, oddNs.getD j fe51AffineNielsZero, _, _, rfl⟩
-          (fun _ h8 h0 h1 => Carbon.pure_sepConj_intro_left
+          (fun _ h8 h0 h1 => AtomSep.pure_sepConj_intro_left
             ⟨h8, h0, h1, hed, hodd_at j hj_lt, ab_slot_bnd hab (off := 1920) (by decide),
              ab_slot_bnd hab (off := 2080) (by decide), hsub_bnd⟩ Entails.rfl)
           (fun _ _ => Entails.rfl)
@@ -1150,12 +1150,12 @@ private theorem straus_vdec_reaches {pl ab}
         (VDec.Lift.abiCallPostSret spec args 0) := by
     intro comp hcomp
     obtain ⟨_, hdB_ne_iff, _⟩ := signTag32_dispatch dB
-    ir_enter; ir_steps_q
+    ir_enter; ir_pure
     apply VDec.IR.wpOps_load8_s64_byte (base := ab 0 + 256#64) (dq := .full) (off := idx) (fullBs := bNaf)
       (by dsimp only [R_const]; sep_perm) (by simp [VDec.IR.envGet]) (by omega)
     rw [hdB_eq]; ir_steps_q
-    change (Arm64.ConditionHolds .NE (Carbon.logicalPState (signTag32 dB &&& 0xff#32)) = true → _) ∧
-           (Arm64.ConditionHolds .NE (Carbon.logicalPState (signTag32 dB &&& 0xff#32)) = false → _)
+    change (Arm64.ConditionHolds .NE (AtomSep.logicalPState (signTag32 dB &&& 0xff#32)) = true → _) ∧
+           (Arm64.ConditionHolds .NE (AtomSep.logicalPState (signTag32 dB &&& 0xff#32)) = false → _)
     constructor
     · intro hne
       exact VDec.IR.IRReaches.conseq (by dsimp only [R_const]; sep_perm)
@@ -1182,8 +1182,8 @@ private theorem straus_vdec_reaches {pl ab}
     (by dsimp only [R_const]; sep_perm) (by simp [VDec.IR.envGet]) (by omega)
   rw [hdA_eq]; ir_steps_q
   obtain ⟨hdA_eq_iff, _, hdA_sign⟩ := signTag32_dispatch dA
-  change (Arm64.ConditionHolds .EQ (Carbon.logicalPState (signTag32 dA &&& 0xff#32)) = true → _) ∧
-         (Arm64.ConditionHolds .EQ (Carbon.logicalPState (signTag32 dA &&& 0xff#32)) = false → _)
+  change (Arm64.ConditionHolds .EQ (AtomSep.logicalPState (signTag32 dA &&& 0xff#32)) = true → _) ∧
+         (Arm64.ConditionHolds .EQ (AtomSep.logicalPState (signTag32 dA &&& 0xff#32)) = false → _)
   constructor
   · -- Taken (`dA = 0`) → BLK 25
     intro heq_b
@@ -1221,7 +1221,7 @@ private theorem straus_vdec_reaches {pl ab}
             (edSmul (2 * j + 1) P))
           ⟨ab 0 + 1920#64, ab 0 + 2080#64, (ab 0 + 512#64) + BitVec.ofNat 64 (j * 160), .full, .full,
             ed, ns.getD j fe51ProjNielsZero, _, _, rfl⟩
-          (fun _ h8 h0 h1 => Carbon.pure_sepConj_intro_left
+          (fun _ h8 h0 h1 => AtomSep.pure_sepConj_intro_left
             ⟨h8, h0, h1, hed, hns_at j hj_lt, ab_slot_bnd hab (off := 1920) (by decide),
              ab_slot_bnd hab (off := 2080) (by decide), hsub_bnd⟩ Entails.rfl)
           (fun _ _ => Entails.rfl)
@@ -1238,13 +1238,13 @@ private theorem straus_vdec_reaches {pl ab}
           (by
             dsimp only [R_const]; unfold projNielsTableBytes; rw [hsplit]
             sep_frame <;> simp [length_ed51Bytes]) ?_
-        ir_steps_q
+        ir_pure
         apply VDec.IR.wpOps_load8_s64_byte (base := ab 0 + 256#64) (dq := .full) (off := idx) (fullBs := bNaf)
           (by dsimp only [R_const]; sep_perm) (by simp [VDec.IR.envGet]) (by omega)
         rw [hdB_eq]; ir_steps_q
         obtain ⟨hdB_eq_iff, _, _⟩ := signTag32_dispatch dB
-        change (Arm64.ConditionHolds .EQ (Carbon.logicalPState (signTag32 dB &&& 0xff#32)) = true → _) ∧
-               (Arm64.ConditionHolds .EQ (Carbon.logicalPState (signTag32 dB &&& 0xff#32)) = false → _)
+        change (Arm64.ConditionHolds .EQ (AtomSep.logicalPState (signTag32 dB &&& 0xff#32)) = true → _) ∧
+               (Arm64.ConditionHolds .EQ (AtomSep.logicalPState (signTag32 dB &&& 0xff#32)) = false → _)
         constructor
         · intro hb0_b
           have hdB0 : dB = 0#8 := hdB_eq_iff.1 hb0_b
@@ -1279,7 +1279,7 @@ private theorem straus_vdec_reaches {pl ab}
             (edSmul (2 * j + 1) P))
           ⟨ab 0 + 1920#64, ab 0 + 2080#64, (ab 0 + 512#64) + BitVec.ofNat 64 (j * 160), .full, .full,
             ed, ns.getD j fe51ProjNielsZero, _, _, rfl⟩
-          (fun _ h8 h0 h1 => Carbon.pure_sepConj_intro_left
+          (fun _ h8 h0 h1 => AtomSep.pure_sepConj_intro_left
             ⟨h8, h0, h1, hed, hns_at j hj_lt, ab_slot_bnd hab (off := 1920) (by decide),
              ab_slot_bnd hab (off := 2080) (by decide), hsub_bnd⟩ Entails.rfl)
           (fun _ _ => Entails.rfl)
@@ -1339,8 +1339,8 @@ theorem edwards_vartime_double_scalar_mul_atom_ok {onExit : ProcessOutcome → P
   have hdup : ctx ⊢ ctx ∗
       (RODataAtomLoaded lanon_77ec82538d828664b8f09b792e1c0ea0_36Atom pl ∗
        RODataAtomLoaded lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom pl) := by
-    refine Entails.trans (Entails.of_eq (Carbon.pers_dup ctx)) (sepConj_mono_right ctx ?_)
-    exact Entails.trans (Entails.of_eq (Carbon.pers_dup ctx)) (Carbon.sepConj_mono hro_odd hro_one)
+    refine Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (sepConj_mono_right ctx ?_)
+    exact Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (AtomSep.sepConj_mono hro_odd hro_one)
   refine AbiCallOk.mono_ctx hdup (AbiCallOk.absorb_pers_ctx ?_)
   have hcallees : VDec.Lift.CalleeAbiEnv onExit vtAtom pl ctx 2640
       edwardsVartimeDoubleMulMachCFG.symSigs (vtCallees pl) edwardsVartimeDoubleMulMachCFG.sretSyms :=
@@ -1533,10 +1533,10 @@ theorem edwards_vartime_double_scalar_mul_atom_ok {onExit : ProcessOutcome → P
     have hpre : ab 0 + 512#64 = ab 0 + 512#64 ∧ a1 = a1 ∧ Ed51Valid pt P ∧
         (ab 0 + 512#64).toNat + 1280 ≤ 2 ^ 64 ∧ a1.toNat + 160 ≤ 2 ^ 64 :=
       ⟨rfl, rfl, hpt, ab_slot_bnd hab (off := 512) (sz := 1280) (by decide), hpt_bnd⟩
-    exact Entails.trans (Carbon.pure_sepConj_intro_left hpre Entails.rfl) (by sep_perm)
+    exact Entails.trans (AtomSep.pure_sepConj_intro_left hpre Entails.rfl) (by sep_perm)
   · ir_abi_simp; dsimp only [nafLookup5FromSpec]
     refine VDec.IR.wpOps.conseq (by sep_perm) ?_
-    rw [Carbon.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro ns
+    rw [AtomSep.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro ns
     rw [sepConj_assoc]; apply VDec.IR.wpOps_pure_left; intro hns
     refine VDec.IR.wpOps.conseq (by
       rw [ptsTo_fe51_u128x2_u64 oneAddr .discarded fe51One, ptsToUninit_120_3x40 (ab 0 + 1792#64)]

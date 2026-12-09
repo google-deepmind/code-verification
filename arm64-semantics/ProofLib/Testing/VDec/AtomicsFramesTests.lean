@@ -19,7 +19,7 @@ import ProofLib.Sep.Tactics
 
 End-to-end verification tests covering Wave 7.5 AArch64 ISA and ABI additions directly from
 assembled `CodeAtom` bytes through `checkFnDecompiled_of_perBlock ... (by decide +kernel)` to
-closed `Carbon.AbiCallOk` theorems with strict `[propext, Classical.choice, Quot.sound]` pins:
+closed `AtomSep.AbiCallOk` theorems with strict `[propext, Classical.choice, Quot.sound]` pins:
 1. **`scAtomicRmwCas_abiCallOk`**: `dmb ish; ldar x8, [x0]; add x8, x8, #1; stlr x8, [x0];
    ldadd x1, x9, [x0]; cas x9, x2, [x0]; mov x0, x9; ret` via
    `MProg.{readAtomic,writeAtomic,atomicRmwOp,casOp}`.
@@ -36,7 +36,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.AtomicsFrames
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 private def emptyLay : FrameLayout := { frameSize := 0, maxCalleeStack := 0, regions := [] }
 private def calleeSymLocs : List (Loc × SymVal) :=
@@ -50,8 +50,8 @@ private theorem readOptBytes_map_some : ∀ bs : List (BitVec 8), readOptBytes (
 private theorem readRW1_hit (p v : BitVec 64) :
     readRWRegions [RWRegion.init p (Arm64.leBytes64 v)] p .X64 = .hit (Arm64.leBytes64 v) := by
   have htake : (Arm64.leBytes64 v).take 8 = Arm64.leBytes64 v :=
-    List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])
-  simp only [readRWRegions, RWRegion.init, List.length_map, Carbon.Pure.leBytes64_length,
+    List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])
+  simp only [readRWRegions, RWRegion.init, List.length_map, AtomSep.Pure.leBytes64_length,
     BitVec.sub_self, BitVec.toNat_zero, MemWidth.bytes, Nat.zero_add, Nat.le_refl, decide_true,
     ↓reduceIte, readOptSlice, List.drop_zero, ← List.map_take, htake, readOptBytes_map_some]
 private theorem readStateMem1_some (p v : BitVec 64) :
@@ -61,12 +61,12 @@ private theorem writeRW1_some (p v w : BitVec 64) :
     writeRWRegions [RWRegion.init p (Arm64.leBytes64 v)] p (Arm64.leBytes64 w) =
       some [RWRegion.init p (Arm64.leBytes64 w)] := by
   have hdrop : ((Arm64.leBytes64 v).map some).drop 8 = [] :=
-    List.drop_of_length_le (by simp [Carbon.Pure.leBytes64_length])
-  simp only [writeRWRegions, RWRegion.init, List.length_map, Carbon.Pure.leBytes64_length,
+    List.drop_of_length_le (by simp [AtomSep.Pure.leBytes64_length])
+  simp only [writeRWRegions, RWRegion.init, List.length_map, AtomSep.Pure.leBytes64_length,
     BitVec.sub_self, BitVec.toNat_zero, Nat.zero_add, Nat.le_refl, decide_true, ↓reduceIte,
     writeOptSlice, List.take_zero, List.nil_append, hdrop, List.append_nil]
 
-/-! ## 1. `DMB ISH` + `LDAR` + `STLR` + `LDADD` + `CAS` End-to-End `Carbon.AbiCallOk` -/
+/-! ## 1. `DMB ISH` + `LDAR` + `STLR` + `LDADD` + `CAS` End-to-End `AtomSep.AbiCallOk` -/
 
 /-- Assembled AArch64 `sc_atomic_rmw_cas(x0 = ptr, x1 = delta, x2 = swapVal)` (32 bytes):
     `dmb ish; ldar x8, [x0]; add x8, x8, #1; stlr x8, [x0]; ldadd x1, x9, [x0];
@@ -141,15 +141,15 @@ public theorem scAtomicRmwCas_abiCallOk {onExit : ProcessOutcome → Prop} {pl :
       show scAtomicRmwCasIR.allocas = [] from rfl]
     simp only [allocasToRWRegions, List.nil_append]
     refine .pure_left fun hal => .readAtomic hal (readStateMem1_some rb.x0 v) ?_
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64]
-    refine .writeAtomic hal (Carbon.Pure.leBytes64_length _) (writeRW1_some rb.x0 v (v + 1#64)) ?_
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
+    refine .writeAtomic hal (AtomSep.Pure.leBytes64_length _) (writeRW1_some rb.x0 v (v + 1#64)) ?_
     have hrmwEq : encodeAtomicRmwBytes .ADD .X64 (Arm64.leBytes64 (v + 1#64)) (.i64 rb.x1) =
         Arm64.leBytes64 ((v + 1#64) + rb.x1) := by
       simp [encodeAtomicRmwBytes, decodeUnsigned64, Arm64.evalAtomicOp, encodeStoreVal, Val.as64,
-        Carbon.Pure.word64OfBytesLE_leBytes64]
+        AtomSep.Pure.word64OfBytesLE_leBytes64]
     refine .atomicRmwOp hal (readRW1_hit rb.x0 (v + 1#64))
       (by rw [hrmwEq]; exact writeRW1_some rb.x0 (v + 1#64) ((v + 1#64) + rb.x1)) ?_
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64]
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
     have hcasEq : encodeCasBytes .X64 (Arm64.leBytes64 ((v + 1#64) + rb.x1))
         (.i64 (v + 1#64)) (.i64 rb.x2) =
         Arm64.leBytes64 (if rb.x1 == 0#64 then rb.x2 else (v + 1#64) + rb.x1) := by
@@ -159,11 +159,11 @@ public theorem scAtomicRmwCas_abiCallOk {onExit : ProcessOutcome → Prop} {pl :
         · have hne : (v + 1#64) + rb.x1 ≠ v + 1#64 := fun heq => hx (by bv_omega)
           simp [beq_eq_false_iff_ne.mpr hne, beq_eq_false_iff_ne.mpr hx]
       simp only [encodeCasBytes, decodeUnsigned64, casExpectedVal, encodeStoreVal, Val.as64,
-        Carbon.Pure.word64OfBytesLE_leBytes64, hiff]
+        AtomSep.Pure.word64OfBytesLE_leBytes64, hiff]
       split <;> rfl
     refine .casOp hal (readRW1_hit rb.x0 ((v + 1#64) + rb.x1))
       (by rw [hcasEq]; exact writeRW1_some rb.x0 ((v + 1#64) + rb.x1) _) (.ret ?_)
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64, BitVec.zero_or]
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64, BitVec.zero_or]
     simp only [rwRegionsOwn, regionsOwn, RWRegion.init, abiCallPost, scAtomicRmwCasAbiSpec,
       allocasUninit, sepConj_emp]
     rw [show regsOfArgs [.i64 rb.x0, .i64 rb.x1, .i64 rb.x2] =
@@ -233,15 +233,15 @@ private theorem llscInc_mprogOk (callees : CalleeEnv) (ab : AllocaId → BitVec 
   induction k with
   | zero =>
     rw [llscInc_step_eq]; refine .readAtomic hal (readStateMem1_some p v) ?_
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64]
-    refine .stxrOp (fuel := 0) (R := emp) hal (Carbon.Pure.leBytes64_length _)
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
+    refine .stxrOp (fuel := 0) (R := emp) hal (AtomSep.Pure.leBytes64_length _)
       (readRW1_hit p v) (writeRW1_some p v (v + 1#64)) Entails.rfl ?_ (fun h => by omega)
     simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, BitVec.zero_or]
     exact .ret (Entails.trans (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_elim_right _ _))) hret)
   | succ k ih =>
     rw [llscInc_step_eq]; refine .readAtomic hal (readStateMem1_some p v) ?_
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64]
-    refine .stxrOp (fuel := k + 1) (R := emp) hal (Carbon.Pure.leBytes64_length _)
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
+    refine .stxrOp (fuel := k + 1) (R := emp) hal (AtomSep.Pure.leBytes64_length _)
       (readRW1_hit p v) (writeRW1_some p v (v + 1#64)) Entails.rfl ?_ (fun _ => ?_)
     · simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, BitVec.zero_or]
       exact .ret (Entails.trans (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_elim_right _ _))) hret)
@@ -359,20 +359,20 @@ public theorem singleRegSpAndEntrySpAlloca_abiCallOk {onExit : ProcessOutcome �
     have hwrite : writeRWRegions [RWRegion.uninit (ab 0) 16] (ab 0) (Arm64.leBytes64 rb.x1) =
         some [(ab 0, obs1)] := by
       simp only [writeRWRegions, RWRegion.uninit, BitVec.sub_self, BitVec.toNat_zero,
-        List.length_map, Carbon.Pure.leBytes64_length, List.length_replicate, Nat.zero_add,
+        List.length_map, AtomSep.Pure.leBytes64_length, List.length_replicate, Nat.zero_add,
         show 8 ≤ 16 by omega, decide_true, ↓reduceIte, writeOptSlice, List.take_zero,
         List.nil_append, List.drop_replicate, show 16 - 8 = 8 by omega, obs1]
     have hread : readStateMem [] [(ab 0, obs1)] (ab 0) .X64 = some (Arm64.leBytes64 rb.x1) := by
-      have hlen1 : obs1.length = 16 := by simp [obs1, Carbon.Pure.leBytes64_length]
+      have hlen1 : obs1.length = 16 := by simp [obs1, AtomSep.Pure.leBytes64_length]
       have htake8 : obs1.take 8 = (Arm64.leBytes64 rb.x1).map some := by
-        simp [obs1, Carbon.Pure.leBytes64_length]
+        simp [obs1, AtomSep.Pure.leBytes64_length]
       simp only [readStateMem, readRWRegions, hlen1, BitVec.sub_self, BitVec.toNat_zero,
         MemWidth.bytes, Nat.zero_add, show 8 ≤ 16 by omega, decide_true, ↓reduceIte,
         readOptSlice, List.drop_zero, htake8, readOptBytes_map_some]
     refine .writeMem hwrite (.readMem hread ?_)
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64, BitVec.zero_or]
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64, BitVec.zero_or]
     have hmatch : AllocaRegionsMatch ab [16] [(ab 0, obs1)] :=
-      ⟨rfl, by simp [obs1, Carbon.Pure.leBytes64_length], trivial⟩
+      ⟨rfl, by simp [obs1, AtomSep.Pure.leBytes64_length], trivial⟩
     refine .ret_reclaim hmatch ?_
     simp only [List.length_cons, List.length_nil, List.drop_succ_cons, List.drop_zero,
       rwRegionsOwn, regionsOwn, abiCallPost, singleRegSpAllocaAbiSpec, sepConj_emp]
@@ -462,7 +462,7 @@ public theorem v0ArgAndLdst128Lo12_abiCallOk {onExit : ProcessOutcome → Prop} 
       have htake16 : bs.take 16 = bs := List.take_of_length_le (by omega)
       simp only [readStateMem16, readRWRegions16, sepRegionsToMem, List.map_cons, List.map_nil,
         readMemRegions16, BitVec.sub_self, BitVec.toNat_zero, hlen, Nat.zero_add, Nat.le_refl,
-        decide_true, ↓reduceIte, Carbon.Pure.readSlice, List.drop_zero, htake16]
+        decide_true, ↓reduceIte, AtomSep.Pure.readSlice, List.drop_zero, htake16]
     refine .readMem16 hread (.ret ?_)
     simp only [rwRegionsOwn, regionsOwn, abiCallPostLocs, v0ArgLdst128AbiSpec,
       regsOfEntryLocVals, packEntryLocVals, Option.getD, v0ArgLdst128IR, allocasUninit,

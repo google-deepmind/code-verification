@@ -56,6 +56,8 @@ open DY.Libsignal.Refinement (ExternCryptoLawsHold)
 open Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure
 open Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure hiding StEntry TREntry
 
+open TR.PureRecvEval (pureDrawsCoins)
+
 cref_open
 
 open CryptoProofLib.Refinement (ExternInterpretation)
@@ -72,16 +74,14 @@ open Symbolic.Swarm.TRREF
 open Symbolic.Swarm.CREF.TR Symbolic.Swarm.CREF.CliPure.TR Symbolic.Swarm.CREF.CliPureRcv.TR
 open Symbolic.Swarm.CREF.TR.RecvDecStep Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
 
-private theorem pureDrawsCoins_cases (C)
-    (st : CryptoGames.LibsignalSession.SessionState (List (BitVec 8)))
-    (their : CryptoGames.LibsignalSession.PublicKey)
-    (h : TR.PureRecvEval.pureDrawsCoins C st their = true) :
+private theorem pureDrawsCoins_cases (C) (st : CryptoGames.LibsignalSession.SessionState (List (BitVec 8)))
+    (their : CryptoGames.LibsignalSession.PublicKey) (h : pureDrawsCoins C st their = true) :
     CryptoGames.LibsignalSession.RatchetState.findReceiverChainKey
         ⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter,
           CryptoGames.LibsignalSession.maxForwardJumps⟩ their = .ok none ∧
       ∃ sc r, st.senderChain = some sc ∧
         CryptoGames.LibsignalSession.rootCreateChain C st.rootKey their sc.ratchetKey.privateKey = .ok r := by
-  unfold TR.PureRecvEval.pureDrawsCoins at h
+  unfold pureDrawsCoins at h
   rw [Bool.and_eq_true] at h; obtain ⟨_, h⟩ := h
   split at h
   · rename_i hf; refine ⟨hf, ?_⟩
@@ -125,10 +125,8 @@ theorem rcv_skippedInstallByteFresh_decrypt_ratchet₂
     (hB : XplBlock interpretation r₀ S who g ms₀
       (pre ++ .decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped :: post) acc
       (rcvAccBlk body [.rng rngBytes] sm))
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
-      ((Move.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next
-        (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
+      ((Move.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
     (hcurR : RcvCurrentRead interpretation r₀ S g (ms₀ ++ pre) body
       (.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped))
     (hrr : PureCRecRel interpretation r₀ S g (ms₀ ++ pre) p rec)
@@ -154,7 +152,7 @@ theorem rcv_skippedInstallByteFresh_decrypt_ratchet₂
     · rw [htry] at heval_u; cases heval_u
     · exact ⟨m_bin, rfl⟩
   obtain ⟨m_bin, htry⟩ := htry_ex
-  have hdraws : TR.PureRecvEval.pureDrawsCoins (cryptoOf' interpretation) g_rw.sess.state m_bin.senderRatchetKey = true := by
+  have hdraws : pureDrawsCoins (cryptoOf' interpretation) g_rw.sess.state m_bin.senderRatchetKey = true := by
     rcases hmid_cases with ⟨_, hmid, _⟩ | ⟨_, _, _, _, hdr⟩
     · nomatch hmid
     · exact hdr m_bin htry
@@ -166,8 +164,7 @@ theorem rcv_skippedInstallByteFresh_decrypt_ratchet₂
     intro rc hMem hEq
     unfold CryptoGames.LibsignalSession.RatchetState.findReceiverChainIndex at hci
     rw [List.findIdx?_eq_none_iff] at hci; have hFalse := hci rc hMem; simp [hEq] at hFalse
-  have hrr_inv : ∃ rec₀ st₀ stateIdx₀,
-      rec = recordBytes rec₀ ∧
+  have hrr_inv : ∃ rec₀ st₀ stateIdx₀, rec = recordBytes rec₀ ∧
       ((PersistentLocalState.getLocalState p stateIdx₀ : Traceful TRState).run (runTraceMoves r₀ ms)).1 = some st₀ ∧
       isCurrentSnapshot (runTraceMoves r₀ ms) stateIdx₀ = true ∧ TR.StateRel interpretation S g st₀ rec₀ := by
     rcases hrr with hrsi | ⟨hp, hpend⟩
@@ -209,10 +206,8 @@ theorem rcv_skippedInstallByteFresh_decrypt_ratchet₂
     dsimp only [sessionToRecordRec, Swarm.Phase0WholeFunctionBridge.sessionToSessionRec] at hmem
     rw [List.map_map] at hmem
     obtain ⟨rc, hrcMem, hSrk⟩ := List.mem_map.mp hmem
-    have hSrk' : 5#8 :: rc.senderRatchetKey.bytes.toList =
-        5#8 :: gamma interpretation S g c_m.ratchetKey := hSrk
-    have htoList : rc.senderRatchetKey.bytes.toList =
-        gamma interpretation S g msg.ratchetKey := by
+    have hSrk' : 5#8 :: rc.senderRatchetKey.bytes.toList = 5#8 :: gamma interpretation S g c_m.ratchetKey := hSrk
+    have htoList : rc.senderRatchetKey.bytes.toList = gamma interpretation S g msg.ratchetKey := by
       injection hSrk' with _ htl
       rwa [hγ_eq] at htl
     have hrc_eq : rc.senderRatchetKey = ⟨vec32 (gamma interpretation S g msg.ratchetKey)⟩ :=
@@ -226,16 +221,14 @@ theorem rcv_skippedInstallByteFresh_decrypt_ratchet₂
   have htr : runTraceMoves r₀ (ms ++ [.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped]) = T := by
     rw [runTrace_snoc]
     exact RecvDec.decrypt_next_ratchet_eq hst hmsg hparse hver hfind hlow hcons hspqr hpqSalt hmac_eq hdec
-  have hle : tr₀ ≤ T :=
-    DY.Trace.le_trans _ _ _ (le_decRatchetPreTr _ _ _ _ _) (le_decTailTr _ _ _ _ _ _ _ _ _ _ _ _)
+  have hle : tr₀ ≤ T := DY.Trace.le_trans _ _ _ (le_decRatchetPreTr _ _ _ _ _) (le_decTailTr _ _ _ _ _ _ _ _ _ _ _ _)
   intro s pk n' seed' rIdx src i p₀ st_src c₀ hev hsrc hrcf
   rw [htr] at hev hsrc
   rcases eventLoggedAt_decTailTr_skippedKeyStored hev with hev_pre | ⟨hpk_eq, hsrc_eq⟩
   · have hev₀ : tr₀.EventLoggedAt (TREvent.SkippedKeyStored s pk n' seed' rIdx src) i :=
       eventLoggedAt_decRatchetPreTr_skippedKeyStored hev_pre
     have hlt_src : src < tr₀.length := RpkCli.Skr.skippedKeySrcLt_runTrace r₀ ms s pk n' seed' rIdx src i hev₀
-    exact hBF s pk n' seed' rIdx src i p₀ st_src c₀ hev₀
-      (trStateStoredAt_of_le_of_lt hle hlt_src hsrc) hrcf
+    exact hBF s pk n' seed' rIdx src i p₀ st_src c₀ hev₀ (trStateStoredAt_of_le_of_lt hle hlt_src hsrc) hrcf
   · cases hpk_eq; cases hsrc_eq.symm
     have hat₀ : TRStateStoredAt p st stateIdx tr₀ := FreshSigma.at?_eq_some_of_getLocalState_some hst
     have hlt_idx : stateIdx < tr₀.length := by
@@ -269,14 +262,12 @@ theorem rcv_skippedInstallByteFresh_step₂
     have hme : me = p := hm; subst hme
     rcases hC.hmid with rfl | ⟨rngBytes, _, rfl⟩
     · exact rcv_skippedInstallByteFresh_decrypt_noRatchet interpretation hB hpre hpost hBF
-    · exact rcv_skippedInstallByteFresh_decrypt_ratchet₂ interpretation hC hB hpre hpost
-        hcurR hrr hrole hBF
+    · exact rcv_skippedInstallByteFresh_decrypt_ratchet₂ interpretation hC hB hpre hpost hcurR hrr hrole hBF
   | _ => nomatch hm
 
 theorem rcv_accBlk_has_accept (body : HwBytes) (mid : List MachineEvent) (sm : StateAndMessage) :
     ∃ e ∈ rcvAccBlk body mid sm, eventKind e = .accept :=
-  ⟨.accept sm.message,
-   List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_singleton_self _)),
+  ⟨.accept sm.message, List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_singleton_self _)),
    rfl⟩
 
 /-- Under `CleanBy` on the extended trace, `RcvCurrentRead` holds at `ms₀ ++ pre`. -/
@@ -316,8 +307,7 @@ theorem rcv_hcross_pure {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Gho
         have hev : (runTraceMoves r ms).EventLoggedAt
             (DY.Libsignal.TripleRatchet.TREvent.SkippedKeyStored s msg.ratchetKey msg.counter seed₀ rIdx src) idx := by
           rwa [DY.Trace.EventLoggedAt_eq_getEventAt]
-        have hctx := Symbolic.Swarm.CREF.Stage1Trials.whisperTrials_mem_of_byteChain_some
-          hver hst_av hc hγrk hcons
+        have hctx := Symbolic.Swarm.CREF.Stage1Trials.whisperTrials_mem_of_byteChain_some hver hst_av hc hγrk hcons
         have hctx₀ := Symbolic.Swarm.CREF.Stage1Trials.whisperTrials_mem_of_skippedKeyStored
           (interpretation := interpretation) (S := S) (g := g) hver hst₀_av hfind₀ hev rfl
         exact Symbolic.Swarm.CREF.Stage1Trials.RecvCollision.of_ownSaltMacCollision hparse
@@ -336,15 +326,12 @@ theorem rcv_hshapeEq_pure {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who :
   intro p₀ stateIdx st c c' t msg skIdx rIdx_s srcIdx seed_s seed_c pqSalt body₀
     hst _hcur _hc_eq hfind _hrep _hparse _hver _hnc hsk _hmac_eq hcons _hγ hsh
   have hreach : TR.G1.ReachableTrace (runTraceMoves r (ms₀ ++ pre)) := hrun_pre.2.2.1.1
-  obtain ⟨p₁, _, _, st₀, c₀, _, _, _,
-    _, _, _, hc₀_rk, _hc₀_rIdx, hc₀_seed, _, _, hst₀, _hsinfo₀, hdisj⟩ :=
+  obtain ⟨p₁, _, _, st₀, c₀, _, _, _, _, _, _, hc₀_rk, _hc₀_rIdx, hc₀_seed, _, _, hst₀, _hsinfo₀, hdisj⟩ :=
     TR.RecvDecStep.skippedPkLineage_of_reachable hreach skIdx (st.sessionInfo p₀) msg.ratchetKey
       msg.counter seed_s rIdx_s srcIdx hsk
-  have hc₀_origin : c₀ ∈ st₀.recv ∨ c₀ = TR.G1.freshRecvChain st₀ msg.ratchetKey ∨
-      (rIdx_s = 2 ∧ c₀.index = 0) :=
+  have hc₀_origin : c₀ ∈ st₀.recv ∨ c₀ = TR.G1.freshRecvChain st₀ msg.ratchetKey ∨ (rIdx_s = 2 ∧ c₀.index = 0) :=
     hdisj.imp id (Or.imp id fun ⟨_, _, hr, hi⟩ => ⟨hr, hi⟩)
-  exact (a2b_sameOrigin_seed_eq_core interpretation S g hreach
-    (TR.G1.Spine.recvLinkStored_of_reachable hreach)
+  exact (a2b_sameOrigin_seed_eq_core interpretation S g hreach (TR.G1.Spine.recvLinkStored_of_reachable hreach)
     (fun h₁ h₂ hd => (TR.G1.trStateStoredAt_rk_eq_of_dhs_eq hreach h₁ h₂ hd).1)
     hst hfind hcons hsk hsh hst₀ hc₀_rk hc₀_seed hc₀_origin).1
 

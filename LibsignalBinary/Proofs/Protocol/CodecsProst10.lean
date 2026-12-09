@@ -40,14 +40,14 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsProst10
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk AbiSpec MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   sepExists sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_mono_left sepConj_mono_right sepConj_elim_right
   ptsTo_uninit_of_full bupd_frame_l bupd_frame_r
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost
@@ -119,12 +119,12 @@ theorem reaches_forget_ptsTo_keep_front {onExit : ProcessOutcome → Prop} {pc :
 theorem prep_doReserveGrow_empty (block : BitVec 64 → Nat → SepProp) (oldPtr : BitVec 64) (oldCap : Nat) :
     (ptsToUninit oldPtr oldCap ∗ block oldPtr oldCap) ⊢
     (ptsTo oldPtr .full ([] : List (BitVec 8)) ∗ ptsToUninit oldPtr (1 * oldCap - 0) ∗ block oldPtr (1 * oldCap)) := by
-  simp only [Nat.one_mul, Nat.sub_zero]; rw [Carbon.ptsTo_nil oldPtr .full]; sep_perm
+  simp only [Nat.one_mul, Nat.sub_zero]; rw [AtomSep.ptsTo_nil oldPtr .full]; sep_perm
 
 theorem post_doReserveGrow_empty (block : BitVec 64 → Nat → SepProp) (newPtr : BitVec 64) (newCap : Nat) :
     (ptsTo newPtr .full ([] : List (BitVec 8)) ∗ ptsToUninit newPtr (1 * newCap - 0) ∗ block newPtr (1 * newCap)) ⊢
     (ptsToUninit newPtr newCap ∗ block newPtr newCap) := by
-  simp only [Nat.one_mul, Nat.sub_zero]; rw [Carbon.ptsTo_nil newPtr .full]; sep_perm
+  simp only [Nat.one_mul, Nat.sub_zero]; rw [AtomSep.ptsTo_nil newPtr .full]; sep_perm
 
 /-- Capacity-tracked `Vec<u8>` ownership (`rfl`-identical to `PoolAlloc4e.RustVecU8CapOwn`, with
 `RustVecU8Own block hdrPtr dq bs = ∃ₛ cap, BmVecCapOwn block hdrPtr dq cap bs` by `rfl`). -/
@@ -181,7 +181,7 @@ theorem empty_vec_cap_pack_from_cleared (block : BitVec 64 → Nat → SepProp)
   dsimp only [ptsToU64, List.length]
   by_cases hc0 : oldCap = 0
   · subst hc0; simp only [↓reduceIte]; sep_perm
-  · simp only [hc0, ↓reduceIte, Carbon.ptsTo_nil, Carbon.emp_sepConj, Nat.sub_zero,
+  · simp only [hc0, ↓reduceIte, AtomSep.ptsTo_nil, AtomSep.emp_sepConj, Nat.sub_zero,
       show oldPtr + BitVec.ofNat 64 0 = oldPtr by simp]; sep_perm
 
 theorem pack_copied_vec_cap (block : BitVec 64 → Nat → SepProp)
@@ -284,11 +284,7 @@ theorem bytesMergeOkPost_eq {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     ptsToUninit rawPtr (off + len) ∗ block rawPtr (off + len) ∗ heapIn
   post := fun _ _ => heapOut
 
-@[simp] theorem bmEvenDropStepSpec_frameX16 (hi ho b sn d s o l) :
-    (bmEvenDropStepSpec hi ho b sn d s o l).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem bmEvenDropStepSpec_frameX30 (hi ho b sn d s o l) :
-    (bmEvenDropStepSpec hi ho b sn d s o l).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bmEvenDropStepSpec
 
 /-- Generic `RawVecInner::do_reserve_and_handle` step spec (`elemSize = 1, align = 1, curLen = 0`). -/
 @[expose] def bmReserveStepSpec (block : BitVec 64 → Nat → SepProp) (stackNeed : Nat)
@@ -310,11 +306,7 @@ theorem bytesMergeOkPost_eq {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       ptsToUninit newPtr newCap ∗ block newPtr newCap ∗
       heapOut
 
-@[simp] theorem bmReserveStepSpec_frameX16 (b sn sp op oc rc hi ho) :
-    (bmReserveStepSpec b sn sp op oc rc hi ho).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem bmReserveStepSpec_frameX30 (b sn sp op oc rc hi ho) :
-    (bmReserveStepSpec b sn sp op oc rc hi ho).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bmReserveStepSpec
 
 /-- Per-call append backend for positive-length `bytes::merge` (`+0x278..+0x304`), covering both
 the in-place `fits` branch (`len ≤ oldCap`) and the `grow` branch (`oldCap < len`). -/
@@ -461,14 +453,14 @@ private theorem bytes_merge_gen_epilogue_zero_at_278 {r1 : MachineRegs}
     change Reaches onExit _ _ (fun pc' => ⌜pc' = E.rb.x30⌝ ∗ ∃ₛ rb',
       ⌜CalleeSavedPreserved E.rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow E.rb.sp (224 + E.subStack) ∗ _)
     sym_stack_free; sym_bind_regs rEnd
-    refine Carbon.Reaches.ret (Q := fun rb' =>
+    refine AtomSep.Reaches.ret (Q := fun rb' =>
       StackBelow E.rb.sp (224 + E.subStack) ∗
       (⌜rb'.x0 = 0#64⌝ ∗ BmVecCapOwn E.block E.vecPtr .full E.oldCap (rest.take (0#64 : BitVec 64).toNat) ∗
         ProstBufCursorOwn E.bufPtrPtr E.slicePtr
           (E.dataPtr + BitVec.ofNat 64 (E.bs.length - (rest.drop (0#64 : BitVec 64).toNat).length))
           (rest.drop (0#64 : BitVec 64).toNat) ∗
         ptsTo E.dataPtr E.dq E.bs ∗ heapOut)) rfl (csp_of_epilogue (rEnd := rEnd) hs_drop) ?_
-    refine Entails.trans ?_ (Carbon.bupd_intro _)
+    refine Entails.trans ?_ (AtomSep.bupd_intro _)
     have hz_tk : rest.take (0#64 : BitVec 64).toNat = [] := rfl
     have hz_dr : rest.drop (0#64 : BitVec 64).toNat = rest := rfl
     rw [hz_tk, hz_dr, ← hrest_eq]
@@ -582,8 +574,8 @@ theorem bytes_merge_ok_zero_at_164 {onExit : ProcessOutcome → Prop}
         (ctx ∗ regsOwn rCur ∗ BytesMergeSavedArea rb (prostBytesMergeSubStack m) ∗
           ptsToUninit (rb.sp - 224#64) 160 ∗ ProstBufCursorOwn bufPtrPtr slicePtr restPtr rest ∗
           ptsTo dataPtr dq bs ∗ m.Heap physAvail slotsAvail) by sep_perm) ?_
-    rw [Carbon.sepExists_sepConj_left]
-    exact Carbon.sepExists_mono fun _ => by sep_perm
+    rw [AtomSep.sepExists_sepConj_left]
+    exact AtomSep.sepExists_mono fun _ => by sep_perm
   refine Reaches.mono_pre hpull (Reaches.exists_left fun oldCap => ?_)
   let E : BmCallEnv (onExit := onExit) (pl := pl) ctx :=
     ⟨m.Block, prostBytesMergeSubStack m, vecPtr, bufPtrPtr, slicePtr, dataPtr, dq, oldBs, bs,
@@ -593,7 +585,7 @@ theorem bytes_merge_ok_zero_at_164 {onExit : ProcessOutcome → Prop}
     restPtr rest (m.Heap physAvail slotsAvail) (m.Heap physAvail slotsAvail) Entails.rfl
     hrest_eq hs hx0 hx8 hx19 hx24)
   intro pc'; dsimp only [BmCallEnv.okPost, BmGenOkPost, E]
-  refine sepConj_mono_right _ (Carbon.sepExists_mono fun rb' =>
+  refine sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' =>
     sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
   apply pure_sepConj_elim_left; intro hx0'
   change (BmVecCapOwn m.Block vecPtr .full oldCap [] ∗
@@ -706,14 +698,14 @@ private theorem bytes_merge_gen_copy_out_at_2b4 {r3 : MachineRegs}
     change Reaches onExit _ _ (fun pc' => ⌜pc' = E.rb.x30⌝ ∗ ∃ₛ rb',
       ⌜CalleeSavedPreserved E.rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow E.rb.sp (224 + E.subStack) ∗ _)
     sym_stack_free; sym_bind_regs rEnd
-    refine Carbon.Reaches.ret (Q := fun rb' =>
+    refine AtomSep.Reaches.ret (Q := fun rb' =>
       StackBelow E.rb.sp (224 + E.subStack) ∗
       (⌜rb'.x0 = 0#64⌝ ∗ BmVecCapOwn E.block E.vecPtr .full dstCap (rest.take len.toNat) ∗
         ProstBufCursorOwn E.bufPtrPtr E.slicePtr
           (E.dataPtr + BitVec.ofNat 64 (E.bs.length - (rest.drop len.toNat).length))
           (rest.drop len.toNat) ∗
         ptsTo E.dataPtr E.dq E.bs ∗ heapOut)) rfl (csp_of_epilogue (rEnd := rEnd) hs_drop) ?_
-    refine Entails.trans ?_ (Carbon.bupd_intro _)
+    refine Entails.trans ?_ (AtomSep.bupd_intro _)
     sep_rw [pack_copied_vec_cap E.block E.vecPtr dstPtr len dstCap rest
       (by omega) hvec24 hlen_le hdst_ge hdst63 hdstNe hdstBd]
     refine Entails.trans ?_
@@ -830,7 +822,7 @@ theorem abiCallOk_conseq_with_pre {onExit : ProcessOutcome → Prop} {entry : Bi
       (Entails.trans (sepConj_elim_right _ _) (hφ rb)))) fun hrb => ?_
   refine Reaches.mono_pre (sepConj_mono_right _ (sepConj_mono_right _
     (sepConj_mono_right _ (hpre rb hrb)))) ?_
-  refine Reaches.mono_post (fun _ => sepConj_mono_right _ (Carbon.sepExists_mono fun rb' =>
+  refine Reaches.mono_post (fun _ => sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' =>
     sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (hpost rb rb' hrb))))) ?_
   exact hok rb cap hsp (Nat.le_trans hstack hcap)
 
@@ -865,23 +857,23 @@ theorem bmReserveStep_of_mallocng {onExit : ProcessOutcome → Prop}
     refine abiCallOk_conseq_with_pre
       (proto_do_reserve_fresh_atom_ok m selfPtr oldPtr 1 1 paCur saCur hpl halloc hrt hm)
       (prostBytesMergeSubStack_bounds m).2.2.2.1 (φ := φ)
-      (fun _ => Carbon.sepConj_elim_left _ _)
+      (fun _ => AtomSep.sepConj_elim_left _ _)
       (fun rb hrb => by
         dsimp only [doReserveFreshSpec, bmReserveStepSpec]
         apply pure_sepConj_elim_left; intro _
-        simp only [↓reduceIte, Carbon.emp_sepConj, hrb.2.1, hrb.2.2.1, hadd_eq]
+        simp only [↓reduceIte, AtomSep.emp_sepConj, hrb.2.1, hrb.2.2.1, hadd_eq]
         exact pure_sepConj_intro_left ⟨hrb.1, hself16, hrb.2.2.2.1, hrb.2.2.2.2, by omega, by omega, by omega,
           hnew_max, by rw [Nat.one_mul]; exact Nat.le_trans (mallocPhysCost_le_stepPhys hnew_le) hpa,
           by rw [Nat.one_mul]; exact Nat.le_trans (mallocSlotsCost_le_32 _) (by omega)⟩ Entails.rfl)
       (fun rb _ hrb => by
         dsimp only [doReserveFreshSpec, bmReserveStepSpec, paOut, saOut]
         simp only [hrb.2.1, hrb.2.2.1, hadd_eq, Nat.one_mul, ↓reduceIte]
-        exact Carbon.sepExists_mono fun _ => pure_sepConj_elim_left fun ⟨h1, h2, _, h4⟩ =>
+        exact AtomSep.sepExists_mono fun _ => pure_sepConj_elim_left fun ⟨h1, h2, _, h4⟩ =>
           pure_sepConj_intro_left ⟨h1, h2, h4⟩ Entails.rfl)
   · refine abiCallOk_conseq_with_pre
       (proto_do_reserve_grow_atom_ok m selfPtr oldPtr 1 1 oldCap [] paCur saCur hpl halloc hrt hm)
       (prostBytesMergeSubStack_bounds m).2.2.2.2.1 (φ := φ)
-      (fun _ => Carbon.sepConj_elim_left _ _)
+      (fun _ => AtomSep.sepConj_elim_left _ _)
       (fun rb hrb => by
         dsimp only [doReserveGrowSpec, bmReserveStepSpec]
         apply pure_sepConj_elim_left; intro _
@@ -894,7 +886,7 @@ theorem bmReserveStep_of_mallocng {onExit : ProcessOutcome → Prop}
       (fun rb _ hrb => by
         dsimp only [doReserveGrowSpec, bmReserveStepSpec, paOut, saOut]
         simp only [hc0, ↓reduceIte, List.length_nil, Nat.sub_zero, BitVec.add_zero, hrb.2.1, hrb.2.2.1, hadd_eq]
-        refine Carbon.sepExists_mono fun newPtr => pure_sepConj_elim_left fun ⟨h1, h2, _, h4⟩ => ?_
+        refine AtomSep.sepExists_mono fun newPtr => pure_sepConj_elim_left fun ⟨h1, h2, _, h4⟩ => ?_
         rw [Nat.one_mul] at h4
         refine pure_sepConj_intro_left ⟨h1, h2, h4⟩ ?_
         sep_rw [post_doReserveGrow_empty m.Block newPtr newCap]; sep_perm)

@@ -43,7 +43,7 @@ open OracleComp OracleSpec
 open CryptoGames.CKA (DHFun)
 open CryptoGames.LibsignalSession (Crypto maxForwardJumps)
 open CryptoGames.RFC7748 (X25519Pt)
-open CryptoVerification.E2E (CliGameAdversary SetupMatchesKeygen bhAdapterCostBudget bhAdapterCostBudgetByKind bhE2ECostBudget bhE2ECostBudgetByKindN bhE2ECostBudgetMin bhE2ECostBudgetMin_le_unsplit cliGameAdversaryReassoc keyIndReductionBudget)
+open CryptoVerification.E2E (CliGameAdversary CliHonestSendCoins SetupMatchesKeygen bhAdapterCostBudget bhAdapterCostBudgetByKind bhE2ECostBudget bhE2ECostBudgetByKindN bhE2ECostBudgetMin bhE2ECostBudgetMin_le_unsplit cliGameAdversaryReassoc keyIndReductionBudget)
 open CryptoVerification.E2E.Abstract (BhCliGA BhKeygenCliGA CliKeygenRunnerSecure CliOverhead CliRunnerSecure CliScenario InSecGapDhMPrim InSecGapSigMPrim InSecKemShCrMPrim InSecKeyInd1KeyRealMPrim KemChoice KeygenCliOverhead KeygenCliScenario ModelPrimBundle MultiSessionQueryProfile SessInSecValues cliAdapterStepCostMin cliAddrBudget cliKeygenAdapterStepCostMin cliKeygenAddrBudget cliKeygenTimeAdapted cliKeygenWireMin cliTimeAdapted cliWireMin evalSessMPrimInSecs fsRatchetCostBudgetA keygenModelPrimsBundle modelAddrBudget ratchetCostBudgetA ratchetFsAdapterBudgetA sessionAbstractBound sessionAnsSlack sessionCostSum sessionGameAnsBound sessionIOBound sessionPrimCap sessionStepTimeMax sessionTimeH spkHopBudgetA spkLeakRedUBudgetA)
 open CryptoVerification.LibsignalCli.Abstract (CliBinaryCorrectAndSecure CliBinaryKeygenSecure)
 open CryptoVerification.LibsignalCli.Concrete (CliBinaryAttackBreaksClause1 CliBinaryAttackBreaksClause2 CliBinaryConcreteSecureClause1 CliBinaryConcreteSecureClause2 PqxdhMPrimConcreteAssumptions SessionMPrimConcreteAssumptions chainPrgMPrimClaim ckaMPrimClaim gapDhMPrimClaim gapSigMPrimClaim kemShCrMPrimClaim keyIndRealMPrimClaim)
@@ -451,6 +451,7 @@ theorem cli_concrete_secure_clause1 {advice : CliAdvice} {kem : KemChoice}
     (res : AdmissibleBudget (sc.machineReq advice qp))
     (A : CliGameAdversary S ℓ (BitVec 512))
     (hBnd : qp.BoundsCli A)
+    (hHC : CliHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhCliGA S ℓ) sc.gameAnsBudget qp.qTot
       (cliGameAdversaryReassoc A))
     {epsKeyIndReal epsTarget : ℝ≥0∞}
@@ -462,18 +463,18 @@ theorem cli_concrete_secure_clause1 {advice : CliAdvice} {kem : KemChoice}
     (hSess : sessAssump.Holds sc qp res.w (sc.overhead advice qp res))
     (hBudget :
       2 * epsKeyIndReal +
-        (sessAssump.boundSum sc qp + sc.kemFailureTerms run A + sc.excusedAbortTerm run exc? A) ≤
+        (sessAssump.boundSum sc qp + sc.kemFailureTerms qp + sc.excusedAbortTerm run exc? A) ≤
         epsTarget) :
     sc.advantage run A ≤ epsTarget := by
-  have hTC := hSec sc qp res A hBnd hRAM
+  have hTC := hSec sc qp res A hBnd hHC hRAM
   have h1 : 2 * (sc.overhead advice qp res).inSecKeyIndReal ≤ 2 * epsKeyIndReal :=
     mul_le_mul_right hKeyInd 2
   have h2 : (sc.overhead advice qp res).sessionBoundSum ≤ sessAssump.boundSum sc qp :=
     sessionMPrim_boundSum_le_of_holds sessAssump advice sc qp res hSess
   have hCommon :
-      (sc.overhead advice qp res).sessionBoundSum + sc.kemFailureTerms run A +
+      (sc.overhead advice qp res).sessionBoundSum + sc.kemFailureTerms qp +
           sc.excusedAbortTerm run exc? A ≤
-        sessAssump.boundSum sc qp + sc.kemFailureTerms run A + sc.excusedAbortTerm run exc? A :=
+        sessAssump.boundSum sc qp + sc.kemFailureTerms qp + sc.excusedAbortTerm run exc? A :=
     add_le_add_left (add_le_add_left h2 _) _
   exact hTC.standardModel.trans ((add_le_add h1 hCommon).trans hBudget)
 
@@ -488,13 +489,14 @@ theorem cli_attack_breaks_clause1 {advice : CliAdvice} {kem : KemChoice}
     (res : AdmissibleBudget (sc.machineReq advice qp))
     (A : CliGameAdversary S ℓ (BitVec 512))
     (hBnd : qp.BoundsCli A)
+    (hHC : CliHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhCliGA S ℓ) sc.gameAnsBudget qp.qTot
       (cliGameAdversaryReassoc A))
     {epsKeyIndReal epsTarget : ℝ≥0∞}
     (sessAssump : SessionMPrimConcreteAssumptions)
     (hBudget :
       2 * epsKeyIndReal +
-        (sessAssump.boundSum sc qp + sc.kemFailureTerms run A + sc.excusedAbortTerm run exc? A) ≤
+        (sessAssump.boundSum sc qp + sc.kemFailureTerms qp + sc.excusedAbortTerm run exc? A) ≤
         epsTarget)
     (hAttack : epsTarget < sc.advantage run A) :
     let ov := sc.overhead advice qp res
@@ -511,7 +513,7 @@ theorem cli_attack_breaks_clause1 {advice : CliAdvice} {kem : KemChoice}
     (sessionMPrim_not_anyBroken_iff_holds sessAssump sc qp res.w (sc.overhead advice qp res)).mp
       fun hB => hNoBreak (Or.inr hB)
   exact not_lt_of_ge
-    (cli_concrete_secure_clause1 hSec sc qp res A hBnd hRAM sessAssump hKeyInd hSess hBudget)
+    (cli_concrete_secure_clause1 hSec sc qp res A hBnd hHC hRAM sessAssump hKeyInd hSess hBudget)
     hAttack
 
 /-- **Main CLI Clause 2 (shared lazy RO, `DEV-CLI16`) forward concrete `(t, ε) → (t', ε')`
@@ -526,6 +528,7 @@ theorem cli_concrete_secure_clause2 {advice : CliAdvice} {kem : KemChoice}
     (hWire : res.n ≤ ramWireMax)
     (A : CliGameAdversary S ℓ (BitVec 512))
     (hBnd : qp.BoundsCli A)
+    (hHC : CliHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhCliGA S ℓ) sc.gameAnsBudget qp.qTot
       (cliGameAdversaryReassoc A))
     {ε_ro epsTarget : ℝ≥0∞}
@@ -536,11 +539,11 @@ theorem cli_concrete_secure_clause2 {advice : CliAdvice} {kem : KemChoice}
     (hSess : sessAssump.Holds sc qp res.w (sc.overhead advice qp res))
     (hBudget :
       2 * (pqAssump.totalBound sc qp + ε_ro) +
-        (sessAssump.boundSum sc qp + sc.kemFailureTerms run A + sc.excusedAbortTerm run exc? A) ≤
+        (sessAssump.boundSum sc qp + sc.kemFailureTerms qp + sc.excusedAbortTerm run exc? A) ≤
         epsTarget) :
     sc.advantage run A ≤ epsTarget := by
   let ov := sc.overhead advice qp res
-  have hTC := hSec sc qp res A hBnd hRAM
+  have hTC := hSec sc qp res A hBnd hHC hRAM
   have hPqLe : ov.pqxdhPrimBound ≤ pqAssump.totalBound sc qp := by
     rw [← pqxdhMPrim_weightedInSecSum_add_stat pqAssump advice sc qp res,
       ← pqxdhMPrim_weightedEpsSum_add_stat pqAssump sc qp res.w ov]
@@ -557,8 +560,8 @@ theorem cli_concrete_secure_clause2 {advice : CliAdvice} {kem : KemChoice}
   have h2 : ov.sessionBoundSum ≤ sessAssump.boundSum sc qp :=
     sessionMPrim_boundSum_le_of_holds sessAssump advice sc qp res hSess
   have hCommon :
-      ov.sessionBoundSum + sc.kemFailureTerms run A + sc.excusedAbortTerm run exc? A ≤
-        sessAssump.boundSum sc qp + sc.kemFailureTerms run A + sc.excusedAbortTerm run exc? A :=
+      ov.sessionBoundSum + sc.kemFailureTerms qp + sc.excusedAbortTerm run exc? A ≤
+        sessAssump.boundSum sc qp + sc.kemFailureTerms qp + sc.excusedAbortTerm run exc? A :=
     add_le_add_left (add_le_add_left h2 _) _
   exact (hTC.underSharedRo hWire ε_ro hRoSound).trans ((add_le_add h1 hCommon).trans hBudget)
 
@@ -574,6 +577,7 @@ theorem cli_attack_breaks_clause2_or_roSound {advice : CliAdvice} {kem : KemChoi
     (hWire : res.n ≤ ramWireMax)
     (A : CliGameAdversary S ℓ (BitVec 512))
     (hBnd : qp.BoundsCli A)
+    (hHC : CliHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhCliGA S ℓ) sc.gameAnsBudget qp.qTot
       (cliGameAdversaryReassoc A))
     {ε_ro epsTarget : ℝ≥0∞}
@@ -581,7 +585,7 @@ theorem cli_attack_breaks_clause2_or_roSound {advice : CliAdvice} {kem : KemChoi
     (sessAssump : SessionMPrimConcreteAssumptions)
     (hBudget :
       2 * (pqAssump.totalBound sc qp + ε_ro) +
-        (sessAssump.boundSum sc qp + sc.kemFailureTerms run A + sc.excusedAbortTerm run exc? A) ≤
+        (sessAssump.boundSum sc qp + sc.kemFailureTerms qp + sc.excusedAbortTerm run exc? A) ≤
         epsTarget)
     (hAttack : epsTarget < sc.advantage run A) :
     let ov := sc.overhead advice qp res
@@ -602,7 +606,7 @@ theorem cli_attack_breaks_clause2_or_roSound {advice : CliAdvice} {kem : KemChoi
     (sessionMPrim_not_anyBroken_iff_holds sessAssump sc qp res.w (sc.overhead advice qp res)).mp
       fun hB => hNoBreak (Or.inr (Or.inr hB))
   exact not_lt_of_ge
-    (cli_concrete_secure_clause2 hSec sc qp res hWire A hBnd hRAM pqAssump sessAssump
+    (cli_concrete_secure_clause2 hSec sc qp res hWire A hBnd hHC hRAM pqAssump sessAssump
       hRoSound hPq hSess hBudget)
     hAttack
 
@@ -619,6 +623,7 @@ theorem cli_attack_breaks_clause2 {advice : CliAdvice} {kem : KemChoice}
     (hWire : res.n ≤ ramWireMax)
     (A : CliGameAdversary S ℓ (BitVec 512))
     (hBnd : qp.BoundsCli A)
+    (hHC : CliHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhCliGA S ℓ) sc.gameAnsBudget qp.qTot
       (cliGameAdversaryReassoc A))
     {ε_ro epsTarget : ℝ≥0∞}
@@ -627,13 +632,13 @@ theorem cli_attack_breaks_clause2 {advice : CliAdvice} {kem : KemChoice}
     (hRoSound : (sc.overhead advice qp res).sharedRoSound ε_ro)
     (hBudget :
       2 * (pqAssump.totalBound sc qp + ε_ro) +
-        (sessAssump.boundSum sc qp + sc.kemFailureTerms run A + sc.excusedAbortTerm run exc? A) ≤
+        (sessAssump.boundSum sc qp + sc.kemFailureTerms qp + sc.excusedAbortTerm run exc? A) ≤
         epsTarget)
     (hAttack : epsTarget < sc.advantage run A) :
     let ov := sc.overhead advice qp res
     pqAssump.AnyBroken (kem := kem) (S := S) (ℓ := ℓ) qp res.w ov ∨
       sessAssump.AnyBroken sc qp res.w ov := by
-  rcases cli_attack_breaks_clause2_or_roSound hSec sc qp res hWire A hBnd hRAM
+  rcases cli_attack_breaks_clause2_or_roSound hSec sc qp res hWire A hBnd hHC hRAM
       pqAssump sessAssump hBudget hAttack with hNotRo | hRest
   · exact (hNotRo hRoSound).elim
   · exact hRest
@@ -737,6 +742,7 @@ theorem cliKeygen_concrete_secure_clause1 {advice : CliAdvice}
     (res : AdmissibleBudget (sc.machineReq advice qp))
     (A : CliGameAdversary S ℓ (BitVec 512))
     (hBnd : qp.BoundsKeygenCli A)
+    (hHC : CliHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhKeygenCliGA S ℓ) sc.gameAnsBudget qp.qTot
       (cliGameAdversaryReassoc A))
     {epsKeyIndReal epsTarget : ℝ≥0∞}
@@ -748,19 +754,19 @@ theorem cliKeygen_concrete_secure_clause1 {advice : CliAdvice}
     (hSess : sessAssump.HoldsKeygen sc qp res.w (sc.overhead advice qp res))
     (hBudget :
       2 * epsKeyIndReal +
-        (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms run A +
+        (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms qp +
           sc.excusedAbortTerm run exc? A) ≤
         epsTarget) :
     sc.advantage run A ≤ epsTarget := by
-  have hTC := hSec sc qp res A hBnd hRAM
+  have hTC := hSec sc qp res A hBnd hHC hRAM
   have h1 : 2 * (sc.overhead advice qp res).inSecKeyIndReal ≤ 2 * epsKeyIndReal :=
     mul_le_mul_right hKeyInd 2
   have h2 : (sc.overhead advice qp res).sessionBoundSum ≤ sessAssump.boundSumKeygen sc qp :=
     sessionMPrimKeygen_boundSum_le_of_holds sessAssump advice sc qp res hSess
   have hCommon :
-      (sc.overhead advice qp res).sessionBoundSum + sc.kemFailureTerms run A +
+      (sc.overhead advice qp res).sessionBoundSum + sc.kemFailureTerms qp +
           sc.excusedAbortTerm run exc? A ≤
-        sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms run A +
+        sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms qp +
           sc.excusedAbortTerm run exc? A :=
     add_le_add_left (add_le_add_left h2 _) _
   exact hTC.standardModel.trans ((add_le_add h1 hCommon).trans hBudget)
@@ -773,13 +779,14 @@ theorem cliKeygen_attack_breaks_clause1 {advice : CliAdvice}
     (res : AdmissibleBudget (sc.machineReq advice qp))
     (A : CliGameAdversary S ℓ (BitVec 512))
     (hBnd : qp.BoundsKeygenCli A)
+    (hHC : CliHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhKeygenCliGA S ℓ) sc.gameAnsBudget qp.qTot
       (cliGameAdversaryReassoc A))
     {epsKeyIndReal epsTarget : ℝ≥0∞}
     (sessAssump : SessionMPrimConcreteAssumptions)
     (hBudget :
       2 * epsKeyIndReal +
-        (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms run A +
+        (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms qp +
           sc.excusedAbortTerm run exc? A) ≤
         epsTarget)
     (hAttack : epsTarget < sc.advantage run A) :
@@ -798,7 +805,7 @@ theorem cliKeygen_attack_breaks_clause1 {advice : CliAdvice}
         (sc.overhead advice qp res)).mp
       fun hB => hNoBreak (Or.inr hB)
   exact not_lt_of_ge
-    (cliKeygen_concrete_secure_clause1 hSec sc qp res A hBnd hRAM sessAssump hKeyInd hSess hBudget)
+    (cliKeygen_concrete_secure_clause1 hSec sc qp res A hBnd hHC hRAM sessAssump hKeyInd hSess hBudget)
     hAttack
 
 /-- **`keygen`-backed Main CLI Clause 2 (shared lazy RO, `DEV-CLI16`) forward concrete
@@ -811,6 +818,7 @@ theorem cliKeygen_concrete_secure_clause2 {advice : CliAdvice}
     (hWire : res.n ≤ ramWireMax)
     (A : CliGameAdversary S ℓ (BitVec 512))
     (hBnd : qp.BoundsKeygenCli A)
+    (hHC : CliHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhKeygenCliGA S ℓ) sc.gameAnsBudget qp.qTot
       (cliGameAdversaryReassoc A))
     {ε_ro epsTarget : ℝ≥0∞}
@@ -821,12 +829,12 @@ theorem cliKeygen_concrete_secure_clause2 {advice : CliAdvice}
     (hSess : sessAssump.HoldsKeygen sc qp res.w (sc.overhead advice qp res))
     (hBudget :
       2 * (pqAssump.totalBoundKeygen sc qp + ε_ro) +
-        (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms run A +
+        (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms qp +
           sc.excusedAbortTerm run exc? A) ≤
         epsTarget) :
     sc.advantage run A ≤ epsTarget := by
   let ov := sc.overhead advice qp res
-  have hTC := hSec sc qp res A hBnd hRAM
+  have hTC := hSec sc qp res A hBnd hHC hRAM
   have hPqLe : ov.pqxdhPrimBound ≤ pqAssump.totalBoundKeygen sc qp := by
     rw [← pqxdhMPrimKeygen_weightedInSecSum_add_stat pqAssump advice sc qp res,
       ← pqxdhMPrimKeygen_weightedEpsSum_add_stat pqAssump sc qp res.w ov]
@@ -842,8 +850,8 @@ theorem cliKeygen_concrete_secure_clause2 {advice : CliAdvice}
   have h2 : ov.sessionBoundSum ≤ sessAssump.boundSumKeygen sc qp :=
     sessionMPrimKeygen_boundSum_le_of_holds sessAssump advice sc qp res hSess
   have hCommon :
-      ov.sessionBoundSum + sc.kemFailureTerms run A + sc.excusedAbortTerm run exc? A ≤
-        sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms run A +
+      ov.sessionBoundSum + sc.kemFailureTerms qp + sc.excusedAbortTerm run exc? A ≤
+        sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms qp +
           sc.excusedAbortTerm run exc? A :=
     add_le_add_left (add_le_add_left h2 _) _
   exact (hTC.underSharedRo hWire ε_ro hRoSound).trans ((add_le_add h1 hCommon).trans hBudget)
@@ -858,6 +866,7 @@ theorem cliKeygen_attack_breaks_clause2_or_roSound {advice : CliAdvice}
     (hWire : res.n ≤ ramWireMax)
     (A : CliGameAdversary S ℓ (BitVec 512))
     (hBnd : qp.BoundsKeygenCli A)
+    (hHC : CliHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhKeygenCliGA S ℓ) sc.gameAnsBudget qp.qTot
       (cliGameAdversaryReassoc A))
     {ε_ro epsTarget : ℝ≥0∞}
@@ -865,7 +874,7 @@ theorem cliKeygen_attack_breaks_clause2_or_roSound {advice : CliAdvice}
     (sessAssump : SessionMPrimConcreteAssumptions)
     (hBudget :
       2 * (pqAssump.totalBoundKeygen sc qp + ε_ro) +
-        (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms run A +
+        (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms qp +
           sc.excusedAbortTerm run exc? A) ≤
         epsTarget)
     (hAttack : epsTarget < sc.advantage run A) :
@@ -889,7 +898,7 @@ theorem cliKeygen_attack_breaks_clause2_or_roSound {advice : CliAdvice}
         (sc.overhead advice qp res)).mp
       fun hB => hNoBreak (Or.inr (Or.inr hB))
   exact not_lt_of_ge
-    (cliKeygen_concrete_secure_clause2 hSec sc qp res hWire A hBnd hRAM pqAssump sessAssump
+    (cliKeygen_concrete_secure_clause2 hSec sc qp res hWire A hBnd hHC hRAM pqAssump sessAssump
       hRoSound hPq hSess hBudget)
     hAttack
 
@@ -903,6 +912,7 @@ theorem cliKeygen_attack_breaks_clause2 {advice : CliAdvice}
     (hWire : res.n ≤ ramWireMax)
     (A : CliGameAdversary S ℓ (BitVec 512))
     (hBnd : qp.BoundsKeygenCli A)
+    (hHC : CliHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhKeygenCliGA S ℓ) sc.gameAnsBudget qp.qTot
       (cliGameAdversaryReassoc A))
     {ε_ro epsTarget : ℝ≥0∞}
@@ -911,14 +921,14 @@ theorem cliKeygen_attack_breaks_clause2 {advice : CliAdvice}
     (hRoSound : (sc.overhead advice qp res).sharedRoSound ε_ro)
     (hBudget :
       2 * (pqAssump.totalBoundKeygen sc qp + ε_ro) +
-        (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms run A +
+        (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms qp +
           sc.excusedAbortTerm run exc? A) ≤
         epsTarget)
     (hAttack : epsTarget < sc.advantage run A) :
     let ov := sc.overhead advice qp res
     pqAssump.AnyBrokenKeygen (S := S) (ℓ := ℓ) qp res.w ov ∨
       sessAssump.AnyBrokenKeygen sc qp res.w ov := by
-  rcases cliKeygen_attack_breaks_clause2_or_roSound hSec sc qp res hWire A hBnd hRAM
+  rcases cliKeygen_attack_breaks_clause2_or_roSound hSec sc qp res hWire A hBnd hHC hRAM
       pqAssump sessAssump hBudget hAttack with hNotRo | hRest
   · exact (hNotRo hRoSound).elim
   · exact hRest
@@ -928,16 +938,16 @@ theorem cliBinaryKeygen_concrete_secure_clause1 {bytes : List (BitVec 8)}
     (hBin : CliBinaryKeygenSecure bytes) :
     CliBinaryConcreteSecureClause1 bytes := by
   rcases hBin with ⟨elf, hParse, hSec⟩
-  refine ⟨elf, hParse, fun S ℓ sc qp res A hBnd hRAM epsKi epsT sessAssump hKi hS hBud =>
-    cliKeygen_concrete_secure_clause1 (hSec S ℓ) sc qp res A hBnd hRAM sessAssump hKi hS hBud⟩
+  refine ⟨elf, hParse, fun S ℓ sc qp res A hBnd hHC hRAM epsKi epsT sessAssump hKi hS hBud =>
+    cliKeygen_concrete_secure_clause1 (hSec S ℓ) sc qp res A hBnd hHC hRAM sessAssump hKi hS hBud⟩
 
 /-- Direct Clause 1 contrapositive refutation corollary on `CliBinaryKeygenSecure bytes`. -/
 theorem cliBinaryKeygen_attack_breaks_clause1 {bytes : List (BitVec 8)}
     (hBin : CliBinaryKeygenSecure bytes) :
     CliBinaryAttackBreaksClause1 bytes := by
   rcases hBin with ⟨elf, hParse, hSec⟩
-  refine ⟨elf, hParse, fun S ℓ sc qp res A hBnd hRAM epsKi epsT sessAssump hBud hAtk =>
-    cliKeygen_attack_breaks_clause1 (hSec S ℓ) sc qp res A hBnd hRAM sessAssump hBud hAtk⟩
+  refine ⟨elf, hParse, fun S ℓ sc qp res A hBnd hHC hRAM epsKi epsT sessAssump hBud hAtk =>
+    cliKeygen_attack_breaks_clause1 (hSec S ℓ) sc qp res A hBnd hHC hRAM sessAssump hBud hAtk⟩
 
 /-- Direct Clause 2 concrete `(t, ε) → (t', ε')` corollary on `CliBinaryKeygenSecure bytes`. -/
 theorem cliBinaryKeygen_concrete_secure_clause2 {bytes : List (BitVec 8)}
@@ -945,8 +955,8 @@ theorem cliBinaryKeygen_concrete_secure_clause2 {bytes : List (BitVec 8)}
     CliBinaryConcreteSecureClause2 bytes := by
   rcases hBin with ⟨elf, hParse, hSec⟩
   refine ⟨elf, hParse,
-    fun S ℓ sc qp res hWire A hBnd hRAM ε_ro epsT pqA sessA hRo hPq hS hBud =>
-      cliKeygen_concrete_secure_clause2 (hSec S ℓ) sc qp res hWire A hBnd hRAM pqA sessA
+    fun S ℓ sc qp res hWire A hBnd hHC hRAM ε_ro epsT pqA sessA hRo hPq hS hBud =>
+      cliKeygen_concrete_secure_clause2 (hSec S ℓ) sc qp res hWire A hBnd hHC hRAM pqA sessA
         hRo hPq hS hBud⟩
 
 /-- Direct Clause 2 contrapositive refutation corollary on `CliBinaryKeygenSecure bytes`. -/
@@ -955,8 +965,8 @@ theorem cliBinaryKeygen_attack_breaks_clause2 {bytes : List (BitVec 8)}
     CliBinaryAttackBreaksClause2 bytes := by
   rcases hBin with ⟨elf, hParse, hSec⟩
   refine ⟨elf, hParse,
-    fun S ℓ sc qp res hWire A hBnd hRAM ε_ro epsT pqA sessA hRo hBud hAtk =>
-      cliKeygen_attack_breaks_clause2 (hSec S ℓ) sc qp res hWire A hBnd hRAM pqA sessA
+    fun S ℓ sc qp res hWire A hBnd hHC hRAM ε_ro epsT pqA sessA hRo hBud hAtk =>
+      cliKeygen_attack_breaks_clause2 (hSec S ℓ) sc qp res hWire A hBnd hHC hRAM pqA sessA
         hRo hBud hAtk⟩
 
 /-! ## 4. Fast concrete parameter non-vacuity checks (`w = 64` small & `w = 96` team) -/

@@ -787,7 +787,9 @@ fn infer_pure_op_bits(op: &PureOp) -> Option<u8> {
         | PureOp::SimdSetLane { .. }
         | PureOp::SimdDeinterleave { .. }
         | PureOp::SimdInterleave { .. }
-        | PureOp::SimdLd4rLane { .. } => Some(128),
+        | PureOp::SimdLd4rLane { .. }
+        | PureOp::SimdSetLaneFromChunk { .. } => Some(128),
+        PureOp::SimdPackSingle { .. } => None,
         PureOp::AddFlags32
         | PureOp::AddFlags64
         | PureOp::SubFlags32
@@ -1820,6 +1822,7 @@ mod tests {
                 sym,
                 args: db_args,
                 ret_count: 0,
+                vret_count: 0,
             });
         }
 

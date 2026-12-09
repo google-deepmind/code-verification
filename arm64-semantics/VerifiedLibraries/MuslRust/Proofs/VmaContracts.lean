@@ -29,8 +29,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- Anonymous `PROT_READ | PROT_WRITE` `mmap(NULL, len, 3, 0x22 | 0x20022, -1, 0)` (`stackNeed := 64`)
     exchanging `vaSlots 2` for a redeemable `vmaToken rb'.x0 pgLen`. -/
@@ -55,11 +55,7 @@ def mmapAnonRwVmaSpec : AbiSpec where
     anonRange rb'.x0 pgLen ∗
     vmaToken rb'.x0 pgLen
 
-theorem mmapAnonRwVmaSpec_frameX16 : mmapAnonRwVmaSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mmapAnonRwVmaSpec_frameX30 : mmapAnonRwVmaSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mmapAnonRwVmaSpec
 
 /-- Anonymous zero-filled `PROT_READ | PROT_WRITE` `mmap(NULL, len, 3, 0x22 | 0x20022, -1, 0)`
     (`stackNeed := 64`) exchanging `vaSlots 2` for `vmaToken rb'.x0 pgLen`. -/
@@ -84,11 +80,7 @@ def mmapAnonRwZeroVmaSpec : AbiSpec where
     anonRange rb'.x0 pgLen ∗
     vmaToken rb'.x0 pgLen
 
-theorem mmapAnonRwZeroVmaSpec_frameX16 : mmapAnonRwZeroVmaSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mmapAnonRwZeroVmaSpec_frameX30 : mmapAnonRwZeroVmaSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mmapAnonRwZeroVmaSpec
 
 /-- Page-aligned `munmap(addr, len)` over `MunmapRegion P_mem addr pgLen refund` (`stackNeed := 64`),
     redeeming `vmaToken addr pgLen` back into `vaSlots 2` alongside `physMem refund`. -/
@@ -107,13 +99,7 @@ def munmapVmaSpec (P_mem : SepProp) (refund : Nat) : AbiSpec where
     physMem refund ∗
     vaSlots 2
 
-theorem munmapVmaSpec_frameX16 (P_mem : SepProp) (refund : Nat) :
-    (munmapVmaSpec P_mem refund).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem munmapVmaSpec_frameX30 (P_mem : SepProp) (refund : Nat) :
-    (munmapVmaSpec P_mem refund).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames munmapVmaSpec
 
 /-- Growing `mremap(oldAddr, oldLen, newLen, MREMAP_MAYMOVE = 1)` (`stackNeed := 144`) with
     redeemable `vmaToken`: moves `vmaToken rb.x0 oldPg` onto `vmaToken rb'.x0 newPg` and returns
@@ -160,13 +146,7 @@ def mremapMaymoveVmaSpec (bs : List (BitVec 8)) : AbiSpec where
       physMem (newPg - oldPg) ∗
       vaSlots 2))
 
-theorem mremapMaymoveVmaSpec_frameX16 (bs : List (BitVec 8)) :
-    (mremapMaymoveVmaSpec bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mremapMaymoveVmaSpec_frameX30 (bs : List (BitVec 8)) :
-    (mremapMaymoveVmaSpec bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mremapMaymoveVmaSpec
 
 /-- Additive extension of `MuslAllocDepsIface` carrying redeemable-`vmaToken` contracts for
     `mmap`, `munmap`, and `mremap`. -/
@@ -208,10 +188,7 @@ def mmapAnonRwVmaSpecAt (vg : VaGranularity) : AbiSpec where
     anonRange rb'.x0 pgLen ∗
     vmaTokenAt vg rb'.x0 pgLen
 
-theorem mmapAnonRwVmaSpecAt_frameX16 (vg : VaGranularity) :
-    (mmapAnonRwVmaSpecAt vg).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem mmapAnonRwVmaSpecAt_frameX30 (vg : VaGranularity) :
-    (mmapAnonRwVmaSpecAt vg).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mmapAnonRwVmaSpecAt
 
 /-- Granularity-parameterized zero-filled `mmapAnonRwZeroVmaSpec`. -/
 def mmapAnonRwZeroVmaSpecAt (vg : VaGranularity) : AbiSpec where
@@ -235,10 +212,7 @@ def mmapAnonRwZeroVmaSpecAt (vg : VaGranularity) : AbiSpec where
     anonRange rb'.x0 pgLen ∗
     vmaTokenAt vg rb'.x0 pgLen
 
-theorem mmapAnonRwZeroVmaSpecAt_frameX16 (vg : VaGranularity) :
-    (mmapAnonRwZeroVmaSpecAt vg).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem mmapAnonRwZeroVmaSpecAt_frameX30 (vg : VaGranularity) :
-    (mmapAnonRwZeroVmaSpecAt vg).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mmapAnonRwZeroVmaSpecAt
 
 /-- Granularity-parameterized `munmapVmaSpec` redeeming `vmaTokenAt vg` into `vaSlotsAt vg 2`. -/
 def munmapVmaSpecAt (vg : VaGranularity) (P_mem : SepProp) (refund : Nat) : AbiSpec where
@@ -256,10 +230,7 @@ def munmapVmaSpecAt (vg : VaGranularity) (P_mem : SepProp) (refund : Nat) : AbiS
     physMem refund ∗
     vaSlotsAt vg 2
 
-theorem munmapVmaSpecAt_frameX16 (vg : VaGranularity) (P_mem : SepProp) (refund : Nat) :
-    (munmapVmaSpecAt vg P_mem refund).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem munmapVmaSpecAt_frameX30 (vg : VaGranularity) (P_mem : SepProp) (refund : Nat) :
-    (munmapVmaSpecAt vg P_mem refund).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames munmapVmaSpecAt
 
 /-- Granularity-parameterized `mremapMaymoveVmaSpec`. -/
 def mremapMaymoveVmaSpecAt (vg : VaGranularity) (bs : List (BitVec 8)) : AbiSpec where
@@ -303,10 +274,109 @@ def mremapMaymoveVmaSpecAt (vg : VaGranularity) (bs : List (BitVec 8)) : AbiSpec
       physMem (newPg - oldPg) ∗
       vaSlotsAt vg 2))
 
-theorem mremapMaymoveVmaSpecAt_frameX16 (vg : VaGranularity) (bs : List (BitVec 8)) :
-    (mremapMaymoveVmaSpecAt vg bs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem mremapMaymoveVmaSpecAt_frameX30 (vg : VaGranularity) (bs : List (BitVec 8)) :
-    (mremapMaymoveVmaSpecAt vg bs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mremapMaymoveVmaSpecAt
+
+/-- Granularity-parameterized zero-filled multi-slot `mmap` up to `vg.maxLargeVmaBytes`:
+    consumes `vmaTokenSlotCost vg pgLen` slots out of `k + vmaTokenSlotCost vg pgLen`
+    (requiring `vg.largeMmapReserve pgLen ≤ k + vmaTokenSlotCost vg pgLen`) and returns
+    `vmaTokenAt vg rb'.x0 pgLen ∗ vaSlotsAt vg k`. -/
+def mmapAnonRwZeroVmaLargeSpecAt (vg : VaGranularity) (k : Nat) : AbiSpec where
+  stackNeed := 64
+  pre := fun rb =>
+    let pgLen := Arm64.pageAlignUp rb.x1.toNat
+    ⌜rb.x0 = 0#64 ∧
+      0 < rb.x1.toNat ∧
+      pgLen ≤ vg.maxLargeVmaBytes ∧
+      vg.largeMmapReserve pgLen ≤ k + vmaTokenSlotCost vg pgLen ∧
+      rb.x2.truncate 32 = 3#32 ∧
+      (rb.x3.truncate 32 = 0x22#32 ∨ rb.x3.truncate 32 = 0x20022#32) ∧
+      rb.x4.truncate 32 = 0xffffffff#32 ∧
+      rb.x5 = 0#64⌝ ∗
+    physMem pgLen ∗
+    vaSlotsAt vg (k + vmaTokenSlotCost vg pgLen)
+  post := fun rb rb' =>
+    let pgLen := Arm64.pageAlignUp rb.x1.toNat
+    ⌜MMAP_MIN_ADDR ≤ rb'.x0.toNat ∧
+      rb'.x0.toNat % PAGE_SIZE = 0 ∧
+      rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
+    ptsTo rb'.x0 .full (List.replicate pgLen 0#8) ∗
+    anonRange rb'.x0 pgLen ∗
+    vmaTokenAt vg rb'.x0 pgLen ∗
+    vaSlotsAt vg k
+
+#derive_abi_frames mmapAnonRwZeroVmaLargeSpecAt
+
+/-- Granularity-parameterized `munmap` redeeming `vmaTokenAt vg` into its exact
+    `vmaTokenSlotCost vg pgLen` `vaSlotsAt vg` credits (`2` everywhere except `.mib64`
+    multi-slot mappings `> 64 MiB`, where it refunds `6`). -/
+def munmapVmaExactSpecAt (vg : VaGranularity) (P_mem : SepProp) (refund : Nat) : AbiSpec where
+  stackNeed := 64
+  pre := fun rb =>
+    let pgLen := Arm64.pageAlignUp rb.x1.toNat
+    ⌜rb.x0.toNat % PAGE_SIZE = 0 ∧
+      0 < rb.x1.toNat ∧
+      rb.x0.toNat + pgLen ≤ USER_VA_LIMIT ∧
+      MunmapRegion P_mem rb.x0 pgLen refund⌝ ∗
+    P_mem ∗
+    vmaTokenAt vg rb.x0 pgLen
+  post := fun rb rb' =>
+    let pgLen := Arm64.pageAlignUp rb.x1.toNat
+    ⌜rb'.x0 = 0#64⌝ ∗
+    physMem refund ∗
+    vaSlotsAt vg (vmaTokenSlotCost vg pgLen)
+
+#derive_abi_frames munmapVmaExactSpecAt
+
+/-- Granularity-parameterized multi-slot `mremap` (`MREMAP_MAYMOVE`) up to
+    `vg.maxLargeVmaBytes`: consumes `delta := vmaTokenSlotCost vg newPg - vmaTokenSlotCost vg oldPg`
+    slots out of `k + delta` (requiring `2 ≤ k + delta` and `vg.largeMmapReserve newPg ≤ k + delta`)
+    on success, returning `vaSlotsAt vg k`, and preserves all resources on failure (`-1#64`). -/
+def mremapMaymoveVmaLargeSpecAt (vg : VaGranularity) (bs : List (BitVec 8)) (k : Nat) : AbiSpec where
+  stackNeed := 144
+  pre := fun rb =>
+    let oldPg := Arm64.pageAlignUp rb.x1.toNat
+    let newPg := Arm64.pageAlignUp rb.x2.toNat
+    let delta := vmaTokenSlotCost vg newPg - vmaTokenSlotCost vg oldPg
+    ⌜rb.x0.toNat % PAGE_SIZE = 0 ∧
+      0 < rb.x1.toNat ∧
+      0 < rb.x2.toNat ∧
+      oldPg ≤ newPg ∧
+      newPg ≤ vg.maxLargeVmaBytes ∧
+      2 ≤ k + delta ∧
+      vg.largeMmapReserve newPg ≤ k + delta ∧
+      rb.x0.toNat + oldPg ≤ USER_VA_LIMIT ∧
+      bs.length ≤ oldPg ∧
+      rb.x3.truncate 32 = 1#32⌝ ∗
+    ptsTo rb.x0 .full bs ∗
+    ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
+    anonRange rb.x0 oldPg ∗
+    vmaTokenAt vg rb.x0 oldPg ∗
+    physMem (newPg - oldPg) ∗
+    vaSlotsAt vg (k + delta) ∗
+    ErrnoOwn
+  post := fun rb rb' =>
+    let oldPg := Arm64.pageAlignUp rb.x1.toNat
+    let newPg := Arm64.pageAlignUp rb.x2.toNat
+    let delta := vmaTokenSlotCost vg newPg - vmaTokenSlotCost vg oldPg
+    ErrnoOwn ∗
+    ((⌜rb'.x0 ≠ -1#64 ∧
+        MMAP_MIN_ADDR ≤ rb'.x0.toNat ∧
+        rb'.x0.toNat % PAGE_SIZE = 0 ∧
+        rb'.x0.toNat + newPg ≤ USER_VA_LIMIT⌝ ∗
+      ptsTo rb'.x0 .full bs ∗
+      ptsToUninit (rb'.x0 + BitVec.ofNat 64 bs.length) (newPg - bs.length) ∗
+      anonRange rb'.x0 newPg ∗
+      vmaTokenAt vg rb'.x0 newPg ∗
+      vaSlotsAt vg k) ∨ₛ
+     (⌜rb'.x0 = -1#64⌝ ∗
+      ptsTo rb.x0 .full bs ∗
+      ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
+      anonRange rb.x0 oldPg ∗
+      vmaTokenAt vg rb.x0 oldPg ∗
+      physMem (newPg - oldPg) ∗
+      vaSlotsAt vg (k + delta)))
+
+#derive_abi_frames mremapMaymoveVmaLargeSpecAt
 
 /-- Granularity-parameterized `MuslAllocVmaDepsIface`. -/
 structure MuslAllocVmaDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
@@ -319,11 +389,53 @@ structure MuslAllocVmaDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome 
     AbiCallOk onExit (pl.symAddr "munmap") Ctx (munmapVmaSpecAt vg P_mem refund)
   mremap_maymove_vma_ok : ∀ bs : List (BitVec 8),
     AbiCallOk onExit (pl.symAddr "mremap") Ctx (mremapMaymoveVmaSpecAt vg bs)
+  mmap_anon_rw_zero_vma_large_ok : ∀ k : Nat,
+    AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapAnonRwZeroVmaLargeSpecAt vg k)
+  munmap_vma_exact_ok : ∀ (P_mem : SepProp) (refund : Nat),
+    AbiCallOk onExit (pl.symAddr "munmap") Ctx (munmapVmaExactSpecAt vg P_mem refund)
+  mremap_maymove_vma_large_ok : ∀ (bs : List (BitVec 8)) (k : Nat),
+    AbiCallOk onExit (pl.symAddr "mremap") Ctx (mremapMaymoveVmaLargeSpecAt vg bs k)
 
 instance instSepPersistentMuslAllocVmaDepsIfaceAtCtx {vg : VaGranularity}
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (d : MuslAllocVmaDepsIfaceAt vg onExit pl) : SepPersistent d.Ctx :=
   d.isPers
+
+/-- Non-`mremap` core subset of `MuslAllocVmaDepsIfaceAt`. -/
+structure MuslAllocCoreVmaDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
+    (pl : LinkPlacement) extends MuslAllocCoreDepsIfaceAt vg onExit pl where
+  mmap_anon_rw_vma_ok :
+    AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapAnonRwVmaSpecAt vg)
+  mmap_anon_rw_zero_vma_ok :
+    AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapAnonRwZeroVmaSpecAt vg)
+  munmap_vma_ok : ∀ (P_mem : SepProp) (refund : Nat),
+    AbiCallOk onExit (pl.symAddr "munmap") Ctx (munmapVmaSpecAt vg P_mem refund)
+  mmap_anon_rw_zero_vma_large_ok : ∀ k : Nat,
+    AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapAnonRwZeroVmaLargeSpecAt vg k)
+  munmap_vma_exact_ok : ∀ (P_mem : SepProp) (refund : Nat),
+    AbiCallOk onExit (pl.symAddr "munmap") Ctx (munmapVmaExactSpecAt vg P_mem refund)
+
+instance instSepPersistentMuslAllocCoreVmaDepsIfaceAtCtx {vg : VaGranularity}
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (d : MuslAllocCoreVmaDepsIfaceAt vg onExit pl) : SepPersistent d.Ctx :=
+  d.isPers
+
+/-- Forget the `mremap` contracts to view any `MuslAllocVmaDepsIfaceAt` as a
+    `MuslAllocCoreVmaDepsIfaceAt`. -/
+def MuslAllocVmaDepsIfaceAt.toCore {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (d : MuslAllocVmaDepsIfaceAt vg onExit pl) :
+    MuslAllocCoreVmaDepsIfaceAt vg onExit pl where
+  toMuslAllocCoreDepsIfaceAt := d.toMuslAllocDepsIfaceAt.toCore
+  mmap_anon_rw_vma_ok := d.mmap_anon_rw_vma_ok
+  mmap_anon_rw_zero_vma_ok := d.mmap_anon_rw_zero_vma_ok
+  munmap_vma_ok := d.munmap_vma_ok
+  mmap_anon_rw_zero_vma_large_ok := d.mmap_anon_rw_zero_vma_large_ok
+  munmap_vma_exact_ok := d.munmap_vma_exact_ok
+
+@[simp] theorem MuslAllocVmaDepsIfaceAt.toCore_ctx {vg : VaGranularity}
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (d : MuslAllocVmaDepsIfaceAt vg onExit pl) :
+    d.toCore.Ctx = d.Ctx := rfl
 
 end VerifiedLibraries.MuslRust
 

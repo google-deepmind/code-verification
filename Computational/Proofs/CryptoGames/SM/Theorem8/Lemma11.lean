@@ -529,158 +529,86 @@ theorem mem_support_stepL_sessions_le
     {r : (SMSpec Γ T Sig SS RS M CCoins E).Range q × EStateL Γ T Sig SS RS M E K I}
     (hr : r ∈ support (stepL cka prng fs Δcka qep mo q esL)) :
     esL.h.sessions.length ≤ r.2.h.sessions.length := by
-  rcases q with n | ((((q1 | q2) | q3) | q4) | P)
-  · rw [stepL_coinsE, support_map] at hr
-    rcases hr with ⟨_, _, rfl⟩; exact le_rfl
-  · rcases q1 with ⟨P, m, r_coins⟩
-    simp only [stepL, implE, QueryImpl.add_apply, transmitE, StateT.run_bind, StateT.run_get,
-      pure_bind] at hr
+  rcases q with n | ((((⟨P, m, r_coins⟩ | ⟨P, m₀, m₁, r_coins⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P)
+  · rw [stepL_coinsE, support_map] at hr; rcases hr with ⟨_, _, rfl⟩; exact le_rfl
+  · simp only [stepL, implE, QueryImpl.add_apply, transmitE, StateT.run_bind, StateT.run_get, pure_bind] at hr
     split at hr
-    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-      subst hr; exact le_rfl
+    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl
     · cases hep : esL.g.epMgmt (2 + Δcka) qep P r_coins.isSome with
       | none =>
-        simp only [hep, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-        subst hr; exact le_rfl
+        simp only [hep, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl
       | some s₁ =>
-        simp only [hep] at hr
-        split at hr
+        simp only [hep] at hr; split at hr
         · simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-            simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-          subst hr; exact le_rfl
-        · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind,
-            MonadAttach.mem_support_bind] at hr
+            simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl
+        · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind, MonadAttach.mem_support_bind] at hr
           rcases hr with ⟨⟨res_vs, h'⟩, hvs, hr2⟩
           have hl := mem_support_vSend_sessions_le cka prng fs mo hvs
-          cases res_vs with
-          | none =>
-            simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
-            subst hr2; exact hl
-          | some val =>
-            rcases val with ⟨st', c⟩
-            simp only [pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
-            subst hr2; exact hl
-  · rcases q2 with ⟨P, m₀, m₁, r_coins⟩
-    simp only [stepL, implE, QueryImpl.add_apply, challE, StateT.run_bind, StateT.run_get,
-      pure_bind] at hr
+          rcases res_vs with _ | ⟨st', c⟩ <;>
+            (simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
+              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2; subst hr2; exact hl)
+  · simp only [stepL, implE, QueryImpl.add_apply, challE, StateT.run_bind, StateT.run_get, pure_bind] at hr
     split at hr
-    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-      subst hr; exact le_rfl
+    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl
     · cases hep : esL.g.epMgmt (2 + Δcka) qep P r_coins.isSome with
       | none =>
-        simp only [hep, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-        subst hr; exact le_rfl
+        simp only [hep, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl
       | some s₁ =>
-        simp only [hep] at hr
-        split at hr
-        · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-          subst hr; exact le_rfl
+        simp only [hep] at hr; split at hr
+        · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl
         · split at hr
           · simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-            subst hr; exact le_rfl
-          · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind,
-              MonadAttach.mem_support_bind] at hr
+              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl
+          · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind, MonadAttach.mem_support_bind] at hr
             rcases hr with ⟨⟨res_vs, h'⟩, hvs, hr2⟩
             have hl := mem_support_vSend_sessions_le cka prng fs mo hvs
-            cases res_vs with
-            | none =>
-              simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-                simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
-              subst hr2; exact hl
-            | some val =>
-              rcases val with ⟨st', c⟩
-              simp only [pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-                simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
-              subst hr2; exact hl
-  · rcases q3 with ⟨P, c⟩
-    simp only [stepL, implE, QueryImpl.add_apply, deliverE, StateT.run_bind, StateT.run_get,
-      pure_bind] at hr
+            rcases res_vs with _ | ⟨st', c⟩ <;>
+              (simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
+                simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2; subst hr2; exact hl)
+  · simp only [stepL, implE, QueryImpl.add_apply, deliverE, StateT.run_bind, StateT.run_get, pure_bind] at hr
     split at hr
-    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-      subst hr; exact le_rfl
+    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl
     · split at hr
-      · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-        subst hr; exact le_rfl
-      · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind,
-          MonadAttach.mem_support_bind] at hr
+      · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl
+      · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind, MonadAttach.mem_support_bind] at hr
         rcases hr with ⟨⟨res_vr, h'⟩, hvr, hr2⟩
         have hl := mem_support_vRecv_sessions_le cka prng fs mo hvr
-        cases res_vr with
-        | none =>
-          simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-            simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
+        rcases res_vr with _ | (_ | ⟨st', t', i', m'⟩)
+        · simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
+            simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2; subst hr2; exact hl
+        · simp only [pure_bind] at hr2; split at hr2 <;>
+            (simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
+              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2; subst hr2; exact hl)
+        · simp only [commitE, hooksLocal, run_liftH, pure_bind, StateT.run_bind,
+            StateT.run_pure, StateT.run_modify, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
           subst hr2; exact hl
-        | some res_vr' =>
-          cases res_vr' with
-          | none =>
-            simp only [pure_bind] at hr2
-            split at hr2
-            · simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-                simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
-              subst hr2; exact hl
-            · simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hr2
-              subst hr2; exact hl
-          | some val =>
-            rcases val with ⟨st', t', i', m'⟩
-            simp only [commitE, hooksLocal, run_liftH, pure_bind, StateT.run_bind,
-              StateT.run_pure, StateT.run_modify, simulateQ_pure, support_pure,
-              Set.mem_singleton_iff] at hr2
-            subst hr2; exact hl
-  · rcases q4 with ⟨P, c⟩
-    simp only [stepL, implE, QueryImpl.add_apply, injectE, StateT.run_bind, StateT.run_get,
-      pure_bind] at hr
+  · simp only [stepL, implE, QueryImpl.add_apply, injectE, StateT.run_bind, StateT.run_get, pure_bind] at hr
     split at hr
-    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-      subst hr; exact le_rfl
-    · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind,
-        MonadAttach.mem_support_bind] at hr
+    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl
+    · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind, MonadAttach.mem_support_bind] at hr
       rcases hr with ⟨⟨res_vr, h'⟩, hvr, hr2⟩
       have hl := mem_support_vRecv_sessions_le cka prng fs mo hvr
-      cases res_vr with
-      | none =>
-        simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-          simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
+      rcases res_vr with _ | (_ | ⟨st', t', i', m'⟩)
+      · simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
+          simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2; subst hr2; exact hl
+      · simp only [pure_bind, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
         subst hr2; exact hl
-      | some res_vr' =>
-        cases res_vr' with
-        | none =>
-          simp only [pure_bind, StateT.run_pure, simulateQ_pure, support_pure,
-            Set.mem_singleton_iff] at hr2
-          subst hr2; exact hl
-        | some val =>
-          rcases val with ⟨st', t', i', m'⟩
-          simp only [pure_bind] at hr2
-          split at hr2
-          · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
+      · simp only [pure_bind] at hr2
+        split at hr2
+        · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2; subst hr2; exact hl
+        · split at hr2
+          · simp only [commitE, hooksLocal, run_liftH, pure_bind, StateT.run_bind,
+              StateT.run_pure, StateT.run_modify, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
             subst hr2; exact hl
-          · split at hr2
-            · simp only [commitE, hooksLocal, run_liftH, pure_bind, StateT.run_bind,
-                StateT.run_pure, StateT.run_modify, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hr2
-              subst hr2; exact hl
-            · split at hr2
-              · simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-                  simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
-                subst hr2; exact hl
-              · simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                  Set.mem_singleton_iff] at hr2
-                subst hr2; exact hl
-  · simp only [stepL, implE, QueryImpl.add_apply, corrE, StateT.run_bind, StateT.run_get,
-      pure_bind] at hr
+          · split at hr2 <;>
+              (simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
+                simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2; subst hr2; exact hl)
+  · simp only [stepL, implE, QueryImpl.add_apply, corrE, StateT.run_bind, StateT.run_get, pure_bind] at hr
     split at hr
-    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-      subst hr; exact le_rfl
-    · split at hr
-      · simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-          simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-        subst hr; exact le_rfl
-      · simp only [hooksLocal, run_liftH, pure_bind, StateT.run_bind, StateT.run_pure,
-          StateT.run_modify, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-        subst hr; exact le_rfl
+    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl
+    · split at hr <;>
+        (simp only [abortE, hooksLocal, run_liftH, pure_bind, StateT.run_bind, StateT.run_pure,
+          StateT.run_modify, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr; subst hr; exact le_rfl)
 
 theorem evalDist_runLocAt_eq_fixed_of_lt {j : ℕ} (k_fs : K)
     (oa : SMComp Γ T Sig SS RS M CCoins E Bool)
@@ -1220,167 +1148,81 @@ theorem shiftLe_stepL {j : ℕ}
     ShiftLe mo j (fun r => r.2.h)
       (stepL cka prng fs Δcka qep mo q esL)
       (fun k_fs => stepLFixed cka prng fs Δcka qep mo j k_fs q esL) := by
-  rcases q with n | ((((q1 | q2) | q3) | q4) | P)
+  rcases q with n | ((((⟨P, m, r_coins⟩ | ⟨P, m₀, m₁, r_coins⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P)
   · rw [stepL_coinsE]
-    refine ShiftLe.of_eq mo
-      (fun k_fs => stepLFixed_coinsE cka prng fs Δcka qep mo j k_fs n esL) ?_
-    intro r hr
-    rw [support_map] at hr
-    rcases hr with ⟨_, _, rfl⟩
-    exact ⟨hle, hinv⟩
-  · rcases q1 with ⟨P, m, r_coins⟩
-    simp only [stepL, stepLFixed, implE, QueryImpl.add_apply, transmitE, StateT.run_bind,
-      StateT.run_get, pure_bind]
+    refine ShiftLe.of_eq mo (fun k_fs => stepLFixed_coinsE cka prng fs Δcka qep mo j k_fs n esL) fun r hr => ?_
+    rw [support_map] at hr; rcases hr with ⟨_, _, rfl⟩; exact ⟨hle, hinv⟩
+  · simp only [stepL, stepLFixed, implE, QueryImpl.add_apply, transmitE, StateT.run_bind, StateT.run_get, pure_bind]
     split
-    · simp only [StateT.run_pure, simulateQ_pure]
-      exact ShiftLe.pure mo _ hle hinv
+    · simp only [StateT.run_pure, simulateQ_pure]; exact ShiftLe.pure mo _ hle hinv
     · cases esL.g.epMgmt (2 + Δcka) qep P r_coins.isSome with
-      | none =>
-        simp only [StateT.run_pure, simulateQ_pure]
-        exact ShiftLe.pure mo _ hle hinv
+      | none => simp only [StateT.run_pure, simulateQ_pure]; exact ShiftLe.pure mo _ hle hinv
       | some s₁ =>
-        dsimp only
-        split
-        · simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-            simulateQ_pure]
+        dsimp only; split
+        · simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure, simulateQ_pure]
           exact ShiftLe.pure mo _ hle hinv
         · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind]
-          refine (shiftLe_vSend cka prng fs mo s₁ P (s₁.st P) m none r_coins hle hinv).post
-            mo _ ?_
-          intro a b hb
-          rcases a with ⟨res_vs, h'⟩
-          cases res_vs with
-          | none =>
-            simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-            subst hb; exact ⟨rfl, rfl⟩
-          | some val =>
-            rcases val with ⟨st', c⟩
-            simp only [pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-            subst hb; exact ⟨rfl, rfl⟩
-  · rcases q2 with ⟨P, m₀, m₁, r_coins⟩
-    simp only [stepL, stepLFixed, implE, QueryImpl.add_apply, challE, StateT.run_bind,
-      StateT.run_get, pure_bind]
+          refine (shiftLe_vSend cka prng fs mo s₁ P (s₁.st P) m none r_coins hle hinv).post mo _ fun ⟨res_vs, h'⟩ b hb => ?_
+          rcases res_vs with _ | ⟨st', c⟩ <;>
+            (simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
+              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩)
+  · simp only [stepL, stepLFixed, implE, QueryImpl.add_apply, challE, StateT.run_bind, StateT.run_get, pure_bind]
     split
-    · simp only [StateT.run_pure, simulateQ_pure]
-      exact ShiftLe.pure mo _ hle hinv
+    · simp only [StateT.run_pure, simulateQ_pure]; exact ShiftLe.pure mo _ hle hinv
     · cases esL.g.epMgmt (2 + Δcka) qep P r_coins.isSome with
-      | none =>
-        simp only [StateT.run_pure, simulateQ_pure]
-        exact ShiftLe.pure mo _ hle hinv
+      | none => simp only [StateT.run_pure, simulateQ_pure]; exact ShiftLe.pure mo _ hle hinv
       | some s₁ =>
-        dsimp only
-        split
-        · simp only [StateT.run_pure, simulateQ_pure]
-          exact ShiftLe.pure mo _ hle hinv
+        dsimp only; split
+        · simp only [StateT.run_pure, simulateQ_pure]; exact ShiftLe.pure mo _ hle hinv
         · split
-          · simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-              simulateQ_pure]
+          · simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure, simulateQ_pure]
             exact ShiftLe.pure mo _ hle hinv
           · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind]
-            refine (shiftLe_vSend cka prng fs mo s₁ P (s₁.st P) _ (some (m₀, m₁)) r_coins hle hinv).post
-              mo _ ?_
-            intro a b hb
-            rcases a with ⟨res_vs, h'⟩
-            cases res_vs with
-            | none =>
-              simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-                simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-              subst hb; exact ⟨rfl, rfl⟩
-            | some val =>
-              rcases val with ⟨st', c⟩
-              simp only [pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-                simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-              subst hb; exact ⟨rfl, rfl⟩
-  · rcases q3 with ⟨P, c⟩
-    simp only [stepL, stepLFixed, implE, QueryImpl.add_apply, deliverE, StateT.run_bind,
-      StateT.run_get, pure_bind]
+            refine (shiftLe_vSend cka prng fs mo s₁ P (s₁.st P) _ (some (m₀, m₁)) r_coins hle hinv).post mo _
+              fun ⟨res_vs, h'⟩ b hb => ?_
+            rcases res_vs with _ | ⟨st', c⟩ <;>
+              (simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
+                simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩)
+  · simp only [stepL, stepLFixed, implE, QueryImpl.add_apply, deliverE, StateT.run_bind, StateT.run_get, pure_bind]
     split
-    · simp only [StateT.run_pure, simulateQ_pure]
-      exact ShiftLe.pure mo _ hle hinv
+    · simp only [StateT.run_pure, simulateQ_pure]; exact ShiftLe.pure mo _ hle hinv
     · split
-      · simp only [StateT.run_pure, simulateQ_pure]
-        exact ShiftLe.pure mo _ hle hinv
-      · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind,
-          commitE, hooksLocal, hooksLocalFixed]
-        refine (shiftLe_vRecv cka prng fs mo esL.g P (esL.g.st P) c _ hle hinv).post
-          mo _ ?_
-        intro a b hb
-        rcases a with ⟨res_vr, h'⟩
-        cases res_vr with
-        | none =>
-          simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-            simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-          subst hb; exact ⟨rfl, rfl⟩
-        | some res_vr' =>
-          cases res_vr' with
-          | none =>
-            simp only [pure_bind] at hb
-            split at hb
-            · simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-                simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-              subst hb; exact ⟨rfl, rfl⟩
-            · simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hb
-              subst hb; exact ⟨rfl, rfl⟩
-          | some val =>
-            rcases val with ⟨st', t', i', m'⟩
-            simp only [pure_bind, StateT.run_bind, StateT.run_pure, StateT.run_modify,
-              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-            subst hb; exact ⟨rfl, rfl⟩
-  · rcases q4 with ⟨P, c⟩
-    simp only [stepL, stepLFixed, implE, QueryImpl.add_apply, injectE, StateT.run_bind,
-      StateT.run_get, pure_bind]
+      · simp only [StateT.run_pure, simulateQ_pure]; exact ShiftLe.pure mo _ hle hinv
+      · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind, commitE, hooksLocal, hooksLocalFixed]
+        refine (shiftLe_vRecv cka prng fs mo esL.g P (esL.g.st P) c _ hle hinv).post mo _ fun ⟨res_vr, h'⟩ b hb => ?_
+        rcases res_vr with _ | (_ | ⟨st', t', i', m'⟩)
+        · simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
+            simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩
+        · simp only [pure_bind] at hb; split at hb <;>
+            (simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
+              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩)
+        · simp only [pure_bind, StateT.run_bind, StateT.run_pure, StateT.run_modify,
+            simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩
+  · simp only [stepL, stepLFixed, implE, QueryImpl.add_apply, injectE, StateT.run_bind, StateT.run_get, pure_bind]
     split
-    · simp only [StateT.run_pure, simulateQ_pure]
-      exact ShiftLe.pure mo _ hle hinv
-    · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind,
-        commitE, hooksLocal, hooksLocalFixed]
-      refine (shiftLe_vRecv cka prng fs mo esL.g P (esL.g.st P) c none hle hinv).post
-        mo _ ?_
-      intro a b hb
-      rcases a with ⟨res_vr, h'⟩
-      cases res_vr with
-      | none =>
-        simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-          simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
+    · simp only [StateT.run_pure, simulateQ_pure]; exact ShiftLe.pure mo _ hle hinv
+    · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind, commitE, hooksLocal, hooksLocalFixed]
+      refine (shiftLe_vRecv cka prng fs mo esL.g P (esL.g.st P) c none hle hinv).post mo _ fun ⟨res_vr, h'⟩ b hb => ?_
+      rcases res_vr with _ | (_ | ⟨st', t', i', m'⟩)
+      · simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
+          simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩
+      · simp only [pure_bind, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
         subst hb; exact ⟨rfl, rfl⟩
-      | some res_vr' =>
-        cases res_vr' with
-        | none =>
-          simp only [pure_bind, StateT.run_pure, simulateQ_pure, support_pure,
-            Set.mem_singleton_iff] at hb
-          subst hb; exact ⟨rfl, rfl⟩
-        | some val =>
-          rcases val with ⟨st', t', i', m'⟩
-          simp only [pure_bind] at hb
-          split at hb
-          · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-            subst hb; exact ⟨rfl, rfl⟩
-          · split at hb
-            · simp only [StateT.run_bind, StateT.run_pure, StateT.run_modify, simulateQ_pure,
-                support_pure, Set.mem_singleton_iff] at hb
-              subst hb; exact ⟨rfl, rfl⟩
-            · split at hb
-              · simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-                  simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-                subst hb; exact ⟨rfl, rfl⟩
-              · simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                  Set.mem_singleton_iff] at hb
-                subst hb; exact ⟨rfl, rfl⟩
+      · simp only [pure_bind] at hb; split at hb
+        · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩
+        · split at hb
+          · simp only [StateT.run_bind, StateT.run_pure, StateT.run_modify, simulateQ_pure,
+              support_pure, Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩
+          · split at hb <;>
+              (simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
+                simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩)
   · simp only [stepL, stepLFixed, implE, QueryImpl.add_apply, corrE, StateT.run_bind,
       StateT.run_get, pure_bind, hooksLocal, hooksLocalFixed, run_liftH]
     split
-    · simp only [StateT.run_pure, simulateQ_pure]
-      exact ShiftLe.pure mo _ hle hinv
-    · split
-      · simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-          simulateQ_pure]
-        exact ShiftLe.pure mo _ hle hinv
-      · simp only [pure_bind, StateT.run_bind, StateT.run_pure, StateT.run_modify,
-          simulateQ_pure]
-        exact ShiftLe.pure mo _ hle hinv
+    · simp only [StateT.run_pure, simulateQ_pure]; exact ShiftLe.pure mo _ hle hinv
+    · split <;>
+        (simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure, simulateQ_pure];
+         exact ShiftLe.pure mo _ hle hinv)
 
 theorem evalDist_runLocAt_le_fixed {j : ℕ}
     (oa : SMComp Γ T Sig SS RS M CCoins E Bool)
@@ -1810,45 +1652,43 @@ theorem stepLFixed_preserves_LHSDead (hmo : mo.auth = true) (j : ℕ) (k_fs : K)
   intro r hr
   cases q with
   | inl n =>
-    rw [stepLFixed_coinsE] at hr
-    simp only [support_map, Set.mem_image] at hr
-    obtain ⟨u, _, rfl⟩ := hr
-    exact hdead
+    rw [stepLFixed_coinsE] at hr; simp only [support_map, Set.mem_image] at hr
+    obtain ⟨u, _, rfl⟩ := hr; exact hdead
   | inr oq =>
     rcases hdead with ⟨habw, hout⟩ | ⟨hab, hwin, hid, hR⟩
     · rw [stepLFixed_eq_of_abort_or_win cka prng fs Δcka qep mo j k_fs oq esL habw r hr]
       exact Or.inl ⟨habw, hout⟩
     · have habw : (esL.abort || esL.g.win) = false := by simp [hab, hwin]
+      have hacc_dead : ∀ (P : Party) (vp' : VP Γ T Sig (SS × Option ℕ) (RS × Option ℕ)) (pos : Pos)
+          (h' : LState T Sig K I), vp'.id = P →
+          (P = Party.receiverOf mo.tStar → mo.tStar ≤ vp'.tcur ∧ ∀ rs, vp'.vR mo.tStar ≠ some (rs, some j)) →
+          LHSDead Δcka mo j
+            { esL with
+              g := { (esL.g.accept P vp' pos) with st := Function.update (esL.g.accept P vp' pos).st P vp' },
+              h := h' } := fun P vp' pos h' hid' hR' =>
+        Or.inr ⟨hab, hwin, fun Q => by
+          by_cases hQP : Q = P
+          · subst hQP; simp [Function.update_self, hid']
+          · simp [GameState.accept, GameState.delete, Function.update_of_ne hQP, hid],
+          by
+            unfold RWrongSession at hR ⊢
+            by_cases hRP : Party.receiverOf mo.tStar = P
+            · simp only [hRP, Function.update_self]; exact hR' hRP.symm
+            · simp only [GameState.accept, GameState.delete, Function.update_of_ne hRP]; exact hR⟩
       rcases oq with ((((⟨P, m, rc⟩ | ⟨P, m₀, m₁, rc⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P)
-      ·
-        simp only [stepLFixed, implE, QueryImpl.add_apply, transmitE, StateT.run_bind,
+      · simp only [stepLFixed, implE, QueryImpl.add_apply, transmitE, StateT.run_bind,
           StateT.run_get, pure_bind, habw, Bool.false_eq_true, ↓reduceIte] at hr
         cases hep : esL.g.epMgmt (2 + Δcka) qep P rc.isSome with
         | none =>
-          simp only [hep, StateT.run_pure, simulateQ_pure, support_pure,
-            Set.mem_singleton_iff] at hr
+          simp only [hep, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
           subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
         | some s₁ =>
-          have hs1_st : s₁.st = esL.g.st := by
+          have hs1_sw : s₁.st = esL.g.st ∧ s₁.win = false := by
             unfold GameState.epMgmt at hep
-            split at hep
-            · split at hep
-              · cases hep
-              · cases hep; split <;> rfl
-            · split at hep
-              · cases hep
-              · cases hep; rfl
-          have hs1_win : s₁.win = false := by
-            unfold GameState.epMgmt at hep
-            split at hep
-            · split at hep
-              · cases hep
-              · cases hep; split <;> exact hwin
-            · split at hep
-              · cases hep
-              · cases hep; exact hwin
-          simp only [hep] at hr
-          split at hr
+            split at hep <;> split at hep <;> cases hep
+            · split <;> exact ⟨rfl, hwin⟩
+            · exact ⟨rfl, hwin⟩
+          simp only [hep] at hr; split at hr
           · simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
               simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
             subst hr; exact LHSDead.of_abort Δcka mo j rfl
@@ -1862,51 +1702,37 @@ theorem stepLFixed_preserves_LHSDead (hmo : mo.auth = true) (j : ℕ) (k_fs : K)
                 simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
               subst hr; exact LHSDead.of_abort Δcka mo j rfl
             | some vc =>
-              rcases vc with ⟨vp', ct⟩
-              rw [hout1] at hr
+              rcases vc with ⟨vp', ct⟩; rw [hout1] at hr
               simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-                simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-              subst hr
+                simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr; subst hr
               obtain ⟨hid', htcur', hvR'⟩ :=
                 vSend_LFixed_preserves_id_vR cka prng fs mo j k_fs s₁ P (s₁.st P) m none rc
                   esL.h out hout vp' ct hout1
-              refine Or.inr ⟨hab, hs1_win, fun Q => ?_, ?_⟩
-              · by_cases hQP : Q = P
-                · subst hQP
-                  simp only [GameState.record, Function.update_self, hid', hs1_st, hid]
-                · simp only [GameState.record, Function.update_of_ne hQP, hs1_st, hid]
-              · unfold RWrongSession at hR ⊢
-                by_cases hRP : Party.receiverOf mo.tStar = P
-                · rw [hRP] at hR ⊢
-                  simp only [GameState.record, Function.update_self]
-                  rw [hs1_st] at htcur' hvR'
-                  exact ⟨le_trans hR.1 htcur', fun rs => by rw [hvR']; exact hR.2 rs⟩
-                · simp only [GameState.record, Function.update_of_ne hRP, hs1_st]
-                  exact hR
-      ·
-        have hcfg : (mo.cfg : Config M).challAllowedIn = fun _ => false := by
-          simp [Mode.cfg, hmo, Config.auth]
+              refine Or.inr ⟨hab, hs1_sw.2, fun Q => by by_cases hQP : Q = P <;>
+                simp [GameState.record, hQP, hid', hs1_sw.1, hid], ?_⟩
+              unfold RWrongSession at hR ⊢
+              by_cases hRP : Party.receiverOf mo.tStar = P
+              · rw [hRP] at hR ⊢; simp only [GameState.record, Function.update_self]
+                rw [hs1_sw.1] at htcur' hvR'
+                exact ⟨le_trans hR.1 htcur', fun rs => by rw [hvR']; exact hR.2 rs⟩
+              · simp only [GameState.record, Function.update_of_ne hRP, hs1_sw.1]; exact hR
+      · have hcfg : (mo.cfg : Config M).challAllowedIn = fun _ => false := by simp [Mode.cfg, hmo, Config.auth]
         simp only [stepLFixed, implE, QueryImpl.add_apply, challE, StateT.run_bind,
           StateT.run_get, pure_bind, habw, Bool.false_eq_true, ↓reduceIte] at hr
         cases hep : esL.g.epMgmt (2 + Δcka) qep P rc.isSome with
         | none =>
-          simp only [hep, StateT.run_pure, simulateQ_pure, support_pure,
-            Set.mem_singleton_iff] at hr
+          simp only [hep, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
           subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
         | some s₁ =>
           simp only [hep, hcfg, Bool.not_false, Bool.or_true, ↓reduceIte, StateT.run_pure,
             simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
           subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
-      ·
-        have hdelWin : (mo.cfg : Config M).deliverWin = false := by
-          simp [Mode.cfg, hmo, Config.auth]
+      · have hdelWin : (mo.cfg : Config M).deliverWin = false := by simp [Mode.cfg, hmo, Config.auth]
         simp only [stepLFixed, implE, QueryImpl.add_apply, deliverE, StateT.run_bind,
-          StateT.run_get, pure_bind, habw, Bool.false_eq_true, ↓reduceIte, hdelWin,
-          Bool.false_and] at hr
+          StateT.run_get, pure_bind, habw, Bool.false_eq_true, ↓reduceIte, hdelWin, Bool.false_and] at hr
         cases hint : esL.g.inTransit P.other c with
         | none =>
-          simp only [hint, StateT.run_pure, simulateQ_pure, support_pure,
-            Set.mem_singleton_iff] at hr
+          simp only [hint, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
           subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
         | some rec =>
           simp only [hint, run_liftH, StateT.run_bind, simulateQ_bind, simulateQ_pure, pure_bind,
@@ -1919,40 +1745,24 @@ theorem stepLFixed_preserves_LHSDead (hmo : mo.auth = true) (j : ℕ) (k_fs : K)
               simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
             subst hr; exact LHSDead.of_abort Δcka mo j rfl
           | some o1 =>
-            cases o1 with
-            | none =>
-              rw [hout1] at hr
+            rcases o1 with _ | ⟨vp', t', i', m'⟩
+            · rw [hout1] at hr
               simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure,
                 simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
               subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
-            | some val =>
-              rcases val with ⟨vp', t', i', m'⟩
-              rw [hout1] at hr
-              simp only [commitE, hooksLocalFixed, run_liftH, StateT.run_bind,
-                StateT.run_pure, pure_bind, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-                StateT.run_modify, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-              subst hr
+            · rw [hout1] at hr
+              simp only [commitE, hooksLocalFixed, run_liftH, StateT.run_bind, StateT.run_pure, pure_bind,
+                Bool.false_and, Bool.false_eq_true, ↓reduceIte, StateT.run_modify, simulateQ_pure,
+                support_pure, Set.mem_singleton_iff] at hr; subst hr
               obtain ⟨hid', hR', _⟩ :=
                 vRecv_LFixed_preserves_RWrongSession cka prng fs mo j k_fs esL.g P (esL.g.st P)
                   c (some rec) esL.h (hid P) (fun hPR => hPR ▸ hR) out hout vp' t' i' m' hout1
-              refine Or.inr ⟨hab, hwin, fun Q => ?_, ?_⟩
-              · by_cases hQP : Q = P
-                · subst hQP; simp [Function.update_self, hid']
-                · simp [GameState.accept, GameState.delete, Function.update_of_ne hQP, hid]
-              · unfold RWrongSession at hR ⊢
-                by_cases hRP : Party.receiverOf mo.tStar = P
-                · simp only [hRP, Function.update_self]
-                  exact hR' hRP.symm
-                · simp only [GameState.accept, GameState.delete, Function.update_of_ne hRP]
-                  exact hR
-      ·
-        have hinjFull : (mo.cfg : Config M).injectFull = fun t => t == mo.tStar := by
-          simp [Mode.cfg, hmo, Config.auth]
+              exact hacc_dead P vp' rec.pos out.2 hid' hR'
+      · have hinjFull : (mo.cfg : Config M).injectFull = fun t => t == mo.tStar := by simp [Mode.cfg, hmo, Config.auth]
         simp only [stepLFixed, implE, QueryImpl.add_apply, injectE, StateT.run_bind,
           StateT.run_get, pure_bind, hab, hwin, Bool.false_or] at hr
         split at hr
-        · simp only [StateT.run_pure, simulateQ_pure, support_pure,
-            Set.mem_singleton_iff] at hr
+        · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
           subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
         · simp only [run_liftH, StateT.run_bind, simulateQ_bind, simulateQ_pure, pure_bind,
             bind_assoc, MonadAttach.mem_support_bind] at hr
@@ -1964,53 +1774,33 @@ theorem stepLFixed_preserves_LHSDead (hmo : mo.auth = true) (j : ℕ) (k_fs : K)
               simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
             subst hr; exact LHSDead.of_abort Δcka mo j rfl
           | some o1 =>
-            cases o1 with
-            | none =>
-              rw [hout1] at hr
-              simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hr
+            rcases o1 with _ | ⟨vp', t', i', m'⟩
+            · rw [hout1] at hr
+              simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
               subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
-            | some val =>
-              rcases val with ⟨vp', t', i', m'⟩
-              rw [hout1] at hr
-              simp only [pure_bind] at hr
+            · rw [hout1] at hr; simp only [pure_bind] at hr
               obtain ⟨hid', hR', hlast⟩ :=
                 vRecv_LFixed_preserves_RWrongSession cka prng fs mo j k_fs esL.g P (esL.g.st P)
                   c none esL.h (hid P) (fun hPR => hPR ▸ hR) out hout vp' t' i' m' hout1
               split at hr
-              · simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                  Set.mem_singleton_iff] at hr
+              · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
                 subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
               · split at hr
                 · simp only [commitE, hooksLocalFixed, run_liftH, StateT.run_bind, StateT.run_pure,
-                    pure_bind, StateT.run_modify, simulateQ_pure, support_pure,
-                    Set.mem_singleton_iff] at hr
-                  subst hr
-                  refine Or.inr ⟨hab, hwin, fun Q => ?_, ?_⟩
-                  · by_cases hQP : Q = P
-                    · subst hQP; simp [Function.update_self, hid']
-                    · simp [GameState.accept, GameState.delete, Function.update_of_ne hQP, hid]
-                  · unfold RWrongSession at hR ⊢
-                    by_cases hRP : Party.receiverOf mo.tStar = P
-                    · simp only [hRP, Function.update_self]
-                      exact hR' hRP.symm
-                    · simp only [GameState.accept, GameState.delete, Function.update_of_ne hRP]
-                      exact hR
+                    pure_bind, StateT.run_modify, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+                  subst hr; exact hacc_dead P vp' ⟨P.other, t', i'⟩ out.2 hid' hR'
                 · simp only [hinjFull] at hr
                   by_cases ht_eq : (t' == mo.tStar) = true
                   · simp only [ht_eq, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind,
                       StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-                    subst hr
-                    exact LHSDead.of_win_ne Δcka mo j rfl (hlast (beq_iff_eq.mp ht_eq))
+                    subst hr; exact LHSDead.of_win_ne Δcka mo j rfl (hlast (beq_iff_eq.mp ht_eq))
                   · simp only [ht_eq, Bool.false_eq_true, ↓reduceIte, StateT.run_pure,
                       simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
                     subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
-      ·
-        simp only [stepLFixed, implE, QueryImpl.add_apply, corrE, StateT.run_bind,
+      · simp only [stepLFixed, implE, QueryImpl.add_apply, corrE, StateT.run_bind,
           StateT.run_get, pure_bind, hab, hwin, Bool.false_or] at hr
         split at hr
-        · simp only [StateT.run_pure, simulateQ_pure, support_pure,
-            Set.mem_singleton_iff] at hr
+        · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
           subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
         · split at hr
           · simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
@@ -2018,8 +1808,7 @@ theorem stepLFixed_preserves_LHSDead (hmo : mo.auth = true) (j : ℕ) (k_fs : K)
             subst hr; exact LHSDead.of_abort Δcka mo j rfl
           · simp only [run_liftH, hooksLocalFixed, StateT.run_bind, StateT.run_pure, pure_bind,
               StateT.run_modify, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-            subst hr
-            refine Or.inr ⟨hab, hwin, hid, hR⟩
+            subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
 
 theorem evalDist_runLocAtFixed_eq_zero_of_dead (hmo : mo.auth = true) (j : ℕ) (k_fs : K)
     (oa : SMComp Γ T Sig SS RS M CCoins E Bool)
@@ -2769,85 +2558,60 @@ theorem leComp_corrE (j : ℕ) (k_fs : K)
         · intro r hr hepoch_r hlt_r
           dsimp only [GameState.afterCorr, GameState.leak] at hr ⊢
           exact List.mem_append_right _ (hcomp_mem r hr hepoch_r hlt_r)
+      have hreal : ∀ (vSL : Option (SS × Option ℕ)) (vSF : Option SS),
+          vSL.map Prod.fst = vSF →
+          realParty (esL.g.st P) (esL.g.st P).γ (esL.g.st P).root
+            (vSL.map Prod.fst) (fun t => ((esL.g.st P).vR t).map Prod.fst) =
+          realParty (esF.g.st P) (esF.g.st P).γ (esF.g.st P).root
+            vSF (fun t => match (esF.g.st P).vR t with
+              | some (some rs) => some rs | some none => none | none => none) := by
+        intro vSL vSF hv; dsimp only [realParty]
+        congr 1 <;> first | exact (hs.hidL P).trans (hs.hidF P).symm | exact hs.hroot P | exact hs.hγ P |
+          exact hs.hTcur P | exact hs.htcur P | exact hv | (funext t; exact (hvR_eq t).symm)
+      have hs_after : SyncLFS fs Δcka qep mo j k_fs
+          { esL with g := esL.g.afterCorr P } { esF with g := esF.g.afterCorr P } st :=
+        { hs with
+          htL := by simp [GameState.afterCorr, GameState.leak, hs.htL, hs.hepoch]
+          hcomp := by simp [GameState.afterCorr, GameState.leak, hs.htrans, hs.hcomp]
+          hcomp_inv := comp_inv_afterCorr esL.g (2 + Δcka) (by omega) P
+            (fun r hr => by rw [← hs.htcur_epoch r.pos.sender]; exact (hs.htrans_wf r hr).2.2.1) hs.hcomp_inv
+          hleaks := by simp [GameState.afterCorr, GameState.leak, hs.htL, hs.hepoch, hs.hleaks]
+          hcorrs := by simp [GameState.afterCorr, GameState.leak, hs.hepoch, hs.hcorrs]
+          hcorr_sync := hcorr_pres }
       rcases hs.hvS P with ⟨hvSL, hvSF⟩ | ⟨ss, idx?, hvSL, hvSF, _, _⟩ |
           ⟨hP_s, hle_tcur, hqep_s, hsend_s, hsJ, hvSL, hvSF⟩
       · simp only [run_liftH, hooksLocalFixed, hooksFS, hvSL, hvSF, hmatch_tStar,
-          StateT.run_bind, StateT.run_pure, StateT.run_modify, pure_bind,
-          simulateQ_pure]
-        refine LeComp.pure (Or.inr (Or.inr ⟨?_, ?_⟩))
-        · dsimp only [realParty, Option.map]
-          congr 2 <;> first | exact (hs.hidL P).trans (hs.hidF P).symm |
-            exact hs.hroot P | exact hs.hγ P |
-            exact hs.hTcur P | exact hs.htcur P | (funext t; exact (hvR_eq t).symm)
-        · exact { hs with
-            htL := by simp [GameState.afterCorr, GameState.leak, hs.htL, hs.hepoch]
-            hcomp := by simp [GameState.afterCorr, GameState.leak, hs.htrans, hs.hcomp]
-            hcomp_inv := comp_inv_afterCorr esL.g (2 + Δcka) (by omega) P
-              (fun r hr => by rw [← hs.htcur_epoch r.pos.sender]; exact (hs.htrans_wf r hr).2.2.1)
-              hs.hcomp_inv
-            hleaks := by simp [GameState.afterCorr, GameState.leak, hs.htL, hs.hepoch, hs.hleaks]
-            hcorrs := by simp [GameState.afterCorr, GameState.leak, hs.hepoch, hs.hcorrs]
-            hcorr_sync := hcorr_pres }
+          StateT.run_bind, StateT.run_pure, StateT.run_modify, pure_bind, simulateQ_pure]
+        exact LeComp.pure (Or.inr (Or.inr ⟨congrArg some (hreal none none rfl), hs_after⟩))
       · simp only [run_liftH, hooksLocalFixed, hooksFS, hvSL, hvSF, hmatch_tStar,
-          StateT.run_bind, StateT.run_pure, StateT.run_modify, pure_bind,
-          simulateQ_pure]
-        refine LeComp.pure (Or.inr (Or.inr ⟨?_, ?_⟩))
-        · dsimp only [realParty, Option.map]
-          congr 2 <;> first | exact (hs.hidL P).trans (hs.hidF P).symm |
-            exact hs.hroot P | exact hs.hγ P |
-            exact hs.hTcur P | exact hs.htcur P | (funext t; exact (hvR_eq t).symm)
-        · exact { hs with
-            htL := by simp [GameState.afterCorr, GameState.leak, hs.htL, hs.hepoch]
-            hcomp := by simp [GameState.afterCorr, GameState.leak, hs.htrans, hs.hcomp]
-            hcomp_inv := comp_inv_afterCorr esL.g (2 + Δcka) (by omega) P
-              (fun r hr => by rw [← hs.htcur_epoch r.pos.sender]; exact (hs.htrans_wf r hr).2.2.1)
-              hs.hcomp_inv
-            hleaks := by simp [GameState.afterCorr, GameState.leak, hs.htL, hs.hepoch, hs.hleaks]
-            hcorrs := by simp [GameState.afterCorr, GameState.leak, hs.hepoch, hs.hcorrs]
-            hcorr_sync := hcorr_pres }
+          StateT.run_bind, StateT.run_pure, StateT.run_modify, pure_bind, simulateQ_pure]
+        exact LeComp.pure (Or.inr (Or.inr ⟨congrArg some (hreal (some (ss, idx?)) (some ss) rfl), hs_after⟩))
       · simp only [run_liftH, hooksLocalFixed, hooksFS, hvSL, hvSF, hmatch_tStar,
           StateT.run_bind, StateT.run_get, hs.hextF, pure_bind,
           simulateQ_bind, simulateQ_implFS_corruptSenderQuery, bind_assoc,
           FSAEAD.corruptSender, hs.hendedFS, Bool.false_eq_true, ↓reduceIte,
           StateT.run_modify, StateT.run_pure, simulateQ_pure]
-        refine LeComp.pure (Or.inr (Or.inr ⟨?_, ?_⟩))
-        · dsimp only [realParty, Option.map]
-          congr 2 <;> first | exact (hs.hidL P).trans (hs.hidF P).symm |
-            exact hs.hroot P | exact hs.hγ P |
-            exact hs.hTcur P | exact hs.htcur P | (funext t; exact (hvR_eq t).symm)
-        · refine { hs with
-            hendedFS := rfl
-            hextF := rfl
-            htL := by simp [GameState.afterCorr, GameState.leak, hs.htL, hs.hepoch]
-            hcomp := by simp [GameState.afterCorr, GameState.leak, hs.htrans, hs.hcomp]
-            hcomp_inv := comp_inv_afterCorr esL.g (2 + Δcka) (by omega) P
-              (fun r hr => by rw [← hs.htcur_epoch r.pos.sender]; exact (hs.htrans_wf r hr).2.2.1)
-              hs.hcomp_inv
-            hleaks := by simp [GameState.afterCorr, GameState.leak, hs.htL, hs.hepoch, hs.hleaks]
-            hcorrs := by simp [GameState.afterCorr, GameState.leak, hs.hepoch, hs.hcorrs]
-            hfsSCorr := rfl
-            hnot_senderJ := fun hnot => False.elim (hnot hsJ)
-            hcorr_sync := ?_ }
-          intro corrAt hcorr
-          dsimp only at hcorr
-          injection hcorr with hcorr_eq
-          subst hcorr_eq
-          have hheal : healedBy (esL.g.afterCorr P).tL (2 + Δcka) mo.tStar = false := by
-            dsimp only [GameState.afterCorr, GameState.leak]
-            have hle_max : mo.tStar ≤ max (esL.g.epoch .A) (esL.g.epoch .B) := by
-              have hep : mo.tStar ≤ esL.g.epoch P := by rwa [← hs.htcur_epoch P]
-              cases P <;> omega
-            exact healedBy_leak_false_of_le (by omega) hle_max
-          refine ⟨hsJ, hqep_s, hheal, ?_⟩
-          intro r hr hepoch_r hlt_r
-          cases hsc : st.senderCorruptedAt with
-          | none =>
-            rw [hsc, Option.getD_none] at hlt_r
-            have hle_idx := (hs.htrans_wf r hr).2.2.2.2 hepoch_r hsJ
-            omega
-          | some c₀ =>
-            rw [hsc, Option.getD_some] at hlt_r
-            exact (hcorr_pres c₀ hsc).2.2.2 r hr hepoch_r hlt_r
+        refine LeComp.pure (Or.inr (Or.inr ⟨congrArg some (hreal (some (st.senderState, some j)) (some st.senderState) rfl), ?_⟩))
+        refine { hs_after with
+          hendedFS := rfl, hextF := rfl, hfsSCorr := rfl
+          hnot_senderJ := fun hnot => False.elim (hnot hsJ)
+          hcorr_sync := fun corrAt hcorr => ?_ }
+        dsimp only at hcorr; injection hcorr with hcorr_eq; subst hcorr_eq
+        have hheal : healedBy (esL.g.afterCorr P).tL (2 + Δcka) mo.tStar = false := by
+          dsimp only [GameState.afterCorr, GameState.leak]
+          have hle_max : mo.tStar ≤ max (esL.g.epoch .A) (esL.g.epoch .B) := by
+            have hep : mo.tStar ≤ esL.g.epoch P := by rwa [← hs.htcur_epoch P]
+            cases P <;> omega
+          exact healedBy_leak_false_of_le (by omega) hle_max
+        refine ⟨hsJ, hqep_s, hheal, fun r hr hepoch_r hlt_r => ?_⟩
+        cases hsc : st.senderCorruptedAt with
+        | none =>
+          rw [hsc, Option.getD_none] at hlt_r
+          have hle_idx := (hs.htrans_wf r hr).2.2.2.2 hepoch_r hsJ
+          omega
+        | some c₀ =>
+          rw [hsc, Option.getD_some] at hlt_r
+          exact (hcorr_pres c₀ hsc).2.2.2 r hr hepoch_r hlt_r
   · simp only [hallow, Bool.not_false, ↓reduceIte, StateT.run_pure, simulateQ_pure]
     exact LeComp.pure (Or.inr (Or.inr ⟨rfl, hs⟩))
 
@@ -2889,153 +2653,112 @@ theorem leComp_init (j : ℕ) (k_fs : K) (b_fs : Bool) :
     { g := { st := (fun P => match P with | .A => pL.1 | .B => pL.2), b := false }, h := rL.2 }
   have hrec0 : Party.receiverOf 0 = .A := rfl
   have hsend0 : Party.senderOf 0 = .B := rfl
+  let pF := mkParties (T := T) (cka.initA kc) (cka.initB kc) rF.1.1.1
+    (if rF.1.1.2.2 = true then none else some (fs.initSender rF.1.1.2.1))
+    (if rF.1.1.2.2 = true then none else some (fs.initReceiver rF.1.1.2.1))
+  let esF₀ : EStateF Γ T Sig SS RS M E K I :=
+    { g := { st := (fun P => match P with | .A => pF.1 | .B => pF.2), b := false }, h := rF.1.2 }
+  have mkSync : ∀ (hjb : ℕ) (hbs' : BookSync mo hjb k_fs rL.2 rF.1.2),
+      ((esL₀.g.st (Party.senderOf mo.tStar)).tcur < mo.tStar → rL.2.sessions = []) →
+      (∀ P, ((esL₀.g.st P).vS = none ∧ (esF₀.g.st P).vS = none) ∨
+        (∃ ss idx?, (esL₀.g.st P).vS = some (ss, idx?) ∧ (esF₀.g.st P).vS = some (some ss) ∧
+          idx? ≠ some hjb ∧ (P = Party.senderOf mo.tStar → (esL₀.g.st P).tcur = mo.tStar → ¬ SenderIsJ mo hjb esL₀)) ∨
+        (P = Party.senderOf mo.tStar ∧ mo.tStar ≤ (esL₀.g.st P).tcur ∧ mo.tStar ≤ qep ∧
+          (P.sendsIn (esL₀.g.st P).tcur = true → (esL₀.g.st P).tcur = mo.tStar ∧ rF.2.lastSentIdx = esL₀.g.idx P) ∧
+          SenderIsJ mo hjb esL₀ ∧ (esL₀.g.st P).vS = some (rF.2.senderState, some hjb) ∧
+          (esF₀.g.st P).vS = some none)) →
+      (∀ P t, (P, t) ≠ (Party.receiverOf mo.tStar, mo.tStar) →
+        ((esL₀.g.st P).vR t = none ∧ (esF₀.g.st P).vR t = none) ∨
+        ∃ rs idx?, (esL₀.g.st P).vR t = some (rs, idx?) ∧ (esF₀.g.st P).vR t = some (some rs) ∧ idx? ≠ some hjb) →
+      ((esL₀.g.st (Party.receiverOf mo.tStar)).tcur < mo.tStar →
+        (esL₀.g.st (Party.receiverOf mo.tStar)).vR mo.tStar = none ∧
+        (esF₀.g.st (Party.receiverOf mo.tStar)).vR mo.tStar = none ∧
+        rF.2.receiverState = fs.initReceiver k_fs) →
+      (mo.tStar ≤ (esL₀.g.st (Party.receiverOf mo.tStar)).tcur →
+        SenderIsJ mo hjb esL₀ ∧
+        (esL₀.g.st (Party.receiverOf mo.tStar)).vR mo.tStar = some (rF.2.receiverState, some hjb) ∧
+        (esF₀.g.st (Party.receiverOf mo.tStar)).vR mo.tStar = some none) →
+      (¬ SenderIsJ mo hjb esL₀ →
+        rF.2.senderState = fs.initSender k_fs ∧ rF.2.lastSentIdx = 0 ∧
+        rF.2.senderCorruptedAt = none ∧ rF.2.inTransit = []) →
+      (SenderIsJ mo hjb esL₀ → rF.2.inTransit = []) →
+      SyncLFS fs Δcka qep mo hjb k_fs esL₀ esF₀ rF.2 := fun hjb hbs' hsess hvS hvRo hvRlt hvRge hnsJ hsJtr =>
+    { habortL := rfl, habortF := rfl, hwinL := rfl, hwinF := rfl
+      hwinFS := by rw [hr_st]; rfl, hendedFS := by rw [hr_st]; rfl, hchallFS := by rw [hr_st]; rfl
+      hextF := hr_ex, hepoch := rfl, hidx := rfl, htL := rfl, htrans := rfl, hchall := rfl
+      hchallF := rfl, hcomp := rfl, hcomp_inv := (fun _ h => by cases h), hmaxAcc := rfl
+      hb := rfl, hleaks := rfl, hcorrs := rfl, hbs := hbs'
+      hcache_zero := by rw [hr_cL], hcache_gt := fun _ _ => by rw [hr_cL]
+      hsess_before := fun hlt _ _ => hsess hlt
+      hidL := fun P => by cases P <;> rfl, hidF := fun P => by cases P <;> rfl
+      hroot := fun P => by cases P <;> exact hr_σ, hγ := fun P => by cases P <;> rfl
+      hTcur := fun P => by cases P <;> rfl, htcur := fun P => by cases P <;> rfl
+      htcur_epoch := fun P => by cases P <;> rfl
+      htcur_le_qep := fun P _ => by cases P <;> simp [esL₀, pL, mkParties]
+      hTcur_sender := fun P _ hpos => by cases P <;> simp [esL₀, pL, mkParties] at hpos
+      hvS_some := fun P hsends => by cases P <;> simp [Party.sendsIn, esL₀, pL, mkParties] at hsends ⊢
+      hvS := hvS, hvR_other := hvRo, hvR_target_lt := hvRlt, hvR_target_ge := hvRge
+      hfsCount := by rw [hr_cnt, hr_st]; rfl, hfsTrans := by rw [hr_tr, hr_st]; rfl
+      hfsSCorr := by rw [hr_sc, hr_st]; rfl, htrans_wf := fun _ hr => by cases hr
+      hnot_senderJ := hnsJ, hsenderJ_trans := hsJtr
+      hcorr_sync := fun _ hcorr => by rw [hr_st] at hcorr; cases hcorr }
   by_cases h0 : 0 = mo.tStar
   · obtain ⟨idx, hidx?, hext, h_eq_j, h_ne_j, hidx0⟩ := hr_tstar h0
-    have hidx_zero : idx = 0 := hidx0 rfl
-    subst hidx_zero
+    have hidx_zero : idx = 0 := hidx0 rfl; subst hidx_zero
     by_cases hj0 : 0 = j
     · subst hj0
       have hkL : rL.1.2.1 = k_fs := h_eq_j rfl
-      refine Or.inr ?_
       have hsJ : SenderIsJ mo 0 esL₀ := Or.inl ⟨h0.symm, rfl⟩
-      exact {
-        habortL := rfl
-        habortF := rfl
-        hwinL := rfl
-        hwinF := rfl
-        hwinFS := by rw [hr_st]; rfl
-        hendedFS := by rw [hr_st]; rfl
-        hchallFS := by rw [hr_st]; rfl
-        hextF := hr_ex
-        hepoch := rfl
-        hidx := rfl
-        htL := rfl
-        htrans := rfl
-        hchall := rfl
-        hchallF := rfl
-        hcomp := rfl
-        hcomp_inv := fun _ h => by cases h
-        hmaxAcc := rfl
-        hb := rfl
-        hleaks := rfl
-        hcorrs := rfl
-        hbs := hr_bs
-        hcache_zero := by rw [hr_cL]
-        hcache_gt := fun t _ => by rw [hr_cL]
-        hsess_before := fun hlt => by simp [← h0, esL₀, pL, mkParties] at hlt
-        hidL := fun P => by cases P <;> rfl
-        hidF := fun P => by cases P <;> rfl
-        hroot := fun P => by cases P <;> exact hr_σ
-        hγ := fun P => by cases P <;> rfl
-        hTcur := fun P => by cases P <;> rfl
-        htcur := fun P => by cases P <;> rfl
-        htcur_epoch := fun P => by cases P <;> rfl
-        htcur_le_qep := fun P _ => by cases P <;> simp [esL₀, pL, mkParties]
-        hTcur_sender := fun P _ hpos => by cases P <;> simp [esL₀, pL, mkParties] at hpos
-        hvS_some := fun P hsends => by cases P <;> simp [Party.sendsIn, esL₀, pL, mkParties] at hsends ⊢
-        hvS := fun P => by
+      refine Or.inr (mkSync 0 hr_bs (fun hlt => by simp [← h0, esL₀, pL, mkParties] at hlt)
+        (fun P => by
           cases P
           · exact Or.inl ⟨rfl, rfl⟩
-          · refine Or.inr (Or.inr ⟨by rw [← h0, hsend0], by simp [← h0, esL₀, pL, mkParties],
+          · exact Or.inr (Or.inr ⟨by rw [← h0, hsend0], by simp [← h0, esL₀, pL, mkParties],
               by omega, fun _ => ⟨by simp [← h0, esL₀, pL, mkParties], by rw [hr_st]; rfl⟩,
-              hsJ, ?_, ?_⟩)
-            · simp [esL₀, pL, mkParties, hidx?, hkL, hr_st, FSAEAD.initState]
-            · simp [mkParties, hext]
-        hvR_other := fun P t hne => by
+              hsJ, by simp [esL₀, pL, mkParties, hidx?, hkL, hr_st, FSAEAD.initState],
+              by simp [esF₀, pF, mkParties, hext]⟩))
+        (fun P t hne => by
           cases P
           · have ht0 : t ≠ 0 := fun ht => hne (by subst ht; rw [← h0, hrec0])
-            exact Or.inl ⟨by simp [esL₀, pL, mkParties, ht0], by simp [mkParties, ht0]⟩
-          · exact Or.inl ⟨rfl, rfl⟩
-        hvR_target_lt := fun hlt => by simp [← h0, esL₀, pL, mkParties] at hlt
-        hvR_target_ge := fun _ => ⟨hsJ,
+            exact Or.inl ⟨by simp [esL₀, pL, mkParties, ht0], by simp [esF₀, pF, mkParties, ht0]⟩
+          · exact Or.inl ⟨rfl, rfl⟩)
+        (fun hlt => by simp [← h0, esL₀, pL, mkParties] at hlt)
+        (fun _ => ⟨hsJ,
           by rw [← h0, hrec0]; simp [esL₀, pL, mkParties, hidx?, hkL, hr_st, FSAEAD.initState],
-          by rw [← h0, hrec0]; simp [mkParties, hext]⟩
-        hfsCount := by rw [hr_cnt, hr_st]; rfl
-        hfsTrans := by rw [hr_tr, hr_st]; rfl
-        hfsSCorr := by rw [hr_sc, hr_st]; rfl
-        htrans_wf := fun r hr => by cases hr
-        hnot_senderJ := fun hnot => False.elim (hnot hsJ)
-        hsenderJ_trans := fun _ => by rw [hr_st]; rfl
-        hcorr_sync := fun corrAt hcorr => by rw [hr_st] at hcorr; cases hcorr }
-    · refine Or.inl (Or.inr ⟨rfl, rfl, fun P => by cases P <;> rfl, ?_, ?_⟩)
-      · simp [← h0, esL₀, pL, mkParties]
-      · intro rs hrs
-        rw [← h0, hrec0] at hrs
-        simp only [esL₀, pL, mkParties, ↓reduceIte, hidx?,
-          Option.some.injEq, Prod.mk.injEq] at hrs
-        exact hj0 hrs.2
-  · obtain ⟨hidx?, hext, hk_eq, _⟩ := hr_ne h0
-    have hgt0 : 0 < mo.tStar := Nat.pos_of_ne_zero (Ne.symm h0)
+          by rw [← h0, hrec0]; simp [esF₀, pF, mkParties, hext]⟩)
+        (fun hnot => False.elim (hnot hsJ)) (fun _ => by rw [hr_st]; rfl))
+    · refine Or.inl (Or.inr ⟨rfl, rfl, fun P => by cases P <;> rfl,
+        by simp [← h0, esL₀, pL, mkParties], fun rs hrs => ?_⟩)
+      rw [← h0, hrec0] at hrs
+      simp only [esL₀, pL, mkParties, ↓reduceIte, hidx?, Option.some.injEq, Prod.mk.injEq] at hrs
+      exact hj0 hrs.2
+  · obtain ⟨hidx?, hext, hk_eq, hsess0⟩ := hr_ne h0
     have hnot_sJ : ¬ SenderIsJ mo j esL₀ := by
       rintro (⟨h1, _⟩ | ⟨Tc, σc, k, h2⟩)
       · exact h0 h1.symm
-      · change rL.2.cache mo.tStar = _ at h2
-        rw [hr_cL] at h2
-        cases h2
-    exact Or.inr {
-      habortL := rfl
-      habortF := rfl
-      hwinL := rfl
-      hwinF := rfl
-      hwinFS := by rw [hr_st]; rfl
-      hendedFS := by rw [hr_st]; rfl
-      hchallFS := by rw [hr_st]; rfl
-      hextF := hr_ex
-      hepoch := rfl
-      hidx := rfl
-      htL := rfl
-      htrans := rfl
-      hchall := rfl
-      hchallF := rfl
-      hcomp := rfl
-      hcomp_inv := fun _ h => by cases h
-      hmaxAcc := rfl
-      hb := rfl
-      hleaks := rfl
-      hcorrs := rfl
-      hbs := hr_bs
-      hcache_zero := by rw [hr_cL]
-      hcache_gt := fun t _ => by rw [hr_cL]
-      hsess_before := fun _ _ _ => (hr_ne h0).2.2.2
-      hidL := fun P => by cases P <;> rfl
-      hidF := fun P => by cases P <;> rfl
-      hroot := fun P => by cases P <;> exact hr_σ
-      hγ := fun P => by cases P <;> rfl
-      hTcur := fun P => by cases P <;> rfl
-      htcur := fun P => by cases P <;> rfl
-      htcur_epoch := fun P => by cases P <;> rfl
-      htcur_le_qep := fun P _ => by cases P <;> simp [mkParties]
-      hTcur_sender := fun P _ hpos => by cases P <;> simp [mkParties] at hpos
-      hvS_some := fun P hsends => by cases P <;> simp [Party.sendsIn, mkParties] at hsends ⊢
-      hvS := fun P => by
+      · change rL.2.cache mo.tStar = _ at h2; rw [hr_cL] at h2; cases h2
+    exact Or.inr (mkSync j hr_bs (fun _ => hsess0)
+      (fun P => by
         cases P
         · exact Or.inl ⟨rfl, rfl⟩
-        · refine Or.inr (Or.inl ⟨fs.initSender rL.1.2.1, none,
-            by simp [mkParties, hidx?], by simp [mkParties, hext, hk_eq],
-            (by intro h; cases h), fun _ htcur => False.elim (h0 htcur)⟩)
-      hvR_other := fun P t _ => by
+        · exact Or.inr (Or.inl ⟨fs.initSender rL.1.2.1, none,
+            by simp [esL₀, pL, mkParties, hidx?], by simp [esF₀, pF, mkParties, hext, hk_eq],
+            (by intro h; cases h), fun _ htcur => False.elim (h0 htcur)⟩))
+      (fun P t _ => by
         cases P
         · by_cases ht0 : t = 0
           · subst ht0
             exact Or.inr ⟨fs.initReceiver rL.1.2.1, none,
-              by simp [mkParties, hidx?], by simp [mkParties, hext, hk_eq],
+              by simp [esL₀, pL, mkParties, hidx?], by simp [esF₀, pF, mkParties, hext, hk_eq],
               (by intro h; cases h)⟩
-          · exact Or.inl ⟨by simp [mkParties, ht0], by simp [mkParties, ht0]⟩
-        · exact Or.inl ⟨rfl, rfl⟩
-      hvR_target_lt := fun _ => by
+          · exact Or.inl ⟨by simp [esL₀, pL, mkParties, ht0], by simp [esF₀, pF, mkParties, ht0]⟩
+        · exact Or.inl ⟨rfl, rfl⟩)
+      (fun _ => by
         have hne0 : mo.tStar ≠ 0 := Ne.symm h0
-        cases hR : Party.receiverOf mo.tStar <;>
-          simp [mkParties, hne0, hr_st, FSAEAD.initState]
-      hvR_target_ge := fun hge => by
-        cases hR : Party.receiverOf mo.tStar <;>
-          simp [hR, mkParties] at hge <;> omega
-      hfsCount := by rw [hr_cnt, hr_st]; rfl
-      hfsTrans := by rw [hr_tr, hr_st]; rfl
-      hfsSCorr := by rw [hr_sc, hr_st]; rfl
-      htrans_wf := fun r hr => by cases hr
-      hnot_senderJ := fun _ => by rw [hr_st]; exact ⟨rfl, rfl, rfl, rfl⟩
-      hsenderJ_trans := fun hsJ => False.elim (hnot_sJ hsJ)
-      hcorr_sync := fun corrAt hcorr => by rw [hr_st] at hcorr; cases hcorr }
+        cases hR : Party.receiverOf mo.tStar <;> simp [esL₀, pL, esF₀, pF, mkParties, hne0, hr_st, FSAEAD.initState])
+      (fun hge => by cases hR : Party.receiverOf mo.tStar <;> simp [hR, esL₀, pL, mkParties] at hge <;> omega)
+      (fun _ => by rw [hr_st]; exact ⟨rfl, rfl, rfl, rfl⟩)
+      (fun hsJ => False.elim (hnot_sJ hsJ)))
 
 theorem bookSync_cache {j : ℕ} {k_fs : K} {sL : LState T Sig K I}
     {sF : FSState T Sig K I SS RS E} (hbs : BookSync mo j k_fs sL sF) (t : ℕ) :
@@ -3446,6 +3169,147 @@ def transmitTail {tspec : OracleSpec.{0, 0} ι} {Γv Sv SSv RSv HS : Type}
           g := es.g.record (2 + Δcka) P st' ⟨⟨P, es.g.epoch P, es.g.idx P + 1⟩, m, c⟩ false }
       return some c).run es₁
 
+private theorem syncLFS_record_vS (j : ℕ) (k_fs : K) (P : Party) (m : M) (ct : E)
+    (vSL' : SS × Option ℕ) (vSF' : Option SS)
+    {esL : EStateL Γ T Sig SS RS M E K I}
+    {esF : EStateF Γ T Sig SS RS M E K I}
+    {st st' : FSGameState SS RS T M E}
+    {hF' : FSState T Sig K I SS RS E}
+    (hs : SyncLFS fs Δcka qep mo j k_fs esL esF st)
+    (hsends : P.sendsIn (esL.g.st P).tcur = true)
+    (hwinFS' : st'.win = false) (hendedFS' : st'.ended = false) (hchallFS' : st'.challengesInTransit = [])
+    (hextF' : hF'.ext = none) (hbs' : BookSync mo j k_fs esL.h hF')
+    (hfsCount' : hF'.fsCount = st'.lastSentIdx)
+    (hfsTrans' : hF'.fsTrans = st'.inTransit.map (fun r => (r.idx, r.ad, r.ct)))
+    (hfsSCorr' : hF'.fsSCorr = st'.senderCorruptedAt.isSome)
+    (hvS_P :
+      (∃ ss idx?, vSL' = (ss, idx?) ∧ vSF' = some ss ∧ idx? ≠ some j ∧
+        (P = Party.senderOf mo.tStar → (esL.g.st P).tcur = mo.tStar → ¬ SenderIsJ mo j esL)) ∨
+      (P = Party.senderOf mo.tStar ∧ mo.tStar ≤ (esL.g.st P).tcur ∧ mo.tStar ≤ qep ∧
+        (P.sendsIn (esL.g.st P).tcur = true → (esL.g.st P).tcur = mo.tStar ∧ st'.lastSentIdx = esL.g.idx P + 1) ∧
+        SenderIsJ mo j esL ∧ vSL' = (st'.senderState, some j) ∧ vSF' = none))
+    (hvS_other : ∀ Q, Q ≠ P → P = Party.senderOf mo.tStar → False → True)
+    (hvS_ne : ∀ Q, Q ≠ P →
+      ((esL.g.st Q).vS = none ∧ (esF.g.st Q).vS = none) ∨
+      (∃ ss idx?, (esL.g.st Q).vS = some (ss, idx?) ∧ (esF.g.st Q).vS = some (some ss) ∧
+        idx? ≠ some j ∧ (Q = Party.senderOf mo.tStar → (esL.g.st Q).tcur = mo.tStar → ¬ SenderIsJ mo j esL)) ∨
+      (Q = Party.senderOf mo.tStar ∧ mo.tStar ≤ (esL.g.st Q).tcur ∧ mo.tStar ≤ qep ∧
+        (Q.sendsIn (esL.g.st Q).tcur = true → (esL.g.st Q).tcur = mo.tStar ∧ st'.lastSentIdx = esL.g.idx Q) ∧
+        SenderIsJ mo j esL ∧ (esL.g.st Q).vS = some (st'.senderState, some j) ∧ (esF.g.st Q).vS = some none))
+    (hr_st_eq : st'.receiverState = st.receiverState)
+    (hnew_idx : esL.g.epoch P = mo.tStar → SenderIsJ mo j esL → esL.g.idx P + 1 ≤ st'.lastSentIdx)
+    (hold_idx : ∀ r ∈ esL.g.trans, r.pos.epoch = mo.tStar → SenderIsJ mo j esL → r.pos.idx ≤ st'.lastSentIdx)
+    (hnot_sJ' : ¬ SenderIsJ mo j esL →
+      st'.senderState = fs.initSender k_fs ∧ st'.lastSentIdx = 0 ∧
+      st'.senderCorruptedAt = none ∧ st'.inTransit = [])
+    (hsJ_trans' : SenderIsJ mo j esL →
+      let hdr : Header T := ((esL.g.st P).tcur, (esL.g.st P).curCkaMsg)
+      st'.inTransit = ((⟨⟨P, esL.g.epoch P, esL.g.idx P + 1⟩, m, (hdr, ct)⟩ :: esL.g.trans).filter
+        (fun r => r.pos.epoch == mo.tStar)).map (fun r => ⟨r.pos.idx, r.ct.1, r.msg, r.ct.2⟩))
+    (hcorr_sync' : ∀ corrAt, st'.senderCorruptedAt = some corrAt →
+      let hdr : Header T := ((esL.g.st P).tcur, (esL.g.st P).curCkaMsg)
+      let g' := esL.g.record (2 + Δcka) P { esL.g.st P with vS := some vSL' }
+        ⟨⟨P, esL.g.epoch P, esL.g.idx P + 1⟩, m, (hdr, ct)⟩ false
+      SenderIsJ mo j esL ∧ mo.tStar ≤ qep ∧ healedBy esL.g.tL (2 + Δcka) mo.tStar = false ∧
+      ∀ r ∈ g'.trans, r.pos.epoch = mo.tStar → corrAt < r.pos.idx → r.pos ∈ g'.comp) :
+    let hdr : Header T := ((esL.g.st P).tcur, (esL.g.st P).curCkaMsg)
+    let hdrF : Header T := ((esF.g.st P).tcur, (esF.g.st P).curCkaMsg)
+    SyncLFS fs Δcka qep mo j k_fs
+      { esL with g := (esL.g.record (2 + Δcka) P { esL.g.st P with vS := some vSL' }
+          ⟨⟨P, esL.g.epoch P, esL.g.idx P + 1⟩, m, (hdr, ct)⟩ false) }
+      { esF with g := (esF.g.record (2 + Δcka) P { esF.g.st P with vS := some vSF' }
+          ⟨⟨P, esF.g.epoch P, esF.g.idx P + 1⟩, m, (hdrF, ct)⟩ false), h := hF' }
+      st' := by
+  intro hdr hdrF
+  have _ := hvS_other
+  have hhdr : hdrF = hdr := Prod.ext (hs.htcur P).symm (hs.hTcur P).symm
+  have hepoch_sends : P.sendsIn (esL.g.epoch P) = true := by rw [← hs.htcur_epoch P]; exact hsends
+  have hsender_ep : Party.senderOf (esL.g.epoch P) = P := senderOf_eq_of_sendsIn hepoch_sends
+  exact {
+    habortL := hs.habortL, habortF := hs.habortF, hwinL := hs.hwinL, hwinF := hs.hwinF
+    hwinFS := hwinFS', hendedFS := hendedFS', hchallFS := hchallFS', hextF := hextF'
+    hepoch := hs.hepoch, hidx := by dsimp only [GameState.record]; rw [hs.hidx]
+    htL := hs.htL
+    htrans := by dsimp only [GameState.record]; rw [hs.htrans, hs.hepoch, hs.hidx, hhdr]
+    hchall := hs.hchall, hchallF := hs.hchallF
+    hcomp := by
+      have hsafe_eq : esL.g.safeCh (2 + Δcka) P = esF.g.safeCh (2 + Δcka) P := by
+        simp only [GameState.safeCh, hs.htL, hs.hepoch]
+      dsimp only [GameState.record]; rw [hsafe_eq, hs.hepoch, hs.hidx, hs.hcomp]
+    hcomp_inv := comp_inv_record esL.g (2 + Δcka) P _ _ false rfl hs.hcomp_inv
+    hmaxAcc := hs.hmaxAcc, hb := hs.hb, hleaks := hs.hleaks, hcorrs := hs.hcorrs
+    hbs := hbs', hcache_zero := hs.hcache_zero
+    hcache_gt := fun t ht => by
+      dsimp only [GameState.record] at ht
+      by_cases hQ : Party.senderOf t = P
+      · rw [hQ, Function.update_self] at ht; exact hs.hcache_gt t (by rwa [hQ])
+      · rw [Function.update_of_ne hQ] at ht; exact hs.hcache_gt t ht
+    hsess_before := fun hlt => by
+      dsimp only [GameState.record] at hlt
+      by_cases hQ : Party.senderOf mo.tStar = P
+      · rw [hQ, Function.update_self] at hlt; exact hs.hsess_before (by rwa [hQ])
+      · rw [Function.update_of_ne hQ] at hlt; exact hs.hsess_before hlt
+    hidL := fun Q => by dsimp only [GameState.record]; by_cases hQ : Q = P <;> simp [hQ, hs.hidL]
+    hidF := fun Q => by dsimp only [GameState.record]; by_cases hQ : Q = P <;> simp [hQ, hs.hidF]
+    hroot := fun Q => by dsimp only [GameState.record]; by_cases hQ : Q = P <;> simp [hQ, hs.hroot]
+    hγ := fun Q => by dsimp only [GameState.record]; by_cases hQ : Q = P <;> simp [hQ, hs.hγ]
+    hTcur := fun Q => by dsimp only [GameState.record]; by_cases hQ : Q = P <;> simp [hQ, hs.hTcur]
+    htcur := fun Q => by dsimp only [GameState.record]; by_cases hQ : Q = P <;> simp [hQ, hs.htcur]
+    htcur_epoch := fun Q => by dsimp only [GameState.record]; by_cases hQ : Q = P <;> simp [hQ, hs.htcur_epoch]
+    htcur_le_qep := fun Q hQ_s => by
+      dsimp only [GameState.record] at hQ_s ⊢
+      by_cases hQ : Q = P
+      · subst hQ; simp only [Function.update_self] at hQ_s ⊢; exact hs.htcur_le_qep Q hQ_s
+      · simp only [Function.update_of_ne hQ] at hQ_s ⊢; exact hs.htcur_le_qep Q hQ_s
+    hTcur_sender := fun Q hQ_s hpos => by
+      dsimp only [GameState.record] at hQ_s hpos ⊢
+      by_cases hQ : Q = P
+      · subst hQ; simp only [Function.update_self] at hQ_s hpos ⊢; exact hs.hTcur_sender Q hQ_s hpos
+      · simp only [Function.update_of_ne hQ] at hQ_s hpos ⊢; exact hs.hTcur_sender Q hQ_s hpos
+    hvS_some := fun Q hQ_s => by
+      dsimp only [GameState.record] at hQ_s ⊢
+      by_cases hQ : Q = P
+      · subst hQ; simp
+      · simp only [Function.update_of_ne hQ] at hQ_s ⊢; exact hs.hvS_some Q hQ_s
+    hvS := fun Q => by
+      dsimp only [GameState.record]
+      by_cases hQ : Q = P
+      · subst hQ
+        rcases hvS_P with ⟨ss, idx?, hvL, hvF, hne, hns⟩ | ⟨hP_s, hle, hq, hs_imp, hsJ, hvL, hvF⟩
+        · exact Or.inr (Or.inl ⟨ss, idx?, by simp [hvL], by simp [hvF], hne, fun h1 h2 => hns h1 (by simpa using h2)⟩)
+        · exact Or.inr (Or.inr ⟨hP_s, by simp [hle], hq, fun h => by simpa using hs_imp (by simpa using h),
+            hsJ, by simp [hvL], by simp [hvF]⟩)
+      · simpa only [Function.update_of_ne hQ, SenderIsJ] using hvS_ne Q hQ
+    hvR_other := fun Q t hne => by
+      dsimp only [GameState.record]
+      by_cases hQ : Q = P
+      · subst hQ; simp only [Function.update_self]; exact hs.hvR_other Q t hne
+      · simp only [Function.update_of_ne hQ]; exact hs.hvR_other Q t hne
+    hvR_target_lt := fun hlt => by
+      dsimp only [GameState.record] at hlt ⊢; rw [hr_st_eq]
+      by_cases hQ : Party.receiverOf mo.tStar = P
+      · simpa only [hQ, Function.update_self] using hs.hvR_target_lt (by simpa only [hQ, Function.update_self] using hlt)
+      · simpa only [Function.update_of_ne hQ] using hs.hvR_target_lt (by simpa only [Function.update_of_ne hQ] using hlt)
+    hvR_target_ge := fun hge => by
+      dsimp only [GameState.record, SenderIsJ] at hge ⊢; rw [hr_st_eq]
+      by_cases hQ : Party.receiverOf mo.tStar = P
+      · simpa only [hQ, Function.update_self, SenderIsJ] using hs.hvR_target_ge (by simpa only [hQ, Function.update_self] using hge)
+      · simpa only [Function.update_of_ne hQ, SenderIsJ] using hs.hvR_target_ge (by simpa only [Function.update_of_ne hQ] using hge)
+    hfsCount := hfsCount', hfsTrans := hfsTrans', hfsSCorr := hfsSCorr'
+    htrans_wf := fun r hr => by
+      dsimp only [GameState.record] at hr ⊢
+      rcases List.mem_cons.mp hr with rfl | hr'
+      · refine ⟨(hs.htcur_epoch P).symm, hsender_ep.symm, by simp [hs.htcur_epoch P], fun hpos => ?_, hnew_idx⟩
+        dsimp only at hpos ⊢; rw [← hs.htcur_epoch P] at hpos ⊢
+        obtain ⟨Tc, σc, k, idx?, h1, h2⟩ := hs.hTcur_sender P hsends hpos
+        exact ⟨Tc, σc, k, idx?, h1, by simp [hdr, h2]⟩
+      · obtain ⟨h1, h2, h3, h4, _⟩ := hs.htrans_wf r hr'
+        refine ⟨h1, h2, ?_, h4, hold_idx r hr'⟩
+        by_cases hQ : r.pos.sender = P
+        · rw [hQ, Function.update_self]; exact hQ ▸ h3
+        · rw [Function.update_of_ne hQ]; exact h3
+    hnot_senderJ := hnot_sJ', hsenderJ_trans := hsJ_trans', hcorr_sync := hcorr_sync' }
+
 theorem leComp_transmitTail_ext_send (j : ℕ) (k_fs : K) (P : Party) (m : M)
     {esL : EStateL Γ T Sig SS RS M E K I}
     {esF : EStateF Γ T Sig SS RS M E K I}
@@ -3482,162 +3346,40 @@ theorem leComp_transmitTail_ext_send (j : ℕ) (k_fs : K) (P : Party) (m : M)
   have hhdr : hdrF = hdr := Prod.ext (hs.htcur P).symm (hs.hTcur P).symm
   refine Or.inr (Or.inr ⟨by simp [hhdr, o], ?_⟩)
   have hepoch_P : esL.g.epoch P = mo.tStar := by rw [← hs.htcur_epoch P, htcur_s]
-  refine {
-    habortL := hs.habortL
-    habortF := hs.habortF
-    hwinL := hs.hwinL
-    hwinF := hs.hwinF
-    hwinFS := hs.hwinFS
-    hendedFS := hs.hendedFS
-    hchallFS := hs.hchallFS
-    hextF := hs.hextF
-    hepoch := hs.hepoch
-    hidx := by dsimp only [GameState.record]; rw [hs.hidx]
-    htL := hs.htL
-    htrans := by
-      dsimp only [GameState.record]
-      rw [hs.htrans, hs.hepoch, hs.hidx, hhdr]
-    hchall := hs.hchall
-    hchallF := hs.hchallF
-    hcomp := by
-      have hsafe_eq : esL.g.safeCh (2 + Δcka) P = esF.g.safeCh (2 + Δcka) P := by
-        simp only [GameState.safeCh, hs.htL, hs.hepoch]
-      dsimp only [GameState.record]
-      rw [hsafe_eq, hs.hepoch, hs.hidx, hs.hcomp]
-    hcomp_inv := comp_inv_record esL.g (2 + Δcka) P _ _ false rfl hs.hcomp_inv
-    hmaxAcc := hs.hmaxAcc
-    hb := hs.hb
-    hleaks := hs.hleaks
-    hcorrs := hs.hcorrs
-    hbs := hs.hbs
-    hcache_zero := hs.hcache_zero
-    hcache_gt := fun t ht => by
-      dsimp only [GameState.record] at ht
-      by_cases hQ : Party.senderOf t = P
-      · rw [hQ, Function.update_self] at ht
-        exact hs.hcache_gt t (by rwa [hQ])
-      · rw [Function.update_of_ne hQ] at ht
-        exact hs.hcache_gt t ht
-    hsess_before := fun hlt => by
-      dsimp only [GameState.record] at hlt
-      rw [← hP_s, Function.update_self] at hlt
-      exact hs.hsess_before (by rwa [← hP_s])
-    hidL := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P <;> simp [hQ, hs.hidL]
-    hidF := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P <;> simp [hQ, hs.hidF]
-    hroot := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P <;> simp [hQ, hs.hroot]
-    hγ := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P <;> simp [hQ, hs.hγ]
-    hTcur := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P <;> simp [hQ, hs.hTcur]
-    htcur := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P <;> simp [hQ, hs.htcur]
-    htcur_epoch := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P <;> simp [hQ, hs.htcur_epoch]
-    htcur_le_qep := fun Q hQ_s => by
-      dsimp only [GameState.record] at hQ_s ⊢
-      by_cases hQ : Q = P
-      · subst hQ; simp only [Function.update_self] at hQ_s ⊢; exact hs.htcur_le_qep Q hQ_s
-      · simp only [Function.update_of_ne hQ] at hQ_s ⊢; exact hs.htcur_le_qep Q hQ_s
-    hTcur_sender := fun Q hQ_s hpos => by
-      dsimp only [GameState.record] at hQ_s hpos ⊢
-      by_cases hQ : Q = P
-      · subst hQ; simp only [Function.update_self] at hQ_s hpos ⊢; exact hs.hTcur_sender Q hQ_s hpos
-      · simp only [Function.update_of_ne hQ] at hQ_s hpos ⊢; exact hs.hTcur_sender Q hQ_s hpos
-    hvS_some := fun Q hQ_s => by
-      dsimp only [GameState.record] at hQ_s ⊢
-      by_cases hQ : Q = P
-      · subst hQ; simp
-      · simp only [Function.update_of_ne hQ] at hQ_s ⊢; exact hs.hvS_some Q hQ_s
-    hvS := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P
-      · subst hQ
-        have hqep_s : mo.tStar ≤ qep := by
-          rw [← htcur_s]
-          exact hs.htcur_le_qep Q hsends
-        refine Or.inr (Or.inr ⟨hP_s, by simp [htcur_s], hqep_s,
-          fun _ => ⟨by simp [htcur_s], by simp [hlast]⟩, hsJ, ?_, by simp⟩)
-        simp [hhdr, o]
-      · simp only [Function.update_of_ne hQ]
-        rcases hs.hvS Q with ⟨h1, h2⟩ | ⟨ss, idx?, h1, h2, h3, h4⟩ | ⟨hQ_s, _⟩
-        · exact Or.inl ⟨h1, h2⟩
-        · exact Or.inr (Or.inl ⟨ss, idx?, h1, h2, h3, h4⟩)
-        · exact False.elim (hQ (hQ_s.trans hP_s.symm))
-    hvR_other := fun Q t hne => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P
-      · subst hQ; simp only [Function.update_self]; exact hs.hvR_other Q t hne
-      · simp only [Function.update_of_ne hQ]; exact hs.hvR_other Q t hne
-    hvR_target_lt := fun hlt => by
-      dsimp only [GameState.record] at hlt ⊢
-      by_cases hQ : Party.receiverOf mo.tStar = P
-      · have hlt' : (esL.g.st (Party.receiverOf mo.tStar)).tcur < mo.tStar := by
-          simpa only [hQ, Function.update_self] using hlt
-        simpa only [hQ, Function.update_self] using hs.hvR_target_lt hlt'
-      · have hlt' : (esL.g.st (Party.receiverOf mo.tStar)).tcur < mo.tStar := by
-          simpa only [Function.update_of_ne hQ] using hlt
-        simpa only [Function.update_of_ne hQ] using hs.hvR_target_lt hlt'
-    hvR_target_ge := fun hge => by
-      dsimp only [GameState.record, SenderIsJ] at hge ⊢
-      by_cases hQ : Party.receiverOf mo.tStar = P
-      · have hge' : mo.tStar ≤ (esL.g.st (Party.receiverOf mo.tStar)).tcur := by
-          simpa only [hQ, Function.update_self] using hge
-        simpa only [hQ, Function.update_self, SenderIsJ] using hs.hvR_target_ge hge'
-      · have hge' : mo.tStar ≤ (esL.g.st (Party.receiverOf mo.tStar)).tcur := by
-          simpa only [Function.update_of_ne hQ] using hge
-        simpa only [Function.update_of_ne hQ, SenderIsJ] using hs.hvR_target_ge hge'
-    hfsCount := by dsimp only; rw [hs.hfsCount]
-    hfsTrans := by dsimp only [List.map]; rw [hs.hfsCount, hs.hfsTrans]
-    hfsSCorr := hs.hfsSCorr
-    htrans_wf := fun r hr => by
-      dsimp only [GameState.record] at hr ⊢
-      rcases List.mem_cons.mp hr with rfl | hr'
-      · refine ⟨(hs.htcur_epoch P).symm, by rw [hepoch_P, hP_s], ?_, ?_, ?_⟩
-        · simp [hs.htcur_epoch P]
-        · intro hpos
-          dsimp only at hpos ⊢
-          rw [← hs.htcur_epoch P] at hpos ⊢
-          obtain ⟨Tc, σc, k, idx?, h1, h2⟩ := hs.hTcur_sender P hsends hpos
-          exact ⟨Tc, σc, k, idx?, h1, by simp [hdr, h2]⟩
-        · intro _ _
-          dsimp only
-          omega
-      · obtain ⟨h1, h2, h3, h4, h5⟩ := hs.htrans_wf r hr'
-        refine ⟨h1, h2, ?_, h4, fun he hsJ' => ?_⟩
-        · by_cases hQ : r.pos.sender = P
-          · rw [hQ, Function.update_self]; exact hQ ▸ h3
-          · rw [Function.update_of_ne hQ]; exact h3
-        · have := h5 he hsJ'
-          omega
-    hnot_senderJ := fun hnot => False.elim (hnot hsJ)
-    hsenderJ_trans := fun _ => by
-      dsimp only [GameState.record, List.filter]
-      have hbeq : (esL.g.epoch P == mo.tStar) = true := beq_iff_eq.mpr hepoch_P
-      rw [hbeq]
-      dsimp only [↓reduceIte, List.map]
-      rw [hs.hsenderJ_trans hsJ, hlast, hhdr]
-    hcorr_sync := fun corrAt hcorr => by
+  have hqep_s : mo.tStar ≤ qep := htcur_s ▸ hs.htcur_le_qep P hsends
+  have hF_send : fs.send st.senderState hdrF m = o := by rw [hhdr]
+  simp only [hF_send]
+  exact syncLFS_record_vS fs Δcka qep mo j k_fs P m o.2 (o.1, some j) none
+    (hF' := { esF.h with fsCount := esF.h.fsCount + 1, fsTrans := (esF.h.fsCount + 1, hdrF, o.2) :: esF.h.fsTrans })
+    (st' := { st with
+      senderState := o.1, lastSentIdx := st.lastSentIdx + 1,
+      inTransit := ⟨st.lastSentIdx + 1, hdrF, m, o.2⟩ :: st.inTransit })
+    hs hsends
+    hs.hwinFS hs.hendedFS hs.hchallFS hs.hextF hs.hbs
+    (by dsimp only; rw [hs.hfsCount])
+    (by dsimp only [List.map]; rw [hs.hfsCount, hs.hfsTrans]) hs.hfsSCorr
+    (Or.inr ⟨hP_s, by omega, hqep_s, fun _ => ⟨htcur_s, by simp [hlast]⟩, hsJ, rfl, rfl⟩)
+    (fun _ _ _ _ => trivial)
+    (fun Q hQ => by
+      rcases hs.hvS Q with h | ⟨ss, idx?, h1, h2, h3, h4⟩ | ⟨hQ_s, _⟩
+      · exact Or.inl h
+      · exact Or.inr (Or.inl ⟨ss, idx?, h1, h2, h3, h4⟩)
+      · exact False.elim (hQ (hQ_s.trans hP_s.symm)))
+    rfl (fun _ _ => by dsimp only; omega)
+    (fun r hr he hsJ' => by have := (hs.htrans_wf r hr).2.2.2.2 he hsJ'; dsimp only; omega)
+    (fun hnot => False.elim (hnot hsJ))
+    (fun _ => by
+      dsimp only [List.filter]; rw [beq_iff_eq.mpr hepoch_P]; dsimp only [↓reduceIte, List.map]
+      rw [hs.hsenderJ_trans hsJ, hlast, hhdr])
+    (fun corrAt hcorr => by
       obtain ⟨_, hqep, hheal, hcomp_mem⟩ := hs.hcorr_sync corrAt hcorr
-      refine ⟨hsJ, hqep, hheal, ?_⟩
-      intro r hr hepoch_r hlt_r
+      refine ⟨hsJ, hqep, hheal, fun r hr hepoch_r hlt_r => ?_⟩
       dsimp only [GameState.record] at hr ⊢
-      have hnsafe_P : esL.g.safeCh (2 + Δcka) P = false := by
-        simp only [GameState.safeCh, hepoch_P]
-        exact hheal
+      have hnsafe_P : esL.g.safeCh (2 + Δcka) P = false := by simp only [GameState.safeCh, hepoch_P]; exact hheal
       simp only [hnsafe_P, Bool.false_eq_true, ↓reduceIte]
       rcases List.mem_cons.mp hr with rfl | hr'
       · exact List.mem_cons_self
-      · exact List.mem_cons_of_mem _ (hcomp_mem r hr' hepoch_r hlt_r) }
+      · exact List.mem_cons_of_mem _ (hcomp_mem r hr' hepoch_r hlt_r))
 
 theorem leComp_transmitTail_nonext_send (j : ℕ) (k_fs : K) (P : Party) (m : M)
     (ss : SS) (idx? : Option ℕ)
@@ -3670,167 +3412,29 @@ theorem leComp_transmitTail_nonext_send (j : ℕ) (k_fs : K) (P : Party) (m : M)
   refine Or.inr (Or.inr ⟨by simp [hhdr, ho], ?_⟩)
   have hepoch_sends : P.sendsIn (esL.g.epoch P) = true := by rw [← hs.htcur_epoch P]; exact hsends
   have hsender_ep : Party.senderOf (esL.g.epoch P) = P := senderOf_eq_of_sendsIn hepoch_sends
-  have hnot_ep_sJ : esL.g.epoch P = mo.tStar → ¬ SenderIsJ mo j esL := by
-    intro hep
-    apply hnot_sJ
-    · rw [← hep, hsender_ep]
-    · rw [hs.htcur_epoch P, hep]
-  refine {
-    habortL := hs.habortL
-    habortF := hs.habortF
-    hwinL := hs.hwinL
-    hwinF := hs.hwinF
-    hwinFS := hs.hwinFS
-    hendedFS := hs.hendedFS
-    hchallFS := hs.hchallFS
-    hextF := hs.hextF
-    hepoch := hs.hepoch
-    hidx := by dsimp only [GameState.record]; rw [hs.hidx]
-    htL := hs.htL
-    htrans := by
-      dsimp only [GameState.record]
-      rw [hs.htrans, hs.hepoch, hs.hidx, hhdr, ho]
-    hchall := hs.hchall
-    hchallF := hs.hchallF
-    hcomp := by
-      have hsafe_eq : esL.g.safeCh (2 + Δcka) P = esF.g.safeCh (2 + Δcka) P := by
-        simp only [GameState.safeCh, hs.htL, hs.hepoch]
-      dsimp only [GameState.record]
-      rw [hsafe_eq, hs.hepoch, hs.hidx, hs.hcomp]
-    hcomp_inv := comp_inv_record esL.g (2 + Δcka) P _ _ false rfl hs.hcomp_inv
-    hmaxAcc := hs.hmaxAcc
-    hb := hs.hb
-    hleaks := hs.hleaks
-    hcorrs := hs.hcorrs
-    hbs := hs.hbs
-    hcache_zero := hs.hcache_zero
-    hcache_gt := fun t ht => by
-      dsimp only [GameState.record] at ht
-      by_cases hQ : Party.senderOf t = P
-      · rw [hQ, Function.update_self] at ht
-        exact hs.hcache_gt t (by rwa [hQ])
-      · rw [Function.update_of_ne hQ] at ht
-        exact hs.hcache_gt t ht
-    hsess_before := fun hlt => by
-      dsimp only [GameState.record] at hlt
-      by_cases hQ : Party.senderOf mo.tStar = P
-      · rw [hQ, Function.update_self] at hlt
-        exact hs.hsess_before (by rwa [hQ])
-      · rw [Function.update_of_ne hQ] at hlt
-        exact hs.hsess_before hlt
-    hidL := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P <;> simp [hQ, hs.hidL]
-    hidF := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P <;> simp [hQ, hs.hidF]
-    hroot := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P <;> simp [hQ, hs.hroot]
-    hγ := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P <;> simp [hQ, hs.hγ]
-    hTcur := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P <;> simp [hQ, hs.hTcur]
-    htcur := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P <;> simp [hQ, hs.htcur]
-    htcur_epoch := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P <;> simp [hQ, hs.htcur_epoch]
-    htcur_le_qep := fun Q hQ_s => by
-      dsimp only [GameState.record] at hQ_s ⊢
-      by_cases hQ : Q = P
-      · subst hQ; simp only [Function.update_self] at hQ_s ⊢; exact hs.htcur_le_qep Q hQ_s
-      · simp only [Function.update_of_ne hQ] at hQ_s ⊢; exact hs.htcur_le_qep Q hQ_s
-    hTcur_sender := fun Q hQ_s hpos => by
-      dsimp only [GameState.record] at hQ_s hpos ⊢
-      by_cases hQ : Q = P
-      · subst hQ; simp only [Function.update_self] at hQ_s hpos ⊢; exact hs.hTcur_sender Q hQ_s hpos
-      · simp only [Function.update_of_ne hQ] at hQ_s hpos ⊢; exact hs.hTcur_sender Q hQ_s hpos
-    hvS_some := fun Q hQ_s => by
-      dsimp only [GameState.record] at hQ_s ⊢
-      by_cases hQ : Q = P
-      · subst hQ; simp
-      · simp only [Function.update_of_ne hQ] at hQ_s ⊢; exact hs.hvS_some Q hQ_s
-    hvS := fun Q => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P
-      · subst hQ
-        refine Or.inr (Or.inl ⟨o.1, idx?, by simp, by simp [ho], hne_j, ?_⟩)
-        intro hQ_s htcur_Q
-        simp only [Function.update_self] at htcur_Q
-        exact hnot_sJ hQ_s htcur_Q
-      · simp only [Function.update_of_ne hQ]
-        rcases hs.hvS Q with ⟨h1, h2⟩ | ⟨ss', idx'?, h1, h2, h3, h4⟩ |
-          ⟨hQ_s, h1, h2, h3, h4, h5, h6⟩
-        · exact Or.inl ⟨h1, h2⟩
-        · exact Or.inr (Or.inl ⟨ss', idx'?, h1, h2, h3, h4⟩)
-        · exact Or.inr (Or.inr ⟨hQ_s, h1, h2, fun hQ_send => by simp [hQ, h3 hQ_send], h4, h5, h6⟩)
-    hvR_other := fun Q t hne => by
-      dsimp only [GameState.record]
-      by_cases hQ : Q = P
-      · subst hQ; simp only [Function.update_self]; exact hs.hvR_other Q t hne
-      · simp only [Function.update_of_ne hQ]; exact hs.hvR_other Q t hne
-    hvR_target_lt := fun hlt => by
-      dsimp only [GameState.record] at hlt ⊢
-      by_cases hQ : Party.receiverOf mo.tStar = P
-      · have hlt' : (esL.g.st (Party.receiverOf mo.tStar)).tcur < mo.tStar := by
-          simpa only [hQ, Function.update_self] using hlt
-        simpa only [hQ, Function.update_self] using hs.hvR_target_lt hlt'
-      · have hlt' : (esL.g.st (Party.receiverOf mo.tStar)).tcur < mo.tStar := by
-          simpa only [Function.update_of_ne hQ] using hlt
-        simpa only [Function.update_of_ne hQ] using hs.hvR_target_lt hlt'
-    hvR_target_ge := fun hge => by
-      dsimp only [GameState.record, SenderIsJ] at hge ⊢
-      by_cases hQ : Party.receiverOf mo.tStar = P
-      · have hge' : mo.tStar ≤ (esL.g.st (Party.receiverOf mo.tStar)).tcur := by
-          simpa only [hQ, Function.update_self] using hge
-        simpa only [hQ, Function.update_self, SenderIsJ] using hs.hvR_target_ge hge'
-      · have hge' : mo.tStar ≤ (esL.g.st (Party.receiverOf mo.tStar)).tcur := by
-          simpa only [Function.update_of_ne hQ] using hge
-        simpa only [Function.update_of_ne hQ, SenderIsJ] using hs.hvR_target_ge hge'
-    hfsCount := hs.hfsCount
-    hfsTrans := hs.hfsTrans
-    hfsSCorr := hs.hfsSCorr
-    htrans_wf := fun r hr => by
-      dsimp only [GameState.record] at hr ⊢
-      rcases List.mem_cons.mp hr with rfl | hr'
-      · refine ⟨(hs.htcur_epoch P).symm, hsender_ep.symm, ?_, ?_, ?_⟩
-        · simp [hs.htcur_epoch P]
-        · intro hpos
-          dsimp only at hpos ⊢
-          rw [← hs.htcur_epoch P] at hpos ⊢
-          obtain ⟨Tc, σc, k, idx?, h1, h2⟩ := hs.hTcur_sender P hsends hpos
-          exact ⟨Tc, σc, k, idx?, h1, by simp [hdr, h2]⟩
-        · intro hep hsJ'
-          exact False.elim (hnot_ep_sJ hep hsJ')
-      · obtain ⟨h1, h2, h3, h4, h5⟩ := hs.htrans_wf r hr'
-        refine ⟨h1, h2, ?_, h4, fun he hsJ' => h5 he hsJ'⟩
-        by_cases hQ : r.pos.sender = P
-        · rw [hQ, Function.update_self]; exact hQ ▸ h3
-        · rw [Function.update_of_ne hQ]; exact h3
-    hnot_senderJ := hs.hnot_senderJ
-    hsenderJ_trans := fun hsJ => by
-      dsimp only [GameState.record, List.filter]
-      have hne_ep : (esL.g.epoch P == mo.tStar) = false :=
-        beq_eq_false_iff_ne.mpr (fun hep => hnot_ep_sJ hep hsJ)
-      rw [hne_ep]
-      dsimp only [Bool.false_eq_true, ↓reduceIte]
-      exact hs.hsenderJ_trans hsJ
-    hcorr_sync := fun corrAt hcorr => by
+  have hnot_ep_sJ : esL.g.epoch P = mo.tStar → ¬ SenderIsJ mo j esL := fun hep =>
+    hnot_sJ (by rw [← hep, hsender_ep]) (by rw [hs.htcur_epoch P, hep])
+  dsimp only; rw [ho]
+  exact syncLFS_record_vS fs Δcka qep mo j k_fs P m o.2 (o.1, idx?) (some o.1)
+    (hF' := esF.h) (st' := st) hs hsends
+    hs.hwinFS hs.hendedFS hs.hchallFS hs.hextF hs.hbs hs.hfsCount hs.hfsTrans hs.hfsSCorr
+    (Or.inl ⟨o.1, idx?, rfl, rfl, hne_j, hnot_sJ⟩)
+    (fun _ _ _ _ => trivial)
+    (fun Q hQ => hs.hvS Q)
+    rfl (fun hep hsJ' => False.elim (hnot_ep_sJ hep hsJ'))
+    (fun r hr he hsJ' => (hs.htrans_wf r hr).2.2.2.2 he hsJ')
+    hs.hnot_senderJ
+    (fun hsJ => by
+      dsimp only [List.filter]; rw [beq_eq_false_iff_ne.mpr (fun hep => hnot_ep_sJ hep hsJ)]
+      exact hs.hsenderJ_trans hsJ)
+    (fun corrAt hcorr => by
       obtain ⟨hsJ, hqep, hheal, hcomp_mem⟩ := hs.hcorr_sync corrAt hcorr
-      refine ⟨hsJ, hqep, hheal, ?_⟩
-      intro r hr hepoch_r hlt_r
+      refine ⟨hsJ, hqep, hheal, fun r hr hepoch_r hlt_r => ?_⟩
       dsimp only [GameState.record] at hr ⊢
       rcases List.mem_cons.mp hr with rfl | hr'
       · exact False.elim (hnot_ep_sJ hepoch_r hsJ)
       · have hmem := hcomp_mem r hr' hepoch_r hlt_r
-        by_cases hsafe : esL.g.safeCh (2 + Δcka) P = true
-        · rw [hsafe]; exact hmem
-        · rw [Bool.not_eq_true] at hsafe
-          rw [hsafe]; exact List.mem_cons_of_mem _ hmem }
+        cases hsafe : esL.g.safeCh (2 + Δcka) P <;> [exact List.mem_cons_of_mem _ hmem; exact hmem])
 
 theorem leComp_transmitTail (j : ℕ) (k_fs : K) (P : Party) (m : M)
     (gL : Ctx Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E)
@@ -4030,94 +3634,59 @@ theorem syncLFS_after_startSend (j : ℕ) (k_fs : K) (P : Party)
       st := by
   intro c t vp₁L vp₁F
   have hsender_t : Party.senderOf t = P := senderOf_eq_of_sendsIn hsends_next
-  have ht_pos : 0 < t := Nat.succ_pos _
   have hsJ_iff_of_ne : ∀ (g' : Ctx Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E),
       t ≠ mo.tStar →
-      (SenderIsJ mo j { esL with g := g', h := hL' } ↔ SenderIsJ mo j esL) := by
-    intro g' ht_ne
+      (SenderIsJ mo j { esL with g := g', h := hL' } ↔ SenderIsJ mo j esL) := fun _ ht_ne => by
     have hne' : mo.tStar ≠ (esL.g.st P).tcur + 1 := Ne.symm ht_ne
     simp only [SenderIsJ, hr_cL, Function.update_of_ne hne']
+  have hlt_of_eq : t = mo.tStar → (esL.g.st (Party.senderOf mo.tStar)).tcur < mo.tStar := fun heq => by
+    have hPS : Party.senderOf mo.tStar = P := by rw [← heq, hsender_t]
+    rw [hPS]; dsimp only [t] at heq; omega
+  have ht_ne_of_sJ : SenderIsJ mo j esL → t ≠ mo.tStar := fun hsJ_b heq =>
+    not_senderIsJ_of_lt fs Δcka qep mo j k_fs hs (hlt_of_eq heq) hsJ_b
   refine {
-    habortL := hs.habortL
-    habortF := hs.habortF
+    habortL := hs.habortL, habortF := hs.habortF
     hwinL := by dsimp only; rw [hs₁_restL.2.2.2.2.2.1, hs.hwinL]
     hwinF := by dsimp only; rw [hs₁_restF.2.2.2.2.2.1, hs.hwinF]
-    hwinFS := hs.hwinFS
-    hendedFS := hs.hendedFS
-    hchallFS := hs.hchallFS
+    hwinFS := hs.hwinFS, hendedFS := hs.hendedFS, hchallFS := hs.hchallFS
     hextF := by dsimp only; rw [hr_ex, hs.hextF]
     hepoch := by dsimp only; rw [hs₁_epL, hs₁_epF, hs.hepoch]
     hidx := by dsimp only; rw [hs₁_idxL, hs₁_idxF, hs.hidx]
-    htL := hs₁_tL
-    htrans := by dsimp only; rw [hs₁_restL.1, hs₁_restF.1, hs.htrans]
+    htL := hs₁_tL, htrans := by dsimp only; rw [hs₁_restL.1, hs₁_restF.1, hs.htrans]
     hchall := by dsimp only; rw [hs₁_restL.2.1, hs.hchall]
     hchallF := by dsimp only; rw [hs₁_restF.2.1, hs.hchallF]
     hcomp := by dsimp only; rw [hs₁_restL.2.2.1, hs₁_restF.2.2.1, hs.hcomp]
-    hcomp_inv := fun pos hpos => by
-      dsimp only at hpos ⊢
-      rw [hs₁_restL.2.2.1] at hpos
-      exact hs₁_heal pos.epoch (hs.hcomp_inv pos hpos)
+    hcomp_inv := fun pos hpos => hs₁_heal pos.epoch (hs.hcomp_inv pos (hs₁_restL.2.2.1 ▸ hpos))
     hmaxAcc := by dsimp only; rw [hs₁_restL.2.2.2.1, hs₁_restF.2.2.2.1, hs.hmaxAcc]
     hb := by dsimp only; rw [hs₁_restL.2.2.2.2.1, hs₁_restF.2.2.2.2.1, hs.hb]
     hleaks := hs₁_leaks
     hcorrs := by dsimp only; rw [hs₁_restL.2.2.2.2.2.2, hs₁_restF.2.2.2.2.2.2, hs.hcorrs]
     hbs := hr_bs
-    hcache_zero := by
-      dsimp only
-      rw [hr_cL, Function.update_of_ne (by omega : 0 ≠ (esL.g.st P).tcur + 1)]
-      exact hs.hcache_zero
+    hcache_zero := by dsimp only; rw [hr_cL, Function.update_of_ne (by omega)]; exact hs.hcache_zero
     hcache_gt := fun t' ht' => by
-      dsimp only at ht' ⊢
-      rw [hs₁_stL] at ht'
+      dsimp only at ht' ⊢; rw [hs₁_stL] at ht'
       by_cases heq : t' = (esL.g.st P).tcur + 1
-      · subst heq
-        rw [hsender_t, Function.update_self] at ht'
-        dsimp only [vp₁L] at ht'
-        omega
-      · rw [hr_cL, Function.update_of_ne heq]
-        apply hs.hcache_gt t'
+      · subst heq; rw [hsender_t, Function.update_self] at ht'; dsimp only [vp₁L] at ht'; omega
+      · rw [hr_cL, Function.update_of_ne heq]; apply hs.hcache_gt t'
         by_cases hQ : Party.senderOf t' = P
-        · rw [hQ, Function.update_self] at ht'
-          dsimp only [vp₁L, t] at ht'
-          rw [hQ]; omega
+        · rw [hQ, Function.update_self] at ht'; dsimp only [vp₁L, t] at ht'; rw [hQ]; omega
         · rwa [Function.update_of_ne hQ] at ht'
     hsess_before := fun hlt hsome hstar => by
-      dsimp only at hlt ⊢
-      rw [hs₁_stL] at hlt
-      have ht_ne : t ≠ mo.tStar := by
-        intro heq
-        have hP_s : Party.senderOf mo.tStar = P := by rw [← heq, hsender_t]
-        rw [hP_s, Function.update_self] at hlt
-        dsimp only [vp₁L] at hlt
-        omega
-      rw [(hr_ne ht_ne).2.2.2]
-      apply hs.hsess_before _ hsome hstar
+      dsimp only at hlt ⊢; rw [hs₁_stL] at hlt
+      have ht_ne : t ≠ mo.tStar := fun heq => by
+        rw [show Party.senderOf mo.tStar = P by rw [← heq, hsender_t], Function.update_self] at hlt
+        dsimp only [vp₁L] at hlt; omega
+      rw [(hr_ne ht_ne).2.2.2]; apply hs.hsess_before _ hsome hstar
       by_cases hQ : Party.senderOf mo.tStar = P
-      · rw [hQ, Function.update_self] at hlt
-        dsimp only [vp₁L, t] at hlt
-        rw [hQ]; omega
+      · rw [hQ, Function.update_self] at hlt; dsimp only [vp₁L, t] at hlt; rw [hQ]; omega
       · rwa [Function.update_of_ne hQ] at hlt
-    hidL := fun Q => by
-      dsimp only; rw [hs₁_stL]
-      by_cases hQ : Q = P <;> simp [hQ, vp₁L, hs.hidL]
-    hidF := fun Q => by
-      dsimp only; rw [hs₁_stF]
-      by_cases hQ : Q = P <;> simp [hQ, vp₁F, hs.hidF]
-    hroot := fun Q => by
-      dsimp only; rw [hs₁_stL, hs₁_stF]
-      by_cases hQ : Q = P <;> simp [hQ, vp₁L, vp₁F, hs.hroot]
-    hγ := fun Q => by
-      dsimp only; rw [hs₁_stL, hs₁_stF]
-      by_cases hQ : Q = P <;> simp [hQ, vp₁L, vp₁F, hs.hγ]
-    hTcur := fun Q => by
-      dsimp only; rw [hs₁_stL, hs₁_stF]
-      by_cases hQ : Q = P <;> simp [hQ, vp₁L, vp₁F, hs.hTcur]
-    htcur := fun Q => by
-      dsimp only; rw [hs₁_stL, hs₁_stF]
-      by_cases hQ : Q = P <;> simp [hQ, vp₁L, vp₁F, t, hs.htcur]
-    htcur_epoch := fun Q => by
-      dsimp only; rw [hs₁_stL, hs₁_epL]
-      by_cases hQ : Q = P <;> simp [hQ, vp₁L, t, hs.htcur_epoch]
+    hidL := fun Q => by dsimp only; rw [hs₁_stL]; by_cases hQ : Q = P <;> simp [hQ, vp₁L, hs.hidL]
+    hidF := fun Q => by dsimp only; rw [hs₁_stF]; by_cases hQ : Q = P <;> simp [hQ, vp₁F, hs.hidF]
+    hroot := fun Q => by dsimp only; rw [hs₁_stL, hs₁_stF]; by_cases hQ : Q = P <;> simp [hQ, vp₁L, vp₁F, hs.hroot]
+    hγ := fun Q => by dsimp only; rw [hs₁_stL, hs₁_stF]; by_cases hQ : Q = P <;> simp [hQ, vp₁L, vp₁F, hs.hγ]
+    hTcur := fun Q => by dsimp only; rw [hs₁_stL, hs₁_stF]; by_cases hQ : Q = P <;> simp [hQ, vp₁L, vp₁F, hs.hTcur]
+    htcur := fun Q => by dsimp only; rw [hs₁_stL, hs₁_stF]; by_cases hQ : Q = P <;> simp [hQ, vp₁L, vp₁F, t, hs.htcur]
+    htcur_epoch := fun Q => by dsimp only; rw [hs₁_stL, hs₁_epL]; by_cases hQ : Q = P <;> simp [hQ, vp₁L, t, hs.htcur_epoch]
     htcur_le_qep := fun Q hQ_s => by
       dsimp only at hQ_s ⊢; rw [hs₁_stL] at hQ_s ⊢
       by_cases hQ : Q = P
@@ -4126,17 +3695,12 @@ theorem syncLFS_after_startSend (j : ℕ) (k_fs : K) (P : Party)
     hTcur_sender := fun Q hQ_s hpos => by
       dsimp only at hQ_s hpos ⊢; rw [hs₁_stL] at hQ_s hpos ⊢
       by_cases hQ : Q = P
-      · subst hQ
-        simp only [Function.update_self, vp₁L]
+      · subst hQ; simp only [Function.update_self, vp₁L]
         exact ⟨c.2.1, σ', kL, idx?, by rw [hr_cL, Function.update_self], rfl⟩
       · simp only [Function.update_of_ne hQ] at hQ_s hpos ⊢
-        have hne_t : (esL.g.st Q).tcur ≠ (esL.g.st P).tcur + 1 := by
-          intro heq
-          have hsender_Q := senderOf_eq_of_sendsIn hQ_s
-          rw [heq, hsender_t] at hsender_Q
-          exact hQ hsender_Q.symm
-        rw [hr_cL, Function.update_of_ne hne_t]
-        exact hs.hTcur_sender Q hQ_s hpos
+        have hne_t : (esL.g.st Q).tcur ≠ (esL.g.st P).tcur + 1 := fun heq =>
+          hQ (by have := senderOf_eq_of_sendsIn hQ_s; rw [heq, hsender_t] at this; exact this.symm)
+        rw [hr_cL, Function.update_of_ne hne_t]; exact hs.hTcur_sender Q hQ_s hpos
     hvS_some := fun Q hQ_s => by
       dsimp only at hQ_s ⊢; rw [hs₁_stL] at hQ_s ⊢
       by_cases hQ : Q = P
@@ -4145,65 +3709,39 @@ theorem syncLFS_after_startSend (j : ℕ) (k_fs : K) (P : Party)
     hvS := fun Q => by
       dsimp only; rw [hs₁_stL, hs₁_stF, hs₁_idxL]
       by_cases hQ : Q = P
-      · subst hQ
-        simp only [Function.update_self]
+      · subst hQ; simp only [Function.update_self]
         by_cases ht_star : t = mo.tStar
         · obtain ⟨idx, hidx?, hext, h_eq_j, h_ne_j, _⟩ := hr_tstar ht_star
           have hP_s : Q = Party.senderOf mo.tStar := by rw [← ht_star, hsender_t]
-          have hlt_before : (esL.g.st (Party.senderOf mo.tStar)).tcur < mo.tStar := by
-            rw [← hP_s]; dsimp only [t] at ht_star; omega
-          have hnot_before : ¬ SenderIsJ mo j esL := not_senderIsJ_of_lt fs Δcka qep mo j k_fs hs hlt_before
+          have hnot_before := not_senderIsJ_of_lt fs Δcka qep mo j k_fs hs (hlt_of_eq ht_star)
           by_cases hidx_j : idx = j
           · subst hidx_j
-            have hkL_eq : kL = k_fs := h_eq_j rfl
-            have hext_true : ext = true := by simp [hext]
             obtain ⟨hst_ss, hst_last, _, _⟩ := hs.hnot_senderJ hnot_before
-            have hqep_s : mo.tStar ≤ qep := by rw [← ht_star]; exact hqep_next
-            refine Or.inr (Or.inr ⟨hP_s, by simp [vp₁L, ht_star], hqep_s,
-              fun _ => ⟨ht_star, hst_last⟩, ?_, ?_, ?_⟩)
-            · refine Or.inr ⟨c.2.1, σ', kL, ?_⟩
-              dsimp only
-              have ht_star' : (esL.g.st Q).tcur + 1 = mo.tStar := ht_star
-              rw [hr_cL, ← ht_star', Function.update_self, hidx?]
-            · simp [vp₁L, hidx?, hkL_eq, hst_ss]
-            · simp [vp₁F, hext_true]
-          · have hkL_eq : kL = kF := h_ne_j hidx_j
-            have hext_false : ext = false := by simp [hext, hidx_j]
-            have hne_some : idx? ≠ some j := by rw [hidx?]; simpa using hidx_j
-            refine Or.inr (Or.inl ⟨fs.initSender kL, idx?, rfl, by simp [vp₁F, hext_false, hkL_eq],
-              hne_some, ?_⟩)
-            intro _ _
-            rintro (⟨h0, _⟩ | ⟨Tc, σc, k, hc⟩)
+            refine Or.inr (Or.inr ⟨hP_s, by simp [vp₁L, ht_star], ht_star ▸ hqep_next,
+              fun _ => ⟨ht_star, hst_last⟩, Or.inr ⟨c.2.1, σ', kL, ?_⟩,
+              by simp [vp₁L, hidx?, h_eq_j rfl, hst_ss], by simp [vp₁F, hext]⟩)
+            dsimp only; have ht_star' : (esL.g.st Q).tcur + 1 = mo.tStar := ht_star
+            rw [hr_cL, ← ht_star', Function.update_self, hidx?]
+          · have hne_some : idx? ≠ some j := by rw [hidx?]; simpa using hidx_j
+            refine Or.inr (Or.inl ⟨fs.initSender kL, idx?, rfl,
+              by simp [vp₁F, hext, hidx_j, h_ne_j hidx_j], hne_some, fun _ _ h => ?_⟩)
+            rcases h with ⟨h0, _⟩ | ⟨Tc, σc, k, hc⟩
             · omega
-            · dsimp only at hc
-              have ht_star' : (esL.g.st Q).tcur + 1 = mo.tStar := ht_star
+            · dsimp only at hc; have ht_star' : (esL.g.st Q).tcur + 1 = mo.tStar := ht_star
               rw [hr_cL, ← ht_star', Function.update_self] at hc
-              simp only [Option.some.injEq, Prod.mk.injEq] at hc
-              exact hne_some hc.2.2.2
+              simp only [Option.some.injEq, Prod.mk.injEq] at hc; exact hne_some hc.2.2.2
         · obtain ⟨hidx?, hext, hkL_eq, _⟩ := hr_ne ht_star
-          refine Or.inr (Or.inl ⟨fs.initSender kL, idx?, rfl, by simp [vp₁F, hext, hkL_eq],
-            by simp [hidx?], ?_⟩)
-          intro _ htcur_eq
-          dsimp only [vp₁L] at htcur_eq
-          exact False.elim (ht_star htcur_eq)
+          exact Or.inr (Or.inl ⟨fs.initSender kL, idx?, rfl, by simp [vp₁F, hext, hkL_eq],
+            by simp [hidx?], fun _ htcur_eq => False.elim (ht_star htcur_eq)⟩)
       · simp only [Function.update_of_ne hQ]
-        rcases hs.hvS Q with ⟨h1, h2⟩ | ⟨ss', idx'?, h1, h2, h3, h4⟩ |
-          ⟨hQ_s, h1, h2, h3, h4, h5, h6⟩
+        have ht_ne_of_s : Q = Party.senderOf mo.tStar → t ≠ mo.tStar := fun hQ_s heq =>
+          hQ (by rw [hQ_s, ← heq, hsender_t])
+        rcases hs.hvS Q with ⟨h1, h2⟩ | ⟨ss', idx'?, h1, h2, h3, h4⟩ | ⟨hQ_s, h1, h2, h3, h4, h5, h6⟩
         · exact Or.inl ⟨h1, h2⟩
-        · refine Or.inr (Or.inl ⟨ss', idx'?, h1, h2, h3, ?_⟩)
-          intro hQ_s htcur_Q
-          have ht_ne : t ≠ mo.tStar := by
-            intro heq
-            apply hQ
-            rw [hQ_s, ← heq, hsender_t]
-          rw [hsJ_iff_of_ne _ ht_ne]
-          exact h4 hQ_s htcur_Q
-        · refine Or.inr (Or.inr ⟨hQ_s, h1, h2, fun hQ_send => by simp [hQ, h3 hQ_send], ?_, h5, h6⟩)
-          have ht_ne : t ≠ mo.tStar := by
-            intro heq
-            apply hQ
-            rw [hQ_s, ← heq, hsender_t]
-          exact (hsJ_iff_of_ne _ ht_ne).mpr h4
+        · exact Or.inr (Or.inl ⟨ss', idx'?, h1, h2, h3, fun hQ_s htcur_Q => by
+            rw [hsJ_iff_of_ne _ (ht_ne_of_s hQ_s)]; exact h4 hQ_s htcur_Q⟩)
+        · exact Or.inr (Or.inr ⟨hQ_s, h1, h2, fun hQ_send => by simp [hQ, h3 hQ_send],
+            (hsJ_iff_of_ne _ (ht_ne_of_s hQ_s)).mpr h4, h5, h6⟩)
     hvR_other := fun Q t' hne => by
       dsimp only; rw [hs₁_stL, hs₁_stF]
       by_cases hQ : Q = P
@@ -4212,38 +3750,23 @@ theorem syncLFS_after_startSend (j : ℕ) (k_fs : K) (P : Party)
     hvR_target_lt := fun hlt => by
       dsimp only at hlt ⊢; rw [hs₁_stL] at hlt ⊢; rw [hs₁_stF]
       by_cases hQ : Party.receiverOf mo.tStar = P
-      · rw [hQ, Function.update_self] at hlt ⊢
-        rw [Function.update_self]
+      · rw [hQ, Function.update_self] at hlt ⊢; rw [Function.update_self]
         dsimp only [vp₁L, vp₁F, t] at hlt ⊢
-        have hlt' : (esL.g.st (Party.receiverOf mo.tStar)).tcur < mo.tStar := by rw [hQ]; omega
-        simpa only [hQ] using hs.hvR_target_lt hlt'
-      · rw [Function.update_of_ne hQ] at hlt ⊢
-        rw [Function.update_of_ne hQ]
-        exact hs.hvR_target_lt hlt
+        simpa only [hQ] using hs.hvR_target_lt (by rw [hQ]; omega)
+      · rw [Function.update_of_ne hQ] at hlt ⊢; rw [Function.update_of_ne hQ]; exact hs.hvR_target_lt hlt
     hvR_target_ge := fun hge => by
       dsimp only at hge ⊢; rw [hs₁_stL] at hge ⊢; rw [hs₁_stF]
-      have ht_ne_if_PR : Party.receiverOf mo.tStar = P → t ≠ mo.tStar := by
-        intro hPR heq
-        have hPS : Party.senderOf mo.tStar = P := by rw [← heq, hsender_t]
-        have hne : Party.receiverOf mo.tStar ≠ Party.senderOf mo.tStar := by
-          dsimp only [Party.receiverOf]
-          cases Party.senderOf mo.tStar <;> decide
-        exact hne (hPR.trans hPS.symm)
       have hge' : mo.tStar ≤ (esL.g.st (Party.receiverOf mo.tStar)).tcur := by
         by_cases hQ : Party.receiverOf mo.tStar = P
-        · have ht_ne := ht_ne_if_PR hQ
-          rw [hQ, Function.update_self] at hge
-          dsimp only [vp₁L, t] at hge
-          rw [hQ]; omega
+        · have ht_ne : t ≠ mo.tStar := fun heq => by
+            have hPS : Party.senderOf mo.tStar = P := by rw [← heq, hsender_t]
+            have hne : Party.receiverOf mo.tStar ≠ Party.senderOf mo.tStar := by
+              dsimp only [Party.receiverOf]; cases Party.senderOf mo.tStar <;> decide
+            exact hne (hQ.trans hPS.symm)
+          rw [hQ, Function.update_self] at hge; dsimp only [vp₁L, t] at hge; rw [hQ]; omega
         · rwa [Function.update_of_ne hQ] at hge
       obtain ⟨hsJ_before, hvRL, hvRF⟩ := hs.hvR_target_ge hge'
-      have ht_ne : t ≠ mo.tStar := by
-        intro heq
-        have hlt_s : (esL.g.st (Party.senderOf mo.tStar)).tcur < mo.tStar := by
-          have hPS : Party.senderOf mo.tStar = P := by rw [← heq, hsender_t]
-          rw [hPS]; dsimp only [t] at heq; omega
-        exact not_senderIsJ_of_lt fs Δcka qep mo j k_fs hs hlt_s hsJ_before
-      refine ⟨(hsJ_iff_of_ne _ ht_ne).mpr hsJ_before, ?_, ?_⟩
+      refine ⟨(hsJ_iff_of_ne _ (ht_ne_of_sJ hsJ_before)).mpr hsJ_before, ?_, ?_⟩
       · by_cases hQ : Party.receiverOf mo.tStar = P
         · rw [hQ, Function.update_self]; dsimp only [vp₁L]; rwa [← hQ]
         · rw [Function.update_of_ne hQ]; exact hvRL
@@ -4254,71 +3777,34 @@ theorem syncLFS_after_startSend (j : ℕ) (k_fs : K) (P : Party)
     hfsTrans := by dsimp only; rw [hr_tr, hs.hfsTrans]
     hfsSCorr := by dsimp only; rw [hr_sc, hs.hfsSCorr]
     htrans_wf := fun r hr => by
-      dsimp only at hr ⊢
-      rw [hs₁_restL.1] at hr
-      rw [hs₁_stL]
+      dsimp only at hr ⊢; rw [hs₁_restL.1] at hr; rw [hs₁_stL]
       obtain ⟨h1, h2, h3, h4, h5⟩ := hs.htrans_wf r hr
-      have hr_ne_t : r.pos.epoch ≠ (esL.g.st P).tcur + 1 := by
-        intro heq
+      have hr_ne_t : r.pos.epoch ≠ (esL.g.st P).tcur + 1 := fun heq => by
         have hsender_r : r.pos.sender = P := by rw [h2, heq, hsender_t]
-        rw [hsender_r] at h3
-        omega
-      refine ⟨h1, h2, ?_, ?_, ?_⟩
-      · by_cases hQ : r.pos.sender = P
-        · rw [hQ, Function.update_self]; dsimp only [vp₁L, t]; rw [hQ] at h3; omega
-        · rw [Function.update_of_ne hQ]; exact h3
-      · intro hpos
-        rw [hr_cL, Function.update_of_ne hr_ne_t]
-        exact h4 hpos
-      · intro he hsJ'
-        have ht_ne : t ≠ mo.tStar := he ▸ hr_ne_t.symm
-        exact h5 he ((hsJ_iff_of_ne _ ht_ne).mp hsJ')
-    hnot_senderJ := fun hnot => by
-      apply hs.hnot_senderJ
-      intro hsJ_before
-      apply hnot
-      have ht_ne : t ≠ mo.tStar := by
-        intro heq
-        have hlt_s : (esL.g.st (Party.senderOf mo.tStar)).tcur < mo.tStar := by
-          have hPS : Party.senderOf mo.tStar = P := by rw [← heq, hsender_t]
-          rw [hPS]; dsimp only [t] at heq; omega
-        exact not_senderIsJ_of_lt fs Δcka qep mo j k_fs hs hlt_s hsJ_before
-      exact (hsJ_iff_of_ne _ ht_ne).mpr hsJ_before
+        rw [hsender_r] at h3; omega
+      refine ⟨h1, h2, ?_, fun hpos => by rw [hr_cL, Function.update_of_ne hr_ne_t]; exact h4 hpos,
+        fun he hsJ' => h5 he ((hsJ_iff_of_ne _ (he ▸ hr_ne_t.symm)).mp hsJ')⟩
+      by_cases hQ : r.pos.sender = P
+      · rw [hQ, Function.update_self]; dsimp only [vp₁L, t]; rw [hQ] at h3; omega
+      · rw [Function.update_of_ne hQ]; exact h3
+    hnot_senderJ := fun hnot => hs.hnot_senderJ fun hsJ_before =>
+      hnot ((hsJ_iff_of_ne _ (ht_ne_of_sJ hsJ_before)).mpr hsJ_before)
     hsenderJ_trans := fun hsJ_after => by
-      dsimp only
-      rw [hs₁_restL.1]
+      dsimp only; rw [hs₁_restL.1]
       by_cases ht_star : t = mo.tStar
-      · have hlt_s : (esL.g.st (Party.senderOf mo.tStar)).tcur < mo.tStar := by
-          have hPS : Party.senderOf mo.tStar = P := by rw [← ht_star, hsender_t]
-          rw [hPS]; dsimp only [t] at ht_star; omega
-        have hnot_before := not_senderIsJ_of_lt fs Δcka qep mo j k_fs hs hlt_s
-        obtain ⟨_, _, _, hinT⟩ := hs.hnot_senderJ hnot_before
-        rw [hinT]
+      · have hlt_s := hlt_of_eq ht_star
+        rw [(hs.hnot_senderJ (not_senderIsJ_of_lt fs Δcka qep mo j k_fs hs hlt_s)).2.2.2]
         have hfilter : esL.g.trans.filter (fun r => r.pos.epoch == mo.tStar) = [] := by
-          rw [List.filter_eq_nil_iff]
-          intro r hr
+          rw [List.filter_eq_nil_iff]; intro r hr
           obtain ⟨_, h2, h3, _, _⟩ := hs.htrans_wf r hr
-          simp only [beq_iff_eq]
-          intro heq
-          rw [heq] at h2 h3
-          rw [h2] at h3
-          omega
+          simp only [beq_iff_eq]; intro heq; rw [heq] at h2 h3; rw [h2] at h3; omega
         rw [hfilter, List.map_nil]
       · exact hs.hsenderJ_trans ((hsJ_iff_of_ne _ ht_star).mp hsJ_after)
     hcorr_sync := fun corrAt hcorr => by
       obtain ⟨hsJ_before, hqep_s, hheal_s, hcomp_mem⟩ := hs.hcorr_sync corrAt hcorr
-      have ht_ne : t ≠ mo.tStar := by
-        intro heq
-        have hlt_s : (esL.g.st (Party.senderOf mo.tStar)).tcur < mo.tStar := by
-          have hPS : Party.senderOf mo.tStar = P := by rw [← heq, hsender_t]
-          rw [hPS]; dsimp only [t] at heq; omega
-        exact not_senderIsJ_of_lt fs Δcka qep mo j k_fs hs hlt_s hsJ_before
-      refine ⟨(hsJ_iff_of_ne _ ht_ne).mpr hsJ_before, hqep_s, hs₁_heal mo.tStar hheal_s, ?_⟩
-      intro r hr hepoch_r hlt_r
-      dsimp only at hr ⊢
-      rw [hs₁_restL.1] at hr
-      rw [hs₁_restL.2.2.1]
-      exact hcomp_mem r hr hepoch_r hlt_r }
+      refine ⟨(hsJ_iff_of_ne _ (ht_ne_of_sJ hsJ_before)).mpr hsJ_before, hqep_s, hs₁_heal mo.tStar hheal_s,
+        fun r hr hepoch_r hlt_r => by
+          dsimp only at hr ⊢; rw [hs₁_restL.1] at hr; rw [hs₁_restL.2.2.1]; exact hcomp_mem r hr hepoch_r hlt_r⟩ }
 
 theorem vSend_eq_vSendTail_of_false {tspec : OracleSpec.{0, 0} ι} {Γv Sv SSv RSv HS : Type}
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
@@ -4690,6 +4176,132 @@ theorem find?_map_filter (xs : List (Record M (Header T × E))) (S : Party) (t :
         rw [decide_eq_false hne_ct, Bool.and_false]
       rw [List.find?_cons, hpred_false, ih']
 
+private theorem syncLFS_accept_base (j : ℕ) (k_fs : K) (P : Party) (t drop : ℕ)
+    (lastIdx' : Option ℕ) (fsTrans' : List (ℕ × Header T × E))
+    {esL : EStateL Γ T Sig SS RS M E K I}
+    {esF : EStateF Γ T Sig SS RS M E K I}
+    {st st' : FSGameState SS RS T M E}
+    (hs : SyncLFS fs Δcka qep mo j k_fs esL esF st)
+    (hsends_false : P.sendsIn t = false)
+    (vpL' : PartyState Γ T Sig (SS × Option ℕ) (RS × Option ℕ))
+    (vpF' : VP Γ T Sig (Option SS) (Option RS))
+    (hidL' : vpL'.id = P) (hidF' : vpF'.id = P)
+    (hγ' : vpL'.γ = vpF'.γ) (hroot' : vpL'.root = vpF'.root)
+    (hTcurL' : vpL'.curCkaMsg = (esL.g.st P).curCkaMsg) (hTcurF' : vpF'.curCkaMsg = (esF.g.st P).curCkaMsg)
+    (htcurL' : vpL'.tcur = max (esL.g.st P).tcur t)
+    (htcurF' : vpF'.tcur = max (esF.g.st P).tcur t)
+    (hvSL' : vpL'.vS = (esL.g.st P).vS) (hvSF' : vpF'.vS = (esF.g.st P).vS)
+    (hwinFS' : st'.win = false) (hendedFS' : st'.ended = false) (hchallFS' : st'.challengesInTransit = [])
+    (hss_eq : st'.senderState = st.senderState) (hlast_eq : st'.lastSentIdx = st.lastSentIdx)
+    (hcorr_eq : st'.senderCorruptedAt = st.senderCorruptedAt)
+    (hvS_P :
+      ((esL.g.st P).vS = none ∧ (esF.g.st P).vS = none) ∨
+      (∃ ss idx?, (esL.g.st P).vS = some (ss, idx?) ∧ (esF.g.st P).vS = some (some ss) ∧
+        idx? ≠ some j ∧ (P = Party.senderOf mo.tStar → max (esL.g.st P).tcur t = mo.tStar → ¬ SenderIsJ mo j esL)) ∨
+      (P = Party.senderOf mo.tStar ∧ mo.tStar ≤ max (esL.g.st P).tcur t ∧ mo.tStar ≤ qep ∧
+        (P.sendsIn (max (esL.g.st P).tcur t) = true → max (esL.g.st P).tcur t = mo.tStar ∧ st'.lastSentIdx = esL.g.idx P) ∧
+        SenderIsJ mo j esL ∧ (esL.g.st P).vS = some (st'.senderState, some j) ∧ (esF.g.st P).vS = some none))
+    (hvR_other_P : ∀ t', (P, t') ≠ (Party.receiverOf mo.tStar, mo.tStar) →
+      (vpL'.vR t' = none ∧ vpF'.vR t' = none) ∨
+      ∃ rs idx?, vpL'.vR t' = some (rs, idx?) ∧ vpF'.vR t' = some (some rs) ∧ idx? ≠ some j)
+    (hvR_target_lt' :
+      ((esL.g.accept P vpL' ⟨P.other, t, drop⟩).st (Party.receiverOf mo.tStar)).tcur < mo.tStar →
+      ((esL.g.accept P vpL' ⟨P.other, t, drop⟩).st (Party.receiverOf mo.tStar)).vR mo.tStar = none ∧
+      ((esF.g.accept P vpF' ⟨P.other, t, drop⟩).st (Party.receiverOf mo.tStar)).vR mo.tStar = none ∧
+      st'.receiverState = fs.initReceiver k_fs)
+    (hvR_target_ge' :
+      mo.tStar ≤ ((esL.g.accept P vpL' ⟨P.other, t, drop⟩).st (Party.receiverOf mo.tStar)).tcur →
+      SenderIsJ mo j esL ∧
+      ((esL.g.accept P vpL' ⟨P.other, t, drop⟩).st (Party.receiverOf mo.tStar)).vR mo.tStar = some (st'.receiverState, some j) ∧
+      ((esF.g.accept P vpF' ⟨P.other, t, drop⟩).st (Party.receiverOf mo.tStar)).vR mo.tStar = some none)
+    (hfsTrans' : fsTrans' = st'.inTransit.map (fun r => (r.idx, r.ad, r.ct)))
+    (hnot_sJ' : ¬ SenderIsJ mo j esL →
+      st'.senderState = fs.initSender k_fs ∧ st'.lastSentIdx = 0 ∧
+      st'.senderCorruptedAt = none ∧ st'.inTransit = [])
+    (hsJ_trans' : SenderIsJ mo j esL →
+      st'.inTransit = ((esL.g.accept P vpL' ⟨P.other, t, drop⟩).trans.filter
+        (fun r => r.pos.epoch == mo.tStar)).map (fun r => ⟨r.pos.idx, r.ct.1, r.msg, r.ct.2⟩)) :
+    SyncLFS fs Δcka qep mo j k_fs
+      { esL with g := esL.g.accept P vpL' ⟨P.other, t, drop⟩, h := { esL.h with lastIdx := lastIdx' } }
+      { esF with g := esF.g.accept P vpF' ⟨P.other, t, drop⟩, h := { esF.h with fsTrans := fsTrans' } }
+      st' := by
+  have hmax_choice : max (esL.g.st P).tcur t = (esL.g.st P).tcur ∨ max (esL.g.st P).tcur t = t := by omega
+  have hle_tcur : ∀ Q, (esL.g.st Q).tcur ≤ ((esL.g.accept P vpL' ⟨P.other, t, drop⟩).st Q).tcur := fun Q => by
+    simp only [GameState.accept, GameState.delete]
+    by_cases hQ : Q = P
+    · subst Q; rw [Function.update_self, htcurL']; exact Nat.le_max_left _ _
+    · rw [Function.update_of_ne hQ]
+  exact {
+    habortL := hs.habortL, habortF := hs.habortF, hwinL := hs.hwinL, hwinF := hs.hwinF
+    hwinFS := hwinFS', hendedFS := hendedFS', hchallFS := hchallFS', hextF := hs.hextF
+    hepoch := by simp only [GameState.accept, GameState.delete, hs.hepoch]
+    hidx := hs.hidx, htL := hs.htL
+    htrans := by simp only [GameState.accept, GameState.delete, hs.htrans]
+    hchall := by simp only [GameState.accept, GameState.delete, hs.hchall, List.filter_nil]
+    hchallF := by simp only [GameState.accept, GameState.delete, hs.hchallF, List.filter_nil]
+    hcomp := by simp only [GameState.accept, GameState.delete, hs.hcomp]
+    hcomp_inv := comp_inv_accept esL.g (2 + Δcka) P vpL' ⟨P.other, t, drop⟩ hs.hcomp_inv
+    hmaxAcc := by simp only [GameState.accept, GameState.delete, hs.hmaxAcc]
+    hb := hs.hb, hleaks := hs.hleaks, hcorrs := hs.hcorrs, hbs := hs.hbs
+    hcache_zero := hs.hcache_zero
+    hcache_gt := fun t' ht' => hs.hcache_gt t' (lt_of_le_of_lt (hle_tcur _) ht')
+    hsess_before := fun ht' h1 h2 => hs.hsess_before (lt_of_le_of_lt (hle_tcur _) ht') h1 h2
+    hidL := fun Q => by simp only [GameState.accept, GameState.delete]; by_cases hQ : Q = P <;> simp [hQ, hidL', hs.hidL]
+    hidF := fun Q => by simp only [GameState.accept, GameState.delete]; by_cases hQ : Q = P <;> simp [hQ, hidF', hs.hidF]
+    hroot := fun Q => by simp only [GameState.accept, GameState.delete]; by_cases hQ : Q = P <;> simp [hQ, hroot', hs.hroot]
+    hγ := fun Q => by simp only [GameState.accept, GameState.delete]; by_cases hQ : Q = P <;> simp [hQ, hγ', hs.hγ]
+    hTcur := fun Q => by simp only [GameState.accept, GameState.delete]; by_cases hQ : Q = P <;> simp [hQ, hTcurL', hTcurF', hs.hTcur]
+    htcur := fun Q => by simp only [GameState.accept, GameState.delete]; by_cases hQ : Q = P <;> simp [hQ, htcurL', htcurF', hs.htcur]
+    htcur_epoch := fun Q => by simp only [GameState.accept, GameState.delete]; by_cases hQ : Q = P <;> simp [hQ, htcurL', hs.htcur_epoch]
+    htcur_le_qep := fun Q hQs => by
+      simp only [GameState.accept, GameState.delete] at hQs ⊢
+      by_cases hQ : Q = P
+      · subst Q; rw [Function.update_self, htcurL'] at hQs ⊢
+        rcases hmax_choice with hmax | hmax
+        · rw [hmax] at hQs ⊢; exact hs.htcur_le_qep P hQs
+        · rw [hmax, hsends_false] at hQs; cases hQs
+      · rw [Function.update_of_ne hQ] at hQs ⊢; exact hs.htcur_le_qep Q hQs
+    hTcur_sender := fun Q hQs hpos => by
+      simp only [GameState.accept, GameState.delete] at hQs hpos ⊢
+      by_cases hQ : Q = P
+      · subst Q; rw [Function.update_self, htcurL'] at hQs hpos ⊢; rw [hTcurL']
+        rcases hmax_choice with hmax | hmax
+        · rw [hmax] at hQs hpos ⊢; exact hs.hTcur_sender P hQs hpos
+        · rw [hmax, hsends_false] at hQs; cases hQs
+      · rw [Function.update_of_ne hQ] at hQs hpos ⊢; exact hs.hTcur_sender Q hQs hpos
+    hvS_some := fun Q hQs => by
+      simp only [GameState.accept, GameState.delete] at hQs ⊢
+      by_cases hQ : Q = P
+      · subst Q; rw [Function.update_self] at hQs ⊢; rw [htcurL'] at hQs; rw [hvSL']
+        rcases hmax_choice with hmax | hmax
+        · rw [hmax] at hQs; exact hs.hvS_some P hQs
+        · rw [hmax, hsends_false] at hQs; cases hQs
+      · rw [Function.update_of_ne hQ] at hQs ⊢; exact hs.hvS_some Q hQs
+    hvS := fun Q => by
+      simp only [GameState.accept, GameState.delete]
+      by_cases hQ : Q = P
+      · subst Q; simpa only [Function.update_self, hvSL', hvSF', htcurL', SenderIsJ] using hvS_P
+      · simp only [Function.update_of_ne hQ, hss_eq, hlast_eq, SenderIsJ]; exact hs.hvS Q
+    hvR_other := fun Q t' hne => by
+      simp only [GameState.accept, GameState.delete]
+      by_cases hQ : Q = P
+      · subst Q; simp only [Function.update_self]; exact hvR_other_P t' hne
+      · simp only [Function.update_of_ne hQ]; exact hs.hvR_other Q t' hne
+    hvR_target_lt := hvR_target_lt', hvR_target_ge := hvR_target_ge'
+    hfsCount := by dsimp only; rw [hlast_eq, hs.hfsCount]
+    hfsTrans := hfsTrans'
+    hfsSCorr := by dsimp only; rw [hcorr_eq, hs.hfsSCorr]
+    htrans_wf := fun r hr => by
+      simp only [GameState.accept, GameState.delete, List.mem_filter] at hr
+      obtain ⟨h1, h2, h3, h4, h5⟩ := hs.htrans_wf r hr.1
+      exact ⟨h1, h2, le_trans h3 (hle_tcur _), h4, fun he hsJ => hlast_eq.symm ▸ h5 he hsJ⟩
+    hnot_senderJ := hnot_sJ', hsenderJ_trans := hsJ_trans'
+    hcorr_sync := fun corrAt hcorr => by
+      obtain ⟨h1, h2, h3, h4⟩ := hs.hcorr_sync corrAt (hcorr_eq ▸ hcorr)
+      refine ⟨h1, h2, h3, fun r hr he hlt => ?_⟩
+      simp only [GameState.accept, GameState.delete, List.mem_filter] at hr ⊢
+      exact ⟨h4 r hr.1 he hlt, hr.2⟩ }
+
 theorem syncLFS_accept_local (j : ℕ) (k_fs : K) (P : Party) (t i' : ℕ)
     (rs' : RS) (idx? : Option ℕ)
     {esL : EStateL Γ T Sig SS RS M E K I}
@@ -4714,183 +4326,45 @@ theorem syncLFS_accept_local (j : ℕ) (k_fs : K) (P : Party) (t i' : ℕ)
       { esL with g := esL.g.accept P vpL' ⟨P.other, t, i'⟩, h := { esL.h with lastIdx := idx? } }
       { esF with g := esF.g.accept P vpF' ⟨P.other, t, i'⟩, h := esF.h }
       st := by
-  have hmax_choice : max (esL.g.st P).tcur t = (esL.g.st P).tcur ∨ max (esL.g.st P).tcur t = t := by
-    omega
-  have hle_tcur : ∀ Q, (esL.g.st Q).tcur ≤ ((esL.g.accept P vpL' ⟨P.other, t, i'⟩).st Q).tcur := by
-    intro Q
-    simp only [GameState.accept, GameState.delete]
-    by_cases hQ : Q = P
-    · subst Q; rw [Function.update_self, htcurL']; exact Nat.le_max_left _ _
-    · rw [Function.update_of_ne hQ]
-  have hSenderJ_iff :
-      SenderIsJ mo j { esL with g := esL.g.accept P vpL' ⟨P.other, t, i'⟩, h := { esL.h with lastIdx := idx? } } ↔
-        SenderIsJ mo j esL := Iff.rfl
-  refine
-    { habortL := hs.habortL
-      habortF := hs.habortF
-      hwinL := hs.hwinL
-      hwinF := hs.hwinF
-      hwinFS := hs.hwinFS
-      hendedFS := hs.hendedFS
-      hchallFS := hs.hchallFS
-      hextF := hs.hextF
-      hepoch := by simp only [GameState.accept, GameState.delete, hs.hepoch]
-      hidx := hs.hidx
-      htL := hs.htL
-      htrans := by simp only [GameState.accept, GameState.delete, hs.htrans]
-      hchall := by simp only [GameState.accept, GameState.delete, hs.hchall, List.filter_nil]
-      hchallF := by simp only [GameState.accept, GameState.delete, hs.hchallF, List.filter_nil]
-      hcomp := by simp only [GameState.accept, GameState.delete, hs.hcomp]
-      hcomp_inv := comp_inv_accept esL.g (2 + Δcka) P vpL' ⟨P.other, t, i'⟩ hs.hcomp_inv
-      hmaxAcc := by simp only [GameState.accept, GameState.delete, hs.hmaxAcc]
-      hb := hs.hb
-      hleaks := hs.hleaks
-      hcorrs := hs.hcorrs
-      hbs := hs.hbs
-      hcache_zero := hs.hcache_zero
-      hcache_gt := fun t' ht' => hs.hcache_gt t' (lt_of_le_of_lt (hle_tcur _) ht')
-      hsess_before := fun ht' h1 h2 => hs.hsess_before (lt_of_le_of_lt (hle_tcur _) ht') h1 h2
-      hidL := fun Q => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q; rw [Function.update_self]; exact hidL'
-        · rw [Function.update_of_ne hQ]; exact hs.hidL Q
-      hidF := fun Q => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q; rw [Function.update_self]; exact hidF'
-        · rw [Function.update_of_ne hQ]; exact hs.hidF Q
-      hroot := fun Q => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q; simp only [Function.update_self, hroot']
-        · simp only [Function.update_of_ne hQ, hs.hroot Q]
-      hγ := fun Q => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q; simp only [Function.update_self, hγ']
-        · simp only [Function.update_of_ne hQ, hs.hγ Q]
-      hTcur := fun Q => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q; simp only [Function.update_self, hTcurL', hTcurF', hs.hTcur P]
-        · simp only [Function.update_of_ne hQ, hs.hTcur Q]
-      htcur := fun Q => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q; simp only [Function.update_self, htcurL', htcurF', hs.htcur P]
-        · simp only [Function.update_of_ne hQ, hs.htcur Q]
-      htcur_epoch := fun Q => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q; simp only [Function.update_self, htcurL', hs.htcur_epoch P]
-        · simp only [Function.update_of_ne hQ, hs.htcur_epoch Q]
-      htcur_le_qep := fun Q hQs => by
-        simp only [GameState.accept, GameState.delete] at hQs ⊢
-        by_cases hQ : Q = P
-        · subst Q
-          rw [Function.update_self, htcurL'] at hQs ⊢
-          rcases hmax_choice with hmax | hmax
-          · rw [hmax] at hQs ⊢; exact hs.htcur_le_qep P hQs
-          · rw [hmax, hsends_false] at hQs; cases hQs
-        · rw [Function.update_of_ne hQ] at hQs ⊢
-          exact hs.htcur_le_qep Q hQs
-      hTcur_sender := fun Q hQs hpos => by
-        simp only [GameState.accept, GameState.delete] at hQs hpos ⊢
-        by_cases hQ : Q = P
-        · subst Q
-          rw [Function.update_self] at hQs hpos ⊢
-          rw [htcurL'] at hQs hpos ⊢
-          rw [hTcurL']
-          rcases hmax_choice with hmax | hmax
-          · rw [hmax] at hQs hpos ⊢; exact hs.hTcur_sender P hQs hpos
-          · rw [hmax, hsends_false] at hQs; cases hQs
-        · rw [Function.update_of_ne hQ] at hQs hpos ⊢
-          exact hs.hTcur_sender Q hQs hpos
-      hvS_some := fun Q hQs => by
-        simp only [GameState.accept, GameState.delete] at hQs ⊢
-        by_cases hQ : Q = P
-        · subst Q
-          rw [Function.update_self] at hQs ⊢
-          rw [htcurL'] at hQs
-          rw [hvSL']
-          rcases hmax_choice with hmax | hmax
-          · rw [hmax] at hQs; exact hs.hvS_some P hQs
-          · rw [hmax, hsends_false] at hQs; cases hQs
-        · rw [Function.update_of_ne hQ] at hQs ⊢
-          exact hs.hvS_some Q hQs
-      hvS := fun Q => by
-        simp only [GameState.accept, GameState.delete, hSenderJ_iff]
-        by_cases hQ : Q = P
-        · subst Q
-          simp only [Function.update_self, hvSL', hvSF', htcurL']
-          rcases hs.hvS P with ⟨h1, h2⟩ | ⟨ss, idx₀, h1, h2, hne, hnotJ⟩ |
-            ⟨hP, hle, hqep, hsends_imp, hsJ, h1, h2⟩
-          · exact Or.inl ⟨h1, h2⟩
-          · right; left
-            refine ⟨ss, idx₀, h1, h2, hne, fun hPs hmax => hnotJ hPs ?_⟩
-            omega
-          · right; right
-            refine ⟨hP, le_trans hle (Nat.le_max_left _ _), hqep, fun hPs => ?_, hsJ, h1, h2⟩
-            rcases hmax_choice with hm | hm
-            · rw [hm] at hPs ⊢; exact hsends_imp hPs
-            · rw [hm, hsends_false] at hPs; cases hPs
-        · simp only [Function.update_of_ne hQ]
-          exact hs.hvS Q
-      hvR_other := fun Q t' hne => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q
-          simp only [Function.update_self, hvRL', hvRF']
-          by_cases ht' : t' = t
-          · subst t'
-            simp only [Function.update_self]
-            exact Or.inr ⟨rs', idx?, rfl, rfl, hidx_ne⟩
-          · simp only [Function.update_of_ne ht']
-            exact hs.hvR_other P t' hne
-        · simp only [Function.update_of_ne hQ]
-          exact hs.hvR_other Q t' hne
-      hvR_target_lt := fun hlt => by
-        have hlt₀ : (esL.g.st (Party.receiverOf mo.tStar)).tcur < mo.tStar :=
-          lt_of_le_of_lt (hle_tcur _) hlt
-        have ⟨h1, h2, h3⟩ := hs.hvR_target_lt hlt₀
-        simp only [GameState.accept, GameState.delete]
-        by_cases hR : Party.receiverOf mo.tStar = P
-        · rw [hR, Function.update_self, Function.update_self, hvRL', hvRF',
-            Function.update_of_ne (Ne.symm ht_ne), Function.update_of_ne (Ne.symm ht_ne)]
-          exact ⟨hR ▸ h1, hR ▸ h2, h3⟩
-        · rw [Function.update_of_ne hR, Function.update_of_ne hR]
-          exact ⟨h1, h2, h3⟩
-      hvR_target_ge := fun hge => by
-        simp only [GameState.accept, GameState.delete, hSenderJ_iff] at hge ⊢
-        by_cases hR : Party.receiverOf mo.tStar = P
-        · rw [hR, Function.update_self, htcurL'] at hge
-          have hge₀ : mo.tStar ≤ (esL.g.st (Party.receiverOf mo.tStar)).tcur := by
-            rw [hR]; omega
-          have ⟨h1, h2, h3⟩ := hs.hvR_target_ge hge₀
-          rw [hR, Function.update_self, Function.update_self, hvRL', hvRF',
-            Function.update_of_ne (Ne.symm ht_ne), Function.update_of_ne (Ne.symm ht_ne)]
-          exact ⟨h1, hR ▸ h2, hR ▸ h3⟩
-        · rw [Function.update_of_ne hR] at hge ⊢
-          rw [Function.update_of_ne hR]
-          exact hs.hvR_target_ge hge
-      hfsCount := hs.hfsCount
-      hfsTrans := hs.hfsTrans
-      hfsSCorr := hs.hfsSCorr
-      htrans_wf := fun r hr => by
-        simp only [GameState.accept, GameState.delete, List.mem_filter] at hr
-        obtain ⟨h1, h2, h3, h4, h5⟩ := hs.htrans_wf r hr.1
-        refine ⟨h1, h2, le_trans h3 (hle_tcur _), h4, fun he hsJ => h5 he hsJ⟩
-      hnot_senderJ := fun hnotJ => hs.hnot_senderJ hnotJ
-      hsenderJ_trans := fun hsJ => by
-        simp only [GameState.accept, GameState.delete]
-        rw [filter_filter_ne_epoch esL.g.trans ⟨P.other, t, i'⟩ mo.tStar ht_ne]
-        exact hs.hsenderJ_trans hsJ
-      hcorr_sync := fun corrAt hcorr => by
-        obtain ⟨h1, h2, h3, h4⟩ := hs.hcorr_sync corrAt hcorr
-        refine ⟨h1, h2, h3, fun r hr he hlt => ?_⟩
-        simp only [GameState.accept, GameState.delete, List.mem_filter] at hr ⊢
-        exact ⟨h4 r hr.1 he hlt, hr.2⟩ }
+  have hmax_choice : max (esL.g.st P).tcur t = (esL.g.st P).tcur ∨ max (esL.g.st P).tcur t = t := by omega
+  exact syncLFS_accept_base fs Δcka qep mo j k_fs P t i' idx? esF.h.fsTrans hs hsends_false
+    vpL' vpF' hidL' hidF' hγ' hroot' hTcurL' hTcurF' htcurL' htcurF' hvSL' hvSF'
+    hs.hwinFS hs.hendedFS hs.hchallFS rfl rfl rfl
+    (by
+      rcases hs.hvS P with ⟨h1, h2⟩ | ⟨ss, idx₀, h1, h2, hne, hnotJ⟩ | ⟨hP, hle, hqep, hsends_imp, hsJ, h1, h2⟩
+      · exact Or.inl ⟨h1, h2⟩
+      · exact Or.inr (Or.inl ⟨ss, idx₀, h1, h2, hne, fun hPs hmax => hnotJ hPs (by omega)⟩)
+      · refine Or.inr (Or.inr ⟨hP, le_trans hle (Nat.le_max_left _ _), hqep, fun hPs => ?_, hsJ, h1, h2⟩)
+        rcases hmax_choice with hm | hm
+        · rw [hm] at hPs ⊢; exact hsends_imp hPs
+        · rw [hm, hsends_false] at hPs; cases hPs)
+    (fun t' hne => by
+      rw [hvRL', hvRF']
+      by_cases ht' : t' = t
+      · subst t'; simp only [Function.update_self]; exact Or.inr ⟨rs', idx?, rfl, rfl, hidx_ne⟩
+      · simp only [Function.update_of_ne ht']; exact hs.hvR_other P t' hne)
+    (fun hlt => by
+      simp only [GameState.accept, GameState.delete] at hlt ⊢
+      by_cases hR : Party.receiverOf mo.tStar = P
+      · rw [hR, Function.update_self, htcurL'] at hlt
+        obtain ⟨h1, h2, h3⟩ := hs.hvR_target_lt (by rw [hR]; omega)
+        rw [hR, Function.update_self, Function.update_self, hvRL', hvRF',
+          Function.update_of_ne (Ne.symm ht_ne), Function.update_of_ne (Ne.symm ht_ne)]
+        exact ⟨hR ▸ h1, hR ▸ h2, h3⟩
+      · rw [Function.update_of_ne hR] at hlt ⊢; rw [Function.update_of_ne hR]; exact hs.hvR_target_lt hlt)
+    (fun hge => by
+      simp only [GameState.accept, GameState.delete] at hge ⊢
+      by_cases hR : Party.receiverOf mo.tStar = P
+      · rw [hR, Function.update_self, htcurL'] at hge
+        obtain ⟨h1, h2, h3⟩ := hs.hvR_target_ge (by rw [hR]; omega)
+        rw [hR, Function.update_self, Function.update_self, hvRL', hvRF',
+          Function.update_of_ne (Ne.symm ht_ne), Function.update_of_ne (Ne.symm ht_ne)]
+        exact ⟨h1, hR ▸ h2, hR ▸ h3⟩
+      · rw [Function.update_of_ne hR] at hge ⊢; rw [Function.update_of_ne hR]; exact hs.hvR_target_ge hge)
+    hs.hfsTrans hs.hnot_senderJ
+    (fun hsJ => by
+      simp only [GameState.accept, GameState.delete]
+      rw [filter_filter_ne_epoch esL.g.trans ⟨P.other, t, i'⟩ mo.tStar ht_ne]; exact hs.hsenderJ_trans hsJ)
 
 theorem syncLFS_accept_ext (j : ℕ) (k_fs : K) (P : Party) (drop i' : ℕ) (rs' : RS)
     {esL : EStateL Γ T Sig SS RS M E K I}
@@ -4918,167 +4392,32 @@ theorem syncLFS_accept_ext (j : ℕ) (k_fs : K) (P : Party) (drop i' : ℕ) (rs'
   have hsends_false : P.sendsIn mo.tStar = false := hP ▸ sendsIn_receiverOf mo.tStar
   have hPother_sender : P.other = Party.senderOf mo.tStar := by
     rw [hP]; unfold Party.receiverOf; cases Party.senderOf mo.tStar <;> rfl
-  have hmax_choice : max (esL.g.st P).tcur mo.tStar = (esL.g.st P).tcur ∨
-      max (esL.g.st P).tcur mo.tStar = mo.tStar := by omega
-  have hle_tcur : ∀ Q, (esL.g.st Q).tcur ≤ ((esL.g.accept P vpL' ⟨P.other, mo.tStar, drop⟩).st Q).tcur := by
-    intro Q
-    simp only [GameState.accept, GameState.delete]
-    by_cases hQ : Q = P
-    · subst Q; rw [Function.update_self, htcurL']; exact Nat.le_max_left _ _
-    · rw [Function.update_of_ne hQ]
-  have hSenderJ_iff :
-      SenderIsJ mo j { esL with g := esL.g.accept P vpL' ⟨P.other, mo.tStar, drop⟩, h := { esL.h with lastIdx := some j } } ↔
-        SenderIsJ mo j esL := Iff.rfl
-  refine
-    { habortL := hs.habortL
-      habortF := hs.habortF
-      hwinL := hs.hwinL
-      hwinF := hs.hwinF
-      hwinFS := rfl
-      hendedFS := hs.hendedFS
-      hchallFS := by simp only [FSAEAD.State.removeFromTransit, hs.hchallFS, List.filter_nil]
-      hextF := hs.hextF
-      hepoch := by simp only [GameState.accept, GameState.delete, hs.hepoch]
-      hidx := hs.hidx
-      htL := hs.htL
-      htrans := by simp only [GameState.accept, GameState.delete, hs.htrans]
-      hchall := by simp only [GameState.accept, GameState.delete, hs.hchall, List.filter_nil]
-      hchallF := by simp only [GameState.accept, GameState.delete, hs.hchallF, List.filter_nil]
-      hcomp := by simp only [GameState.accept, GameState.delete, hs.hcomp]
-      hcomp_inv := comp_inv_accept esL.g (2 + Δcka) P vpL' ⟨P.other, mo.tStar, drop⟩ hs.hcomp_inv
-      hmaxAcc := by simp only [GameState.accept, GameState.delete, hs.hmaxAcc]
-      hb := hs.hb
-      hleaks := hs.hleaks
-      hcorrs := hs.hcorrs
-      hbs := hs.hbs
-      hcache_zero := hs.hcache_zero
-      hcache_gt := fun t' ht' => hs.hcache_gt t' (lt_of_le_of_lt (hle_tcur _) ht')
-      hsess_before := fun ht' h1 h2 => hs.hsess_before (lt_of_le_of_lt (hle_tcur _) ht') h1 h2
-      hidL := fun Q => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q; rw [Function.update_self]; exact hidL'
-        · rw [Function.update_of_ne hQ]; exact hs.hidL Q
-      hidF := fun Q => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q; rw [Function.update_self]; exact hidF'
-        · rw [Function.update_of_ne hQ]; exact hs.hidF Q
-      hroot := fun Q => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q; simp only [Function.update_self, hroot']
-        · simp only [Function.update_of_ne hQ, hs.hroot Q]
-      hγ := fun Q => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q; simp only [Function.update_self, hγ']
-        · simp only [Function.update_of_ne hQ, hs.hγ Q]
-      hTcur := fun Q => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q; simp only [Function.update_self, hTcurL', hTcurF', hs.hTcur P]
-        · simp only [Function.update_of_ne hQ, hs.hTcur Q]
-      htcur := fun Q => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q; simp only [Function.update_self, htcurL', htcurF', hs.htcur P]
-        · simp only [Function.update_of_ne hQ, hs.htcur Q]
-      htcur_epoch := fun Q => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q; simp only [Function.update_self, htcurL', hs.htcur_epoch P]
-        · simp only [Function.update_of_ne hQ, hs.htcur_epoch Q]
-      htcur_le_qep := fun Q hQs => by
-        simp only [GameState.accept, GameState.delete] at hQs ⊢
-        by_cases hQ : Q = P
-        · subst Q
-          rw [Function.update_self, htcurL'] at hQs ⊢
-          rcases hmax_choice with hmax | hmax
-          · rw [hmax] at hQs ⊢; exact hs.htcur_le_qep P hQs
-          · rw [hmax, hsends_false] at hQs; cases hQs
-        · rw [Function.update_of_ne hQ] at hQs ⊢
-          exact hs.htcur_le_qep Q hQs
-      hTcur_sender := fun Q hQs hpos => by
-        simp only [GameState.accept, GameState.delete] at hQs hpos ⊢
-        by_cases hQ : Q = P
-        · subst Q
-          rw [Function.update_self] at hQs hpos ⊢
-          rw [htcurL'] at hQs hpos ⊢
-          rw [hTcurL']
-          rcases hmax_choice with hmax | hmax
-          · rw [hmax] at hQs hpos ⊢; exact hs.hTcur_sender P hQs hpos
-          · rw [hmax, hsends_false] at hQs; cases hQs
-        · rw [Function.update_of_ne hQ] at hQs hpos ⊢
-          exact hs.hTcur_sender Q hQs hpos
-      hvS_some := fun Q hQs => by
-        simp only [GameState.accept, GameState.delete] at hQs ⊢
-        by_cases hQ : Q = P
-        · subst Q
-          rw [Function.update_self] at hQs ⊢
-          rw [htcurL'] at hQs
-          rw [hvSL']
-          rcases hmax_choice with hmax | hmax
-          · rw [hmax] at hQs; exact hs.hvS_some P hQs
-          · rw [hmax, hsends_false] at hQs; cases hQs
-        · rw [Function.update_of_ne hQ] at hQs ⊢
-          exact hs.hvS_some Q hQs
-      hvS := fun Q => by
-        simp only [GameState.accept, GameState.delete, FSAEAD.State.removeFromTransit, hSenderJ_iff]
-        by_cases hQ : Q = P
-        · subst Q
-          simp only [Function.update_self, hvSL', hvSF', htcurL']
-          rcases hs.hvS P with ⟨h1, h2⟩ | ⟨ss, idx₀, h1, h2, hne, hnotJ⟩ |
-            ⟨hPs, hle, hqep, hsends_imp, _, h1, h2⟩
-          · exact Or.inl ⟨h1, h2⟩
-          · right; left
-            refine ⟨ss, idx₀, h1, h2, hne, fun hPs _ => ?_⟩
-            have : P.sendsIn mo.tStar = true := hPs ▸ sendsIn_senderOf mo.tStar
-            rw [hsends_false] at this; cases this
-          · exfalso
-            have : P.sendsIn mo.tStar = true := hPs ▸ sendsIn_senderOf mo.tStar
-            rw [hsends_false] at this; cases this
-        · simp only [Function.update_of_ne hQ]
-          exact hs.hvS Q
-      hvR_other := fun Q t' hne => by
-        simp only [GameState.accept, GameState.delete]
-        by_cases hQ : Q = P
-        · subst Q
-          simp only [Function.update_self, hvRL', hvRF']
-          have ht' : t' ≠ mo.tStar := fun h => hne (by rw [hP, h])
-          simp only [Function.update_of_ne ht']
-          exact hs.hvR_other P t' hne
-        · simp only [Function.update_of_ne hQ]
-          exact hs.hvR_other Q t' hne
-      hvR_target_lt := fun hlt => by
-        exfalso
-        simp only [GameState.accept, GameState.delete, ← hP, Function.update_self, htcurL'] at hlt
-        omega
-      hvR_target_ge := fun _ => by
-        simp only [GameState.accept, GameState.delete, ← hP, Function.update_self, hvRL', hvRF',
-          FSAEAD.State.removeFromTransit, hSenderJ_iff]
-        exact ⟨hsJ, trivial, trivial⟩
-      hfsCount := hs.hfsCount
-      hfsTrans := by
-        simp only [FSAEAD.State.removeFromTransit, hs.hfsTrans]
-        exact (map_filter_removeFromTransit st.inTransit drop).symm
-      hfsSCorr := hs.hfsSCorr
-      htrans_wf := fun r hr => by
-        simp only [GameState.accept, GameState.delete, List.mem_filter] at hr
-        obtain ⟨h1, h2, h3, h4, h5⟩ := hs.htrans_wf r hr.1
-        refine ⟨h1, h2, le_trans h3 (hle_tcur _), h4, fun he hsJ' => h5 he hsJ'⟩
-      hnot_senderJ := fun hnotJ => absurd hsJ hnotJ
-      hsenderJ_trans := fun _ => by
-        simp only [GameState.accept, GameState.delete, FSAEAD.State.removeFromTransit,
-          hs.hsenderJ_trans hsJ]
-        refine (filter_map_filter_delete esL.g.trans P.other mo.tStar drop ?_).symm
-        intro r hr he
-        rw [(hs.htrans_wf r hr).2.1, he, hPother_sender]
-      hcorr_sync := fun corrAt hcorr => by
-        obtain ⟨h1, h2, h3, h4⟩ := hs.hcorr_sync corrAt hcorr
-        refine ⟨h1, h2, h3, fun r hr he hlt => ?_⟩
-        simp only [GameState.accept, GameState.delete, List.mem_filter] at hr ⊢
-        exact ⟨h4 r hr.1 he hlt, hr.2⟩ }
+  exact syncLFS_accept_base fs Δcka qep mo j k_fs P mo.tStar drop (some j)
+    (esF.h.fsTrans.filter (·.1 != drop)) hs hsends_false
+    vpL' vpF' hidL' hidF' hγ' hroot' hTcurL' hTcurF' htcurL' htcurF' hvSL' hvSF'
+    rfl hs.hendedFS (by simp only [FSAEAD.State.removeFromTransit, hs.hchallFS, List.filter_nil]) rfl rfl rfl
+    (by
+      rcases hs.hvS P with ⟨h1, h2⟩ | ⟨ss, idx₀, h1, h2, hne, _⟩ | ⟨hPs, _⟩
+      · exact Or.inl ⟨h1, h2⟩
+      · exact Or.inr (Or.inl ⟨ss, idx₀, h1, h2, hne, fun hPs _ => by
+          have : P.sendsIn mo.tStar = true := hPs ▸ sendsIn_senderOf mo.tStar
+          rw [hsends_false] at this; cases this⟩)
+      · have : P.sendsIn mo.tStar = true := hPs ▸ sendsIn_senderOf mo.tStar
+        rw [hsends_false] at this; cases this)
+    (fun t' hne => by
+      rw [hvRL', hvRF', Function.update_of_ne (fun h => hne (by rw [hP, h])),
+        Function.update_of_ne (fun h => hne (by rw [hP, h]))]
+      exact hs.hvR_other P t' hne)
+    (fun hlt => by simp only [GameState.accept, GameState.delete, ← hP, Function.update_self, htcurL'] at hlt; omega)
+    (fun _ => by
+      simp only [GameState.accept, GameState.delete, ← hP, Function.update_self, hvRL', hvRF',
+        FSAEAD.State.removeFromTransit]; exact ⟨hsJ, trivial, trivial⟩)
+    (by simp only [FSAEAD.State.removeFromTransit, hs.hfsTrans]; exact (map_filter_removeFromTransit st.inTransit drop).symm)
+    (fun hnotJ => absurd hsJ hnotJ)
+    (fun _ => by
+      simp only [GameState.accept, GameState.delete, FSAEAD.State.removeFromTransit, hs.hsenderJ_trans hsJ]
+      refine (filter_map_filter_delete esL.g.trans P.other mo.tStar drop fun r hr he => ?_).symm
+      rw [(hs.htrans_wf r hr).2.1, he, hPother_sender])
 
 theorem syncLFS_with_book (j : ℕ) (k_fs : K)
     {esL : EStateL Γ T Sig SS RS M E K I}

@@ -206,7 +206,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.MuslRust
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-! ## Turnkey `MuslRust` Leaf Placement & Persistent Code Context -/
 

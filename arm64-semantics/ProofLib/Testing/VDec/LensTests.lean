@@ -28,7 +28,7 @@ End-to-end real-binary regression & soundness suite for `VDec.High.Lens` and
    auto-extracting the DWARF struct layout, `FieldLens`es, pairwise disjointness lemmas,
    `StructCodec WidgetCursor`, lens-rewritten `widget_cursor_stepHigh`, and
    `widget_cursor_stepHigh_eq_pure`.
-2. **End-to-end `Carbon.AbiCallOk` over `VDec.High.structOwn`**: proved with zero manual
+2. **End-to-end `AtomSep.AbiCallOk` over `VDec.High.structOwn`**: proved with zero manual
    byte-offset arithmetic using `WidgetCursor.codec`, the auto-generated pairwise disjointness
    lemmas, and the proved-once `VDec.High` field framing laws.
 3. **Unit tests for `FieldLens` & `ByteSlice` / `U32Slice` / `U64Slice` framing**: covers
@@ -42,11 +42,11 @@ set_option autoImplicit false
 
 namespace VDec.Testing.Lens
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
 
 /-! ## 1. Real Compiled CodeAtom (`clang --target=aarch64-linux-gnu -g -O2 -c`) -/
 
-@[expose] def widget_cursor_stepAtom : Carbon.ObjLink.CodeAtom := {
+@[expose] def widget_cursor_stepAtom : AtomSep.ObjLink.CodeAtom := {
   id := ⟨"widget_cursor_step", 1⟩
   debugName := "widget_cursor_step"
   align := 4
@@ -740,7 +740,7 @@ private theorem WidgetCursor.writeOptField_tag (s : WidgetCursor) (v : BitVec 8)
         (by rw [h4]; decide) (by rw [h4]; decide) WidgetCursor.tag_pad_disjoint,
       writeOptField_writeOptField_same WidgetCursor.tagLens _ s.tag v (by rw [h3]; decide)]
 
-/-! ## 4. End-to-End Functional Correctness & `Carbon.AbiCallOk` over `VDec.High.structOwn` -/
+/-! ## 4. End-to-End Functional Correctness & `AtomSep.AbiCallOk` over `VDec.High.structOwn` -/
 
 /-- Pure high-level functional model for `widget_cursor_step(cur, delta)`. -/
 @[expose] def widgetCursorStepModel (s : WidgetCursor) (delta : BitVec 32) :
@@ -852,7 +852,7 @@ private theorem widget_cursor_step_high_spec (ro : List ReadRegion) (cur delta :
     let res := widgetCursorStepModel s (rb.x1.truncate 32)
     ⌜rb'.x0 = res.1⌝ ∗ VDec.High.structOwn WidgetCursor.codec rb.x0 res.2
 
-/-- End-to-end `Carbon.AbiCallOk` for the real compiled `widget_cursor_step` binary over
+/-- End-to-end `AtomSep.AbiCallOk` for the real compiled `widget_cursor_step` binary over
     `VDec.High.structOwn WidgetCursor.codec`. -/
 theorem widget_cursor_step_abi_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx] (s : WidgetCursor)

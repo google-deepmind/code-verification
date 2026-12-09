@@ -27,11 +27,11 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.SqrtRatioMath
 
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails ptsTo ptsToU64 ptsToU128 emp sepConj sepExists
   sepConj_mono sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left pers_dup
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement ObjDataAtom RODataAtomLoaded
   roDataAtomLoaded_noRelocs dataAtomRealizesSlice_bounds
 )
@@ -123,7 +123,7 @@ theorem extractLsb_hi64 (hi lo : BitVec 64) : (hi ++ lo : BitVec 128).extractLsb
 
 theorem ptsToU128_pair64 (addr : BitVec 64) (dq : Dfrac) (lo hi : BitVec 64) :
     ptsToU128 addr dq (hi ++ lo) = (ptsToU64 addr dq lo ∗ ptsToU64 (addr + 8#64) dq hi) := by
-  rw [Carbon.ptsToU128_split64 addr dq (hi ++ lo), extractLsb_lo64, extractLsb_hi64]
+  rw [AtomSep.ptsToU128_split64 addr dq (hi ++ lo), extractLsb_lo64, extractLsb_hi64]
 
 theorem fe51Bytes_ptsToU128_lo (ptr : BitVec 64) (dq : Dfrac) (fe : Fe51) :
     ptsTo ptr dq (fe51Bytes fe) =

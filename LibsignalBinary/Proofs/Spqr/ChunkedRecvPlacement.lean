@@ -49,7 +49,7 @@ namespace LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
   emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit
   sepConj_assoc sepConj_comm sepConj_emp emp_sepConj
@@ -57,7 +57,7 @@ open Carbon (
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
   ptsTo_nil ptsTo_append ptsTo_uninit_of_full ptsToUninit_add ptsToUninit_zero
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ MMAP_THRESHOLD mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)

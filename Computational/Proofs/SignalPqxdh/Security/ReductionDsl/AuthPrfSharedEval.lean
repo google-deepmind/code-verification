@@ -14,7 +14,6 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Potential -
 public import Computational.Proofs.SignalPqxdh.Security.ReductionsAuthAead -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.FgGapDhA
 import VCVio.EvalDist.Monad.Basic
-import Computational.Proofs.SignalPqxdh.Security.AuthSubHops1to3E -- shake: keep
 import Computational.Proofs.SignalPqxdh.Security.ReductionsKeyIndGapDh -- shake: keep
 
 /-!

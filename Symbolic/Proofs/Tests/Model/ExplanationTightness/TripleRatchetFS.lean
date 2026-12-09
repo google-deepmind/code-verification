@@ -56,11 +56,9 @@ open DY.Libsignal.TripleRatchet.Cheval
 
 /-- `Security.ForwardSecrecy` parameterized by the trace query `Q`. -/
 @[expose] def ForwardSecrecyWith (Q : TestTracePredicates → Prop) : Prop :=
-  ∀ tr : ExecTrace, tr.Reachable reachability →
-    Q (mkTestTracePredicates tr)
+  ∀ tr : ExecTrace, tr.Reachable reachability → Q (mkTestTracePredicates tr)
 
-theorem forwardSecrecyWith_real :
-    ForwardSecrecyWith FSQueryP ↔ Security.ForwardSecrecy := by
+theorem forwardSecrecyWith_real : ForwardSecrecyWith FSQueryP ↔ Security.ForwardSecrecy := by
   simp only [ForwardSecrecyWith, Security.ForwardSecrecy, fsQuery_iff_test]
 
 theorem ForwardSecrecyWith.mono {Q Q' : TestTracePredicates → Prop}
@@ -70,55 +68,42 @@ theorem ForwardSecrecyWith.mono {Q Q' : TestTracePredicates → Prop}
 /-- `FSQueryP` parameterized by the chain-derivation relation `DC` and the message-key derivation
 relations `DM_ck` and `DM_rk` in the chain-key and root-key disjuncts. -/
 @[expose] def FSQueryGen (DC DM_ck DM_rk : Bytes → Bytes → Prop) (P : TestTracePredicates) : Prop :=
-  ∀ mk, P.MessageKey mk → P.AttackerKnows mk →
-    P.Compromised mk ∨
-    (∃ ck, DM_ck ck mk ∧ P.Compromised ck) ∨
+  ∀ mk, P.MessageKey mk → P.AttackerKnows mk → P.Compromised mk ∨ (∃ ck, DM_ck ck mk ∧ P.Compromised ck) ∨
     (∃ rk ck, DC rk ck ∧ DM_rk ck mk ∧ P.Compromised rk)
 
-theorem fsQueryGen_real :
-    FSQueryGen DerivesChain DerivesMsgKey DerivesMsgKey = FSQueryP :=
+theorem fsQueryGen_real : FSQueryGen DerivesChain DerivesMsgKey DerivesMsgKey = FSQueryP :=
   rfl
 
 /-! ## Mutated `FSQuery` predicates -/
 
 @[expose] def FSQuery_withoutMK (P : TestTracePredicates) : Prop :=
-  ∀ mk, P.MessageKey mk → P.AttackerKnows mk →
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
+  ∀ mk, P.MessageKey mk → P.AttackerKnows mk → (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
     (∃ rk ck, DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk)
 
 def FSQuery_withoutCK (P : TestTracePredicates) : Prop :=
-  ∀ mk, P.MessageKey mk → P.AttackerKnows mk →
-    P.Compromised mk ∨
+  ∀ mk, P.MessageKey mk → P.AttackerKnows mk → P.Compromised mk ∨
     (∃ rk ck, DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk)
 
 def FSQuery_withoutRK (P : TestTracePredicates) : Prop :=
-  ∀ mk, P.MessageKey mk → P.AttackerKnows mk →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck)
+  ∀ mk, P.MessageKey mk → P.AttackerKnows mk → P.Compromised mk ∨ (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck)
 
 /-- Direct chain creation from `rk`, omitting `RootDescends.step`. -/
-def DerivesChainDirect (rk ck : Bytes) : Prop :=
-  ∃ theirPk ourSk, ck = (createChain rk theirPk ourSk).2
+def DerivesChainDirect (rk ck : Bytes) : Prop := ∃ theirPk ourSk, ck = (createChain rk theirPk ourSk).2
 
 /-- Chain derivation from a strict descendant `rk' ≠ rk` of `rk`, omitting `RootDescends.refl`. -/
 def DerivesChainStrict (rk ck : Bytes) : Prop :=
   ∃ rk' theirPk ourSk, (RootDescends rk rk' ∧ rk' ≠ rk) ∧ ck = (createChain rk' theirPk ourSk).2
 
 /-- Message-key derivation restricted to the initial step (`steps = 0`). -/
-def DerivesMsgKey0 (ck mk : Bytes) : Prop :=
-  mk = (kdfCk ck).2
+def DerivesMsgKey0 (ck mk : Bytes) : Prop := mk = (kdfCk ck).2
 
-abbrev FSQuery_chainDirect : TestTracePredicates → Prop :=
-  FSQueryGen DerivesChainDirect DerivesMsgKey DerivesMsgKey
+abbrev FSQuery_chainDirect : TestTracePredicates → Prop := FSQueryGen DerivesChainDirect DerivesMsgKey DerivesMsgKey
 
-abbrev FSQuery_chainStrict : TestTracePredicates → Prop :=
-  FSQueryGen DerivesChainStrict DerivesMsgKey DerivesMsgKey
+abbrev FSQuery_chainStrict : TestTracePredicates → Prop := FSQueryGen DerivesChainStrict DerivesMsgKey DerivesMsgKey
 
-abbrev FSQuery_ckSteps0 : TestTracePredicates → Prop :=
-  FSQueryGen DerivesChain DerivesMsgKey0 DerivesMsgKey
+abbrev FSQuery_ckSteps0 : TestTracePredicates → Prop := FSQueryGen DerivesChain DerivesMsgKey0 DerivesMsgKey
 
-abbrev FSQuery_rkSteps0 : TestTracePredicates → Prop :=
-  FSQueryGen DerivesChain DerivesMsgKey DerivesMsgKey0
+abbrev FSQuery_rkSteps0 : TestTracePredicates → Prop := FSQueryGen DerivesChain DerivesMsgKey DerivesMsgKey0
 
 abbrev ForwardSecrecy_withoutMK : Prop := ForwardSecrecyWith FSQuery_withoutMK
 

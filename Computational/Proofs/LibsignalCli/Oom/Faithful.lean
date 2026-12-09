@@ -369,9 +369,17 @@ private theorem forgetS2_cliStepLocalSMM (S : SignalPqxdh.Setup) (l : Nat) {Pt :
   · exact forgetS2_cliRunStdSMM S l run qep decT encT ds i bi im gs _
   · exact forgetS2_cliRunStdSMM S l run qep decT encT ds i bi im gs _
   · cases p <;> dsimp only [cliStepLocalSMM] <;> split_ifs <;>
-      first | exact forgetS2_pure _ | exact forgetS2_cliRunStdSMM S l run qep decT encT ds i bi im gs _
-  · cases p <;> dsimp only [cliStepLocalSMM] <;> split_ifs <;>
-      first | exact forgetS2_pure _ | exact forgetS2_cliRunStdSMM S l run qep decT encT ds i bi im gs _
+      first
+      | exact forgetS2_pure _
+      | exact forgetS2_cliRunStdSMM S l run qep decT encT ds i bi im gs _
+  · cases p <;> dsimp only [cliStepLocalSMM] <;> split_ifs
+    · exact forgetS2_pure _
+    · exact forgetS2_cliRunStdSMM S l run qep decT encT ds i bi im gs _
+    · simp only [forgetS2_bind, forgetS2_pure,
+        forgetS2_cliRunStdSMM S l run qep decT encT ds i bi im gs _]
+    · exact forgetS2_pure _
+    · exact forgetS2_pure _
+    · exact forgetS2_cliRunStdSMM S l run qep decT encT ds i bi im gs _
   · exact forgetS2_cliRunStdSMM S l run qep decT encT ds i bi im gs _
 
 private theorem forgetS2_cliDrvSMM (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}

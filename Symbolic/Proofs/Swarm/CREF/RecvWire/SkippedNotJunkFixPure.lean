@@ -45,8 +45,7 @@ open Symbolic.Swarm.CREF.TR.RecvDecStep.SkippedVarKnownCk (SkippedVarConcl)
 
 theorem snjf_recvChainFor_of_recvSeed {st : TRState} {msg : TRSignalMsg} {seed : DY.Bytes}
     (h : recvSeed st msg = some seed) :
-    ∃ (c₀ : RecvChain) (b : Bool) (c₀' : RecvChain),
-      recvChainFor st.toDRState msg.ratchetKey = some (c₀, b) ∧
+    ∃ (c₀ : RecvChain) (b : Bool) (c₀' : RecvChain), recvChainFor st.toDRState msg.ratchetKey = some (c₀, b) ∧
       consumeMessageKey c₀ msg.counter = some (seed, c₀') := by
   unfold recvSeed at h
   split at h

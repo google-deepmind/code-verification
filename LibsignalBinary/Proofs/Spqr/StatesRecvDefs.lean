@@ -21,7 +21,7 @@ public import GeneratedLean.SpqrAtoms -- proof-setup: allow-public-import
 /-!
 # SPQR v1.6.0 `States::recv`, `init_inner`, & Top-Level API Contracts (`StatesRecvDefs`)
 
-Shared ownership predicates, `Carbon.Reaches.materialize_uninit` wrappers, and canonical `AbiSpec`
+Shared ownership predicates, `AtomSep.Reaches.materialize_uninit` wrappers, and canonical `AbiSpec`
 contracts for ([LibsignalBinary](../../../README.md)):
 - `States::recv(outPtr @ x0, selfPtr @ x1, msgPtr @ x2)` (`0x3c0 = 960` B output),
 - `spqr::init_inner(outPtr @ x0, ver @ w1, dir @ w2, authPtr @ x3, authLen @ x4)` (`0xe0 = 224` B),
@@ -37,7 +37,7 @@ namespace LibsignalBinary.Proofs.Spqr.StatesRecvDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec Dfrac SepProp MachineRegs
   ptsTo ptsToU64 ptsToUninit Reaches
 )
@@ -75,7 +75,7 @@ abbrev spqrRecvAtom :=
   rNvCs9vWyNfiRYgx_4spqr4recvAtom
 
 /-- Materialize `ptsToUninit addr len` at position 4 of a `Reaches` precondition into
-`ptsTo addr .full bs` (`bs.length = len`) via `Carbon.Reaches.materialize_uninit`, so stack/sret
+`ptsTo addr .full bs` (`bs.length = len`) via `AtomSep.Reaches.materialize_uninit`, so stack/sret
 slots with uninitialized padding bytes cleanly satisfy `∃ₛ tail, ptsTo ... tail` postconditions
 and LLVM speculative enum-padding loads. -/
 theorem reaches_materialize_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -197,27 +197,7 @@ by `spqr::recv`:
       heap physAfter slotsAfter ∗
       extraPost
 
-@[simp]
-theorem statesRecvSpec_frameX16 (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (outPtr selfPtr msgPtr : BitVec 64) (dqMsg : Dfrac)
-    (st : States spqrPolyApi (spqrAuthApi F)) (msg : Message spqrPolyApi)
-    (extraPre extraPost : SepProp)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (statesRecvSpec F K heap block outPtr selfPtr msgPtr dqMsg st msg
-      extraPre extraPost physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem statesRecvSpec_frameX30 (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (outPtr selfPtr msgPtr : BitVec 64) (dqMsg : Dfrac)
-    (st : States spqrPolyApi (spqrAuthApi F)) (msg : Message spqrPolyApi)
-    (extraPre extraPost : SepProp)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (statesRecvSpec F K heap block outPtr selfPtr msgPtr dqMsg st msg
-      extraPre extraPost physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames statesRecvSpec
 
 /-- Pure `Option PqRatchetState.Inner` produced by `spqr::init_inner` (`initInner (spqrDeps F K)`
 never panics because `States.init_a` and `States.init_b` always succeed). -/
@@ -259,27 +239,7 @@ carries `d.toI32` (`0` for `.a2b`, `1` for `.b2a`) zero-extended to `x1`/`x2`. -
       heap physAfter slotsAfter ∗
       extraPost
 
-@[simp]
-theorem spqrInitInnerSpec_frameX16 (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (outPtr authPtr : BitVec 64) (dqKey : Dfrac)
-    (v : Version) (d : Direction) (authKey : List (BitVec 8))
-    (extraPre extraPost : SepProp)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (spqrInitInnerSpec F K heap block outPtr authPtr dqKey v d authKey
-      extraPre extraPost physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem spqrInitInnerSpec_frameX30 (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (outPtr authPtr : BitVec 64) (dqKey : Dfrac)
-    (v : Version) (d : Direction) (authKey : List (BitVec 8))
-    (extraPre extraPost : SepProp)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (spqrInitInnerSpec F K heap block outPtr authPtr dqKey v d authKey
-      extraPre extraPost physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrInitInnerSpec
 
 /-- Pure `Except Error (List (BitVec 8))` refinement of `initialState (spqrDeps F K) params`. -/
 @[expose] def initialStateRes (F : ShaCompress) (K : MlKem) (params : Params) :
@@ -315,25 +275,7 @@ theorem spqrInitInnerSpec_frameX30 (F : ShaCompress) (K : MlKem)
       heap physAfter slotsAfter ∗
       extraPost
 
-@[simp]
-theorem spqrInitialStateSpec_frameX16 (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (paramsPtr authKeyPtr sretPtr : BitVec 64) (dqParams dqKey : Dfrac) (params : Params)
-    (extraPre extraPost : SepProp)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (spqrInitialStateSpec F K heap block paramsPtr authKeyPtr sretPtr dqParams dqKey params
-      extraPre extraPost physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem spqrInitialStateSpec_frameX30 (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (paramsPtr authKeyPtr sretPtr : BitVec 64) (dqParams dqKey : Dfrac) (params : Params)
-    (extraPre extraPost : SepProp)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (spqrInitialStateSpec F K heap block paramsPtr authKeyPtr sretPtr dqParams dqKey params
-      extraPre extraPost physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrInitialStateSpec
 
 /-- Exported ABI contract for `spqr::recv(stateVecPtr @ x0, msgVecPtr @ x1, sretPtr @ x8)`
 (`spqrRecvSym`). -/
@@ -367,26 +309,6 @@ theorem spqrInitialStateSpec_frameX30 (F : ShaCompress) (K : MlKem)
       heap physAfter slotsAfter ∗
       extraPost
 
-@[simp]
-theorem spqrRecvSpec_frameX16 (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (stateVecPtr msgVecPtr sretPtr : BitVec 64) (dqSt dqMsg : Dfrac)
-    (stateBs msgBs : List (BitVec 8))
-    (extraPre extraPost : SepProp)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (spqrRecvSpec F K heap block stateVecPtr msgVecPtr sretPtr dqSt dqMsg stateBs msgBs
-      extraPre extraPost physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem spqrRecvSpec_frameX30 (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (stateVecPtr msgVecPtr sretPtr : BitVec 64) (dqSt dqMsg : Dfrac)
-    (stateBs msgBs : List (BitVec 8))
-    (extraPre extraPost : SepProp)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (spqrRecvSpec F K heap block stateVecPtr msgVecPtr sretPtr dqSt dqMsg stateBs msgBs
-      extraPre extraPost physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrRecvSpec
 
 end LibsignalBinary.Proofs.Spqr.StatesRecvDefs

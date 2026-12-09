@@ -22,6 +22,7 @@ import all DY.Comparse
 import all DY.Actions.PersistentLocalState
 import all DY.EquationalTheory.Literal
 import all DY.EquationalTheory.DiffieHellman
+import Symbolic.Proofs.Swarm.CREF.GammaBridge
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.G1.G1RepPtAtomsTR
 import Symbolic.Proofs.Swarm.CREF.TR.G1.RkInvCons
@@ -47,6 +48,13 @@ set_option autoImplicit false
 cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR.G1
+
+open Comparse.ExtensibleMessageFormat (list)
+open Comparse.NonExtensibleMessageFormat (slowBytes slowNat uint32)
+open DY.ALaCarte.Container (PartialFunDep)
+open DY.Bytes.PartialFunction (combine)
+open DY.Libsignal.Refinement (x25519AgreementSymbol)
+open DY.Libsignal.TripleRatchet.Refinement (clamp)
 
 cref_open
 open DY DY.Comparse DY.DiffieHellman DY.Literal DY.X25519
@@ -81,8 +89,7 @@ def noLitTrunc0 : DY.Bytes.PartialFunction DY.Trunc.Trunc8.SubF Bool :=
   fun x rec => rec x.input (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf])
 def noLitVariant0 : DY.Bytes.PartialFunction DY.X25519.Variant.SubF Bool :=
   fun x rec => rec x.key (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf])
-def noLitFalse {SubF : Type → Type} [SubBytesFunctor SubF] : DY.Bytes.PartialFunction SubF Bool :=
-  fun _ _ => false
+def noLitFalse {SubF : Type → Type} [SubBytesFunctor SubF] : DY.Bytes.PartialFunction SubF Bool := fun _ _ => false
 def noLitLitFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Literal.SubF.internal id) Bool | 0 => noLitLit0
 def noLitConcatFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Concat.SubF.internal id) Bool | 0 => noLitConcat0
 def noLitDhFuns : (id : Fin 2) → DY.Bytes.PartialFunction (DY.DiffieHellman.SubF.internal id) Bool | 0 => noLitDhPk | 1 => noLitDh
@@ -98,21 +105,20 @@ def noLitKemFuns : (id : Fin 4) → DY.Bytes.PartialFunction (DY.PQKem.SubF.inte
   | 0 => noLitFalse | 1 => noLitFalse | 2 => noLitFalse | 3 => noLitFalse
 def noLitSigFuns : (id : Fin 2) → DY.Bytes.PartialFunction (DY.Signature.SubF.internal id) Bool
   | 0 => noLitFalse | 1 => noLitFalse
-def noLitAllFuns : (id : Fin 12) →
-    DY.Bytes.PartialFunction (DY.Libsignal.Composed.SubF.internal id) Bool
+def noLitAllFuns : (id : Fin 12) → DY.Bytes.PartialFunction (DY.Libsignal.Composed.SubF.internal id) Bool
   | 0 => noLitRandom
-  | 1 => DY.Bytes.PartialFunction.combine noLitLitFuns
-  | 2 => DY.Bytes.PartialFunction.combine noLitConcatFuns
-  | 3 => DY.Bytes.PartialFunction.combine noLitDhFuns
-  | 4 => DY.Bytes.PartialFunction.combine noLitKdfFuns
-  | 5 => DY.Bytes.PartialFunction.combine noLitSymFuns
-  | 6 => DY.Bytes.PartialFunction.combine noLitTruncFuns
-  | 7 => DY.Bytes.PartialFunction.combine noLitX25519Funs
-  | 8 => DY.Bytes.PartialFunction.combine noLitKemFuns
-  | 9 => DY.Bytes.PartialFunction.combine noLitSigFuns
-  | 10 => DY.Bytes.PartialFunction.combine noLitSpqrFuns
-  | 11 => DY.Bytes.PartialFunction.combine noLitTrWireFuns
-def noLitAll : DY.Bytes.Function Bool := DY.Bytes.PartialFunction.combine noLitAllFuns
+  | 1 => combine noLitLitFuns
+  | 2 => combine noLitConcatFuns
+  | 3 => combine noLitDhFuns
+  | 4 => combine noLitKdfFuns
+  | 5 => combine noLitSymFuns
+  | 6 => combine noLitTruncFuns
+  | 7 => combine noLitX25519Funs
+  | 8 => combine noLitKemFuns
+  | 9 => combine noLitSigFuns
+  | 10 => combine noLitSpqrFuns
+  | 11 => combine noLitTrWireFuns
+def noLitAll : DY.Bytes.Function Bool := combine noLitAllFuns
 def noLitBool (u : DY.Bytes) : Bool := u.rec noLitAll
 
 section SubFunsCR
@@ -130,62 +136,37 @@ private instance subNoLitTrWire0 : DY.Bytes.SubFunction (noLitFalse (SubF := DY.
 private instance subNoLitKemEncap : DY.Bytes.SubFunction (noLitFalse (SubF := DY.PQKem.Encap.SubF)) noLitAll := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
 private instance subNoLitKemSS : DY.Bytes.SubFunction (noLitFalse (SubF := DY.PQKem.SharedSecret.SubF)) noLitAll := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
 private instance subNoLitKemRej : DY.Bytes.SubFunction (noLitFalse (SubF := DY.PQKem.RejKey.SubF)) noLitAll := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subRandomCR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subLit0CR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subConcat0CR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction concretizeConcat (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subDhPkCR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subDhCR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subKdf0CR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subSym0CR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSym i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subTrunc0CR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction concretizeTrunc (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subVariant0CR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subSpqrInitCR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subSpqrSendStateCR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subSpqrSendKeyCR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subSpqrSendMsgCR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subSpqrRecvStateCR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSpqrRecvState S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subSpqrRecvKeyCR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSpqrRecvKey S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subSpqrChainKeyCR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subTrWire0CR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
-private instance subKemRejCR (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeKemRej S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => rfl⟩
 end SubFunsCR
 
 /-- No subterm of `u` is `Literal`, `randTerm _ 0`, `PQKem`, `Signature`, `SPQR`, or `TrWireMsg`. -/
-@[expose] def NoLitSubterm (u : DY.Bytes) : Prop :=
-  noLitBool u = true
+@[expose] def NoLitSubterm (u : DY.Bytes) : Prop := noLitBool u = true
 
 /-- A term `u` is `ShapeRigid` if `TermShapeId u` and `NoLitSubterm u` hold. -/
-@[expose] def ShapeRigid (u : DY.Bytes) : Prop :=
-  TermShapeId u ∧ NoLitSubterm u
+@[expose] def ShapeRigid (u : DY.Bytes) : Prop := TermShapeId u ∧ NoLitSubterm u
 
 /-- The stripped key `normalizeX25519Key pk` is `ShapeRigid` and `dhPk`-headed. -/
-@[expose] def CaseA' (pk : DY.Bytes) : Prop :=
-  ShapeRigid (DY.X25519.normalizeX25519Key pk) ∧
+@[expose] def CaseA' (pk : DY.Bytes) : Prop := ShapeRigid (DY.X25519.normalizeX25519Key pk) ∧
   ∃ a : DY.Bytes, DY.X25519.normalizeX25519Key pk = DY.DiffieHellman.dhPk a
 
 /-- Complement of `CaseA'`. -/
-@[expose] def CaseB' (pk : DY.Bytes) : Prop :=
-  ¬ CaseA' pk
+@[expose] def CaseB' (pk : DY.Bytes) : Prop := ¬ CaseA' pk
 
 theorem dhPk_eq_pack_tr (a : DY.Bytes) :
     ∃ s, DY.DiffieHellman.dhPk a = ({ sk := s } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack :=
   ⟨a, rfl⟩
 
-theorem assumedInjective_dhPk_tr (a : DY.Bytes) :
-    assumedInjective (DY.DiffieHellman.dhPk a) = true := by
+theorem assumedInjective_dhPk_tr (a : DY.Bytes) : assumedInjective (DY.DiffieHellman.dhPk a) = true := by
   obtain ⟨s, heq⟩ := dhPk_eq_pack_tr a
   rw [heq]
   simp only [assumedInjective, BytesView.view_pack, Option.isSome_some, Bool.true_or, Bool.or_true]
 
-theorem noLitBool_literalToBytes (b : ByteArray) :
-    noLitBool (Literal.literalToBytes b) = false := by
+theorem noLitBool_literalToBytes (b : ByteArray) : noLitBool (Literal.literalToBytes b) = false := by
   unfold noLitBool
   show ((({ lit := b } : DY.Literal.Literal.SubF DY.Bytes).pack).rec noLitAll) = false
   rw [DY.Bytes.rec_eq noLitLit0 noLitAll]
   rfl
 
-theorem noLitBool_litOf (bs : HwBytes) : noLitBool (litOf bs) = false :=
-  noLitBool_literalToBytes _
+theorem noLitBool_litOf (bs : HwBytes) : noLitBool (litOf bs) = false := noLitBool_literalToBytes _
 
 theorem noLitBool_randTerm32 (t : Nat) : noLitBool (randTerm t 32) = true := by
   unfold noLitBool randTerm
@@ -198,26 +179,22 @@ theorem noLitBool_dhPk (sk : DY.Bytes) : noLitBool (dhPk sk) = noLitBool sk := b
   rw [DY.Bytes.rec_eq noLitDhPk noLitAll]
   rfl
 
-theorem noLitBool_trWireMsg_pack (x : DY.TrWire.TrWireMsg.SubF DY.Bytes) :
-    noLitBool x.pack = false := by
+theorem noLitBool_trWireMsg_pack (x : DY.TrWire.TrWireMsg.SubF DY.Bytes) : noLitBool x.pack = false := by
   unfold noLitBool
   rw [DY.Bytes.rec_eq (noLitFalse (SubF := DY.TrWire.TrWireMsg.SubF)) noLitAll]
   rfl
 
-theorem noLitBool_kemEncap_pack (x : DY.PQKem.Encap.SubF DY.Bytes) :
-    noLitBool x.pack = false := by
+theorem noLitBool_kemEncap_pack (x : DY.PQKem.Encap.SubF DY.Bytes) : noLitBool x.pack = false := by
   unfold noLitBool
   rw [DY.Bytes.rec_eq (noLitFalse (SubF := DY.PQKem.Encap.SubF)) noLitAll]
   rfl
 
-theorem noLitBool_kemSS_pack (x : DY.PQKem.SharedSecret.SubF DY.Bytes) :
-    noLitBool x.pack = false := by
+theorem noLitBool_kemSS_pack (x : DY.PQKem.SharedSecret.SubF DY.Bytes) : noLitBool x.pack = false := by
   unfold noLitBool
   rw [DY.Bytes.rec_eq (noLitFalse (SubF := DY.PQKem.SharedSecret.SubF)) noLitAll]
   rfl
 
-theorem noLitBool_kemRej_pack (x : DY.PQKem.RejKey.SubF DY.Bytes) :
-    noLitBool x.pack = false := by
+theorem noLitBool_kemRej_pack (x : DY.PQKem.RejKey.SubF DY.Bytes) : noLitBool x.pack = false := by
   unfold noLitBool
   rw [DY.Bytes.rec_eq (noLitFalse (SubF := DY.PQKem.RejKey.SubF)) noLitAll]
   rfl
@@ -240,8 +217,7 @@ private theorem partialFunDep_spqr_noLit
     (gF : DY.Bytes.PartialFunction SubF ConcretizedTerm) [DY.Bytes.SubFunction gF (concretizeAll i S g)]
     (hleaf : ∀ (x : SubF DY.Bytes) (rec : ∀ y : DY.Bytes, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x → ConcretizedTerm),
       (gF x rec).shape = litOf (gF x rec).bytes) :
-    DY.ALaCarte.Container.PartialFunDep SubF (g := DY.BytesF)
-      (fun u : DY.Bytes =>
+    PartialFunDep SubF (g := DY.BytesF) (fun u : DY.Bytes =>
         NoLitSubterm (gamma' i S g u).shape → (gamma' i S g u).shape = u) := by
   intro x _ hnl
   change NoLitSubterm ((BytesView.pack x).rec (concretizeAll i S g)).shape at hnl
@@ -255,13 +231,11 @@ private theorem partialFunDep_noLit_step
     {SubF : Type → Type} [SubBytesFunctor SubF] [BytesFunctor.Has SubF]
     (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (gF : DY.Bytes.PartialFunction SubF ConcretizedTerm) [DY.Bytes.SubFunction gF (concretizeAll i S g)]
-    (hstep : ∀ (x : SubF DY.Bytes)
-      (_ih : ∀ y : DY.Bytes, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x →
+    (hstep : ∀ (x : SubF DY.Bytes) (_ih : ∀ y : DY.Bytes, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x →
         NoLitSubterm (gamma' i S g y).shape → (gamma' i S g y).shape = y),
       NoLitSubterm (gF x (fun y _ => gamma' i S g y)).shape →
       (gF x (fun y _ => gamma' i S g y)).shape = BytesView.pack x) :
-    DY.ALaCarte.Container.PartialFunDep SubF (g := DY.BytesF)
-      (fun u : DY.Bytes =>
+    PartialFunDep SubF (g := DY.BytesF) (fun u : DY.Bytes =>
         NoLitSubterm (gamma' i S g u).shape → (gamma' i S g u).shape = u) := by
   intro x ih hnl
   change NoLitSubterm ((BytesView.pack x).rec (concretizeAll i S g)).shape at hnl
@@ -273,8 +247,7 @@ unseal DY.Bytes in
 theorem shape_eq_self_of_noLitSubterm_shape
     (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (u : DY.Bytes) :
     NoLitSubterm (gamma' i S g u).shape → (gamma' i S g u).shape = u := by
-  refine DY.ALaCarte.Container.rec (f := DY.BytesF)
-    (motive := fun u : DY.Bytes =>
+  refine DY.ALaCarte.Container.rec (f := DY.BytesF) (motive := fun u : DY.Bytes =>
       NoLitSubterm (gamma' i S g u).shape → (gamma' i S g u).shape = u) ?_ u
   rintro ⟨⟨id, hid⟩, val⟩ rec
   match id with
@@ -401,11 +374,8 @@ theorem shape_eq_self_of_noLitSubterm_shape
   | n + 12 => omega
 
 /-- If `ShapeRigid pk` holds and `(gamma' interpretation S g u).shape = pk`, then `u = pk`. -/
-theorem eq_of_shape_eq_shapeRigid
-    (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {u pk : DY.Bytes}
-    (hrigid : ShapeRigid pk)
-    (hshape : (gamma' interpretation S g u).shape = pk) :
+theorem eq_of_shape_eq_shapeRigid (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    {u pk : DY.Bytes} (hrigid : ShapeRigid pk) (hshape : (gamma' interpretation S g u).shape = pk) :
     u = pk := by
   have hnl : NoLitSubterm (gamma' interpretation S g u).shape := hshape ▸ hrigid.2
   exact (shape_eq_self_of_noLitSubterm_shape interpretation S g u hnl).symm.trans hshape
@@ -418,8 +388,7 @@ private theorem sid_self_memo_step
     (gF : DY.Bytes.PartialFunction SubF ConcretizedTerm) [DY.Bytes.SubFunction gF (concretizeAll i S g)]
     (hg : ∀ (x : SubF DY.Bytes) (rec : ∀ y : DY.Bytes, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x → ConcretizedTerm),
       ((BytesView.pack x : DY.Bytes), (gF x rec).shape, (gF x rec).bytes) ∈ (gF x rec).memo)
-    (x : SubF DY.Bytes)
-    (hSId : TermShapeId (BytesView.pack x)) :
+    (x : SubF DY.Bytes) (hSId : TermShapeId (BytesView.pack x)) :
     (BytesView.pack x, BytesView.pack x, gamma i S g (BytesView.pack x)) ∈
       (gamma' i S g (BytesView.pack x)).memo := by
   have h1 : (BytesView.pack x, (gamma' i S g (BytesView.pack x)).shape,
@@ -437,8 +406,7 @@ private theorem partialFunDep_sid_self_memo
     (gF : DY.Bytes.PartialFunction SubF ConcretizedTerm) [DY.Bytes.SubFunction gF (concretizeAll i S g)]
     (hg : ∀ (x : SubF DY.Bytes) (rec : ∀ y : DY.Bytes, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x → ConcretizedTerm),
       ((BytesView.pack x : DY.Bytes), (gF x rec).shape, (gF x rec).bytes) ∈ (gF x rec).memo) :
-    DY.ALaCarte.Container.PartialFunDep SubF (g := DY.BytesF)
-      (fun u : DY.Bytes =>
+    PartialFunDep SubF (g := DY.BytesF) (fun u : DY.Bytes =>
         TermShapeId u → (u, u, gamma i S g u) ∈ (gamma' i S g u).memo) := by
   intro x _ hSId
   exact sid_self_memo_step i S g gF hg x hSId
@@ -450,8 +418,7 @@ private theorem spqr_sid_absurd_step
     (gF : DY.Bytes.PartialFunction SubF ConcretizedTerm) [DY.Bytes.SubFunction gF (concretizeAll i S g)]
     (hleaf : ∀ (x : SubF DY.Bytes) (rec : ∀ y : DY.Bytes, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x → ConcretizedTerm),
       (gF x rec).shape = litOf (gF x rec).bytes)
-    (hnone : ∀ bs : HwBytes, DY.Bytes.view? (litOf bs) SubF = none)
-    (x : SubF DY.Bytes)
+    (hnone : ∀ bs : HwBytes, DY.Bytes.view? (litOf bs) SubF = none) (x : SubF DY.Bytes)
     (hSId : TermShapeId (BytesView.pack x)) :
     (BytesView.pack x, BytesView.pack x, gamma i S g (BytesView.pack x)) ∈
       (gamma' i S g (BytesView.pack x)).memo := by
@@ -470,17 +437,14 @@ private theorem partialFunDep_spqr_sid_absurd
     (hleaf : ∀ (x : SubF DY.Bytes) (rec : ∀ y : DY.Bytes, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x → ConcretizedTerm),
       (gF x rec).shape = litOf (gF x rec).bytes)
     (hnone : ∀ bs : HwBytes, DY.Bytes.view? (litOf bs) SubF = none) :
-    DY.ALaCarte.Container.PartialFunDep SubF (g := DY.BytesF)
-      (fun u : DY.Bytes =>
+    PartialFunDep SubF (g := DY.BytesF) (fun u : DY.Bytes =>
         TermShapeId u → (u, u, gamma i S g u) ∈ (gamma' i S g u).memo) := by
   intro x _ hSId
   exact spqr_sid_absurd_step i S g gF hleaf hnone x hSId
 
 unseal DY.Bytes in
-private theorem random_sid_self_memo_step
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (val : DY.Random.Random DY.Bytes)
-    (hSId : TermShapeId (BytesView.pack val)) :
+private theorem random_sid_self_memo_step (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (val : DY.Random.Random DY.Bytes) (hSId : TermShapeId (BytesView.pack val)) :
     (BytesView.pack val, BytesView.pack val, gamma i S g (BytesView.pack val)) ∈
       (gamma' i S g (BytesView.pack val)).memo := by
   have hsh : ((BytesView.pack val).rec (concretizeAll i S g)).shape = BytesView.pack val := hSId i S g
@@ -499,20 +463,17 @@ private theorem random_sid_self_memo_step
 unseal DY.Bytes in
 private theorem partialFunDep_random_sid_self_memo
     (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.ALaCarte.Container.PartialFunDep DY.Random.Random (g := DY.BytesF)
-      (fun u : DY.Bytes =>
+    PartialFunDep DY.Random.Random (g := DY.BytesF) (fun u : DY.Bytes =>
         TermShapeId u → (u, u, gamma i S g u) ∈ (gamma' i S g u).memo) := by
   intro val _ hSId
   exact random_sid_self_memo_step i S g val hSId
 
 unseal DY.Bytes in
-theorem self_mem_memo_of_termShapeId
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) {u : DY.Bytes}
+theorem self_mem_memo_of_termShapeId (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) {u : DY.Bytes}
     (hSId : TermShapeId u) :
     (u, u, gamma i S g u) ∈ (gamma' i S g u).memo := by
   revert hSId
-  refine DY.ALaCarte.Container.rec (f := DY.BytesF)
-    (motive := fun u : DY.Bytes =>
+  refine DY.ALaCarte.Container.rec (f := DY.BytesF) (motive := fun u : DY.Bytes =>
       TermShapeId u → (u, u, gamma i S g u) ∈ (gamma' i S g u).memo) ?_ u
   rintro ⟨⟨id, hid⟩, val⟩ rec
   match id with
@@ -580,8 +541,7 @@ theorem inMemo_concatPrefixes_suffix_tr (i : ExternInterpretation) (S : OpaqueSy
       e ∈ (gamma' i S g (Comparse.concatPrefixes ps s)).memo
   | [], _, h => h
   | p :: ps, _, h =>
-    memo_rhs_subset_memo_concat i S g p (Comparse.concatPrefixes ps _)
-      (inMemo_concatPrefixes_suffix_tr i S g ps h)
+    memo_rhs_subset_memo_concat i S g p (Comparse.concatPrefixes ps _) (inMemo_concatPrefixes_suffix_tr i S g ps h)
 
 theorem inMemo_concatPrefixes_mem_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {e : DY.Bytes × DY.Bytes × HwBytes} :
@@ -601,57 +561,48 @@ theorem inMemo_concatPrefixes_mem_tr (i : ExternInterpretation) (S : OpaqueSymbo
 
 theorem inMemo_serialize_recvList_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {c : RecvChain} (hShapeId : TermShapeId c.ratchetKey) :
-    ∀ (cs : List RecvChain), c ∈ cs →
-      (c.ratchetKey, c.ratchetKey, gamma i S g c.ratchetKey) ∈
-        (gamma' i S g
-          ((Comparse.ExtensibleMessageFormat.list (ParseableSerializeableNE.mf (a := RecvChain))).serialize cs)).memo
+    ∀ (cs : List RecvChain), c ∈ cs → (c.ratchetKey, c.ratchetKey, gamma i S g c.ratchetKey) ∈ (gamma' i S g
+          ((list (ParseableSerializeableNE.mf (a := RecvChain))).serialize cs)).memo
   | [], hc => by cases hc
   | d :: cs, hc => by
-    show (c.ratchetKey, c.ratchetKey, gamma i S g c.ratchetKey) ∈
-      (gamma' i S g (Comparse.concatPrefixes
+    show (c.ratchetKey, c.ratchetKey, gamma i S g c.ratchetKey) ∈ (gamma' i S g (Comparse.concatPrefixes
         ((ParseableSerializeableNE.mf (a := RecvChain)).serialize d)
-        ((Comparse.ExtensibleMessageFormat.list (ParseableSerializeableNE.mf (a := RecvChain))).serialize cs))).memo
+        ((list (ParseableSerializeableNE.mf (a := RecvChain))).serialize cs))).memo
     rcases List.mem_cons.mp hc with rfl | hc'
     · have hser : (ParseableSerializeableNE.mf (a := RecvChain)).serialize c =
-          Comparse.NonExtensibleMessageFormat.slowNat.serialize (Comparse.BytesLike.length c.ratchetKey) ++
-          ([c.ratchetKey] ++ (Comparse.NonExtensibleMessageFormat.slowBytes.serialize c.chainKey ++
-          (Comparse.NonExtensibleMessageFormat.uint32.serialize c.index ++
-           Comparse.NonExtensibleMessageFormat.slowNat.serialize c.rIdx))) := by
+          slowNat.serialize (Comparse.BytesLike.length c.ratchetKey) ++
+          ([c.ratchetKey] ++ (slowBytes.serialize c.chainKey ++
+          (uint32.serialize c.index ++ slowNat.serialize c.rIdx))) := by
         rw [← List.append_assoc]; rfl
       rw [hser]
       exact inMemo_concatPrefixes_mem_tr i S g _
         (List.mem_append_right _ (List.mem_append_left _ (List.mem_singleton_self _)))
         (self_mem_memo_of_termShapeId i S g hShapeId)
-    · exact inMemo_concatPrefixes_suffix_tr i S g _
-        (inMemo_serialize_recvList_tr i S g hShapeId cs hc')
+    · exact inMemo_concatPrefixes_suffix_tr i S g _ (inMemo_serialize_recvList_tr i S g hShapeId cs hc')
 
-theorem rk_mem_memo_serialize_tr
-    (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {st : TRState} {c : RecvChain} (hc : c ∈ st.recv)
-    (hShapeId : TermShapeId c.ratchetKey) :
+theorem rk_mem_memo_serialize_tr (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    {st : TRState} {c : RecvChain} (hc : c ∈ st.recv) (hShapeId : TermShapeId c.ratchetKey) :
     (c.ratchetKey, c.ratchetKey, gamma interpretation S g c.ratchetKey) ∈
       (gamma' interpretation S g (Comparse.serialize st : DY.Bytes)).memo := by
   have hser : (Comparse.serialize st : DY.Bytes) =
       Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowString.serialize st.peer)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.myIk)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.peerIk)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.rk)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.dhs)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.cks)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.uint32.serialize st.ns)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.uint32.serialize st.pn)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.sid)
+      (Comparse.concatPrefixes (slowBytes.serialize st.myIk)
+      (Comparse.concatPrefixes (slowBytes.serialize st.peerIk)
+      (Comparse.concatPrefixes (slowBytes.serialize st.rk)
+      (Comparse.concatPrefixes (slowBytes.serialize st.dhs)
+      (Comparse.concatPrefixes (slowBytes.serialize st.cks)
+      (Comparse.concatPrefixes (uint32.serialize st.ns)
+      (Comparse.concatPrefixes (uint32.serialize st.pn)
+      (Comparse.concatPrefixes (slowBytes.serialize st.sid)
       (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.bool.serialize st.initiator)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowNat.serialize st.rIdx)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.spqr)
-      ((Comparse.ExtensibleMessageFormat.list (ParseableSerializeableNE.mf (a := RecvChain))).serialize
-        st.recv)))))))))))) := rfl
+      (Comparse.concatPrefixes (slowNat.serialize st.rIdx)
+      (Comparse.concatPrefixes (slowBytes.serialize st.spqr)
+      ((list (ParseableSerializeableNE.mf (a := RecvChain))).serialize st.recv)))))))))))) := rfl
   rw [hser]
   repeat apply inMemo_concatPrefixes_suffix_tr
   exact inMemo_serialize_recvList_tr interpretation S g hShapeId _ hc
 
-theorem rk_mem_memo_serialize_local_tr
-    (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+theorem rk_mem_memo_serialize_local_tr (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {ls : PersistentLocalState.LocalState TRState} {c : RecvChain}
     (hc : c ∈ ls.state.recv) (hShapeId : TermShapeId c.ratchetKey) :
     (c.ratchetKey, c.ratchetKey, gamma interpretation S g c.ratchetKey) ∈
@@ -660,16 +611,13 @@ theorem rk_mem_memo_serialize_local_tr
       (Comparse.NonExtensibleMessageFormat.slowString.serialize ls.participant)
       (Comparse.serialize ls.state) := rfl
   rw [hser]
-  exact inMemo_concatPrefixes_suffix_tr interpretation S g _
-    (rk_mem_memo_serialize_tr interpretation S g hc hShapeId)
+  exact inMemo_concatPrefixes_suffix_tr interpretation S g _ (rk_mem_memo_serialize_tr interpretation S g hc hShapeId)
 
 /-- Every stored receiver chain key `c.ratchetKey` with `TermShapeId c.ratchetKey` appears as a
 self-memo entry in `prefixTerms`. -/
-theorem rk_mem_prefixTerms_memo_tr
-    (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+theorem rk_mem_prefixTerms_memo_tr (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {r₀ : ProtocolSetup} {tr : ExecTrace} {vis : List VisEntry}
-    {st : TRState} {c : RecvChain}
-    (hst : st ∈ availableStates r₀ tr) (hc : c ∈ st.recv)
+    {st : TRState} {c : RecvChain} (hst : st ∈ availableStates r₀ tr) (hc : c ∈ st.recv)
     (hShapeId : TermShapeId c.ratchetKey) :
     (c.ratchetKey, c.ratchetKey, gamma interpretation S g c.ratchetKey) ∈
       (prefixTerms r₀ tr vis).flatMap (fun u => (gamma' interpretation S g u).memo) := by
@@ -686,8 +634,7 @@ theorem rk_mem_prefixTerms_memo_tr
 `H.rk` was derived by a sending half-step on `c.ratchetKey` with secret key `H.dhs` and whose
 `H.recv` contains a chain with `ratchetKey = c.ratchetKey`. -/
 @[expose] def InstallWitnessTR (r₀ : ProtocolSetup) (tr : ExecTrace) : Prop :=
-  ∀ st ∈ availableStates r₀ tr, ∀ c ∈ st.recv,
-    ∃ H ∈ availableStates r₀ tr, ∃ rk1,
+  ∀ st ∈ availableStates r₀ tr, ∀ c ∈ st.recv, ∃ H ∈ availableStates r₀ tr, ∃ rk1,
       H.rk = (createChain rk1 c.ratchetKey H.dhs).1 ∧
       ∃ c₁ ∈ H.recv, c₁.ratchetKey = c.ratchetKey
 
@@ -702,10 +649,8 @@ theorem junkTR_of_caseB' {pk : DY.Bytes} (hB : CaseB' pk) : JunkTR pk := by
 /-! ## Ratchet-key agreement under `CaseA'` -/
 
 theorem chain_eq_of_hist_tr {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {r₀ : ProtocolSetup} {ms : List Move}
-    (hHist : RecvHistInvTR interpretation S g r₀ ms) {H : TRState}
-    (hH : H ∈ availableStates r₀ (runTraceMoves r₀ ms)) {c₁ c₂ : RecvChain}
-    (h₁ : c₁ ∈ H.recv) (h₂ : c₂ ∈ H.recv)
+    {r₀ : ProtocolSetup} {ms : List Move} (hHist : RecvHistInvTR interpretation S g r₀ ms) {H : TRState}
+    (hH : H ∈ availableStates r₀ (runTraceMoves r₀ ms)) {c₁ c₂ : RecvChain} (h₁ : c₁ ∈ H.recv) (h₂ : c₂ ∈ H.recv)
     (hγ : gamma interpretation S g c₁.ratchetKey = gamma interpretation S g c₂.ratchetKey) :
     c₁ = c₂ :=
   List.inj_on_of_nodup_map (hHist H hH) h₁ h₂ hγ
@@ -727,8 +672,7 @@ theorem findRecvChain_none_of_hist_tr {interpretation : ExternInterpretation}
 
 private theorem memo_rk_subset_memo_trWireMsg (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (v : UInt8) (rk : DY.Bytes) (c pc : UInt32) (ct pq : DY.Bytes) (ev : DY.TrWire.EncodingVariation)
-    {e : DY.Bytes × DY.Bytes × HwBytes}
-    (he : e ∈ (gamma' i S g rk).memo) :
+    {e : DY.Bytes × DY.Bytes × HwBytes} (he : e ∈ (gamma' i S g rk).memo) :
     e ∈ (gamma' i S g (DY.TrWire.trWireMsg v rk c pc ct pq ev)).memo := by
   unfold gamma' at he ⊢
   rw [show DY.TrWire.trWireMsg v rk c pc ct pq ev =
@@ -739,29 +683,24 @@ private theorem memo_rk_subset_memo_trWireMsg (i : ExternInterpretation) (S : Op
   simp [concretizeTrWire, node, he]
 
 theorem parse_rk_mem_memo_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {t : DY.Bytes} {msg : TRSignalMsg}
-    (hparse : parseTrSignalMsg t = some msg)
+    {t : DY.Bytes} {msg : TRSignalMsg} (hparse : parseTrSignalMsg t = some msg)
     (hne : gamma i S g msg.ratchetKey ≠ [])
     (hns : notSpqrHeaded msg.ratchetKey) (hno : notOpaqueHeaded msg.ratchetKey) :
-    (msg.ratchetKey, (gamma' i S g msg.ratchetKey).shape, gamma i S g msg.ratchetKey) ∈
-      (gamma' i S g t).memo := by
+    (msg.ratchetKey, (gamma' i S g msg.ratchetKey).shape, gamma i S g msg.ratchetKey) ∈ (gamma' i S g t).memo := by
   have ht := parseTrSignalMsg_eq_concat hparse
   obtain ⟨v₀, pc₀, ev₀, hwire, _⟩ := parseTrSignalMsg_eq_some_inv hparse
   rw [ht, hwire]
   exact inMemo_concatPrefixes_mem_tr i S g [DY.TrWire.trWireMsg v₀ msg.ratchetKey msg.counter pc₀ msg.ciphertext msg.pqRatchet ev₀]
-    (List.mem_singleton_self _)
-    (memo_rk_subset_memo_trWireMsg i S g _ _ _ _ _ _ _
+    (List.mem_singleton_self _) (memo_rk_subset_memo_trWireMsg i S g _ _ _ _ _ _ _
       (self_mem_memo_of_notSpqrHeaded i S g msg.ratchetKey hne hns hno))
 
-private theorem x25519Key_of_view_variant_none {pk : DY.Bytes}
-    (h : pk.view? DY.X25519.Variant.SubF = none) :
+private theorem x25519Key_of_view_variant_none {pk : DY.Bytes} (h : pk.view? DY.X25519.Variant.SubF = none) :
     DY.X25519.normalizeX25519Key pk = pk := by
   unfold DY.X25519.normalizeX25519Key; rw [h]
 
 private theorem gamma_dhPk_raw_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (sk : DY.Bytes) :
-    gamma i S g (DY.DiffieHellman.dhPk sk) =
-      (i DY.Libsignal.Refinement.x25519PublicKeySymbol
-        [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk)]).getD [] := by
+    gamma i S g (DY.DiffieHellman.dhPk sk) = (i DY.Libsignal.Refinement.x25519PublicKeySymbol
+        [clamp (gamma i S g sk)]).getD [] := by
   unfold gamma gamma'
   rw [show DY.DiffieHellman.dhPk sk = ({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack from rfl,
       DY.Bytes.rec_eq (concretizeDhPk i) (concretizeAll i S g)]
@@ -776,16 +715,14 @@ private theorem gamma_dhPk_ne_nil_tr (i : ExternInterpretation)
 
 private theorem gamma_dh_raw_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (pk sk : DY.Bytes) :
-    gamma i S g (({ pk := pk, sk := sk } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) =
-      (i DY.Libsignal.Refinement.x25519AgreementSymbol
-        [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk), gamma i S g pk]).getD [] := by
+    gamma i S g (({ pk := pk, sk := sk } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) = (i x25519AgreementSymbol
+        [clamp (gamma i S g sk), gamma i S g pk]).getD [] := by
   unfold gamma gamma'; rw [DY.Bytes.rec_eq (concretizeDh i) (concretizeAll i S g)]; rfl
 
 private theorem gamma_dh_eq_tr (i : ExternInterpretation) (hEq : ExternCryptoLawsHold i)
     (S : OpaqueSymbolSemantics) (g : Ghost) (pk sk : DY.Bytes) :
-    gamma i S g (DY.DiffieHellman.dh pk sk) =
-      (i DY.Libsignal.Refinement.x25519AgreementSymbol
-        [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk), gamma i S g pk]).getD [] := by
+    gamma i S g (DY.DiffieHellman.dh pk sk) = (i x25519AgreementSymbol
+        [clamp (gamma i S g sk), gamma i S g pk]).getD [] := by
   have hv := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF pk
   simp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh]
   split
@@ -794,16 +731,10 @@ private theorem gamma_dh_eq_tr (i : ExternInterpretation) (hEq : ExternCryptoLaw
     split
     · rw [gamma_dh_raw_tr]
     · rw [gamma_dh_raw_tr]
-      show (i DY.Libsignal.Refinement.x25519AgreementSymbol
-          [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk2),
-           gamma i S g (DY.DiffieHellman.dhPk sk)]).getD [] =
-        (i DY.Libsignal.Refinement.x25519AgreementSymbol
-          [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk),
-           gamma i S g (DY.DiffieHellman.dhPk sk2)]).getD []
-      rw [gamma_dhPk_raw_tr, gamma_dhPk_raw_tr,
-        hEq.x25519_agreement_commutes
-          (DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk2))
-          (DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk))]
+      show (i x25519AgreementSymbol [clamp (gamma i S g sk2), gamma i S g (DY.DiffieHellman.dhPk sk)]).getD [] =
+        (i x25519AgreementSymbol [clamp (gamma i S g sk), gamma i S g (DY.DiffieHellman.dhPk sk2)]).getD []
+      rw [gamma_dhPk_raw_tr, gamma_dhPk_raw_tr, hEq.x25519_agreement_commutes (clamp (gamma i S g sk2))
+          (clamp (gamma i S g sk))]
   · rw [gamma_dh_raw_tr]
 
 private theorem dhPk_not_mem_ptAtoms_tr (r₀ : ProtocolSetup) (ms : List Move) (a : DY.Bytes) :
@@ -886,8 +817,7 @@ private theorem dh_pack_of_view_dhPk_none {pk : DY.Bytes} (sk : DY.Bytes)
     DY.DiffieHellman.dh pk sk = ({ pk := pk, sk := sk } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack := by
   dsimp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh]; rw [hnone]
 
-private theorem dh_dhPk_pack_exists (a sk : DY.Bytes) :
-    ∃ s sk', DY.DiffieHellman.dh (DY.DiffieHellman.dhPk a) sk =
+private theorem dh_dhPk_pack_exists (a sk : DY.Bytes) : ∃ s sk', DY.DiffieHellman.dh (DY.DiffieHellman.dhPk a) sk =
       ({ pk := DY.DiffieHellman.dhPk s, sk := sk' } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack := by
   dsimp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh, DY.DiffieHellman.dhPk, DY.DiffieHellman.CanDH.dhPk]
   rw [DY.BytesView.view_pack (SubF := DY.DiffieHellman.DhPk.SubF)]
@@ -895,8 +825,7 @@ private theorem dh_dhPk_pack_exists (a sk : DY.Bytes) :
   · exact ⟨a, sk, rfl⟩
   · exact ⟨sk, a, rfl⟩
 
-private theorem dh_pack_exists (pk sk : DY.Bytes) :
-    ∃ p s, DY.DiffieHellman.dh pk sk =
+private theorem dh_pack_exists (pk sk : DY.Bytes) : ∃ p s, DY.DiffieHellman.dh pk sk =
       ({ pk := p, sk := s } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack := by
   dsimp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh]
   rcases pk.view? DY.DiffieHellman.DhPk.SubF with _ | p
@@ -938,8 +867,7 @@ private theorem mem_memo_dh_tr (i : ExternInterpretation) (S : OpaqueSymbolSeman
     ((({ pk := p, sk := s } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack).rec (concretizeAll i S g)).memo
   rw [DY.Bytes.rec_eq (concretizeDh i) (concretizeAll i S g)]; exact List.Mem.head _
 
-private theorem assumedInjective_dh_tr (pk sk : DY.Bytes) :
-    assumedInjective (DY.DiffieHellman.dh pk sk) = true := by
+private theorem assumedInjective_dh_tr (pk sk : DY.Bytes) : assumedInjective (DY.DiffieHellman.dh pk sk) = true := by
   obtain ⟨p, s, heq⟩ := dh_pack_exists pk sk; rw [heq]
   unfold assumedInjective; rw [DY.BytesView.view_pack (SubF := DY.DiffieHellman.Dh.SubF)]; simp
 
@@ -950,24 +878,20 @@ private theorem dh_not_mem_ptAtoms_tr (r₀ : ProtocolSetup) (ms : List Move) (p
   exact not_mem_ptAtoms_of_view_random_isNone r₀ ms [] (by simp) _ rfl (by simpa using h)
 
 private theorem mem_memo_kdfExtract_left_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (salt ikm : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes}
-    (hs : e ∈ (gamma' i S g salt).memo) :
+    (salt ikm : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes} (hs : e ∈ (gamma' i S g salt).memo) :
     e ∈ (gamma' i S g (DY.KdfExtract.kdfExtract salt ikm)).memo :=
   _root_.Symbolic.Swarm.CREF.TR.G1.Spine.memo_mem_of_kdfExtract_left i S g salt ikm hs
 
 private theorem mem_memo_kdfExtract_right_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (salt ikm : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes}
-    (hi : e ∈ (gamma' i S g ikm).memo) :
+    (salt ikm : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes} (hi : e ∈ (gamma' i S g ikm).memo) :
     e ∈ (gamma' i S g (DY.KdfExtract.kdfExtract salt ikm)).memo :=
   _root_.Symbolic.Swarm.CREF.TR.G1.Spine.memo_mem_of_kdfExtract_right i S g salt ikm hi
 
 private theorem createChain_snd_mem_whisperTrialTerms_tr
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (tr : ExecTrace) (salts : List DY.Bytes)
-    (H : TRState) (msg : TRSignalMsg)
+    (tr : ExecTrace) (salts : List DY.Bytes) (H : TRState) (msg : TRSignalMsg)
     (hH : H ∈ availableStates r₀ tr) (hver : msg.version = messageVersion)
-    (hfind : findRecvChain H.recv msg.ratchetKey = none)
-    (hlow : x25519LowOrder msg.ratchetKey = false) :
+    (hfind : findRecvChain H.recv msg.ratchetKey = none) (hlow : x25519LowOrder msg.ratchetKey = false) :
     (createChain H.rk msg.ratchetKey H.dhs).2 ∈
       (whisperTrials interpretation r₀ S g tr msg).flatMap (trialTerms salts msg) := by
   have hrc : recvChainFor H.toDRState msg.ratchetKey =
@@ -982,14 +906,12 @@ private theorem createChain_snd_mem_whisperTrialTerms_tr
 `t` and all expanded `whisperTrials` terms. -/
 abbrev recvNewTerms (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ms : List Move) (t : DY.Bytes) (msg : TRSignalMsg) : List DY.Bytes :=
-  t :: (whisperTrials interpretation r₀ S g (runTraceMoves r₀ ms) msg).flatMap
-    (trialTerms (honestSalts r₀ ms) msg)
+  t :: (whisperTrials interpretation r₀ S g (runTraceMoves r₀ ms) msg).flatMap (trialTerms (honestSalts r₀ ms) msg)
 
 private theorem false_of_noncolliding_nonDhPkPlain
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
-    (hHist : RecvHistInvTR interpretation S g r₀ ms)
-    (hIW : InstallWitnessTR r₀ (runTraceMoves r₀ ms))
+    (hHist : RecvHistInvTR interpretation S g r₀ ms) (hIW : InstallWitnessTR r₀ (runTraceMoves r₀ ms))
     {st : TRState} {c : RecvChain} {t : DY.Bytes} {msg : TRSignalMsg} {a : DY.Bytes}
     (hst : st ∈ availableStates r₀ (runTraceMoves r₀ ms)) (hc : c ∈ st.recv)
     (hca : c.ratchetKey = DY.DiffieHellman.dhPk a)
@@ -1006,42 +928,33 @@ private theorem false_of_noncolliding_nonDhPkPlain
         ({ sk := a } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack from rfl,
         DY.BytesView.view_pack (SubF := DY.DiffieHellman.DhPk.SubF)] at hv
     cases hv
-  have hfind : findRecvChain H.recv msg.ratchetKey = none :=
-    findRecvChain_none_of_hist_tr hHist hH h₁ hc₁ hne hγ
-  have hlow : x25519LowOrder msg.ratchetKey = false :=
-    x25519LowOrder_of_nonDhPkPlain hu
+  have hfind : findRecvChain H.recv msg.ratchetKey = none := findRecvChain_none_of_hist_tr hHist hH h₁ hc₁ hne hγ
+  have hlow : x25519LowOrder msg.ratchetKey = false := x25519LowOrder_of_nonDhPkPlain hu
   let d1 := DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key msg.ratchetKey) H.dhs
   let d2 := DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key c.ratchetKey) H.dhs
-  let x₁ : DY.Bytes × DY.Bytes × HwBytes :=
-    (d1, (gamma' interpretation S g d1).shape, gamma interpretation S g d1)
-  let x₂ : DY.Bytes × DY.Bytes × HwBytes :=
-    (d2, (gamma' interpretation S g d2).shape, gamma interpretation S g d2)
+  let x₁ : DY.Bytes × DY.Bytes × HwBytes := (d1, (gamma' interpretation S g d1).shape, gamma interpretation S g d1)
+  let x₂ : DY.Bytes × DY.Bytes × HwBytes := (d2, (gamma' interpretation S g d2).shape, gamma interpretation S g d2)
   let ckr := (createChain H.rk msg.ratchetKey H.dhs).2
   have hckr_entry : ckr ∈ recvNewTerms interpretation r₀ S g ms t msg :=
     List.mem_cons_of_mem _ (createChain_snd_mem_whisperTrialTerms_tr interpretation r₀ S g
       (runTraceMoves r₀ ms) (honestSalts r₀ ms) H msg hH hver hfind hlow)
   have hx1_memo : x₁ ∈ (gamma' interpretation S g ckr).memo := by
     dsimp only [ckr, createChain, DY.X25519.agree, kdfRk, hkdfBlock2, hmac]
-    exact mem_memo_kdfExtract_left_tr interpretation S g _ _
-      (mem_memo_kdfExtract_right_tr interpretation S g _ _
+    exact mem_memo_kdfExtract_left_tr interpretation S g _ _ (mem_memo_kdfExtract_right_tr interpretation S g _ _
         (mem_memo_dh_tr interpretation S g (DY.X25519.normalizeX25519Key msg.ratchetKey) H.dhs))
   have hx2_memo : x₂ ∈ (gamma' interpretation S g ckr).memo := by
     dsimp only [ckr, createChain, DY.X25519.agree, kdfRk, hkdfBlock2, hmac]
-    refine mem_memo_kdfExtract_left_tr interpretation S g _ _
-      (mem_memo_kdfExtract_left_tr interpretation S g _ _ ?_)
+    refine mem_memo_kdfExtract_left_tr interpretation S g _ _ (mem_memo_kdfExtract_left_tr interpretation S g _ _ ?_)
     rw [hHrk]
     dsimp only [createChain, DY.X25519.agree, kdfRk, hkdfBlock1, hmac]
-    exact mem_memo_kdfExtract_left_tr interpretation S g _ _
-      (mem_memo_kdfExtract_right_tr interpretation S g _ _
+    exact mem_memo_kdfExtract_left_tr interpretation S g _ _ (mem_memo_kdfExtract_right_tr interpretation S g _ _
         (mem_memo_dh_tr interpretation S g (DY.X25519.normalizeX25519Key c.ratchetKey) H.dhs))
   have hx1_new : x₁ ∈ (recvNewTerms interpretation r₀ S g ms t msg).flatMap
       (fun u => (gamma' interpretation S g u).memo) :=
     List.mem_flatMap.mpr ⟨ckr, hckr_entry, hx1_memo⟩
-  have hx2_terms : x₂ ∈
-      ((prefixTerms r₀ (runTraceMoves r₀ ms) (runVis r₀ ms)).flatMap
+  have hx2_terms : x₂ ∈ ((prefixTerms r₀ (runTraceMoves r₀ ms) (runVis r₀ ms)).flatMap
         (fun u => (gamma' interpretation S g u).memo)) ++
-      (recvNewTerms interpretation r₀ S g ms t msg).flatMap
-        (fun u => (gamma' interpretation S g u).memo) :=
+      (recvNewTerms interpretation r₀ S g ms t msg).flatMap (fun u => (gamma' interpretation S g u).memo) :=
     List.mem_append_right _ (List.mem_flatMap.mpr ⟨ckr, hckr_entry, hx2_memo⟩)
   have hsh_ne : x₁.2.1 ≠ x₂.2.1 := by
     dsimp only [x₁, x₂, d1, d2]
@@ -1069,18 +982,15 @@ any non-colliding representation `t` with `parseTrSignalMsg t = some msg`,
 theorem rk_eq_of_noncolliding_caseA'
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
-    (hHist : RecvHistInvTR interpretation S g r₀ ms)
-    (hIW : InstallWitnessTR r₀ (runTraceMoves r₀ ms))
+    (hHist : RecvHistInvTR interpretation S g r₀ ms) (hIW : InstallWitnessTR r₀ (runTraceMoves r₀ ms))
     {st : TRState} {c : RecvChain} {t : DY.Bytes} {msg : TRSignalMsg}
-    (hst : st ∈ availableStates r₀ (runTraceMoves r₀ ms)) (hc : c ∈ st.recv)
-    (hCaseA' : CaseA' c.ratchetKey)
+    (hst : st ∈ availableStates r₀ (runTraceMoves r₀ ms)) (hc : c ∈ st.recv) (hCaseA' : CaseA' c.ratchetKey)
     (hPlain : c.ratchetKey.view? DY.X25519.Variant.SubF = none)
     (hparse : parseTrSignalMsg t = some msg) (hver : msg.version = messageVersion)
     (hγ : gamma interpretation S g msg.ratchetKey = gamma interpretation S g c.ratchetKey)
     (hNotCol : ¬RecvCollision interpretation r₀ S g ms t) :
     msg.ratchetKey = c.ratchetKey := by
-  have hxk : DY.X25519.normalizeX25519Key c.ratchetKey = c.ratchetKey :=
-    x25519Key_of_view_variant_none hPlain
+  have hxk : DY.X25519.normalizeX25519Key c.ratchetKey = c.ratchetKey := x25519Key_of_view_variant_none hPlain
   have hrigid : ShapeRigid c.ratchetKey := hxk ▸ hCaseA'.1
   obtain ⟨a, hca⟩ : ∃ a, c.ratchetKey = DY.DiffieHellman.dhPk a := by
     obtain ⟨a, ha⟩ := hCaseA'.2
@@ -1089,8 +999,7 @@ theorem rk_eq_of_noncolliding_caseA'
   by_contra hsh_ne
   by_cases hns : notSpqrHeaded msg.ratchetKey
   · by_cases hpt : msg.ratchetKey ∈ plaintextTerms (runVis r₀ ms) ++ []
-    · obtain ⟨j, hjn⟩ := ptAtoms_runVis_mem_inv_tr32 r₀ ms [] (by simp)
-        (p := msg.ratchetKey) (by simpa using hpt)
+    · obtain ⟨j, hjn⟩ := ptAtoms_runVis_mem_inv_tr32 r₀ ms [] (by simp) (p := msg.ratchetKey) (by simpa using hpt)
       exact false_of_noncolliding_nonDhPkPlain interpretation hEq r₀ S g ms hHist hIW
         hst hc hca hparse hver (hjn ▸ nonDhPkPlain_randTerm interpretation S g j 32) hγ hNotCol
     by_cases hno : notOpaqueHeaded msg.ratchetKey
@@ -1105,20 +1014,16 @@ theorem rk_eq_of_noncolliding_caseA'
         exact gamma_dhPk_ne_nil_tr interpretation hEq S g a
       have hx₁ : (msg.ratchetKey, (gamma' interpretation S g msg.ratchetKey).shape,
           gamma interpretation S g msg.ratchetKey) ∈
-          (recvNewTerms interpretation r₀ S g ms t msg).flatMap
-            (fun u => (gamma' interpretation S g u).memo) := by
+          (recvNewTerms interpretation r₀ S g ms t msg).flatMap (fun u => (gamma' interpretation S g u).memo) := by
         rw [List.mem_flatMap]
         exact ⟨t, List.mem_cons_self .., parse_rk_mem_memo_tr interpretation S g hparse hne_nil hns hno⟩
       have hx₂ : (c.ratchetKey, c.ratchetKey, gamma interpretation S g c.ratchetKey) ∈
           (prefixTerms r₀ (runTraceMoves r₀ ms) (runVis r₀ ms)).flatMap
             (fun u => (gamma' interpretation S g u).memo) :=
         rk_mem_prefixTerms_memo_tr interpretation S g hst hc hrigid.1
-      have hinj : assumedInjective c.ratchetKey = true :=
-        hca ▸ assumedInjective_dhPk_tr a
-      have hc_not_pt : c.ratchetKey ∉ plaintextTerms (runVis r₀ ms) ++ [] :=
-        hca ▸ dhPk_not_mem_ptAtoms_tr r₀ ms a
-      exact ⟨_, hx₁, _, List.mem_append_left _ hx₂, hsh_ne, Or.inr hinj,
-        fun h1 => False.elim (hpt h1),
+      have hinj : assumedInjective c.ratchetKey = true := hca ▸ assumedInjective_dhPk_tr a
+      have hc_not_pt : c.ratchetKey ∉ plaintextTerms (runVis r₀ ms) ++ [] := hca ▸ dhPk_not_mem_ptAtoms_tr r₀ ms a
+      exact ⟨_, hx₁, _, List.mem_append_left _ hx₂, hsh_ne, Or.inr hinj, fun h1 => False.elim (hpt h1),
         fun h2 => False.elim (hc_not_pt h2),
         hγ⟩
   · exact false_of_noncolliding_nonDhPkPlain interpretation hEq r₀ S g ms hHist hIW

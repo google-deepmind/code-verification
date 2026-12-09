@@ -43,8 +43,7 @@ open DY.Libsignal.Composed
 open Symbolic.Swarm.COMPOSED.CompTermAlgebra
 open Symbolic.Swarm.COMPOSED.CompKeyInversion
 
-private theorem composed_reachable_induction' {Inv : ExecTrace → Prop}
-    (hBase : Inv Trace.nil)
+private theorem composed_reachable_induction' {Inv : ExecTrace → Prop} (hBase : Inv Trace.nil)
     (hStep : ∀ (input : DY.Libsignal.Composed.reachability.Input) (tr : ExecTrace),
       tr.Reachable DY.Libsignal.Composed.reachability →
       DY.Libsignal.Composed.reachability.PreCond input tr → Inv tr →
@@ -55,8 +54,7 @@ private theorem composed_reachable_induction' {Inv : ExecTrace → Prop}
   | Step input hPre hReachPre ih => exact hStep input _ hReachPre hPre ih
 
 /-- `SpqrInv` holds on every trace reachable under `Composed.reachability`. -/
-theorem spqrInv_of_reachable (tr : ExecTrace)
-    (hreach : tr.Reachable DY.Libsignal.Composed.reachability) :
+theorem spqrInv_of_reachable (tr : ExecTrace) (hreach : tr.Reachable DY.Libsignal.Composed.reachability) :
     SpqrInv tr := by
   refine composed_reachable_induction' spqrInv_nil (fun input tr hReachPre hPre hInv => ?_) tr hreach
   rcases input with ⟨⟨i, hi⟩, inp⟩
@@ -96,57 +94,33 @@ theorem spqrInv_of_reachable (tr : ExecTrace)
 
 theorem responderSecrecyQuery_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) :
     DY.Libsignal.PQXDH.AliceInitiatorSecrecyQuery tr (fun t => t.AttackerKnows tr) :=
-  responderSecrecyQuery_of_contracts
-    (Pub := Pub tr)
-    (IKAt := IKAt tr)
-    (SPKAt := SPKAt tr)
-    (PQAt := PQAt tr)
-    (CompAliceSlot := AliceSlot tr)
-    (fun hk => pub_of_knows hinv hk)
-    (fun hkeys hblk hpub => pub_handshakeBlock_inv hinv hkeys hblk hpub)
-    (fun h => pub_agree_dhPk hinv h)
-    (fun h => Pub.inv_ss hinv h)
-    (fun h => not_pub_coins hinv h)
-    (fun hik hpub => pub_IK hinv hik hpub)
-    (fun hspk hpub => pub_SPK hinv hspk hpub)
-    (fun hpq hpub => pub_PQ hinv hpq hpub)
-    (fun hslot hpub => pub_EK hinv hslot hpub)
-    (fun a b ikA ikB spk pqpk opk ek ct keys i hev =>
+  responderSecrecyQuery_of_contracts (Pub := Pub tr) (IKAt := IKAt tr) (SPKAt := SPKAt tr) (PQAt := PQAt tr)
+    (CompAliceSlot := AliceSlot tr) (fun hk => pub_of_knows hinv hk)
+    (fun hkeys hblk hpub => pub_handshakeBlock_inv hinv hkeys hblk hpub) (fun h => pub_agree_dhPk hinv h)
+    (fun h => Pub.inv_ss hinv h) (fun h => not_pub_coins hinv h) (fun hik hpub => pub_IK hinv hik hpub)
+    (fun hspk hpub => pub_SPK hinv hspk hpub) (fun hpq hpub => pub_PQ hinv hpq hpub)
+    (fun hslot hpub => pub_EK hinv hslot hpub) (fun a b ikA ikB spk pqpk opk ek ct keys i hev =>
       hinv.aliceDone a b ikA ikB spk pqpk opk ek ct keys i hev)
 
 theorem initiatorSecrecyQuery_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) :
     DY.Libsignal.PQXDH.BobResponderSecrecyQuery tr (fun t => t.AttackerKnows tr) :=
-  initiatorSecrecyQuery_of_contracts
-    (Pub := Pub tr)
-    (IKAt := IKAt tr)
-    (SPKAt := SPKAt tr)
-    (PQAt := PQAt tr)
-    (OPKAt := OPKAt tr)
-    (CompAliceSlot := AliceSlot tr)
-    (fun hk => pub_of_knows hinv hk)
-    (fun hkeys hblk hpub => pub_handshakeBlock_inv hinv hkeys hblk hpub)
-    (fun h => pub_agree_dhPk hinv h)
-    (fun h => Pub.inv_ss hinv h)
-    (fun h => not_pub_coins hinv h)
-    (fun hik hpub => (pub_IK hinv hik hpub).imp
+  initiatorSecrecyQuery_of_contracts (Pub := Pub tr) (IKAt := IKAt tr) (SPKAt := SPKAt tr) (PQAt := PQAt tr)
+    (OPKAt := OPKAt tr) (CompAliceSlot := AliceSlot tr) (fun hk => pub_of_knows hinv hk)
+    (fun hkeys hblk hpub => pub_handshakeBlock_inv hinv hkeys hblk hpub) (fun h => pub_agree_dhPk hinv h)
+    (fun h => Pub.inv_ss hinv h) (fun h => not_pub_coins hinv h) (fun hik hpub => (pub_IK hinv hik hpub).imp
       (fun ⟨j, hj⟩ => ⟨j, hj⟩) (fun ⟨j, hj⟩ => ⟨j, hj⟩))
-    (fun hspk hpub => (pub_SPK hinv hspk hpub).imp id (fun ⟨j, hj⟩ => ⟨j, hj⟩))
-    (fun hpq hpub => pub_PQ hinv hpq hpub)
-    (fun hopk hpub => pub_OPK hinv hopk hpub)
-    (fun hslot hpub => let ⟨j, hj⟩ := pub_EK hinv hslot hpub; ⟨j, hj⟩)
+    (fun hspk hpub => (pub_SPK hinv hspk hpub).imp id (fun ⟨j, hj⟩ => ⟨j, hj⟩)) (fun hpq hpub => pub_PQ hinv hpq hpub)
+    (fun hopk hpub => pub_OPK hinv hopk hpub) (fun hslot hpub => let ⟨j, hj⟩ := pub_EK hinv hslot hpub; ⟨j, hj⟩)
     (fun a b ikA ikB spk pqpk opk ek ct keys i hev => by
-      obtain ⟨t, sA, hi, hslot, hA, hikA, hek, hagr, _⟩ :=
-        hinv.aliceDone a b ikA ikB spk pqpk opk ek ct keys i hev
+      obtain ⟨t, sA, hi, hslot, hA, hikA, hek, hagr, _⟩ := hinv.aliceDone a b ikA ikB spk pqpk opk ek ct keys i hev
       exact ⟨t, sA, hi, hslot, hA, hikA, hek, hagr⟩)
     (fun b a ikB ikA spk pqpk opk ek ct keys i hBob => by
-      obtain ⟨sB, sS, sQ, o, e, hB, hikB, hS, hspk, hQ, hpqpk, ho, hopk,
-        _hcan, hdec, hkeys, _hreg, hauth⟩ :=
+      obtain ⟨sB, sS, sQ, o, e, hB, hikB, hS, hspk, hQ, hpqpk, ho, hopk, _hcan, hdec, hkeys, _hreg, hauth⟩ :=
         hinv.bobDone b a ikB ikA spk pqpk opk ek ct keys i hBob
       exact ⟨sB, sS, sQ, o, e, hB, hikB, hS, hspk, hQ, hpqpk, ho, hopk, hdec, hkeys, hauth⟩)
     (fun hBob hsOComp => hinv.compOpk_loggedBefore hBob hsOComp)
 
-theorem authenticationQuery_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) :
-    AuthenticationQuery tr := by
+theorem authenticationQuery_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) : AuthenticationQuery tr := by
   intro b a ikB ikA spk pqpk opk ek ct keys i hBob
   obtain ⟨sB, sS, sQ, o, e, _, h_ikB, _, h_spk, _, h_pqpk, _, h_opk, _, hdec, hkeys,
     ⟨r, vkA, hon, hr_lt, hreg⟩, hor⟩ :=
@@ -158,30 +132,24 @@ theorem authenticationQuery_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) :
     have hbob7 : bobAgreement sB sS sQ o ikA ek ct = some keys := by
       rw [bobAgreement_eq_some_iff, ← hdec]
       exact hkeys
-    have hrk :
-        keys.rk =
+    have hrk : keys.rk =
           (aliceAgreement sA (rnd t 32) (DiffieHellman.dhPk sB) spk' (PQKem.kemPk sQ) opk' (rnd (t + 1) 32)).2.rk :=
       congrArg HandshakeKeys.rk (congrArg Prod.snd hAliceAgree)
     obtain ⟨hdh1, _, hdh3, hdh4, _, _, _⟩ := bobAgreement_rk_eq_aliceAgreement_rk hbob7 hrk
     rw [hikA] at hdh1
-    have hSameSpk : SameDHKey (DiffieHellman.dhPk sS) spk' :=
-      sameDHKey_of_agree_eq_uncond hdh1
+    have hSameSpk : SameDHKey (DiffieHellman.dhPk sS) spk' := sameDHKey_of_agree_eq_uncond hdh1
     have hdh3' : agree ek sS = agree (DiffieHellman.dhPk (rnd t 32)) sS := by
       rw [hdh3, ← agree_of_sameDHKey hSameSpk (rnd t 32), agree_comm]
-    have hSameEk : SameDHKey ek (DiffieHellman.dhPk (rnd t 32)) :=
-      sameDHKey_of_agree_right_eq hdh3'
-    have hmap_eq :
-        o.map (agree (DiffieHellman.dhPk (rnd t 32)) ·) = opk'.map (agree · (rnd t 32)) := by
+    have hSameEk : SameDHKey ek (DiffieHellman.dhPk (rnd t 32)) := sameDHKey_of_agree_right_eq hdh3'
+    have hmap_eq : o.map (agree (DiffieHellman.dhPk (rnd t 32)) ·) = opk'.map (agree · (rnd t 32)) := by
       rw [← hdh4]
       congr 1
       funext x
       exact (agree_of_sameDHKey hSameEk x).symm
-    have hSameOpk : SameOPK (o.map DiffieHellman.dhPk) opk' :=
-      sameOPK_of_map_agree_eq_uncond hmap_eq
+    have hSameOpk : SameOPK (o.map DiffieHellman.dhPk) opk' := sameOPK_of_map_agree_eq_uncond hmap_eq
     cases hon with
     | false =>
-      have hcomp : tr.EventLoggedAt (PQXDHEvent.CompromisedIK a ikA) (r + 1) :=
-        hinv.irCorrupt a ikA vkA r hreg
+      have hcomp : tr.EventLoggedAt (PQXDHEvent.CompromisedIK a ikA) (r + 1) := hinv.irCorrupt a ikA vkA r hreg
       have hne : r + 1 ≠ i := by
         intro hEq
         have hcomp' := hcomp
@@ -199,9 +167,7 @@ theorem authenticationQuery_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) :
       subst hsA
       have ha : a' = a := ikAt_owner_unique hA hA₀
       subst ha
-      exact .inl ⟨b', ikA, DiffieHellman.dhPk sB, spk', opk', ek,
-        ct, keys, t + 5,
-        hAlice, hj, hSameSpk, hSameOpk⟩
+      exact .inl ⟨b', ikA, DiffieHellman.dhPk sB, spk', opk', ek, ct, keys, t + 5, hAlice, hj, hSameSpk, hSameOpk⟩
   · exact .inr (.inl hcik)
   · exact .inr (.inr (.inl hcspk))
   · exact .inr (.inr (.inr hbdh))

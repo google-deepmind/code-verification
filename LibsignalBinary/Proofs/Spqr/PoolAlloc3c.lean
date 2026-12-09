@@ -47,11 +47,11 @@ export LibsignalBinary.Proofs.Spqr.PoolAlloc3c1 (
 )
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails GName Reaches regsOwn StackBelow
   sepConj_mono_right pure_sepConj_intro_left sepExists_intro sepExists_mono
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngBlock)
 open VerifiedLibraries.MuslRust (memmoveInBufSpec)
 open CryptoVerification.LibsignalSpqrV1 (PolyDecoder Chunk)
@@ -105,8 +105,8 @@ theorem poly_add_chunk_shared_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   have hpts16_pull : PolyDecoderOwn (MallocngBlock γ) selfPtr .full dec ⊢
       ⌜dec.pts.length = 16⌝ ∗ PolyDecoderOwn (MallocngBlock γ) selfPtr .full dec := by
     unfold PolyDecoderOwn
-    refine Carbon.sepExists_elim fun pad => ?_
-    refine Carbon.pure_sepConj_elim_left fun ⟨h1, h2, h3, h4⟩ => ?_
+    refine AtomSep.sepExists_elim fun pad => ?_
+    refine AtomSep.pure_sepConj_elim_left fun ⟨h1, h2, h3, h4⟩ => ?_
     refine pure_sepConj_intro_left h2 ?_
     refine Entails.trans ?_ (sepExists_intro _ pad)
     exact pure_sepConj_intro_left ⟨h1, h2, h3, h4⟩ Entails.rfl

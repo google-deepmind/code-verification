@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.WordRAM.Session.Fig8CkaEngineSOK  -- proof-setup: allow-public-import Engine invariants and PureAuxBundle helpers appear in exported signatures
+import Computational.Proofs.WordRAM.Compile.AutoAbsInt.SessionWalker
 
 /-!
 # Shared Parametric `SessOK` Lifting for `SM/Engine` Handlers (`Fig8CkaEngineHandlers`)
@@ -639,51 +640,20 @@ theorem cpaMB_iteE_u₀ {Γ : List CkaT} {a : CkaT}
     SOK P (cpaE MB (.ite b et ef)) Q (Bb + Bbody) :=
   Fig8CkaLiftE.liftReE_ite_u hb ht hf
 
-local notation "cpaMB_iteE_u" =>
-  cpaMB_iteE_u₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation:25 h:25 " <~ " hB:26 => (h |> fun _h => SessOK.conseq _h (fun _ hp => hp) (fun _ _ _ hq => hq) hB)
+local notation:25 h:25 " <~T " hB:26 => (h |> fun _h => SessOK.conseq _h (fun _ hp => hp) (fun _ _ _ _ => trivial) hB)
 
-local notation "cpaMB_noOp" =>
-  cpaMB_noOp₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_orE" =>
-  cpaMB_orE₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_ret" =>
-  cpaMB_ret₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_bind" =>
-  cpaMB_bind₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_ite" =>
-  cpaMB_ite₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_ite_u" =>
-  cpaMB_ite_u₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_caseOpt" =>
-  cpaMB_caseOpt₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_pair" =>
-  cpaMB_pair₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_let" =>
-  cpaMB_let₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_caseSum" =>
-  cpaMB_caseSum₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_iteE_u" => cpaMB_iteE_u₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_noOp" => cpaMB_noOp₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_orE" => cpaMB_orE₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_ret" => cpaMB_ret₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_bind" => cpaMB_bind₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_ite" => cpaMB_ite₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_ite_u" => cpaMB_ite_u₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_caseOpt" => cpaMB_caseOpt₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_pair" => cpaMB_pair₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_let" => cpaMB_let₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_caseSum" => cpaMB_caseSum₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
 
 theorem exposeGoalP {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {Ix : Iface S T}
     {wx : ℕ} {encx : (b : S.Base) → S.den b → List Bool} {Ax : AnsPred Ix} {Wdx : SiteD O Ix}
@@ -1181,92 +1151,30 @@ local notation "vpT" =>
     (E := ℕ × CryptoGames.Ratchet.LibsignalInst.LibsignalCiphertextWithSalt32)
     (γvT := γvT) (svT := svT) (ssvT := ssvT) (rsvT := rsvT)
 
-local notation "cpaMB_noOp_eq" =>
-  cpaMB_noOp_eq₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "sessOK_le" =>
-  sessOK_le₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "sessOK_conseqQ" =>
-  sessOK_conseqQ₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "sessOK_leE" =>
-  sessOK_leE₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "sessOK_conseqQE" =>
-  sessOK_conseqQE₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_some" =>
-  cpaMB_some₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_not" =>
-  cpaMB_not₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_and" =>
-  cpaMB_and₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_bool" =>
-  cpaMB_bool₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_unit" =>
-  cpaMB_unit₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_none" =>
-  cpaMB_none₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_inl" =>
-  cpaMB_inl₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "cpaMB_inr" =>
-  cpaMB_inr₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-local notation "liftReE_pair" =>
-  Fig8CkaLiftE.liftReE_pair (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
-local notation "liftReE_some" =>
-  Fig8CkaLiftE.liftReE_some (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
-local notation "liftReE_none" =>
-  Fig8CkaLiftE.liftReE_none (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
-local notation "liftReE_inl" =>
-  Fig8CkaLiftE.liftReE_inl (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
-local notation "liftReE_inr" =>
-  Fig8CkaLiftE.liftReE_inr (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
-local notation "liftReE_unit" =>
-  Fig8CkaLiftE.liftReE_unit (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
-local notation "liftReE_bool" =>
-  Fig8CkaLiftE.liftReE_bool (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
-local notation "liftReE_not" =>
-  Fig8CkaLiftE.liftReE_not (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
-local notation "liftReE_and" =>
-  Fig8CkaLiftE.liftReE_and (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
-local notation "liftReE_ite_u" =>
-  Fig8CkaLiftE.liftReE_ite_u (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
-local notation "liftReE_compilePureAuxExpr_op" =>
-  Fig8CkaLiftE.liftReE_compilePureAuxExpr_op (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0)
-    (enc := aEnc ℓ Pt) (A := A) (Wd := Wd)
+local notation "cpaMB_noOp_eq" => cpaMB_noOp_eq₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "sessOK_le" => sessOK_le₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "sessOK_conseqQ" => sessOK_conseqQ₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "sessOK_leE" => sessOK_leE₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "sessOK_conseqQE" => sessOK_conseqQE₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_some" => cpaMB_some₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_not" => cpaMB_not₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_and" => cpaMB_and₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_bool" => cpaMB_bool₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_unit" => cpaMB_unit₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_none" => cpaMB_none₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_inl" => cpaMB_inl₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "cpaMB_inr" => cpaMB_inr₀ (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
+local notation "liftReE_pair" => Fig8CkaLiftE.liftReE_pair (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
+local notation "liftReE_some" => Fig8CkaLiftE.liftReE_some (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
+local notation "liftReE_none" => Fig8CkaLiftE.liftReE_none (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
+local notation "liftReE_inl" => Fig8CkaLiftE.liftReE_inl (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
+local notation "liftReE_inr" => Fig8CkaLiftE.liftReE_inr (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
+local notation "liftReE_unit" => Fig8CkaLiftE.liftReE_unit (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
+local notation "liftReE_bool" => Fig8CkaLiftE.liftReE_bool (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
+local notation "liftReE_not" => Fig8CkaLiftE.liftReE_not (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
+local notation "liftReE_and" => Fig8CkaLiftE.liftReE_and (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
+local notation "liftReE_ite_u" => Fig8CkaLiftE.liftReE_ite_u (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (A := A) (Wd := Wd)
+local notation "liftReE_compilePureAuxExpr_op" => Fig8CkaLiftE.liftReE_compilePureAuxExpr_op (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := I) (hw0 := hw0) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd)
 
 local notation "VPI" => VpInv γOK svOK ssvOK rsvOK rsvCost rsvInit rsvStep
 local notation "ESI" => EsInv γOK svOK ssvOK rsvOK rsvCost hsOK rsvInit rsvStep
@@ -1391,42 +1299,12 @@ abbrev RevealSpec (hk : HooksC OO I₁ γvT svT ssvT rsvT hsT)
         hsOK (k + 1) y.2 ∧ ∀ st, y.1 = some st → psOK st)
       Breveal
 
-local notation "StartSendH" =>
-  StartSendSpec (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-    (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK) (rsvOK := rsvOK) (rsvCost := rsvCost)
-    (hsOK := hsOK) (rsvInit := rsvInit) (rsvStep := rsvStep)
-local notation "FsSendH" =>
-  FsSendSpec (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-    (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK) (rsvOK := rsvOK) (rsvCost := rsvCost)
-    (hsOK := hsOK) (rsvInit := rsvInit) (rsvStep := rsvStep)
-local notation "StartRecvH" =>
-  StartRecvSpec (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-    (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK) (rsvOK := rsvOK) (rsvCost := rsvCost)
-    (hsOK := hsOK) (rsvInit := rsvInit) (rsvStep := rsvStep)
-local notation "FsRecvH" =>
-  FsRecvSpec (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-    (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK) (rsvOK := rsvOK) (rsvCost := rsvCost)
-    (hsOK := hsOK) (rsvInit := rsvInit) (rsvStep := rsvStep)
-local notation "CommitH" =>
-  CommitSpec (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-    (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK) (rsvOK := rsvOK) (rsvCost := rsvCost)
-    (hsOK := hsOK) (rsvInit := rsvInit) (rsvStep := rsvStep)
-local notation "RevealH" =>
-  RevealSpec (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0)
-    (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac)
-    (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK) (rsvOK := rsvOK) (rsvCost := rsvCost)
-    (hsOK := hsOK) (rsvInit := rsvInit) (rsvStep := rsvStep)
+local notation "StartSendH" => StartSendSpec (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac) (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK) (rsvOK := rsvOK) (rsvCost := rsvCost) (hsOK := hsOK) (rsvInit := rsvInit) (rsvStep := rsvStep)
+local notation "FsSendH" => FsSendSpec (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac) (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK) (rsvOK := rsvOK) (rsvCost := rsvCost) (hsOK := hsOK) (rsvInit := rsvInit) (rsvStep := rsvStep)
+local notation "StartRecvH" => StartRecvSpec (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac) (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK) (rsvOK := rsvOK) (rsvCost := rsvCost) (hsOK := hsOK) (rsvInit := rsvInit) (rsvStep := rsvStep)
+local notation "FsRecvH" => FsRecvSpec (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac) (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK) (rsvOK := rsvOK) (rsvCost := rsvCost) (hsOK := hsOK) (rsvInit := rsvInit) (rsvStep := rsvStep)
+local notation "CommitH" => CommitSpec (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac) (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK) (rsvOK := rsvOK) (rsvCost := rsvCost) (hsOK := hsOK) (rsvInit := rsvInit) (rsvStep := rsvStep)
+local notation "RevealH" => RevealSpec (ℓ := ℓ) (w := w) (Pt := Pt) (W := W) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (idOf := idOf) (B0 := B0) (I := I) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := I₁) (sMac := sMac) (qMac := qMac) (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK) (rsvOK := rsvOK) (rsvCost := rsvCost) (hsOK := hsOK) (rsvInit := rsvInit) (rsvStep := rsvStep)
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem vpStep (hMono : InvMono γOK svOK ssvOK rsvOK hsOK) {ptCap k : ℕ}
@@ -1444,11 +1322,108 @@ private theorem cgsStep (hMono : InvMono γOK svOK ssvOK rsvOK hsOK)
   hg.mono_vp (fun _ => vpStep hMono) hk
 
 local macro "cpaProj" e:term:max hno:term:max hpost:term:max : term =>
-  `(cpaMB_noOp $e $hno (fun _ _ _ => trivial) $hpost)
+  `(cpaMB_noOp $e (by exact $hno) (fun _ _ _ => by exact trivial) $hpost)
 
 local macro "cpaTriv" e:term:max : term =>
-  `(cpaMB_noOp $e rfl (fun _ _ _ => trivial) (fun _ _ _ => trivial))
+  `(cpaMB_noOp $e (by exact rfl) (fun _ _ _ => by exact trivial) (fun _ _ _ => trivial))
 
+local macro "peel " r:ident n:num : tactic => do
+  let e ← `(Lean.Parser.Tactic.elimTarget| $r:ident)
+  match n.getNat with
+  | 1 => `(tactic| rcases $e with _ | ⟨_, _⟩)
+  | 2 => `(tactic| rcases $e with _ | ⟨_, _ | ⟨_, _⟩⟩)
+  | 3 => `(tactic| rcases $e with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩)
+  | 4 => `(tactic| rcases $e with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩)
+  | 5 => `(tactic| rcases $e with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩)
+  | 6 => `(tactic| rcases $e with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩⟩)
+  | 7 => `(tactic| rcases $e with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩⟩⟩)
+  | _ => `(tactic| rcases $e with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩⟩⟩⟩)
+
+local macro "cP" n:num f:term:max : term =>
+  `(cpaProj _ rfl (fun ρ hP _ => by peel ρ $n; exact $f hP))
+local macro "cPE" n:num e:term:max f:term:max : term =>
+  `(cpaProj $e rfl (fun ρ hP _ => by peel ρ $n; exact $f hP))
+local macro "cPR" n:num f:term:max : term =>
+  `(cpaProj _ rfl (fun ρ hP _ => by have _hx := $f ρ hP; peel ρ $n; exact _hx))
+
+private theorem abortWin_ok {Γ : List CkaT} {P : ECtx Γ → Prop} {esE : Expr OO Γ (esTy vpT hsT)}
+    (hes : SOK P (cpaE MB esE) (fun _ _ => True) 0) :
+    SOK P (cpaE MB (orE (esAbort esE) (cGsWin (esG esE)))) (fun _ _ => True) 0 :=
+  (cpaMB_orE ((Fig8CkaLiftE.liftReE_snd (Fig8CkaLiftE.liftReE_snd hes)) <~T le_rfl)
+    ((Fig8CkaLiftE.liftReE_fst (Fig8CkaLiftE.liftReE_snd (Fig8CkaLiftE.liftReE_snd
+      (Fig8CkaLiftE.liftReE_fst hes)))) <~T le_rfl)) <~T (by omega)
+
+private theorem pGetSt_ok {qep k kG rawCap mCap ptCap Bmax : ℕ}
+    {Γ : List CkaT} {P : ECtx Γ → Prop}
+    {sE : Expr OO Γ (cGsTy vpT)} {pE : Expr OO Γ .bool}
+    (hs : SOK P (cpaE MB sE) (fun _ gv => CGSI ptCap k qep kG rawCap mCap ptCap Bmax gv) 0)
+    (hp : SOK P (cpaE MB pE) (fun _ _ => True) 0) :
+    SOK P (cpaE MB (pGet (cGsSt sE) pE)) (fun _ sv => VPI ptCap k sv) 0 := by
+  dsimp only [pGet, cGsSt]
+  exact (cpaE_let_noOp (sMac := sMac) (qMac := qMac) (liftReE_pair (Fig8CkaLiftE.liftReE_fst hs) hp) rfl
+    (fun ρ _ _ => by rcases ρ with _ | ⟨⟨_, pb⟩, _⟩; change Bool at pb; exact ⟨trivial, by cases pb <;> exact trivial⟩)
+    (fun ρ hP _ => by
+      rcases ρ with _ | ⟨⟨st, pb⟩, _⟩
+      obtain ⟨_, hg, rfl⟩ := hP.2.1
+      change Bool at pb
+      cases pb <;> [exact hg.1; exact hg.2.1])) <~ (by omega : 0 + 0 ≤ 0)
+
+private theorem retNoneEs_ok (hMono : InvMono γOK svOK ssvOK rsvOK hsOK)
+    {outT : CkaT} {qep k rawCap mCap ptCap Bmax B : ℕ}
+    {Qout : MapD outT → Prop} {Γ : List CkaT} {P : ECtx Γ → Prop}
+    {esE : Expr OO Γ (esTy vpT hsT)}
+    (hes : SOK P (cpaE MB esE) (fun _ ev => ESI qep k rawCap mCap ptCap Bmax ev) 0) :
+    SOK P (cpaC MB (.ret (.pair (Expr.none (t := outT)) esE)))
+      (fun _ (out : Option (MapD outT) × CES ℓ Pt γvT svT ssvT rsvT hsT) =>
+        ESI qep (k + 1) rawCap mCap ptCap Bmax out.2 ∧ ∀ x, out.1 = some x → Qout x) B :=
+  (cpaMB_ret (cpaMB_pair (cpaMB_none outT (P := P)) hes)).conseq (fun _ h => h)
+    (fun _ _ _ ⟨ho, he⟩ => ⟨he.mono hMono (Nat.le_succ k), fun _ hx => by rw [ho] at hx; cases hx⟩) (Nat.zero_le _)
+
+private theorem retAbortEs_ok (hMono : InvMono γOK svOK ssvOK rsvOK hsOK)
+    {outT : CkaT} {qep k rawCap mCap ptCap Bmax B : ℕ}
+    {Qout : MapD outT → Prop} {Γ : List CkaT} {P : ECtx Γ → Prop}
+    {esE : Expr OO Γ (esTy vpT hsT)}
+    (hes : SOK P (cpaE MB esE) (fun _ ev => ESI qep k rawCap mCap ptCap Bmax ev) 0) :
+    SOK P (cpaC MB (.ret (.pair (Expr.none (t := outT)) (esSetAbort esE (.bool true)))))
+      (fun _ (out : Option (MapD outT) × CES ℓ Pt γvT svT ssvT rsvT hsT) =>
+        ESI qep (k + 1) rawCap mCap ptCap Bmax out.2 ∧ ∀ x, out.1 = some x → Qout x) B :=
+  (cpaMB_ret (cpaMB_pair (cpaMB_none outT (P := P))
+    (esSetAbort_esInv (sMac := sMac) (qMac := qMac)
+      (hes.conseq (fun _ h => h) (fun _ _ _ h => h.mono hMono (Nat.le_succ k)) le_rfl)
+      (cpaMB_bool P true)))).conseq (fun _ h => h)
+    (fun _ _ _ ⟨ho, he⟩ => ⟨he, fun _ hx => by rw [ho] at hx; cases hx⟩) (Nat.zero_le _)
+
+private theorem retNoneEsSetH_ok (hMono : InvMono γOK svOK ssvOK rsvOK hsOK)
+    {outT : CkaT} {qep k rawCap mCap ptCap Bmax B : ℕ}
+    {Qout : MapD outT → Prop} {Γ : List CkaT} {P : ECtx Γ → Prop}
+    {esE : Expr OO Γ (esTy vpT hsT)} {hE : Expr OO Γ hsT}
+    (hes : SOK P (cpaE MB esE) (fun _ (ev : CES ℓ Pt γvT svT ssvT rsvT hsT) => CGSI ptCap k qep k rawCap mCap ptCap Bmax ev.1) 0)
+    (hh : SOK P (cpaE MB hE) (fun _ hv => hsOK (k + 1) hv) 0) :
+    SOK P (cpaC MB (.ret (.pair (Expr.none (t := outT)) (esMk (esG esE) hE (.bool true)))))
+      (fun _ (out : Option (MapD outT) × CES ℓ Pt γvT svT ssvT rsvT hsT) =>
+        ESI qep (k + 1) rawCap mCap ptCap Bmax out.2 ∧ ∀ x, out.1 = some x → Qout x) B :=
+  (cpaMB_ret (cpaMB_pair (cpaMB_none outT (P := P))
+    (esMk_sessOK (sMac := sMac) (qMac := qMac) (g := esG esE)
+      ((Fig8CkaLiftE.liftReE_fst hes).conseq (fun _ h => h)
+        (fun _ _ _ ⟨_, h, heq⟩ => heq ▸ cgsStep hMono (Nat.le_succ k) h) le_rfl)
+      hh (cpaMB_bool P true)))).conseq
+    (fun _ h => h) (fun _ _ _ ⟨ho, hg, hh', _⟩ => ⟨⟨hg, hh'⟩, fun _ hx => by rw [ho] at hx; cases hx⟩)
+    (Nat.zero_le _)
+
+private theorem retRejInl_ok {qep k rawCap mCap ptCap Bmax B : ℕ}
+    {rrMsgOK : ℕ × CM ℓ Pt → Prop} {Γ : List CkaT} {P : ECtx Γ → Prop}
+    {esOutE : Expr OO Γ (esTy vpT hsT)}
+    (hes : SOK P (cpaE MB esOutE) (fun _ ev => ESI qep (k + 1) rawCap mCap ptCap Bmax ev) 0) :
+    SOK P (cpaC MB (.ret (.pair (.some (.inl (u := (.prod .nat (.prod .nat (.opt (.base .msg))) : CkaT)) .unit)) esOutE)))
+      (fun _ (out : Option (CRR ℓ Pt) × CES ℓ Pt γvT svT ssvT rsvT hsT) =>
+        ESI qep (k + 1) rawCap mCap ptCap Bmax out.2 ∧
+        ∀ rr, out.1 = some rr → ∀ t' i' mo', rr = .inr (t', i', mo') →
+          t' ≤ k + 1 ∧ i' ≤ Bmax ∧ (∀ m', mo' = some m' → rrMsgOK (i', m'))) B :=
+  (cpaMB_ret (cpaMB_pair (cpaMB_some (cpaMB_inl (.prod .nat (.prod .nat (.opt (.base .msg)))) (cpaMB_unit P))) hes)).conseq
+    (fun _ h => h)
+    (fun _ _ _ ⟨⟨_, ⟨_, _, huEq⟩, hoEq⟩, he⟩ =>
+      ⟨he, fun _ hEq _ _ _ hInr => by rw [hoEq] at hEq; injection hEq with hEq; rw [← hEq, huEq] at hInr; cases hInr⟩)
+    (Nat.zero_le _)
 
 /-- **`vSendStep1C`** (`B = Bh + Bctx + Bp + Bs + Br + BstartSend`). -/
 theorem vSendStep1C_sessOK
@@ -1481,105 +1456,61 @@ theorem vSendStep1C_sessOK
       (Bh + Bctx + Bp + Bs + Br + BstartSend) := by
   have h1 : Fits w 1 := fits_small_of_hw64 hw64 (by norm_num)
   dsimp only [vSendStep1C]
-  refine sessOK_le ?hB (cpaMB_let (Bb := BstartSend)
-    (cpaMB_pair hh (cpaMB_pair hctx (cpaMB_pair hp (cpaMB_pair hs hr)))) ?_); case hB => omega
+  refine (cpaMB_let (Bb := BstartSend) (cpaMB_pair hh (cpaMB_pair hctx (cpaMB_pair hp (cpaMB_pair hs hr)))) ?_) <~ (by omega)
   refine exposeGoalP ?_; intro P1
-  let tupTy : CkaT :=
-    .prod hsT (.prod (cGsTy vpT) (.prod .bool (.prod vpT (.opt (.base .ccoins)))))
+  let tupTy : CkaT := .prod hsT (.prod (cGsTy vpT) (.prod .bool (.prod vpT (.opt (.base .ccoins)))))
   let s0E : Expr OO (tupTy :: Γ) vpT := .fst (.snd (.snd (.snd (.var .zero))))
-  have hCond : SOK P1
-      (cpaE MB (sendsInE (vpId s0E) (.add (vpTcurNat s0E) (.nat 1))))
-      (fun _ _ => True) 0 := by
-    refine cpaMB_noOp (sendsInE (vpId s0E) (.add (vpTcurNat s0E) (.nat 1))) rfl ?_ (fun _ _ _ => trivial)
-    intro ρ hP _
-    rcases ρ with _ | ⟨⟨_, _, _, ⟨_, _, _, _, _, _, tc0⟩, _⟩, _⟩
-    change ℕ at tc0
-    have htc : tc0 ≤ k := hP.2.2.2.2.1.1
-    exact exprFitsW_sendsInE hw64 _ _ _ trivial ⟨trivial, h1, lt_of_le_of_lt (show tc0 + 1 ≤ k + 1 by omega) hk1⟩
-  refine sessOK_le ?hB (cpaMB_ite_u (Bbody := BstartSend) hCond ?_ ?_); case hB => omega
+  have hCond : SOK P1 (cpaE MB (sendsInE (vpId s0E) (.add (vpTcurNat s0E) (.nat 1)))) (fun _ _ => True) 0 :=
+    cpaMB_noOp _ rfl (fun ρ hP _ => by
+      peel ρ 1
+      exact exprFitsW_sendsInE hw64 _ _ _ trivial ⟨trivial, h1, lt_of_le_of_lt (Nat.add_le_add_right hP.2.2.2.2.1.1 1) hk1⟩)
+      (fun _ _ _ => trivial)
+  refine (cpaMB_ite_u (Bbody := BstartSend) hCond ?_ ?_) <~ (by omega)
   · have hCall := hStartSend (Γh := tupTy :: Γ) (Ph := P1)
       (.fst (.var .zero)) (.fst (.snd (.var .zero))) (.fst (.snd (.snd (.var .zero))))
-      (.add (vpTcurNat s0E) (.nat 1)) (vpΓ s0E) (vpRoot s0E)
-      (.snd (.snd (.snd (.snd (.var .zero)))))
-      (cpaProj _ rfl (fun ρ hP _ => by rcases ρ with _ | ⟨⟨h0, _⟩, _⟩; exact hP.2.1))
-      (cpaProj _ rfl (fun ρ hP _ => by rcases ρ with _ | ⟨⟨_, ctx0, _⟩, _⟩; exact hP.2.2.1))
-      (cpaTriv _)
+      (.add (vpTcurNat s0E) (.nat 1)) (vpΓ s0E) (vpRoot s0E) (.snd (.snd (.snd (.snd (.var .zero)))))
+      (cP 1 (·.2.1)) (cP 1 (·.2.2.1)) (cpaTriv _)
       (cpaMB_noOp _ rfl
-        (fun ρ hP _ => by
-          rcases ρ with _ | ⟨⟨_, _, _, ⟨_, _, _, _, _, _, tc0⟩, _⟩, _⟩
-          change ℕ at tc0
-          have htc : tc0 ≤ k := hP.2.2.2.2.1.1
-          exact ⟨trivial, h1, lt_of_le_of_lt (show tc0 + 1 ≤ k + 1 by omega) hk1⟩)
-        (fun ρ hP _ => by
-          rcases ρ with _ | ⟨⟨_, _, _, ⟨_, _, _, _, _, _, tc0⟩, _⟩, _⟩
-          change ℕ at tc0
-          have htc : tc0 ≤ k := hP.2.2.2.2.1.1
-          exact Nat.add_le_add_right htc 1))
-      (cpaProj _ rfl (fun ρ hP _ => by rcases ρ with _ | ⟨⟨_, _, _, s0, _⟩, _⟩; exact hP.2.2.2.2.1.2.2.2.1))
-      (cpaProj _ rfl (fun ρ hP _ => by rcases ρ with _ | ⟨⟨_, _, _, s0, _⟩, _⟩; exact hP.2.2.2.2.1.2.2.2.2.1))
-      (cpaProj _ rfl (fun ρ hP _ => by rcases ρ with _ | ⟨⟨_, _, _, _, r0⟩, _⟩; exact hP.2.2.2.2.2))
-    refine sessOK_le ?hB (cpaMB_bind (Bb := 0) hCall ?_); case hB => omega
-    let resTy : CkaT :=
-      .prod (.opt (.prod γvT (.prod (.base .t) (.prod svT ssvT)))) hsT
-    refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := 0)
-      (Qa := fun _ (x : MapD γvT × Pt ×
-          MapD svT × MapD ssvT) =>
-        (BitCodec.encode x.2.1).length ≤ ptCap ∧
-        γOK (k + 1) x.1 ∧ svOK (k + 1) x.2.2.1 ∧ ssvOK k x.2.2.2)
+        (fun ρ hP _ => by peel ρ 1; exact ⟨trivial, h1, lt_of_le_of_lt (Nat.add_le_add_right hP.2.2.2.2.1.1 1) hk1⟩)
+        (fun ρ hP _ => by peel ρ 1; exact Nat.add_le_add_right hP.2.2.2.2.1.1 1))
+      (cP 1 (·.2.2.2.2.1.2.2.2.1)) (cP 1 (·.2.2.2.2.1.2.2.2.2.1)) (cP 1 (·.2.2.2.2.2))
+    refine (cpaMB_bind (Bb := 0) hCall ?_) <~ (by omega)
+    let resTy : CkaT := .prod (.opt (.prod γvT (.prod (.base .t) (.prod svT ssvT)))) hsT
+    refine (cpaMB_caseOpt (Bbody := 0)
+      (Qa := fun _ (x : MapD γvT × Pt × MapD svT × MapD ssvT) =>
+        (BitCodec.encode x.2.1).length ≤ ptCap ∧ γOK (k + 1) x.1 ∧ svOK (k + 1) x.2.2.1 ∧ ssvOK k x.2.2.2)
       (cpaMB_noOp_eq (.fst (Expr.var (Γ := resTy :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
-      (fun ρ' ⟨γ', T', σ', ss⟩ hP hEq => by
-        rcases ρ' with _ | ⟨⟨res, h1v⟩, _⟩
-        exact hP.2.2 γ' T' σ' ss hEq.symm)
-      ?_ ?_); case hB => omega
-    · exact cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (fun ρ' hP _ => by
-          rcases ρ' with _ | ⟨⟨res, h1v⟩, _⟩
-          exact ⟨hP.1.2.1, fun _ hs1 => by cases hs1⟩))
-    · refine cpaMB_ret (cpaMB_noOp _ rfl ?_ ?_)
-      · intro ρ'' hP _
-        rcases ρ'' with _ | ⟨⟨γ', T', σ', ss⟩, _ | ⟨⟨res, h1v⟩, _ | ⟨⟨_, _, _, ⟨_, _, _, _, _, _, tc0⟩, _⟩, _⟩⟩⟩
-        change ℕ at tc0
-        dsimp only [envHd, envTl] at hP
-        have htc : tc0 ≤ k := hP.1.1.2.2.2.2.1.1
+      (fun ρ' ⟨γ', T', σ', ss⟩ hP hEq => by peel ρ' 1; exact hP.2.2 γ' T' σ' ss hEq.symm)
+      (cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ' hP _ => by peel ρ' 1; exact ⟨hP.1.2.1, fun _ hs1 => by cases hs1⟩))) ?_) <~ (by omega)
+    refine cpaMB_ret (cpaMB_noOp _ rfl
+      (fun ρ'' hP _ => by
+        peel ρ'' 3
         exact ⟨⟨trivial, trivial, trivial, trivial, trivial, trivial,
-          ⟨trivial, h1, lt_of_le_of_lt (show tc0 + 1 ≤ k + 1 by omega) hk1⟩⟩,
-          trivial⟩
-      · intro ρ'' hP _
-        rcases ρ'' with _ | ⟨⟨γ', T', σ', ss⟩, _ | ⟨⟨res, h1v⟩, _ | ⟨⟨h0v, ctx0v, p0v,
-          ⟨id0, rt0, vs0, vr0, γ0, cur0, tc0⟩, r0v⟩, _⟩⟩⟩
-        change ℕ at tc0
-        have hvp0 : VPI ptCap k
-            (id0, rt0, vs0, vr0, γ0, cur0, tc0) := hP.1.1.2.2.2.2.1
-        dsimp only [VpInv] at hvp0
-        obtain ⟨htc, _, hvrNone, _, _, _, hvrOK, hvrSum⟩ := hvp0
-        have hQa : (BitCodec.encode T').length ≤ ptCap ∧
-            γOK (k + 1) γ' ∧ svOK (k + 1) σ' ∧ ssvOK k ss := hP.2
-        obtain ⟨hTLen, hγ', hσ', hss'⟩ := hQa
-        refine ⟨hP.1.2.1, fun s1 hs1 => ?_⟩
-        change some (id0, σ', some ss, vr0, γ', some T', tc0 + 1) = some s1 at hs1
-        injection hs1 with hs1; subst hs1
-        refine ⟨?_, fun ss0 hss0 => by injection hss0 with hss0; exact hss0 ▸ hss'⟩
-        dsimp only [VpInv]
-        refine ⟨Nat.add_le_add_right htc 1, hTLen,
-          (fun j hj => hvrNone j (by omega)),
-          hγ', hσ',
-          (fun ss0 hss0 => by injection hss0 with hss0; exact hMono.ssv_mono (Nat.le_succ k) (hss0 ▸ hss')),
-          (fun j hj rs hrs => ?_),
-          ?_⟩
-        · by_cases hjeq : j = tc0 + 1
-          · subst hjeq
-            have hnone := hvrNone (tc0 + 1) (by omega)
-            rw [hnone] at hrs; cases hrs
-          · exact hMono.rsv_mono (Nat.le_succ k) (hvrOK j (by omega) rs hrs)
-        · rw [vrCostSum_step_none rsvCost tc0 vr0 (hvrNone (tc0 + 1) (by omega))]
-          exact le_trans hvrSum (Nat.add_le_add_left (Nat.mul_le_mul_right rsvStep (Nat.le_succ k)) rsvInit)
-  · refine sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩) ?_))
-    intro ρ hP _
-    rcases ρ with _ | ⟨⟨h0v, _, _, s0v, _⟩, _⟩
-    exact ⟨hMid0 h0v hP.2.1, fun s1 hs1 => by
-      injection hs1 with hs1; subst hs1
-      exact ⟨vpStep hMono hP.2.2.2.2.1,
-        hP.2.2.2.2.1.2.2.2.2.2.1⟩⟩
+          ⟨trivial, h1, lt_of_le_of_lt (Nat.add_le_add_right hP.1.1.2.2.2.2.1.1 1) hk1⟩⟩, trivial⟩) ?_)
+    intro ρ'' hP _
+    rcases ρ'' with _ | ⟨⟨γ', T', σ', ss⟩, _ | ⟨⟨_, h1v⟩, _ | ⟨⟨_, _, _, ⟨id0, rt0, vs0, vr0, γ0, cur0, tc0⟩, _⟩, _⟩⟩⟩
+    change ℕ at tc0
+    have hvp0 : VPI ptCap k (id0, rt0, vs0, vr0, γ0, cur0, tc0) := hP.1.1.2.2.2.2.1
+    dsimp only [VpInv] at hvp0
+    obtain ⟨htc, _, hvrNone, _, _, _, hvrOK, hvrSum⟩ := hvp0
+    obtain ⟨hTLen, hγ', hσ', hss'⟩ := hP.2
+    refine ⟨hP.1.2.1, fun s1 hs1 => ?_⟩
+    injection hs1 with hs1; subst hs1
+    change VPI ptCap (k + 1) (id0, σ', some ss, vr0, γ', some T', tc0 + 1) ∧
+      ∀ ss0, some ss = some ss0 → ssvOK k ss0
+    refine ⟨⟨Nat.add_le_add_right htc 1, hTLen, (fun j hj => hvrNone j (Nat.lt_trans (Nat.lt_succ_self tc0) hj)), hγ', hσ',
+      (fun ss0 hss0 => by injection hss0 with hss0; exact hMono.ssv_mono (Nat.le_succ k) (hss0 ▸ hss')),
+      (fun j hj rs hrs => by
+        dsimp only at hrs
+        by_cases hjeq : j = tc0 + 1
+        · subst hjeq; rw [hvrNone (tc0 + 1) (Nat.lt_succ_self tc0)] at hrs; cases hrs
+        · exact hMono.rsv_mono (Nat.le_succ k) (hvrOK j (Nat.lt_succ_iff.mp (Nat.lt_of_le_of_ne hj hjeq)) rs hrs)),
+      by rw [vrCostSum_step_none rsvCost tc0 vr0 (hvrNone (tc0 + 1) (Nat.lt_succ_self tc0))]
+         exact le_trans hvrSum (Nat.add_le_add_left (Nat.mul_le_mul_right rsvStep (Nat.le_succ k)) rsvInit)⟩,
+      fun ss0 hss0 => by injection hss0 with hss0; exact hss0 ▸ hss'⟩
+  · exact (cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+      peel ρ 1; exact ⟨hMid0 _ hP.2.1, fun s1 hs1 => by
+        injection hs1 with hs1; subst hs1; exact ⟨vpStep hMono hP.2.2.2.2.1, hP.2.2.2.2.1.2.2.2.2.2.1⟩⟩))) <~ (Nat.zero_le _)
 
 /-- **`vSendC`** (`B = Bh + Bctx + Bp + Bs + Bm + Bpair + Br + BstartSend + max BdefE BfsSend`). -/
 theorem vSendC_sessOK
@@ -1625,162 +1556,85 @@ theorem vSendC_sessOK
           hc.1.1 ≤ k + 1 ∧ optPtBitsLe ptCap hc.1.2 ∧ ctOK hc.2)
       (Bh + Bctx + Bp + Bs + Bm + Bpair + Br + BstartSend + max (bBL + bU64 + bBV) BfsSend) := by
   dsimp only [vSendC]
-  refine sessOK_le ?hB (cpaMB_let (Bb := BstartSend + max (bBL + bU64 + bBV) BfsSend)
-    (cpaMB_pair hh (cpaMB_pair hctx (cpaMB_pair hp
-      (cpaMB_pair hs (cpaMB_pair hm (cpaMB_pair hpair hr)))))) ?_); case hB => omega
+  refine (cpaMB_let (Bb := BstartSend + max (bBL + bU64 + bBV) BfsSend)
+    (cpaMB_pair hh (cpaMB_pair hctx (cpaMB_pair hp (cpaMB_pair hs (cpaMB_pair hm (cpaMB_pair hpair hr)))))) ?_) <~ (by omega)
   refine exposeGoalP ?_; intro P1
-  let tupTy : CkaT :=
-    .prod hsT (.prod (cGsTy vpT) (.prod .bool (.prod vpT
+  let tupTy : CkaT := .prod hsT (.prod (cGsTy vpT) (.prod .bool (.prod vpT
       (.prod (.base .msg) (.prod (.opt (.prod (.base .msg) (.base .msg))) (.opt (.base .ccoins)))))))
   have hStep1 := vSendStep1C_sessOK hMono hk hw64 hk1 hMid0 hStartSend (Γ := tupTy :: Γ) (P := P1)
-    (cpaProj (.fst (.var .zero)) rfl (fun ρ hP _ => by rcases ρ with _ | ⟨⟨h0, _⟩, _⟩; exact hP.2.1))
-    (cpaProj (.fst (.snd (.var .zero))) rfl (fun ρ hP _ => by rcases ρ with _ | ⟨⟨_, ctx0, _⟩, _⟩; exact hP.2.2.1))
-    (cpaProj (.fst (.snd (.snd (.var .zero)))) rfl (fun _ _ _ => trivial))
-    (cpaProj (.fst (.snd (.snd (.snd (.var .zero))))) rfl (fun ρ hP _ => by rcases ρ with _ | ⟨⟨_, _, _, s0, _⟩, _⟩; exact hP.2.2.2.2.1))
-    (cpaMB_noOp (.snd (.snd (.snd (.snd (.snd (.snd (.var .zero))))))) rfl
-      (fun _ _ _ => trivial)
-      (fun ρ hP _ => by rcases ρ with _ | ⟨⟨_, _, _, _, _, _, r0⟩, _⟩; exact hP.2.2.2.2.2.2.2))
-  refine sessOK_le ?hB (cpaMB_bind (Bb := max (bBL + bU64 + bBV) BfsSend) hStep1 ?_); case hB => omega
+    (cPE 1 (.fst (.var .zero)) (·.2.1)) (cPE 1 (.fst (.snd (.var .zero))) (·.2.2.1))
+    (cpaTriv (.fst (.snd (.snd (.var .zero))))) (cPE 1 (.fst (.snd (.snd (.snd (.var .zero))))) (·.2.2.2.2.1))
+    (cPE 1 (.snd (.snd (.snd (.snd (.snd (.snd (.var .zero))))))) (·.2.2.2.2.2.2.2))
+  refine (cpaMB_bind (Bb := max (bBL + bU64 + bBV) BfsSend) hStep1 ?_) <~ (by omega)
   let step1Ty : CkaT := .prod (.opt vpT) hsT
-  refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := max (bBL + bU64 + bBV) BfsSend)
+  refine (cpaMB_caseOpt (Bbody := max (bBL + bU64 + bBV) BfsSend)
     (Qa := fun _ (s1 : CVP ℓ Pt γvT svT ssvT rsvT) =>
-      VPI ptCap (k + 1) s1 ∧
-      (∀ ss, s1.2.2.1 = some ss → ssvOK k ss))
+      VPI ptCap (k + 1) s1 ∧ (∀ ss, s1.2.2.1 = some ss → ssvOK k ss))
     (cpaMB_noOp_eq (.fst (Expr.var (Γ := step1Ty :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
-    (fun ρ' s1 hP hEq => by
-      rcases ρ' with _ | ⟨⟨st1, h1v⟩, _⟩
-      exact hP.2.2 s1 hEq.symm)
-    ?_ ?_); case hB => omega
-  · exact sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (fun ρ' hP _ => by
-        rcases ρ' with _ | ⟨⟨st1, h1v⟩, _⟩
-        exact ⟨hMid1 h1v hP.1.2.1, fun _ _ hs' => by cases hs'⟩)))
-  · refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := max (bBL + bU64 + bBV) BfsSend)
-      (Qa := fun _ v => ssvOK k v)
-      (cpaMB_noOp_eq (vpVS (Expr.var (Γ := vpT :: step1Ty :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
-      (fun ρ'' v hP hEq => by
-        rcases ρ'' with _ | ⟨s1, _⟩
-        exact hP.2.2 v hEq.symm)
-      ?_ ?_); case hB => omega
-    · refine exposeGoalP ?_; intro P3n
-      have hDefOp : SOK P3n
-          (cpaE MB (Expr.op (O := OO) (Γ := vpT :: step1Ty :: tupTy :: Γ) CKAOp.defaultE .unit))
-          (fun _ c => c = (0, (([], 0#64), 0#256))) (bBL + bU64 + bBV) :=
-        (liftReE_compilePureAuxExpr_op MB CKAOp.defaultE .unit
-          (OpPre := fun _ _ => True) (OpPost := fun _ _ y => y = (0, (([], 0#64), 0#256)))
-          (liftReE_unit P3n) (defaultEExpr_sessOK hw64 hBL hU64 hBV)
-          (fun _ _ _ _ => trivial) (fun _ _ _ _ _ hy => hy)).conseq
-          (fun _ h => h) (fun _ _ _ h => h) (by omega)
-      have hs1OK : SOK P3n (cpaE MB (.var .zero))
-          (fun _ s' => VPI ptCap (k + 1) s') 0 :=
-        cpaProj (.var .zero) rfl
-          (fun ρ'' hP _ => by rcases ρ'' with _ | ⟨s1, _⟩; exact hP.1.2.1)
-      have hHdrOK : SOK P3n
-          (cpaE MB (.pair (vpTcurNat (.var .zero)) (vpTcur (.var .zero))))
-          (fun _ (hd : ℕ × Option Pt) => hd.1 ≤ k + 1 ∧ optPtBitsLe ptCap hd.2) 0 :=
-        cpaMB_noOp (.pair (vpTcurNat (.var .zero)) (vpTcur (.var .zero))) rfl
-          (fun _ _ _ => ⟨trivial, trivial⟩)
-          (fun ρ'' hP _ => by
-            rcases ρ'' with _ | ⟨s1, _⟩
-            exact ⟨hP.1.2.1.1, hP.1.2.1.2.1⟩)
-      have hh1OK : SOK P3n (cpaE MB (.snd (.var (.succ .zero))))
-          (fun _ hOut => hsOK (k + 1) hOut) 0 :=
-        cpaProj (.snd (.var (.succ .zero))) rfl
-          (fun ρ'' hP _ => by rcases ρ'' with _ | ⟨_, _ | ⟨⟨_, h1v⟩, _⟩⟩; exact hMid1 h1v hP.1.1.2.1)
-      refine sessOK_conseqQ
-        (by have := le_max_left (bBL + bU64 + bBV) BfsSend; omega)
-        (fun _ ⟨o, hOut⟩ _ ⟨⟨⟨s', ⟨hd, ct⟩⟩, ⟨hs', hhd, hctEq⟩, hoEq⟩, hhOut⟩ =>
-          ⟨hhOut, fun s'' hc'' hEq => by
-            rw [hoEq] at hEq; injection hEq with hEq; injection hEq with hsEq hhcEq
-            subst hsEq hhcEq hctEq
-            exact ⟨hs', hhd.1, hhd.2, hDefCt⟩⟩)
-        (cpaMB_ret (cpaMB_pair
-          (cpaMB_some (cpaMB_pair hs1OK (cpaMB_pair hHdrOK hDefOp)))
-          hh1OK))
-    · refine exposeGoalP ?_; intro P3s
-      have hCall := hFsSend (Γh := ssvT :: vpT :: step1Ty :: tupTy :: Γ) (Ph := P3s)
-        (.snd (.var (.succ (.succ .zero))))
-        (.fst (.snd (.var (.succ (.succ (.succ .zero))))))
-        (.fst (.snd (.snd (.var (.succ (.succ (.succ .zero)))))))
-        (vpTcurNat (.var (.succ .zero)))
-        (.var .zero)
-        (.pair (vpTcurNat (.var (.succ .zero))) (vpTcur (.var (.succ .zero))))
-        (.fst (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ .zero)))))))))
-        (.fst (.snd (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ .zero))))))))))
-        (cpaProj _ rfl (fun ρ3 hP _ => by rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, h1v⟩, _⟩⟩⟩; exact hP.1.1.2.1))
-        (cpaProj _ rfl
-          (fun ρ3 hP _ => by
-            rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, ctx0, _⟩, _⟩⟩⟩⟩
-            exact hP.1.1.1.2.2.1))
-        (cpaTriv _)
-        (cpaProj _ rfl (fun ρ3 hP _ => by rcases ρ3 with _ | ⟨_, _ | ⟨s1, _⟩⟩; exact hP.1.2.1.1))
-        (cpaProj _ rfl (fun ρ3 hP _ => by rcases ρ3 with _ | ⟨v, _⟩; exact hP.2))
-        (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (fun ρ3 hP _ => by
-            rcases ρ3 with _ | ⟨_, _ | ⟨s1, _⟩⟩
-            exact (⟨hP.1.2.1.1, hP.1.2.1.2.1⟩ : s1.2.2.2.2.2.2 ≤ k + 1 ∧ optPtBitsLe ptCap s1.2.2.2.2.2.1)))
-        (cpaProj _ rfl
-          (fun ρ3 hP _ => by
-            rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, _, m0, _⟩, _⟩⟩⟩⟩
-            exact hP.1.1.1.2.2.2.2.2.1))
-        (cpaProj _ rfl
-          (fun ρ3 hP _ => by
-            rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, _, _, pair0, _⟩, _⟩⟩⟩⟩
-            exact hP.1.1.1.2.2.2.2.2.2.1))
-      refine sessOK_le ?hB (cpaMB_bind (Bb := 0) hCall ?_)
-      case hB => have := le_max_right (bBL + bU64 + bBV) BfsSend; omega
-      let fsResTy : CkaT := .prod (.opt (.prod ssvT (.base .ct))) hsT
-      refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := 0)
-        (Qa := fun _ (vc : MapD ssvT × (lctT (ℓ := ℓ) (Pt := Pt)).denote) =>
-          ssvOK (k + 1) vc.1 ∧ ctOK vc.2)
-        (cpaMB_noOp_eq (.fst (Expr.var (Γ := fsResTy :: ssvT :: vpT :: step1Ty :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
-        (fun ρ4 ⟨v', ct⟩ hP hEq => by
-          rcases ρ4 with _ | ⟨⟨res, h2v⟩, _⟩
-          exact hP.2.2 v' ct hEq.symm)
-        ?_ ?_); case hB => omega
-      · exact cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (fun ρ4 hP _ => by
-            rcases ρ4 with _ | ⟨⟨res, h2v⟩, _⟩
-            exact ⟨hP.1.2.1, fun _ _ hs' => by cases hs'⟩))
-      · refine exposeGoalP ?_; intro P5
-        have hVpUpd := vpSetVS_sessOK (sMac := sMac) (qMac := qMac) (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK)
-          (rsvOK := rsvOK) (rsvCost := rsvCost) (rsvInit := rsvInit) (rsvStep := rsvStep)
-          (ptCap := ptCap) (k := k + 1)
-          (Γ := .prod ssvT (.base .ct) :: fsResTy :: ssvT :: vpT :: step1Ty :: tupTy :: Γ)
-          (P := P5)
-          (s := .var (.succ (.succ (.succ .zero))))
-          (vS := .some (.fst (.var .zero)))
-          (cpaProj _ rfl
-            (fun ρ5 hP _ => by
-              rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨s1, _⟩⟩⟩⟩
-              exact hP.1.1.1.2.1))
-          (cpaProj _ rfl
-            (fun ρ5 hP _ => by
-              rcases ρ5 with _ | ⟨⟨v', ct⟩, _⟩
-              intro ss hss; injection hss with hss; exact hss ▸ hP.2.1))
-        have hHdrCtOK : SOK P5
-            (cpaE MB (.pair (.pair (vpTcurNat (.var (.succ (.succ (.succ .zero)))))
-              (vpTcur (.var (.succ (.succ (.succ .zero)))))) (.snd (.var .zero))))
-            (fun _ (hc' : CHdrCt ℓ Pt) =>
-              hc'.1.1 ≤ k + 1 ∧ optPtBitsLe ptCap hc'.1.2 ∧ ctOK hc'.2) 0 :=
-          cpaMB_noOp (.pair (.pair (vpTcurNat (.var (.succ (.succ (.succ .zero)))))
-              (vpTcur (.var (.succ (.succ (.succ .zero)))))) (.snd (.var .zero))) rfl
-            (fun _ _ _ => ⟨⟨trivial, trivial⟩, trivial⟩)
-            (fun ρ5 hP _ => by
-              rcases ρ5 with _ | ⟨⟨v', ct⟩, _ | ⟨_, _ | ⟨_, _ | ⟨s1, _⟩⟩⟩⟩
-              exact ⟨hP.1.1.1.2.1.1, hP.1.1.1.2.1.2.1, hP.2.2⟩)
-        have hh2OK : SOK P5
-            (cpaE MB (.snd (.var (.succ .zero)))) (fun _ hOut => hsOK (k + 1) hOut) 0 :=
-          cpaProj (.snd (.var (.succ .zero))) rfl
-            (fun ρ5 hP _ => by rcases ρ5 with _ | ⟨_, _ | ⟨⟨_, h2v⟩, _⟩⟩; exact hP.1.2.1)
-        exact sessOK_conseqQ
-          (by omega)
-          (fun _ ⟨o, hOut⟩ _ ⟨⟨⟨s', hc'⟩, ⟨hs', hhc'⟩, hoEq⟩, hhOut⟩ =>
-            ⟨hhOut, fun s'' hc'' hEq => by
-              rw [hoEq] at hEq; injection hEq with hEq; injection hEq with hsEq hhcEq
-              subst hsEq hhcEq
-              exact ⟨hs', hhc'.1, hhc'.2.1, hhc'.2.2⟩⟩)
-          (cpaMB_ret (cpaMB_pair (cpaMB_some (cpaMB_pair hVpUpd hHdrCtOK)) hh2OK))
+    (fun ρ' s1 hP hEq => by peel ρ' 1; exact hP.2.2 s1 hEq.symm)
+    ((cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ' hP _ => by
+      peel ρ' 1; exact ⟨hMid1 _ hP.1.2.1, fun _ _ hs' => by cases hs'⟩))) <~ (Nat.zero_le _))
+    ?_) <~ (by omega)
+  refine (cpaMB_caseOpt (Bbody := max (bBL + bU64 + bBV) BfsSend)
+    (Qa := fun _ v => ssvOK k v)
+    (cpaMB_noOp_eq (vpVS (Expr.var (Γ := vpT :: step1Ty :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
+    (fun ρ'' v hP hEq => by peel ρ'' 1; exact hP.2.2 v hEq.symm) ?_ ?_) <~ (by omega)
+  · refine exposeGoalP ?_; intro P3n
+    have hDefOp : SOK P3n (cpaE MB (Expr.op (O := OO) (Γ := vpT :: step1Ty :: tupTy :: Γ) CKAOp.defaultE .unit))
+        (fun _ c => c = (0, (([], 0#64), 0#256))) (bBL + bU64 + bBV) :=
+      (liftReE_compilePureAuxExpr_op MB CKAOp.defaultE .unit (OpPre := fun _ _ => True)
+        (OpPost := fun _ _ y => y = (0, (([], 0#64), 0#256))) (liftReE_unit P3n)
+        (defaultEExpr_sessOK hw64 hBL hU64 hBV) (fun _ _ _ _ => trivial) (fun _ _ _ _ _ hy => hy)) <~ (by omega)
+    let vp0_3 : Expr OO (vpT :: step1Ty :: tupTy :: Γ) vpT := .var .zero
+    have hVp3 : SOK P3n (cpaE MB vp0_3) (fun _ s' => VPI ptCap (k + 1) s') 0 := cPE 1 vp0_3 (·.1.2.1)
+    have hHd3 : SOK P3n (cpaE MB (.pair (vpTcurNat vp0_3) (vpTcur vp0_3)))
+        (fun _ (hd : ℕ × Option Pt) => hd.1 ≤ k + 1 ∧ optPtBitsLe ptCap hd.2) 0 :=
+      cpaMB_noOp (.pair (vpTcurNat vp0_3) (vpTcur vp0_3)) rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+        (fun ρ hP _ => by peel ρ 1; exact ⟨hP.1.2.1.1, hP.1.2.1.2.1⟩)
+    exact (cpaMB_ret (cpaMB_pair (cpaMB_some (cpaMB_pair hVp3 (cpaMB_pair hHd3 hDefOp)))
+        (cPE 2 (.snd (.var (.succ .zero))) (fun h => hMid1 _ h.1.1.2.1)))).conseq (fun _ h => h)
+      (fun _ _ _ ⟨⟨⟨_, ⟨_, _⟩⟩, ⟨hs', hhd, hctEq⟩, hoEq⟩, hhOut⟩ =>
+        ⟨hhOut, fun _ _ hEq => by
+          rw [hoEq] at hEq; injection hEq with hEq; injection hEq with hsEq hhcEq; subst hsEq hhcEq hctEq
+          exact ⟨hs', hhd.1, hhd.2, hDefCt⟩⟩)
+      (by have := le_max_left (bBL + bU64 + bBV) BfsSend; omega)
+  · refine exposeGoalP ?_; intro P3s
+    have hCall := hFsSend (Γh := ssvT :: vpT :: step1Ty :: tupTy :: Γ) (Ph := P3s)
+      (.snd (.var (.succ (.succ .zero)))) (.fst (.snd (.var (.succ (.succ (.succ .zero))))))
+      (.fst (.snd (.snd (.var (.succ (.succ (.succ .zero)))))))
+      (vpTcurNat (.var (.succ .zero))) (.var .zero)
+      (.pair (vpTcurNat (.var (.succ .zero))) (vpTcur (.var (.succ .zero))))
+      (.fst (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ .zero)))))))))
+      (.fst (.snd (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ .zero))))))))))
+      (cP 3 (·.1.1.2.1)) (cP 4 (·.1.1.1.2.2.1)) (cpaTriv _) (cP 2 (·.1.2.1.1)) (cP 1 (·.2))
+      (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by peel ρ 2; exact ⟨hP.1.2.1.1, hP.1.2.1.2.1⟩))
+      (cP 4 (·.1.1.1.2.2.2.2.2.1)) (cP 4 (·.1.1.1.2.2.2.2.2.2.1))
+    refine (cpaMB_bind (Bb := 0) hCall ?_) <~ (by have := le_max_right (bBL + bU64 + bBV) BfsSend; omega)
+    let fsResTy : CkaT := .prod (.opt (.prod ssvT (.base .ct))) hsT
+    refine (cpaMB_caseOpt (Bbody := 0)
+      (Qa := fun _ (vc : MapD ssvT × (lctT (ℓ := ℓ) (Pt := Pt)).denote) => ssvOK (k + 1) vc.1 ∧ ctOK vc.2)
+      (cpaMB_noOp_eq (.fst (Expr.var (Γ := fsResTy :: ssvT :: vpT :: step1Ty :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
+      (fun ρ ⟨v', ct⟩ hP hEq => by peel ρ 1; exact hP.2.2 v' ct hEq.symm)
+      (cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+        peel ρ 1; exact ⟨hP.1.2.1, fun _ _ hs' => by cases hs'⟩))) ?_) <~ (by omega)
+    refine exposeGoalP ?_; intro P5
+    have hVpUpd := vpSetVS_sessOK (sMac := sMac) (qMac := qMac) (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK)
+      (rsvOK := rsvOK) (rsvCost := rsvCost) (rsvInit := rsvInit) (rsvStep := rsvStep) (ptCap := ptCap) (k := k + 1)
+      (Γ := .prod ssvT (.base .ct) :: fsResTy :: ssvT :: vpT :: step1Ty :: tupTy :: Γ) (P := P5)
+      (s := .var (.succ (.succ (.succ .zero)))) (vS := .some (.fst (.var .zero)))
+      (cP 4 (·.1.1.1.2.1))
+      (cpaProj _ rfl (fun ρ hP _ => by peel ρ 1; intro ss hss; injection hss with hss; exact hss ▸ hP.2.1))
+    have hHc5 : SOK P5 (cpaE MB (.pair (.pair (vpTcurNat (.var (.succ (.succ (.succ .zero)))))
+        (vpTcur (.var (.succ (.succ (.succ .zero)))))) (.snd (.var .zero))))
+        (fun _ (hc : CHdrCt ℓ Pt) => hc.1.1 ≤ k + 1 ∧ optPtBitsLe ptCap hc.1.2 ∧ ctOK hc.2) 0 :=
+      cpaMB_noOp _ rfl (fun _ _ _ => ⟨⟨trivial, trivial⟩, trivial⟩)
+        (fun ρ hP _ => by peel ρ 4; exact ⟨hP.1.1.1.2.1.1, hP.1.1.1.2.1.2.1, hP.2.2⟩)
+    exact (cpaMB_ret (cpaMB_pair (cpaMB_some (cpaMB_pair hVpUpd hHc5))
+        (cPE 2 (.snd (.var (.succ .zero))) (·.1.2.1)))).conseq (fun _ h => h)
+      (fun _ _ _ ⟨⟨⟨_, _⟩, ⟨hs', hhc'⟩, hoEq⟩, hhOut⟩ =>
+        ⟨hhOut, fun _ _ hEq => by
+          rw [hoEq] at hEq; injection hEq with hEq; injection hEq with hsEq hhcEq; subst hsEq hhcEq
+          exact ⟨hs', hhc'.1, hhc'.2.1, hhc'.2.2⟩⟩) (by omega)
 
 /-- **`vRecvStep1C`** (`B = Bh + Bctx + Bp + Bs + Bc + BstartRecv`).
 Preserves `vrCostSum ≤ rsvInit + k * rsvStep` (`startRecv` adds `0` skipped keys!) and ensures
@@ -1822,172 +1676,101 @@ theorem vRecvStep1C_hsMid_sessOK
       (Bh + Bctx + Bp + Bs + Bc + BstartRecv) := by
   have h1 : Fits w 1 := fits_small_of_hw64 hw64 (by norm_num)
   dsimp only [vRecvStep1C]
-  refine sessOK_le ?hB (cpaMB_let (Bb := BstartRecv)
-    (cpaMB_pair hh (cpaMB_pair hctx (cpaMB_pair hp (cpaMB_pair hs hc)))) ?_); case hB => omega
+  refine (cpaMB_let (Bb := BstartRecv) (cpaMB_pair hh (cpaMB_pair hctx (cpaMB_pair hp (cpaMB_pair hs hc)))) ?_) <~ (by omega)
   refine exposeGoalP ?_; intro P1
-  let tupTy : CkaT :=
-    .prod hsT (.prod (cGsTy vpT) (.prod .bool (.prod vpT (HdrCtT))))
+  let tupTy : CkaT := .prod hsT (.prod (cGsTy vpT) (.prod .bool (.prod vpT (HdrCtT))))
   let s0E : Expr OO (tupTy :: Γ) vpT := .fst (.snd (.snd (.snd (.var .zero))))
-  let c0E : Expr OO (tupTy :: Γ) (HdrCtT) :=
-    .snd (.snd (.snd (.snd (.var .zero))))
-  have hEqCond : SOK P1
-      (cpaE MB (.eqN (.fst (.fst c0E)) (.add (vpTcurNat s0E) (.nat 1))))
-      (fun ρ' b => b = decide ((envHd ρ').2.2.2.2.1.1 = (envHd ρ').2.2.2.1.2.2.2.2.2.2 + 1)) 0 := by
-    refine cpaMB_noOp (.eqN (.fst (.fst c0E)) (.add (vpTcurNat s0E) (.nat 1))) rfl ?_ ?_
-    · intro ρ' hP _
-      rcases ρ' with _ | ⟨⟨_, _, _, ⟨_, _, _, _, _, _, tc0⟩, _⟩, _⟩
-      change ℕ at tc0
-      have htc : tc0 ≤ k := hP.2.2.2.2.1.1.1
-      exact ⟨trivial, trivial, h1, lt_of_le_of_lt (show tc0 + 1 ≤ k + 1 by omega) hk1⟩
-    · intro ρ' _ _
-      rcases ρ' with _ | ⟨⟨h0, ctx0, p0, s0, c0⟩, _⟩
-      rfl
-  refine sessOK_le ?hB (cpaMB_ite (Bbody := BstartRecv) hEqCond ?_ ?_); case hB => omega
-  · refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := BstartRecv)
-      (Qa := fun _ (tn : Pt) => (BitCodec.encode tn).length ≤ wPtCap)
+  let c0E : Expr OO (tupTy :: Γ) (HdrCtT) := .snd (.snd (.snd (.snd (.var .zero))))
+  have hEqCond : SOK P1 (cpaE MB (.eqN (.fst (.fst c0E)) (.add (vpTcurNat s0E) (.nat 1))))
+      (fun ρ' b => b = decide ((envHd ρ').2.2.2.2.1.1 = (envHd ρ').2.2.2.1.2.2.2.2.2.2 + 1)) 0 :=
+    cpaMB_noOp _ rfl
+      (fun ρ hP _ => by peel ρ 1; exact ⟨trivial, trivial, h1, lt_of_le_of_lt (Nat.add_le_add_right hP.2.2.2.2.1.1.1 1) hk1⟩)
+      (fun ρ _ _ => by peel ρ 1; rfl)
+  refine (cpaMB_ite (Bbody := BstartRecv) hEqCond ?_ ?_) <~ (by omega)
+  · refine (cpaMB_caseOpt (Bbody := BstartRecv) (Qa := fun _ (tn : Pt) => (BitCodec.encode tn).length ≤ wPtCap)
       (cpaMB_noOp_eq (.snd (.fst c0E)) rfl (fun _ _ _ => trivial))
-      (fun ρ' tn hP hEq => by
-        rcases ρ' with _ | ⟨⟨_, _, _, _, c0⟩, _⟩
-        change some tn = c0.1.2 at hEq
-        have hopt : optPtBitsLe wPtCap c0.1.2 := hP.1.2.2.2.2.2.2.1
-        rw [← hEq] at hopt; exact hopt)
-      ?_ ?_); case hB => omega
-    · exact sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (fun ρ' hP _ => by
-          rcases ρ' with _ | ⟨⟨h0v, _⟩, _⟩
-          exact ⟨hMid0 h0v hP.1.1.2.1, fun inner _ h1 h2 => by injection h1 with h1; subst h1; cases h2⟩)))
-    · refine exposeGoalP ?_; intro P2
-      have hCall := hStartRecv (Γh := (.base .t) :: tupTy :: Γ) (Ph := P2)
-        (.fst (.var (.succ .zero)))
-        (.fst (.snd (.var (.succ .zero))))
-        (.fst (.snd (.snd (.var (.succ .zero)))))
-        (.fst (.fst (.snd (.snd (.snd (.snd (.var (.succ .zero))))))))
-        (vpΓ (.fst (.snd (.snd (.snd (.var (.succ .zero)))))))
-        (vpRoot (.fst (.snd (.snd (.snd (.var (.succ .zero)))))))
-        (.var .zero)
-        (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨h0, _⟩, _⟩⟩; exact hP.1.1.2.1))
-        (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨_, ctx0, _⟩, _⟩⟩; exact hP.1.1.2.2.1))
-        (cpaTriv _)
-        (cpaProj _ rfl
-          (fun ρ2 hP _ => by
-            rcases ρ2 with _ | ⟨_, _ | ⟨⟨_, _, _, ⟨_, _, _, _, _, _, tc0⟩, ⟨⟨t0, _⟩, _⟩⟩, _⟩⟩
-            change ℕ at tc0 t0
-            have htc : tc0 ≤ k := hP.1.1.2.2.2.2.1.1.1
-            have heq : t0 = tc0 + 1 := of_decide_eq_true hP.1.2.symm
-            show t0 ≤ k + 1; omega))
-        (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨_, _, _, s0, _⟩, _⟩⟩; exact hP.1.1.2.2.2.2.1.1.2.2.2.1))
-        (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨_, _, _, s0, _⟩, _⟩⟩; exact hP.1.1.2.2.2.2.1.1.2.2.2.2.1))
-        (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨tn, _⟩; exact hP.2))
-      refine sessOK_le ?hB (cpaMB_bind (Bb := 0) hCall ?_); case hB => omega
-      let srResTy : CkaT :=
-        .prod (.opt (.opt (.prod γvT (.prod svT rsvT)))) hsT
-      refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := 0)
-        (Qa := fun _ (inner : Option (MapD γvT ×
-            MapD svT × MapD rsvT)) =>
-          ∀ γ' σ' rs, inner = some (γ', σ', rs) →
-            γOK k γ' ∧ svOK k σ' ∧ rsvOK k rs ∧ rsvCost rs = 0)
-        (cpaMB_noOp_eq (.fst (Expr.var (Γ := srResTy :: (.base .t) :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
-        (fun ρ3 inner hP hEq γ' σ' rs hIn => by
-          rcases ρ3 with _ | ⟨⟨res, h1v⟩, _⟩
-          exact hP.2.2 inner γ' σ' rs hEq.symm hIn)
-        ?_ ?_); case hB => omega
-      · exact cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (fun ρ3 hP _ => by
-            rcases ρ3 with _ | ⟨⟨res, h1v⟩, _⟩
-            exact ⟨hP.1.2.1, fun _ _ h1 _ => by cases h1⟩))
-      · refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := 0)
-          (Qa := fun _ (x : MapD γvT ×
-              MapD svT × MapD rsvT) =>
-            γOK k x.1 ∧ svOK k x.2.1 ∧ rsvOK k x.2.2 ∧ rsvCost x.2.2 = 0)
-          (cpaMB_noOp_eq (.var .zero) rfl (fun _ _ _ => trivial))
-          (fun ρ4 ⟨γ', σ', rs⟩ hP hEq => by
-            rcases ρ4 with _ | ⟨inner, _⟩
-            exact hP.2 γ' σ' rs hEq.symm)
-          ?_ ?_); case hB => omega
-        · exact cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-            (fun ρ4 hP _ => by
-              rcases ρ4 with _ | ⟨_, _ | ⟨⟨_, h1v⟩, _⟩⟩
-              exact ⟨hP.1.1.2.1, fun _ _ h1 h2 => by injection h1 with h1; subst h1; cases h2⟩))
-        · refine cpaMB_ret (cpaMB_noOp _ rfl
-            (fun _ _ _ => ⟨⟨trivial, trivial, trivial, ⟨trivial, trivial, trivial⟩,
-              trivial, trivial, trivial⟩, trivial⟩) ?_)
-          intro ρ5 hP _
-          rcases ρ5 with _ | ⟨⟨γ', σ', rs⟩, _ | ⟨_, _ | ⟨⟨_, h1v⟩, _ | ⟨tn,
-            _ | ⟨⟨_, _, _, ⟨id0, rt0, vs0, vr0, γ0, cur0, tc0⟩, ⟨⟨t0, tOpt⟩, ct0⟩⟩, ρ_base⟩⟩⟩⟩⟩
-          change ℕ at tc0 t0
-          have hvp0 : VPI ptCap k
-              (id0, rt0, vs0, vr0, γ0, cur0, tc0) := hP.1.1.1.1.1.2.2.2.2.1.1
-          dsimp only [VpInv] at hvp0
-          obtain ⟨htc, hcur, hvrNone, _, _, hvsOK, hvrOK, hvrSum⟩ := hvp0
-          have heqT : t0 = tc0 + 1 :=
-            of_decide_eq_true (show decide (t0 = tc0 + 1) = true from hP.1.1.1.1.2.symm)
-          have hcEq : ((t0, tOpt), ct0) = (compilePureAuxExpr MB c).eval ρ_base :=
-            hP.1.1.1.1.1.2.2.2.2.2.1
-          have hQa : γOK k γ' ∧ svOK k σ' ∧ rsvOK k rs ∧ rsvCost rs = 0 := hP.2
-          obtain ⟨hγ', hσ', hrs', hcost0⟩ := hQa
-          refine ⟨hP.1.1.2.1, fun inner s1 hOut1 hOut2 => ?_⟩
-          change some (some (id0, σ', vs0, (fun j => if j = t0 then some rs else vr0 j), γ', cur0, t0)) =
-            some inner at hOut1
-          injection hOut1 with hOut1; subst hOut1
-          injection hOut2 with hs1; subst hs1
-          have hsum_k : vrCostSum rsvCost t0 (fun j => if j = t0 then some rs else vr0 j) ≤
-              rsvInit + k * rsvStep := by
-            subst heqT
-            rw [vrCostSum_tset_succ_zero rsvCost tc0 vr0 rs hcost0]
-            exact hvrSum
-          refine ⟨?_, (fun j hj rs0 hrs0 => ?_), hsum_k, ?_⟩
-          · dsimp only [VpInv]
-            refine ⟨by omega, hcur,
-              (fun j hj => ?_),
-              hMono.γ_mono (Nat.le_succ k) hγ',
-              hMono.sv_mono (Nat.le_succ k) hσ',
-              (fun ss hss => hMono.ssv_mono (Nat.le_succ k) (hvsOK ss hss)),
-              (fun j hj rs0 hrs0 => ?_),
-              le_trans hsum_k (Nat.add_le_add_left (Nat.mul_le_mul_right rsvStep (Nat.le_succ k)) rsvInit)⟩
-            · have hne : j ≠ t0 := by omega
-              change (if j = t0 then some rs else vr0 j) = none
-              rw [ite_eq_right_iff.mpr fun h => absurd h hne]
-              exact hvrNone j (by omega)
-            · change (if j = t0 then some rs else vr0 j) = some rs0 at hrs0
-              by_cases hjt : j = t0
-              · subst hjt; simp only [↓reduceIte, Option.some.injEq] at hrs0
-                exact hMono.rsv_mono (Nat.le_succ k) (hrs0 ▸ hrs')
-              · simp only [hjt, ↓reduceIte] at hrs0
-                exact hMono.rsv_mono (Nat.le_succ k) (hvrOK j (by omega) rs0 hrs0)
-          · change j ≤ t0 at hj
-            change (if j = t0 then some rs else vr0 j) = some rs0 at hrs0
-            by_cases hjt : j = t0
-            · subst hjt; simp only [↓reduceIte, Option.some.injEq] at hrs0
-              exact hrs0 ▸ hrs'
-            · simp only [hjt, ↓reduceIte] at hrs0
-              exact hvrOK j (by omega) rs0 hrs0
-          · change ((compilePureAuxExpr MB c).eval ρ_base).1.1 ≤ t0
-            rw [← hcEq]
-  · refine sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩) ?_))
+      (fun ρ tn hP hEq => by
+        rcases ρ with _ | ⟨⟨_, _, _, _, ⟨_, tOpt⟩, _⟩, _⟩
+        have hopt : optPtBitsLe wPtCap tOpt := hP.1.2.2.2.2.2.2.1
+        change some tn = tOpt at hEq; rw [← hEq] at hopt; exact hopt)
+      ((cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+        peel ρ 1; exact ⟨hMid0 _ hP.1.1.2.1, fun _ _ h1 h2 => by injection h1 with h1; subst h1; cases h2⟩))) <~ (Nat.zero_le _))
+      ?_) <~ (by omega)
+    refine exposeGoalP ?_; intro P2
+    have hCall := hStartRecv (Γh := (.base .t) :: tupTy :: Γ) (Ph := P2)
+      (.fst (.var (.succ .zero))) (.fst (.snd (.var (.succ .zero)))) (.fst (.snd (.snd (.var (.succ .zero)))))
+      (.fst (.fst (.snd (.snd (.snd (.snd (.var (.succ .zero))))))))
+      (vpΓ (.fst (.snd (.snd (.snd (.var (.succ .zero)))))))
+      (vpRoot (.fst (.snd (.snd (.snd (.var (.succ .zero))))))) (.var .zero)
+      (cP 2 (·.1.1.2.1)) (cP 2 (·.1.1.2.2.1)) (cpaTriv _)
+      (cpaProj _ rfl (fun ρ hP _ => by
+        rcases ρ with _ | ⟨_, _ | ⟨⟨_, _, _, ⟨_, _, _, _, _, _, tc0⟩, ⟨t0, _⟩, _⟩, _⟩⟩
+        change ℕ at tc0 t0
+        have htc : tc0 ≤ k := hP.1.1.2.2.2.2.1.1.1
+        have heq : t0 = tc0 + 1 := of_decide_eq_true (show decide (t0 = tc0 + 1) = true from hP.1.2.symm)
+        change t0 ≤ k + 1; omega))
+      (cP 2 (·.1.1.2.2.2.2.1.1.2.2.2.1)) (cP 2 (·.1.1.2.2.2.2.1.1.2.2.2.2.1)) (cP 1 (·.2))
+    refine (cpaMB_bind (Bb := 0) hCall ?_) <~ (by omega)
+    let srResTy : CkaT := .prod (.opt (.opt (.prod γvT (.prod svT rsvT)))) hsT
+    refine (cpaMB_caseOpt (Bbody := 0)
+      (Qa := fun _ (inner : Option (MapD γvT × MapD svT × MapD rsvT)) =>
+        ∀ γ' σ' rs, inner = some (γ', σ', rs) → γOK k γ' ∧ svOK k σ' ∧ rsvOK k rs ∧ rsvCost rs = 0)
+      (cpaMB_noOp_eq (.fst (Expr.var (Γ := srResTy :: (.base .t) :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
+      (fun ρ inner hP hEq γ' σ' rs hIn => by peel ρ 1; exact hP.2.2 inner γ' σ' rs hEq.symm hIn)
+      (cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+        peel ρ 1; exact ⟨hP.1.2.1, fun _ _ h1 _ => by cases h1⟩))) ?_) <~ (by omega)
+    refine (cpaMB_caseOpt (Bbody := 0)
+      (Qa := fun _ (x : MapD γvT × MapD svT × MapD rsvT) => γOK k x.1 ∧ svOK k x.2.1 ∧ rsvOK k x.2.2 ∧ rsvCost x.2.2 = 0)
+      (cpaMB_noOp_eq (Expr.var (Γ := .opt (.prod γvT (.prod svT rsvT)) :: srResTy :: (.base .t) :: tupTy :: Γ) .zero) rfl (fun _ _ _ => trivial))
+      (fun ρ ⟨γ', σ', rs⟩ hP hEq => by peel ρ 1; exact hP.2 γ' σ' rs hEq.symm)
+      (cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+        peel ρ 2; exact ⟨hP.1.1.2.1, fun _ _ h1 h2 => by injection h1 with h1; subst h1; cases h2⟩))) ?_) <~ (by omega)
+    refine cpaMB_ret (cpaMB_noOp _ rfl
+      (fun _ _ _ => ⟨⟨trivial, trivial, trivial, ⟨trivial, trivial, trivial⟩, trivial, trivial, trivial⟩, trivial⟩) ?_)
+    intro ρ5 hP _
+    rcases ρ5 with _ | ⟨⟨γ', σ', rs⟩, _ | ⟨_, _ | ⟨⟨_, h1v⟩, _ | ⟨_,
+      _ | ⟨⟨_, _, _, ⟨id0, rt0, vs0, vr0, γ0, cur0, tc0⟩, ⟨⟨t0, tOpt⟩, ct0⟩⟩, ρ_base⟩⟩⟩⟩⟩
+    change ℕ at tc0 t0
+    have hvp0 : VPI ptCap k (id0, rt0, vs0, vr0, γ0, cur0, tc0) := hP.1.1.1.1.1.2.2.2.2.1.1
+    dsimp only [VpInv] at hvp0
+    obtain ⟨htc, hcur, hvrNone, _, _, hvsOK, hvrOK, hvrSum⟩ := hvp0
+    have heqT : t0 = tc0 + 1 := of_decide_eq_true (show decide (t0 = tc0 + 1) = true from hP.1.1.1.1.2.symm)
+    have hcEq : ((t0, tOpt), ct0) = (compilePureAuxExpr MB c).eval ρ_base := hP.1.1.1.1.1.2.2.2.2.2.1
+    obtain ⟨hγ', hσ', hrs', hcost0⟩ := hP.2
+    refine ⟨hP.1.1.2.1, fun _ _ hOut1 hOut2 => ?_⟩
+    injection hOut1 with hOut1; subst hOut1; injection hOut2 with hs1; subst hs1
+    change VPI ptCap (k + 1) (id0, σ', vs0, (fun j => if j = t0 then some rs else vr0 j), γ', cur0, t0) ∧
+      (∀ j ≤ t0, ∀ rs0, (if j = t0 then some rs else vr0 j) = some rs0 → rsvOK k rs0) ∧
+      vrCostSum rsvCost t0 (fun j => if j = t0 then some rs else vr0 j) ≤ rsvInit + k * rsvStep ∧
+      ((compilePureAuxExpr MB c).eval ρ_base).1.1 ≤ t0
+    have hsum_k : vrCostSum rsvCost t0 (fun j => if j = t0 then some rs else vr0 j) ≤ rsvInit + k * rsvStep := by
+      rw [heqT, vrCostSum_tset_succ_zero rsvCost tc0 vr0 rs hcost0]; exact hvrSum
+    have hvrUpd : ∀ j ≤ t0, ∀ rs0, (if j = t0 then some rs else vr0 j) = some rs0 → rsvOK k rs0 := fun j hj rs0 hrs0 => by
+      by_cases hjt : j = t0
+      · subst hjt; simp only [↓reduceIte, Option.some.injEq] at hrs0; exact hrs0 ▸ hrs'
+      · simp only [hjt, ↓reduceIte] at hrs0; exact hvrOK j (by omega) rs0 hrs0
+    refine ⟨⟨by rw [heqT]; exact Nat.add_le_add_right htc 1, hcur,
+      (fun j hj => by
+        dsimp only at hj ⊢
+        rw [ite_eq_right_iff.mpr (by omega)]; exact hvrNone j (by omega)),
+      hMono.γ_mono (Nat.le_succ k) hγ', hMono.sv_mono (Nat.le_succ k) hσ',
+      (fun ss hss => hMono.ssv_mono (Nat.le_succ k) (hvsOK ss hss)),
+      (fun j hj rs0 hrs0 => hMono.rsv_mono (Nat.le_succ k) (hvrUpd j hj rs0 hrs0)),
+      le_trans hsum_k (Nat.add_le_add_left (Nat.mul_le_mul_right rsvStep (Nat.le_succ k)) rsvInit)⟩,
+      hvrUpd, hsum_k, by rw [← hcEq]⟩
+  · refine (cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) ?_)) <~ (Nat.zero_le _)
     intro ρ' hP _
     rcases ρ' with _ | ⟨⟨h0v, _, _, ⟨id0, rt0, vs0, vr0, γ0, cur0, tc0⟩, ⟨⟨t0, tOpt⟩, ct0⟩⟩, ρ_base⟩
     change ℕ at t0 tc0
-    have hvp0 : VPI ptCap k
-        (id0, rt0, vs0, vr0, γ0, cur0, tc0) := hP.1.2.2.2.2.1.1
-    have hle1 : ((compilePureAuxExpr MB c).eval ρ_base).1.1 ≤ tc0 + 1 :=
-      hP.1.2.2.2.2.1.2
-    have hcEq : ((t0, tOpt), ct0) = (compilePureAuxExpr MB c).eval ρ_base :=
-      hP.1.2.2.2.2.2.1
-    have hne : t0 ≠ tc0 + 1 :=
-      of_decide_eq_false (show decide (t0 = tc0 + 1) = false from hP.2.symm)
+    have hvp0 := hP.1.2.2.2.2.1.1
+    have hle1 : ((compilePureAuxExpr MB c).eval ρ_base).1.1 ≤ tc0 + 1 := hP.1.2.2.2.2.1.2
+    have hcEq : ((t0, tOpt), ct0) = (compilePureAuxExpr MB c).eval ρ_base := hP.1.2.2.2.2.2.1
+    have hne : t0 ≠ tc0 + 1 := of_decide_eq_false (show decide (t0 = tc0 + 1) = false from hP.2.symm)
     rw [← hcEq] at hle1
-    have hle1' : t0 ≤ tc0 + 1 := hle1
-    refine ⟨hMid0 h0v hP.1.2.1, fun inner s1 h1 h2 => ?_⟩
-    change some (some (id0, rt0, vs0, vr0, γ0, cur0, tc0)) = some inner at h1
-    injection h1 with h1; subst h1
-    injection h2 with hs1; subst hs1
-    refine ⟨vpStep hMono hvp0,
-      hvp0.2.2.2.2.2.2.1,
-      hvp0.2.2.2.2.2.2.2, ?_⟩
-    change ((compilePureAuxExpr MB c).eval ρ_base).1.1 ≤ tc0
-    rw [← hcEq]
-    change t0 ≤ tc0
-    omega
+    refine ⟨hMid0 h0v hP.1.2.1, fun _ _ h1 h2 => ?_⟩
+    injection h1 with h1; subst h1; injection h2 with hs1; subst hs1
+    exact ⟨vpStep hMono hvp0, hvp0.2.2.2.2.2.2.1, hvp0.2.2.2.2.2.2.2,
+      by change ((compilePureAuxExpr MB c).eval ρ_base).1.1 ≤ tc0; rw [← hcEq]; exact Nat.le_of_lt_succ (lt_of_le_of_ne hle1 hne)⟩
 
 theorem vRecvStep1C_sessOK
     (hMono : InvMono γOK svOK ssvOK rsvOK hsOK) (hk : HooksC OO I₁ γvT svT ssvT rsvT hsT)
@@ -2054,270 +1837,142 @@ theorem vRecvC_hsMid_sessOK
       (Bh + Bctx + Bp + Bs + Bc + Brec + BstartRecv + BfsRecv) := by
   have h1 : Fits w 1 := fits_small_of_hw64 hw64 (by norm_num)
   dsimp only [vRecvC]
-  refine sessOK_le ?hB (cpaMB_let (Bb := BstartRecv + BfsRecv)
-    (cpaMB_pair hh (cpaMB_pair hctx (cpaMB_pair hp (cpaMB_pair hs (cpaMB_pair hc hrec))))) ?_); case hB => omega
+  refine (cpaMB_let (Bb := BstartRecv + BfsRecv)
+    (cpaMB_pair hh (cpaMB_pair hctx (cpaMB_pair hp (cpaMB_pair hs (cpaMB_pair hc hrec))))) ?_) <~ (by omega)
   refine exposeGoalP ?_; intro P1
-  let tupTy : CkaT :=
-    .prod hsT (.prod (cGsTy vpT) (.prod .bool (.prod vpT
-      (.prod (HdrCtT) (.opt cRecTy)))))
+  let tupTy : CkaT := .prod hsT (.prod (cGsTy vpT) (.prod .bool (.prod vpT (.prod (HdrCtT) (.opt cRecTy)))))
   let s0E : Expr OO (tupTy :: Γ) vpT := .fst (.snd (.snd (.snd (.var .zero))))
-  let c0E : Expr OO (tupTy :: Γ) (HdrCtT) :=
-    .fst (.snd (.snd (.snd (.snd (.var .zero)))))
-  have hSends : SOK P1
-      (cpaE MB (sendsInE (vpId s0E) (.fst (.fst c0E))))
+  let c0E : Expr OO (tupTy :: Γ) (HdrCtT) := .fst (.snd (.snd (.snd (.snd (.var .zero)))))
+  have hSends : SOK P1 (cpaE MB (sendsInE (vpId s0E) (.fst (.fst c0E))))
       (fun ρ' b => b = ((compilePureAuxExpr MB (sendsInE (vpId s0E) (.fst (.fst c0E)))).eval ρ')) 0 :=
-    cpaMB_noOp (sendsInE (vpId s0E) (.fst (.fst c0E))) rfl
-      (fun _ _ _ => exprFitsW_sendsInE hw64 _ _ _ trivial trivial)
-      (fun _ _ _ => rfl)
-  have hLtGuard : SOK P1
-      (cpaE MB (.lt (.add (vpTcurNat s0E) (.nat 1)) (.fst (.fst c0E))))
-      (fun ρ' b => b = decide ((envHd ρ').2.2.2.1.2.2.2.2.2.2 + 1 < (envHd ρ').2.2.2.2.1.1.1)) 0 := by
-    refine cpaMB_noOp (.lt (.add (vpTcurNat s0E) (.nat 1)) (.fst (.fst c0E))) rfl ?_ ?_
-    · intro ρ' hP _
-      rcases ρ' with _ | ⟨⟨_, _, _, ⟨_, _, _, _, _, _, tc0⟩, _⟩, _⟩
-      change ℕ at tc0
-      have htc : tc0 ≤ k := hP.2.2.2.2.1.1
-      exact ⟨⟨trivial, h1, lt_of_le_of_lt (show tc0 + 1 ≤ k + 1 by omega) hk1⟩, trivial⟩
-    · intro ρ' _ _
-      rcases ρ' with _ | ⟨⟨h0, ctx0, p0, s0, c0, rec0⟩, _⟩
-      rfl
-  refine sessOK_le ?hB (cpaMB_ite (Bbody := BstartRecv + BfsRecv) (cpaE_orE_eq (M := MB) hSends hLtGuard) ?_ ?_); case hB => omega
-  · exact sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (fun ρ' hP _ => by
-        rcases ρ' with _ | ⟨⟨h0v, _⟩, _⟩
-        exact ⟨hMono.hs_mono (Nat.le_succ k) hP.1.2.1,
-          fun inner _ _ _ _ h1 h2 => by injection h1 with h1; subst h1; cases h2⟩)))
-  · refine exposeGoalP ?_; intro P1f
-    have hStep1 := vRecvStep1C_hsMid_sessOK hMono hk (wPtCap := wPtCap) (wLen := wLen)
-      hw64 hk1 hMid0 hStartRecv (Γ := tupTy :: Γ) (P := P1f)
-      (c := c0E)
-      (cpaProj (.fst (.var .zero)) rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨h0, _⟩, _⟩; exact hP.1.2.1))
-      (cpaProj (.fst (.snd (.var .zero))) rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨_, ctx0, _⟩, _⟩; exact hP.1.2.2.1))
-      (cpaProj (.fst (.snd (.snd (.var .zero)))) rfl (fun _ _ _ => trivial))
-      (cpaProj s0E rfl
-        (fun ρ' hP _ => by
-          rcases ρ' with _ | ⟨⟨h0, ctx0, p0, s0, ⟨⟨t0, tOpt⟩, ct0⟩, rec0⟩, _⟩
-          change ℕ at t0
-          have hnot : ¬ (_ ∨ decide (s0.2.2.2.2.2.2 + 1 < t0) = true) :=
-            fun hor => Bool.false_ne_true (hP.2.mpr hor)
-          have hnlt : ¬ (s0.2.2.2.2.2.2 + 1 < t0) :=
-            fun hlt => hnot (.inr (decide_eq_true hlt))
-          exact ⟨hP.1.2.2.2.2.1, Nat.le_of_not_lt hnlt⟩))
-      (cpaProj c0E rfl
-        (fun ρ' hP _ => by
-          rcases ρ' with _ | ⟨⟨_, _, _, _, c0, _⟩, _⟩
-          exact ⟨rfl, hP.1.2.2.2.2.2.1⟩))
-    refine sessOK_le ?hB (cpaMB_bind (Bb := BfsRecv) hStep1 ?_); case hB => omega
-    let st1Ty : CkaT := .prod (.opt (.opt vpT)) hsT
-    refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := BfsRecv)
-      (Qa := fun (ρ1 : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) (st1Ty :: tupTy :: Γ)))
-          (inner : Option (CVP ℓ Pt γvT svT ssvT rsvT)) =>
-        ∀ s1, inner = some s1 →
-          VPI ptCap (k + 1) s1 ∧
-          (∀ j ≤ s1.2.2.2.2.2.2, ∀ rs, s1.2.2.2.1 j = some rs → rsvOK k rs) ∧
-          vrCostSum rsvCost s1.2.2.2.2.2.2 s1.2.2.2.1 ≤ rsvInit + k * rsvStep ∧
-          (envHd (envTl ρ1)).2.2.2.2.1.1.1 ≤ s1.2.2.2.2.2.2)
-      (cpaMB_noOp_eq (.fst (Expr.var (Γ := st1Ty :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
-      (fun ρ1 inner hP hEq s1 hs1 => by
-        rcases ρ1 with _ | ⟨⟨st1, h1v⟩, _ | ⟨⟨_, _, _, _, c0, _⟩, _⟩⟩
-        exact hP.2.2 inner s1 hEq.symm hs1)
-      ?_ ?_); case hB => omega
-    · exact sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (fun ρ1 hP _ => by
-          rcases ρ1 with _ | ⟨⟨_, h1v⟩, _⟩
-          exact ⟨hMid1 h1v hP.1.2.1, fun _ _ _ _ _ h1 _ => by cases h1⟩)))
-    · refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := BfsRecv)
-        (Qa := fun (ρ2 : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) (.opt vpT :: st1Ty :: tupTy :: Γ)))
-            (s1 : CVP ℓ Pt γvT svT ssvT rsvT) =>
-          VPI ptCap (k + 1) s1 ∧
-          (∀ j ≤ s1.2.2.2.2.2.2, ∀ rs, s1.2.2.2.1 j = some rs → rsvOK k rs) ∧
-          vrCostSum rsvCost s1.2.2.2.2.2.2 s1.2.2.2.1 ≤ rsvInit + k * rsvStep ∧
-          (envHd (envTl (envTl ρ2))).2.2.2.2.1.1.1 ≤ s1.2.2.2.2.2.2)
-        (cpaMB_noOp_eq (.var .zero) rfl (fun _ _ _ => trivial))
-        (fun ρ2 s1 hP hEq => by rcases ρ2 with _ | ⟨inner, _⟩; exact hP.2 s1 hEq.symm)
-        ?_ ?_); case hB => omega
-      · exact sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (fun ρ2 hP _ => by
-            rcases ρ2 with _ | ⟨_, _ | ⟨⟨_, h1v⟩, _⟩⟩
-            exact ⟨hMid1 h1v hP.1.1.2.1,
-              fun _ _ _ _ _ h1 h2 => by injection h1 with h1; subst h1; cases h2⟩)))
-      · refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := BfsRecv)
-          (Qa := fun (ρ3 : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) (vpT :: .opt vpT :: st1Ty :: tupTy :: Γ)))
-              (v : MapD rsvT) =>
-            rsvOK k v ∧
-            (envHd ρ3).2.2.2.1 (envHd (envTl (envTl (envTl ρ3)))).2.2.2.2.1.1.1 = some v)
-          (cpaMB_noOp_eq (.tget (vpVR (Expr.var (Γ := vpT :: .opt vpT :: st1Ty :: tupTy :: Γ) .zero))
-              (.fst (.fst (.fst (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ .zero)))))))))))) rfl (fun _ _ _ => ⟨trivial, trivial⟩))
-          (fun ρ3 v hP hEq => by
-            rcases ρ3 with _ | ⟨s1, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, _, c0, _⟩, _⟩⟩⟩⟩
-            exact ⟨hP.2.2.1 c0.1.1 hP.2.2.2.2 v hEq.symm, hEq.symm⟩)
-          ?_ ?_); case hB => omega
-        · exact sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-            (fun ρ3 hP _ => by
-              rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, h1v⟩, _⟩⟩⟩
-              exact ⟨hMid1 h1v hP.1.1.1.2.1,
-                fun _ _ _ _ _ h1 h2 => by injection h1 with h1; subst h1; cases h2⟩)))
-        · refine exposeGoalP ?_; intro P4
-          have hCall := hFsRecv (Γh := rsvT :: vpT :: .opt vpT :: st1Ty :: tupTy :: Γ) (Ph := P4)
-            (.snd (.var (.succ (.succ (.succ .zero)))))
-            (.fst (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))
-            (.fst (.snd (.snd (.var (.succ (.succ (.succ (.succ .zero))))))))
-            (.fst (.fst (.fst (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ (.succ .zero))))))))))))
-            (.var .zero)
-            (.fst (.fst (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))))))
-            (.snd (.fst (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))))))
-            (.snd (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ (.succ .zero))))))))))
-            (cpaProj _ rfl (fun ρ4 hP _ => by rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, h1v⟩, _⟩⟩⟩⟩; exact hP.1.1.1.2.1))
-            (cpaProj _ rfl
-              (fun ρ4 hP _ => by
-                rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, ctx0, _⟩, _⟩⟩⟩⟩⟩
-                exact hP.1.1.1.1.1.2.2.1))
-            (cpaTriv _)
-            (cpaProj _ rfl
-              (fun ρ4 hP _ => by
-                rcases ρ4 with _ | ⟨_, _ | ⟨s1, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, _, c0, _⟩, _⟩⟩⟩⟩⟩
-                exact le_trans hP.1.2.2.2.2 hP.1.2.1.1))
-            (cpaProj _ rfl (fun ρ4 hP _ => by rcases ρ4 with _ | ⟨v, _⟩; exact ⟨hP.2.1, rfl⟩))
-            (cpaProj _ rfl
-              (fun ρ4 hP _ => by
-                rcases ρ4 with _ | ⟨_, _ | ⟨s1, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, _, c0, _⟩, _⟩⟩⟩⟩⟩
-                exact ⟨le_trans hP.1.2.2.2.2 hP.1.2.1.1, hP.1.1.1.1.1.2.2.2.2.2.1.1⟩))
-            (cpaProj _ rfl
-              (fun ρ4 hP _ => by
-                rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, _, c0, _⟩, _⟩⟩⟩⟩⟩
-                exact hP.1.1.1.1.1.2.2.2.2.2.1.2))
-            (cpaProj _ rfl
-              (fun ρ4 hP _ => by
-                rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, _, _, rec0⟩, _⟩⟩⟩⟩⟩
-                exact hP.1.1.1.1.1.2.2.2.2.2.2))
-          refine sessOK_le ?hB (cpaMB_bind (Bb := 0) hCall ?_); case hB => omega
-          let frResTy : CkaT :=
-            .prod (.opt (.opt (.prod rsvT (.prod .nat (.base .msg))))) hsT
-          refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := 0)
-            (Qa := fun (ρ5 : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) (frResTy :: rsvT :: vpT :: .opt vpT :: st1Ty :: tupTy :: Γ)))
-                (inner : Option (MapD rsvT × ℕ × CM ℓ Pt)) =>
-              ∀ v' idx mOut, inner = some (v', idx, mOut) →
-                rsvOK (k + 1) v' ∧
-                rsvCost v' ≤ rsvCost (envHd (envTl ρ5)) + rsvStep ∧
-                rrMsgOK (idx, mOut))
-            (cpaMB_noOp_eq (.fst (Expr.var (Γ := frResTy :: rsvT :: vpT :: .opt vpT :: st1Ty :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
-            (fun ρ5 inner hP hEq v' idx mOut hIn => by
-              rcases ρ5 with _ | ⟨⟨res, h2v⟩, _ | ⟨v0, _⟩⟩
-              exact hP.2.2 inner v' idx mOut hEq.symm hIn)
-            ?_ ?_); case hB => omega
-          · exact cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-              (fun ρ5 hP _ => by
-                rcases ρ5 with _ | ⟨⟨_, h2v⟩, _⟩
-                exact ⟨hP.1.2.1, fun _ _ _ _ _ h1 _ => by cases h1⟩))
-          · refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := 0)
-              (Qa := fun (ρ6 : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) (.opt (.prod rsvT (.prod .nat (.base .msg))) :: frResTy :: rsvT :: vpT :: .opt vpT :: st1Ty :: tupTy :: Γ)))
-                  (vim : MapD rsvT × ℕ × CM ℓ Pt) =>
-                rsvOK (k + 1) vim.1 ∧
-                rsvCost vim.1 ≤ rsvCost (envHd (envTl (envTl ρ6))) + rsvStep ∧
-                rrMsgOK (vim.2.1, vim.2.2))
-              (cpaMB_noOp_eq (.var .zero) rfl (fun _ _ _ => trivial))
-              (fun ρ6 ⟨v', idx, mOut⟩ hP hEq => by
-                rcases ρ6 with _ | ⟨inner, _⟩
-                exact hP.2 v' idx mOut hEq.symm)
-              ?_ ?_); case hB => omega
-            · exact cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-                (fun ρ6 hP _ => by
-                  rcases ρ6 with _ | ⟨_, _ | ⟨⟨_, h2v⟩, _⟩⟩
-                  exact ⟨hP.1.1.2.1, fun _ _ _ _ _ h1 h2 => by injection h1 with h1; subst h1; cases h2⟩))
-            · refine exposeGoalP ?_; intro P7
-              let vimTy : CkaT := .prod rsvT (.prod .nat (.base .msg))
-              let ctx7 := vimTy :: .opt vimTy :: frResTy :: rsvT :: vpT :: .opt vpT :: st1Ty :: tupTy :: Γ
-              let s1E7 : Expr OO ctx7 vpT := .var (.succ (.succ (.succ (.succ .zero))))
-              let t0E7 : Expr OO ctx7 .nat :=
-                .fst (.fst (.fst (.snd (.snd (.snd (.snd
-                  (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))))
-              have hs1_7 : SOK P7 (cpaE MB s1E7)
-                  (fun ρ7 s1v => s1v = (compilePureAuxExpr MB s1E7).eval ρ7) 0 :=
-                cpaMB_noOp_eq s1E7 rfl (fun _ _ _ => trivial)
-              have htset_7 : SOK P7
-                  (cpaE MB (.tset (vpVR s1E7) t0E7 (.some (.fst (.var .zero)))))
-                  (fun ρ7 vr' =>
-                    vr' = (compilePureAuxExpr MB (.tset (vpVR s1E7) t0E7 (.some (.fst (.var .zero))))).eval ρ7) 0 :=
-                cpaMB_noOp_eq (.tset (vpVR s1E7) t0E7 (.some (.fst (.var .zero))))
-                  rfl (fun _ _ _ => ⟨trivial, trivial, trivial⟩)
-              have hs2_7 := vpSetVR_sessOK (sMac := sMac) (qMac := qMac)
-                (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK) (rsvOK := rsvOK)
-                (rsvCost := rsvCost) (rsvInit := rsvInit) (rsvStep := rsvStep)
-                (ptCap := ptCap) (k := k + 1) hs1_7 htset_7
-                (fun ρ7 sv hP hEq => by
-                  rcases ρ7 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨s1v, _⟩⟩⟩⟩⟩
-                  have hEq' : sv = s1v := hEq
-                  exact hEq' ▸ hP.1.1.1.1.2.1)
-                (fun ρ7 sv vr' hP hEqS hEqV => by
-                  rcases ρ7 with _ | ⟨⟨v', idxv, mOutv⟩, _ | ⟨_, _ | ⟨⟨_, h2v⟩, _ | ⟨v0,
-                    _ | ⟨⟨id1, rt1, vs1, vr1, γ1, cur1, tc1⟩, _ | ⟨_, _ | ⟨_,
-                    _ | ⟨⟨_, _, _, s0, ⟨⟨t0, tOpt⟩, ct0⟩, rec0⟩, _⟩⟩⟩⟩⟩⟩⟩⟩
-                  change ℕ at tc1 t0
-                  have hEqS' : sv = (id1, rt1, vs1, vr1, γ1, cur1, tc1) := hEqS
-                  have hEqV' : vr' = (fun j => if j = t0 then some v' else vr1 j) := hEqV
-                  have hvp1 : VPI ptCap (k + 1)
-                      (id1, rt1, vs1, vr1, γ1, cur1, tc1) := hP.1.1.1.1.2.1
-                  have hsum_k : vrCostSum rsvCost tc1 vr1 ≤ rsvInit + k * rsvStep :=
-                    hP.1.1.1.1.2.2.2.1
-                  have ht0_le : t0 ≤ tc1 := hP.1.1.1.1.2.2.2.2
-                  have hv0_eq : vr1 t0 = some v0 := hP.1.1.1.2.2
-                  have hv'_ok : rsvOK (k + 1) v' := hP.2.1
-                  have hv'_cost : rsvCost v' ≤ rsvCost v0 + rsvStep := hP.2.2.1
-                  clear hP hEqS hEqV
-                  subst hEqS' hEqV'
-                  obtain ⟨htc1, _, hvrNone1, _, _, _, hvrOK1, _⟩ := hvp1
-                  refine ⟨(fun j hj => ?_), (fun j hj rs0 hrs0 => ?_), ?_⟩
-                  · change tc1 < j at hj
-                    have hne : j ≠ t0 := by omega
-                    change (if j = t0 then some v' else vr1 j) = none
-                    rw [ite_eq_right_iff.mpr fun h => absurd h hne]
-                    exact hvrNone1 j hj
-                  · change j ≤ tc1 at hj
-                    change (if j = t0 then some v' else vr1 j) = some rs0 at hrs0
-                    by_cases hjt : j = t0
-                    · subst hjt; simp only [↓reduceIte, Option.some.injEq] at hrs0
-                      exact hrs0 ▸ hv'_ok
-                    · simp only [hjt, ↓reduceIte] at hrs0
-                      exact hvrOK1 j hj rs0 hrs0
-                  · change vrCostSum rsvCost tc1 (fun j => if j = t0 then some v' else vr1 j) ≤
-                      rsvInit + (k + 1) * rsvStep
-                    have hstep := vrCostSum_tset_le rsvCost tc1 t0 vr1 v0 v' rsvStep hv0_eq hv'_cost
-                    have hmul : (k + 1) * rsvStep = k * rsvStep + rsvStep := Nat.succ_mul k rsvStep
-                    omega)
-              have ht0_7 : SOK P7 (cpaE MB t0E7)
-                  (fun _ tv => tv ≤ k + 1) 0 :=
-                cpaProj t0E7 rfl
-                  (fun ρ7 hP _ => by
-                    rcases ρ7 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_,
-                      _ | ⟨s1v, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, _, c0, _⟩, _⟩⟩⟩⟩⟩⟩⟩⟩
-                    exact le_trans hP.1.1.1.1.2.2.2.2 hP.1.1.1.1.2.1.1)
-              have him_7 : SOK P7
-                  (cpaE MB (.pair (.fst (.snd (.var .zero))) (.snd (.snd (.var .zero)))))
-                  (fun _ (im : ℕ × CM ℓ Pt) => rrMsgOK (im.1, im.2)) 0 :=
-                cpaMB_noOp (.pair (.fst (.snd (.var .zero))) (.snd (.snd (.var .zero))))
-                  rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-                  (fun ρ7 hP _ => by
-                    rcases ρ7 with _ | ⟨⟨v', idxv, mOutv⟩, _⟩
-                    exact hP.2.2.2)
-              have htim_7 := cpaMB_pair ht0_7 him_7
-              have hh2_7 : SOK P7
-                  (cpaE MB (.snd (.var (.succ (.succ .zero)))))
-                  (fun _ hv => hsOK (k + 1) hv) 0 :=
-                cpaProj (.snd (.var (.succ (.succ .zero)))) rfl
-                  (fun ρ7 hP _ => by
-                    rcases ρ7 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, h2v⟩, _⟩⟩⟩
-                    exact hP.1.1.2.1)
-              exact sessOK_conseqQ
-                (by omega)
-                (fun _ ⟨o, _⟩ _ ⟨⟨inner0, ⟨x, ⟨hs2, ht0, hmsg⟩, hinEq⟩, hoEq⟩, hh2⟩ =>
-                  ⟨hh2, fun inner s2 tOut iOut mOut hOut1 hOut2 => by
-                    rw [hoEq] at hOut1; injection hOut1 with hOut1
-                    rw [← hOut1, hinEq] at hOut2; injection hOut2 with hEq
-                    rcases hEq with ⟨rfl, rfl, rfl, rfl⟩
-                    exact ⟨hs2, ht0, hmsg⟩⟩)
-                (cpaMB_ret (cpaMB_pair
-                  (cpaMB_some (cpaMB_some (cpaMB_pair hs2_7 htim_7)))
-                  hh2_7))
+    cpaMB_noOp _ rfl (fun _ _ _ => exprFitsW_sendsInE hw64 _ _ _ trivial trivial) (fun _ _ _ => rfl)
+  have hLtGuard : SOK P1 (cpaE MB (.lt (.add (vpTcurNat s0E) (.nat 1)) (.fst (.fst c0E))))
+      (fun ρ' b => b = decide ((envHd ρ').2.2.2.1.2.2.2.2.2.2 + 1 < (envHd ρ').2.2.2.2.1.1.1)) 0 :=
+    cpaMB_noOp _ rfl
+      (fun ρ hP _ => by peel ρ 1; exact ⟨⟨trivial, h1, lt_of_le_of_lt (Nat.add_le_add_right hP.2.2.2.2.1.1 1) hk1⟩, trivial⟩)
+      (fun ρ _ _ => by peel ρ 1; rfl)
+  refine (cpaMB_ite (Bbody := BstartRecv + BfsRecv) (cpaE_orE_eq (M := MB) hSends hLtGuard)
+    ((cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+      peel ρ 1; exact ⟨hMono.hs_mono (Nat.le_succ k) hP.1.2.1,
+        fun _ _ _ _ _ h1 h2 => by injection h1 with h1; subst h1; cases h2⟩))) <~ (Nat.zero_le _)) ?_) <~ (by omega)
+  refine exposeGoalP ?_; intro P1f
+  have hStep1 := vRecvStep1C_hsMid_sessOK hMono hk (wPtCap := wPtCap) (wLen := wLen)
+    hw64 hk1 hMid0 hStartRecv (Γ := tupTy :: Γ) (P := P1f) (c := c0E)
+    (cPE 1 (.fst (.var .zero)) (·.1.2.1)) (cPE 1 (.fst (.snd (.var .zero))) (·.1.2.2.1))
+    (cpaTriv (.fst (.snd (.snd (.var .zero)))))
+    (cpaProj s0E rfl (fun ρ hP _ => by
+      peel ρ 1
+      exact ⟨hP.1.2.2.2.2.1, Nat.le_of_not_lt fun hlt => Bool.false_ne_true (hP.2.mpr (.inr (decide_eq_true hlt)))⟩))
+    (cPE 1 c0E (fun h => ⟨rfl, h.1.2.2.2.2.2.1⟩))
+  refine (cpaMB_bind (Bb := BfsRecv) hStep1 ?_) <~ (by omega)
+  let st1Ty : CkaT := .prod (.opt (.opt vpT)) hsT
+  refine (cpaMB_caseOpt (Bbody := BfsRecv)
+    (Qa := fun (ρ1 : ECtx (st1Ty :: tupTy :: Γ)) (inner : Option (CVP ℓ Pt γvT svT ssvT rsvT)) =>
+      ∀ s1, inner = some s1 →
+        VPI ptCap (k + 1) s1 ∧ (∀ j ≤ s1.2.2.2.2.2.2, ∀ rs, s1.2.2.2.1 j = some rs → rsvOK k rs) ∧
+        vrCostSum rsvCost s1.2.2.2.2.2.2 s1.2.2.2.1 ≤ rsvInit + k * rsvStep ∧
+        (envHd (envTl ρ1)).2.2.2.2.1.1.1 ≤ s1.2.2.2.2.2.2)
+    (cpaMB_noOp_eq (.fst (Expr.var (Γ := st1Ty :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
+    (fun ρ inner hP hEq s1 hs1 => by peel ρ 2; exact hP.2.2 inner s1 hEq.symm hs1)
+    ((cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+      peel ρ 1; exact ⟨hMid1 _ hP.1.2.1, fun _ _ _ _ _ h1 _ => by cases h1⟩))) <~ (Nat.zero_le _)) ?_) <~ (by omega)
+  refine (cpaMB_caseOpt (Bbody := BfsRecv)
+    (Qa := fun (ρ2 : ECtx (.opt vpT :: st1Ty :: tupTy :: Γ)) (s1 : CVP ℓ Pt γvT svT ssvT rsvT) =>
+      VPI ptCap (k + 1) s1 ∧ (∀ j ≤ s1.2.2.2.2.2.2, ∀ rs, s1.2.2.2.1 j = some rs → rsvOK k rs) ∧
+      vrCostSum rsvCost s1.2.2.2.2.2.2 s1.2.2.2.1 ≤ rsvInit + k * rsvStep ∧
+      (envHd (envTl (envTl ρ2))).2.2.2.2.1.1.1 ≤ s1.2.2.2.2.2.2)
+    (cpaMB_noOp_eq (Expr.var (Γ := .opt vpT :: st1Ty :: tupTy :: Γ) .zero) rfl (fun _ _ _ => trivial))
+    (fun ρ s1 hP hEq => by peel ρ 1; exact hP.2 s1 hEq.symm)
+    ((cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+      peel ρ 2; exact ⟨hMid1 _ hP.1.1.2.1, fun _ _ _ _ _ h1 h2 => by injection h1 with h1; subst h1; cases h2⟩))) <~ (Nat.zero_le _)) ?_) <~ (by omega)
+  refine (cpaMB_caseOpt (Bbody := BfsRecv)
+    (Qa := fun (ρ3 : ECtx (vpT :: .opt vpT :: st1Ty :: tupTy :: Γ)) (v : MapD rsvT) =>
+      rsvOK k v ∧ (envHd ρ3).2.2.2.1 (envHd (envTl (envTl (envTl ρ3)))).2.2.2.2.1.1.1 = some v)
+    (cpaMB_noOp_eq (.tget (vpVR (Expr.var (Γ := vpT :: .opt vpT :: st1Ty :: tupTy :: Γ) .zero))
+      (.fst (.fst (.fst (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ .zero)))))))))))) rfl (fun _ _ _ => ⟨trivial, trivial⟩))
+    (fun ρ v hP hEq => by peel ρ 4; exact ⟨hP.2.2.1 _ hP.2.2.2.2 v hEq.symm, hEq.symm⟩)
+    ((cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+      peel ρ 3; exact ⟨hMid1 _ hP.1.1.1.2.1, fun _ _ _ _ _ h1 h2 => by injection h1 with h1; subst h1; cases h2⟩))) <~ (Nat.zero_le _)) ?_) <~ (by omega)
+  refine exposeGoalP ?_; intro P4
+  have hCall := hFsRecv (Γh := rsvT :: vpT :: .opt vpT :: st1Ty :: tupTy :: Γ) (Ph := P4)
+    (.snd (.var (.succ (.succ (.succ .zero)))))
+    (.fst (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))
+    (.fst (.snd (.snd (.var (.succ (.succ (.succ (.succ .zero))))))))
+    (.fst (.fst (.fst (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ (.succ .zero))))))))))))
+    (.var .zero)
+    (.fst (.fst (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))))))
+    (.snd (.fst (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))))))
+    (.snd (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ (.succ .zero))))))))))
+    (cP 4 (·.1.1.1.2.1)) (cP 5 (·.1.1.1.1.1.2.2.1)) (cpaTriv _)
+    (cP 5 (fun h => le_trans h.1.2.2.2.2 h.1.2.1.1)) (cP 1 (fun h => ⟨h.2.1, rfl⟩))
+    (cP 5 (fun h => ⟨le_trans h.1.2.2.2.2 h.1.2.1.1, h.1.1.1.1.1.2.2.2.2.2.1.1⟩))
+    (cP 5 (·.1.1.1.1.1.2.2.2.2.2.1.2)) (cP 5 (·.1.1.1.1.1.2.2.2.2.2.2))
+  refine (cpaMB_bind (Bb := 0) hCall ?_) <~ (by omega)
+  let frResTy : CkaT := .prod (.opt (.opt (.prod rsvT (.prod .nat (.base .msg))))) hsT
+  refine (cpaMB_caseOpt (Bbody := 0)
+    (Qa := fun (ρ5 : ECtx (frResTy :: rsvT :: vpT :: .opt vpT :: st1Ty :: tupTy :: Γ)) (inner : Option (MapD rsvT × ℕ × CM ℓ Pt)) =>
+      ∀ v' idx mOut, inner = some (v', idx, mOut) →
+        rsvOK (k + 1) v' ∧ rsvCost v' ≤ rsvCost (envHd (envTl ρ5)) + rsvStep ∧ rrMsgOK (idx, mOut))
+    (cpaMB_noOp_eq (.fst (Expr.var (Γ := frResTy :: rsvT :: vpT :: .opt vpT :: st1Ty :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
+    (fun ρ inner hP hEq v' idx mOut hIn => by peel ρ 2; exact hP.2.2 inner v' idx mOut hEq.symm hIn)
+    (cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+      peel ρ 1; exact ⟨hP.1.2.1, fun _ _ _ _ _ h1 _ => by cases h1⟩))) ?_) <~ (by omega)
+  refine (cpaMB_caseOpt (Bbody := 0)
+    (Qa := fun (ρ6 : ECtx (.opt (.prod rsvT (.prod .nat (.base .msg))) :: frResTy :: rsvT :: vpT :: .opt vpT :: st1Ty :: tupTy :: Γ))
+        (vim : MapD rsvT × ℕ × CM ℓ Pt) =>
+      rsvOK (k + 1) vim.1 ∧ rsvCost vim.1 ≤ rsvCost (envHd (envTl (envTl ρ6))) + rsvStep ∧ rrMsgOK (vim.2.1, vim.2.2))
+    (cpaMB_noOp_eq (Expr.var (Γ := .opt (.prod rsvT (.prod .nat (.base .msg))) :: frResTy :: rsvT :: vpT :: .opt vpT :: st1Ty :: tupTy :: Γ) .zero) rfl (fun _ _ _ => trivial))
+    (fun ρ ⟨v', idx, mOut⟩ hP hEq => by peel ρ 1; exact hP.2 v' idx mOut hEq.symm)
+    (cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+      peel ρ 2; exact ⟨hP.1.1.2.1, fun _ _ _ _ _ h1 h2 => by injection h1 with h1; subst h1; cases h2⟩))) ?_) <~ (by omega)
+  refine exposeGoalP ?_; intro P7
+  let vimTy : CkaT := .prod rsvT (.prod .nat (.base .msg))
+  let ctx7 := vimTy :: .opt vimTy :: frResTy :: rsvT :: vpT :: .opt vpT :: st1Ty :: tupTy :: Γ
+  let s1E7 : Expr OO ctx7 vpT := .var (.succ (.succ (.succ (.succ .zero))))
+  let t0E7 : Expr OO ctx7 .nat :=
+    .fst (.fst (.fst (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))))
+  have hs2_7 := vpSetVR_sessOK (sMac := sMac) (qMac := qMac) (γOK := γOK) (svOK := svOK) (ssvOK := ssvOK)
+    (rsvOK := rsvOK) (rsvCost := rsvCost) (rsvInit := rsvInit) (rsvStep := rsvStep) (ptCap := ptCap) (k := k + 1)
+    (P := P7) (cpaMB_noOp_eq s1E7 rfl (fun _ _ _ => trivial))
+    (cpaMB_noOp_eq (.tset (vpVR s1E7) t0E7 (.some (.fst (.var .zero)))) rfl (fun _ _ _ => ⟨trivial, trivial, trivial⟩))
+    (fun ρ _ hP hEq => by peel ρ 5; exact hEq ▸ hP.1.1.1.1.2.1)
+    (fun ρ7 sv vr' hP hEqS hEqV => by
+      rcases ρ7 with _ | ⟨⟨v', idxv, mOutv⟩, _ | ⟨_, _ | ⟨⟨_, h2v⟩, _ | ⟨v0,
+        _ | ⟨⟨id1, rt1, vs1, vr1, γ1, cur1, tc1⟩, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, s0, ⟨⟨t0, tOpt⟩, ct0⟩, rec0⟩, _⟩⟩⟩⟩⟩⟩⟩⟩
+      change ℕ at tc1 t0
+      have hEqS' : sv = (id1, rt1, vs1, vr1, γ1, cur1, tc1) := hEqS
+      have hEqV' : vr' = (fun j => if j = t0 then some v' else vr1 j) := hEqV
+      have hvp1 : VPI ptCap (k + 1) (id1, rt1, vs1, vr1, γ1, cur1, tc1) := hP.1.1.1.1.2.1
+      have hsum_k : vrCostSum rsvCost tc1 vr1 ≤ rsvInit + k * rsvStep := hP.1.1.1.1.2.2.2.1
+      have ht0_le : t0 ≤ tc1 := hP.1.1.1.1.2.2.2.2
+      have hv0_eq : vr1 t0 = some v0 := hP.1.1.1.2.2
+      have hv'_ok : rsvOK (k + 1) v' := hP.2.1
+      have hv'_cost : rsvCost v' ≤ rsvCost v0 + rsvStep := hP.2.2.1
+      clear hP hEqS hEqV; subst hEqS' hEqV'
+      obtain ⟨htc1, _, hvrNone1, _, _, _, hvrOK1, _⟩ := hvp1
+      refine ⟨(fun j hj => by dsimp only at hj; change (if j = t0 then some v' else vr1 j) = none; rw [ite_eq_right_iff.mpr (by omega)]; exact hvrNone1 j hj),
+        (fun j hj rs0 hrs0 => by
+          by_cases hjt : j = t0
+          · subst hjt; simp only [↓reduceIte, Option.some.injEq] at hrs0; exact hrs0 ▸ hv'_ok
+          · simp only [hjt, ↓reduceIte] at hrs0; exact hvrOK1 j hj rs0 hrs0),
+        ?_⟩
+      have hstep := vrCostSum_tset_le rsvCost tc1 t0 vr1 v0 v' rsvStep hv0_eq hv'_cost
+      have hmul : (k + 1) * rsvStep = k * rsvStep + rsvStep := Nat.succ_mul k rsvStep
+      dsimp only; omega)
+  have ht0_7 : SOK P7 (cpaE MB t0E7) (fun _ t0 => t0 ≤ k + 1) 0 :=
+    cPE 8 t0E7 (fun h => le_trans h.1.1.1.1.2.2.2.2 h.1.1.1.1.2.1.1)
+  have hMsg7 : SOK P7 (cpaE MB (.pair (.fst (.snd (.var .zero))) (.snd (.snd (.var .zero))))) (fun _ p => rrMsgOK p) 0 :=
+    cpaMB_noOp (.pair (.fst (.snd (.var .zero))) (.snd (.snd (.var .zero)))) rfl
+      (fun _ _ _ => ⟨trivial, trivial⟩) (fun ρ hP _ => by peel ρ 1; exact hP.2.2.2)
+  have hh2_7 : SOK P7 (cpaE MB (.snd (.var (.succ (.succ .zero))))) (fun _ hv => hsOK (k + 1) hv) 0 :=
+    cPE 3 (.snd (.var (.succ (.succ .zero)))) (·.1.1.2.1)
+  exact (cpaMB_ret (cpaMB_pair (cpaMB_some (cpaMB_some (cpaMB_pair hs2_7 (cpaMB_pair ht0_7 hMsg7)))) hh2_7)).conseq
+    (fun _ h => h)
+    (fun _ _ _ ⟨⟨_, ⟨_, ⟨hs2, ht0, hmsg⟩, hinEq⟩, hoEq⟩, hh2⟩ =>
+      ⟨hh2, fun _ _ _ _ _ hOut1 hOut2 => by
+        rw [hoEq] at hOut1; injection hOut1 with hOut1; rw [← hOut1, hinEq] at hOut2; injection hOut2 with hEq
+        rcases hEq with ⟨rfl, rfl, rfl, rfl⟩; exact ⟨hs2, ht0, hmsg⟩⟩)
+    (by omega)
 
 theorem vRecvC_sessOK
     (hMono : InvMono γOK svOK ssvOK rsvOK hsOK) (hk : HooksC OO I₁ γvT svT ssvT rsvT hsT)
@@ -2382,70 +2037,160 @@ theorem commitEC_sessOK
           CGSI ptCap (k + 1)
             qep (k + 1) rawCap mCap ptCap Bmax s_acc)
       (Bes + Bs + 2 * Bp + Bold + 2 * Bnew + 2 * Bpos + Bcommit) := by
-  have hsMono : SOK P (cpaE MB s)
-      (fun _ gv => CGSI ptCap (k + 1) qep (k + 1) rawCap mCap ptCap Bmax gv) Bs :=
-    hs.conseq (fun _ h => h)
-      (fun _ gv _ hg => cgsStep hMono (Nat.le_succ k) hg) le_rfl
-  have hAcc := cAcceptE_sessOK (sMac := sMac) (qMac := qMac)
-    (vpOK := VPI ptCap (k + 1))
-    (L := L) (qep := qep) (k := k + 1) (rawCap := rawCap) (mCap := mCap) (ptCap := ptCap)
-    (Bmax := Bmax) (s := s) (p := p) (st' := new) (pos := pos)
-    hL hsMono hp hnew hpos
+  have hAcc := cAcceptE_sessOK (sMac := sMac) (qMac := qMac) (vpOK := VPI ptCap (k + 1))
+    (L := L) (qep := qep) (k := k + 1) (rawCap := rawCap) (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax)
+    (s := s) (p := p) (st' := new) (pos := pos) hL
+    (hs.conseq (fun _ h => h) (fun _ _ _ hg => cgsStep hMono (Nat.le_succ k) hg) le_rfl) hp hnew hpos
   dsimp only [commitEC]
-  refine sessOK_le ?hB (cpaMB_let (Bb := Bcommit)
-    (cpaMB_pair hes (cpaMB_pair hAcc (cpaMB_pair hp (cpaMB_pair hold hnew)))) ?_); case hB => omega
+  refine (cpaMB_let (Bb := Bcommit) (cpaMB_pair hes (cpaMB_pair hAcc (cpaMB_pair hp (cpaMB_pair hold hnew)))) ?_) <~ (by omega)
   refine exposeGoalP ?_; intro P1
-  let tupTy : CkaT :=
-    .prod (esTy vpT hsT) (.prod (cGsTy vpT) (.prod .bool (.prod vpT vpT)))
+  let tupTy : CkaT := .prod (esTy vpT hsT) (.prod (cGsTy vpT) (.prod .bool (.prod vpT vpT)))
   have hCall := hCommit (Γh := tupTy :: Γ) (Ph := P1)
-    (esH (.fst (.var .zero)))
-    (.fst (.snd (.var .zero)))
-    (.fst (.snd (.snd (.var .zero))))
-    (.fst (.snd (.snd (.snd (.var .zero)))))
-    (.snd (.snd (.snd (.snd (.var .zero)))))
-    (cpaProj _ rfl (fun ρ hP _ => by rcases ρ with _ | ⟨⟨es0, _⟩, _⟩; exact hP.2.1.2))
-    (cpaProj _ rfl (fun ρ hP _ => by rcases ρ with _ | ⟨⟨_, s1, _⟩, _⟩; exact hP.2.2.1))
-    (cpaTriv _)
-    (cpaProj _ rfl (fun ρ hP _ => by rcases ρ with _ | ⟨⟨_, _, _, old0, _⟩, _⟩; exact hP.2.2.2.2.1))
-    (cpaProj _ rfl (fun ρ hP _ => by rcases ρ with _ | ⟨⟨_, _, _, _, new0⟩, _⟩; exact hP.2.2.2.2.2))
-  refine sessOK_le ?hB (cpaMB_bind (Bb := 0) hCall ?_); case hB => omega
+    (esH (.fst (.var .zero))) (.fst (.snd (.var .zero))) (.fst (.snd (.snd (.var .zero))))
+    (.fst (.snd (.snd (.snd (.var .zero))))) (.snd (.snd (.snd (.snd (.var .zero)))))
+    (cP 1 (·.2.1.2)) (cP 1 (·.2.2.1)) (cpaTriv _) (cP 1 (·.2.2.2.2.1)) (cP 1 (·.2.2.2.2.2))
+  refine (cpaMB_bind (Bb := 0) hCall ?_) <~ (by omega)
   let cmResTy : CkaT := .prod (.opt vpT) hsT
-  refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := 0)
-    (Qa := fun _ new' => VPI ptCap (k + 1) new')
+  refine (cpaMB_caseOpt (Bbody := 0) (Qa := fun _ new' => VPI ptCap (k + 1) new')
     (cpaMB_noOp_eq (.fst (Expr.var (Γ := cmResTy :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
-    (fun ρ' new' hP hEq => by rcases ρ' with _ | ⟨⟨res, h'⟩, _⟩; exact hP.2.2 new' hEq.symm)
-    ?_ ?_); case hB => omega
-  · refine cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial, trivial, trivial⟩) ?_)
-    intro ρ' hP _
-    rcases ρ' with _ | ⟨⟨_, h'⟩, _ | ⟨⟨es0, _⟩, _⟩⟩
-    exact ⟨⟨cgsStep hMono (Nat.le_succ k) hP.1.1.2.1.1,
-      hP.1.2.1⟩, fun _ hs_acc => by cases hs_acc⟩
-  · refine exposeGoalP ?_; intro P2
-    have hSetSt := cGsSetStP_sessOK (sMac := sMac) (qMac := qMac)
-      (vpOK := VPI ptCap (k + 1))
-      (qep := qep) (k := k + 1) (rawCap := rawCap) (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax)
-      (Γ := vpT :: cmResTy :: tupTy :: Γ) (P := P2)
-      (s := .fst (.snd (.var (.succ (.succ .zero)))))
-      (p := .fst (.snd (.snd (.var (.succ (.succ .zero))))))
-      (st' := .var .zero)
-      (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, s1, _⟩, _⟩⟩⟩; exact hP.1.1.2.2.1))
-      (cpaTriv _)
-      (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨new', _⟩; exact hP.2))
-    refine sessOK_conseqQ
+    (fun ρ new' hP hEq => by peel ρ 1; exact hP.2.2 new' hEq.symm)
+    (retNoneEsSetH_ok hMono (cP 2 (·.1.1.2.1.1)) (cP 1 (·.1.2.1))) ?_) <~ (by omega)
+  refine exposeGoalP ?_; intro P2
+  have hSetSt := cGsSetStP_sessOK (sMac := sMac) (qMac := qMac) (vpOK := VPI ptCap (k + 1))
+    (qep := qep) (k := k + 1) (rawCap := rawCap) (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax)
+    (Γ := vpT :: cmResTy :: tupTy :: Γ) (P := P2)
+    (s := .fst (.snd (.var (.succ (.succ .zero))))) (p := .fst (.snd (.snd (.var (.succ (.succ .zero)))))) (st' := .var .zero)
+    (cP 3 (·.1.1.2.2.1)) (cpaTriv _) (cP 1 (·.2))
+  exact sessOK_conseqQ (by omega)
+    (fun _ _ _ ⟨⟨_, hs_acc, hoEq⟩, hesOut⟩ => ⟨hesOut, fun _ hs' => by rw [hoEq] at hs'; injection hs' with hs'; exact hs' ▸ hs_acc⟩)
+    (cpaMB_ret (cpaMB_pair (cpaMB_some hSetSt)
+      (cpaMB_noOp (esMk (esG (.fst (.var (.succ (.succ .zero))))) (.snd (.var (.succ .zero)))
+        (esAbort (.fst (.var (.succ (.succ .zero)))))) rfl (fun _ _ _ => ⟨trivial, trivial, trivial⟩)
+        (fun ρ hP _ => by peel ρ 3; exact ⟨cgsStep hMono (Nat.le_succ k) hP.1.1.2.1.1, hP.1.2.1⟩))))
+
+/-- Shared post-`cEpMgmtE` tail for `transmitEC_sessOK` (`isChall = false`) and `challEC_sessOK` (`isChall = true`). -/
+private theorem sendTail_ok (hMono : InvMono γOK svOK ssvOK rsvOK hsOK)
+    (hk : HooksC OO I₁ γvT svT ssvT rsvT hsT)
+    {L Δ qep k maxSkip rawCap mCap ptCap Bmax BstartSend BfsSend bBL bU64 bBV : ℕ} {π : Policy}
+    (hf : EngineFits w L Δ qep k maxSkip Bmax π)
+    {hsMid : MapD hsT → Prop} (hMid0 : ∀ hv, hsOK k hv → hsMid hv) (hMid1 : ∀ hv, hsMid hv → hsOK (k + 1) hv)
+    (hBL : Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesLit 32 [])) () ≤ bBL)
+    (hU64 : Wd.f (pureOpSite C K Dh encPt encT decT lam (.u64Lit 0#64)) () ≤ bU64)
+    (hBV : Wd.f (pureOpSite C K Dh encPt encT decT lam (.bv256Lit 0#256)) () ≤ bBV)
+    {rOK : Option (BitVec 256) → Prop} {mOK : CM ℓ Pt → Prop}
+    {pairOK : Option (CM ℓ Pt × CM ℓ Pt) → Prop} {ctOK : (lctT (ℓ := ℓ) (Pt := Pt)).denote → Prop}
+    (hDefCt : ctOK (0, (([], 0#64), 0#256)))
+    (hMsgLen : ∀ m : CM ℓ Pt, mOK m → m.1.2.1.length ≤ mCap ∧ optBytesLen m.1.2.2.2 ≤ mCap)
+    (hCtRaw : ∀ c : (lctT (ℓ := ℓ) (Pt := Pt)).denote, ctOK c → c.2.1.1.length ≤ rawCap)
+    (hStartSend : StartSendH hk qep k rawCap mCap ptCap Bmax BstartSend hsMid rOK)
+    (hFsSend : FsSendH hk qep k rawCap mCap ptCap Bmax BfsSend hsMid mOK pairOK ctOK)
+    {argT : CkaT} {Γ : List CkaT}
+    {P2 : ECtx (cGsTy vpT :: .prod (esTy vpT hsT) (.prod .bool argT) :: Γ) → Prop}
+    (hEs : ∀ ρ2, P2 ρ2 → ESI qep k rawCap mCap ptCap Bmax (envHd (envTl ρ2)).1)
+    (hS1 : ∀ ρ2, P2 ρ2 →
+      CGSI ptCap k qep (k + 1) rawCap mCap ptCap Bmax (envHd ρ2) ∧
+      (envHd ρ2).2.2.2.2.1.1 ≤ k ∧ (envHd ρ2).2.2.2.2.1.2 ≤ k ∧
+      (envHd ρ2).2.2.2.2.2.2.1.length ≤ k ∧
+      (∀ r ∈ (envHd ρ2).2.2.2.2.2.2.1, RecInv qep k rawCap mCap ptCap r) ∧
+      (envHd ρ2).2.2.2.2.2.2.2.1.length ≤ k ∧
+      (envHd ρ2).2.2.2.2.2.2.2.2.2.2.2.length ≤ k)
+    (isChall : Bool)
+    {mE : Expr OO (cGsTy vpT :: .prod (esTy vpT hsT) (.prod .bool argT) :: Γ) (.base .msg)}
+    {pairE : Expr OO (cGsTy vpT :: .prod (esTy vpT hsT) (.prod .bool argT) :: Γ) (.opt (.prod (.base .msg) (.base .msg)))}
+    {r0E : Expr OO (cGsTy vpT :: .prod (esTy vpT hsT) (.prod .bool argT) :: Γ) (.opt (.base .ccoins))}
+    {mRecE : Expr OO (.prod vpT HdrCtT :: .prod (.opt (.prod vpT HdrCtT)) hsT :: cGsTy vpT :: .prod (esTy vpT hsT) (.prod .bool argT) :: Γ) (.base .msg)}
+    (hm : SOK P2 (cpaE MB mE) (fun _ mv => mOK mv) 0)
+    (hpair : SOK P2 (cpaE MB pairE) (fun _ pv => pairOK pv) 0)
+    (hr : SOK P2 (cpaE MB r0E) (fun _ rv => rOK rv) 0)
+    (hmRec : ∀ {P4 : ECtx (.prod vpT HdrCtT :: .prod (.opt (.prod vpT HdrCtT)) hsT :: cGsTy vpT :: .prod (esTy vpT hsT) (.prod .bool argT) :: Γ) → Prop},
+      (∀ ρ4, P4 ρ4 → P2 (envTl (envTl ρ4))) → SOK P4 (cpaE MB mRecE) (fun _ mv => mOK mv) 0) :
+    let tupTy : CkaT := .prod (esTy vpT hsT) (.prod .bool argT)
+    let vsResTy : CkaT := .prod (.opt (.prod vpT HdrCtT)) hsT
+    let es0_2 : Expr OO (cGsTy vpT :: tupTy :: Γ) (esTy vpT hsT) := .fst (.var (.succ .zero))
+    let p0_2 : Expr OO (cGsTy vpT :: tupTy :: Γ) .bool := .fst (.snd (.var (.succ .zero)))
+    let s1_4 : Expr OO (.prod vpT HdrCtT :: vsResTy :: cGsTy vpT :: tupTy :: Γ) (cGsTy vpT) := .var (.succ (.succ .zero))
+    let p0_4 : Expr OO (.prod vpT HdrCtT :: vsResTy :: cGsTy vpT :: tupTy :: Γ) .bool := .fst (.snd (.var (.succ (.succ (.succ .zero)))))
+    SOK P2 (cpaC MB (.ite (leakDoomE L π (esG es0_2) (.var .zero))
+        (.ret (.pair .none (esSetAbort es0_2 (.bool true))))
+        (.bind (vSendC hk (esH es0_2) (.var .zero) p0_2 (pGet (cGsSt (.var .zero)) p0_2) mE pairE r0E)
+          (.caseOpt (.fst .v0)
+            (.ret (.pair .none (esMk (esG (.fst (.var (.succ (.succ .zero))))) (.snd .v0) (.bool true))))
+            (.ret (.pair (.some (.snd .v0))
+              (esMk (cRecordE L Δ s1_4 p0_4 (.fst .v0)
+                (.pair (.pair p0_4 (.pair (pGet (cGsEpoch s1_4) p0_4) (.add (pGet (cGsIdx s1_4) p0_4) (.nat 1))))
+                  (.pair mRecE (.snd .v0))) (.bool isChall))
+                (.snd (.var (.succ .zero))) (esAbort (.fst (.var (.succ (.succ (.succ .zero)))))))))))))
+      (fun _ (out : Option (CHdrCt ℓ Pt) × CES ℓ Pt γvT svT ssvT rsvT hsT) =>
+        ESI qep (k + 1) rawCap mCap ptCap Bmax out.2 ∧
+        ∀ hc, out.1 = some hc → hc.1.1 ≤ k + 1 ∧ optPtBitsLe ptCap hc.1.2 ∧ ctOK hc.2)
+      (BstartSend + max (bBL + bU64 + bBV) BfsSend) := by
+  have h1 : Fits w 1 := fits_small_of_hw64 hf.hw64 (by norm_num)
+  let tupTy : CkaT := .prod (esTy vpT hsT) (.prod .bool argT)
+  let vsResTy : CkaT := .prod (.opt (.prod vpT HdrCtT)) hsT
+  have hDoom := leakDoomE_sessOK (sMac := sMac) (qMac := qMac) L π hf.fits_L hf.htStar hf.fits_tL
+    (Γ := cGsTy vpT :: tupTy :: Γ) (P := P2) (g := esG (.fst (.var (.succ .zero)))) (g' := .var .zero) (cpaTriv _) (cpaTriv _)
+  refine (cpaMB_ite_u (Bbody := BstartSend + max (bBL + bU64 + bBV) BfsSend) hDoom
+    (retAbortEs_ok hMono (cPR 2 (fun ρ h => hEs ρ h))) ?_) <~ (by omega)
+  have hSend := vSendC_sessOK hMono hk hf.hw64 hf.hk hMid0 hMid1 hBL hU64 hBV hDefCt hStartSend hFsSend
+    (Γ := cGsTy vpT :: tupTy :: Γ) (P := P2)
+    (h := esH (.fst (.var (.succ .zero)))) (ctx := .var .zero) (p := .fst (.snd (.var (.succ .zero))))
+    (s := pGet (cGsSt (.var .zero)) (.fst (.snd (.var (.succ .zero))))) (m := mE) (pair := pairE) (r := r0E)
+    (cPR 2 (fun ρ h => (hEs ρ h).2)) (cPR 1 (fun ρ h => (hS1 ρ h).1)) (cpaTriv _)
+    (pGetSt_ok (cPR 1 (fun ρ h => (hS1 ρ h).1)) (cpaTriv _)) hm hpair hr
+  refine (cpaMB_bind (Bb := 0) hSend ?_) <~ (by omega)
+  refine (cpaMB_caseOpt (Bbody := 0)
+    (Qa := fun _ (sc : CVP ℓ Pt γvT svT ssvT rsvT × CHdrCt ℓ Pt) =>
+      VPI ptCap (k + 1) sc.1 ∧ sc.2.1.1 ≤ k + 1 ∧ optPtBitsLe ptCap sc.2.1.2 ∧ ctOK sc.2.2)
+    (cpaMB_noOp_eq (.fst (Expr.var (Γ := vsResTy :: cGsTy vpT :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
+    (fun ρ ⟨st', ct⟩ hP hEq => by peel ρ 1; exact hP.2.2 st' ct hEq.symm)
+    (retNoneEsSetH_ok hMono (cPR 3 (fun ρ h => (hEs _ h.1.1).1)) (cP 1 (·.1.2.1))) ?_) <~ (by omega)
+  refine exposeGoalP ?_; intro P4
+  let ctxRec := .prod vpT HdrCtT :: vsResTy :: cGsTy vpT :: tupTy :: Γ
+  let s1Var : Expr OO ctxRec (cGsTy vpT) := .var (.succ (.succ .zero))
+  let p0Var : Expr OO ctxRec .bool := .fst (.snd (.var (.succ (.succ (.succ .zero)))))
+  let recE : Expr OO ctxRec cRecTy :=
+    .pair (.pair p0Var (.pair (pGet (cGsEpoch s1Var) p0Var) (.add (pGet (cGsIdx s1Var) p0Var) (.nat 1))))
+      (.pair mRecE (.snd (.var .zero)))
+  have hPos4 : SOK P4 (cpaE MB (.pair p0Var (.pair (pGet (cGsEpoch s1Var) p0Var) (.add (pGet (cGsIdx s1Var) p0Var) (.nat 1)))))
+      (fun _ (ps : Bool × ℕ × ℕ) => ps.2.1 ≤ qep + 1 ∧ ps.2.2 ≤ k + 1) 0 :=
+    cpaMB_noOp _ rfl
+      (fun ρ4 hP _ => by
+        have hS := hS1 _ hP.1.1
+        rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, _, ⟨idxA, idxB⟩, _⟩, _ | ⟨⟨_, pb, _⟩, _⟩⟩⟩⟩
+        change ℕ at idxA idxB; change Bool at pb
+        refine ⟨trivial, exprFitsW_pGet_eval _ _ _ trivial trivial, exprFitsW_pGet_eval _ _ _ trivial trivial, h1, ?_⟩
+        cases pb <;> [exact lt_of_le_of_lt (Nat.add_le_add_right hS.2.1 1) hf.hk;
+          exact lt_of_le_of_lt (Nat.add_le_add_right hS.2.2.1 1) hf.hk])
+      (fun ρ4 hP _ => by
+        have hS := hS1 _ hP.1.1
+        rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, ⟨epA, epB⟩, ⟨idxA, idxB⟩, _⟩, _ | ⟨⟨_, pb, _⟩, _⟩⟩⟩⟩
+        change ℕ at epA epB idxA idxB; change Bool at pb
+        cases pb <;> [exact ⟨hS.1.2.2.1, Nat.add_le_add_right hS.2.1 1⟩;
+          exact ⟨hS.1.2.2.2.1, Nat.add_le_add_right hS.2.2.1 1⟩])
+  have hCt4 : SOK P4 (cpaE MB (.snd (.var .zero)))
+      (fun _ (hc : CHdrCt ℓ Pt) => optPtBitsLe ptCap hc.1.2 ∧ hc.2.2.1.1.length ≤ rawCap) 0 :=
+    cPE 1 (.snd (.var .zero)) (fun h => ⟨h.2.2.2.1, hCtRaw _ h.2.2.2.2⟩)
+  have hRecInv : SOK P4 (cpaE MB recE) (fun _ r => RecInv qep (k + 1) rawCap mCap ptCap r) 0 :=
+    (cpaMB_pair hPos4 (cpaMB_pair (hmRec fun _ hP => hP.1.1) hCt4)).conseq (fun _ h => h)
+      (fun _ ⟨_, _, _⟩ _ ⟨hp12, hmC, hct12⟩ => ⟨hp12.1, hp12.2, (hMsgLen _ hmC).1, (hMsgLen _ hmC).2, hct12.1, hct12.2⟩)
       (by omega)
-      (fun _ ⟨o, esOut⟩ _ ⟨⟨s_acc, hs_acc, hoEq⟩, hesOut⟩ =>
-        ⟨hesOut, fun s' hs' => by rw [hoEq] at hs'; injection hs' with hs'; exact hs' ▸ hs_acc⟩)
-      (cpaMB_ret (cpaMB_pair (cpaMB_some hSetSt)
-        (cpaMB_noOp
-          (esMk (esG (.fst (.var (.succ (.succ .zero))))) (.snd (.var (.succ .zero)))
-            (esAbort (.fst (.var (.succ (.succ .zero)))))) rfl
-          (fun _ _ _ => ⟨trivial, trivial, trivial⟩)
-          (fun ρ2 hP _ => by
-            rcases ρ2 with _ | ⟨_, _ | ⟨⟨_, h'⟩, _ | ⟨⟨es0, _⟩, _⟩⟩⟩
-            exact (⟨cgsStep hMono (Nat.le_succ k) hP.1.1.2.1.1,
-              hP.1.2.1⟩ :
-              ESI
-                qep (k + 1) rawCap mCap ptCap Bmax (es0.1, (h', es0.2.2)))))))
+  have hG' := cRecordE_sessOK (sMac := sMac) (qMac := qMac) (vpOK := VPI ptCap (k + 1))
+    (L := L) (Δ := Δ) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax)
+    hf.hk hf.hEpΔ (P := P4) (s := s1Var) (p := p0Var) (st' := .fst (.var .zero)) (r := recE) (isChall := .bool isChall)
+    (cpaProj _ rfl (fun ρ hP _ => by
+      have hS := hS1 _ hP.1.1; peel ρ 3
+      exact ⟨cgsStep hMono le_rfl hS.1, hS.2.2.2.1, hS.2.2.2.2.1, hS.2.2.2.2.2.1⟩))
+    (cpaTriv _) (cP 1 (·.2.1)) hRecInv (cpaMB_bool P4 isChall)
+  have hHc4 : SOK P4 (cpaE MB (.snd (.var .zero)))
+      (fun _ (hc : CHdrCt ℓ Pt) => hc.1.1 ≤ k + 1 ∧ optPtBitsLe ptCap hc.1.2 ∧ ctOK hc.2) 0 :=
+    cPE 1 (.snd (.var .zero)) (fun h => ⟨h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩)
+  have hH4 : SOK P4 (cpaE MB (.snd (.var (.succ .zero)))) (fun _ hv => hsOK (k + 1) hv) 0 :=
+    cPE 2 (.snd (.var (.succ .zero))) (·.1.2.1)
+  exact (cpaMB_ret (cpaMB_pair (cpaMB_some hHc4)
+      (esMk_sessOK (sMac := sMac) (qMac := qMac) (Qab := fun _ _ => True) hG' hH4
+        (cpaTriv (esAbort (.fst (.var (.succ (.succ (.succ .zero)))))))))).conseq (fun _ h => h)
+    (fun _ _ _ ⟨⟨ct, hct, hoEq⟩, hg', hh', _⟩ => ⟨⟨hg', hh'⟩, fun _ hEq => by rw [hoEq] at hEq; injection hEq with hEq; exact hEq ▸ hct⟩)
+    (by omega)
 
 /-- **`transmitEC`** (`B = Bes + Barg + BstartSend + max (bBL + bU64 + bBV) BfsSend`). -/
 theorem transmitEC_sessOK
@@ -2486,198 +2231,30 @@ theorem transmitEC_sessOK
         ∀ hc, out.1 = some hc →
           hc.1.1 ≤ k + 1 ∧ optPtBitsLe ptCap hc.1.2 ∧ ctOK hc.2)
       (Bes + Barg + BstartSend + max (bBL + bU64 + bBV) BfsSend) := by
-  have h1 : Fits w 1 := fits_small_of_hw64 hf.hw64 (by norm_num)
   dsimp only [transmitEC]
-  refine sessOK_le ?hB (cpaMB_let (Bb := BstartSend + max (bBL + bU64 + bBV) BfsSend)
-    (cpaMB_pair hes harg) ?_); case hB => omega
+  refine (cpaMB_let (Bb := BstartSend + max (bBL + bU64 + bBV) BfsSend) (cpaMB_pair hes harg) ?_) <~ (by omega)
   refine exposeGoalP ?_; intro P1
-  let tupTy : CkaT :=
-    .prod (esTy vpT hsT) (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))
+  let tupTy : CkaT := .prod (esTy vpT hsT) (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))
   let es0E : Expr OO (tupTy :: Γ) (esTy vpT hsT) := .fst (.var .zero)
-  let p0E : Expr OO (tupTy :: Γ) .bool := .fst (.snd (.var .zero))
-  let m0E : Expr OO (tupTy :: Γ) (.base .msg) := .fst (.snd (.snd (.var .zero)))
-  let r0E : Expr OO (tupTy :: Γ) (.opt (.base .ccoins)) := .snd (.snd (.snd (.var .zero)))
-  have hAbortWin : SOK P1
-      (cpaE MB (orE (esAbort es0E) (cGsWin (esG es0E)))) (fun _ _ => True) 0 :=
-    (cpaMB_orE
-      (cpaTriv (esAbort es0E))
-      (cpaTriv (cGsWin (esG es0E)))).conseq
-      (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-  have hRetNoneEs0 : ∀ {Px : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) (tupTy :: Γ)) → Prop}
-      (hPx : ∀ ρ', Px ρ' → ESI
-        qep k rawCap mCap ptCap Bmax (envHd ρ').1),
-      SOK Px
-        (cpaC MB (.ret (.pair (Expr.none (t := HdrCtT)) es0E)))
-        (fun _ (out : Option (CHdrCt ℓ Pt) × CES ℓ Pt γvT svT ssvT rsvT hsT) =>
-          ESI
-            qep (k + 1) rawCap mCap ptCap Bmax out.2 ∧
-          ∀ hc, out.1 = some hc →
-            hc.1.1 ≤ k + 1 ∧ optPtBitsLe ptCap hc.1.2 ∧ ctOK hc.2)
-        (BstartSend + max (bBL + bU64 + bBV) BfsSend) :=
-    fun hPx => (sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (fun ρ' hP _ => by
-        have hes0 := hPx ρ' hP
-        rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩
-        exact ⟨hes0.mono hMono (Nat.le_succ k), fun _ h => by cases h⟩))))
-  refine sessOK_le ?hB (cpaMB_ite_u (Bbody := BstartSend + max (bBL + bU64 + bBV) BfsSend)
-    hAbortWin (hRetNoneEs0 fun _ h => h.2.1) ?_); case hB => omega
-  have hEp := cEpMgmtE_sessOK (sMac := sMac) (qMac := qMac)
-    (vpOK := VPI ptCap k)
+  refine (cpaMB_ite_u (Bbody := BstartSend + max (bBL + bU64 + bBV) BfsSend) (abortWin_ok (cpaTriv es0E))
+    (retNoneEs_ok hMono (cP 1 (·.2.1))) ?_) <~ (by omega)
+  have hEp := cEpMgmtE_sessOK (sMac := sMac) (qMac := qMac) (vpOK := VPI ptCap k)
     (Δ := Δ) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax)
     hf.hw64 hf.hk hf.hEpΔ (Γ := tupTy :: Γ) (P := P1)
-    (s := esG es0E) (p := p0E) (bad := isSomeE r0E)
-    (cpaProj _ rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩; exact hP.2.1.1))
-    (cpaTriv _)
-    (cpaMB_noOp _ rfl
-      (fun ρ' _ _ => by
-        rcases ρ' with _ | ⟨⟨_, _, _, r0⟩, _⟩
-        refine ⟨trivial, ?_⟩
-        cases r0 <;> exact trivial)
-      (fun _ _ _ => trivial))
-  refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := BstartSend + max (bBL + bU64 + bBV) BfsSend)
+    (s := esG es0E) (p := .fst (.snd (.var .zero))) (bad := isSomeE (.snd (.snd (.snd (.var .zero)))))
+    (cP 1 (·.2.1.1)) (cpaTriv _)
+    (cpaMB_noOp _ rfl (fun ρ' _ _ => by rcases ρ' with _ | ⟨⟨_, _, _, r0⟩, _⟩; exact ⟨trivial, by cases r0 <;> exact trivial⟩) (fun _ _ _ => trivial))
+  refine (cpaMB_caseOpt (Bbody := BstartSend + max (bBL + bU64 + bBV) BfsSend)
     (Qa := fun _ (s1 : CGs ℓ Pt (CVP ℓ Pt γvT svT ssvT rsvT)) =>
-      CGSI ptCap k
-        qep (k + 1) rawCap mCap ptCap Bmax s1 ∧
-      s1.2.2.2.2.1.1 ≤ k ∧ s1.2.2.2.2.1.2 ≤ k ∧
-      s1.2.2.2.2.2.2.1.length ≤ k ∧
+      CGSI ptCap k qep (k + 1) rawCap mCap ptCap Bmax s1 ∧
+      s1.2.2.2.2.1.1 ≤ k ∧ s1.2.2.2.2.1.2 ≤ k ∧ s1.2.2.2.2.2.2.1.length ≤ k ∧
       (∀ r ∈ s1.2.2.2.2.2.2.1, RecInv qep k rawCap mCap ptCap r) ∧
-      s1.2.2.2.2.2.2.2.1.length ≤ k ∧
-      s1.2.2.2.2.2.2.2.2.2.2.2.length ≤ k)
-    hEp (fun _ s1 _ h => h s1 rfl) (hRetNoneEs0 fun _ h => h.1.2.1) ?_); case hB => omega
-  refine exposeGoalP ?_; intro P2
-  have hDoom := leakDoomE_sessOK (sMac := sMac) (qMac := qMac) L π hf.fits_L hf.htStar hf.fits_tL
-    (Γ := cGsTy vpT :: tupTy :: Γ) (P := P2)
-    (g := esG (.fst (.var (.succ .zero)))) (g' := .var .zero)
-    (cpaTriv _)
-    (cpaTriv _)
-  refine sessOK_le ?hB (cpaMB_ite_u (Bbody := BstartSend + max (bBL + bU64 + bBV) BfsSend) hDoom ?_ ?_); case hB => omega
-  · have hesDoom2 : SOK P2
-        (cpaE MB (.fst (.var (.succ .zero))))
-        (fun _ (e : CES ℓ Pt γvT svT ssvT rsvT hsT) =>
-          ESI
-            qep (k + 1) rawCap mCap ptCap Bmax e) 0 :=
-      cpaProj (.fst (.var (.succ .zero))) rfl
-        (fun ρ2 hP _ => by
-          rcases ρ2 with _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩
-          exact hP.1.2.1.mono hMono (Nat.le_succ k))
-    exact sessOK_conseqQ
-      (Nat.zero_le _)
-      (fun _ ⟨o, _⟩ _ ⟨ho, hes'⟩ => ⟨hes', fun _ hc => by rw [ho] at hc; cases hc⟩)
-      (cpaMB_ret (cpaMB_pair
-        (cpaMB_none (HdrCtT) (P := P2))
-        (esSetAbort_esInv (sMac := sMac) (qMac := qMac) hesDoom2 (cpaMB_bool P2 true))))
-  · have hSend := vSendC_sessOK hMono hk hf.hw64 hf.hk hMid0 hMid1 hBL hU64 hBV hDefCt hStartSend hFsSend
-      (Γ := cGsTy vpT :: tupTy :: Γ) (P := P2)
-      (h := esH (.fst (.var (.succ .zero))))
-      (ctx := .var .zero)
-      (p := .fst (.snd (.var (.succ .zero))))
-      (s := pGet (cGsSt (.var .zero)) (.fst (.snd (.var (.succ .zero)))))
-      (m := .fst (.snd (.snd (.var (.succ .zero)))))
-      (pair := .none)
-      (r := .snd (.snd (.snd (.var (.succ .zero)))))
-      (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩; exact hP.1.2.1.2))
-      (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨s1, _⟩; exact hP.2.1))
-      (cpaTriv _)
-      (cpaMB_noOp _ rfl
-        (fun _ _ _ => exprFitsW_pGet_eval _ _ _ trivial trivial)
-        (fun ρ2 hP _ => by
-          rcases ρ2 with _ | ⟨⟨⟨vA, vB⟩, _⟩, _ | ⟨⟨_, pb, _⟩, _⟩⟩
-          change Bool at pb
-          cases pb
-          · exact hP.2.1.1
-          · exact hP.2.1.2.1))
-      (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨_, _, m0, _⟩, _⟩⟩; exact hP.1.2.2.1))
-      (cpaProj _ rfl (fun _ _ _ => hPairNone))
-      (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨_, _, _, r0⟩, _⟩⟩; exact hP.1.2.2.2))
-    refine sessOK_le ?hB (cpaMB_bind (Bb := 0) hSend ?_); case hB => omega
-    let vsResTy : CkaT :=
-      .prod (.opt (.prod vpT (HdrCtT))) hsT
-    refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := 0)
-      (Qa := fun _ (sc : CVP ℓ Pt γvT svT ssvT rsvT × CHdrCt ℓ Pt) =>
-        VPI ptCap (k + 1) sc.1 ∧
-        sc.2.1.1 ≤ k + 1 ∧ optPtBitsLe ptCap sc.2.1.2 ∧ ctOK sc.2.2)
-      (cpaMB_noOp_eq (.fst (Expr.var (Γ := vsResTy :: cGsTy vpT :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
-      (fun ρ3 ⟨st', ct⟩ hP hEq => by
-        rcases ρ3 with _ | ⟨⟨res, h'⟩, _⟩
-        exact hP.2.2 st' ct hEq.symm)
-      ?_ ?_); case hB => omega
-    · refine cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial, trivial, trivial⟩) ?_)
-      intro ρ3 hP _
-      rcases ρ3 with _ | ⟨⟨_, h'⟩, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩
-      exact ⟨⟨cgsStep hMono (Nat.le_succ k) hP.1.1.1.2.1.1,
-        hP.1.2.1⟩, fun _ hc => by cases hc⟩
-    · refine exposeGoalP ?_; intro P4
-      let ctxRec := .prod vpT (HdrCtT) :: vsResTy :: cGsTy vpT :: tupTy :: Γ
-      let s1Var : Expr OO ctxRec (cGsTy vpT) := .var (.succ (.succ .zero))
-      let p0Var : Expr OO ctxRec .bool := .fst (.snd (.var (.succ (.succ (.succ .zero)))))
-      let m0Var : Expr OO ctxRec (.base .msg) := .fst (.snd (.snd (.var (.succ (.succ (.succ .zero))))))
-      let recE : Expr OO ctxRec cRecTy :=
-        .pair (.pair p0Var (.pair (pGet (cGsEpoch s1Var) p0Var)
-            (.add (pGet (cGsIdx s1Var) p0Var) (.nat 1))))
-          (.pair m0Var (.snd (.var .zero)))
-      have hRecInv : SOK P4
-          (cpaE MB recE)
-          (fun _ r => RecInv qep (k + 1) rawCap mCap ptCap r) 0 := by
-        refine cpaMB_noOp _ rfl ?_ ?_
-        · intro ρ4 hP _
-          rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, _, ⟨idxA, idxB⟩, _⟩,
-            _ | ⟨⟨_, pb, _⟩, _⟩⟩⟩⟩
-          change ℕ at idxA idxB; change Bool at pb
-          have hiA : idxA ≤ k := hP.1.1.2.2.1
-          have hiB : idxB ≤ k := hP.1.1.2.2.2.1
-          refine ⟨⟨trivial, exprFitsW_pGet_eval _ _ _ trivial trivial,
-            ⟨exprFitsW_pGet_eval _ _ _ trivial trivial, h1, ?_⟩⟩, trivial, trivial⟩
-          cases pb
-          · exact lt_of_le_of_lt (Nat.add_le_add_right hiA 1) hf.hk
-          · exact lt_of_le_of_lt (Nat.add_le_add_right hiB 1) hf.hk
-        · intro ρ4 hP _
-          rcases ρ4 with _ | ⟨⟨st', ct⟩, _ | ⟨_, _ | ⟨⟨vSt, b, win, ⟨epA, epB⟩, ⟨idxA, idxB⟩, sRest⟩,
-            _ | ⟨⟨_, pb, m0, _⟩, _⟩⟩⟩⟩
-          change ℕ at epA epB idxA idxB; change Bool at pb
-          have hepA : epA ≤ qep + 1 := hP.1.1.2.1.2.2.1
-          have hepB : epB ≤ qep + 1 := hP.1.1.2.1.2.2.2.1
-          have hiA : idxA ≤ k := hP.1.1.2.2.1
-          have hiB : idxB ≤ k := hP.1.1.2.2.2.1
-          have hm0 := hMsgLen m0 hP.1.1.1.2.2.1
-          have hctR := hCtRaw ct.2 hP.2.2.2.2
-          cases pb
-          · exact ⟨hepA, Nat.add_le_add_right hiA 1, hm0.1, hm0.2, hP.2.2.2.1, hctR⟩
-          · exact ⟨hepB, Nat.add_le_add_right hiB 1, hm0.1, hm0.2, hP.2.2.2.1, hctR⟩
-      have hG' := cRecordE_sessOK (sMac := sMac) (qMac := qMac)
-        (vpOK := VPI ptCap (k + 1))
-        (L := L) (Δ := Δ) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap)
-        (ptCap := ptCap) (Bmax := Bmax) hf.hk hf.hEpΔ (P := P4)
-        (s := s1Var) (p := p0Var) (st' := .fst (.var .zero)) (r := recE) (isChall := .bool false)
-        (cpaProj _ rfl
-          (fun ρ4 hP _ => by
-            rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨s1, _⟩⟩⟩
-            exact ⟨cgsStep hMono le_rfl hP.1.1.2.1,
-              hP.1.1.2.2.2.2.1, hP.1.1.2.2.2.2.2.1, hP.1.1.2.2.2.2.2.2.1⟩))
-        (cpaTriv _)
-        (cpaProj _ rfl (fun ρ4 hP _ => by rcases ρ4 with _ | ⟨⟨st', _⟩, _⟩; exact hP.2.1))
-        hRecInv
-        (cpaMB_bool P4 false)
-      have hct4 : SOK P4 (cpaE MB (.snd (.var .zero)))
-          (fun _ (ct : CHdrCt ℓ Pt) =>
-            ct.1.1 ≤ k + 1 ∧ optPtBitsLe ptCap ct.1.2 ∧ ctOK ct.2) 0 :=
-        cpaProj (.snd (.var .zero)) rfl
-          (fun ρ4 hP _ => by
-            rcases ρ4 with _ | ⟨⟨_, ct⟩, _⟩
-            exact ⟨hP.2.2.1, hP.2.2.2.1, hP.2.2.2.2⟩)
-      have hh4 : SOK P4 (cpaE MB (.snd (.var (.succ .zero))))
-          (fun _ hv => hsOK (k + 1) hv) 0 :=
-        cpaProj (.snd (.var (.succ .zero))) rfl
-          (fun ρ4 hP _ => by rcases ρ4 with _ | ⟨_, _ | ⟨⟨_, h'⟩, _⟩⟩; exact hP.1.2.1)
-      have hab4 : SOK P4
-          (cpaE MB (esAbort (.fst (.var (.succ (.succ (.succ .zero)))))))
-          (fun _ _ => True) 0 :=
-        cpaTriv (esAbort (.fst (.var (.succ (.succ (.succ .zero))))))
-      exact sessOK_conseqQ
-        (by omega)
-        (fun _ ⟨o, _⟩ _ ⟨⟨ct, hct, hoEq⟩, hg', hh', _⟩ =>
-          ⟨⟨hg', hh'⟩, fun hc hEq => by rw [hoEq] at hEq; injection hEq with hEq; exact hEq ▸ hct⟩)
-        (cpaMB_ret (cpaMB_pair (cpaMB_some hct4)
-          (esMk_sessOK (sMac := sMac) (qMac := qMac) hG' hh4 hab4)))
+      s1.2.2.2.2.2.2.2.1.length ≤ k ∧ s1.2.2.2.2.2.2.2.2.2.2.2.length ≤ k)
+    hEp (fun _ s1 _ h => h s1 rfl) (retNoneEs_ok hMono (cP 1 (·.1.2.1))) ?_) <~ (by omega)
+  exact sendTail_ok hMono hk hf hMid0 hMid1 hBL hU64 hBV hDefCt hMsgLen hCtRaw hStartSend hFsSend
+    (fun _ h => h.1.2.1) (fun _ h => h.2) false
+    (cP 2 (·.1.2.2.1)) (cpaProj _ rfl fun _ _ _ => hPairNone) (cP 2 (·.1.2.2.2))
+    (fun hP2 => cPR 4 (fun ρ h => (hP2 ρ h).1.2.2.1))
 
 /-- **`challEC`** (`B = Bes + Barg + BstartSend + max (bBL + bU64 + bBV) BfsSend`). -/
 theorem challEC_sessOK
@@ -2732,275 +2309,43 @@ theorem challEC_sessOK
         ∀ hc, out.1 = some hc →
           hc.1.1 ≤ k + 1 ∧ optPtBitsLe ptCap hc.1.2 ∧ ctOK hc.2)
       (Bes + Barg + BstartSend + max (bBL + bU64 + bBV) BfsSend) := by
-  have h1 : Fits w 1 := fits_small_of_hw64 hf.hw64 (by norm_num)
   dsimp only [challEC]
-  refine sessOK_le ?hB (cpaMB_let (Bb := BstartSend + max (bBL + bU64 + bBV) BfsSend)
-    (cpaMB_pair hes harg) ?_); case hB => omega
+  refine (cpaMB_let (Bb := BstartSend + max (bBL + bU64 + bBV) BfsSend) (cpaMB_pair hes harg) ?_) <~ (by omega)
   refine exposeGoalP ?_; intro P1
-  let tupTy : CkaT :=
-    .prod (esTy vpT hsT)
-      (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins)))))
+  let tupTy : CkaT := .prod (esTy vpT hsT) (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins)))))
   let es0E : Expr OO (tupTy :: Γ) (esTy vpT hsT) := .fst (.var .zero)
-  let p0E : Expr OO (tupTy :: Γ) .bool := .fst (.snd (.var .zero))
-  let r0E : Expr OO (tupTy :: Γ) (.opt (.base .ccoins)) :=
-    .snd (.snd (.snd (.snd (.var .zero))))
-  have hAbortWin : SOK P1
-      (cpaE MB (orE (esAbort es0E) (cGsWin (esG es0E)))) (fun _ _ => True) 0 :=
-    (cpaMB_orE
-      (cpaTriv (esAbort es0E))
-      (cpaTriv (cGsWin (esG es0E)))).conseq
-      (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-  have hRetNoneEs0 : ∀ {Px : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) (tupTy :: Γ)) → Prop}
-      (hPx : ∀ ρ', Px ρ' → ESI
-        qep k rawCap mCap ptCap Bmax (envHd ρ').1),
-      SOK Px
-        (cpaC MB (.ret (.pair (Expr.none (t := HdrCtT)) es0E)))
-        (fun _ (out : Option (CHdrCt ℓ Pt) × CES ℓ Pt γvT svT ssvT rsvT hsT) =>
-          ESI
-            qep (k + 1) rawCap mCap ptCap Bmax out.2 ∧
-          ∀ hc, out.1 = some hc →
-            hc.1.1 ≤ k + 1 ∧ optPtBitsLe ptCap hc.1.2 ∧ ctOK hc.2)
-        (BstartSend + max (bBL + bU64 + bBV) BfsSend) :=
-    fun hPx => (sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (fun ρ' hP _ => by
-        have hes0 := hPx ρ' hP
-        rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩
-        exact ⟨hes0.mono hMono (Nat.le_succ k), fun _ h => by cases h⟩))))
-  refine sessOK_le ?hB (cpaMB_ite_u (Bbody := BstartSend + max (bBL + bU64 + bBV) BfsSend)
-    hAbortWin (hRetNoneEs0 fun _ h => h.2.1) ?_); case hB => omega
-  have hEp := cEpMgmtE_sessOK (sMac := sMac) (qMac := qMac)
-    (vpOK := VPI ptCap k)
+  refine (cpaMB_ite_u (Bbody := BstartSend + max (bBL + bU64 + bBV) BfsSend) (abortWin_ok (cpaTriv es0E))
+    (retNoneEs_ok hMono (cP 1 (·.2.1))) ?_) <~ (by omega)
+  have hEp := cEpMgmtE_sessOK (sMac := sMac) (qMac := qMac) (vpOK := VPI ptCap k)
     (Δ := Δ) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax)
     hf.hw64 hf.hk hf.hEpΔ (Γ := tupTy :: Γ) (P := P1)
-    (s := esG es0E) (p := p0E) (bad := isSomeE r0E)
-    (cpaProj _ rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩; exact hP.2.1.1))
-    (cpaTriv _)
-    (cpaMB_noOp _ rfl
-      (fun ρ' _ _ => by
-        rcases ρ' with _ | ⟨⟨_, _, _, _, r0⟩, _⟩
-        refine ⟨trivial, ?_⟩
-        cases r0 <;> exact trivial)
-      (fun _ _ _ => trivial))
-  refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := BstartSend + max (bBL + bU64 + bBV) BfsSend)
+    (s := esG es0E) (p := .fst (.snd (.var .zero))) (bad := isSomeE (.snd (.snd (.snd (.snd (.var .zero))))))
+    (cP 1 (·.2.1.1)) (cpaTriv _)
+    (cpaMB_noOp _ rfl (fun ρ' _ _ => by rcases ρ' with _ | ⟨⟨_, _, _, _, r0⟩, _⟩; exact ⟨trivial, by cases r0 <;> exact trivial⟩) (fun _ _ _ => trivial))
+  refine (cpaMB_caseOpt (Bbody := BstartSend + max (bBL + bU64 + bBV) BfsSend)
     (Qa := fun _ (s1 : CGs ℓ Pt (CVP ℓ Pt γvT svT ssvT rsvT)) =>
-      CGSI ptCap k
-        qep (k + 1) rawCap mCap ptCap Bmax s1 ∧
-      s1.2.2.2.2.1.1 ≤ k ∧ s1.2.2.2.2.1.2 ≤ k ∧
-      s1.2.2.2.2.2.2.1.length ≤ k ∧
+      CGSI ptCap k qep (k + 1) rawCap mCap ptCap Bmax s1 ∧
+      s1.2.2.2.2.1.1 ≤ k ∧ s1.2.2.2.2.1.2 ≤ k ∧ s1.2.2.2.2.2.2.1.length ≤ k ∧
       (∀ r ∈ s1.2.2.2.2.2.2.1, RecInv qep k rawCap mCap ptCap r) ∧
-      s1.2.2.2.2.2.2.2.1.length ≤ k ∧
-      s1.2.2.2.2.2.2.2.2.2.2.2.length ≤ k)
-    hEp (fun _ s1 _ h => h s1 rfl) (hRetNoneEs0 fun _ h => h.1.2.1) ?_); case hB => omega
+      s1.2.2.2.2.2.2.2.1.length ≤ k ∧ s1.2.2.2.2.2.2.2.2.2.2.2.length ≤ k)
+    hEp (fun _ s1 _ h => h s1 rfl) (retNoneEs_ok hMono (cP 1 (·.1.2.1))) ?_) <~ (by omega)
   refine exposeGoalP ?_; intro P2
-  have hSafeChall : SOK P2
-      (cpaE MB (orE (.not (cSafeChE Δ (.var .zero) (.fst (.snd (.var (.succ .zero))))))
-        (.not (cfg.challOKE (pGet (cGsEpoch (.var .zero)) (.fst (.snd (.var (.succ .zero)))))))))
-      (fun _ _ => True) 0 :=
-    (cpaMB_orE
-      (cpaMB_not (cSafeChE_sessOK (sMac := sMac) (qMac := qMac)
-        (vpOK := VPI ptCap k)
-        (Δ := Δ) (qep := qep) (k := k + 1) (rawCap := rawCap) (mCap := mCap)
-        (ptCap := ptCap) (Bmax := Bmax) hf.hEpΔ (P := P2)
-        (s := .var .zero) (p := .fst (.snd (.var (.succ .zero))))
-        (cpaProj (.var .zero) rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨s1, _⟩; exact hP.2.1))
-        (cpaTriv (.fst (.snd (.var (.succ .zero)))))))
-      (cpaMB_not (hChallOK (Pc := P2) (pGet (cGsEpoch (.var .zero)) (.fst (.snd (.var (.succ .zero)))))
+  have hSafeChall : SOK P2 (cpaE MB (orE (.not (cSafeChE Δ (.var .zero) (.fst (.snd (.var (.succ .zero))))))
+      (.not (cfg.challOKE (pGet (cGsEpoch (.var .zero)) (.fst (.snd (.var (.succ .zero))))))))) (fun _ _ => True) 0 :=
+    (cpaMB_orE (cpaMB_not (cSafeChE_sessOK (sMac := sMac) (qMac := qMac) (vpOK := VPI ptCap k)
+        (Δ := Δ) (qep := qep) (k := k + 1) (rawCap := rawCap) (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax)
+        hf.hEpΔ (P := P2) (s := .var .zero) (p := .fst (.snd (.var (.succ .zero)))) (cP 1 (·.2.1)) (cpaTriv _)))
+      (cpaMB_not (hChallOK (Pc := P2) _
         (cpaMB_noOp (pGet (cGsEpoch (.var .zero)) (.fst (.snd (.var (.succ .zero))))) rfl
-          (fun _ _ _ => exprFitsW_pGet_eval _ _ _ trivial trivial)
-          (fun _ _ _ => trivial))))).conseq
-      (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-  refine sessOK_le ?hB (cpaMB_ite_u (Bbody := BstartSend + max (bBL + bU64 + bBV) BfsSend) hSafeChall
-    (sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (fun ρ2 hP _ => by
-        rcases ρ2 with _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩
-        exact ⟨hP.1.2.1.mono hMono (Nat.le_succ k), fun _ h => by cases h⟩))))
-    ?_); case hB => omega
-  have hDoom := leakDoomE_sessOK (sMac := sMac) (qMac := qMac) L π hf.fits_L hf.htStar hf.fits_tL
-    (Γ := cGsTy vpT :: tupTy :: Γ) (P := P2)
-    (g := esG (.fst (.var (.succ .zero)))) (g' := .var .zero)
-    (cpaTriv _)
-    (cpaTriv _)
-  refine sessOK_le ?hB (cpaMB_ite_u (Bbody := BstartSend + max (bBL + bU64 + bBV) BfsSend) hDoom ?_ ?_); case hB => omega
-  · have hesDoom2 : SOK P2
-        (cpaE MB (.fst (.var (.succ .zero))))
-        (fun _ (e : CES ℓ Pt γvT svT ssvT rsvT hsT) =>
-          ESI
-            qep (k + 1) rawCap mCap ptCap Bmax e) 0 :=
-      cpaProj (.fst (.var (.succ .zero))) rfl
-        (fun ρ2 hP _ => by
-          rcases ρ2 with _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩
-          exact hP.1.2.1.mono hMono (Nat.le_succ k))
-    exact sessOK_conseqQ
-      (Nat.zero_le _)
-      (fun _ ⟨o, _⟩ _ ⟨ho, hes'⟩ => ⟨hes', fun _ hc => by rw [ho] at hc; cases hc⟩)
-      (cpaMB_ret (cpaMB_pair
-        (cpaMB_none (HdrCtT) (P := P2))
-        (esSetAbort_esInv (sMac := sMac) (qMac := qMac) hesDoom2 (cpaMB_bool P2 true))))
-  · let mChallE : Expr OO (cGsTy vpT :: tupTy :: Γ) (.base .msg) :=
-      cfg.challMsgE (pGet (cGsEpoch (.var .zero)) (.fst (.snd (.var (.succ .zero)))))
-        (cGsB (esG (.fst (.var (.succ .zero)))))
-        (.fst (.snd (.snd (.var (.succ .zero)))))
-        (.fst (.snd (.snd (.snd (.var (.succ .zero))))))
-    have hmChall : ∀ {Pc : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey)
-          (cGsTy vpT :: tupTy :: Γ)) → Prop}
-        (hPc : ∀ ρ2, Pc ρ2 → mOK (envHd (envTl ρ2)).2.2.1 ∧ mOK (envHd (envTl ρ2)).2.2.2.1),
-        SOK Pc (cpaE MB mChallE) (fun _ mv => mOK mv) 0 :=
-      fun {Pc} hPc => hChallMsg (Pc := Pc) _ _ _ _
-        (cpaTriv _)
-        (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨_, _⟩⟩; exact (hPc _ hP).1))
-        (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨_, _⟩⟩; exact (hPc _ hP).2))
-    have hSend := vSendC_sessOK hMono hk hf.hw64 hf.hk hMid0 hMid1 hBL hU64 hBV hDefCt hStartSend hFsSend
-      (Γ := cGsTy vpT :: tupTy :: Γ) (P := P2)
-      (h := esH (.fst (.var (.succ .zero))))
-      (ctx := .var .zero)
-      (p := .fst (.snd (.var (.succ .zero))))
-      (s := pGet (cGsSt (.var .zero)) (.fst (.snd (.var (.succ .zero)))))
-      (m := mChallE)
-      (pair := .some (.pair (.fst (.snd (.snd (.var (.succ .zero)))))
-        (.fst (.snd (.snd (.snd (.var (.succ .zero))))))))
-      (r := .snd (.snd (.snd (.snd (.var (.succ .zero))))))
-      (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩; exact hP.1.2.1.2))
-      (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨s1, _⟩; exact hP.2.1))
-      (cpaTriv _)
-      (cpaMB_noOp _ rfl
-        (fun _ _ _ => exprFitsW_pGet_eval _ _ _ trivial trivial)
-        (fun ρ2 hP _ => by
-          rcases ρ2 with _ | ⟨⟨⟨vA, vB⟩, _⟩, _ | ⟨⟨_, pb, _⟩, _⟩⟩
-          change Bool at pb
-          cases pb
-          · exact hP.2.1.1
-          · exact hP.2.1.2.1))
-      (hmChall fun ρ2 hP => by
-        rcases ρ2 with _ | ⟨_, _ | ⟨⟨_, _, m0, m1, _⟩, _⟩⟩
-        exact ⟨hP.1.2.2.1, hP.1.2.2.2.1⟩)
-      (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (fun ρ2 hP _ => by
-          rcases ρ2 with _ | ⟨_, _ | ⟨⟨_, _, m0, m1, _⟩, _⟩⟩
-          exact hPairSome m0 m1 hP.1.2.2.1 hP.1.2.2.2.1))
-      (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨_, _, _, _, r0⟩, _⟩⟩; exact hP.1.2.2.2.2))
-    refine sessOK_le ?hB (cpaMB_bind (Bb := 0) hSend ?_); case hB => omega
-    let vsResTy : CkaT :=
-      .prod (.opt (.prod vpT (HdrCtT))) hsT
-    refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := 0)
-      (Qa := fun _ (sc : CVP ℓ Pt γvT svT ssvT rsvT × CHdrCt ℓ Pt) =>
-        VPI ptCap (k + 1) sc.1 ∧
-        sc.2.1.1 ≤ k + 1 ∧ optPtBitsLe ptCap sc.2.1.2 ∧ ctOK sc.2.2)
-      (cpaMB_noOp_eq (.fst (Expr.var (Γ := vsResTy :: cGsTy vpT :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
-      (fun ρ3 ⟨st', ct⟩ hP hEq => by
-        rcases ρ3 with _ | ⟨⟨res, h'⟩, _⟩
-        exact hP.2.2 st' ct hEq.symm)
-      ?_ ?_); case hB => omega
-    · refine cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial, trivial, trivial⟩) ?_)
-      intro ρ3 hP _
-      rcases ρ3 with _ | ⟨⟨_, h'⟩, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩
-      exact ⟨⟨cgsStep hMono (Nat.le_succ k) hP.1.1.1.2.1.1,
-        hP.1.2.1⟩, fun _ hc => by cases hc⟩
-    · refine exposeGoalP ?_; intro P4
-      let ctxRec := .prod vpT (HdrCtT) :: vsResTy :: cGsTy vpT :: tupTy :: Γ
-      let s1Var : Expr OO ctxRec (cGsTy vpT) := .var (.succ (.succ .zero))
-      let p0Var : Expr OO ctxRec .bool := .fst (.snd (.var (.succ (.succ (.succ .zero)))))
-      let mChVar : Expr OO ctxRec (.base .msg) :=
-        cfg.challMsgE (pGet (cGsEpoch s1Var) p0Var)
-          (cGsB (esG (.fst (.var (.succ (.succ (.succ .zero)))))))
-          (.fst (.snd (.snd (.var (.succ (.succ (.succ .zero)))))))
-          (.fst (.snd (.snd (.snd (.var (.succ (.succ (.succ .zero))))))))
-      let recE : Expr OO ctxRec cRecTy :=
-        .pair (.pair p0Var (.pair (pGet (cGsEpoch s1Var) p0Var)
-            (.add (pGet (cGsIdx s1Var) p0Var) (.nat 1))))
-          (.pair mChVar (.snd (.var .zero)))
-      have hmChRec := hChallMsg (Γc := ctxRec) (Pc := P4)
-        (pGet (cGsEpoch s1Var) p0Var)
-        (cGsB (esG (.fst (.var (.succ (.succ (.succ .zero)))))))
-        (.fst (.snd (.snd (.var (.succ (.succ (.succ .zero)))))))
-        (.fst (.snd (.snd (.snd (.var (.succ (.succ (.succ .zero))))))))
-        (cpaTriv _)
-        (cpaProj _ rfl
-          (fun ρ4 hP _ => by
-            rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, m0, m1, _⟩, _⟩⟩⟩⟩
-            exact hP.1.1.1.2.2.1))
-        (cpaProj _ rfl
-          (fun ρ4 hP _ => by
-            rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, m0, m1, _⟩, _⟩⟩⟩⟩
-            exact hP.1.1.1.2.2.2.1))
-      have hRecInv : SOK P4
-          (cpaE MB recE)
-          (fun _ r => RecInv qep (k + 1) rawCap mCap ptCap r) 0 := by
-        have hPos4 : SOK P4
-            (cpaE MB (.pair p0Var (.pair (pGet (cGsEpoch s1Var) p0Var)
-              (.add (pGet (cGsIdx s1Var) p0Var) (.nat 1)))))
-            (fun _ (ps : Bool × ℕ × ℕ) => ps.2.1 ≤ qep + 1 ∧ ps.2.2 ≤ k + 1) 0 :=
-          cpaMB_noOp
-            (.pair p0Var (.pair (pGet (cGsEpoch s1Var) p0Var)
-              (.add (pGet (cGsIdx s1Var) p0Var) (.nat 1)))) rfl
-            (fun ρ4 hP _ => by
-              rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, _, ⟨idxA, idxB⟩, _⟩,
-                _ | ⟨⟨_, pb, _⟩, _⟩⟩⟩⟩
-              change ℕ at idxA idxB; change Bool at pb
-              have hiA : idxA ≤ k := hP.1.1.2.2.1
-              have hiB : idxB ≤ k := hP.1.1.2.2.2.1
-              refine ⟨trivial, exprFitsW_pGet_eval _ _ _ trivial trivial,
-                exprFitsW_pGet_eval _ _ _ trivial trivial, h1, ?_⟩
-              cases pb
-              · exact lt_of_le_of_lt (Nat.add_le_add_right hiA 1) hf.hk
-              · exact lt_of_le_of_lt (Nat.add_le_add_right hiB 1) hf.hk)
-            (fun ρ4 hP _ => by
-              rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, ⟨epA, epB⟩, ⟨idxA, idxB⟩, _⟩,
-                _ | ⟨⟨_, pb, _⟩, _⟩⟩⟩⟩
-              change ℕ at epA epB idxA idxB; change Bool at pb
-              have hepA : epA ≤ qep + 1 := hP.1.1.2.1.2.2.1
-              have hepB : epB ≤ qep + 1 := hP.1.1.2.1.2.2.2.1
-              have hiA : idxA ≤ k := hP.1.1.2.2.1
-              have hiB : idxB ≤ k := hP.1.1.2.2.2.1
-              cases pb
-              · exact ⟨hepA, Nat.add_le_add_right hiA 1⟩
-              · exact ⟨hepB, Nat.add_le_add_right hiB 1⟩)
-        have hCt4 : SOK P4 (cpaE MB (.snd (.var .zero)))
-            (fun _ (ct : CHdrCt ℓ Pt) =>
-              optPtBitsLe ptCap ct.1.2 ∧ ct.2.2.1.1.length ≤ rawCap) 0 :=
-          cpaProj (.snd (.var .zero)) rfl
-            (fun ρ4 hP _ => by
-              rcases ρ4 with _ | ⟨⟨_, ct⟩, _⟩
-              exact ⟨hP.2.2.2.1, hCtRaw ct.2 hP.2.2.2.2⟩)
-        exact sessOK_conseqQE
-          (by omega)
-          (fun _ ⟨_, _, _⟩ _ ⟨hp12, hmC, hct12⟩ =>
-            ⟨hp12.1, hp12.2, (hMsgLen _ hmC).1, (hMsgLen _ hmC).2, hct12.1, hct12.2⟩)
-          (cpaMB_pair hPos4 (cpaMB_pair hmChRec hCt4))
-      have hG' := cRecordE_sessOK (sMac := sMac) (qMac := qMac)
-        (vpOK := VPI ptCap (k + 1))
-        (L := L) (Δ := Δ) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap)
-        (ptCap := ptCap) (Bmax := Bmax) hf.hk hf.hEpΔ (P := P4)
-        (s := s1Var) (p := p0Var) (st' := .fst (.var .zero)) (r := recE) (isChall := .bool true)
-        (cpaProj _ rfl
-          (fun ρ4 hP _ => by
-            rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨s1, _⟩⟩⟩
-            exact ⟨cgsStep hMono le_rfl hP.1.1.2.1,
-              hP.1.1.2.2.2.2.1, hP.1.1.2.2.2.2.2.1, hP.1.1.2.2.2.2.2.2.1⟩))
-        (cpaTriv _)
-        (cpaProj _ rfl (fun ρ4 hP _ => by rcases ρ4 with _ | ⟨⟨st', _⟩, _⟩; exact hP.2.1))
-        hRecInv
-        (cpaMB_bool P4 true)
-      have hct4 : SOK P4 (cpaE MB (.snd (.var .zero)))
-          (fun _ (ct : CHdrCt ℓ Pt) =>
-            ct.1.1 ≤ k + 1 ∧ optPtBitsLe ptCap ct.1.2 ∧ ctOK ct.2) 0 :=
-        cpaProj (.snd (.var .zero)) rfl
-          (fun ρ4 hP _ => by
-            rcases ρ4 with _ | ⟨⟨_, ct⟩, _⟩
-            exact ⟨hP.2.2.1, hP.2.2.2.1, hP.2.2.2.2⟩)
-      have hh4 : SOK P4 (cpaE MB (.snd (.var (.succ .zero))))
-          (fun _ hv => hsOK (k + 1) hv) 0 :=
-        cpaProj (.snd (.var (.succ .zero))) rfl
-          (fun ρ4 hP _ => by rcases ρ4 with _ | ⟨_, _ | ⟨⟨_, h'⟩, _⟩⟩; exact hP.1.2.1)
-      have hab4 : SOK P4
-          (cpaE MB (esAbort (.fst (.var (.succ (.succ (.succ .zero)))))))
-          (fun _ _ => True) 0 :=
-        cpaTriv (esAbort (.fst (.var (.succ (.succ (.succ .zero))))))
-      exact sessOK_conseqQ
-        (by omega)
-        (fun _ ⟨o, _⟩ _ ⟨⟨ct, hct, hoEq⟩, hg', hh', _⟩ =>
-          ⟨⟨hg', hh'⟩, fun hc hEq => by rw [hoEq] at hEq; injection hEq with hEq; exact hEq ▸ hct⟩)
-        (cpaMB_ret (cpaMB_pair (cpaMB_some hct4)
-          (esMk_sessOK (sMac := sMac) (qMac := qMac) hG' hh4 hab4)))
+          (fun _ _ _ => exprFitsW_pGet_eval _ _ _ trivial trivial) (fun _ _ _ => trivial))))) <~T (by omega)
+  refine (cpaMB_ite_u (Bbody := BstartSend + max (bBL + bU64 + bBV) BfsSend) hSafeChall
+    (retNoneEs_ok hMono (cP 2 (·.1.2.1))) ?_) <~ (by omega)
+  exact sendTail_ok hMono hk hf hMid0 hMid1 hBL hU64 hBV hDefCt hMsgLen hCtRaw hStartSend hFsSend
+    (fun _ h => h.1.2.1) (fun _ h => h.2) true
+    (hChallMsg (Pc := P2) _ _ _ _ (cpaTriv _) (cP 2 (·.1.2.2.1)) (cP 2 (·.1.2.2.2.1)))
+    (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by peel ρ 2; exact hPairSome _ _ hP.1.2.2.1 hP.1.2.2.2.1))
+    (cP 2 (·.1.2.2.2.2))
+    (fun hP2 => hChallMsg _ _ _ _ (cpaTriv _) (cPR 4 (fun ρ h => (hP2 ρ h).1.2.2.1)) (cPR 4 (fun ρ h => (hP2 ρ h).1.2.2.2.1)))
 
 -- Large 460-line `deliverEC` handler case-split across `cInTransitE`, `vRecvC`, and `commitEC` (~260k heartbeats).
 set_option maxHeartbeats 800000 in
@@ -3059,328 +2404,134 @@ theorem deliverEC_hsMid_sessOK
             t' ≤ k + 1 ∧ i' ≤ Bmax ∧ (∀ m', mo' = some m' → rrMsgOK (i', m')))
       (Bes + Barg + k * (bPtEq + bSer + bU64 + bBv) +
         BstartRecv + BfsRecv + Bcommit + (bU32 + bPq + bBvM + bAd + bPl)) := by
-  let Btail := k * (bPtEq + bSer + bU64 + bBv) +
-    BstartRecv + BfsRecv + Bcommit + (bU32 + bPq + bBvM + bAd + bPl)
+  let Btail := k * (bPtEq + bSer + bU64 + bBv) + BstartRecv + BfsRecv + Bcommit + (bU32 + bPq + bBvM + bAd + bPl)
   let Bafter := BstartRecv + BfsRecv + Bcommit + (bU32 + bPq + bBvM + bAd + bPl)
   let BeqM := bU32 + bPq + bBvM + bAd + bPl
   dsimp only [deliverEC]
-  refine sessOK_le ?hB (cpaMB_let (Bb := Btail) (cpaMB_pair hes harg) ?_); case hB => omega
+  refine (cpaMB_let (Bb := Btail) (cpaMB_pair hes harg) ?_) <~ (by omega)
   refine exposeGoalP ?_; intro P1
-  let tupTy : CkaT :=
-    .prod (esTy vpT hsT) (.prod .bool (HdrCtT))
+  let tupTy : CkaT := .prod (esTy vpT hsT) (.prod .bool (HdrCtT))
   let es0E : Expr OO (tupTy :: Γ) (esTy vpT hsT) := .fst (.var .zero)
-  let s0E : Expr OO (tupTy :: Γ) (cGsTy vpT) := esG es0E
-  let p0E : Expr OO (tupTy :: Γ) .bool := .fst (.snd (.var .zero))
-  let c0E : Expr OO (tupTy :: Γ) (HdrCtT) := .snd (.snd (.var .zero))
-  have hAbortWin : SOK P1
-      (cpaE MB (orE (esAbort es0E) (cGsWin s0E))) (fun _ _ => True) 0 :=
-    (cpaMB_orE
-      (cpaTriv (esAbort es0E))
-      (cpaTriv (cGsWin s0E))).conseq
-      (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-  refine sessOK_le ?hB (cpaMB_ite_u (Bbody := Btail) hAbortWin
-    (sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (fun ρ' hP _ => by
-        rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩
-        exact ⟨hP.2.1.mono hMono (Nat.le_succ k), fun _ h => by cases h⟩))))
-    ?_); case hB => omega
-  have hInTr := (cInTransitE_sessOK (sMac := sMac) (qMac := qMac) hf.hw64
-    (vpOK := VPI ptCap k)
-    (L := L) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap)
-    (ptCap₁ := ptCap) (ptCap₂ := wPtCap) (wLen := wLen) (Bmax := Bmax)
-    hf.fits_L hsFitE hPtEq hSer hU64 hBv
-    (Γ := tupTy :: Γ) (P := P1) (s := s0E) (qParty := otherE p0E) (c := c0E)
-    (cpaProj _ rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩; exact hP.2.1.1))
-    (cpaTriv _)
-    (cpaProj _ rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨_, _, c0⟩, _⟩; exact hP.2.2))).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (by omega : 0 + 0 + 0 + k * (bPtEq + bSer + bU64 + bBv) ≤
-      k * (bPtEq + bSer + bU64 + bBv))
-  refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := Bafter)
-    (Qa := fun _ r1 => RecInv qep k rawCap mCap ptCap r1)
-    hInTr (fun _ r1 _ h => h r1 rfl)
-    (sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (fun ρ' hP _ => by
-        rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩
-        exact ⟨hP.1.2.1.mono hMono (Nat.le_succ k), fun _ h => by cases h⟩))))
-    ?_); case hB => omega
+  refine (cpaMB_ite_u (Bbody := Btail) (abortWin_ok (cpaTriv es0E)) (retNoneEs_ok hMono (cP 1 (·.2.1))) ?_) <~ (by omega)
+  have hInTr := (cInTransitE_sessOK (sMac := sMac) (qMac := qMac) hf.hw64 (vpOK := VPI ptCap k)
+    (L := L) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap) (ptCap₁ := ptCap) (ptCap₂ := wPtCap)
+    (wLen := wLen) (Bmax := Bmax) hf.fits_L hsFitE hPtEq hSer hU64 hBv
+    (Γ := tupTy :: Γ) (P := P1) (s := esG es0E) (qParty := otherE (.fst (.snd (.var .zero)))) (c := .snd (.snd (.var .zero)))
+    (cP 1 (·.2.1.1)) (cpaTriv _) (cP 1 (·.2.2))) <~ (by omega : 0 + 0 + 0 + k * (bPtEq + bSer + bU64 + bBv) ≤ k * (bPtEq + bSer + bU64 + bBv))
+  refine (cpaMB_caseOpt (Bbody := Bafter) (Qa := fun _ r1 => RecInv qep k rawCap mCap ptCap r1)
+    hInTr (fun _ r1 _ h => h r1 rfl) (retNoneEs_ok hMono (cP 1 (·.1.2.1))) ?_) <~ (by omega)
   refine exposeGoalP ?_; intro P2
   have hRecv := vRecvC_hsMid_sessOK hMono hk (wPtCap := wPtCap) (wLen := wLen)
-    hf.hw64 hf.hk hMid0 hMid1 hStartRecv hFsRecv
-    (Γ := cRecTy :: tupTy :: Γ) (P := P2)
-    (h := esH (.fst (.var (.succ .zero))))
-    (ctx := esG (.fst (.var (.succ .zero))))
+    hf.hw64 hf.hk hMid0 hMid1 hStartRecv hFsRecv (Γ := cRecTy :: tupTy :: Γ) (P := P2)
+    (h := esH (.fst (.var (.succ .zero)))) (ctx := esG (.fst (.var (.succ .zero))))
     (p := .fst (.snd (.var (.succ .zero))))
     (s := pGet (cGsSt (esG (.fst (.var (.succ .zero))))) (.fst (.snd (.var (.succ .zero)))))
-    (c := .snd (.snd (.var (.succ .zero))))
-    (rec_ := .some (.var .zero))
-    (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩; exact hP.1.2.1.2))
-    (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩; exact hP.1.2.1.1))
-    (cpaTriv _)
-    (cpaMB_noOp _ rfl
-      (fun _ _ _ => exprFitsW_pGet_eval _ _ _ trivial trivial)
-      (fun ρ2 hP _ => by
-        rcases ρ2 with _ | ⟨_, _ | ⟨⟨⟨⟨vA, vB⟩, _⟩, pb, _⟩, _⟩⟩
-        change Bool at pb
-        cases pb
-        · exact hP.1.2.1.1.1
-        · exact hP.1.2.1.1.2.1))
-    (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨_, _, c0⟩, _⟩⟩; exact hP.1.2.2))
-    (cpaProj _ rfl
-      (fun ρ2 hP _ r1 hr1 => by
-        rcases ρ2 with _ | ⟨r0, _⟩
-        injection hr1 with hr1; exact hr1 ▸ hP.2))
-  refine sessOK_le ?hB (cpaMB_bind (Bb := Bcommit + BeqM) hRecv ?_); case hB => omega
-  let vrResTy : CkaT :=
-    .prod (.opt (.opt (.prod vpT (.prod .nat (.prod .nat (.base .msg)))))) hsT
-  refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := Bcommit + BeqM)
+    (c := .snd (.snd (.var (.succ .zero)))) (rec_ := .some (.var .zero))
+    (cP 2 (·.1.2.1.2)) (cP 2 (·.1.2.1.1)) (cpaTriv _) (pGetSt_ok (cP 2 (·.1.2.1.1)) (cpaTriv _))
+    (cP 2 (·.1.2.2)) (cpaProj _ rfl (fun ρ hP _ r1 hr1 => by peel ρ 1; injection hr1 with hr1; exact hr1 ▸ hP.2))
+  refine (cpaMB_bind (Bb := Bcommit + BeqM) hRecv ?_) <~ (by omega)
+  let vrResTy : CkaT := .prod (.opt (.opt (.prod vpT (.prod .nat (.prod .nat (.base .msg)))))) hsT
+  refine (cpaMB_caseOpt (Bbody := Bcommit + BeqM)
     (Qa := fun _ (inner : Option (CVP ℓ Pt γvT svT ssvT rsvT × ℕ × ℕ × CM ℓ Pt)) =>
-      ∀ s2 t0 idx mOut, inner = some (s2, t0, idx, mOut) →
-        VPI ptCap (k + 1) s2 ∧
-        t0 ≤ k + 1 ∧ rrMsgOK (idx, mOut))
+      ∀ s2 t0 idx mOut, inner = some (s2, t0, idx, mOut) → VPI ptCap (k + 1) s2 ∧ t0 ≤ k + 1 ∧ rrMsgOK (idx, mOut))
     (cpaMB_noOp_eq (.fst (Expr.var (Γ := vrResTy :: cRecTy :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
-    (fun ρ3 inner hP hEq s2 t0 idx mOut hIn => by
-      rcases ρ3 with _ | ⟨⟨res, h'⟩, _⟩
-      exact hP.2.2 inner s2 t0 idx mOut hEq.symm hIn)
-    ?_ ?_); case hB => omega
-  · exact sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial, trivial, trivial⟩)
-      (fun ρ3 hP _ => by
-        rcases ρ3 with _ | ⟨⟨_, h'⟩, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩
-        exact ⟨⟨cgsStep hMono (Nat.le_succ k) hP.1.1.1.2.1.1,
-          hP.1.2.1⟩, fun _ h => by cases h⟩)))
-  · refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := Bcommit + BeqM)
-      (Qa := fun _ (stim : CVP ℓ Pt γvT svT ssvT rsvT × ℕ × ℕ × CM ℓ Pt) =>
-        VPI ptCap (k + 1) stim.1 ∧
-        stim.2.1 ≤ k + 1 ∧ rrMsgOK (stim.2.2.1, stim.2.2.2))
-      (cpaMB_noOp_eq (.var .zero) rfl (fun _ _ _ => trivial))
-      (fun ρ4 ⟨s2, t0, idx, mOut⟩ hP hEq => by
-        rcases ρ4 with _ | ⟨inner, _⟩
-        exact hP.2 s2 t0 idx mOut hEq.symm)
-      ?_ ?_); case hB => omega
-    · -- Rejected branch `resInner = none`
-      refine exposeGoalP ?_; intro P4n
-      let ctxRej := .opt (.prod vpT (.prod .nat (.prod .nat (.base .msg)))) :: vrResTy :: cRecTy :: tupTy :: Γ
-      let s0Rej : Expr OO ctxRej (cGsTy vpT) := esG (.fst (.var (.succ (.succ (.succ .zero)))))
-      let p0Rej : Expr OO ctxRej .bool := .fst (.snd (.var (.succ (.succ (.succ .zero)))))
-      let r1Rej : Expr OO ctxRej cRecTy := .var (.succ (.succ .zero))
-      have hMust := cpaMB_and (cpaMB_bool P4n cfg.deliverWin)
-        (cMustBeCorrectE_sessOK (sMac := sMac) (qMac := qMac)
-          (vpOK := VPI ptCap k)
-          (L := L) (maxSkip := maxSkip) (qep := qep) (k := k) (rawCap := rawCap)
-          (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax) hf.hw64 hf.hMaxAcc (P := P4n)
-          (s := s0Rej) (p := p0Rej) (r := r1Rej)
-          (cpaProj _ rfl
-            (fun ρ4 hP _ => by
-              rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩⟩
-              exact hP.1.1.1.1.2.1.1))
-          (cpaTriv _)
-          (cpaTriv _))
-      have hs0Mono : SOK P4n (cpaE MB s0Rej)
-          (fun _ gv => CGSI ptCap (k + 1) qep (k + 1) rawCap mCap ptCap Bmax gv) 0 :=
-        cpaProj _ rfl
-          (fun ρ4 hP _ => by
-            rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩⟩
-            exact cgsStep hMono (Nat.le_succ k) hP.1.1.1.1.2.1.1)
-      have hGRej := cpaMB_iteE_u
-        (sessOK_leE (by omega : 0 + (0 + 0 + 0) ≤ 0) hMust)
-        (sessOK_leE (by omega : 0 + 0 ≤ 0) (cGsSetWin_sessOK (sMac := sMac) (qMac := qMac) hs0Mono (cpaMB_bool P4n true)))
-        hs0Mono
-      have hhRej : SOK P4n (cpaE MB (.snd (.var (.succ .zero))))
-          (fun _ hv => hsOK (k + 1) hv) 0 :=
-        cpaProj (.snd (.var (.succ .zero))) rfl
-          (fun ρ4 hP _ => by rcases ρ4 with _ | ⟨_, _ | ⟨⟨_, h'⟩, _⟩⟩; exact hP.1.1.2.1)
-      have habRej : SOK P4n
-          (cpaE MB (esAbort (.fst (.var (.succ (.succ (.succ .zero)))))))
-          (fun _ _ => True) 0 :=
-        cpaTriv (esAbort (.fst (.var (.succ (.succ (.succ .zero))))))
-      exact sessOK_conseqQ
-        (Nat.zero_le _)
-        (fun _ ⟨o, _⟩ _ ⟨⟨u, ⟨_, _, huEq⟩, hoEq⟩, hg', hh', _⟩ =>
-          ⟨⟨hg', hh'⟩, fun rr hEq _ _ _ hInr => by
-            rw [hoEq] at hEq; injection hEq with hEq; rw [← hEq, huEq] at hInr; cases hInr⟩)
-        (cpaMB_ret (cpaMB_pair
-          (cpaMB_some (cpaMB_inl (.prod .nat (.prod .nat (.opt (.base .msg)))) (cpaMB_unit P4n)))
-          (esMk_sessOK (sMac := sMac) (qMac := qMac) hGRej hhRej habRej)))
-    · -- Accepted branch `some (st', t', i', m')`
-      refine exposeGoalP ?_; intro P5
-      let stimTy : CkaT := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
-      let ctxAcc := stimTy :: .opt stimTy :: vrResTy :: cRecTy :: tupTy :: Γ
-      let es0Acc : Expr OO ctxAcc (esTy vpT hsT) := .fst (.var (.succ (.succ (.succ (.succ .zero)))))
-      let s0Acc : Expr OO ctxAcc (cGsTy vpT) := esG es0Acc
-      let p0Acc : Expr OO ctxAcc .bool := .fst (.snd (.var (.succ (.succ (.succ (.succ .zero))))))
-      let r1Acc : Expr OO ctxAcc cRecTy := .var (.succ (.succ (.succ .zero)))
-      have hCommitCall := commitEC_sessOK hMono hk hf.hL hCommit
-        (Γ := ctxAcc) (P := P5)
-        (es := esSetH es0Acc (.snd (.var (.succ (.succ .zero)))))
-        (s := s0Acc) (p := p0Acc)
-        (old := pGet (cGsSt s0Acc) p0Acc)
-        (new := .fst (.var .zero))
-        (pos := cRecPos r1Acc)
-        (esSetH_sessOK (sMac := sMac) (qMac := qMac)
-          (cpaProj _ rfl
-            (fun ρ5 hP _ => by
-              rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩⟩⟩
-              exact hP.1.1.1.1.2.1.1))
-          (cpaProj _ rfl
-            (fun ρ5 hP _ => by
-              rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, h'⟩, _⟩⟩⟩
-              exact hP.1.1.2.1)))
-        (cpaProj _ rfl
-          (fun ρ5 hP _ => by
-            rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩⟩⟩
-            exact hP.1.1.1.1.2.1.1))
-        (cpaTriv _)
-        (cpaMB_noOp _ rfl
-          (fun _ _ _ => exprFitsW_pGet_eval _ _ _ trivial trivial)
-          (fun ρ5 hP _ => by
-            rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨⟨⟨vA, vB⟩, _⟩, pb, _⟩, _⟩⟩⟩⟩⟩
-            change Bool at pb
-            cases pb
-            · exact hP.1.1.1.1.2.1.1.1
-            · exact hP.1.1.1.1.2.1.1.2.1))
-        (cpaProj _ rfl (fun ρ5 hP _ => by rcases ρ5 with _ | ⟨⟨st', _⟩, _⟩; exact hP.2.1))
-        (cpaProj _ rfl
-          (fun ρ5 hP _ => by
-            rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨r1, _⟩⟩⟩⟩
-            exact ⟨hP.1.1.1.2.1, le_trans hP.1.1.1.2.2.1 hkBmax⟩))
-      refine sessOK_le ?hB (cpaMB_bind (Bb := BeqM) hCommitCall ?_); case hB => omega
-      let accResTy : CkaT := .prod (.opt (cGsTy vpT)) (esTy vpT hsT)
-      refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := BeqM)
-        (Qa := fun _ s_acc =>
-          CGSI ptCap (k + 1)
-            qep (k + 1) rawCap mCap ptCap Bmax s_acc)
-        (cpaMB_noOp_eq (.fst (Expr.var (Γ := accResTy :: ctxAcc) .zero)) rfl (fun _ _ _ => trivial))
-        (fun ρ6 s_acc hP hEq => by rcases ρ6 with _ | ⟨⟨a, b⟩, _⟩; exact hP.2.2 s_acc hEq.symm)
-        (sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (fun ρ6 hP _ => by
-            rcases ρ6 with _ | ⟨⟨_, es_acc⟩, _⟩
-            exact ⟨hP.1.2.1, fun _ h => by cases h⟩))))
-        ?_); case hB => omega
-      refine exposeGoalP ?_; intro P7
-      let ctxFin := cGsTy vpT :: accResTy :: ctxAcc
-      let s0Fin : Expr OO ctxFin (cGsTy vpT) :=
-        esG (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))
-      let p0Fin : Expr OO ctxFin .bool :=
-        .fst (.snd (.var (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))
-      let r1Fin : Expr OO ctxFin cRecTy :=
-        .var (.succ (.succ (.succ (.succ (.succ .zero)))))
-      let stimFin : Expr OO ctxFin stimTy := .var (.succ (.succ .zero))
-      let t'Fin : Expr OO ctxFin .nat := .fst (.snd stimFin)
-      let i'Fin : Expr OO ctxFin .nat := .fst (.snd (.snd stimFin))
-      let m'Fin : Expr OO ctxFin (.base .msg) := .snd (.snd (.snd stimFin))
-      have hMustFin := (cpaMB_and (cpaMB_bool P7 cfg.deliverWin)
-        (cMustBeCorrectE_sessOK (sMac := sMac) (qMac := qMac)
-          (vpOK := VPI ptCap k)
-          (L := L) (maxSkip := maxSkip) (qep := qep) (k := k) (rawCap := rawCap)
-          (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax) hf.hw64 hf.hMaxAcc (P := P7)
-          (s := s0Fin) (p := p0Fin) (r := r1Fin)
-          (cpaProj _ rfl
-            (fun ρ7 hP _ => by
-              rcases ρ7 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩⟩⟩⟩⟩
-              exact hP.1.1.1.1.1.1.2.1.1))
-          (cpaTriv _)
-          (cpaTriv _))).conseq
-        (fun _ h => h) (fun _ _ _ _ => trivial) (by omega : 0 + (0 + 0 + 0) ≤ 0)
-      have hPairEqM : SOK P7 (cpaE MB (.pair m'Fin (cRecMsg r1Fin)))
-          (fun _ (p : CM ℓ Pt × CM ℓ Pt) =>
-            p.1.1.2.1.length ≤ mOutCap ∧ optBytesLen p.1.1.2.2.2 ≤ mOutCap ∧
-            p.2.1.2.1.length ≤ mCap ∧ optBytesLen p.2.1.2.2.2 ≤ mCap) 0 :=
-        cpaMB_noOp (.pair m'Fin (cRecMsg r1Fin)) rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (fun ρ7 hP _ => by
-            rcases ρ7 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, idxv, m'v⟩, _ | ⟨_, _ | ⟨_, _ | ⟨r1v, _⟩⟩⟩⟩⟩⟩
-            have hm1 := hRrMsg idxv m'v hP.1.1.2.2.2
-            exact ⟨hm1.2.1, hm1.2.2, hP.1.1.1.1.1.2.2.2.1, hP.1.1.1.1.1.2.2.2.2.1⟩)
-      have hEqM : SOK P7
-          (cpaE MB (Expr.op (O := OO) CKAOp.eqM (.pair m'Fin (cRecMsg r1Fin))))
-          (fun _ _ => True) BeqM :=
-        (liftReE_compilePureAuxExpr_op MB CKAOp.eqM (.pair m'Fin (cRecMsg r1Fin))
-          (OpPre := fun (p : CM ℓ Pt × CM ℓ Pt) _ =>
-            p.1.1.2.1.length ≤ mOutCap ∧ optBytesLen p.1.1.2.2.2 ≤ mOutCap ∧
-            p.2.1.2.1.length ≤ mCap ∧ optBytesLen p.2.1.2.2.2 ≤ mCap)
-          (OpPost := fun _ _ _ => True)
-          hPairEqM
-          (eqMExpr_sessOK_asym hf.hw64 hℓFit hmFit hU32 hPq hBvM hAd hPl)
-          (fun _ _ _ h => h)
-          (fun _ _ _ _ _ _ => trivial)).conseq
-          (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-      have hBad : SOK P7
-          (cpaE MB (.and (.and (.bool cfg.deliverWin) (cMustBeCorrectE L maxSkip s0Fin p0Fin r1Fin))
-            (.not (.and (.eqN t'Fin (posEpoch (cRecPos r1Fin)))
-              (.and (.eqN i'Fin (posIdx (cRecPos r1Fin)))
-                (Expr.op (O := OO) CKAOp.eqM (.pair m'Fin (cRecMsg r1Fin))))))))
-          (fun _ _ => True) BeqM :=
-        (cpaMB_and hMustFin
-          (cpaMB_not (cpaMB_and
-            (cpaMB_noOp (.eqN t'Fin (posEpoch (cRecPos r1Fin))) rfl (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ => trivial))
-            (cpaMB_and
-              (cpaMB_noOp (.eqN i'Fin (posIdx (cRecPos r1Fin))) rfl (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ => trivial))
-              hEqM)))).conseq
-          (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-      have hsAccOK : SOK P7 (cpaE MB (.var .zero))
-          (fun _ gv => CGSI ptCap (k + 1) qep (k + 1) rawCap mCap ptCap Bmax gv) 0 :=
-        cpaProj (.var .zero) rfl
-          (fun ρ7 hP _ => by rcases ρ7 with _ | ⟨s_acc, _⟩; exact hP.2)
-      have hGFinal := sessOK_leE (by omega : BeqM + 0 ≤ BeqM) (cpaMB_iteE_u hBad
-        (sessOK_leE le_rfl (cGsSetWin_sessOK (sMac := sMac) (qMac := qMac) hsAccOK (cpaMB_bool P7 true)))
-        hsAccOK)
-      have hNoneMsg : SOK P7
-          (cpaE MB (Expr.none (t := (.base .msg : CkaT))))
-          (fun ρ7 (mo' : Option (CM ℓ Pt)) =>
-            ∀ m', mo' = some m' → m' = (envHd (envTl (envTl ρ7))).2.2.2) 0 :=
-        cpaMB_noOp (Expr.none (t := (.base .msg : CkaT))) rfl
-          (fun _ _ _ => trivial)
-          (fun _ _ _ _ hm => by cases hm)
-      have hSomeMsg : SOK P7 (cpaE MB (.some m'Fin))
-          (fun ρ7 (mo' : Option (CM ℓ Pt)) =>
-            ∀ m', mo' = some m' → m' = (envHd (envTl (envTl ρ7))).2.2.2) 0 :=
-        cpaProj (.some m'Fin) rfl
-          (fun ρ7 _ _ _ hm => by
-            rcases ρ7 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, m'v⟩, _⟩⟩⟩
-            exact Option.some.inj hm.symm)
-      have hChall7 : SOK P7
-          (cpaE MB (cChallContainsE L s0Fin (cRecPos r1Fin)))
-          (fun _ _ => True) 0 :=
-        (cChallContainsE_sessOK (A := A) (Wd := Wd) (sMac := sMac) (qMac := qMac)
-          L hf.fits_L (P := P7) (s := s0Fin) (pos := cRecPos r1Fin)
-          (cpaTriv _)
-          (cpaTriv _)).conseq
-          (fun _ h => h) (fun _ _ _ _ => trivial) (by omega : 0 + 0 ≤ 0)
-      have hMOut : SOK P7
-          (cpaE MB (.ite (cChallContainsE L s0Fin (cRecPos r1Fin)) .none (.some m'Fin)))
-          (fun ρ7 (mo' : Option (CM ℓ Pt)) =>
-            ∀ m', mo' = some m' → m' = (envHd (envTl (envTl ρ7))).2.2.2) 0 :=
-        sessOK_leE (by omega : 0 + 0 ≤ 0) (cpaMB_iteE_u hChall7 hNoneMsg hSomeMsg)
-      have ht'FinOK : SOK P7 (cpaE MB t'Fin)
-          (fun _ tv => tv ≤ k + 1) 0 :=
-        cpaProj t'Fin rfl
-          (fun ρ7 hP _ => by
-            rcases ρ7 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, tv, _⟩, _⟩⟩⟩
-            exact hP.1.1.2.2.1)
-      have hi'FinOK : SOK P7 (cpaE MB i'Fin)
-          (fun ρ7 iv => iv ≤ Bmax ∧ iv = (envHd (envTl (envTl ρ7))).2.2.1) 0 :=
-        cpaProj i'Fin rfl
-          (fun ρ7 hP _ => by
-            rcases ρ7 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, iv, mv⟩, _⟩⟩⟩
-            exact ⟨(hRrMsg iv mv hP.1.1.2.2.2).1, rfl⟩)
-      have hOutRr := cpaMB_some (cpaMB_inr .unit
-        (cpaMB_pair ht'FinOK (cpaMB_pair hi'FinOK hMOut)))
-      have hes7 : SOK P7 (cpaE MB (.snd (.var (.succ .zero))))
-          (fun _ (e : CES ℓ Pt γvT svT ssvT rsvT hsT) => hsOK (k + 1) e.2.1) 0 :=
-        cpaProj (.snd (.var (.succ .zero))) rfl
-          (fun ρ7 hP _ => by
-            rcases ρ7 with _ | ⟨_, _ | ⟨⟨_, es_acc⟩, _⟩⟩
-            exact hP.1.2.1.2)
-      exact sessOK_conseqQ
-        (by omega)
-        (fun ρ7 ⟨o, _⟩ hP7 ⟨⟨rr, ⟨⟨tv, iv, mo'⟩, ⟨htv, ⟨hivB, hivEq⟩, hmo'⟩, hrrEq⟩, hoEq⟩, hgF, hhF⟩ => by
-          refine ⟨⟨hgF, hhF⟩, fun rr0 hEq t' i' mo0 hInr => ?_⟩
-          rw [hoEq] at hEq; injection hEq with hEq
-          rw [← hEq, hrrEq] at hInr; injection hInr with hInr
-          rcases hInr with ⟨rfl, rfl, rfl⟩
-          refine ⟨htv, hivB, fun m' hm' => ?_⟩
-          have hivEq' : iv = (envHd (envTl (envTl ρ7))).2.2.1 := hivEq
-          rw [hivEq', hmo' m' hm']
-          exact hP7.1.1.2.2.2)
-        (cpaMB_ret (cpaMB_pair hOutRr (esSetG_sessOK (sMac := sMac) (qMac := qMac) hes7 hGFinal)))
+    (fun ρ inner hP hEq s2 t0 idx mOut hIn => by peel ρ 1; exact hP.2.2 inner s2 t0 idx mOut hEq.symm hIn)
+    (retNoneEsSetH_ok hMono (cP 3 (·.1.1.1.2.1.1)) (cP 1 (·.1.2.1))) ?_) <~ (by omega)
+  refine (cpaMB_caseOpt (Bbody := Bcommit + BeqM)
+    (Qa := fun _ (stim : CVP ℓ Pt γvT svT ssvT rsvT × ℕ × ℕ × CM ℓ Pt) =>
+      VPI ptCap (k + 1) stim.1 ∧ stim.2.1 ≤ k + 1 ∧ rrMsgOK (stim.2.2.1, stim.2.2.2))
+    (cpaMB_noOp_eq (Expr.var (Γ := .opt (.prod vpT (.prod .nat (.prod .nat (.base .msg)))) :: vrResTy :: cRecTy :: tupTy :: Γ) .zero) rfl (fun _ _ _ => trivial))
+    (fun ρ ⟨s2, t0, idx, mOut⟩ hP hEq => by peel ρ 1; exact hP.2 s2 t0 idx mOut hEq.symm) ?_ ?_) <~ (by omega)
+  · refine exposeGoalP ?_; intro P4n
+    let ctxRej := .opt (.prod vpT (.prod .nat (.prod .nat (.base .msg)))) :: vrResTy :: cRecTy :: tupTy :: Γ
+    let s0Rej : Expr OO ctxRej (cGsTy vpT) := esG (.fst (.var (.succ (.succ (.succ .zero)))))
+    have hMust := (cpaMB_and (cpaMB_bool P4n cfg.deliverWin)
+      (cMustBeCorrectE_sessOK (sMac := sMac) (qMac := qMac) (vpOK := VPI ptCap k)
+        (L := L) (maxSkip := maxSkip) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax)
+        hf.hw64 hf.hMaxAcc (P := P4n) (s := s0Rej) (p := .fst (.snd (.var (.succ (.succ (.succ .zero))))))
+        (r := .var (.succ (.succ .zero))) (cP 4 (·.1.1.1.1.2.1.1)) (cpaTriv _) (cpaTriv _))) <~ (by omega : 0 + (0 + 0 + 0) ≤ 0)
+    have hs0Mono : SOK P4n (cpaE MB s0Rej) (fun _ gv => CGSI ptCap (k + 1) qep (k + 1) rawCap mCap ptCap Bmax gv) 0 :=
+      cP 4 (fun h => cgsStep hMono (Nat.le_succ k) h.1.1.1.1.2.1.1)
+    have hGRej := cpaMB_iteE_u hMust ((cGsSetWin_sessOK (sMac := sMac) (qMac := qMac) hs0Mono (cpaMB_bool P4n true)) <~ le_rfl) hs0Mono
+    exact retRejInl_ok ((esMk_sessOK (sMac := sMac) (qMac := qMac) (Qab := fun _ _ => True) hGRej
+      (cPE 2 (.snd (.var (.succ .zero))) (·.1.1.2.1)) (cpaTriv _)).conseq (fun _ h => h) (fun _ _ _ h => ⟨h.1, h.2.1⟩) (by omega))
+  · refine exposeGoalP ?_; intro P5
+    let stimTy : CkaT := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
+    let ctxAcc := stimTy :: .opt stimTy :: vrResTy :: cRecTy :: tupTy :: Γ
+    let es0Acc : Expr OO ctxAcc (esTy vpT hsT) := .fst (.var (.succ (.succ (.succ (.succ .zero)))))
+    let s0Acc : Expr OO ctxAcc (cGsTy vpT) := esG es0Acc
+    let p0Acc : Expr OO ctxAcc .bool := .fst (.snd (.var (.succ (.succ (.succ (.succ .zero))))))
+    have hCommitCall := commitEC_sessOK hMono hk hf.hL hCommit (Γ := ctxAcc) (P := P5)
+      (es := esSetH es0Acc (.snd (.var (.succ (.succ .zero))))) (s := s0Acc) (p := p0Acc)
+      (old := pGet (cGsSt s0Acc) p0Acc) (new := .fst (.var .zero)) (pos := cRecPos (.var (.succ (.succ (.succ .zero)))))
+      (esSetH_sessOK (sMac := sMac) (qMac := qMac) (cP 5 (·.1.1.1.1.2.1.1)) (cP 3 (·.1.1.2.1)))
+      (cP 5 (·.1.1.1.1.2.1.1)) (cpaTriv _) (pGetSt_ok (cP 5 (·.1.1.1.1.2.1.1)) (cpaTriv _))
+      (cP 1 (·.2.1)) (cP 4 (fun h => ⟨h.1.1.1.2.1, le_trans h.1.1.1.2.2.1 hkBmax⟩))
+    refine (cpaMB_bind (Bb := BeqM) hCommitCall ?_) <~ (by omega)
+    let accResTy : CkaT := .prod (.opt (cGsTy vpT)) (esTy vpT hsT)
+    refine (cpaMB_caseOpt (Bbody := BeqM)
+      (Qa := fun _ s_acc => CGSI ptCap (k + 1) qep (k + 1) rawCap mCap ptCap Bmax s_acc)
+      (cpaMB_noOp_eq (.fst (Expr.var (Γ := accResTy :: ctxAcc) .zero)) rfl (fun _ _ _ => trivial))
+      (fun ρ s_acc hP hEq => by peel ρ 1; exact hP.2.2 s_acc hEq.symm)
+      ((cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+        peel ρ 1; exact ⟨hP.1.2.1, fun _ h => by cases h⟩))) <~ (Nat.zero_le _)) ?_) <~ (by omega)
+    refine exposeGoalP ?_; intro P7
+    let ctxFin := cGsTy vpT :: accResTy :: ctxAcc
+    let s0Fin : Expr OO ctxFin (cGsTy vpT) := esG (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))
+    let p0Fin : Expr OO ctxFin .bool := .fst (.snd (.var (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))
+    let r1Fin : Expr OO ctxFin cRecTy := .var (.succ (.succ (.succ (.succ (.succ .zero)))))
+    let stimFin : Expr OO ctxFin stimTy := .var (.succ (.succ .zero))
+    let t'Fin : Expr OO ctxFin .nat := .fst (.snd stimFin)
+    let i'Fin : Expr OO ctxFin .nat := .fst (.snd (.snd stimFin))
+    let m'Fin : Expr OO ctxFin (.base .msg) := .snd (.snd (.snd stimFin))
+    have hMustFin := (cpaMB_and (cpaMB_bool P7 cfg.deliverWin)
+      (cMustBeCorrectE_sessOK (sMac := sMac) (qMac := qMac) (vpOK := VPI ptCap k)
+        (L := L) (maxSkip := maxSkip) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax)
+        hf.hw64 hf.hMaxAcc (P := P7) (s := s0Fin) (p := p0Fin) (r := r1Fin)
+        (cP 7 (·.1.1.1.1.1.1.2.1.1)) (cpaTriv _) (cpaTriv _))) <~T (by omega : 0 + (0 + 0 + 0) ≤ 0)
+    have hEqM : SOK P7 (cpaE MB (Expr.op (O := OO) CKAOp.eqM (.pair m'Fin (cRecMsg r1Fin)))) (fun _ _ => True) BeqM :=
+      (liftReE_compilePureAuxExpr_op MB CKAOp.eqM (.pair m'Fin (cRecMsg r1Fin))
+        (OpPre := fun (p : CM ℓ Pt × CM ℓ Pt) _ =>
+          p.1.1.2.1.length ≤ mOutCap ∧ optBytesLen p.1.1.2.2.2 ≤ mOutCap ∧ p.2.1.2.1.length ≤ mCap ∧ optBytesLen p.2.1.2.2.2 ≤ mCap)
+        (OpPost := fun _ _ _ => True)
+        (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+          peel ρ 6; have hm1 := hRrMsg _ _ hP.1.1.2.2.2
+          exact ⟨hm1.2.1, hm1.2.2, hP.1.1.1.1.1.2.2.2.1, hP.1.1.1.1.1.2.2.2.2.1⟩))
+        (eqMExpr_sessOK_asym hf.hw64 hℓFit hmFit hU32 hPq hBvM hAd hPl)
+        (fun _ _ _ h => h) (fun _ _ _ _ _ _ => trivial)) <~T (by omega)
+    have hBad : SOK P7 (cpaE MB (.and (.and (.bool cfg.deliverWin) (cMustBeCorrectE L maxSkip s0Fin p0Fin r1Fin))
+        (.not (.and (.eqN t'Fin (posEpoch (cRecPos r1Fin))) (.and (.eqN i'Fin (posIdx (cRecPos r1Fin)))
+          (Expr.op (O := OO) CKAOp.eqM (.pair m'Fin (cRecMsg r1Fin)))))))) (fun _ _ => True) BeqM :=
+      (cpaMB_and hMustFin (cpaMB_not (cpaMB_and
+        (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun _ _ _ => trivial))
+        (cpaMB_and (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun _ _ _ => trivial)) hEqM)))) <~T (by omega)
+    have hsAccOK : SOK P7 (cpaE MB (.var .zero)) (fun _ gv => CGSI ptCap (k + 1) qep (k + 1) rawCap mCap ptCap Bmax gv) 0 := cP 1 (·.2)
+    have hGFinal : SOK P7 (cpaE MB (.ite (.and (.and (.bool cfg.deliverWin) (cMustBeCorrectE L maxSkip s0Fin p0Fin r1Fin))
+        (.not (.and (.eqN t'Fin (posEpoch (cRecPos r1Fin))) (.and (.eqN i'Fin (posIdx (cRecPos r1Fin)))
+          (Expr.op (O := OO) CKAOp.eqM (.pair m'Fin (cRecMsg r1Fin)))))))
+        (cGsSetWin (.var .zero) (.bool true)) (.var .zero)))
+        (fun _ gv => CGSI ptCap (k + 1) qep (k + 1) rawCap mCap ptCap Bmax gv) BeqM :=
+      (cpaMB_iteE_u hBad ((cGsSetWin_sessOK (sMac := sMac) (qMac := qMac) hsAccOK (cpaMB_bool P7 true)) <~ le_rfl) hsAccOK) <~ (by omega)
+    have hMOut : SOK P7 (cpaE MB (.ite (cChallContainsE L s0Fin (cRecPos r1Fin)) .none (.some m'Fin)))
+        (fun ρ7 (mo' : Option (CM ℓ Pt)) => ∀ m', mo' = some m' → m' = (envHd (envTl (envTl ρ7))).2.2.2) 0 :=
+      (cpaMB_iteE_u
+        ((cChallContainsE_sessOK (A := A) (Wd := Wd) (sMac := sMac) (qMac := qMac) L hf.fits_L (P := P7)
+          (s := s0Fin) (pos := cRecPos r1Fin) (cpaTriv _) (cpaTriv _)) <~T (by omega : 0 + 0 + 0 ≤ 0))
+        (cpaProj _ rfl fun _ _ _ _ hm => by cases hm)
+        (cpaProj (.some m'Fin) rfl fun ρ _ _ _ hm => by peel ρ 3; exact Option.some.inj hm.symm)) <~ (by omega : 0 + max 0 0 ≤ 0)
+    have ht7 : SOK P7 (cpaE MB t'Fin) (fun _ tv => tv ≤ k + 1) 0 := cPE 3 t'Fin (·.1.1.2.2.1)
+    have hi7 : SOK P7 (cpaE MB i'Fin) (fun ρ7 iv => iv ≤ Bmax ∧ iv = (envHd (envTl (envTl ρ7))).2.2.1) 0 :=
+      cPE 3 i'Fin (fun h => ⟨(hRrMsg _ _ h.1.1.2.2.2).1, rfl⟩)
+    have hh7 : SOK P7 (cpaE MB (.snd (.var (.succ .zero)))) (fun _ (ev : CES ℓ Pt γvT svT ssvT rsvT hsT) => hsOK (k + 1) ev.2.1) 0 :=
+      cPE 2 (.snd (.var (.succ .zero))) (·.1.2.1.2)
+    exact (cpaMB_ret (cpaMB_pair (cpaMB_some (cpaMB_inr .unit (cpaMB_pair ht7 (cpaMB_pair hi7 hMOut))))
+        (esSetG_sessOK (sMac := sMac) (qMac := qMac) hh7 hGFinal))).conseq (fun _ h => h)
+      (fun ρ7 _ hP7 ⟨⟨_, ⟨⟨tv, iv, mo'⟩, ⟨htv, ⟨hivB, hivEq⟩, hmo'⟩, hrrEq⟩, hoEq⟩, hgF, hhF⟩ => by
+        refine ⟨⟨hgF, hhF⟩, fun _ hEq _ _ _ hInr => ?_⟩
+        rw [hoEq] at hEq; injection hEq with hEq; rw [← hEq, hrrEq] at hInr; injection hInr with hInr
+        rcases hInr with ⟨rfl, rfl, rfl⟩
+        exact ⟨htv, hivB, fun m' hm' => by rw [show iv = (envHd (envTl (envTl ρ7))).2.2.1 from hivEq, hmo' m' hm']; exact hP7.1.1.2.2.2⟩)
+      (by omega)
 
 -- Large 415-line `injectEC` handler case-split across `cInTransitE`, `vRecvC`, and `commitEC` (~240k heartbeats).
 set_option maxHeartbeats 800000 in
@@ -3435,283 +2586,111 @@ theorem injectEC_hsMid_sessOK
   let BInTr := k * (bPtEq + bSer + bU64 + bBv)
   let Bafter := BstartRecv + BfsRecv + Bcommit
   dsimp only [injectEC]
-  refine sessOK_le ?hB (cpaMB_let (Bb := BInTr + Bafter) (cpaMB_pair hes harg) ?_); case hB => omega
+  refine (cpaMB_let (Bb := BInTr + Bafter) (cpaMB_pair hes harg) ?_) <~ (by omega)
   refine exposeGoalP ?_; intro P1
-  let tupTy : CkaT :=
-    .prod (esTy vpT hsT) (.prod .bool (HdrCtT))
+  let tupTy : CkaT := .prod (esTy vpT hsT) (.prod .bool (HdrCtT))
   let es0E : Expr OO (tupTy :: Γ) (esTy vpT hsT) := .fst (.var .zero)
   let s0E : Expr OO (tupTy :: Γ) (cGsTy vpT) := esG es0E
   let p0E : Expr OO (tupTy :: Γ) .bool := .fst (.snd (.var .zero))
   let c0E : Expr OO (tupTy :: Γ) (HdrCtT) := .snd (.snd (.var .zero))
-  have hInTr := cInTransitE_sessOK (sMac := sMac) (qMac := qMac) hf.hw64
-    (vpOK := VPI ptCap k)
-    (L := L) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap)
-    (ptCap₁ := ptCap) (ptCap₂ := wPtCap) (wLen := wLen) (Bmax := Bmax)
-    hf.fits_L hsFitE hPtEq hSer hU64 hBv
+  have hInTr := cInTransitE_sessOK (sMac := sMac) (qMac := qMac) hf.hw64 (vpOK := VPI ptCap k)
+    (L := L) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap) (ptCap₁ := ptCap) (ptCap₂ := wPtCap)
+    (wLen := wLen) (Bmax := Bmax) hf.fits_L hsFitE hPtEq hSer hU64 hBv
     (Γ := tupTy :: Γ) (P := P1) (s := s0E) (qParty := otherE p0E) (c := c0E)
-    (cpaProj _ rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩; exact hP.2.1.1))
-    (cpaTriv _)
-    (cpaProj _ rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨_, _, c0⟩, _⟩; exact hP.2.2))
-  have hIsSomeInTr : SOK P1
-      (cpaE MB (isSomeE (cInTransitE L s0E (otherE p0E) c0E))) (fun _ _ => True) BInTr := by
+    (cP 1 (·.2.1.1)) (cpaTriv _) (cP 1 (·.2.2))
+  have hIsSomeInTr : SOK P1 (cpaE MB (isSomeE (cInTransitE L s0E (otherE p0E) c0E))) (fun _ _ => True) BInTr := by
     dsimp only [Fig8CkaEngineSOK.cpaE, isSomeE, compilePureAuxExpr]
-    exact (Fig8CkaLiftE.liftReE_caseOpt (Bbody := 0) (Qa := fun _ _ => True)
-      hInTr (fun _ _ _ _ => trivial)
-      ((liftReE_bool _ false).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
-      ((liftReE_bool _ true).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)).conseq
-      (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-  have hRefuse : SOK P1
-      (cpaE MB (orE (esAbort es0E) (orE (cGsWin s0E)
-        (orE (isSomeE (cInTransitE L s0E (otherE p0E) c0E)) (.not (cSafeInjE Δ s0E))))))
-      (fun _ _ => True) BInTr :=
-    (cpaMB_orE
-      (cpaTriv (esAbort es0E))
-      (cpaMB_orE
-        (cpaTriv (cGsWin s0E))
-        (cpaMB_orE hIsSomeInTr
-          (cpaMB_not (cSafeInjE_sessOK (sMac := sMac) (qMac := qMac)
-            (vpOK := VPI ptCap k)
-            (Δ := Δ) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap)
-            (ptCap := ptCap) (Bmax := Bmax) hf.hEpΔ (P := P1) (s := s0E)
-            (cpaProj s0E rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩; exact hP.2.1.1))))))).conseq
-      (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-  refine sessOK_le ?hB (cpaMB_ite_u (Bbody := Bafter) hRefuse
-    (sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (fun ρ' hP _ => by
-        rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩
-        exact ⟨hP.2.1.mono hMono (Nat.le_succ k), fun _ h => by cases h⟩))))
-    ?_); case hB => omega
+    exact (Fig8CkaLiftE.liftReE_caseOpt (Bbody := 0) (Qa := fun _ _ => True) hInTr (fun _ _ _ _ => trivial)
+      ((liftReE_bool _ false) <~T le_rfl) ((liftReE_bool _ true) <~T le_rfl)) <~T (by omega)
+  have hRefuse : SOK P1 (cpaE MB (orE (esAbort es0E) (orE (cGsWin s0E)
+      (orE (isSomeE (cInTransitE L s0E (otherE p0E) c0E)) (.not (cSafeInjE Δ s0E)))))) (fun _ _ => True) BInTr :=
+    (cpaMB_orE (cpaTriv _) (cpaMB_orE (cpaTriv _) (cpaMB_orE hIsSomeInTr
+      (cpaMB_not (cSafeInjE_sessOK (sMac := sMac) (qMac := qMac) (vpOK := VPI ptCap k)
+        (Δ := Δ) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax)
+        hf.hEpΔ (P := P1) (s := s0E) (cP 1 (·.2.1.1))))))) <~T (by omega)
+  refine (cpaMB_ite_u (Bbody := Bafter) hRefuse (retNoneEs_ok hMono (cP 1 (·.2.1))) ?_) <~ (by omega)
   have hRecv := vRecvC_hsMid_sessOK hMono hk (wPtCap := wPtCap) (wLen := wLen)
-    hf.hw64 hf.hk hMid0 hMid1 hStartRecv hFsRecv
-    (Γ := tupTy :: Γ) (P := P1)
-    (h := esH es0E) (ctx := s0E) (p := p0E)
-    (s := pGet (cGsSt s0E) p0E) (c := c0E) (rec_ := .none)
-    (cpaProj _ rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩; exact hP.2.1.2))
-    (cpaProj _ rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩; exact hP.2.1.1))
-    (cpaTriv _)
-    (cpaMB_noOp _ rfl
-      (fun _ _ _ => exprFitsW_pGet_eval _ _ _ trivial trivial)
-      (fun ρ' hP _ => by
-        rcases ρ' with _ | ⟨⟨⟨⟨vA, vB⟩, _⟩, pb, _⟩, _⟩
-        change Bool at pb
-        cases pb
-        · exact hP.2.1.1.1
-        · exact hP.2.1.1.2.1))
-    (cpaProj _ rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨_, _, c0⟩, _⟩; exact hP.2.2))
-    (cpaProj _ rfl (fun _ _ _ _ hr => by cases hr))
-  refine sessOK_le ?hB (cpaMB_bind (Bb := Bcommit) hRecv ?_); case hB => omega
-  let vrResTy : CkaT :=
-    .prod (.opt (.opt (.prod vpT (.prod .nat (.prod .nat (.base .msg)))))) hsT
-  refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := Bcommit)
+    hf.hw64 hf.hk hMid0 hMid1 hStartRecv hFsRecv (Γ := tupTy :: Γ) (P := P1)
+    (h := esH es0E) (ctx := s0E) (p := p0E) (s := pGet (cGsSt s0E) p0E) (c := c0E) (rec_ := .none)
+    (cP 1 (·.2.1.2)) (cP 1 (·.2.1.1)) (cpaTriv _) (pGetSt_ok (cP 1 (·.2.1.1)) (cpaTriv _))
+    (cP 1 (·.2.2)) (cpaProj _ rfl fun _ _ _ _ hr => by cases hr)
+  refine (cpaMB_bind (Bb := Bcommit) hRecv ?_) <~ (by omega)
+  let vrResTy : CkaT := .prod (.opt (.opt (.prod vpT (.prod .nat (.prod .nat (.base .msg)))))) hsT
+  refine (cpaMB_caseOpt (Bbody := Bcommit)
     (Qa := fun _ (inner : Option (CVP ℓ Pt γvT svT ssvT rsvT × ℕ × ℕ × CM ℓ Pt)) =>
-      ∀ s2 t0 idx mOut, inner = some (s2, t0, idx, mOut) →
-        VPI ptCap (k + 1) s2 ∧
-        t0 ≤ k + 1 ∧ rrMsgOK (idx, mOut))
+      ∀ s2 t0 idx mOut, inner = some (s2, t0, idx, mOut) → VPI ptCap (k + 1) s2 ∧ t0 ≤ k + 1 ∧ rrMsgOK (idx, mOut))
     (cpaMB_noOp_eq (.fst (Expr.var (Γ := vrResTy :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
-    (fun ρ2 inner hP hEq s2 t0 idx mOut hIn => by
-      rcases ρ2 with _ | ⟨⟨res, h'⟩, _⟩
-      exact hP.2.2 inner s2 t0 idx mOut hEq.symm hIn)
-    ?_ ?_); case hB => omega
-  · exact sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial, trivial, trivial⟩)
-      (fun ρ2 hP _ => by
-        rcases ρ2 with _ | ⟨⟨_, h'⟩, _ | ⟨⟨es0, _⟩, _⟩⟩
-        exact ⟨⟨cgsStep hMono (Nat.le_succ k) hP.1.1.2.1.1,
-          hP.1.2.1⟩, fun _ h => by cases h⟩)))
-  · refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := Bcommit)
-      (Qa := fun _ (stim : CVP ℓ Pt γvT svT ssvT rsvT × ℕ × ℕ × CM ℓ Pt) =>
-        VPI ptCap (k + 1) stim.1 ∧
-        stim.2.1 ≤ k + 1 ∧ rrMsgOK (stim.2.2.1, stim.2.2.2))
-      (cpaMB_noOp_eq (.var .zero) rfl (fun _ _ _ => trivial))
-      (fun ρ3 ⟨s2, t0, idx, mOut⟩ hP hEq => by
-        rcases ρ3 with _ | ⟨inner, _⟩
-        exact hP.2 s2 t0 idx mOut hEq.symm)
-      ?_ ?_); case hB => omega
-    · refine exposeGoalP ?_; intro P3n
-      have hes3n : SOK P3n
-          (cpaE MB (.fst (.var (.succ (.succ .zero)))))
-          (fun _ (e : CES ℓ Pt γvT svT ssvT rsvT hsT) =>
-            CGSI ptCap (k + 1)
-              qep (k + 1) rawCap mCap ptCap Bmax e.1) 0 :=
-        cpaProj (.fst (.var (.succ (.succ .zero)))) rfl
-          (fun ρ3 hP _ => by
-            rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩
-            exact cgsStep hMono (Nat.le_succ k) hP.1.1.1.2.1.1)
-      have hh3n : SOK P3n (cpaE MB (.snd (.var (.succ .zero))))
-          (fun _ hv => hsOK (k + 1) hv) 0 :=
-        cpaProj (.snd (.var (.succ .zero))) rfl
-          (fun ρ3 hP _ => by rcases ρ3 with _ | ⟨_, _ | ⟨⟨_, h'⟩, _⟩⟩; exact hP.1.1.2.1)
-      exact sessOK_conseqQ
-        (Nat.zero_le _)
-        (fun _ ⟨o, _⟩ _ ⟨⟨u, ⟨_, _, huEq⟩, hoEq⟩, hg', hh'⟩ =>
-          ⟨⟨hg', hh'⟩, fun rr hEq _ _ _ hInr => by
-            rw [hoEq] at hEq; injection hEq with hEq; rw [← hEq, huEq] at hInr; cases hInr⟩)
-        (cpaMB_ret (cpaMB_pair
-          (cpaMB_some (cpaMB_inl (.prod .nat (.prod .nat (.opt (.base .msg)))) (cpaMB_unit P3n)))
-          (esSetH_sessOK (sMac := sMac) (qMac := qMac) hes3n hh3n)))
-    · refine exposeGoalP ?_; intro P4
-      let stimTy : CkaT := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
-      let ctxIj := stimTy :: .opt stimTy :: vrResTy :: tupTy :: Γ
-      let es0Ij : Expr OO ctxIj (esTy vpT hsT) := .fst (.var (.succ (.succ (.succ .zero))))
-      let s0Ij : Expr OO ctxIj (cGsTy vpT) := esG es0Ij
-      let p0Ij : Expr OO ctxIj .bool := .fst (.snd (.var (.succ (.succ (.succ .zero)))))
-      let t'Ij : Expr OO ctxIj .nat := .fst (.snd (.var .zero))
-      let i'Ij : Expr OO ctxIj .nat := .fst (.snd (.snd (.var .zero)))
-      let m'Ij : Expr OO ctxIj (.base .msg) := .snd (.snd (.snd (.var .zero)))
-      let es'Ij : Expr OO ctxIj (esTy vpT hsT) := esSetH es0Ij (.snd (.var (.succ (.succ .zero))))
-      have hQepLt : SOK P4
-          (cpaE MB (.lt (.nat (qep + 1)) t'Ij))
-          (fun ρ4 b => b = decide (qep + 1 < (envHd ρ4).2.1)) 0 :=
-        cpaMB_noOp _ rfl
-          (fun _ _ _ => ⟨hf.fits_qep1, trivial⟩)
-          (fun ρ4 _ _ => by rcases ρ4 with _ | ⟨⟨_, tv, _⟩, _⟩; rfl)
-      refine sessOK_le ?hB (cpaMB_ite (Bbody := Bcommit) hQepLt ?_ ?_); case hB => omega
-      · refine exposeGoalP ?_; intro P4t
-        have hes4t : SOK P4t (cpaE MB es0Ij)
-            (fun _ (e : CES ℓ Pt γvT svT ssvT rsvT hsT) =>
-              CGSI ptCap (k + 1)
-                qep (k + 1) rawCap mCap ptCap Bmax e.1) 0 :=
-          cpaProj es0Ij rfl
-            (fun ρ4 hP _ => by
-              rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩⟩
-              exact cgsStep hMono (Nat.le_succ k) hP.1.1.1.1.2.1.1)
-        have hh4t : SOK P4t
-            (cpaE MB (.snd (.var (.succ (.succ .zero)))))
-            (fun _ hv => hsOK (k + 1) hv) 0 :=
-          cpaProj (.snd (.var (.succ (.succ .zero)))) rfl
-            (fun ρ4 hP _ => by
-              rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, h'⟩, _⟩⟩⟩
-              exact hP.1.1.1.2.1)
-        exact sessOK_conseqQ
-          (Nat.zero_le _)
-          (fun _ ⟨o, _⟩ _ ⟨⟨u, ⟨_, _, huEq⟩, hoEq⟩, hg', hh'⟩ =>
-            ⟨⟨hg', hh'⟩, fun rr hEq _ _ _ hInr => by
-              rw [hoEq] at hEq; injection hEq with hEq; rw [← hEq, huEq] at hInr; cases hInr⟩)
-          (cpaMB_ret (cpaMB_pair
-            (cpaMB_some (cpaMB_inl (.prod .nat (.prod .nat (.opt (.base .msg)))) (cpaMB_unit P4t)))
-            (esSetH_sessOK (sMac := sMac) (qMac := qMac) hes4t hh4t)))
-      · refine exposeGoalP ?_; intro P4f
-        let posIj : Expr OO ctxIj posTy := .pair (otherE p0Ij) (.pair t'Ij i'Ij)
-        have hTriv := cTrivialE_sessOK (sMac := sMac) (qMac := qMac)
-          (vpOK := VPI ptCap k)
-          (L := L) (Δ := Δ) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap)
-          (ptCap := ptCap) (Bmax := Bmax) hf.fits_L hf.hEpΔ (P := P4f)
-          (s := s0Ij) (pos := posIj)
-          (cpaProj _ rfl
-            (fun ρ4 hP _ => by
-              rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩⟩
-              exact hP.1.1.1.1.2.1.1))
-          (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial, trivial⟩) (fun _ _ _ => trivial))
-        refine sessOK_le ?hB (cpaMB_ite_u (Bbody := Bcommit) hTriv ?_ ?_); case hB => omega
-        · have hCommitCall := commitEC_sessOK hMono hk hf.hL hCommit
-            (Γ := ctxIj) (P := P4f) (es := es'Ij) (s := s0Ij) (p := p0Ij)
-            (old := pGet (cGsSt s0Ij) p0Ij) (new := .fst (.var .zero)) (pos := posIj)
-            (esSetH_sessOK (sMac := sMac) (qMac := qMac)
-              (cpaProj es0Ij rfl
-                (fun ρ4 hP _ => by
-                  rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩⟩
-                  exact hP.1.1.1.1.2.1.1))
-              (cpaProj (.snd (.var (.succ (.succ .zero)))) rfl
-                (fun ρ4 hP _ => by
-                  rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, h'⟩, _⟩⟩⟩
-                  exact hP.1.1.1.2.1)))
-            (cpaProj _ rfl
-              (fun ρ4 hP _ => by
-                rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩⟩
-                exact hP.1.1.1.1.2.1.1))
-            (cpaTriv _)
-            (cpaMB_noOp _ rfl
-              (fun _ _ _ => exprFitsW_pGet_eval _ _ _ trivial trivial)
-              (fun ρ4 hP _ => by
-                rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨⟨⟨vA, vB⟩, _⟩, pb, _⟩, _⟩⟩⟩⟩
-                change Bool at pb
-                cases pb
-                · exact hP.1.1.1.1.2.1.1.1
-                · exact hP.1.1.1.1.2.1.1.2.1))
-            (cpaProj _ rfl (fun ρ4 hP _ => by rcases ρ4 with _ | ⟨⟨st', _⟩, _⟩; exact hP.1.2.1))
-            (cpaMB_noOp posIj rfl (fun _ _ _ => ⟨trivial, trivial, trivial⟩)
-              (fun ρ4 hP _ => by
-                rcases ρ4 with _ | ⟨⟨_, tv, iv, mv⟩, _⟩
-                change ℕ at tv iv
-                have htv_le : tv ≤ qep + 1 := Nat.le_of_not_lt (decide_eq_false_iff_not.mp hP.2.symm)
-                exact ⟨htv_le, (hRrMsg iv mv hP.1.2.2.2).1⟩))
-          refine sessOK_le ?hB (cpaMB_bind (Bb := 0) hCommitCall ?_); case hB => omega
-          let accResTy : CkaT := .prod (.opt (cGsTy vpT)) (esTy vpT hsT)
-          refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := 0)
-            (Qa := fun _ s_acc =>
-              CGSI ptCap (k + 1)
-                qep (k + 1) rawCap mCap ptCap Bmax s_acc)
-            (cpaMB_noOp_eq (.fst (Expr.var (Γ := accResTy :: ctxIj) .zero)) rfl (fun _ _ _ => trivial))
-            (fun ρ5 s_acc hP hEq => by rcases ρ5 with _ | ⟨⟨a, b⟩, _⟩; exact hP.2.2 s_acc hEq.symm)
-            (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-              (fun ρ5 hP _ => by
-                rcases ρ5 with _ | ⟨⟨_, es_acc⟩, _⟩
-                exact ⟨hP.1.2.1, fun _ h => by cases h⟩)))
-            ?_); case hB => omega
-          refine exposeGoalP ?_; intro P6
-          have hOutIj : SOK P6
-              (cpaE MB (.some (.inr (t := .unit) (.pair (.fst (.snd (.var (.succ (.succ .zero)))))
-                (.pair (.fst (.snd (.snd (.var (.succ (.succ .zero))))))
-                  (.some (.snd (.snd (.snd (.var (.succ (.succ .zero))))))))))))
-              (fun _ (o : Option (CRR ℓ Pt)) =>
-                ∀ rr, o = some rr → ∀ t' i' mo', rr = .inr (t', i', mo') →
-                  t' ≤ k + 1 ∧ i' ≤ Bmax ∧ (∀ m', mo' = some m' → rrMsgOK (i', m'))) 0 :=
-            cpaMB_noOp
-              (.some (.inr (t := .unit) (.pair (.fst (.snd (.var (.succ (.succ .zero)))))
-                (.pair (.fst (.snd (.snd (.var (.succ (.succ .zero))))))
-                  (.some (.snd (.snd (.snd (.var (.succ (.succ .zero)))))))))))
-              rfl (fun _ _ _ => ⟨trivial, trivial, trivial⟩)
-              (fun ρ6 hP _ rr hEq t' i' mo' hInr => by
-                rcases ρ6 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, tv, iv, mv⟩, _⟩⟩⟩
-                change some (Sum.inr (tv, iv, some mv)) = some rr at hEq
-                injection hEq with hEq; rw [← hEq] at hInr; injection hInr with hInr
-                rcases hInr with ⟨rfl, rfl, rfl⟩
-                exact ⟨hP.1.1.1.2.2.1, (hRrMsg i' mv hP.1.1.1.2.2.2).1,
-                  fun m' hm' => by injection hm' with hm'; exact hm' ▸ hP.1.1.1.2.2.2⟩)
-          have hes6 : SOK P6 (cpaE MB (.snd (.var (.succ .zero))))
-              (fun _ (e : CES ℓ Pt γvT svT ssvT rsvT hsT) => hsOK (k + 1) e.2.1) 0 :=
-            cpaProj (.snd (.var (.succ .zero))) rfl
-              (fun ρ6 hP _ => by rcases ρ6 with _ | ⟨_, _ | ⟨⟨_, es_acc⟩, _⟩⟩; exact hP.1.2.1.2)
-          have hg6 : SOK P6 (cpaE MB (.var .zero))
-              (fun _ gv => CGSI ptCap (k + 1) qep (k + 1) rawCap mCap ptCap Bmax gv) 0 :=
-            cpaProj (.var .zero) rfl
-              (fun ρ6 hP _ => by rcases ρ6 with _ | ⟨s_acc, _⟩; exact hP.2)
-          exact sessOK_conseqQ
-            (by omega)
-            (fun _ _ _ h => ⟨⟨h.2.1, h.2.2⟩, h.1⟩)
-            (cpaMB_ret (cpaMB_pair hOutIj (esSetG_sessOK (sMac := sMac) (qMac := qMac) hes6 hg6)))
-        · have hs0Mono : SOK P4f (cpaE MB s0Ij)
-              (fun _ gv => CGSI ptCap (k + 1) qep (k + 1) rawCap mCap ptCap Bmax gv) 0 :=
-            cpaProj _ rfl
-              (fun ρ4 hP _ => by
-                rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩⟩
-                exact cgsStep hMono (Nat.le_succ k) hP.1.1.1.1.2.1.1)
-          have hGIj := sessOK_leE (by omega : 0 + 0 ≤ 0) (cpaMB_iteE_u
-            (hInjFull (Pc := P4f) t'Ij (cpaTriv _))
-            (sessOK_leE le_rfl (cGsSetWin_sessOK (sMac := sMac) (qMac := qMac) hs0Mono (cpaMB_bool P4f true)))
-            hs0Mono)
-          have hes4f : SOK P4f (cpaE MB es0Ij)
-              (fun _ (_ : CES ℓ Pt γvT svT ssvT rsvT hsT) => True) 0 :=
-            cpaTriv es0Ij
-          have hh4f : SOK P4f
-              (cpaE MB (.snd (.var (.succ (.succ .zero)))))
-              (fun _ hv => hsOK (k + 1) hv) 0 :=
-            cpaProj (.snd (.var (.succ (.succ .zero)))) rfl
-              (fun ρ4 hP _ => by
-                rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, h'⟩, _⟩⟩⟩
-                exact hP.1.1.1.2.1)
-          have hesH4f : SOK P4f
-              (cpaE MB (esSetH es0Ij (.snd (.var (.succ (.succ .zero))))))
-              (fun _ (e : CES ℓ Pt γvT svT ssvT rsvT hsT) => hsOK (k + 1) e.2.1) 0 :=
-            sessOK_conseqQE (by omega : 0 + 0 ≤ 0) (fun _ _ _ h => h.2)
-              (esSetH_sessOK (sMac := sMac) (qMac := qMac) (Qg := fun _ _ => True) hes4f hh4f)
-          exact sessOK_conseqQ
-            (Nat.zero_le _)
-            (fun _ ⟨o, _⟩ _ ⟨⟨u, ⟨_, _, huEq⟩, hoEq⟩, hg', hh'⟩ =>
-              ⟨⟨hg', hh'⟩, fun rr hEq _ _ _ hInr => by
-                rw [hoEq] at hEq; injection hEq with hEq; rw [← hEq, huEq] at hInr; cases hInr⟩)
-            (cpaMB_ret (cpaMB_pair
-              (cpaMB_some (cpaMB_inl (.prod .nat (.prod .nat (.opt (.base .msg)))) (cpaMB_unit P4f)))
-              (esSetG_sessOK (sMac := sMac) (qMac := qMac) hesH4f hGIj)))
+    (fun ρ inner hP hEq s2 t0 idx mOut hIn => by peel ρ 1; exact hP.2.2 inner s2 t0 idx mOut hEq.symm hIn)
+    (retNoneEsSetH_ok hMono (cP 2 (·.1.1.2.1.1)) (cP 1 (·.1.2.1))) ?_) <~ (by omega)
+  refine (cpaMB_caseOpt (Bbody := Bcommit)
+    (Qa := fun _ (stim : CVP ℓ Pt γvT svT ssvT rsvT × ℕ × ℕ × CM ℓ Pt) =>
+      VPI ptCap (k + 1) stim.1 ∧ stim.2.1 ≤ k + 1 ∧ rrMsgOK (stim.2.2.1, stim.2.2.2))
+    (cpaMB_noOp_eq (Expr.var (Γ := .opt (.prod vpT (.prod .nat (.prod .nat (.base .msg)))) :: vrResTy :: tupTy :: Γ) .zero) rfl (fun _ _ _ => trivial))
+    (fun ρ ⟨s2, t0, idx, mOut⟩ hP hEq => by peel ρ 1; exact hP.2 s2 t0 idx mOut hEq.symm) ?_ ?_) <~ (by omega)
+  · refine exposeGoalP ?_; intro P3n
+    exact retRejInl_ok ((esSetH_sessOK (sMac := sMac) (qMac := qMac)
+      (cPE 3 (.fst (.var (.succ (.succ .zero)))) (fun h => cgsStep hMono (Nat.le_succ k) h.1.1.1.2.1.1))
+      (cPE 2 (.snd (.var (.succ .zero))) (·.1.1.2.1))) <~ (by omega))
+  · refine exposeGoalP ?_; intro P4
+    let stimTy : CkaT := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
+    let ctxIj := stimTy :: .opt stimTy :: vrResTy :: tupTy :: Γ
+    let es0Ij : Expr OO ctxIj (esTy vpT hsT) := .fst (.var (.succ (.succ (.succ .zero))))
+    let s0Ij : Expr OO ctxIj (cGsTy vpT) := esG es0Ij
+    let p0Ij : Expr OO ctxIj .bool := .fst (.snd (.var (.succ (.succ (.succ .zero)))))
+    let t'Ij : Expr OO ctxIj .nat := .fst (.snd (.var .zero))
+    let i'Ij : Expr OO ctxIj .nat := .fst (.snd (.snd (.var .zero)))
+    have hQepLt : SOK P4 (cpaE MB (.lt (.nat (qep + 1)) t'Ij)) (fun ρ4 b => b = decide (qep + 1 < (envHd ρ4).2.1)) 0 :=
+      cpaMB_noOp _ rfl (fun _ _ _ => ⟨hf.fits_qep1, trivial⟩) (fun ρ _ _ => by peel ρ 1; rfl)
+    refine (cpaMB_ite (Bbody := Bcommit) hQepLt ?_ ?_) <~ (by omega)
+    · refine exposeGoalP ?_; intro P4t
+      exact retRejInl_ok ((esSetH_sessOK (sMac := sMac) (qMac := qMac)
+        (cPE 4 es0Ij (fun h => cgsStep hMono (Nat.le_succ k) h.1.1.1.1.2.1.1))
+        (cPE 3 (.snd (.var (.succ (.succ .zero)))) (·.1.1.1.2.1))) <~ (by omega))
+    · refine exposeGoalP ?_; intro P4f
+      let posIj : Expr OO ctxIj posTy := .pair (otherE p0Ij) (.pair t'Ij i'Ij)
+      have hTriv := cTrivialE_sessOK (sMac := sMac) (qMac := qMac) (vpOK := VPI ptCap k)
+        (L := L) (Δ := Δ) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax)
+        hf.fits_L hf.hEpΔ (P := P4f) (s := s0Ij) (pos := posIj)
+        (cP 4 (·.1.1.1.1.2.1.1)) (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial, trivial⟩) (fun _ _ _ => trivial))
+      refine (cpaMB_ite_u (Bbody := Bcommit) hTriv ?_ ?_) <~ (by omega)
+      · have hCommitCall := commitEC_sessOK hMono hk hf.hL hCommit (Γ := ctxIj) (P := P4f)
+          (es := esSetH es0Ij (.snd (.var (.succ (.succ .zero))))) (s := s0Ij) (p := p0Ij)
+          (old := pGet (cGsSt s0Ij) p0Ij) (new := .fst (.var .zero)) (pos := posIj)
+          (esSetH_sessOK (sMac := sMac) (qMac := qMac) (cPE 4 es0Ij (·.1.1.1.1.2.1.1)) (cPE 3 (.snd (.var (.succ (.succ .zero)))) (·.1.1.1.2.1)))
+          (cP 4 (·.1.1.1.1.2.1.1)) (cpaTriv _) (pGetSt_ok (cP 4 (·.1.1.1.1.2.1.1)) (cpaTriv _))
+          (cP 1 (·.1.2.1))
+          (cpaMB_noOp posIj rfl (fun _ _ _ => ⟨trivial, trivial, trivial⟩) (fun ρ hP _ => by
+            peel ρ 1; exact ⟨Nat.le_of_not_lt (decide_eq_false_iff_not.mp hP.2.symm), (hRrMsg _ _ hP.1.2.2.2).1⟩))
+        refine (cpaMB_bind (Bb := 0) hCommitCall ?_) <~ (by omega)
+        let accResTy : CkaT := .prod (.opt (cGsTy vpT)) (esTy vpT hsT)
+        refine (cpaMB_caseOpt (Bbody := 0)
+          (Qa := fun _ s_acc => CGSI ptCap (k + 1) qep (k + 1) rawCap mCap ptCap Bmax s_acc)
+          (cpaMB_noOp_eq (.fst (Expr.var (Γ := accResTy :: ctxIj) .zero)) rfl (fun _ _ _ => trivial))
+          (fun ρ s_acc hP hEq => by peel ρ 1; exact hP.2.2 s_acc hEq.symm)
+          (cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+            peel ρ 1; exact ⟨hP.1.2.1, fun _ h => by cases h⟩))) ?_) <~ (by omega)
+        refine exposeGoalP ?_; intro P6
+        have hOutIj : SOK P6 (cpaE MB (.some (.inr (t := .unit) (.pair (.fst (.snd (.var (.succ (.succ .zero)))))
+            (.pair (.fst (.snd (.snd (.var (.succ (.succ .zero)))))) (.some (.snd (.snd (.snd (.var (.succ (.succ .zero))))))))))))
+            (fun _ (o : Option (CRR ℓ Pt)) => ∀ rr, o = some rr → ∀ t' i' mo', rr = .inr (t', i', mo') →
+              t' ≤ k + 1 ∧ i' ≤ Bmax ∧ (∀ m', mo' = some m' → rrMsgOK (i', m'))) 0 :=
+          cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial, trivial⟩) (fun ρ hP _ rr hEq t' i' mo' hInr => by
+            peel ρ 3; injection hEq with hEq; rw [← hEq] at hInr; injection hInr with hInr
+            rcases hInr with ⟨rfl, rfl, rfl⟩
+            exact ⟨hP.1.1.1.2.2.1, (hRrMsg _ _ hP.1.1.1.2.2.2).1, fun _ hm' => by injection hm' with hm'; exact hm' ▸ hP.1.1.1.2.2.2⟩)
+        exact sessOK_conseqQ (by omega) (fun _ _ _ h => ⟨⟨h.2.1, h.2.2⟩, h.1⟩)
+          (cpaMB_ret (cpaMB_pair hOutIj (esSetG_sessOK (sMac := sMac) (qMac := qMac)
+            (cPE 2 (.snd (.var (.succ .zero))) (·.1.2.1.2)) (cPE 1 (.var .zero) (·.2)))))
+      · have hs0Mono : SOK P4f (cpaE MB s0Ij) (fun _ gv => CGSI ptCap (k + 1) qep (k + 1) rawCap mCap ptCap Bmax gv) 0 :=
+          cP 4 (fun h => cgsStep hMono (Nat.le_succ k) h.1.1.1.1.2.1.1)
+        have hGIj := (cpaMB_iteE_u (hInjFull (Pc := P4f) t'Ij (cpaTriv _))
+          ((cGsSetWin_sessOK (sMac := sMac) (qMac := qMac) hs0Mono (cpaMB_bool P4f true)) <~ le_rfl) hs0Mono) <~ (by omega : 0 + max 0 0 ≤ 0)
+        have hesH4f : SOK P4f (cpaE MB (esSetH es0Ij (.snd (.var (.succ (.succ .zero))))))
+            (fun _ (ev : CES ℓ Pt γvT svT ssvT rsvT hsT) => hsOK (k + 1) ev.2.1) 0 :=
+          (esSetH_sessOK (sMac := sMac) (qMac := qMac) (P := P4f) (Qg := fun _ _ => True)
+            (Qh := fun _ hv => hsOK (k + 1) hv) (cpaTriv es0Ij)
+            (cPE 3 (.snd (.var (.succ (.succ .zero)))) (·.1.1.1.2.1))).conseq (fun _ h => h) (fun _ _ _ h => h.2) (by omega)
+        exact retRejInl_ok ((esSetG_sessOK (sMac := sMac) (qMac := qMac) hesH4f hGIj) <~ (by omega))
 
 theorem deliverEC_sessOK
     (hMono : InvMono γOK svOK ssvOK rsvOK hsOK) (hk : HooksC OO I₁ γvT svT ssvT rsvT hsT) (cfg : ConfigEC OO)
@@ -3895,125 +2874,46 @@ theorem corrEC_sessOK
         ∀ st, out.1 = some st → psOK st)
       (Bes + Bp + Breveal) := by
   dsimp only [corrEC]
-  refine sessOK_le ?hB (cpaMB_let (Bb := Breveal) (cpaMB_pair hes hp) ?_); case hB => omega
+  refine (cpaMB_let (Bb := Breveal) (cpaMB_pair hes hp) ?_) <~ (by omega)
   refine exposeGoalP ?_; intro P1
   let tupTy : CkaT := .prod (esTy vpT hsT) .bool
   let es0E : Expr OO (tupTy :: Γ) (esTy vpT hsT) := .fst (.var .zero)
   let s0E : Expr OO (tupTy :: Γ) (cGsTy vpT) := esG es0E
   let p0E : Expr OO (tupTy :: Γ) .bool := .snd (.var .zero)
-  have hRefuse : SOK P1
-      (cpaE MB (orE (esAbort es0E) (orE (cGsWin s0E) (.not (cCorrAllowedE L s0E p0E)))))
-      (fun _ _ => True) 0 :=
-    (cpaMB_orE
-      (cpaTriv (esAbort es0E))
-      (cpaMB_orE
-        (cpaTriv (cGsWin s0E))
-        (cpaMB_not (cCorrAllowedE_sessOK (sMac := sMac) (qMac := qMac) L hf.fits_L (P := P1)
-          (s := s0E) (p := p0E)
-          (cpaTriv s0E)
-          (cpaTriv p0E))))).conseq
-      (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-  refine sessOK_le ?hB (cpaMB_ite_u (Bbody := Breveal) hRefuse
-    (sessOK_le (Nat.zero_le _) (cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (fun ρ' hP _ => by
-        rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩
-        exact ⟨hP.2.1.mono hMono (Nat.le_succ k), fun _ h => by cases h⟩))))
-    ?_); case hB => omega
-  have hAfter := cAfterCorrE_sessOK (sMac := sMac) (qMac := qMac)
-    (vpOK := VPI ptCap k)
-    (L := L) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap)
-    (ptCap := ptCap) (Bmax := Bmax) hf.fits_L hf.hk (P := P1)
-    (s := s0E) (p := p0E)
-    (cpaProj _ rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩; exact hP.2.1.1))
-    (cpaTriv _)
-  have hDoom : SOK P1
-      (cpaE MB (orE (leakDoomE L π s0E (cAfterCorrE L s0E p0E)) (corrDoomE π s0E p0E)))
-      (fun _ _ => True) 0 :=
-    (cpaMB_orE
-      (leakDoomE_sessOK (sMac := sMac) (qMac := qMac) L π hf.fits_L hf.htStar hf.fits_tL (P := P1)
-        (g := s0E) (g' := cAfterCorrE L s0E p0E)
-        (cpaTriv s0E)
-        (hAfter.conseq (fun _ h => h) (fun _ _ _ _ => trivial) (by omega : 0 + 0 ≤ 0)))
-      (corrDoomE_sessOK (sMac := sMac) (qMac := qMac) π hf.htStar hf.fits_tL (P := P1)
-        (g := s0E) (p := p0E)
-        (cpaTriv s0E)
-        (cpaTriv p0E))).conseq
-      (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-  refine sessOK_le ?hB (cpaMB_ite_u (Bbody := Breveal) hDoom ?_ ?_); case hB => omega
-  · have hesDoom : SOK P1 (cpaE MB es0E)
-        (fun _ (e : CES ℓ Pt γvT svT ssvT rsvT hsT) =>
-          ESI
-            qep (k + 1) rawCap mCap ptCap Bmax e) 0 :=
-      cpaProj es0E rfl
-        (fun ρ' hP _ => by
-          rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩
-          exact hP.2.1.mono hMono (Nat.le_succ k))
-    exact sessOK_conseqQ
-      (Nat.zero_le _)
-      (fun _ ⟨o, _⟩ _ ⟨ho, hes'⟩ => ⟨hes', fun _ h => by rw [ho] at h; cases h⟩)
-      (cpaMB_ret (cpaMB_pair
-        (cpaMB_none (PsT) (P := P1))
-        (esSetAbort_esInv (sMac := sMac) (qMac := qMac) hesDoom (cpaMB_bool P1 true))))
-  · have hCall := hReveal (Γh := tupTy :: Γ) (Ph := P1)
-      (esH es0E) s0E p0E (pGet (cGsSt s0E) p0E)
-      (cpaProj _ rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩; exact hP.2.1.2))
-      (cpaProj _ rfl (fun ρ' hP _ => by rcases ρ' with _ | ⟨⟨es0, _⟩, _⟩; exact hP.2.1.1))
-      (cpaTriv _)
-      (cpaMB_noOp _ rfl
-        (fun _ _ _ => exprFitsW_pGet_eval _ _ _ trivial trivial)
-        (fun ρ' hP _ => by
-          rcases ρ' with _ | ⟨⟨⟨⟨vA, vB⟩, _⟩, pb⟩, _⟩
-          change Bool at pb
-          cases pb
-          · exact hP.2.1.1.1
-          · exact hP.2.1.1.2.1))
-    refine sessOK_le ?hB (cpaMB_bind (Bb := 0) hCall ?_); case hB => omega
-    let rvResTy : CkaT :=
-      .prod (.opt (PsT)) hsT
-    refine sessOK_le ?hB (cpaMB_caseOpt (Bbody := 0)
-      (Qa := fun _ st => psOK st)
-      (cpaMB_noOp_eq (.fst (Expr.var (Γ := rvResTy :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
-      (fun ρ2 st hP hEq => by rcases ρ2 with _ | ⟨⟨res, h'⟩, _⟩; exact hP.2.2 st hEq.symm)
-      ?_ ?_); case hB => omega
-    · exact cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial, trivial, trivial⟩)
-        (fun ρ2 hP _ => by
-          rcases ρ2 with _ | ⟨⟨_, h'⟩, _ | ⟨⟨es0, _⟩, _⟩⟩
-          exact ⟨⟨cgsStep hMono (Nat.le_succ k) hP.1.1.2.1.1,
-            hP.1.2.1⟩, fun _ h => by cases h⟩))
-    · refine exposeGoalP ?_; intro P3
-      have hAfterWk := (cAfterCorrE_sessOK (sMac := sMac) (qMac := qMac)
-        (vpOK := VPI ptCap (k + 1))
-        (L := L) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap)
-        (ptCap := ptCap) (Bmax := Bmax) hf.fits_L hf.hk
-        (Γ := PsT :: rvResTy :: tupTy :: Γ) (P := P3)
-        (s := esG (.fst (.var (.succ (.succ .zero)))))
-        (p := .snd (.var (.succ (.succ .zero))))
-        (cpaProj _ rfl
-          (fun ρ3 hP _ => by
-            rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩
-            exact cgsStep hMono le_rfl hP.1.1.2.1.1))
-        (cpaTriv _)).conseq
-        (fun _ h => h) (fun _ _ _ h => h) (by omega : 0 + 0 ≤ 0)
-      have hst3 : SOK P3 (cpaE MB (.var .zero))
-          (fun _ st => psOK st) 0 :=
-        cpaProj (.var .zero) rfl
-          (fun ρ3 hP _ => by rcases ρ3 with _ | ⟨st, _⟩; exact hP.2)
-      have hh3 : SOK P3 (cpaE MB (.snd (.var (.succ .zero))))
-          (fun _ hv => hsOK (k + 1) hv) 0 :=
-        cpaProj (.snd (.var (.succ .zero))) rfl
-          (fun ρ3 hP _ => by rcases ρ3 with _ | ⟨_, _ | ⟨⟨_, h'⟩, _⟩⟩; exact hP.1.2.1)
-      have hab3 : SOK P3
-          (cpaE MB (esAbort (.fst (.var (.succ (.succ .zero))))))
-          (fun _ _ => True) 0 :=
-        cpaTriv (esAbort (.fst (.var (.succ (.succ .zero)))))
-      exact sessOK_conseqQ
-        (by omega)
-        (fun _ ⟨o, _⟩ _ ⟨⟨st, hst, hoEq⟩, hg1, hh1, _⟩ =>
-          ⟨⟨hg1, hh1⟩, fun st0 hEq => by rw [hoEq] at hEq; injection hEq with hEq; exact hEq ▸ hst⟩)
-        (cpaMB_ret (cpaMB_pair (cpaMB_some hst3)
-          (esMk_sessOK (sMac := sMac) (qMac := qMac) hAfterWk hh3 hab3)))
+  have hRefuse : SOK P1 (cpaE MB (orE (esAbort es0E) (orE (cGsWin s0E) (.not (cCorrAllowedE L s0E p0E))))) (fun _ _ => True) 0 :=
+    (cpaMB_orE (cpaTriv _) (cpaMB_orE (cpaTriv _)
+      (cpaMB_not (cCorrAllowedE_sessOK (sMac := sMac) (qMac := qMac) L hf.fits_L (P := P1) (s := s0E) (p := p0E) (cpaTriv _) (cpaTriv _))))) <~T (by omega)
+  refine (cpaMB_ite_u (Bbody := Breveal) hRefuse (retNoneEs_ok hMono (cP 1 (·.2.1))) ?_) <~ (by omega)
+  have hAfter := cAfterCorrE_sessOK (sMac := sMac) (qMac := qMac) (vpOK := VPI ptCap k)
+    (L := L) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax)
+    hf.fits_L hf.hk (P := P1) (s := s0E) (p := p0E) (cP 1 (·.2.1.1)) (cpaTriv _)
+  have hDoom : SOK P1 (cpaE MB (orE (leakDoomE L π s0E (cAfterCorrE L s0E p0E)) (corrDoomE π s0E p0E))) (fun _ _ => True) 0 :=
+    (cpaMB_orE (leakDoomE_sessOK (sMac := sMac) (qMac := qMac) L π hf.fits_L hf.htStar hf.fits_tL (P := P1)
+        (g := s0E) (g' := cAfterCorrE L s0E p0E) (cpaTriv _) (hAfter <~T le_rfl))
+      (corrDoomE_sessOK (sMac := sMac) (qMac := qMac) π hf.htStar hf.fits_tL (P := P1) (g := s0E) (p := p0E) (cpaTriv _) (cpaTriv _))) <~T (by omega)
+  refine (cpaMB_ite_u (Bbody := Breveal) hDoom (retAbortEs_ok hMono (cP 1 (·.2.1))) ?_) <~ (by omega)
+  have hCall := hReveal (Γh := tupTy :: Γ) (Ph := P1) (esH es0E) s0E p0E (pGet (cGsSt s0E) p0E)
+    (cP 1 (·.2.1.2)) (cP 1 (·.2.1.1)) (cpaTriv _) (pGetSt_ok (cP 1 (·.2.1.1)) (cpaTriv _))
+  refine (cpaMB_bind (Bb := 0) hCall ?_) <~ (by omega)
+  let rvResTy : CkaT := .prod (.opt (PsT)) hsT
+  refine (cpaMB_caseOpt (Bbody := 0) (Qa := fun _ st => psOK st)
+    (cpaMB_noOp_eq (.fst (Expr.var (Γ := rvResTy :: tupTy :: Γ) .zero)) rfl (fun _ _ _ => trivial))
+    (fun ρ st hP hEq => by peel ρ 1; exact hP.2.2 st hEq.symm)
+    (retNoneEsSetH_ok hMono (cP 2 (·.1.1.2.1.1)) (cP 1 (·.1.2.1))) ?_) <~ (by omega)
+  refine exposeGoalP ?_; intro P3
+  have hAfterWk := (cAfterCorrE_sessOK (sMac := sMac) (qMac := qMac) (vpOK := VPI ptCap (k + 1))
+    (L := L) (qep := qep) (k := k) (rawCap := rawCap) (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax)
+    hf.fits_L hf.hk (Γ := PsT :: rvResTy :: tupTy :: Γ) (P := P3)
+    (s := esG (.fst (.var (.succ (.succ .zero))))) (p := .snd (.var (.succ (.succ .zero))))
+    (cP 3 (fun h => cgsStep hMono le_rfl h.1.1.2.1.1)) (cpaTriv _)) <~ (by omega : 0 + 0 ≤ 0)
+  have hSt3 : SOK P3 (cpaE MB (.var .zero)) (fun _ st => psOK st) 0 := cPE 1 (.var .zero) (·.2)
+  have hH3 : SOK P3 (cpaE MB (.snd (.var (.succ .zero)))) (fun _ hv => hsOK (k + 1) hv) 0 := cPE 2 (.snd (.var (.succ .zero))) (·.1.2.1)
+  exact (cpaMB_ret (cpaMB_pair (cpaMB_some hSt3)
+      (esMk_sessOK (sMac := sMac) (qMac := qMac) (Qab := fun _ _ => True) hAfterWk hH3 (cpaTriv _)))).conseq (fun _ h => h)
+    (fun _ _ _ ⟨⟨_, hst, hoEq⟩, hg1, hh1, _⟩ => ⟨⟨hg1, hh1⟩, fun _ hEq => by rw [hoEq] at hEq; injection hEq with hEq; exact hEq ▸ hst⟩)
+    (by omega)
 
--- Top-level 5-arm `caseSum` dispatcher combining `transmitEC`, `challEC`, `deliverEC`, `injectEC`, `corrEC` (~220k heartbeats).
+-- Top-level 5-arm `caseSum` dispatcher combining `transmitEC`, `challEC`, `deliverEC`, `injectEC`, `corrEC`.
 set_option maxHeartbeats 800000 in
 /-- **`implEC`** (`B = Bes + Bq + max Btr (max Bch (max Bdl (max Bij Bcr)))`):
 combines all five handlers with tight `max` across the disjoint query arms! -/
@@ -4124,188 +3024,66 @@ theorem implEC_sessOK
       (Bes + Bq + max Btr (max Bch (max Bdl (max Bij Bcr)))) := by
   let Bmax5 := max Btr (max Bch (max Bdl (max Bij Bcr)))
   dsimp only [implEC]
-  refine sessOK_le ?hB (cpaMB_let (Bb := Bmax5) (cpaMB_pair hes hq) ?_); case hB => omega
+  refine (cpaMB_let (Bb := Bmax5) (cpaMB_pair hes hq) ?_) <~ (by omega)
   let tTr : CkaT := .prod .bool (.prod (.base .msg) (.opt (.base .ccoins)))
   let tCh : CkaT := .prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))
   let tDl : CkaT := .prod .bool (HdrCtT)
-  let tS3 : CkaT := .sum tTr tCh
-  let tS2 : CkaT := .sum tS3 tDl
-  let tS1 : CkaT := .sum tS2 tDl
+  let tS3 : CkaT := .sum tTr tCh; let tS2 : CkaT := .sum tS3 tDl; let tS1 : CkaT := .sum tS2 tDl
   let tupTy : CkaT := .prod (esTy vpT hsT) (SMQT)
-  let Qa4 {Γz : List CkaT} :
-      ECtx Γz →
-      (Bool × CM ℓ Pt × Option (BitVec 256)) → Prop :=
-    fun _ x => mOK x.2.1 ∧ rOK x.2.2
-  let Qb4 {Γz : List CkaT} :
-      ECtx Γz →
-      (Bool × CM ℓ Pt × CM ℓ Pt × Option (BitVec 256)) → Prop :=
-    fun _ x => mOK x.2.1 ∧ mOK x.2.2.1 ∧ rOK x.2.2.2
-  let Qb3 {Γz : List CkaT} :
-      ECtx Γz →
-      (Bool × CHdrCt ℓ Pt) → Prop :=
-    fun _ x => optPtBitsLe wPtCap x.2.1.2 ∧ x.2.2.2.1.1.length ≤ wLen
-  let Qa3 {Γz : List CkaT} :
-      ECtx Γz →
-      ((Bool × CM ℓ Pt × Option (BitVec 256)) ⊕
-        (Bool × CM ℓ Pt × CM ℓ Pt × Option (BitVec 256))) → Prop :=
-    fun ρ s => match s with | .inl x => Qa4 ρ x | .inr y => Qb4 ρ y
-  let Qa2 {Γz : List CkaT} :
-      ECtx Γz →
-      (((Bool × CM ℓ Pt × Option (BitVec 256)) ⊕
-          (Bool × CM ℓ Pt × CM ℓ Pt × Option (BitVec 256))) ⊕
-        (Bool × CHdrCt ℓ Pt)) → Prop :=
-    fun ρ s => match s with | .inl x => Qa3 ρ x | .inr y => Qb3 ρ y
-  let Qa1 {Γz : List CkaT} :
-      ECtx Γz →
-      ((((Bool × CM ℓ Pt × Option (BitVec 256)) ⊕
-            (Bool × CM ℓ Pt × CM ℓ Pt × Option (BitVec 256))) ⊕
-          (Bool × CHdrCt ℓ Pt)) ⊕
-        (Bool × CHdrCt ℓ Pt)) → Prop :=
-    fun ρ s => match s with | .inl x => Qa2 ρ x | .inr y => Qb3 ρ y
-  refine sessOK_le ?hB (cpaMB_caseSum (Bbody := Bmax5) Qa1 (fun _ (_ : Bool) => True)
-    (cpaMB_noOp (.snd (Expr.var (Γ := tupTy :: Γ) .zero))
-      rfl (fun _ _ _ => trivial)
-      (fun ρ1 hP _ => by
-        rcases ρ1 with _ | ⟨⟨_, q0⟩, _⟩
-        have hq0 := hP.2.2
-        rcases q0 with (((x | x) | x) | x) | x <;> exact hq0))
-    ?_ ?_); case hB => omega
-  · refine sessOK_le ?hB (cpaMB_caseSum (Bbody := Bmax5) Qa2 Qb3
-      (cpaProj (.var .zero) rfl
-        (fun ρ2 hP _ => by
-          rcases ρ2 with _ | ⟨x, _⟩
-          have hx := hP.2
-          rcases x with ((x | x) | x) | x <;> exact hx))
-      ?_ ?_); case hB => omega
-    · refine sessOK_le ?hB (cpaMB_caseSum (Bbody := Bmax5) Qa3 Qb3
-        (cpaProj (.var .zero) rfl
-          (fun ρ3 hP _ => by
-            rcases ρ3 with _ | ⟨x, _⟩
-            have hx := hP.2
-            rcases x with (x | x) | x <;> exact hx))
-        ?_ ?_); case hB => omega
-      · refine sessOK_le ?hB (cpaMB_caseSum (Bbody := Bmax5) Qa4 Qb4
-          (cpaProj (.var .zero) rfl
-            (fun ρ4 hP _ => by
-              rcases ρ4 with _ | ⟨x, _⟩
-              have hx := hP.2
-              rcases x with x | x <;> exact hx))
-          ?_ ?_); case hB => omega
-        · -- `.transmit x`
-          refine exposeGoalP ?_; intro P5tr
-          have hCall := hTr (Γx := tTr :: tS3 :: tS2 :: tS1 :: tupTy :: Γ) (Px := P5tr) (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.var .zero)
-            (cpaProj _ rfl
-              (fun ρ5 hP _ => by
-                rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩⟩⟩
-                exact hP.1.1.1.1.2.1))
-            (cpaProj _ rfl (fun ρ5 hP _ => by rcases ρ5 with _ | ⟨x, _⟩; exact hP.2))
-          refine sessOK_le ?hB (cpaMB_bind (Bb := 0) hCall ?_)
-          case hB => have := le_max_left Btr (max Bch (max Bdl (max Bij Bcr))); omega
-          exact cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-            (fun ρ6 hP _ => by
-              rcases ρ6 with _ | ⟨⟨out, es'⟩, _⟩
-              exact ⟨hP.2.1,
-                (fun hc hEq => by
-                  injection hEq with hEq; injection hEq with hEq
-                  injection hEq with hEq; injection hEq with hEq
-                  exact hP.2.2 hc hEq),
-                (fun _ hEq => by injection hEq with hEq; injection hEq with hEq; injection hEq with hEq; cases hEq),
-                (fun _ _ _ _ hEq => by injection hEq with hEq; injection hEq with hEq; cases hEq),
-                (fun _ _ _ _ hEq => by injection hEq with hEq; cases hEq),
-                (fun _ hEq => by cases hEq)⟩))
-        · -- `.challenge x`
-          refine exposeGoalP ?_; intro P5ch
-          have hCall := hCh (Γx := tCh :: tS3 :: tS2 :: tS1 :: tupTy :: Γ) (Px := P5ch) (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.var .zero)
-            (cpaProj _ rfl
-              (fun ρ5 hP _ => by
-                rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩⟩⟩
-                exact hP.1.1.1.1.2.1))
-            (cpaProj _ rfl (fun ρ5 hP _ => by rcases ρ5 with _ | ⟨x, _⟩; exact hP.2))
-          refine sessOK_le ?hB (cpaMB_bind (Bb := 0) hCall ?_)
-          case hB =>
-            have h1 := le_max_right Btr (max Bch (max Bdl (max Bij Bcr)))
-            have h2 := le_max_left Bch (max Bdl (max Bij Bcr)); omega
-          exact cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-            (fun ρ6 hP _ => by
-              rcases ρ6 with _ | ⟨⟨out, es'⟩, _⟩
-              exact ⟨hP.2.1,
-                (fun _ hEq => by injection hEq with hEq; injection hEq with hEq; injection hEq with hEq; cases hEq),
-                (fun hc hEq => by
-                  injection hEq with hEq; injection hEq with hEq
-                  injection hEq with hEq; injection hEq with hEq
-                  exact hP.2.2 hc hEq),
-                (fun _ _ _ _ hEq => by injection hEq with hEq; injection hEq with hEq; cases hEq),
-                (fun _ _ _ _ hEq => by injection hEq with hEq; cases hEq),
-                (fun _ hEq => by cases hEq)⟩))
-      · -- `.deliver x`
-        refine exposeGoalP ?_; intro P4dl
-        have hCall := hDl (Γx := tDl :: tS2 :: tS1 :: tupTy :: Γ) (Px := P4dl) (.fst (.var (.succ (.succ (.succ .zero))))) (.var .zero)
-          (cpaProj _ rfl
-            (fun ρ4 hP _ => by
-              rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩⟩
-              exact hP.1.1.1.2.1))
-          (cpaProj _ rfl (fun ρ4 hP _ => by rcases ρ4 with _ | ⟨x, _⟩; exact hP.2))
-        refine sessOK_le ?hB (cpaMB_bind (Bb := 0) hCall ?_)
-        case hB =>
-          have h1 := le_max_right Btr (max Bch (max Bdl (max Bij Bcr)))
-          have h2 := le_max_right Bch (max Bdl (max Bij Bcr))
-          have h3 := le_max_left Bdl (max Bij Bcr); omega
-        exact cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (fun ρ5 hP _ => by
-            rcases ρ5 with _ | ⟨⟨out, es'⟩, _⟩
-            exact ⟨hP.2.1,
-              (fun _ hEq => by injection hEq with hEq; injection hEq with hEq; cases hEq),
-              (fun _ hEq => by injection hEq with hEq; injection hEq with hEq; cases hEq),
-              (fun rr t' i' mo' hEq => by
-                injection hEq with hEq; injection hEq with hEq; injection hEq with hEq
-                exact hP.2.2 rr hEq t' i' mo'),
-              (fun _ _ _ _ hEq => by injection hEq with hEq; cases hEq),
-              (fun _ hEq => by cases hEq)⟩))
-    · -- `.inject x`
-      refine exposeGoalP ?_; intro P3ij
-      have hCall := hIj (Γx := tDl :: tS1 :: tupTy :: Γ) (Px := P3ij) (.fst (.var (.succ (.succ .zero)))) (.var .zero)
-        (cpaProj _ rfl
-          (fun ρ3 hP _ => by
-            rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩⟩
-            exact hP.1.1.2.1))
-        (cpaProj _ rfl (fun ρ3 hP _ => by rcases ρ3 with _ | ⟨x, _⟩; exact hP.2))
-      refine sessOK_le ?hB (cpaMB_bind (Bb := 0) hCall ?_)
-      case hB =>
-        have h1 := le_max_right Btr (max Bch (max Bdl (max Bij Bcr)))
-        have h2 := le_max_right Bch (max Bdl (max Bij Bcr))
-        have h3 := le_max_right Bdl (max Bij Bcr)
-        have h4 := le_max_left Bij Bcr; omega
-      exact cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (fun ρ4 hP _ => by
-          rcases ρ4 with _ | ⟨⟨out, es'⟩, _⟩
-          exact ⟨hP.2.1,
-            (fun _ hEq => by injection hEq with hEq; cases hEq),
-            (fun _ hEq => by injection hEq with hEq; cases hEq),
-            (fun _ _ _ _ hEq => by injection hEq with hEq; cases hEq),
-            (fun rr t' i' mo' hEq => by
-              injection hEq with hEq; injection hEq with hEq
-              exact hP.2.2 rr hEq t' i' mo'),
-            (fun _ hEq => by cases hEq)⟩))
-  · -- `.corrupt x`
-    refine exposeGoalP ?_; intro P2cr
-    have hCall := hCr (Γx := .bool :: tupTy :: Γ) (Px := P2cr) (.fst (.var (.succ .zero))) (.var .zero)
-      (cpaProj _ rfl (fun ρ2 hP _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨es0, _⟩, _⟩⟩; exact hP.1.2.1))
-      (cpaTriv _)
-    refine sessOK_le ?hB (cpaMB_bind (Bb := 0) hCall ?_)
-    case hB =>
-      have h1 := le_max_right Btr (max Bch (max Bdl (max Bij Bcr)))
-      have h2 := le_max_right Bch (max Bdl (max Bij Bcr))
-      have h3 := le_max_right Bdl (max Bij Bcr)
-      have h4 := le_max_right Bij Bcr; omega
-    exact cpaMB_ret (cpaMB_noOp _ rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-      (fun ρ3 hP _ => by
-        rcases ρ3 with _ | ⟨⟨out, es'⟩, _⟩
-        exact ⟨hP.2.1,
-          (fun _ hEq => by cases hEq),
-          (fun _ hEq => by cases hEq),
-          (fun _ _ _ _ hEq => by cases hEq),
-          (fun _ _ _ _ hEq => by cases hEq),
-          (fun st hEq => by injection hEq with hEq; exact hP.2.2 st hEq)⟩))
+  let Qa4 {Γz : List CkaT} : ECtx Γz → (Bool × CM ℓ Pt × Option (BitVec 256)) → Prop := fun _ x => mOK x.2.1 ∧ rOK x.2.2
+  let Qb4 {Γz : List CkaT} : ECtx Γz → (Bool × CM ℓ Pt × CM ℓ Pt × Option (BitVec 256)) → Prop := fun _ x => mOK x.2.1 ∧ mOK x.2.2.1 ∧ rOK x.2.2.2
+  let Qb3 {Γz : List CkaT} : ECtx Γz → (Bool × CHdrCt ℓ Pt) → Prop := fun _ x => optPtBitsLe wPtCap x.2.1.2 ∧ x.2.2.2.1.1.length ≤ wLen
+  let Qa3 {Γz : List CkaT} : ECtx Γz → _ → Prop := fun ρ s => match s with | Sum.inl x => Qa4 ρ x | Sum.inr y => Qb4 ρ y
+  let Qa2 {Γz : List CkaT} : ECtx Γz → _ → Prop := fun ρ s => match s with | Sum.inl x => Qa3 ρ x | Sum.inr y => Qb3 ρ y
+  let Qa1 {Γz : List CkaT} : ECtx Γz → _ → Prop := fun ρ s => match s with | Sum.inl x => Qa2 ρ x | Sum.inr y => Qb3 ρ y
+  refine (cpaMB_caseSum (Bbody := Bmax5) Qa1 (fun _ (_ : Bool) => True)
+    (cpaProj (.snd (Expr.var (Γ := tupTy :: Γ) .zero)) rfl (fun ρ hP _ => by rcases ρ with _ | ⟨⟨_, q0⟩, _⟩; rcases q0 with (((_ | _) | _) | _) | _ <;> exact hP.2.2)) ?_ ?_) <~ (by omega)
+  · refine (cpaMB_caseSum (Bbody := Bmax5) Qa2 Qb3
+      (cpaProj (.var .zero) rfl (fun ρ hP _ => by rcases ρ with _ | ⟨x, _⟩; rcases x with ((_ | _) | _) | _ <;> exact hP.2)) ?_ ?_) <~ (by omega)
+    · refine (cpaMB_caseSum (Bbody := Bmax5) Qa3 Qb3
+        (cpaProj (.var .zero) rfl (fun ρ hP _ => by rcases ρ with _ | ⟨x, _⟩; rcases x with (_ | _) | _ <;> exact hP.2)) ?_ ?_) <~ (by omega)
+      · refine (cpaMB_caseSum (Bbody := Bmax5) Qa4 Qb4
+          (cpaProj (.var .zero) rfl (fun ρ hP _ => by rcases ρ with _ | ⟨x, _⟩; rcases x with _ | _ <;> exact hP.2)) ?_ ?_) <~ (by omega)
+        · refine exposeGoalP ?_; intro P5tr
+          refine (cpaMB_bind (Bb := 0) (hTr (Γx := tTr :: tS3 :: tS2 :: tS1 :: tupTy :: Γ) (Px := P5tr)
+            (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.var .zero) (cP 5 (·.1.1.1.1.2.1)) (cP 1 (·.2))) ?_) <~ (by sess_work_arith)
+          exact cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+            rcases ρ with _ | ⟨⟨r0, es0⟩, _⟩
+            dsimp only [compilePureAuxExpr, Expr.eval, Expr.v0, Env.get, envHd] at hP ⊢
+            refine ⟨hP.2.1, fun _ h => ?_, (fun _ h => by cases h), (fun _ _ _ _ h => by cases h), (fun _ _ _ _ h => by cases h), (fun _ h => by cases h)⟩
+            injection h with h; injection h with h; injection h with h; injection h with h; exact hP.2.2 _ h))
+        · refine exposeGoalP ?_; intro P5ch
+          refine (cpaMB_bind (Bb := 0) (hCh (Γx := tCh :: tS3 :: tS2 :: tS1 :: tupTy :: Γ) (Px := P5ch)
+            (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.var .zero) (cP 5 (·.1.1.1.1.2.1)) (cP 1 (·.2))) ?_) <~ (by sess_work_arith)
+          exact cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+            rcases ρ with _ | ⟨⟨r0, es0⟩, _⟩
+            dsimp only [compilePureAuxExpr, Expr.eval, Expr.v0, Env.get, envHd] at hP ⊢
+            refine ⟨hP.2.1, (fun _ h => by cases h), fun _ h => ?_, (fun _ _ _ _ h => by cases h), (fun _ _ _ _ h => by cases h), (fun _ h => by cases h)⟩
+            injection h with h; injection h with h; injection h with h; injection h with h; exact hP.2.2 _ h))
+      · refine exposeGoalP ?_; intro P4dl
+        refine (cpaMB_bind (Bb := 0) (hDl (Γx := tDl :: tS2 :: tS1 :: tupTy :: Γ) (Px := P4dl)
+          (.fst (.var (.succ (.succ (.succ .zero))))) (.var .zero) (cP 4 (·.1.1.1.2.1)) (cP 1 (·.2))) ?_) <~ (by sess_work_arith)
+        exact cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+          rcases ρ with _ | ⟨⟨r0, es0⟩, _⟩
+          dsimp only [compilePureAuxExpr, Expr.eval, Expr.v0, Env.get, envHd] at hP ⊢
+          refine ⟨hP.2.1, (fun _ h => by cases h), (fun _ h => by cases h), fun _ _ _ _ h => ?_, (fun _ _ _ _ h => by cases h), (fun _ h => by cases h)⟩
+          injection h with h; injection h with h; injection h with h; exact hP.2.2 _ h _ _ _))
+    · refine exposeGoalP ?_; intro P3ij
+      refine (cpaMB_bind (Bb := 0) (hIj (Γx := tDl :: tS1 :: tupTy :: Γ) (Px := P3ij)
+        (.fst (.var (.succ (.succ .zero)))) (.var .zero) (cP 3 (·.1.1.2.1)) (cP 1 (·.2))) ?_) <~ (by sess_work_arith)
+      exact cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+        rcases ρ with _ | ⟨⟨r0, es0⟩, _⟩
+        dsimp only [compilePureAuxExpr, Expr.eval, Expr.v0, Env.get, envHd] at hP ⊢
+        refine ⟨hP.2.1, (fun _ h => by cases h), (fun _ h => by cases h), (fun _ _ _ _ h => by cases h), fun _ _ _ _ h => ?_, (fun _ h => by cases h)⟩
+        injection h with h; injection h with h; exact hP.2.2 _ h _ _ _))
+  · refine exposeGoalP ?_; intro P2cr
+    refine (cpaMB_bind (Bb := 0) (hCr (Γx := .bool :: tupTy :: Γ) (Px := P2cr)
+      (.fst (.var (.succ .zero))) (.var .zero) (cP 2 (·.1.2.1)) (cpaTriv _)) ?_) <~ (by sess_work_arith)
+    exact cpaMB_ret (cpaMB_noOp _ (by exact rfl) (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hP _ => by
+      rcases ρ with _ | ⟨⟨r0, es0⟩, _⟩
+      dsimp only [compilePureAuxExpr, Expr.eval, Expr.v0, Env.get, envHd] at hP ⊢
+      refine ⟨hP.2.1, (fun _ h => by cases h), (fun _ h => by cases h), (fun _ _ _ _ h => by cases h), (fun _ _ _ _ h => by cases h), fun _ h => ?_⟩
+      injection h with h; exact hP.2.2 _ h))
 
 end EngineMonadicHandlers
 

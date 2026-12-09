@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 attribute [local simp]
@@ -46,21 +46,7 @@ abbrev adapterStdoutLockVtableAddr (pl : LinkPlacement) : BitVec 64 :=
 abbrev adapterStdoutLockWriteStrAtom : CodeAtom :=
   rNvXNvNtCsiKaSbYLw9fL_3std2io17default_write_fmtINtB2_7AdapterNtNtB4_5stdio10StdoutLockENtNtCs2kXltWtc1W_4core3fmt5Write9write_strB6Atom
 
-theorem adapterStdoutLockWriteStrSpec_frameX16
-    (adapterPtr : BitVec 64) (adq : Dfrac) (lockPtr : BitVec 64) (ldq : Dfrac)
-    (reentrantPtr cap bufPtr strPtr : BitVec 64) (dq : Dfrac)
-    (bs bufBytes outBytes : List (BitVec 8)) :
-    (adapterStdoutLockWriteStrSpec adapterPtr adq lockPtr ldq reentrantPtr cap bufPtr
-      strPtr dq bs bufBytes outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem adapterStdoutLockWriteStrSpec_frameX30
-    (adapterPtr : BitVec 64) (adq : Dfrac) (lockPtr : BitVec 64) (ldq : Dfrac)
-    (reentrantPtr cap bufPtr strPtr : BitVec 64) (dq : Dfrac)
-    (bs bufBytes outBytes : List (BitVec 8)) :
-    (adapterStdoutLockWriteStrSpec adapterPtr adq lockPtr ldq reentrantPtr cap bufPtr
-      strPtr dq bs bufBytes outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames adapterStdoutLockWriteStrSpec
 
 attribute [local simp]
   adapterStdoutLockWriteStrSpec_frameX16 adapterStdoutLockWriteStrSpec_frameX30
@@ -190,27 +176,7 @@ def padIntegralStdoutSpec (pl : LinkPlacement)
     ptsTo digitsPtr ddq digits ∗
     stdoutAdapterRecv adapterPtr adq lockPtr ldq reentrantPtr cap bufPtr res.2 res.1
 
-theorem padIntegralStdoutSpec_frameX16 (pl : LinkPlacement)
-    (fmtPtr adapterPtr : BitVec 64) (fdq adq : Dfrac)
-    (lockPtr : BitVec 64) (ldq : Dfrac)
-    (reentrantPtr cap bufPtr : BitVec 64)
-    (flags : BitVec 32) (prec : BitVec 16)
-    (digitsPtr : BitVec 64) (ddq : Dfrac)
-    (digits bufBytes outBytes : List (BitVec 8)) :
-    (padIntegralStdoutSpec pl fmtPtr adapterPtr fdq adq lockPtr ldq reentrantPtr cap bufPtr
-      flags prec digitsPtr ddq digits bufBytes outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem padIntegralStdoutSpec_frameX30 (pl : LinkPlacement)
-    (fmtPtr adapterPtr : BitVec 64) (fdq adq : Dfrac)
-    (lockPtr : BitVec 64) (ldq : Dfrac)
-    (reentrantPtr cap bufPtr : BitVec 64)
-    (flags : BitVec 32) (prec : BitVec 16)
-    (digitsPtr : BitVec 64) (ddq : Dfrac)
-    (digits bufBytes outBytes : List (BitVec 8)) :
-    (padIntegralStdoutSpec pl fmtPtr adapterPtr fdq adq lockPtr ldq reentrantPtr cap bufPtr
-      flags prec digitsPtr ddq digits bufBytes outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames padIntegralStdoutSpec
 
 attribute [local simp] padIntegralStdoutSpec_frameX16 padIntegralStdoutSpec_frameX30
 
@@ -369,7 +335,7 @@ theorem pad_integral_stdout_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     · sym_steps 6
       have hldp_vt :
           word64OfBytesLE
-            (Carbon.Pure.readSlice
+            (AtomSep.Pure.readSlice
               (leBytes64 adapterPtr ++ (leBytes64 (adapterStdoutLockVtableAddr pl) ++
                 (leBytes32 flags ++ (leBytes16 0#16 ++ leBytes16 prec)))) 0 16) 8 =
             adapterStdoutLockVtableAddr pl := by
@@ -378,7 +344,7 @@ theorem pad_integral_stdout_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
         simp
       have hldp_dp :
           word64OfBytesLE
-            (Carbon.Pure.readSlice
+            (AtomSep.Pure.readSlice
               (leBytes64 adapterPtr ++ (leBytes64 (adapterStdoutLockVtableAddr pl) ++
                 (leBytes32 flags ++ (leBytes16 0#16 ++ leBytes16 prec)))) 0 16) 0 =
             adapterPtr := by
@@ -446,27 +412,7 @@ def displayU64StdoutSpec (pl : LinkPlacement)
     stdoutAdapterRecv adapterPtr adq lockPtr ldq reentrantPtr cap bufPtr
       (bufBytes ++ formatDecimalNat v.toNat) outBytes
 
-theorem displayU64StdoutSpec_frameX16 (pl : LinkPlacement)
-    (valPtr : BitVec 64) (vdq : Dfrac) (v : BitVec 64)
-    (fmtPtr adapterPtr : BitVec 64) (fdq adq : Dfrac)
-    (lockPtr : BitVec 64) (ldq : Dfrac)
-    (reentrantPtr cap bufPtr : BitVec 64)
-    (flags : BitVec 32) (prec : BitVec 16)
-    (bufBytes outBytes : List (BitVec 8)) :
-    (displayU64StdoutSpec pl valPtr vdq v fmtPtr adapterPtr fdq adq lockPtr ldq
-      reentrantPtr cap bufPtr flags prec bufBytes outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem displayU64StdoutSpec_frameX30 (pl : LinkPlacement)
-    (valPtr : BitVec 64) (vdq : Dfrac) (v : BitVec 64)
-    (fmtPtr adapterPtr : BitVec 64) (fdq adq : Dfrac)
-    (lockPtr : BitVec 64) (ldq : Dfrac)
-    (reentrantPtr cap bufPtr : BitVec 64)
-    (flags : BitVec 32) (prec : BitVec 16)
-    (bufBytes outBytes : List (BitVec 8)) :
-    (displayU64StdoutSpec pl valPtr vdq v fmtPtr adapterPtr fdq adq lockPtr ldq
-      reentrantPtr cap bufPtr flags prec bufBytes outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames displayU64StdoutSpec
 
 private theorem disp_off_56 (s : BitVec 64) : s + 48#64 + 8#64 = s + 56#64 := by
   rw [BitVec.add_assoc]; rfl

@@ -39,12 +39,12 @@ namespace LibsignalBinary.Proofs.Spqr.Gf16
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
   ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 regsOwn StackBelow Reaches
   sepExists_intro pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1 (GF16 mul2U16)
 open CryptoVerification.LibsignalSpqrV1.reduce (reduceByteEntry)
 open LibsignalBinary.Proofs.Spqr.Spec (SpqrWritableInit)
@@ -106,15 +106,7 @@ export LibsignalBinary.Proofs.Spqr.Gf16Aux (
     ptsToU16 otherPtr dqOther other.value ∗
     SpqrCpuStorageHwReady pl
 
-theorem gf16DivImplReadySpec_frameX16 (pl : LinkPlacement)
-    (selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac) (self other : GF16) :
-    (gf16DivImplReadySpec pl selfPtr otherPtr dqSelf dqOther self other).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem gf16DivImplReadySpec_frameX30 (pl : LinkPlacement)
-    (selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac) (self other : GF16) :
-    (gf16DivImplReadySpec pl selfPtr otherPtr dqSelf dqOther self other).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames gf16DivImplReadySpec
 
 /-- First-use AAPCS64 contract for `GF16::div_impl` transitioning `SpqrWritableInit pl` to
 `SpqrCpuStorageHwReady pl` under `AT_HWCAP = 0x2319fb#64`. -/
@@ -160,17 +152,7 @@ theorem gf16DivImplReadySpec_frameX30 (pl : LinkPlacement)
     SpqrCpuStorageHwReady pl ∗
     hwcapInv
 
-theorem gf16DivImplOnceInvSpec_frameX16 (pl : LinkPlacement)
-    (selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac) (self other : GF16)
-    (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8) (hwcapStackNeed : Nat) (hwcapInv : SepProp) :
-    (gf16DivImplOnceInvSpec pl selfPtr otherPtr dqSelf dqOther self other
-      lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem gf16DivImplOnceInvSpec_frameX30 (pl : LinkPlacement)
-    (selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac) (self other : GF16)
-    (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8) (hwcapStackNeed : Nat) (hwcapInv : SepProp) :
-    (gf16DivImplOnceInvSpec pl selfPtr otherPtr dqSelf dqOther self other
-      lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames gf16DivImplOnceInvSpec
 
 private theorem zext32_trunc16_eq (v : BitVec 16) :
     (BitVec.zeroExtend 64 (BitVec.truncate 32
@@ -248,8 +230,8 @@ theorem gf16_div_impl_ready_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
   refine reaches_pure_6th fun ⟨halign, hbnd⟩ => ?_
   have halign4 : (pl.atomAddr storageAtom.id + 16#64).toNat % 4 = 0 :=
     storage_add16_align4 halign hbnd
-  conv => arg 3; dsimp only [storageAtom, Carbon.ObjLink.ObjDataAtom.id]
-  dsimp only [storageAtom, Carbon.ObjLink.ObjDataAtom.id] at halign4
+  conv => arg 3; dsimp only [storageAtom, AtomSep.ObjLink.ObjDataAtom.id]
+  dsimp only [storageAtom, AtomSep.ObjLink.ObjDataAtom.id] at halign4
   let pSq := CryptoVerification.LibsignalSpqrV1.unaccelerated.polyMul other.value other.value
   sym_stack_alloc 48
   sym_steps to 0x1c
@@ -350,8 +332,8 @@ theorem gf16_div_impl_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
   have halign4 : (pl.atomAddr storageAtom.id + 16#64).toNat % 4 = 0 :=
     storage_add16_align4 halign hbnd
   conv => arg 3; dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_INCOMPLETE, storageAtom,
-    Carbon.ObjLink.ObjDataAtom.id]
-  dsimp only [storageAtom, Carbon.ObjLink.ObjDataAtom.id] at halign4
+    AtomSep.ObjLink.ObjDataAtom.id]
+  dsimp only [storageAtom, AtomSep.ObjLink.ObjDataAtom.id] at halign4
   let pSq := CryptoVerification.LibsignalSpqrV1.unaccelerated.polyMul other.value other.value
   sym_stack_alloc 48
   sym_steps to 0x1c

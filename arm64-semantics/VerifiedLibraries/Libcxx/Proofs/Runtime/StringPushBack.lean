@@ -43,7 +43,7 @@ public section
 
 namespace VerifiedLibraries.Libcxx
 
-open Carbon ObjLink Arm64 Arm64.Process
+open AtomSep ObjLink Arm64 Arm64.Process
 open VerifiedLibraries.Mallocng
 open VerifiedLibraries.CxxAbi
 open VerifiedLibraries.MuslRust
@@ -184,10 +184,10 @@ private theorem sso22_grow_cap_bv (w0 : BitVec 64) :
   decide
 
 private theorem word64OfBytesLE_pair0 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 a ++ Arm64.leBytes64 b) 0 16) 0 = a := by
-  have hslice : Carbon.Pure.readSlice (Arm64.leBytes64 a ++ Arm64.leBytes64 b) 0 16 =
+    word64OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 a ++ Arm64.leBytes64 b) 0 16) 0 = a := by
+  have hslice : AtomSep.Pure.readSlice (Arm64.leBytes64 a ++ Arm64.leBytes64 b) 0 16 =
       Arm64.leBytes64 a ++ Arm64.leBytes64 b := by
-    simp only [Carbon.Pure.readSlice, List.drop_zero]
+    simp only [AtomSep.Pure.readSlice, List.drop_zero]
     exact List.take_of_length_le (by simp)
   rw [hslice]
   have hdec : word64OfBytesLE (Arm64.leBytes64 a ++ Arm64.leBytes64 b) 0 =
@@ -196,10 +196,10 @@ private theorem word64OfBytesLE_pair0 (a b : BitVec 64) :
   rw [hdec, word64OfBytesLE_leBytes64]
 
 private theorem word64OfBytesLE_pair8 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 a ++ Arm64.leBytes64 b) 0 16) 8 = b := by
-  have hslice : Carbon.Pure.readSlice (Arm64.leBytes64 a ++ Arm64.leBytes64 b) 0 16 =
+    word64OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 a ++ Arm64.leBytes64 b) 0 16) 8 = b := by
+  have hslice : AtomSep.Pure.readSlice (Arm64.leBytes64 a ++ Arm64.leBytes64 b) 0 16 =
       Arm64.leBytes64 a ++ Arm64.leBytes64 b := by
-    simp only [Carbon.Pure.readSlice, List.drop_zero]
+    simp only [AtomSep.Pure.readSlice, List.drop_zero]
     exact List.take_of_length_le (by simp)
   rw [hslice]
   have hdec : word64OfBytesLE (Arm64.leBytes64 a ++ Arm64.leBytes64 b) 8 =
@@ -257,9 +257,9 @@ private theorem sso22_split_words (strPtr : BitVec 64) {bs : List (BitVec 8)}
   have hlen1 : ((sso22Bytes bs).take 8).length = 8 := by simp [h24]
   have hlen2 : (((sso22Bytes bs).drop 8).take 8).length = 8 := by simp [h24]
   have hw0 : Arm64.leBytes64 (Arm64.word64OfBytesLE (sso22Bytes bs) 0) = (sso22Bytes bs).take 8 := by
-    simpa using Carbon.Pure.leBytes64_word64OfBytesLE (xs := sso22Bytes bs) (off := 0) (by omega)
+    simpa using AtomSep.Pure.leBytes64_word64OfBytesLE (xs := sso22Bytes bs) (off := 0) (by omega)
   have hw16 : Arm64.leBytes64 (Arm64.word64OfBytesLE (sso22Bytes bs) 16) = (sso22Bytes bs).drop 16 := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE (xs := sso22Bytes bs) (off := 16) (by omega), ← h16]
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (xs := sso22Bytes bs) (off := 16) (by omega), ← h16]
   calc
     ptsTo strPtr .full (sso22Bytes bs)
         = ptsTo strPtr .full
@@ -365,15 +365,7 @@ theorem libcxxStringAt_hasRoom_of_lt_22 {block : BitVec 64 → Nat → SepProp}
   pre := fun rb => LibcxxStringHasRoomAt block rb.x0 bs
   post := fun rb _ => LibcxxStringAt block rb.x0 (bs ++ [rb.x1.truncate 8])
 
-@[simp] theorem libcxxStringPushBackInplaceSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (bs : List (BitVec 8)) :
-    (libcxxStringPushBackInplaceSpec block bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringPushBackInplaceSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (bs : List (BitVec 8)) :
-    (libcxxStringPushBackInplaceSpec block bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringPushBackInplaceSpec
 
 /-- Unified AAPCS64 contract for `std::__1::basic_string<char>::push_back(char)` covering both
     the in-place fast path and heap-growing slow path (`_Znwm`, `memmove`, `_ZdlPvm`).
@@ -398,17 +390,7 @@ theorem libcxxStringAt_hasRoom_of_lt_22 {block : BitVec 64 → Nat → SepProp}
     LibcxxStringAt block rb.x0 (bs ++ [rb.x1.truncate 8]) ∗
     (∃ₛ phys' slots', ⌜minPhys ≤ phys' ∧ minSlots ≤ slots'⌝ ∗ heap phys' slots')
 
-@[simp] theorem libcxxStringPushBackSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
-    (physAvail slotsAvail stackNeed : Nat) :
-    (libcxxStringPushBackSpec heap block bs physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringPushBackSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
-    (physAvail slotsAvail stackNeed : Nat) :
-    (libcxxStringPushBackSpec heap block bs physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringPushBackSpec
 
 /-! ## 3. Shared Epilogue & Branch Proofs -/
 

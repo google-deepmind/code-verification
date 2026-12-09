@@ -78,9 +78,7 @@ private theorem gamma_randTerm_eq_of_sigma_eq {interp : ExternInterpretation} {S
   simp [concretizeRandom, node, hσ]
 
 private def RngEntryShape (v : VisEntry) : Prop :=
-  v.kind = .rng →
-    (∃ i n, v.layout = .single ∧ v.terms = [randTerm i n]) ∨
-    (∃ j, v.layout = .kyberCoin j) ∨
+  v.kind = .rng → (∃ i n, v.layout = .single ∧ v.terms = [randTerm i n]) ∨ (∃ j, v.layout = .kyberCoin j) ∨
     (∃ n, v.layout = .fresh n)
 
 private theorem exists_randTerm_of_mem_newRandoms {tr tr' : _root_.DY.ExecTrace}
@@ -103,8 +101,7 @@ private theorem rngEntryShape_of_mem_exposures {tr tr' : _root_.DY.ExecTrace}
     split at hj <;> cases hj <;> cases hk
 
 private theorem rngEntryShape_of_mem_aliceDraws {done : Option Nat} {ts : List _root_.DY.Bytes}
-    (hts : ∀ t ∈ ts, ∃ i n, t = randTerm i n) {v : VisEntry}
-    (hv : v ∈ aliceDraws done ts) : RngEntryShape v := by
+    (hts : ∀ t ∈ ts, ∃ i n, t = randTerm i n) {v : VisEntry} (hv : v ∈ aliceDraws done ts) : RngEntryShape v := by
   intro _
   match ts with
   | [] => cases hv
@@ -137,8 +134,7 @@ private theorem rngEntryShape_of_mem_encVis {tr tr' : _root_.DY.ExecTrace}
       rcases List.mem_cons.mp hd with rfl | hrest
       · cases hk
       · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hrest
-        have hq_mem : q ∈ newRandoms tr tr' :=
-          hnr ▸ List.mem_cons_of_mem _ (List.mem_of_mem_filter hq)
+        have hq_mem : q ∈ newRandoms tr tr' := hnr ▸ List.mem_cons_of_mem _ (List.mem_of_mem_filter hq)
         obtain ⟨i, n, hq_eq⟩ := exists_randTerm_of_mem_newRandoms hq_mem
         exact Or.inl ⟨i, n, rfl, congrArg (· :: []) hq_eq⟩
   · cases withSend with
@@ -210,8 +206,7 @@ private theorem rngEntryShape_of_mem_moveVis {m : Move} {tr : _root_.DY.ExecTrac
     | _ => cases hm
   · exact rngEntryShape_of_mem_exposures hexp
 
-private theorem rngEntryShape_of_mem_runMoves :
-    ∀ (ms : List Move) (tr : _root_.DY.ExecTrace) {v : VisEntry},
+private theorem rngEntryShape_of_mem_runMoves : ∀ (ms : List Move) (tr : _root_.DY.ExecTrace) {v : VisEntry},
       v ∈ (runMoves ms tr).2 → RngEntryShape v
   | [], _, _, hv => by cases hv
   | m :: ms, tr, _, hv => by
@@ -220,13 +215,11 @@ private theorem rngEntryShape_of_mem_runMoves :
     · exact rngEntryShape_of_mem_runMoves ms (m.next tr) hms
 
 private def SameKindAndRngLen (e₁ e₂ : MachineEvent) : Prop :=
-  eventKind e₁ = eventKind e₂ ∧
-    ∀ b₁ b₂, e₁ = .rng b₁ → e₂ = .rng b₂ → b₁.length = b₂.length
+  eventKind e₁ = eventKind e₂ ∧ ∀ b₁ b₂, e₁ = .rng b₁ → e₂ = .rng b₂ → b₁.length = b₂.length
 
 private theorem eventMatchesEntry_sameKindAndRngLen {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g g' : Ghost} {e₁ e₂ : MachineEvent} {v : VisEntry}
-    (hσ : g'.σ = g.σ) (hv : RngEntryShape v)
-    (he₁ : EventMatchesEntry interp r S g e₁ v)
+    (hσ : g'.σ = g.σ) (hv : RngEntryShape v) (he₁ : EventMatchesEntry interp r S g e₁ v)
     (he₂ : EventMatchesEntry interp r S g' e₂ v) :
     SameKindAndRngLen e₁ e₂ := by
   refine ⟨he₁.1.trans he₂.1.symm, fun b₁ b₂ hb₁ hb₂ => ?_⟩
@@ -235,8 +228,7 @@ private theorem eventMatchesEntry_sameKindAndRngLen {interp : ExternInterpretati
   have m₁ := he₁.2
   have m₂ := he₂.2
   rcases hv hk with ⟨i, n, hlay, hterms⟩ | ⟨j, hlay⟩ | ⟨n, hlay⟩
-  · simp only [hlay, hterms, List.map_cons, List.map_nil, List.cons.injEq, and_true,
-      eventBytes] at m₁ m₂
+  · simp only [hlay, hterms, List.map_cons, List.map_nil, List.cons.injEq, and_true, eventBytes] at m₁ m₂
     rw [← m₁, ← m₂, gamma_randTerm_eq_of_sigma_eq hσ]
   · simp only [hlay, eventBytes] at m₁ m₂
     exact m₁.1.trans m₂.1.symm
@@ -245,8 +237,7 @@ private theorem eventMatchesEntry_sameKindAndRngLen {interp : ExternInterpretati
 
 private theorem forall₂_sameKindAndRngLen_of_vis {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g g' : Ghost} (hσ : g'.σ = g.σ) :
-    ∀ {τ₁ τ₁' : List MachineEvent} {vs : List VisEntry},
-      (∀ v ∈ vs, RngEntryShape v) →
+    ∀ {τ₁ τ₁' : List MachineEvent} {vs : List VisEntry}, (∀ v ∈ vs, RngEntryShape v) →
       List.Forall₂ (EventMatchesEntry interp r S g) τ₁ vs →
       List.Forall₂ (EventMatchesEntry interp r S g') τ₁' vs →
       List.Forall₂ SameKindAndRngLen τ₁ τ₁'
@@ -257,16 +248,12 @@ private theorem forall₂_sameKindAndRngLen_of_vis {interp : ExternInterpretatio
 
 /-- Pointwise `.rng` length agreement across `EventMatchesEntry` on `runVis r ms` when `g'.σ = g.σ`. -/
 theorem matchedPrefix_sameKind_and_rngLen {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {g g' : Ghost} {ms : List Move} {τ₁ τ₁' : List MachineEvent}
-    (hσ : g'.σ = g.σ)
-    (hm : MatchedPrefix interp r S who g ms τ₁)
-    (hm' : MatchedPrefix interp r S who g' ms τ₁') :
-    List.Forall₂
-      (fun e₁ e₂ => eventKind e₁ = eventKind e₂ ∧
+    {who : List Participant} {g g' : Ghost} {ms : List Move} {τ₁ τ₁' : List MachineEvent} (hσ : g'.σ = g.σ)
+    (hm : MatchedPrefix interp r S who g ms τ₁) (hm' : MatchedPrefix interp r S who g' ms τ₁') :
+    List.Forall₂ (fun e₁ e₂ => eventKind e₁ = eventKind e₂ ∧
         ∀ b₁ b₂, e₁ = .rng b₁ → e₂ = .rng b₂ → b₁.length = b₂.length)
       τ₁ τ₁' :=
-  forall₂_sameKindAndRngLen_of_vis hσ
-    (fun _ hv => rngEntryShape_of_mem_runMoves _ _ hv) hm.2.2.2.2.2 hm'.2.2.2.2.2
+  forall₂_sameKindAndRngLen_of_vis hσ (fun _ hv => rngEntryShape_of_mem_runMoves _ _ hv) hm.2.2.2.2.2 hm'.2.2.2.2.2
 
 private theorem noAdjRngS5_tail {e : MachineEvent} {es : List MachineEvent}
     (h : NoAdjRngS5 (e :: es)) : NoAdjRngS5 es := by
@@ -291,13 +278,10 @@ private theorem headNotRng_of_noAdjRng_rng {coins : HwBytes} {σ τ : List Machi
     | inl h => exact absurd rfl h
     | inr h => exact absurd rfl h
 
-private theorem split_rng_run :
-    ∀ {ps₁ ps₂ : List HwBytes} {τ₁ τ₂ : List MachineEvent},
+private theorem split_rng_run : ∀ {ps₁ ps₂ : List HwBytes} {τ₁ τ₂ : List MachineEvent},
       HeadNotRng τ₁ → HeadNotRng τ₂ →
-      List.Forall₂ SameKindAndRngLen
-        (ps₁.map MachineEvent.rng ++ τ₁) (ps₂.map MachineEvent.rng ++ τ₂) →
-      List.Forall₂ (fun p₁ p₂ => p₁.length = p₂.length) ps₁ ps₂ ∧
-        List.Forall₂ SameKindAndRngLen τ₁ τ₂
+      List.Forall₂ SameKindAndRngLen (ps₁.map MachineEvent.rng ++ τ₁) (ps₂.map MachineEvent.rng ++ τ₂) →
+      List.Forall₂ (fun p₁ p₂ => p₁.length = p₂.length) ps₁ ps₂ ∧ List.Forall₂ SameKindAndRngLen τ₁ τ₂
   | [], [], _, _, _, _, hrel => ⟨.nil, hrel⟩
   | [], _ :: _, τ₁, _, h₁, _, hrel => by
     cases τ₁ with
@@ -317,8 +301,7 @@ private theorem split_rng_run :
       obtain ⟨hp, hτ⟩ := split_rng_run h₁ h₂ htl
       exact ⟨.cons (hhd.2 p₁ p₂ rfl rfl) hp, hτ⟩
 
-private theorem pieces_eq_of_flatten_prefix :
-    ∀ {ps₁ ps₂ : List HwBytes} {coins : HwBytes},
+private theorem pieces_eq_of_flatten_prefix : ∀ {ps₁ ps₂ : List HwBytes} {coins : HwBytes},
       ps₁.flatten <+: coins → ps₂.flatten <+: coins →
       List.Forall₂ (fun p₁ p₂ => p₁.length = p₂.length) ps₁ ps₂ →
       ps₁ = ps₂
@@ -350,16 +333,13 @@ private theorem coinSplit_eq_of_sameKindAndRngLen {σ τ₁ τ₂ : List Machine
       have h₁ := headNotRng_of_noAdjRng_rng hadj hcs₁'
       have h₂ := headNotRng_of_noAdjRng_rng hadj hcs₂'
       obtain ⟨hp, hrel'⟩ := split_rng_run h₁ h₂ hrel
-      rw [pieces_eq_of_flatten_prefix hpref₁ hpref₂ hp,
-          ih (noAdjRngS5_tail hadj) hcs₂' hrel']
+      rw [pieces_eq_of_flatten_prefix hpref₁ hpref₂ hp, ih (noAdjRngS5_tail hadj) hcs₂' hrel']
 
 /-- Under `NoAdjRngS5 σ₁`, fixing `ms` and `g'.σ = g.σ` pins the coin cut `τ₁' = τ₁`, so
 `PrefixExplainingGhostsMoves` is contained in `PrefixGhosts`. -/
 theorem prefixGhostsCli_subset_prefixGhosts {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {g : Ghost} {ms : List Move} {σ₁ τ₁ : List MachineEvent}
-    (hadj : NoAdjRngS5 σ₁)
-    (hcs : CoinSplit σ₁ τ₁)
-    (hm : MatchedPrefix interp r S who g ms τ₁) :
+    {who : List Participant} {g : Ghost} {ms : List Move} {σ₁ τ₁ : List MachineEvent} (hadj : NoAdjRngS5 σ₁)
+    (hcs : CoinSplit σ₁ τ₁) (hm : MatchedPrefix interp r S who g ms τ₁) :
     ∀ {g' : Ghost}, g' ∈ PrefixExplainingGhostsMoves interp r S who g ms σ₁ →
       g' ∈ PrefixGhosts interp r S who g ms τ₁ := by
   rintro g' ⟨hσ, τ₁', hcs', hm'⟩
@@ -369,10 +349,8 @@ theorem prefixGhostsCli_subset_prefixGhosts {interp : ExternInterpretation} {r :
 
 /-- Transfers a `PrefixGhosts`-scoped predicate to `PrefixExplainingGhostsMoves` under `NoAdjRngS5`. -/
 theorem excusesLift_pt_of_noAdjRng {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {g : Ghost} {ms : List Move} {σ₁ τ₁ : List MachineEvent}
-    (hadj : NoAdjRngS5 σ₁)
-    (hcs : CoinSplit σ₁ τ₁)
-    (hm : MatchedPrefix interp r S who g ms τ₁)
+    {who : List Participant} {g : Ghost} {ms : List Move} {σ₁ τ₁ : List MachineEvent} (hadj : NoAdjRngS5 σ₁)
+    (hcs : CoinSplit σ₁ τ₁) (hm : MatchedPrefix interp r S who g ms τ₁)
     (hmemo : ∀ g' ∈ PrefixGhosts interp r S who g ms τ₁,
       MemoCollisionOn interp r S g' (fun u => u.AttackerKnows (runTraceMoves r ms)) (runTraceMoves r ms)
         (runVis r ms) (ptEntryOfNextEncrypt r ms).terms (ptEntryOfNextEncrypt r ms).terms) :

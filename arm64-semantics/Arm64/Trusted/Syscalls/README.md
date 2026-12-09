@@ -3,7 +3,8 @@
 This directory organizes the 32 modeled Linux AArch64 supervisor calls (`SVC #0`, dispatched on
 `X8`) along the upstream `linux-7.3` kernel directory hierarchy (`Include/`, `Fs/`, `Mm/`,
 `Kernel/`, `Drivers/`), paired with composable per-family dispatch bundles (`Stdio.lean`,
-`FileIo.lean`, `Poll.lean`, `Alloc.lean`, `Signals.lean`, `Time.lean`, `Random.lean`, `Misc.lean`).
+`FileIo.lean`, `Alloc.lean`, plus single-file family tables in `Fs/Select.lean`,
+`Kernel/Signal.lean`, `Kernel/Time.lean`, `Drivers/Random.lean`, and `Kernel/Sys.lean`).
 
 ## Upstream Linux `7.3` Source Mapping
 
@@ -31,7 +32,7 @@ and differentially tested against `qemu-aarch64` in
 | [`Mm/Madvise.lean`](Mm/Madvise.lean) | `mm/madvise.c` | `madvise` (`233`) | `MADV_*`, `Memory.zeroNonFrozen`, `Memory.madvFreeNonFrozen`, `execMadvise` |
 | [`Kernel/Exit.lean`](Kernel/Exit.lean) | `kernel/exit.c` | `exit` (`93`), `exit_group` (`94`) | `execExit` |
 | [`Kernel/Signal.lean`](Kernel/Signal.lean) | `kernel/signal.c` | `tkill` (`130`), `tgkill` (`131`), `sigaltstack` (`132`), `rt_sigaction` (`134`), `rt_sigprocmask` (`135`) | `LINUX_SIG*`, `SIG_DFL`, `SIG_IGN`, `SIG_UNBLOCKABLE_MASK`, `SIGABRT_MASK`, `UAPI_SA_FLAGS`, `SS_*`, `MINSIGSTKSZ`, `SigAction.toBytes`, `SigAltStack.*`, `execRtSigprocmask`, `execSigaltstack`, `execRtSigaction`, `execTkill`, `execTgkill` |
-| [`Kernel/Sys.lean`](Kernel/Sys.lean) | `kernel/fork.c`, `kernel/futex/`, `kernel/sched/syscalls.c`, `kernel/sys.c` | `set_tid_address` (`96`), `futex` (`98`), `sched_getaffinity` (`123`), `getpid` (`172`), `gettid` (`178`) | `FUTEX_WAKE`, `FUTEX_PRIVATE_FLAG`, `FUTEX_WAKE_PRIVATE`, `SCHED_AFFINITY_MASK`, `execSetTidAddress`, `execGetpid`, `execSchedGetaffinity`, `execFutex` |
+| [`Kernel/Sys.lean`](Kernel/Sys.lean) | `kernel/fork.c`, `kernel/futex/`, `kernel/sched/syscalls.c`, `kernel/sys.c` | `set_tid_address` (`96`), `futex` (`98`), `sched_getaffinity` (`123`), `getpid` (`172`), `gettid` (`178`) | `FUTEX_WAKE`, `FUTEX_PRIVATE_FLAG`, `FUTEX_WAKE_PRIVATE`, `encodeSchedAffinityMask`, `execSetTidAddress`, `execGetpid`, `execSchedGetaffinityRel`, `execFutex` |
 | [`Kernel/Time.lean`](Kernel/Time.lean) | `kernel/time/posix-timers.c` | `clock_gettime` (`113`) | `encodeTimespec`, `execClockGettime` |
 | [`Drivers/Random.lean`](Drivers/Random.lean) | `drivers/char/random.c` | `getrandom` (`278`) | `GRND_*`, `execGetrandom` (uses `MAX_RW_COUNT` from [`Include/Uapi.lean`](Include/Uapi.lean)) |
 
@@ -53,16 +54,16 @@ CI enforces this invariant via `#trusted_closure` (`ProofLib/TrustedClosure.lean
 
 | Module | Syscall numbers (`__NR_*`) | Key exports & bundles |
 |---|---|---|
-| [`Common.lean`](Common.lean) | — | Re-exports [`Include/Errno.lean`](Include/Errno.lean) and [`Include/Uapi.lean`](Include/Uapi.lean) |
+| [`Include/Uapi.lean`](Include/Uapi.lean) | — | Re-exports [`Include/Errno.lean`](Include/Errno.lean); defines `Syscall.SyscallRel`, `Syscall.dispatch`, `withOpenFd` |
 | [`Stdio.lean`](Stdio.lean) | `read` (`63`), `write` (`64`), `readv` (`65`), `writev` (`66`), `exit` (`93`), `exit_group` (`94`) | Re-exports [`Fs/ReadWrite.lean`](Fs/ReadWrite.lean), [`Fs/ReadWritev.lean`](Fs/ReadWritev.lean), and [`Kernel/Exit.lean`](Kernel/Exit.lean); defines `Syscall.stdioWrite`, `Syscall.stdioCli` |
 | [`FileIo.lean`](FileIo.lean) | `fcntl` (`25`), `ioctl` (`29`), `openat` (`56`), `close` (`57`), `lseek` (`62`), `pread64` (`67`), `fstat` (`80`) | Re-exports `Fs/{ReadWrite,Open,Stat,Fcntl,Ioctl}.lean`; defines `Syscall.fileIo` (`stdioTable ++ fileIoOnlyTable`) |
-| [`Poll.lean`](Poll.lean) | `ppoll` (`73`) | Re-exports [`Fs/Select.lean`](Fs/Select.lean); defines `Syscall.poll` |
+| [`Fs/Select.lean`](Fs/Select.lean) | `ppoll` (`73`) | `execPpoll`, `Syscall.pollTable`, `Syscall.poll` |
 | [`Alloc.lean`](Alloc.lean) | `brk` (`214`), `munmap` (`215`), `mremap` (`216`), `mmap` (`222`), `mprotect` (`226`), `madvise` (`233`) | Re-exports `Mm/{Mmap,Mprotect,Mremap,Madvise}.lean`; defines `Syscall.alloc` |
-| [`Signals.lean`](Signals.lean) | `tkill` (`130`), `tgkill` (`131`), `sigaltstack` (`132`), `rt_sigaction` (`134`), `rt_sigprocmask` (`135`) | Re-exports [`Kernel/Signal.lean`](Kernel/Signal.lean); defines `Syscall.signals` |
-| [`Time.lean`](Time.lean) | `clock_gettime` (`113`) | Re-exports [`Kernel/Time.lean`](Kernel/Time.lean); defines `Syscall.time` |
-| [`Random.lean`](Random.lean) | `getrandom` (`278`) | Re-exports [`Drivers/Random.lean`](Drivers/Random.lean); defines `Syscall.random` |
-| [`Misc.lean`](Misc.lean) | `set_tid_address` (`96`), `futex` (`98`), `sched_getaffinity` (`123`), `getpid` (`172`), `gettid` (`178`) | Re-exports [`Kernel/Sys.lean`](Kernel/Sys.lean); defines `Syscall.misc` |
-| [`../Syscalls.lean`](../Syscalls.lean) | All `32` modeled syscalls | `Syscall.none`, `Syscall.standardTable`, `Syscall.standard`, `execSyscall` |
+| [`Kernel/Signal.lean`](Kernel/Signal.lean) | `tkill` (`130`), `tgkill` (`131`), `sigaltstack` (`132`), `rt_sigaction` (`134`), `rt_sigprocmask` (`135`) | Signal handlers plus `Syscall.signalsTable`, `Syscall.signals` |
+| [`Kernel/Time.lean`](Kernel/Time.lean) | `clock_gettime` (`113`) | `execClockGettimeRel`, `Syscall.timeTable`, `Syscall.time` |
+| [`Drivers/Random.lean`](Drivers/Random.lean) | `getrandom` (`278`) | `execGetrandomRel`, `Syscall.randomTable`, `Syscall.random` |
+| [`Kernel/Sys.lean`](Kernel/Sys.lean) | `set_tid_address` (`96`), `futex` (`98`), `sched_getaffinity` (`123`), `getpid` (`172`), `gettid` (`178`) | Thread/futex/affinity handlers plus `Syscall.miscTable`, `Syscall.misc` |
+| [`../Syscalls.lean`](../Syscalls.lean) | All `32` modeled syscalls | `Syscall.none`, `Syscall.standardTable`, `Syscall.standard`, `Program.linux` |
 
 ## Statically Present but Unreachable Syscalls in Static Rust + musl Binaries
 
@@ -109,17 +110,15 @@ kernel checks:
 
 - **Flat byte-permission `Memory` without VMA boundaries (`mremap`, `munmap`, `mprotect`, `madvise`)**:
   `State.mem` tracks per-byte `(Perm, anon)` cells rather than Linux `vm_area_struct` trees or
-  `anon_vma` chains. `execMremap` (`Mm/Mremap.lean`) soundly over-approximates both VMA-split
+  `anon_vma` chains. `execMremapRel` (`Mm/Mremap.lean`) soundly over-approximates both VMA-split
   refusals (`-ENOMEM`) and unmerged adjacent anonymous VMAs (`old_len > vma->vm_end - addr ->
-  -EFAULT` in `check_prep_vma`, `mm/mremap.c:1849`) via `s.oracle.mremapRefusal s.oracleIdx`
-  (`MremapRefusal.enomem` / `MremapRefusal.efault`).
-- **Oracle-mediated VMA placement, split refusals, and host CPU masks (`Oracle.mmap`,
-  `Oracle.mremapRefusal`, `Oracle.schedGetaffinity`)**:
-  `execMremap` models `vm.max_map_count` / `may_expand_vm` / unmerged-VMA refusals
-  nondeterministically via `s.oracle.mremapRefusal s.oracleIdx`, and places `MREMAP_MAYMOVE`
-  results (including shrinks) via `sanitizeMmapAddr` on `s.oracle.mmap s.oracleIdx` rather than
-  pinning Linux's exact VMA-tree search order. `execSchedGetaffinity` (`Kernel/Sys.lean`)
-  over-approximates host `nr_cpu_ids` (`1..8192`), active CPU bitmasks, `zalloc_cpumask_var`
-  `-ENOMEM`, and LSM `-EPERM` via `s.oracle.schedGetaffinity s.oracleIdx` (`SchedAffinityResult`).
-  `execMunmap` does not fail on interior VMA splits, and non-`MAP_FIXED` `execMmap` assumes
+  -EFAULT` in `check_prep_vma`, `mm/mremap.c:1849`) relationally as non-deterministic transitions.
+- **Relational VMA placement, split refusals, entropy, clock, and host CPU masks**:
+  `execMmapRel` and `execMremapRel` non-deterministically select any page-aligned unmapped range
+  satisfying `ValidMmapAddr` (rather than pinning Linux's exact VMA-tree search order),
+  `execGetrandomRel` selects arbitrary byte sequences of length `count`, `execClockGettimeRel`
+  selects arbitrary normalized `Timespec` values, and `execSchedGetaffinityRel` (`Kernel/Sys.lean`)
+  existentially quantifies over `SchedAffinityResult` (host `nr_cpu_ids` `1..8192`, active CPU
+  bitmasks, `zalloc_cpumask_var` `-ENOMEM`, and LSM `-EPERM`).
+  `execMunmap` does not fail on interior VMA splits, and non-`MAP_FIXED` `execMmapRel` assumes
   `RLIMIT_AS` and `vm.max_map_count` are not reached.

@@ -2713,12 +2713,13 @@ theorem pqOom_hypotheses_satisfiable_real
     intro α p q _ _ a b c; by_cases hp : p <;> by_cases hq : q <;> simp [hp, hq]
   have hCliOom : CliSpecPqxdhOrExcusedAbort (⊥ : Inputs → Prop) run X W := by
     intro st hst
-    obtain ⟨hInit, hSend, hWhisper, hPrekey, hBad⟩ := hCli st hst
+    obtain ⟨hInit, hSend, hWhisper, hPrekey, hBad, hPksm⟩ := hCli st hst
     exact ⟨fun b t hnone => Or.inl ⟨_, hInit b t hnone, rfl⟩,
       fun m r hm => Or.inl ⟨_, (hSend m r hm).trans (someIte2 _ _ _ _ _), rfl⟩,
       fun c rc hc => Or.inl ⟨_, (hWhisper c rc hc).trans (someIte _ _ _), rfl⟩,
       fun m rc h1 h2 => Or.inl ⟨_, (hPrekey m rc h1 h2).trans (someIte _ _ _), rfl⟩,
-      fun c rc h1 h2 h3 => Or.inl ⟨_, (hBad c rc h1 h2 h3).trans (someIte _ _ _), rfl⟩⟩
+      fun c rc h1 h2 h3 => Or.inl ⟨_, (hBad c rc h1 h2 h3).trans (someIte _ _ _), rfl⟩,
+      fun body rc h1 h2 => Or.inl ⟨_, (hPksm body rc h1 h2).trans (someIte _ _ _), rfl⟩⟩
   exact ⟨Pt, dPt, zPt, fPt, sPt, ⊥, run, X, W, Dh, encPt, encT, decT, qep,
     b, qStart, qs, A, hX, hPub, hF512, hLaws, hSig, hCard, hqStart, hqs0, hCliOom, hRest⟩
 

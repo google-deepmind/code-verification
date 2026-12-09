@@ -37,7 +37,7 @@ set_option autoImplicit false
 
 namespace VDec.Transfer
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
 
 /-! ## 1. Pure Function Embedding (`funcPure`) -/
 
@@ -196,6 +196,7 @@ theorem MProgOk.of_evalMProgPure_bind {callees : CalleeEnv} {ro : List SepRegion
   | .stxrOp _ _ _ _, _, _, _, _, _, _, heval, _ => by cases heval
   | .call _ _ _ _, _, _, _, _, _, _, heval, _ => by cases heval
   | .callIndirect _ _ _ _, _, _, _, _, _, _, heval, _ => by cases heval
+  | .callIndirectSret _ _ _ _, _, _, _, _, _, _, heval, _ => by cases heval
   | .tailCall _ _, _, _, _, _, _, _, heval, _ => by cases heval
   | .tailCallIndirect _ _, _, _, _, _, _, _, heval, _ => by cases heval
   | .callNoRet _ _, _, _, _, _, _, _, heval, _ => by cases heval
@@ -413,7 +414,7 @@ theorem funcSliceLoop {callees : CalleeEnv} {ro : List SepRegion}
   MProgOk.of_evalMProgPure_bind (hmatch bs hlen hpre)
     (hk (hspec bs hlen hpre) (hflen bs hlen hpre))
 
-/-- End-to-end `Carbon.AbiCallOk` transfer for a call-free void (`retCount = 0`) function whose
+/-- End-to-end `AtomSep.AbiCallOk` transfer for a call-free void (`retCount = 0`) function whose
     mutable `srcProg` is functionalized by a pure byte-list function `f : List (BitVec 8) →
     List (BitVec 8)` (supporting arbitrary escaped stack `fn.allocas` and `-O2` loop unrolling). -/
 theorem funcByteLoop_abi_void_sound
@@ -461,7 +462,7 @@ theorem funcByteLoop_abi_void_sound
     (fun rb => RWRegion.init (baseOf rb) (f rb (bsIn rb)) :: restOf rb)
     fuelOf srcProg hctx hdec hall64 hentryBin hlocs hrets honly hfunc href harg
 
-/-- End-to-end `Carbon.AbiCallOk` transfer for a call-free `x0`-returning (`retCount = 1`) function
+/-- End-to-end `AtomSep.AbiCallOk` transfer for a call-free `x0`-returning (`retCount = 1`) function
     whose mutable `srcProg` is functionalized by a pure byte-list function `f` and return function
     `retFn`. -/
 theorem funcByteLoop_abi_sound

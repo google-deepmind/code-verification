@@ -28,6 +28,7 @@ property is built into `MlKem`; correctness enters only as explicit hypotheses i
 
 namespace CryptoVerification.LibsignalSpqrV1
 
+/-- Raw byte sequence (`List (BitVec 8)`) shared across the SPQR V1 specification. -/
 abbrev Bytes := List (BitVec 8)
 
 /-- Byte offset of `pk1` (`hdr`, 64 bytes) inside 2400-byte `KeyPairCompressedBytes` (`2304..2368`). -/
@@ -59,21 +60,26 @@ structure MlKem where
    ⟨((K.keyPair seed).toList.drop pk2Off).take 1152, by simp [pk2Off]⟩,
    K.keyPair seed)
 
+/-- The decapsulation key returned by `K.fromSeed seed` equals `K.keyPair seed`. -/
 theorem MlKem.fromSeed_dk (K : MlKem) (seed : List.Vector (BitVec 8) 64) :
     (K.fromSeed seed).2.2 = K.keyPair seed := by with_unfolding_all rfl
 
+/-- The 64-byte header returned by `K.fromSeed seed` is the `pk1Off` slice of `K.keyPair seed`. -/
 theorem MlKem.fromSeed_hdr (K : MlKem) (seed : List.Vector (BitVec 8) 64) :
     (K.fromSeed seed).1.toList = ((K.keyPair seed).toList.drop pk1Off).take 64 := by
   with_unfolding_all rfl
 
+/-- The 1152-byte `ek` returned by `K.fromSeed seed` is the `pk2Off` slice of `K.keyPair seed`. -/
 theorem MlKem.fromSeed_ek (K : MlKem) (seed : List.Vector (BitVec 8) 64) :
     (K.fromSeed seed).2.1.toList = ((K.keyPair seed).toList.drop pk2Off).take 1152 := by
   with_unfolding_all rfl
 
+/-- Bytes `2304..2368` of the decapsulation key match `fromSeed`'s 64-byte header `pk1`. -/
 theorem MlKem.fromSeed_pk1 (K : MlKem) (seed : List.Vector (BitVec 8) 64) :
     ((K.fromSeed seed).2.2.toList.drop 2304).take 64 = (K.fromSeed seed).1.toList := by
   with_unfolding_all rfl
 
+/-- Bytes `1152..2304` of the decapsulation key match `fromSeed`'s 1152-byte `ek` (`pk2`). -/
 theorem MlKem.fromSeed_pk2 (K : MlKem) (seed : List.Vector (BitVec 8) 64) :
     ((K.fromSeed seed).2.2.toList.drop 1152).take 1152 = (K.fromSeed seed).2.1.toList := by
   with_unfolding_all rfl

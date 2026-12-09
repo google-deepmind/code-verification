@@ -104,24 +104,20 @@ theorem ChainLink.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {c : RecvChain}
   obtain ⟨R, j, hck, hroot⟩ := hc
   exact ⟨R, j, hck, hroot.mono hle⟩
 
-theorem ChainLink.advance {tr : ExecTrace} {c : RecvChain}
-    (hc : ChainLink tr c) (d : Nat) (idx' : UInt32) :
+theorem ChainLink.advance {tr : ExecTrace} {c : RecvChain} (hc : ChainLink tr c) (d : Nat) (idx' : UInt32) :
     ChainLink tr { c with chainKey := chainKeyAt c.chainKey d, index := idx' } := by
   obtain ⟨R, j, hck, hroot⟩ := hc
   refine ⟨R, j + d, ?_, hroot⟩
   dsimp only
   rw [hck, chainKeyAt_add]
 
-theorem ChainLink.kdfCk_fst {tr : ExecTrace} {c : RecvChain}
-    (hc : ChainLink tr c) (idx' : UInt32) :
+theorem ChainLink.kdfCk_fst {tr : ExecTrace} {c : RecvChain} (hc : ChainLink tr c) (idx' : UInt32) :
     ChainLink tr { c with chainKey := (kdfCk c.chainKey).1, index := idx' } :=
   hc.advance 1 idx'
 
-@[expose] def StLink (tr : ExecTrace) (st : TRState) : Prop :=
-  ∀ c ∈ st.recv, ChainLink tr c
+@[expose] def StLink (tr : ExecTrace) (st : TRState) : Prop := ∀ c ∈ st.recv, ChainLink tr c
 
-theorem StLink.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {st : TRState}
-    (hst : StLink tr st) : StLink tr' st :=
+theorem StLink.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {st : TRState} (hst : StLink tr st) : StLink tr' st :=
   fun c hc => (hst c hc).mono hle
 
 theorem stLink_setRecvChain {tr : ExecTrace} {st : TRState} {c : RecvChain} {spqr' : DY.Bytes}
@@ -148,15 +144,13 @@ theorem SeedLink.of_chainLink {tr : ExecTrace} {c : RecvChain} (hc : ChainLink t
   obtain ⟨R, j, hck, hroot⟩ := hc
   exact ⟨c.ratchetKey, R, j, by rw [hck], hroot⟩
 
-@[expose] def SpineLinkInv (tr : ExecTrace) : Prop :=
-  RecvLinkStored tr ∧ RecvLinkSkipped tr
+@[expose] def SpineLinkInv (tr : ExecTrace) : Prop := RecvLinkStored tr ∧ RecvLinkSkipped tr
 
 theorem spineLinkInv_nil : SpineLinkInv Trace.nil :=
   ⟨fun h => by simp [TRStateStoredAt, Trace.at?, DY.Trace.length_eq_1] at h,
    fun h => by simp [DY.Trace.EventLoggedAt_eq_1, Trace.at?, DY.Trace.length_eq_1] at h⟩
 
-theorem spineLinkInv_append_other {tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] {e : E}
-    (h : SpineLinkInv tr)
+theorem spineLinkInv_append_other {tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] {e : E} (h : SpineLinkInv tr)
     (hdr : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option CompTrace.TREntry) = none := by rfl)
     (hst : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option CompTrace.TRStEntry) = none := by rfl) :
     SpineLinkInv (tr.append e) := by
@@ -178,8 +172,7 @@ theorem spineLinkInv_append_ev {tr : ExecTrace} (ev : TREvent)
 theorem spineLinkInv_append_st {tr : ExecTrace} (p : Participant) {st : TRState}
     (hst : StLink tr st) (h : SpineLinkInv tr) : SpineLinkInv (tr.append (TRStE p st)) := by
   have hle : tr ≤ tr.append (TRStE p st) := Trace.append_le tr (TRStE p st)
-  refine ⟨fun hs c hc => ?_,
-    fun hevl => SeedLink.mono hle (h.2 (CompTrace.eventLoggedAt_append_other rfl hevl))⟩
+  refine ⟨fun hs c hc => ?_, fun hevl => SeedLink.mono hle (h.2 (CompTrace.eventLoggedAt_append_other rfl hevl))⟩
   rcases CompTrace.trStateStoredAt_append_same hs with ⟨_, hs⟩ | ⟨_, rfl, rfl⟩
   · exact ChainLink.mono hle (h.1 hs c hc)
   · exact ChainLink.mono hle (hst c hc)
@@ -187,8 +180,7 @@ theorem spineLinkInv_append_st {tr : ExecTrace} (p : Participant) {st : TRState}
 /-! ## `PQSpineLinkAt` Combinators and Transition Preservation -/
 
 def PQSpineLinkAt (tr : ExecTrace) {α : Type} (Q : ExecTrace → α → Prop) (x : Traceful α) : Prop :=
-  SpineLinkInv tr →
-    SpineLinkInv (x.run tr).2.val ∧ ∀ a, (x.run tr).1 = some a → Q (x.run tr).2.val a
+  SpineLinkInv tr → SpineLinkInv (x.run tr).2.val ∧ ∀ a, (x.run tr).1 = some a → Q (x.run tr).2.val a
 
 theorem PQSpineLinkAt.bind {tr : ExecTrace} {α β : Type} {Q : ExecTrace → α → Prop} {R : ExecTrace → β → Prop}
     {x : Traceful α} {f : α → Traceful β}
@@ -225,8 +217,7 @@ theorem PQSpineLinkAt.traceLength {tr : ExecTrace} :
     PQSpineLinkAt tr (fun _ _ => True) DY.Libsignal.TripleRatchet.traceLength :=
   PQSpineLinkAt.of_id (by unfold DY.Libsignal.TripleRatchet.traceLength; rw [Traceful.run_mk])
 
-theorem PQSpineLinkAt.genRand {tr : ExecTrace} (n : Nat) :
-    PQSpineLinkAt tr (fun _ _ => True) (Random.genRand n) := by
+theorem PQSpineLinkAt.genRand {tr : ExecTrace} (n : Nat) : PQSpineLinkAt tr (fun _ _ => True) (Random.genRand n) := by
   intro hJ; simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1]
   rw [Traceful.run_bind, Traceful.run_mk]; dsimp only; rw [Traceful.run_pure]
   exact ⟨spineLinkInv_append_other hJ, fun _ _ => trivial⟩
@@ -285,8 +276,7 @@ theorem PQSpineLinkAt.verifyMacAndDecrypt {tr : ExecTrace} (st : TRState) (msg :
   exact PQSpineLinkAt.bind (PQSpineLinkAt.guardP _) fun _ _ _ _ => PQSpineLinkAt.of_id (by erw [Traceful.run_mk])
 
 theorem PQSpineLinkAt.logSkippedKeys (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Nat) :
-    ∀ (k : Nat) (c : RecvChain) (n : UInt32) {tr : ExecTrace},
-      ChainLink tr c →
+    ∀ (k : Nat) (c : RecvChain) (n : UInt32) {tr : ExecTrace}, ChainLink tr c →
       PQSpineLinkAt tr (fun _ _ => True) (DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src c.chainKey n k)
   | 0, _, _, _, _ => by
     simp only [DY.Libsignal.TripleRatchet.logSkippedKeys]
@@ -428,8 +418,7 @@ theorem PQSpineLinkAt.messageDecryptSkipped {tr : ExecTrace} (me : Participant)
 
 theorem PQSpineLinkAt.messageDecrypt {tr : ExecTrace} (me : Participant)
     (stH msgH pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    PQSpineLinkAt tr (fun _ _ => True)
-      (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
+    PQSpineLinkAt tr (fun _ _ => True) (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine PQSpineLinkAt.bind (PQSpineLinkAt.getLocalState me stH) fun _ st0 hle0 ⟨_, hst0, hstored0⟩ =>
     PQSpineLinkAt.bind (PQSpineLinkAt.receiveSignalMsg msgH) fun tr1 msg hle1 _ => ?_
@@ -449,8 +438,7 @@ theorem PQSpineLinkAt.messageDecrypt {tr : ExecTrace} (me : Participant)
       have hle25 : tr2 ≤ tr5 := Trace.le_trans _ _ _ hle3 (Trace.le_trans _ _ _ hle4 hle5)
       obtain ⟨_, hc'_eq⟩ := consumeMessageKey_eq_spine hcons
       let d := msg.counter.toNat - c.index.toNat
-      have htail : ∀ {tr_t : ExecTrace}, tr5 ≤ tr_t →
-          PQSpineLinkAt tr_t (fun _ _ => True) (do
+      have htail : ∀ {tr_t : ExecTrace}, tr5 ≤ tr_t → PQSpineLinkAt tr_t (fun _ _ => True) (do
             DY.Libsignal.TripleRatchet.logSkippedKeys (st.sessionInfo me) msg.ratchetKey c.rIdx stH c.chainKey c.index d
             ProtocolEvent.logEvent (TREvent.Received me st.peer msg.ratchetKey msg.counter m)
             DY.Libsignal.TripleRatchet.logMessageKeyAndStore me (st.sessionInfo me) KeyDir.receiver seed pqSalt
@@ -505,8 +493,7 @@ theorem spineLinkInv_preserves_aliceStart {tr : ExecTrace}
     spineLinkInv_append_other (spineLinkInv_append_ev _ (by intro _ _ _ _ _ _ h; cases h)
       (spineLinkInv_append_other (spineLinkInv_append_other (spineLinkInv_append_other
         (spineLinkInv_append_other (spineLinkInv_append_other (spineLinkInv_append_other hJ)))))))
-  have hle68 : tr6 ≤ tr8 :=
-    Trace.le_trans _ _ _ (Trace.append_le tr6 _) (Trace.append_le tr7 _)
+  have hle68 : tr6 ≤ tr8 := Trace.le_trans _ _ _ (Trace.append_le tr6 _) (Trace.append_le tr7 _)
   have haliceDone8 : AliceDoneKeys tr8 hs.keys :=
     ⟨a, b, hs.ikA, hs.ikB, hs.spk, hs.pqpk, hs.opk, hs.ek, hs.ct, tr5.length,
      CompTrace.eventLoggedAt_mono hle68 (CompTrace.eventLoggedAt_here tr5 _)⟩
@@ -515,9 +502,7 @@ theorem spineLinkInv_preserves_aliceStart {tr : ExecTrace}
   exact ⟨hs.keys.ck, 0, rfl, .inr (.inr ⟨hs.keys, haliceDone8, rfl⟩)⟩
 
 theorem spineLinkInv_logSkippedKeys_preserves (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Nat) :
-    ∀ (k : Nat) (c : RecvChain) (n : UInt32) (tr : ExecTrace),
-      ChainLink tr c →
-      SpineLinkInv tr →
+    ∀ (k : Nat) (c : RecvChain) (n : UInt32) (tr : ExecTrace), ChainLink tr c → SpineLinkInv tr →
       SpineLinkInv ((DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src c.chainKey n k).run tr).2.val
   | 0, _, _, _, _, hJ => by unfold DY.Libsignal.TripleRatchet.logSkippedKeys; rw [Traceful.run_pure]; exact hJ
   | k + 1, c, n, tr, hc, hJ => by
@@ -653,8 +638,7 @@ theorem spineLinkInv_preserves_bobStart {tr : ExecTrace} (hinv : SpqrInv tr)
         (CompTrace.pqxdhStoredAt_mono (Trace.append_le tr₂ _) hspk₂) hConsume
     · rw [ite_eq_right_iff.mpr fun h => absurd h hused]; dsimp only; exact hJ₂
 
-theorem spineLinkInv_reachable {T : ExecTrace} (hT : ReachableTrace T) :
-    SpineLinkInv T := by
+theorem spineLinkInv_reachable {T : ExecTrace} (hT : ReachableTrace T) : SpineLinkInv T := by
   induction hT with
   | Base => exact spineLinkInv_nil
   | @Step tr_prev input _ hReachPre ih =>

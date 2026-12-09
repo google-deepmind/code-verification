@@ -12,17 +12,6 @@ module
 public import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyHeadline -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindBundle
 import Computational.Proofs.SignalPqxdh.Security.AuthSigHop1KeyD
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeySigWire
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyGapDhWire
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyShCrEval
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyPrfCk
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyPrfMk
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyPrfBounds
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyAeadCpa
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyPrfHmac
-import Computational.Proofs.SignalPqxdh.Headline
-import Computational.Proofs.SignalPqxdh.Security.AuthSubHops1to3E
-import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeShCrProofs
 
 /-!
 # One-Key PQXDH `Auth` Headline Theorems
@@ -34,17 +23,11 @@ combined correctness, `KeyInd`, and `Auth` theorem (`pqxdhCorrectAndSecureWithAu
 
 public section
 
-open scoped ENNReal
-open MeasureTheory
-open OracleSpec OracleComp
-open _root_.ReductionDsl
-open SignalPqxdh SignalPqxdh.Costed SignalPqxdh.Security Proofs.SignalPqxdh.Security
-open SignalPqxdh.Security.AuthSubHops1to3
-open SignalPqxdh.Security.ReductionDsl
-open SignalPqxdh.Security.ReductionDsl.AuthHs
-open SignalPqxdh.Security.ReductionDsl.AuthPrf
-open SignalPqxdh.Security.ReductionDsl.AuthAead
-open SignalPqxdh.Security.ReductionDsl.AuthPrfHmac
+set_option autoImplicit false
+
+open SignalPqxdh (Setup)
+open SignalPqxdh.Security (PqxdhAuth1KeySecureδ PqxdhCorrectAndSecureWithAuthδ)
+open Proofs.SignalPqxdh.Security (authSig1KeyPerKBound_holds)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindBundle (auth1KeyKindDslFamily)
 
 namespace Proofs.SignalPqxdh.Security.PqxdhDelta

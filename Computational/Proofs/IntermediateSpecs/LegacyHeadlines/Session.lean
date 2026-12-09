@@ -43,8 +43,9 @@ def SessionSecureAbstractAt {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableTy
   (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
   ∀ (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idA idB : IdentityKey) (s : BitVec 256) (δ_dh : ℝ≥0∞),
+    (idA idB : IdentityKey) (s : BitVec 256) (δ_dh δ_spqr : ℝ≥0∞),
     SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
+    K.CorrectWith δ_spqr →
   ∀ (qep q : ℕ), 2 * (q + 1) + 25002 < 2 ^ 32 →
   ∀ (w n T_A D_A : ℕ),
     let nIO := sessionIOBound ℓ qep n
@@ -53,6 +54,7 @@ def SessionSecureAbstractAt {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableTy
     Fits w D_A →
     ∀ (A : SessAdvA ℓ),
       SM.MakesAtMostQueries A q →
+      SMHonestSendCoins A →
       GameAdvRAMWithinAt (SessGA ℓ) (4 * 2 ^ (w - 4)) w n (sessGameAnsBudget ℓ qep) T_A q D_A A →
       let T_H := sessionTimeH ℓ qep q T_A n
       let D_H := sessionDescH D_sess D_A
@@ -63,7 +65,7 @@ def SessionSecureAbstractAt {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableTy
             (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ s)
           3 qep (configRefuseEarlyBobCorr decT encT) A].boolBias ≤
         sessionAbstractBound C Dh encPt qep q δ_dh E +
-          2 * sessionKemFailProbSingle C K ℓ decT encT qep idA idB s A
+          2 * (q : ℝ≥0∞) * δ_spqr
 
 /-- **Abstract Word-RAM Session Security (Lemma 2)** instantiated at `sessionAdviceBudget`. -/
 abbrev SessionSecureAbstract {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]

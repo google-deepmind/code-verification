@@ -18,8 +18,8 @@ public meta import ProofLib.Fulminate.Contract
   LOC, zero `Iris` imports).
 - **Purpose**: Umbrella module re-exporting `ProofLib.Fulminate.{IR, Pure, Sep, Contract}` and
   providing user-facing Lean commands:
-  - `#fulminate_check <decl1> <decl2> ...`: compiles pure invariants, `Carbon.SepProp` spatial
-    predicates, curried `Carbon.AbiSpec` contracts, and `@[fulminate_loop]` cutpoints into Rust
+  - `#fulminate_check <decl1> <decl2> ...`: compiles pure invariants, `AtomSep.SepProp` spatial
+    predicates, curried `AtomSep.AbiSpec` contracts, and `@[fulminate_loop]` cutpoints into Rust
     targeting `fulminate_rt`, reporting any unsupported constructs (e.g., bare `-∗` without
     `@[fulminate_extern]`) as elaboration errors and logging the generated Rust source.
   - `#fulminate_compile [<decl1>, <decl2>, ...] to "<path.rs>"`: compiles the listed declarations
@@ -30,7 +30,7 @@ public meta section
 
 set_option autoImplicit false
 
-namespace Carbon.Fulminate
+namespace AtomSep.Fulminate
 
 open Lean Elab Command Meta
 
@@ -70,4 +70,4 @@ elab "#fulminate_assert " "[" ids:ident,* "]" " contains " "[" needles:str,* "]"
     if (rustSrc.splitOn needle).length <= 1 then
       throwError "Fulminate assertion failed: expected substring `{needle}` in generated Rust:\n{rustSrc}"
 
-end Carbon.Fulminate
+end AtomSep.Fulminate

@@ -11,26 +11,13 @@ module
 
 public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 public import BugInjection.Proofs.Spec.SyntheticRecvChainPrivRetained.DefsI0
-import BugInjection.Proofs.Spec.SyntheticRecvChainPrivRetained.Calls0to4Prefix
 import BugInjection.Proofs.Spec.SyntheticRecvChainPrivRetained.Calls0to4Prefix.RealLeak
 import BugInjection.Proofs.Spec.SyntheticRecvChainPrivRetained.LeakStepAnalysisAux
+import Symbolic.Proofs.Swarm.COMPOSED.CompTrace
+import Symbolic.Proofs.Swarm.CREF.BobRecBaseKeyMono
 
 /-!
-# Double-Leak Refutation on `rcprTrace` (`not_explains_full`)
-
-Proves that no model execution `Explains rcprI0 r S g ss vis rcprTrace` exists under
-`rcprCompFitsPinned`:
-1. Splitting `rcprTrace` after Calls `0..4` (`rcprTrace.take 5`) yields `tr₄ := runTrace r ss₅`
-   satisfying `AliceLeakInv r stP tr₄`, where `stP` is Alice's unique current `TRState` snapshot
-   after Call 4 (`messageDecrypt` on `m1`, which rotated Alice's DH ratchet secret away from
-   `dhs_A0 = rcprLeakKey1`).
-2. Because `rcprLeakKey1` (`32` bytes) differs from `ikA = rcprSetup.aliceId` and every `32`-byte
-   DR key of `stP` (raw and `clamp`ed), Leak 1 (`.env (.leak "alice" rcprLeakKey1)`) is forced to
-   be `Step.exposeSpqr "alice" stateIdx₁`, pinning `(gamma rcprI0 S g stP.spqr).length = 32` and
-   preserving `AliceLeakInv r stP`.
-3. Because `rcprSpqrState1` has length `3888 ≠ 32`, Leak 2 (`.env (.leak "alice" rcprSpqrState1)`)
-   is likewise forced to be `Step.exposeSpqr "alice" stateIdx₂`, forcing
-   `(gamma rcprI0 S g stP.spqr).length = 3888` — contradiction!
+# Real-Primitive Double-Leak Refutation on `rcprTrace` (`not_explains_full_real`)
 -/
 
 @[expose] public section
@@ -39,25 +26,22 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Proofs.SyntheticRecvChainPrivRetained.LeakStepAnalysis
 
+open scoped DY.Libsignal.Composed
+open DY (ExecTrace Traceful)
+open DY.Libsignal.TripleRatchet (TRState isCurrentSnapshot)
 open DY.Libsignal.HwEvents (CliEvent)
 open DY.Libsignal.Composed.Refinement
   (ProtocolSetup OpaqueSymbolSemantics Ghost Step VisEntry
-   secretBytes runTrace Explains)
-open Symbolic.BugInjection.Proofs.SyntheticRecvChainPrivRetained (rcprTrace_take5
-  no_skippedKeyStored_take5_real alice_unique_snapshot_take5_real)
+   clamp secretBytes runTrace Explains)
+open Symbolic.Swarm.COMPOSED.CompTrace (TRStEntry)
+open Symbolic.Swarm.CREF (bks_stored_of_getLocalState isCurrentSnapshot_false_of_later)
+open Symbolic.BugInjection.Proofs.SyntheticRecvChainPrivRetained
+  (rcprTrace_take5 rcprAliceRk4 rcprAliceDhs4 rcprAliceCks4 rcprAliceCk0 rcprAliceCk1
+   no_skippedKeyStored_take5_real alice_unique_snapshot_take5_real)
 open Symbolic.BugInjection.Proofs.SyntheticRecvChainPrivRetained.DefsI0
-  (rcprSetup rcprI0 rcprHooks0 rcprCompFitsPinned CliSetupMatchesRealPinned
+  (rcprSetup CliSetupMatchesRealPinned
    rcprLeakKey1 rcprLeakKey1_length rcprSpqrState1 rcprSpqrState1_length
    rcprStopEv rcprTrace)
-open Symbolic.BugInjection.Proofs.SyntheticRecvChainPrivRetained.Calls0to4Prefix
-  (rcprAliceRk4_length rcprAliceDhs4_length rcprAliceCks4_length
-   rcprAliceCk0_length rcprAliceCk1_length
-   rcprLeakKey1_ne_aliceRk4 rcprLeakKey1_ne_aliceDhs4 rcprLeakKey1_ne_aliceCks4
-   rcprLeakKey1_ne_aliceCk0 rcprLeakKey1_ne_aliceCk1
-   rcprLeakKey1_ne_clamp_aliceRk4 rcprLeakKey1_ne_clamp_aliceDhs4
-   rcprLeakKey1_ne_clamp_aliceCks4 rcprLeakKey1_ne_clamp_aliceCk0
-   rcprLeakKey1_ne_clamp_aliceCk1
-   no_skippedKeyStored_take5 alice_unique_snapshot_take5 alice_pin_current_snapshot_here)
 open Symbolic.BugInjection.Proofs.SyntheticRecvChainPrivRetained.LeakStepAnalysisAux
   (explains_append_split onlyAliceIk_setupTrace onlyAliceIk_of_runOnly_matchesEventsAt
    AliceLeakInv not_double_alice_leak_of_ne_len)
@@ -74,52 +58,46 @@ private theorem take5_all_run : ∀ e ∈ rcprTrace.take 5, ∃ rev, e = .run re
   rcases he with rfl | rfl | rfl | rfl | rfl <;> exact ⟨_, rfl⟩
 
 private theorem rcprSetup_aliceId_length : rcprSetup.aliceId.length = 32 := by decide
-
 private theorem rcprLeakKey1_ne_aliceId : rcprLeakKey1 ≠ rcprSetup.aliceId := by decide
 
-theorem not_explains_full
-    (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (ss : List Step) (vis : List VisEntry)
-    (hfit : rcprCompFitsPinned (rcprI0, rcprHooks0) r) :
-    ¬ Explains rcprI0 r S g ss vis rcprTrace := by
-  intro hex
-  have hex' : Explains rcprI0 r S g ss vis
-      (rcprTrace.take 5 ++
-        [ .env (.leak "alice" rcprLeakKey1),
-          .env (.leak "alice" rcprSpqrState1),
-          .run rcprStopEv ]) := rcprTrace_split ▸ hex
-  obtain ⟨ss₅, ss_rem, vis₅, vis_rem, initIds₄, _, _, hex5, hwf_rem, hm_rem⟩ :=
-    explains_append_split hex'
-  have halice : r.alice = "alice" := hfit.1.2.2.2.1.1
-  have hbob : r.bob = "bob" := hfit.1.2.2.2.1.2
-  have hIk_eq : secretBytes r 0 = rcprSetup.aliceId := hfit.1.1.2.2.2.2.2.2.1
-  obtain ⟨idxP, stP, hatP, hmaxP, hrole, hRk, hDhs, hCks, hRecv⟩ :=
-    alice_unique_snapshot_take5 hfit hex5
-  have hinv4 : AliceLeakInv r stP (runTrace r ss₅) :=
-    { onlyIk := onlyAliceIk_of_runOnly_matchesEventsAt hex5.2.2.2 take5_all_run
-        (onlyAliceIk_setupTrace halice hbob)
-      noSkipped := no_skippedKeyStored_take5 hfit hex5
-      uniqueCurr := fun _ _ hget hcur =>
-        (alice_pin_current_snapshot_here hatP hmaxP hrole hget hcur).2 }
-  exact not_double_alice_leak_of_ne_len hinv4 hwf_rem hm_rem hex5.1 halice hbob
-    (by rw [hIk_eq]; exact rcprSetup_aliceId_length)
-    (by rw [hRk]; exact rcprAliceRk4_length)
-    (by rw [hDhs]; exact rcprAliceDhs4_length)
-    (by rw [hCks]; exact rcprAliceCks4_length)
-    (fun c hc => by
-      rcases hRecv c hc with h | h
-      · rw [h]; exact rcprAliceCk0_length
-      · rw [h]; exact rcprAliceCk1_length)
-    rcprLeakKey1_length
-    (by rw [rcprSpqrState1_length]; decide)
-    (by rw [hIk_eq]; exact rcprLeakKey1_ne_aliceId)
-    (by rw [hRk]; exact ⟨rcprLeakKey1_ne_aliceRk4, rcprLeakKey1_ne_clamp_aliceRk4⟩)
-    (by rw [hDhs]; exact ⟨rcprLeakKey1_ne_aliceDhs4, rcprLeakKey1_ne_clamp_aliceDhs4⟩)
-    (by rw [hCks]; exact ⟨rcprLeakKey1_ne_aliceCks4, rcprLeakKey1_ne_clamp_aliceCks4⟩)
-    (fun c hc => by
-      rcases hRecv c hc with h | h
-      · rw [h]; exact ⟨rcprLeakKey1_ne_aliceCk0, rcprLeakKey1_ne_clamp_aliceCk0⟩
-      · rw [h]; exact ⟨rcprLeakKey1_ne_aliceCk1, rcprLeakKey1_ne_clamp_aliceCk1⟩)
+private theorem rcprAliceRk4_length : rcprAliceRk4.length = 32 := by decide
+private theorem rcprAliceDhs4_length : rcprAliceDhs4.length = 32 := by decide
+private theorem rcprAliceCks4_length : rcprAliceCks4.length = 32 := by decide
+private theorem rcprAliceCk0_length : rcprAliceCk0.length = 32 := by decide
+private theorem rcprAliceCk1_length : rcprAliceCk1.length = 32 := by decide
+
+private theorem rcprLeakKey1_ne_aliceRk4 : rcprLeakKey1 ≠ rcprAliceRk4 := by decide
+private theorem rcprLeakKey1_ne_aliceDhs4 : rcprLeakKey1 ≠ rcprAliceDhs4 := by decide
+private theorem rcprLeakKey1_ne_aliceCks4 : rcprLeakKey1 ≠ rcprAliceCks4 := by decide
+private theorem rcprLeakKey1_ne_aliceCk0 : rcprLeakKey1 ≠ rcprAliceCk0 := by decide
+private theorem rcprLeakKey1_ne_aliceCk1 : rcprLeakKey1 ≠ rcprAliceCk1 := by decide
+
+private theorem rcprLeakKey1_ne_clamp_aliceRk4 : rcprLeakKey1 ≠ clamp rcprAliceRk4 := by decide
+private theorem rcprLeakKey1_ne_clamp_aliceDhs4 : rcprLeakKey1 ≠ clamp rcprAliceDhs4 := by decide
+private theorem rcprLeakKey1_ne_clamp_aliceCks4 : rcprLeakKey1 ≠ clamp rcprAliceCks4 := by decide
+private theorem rcprLeakKey1_ne_clamp_aliceCk0 : rcprLeakKey1 ≠ clamp rcprAliceCk0 := by decide
+private theorem rcprLeakKey1_ne_clamp_aliceCk1 : rcprLeakKey1 ≠ clamp rcprAliceCk1 := by decide
+
+private theorem alice_pin_current_snapshot_here {tr : ExecTrace} {idxP stateIdx : Nat}
+    {stP st : TRState}
+    (hatP : (tr.at? idxP : Option TRStEntry) = some ⟨⟨"alice", stP⟩⟩)
+    (hmaxP : ∀ j s, idxP < j → (tr.at? j : Option TRStEntry) ≠ some ⟨⟨"alice", s⟩⟩)
+    (hrole : ∀ i s, (tr.at? i : Option TRStEntry) = some ⟨⟨"alice", s⟩⟩ → s.initiator = true)
+    (hst : ((DY.PersistentLocalState.getLocalState "alice" stateIdx : Traceful TRState).run tr).1 =
+      some st)
+    (hcur : isCurrentSnapshot tr stateIdx = true) :
+    stateIdx = idxP ∧ st = stP := by
+  have hat := bks_stored_of_getLocalState hst
+  have hle : stateIdx ≤ idxP := by
+    by_contra hgt; exact hmaxP stateIdx st (by omega) hat
+  by_cases hlt : stateIdx < idxP
+  · exfalso
+    have hfalse := isCurrentSnapshot_false_of_later hat hatP hlt
+      (by rw [hrole _ _ hatP, hrole _ _ hat])
+    rw [hfalse] at hcur; cases hcur
+  · have hidx : stateIdx = idxP := by omega
+    subst hidx; rw [hatP] at hat; cases hat
+    exact ⟨rfl, rfl⟩
 
 theorem not_explains_full_real
     (iw : CryptoProofLib.Refinement.ExternInterpretation ×

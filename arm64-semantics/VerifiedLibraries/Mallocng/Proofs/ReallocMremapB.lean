@@ -26,8 +26,8 @@ namespace VerifiedLibraries.Mallocng
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 /-! ## 3. Shared Commit Block `+0x35c .. +0x3d0 -> +0x294` -/
@@ -71,7 +71,7 @@ private theorem step_realloc_mremap_slack_398 {onExit : ProcessOutcome → Prop}
     rw [ptsToUninit_add (by omega)]
   have hregs1 : regsOwn rb1 = regsOwn {
       rb1 with x20 := newPtr, x21 := BitVec.ofNat 64 newRemSlack, x26 := newEndAll } := by
-    congr 1; rw [Carbon.MachineRegs.eta_eq rb1, hx20, hx21, hx26]
+    congr 1; rw [AtomSep.MachineRegs.eta_eq rb1, hx20, hx21, hx26]
   rw [hregs1, hu_split]; sym_steps 3; rw [← haddr_strb]; sym_step; rw [haddr_strb]
   sym_branch hble4
   · -- `b.le 0x3b8` taken (`1 ≤ newRemSlack ≤ 4`):
@@ -365,7 +365,7 @@ theorem step_realloc_mremap_commit_35c_p_at {vg : VaGranularity} {onExit : Proce
         x0 := newBase, x20 := BitVec.ofNat 64 (16 * off),
         x21 := BitVec.ofNat 64 newReq, x22 := g.metaAddr, x24 := 0#64,
         x25 := BitVec.ofNat 64 (newReq + 4115 + 16 * off), x26 := BitVec.ofNat 64 newLen } := by
-      congr 1; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx20, hx21, hx22, hx24, hx25, hx26]
+      congr 1; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx20, hx21, hx22, hx24, hx25, hx26]
     rw [hregs0]
     sym_step
     sym_branch hcmn1

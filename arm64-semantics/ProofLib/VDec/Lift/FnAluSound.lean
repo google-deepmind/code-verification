@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## 2. Exact Atom Memory Steppers (for `FnCFG` `.none` reloc sites) -/
 
@@ -66,9 +66,9 @@ theorem step_fnAtom_ldr_exact {onExit : ProcessOutcome → Prop}
       codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (leBytes32 (word32OfBytesLE atom.bytes off)) := sepConj_elim_left _ _
   have hfin' : evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb
-      (Carbon.Pure.readSlice bs 0 width) =
+      (AtomSep.Pure.readSlice bs 0 width) =
       some (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4), rb') := by
-    rw [← hlen]; simp [Carbon.Pure.readSlice]; exact hfin
+    rw [← hlen]; simp [AtomSep.Pure.readSlice]; exact hfin
   refine Reaches.step_evalMemRead_slice_in_ctx (off := 0) (width := width)
       hcode halign_pc hdec hsp had (by simp) (by omega) hfin' ?_
   exact Reaches.conseq (Entails.trans (sepConj_mono_left _ (sepConj_elim_right _ _))
@@ -106,7 +106,7 @@ theorem step_fnAtom_str_init {onExit : ProcessOutcome → Prop}
       (leBytes32 (word32OfBytesLE atom.bytes off)) := sepConj_elim_left _ _
   refine Reaches.step_evalMemWrite_slice_in_ctx (off := 0)
       hcode halign_pc hdec hsp heval (by simp) (by omega) ?_
-  have hws : Carbon.Pure.writeSlice oldBs 0 newBs = newBs := by simp [Carbon.Pure.writeSlice, hlen]
+  have hws : AtomSep.Pure.writeSlice oldBs 0 newBs = newBs := by simp [AtomSep.Pure.writeSlice, hlen]
   rw [hws]
   exact Reaches.conseq (Entails.trans (sepConj_mono_left _ (sepConj_elim_right _ _))
     (Entails.of_eq (by sep_perm))) (fun _ => Entails.rfl) hcont

@@ -34,7 +34,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Spqr.PoolAlloc3e1a
 
-open Carbon (SepProp Entails)
+open AtomSep (SepProp Entails)
 open CryptoVerification.LibsignalSpqrV1 (
   PolyEncoder ProtoPolynomialEncoder PolynomialError
 )

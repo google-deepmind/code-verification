@@ -15,6 +15,7 @@ public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement2 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsCrypto -- proof-setup: allow-public-import
@@ -48,7 +49,7 @@ namespace LibsignalBinary.Proofs.Protocol.Pqxdh2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
   Entails Reaches Reaches_ptsTo_va_bound regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsToUninit_add ptsTo_uninit_of_full
@@ -57,7 +58,7 @@ open Carbon (
   sepConj_assoc sepConj_comm emp_sepConj sepConj_mono_left sepConj_mono_right
   bupd_frame_r pers_dup
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement CodeAtomLoaded RODataAtomLoaded
   roDataAtomLoaded_bounds roDataAtomLoaded_noRelocs
 )
@@ -80,6 +81,9 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Pure.CipherEquiv (
 )
 open LibsignalBinary.Proofs.Protocol.Placement (
   ProtocolPlacementCore ProtocolCryptoCtx ProtocolRatchetPqxdhCtx sha256CompressSym
+)
+open LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (
+  ProtocolHandshakeKeysDeriveCtx protocolRatchetPqxdhCtx_to_handshakeKeysDerive
 )
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   RustBoxSliceOwn ChainKeyAt SignalProtocolErrorOwn
@@ -172,45 +176,51 @@ theorem dealloc_no_refund_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   dsimp only [freeBlockBudgetSpec, freeBlockNoRefundSpec]
   exact m.Heap_mono (Nat.le_add_right _ _) (Nat.le_refl _)
 
-theorem intro_ro_pqxdhInfo {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl) :
+theorem intro_ro_pqxdhInfo_of_ro {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (hro : ctx ⊢ RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom pl) :
     ctx ⊢ ctx ∗
       (⌜(pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom.id).toNat + 46 ≤ 2 ^ 64⌝ ∗
         ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom.id)
           .discarded pqxdhInfoBytes) := by
   let a := lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom
-  have hro : ctx ⊢ RODataAtomLoaded a pl :=
-    Entails.trans hrat (by unfold ProtocolRatchetPqxdhCtx; sep_cancel)
   have hpure : RODataAtomLoaded a pl ⊢ ⌜(pl.atomAddr a.id).toNat + 46 ≤ 2 ^ 64⌝ :=
     Entails.trans (roDataAtomLoaded_bounds a pl)
-      (by rw [← Carbon.sepConj_emp ⌜_⌝]
+      (by rw [← AtomSep.sepConj_emp ⌜_⌝]
           exact pure_sepConj_elim_left fun ⟨_, hb⟩ => by
             rw [pure_eq_emp (by have : a.size = 46 := rfl; omega)]; exact Entails.rfl)
   have hbnd : RODataAtomLoaded a pl ⊢
       ⌜(pl.atomAddr a.id).toNat + 46 ≤ 2 ^ 64⌝ ∗ RODataAtomLoaded a pl :=
-    Carbon.assert_pure_left hpure
+    AtomSep.assert_pure_left hpure
   have hpts : RODataAtomLoaded a pl ⊢ ptsTo (pl.atomAddr a.id) .discarded pqxdhInfoBytes := by
     rw [pqxdhInfoBytes_eq_rodata]
     exact roDataAtomLoaded_noRelocs (atom := a) (pl := pl) rfl rfl
   exact Entails.trans (Entails.of_eq (pers_dup ctx))
     (sepConj_mono_right ctx (Entails.trans hro (Entails.trans hbnd (sepConj_mono_right _ hpts))))
 
+theorem intro_ro_pqxdhInfo {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl) :
+    ctx ⊢ ctx ∗
+      (⌜(pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom.id).toNat + 46 ≤ 2 ^ 64⌝ ∗
+        ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom.id)
+          .discarded pqxdhInfoBytes) :=
+  intro_ro_pqxdhInfo_of_ro (Entails.trans hrat (by unfold ProtocolRatchetPqxdhCtx; sep_cancel))
+
 theorem leBytes128_pair_of_len32 {bs : List (BitVec 8)} (h : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) = bs := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 16) (by omega)]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 16) (by omega)]
   have ht : (bs.drop 16).take 16 = bs.drop 16 := List.take_of_length_le (by simp [h])
   rw [List.drop_zero, ht, List.take_append_drop]
 
 theorem qpair_copy_eq (a b : BitVec 128) :
-    leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32) 0) ++
-      leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32) 16) =
+    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32) 0) ++
+      leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32) 16) =
     leBytes128 a ++ leBytes128 b := by
   have hlen : (leBytes128 a ++ leBytes128 b).length = 32 := by
-    simp [Carbon.Pure.leBytes128_length]
-  have hr : Carbon.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32 =
+    simp [AtomSep.Pure.leBytes128_length]
+  have hr : AtomSep.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32 =
       leBytes128 a ++ leBytes128 b := by
-    simp [Carbon.Pure.readSlice, List.take_of_length_le (Nat.le_of_eq hlen)]
+    simp [AtomSep.Pure.readSlice, List.take_of_length_le (Nat.le_of_eq hlen)]
   rw [hr]
   exact leBytes128_pair_of_len32 hlen
 
@@ -235,7 +245,7 @@ theorem split_hmac144_9 (addr : BitVec 64) (bs : List (BitVec 8))
           leBytes128 (word128OfBytesLE bs 112)) ∗
         ptsTo (addr + 128#64) .full (leBytes128 (word128OfBytesLE bs 128))) := by
   conv_lhs => rw [bytes144_chunks9 bs hlen]
-  have hl16 : ∀ k, (leBytes128 k).length = 16 := fun _ => Carbon.Pure.leBytes128_length _
+  have hl16 : ∀ k, (leBytes128 k).length = 16 := fun _ => AtomSep.Pure.leBytes128_length _
   let c0 := leBytes128 (word128OfBytesLE bs 0)
   let c12 := leBytes128 (word128OfBytesLE bs 16) ++ leBytes128 (word128OfBytesLE bs 32)
   let c34 := leBytes128 (word128OfBytesLE bs 48) ++ leBytes128 (word128OfBytesLE bs 64)
@@ -301,29 +311,17 @@ theorem reaches_forget_hmacAt {onExit : ProcessOutcome → Prop} {pc : BitVec 64
     let (rk, ck, pqrKey) := deriveKeys secretsBs
     HandshakeKeysAt sretPtr .full rk ck pqrKey ∗ ptsTo secretsPtr dqSec secretsBs ∗ heap pa sa
 
-@[simp] theorem handshakeKeysDeriveSpec_frameX16
-    (deriveKeys : List (BitVec 8) → List (BitVec 8) × ChainKey × List (BitVec 8))
-    (heap : Nat → Nat → SepProp)
-    (sretPtr secretsPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa sn : Nat) :
-    (handshakeKeysDeriveSpec deriveKeys heap sretPtr secretsPtr dq bs pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem handshakeKeysDeriveSpec_frameX30
-    (deriveKeys : List (BitVec 8) → List (BitVec 8) × ChainKey × List (BitVec 8))
-    (heap : Nat → Nat → SepProp)
-    (sretPtr secretsPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa sn : Nat) :
-    (handshakeKeysDeriveSpec deriveKeys heap sretPtr secretsPtr dq bs pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames handshakeKeysDeriveSpec
 
 set_option maxHeartbeats 400000 in
-theorem handshake_keys_derive_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+theorem handshake_keys_derive_atom_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (F : ShaCompress) (heap : Nat → Nat → SepProp)
     (sretPtr secretsPtr : BitVec 64) (dqSec : Dfrac) (secretsBs : List (BitVec 8))
     (pa sa stackNeed : Nat)
     (hstack : 464 + 5120 ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl)
-    (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
+    (hder : ctx ⊢ ProtocolHandshakeKeysDeriveCtx pl)
     (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hsha256 : ∀ stPtr blkPtr dqBlk st n bs,
@@ -339,17 +337,17 @@ theorem handshake_keys_derive_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
       pa sa minStack)
     hstack (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
   have hcode : ctx ⊢ CodeAtomLoaded handshakeKeysDeriveAtom pl :=
-    Entails.trans hrat (by unfold ProtocolRatchetPqxdhCtx; sep_cancel)
+    Entails.trans hder (by unfold ProtocolHandshakeKeysDeriveCtx; sep_cancel)
   have hcode' :
       ctx ∗ ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom.id) .discarded
         pqxdhInfoBytes ⊢
       CodeAtomLoaded handshakeKeysDeriveAtom pl :=
-    Entails.trans (Carbon.sepConj_mono hcode Entails.rfl) (by sep_cancel)
+    Entails.trans (AtomSep.sepConj_mono hcode Entails.rfl) (by sep_cancel)
   have hcode2 :
       ctx ∗ ptsTo (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom.id) .discarded
         pqxdhInfoBytes ∗ ctx ⊢
       CodeAtomLoaded handshakeKeysDeriveAtom pl :=
-    Entails.trans (Carbon.sepConj_mono hcode Entails.rfl) (by sep_cancel)
+    Entails.trans (AtomSep.sepConj_mono hcode Entails.rfl) (by sep_cancel)
   have v38 := hpl.no_veneers handshakeKeysDeriveAtom.id 0x38
   have v94 := hpl.no_veneers handshakeKeysDeriveAtom.id 0x94
   have hmemcpy := fun dq srcBs => memcpy_in_rt (onExit := onExit) dq srcBs hpl hrt
@@ -404,19 +402,19 @@ theorem handshake_keys_derive_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
   rw [show (rb0.sp - 464#64) + 0xf0#64 = sp + 0xf0#64 from rfl,
       show rb0.sp - 464#64 + 272#64 = sp + 0x110#64 from rfl,
       split_hmac144_9 (sp + 0x110#64) bs144 hhmac144 hb144,
-      bytes32_chunks2 prk0 hprk32, ptsTo_append (by simp [Carbon.Pure.leBytes128_length]),
-      show (leBytes128 (word128OfBytesLE prk0 0)).length = 16 by simp [Carbon.Pure.leBytes128_length]]
-  refine Reaches.mono_pre (by sep_rw [intro_ro_pqxdhInfo hrat]; exact Entails.rfl) ?_
+      bytes32_chunks2 prk0 hprk32, ptsTo_append (by simp [AtomSep.Pure.leBytes128_length]),
+      show (leBytes128 (word128OfBytesLE prk0 0)).length = 16 by simp [AtomSep.Pure.leBytes128_length]]
+  refine Reaches.mono_pre (by sep_rw [intro_ro_pqxdhInfo_of_ro (Entails.trans hder (by unfold ProtocolHandshakeKeysDeriveCtx; sep_cancel))]; exact Entails.rfl) ?_
   sym_open_inv as ⟨hinfoBnd⟩
   dsimp only [sp]
   sym_steps
   simp only [qpair_copy_eq]
   refine reaches_forget_ptsTo sp 32 (by sep_frame; exact Entails.rfl)
-    (by simp [Carbon.Pure.leBytes128_length]) ?_
+    (by simp [AtomSep.Pure.leBytes128_length]) ?_
   refine reaches_forget_ptsTo (sp + 0x20#64) 32 (by sep_frame; exact Entails.rfl)
-    (by simp [Carbon.Pure.leBytes128_length]) ?_
+    (by simp [AtomSep.Pure.leBytes128_length]) ?_
   refine reaches_forget_ptsTo (sp + 0x40#64) 32 (by sep_frame; exact Entails.rfl)
-    (by simp [Carbon.Pure.leBytes128_length]) ?_
+    (by simp [AtomSep.Pure.leBytes128_length]) ?_
   refine reaches_merge_uninit sp 32 32 (by decide)
     (by rw [show sp + BitVec.ofNat 64 32 = sp + 0x20#64 by bv_omega]; sep_frame; exact Entails.rfl) ?_
   refine reaches_merge_uninit sp 64 32 (by decide)
@@ -487,7 +485,7 @@ theorem handshake_keys_derive_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
   refine reaches_forget_ptsTo ((rb0.sp - 464#64) + 0xf0#64) 16
     (by sep_frame; exact Entails.rfl) (by simp) ?_
   refine reaches_forget_ptsTo (((rb0.sp - 464#64) + 0xf0#64) + 16#64) 16
-    (by sep_frame; exact Entails.rfl) (by simp [Carbon.Pure.leBytes128_length]) ?_
+    (by sep_frame; exact Entails.rfl) (by simp [AtomSep.Pure.leBytes128_length]) ?_
   refine reaches_forget_hmacAt ((rb0.sp - 464#64) + 0x110#64) (by sep_frame; exact Entails.rfl) ?_
   refine reaches_merge_uninit ((rb0.sp - 464#64) + 0x60#64) 144 16 (by decide)
     (by rw [show ((rb0.sp - 464#64) + 0x60#64) + BitVec.ofNat 64 144 =
@@ -523,7 +521,7 @@ theorem handshake_keys_derive_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
   sym_stack_free
   obtain ⟨hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩ := hs3
   sym_ret
-  refine Entails.trans ?_ (Carbon.bupd_intro _)
+  refine Entails.trans ?_ (AtomSep.bupd_intro _)
   have hprk_eq : prk = hkdfExtract F none secretsBs := rfl
   have hokm_eq : okm = hkdfExpand F prk pqxdhInfoBytes 96 := rfl
   dsimp only [pqxdhDeriveKeys, hkdf, HandshakeKeysAt, ChainKeyAt]
@@ -538,6 +536,49 @@ theorem handshake_keys_derive_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
       leBytes128_pair_of_len32 hpqr32]
   dsimp only [ptsToU32]
   sep_cancel
+
+theorem handshake_keys_derive_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (F : ShaCompress) (heap : Nat → Nat → SepProp)
+    (sretPtr secretsPtr : BitVec 64) (dqSec : Dfrac) (secretsBs : List (BitVec 8))
+    (pa sa stackNeed : Nat)
+    (hstack : 464 + 5120 ≤ stackNeed)
+    (hpl : ProtocolPlacementCore pl)
+    (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
+    (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hsha256 : ∀ stPtr blkPtr dqBlk st n bs,
+      AbiCallOk onExit (pl.symAddr sha256CompressSym) ctx
+        (sha256CompressBlocksCallSpec F 4096 (heap pa sa) stPtr blkPtr dqBlk st n bs))
+    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec) :
+    AbiCallOk onExit (pl.atomAddr handshakeKeysDeriveAtom.id) ctx
+      (handshakeKeysDeriveSpec (pqxdhDeriveKeys F) heap sretPtr secretsPtr dqSec secretsBs
+        pa sa stackNeed) :=
+  handshake_keys_derive_atom_of_ctx_ok F heap sretPtr secretsPtr dqSec secretsBs pa sa stackNeed
+    hstack hpl (Entails.trans hrat protocolRatchetPqxdhCtx_to_handshakeKeysDerive)
+    hcrypto hrt hsha256 hmemset
+
+theorem handshake_keys_derive_sym_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (F : ShaCompress) (heap : Nat → Nat → SepProp)
+    (sretPtr secretsPtr : BitVec 64) (dqSec : Dfrac) (secretsBs : List (BitVec 8))
+    (pa sa stackNeed : Nat)
+    (hstack : 464 + 5120 ≤ stackNeed)
+    (hpl : ProtocolPlacementCore pl)
+    (hder : ctx ⊢ ProtocolHandshakeKeysDeriveCtx pl)
+    (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hsha256 : ∀ stPtr blkPtr dqBlk st n bs,
+      AbiCallOk onExit (pl.symAddr sha256CompressSym) ctx
+        (sha256CompressBlocksCallSpec F 4096 (heap pa sa) stPtr blkPtr dqBlk st n bs))
+    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec) :
+    AbiCallOk onExit (pl.symAddr handshakeKeysDeriveSym) ctx
+      (handshakeKeysDeriveSpec (pqxdhDeriveKeys F) heap sretPtr secretsPtr dqSec secretsBs
+        pa sa stackNeed) := by
+  unfold handshakeKeysDeriveSym
+  rw [hpl.sym_40]
+  exact handshake_keys_derive_atom_of_ctx_ok F heap sretPtr secretsPtr dqSec secretsBs pa sa
+    stackNeed hstack hpl hder hcrypto hrt hsha256 hmemset
 
 theorem handshake_keys_derive_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -555,11 +596,10 @@ theorem handshake_keys_derive_sym_ok {onExit : ProcessOutcome → Prop} {pl : Li
     (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec) :
     AbiCallOk onExit (pl.symAddr handshakeKeysDeriveSym) ctx
       (handshakeKeysDeriveSpec (pqxdhDeriveKeys F) heap sretPtr secretsPtr dqSec secretsBs
-        pa sa stackNeed) := by
-  unfold handshakeKeysDeriveSym
-  rw [hpl.sym_40]
-  exact handshake_keys_derive_atom_ok F heap sretPtr secretsPtr dqSec secretsBs pa sa stackNeed
-    hstack hpl hrat hcrypto hrt hsha256 hmemset
+        pa sa stackNeed) :=
+  handshake_keys_derive_sym_of_ctx_ok F heap sretPtr secretsPtr dqSec secretsBs pa sa stackNeed
+    hstack hpl (Entails.trans hrat protocolRatchetPqxdhCtx_to_handshakeKeysDerive)
+    hcrypto hrt hsha256 hmemset
 
 /-! ## 3. `P122` `<Pqxdh as Handshake>::accept` Result Layout & `AbiSpec` -/
 
@@ -613,32 +653,6 @@ theorem handshake_keys_derive_sym_ok {onExit : ProcessOutcome → Prop} {pl : Li
       RustBoxSliceOwn block ctBoxPtr dqCt ctBs ∗
       heap pa sa
 
-@[simp] theorem pqxdhAcceptSpec_frameX16 (F : ShaCompress)
-    (kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8))
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr paramsPtr ctBoxPtr : BitVec 64) (dqP dqCt : Dfrac)
-    (ourIk : IdentityKey) (ourIdSk : PrivateKey) (ourSpkKp : KeyPair)
-    (theirIk : IdentityKey) (theirEk : PublicKey)
-    (kpkPub kpkSec ctBs : List (BitVec 8))
-    (ourOpkKp : Option KeyPair) (selfSess : Bool)
-    (pa sa pn sln sn : Nat) :
-    (pqxdhAcceptSpec F kyberDecaps heap block sretPtr paramsPtr ctBoxPtr dqP dqCt
-      ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess
-      pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem pqxdhAcceptSpec_frameX30 (F : ShaCompress)
-    (kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8))
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr paramsPtr ctBoxPtr : BitVec 64) (dqP dqCt : Dfrac)
-    (ourIk : IdentityKey) (ourIdSk : PrivateKey) (ourSpkKp : KeyPair)
-    (theirIk : IdentityKey) (theirEk : PublicKey)
-    (kpkPub kpkSec ctBs : List (BitVec 8))
-    (ourOpkKp : Option KeyPair) (selfSess : Bool)
-    (pa sa pn sln sn : Nat) :
-    (pqxdhAcceptSpec F kyberDecaps heap block sretPtr paramsPtr ctBoxPtr dqP dqCt
-      ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess
-      pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames pqxdhAcceptSpec
 
 end LibsignalBinary.Proofs.Protocol.Pqxdh2

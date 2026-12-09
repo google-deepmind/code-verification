@@ -20,7 +20,7 @@ import ProofLib.Sep.Tactics
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
 - **Purpose**: Connects the state-passing read-write `LowIR` evaluator (`evalStateOps`,
   `evalStateFuel`, `evalState`) directly to `VDec.IR.wpOps` and `VDec.IR.IRReaches` over
-  `Carbon.SepProp`. Forces `.full` on initialized RW bytes and `ptsToUninit` on uninitialized RW
+  `AtomSep.SepProp`. Forces `.full` on initialized RW bytes and `ptsToUninit` on uninitialized RW
   bytes, enforces pairwise disjointness across all `rwRegions` and `roRegions` via `∗`, and
   discharges store updates inside `wpOps` via `wpOps_bupd` so no `|==>` escapes.
 -/
@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace VDec.Extract
 
-open Arm64 Carbon VDec.IR
+open Arm64 AtomSep VDec.IR
 
 /-! ## Read-Write Region Ownership Predicates -/
 
@@ -75,7 +75,7 @@ private theorem encodeStoreVal_len (w : MemWidth) (v : Val) :
 protected theorem _root_.Arm64.leBytes128_word128OfBytesLE {bs : List (BitVec 8)}
     (h : bs.length = 16) :
     Arm64.leBytes128 (Arm64.word128OfBytesLE bs 0) = bs := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega : 0 + 16 ≤ bs.length),
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega : 0 + 16 ≤ bs.length),
       List.drop_zero, List.take_of_length_le (by omega)]
 
 /-! ## Bridge Lemmas (`rwBytesOwn` ↔ `ptsTo` / `ptsToUninit`) -/
@@ -880,7 +880,7 @@ theorem readStateMem_ro_of_noOverlap {roBase addr : BitVec 64} {roBs : List (Bit
     (hno : ∀ r ∈ rw, ¬ ((addr - r.1).toNat + w.bytes ≤ r.2.length))
     (hbnd : (addr - roBase).toNat + w.bytes ≤ roBs.length) :
     readStateMem ((roBase, roBs) :: roRest) rw addr w =
-      some (Carbon.Pure.readSlice roBs (addr - roBase).toNat w.bytes) :=
+      some (AtomSep.Pure.readSlice roBs (addr - roBase).toNat w.bytes) :=
   readStateMem_ro_in (readRWRegions_miss_of_noOverlap hno) hbnd
 
 /-- 16-byte counterpart of `readStateMem_ro_of_noOverlap`. -/
@@ -889,7 +889,7 @@ theorem readStateMem16_ro_of_noOverlap {roBase addr : BitVec 64} {roBs : List (B
     (hno : ∀ r ∈ rw, ¬ ((addr - r.1).toNat + 16 ≤ r.2.length))
     (hbnd : (addr - roBase).toNat + 16 ≤ roBs.length) :
     readStateMem16 ((roBase, roBs) :: roRest) rw addr =
-      some (Carbon.Pure.readSlice roBs (addr - roBase).toNat 16) :=
+      some (AtomSep.Pure.readSlice roBs (addr - roBase).toNat 16) :=
   readStateMem16_ro_in (readRWRegions16_miss_of_noOverlap hno) hbnd
 
 /-- 32-byte counterpart of `readStateMem_ro_of_noOverlap`. -/
@@ -898,7 +898,7 @@ theorem readStateMem32_ro_of_noOverlap {roBase addr : BitVec 64} {roBs : List (B
     (hno : ∀ r ∈ rw, ¬ ((addr - r.1).toNat + 32 ≤ r.2.length))
     (hbnd : (addr - roBase).toNat + 32 ≤ roBs.length) :
     readStateMem32 ((roBase, roBs) :: roRest) rw addr =
-      some (Carbon.Pure.readSlice roBs (addr - roBase).toNat 32) :=
+      some (AtomSep.Pure.readSlice roBs (addr - roBase).toNat 32) :=
   readStateMem32_ro_in (readRWRegions32_miss_of_noOverlap hno) hbnd
 
 /-- Direct head-RO reduction for `readStateMem` under `RWRODisjoint rw ((roBase, roBs) :: roRest)`. -/
@@ -907,7 +907,7 @@ theorem readStateMem_ro_of_rwRODisjoint {roBase addr : BitVec 64} {roBs : List (
     (hdisj : RWRODisjoint rw ((roBase, roBs) :: roRest))
     (hbnd : (addr - roBase).toNat + w.bytes ≤ roBs.length) :
     readStateMem ((roBase, roBs) :: roRest) rw addr w =
-      some (Carbon.Pure.readSlice roBs (addr - roBase).toNat w.bytes) :=
+      some (AtomSep.Pure.readSlice roBs (addr - roBase).toNat w.bytes) :=
   readStateMem_ro_in (readRWRegions_miss_of_rwRODisjoint hdisj (List.mem_cons_self ..) hbnd) hbnd
 
 /-- 16-byte counterpart of `readStateMem_ro_of_rwRODisjoint`. -/
@@ -916,7 +916,7 @@ theorem readStateMem16_ro_of_rwRODisjoint {roBase addr : BitVec 64} {roBs : List
     (hdisj : RWRODisjoint rw ((roBase, roBs) :: roRest))
     (hbnd : (addr - roBase).toNat + 16 ≤ roBs.length) :
     readStateMem16 ((roBase, roBs) :: roRest) rw addr =
-      some (Carbon.Pure.readSlice roBs (addr - roBase).toNat 16) :=
+      some (AtomSep.Pure.readSlice roBs (addr - roBase).toNat 16) :=
   readStateMem16_ro_in (readRWRegions16_miss_of_rwRODisjoint hdisj (List.mem_cons_self ..) hbnd) hbnd
 
 /-- 32-byte counterpart of `readStateMem_ro_of_rwRODisjoint`. -/
@@ -925,7 +925,7 @@ theorem readStateMem32_ro_of_rwRODisjoint {roBase addr : BitVec 64} {roBs : List
     (hdisj : RWRODisjoint rw ((roBase, roBs) :: roRest))
     (hbnd : (addr - roBase).toNat + 32 ≤ roBs.length) :
     readStateMem32 ((roBase, roBs) :: roRest) rw addr =
-      some (Carbon.Pure.readSlice roBs (addr - roBase).toNat 32) :=
+      some (AtomSep.Pure.readSlice roBs (addr - roBase).toNat 32) :=
   readStateMem32_ro_in (readRWRegions32_miss_of_rwRODisjoint hdisj (List.mem_cons_self ..) hbnd) hbnd
 
 /-- From `rwRegionsOwn rw ∗ ptsTo roBase dq roBs`, every in-bounds `w`-byte read inside
@@ -953,7 +953,7 @@ theorem rwRegionsOwn_ptsTo_readStateMem_ro (rw : List RWRegion)
       ⌜∀ (addr : BitVec 64) (w : MemWidth),
         (addr - roBase).toNat + w.bytes ≤ roBs.length →
         readStateMem ((roBase, roBs) :: roRest) rw addr w =
-          some (Carbon.Pure.readSlice roBs (addr - roBase).toNat w.bytes)⌝ :=
+          some (AtomSep.Pure.readSlice roBs (addr - roBase).toNat w.bytes)⌝ :=
   Entails.trans (rwRegionsOwn_ptsTo_readRWRegions_miss rw roBase dq roBs)
     (pure_elim fun hmiss => pure_intro fun addr w hbnd =>
       readStateMem_ro_in (hmiss addr w hbnd) hbnd)
@@ -965,7 +965,7 @@ theorem rwRegionsOwn_ptsTo_readStateMem16_ro (rw : List RWRegion)
       ⌜∀ (addr : BitVec 64),
         (addr - roBase).toNat + 16 ≤ roBs.length →
         readStateMem16 ((roBase, roBs) :: roRest) rw addr =
-          some (Carbon.Pure.readSlice roBs (addr - roBase).toNat 16)⌝ := by
+          some (AtomSep.Pure.readSlice roBs (addr - roBase).toNat 16)⌝ := by
   have hro : (rwRegionsOwn rw ∗ ptsTo roBase dq roBs) ⊢
       ⌜RWRODisjoint rw [(roBase, roBs)]⌝ := by
     have h := rwRegionsOwn_regionsOwn_disjoint rw [(roBase, dq, roBs)]
@@ -1791,7 +1791,7 @@ theorem evalStateOps_sound {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
       | undef64 | loadQ _ | loadPairQ _ | loadVecN _ _ _
       | storeD _ _ | storeQ _ _ | storePairQ _ _ _ | storeVecN _ _ _
       | loadAtomic _ _ _ | storeAtomic _ _ _ | atomicRmw _ _ _ _ _ | cas _ _ _ _ _ | stxr _ _ _
-      | call _ _ _ | callIndirect _ _ _ =>
+      | call _ _ _ _ | callIndirect _ _ _ _ _ _ =>
           simp [evalStateOps] at heval
 
 /-- Once-and-for-all soundness of `evalStateFuel` into `IRReaches` (covers both DAGs and loops). -/
@@ -1852,7 +1852,7 @@ theorem evalStateFuel_sound {fn : IRFn} {callees : CalleeEnv} {ab : AllocaId →
                       simp only [hsw] at heval
                       dsimp only [wpTerm]
                       exact wpSwitch_of_lookupSwitch hsw (ih heval)
-              | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ | unreachable =>
+              | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ _ _ | unreachable =>
                   simp [hterm] at heval
 
 /-- Disjointness-aware variant of `evalStateFuel_sound`: extracts `RWRegionsDisjoint rw` and

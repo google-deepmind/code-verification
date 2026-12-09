@@ -38,11 +38,11 @@ namespace LibsignalBinary.Proofs.Cli.SmallDeserPool3
 
 open Arm64 (BitfieldOp USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails Dfrac GName AbiSpec AbiCallOk Reaches
+open AtomSep (SepProp SepPersistent Entails Dfrac GName AbiSpec AbiCallOk Reaches
   StackBelow ptsTo ptsToU64 ptsToUninit regsOwn
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_mono_right)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (Gib2IfacePred MallocngPlacement MallocngDepsIfaceAt MallocngIface
   MallocngBlock MallocngHeapPAt MallocngHeapCorePAt maxHeapPhysInit maxMallocReqAt
@@ -218,12 +218,7 @@ theorem mkDeserPoolIface_ctx_eq {onExit : ProcessOutcome → Prop} {pl : LinkPla
     ptsToUninit ptr req ∗ block ptr req ∗
     heap (physAvail - DESER_SMALL_ALLOC_PHYS) (slotsAvail - DESER_SMALL_ALLOC_SLOTS)
 
-@[simp] theorem rdlAllocSmall64Spec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pa sa sn : Nat) :
-    (rdlAllocSmall64Spec heap block pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem rdlAllocSmall64Spec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pa sa sn : Nat) :
-    (rdlAllocSmall64Spec heap block pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlAllocSmall64Spec
 
 private theorem deserPoolHeap_lend_seed (γ : GName) (pl : LinkPlacement)
     {gid0 pa sa : Nat} (hp : DESER_SMALL_ALLOC_PHYS ≤ pa) (hs : DESER_SMALL_ALLOC_SLOTS ≤ sa) :
@@ -304,12 +299,7 @@ attribute [local simp] rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
       ptsToUninit newPtr newCap ∗ block newPtr newCap ∗
       heap (physAvail - DESER_SMALL_ALLOC_PHYS) (slotsAvail - DESER_SMALL_ALLOC_SLOTS)
 
-@[simp] theorem finishGrowU8Small64Spec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (outPtr : BitVec 64) (pa sa sn : Nat) :
-    (finishGrowU8Small64Spec heap block outPtr pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem finishGrowU8Small64Spec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (outPtr : BitVec 64) (pa sa sn : Nat) :
-    (finishGrowU8Small64Spec heap block outPtr pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames finishGrowU8Small64Spec
 
 @[expose] def handshakeDoReserveSmall64Spec (heap : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
@@ -329,12 +319,7 @@ attribute [local simp] rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
       ptsToUninit newPtr newCap ∗ block newPtr newCap ∗
       heap (physAvail - DESER_SMALL_ALLOC_PHYS) (slotsAvail - DESER_SMALL_ALLOC_SLOTS)
 
-@[simp] theorem handshakeDoReserveSmall64Spec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64) (pa sa sn : Nat) :
-    (handshakeDoReserveSmall64Spec heap block selfPtr oldPtr pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem handshakeDoReserveSmall64Spec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64) (pa sa sn : Nat) :
-    (handshakeDoReserveSmall64Spec heap block selfPtr oldPtr pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames handshakeDoReserveSmall64Spec
 
 theorem rawVecGrowCap_zero_le_64 {req : Nat} (h : req ≤ 64) : rawVecGrowCap 0 req ≤ 64 := by
   unfold rawVecGrowCap VerifiedLibraries.RustStd.Pure.MIN_NON_ZERO_CAP_U8

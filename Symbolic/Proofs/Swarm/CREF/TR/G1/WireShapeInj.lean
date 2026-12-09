@@ -37,6 +37,7 @@ public import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.SymEnc
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.TrWireMsg
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.Trunc
+import Symbolic.Proofs.Swarm.CREF.GammaBridge
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.G1.ShapeAddr
 import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepMac
@@ -98,27 +99,6 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 open Symbolic.Swarm.CREF.TR.RecvRep (gamma_concat)
 open Symbolic.Swarm.CREF.TR.RecvDecStep (shape_kdfExtract_tr shape_concat_tr)
 
-unseal DY.Bytes in
-private instance subKdf0WSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subConcat0WSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction concretizeConcat (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSym0WSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSym i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, symFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subDhPkWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subTrunc0WSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction concretizeTrunc (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-
 theorem kdfExtract_injective {s₁ i₁ s₂ i₂ : DY.Bytes}
     (h : KdfExtract.kdfExtract s₁ i₁ = KdfExtract.kdfExtract s₂ i₂) : s₁ = s₂ ∧ i₁ = i₂ := by
   have h1 := congrArg (fun x => x.view? DY.KdfExtract.KdfExtract.SubF) h
@@ -131,8 +111,7 @@ theorem kdfExtract_injective {s₁ i₁ s₂ i₂ : DY.Bytes}
   exact ⟨rfl, rfl⟩
 
 theorem shape_hmac_inj (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {k₁ m₁ k₂ m₂ : DY.Bytes}
-    (h : (gamma' i S g (hmac k₁ m₁)).shape = (gamma' i S g (hmac k₂ m₂)).shape) :
+    {k₁ m₁ k₂ m₂ : DY.Bytes} (h : (gamma' i S g (hmac k₁ m₁)).shape = (gamma' i S g (hmac k₂ m₂)).shape) :
     (gamma' i S g k₁).shape = (gamma' i S g k₂).shape ∧
     (gamma' i S g m₁).shape = (gamma' i S g m₂).shape := by
   unfold hmac at h
@@ -140,8 +119,7 @@ theorem shape_hmac_inj (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g
   exact kdfExtract_injective h
 
 theorem shape_trMsgKeys_macKey_inj (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {pqSalt₁ seed₁ pqSalt₂ seed₂ : DY.Bytes}
-    (h : (gamma' i S g (trMsgKeys pqSalt₁ seed₁).macKey).shape =
+    {pqSalt₁ seed₁ pqSalt₂ seed₂ : DY.Bytes} (h : (gamma' i S g (trMsgKeys pqSalt₁ seed₁).macKey).shape =
          (gamma' i S g (trMsgKeys pqSalt₂ seed₂).macKey).shape) :
     (gamma' i S g pqSalt₁).shape = (gamma' i S g pqSalt₂).shape ∧
     (gamma' i S g seed₁).shape = (gamma' i S g seed₂).shape := by
@@ -166,8 +144,7 @@ theorem shape_inp_honest_inj (i : ExternInterpretation) (S : OpaqueSymbolSemanti
   obtain ⟨hpeer, hwire⟩ := concat_injective hcat2
   exact ⟨hpq, hseed, hmy, hpeer, hwire⟩
 
-theorem gamma_kdfExtract_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (s ikm : DY.Bytes) :
+theorem gamma_kdfExtract_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (s ikm : DY.Bytes) :
     gamma i S g (KdfExtract.kdfExtract s ikm) =
       CryptoGames.HMAC.hmacWith (DY.Libsignal.Refinement.sha256CompressFunction i)
         (gamma i S g s) (gamma i S g ikm) := by
@@ -176,10 +153,8 @@ theorem gamma_kdfExtract_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantic
   rw [DY.Bytes.rec_eq (concretizeKdf i) (concretizeAll i S g)]
   rfl
 
-theorem gamma_hmac_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (k m : DY.Bytes) :
-    gamma i S g (hmac k m) =
-      CryptoGames.HMAC.hmacWith (DY.Libsignal.Refinement.sha256CompressFunction i)
+theorem gamma_hmac_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (k m : DY.Bytes) :
+    gamma i S g (hmac k m) = CryptoGames.HMAC.hmacWith (DY.Libsignal.Refinement.sha256CompressFunction i)
         (gamma i S g k) (gamma i S g m) :=
   gamma_kdfExtract_tr i S g k m
 
@@ -193,8 +168,7 @@ theorem gamma_hkdfBlock2_eq (i : ExternInterpretation) (S : OpaqueSymbolSemantic
     (info : DY.Bytes) {prk₁ prk₂ : DY.Bytes} (hprk : gamma i S g prk₁ = gamma i S g prk₂) :
     gamma i S g (hkdfBlock2 prk₁ info) = gamma i S g (hkdfBlock2 prk₂ info) := by
   dsimp only [hkdfBlock2]
-  rw [gamma_hmac_tr, gamma_hmac_tr,
-      gamma_concat i S g (hkdfBlock1 prk₁ info),
+  rw [gamma_hmac_tr, gamma_hmac_tr, gamma_concat i S g (hkdfBlock1 prk₁ info),
       gamma_concat i S g (hkdfBlock1 prk₂ info),
       hprk, gamma_hkdfBlock1_eq i S g info hprk]
 
@@ -202,51 +176,40 @@ theorem gamma_hkdfBlock3_eq (i : ExternInterpretation) (S : OpaqueSymbolSemantic
     (info : DY.Bytes) {prk₁ prk₂ : DY.Bytes} (hprk : gamma i S g prk₁ = gamma i S g prk₂) :
     gamma i S g (hkdfBlock3 prk₁ info) = gamma i S g (hkdfBlock3 prk₂ info) := by
   dsimp only [hkdfBlock3]
-  rw [gamma_hmac_tr, gamma_hmac_tr,
-      gamma_concat i S g (hkdfBlock2 prk₁ info),
+  rw [gamma_hmac_tr, gamma_hmac_tr, gamma_concat i S g (hkdfBlock2 prk₁ info),
       gamma_concat i S g (hkdfBlock2 prk₂ info),
       hprk, gamma_hkdfBlock2_eq i S g info hprk]
 
 theorem gamma_trMsgKeys_eq_of_gamma_eq (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {pqSalt₁ seed₁ pqSalt₂ seed₂ : DY.Bytes}
-    (hpq : gamma i S g pqSalt₁ = gamma i S g pqSalt₂)
+    {pqSalt₁ seed₁ pqSalt₂ seed₂ : DY.Bytes} (hpq : gamma i S g pqSalt₁ = gamma i S g pqSalt₂)
     (hseed : gamma i S g seed₁ = gamma i S g seed₂) :
     gamma i S g (trMsgKeys pqSalt₁ seed₁).cipherKey = gamma i S g (trMsgKeys pqSalt₂ seed₂).cipherKey ∧
     gamma i S g (trMsgKeys pqSalt₁ seed₁).macKey = gamma i S g (trMsgKeys pqSalt₂ seed₂).macKey ∧
     gamma i S g (trMsgKeys pqSalt₁ seed₁).iv = gamma i S g (trMsgKeys pqSalt₂ seed₂).iv := by
   have hprk : gamma i S g (hmac pqSalt₁ seed₁) = gamma i S g (hmac pqSalt₂ seed₂) := by
     rw [gamma_hmac_tr, gamma_hmac_tr, hpq, hseed]
-  exact ⟨gamma_hkdfBlock1_eq i S g _ hprk,
-         gamma_hkdfBlock2_eq i S g _ hprk,
-         gamma_hkdfBlock3_eq i S g _ hprk⟩
+  exact ⟨gamma_hkdfBlock1_eq i S g _ hprk, gamma_hkdfBlock2_eq i S g _ hprk, gamma_hkdfBlock3_eq i S g _ hprk⟩
 
-theorem gamma_symEnc_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (k iv m : DY.Bytes) :
-    gamma i S g (SymEnc.symEnc k iv m) =
-      (i DY.Libsignal.Refinement.aesCbcEncryptSymbol
+theorem gamma_symEnc_tr (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (k iv m : DY.Bytes) :
+    gamma i S g (SymEnc.symEnc k iv m) = (i DY.Libsignal.Refinement.aesCbcEncryptSymbol
         [gamma i S g m, gamma i S g k, (gamma i S g iv).take 16]).getD [] := by
   unfold gamma gamma'
   show ((({ key := k, iv := iv, msg := m } : DY.SymEnc.Enc.SubF DY.Bytes).pack).rec (concretizeAll i S g)).bytes = _
   rw [DY.Bytes.rec_eq (concretizeSym i) (concretizeAll i S g)]
   rfl
 
-theorem gamma_m_eq_ptext_of_decOk
-    (i : ExternInterpretation) (hEq : ExternCryptoLawsHold i)
+theorem gamma_m_eq_ptext_of_decOk (i : ExternInterpretation) (hEq : ExternCryptoLawsHold i)
     (S : OpaqueSymbolSemantics) (g : Ghost)
     {pqSalt_s seed_s m_s k_own mkSeed : DY.Bytes} {ctBytes ptext : HwBytes}
-    (hpq : gamma i S g pqSalt_s = gamma i S g k_own)
-    (hseed : gamma i S g seed_s = gamma i S g mkSeed)
+    (hpq : gamma i S g pqSalt_s = gamma i S g k_own) (hseed : gamma i S g seed_s = gamma i S g mkSeed)
     (hct : gamma i S g (SymEnc.symEnc (trMsgKeys pqSalt_s seed_s).cipherKey
             (trMsgKeys pqSalt_s seed_s).iv m_s) = ctBytes)
-    (hDecOk : i aesCbcDecryptSymbol
-      [ctBytes,
-       gamma i S g (trMsgKeys k_own mkSeed).cipherKey,
+    (hDecOk : i aesCbcDecryptSymbol [ctBytes, gamma i S g (trMsgKeys k_own mkSeed).cipherKey,
        (gamma i S g (trMsgKeys k_own mkSeed).iv).take 16] = some ptext) :
     gamma i S g m_s = ptext := by
   obtain ⟨hck, _, hiv⟩ := gamma_trMsgKeys_eq_of_gamma_eq i S g hpq hseed
   rw [← hct, gamma_symEnc_tr, hck, hiv,
-      hEq.aes_cbc_decrypt_inverts_encrypt (gamma i S g m_s)
-        (gamma i S g (trMsgKeys k_own mkSeed).cipherKey)
+      hEq.aes_cbc_decrypt_inverts_encrypt (gamma i S g m_s) (gamma i S g (trMsgKeys k_own mkSeed).cipherKey)
         ((gamma i S g (trMsgKeys k_own mkSeed).iv).take 16)] at hDecOk
   exact Option.some.inj hDecOk
 
@@ -270,8 +233,7 @@ theorem version_eq_messageVersion_of_recvSeed {st₀ : TRState} {msg₀ : TRSign
   · assumption
   · contradiction
 
-theorem length_hmac_tr (k m : DY.Bytes) :
-    (hmac k m).length = 32 := by
+theorem length_hmac_tr (k m : DY.Bytes) : (hmac k m).length = 32 := by
   simp only [hmac, KdfExtract.kdfExtract]
   grind [DY.KdfExtract.KdfExtract.SubF.length_eq_1]
 
@@ -283,18 +245,17 @@ theorem parseTrSignalMsg_trHonestWireMsg_computeMac
     (rk_s : DY.Bytes) (ns_s pn_s : UInt32) (ct_s pqMsg_s macKey myIk peerIk : DY.Bytes) :
     let wire_s := trHonestWireMsg rk_s ns_s pn_s ct_s pqMsg_s
     let mac_s := computeMac macKey myIk peerIk wire_s
-    parseTrSignalMsg (Concat.concat wire_s mac_s) =
-      some { wire := wire_s
-             mac := mac_s
-             version := messageVersion
-             ratchetKey := rk_s
-             counter := ns_s
-             ciphertext := ct_s
-             pqRatchet := pqMsg_s } := by
+    parseTrSignalMsg (Concat.concat wire_s mac_s) = some
+      { wire := wire_s
+        mac := mac_s
+        version := messageVersion
+        ratchetKey := rk_s
+        counter := ns_s
+        ciphertext := ct_s
+        pqRatchet := pqMsg_s } := by
   intro wire_s mac_s
   unfold parseTrSignalMsg
-  have hmac_len : mac_s.length = Trunc.trunc8Length :=
-    length_computeMac_tr macKey myIk peerIk wire_s
+  have hmac_len : mac_s.length = Trunc.trunc8Length := length_computeMac_tr macKey myIk peerIk wire_s
   have hlen : (Concat.concat wire_s mac_s).length - Trunc.trunc8Length = wire_s.length := by
     rw [Concat.length_concat, hmac_len]; omega
   rw [hlen, Concat.split_concat]
@@ -329,11 +290,9 @@ theorem parseTrSignalMsg_eq_some_inv {t₀ : DY.Bytes} {msg₀ : TRSignalMsg}
 
 /-- Authentic decrypt representation `(t', msg', ptTerm, pqSalt)` witnessing MAC verification and
 ciphertext decryption under `trMsgKeys pqSalt mkSeed`. -/
-@[expose] def AuthenticDecryptRep
-    (interpretation : ExternInterpretation)
+@[expose] def AuthenticDecryptRep (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
-    (b ptext : HwBytes) (msg₀ : TRSignalMsg) (st₀ : TRState)
-    (mkSeed k_own : DY.Bytes) : Prop :=
+    (b ptext : HwBytes) (msg₀ : TRSignalMsg) (st₀ : TRState) (mkSeed k_own : DY.Bytes) : Prop :=
   ∃ (t' : DY.Bytes) (msg' : TRSignalMsg) (ptTerm pqSalt : DY.Bytes),
     t' ∈ recvRepresentations interpretation r₀ S g ms b ∧
     t'.AttackerKnows (runTraceMoves r₀ ms) ∧
@@ -346,52 +305,36 @@ ciphertext decryption under `trMsgKeys pqSalt mkSeed`. -/
     msg'.counter = msg₀.counter ∧
     gamma interpretation S g msg'.pqRatchet = gamma interpretation S g msg₀.pqRatchet ∧
     msg'.mac = computeMac (trMsgKeys pqSalt mkSeed).macKey st₀.peerIk st₀.myIk msg'.wire ∧
-    DY.SymEnc.symDec (trMsgKeys pqSalt mkSeed).cipherKey (trMsgKeys pqSalt mkSeed).iv msg'.ciphertext =
-      some ptTerm ∧
+    DY.SymEnc.symDec (trMsgKeys pqSalt mkSeed).cipherKey (trMsgKeys pqSalt mkSeed).iv msg'.ciphertext = some ptTerm ∧
     gamma interpretation S g ptTerm = ptext
 
 theorem g1b_honest_send_branch_core
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
-    (b ptext : HwBytes) (parsed : SignalMessage)
-    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed)
-    (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (st₀ : TRState)
-    (mkSeed : DY.Bytes) (hseed : recvSeed st₀ msg₀ = some mkSeed)
-    (k_own : DY.Bytes)
-    (hDecOk : interpretation aesCbcDecryptSymbol
-      [parsed.ciphertext,
+    (b ptext : HwBytes) (parsed : SignalMessage) (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed)
+    (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
+    (hparse₀ : parseTrSignalMsg t₀ = some msg₀) (st₀ : TRState)
+    (mkSeed : DY.Bytes) (hseed : recvSeed st₀ msg₀ = some mkSeed) (k_own : DY.Bytes)
+    (hDecOk : interpretation aesCbcDecryptSymbol [parsed.ciphertext,
        gamma interpretation S g (trMsgKeys k_own mkSeed).cipherKey,
        (gamma interpretation S g (trMsgKeys k_own mkSeed).iv).take 16] = some ptext)
     (salt₁ pqSalt_s seed_s myIk_s peerIk_s a_s m_s pqMsg_s : DY.Bytes) (ns_s pn_s : UInt32)
-    (hsalt_gamma : gamma interpretation S g salt₁ = gamma interpretation S g k_own)
-    (hmac_eq : msg₀.mac =
-      computeMac (trMsgKeys pqSalt_s seed_s).macKey myIk_s peerIk_s
-        (trHonestWireMsg (dhPk a_s) ns_s pn_s
+    (hsalt_gamma : gamma interpretation S g salt₁ = gamma interpretation S g k_own) (hmac_eq : msg₀.mac =
+      computeMac (trMsgKeys pqSalt_s seed_s).macKey myIk_s peerIk_s (trHonestWireMsg (dhPk a_s) ns_s pn_s
           (SymEnc.symEnc (trMsgKeys pqSalt_s seed_s).cipherKey (trMsgKeys pqSalt_s seed_s).iv m_s)
           pqMsg_s))
-    (hsh_inp :
-      (gamma' interpretation S g
-        (hmac (trMsgKeys pqSalt_s seed_s).macKey
-          (Concat.concat myIk_s (Concat.concat peerIk_s
-            (trHonestWireMsg (dhPk a_s) ns_s pn_s
+    (hsh_inp : (gamma' interpretation S g (hmac (trMsgKeys pqSalt_s seed_s).macKey
+          (Concat.concat myIk_s (Concat.concat peerIk_s (trHonestWireMsg (dhPk a_s) ns_s pn_s
               (SymEnc.symEnc (trMsgKeys pqSalt_s seed_s).cipherKey (trMsgKeys pqSalt_s seed_s).iv m_s)
               pqMsg_s))))).shape =
-      (gamma' interpretation S g
-        (hmac (trMsgKeys salt₁ mkSeed).macKey
+      (gamma' interpretation S g (hmac (trMsgKeys salt₁ mkSeed).macKey
           (Concat.concat st₀.peerIk (Concat.concat st₀.myIk msg₀.wire)))).shape)
-    (hpqSalt_kn : pqSalt_s.AttackerKnows (runTraceMoves r₀ ms))
-    (ht'_kn :
-      (Concat.concat
+    (hpqSalt_kn : pqSalt_s.AttackerKnows (runTraceMoves r₀ ms)) (ht'_kn : (Concat.concat
         (trHonestWireMsg (dhPk a_s) ns_s pn_s
           (SymEnc.symEnc (trMsgKeys pqSalt_s seed_s).cipherKey (trMsgKeys pqSalt_s seed_s).iv m_s)
           pqMsg_s)
         msg₀.mac).AttackerKnows (runTraceMoves r₀ ms))
-    (hrk_eq : dhPk a_s = msg₀.ratchetKey)
-    (hseed_eq : seed_s = mkSeed)
-    (hmyIk_eq : myIk_s = st₀.peerIk)
+    (hrk_eq : dhPk a_s = msg₀.ratchetKey) (hseed_eq : seed_s = mkSeed) (hmyIk_eq : myIk_s = st₀.peerIk)
     (hpeerIk_eq : peerIk_s = st₀.myIk) :
     AuthenticDecryptRep interpretation r₀ S g ms b ptext msg₀ st₀ mkSeed k_own := by
   let ct_s := SymEnc.symEnc (trMsgKeys pqSalt_s seed_s).cipherKey (trMsgKeys pqSalt_s seed_s).iv m_s
@@ -405,19 +348,15 @@ theorem g1b_honest_send_branch_core
       counter := ns_s
       ciphertext := ct_s
       pqRatchet := pqMsg_s }
-  obtain ⟨hpq_sh, hseed_sh, _, _, hwire_sh⟩ :=
-    shape_inp_honest_inj interpretation S g hsh_inp
+  obtain ⟨hpq_sh, hseed_sh, _, _, hwire_sh⟩ := shape_inp_honest_inj interpretation S g hsh_inp
   have hpq_gamma : gamma interpretation S g pqSalt_s = gamma interpretation S g k_own :=
     (gamma_eq_of_shape_eq interpretation S g pqSalt_s salt₁ hpq_sh).trans hsalt_gamma
   have hseed_gamma : gamma interpretation S g seed_s = gamma interpretation S g mkSeed :=
     gamma_eq_of_shape_eq interpretation S g seed_s mkSeed hseed_sh
   have hwire_gamma_eq : gamma interpretation S g wire_s = gamma interpretation S g msg₀.wire :=
     gamma_eq_of_shape_eq interpretation S g wire_s msg₀.wire hwire_sh
-  obtain ⟨v₀, pc₀, ev₀, hwire₀_eq, _⟩ :=
-    parseTrSignalMsg_eq_some_inv hparse₀
-  have hwire_sh' :
-      (gamma' interpretation S g
-        (DY.TrWire.trWireMsg messageVersion (dhPk a_s) ns_s pn_s
+  obtain ⟨v₀, pc₀, ev₀, hwire₀_eq, _⟩ := parseTrSignalMsg_eq_some_inv hparse₀
+  have hwire_sh' : (gamma' interpretation S g (DY.TrWire.trWireMsg messageVersion (dhPk a_s) ns_s pn_s
           ct_s pqMsg_s DY.TrWire.canonicalVariation)).shape =
       (gamma' interpretation S g
         (DY.TrWire.trWireMsg v₀ msg₀.ratchetKey msg₀.counter pc₀ msg₀.ciphertext msg₀.pqRatchet ev₀)).shape := by
@@ -428,8 +367,7 @@ theorem g1b_honest_send_branch_core
       messageVersion (dhPk a_s) ns_s pn_s ct_s pqMsg_s DY.TrWire.canonicalVariation
       v₀ msg₀.ratchetKey msg₀.counter pc₀ msg₀.ciphertext msg₀.pqRatchet ev₀
       hwire_sh'
-  have hver_eq : messageVersion = msg₀.version :=
-    (version_eq_messageVersion_of_recvSeed hseed).symm
+  have hver_eq : messageVersion = msg₀.version := (version_eq_messageVersion_of_recvSeed hseed).symm
   have hct_gamma_eq : gamma interpretation S g ct_s = gamma interpretation S g msg₀.ciphertext :=
     gamma_eq_of_shape_eq interpretation S g ct_s msg₀.ciphertext hsh_ct
   have hpqMsg_gamma_eq : gamma interpretation S g pqMsg_s = gamma interpretation S g msg₀.pqRatchet :=
@@ -438,8 +376,7 @@ theorem g1b_honest_send_branch_core
     gamma_eq_of_shape_eq interpretation S g (dhPk a_s) msg₀.ratchetKey hsh_rk
   obtain ⟨_, _, _, hmsg₀_prop⟩ := ht₀
   obtain ⟨hwire₀_take, hmac₀_drop, hmac₀_ns, htry₀⟩ := hmsg₀_prop msg₀ hparse₀
-  have hwire_take : gamma interpretation S g wire_s = b.take (b.length - 8) :=
-    hwire_gamma_eq.trans hwire₀_take
+  have hwire_take : gamma interpretation S g wire_s = b.take (b.length - 8) := hwire_gamma_eq.trans hwire₀_take
   have ht'_gamma : gamma interpretation S g t' = b := by
     dsimp only [t']
     rw [gamma_concat, hwire_take, hmac₀_drop, List.take_append_drop]
@@ -455,14 +392,11 @@ theorem g1b_honest_send_branch_core
     subst hmsg_eq
     refine ⟨hwire_take, hmac₀_drop, hmac₀_ns, fun m hm => ?_⟩
     obtain ⟨hct_m, hrk_m, hpq_m, hctr_m, hver_m⟩ := htry₀ m hm
-    refine ⟨hct_gamma_eq.trans hct_m,
-            hrk_gamma_eq.trans hrk_m,
-            hpqMsg_gamma_eq.trans hpq_m,
+    refine ⟨hct_gamma_eq.trans hct_m, hrk_gamma_eq.trans hrk_m, hpqMsg_gamma_eq.trans hpq_m,
             by dsimp only [msg']; rw [hctr_eq, hctr_m],
             by dsimp only [msg']; rw [hver_eq, hver_m]⟩
   obtain ⟨hct₀_parsed, _, _, _, _⟩ := htry₀ parsed hTryFrom
-  have hct_parsed : gamma interpretation S g ct_s = parsed.ciphertext :=
-    hct_gamma_eq.trans hct₀_parsed
+  have hct_parsed : gamma interpretation S g ct_s = parsed.ciphertext := hct_gamma_eq.trans hct₀_parsed
   have hm_ptext : gamma interpretation S g m_s = ptext :=
     gamma_m_eq_ptext_of_decOk interpretation hEq S g hpq_gamma hseed_gamma hct_parsed hDecOk
   refine ⟨t', msg', m_s, pqSalt_s, ht'_mem, ht'_kn, hpqSalt_kn, hpq_gamma, ht'_gamma, hparse',
@@ -476,82 +410,12 @@ theorem g1b_honest_send_branch_core
 
 /-! ## Shape-Identity (`ShapeId`) and `dhPk (randTerm t 32)` Shape Inversion -/
 
-unseal DY.Bytes in
-private instance subRandomWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subDhWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subVariant0WSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrInitWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrSendStateWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrSendKeyWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrSendMsgWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrRecvStateWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrRecvState S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrRecvKeyWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrRecvKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrChainKeyWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subTrWire0WSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemPkWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemPk S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemEncapWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemEncap i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemSSWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemSS i S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemRejWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemRej S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subVkWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeVk S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSignWSI (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSign S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-
 /-- A term `u` whose `.shape` under `gamma'` is identically `u` (holds for all pure DR terms). -/
 @[expose] def ShapeId (u : DY.Bytes) : Prop :=
   ∀ (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost), (gamma' i S g u).shape = u
 
 theorem eq_of_shape_eq_of_shapeId {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {u₁ u₂ : DY.Bytes} (h₁ : ShapeId u₁) (h₂ : ShapeId u₂)
-    (hsh : (gamma' i S g u₁).shape = (gamma' i S g u₂).shape) :
+    {u₁ u₂ : DY.Bytes} (h₁ : ShapeId u₁) (h₂ : ShapeId u₂) (hsh : (gamma' i S g u₁).shape = (gamma' i S g u₂).shape) :
     u₁ = u₂ := by
   rw [h₁ i S g, h₂ i S g] at hsh
   exact hsh
@@ -578,8 +442,7 @@ theorem shapeId_literalToBytes (b : ByteArray) : ShapeId (Literal.literalToBytes
 theorem shapeId_randTerm32 (t : Nat) : ShapeId (randTerm t 32) :=
   fun i S g => shape_randTerm_of_ne_zero i S g t 32 (by decide)
 
-theorem shapeId_concat {l r : DY.Bytes} (hl : ShapeId l) (hr : ShapeId r) :
-    ShapeId (Concat.concat l r) := by
+theorem shapeId_concat {l r : DY.Bytes} (hl : ShapeId l) (hr : ShapeId r) : ShapeId (Concat.concat l r) := by
   intro i S g
   rw [shape_concat_tr, hl i S g, hr i S g]
 
@@ -587,262 +450,17 @@ theorem shapeId_dhPk {sk : DY.Bytes} (hsk : ShapeId sk) : ShapeId (dhPk sk) := b
   intro i S g
   rw [shape_dhPk_tr, hsk i S g]
 
-private theorem wsi_lift_partialFunDep
-    {f g : Type → Type} [DY.ALaCarte.FunctorSizeOf f] [DY.ALaCarte.FunctorSizeOf g]
-    [DY.ALaCarte.SubFunctorTC f g] [DY.ALaCarte.Representable g]
-    {motive : DY.ALaCarte.ContainerFor g → Prop}
-    (h : DY.ALaCarte.Container.PartialFunDep f (g := g) motive)
-    (x : f (DY.ALaCarte.ContainerFor g))
-    (rec : ∀ y : DY.ALaCarte.ContainerFor g,
-      sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf (DY.ALaCarte.SubFunctorTC.inj (g := g) x) → motive y) :
-    motive (DY.ALaCarte.Container.pack g (DY.ALaCarte.SubFunctorTC.inj (g := g) x)) :=
-  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.lift_partialFunDep h x rec
-
-unseal DY.Bytes in
-private theorem partialFunDep_not_dhPk
-    {SubF : Type → Type} [SubBytesFunctor SubF] [BytesFunctor.Has SubF]
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (sh_sk : DY.Bytes)
-    (gF : DY.Bytes.PartialFunction SubF ConcretizedTerm) [DY.Bytes.SubFunction gF (concretizeAll i S g)]
-    (hg : ∀ (x : SubF DY.Bytes) (rec : ∀ y : DY.Bytes, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x → ConcretizedTerm),
-      DY.Bytes.view? (gF x rec).shape DY.DiffieHellman.DhPk.SubF = none) :
-    DY.ALaCarte.Container.PartialFunDep SubF (g := DY.BytesF)
-      (fun u : DY.Bytes =>
-        DY.Bytes.view? (gamma' i S g u).shape DY.DiffieHellman.DhPk.SubF =
-          some { sk := sh_sk } →
-        ∃ sk : DY.Bytes, u = dhPk sk ∧ (gamma' i S g sk).shape = sh_sk) := by
-  intro x _ hview
-  rw [← DY.BytesView.pack_eq_container_pack x] at hview
-  change DY.Bytes.view? ((BytesView.pack x).rec (concretizeAll i S g)).shape DY.DiffieHellman.DhPk.SubF = _ at hview
-  rw [DY.Bytes.rec_eq gF (concretizeAll i S g) x, hg x _] at hview
-  contradiction
-
-unseal DY.Bytes in
-private theorem partialFunDep_dhPk
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (sh_sk : DY.Bytes) :
-    DY.ALaCarte.Container.PartialFunDep DY.DiffieHellman.DhPk.SubF (g := DY.BytesF)
-      (fun u : DY.Bytes =>
-        DY.Bytes.view? (gamma' i S g u).shape DY.DiffieHellman.DhPk.SubF =
-          some { sk := sh_sk } →
-        ∃ sk : DY.Bytes, u = dhPk sk ∧ (gamma' i S g sk).shape = sh_sk) := by
-  intro x _ hview
-  rw [← DY.BytesView.pack_eq_container_pack x] at hview ⊢
-  change DY.Bytes.view? ((BytesView.pack x).rec (concretizeAll i S g)).shape DY.DiffieHellman.DhPk.SubF = _ at hview
-  rw [DY.Bytes.rec_eq (concretizeDhPk i) (concretizeAll i S g) x] at hview
-  dsimp only [concretizeDhPk, node] at hview
-  rw [DY.BytesView.view_pack (SubF := DY.DiffieHellman.DhPk.SubF)] at hview
-  injection hview with h1
-  injection h1 with h2
-  exact ⟨x.sk, rfl, h2⟩
-
-unseal DY.Bytes in
-theorem view?_dhPk_shape_eq_some_inv
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+theorem view?_dhPk_shape_eq_some_inv (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (u : DY.Bytes) (sh_sk : DY.Bytes)
     (h : DY.Bytes.view? (gamma' i S g u).shape DY.DiffieHellman.DhPk.SubF = some { sk := sh_sk }) :
-    ∃ sk : DY.Bytes, u = dhPk sk ∧ (gamma' i S g sk).shape = sh_sk := by
-  refine DY.ALaCarte.Container.rec (f := DY.BytesF)
-    (motive := fun u : DY.Bytes =>
-      DY.Bytes.view? (gamma' i S g u).shape DY.DiffieHellman.DhPk.SubF =
-        some { sk := sh_sk } →
-      ∃ sk : DY.Bytes, u = dhPk sk ∧ (gamma' i S g sk).shape = sh_sk) ?_ u h
-  rintro ⟨⟨id, hid⟩, val⟩ rec
-  match id with
-  | 0 =>
-    exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeRandom g)
-      (fun _ _ => by dsimp only [concretizeRandom]; split <;> exact DY.BytesView.view?_pack_eq_none _ _)) val rec
-  | 1 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk concretizeLit (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 1 => omega
-  | 2 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk concretizeConcat (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 1 => omega
-  | 3 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_dhPk i S g sh_sk) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeDh i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 2 => omega
-  | 4 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKdf i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 1 => omega
-  | 5 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSym i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 1 => omega
-  | 6 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk concretizeTrunc (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 1 => omega
-  | 7 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeVariant i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 1 => omega
-  | 8 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKemPk S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKemEncap i) (fun _ _ => by dsimp only [concretizeKemEncap]; split <;> exact DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 2 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKemSS i S) (fun _ _ => by dsimp only [concretizeKemSS]; split <;> exact DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 3 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeKemRej S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 4 => omega
-  | 9 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeVk S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSign S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 2 => omega
-  | 10 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrInit S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrSendState S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 2 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrSendKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 3 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrSendMsg S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 4 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrRecvState S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 5 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrRecvKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 6 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeSpqrChainKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 7 => omega
-  | 11 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_dhPk i S g sh_sk (concretizeTrWire g) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 1 => omega
-  | n + 12 => omega
+    ∃ sk : DY.Bytes, u = dhPk sk ∧ (gamma' i S g sk).shape = sh_sk :=
+  Symbolic.Swarm.CREF.gamma'_view?_dhPk_shape_inv i S g u sh_sk h
 
-unseal DY.Bytes in
-private theorem partialFunDep_not_random
-    {SubF : Type → Type} [SubBytesFunctor SubF] [BytesFunctor.Has SubF]
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (t : Nat)
-    (gF : DY.Bytes.PartialFunction SubF ConcretizedTerm) [DY.Bytes.SubFunction gF (concretizeAll i S g)]
-    (hg : ∀ (x : SubF DY.Bytes) (rec : ∀ y : DY.Bytes, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x → ConcretizedTerm),
-      DY.Bytes.view? (gF x rec).shape DY.Random.Random = none) :
-    DY.ALaCarte.Container.PartialFunDep SubF (g := DY.BytesF)
-      (fun u : DY.Bytes =>
-        DY.Bytes.view? (gamma' i S g u).shape DY.Random.Random =
-          some { timestamp := t, size := 32 } →
-        u = randTerm t 32) := by
-  intro x _ hview
-  rw [← DY.BytesView.pack_eq_container_pack x] at hview
-  change DY.Bytes.view? ((BytesView.pack x).rec (concretizeAll i S g)).shape DY.Random.Random = _ at hview
-  rw [DY.Bytes.rec_eq gF (concretizeAll i S g) x, hg x _] at hview
-  contradiction
-
-unseal DY.Bytes in
-private theorem partialFunDep_random
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (t : Nat) :
-    DY.ALaCarte.Container.PartialFunDep DY.Random.Random (g := DY.BytesF)
-      (fun u : DY.Bytes =>
-        DY.Bytes.view? (gamma' i S g u).shape DY.Random.Random =
-          some { timestamp := t, size := 32 } →
-        u = randTerm t 32) := by
-  intro (x : DY.Random.Random DY.Bytes) _ hview
-  rw [← DY.BytesView.pack_eq_container_pack x] at hview ⊢
-  change DY.Bytes.view? ((BytesView.pack x).rec (concretizeAll i S g)).shape DY.Random.Random = _ at hview
-  rw [DY.Bytes.rec_eq (concretizeRandom g) (concretizeAll i S g) x] at hview
-  dsimp only [concretizeRandom] at hview
-  split at hview
-  · dsimp only [litOf, Literal.literalToBytes, Literal.CanMkLiteral.literalToBytes] at hview
-    rw [DY.BytesView.view?_pack_eq_none DY.Random.Random] at hview
-    contradiction
-  · dsimp only [node] at hview
-    rw [DY.BytesView.view_pack (SubF := DY.Random.Random)] at hview
-    injection hview with h1
-    cases x
-    injection h1 with ht hs
-    subst ht hs
-    rfl
-
-unseal DY.Bytes in
-theorem view?_random32_shape_eq_some_inv
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+theorem view?_random32_shape_eq_some_inv (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (u : DY.Bytes) (t : Nat)
     (h : DY.Bytes.view? (gamma' i S g u).shape DY.Random.Random = some { timestamp := t, size := 32 }) :
-    u = randTerm t 32 := by
-  refine DY.ALaCarte.Container.rec (f := DY.BytesF)
-    (motive := fun u : DY.Bytes =>
-      DY.Bytes.view? (gamma' i S g u).shape DY.Random.Random =
-        some { timestamp := t, size := 32 } →
-      u = randTerm t 32) ?_ u h
-  rintro ⟨⟨id, hid⟩, val⟩ rec
-  match id with
-  | 0 => exact wsi_lift_partialFunDep (partialFunDep_random i S g t) val rec
-
-  | 1 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t concretizeLit (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 1 => omega
-  | 2 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t concretizeConcat (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 1 => omega
-  | 3 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeDhPk i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeDh i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 2 => omega
-  | 4 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKdf i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 1 => omega
-  | 5 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSym i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 1 => omega
-  | 6 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t concretizeTrunc (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 1 => omega
-  | 7 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeVariant i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 1 => omega
-  | 8 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKemPk S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKemEncap i) (fun _ _ => by dsimp only [concretizeKemEncap]; split <;> exact DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 2 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKemSS i S) (fun _ _ => by dsimp only [concretizeKemSS]; split <;> exact DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 3 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeKemRej S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 4 => omega
-  | 9 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeVk S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSign S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 2 => omega
-  | 10 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrInit S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 1 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrSendState S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 2 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrSendKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 3 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrSendMsg S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 4 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrRecvState S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 5 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrRecvKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | 6 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeSpqrChainKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 7 => omega
-  | 11 =>
-    rcases val with ⟨⟨sid, hsid⟩, v⟩
-    match sid with
-    | 0 => exact wsi_lift_partialFunDep (partialFunDep_not_random i S g t (concretizeTrWire g) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec
-    | n + 1 => omega
-  | n + 12 => omega
+    u = randTerm t 32 :=
+  (Symbolic.Swarm.CREF.gamma'_view?_random_shape_inv i S g u t 32 h).2
 
 /-- For any `u : DY.Bytes`, if `(gamma' i S g (dhPk (randTerm t 32))).shape = (gamma' i S g u).shape`,
 then `dhPk (randTerm t 32) = u`. -/
@@ -851,13 +469,11 @@ theorem eq_dhPk_randTerm32_of_shape_eq
     (hsh : (gamma' i S g (dhPk (randTerm t 32))).shape = (gamma' i S g u).shape) :
     dhPk (randTerm t 32) = u := by
   rw [shape_dhPk_tr, shape_randTerm_of_ne_zero i S g t 32 (by decide)] at hsh
-  have hv : DY.Bytes.view? (gamma' i S g u).shape DY.DiffieHellman.DhPk.SubF =
-      some { sk := randTerm t 32 } := by
+  have hv : DY.Bytes.view? (gamma' i S g u).shape DY.DiffieHellman.DhPk.SubF = some { sk := randTerm t 32 } := by
     rw [← hsh]
     exact DY.BytesView.view_pack (SubF := DY.DiffieHellman.DhPk.SubF) { sk := randTerm t 32 }
   obtain ⟨sk, rfl, hsk⟩ := view?_dhPk_shape_eq_some_inv i S g u (randTerm t 32) hv
-  have hv_sk : DY.Bytes.view? (gamma' i S g sk).shape DY.Random.Random =
-      some { timestamp := t, size := 32 } := by
+  have hv_sk : DY.Bytes.view? (gamma' i S g sk).shape DY.Random.Random = some { timestamp := t, size := 32 } := by
     rw [hsk]
     exact DY.BytesView.view_pack (SubF := DY.Random.Random) { timestamp := t, size := 32 }
   rw [view?_random32_shape_eq_some_inv i S g sk t hv_sk]

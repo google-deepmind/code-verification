@@ -88,35 +88,4 @@ theorem canonPrfMkC_eq_self {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
   · exact hg.elim
   · exact hg.elim
 
-theorem canonAuMkR_finish_eq (S : Setup) (b : QueryBudget) (w : ℕ) (hw : 0 < w) :
-    (canonAuMkR S b w hw).finish =
-      reSampC (pqBaseSampFn w hw) (canonPrfMkC tightWidths (prfMsgKeys1KeyKindProgH S b).finish) :=
-  rfl
-
-theorem finish_queriesIn (S : Setup) (b : QueryBudget) :
-    QueriesIn FinTag (prfMsgKeys1KeyKindProgH S b).finish := by
-  refine ⟨trivial, (compRename_queriesIn _ _ _).2 ⟨trivial, (compRename_queriesIn _ _ _).2 ?_⟩⟩
-  simp [prfMsgKeysFinishDsl, liftPrimComp, mapComp, finalizeAuthFixedDsl, finalizeAuthFixedBodyDsl,
-    allHonestEcPksAuthDslK, queryPrim, QueriesIn, letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-    Computational.Proofs.SignalPqxdh.AtomicLift.tlPrfMk, Computational.Proofs.SignalPqxdh.AtomicLift.mapAuthPrimQuery,
-    Computational.Proofs.SignalPqxdh.AtomicLift.mapSampCast, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.samplePrim, FinTag]
-  exact trivial
-
-/-- Canonicalizer-free form of the `canonAuMkR` finish. -/
-theorem canonAuMkR_finish_eq_reSamp (S : Setup) (b : QueryBudget) (w : ℕ) (hw : 0 < w) :
-    (canonAuMkR S b w hw).finish =
-      reSampC (pqBaseSampFn w hw) (prfMsgKeys1KeyKindProgH S b).finish := by
-  rw [canonAuMkR_finish_eq, canonPrfMkC_eq_self _ (finish_queriesIn S b)]
-
-/-- **`exactX` transfer**: the finish cost of `canonAuMkR` is the cost of the bare re-sampled
-program `reSampC f (prfMsgKeys1KeyKindProgH S b).finish` (no canonicalizer). -/
-theorem canonAuMkR_finish_exactX_eq (S : Setup) (b : QueryBudget) {w : ℕ} (hw6 : 6 ≤ w)
-    (ρ : Env [MkStTy, .bool]) :
-    exactX (auMkAns w (by omega)) (pqAuthEMF w) (pqECNatPrfMkG w hw6 authAnsCap)
-        (canonAuMkR S b w (by omega)).finish ρ =
-      exactX (auMkAns w (by omega)) (pqAuthEMF w) (pqECNatPrfMkG w hw6 authAnsCap)
-        (reSampC (pqBaseSampFn w (by omega)) (prfMsgKeys1KeyKindProgH S b).finish) ρ := by
-  rw [canonAuMkR_finish_eq_reSamp]
-  rfl
-
 end Computational.Proofs.WordRAM.Form1.Pqxdh.AuthMkSimFinTop

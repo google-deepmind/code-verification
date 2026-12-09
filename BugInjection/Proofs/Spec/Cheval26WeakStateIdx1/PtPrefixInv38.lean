@@ -217,6 +217,7 @@ theorem randAt_of_runMoves :
   | m :: δ, tr, ⟨hm, hδ⟩, ⟨ha, haδ⟩, hs, _, _, h =>
     randAt_of_next (hs m (List.mem_cons_self ..)) ha hm.1
       (randAt_of_runMoves δ (m.next tr) hδ haδ (fun m' hm' => hs m' (List.mem_cons_of_mem _ hm')) h)
+private theorem gamma_randTerm_eq_σ {i : ExternInterpretation} {S : Sem} {g : Ghost} (idx sz : Nat) (hsz : sz ≠ 0) : gamma i S g (randTerm idx sz) = g.σ idx sz := by unfold gamma; rw [gamma'_randTerm i S g idx sz hsz]
 theorem aesSafe_of_mem_newRandoms {i : ExternInterpretation} {S : Sem} {g : Ghost} {b : HwBytes} {tr t : ExecTrace} (hall : ∀ p ∈ newRandoms tr t, p.2 ≠ 0 → AesSafe b (gamma i S g p.1)) {j n : Nat} (hmem : (randTerm j n, n) ∈ newRandoms tr t) (hn : n ≠ 0) : AesSafe b (g.σ j n) := by
   have := hall _ hmem hn; rwa [gamma_randTerm_eq_σ j n hn] at this
 theorem aesSafe_setup {i : ExternInterpretation} {r : Records} {S : Sem} {g : Ghost} {b : HwBytes} (hc : Compat i r S g) (hwf : RecordsWF r) (hb6 : b.length ≤ 6) {j n : Nat} (hj : RandAt (setupTrace r) j n) (hn : n ≠ 0) : AesSafe b (g.σ j n) := by
@@ -301,22 +302,6 @@ theorem call0Rng_drop_33_ne_16 : ∀ e ∈ call0Rng.drop 33, (eventBytes e).leng
   intro e he; rw [call0Rng_drop_33_eq, List.mem_singleton] at he; subst he; show (rngAt 34).length ≠ 16; rw [rngAt34_length]; decide
 theorem eventBytes_eq_census443 (e : MachineEvent) : eventBytes e = Census443Defs.eventBytes e := by cases e <;> rfl
 attribute [local irreducible] bundle0 call0Rng ptAt rngAt sendAt setupPublic setupSecret
-theorem ptAvoidFull_prefixTerms_of_pre38PrefixInv_cref {r : Records} {S : Sem} {g : Ghost} {ms : List Move} {b : HwBytes} (hcompat : Compat compI0 r S g) (hwf : RecordsWF r) (hb : b = ptAt 38 ∨ b = ptAt 78) (hinv : Pre38PrefixInv r S g ms b) : ∀ u ∈ prefixTerms r (runTraceMoves r ms) (runVis r ms), PtAvoidFull compI0 r S g ms b u := by
-  obtain ⟨hb6, _, hb32⟩ := ptAt38_or_ptAt78_len hb
-  have hrs_ek : ∀ e ∈ call0Rng.take 1, b.length < (Common443.Census443Defs.eventBytes e).length :=
-    fun e he => Nat.lt_of_le_of_lt hb6 (call0Rng_take_1_gt_6 e he)
-  have hrs_dhs : ∀ e ∈ call0Rng.drop 33, b.length < (Common443.Census443Defs.eventBytes e).length :=
-    fun e he => Nat.lt_of_le_of_lt hb6 (call0Rng_drop_33_gt_6 e he)
-  refine ptAvoidFull_prefixTerms ?_ ?_ (ptAvoidFull_storedSecrets_of_inv hcompat hwf hb32 hinv.1) (ptAvoidFull_ptVis_of_randTermsInv hinv.2.2.2)
-  · intro v hv hk u hu
-    rcases hinv.2.2.1 v hv hk u hu with hav | ⟨tr₁, tr₂, a, ikA, hb_h, cl₁, hid, hm₀_vis, hpt_pin, hcpin, rfl⟩
-    · exact hav
-    · exact ptAvoidFull_encOut_of_aliceVis hcompat hwf hb hid hm₀_vis hrs_ek hrs_dhs (ptAvoidFull_randTerm_of_mem_rng36_inits hb hcpin) hpt_pin
-  · intro ls hls
-    obtain ⟨tr₁, a, ikA, hb_h, hid, hm₀_vis, hcases⟩ := hinv.2.1 ls hls
-    rcases hcases with rfl | ⟨tr₂, cl₁, hcpin, rfl⟩
-    · exact ptAvoidFull_iniAliceStartState_of_aliceVis hcompat hwf hb32 hid hm₀_vis hrs_ek hrs_dhs
-    · exact ptAvoidFull_encSt_of_aliceVis hcompat hwf hb32 hid hm₀_vis hrs_ek hrs_dhs (ptAvoidFull_randTerm_of_mem_rng36_inits hb hcpin)
 theorem invert_send_rs_move_opt {i : ExternInterpretation} {r : Records} {S : Sem} {g : Ghost} {tr : ExecTrace} {m : Move} {pt w : HwBytes} {rs₁ : List MachineEvent} (hm : List.Forall₂ (EventMatchesEntry i r S g) (.pt pt :: (rs₁ ++ [.send w])) (m.vis tr)) : ∃ me sIdx cl pq wrap, m = .encrypt me sIdx cl pq wrap ∧ lastSent tr (m.next tr) ≠ none ∧ (wrap = none → w.head? = some DY.Libsignal.TripleRatchet.Refinement.wireWhisperTag) ∧ List.Forall₂ (EventMatchesEntry i r S g) (.pt pt :: (rs₁ ++ [.send w])) (encVis tr (m.next tr) wrap true) := by
   obtain ⟨v_s, hv_s, hev_s⟩ := xpl_forall₂_mem_left hm (.send w) (by simp); have hvk_s : v_s.kind = .send := xpl_kind_of_matches hev_s
   obtain ⟨me, sIdx, cl, pq, wrap, rfl⟩ : ∃ me sIdx cl pq wrap, m = .encrypt me sIdx cl pq wrap := by
@@ -337,74 +322,6 @@ theorem invert_send_rs_move_opt {i : ExternInterpretation} {r : Records} {S : Se
       · refine ⟨by simp, fun hw_none => ?_⟩; rw [hls_eq, hw_none, List.mem_singleton] at hsnd; subst hsnd; obtain ⟨_, t, _, hw_eq⟩ := hev_s; change w = _ at hw_eq; rw [hw_eq]; rfl
   exact ⟨me, sIdx, cl, pq, wrap, rfl, hls.1, hls.2, hm⟩
 open CompPrefixInvStruct CompPrefixInvAlice CompPrefixInvBundle CompPrefixInvEnc in
-theorem pia_x0_decomp_rs {r : Records} {S : Sem} {g : Ghost} {ms : List Move} {bun : HwBytes} {rs rs₁ : List MachineEvent} {pt w : HwBytes} (hNe : r.alice ≠ r.bob) (hnb : CompSetupSecrecy.NoBrk r ms) (hmp : Symbolic.Swarm.CREF.MatchedPrefix compI0 r S g ms ((.recv bun :: rs) ++ (.pt pt :: (rs₁ ++ [.send w])))) (hrs_len : rs.length = 34) (hrs_kind : ∀ e ∈ rs, eventKind e = .rng) (hrs₁_kind : ∀ e ∈ rs₁, eventKind e = .rng) (hbun4 : bun[4]? ≠ some 1#8) (hw : w.head? ≠ some DY.Libsignal.TripleRatchet.Refinement.wireWhisperTag) :
-    ∃ (pre : List Move) (a : Participant) (idS : Nat) (hb : DY.Libsignal.PQXDH.BundleHandles) (shown : Nat) (mid : List Move) (cl e c' : Nat) (post : List Move) (ikA : DY.Bytes) (tr₁ tr₂ : ExecTrace) (o : DY.Libsignal.PQXDH.AliceHandshakeOut) (stA : DY.Libsignal.TripleRatchet.TRState),
-      tr₁ = (runMoves pre (setupTrace r)).1 ∧ o = iniAliceOut tr₁ ikA (setupPublic r 2) (setupPublic r 4) (setupPublic r 6) none ∧
-      stA = iniAliceStartState tr₁ r.bob o ∧ tr₂ = (runMoves mid ((Move.aliceStart a r.bob idS 6 hb shown).next tr₁)).1 ∧
-      ms = pre ++ .aliceStart a r.bob idS 6 hb shown :: mid ++ .encrypt a (tr₁.length + 8) cl (tr₂.length + 2) (some (e, c')) :: post ∧
-      (ikA = setupSecret r 0 ∨ ikA = setupSecret r 1) ∧
-      List.Forall₂ (EventMatchesEntry compI0 r S g) (.recv bun :: rs) (aliceVis tr₁ ((Move.aliceStart a r.bob idS 6 hb shown).next tr₁) hb) ∧
-      List.Forall₂ (EventMatchesEntry compI0 r S g) (.pt pt :: (rs₁ ++ [.send w])) (encVis tr₂ (encNextTr tr₂ a (tr₁.length + 8) stA cl (tr₂.length + 2)) (some (e, c')) true) ∧
-      (Move.aliceStart a r.bob idS 6 hb shown).next tr₁ = iniAliceStartTr tr₁ a r.bob o ∧
-      MovesFrom InvisibleNoEffect (setupTrace r) pre ∧
-      MovesFrom InvisibleNoEffect ((Move.aliceStart a r.bob idS 6 hb shown).next tr₁) mid ∧
-      MovesFrom InvisibleNoEffect ((Move.encrypt a (tr₁.length + 8) cl (tr₂.length + 2) (some (e, c'))).next tr₂) post := by
-  let blk₁ : List MachineEvent := .recv bun :: rs
-  let blk₂ : List MachineEvent := .pt pt :: (rs₁ ++ [.send w])
-  have hhead₂ : ∀ e ∈ blk₂.head?, eventKind e = .recv ∨ eventKind e = .pt := by intro e he; simp [blk₂] at he; subst he; exact Or.inr rfl
-  obtain ⟨ms₁, δ₂, hms, hmp₁, hfor₂⟩ := matchedPrefix6_split hmp hhead₂ (matchedPrefix6_prefix_reachable hmp)
-  have hB₂ : XplBlock6 compI0 r S g ms₁ δ₂ blk₁ blk₂ := ⟨hmp₁, hms ▸ hmp.2.1, hfor₂⟩
-  have hhead₁ : ∀ e ∈ blk₁.head?, eventKind e = .recv ∨ eventKind e = .pt := by intro e he; simp [blk₁] at he; subst he; exact Or.inl rfl
-  have hmp₁' : Symbolic.Swarm.CREF.MatchedPrefix compI0 r S g ms₁ ([] ++ blk₁) := by simpa using hmp₁
-  obtain ⟨ms₀, δ₁, hms₁, hmp₀, hfor₁⟩ := matchedPrefix6_split hmp₁' hhead₁ (matchedPrefix6_prefix_reachable hmp₁')
-  have hB₁ : XplBlock6 compI0 r S g ms₀ δ₁ [] blk₁ := ⟨hmp₀, hms₁ ▸ hmp₁.2.1, hfor₁⟩
-  have htail₁ : ∀ e ∈ blk₁.tail, eventKind e ≠ .recv ∧ eventKind e ≠ .pt ∧ eventKind e ≠ .leak := by intro e he; rw [hrs_kind e he]; decide
-  obtain ⟨pre₁, m₀, post₁, rfl, hpre₁, ⟨hs₀, ha₀, hm₀⟩, hpost₁⟩ := xpl6_oneMove hB₁ hhead₁ (by simp [blk₁]) htail₁
-  have htail₂ : ∀ e ∈ blk₂.tail, eventKind e ≠ .recv ∧ eventKind e ≠ .pt ∧ eventKind e ≠ .leak := by
-    intro e he; simp only [blk₂, List.tail_cons, List.mem_append, List.mem_singleton] at he
-    rcases he with he | rfl
-    · rw [hrs₁_kind e he]; decide
-    · dsimp [eventKind]; decide
-  obtain ⟨pre₂, m₁, post₂, rfl, hpre₂, ⟨_, _, hm₁⟩, hpost₂⟩ := xpl6_oneMove hB₂ hhead₂ (by simp [blk₂]) htail₂
-  let pre := ms₀ ++ pre₁; let mid := post₁ ++ pre₂; let tr₁ := (runMoves pre (setupTrace r)).1
-  have htr₁_eq : (runMoves pre₁ (runTraceMoves r ms₀)).1 = tr₁ := by dsimp [tr₁, pre]; rw [runMoves_append_fst, ← xpl_runTrace_eq]
-  rw [htr₁_eq] at ha₀ hm₀ hpost₁
-  have hpre : MovesFrom InvisibleNoEffect (setupTrace r) pre := by rw [movesFrom_append, ← xpl_runTrace_eq]; exact ⟨movesFrom_invisibleNoEffect_of_matchedPrefix_nil hmp₀, hpre₁⟩
-  let tr₂ := (runMoves mid (m₀.next tr₁)).1
-  have hms₁_eq : ms₁ = pre ++ m₀ :: post₁ := by simp [hms₁, pre, List.append_assoc]
-  have hrun_ms₁ : runTraceMoves r ms₁ = (runMoves post₁ (m₀.next tr₁)).1 := by rw [hms₁_eq, xpl_runTrace_eq, runMoves_append_fst, runMoves_cons_fst]
-  have htr₂_eq : (runMoves pre₂ (runTraceMoves r ms₁)).1 = tr₂ := by dsimp [tr₂, mid]; rw [runMoves_append_fst, ← hrun_ms₁]
-  rw [htr₂_eq] at hm₁ hpost₂
-  have hmid : MovesFrom InvisibleNoEffect (m₀.next tr₁) mid := by rw [movesFrom_append, ← hrun_ms₁]; exact ⟨hpost₁, hpre₂⟩
-  obtain ⟨me, sIdx, cl, pq, wrap, rfl, hls, hwrap_none, hm₁_vis⟩ := invert_send_rs_move_opt hm₁
-  rcases wrap with _ | ⟨e, c'⟩
-  · exact absurd (hwrap_none rfl) hw
-  have hneff : ¬ NoSessionEffect tr₁ m₀ := by
-    intro heff
-    have hno₁ : NoTRState tr₁ := noTRState_of_movesFrom_invisibleNoEffect (noTRState_setupTrace r) hpre
-    have hno_m₀ : NoTRState (m₀.next tr₁) := noTRState_of_noSessionEffect hno₁ heff
-    have hno₂ : NoTRState tr₂ := noTRState_of_movesFrom_invisibleNoEffect hno_m₀ hmid
-    exact hls (encrypt_lastSent_none_of_noTRState hno₂ me sIdx cl pq (some (e, c')))
-  obtain ⟨a, b, idS, regB, hb, shown, rfl, _, hdone, hm₀_vis⟩ := invert_ini_move_of_not_noSessionEffect hs₀ ha₀ hm₀ hrs_len hrs_kind hneff
-  have hms_eq : ms = pre ++ .aliceStart a b idS regB hb shown :: mid ++ .encrypt me sIdx cl pq (some (e, c')) :: post₂ := by simp [hms, hms₁, pre, mid, List.append_assoc]
-  have hms_split : ms = pre ++ (.aliceStart a b idS regB hb shown :: mid ++ .encrypt me sIdx cl pq (some (e, c')) :: post₂) := by simp [hms_eq, List.append_assoc]
-  have hreach₁ : tr₁.Reachable reachability := by change (runMoves pre (setupTrace r)).1.Reachable reachability; rw [← xpl_runTrace_eq]; exact matchedPrefix6_prefix_reachable hmp pre _ hms_split
-  have hs_pre : ∀ m ∈ pre, m.isSetup = false := fun m hm => hmp.2.1.2.1 m (by rw [hms_split]; exact List.mem_append_left _ hm)
-  have ha_pre : MovesAnchored pre (setupTrace r) := by have ha_all := hmp.2.1.2.2.1.2.1; rw [hms_split] at ha_all; exact (movesAnchored_append' pre _ (setupTrace r) ha_all).1
-  have hnb_pre : CompSetupSecrecy.NoBrk r pre := CompSetupSecrecy.noBrk_of_le (by rw [hms_split, CompPrefixInvStruct.runTrace_append r pre]; exact Symbolic.Swarm.CREF.runMoves_le _ _) hnb
-  obtain ⟨rfl, rfl, _, _, ikA, _, _, hdisj, _, _, _, _, _, _, _, hnext₀⟩ := pia_bundle_inv hNe hnb_pre hs_pre ha_pre hpre hreach₁ hdone hm₀_vis hbun4
-  rw [CompRX0NBSC38.aliceStartTrOfOut_eq_ini] at hnext₀; rw [CompRX0Join.aliceOut_eq_iniAliceOut] at hnext₀
-  have hid : ikA = setupSecret r 0 ∨ ikA = setupSecret r 1 := by rcases hdisj with ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> [exact .inl h; exact .inr h]
-  let o := iniAliceOut tr₁ ikA (setupPublic r 2) (setupPublic r 4) (setupPublic r 6) none
-  let stA := iniAliceStartState tr₁ r.bob o
-  have hown : ownSaltsFrom (setupTrace r) ms = true := hmp.2.1.2.2.2.2.1
-  have hntr : NoTRState tr₁ := noTRState_of_movesFrom_invisibleNoEffect (noTRState_setupTrace r) hpre
-  have hek₁ : NetMsgAt o.ek (tr₁.length + 3) ((Move.aliceStart a r.bob idS 6 hb shown).next tr₁) := by rw [hnext₀]; exact netMsgAt_ek_iniAliceStartTr _ _ _ _
-  have hct₁ : NetMsgAt o.ct (tr₁.length + 4) ((Move.aliceStart a r.bob idS 6 hb shown).next tr₁) := by rw [hnext₀]; exact netMsgAt_ct_iniAliceStartTr _ _ _ _
-  have hst₁ : ∀ j : Nat, (((Move.aliceStart a r.bob idS 6 hb shown).next tr₁).at? j : Option TRStEntry) = if j = tr₁.length + 8 then some (TRStE a stA) else none := by rw [hnext₀]; exact at?_trSt_iniAliceStartTr_of_noTRState hntr _ _ _
-  obtain ⟨_, hme, hsIdx, hpq, _, hnext₁, _, _, _, _, _, _, _, _, _, _⟩ := pia_enc_inv (stA := stA) hms_eq hpre hmid hpost₂ hown hek₁ hct₁ hst₁ hls
-  subst hme hsIdx hpq; rw [hnext₁] at hm₁_vis
-  exact ⟨pre, me, idS, hb, shown, mid, cl, e, c', post₂, ikA, tr₁, tr₂, o, stA, rfl, rfl, rfl, rfl, hms_eq, hid, hm₀_vis, hm₁_vis, hnext₀, hpre, hmid, hpost₂⟩
 theorem encVis_rs_cases {i : ExternInterpretation} {r : Records} {S : Sem} {g : Ghost} {tr₂ : ExecTrace} {me : Participant} {sIdx : Nat} {stA : DY.Libsignal.TripleRatchet.TRState} {cl pq : Nat} {wrap : Option (Nat × Nat)} {pt w : HwBytes} {rs₁ : List MachineEvent} (hrs₁_kind : ∀ e ∈ rs₁, eventKind e = .rng) (hm₁ : List.Forall₂ (EventMatchesEntry i r S g) (.pt pt :: (rs₁ ++ [.send w])) (encVis tr₂ (encNextTr tr₂ me sIdx stA cl pq) wrap true)) : gamma i S g (randTerm tr₂.length 32) = pt ∧ ((cl = 0 ∧ rs₁ = []) ∨ (cl ≠ 0 ∧ ∃ c : HwBytes, rs₁ = [.rng c] ∧ [gamma i S g (randTerm (tr₂.length + 1) cl)] = [c])) := by
   unfold encVis encDraws encSend at hm₁; rw [CompPrefixInvFresh.newRandoms_encNextTr, lastSent_encNextTr] at hm₁
   obtain ⟨hem_pt, hm_rest⟩ := List.forall₂_cons.mp hm₁
@@ -433,71 +350,4 @@ theorem encDraws_aesSafe_rs {i : ExternInterpretation} {r : Records} {S : Sem} {
   · exact absurd hcl0 hn0
   · rw [hptγ]; exact hpt
   · rw [(List.cons.inj hcpin).1]; exact hc_safe c (by rw [hrs₁_eq]; simp)
-theorem take38_inv_cref_rs {r : Records} {S : Sem} {g : Ghost} {ms : List Move} {rs₁ : List MachineEvent} {b : HwBytes} (hwf : RecordsWF r) (hnb : CompSetupSecrecy.NoBrk r ms) (hrs₁_kind : ∀ e ∈ rs₁, eventKind e = .rng) (hrs₁_inits : ∀ c, .rng c ∈ rs₁ → c ∈ (rngAt 36).inits) (hmp : Symbolic.Swarm.CREF.MatchedPrefix compI0 r S g ms ((.recv bundle0 :: call0Rng) ++ (.pt (ptAt 35) :: (rs₁ ++ [.send (sendAt 37)])))) (hb : b = ptAt 38 ∨ b = ptAt 78) : RunRandSafe g b (runTraceMoves r ms) ∧ NoSKS (runTraceMoves r ms) ∧ Pre38PrefixInv r S g ms b ∧ (∀ v ∈ runVis r ms, v.kind ≠ .leak) ∧ (∀ u : DY.Bytes, (runTraceMoves r ms).BaseAttackerKnows u → PtAvoidFull compI0 r S g ms b u) ∧ (∀ u ∈ prefixTerms r (runTraceMoves r ms) (runVis r ms), PtAvoidFull compI0 r S g ms b u) := by
-  have hNe : r.alice ≠ r.bob := hwf.1; obtain ⟨hb6, _, hb32⟩ := ptAt38_or_ptAt78_len hb; have hc : Compat compI0 r S g := hmp.1; have hmr : ModelRun r ms := hmp.2.1
-  obtain ⟨pre, a, idS, hb_h, shown, mid, cl, e, c', post, ikA, tr₁, tr₂, o, stA, htr₁, ho, hstA, htr₂, hms, hid, hvis₀, hm₁, hm₀, hpre, hmid, hpost⟩ := pia_x0_decomp_rs hNe hnb hmp call0Rng_length call0Rng_kind hrs₁_kind bundle0_byte4_ne_one sendAt37_head_ne_whisper; clear hmp
-  have hns : ∀ m ∈ ms, m.isSetup = false := hmr.2.1; have hanc : MovesAnchored ms (setupTrace r) := hmr.2.2.1.2.1
-  have hvA : List.Forall₂ (EventMatchesEntry compI0 r S g) (.recv bundle0 :: call0Rng)
-      (aliceVis tr₁ (CompPrefixInvAlice.iniAliceStartTr tr₁ a r.bob o) hb_h) := by rw [← hm₀]; exact hvis₀
-  have henc := encrypt_next_split38_eq_gen (cl := cl) (some (e, c')) hm₀ hmid htr₂
-  have htr : runTraceMoves r ms = (runMoves post ((Move.encrypt a (tr₁.length + 8) cl (tr₂.length + 2) (some (e, c'))).next tr₂)).1 := by subst htr₁ htr₂ hms; rw [xpl_runTrace_eq]; simp only [runMoves_append_fst, runMoves]
-  have hrs : RunRandSafe g b (runTraceMoves r ms) := by
-    rw [hms] at hanc hns; obtain ⟨hanc01, hanc1⟩ := movesAnchored_append' _ _ _ hanc; obtain ⟨hancP, hanc0⟩ := movesAnchored_append' _ _ _ hanc01
-    have hancPost : MovesAnchored post ((Move.encrypt a (tr₁.length + 8) cl (tr₂.length + 2) (some (e, c'))).next tr₂) := by
-      have h := hanc1.2; rw [runMoves_append_fst, ← htr₁] at h
-      have h2 : (runMoves (Move.aliceStart a r.bob idS 6 hb_h shown :: mid) tr₁).1 = tr₂ := by rw [htr₂]; rfl
-      rw [h2] at h; exact h
-    have hancMid : MovesAnchored mid ((Move.aliceStart a r.bob idS 6 hb_h shown).next tr₁) := by rw [htr₁]; exact hanc0.2
-    have hnsPre : ∀ m ∈ pre, m.isSetup = false := fun m hm => hns m (by simp [hm])
-    have hnsMid : ∀ m ∈ mid, m.isSetup = false := fun m hm => hns m (by simp [hm])
-    have hnsPost : ∀ m ∈ post, m.isSetup = false := fun m hm => hns m (by simp [hm])
-    have hek_safe : ∀ ev ∈ call0Rng.take 1, AesSafe b (eventBytes ev) := by
-      intro ev hev; refine aesSafe_of_len hb6 ?_ (call0Rng_take_1_ne_16 ev hev)
-      rw [eventBytes_eq_census443]; exact call0Rng_take_1_gt_6 ev hev
-    have hdhs_safe : ∀ ev ∈ call0Rng.drop 33, AesSafe b (eventBytes ev) := by
-      intro ev hev; refine aesSafe_of_len hb6 ?_ (call0Rng_drop_33_ne_16 ev hev)
-      rw [eventBytes_eq_census443]; exact call0Rng_drop_33_gt_6 ev hev
-    have hpt_safe : AesSafe b (ptAt 35) := by rw [ptAt35_eq_compAesPt1]; exact aesSafe_compAesPt1 hb
-    have hc_safe : ∀ c, .rng c ∈ rs₁ → AesSafe b c := fun c hc => mem_rng36_inits_ne_and_perm_ne hb (hrs₁_inits c hc)
-    have hA := aliceDraws_aesSafe hb6 hvA hek_safe hdhs_safe
-    have hE := encDraws_aesSafe_rs hrs₁_kind hm₁ hpt_safe hc_safe
-    intro j n hj hn; rw [htr] at hj; have hj1 := randAt_of_runMoves post _ hpost hancPost hnsPost hj
-    rcases randAt_or_mem_next hj1 with hj2 | hmem
-    · rw [htr₂] at hj2; have hj3 := randAt_of_runMoves mid _ hmid hancMid hnsMid hj2
-      rcases randAt_or_mem_next hj3 with hj4 | hmem
-      · rw [htr₁] at hj4; exact aesSafe_setup hc hwf hb6 (randAt_of_runMoves pre _ hpre hancP hnsPre hj4) hn
-      · rw [hm₀] at hmem; exact aesSafe_of_mem_newRandoms hA hmem hn
-    · rw [henc, ← hstA] at hmem; exact aesSafe_of_mem_newRandoms hE hmem hn
-  have hsks : NoSKS (runTraceMoves r ms) := by
-    have h₁ : NoSKS tr₁ := by rw [htr₁]; exact noSKS_of_movesFrom_invisibleNoEffect (noSKS_setupTrace r) hpre
-    have h₂ : NoSKS tr₂ := by rw [htr₂]; refine noSKS_of_movesFrom_invisibleNoEffect ?_ hmid; rw [hm₀]; exact noSKS_iniAliceStartTr h₁ _ _ _
-    rw [htr]; refine noSKS_of_movesFrom_invisibleNoEffect ?_ hpost; rw [henc]; exact noSKS_encNextTr h₂ _ _ _ _ _
-  obtain ⟨hpt_pin, hcl_cases⟩ := encVis_rs_cases hrs₁_kind hm₁
-  have hcpin : cl = 0 ∨ gamma compI0 S g (randTerm (tr₂.length + 1) cl) ∈ (rngAt 36).inits := by
-    rcases hcl_cases with ⟨hcl0, _⟩ | ⟨_, c, hrs₁_eq, hpin⟩
-    · exact Or.inl hcl0
-    · refine Or.inr ?_; rw [(List.cons.inj hpin).1]; exact hrs₁_inits c (by rw [hrs₁_eq]; simp)
-  have hrs_ek : ∀ ev ∈ call0Rng.take 1, b.length < (Census443Defs.eventBytes ev).length :=
-    fun ev hev => Nat.lt_of_le_of_lt hb6 (call0Rng_take_1_gt_6 ev hev)
-  have hrs_dhs : ∀ ev ∈ call0Rng.drop 33, b.length < (Census443Defs.eventBytes ev).length :=
-    fun ev hev => Nat.lt_of_le_of_lt hb6 (call0Rng_drop_33_gt_6 ev hev)
-  have hst : ∀ ls ∈ storedStates r (runTraceMoves r ms), PtAvoidFull compI0 r S g ms b (Comparse.serialize ls) := by
-    intro ls hls; subst htr₁ htr₂ hms ho hstA
-    rcases storedStates_split38_cases_gen hpre hmid hpost hm₀ hls with h | h <;> rw [h]
-    · exact ptAvoidFull_iniAliceStartState_of_aliceVis hc hwf hb32 hid hvA hrs_ek hrs_dhs
-    · exact ptAvoidFull_encSt_of_aliceVis hc hwf hb32 hid hvA hrs_ek hrs_dhs (ptAvoidFull_randTerm_of_mem_rng36_inits hb hcpin)
-  have hnoleak : ∀ v ∈ runVis r ms, v.kind ≠ .leak := by subst htr₁ htr₂ hms; exact vis_kind_ne_leak_split38_gen hNe hpre hmid hpost
-  have hbase := hbase_of_runFacts_no_leak hmr hc hwf hb hst hsks hnoleak hnb hrs
-  have hinv : Pre38PrefixInv r S g ms b := by
-    refine ⟨PtPrefixInv35.storedSecrets_inv_of_no_setup hwf hmr.2.1 hmr.2.2.1.1, ?_, ?_, ?_⟩
-    · intro ls hls; subst htr₁ htr₂ hms ho hstA
-      rcases storedStates_split38_cases_gen hpre hmid hpost hm₀ hls with h | h
-      · exact ⟨_, a, ikA, hb_h, hid, hvA, .inl h⟩
-      · exact ⟨_, a, ikA, hb_h, hid, hvA, .inr ⟨_, cl, hcpin, h⟩⟩
-    · intro v hv hk u hu; subst htr₁ htr₂ hms ho hstA
-      rcases send_terms_split38_mem_wrap_gen hNe hpre hmid hpost hm₀ hv hk hu with hr | he
-      · exact .inl (ptAvoidFull_of_attackerKnows hbase (attackerKnows_of_mem_received (tr₂_le_runTrace_split38 r pre mid post _ _) hr))
-      · exact .inr ⟨_, _, a, ikA, hb_h, cl, hid, hvA, hpt_pin, hcpin, he⟩
-    · intro v hv hk u hu; subst htr₁ htr₂ hms; exact ⟨_, 32, pt_terms_split38_mem_gen hNe hpre hmid hpost hm₀ hv hk hu⟩
-  exact ⟨hrs, hsks, hinv, hnoleak, hbase, ptAvoidFull_prefixTerms_of_pre38PrefixInv_cref hc hwf hb hinv⟩
 end Symbolic.BugInjection.Proofs.Cheval26WeakStateIdx1.PtPrefixInv38

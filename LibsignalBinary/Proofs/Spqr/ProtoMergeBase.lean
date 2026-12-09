@@ -42,7 +42,7 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoMergeBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches
   pers_dup affine_elim sepConj_assoc sepConj_comm emp_sepConj sepConj_emp
@@ -51,7 +51,7 @@ open Carbon (
   pure_sepConj_intro_left pure_sepConj_elim_left
   ptsTo_append ptsTo_uninit_of_full ptsTo_nil length_leBytes64
 )
-open Carbon.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice)
 open VerifiedLibraries.Mallocng (freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ MMAP_THRESHOLD mallocPhysCost mallocSlotsCost
@@ -304,16 +304,6 @@ theorem mergeMessage_suffix {M : Type}
           exact ⟨by omega, hd12⟩
       · simp only [hle, ↓reduceIte] at h; nomatch h
 
-theorem wt_reg_eq_two_iff {x0 : BitVec 64} {wt : WireType}
-    (hx0 : x0.truncate 8 = wt.toU32.truncate 8) :
-    ((x0 &&& 0xff#64) == 2#64) = true ↔ wt = .lengthDelimited := by
-  have h8 : x0 &&& 0xff#64 = (x0.truncate 8).zeroExtend 64 := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth]
-    have hmod : x0.toNat &&& 255 = x0.toNat % 256 := Nat.and_two_pow_sub_one_eq_mod x0.toNat 8
-    rw [hmod]; omega
-  rw [h8, hx0]; cases wt <;> decide
-
 theorem wireType_of_low3 {key : BitVec 64} (hlt : (key &&& 0x7#64).toNat < 6) :
     ∃ wt : WireType,
       WireType.ofU64? (key &&& 0x7#64) = some wt ∧
@@ -486,13 +476,6 @@ theorem prostSubCursorOwn_rejoin_ptsTo (basePtr : BitVec 64) (dq : Dfrac)
 
 theorem malloc_72_le_step :
     mallocPhysCost 72 ≤ prostErrStepPhys ∧ mallocSlotsCost 72 ≤ prostErrStepSlots := by decide
-
-theorem prostKindNonOwning_of_word0 (k : Nat) (hk : k < 11) (tail : List (BitVec 8)) :
-    ProstKindNonOwning (leBytes64 (0x8000000000000000#64 + BitVec.ofNat 64 k) ++ tail) := by
-  refine ⟨k, hk, ?_⟩
-  have hlen : (leBytes64 (0x8000000000000000#64 + BitVec.ofNat 64 k)).length = 8 := length_leBytes64 _
-  rw [List.take_append_of_le_length (Nat.le_of_eq hlen.symm),
-      List.take_of_length_le (Nat.le_of_eq hlen)]
 
 theorem prostDecodeErrOwn_of_from (block : BitVec 64 → Nat → SepProp)
     (errPtr : BitVec 64) (kindBytes : List (BitVec 8)) (maxStack : Nat)
@@ -727,7 +710,7 @@ theorem roData_ptsTo_full {atom : ObjDataAtom} {pl : LinkPlacement}
       (by omega) hrel hlen
 
 theorem reaches_with_roData {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {callerAtom : Carbon.ObjLink.CodeAtom} {atom : ObjDataAtom} {pl : LinkPlacement}
+    {callerAtom : AtomSep.ObjLink.CodeAtom} {atom : ObjDataAtom} {pl : LinkPlacement}
     {ctx state : SepProp} [SepPersistent ctx] {post : BitVec 64 → SepProp}
     (hsplit : state ⊢ state ∗ ctx) (hcode : ctx ⊢ CodeAtomLoaded callerAtom pl)
     (hro : ctx ⊢ RODataAtomLoaded atom pl)

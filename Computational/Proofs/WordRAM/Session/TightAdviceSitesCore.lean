@@ -264,7 +264,8 @@ open Computational.Proofs.WordRAM.Native.SessQuerySer (ckaChalPrefix ckaChalSer 
   prngChalPrefix prngChalSer ptDecDomSer ptEncDomSer regQ_ge13 saltPrfChalSer samplePtDomSer
   sessDomSer sessDomTy sessOpFlat sessOpTagBits sessOpTagBits_eq slotOtccaChalSer spqrFlatOpDomSer
   symOpDomSer tyFlat)
-open Computational.Proofs.WordRAM.Session.DynIdBase (PureOpLift elimDynComp elimDynExpr)
+open Computational.Proofs.WordRAM.Session.DynIdBase (PureOpLift elimDynComp elimDynExpr liftStaticC
+  liftStaticE)
 open Computational.Proofs.WordRAM.Session.DynIdsTransducers (dynFig8SmCodecCode
   dynFig8SmDFCodecCode dynFsPubCC dynFsSlotCC dynOneStageGameCodecCode dynSessPhaseCodecCode)
 open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (NDesCap codeQueryNPost
@@ -2180,6 +2181,63 @@ private theorem fsCovPrimCode_qhLe {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Zero
         ReductionDsl.PlainT, ReductionDsl.derivedMsgKeysT, ReductionDsl.signalHdrT]
        omega)
 
+private theorem prefixedFlat_codeQueryN_qhLe {ℓ w cap L_min : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
+    (hw : 0 < w) {pre : List Bool} {t u : Ty (atomicSig ℓ Pt)} (ht : tyFlat t = true) (hu : u.NoTbl)
+    {lS : ℕ} (hLen : L_min ≤ (5 + (12 * pre.length + flatSerLen t []) + 5) + 5 +
+      (8 + sLayPtPlainLen u + 1) + 18) (offs : Slots) (dst o : Nat) :
+    let S0 := prefixedFlatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13 pre t ht
+    let p := codeQueryN (nwSerCode S0 regX) (pqLenGuardBlk cap)
+      (sLayPtDesCode (ℓ := ℓ) (Pt := Pt) w hw u hu) lS 5 offs dst o
+    countQuery p ≤ 1 ∧ countHalt p ≤ countQuery p ∧ countMacro p = 0 ∧
+      L_min * countQuery p ≤ p.length + 6 := by
+  refine codeQueryN_qhLe
+    (fun o' => noQHM_nwSerCode
+      (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
+    (pqLenGuardBlk_counts cap) (noQHM_sLayPtDesCode (ℓ := ℓ) (Pt := Pt) hw u hu) ?_
+  rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCode_length]
+  erw [prefixedFlatSer_len_eq, sLayPtDesLen_eq hw]
+  exact hLen
+
+private theorem prefixedFlat_codeQueryNCap_qhLe {ℓ w cap capNat L_min : ℕ} {Pt : Type} [BitCodec Pt]
+    [Zero Pt] (hw : 0 < w) {pre : List Bool} {t u : Ty (atomicSig ℓ Pt)} (ht : tyFlat t = true)
+    (hu : u.NoTbl) {lS : ℕ}
+    (hLen : L_min ≤ (5 + (12 * pre.length + flatSerLen t []) + 5) + 5 +
+      (8 + sLayPtCapLen u + 1) + 18) (offs : Slots) (dst o : Nat) :
+    let S0 := prefixedFlatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13 pre t ht
+    let p := codeQueryN (nwSerCode S0 regX) (pqLenGuardBlk cap)
+      (sLayPtDesCodeCap (ℓ := ℓ) (Pt := Pt) w hw capNat u hu) lS 5 offs dst o
+    countQuery p ≤ 1 ∧ countHalt p ≤ countQuery p ∧ countMacro p = 0 ∧
+      L_min * countQuery p ≤ p.length + 6 := by
+  refine codeQueryN_qhLe
+    (fun o' => noQHM_nwSerCode
+      (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
+    (pqLenGuardBlk_counts cap) (noQHM_sLayPtDesCodeCap (ℓ := ℓ) (Pt := Pt) hw u hu) ?_
+  rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCodeCap_length]
+  erw [prefixedFlatSer_len_eq, sLayPtDesLenCap_eq hw]
+  exact hLen
+
+private theorem prefixedFlat_codeQueryNPostCap_qhLe {ℓ w cap capNat L_min : ℕ} {Pt : Type}
+    [BitCodec Pt] [Zero Pt] (hw : 0 < w) {pre : List Bool} {t u : Ty (atomicSig ℓ Pt)}
+    (ht : tyFlat t = true) (hu : u.NoTbl) {O : Ops (atomicSig ℓ Pt)} {E : ExtCode O}
+    (hE : ExtNoQHM E) {Γ : List (Ty (atomicSig ℓ Pt))} {v : Ty (atomicSig ℓ Pt)}
+    (postE : Expr O Γ v) {lS lD : ℕ}
+    (hLen : L_min ≤ (5 + (12 * pre.length + flatSerLen t []) + 5) + 5 +
+      (8 + sLayPtCapLen u + 1) + 18) (offs : Slots) (dst o : Nat) :
+    let S0 := prefixedFlatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13 pre t ht
+    let p := codeQueryNPost (nwSerCode S0 regX) (pqLenGuardBlk cap)
+      (sLayPtDesCodeCap (ℓ := ℓ) (Pt := Pt) w hw capNat u hu) (compileExpr w E postE)
+      lS 5 lD offs dst o
+    countQuery p ≤ 1 ∧ countHalt p ≤ countQuery p ∧ countMacro p = 0 ∧
+      L_min * countQuery p ≤ p.length + 6 := by
+  refine codeQueryNPost_qhLe
+    (fun o' => noQHM_nwSerCode
+      (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
+    (pqLenGuardBlk_counts cap) (noQHM_sLayPtDesCodeCap (ℓ := ℓ) (Pt := Pt) hw u hu)
+    (compileExpr_noQHM w hE postE) ?_
+  rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCodeCap_length]
+  erw [prefixedFlatSer_len_eq, sLayPtDesLenCap_eq hw]
+  exact hLen
+
 /-- `fsaeadPubQC` satisfies `QueryCodeQHLe 141`. -/
 theorem fsaeadPubQC_qhLe (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] (C : Crypto)
     (encT : Pt → PublicKey) (w : ℕ) (hw : 0 < w) (n q : ℕ) :
@@ -2189,19 +2247,11 @@ theorem fsaeadPubQC_qhLe (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] (C : Cr
   · have h := fsCovPrimCode_qhLe (ℓ := ℓ) (Pt := Pt) hw n [false] o₁ offs dst o
     exact ⟨h.1, h.2.1, h.2.2.1, (Nat.mul_le_mul_right _ (by decide : 141 ≤ 176 + 12 * 1)).trans h.2.2.2⟩
   · exact nomatch s.2
-  · dsimp only [fsaeadPubQC]
-    refine codeQueryN_qhLe
-      (fun o' => noQHM_nwSerCode
-        (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
-      (pqLenGuardBlk_counts _)
-      (noQHM_sLayPtDesCodeCap (ℓ := ℓ) (Pt := Pt) hw _ _) ?_
-    rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCodeCap_length]
-    cases g₀ <;>
-      (dsimp only [fsaeadPubChalSer, fsaeadChalPrefix]
-       erw [prefixedFlatSer_len_eq, sLayPtDesLenCap_eq]
-       dsimp only [sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-         HAppend.hAppend, Append.append, List.append, List.length]
-       omega)
+  · cases g₀ <;>
+      (dsimp only [fsaeadPubQC, fsaeadPubChalSer]
+       exact prefixedFlat_codeQueryNCap_qhLe (ℓ := ℓ) (Pt := Pt) hw _ _ (by
+        dsimp only [fsaeadChalPrefix, sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+          HAppend.hAppend, Append.append, List.append, List.length]; omega) offs dst o)
   · dsimp only [fsaeadPubQC]; exact ⟨Nat.zero_le _, le_rfl, rfl, by simp [countQuery]⟩
 
 /-- `slotOtccaQC` satisfies `QueryCodeQHLe 171`. -/
@@ -2213,19 +2263,11 @@ theorem slotOtccaQC_qhLe (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] (C : Cr
   · have h := fsCovPrimCode_qhLe (ℓ := ℓ) (Pt := Pt) hw n [false] o₁ offs dst o
     exact ⟨h.1, h.2.1, h.2.2.1, (Nat.mul_le_mul_right _ (by decide : 171 ≤ 176 + 12 * 1)).trans h.2.2.2⟩
   · exact nomatch s.2
-  · dsimp only [slotOtccaQC]
-    refine codeQueryN_qhLe
-      (fun o' => noQHM_nwSerCode
-        (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
-      (pqLenGuardBlk_counts _)
-      (noQHM_sLayPtDesCode (ℓ := ℓ) (Pt := Pt) hw _ _) ?_
-    rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCode_length]
-    cases g₀ <;>
-      (dsimp only [slotOtccaChalSer, otccaChalPrefix]
-       erw [prefixedFlatSer_len_eq, sLayPtDesLen_eq]
-       dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-         HAppend.hAppend, Append.append, List.append, List.length]
-       omega)
+  · cases g₀ <;>
+      (dsimp only [slotOtccaQC, slotOtccaChalSer]
+       exact prefixedFlat_codeQueryN_qhLe (ℓ := ℓ) (Pt := Pt) hw _ _ (by
+        dsimp only [otccaChalPrefix, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+          HAppend.hAppend, Append.append, List.append, List.length]; omega) offs dst o)
   · dsimp only [slotOtccaQC]; exact ⟨Nat.zero_le _, le_rfl, rfl, by simp [countQuery]⟩
 
 /-- `saltPrfQC` satisfies `QueryCodeQHLe 148`. -/
@@ -2237,19 +2279,11 @@ theorem saltPrfQC_qhLe (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] (C : Cryp
   · have h := fsCovPrimCode_qhLe (ℓ := ℓ) (Pt := Pt) hw n [false] o₁ offs dst o
     exact ⟨h.1, h.2.1, h.2.2.1, (Nat.mul_le_mul_right _ (by decide : 148 ≤ 176 + 12 * 1)).trans h.2.2.2⟩
   · exact nomatch s.2
-  · dsimp only [saltPrfQC]
-    refine codeQueryN_qhLe
-      (fun o' => noQHM_nwSerCode
-        (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
-      (pqLenGuardBlk_counts _)
-      (noQHM_sLayPtDesCode (ℓ := ℓ) (Pt := Pt) hw _ _) ?_
-    rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCode_length]
-    cases g₀
-    dsimp only [saltPrfChalSer]
-    erw [prefixedFlatSer_len_eq, sLayPtDesLen_eq]
-    dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-      HAppend.hAppend, Append.append, List.append, List.length]
-    omega
+  · cases g₀
+    dsimp only [saltPrfQC, saltPrfChalSer]
+    exact prefixedFlat_codeQueryN_qhLe (ℓ := ℓ) (Pt := Pt) hw _ _ (by
+      dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+        HAppend.hAppend, Append.append, List.append, List.length]; omega) offs dst o
   · dsimp only [saltPrfQC]; exact ⟨Nat.zero_le _, le_rfl, rfl, by simp [countQuery]⟩
 
 /-- `wireOtccaQC` satisfies `QueryCodeQHLe 188`. -/
@@ -2293,18 +2327,10 @@ theorem spkPureRestQueryCode_qhLe (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Decidab
   rcases g with ((_ | _ | ⟨⟩) | _)
   · dsimp only [spkPureRestQueryCode]; exact ⟨Nat.zero_le _, le_rfl, rfl, by simp [countQuery]⟩
   · dsimp only [spkPureRestQueryCode]; exact ⟨Nat.zero_le _, le_rfl, rfl, by simp [countQuery]⟩
-  · dsimp only [spkPureRestQueryCode]
-    refine codeQueryN_qhLe
-      (fun o' => noQHM_nwSerCode
-        (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
-      (pqLenGuardBlk_counts cap)
-      (noQHM_sLayPtDesCode (ℓ := ℓ) (Pt := Pt) hw0 _ _) ?_
-    rw [nwSerCode_length, pqLenGuardBlk_length]
-    erw [sLayPtDesCode_length, sLayPtDesLen_eq hw0]
-    dsimp only [extractPtPrfChalSer]
-    erw [prefixedFlatSer_len_eq]
-    dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen, List.length]
-    omega
+  · dsimp only [spkPureRestQueryCode, extractPtPrfChalSer]
+    exact prefixedFlat_codeQueryN_qhLe (ℓ := ℓ) (Pt := Pt) hw0 _ _ (by
+      dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen, List.length]; omega)
+      offs dst o
   · dsimp only [spkPureRestQueryCode]; exact ⟨Nat.zero_le _, le_rfl, rfl, by simp [countQuery]⟩
 
 private theorem mkCapTagEntry_qhLe {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
@@ -2345,31 +2371,25 @@ theorem sessCoinBaseQueryCodeTight_qhLe (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [D
     (⟨_ | _ | (_ | _ | _ | _), h⟩ | g₀)
   · exact nomatch h
   · dsimp only [sessCoinBaseQueryCodeTight]
-    refine mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] .ptEnc rfl) ?_ offs dst o
-    exact sessOp_mkCap_len_ge [] .ptEnc rfl _
+    exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] .ptEnc rfl) (sessOp_mkCap_len_ge [] .ptEnc rfl _) offs dst o
   · dsimp only [sessCoinBaseQueryCodeTight]
-    refine mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] (.sym oSym) rfl) ?_ offs dst o
-    exact sessOp_mkCap_len_ge [] (.sym oSym) rfl _
+    exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] (.sym oSym) rfl) (sessOp_mkCap_len_ge [] (.sym oSym) rfl _) offs dst o
   · dsimp only [sessCoinBaseQueryCodeTight]
-    refine mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] (.grp oGrp) rfl) ?_ offs dst o
-    exact sessOp_mkCap_len_ge [] (.grp oGrp) rfl _
+    exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] (.grp oGrp) rfl) (sessOp_mkCap_len_ge [] (.grp oGrp) rfl _) offs dst o
   · dsimp only [sessCoinBaseQueryCodeTight]
-    refine mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] .ptDec rfl) ?_ offs dst o
-    exact sessOp_mkCap_len_ge [] .ptDec rfl _
+    exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] .ptDec rfl) (sessOp_mkCap_len_ge [] .ptDec rfl _) offs dst o
   · cases oCur with
     | decEncCheck =>
         dsimp only [sessCoinBaseQueryCodeTight]
-        refine mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] (.curve .decEncCheck) rfl) ?_ offs dst o
-        exact sessOp_mkCap_len_ge [] (.curve .decEncCheck) rfl _
+        exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] (.curve .decEncCheck) rfl)
+          (sessOp_mkCap_len_ge [] (.curve .decEncCheck) rfl _) offs dst o
     | checkRatchetKeyOnCurve =>
         dsimp only [sessCoinBaseQueryCodeTight]
-        refine mkCapTagEntry_qhLe hw0
-          (noQHM_sessDomSer w [] (.curve .checkRatchetKeyOnCurve) rfl) ?_ offs dst o
-        exact sessOp_mkCap_len_ge [] (.curve .checkRatchetKeyOnCurve) rfl _
+        exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] (.curve .checkRatchetKeyOnCurve) rfl)
+          (sessOp_mkCap_len_ge [] (.curve .checkRatchetKeyOnCurve) rfl _) offs dst o
   · dsimp only [sessCoinBaseQueryCodeTight]
     split_ifs with ho
-    · refine mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] (.spqr oSpqr) ho) ?_ offs dst o
-      exact sessOp_mkCap_len_ge [] (.spqr oSpqr) ho _
+    · exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] (.spqr oSpqr) ho) (sessOp_mkCap_len_ge [] (.spqr oSpqr) ho _) offs dst o
     · cases oSpqr <;> try exact absurd rfl ho
       refine mkCapTagEntry_qhLe hw0 (noQHM_spqrChainAddEpochDomSer w []) ?_ offs dst o
       rw [spqrChainAddEpochDomSer_len_eq]; omega
@@ -2379,8 +2399,7 @@ theorem sessCoinBaseQueryCodeTight_qhLe (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [D
   · exact nomatch h
   · exact nomatch h
   · dsimp only [sessCoinBaseQueryCodeTight]
-    refine mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] .samplePt rfl) ?_ offs dst o
-    exact sessOp_mkCap_len_ge [] .samplePt rfl _
+    exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [] .samplePt rfl) (sessOp_mkCap_len_ge [] .samplePt rfl _) offs dst o
   · exact nomatch g₀
 
 /-- `sessBasePtPrfQueryCodeTight` satisfies `QueryCodeQHLe 116`. -/
@@ -2390,37 +2409,30 @@ theorem sessBasePtPrfQueryCodeTight_qhLe (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [
     (w : ℕ) (hw0 : 0 < w) :
     QueryCodeQHLe 116 (sessBasePtPrfQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0) := by
   intro g offs dst o
+  have h116 : 116 ≤ 114 + 12 * ([false] : List Bool).length := by decide
   rcases g with ⟨((((p | (⟨⟩ | oSym)) | oGrp) | (⟨⟩ | oCur)) | oSpqr), h⟩ |
     (⟨_ | _ | (_ | _ | _ | _), h⟩ | ⟨⟩)
   · exact nomatch h
   · dsimp only [sessBasePtPrfQueryCodeTight]
-    refine mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] .ptEnc rfl) ?_ offs dst o
-    exact (by decide : 116 ≤ 114 + 12 * 1).trans (sessOp_mkCap_len_ge [false] .ptEnc rfl _)
+    exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] .ptEnc rfl) (h116.trans (sessOp_mkCap_len_ge [false] .ptEnc rfl _)) offs dst o
   · dsimp only [sessBasePtPrfQueryCodeTight]
-    refine mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] (.sym oSym) rfl) ?_ offs dst o
-    exact (by decide : 116 ≤ 114 + 12 * 1).trans (sessOp_mkCap_len_ge [false] (.sym oSym) rfl _)
+    exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] (.sym oSym) rfl) (h116.trans (sessOp_mkCap_len_ge [false] (.sym oSym) rfl _)) offs dst o
   · dsimp only [sessBasePtPrfQueryCodeTight]
-    refine mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] (.grp oGrp) rfl) ?_ offs dst o
-    exact (by decide : 116 ≤ 114 + 12 * 1).trans (sessOp_mkCap_len_ge [false] (.grp oGrp) rfl _)
+    exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] (.grp oGrp) rfl) (h116.trans (sessOp_mkCap_len_ge [false] (.grp oGrp) rfl _)) offs dst o
   · dsimp only [sessBasePtPrfQueryCodeTight]
-    refine mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] .ptDec rfl) ?_ offs dst o
-    exact (by decide : 116 ≤ 114 + 12 * 1).trans (sessOp_mkCap_len_ge [false] .ptDec rfl _)
+    exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] .ptDec rfl) (h116.trans (sessOp_mkCap_len_ge [false] .ptDec rfl _)) offs dst o
   · cases oCur with
     | decEncCheck =>
         dsimp only [sessBasePtPrfQueryCodeTight]
-        refine mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] (.curve .decEncCheck) rfl) ?_ offs dst o
-        exact (by decide : 116 ≤ 114 + 12 * 1).trans
-          (sessOp_mkCap_len_ge [false] (.curve .decEncCheck) rfl _)
+        exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] (.curve .decEncCheck) rfl)
+          (h116.trans (sessOp_mkCap_len_ge [false] (.curve .decEncCheck) rfl _)) offs dst o
     | checkRatchetKeyOnCurve =>
         dsimp only [sessBasePtPrfQueryCodeTight]
-        refine mkCapTagEntry_qhLe hw0
-          (noQHM_sessDomSer w [false] (.curve .checkRatchetKeyOnCurve) rfl) ?_ offs dst o
-        exact (by decide : 116 ≤ 114 + 12 * 1).trans
-          (sessOp_mkCap_len_ge [false] (.curve .checkRatchetKeyOnCurve) rfl _)
+        exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] (.curve .checkRatchetKeyOnCurve) rfl)
+          (h116.trans (sessOp_mkCap_len_ge [false] (.curve .checkRatchetKeyOnCurve) rfl _)) offs dst o
   · dsimp only [sessBasePtPrfQueryCodeTight]
     split_ifs with ho
-    · refine mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] (.spqr oSpqr) ho) ?_ offs dst o
-      exact (by decide : 116 ≤ 114 + 12 * 1).trans (sessOp_mkCap_len_ge [false] (.spqr oSpqr) ho _)
+    · exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] (.spqr oSpqr) ho) (h116.trans (sessOp_mkCap_len_ge [false] (.spqr oSpqr) ho _)) offs dst o
     · cases oSpqr <;> try exact absurd rfl ho
       refine mkCapTagEntry_qhLe hw0 (noQHM_spqrChainAddEpochDomSer w [false]) ?_ offs dst o
       rw [spqrChainAddEpochDomSer_len_eq]; omega
@@ -2430,8 +2442,7 @@ theorem sessBasePtPrfQueryCodeTight_qhLe (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [
   · exact nomatch h
   · exact nomatch h
   · dsimp only [sessBasePtPrfQueryCodeTight]
-    refine mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] .samplePt rfl) ?_ offs dst o
-    exact (by decide : 116 ≤ 114 + 12 * 1).trans (sessOp_mkCap_len_ge [false] .samplePt rfl _)
+    exact mkCapTagEntry_qhLe hw0 (noQHM_sessDomSer w [false] .samplePt rfl) (h116.trans (sessOp_mkCap_len_ge [false] .samplePt rfl _)) offs dst o
   · dsimp only [sessBasePtPrfQueryCodeTight]
     refine mkCapTagEntry_qhLe hw0
       (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) ?_ offs dst o
@@ -2503,32 +2514,25 @@ theorem mkSessQueryCodeOfChal_qhLe {ℓ w capPrim L_min : ℕ} {Pt : Type} [BitC
     (⟨_ | _ | (_ | _ | _ | _), h⟩ | g₀)
   · exact nomatch h
   · dsimp only [mkSessQueryCodeOfChal]
-    refine mkSessPrimTagCode_qhLe hw0 (noQHM_sessDomSer w [false] .ptEnc rfl) ?_ offs dst o
-    exact hL.trans (sessOp_mkCap_len_ge [false] .ptEnc rfl _)
+    exact mkSessPrimTagCode_qhLe hw0 (noQHM_sessDomSer w [false] .ptEnc rfl) (hL.trans (sessOp_mkCap_len_ge [false] .ptEnc rfl _)) offs dst o
   · dsimp only [mkSessQueryCodeOfChal]
-    refine mkSessPrimTagCode_qhLe hw0 (noQHM_sessDomSer w [false] (.sym oSym) rfl) ?_ offs dst o
-    exact hL.trans (sessOp_mkCap_len_ge [false] (.sym oSym) rfl _)
+    exact mkSessPrimTagCode_qhLe hw0 (noQHM_sessDomSer w [false] (.sym oSym) rfl) (hL.trans (sessOp_mkCap_len_ge [false] (.sym oSym) rfl _)) offs dst o
   · dsimp only [mkSessQueryCodeOfChal]
-    refine mkSessPrimTagCode_qhLe hw0 (noQHM_sessDomSer w [false] (.grp oGrp) rfl) ?_ offs dst o
-    exact hL.trans (sessOp_mkCap_len_ge [false] (.grp oGrp) rfl _)
+    exact mkSessPrimTagCode_qhLe hw0 (noQHM_sessDomSer w [false] (.grp oGrp) rfl) (hL.trans (sessOp_mkCap_len_ge [false] (.grp oGrp) rfl _)) offs dst o
   · dsimp only [mkSessQueryCodeOfChal]
-    refine mkSessPrimTagCode_qhLe hw0 (noQHM_sessDomSer w [false] .ptDec rfl) ?_ offs dst o
-    exact hL.trans (sessOp_mkCap_len_ge [false] .ptDec rfl _)
+    exact mkSessPrimTagCode_qhLe hw0 (noQHM_sessDomSer w [false] .ptDec rfl) (hL.trans (sessOp_mkCap_len_ge [false] .ptDec rfl _)) offs dst o
   · cases oCur with
     | decEncCheck =>
         dsimp only [mkSessQueryCodeOfChal]
-        refine mkSessPrimTagCode_qhLe hw0
-          (noQHM_sessDomSer w [false] (.curve .decEncCheck) rfl) ?_ offs dst o
-        exact hL.trans (sessOp_mkCap_len_ge [false] (.curve .decEncCheck) rfl _)
+        exact mkSessPrimTagCode_qhLe hw0 (noQHM_sessDomSer w [false] (.curve .decEncCheck) rfl)
+          (hL.trans (sessOp_mkCap_len_ge [false] (.curve .decEncCheck) rfl _)) offs dst o
     | checkRatchetKeyOnCurve =>
         dsimp only [mkSessQueryCodeOfChal]
-        refine mkSessPrimTagCode_qhLe hw0
-          (noQHM_sessDomSer w [false] (.curve .checkRatchetKeyOnCurve) rfl) ?_ offs dst o
-        exact hL.trans (sessOp_mkCap_len_ge [false] (.curve .checkRatchetKeyOnCurve) rfl _)
+        exact mkSessPrimTagCode_qhLe hw0 (noQHM_sessDomSer w [false] (.curve .checkRatchetKeyOnCurve) rfl)
+          (hL.trans (sessOp_mkCap_len_ge [false] (.curve .checkRatchetKeyOnCurve) rfl _)) offs dst o
   · dsimp only [mkSessQueryCodeOfChal]
     split_ifs with ho
-    · refine mkSessPrimTagCode_qhLe hw0 (noQHM_sessDomSer w [false] (.spqr oSpqr) ho) ?_ offs dst o
-      exact hL.trans (sessOp_mkCap_len_ge [false] (.spqr oSpqr) ho _)
+    · exact mkSessPrimTagCode_qhLe hw0 (noQHM_sessDomSer w [false] (.spqr oSpqr) ho) (hL.trans (sessOp_mkCap_len_ge [false] (.spqr oSpqr) ho _)) offs dst o
     · exact ⟨Nat.zero_le _, le_rfl, rfl, by simp [countQuery]⟩
   · exact nomatch h
   · exact nomatch h
@@ -2536,8 +2540,7 @@ theorem mkSessQueryCodeOfChal_qhLe {ℓ w capPrim L_min : ℕ} {Pt : Type} [BitC
   · exact nomatch h
   · exact nomatch h
   · dsimp only [mkSessQueryCodeOfChal]
-    refine mkSessPrimTagCode_qhLe hw0 (noQHM_sessDomSer w [false] .samplePt rfl) ?_ offs dst o
-    exact hL.trans (sessOp_mkCap_len_ge [false] .samplePt rfl _)
+    exact mkSessPrimTagCode_qhLe hw0 (noQHM_sessDomSer w [false] .samplePt rfl) (hL.trans (sessOp_mkCap_len_ge [false] .samplePt rfl _)) offs dst o
   · exact hChal g₀ offs dst o
 
 theorem mkSessQueryCodeAll_qhLe {ℓ w capPrim L_min : ℕ} {Pt : Type} [BitCodec Pt]
@@ -2553,32 +2556,25 @@ theorem mkSessQueryCodeAll_qhLe {ℓ w capPrim L_min : ℕ} {Pt : Type} [BitCode
     (⟨_ | _ | (_ | _ | _ | _), h⟩ | g₀)
   · exact nomatch h
   · dsimp only [mkSessQueryCodeAll]
-    refine mkSessPrimTagCodePt_qhLe hw0 (noQHM_sessDomSer w [false] .ptEnc rfl) ?_ offs dst o
-    exact hL.trans (sessOp_mkCap_len_ge [false] .ptEnc rfl _)
+    exact mkSessPrimTagCodePt_qhLe hw0 (noQHM_sessDomSer w [false] .ptEnc rfl) (hL.trans (sessOp_mkCap_len_ge [false] .ptEnc rfl _)) offs dst o
   · dsimp only [mkSessQueryCodeAll]
-    refine mkSessPrimTagCodePt_qhLe hw0 (noQHM_sessDomSer w [false] (.sym oSym) rfl) ?_ offs dst o
-    exact hL.trans (sessOp_mkCap_len_ge [false] (.sym oSym) rfl _)
+    exact mkSessPrimTagCodePt_qhLe hw0 (noQHM_sessDomSer w [false] (.sym oSym) rfl) (hL.trans (sessOp_mkCap_len_ge [false] (.sym oSym) rfl _)) offs dst o
   · dsimp only [mkSessQueryCodeAll]
-    refine mkSessPrimTagCodePt_qhLe hw0 (noQHM_sessDomSer w [false] (.grp oGrp) rfl) ?_ offs dst o
-    exact hL.trans (sessOp_mkCap_len_ge [false] (.grp oGrp) rfl _)
+    exact mkSessPrimTagCodePt_qhLe hw0 (noQHM_sessDomSer w [false] (.grp oGrp) rfl) (hL.trans (sessOp_mkCap_len_ge [false] (.grp oGrp) rfl _)) offs dst o
   · dsimp only [mkSessQueryCodeAll]
-    refine mkSessPrimTagCodePt_qhLe hw0 (noQHM_sessDomSer w [false] .ptDec rfl) ?_ offs dst o
-    exact hL.trans (sessOp_mkCap_len_ge [false] .ptDec rfl _)
+    exact mkSessPrimTagCodePt_qhLe hw0 (noQHM_sessDomSer w [false] .ptDec rfl) (hL.trans (sessOp_mkCap_len_ge [false] .ptDec rfl _)) offs dst o
   · cases oCur with
     | decEncCheck =>
         dsimp only [mkSessQueryCodeAll]
-        refine mkSessPrimTagCodePt_qhLe hw0
-          (noQHM_sessDomSer w [false] (.curve .decEncCheck) rfl) ?_ offs dst o
-        exact hL.trans (sessOp_mkCap_len_ge [false] (.curve .decEncCheck) rfl _)
+        exact mkSessPrimTagCodePt_qhLe hw0 (noQHM_sessDomSer w [false] (.curve .decEncCheck) rfl)
+          (hL.trans (sessOp_mkCap_len_ge [false] (.curve .decEncCheck) rfl _)) offs dst o
     | checkRatchetKeyOnCurve =>
         dsimp only [mkSessQueryCodeAll]
-        refine mkSessPrimTagCodePt_qhLe hw0
-          (noQHM_sessDomSer w [false] (.curve .checkRatchetKeyOnCurve) rfl) ?_ offs dst o
-        exact hL.trans (sessOp_mkCap_len_ge [false] (.curve .checkRatchetKeyOnCurve) rfl _)
+        exact mkSessPrimTagCodePt_qhLe hw0 (noQHM_sessDomSer w [false] (.curve .checkRatchetKeyOnCurve) rfl)
+          (hL.trans (sessOp_mkCap_len_ge [false] (.curve .checkRatchetKeyOnCurve) rfl _)) offs dst o
   · dsimp only [mkSessQueryCodeAll]
     split_ifs with ho
-    · refine mkSessPrimTagCodePt_qhLe hw0 (noQHM_sessDomSer w [false] (.spqr oSpqr) ho) ?_ offs dst o
-      exact hL.trans (sessOp_mkCap_len_ge [false] (.spqr oSpqr) ho _)
+    · exact mkSessPrimTagCodePt_qhLe hw0 (noQHM_sessDomSer w [false] (.spqr oSpqr) ho) (hL.trans (sessOp_mkCap_len_ge [false] (.spqr oSpqr) ho _)) offs dst o
     · cases oSpqr <;> try exact absurd rfl ho
       refine mkSessPrimTagCodePt_qhLe hw0 (noQHM_spqrChainAddEpochDomSer w [false]) ?_ offs dst o
       rw [spqrChainAddEpochDomSer_len_eq]; omega
@@ -2588,8 +2584,7 @@ theorem mkSessQueryCodeAll_qhLe {ℓ w capPrim L_min : ℕ} {Pt : Type} [BitCode
   · exact nomatch h
   · exact nomatch h
   · dsimp only [mkSessQueryCodeAll]
-    refine mkSessPrimTagCodePt_qhLe hw0 (noQHM_sessDomSer w [false] .samplePt rfl) ?_ offs dst o
-    exact hL.trans (sessOp_mkCap_len_ge [false] .samplePt rfl _)
+    exact mkSessPrimTagCodePt_qhLe hw0 (noQHM_sessDomSer w [false] .samplePt rfl) (hL.trans (sessOp_mkCap_len_ge [false] .samplePt rfl _)) offs dst o
   · exact hChal g₀ offs dst o
 
 theorem mkSessQueryCodeOfChal_cap_qhLe {ℓ w capPrim L_min : ℕ} {Pt : Type} [BitCodec Pt]
@@ -2648,32 +2643,16 @@ theorem f8ChalQC_at_qhLe (ℓ w : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] [Samp
   intro g₀ offs dst o
   cases g₀ with
   | cr =>
-      dsimp only [f8ChalQC_at]
-      refine codeQueryNPost_qhLe
-        (fun o' => noQHM_nwSerCode
-          (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
-        (pqLenGuardBlk_counts _)
-        (noQHM_sLayPtDesCodeCap (ℓ := ℓ) (Pt := Pt) hw0 _ _)
-        (compileExpr_noQHM w (extNoQHM_loopBase _) _) ?_
-      rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCodeCap_length]
-      dsimp only [fig8SmChalSer, fig8SmChalPrefix]
-      erw [prefixedFlatSer_len_eq, sLayPtDesLenCap_eq]
-      dsimp only [sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-        HAppend.hAppend, Append.append, List.append, List.length]
-      omega
+      dsimp only [f8ChalQC_at, fig8SmChalSer]
+      exact prefixedFlat_codeQueryNPostCap_qhLe (ℓ := ℓ) (Pt := Pt) hw0 _ _
+        (extNoQHM_loopBase _) _ (by
+          dsimp only [fig8SmChalPrefix, sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+            HAppend.hAppend, Append.append, List.append, List.length]; omega) offs dst o
   | tr | ch | dl | ij =>
-      dsimp only [f8ChalQC_at]
-      refine codeQueryN_qhLe
-        (fun o' => noQHM_nwSerCode
-          (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
-        (pqLenGuardBlk_counts _)
-        (noQHM_sLayPtDesCodeCap (ℓ := ℓ) (Pt := Pt) hw0 _ _) ?_
-      rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCodeCap_length]
-      dsimp only [fig8SmChalSer, fig8SmChalPrefix]
-      erw [prefixedFlatSer_len_eq, sLayPtDesLenCap_eq]
-      dsimp only [sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-        HAppend.hAppend, Append.append, List.append, List.length]
-      omega
+      dsimp only [f8ChalQC_at, fig8SmChalSer]
+      exact prefixedFlat_codeQueryNCap_qhLe (ℓ := ℓ) (Pt := Pt) hw0 _ _ (by
+        dsimp only [fig8SmChalPrefix, sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+          HAppend.hAppend, Append.append, List.append, List.length]; omega) offs dst o
 
 theorem dfChalQC_at_qhLe (ℓ w : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] [SampleableType Pt]
     (hw0 : 0 < w) (capTag : ReductionDsl.SMTagDF → ℕ) (capNat : ℕ) :
@@ -2681,32 +2660,16 @@ theorem dfChalQC_at_qhLe (ℓ w : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] [Samp
   intro g₀ offs dst o
   cases g₀ with
   | cr =>
-      dsimp only [dfChalQC_at]
-      refine codeQueryNPost_qhLe
-        (fun o' => noQHM_nwSerCode
-          (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
-        (pqLenGuardBlk_counts _)
-        (noQHM_sLayPtDesCodeCap (ℓ := ℓ) (Pt := Pt) hw0 _ _)
-        (compileExpr_noQHM w (extNoQHM_loopBase _) _) ?_
-      rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCodeCap_length]
-      dsimp only [fig8SmDFChalSer, fig8SmDFChalPrefix]
-      erw [prefixedFlatSer_len_eq, sLayPtDesLenCap_eq]
-      dsimp only [sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-        HAppend.hAppend, Append.append, List.append, List.length]
-      omega
+      dsimp only [dfChalQC_at, fig8SmDFChalSer]
+      exact prefixedFlat_codeQueryNPostCap_qhLe (ℓ := ℓ) (Pt := Pt) hw0 _ _
+        (extNoQHM_loopBase _) _ (by
+          dsimp only [fig8SmDFChalPrefix, sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+            HAppend.hAppend, Append.append, List.append, List.length]; omega) offs dst o
   | tr | ch | dl | ij | df =>
-      dsimp only [dfChalQC_at]
-      refine codeQueryN_qhLe
-        (fun o' => noQHM_nwSerCode
-          (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
-        (pqLenGuardBlk_counts _)
-        (noQHM_sLayPtDesCodeCap (ℓ := ℓ) (Pt := Pt) hw0 _ _) ?_
-      rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCodeCap_length]
-      dsimp only [fig8SmDFChalSer, fig8SmDFChalPrefix]
-      erw [prefixedFlatSer_len_eq, sLayPtDesLenCap_eq]
-      dsimp only [sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-        HAppend.hAppend, Append.append, List.append, List.length]
-      omega
+      dsimp only [dfChalQC_at, fig8SmDFChalSer]
+      exact prefixedFlat_codeQueryNCap_qhLe (ℓ := ℓ) (Pt := Pt) hw0 _ _ (by
+        dsimp only [fig8SmDFChalPrefix, sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+          HAppend.hAppend, Append.append, List.append, List.length]; omega) offs dst o
 
 theorem f8ChalQC_tight35_qhLe (ℓ w : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] [SampleableType Pt]
     (hw0 : 0 < w) (capTag : ReductionDsl.SMTag → ℕ) (capNat : ℕ) :
@@ -2715,32 +2678,16 @@ theorem f8ChalQC_tight35_qhLe (ℓ w : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] 
   dsimp only [f8ChalQC_tight35, f8ChalQC_tight]
   cases g₀ with
   | cr =>
-      dsimp only [Fig8ChallCodecs.f8ChalQC_at]
-      refine codeQueryNPost_qhLe
-        (fun o' => noQHM_nwSerCode
-          (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
-        (pqLenGuardBlk_counts _)
-        (noQHM_sLayPtDesCodeCap (ℓ := ℓ) (Pt := Pt) hw0 _ _)
-        (compileExpr_noQHM w (extNoQHM_loopBase _) _) ?_
-      rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCodeCap_length]
-      dsimp only [fig8SmChalSer, fig8SmChalPrefix]
-      erw [prefixedFlatSer_len_eq, sLayPtDesLenCap_eq]
-      dsimp only [sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-        HAppend.hAppend, Append.append, List.append, List.length]
-      omega
+      dsimp only [Fig8ChallCodecs.f8ChalQC_at, fig8SmChalSer]
+      exact prefixedFlat_codeQueryNPostCap_qhLe (ℓ := ℓ) (Pt := Pt) hw0 _ _
+        (extNoQHM_loopBase _) _ (by
+          dsimp only [fig8SmChalPrefix, sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+            HAppend.hAppend, Append.append, List.append, List.length]; omega) offs dst o
   | tr | ch | dl | ij =>
-      dsimp only [Fig8ChallCodecs.f8ChalQC_at]
-      refine codeQueryN_qhLe
-        (fun o' => noQHM_nwSerCode
-          (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
-        (pqLenGuardBlk_counts _)
-        (noQHM_sLayPtDesCodeCap (ℓ := ℓ) (Pt := Pt) hw0 _ _) ?_
-      rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCodeCap_length]
-      dsimp only [fig8SmChalSer, fig8SmChalPrefix]
-      erw [prefixedFlatSer_len_eq, sLayPtDesLenCap_eq]
-      dsimp only [sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-        HAppend.hAppend, Append.append, List.append, List.length]
-      omega
+      dsimp only [Fig8ChallCodecs.f8ChalQC_at, fig8SmChalSer]
+      exact prefixedFlat_codeQueryNCap_qhLe (ℓ := ℓ) (Pt := Pt) hw0 _ _ (by
+        dsimp only [fig8SmChalPrefix, sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+          HAppend.hAppend, Append.append, List.append, List.length]; omega) offs dst o
 
 theorem dfChalQC_tight_qhLe (ℓ w : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] [SampleableType Pt]
     (hw0 : 0 < w) (capTag : ReductionDsl.SMTagDF → ℕ) (capNat : ℕ) :
@@ -2755,18 +2702,11 @@ theorem fsChalQC_tight_qhLe (ℓ w : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] [S
   intro g₀ offs dst o
   dsimp only [fsChalQC_tight, Fig8ChallCodecs.fsChalQC_at,
     Fig8ChallCodecs.mkNativeChalQueryCodeCap_at]
-  refine codeQueryN_qhLe
-    (fun o' => noQHM_nwSerCode
-      (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
-    (pqLenGuardBlk_counts _)
-    (noQHM_sLayPtDesCodeCap (ℓ := ℓ) (Pt := Pt) hw0 _ _) ?_
-  rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCodeCap_length]
   cases g₀ <;>
-    (dsimp only [fsaeadHeaderChalSer, fsaeadChalPrefix]
-     erw [prefixedFlatSer_len_eq, sLayPtDesLenCap_eq]
-     dsimp only [sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-       HAppend.hAppend, Append.append, List.append, List.length]
-     omega)
+    (dsimp only [fsaeadHeaderChalSer]
+     exact prefixedFlat_codeQueryNCap_qhLe (ℓ := ℓ) (Pt := Pt) hw0 _ _ (by
+      dsimp only [fsaeadChalPrefix, sLayPtCapLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+        HAppend.hAppend, Append.append, List.append, List.length]; omega) offs dst o)
 
 theorem ckaSessQueryCode_opCap_qhLe {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem}
@@ -2777,18 +2717,11 @@ theorem ckaSessQueryCode_opCap_qhLe {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inh
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0 capOp capChal) := by
   refine mkSessQueryCodeOfChal_opCap_qhLe _ hw0 capOp (by decide) fun g₀ offs dst o => ?_
   dsimp only [mkNativeChalQueryCode]
-  refine codeQueryN_qhLe
-    (fun o' => noQHM_nwSerCode
-      (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
-    (pqLenGuardBlk_counts capChal)
-    (noQHM_sLayPtDesCode (ℓ := ℓ) (Pt := Pt) hw0 _ _) ?_
-  rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCode_length]
   cases g₀ <;>
-    (dsimp only [ckaChalSer, ckaChalPrefix]
-     erw [prefixedFlatSer_len_eq, sLayPtDesLen_eq]
-     dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-       HAppend.hAppend, Append.append, List.append, List.length]
-     omega)
+    (dsimp only [ckaChalSer]
+     exact prefixedFlat_codeQueryN_qhLe (ℓ := ℓ) (Pt := Pt) hw0 _ _ (by
+      dsimp only [ckaChalPrefix, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+        HAppend.hAppend, Append.append, List.append, List.length]; omega) offs dst o)
 
 theorem prngSessQueryCode_opCap_qhLe {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
@@ -2798,18 +2731,11 @@ theorem prngSessQueryCode_opCap_qhLe {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [De
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0 capOp capChal) := by
   refine mkSessQueryCodeOfChal_opCap_qhLe _ hw0 capOp (by decide) fun g₀ offs dst o => ?_
   dsimp only [mkNativeChalQueryCode]
-  refine codeQueryN_qhLe
-    (fun o' => noQHM_nwSerCode
-      (noQHM_nserPrefixed regQ_ge13 _ (noQHM_sessFlatSer regQ_ge13 _ _ _)) regX o')
-    (pqLenGuardBlk_counts capChal)
-    (noQHM_sLayPtDesCode (ℓ := ℓ) (Pt := Pt) hw0 _ _) ?_
-  rw [nwSerCode_length, pqLenGuardBlk_length, sLayPtDesCode_length]
   cases g₀ <;>
-    (dsimp only [prngChalSer, prngChalPrefix]
-     erw [prefixedFlatSer_len_eq, sLayPtDesLen_eq]
-     dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-       HAppend.hAppend, Append.append, List.append, List.length]
-     omega)
+    (dsimp only [prngChalSer]
+     exact prefixedFlat_codeQueryN_qhLe (ℓ := ℓ) (Pt := Pt) hw0 _ _ (by
+      dsimp only [prngChalPrefix, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+        HAppend.hAppend, Append.append, List.append, List.length]; omega) offs dst o)
 
 theorem fsSessQueryCode_opCap_qhLe {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
@@ -3529,31 +3455,13 @@ theorem compQueries_liftC_eq {S : Sig} {O : Ops S} {ι ι' : Type}
   | _, _, .bind c k => by
       dsimp only [liftC, compQueries, compOpW, compSQWeight]
       rw [compQueries_liftC_eq I E tbl stbl c, compQueries_liftC_eq I E tbl stbl k]; omega
-  | _, _, .ite b c d => by
+  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
       dsimp only [liftC, compOpW, compSQWeight]
       split_ifs with hq
       · dsimp only [compQueries]
         rw [exprOpW_opQInd_eq_zero_of_qFree tbl b hq,
           compQueries_liftC_eq I E tbl stbl c, compQueries_liftC_eq I E tbl stbl d]; omega
       · dsimp only [compQueries, Comp.wk1]
-        rw [compQueries_liftE_eq, compQueries_renameM, compQueries_renameM,
-          compQueries_liftC_eq I E tbl stbl c, compQueries_liftC_eq I E tbl stbl d]; omega
-  | _, _, .caseOpt b c d => by
-      dsimp only [liftC, compOpW, compSQWeight]
-      split_ifs with hq
-      · dsimp only [compQueries]
-        rw [exprOpW_opQInd_eq_zero_of_qFree tbl b hq,
-          compQueries_liftC_eq I E tbl stbl c, compQueries_liftC_eq I E tbl stbl d]; omega
-      · dsimp only [compQueries, Comp.wk1]
-        rw [compQueries_liftE_eq, compQueries_renameM, compQueries_renameM,
-          compQueries_liftC_eq I E tbl stbl c, compQueries_liftC_eq I E tbl stbl d]; omega
-  | _, _, .caseSum b c d => by
-      dsimp only [liftC, compOpW, compSQWeight]
-      split_ifs with hq
-      · dsimp only [compQueries]
-        rw [exprOpW_opQInd_eq_zero_of_qFree tbl b hq,
-          compQueries_liftC_eq I E tbl stbl c, compQueries_liftC_eq I E tbl stbl d]; omega
-      · dsimp only [compQueries]
         rw [compQueries_liftE_eq, compQueries_renameM, compQueries_renameM,
           compQueries_liftC_eq I E tbl stbl c, compQueries_liftC_eq I E tbl stbl d]; omega
   | _, _, .sample s e => by
@@ -3641,6 +3549,44 @@ theorem compOpW_compilePureComp_eq {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : O
       dsimp only [compilePureComp, compOpW, compSQWeight]
       rw [TightAdviceCore.exprOpW_compilePureExpr, TightAdviceCore.exprOpW_compilePureExpr, ih]; omega
 
+theorem compSQWeight_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) :
+    ∀ {Γ Δ : List (Ty S)} {t : Ty S} (r : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t),
+      compSQWeight sW qW (c.renameM r) = compSQWeight sW qW c
+  | _, _, _, _, .ret _ | _, _, _, _, .sample _ _ | _, _, _, _, .query _ _ => rfl
+  | _, _, _, _, .bind c k | _, _, _, _, .ite _ c k | _, _, _, _, .caseOpt _ c k
+  | _, _, _, _, .caseSum _ c k => by
+      dsimp only [Comp.renameM, compSQWeight]
+      rw [compSQWeight_renameM sW qW _ c, compSQWeight_renameM sW qW _ k]
+  | _, _, _, _, .iter _ _ b | _, _, _, _, .findM _ _ b | _, _, _, _, .anyM _ _ b
+  | _, _, _, _, .mapM _ _ b | _, _, _, _, .consumeFirstM _ _ b _ | _, _, _, _, .foldM _ _ _ b =>
+      compSQWeight_renameM sW qW _ b
+
+theorem compSQWeight_mono {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {sW₁ sW₂ : I.smp.Samp → ℕ} {qW₁ qW₂ : I.Tag → ℕ}
+    (hs : ∀ s, sW₁ s ≤ sW₂ s) (hq : ∀ g, qW₁ g ≤ qW₂ g) :
+    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
+      compSQWeight sW₁ qW₁ c ≤ compSQWeight sW₂ qW₂ c
+  | _, _, .ret _ => le_rfl
+  | _, _, .sample s _ => hs s
+  | _, _, .query g _ => hq g
+  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k =>
+      Nat.add_le_add (compSQWeight_mono hs hq c) (compSQWeight_mono hs hq k)
+  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
+  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => compSQWeight_mono hs hq b
+
+theorem compSQWeight_add {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} (sW₁ sW₂ : I.smp.Samp → ℕ) (qW₁ qW₂ : I.Tag → ℕ) :
+    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
+      compSQWeight sW₁ qW₁ c + compSQWeight sW₂ qW₂ c =
+        compSQWeight (fun s => sW₁ s + sW₂ s) (fun g => qW₁ g + qW₂ g) c
+  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => rfl
+  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
+      dsimp only [compSQWeight]
+      rw [← compSQWeight_add sW₁ sW₂ qW₁ qW₂ c, ← compSQWeight_add sW₁ sW₂ qW₁ qW₂ k]; omega
+  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
+  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => compSQWeight_add sW₁ sW₂ qW₁ qW₂ b
+
 theorem compSQWeight_compilePureComp_eq {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
     (M : PureMacroBundle O₁ O₂ I₁ I₂) (sW₂ : I₂.smp.Samp → ℕ) (qW₂ : I₂.Tag → ℕ) :
@@ -3648,24 +3594,15 @@ theorem compSQWeight_compilePureComp_eq {S₁ S₂ : Sig} {O₁ : Ops S₁} {O�
       compSQWeight sW₂ qW₂ (compilePureComp M c) =
         compSQWeight (fun s => compSQWeight sW₂ qW₂ (M.sampMacro s))
           (fun g => compSQWeight sW₂ qW₂ (M.queryMacro g)) c := by
-  have hRen : ∀ {Γ₁ Γ₂ : List (Ty S₂)} {t : Ty S₂} (r : ∀ ⦃u⦄, Var Γ₁ u → Var Γ₂ u)
-      (c : Comp O₂ I₂ Γ₁ t), compSQWeight sW₂ qW₂ (c.renameM r) = compSQWeight sW₂ qW₂ c := by
-    intro Γ₁ Γ₂ t r c
-    induction c generalizing Γ₂ with
-    | ret _ | sample _ _ | query _ _ => rfl
-    | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
-        dsimp only [Comp.renameM, compSQWeight]; rw [ih1, ih2]
-    | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
-    | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih _
   intro Γ t c
   induction c with
   | ret _ => rfl
   | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
       dsimp only [compilePureComp, compSQWeight]; rw [ih1, ih2]
   | sample s e =>
-      dsimp only [compilePureComp, compWkTop1, compSQWeight]; rw [hRen]; omega
+      dsimp only [compilePureComp, compWkTop1, compSQWeight]; rw [compSQWeight_renameM]; omega
   | query g e =>
-      dsimp only [compilePureComp, compWkTop1, compSQWeight]; rw [hRen]; omega
+      dsimp only [compilePureComp, compWkTop1, compSQWeight]; rw [compSQWeight_renameM]; omega
   | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
   | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
 
@@ -3712,24 +3649,15 @@ theorem compSQWeight_compilePureAuxComp_eq {S₁ S₂ : Sig} {O₁ : Ops S₁} {
       compSQWeight sW₂ qW₂ (compilePureAuxComp M c) =
         compSQWeight (fun s => compSQWeight sW₂ qW₂ (M.sampMacro s))
           (fun g => compSQWeight sW₂ qW₂ (M.queryMacro g)) c := by
-  have hRen : ∀ {Γ₁ Γ₂ : List (Ty S₂)} {t : Ty S₂} (r : ∀ ⦃u⦄, Var Γ₁ u → Var Γ₂ u)
-      (c : Comp O₂ I₂ Γ₁ t), compSQWeight sW₂ qW₂ (c.renameM r) = compSQWeight sW₂ qW₂ c := by
-    intro Γ₁ Γ₂ t r c
-    induction c generalizing Γ₂ with
-    | ret _ | sample _ _ | query _ _ => rfl
-    | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
-        dsimp only [Comp.renameM, compSQWeight]; rw [ih1, ih2]
-    | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
-    | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih _
   intro Γ t c
   induction c with
   | ret _ => rfl
   | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
       dsimp only [compilePureAuxComp, compSQWeight]; rw [ih1, ih2]
   | sample s e =>
-      dsimp only [compilePureAuxComp, callMacroAux, compSQWeight]; rw [hRen]; omega
+      dsimp only [compilePureAuxComp, callMacroAux, compSQWeight]; rw [compSQWeight_renameM]; omega
   | query g e =>
-      dsimp only [compilePureAuxComp, callMacroAux, compSQWeight]; rw [hRen]; omega
+      dsimp only [compilePureAuxComp, callMacroAux, compSQWeight]; rw [compSQWeight_renameM]; omega
   | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
   | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
 
@@ -3877,6 +3805,41 @@ theorem compOpW_elimDynComp_zero {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ
       dsimp only [elimDynComp, compOpW]
       rw [exprOpW_elimDynExpr_zero L opW hSer hCat l, exprOpW_elimDynExpr_zero L opW hSer hCat mk,
         compOpW_elimDynComp_zero L opW hSer hCat b]
+
+theorem exprOpW_zero {S : Sig} {O : Ops S} {opW : O.Op → ℕ} (h : ∀ o, opW o = 0) :
+    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), exprOpW opW e = 0 := by
+  intro _ _ e; induction e <;> simp only [exprOpW, *, Nat.add_zero]
+
+theorem compOpW_zero {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    {opW : O.Op → ℕ} (h : ∀ o, opW o = 0) :
+    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t), compOpW opW c = 0 := by
+  intro _ _ c; induction c <;> simp only [compOpW, exprOpW_zero h, *, Nat.add_zero]
+
+theorem exprOpW_liftStaticE {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
+    (opW : (DynIdBase.dynExtOps O).Op → ℕ) :
+    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr O Γ t),
+      exprOpW opW (liftStaticE e) = exprOpW (fun o => opW (.inl o)) e := by
+  intro _ _ e; induction e <;> simp only [liftStaticE, exprOpW, *]
+
+theorem compOpW_liftStaticC {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
+    {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
+    (opW : (DynIdBase.dynExtOps O).Op → ℕ) :
+    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (c : Comp O I Γ t),
+      compOpW opW (liftStaticC c) = compOpW (fun o => opW (.inl o)) c := by
+  intro _ _ c; induction c <;> simp only [liftStaticC, compOpW, exprOpW_liftStaticE, *]
+
+theorem compSQWeight_liftStaticC {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
+    {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
+    (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) :
+    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (c : Comp O I Γ t),
+      compSQWeight sW qW (liftStaticC c) = compSQWeight sW qW c := by
+  intro _ _ c; induction c <;> simp only [liftStaticC, compSQWeight, *]
+
+theorem compSQWeight_reSampC_eq {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} (f : SampFn I) (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) :
+    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
+      compSQWeight (I := reSampI I f) sW qW (reSampC f c) = compSQWeight sW qW c := by
+  intro _ _ c; induction c <;> simp only [reSampC, compSQWeight, *]
 
 end CompQueriesTransfers
 

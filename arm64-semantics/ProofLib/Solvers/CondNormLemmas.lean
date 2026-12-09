@@ -29,7 +29,7 @@ register_simp_attr cond_norm_simp
 
 public section
 
-namespace Carbon.Solvers
+namespace AtomSep.Solvers
 
 universe u v w
 
@@ -172,4 +172,4 @@ theorem cond_eq_right_of_false {Î± : Type u} {b : Bool} (h : b = false) (t e : Î
     cond b t e = e := by
   subst h; rfl
 
-end Carbon.Solvers
+end AtomSep.Solvers

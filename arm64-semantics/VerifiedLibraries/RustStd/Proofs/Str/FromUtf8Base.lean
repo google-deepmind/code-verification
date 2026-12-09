@@ -20,7 +20,7 @@ Defines:
 - `Utf8RetAt` (24-byte `Result<&str, Utf8Error>` `sret` postcondition carrying `Pure.isUtf8 = true`
   on `Ok` and the `Pure.Utf8ErrProp` `valid_up_to` witness on `Err`),
 - `fromUtf8Spec` (AAPCS64 contract for `core::str::converts::from_utf8` and `<str>::from_utf8`),
-- `isValidUtf8Bytes_iff_isUtf8` bridging `Carbon.ABI.Rust.IsValidUtf8Bytes` to `Pure.isUtf8`,
+- `isValidUtf8Bytes_iff_isUtf8` bridging `AtomSep.ABI.Rust.IsValidUtf8Bytes` to `Pure.isUtf8`,
 - `.rodata` `UTF8_CHAR_WIDTH` table certification (`utf8WidthTab_length`, `utf8WidthTab_spec`),
 - loop state/register bundles (`FromUtf8Bounds`, `FromUtf8Regs`), exit blocks (`+0x1ec .. +0x250`),
   and the 3- and 4-byte continuation checks (`+0x184`, `+0x1d4`).
@@ -34,14 +34,14 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.Pure
-open Carbon.ObjLink
-open Carbon.ABI.Rust
+open AtomSep
+open AtomSep.Pure
+open AtomSep.ObjLink
+open AtomSep.ABI.Rust
 
 /-! ## 1. Return Slot Invariant, `IsValidUtf8Bytes` Bridge, & Contract -/
 
-/-- Exact equivalence between `Carbon.ABI.Rust.IsValidUtf8Bytes` and `Pure.isUtf8`. -/
+/-- Exact equivalence between `AtomSep.ABI.Rust.IsValidUtf8Bytes` and `Pure.isUtf8`. -/
 theorem isValidUtf8Bytes_iff_isUtf8 (bs : List (BitVec 8)) :
     IsValidUtf8Bytes bs ↔ Pure.isUtf8 bs = true :=
   Pure.utf8ByteArray_isValidUTF8_iff_isUtf8 bs
@@ -97,13 +97,7 @@ theorem utf8RetAt_to_uninit (sret inPtr : BitVec 64) (inBytes : List (BitVec 8))
     ptsTo inPtr dqIn inBytes ∗
     Utf8RetAt rb.x8 inPtr inBytes
 
-@[simp] theorem fromUtf8Spec_frameX16 (inPtr : BitVec 64) (dqIn : Dfrac) (inBytes : List (BitVec 8)) :
-    (fromUtf8Spec inPtr dqIn inBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem fromUtf8Spec_frameX30 (inPtr : BitVec 64) (dqIn : Dfrac) (inBytes : List (BitVec 8)) :
-    (fromUtf8Spec inPtr dqIn inBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fromUtf8Spec
 
 /-! ## 2. `.rodata` `UTF8_CHAR_WIDTH` Table Certification & Shared Helpers -/
 

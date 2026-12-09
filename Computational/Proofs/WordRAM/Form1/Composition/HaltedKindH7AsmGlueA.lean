@@ -13,14 +13,7 @@ module
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindH7AsmGlue
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKiQueryOkKEOKRo
 
-/-!
-# Glue fuel proofs of the halted DR step, lane (A) (`HaltedKindH7AsmGlueA`, #67 H7 assembly)
-
-Untrusted, proofs only. Discharges the op-free glue fuel statements of `HaltedKindH7AsmGlue`:
-
-* `topFuel`: `TopFuel … 0` (`topE` is a projection tuple, `KEOK.struct`);
-* `inlFuel`: `InlFuel … 0` (`inlRetE` is a projection tuple, `KEOK.struct`).
--/
+/-! # Glue fuel proofs of the halted DR step, lane (A) (`HaltedKindH7AsmGlueA`) -/
 
 public section
 
@@ -39,7 +32,6 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKiQueryOkKEOKRo (K
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindH7AsmGlue (TopFuel InlFuel)
 
 section P6
-
 variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
   (S : Setup) (ℓ : ℕ) (MP : ModelPrimBundle ℓ Pt) (qep w n : ℕ) (hWin : RAMWordWindow w)
   (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
@@ -49,15 +41,12 @@ variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt
   (G : (drvTy S ℓ Pt).denote × List (sessHTy ℓ Pt).denote → Prop)
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt] in
-/-- **(A1)** `top` fuel: `topE` is op-free, bound `0`. -/
 theorem topFuel : TopFuel S ℓ MP qep w n hWin b qStart qs qc Q_dom G 0 :=
   fun _ _ _ => KEOK.struct _ rfl fun _ _ => rfl
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt] in
-/-- **(A3)** `prep = inl` early-return fuel: `inlRetE` is op-free, bound `0`. -/
 theorem inlFuel : InlFuel S ℓ MP qep w n hWin b qStart qs qc Q_dom G 0 :=
   fun _ _ _ => KEOK.struct _ rfl fun _ _ => trivial
 
 end P6
-
 end Computational.Proofs.WordRAM.Form1.Composition.HaltedKindH7AsmGlueA

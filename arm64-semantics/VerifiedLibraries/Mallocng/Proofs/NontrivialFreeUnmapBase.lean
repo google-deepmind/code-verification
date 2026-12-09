@@ -21,7 +21,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 theorem unlinkAndEraseNestedGroupState_eq_eraseNestedGroupState :
     Pure.unlinkAndEraseNestedGroupState = Pure.eraseNestedGroupState := rfl
@@ -211,7 +211,7 @@ theorem cs_eta {rb0 rb rb' : MachineRegs} (hcs : NontrivialFreeCalleeSaved rb0 r
     (h23 : rb'.x23 = rb.x23 := by rfl) (h24 : rb'.x24 = rb.x24 := by rfl) (h25 : rb'.x25 = rb.x25 := by rfl)
     (h26 : rb'.x26 = rb.x26 := by rfl) (h27 : rb'.x27 = rb.x27 := by rfl) (h28 : rb'.x28 = rb.x28 := by rfl)
     (hs : rb'.simd = (etaRegs rb).simd := by rfl) : NontrivialFreeCalleeSaved rb0 rb' :=
-  NontrivialFreeCalleeSaved.of_eq hcs hsp h21 h22 h23 h24 h25 h26 h27 h28 (hs.trans (Carbon.SimdRegs.eta_eq rb.simd).symm)
+  NontrivialFreeCalleeSaved.of_eq hcs hsp h21 h22 h23 h24 h25 h26 h27 h28 (hs.trans (AtomSep.SimdRegs.eta_eq rb.simd).symm)
 theorem sepList_pos_split {α : Type} (f : α → SepProp) (xs : List α) {i : Nat} (hi : i < xs.length) (v : α) :
     sepList f xs = (f (xs[i]'hi) ∗ sepList f (Pure.eraseAt xs i)) ∧
     (f v ∗ sepList f (Pure.eraseAt xs i)) = sepList f (xs.set i v) := by
@@ -379,7 +379,7 @@ theorem nontrivialFree_push_meta_224 {vg : VaGranularity} {onExit : ProcessOutco
     have g2 := Pure.carvedSlot_geometry mw.2.1 mw.2.2.1 mw.2.2.2.1 (Nat.lt_of_lt_of_le hkx mw.2.2.2.2); exact ⟨hx_ne, g2.2.2.1, g2.2.2.2.2⟩
   rw [groupMetaOnlySep_as_pairs g hm_lim, allocMetaStateSep_eq_pushFrame pl st physBudget slotsBudget,
       show rb = { etaRegs rb with x19 := g.metaAddr, x20 := Arm64.Obj.pageOf ctxAddr } by
-        dsimp only [etaRegs, ctxAddr]; conv => lhs; rw [MachineRegs.eta_eq rb, hx19, hx20, Carbon.SimdRegs.eta_eq rb.simd]]
+        dsimp only [etaRegs, ctxAddr]; conv => lhs; rw [MachineRegs.eta_eq rb, hx19, hx20, AtomSep.SimdRegs.eta_eq rb.simd]]
   sym_step; rw [hpl.sym_malloc_context, hmca, add_pageOf_lo12Of]; sym_steps 4
   rcases hring : st.freeMetaRing with _ | ⟨h, tail⟩
   · sym_steps 4; rw [ptsTo_pair64 g.metaAddr .full g.metaAddr g.metaAddr]; refine reaches_with_regs_u ?_; intro rb1
@@ -495,7 +495,7 @@ private theorem step_zero_unmap_seq_2e8 {onExit : ProcessOutcome → Prop} {ctx 
     have h1_bnd : (ctxAddr + BitVec.ofNat 64 (0x350 + idx)).toNat + 1 ≤ 2 ^ 64 :=
       ctxAddr_off_bound (0x350 + idx) 1 hpl.ctx_bound (by omega)
     rw [show rb = { etaRegs rb with x1 := ctxAddr + BitVec.ofNat 64 (0x350 + idx), x2 := ctxAddr + 0x370#64 } by
-      dsimp only [etaRegs, ctxAddr]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx2, Carbon.SimdRegs.eta_eq rb.simd]]
+      dsimp only [etaRegs, ctxAddr]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx2, AtomSep.SimdRegs.eta_eq rb.simd]]
     cases r with
     | zero =>
       have hidx31 : idx = 31 := by omega
@@ -572,7 +572,7 @@ theorem nontrivialFree_mmap_collapse_1e0 {vg : VaGranularity} {onExit : ProcessO
       let st3 : Pure.MallocngState := { st1 with unmapSeq := us3, seq := seq2 }
       obtain ⟨hinv3, htbl3, hphys3⟩ := Pure.updateFreeCounters_inv hinv1 hinv1.2.2.2.2.1 hus3 (seq' := seq2)
       rw [show rb3 = { etaRegs rb3 with x19 := g.metaAddr, x20 := Arm64.Obj.pageOf ctxAddr } by
-        dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb3, hx19_3, hx20_3, Carbon.SimdRegs.eta_eq rb3.simd]]
+        dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb3, hx19_3, hx20_3, AtomSep.SimdRegs.eta_eq rb3.simd]]
       unfold groupMetaOnlySep; sym_steps 3; rw [packMetaFlags_mask_hi52 g.lastIdx g.freeable g.sc g.mapPages (by omega)]
       refine reaches_with_regs_u ?_; intro rb4
       refine Reaches.mono_pre ?_ (nontrivialFree_push_meta_224 (F := nontrivialFreeUnmapPayloadAt vg g.mapPages rb4.x0 rb4.x1 ∗ F)
@@ -597,7 +597,7 @@ theorem nontrivialFree_mmap_collapse_1e0 {vg : VaGranularity} {onExit : ProcessO
               ptsTo (pl.atomAddr malloc_contextAtom.id + 0x390#64) .full [seq2] ∗ unmapSeqFrameSep vg pl st1 physBudget slotsBudget) ∗ sepList (groupSepAt vg) st1.groups ∗ F))
         (by dsimp only [rb4, etaRegs, ctxAddr]; sep_frame) (Entails.trans (sepConj_mono hpay Entails.rfl) (by dsimp only [rb4, etaRegs, ctxAddr]; sep_frame))
     rw [show rb2 = { etaRegs rb2 with x0 := BitVec.ofNat 64 g.sc, x19 := g.metaAddr, x20 := Arm64.Obj.pageOf ctxAddr } by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb2, hx0_2, hx19_2, hx20_2, Carbon.SimdRegs.eta_eq rb2.simd]]
+      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb2, hx0_2, hx19_2, hx20_2, AtomSep.SimdRegs.eta_eq rb2.simd]]
     sym_steps 2
     rcases sc_sub7_cases hsc_cases with ⟨hle, _, _, hsub_eq⟩ | ⟨hnule, _⟩
     · sym_branch hhi_br
@@ -621,7 +621,7 @@ theorem nontrivialFree_mmap_collapse_1e0 {vg : VaGranularity} {onExit : ProcessO
       · exact absurd (by simpa using hhi_br) hnule
   rw [allocMetaStateSep_eq_unmapSeq pl st1 physBudget slotsBudget,
       show rb = { etaRegs rb with x0 := BitVec.ofNat 64 g.sc, x19 := g.metaAddr } by
-        dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx19, Carbon.SimdRegs.eta_eq rb.simd]]
+        dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx19, AtomSep.SimdRegs.eta_eq rb.simd]]
   sym_step; rw [hpl.sym_malloc_context]; sym_step; rw [hpl.sym_malloc_context, add_pageOf_lo12Of]; sym_steps 2
   sym_branch hseq_ff
   · sym_steps 3; rw [add_pageOf_lo12Of, show pl.resolveTarget (TargetRef.sym "__malloc_context" false) 848 = ctxAddr + BitVec.ofNat 64 (0x350 + 0) by
@@ -635,7 +635,7 @@ theorem nontrivialFree_mmap_collapse_1e0 {vg : VaGranularity} {onExit : ProcessO
         fun rb_z1 hcs_z1 hx0_z hx19_z hx20_z => ?_)
     have hx20_z' : rb_z1.x20 = Arm64.Obj.pageOf ctxAddr := hx20_z
     rw [show rb_z1 = { etaRegs rb_z1 with x0 := BitVec.ofNat 64 g.sc, x19 := g.metaAddr, x20 := Arm64.Obj.pageOf ctxAddr } by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb_z1, hx0_z, hx19_z, hx20_z', Carbon.SimdRegs.eta_eq rb_z1.simd]]
+      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb_z1, hx0_z, hx19_z, hx20_z', AtomSep.SimdRegs.eta_eq rb_z1.simd]]
     dsimp only [F_zero]; sym_step; rw [hpl.sym_malloc_context, add_pageOf_lo12Of]; sym_steps 3
     rw [show BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)) = 1#8 from rfl]; refine reaches_with_regs_u ?_; intro rb_z2
     refine Reaches.mono_pre ?_ (h_from_1fc rb_z2 (List.replicate 32 0#8) 1#8 (by simp) (cs_eta hcs_z1) rfl rfl rfl)

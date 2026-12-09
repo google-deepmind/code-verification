@@ -34,11 +34,11 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendVarint
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU64 ptsToUninit Reaches StackBelow regsOwn
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1.Proto (encodeVarint encodeVarintAux)
 open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (CliSpqrSendLoadedCtx ratchetEncodeVarintAtom)
 open LibsignalBinary.Proofs.Cli.SpqrSendDefs (reaches_pull_pure_4 reaches_perm_from_2nd)
@@ -62,15 +62,7 @@ open LibsignalBinary.Proofs.Spqr.ProtoVarint (
     SpqrByteVecCapOwn vecPtr bufPtr cap bs
   post := fun _ _ => SpqrByteVecCapOwn vecPtr bufPtr cap (bs ++ encodeVarint val)
 
-@[simp] theorem prostEncodeVarintCapSpec_frameX16 (val vecPtr bufPtr : BitVec 64)
-    (cap : Nat) (bs : List (BitVec 8)) :
-    (prostEncodeVarintCapSpec val vecPtr bufPtr cap bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem prostEncodeVarintCapSpec_frameX30 (val vecPtr bufPtr : BitVec 64)
-    (cap : Nat) (bs : List (BitVec 8)) :
-    (prostEncodeVarintCapSpec val vecPtr bufPtr cap bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostEncodeVarintCapSpec
 
 theorem reaches_pull_exists_4 {α : Sort _} {onExit : ProcessOutcome → Prop}
     {pc : BitVec 64} {A B C rest : SepProp} {Φ : α → SepProp} {post : BitVec 64 → SepProp}
@@ -299,7 +291,7 @@ theorem ratchet_encode_varint_cap_code_ok {onExit : ProcessOutcome → Prop} {pl
   have hs0 : EncVarintSavedRegs rb { rb with
       x0 := val, x1 := vecPtr, x8 := BitVec.ofNat 64 bs.length, x9 := BitVec.ofNat 64 cap,
       x29 := rb.sp - 48#64 + 16#64, sp := rb.sp - 48#64,
-      pstate := Carbon.subPState val 128#64 } := ⟨rfl, {}⟩
+      pstate := AtomSep.subPState val 128#64 } := ⟨rfl, {}⟩
   sym_branch hbr1
   · have henc : encodeVarint val = [] ++ [val.truncate 8] := encodeVarint_1 (by simpa using hbr1)
     have hlen1 : bs.length + 1 ≤ cap := by rw [henc] at hfit; simpa using hfit

@@ -27,13 +27,13 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. `__unlock` & `get_stride` (`0x19c .. 0x344`) -/
 
 theorem step_unlock_stride_19c_to_344_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx F : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {rb0 rb : MachineRegs} {stackNeed : Nat} {g : Pure.GroupDesc}
     {post : BitVec 64 → SepProp}
     (hpl : MallocngPlacement pl)
@@ -82,7 +82,7 @@ theorem step_unlock_stride_19c_to_344_at {vg : VaGranularity} {onExit : ProcessO
     have : USER_VA_LIMIT < 2 ^ 64 := by decide
     bv_omega
   unfold mallocImplStackSep
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hf.sp_eq, hx24, hx22]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hf.sp_eq, hx24, hx22]
   sym_step
   rw [add_pageOf_lo12Of, hpl.sym_malloc_lock]
   sym_call hunl
@@ -227,7 +227,7 @@ theorem step_unlock_stride_19c_to_344 {onExit : ProcessOutcome → Prop}
         ptsToU64 (g.metaAddr + 32#64) .full
           (Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages) ∗ F)
       post :=
-  step_unlock_stride_19c_to_344_at deps.toAtGib64 hpl hcode hsc_ro hdeps hsp0 hsp_bnd hf hx24 hx22
+  step_unlock_stride_19c_to_344_at deps.toAtGib64.toCore hpl hcode hsc_ro hdeps hsp0 hsp_bnd hf hx24 hx22
     hm_al hm_bnd hlast hmp52 hsc_cases hcont
 
 /-! ## 2. Slot-Offset Cycling & Mask Reduction (`0x344 .. 0x3c4`) -/
@@ -325,7 +325,7 @@ private theorem step_cycling_37c_to_3c4 {onExit : ProcessOutcome → Prop}
     rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 4 ≤ slot.toNat; omega))]
     change (slot.toNat - 4) + 1 ≤ 2 ^ 64; omega
   have hmaxOff_lt2p64 : maxOff < 2 ^ 64 := by dsimp only [maxOff, maxSlack]; omega
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx1, hx2, hx3, hx5, hx6, hx20, hx22, hx23]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx1, hx2, hx3, hx5, hx6, hx20, hx22, hx23]
   -- 0x37c: ldurb w4, [x0, #-0x4]; 0x380: cbz w4, 0x390
   sym_step
   sym_branch hz4
@@ -421,7 +421,7 @@ private theorem step_cycling_37c_to_3c4 {onExit : ProcessOutcome → Prop}
           Nat.mod_eq_of_lt (by omega : rawOff < 2 ^ 64),
           Nat.mod_eq_of_lt (by omega : m < 2 ^ 32),
           Nat.mod_eq_of_lt (by omega : m < 2 ^ 64)]
-    conv => lhs; rw [Carbon.MachineRegs.eta_eq rb_cs, hx1_cs, hx5_cs]
+    conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb_cs, hx1_cs, hx5_cs]
     sym_step
     rw [sxtw32_ofNat_lt2p31 (show off < 2 ^ 31 by omega)]
     sym_branch hlo_bad
@@ -454,7 +454,7 @@ private theorem add_neg2_eq_sub2 (x : BitVec 64) : x + (-2#64) = x - 2#64 := by 
 
 private theorem step_cycling_368_to_3c4 {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx F : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {rb0 rb : MachineRegs} {g : Pure.GroupDesc} {slot : BitVec 64}
     {idx req off0 : Nat}
     {post : BitVec 64 → SepProp}
@@ -521,9 +521,9 @@ private theorem step_cycling_368_to_3c4 {vg : VaGranularity} {onExit : ProcessOu
   have hdec368 : Arm64.decode (word32OfBytesLE mallocng_malloc_libc_malloc_implAtom.bytes 0x368) = some inst368 := by
     have hw : word32OfBytesLE mallocng_malloc_libc_malloc_implAtom.bytes 0x368 = 0x385fd004#32 := by decide +kernel
     rw [hw]; decide
-  have had368 : Carbon.evalMemReadAddr? (pl.atomAddr mallocng_malloc_libc_malloc_implAtom.id + BitVec.ofNat 64 0x368)
+  have had368 : AtomSep.evalMemReadAddr? (pl.atomAddr mallocng_malloc_libc_malloc_implAtom.id + BitVec.ofNat 64 0x368)
       inst368 rb = some (slot - 3#64, 1) := by
-    dsimp only [inst368, Carbon.evalMemReadAddr?, Carbon.evalAddrModePure, MemWidth.bytes]
+    dsimp only [inst368, AtomSep.evalMemReadAddr?, AtomSep.evalAddrModePure, MemWidth.bytes]
     have hr0 : rb.readReg64 (.gpr 0#5) = rb.x0 := rfl
     rw [hr0, hx0, add_neg3_eq_sub3]
   refine step_noReloc_read_uninit deps hcode (off := 0x368) (inst := inst368)
@@ -533,7 +533,7 @@ private theorem step_cycling_368_to_3c4 {vg : VaGranularity} {onExit : ProcessOu
   · simp at hbs1
   · refine ⟨_, rfl, ?_⟩
     rw [BitVec.add_assoc]
-    dsimp only [Carbon.evalAddrModePure, Carbon.applyAddrWritebackPure,
+    dsimp only [AtomSep.evalAddrModePure, AtomSep.applyAddrWritebackPure,
       MachineRegs.writeReg, MachineRegs.writeGpr]
     sym_branch hb3_z
     · refine reaches_bind_regs fun rb_c hrb_c => ?_
@@ -553,9 +553,9 @@ private theorem step_cycling_368_to_3c4 {vg : VaGranularity} {onExit : ProcessOu
       have hdec370 : Arm64.decode (word32OfBytesLE mallocng_malloc_libc_malloc_implAtom.bytes 0x370) = some inst370 := by
         have hw : word32OfBytesLE mallocng_malloc_libc_malloc_implAtom.bytes 0x370 = 0x785fe001#32 := by decide +kernel
         rw [hw]; decide
-      have had370 : Carbon.evalMemReadAddr? (pl.atomAddr mallocng_malloc_libc_malloc_implAtom.id + BitVec.ofNat 64 0x370)
+      have had370 : AtomSep.evalMemReadAddr? (pl.atomAddr mallocng_malloc_libc_malloc_implAtom.id + BitVec.ofNat 64 0x370)
           inst370 rb_370 = some (slot - 2#64, 2) := by
-        dsimp only [inst370, Carbon.evalMemReadAddr?, Carbon.evalAddrModePure, MemWidth.bytes]
+        dsimp only [inst370, AtomSep.evalMemReadAddr?, AtomSep.evalAddrModePure, MemWidth.bytes]
         have hr0 : rb_370.readReg64 (.gpr 0#5) = rb_370.x0 := rfl
         rw [hr0, hx0_370, add_neg2_eq_sub2]
       refine step_noReloc_read_uninit deps hcode (off := 0x370) (inst := inst370)
@@ -566,7 +566,7 @@ private theorem step_cycling_368_to_3c4 {vg : VaGranularity} {onExit : ProcessOu
       · simp at hbs2
       · refine ⟨_, rfl, ?_⟩
         rw [BitVec.add_assoc]
-        dsimp only [Carbon.evalAddrModePure, Carbon.applyAddrWritebackPure,
+        dsimp only [AtomSep.evalAddrModePure, AtomSep.applyAddrWritebackPure,
           MachineRegs.writeReg, MachineRegs.writeGpr]
         sym_steps 2
         refine reaches_bind_regs fun rb_c hrb_c => ?_
@@ -591,7 +591,7 @@ private theorem step_cycling_368_to_3c4 {vg : VaGranularity} {onExit : ProcessOu
     payload bytes (`[slot .. slot + stride - 4)`) untouched inside `F`. -/
 theorem step_cycling_344_to_3c4_hdr_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx F : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {rb0 rb : MachineRegs} {g : Pure.GroupDesc}
     {idx req : Nat}
     {post : BitVec 64 → SepProp}
@@ -643,7 +643,7 @@ theorem step_cycling_344_to_3c4_hdr_at {vg : VaGranularity} {onExit : ProcessOut
     rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right g.stride (by omega)
   have hstr_le : g.stride ≤ (g.lastIdx + 1) * g.stride := Nat.le_mul_of_pos_left _ (by omega)
   have hstr_lt : g.stride < 2 ^ 64 := by omega
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx4, hx20, hx21, hx22, hx23]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx4, hx20, hx21, hx22, hx23]
   -- 0x344 .. 0x364 (9 instructions):
   sym_steps 9
   refine reaches_bind_regs fun rb_368 hrb_368 => ?_
@@ -710,7 +710,7 @@ theorem step_cycling_344_to_3c4_hdr_at {vg : VaGranularity} {onExit : ProcessOut
 
 theorem step_cycling_344_to_3c4_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx F : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {rb0 rb : MachineRegs} {g : Pure.GroupDesc}
     {idx req : Nat} {hdr3 : Option (BitVec 8 × BitVec 16)}
     {post : BitVec 64 → SepProp}
@@ -814,7 +814,7 @@ theorem step_cycling_344_to_3c4 {onExit : ProcessOutcome → Prop}
       (ctx ∗ regsOwn rb ∗
         ptsToU64 (g.metaAddr + 16#64) .full g.groupAddr ∗
         slotSep g (.free hdr3, idx) ∗ F) post :=
-  step_cycling_344_to_3c4_at deps.toAtGib64 hcode hf hm_al hm_bnd hga_nz hlast hidx_le hfit0 hva
+  step_cycling_344_to_3c4_at deps.toAtGib64.toCore hcode hf hm_al hm_bnd hga_nz hlast hidx_le hfit0 hva
     hx4 hx20 hx21 hx22 hx23 hcont
 
 end VerifiedLibraries.Mallocng

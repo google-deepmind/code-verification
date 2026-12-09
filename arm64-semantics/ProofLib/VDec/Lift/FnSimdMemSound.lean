@@ -36,7 +36,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## 1. Atom Memory Steppers & Writeback/VReg Helpers -/
 
@@ -3772,5 +3772,1330 @@ theorem liftFnInst_st1SinglePost_sound {onExit : ProcessOutcome → Prop} {pl : 
         dsimp only [Val.as64, laneVal] at hs
         rw [encodeStoreVal_simdGetLane] at hs
         exact hs
+
+private theorem bv_getLsbD_of_ge {w : Nat} (x : BitVec w) (i : Nat) (h : w ≤ i) :
+    x.getLsbD i = false := by
+  exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by decide) h))
+
+private theorem zeroExtend_trans {n m k : Nat} (hnm : n ≤ m) (x : BitVec n) :
+    (x.zeroExtend m).zeroExtend k = x.zeroExtend k := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
+  by_cases hm : i < m
+  · simp [hm]
+  · simp [hm, bv_getLsbD_of_ge x i (by omega)]
+
+private theorem word16_extract_byte (bs : List (BitVec 8)) (s : Nat) (hs : s < 2) :
+    ((((word16OfBytesLE bs 0).zeroExtend 128) >>> (s * 8)).truncate 8).zeroExtend 128 =
+      ((bs.getD s 0#8).zeroExtend 64).zeroExtend 128 := by
+  have h1 : (((word16OfBytesLE bs 0).zeroExtend 128) >>> (s * 8)).truncate 8 = bs.getD s 0#8 := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight,
+      hi, decide_true, Bool.true_and, show s * 8 + i < 128 by omega]
+    rw [word16OfBytesLE_getLsbD bs 0 (s * 8 + i) (by omega),
+        show 0 + (s * 8 + i) / 8 = s by omega, show (s * 8 + i) % 8 = i by omega]
+  rw [h1, zeroExtend_trans (by decide)]
+
+private theorem word32_extract_h16 (bs : List (BitVec 8)) (s : Nat) (hs : s < 2) :
+    ((((word32OfBytesLE bs 0).zeroExtend 128) >>> (s * 16)).truncate 16).zeroExtend 128 =
+      ((word16OfBytesLE bs (s * 2)).zeroExtend 64).zeroExtend 128 := by
+  have h1 : (((word32OfBytesLE bs 0).zeroExtend 128) >>> (s * 16)).truncate 16 =
+      word16OfBytesLE bs (s * 2) := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight,
+      hi, decide_true, Bool.true_and, show s * 16 + i < 128 by omega]
+    rw [word32OfBytesLE_getLsbD bs 0 (s * 16 + i) (by omega), word16OfBytesLE_getLsbD bs (s * 2) i hi,
+        show 0 + (s * 16 + i) / 8 = s * 2 + i / 8 by omega, show (s * 16 + i) % 8 = i % 8 by omega]
+  rw [h1, zeroExtend_trans (by decide)]
+
+private theorem word64_extract_w32 (bs : List (BitVec 8)) (s : Nat) (hs : s < 2) :
+    ((((word64OfBytesLE bs 0).zeroExtend 128) >>> (s * 32)).truncate 32).zeroExtend 128 =
+      ((word32OfBytesLE bs (s * 4)).zeroExtend 64).zeroExtend 128 := by
+  have h1 : (((word64OfBytesLE bs 0).zeroExtend 128) >>> (s * 32)).truncate 32 =
+      word32OfBytesLE bs (s * 4) := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight,
+      hi, decide_true, Bool.true_and, show s * 32 + i < 128 by omega]
+    rw [word64OfBytesLE_getLsbD bs 0 (s * 32 + i) (by omega), word32OfBytesLE_getLsbD bs (s * 4) i hi,
+        show 0 + (s * 32 + i) / 8 = s * 4 + i / 8 by omega, show (s * 32 + i) % 8 = i % 8 by omega]
+  rw [h1, zeroExtend_trans (by decide)]
+
+private theorem getLsbD_mask8 (j : Nat) : ((1#128 <<< 8) - 1#128).getLsbD j = decide (j < 8) := by
+  by_cases hj : j < 128
+  · revert j; decide
+  · simp [bv_getLsbD_of_ge (w := 128) _ j (by omega), show ¬(j < 8) by omega]
+
+private theorem getLsbD_mask16 (j : Nat) : ((1#128 <<< 16) - 1#128).getLsbD j = decide (j < 16) := by
+  by_cases hj : j < 128
+  · revert j; decide
+  · simp [bv_getLsbD_of_ge (w := 128) _ j (by omega), show ¬(j < 16) by omega]
+
+private theorem getLsbD_mask32 (j : Nat) : ((1#128 <<< 32) - 1#128).getLsbD j = decide (j < 32) := by
+  by_cases hj : j < 128
+  · revert j; decide
+  · simp [bv_getLsbD_of_ge (w := 128) _ j (by omega), show ¬(j < 32) by omega]
+
+private theorem getLsbD_mask64 (j : Nat) : ((1#128 <<< 64) - 1#128).getLsbD j = decide (j < 64) := by
+  by_cases hj : j < 128
+  · revert j; decide
+  · simp [bv_getLsbD_of_ge (w := 128) _ j (by omega), show ¬(j < 64) by omega]
+
+private theorem getLsbD_pack2 (w : Nat) (hw : w ≤ 64)
+    (hm : ∀ j, ((1#128 <<< w) - 1#128).getLsbD j = decide (j < w))
+    (a0 a1 : BitVec 128) (j : Nat) (hj : j < 2 * w) :
+    ((0#128 ||| (a0 &&& (1#128 <<< w) - 1#128) <<< 0) |||
+      (a1 &&& (1#128 <<< w) - 1#128) <<< w).getLsbD j =
+    if j < w then a0.getLsbD j else a1.getLsbD (j - w) := by
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_zero, BitVec.getLsbD_shiftLeft,
+    BitVec.getLsbD_and, hm, show j < 128 by omega, decide_true, Bool.true_and,
+    Bool.false_or, Nat.not_lt_zero, decide_false, Bool.not_false, Nat.sub_zero]
+  by_cases h : j < w
+  · simp [h]
+  · simp [h, show j - w < w by omega]
+
+private theorem getLsbD_pack4 (w : Nat) (hw : w ≤ 32)
+    (hm : ∀ j, ((1#128 <<< w) - 1#128).getLsbD j = decide (j < w))
+    (a0 a1 a2 a3 : BitVec 128) (j : Nat) (hj : j < 4 * w) :
+    ((((0#128 ||| (a0 &&& (1#128 <<< w) - 1#128) <<< 0) |||
+        (a1 &&& (1#128 <<< w) - 1#128) <<< w) |||
+       (a2 &&& (1#128 <<< w) - 1#128) <<< (2 * w)) |||
+      (a3 &&& (1#128 <<< w) - 1#128) <<< (3 * w)).getLsbD j =
+    if j < w then a0.getLsbD j
+    else if j < 2 * w then a1.getLsbD (j - w)
+    else if j < 3 * w then a2.getLsbD (j - 2 * w)
+    else a3.getLsbD (j - 3 * w) := by
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_zero, BitVec.getLsbD_shiftLeft,
+    BitVec.getLsbD_and, hm, show j < 128 by omega, decide_true, Bool.true_and,
+    Bool.false_or, Nat.not_lt_zero, decide_false, Bool.not_false, Nat.sub_zero]
+  by_cases h1 : j < w
+  · simp [h1, show j < 2 * w by omega, show j < 3 * w by omega]
+  · by_cases h2 : j < 2 * w
+    · simp [h1, h2, show j - w < w by omega, show j < 3 * w by omega]
+    · by_cases h3 : j < 3 * w
+      · simp [h1, h2, h3, show ¬(j - w < w) by omega, show j - 2 * w < w by omega]
+      · simp [h1, h2, h3, show ¬(j - w < w) by omega, show ¬(j - 2 * w < w) by omega,
+          show j - 3 * w < w by omega]
+
+private theorem bv128_pack2_eq_bytes (msz : MemWidth) (idx : Nat) (v0 v1 : BitVec 128) :
+    let bits := evalSimdPackSingleBits msz idx [v0, v1]
+    let l0 := (getSimdLane v0 (msz.bytes * 8) idx).truncate 64
+    let l1 := (getSimdLane v1 (msz.bytes * 8) idx).truncate 64
+    (match msz with
+     | .B8  => encodeStoreVal .H16 (.i32 (bits.truncate 32))
+     | .H16 => encodeStoreVal .W32 (.i32 (bits.truncate 32))
+     | .W32 => encodeStoreVal .X64 (.i64 (bits.truncate 64))
+     | .X64 => leBytes128 bits) =
+    encodeMemSizedPure msz l0 ++ encodeMemSizedPure msz l1 := by
+  cases msz
+  · dsimp only [evalSimdPackSingleBits, List.foldl, MemWidth.bytes, getSimdLane,
+      encodeStoreVal, encodeMemSizedPure, Val.as32, leBytes16, List.cons_append, List.nil_append]
+    simp only [Nat.reduceMul, Nat.reduceAdd]
+    generalize v0 >>> (idx * 8) = a0; generalize v1 >>> (idx * 8) = a1
+    simp only [List.cons.injEq, and_true]
+    constructor
+    · apply BitVec.eq_of_getLsbD_eq; intro i hi
+      simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb',
+        BitVec.getLsbD_and, getLsbD_mask8, Nat.zero_add, hi, decide_true, Bool.true_and, Bool.and_true,
+        show i < 16 by omega, show i < 32 by omega, show i < 64 by omega,
+        getLsbD_pack2 8 (by decide) getLsbD_mask8 a0 a1 i (by omega), ↓reduceIte]
+    · apply BitVec.eq_of_getLsbD_eq; intro i hi
+      simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb',
+        BitVec.getLsbD_and, getLsbD_mask8, hi, decide_true, Bool.true_and, Bool.and_true,
+        show i < 64 by omega, show 8 + i < 16 by omega, show 8 + i < 32 by omega,
+        getLsbD_pack2 8 (by decide) getLsbD_mask8 a0 a1 (8 + i) (by omega),
+        show ¬(8 + i < 8) by omega, ↓reduceIte, show 8 + i - 8 = i by omega]
+  · dsimp only [evalSimdPackSingleBits, List.foldl, MemWidth.bytes, getSimdLane,
+      encodeStoreVal, encodeMemSizedPure, Val.as32, leBytes32, leBytes16, List.cons_append, List.nil_append]
+    simp only [Nat.reduceMul, Nat.reduceAdd]
+    generalize v0 >>> (idx * 16) = a0; generalize v1 >>> (idx * 16) = a1
+    have hbyte : ∀ (off : Nat), (off + 8 ≤ 16 ∨ (16 ≤ off ∧ off + 8 ≤ 32)) →
+        ((((0#128 ||| (a0 &&& (1#128 <<< 16) - 1#128) <<< 0) |||
+          (a1 &&& (1#128 <<< 16) - 1#128) <<< 16).truncate 32).extractLsb' off 8) =
+        if off < 16 then (((a0 &&& (1#128 <<< 16) - 1#128).truncate 64).truncate 16).extractLsb' off 8
+        else (((a1 &&& (1#128 <<< 16) - 1#128).truncate 64).truncate 16).extractLsb' (off - 16) 8 := by
+      intro off hoff; split
+      · apply BitVec.eq_of_getLsbD_eq; intro i hi
+        simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb',
+          BitVec.getLsbD_and, getLsbD_mask16, hi, decide_true, Bool.true_and, Bool.and_true,
+          show off + i < 16 by omega, show off + i < 32 by omega, show off + i < 64 by omega,
+          getLsbD_pack2 16 (by decide) getLsbD_mask16 a0 a1 (off + i) (by omega), ↓reduceIte]
+      · apply BitVec.eq_of_getLsbD_eq; intro i hi
+        simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb',
+          BitVec.getLsbD_and, getLsbD_mask16, hi, decide_true, Bool.true_and, Bool.and_true,
+          show off + i < 32 by omega, show ¬(off + i < 16) by omega,
+          show off - 16 + i < 16 by omega, show off - 16 + i < 64 by omega,
+          show off + i - 16 = off - 16 + i by omega,
+          getLsbD_pack2 16 (by decide) getLsbD_mask16 a0 a1 (off + i) (by omega), ↓reduceIte]
+    simp only [List.cons.injEq, and_true]
+    exact ⟨by simpa using hbyte 0 (by omega), by simpa using hbyte 8 (by omega),
+           by simpa using hbyte 16 (by omega), by simpa using hbyte 24 (by omega)⟩
+  · dsimp only [evalSimdPackSingleBits, List.foldl, MemWidth.bytes, getSimdLane,
+      encodeStoreVal, encodeMemSizedPure, Val.as64, leBytes64, leBytes32, List.cons_append, List.nil_append]
+    simp only [Nat.reduceMul, Nat.reduceAdd]
+    generalize v0 >>> (idx * 32) = a0; generalize v1 >>> (idx * 32) = a1
+    have hbyte : ∀ (off : Nat), (off + 8 ≤ 32 ∨ (32 ≤ off ∧ off + 8 ≤ 64)) →
+        ((((0#128 ||| (a0 &&& (1#128 <<< 32) - 1#128) <<< 0) |||
+          (a1 &&& (1#128 <<< 32) - 1#128) <<< 32).truncate 64).extractLsb' off 8) =
+        if off < 32 then (((a0 &&& (1#128 <<< 32) - 1#128).truncate 64).truncate 32).extractLsb' off 8
+        else (((a1 &&& (1#128 <<< 32) - 1#128).truncate 64).truncate 32).extractLsb' (off - 32) 8 := by
+      intro off hoff; split
+      · apply BitVec.eq_of_getLsbD_eq; intro i hi
+        simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb',
+          BitVec.getLsbD_and, getLsbD_mask32, hi, decide_true, Bool.true_and, Bool.and_true,
+          show off + i < 32 by omega, show off + i < 64 by omega,
+          getLsbD_pack2 32 (by decide) getLsbD_mask32 a0 a1 (off + i) (by omega), ↓reduceIte]
+      · apply BitVec.eq_of_getLsbD_eq; intro i hi
+        simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb',
+          BitVec.getLsbD_and, getLsbD_mask32, hi, decide_true, Bool.true_and, Bool.and_true,
+          show off + i < 64 by omega, show ¬(off + i < 32) by omega,
+          show off - 32 + i < 32 by omega, show off - 32 + i < 64 by omega,
+          show off + i - 32 = off - 32 + i by omega,
+          getLsbD_pack2 32 (by decide) getLsbD_mask32 a0 a1 (off + i) (by omega), ↓reduceIte]
+    simp only [List.cons.injEq, and_true]
+    exact ⟨by simpa using hbyte 0 (by omega), by simpa using hbyte 8 (by omega),
+           by simpa using hbyte 16 (by omega), by simpa using hbyte 24 (by omega),
+           by simpa using hbyte 32 (by omega), by simpa using hbyte 40 (by omega),
+           by simpa using hbyte 48 (by omega), by simpa using hbyte 56 (by omega)⟩
+  · dsimp only [evalSimdPackSingleBits, List.foldl, MemWidth.bytes, getSimdLane,
+      encodeMemSizedPure, leBytes128, leBytes64, leBytes32, List.cons_append, List.nil_append]
+    simp only [Nat.reduceMul, Nat.reduceAdd]
+    generalize v0 >>> (idx * 64) = a0; generalize v1 >>> (idx * 64) = a1
+    have hlo : ∀ (off : Nat), off + 8 ≤ 64 →
+        ((((0#128 ||| (a0 &&& (1#128 <<< 64) - 1#128) <<< 0) |||
+          (a1 &&& (1#128 <<< 64) - 1#128) <<< 64).truncate 64).extractLsb' off 8) =
+        ((a0 &&& (1#128 <<< 64) - 1#128).truncate 64).extractLsb' off 8 := fun off hoff => by
+      apply BitVec.eq_of_getLsbD_eq; intro i hi
+      simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb',
+        BitVec.getLsbD_and, getLsbD_mask64, hi, decide_true, Bool.true_and, Bool.and_true,
+        show off + i < 64 by omega,
+        getLsbD_pack2 64 (by decide) getLsbD_mask64 a0 a1 (off + i) (by omega), ↓reduceIte]
+    have hhi : ∀ (off : Nat), off + 8 ≤ 64 →
+        (((((0#128 ||| (a0 &&& (1#128 <<< 64) - 1#128) <<< 0) |||
+          (a1 &&& (1#128 <<< 64) - 1#128) <<< 64) >>> 64).truncate 64).extractLsb' off 8) =
+        ((a1 &&& (1#128 <<< 64) - 1#128).truncate 64).extractLsb' off 8 := fun off hoff => by
+      apply BitVec.eq_of_getLsbD_eq; intro i hi
+      simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb',
+        BitVec.getLsbD_ushiftRight, BitVec.getLsbD_and, getLsbD_mask64, hi, decide_true, Bool.true_and, Bool.and_true,
+        show off + i < 64 by omega,
+        getLsbD_pack2 64 (by decide) getLsbD_mask64 a0 a1 (64 + (off + i)) (by omega),
+        show ¬(64 + (off + i) < 64) by omega, ↓reduceIte, Nat.add_sub_cancel_left]
+    simp only [List.cons.injEq, and_true]
+    exact ⟨hlo 0 (by omega), hlo 8 (by omega), hlo 16 (by omega), hlo 24 (by omega),
+           hlo 32 (by omega), hlo 40 (by omega), hlo 48 (by omega), hlo 56 (by omega),
+           hhi 0 (by omega), hhi 8 (by omega), hhi 16 (by omega), hhi 24 (by omega),
+           hhi 32 (by omega), hhi 40 (by omega), hhi 48 (by omega), hhi 56 (by omega)⟩
+
+private theorem bv128_pack4_eq_bytes (msz : MemWidth) (idx : Nat) (v0 v1 v2 v3 : BitVec 128)
+    (hnot64 : msz ≠ .X64) :
+    let bits := evalSimdPackSingleBits msz idx [v0, v1, v2, v3]
+    let l0 := (getSimdLane v0 (msz.bytes * 8) idx).truncate 64
+    let l1 := (getSimdLane v1 (msz.bytes * 8) idx).truncate 64
+    let l2 := (getSimdLane v2 (msz.bytes * 8) idx).truncate 64
+    let l3 := (getSimdLane v3 (msz.bytes * 8) idx).truncate 64
+    (match msz with
+     | .B8  => encodeStoreVal .W32 (.i32 (bits.truncate 32))
+     | .H16 => encodeStoreVal .X64 (.i64 (bits.truncate 64))
+     | .W32 => leBytes128 bits
+     | .X64 => []) =
+    encodeMemSizedPure msz l0 ++ encodeMemSizedPure msz l1 ++
+      encodeMemSizedPure msz l2 ++ encodeMemSizedPure msz l3 := by
+  cases msz
+  · dsimp only [evalSimdPackSingleBits, List.foldl, MemWidth.bytes, getSimdLane,
+      encodeStoreVal, encodeMemSizedPure, Val.as32, leBytes32, List.cons_append, List.nil_append]
+    simp only [Nat.reduceMul, Nat.reduceAdd]
+    generalize v0 >>> (idx * 8) = a0; generalize v1 >>> (idx * 8) = a1
+    generalize v2 >>> (idx * 8) = a2; generalize v3 >>> (idx * 8) = a3
+    have hbyte : ∀ (k : Nat) (hk : k < 4),
+        ((((((0#128 ||| (a0 &&& (1#128 <<< 8) - 1#128) <<< 0) |||
+             (a1 &&& (1#128 <<< 8) - 1#128) <<< 8) |||
+            (a2 &&& (1#128 <<< 8) - 1#128) <<< 16) |||
+           (a3 &&& (1#128 <<< 8) - 1#128) <<< 24).truncate 32).extractLsb' (k * 8) 8) =
+        (((match k with | 0 => a0 | 1 => a1 | 2 => a2 | _ => a3) &&& (1#128 <<< 8) - 1#128).truncate 64).truncate 8 := by
+      intro k hk; apply BitVec.eq_of_getLsbD_eq; intro i hi
+      simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb',
+        BitVec.getLsbD_and, getLsbD_mask8, hi, decide_true, Bool.true_and,
+        show k * 8 + i < 32 by omega, show i < 64 by omega,
+        getLsbD_pack4 8 (by decide) getLsbD_mask8 a0 a1 a2 a3 (k * 8 + i) (by omega)]
+      have hk' : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
+      rcases hk' with rfl | rfl | rfl | rfl
+      · simp [show i < 8 by omega]
+      · simp [show ¬(8 + i < 8) by omega, show 8 + i < 16 by omega]
+      · simp [show ¬(16 + i < 8) by omega, show ¬(16 + i < 16) by omega, show 16 + i < 24 by omega]
+      · simp [show ¬(24 + i < 8) by omega, show ¬(24 + i < 16) by omega, show ¬(24 + i < 24) by omega]
+    simp only [List.cons.injEq, and_true]
+    exact ⟨hbyte 0 (by omega), hbyte 1 (by omega), hbyte 2 (by omega), hbyte 3 (by omega)⟩
+  · dsimp only [evalSimdPackSingleBits, List.foldl, MemWidth.bytes, getSimdLane,
+      encodeStoreVal, encodeMemSizedPure, Val.as64, leBytes64, leBytes32, leBytes16, List.cons_append, List.nil_append]
+    simp only [Nat.reduceMul, Nat.reduceAdd]
+    generalize v0 >>> (idx * 16) = a0; generalize v1 >>> (idx * 16) = a1
+    generalize v2 >>> (idx * 16) = a2; generalize v3 >>> (idx * 16) = a3
+    have hbyte : ∀ (off k : Nat), k < 4 → k * 16 ≤ off → off + 8 ≤ (k + 1) * 16 →
+        ((((((0#128 ||| (a0 &&& (1#128 <<< 16) - 1#128) <<< 0) |||
+             (a1 &&& (1#128 <<< 16) - 1#128) <<< 16) |||
+            (a2 &&& (1#128 <<< 16) - 1#128) <<< 32) |||
+           (a3 &&& (1#128 <<< 16) - 1#128) <<< 48).truncate 64).extractLsb' off 8) =
+        ((((match k with | 0 => a0 | 1 => a1 | 2 => a2 | _ => a3) &&& (1#128 <<< 16) - 1#128).truncate 64).truncate 16).extractLsb' (off - k * 16) 8 := by
+      intro off k hk hlo hhi; apply BitVec.eq_of_getLsbD_eq; intro i hi
+      simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb',
+        BitVec.getLsbD_and, getLsbD_mask16, hi, decide_true, Bool.true_and,
+        show off + i < 64 by omega, show off - k * 16 + i < 16 by omega, show off - k * 16 + i < 64 by omega,
+        getLsbD_pack4 16 (by decide) getLsbD_mask16 a0 a1 a2 a3 (off + i) (by omega)]
+      have hk' : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
+      rcases hk' with rfl | rfl | rfl | rfl
+      · simp [show off + i < 16 by omega]
+      · simp [show ¬(off + i < 16) by omega, show off + i < 32 by omega, show off + i - 16 = off - 16 + i by omega]
+      · simp [show ¬(off + i < 16) by omega, show ¬(off + i < 32) by omega, show off + i < 48 by omega, show off + i - 32 = off - 32 + i by omega]
+      · simp [show ¬(off + i < 16) by omega, show ¬(off + i < 32) by omega, show ¬(off + i < 48) by omega, show off + i - 48 = off - 48 + i by omega]
+    simp only [List.cons.injEq, and_true]
+    exact ⟨hbyte 0 0 (by omega) (by omega) (by omega), hbyte 8 0 (by omega) (by omega) (by omega),
+           hbyte 16 1 (by omega) (by omega) (by omega), hbyte 24 1 (by omega) (by omega) (by omega),
+           hbyte 32 2 (by omega) (by omega) (by omega), hbyte 40 2 (by omega) (by omega) (by omega),
+           hbyte 48 3 (by omega) (by omega) (by omega), hbyte 56 3 (by omega) (by omega) (by omega)⟩
+  · dsimp only [evalSimdPackSingleBits, List.foldl, MemWidth.bytes, getSimdLane,
+      encodeMemSizedPure, leBytes128, leBytes64, leBytes32, List.cons_append, List.nil_append]
+    simp only [Nat.reduceMul, Nat.reduceAdd]
+    generalize v0 >>> (idx * 32) = a0; generalize v1 >>> (idx * 32) = a1
+    generalize v2 >>> (idx * 32) = a2; generalize v3 >>> (idx * 32) = a3
+    have hbyte : ∀ (off k : Nat), k < 4 → k * 32 ≤ off → off + 8 ≤ (k + 1) * 32 →
+        (((((0#128 ||| (a0 &&& (1#128 <<< 32) - 1#128) <<< 0) |||
+            (a1 &&& (1#128 <<< 32) - 1#128) <<< 32) |||
+           (a2 &&& (1#128 <<< 32) - 1#128) <<< 64) |||
+          (a3 &&& (1#128 <<< 32) - 1#128) <<< 96).extractLsb' off 8) =
+        ((((match k with | 0 => a0 | 1 => a1 | 2 => a2 | _ => a3) &&& (1#128 <<< 32) - 1#128).truncate 64).truncate 32).extractLsb' (off - k * 32) 8 := by
+      intro off k hk hlo hhi; apply BitVec.eq_of_getLsbD_eq; intro i hi
+      simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb',
+        BitVec.getLsbD_and, getLsbD_mask32, hi, decide_true, Bool.true_and,
+        show off - k * 32 + i < 32 by omega, show off - k * 32 + i < 64 by omega,
+        getLsbD_pack4 32 (by decide) getLsbD_mask32 a0 a1 a2 a3 (off + i) (by omega)]
+      have hk' : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
+      rcases hk' with rfl | rfl | rfl | rfl
+      · simp [show off + i < 32 by omega]
+      · simp [show ¬(off + i < 32) by omega, show off + i < 64 by omega, show off + i - 32 = off - 32 + i by omega]
+      · simp [show ¬(off + i < 32) by omega, show ¬(off + i < 64) by omega, show off + i < 96 by omega, show off + i - 64 = off - 64 + i by omega]
+      · simp [show ¬(off + i < 32) by omega, show ¬(off + i < 64) by omega, show ¬(off + i < 96) by omega, show off + i - 96 = off - 96 + i by omega]
+    have hlo : ∀ (off k : Nat), off < 64 → k < 2 → k * 32 ≤ off → off + 8 ≤ (k + 1) * 32 →
+        ((((((0#128 ||| (a0 &&& (1#128 <<< 32) - 1#128) <<< 0) |||
+             (a1 &&& (1#128 <<< 32) - 1#128) <<< 32) |||
+            (a2 &&& (1#128 <<< 32) - 1#128) <<< 64) |||
+           (a3 &&& (1#128 <<< 32) - 1#128) <<< 96).truncate 64).extractLsb' off 8) =
+        ((((match k with | 0 => a0 | 1 => a1 | 2 => a2 | _ => a3) &&& (1#128 <<< 32) - 1#128).truncate 64).truncate 32).extractLsb' (off - k * 32) 8 := fun off k hoff hk h1 h2 => by
+      have h := hbyte off k (by omega) h1 h2
+      rw [← h]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+      simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_extractLsb', BitVec.getLsbD_setWidth,
+        hi, show off + i < 64 by omega, decide_true, Bool.true_and]
+    have hhi : ∀ (off k : Nat), off < 64 → 2 ≤ k → k < 4 → k * 32 ≤ 64 + off → 64 + off + 8 ≤ (k + 1) * 32 →
+        (((((((0#128 ||| (a0 &&& (1#128 <<< 32) - 1#128) <<< 0) |||
+              (a1 &&& (1#128 <<< 32) - 1#128) <<< 32) |||
+             (a2 &&& (1#128 <<< 32) - 1#128) <<< 64) |||
+            (a3 &&& (1#128 <<< 32) - 1#128) <<< 96) >>> 64).truncate 64).extractLsb' off 8) =
+        ((((match k with | 0 => a0 | 1 => a1 | 2 => a2 | _ => a3) &&& (1#128 <<< 32) - 1#128).truncate 64).truncate 32).extractLsb' (64 + off - k * 32) 8 := fun off k hoff hk1 hk2 h1 h2 => by
+      have h := hbyte (64 + off) k hk2 h1 h2
+      rw [← h]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+      simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_extractLsb', BitVec.getLsbD_setWidth,
+        BitVec.getLsbD_ushiftRight, hi, show off + i < 64 by omega, decide_true, Bool.true_and,
+        show 64 + (off + i) = 64 + off + i by omega]
+    simp only [List.cons.injEq, and_true]
+    exact ⟨hlo 0 0 (by omega) (by omega) (by omega) (by omega), hlo 8 0 (by omega) (by omega) (by omega) (by omega),
+           hlo 16 0 (by omega) (by omega) (by omega) (by omega), hlo 24 0 (by omega) (by omega) (by omega) (by omega),
+           hlo 32 1 (by omega) (by omega) (by omega) (by omega), hlo 40 1 (by omega) (by omega) (by omega) (by omega),
+           hlo 48 1 (by omega) (by omega) (by omega) (by omega), hlo 56 1 (by omega) (by omega) (by omega) (by omega),
+           hhi 0 2 (by omega) (by omega) (by omega) (by omega) (by omega), hhi 8 2 (by omega) (by omega) (by omega) (by omega) (by omega),
+           hhi 16 2 (by omega) (by omega) (by omega) (by omega) (by omega), hhi 24 2 (by omega) (by omega) (by omega) (by omega) (by omega),
+           hhi 32 3 (by omega) (by omega) (by omega) (by omega) (by omega), hhi 40 3 (by omega) (by omega) (by omega) (by omega) (by omega),
+           hhi 48 3 (by omega) (by omega) (by omega) (by omega) (by omega), hhi 56 3 (by omega) (by omega) (by omega) (by omega) (by omega)⟩
+  · exact absurd rfl hnot64
+
+theorem liftFnInst_simdLdStSingle_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
+    {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
+    {off : Nat} {isLoad q postIdx : Bool} {selem : Nat} {rm : VReg} {scale : BitVec 2}
+    {sBit : Bool} {size : BitVec 2} {rn : Reg} {vt : VReg}
+    {st st' : FnLiftState} {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
+    (hvalid : lay.checkValid = true)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hatom_align : Nat.max atom.align 4 % 4 = 0)
+    (hchk : checkFnMachInst atom off { inst := .simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt, reloc := .none } = true)
+    (hlift : liftFnSimdLdStSingle lay st isLoad q postIdx selem rm scale sBit size rn vt = some st')
+    (hrev : st'.revOps = delta ++ st.revOps)
+    (hrel : FnStateRel pl lay rb0 st env rb atomBase)
+    (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
+    (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' atomBase →
+      wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
+      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
+        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+          framePrivateOwn pl lay rb0 env' st'.nextId st'.slots atomBase ∗ P') post) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
+  have hsp : checkMemSPAligned (.simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt) rb = true :=
+    fnStateRel_checkRegSPAligned hrel rn
+  unfold liftFnSimdLdStSingle at hlift
+  by_cases hv : (!validSimdLdStSingle scale sBit size || !(selem == 2 || selem == 4)) = true
+  · rw [hv] at hlift; simp at hlift
+  · have hvf : (!validSimdLdStSingle scale sBit size || !(selem == 2 || selem == 4)) = false :=
+      Bool.eq_false_iff.mpr hv
+    have hvalid_s : validSimdLdStSingle scale sBit size = true := by
+      revert hvf; simp only [Bool.or_eq_false_iff, Bool.not_eq_false']; exact fun h => h.1
+    have hselem24 : selem = 2 ∨ selem = 4 := by
+      revert hvf
+      simp only [Bool.or_eq_false_iff, Bool.not_eq_false', Bool.or_eq_true, beq_iff_eq]
+      exact fun h => h.2
+    have hbad_eval : (!validSimdLdStSingle scale sBit size || !(selem == 2 || selem == 3 || selem == 4)) = false := by
+      rcases hselem24 with rfl | rfl <;> simp [hvalid_s]
+    simp only [hvf, Bool.false_eq_true, ↓reduceIte, bind, Option.bind] at hlift
+    let msz := simdLdStSingleWidth scale size
+    let idx := simdLdStSingleLaneIdx q scale sBit size
+    cases ha : liftFnSimdMemAddr lay st rn postIdx rm (selem * msz.bytes) with
+    | none => simp only [msz] at ha; simp [ha] at hlift
+    | some pa =>
+      rcases pa with ⟨addrId, wb?, st1⟩; simp only [msz] at ha; simp only [ha] at hlift
+      have pr1 := liftFnSimdMemAddr_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid ha
+      cases isLoad with
+      | true =>
+        simp only [↓reduceIte] at hlift
+        rcases hselem24 with rfl | rfl
+        · -- `LD2` single-structure (`selem = 2`)
+          simp only [show (2 == 2) = true from rfl, ↓reduceIte] at hlift
+          cases hr0 : st1.readVreg vt with
+          | none => simp [hr0] at hlift
+          | some old0 =>
+            simp only [hr0] at hlift
+            cases hr1 : st1.readVreg (vt + 1#5) with
+            | none => simp [hr1] at hlift
+            | some old1 =>
+              simp only [hr1] at hlift
+              let loadOp : Op :=
+                match msz with
+                | .B8  => .load .H16 false false (toDeBruijn st1.nextId addrId)
+                | .H16 => .load .W32 false false (toDeBruijn st1.nextId addrId)
+                | .W32 => .load .X64 false true  (toDeBruijn st1.nextId addrId)
+                | .X64 => .loadQ (toDeBruijn st1.nextId addrId)
+              let st2 := (st1.pushOp loadOp).2
+              let rawId := st1.nextId
+              let op0 : Op := .pure (.simdSetLaneFromChunk msz idx 0) [toDeBruijn st2.nextId old0, toDeBruijn st2.nextId rawId]
+              let s0 := (st2.emit2 (.simdSetLaneFromChunk msz idx 0) old0 rawId).2
+              let op1 : Op := .pure (.simdSetLaneFromChunk msz idx 1) [toDeBruijn s0.nextId old1, toDeBruijn s0.nextId rawId]
+              let s1 := (s0.emit2 (.simdSetLaneFromChunk msz idx 1) old1 rawId).2
+              have hlift' : (Option.bind (applyWbOpt s1 wb?) fun st4 =>
+                  Option.bind (st4.writeVreg vt (st2.emit2 (.simdSetLaneFromChunk msz idx 0) old0 rawId).1) fun t0 =>
+                  t0.writeVreg (vt + 1#5) (s0.emit2 (.simdSetLaneFromChunk msz idx 1) old1 rawId).1) = some st' := hlift
+              cases hwb : applyWbOpt s1 wb? with
+              | none => simp [hwb] at hlift'
+              | some st4 =>
+                simp only [hwb, Option.bind, FnLiftState.writeVreg, Option.some.injEq] at hlift'
+                have hst4_meta := applyWbOpt_meta hwb
+                have hst'_rev : st'.revOps = (op1 :: op0 :: loadOp :: pr1.delta) ++ st.revOps := by
+                  rw [← hlift']; dsimp only; rw [hst4_meta.1]
+                  simp only [s1, s0, st2, FnLiftState.emit2, FnLiftState.pushOp, pr1.revOps_eq, List.cons_append, op1, op0]
+                have hdelta : delta = op1 :: op0 :: loadOp :: pr1.delta :=
+                  List.append_cancel_right (hrev.symm.trans hst'_rev)
+                rw [hdelta] at hwp
+                simp only [List.reverse_cons, List.append_assoc, List.singleton_append] at hwp
+                obtain ⟨env1, hrel1, hpres01, ⟨_, haddr_get1, hwb_ok1⟩, hwp1⟩ :=
+                  pr1.run env P (loadOp :: op0 :: op1 :: opsTail) k hrel hwp
+                obtain ⟨ho0_lt, ho0_get⟩ := hrel1.vreg_ok vt old0 hr0
+                obtain ⟨ho1_lt, ho1_get⟩ := hrel1.vreg_ok (vt + 1#5) old1 hr1
+                have hfp1 : framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ⊢
+                    framePrivateOwn pl lay rb0 env1 st1.nextId st.slots atomBase :=
+                  framePrivateOwn_mono_env hpres01 hrel.slots_wf
+                refine reaches_wpOp_step (n' := st1.nextId) hfp1 hwp1 fun Q hs => ?_
+                have hload_ex : ∃ dq bs R, bs.length = 2 * msz.bytes ∧
+                    (Q ⊢ ptsTo (rb.readReg64 rn) dq bs ∗ R) ∧
+                    ∃ rawVal : Val,
+                      (evalPureOp callees.symAddr (allocaBaseOf lay rb0.sp) (.simdSetLaneFromChunk msz idx 0) [.v128 (rb.readVReg128 vt), rawVal] =
+                         .v128 (setSimdLane (rb.readVReg128 vt) (msz.bytes * 8) idx ((decodeMemSizedPure msz false bs 0).zeroExtend 128)) ∧
+                       evalPureOp callees.symAddr (allocaBaseOf lay rb0.sp) (.simdSetLaneFromChunk msz idx 1) [.v128 (rb.readVReg128 (vt + 1#5)), rawVal] =
+                         .v128 (setSimdLane (rb.readVReg128 (vt + 1#5)) (msz.bytes * 8) idx ((decodeMemSizedPure msz false bs msz.bytes).zeroExtend 128))) ∧
+                      wpOps callees (allocaBaseOf lay rb0.sp) (op0 :: op1 :: opsTail) (rawVal :: env1)
+                        (ptsTo (rb.readReg64 rn) dq bs ∗ R) k := by
+                  cases hmsz : msz <;> simp only [loadOp, hmsz, wpOpStep, haddr_get1, Val.as64] at hs
+                  · rcases hs with ⟨dq, bs, R, hbl, hQ, hwp2⟩
+                    refine ⟨dq, bs, R, hbl, hQ, decodeLoadVal .H16 false false bs, ⟨?_, ?_⟩, hwp2⟩
+                    · dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, decodeLoadVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]
+                      simp only [Bool.false_eq_true, ↓reduceIte]
+                      rw [zeroExtend_trans (n := 16) (m := 32) (by decide)]
+                      congr 2; exact word16_extract_byte bs 0 (by omega)
+                    · dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, decodeLoadVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]
+                      simp only [Bool.false_eq_true, ↓reduceIte]
+                      rw [zeroExtend_trans (n := 16) (m := 32) (by decide)]
+                      congr 2; exact word16_extract_byte bs 1 (by omega)
+                  · rcases hs with ⟨dq, bs, R, hbl, hQ, hwp2⟩
+                    refine ⟨dq, bs, R, hbl, hQ, decodeLoadVal .W32 false false bs, ⟨?_, ?_⟩, hwp2⟩
+                    · dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, decodeLoadVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]
+                      congr 2; exact word32_extract_h16 bs 0 (by omega)
+                    · dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, decodeLoadVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]
+                      congr 2; exact word32_extract_h16 bs 1 (by omega)
+                  · rcases hs with ⟨dq, bs, R, hbl, hQ, hwp2⟩
+                    refine ⟨dq, bs, R, hbl, hQ, decodeLoadVal .X64 false true bs, ⟨?_, ?_⟩, hwp2⟩
+                    · dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, decodeLoadVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]
+                      congr 2; exact word64_extract_w32 bs 0 (by omega)
+                    · dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, decodeLoadVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]
+                      congr 2; exact word64_extract_w32 bs 1 (by omega)
+                  · rcases hs with ⟨dq, bs, R, hbl, hQ, hwp2⟩
+                    refine ⟨dq, bs, R, hbl, hQ, Val.v128 (word128OfBytesLE bs 0), ⟨?_, ?_⟩, hwp2⟩
+                    · dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]
+                      simp only [Nat.zero_mul, BitVec.ushiftRight_zero, (word128_extract_x64 bs).1]
+                    · dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]
+                      simp only [Nat.one_mul, (word128_extract_x64 bs).2]
+                obtain ⟨dq, bs, R, hblen, hQ, rawVal, ⟨he0, he1⟩, hwp2⟩ := hload_ex
+                let res0 := setSimdLane (rb.readVReg128 vt) (msz.bytes * 8) idx ((decodeMemSizedPure msz false bs 0).zeroExtend 128)
+                let res1 := setSimdLane (rb.readVReg128 (vt + 1#5)) (msz.bytes * 8) idx ((decodeMemSizedPure msz false bs msz.bytes).zeroExtend 128)
+                let env2 := rawVal :: env1
+                let env3 := Val.v128 res0 :: env2
+                let env4 := Val.v128 res1 :: env3
+                have hwp4 : wpOps callees (allocaBaseOf lay rb0.sp) opsTail env4
+                    (ptsTo (rb.readReg64 rn) dq bs ∗ R) k := by
+                  have h1 := wpOps_pure_inv hwp2
+                  have ho0_2 : envGet env2 (toDeBruijn st2.nextId old0) = .v128 (rb.readVReg128 vt) := by
+                    dsimp only [st2, FnLiftState.pushOp, env2]; rw [envGet_cons_succ _ _ _ _ ho0_lt, ho0_get]
+                  have hraw_2 : envGet env2 (toDeBruijn st2.nextId rawId) = rawVal := by
+                    dsimp only [st2, FnLiftState.pushOp, env2, rawId]; exact envGet_cons_zero _ _ _
+                  dsimp only [op0, envGetList] at h1
+                  rw [ho0_2, hraw_2, he0] at h1
+                  have h2 := wpOps_pure_inv h1
+                  have ho1_3 : envGet env3 (toDeBruijn s0.nextId old1) = .v128 (rb.readVReg128 (vt + 1#5)) := by
+                    dsimp only [s0, st2, FnLiftState.emit2, FnLiftState.pushOp, env3, env2]
+                    rw [envGet_cons_succ _ _ _ _ (Nat.lt_succ_of_lt ho1_lt), envGet_cons_succ _ _ _ _ ho1_lt, ho1_get]
+                  have hraw_3 : envGet env3 (toDeBruijn s0.nextId rawId) = rawVal := by
+                    dsimp only [s0, st2, FnLiftState.emit2, FnLiftState.pushOp, env3, env2, rawId]
+                    rw [envGet_cons_succ _ _ (st1.nextId + 1) st1.nextId (Nat.lt_succ_self _), envGet_cons_zero]
+                  dsimp only [op1, envGetList] at h2
+                  rw [ho1_3, hraw_3, he1] at h2
+                  exact h2
+                have hrel4 := fnStateRel_pushOp (fnStateRel_pushOp (fnStateRel_pushOp hrel1 loadOp rawVal) op0 (.v128 res0)) op1 (.v128 res1)
+                have hpres14 : ∀ id, id < st1.nextId →
+                    envGet env4 (toDeBruijn s1.nextId id) = envGet env1 (toDeBruijn st1.nextId id) := fun id hid => by
+                  dsimp only [s1, s0, st2, FnLiftState.emit2, FnLiftState.pushOp, env4, env3, env2]
+                  rw [envGet_cons_succ _ _ (st1.nextId + 2) id (by omega),
+                      envGet_cons_succ _ _ (st1.nextId + 1) id (by omega),
+                      envGet_cons_succ _ _ st1.nextId id hid]
+                have hwb_ok4 := wbRel_mono (by dsimp only [s1, s0, st2, FnLiftState.emit2, FnLiftState.pushOp]; omega) hpres14 hwb_ok1
+                obtain ⟨hrel_wb, _, hn4, hsl4⟩ := fnSimdMemLoad_finish_wb hrel4 hwb hwb_ok4
+                have hr0_get : envGet env4 (toDeBruijn st4.nextId (st2.emit2 (.simdSetLaneFromChunk msz idx 0) old0 rawId).1) = .v128 res0 := by
+                  rw [hn4]; dsimp only [s1, s0, st2, FnLiftState.emit2, FnLiftState.pushOp, env4, env3]
+                  rw [envGet_cons_succ _ _ (st1.nextId + 2) (st1.nextId + 1) (by omega), envGet_cons_zero]
+                have hr1_get : envGet env4 (toDeBruijn st4.nextId (s0.emit2 (.simdSetLaneFromChunk msz idx 1) old1 rawId).1) = .v128 res1 := by
+                  rw [hn4]; dsimp only [s1, s0, st2, FnLiftState.emit2, FnLiftState.pushOp, env4]
+                  exact envGet_cons_zero _ _ _
+                let t0 := { st4 with vreg := st4.vreg.set (some (st2.emit2 (.simdSetLaneFromChunk msz idx 0) old0 rawId).1) vt.toNat, dSaved := clearDSaved st4.dSaved vt }
+                have hrel_t0 := fnWriteVreg_stateRel hrel_wb (show st4.writeVreg vt _ = some t0 from rfl)
+                  (by rw [hn4]; dsimp only [s1, s0, st2, FnLiftState.emit2, FnLiftState.pushOp]; omega) hr0_get
+                have hrel' := fnWriteVreg_stateRel hrel_t0 (show t0.writeVreg (vt + 1#5) _ = some st' from congrArg some hlift')
+                  (by dsimp only [t0]; rw [hn4]; dsimp only [s1, s0, st2, FnLiftState.emit2, FnLiftState.pushOp]; omega) hr1_get
+                rw [writeVReg128_applyAddrWritebackPure_comm, writeVReg128_applyAddrWritebackPure_comm,
+                    applyAddrWritebackPure_simdMemWb] at hrel'
+                have hhad : evalMemReadAddr? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+                    (.simdLdStSingle true q postIdx 2 rm scale sBit size rn vt) rb = some (rb.readReg64 rn, 2 * msz.bytes) := by
+                  simp [evalMemReadAddr?, hvalid_s, msz]
+                have hfin : evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+                    (.simdLdStSingle true q postIdx 2 rm scale sBit size rn vt) rb bs =
+                    some (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4),
+                      if postIdx then
+                        ((rb.writeVReg128 vt res0).writeVReg128 (vt + 1#5) res1).writeReg64 rn
+                          (rb.readReg64 rn + if rm == 31#5 then BitVec.ofNat 64 (2 * msz.bytes) else rb.readReg64 (Reg.fromZRBits rm))
+                      else (rb.writeVReg128 vt res0).writeVReg128 (vt + 1#5) res1) := by
+                  dsimp only [evalMemReadFinish?]
+                  simp only [hbad_eval, Bool.false_eq_true, ↓reduceIte, atomOff_add4,
+                    (by decide : ¬(2 ≥ 3)), (by decide : ¬(2 ≥ 4))]
+                  rfl
+                have hfp2 : framePrivateOwn pl lay rb0 env1 st1.nextId st.slots atomBase ⊢
+                    framePrivateOwn pl lay rb0 env4 st'.nextId st'.slots atomBase := by
+                  rw [← hlift']; dsimp only [t0]; rw [hn4, hsl4]
+                  change framePrivateOwn pl lay rb0 env1 st1.nextId st.slots atomBase ⊢
+                    framePrivateOwn pl lay rb0 env4 s1.nextId st1.slots atomBase
+                  rw [pr1.slots_eq]
+                  exact framePrivateOwn_mono_env hpres14 (by rw [← pr1.slots_eq]; exact hrel1.slots_wf)
+                refine step_fnLdr_exact hctx hatom_align hchk hsp hhad hblen hfin hQ ?_
+                refine Reaches.conseq (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _
+                  (sepConj_mono_right _ hfp2)))) (fun _ => Entails.rfl) ?_
+                exact Reaches.conseq (Entails.of_eq (by sep_perm)) (fun _ => Entails.rfl)
+                  (hcont env4 _ _ hrel' hwp4)
+        · -- `LD4` single-structure (`selem = 4`)
+          simp only [show (4 == 2) = false from rfl, Bool.false_eq_true, ↓reduceIte] at hlift
+          cases hr0 : st1.readVreg vt with
+          | none => simp [hr0] at hlift
+          | some old0 =>
+            simp only [hr0] at hlift
+            cases hr1 : st1.readVreg (vt + 1#5) with
+            | none => simp [hr1] at hlift
+            | some old1 =>
+              simp only [hr1] at hlift
+              cases hr2 : st1.readVreg (vt + 2#5) with
+              | none => simp [hr2] at hlift
+              | some old2 =>
+                simp only [hr2] at hlift
+                cases hr3 : st1.readVreg (vt + 3#5) with
+                | none => simp [hr3] at hlift
+                | some old3 =>
+                  simp only [hr3] at hlift
+                  have h4finish : ∀ (st2 : FnLiftState) (rawA rawB : Nat) (rawAVal rawBVal : Val)
+                      (s2_idx s3_idx : Nat) (env2 : List Val) (bs : List (BitVec 8)) (Qmem : SepProp),
+                      st1.nextId ≤ st2.nextId →
+                      st2.slots = st.slots →
+                      FnStateRel pl lay rb0 st2 env2 rb atomBase →
+                      (old0 < st2.nextId ∧ envGet env2 (toDeBruijn st2.nextId old0) = .v128 (rb.readVReg128 vt)) →
+                      (old1 < st2.nextId ∧ envGet env2 (toDeBruijn st2.nextId old1) = .v128 (rb.readVReg128 (vt + 1#5))) →
+                      (old2 < st2.nextId ∧ envGet env2 (toDeBruijn st2.nextId old2) = .v128 (rb.readVReg128 (vt + 2#5))) →
+                      (old3 < st2.nextId ∧ envGet env2 (toDeBruijn st2.nextId old3) = .v128 (rb.readVReg128 (vt + 3#5))) →
+                      WbRel wb? (simdMemWb rb rn postIdx rm (4 * msz.bytes)) st2.nextId env2 →
+                      rawA < st2.nextId → rawB < st2.nextId →
+                      envGet env2 (toDeBruijn st2.nextId rawA) = rawAVal →
+                      envGet env2 (toDeBruijn st2.nextId rawB) = rawBVal →
+                      evalPureOp callees.symAddr (allocaBaseOf lay rb0.sp) (.simdSetLaneFromChunk msz idx 0) [.v128 (rb.readVReg128 vt), rawAVal] =
+                        .v128 (setSimdLane (rb.readVReg128 vt) (msz.bytes * 8) idx ((decodeMemSizedPure msz false bs 0).zeroExtend 128)) →
+                      evalPureOp callees.symAddr (allocaBaseOf lay rb0.sp) (.simdSetLaneFromChunk msz idx 1) [.v128 (rb.readVReg128 (vt + 1#5)), rawAVal] =
+                        .v128 (setSimdLane (rb.readVReg128 (vt + 1#5)) (msz.bytes * 8) idx ((decodeMemSizedPure msz false bs msz.bytes).zeroExtend 128)) →
+                      evalPureOp callees.symAddr (allocaBaseOf lay rb0.sp) (.simdSetLaneFromChunk msz idx s2_idx) [.v128 (rb.readVReg128 (vt + 2#5)), rawBVal] =
+                        .v128 (setSimdLane (rb.readVReg128 (vt + 2#5)) (msz.bytes * 8) idx ((decodeMemSizedPure msz false bs (msz.bytes + msz.bytes)).zeroExtend 128)) →
+                      evalPureOp callees.symAddr (allocaBaseOf lay rb0.sp) (.simdSetLaneFromChunk msz idx s3_idx) [.v128 (rb.readVReg128 (vt + 3#5)), rawBVal] =
+                        .v128 (setSimdLane (rb.readVReg128 (vt + 3#5)) (msz.bytes * 8) idx ((decodeMemSizedPure msz false bs (msz.bytes + msz.bytes + msz.bytes)).zeroExtend 128)) →
+                      (let s0 := (st2.emit2 (.simdSetLaneFromChunk msz idx 0) old0 rawA).2
+                       let s1 := (s0.emit2 (.simdSetLaneFromChunk msz idx 1) old1 rawA).2
+                       let s2 := (s1.emit2 (.simdSetLaneFromChunk msz idx s2_idx) old2 rawB).2
+                       let s3 := (s2.emit2 (.simdSetLaneFromChunk msz idx s3_idx) old3 rawB).2
+                       Option.bind (applyWbOpt s3 wb?) fun st4 =>
+                       Option.bind (st4.writeVreg vt (st2.emit2 (.simdSetLaneFromChunk msz idx 0) old0 rawA).1) fun t0 =>
+                       Option.bind (t0.writeVreg (vt + 1#5) (s0.emit2 (.simdSetLaneFromChunk msz idx 1) old1 rawA).1) fun t1 =>
+                       Option.bind (t1.writeVreg (vt + 2#5) (s1.emit2 (.simdSetLaneFromChunk msz idx s2_idx) old2 rawB).1) fun t2 =>
+                       t2.writeVreg (vt + 3#5) (s2.emit2 (.simdSetLaneFromChunk msz idx s3_idx) old3 rawB).1) = some st' →
+                      (let s0 := (st2.emit2 (.simdSetLaneFromChunk msz idx 0) old0 rawA).2
+                       let s1 := (s0.emit2 (.simdSetLaneFromChunk msz idx 1) old1 rawA).2
+                       let s2 := (s1.emit2 (.simdSetLaneFromChunk msz idx s2_idx) old2 rawB).2
+                       wpOps callees (allocaBaseOf lay rb0.sp)
+                         (.pure (.simdSetLaneFromChunk msz idx 0) [toDeBruijn st2.nextId old0, toDeBruijn st2.nextId rawA] ::
+                          .pure (.simdSetLaneFromChunk msz idx 1) [toDeBruijn s0.nextId old1, toDeBruijn s0.nextId rawA] ::
+                          .pure (.simdSetLaneFromChunk msz idx s2_idx) [toDeBruijn s1.nextId old2, toDeBruijn s1.nextId rawB] ::
+                          .pure (.simdSetLaneFromChunk msz idx s3_idx) [toDeBruijn s2.nextId old3, toDeBruijn s2.nextId rawB] :: opsTail)
+                         env2 Qmem k) →
+                      ∃ env6 rb',
+                        evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+                          (.simdLdStSingle true q postIdx 4 rm scale sBit size rn vt) rb bs =
+                          some (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4), rb') ∧
+                        FnStateRel pl lay rb0 st' env6 rb' atomBase ∧
+                        (∀ id, id < st2.nextId → envGet env6 (toDeBruijn st'.nextId id) = envGet env2 (toDeBruijn st2.nextId id)) ∧
+                        st'.slots = st.slots ∧
+                        wpOps callees (allocaBaseOf lay rb0.sp) opsTail env6 Qmem k := by
+                    intro st2 rawA rawB rawAVal rawBVal s2_idx s3_idx env2 bs Qmem
+                      _hst12 hsl2 hrel2 ⟨ho0_lt, ho0_g⟩ ⟨ho1_lt, ho1_g⟩ ⟨ho2_lt, ho2_g⟩ ⟨ho3_lt, ho3_g⟩
+                      hwb2 hrawA_lt hrawB_lt hrawA_g hrawB_g
+                      hev0 hev1 hev2 hev3 hdo hwp2
+                    let s0 := (st2.emit2 (.simdSetLaneFromChunk msz idx 0) old0 rawA).2
+                    let s1 := (s0.emit2 (.simdSetLaneFromChunk msz idx 1) old1 rawA).2
+                    let s2 := (s1.emit2 (.simdSetLaneFromChunk msz idx s2_idx) old2 rawB).2
+                    let s3 := (s2.emit2 (.simdSetLaneFromChunk msz idx s3_idx) old3 rawB).2
+                    let op0 : Op := .pure (.simdSetLaneFromChunk msz idx 0) [toDeBruijn st2.nextId old0, toDeBruijn st2.nextId rawA]
+                    let op1 : Op := .pure (.simdSetLaneFromChunk msz idx 1) [toDeBruijn s0.nextId old1, toDeBruijn s0.nextId rawA]
+                    let op2 : Op := .pure (.simdSetLaneFromChunk msz idx s2_idx) [toDeBruijn s1.nextId old2, toDeBruijn s1.nextId rawB]
+                    let op3 : Op := .pure (.simdSetLaneFromChunk msz idx s3_idx) [toDeBruijn s2.nextId old3, toDeBruijn s2.nextId rawB]
+                    have hdo' : Option.bind (applyWbOpt s3 wb?) (fun st4 =>
+                        Option.bind (st4.writeVreg vt (st2.emit2 (.simdSetLaneFromChunk msz idx 0) old0 rawA).1) fun t0 =>
+                        Option.bind (t0.writeVreg (vt + 1#5) (s0.emit2 (.simdSetLaneFromChunk msz idx 1) old1 rawA).1) fun t1 =>
+                        Option.bind (t1.writeVreg (vt + 2#5) (s1.emit2 (.simdSetLaneFromChunk msz idx s2_idx) old2 rawB).1) fun t2 =>
+                        t2.writeVreg (vt + 3#5) (s2.emit2 (.simdSetLaneFromChunk msz idx s3_idx) old3 rawB).1) = some st' := hdo
+                    cases hwb : applyWbOpt s3 wb? with
+                    | none => rw [hwb] at hdo'; cases hdo'
+                    | some st4 =>
+                      rw [hwb] at hdo'
+                      dsimp only [Option.bind, FnLiftState.writeVreg] at hdo'
+                      injection hdo' with hdo'
+                      let e0 := setSimdLane (rb.readVReg128 vt) (msz.bytes * 8) idx ((decodeMemSizedPure msz false bs 0).zeroExtend 128)
+                      let e1 := setSimdLane (rb.readVReg128 (vt + 1#5)) (msz.bytes * 8) idx ((decodeMemSizedPure msz false bs msz.bytes).zeroExtend 128)
+                      let e2 := setSimdLane (rb.readVReg128 (vt + 2#5)) (msz.bytes * 8) idx ((decodeMemSizedPure msz false bs (msz.bytes + msz.bytes)).zeroExtend 128)
+                      let e3 := setSimdLane (rb.readVReg128 (vt + 3#5)) (msz.bytes * 8) idx ((decodeMemSizedPure msz false bs (msz.bytes + msz.bytes + msz.bytes)).zeroExtend 128)
+                      let env3 := Val.v128 e0 :: env2
+                      let env4 := Val.v128 e1 :: env3
+                      let env5 := Val.v128 e2 :: env4
+                      let env6 := Val.v128 e3 :: env5
+                      have hwp3 : wpOps callees (allocaBaseOf lay rb0.sp) (op1 :: op2 :: op3 :: opsTail) env3 Qmem k := by
+                        have h := wpOps_pure_inv hwp2
+                        dsimp only [envGetList] at h
+                        rw [ho0_g, hrawA_g, hev0] at h; exact h
+                      have hwp4 : wpOps callees (allocaBaseOf lay rb0.sp) (op2 :: op3 :: opsTail) env4 Qmem k := by
+                        have h := wpOps_pure_inv hwp3
+                        dsimp only [op1, envGetList, s0, FnLiftState.emit2, FnLiftState.pushOp] at h
+                        rw [envGet_cons_succ _ _ _ _ ho1_lt, ho1_g, envGet_cons_succ _ _ _ _ hrawA_lt, hrawA_g, hev1] at h; exact h
+                      have hwp5 : wpOps callees (allocaBaseOf lay rb0.sp) (op3 :: opsTail) env5 Qmem k := by
+                        have h := wpOps_pure_inv hwp4
+                        dsimp only [op2, envGetList, s1, s0, FnLiftState.emit2, FnLiftState.pushOp] at h
+                        rw [envGet_cons_succ _ _ (st2.nextId + 1) _ (by omega), envGet_cons_succ _ _ _ _ ho2_lt, ho2_g,
+                            envGet_cons_succ _ _ (st2.nextId + 1) _ (by omega), envGet_cons_succ _ _ _ _ hrawB_lt, hrawB_g, hev2] at h; exact h
+                      have hwp6 : wpOps callees (allocaBaseOf lay rb0.sp) opsTail env6 Qmem k := by
+                        have h := wpOps_pure_inv hwp5
+                        dsimp only [op3, envGetList, s2, s1, s0, FnLiftState.emit2, FnLiftState.pushOp] at h
+                        rw [envGet_cons_succ _ _ (st2.nextId + 2) _ (by omega), envGet_cons_succ _ _ (st2.nextId + 1) _ (by omega), envGet_cons_succ _ _ _ _ ho3_lt, ho3_g,
+                            envGet_cons_succ _ _ (st2.nextId + 2) _ (by omega), envGet_cons_succ _ _ (st2.nextId + 1) _ (by omega), envGet_cons_succ _ _ _ _ hrawB_lt, hrawB_g, hev3] at h; exact h
+                      have hrel6 := fnStateRel_pushOp (fnStateRel_pushOp (fnStateRel_pushOp (fnStateRel_pushOp hrel2 op0 (.v128 e0)) op1 (.v128 e1)) op2 (.v128 e2)) op3 (.v128 e3)
+                      have hp26 : ∀ id, id < st2.nextId → envGet env6 (toDeBruijn s3.nextId id) = envGet env2 (toDeBruijn st2.nextId id) := fun id hid => by
+                        dsimp only [s3, s2, s1, s0, FnLiftState.emit2, FnLiftState.pushOp, env6, env5, env4, env3]
+                        rw [envGet_cons_succ _ _ (st2.nextId + 3) id (by omega),
+                            envGet_cons_succ _ _ (st2.nextId + 2) id (by omega),
+                            envGet_cons_succ _ _ (st2.nextId + 1) id (by omega),
+                            envGet_cons_succ _ _ st2.nextId id hid]
+                      have hwb6 := wbRel_mono (by dsimp only [s3, s2, s1, s0, FnLiftState.emit2, FnLiftState.pushOp]; omega) hp26 hwb2
+                      obtain ⟨hrel_wb, _, hn4, hsl4⟩ := fnSimdMemLoad_finish_wb hrel6 hwb hwb6
+                      have hg0 : envGet env6 (toDeBruijn st4.nextId (st2.emit2 (.simdSetLaneFromChunk msz idx 0) old0 rawA).1) = .v128 e0 := by
+                        rw [hn4]; dsimp only [s3, s2, s1, s0, FnLiftState.emit2, FnLiftState.pushOp, env6, env5, env4, env3]
+                        rw [envGet_cons_succ _ _ (st2.nextId + 3) st2.nextId (by omega),
+                            envGet_cons_succ _ _ (st2.nextId + 2) st2.nextId (by omega),
+                            envGet_cons_succ _ _ (st2.nextId + 1) st2.nextId (by omega), envGet_cons_zero]
+                      have hg1 : envGet env6 (toDeBruijn st4.nextId (s0.emit2 (.simdSetLaneFromChunk msz idx 1) old1 rawA).1) = .v128 e1 := by
+                        rw [hn4]; dsimp only [s3, s2, s1, s0, FnLiftState.emit2, FnLiftState.pushOp, env6, env5, env4]
+                        rw [envGet_cons_succ _ _ (st2.nextId + 3) (st2.nextId + 1) (by omega),
+                            envGet_cons_succ _ _ (st2.nextId + 2) (st2.nextId + 1) (by omega), envGet_cons_zero]
+                      have hg2 : envGet env6 (toDeBruijn st4.nextId (s1.emit2 (.simdSetLaneFromChunk msz idx s2_idx) old2 rawB).1) = .v128 e2 := by
+                        rw [hn4]; dsimp only [s3, s2, s1, s0, FnLiftState.emit2, FnLiftState.pushOp, env6, env5]
+                        rw [envGet_cons_succ _ _ (st2.nextId + 3) (st2.nextId + 2) (by omega), envGet_cons_zero]
+                      have hg3 : envGet env6 (toDeBruijn st4.nextId (s2.emit2 (.simdSetLaneFromChunk msz idx s3_idx) old3 rawB).1) = .v128 e3 := by
+                        rw [hn4]; dsimp only [s3, s2, s1, s0, FnLiftState.emit2, FnLiftState.pushOp, env6]
+                        exact envGet_cons_zero _ _ _
+                      let t0 := { st4 with vreg := st4.vreg.set (some (st2.emit2 (.simdSetLaneFromChunk msz idx 0) old0 rawA).1) vt.toNat, dSaved := clearDSaved st4.dSaved vt }
+                      let t1 := { t0 with vreg := t0.vreg.set (some (s0.emit2 (.simdSetLaneFromChunk msz idx 1) old1 rawA).1) (vt + 1#5).toNat, dSaved := clearDSaved t0.dSaved (vt + 1#5) }
+                      let t2 := { t1 with vreg := t1.vreg.set (some (s1.emit2 (.simdSetLaneFromChunk msz idx s2_idx) old2 rawB).1) (vt + 2#5).toNat, dSaved := clearDSaved t1.dSaved (vt + 2#5) }
+                      have hrt0 := fnWriteVreg_stateRel hrel_wb (show st4.writeVreg vt _ = some t0 from rfl)
+                        (by rw [hn4]; dsimp only [s3, s2, s1, s0, FnLiftState.emit2, FnLiftState.pushOp]; omega) hg0
+                      have hrt1 := fnWriteVreg_stateRel hrt0 (show t0.writeVreg (vt + 1#5) _ = some t1 from rfl)
+                        (by dsimp only [t0]; rw [hn4]; dsimp only [s3, s2, s1, s0, FnLiftState.emit2, FnLiftState.pushOp]; omega) hg1
+                      have hrt2 := fnWriteVreg_stateRel hrt1 (show t1.writeVreg (vt + 2#5) _ = some t2 from rfl)
+                        (by dsimp only [t1, t0]; rw [hn4]; dsimp only [s3, s2, s1, s0, FnLiftState.emit2, FnLiftState.pushOp]; omega) hg2
+                      have hrel' := fnWriteVreg_stateRel hrt2 (show t2.writeVreg (vt + 3#5) _ = some st' from congrArg some hdo')
+                        (by dsimp only [t2, t1, t0]; rw [hn4]; dsimp only [s3, s2, s1, s0, FnLiftState.emit2, FnLiftState.pushOp]; omega) hg3
+                      rw [writeVReg128_applyAddrWritebackPure_comm, writeVReg128_applyAddrWritebackPure_comm,
+                          writeVReg128_applyAddrWritebackPure_comm, writeVReg128_applyAddrWritebackPure_comm,
+                          applyAddrWritebackPure_simdMemWb] at hrel'
+                      refine ⟨env6, _, ?_, hrel', ?_, ?_, hwp6⟩
+                      · dsimp only [evalMemReadFinish?]
+                        simp only [hbad_eval, Bool.false_eq_true, ↓reduceIte, atomOff_add4,
+                          (by decide : 4 ≥ 3), (by decide : 4 ≥ 4)]
+                        rfl
+                      · rw [← hdo']; dsimp only [t2, t1, t0]; rw [hn4]; exact hp26
+                      · rw [← hdo']; dsimp only [t2, t1, t0]; rw [hsl4]; exact hsl2
+                  have hhad : evalMemReadAddr? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+                      (.simdLdStSingle true q postIdx 4 rm scale sBit size rn vt) rb = some (rb.readReg64 rn, 4 * msz.bytes) := by
+                    simp [evalMemReadAddr?, hvalid_s, msz]
+                  cases hmsz : msz
+                  · -- `LD4.B` (`load .W32`)
+                    have hmsz' : simdLdStSingleWidth scale size = .B8 := hmsz
+                    simp only [hmsz, hmsz'] at hlift h4finish hhad pr1
+                    let loadOp : Op := .load .W32 false false (toDeBruijn st1.nextId addrId)
+                    let st2 := (st1.pushOp loadOp).2
+                    let rawId := st1.nextId
+                    let s0 := (st2.emit2 (.simdSetLaneFromChunk .B8 idx 0) old0 rawId).2
+                    let s1 := (s0.emit2 (.simdSetLaneFromChunk .B8 idx 1) old1 rawId).2
+                    let s2 := (s1.emit2 (.simdSetLaneFromChunk .B8 idx 2) old2 rawId).2
+                    let s3 := (s2.emit2 (.simdSetLaneFromChunk .B8 idx 3) old3 rawId).2
+                    let op0 : Op := .pure (.simdSetLaneFromChunk .B8 idx 0) [toDeBruijn st2.nextId old0, toDeBruijn st2.nextId rawId]
+                    let op1 : Op := .pure (.simdSetLaneFromChunk .B8 idx 1) [toDeBruijn s0.nextId old1, toDeBruijn s0.nextId rawId]
+                    let op2 : Op := .pure (.simdSetLaneFromChunk .B8 idx 2) [toDeBruijn s1.nextId old2, toDeBruijn s1.nextId rawId]
+                    let op3 : Op := .pure (.simdSetLaneFromChunk .B8 idx 3) [toDeBruijn s2.nextId old3, toDeBruijn s2.nextId rawId]
+                    have hst'_rev : st'.revOps = (op3 :: op2 :: op1 :: op0 :: loadOp :: pr1.delta) ++ st.revOps := by
+                      have hlb : Option.bind (applyWbOpt s3 wb?) (fun st4 =>
+                          Option.bind (st4.writeVreg vt (st2.emit2 (.simdSetLaneFromChunk .B8 idx 0) old0 rawId).1) fun t0 =>
+                          Option.bind (t0.writeVreg (vt + 1#5) (s0.emit2 (.simdSetLaneFromChunk .B8 idx 1) old1 rawId).1) fun t1 =>
+                          Option.bind (t1.writeVreg (vt + 2#5) (s1.emit2 (.simdSetLaneFromChunk .B8 idx 2) old2 rawId).1) fun t2 =>
+                          t2.writeVreg (vt + 3#5) (s2.emit2 (.simdSetLaneFromChunk .B8 idx 3) old3 rawId).1) = some st' := hlift
+                      cases hwb : applyWbOpt s3 wb? with
+                      | none => rw [hwb] at hlb; cases hlb
+                      | some st4 =>
+                        rw [hwb] at hlb; dsimp only [Option.bind, FnLiftState.writeVreg] at hlb; injection hlb with hlb
+                        rw [← hlb]; dsimp only; rw [(applyWbOpt_meta hwb).1]
+                        simp only [s3, s2, s1, s0, st2, FnLiftState.emit2, FnLiftState.pushOp, pr1.revOps_eq, List.cons_append, op3, op2, op1, op0]
+                    have hdelta : delta = op3 :: op2 :: op1 :: op0 :: loadOp :: pr1.delta :=
+                      List.append_cancel_right (hrev.symm.trans hst'_rev)
+                    rw [hdelta] at hwp
+                    simp only [List.reverse_cons, List.append_assoc, List.singleton_append] at hwp
+                    obtain ⟨env1, hrel1, hpres01, ⟨_, haddr_get1, hwb_ok1⟩, hwp1⟩ :=
+                      pr1.run env P (loadOp :: op0 :: op1 :: op2 :: op3 :: opsTail) k hrel hwp
+                    obtain ⟨ho0_lt, ho0_g⟩ := hrel1.vreg_ok vt old0 hr0
+                    obtain ⟨ho1_lt, ho1_g⟩ := hrel1.vreg_ok (vt + 1#5) old1 hr1
+                    obtain ⟨ho2_lt, ho2_g⟩ := hrel1.vreg_ok (vt + 2#5) old2 hr2
+                    obtain ⟨ho3_lt, ho3_g⟩ := hrel1.vreg_ok (vt + 3#5) old3 hr3
+                    have hfp1 : framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ⊢
+                        framePrivateOwn pl lay rb0 env1 st1.nextId st.slots atomBase :=
+                      framePrivateOwn_mono_env hpres01 hrel.slots_wf
+                    refine reaches_wpOp_step (n' := st1.nextId) hfp1 hwp1 fun Q hs => ?_
+                    dsimp only [wpOpStep, loadOp] at hs; rw [haddr_get1] at hs; dsimp only [Val.as64] at hs
+                    rcases hs with ⟨dq, bs, R, hblen, hQ, hwp2⟩
+                    let rawVal := decodeLoadVal .W32 false false bs
+                    let env2 := rawVal :: env1
+                    have hrel2 := fnStateRel_pushOp hrel1 loadOp rawVal
+                    have hpres12 : ∀ id, id < st1.nextId → envGet env2 (toDeBruijn st2.nextId id) = envGet env1 (toDeBruijn st1.nextId id) :=
+                      fun id hid => envGet_cons_succ _ _ _ _ hid
+                    have hwb2 := wbRel_mono (Nat.le_succ _) hpres12 hwb_ok1
+                    have hex : ∀ s (hs : s < 4),
+                        ((((word32OfBytesLE bs 0).zeroExtend 128) >>> (s * 8)).truncate 8).zeroExtend 128 =
+                          ((bs.getD s 0#8).zeroExtend 64).zeroExtend 128 := fun s hs => by
+                      have h := word32_extract_byte bs s hs
+                      have h8 : (((word32OfBytesLE bs 0).zeroExtend 128 >>> (s * 8)).truncate 8) = bs.getD s 0#8 := by
+                        have := congrArg (BitVec.truncate 8) h
+                        simpa [BitVec.truncate_eq_setWidth, BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_setWidth_of_le] using this
+                      rw [h8, zeroExtend_trans (by decide)]
+                    obtain ⟨env6, rb', hfin, hrel', hp26, hsl', hwp6⟩ :=
+                      h4finish st2 rawId rawId rawVal rawVal 2 3 env2 bs (ptsTo (rb.readReg64 rn) dq bs ∗ R)
+                        (Nat.le_succ _) pr1.slots_eq hrel2
+                        ⟨Nat.lt_succ_of_lt ho0_lt, by rw [hpres12 _ ho0_lt, ho0_g]⟩
+                        ⟨Nat.lt_succ_of_lt ho1_lt, by rw [hpres12 _ ho1_lt, ho1_g]⟩
+                        ⟨Nat.lt_succ_of_lt ho2_lt, by rw [hpres12 _ ho2_lt, ho2_g]⟩
+                        ⟨Nat.lt_succ_of_lt ho3_lt, by rw [hpres12 _ ho3_lt, ho3_g]⟩
+                        hwb2 (Nat.lt_succ_self _) (Nat.lt_succ_self _) (envGet_cons_zero _ _ _) (envGet_cons_zero _ _ _)
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, rawVal, decodeLoadVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]; congr 2; exact hex 0 (by omega))
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, rawVal, decodeLoadVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]; congr 2; exact hex 1 (by omega))
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, rawVal, decodeLoadVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]; congr 2; exact hex 2 (by omega))
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, rawVal, decodeLoadVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]; congr 2; exact hex 3 (by omega))
+                        hlift hwp2
+                    have hfp2 : framePrivateOwn pl lay rb0 env1 st1.nextId st.slots atomBase ⊢
+                        framePrivateOwn pl lay rb0 env6 st'.nextId st'.slots atomBase := by
+                      rw [hsl']; exact framePrivateOwn_mono_env (fun id hid => by rw [hp26 id (Nat.lt_succ_of_lt hid), hpres12 id hid])
+                        (by rw [← pr1.slots_eq]; exact hrel1.slots_wf)
+                    refine step_fnLdr_exact hctx hatom_align hchk hsp hhad hblen hfin hQ ?_
+                    refine Reaches.conseq (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ (sepConj_mono_right _ hfp2)))) (fun _ => Entails.rfl) ?_
+                    exact Reaches.conseq (Entails.of_eq (by sep_perm)) (fun _ => Entails.rfl) (hcont env6 _ rb' hrel' hwp6)
+                  · -- `LD4.H` (`load .X64`)
+                    have hmsz' : simdLdStSingleWidth scale size = .H16 := hmsz
+                    simp only [hmsz, hmsz'] at hlift h4finish hhad pr1
+                    let loadOp : Op := .load .X64 false true (toDeBruijn st1.nextId addrId)
+                    let st2 := (st1.pushOp loadOp).2
+                    let rawId := st1.nextId
+                    let s0 := (st2.emit2 (.simdSetLaneFromChunk .H16 idx 0) old0 rawId).2
+                    let s1 := (s0.emit2 (.simdSetLaneFromChunk .H16 idx 1) old1 rawId).2
+                    let s2 := (s1.emit2 (.simdSetLaneFromChunk .H16 idx 2) old2 rawId).2
+                    let s3 := (s2.emit2 (.simdSetLaneFromChunk .H16 idx 3) old3 rawId).2
+                    let op0 : Op := .pure (.simdSetLaneFromChunk .H16 idx 0) [toDeBruijn st2.nextId old0, toDeBruijn st2.nextId rawId]
+                    let op1 : Op := .pure (.simdSetLaneFromChunk .H16 idx 1) [toDeBruijn s0.nextId old1, toDeBruijn s0.nextId rawId]
+                    let op2 : Op := .pure (.simdSetLaneFromChunk .H16 idx 2) [toDeBruijn s1.nextId old2, toDeBruijn s1.nextId rawId]
+                    let op3 : Op := .pure (.simdSetLaneFromChunk .H16 idx 3) [toDeBruijn s2.nextId old3, toDeBruijn s2.nextId rawId]
+                    have hst'_rev : st'.revOps = (op3 :: op2 :: op1 :: op0 :: loadOp :: pr1.delta) ++ st.revOps := by
+                      have hlb : Option.bind (applyWbOpt s3 wb?) (fun st4 =>
+                          Option.bind (st4.writeVreg vt (st2.emit2 (.simdSetLaneFromChunk .H16 idx 0) old0 rawId).1) fun t0 =>
+                          Option.bind (t0.writeVreg (vt + 1#5) (s0.emit2 (.simdSetLaneFromChunk .H16 idx 1) old1 rawId).1) fun t1 =>
+                          Option.bind (t1.writeVreg (vt + 2#5) (s1.emit2 (.simdSetLaneFromChunk .H16 idx 2) old2 rawId).1) fun t2 =>
+                          t2.writeVreg (vt + 3#5) (s2.emit2 (.simdSetLaneFromChunk .H16 idx 3) old3 rawId).1) = some st' := hlift
+                      cases hwb : applyWbOpt s3 wb? with
+                      | none => rw [hwb] at hlb; cases hlb
+                      | some st4 =>
+                        rw [hwb] at hlb; dsimp only [Option.bind, FnLiftState.writeVreg] at hlb; injection hlb with hlb
+                        rw [← hlb]; dsimp only; rw [(applyWbOpt_meta hwb).1]
+                        simp only [s3, s2, s1, s0, st2, FnLiftState.emit2, FnLiftState.pushOp, pr1.revOps_eq, List.cons_append, op3, op2, op1, op0]
+                    have hdelta : delta = op3 :: op2 :: op1 :: op0 :: loadOp :: pr1.delta :=
+                      List.append_cancel_right (hrev.symm.trans hst'_rev)
+                    rw [hdelta] at hwp
+                    simp only [List.reverse_cons, List.append_assoc, List.singleton_append] at hwp
+                    obtain ⟨env1, hrel1, hpres01, ⟨_, haddr_get1, hwb_ok1⟩, hwp1⟩ :=
+                      pr1.run env P (loadOp :: op0 :: op1 :: op2 :: op3 :: opsTail) k hrel hwp
+                    obtain ⟨ho0_lt, ho0_g⟩ := hrel1.vreg_ok vt old0 hr0
+                    obtain ⟨ho1_lt, ho1_g⟩ := hrel1.vreg_ok (vt + 1#5) old1 hr1
+                    obtain ⟨ho2_lt, ho2_g⟩ := hrel1.vreg_ok (vt + 2#5) old2 hr2
+                    obtain ⟨ho3_lt, ho3_g⟩ := hrel1.vreg_ok (vt + 3#5) old3 hr3
+                    have hfp1 : framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ⊢
+                        framePrivateOwn pl lay rb0 env1 st1.nextId st.slots atomBase :=
+                      framePrivateOwn_mono_env hpres01 hrel.slots_wf
+                    refine reaches_wpOp_step (n' := st1.nextId) hfp1 hwp1 fun Q hs => ?_
+                    dsimp only [wpOpStep, loadOp] at hs; rw [haddr_get1] at hs; dsimp only [Val.as64] at hs
+                    rcases hs with ⟨dq, bs, R, hblen, hQ, hwp2⟩
+                    let rawVal := decodeLoadVal .X64 false true bs
+                    let env2 := rawVal :: env1
+                    have hrel2 := fnStateRel_pushOp hrel1 loadOp rawVal
+                    have hpres12 : ∀ id, id < st1.nextId → envGet env2 (toDeBruijn st2.nextId id) = envGet env1 (toDeBruijn st1.nextId id) :=
+                      fun id hid => envGet_cons_succ _ _ _ _ hid
+                    have hwb2 := wbRel_mono (Nat.le_succ _) hpres12 hwb_ok1
+                    have hex : ∀ s (hs : s < 4),
+                        ((((word64OfBytesLE bs 0).zeroExtend 128) >>> (s * 16)).truncate 16).zeroExtend 128 =
+                          ((word16OfBytesLE bs (s * 2)).zeroExtend 64).zeroExtend 128 := fun s hs => by
+                      have h := word64_extract_h16 bs s hs
+                      have h16 : (((word64OfBytesLE bs 0).zeroExtend 128 >>> (s * 16)).truncate 16) = word16OfBytesLE bs (s * 2) := by
+                        have := congrArg (BitVec.truncate 16) h
+                        simpa [BitVec.truncate_eq_setWidth, BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_setWidth_of_le] using this
+                      rw [h16, zeroExtend_trans (by decide)]
+                    obtain ⟨env6, rb', hfin, hrel', hp26, hsl', hwp6⟩ :=
+                      h4finish st2 rawId rawId rawVal rawVal 2 3 env2 bs (ptsTo (rb.readReg64 rn) dq bs ∗ R)
+                        (Nat.le_succ _) pr1.slots_eq hrel2
+                        ⟨Nat.lt_succ_of_lt ho0_lt, by rw [hpres12 _ ho0_lt, ho0_g]⟩
+                        ⟨Nat.lt_succ_of_lt ho1_lt, by rw [hpres12 _ ho1_lt, ho1_g]⟩
+                        ⟨Nat.lt_succ_of_lt ho2_lt, by rw [hpres12 _ ho2_lt, ho2_g]⟩
+                        ⟨Nat.lt_succ_of_lt ho3_lt, by rw [hpres12 _ ho3_lt, ho3_g]⟩
+                        hwb2 (Nat.lt_succ_self _) (Nat.lt_succ_self _) (envGet_cons_zero _ _ _) (envGet_cons_zero _ _ _)
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, rawVal, decodeLoadVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]; congr 2; exact hex 0 (by omega))
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, rawVal, decodeLoadVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]; congr 2; exact hex 1 (by omega))
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, rawVal, decodeLoadVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]; congr 2; exact hex 2 (by omega))
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, rawVal, decodeLoadVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]; congr 2; exact hex 3 (by omega))
+                        hlift hwp2
+                    have hfp2 : framePrivateOwn pl lay rb0 env1 st1.nextId st.slots atomBase ⊢
+                        framePrivateOwn pl lay rb0 env6 st'.nextId st'.slots atomBase := by
+                      rw [hsl']; exact framePrivateOwn_mono_env (fun id hid => by rw [hp26 id (Nat.lt_succ_of_lt hid), hpres12 id hid])
+                        (by rw [← pr1.slots_eq]; exact hrel1.slots_wf)
+                    refine step_fnLdr_exact hctx hatom_align hchk hsp hhad hblen hfin hQ ?_
+                    refine Reaches.conseq (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ (sepConj_mono_right _ hfp2)))) (fun _ => Entails.rfl) ?_
+                    exact Reaches.conseq (Entails.of_eq (by sep_perm)) (fun _ => Entails.rfl) (hcont env6 _ rb' hrel' hwp6)
+                  · -- `LD4.S` (`loadQ`)
+                    have hmsz' : simdLdStSingleWidth scale size = .W32 := hmsz
+                    simp only [hmsz, hmsz'] at hlift h4finish hhad pr1
+                    let loadOp : Op := .loadQ (toDeBruijn st1.nextId addrId)
+                    let st2 := (st1.pushOp loadOp).2
+                    let rawId := st1.nextId
+                    let s0 := (st2.emit2 (.simdSetLaneFromChunk .W32 idx 0) old0 rawId).2
+                    let s1 := (s0.emit2 (.simdSetLaneFromChunk .W32 idx 1) old1 rawId).2
+                    let s2 := (s1.emit2 (.simdSetLaneFromChunk .W32 idx 2) old2 rawId).2
+                    let s3 := (s2.emit2 (.simdSetLaneFromChunk .W32 idx 3) old3 rawId).2
+                    let op0 : Op := .pure (.simdSetLaneFromChunk .W32 idx 0) [toDeBruijn st2.nextId old0, toDeBruijn st2.nextId rawId]
+                    let op1 : Op := .pure (.simdSetLaneFromChunk .W32 idx 1) [toDeBruijn s0.nextId old1, toDeBruijn s0.nextId rawId]
+                    let op2 : Op := .pure (.simdSetLaneFromChunk .W32 idx 2) [toDeBruijn s1.nextId old2, toDeBruijn s1.nextId rawId]
+                    let op3 : Op := .pure (.simdSetLaneFromChunk .W32 idx 3) [toDeBruijn s2.nextId old3, toDeBruijn s2.nextId rawId]
+                    have hst'_rev : st'.revOps = (op3 :: op2 :: op1 :: op0 :: loadOp :: pr1.delta) ++ st.revOps := by
+                      have hlb : Option.bind (applyWbOpt s3 wb?) (fun st4 =>
+                          Option.bind (st4.writeVreg vt (st2.emit2 (.simdSetLaneFromChunk .W32 idx 0) old0 rawId).1) fun t0 =>
+                          Option.bind (t0.writeVreg (vt + 1#5) (s0.emit2 (.simdSetLaneFromChunk .W32 idx 1) old1 rawId).1) fun t1 =>
+                          Option.bind (t1.writeVreg (vt + 2#5) (s1.emit2 (.simdSetLaneFromChunk .W32 idx 2) old2 rawId).1) fun t2 =>
+                          t2.writeVreg (vt + 3#5) (s2.emit2 (.simdSetLaneFromChunk .W32 idx 3) old3 rawId).1) = some st' := hlift
+                      cases hwb : applyWbOpt s3 wb? with
+                      | none => rw [hwb] at hlb; cases hlb
+                      | some st4 =>
+                        rw [hwb] at hlb; dsimp only [Option.bind, FnLiftState.writeVreg] at hlb; injection hlb with hlb
+                        rw [← hlb]; dsimp only; rw [(applyWbOpt_meta hwb).1]
+                        simp only [s3, s2, s1, s0, st2, FnLiftState.emit2, FnLiftState.pushOp, pr1.revOps_eq, List.cons_append, op3, op2, op1, op0]
+                    have hdelta : delta = op3 :: op2 :: op1 :: op0 :: loadOp :: pr1.delta :=
+                      List.append_cancel_right (hrev.symm.trans hst'_rev)
+                    rw [hdelta] at hwp
+                    simp only [List.reverse_cons, List.append_assoc, List.singleton_append] at hwp
+                    obtain ⟨env1, hrel1, hpres01, ⟨_, haddr_get1, hwb_ok1⟩, hwp1⟩ :=
+                      pr1.run env P (loadOp :: op0 :: op1 :: op2 :: op3 :: opsTail) k hrel hwp
+                    obtain ⟨ho0_lt, ho0_g⟩ := hrel1.vreg_ok vt old0 hr0
+                    obtain ⟨ho1_lt, ho1_g⟩ := hrel1.vreg_ok (vt + 1#5) old1 hr1
+                    obtain ⟨ho2_lt, ho2_g⟩ := hrel1.vreg_ok (vt + 2#5) old2 hr2
+                    obtain ⟨ho3_lt, ho3_g⟩ := hrel1.vreg_ok (vt + 3#5) old3 hr3
+                    have hfp1 : framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ⊢
+                        framePrivateOwn pl lay rb0 env1 st1.nextId st.slots atomBase :=
+                      framePrivateOwn_mono_env hpres01 hrel.slots_wf
+                    refine reaches_wpOp_step (n' := st1.nextId) hfp1 hwp1 fun Q hs => ?_
+                    dsimp only [wpOpStep, loadOp] at hs; rw [haddr_get1] at hs; dsimp only [Val.as64] at hs
+                    rcases hs with ⟨dq, bs, R, hblen, hQ, hwp2⟩
+                    let rawVal := Val.v128 (word128OfBytesLE bs 0)
+                    let env2 := rawVal :: env1
+                    have hrel2 := fnStateRel_pushOp hrel1 loadOp rawVal
+                    have hpres12 : ∀ id, id < st1.nextId → envGet env2 (toDeBruijn st2.nextId id) = envGet env1 (toDeBruijn st1.nextId id) :=
+                      fun id hid => envGet_cons_succ _ _ _ _ hid
+                    have hwb2 := wbRel_mono (Nat.le_succ _) hpres12 hwb_ok1
+                    have hex : ∀ s (hs : s < 4),
+                        (((word128OfBytesLE bs 0) >>> (s * 32)).truncate 32).zeroExtend 128 =
+                          ((word32OfBytesLE bs (s * 4)).zeroExtend 64).zeroExtend 128 := fun s hs => by
+                      have h := word128_extract_w32 bs s hs
+                      have h32 : ((word128OfBytesLE bs 0 >>> (s * 32)).truncate 32) = word32OfBytesLE bs (s * 4) := by
+                        have := congrArg (BitVec.truncate 32) h
+                        simpa [BitVec.truncate_eq_setWidth, BitVec.zeroExtend_eq_setWidth, BitVec.setWidth_setWidth_of_le] using this
+                      rw [h32, zeroExtend_trans (by decide)]
+                    obtain ⟨env6, rb', hfin, hrel', hp26, hsl', hwp6⟩ :=
+                      h4finish st2 rawId rawId rawVal rawVal 2 3 env2 bs (ptsTo (rb.readReg64 rn) dq bs ∗ R)
+                        (Nat.le_succ _) pr1.slots_eq hrel2
+                        ⟨Nat.lt_succ_of_lt ho0_lt, by rw [hpres12 _ ho0_lt, ho0_g]⟩
+                        ⟨Nat.lt_succ_of_lt ho1_lt, by rw [hpres12 _ ho1_lt, ho1_g]⟩
+                        ⟨Nat.lt_succ_of_lt ho2_lt, by rw [hpres12 _ ho2_lt, ho2_g]⟩
+                        ⟨Nat.lt_succ_of_lt ho3_lt, by rw [hpres12 _ ho3_lt, ho3_g]⟩
+                        hwb2 (Nat.lt_succ_self _) (Nat.lt_succ_self _) (envGet_cons_zero _ _ _) (envGet_cons_zero _ _ _)
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, rawVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]; congr 2; exact hex 0 (by omega))
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, rawVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]; congr 2; exact hex 1 (by omega))
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, rawVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]; congr 2; exact hex 2 (by omega))
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, rawVal, decodeMemSizedPure, MemWidth.bytes, Val.as128]; congr 2; exact hex 3 (by omega))
+                        hlift hwp2
+                    have hfp2 : framePrivateOwn pl lay rb0 env1 st1.nextId st.slots atomBase ⊢
+                        framePrivateOwn pl lay rb0 env6 st'.nextId st'.slots atomBase := by
+                      rw [hsl']; exact framePrivateOwn_mono_env (fun id hid => by rw [hp26 id (Nat.lt_succ_of_lt hid), hpres12 id hid])
+                        (by rw [← pr1.slots_eq]; exact hrel1.slots_wf)
+                    refine step_fnLdr_exact hctx hatom_align hchk hsp hhad hblen hfin hQ ?_
+                    refine Reaches.conseq (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ (sepConj_mono_right _ hfp2)))) (fun _ => Entails.rfl) ?_
+                    exact Reaches.conseq (Entails.of_eq (by sep_perm)) (fun _ => Entails.rfl) (hcont env6 _ rb' hrel' hwp6)
+                  · -- `LD4.D` (`loadPairQ`)
+                    have hmsz' : simdLdStSingleWidth scale size = .X64 := hmsz
+                    simp only [hmsz, hmsz'] at hlift h4finish hhad pr1
+                    let loadOp : Op := .loadPairQ (toDeBruijn st1.nextId addrId)
+                    let st2 := (st1.pushPairOp loadOp).2
+                    let raw0 := st1.nextId
+                    let raw1 := st1.nextId + 1
+                    let s0 := (st2.emit2 (.simdSetLaneFromChunk .X64 idx 0) old0 raw0).2
+                    let s1 := (s0.emit2 (.simdSetLaneFromChunk .X64 idx 1) old1 raw0).2
+                    let s2 := (s1.emit2 (.simdSetLaneFromChunk .X64 idx 0) old2 raw1).2
+                    let s3 := (s2.emit2 (.simdSetLaneFromChunk .X64 idx 1) old3 raw1).2
+                    let op0 : Op := .pure (.simdSetLaneFromChunk .X64 idx 0) [toDeBruijn st2.nextId old0, toDeBruijn st2.nextId raw0]
+                    let op1 : Op := .pure (.simdSetLaneFromChunk .X64 idx 1) [toDeBruijn s0.nextId old1, toDeBruijn s0.nextId raw0]
+                    let op2 : Op := .pure (.simdSetLaneFromChunk .X64 idx 0) [toDeBruijn s1.nextId old2, toDeBruijn s1.nextId raw1]
+                    let op3 : Op := .pure (.simdSetLaneFromChunk .X64 idx 1) [toDeBruijn s2.nextId old3, toDeBruijn s2.nextId raw1]
+                    have hst'_rev : st'.revOps = (op3 :: op2 :: op1 :: op0 :: loadOp :: pr1.delta) ++ st.revOps := by
+                      have hlb : Option.bind (applyWbOpt s3 wb?) (fun st4 =>
+                          Option.bind (st4.writeVreg vt (st2.emit2 (.simdSetLaneFromChunk .X64 idx 0) old0 raw0).1) fun t0 =>
+                          Option.bind (t0.writeVreg (vt + 1#5) (s0.emit2 (.simdSetLaneFromChunk .X64 idx 1) old1 raw0).1) fun t1 =>
+                          Option.bind (t1.writeVreg (vt + 2#5) (s1.emit2 (.simdSetLaneFromChunk .X64 idx 0) old2 raw1).1) fun t2 =>
+                          t2.writeVreg (vt + 3#5) (s2.emit2 (.simdSetLaneFromChunk .X64 idx 1) old3 raw1).1) = some st' := hlift
+                      cases hwb : applyWbOpt s3 wb? with
+                      | none => rw [hwb] at hlb; cases hlb
+                      | some st4 =>
+                        rw [hwb] at hlb; dsimp only [Option.bind, FnLiftState.writeVreg] at hlb; injection hlb with hlb
+                        rw [← hlb]; dsimp only; rw [(applyWbOpt_meta hwb).1]
+                        simp only [s3, s2, s1, s0, st2, FnLiftState.emit2, FnLiftState.pushOp, FnLiftState.pushPairOp, pr1.revOps_eq, List.cons_append, op3, op2, op1, op0]
+                    have hdelta : delta = op3 :: op2 :: op1 :: op0 :: loadOp :: pr1.delta :=
+                      List.append_cancel_right (hrev.symm.trans hst'_rev)
+                    rw [hdelta] at hwp
+                    simp only [List.reverse_cons, List.append_assoc, List.singleton_append] at hwp
+                    obtain ⟨env1, hrel1, hpres01, ⟨_, haddr_get1, hwb_ok1⟩, hwp1⟩ :=
+                      pr1.run env P (loadOp :: op0 :: op1 :: op2 :: op3 :: opsTail) k hrel hwp
+                    obtain ⟨ho0_lt, ho0_g⟩ := hrel1.vreg_ok vt old0 hr0
+                    obtain ⟨ho1_lt, ho1_g⟩ := hrel1.vreg_ok (vt + 1#5) old1 hr1
+                    obtain ⟨ho2_lt, ho2_g⟩ := hrel1.vreg_ok (vt + 2#5) old2 hr2
+                    obtain ⟨ho3_lt, ho3_g⟩ := hrel1.vreg_ok (vt + 3#5) old3 hr3
+                    have hfp1 : framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ⊢
+                        framePrivateOwn pl lay rb0 env1 st1.nextId st.slots atomBase :=
+                      framePrivateOwn_mono_env hpres01 hrel.slots_wf
+                    refine reaches_wpOp_step (n' := st1.nextId) hfp1 hwp1 fun Q hs => ?_
+                    dsimp only [wpOpStep, loadOp] at hs; rw [haddr_get1] at hs; dsimp only [Val.as64] at hs
+                    rcases hs with ⟨dq, bs1, bs2, R, hlen1, hlen2, hQ, hwp2⟩
+                    let v0 := Val.v128 (word128OfBytesLE bs1 0)
+                    let v1 := Val.v128 (word128OfBytesLE bs2 0)
+                    let env2 := v1 :: v0 :: env1
+                    have hrel2 := fnStateRel_pushPairOp hrel1 loadOp v0 v1
+                    have hpres12 : ∀ id, id < st1.nextId → envGet env2 (toDeBruijn st2.nextId id) = envGet env1 (toDeBruijn st1.nextId id) := fun id hid => by
+                      dsimp only [st2, FnLiftState.pushPairOp, env2]
+                      rw [envGet_cons_succ _ _ (st1.nextId + 1) id (Nat.lt_succ_of_lt hid), envGet_cons_succ _ _ st1.nextId id hid]
+                    have hwb2 := wbRel_mono (by dsimp only [st2, FnLiftState.pushPairOp]; omega) hpres12 hwb_ok1
+                    have hw64 := word64OfBytesLE_append_of_len16 bs1 bs2 hlen1
+                    have hx1 := word128_extract_x64 bs1
+                    have hx2 := word128_extract_x64 bs2
+                    obtain ⟨env6, rb', hfin, hrel', hp26, hsl', hwp6⟩ :=
+                      h4finish st2 raw0 raw1 v0 v1 0 1 env2 (bs1 ++ bs2)
+                        (ptsTo (rb.readReg64 rn) dq bs1 ∗ ptsTo (rb.readReg64 rn + 16#64) dq bs2 ∗ R)
+                        (by dsimp only [st2, FnLiftState.pushPairOp]; omega) pr1.slots_eq hrel2
+                        ⟨by dsimp only [st2, FnLiftState.pushPairOp]; omega, by rw [hpres12 _ ho0_lt, ho0_g]⟩
+                        ⟨by dsimp only [st2, FnLiftState.pushPairOp]; omega, by rw [hpres12 _ ho1_lt, ho1_g]⟩
+                        ⟨by dsimp only [st2, FnLiftState.pushPairOp]; omega, by rw [hpres12 _ ho2_lt, ho2_g]⟩
+                        ⟨by dsimp only [st2, FnLiftState.pushPairOp]; omega, by rw [hpres12 _ ho3_lt, ho3_g]⟩
+                        hwb2
+                        (by dsimp only [st2, FnLiftState.pushPairOp, raw0]; omega)
+                        (by dsimp only [st2, FnLiftState.pushPairOp, raw1]; omega)
+                        (by dsimp only [st2, FnLiftState.pushPairOp, raw0, env2]; rw [envGet_cons_succ _ _ (st1.nextId + 1) st1.nextId (Nat.lt_succ_self _), envGet_cons_zero])
+                        (by dsimp only [st2, FnLiftState.pushPairOp, raw1, env2]; exact envGet_cons_zero _ _ _)
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, v0, decodeMemSizedPure, MemWidth.bytes, Val.as128]; simp only [Nat.zero_mul, BitVec.ushiftRight_zero, hx1.1, hw64.1])
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, v0, decodeMemSizedPure, MemWidth.bytes, Val.as128]; simp only [Nat.one_mul, hx1.2, hw64.2.1])
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, v1, decodeMemSizedPure, MemWidth.bytes, Val.as128]; simp only [Nat.zero_mul, BitVec.ushiftRight_zero, hx2.1, hw64.2.2.1])
+                        (by dsimp only [evalPureOp, evalSimdSetLaneFromChunkVal, v1, decodeMemSizedPure, MemWidth.bytes, Val.as128]; simp only [Nat.one_mul, hx2.2, hw64.2.2.2])
+                        hlift hwp2
+                    have hfp2 : framePrivateOwn pl lay rb0 env1 st1.nextId st.slots atomBase ⊢
+                        framePrivateOwn pl lay rb0 env6 st'.nextId st'.slots atomBase := by
+                      rw [hsl']; exact framePrivateOwn_mono_env (fun id hid => by rw [hp26 id (by dsimp only [st2, FnLiftState.pushPairOp]; omega), hpres12 id hid])
+                        (by rw [← pr1.slots_eq]; exact hrel1.slots_wf)
+                    refine step_fnLdrPair_exact (half := 16) hctx hatom_align hchk hsp hhad hlen1 hlen2 (by decide) hfin hQ ?_
+                    refine Reaches.conseq (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ (sepConj_mono_right _ hfp2)))) (fun _ => Entails.rfl) ?_
+                    exact Reaches.conseq (Entails.of_eq (by sep_perm)) (fun _ => Entails.rfl) (hcont env6 _ rb' hrel' hwp6)
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte] at hlift
+        rcases hselem24 with rfl | rfl
+        · -- `ST2` single-structure (`selem = 2`)
+          simp only [show (2 == 2) = true from rfl, ↓reduceIte] at hlift
+          cases hr0 : st1.readVreg vt with
+          | none => simp [hr0] at hlift
+          | some v0 =>
+            simp only [hr0] at hlift
+            cases hr1 : st1.readVreg (vt + 1#5) with
+            | none => simp [hr1] at hlift
+            | some v1 =>
+              simp only [hr1] at hlift
+              let packOp : Op := .pure (.simdPackSingle msz idx) ([v0, v1].map (toDeBruijn st1.nextId))
+              let st2 := (emitMany st1 (.simdPackSingle msz idx) [v0, v1]).2
+              let valId := st1.nextId
+              let storeOp : Op :=
+                match msz with
+                | .B8  => .store .H16 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
+                | .H16 => .store .W32 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
+                | .W32 => .store .X64 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
+                | .X64 => .storeQ (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
+              have hst'_meta := applyWbOpt_meta hlift
+              have hst2_rev : (st2.pushEffect storeOp).revOps = (storeOp :: packOp :: pr1.delta) ++ st.revOps := by
+                simp only [st2, emitMany, FnLiftState.pushEffect, FnLiftState.pushOp, pr1.revOps_eq, List.cons_append, packOp]
+              have hdelta : delta = storeOp :: packOp :: pr1.delta :=
+                List.append_cancel_right (hrev.symm.trans (hst'_meta.1.trans hst2_rev))
+              rw [hdelta] at hwp
+              simp only [List.reverse_cons, List.append_assoc, List.singleton_append] at hwp
+              obtain ⟨env1, hrel1, hpres01, ⟨haddr_lt, haddr_get1, hwb_ok1⟩, hwp1⟩ :=
+                pr1.run env P (packOp :: storeOp :: opsTail) k hrel hwp
+              obtain ⟨_, hv0_g⟩ := hrel1.vreg_ok vt v0 hr0
+              obtain ⟨_, hv1_g⟩ := hrel1.vreg_ok (vt + 1#5) v1 hr1
+              let bits := evalSimdPackSingleBits msz idx [rb.readVReg128 vt, rb.readVReg128 (vt + 1#5)]
+              let packVal : Val :=
+                if 2 * msz.bytes <= 4 then .i32 (bits.truncate 32)
+                else if 2 * msz.bytes <= 8 then .i64 (bits.truncate 64)
+                else .v128 bits
+              have hwp2 : wpOps callees (allocaBaseOf lay rb0.sp) (storeOp :: opsTail) (packVal :: env1) P k := by
+                have hs' := wpOps_pure_inv hwp1
+                dsimp only [packOp, envGetList, List.map] at hs'
+                rw [hv0_g, hv1_g] at hs'
+                exact hs'
+              let env2 := packVal :: env1
+              have hrel2 := fnStateRel_pushOp hrel1 packOp packVal
+              have hpres12 : ∀ id, id < st1.nextId → envGet env2 (toDeBruijn st2.nextId id) = envGet env1 (toDeBruijn st1.nextId id) :=
+                fun id hid => envGet_cons_succ _ _ _ _ hid
+              have hpres02 : ∀ id, id < st.nextId → envGet env2 (toDeBruijn st2.nextId id) = envGet env (toDeBruijn st.nextId id) :=
+                fun id hid => by rw [hpres12 id (Nat.lt_of_lt_of_le hid pr1.nextId_le), hpres01 id hid]
+              have hwb_ok2 := wbRel_mono (Nat.le_succ _) hpres12 hwb_ok1
+              have heval : evalMemWrite? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+                  (.simdLdStSingle false q postIdx 2 rm scale sBit size rn vt) rb =
+                  some (rb.readReg64 rn, simdStoreSingleBytes msz idx rb.readVReg128 2 vt,
+                    pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4),
+                    applyAddrWritebackPure rb (simdMemWb rb rn postIdx rm (2 * msz.bytes))) := by
+                simp [evalMemWrite?, hvalid_s, msz, idx, applyAddrWritebackPure_simdMemWb]
+              have hnew_eq : simdStoreSingleBytes msz idx rb.readVReg128 2 vt =
+                  encodeMemSizedPure msz ((getSimdLane (rb.readVReg128 vt) (msz.bytes * 8) idx).truncate 64) ++
+                  encodeMemSizedPure msz ((getSimdLane (rb.readVReg128 (vt + 1#5)) (msz.bytes * 8) idx).truncate 64) := by
+                simp [simdStoreSingleBytes]
+              have hpack_bytes := bv128_pack2_eq_bytes msz idx (rb.readVReg128 vt) (rb.readVReg128 (vt + 1#5))
+              dsimp only at hpack_bytes
+              refine fnSimdMemStore_finish hctx hatom_align hchk hsp hrel hrel2 pr1.slots_eq hpres02
+                hwb_ok2 hlift heval (length_simdStoreSingleBytes msz idx _ 2 vt (.inl rfl)) hwp2 ?_ hcont
+              intro Q hs
+              have haddr2 : envGet env2 (toDeBruijn st2.nextId addrId) = .i64 (rb.readReg64 rn) := by
+                rw [hpres12 addrId haddr_lt, haddr_get1]
+              have hval2 : envGet env2 (toDeBruijn st2.nextId valId) = packVal := envGet_cons_zero _ _ _
+              rw [hnew_eq]
+              dsimp only [storeOp, st2, valId, env2, packVal, bits, msz, emitMany, FnLiftState.pushOp] at hs haddr2 hval2 hpack_bytes ⊢
+              have hmsz_cases : simdLdStSingleWidth scale size = .B8 ∨ simdLdStSingleWidth scale size = .H16 ∨
+                  simdLdStSingleWidth scale size = .W32 ∨ simdLdStSingleWidth scale size = .X64 := by
+                cases simdLdStSingleWidth scale size <;> simp
+              rcases hmsz_cases with hmsz | hmsz | hmsz | hmsz
+              · simp only [hmsz, wpOpStep, MemWidth.bytes, Nat.reduceMul, (by decide : 2 ≤ 4), ↓reduceIte] at hs haddr2 hval2 hpack_bytes ⊢
+                rw [haddr2, hval2] at hs; simp only [Val.as64, ← hpack_bytes] at hs ⊢; exact hs
+              · simp only [hmsz, wpOpStep, MemWidth.bytes, Nat.reduceMul, (by decide : 4 ≤ 4), ↓reduceIte] at hs haddr2 hval2 hpack_bytes ⊢
+                rw [haddr2, hval2] at hs; simp only [Val.as64, ← hpack_bytes] at hs ⊢; exact hs
+              · simp only [hmsz, wpOpStep, MemWidth.bytes, Nat.reduceMul, (by decide : ¬(8 ≤ 4)), (by decide : 8 ≤ 8), ↓reduceIte] at hs haddr2 hval2 hpack_bytes ⊢
+                rw [haddr2, hval2] at hs; simp only [Val.as64, ← hpack_bytes] at hs ⊢; exact hs
+              · simp only [hmsz, wpOpStep, MemWidth.bytes, Nat.reduceMul, (by decide : ¬(16 ≤ 4)), (by decide : ¬(16 ≤ 8)), ↓reduceIte] at hs haddr2 hval2 hpack_bytes ⊢
+                rw [haddr2, hval2] at hs; simp only [Val.as64, Val.as128, ← hpack_bytes] at hs ⊢; exact hs
+        · -- `ST4` single-structure (`selem = 4`)
+          simp only [show (4 == 2) = false from rfl, Bool.false_eq_true, ↓reduceIte] at hlift
+          cases hr0 : st1.readVreg vt with
+          | none => simp [hr0] at hlift
+          | some v0 =>
+            simp only [hr0] at hlift
+            cases hr1 : st1.readVreg (vt + 1#5) with
+            | none => simp [hr1] at hlift
+            | some v1 =>
+              simp only [hr1] at hlift
+              cases hr2 : st1.readVreg (vt + 2#5) with
+              | none => simp [hr2] at hlift
+              | some v2 =>
+                simp only [hr2] at hlift
+                cases hr3 : st1.readVreg (vt + 3#5) with
+                | none => simp [hr3] at hlift
+                | some v3 =>
+                  simp only [hr3] at hlift
+                  have heval : evalMemWrite? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+                      (.simdLdStSingle false q postIdx 4 rm scale sBit size rn vt) rb =
+                      some (rb.readReg64 rn, simdStoreSingleBytes msz idx rb.readVReg128 4 vt,
+                        pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4),
+                        applyAddrWritebackPure rb (simdMemWb rb rn postIdx rm (4 * msz.bytes))) := by
+                    simp [evalMemWrite?, hvalid_s, msz, idx, applyAddrWritebackPure_simdMemWb]
+                  cases hmsz : msz
+                  · -- `ST4.B`
+                    have hmsz' : simdLdStSingleWidth scale size = .B8 := hmsz
+                    simp only [hmsz, hmsz'] at hlift heval pr1
+                    let packOp : Op := .pure (.simdPackSingle .B8 idx) ([v0, v1, v2, v3].map (toDeBruijn st1.nextId))
+                    let st2 := (emitMany st1 (.simdPackSingle .B8 idx) [v0, v1, v2, v3]).2
+                    let valId := st1.nextId
+                    let storeOp : Op := .store .W32 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
+                    have hst'_meta := applyWbOpt_meta hlift
+                    have hst2_rev : (st2.pushEffect storeOp).revOps = (storeOp :: packOp :: pr1.delta) ++ st.revOps := by
+                      simp only [st2, emitMany, FnLiftState.pushEffect, FnLiftState.pushOp, pr1.revOps_eq, List.cons_append, packOp]
+                    have hdelta : delta = storeOp :: packOp :: pr1.delta :=
+                      List.append_cancel_right (hrev.symm.trans (hst'_meta.1.trans hst2_rev))
+                    rw [hdelta] at hwp
+                    simp only [List.reverse_cons, List.append_assoc, List.singleton_append] at hwp
+                    obtain ⟨env1, hrel1, hpres01, ⟨haddr_lt, haddr_get1, hwb_ok1⟩, hwp1⟩ :=
+                      pr1.run env P (packOp :: storeOp :: opsTail) k hrel hwp
+                    obtain ⟨_, hv0_g⟩ := hrel1.vreg_ok vt v0 hr0
+                    obtain ⟨_, hv1_g⟩ := hrel1.vreg_ok (vt + 1#5) v1 hr1
+                    obtain ⟨_, hv2_g⟩ := hrel1.vreg_ok (vt + 2#5) v2 hr2
+                    obtain ⟨_, hv3_g⟩ := hrel1.vreg_ok (vt + 3#5) v3 hr3
+                    let bits := evalSimdPackSingleBits .B8 idx [rb.readVReg128 vt, rb.readVReg128 (vt + 1#5), rb.readVReg128 (vt + 2#5), rb.readVReg128 (vt + 3#5)]
+                    let packVal : Val := .i32 (bits.truncate 32)
+                    have hwp2 : wpOps callees (allocaBaseOf lay rb0.sp) (storeOp :: opsTail) (packVal :: env1) P k := by
+                      have hs' := wpOps_pure_inv hwp1
+                      dsimp only [packOp, envGetList, List.map] at hs'
+                      rw [hv0_g, hv1_g, hv2_g, hv3_g] at hs'
+                      exact hs'
+                    let env2 := packVal :: env1
+                    have hrel2 := fnStateRel_pushOp hrel1 packOp packVal
+                    have hpres12 : ∀ id, id < st1.nextId → envGet env2 (toDeBruijn st2.nextId id) = envGet env1 (toDeBruijn st1.nextId id) :=
+                      fun id hid => envGet_cons_succ _ _ _ _ hid
+                    have hpres02 : ∀ id, id < st.nextId → envGet env2 (toDeBruijn st2.nextId id) = envGet env (toDeBruijn st.nextId id) :=
+                      fun id hid => by rw [hpres12 id (Nat.lt_of_lt_of_le hid pr1.nextId_le), hpres01 id hid]
+                    have hwb_ok2 := wbRel_mono (Nat.le_succ _) hpres12 hwb_ok1
+                    have hpb := bv128_pack4_eq_bytes .B8 idx (rb.readVReg128 vt) (rb.readVReg128 (vt + 1#5))
+                      (rb.readVReg128 (vt + 2#5)) (rb.readVReg128 (vt + 3#5)) (by decide)
+                    refine fnSimdMemStore_finish hctx hatom_align hchk hsp hrel hrel2 pr1.slots_eq hpres02
+                      hwb_ok2 hlift heval (length_simdStoreSingleBytes .B8 idx _ 4 vt (.inr (.inr rfl))) hwp2 ?_ hcont
+                    intro Q hs
+                    dsimp only [wpOpStep, storeOp, emitMany, FnLiftState.pushOp] at hs
+                    rw [envGet_cons_succ _ _ _ _ haddr_lt, haddr_get1, envGet_cons_zero] at hs
+                    simpa [simdStoreSingleBytes, Val.as64, packVal, bits, hpb] using hs
+                  · -- `ST4.H`
+                    have hmsz' : simdLdStSingleWidth scale size = .H16 := hmsz
+                    simp only [hmsz, hmsz'] at hlift heval pr1
+                    let packOp : Op := .pure (.simdPackSingle .H16 idx) ([v0, v1, v2, v3].map (toDeBruijn st1.nextId))
+                    let st2 := (emitMany st1 (.simdPackSingle .H16 idx) [v0, v1, v2, v3]).2
+                    let valId := st1.nextId
+                    let storeOp : Op := .store .X64 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
+                    have hst'_meta := applyWbOpt_meta hlift
+                    have hst2_rev : (st2.pushEffect storeOp).revOps = (storeOp :: packOp :: pr1.delta) ++ st.revOps := by
+                      simp only [st2, emitMany, FnLiftState.pushEffect, FnLiftState.pushOp, pr1.revOps_eq, List.cons_append, packOp]
+                    have hdelta : delta = storeOp :: packOp :: pr1.delta :=
+                      List.append_cancel_right (hrev.symm.trans (hst'_meta.1.trans hst2_rev))
+                    rw [hdelta] at hwp
+                    simp only [List.reverse_cons, List.append_assoc, List.singleton_append] at hwp
+                    obtain ⟨env1, hrel1, hpres01, ⟨haddr_lt, haddr_get1, hwb_ok1⟩, hwp1⟩ :=
+                      pr1.run env P (packOp :: storeOp :: opsTail) k hrel hwp
+                    obtain ⟨_, hv0_g⟩ := hrel1.vreg_ok vt v0 hr0
+                    obtain ⟨_, hv1_g⟩ := hrel1.vreg_ok (vt + 1#5) v1 hr1
+                    obtain ⟨_, hv2_g⟩ := hrel1.vreg_ok (vt + 2#5) v2 hr2
+                    obtain ⟨_, hv3_g⟩ := hrel1.vreg_ok (vt + 3#5) v3 hr3
+                    let bits := evalSimdPackSingleBits .H16 idx [rb.readVReg128 vt, rb.readVReg128 (vt + 1#5), rb.readVReg128 (vt + 2#5), rb.readVReg128 (vt + 3#5)]
+                    let packVal : Val := .i64 (bits.truncate 64)
+                    have hwp2 : wpOps callees (allocaBaseOf lay rb0.sp) (storeOp :: opsTail) (packVal :: env1) P k := by
+                      have hs' := wpOps_pure_inv hwp1
+                      dsimp only [packOp, envGetList, List.map] at hs'
+                      rw [hv0_g, hv1_g, hv2_g, hv3_g] at hs'
+                      exact hs'
+                    let env2 := packVal :: env1
+                    have hrel2 := fnStateRel_pushOp hrel1 packOp packVal
+                    have hpres12 : ∀ id, id < st1.nextId → envGet env2 (toDeBruijn st2.nextId id) = envGet env1 (toDeBruijn st1.nextId id) :=
+                      fun id hid => envGet_cons_succ _ _ _ _ hid
+                    have hpres02 : ∀ id, id < st.nextId → envGet env2 (toDeBruijn st2.nextId id) = envGet env (toDeBruijn st.nextId id) :=
+                      fun id hid => by rw [hpres12 id (Nat.lt_of_lt_of_le hid pr1.nextId_le), hpres01 id hid]
+                    have hwb_ok2 := wbRel_mono (Nat.le_succ _) hpres12 hwb_ok1
+                    have hpb := bv128_pack4_eq_bytes .H16 idx (rb.readVReg128 vt) (rb.readVReg128 (vt + 1#5))
+                      (rb.readVReg128 (vt + 2#5)) (rb.readVReg128 (vt + 3#5)) (by decide)
+                    refine fnSimdMemStore_finish hctx hatom_align hchk hsp hrel hrel2 pr1.slots_eq hpres02
+                      hwb_ok2 hlift heval (length_simdStoreSingleBytes .H16 idx _ 4 vt (.inr (.inr rfl))) hwp2 ?_ hcont
+                    intro Q hs
+                    dsimp only [wpOpStep, storeOp, emitMany, FnLiftState.pushOp] at hs
+                    rw [envGet_cons_succ _ _ _ _ haddr_lt, haddr_get1, envGet_cons_zero] at hs
+                    simpa [simdStoreSingleBytes, Val.as64, packVal, bits, hpb] using hs
+                  · -- `ST4.S` (`storeQ` — 4-register 32-bit lane store)
+                    have hmsz' : simdLdStSingleWidth scale size = .W32 := hmsz
+                    simp only [hmsz, hmsz'] at hlift heval pr1
+                    let packOp : Op := .pure (.simdPackSingle .W32 idx) ([v0, v1, v2, v3].map (toDeBruijn st1.nextId))
+                    let st2 := (emitMany st1 (.simdPackSingle .W32 idx) [v0, v1, v2, v3]).2
+                    let valId := st1.nextId
+                    let storeOp : Op := .storeQ (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
+                    have hst'_meta := applyWbOpt_meta hlift
+                    have hst2_rev : (st2.pushEffect storeOp).revOps = (storeOp :: packOp :: pr1.delta) ++ st.revOps := by
+                      simp only [st2, emitMany, FnLiftState.pushEffect, FnLiftState.pushOp, pr1.revOps_eq, List.cons_append, packOp]
+                    have hdelta : delta = storeOp :: packOp :: pr1.delta :=
+                      List.append_cancel_right (hrev.symm.trans (hst'_meta.1.trans hst2_rev))
+                    rw [hdelta] at hwp
+                    simp only [List.reverse_cons, List.append_assoc, List.singleton_append] at hwp
+                    obtain ⟨env1, hrel1, hpres01, ⟨haddr_lt, haddr_get1, hwb_ok1⟩, hwp1⟩ :=
+                      pr1.run env P (packOp :: storeOp :: opsTail) k hrel hwp
+                    obtain ⟨_, hv0_g⟩ := hrel1.vreg_ok vt v0 hr0
+                    obtain ⟨_, hv1_g⟩ := hrel1.vreg_ok (vt + 1#5) v1 hr1
+                    obtain ⟨_, hv2_g⟩ := hrel1.vreg_ok (vt + 2#5) v2 hr2
+                    obtain ⟨_, hv3_g⟩ := hrel1.vreg_ok (vt + 3#5) v3 hr3
+                    let bits := evalSimdPackSingleBits .W32 idx [rb.readVReg128 vt, rb.readVReg128 (vt + 1#5), rb.readVReg128 (vt + 2#5), rb.readVReg128 (vt + 3#5)]
+                    let packVal : Val := .v128 bits
+                    have hwp2 : wpOps callees (allocaBaseOf lay rb0.sp) (storeOp :: opsTail) (packVal :: env1) P k := by
+                      have hs' := wpOps_pure_inv hwp1
+                      dsimp only [packOp, envGetList, List.map] at hs'
+                      rw [hv0_g, hv1_g, hv2_g, hv3_g] at hs'
+                      exact hs'
+                    let env2 := packVal :: env1
+                    have hrel2 := fnStateRel_pushOp hrel1 packOp packVal
+                    have hpres12 : ∀ id, id < st1.nextId → envGet env2 (toDeBruijn st2.nextId id) = envGet env1 (toDeBruijn st1.nextId id) :=
+                      fun id hid => envGet_cons_succ _ _ _ _ hid
+                    have hpres02 : ∀ id, id < st.nextId → envGet env2 (toDeBruijn st2.nextId id) = envGet env (toDeBruijn st.nextId id) :=
+                      fun id hid => by rw [hpres12 id (Nat.lt_of_lt_of_le hid pr1.nextId_le), hpres01 id hid]
+                    have hwb_ok2 := wbRel_mono (Nat.le_succ _) hpres12 hwb_ok1
+                    have hpb := bv128_pack4_eq_bytes .W32 idx (rb.readVReg128 vt) (rb.readVReg128 (vt + 1#5))
+                      (rb.readVReg128 (vt + 2#5)) (rb.readVReg128 (vt + 3#5)) (by decide)
+                    refine fnSimdMemStore_finish hctx hatom_align hchk hsp hrel hrel2 pr1.slots_eq hpres02
+                      hwb_ok2 hlift heval (length_simdStoreSingleBytes .W32 idx _ 4 vt (.inr (.inr rfl))) hwp2 ?_ hcont
+                    intro Q hs
+                    dsimp only [wpOpStep, storeOp, emitMany, FnLiftState.pushOp] at hs
+                    rw [envGet_cons_succ _ _ _ _ haddr_lt, haddr_get1, envGet_cons_zero] at hs
+                    simpa [simdStoreSingleBytes, Val.as64, Val.as128, packVal, bits, hpb] using hs
+                  · -- `ST4.D` (`storePairQ`)
+                    have hmsz' : simdLdStSingleWidth scale size = .X64 := hmsz
+                    simp only [hmsz, hmsz'] at hlift heval pr1
+                    let packOp0 : Op := .pure (.simdPackSingle .X64 idx) ([v0, v1].map (toDeBruijn st1.nextId))
+                    let s0 := (emitMany st1 (.simdPackSingle .X64 idx) [v0, v1]).2
+                    let c0Id := st1.nextId
+                    let packOp1 : Op := .pure (.simdPackSingle .X64 idx) ([v2, v3].map (toDeBruijn s0.nextId))
+                    let s1 := (emitMany s0 (.simdPackSingle .X64 idx) [v2, v3]).2
+                    let c1Id := s0.nextId
+                    let storeOp : Op := .storePairQ (toDeBruijn s1.nextId addrId)
+                      (toDeBruijn s1.nextId c0Id) (toDeBruijn s1.nextId c1Id)
+                    have hlift' : applyWbOpt (s1.pushEffect storeOp) wb? = some st' := hlift
+                    have hst'_meta := applyWbOpt_meta hlift'
+                    have hst2_rev : (s1.pushEffect storeOp).revOps = (storeOp :: packOp1 :: packOp0 :: pr1.delta) ++ st.revOps := by
+                      simp only [s1, s0, emitMany, FnLiftState.pushEffect, FnLiftState.pushOp, pr1.revOps_eq, List.cons_append, packOp1, packOp0]
+                    have hdelta : delta = storeOp :: packOp1 :: packOp0 :: pr1.delta :=
+                      List.append_cancel_right (hrev.symm.trans (hst'_meta.1.trans hst2_rev))
+                    rw [hdelta] at hwp
+                    simp only [List.reverse_cons, List.append_assoc, List.singleton_append] at hwp
+                    obtain ⟨env1, hrel1, hpres01, ⟨haddr_lt, haddr_get1, hwb_ok1⟩, hwp1⟩ :=
+                      pr1.run env P (packOp0 :: packOp1 :: storeOp :: opsTail) k hrel hwp
+                    obtain ⟨_, hv0_g⟩ := hrel1.vreg_ok vt v0 hr0
+                    obtain ⟨_, hv1_g⟩ := hrel1.vreg_ok (vt + 1#5) v1 hr1
+                    obtain ⟨hv2_lt, hv2_g⟩ := hrel1.vreg_ok (vt + 2#5) v2 hr2
+                    obtain ⟨hv3_lt, hv3_g⟩ := hrel1.vreg_ok (vt + 3#5) v3 hr3
+                    let bits0 := evalSimdPackSingleBits .X64 idx [rb.readVReg128 vt, rb.readVReg128 (vt + 1#5)]
+                    let bits1 := evalSimdPackSingleBits .X64 idx [rb.readVReg128 (vt + 2#5), rb.readVReg128 (vt + 3#5)]
+                    let env2 := Val.v128 bits0 :: env1
+                    let env3 := Val.v128 bits1 :: env2
+                    have hwp2 : wpOps callees (allocaBaseOf lay rb0.sp) (packOp1 :: storeOp :: opsTail) env2 P k := by
+                      have hs' := wpOps_pure_inv hwp1
+                      dsimp only [packOp0, envGetList, List.map] at hs'
+                      rw [hv0_g, hv1_g] at hs'
+                      exact hs'
+                    have hwp3 : wpOps callees (allocaBaseOf lay rb0.sp) (storeOp :: opsTail) env3 P k := by
+                      have hs' := wpOps_pure_inv hwp2
+                      dsimp only [packOp1, envGetList, List.map, s0, emitMany, FnLiftState.pushOp] at hs'
+                      rw [envGet_cons_succ _ _ _ _ hv2_lt, hv2_g, envGet_cons_succ _ _ _ _ hv3_lt, hv3_g] at hs'
+                      exact hs'
+                    have hrel3 := fnStateRel_pushOp (fnStateRel_pushOp hrel1 packOp0 (.v128 bits0)) packOp1 (.v128 bits1)
+                    have hpres13 : ∀ id, id < st1.nextId → envGet env3 (toDeBruijn s1.nextId id) = envGet env1 (toDeBruijn st1.nextId id) := fun id hid => by
+                      dsimp only [s1, s0, emitMany, FnLiftState.pushOp, env3, env2]
+                      rw [envGet_cons_succ _ _ (st1.nextId + 1) id (Nat.lt_succ_of_lt hid), envGet_cons_succ _ _ st1.nextId id hid]
+                    have hpres03 : ∀ id, id < st.nextId → envGet env3 (toDeBruijn s1.nextId id) = envGet env (toDeBruijn st.nextId id) :=
+                      fun id hid => by rw [hpres13 id (Nat.lt_of_lt_of_le hid pr1.nextId_le), hpres01 id hid]
+                    have hwb_ok3 := wbRel_mono (by dsimp only [s1, s0, emitMany, FnLiftState.pushOp]; omega) hpres13 hwb_ok1
+                    have hrel_eff := fnStateRel_pushEffect hrel3 storeOp
+                    obtain ⟨hrel', _, hn', hsl'⟩ := fnSimdMemLoad_finish_wb hrel_eff hlift' hwb_ok3
+                    have hfp : framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ⊢
+                        framePrivateOwn pl lay rb0 env3 st'.nextId st.slots atomBase := by
+                      rw [hn']; exact framePrivateOwn_mono_env hpres03 hrel.slots_wf
+                    have hsl_eq : st'.slots = st.slots := by
+                      rw [hsl']; exact pr1.slots_eq
+                    have heval_pair : evalMemWrite? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+                        (.simdLdStSingle false q postIdx 4 rm scale sBit size rn vt) rb =
+                        some (rb.readReg64 rn, leBytes128 bits0 ++ leBytes128 bits1,
+                          pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4),
+                          applyAddrWritebackPure rb (simdMemWb rb rn postIdx rm (4 * MemWidth.X64.bytes))) := by
+                      have hp0 := bv128_pack2_eq_bytes .X64 idx (rb.readVReg128 vt) (rb.readVReg128 (vt + 1#5))
+                      have hp1 := bv128_pack2_eq_bytes .X64 idx (rb.readVReg128 (vt + 2#5)) (rb.readVReg128 (vt + 3#5))
+                      dsimp only at hp0 hp1
+                      rw [heval]
+                      simp only [simdStoreSingleBytes, (by decide : 4 ≥ 3), (by decide : 4 ≥ 4), ↓reduceIte,
+                        List.append_assoc, ← hp0, ← hp1]
+                      rfl
+                    refine reaches_wpOp_step (n' := st'.nextId) hfp hwp3 fun Q hs => ?_
+                    dsimp only [wpOpStep, storeOp] at hs
+                    have ha3 : envGet env3 (toDeBruijn s1.nextId addrId) = .i64 (rb.readReg64 rn) := by
+                      rw [hpres13 addrId haddr_lt, haddr_get1]
+                    have hc0_3 : envGet env3 (toDeBruijn s1.nextId c0Id) = .v128 bits0 := by
+                      dsimp only [s1, s0, emitMany, FnLiftState.pushOp, c0Id, env3, env2]
+                      rw [envGet_cons_succ _ _ (st1.nextId + 1) st1.nextId (Nat.lt_succ_self _), envGet_cons_zero]
+                    have hc1_3 : envGet env3 (toDeBruijn s1.nextId c1Id) = .v128 bits1 := by
+                      dsimp only [s1, s0, emitMany, FnLiftState.pushOp, c1Id, env3]
+                      exact envGet_cons_zero _ _ _
+                    rw [ha3, hc0_3, hc1_3] at hs
+                    dsimp only [Val.as64, Val.as128] at hs
+                    rcases hs with ⟨R, hQ, hnext⟩
+                    refine step_fnStorePair_bupd (half := 16) hctx hatom_align hchk hsp heval_pair
+                      (by simp) (by simp) (by decide) hQ ?_
+                    have hcont' := hcont env3 _ _ hrel' hnext
+                    rw [hsl_eq] at hcont'
+                    exact Reaches.conseq (Entails.of_eq (by sep_perm)) (fun _ => Entails.rfl) hcont'
 
 end VDec.Lift

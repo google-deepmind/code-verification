@@ -32,20 +32,17 @@ open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
 
 theorem prom_hmid_filter_head {mid : List MachineEvent} {pt : HwBytes}
     (hmid : mid = [] ∨ ∃ rb : HwBytes, mid = [.rng rb] ∧ rb.length = 32) :
-    ((mid ++ [MachineEvent.accept pt]).filter fun e => eventKind e != .rng).head? =
-      some (.accept pt) := by
+    ((mid ++ [MachineEvent.accept pt]).filter fun e => eventKind e != .rng).head? = some (.accept pt) := by
   rcases hmid with rfl | ⟨rb, rfl, -⟩ <;> rfl
 
 theorem promXpl_tag_ne_wireWhisperTag_of_parsePreKeyWire
-    {tag : BitVec 8} {body : HwBytes} {pf : PreKeyFields}
-    (hpf : parsePreKeyWire (tag :: body) = some pf) :
+    {tag : BitVec 8} {body : HwBytes} {pf : PreKeyFields} (hpf : parsePreKeyWire (tag :: body) = some pf) :
     tag ≠ wireWhisperTag := by
   rintro rfl
   unfold parsePreKeyWire wireWhisperTag DY.Libsignal.PQXDH.Refinement.wirePrekeyTag at hpf
   simp at hpf
 
-theorem prom_recvBody_of_parsePreKeyWire {b : HwBytes} {pf : PreKeyFields}
-    (hpf : parsePreKeyWire b = some pf) :
+theorem prom_recvBody_of_parsePreKeyWire {b : HwBytes} {pf : PreKeyFields} (hpf : parsePreKeyWire b = some pf) :
     RecvBody (.recv b) pf.message := by
   cases b with
   | nil => cases hpf

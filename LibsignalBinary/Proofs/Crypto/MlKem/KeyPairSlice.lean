@@ -27,8 +27,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KeyPairSlice
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp emp)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (AbiSpec AbiCallOk SepProp emp)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk1Atom
   rNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk2Atom
@@ -47,12 +47,6 @@ open LibsignalBinary.Generated.Crypto (
   stackNeed := 0
   pre := fun _ => emp
   post := fun rb rb' => ⌜rb'.x0 = rb.x0 + 0x900#64⌝
-
-theorem mlkemPk1Spec_frameX16 : mlkemPk1Spec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mlkemPk1Spec_frameX30 : mlkemPk1Spec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- `rNvMs0_..._22KeyPairCompressedBytes3pk1Atom` satisfies `mlkemPk1Spec` (`0-sorry`). -/
 theorem mlkem_pk1_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :
@@ -82,12 +76,6 @@ theorem mlkem_pk1_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   stackNeed := 0
   pre := fun _ => emp
   post := fun rb rb' => ⌜rb'.x0 = rb.x0 + 0x480#64⌝
-
-theorem mlkemPk2Spec_frameX16 : mlkemPk2Spec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mlkemPk2Spec_frameX30 : mlkemPk2Spec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- `rNvMs0_..._22KeyPairCompressedBytes3pk2Atom` satisfies `mlkemPk2Spec` (`0-sorry`). -/
 theorem mlkem_pk2_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :

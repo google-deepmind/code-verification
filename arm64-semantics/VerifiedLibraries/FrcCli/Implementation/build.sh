@@ -53,6 +53,13 @@ trap 'rm -rf "$stage_dir"' EXIT
 "$ZIG_BIN" cc -target aarch64-linux-musl -O2 -fno-sanitize=all -fno-pie -no-pie -static \
   -ffunction-sections -fdata-sections -g0 -I. -c frc_cli.c -o "$stage_dir/frc_cli.o"
 
+for src in frc_subcmds frc_cmd_helpers frc_handles frc_utf8; do
+  "$ZIG_BIN" cc -target aarch64-linux-musl -O2 -fno-sanitize=all -fno-pie -no-pie -static \
+    -ffunction-sections -fdata-sections -fno-jump-tables -fno-builtin-strlen -fno-builtin-memchr \
+    -Wall -Wextra -Werror -g0 -I. \
+    -c "${src}.c" -o "$stage_dir/${src}.o"
+done
+
 cat > "$stage_dir/probe.c" <<'EOF'
 int main(void) { return 0; }
 EOF
@@ -120,6 +127,9 @@ for m in $zig_musl_members; do
 done
 for m in $rust_musl_members; do
   set -- "$@" "$stage_dir/rust_members/$m"
+done
+for src in frc_subcmds frc_cmd_helpers frc_handles frc_utf8; do
+  set -- "$@" "$stage_dir/${src}.o"
 done
 
 rm -f "build/.libfrc_cli_runtime.a.$$"

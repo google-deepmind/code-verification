@@ -27,7 +27,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 attribute [local simp]
@@ -100,21 +100,7 @@ def stdinReadPoolInitSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement
       stdinStream [] ∗
       initHeap 2 physFinal slotsFinal
 
-theorem stdinReadPoolInitSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (initHeap : Nat → Nat → Nat → SepProp)
-    (selfPtr vecPtr oldPtr : BitVec 64) (dqSelf dqLse dqPanic : Dfrac) (lseFlag : BitVec 8)
-    (origStdin : List (BitVec 8)) (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) :
-    (stdinReadPoolInitSpec pl m initHeap selfPtr vecPtr oldPtr dqSelf dqLse dqPanic lseFlag
-      origStdin physAvail slotsAvail allocStackNeed reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdinReadPoolInitSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (initHeap : Nat → Nat → Nat → SepProp)
-    (selfPtr vecPtr oldPtr : BitVec 64) (dqSelf dqLse dqPanic : Dfrac) (lseFlag : BitVec 8)
-    (origStdin : List (BitVec 8)) (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) :
-    (stdinReadPoolInitSpec pl m initHeap selfPtr vecPtr oldPtr dqSelf dqLse dqPanic lseFlag
-      origStdin physAvail slotsAvail allocStackNeed reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdinReadPoolInitSpec
 
 /-! ## 2. `default_read_to_end::<Stdin>` Staged Pool Proof (`initHeap 1 → initHeap 2`) -/
 
@@ -150,21 +136,7 @@ def defaultReadToEndPoolInitSpec {onExit : ProcessOutcome → Prop} (pl : LinkPl
       stdinStream [] ∗
       initHeap 2 physFinal slotsFinal
 
-theorem defaultReadToEndPoolInitSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (initHeap : Nat → Nat → Nat → SepProp)
-    (vecPtr oldPtr : BitVec 64) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) :
-    (defaultReadToEndPoolInitSpec pl m initHeap vecPtr oldPtr origStdin
-      physAvail slotsAvail allocStackNeed reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem defaultReadToEndPoolInitSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (initHeap : Nat → Nat → Nat → SepProp)
-    (vecPtr oldPtr : BitVec 64) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) :
-    (defaultReadToEndPoolInitSpec pl m initHeap vecPtr oldPtr origStdin
-      physAvail slotsAvail allocStackNeed reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames defaultReadToEndPoolInitSpec
 
 attribute [local simp]
   defaultReadToEndPoolInitSpec_frameX16 defaultReadToEndPoolInitSpec_frameX30
@@ -514,21 +486,7 @@ def bufreaderStdinReadPoolInitSpec {onExit : ProcessOutcome → Prop} (pl : Link
       stdinStream [] ∗
       initHeap 2 physFinal slotsFinal
 
-theorem bufreaderStdinReadPoolInitSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (initHeap : Nat → Nat → Nat → SepProp)
-    (brPtr bufPtr vecPtr oldPtr : BitVec 64) (dqBr : Dfrac) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) :
-    (bufreaderStdinReadPoolInitSpec pl m initHeap brPtr bufPtr vecPtr oldPtr dqBr origStdin
-      physAvail slotsAvail allocStackNeed reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem bufreaderStdinReadPoolInitSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (initHeap : Nat → Nat → Nat → SepProp)
-    (brPtr bufPtr vecPtr oldPtr : BitVec 64) (dqBr : Dfrac) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) :
-    (bufreaderStdinReadPoolInitSpec pl m initHeap brPtr bufPtr vecPtr oldPtr dqBr origStdin
-      physAvail slotsAvail allocStackNeed reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bufreaderStdinReadPoolInitSpec
 
 attribute [local simp]
   bufreaderStdinReadPoolInitSpec_frameX16 bufreaderStdinReadPoolInitSpec_frameX30

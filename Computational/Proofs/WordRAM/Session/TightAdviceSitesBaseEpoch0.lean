@@ -207,22 +207,18 @@ open Computational.Proofs.WordRAM.Session.TightAdviceBudget (Red1StaticCap)
 open Computational.Proofs.WordRAM.Session.TightAdviceChainPolicy (Red1CoinCap Red1RelocCap
   SessRelocBudget)
 open Computational.Proofs.WordRAM.Session.TightAdviceCore (ExtCodeCLBy ExtOpLen
-  asmExtCodeC_extCodeCLBy compLen_le_tightCompLen compOpW_liftC_le compOpW_mono compOpW_renameM
-  compileRedB_tight_cap liftCompLen liftExprLen liftExprLen_of_qFree pureOpLenTight pureOpWTight
+  asmExtCodeC_extCodeCLBy compLen_le_tightCompLen compOpW_dropSamplePtC_pt compOpW_liftC_le
+  compOpW_mono compOpW_renameM compileRedB_tight_cap liftCompLen liftExprLen liftExprLen_of_qFree
   sessOpLenTight sessOpWTight sessSpqrSplit_extOpLen sessSpqrSplit_extWOp_tight tightCompLen
-  tightCompLen_liftC_le tightExprLen)
+  tightCompLen_dropSamplePtC_pt tightCompLen_liftC_le tightCompLen_reSampC tightExprLen)
 open Computational.Proofs.WordRAM.Session.TightAdviceMacro (liftCompLen_renameM macroCompLen
-  macroCompLen_mono macroExprLen)
+  macroCompLen_mono)
 open Computational.Proofs.WordRAM.Session.TightAdviceQC (sessTbl_postLen6 sessTbl_postOpW0)
 open Computational.Proofs.WordRAM.Session.TightAdviceRelocPolicy (relocTightPolicy
   sessRelocBudget_tight33)
 open Computational.Proofs.WordRAM.Session.TightAdviceSharp (compOpW_elimDynComp_le_sharp_instDyn
-  liftCompLen_elimDynComp_le_sharp_instDyn sessGrpTagLenSharp sessOpWTight_le_sharp
-  sessSpqrTagLenSharp sessSymTagLenSharp sharpCW sharpEW sharpEW_sOpCurve sharpEW_sOpGrp
-  sharpEW_sOpPtDec sharpEW_sOpPtEnc sharpEW_sOpPure sharpEW_sOpSpqr sharpEW_sOpSym
-  sharpEW_sessCurveOp sharpEW_sessGroupOp sharpEW_sessPtDecOp sharpEW_sessPtEncOp
-  sharpEW_sessPureOp sharpEW_sessSpqrKemOp sharpEW_sessSymOp sharpOpMacroLDyn sharpOpWCap
-  sharpPureOpMacroLDyn sharpPureOpWCap sharpSampM)
+  liftCompLen_elimDynComp_le_sharp_instDyn sessOpWTight_le_sharp sharpCW sharpOpMacroLDyn
+  sharpOpWCap sharpSampM)
 open Computational.Proofs.WordRAM.Session.TightAdviceSitesCore (codecCodeNoQHM_sessGameCodecCode
   compOpW_reSampC_eq compileRedB_sites_gen extNoQHM_sessSpqrExtCode noQHM_atomicSpqrStateSplitTbl
   noQHM_finishPCN noQHM_handlePCN noQHM_initPCN red1RelocCap_relocTight_of_static_and_lenRatio
@@ -233,95 +229,12 @@ open Computational.Proofs.WordRAM.Session.TightAdviceAstBridge (astCompM_liftCom
 open Computational.Proofs.WordRAM.Session.TightAdviceSpkSharp (liftOpMacroL_sessCoin_sharp_le
   liftSampMacroL_ptStblCoin_sharp_le sessCoinBaseQueryCodeTight_clamp_queryLBy_sharp
   sessCoinTagLenSharp)
-open Computational.Proofs.WordRAM.Session.TightAdviceWeight (cWeight cWeight_anyM cWeight_bind
-  cWeight_caseOpt cWeight_caseSum cWeight_consumeFirstM cWeight_eq_hide cWeight_findM cWeight_foldM
-  cWeight_ite cWeight_iter cWeight_mapM cWeight_query cWeight_renComp cWeight_ret cWeight_sample
-  cWeight_wk1Comp cwHide cwHide_def eWeight eWeight_add eWeight_and eWeight_anyB eWeight_appendL
-  eWeight_bool eWeight_caseOpt eWeight_caseSum eWeight_cons eWeight_divK eWeight_eqN
-  eWeight_eq_hide eWeight_findB eWeight_foldrB eWeight_fst eWeight_inl eWeight_inr eWeight_ite
-  eWeight_len eWeight_letE eWeight_lt eWeight_mapB eWeight_modK eWeight_mulK eWeight_nat eWeight_nil
-  eWeight_none eWeight_not eWeight_op eWeight_pair eWeight_renExpr eWeight_snd eWeight_some
-  eWeight_sub eWeight_take eWeight_tconst eWeight_tget eWeight_tset eWeight_unit eWeight_var
-  eWeight_wk1Expr ewHide ewHide_def ew_e2eAcceptE_le ew_e2eAfterCorrAllowedE_le
-  ew_e2eChallContainsE_le ew_e2eCorrAllowedE_le ew_e2eEpMgmtE_le ew_e2eGsSetWin_le
-  ew_e2eInWindowE_le ew_e2eRecordE_le ew_e2eSafeChE_le ew_e2eSafeInjE_le ew_e2eSendOKE_le
-  ew_e2eTrivialE_le liftCompLen_le_macroCompLen liftOpMacroL liftQueryMacroL liftSampMacroL)
+open Computational.Proofs.WordRAM.Session.TightAdviceWeight (cWeight liftCompLen_le_macroCompLen
+  liftOpMacroL liftQueryMacroL liftSampMacroL)
 
 /-! ## §1. Generic Sharp Coin Closer (`spkCoin_sharp_of`) & Transfer Helpers -/
 
 section GenericCoinSharp
-
-private theorem tightCompLen_reSampC_eq {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} (f : SampFn I) (opL : O.Op → ℕ) (sL : ℕ) (qL : I.Tag → ℕ) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      tightCompLen (I := reSampI I f) opL sL qL (reSampC f c) =
-        tightCompLen (I := I) opL sL qL c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => rfl
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      dsimp only [reSampC, tightCompLen]
-      rw [tightCompLen_reSampC_eq f opL sL qL c, tightCompLen_reSampC_eq f opL sL qL k]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      dsimp only [reSampC, tightCompLen]
-      have ih := tightCompLen_reSampC_eq f opL sL qL b
-      omega
-
-private theorem tightCompLen_dropSamplePtC_eq {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
-    {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
-    {J : Iface (atomicSig ℓ Pt) T} (opL : O.Op → ℕ) (sL : ℕ) (qL : J.Tag → ℕ) :
-    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-      (c : Comp O (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.withAtomicSmp J) Γ t)
-      (h : Computational.Proofs.WordRAM.Session.LiftCompileSessPt.noSamp
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.isSamplePt c = true),
-      tightCompLen opL sL (I := Computational.Proofs.WordRAM.Session.LiftCompileSessPt.withBaseSmp J)
-          qL (dropSamplePtC c h) =
-        tightCompLen opL sL (I := Computational.Proofs.WordRAM.Session.LiftCompileSessPt.withAtomicSmp J)
-          qL c
-  | _, _, .ret _, _ | _, _, .query _ _, _ => rfl
-  | _, _, .sample s e, h => by
-      rcases s with _ | _ | (_ | _ | _ | _)
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · exact nomatch h
-  | _, _, .bind c k, h | _, _, .ite _ c k, h | _, _, .caseOpt _ c k, h | _, _, .caseSum _ c k, h => by
-      dsimp only [dropSamplePtC, tightCompLen]
-      rw [tightCompLen_dropSamplePtC_eq opL sL qL c (Bool.and_eq_true_iff.mp h).1,
-        tightCompLen_dropSamplePtC_eq opL sL qL k (Bool.and_eq_true_iff.mp h).2]
-  | _, _, .iter _ _ b, h | _, _, .findM _ _ b, h | _, _, .anyM _ _ b, h | _, _, .mapM _ _ b, h
-  | _, _, .consumeFirstM _ _ b _, h | _, _, .foldM _ _ _ b, h => by
-      dsimp only [dropSamplePtC, tightCompLen]
-      have ih := tightCompLen_dropSamplePtC_eq opL sL qL b h
-      omega
-
-private theorem compOpW_dropSamplePtC_eq {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
-    {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
-    {J : Iface (atomicSig ℓ Pt) T} (opW : O.Op → ℕ) :
-    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-      (c : Comp O (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.withAtomicSmp J) Γ t)
-      (h : Computational.Proofs.WordRAM.Session.LiftCompileSessPt.noSamp
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.isSamplePt c = true),
-      compOpW opW (dropSamplePtC c h) = compOpW opW c
-  | _, _, .ret _, _ | _, _, .query _ _, _ => rfl
-  | _, _, .sample s e, h => by
-      rcases s with _ | _ | (_ | _ | _ | _)
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · exact nomatch h
-  | _, _, .bind c k, h | _, _, .ite _ c k, h | _, _, .caseOpt _ c k, h | _, _, .caseSum _ c k, h => by
-      dsimp only [dropSamplePtC, compOpW]
-      rw [compOpW_dropSamplePtC_eq opW c (Bool.and_eq_true_iff.mp h).1,
-        compOpW_dropSamplePtC_eq opW k (Bool.and_eq_true_iff.mp h).2]
-  | _, _, .iter _ _ b, h | _, _, .findM _ _ b, h | _, _, .anyM _ _ b, h | _, _, .mapM _ _ b, h
-  | _, _, .consumeFirstM _ _ b _, h | _, _, .foldM _ _ _ b, h => by
-      dsimp only [dropSamplePtC, compOpW]
-      have ih := compOpW_dropSamplePtC_eq opW b h
-      omega
 
 private theorem dynPatchInitOnlyRed_coinSharpWeight_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] (hℓ : ℓ < 10 ^ 6)
@@ -480,72 +393,45 @@ private theorem spkCoin_sharp_of {ℓ w n q capB capL M : ℕ} {Pt : Type} [BitC
   have hPostW := sessTbl_postOpW0 (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
     (decT := decT) (lam := lam)
     (Computational.Proofs.ReductionDsl.OpQueryPad.primEmbR (sessPrimSpec ℓ Pt)) (sessOpWTight ℓ)
-  have hLI : compLen E ECc Rl.init ≤
+  have hLenOf : ∀ {Γ t}
+      (c : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt) Γ t) (h),
+      compLen E ECc (reSampC f (dropSamplePtC
+        (Computational.Proofs.ReductionDsl.OpQuery.liftC (coinOnlyIface ℓ Pt)
+          (Computational.Proofs.ReductionDsl.OpQueryPad.coinEmb (sessPrimSpec ℓ Pt))
+          (sessTblC ℓ Pt C K Dh encPt encT decT lam)
+          (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.ptStblC ℓ Pt) c) h)) ≤
       liftCompLen (coinOnlyIface ℓ Pt)
         (Computational.Proofs.ReductionDsl.OpQueryPad.coinEmb (sessPrimSpec ℓ Pt))
         (sessTblC ℓ Pt C K Dh encPt encT decT lam)
         (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.ptStblC ℓ Pt)
-        sessOpLenTight 75 sessCoinTagLenSharp R.init := by
-    refine (compLen_le_tightCompLen hEL hECL Rl.init).trans ?_
-    dsimp only [Rl, reSampR, liftSessCoinBaseRed, liftRed]
-    rw [tightCompLen_reSampC_eq]
-    exact le_of_eq_of_le (tightCompLen_dropSamplePtC_eq
-      (J := withOpQ (coinOnlyIface ℓ Pt)
-        (Computational.Proofs.ReductionDsl.OpQueryPad.coinEmb (sessPrimSpec ℓ Pt))
-        (sessTblC ℓ Pt C K Dh encPt encT decT lam)
-        (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.ptStblC ℓ Pt))
-      sessOpLenTight 75 sessCoinTagLenSharp _ _)
-      (tightCompLen_liftC_le _
-        (Computational.Proofs.ReductionDsl.OpQueryPad.coinEmb (sessPrimSpec ℓ Pt))
-        _ _ _ _ _ hPostL R.init)
-  have hLS : compLen E ECc Rl.handle ≤
-      liftCompLen (coinOnlyIface ℓ Pt)
-        (Computational.Proofs.ReductionDsl.OpQueryPad.coinEmb (sessPrimSpec ℓ Pt))
-        (sessTblC ℓ Pt C K Dh encPt encT decT lam)
-        (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.ptStblC ℓ Pt)
-        sessOpLenTight 75 sessCoinTagLenSharp R.handle := by
-    refine (compLen_le_tightCompLen hEL hECL Rl.handle).trans ?_
-    dsimp only [Rl, reSampR, liftSessCoinBaseRed, liftRed]
-    rw [tightCompLen_reSampC_eq]
-    exact le_of_eq_of_le (tightCompLen_dropSamplePtC_eq
-      (J := withOpQ (coinOnlyIface ℓ Pt)
-        (Computational.Proofs.ReductionDsl.OpQueryPad.coinEmb (sessPrimSpec ℓ Pt))
-        (sessTblC ℓ Pt C K Dh encPt encT decT lam)
-        (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.ptStblC ℓ Pt))
-      sessOpLenTight 75 sessCoinTagLenSharp _ _)
-      (tightCompLen_liftC_le _
-        (Computational.Proofs.ReductionDsl.OpQueryPad.coinEmb (sessPrimSpec ℓ Pt))
-        _ _ _ _ _ hPostL R.handle)
-  have hLF : compLen E ECc Rl.finish ≤
-      liftCompLen (coinOnlyIface ℓ Pt)
-        (Computational.Proofs.ReductionDsl.OpQueryPad.coinEmb (sessPrimSpec ℓ Pt))
-        (sessTblC ℓ Pt C K Dh encPt encT decT lam)
-        (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.ptStblC ℓ Pt)
-        sessOpLenTight 75 sessCoinTagLenSharp R.finish := by
-    refine (compLen_le_tightCompLen hEL hECL Rl.finish).trans ?_
-    dsimp only [Rl, reSampR, liftSessCoinBaseRed, liftRed]
-    rw [tightCompLen_reSampC_eq]
-    exact le_of_eq_of_le (tightCompLen_dropSamplePtC_eq
-      (J := withOpQ (coinOnlyIface ℓ Pt)
-        (Computational.Proofs.ReductionDsl.OpQueryPad.coinEmb (sessPrimSpec ℓ Pt))
-        (sessTblC ℓ Pt C K Dh encPt encT decT lam)
-        (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.ptStblC ℓ Pt))
-      sessOpLenTight 75 sessCoinTagLenSharp _ _)
-      (tightCompLen_liftC_le _
-        (Computational.Proofs.ReductionDsl.OpQueryPad.coinEmb (sessPrimSpec ℓ Pt))
-        _ _ _ _ _ hPostL R.finish)
-  have hWI : compOpW (sessOpWTight ℓ) Rl.init ≤ compOpW (sessOpWTight ℓ) R.init := by
-    dsimp only [Rl, reSampR, liftSessCoinBaseRed, liftRed]
-    rw [compOpW_reSampC_eq]; erw [compOpW_dropSamplePtC_eq]
-    exact compOpW_liftC_le _ _ _ _ _ hPostW R.init
-  have hWS : compOpW (sessOpWTight ℓ) Rl.handle ≤ compOpW (sessOpWTight ℓ) R.handle := by
-    dsimp only [Rl, reSampR, liftSessCoinBaseRed, liftRed]
-    rw [compOpW_reSampC_eq]; erw [compOpW_dropSamplePtC_eq]
-    exact compOpW_liftC_le _ _ _ _ _ hPostW R.handle
-  have hWF : compOpW (sessOpWTight ℓ) Rl.finish ≤ compOpW (sessOpWTight ℓ) R.finish := by
-    dsimp only [Rl, reSampR, liftSessCoinBaseRed, liftRed]
-    rw [compOpW_reSampC_eq]; erw [compOpW_dropSamplePtC_eq]
-    exact compOpW_liftC_le _ _ _ _ _ hPostW R.finish
+        sessOpLenTight 75 sessCoinTagLenSharp c := fun c h =>
+    (compLen_le_tightCompLen hEL hECL _).trans <| by
+      rw [tightCompLen_reSampC]
+      exact le_of_eq_of_le
+        (tightCompLen_dropSamplePtC_pt (J := withOpQ (coinOnlyIface ℓ Pt)
+          (Computational.Proofs.ReductionDsl.OpQueryPad.coinEmb (sessPrimSpec ℓ Pt))
+          (sessTblC ℓ Pt C K Dh encPt encT decT lam)
+          (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.ptStblC ℓ Pt))
+          sessOpLenTight 75 sessCoinTagLenSharp _ h)
+        (tightCompLen_liftC_le _
+          (Computational.Proofs.ReductionDsl.OpQueryPad.coinEmb (sessPrimSpec ℓ Pt))
+          _ _ _ _ _ hPostL c)
+  have hLI : compLen E ECc Rl.init ≤ _ := hLenOf R.init _
+  have hLS : compLen E ECc Rl.handle ≤ _ := hLenOf R.handle _
+  have hLF : compLen E ECc Rl.finish ≤ _ := hLenOf R.finish _
+  have hWOpOf : ∀ {Γ t}
+      (c : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt) Γ t) (h),
+      compOpW (sessOpWTight ℓ) (reSampC f (dropSamplePtC
+        (Computational.Proofs.ReductionDsl.OpQuery.liftC (coinOnlyIface ℓ Pt)
+          (Computational.Proofs.ReductionDsl.OpQueryPad.coinEmb (sessPrimSpec ℓ Pt))
+          (sessTblC ℓ Pt C K Dh encPt encT decT lam)
+          (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.ptStblC ℓ Pt) c) h)) ≤
+      compOpW (sessOpWTight ℓ) c := fun c h => by
+    rw [compOpW_reSampC_eq]; erw [compOpW_dropSamplePtC_pt]
+    exact compOpW_liftC_le _ _ _ _ _ hPostW c
+  have hWI : compOpW (sessOpWTight ℓ) Rl.init ≤ _ := hWOpOf R.init _
+  have hWS : compOpW (sessOpWTight ℓ) Rl.handle ≤ _ := hWOpOf R.handle _
+  have hWF : compOpW (sessOpWTight ℓ) Rl.finish ≤ _ := hWOpOf R.finish _
   have hSzE : R.size = R.init.size + R.handle.size + R.finish.size := rfl
   have lI : compNodes Rl.init ≤ 32 * compNodes R.init := compNodes_liftSessCoinBase_init_le f R
   have lS : compNodes Rl.handle ≤ 32 * compNodes R.handle := compNodes_liftSessCoinBase_handle_le f R
@@ -598,25 +484,17 @@ private theorem spkCoin_sharp_of {ℓ w n q capB capL M : ℕ} {Pt : Type} [BitC
           (sessGameCodecCode ℓ Pt spkSessFB w hw0 (spkSessTD ℓ n) (spkSessTS ℓ))
           spkSessFB (spkSessHB n) spkSessDst (spkSessXI ℓ q n) (spkSessXS ℓ q n) (spkSessXF ℓ q n)).fin.dst +
         compReq E ECc Rl.finish ≤ 2 ^ 192 + 2 ^ 37 := by
-    refine ⟨?_, ?_, ?_⟩
-    · have hq : compReq E ECc Rl.init ≤ 16 * compNodes Rl.init := by
-        dsimp only [ECc]; rw [← compReq_reSampAsm_clamp_eq]; exact qI
-      dsimp only [nativeRC, Computational.Proofs.WordRAM.Session.SpkExtCode.initPCN,
-        Computational.Proofs.WordRAM.Session.SpkExtCode.handlePCN,
-        Computational.Proofs.WordRAM.Session.SpkExtCode.finishPCN]
-      unfold spkSessDst; omega
-    · have hq : compReq E ECc Rl.handle ≤ 16 * compNodes Rl.handle := by
-        dsimp only [ECc]; rw [← compReq_reSampAsm_clamp_eq]; exact qS
-      dsimp only [nativeRC, Computational.Proofs.WordRAM.Session.SpkExtCode.initPCN,
-        Computational.Proofs.WordRAM.Session.SpkExtCode.handlePCN,
-        Computational.Proofs.WordRAM.Session.SpkExtCode.finishPCN]
-      unfold spkSessDst; omega
-    · have hq : compReq E ECc Rl.finish ≤ 16 * compNodes Rl.finish := by
-        dsimp only [ECc]; rw [← compReq_reSampAsm_clamp_eq]; exact qF
-      dsimp only [nativeRC, Computational.Proofs.WordRAM.Session.SpkExtCode.initPCN,
-        Computational.Proofs.WordRAM.Session.SpkExtCode.handlePCN,
-        Computational.Proofs.WordRAM.Session.SpkExtCode.finishPCN]
-      unfold spkSessDst; omega
+    have hqI : compReq E ECc Rl.init ≤ 16 * compNodes Rl.init := by
+      dsimp only [ECc]; rw [← compReq_reSampAsm_clamp_eq]; exact qI
+    have hqS : compReq E ECc Rl.handle ≤ 16 * compNodes Rl.handle := by
+      dsimp only [ECc]; rw [← compReq_reSampAsm_clamp_eq]; exact qS
+    have hqF : compReq E ECc Rl.finish ≤ 16 * compNodes Rl.finish := by
+      dsimp only [ECc]; rw [← compReq_reSampAsm_clamp_eq]; exact qF
+    dsimp only [nativeRC, Computational.Proofs.WordRAM.Session.SpkExtCode.initPCN,
+      Computational.Proofs.WordRAM.Session.SpkExtCode.handlePCN,
+      Computational.Proofs.WordRAM.Session.SpkExtCode.finishPCN]
+    unfold spkSessDst
+    exact ⟨by omega, by omega, by omega⟩
   refine compileRedB_tight_cap (N := 2 ^ 192 + 2 ^ 37) (cP := 1600)
     (Lbody := compLen E ECc Rl.init + compLen E ECc Rl.handle + compLen E ECc Rl.finish)
     (Wtot := (compLitW Rl.init + compLitW Rl.handle + compLitW Rl.finish) +
@@ -989,3 +867,4 @@ theorem dynOuterCoinReds_tight33 {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt]
 end ExportedEpoch0
 
 end Computational.Proofs.WordRAM.Session.TightAdviceSitesBaseEpoch0
+

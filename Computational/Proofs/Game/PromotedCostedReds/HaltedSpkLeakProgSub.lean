@@ -16,6 +16,7 @@ import Computational.Proofs.Game.PromotedCostedReds.DrSessionSimSize
 public import Computational.Proofs.E2E.Dsl.SpqrSim -- proof-setup: allow-public-import
 import Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon
 import Computational.Proofs.ReductionDsl.SM.GameCosted
+import Computational.Proofs.Tactics.RdslBoundTactic
 
 /-!
 # Tracker-Halted `spkLeakRed` Combinators and Cost/Size Bounds
@@ -222,35 +223,8 @@ theorem findRevHonestWiresIdxE_cost (q : ℕ) {Γ : List (Ty ASig)}
     (wE : Expr AOps Γ (B 32)) :
     (findRevHonestWiresIdxE C K Dh encPt encT decT lam q wiresE qBE wE).cost ≤
       wiresE.cost + qBE.cost + wE.cost + 125 * q + 20 := by
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
   have hop : (AOps).cost (.inl (.inl (.inl (.inl (.bytesEq 32 32))))) = 64 := rfl
-  let ΓI : List (Ty ASig) :=
-    .prod (B 32) .bool :: .prod (.opt .nat) .nat ::
-      .prod (.list (.prod (B 32) .bool)) (.prod .bool (B 32)) :: Γ
-  let bodyE : Expr AOps ΓI (.prod (.opt .nat) .nat) :=
-    .pair
-      (.caseOpt (.fst .v1)
-        (.ite
-          (.and
-            (sessPureOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-              (decT := decT) (lam := lam) (.bytesEq 32 32) (.pair (.fst .v0) (.snd (.snd .v2))))
-            (boolEq (.snd .v0) (otherE (.fst (.snd .v2)))))
-          (.some (.snd .v1)) .none)
-        (.some .v0))
-      (.add (.snd .v1) (.nat 1))
-  have hbody : bodyE.cost ≤ 120 := by
-    dsimp only [bodyE]
-    simp only [boolEq, otherE, Expr.cost, hop, Expr.v0, Expr.v1, Expr.v2, hb1]
-    omega
-  have hqmul : q * (bodyE.cost + 1) ≤ 125 * q := by
-    have h := Nat.mul_le_mul_left q (show bodyE.cost + 1 ≤ 125 by omega)
-    omega
-  change (Expr.letE (.pair wiresE (.pair qBE wE))
-    (.fst (.foldrB q (.fst .v0) (.pair .none (.nat 0)) bodyE))).cost ≤ _
-  simp only [Expr.cost, Expr.v0, hb0]
-  generalize bodyE.cost = cb at hbody hqmul ⊢
-  omega
+  rdsl_ub [findRevHonestWiresIdxE, boolEq, otherE, sessPureOp] using [hop]
 
 theorem findRevHonestWiresIdxE_size (q : ℕ) {Γ : List (Ty ASig)}
     (wiresE : Expr AOps Γ (.list (.prod (B 32) .bool)))
@@ -258,13 +232,11 @@ theorem findRevHonestWiresIdxE_size (q : ℕ) {Γ : List (Ty ASig)}
     (wE : Expr AOps Γ (B 32)) :
     (findRevHonestWiresIdxE C K Dh encPt encT decT lam q wiresE qBE wE).size ≤
       wiresE.size + qBE.size + wE.size + bits q + 60 := by
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
   have hop : ∀ (o : _root_.ReductionDsl.AtomicPureOp),
       (AOps).opSize (.inl (.inl (.inl (.inl o)))) = o.opSize := fun _ => rfl
-  simp only [findRevHonestWiresIdxE, boolEq, otherE, sessPureOp, Expr.size, hop,
-    _root_.ReductionDsl.AtomicPureOp.opSize, Expr.v0, Expr.v1, Expr.v2, hb0, hb1]
-  omega
+  rdsl_ub [findRevHonestWiresIdxE, boolEq, otherE, sessPureOp,
+      _root_.ReductionDsl.AtomicPureOp.opSize]
+    using [hop]
 
 end StateProjections
 
@@ -329,21 +301,14 @@ theorem spkInitHaltedC_queries :
 
 theorem spkInitHaltedC_cost_tier1 :
     (spkInitHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam).cost ≤ 70000 := by
-  let ΓI : List (Ty ASig) := [BV256, BV256, BV256, BV256, .bool, BV256]
-  let emb := sessionEmbed ℓ Pt C K Dh encPt encT decT lam
-  have hl := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have hgs := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
-    (spkInitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB) rfl
-  have hgs := cost_spkInitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB
-  have htr := initKemFailTrackE_cost_le emb (.v1 : Expr AOps ΓI BV256)
-  dsimp only [spkInitHaltedC, emb] at htr ⊢
-  generalize initKemFailTrackE (sessionEmbed ℓ Pt C K Dh encPt encT decT lam)
-    (.v1 : Expr AOps ΓI BV256) = tr0 at htr ⊢
-  simp only [cost_sGroupOp, extractPtPrfIface, atomicPrfIface, atomicSamplers,
-    _root_.ReductionDsl.unifSamplers, Comp.cost, Expr.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4,
-    _root_.ReductionDsl.AtomicGroupOp.cost, atomicDraw256_cost, wk1Expr_cost] at hl htr ⊢
-  omega
+    (spkInitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB) rfl).trans
+    (cost_spkInitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)
+  have hq : (PrfI).qCost () = 3 := rfl
+  have hs : (PrfI).smp.sCost UniformSamplerTag.bool = 1 := rfl
+  rdsl_ub [spkInitHaltedC, _root_.ReductionDsl.AtomicGroupOp.cost]
+    using [hgs, hq, hs, initKemFailTrackE_cost_le, cost_sGroupOp, atomicDraw256_cost, wk1Expr_cost]
 
 theorem spkInitHaltedC_cost :
     (spkInitHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam).cost ≤ 2100000 :=
@@ -352,42 +317,23 @@ theorem spkInitHaltedC_cost :
 
 theorem spkInitHaltedC_size_le :
     (spkInitHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam).size ≤ 6000 := by
-  let ΓI : List (Ty ASig) := [BV256, BV256, BV256, BV256, .bool, BV256]
-  let emb := sessionEmbed ℓ Pt C K Dh encPt encT decT lam
-  have hl := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have hgs := (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
-    (spkInitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)
-  have hgs := size_spkInitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB
-  have htr := initKemFailTrackE_size_le emb (.v1 : Expr AOps ΓI BV256)
-  dsimp only [spkInitHaltedC, emb] at htr ⊢
-  generalize initKemFailTrackE (sessionEmbed ℓ Pt C K Dh encPt encT decT lam)
-    (.v1 : Expr AOps ΓI BV256) = tr0 at htr ⊢
-  simp only [size_sGroupOp, atomicDraw256_size, wk1Expr_size,
-    Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4] at hl htr ⊢
-  omega
+    (spkInitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)).trans
+    (Nat.mul_le_mul_left 9 (size_spkInitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB))
+  rdsl_ub [spkInitHaltedC]
+    using [hgs, initKemFailTrackE_size_le, size_sGroupOp, atomicDraw256_size, wk1Expr_size]
 
 @[expose] def sendGate1E2EE : Expr EOps [.prod (e2eGsTy ℓ) .bool] .bool :=
   orE (.not (e2eSendOKE (.fst .v0) (.snd .v0))) (e2eGsWin (.fst .v0))
 
 theorem cost_sendGate1E2EE :
     (sendGate1E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)).cost ≤ 250 := by
-  have hok := cost_e2eSendOKE_le (ℓ := ℓ) (O' := EOps)
-    (.fst .v0 : Expr EOps [.prod (e2eGsTy ℓ) .bool] (e2eGsTy ℓ)) (.snd .v0)
-  dsimp only [sendGate1E2EE]
-  generalize e2eSendOKE (O' := EOps)
-    (.fst .v0 : Expr EOps [.prod (e2eGsTy ℓ) .bool] (e2eGsTy ℓ)) (.snd .v0) = okE at hok ⊢
-  simp only [orE, e2eGsWin, Expr.cost, Expr.v0] at hok ⊢
-  omega
+  rdsl_ub [sendGate1E2EE, orE, e2eGsWin] using [cost_e2eSendOKE_le]
 
 theorem size_sendGate1E2EE :
     (sendGate1E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)).size ≤ 50 := by
-  have hok := size_e2eSendOKE_le (ℓ := ℓ) (O' := EOps)
-    (.fst .v0 : Expr EOps [.prod (e2eGsTy ℓ) .bool] (e2eGsTy ℓ)) (.snd .v0)
-  dsimp only [sendGate1E2EE]
-  generalize e2eSendOKE (O' := EOps)
-    (.fst .v0 : Expr EOps [.prod (e2eGsTy ℓ) .bool] (e2eGsTy ℓ)) (.snd .v0) = okE at hok ⊢
-  simp only [orE, e2eGsWin, Expr.size, Expr.v0] at hok ⊢
-  omega
+  rdsl_ub [sendGate1E2EE, orE, e2eGsWin] using [size_e2eSendOKE_le]
 
 theorem eval_sendGate1E2EE (st : GameState (GhostState Bytes) (Plain ℓ) Bytes) (party : Party) :
     (sendGate1E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)).eval
@@ -414,36 +360,12 @@ theorem eval_sendGate1E2EE (st : GameState (GhostState Bytes) (Plain ℓ) Bytes)
 theorem cost_sendGate2E2EE (qep : ℕ) :
     (sendGate2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) qep).cost ≤
       600 + bits qep + bits (qep + 1) := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (.prod .bool .bool))
-  have hep := cost_e2eEpMgmtE_le (ℓ := ℓ) (O' := EOps) 3 qep
-    (.fst .v0 : Expr EOps [t0] (e2eGsTy ℓ)) (.fst (.snd (.snd .v0))) (.snd (.snd (.snd .v0)))
-  have hsc := cost_e2eSafeChE_le (ℓ := ℓ) (O' := EOps) 3
-    (.v0 : Expr EOps [e2eGsTy ℓ, t0] (e2eGsTy ℓ)) (.fst (.snd (.snd .v1)))
-  have hb3 : bits 3 = 2 := rfl
-  dsimp only [sendGate2E2EE]
-  generalize e2eEpMgmtE (O' := EOps) 3 qep
-    (.fst .v0 : Expr EOps [t0] (e2eGsTy ℓ)) _ _ = epE at hep ⊢
-  generalize e2eSafeChE (O' := EOps) 3
-    (.v0 : Expr EOps [e2eGsTy ℓ, t0] (e2eGsTy ℓ)) _ = scE at hsc ⊢
-  simp only [Expr.cost, Expr.v0, Expr.v1, hb3] at hep hsc ⊢
-  omega
+  rdsl_ub [sendGate2E2EE] using [cost_e2eEpMgmtE_le, cost_e2eSafeChE_le]
 
 theorem size_sendGate2E2EE (qep : ℕ) :
     (sendGate2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) qep).size ≤
       700 + 2 * bits qep := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (.prod .bool .bool))
-  have hep := size_e2eEpMgmtE_le (ℓ := ℓ) (O' := EOps) 3 qep
-    (.fst .v0 : Expr EOps [t0] (e2eGsTy ℓ)) (.fst (.snd (.snd .v0))) (.snd (.snd (.snd .v0)))
-  have hsc := size_e2eSafeChE_le (ℓ := ℓ) (O' := EOps) 3
-    (.v0 : Expr EOps [e2eGsTy ℓ, t0] (e2eGsTy ℓ)) (.fst (.snd (.snd .v1)))
-  have hb3 : bits 3 = 2 := rfl
-  dsimp only [sendGate2E2EE]
-  generalize e2eEpMgmtE (O' := EOps) 3 qep
-    (.fst .v0 : Expr EOps [t0] (e2eGsTy ℓ)) _ _ = epE at hep ⊢
-  generalize e2eSafeChE (O' := EOps) 3
-    (.v0 : Expr EOps [e2eGsTy ℓ, t0] (e2eGsTy ℓ)) _ = scE at hsc ⊢
-  simp only [Expr.size, Expr.v0, Expr.v1, hb3] at hep hsc ⊢
-  omega
+  rdsl_ub [sendGate2E2EE] using [size_e2eEpMgmtE_le, size_e2eSafeChE_le]
 
 theorem eval_sendGate2E2EE (qep : ℕ)
     (st : GameState (GhostState Bytes) (Plain ℓ) Bytes)
@@ -560,72 +482,14 @@ theorem eval_sendPrepInE2EE
 theorem cost_sendPostE2EE (q : ℕ) :
     (sendPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q).cost ≤
       500 + 250 * q := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) (.prod (e2eGsTy ℓ) (.prod .bool (.prod .bool
-    (.prod CryptoVerification.E2E.Costed.PlainT (.prod CryptoVerification.E2E.Costed.PlainT
-      (.prod CryptoVerification.E2E.Costed.GhostStT (CryptoVerification.E2E.Costed.B 32)))))))
-  let gs : Expr EOps [t0] (e2eGsTy ℓ) := .fst .v0
-  let s1 : Expr EOps [t0] (e2eGsTy ℓ) := .fst (.snd .v0)
-  let isChall : Expr EOps [t0] .bool := .fst (.snd (.snd .v0))
-  let p : Expr EOps [t0] .bool := .fst (.snd (.snd (.snd .v0)))
-  let m0 : Expr EOps [t0] CryptoVerification.E2E.Costed.PlainT :=
-    .fst (.snd (.snd (.snd (.snd .v0))))
-  let m1 : Expr EOps [t0] CryptoVerification.E2E.Costed.PlainT :=
-    .fst (.snd (.snd (.snd (.snd (.snd .v0)))))
-  let st' : Expr EOps [t0] CryptoVerification.E2E.Costed.GhostStT :=
-    .fst (.snd (.snd (.snd (.snd (.snd (.snd .v0))))))
-  let ct' : Expr EOps [t0] (CryptoVerification.E2E.Costed.B 32) :=
-    .snd (.snd (.snd (.snd (.snd (.snd (.snd .v0))))))
-  let mSend : Expr EOps [t0] CryptoVerification.E2E.Costed.PlainT :=
-    .ite (.and isChall (e2eGsB gs)) m1 m0
-  let posE : Expr EOps [t0] posTy :=
-    .pair p (.pair (pGet (e2eGsEpoch s1) p) (.add (pGet (e2eGsIdx s1) p) (.nat 1)))
-  have hrec := cost_e2eRecordE_le (ℓ := ℓ) (O' := EOps) q 3 s1 p st' posE mSend ct' isChall
-  have hw := cost_smRWireE (ℓ := ℓ) (O' := EOps) (stT := CryptoVerification.E2E.Costed.GhostStT)
-    (.some ct')
-  have hb1 : bits 1 = 1 := rfl
-  have hb3 : bits 3 = 2 := rfl
-  dsimp only [sendPostE2EE]
-  generalize e2eRecordE (O' := EOps) q 3 s1 p st' posE mSend ct' isChall = recE at hrec ⊢
-  generalize smRWireE (O' := EOps) (stT := CryptoVerification.E2E.Costed.GhostStT)
-    (.some ct') = wireE at hw ⊢
-  simp only [gs, s1, isChall, p, m0, m1, st', ct', mSend, posE,
-    pGet, e2eGsB, e2eGsEpoch, e2eGsIdx, Expr.cost, Expr.v0, hb1, hb3] at hrec hw ⊢
-  omega
+  rdsl_ub [sendPostE2EE, pGet, e2eGsB, e2eGsEpoch, e2eGsIdx]
+    using [cost_e2eRecordE_le, cost_smRWireE]
 
 theorem size_sendPostE2EE (q : ℕ) :
     (sendPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q).size ≤
       760 + 2 * bits q := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) (.prod (e2eGsTy ℓ) (.prod .bool (.prod .bool
-    (.prod CryptoVerification.E2E.Costed.PlainT (.prod CryptoVerification.E2E.Costed.PlainT
-      (.prod CryptoVerification.E2E.Costed.GhostStT (CryptoVerification.E2E.Costed.B 32)))))))
-  let gs : Expr EOps [t0] (e2eGsTy ℓ) := .fst .v0
-  let s1 : Expr EOps [t0] (e2eGsTy ℓ) := .fst (.snd .v0)
-  let isChall : Expr EOps [t0] .bool := .fst (.snd (.snd .v0))
-  let p : Expr EOps [t0] .bool := .fst (.snd (.snd (.snd .v0)))
-  let m0 : Expr EOps [t0] CryptoVerification.E2E.Costed.PlainT :=
-    .fst (.snd (.snd (.snd (.snd .v0))))
-  let m1 : Expr EOps [t0] CryptoVerification.E2E.Costed.PlainT :=
-    .fst (.snd (.snd (.snd (.snd (.snd .v0)))))
-  let st' : Expr EOps [t0] CryptoVerification.E2E.Costed.GhostStT :=
-    .fst (.snd (.snd (.snd (.snd (.snd (.snd .v0))))))
-  let ct' : Expr EOps [t0] (CryptoVerification.E2E.Costed.B 32) :=
-    .snd (.snd (.snd (.snd (.snd (.snd (.snd .v0))))))
-  let mSend : Expr EOps [t0] CryptoVerification.E2E.Costed.PlainT :=
-    .ite (.and isChall (e2eGsB gs)) m1 m0
-  let posE : Expr EOps [t0] posTy :=
-    .pair p (.pair (pGet (e2eGsEpoch s1) p) (.add (pGet (e2eGsIdx s1) p) (.nat 1)))
-  have hrec := size_e2eRecordE_le (ℓ := ℓ) (O' := EOps) q 3 s1 p st' posE mSend ct' isChall
-  have hw := size_smRWireE_le (ℓ := ℓ) (O' := EOps) (stT := CryptoVerification.E2E.Costed.GhostStT)
-    (.some ct')
-  have hb1 : bits 1 = 1 := rfl
-  have hb3 : bits 3 = 2 := rfl
-  dsimp only [sendPostE2EE]
-  generalize e2eRecordE (O' := EOps) q 3 s1 p st' posE mSend ct' isChall = recE at hrec ⊢
-  generalize smRWireE (O' := EOps) (stT := CryptoVerification.E2E.Costed.GhostStT)
-    (.some ct') = wireE at hw ⊢
-  simp only [gs, s1, isChall, p, m0, m1, st', ct', mSend, posE,
-    pGet, e2eGsB, e2eGsEpoch, e2eGsIdx, Expr.size, Expr.v0, hb1, hb3] at hrec hw ⊢
-  omega
+  rdsl_ub [sendPostE2EE, pGet, e2eGsB, e2eGsEpoch, e2eGsIdx]
+    using [size_e2eRecordE_le, size_smRWireE_le]
 
 theorem eval_sendPostE2EE (q : ℕ)
     (st s₁ : GameState (GhostState Bytes) (Plain ℓ) Bytes)
@@ -828,68 +692,33 @@ private theorem liftCompCoins_drSendC_cost_le :
 theorem spkSendOrChallHaltedC_cost_tier1 (q qep : ℕ) :
     (spkSendOrChallHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q qep).cost ≤
       1300000 + 10 * (ℓ / 32 + 1) + 310 * q + 32 * bits qep + 32 * bits (qep + 1) := by
-  let hooks := spqrDslHooks ℓ zeroPqxdhPrims C K decT encT
-  let coins := coinE2ESamplers (C := C) (K := K) (decT := decT) (encT := encT) PrfI
-  let emb := sessionEmbed ℓ Pt C K Dh encPt encT decT lam
-  let tRoot : Ty ASig := .prod (spkHaltedStTy ℓ Pt) (sendOrChallArgT ℓ Pt)
-  let Γ3 : List (Ty ASig) :=
-    [liftTy (Pt := Pt) (e2eGsTy ℓ), .prod BV512 .bool, .opt BV512, tRoot]
-  have hg1l := liftExpr_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have hg1 := (liftExpr_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
-    (sendGate1E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hg1 := cost_sendGate1E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  let cSamE := e2eSamIfNec512C coins (.v0 : Expr EOps [.opt CryptoVerification.E2E.Costed.BV512] _)
-  have hsam1 := liftCompCoins_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := PrfI) rfl cSamE
-  have hsam2 : cSamE.cost ≤ 1 + 12 := e2eSamIfNec512C_cost coins
+    (sendGate1E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))).trans
+    (Nat.mul_le_mul_left 32 (cost_sendGate1E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+  let cSamE := e2eSamIfNec512C (coinE2ESamplers (C := C) (K := K) (decT := decT) (encT := encT) PrfI)
     (.v0 : Expr EOps [.opt CryptoVerification.E2E.Costed.BV512] _)
-  have hsamq : cSamE.queries (fun _ => 0) (fun _ => 1) ≤ 1 := by
-    simp [cSamE, coins, e2eSamIfNec512C, coinE2ESamplers, mkE2ECoinSamplers, Comp.queries]
-  have hg2l := liftExpr_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have hsam : (liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) (I' := PrfI) rfl cSamE).cost ≤ 32 * (1 + 12) :=
+    (liftCompCoins_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) (I' := PrfI) rfl cSamE).trans
+      (Nat.mul_le_mul_left 32 (e2eSamIfNec512C_cost _ _))
+  have hg2 := (liftExpr_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
-    (sendGate2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) qep)
-  have hg2 := cost_sendGate2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) qep
-  have hkf := stepKemFailSendC_cost_le emb q (I := PrfI) (Γ := Γ3)
-    (.fst (.snd (.fst .v3))) (.fst (.snd (.snd .v3))) (.fst .v1)
-  have hprepl := liftExpr_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (sendGate2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) qep)).trans
+    (Nat.mul_le_mul_left 32 (cost_sendGate2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) qep))
+  have hprep := (liftExpr_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
-    (sendPrepInE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hprep := cost_sendPrepInE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  have hdr := liftCompCoins_drSendC_cost_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam
-  have hpostl := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (sendPrepInE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))).trans
+    (Nat.mul_le_mul_left 32 (cost_sendPrepInE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+  have hpost := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
-    (sendPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q) rfl
-  have hpost := cost_sendPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
-  dsimp only [spkSendOrChallHaltedC, cSamE, coins, hooks, emb]
-    at hsam1 hsam2 hsamq hkf ⊢
-  generalize liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (sendGate1E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)) = lg1 at hg1l ⊢
-  generalize liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := PrfI) rfl
-    (e2eSamIfNec512C (coinE2ESamplers (C := C) (K := K) (decT := decT) (encT := encT) PrfI)
-      (.v0 : Expr EOps [.opt CryptoVerification.E2E.Costed.BV512] _)) =
-    lSam at hsam1 ⊢
-  generalize liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (sendGate2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) qep) = lg2 at hg2l ⊢
-  generalize stepKemFailSendC (sessionEmbed ℓ Pt C K Dh encPt encT decT lam) q (I := PrfI)
-    (Γ := Γ3) (.fst (.snd (.fst .v3))) (.fst (.snd (.snd .v3))) (.fst .v1) = cKf at hkf ⊢
-  generalize liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (sendPrepInE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)) = lprep at hprepl ⊢
-  generalize liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := PrfI) rfl
-    (drSendC (spqrDslHooks ℓ zeroPqxdhPrims C K decT encT) (coinE2EIface PrfI)
-      (.v0 : Expr EOps [.prod CryptoVerification.E2E.Costed.GhostStT
-        (.prod CryptoVerification.E2E.Costed.PlainT CryptoVerification.E2E.Costed.BV512)] _)) =
-    lDr at hdr ⊢
-  generalize liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (sendPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q) = lpost at hpostl ⊢
-  simp only [wk1Comp_cost, wk1Expr_cost, Comp.cost, Expr.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4] at hkf ⊢
-  omega
+    (sendPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q) rfl).trans
+    (cost_sendPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
+  dsimp only [cSamE] at hsam
+  rdsl_ub [spkSendOrChallHaltedC]
+    using [hg1, hsam, hg2, stepKemFailSendC_cost_le, hprep, liftCompCoins_drSendC_cost_le,
+      hpost, wk1Comp_cost, wk1Expr_cost]
 
 theorem spkSendOrChallHaltedC_cost (q qep : ℕ) :
     (spkSendOrChallHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q qep).cost ≤
@@ -900,52 +729,44 @@ theorem spkSendOrChallHaltedC_cost (q qep : ℕ) :
 theorem spkSendOrChallHaltedC_size_le (q qep : ℕ) :
     (spkSendOrChallHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q qep).size ≤
       200000 + 18 * bits q + 18 * bits qep + bits (q + 1) := by
-  let hooks := spqrDslHooks ℓ zeroPqxdhPrims C K decT encT
-  let coins := coinE2ESamplers (C := C) (K := K) (decT := decT) (encT := encT) PrfI
-  let emb := sessionEmbed ℓ Pt C K Dh encPt encT decT lam
-  let tRoot : Ty ASig := .prod (spkHaltedStTy ℓ Pt) (sendOrChallArgT ℓ Pt)
-  let Γ3 : List (Ty ASig) :=
-    [liftTy (Pt := Pt) (e2eGsTy ℓ), .prod BV512 .bool, .opt BV512, tRoot]
-  have hg1l := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have hg1 := (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
-    (sendGate1E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hg1 := size_sendGate1E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  let cSamE := e2eSamIfNec512C coins (.v0 : Expr EOps [.opt CryptoVerification.E2E.Costed.BV512] _)
-  have hsam1 := liftCompCoins_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := PrfI) rfl cSamE
-  have hsam2 : cSamE.size ≤ 20 := by
-    simp [cSamE, coins, e2eSamIfNec512C, coinE2ESamplers, mkE2ECoinSamplers,
-      Comp.size, Expr.size, Expr.v0]
-  have hg2l := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (sendGate1E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))).trans
+    (Nat.mul_le_mul_left 9 (size_sendGate1E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+  let cSamE := e2eSamIfNec512C (coinE2ESamplers (C := C) (K := K) (decT := decT) (encT := encT) PrfI)
+    (.v0 : Expr EOps [.opt CryptoVerification.E2E.Costed.BV512] _)
+  have hsam : (liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) (I' := PrfI) rfl cSamE).size ≤ 9 * 20 :=
+    (liftCompCoins_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) (I' := PrfI) rfl cSamE).trans
+      (Nat.mul_le_mul_left 9 (by
+        simp [cSamE, e2eSamIfNec512C, coinE2ESamplers, mkE2ECoinSamplers, Comp.size, Expr.size, Expr.v0]))
+  have hg2 := (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
-    (sendGate2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) qep)
-  have hg2 := size_sendGate2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) qep
-  have hkf := stepKemFailSendC_size_le emb q (I := PrfI) (Γ := Γ3)
-    (.fst (.snd (.fst .v3))) (.fst (.snd (.snd .v3))) (.fst .v1)
-  have hprepl := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (sendGate2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) qep)).trans
+    (Nat.mul_le_mul_left 9 (size_sendGate2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) qep))
+  have hprep := (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
-    (sendPrepInE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hprep := size_sendPrepInE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  let cDrE := drSendC hooks (coinE2EIface PrfI)
+    (sendPrepInE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))).trans
+    (Nat.mul_le_mul_left 9 (size_sendPrepInE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+  let cDrE := drSendC (spqrDslHooks ℓ zeroPqxdhPrims C K decT encT) (coinE2EIface PrfI)
     (.v0 : Expr EOps [.prod CryptoVerification.E2E.Costed.GhostStT
       (.prod CryptoVerification.E2E.Costed.PlainT CryptoVerification.E2E.Costed.BV512)] _)
-  have hdr1 := liftCompCoins_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := PrfI) rfl cDrE
-  have hdr2 := drSendC_spqr_size_le (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) (coinE2EIface PrfI)
-    (.v0 : Expr EOps [.prod CryptoVerification.E2E.Costed.GhostStT
-      (.prod CryptoVerification.E2E.Costed.PlainT CryptoVerification.E2E.Costed.BV512)] _)
-  have hpostl := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have hdr := (liftCompCoins_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (encT := encT) (decT := decT) (lam := lam) (I' := PrfI) rfl cDrE).trans
+    (Nat.mul_le_mul_left 9 (by
+      simpa only [cDrE, Expr.size, Expr.v0] using
+        drSendC_spqr_size_le (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
+          (decT := decT) (encT := encT) (coinE2EIface PrfI)
+          (.v0 : Expr EOps [.prod CryptoVerification.E2E.Costed.GhostStT
+            (.prod CryptoVerification.E2E.Costed.PlainT CryptoVerification.E2E.Costed.BV512)] _)))
+  have hpost := (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
-    (sendPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-  have hpost := size_sendPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
-  dsimp only [spkSendOrChallHaltedC, cSamE, cDrE, coins, hooks, emb] at hsam1 hsam2 hkf hdr1 hdr2 ⊢
-  generalize stepKemFailSendC (sessionEmbed ℓ Pt C K Dh encPt encT decT lam) q (I := PrfI)
-    (Γ := Γ3) (.fst (.snd (.fst .v3))) (.fst (.snd (.snd .v3))) (.fst .v1) = cKf at hkf ⊢
-  simp only [wk1Comp_size, wk1Expr_size, Comp.size, Expr.size,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4]
-    at hsam1 hsam2 hkf hdr1 hdr2 ⊢
-  omega
+    (sendPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)).trans
+    (Nat.mul_le_mul_left 9 (size_sendPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q))
+  dsimp only [cSamE, cDrE] at hsam hdr
+  rdsl_ub [spkSendOrChallHaltedC]
+    using [hg1, hsam, hg2, stepKemFailSendC_size_le, hprep, hdr, hpost, wk1Comp_size, wk1Expr_size]
 
 private theorem receiveSpkAtomicC_cost_tier1 {Γ : List (Ty ASig)}
     (sE : Expr AOps Γ BV256) (gE : Expr AOps Γ GhostStT)
@@ -953,70 +774,39 @@ private theorem receiveSpkAtomicC_cost_tier1 {Γ : List (Ty ASig)}
     (receiveSpkAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) sE gE cE rcE).cost ≤
       sE.cost + gE.cost + cE.cost + rcE.cost + 5105000 + 9 * (ℓ / 32 + 1) := by
-  let t0 : Ty ASig := .prod BV256 (.prod GhostStT (.prod (B 32) BV256))
-  have hsk := cost_senderKeyPtAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (.fst (.snd (.snd .v0)) : Expr AOps (t0 :: Γ) (B 32))
-  have hprep := cost_prepRecvB0StateAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (.pair (.fst (.snd .v2)) (.pair (.fst .v1) (.pair (.snd (.snd (.snd .v2))) .v0)) :
-      Expr AOps (BV256 :: .prod PK PtT :: t0 :: Γ) (.prod GhostStT (.prod PK (.prod BV256 BV256))))
-  have hdr1 := drReceiveAtomicC_cost_exact (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) PrfI
-    (.pair .v0 (.pair (.fst (.snd (.snd .v3))) (.snd (.snd (.snd .v3)))) :
-      Expr AOps (GhostStT :: BV256 :: .prod PK PtT :: t0 :: Γ)
-        (.prod GhostStT (.prod (B 32) BV256)))
-  have hdr2 := drReceiveAtomicC_cost_exact (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) PrfI
-    (.pair (.fst (.snd .v0)) (.pair (.fst (.snd (.snd .v0))) (.snd (.snd (.snd .v0)))) :
-      Expr AOps (t0 :: Γ) (.prod GhostStT (.prod (B 32) BV256)))
-  have hb0 : bits 0 = 1 := by decide
-  simp only [receiveSpkAtomicC, cost_sPureOp, cost_sGroupOp,
-    extractPtPrfIface, atomicPrfIface, Comp.cost, Expr.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-    _root_.ReductionDsl.AtomicPureOp.cost, _root_.ReductionDsl.AtomicGroupOp.cost, hb0]
-    at hsk hprep hdr1 hdr2 ⊢
-  omega
+  rdsl_ub [receiveSpkAtomicC, extractPtPrfIface, atomicPrfIface,
+      _root_.ReductionDsl.AtomicPureOp.cost, _root_.ReductionDsl.AtomicGroupOp.cost]
+    using [cost_senderKeyPtAtomicE, cost_prepRecvB0StateAtomicE, drReceiveAtomicC_cost_exact,
+      cost_sPureOp, cost_sGroupOp]
 
 theorem spkDlArmC_cost_tier1 (q : ℕ) :
     (spkDlArmC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q).cost ≤
       5107000 + 9 * (ℓ / 32 + 1) + 500 * q := by
-  let t0 : Ty ASig := .prod BV256 (.prod (liftTy (Pt := Pt) (e2eGsTy ℓ)) (.prod .bool (B 32)))
-  have hpre1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have hpre := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
-    (dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q) rfl
-  have hpre2 := cost_dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
-  have hpost1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q) rfl).trans
+    (cost_dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
+  have hpost := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
-    (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q) rfl
-  have hpost2 := cost_dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
-  have hrecv := receiveSpkAtomicC_cost_tier1 (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam
-    (.fst .v2 : Expr AOps [BV256, .prod GhostStT posTy, t0] BV256)
-    (.fst .v1) (.snd (.snd (.snd .v2))) .v0
-  simp only [spkDlArmC, atomicDraw256_cost, wk1Expr_cost, Comp.cost, Expr.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v5] at hpre1 hpost1 hrecv ⊢
-  omega
+    (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q) rfl).trans
+    (cost_dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
+  rdsl_ub [spkDlArmC]
+    using [hpre, hpost, receiveSpkAtomicC_cost_tier1, atomicDraw256_cost, wk1Expr_cost]
 
 theorem spkIjArmC_cost_tier1 (q qep : ℕ) :
     (spkIjArmC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q qep).cost ≤
       5107000 + 10 * (ℓ / 32 + 1) + 530 * q + bits (qep + 1) := by
-  let t0 : Ty ASig := .prod BV256 (.prod (liftTy (Pt := Pt) (e2eGsTy ℓ)) (.prod .bool (B 32)))
-  have hpre1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have hpre := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
-    (ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1)) rfl
-  have hpre2 := cost_ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1)
-  have hpost1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1)) rfl).trans
+    (cost_ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1))
+  have hpost := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
-    (ijPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1) qep) rfl
-  have hpost2 := cost_ijPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-    q (2 + 1) qep
-  have hrecv := receiveSpkAtomicC_cost_tier1 (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam
-    (.fst .v2 : Expr AOps [BV256, GhostStT, t0] BV256)
-    .v1 (.snd (.snd (.snd .v2))) .v0
+    (ijPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1) qep) rfl).trans
+    (cost_ijPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1) qep)
   have hb3 : bits (2 + 1) = 2 := by decide
-  simp only [spkIjArmC, atomicDraw256_cost, wk1Expr_cost, Comp.cost, Expr.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v5, hb3] at hpre1 hpost1 hpost2 hrecv ⊢
-  omega
+  rdsl_ub [spkIjArmC]
+    using [hpre, hpost, receiveSpkAtomicC_cost_tier1, atomicDraw256_cost, wk1Expr_cost]
 
 /-- Tracker-updating `.dl` (`deliverSpkTrackHalted`) handler over `atomicSessionOps` and `PrfI`. -/
 @[expose] def spkDlArmHaltedC (q : ℕ) :
@@ -1049,23 +839,8 @@ theorem spkDlArmHaltedC_queries (q : ℕ) :
 theorem spkDlArmHaltedC_cost_tier1 (q : ℕ) :
     (spkDlArmHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q).cost ≤
       5120000 + 9 * (ℓ / 32 + 1) + 670 * q := by
-  let emb := sessionEmbed ℓ Pt C K Dh encPt encT decT lam
-  let t0 : Ty ASig := .prod (spkHaltedStTy ℓ Pt) (.prod .bool (B 32))
-  let t1 : Ty ASig := .prod BV256 (.prod (liftTy (Pt := Pt) (e2eGsTy ℓ)) (.prod .bool (B 32)))
-  let t2 : Ty ASig := .prod (smRT GhostStT) (spkBaseStTy ℓ Pt)
-  let Γ3 : List (Ty ASig) := [t2, t1, .opt .nat, t0]
-  have hf := findRevHonestWiresIdxE_cost (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q
-    (Γ := [t0]) (.snd (.snd (.fst .v0))) (.fst (.snd .v0)) (.snd (.snd .v0))
-  have hdl := spkDlArmC_cost_tier1 (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q
-  have hpost := kemOnDeliverPostE_cost_le emb q (Γ := Γ3)
-    (.fst (.snd .v3)) .v2 (.fst (.snd (.fst .v0))) (.fst (.snd (.fst .v3)))
-  dsimp only [spkDlArmHaltedC, emb] at hpost ⊢
-  simp only [wk1Comp_cost, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hf hpost ⊢
-  generalize (findRevHonestWiresIdxE C K Dh encPt encT decT lam q _ _ _).cost = cf at hf ⊢
-  generalize (spkDlArmC C K Dh encPt encT decT lam q).cost = cdl at hdl ⊢
-  generalize (kemOnDeliverPostE (sessionEmbed ℓ Pt C K Dh encPt encT decT lam)
-    q _ _ _ _).cost = cp at hpost ⊢
-  omega
+  rdsl_ub [spkDlArmHaltedC]
+    using [findRevHonestWiresIdxE_cost, spkDlArmC_cost_tier1, kemOnDeliverPostE_cost_le, wk1Comp_cost]
 
 theorem spkDlArmHaltedC_cost (q : ℕ) :
     (spkDlArmHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q).cost ≤
@@ -1076,22 +851,8 @@ theorem spkDlArmHaltedC_cost (q : ℕ) :
 theorem spkDlArmHaltedC_size_le (q : ℕ) :
     (spkDlArmHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q).size ≤
       765000 + 54 * bits q := by
-  let emb := sessionEmbed ℓ Pt C K Dh encPt encT decT lam
-  let t0 : Ty ASig := .prod (spkHaltedStTy ℓ Pt) (.prod .bool (B 32))
-  let t1 : Ty ASig := .prod BV256 (.prod (liftTy (Pt := Pt) (e2eGsTy ℓ)) (.prod .bool (B 32)))
-  let t2 : Ty ASig := .prod (smRT GhostStT) (spkBaseStTy ℓ Pt)
-  let Γ3 : List (Ty ASig) := [t2, t1, .opt .nat, t0]
-  have hf := findRevHonestWiresIdxE_size (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q
-    (Γ := [t0]) (.snd (.snd (.fst .v0))) (.fst (.snd .v0)) (.snd (.snd .v0))
-  have hdl := spkDlArmC_size_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q
-  have hpost := kemOnDeliverPostE_size_le emb q (Γ := Γ3)
-    (.fst (.snd .v3)) .v2 (.fst (.snd (.fst .v0))) (.fst (.snd (.fst .v3)))
-  dsimp only [spkDlArmHaltedC, emb] at hpost ⊢
-  generalize kemOnDeliverPostE (sessionEmbed ℓ Pt C K Dh encPt encT decT lam) q
-    (.fst (.snd .v3)) .v2 (.fst (.snd (.fst .v0))) (.fst (.snd (.fst .v3)) : Expr AOps Γ3 _) =
-    ePost at hpost ⊢
-  simp only [wk1Comp_size, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hf hpost ⊢
-  omega
+  rdsl_ub [spkDlArmHaltedC]
+    using [findRevHonestWiresIdxE_size, spkDlArmC_size_le, kemOnDeliverPostE_size_le, wk1Comp_size]
 
 end InitAndSendHelpers
 

@@ -36,48 +36,36 @@ open CryptoVerification.SignalSession (Address Cmd)
 open CryptoVerification.LibsignalProtoCodec (WireType encodeBytesField encodeKey encodeUint32Field
   encodeVarint encodeVarintAux)
 
-private theorem encodeVarintAux_length_le : ∀ (n : Nat) (v : BitVec 64),
-    (encodeVarintAux n v).length ≤ n
+private theorem encodeVarintAux_length_le : ∀ (n : Nat) (v : BitVec 64), (encodeVarintAux n v).length ≤ n
   | 0, _ => by simp [encodeVarintAux]
   | k + 1, v => by
-    unfold encodeVarintAux
-    split
+    unfold encodeVarintAux; split
     · simp
-    · simp only [List.length_cons]
-      have h := encodeVarintAux_length_le k (v >>> 7)
-      omega
+    · simp only [List.length_cons]; have := encodeVarintAux_length_le k (v >>> 7); omega
 
 private theorem encodeVarint_length_le (v : BitVec 64) : (encodeVarint v).length ≤ 10 :=
   encodeVarintAux_length_le 10 v
-
-private theorem encodeKey_length_le (tag : Nat) (wt : WireType) : (encodeKey tag wt).length ≤ 10 :=
-  encodeVarint_length_le _
 
 private theorem encodeUint32Field_length_le (tag : Nat) (opt : Option (BitVec 32)) :
     (encodeUint32Field tag opt).length ≤ 20 := by
   cases opt with
   | none => simp [encodeUint32Field]
   | some v =>
-    unfold encodeUint32Field
-    simp only [List.length_append]
-    have h1 := encodeKey_length_le tag .varint
-    have h2 := encodeVarint_length_le (v.zeroExtend 64)
-    omega
+    unfold encodeUint32Field encodeKey; simp only [List.length_append]
+    have h1 := encodeVarint_length_le (BitVec.ofNat 64 (tag * 8 + WireType.varint.toNat))
+    have h2 := encodeVarint_length_le (v.zeroExtend 64); omega
 
 private theorem encodeBytesField_some_length_le (tag : Nat) (bs : List (BitVec 8)) :
     (encodeBytesField tag (some bs)).length ≤ 20 + bs.length := by
-  unfold encodeBytesField
-  simp only [List.length_append]
-  have h1 := encodeKey_length_le tag .lengthDelimited
-  have h2 := encodeVarint_length_le (BitVec.ofNat 64 bs.length)
-  omega
+  unfold encodeBytesField encodeKey; simp only [List.length_append]
+  have h1 := encodeVarint_length_le (BitVec.ofNat 64 (tag * 8 + WireType.lengthDelimited.toNat))
+  have h2 := encodeVarint_length_le (BitVec.ofNat 64 bs.length); omega
 
 private theorem preKeyWire_typed_length_le (preKeyId : Option (BitVec 32))
     (spkId kpkId regId : BitVec 32) (ik ek ct msg : HwBytes)
     (hik : ik.length = 32) (hek : ek.length = 32) (hct : ct.length = 1568) :
     (preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg).length ≤ msg.length + 1797 := by
-  unfold preKeyWire PreKeyProto.encode
-  simp only [List.length_cons, List.length_append]
+  unfold preKeyWire PreKeyProto.encode; simp only [List.length_cons, List.length_append]
   have hf1 := encodeUint32Field_length_le 1 preKeyId
   have hf2 := encodeBytesField_some_length_le 2 (ecKey ek)
   have hf3 := encodeBytesField_some_length_le 3 (ecKey ik)
@@ -86,132 +74,55 @@ private theorem preKeyWire_typed_length_le (preKeyId : Option (BitVec 32))
   have hf6 := encodeUint32Field_length_le 6 (some spkId)
   have hf7 := encodeUint32Field_length_le 7 (some kpkId)
   have hf8 := encodeBytesField_some_length_le 8 (kyberKey ct)
-  simp only [ecKey, kyberKey, List.length_cons] at hf2 hf3 hf8 ⊢
-  omega
+  simp only [ecKey, kyberKey, List.length_cons] at hf2 hf3 hf8 ⊢; omega
+
+abbrev StdinBoundedP3 (c : CliCall) : Prop :=
+  match c.cmd with
+  | .keygen _ _ | .init _ _ => True
+  | .send _ => c.stdin.length < 2 ^ 32
+  | .recv _ =>
+    (∀ body, c.stdin = wireWhisperTag :: body → body.length < 2 ^ 32) ∧
+    (∀ q, parsePreKeyWire c.stdin = some q → q.message.length + 2048 < 2 ^ 32) ∧
+    (∀ (preKeyId : Option (BitVec 32)) (spkId kpkId regId : BitVec 32) (ik ek ct msg : HwBytes),
+      ik.length = 32 → ek.length = 32 → ct.length = 1568 →
+      c.stdin = preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg →
+      msg.length + 2048 < 2 ^ 32)
 
 /-- `StdinBounded` unconditionally implies the `.recv` payload-only bound predicate. -/
-theorem stdinBounded_imp_p3 : ∀ c,
-    StdinBounded c →
-    (
-      match c.cmd with
-      | .keygen _ _ => True
-      | .init _ _ => True
-      | .send _ => c.stdin.length < 2 ^ 32
-      | .recv _ =>
-        (∀ body, c.stdin = wireWhisperTag :: body → body.length < 2 ^ 32) ∧
-        (∀ q, parsePreKeyWire c.stdin = some q → q.message.length + 2048 < 2 ^ 32) ∧
-        (∀ (preKeyId : Option (BitVec 32)) (spkId kpkId regId : BitVec 32) (ik ek ct msg : HwBytes),
-          ik.length = 32 → ek.length = 32 → ct.length = 1568 →
-          c.stdin = preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg →
-          msg.length + 2048 < 2 ^ 32)
-    ) := by
-  intro c h
-  unfold StdinBounded at h
-  cases hc : c.cmd with
-  | keygen _ _ =>
-    exact trivial
-  | init peer dir =>
-    exact trivial
-  | send peer =>
-    simp only [hc] at h
-    exact h
-  | recv peer =>
-    simp only [hc] at h
-    exact ⟨h.1, h.2.2.1, h.2.2.2⟩
+theorem stdinBounded_imp_p3 : ∀ c, StdinBounded c → StdinBoundedP3 c := by
+  intro c h; unfold StdinBounded at h; unfold StdinBoundedP3; cases hc : c.cmd <;> simp only [hc] at h ⊢
+  · exact h
+  · exact ⟨h.1, h.2.2.1, h.2.2.2⟩
 
 theorem stdinBounded_iff_p3_init : ∀ (c : CliCall) (peer : Address) (dir : String),
-    c.cmd = .init peer dir →
-    (StdinBounded c ↔
-      match c.cmd with
-      | .keygen _ _ => True
-      | .init _ _ => True
-      | .send _ => c.stdin.length < 2 ^ 32
-      | .recv _ =>
-        (∀ body, c.stdin = wireWhisperTag :: body → body.length < 2 ^ 32) ∧
-        (∀ q, parsePreKeyWire c.stdin = some q → q.message.length + 2048 < 2 ^ 32) ∧
-        (∀ (preKeyId : Option (BitVec 32)) (spkId kpkId regId : BitVec 32) (ik ek ct msg : HwBytes),
-          ik.length = 32 → ek.length = 32 → ct.length = 1568 →
-          c.stdin = preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg →
-          msg.length + 2048 < 2 ^ 32)
-    ) := by
-  intro c peer dir hc
-  unfold StdinBounded
-  rw [hc]
+    c.cmd = .init peer dir → (StdinBounded c ↔ StdinBoundedP3 c) := by
+  intro c _ _ hc; simp [StdinBounded, StdinBoundedP3, hc]
 
 theorem stdinBounded_iff_p3_send : ∀ (c : CliCall) (peer : Address),
-    c.cmd = .send peer →
-    (StdinBounded c ↔
-      match c.cmd with
-      | .keygen _ _ => True
-      | .init _ _ => True
-      | .send _ => c.stdin.length < 2 ^ 32
-      | .recv _ =>
-        (∀ body, c.stdin = wireWhisperTag :: body → body.length < 2 ^ 32) ∧
-        (∀ q, parsePreKeyWire c.stdin = some q → q.message.length + 2048 < 2 ^ 32) ∧
-        (∀ (preKeyId : Option (BitVec 32)) (spkId kpkId regId : BitVec 32) (ik ek ct msg : HwBytes),
-          ik.length = 32 → ek.length = 32 → ct.length = 1568 →
-          c.stdin = preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg →
-          msg.length + 2048 < 2 ^ 32)
-    ) := by
-  intro c peer hc
-  unfold StdinBounded
-  rw [hc]
+    c.cmd = .send peer → (StdinBounded c ↔ StdinBoundedP3 c) := by
+  intro c _ hc; simp [StdinBounded, StdinBoundedP3, hc]
 
 /-- Equivalence of `StdinBounded` and the payload-only bound predicate on `.init`, `.send`,
 and whisper or canonical pre-key `.recv` calls. -/
 theorem stdinBounded_iff_p3 : ∀ c,
     (match c.cmd with
-    | .keygen _ _ => True
-    | .init _ _ => True
-    | .send _ => True
+    | .keygen _ _ | .init _ _ | .send _ => True
     | .recv _ =>
       (∃ body, c.stdin = wireWhisperTag :: body) ∨
-      (
-        ∃ (preKeyId : Option (BitVec 32)) (spkId kpkId regId : BitVec 32) (ik ek ct msg : HwBytes),
-          ik.length = 32 ∧ ek.length = 32 ∧ ct.length = 1568 ∧
-          c.stdin = preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg
-      )) →
-    (StdinBounded c ↔
-      match c.cmd with
-      | .keygen _ _ => True
-      | .init _ _ => True
-      | .send _ => c.stdin.length < 2 ^ 32
-      | .recv _ =>
-        (∀ body, c.stdin = wireWhisperTag :: body → body.length < 2 ^ 32) ∧
-        (∀ q, parsePreKeyWire c.stdin = some q → q.message.length + 2048 < 2 ^ 32) ∧
-        (∀ (preKeyId : Option (BitVec 32)) (spkId kpkId regId : BitVec 32) (ik ek ct msg : HwBytes),
-          ik.length = 32 → ek.length = 32 → ct.length = 1568 →
-          c.stdin = preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg →
-          msg.length + 2048 < 2 ^ 32)
-    ) := by
-  intro c
-  unfold StdinBounded
-  cases hc : c.cmd with
-  | keygen _ _ =>
-    intro _
-    exact Iff.rfl
-  | init peer dir =>
-    intro _
-    exact Iff.rfl
-  | send peer =>
-    intro _
-    exact Iff.rfl
-  | recv peer =>
-    simp only
-    intro hdom
-    constructor
-    · intro h
-      exact ⟨h.1, h.2.2.1, h.2.2.2⟩
-    · intro hp3
-      refine ⟨hp3.1, ?_, hp3.2.1, hp3.2.2⟩
-      intro hnotw
-      rcases hdom with ⟨body, hst⟩ | ⟨preKeyId, spkId, kpkId, regId, ik, ek, ct, msg, hik, hek, hct, hst⟩
-      · exfalso
-        apply hnotw
-        simp [hst]
-      · have hmsg := hp3.2.2 preKeyId spkId kpkId regId ik ek ct msg hik hek hct hst
-        have hwire := preKeyWire_typed_length_le preKeyId spkId kpkId regId ik ek ct msg hik hek hct
-        rw [hst]
-        omega
+      (∃ (preKeyId : Option (BitVec 32)) (spkId kpkId regId : BitVec 32) (ik ek ct msg : HwBytes),
+        ik.length = 32 ∧ ek.length = 32 ∧ ct.length = 1568 ∧
+        c.stdin = preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg)) →
+    (StdinBounded c ↔ StdinBoundedP3 c) := by
+  intro c; unfold StdinBounded StdinBoundedP3; cases c.cmd with
+  | keygen _ _ | init _ _ | send _ => intro _; exact Iff.rfl
+  | recv _ =>
+    dsimp only; intro hdom
+    refine ⟨fun h => ⟨h.1, h.2.2.1, h.2.2.2⟩, fun hp3 => ⟨hp3.1, ?_, hp3.2.1, hp3.2.2⟩⟩
+    intro hnotw
+    rcases hdom with ⟨body, hst⟩ | ⟨preKeyId, spkId, kpkId, regId, ik, ek, ct, msg, hik, hek, hct, hst⟩
+    · exact absurd (by simp [hst]) hnotw
+    · have hmsg := hp3.2.2 preKeyId spkId kpkId regId ik ek ct msg hik hek hct hst
+      have hwire := preKeyWire_typed_length_le preKeyId spkId kpkId regId ik ek ct msg hik hek hct
+      rw [hst]; omega
 
 end Symbolic.Proofs.Tests.Refinement.Cli.ParStdinIff

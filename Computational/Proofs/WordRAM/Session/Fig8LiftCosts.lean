@@ -13,43 +13,14 @@ public import Computational.Proofs.ReductionDsl.Fig8ExcessCosts  -- proof-setup:
 public import Computational.Proofs.ReductionDsl.OpQueryCost  -- proof-setup: allow-public-import postC appears in exported max-overhead theorems
 public import Computational.Proofs.WordRAM.Session.ClassesInst  -- proof-setup: allow-public-import qbClasses and v1SessionRedsHaltedClamped appear in exported qOut theorems
 public import Computational.Proofs.WordRAM.Session.Fig8Compile  -- proof-setup: allow-public-import inlOpsRed, fig8ToSessOps, and Session compile types appear in exported theorems
-import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound
-import Computational.Proofs.LegacySpec.Session.StatementComposed
-import LibsignalBinary.Specifications.CryptoGames.FSAEAD.Defs
-import LibsignalBinary.Specifications.CryptoGames.SM.Game
 
 /-!
 # Lift-cost combinators, max-preserving `OpQuery` overheads, and `qOut` bounds for Figure 8 / DF (SC3)
 
-**Not trusted.** Provides the generic cost and query-cap discharge layer for the 19 single-stage
-reductions compiled in `Session/Fig8Compile.lean` (`Fig8RAMReds`, `simFig8`, `simDeliverForge`, and
-the seven `DeliverForge` reductions):
-
-* **§1 Native budget equality, `postC ≤ 1` table bounds, and `inlOps` lift-cost exactness**:
-  * `ratchetCostBudget_eq_native`: `ratchetCostBudget q qep = ratchetCostBudgetN q qep` (`rfl`).
-  * `postC_sum_inl`, `postC_sum_inr`, `postC_fig8Tbl_le_one`, `postC_sessTbl_le_one`,
-    `postC_sessTblL_le_one`.
-  * `liftE_sum_inlOpsE_cost`, `liftC_sum_inlOpsC_cost`, `liftRed_sum_inlOpsRed_totalCost`,
-    `liftRed_fig8ToSessOps_totalCost`: embedding an `atomicFig8Ops` reduction into
-    `atomicSessionOps` via `fig8ToSessOps` preserves lifted `totalCost` under `sessTblL` **with zero
-    overhead** (matching `liftRed` directly against `fig8Tbl`).
-* **§2 Branch-`max`-preserving lift overhead (`ovEMax`, `ovGMax`, `ovCMax`) and macro-lift bounds**:
-  * Replaces `+` on `ite`/`caseOpt`/`caseSum` arms in `OpQueryCost.ovE`/`ovC` with `max`, proving
-    `liftE_cost_le_add_max`, `liftC_cost_le_add_max`, and `liftRed_totalCost_le_add_max`.
-  * Proves general coarse upper bounds `ovEMax_le_six_mul_cost` (`≤ 6 * e.cost`) and
-    `ovCMax_le_twenty_mul_cost` (`≤ 20 * c.cost`) valid on **all** `Expr`/`Comp` (including
-    `.foldrB` and `.consumeFirstM`) whenever `1 ≤ O.cost o` and `postC tbl o ≤ 1`, alongside
-    `ovEMax_of_qFree` (`0` on tabled-op-free subtrees).
-  * Proves `ovEMax_compilePureAuxExpr_le`, `ovCMax_compilePureAuxComp_le`,
-    `ovCMax_compilePureAuxRed_init_le`, `ovCMax_compilePureAuxRed_handle_le`, and
-    `ovCMax_compilePureAuxRed_finish_le` against `6 * c.cost + compExcessUB opOv sOv qOv c` for
-    `consumeFirstM`-free source reductions (`noConsumeFirstM`), plus `liftRed_dummyRed_totalCost_le`
-    and `liftRed_guardRed_totalCost_le`.
-* **§3 Unconditional `qOut` target-query cap discharges (`Fig8QOutBounds`, `OuterDFQOutBounds`)**:
-  * Discharges all 10 `Fig8SimHoles` and all 12 `OuterDFSimHoles` semantic target-query obligations
-    (`IsQueryBoundP (R.eval (fun _ => X) ()) (fun q => q.isRight = true) qOut`) unconditionally on
-    `qbClasses Pt ℓ n q` for any `sessionCostedReductionsBounded` bundle, and instantiates them on
-    `v1SessionRedsHaltedClamped`.
+**Not trusted.** Provides:
+* **§1** Native budget equality, `postC ≤ 1` table bounds, and `inlOps` lift-cost exactness.
+* **§2** Branch-`max`-preserving lift overhead (`ovEMax`, `ovGMax`, `ovCMax`) and renaming invariance.
+* **§3** Unconditional `qOut` target-query cap discharges (`Fig8QOutBounds`, `OuterDFQOutBounds`).
 -/
 
 public section
@@ -57,36 +28,26 @@ public section
 set_option autoImplicit false
 
 open OracleComp OracleSpec
-open _root_.ReductionDsl (Sig Ty Var Ops Iface GameCodec Expr Comp CostedReduction bits one_le_bits
-  liftRen isGameQuery atomicSig atomicPtEncOps atomicPtDecOps atomicCurveCheckOps atomicSymOps
-  atomicGroupOps atomicSpqrKemOps atomicFsOps atomicFig8Ops atomicSessionOps ckaTargetIface
-  prngTargetIface fsaeadHeaderIface fig8SmIface fig8SmIfaceDF)
-open Computational.Proofs.ReductionDsl.MacroLift (mapTy callMacroAux dummyRed dummyRed_totalCost
-  guardRed)
-open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxBundle PureAuxAdapters
-  callPureMacroAux callAdaptR compilePureAuxExpr compilePureAuxComp compilePureAuxRed)
-open Computational.Proofs.ReductionDsl.Fig8ExcessCosts (exprExcessUB compExcessUB)
-open Computational.Proofs.ReductionDsl.OpQuery (TEmbed OpQTbl SampQTbl OpQ withOpQ qFree guardQ
-  liftE liftC liftRed liftRed_init liftRed_handle liftRed_finish withOpQ_uCost withOpQ_qCost_inl
-  withOpQ_qCost_inr_inl withOpQ_qCost_inr_inr withOpQ_sCost postC postC_get)
+open ReductionDsl (Sig Ty Var Ops Iface Expr Comp isGameQuery atomicSymOps atomicGroupOps
+  atomicSpqrKemOps)
+open Computational.Proofs.ReductionDsl.OpQuery (TEmbed OpQTbl SampQTbl OpQ qFree guardQ liftE liftC
+  withOpQ_qCost_inl postC postC_get)
 open Computational.Proofs.ReductionDsl.OpQuerySess (OpQTbl.none' OpQTbl.sum ptEncTbl ptDecTbl
   curveTbl symTbl grpTbl spqrTbl fsTbl fig8Tbl sessTbl sessTblL)
-open Computational.Proofs.WordRAM.Session.Fig8Compile (inlOpsE inlOpsE_cost inlOpsC inlOpsC_cost
-  inlOpsRed fig8ToSessOps fig8ToSessOps_eval withAtomicSmp ptStbl)
+open Computational.Proofs.WordRAM.Session.Fig8Compile (inlOpsE inlOpsE_cost inlOpsC
+  fig8ToSessOps fig8ToSessOps_eval)
 open Computational.Proofs.WordRAM.Session.ClassesInst (qbClasses gRedBounded_eval_inr)
 open SessionPrim (sessPrimSpec)
 open CryptoGames (Party)
 open CryptoGames.CKA (DHFun)
-open CryptoGames.LibsignalSM (Fig8Adv)
 open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey)
 open CryptoGames.SM (admissibleLastLeakGuesses)
 open CryptoGames.SM.Construction (healEpoch)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.LibsignalSession (Fig8CostedReds fig8CostedBounds ratchetCostBudget)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open CryptoVerification.E2E (Bytes SessAdv Fig8AdvDF SessionCostedReductions
-  sessionCostedReductionsBounded v1SessionRedsHaltedClamped v1SessionRedsHaltedClamped_bounded
-  ratchetCostBudgetN)
+open CryptoVerification.E2E (Bytes SessionCostedReductions sessionCostedReductionsBounded
+  v1SessionRedsHaltedClamped v1SessionRedsHaltedClamped_bounded ratchetCostBudgetN)
 
 namespace Computational.Proofs.WordRAM.Session.Fig8LiftCosts
 
@@ -120,14 +81,14 @@ variable {S : Sig} {O₁ O₂ : Ops S} {ι ι' : Type} {T : OracleSpec ι} {T' :
   dsimp only [postC, OpQTbl.sum]
   cases t₁ o with
   | none => rfl
-  | some val => exact _root_.ReductionDsl.Expr.inlOps_cost val.post
+  | some val => exact Expr.inlOps_cost val.post
 
 @[simp] theorem postC_sum_inr (t₁ : OpQTbl O₁ T') (t₂ : OpQTbl O₂ T') (o : O₂.Op) :
     postC (OpQTbl.sum t₁ t₂) (.inr o) = postC t₂ o := by
   dsimp only [postC, OpQTbl.sum]
   cases t₂ o with
   | none => rfl
-  | some val => exact _root_.ReductionDsl.Expr.inrOps_cost val.post
+  | some val => exact Expr.inrOps_cost val.post
 
 theorem postC_sum_le {t₁ : OpQTbl O₁ T'} {t₂ : OpQTbl O₂ T'} {k : ℕ}
     (h₁ : ∀ o, postC t₁ o ≤ k) (h₂ : ∀ o, postC t₂ o ≤ k) :
@@ -140,22 +101,17 @@ theorem postC_sum_le {t₁ : OpQTbl O₁ T'} {t₂ : OpQTbl O₂ T'} {k : ℕ}
     qFree (OpQTbl.sum t₁ t₂) (inlOpsE (O₂ := O₂) e) = qFree t₁ e := by
   induction e with
   | var _ | unit | bool _ | nat _ | none | nil => rfl
-  | op o a iha =>
-    exact congrArg₂ Bool.and (congrArg Bool.not (isSome_sum_inl t₁ t₂ o)) iha
+  | op o a iha => exact congrArg₂ Bool.and (congrArg Bool.not (isSome_sum_inl t₁ t₂ o)) iha
   | _ => simp only [inlOpsE, qFree, *]
 
 private theorem guardQ_cost_congr_het {S : Sig} {Oₐ Oᵦ : Ops S}
     {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
     {I₁ : Iface S T₁} {I₂ : Iface S T₂}
-    (tbl₁ : OpQTbl Oₐ T₁) (tbl₂ : OpQTbl Oᵦ T₂)
-    {Γ₁ Γ₂ : List (Ty S)} {t : Ty S}
-    (e₁ : Expr Oₐ Γ₁ t) (e₂ : Expr Oᵦ Γ₂ t)
-    (c₁ : Comp Oₐ I₁ Γ₁ t) (c₂ : Comp Oᵦ I₂ Γ₂ t)
+    (tbl₁ : OpQTbl Oₐ T₁) (tbl₂ : OpQTbl Oᵦ T₂) {Γ₁ Γ₂ : List (Ty S)} {t : Ty S}
+    (e₁ : Expr Oₐ Γ₁ t) (e₂ : Expr Oᵦ Γ₂ t) (c₁ : Comp Oₐ I₁ Γ₁ t) (c₂ : Comp Oᵦ I₂ Γ₂ t)
     (hq : qFree tbl₁ e₁ = qFree tbl₂ e₂) (he : e₁.cost = e₂.cost) (hc : c₁.cost = c₂.cost) :
     (guardQ tbl₁ e₁ c₁).cost = (guardQ tbl₂ e₂ c₂).cost := by
-  unfold guardQ
-  rw [hq]
-  cases qFree tbl₂ e₂ <;> simp only [Bool.false_eq_true, ↓reduceIte, Comp.cost, he, hc]
+  unfold guardQ; rw [hq]; cases qFree tbl₂ e₂ <;> simp only [Bool.false_eq_true, ↓reduceIte, Comp.cost, he, hc]
 
 private theorem ite_cost_congr_het {S : Sig} {Oₐ Oᵦ : Ops S}
     {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
@@ -164,8 +120,7 @@ private theorem ite_cost_congr_het {S : Sig} {Oₐ Oᵦ : Ops S}
     (c₁ d₁ : Comp Oₐ I₁ Γ₁ t) (c₂ d₂ : Comp Oᵦ I₂ Γ₂ t)
     (hb : b₁ = b₂) (hc : c₁.cost = c₂.cost) (hd : d₁.cost = d₂.cost) :
     (if b₁ then c₁ else d₁).cost = (if b₂ then c₂ else d₂).cost := by
-  rw [hb]
-  cases b₂ <;> simp only [Bool.false_eq_true, ↓reduceIte, hc, hd]
+  rw [hb]; cases b₂ <;> simp only [Bool.false_eq_true, ↓reduceIte, hc, hd]
 
 /-- Lifting an `inlOpsE` expression against `OpQTbl.sum t₁ t₂` has the **exact** same static cost as
 lifting the underlying `O₁` expression against `t₁`. -/
@@ -175,32 +130,26 @@ lifting the underlying `O₁` expression against `t₁`. -/
     (liftE I E (OpQTbl.sum t₁ t₂) stbl (inlOpsE (O₂ := O₂) e)).cost =
       (liftE I E t₁ stbl e).cost := by
   induction e with
-  | var _ | unit | bool _ | nat _ | none | nil =>
-    simp only [inlOpsE, liftE, Comp.cost, Expr.cost]
+  | var _ | unit | bool _ | nat _ | none | nil => simp only [inlOpsE, liftE, Comp.cost, Expr.cost]
   | op o a iha =>
     dsimp only [inlOpsE, liftE]
     by_cases h : (t₁ o).isSome = true
-    · have h' : ((OpQTbl.sum t₁ t₂) (.inl o)).isSome = true :=
-        (isSome_sum_inl t₁ t₂ o).trans h
+    · have h' : ((OpQTbl.sum t₁ t₂) (.inl o)).isSome = true := (isSome_sum_inl t₁ t₂ o).trans h
       rw [dite_eq_left_of_eq_true (eq_true h'), dite_eq_left_of_eq_true (eq_true h)]
-      have hp₁ := postC_get (tbl := t₁) h
-      have hp₂ := postC_get (tbl := OpQTbl.sum t₁ t₂) h'
       simp only [Comp.cost, Expr.cost, withOpQ_qCost_inl]
-      erw [OpQ.postE_cost, OpQ.postE_cost, iha, ← hp₁, ← hp₂, postC_sum_inl]
+      erw [OpQ.postE_cost, OpQ.postE_cost, iha, ← postC_get (tbl := t₁) h,
+        ← postC_get (tbl := OpQTbl.sum t₁ t₂) h', postC_sum_inl]
       rfl
-    · have h' : ¬ (((OpQTbl.sum t₁ t₂) (.inl o)).isSome = true) := by
-        rw [isSome_sum_inl]; exact h
+    · have h' : ¬ (((OpQTbl.sum t₁ t₂) (.inl o)).isSome = true) := by rw [isSome_sum_inl]; exact h
       rw [dite_eq_right_of_eq_false (eq_false h'), dite_eq_right_of_eq_false (eq_false h)]
       exact guardQ_cost_congr_het (OpQTbl.sum t₁ t₂) t₁
         (Expr.op (O := Ops.sum O₁ O₂) (Sum.inl o) (inlOpsE a)) (.op o a) _ _
-        (qFree_sum_inlOpsE t₁ t₂ (.op o a))
-        (inlOpsE_cost (O₂ := O₂) (.op o a))
+        (qFree_sum_inlOpsE t₁ t₂ (.op o a)) (inlOpsE_cost (O₂ := O₂) (.op o a))
         (by dsimp only [Comp.cost, Expr.cost, Ops.sum]; exact congrArg (fun x => x + (1 + O₁.cost o + 1) + 1) iha)
   | _ =>
     simp only [inlOpsE, liftE]
     refine guardQ_cost_congr_het (OpQTbl.sum t₁ t₂) t₁ _ _ _ _
-      (by simp only [qFree, qFree_sum_inlOpsE])
-      (by simp only [Expr.cost, inlOpsE_cost]) ?_
+      (by simp only [qFree, qFree_sum_inlOpsE]) (by simp only [Expr.cost, inlOpsE_cost]) ?_
     simp only [Comp.cost, Expr.cost, Comp.wk1, Comp.wk2, Comp.renameM_cost, *]
 
 /-- Lifting an `inlOpsC` computation against `OpQTbl.sum t₁ t₂` has the **exact** same static cost
@@ -212,19 +161,14 @@ as lifting the underlying `O₁` computation against `t₁`. -/
       (liftC I E t₁ stbl c).cost := by
   induction c with
   | ret e => exact liftE_sum_inlOpsE_cost I E t₁ t₂ stbl e
-  | bind _ _ ihc ihk =>
-    simp only [inlOpsC, liftC, Comp.cost, ihc, ihk]
+  | bind _ _ ihc ihk => simp only [inlOpsC, liftC, Comp.cost, ihc, ihk]
   | sample s e =>
     dsimp only [inlOpsC, liftC]
-    by_cases hs : (stbl s).isSome = true
-    · rw [dite_eq_left_of_eq_true (eq_true hs), dite_eq_left_of_eq_true (eq_true hs)]
+    by_cases hs : (stbl s).isSome = true <;> (
+      simp only [hs, ↓reduceDIte]
       exact ite_cost_congr_het _ _ _ _ (qFree_sum_inlOpsE t₁ t₂ e)
         (congrArg (· + I.smp.sCost s) (inlOpsE_cost e))
-        (congrArg (fun x => x + (1 + I.smp.sCost s) + 1) (liftE_sum_inlOpsE_cost I E t₁ t₂ stbl e))
-    · rw [dite_eq_right_of_eq_false (eq_false hs), dite_eq_right_of_eq_false (eq_false hs)]
-      exact ite_cost_congr_het _ _ _ _ (qFree_sum_inlOpsE t₁ t₂ e)
-        (congrArg (· + I.smp.sCost s) (inlOpsE_cost e))
-        (congrArg (fun x => x + (1 + I.smp.sCost s) + 1) (liftE_sum_inlOpsE_cost I E t₁ t₂ stbl e))
+        (congrArg (fun x => x + (1 + I.smp.sCost s) + 1) (liftE_sum_inlOpsE_cost I E t₁ t₂ stbl e)))
   | query g e =>
     dsimp only [inlOpsC, liftC]
     exact ite_cost_congr_het _ _ _ _ (qFree_sum_inlOpsE t₁ t₂ e)
@@ -233,10 +177,8 @@ as lifting the underlying `O₁` computation against `t₁`. -/
   | _ =>
     simp only [inlOpsC, liftC]
     refine ite_cost_congr_het _ _ _ _
-      (by simp only [qFree_sum_inlOpsE])
-      (by simp only [Comp.cost, inlOpsE_cost, *]) ?_
+      (by simp only [qFree_sum_inlOpsE]) (by simp only [Comp.cost, inlOpsE_cost, *]) ?_
     simp only [Comp.cost, Expr.cost, Comp.wk1, Comp.renameM_cost, liftE_sum_inlOpsE_cost, *]
-
 
 end GenericSum
 
@@ -299,7 +241,6 @@ theorem postC_sessTblL_le_one {ιW : Type} (W : OracleSpec ιW)
     ∀ o, postC (sessTblL ℓ Pt W C K Dh encPt encT decT lam) o ≤ 1 :=
   postC_sessTbl_le_one ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) W) C K Dh encPt encT decT lam
 
-
 end SessionTables
 
 end InlOpsLiftCost
@@ -308,13 +249,9 @@ end InlOpsLiftCost
 
 section OvMax
 
-section CoreOvMax
-
 variable {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
 
-/-- Branch-`max`-preserving syntactic lift overhead of `liftE` (`0` when `qFree tbl e`). Identical
-to `OpQuery.ovE` except `ite`/`caseOpt`/`caseSum` take `max` of their two branch overheads instead
-of `+`, avoiding exponential blowup across sequential branch chains. -/
+/-- Branch-`max`-preserving syntactic lift overhead of `liftE` (`0` when `qFree tbl e`). -/
 @[expose] def ovEMax (tbl : OpQTbl O T') : {Γ : List (Ty S)} → {t : Ty S} → Expr O Γ t → ℕ
   | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => 0
   | _, _, .add a b => if qFree tbl (.add a b) then 0 else ovEMax tbl a + ovEMax tbl b + 6
@@ -411,58 +348,6 @@ of `+`, avoiding exponential blowup across sequential branch chains. -/
   induction c generalizing Δ <;>
     simp only [Comp.renameM, ovCMax, ovGMax_renameM, ovEMax_renameM, qFree_renameM, *]
 
-private theorem mul_le_add_of_le (K x y z : ℕ) (h : x ≤ y + z) : K * x ≤ K * y + K * z := by
-  rw [← Nat.mul_add]; exact Nat.mul_le_mul_left K h
-
-
-end CoreOvMax
-
-section PureAuxOvMax
-
-
-@[simp] private theorem ovEMax_wkTop1 {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
-    (tbl : OpQTbl O T') {Γ : List (Ty S)} {a t : Ty S} (e : Expr O [a] t) :
-    ovEMax tbl (Expr.wkTop1 (Γ := Γ) e) = ovEMax tbl e :=
-  ovEMax_renameM tbl _ e
-
-@[simp] private theorem ovEMax_wkClosed {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
-    (tbl : OpQTbl O T') {Γ : List (Ty S)} {t : Ty S} (e : Expr O [] t) :
-    ovEMax tbl (Expr.wkClosed (Γ := Γ) e) = ovEMax tbl e :=
-  ovEMax_renameM tbl _ e
-
-@[simp] private theorem ovEMax_callAdaptR {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
-    (tbl : OpQTbl O T') {r₁T q₂T r₂T a b c d e : Ty S}
-    (adR : Expr O [r₁T, q₂T] r₂T) :
-    ovEMax tbl (callAdaptR (a := a) (b := b) (c := c) (d := d) (e := e) adR) = ovEMax tbl adR :=
-  ovEMax_renameM tbl _ adR
-
-@[simp] private theorem ovEMax_var_zero {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
-    (tbl : OpQTbl O T') {Γ : List (Ty S)} {t : Ty S} (v : Var Γ t) :
-    ovEMax tbl (.var v) = 0 := rfl
-
-@[simp] private theorem ovEMax_unit_zero {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
-    (tbl : OpQTbl O T') {Γ : List (Ty S)} :
-    ovEMax tbl (Expr.unit : Expr O Γ .unit) = 0 := rfl
-
-@[simp] private theorem ovEMax_fst_var {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
-    (tbl : OpQTbl O T') {Γ : List (Ty S)} {a b : Ty S} (v : Var Γ (.prod a b)) :
-    ovEMax tbl (.fst (.var v)) = 0 :=
-  ovEMax_of_qFree tbl _ rfl
-
-@[simp] private theorem ovEMax_snd_var {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
-    (tbl : OpQTbl O T') {Γ : List (Ty S)} {a b : Ty S} (v : Var Γ (.prod a b)) :
-    ovEMax tbl (.snd (.var v)) = 0 :=
-  ovEMax_of_qFree tbl _ rfl
-
-@[simp] private theorem ovEMax_pair_snd_var {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
-    (tbl : OpQTbl O T') {Γ : List (Ty S)} {a b c : Ty S}
-    (v₁ : Var Γ (.prod a b)) (v₂ : Var Γ c) :
-    ovEMax tbl (.pair (.snd (.var v₁)) (.var v₂)) = 0 :=
-  ovEMax_of_qFree tbl _ rfl
-
-
-end PureAuxOvMax
-
 end OvMax
 
 /-! ## 3. Unconditional `qOut` target-query cap discharges (`Fig8QOutBounds`, `OuterDFQOutBounds`) -/
@@ -496,8 +381,7 @@ private theorem fwdU_isRight_zero {ιW : Type} {W : OracleSpec ιW} (u : unifSpe
       (fun q => q.isRight = true) 0 := by
   change (liftM ((unifSpec + W).query (.inl u)) :
     OracleComp (unifSpec + W) _).IsQueryBoundP (fun q => q.isRight = true) 0
-  rw [isQueryBoundP_query_iff]
-  intro h; cases h
+  rw [isQueryBoundP_query_iff]; intro h; cases h
 
 /-- All 10 semantic `qOut` target-query bounds required by `Fig8SimHoles` on `qbClasses`. -/
 structure Fig8QOutBounds {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -505,11 +389,9 @@ structure Fig8QOutBounds {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sam
     {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {idOf : Party → IdentityKey} {lam : Pt}
     (n q qep : ℕ) (R : Fig8CostedReds Dh encPt C protoSignalCodec ℓ encT idOf lam) : Prop where
   challSim : ∀ X, (qbClasses Pt ℓ n q).f8 X →
-    ((fig8ToSessOps K decT R.challSim).eval (fun _ => X) ()).IsQueryBoundP
-      (fun qy => qy.isRight = true) q
+    ((fig8ToSessOps K decT R.challSim).eval (fun _ => X) ()).IsQueryBoundP (fun qy => qy.isRight = true) q
   privRedB : ∀ i < qep + 1, ∀ X, (qbClasses Pt ℓ n q).f8 X →
-    ((fig8ToSessOps K decT (R.privRedB i)).eval (fun _ => X) ()).IsQueryBoundP
-      (fun qy => qy.isRight = true) q
+    ((fig8ToSessOps K decT (R.privRedB i)).eval (fun _ => X) ()).IsQueryBoundP (fun qy => qy.isRight = true) q
   redCKAAuth : ∀ tL ∈ admissibleLastLeakGuesses (2 + 1) (qep + 1), ∀ X, (qbClasses Pt ℓ n q).f8 X →
     ((fig8ToSessOps K decT (R.redCKAAuth tL)).eval (fun _ => X) ()).IsQueryBoundP
       (fun qy => qy.isRight = true) (min (2 * q) (q + 2))
@@ -551,38 +433,16 @@ theorem fig8QOutBounds_of_bounded {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero
     Fig8QOutBounds (K := K) (decT := decT) n q qep R := by
   rcases hF8 with ⟨h1, h2, _, _, _, _, _, _, _, _, h11, h12, h13, h14, h15, h16, h17, h18⟩
   exact
-    { challSim := fun X hX => by
-        rw [fig8ToSessOps_eval]
-        exact gRedBounded_eval_inr h1 (hX : X.IsQueryBoundP _ _)
-          (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
-      privRedB := fun i hi X hX => by
-        rw [fig8ToSessOps_eval]
-        exact gRedBounded_eval_inr (h2 i hi) (hX : X.IsQueryBoundP _ _)
-          (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
-      redCKAAuth := fun tL htL X hX => by
-        rw [fig8ToSessOps_eval]
-        exact isRight_of_cka (h11 tL htL X hX)
-      redPRNGAuth := fun tL htL t ht X hX => by
-        rw [fig8ToSessOps_eval]
-        exact isRight_of_prng (h14 tL htL t ht X hX)
-      redFSAuth := fun tL htL t ht j hj stage la X hX => by
-        rw [fig8ToSessOps_eval]
-        exact isRight_of_fs (h16 tL htL t ht j hj stage la X hX)
-      redCKAPriv := fun i hi tL htL X hX => by
-        rw [fig8ToSessOps_eval]
-        exact isRight_of_cka (h12 i hi tL htL X hX)
-      redCKAPrivU := fun i hi tL htL X hX => by
-        rw [fig8ToSessOps_eval]
-        exact isRight_of_cka (h13 i hi tL htL X hX)
-      redPRNGPriv := fun i hi tL htL X hX => by
-        rw [fig8ToSessOps_eval]
-        exact isRight_of_prng (h15 i hi tL htL X hX)
-      redFSPriv := fun i hi X hX => by
-        rw [fig8ToSessOps_eval]
-        exact isRight_of_fs (h17 i hi X hX)
-      redFSPrivCoin := fun i hi X hX => by
-        rw [fig8ToSessOps_eval]
-        exact isRight_of_fs (h18 i hi X hX) }
+    { challSim := fun X hX => by rw [fig8ToSessOps_eval]; exact gRedBounded_eval_inr h1 (hX : X.IsQueryBoundP _ _) (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
+      privRedB := fun i hi X hX => by rw [fig8ToSessOps_eval]; exact gRedBounded_eval_inr (h2 i hi) (hX : X.IsQueryBoundP _ _) (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
+      redCKAAuth := fun tL htL X hX => by rw [fig8ToSessOps_eval]; exact isRight_of_cka (h11 tL htL X hX)
+      redPRNGAuth := fun tL htL t ht X hX => by rw [fig8ToSessOps_eval]; exact isRight_of_prng (h14 tL htL t ht X hX)
+      redFSAuth := fun tL htL t ht j hj stage la X hX => by rw [fig8ToSessOps_eval]; exact isRight_of_fs (h16 tL htL t ht j hj stage la X hX)
+      redCKAPriv := fun i hi tL htL X hX => by rw [fig8ToSessOps_eval]; exact isRight_of_cka (h12 i hi tL htL X hX)
+      redCKAPrivU := fun i hi tL htL X hX => by rw [fig8ToSessOps_eval]; exact isRight_of_cka (h13 i hi tL htL X hX)
+      redPRNGPriv := fun i hi tL htL X hX => by rw [fig8ToSessOps_eval]; exact isRight_of_prng (h15 i hi tL htL X hX)
+      redFSPriv := fun i hi X hX => by rw [fig8ToSessOps_eval]; exact isRight_of_fs (h17 i hi X hX)
+      redFSPrivCoin := fun i hi X hX => by rw [fig8ToSessOps_eval]; exact isRight_of_fs (h18 i hi X hX) }
 
 /-- All 12 semantic `qOut` target-query bounds required by `OuterDFSimHoles` on `qbClasses`. -/
 structure OuterDFQOutBounds {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -594,8 +454,7 @@ structure OuterDFQOutBounds {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [
   simDeliverForge : ∀ X, (qbClasses Pt ℓ n q).sess X →
     (R.simDeliverForge.eval (fun _ => X) ()).IsQueryBoundP (fun qy => qy.isRight = true) q
   challSimDF : ∀ X, (qbClasses Pt ℓ n q).df X →
-    ((fig8ToSessOps K decT R.challSimDF).eval (fun _ => X) ()).IsQueryBoundP
-      (fun qy => qy.isRight = true) q
+    ((fig8ToSessOps K decT R.challSimDF).eval (fun _ => X) ()).IsQueryBoundP (fun qy => qy.isRight = true) q
   B_cka2 : ∀ t ∈ Finset.Ico 2 ((qep + 1) + 2), ∀ X, (qbClasses Pt ℓ n q).df X →
     ((fig8ToSessOps K decT (R.B_cka (some (t - 2)) t)).eval (fun _ => X) ()).IsQueryBoundP
       (fun qy => qy.isRight = true) (2 + 2 * q)
@@ -640,46 +499,18 @@ theorem outerDFQOutBounds_of_bounded {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Z
     OuterDFQOutBounds n qep q R := by
   rcases hB with ⟨_, _, _, hSimF8, hSimDF, _, _, hChallDF, hC2, hC3, hCU, hM2, hM3, hMU⟩
   exact
-    { simFig8 := fun X hX =>
-        gRedBounded_eval_inr hSimF8 (hX.1 : X.IsQueryBoundP _ _)
-          (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
-      simDeliverForge := fun X hX =>
-        gRedBounded_eval_inr hSimDF (hX.1 : X.IsQueryBoundP _ _)
-          (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
-      challSimDF := fun X hX => by
-        rw [fig8ToSessOps_eval]
-        exact gRedBounded_eval_inr hChallDF hX
-          (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
-      B_cka2 := fun t ht X hX => by
-        rw [fig8ToSessOps_eval]
-        exact gRedBounded_eval_inr (hC2 t ht).1 hX
-          (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
-      B_prng2 := fun t ht X hX => by
-        rw [fig8ToSessOps_eval]
-        exact isRight_of_prng (hM2 t ht X hX).1
-      B_fs2 := fun t ht j hj stage la X hX => by
-        rw [fig8ToSessOps_eval]
-        exact isRight_of_fs ((hM2 t ht X hX).2 j hj stage la)
-      B_cka3 := fun t ht X hX => by
-        rw [fig8ToSessOps_eval]
-        exact gRedBounded_eval_inr (hC3 t ht).1 hX
-          (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
-      B_prng3 := fun t ht X hX => by
-        rw [fig8ToSessOps_eval]
-        exact isRight_of_prng (hM3 t ht X hX).1
-      B_fs3 := fun t ht j hj stage la X hX => by
-        rw [fig8ToSessOps_eval]
-        exact isRight_of_fs ((hM3 t ht X hX).2 j hj stage la)
-      B_cka_u := fun tL htL par X hX => by
-        rw [fig8ToSessOps_eval]
-        exact gRedBounded_eval_inr (hCU tL htL par).1 hX
-          (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
-      B_prng_u := fun tL htL par t ht X hX => by
-        rw [fig8ToSessOps_eval]
-        exact isRight_of_prng (hMU tL htL par t ht X hX).1
-      B_fs_u := fun tL htL par t ht j hj stage la X hX => by
-        rw [fig8ToSessOps_eval]
-        exact isRight_of_fs ((hMU tL htL par t ht X hX).2 j hj stage la) }
+    { simFig8 := fun X hX => gRedBounded_eval_inr hSimF8 (hX.1 : X.IsQueryBoundP _ _) (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
+      simDeliverForge := fun X hX => gRedBounded_eval_inr hSimDF (hX.1 : X.IsQueryBoundP _ _) (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
+      challSimDF := fun X hX => by rw [fig8ToSessOps_eval]; exact gRedBounded_eval_inr hChallDF hX (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
+      B_cka2 := fun t ht X hX => by rw [fig8ToSessOps_eval]; exact gRedBounded_eval_inr (hC2 t ht).1 hX (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
+      B_prng2 := fun t ht X hX => by rw [fig8ToSessOps_eval]; exact isRight_of_prng (hM2 t ht X hX).1
+      B_fs2 := fun t ht j hj stage la X hX => by rw [fig8ToSessOps_eval]; exact isRight_of_fs ((hM2 t ht X hX).2 j hj stage la)
+      B_cka3 := fun t ht X hX => by rw [fig8ToSessOps_eval]; exact gRedBounded_eval_inr (hC3 t ht).1 hX (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
+      B_prng3 := fun t ht X hX => by rw [fig8ToSessOps_eval]; exact isRight_of_prng (hM3 t ht X hX).1
+      B_fs3 := fun t ht j hj stage la X hX => by rw [fig8ToSessOps_eval]; exact isRight_of_fs ((hM3 t ht X hX).2 j hj stage la)
+      B_cka_u := fun tL htL par X hX => by rw [fig8ToSessOps_eval]; exact gRedBounded_eval_inr (hCU tL htL par).1 hX (fun t => by cases t <;> simp [isGameQuery]) fwdU_isRight_zero ()
+      B_prng_u := fun tL htL par t ht X hX => by rw [fig8ToSessOps_eval]; exact isRight_of_prng (hMU tL htL par t ht X hX).1
+      B_fs_u := fun tL htL par t ht j hj stage la X hX => by rw [fig8ToSessOps_eval]; exact isRight_of_fs ((hMU tL htL par t ht X hX).2 j hj stage la) }
 
 /-- **Unconditional `Fig8QOutBounds` on `v1SessionRedsHaltedClamped` at epoch cap `qep + 1`.** -/
 theorem fig8QOutBounds_clamped {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]

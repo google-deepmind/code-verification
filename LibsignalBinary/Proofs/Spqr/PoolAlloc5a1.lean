@@ -61,14 +61,14 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.PoolAlloc5a1
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk Dfrac Entails GName MachineRegs SepPersistent SepProp VaGranularity
   ptsTo ptsToUninit
   pure_intro pure_sepConj_elim_left
   sepConj_assoc sepConj_elim_left sepConj_mono_left
   sepExists_elim sepExists_intro sepExists_sepConj_left
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.Mallocng (
   CALLOC_ALLZEROP_ZERO_MAX Gib2IfacePred MallocngBlock MallocngCodeRodataCtx MallocngDepsIfaceAt
   MallocngExtPlacement MallocngHeapPAt MallocngIface

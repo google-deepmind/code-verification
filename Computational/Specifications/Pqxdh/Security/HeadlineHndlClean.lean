@@ -13,31 +13,18 @@ public import Computational.Specifications.Pqxdh.Security.HeadlineClean
 public import Computational.Specifications.Pqxdh.Security.HndlInSec
 
 /-!
-# Clean Modular Post-Quantum HNDL & Hybrid PQXDH Statements (Lemma 1 HNDL Companion)
+# Post-Quantum HNDL and Hybrid PQXDH Statements (Lemma 1 Companion)
 
-**Trusted: the statement.** Layer 2 & Layer 3 clean modular specification for the post-quantum
-harvest-now-decrypt-later (`-D KEM` HNDL) and hybrid classical+post-quantum Lemma 1 companions
-(`PqxdhHndlKeyIndSecure`, `PqxdhHybridKeyIndSecure`), replacing the retired monolithic
-`HeadlineHndlAbstract.lean` file (companion to `Pqxdh/Security/HeadlineClean.lean`, pending
-side-by-side promotion in `Computational/Theorems/`). Its import closure
-contains only `Complexity/*`, `Assumptions/HndlAssumptions`, `Pqxdh/Security/Headline*`,
-`MainSecurity/*`, and Mathlib/VCVio — nothing from `Reductions/ReductionDsl/` or `Proofs/`.
+**Checked by Lean.** Post-quantum harvest-now-decrypt-later (HNDL) and hybrid classical+post-quantum
+companions to Lemma 1 (`PqxdhHndlKeyIndSecure`, `PqxdhHybridKeyIndSecure`), reusing `PqxdhScenario`
+from `HeadlineClean.lean`.
 
-## Structure
-
-* **Reuses `PqxdhScenario` and `AdmissibleBudget`** from `HeadlineClean.lean` and
-  `Complexity/Machine.lean`, isolating the HNDL answer-bound / I/O parameters
-  (`hndlKeyIndAnsBound`, `hndlKeyIndIOBound`, `single` bank cap `2 ^ (w - 4)`) inside
-  `pqxdhHndlMachineReq` and `PqxdhHndlOverhead`.
-* **Standard-model post-quantum HNDL (`PqxdhHndlKeyIndSecure`):** zero random oracle and zero
-  Gap-DH / X25519 / XEdDSA hardness terms; relies solely on Kyber-1024 `KemIndCca`, standard-model
-  `HkdfPrf`, `KemShCr`, information-theoretic public-key collision bounds, and `δ_kem`-correctness
-  (`DEV-PQ21`).
-* **Hybrid `min` companion (`HybridMinSecurity`, `PqxdhHybridKeyIndSecure`):** unconditional
-  standard-model HNDL security, tightened to `min (classicalBound + ε_ro) hndlBound` under any
-  hybrid RO-soundness witness (`DEV-PQ14`).
-* **Kernel-checked zero-drift equivalences (`std3`-only):** `pqxdhHndlKeyIndSecure_iff_abstract`
-  and `pqxdhHybridKeyIndSecure_iff_abstract`.
+- **Standard-model HNDL (`PqxdhHndlKeyIndSecure`):** reveals DH secrets and uses no random oracle
+  or DH/signature hardness assumptions, reducing solely to Kyber `KemIndCca`, standard-model
+  `HkdfPrf`, `KemShCr`, public-key collision bounds, and `δ_kem`-correctness (`DEV-PQ21`).
+- **Hybrid companion (`HybridMinSecurity`, `PqxdhHybridKeyIndSecure`):** unconditionally yields the
+  standard-model HNDL bound, tightened to `min (classicalBound + ε_ro) hndlBound` under any hybrid
+  random-oracle soundness witness (`DEV-PQ14`).
 -/
 
 @[expose] public section
@@ -52,10 +39,8 @@ open SignalPqxdh SignalPqxdh.Security SignalPqxdh.Hndl
 
 /-! ## 1. HNDL machine requirements, overhead, and hybrid `min` conclusion -/
 
-/-- Word-RAM machine requirements for Lemma 1 HNDL & hybrid `KeyInd`: `single` address bank
-(`2 ^ (w - 4)`), wire floor `ramWireMin = 2 ^ 16`, boundary I/O allowance `hndlKeyIndIOBound S b n`
-(accommodating `.revealDhSecrets`), direct adversary advice check `Fits w D_A`, and
-addressability over `16 * pqxdhAddrBudget`. -/
+/-- Word-RAM machine requirements for Lemma 1 HNDL and hybrid `KeyInd`, accommodating
+`.revealDhSecrets` in the I/O bound. -/
 def pqxdhHndlMachineReq (S : Setup) (b : QueryBudget) : MachineReq where
   minWire := ramWireMin
   bankCap := .single
@@ -127,13 +112,11 @@ def hybridRoSound {S : Setup} (sc : PqxdhScenario S) (b : QueryBudget)
 
 end PqxdhScenario
 
-/-! ## 2. Clean Layer 3 HNDL & hybrid headlines (`≤ 15` lines each) -/
+/-! ## 2. HNDL and hybrid security predicates -/
 
-/-- **Lemma 1 HNDL (Clean Standard-Model Post-Quantum Key-Indistinguishability, parameterized by
-`D_red`).**
-With `.revealDhSecrets` enabled and zero random oracle, every admissible Word-RAM adversary `A`
-within wire cap `ramWireMax` has `KeyInd1KeyHndl` bounded solely by Kyber-1024 `KemIndCca`,
-standard-model `HkdfPrf`, `KemShCr`, collision terms, and `δ_kem`-correctness (`DEV-PQ21`). -/
+/-- **Lemma 1 HNDL (standard-model post-quantum key indistinguishability, parameterized by
+`D_red`).** With `.revealDhSecrets` enabled and no random oracle, bounds `KeyInd1KeyHndl` by Kyber
+`KemIndCca`, standard-model `HkdfPrf`, `KemShCr`, collision terms, and `δ_kem` (`DEV-PQ21`). -/
 def PqxdhHndlKeyIndSecureAt (D_red : ℕ) (S : Setup) : Prop :=
   ∀ (sc : PqxdhScenario S)
     (b : QueryBudget)
@@ -144,11 +127,9 @@ def PqxdhHndlKeyIndSecureAt (D_red : ℕ) (S : Setup) : Prop :=
       res.RealizesBudget (keyIndSpec S) (hndlKeyIndAnsBudget S b res.n) b.q_total A.1.run →
       sc.hndlKeyIndAdvantage A.1 ≤ sc.hndlKeyIndBound b res ov
 
-/-- **Lemma 1 Hybrid (Clean Classical + Post-Quantum `min` Security, parameterized by `D_red`).**
-When every tested session satisfies both classical DH and post-quantum PQSPK freshness,
-`KeyInd1KeyHybrid` satisfies `HybridMinSecurity`: unconditionally bounded by `hndlKeyIndBound` in
-the standard model, and tightened to `min (classicalBound + ε_ro) hndlBound` under any hybrid
-RO-soundness witness (`DEV-PQ14`). -/
+/-- **Lemma 1 Hybrid (classical + post-quantum `min` security, parameterized by `D_red`).** When
+both classical DH and post-quantum PQSPK freshness hold, yields the standard-model HNDL bound and
+tightens to `min (classicalBound + ε_ro) hndlBound` under any hybrid RO witness (`DEV-PQ14`). -/
 def PqxdhHybridKeyIndSecureAt (D_red : ℕ) (S : Setup) : Prop :=
   ∀ (sc : PqxdhScenario S)
     (b : QueryBudget)
@@ -163,11 +144,11 @@ def PqxdhHybridKeyIndSecureAt (D_red : ℕ) (S : Setup) : Prop :=
         (hndlBound      := sc.hndlKeyIndBound b res ov)
         (roSound        := sc.hybridRoSound b res)
 
-/-- Clean Lemma 1 HNDL instantiated at `PqxdhAdvice.default.keyInd` (`2 ^ 27` bits). -/
+/-- Lemma 1 HNDL at `PqxdhAdvice.default.keyInd` (`2 ^ 27` bits). -/
 abbrev PqxdhHndlKeyIndSecure (S : Setup) : Prop :=
   PqxdhHndlKeyIndSecureAt PqxdhAdvice.default.keyInd S
 
-/-- Clean Lemma 1 Hybrid instantiated at `PqxdhAdvice.default.keyInd` (`2 ^ 27` bits). -/
+/-- Lemma 1 Hybrid at `PqxdhAdvice.default.keyInd` (`2 ^ 27` bits). -/
 abbrev PqxdhHybridKeyIndSecure (S : Setup) : Prop :=
   PqxdhHybridKeyIndSecureAt PqxdhAdvice.default.keyInd S
 

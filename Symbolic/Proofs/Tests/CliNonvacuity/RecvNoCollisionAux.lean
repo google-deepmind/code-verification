@@ -46,6 +46,8 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.Tests.CliNonvacuity.RecvNoCollisionAux
 
+open DY.ProtocolEvent (logEvent_eq_1)
+
 cref_hide_foreign_instances
 open DY
 open DY.Libsignal.Composed (ComposedEvent)
@@ -71,8 +73,7 @@ open Symbolic.Swarm.CREF.XplSteps
   | .env _ => true
 
 theorem not_knownBaseKeyOn_of_bobDoneBaseKeys_nil {interp : ExternInterpretation}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace} {p : PreKeyFields}
-    (hnil : bobDoneBaseKeys tr = []) :
+    {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace} {p : PreKeyFields} (hnil : bobDoneBaseKeys tr = []) :
     ¬ KnownBaseKeyOn interp S g tr p := by
   rintro ⟨ek, hek, _⟩
   rw [hnil] at hek
@@ -94,8 +95,7 @@ private theorem at?_append_pq_cases {E : Type} [DY.ExecTraceTypes.Has E]
     {tr : ExecTrace} {x : E} {i : Nat} {res : PQEventEntry}
     (h : ((tr.append x).at? i : Option PQEventEntry) = some res) :
     (tr.at? i : Option PQEventEntry) = some res ∨
-      (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) : Option PQEventEntry) =
-        some res := by
+      (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) : Option PQEventEntry) = some res := by
   by_cases hlt : i < tr.length
   · left
     rw [← Symbolic.Swarm.CREF.TR.at?_append_of_lt tr x hlt]
@@ -112,13 +112,11 @@ private theorem at?_append_pq_cases {E : Type} [DY.ExecTraceTypes.Has E]
 
 private theorem noBobDone_nil : NoBobDone DY.Trace.nil := by
   intro _ _ h
-  simp only [DY.Trace.at?, DY.Trace.nil_length_not_lt,
-    ↓reduceDIte, reduceCtorEq] at h
+  simp only [DY.Trace.at?, DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
 
 private theorem noBobDone_append_nonPQ {E : Type} [DY.ExecTraceTypes.Has E]
     {tr : ExecTrace} {x : E} (htr : NoBobDone tr)
-    (hproj : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
-      Option PQEventEntry) = none) :
+    (hproj : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) : Option PQEventEntry) = none) :
     NoBobDone (tr.append x) := by
   intro i e h
   rcases at?_append_pq_cases h with h1 | h2
@@ -135,43 +133,26 @@ private theorem noBobDone_append_pq {tr : ExecTrace} {ev : PQXDHEvent}
     cases h2
     exact hbad
 
-private theorem noBobDone_setupTrace (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    NoBobDone (setupTrace r) := by
+private theorem noBobDone_setupTrace (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) : NoBobDone (setupTrace r) := by
   have h1 : NoBobDone (Symbolic.Swarm.CREF.TR.setupTr1 r.alice) := by
     unfold Symbolic.Swarm.CREF.TR.setupTr1
-    exact noBobDone_append_nonPQ
-      (noBobDone_append_nonPQ
-        (noBobDone_append_nonPQ
-          (noBobDone_append_pq
+    exact noBobDone_append_nonPQ (noBobDone_append_nonPQ (noBobDone_append_nonPQ (noBobDone_append_pq
             (noBobDone_append_nonPQ noBobDone_nil rfl) rfl) rfl) rfl) rfl
   have h2 : NoBobDone (Symbolic.Swarm.CREF.TR.setupTr2 r.alice r.bob) := by
     unfold Symbolic.Swarm.CREF.TR.setupTr2
-    exact noBobDone_append_nonPQ
-      (noBobDone_append_nonPQ
-        (noBobDone_append_nonPQ
-          (noBobDone_append_pq
+    exact noBobDone_append_nonPQ (noBobDone_append_nonPQ (noBobDone_append_nonPQ (noBobDone_append_pq
             (noBobDone_append_nonPQ h1 rfl) rfl) rfl) rfl) rfl
   have h3 : NoBobDone (Symbolic.Swarm.CREF.TR.setupTr3 r.alice r.bob) := by
     unfold Symbolic.Swarm.CREF.TR.setupTr3
-    exact noBobDone_append_nonPQ
-      (noBobDone_append_nonPQ
-        (noBobDone_append_nonPQ
-          (noBobDone_append_pq
-            (noBobDone_append_nonPQ
-              (noBobDone_append_nonPQ h2 rfl) rfl) rfl) rfl) rfl) rfl
+    exact noBobDone_append_nonPQ (noBobDone_append_nonPQ (noBobDone_append_nonPQ (noBobDone_append_pq
+            (noBobDone_append_nonPQ (noBobDone_append_nonPQ h2 rfl) rfl) rfl) rfl) rfl) rfl
   have h4 : NoBobDone (Symbolic.Swarm.CREF.TR.setupTr4 r.alice r.bob) := by
     unfold Symbolic.Swarm.CREF.TR.setupTr4
-    exact noBobDone_append_nonPQ
-      (noBobDone_append_nonPQ
-        (noBobDone_append_nonPQ
-          (noBobDone_append_pq
-            (noBobDone_append_nonPQ
-              (noBobDone_append_nonPQ h3 rfl) rfl) rfl) rfl) rfl) rfl
+    exact noBobDone_append_nonPQ (noBobDone_append_nonPQ (noBobDone_append_nonPQ (noBobDone_append_pq
+            (noBobDone_append_nonPQ (noBobDone_append_nonPQ h3 rfl) rfl) rfl) rfl) rfl) rfl
   have h5 : NoBobDone (Symbolic.Swarm.CREF.TR.setupTr5 r.alice r.bob) := by
     unfold Symbolic.Swarm.CREF.TR.setupTr5
-    exact noBobDone_append_nonPQ
-      (noBobDone_append_nonPQ
-        (noBobDone_append_pq
+    exact noBobDone_append_nonPQ (noBobDone_append_nonPQ (noBobDone_append_pq
           (noBobDone_append_nonPQ h4 rfl) rfl) rfl) rfl
   rw [Symbolic.Swarm.CREF.TR.setupTrace_eq r hNe]
   cases r.withOpk
@@ -190,8 +171,7 @@ private theorem noBobDonePres_bind {α β : Type} {f : DY.Traceful α} {g : α �
   | none => exact hf'
   | some a => exact hg a t hf'
 
-private theorem noBobDonePres_of_quiet {α : Type} {f : DY.Traceful α}
-    (hq : XQuiet f) : NoBobDonePres f := by
+private theorem noBobDonePres_of_quiet {α : Type} {f : DY.Traceful α} (hq : XQuiet f) : NoBobDonePres f := by
   intro tr htr i e he
   have hle : tr ≤ (f.run tr).2.val := (f.run tr).2.property
   by_cases hlt : i < tr.length
@@ -202,11 +182,9 @@ private theorem noBobDonePres_of_quiet {α : Type} {f : DY.Traceful α}
     rw [hnone] at he
     cases he
 
-private theorem noBobDonePres_monadLiftOpt {α : Type} (x : DY.Err α) :
-    NoBobDonePres (liftM x : DY.Traceful α) := by
+private theorem noBobDonePres_monadLiftOpt {α : Type} (x : DY.Err α) : NoBobDonePres (liftM x : DY.Traceful α) := by
   intro _ h
-  cases (x : Option α) <;>
-    (simp only [liftM, monadLift, MonadLift.monadLift, DY.Traceful.run_mk]; exact h)
+  cases (x : Option α) <;> (simp only [liftM, monadLift, MonadLift.monadLift, DY.Traceful.run_mk]; exact h)
 
 private theorem noBobDonePres_requireTracePredicate (p : ExecTrace → Bool) :
     NoBobDonePres (DY.Libsignal.PQXDH.guardTrace p) := by
@@ -215,44 +193,35 @@ private theorem noBobDonePres_requireTracePredicate (p : ExecTrace → Bool) :
   simp only [DY.Traceful.run_mk]
   exact h
 
-private theorem noBobDonePres_logEvent_pq (ev : PQXDHEvent)
-    (hbad : isBobDoneEv ev = false) :
+private theorem noBobDonePres_logEvent_pq (ev : PQXDHEvent) (hbad : isBobDoneEv ev = false) :
     NoBobDonePres (DY.ProtocolEvent.logEvent ev : DY.Traceful Unit) := by
   intro _ htr
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1,
-    DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact noBobDone_append_pq htr hbad
 
 private theorem noBobDonePres_logEvent_tr (ev : TREvent) :
     NoBobDonePres (DY.ProtocolEvent.logEvent ev : DY.Traceful Unit) := by
   intro _ htr
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1,
-    DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact noBobDone_append_nonPQ htr rfl
 
 private theorem noBobDonePres_logEvent_c (ev : ComposedEvent) :
     NoBobDonePres (DY.ProtocolEvent.logEvent ev : DY.Traceful Unit) := by
   intro _ htr
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1,
-    DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact noBobDone_append_nonPQ htr rfl
 
 private theorem noBobDonePres_storeLocalState (p : Participant) (st : TRState) :
     NoBobDonePres (DY.PersistentLocalState.storeLocalState p st) := by
   intro _ htr
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact noBobDone_append_nonPQ htr rfl
 
 private theorem noBobDonePres_logMessageKeyAndStore (me : Participant)
     (s : DY.Libsignal.TripleRatchet.SessionInfo) (dir : DY.Libsignal.TripleRatchet.KeyDir)
     (seed pqSalt : DY.Bytes) (n : UInt32) (r p : Nat) (st : TRState) :
-    NoBobDonePres
-      (DY.Libsignal.TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n r p st) := by
+    NoBobDonePres (DY.Libsignal.TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n r p st) := by
   unfold DY.Libsignal.TripleRatchet.logMessageKeyAndStore
   exact noBobDonePres_bind (noBobDonePres_logEvent_tr _) fun _ =>
     noBobDonePres_storeLocalState _ _
@@ -287,24 +256,19 @@ private theorem noBobDone_network (msg : DY.Bytes) {tr : ExecTrace} (htr : NoBob
   have heq : (Step.network msg).next tr = tr.append (⟨msg⟩ : DY.Network.ExecEntryT) := by
     refine (stepIn_next DY.Network.reachability msg tr).trans ?_
     dsimp only [DY.Network.reachability]
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
   rw [heq]
   exact noBobDone_append_nonPQ htr rfl
 
-private theorem noBobDone_invisible :
-    ∀ (pre : List Step) {tr : ExecTrace},
+private theorem noBobDone_invisible : ∀ (pre : List Step) {tr : ExecTrace},
       (∀ x ∈ pre, x.cls = .invisible) → NoBobDone tr → NoBobDone (runSteps pre tr)
   | [], _, _, htr => htr
   | x :: xs, tr, hinv, htr => by
     obtain ⟨msg, rfl⟩ := invisible_eq_network (hinv x List.mem_cons_self)
-    exact noBobDone_invisible xs (fun y hy => hinv y (List.mem_cons_of_mem _ hy))
-      (noBobDone_network msg htr)
+    exact noBobDone_invisible xs (fun y hy => hinv y (List.mem_cons_of_mem _ hy)) (noBobDone_network msg htr)
 
-private theorem noBobDone_nonRecvParty {s : Step} {tr : ExecTrace}
-    (htr : NoBobDone tr)
-    {cmd : CryptoVerification.SignalSession.Cmd}
-    (hcmd : (match cmd with | .recv _ => false | _ => true) = true)
+private theorem noBobDone_nonRecvParty {s : Step} {tr : ExecTrace} (htr : NoBobDone tr)
+    {cmd : CryptoVerification.SignalSession.Cmd} (hcmd : (match cmd with | .recv _ => false | _ => true) = true)
     (hfits : s.FitsCmd cmd) :
     NoBobDone (s.next tr) := by
   cases cmd with
@@ -313,8 +277,7 @@ private theorem noBobDone_nonRecvParty {s : Step} {tr : ExecTrace}
   | init _ _ =>
     cases s <;> try exact False.elim hfits
     rename_i a b i r h
-    rw [show (Step.aliceStart a b i r h).next tr =
-        ((DY.Libsignal.Composed.aliceStart a b i r h).run tr).2.val from
+    rw [show (Step.aliceStart a b i r h).next tr = ((DY.Libsignal.Composed.aliceStart a b i r h).run tr).2.val from
       stepIn_next DY.Libsignal.Composed.aliceStart.reachability (a, b, i, r, h) tr]
     refine (?_ : NoBobDonePres (DY.Libsignal.Composed.aliceStart a b i r h)) tr htr
     simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
@@ -378,26 +341,22 @@ private theorem noBobDone_envMatches {interp : ExternInterpretation} {r : Protoc
     have hleak : s.IsLeak := hem.2.1
     cases s <;> try exact False.elim hleak
     · rename_i me si k
-      rw [show (Step.exposeKey me si k).next tr =
-          ((DY.Libsignal.TripleRatchet.exposeKey me si k).run tr).2.val from
+      rw [show (Step.exposeKey me si k).next tr = ((DY.Libsignal.TripleRatchet.exposeKey me si k).run tr).2.val from
         stepIn_next DY.Libsignal.TripleRatchet.exposeKey.reachability (me, si, k) tr]
       exact (by unfold DY.Libsignal.TripleRatchet.exposeKey; repeat' xnbd_step :
         NoBobDonePres (DY.Libsignal.TripleRatchet.exposeKey me si k)) tr htr
     · rename_i me si
-      rw [show (Step.exposeSpqr me si).next tr =
-          ((DY.Libsignal.TripleRatchet.exposeSpqr me si).run tr).2.val from
+      rw [show (Step.exposeSpqr me si).next tr = ((DY.Libsignal.TripleRatchet.exposeSpqr me si).run tr).2.val from
         stepIn_next DY.Libsignal.TripleRatchet.exposeSpqr.reachability (me, si) tr]
       exact (by unfold DY.Libsignal.TripleRatchet.exposeSpqr; repeat' xnbd_step :
         NoBobDonePres (DY.Libsignal.TripleRatchet.exposeSpqr me si)) tr htr
     · rename_i sk
-      rw [show (Step.exposeSkipped sk).next tr =
-          ((DY.Libsignal.TripleRatchet.exposeSkipped sk).run tr).2.val from
+      rw [show (Step.exposeSkipped sk).next tr = ((DY.Libsignal.TripleRatchet.exposeSkipped sk).run tr).2.val from
         stepIn_next DY.Libsignal.TripleRatchet.exposeSkipped.reachability sk tr]
       exact (by unfold DY.Libsignal.TripleRatchet.exposeSkipped; repeat' xnbd_step :
         NoBobDonePres (DY.Libsignal.TripleRatchet.exposeSkipped sk)) tr htr
     · rename_i p si
-      rw [show (Step.compromiseIK p si).next tr =
-          ((DY.Libsignal.PQXDH.compromiseIK p si).run tr).2.val from
+      rw [show (Step.compromiseIK p si).next tr = ((DY.Libsignal.PQXDH.compromiseIK p si).run tr).2.val from
         stepIn_next DY.Libsignal.PQXDH.compromiseIK.reachability (p, si) tr]
       refine (?_ : NoBobDonePres (DY.Libsignal.PQXDH.compromiseIK p si)) tr htr
       unfold DY.Libsignal.PQXDH.compromiseIK
@@ -405,8 +364,7 @@ private theorem noBobDone_envMatches {interp : ExternInterpretation} {r : Protoc
         noBobDonePres_bind (noBobDonePres_logEvent_pq _ rfl) fun _ =>
           noBobDonePres_of_quiet (xquiet_sendMessage _)
     · rename_i b si
-      rw [show (Step.compromiseSPK b si).next tr =
-          ((DY.Libsignal.PQXDH.compromiseSPK b si).run tr).2.val from
+      rw [show (Step.compromiseSPK b si).next tr = ((DY.Libsignal.PQXDH.compromiseSPK b si).run tr).2.val from
         stepIn_next DY.Libsignal.PQXDH.compromiseSPK.reachability (b, si) tr]
       refine (?_ : NoBobDonePres (DY.Libsignal.PQXDH.compromiseSPK b si)) tr htr
       unfold DY.Libsignal.PQXDH.compromiseSPK
@@ -414,8 +372,7 @@ private theorem noBobDone_envMatches {interp : ExternInterpretation} {r : Protoc
         noBobDonePres_bind (noBobDonePres_logEvent_pq _ rfl) fun _ =>
           noBobDonePres_of_quiet (xquiet_sendMessage _)
     · rename_i b si
-      rw [show (Step.compromisePQSPK b si).next tr =
-          ((DY.Libsignal.PQXDH.compromisePQSPK b si).run tr).2.val from
+      rw [show (Step.compromisePQSPK b si).next tr = ((DY.Libsignal.PQXDH.compromisePQSPK b si).run tr).2.val from
         stepIn_next DY.Libsignal.PQXDH.compromisePQSPK.reachability (b, si) tr]
       refine (?_ : NoBobDonePres (DY.Libsignal.PQXDH.compromisePQSPK b si)) tr htr
       unfold DY.Libsignal.PQXDH.compromisePQSPK
@@ -423,8 +380,7 @@ private theorem noBobDone_envMatches {interp : ExternInterpretation} {r : Protoc
         noBobDonePres_bind (noBobDonePres_logEvent_pq _ rfl) fun _ =>
           noBobDonePres_of_quiet (xquiet_sendMessage _)
     · rename_i b si
-      rw [show (Step.compromiseOPK b si).next tr =
-          ((DY.Libsignal.PQXDH.compromiseOPK b si).run tr).2.val from
+      rw [show (Step.compromiseOPK b si).next tr = ((DY.Libsignal.PQXDH.compromiseOPK b si).run tr).2.val from
         stepIn_next DY.Libsignal.PQXDH.compromiseOPK.reachability (b, si) tr]
       refine (?_ : NoBobDonePres (DY.Libsignal.PQXDH.compromiseOPK b si)) tr htr
       unfold DY.Libsignal.PQXDH.compromiseOPK
@@ -433,8 +389,7 @@ private theorem noBobDone_envMatches {interp : ExternInterpretation} {r : Protoc
           noBobDonePres_bind (noBobDonePres_logEvent_pq _ rfl) fun _ =>
             noBobDonePres_of_quiet (xquiet_sendMessage _)
 
-private theorem runSteps_append :
-    ∀ (xs ys : List Step) (tr : ExecTrace),
+private theorem runSteps_append : ∀ (xs ys : List Step) (tr : ExecTrace),
       runSteps (xs ++ ys) tr = runSteps ys (runSteps xs tr)
   | [], _, _ => rfl
   | x :: xs, ys, tr => runSteps_append xs ys (x.next tr)
@@ -442,10 +397,8 @@ private theorem runSteps_append :
 private theorem noBobDone_matchesEvents {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {initIds : Option BundlePreKeyIds}
     {tr : ExecTrace} {ss : List Step}
-    {evs : List CliEvent} {vis : List VisEntry}
-    (hMe : MatchesEventsAt interp r S g initIds tr ss evs vis)
-    (hNoRecv : evs.all noRecvEvent = true)
-    (htr : NoBobDone tr) :
+    {evs : List CliEvent} {vis : List VisEntry} (hMe : MatchesEventsAt interp r S g initIds tr ss evs vis)
+    (hNoRecv : evs.all noRecvEvent = true) (htr : NoBobDone tr) :
     NoBobDone (runSteps ss tr) := by
   induction hMe with
   | nil hinv => exact noBobDone_invisible _ hinv htr
@@ -456,8 +409,7 @@ private theorem noBobDone_matchesEvents {interp : ExternInterpretation} {r : Pro
   | run1 hinv hrm _ ih =>
     simp only [List.all_cons, Bool.and_eq_true] at hNoRecv
     rw [runSteps_append]
-    exact ih hNoRecv.2
-      (noBobDone_nonRecvParty (noBobDone_invisible _ hinv htr) hNoRecv.1 hrm.2.2.1)
+    exact ih hNoRecv.2 (noBobDone_nonRecvParty (noBobDone_invisible _ hinv htr) hNoRecv.1 hrm.2.2.1)
   | env hinv hem _ ih =>
     simp only [List.all_cons, Bool.and_eq_true] at hNoRecv
     rw [runSteps_append]
@@ -481,22 +433,17 @@ containing no `.recv` run events (`evs₁.all noRecvEvent = true`),
 `bobDoneBaseKeys (runTrace r ss) = []`. -/
 theorem bobDoneBaseKeys_eq_nil_of_no_recv {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ss : List Step} {vis : List VisEntry} {evs₁ : List CliEvent}
-    (hwf : ProtocolSetupWF r)
-    (hExp : Explains interp r S g ss vis evs₁)
-    (hNoRecv : evs₁.all noRecvEvent = true := by decide) :
+    {ss : List Step} {vis : List VisEntry} {evs₁ : List CliEvent} (hwf : ProtocolSetupWF r)
+    (hExp : Explains interp r S g ss vis evs₁) (hNoRecv : evs₁.all noRecvEvent = true := by decide) :
     bobDoneBaseKeys (runTrace r ss) = [] :=
-  bobDoneBaseKeys_eq_nil_of_noBobDone
-    (noBobDone_matchesEvents hExp.2.2.2 hNoRecv (noBobDone_setupTrace r hwf.1))
+  bobDoneBaseKeys_eq_nil_of_noBobDone (noBobDone_matchesEvents hExp.2.2.2 hNoRecv (noBobDone_setupTrace r hwf.1))
 
 /-- Discharges `¬ KnownBaseKeyOn interp S g (runTrace r ss) p` for every `(g, ss, vis)` explaining
 a prefix `evs₁` that contains no `.recv` run event. -/
 theorem not_knownBaseKeyOn_of_no_recv {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ss : List Step} {vis : List VisEntry} {evs₁ : List CliEvent} {p : PreKeyFields}
-    (hwf : ProtocolSetupWF r)
-    (hExp : Explains interp r S g ss vis evs₁)
-    (hNoRecv : evs₁.all noRecvEvent = true := by decide) :
+    {ss : List Step} {vis : List VisEntry} {evs₁ : List CliEvent} {p : PreKeyFields} (hwf : ProtocolSetupWF r)
+    (hExp : Explains interp r S g ss vis evs₁) (hNoRecv : evs₁.all noRecvEvent = true := by decide) :
     ¬ KnownBaseKeyOn interp S g (runTrace r ss) p :=
   not_knownBaseKeyOn_of_bobDoneBaseKeys_nil (bobDoneBaseKeys_eq_nil_of_no_recv hwf hExp hNoRecv)
 

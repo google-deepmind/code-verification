@@ -39,6 +39,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR
 
+open DY.Libsignal.TripleRatchet (findRecvChain)
+
 cref_open
 
 open DY DY.Comparse DY.Literal DY.Libsignal
@@ -80,8 +82,7 @@ private theorem bcrWireRebuild_gamma_trunc8 (interpretation : ExternInterpretati
   rw [DY.Bytes.rec_eq concretizeTrunc (concretizeAll interpretation S g)]; rfl
 
 theorem bcrWireRebuild_gamma_computeMac_congr_wire
-    (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (mk peerIk myIk w₁ w₂ : DY.Bytes)
+    (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (mk peerIk myIk w₁ w₂ : DY.Bytes)
     (hw : gamma interpretation S g w₁ = gamma interpretation S g w₂) :
     gamma interpretation S g (computeMac mk peerIk myIk w₁) =
       gamma interpretation S g (computeMac mk peerIk myIk w₂) := by
@@ -95,11 +96,11 @@ theorem bcrWireRebuild_findRecvChain_eq_some_of_mem_hist
     (hHist : G1.RecvHistInvTR interpretation S g r₀ ms)
     {st₀ : TRState} (hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms))
     {c : RecvChain} (hc_mem : c ∈ st₀.recv) :
-    DY.Libsignal.TripleRatchet.findRecvChain st₀.recv c.ratchetKey = some c := by
-  cases hf : DY.Libsignal.TripleRatchet.findRecvChain st₀.recv c.ratchetKey with
+    findRecvChain st₀.recv c.ratchetKey = some c := by
+  cases hf : findRecvChain st₀.recv c.ratchetKey with
   | none => exact absurd (beq_self_eq_true c.ratchetKey) (List.find?_eq_none.mp hf c hc_mem)
   | some c₂ =>
-    unfold DY.Libsignal.TripleRatchet.findRecvChain at hf
+    unfold findRecvChain at hf
     have hc₂_mem : c₂ ∈ st₀.recv := List.mem_of_find?_eq_some hf
     have hbeq := List.find?_some hf
     have hc₂_rk : c₂.ratchetKey = c.ratchetKey := beq_iff_eq.mp hbeq
@@ -126,8 +127,7 @@ private def bcrWireRebuild_freezeAddrVar (addr₀ pq : HwBytes) (v₀ : Encoding
   withSentinel { v₀ with fields := (trFields addr₀ v₀ pq).map (bcrWireRebuild_freezeAddrItem addr₀) }
 
 private theorem bcrWireRebuild_trItemEncode_freezeAddrItem
-    (addr₀ addr₁ pq : HwBytes) (v₀ : EncodingVariation) (fs : List FieldItem)
-    (f : WireFields) (it : FieldItem) :
+    (addr₀ addr₁ pq : HwBytes) (v₀ : EncodingVariation) (fs : List FieldItem) (f : WireFields) (it : FieldItem) :
     trItemEncode addr₁ { v₀ with fields := fs } f pq (bcrWireRebuild_freezeAddrItem addr₀ it) =
       trItemEncode addr₀ v₀ f pq it := by
   cases it with
@@ -159,22 +159,18 @@ private theorem bcrWireRebuild_trItemEncode_freezeAddrItem
 
 private theorem bcrWireRebuild_flatMap_freezeAddrItem
     (addr₀ addr₁ pq : HwBytes) (v₀ : EncodingVariation) (fs : List FieldItem) (f : WireFields) :
-    ∀ l : List FieldItem,
-      (l.map (bcrWireRebuild_freezeAddrItem addr₀)).flatMap
+    ∀ l : List FieldItem, (l.map (bcrWireRebuild_freezeAddrItem addr₀)).flatMap
         (trItemEncode addr₁ { v₀ with fields := fs } f pq) =
       l.flatMap (trItemEncode addr₀ v₀ f pq)
   | [] => rfl
   | it :: l => by
-    simp only [List.map_cons, List.flatMap_cons,
-      bcrWireRebuild_trItemEncode_freezeAddrItem addr₀ addr₁ pq v₀ fs f it,
+    simp only [List.map_cons, List.flatMap_cons, bcrWireRebuild_trItemEncode_freezeAddrItem addr₀ addr₁ pq v₀ fs f it,
       bcrWireRebuild_flatMap_freezeAddrItem addr₀ addr₁ pq v₀ fs f l]
 
 private theorem bcrWireRebuild_trWireBytes_freezeAddrVar
     (addr₀ addr₁ pq : HwBytes) (v₀ : EncodingVariation) (f : WireFields) :
-    trWireBytes addr₁ (bcrWireRebuild_freezeAddrVar addr₀ pq v₀) f pq =
-      trWireBytes addr₀ v₀ f pq := by
-  have hne : bcrWireRebuild_freezeAddrVar addr₀ pq v₀ ≠ canonicalVariation :=
-    withSentinel_ne_canonical _
+    trWireBytes addr₁ (bcrWireRebuild_freezeAddrVar addr₀ pq v₀) f pq = trWireBytes addr₀ v₀ f pq := by
+  have hne : bcrWireRebuild_freezeAddrVar addr₀ pq v₀ ≠ canonicalVariation := withSentinel_ne_canonical _
   unfold trWireBytes
   have htf : trFields addr₁ (bcrWireRebuild_freezeAddrVar addr₀ pq v₀) pq =
       .known 0 0 0 :: (trFields addr₀ v₀ pq).map (bcrWireRebuild_freezeAddrItem addr₀) := by
@@ -190,20 +186,17 @@ private theorem bcrWireRebuild_trWireBytes_freezeAddrVar
 
 private theorem bcrWireRebuild_length_trWireMsg (v : UInt8) (rk : DY.Bytes) (c pc : UInt32)
     (ct pq : DY.Bytes) (ev : EncodingVariation) :
-    (DY.TrWire.trWireMsg v rk c pc ct pq ev).length =
-      1 + rk.length + 4 + 4 + ct.length + pq.length := by
+    (DY.TrWire.trWireMsg v rk c pc ct pq ev).length = 1 + rk.length + 4 + 4 + ct.length + pq.length := by
   simp only [DY.TrWire.trWireMsg]
   grind [DY.TrWire.TrWireMsg.SubF.length]
 
 private theorem bcrWireRebuild_parseTrSignalMsg_inv {t₀ : DY.Bytes} {msg₀ : TRSignalMsg}
     (hparse₀ : parseTrSignalMsg t₀ = some msg₀) :
-    ∃ (v₀ : UInt8) (pc₀ : UInt32) (ev₀ : EncodingVariation),
-      t₀ = DY.Concat.concat msg₀.wire msg₀.mac ∧
+    ∃ (v₀ : UInt8) (pc₀ : UInt32) (ev₀ : EncodingVariation), t₀ = DY.Concat.concat msg₀.wire msg₀.mac ∧
       msg₀.mac.length = Trunc.trunc8Length ∧
       msg₀.wire = DY.TrWire.trWireMsg v₀ msg₀.ratchetKey msg₀.counter pc₀ msg₀.ciphertext msg₀.pqRatchet ev₀ ∧
       msg₀.version = v₀ % 16 := by
-  obtain ⟨v₀, pc₀, ev₀, hwire₀, hver⟩ :=
-    G1.parseTrSignalMsg_eq_some_inv hparse₀
+  obtain ⟨v₀, pc₀, ev₀, hwire₀, hver⟩ := G1.parseTrSignalMsg_eq_some_inv hparse₀
   unfold parseTrSignalMsg at hparse₀
   simp only [Bind.bind, Option.bind_eq_some_iff, Pure.pure, Option.some.injEq] at hparse₀
   obtain ⟨⟨wire, mac⟩, hsp, f, _hwf, hmsg⟩ := hparse₀
@@ -225,36 +218,27 @@ private theorem bcrWireRebuild_parseTrSignalMsg_inv {t₀ : DY.Bytes} {msg₀ : 
 and identical concretized wire and MAC bytes, `recvSeed`, and `ownKeys`. -/
 theorem reselect_exists_of_macFn_unbundled
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ms : List Move} {body : HwBytes} {m : SignalMessage}
-    (hHist : G1.RecvHistInvTR interpretation S g r₀ ms)
+    {ms : List Move} {body : HwBytes} {m : SignalMessage} (hHist : G1.RecvHistInvTR interpretation S g r₀ ms)
     (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    {t₀ : DY.Bytes} {msg₀ : TRSignalMsg}
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms body)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hver₀ : msg₀.version = messageVersion)
+    {t₀ : DY.Bytes} {msg₀ : TRSignalMsg} (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms body)
+    (hparse₀ : parseTrSignalMsg t₀ = some msg₀) (hver₀ : msg₀.version = messageVersion)
     {st₀ : TRState} (hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms))
     {c c' : RecvChain} (hc_mem : c ∈ st₀.recv)
     (hγ_pk : gamma interpretation S g c.ratchetKey = m.senderRatchetKey.bytes.toList)
     (hrkK : c.ratchetKey.AttackerKnows (runTraceMoves r₀ ms))
-    {seed k_own : DY.Bytes}
-    (hcons₀ : consumeMessageKey c msg₀.counter = some (seed, c'))
-    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀)
-    (hMacBytes : body.drop (body.length - 8) =
+    {seed k_own : DY.Bytes} (hcons₀ : consumeMessageKey c msg₀.counter = some (seed, c'))
+    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀) (hMacBytes : body.drop (body.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₀.wire))
     (macFn : DY.Bytes → DY.Bytes)
     (hK : ∀ w, w.AttackerKnows (runTraceMoves r₀ ms) → (macFn w).AttackerKnows (runTraceMoves r₀ ms))
     (hγ : ∀ w, gamma interpretation S g w = gamma interpretation S g msg₀.wire →
       gamma interpretation S g (macFn w) = gamma interpretation S g msg₀.mac)
-    (hlen : ∀ w, (macFn w).length = Trunc.trunc8Length)
-    (hns : ∀ w, spqrHeaded (macFn w) = false) :
-    ∃ t₁ msg₁, msg₁.mac = macFn msg₁.wire ∧
-      (∃ (v₀ : UInt8) (c₀ pc₀ : UInt32) (ev₀ ev₁ : EncodingVariation),
-        msg₀.wire = DY.TrWire.trWireMsg v₀ msg₀.ratchetKey c₀ pc₀ msg₀.ciphertext
-          msg₀.pqRatchet ev₀ ∧
+    (hlen : ∀ w, (macFn w).length = Trunc.trunc8Length) (hns : ∀ w, spqrHeaded (macFn w) = false) :
+    ∃ t₁ msg₁, msg₁.mac = macFn msg₁.wire ∧ (∃ (v₀ : UInt8) (c₀ pc₀ : UInt32) (ev₀ ev₁ : EncodingVariation),
+        msg₀.wire = DY.TrWire.trWireMsg v₀ msg₀.ratchetKey c₀ pc₀ msg₀.ciphertext msg₀.pqRatchet ev₀ ∧
         t₀ = DY.Concat.concat msg₀.wire msg₀.mac ∧
         (ev₁ = ev₀ ∨ ∃ v : EncodingVariation, v ≠ canonicalVariation ∧ ev₁ = v) ∧
-        msg₁.wire = DY.TrWire.trWireMsg v₀ c.ratchetKey c₀ pc₀ msg₀.ciphertext
-          msg₀.pqRatchet ev₁ ∧
+        msg₁.wire = DY.TrWire.trWireMsg v₀ c.ratchetKey c₀ pc₀ msg₀.ciphertext msg₀.pqRatchet ev₁ ∧
         gamma interpretation S g msg₁.mac = gamma interpretation S g msg₀.mac ∧
         msg₁.version = msg₀.version ∧
         msg₁.ratchetKey = c.ratchetKey ∧ msg₁.counter = msg₀.counter ∧
@@ -264,12 +248,10 @@ theorem reselect_exists_of_macFn_unbundled
         parseTrSignalMsg t₁ = some msg₁) ∧
       recvSeed st₀ msg₁ = some seed ∧
       k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₁ ∧
-      body.drop (body.length - 8) =
-        gamma interpretation S g
+      body.drop (body.length - 8) = gamma interpretation S g
           (computeMac (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₁.wire) := by
   let tr := runTraceMoves r₀ ms
-  obtain ⟨v₀, pc₀, ev₀, ht₀_cat, hmac₀_len, hwire₀_eq, hver_raw⟩ :=
-    bcrWireRebuild_parseTrSignalMsg_inv hparse₀
+  obtain ⟨v₀, pc₀, ev₀, ht₀_cat, hmac₀_len, hwire₀_eq, hver_raw⟩ := bcrWireRebuild_parseTrSignalMsg_inv hparse₀
   have hsplit_kn : msg₀.wire.AttackerKnows tr ∧ msg₀.mac.AttackerKnows tr := by
     have hsp := Concat.attacker_knows_split t₀ (t₀.length - Trunc.trunc8Length) tr ht₀.1
     have hlen₀ : t₀.length - Trunc.trunc8Length = msg₀.wire.length := by
@@ -280,8 +262,7 @@ theorem reselect_exists_of_macFn_unbundled
     msg₀.ciphertext msg₀.pqRatchet ev₀ tr (hwire₀_eq ▸ hsplit_kn.1)
   obtain ⟨hwire₀_take, hmac₀_drop, _hmac₀_ns, htry₀⟩ := ht₀.2.2.2 msg₀ hparse₀
   obtain ⟨hct₀_gam, hrk₀_gam, hpq₀_gam, hctr₀_nat, hver₀_nat⟩ := htry₀ m htry
-  let addr₀ := g.addr (DY.TrWire.trWireMsg v₀ msg₀.ratchetKey msg₀.counter pc₀
-    msg₀.ciphertext msg₀.pqRatchet ev₀)
+  let addr₀ := g.addr (DY.TrWire.trWireMsg v₀ msg₀.ratchetKey msg₀.counter pc₀ msg₀.ciphertext msg₀.pqRatchet ev₀)
   let pqBytes := gamma interpretation S g msg₀.pqRatchet
   let v := bcrWireRebuild_freezeAddrVar addr₀ pqBytes ev₀
   have hv_ne : v ≠ canonicalVariation :=
@@ -300,12 +281,10 @@ theorem reselect_exists_of_macFn_unbundled
       ciphertext := msg₀.ciphertext
       pqRatchet := msg₀.pqRatchet }
   have hwire₁_kn : wire₁.AttackerKnows tr :=
-    DY.TrWire.attacker_knows_trWireMsg v₀ c.ratchetKey msg₀.counter pc₀
-      msg₀.ciphertext msg₀.pqRatchet ev₁ tr
+    DY.TrWire.attacker_knows_trWireMsg v₀ c.ratchetKey msg₀.counter pc₀ msg₀.ciphertext msg₀.pqRatchet ev₁ tr
       hrkK hargs₀.2.1 hargs₀.2.2
   have hmac₁_kn : mac₁.AttackerKnows tr := hK wire₁ hwire₁_kn
-  have ht₁_kn : t₁.AttackerKnows tr :=
-    Concat.attacker_knows_concat wire₁ mac₁ tr hwire₁_kn hmac₁_kn
+  have ht₁_kn : t₁.AttackerKnows tr := Concat.attacker_knows_concat wire₁ mac₁ tr hwire₁_kn hmac₁_kn
   have hmac₁_len : mac₁.length = Trunc.trunc8Length := hlen wire₁
   have hparse₁ : parseTrSignalMsg t₁ = some msg₁ := by
     unfold parseTrSignalMsg
@@ -316,19 +295,14 @@ theorem reselect_exists_of_macFn_unbundled
     dsimp only [t₁]
     rw [Concat.split_concat]
     dsimp only [wire₁, msg₁]
-    simp only [Bind.bind, Pure.pure, Option.bind_some, DY.TrWire.trWireMsgFields?_trWireMsg,
-      ← hver_raw]
+    simp only [Bind.bind, Pure.pure, Option.bind_some, DY.TrWire.trWireMsgFields?_trWireMsg, ← hver_raw]
   have hwire₁_gamma_eq : gamma interpretation S g wire₁ = gamma interpretation S g msg₀.wire := by
     dsimp only [wire₁, ev₁, v]
-    rw [hwire₀_eq, RecvRep.gamma_trWireMsg, RecvRep.gamma_trWireMsg,
-        hγ_pk, hrk₀_gam]
+    rw [hwire₀_eq, RecvRep.gamma_trWireMsg, RecvRep.gamma_trWireMsg, hγ_pk, hrk₀_gam]
     exact bcrWireRebuild_trWireBytes_freezeAddrVar addr₀ (g.addr wire₁) pqBytes ev₀ _
-  have hmac₁_gamma_eq : gamma interpretation S g mac₁ = gamma interpretation S g msg₀.mac :=
-    hγ wire₁ hwire₁_gamma_eq
-  have hwire₁_take : gamma interpretation S g wire₁ = body.take (body.length - 8) :=
-    hwire₁_gamma_eq.trans hwire₀_take
-  have hmac₁_drop : gamma interpretation S g mac₁ = body.drop (body.length - 8) :=
-    hmac₁_gamma_eq.trans hmac₀_drop
+  have hmac₁_gamma_eq : gamma interpretation S g mac₁ = gamma interpretation S g msg₀.mac := hγ wire₁ hwire₁_gamma_eq
+  have hwire₁_take : gamma interpretation S g wire₁ = body.take (body.length - 8) := hwire₁_gamma_eq.trans hwire₀_take
+  have hmac₁_drop : gamma interpretation S g mac₁ = body.drop (body.length - 8) := hmac₁_gamma_eq.trans hmac₀_drop
   have ht₁_gamma : gamma interpretation S g t₁ = body := by
     dsimp only [t₁]
     rw [RecvRep.gamma_concat, hwire₁_gamma_eq, hmac₁_gamma_eq, ← RecvRep.gamma_concat, ← ht₀_cat]
@@ -345,14 +319,11 @@ theorem reselect_exists_of_macFn_unbundled
   have hseed₁ : recvSeed st₀ msg₁ = some seed :=
     bcrWireRebuild_recvSeed_eq_some_of_mem_hist hHist hst₀ hc_mem hver₀ rfl hcons₀
   have hk_own₁ : k_own ∈ ownKeys r₀ tr st₀ msg₁ := hk_own
-  have hMacBytes₁ : body.drop (body.length - 8) =
-      gamma interpretation S g
+  have hMacBytes₁ : body.drop (body.length - 8) = gamma interpretation S g
         (computeMac (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₁.wire) := by
-    rw [bcrWireRebuild_gamma_computeMac_congr_wire interpretation S g _ _ _ msg₁.wire msg₀.wire
-      hwire₁_gamma_eq]
+    rw [bcrWireRebuild_gamma_computeMac_congr_wire interpretation S g _ _ _ msg₁.wire msg₀.wire hwire₁_gamma_eq]
     exact hMacBytes
-  exact ⟨t₁, msg₁, rfl,
-    ⟨v₀, msg₀.counter, pc₀, ev₀, ev₁, hwire₀_eq, ht₀_cat, Or.inr ⟨v, hv_ne, rfl⟩,
+  exact ⟨t₁, msg₁, rfl, ⟨v₀, msg₀.counter, pc₀, ev₀, ev₁, hwire₀_eq, ht₀_cat, Or.inr ⟨v, hv_ne, rfl⟩,
       rfl, hmac₁_gamma_eq, rfl, rfl, rfl, rfl, rfl, rfl, ht₁_rep, hparse₁⟩,
     hseed₁, hk_own₁, hMacBytes₁⟩
 
@@ -360,30 +331,22 @@ theorem reselect_exists_of_macFn_unbundled
 and identical concretized wire and MAC bytes, `recvSeed`, and `ownKeys`. -/
 theorem reselect_exists_mac_eq_unbundled
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ms : List Move} {body : HwBytes} {m : SignalMessage}
-    (hHist : G1.RecvHistInvTR interpretation S g r₀ ms)
+    {ms : List Move} {body : HwBytes} {m : SignalMessage} (hHist : G1.RecvHistInvTR interpretation S g r₀ ms)
     (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    {t₀ : DY.Bytes} {msg₀ : TRSignalMsg}
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms body)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hver₀ : msg₀.version = messageVersion)
+    {t₀ : DY.Bytes} {msg₀ : TRSignalMsg} (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms body)
+    (hparse₀ : parseTrSignalMsg t₀ = some msg₀) (hver₀ : msg₀.version = messageVersion)
     {st₀ : TRState} (hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms))
     {c c' : RecvChain} (hc_mem : c ∈ st₀.recv)
     (hγ_pk : gamma interpretation S g c.ratchetKey = m.senderRatchetKey.bytes.toList)
     (hrkK : c.ratchetKey.AttackerKnows (runTraceMoves r₀ ms))
-    {seed k_own : DY.Bytes}
-    (hcons₀ : consumeMessageKey c msg₀.counter = some (seed, c'))
-    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀)
-    (hMacBytes : body.drop (body.length - 8) =
+    {seed k_own : DY.Bytes} (hcons₀ : consumeMessageKey c msg₀.counter = some (seed, c'))
+    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀) (hMacBytes : body.drop (body.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₀.wire)) :
-    ∃ t₁ msg₁, msg₁.mac = msg₀.mac ∧
-      (∃ (v₀ : UInt8) (c₀ pc₀ : UInt32) (ev₀ ev₁ : EncodingVariation),
-        msg₀.wire = DY.TrWire.trWireMsg v₀ msg₀.ratchetKey c₀ pc₀ msg₀.ciphertext
-          msg₀.pqRatchet ev₀ ∧
+    ∃ t₁ msg₁, msg₁.mac = msg₀.mac ∧ (∃ (v₀ : UInt8) (c₀ pc₀ : UInt32) (ev₀ ev₁ : EncodingVariation),
+        msg₀.wire = DY.TrWire.trWireMsg v₀ msg₀.ratchetKey c₀ pc₀ msg₀.ciphertext msg₀.pqRatchet ev₀ ∧
         t₀ = DY.Concat.concat msg₀.wire msg₀.mac ∧
         (ev₁ = ev₀ ∨ ∃ v : EncodingVariation, v ≠ canonicalVariation ∧ ev₁ = v) ∧
-        msg₁.wire = DY.TrWire.trWireMsg v₀ c.ratchetKey c₀ pc₀ msg₀.ciphertext
-          msg₀.pqRatchet ev₁ ∧
+        msg₁.wire = DY.TrWire.trWireMsg v₀ c.ratchetKey c₀ pc₀ msg₀.ciphertext msg₀.pqRatchet ev₁ ∧
         gamma interpretation S g msg₁.mac = gamma interpretation S g msg₀.mac ∧
         msg₁.version = msg₀.version ∧
         msg₁.ratchetKey = c.ratchetKey ∧ msg₁.counter = msg₀.counter ∧
@@ -393,12 +356,10 @@ theorem reselect_exists_mac_eq_unbundled
         parseTrSignalMsg t₁ = some msg₁) ∧
       recvSeed st₀ msg₁ = some seed ∧
       k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₁ ∧
-      body.drop (body.length - 8) =
-        gamma interpretation S g
+      body.drop (body.length - 8) = gamma interpretation S g
           (computeMac (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₁.wire) := by
   let tr := runTraceMoves r₀ ms
-  obtain ⟨_v₀, _pc₀, _ev₀, ht₀_cat, hmac₀_len, _hwire₀_eq, _hver_raw⟩ :=
-    bcrWireRebuild_parseTrSignalMsg_inv hparse₀
+  obtain ⟨_v₀, _pc₀, _ev₀, ht₀_cat, hmac₀_len, _hwire₀_eq, _hver_raw⟩ := bcrWireRebuild_parseTrSignalMsg_inv hparse₀
   have hmac₀_kn : msg₀.mac.AttackerKnows tr := by
     have hsp := Concat.attacker_knows_split t₀ (t₀.length - Trunc.trunc8Length) tr ht₀.1
     have hlen₀ : t₀.length - Trunc.trunc8Length = msg₀.wire.length := by

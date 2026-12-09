@@ -41,6 +41,8 @@ open DY.Libsignal.PQXDH.Refinement (kyberEncapsSymbol kyberDecapsSymbol)
 open CryptoVerification.SignalSession (CliHooks CliReachesSampleNttStuck Inputs Outcome cliRun
   realCrypto realPqxdhPrims)
 
+open CryptoVerification.LibsignalSpqrV1 (spqrV1)
+
 /-- Agreement between `CliHooks` `W` and `ExternInterpretation` `interp` on the seven primitives
 evaluated through `interp` by the symbolic model and `gamma`: SHA-256 compression (`C.F`),
 AES-256-CBC (`C.E`, `C.D`), X25519 (`C.X`, `C.pubKey`), and Kyber-1024 (`Q.encaps`, `Q.decaps`).
@@ -49,18 +51,14 @@ is used only in SPQR V1 (`realSpqr*` at `realPqxdhPrims.K`), and SHA-512 compres
 used only in XEdDSA prekey-bundle verification (`DY.Signature` and `HonestBundle`). -/
 @[expose] def HooksMatchInterpretation (interp : ExternInterpretation) (W : CliHooks) : Prop :=
   W.C.F = sha256CompressFunction interp ∧
-  (∀ p k iv : ByteString, k.length = 32 → iv.length = 16 →
-    interp aesCbcEncryptSymbol [p, k, iv] =
+  (∀ p k iv : ByteString, k.length = 32 → iv.length = 16 → interp aesCbcEncryptSymbol [p, k, iv] =
       some (CryptoGames.LibsignalSession.aesCbcEncrypt W.C.E (CryptoGames.HKDF.bytesToKey32 k)
         (CryptoGames.CBC.bytesToBlock iv) p)) ∧
-  (∀ c k iv : ByteString, k.length = 32 → iv.length = 16 →
-    interp aesCbcDecryptSymbol [c, k, iv] =
+  (∀ c k iv : ByteString, k.length = 32 → iv.length = 16 → interp aesCbcDecryptSymbol [c, k, iv] =
       CryptoGames.LibsignalSession.aesCbcDecrypt W.C.D (CryptoGames.HKDF.bytesToKey32 k)
         (CryptoGames.CBC.bytesToBlock iv) c) ∧
-  (∀ a b : List.Vector (BitVec 8) 32,
-    interp x25519AgreementSymbol [a.toList, b.toList] = some (W.C.X a b).toList) ∧
-  (∀ a : List.Vector (BitVec 8) 32,
-    interp x25519PublicKeySymbol [a.toList] = some (W.C.pubKey a).toList) ∧
+  (∀ a b : List.Vector (BitVec 8) 32, interp x25519AgreementSymbol [a.toList, b.toList] = some (W.C.X a b).toList) ∧
+  (∀ a : List.Vector (BitVec 8) 32, interp x25519PublicKeySymbol [a.toList] = some (W.C.pubKey a).toList) ∧
   (∀ (pk : List.Vector (BitVec 8) 1568) (rand : List.Vector (BitVec 8) 32),
     interp kyberEncapsSymbol [pk.toList, rand.toList] =
       some ((W.Q.encaps pk rand).1.toList ++ (W.Q.encaps pk rand).2.toList)) ∧
@@ -74,8 +72,7 @@ from `CliBinaryPq.lean`). -/
 /-- Extern interpretation `interp` agrees with the closed primitives executed by the linked ELF
 (`HooksMatchInterpretation interp realCliHooks`; `realCliHooks.C.E = aes256Enc` and
 `realCliHooks.C.D = aes256Dec` hold definitionally). -/
-@[expose] def RealPrimsMatch (interp : ExternInterpretation) : Prop :=
-  HooksMatchInterpretation interp realCliHooks
+@[expose] def RealPrimsMatch (interp : ExternInterpretation) : Prop := HooksMatchInterpretation interp realCliHooks
 
 /-- The real primitives obey the symbolic laws: some extern interpretation satisfies
 `ExternContractsHoldCli` and agrees with `realCliHooks`. -/
@@ -90,9 +87,7 @@ agreeing with the real primitives. -/
 @[expose] def CliElfProgressLegacy (elf : ElfImage) : Prop :=
   ∀ interp : ExternInterpretation, ExternContractsHoldCli interp → RealPrimsMatch interp →
   ∀ r : ProtocolSetup, ProtocolSetupWF r →
-  ∀ t : CliTurn,
-    CliReachable (elfRel elf) interp r
-      (CliTurn.init (initDirs interp r)) t →
+  ∀ t : CliTurn, CliReachable (elfRel elf) interp r (CliTurn.init (initDirs interp r)) t →
   ∀ (c : CliCall) (i : CryptoVerification.SignalSession.Inputs),
     ValidCall interp r t c → InputsFor c (t.dirs c.party) i →
     cliRun elf i ≠ none ∨ CliReachesSampleNttStuck elf i
@@ -107,8 +102,7 @@ agreeing with the real primitives. -/
 @[expose] def spqrIdxOfBytes? (idxBytes : HwBytes) : Option (BitVec 32) :=
   match idxBytes with
   | [b0, b1, b2, b3] =>
-      some (BitVec.ofNat 32
-        (b0.toNat + (b1.toNat <<< 8) + (b2.toNat <<< 16) + (b3.toNat <<< 24)))
+      some (BitVec.ofNat 32 (b0.toNat + (b1.toNat <<< 8) + (b2.toNat <<< 16) + (b3.toNat <<< 24)))
   | _ => none
 
 /-- Serialized initial SPQR V1 state (`CryptoVerification.LibsignalSpqrV1.initialState` at
@@ -137,8 +131,7 @@ authentication key `k` and 1-byte direction parameter `p`, evaluated with `realC
         (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith realCrypto.F) k dir.switch
         CryptoVerification.LibsignalSpqrV1.DEFAULT_CHAIN_PARAMS.intoPb with
       | .ok chain0 =>
-          match chain0.recvKey
-            (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith realCrypto.F) 0#64 idx with
+          match chain0.recvKey (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith realCrypto.F) 0#64 idx with
           | .ok (_, key) => key
           | .error _ => []
       | .error _ => []
@@ -146,21 +139,21 @@ authentication key `k` and 1-byte direction parameter `p`, evaluated with `realC
 
 /-- Post-state bytes of SPQR V1 `send` (`spqrV1 realCrypto.F realPqxdhPrims.K`), or `[]` on error. -/
 @[expose] noncomputable def realSpqrSendState (st coins : HwBytes) : HwBytes :=
-  match (CryptoVerification.LibsignalSpqrV1.spqrV1 realCrypto.F realPqxdhPrims.K).send st coins with
+  match (spqrV1 realCrypto.F realPqxdhPrims.K).send st coins with
   | some (st', _, _) => st'
   | none => []
 
 /-- Emitted step key bytes of SPQR V1 `send` (`spqrV1 realCrypto.F realPqxdhPrims.K`), or `[]`
 when no step secret is emitted or on error. -/
 @[expose] noncomputable def realSpqrSendKey (st coins : HwBytes) : HwBytes :=
-  match (CryptoVerification.LibsignalSpqrV1.spqrV1 realCrypto.F realPqxdhPrims.K).send st coins with
+  match (spqrV1 realCrypto.F realPqxdhPrims.K).send st coins with
   | some (_, some v, _) => v.toList
   | _ => []
 
 /-- Serialized protocol message bytes of SPQR V1 `send` (`spqrV1 realCrypto.F realPqxdhPrims.K`),
 or `[]` on error. -/
 @[expose] noncomputable def realSpqrSendMsg (st coins : HwBytes) : HwBytes :=
-  match (CryptoVerification.LibsignalSpqrV1.spqrV1 realCrypto.F realPqxdhPrims.K).send st coins with
+  match (spqrV1 realCrypto.F realPqxdhPrims.K).send st coins with
   | some (_, _, msg) => msg
   | none => []
 
@@ -207,17 +200,13 @@ RFC 7748-clamped secret key under `interp`). -/
 
 /-- CLI trace refinement over run relation `R` from `initDirs` at the real primitives, with `S`
 given by `withRealSpqr interp T`. -/
-@[expose] def CompRefinesCliForLegacy
-    (R : Inputs → Option Outcome → Prop) : Prop :=
+@[expose] def CompRefinesCliForLegacy (R : Inputs → Option Outcome → Prop) : Prop :=
   ∀ interp : ExternInterpretation, ExternContractsHoldCli interp → RealPrimsMatch interp →
   ∀ r : ProtocolSetup, ProtocolSetupWF r →
   ∃ T : SetupSymbolSemantics,
     let S := withRealSpqr interp T
-    ∀ evs : List CliEvent,
-      CliTraces R interp r (CliTurn.init (initDirs interp r)) evs →
-      InvertsGuarded interp r evs →
-        (∃ g ss vis, Explains interp r S g ss vis evs) ∨
-          CollisionAfterExplainedPrefix interp r S evs
+    ∀ evs : List CliEvent, CliTraces R interp r (CliTurn.init (initDirs interp r)) evs → InvertsGuarded interp r evs →
+        (∃ g ss vis, Explains interp r S g ss vis evs) ∨ CollisionAfterExplainedPrefix interp r S evs
 
 /-- Whole-protocol refinement and progress for ELF image `bytes` at the real primitives: the real
 primitives obey the symbolic laws (`RealPrimsAdmissibleLegacy`); `bytes` parses as `elf` (with its 5
@@ -226,11 +215,7 @@ primitives obey the symbolic laws (`RealPrimsAdmissibleLegacy`); `bytes` parses 
 with `ValidCall` / `InputsFor` / `LeaksFrom`, and `InvertsGuarded`; no `RealHooksAgreeOnInput`
 filter under `elfRel elf`) is explained by the composed model with real SPQR V1 semantics
 (`withRealSpqr`) or hits a cryptographic collision after an explained prefix. -/
-@[expose] def CompRefinesCliBinaryLegacy (bytes : List (BitVec 8)) : Prop :=
-  RealPrimsAdmissibleLegacy ∧
-  ∃ elf : ElfImage,
-    ElfImage.parse bytes = .ok elf ∧
-    CliElfProgressLegacy elf ∧
-    CompRefinesCliForLegacy (elfRel elf)
+@[expose] def CompRefinesCliBinaryLegacy (bytes : List (BitVec 8)) : Prop := RealPrimsAdmissibleLegacy ∧
+  ∃ elf : ElfImage, ElfImage.parse bytes = .ok elf ∧ CliElfProgressLegacy elf ∧ CompRefinesCliForLegacy (elfRel elf)
 
 end DY.Libsignal.Composed.Refinement.Cli

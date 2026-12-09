@@ -52,21 +52,21 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF
 
+open DY.Libsignal.PQXDH (PQXDHEvent PQXDHState)
+open DY.ProtocolEvent (logEvent_eq_1)
+open DY.TraceEntryHas (proj)
+
 cref_open
 open Symbolic.Swarm.CREF.TR (StE EvE NetE)
 open DY.Libsignal.TripleRatchet (SessionInfo)
 open DY.Libsignal.TripleRatchet
 
 private abbrev PQStEntry :=
-  PersistentGlobalState.State.ExecEntryT
-    (PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)
+  PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState PQXDHState)
 private abbrev TREntryP := DY.ProtocolEvent.ExecEntryT TREvent
-private abbrev StEntryP :=
-  PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
-private abbrev PQEvEntryP :=
-  DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent
-private abbrev CEvEntryP :=
-  DY.ProtocolEvent.ExecEntryT DY.Libsignal.Composed.ComposedEvent
+private abbrev StEntryP := PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
+private abbrev PQEvEntryP := DY.ProtocolEvent.ExecEntryT PQXDHEvent
+private abbrev CEvEntryP := DY.ProtocolEvent.ExecEntryT DY.Libsignal.Composed.ComposedEvent
 
 /-! ## Setup Trace Helpers -/
 
@@ -78,22 +78,18 @@ private theorem rpkP_at?_eq_none_of_le {E : Type} [ExecTraceTypes.Has E]
 
 private theorem rpkP_at?_append_non_entry {E1 E2 : Type} [ExecTraceTypes.Has E1]
     [ExecTraceTypes.Has E2] (tr : ExecTrace) (e : E1)
-    (hproj : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = none)
-    (i : Nat) :
+    (hproj : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = none) (i : Nat) :
     ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) :=
   _root_.Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.at?_append_non_entry tr e hproj i
 
 private abbrev rpkP_sent (tr : ExecTrace) : List DY.Bytes :=
   List.filterMap (fun x => Trace.getMessageSentAt x tr) (newIndices Trace.nil tr)
 
-private theorem rpkP_newSent_append_aux {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E) :
-    rpkP_sent (tr.append e) =
-      rpkP_sent tr ++
+private theorem rpkP_newSent_append_aux {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
+    rpkP_sent (tr.append e) = rpkP_sent tr ++
         (((tr.append e).at? tr.length : Option DY.Network.ExecEntryT).map (·.msg)).toList := by
   have hlen0 : (Trace.nil : ExecTrace).length = 0 := DY.Trace.length_eq_1
-  have hcongr :
-      List.filterMap (fun i => Trace.getMessageSentAt i (tr.append e)) (newIndices Trace.nil tr) =
+  have hcongr : List.filterMap (fun i => Trace.getMessageSentAt i (tr.append e)) (newIndices Trace.nil tr) =
       rpkP_sent tr := by
     unfold rpkP_sent
     refine List.filterMap_congr fun i hi => ?_
@@ -112,39 +108,31 @@ private theorem rpkP_newSent_append_net (tr : ExecTrace) (b : DY.Bytes) :
   rw [rpkP_newSent_append_aux, TR.at?_append_self]
   rfl
 
-private theorem rpkP_newSent_append_nonNet {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E)
-    (hproj : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option DY.Network.ExecEntryT) = none) :
+private theorem rpkP_newSent_append_nonNet {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
+    (hproj : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option DY.Network.ExecEntryT) = none) :
     rpkP_sent (tr.append e) = rpkP_sent tr := by
   rw [rpkP_newSent_append_aux, TR.at?_append_eq_of_proj tr e rfl none hproj]
   simp
 
-private theorem rpkP_newSent_setupTr1 (a : Participant) :
-    rpkP_sent (TR.setupTr1 a) =
+private theorem rpkP_newSent_setupTr1 (a : Participant) : rpkP_sent (TR.setupTr1 a) =
       [DY.DiffieHellman.dhPk (randTerm 0 32), DY.Signature.vk (randTerm 0 32)] := by
   unfold TR.setupTr1
-  rw [rpkP_newSent_append_nonNet _ _ rfl,
-    rpkP_newSent_append_net, rpkP_newSent_append_net,
+  rw [rpkP_newSent_append_nonNet _ _ rfl, rpkP_newSent_append_net, rpkP_newSent_append_net,
     rpkP_newSent_append_nonNet _ _ rfl, rpkP_newSent_append_nonNet _ _ rfl]
   unfold rpkP_sent newIndices
   simp [DY.Trace.length_eq_1]
 
-private theorem rpkP_newSent_setupTr2 (a b : Participant) :
-    rpkP_sent (TR.setupTr2 a b) =
+private theorem rpkP_newSent_setupTr2 (a b : Participant) : rpkP_sent (TR.setupTr2 a b) =
       [DY.DiffieHellman.dhPk (randTerm 0 32), DY.Signature.vk (randTerm 0 32),
        DY.DiffieHellman.dhPk (randTerm 5 32), DY.Signature.vk (randTerm 5 32)] := by
   unfold TR.setupTr2
-  rw [rpkP_newSent_append_nonNet _ _ rfl,
-    rpkP_newSent_append_net, rpkP_newSent_append_net,
+  rw [rpkP_newSent_append_nonNet _ _ rfl, rpkP_newSent_append_net, rpkP_newSent_append_net,
     rpkP_newSent_append_nonNet _ _ rfl, rpkP_newSent_append_nonNet _ _ rfl,
     rpkP_newSent_setupTr1]
   rfl
 
-private theorem rpkP_newSent_setupTr3 (a b : Participant) :
-    rpkP_sent (TR.setupTr3 a b) =
-      rpkP_sent (TR.setupTr2 a b) ++
-        [DY.DiffieHellman.dhPk (randTerm 10 32),
+private theorem rpkP_newSent_setupTr3 (a b : Participant) : rpkP_sent (TR.setupTr3 a b) =
+      rpkP_sent (TR.setupTr2 a b) ++ [DY.DiffieHellman.dhPk (randTerm 10 32),
          DY.Signature.sign (randTerm 5 32) (randTerm 11 64)
            (DY.Libsignal.PQXDH.encodeEC (DY.DiffieHellman.dhPk (randTerm 10 32)))] := by
   unfold TR.setupTr3
@@ -153,10 +141,8 @@ private theorem rpkP_newSent_setupTr3 (a b : Participant) :
     rpkP_newSent_append_nonNet _ _ rfl, rpkP_newSent_append_nonNet _ _ rfl]
   simp [List.append_assoc]
 
-private theorem rpkP_newSent_setupTr4 (a b : Participant) :
-    rpkP_sent (TR.setupTr4 a b) =
-      rpkP_sent (TR.setupTr3 a b) ++
-        [DY.PQKem.kemPk (randTerm 16 64),
+private theorem rpkP_newSent_setupTr4 (a b : Participant) : rpkP_sent (TR.setupTr4 a b) =
+      rpkP_sent (TR.setupTr3 a b) ++ [DY.PQKem.kemPk (randTerm 16 64),
          DY.Signature.sign (randTerm 5 32) (randTerm 17 64)
            (DY.Libsignal.PQXDH.encodeKEM (DY.PQKem.kemPk (randTerm 16 64)))] := by
   unfold TR.setupTr4
@@ -165,15 +151,13 @@ private theorem rpkP_newSent_setupTr4 (a b : Participant) :
     rpkP_newSent_append_nonNet _ _ rfl, rpkP_newSent_append_nonNet _ _ rfl]
   simp [List.append_assoc]
 
-private theorem rpkP_newSent_setupTr5 (a b : Participant) :
-    rpkP_sent (TR.setupTr5 a b) =
+private theorem rpkP_newSent_setupTr5 (a b : Participant) : rpkP_sent (TR.setupTr5 a b) =
       rpkP_sent (TR.setupTr4 a b) ++ [DY.DiffieHellman.dhPk (randTerm 22 32)] := by
   unfold TR.setupTr5
   rw [rpkP_newSent_append_net, rpkP_newSent_append_nonNet _ _ rfl,
     rpkP_newSent_append_nonNet _ _ rfl, rpkP_newSent_append_nonNet _ _ rfl]
 
-private theorem rpkP_setupSecret_eq (r : ProtocolSetup) (hne : r.alice ≠ r.bob) :
-    setupSecret r 0 = randTerm 0 32 ∧
+private theorem rpkP_setupSecret_eq (r : ProtocolSetup) (hne : r.alice ≠ r.bob) : setupSecret r 0 = randTerm 0 32 ∧
     setupSecret r 1 = randTerm 5 32 ∧
     setupSecret r 2 = randTerm 10 32 ∧
     setupSecret r 4 = randTerm 16 64 ∧
@@ -184,14 +168,11 @@ private theorem rpkP_setupSecret_eq (r : ProtocolSetup) (hne : r.alice ≠ r.bob
 private theorem rpkP_setupPublic_eq (r : ProtocolSetup) (hne : r.alice ≠ r.bob) :
     setupPublic r 0 = DY.DiffieHellman.dhPk (randTerm 0 32) ∧
     setupPublic r 2 = DY.DiffieHellman.dhPk (randTerm 5 32) := by
-  change (rpkP_sent (setupTrace r))[0]?.getD (randTerm 0 0) =
-      DY.DiffieHellman.dhPk (randTerm 0 32) ∧
-    (rpkP_sent (setupTrace r))[2]?.getD (randTerm 0 0) =
-      DY.DiffieHellman.dhPk (randTerm 5 32)
+  change (rpkP_sent (setupTrace r))[0]?.getD (randTerm 0 0) = DY.DiffieHellman.dhPk (randTerm 0 32) ∧
+    (rpkP_sent (setupTrace r))[2]?.getD (randTerm 0 0) = DY.DiffieHellman.dhPk (randTerm 5 32)
   rw [TR.setupTrace_eq r hne]
   cases r.withOpk <;>
-    simp [rpkP_newSent_setupTr5, rpkP_newSent_setupTr4, rpkP_newSent_setupTr3,
-      rpkP_newSent_setupTr2]
+    simp [rpkP_newSent_setupTr5, rpkP_newSent_setupTr4, rpkP_newSent_setupTr3, rpkP_newSent_setupTr2]
 
 /-! ## `PQFrame` and `NoPQ` -/
 
@@ -201,18 +182,15 @@ private def PQFrame (t t' : ExecTrace) : Prop :=
     (t'.at? i : Option PQEvEntryP) = some (EvE (.IdentityRegistered p pk vk hh)) →
     (t.at? i : Option PQEvEntryP) = some (EvE (.IdentityRegistered p pk vk hh)))
 
-private theorem PQFrame.refl (t : ExecTrace) : PQFrame t t :=
-  ⟨fun _ => rfl, fun _ _ _ _ _ h => h⟩
+private theorem PQFrame.refl (t : ExecTrace) : PQFrame t t := ⟨fun _ => rfl, fun _ _ _ _ _ h => h⟩
 
-private theorem PQFrame.trans {t₁ t₂ t₃ : ExecTrace} (h₁ : PQFrame t₁ t₂) (h₂ : PQFrame t₂ t₃) :
-    PQFrame t₁ t₃ :=
+private theorem PQFrame.trans {t₁ t₂ t₃ : ExecTrace} (h₁ : PQFrame t₁ t₂) (h₂ : PQFrame t₂ t₃) : PQFrame t₁ t₃ :=
   ⟨fun i => (h₂.1 i).trans (h₁.1 i), fun i p pk vk hh h => h₁.2 i p pk vk hh (h₂.2 i p pk vk hh h)⟩
 
 private theorem rpkP_at?_append_cases {E1 E2 : Type} [ExecTraceTypes.Has E1]
     [ExecTraceTypes.Has E2] {tr : ExecTrace} {e : E1} {x : E2} {i : Nat}
     (h : ((tr.append e).at? i : Option E2) = some x) :
-    (tr.at? i : Option E2) = some x ∨
-      (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = some x := by
+    (tr.at? i : Option E2) = some x ∨ (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = some x := by
   by_cases hlt : i < tr.length
   · left; rwa [TR.at?_append_of_lt (E2 := E2) tr e hlt] at h
   · by_cases heq : i = tr.length
@@ -222,10 +200,9 @@ private theorem rpkP_at?_append_cases {E1 E2 : Type} [ExecTraceTypes.Has E1]
       cases h
 
 private theorem PQFrame.append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
-    (hst : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option PQStEntry) = none)
+    (hst : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option PQStEntry) = none)
     (hev : ∀ (p : Participant) (pk vk : DY.Bytes) (hh : Bool),
-      (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option PQEvEntryP) ≠
+      (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option PQEvEntryP) ≠
         some (EvE (.IdentityRegistered p pk vk hh))) :
     PQFrame tr (tr.append e) := by
   refine ⟨fun i => rpkP_at?_append_non_entry tr e hst i, fun i p pk vk hh h => ?_⟩
@@ -233,15 +210,13 @@ private theorem PQFrame.append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace
   · exact h1
   · exact absurd h2 (hev p pk vk hh)
 
-@[reducible] private def isIdRegEv : DY.Libsignal.PQXDH.PQXDHEvent → Bool
+@[reducible] private def isIdRegEv : PQXDHEvent → Bool
   | .IdentityRegistered _ _ _ _ => true
   | _ => false
 
-private def NoPQ {α : Type} (x : Traceful α) : Prop :=
-  ∀ tr : ExecTrace, PQFrame tr (x.run tr).2.val
+private def NoPQ {α : Type} (x : Traceful α) : Prop := ∀ tr : ExecTrace, PQFrame tr (x.run tr).2.val
 
-private theorem NoPQ.of_id {α : Type} {x : Traceful α}
-    (h : ∀ tr, (x.run tr).2.val = tr) : NoPQ x := by
+private theorem NoPQ.of_id {α : Type} {x : Traceful α} (h : ∀ tr, (x.run tr).2.val = tr) : NoPQ x := by
   intro tr; rw [h tr]; exact PQFrame.refl tr
 
 private theorem NoPQ.pure {α : Type} (a : α) : NoPQ (Pure.pure a : Traceful α) :=
@@ -250,41 +225,34 @@ private theorem NoPQ.pure {α : Type} (a : α) : NoPQ (Pure.pure a : Traceful α
 private theorem NoPQ.failure {α : Type} : NoPQ (Alternative.failure : Traceful α) :=
   NoPQ.of_id fun _ => by rw [DY.Traceful.run_failure]
 
-private theorem NoPQ.getEntry {E : Type} [ExecTraceTypes.Has E] (i : Nat) :
-    NoPQ (DY.getEntry i : Traceful E) :=
+private theorem NoPQ.getEntry {E : Type} [ExecTraceTypes.Has E] (i : Nat) : NoPQ (DY.getEntry i : Traceful E) :=
   NoPQ.of_id fun _ => by rw [DY.getEntry_eq_1, DY.Traceful.run_mk]
 
 private theorem NoPQ.getLocalState (p : Participant) (h : Nat) :
     NoPQ (PersistentLocalState.getLocalState p h : Traceful TRState) :=
   NoPQ.of_id (Symbolic.Swarm.COMPOSED.CompTrace.getLocalState_tr_snd p h)
 
-private theorem NoPQ.receiveMessage (h : Nat) :
-    NoPQ (Network.receiveMessage h) :=
+private theorem NoPQ.receiveMessage (h : Nat) : NoPQ (Network.receiveMessage h) :=
   NoPQ.of_id (Symbolic.Swarm.COMPOSED.CompTrace.receiveMessage_snd h)
 
-private theorem NoPQ.guardP (p : Prop) [Decidable p] :
-    NoPQ (_root_.guard p : Traceful Unit) := by
+private theorem NoPQ.guardP (p : Prop) [Decidable p] : NoPQ (_root_.guard p : Traceful Unit) := by
   unfold _root_.guard; split
   · exact NoPQ.pure _
   · exact NoPQ.failure
 
-private theorem NoPQ.guardTrace (p : ExecTrace → Bool) :
-    NoPQ (TripleRatchet.guardTrace p) :=
+private theorem NoPQ.guardTrace (p : ExecTrace → Bool) : NoPQ (TripleRatchet.guardTrace p) :=
   NoPQ.of_id fun _ => by unfold TripleRatchet.guardTrace; rw [DY.Traceful.run_mk]
 
-private theorem NoPQ.requireTracePredicate (p : ExecTrace → Bool) :
-    NoPQ (DY.Libsignal.PQXDH.guardTrace p) :=
+private theorem NoPQ.requireTracePredicate (p : ExecTrace → Bool) : NoPQ (DY.Libsignal.PQXDH.guardTrace p) :=
   NoPQ.of_id fun _ => by unfold DY.Libsignal.PQXDH.guardTrace; rw [DY.Traceful.run_mk]
 
-private theorem NoPQ.monadLiftErr {α : Type} (x : Err α) :
-    NoPQ (monadLift x : Traceful α) :=
+private theorem NoPQ.monadLiftErr {α : Type} (x : Err α) : NoPQ (monadLift x : Traceful α) :=
   NoPQ.of_id fun _ => by dsimp only [monadLift, MonadLift.monadLift]; rw [DY.Traceful.run_mk]
 
 private theorem NoPQ.traceLength : NoPQ TripleRatchet.traceLength :=
   NoPQ.of_id fun _ => by unfold TripleRatchet.traceLength; rw [DY.Traceful.run_mk]
 
-private theorem NoPQ.bind {α β : Type} {x : Traceful α} {f : α → Traceful β}
-    (hx : NoPQ x) (hf : ∀ a, NoPQ (f a)) :
+private theorem NoPQ.bind {α β : Type} {x : Traceful α} {f : α → Traceful β} (hx : NoPQ x) (hf : ∀ a, NoPQ (f a)) :
     NoPQ (x >>= f) := by
   intro tr
   have h1 := hx tr
@@ -293,81 +261,66 @@ private theorem NoPQ.bind {α β : Type} {x : Traceful α} {f : α → Traceful 
   · rw [h] at h1; exact h1
   · rw [h] at h1; exact PQFrame.trans h1 (hf a trMid)
 
-private theorem NoPQ.prodCasesOn {α β γ : Type} (p : α × β) (f : α → β → Traceful γ)
-    (hf : ∀ a b, NoPQ (f a b)) :
+private theorem NoPQ.prodCasesOn {α β γ : Type} (p : α × β) (f : α → β → Traceful γ) (hf : ∀ a b, NoPQ (f a b)) :
     NoPQ (Prod.casesOn p f) := by
   rcases p with ⟨a, b⟩; exact hf a b
 
-private theorem NoPQ.optionCasesOn {α β : Type} (o : Option α)
-    (noneCase : Traceful β) (someCase : α → Traceful β)
+private theorem NoPQ.optionCasesOn {α β : Type} (o : Option α) (noneCase : Traceful β) (someCase : α → Traceful β)
     (hn : NoPQ noneCase) (hs : ∀ a, NoPQ (someCase a)) :
     NoPQ (Option.casesOn o noneCase someCase) := by
   rcases o with _ | a
   · exact hn
   · exact hs a
 
-private theorem NoPQ.getLocalStatePQ (p : Participant) (h : Nat) :
-    NoPQ (PersistentLocalState.getLocalState p h :
-      Traceful DY.Libsignal.PQXDH.PQXDHState) :=
+private theorem NoPQ.getLocalStatePQ (p : Participant) (h : Nat) : NoPQ (PersistentLocalState.getLocalState p h :
+      Traceful PQXDHState) :=
   NoPQ.of_id (Symbolic.Swarm.COMPOSED.CompTrace.getLocalState_pq_snd p h)
 
-private theorem NoPQ.getKey (p : Participant) (h : Nat)
-    (kind : DY.Libsignal.PQXDH.KeyKind) :
+private theorem NoPQ.getKey (p : Participant) (h : Nat) (kind : DY.Libsignal.PQXDH.KeyKind) :
     NoPQ (DY.Libsignal.PQXDH.getKey p h kind) := by
   unfold DY.Libsignal.PQXDH.getKey
   refine NoPQ.bind (NoPQ.getLocalStatePQ p h) fun _ => ?_
   exact NoPQ.bind (NoPQ.guardP _) fun _ => NoPQ.pure _
 
-private theorem NoPQ.lookupIdentity (p : Participant) (h : Nat) :
-    NoPQ (DY.Libsignal.PQXDH.lookupIdentity p h) := by
+private theorem NoPQ.lookupIdentity (p : Participant) (h : Nat) : NoPQ (DY.Libsignal.PQXDH.lookupIdentity p h) := by
   unfold DY.Libsignal.PQXDH.lookupIdentity
   refine NoPQ.bind (NoPQ.getEntry h) fun _ => ?_
   split
   · exact NoPQ.bind (NoPQ.guardP _) fun _ => NoPQ.pure _
   · exact NoPQ.failure
 
-private theorem NoPQ.genRand (n : Nat) :
-    NoPQ (Random.genRand n : Traceful DY.Bytes) := by
+private theorem NoPQ.genRand (n : Nat) : NoPQ (Random.genRand n : Traceful DY.Bytes) := by
   intro tr
   simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
     DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact PQFrame.append tr (⟨n⟩ : Random.ExecEntryT) rfl (fun _ _ _ _ h => by cases h)
 
-private theorem NoPQ.sendMessage (m : DY.Bytes) :
-    NoPQ (Network.sendMessage m) := by
+private theorem NoPQ.sendMessage (m : DY.Bytes) : NoPQ (Network.sendMessage m) := by
   intro tr
-  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_mk]
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact PQFrame.append tr (⟨m⟩ : Network.ExecEntryT) rfl (fun _ _ _ _ h => by cases h)
 
 private theorem NoPQ.storeLocalState (p : Participant) (st : TRState) :
     NoPQ (PersistentLocalState.storeLocalState p st) := by
   intro tr
-  rw [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+  rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact PQFrame.append tr (⟨⟨p, st⟩⟩ : StEntryP) rfl (fun _ _ _ _ h => by cases h)
 
-private theorem NoPQ.logEventPQ (ev : DY.Libsignal.PQXDH.PQXDHEvent)
-    (hne : isIdRegEv ev = false) :
+private theorem NoPQ.logEventPQ (ev : PQXDHEvent) (hne : isIdRegEv ev = false) :
     NoPQ (DY.ProtocolEvent.logEvent ev) := by
   intro tr
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact PQFrame.append tr (⟨ev⟩ : PQEvEntryP) rfl (fun _ _ _ _ h => by cases h; cases hne)
 
-private theorem NoPQ.logEventC (ev : DY.Libsignal.Composed.ComposedEvent) :
-    NoPQ (DY.ProtocolEvent.logEvent ev) := by
+private theorem NoPQ.logEventC (ev : DY.Libsignal.Composed.ComposedEvent) : NoPQ (DY.ProtocolEvent.logEvent ev) := by
   intro tr
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact PQFrame.append tr (⟨ev⟩ : CEvEntryP) rfl (fun _ _ _ _ h => by cases h)
 
-private theorem NoPQ.logEventTR (ev : TREvent) :
-    NoPQ (DY.ProtocolEvent.logEvent ev) := by
+private theorem NoPQ.logEventTR (ev : TREvent) : NoPQ (DY.ProtocolEvent.logEvent ev) := by
   intro tr
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
   exact PQFrame.append tr (⟨ev⟩ : TREntryP) rfl (fun _ _ _ _ h => by cases h)
 
 private theorem NoPQ.logMessageKeyAndStore (me : Participant)
@@ -377,22 +330,19 @@ private theorem NoPQ.logMessageKeyAndStore (me : Participant)
   unfold TripleRatchet.logMessageKeyAndStore
   exact NoPQ.bind (NoPQ.logEventTR _) fun _ => NoPQ.storeLocalState _ _
 
-private theorem NoPQ.receiveSignalMsg (msgIdx : Nat) :
-    NoPQ (TripleRatchet.receiveSignalMsg msgIdx) := by
+private theorem NoPQ.receiveSignalMsg (msgIdx : Nat) : NoPQ (TripleRatchet.receiveSignalMsg msgIdx) := by
   unfold TripleRatchet.receiveSignalMsg
   refine NoPQ.bind (NoPQ.receiveMessage msgIdx) fun _ => ?_
   split
   · exact NoPQ.bind (NoPQ.guardP _) fun _ => NoPQ.pure _
   · exact NoPQ.failure
 
-private theorem NoPQ.verifyMacAndDecrypt (st : TRState)
-    (msg : TRSignalMsg) (pqSalt seed : DY.Bytes) :
+private theorem NoPQ.verifyMacAndDecrypt (st : TRState) (msg : TRSignalMsg) (pqSalt seed : DY.Bytes) :
     NoPQ (TripleRatchet.verifyMacAndDecrypt st msg pqSalt seed) := by
   unfold TripleRatchet.verifyMacAndDecrypt
   exact NoPQ.bind (NoPQ.guardP _) fun _ => NoPQ.monadLiftErr _
 
-private theorem NoPQ.dhRatchetStep (st : TRState) (pk : DY.Bytes) :
-    NoPQ (TripleRatchet.dhRatchetStep st pk) := by
+private theorem NoPQ.dhRatchetStep (st : TRState) (pk : DY.Bytes) : NoPQ (TripleRatchet.dhRatchetStep st pk) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   exact NoPQ.bind (NoPQ.guardP _) fun _ =>
     NoPQ.bind (NoPQ.genRand 32) fun _ => NoPQ.pure _
@@ -460,28 +410,23 @@ private theorem NoPQ.bobHandshake (b a : Participant)
     NoPQ (DY.Libsignal.PQXDH.bobHandshake b a h regIdxA ekIdx ctIdx) := by
   unfold DY.Libsignal.PQXDH.bobHandshake; rpkP_tac
 
-private theorem NoPQ.bobStart (b a : Participant)
-    (kh : DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA : Nat)
+private theorem NoPQ.bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA : Nat)
     (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     NoPQ (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine NoPQ.bind (NoPQ.bobHandshake b a kh regIdxA mh.ek mh.ct) fun _ => ?_
   rpkP_tac
 
-private theorem NoPQ.compromiseIK (p : Participant) (j : Nat) :
-    NoPQ (DY.Libsignal.PQXDH.compromiseIK p j) := by
+private theorem NoPQ.compromiseIK (p : Participant) (j : Nat) : NoPQ (DY.Libsignal.PQXDH.compromiseIK p j) := by
   unfold DY.Libsignal.PQXDH.compromiseIK; rpkP_tac
 
-private theorem NoPQ.compromiseSPK (p : Participant) (j : Nat) :
-    NoPQ (DY.Libsignal.PQXDH.compromiseSPK p j) := by
+private theorem NoPQ.compromiseSPK (p : Participant) (j : Nat) : NoPQ (DY.Libsignal.PQXDH.compromiseSPK p j) := by
   unfold DY.Libsignal.PQXDH.compromiseSPK; rpkP_tac
 
-private theorem NoPQ.compromisePQSPK (p : Participant) (j : Nat) :
-    NoPQ (DY.Libsignal.PQXDH.compromisePQSPK p j) := by
+private theorem NoPQ.compromisePQSPK (p : Participant) (j : Nat) : NoPQ (DY.Libsignal.PQXDH.compromisePQSPK p j) := by
   unfold DY.Libsignal.PQXDH.compromisePQSPK; rpkP_tac
 
-private theorem NoPQ.compromiseOPK (p : Participant) (j : Nat) :
-    NoPQ (DY.Libsignal.PQXDH.compromiseOPK p j) := by
+private theorem NoPQ.compromiseOPK (p : Participant) (j : Nat) : NoPQ (DY.Libsignal.PQXDH.compromiseOPK p j) := by
   unfold DY.Libsignal.PQXDH.compromiseOPK; rpkP_tac
 
 /-! ## Non-`setup` Moves and Composed Run Traces -/
@@ -527,8 +472,7 @@ private theorem rpkP_noPQ_move (m : Move) (hm : m.isSetup = false) : NoPQ m.act 
   | brkKEM =>
     exact NoPQ.logEventPQ .BrokenKEM rfl
 
-private theorem rpkP_runMoves_frame :
-    ∀ (ms : List Move) (tr : ExecTrace),
+private theorem rpkP_runMoves_frame : ∀ (ms : List Move) (tr : ExecTrace),
       (∀ m ∈ ms, m.isSetup = false) → PQFrame tr (runMoves ms tr).1
   | [], tr, _ => PQFrame.refl tr
   | m :: ms, tr, hms =>
@@ -541,8 +485,7 @@ private theorem rpkP_runTrace_frame (r : ProtocolSetup) (ms : List Move)
 
 /-! ## Setup Trace Entries and Identity Registrations -/
 
-private def PQSetupOk (a b : Participant) (opk : Bool) (p : Participant)
-    (st : DY.Libsignal.PQXDH.PQXDHState) : Prop :=
+private def PQSetupOk (a b : Participant) (opk : Bool) (p : Participant) (st : PQXDHState) : Prop :=
   (p = a ∧ st = { kind := .identity, sk := randTerm 0 32 }) ∨
   (p = b ∧ st = { kind := .identity, sk := randTerm 5 32 }) ∨
   (p = b ∧ st = { kind := .signedPrekey, sk := randTerm 10 32 }) ∨
@@ -554,7 +497,7 @@ private def IdSetupOk (a b : Participant) (p : Participant) (pk : DY.Bytes) : Pr
   (p = b ∧ pk = DY.DiffieHellman.dhPk (randTerm 5 32))
 
 private def SetupPQ (a b : Participant) (opk : Bool) (tr : ExecTrace) : Prop :=
-  (∀ (i : Nat) (p : Participant) (st : DY.Libsignal.PQXDH.PQXDHState),
+  (∀ (i : Nat) (p : Participant) (st : PQXDHState),
     (tr.at? i : Option PQStEntry) = some (StE p st) → PQSetupOk a b opk p st) ∧
   (∀ (i : Nat) (p : Participant) (pk vk : DY.Bytes) (hh : Bool),
     (tr.at? i : Option PQEvEntryP) = some (EvE (.IdentityRegistered p pk vk hh)) →
@@ -568,13 +511,10 @@ private theorem SetupPQ.nil (a b : Participant) (opk : Bool) : SetupPQ a b opk T
   · rw [rpkP_at?_eq_none_of_le Trace.nil (hle i)] at h; cases h
 
 private theorem SetupPQ.append {a b : Participant} {opk : Bool} {tr : ExecTrace} {E : Type}
-    [ExecTraceTypes.Has E] {e : E}
-    (h : SetupPQ a b opk tr)
-    (hst : ∀ (p : Participant) (st : DY.Libsignal.PQXDH.PQXDHState),
-      (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option PQStEntry) =
-        some (StE p st) → PQSetupOk a b opk p st)
+    [ExecTraceTypes.Has E] {e : E} (h : SetupPQ a b opk tr) (hst : ∀ (p : Participant) (st : PQXDHState),
+      (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option PQStEntry) = some (StE p st) → PQSetupOk a b opk p st)
     (hev : ∀ (p : Participant) (pk vk : DY.Bytes) (hh : Bool),
-      (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option PQEvEntryP) =
+      (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option PQEvEntryP) =
         some (EvE (.IdentityRegistered p pk vk hh)) → IdSetupOk a b p pk) :
     SetupPQ a b opk (tr.append e) := by
   refine ⟨fun i p st hat => ?_, fun i p pk vk hh hat => ?_⟩
@@ -588,30 +528,25 @@ private theorem SetupPQ.append {a b : Participant} {opk : Bool} {tr : ExecTrace}
 local macro "rpkP_setup_step" : tactic => `(tactic|
   (repeat (first
      | (with_reducible assumption)
-     | refine SetupPQ.append ?_
-         (fun p st h => by first | (cases h; done) | (cases h; simp [PQSetupOk]))
+     | refine SetupPQ.append ?_ (fun p st h => by first | (cases h; done) | (cases h; simp [PQSetupOk]))
          (fun p pk vk hh h => by first | (cases h; done) | (cases h; simp [IdSetupOk]))
      | exact SetupPQ.nil _ _ _)))
 
-private theorem rpkP_setupPQ_tr1 (a b : Participant) (opk : Bool) :
-    SetupPQ a b opk (TR.setupTr1 a) := by
+private theorem rpkP_setupPQ_tr1 (a b : Participant) (opk : Bool) : SetupPQ a b opk (TR.setupTr1 a) := by
   simp only [TR.setupTr1]
   rpkP_setup_step
 
-private theorem rpkP_setupPQ_tr2 (a b : Participant) (opk : Bool) :
-    SetupPQ a b opk (TR.setupTr2 a b) := by
+private theorem rpkP_setupPQ_tr2 (a b : Participant) (opk : Bool) : SetupPQ a b opk (TR.setupTr2 a b) := by
   have := rpkP_setupPQ_tr1 a b opk
   simp only [TR.setupTr2]
   rpkP_setup_step
 
-private theorem rpkP_setupPQ_tr3 (a b : Participant) (opk : Bool) :
-    SetupPQ a b opk (TR.setupTr3 a b) := by
+private theorem rpkP_setupPQ_tr3 (a b : Participant) (opk : Bool) : SetupPQ a b opk (TR.setupTr3 a b) := by
   have := rpkP_setupPQ_tr2 a b opk
   simp only [TR.setupTr3]
   rpkP_setup_step
 
-private theorem rpkP_setupPQ_tr4 (a b : Participant) (opk : Bool) :
-    SetupPQ a b opk (TR.setupTr4 a b) := by
+private theorem rpkP_setupPQ_tr4 (a b : Participant) (opk : Bool) : SetupPQ a b opk (TR.setupTr4 a b) := by
   have := rpkP_setupPQ_tr3 a b opk
   simp only [TR.setupTr4]
   rpkP_setup_step
@@ -648,8 +583,7 @@ theorem rpkP_bob_identity {r : ProtocolSetup} (hne : r.alice ≠ r.bob) (ms : Li
 /-- Bob's signed pre-key entries on composed traces hold the setup signed pre-key secret. -/
 theorem rpkP_bob_spk {r : ProtocolSetup} (hne : r.alice ≠ r.bob) (ms : List Move)
     (hms : ∀ m ∈ ms, m.isSetup = false) {i : Nat}
-    {sk : DY.Bytes}
-    (h : (runTraceMoves r ms).at? i = some (StE r.bob { kind := .signedPrekey, sk := sk })) :
+    {sk : DY.Bytes} (h : (runTraceMoves r ms).at? i = some (StE r.bob { kind := .signedPrekey, sk := sk })) :
     sk = setupSecret r 2 := by
   rw [(rpkP_runTrace_frame r ms hms).1 i] at h
   rw [(rpkP_setupSecret_eq r hne).2.2.1]
@@ -695,8 +629,7 @@ theorem rpkP_bob_opk_at {r : ProtocolSetup} (hne : r.alice ≠ r.bob) (ms : List
 /-- `StOpt`-shaped one-time pre-key provenance (`StOpt (runTraceMoves r ms) r.bob kh.opk opk`
 unfolds to the hypothesis). -/
 theorem rpkP_bob_opk {r : ProtocolSetup} (hne : r.alice ≠ r.bob) (ms : List Move)
-    (hms : ∀ m ∈ ms, m.isSetup = false) (oi : Option Nat) (opk : Option DY.Bytes)
-    (h : match oi, opk with
+    (hms : ∀ m ∈ ms, m.isSetup = false) (oi : Option Nat) (opk : Option DY.Bytes) (h : match oi, opk with
       | none, none => True
       | some i, some o => (runTraceMoves r ms).at? i = some (StE r.bob { kind := .oneTimePrekey, sk := o })
       | _, _ => False) :
@@ -711,8 +644,7 @@ theorem rpkP_bob_opk {r : ProtocolSetup} (hne : r.alice ≠ r.bob) (ms : List Mo
 /-- Identity registrations on composed traces are the two setup registrations. -/
 theorem rpkP_reg {r : ProtocolSetup} (hne : r.alice ≠ r.bob) (ms : List Move)
     (hms : ∀ m ∈ ms, m.isSetup = false) {i : Nat} {p : Participant} {pk vk : DY.Bytes}
-    {hh : Bool}
-    (h : (runTraceMoves r ms).at? i = some (EvE (.IdentityRegistered p pk vk hh))) :
+    {hh : Bool} (h : (runTraceMoves r ms).at? i = some (EvE (.IdentityRegistered p pk vk hh))) :
     (p = r.alice ∧ pk = setupPublic r 0) ∨ (p = r.bob ∧ pk = setupPublic r 2) := by
   have h' := (rpkP_runTrace_frame r ms hms).2 i p pk vk hh h
   obtain ⟨hp0, hp2⟩ := rpkP_setupPublic_eq r hne

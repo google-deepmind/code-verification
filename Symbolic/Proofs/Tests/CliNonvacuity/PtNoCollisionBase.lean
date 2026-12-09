@@ -57,8 +57,7 @@ open DY.Libsignal.PQXDH (PQXDHEvent BundleHandles)
 open DY.Libsignal.Composed (ComposedEvent reachability)
 open scoped DY.Libsignal.Composed
 open DY.Libsignal.Composed.Refinement
-  (ProtocolSetup OpaqueSymbolSemantics Ghost Step VisEntry BundlePreKeyIds
-   gamma' gamma
+  (ProtocolSetup OpaqueSymbolSemantics Ghost Step VisEntry BundlePreKeyIds gamma' gamma
    setupTrace newIndices newRandoms rngEntry eventIdx isAliceDone
    kyberCoinEntries aliceDraws aliceVis bobOpkPk bobVis encDraws encSendEntry decVis
    invertEntry stepView runSteps
@@ -81,17 +80,14 @@ open Symbolic.Proofs.Tests.CliNonvacuity.PtNoCollisionAux
    nonRandom_assumedInjective_len_ne_9)
 open Symbolic.Proofs.Swarm.Leaves.IC13_Stage1Kyber (randTerm_inj)
 open Symbolic.Proofs.Swarm.UA.XlateSteps
-  (stepIn_next stepIn_ok runSteps_reachable invisible_eq_network
-   exposures_kind encSendEntry_kind
+  (stepIn_next stepIn_ok runSteps_reachable invisible_eq_network exposures_kind encSendEntry_kind
    bobStart_newRandoms_32 messageDecrypt_newRandoms_32 messageDecryptSkipped_newRandoms_32)
 open Symbolic.Swarm.CREF.TR
-  (at?_append_of_lt at?_append_self at?_append_eq_of_proj
-   setupTrace_eq newRandoms_setupTr4 newRandoms_setupTr5)
+  (at?_append_of_lt at?_append_self at?_append_eq_of_proj setupTrace_eq newRandoms_setupTr4 newRandoms_setupTr5)
 
 /-! ## `RandAt` and `runSteps` Helpers -/
 
-theorem lt_of_randAt {tr : ExecTrace} {ts sz : Nat} (h : RandAt tr ts sz) :
-    ts < tr.length := by
+theorem lt_of_randAt {tr : ExecTrace} {ts sz : Nat} (h : RandAt tr ts sz) : ts < tr.length := by
   unfold RandAt DY.Trace.at? at h
   split at h
   · assumption
@@ -112,8 +108,7 @@ theorem runSteps_le : ∀ (ss : List Step) (tr : ExecTrace), tr ≤ runSteps ss 
   | [], tr => DY.Trace.le_refl tr
   | s :: ss, tr => DY.Trace.le_trans _ _ _ (step_le_next s tr) (runSteps_le ss (s.next tr))
 
-theorem runSteps_append :
-    ∀ (xs ys : List Step) (tr : ExecTrace),
+theorem runSteps_append : ∀ (xs ys : List Step) (tr : ExecTrace),
       runSteps (xs ++ ys) tr = runSteps ys (runSteps xs tr)
   | [], _, _ => rfl
   | x :: xs, ys, tr => runSteps_append xs ys (x.next tr)
@@ -155,8 +150,7 @@ private theorem at?_append_gt {E F : Type} [ExecTraceTypes.Has E] [ExecTraceType
   exact dite_eq_right_iff.mpr fun h => absurd h hlen
 
 private theorem randAt_append_nonRnd {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
-    (hproj : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option DY.Random.ExecEntryT) = none)
+    (hproj : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option DY.Random.ExecEntryT) = none)
     {ts sz : Nat} (hrnd : RandAt (tr.append e) ts sz) : RandAt tr ts sz := by
   unfold RandAt at hrnd ⊢
   by_cases hj : ts < tr.length
@@ -272,8 +266,7 @@ private theorem invertEntry_not_pt {s : Step} {tr : ExecTrace}
 private theorem matchesEvents_pt_randAt {i : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {initIds : Option BundlePreKeyIds}
     {tr₀ : ExecTrace} {ss : List Step}
-    {evs : List CliEvent} {vis : List VisEntry}
-    (hMe : MatchesEventsAt i r S g initIds tr₀ ss evs vis) {v : VisEntry}
+    {evs : List CliEvent} {vis : List VisEntry} (hMe : MatchesEventsAt i r S g initIds tr₀ ss evs vis) {v : VisEntry}
     (hv : v ∈ vis) (hk : v.kind = .pt) {t : DY.Bytes} (ht : t ∈ v.terms) :
     ∃ ts sz, t = randTerm ts sz ∧ RandAt (runSteps ss tr₀) ts sz := by
   induction hMe with
@@ -306,12 +299,10 @@ private theorem matchesEvents_pt_randAt {i : ExternInterpretation} {r : Protocol
 
 theorem prefixTerms_termRandAt
     {i : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ss : List Step} {vis : List VisEntry} {evs₁ : List CliEvent}
-    (hex : Explains i r S g ss vis evs₁)
+    {ss : List Step} {vis : List VisEntry} {evs₁ : List CliEvent} (hex : Explains i r S g ss vis evs₁)
     {t : DY.Bytes} (ht : t ∈ prefixTerms r (runTrace r ss) vis) :
     TermRandAt i S g (runTrace r ss) t := by
-  have hreach : (runTrace r ss).Reachable reachability :=
-    runSteps_reachable ss hex.2.2.1.2.1 hex.2.2.1.2.2.1
+  have hreach : (runTrace r ss).Reachable reachability := runSteps_reachable ss hex.2.2.1.2.1 hex.2.2.1.2.2.1
   have htr := traceEntriesRand_of_reachable i S g hreach
   unfold prefixTerms principalTerms at ht
   rcases List.mem_append.mp ht with hprin | hpt
@@ -324,8 +315,7 @@ theorem prefixTerms_termRandAt
           unfold HwAttackerKnows
           rw [DY.Fixpoint.mkLeastFixpoint_eq_1]
           exact fun _ hstep => hstep t (Or.inr (Or.inr ⟨v, hv_vis, ht_v, by rw [hk]; trivial⟩))
-        exact traceEntriesRand_knows htr
-          (hwAttackerKnows_implies_attackerKnows_of_explains' hex hhw)
+        exact traceEntriesRand_knows htr (hwAttackerKnows_implies_attackerKnows_of_explains' hex hhw)
       · obtain ⟨ls, hls, rfl⟩ := List.mem_map.mp hst
         unfold storedStates DY.ExecTrace.getLocalStateAt at hls
         obtain ⟨idx, _, hidx⟩ := List.mem_filterMap.mp hls
@@ -361,10 +351,8 @@ private theorem newIndices_append_ge {E : Type} [ExecTraceTypes.Has E]
 theorem newRandoms_self (tr : ExecTrace) : newRandoms tr tr = [] := by
   simp [newRandoms, newIndices]
 
-theorem newRandoms_append_rnd_ge {tr₀ tr : ExecTrace} (hle : tr₀.length ≤ tr.length)
-    (n : Nat) :
-    newRandoms tr₀ (tr.append (DY.Random.ExecEntryT.mk n)) =
-      newRandoms tr₀ tr ++ [(randTerm tr.length n, n)] := by
+theorem newRandoms_append_rnd_ge {tr₀ tr : ExecTrace} (hle : tr₀.length ≤ tr.length) (n : Nat) :
+    newRandoms tr₀ (tr.append (DY.Random.ExecEntryT.mk n)) = newRandoms tr₀ tr ++ [(randTerm tr.length n, n)] := by
   unfold newRandoms
   rw [newIndices_append_ge hle, List.filterMap_append]
   congr 1
@@ -376,8 +364,7 @@ theorem newRandoms_append_rnd_ge {tr₀ tr : ExecTrace} (hle : tr₀.length ≤ 
 
 theorem newRandoms_append_nonRnd_ge {E : Type} [ExecTraceTypes.Has E]
     {tr₀ tr : ExecTrace} (hle : tr₀.length ≤ tr.length) (e : E)
-    (hproj : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option DY.Random.ExecEntryT) = none) :
+    (hproj : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option DY.Random.ExecEntryT) = none) :
     newRandoms tr₀ (tr.append e) = newRandoms tr₀ tr := by
   unfold newRandoms
   rw [newIndices_append_ge hle, List.filterMap_append]
@@ -391,13 +378,11 @@ theorem newRandoms_append_nonRnd_ge {E : Type} [ExecTraceTypes.Has E]
     unfold newIndices at hj; rw [List.mem_range'] at hj; omega
   rw [at?_append_of_lt tr e hlt]
 
-theorem run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    ((x >>= f).run tr).1 =
+theorem run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) : ((x >>= f).run tr).1 =
       match (x.run tr).1 with | none => none | some a => ((f a).run (x.run tr).2.val).1 := by
   rw [Traceful.run_bind]; rcases x.run tr with ⟨_ | a, _, _⟩ <;> rfl
 
-theorem run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    ((x >>= f).run tr).2.val =
+theorem run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) : ((x >>= f).run tr).2.val =
       match (x.run tr).1 with
       | none => (x.run tr).2.val
       | some a => ((f a).run (x.run tr).2.val).2.val := by
@@ -406,11 +391,9 @@ theorem run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (
 structure Preserves (P : ExecTrace → Prop) {α : Type} (x : Traceful α) : Prop where
   run : ∀ tr, P tr → P (x.run tr).2.val
 
-theorem Preserves.pure {P : ExecTrace → Prop} {α : Type} {a : α} :
-    Preserves P (Pure.pure a : Traceful α) :=
+theorem Preserves.pure {P : ExecTrace → Prop} {α : Type} {a : α} : Preserves P (Pure.pure a : Traceful α) :=
   ⟨fun _ h => by erw [DY.Traceful.run_pure]; exact h⟩
-theorem Preserves.failure {P : ExecTrace → Prop} {α : Type} :
-    Preserves P (Alternative.failure : Traceful α) :=
+theorem Preserves.failure {P : ExecTrace → Prop} {α : Type} : Preserves P (Alternative.failure : Traceful α) :=
   ⟨fun _ h => by erw [DY.Traceful.run_failure]; exact h⟩
 private theorem Preserves.bind {P : ExecTrace → Prop} {α β : Type} {x : Traceful α}
     {f : α → Traceful β} (hx : Preserves P x) (hf : ∀ a, Preserves P (f a)) :
@@ -440,20 +423,16 @@ private theorem Preserves.monadLiftOpt {P : ExecTrace → Prop} {α : Type} (x :
 private theorem Preserves.getEntry {P : ExecTrace → Prop} {E : Type} [ExecTraceTypes.Has E]
     (j : Nat) : Preserves P (DY.getEntry j : Traceful E) :=
   ⟨fun _ h => by rw [DY.getEntry_eq_1]; erw [DY.Traceful.run_mk]; exact h⟩
-theorem Preserves.receiveMessage {P : ExecTrace → Prop} (j : Nat) :
-    Preserves P (Network.receiveMessage j) := by
+theorem Preserves.receiveMessage {P : ExecTrace → Prop} (j : Nat) : Preserves P (Network.receiveMessage j) := by
   rw [DY.Network.receiveMessage_eq_1]
   exact Preserves.bind (Preserves.getEntry j) fun _ => Preserves.pure
 private theorem Preserves.getLocalState {P : ExecTrace → Prop} {St : Type}
-    [ExecTraceTypes.Has (PersistentLocalState.State.ExecEntryT St)]
-    (me : Participant) (j : Nat) :
+    [ExecTraceTypes.Has (PersistentLocalState.State.ExecEntryT St)] (me : Participant) (j : Nat) :
     Preserves P (PersistentLocalState.getLocalState me j : Traceful St) := by
-  rw [DY.PersistentLocalState.getLocalState_eq_1,
-    DY.PersistentGlobalState.getGlobalState_eq_1]
+  rw [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   exact Preserves.bind (Preserves.bind (Preserves.getEntry j) fun _ => Preserves.pure) fun _ =>
     Preserves.bind (Preserves.guardP _) fun _ => Preserves.pure
-theorem Preserves.getKey {P : ExecTrace → Prop} (p : Participant) (j : Nat)
-    (k : DY.Libsignal.PQXDH.KeyKind) :
+theorem Preserves.getKey {P : ExecTrace → Prop} (p : Participant) (j : Nat) (k : DY.Libsignal.PQXDH.KeyKind) :
     Preserves P (DY.Libsignal.PQXDH.getKey p j k) :=
   Preserves.bind (Preserves.getLocalState p j) fun _ =>
     Preserves.bind (Preserves.guardP _) fun _ => Preserves.pure
@@ -466,8 +445,7 @@ theorem Preserves.lookupIdentity {P : ExecTrace → Prop} (p : Participant) (j :
   | _ => exact Preserves.failure
 
 theorem noRandAt_append_nonRnd {E : Type} [ExecTraceTypes.Has E] (e : E)
-    (hproj : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option DY.Random.ExecEntryT) = none)
+    (hproj : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option DY.Random.ExecEntryT) = none)
     {ts sz : Nat} {tr : ExecTrace} (h : ¬ RandAt tr ts sz) : ¬ RandAt (tr.append e) ts sz :=
   fun h' => h (randAt_append_nonRnd tr e hproj h')
 
@@ -479,47 +457,39 @@ theorem noRandAt_compromise {ts sz : Nat} (p : Participant) (stateIdx : Nat)
           DY.Network.sendMessage sk) := by
   apply Preserves.bind (Preserves.getKey p stateIdx kind); intro sk
   apply Preserves.bind ⟨fun _ h => by
-    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      DY.appendEntry_eq_1]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind, DY.appendEntry_eq_1]
     erw [DY.Traceful.run_mk]; dsimp only; erw [DY.Traceful.run_pure]
     exact noRandAt_append_nonRnd (⟨mkEv sk⟩ : PQEvEntry) rfl h⟩; intro _
   exact ⟨fun _ h => by
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1]
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1]
     erw [DY.Traceful.run_mk]
     exact noRandAt_append_nonRnd (⟨sk⟩ : Network.ExecEntryT) rfl h⟩
 
 theorem noRandAt_compromiseOPK {ts sz : Nat} (b : Participant) (stateIdx : Nat) :
-    Preserves (fun tr => ¬ RandAt tr ts sz)
-      (DY.Libsignal.PQXDH.compromiseOPK b stateIdx) := by
+    Preserves (fun tr => ¬ RandAt tr ts sz) (DY.Libsignal.PQXDH.compromiseOPK b stateIdx) := by
   unfold DY.Libsignal.PQXDH.compromiseOPK
   apply Preserves.bind (Preserves.getKey b stateIdx .oneTimePrekey); intro sk
   apply Preserves.bind (Preserves.requireTracePredicate _); intro _
   apply Preserves.bind ⟨fun _ h => by
-    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      DY.appendEntry_eq_1]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind, DY.appendEntry_eq_1]
     erw [DY.Traceful.run_mk]; dsimp only; erw [DY.Traceful.run_pure]
     exact noRandAt_append_nonRnd (⟨PQXDHEvent.CompromisedOPK b (DY.DiffieHellman.CanDH.dhPk sk)⟩ : PQEvEntry) rfl h⟩; intro _
   exact ⟨fun _ h => by
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1]
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1]
     erw [DY.Traceful.run_mk]
     exact noRandAt_append_nonRnd (⟨sk⟩ : Network.ExecEntryT) rfl h⟩
 
 theorem noRandAt_exposeKey {ts sz : Nat} (me : Participant) (stateIdx : Nat)
     (k : DY.Libsignal.TripleRatchet.KeyComponent) :
-    Preserves (fun tr => ¬ RandAt tr ts sz)
-      (DY.Libsignal.TripleRatchet.exposeKey me stateIdx k) := by
+    Preserves (fun tr => ¬ RandAt tr ts sz) (DY.Libsignal.TripleRatchet.exposeKey me stateIdx k) := by
   have hlog : ∀ ev : TREvent, Preserves (fun tr => ¬ RandAt tr ts sz) (DY.ProtocolEvent.logEvent ev) :=
     fun ev => ⟨fun _ h => by
-      simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-        DY.appendEntry_eq_1]
+      simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind, DY.appendEntry_eq_1]
       erw [DY.Traceful.run_mk]; dsimp only; erw [DY.Traceful.run_pure]
       exact noRandAt_append_nonRnd (⟨ev⟩ : TREntry) rfl h⟩
   have hsend : ∀ m : DY.Bytes, Preserves (fun tr => ¬ RandAt tr ts sz) (DY.Network.sendMessage m) :=
     fun m => ⟨fun _ h => by
-      simp only [DY.Network.sendMessage_eq_1,
-        DY.appendEntry_eq_1]
+      simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1]
       erw [DY.Traceful.run_mk]
       exact noRandAt_append_nonRnd (⟨m⟩ : Network.ExecEntryT) rfl h⟩
   unfold DY.Libsignal.TripleRatchet.exposeKey
@@ -535,36 +505,30 @@ theorem noRandAt_exposeKey {ts sz : Nat} (me : Participant) (stateIdx : Nat)
     · exact Preserves.failure
 
 theorem noRandAt_exposeSpqr {ts sz : Nat} (me : Participant) (stateIdx : Nat) :
-    Preserves (fun tr => ¬ RandAt tr ts sz)
-      (DY.Libsignal.TripleRatchet.exposeSpqr me stateIdx) := by
+    Preserves (fun tr => ¬ RandAt tr ts sz) (DY.Libsignal.TripleRatchet.exposeSpqr me stateIdx) := by
   unfold DY.Libsignal.TripleRatchet.exposeSpqr
   apply Preserves.bind (Preserves.getLocalState me stateIdx); intro _
   apply Preserves.bind ⟨fun _ h => by
-    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      DY.appendEntry_eq_1]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind, DY.appendEntry_eq_1]
     erw [DY.Traceful.run_mk]; dsimp only; erw [DY.Traceful.run_pure]
     exact noRandAt_append_nonRnd (_ : TREntry) rfl h⟩; intro _
   exact ⟨fun _ h => by
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1]
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1]
     erw [DY.Traceful.run_mk]
     exact noRandAt_append_nonRnd (_ : Network.ExecEntryT) rfl h⟩
 
-theorem noRandAt_exposeSkipped {ts sz : Nat} (skippedKeyEventIdx : Nat) :
-    Preserves (fun tr => ¬ RandAt tr ts sz)
+theorem noRandAt_exposeSkipped {ts sz : Nat} (skippedKeyEventIdx : Nat) : Preserves (fun tr => ¬ RandAt tr ts sz)
       (DY.Libsignal.TripleRatchet.exposeSkipped skippedKeyEventIdx) := by
   unfold DY.Libsignal.TripleRatchet.exposeSkipped
   apply Preserves.bind (Preserves.getEntry skippedKeyEventIdx); intro (e : TREntry)
   split
   · apply Preserves.bind (Preserves.guardTrace _); intro _
     apply Preserves.bind ⟨fun _ h => by
-      simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-        DY.appendEntry_eq_1]
+      simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind, DY.appendEntry_eq_1]
       erw [DY.Traceful.run_mk]; dsimp only; erw [DY.Traceful.run_pure]
       exact noRandAt_append_nonRnd (_ : TREntry) rfl h⟩; intro _
     exact ⟨fun _ h => by
-      simp only [DY.Network.sendMessage_eq_1,
-        DY.appendEntry_eq_1]
+      simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1]
       erw [DY.Traceful.run_mk]
       exact noRandAt_append_nonRnd (_ : Network.ExecEntryT) rfl h⟩
   · exact Preserves.failure
@@ -576,8 +540,7 @@ theorem noRandAt_invertDH {ts sz : Nat} (msgIdx : Nat) :
   apply Preserves.bind (Preserves.receiveMessage msgIdx); intro _
   split
   · exact ⟨fun _ h => by
-      simp only [DY.Network.sendMessage_eq_1,
-        DY.appendEntry_eq_1]
+      simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1]
       erw [DY.Traceful.run_mk]
       exact noRandAt_append_nonRnd (_ : Network.ExecEntryT) rfl h⟩
   · exact Preserves.failure
@@ -589,13 +552,11 @@ theorem noRandAt_invertKEM {ts sz : Nat} (msgIdx : Nat) :
   apply Preserves.bind (Preserves.receiveMessage msgIdx); intro _
   apply Preserves.bind (Preserves.monadLiftOpt _); intro _
   exact ⟨fun _ h => by
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1]
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1]
     erw [DY.Traceful.run_mk]
     exact noRandAt_append_nonRnd (_ : Network.ExecEntryT) rfl h⟩
 
-theorem randAt_invisible :
-    ∀ {pre : List Step} {tr : ExecTrace} {ts sz : Nat},
+theorem randAt_invisible : ∀ {pre : List Step} {tr : ExecTrace} {ts sz : Nat},
       (∀ x ∈ pre, x.cls = .invisible) → RandAt (runSteps pre tr) ts sz → RandAt tr ts sz
   | [], _, _, _, _, hrnd => hrnd
   | x :: xs, tr, ts, sz, hinv, hrnd => by
@@ -606,8 +567,7 @@ theorem randAt_invisible :
       dsimp only [Step.next, Step.toInput]
       erw [stepIn_next DY.Network.reachability msg tr]
       dsimp only [DY.Network.reachability]
-      simp only [DY.Network.sendMessage_eq_1,
-        DY.appendEntry_eq_1]
+      simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1]
       erw [DY.Traceful.run_mk]
     rw [hnext] at hrnd'
     exact randAt_append_nonRnd tr (⟨msg⟩ : Network.ExecEntryT) rfl hrnd'

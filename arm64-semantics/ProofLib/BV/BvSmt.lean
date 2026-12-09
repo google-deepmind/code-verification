@@ -565,9 +565,9 @@ def reconstructCert (cert : ProofCert) (enc : EncodedGoal) : MetaM Expr := do
 /-! ## 5. Bounded `AddWithCarry` / `PState` / `ConditionHolds` Pre-Normalization -/
 
 private def isFlagTriggerConst (nm : Name) : Bool :=
-  nm == ``Carbon.AddWithCarry || nm == ``Carbon.addPState || nm == ``Carbon.subPState ||
-  nm == ``Carbon.logicalPState || nm == ``Carbon.adcPState || nm == ``Carbon.sbcPState ||
-  nm == ``Carbon.adcVal || nm == ``Carbon.sbcVal ||
+  nm == ``AtomSep.AddWithCarry || nm == ``AtomSep.addPState || nm == ``AtomSep.subPState ||
+  nm == ``AtomSep.logicalPState || nm == ``AtomSep.adcPState || nm == ``AtomSep.sbcPState ||
+  nm == ``AtomSep.adcVal || nm == ``AtomSep.sbcVal ||
   nm == ``Arm64.AddWithCarry64 || nm == ``Arm64.AddWithCarry32 ||
   nm == ``Arm64.ConditionHolds || nm == ``Arm64.PState ||
   nm == ``Arm64.PState.n || nm == ``Arm64.PState.z ||
@@ -594,63 +594,63 @@ private def goalHasFlags (g : MVarId) : MetaM Bool := g.withContext do
   return false
 
 private def flagStage1Lemmas : Array Name := #[
-  ``Carbon.conditionHolds_AL, ``Carbon.conditionHolds_NV,
-  ``Carbon.AddWithCarry_add_fst, ``Carbon.AddWithCarry64_add_fst, ``Carbon.AddWithCarry32_add_fst,
-  ``Carbon.AddWithCarry_sub_fst, ``Carbon.AddWithCarry64_sub_fst, ``Carbon.AddWithCarry32_sub_fst,
-  ``Carbon.adcVal_false, ``Carbon.adcVal_true, ``Carbon.adcVal_eq,
-  ``Carbon.sbcVal_true, ``Carbon.sbcVal_false, ``Carbon.sbcVal_zero_left, ``Carbon.sbcVal_eq,
-  ``Carbon.addPState_c, ``Carbon.adcPState_c, ``Carbon.sbcPState_c,
+  ``AtomSep.conditionHolds_AL, ``AtomSep.conditionHolds_NV,
+  ``AtomSep.AddWithCarry_add_fst, ``AtomSep.AddWithCarry64_add_fst, ``AtomSep.AddWithCarry32_add_fst,
+  ``AtomSep.AddWithCarry_sub_fst, ``AtomSep.AddWithCarry64_sub_fst, ``AtomSep.AddWithCarry32_sub_fst,
+  ``AtomSep.adcVal_false, ``AtomSep.adcVal_true, ``AtomSep.adcVal_eq,
+  ``AtomSep.sbcVal_true, ``AtomSep.sbcVal_false, ``AtomSep.sbcVal_zero_left, ``AtomSep.sbcVal_eq,
+  ``AtomSep.addPState_c, ``AtomSep.adcPState_c, ``AtomSep.sbcPState_c,
   -- `SUBS`/`CMP`
-  ``Carbon.conditionHolds_EQ_sub, ``Carbon.conditionHolds_NE_sub,
-  ``Carbon.conditionHolds_CS_sub, ``Carbon.conditionHolds_CC_sub,
-  ``Carbon.conditionHolds_HI_sub, ``Carbon.conditionHolds_LS_sub,
-  ``Carbon.conditionHolds_LT_sub, ``Carbon.conditionHolds_GE_sub,
-  ``Carbon.conditionHolds_GT_sub, ``Carbon.conditionHolds_LE_sub,
-  ``Carbon.conditionHolds_MI_sub, ``Carbon.conditionHolds_PL_sub,
-  ``Carbon.conditionHolds_EQ_subPState, ``Carbon.conditionHolds_NE_subPState,
-  ``Carbon.conditionHolds_CS_subPState, ``Carbon.conditionHolds_CC_subPState,
-  ``Carbon.conditionHolds_HI_subPState, ``Carbon.conditionHolds_LS_subPState,
-  ``Carbon.conditionHolds_LT_subPState, ``Carbon.conditionHolds_GE_subPState,
-  ``Carbon.conditionHolds_GT_subPState, ``Carbon.conditionHolds_LE_subPState,
-  ``Carbon.conditionHolds_MI_subPState, ``Carbon.conditionHolds_PL_subPState,
-  ``Carbon.conditionHolds_EQ_sub64, ``Carbon.conditionHolds_NE_sub64,
-  ``Carbon.conditionHolds_CS_sub64, ``Carbon.conditionHolds_CC_sub64,
-  ``Carbon.conditionHolds_HI_sub64, ``Carbon.conditionHolds_LS_sub64,
-  ``Carbon.conditionHolds_LT_sub64, ``Carbon.conditionHolds_GE_sub64,
-  ``Carbon.conditionHolds_GT_sub64, ``Carbon.conditionHolds_LE_sub64,
-  ``Carbon.conditionHolds_MI_sub64, ``Carbon.conditionHolds_PL_sub64,
-  ``Carbon.conditionHolds_EQ_sub32, ``Carbon.conditionHolds_NE_sub32,
-  ``Carbon.conditionHolds_CS_sub32, ``Carbon.conditionHolds_CC_sub32,
-  ``Carbon.conditionHolds_HI_sub32, ``Carbon.conditionHolds_LS_sub32,
-  ``Carbon.conditionHolds_LT_sub32, ``Carbon.conditionHolds_GE_sub32,
-  ``Carbon.conditionHolds_GT_sub32, ``Carbon.conditionHolds_LE_sub32,
-  ``Carbon.conditionHolds_MI_sub32, ``Carbon.conditionHolds_PL_sub32,
+  ``AtomSep.conditionHolds_EQ_sub, ``AtomSep.conditionHolds_NE_sub,
+  ``AtomSep.conditionHolds_CS_sub, ``AtomSep.conditionHolds_CC_sub,
+  ``AtomSep.conditionHolds_HI_sub, ``AtomSep.conditionHolds_LS_sub,
+  ``AtomSep.conditionHolds_LT_sub, ``AtomSep.conditionHolds_GE_sub,
+  ``AtomSep.conditionHolds_GT_sub, ``AtomSep.conditionHolds_LE_sub,
+  ``AtomSep.conditionHolds_MI_sub, ``AtomSep.conditionHolds_PL_sub,
+  ``AtomSep.conditionHolds_EQ_subPState, ``AtomSep.conditionHolds_NE_subPState,
+  ``AtomSep.conditionHolds_CS_subPState, ``AtomSep.conditionHolds_CC_subPState,
+  ``AtomSep.conditionHolds_HI_subPState, ``AtomSep.conditionHolds_LS_subPState,
+  ``AtomSep.conditionHolds_LT_subPState, ``AtomSep.conditionHolds_GE_subPState,
+  ``AtomSep.conditionHolds_GT_subPState, ``AtomSep.conditionHolds_LE_subPState,
+  ``AtomSep.conditionHolds_MI_subPState, ``AtomSep.conditionHolds_PL_subPState,
+  ``AtomSep.conditionHolds_EQ_sub64, ``AtomSep.conditionHolds_NE_sub64,
+  ``AtomSep.conditionHolds_CS_sub64, ``AtomSep.conditionHolds_CC_sub64,
+  ``AtomSep.conditionHolds_HI_sub64, ``AtomSep.conditionHolds_LS_sub64,
+  ``AtomSep.conditionHolds_LT_sub64, ``AtomSep.conditionHolds_GE_sub64,
+  ``AtomSep.conditionHolds_GT_sub64, ``AtomSep.conditionHolds_LE_sub64,
+  ``AtomSep.conditionHolds_MI_sub64, ``AtomSep.conditionHolds_PL_sub64,
+  ``AtomSep.conditionHolds_EQ_sub32, ``AtomSep.conditionHolds_NE_sub32,
+  ``AtomSep.conditionHolds_CS_sub32, ``AtomSep.conditionHolds_CC_sub32,
+  ``AtomSep.conditionHolds_HI_sub32, ``AtomSep.conditionHolds_LS_sub32,
+  ``AtomSep.conditionHolds_LT_sub32, ``AtomSep.conditionHolds_GE_sub32,
+  ``AtomSep.conditionHolds_GT_sub32, ``AtomSep.conditionHolds_LE_sub32,
+  ``AtomSep.conditionHolds_MI_sub32, ``AtomSep.conditionHolds_PL_sub32,
   -- `ADDS`/`CMN`
-  ``Carbon.conditionHolds_EQ_add, ``Carbon.conditionHolds_NE_add,
-  ``Carbon.conditionHolds_CS_add, ``Carbon.conditionHolds_CC_add,
-  ``Carbon.conditionHolds_MI_add, ``Carbon.conditionHolds_PL_add,
-  ``Carbon.conditionHolds_EQ_addPState, ``Carbon.conditionHolds_NE_addPState,
-  ``Carbon.conditionHolds_CS_addPState, ``Carbon.conditionHolds_CC_addPState,
-  ``Carbon.conditionHolds_MI_addPState, ``Carbon.conditionHolds_PL_addPState,
-  ``Carbon.conditionHolds_EQ_add64, ``Carbon.conditionHolds_NE_add64,
-  ``Carbon.conditionHolds_CS_add64, ``Carbon.conditionHolds_CC_add64,
-  ``Carbon.conditionHolds_MI_add64, ``Carbon.conditionHolds_PL_add64,
-  ``Carbon.conditionHolds_EQ_add32, ``Carbon.conditionHolds_NE_add32,
-  ``Carbon.conditionHolds_CS_add32, ``Carbon.conditionHolds_CC_add32,
-  ``Carbon.conditionHolds_MI_add32, ``Carbon.conditionHolds_PL_add32,
+  ``AtomSep.conditionHolds_EQ_add, ``AtomSep.conditionHolds_NE_add,
+  ``AtomSep.conditionHolds_CS_add, ``AtomSep.conditionHolds_CC_add,
+  ``AtomSep.conditionHolds_MI_add, ``AtomSep.conditionHolds_PL_add,
+  ``AtomSep.conditionHolds_EQ_addPState, ``AtomSep.conditionHolds_NE_addPState,
+  ``AtomSep.conditionHolds_CS_addPState, ``AtomSep.conditionHolds_CC_addPState,
+  ``AtomSep.conditionHolds_MI_addPState, ``AtomSep.conditionHolds_PL_addPState,
+  ``AtomSep.conditionHolds_EQ_add64, ``AtomSep.conditionHolds_NE_add64,
+  ``AtomSep.conditionHolds_CS_add64, ``AtomSep.conditionHolds_CC_add64,
+  ``AtomSep.conditionHolds_MI_add64, ``AtomSep.conditionHolds_PL_add64,
+  ``AtomSep.conditionHolds_EQ_add32, ``AtomSep.conditionHolds_NE_add32,
+  ``AtomSep.conditionHolds_CS_add32, ``AtomSep.conditionHolds_CC_add32,
+  ``AtomSep.conditionHolds_MI_add32, ``AtomSep.conditionHolds_PL_add32,
   -- Logical flags
-  ``Carbon.conditionHolds_EQ_logical, ``Carbon.conditionHolds_NE_logical,
-  ``Carbon.conditionHolds_MI_logical, ``Carbon.conditionHolds_PL_logical,
-  ``Carbon.conditionHolds_CS_logical, ``Carbon.conditionHolds_CC_logical,
-  ``Carbon.conditionHolds_VS_logical, ``Carbon.conditionHolds_VC_logical,
-  ``Carbon.conditionHolds_HI_logical, ``Carbon.conditionHolds_LS_logical,
-  ``Carbon.conditionHolds_GE_logical, ``Carbon.conditionHolds_LT_logical,
-  ``Carbon.conditionHolds_EQ_logicalPState, ``Carbon.conditionHolds_NE_logicalPState,
-  ``Carbon.conditionHolds_MI_logicalPState, ``Carbon.conditionHolds_PL_logicalPState,
-  ``Carbon.conditionHolds_CS_logicalPState, ``Carbon.conditionHolds_CC_logicalPState,
-  ``Carbon.conditionHolds_VS_logicalPState, ``Carbon.conditionHolds_VC_logicalPState,
-  ``Carbon.conditionHolds_HI_logicalPState, ``Carbon.conditionHolds_LS_logicalPState,
-  ``Carbon.conditionHolds_GE_logicalPState, ``Carbon.conditionHolds_LT_logicalPState
+  ``AtomSep.conditionHolds_EQ_logical, ``AtomSep.conditionHolds_NE_logical,
+  ``AtomSep.conditionHolds_MI_logical, ``AtomSep.conditionHolds_PL_logical,
+  ``AtomSep.conditionHolds_CS_logical, ``AtomSep.conditionHolds_CC_logical,
+  ``AtomSep.conditionHolds_VS_logical, ``AtomSep.conditionHolds_VC_logical,
+  ``AtomSep.conditionHolds_HI_logical, ``AtomSep.conditionHolds_LS_logical,
+  ``AtomSep.conditionHolds_GE_logical, ``AtomSep.conditionHolds_LT_logical,
+  ``AtomSep.conditionHolds_EQ_logicalPState, ``AtomSep.conditionHolds_NE_logicalPState,
+  ``AtomSep.conditionHolds_MI_logicalPState, ``AtomSep.conditionHolds_PL_logicalPState,
+  ``AtomSep.conditionHolds_CS_logicalPState, ``AtomSep.conditionHolds_CC_logicalPState,
+  ``AtomSep.conditionHolds_VS_logicalPState, ``AtomSep.conditionHolds_VC_logicalPState,
+  ``AtomSep.conditionHolds_HI_logicalPState, ``AtomSep.conditionHolds_LS_logicalPState,
+  ``AtomSep.conditionHolds_GE_logicalPState, ``AtomSep.conditionHolds_LT_logicalPState
 ]
 
 private def flagBoolSimpLemmas : Array Name := #[
@@ -663,9 +663,9 @@ private def flagBoolSimpLemmas : Array Name := #[
 
 private def flagUnfoldDefs : Array Name := #[
   ``Arm64.ConditionHolds,
-  ``Carbon.addPState, ``Carbon.subPState, ``Carbon.adcPState, ``Carbon.sbcPState,
-  ``Carbon.logicalPState, ``Carbon.adcVal, ``Carbon.sbcVal,
-  ``Carbon.AddWithCarry, ``Arm64.AddWithCarry64, ``Arm64.AddWithCarry32,
+  ``AtomSep.addPState, ``AtomSep.subPState, ``AtomSep.adcPState, ``AtomSep.sbcPState,
+  ``AtomSep.logicalPState, ``AtomSep.adcVal, ``AtomSep.sbcVal,
+  ``AtomSep.AddWithCarry, ``Arm64.AddWithCarry64, ``Arm64.AddWithCarry32,
   ``Arm64.PState.zero, ``Arm64.PState.ofBits4
 ]
 

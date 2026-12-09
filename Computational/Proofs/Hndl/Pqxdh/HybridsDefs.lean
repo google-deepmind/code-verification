@@ -104,24 +104,13 @@ theorem validHndlTables_of_mem_support (S : Setup) (P : Primitives) (hKem : Well
   unfold sampleHndlTables at hMem
   simp only [mem_support_bind_iff, mem_support_pure_iff] at hMem
   rcases hMem with ⟨kemKeys, hK, ekSks, hE, kemCoins, hC, randSs, hR, rfl⟩
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · intro b
-    exact sampleFinVec_support (P := fun x : Bytes × Bytes => x.1.length = kyberPkLen ∧ x.2.length = 3168)
+  refine ⟨sampleFinVec_support (P := fun p : Bytes × Bytes => p.1.length = kyberPkLen ∧ p.2.length = 3168)
       (fun x hx => by
-        unfold sampleKemKeyGen at hx
-        simp only [mem_support_bind_iff, mem_support_pure_iff] at hx
-        rcases hx with ⟨seed, _, rfl⟩
-        exact hKem.kemKeyGen_valid seed)
-      kemKeys hK b
-  · intro s
-    exact sampleFinVec_support (P := fun x : Bytes => x.length = 32)
-      (fun _ hx => length_of_mem_support_sampleScalar32 hx) ekSks hE s
-  · intro idx
-    exact sampleFinVec_support (P := fun x : Bytes => x.length = 32)
-      (fun _ hx => length_of_mem_support_sampleCoins32 hx) kemCoins hC idx
-  · intro idx
-    exact sampleFinVec_support (P := fun x : Bytes => x.length = 32)
-      (fun _ hx => length_of_mem_support_sampleBytes32 hx) randSs hR idx
+        unfold sampleKemKeyGen at hx; simp only [mem_support_bind_iff, mem_support_pure_iff] at hx
+        rcases hx with ⟨seed, _, rfl⟩; exact hKem.kemKeyGen_valid seed) kemKeys hK,
+    sampleFinVec_support (fun _ => length_of_mem_support_sampleScalar32) ekSks hE,
+    sampleFinVec_support (fun _ => length_of_mem_support_sampleCoins32) kemCoins hC,
+    sampleFinVec_support (fun _ => length_of_mem_support_sampleBytes32) randSs hR⟩
 
 /-- Pre-sampled KEM encapsulation output `(ss0, ct)` for bundle `b` and initiator slot `s`. -/
 @[expose] def kemEncAt {S : Setup} (P : Primitives) (tbl : HndlTables S)
@@ -170,6 +159,11 @@ honest PQSPK bundle `b`. -/
 @[expose] def badHndlTable {S : Setup} (P : Primitives) (tbl : HndlTables S) : Bool :=
   hasPkCollision tbl || hasEkCollision P tbl || hasCtCollision P tbl
 
+private theorem eq_of_no_lt_coll {n : ℕ} {b : Bool} (h : b = false) {i₁ i₂ : Fin n}
+    (hImp : (i₁.val < i₂.val ∨ i₂.val < i₁.val) → b = true) : i₁ = i₂ := by
+  by_contra hne
+  exact Bool.false_ne_true (h ▸ hImp (lt_or_gt_of_ne (Fin.val_ne_of_ne hne)))
+
 theorem hasPkCollision_eq_true_iff {S : Setup} (tbl : HndlTables S) :
     hasPkCollision tbl = true ↔
       ∃ b₁ b₂ : Fin S.N_spk_tot, b₁.val < b₂.val ∧ (tbl.kemKeys b₁).1 = (tbl.kemKeys b₂).1 := by
@@ -179,18 +173,9 @@ theorem hasPkCollision_eq_true_iff {S : Setup} (tbl : HndlTables S) :
 
 theorem hasPkCollision_eq_false_imp {S : Setup} {tbl : HndlTables S}
     (h : hasPkCollision tbl = false) {b₁ b₂ : Fin S.N_spk_tot}
-    (heq : (tbl.kemKeys b₁).1 = (tbl.kemKeys b₂).1) : b₁ = b₂ := by
-  by_contra hne
-  have hlt : b₁.val < b₂.val ∨ b₂.val < b₁.val := by
-    have hval : b₁.val ≠ b₂.val := fun hv => hne (Fin.ext hv)
-    omega
-  have htrue : hasPkCollision tbl = true := by
-    rw [hasPkCollision_eq_true_iff]
-    rcases hlt with h12 | h21
-    · exact ⟨b₁, b₂, h12, heq⟩
-    · exact ⟨b₂, b₁, h21, heq.symm⟩
-  rw [h] at htrue
-  exact Bool.false_ne_true htrue
+    (heq : (tbl.kemKeys b₁).1 = (tbl.kemKeys b₂).1) : b₁ = b₂ :=
+  eq_of_no_lt_coll h fun hlt => (hasPkCollision_eq_true_iff tbl).mpr <|
+    hlt.elim (fun h12 => ⟨b₁, b₂, h12, heq⟩) (fun h21 => ⟨b₂, b₁, h21, heq.symm⟩)
 
 theorem hasEkCollision_eq_true_iff {S : Setup} (P : Primitives) (tbl : HndlTables S) :
     hasEkCollision P tbl = true ↔
@@ -202,18 +187,9 @@ theorem hasEkCollision_eq_true_iff {S : Setup} (P : Primitives) (tbl : HndlTable
 
 theorem hasEkCollision_eq_false_imp {S : Setup} {P : Primitives} {tbl : HndlTables S}
     (h : hasEkCollision P tbl = false) {s₁ s₂ : Fin S.N_send_tot}
-    (heq : P.x25519Base (tbl.ekSks s₁) = P.x25519Base (tbl.ekSks s₂)) : s₁ = s₂ := by
-  by_contra hne
-  have hlt : s₁.val < s₂.val ∨ s₂.val < s₁.val := by
-    have hval : s₁.val ≠ s₂.val := fun hv => hne (Fin.ext hv)
-    omega
-  have htrue : hasEkCollision P tbl = true := by
-    rw [hasEkCollision_eq_true_iff]
-    rcases hlt with h12 | h21
-    · exact ⟨s₁, s₂, h12, heq⟩
-    · exact ⟨s₂, s₁, h21, heq.symm⟩
-  rw [h] at htrue
-  exact Bool.false_ne_true htrue
+    (heq : P.x25519Base (tbl.ekSks s₁) = P.x25519Base (tbl.ekSks s₂)) : s₁ = s₂ :=
+  eq_of_no_lt_coll h fun hlt => (hasEkCollision_eq_true_iff P tbl).mpr <|
+    hlt.elim (fun h12 => ⟨s₁, s₂, h12, heq⟩) (fun h21 => ⟨s₂, s₁, h21, heq.symm⟩)
 
 theorem hasCtCollision_eq_true_iff {S : Setup} (P : Primitives) (tbl : HndlTables S) :
     hasCtCollision P tbl = true ↔
@@ -222,34 +198,22 @@ theorem hasCtCollision_eq_true_iff {S : Setup} (P : Primitives) (tbl : HndlTable
           ∃ ct, kemCtAt P tbl b s₁ = some ct ∧ kemCtAt P tbl b s₂ = some ct := by
   unfold hasCtCollision
   simp only [List.any_eq_true, List.mem_finRange, true_and, Bool.and_eq_true, decide_eq_true_eq]
-  constructor
-  · rintro ⟨b, s₁, s₂, hlt, hm⟩
-    cases hc1 : kemCtAt P tbl b s₁ with
-    | none => simp [hc1] at hm
-    | some ct₁ =>
-      cases hc2 : kemCtAt P tbl b s₂ with
-      | none => simp [hc1, hc2] at hm
-      | some ct₂ =>
-        simp only [hc1, hc2, beq_iff_eq] at hm
-        exact ⟨b, s₁, s₂, hlt, ct₁, hc1, hm ▸ hc2⟩
-  · rintro ⟨b, s₁, s₂, hlt, ct, hc1, hc2⟩
-    exact ⟨b, s₁, s₂, hlt, by simp [hc1, hc2]⟩
+  refine ⟨fun ⟨b, s₁, s₂, hlt, hm⟩ => ?_, fun ⟨b, s₁, s₂, hlt, ct, hc1, hc2⟩ => ⟨b, s₁, s₂, hlt, by simp [hc1, hc2]⟩⟩
+  cases hc1 : kemCtAt P tbl b s₁ with
+  | none => simp [hc1] at hm
+  | some ct₁ =>
+    cases hc2 : kemCtAt P tbl b s₂ with
+    | none => simp [hc1, hc2] at hm
+    | some ct₂ =>
+      simp only [hc1, hc2, beq_iff_eq] at hm
+      exact ⟨b, s₁, s₂, hlt, ct₁, hc1, hm ▸ hc2⟩
 
 theorem hasCtCollision_eq_false_imp {S : Setup} {P : Primitives} {tbl : HndlTables S}
     (h : hasCtCollision P tbl = false) {b : Fin S.N_spk_tot} {s₁ s₂ : Fin S.N_send_tot}
     {ct : Bytes} (hc1 : kemCtAt P tbl b s₁ = some ct) (hc2 : kemCtAt P tbl b s₂ = some ct) :
-    s₁ = s₂ := by
-  by_contra hne
-  have hlt : s₁.val < s₂.val ∨ s₂.val < s₁.val := by
-    have hval : s₁.val ≠ s₂.val := fun hv => hne (Fin.ext hv)
-    omega
-  have htrue : hasCtCollision P tbl = true := by
-    rw [hasCtCollision_eq_true_iff]
-    rcases hlt with h12 | h21
-    · exact ⟨b, s₁, s₂, h12, ct, hc1, hc2⟩
-    · exact ⟨b, s₂, s₁, h21, ct, hc2, hc1⟩
-  rw [h] at htrue
-  exact Bool.false_ne_true htrue
+    s₁ = s₂ :=
+  eq_of_no_lt_coll h fun hlt => (hasCtCollision_eq_true_iff P tbl).mpr <|
+    hlt.elim (fun h12 => ⟨b, s₁, s₂, h12, ct, hc1, hc2⟩) (fun h21 => ⟨b, s₂, s₁, h21, ct, hc2, hc1⟩)
 
 theorem badHndlTable_eq_false_iff {S : Setup} (P : Primitives) (tbl : HndlTables S) :
     badHndlTable P tbl = false ↔
@@ -285,50 +249,40 @@ theorem acceptKeys_isSome_eq_preChecks (P : Primitives) (hKem : WellFormedKemδ 
   · simp
   cases inp.replayOk
   · simp
-  cases hIk : (inp.hdr.ikAPk.length == 32)
+  cases (inp.hdr.ikAPk.length == 32)
   · simp
-  cases hEk : (inp.hdr.ekAPk.length == 32)
+  cases (inp.hdr.ekAPk.length == 32)
   · simp
-  cases hCan : P.isCanonical inp.hdr.ekAPk
+  cases P.isCanonical inp.hdr.ekAPk
   · simp
-  cases h1 : (P.x25519 inp.spkBSk inp.hdr.ikAPk != List.replicate 32 0)
+  cases (P.x25519 inp.spkBSk inp.hdr.ikAPk != List.replicate 32 0)
   · simp
-  cases h2 : (P.x25519 inp.ikBSk inp.hdr.ekAPk != List.replicate 32 0)
+  cases (P.x25519 inp.ikBSk inp.hdr.ekAPk != List.replicate 32 0)
   · simp
-  cases h3 : (P.x25519 inp.spkBSk inp.hdr.ekAPk != List.replicate 32 0)
+  cases (P.x25519 inp.spkBSk inp.hdr.ekAPk != List.replicate 32 0)
   · simp
-  cases hOpkId : inp.hdr.opkId? with
-  | none =>
-    cases hOpkSk : inp.opkBSk? with
-    | none =>
-      simp only [dhOptNonZero, Bool.true_and, ↓reduceIte, Option.bind_some]
-      cases hCt : (inp.hdr.kemCt.length == kyberCtLen)
-      · simp
-      · simp only [↓reduceIte, Option.bind_some]
-        have hCtLen : inp.hdr.kemCt.length = 1568 := by
-          simpa [kyberCtLen] using (beq_iff_eq.mp hCt)
-        have hDec := hKem.kemDecaps_isSome inp.pqspkBSk inp.hdr.kemCt hSk hCtLen
-        cases hd : P.kemDecaps inp.pqspkBSk inp.hdr.kemCt <;> simp [hd] at hDec ⊢
-    | some _ => simp
-  | some _ =>
-    cases hOpkSk : inp.opkBSk? with
-    | none => simp
-    | some opkSk =>
-      simp only [dhOptNonZero, Bool.true_and, ↓reduceIte, Option.bind_some]
-      by_cases h4 : (P.x25519 opkSk inp.hdr.ekAPk != List.replicate 32 0) = true
-      · simp only [h4, Bool.true_and, ↓reduceIte, Option.bind_some]
-        by_cases hCt : (inp.hdr.kemCt.length == kyberCtLen) = true
-        · simp only [hCt, ↓reduceIte, Option.bind_some]
-          have hCtLen : inp.hdr.kemCt.length = 1568 := by
-            simpa [kyberCtLen] using (beq_iff_eq.mp hCt)
-          have hDec := hKem.kemDecaps_isSome inp.pqspkBSk inp.hdr.kemCt hSk hCtLen
-          cases hd : P.kemDecaps inp.pqspkBSk inp.hdr.kemCt <;> simp [hd] at hDec ⊢
-        · have hCt' : (inp.hdr.kemCt.length == kyberCtLen) = false := Bool.eq_false_iff.mpr hCt
-          simp only [hCt', Bool.false_eq_true, ↓reduceIte, Option.bind_none, Option.isSome_none]
-      · have h4' : (P.x25519 opkSk inp.hdr.ekAPk != List.replicate 32 0) = false :=
-          Bool.eq_false_iff.mpr h4
-        simp only [h4', Bool.false_eq_true, ↓reduceIte, Option.bind_none, Option.isSome_none,
-          Bool.false_and]
+  have hCtTail : ∀ (dh4? : Option Bytes),
+      ((if inp.hdr.kemCt.length == kyberCtLen then some () else none).bind fun _ =>
+        (P.kemDecaps inp.pqspkBSk inp.hdr.kemCt).bind fun ss =>
+          some (P.hkdfDerive96 (buildSecrets (P.x25519 inp.spkBSk inp.hdr.ikAPk)
+            (P.x25519 inp.ikBSk inp.hdr.ekAPk) (P.x25519 inp.spkBSk inp.hdr.ekAPk) dh4? ss))).isSome =
+      (inp.hdr.kemCt.length == kyberCtLen) := fun dh4? => by
+    cases hCt : (inp.hdr.kemCt.length == kyberCtLen)
+    · simp
+    · simp only [↓reduceIte, Option.bind_some]
+      have hDec := hKem.kemDecaps_isSome inp.pqspkBSk inp.hdr.kemCt hSk
+        (by simpa [kyberCtLen] using beq_iff_eq.mp hCt)
+      cases hd : P.kemDecaps inp.pqspkBSk inp.hdr.kemCt <;> simp [hd] at hDec ⊢
+  cases inp.hdr.opkId? <;> cases inp.opkBSk? <;> try (simp; done)
+  · simp only [dhOptNonZero, Bool.true_and, ↓reduceIte, Option.bind_some]
+    exact hCtTail none
+  · rename_i opkSk
+    simp only [dhOptNonZero, Bool.true_and, ↓reduceIte, Option.bind_some]
+    by_cases h4 : (P.x25519 opkSk inp.hdr.ekAPk != List.replicate 32 0) = true
+    · simp only [h4, Bool.true_and, ↓reduceIte, Option.bind_some]
+      exact hCtTail _
+    · simp only [Bool.eq_false_iff.mpr h4, Bool.false_eq_true, ↓reduceIte, Option.bind_none,
+        Option.isSome_none, Bool.false_and]
 
 /-! ## 5. Honest bundle and ciphertext-slot lookup helpers -/
 
@@ -362,7 +316,7 @@ theorem findHonestCtSlotBelow_zero (S : Setup) (P : Primitives) (tbl : HndlTable
     findHonestCtSlotBelow S P tbl 0 b ct = none := by
   unfold findHonestCtSlotBelow
   rw [List.find?_eq_none]
-  intro s _
+  intro _ _
   simp
 
 theorem findHonestCtSlotBelow_full (S : Setup) (P : Primitives) (tbl : HndlTables S)
@@ -378,18 +332,13 @@ theorem findHonestCtSlotBelow_eq_some_imp {S : Setup} {P : Primitives} {tbl : Hn
     {k : Nat} {b : Fin S.N_spk_tot} {ct : Bytes} {s : Fin S.N_send_tot}
     (h : findHonestCtSlotBelow S P tbl k b ct = some s) :
     (pairFlatIdx S b s).val < k ∧ kemCtAt P tbl b s = some ct := by
-  unfold findHonestCtSlotBelow at h
-  have hp := List.find?_some h
-  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hp
-  exact hp
+  simpa only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] using List.find?_some h
 
 theorem findHonestCtSlot_eq_some_imp {S : Setup} {P : Primitives} {tbl : HndlTables S}
     {b : Fin S.N_spk_tot} {ct : Bytes} {s : Fin S.N_send_tot}
     (h : findHonestCtSlot S P tbl b ct = some s) :
     kemCtAt P tbl b s = some ct := by
-  unfold findHonestCtSlot at h
-  have hp := List.find?_some h
-  simpa [beq_iff_eq] using hp
+  simpa [beq_iff_eq] using List.find?_some h
 
 theorem findHonestCtSlot_of_kemCtAt {S : Setup} {P : Primitives} {tbl : HndlTables S}
     (hNoCt : hasCtCollision P tbl = false)
@@ -398,14 +347,8 @@ theorem findHonestCtSlot_of_kemCtAt {S : Setup} {P : Primitives} {tbl : HndlTabl
     findHonestCtSlot S P tbl b ct = some s := by
   cases hf : findHonestCtSlot S P tbl b ct with
   | none =>
-    unfold findHonestCtSlot at hf
-    rw [List.find?_eq_none] at hf
-    have hfalse := hf s (List.mem_finRange s)
-    simp [hct] at hfalse
-  | some s' =>
-    have hct' := findHonestCtSlot_eq_some_imp hf
-    have heq := hasCtCollision_eq_false_imp hNoCt hct' hct
-    rw [heq]
+    have := List.find?_eq_none.mp hf s (List.mem_finRange s); simp [hct] at this
+  | some s' => rw [hasCtCollision_eq_false_imp hNoCt (findHonestCtSlot_eq_some_imp hf) hct]
 
 theorem findHonestCtSlotBelow_lt_of_kemCtAt {S : Setup} {P : Primitives} {tbl : HndlTables S}
     (hNoCt : hasCtCollision P tbl = false)
@@ -417,8 +360,7 @@ theorem findHonestCtSlotBelow_lt_of_kemCtAt {S : Setup} {P : Primitives} {tbl : 
   intro s _
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, not_and]
   intro hlt hct_s
-  have heq := hasCtCollision_eq_false_imp hNoCt hct_s hct
-  subst heq
+  rw [hasCtCollision_eq_false_imp hNoCt hct_s hct] at hlt
   exact Nat.lt_irrefl _ hlt
 
 theorem findHonestCtSlotBelow_succ_of_kemCtAt {S : Setup} {P : Primitives} {tbl : HndlTables S}
@@ -428,14 +370,8 @@ theorem findHonestCtSlotBelow_succ_of_kemCtAt {S : Setup} {P : Primitives} {tbl 
     findHonestCtSlotBelow S P tbl ((pairFlatIdx S b sStar).val + 1) b ctStar = some sStar := by
   cases hf : findHonestCtSlotBelow S P tbl ((pairFlatIdx S b sStar).val + 1) b ctStar with
   | none =>
-    unfold findHonestCtSlotBelow at hf
-    rw [List.find?_eq_none] at hf
-    have hfalse := hf sStar (List.mem_finRange sStar)
-    simp [hct] at hfalse
-  | some s' =>
-    have ⟨_, hct'⟩ := findHonestCtSlotBelow_eq_some_imp hf
-    have heq := hasCtCollision_eq_false_imp hNoCt hct' hct
-    rw [heq]
+    have := List.find?_eq_none.mp hf sStar (List.mem_finRange sStar); simp [hct] at this
+  | some s' => rw [hasCtCollision_eq_false_imp hNoCt (findHonestCtSlotBelow_eq_some_imp hf).2 hct]
 
 theorem findHonestCtSlotBelow_succ_of_ne_ct {S : Setup} {P : Primitives} {tbl : HndlTables S}
     {b : Fin S.N_spk_tot} {sStar : Fin S.N_send_tot} {ctStar ct : Bytes}
@@ -447,16 +383,11 @@ theorem findHonestCtSlotBelow_succ_of_ne_ct {S : Setup} {P : Primitives} {tbl : 
   funext s
   by_cases hs : s = sStar
   · subst hs
-    have hne' : (some ctStar == some ct) = false := beq_false_of_ne (by
-      intro heq; exact hne (Option.some.inj heq).symm)
-    simp [hct, hne']
-  · have hvalNe : (pairFlatIdx S b s).val ≠ (pairFlatIdx S b sStar).val := by
-      intro hv
-      have := (pairFlatIdx_inj S b b s sStar (Fin.ext hv)).2
-      exact hs this
-    have hiff : ((pairFlatIdx S b s).val < (pairFlatIdx S b sStar).val + 1) ↔
-        ((pairFlatIdx S b s).val < (pairFlatIdx S b sStar).val) := by omega
-    simp [hiff]
+    simp [hct, beq_false_of_ne (fun h => hne (Option.some.inj h).symm)]
+  · have hvalNe : (pairFlatIdx S b s).val ≠ (pairFlatIdx S b sStar).val :=
+      fun hv => hs (pairFlatIdx_inj S b b s sStar (Fin.ext hv)).2
+    simp [show ((pairFlatIdx S b s).val < (pairFlatIdx S b sStar).val + 1) ↔
+      ((pairFlatIdx S b s).val < (pairFlatIdx S b sStar).val) by omega]
 
 theorem findHonestCtSlotBelow_succ_of_ne_bundle {S : Setup} {P : Primitives} {tbl : HndlTables S}
     {b bStar : Fin S.N_spk_tot} {sStar : Fin S.N_send_tot} {ct : Bytes}
@@ -466,13 +397,10 @@ theorem findHonestCtSlotBelow_succ_of_ne_bundle {S : Setup} {P : Primitives} {tb
   unfold findHonestCtSlotBelow
   congr 1
   funext s
-  have hvalNe : (pairFlatIdx S b s).val ≠ (pairFlatIdx S bStar sStar).val := by
-    intro hv
-    have := (pairFlatIdx_inj S b bStar s sStar (Fin.ext hv)).1
-    exact hne this
-  have hiff : ((pairFlatIdx S b s).val < (pairFlatIdx S bStar sStar).val + 1) ↔
-      ((pairFlatIdx S b s).val < (pairFlatIdx S bStar sStar).val) := by omega
-  simp [hiff]
+  have hvalNe : (pairFlatIdx S b s).val ≠ (pairFlatIdx S bStar sStar).val :=
+    fun hv => hne (pairFlatIdx_inj S b bStar s sStar (Fin.ext hv)).1
+  simp [show ((pairFlatIdx S b s).val < (pairFlatIdx S bStar sStar).val + 1) ↔
+    ((pairFlatIdx S b s).val < (pairFlatIdx S bStar sStar).val) by omega]
 
 /-! ## 6. KEM IND-CCA hybrid games (`H_k`, `0 ≤ k ≤ N_spk_tot * N_send_tot`) -/
 

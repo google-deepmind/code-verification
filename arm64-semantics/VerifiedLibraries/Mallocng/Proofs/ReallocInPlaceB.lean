@@ -24,7 +24,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 2. `size_to_class` (`+0x1d0 .. +0x25c`, FVar-Abstracted `.rodata` Loads) -/
 
@@ -91,7 +91,7 @@ theorem step_realloc_sizeToClass_large_1e4 {onExit : ProcessOutcome → Prop}
   let uNeed := q + 1
   have hcur_lt : cur < 48 := by rw [hcur]; split <;> omega
   have hregs0 : regsOwn rb = regsOwn { rb with x1 := BitVec.ofNat 64 q } := by
-    congr 1; rw [Carbon.MachineRegs.eta_eq rb, hx1]
+    congr 1; rw [AtomSep.MachineRegs.eta_eq rb, hx1]
   rw [hregs0]; sym_steps 16
   refine reaches_bind_regs_realloc fun rb1 hrb1 => ?_
   have hf1 : ReallocFrame rb0 rb1 :=
@@ -129,7 +129,7 @@ theorem step_realloc_sizeToClass_large_1e4 {onExit : ProcessOutcome → Prop}
       x2 := pl.atomAddr debruijn32_5048AtomId,
       x7 := Arm64.Obj.pageOf (pl.atomAddr malloc_size_classesAtomId),
       x8 := pl.atomAddr malloc_size_classesAtomId } := by
-    congr 1; rw [Carbon.MachineRegs.eta_eq rb1, hx1_1, hx2_1, hx7_1, hx8_1]
+    congr 1; rw [AtomSep.MachineRegs.eta_eq rb1, hx1_1, hx2_1, hx7_1, hx8_1]
   rw [hregs1]; sym_steps 4
   refine reaches_bind_regs_realloc fun rb2 hrb2 => ?_
   have hf2 : ReallocFrame rb0 rb2 :=
@@ -152,7 +152,7 @@ theorem step_realloc_sizeToClass_large_1e4 {onExit : ProcessOutcome → Prop}
       x1 := BitVec.ofNat 64 uNeed, x2 := BitVec.ofNat 64 (base + 1),
       x7 := Arm64.Obj.pageOf (pl.atomAddr malloc_size_classesAtomId),
       x8 := pl.atomAddr malloc_size_classesAtomId } := by
-    congr 1; rw [Carbon.MachineRegs.eta_eq rb2, hx0_base, hx2_b1]; rw [hrb2]
+    congr 1; rw [AtomSep.MachineRegs.eta_eq rb2, hx0_base, hx2_b1]; rw [hrb2]
   rw [hregs2]; sym_steps 2
   -- Factor `0x248 .. 0x258` once `x0 = cur` and `x2 = cur + 1`:
   have hjoin_248 : ∀ rb3 : MachineRegs,
@@ -177,7 +177,7 @@ theorem step_realloc_sizeToClass_large_1e4 {onExit : ProcessOutcome → Prop}
         x0 := BitVec.ofNat 64 cur,
         x1 := BitVec.ofNat 64 uNeed, x2 := BitVec.ofNat 64 (cur + 1),
         x7 := Arm64.Obj.pageOf (pl.atomAddr malloc_size_classesAtomId) } := by
-      congr 1; rw [Carbon.MachineRegs.eta_eq rb3, hx0_3, hx1_3, hx2_3, hx7_3]
+      congr 1; rw [AtomSep.MachineRegs.eta_eq rb3, hx0_3, hx1_3, hx2_3, hx7_3]
     have hsym_lo : Arm64.Obj.lo12Of (pl.symAddr "__malloc_size_classes") =
         Arm64.Obj.lo12Of (pl.atomAddr malloc_size_classesAtomId) := by
       rw [hpl.sym_size_classes]; rfl
@@ -452,7 +452,7 @@ theorem step_realloc_inplace_commit_2fc_p_at {vg : VaGranularity} {onExit : Proc
     omega
   unfold reallocStackFullSep
   have hregs2 : regsOwn rb2 = regsOwn { rb2 with sp := sp', x19 := ptr } := by
-    congr 1; rw [Carbon.MachineRegs.eta_eq rb2, hf2.sp_eq, hx19_2]
+    congr 1; rw [AtomSep.MachineRegs.eta_eq rb2, hf2.sp_eq, hx19_2]
   rw [hregs2]; sym_steps 5
   change Reaches onExit _ _ _
   have hw4_g : BitVec.truncate 8 rb2.x4 = Pure.ibHdrByte idx newRemSlack := hw4

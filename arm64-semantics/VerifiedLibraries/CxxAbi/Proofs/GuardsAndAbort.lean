@@ -17,6 +17,7 @@ import ProofLib.SymExec.FnRegistry
 import ProofLib.SymExec.Stepper
 import ProofLib.Sep.Tactics
 import ProofLib.BV.Solve
+import ProofLib.ABI.FrameAuto
 
 /-!
 # C++ ABI Static-Local Guard, Exit-Registration, & Abort Proofs (`VerifiedLibraries.CxxAbi.Proofs.GuardsAndAbort`)
@@ -39,7 +40,7 @@ public section
 
 namespace VerifiedLibraries.CxxAbi
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-! ## 1. `__cxa_guard_acquire` -/
 
@@ -52,13 +53,7 @@ open Arm64 Arm64.Process Carbon Carbon.ObjLink
   post := fun rb rb' =>
     ⌜rb'.x0 = (if b = 0#8 then 1#64 else 0#64)⌝ ∗ ptsToU8 rb.x0 dq b
 
-@[simp] theorem cxaGuardAcquireSpec_frameX16 (dq : Dfrac) (b : BitVec 8) :
-    (cxaGuardAcquireSpec dq b).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cxaGuardAcquireSpec_frameX30 (dq : Dfrac) (b : BitVec 8) :
-    (cxaGuardAcquireSpec dq b).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cxaGuardAcquireSpec
 
 /-- `cxa_guard_acquireAtom` satisfies `cxaGuardAcquireSpec`. -/
 theorem cxa_guard_acquire_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -92,13 +87,7 @@ theorem cxa_guard_acquire_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   pre := fun rb => ptsToU8 rb.x0 .full old
   post := fun rb _ => ptsToU8 rb.x0 .full 1#8
 
-@[simp] theorem cxaGuardReleaseSpec_frameX16 (old : BitVec 8) :
-    (cxaGuardReleaseSpec old).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cxaGuardReleaseSpec_frameX30 (old : BitVec 8) :
-    (cxaGuardReleaseSpec old).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cxaGuardReleaseSpec
 
 /-- `cxa_guard_releaseAtom` satisfies `cxaGuardReleaseSpec`. -/
 theorem cxa_guard_release_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -131,11 +120,7 @@ theorem cxa_guard_release_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   pre := fun _ => emp
   post := fun _ _ => emp
 
-@[simp] theorem cxaGuardAbortSpec_frameX16 : cxaGuardAbortSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cxaGuardAbortSpec_frameX30 : cxaGuardAbortSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cxaGuardAbortSpec
 
 /-- `cxa_guard_abortAtom` satisfies `cxaGuardAbortSpec`. -/
 theorem cxa_guard_abort_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :
@@ -165,11 +150,7 @@ theorem cxa_guard_abort_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   pre := fun _ => emp
   post := fun _ rb' => ⌜rb'.x0 = 0#64⌝
 
-@[simp] theorem cxaAtexitSpec_frameX16 : cxaAtexitSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cxaAtexitSpec_frameX30 : cxaAtexitSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cxaAtexitSpec
 
 /-- `cxa_atexitAtom` satisfies `cxaAtexitSpec`. -/
 theorem cxa_atexit_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :

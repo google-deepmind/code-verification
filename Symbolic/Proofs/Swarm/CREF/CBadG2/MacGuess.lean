@@ -37,8 +37,7 @@ open Symbolic.Swarm.CREF.TR.FreshSigma (StampsLt TRSignalMsgStampsLt stampsLt_pa
   stampsLt_trMsgKeys stampsLt_computeMac stampsLt_trunc_pack stampsLt_kdf_pack stampsLt_concat_pack)
 
 theorem stampsLt_wire_of_computeMac {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {n : Nat} {mk sik rik w : DY.Bytes}
-    (h : StampsLt interpretation S g n (computeMac mk sik rik w)) :
+    {g : Ghost} {n : Nat} {mk sik rik w : DY.Bytes} (h : StampsLt interpretation S g n (computeMac mk sik rik w)) :
     StampsLt interpretation S g n w := by
   have h1 := (stampsLt_trunc_pack interpretation S g n ⟨_⟩).mp h
   have h2 := ((stampsLt_kdf_pack interpretation S g n ⟨mk, _⟩).mp h1).2
@@ -49,8 +48,7 @@ theorem stampsLt_wire_of_computeMac {interpretation : ExternInterpretation} {S :
 `CBadStamps` for any `msg` stamped below `n`. -/
 theorem cbadG2_ownSaltMacCollision_iff_of_msg {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g g₁ : Ghost} {ms : List Move} {n : Nat} {msg : TRSignalMsg}
-    (hga : CBadGammaAgree interpretation S g g₁ n)
-    (hst : CBadStamps interpretation r S g ms n)
+    (hga : CBadGammaAgree interpretation S g g₁ n) (hst : CBadStamps interpretation r S g ms n)
     (hmsg : TRSignalMsgStampsLt interpretation S g n msg) :
     MacTagForgeryOrCollision interpretation S g₁ (fun u => u.AttackerKnows (runTraceMoves r ms))
         (honestSalts r ms) msg (whisperTrials interpretation r S g₁ (runTraceMoves r ms) msg) ↔
@@ -75,26 +73,22 @@ theorem cbadG2_ownSaltMacCollision_iff_of_msg {interpretation : ExternInterpreta
       · exact hst.salts s hs_hon
     obtain ⟨hc_lt, hm_lt, hi_lt⟩ := stampsLt_trMsgKeys hs_lt (htr.2.2.2.2 seed hseed)
     exact ⟨hc_lt, hm_lt, hi_lt, stampsLt_computeMac hm_lt htr.1 htr.2.1 hmsg.1⟩
-  have hwire_lt : ∀ peerIk₀ myIk₀ salt₀ seed₀ w,
-      msg.mac = computeMac (trMsgKeys salt₀ seed₀).macKey peerIk₀ myIk₀ w →
+  have hwire_lt : ∀ peerIk₀ myIk₀ salt₀ seed₀ w, msg.mac = computeMac (trMsgKeys salt₀ seed₀).macKey peerIk₀ myIk₀ w →
       StampsLt interpretation S g n w := by
     intro peerIk₀ myIk₀ salt₀ seed₀ w hterm
     have hmac_lt := hmsg.2.1
     rw [hterm] at hmac_lt
     exact stampsLt_wire_of_computeMac hmac_lt
   constructor
-  · exact Stage1Trials.MacTagForgeryOrCollision.congr_gamma
-      (cbadG2_gamma_eq hga hmsg.2.1)
+  · exact Stage1Trials.MacTagForgeryOrCollision.congr_gamma (cbadG2_gamma_eq hga hmsg.2.1)
       (cbadG2_gamma_eq hga hmsg.1)
       (fun ctx hctx seed hseed => cbadG2_gamma_eq hga (hseed_lt ctx hctx seed hseed))
       (fun ctx hctx seed hseed s hs =>
         let ⟨hc, hm, hi, hcm⟩ := hkeys_lt ctx hctx seed hseed s hs
-        ⟨cbadG2_gamma_eq hga hc, cbadG2_gamma_eq hga hm, cbadG2_gamma_eq hga hi,
-         cbadG2_gamma_eq hga hcm⟩)
+        ⟨cbadG2_gamma_eq hga hc, cbadG2_gamma_eq hga hm, cbadG2_gamma_eq hga hi, cbadG2_gamma_eq hga hcm⟩)
       (fun peerIk₀ myIk₀ salt₀ seed₀ w hterm =>
         cbadG2_gamma_eq hga (hwire_lt peerIk₀ myIk₀ salt₀ seed₀ w hterm))
-  · exact Stage1Trials.MacTagForgeryOrCollision.congr_gamma
-      (cbadG2_gamma_eq hga hmsg.2.1).symm
+  · exact Stage1Trials.MacTagForgeryOrCollision.congr_gamma (cbadG2_gamma_eq hga hmsg.2.1).symm
       (cbadG2_gamma_eq hga hmsg.1).symm
       (fun ctx hctx seed hseed => (cbadG2_gamma_eq hga (hseed_lt ctx hctx seed hseed)).symm)
       (fun ctx hctx seed hseed s hs =>
@@ -106,10 +100,8 @@ theorem cbadG2_ownSaltMacCollision_iff_of_msg {interpretation : ExternInterpreta
 
 theorem cbadG2_ownSaltMacCollision_iff {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g g₁ : Ghost} {ms : List Move} {n : Nat} {t : DY.Bytes} {msg : TRSignalMsg}
-    (hga : CBadGammaAgree interpretation S g g₁ n)
-    (hst : CBadStamps interpretation r S g ms n)
-    (ht : StampsLt interpretation S g n t)
-    (hp : parseTrSignalMsg t = some msg) :
+    (hga : CBadGammaAgree interpretation S g g₁ n) (hst : CBadStamps interpretation r S g ms n)
+    (ht : StampsLt interpretation S g n t) (hp : parseTrSignalMsg t = some msg) :
     MacTagForgeryOrCollision interpretation S g₁ (fun u => u.AttackerKnows (runTraceMoves r ms))
         (honestSalts r ms) msg (whisperTrials interpretation r S g₁ (runTraceMoves r ms) msg) ↔
       MacTagForgeryOrCollision interpretation S g (fun u => u.AttackerKnows (runTraceMoves r ms))

@@ -14,6 +14,7 @@ public import Computational.Proofs.Game.PromotedCostedReds.SimFig8Crypto -- proo
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8Kept
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8SpqrDesc
 import Computational.Proofs.SpecLemmas.Reductions.ReductionDsl.Core
+import Computational.Proofs.Tactics.RdslBoundTactic
 
 /-!
 # Atomic Send, Challenge, and Corrupt Programs and Cost Bounds for `KemFailRed`
@@ -936,40 +937,6 @@ local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
       (decT := decT) (lam := lam) idA idB L B_skip stE qBE).queries w (fun _ => 0) = 0 := by
   simp [kemFailCorrBodyC, Comp.queries]
 
-private theorem hb0_bits : bits 0 = 1 :=
-  SimFig8State.bits_zero
-
-private theorem hb1_bits : bits 1 = 1 :=
-  SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-
-private theorem hb2_bits : bits 2 = 2 :=
-  SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-
-private theorem hb3_bits : bits 3 = 2 :=
-  SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-
-private theorem hb4_bits : bits 4 = 3 := SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-private theorem hb5_bits : bits 5 = 3 := SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-private theorem hb6_bits : bits 6 = 3 := SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-private theorem hb7_bits : bits 7 = 3 := SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-private theorem hb32_bits : bits 32 = 6 := SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-private theorem hb64_bits : bits 64 = 7 := SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-private theorem hb256_bits : bits 256 = 9 := SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-private theorem hb512_bits : bits 512 = 10 := SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-private theorem hb1024_bits : bits 1024 = 11 := SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-private theorem hb1536_bits : bits 1536 = 11 := SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-private theorem hb2048_bits : bits 2048 = 12 := SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-private theorem hb2050_bits : bits 2050 = 12 := SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-private theorem hb2080_bits : bits 2080 = 12 := SimFig8State.bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-private theorem hp1_bits : bits ((1 : ℕ+) : ℕ) = 1 := hb1_bits
-private theorem hp2_bits : bits ((2 : ℕ+) : ℕ) = 2 := hb2_bits
-private theorem hp32_bits : bits ((32 : ℕ+) : ℕ) = 6 := hb32_bits
-private theorem hp64_bits : bits ((64 : ℕ+) : ℕ) = 7 := hb64_bits
-private theorem hp512_bits : bits ((512 : ℕ+) : ℕ) = 10 := hb512_bits
-private theorem hp2048_bits : bits ((2048 : ℕ+) : ℕ) = 12 := hb2048_bits
-private theorem hp2050_bits : bits ((2050 : ℕ+) : ℕ) = 12 := hb2050_bits
-private theorem hp2080_bits : bits ((2080 : ℕ+) : ℕ) = 12 := hb2080_bits
-
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem bits_mono_le {a b : ℕ} (h : a ≤ b) : bits a ≤ bits b := by
   unfold _root_.ReductionDsl.bits
@@ -978,63 +945,24 @@ private theorem bits_mono_le {a b : ℕ} (h : a ≤ b) : bits a ≤ bits b := by
 omit [SampleableType Pt] in
 private theorem swapPairsStepE_cost {Γ : List (Ty ASig)} :
     (swapPairsStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) (Γ := Γ)).cost = 14444 := by
-  have hp1 : ((1 : ℕ+) : ℕ) = 1 := rfl
-  have hp2 : ((2 : ℕ+) : ℕ) = 2 := rfl
-  have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
-  have hp2050 : ((2050 : ℕ+) : ℕ) = 2050 := rfl
-  simp only [swapPairsStepE, SimFig8State.sOpPure, AtomicSessionBridge.sessPureOp,
-    _root_.ReductionDsl.atomicSessionOps, _root_.ReductionDsl.atomicFig8Ops,
-    _root_.ReductionDsl.atomicFsOps, _root_.ReductionDsl.Ops.sum,
-    _root_.ReductionDsl.atomicPureOps, Sum.elim,
-    Expr.cost, _root_.ReductionDsl.AtomicPureOp.cost, Expr.v0,
-    hp1, hp2, hp2048, hp2050]
-  simp only [hb1_bits, hb2_bits, hb2048_bits]
+      (decT := decT) (lam := lam) (Γ := Γ)).cost ≤ 14444 := by
+  rdsl_ub_step! using [SimFig8State.cost_sOpPure]
+  simp only [Sum.elim, ReductionDsl.Ops.sum, ReductionDsl.atomicFig8Ops, ReductionDsl.atomicFsOps,
+    ReductionDsl.atomicPureOps, ReductionDsl.AtomicPureOp.cost, PNat.val_ofNat]
   omega
 
 omit [SampleableType Pt] in
 private theorem issue1275ScanStepE_cost {Γ : List (Ty ASig)} :
     (issue1275ScanStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) (Γ := Γ)).cost = 1096 := by
-  have hp2 : ((2 : ℕ+) : ℕ) = 2 := rfl
-  have hp512 : ((512 : ℕ+) : ℕ) = 512 := rfl
-  simp only [issue1275ScanStepE, bytes2EqLitE, boolOrE, SimFig8State.eLet,
-    SimFig8State.sOpPure, AtomicSessionBridge.sessPureOp,
-    _root_.ReductionDsl.atomicSessionOps, _root_.ReductionDsl.atomicFig8Ops,
-    _root_.ReductionDsl.atomicFsOps, _root_.ReductionDsl.Ops.sum,
-    _root_.ReductionDsl.atomicPureOps, Sum.elim,
-    Expr.cost, _root_.ReductionDsl.AtomicPureOp.cost,
-    Expr.v0, Expr.v1, List.length_cons, List.length_nil,
-    hb1_bits, hb2_bits, hp2, hp512]
-  rw [hb512_bits]
-  decide
+      (decT := decT) (lam := lam) (Γ := Γ)).cost ≤ 1096 := by
+  rdsl_ub! using [SimFig8State.cost_sOpPure]
 
 private theorem issue1275FixEsC_cost {Γ : List (Ty ASig)} (esE : Expr AOps Γ (B 2080)) :
     (issue1275FixEsC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) esE).cost ≤ esE.cost + 15091000 := by
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  have hp512 : ((512 : ℕ+) : ℕ) = 512 := rfl
-  have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
-  have hp2080 : ((2080 : ℕ+) : ℕ) = 2080 := rfl
-  have hscan := issue1275ScanStepE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := B 2080 :: Γ)
-  have hswap := swapPairsStepE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := .prod (B 512) (.opt .bool) :: B 2080 :: Γ)
-  dsimp only [issue1275FixEsC]
-  generalize issue1275ScanStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := B 2080 :: Γ) = eScan at hscan ⊢
-  generalize swapPairsStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := .prod (B 512) (.opt .bool) :: B 2080 :: Γ) = eSwap at hswap ⊢
-  simp only [Comp.cost, Expr.cost, SimFig8State.sOpPure, AtomicSessionBridge.sessPureOp,
-    _root_.ReductionDsl.atomicSessionOps, _root_.ReductionDsl.atomicFig8Ops,
-    _root_.ReductionDsl.atomicFsOps, _root_.ReductionDsl.Ops.sum,
-    _root_.ReductionDsl.atomicPureOps, Sum.elim,
-    _root_.ReductionDsl.AtomicPureOp.cost,
-    Expr.v0, Expr.v1, Expr.v2, List.length_nil,
-    hp32, hp512, hp2048, hp2080] at hscan hswap ⊢
-  simp only [hb1536_bits, hb2048_bits, hscan, hswap]
+  rdsl_ub_step! using [issue1275ScanStepE_cost, swapPairsStepE_cost, SimFig8State.cost_sOpPure]
+  simp only [Sum.elim, ReductionDsl.Ops.sum, ReductionDsl.atomicFig8Ops, ReductionDsl.atomicFsOps,
+    ReductionDsl.atomicPureOps, ReductionDsl.AtomicPureOp.cost, PNat.val_ofNat]
   omega
 
 theorem honestExchangeFailsAtomicC_cost {Γ : List (Ty ASig)}
@@ -1042,17 +970,8 @@ theorem honestExchangeFailsAtomicC_cost {Γ : List (Ty ASig)}
     (honestExchangeFailsAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) seedE randE).cost ≤
       seedE.cost + randE.cost + 15160000 := by
-  let Γ1 := Ty.prod (_root_.ReductionDsl.AtomicSpqrKemOp.kem768FromSeed.cod ℓ Pt) BV256 :: Γ
-  let Γ2 := Ty.prod (B 960) (.prod (B 2080) BV256) :: Γ1
-  have hfix := issue1275FixEsC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.fst (.snd .v0))
-  dsimp only [honestExchangeFailsAtomicC]
-  generalize issue1275FixEsC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.fst (.snd .v0)) = cFix at hfix ⊢
-  simp only [SimFig8State.cost_sOpSpqr, SimFig8State.cost_sOpPure,
-    _root_.ReductionDsl.AtomicSpqrKemOp.cost, _root_.ReductionDsl.AtomicPureOp.cost,
-    Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hfix ⊢
-  omega
+  rdsl_ub_step! using [issue1275FixEsC_cost, SimFig8State.cost_sOpPure, SimFig8State.cost_sOpSpqr]
+  dsimp only [BV512, BV256]; omega
 
 theorem stepKemFailSendAtomicC_cost (q : ℕ) {Γ : List (Ty ASig)}
     (trE : Expr AOps Γ (kemTrackT ℓ Pt)) (qBE : Expr AOps Γ .bool)
@@ -1060,40 +979,14 @@ theorem stepKemFailSendAtomicC_cost (q : ℕ) {Γ : List (Ty ASig)}
     (stepKemFailSendAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) q trE qBE rqE).cost ≤
       trE.cost + qBE.cost + rqE.cost + 4 * q + 15180000 := by
-  let Γ0 := Ty.prod (kemTrackT ℓ Pt) (.prod .bool BV512) :: Γ
-  let Γ1 := Γ0
-  let Γc := BV512 :: Ty.sum BV512 (.prod BV512 BV256) ::
-    Ty.prod (kemTrackT ℓ Pt) (.prod .bool BV512) :: Γ0
-  have hhon := honestExchangeFailsAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γc) .v0
-    (encRandBvAtomicE (.snd (.snd .v2)))
-  dsimp only [stepKemFailSendAtomicC, nextKemCandAtomicC, stepPostKemSendE, nextKemCoinsAtomicE,
-    encRandBvAtomicE, isKeysUnsampledV1E, isHeaderReceivedV1E, ekSideIsAE, boolEqE,
-    trE_e, trE_c, trE_st, trE_sentB, trE_sendCtr, trE_cand, trMk, pGet, pSet] at hhon ⊢
-  generalize honestExchangeFailsAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) .v0 _ = cHon at hhon ⊢
-  have hp1 : ((1 : ℕ+) : ℕ) = 1 := rfl
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
-  simp only [SimFig8State.cost_eLet, SimFig8State.cost_sOpSpqr, SimFig8State.cost_sOpPure,
-    _root_.ReductionDsl.AtomicSpqrKemOp.cost, _root_.ReductionDsl.AtomicPureOp.cost,
-    Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, List.length_singleton,
-    hb1_bits, hb2_bits, hp1, hp32, hp64] at hhon ⊢
-  omega
+  rdsl_ub! using [honestExchangeFailsAtomicC_cost, SimFig8State.cost_sOpPure,
+    SimFig8State.cost_sOpSpqr]
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem fgEpMgmtE_cost {O' : Ops ASig} {Γ : List (Ty ASig)} (qepFig : ℕ)
     (m : Expr O' Γ (fig8MirT ℓ Pt)) (p bad : Expr O' Γ .bool) :
     (fgEpMgmtE qepFig m p bad).cost ≤ m.cost + p.cost + bad.cost + 2 * bits qepFig + 1100 := by
-  simp only [fgEpMgmtE, fgToSimMirE, simToFgMirKeepTransE, SimFig8State.mEpMgmtE,
-    SimFig8State.cost_eLet, SimFig8State.mSafeChE, SimFig8State.mLeakE, SimFig8State.mMk,
-    CryptoGames.SM.maxOptE, maxN, CryptoGames.SM.healedByE, CryptoGames.SM.leN, sendsInE,
-    pGet, pSet, SimFig8State.mB, SimFig8State.mWin, SimFig8State.mEpoch, SimFig8State.mIdx,
-    SimFig8State.mTL, SimFig8State.mTrans, SimFig8State.mChall, SimFig8State.mComp,
-    SimFig8State.mMaxAcc, SimFig8State.mLeaks, SimFig8State.mCorrs,
-    fgMirMk, fgB, fgWin, fgEpoch, fgIdx, fgTL, fgTrans, fgChall, fgComp, fgMaxAcc,
-    fgLeaks, fgCorrs, Expr.cost, Expr.v0, Expr.v1, hb0_bits, hb1_bits, hb2_bits, hb3_bits]
-  omega
+  rdsl_ub!
 
 private theorem fig8SendOrChalAtomicC_cost (idA idB : IdentityKey) (qep B : ℕ)
     {Γ : List (Ty ASig)} (gE : Expr AOps Γ (fig8GsT ℓ Pt)) (qBE : Expr AOps Γ .bool)
@@ -1104,33 +997,7 @@ private theorem fig8SendOrChalAtomicC_cost (idA idB : IdentityKey) (qep B : ℕ)
       (decT := decT) (lam := lam) idA idB qep B gE qBE pubE m0E chalE rcE).cost ≤
       gE.cost + qBE.cost + pubE.cost + m0E.cost + chalE.cost + rcE.cost +
         2 * bits (qep + 1) + 3 * bits B + 13 * (ℓ / 32) + 235000 := by
-  let fgArgT : Ty ASig := .prod (fig8GsT ℓ Pt)
-    (.prod .bool (.prod (lpubT (ℓ := ℓ) (Pt := Pt)) (.prod PlainT (.opt PlainT))))
-  let Γb := Ty.prod BV256 .bool :: Ty.prod fgArgT (.opt BV256) :: Γ
-  let Γ1 := Ty.prod fgArgT (.prod BV256 .bool) :: Γb
-  let Γ2 := fig8MirT ℓ Pt :: Γ1
-  have hep := fgEpMgmtE_cost (O' := AOps) (Γ := Γ1) (qep + 1)
-    (fgMir (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd (.snd .v0))
-  have hfs := SimFig8Kept.fig8SendStepAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB B (Γ := Γ2)
-    (pGet (fgSt (.fst (.fst .v1))) (.fst (.snd (.fst .v1))))
-    (.some (.pair (.pair (.fst (.snd (.snd (.fst .v1))))
-      (.caseOpt (.snd (.snd (.snd (.snd (.fst .v1))))) (.fst (.snd (.snd (.snd (.fst .v1)))))
-        (.ite (fgB .v1) .v0 (.fst (.snd (.snd (.snd (.fst .v2)))))))) (.fst (.snd .v1))))
-  dsimp only [fgArgT, Γb, Γ1, Γ2, fig8SendOrChalAtomicC, samIfNecFig8AtomicC,
-    fig8SendOrChalPostE] at hep hfs ⊢
-  generalize fgEpMgmtE (O' := AOps) (qep + 1) _ _ _ = eep at hep ⊢
-  generalize fig8SendStepAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB B _ _ = efs at hfs ⊢
-  simp only [SimFig8State.cost_eLet, fgRecordE, fgSafeChE, fgToSimMirE,
-    SimFig8State.mSafeChE, CryptoGames.SM.healedByE, CryptoGames.SM.leN,
-    SimFig8State.mMk, SimFig8State.mEpoch, SimFig8State.mTL,
-    fgMirMk, fgSt, fgMir, fgRecPos, fgB, fgWin, fgEpoch, fgIdx,
-    fgTL, fgTrans, fgChall, fgComp, fgMaxAcc, fgLeaks, fgCorrs, pGet, pSet, posIdx,
-    isSomeE, Comp.cost, Expr.cost,
-    _root_.ReductionDsl.AtomicUnifBase.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb1_bits, hb3_bits] at hep hfs ⊢
-  omega
+  rdsl_ub! using [fgEpMgmtE_cost, SimFig8Kept.fig8SendStepAtomicE_cost]
 
 omit [SampleableType Pt] in
 private theorem scPostSendAtomicE_cost (idA idB : IdentityKey) {Γ : List (Ty ASig)}
@@ -1142,29 +1009,7 @@ private theorem scPostSendAtomicE_cost (idA idB : IdentityKey) {Γ : List (Ty AS
       (decT := decT) (lam := lam) idA idB sCE s1E qBE m0E isChallE pq'E pnE cE).cost ≤
       sCE.cost + s1E.cost + qBE.cost + m0E.cost + isChallE.cost + pq'E.cost + pnE.cost +
         cE.cost + 13 * (ℓ / 32) + 241000 := by
-  let tupT : Ty ASig := .prod (simFullT ℓ Pt) (.prod (simMirT ℓ Pt)
-    (.prod .bool (.prod PlainT (.prod .bool (.prod (B 32) (.prod U32 (fig8CtT (ℓ := ℓ) (Pt := Pt))))))))
-  let Γ1 := tupT :: Γ
-  have hw := SimFig8Crypto.toWireAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1)
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v0)))))))
-  have hks := SimFig8Kept.keptSendAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ1)
-    (pGet (scKept (.fst .v0)) (.fst (.snd (.snd .v0))))
-  dsimp only [tupT, Γ1, scPostSendAtomicE] at hw hks ⊢
-  generalize toWireAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) _ = ew at hw ⊢
-  generalize keptSendAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB _ = eks at hks ⊢
-  simp only [SimFig8State.cost_eLet, SimFig8State.mRecordE, SimFig8State.mSafeChE,
-    CryptoGames.SM.healedByE, CryptoGames.SM.leN, SimFig8State.mMk, SimFig8State.srecPos,
-    SimFig8State.mB, SimFig8State.mWin, SimFig8State.mEpoch, SimFig8State.mIdx,
-    SimFig8State.mTL, SimFig8State.mTrans, SimFig8State.mChall, SimFig8State.mComp,
-    SimFig8State.mMaxAcc, SimFig8State.mLeaks, SimFig8State.mCorrs,
-    pGet, pSet, posIdx, sendsInE, scMk, ssMk, scBase, scKept, scSent, scSnaps,
-    ssPq, ssPn, ssUnackA, ssHonest, ssChains, ssAmb, ssStopped, f8Id, f8Tcur, f8VS,
-    Expr.v0, Expr.v1, Expr.v2, Expr.cost, hb0_bits, hb1_bits, hb2_bits, hb3_bits] at hw hks ⊢
-  omega
+  rdsl_ub! using [SimFig8Crypto.toWireAtomicE_cost, SimFig8Kept.keptSendAtomicE_cost]
 
 theorem kemFailSendBodyC_cost (idA idB : IdentityKey) (qep B q : ℕ) (hℓ : ℓ < 10 ^ 6)
     {Γ : List (Ty ASig)}
@@ -1176,61 +1021,9 @@ theorem kemFailSendBodyC_cost (idA idB : IdentityKey) (qep B q : ℕ) (hℓ : �
       stE.cost + qBE.cost + m0E.cost + chalE.cost + rE.cost +
         25000000 + 32 * q + 32 * bits B + 32 * bits (qep + 1) := by
   have hbqep : bits qep ≤ bits (qep + 1) := bits_mono_le (Nat.le_succ qep)
-  let inpT : Ty ASig := .prod (kemFailStateT ℓ Pt)
-    (.prod .bool (.prod PlainT (.prod (.opt PlainT) (.opt BV512))))
-  let Γ1 := inpT :: Γ
-  let Γ2 := simMirT ℓ Pt :: Γ1
-  let Γ3 := Ty.prod BV512 (.opt BV256) :: Γ2
-  let Γ4 := Ty.prod (kemTrackT ℓ Pt) (kemTrackT ℓ Pt) :: Γ3
-  let Γ5 := Ty.opt (.prod (_root_.ReductionDsl.B 32) (lpubT (ℓ := ℓ) (Pt := Pt))) :: Γ4
-  let Γ6 := Ty.prod (_root_.ReductionDsl.B 32) (lpubT (ℓ := ℓ) (Pt := Pt)) :: Γ5
-  let Γ7 := Ty.prod (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))) (fig8GsT ℓ Pt) :: Γ6
-  let Γ8 := fig8CtT (ℓ := ℓ) (Pt := Pt) :: Γ7
-  have hnb := SimFig8State.cost_mNoBobEpoch0E (ℓ := ℓ) (Pt := Pt) (O' := AOps) (Γ := Γ1)
-    (ssMir (scBase (kfSimC (.fst .v0)))) (.fst (.snd .v0))
-  have hep := SimFig8State.cost_mEpMgmtE (ℓ := ℓ) (Pt := Pt) (O' := AOps) (Γ := Γ1) qep
-    (ssMir (scBase (kfSimC (.fst .v0)))) (.fst (.snd .v0)) (isSomeE (.snd (.snd (.snd (.snd .v0)))))
-  have hsf := SimFig8State.cost_mSafeChE (ℓ := ℓ) (Pt := Pt) (O' := AOps) (Γ := Γ2)
-    .v0 (.fst (.snd .v1))
-  have hst := stepKemFailSendAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) q (Γ := Γ3)
-    (kfTrack (.fst .v2)) (.fst (.snd .v2)) (.fst .v0)
-  have hmk := SimFig8Crypto.mkPubAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt) idA idB (Γ := Γ4)
-    (scBase (kfSimC (.fst .v3))) (.fst (.snd .v3)) (.fst .v1)
-    (sendPnE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) (scBase (kfSimC (.fst .v3))) .v2 (.fst (.snd .v3)))
-  have hfg := fig8SendOrChalAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB qep B (Γ := Γ6)
-    (kfFig8 (.fst .v5)) (.fst (.snd .v5)) (.snd .v0)
-    (.fst (.snd (.snd .v5))) (.fst (.snd (.snd (.snd .v5)))) (.snd .v3)
-  have hps := scPostSendAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ8)
-    (kfSimC (.fst .v7)) .v6 (.fst (.snd .v7)) (.fst (.snd (.snd .v7)))
-    (isSomeE (.fst (.snd (.snd (.snd .v7))))) (.fst .v2)
-    (sendPnE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) (scBase (kfSimC (.fst .v7))) .v6 (.fst (.snd .v7))) .v0
-  dsimp only [inpT, Γ1, Γ2, Γ3, Γ4, Γ5, Γ6, Γ7, Γ8,
-    kemFailSendBodyC, drawSendCoinsAtomicC] at hnb hep hsf hst hmk hfg hps ⊢
-  generalize SimFig8State.mNoBobEpoch0E (ℓ := ℓ) (Pt := Pt) (O' := AOps) _ _ = enb at hnb ⊢
-  generalize SimFig8State.mEpMgmtE (ℓ := ℓ) (Pt := Pt) (O' := AOps) qep _ _ _ = eep at hep ⊢
-  generalize SimFig8State.mSafeChE (ℓ := ℓ) (Pt := Pt) (O' := AOps) _ _ = esf at hsf ⊢
-  generalize stepKemFailSendAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) q _ _ _ = cst at hst ⊢
-  generalize mkPubAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt) idA idB _ _ _ _ = cmk at hmk ⊢
-  generalize fig8SendOrChalAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB qep B _ _ _ _ _ _ = cfg at hfg ⊢
-  generalize scPostSendAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB _ _ _ _ _ _ _ _ = eps at hps ⊢
-  simp only [SimFig8State.cost_eLet, sendPnE, SimFig8State.cost_sOpPure,
-    _root_.ReductionDsl.AtomicPureOp.cost, boolOrE, sendReplyE, kfSimC, kfFig8, kfTrack, kfMk,
-    scBase, ssMir, ssPn, ssStopped, SimFig8State.mWin, SimFig8State.mEpoch, SimFig8State.mIdx,
-    pGet, isSomeE, Comp.cost, Expr.cost, coinOnlyIface, _root_.ReductionDsl.atomicSamplers,
-    _root_.ReductionDsl.unifSamplers, _root_.ReductionDsl.AtomicUnifBase.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, Expr.v7,
-    hb1_bits] at hnb hep hsf hst hmk hfg hps ⊢
-  omega
+  rdsl_ub! using [SimFig8State.cost_mNoBobEpoch0E, SimFig8State.cost_mEpMgmtE,
+    SimFig8State.cost_mSafeChE, stepKemFailSendAtomicC_cost, SimFig8Crypto.mkPubAtomicC_cost,
+    fig8SendOrChalAtomicC_cost, scPostSendAtomicE_cost, SimFig8State.cost_sOpPure]
 
 omit [SampleableType Pt] in
 private theorem kemCorrBlockedE_cost {Γ : List (Ty ASig)} (L : ℕ)
@@ -1238,38 +1031,21 @@ private theorem kemCorrBlockedE_cost {Γ : List (Ty ASig)} (L : ℕ)
     (kemCorrBlockedE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) L sCE qBE).cost ≤
       sCE.cost + qBE.cost + 300 * L + 150 * (L * L) + 500 := by
-  let Γ0 := Ty.prod (simFullT ℓ Pt) .bool :: Γ
-  let mir0 : Expr AOps Γ0 (simMirT ℓ Pt) := ssMir (scBase (.fst .v0))
-  let q0 : Expr AOps Γ0 .bool := .snd .v0
-  have h1 := SimFig8State.cost_mCorrAllowedE L mir0 q0
-  have h2 := SimFig8State.cost_mInWinE mir0 q0
-  have h3 := SimFig8State.cost_mNoSpkCorrE mir0 q0
-  dsimp only [Γ0, mir0, q0, ssMir, scBase, Expr.v0, Expr.cost] at h1 h2 h3
-  simp only [kemCorrBlockedE, SimFig8State.cost_eLet, boolOrE, ssStopped, SimFig8State.mWin,
-    ssMir, scBase, Expr.v0, Expr.cost]
-  omega
+  rdsl_ub! using [SimFig8State.cost_mCorrAllowedE, SimFig8State.cost_mInWinE,
+    SimFig8State.cost_mNoSpkCorrE]
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem fgCorrAllowedE_cost {O' : Ops ASig} {Γ : List (Ty ASig)} (Lq : ℕ)
     (m : Expr O' Γ (fig8MirT ℓ Pt)) (p : Expr O' Γ .bool) :
     (fgCorrAllowedE Lq m p).cost ≤ m.cost + p.cost + 300 * Lq + 150 * (Lq * Lq) + 300 := by
-  simp only [fgCorrAllowedE, fgCompContainsE, SimFig8State.cost_eLet, boolEq, otherE, posEq,
-    posSender, CryptoGames.SM.posEpoch, posIdx, fgRecPos, fgChall, fgTrans, fgComp,
-    Expr.cost, Expr.v0, Expr.v1, Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd, Nat.mul_add]
+  rdsl_ub_step!
   nlinarith
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem fgAfterCorrE_cost {O' : Ops ASig} {Γ : List (Ty ASig)} (Lq : ℕ)
     (m : Expr O' Γ (fig8MirT ℓ Pt)) (p : Expr O' Γ .bool) :
     (fgAfterCorrE Lq m p).cost ≤ m.cost + p.cost + 1500 * Lq + 1000 * (Lq * Lq) + 30000 := by
-  simp only [fgAfterCorrE, fgLeakE, fgToSimMirE, simToFgMirKeepTransE, SimFig8State.mLeakE,
-    SimFig8State.cost_eLet, SimFig8State.mMk, CryptoGames.SM.maxOptE, maxN, CryptoGames.SM.leN,
-    boolEq, otherE, posEq, posSender, CryptoGames.SM.posEpoch, posIdx, fgRecPos, pGet,
-    SimFig8State.mB, SimFig8State.mWin, SimFig8State.mEpoch, SimFig8State.mIdx, SimFig8State.mTL,
-    SimFig8State.mTrans, SimFig8State.mChall, SimFig8State.mComp, SimFig8State.mMaxAcc,
-    SimFig8State.mLeaks, SimFig8State.mCorrs, fgMirMk, fgB, fgWin, fgEpoch, fgIdx, fgTL,
-    fgTrans, fgChall, fgComp, fgMaxAcc, fgLeaks, fgCorrs, Expr.cost, Expr.v0, Expr.v1, Expr.v2,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd, Nat.mul_add]
+  rdsl_ub_step!
   nlinarith
 
 omit [SampleableType Pt] in
@@ -1279,21 +1055,8 @@ private theorem kemCorrChainsUpdE_cost {Γ : List (Ty ASig)}
     (kemCorrChainsUpdE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) sCE qBE stQE).cost ≤
       sCE.cost + qBE.cost + stQE.cost + 300 := by
-  let Γ0 := Ty.prod (simFullT ℓ Pt) (.prod .bool (fig8StT (ℓ := ℓ) (Pt := Pt))) :: Γ
-  let Γr := BV256 (ℓ := ℓ) (Pt := Pt) :: Γ0
-  let pkE : Expr AOps Γr PK := sOpPtEnc (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) .ptEncPk
-    (sOpGrp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) .ptDh (.pair .v0
-        (sOpGrp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) .ptBase .unit)))
-  have hrev := SimFig8State.cost_revealSpkChainsE (.fst (ssChains (scBase (.fst (.v1 : Expr AOps Γr _))))) pkE
-  dsimp only [Γ0, Γr, pkE, ssChains, scBase, Expr.v0, Expr.v1] at hrev
-  simp only [SimFig8State.cost_sOpPtEnc, SimFig8State.cost_sOpGrp,
-    _root_.ReductionDsl.AtomicGroupOp.cost, Expr.cost] at hrev
-  simp only [kemCorrChainsUpdE, SimFig8State.cost_eLet, ssChains, ssMir, scBase,
-    SimFig8State.mEpoch, f8Gamma, Expr.v0, Expr.v1, Expr.cost, hb0_bits]
-  omega
+  rdsl_ub! using [SimFig8State.cost_revealSpkChainsE, SimFig8State.cost_sOpGrp,
+    SimFig8State.cost_sOpPtEnc]
 
 theorem kemFailCorrBodyC_cost (idA idB : IdentityKey) (L B_skip : ℕ)
     {Γ : List (Ty ASig)}
@@ -1301,89 +1064,30 @@ theorem kemFailCorrBodyC_cost (idA idB : IdentityKey) (L B_skip : ℕ)
     (kemFailCorrBodyC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB L B_skip stE qBE).cost ≤
       stE.cost + qBE.cost + 1000 * B_skip + 4000 * L + 2500 * (L * L) + 2000000 := by
-  let Γ0 := Ty.prod (kemFailStateT ℓ Pt) .bool :: Γ
-  let Γ1 := Ty.prod (.list (ghostChainT ℓ Pt)) (.list (ghostChainT ℓ Pt)) :: Γ0
-  let Γ2 := GhostStT (ℓ := ℓ) (Pt := Pt) :: Γ1
-  have hbl := kemCorrBlockedE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L (kfSimC (.fst (.v0 : Expr AOps Γ0 _))) (.snd .v0)
-  have hca := fgCorrAllowedE_cost (O' := AOps) L (fgMir (kfFig8 (.fst (.v0 : Expr AOps Γ0 _)))) (.snd .v0)
-  have hch := kemCorrChainsUpdE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (kfSimC (.fst (.v0 : Expr AOps Γ0 _))) (.snd .v0)
-    (pGet (fgSt (kfFig8 (.fst .v0))) (.snd .v0))
-  let b1 : Expr AOps Γ1 (simBaseT ℓ Pt) := scBase (kfSimC (.fst .v1))
-  let baseForGhost : Expr AOps Γ1 (simBaseT ℓ Pt) :=
-    ssMk (ssMir b1) (ssPq b1) (ssPn b1) (ssUnackA b1) (ssHonest b1) .v0 (ssAmb b1) (ssStopped b1)
-  have htg := SimFig8State.cost_toGhostE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB B_skip baseForGhost
-    (.snd .v1) (pGet (fgSt (kfFig8 (.fst .v1))) (.snd .v1))
-  have hmc := SimFig8State.cost_mAfterCorrE L
-    (ssMir (scBase (kfSimC (.fst (.v2 : Expr AOps Γ2 _))))) (.snd .v2)
-  have hfc := fgAfterCorrE_cost (O' := AOps) L
-    (fgMir (kfFig8 (.fst (.v2 : Expr AOps Γ2 _)))) (.snd .v2)
-  have hkp := SimFig8Kept.keptOfStAtomicE_cost (pGet (fgSt (kfFig8 (.fst (.v2 : Expr AOps Γ2 _)))) (.snd .v2))
-  dsimp only [Γ0, Γ1, Γ2, b1, baseForGhost, kemFailCorrBodyC, kemFailCorrOutE] at hbl hca hch htg hmc hfc hkp ⊢
-  generalize kemCorrBlockedE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L _ _ = ebl at hbl ⊢
-  generalize fgCorrAllowedE (O' := AOps) L _ _ = eca at hca ⊢
-  generalize kemCorrChainsUpdE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) _ _ _ = ech at hch ⊢
-  generalize toGhostE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB B_skip _ _ _ = etg at htg ⊢
-  generalize SimFig8State.mAfterCorrE (ℓ := ℓ) (Pt := Pt) (O' := AOps) L _ _ = emc at hmc ⊢
-  generalize fgAfterCorrE (O' := AOps) L _ _ = efc at hfc ⊢
-  generalize keptOfStAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) _ = ekp at hkp ⊢
-  simp only [SimFig8State.cost_eLet, boolOrE, corrReplyE,
-    kfSimC, kfFig8, kfTrack, kfMk, fgSt, fgMir, fgWin, SimFig8State.mEpoch,
-    pGet, pSet, scBase, scKept, scSent, scSnaps, scMk,
-    ssMir, ssPq, ssPn, ssUnackA, ssHonest, ssAmb, ssStopped, ssMk,
-    Comp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.cost] at hbl hca hch htg hmc hfc hkp ⊢
-  omega
+  rdsl_ub! using [kemCorrBlockedE_cost, fgCorrAllowedE_cost, kemCorrChainsUpdE_cost,
+    SimFig8State.cost_toGhostE, SimFig8State.cost_mAfterCorrE, fgAfterCorrE_cost,
+    SimFig8Kept.keptOfStAtomicE_cost]
 
 omit [SampleableType Pt] in
 private theorem swapPairsStepE_descBits_le {Γ : List (Ty ASig)} :
     atomicExprDescBits atomicSessionOpDescBits
       (swapPairsStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) (Γ := Γ)) ≤ 600 := by
-  dsimp only [swapPairsStepE, SimFig8State.sOpPure, AtomicSessionBridge.sessPureOp,
-    atomicExprDescBits, atomicSessionOpDescBits, atomicPureOpDescBits, Expr.v0, varIdx]
-  simp only [hb0_bits, hb1_bits, hb2_bits, hp1_bits, hp2_bits, hp2048_bits, hp2050_bits]
-  omega
+  rdsl_ub!
 
 omit [SampleableType Pt] in
 private theorem issue1275ScanStepE_descBits_le {Γ : List (Ty ASig)} :
     atomicExprDescBits atomicSessionOpDescBits
       (issue1275ScanStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) (Γ := Γ)) ≤ 1200 := by
-  dsimp only [issue1275ScanStepE, bytes2EqLitE, boolOrE, SimFig8State.eLet,
-    SimFig8State.sOpPure, AtomicSessionBridge.sessPureOp,
-    atomicExprDescBits, atomicTyDescBits, atomicSessionOpDescBits, atomicPureOpDescBits,
-    Expr.v0, Expr.v1, varIdx, List.length_cons, List.length_nil]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits, hb2_bits, hp2_bits, hp512_bits]
-  omega
+  rdsl_ub!
 
 private theorem issue1275FixEsC_descBits_le {Γ : List (Ty ASig)} (esE : Expr AOps Γ (B 2080)) :
     atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim
       (issue1275FixEsC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) esE) ≤
       atomicExprDescBits atomicSessionOpDescBits esE + 3500 := by
-  have hscan := issue1275ScanStepE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := B 2080 :: Γ)
-  have hswap := swapPairsStepE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := .prod (B 512) (.opt .bool) :: B 2080 :: Γ)
-  dsimp only [issue1275FixEsC]
-  generalize issue1275ScanStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := B 2080 :: Γ) = eScan at hscan ⊢
-  generalize swapPairsStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := .prod (B 512) (.opt .bool) :: B 2080 :: Γ) = eSwap at hswap ⊢
-  dsimp only [SimFig8State.sOpPure, AtomicSessionBridge.sessPureOp,
-    atomicCompDescBits, atomicExprDescBits, atomicTyDescBits,
-    atomicSessionOpDescBits, atomicPureOpDescBits,
-    Expr.v0, Expr.v1, Expr.v2, varIdx, List.length_nil]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits, hb2_bits, hb256_bits, hb1024_bits, hb1536_bits,
-    hb2048_bits, hp32_bits, hp512_bits, hp2048_bits, hp2080_bits]
-  omega
+  rdsl_ub! using [issue1275ScanStepE_descBits_le, swapPairsStepE_descBits_le]
 
 private theorem honestExchangeFailsAtomicC_descBits_le {Γ : List (Ty ASig)}
     (seedE : Expr AOps Γ BV512) (randE : Expr AOps Γ BV256) :
@@ -1392,17 +1096,7 @@ private theorem honestExchangeFailsAtomicC_descBits_le {Γ : List (Ty ASig)}
         (decT := decT) (lam := lam) seedE randE) ≤
       atomicExprDescBits atomicSessionOpDescBits seedE +
       atomicExprDescBits atomicSessionOpDescBits randE + 4500 := by
-  let Γ1 := Ty.prod (_root_.ReductionDsl.AtomicSpqrKemOp.kem768FromSeed.cod ℓ Pt) BV256 :: Γ
-  let Γ2 := Ty.prod (B 960) (.prod (B 2080) BV256) :: Γ1
-  have hfix := issue1275FixEsC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.fst (.snd .v0))
-  dsimp only [honestExchangeFailsAtomicC]
-  generalize issue1275FixEsC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.fst (.snd .v0)) = cFix at hfix ⊢
-  simp only [SimFig8State.descBits_sOpSpqr, SimFig8State.descBits_sOpPure, atomicPureOpDescBits,
-    atomicCompDescBits, atomicExprDescBits, Expr.v0, Expr.v1, Expr.v2, Expr.v3, varIdx,
-    Nat.reduceAdd, hb0_bits, hb1_bits, hb2_bits, hb3_bits] at hfix ⊢
-  omega
+  rdsl_ub! using [issue1275FixEsC_descBits_le, SimFig8State.descBits_sOpSpqr]
 
 private theorem stepKemFailSendAtomicC_descBits_le (q : ℕ) {Γ : List (Ty ASig)}
     (trE : Expr AOps Γ (kemTrackT ℓ Pt)) (qBE : Expr AOps Γ .bool)
@@ -1413,26 +1107,7 @@ private theorem stepKemFailSendAtomicC_descBits_le (q : ℕ) {Γ : List (Ty ASig
       atomicExprDescBits atomicSessionOpDescBits trE +
       atomicExprDescBits atomicSessionOpDescBits qBE +
       atomicExprDescBits atomicSessionOpDescBits rqE + 2 * bits (q + 1) + 12000 := by
-  let Γ0 := Ty.prod (kemTrackT ℓ Pt) (.prod .bool BV512) :: Γ
-  let Γc := BV512 :: Ty.sum BV512 (.prod BV512 BV256) ::
-    Ty.prod (kemTrackT ℓ Pt) (.prod .bool BV512) :: Γ0
-  have hhon := honestExchangeFailsAtomicC_descBits_le (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γc) .v0
-    (encRandBvAtomicE (.snd (.snd .v2)))
-  dsimp only [Γ0, Γc, stepKemFailSendAtomicC, nextKemCandAtomicC, stepPostKemSendE, nextKemCoinsAtomicE,
-    encRandBvAtomicE, isKeysUnsampledV1E, isHeaderReceivedV1E, ekSideIsAE, boolEqE,
-    trE_e, trE_c, trE_st, trE_sentB, trE_sendCtr, trE_cand, trMk, pGet, pSet, SimFig8State.eLet] at hhon ⊢
-  generalize honestExchangeFailsAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) .v0 _ = cHon at hhon ⊢
-  dsimp only [SimFig8State.sOpPure, AtomicSessionBridge.sessPureOp,
-    kemCoinsT, kemSentEntryT, U64, U32, B, BV512, BV256,
-    atomicCompDescBits, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits,
-    atomicSessionOpDescBits, atomicPureOpDescBits,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, varIdx, List.length_singleton] at hhon ⊢
-  simp only [SimFig8State.descBits_sOpSpqr] at hhon ⊢
-  dsimp only [atomicExprDescBits, varIdx] at hhon ⊢
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits, hb2_bits, hb3_bits, hp1_bits, hp32_bits, hp64_bits] at hhon ⊢
-  omega
+  rdsl_ub! using [honestExchangeFailsAtomicC_descBits_le]
 
 omit [SampleableType Pt] in
 private theorem fig8SendStepAtomicE_descBits_tight (idA idB : IdentityKey) (B_cl : ℕ)
@@ -1443,57 +1118,9 @@ private theorem fig8SendStepAtomicE_descBits_tight (idA idB : IdentityKey) (B_cl
         (decT := decT) (lam := lam) idA idB B_cl stE mcOptE) ≤
       atomicExprDescBits atomicSessionOpDescBits stE +
       atomicExprDescBits atomicSessionOpDescBits mcOptE + 8 * bits B_cl + 25000 := by
-  have hdef := SimFig8Kept.defaultMcAtomicE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
-  let t0 := Ty.prod (fig8StT (ℓ := ℓ) (Pt := Pt))
-    (.prod (.prod (lpubT (ℓ := ℓ) (Pt := Pt)) PlainT) BV256)
-  let Γ1 := t0 :: Γ
-  let Γ2 := Ty.prod (_root_.ReductionDsl.ckaStT (ℓ := ℓ) (Pt := Pt))
-    (.prod (_root_.ReductionDsl.PtT (ℓ := ℓ) (Pt := Pt))
-      (_root_.ReductionDsl.PtT (ℓ := ℓ) (Pt := Pt))) :: Γ1
-  let Γ3 := Ty.prod .bool
-    (.prod (fig8StT (ℓ := ℓ) (Pt := Pt)) (.prod (lpubT (ℓ := ℓ) (Pt := Pt)) PlainT)) :: Γ1
-  let Γ4 := fsSendStT (ℓ := ℓ) (Pt := Pt) :: Γ3
-  have hcka := SimFig8State.descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ1)
-    (Computational.Proofs.ReductionDsl.Fig8Atomic.ckaSendExpr ℓ Pt C Dh encPt encT lam)
-    (.pair (f8Gamma (.fst .v0)) (.snd (.snd .v0)))
-  have hup := SimFig8State.descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ2)
-    (Computational.Proofs.ReductionDsl.Fig8Atomic.prngUpExpr ℓ Pt C Dh encPt encT lam)
-    (.pair (SimFig8Kept.f8Root (.fst .v1)) (.snd (.snd .v0)))
-  have hdefE := SimFig8State.descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ3)
-    (Computational.Proofs.ReductionDsl.Fig8Atomic.defaultEExpr ℓ Pt C Dh encPt encT lam) .unit
-  have hfs := SimFig8State.descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ4)
-    (Computational.Proofs.ReductionDsl.Fig8Atomic.fsSendExpr ℓ Pt C Dh encPt encT lam)
-    (.pair .v0 (.pair (.pair (f8Tcur (.fst (.snd .v1))) (SimFig8Kept.f8Cur (.fst (.snd .v1))))
-      (.snd (.snd .v1))))
-  have hd_cka := Computational.Proofs.Game.PromotedCostedReds.SimFig8SpqrDesc.ckaSendExpr_descBits_le
-    (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-  have hd_up := Computational.Proofs.Game.PromotedCostedReds.SimFig8SpqrDesc.prngUpExpr_descBits_le
-    (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-  have hd_defE := Computational.Proofs.Game.PromotedCostedReds.SimFig8SpqrDesc.defaultEExpr_descBits_le
-    (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-  have hd_fs := Computational.Proofs.Game.PromotedCostedReds.SimFig8SpqrDesc.fsSendExpr_descBits_le
-    (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-  dsimp only [fig8SendStepAtomicE, SimFig8Kept.f8Mk, f8Id, SimFig8Kept.f8Root, f8VS,
-    SimFig8Kept.f8VR, f8Gamma, SimFig8Kept.f8Cur, f8Tcur, sendsInE,
-    Expr.v0, Expr.v1, Expr.v2] at hcka hup hdefE hfs ⊢
-  generalize SimFig8Kept.defaultMcAtomicE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) = e_def at hdef ⊢
-  generalize SimFig8State.runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ1) _ _ = e_rcka at hcka ⊢
-  generalize SimFig8State.runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ2) _ _ = e_rup at hup ⊢
-  generalize SimFig8State.runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ3) _ .unit = e_rdefE at hdefE ⊢
-  generalize SimFig8State.runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ4) _ _ = e_rfs at hfs ⊢
-  simp only [SimFig8State.descBits_eLet, varIdx, atomicExprDescBits, Nat.reduceAdd,
-    hb0_bits, hb1_bits, hb2_bits] at hcka hup hdefE hfs ⊢
-  omega
+  rdsl_ub! using [SimFig8Kept.defaultMcAtomicE_descBits_le, SimFig8State.descBits_runFig8WithIds,
+    SimFig8SpqrDesc.ckaSendExpr_descBits_le, SimFig8SpqrDesc.prngUpExpr_descBits_le,
+    SimFig8SpqrDesc.defaultEExpr_descBits_le, SimFig8SpqrDesc.fsSendExpr_descBits_le]
 
 omit [SampleableType Pt] in
 private theorem keptSendAtomicE_descBits_tight (idA idB : IdentityKey) {Γ : List (Ty ASig)}
@@ -1502,17 +1129,7 @@ private theorem keptSendAtomicE_descBits_tight (idA idB : IdentityKey) {Γ : Lis
       (keptSendAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) idA idB kE) ≤
       atomicExprDescBits atomicSessionOpDescBits kE + 30000 := by
-  let Γ1 := fig8StT (ℓ := ℓ) (Pt := Pt) :: keptT ℓ Pt :: Γ
-  have hstep := fig8SendStepAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB 0 (Γ := Γ1) .v0 .none
-  have ht_f8 := SimFig8State.atomicTyDescBits_fig8StT (ℓ := ℓ) (Pt := Pt)
-  dsimp only [keptSendAtomicE, sendsInE, f8Id, f8Tcur, SimFig8Kept.f8VR, Expr.v0, Expr.v1] at hstep ⊢
-  generalize fig8SendStepAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB 0 (Γ := Γ1) _ _ = e_s at hstep ⊢
-  simp only [SimFig8State.descBits_eLet, BV256, varIdx,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd,
-    hb0_bits, hb1_bits, hb2_bits, hp32_bits] at hstep ⊢
-  omega
+  rdsl_ub! using [fig8SendStepAtomicE_descBits_tight, SimFig8State.atomicTyDescBits_fig8StT]
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem fgEpMgmtE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (qepFig : ℕ)
@@ -1520,20 +1137,7 @@ private theorem fgEpMgmtE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (qep
     atomicExprDescBits opB (fgEpMgmtE qepFig m p bad) ≤
       atomicExprDescBits opB m + atomicExprDescBits opB p + atomicExprDescBits opB bad +
         4 * bits qepFig + 6000 := by
-  dsimp only [fgEpMgmtE, fgToSimMirE, simToFgMirKeepTransE, SimFig8State.mEpMgmtE, eLet,
-    SimFig8State.mSafeChE, SimFig8State.mLeakE, SimFig8State.mMk, CryptoGames.SM.maxOptE,
-    maxN, CryptoGames.SM.healedByE, CryptoGames.SM.leN, sendsInE, pGet, pSet,
-    SimFig8State.mB, SimFig8State.mWin, SimFig8State.mEpoch, SimFig8State.mIdx,
-    SimFig8State.mTL, SimFig8State.mTrans, SimFig8State.mChall, SimFig8State.mComp,
-    SimFig8State.mMaxAcc, SimFig8State.mLeaks, SimFig8State.mCorrs,
-    fgMirMk, fgB, fgWin, fgEpoch, fgIdx, fgTL, fgTrans, fgChall, fgComp, fgMaxAcc,
-    fgLeaks, fgCorrs, fig8MirT, fig8RecT, simMirT, SimFig8LoopAndCost.simRecT, posTy, lpubT,
-    PlainT, fig8CtT, _root_.ReductionDsl.fig8HdrT, _root_.ReductionDsl.lctT,
-    _root_.ReductionDsl.wireSaltCtT, _root_.ReductionDsl.B, _root_.ReductionDsl.PB, U32, U64,
-    BV256, _root_.ReductionDsl.PtT, Expr.v0, Expr.v1,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits, hb2_bits, hb3_bits, hp32_bits]
-  omega
+  rdsl_ub!
 
 private theorem fig8SendOrChalAtomicC_descBits_le (idA idB : IdentityKey) (qep B : ℕ)
     {Γ : List (Ty ASig)} (gE : Expr AOps Γ (fig8GsT ℓ Pt)) (qBE : Expr AOps Γ .bool)
@@ -1550,36 +1154,7 @@ private theorem fig8SendOrChalAtomicC_descBits_le (idA idB : IdentityKey) (qep B
       atomicExprDescBits atomicSessionOpDescBits chalE +
       atomicExprDescBits atomicSessionOpDescBits rcE +
       4 * bits (qep + 1) + 8 * bits B + 38000 := by
-  let fgArgT : Ty ASig := .prod (fig8GsT ℓ Pt)
-    (.prod .bool (.prod (lpubT (ℓ := ℓ) (Pt := Pt)) (.prod PlainT (.opt PlainT))))
-  let Γb := Ty.prod BV256 .bool :: Ty.prod fgArgT (.opt BV256) :: Γ
-  let Γ1 := Ty.prod fgArgT (.prod BV256 .bool) :: Γb
-  let Γ2 := fig8MirT ℓ Pt :: Γ1
-  have hep := fgEpMgmtE_descBits_le (O' := AOps) atomicSessionOpDescBits (qep + 1) (Γ := Γ1)
-    (fgMir (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd (.snd .v0))
-  have hfs := fig8SendStepAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB B (Γ := Γ2)
-    (pGet (fgSt (.fst (.fst .v1))) (.fst (.snd (.fst .v1))))
-    (.some (.pair (.pair (.fst (.snd (.snd (.fst .v1))))
-      (.caseOpt (.snd (.snd (.snd (.snd (.fst .v1))))) (.fst (.snd (.snd (.snd (.fst .v1)))))
-        (.ite (fgB .v1) .v0 (.fst (.snd (.snd (.snd (.fst .v2)))))))) (.fst (.snd .v1))))
-  dsimp only [fgArgT, Γb, Γ1, Γ2, fig8SendOrChalAtomicC, samIfNecFig8AtomicC,
-    fig8SendOrChalPostE] at hep hfs ⊢
-  generalize fgEpMgmtE (O' := AOps) (qep + 1) _ _ _ = eep at hep ⊢
-  generalize fig8SendStepAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB B _ _ = efs at hfs ⊢
-  simp only [SimFig8State.descBits_eLet, fgRecordE, fgSafeChE, fgToSimMirE,
-    SimFig8State.mSafeChE, CryptoGames.SM.healedByE, CryptoGames.SM.leN,
-    SimFig8State.mMk, SimFig8State.mEpoch, SimFig8State.mTL,
-    fgMirMk, fgSt, fgMir, fgRecPos, fgB, fgWin, fgEpoch, fgIdx,
-    fgTL, fgTrans, fgChall, fgComp, fgMaxAcc, fgLeaks, fgCorrs, pGet, pSet, posIdx,
-    isSomeE, SimFig8LoopAndCost.simRecT, posTy, PlainT, fig8CtT, _root_.ReductionDsl.fig8HdrT,
-    _root_.ReductionDsl.lctT, _root_.ReductionDsl.wireSaltCtT, _root_.ReductionDsl.B,
-    U64, BV256, _root_.ReductionDsl.PtT,
-    atomicCompDescBits, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, varIdx, Nat.reduceAdd,
-    hb0_bits, hb1_bits, hb2_bits, hb3_bits, hp32_bits] at hep hfs ⊢
-  omega
+  rdsl_ub! using [fgEpMgmtE_descBits_le, fig8SendStepAtomicE_descBits_tight]
 
 omit [SampleableType Pt] in
 private theorem scPostSendAtomicE_descBits_le (idA idB : IdentityKey) {Γ : List (Ty ASig)}
@@ -1598,30 +1173,7 @@ private theorem scPostSendAtomicE_descBits_le (idA idB : IdentityKey) {Γ : List
       atomicExprDescBits atomicSessionOpDescBits pq'E +
       atomicExprDescBits atomicSessionOpDescBits pnE +
       atomicExprDescBits atomicSessionOpDescBits cE + 38000 := by
-  let tupT : Ty ASig := .prod (simFullT ℓ Pt) (.prod (simMirT ℓ Pt)
-    (.prod .bool (.prod PlainT (.prod .bool (.prod (B 32) (.prod U32 (fig8CtT (ℓ := ℓ) (Pt := Pt))))))))
-  let Γ1 := tupT :: Γ
-  have hw := SimFig8Crypto.toWireAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1)
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v0)))))))
-  have hks := keptSendAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ1)
-    (pGet (scKept (.fst .v0)) (.fst (.snd (.snd .v0))))
-  dsimp only [tupT, Γ1, scPostSendAtomicE] at hw hks ⊢
-  generalize toWireAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) _ = ew at hw ⊢
-  generalize keptSendAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB _ = eks at hks ⊢
-  simp only [SimFig8State.descBits_eLet, SimFig8State.mRecordE, SimFig8State.mSafeChE,
-    CryptoGames.SM.healedByE, CryptoGames.SM.leN, SimFig8State.mMk, SimFig8State.srecPos,
-    SimFig8State.mB, SimFig8State.mWin, SimFig8State.mEpoch, SimFig8State.mIdx,
-    SimFig8State.mTL, SimFig8State.mTrans, SimFig8State.mChall, SimFig8State.mComp,
-    SimFig8State.mMaxAcc, SimFig8State.mLeaks, SimFig8State.mCorrs,
-    pGet, pSet, posIdx, sendsInE, scMk, ssMk, scBase, scKept, scSent, scSnaps,
-    ssPq, ssPn, ssUnackA, ssHonest, ssChains, ssAmb, ssStopped, f8Id, f8Tcur, f8VS,
-    atomicExprDescBits, Expr.v0, Expr.v1, Expr.v2, varIdx, Nat.reduceAdd,
-    hb0_bits, hb1_bits, hb2_bits, hb3_bits] at hw hks ⊢
-  omega
+  rdsl_ub! using [SimFig8Crypto.toWireAtomicE_descBits_le, keptSendAtomicE_descBits_tight]
 
 theorem kemFailSendBodyC_descBits_le (idA idB : IdentityKey) (qep B q : ℕ)
     {Γ : List (Ty ASig)}
@@ -1638,66 +1190,10 @@ theorem kemFailSendBodyC_descBits_le (idA idB : IdentityKey) (qep B q : ℕ)
       atomicExprDescBits atomicSessionOpDescBits rE +
       32 * bits (q + 1) + 32 * bits (qep + 1) + 32 * bits B + 300000 := by
   have hbqep : bits qep ≤ bits (qep + 1) := bits_mono_le (Nat.le_succ qep)
-  let inpT : Ty ASig := .prod (kemFailStateT ℓ Pt)
-    (.prod .bool (.prod PlainT (.prod (.opt PlainT) (.opt BV512))))
-  let Γ1 := inpT :: Γ
-  let Γ2 := simMirT ℓ Pt :: Γ1
-  let Γ3 := Ty.prod BV512 (.opt BV256) :: Γ2
-  let Γ4 := Ty.prod (kemTrackT ℓ Pt) (kemTrackT ℓ Pt) :: Γ3
-  let Γ5 := Ty.opt (.prod (_root_.ReductionDsl.B 32) (lpubT (ℓ := ℓ) (Pt := Pt))) :: Γ4
-  let Γ6 := Ty.prod (_root_.ReductionDsl.B 32) (lpubT (ℓ := ℓ) (Pt := Pt)) :: Γ5
-  let Γ7 := Ty.prod (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))) (fig8GsT ℓ Pt) :: Γ6
-  let Γ8 := fig8CtT (ℓ := ℓ) (Pt := Pt) :: Γ7
-  have hnb := SimFig8State.mNoBobEpoch0E_descBits_le (ℓ := ℓ) (Pt := Pt) (O' := AOps)
-    atomicSessionOpDescBits (Γ := Γ1) (ssMir (scBase (kfSimC (.fst .v0)))) (.fst (.snd .v0))
-  have hep := SimFig8State.mEpMgmtE_descBits_le (ℓ := ℓ) (Pt := Pt) (O' := AOps)
-    atomicSessionOpDescBits qep (Γ := Γ1) (ssMir (scBase (kfSimC (.fst .v0)))) (.fst (.snd .v0))
-    (isSomeE (.snd (.snd (.snd (.snd .v0)))))
-  have hsf := SimFig8State.mSafeChE_descBits_le (ℓ := ℓ) (Pt := Pt) (O' := AOps)
-    atomicSessionOpDescBits (Γ := Γ2) .v0 (.fst (.snd .v1))
-  have hst := stepKemFailSendAtomicC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) q (Γ := Γ3)
-    (kfTrack (.fst .v2)) (.fst (.snd .v2)) (.fst .v0)
-  have hmk := SimFig8Crypto.mkPubAtomicC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt) idA idB
-    (fun _ => 8) Empty.elim (Γ := Γ4)
-    (scBase (kfSimC (.fst .v3))) (.fst (.snd .v3)) (.fst .v1)
-    (sendPnE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) (scBase (kfSimC (.fst .v3))) .v2 (.fst (.snd .v3)))
-  have hfg := fig8SendOrChalAtomicC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB qep B (Γ := Γ6)
-    (kfFig8 (.fst .v5)) (.fst (.snd .v5)) (.snd .v0)
-    (.fst (.snd (.snd .v5))) (.fst (.snd (.snd (.snd .v5)))) (.snd .v3)
-  have hps := scPostSendAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ8)
-    (kfSimC (.fst .v7)) .v6 (.fst (.snd .v7)) (.fst (.snd (.snd .v7)))
-    (isSomeE (.fst (.snd (.snd (.snd .v7))))) (.fst .v2)
-    (sendPnE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) (scBase (kfSimC (.fst .v7))) .v6 (.fst (.snd .v7))) .v0
-  dsimp only [inpT, Γ1, Γ2, Γ3, Γ4, Γ5, Γ6, Γ7, Γ8,
-    kemFailSendBodyC, drawSendCoinsAtomicC] at hnb hep hsf hst hmk hfg hps ⊢
-  generalize SimFig8State.mNoBobEpoch0E (ℓ := ℓ) (Pt := Pt) (O' := AOps) _ _ = enb at hnb ⊢
-  generalize SimFig8State.mEpMgmtE (ℓ := ℓ) (Pt := Pt) (O' := AOps) qep _ _ _ = eep at hep ⊢
-  generalize SimFig8State.mSafeChE (ℓ := ℓ) (Pt := Pt) (O' := AOps) _ _ = esf at hsf ⊢
-  generalize stepKemFailSendAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) q _ _ _ = cst at hst ⊢
-  generalize mkPubAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt) idA idB _ _ _ _ = cmk at hmk ⊢
-  generalize fig8SendOrChalAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB qep B _ _ _ _ _ _ = cfg at hfg ⊢
-  generalize scPostSendAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB _ _ _ _ _ _ _ _ = eps at hps ⊢
-  simp only [SimFig8State.descBits_eLet, sendPnE, SimFig8State.descBits_sOpPure,
-    atomicPureOpDescBits, boolOrE, sendReplyE, kfSimC, kfFig8, kfTrack, kfMk,
-    scBase, ssMir, ssPn, ssStopped, SimFig8State.mWin, SimFig8State.mEpoch, SimFig8State.mIdx,
-    pGet, isSomeE, smRT, _root_.ReductionDsl.recvResultT, _root_.ReductionDsl.B,
-    PlainT, BV256, GhostStT, atomicCompDescBits, atomicExprDescBits,
-    atomicTyDescBits, atomicSortDescBits,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, Expr.v7,
-    varIdx, Nat.reduceAdd,
-    hb0_bits, hb1_bits, hb2_bits, hb3_bits, hb4_bits, hb5_bits, hb6_bits, hb7_bits,
-    hp32_bits] at hnb hep hsf hst hmk hfg hps ⊢
-  omega
+  rdsl_ub! using [SimFig8State.mNoBobEpoch0E_descBits_le, SimFig8State.mEpMgmtE_descBits_le,
+    SimFig8State.mSafeChE_descBits_le, stepKemFailSendAtomicC_descBits_le,
+    SimFig8Crypto.mkPubAtomicC_descBits_le, fig8SendOrChalAtomicC_descBits_le,
+    scPostSendAtomicE_descBits_le]
 
 omit [SampleableType Pt] in
 private theorem kemCorrBlockedE_descBits_le {Γ : List (Ty ASig)} (L : ℕ)
@@ -1707,61 +1203,29 @@ private theorem kemCorrBlockedE_descBits_le {Γ : List (Ty ASig)} (L : ℕ)
         (decT := decT) (lam := lam) L sCE qBE) ≤
       atomicExprDescBits atomicSessionOpDescBits sCE +
       atomicExprDescBits atomicSessionOpDescBits qBE + 6 * bits L + 2000 := by
-  let Γ0 := Ty.prod (simFullT ℓ Pt) .bool :: Γ
-  let mir0 : Expr AOps Γ0 (simMirT ℓ Pt) := ssMir (scBase (.fst .v0))
-  let q0 : Expr AOps Γ0 .bool := .snd .v0
-  have h1 := SimFig8State.mCorrAllowedE_descBits_le atomicSessionOpDescBits L mir0 q0
-  have h2 := SimFig8State.mInWinE_descBits_le atomicSessionOpDescBits mir0 q0
-  have h3 := SimFig8State.mNoSpkCorrE_descBits_le atomicSessionOpDescBits mir0 q0
-  dsimp only [Γ0, mir0, q0, ssMir, scBase, Expr.v0, atomicExprDescBits, varIdx] at h1 h2 h3
-  simp only [hb0_bits] at h1 h2 h3
-  dsimp only [kemCorrBlockedE, eLet, boolOrE, ssStopped, SimFig8State.mWin, ssMir, scBase,
-    Expr.v0, atomicExprDescBits, varIdx]
-  simp only [hb0_bits]
-  omega
+  rdsl_ub! using [SimFig8State.mCorrAllowedE_descBits_le, SimFig8State.mInWinE_descBits_le,
+    SimFig8State.mNoSpkCorrE_descBits_le]
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem fgCorrAllowedE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (m : Expr O' Γ (fig8MirT ℓ Pt)) (p : Expr O' Γ .bool) :
     atomicExprDescBits opB (fgCorrAllowedE Lq m p) ≤
       atomicExprDescBits opB m + atomicExprDescBits opB p + 6 * bits Lq + 800 := by
-  dsimp only [fgCorrAllowedE, fgCompContainsE, eLet, boolEq, otherE, posEq, posSender,
-    CryptoGames.SM.posEpoch, posIdx, fgRecPos, fgChall, fgTrans, fgComp, Expr.v0, Expr.v1,
-    atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+  rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem mAfterCorrE_descBits_tight {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
     atomicExprDescBits opB (SimFig8State.mAfterCorrE Lq s p) ≤
       atomicExprDescBits opB s + atomicExprDescBits opB p + 44 * bits Lq + 25000 := by
-  dsimp only [SimFig8State.mAfterCorrE, SimFig8State.mLeakE, eLet, SimFig8State.mMk,
-    CryptoGames.SM.maxOptE, maxN, CryptoGames.SM.leN, boolEq, otherE, posEq, posSender,
-    CryptoGames.SM.posEpoch, posIdx, SimFig8State.srecPos, pGet,
-    SimFig8State.mB, SimFig8State.mWin, SimFig8State.mEpoch, SimFig8State.mIdx, SimFig8State.mTL,
-    SimFig8State.mTrans, SimFig8State.mChall, SimFig8State.mComp, SimFig8State.mMaxAcc,
-    SimFig8State.mLeaks, SimFig8State.mCorrs,
-    Expr.v0, Expr.v1, Expr.v2, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits, hb2_bits]
-  omega
+  rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem fgAfterCorrE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (m : Expr O' Γ (fig8MirT ℓ Pt)) (p : Expr O' Γ .bool) :
     atomicExprDescBits opB (fgAfterCorrE Lq m p) ≤
       atomicExprDescBits opB m + atomicExprDescBits opB p + 44 * bits Lq + 178500 := by
-  dsimp only [fgAfterCorrE, fgLeakE, fgToSimMirE, simToFgMirKeepTransE, SimFig8State.mLeakE,
-    eLet, SimFig8State.mMk, CryptoGames.SM.maxOptE, maxN, CryptoGames.SM.leN, boolEq, otherE,
-    posEq, posSender, CryptoGames.SM.posEpoch, posIdx, fgRecPos, pGet,
-    SimFig8State.mB, SimFig8State.mWin, SimFig8State.mEpoch, SimFig8State.mIdx, SimFig8State.mTL,
-    SimFig8State.mTrans, SimFig8State.mChall, SimFig8State.mComp, SimFig8State.mMaxAcc,
-    SimFig8State.mLeaks, SimFig8State.mCorrs, fgMirMk, fgB, fgWin, fgEpoch, fgIdx, fgTL,
-    fgTrans, fgChall, fgComp, fgMaxAcc, fgLeaks, fgCorrs,
-    SimFig8LoopAndCost.simRecT, posTy, _root_.ReductionDsl.B, _root_.ReductionDsl.PB, PlainT,
-    Expr.v0, Expr.v1, Expr.v2, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits, hb2_bits, hp32_bits]
-  omega
+  rdsl_ub!
 
 omit [SampleableType Pt] in
 private theorem kemCorrChainsUpdE_descBits_le {Γ : List (Ty ASig)}
@@ -1773,23 +1237,7 @@ private theorem kemCorrChainsUpdE_descBits_le {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits sCE +
       atomicExprDescBits atomicSessionOpDescBits qBE +
       atomicExprDescBits atomicSessionOpDescBits stQE + 1000 := by
-  let Γ0 := Ty.prod (simFullT ℓ Pt) (.prod .bool (fig8StT (ℓ := ℓ) (Pt := Pt))) :: Γ
-  let Γr := BV256 (ℓ := ℓ) (Pt := Pt) :: Γ0
-  let pkE : Expr AOps Γr PK := sOpPtEnc (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) .ptEncPk
-    (sOpGrp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) .ptDh (.pair .v0
-        (sOpGrp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) .ptBase .unit)))
-  have hrev := SimFig8State.revealSpkChainsE_descBits_le (O' := AOps) atomicSessionOpDescBits
-    (.fst (ssChains (scBase (.fst (.v1 : Expr AOps Γr _))))) pkE
-  dsimp only [Γ0, Γr, pkE, ssChains, scBase, Expr.v0, Expr.v1, atomicExprDescBits, varIdx] at hrev
-  simp only [SimFig8State.descBits_sOpPtEnc, SimFig8State.descBits_sOpGrp,
-    atomicExprDescBits, varIdx, Nat.reduceAdd, hb0_bits, hb1_bits] at hrev
-  dsimp only [kemCorrChainsUpdE, eLet, ssChains, ssMir, scBase, SimFig8State.mEpoch, f8Gamma,
-    Expr.v0, Expr.v1, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+  rdsl_ub! using [SimFig8State.revealSpkChainsE_descBits_le]
 
 theorem kemFailCorrBodyC_descBits_le (idA idB : IdentityKey) (L B_skip : ℕ)
     {Γ : List (Ty ASig)}
@@ -1800,48 +1248,10 @@ theorem kemFailCorrBodyC_descBits_le (idA idB : IdentityKey) (L B_skip : ℕ)
       atomicExprDescBits atomicSessionOpDescBits stE +
       atomicExprDescBits atomicSessionOpDescBits qBE +
       128 * bits L + 16 * bits B_skip + 250000 := by
-  let Γ0 := Ty.prod (kemFailStateT ℓ Pt) .bool :: Γ
-  let Γ1 := Ty.prod (.list (ghostChainT ℓ Pt)) (.list (ghostChainT ℓ Pt)) :: Γ0
-  let Γ2 := GhostStT (ℓ := ℓ) (Pt := Pt) :: Γ1
-  have hbl := kemCorrBlockedE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) L (kfSimC (.fst (.v0 : Expr AOps Γ0 _))) (.snd .v0)
-  have hca := fgCorrAllowedE_descBits_le (O' := AOps) atomicSessionOpDescBits L
-    (fgMir (kfFig8 (.fst (.v0 : Expr AOps Γ0 _)))) (.snd .v0)
-  have hch := kemCorrChainsUpdE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (kfSimC (.fst (.v0 : Expr AOps Γ0 _))) (.snd .v0)
-    (pGet (fgSt (kfFig8 (.fst .v0))) (.snd .v0))
-  let b1 : Expr AOps Γ1 (simBaseT ℓ Pt) := scBase (kfSimC (.fst .v1))
-  let baseForGhost : Expr AOps Γ1 (simBaseT ℓ Pt) :=
-    ssMk (ssMir b1) (ssPq b1) (ssPn b1) (ssUnackA b1) (ssHonest b1) .v0 (ssAmb b1) (ssStopped b1)
-  have htg := SimFig8State.toGhostE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB B_skip baseForGhost
-    (.snd .v1) (pGet (fgSt (kfFig8 (.fst .v1))) (.snd .v1))
-  have hmc := mAfterCorrE_descBits_tight (O' := AOps) atomicSessionOpDescBits L
-    (ssMir (scBase (kfSimC (.fst (.v2 : Expr AOps Γ2 _))))) (.snd .v2)
-  have hfc := fgAfterCorrE_descBits_le (O' := AOps) atomicSessionOpDescBits L
-    (fgMir (kfFig8 (.fst (.v2 : Expr AOps Γ2 _)))) (.snd .v2)
-  have hkp := SimFig8Kept.keptOfStAtomicE_descBits_le (O' := AOps) atomicSessionOpDescBits
-    (pGet (fgSt (kfFig8 (.fst (.v2 : Expr AOps Γ2 _)))) (.snd .v2))
-  dsimp only [Γ0, Γ1, Γ2, b1, baseForGhost, kemFailCorrBodyC, kemFailCorrOutE] at hbl hca hch htg hmc hfc hkp ⊢
-  generalize kemCorrBlockedE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L _ _ = ebl at hbl ⊢
-  generalize fgCorrAllowedE (O' := AOps) L _ _ = eca at hca ⊢
-  generalize kemCorrChainsUpdE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) _ _ _ = ech at hch ⊢
-  generalize toGhostE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB B_skip _ _ _ = etg at htg ⊢
-  generalize SimFig8State.mAfterCorrE (ℓ := ℓ) (Pt := Pt) (O' := AOps) L _ _ = emc at hmc ⊢
-  generalize fgAfterCorrE (O' := AOps) L _ _ = efc at hfc ⊢
-  generalize keptOfStAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) _ = ekp at hkp ⊢
-  simp only [SimFig8State.descBits_eLet, boolOrE, corrReplyE,
-    kfSimC, kfFig8, kfTrack, kfMk, fgSt, fgMir, fgWin, SimFig8State.mEpoch,
-    pGet, pSet, scBase, scKept, scSent, scSnaps, scMk,
-    ssMir, ssPq, ssPn, ssUnackA, ssHonest, ssAmb, ssStopped, ssMk,
-    smRT, _root_.ReductionDsl.recvResultT, _root_.ReductionDsl.B, PlainT, GhostStT,
-    Expr.v0, Expr.v1, Expr.v2, atomicCompDescBits, atomicExprDescBits,
-    atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd,
-    hb0_bits, hb1_bits, hb2_bits, hp32_bits] at hbl hca hch htg hmc hfc hkp ⊢
-  omega
+  rdsl_ub! using [kemCorrBlockedE_descBits_le, fgCorrAllowedE_descBits_le,
+    kemCorrChainsUpdE_descBits_le, SimFig8State.toGhostE_descBits_le,
+    mAfterCorrE_descBits_tight, fgAfterCorrE_descBits_le,
+    SimFig8Kept.keptOfStAtomicE_descBits_le]
 
 end CostAndDescBounds
 

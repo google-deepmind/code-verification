@@ -421,50 +421,41 @@ private theorem bits_div256_le {m cap : ℕ} (hm : m ≤ cap) : ReductionDsl.bit
   have hb : ReductionDsl.bits m ≤ cap + 1 := Nat.add_le_add_right ((Nat.log_le_self 2 m).trans hm) 1
   have := Nat.div_le_div_right (c := 256) hb; omega
 
+set_option maxRecDepth 1024 in
 private theorem pureOpBnds_of_le {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
     (f : (p : AtomicPureOp) → (AtomicPureOp.dom ℓ Pt p).denote → ℕ)
     (hf : ∀ p x, f p x ≤ 1377 * (atomicPureOps ℓ Pt).cost p + 1377 * compSz ℓ Pt w p x) :
     PureOpBnds ℓ w Pt f where
   pbytes32 bs hbs := (hf (.pbytesLit 32 bs) ()).trans (by
-    have hc : (atomicPureOps ℓ Pt).cost (.pbytesLit 32 bs) = 64 := by dsimp only [atomicPureOps, AtomicPureOp.cost]; simp only [PNat.val_ofNat, hbs]
-    have hs : compSz ℓ Pt w (.pbytesLit 32 bs) () = 3 := by change 1 + ((bs.length + 31) / 32 + 1) = 3; rw [hbs]
-    rw [hc, hs]; omega)
-  pkOf32 bs hbs := (hf .pkOfPbytes bs).trans (by
-    have hs : compSz ℓ Pt w .pkOfPbytes bs = 4 := by change ((bs.length + 31) / 32 + 1) + 2 = 4; rw [hbs]
-    rw [show (atomicPureOps ℓ Pt).cost .pkOfPbytes = 33 from rfl, hs]; omega)
+    dsimp only [atomicPureOps, AtomicPureOp.cost, compSz, Ops.ioW, AtomicPureOp.dom, AtomicPureOp.cod, AtomicPureOp.eval, Ty.io, atomicSig, ReductionDsl.AtomicSort.io]
+    simp only [PNat.val_ofNat, hbs]; omega)
+  pkOf32 bs hbs := (hf .pkOfPbytes bs).trans (by change 1377 * 33 + 1377 * (((bs.length + 31) / 32 + 1) + 2) ≤ _; rw [hbs]; omega)
   litC := (hf (.bytesLit 1 [chainKeySeed]) ()).trans (by pure_io_omega)
   litM := (hf (.bytesLit 1 [messageKeySeed]) ()).trans (by pure_io_omega)
   u32Lit0 := (hf (.u32Lit 0#32) ()).trans (by pure_io_omega)
   u8LitVer := (hf (.u8Lit currentVersion) ()).trans (by pure_io_omega)
   u32OfNat n hb hw192 := (hf .u32OfNat n).trans (by
-    have hdiv : ReductionDsl.bits n / 256 = 0 := by omega
-    rw [show (atomicPureOps ℓ Pt).cost .u32OfNat = 1 from rfl, show compSz ℓ Pt w .u32OfNat n = ReductionDsl.bits n / 256 + 2 from rfl, hdiv]; omega)
+    change 1377 * 1 + 1377 * (ReductionDsl.bits n / 256 + 2) ≤ _; rw [show ReductionDsl.bits n / 256 = 0 by omega]; omega)
   bLen rawCap raw hraw := (hf (.bytesLen 32) raw).trans (by
     have := bits_div256_le hraw
-    rw [show (atomicPureOps ℓ Pt).cost (.bytesLen 32) = 8 from rfl,
-      show compSz ℓ Pt w (.bytesLen 32) raw = ((raw.length + 31) / 32 + 1) + (ReductionDsl.bits raw.length / 256 + 1) from rfl]; omega)
+    change 1377 * 8 + 1377 * (((raw.length + 31) / 32 + 1) + (ReductionDsl.bits raw.length / 256 + 1)) ≤ _; omega)
   bTake rawCap m raw hm hraw := (hf (.bytesTake 32) (m, raw)).trans (by
     have := (List.length_take_le' m raw).trans hraw; have := bits_div256_le hm
-    rw [show (atomicPureOps ℓ Pt).cost (.bytesTake 32) = 33 from rfl,
-      show compSz ℓ Pt w (.bytesTake 32) (m, raw) = (1 + (ReductionDsl.bits m / 256 + 1) + ((raw.length + 31) / 32 + 1)) + (((raw.take m).length + 31) / 32 + 1) from rfl]; omega)
+    change 1377 * 33 + 1377 * ((1 + (ReductionDsl.bits m / 256 + 1) + ((raw.length + 31) / 32 + 1)) + (((raw.take m).length + 31) / 32 + 1)) ≤ _; omega)
   bDrop rawCap m raw hmEq hraw := (hf (.bytesDrop 32) (m, raw)).trans (by
     have : (raw.drop m).length ≤ 8 := by rw [List.length_drop, hmEq]; omega
     have := bits_div256_le (show m ≤ rawCap by omega)
-    rw [show (atomicPureOps ℓ Pt).cost (.bytesDrop 32) = 33 from rfl,
-      show compSz ℓ Pt w (.bytesDrop 32) (m, raw) = (1 + (ReductionDsl.bits m / 256 + 1) + ((raw.length + 31) / 32 + 1)) + (((raw.drop m).length + 31) / 32 + 1) from rfl]; omega)
+    change 1377 * 33 + 1377 * ((1 + (ReductionDsl.bits m / 256 + 1) + ((raw.length + 31) / 32 + 1)) + (((raw.drop m).length + 31) / 32 + 1)) ≤ _; omega)
   bTakeK bs _ := (hf (.bytesTakeK 32 8) bs).trans (by
     have := List.length_take_le 8 bs
-    rw [show (atomicPureOps ℓ Pt).cost (.bytesTakeK 32 8) = 40 from rfl,
-      show compSz ℓ Pt w (.bytesTakeK 32 8) bs = ((bs.length + 31) / 32 + 1) + (((bs.take 8).length + 31) / 32 + 1) from rfl]; omega)
-  toU64 bs hbs := (hf .bytesToU64Le bs).trans (by
-    rw [show (atomicPureOps ℓ Pt).cost .bytesToU64Le = 8 from rfl, show compSz ℓ Pt w .bytesToU64Le bs = ((bs.length + 31) / 32 + 1) + 1 from rfl]; omega)
+    change 1377 * 40 + 1377 * (((bs.length + 31) / 32 + 1) + (((bs.take 8).length + 31) / 32 + 1)) ≤ _; omega)
+  toU64 bs hbs := (hf .bytesToU64Le bs).trans (by change 1377 * 8 + 1377 * (((bs.length + 31) / 32 + 1) + 1) ≤ _; omega)
   bvEq p := (hf .bv256Eq p).trans (by pure_io_omega)
   lit8 := (hf (.bytesLit 8 (List.replicate 8 0#8)) ()).trans (by pure_io_omega)
   app0 wLen ser hser := (hf .bytesAppend8 (ser, List.replicate 8 0#8)).trans (by
-    have htk : (List.replicate 8 (0#8 : BitVec 8)).take 8 = List.replicate 8 0#8 := by decide
-    rw [show (atomicPureOps ℓ Pt).cost .bytesAppend8 = 2 from rfl,
-      show compSz ℓ Pt w .bytesAppend8 (ser, List.replicate 8 0#8) = (1 + ((ser.length + 31) / 32 + 1) + (((List.replicate 8 (0#8 : BitVec 8)).length + 31) / 32 + 1)) + (((ser ++ (List.replicate 8 (0#8 : BitVec 8)).take 8).length + 31) / 32 + 1) from rfl,
-      htk, List.length_append, List.length_replicate]; omega)
+    change 1377 * 2 + 1377 * ((1 + ((ser.length + 31) / 32 + 1) + (((List.replicate 8 (0#8 : BitVec 8)).length + 31) / 32 + 1)) +
+      (((ser ++ (List.replicate 8 (0#8 : BitVec 8)).take 8).length + 31) / 32 + 1)) ≤ _
+    rw [show (List.replicate 8 (0#8 : BitVec 8)).take 8 = List.replicate 8 0#8 by decide, List.length_append, List.length_replicate]; omega)
   parse wLen ser hser := (hf .signalMsgParse (ser ++ List.replicate 8 0#8)).trans (by
     let body := ser ++ List.replicate 8 0#8
     have hbl : body.length ≤ wLen + 8 := by dsimp only [body]; rw [List.length_append, List.length_replicate]; omega
@@ -485,22 +476,20 @@ private theorem pureOpBnds_of_le {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
               have hdiv2 : (ct.length + pq.length) / 32 + a.length / 32 ≤ (ct.length + pq.length + a.length) / 32 := add_div_le_div_add (by decide)
               have hdiv3 : (ct.length + pq.length + a.length) / 32 ≤ (wLen + 8) / 32 := Nat.div_le_div_right (by dsimp only [optBytesLen] at hs; omega)
               change _ + (1 + (1 + (1 + 1 + (1 + 2 + (1 + 1 + 1))) + (1 + ((ct.length + 31) / 32 + 1) + (1 + ((pq.length + 31) / 32 + 1) + (1 + ((a.length + 31) / 32 + 1)))))) ≤ _; omega
-    rw [show (atomicPureOps ℓ Pt).cost .signalMsgParse = ℓ / 32 + 18 from rfl, show compSz ℓ Pt w .signalMsgParse body = (atomicPureOps ℓ Pt).ioW .signalMsgParse body from rfl]; omega)
+    change 1377 * (ℓ / 32 + 18) + 1377 * (atomicPureOps ℓ Pt).ioW .signalMsgParse body ≤ _; omega)
   u64Le tag := (hf .u64LeBytes tag).trans (by
-    rw [show (atomicPureOps ℓ Pt).cost .u64LeBytes = 8 from rfl,
-      show compSz ℓ Pt w .u64LeBytes tag = 1 + (((toLEBytes 8 tag).length + 31) / 32 + 1) from rfl, toLEBytes8_length tag]; omega)
+    change 1377 * 8 + 1377 * (1 + (((toLEBytes 8 tag).length + 31) / 32 + 1)) ≤ _; rw [toLEBytes8_length tag]; omega)
   appTag wLen ser tag hser := (hf .bytesAppend8 (ser, toLEBytes 8 tag)).trans (by
-    have hl := toLEBytes8_length tag; have htk : (toLEBytes 8 tag).take 8 = toLEBytes 8 tag := List.take_of_length_le (le_of_eq hl)
-    rw [show (atomicPureOps ℓ Pt).cost .bytesAppend8 = 2 from rfl,
-      show compSz ℓ Pt w .bytesAppend8 (ser, toLEBytes 8 tag) = (1 + ((ser.length + 31) / 32 + 1) + (((toLEBytes 8 tag).length + 31) / 32 + 1)) + (((ser ++ (toLEBytes 8 tag).take 8).length + 31) / 32 + 1) from rfl,
-      htk, List.length_append, hl]; omega)
+    have hl := toLEBytes8_length tag
+    change 1377 * 2 + 1377 * ((1 + ((ser.length + 31) / 32 + 1) + (((toLEBytes 8 tag).length + 31) / 32 + 1)) +
+      (((ser ++ (toLEBytes 8 tag).take 8).length + 31) / 32 + 1)) ≤ _
+    rw [List.take_of_length_le (le_of_eq hl), List.length_append, hl]; omega)
   u8Eq p := (hf .u8Eq p).trans (by pure_io_omega)
   pkEq p := (hf .pkEq p).trans (by pure_io_omega)
   u32Eq p := (hf .u32Eq p).trans (by pure_io_omega)
   bytesEq a b _ := (hf (.bytesEq 32 32) (a, b)).trans (by
-    have hc : (atomicPureOps ℓ Pt).cost (.bytesEq 32 32) = 64 := by dsimp only [atomicPureOps, AtomicPureOp.cost]; simp only [PNat.val_ofNat]
     have hd : min a.length b.length / w ≤ a.length / w := Nat.div_le_div_right (Nat.min_le_left _ _)
-    rw [hc, show compSz ℓ Pt w (.bytesEq 32 32) (a, b) = min a.length b.length / w + 1 from rfl]; omega)
+    change 1377 * ((32 : ℕ+) + (32 : ℕ+)) + 1377 * (min a.length b.length / w + 1) ≤ _; simp only [PNat.val_ofNat]; omega)
 
 private theorem ckaFsSend_budget_le (qHmac1 qDerive qAesEnc qPtEnc qSigEncSlope qSigEncBase rawCap pqB addrB BfsSend : ℕ)
     (h : (2 * qHmac1 + 16000) + (qDerive + qAesEnc + max 155000 qPtEnc + 20000 +
@@ -854,6 +843,13 @@ private theorem ckaStartRecvCore_sessOK (idOf : Party → IdentityKey) (B0 : ℕ
         (liftReE_ckaOp .fsInitReceiver hOps.fsInitReceiver (Γ := (.base .i) :: argsSR :: Γ) (a := eKEpoch) hKEpoch hAuxI))))).conseq
       (fun _ h => h) (fun _ _ _ ⟨_, ⟨⟨_, _, _⟩, h1, hEq1⟩, hEq2⟩ => by rw [hEq2, hEq1]; exact h1.2.2) (by dsimp only [eγ', ePOut, cpaExprBud, ckaOpB]; omega)
 
+local macro "cka_sr_expr " idOf:ident hOps:ident hAux:term " ; " s:tacticSeq : tactic => `(tactic|
+  (apply cka_sok_le
+   · cpa_aux_expr (· = ($idOf .A, $idOf .B)) _ _ (ckaSrOpCert $hOps)
+     · exact $hAux
+     · $s:tacticSeq
+   · dsimp only [cpaExprBud, ckaOpB, Expr.v0, Expr.v1]; omega))
+
 private theorem ckaStartRecvBucketAnsE_sessOK (idOf : Party → IdentityKey) (B0 Δcka : ℕ) (tL : Option ℕ)
     (hΔ : Fits w (2 + Δcka)) (htL : ∀ l, tL = some l → Fits w (l + (2 + Δcka)))
     {RsInitPost} {BeqT BckaRecv BprngUp BfsInitR : ℕ}
@@ -864,21 +860,15 @@ private theorem ckaStartRecvBucketAnsE_sessOK (idOf : Party → IdentityKey) (B0
     (hh : CSOK P (cE_u idOf B0 hE) (fun _ _ => True) 0) (ht : CSOK P (cE_u idOf B0 tE) (fun _ _ => True) 0)
     (hγ : CSOK P (cE_u idOf B0 γvE) (fun _ _ => True) 0) (hσ : CSOK P (cE_u idOf B0 σE) (fun _ _ => True) 0) (htn : CSOK P (cE_u idOf B0 tnE) (fun _ _ => True) 0) :
     CSOK P (cE_u idOf B0 (ckaStartRecvBucketAnsE Δcka tL hE tE γvE σE tnE))
-      (fun _ y => startRecvAnsPost RsInitPost y) (BeqT + (3 * BckaRecv + 2 * BprngUp + BfsInitR)) := by
-  dsimp only [ckaStartRecvBucketAnsE]
-  refine ckaStartRecvCore_sessOK idOf B0 hOps hE tE γvE σE tnE haux hh ht hγ hσ htn
+      (fun _ y => startRecvAnsPost RsInitPost y) (BeqT + (3 * BckaRecv + 2 * BprngUp + BfsInitR)) :=
+  ckaStartRecvCore_sessOK idOf B0 hOps hE tE γvE σE tnE haux hh ht hγ hσ htn
     (.fst .v0) (validGuessE (2 + Δcka) (optNatLit tL) (.fst (.snd .v0)))
     (.snd (Expr.op (O := OO_c idOf B0) CKAOp.prngUp (.pair (.fst (.snd (.snd (.snd .v1)))) .v0)))
     ((liftReE_fst (liftReE_var _ _)).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
     (validGuessE_optNatLit_sessOK (Pt := Pt) (I := ckaTargetIface ℓ Pt) (hw0 := hw0) (A := A) (Wd := Wd) (I₁ := ckaSrcIface ℓ Pt)
       (sMac := (MB_c idOf B0).sampMacro) (qMac := (MB_c idOf B0).queryMacro) (2 + Δcka) tL hΔ htL (t := .fst (.snd .v0))
       ((liftReE_fst (liftReE_snd (liftReE_var (I := ckaTargetIface ℓ Pt) _ _))).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl))
-    (by
-      apply cka_sok_le
-      · cpa_aux_expr (· = (idOf .A, idOf .B)) _ _ (ckaSrOpCert hOps)
-        · intro ρ h; exact env_get_auxVar_tl ρ ▸ env_get_auxVar_tl (envTl ρ) ▸ haux _ h.1.1
-        · simp [cpaExprSafe, ckaSrOpP, Expr.v0, Expr.v1]
-      · dsimp only [cpaExprBud, ckaOpB, Expr.v0, Expr.v1]; omega)
+    (by cka_sr_expr idOf hOps (fun ρ h => env_get_auxVar_tl ρ ▸ env_get_auxVar_tl (envTl ρ) ▸ haux _ h.1.1); simp [cpaExprSafe, ckaSrOpP, Expr.v0, Expr.v1])
 
 private theorem ckaStartRecvAnsE_sessOK (idOf : Party → IdentityKey) (B0 : ℕ) (mo : Mode) (htStar : Fits w mo.tStar)
     {RsInitPost} {BeqT BckaRecv BprngUp BfsInitR : ℕ}
@@ -889,24 +879,13 @@ private theorem ckaStartRecvAnsE_sessOK (idOf : Party → IdentityKey) (B0 : ℕ
     (hh : CSOK P (cE_u idOf B0 hE) (fun _ _ => True) 0) (ht : CSOK P (cE_u idOf B0 tE) (fun _ _ => True) 0)
     (hγ : CSOK P (cE_u idOf B0 γvE) (fun _ _ => True) 0) (hσ : CSOK P (cE_u idOf B0 σE) (fun _ _ => True) 0) (htn : CSOK P (cE_u idOf B0 tnE) (fun _ _ => True) 0) :
     CSOK P (cE_u idOf B0 (ckaStartRecvAnsE mo hE tE γvE σE tnE))
-      (fun _ y => startRecvAnsPost RsInitPost y) (BeqT + (3 * BckaRecv + 2 * BprngUp + BfsInitR)) := by
-  dsimp only [ckaStartRecvAnsE]
-  refine ckaStartRecvCore_sessOK idOf B0 hOps hE tE γvE σE tnE haux hh ht hγ hσ htn
+      (fun _ y => startRecvAnsPost RsInitPost y) (BeqT + (3 * BckaRecv + 2 * BprngUp + BfsInitR)) :=
+  ckaStartRecvCore_sessOK idOf B0 hOps hE tE γvE σE tnE haux hh ht hγ hσ htn
     (.fst .v0) (.and (.bool mo.auth) (.eqN (.fst (.snd .v0)) (.nat mo.tStar)))
     (.snd (Expr.op (O := OO_c idOf B0) CKAOp.prngUp (.pair (.fst (.snd (.snd (.snd .v1)))) .v0)))
     ((liftReE_fst (liftReE_var _ _)).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
-    (by
-      apply cka_sok_le
-      · cpa_aux_expr (· = (idOf .A, idOf .B)) _ _ (ckaSrOpCert hOps)
-        · intro ρ h; exact env_get_auxVar_tl ρ ▸ haux _ h.1.1
-        · simp [cpaExprSafe, Expr.v0, htStar]
-      · dsimp only [cpaExprBud, ckaOpB, Expr.v0]; omega)
-    (by
-      apply cka_sok_le
-      · cpa_aux_expr (· = (idOf .A, idOf .B)) _ _ (ckaSrOpCert hOps)
-        · intro ρ h; exact env_get_auxVar_tl ρ ▸ env_get_auxVar_tl (envTl ρ) ▸ haux _ h.1.1
-        · simp [cpaExprSafe, ckaSrOpP, Expr.v0, Expr.v1]
-      · dsimp only [cpaExprBud, ckaOpB, Expr.v0, Expr.v1]; omega)
+    (by cka_sr_expr idOf hOps (fun ρ h => env_get_auxVar_tl ρ ▸ haux _ h.1.1); simp [cpaExprSafe, Expr.v0, htStar])
+    (by cka_sr_expr idOf hOps (fun ρ h => env_get_auxVar_tl ρ ▸ env_get_auxVar_tl (envTl ρ) ▸ haux _ h.1.1); simp [cpaExprSafe, ckaSrOpP, Expr.v0, Expr.v1])
 
 private theorem ckaStartRecvUAnsE_sessOK (idOf : Party → IdentityKey) (B0 : ℕ) (mo : Mode) (htStar : Fits w mo.tStar)
     {RsInitPost} {BeqT BckaRecv BprngUp BfsInitR : ℕ}
@@ -917,31 +896,52 @@ private theorem ckaStartRecvUAnsE_sessOK (idOf : Party → IdentityKey) (B0 : �
     (hh : CSOK P (cE_u idOf B0 hE) (fun _ _ => True) 0) (ht : CSOK P (cE_u idOf B0 tE) (fun _ _ => True) 0)
     (hγ : CSOK P (cE_u idOf B0 γvE) (fun _ _ => True) 0) (hσ : CSOK P (cE_u idOf B0 σE) (fun _ _ => True) 0) (htn : CSOK P (cE_u idOf B0 tnE) (fun _ _ => True) 0) :
     CSOK P (cE_u idOf B0 (ckaStartRecvUAnsE mo hE tE γvE σE tnE))
-      (fun _ y => startRecvAnsPost RsInitPost y) (BeqT + (3 * BckaRecv + 2 * BprngUp + BfsInitR)) := by
-  dsimp only [ckaStartRecvUAnsE]
-  refine ckaStartRecvCore_sessOK idOf B0 hOps hE tE γvE σE tnE haux hh ht hγ hσ htn
+      (fun _ y => startRecvAnsPost RsInitPost y) (BeqT + (3 * BckaRecv + 2 * BprngUp + BfsInitR)) :=
+  ckaStartRecvCore_sessOK idOf B0 hOps hE tE γvE σE tnE haux hh ht hγ hσ htn
     (.fst (.fst .v0)) (.and (.bool mo.auth) (.eqN (.fst (.snd .v0)) (.nat mo.tStar)))
     (.ite (.eqN (.fst (.snd .v1)) (.nat mo.tStar))
       (.caseOpt (.snd (.fst .v1)) (.snd (Expr.op (O := OO_c idOf B0) CKAOp.prngUp (.pair (.fst (.snd (.snd (.snd .v1)))) .v0))) .v0)
       (.snd (Expr.op (O := OO_c idOf B0) CKAOp.prngUp (.pair (.fst (.snd (.snd (.snd .v1)))) .v0))))
     ((liftReE_fst (liftReE_fst (liftReE_var _ _))).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
-    (by
-      apply cka_sok_le
-      · cpa_aux_expr (· = (idOf .A, idOf .B)) _ _ (ckaSrOpCert hOps)
-        · intro ρ h; exact env_get_auxVar_tl ρ ▸ haux _ h.1.1
-        · simp [cpaExprSafe, Expr.v0, htStar]
-      · dsimp only [cpaExprBud, ckaOpB, Expr.v0]; omega)
-    (by
-      apply cka_sok_le
-      · cpa_aux_expr (· = (idOf .A, idOf .B)) _ _ (ckaSrOpCert hOps)
-        · intro ρ h; exact env_get_auxVar_tl ρ ▸ env_get_auxVar_tl (envTl ρ) ▸ haux _ h.1.1
-        · simp [cpaExprSafe, ckaSrOpP, Expr.v0, Expr.v1, htStar]
-      · dsimp only [cpaExprBud, ckaOpB, Expr.v0, Expr.v1]; omega)
+    (by cka_sr_expr idOf hOps (fun ρ h => env_get_auxVar_tl ρ ▸ haux _ h.1.1); simp [cpaExprSafe, Expr.v0, htStar])
+    (by cka_sr_expr idOf hOps (fun ρ h => env_get_auxVar_tl ρ ▸ env_get_auxVar_tl (envTl ρ) ▸ haux _ h.1.1); simp [cpaExprSafe, ckaSrOpP, Expr.v0, Expr.v1, htStar])
 
 local macro "cka_aux_expr_ok " idOf:ident hOp:ident hAux:ident : tactic => `(tactic|
   (cpa_aux_expr (· = ($idOf .A, $idOf .B)) _ _ $hOp
    · exact $hAux
    · dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, cpaExprSafe, ckaOpP]; repeat constructor))
+
+local macro "cka_ss_aux_e " idOf:ident hOp:ident hAux:term " ; " s:term : tactic => `(tactic|
+  (cpa_aux_expr (· = ($idOf .A, $idOf .B)) _ _ $hOp
+   · intro ρ h; simp only [get_auxVar_cons]; exact ($hAux) h
+   · exact $s))
+
+local macro "cka_ss_aux_c " idOf:ident hOp:ident hQry:ident hSmp:ident hAux:term " ; " s:term : tactic => `(tactic|
+  (cpa_aux_comp (· = ($idOf .A, $idOf .B)) _ _ _ _ _ _ $hOp $hQry $hSmp
+   · intro ρ h; simp only [get_auxVar_cons]; exact ($hAux) h
+   · exact $s))
+
+local macro "cka_ss_ret_none " idOf:ident hOp:ident hAux:term : tactic => `(tactic|
+  (cpa_ret; apply SessOK.conseq (hP := fun _ h => h)
+   · apply liftReE_pair (liftReE_none _)
+     cpa_aux_expr (· = ($idOf .A, $idOf .B)) _ _ $hOp
+     · intro ρ h; simp only [get_auxVar_cons]; exact ($hAux) h
+     · dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, cpaExprSafe, ckaOpP]; repeat constructor
+   · exact fun _ _ _ hy => by rw [hy.1]; trivial
+   · exact le_rfl))
+
+local macro "cka_ss_ret_some " idOf:ident hOp:ident hOps:ident hAux:term : tactic => `(tactic|
+  (cpa_ret; name_P Pcur
+   have hAc : ∀ ρ, Pcur ρ → ρ.get (auxVar _ _ _) = ($idOf .A, $idOf .B) := fun ρ h => by simp only [get_auxVar_cons]; exact ($hAux) h
+   apply SessOK.conseq (hP := fun _ h => h)
+   · apply liftReE_pair
+     · apply liftReE_some; apply liftReE_pair; · (first | exact liftReE_none _ | cka_aux_expr_ok $idOf $hOp hAc)
+       apply liftReE_pair; · cka_aux_expr_ok $idOf $hOp hAc
+       apply liftReE_pair; · cka_aux_expr_ok $idOf $hOp hAc
+       exact liftReE_ckaOp (P := Pcur) .fsInitSender ($hOps).fsInitSender (by cka_aux_expr_ok $idOf $hOp hAc) hAc
+     · cka_aux_expr_ok $idOf $hOp hAc
+   · exact fun _ _ _ hy => by rcases hy.1 with ⟨⟨_, _, _, ss⟩, h1, hEq⟩; rw [hEq]; exact h1.2.2.2
+   · exact le_rfl))
 
 set_option maxHeartbeats 400000 in
 private theorem ckaStartSendUC_sessOK (idOf : Party → IdentityKey) (B0 B Δcka : ℕ) (mo : Mode)
@@ -969,98 +969,43 @@ private theorem ckaStartSendUC_sessOK (idOf : Party → IdentityKey) (B0 B Δcka
       (liftReC C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) hw0 ((MB_c idOf B0).queryMacro g))
       (fun _ _ => True) (ckaQryB BqCh BqS BqSB 0 BqCr g) := fun g hg => by
     cases g with
-    | chall => exact (ckaQueryCert_gen (hw0 := hw0) hw64 hPt (A := A) (Wd := Wd) [] _ 512 0 le_rfl hWCh).conseq (fun _ _ => trivial) (fun _ _ _ _ => trivial) le_rfl
-    | send => exact (ckaQueryCert_gen (hw0 := hw0) hw64 hPt (A := A) (Wd := Wd) [] _ 512 0 le_rfl hWS).conseq (fun _ _ => trivial) (fun _ _ _ _ => trivial) le_rfl
-    | sendBad => exact (ckaQueryCert_gen (hw0 := hw0) hw64 hPt (A := A) (Wd := Wd) [] _ 512 0 le_rfl hWSB).conseq (fun _ _ => trivial) (fun _ _ _ _ => trivial) le_rfl
+    | chall => exact (ckaQueryCert_gen (hw0 := hw0) hw64 hPt (A := A) (Wd := Wd) [] .chall 512 0 le_rfl hWCh).conseq (fun _ _ => trivial) (fun _ _ _ _ => trivial) le_rfl
+    | send => exact (ckaQueryCert_gen (hw0 := hw0) hw64 hPt (A := A) (Wd := Wd) [] .send 512 0 le_rfl hWS).conseq (fun _ _ => trivial) (fun _ _ _ _ => trivial) le_rfl
+    | sendBad => exact (ckaQueryCert_gen (hw0 := hw0) hw64 hPt (A := A) (Wd := Wd) [] .sendBad 512 0 le_rfl hWSB).conseq (fun _ _ => trivial) (fun _ _ _ _ => trivial) le_rfl
     | receive => exact False.elim (hg rfl)
-    | corr => exact (ckaQueryCert_gen (hw0 := hw0) hw64 hPt (A := A) (Wd := Wd) [] _ 512 0 le_rfl hWCr).conseq (fun _ _ => trivial) (fun _ _ _ _ => trivial) le_rfl
+    | corr => exact (ckaQueryCert_gen (hw0 := hw0) hw64 hPt (A := A) (Wd := Wd) [] .corr 512 0 le_rfl hWCr).conseq (fun _ _ => trivial) (fun _ _ _ _ => trivial) le_rfl
   dsimp only [ckaStartSendUC]; apply cka_sok_le
   · cpa_bind_u
     · cpa_ret; exact (liftReE_pair hh (liftReE_pair hp (liftReE_pair ht (liftReE_pair hγ (liftReE_pair hσ hr))))).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
     · cpa_caseOpt_u
-      · cpa_aux_expr (· = (idOf .A, idOf .B)) _ _ hOp
-        · intro ρ h; simp only [get_auxVar_cons]; exact haux _ h.1
-        · trivial
+      · cka_ss_aux_e idOf hOp (fun h => haux _ h.1) ; trivial
       · cpa_bind_u
-        · cpa_aux_comp (· = (idOf .A, idOf .B)) _ _ _ _ _ _ hOp hQry hSmp
-          · intro ρ h; simp only [get_auxVar_cons]; exact haux _ h.1
-          · exact ⟨trivial, ⟨⟨trivial, hTH0⟩, ⟨(by intro h; cases h), trivial⟩, ⟨(by intro h; cases h), trivial⟩⟩, ⟨(by intro h; cases h), trivial, trivial⟩⟩
+        · cka_ss_aux_c idOf hOp hQry hSmp (fun h => haux _ h.1) ; ⟨trivial, ⟨⟨trivial, hTH0⟩, ⟨(by intro h; cases h), trivial⟩, ⟨(by intro h; cases h), trivial⟩⟩, ⟨(by intro h; cases h), trivial, trivial⟩⟩
         · cpa_caseOpt_u
-          · cpa_aux_expr (· = (idOf .A, idOf .B)) _ _ hOp
-            · intro ρ h; simp only [get_auxVar_cons]; exact haux _ h.1.1
-            · trivial
-          · cpa_ret; apply SessOK.conseq (hP := fun _ h => h)
-            · apply liftReE_pair (liftReE_none _)
-              cpa_aux_expr (· = (idOf .A, idOf .B)) _ _ hOp
-              · intro ρ h; simp only [get_auxVar_cons]; exact haux _ h.1.1
-              · dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, cpaExprSafe, ckaOpP]; repeat constructor
-            · exact fun _ _ _ hy => by rw [hy.1]; trivial
-            · exact le_rfl
+          · cka_ss_aux_e idOf hOp (fun h => haux _ h.1.1) ; trivial
+          · cka_ss_ret_none idOf hOp (fun h => haux _ h.1.1)
           · cpa_bind_u
-            · cpa_aux_comp (· = (idOf .A, idOf .B)) _ _ _ _ _ _ hOp hQry hSmp
-              · intro ρ h; simp only [get_auxVar_cons]; exact haux _ h.1.1
-              · exact ⟨⟨trivial, htStar⟩, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩, ⟨⟨trivial, trivial, trivial⟩, trivial⟩⟩
+            · cka_ss_aux_c idOf hOp hQry hSmp (fun h => haux _ h.1.1) ; ⟨⟨trivial, htStar⟩, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩, ⟨⟨trivial, trivial, trivial⟩, trivial⟩⟩
             · cpa_ite_u
-              · cpa_aux_expr (· = (idOf .A, idOf .B)) _ _ hOp
-                · intro ρ h; simp only [get_auxVar_cons]; exact haux _ h.1.1.1
-                · exact ⟨trivial, hTH⟩
+              · cka_ss_aux_e idOf hOp (fun h => haux _ h.1.1.1) ; ⟨trivial, hTH⟩
               · cpa_bind_u
-                · cpa_aux_comp (· = (idOf .A, idOf .B)) _ _ _ _ _ _ hOp hQry hSmp
-                  · intro ρ h; simp only [get_auxVar_cons]; exact haux _ h.1.1.1
-                  · exact ⟨(by intro h; cases h), trivial⟩
+                · cka_ss_aux_c idOf hOp hQry hSmp (fun h => haux _ h.1.1.1) ; ⟨(by intro h; cases h), trivial⟩
                 · cpa_caseOpt_u
-                  · cpa_aux_expr (· = (idOf .A, idOf .B)) _ _ hOp
-                    · intro ρ h; simp only [get_auxVar_cons]; exact haux _ h.1.1.1.1
-                    · trivial
-                  · cpa_ret; apply SessOK.conseq (hP := fun _ h => h)
-                    · apply liftReE_pair (liftReE_none _)
-                      cpa_aux_expr (· = (idOf .A, idOf .B)) _ _ hOp
-                      · intro ρ h; simp only [get_auxVar_cons]; exact haux _ h.1.1.1.1
-                      · dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, cpaExprSafe, ckaOpP]; repeat constructor
-                    · exact fun _ _ _ hy => by rw [hy.1]; trivial
-                    · exact le_rfl
-                  · cpa_ret; name_P Pcur
-                    have hA6 : ∀ ρ, Pcur ρ → ρ.get (auxVar _ _ _) = (idOf .A, idOf .B) := fun ρ h => by simp only [get_auxVar_cons]; exact haux _ h.1.1.1.1
-                    apply SessOK.conseq (hP := fun _ h => h)
-                    · apply liftReE_pair
-                      · apply liftReE_some; apply liftReE_pair; · cka_aux_expr_ok idOf hOp hA6
-                        apply liftReE_pair; · cka_aux_expr_ok idOf hOp hA6
-                        apply liftReE_pair; · cka_aux_expr_ok idOf hOp hA6
-                        exact liftReE_ckaOp (P := Pcur) .fsInitSender hOps.fsInitSender (by cka_aux_expr_ok idOf hOp hA6) hA6
-                      · cka_aux_expr_ok idOf hOp hA6
-                    · exact fun _ _ _ hy => by rcases hy.1 with ⟨⟨_, _, _, ss⟩, h1, hEq⟩; rw [hEq]; exact h1.2.2.2
-                    · exact le_rfl
-              · cpa_ret; name_P Pcur
-                have hA4 : ∀ ρ, Pcur ρ → ρ.get (auxVar _ _ _) = (idOf .A, idOf .B) := fun ρ h => by simp only [get_auxVar_cons]; exact haux _ h.1.1.1
-                apply SessOK.conseq (hP := fun _ h => h)
-                · apply liftReE_pair
-                  · apply liftReE_some; apply liftReE_pair (liftReE_none _)
-                    apply liftReE_pair; · cka_aux_expr_ok idOf hOp hA4
-                    apply liftReE_pair; · cka_aux_expr_ok idOf hOp hA4
-                    exact liftReE_ckaOp (P := Pcur) .fsInitSender hOps.fsInitSender (by cka_aux_expr_ok idOf hOp hA4) hA4
-                  · cka_aux_expr_ok idOf hOp hA4
-                · exact fun _ _ _ hy => by rcases hy.1 with ⟨⟨_, _, _, ss⟩, h1, hEq⟩; rw [hEq]; exact h1.2.2.2
-                · exact le_rfl
+                  · cka_ss_aux_e idOf hOp (fun h => haux _ h.1.1.1.1) ; trivial
+                  · cka_ss_ret_none idOf hOp (fun h => haux _ h.1.1.1.1)
+                  · cka_ss_ret_some idOf hOp hOps (fun h => haux _ h.1.1.1.1)
+              · cka_ss_ret_some idOf hOp hOps (fun h => haux _ h.1.1.1)
       · cpa_bind_u
-        · cpa_aux_comp (· = (idOf .A, idOf .B)) _ _ _ _ _ _ hOp hQry hSmp
-          · intro ρ h; simp only [get_auxVar_cons]; exact haux _ h.1
-          · exact ⟨trivial, ⟨trivial, trivial⟩, trivial⟩
+        · cka_ss_aux_c idOf hOp hQry hSmp (fun h => haux _ h.1) ; ⟨trivial, ⟨trivial, trivial⟩, trivial⟩
         · cpa_bind_u
-          · cpa_aux_comp (· = (idOf .A, idOf .B)) _ _ _ _ _ _ hOp hQry hSmp
-            · intro ρ h; simp only [get_auxVar_cons]; exact haux _ h.1.1
-            · exact ⟨⟨trivial, htStar⟩, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩, ⟨⟨trivial, trivial, trivial, trivial, trivial⟩, trivial⟩⟩
-          · cpa_ret; name_P Pcur
-            have hA4s : ∀ ρ, Pcur ρ → ρ.get (auxVar _ _ _) = (idOf .A, idOf .B) := fun ρ h => by simp only [get_auxVar_cons]; exact haux _ h.1.1.1
-            apply SessOK.conseq (hP := fun _ h => h)
-            · apply liftReE_pair
-              · apply liftReE_some; apply liftReE_pair; · cka_aux_expr_ok idOf hOp hA4s
-                apply liftReE_pair; · cka_aux_expr_ok idOf hOp hA4s
-                apply liftReE_pair; · cka_aux_expr_ok idOf hOp hA4s
-                exact liftReE_ckaOp (P := Pcur) .fsInitSender hOps.fsInitSender (by cka_aux_expr_ok idOf hOp hA4s) hA4s
-              · cka_aux_expr_ok idOf hOp hA4s
-            · exact fun _ _ _ hy => by rcases hy.1 with ⟨⟨_, _, _, ss⟩, h1, hEq⟩; rw [hEq]; exact h1.2.2.2
-            · exact le_rfl
+          · cka_ss_aux_c idOf hOp hQry hSmp (fun h => haux _ h.1.1) ; ⟨⟨trivial, htStar⟩, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩, ⟨⟨trivial, trivial, trivial, trivial, trivial⟩, trivial⟩⟩
+          · cka_ss_ret_some idOf hOp hOps (fun h => haux _ h.1.1.1)
   · dsimp only [cpaCompBud, cpaExprBud, ckaOpB, ckaQryB, ckaSmpB, leN, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]; omega
+
+local macro "cka_noop_none_arm" : tactic => `(tactic|
+  (cpa_ret; cpa_noOp
+   · intro _ _ _; exact ⟨trivial, trivial⟩
+   · intro ρ _ _; repeat rcases ρ with _ | ⟨_, ρ⟩; intro _ h; cases h))
 
 private theorem hooksCKAUC_commit_sessOK (idOf : Party → IdentityKey) (B0 B Δcka : ℕ) (mo : Mode)
     (hw64 : 64 ≤ w) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hTH : Fits w (mo.tH + Δcka))
@@ -1075,34 +1020,28 @@ private theorem hooksCKAUC_commit_sessOK (idOf : Party → IdentityKey) (B0 B Δ
       (liftReC C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) hw0 ((MB_c idOf B0).queryMacro g))
       (fun _ _ => True) (ckaQryB 0 0 0 BqR BqCr g) := by
     rintro g (rfl | rfl)
-    · exact (ckaQueryCert_gen (hw0 := hw0) hw64 hPt (A := A) (Wd := Wd) [] _ 512 0 le_rfl hWR).conseq (fun _ _ => trivial) (fun _ _ _ _ => trivial) le_rfl
-    · exact (ckaQueryCert_gen (hw0 := hw0) hw64 hPt (A := A) (Wd := Wd) [] _ 512 0 le_rfl hWCr).conseq (fun _ _ => trivial) (fun _ _ _ _ => trivial) le_rfl
+    · exact (ckaQueryCert_gen (hw0 := hw0) hw64 hPt (A := A) (Wd := Wd) [] .receive 512 0 le_rfl hWR).conseq (fun _ _ => trivial) (fun _ _ _ _ => trivial) le_rfl
+    · exact (ckaQueryCert_gen (hw0 := hw0) hw64 hPt (A := A) (Wd := Wd) [] .corr 512 0 le_rfl hWCr).conseq (fun _ _ => trivial) (fun _ _ _ _ => trivial) le_rfl
   dsimp only [hooksCKAUC]; apply cka_sok_le
   · cpa_bind_a (fun ρ v => Qnew ρ v.2.2.2)
     · cpa_ret; exact (liftReE_pair hh (liftReE_pair hp (liftReE_pair hold hnew))).conseq (fun _ h => h) (fun _ _ _ h => h.2.2.2) le_rfl
     · cpa_ite_u
       · cpa_triv_expr (fun _ => 0) (fun _ => False) (fun _ h => False.elim h); exact ⟨⟨trivial, trivial⟩, trivial, trivial, trivial⟩
       · cpa_bind_u
-        · cpa_triv_comp (fun _ => 0) (ckaQryB 0 0 0 BqR BqCr) (fun _ => 0) (fun _ => False) (fun g => g = .receive ∨ g = .corr) (fun _ => False) (fun _ h => False.elim h) hQry (fun _ h => False.elim h)
-          exact ⟨Or.inl rfl, trivial⟩
+        · cpa_triv_comp (fun _ => 0) (ckaQryB 0 0 0 BqR BqCr) (fun _ => 0) (fun _ => False) (fun g => g = .receive ∨ g = .corr) (fun _ => False) (fun _ h => False.elim h) hQry (fun _ h => False.elim h); exact ⟨Or.inl rfl, trivial⟩
         · cpa_caseOpt_u
           · exact (liftReE_var _ _).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
-          · cpa_ret; cpa_noOp
-            · intro _ _ _; exact ⟨trivial, trivial⟩
-            · intro ρ _ _; rcases ρ with _ | ⟨_, _ | ⟨_, _⟩⟩; intro _ h; cases h
+          · cka_noop_none_arm
           · cpa_ite_u
             · cpa_triv_expr (fun _ => 0) (fun _ => False) (fun _ h => False.elim h); exact ⟨trivial, hTH⟩
             · cpa_bind_u
-              · cpa_triv_comp (fun _ => 0) (ckaQryB 0 0 0 BqR BqCr) (fun _ => 0) (fun _ => False) (fun g => g = .receive ∨ g = .corr) (fun _ => False) (fun _ h => False.elim h) hQry (fun _ h => False.elim h)
-                exact ⟨Or.inr rfl, trivial⟩
+              · cpa_triv_comp (fun _ => 0) (ckaQryB 0 0 0 BqR BqCr) (fun _ => 0) (fun _ => False) (fun g => g = .receive ∨ g = .corr) (fun _ => False) (fun _ h => False.elim h) hQry (fun _ h => False.elim h); exact ⟨Or.inr rfl, trivial⟩
               · cpa_caseOpt_u
                 · exact (liftReE_var _ _).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
-                · cpa_ret; cpa_noOp
-                  · intro _ _ _; exact ⟨trivial, trivial⟩
-                  · intro ρ _ _; rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩; intro _ h; cases h
+                · cka_noop_none_arm
                 · cpa_ret; cpa_noOp
                   · intro _ _ _; simp [vpSetΓ, CryptoGames.SM.Engine.vpMk, CryptoGames.SM.Engine.vpId, vpRoot, vpVS, vpVR, CryptoGames.SM.Engine.vpTcur, vpTcurNat, Expr.v0, Expr.v4, compilePureAuxExpr, exprFitsW]
-                  · intro ρ hP _ v hv; rcases ρ with _ | ⟨γ', _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, new0⟩, _⟩⟩⟩⟩⟩; cases Option.some.inj hv; exact ⟨new0, hP.1.1.2, rfl, rfl, rfl, rfl, rfl, rfl⟩
+                  · intro ρ hP _ v hv; rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, new0⟩, _⟩⟩⟩⟩⟩; cases Option.some.inj hv; exact ⟨new0, hP.1.1.2, rfl, rfl, rfl, rfl, rfl, rfl⟩
             · cpa_ret; cpa_noOp
               · intro _ _ _; exact ⟨trivial, trivial⟩
               · intro ρ hP _ v hv; rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, new0⟩, _⟩⟩⟩; cases Option.some.inj hv; exact ⟨new0, hP.1.2, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -1127,19 +1066,16 @@ private theorem hooksCKAUC_reveal_sessOK (idOf : Party → IdentityKey) (B0 B Δ
     · cpa_caseOpt_u
       · cpa_triv_expr (fun _ => 0) (fun _ => False) (fun _ h => False.elim h); trivial
       · cpa_bind_u
-        · cpa_triv_comp (fun _ => 0) (fun _ => BqCr) (fun _ => 0) (fun _ => False) (· = .corr) (fun _ => False) (fun _ h => False.elim h) hQCr (fun _ h => False.elim h)
-          exact ⟨rfl, trivial⟩
+        · cpa_triv_comp (fun _ => 0) (fun _ => BqCr) (fun _ => 0) (fun _ => False) (· = .corr) (fun _ => False) (fun _ h => False.elim h) hQCr (fun _ h => False.elim h); exact ⟨rfl, trivial⟩
         · cpa_caseOpt_u
           · exact (liftReE_var _ _).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
-          · cpa_ret; cpa_noOp
-            · intro _ _ _; exact ⟨trivial, trivial⟩
-            · intro ρ _ _; rcases ρ with _ | ⟨_, _ | ⟨_, _⟩⟩; intro _ h; cases h
+          · cka_noop_none_arm
           · cpa_ret; cpa_noOp
             · intro _ _ _; simp [realPartyE, CryptoGames.SM.Engine.vpMk, CryptoGames.SM.Engine.vpId, vpRoot, vpVS, vpVR, CryptoGames.SM.Engine.vpTcur, vpTcurNat, Expr.v0, Expr.v2, compilePureAuxExpr, exprFitsW]
-            · intro ρ hP _ ps hps; rcases ρ with _ | ⟨γ, _ | ⟨_, _ | ⟨⟨_, _, vp0⟩, _⟩⟩⟩; cases Option.some.inj hps; exact ⟨vp0, hP.1.2, rfl, rfl, rfl, rfl, rfl, rfl⟩
+            · intro ρ hP _ ps hps; rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, vp0⟩, _⟩⟩⟩; cases Option.some.inj hps; exact ⟨vp0, hP.1.2, rfl, rfl, rfl, rfl, rfl, rfl⟩
       · cpa_ret; cpa_noOp
         · intro _ _ _; simp [realPartyE, CryptoGames.SM.Engine.vpMk, CryptoGames.SM.Engine.vpId, vpRoot, vpVS, vpVR, CryptoGames.SM.Engine.vpTcur, vpTcurNat, Expr.v0, Expr.v1, compilePureAuxExpr, exprFitsW]
-        · intro ρ hP _ ps hps; rcases ρ with _ | ⟨γ, _ | ⟨⟨_, _, vp0⟩, _⟩⟩; cases Option.some.inj hps; exact ⟨vp0, hP.2, rfl, rfl, rfl, rfl, rfl, rfl⟩
+        · intro ρ hP _ ps hps; rcases ρ with _ | ⟨_, _ | ⟨⟨_, _, vp0⟩, _⟩⟩; cases Option.some.inj hps; exact ⟨vp0, hP.2, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · dsimp only [cpaCompBud, cpaExprBud, vpΓ, Expr.v0, Expr.v1, Expr.v2]; omega
 
 private theorem redCKAAuthBucketProg_finish_sessOK {B0 L B Δcka qep maxSkip : ℕ} (idOf : Party → IdentityKey) (tL : Option ℕ)
@@ -1375,17 +1311,11 @@ private def retagCkaComp {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt �
 
 omit [BitCodec Pt] in
 private theorem compilePureAuxComp_retagCkaComp {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey} {lam : Pt} {B0 : ℕ}
-    (id1 id2 : Party → IdentityKey) :
-    ∀ {Γ : List (Ty (ckaSrcSig ℓ Pt))} {t : Ty (ckaSrcSig ℓ Pt)} (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT id1 lam B0) (ckaSrcIface ℓ Pt) Γ t),
-      compilePureAuxComp (ckaPureAuxBundle ℓ Pt C Dh encPt encT id2 lam B0 ($ᵗ (BitVec 256))) (retagCkaComp id1 id2 c) =
-      compilePureAuxComp (ckaPureAuxBundle ℓ Pt C Dh encPt encT id1 lam B0 ($ᵗ (BitVec 256))) c
-  | _, _, .ret e => by dsimp only [retagCkaComp, compilePureAuxComp]; rw [compilePureAuxExpr_retagCkaExpr id1 id2 e]
-  | _, _, .bind c k => by dsimp only [retagCkaComp, compilePureAuxComp]; rw [compilePureAuxComp_retagCkaComp id1 id2 c, compilePureAuxComp_retagCkaComp id1 id2 k]
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by dsimp only [retagCkaComp, compilePureAuxComp]; rw [compilePureAuxExpr_retagCkaExpr id1 id2 b, compilePureAuxComp_retagCkaComp id1 id2 c, compilePureAuxComp_retagCkaComp id1 id2 d]
-  | _, _, .sample _ e | _, _, .query _ e => by dsimp only [retagCkaComp, compilePureAuxComp, ckaPureAuxBundle]; rw [compilePureAuxExpr_retagCkaExpr id1 id2 e]
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by dsimp only [retagCkaComp, compilePureAuxComp]; rw [compilePureAuxExpr_retagCkaExpr id1 id2 e, compilePureAuxComp_retagCkaComp id1 id2 b]
-  | _, _, .consumeFirstM _ l p mk => by dsimp only [retagCkaComp, compilePureAuxComp]; rw [compilePureAuxExpr_retagCkaExpr id1 id2 l, compilePureAuxComp_retagCkaComp id1 id2 p, compilePureAuxExpr_retagCkaExpr id1 id2 mk]
-  | _, _, .foldM _ l z f => by dsimp only [retagCkaComp, compilePureAuxComp]; rw [compilePureAuxExpr_retagCkaExpr id1 id2 l, compilePureAuxExpr_retagCkaExpr id1 id2 z, compilePureAuxComp_retagCkaComp id1 id2 f]
+    (id1 id2 : Party → IdentityKey) {Γ : List (Ty (ckaSrcSig ℓ Pt))} {t : Ty (ckaSrcSig ℓ Pt)}
+    (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT id1 lam B0) (ckaSrcIface ℓ Pt) Γ t) :
+    compilePureAuxComp (ckaPureAuxBundle ℓ Pt C Dh encPt encT id2 lam B0 ($ᵗ (BitVec 256))) (retagCkaComp id1 id2 c) =
+      compilePureAuxComp (ckaPureAuxBundle ℓ Pt C Dh encPt encT id1 lam B0 ($ᵗ (BitVec 256))) c := by
+  induction c <;> simp only [retagCkaComp, compilePureAuxComp, ckaPureAuxBundle, compilePureAuxExpr_retagCkaExpr, *]
 
 end IdOfRetag
 
@@ -1449,14 +1379,18 @@ end PureSiteBnds
 
 private theorem cka_engineFits_of_hW (hWin : RAMWordWindow w) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
     {qep' ke : ℕ} (hqep' : qep' ≤ q + 5) (hke : ke < q) (π : Policy) (htStar : π.tStar ≤ qep' + 2) (htL : ∀ l, π.tL = some l → l + 3 ≤ qep' + 3) :
-    EngineFits w (q + 1) 3 qep' ke maxForwardJumps ((q + 1) * (maxForwardJumps + 1)) π where
-  hw64 := hWin.1
-  hL := fits_of_le_pow50_q hWin.1 hW (by have : 2 ≤ 2 ^ 50 := (by decide); nlinarith)
-  hk := fits_of_le_pow50_q hWin.1 hW (by have : 2 ≤ 2 ^ 50 := (by decide); nlinarith)
-  hEpΔ := fits_of_le_pow50_q hWin.1 hW (by have : 10 ≤ 2 ^ 50 := (by decide); nlinarith)
-  hMaxAcc := fits_of_le_pow50_q hWin.1 hW (by have hmf : maxForwardJumps = 25000 := rfl; rw [hmf]; have : 50002 ≤ 2 ^ 50 := (by decide); nlinarith)
-  htStar := fits_of_le_pow50_q hWin.1 hW (by have : 10 ≤ 2 ^ 50 := (by decide); nlinarith)
-  htL l hl := fits_of_le_pow50_q hWin.1 hW (by have := htL l hl; have : 10 ≤ 2 ^ 50 := (by decide); nlinarith)
+    EngineFits w (q + 1) 3 qep' ke maxForwardJumps ((q + 1) * (maxForwardJumps + 1)) π := by
+  have hF : ∀ X, X ≤ 2 ^ 50 * (q + 2) → Fits w X := fun _ hX => fits_of_le_pow50_q hWin.1 hW hX
+  have h50 : 50002 ≤ 2 ^ 50 := by decide
+  have hmf : maxForwardJumps = 25000 := rfl
+  exact
+    { hw64 := hWin.1
+      hL := hF _ (by nlinarith)
+      hk := hF _ (by nlinarith)
+      hEpΔ := hF _ (by nlinarith)
+      hMaxAcc := hF _ (by rw [hmf]; nlinarith)
+      htStar := hF _ (by nlinarith)
+      htL := fun l hl => hF _ (by have := htL l hl; nlinarith) }
 
 private theorem cka_fits_io_bundle (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) :
     let B0 := (q + 1) * (maxForwardJumps + 1); let wLen := sessQueryMaxF8 ℓ n / 9
@@ -1562,6 +1496,28 @@ private theorem hook_retag_arg_true {Γh : List (Ty (Fig8CkaSig ℓ Pt))} {Ph : 
 
 include hℓ hW hPt
 
+private theorem hook_startSend_raw_cb {hsT : Ty (Fig8CkaSig ℓ Pt)} (ke : ℕ) {Γh : List (Ty (Fig8CkaSig ℓ Pt))} {Ph : Env_c Γh → Prop}
+    (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0_cka) (ckaSrcIface ℓ Pt) Γh
+      (.prod (.opt (.prod (.opt (.base .γ)) (.prod (.base .t) (.prod (.base .sig) (.base .ss))))) hsT))
+    (hc : ∀ (ρ₀ : Env_c Γh) (idOf' : Party → IdentityKey),
+      (∀ ρ, ρ = ρ₀ → ρ.get (auxVar (S₁ := Fig8CkaSig ℓ Pt) (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γh) = (idOf' .A, idOf' .B)) →
+      CkaOpCerts (A := A_cka) (Wd := W_cka) (hw0 := pos_of_ramWordWindow hWin) idOf' B0_cka B0_cka
+        ckaSsInitPost ckaRsInitPost (ckaFsSendPreW w (sessSendByteCap ℓ) (sessSendByteCap ℓ)) (ckaFsSendPostW (sessOpByteCap ℓ))
+        (ckaFsRecvPreW w B0_cka (sessQueryMaxF8 ℓ n / 9)) (ckaFsRecvPostW B0_cka B0_cka (sessQueryMaxF8 ℓ n / 9))
+        6360000 0 9500000 3200000 0 6350000 0 0 (ckaBfsSendOpCap ℓ (sessSendByteCap ℓ) (sessSendByteCap ℓ)) (ckaBfsRecvOpCap ℓ w (sessQueryMaxF8 ℓ n / 9)) 3250000 3100000 →
+      SOK_c (fun ρ => Ph ρ ∧ ρ = ρ₀) (liftReC C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
+        (compilePureAuxComp (ckaPureAuxBundle ℓ Pt C Dh encPt encT idOf' lam B0_cka ($ᵗ (BitVec 256))) (retagCkaComp idOf idOf' c)))
+        (fun _ y => startSendAnsPost ckaSsInitPost y.1) 110000000) :
+    SOK_c Ph (cC_cka c)
+      (fun _ y => True ∧ ∀ γ' T' σ' (ss : (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote), y.1 = some (γ', T', σ', ss) → (BitCodec.encode T').length ≤ 512 ∧ True ∧ True ∧ ss.2 ≤ ke) 110000000 := by
+  have hio := cka_fits_io_bundle (qep := qep) hWin hℓ hW
+  refine sessOK_by_env fun ρ₀ _ => ?_
+  let aux := ρ₀.get (auxVar (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γh); let idOf' : Party → IdentityKey := fun p => match p with | .A => aux.1 | .B => aux.2
+  have hOps' := ckaOpCerts_fits (pos_of_ramWordWindow hWin) hWin.1 hWin.2 hℓ hPt hfin idOf' B0_cka B0_cka (sessSendByteCap ℓ) (sessSendByteCap ℓ) (sessQueryMaxF8 ℓ n / 9) hio.2.1 hio.1 hio.2.2.1 hio.2.2.2.1
+  dsimp only [ckaCpaC]; rw [← compilePureAuxComp_retagCkaComp idOf idOf']
+  exact (hc ρ₀ idOf' (fun _ hEq => by subst hEq; rfl) hOps').conseq (fun _ h => h)
+    (fun _ y _ hpost => ⟨trivial, fun _ T' _ ss hy => by rw [hy] at hpost; exact ⟨hPt T', trivial, trivial, by rw [hpost]; exact Nat.zero_le ke⟩⟩) le_rfl
+
 private theorem hook_startSendC_cb (mo : Mode) (hTH : Fits w (mo.tH + 1)) (hTH0 : Fits w mo.tH) (ke : ℕ)
     {Γh : List (Ty (Fig8CkaSig ℓ Pt))} {qep' : ℕ} {Ph : Env_c Γh → Prop}
     (hE : E_cka Γh ckaHsTy) (ctxE : E_cka Γh (cGsTy ckaVpTy)) (pE : E_cka Γh .bool) (tE : E_cka Γh .nat)
@@ -1570,19 +1526,14 @@ private theorem hook_startSendC_cb (mo : Mode) (hTH : Fits w (mo.tH + 1)) (hTH0 
     (hp : SOK_c Ph (cE_cka pE) (fun _ _ => True) 0) (ht : SOK_c Ph (cE_cka tE) (fun _ tv => tv ≤ ke + 1) 0)
     (hγ : SOK_c Ph (cE_cka γE) (fun _ _ => True) 0) (hσ : SOK_c Ph (cE_cka σE) (fun _ _ => True) 0) (hr : SOK_c Ph (cE_cka rE) (fun _ _ => True) 0) :
     SOK_c Ph (cC_cka ((hooksCKAC B0_cka 1 mo).startSend hE ctxE pE tE γE σE rE))
-      (fun _ y => True ∧ ∀ γ' T' σ' (ss : (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote), y.1 = some (γ', T', σ', ss) → (BitCodec.encode T').length ≤ 512 ∧ True ∧ True ∧ ss.2 ≤ ke) 110000000 := by
-  have hio := cka_fits_io_bundle (qep := qep) hWin hℓ hW; have hcq := cka_chal_q_le hWin.1 hWin.2 hfin
-  refine sessOK_by_env fun ρ₀ _ => ?_
-  let aux := ρ₀.get (auxVar (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γh); let idOf' : Party → IdentityKey := fun p => match p with | .A => aux.1 | .B => aux.2
-  have hOps' := ckaOpCerts_fits (pos_of_ramWordWindow hWin) hWin.1 hWin.2 hℓ hPt hfin idOf' B0_cka B0_cka (sessSendByteCap ℓ) (sessSendByteCap ℓ) (sessQueryMaxF8 ℓ n / 9) hio.2.1 hio.1 hio.2.2.1 hio.2.2.2.1
-  have hretag : retagCkaComp idOf idOf' ((hooksCKAC B0_cka 1 mo).startSend hE ctxE pE tE γE σE rE) =
-      (hooksCKAC B0_cka 1 mo).startSend (retagCkaExpr idOf idOf' hE) (retagCkaExpr idOf idOf' ctxE) (retagCkaExpr idOf idOf' pE) (retagCkaExpr idOf idOf' tE) (retagCkaExpr idOf idOf' γE) (retagCkaExpr idOf idOf' σE) (retagCkaExpr idOf idOf' rE) := by
-    rcases mo with ⟨auth, tL, _⟩; cases auth <;> cases tL <;> rfl
-  dsimp only [ckaCpaC]; rw [← compilePureAuxComp_retagCkaComp idOf idOf', hretag]
-  exact (ckaStartSendC_sessOK idOf' B0_cka B0_cka 1 mo hWin.1 hPt hTH hTH0 hOps' (BsBv256 := 6) le_rfl hcq.1 hcq.2.1 hcq.2.2.1 hcq.2.2.2.2
-    _ (retagCkaExpr idOf idOf' ctxE) _ _ _ _ _ (fun _ ⟨_, hEq⟩ => by subst hEq; rfl) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' hE hh) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' pE hp)
-    (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' tE ht) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' γE hγ) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' σE hσ) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' rE hr)).conseq
-    (fun _ h => h) (fun _ y _ hpost => ⟨trivial, fun _ T' _ ss hy => by rw [hy] at hpost; exact ⟨hPt T', trivial, trivial, by rw [hpost]; exact Nat.zero_le ke⟩⟩) (by omega)
+      (fun _ y => True ∧ ∀ γ' T' σ' (ss : (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote), y.1 = some (γ', T', σ', ss) → (BitCodec.encode T').length ≤ 512 ∧ True ∧ True ∧ ss.2 ≤ ke) 110000000 :=
+  hook_startSend_raw_cb hWin hℓ hW hPt hfin idOf ke _ fun ρ₀ idOf' hAux hOps' => by
+    have hcq := cka_chal_q_le hWin.1 hWin.2 hfin
+    rw [show retagCkaComp idOf idOf' ((hooksCKAC B0_cka 1 mo).startSend hE ctxE pE tE γE σE rE) =
+        (hooksCKAC B0_cka 1 mo).startSend (retagCkaExpr idOf idOf' hE) (retagCkaExpr idOf idOf' ctxE) (retagCkaExpr idOf idOf' pE) (retagCkaExpr idOf idOf' tE) (retagCkaExpr idOf idOf' γE) (retagCkaExpr idOf idOf' σE) (retagCkaExpr idOf idOf' rE) from by rcases mo with ⟨auth, tL, _⟩; cases auth <;> cases tL <;> rfl]
+    exact (ckaStartSendC_sessOK idOf' B0_cka B0_cka 1 mo hWin.1 hPt hTH hTH0 hOps' (BsBv256 := 6) le_rfl hcq.1 hcq.2.1 hcq.2.2.1 hcq.2.2.2.2
+      _ (retagCkaExpr idOf idOf' ctxE) _ _ _ _ _ (fun _ ⟨_, hEq⟩ => hAux _ hEq) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' hE hh) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' pE hp)
+      (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' tE ht) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' γE hγ) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' σE hσ) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' rE hr)).conseq (fun _ h => h) (fun _ _ _ h => h) (by omega)
 
 private theorem hook_startSendUC_cb (mo : Mode) (hTH : Fits w (mo.tH + 1)) (hTH0 : Fits w mo.tH) (htStar : Fits w mo.tStar) (ke : ℕ)
     {Γh : List (Ty (Fig8CkaSig ℓ Pt))} {qep' : ℕ} {Ph : Env_c Γh → Prop}
@@ -1592,19 +1543,14 @@ private theorem hook_startSendUC_cb (mo : Mode) (hTH : Fits w (mo.tH + 1)) (hTH0
     (hp : SOK_c Ph (cE_cka pE) (fun _ _ => True) 0) (ht : SOK_c Ph (cE_cka tE) (fun _ tv => tv ≤ ke + 1) 0)
     (hγ : SOK_c Ph (cE_cka γE) (fun _ _ => True) 0) (hσ : SOK_c Ph (cE_cka σE) (fun _ _ => True) 0) (hr : SOK_c Ph (cE_cka rE) (fun _ _ => True) 0) :
     SOK_c Ph (cC_cka ((hooksCKAUC B0_cka 1 mo).startSend hE ctxE pE tE γE σE rE))
-      (fun _ y => True ∧ ∀ γ' T' σ' (ss : (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote), y.1 = some (γ', T', σ', ss) → (BitCodec.encode T').length ≤ 512 ∧ True ∧ True ∧ ss.2 ≤ ke) 110000000 := by
-  have hio := cka_fits_io_bundle (qep := qep) hWin hℓ hW; have hcq := cka_chal_q_le hWin.1 hWin.2 hfin
-  refine sessOK_by_env fun ρ₀ _ => ?_
-  let aux := ρ₀.get (auxVar (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γh); let idOf' : Party → IdentityKey := fun p => match p with | .A => aux.1 | .B => aux.2
-  have hOps' := ckaOpCerts_fits (pos_of_ramWordWindow hWin) hWin.1 hWin.2 hℓ hPt hfin idOf' B0_cka B0_cka (sessSendByteCap ℓ) (sessSendByteCap ℓ) (sessQueryMaxF8 ℓ n / 9) hio.2.1 hio.1 hio.2.2.1 hio.2.2.2.1
-  have hretag : retagCkaComp idOf idOf' ((hooksCKAUC B0_cka 1 mo).startSend hE ctxE pE tE γE σE rE) =
-      (hooksCKAUC B0_cka 1 mo).startSend (retagCkaExpr idOf idOf' hE) (retagCkaExpr idOf idOf' ctxE) (retagCkaExpr idOf idOf' pE) (retagCkaExpr idOf idOf' tE) (retagCkaExpr idOf idOf' γE) (retagCkaExpr idOf idOf' σE) (retagCkaExpr idOf idOf' rE) := by
-    rcases mo with ⟨auth, tL, _⟩; cases auth <;> cases tL <;> rfl
-  dsimp only [ckaCpaC]; rw [← compilePureAuxComp_retagCkaComp idOf idOf', hretag]
-  exact (ckaStartSendUC_sessOK idOf' B0_cka B0_cka 1 mo hWin.1 hPt hTH hTH0 htStar hOps' (BsBv256 := 6) le_rfl hcq.1 hcq.2.1 hcq.2.2.1 hcq.2.2.2.2
-    _ (retagCkaExpr idOf idOf' ctxE) _ _ _ _ _ (fun _ ⟨_, hEq⟩ => by subst hEq; rfl) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' hE hh) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' pE hp)
-    (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' tE ht) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' γE hγ) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' σE hσ) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' rE hr)).conseq
-    (fun _ h => h) (fun _ y _ hpost => ⟨trivial, fun _ T' _ ss hy => by rw [hy] at hpost; exact ⟨hPt T', trivial, trivial, by rw [hpost]; exact Nat.zero_le ke⟩⟩) (by omega)
+      (fun _ y => True ∧ ∀ γ' T' σ' (ss : (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote), y.1 = some (γ', T', σ', ss) → (BitCodec.encode T').length ≤ 512 ∧ True ∧ True ∧ ss.2 ≤ ke) 110000000 :=
+  hook_startSend_raw_cb hWin hℓ hW hPt hfin idOf ke _ fun ρ₀ idOf' hAux hOps' => by
+    have hcq := cka_chal_q_le hWin.1 hWin.2 hfin
+    rw [show retagCkaComp idOf idOf' ((hooksCKAUC B0_cka 1 mo).startSend hE ctxE pE tE γE σE rE) =
+        (hooksCKAUC B0_cka 1 mo).startSend (retagCkaExpr idOf idOf' hE) (retagCkaExpr idOf idOf' ctxE) (retagCkaExpr idOf idOf' pE) (retagCkaExpr idOf idOf' tE) (retagCkaExpr idOf idOf' γE) (retagCkaExpr idOf idOf' σE) (retagCkaExpr idOf idOf' rE) from by rcases mo with ⟨auth, tL, _⟩; cases auth <;> cases tL <;> rfl]
+    exact (ckaStartSendUC_sessOK idOf' B0_cka B0_cka 1 mo hWin.1 hPt hTH hTH0 htStar hOps' (BsBv256 := 6) le_rfl hcq.1 hcq.2.1 hcq.2.2.1 hcq.2.2.2.2
+      _ (retagCkaExpr idOf idOf' ctxE) _ _ _ _ _ (fun _ ⟨_, hEq⟩ => hAux _ hEq) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' hE hh) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' pE hp)
+      (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' tE ht) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' γE hγ) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' σE hσ) (hook_retag_arg_true hWin hfin idOf ρ₀ idOf' rE hr)).conseq (fun _ h => h) (fun _ _ _ h => h) (by omega)
 
 private theorem hook_fsSend_cb {hsT : Ty (Fig8CkaSig ℓ Pt)} {ke : ℕ} (hke : ke < q) {pairOK : Option (CM ℓ Pt × CM ℓ Pt) → Prop}
     {Γh : List (Ty (Fig8CkaSig ℓ Pt))} {qep' : ℕ} {Ph : Env_c Γh → Prop}
@@ -2410,31 +2356,19 @@ public section
 
 private noncomputable def dummy_cka_fig8SimPkg {ℓ w n qep q : ℕ} {Pt : Type}
     [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (hLawfulPt : LawfulBitCodec Pt)
-    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (hLawfulPt : LawfulBitCodec Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
     (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) :
     let _ : Inhabited Pt := ⟨0⟩
-    Fig8SimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w
-      (pos_of_ramWordWindow hWin) n q (ckaCertAns C K Dh encPt encT decT lam)
-      (ckaQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin))
-      (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF
-      (Computational.Proofs.SessionCostedHalt.dummyFig8SmRed ℓ C Dh encPt encT lam
-        (withAtomicSmp (ckaTargetIface ℓ Pt))) := by
+    Fig8SimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w (pos_of_ramWordWindow hWin) n q (ckaCertAns C K Dh encPt encT decT lam)
+      (ckaQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin)) (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF
+      (Computational.Proofs.SessionCostedHalt.dummyFig8SmRed ℓ C Dh encPt encT lam (withAtomicSmp (ckaTargetIface ℓ Pt))) := by
   let _ : Inhabited Pt := ⟨0⟩
-  have hw0 : 0 < w := pos_of_ramWordWindow hWin
-  have hfin : GsuppFiniteAll
-      (reSampI (sessBaseIface ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt))
-        (sessReSampFn ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w hw0))
-      (ckaCertAns C K Dh encPt encT decT lam) :=
-    cka_gsuppFiniteAll_opCap (capMax := 18 * ℓ + 2 ^ 23) hLawfulPt (sessOpAnsCap_le_primCap ℓ)
-      (by dsimp only [ckaPrngAnsCap]; omega) (sessReSampFn _ _ _ _ _ _ _ _ _ _ _ _ _)
-  exact (dummyFig8SmRed_fig8SimPkg hWin.1 hWin.2 C K Dh encPt encT decT lam
-    (ckaTargetIface ℓ Pt) n q hfin (ckaQC (ℓ := ℓ) C K Dh encPt encT decT lam w hw0)
-    (fig8QinOf Pt ℓ w n) (fun t ht => (ckaQOk_of_fig8QinOf hWin.1 hℓ hW hPt t ht).1) q).mono_bounds
-    (Nat.zero_le _) (Nat.zero_le _) (Nat.zero_le _)
+  exact (dummyFig8SmRed_fig8SimPkg hWin.1 hWin.2 C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) n q
+    (cka_hfin (ℓ := ℓ) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hWin hLawfulPt)
+    (ckaQC (ℓ := ℓ) C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin)) (fig8QinOf Pt ℓ w n)
+    (fun t ht => (ckaQOk_of_fig8QinOf hWin.1 hℓ hW hPt t ht).1) q).mono_bounds (Nat.zero_le _) (Nat.zero_le _) (Nat.zero_le _)
 
 /-- **`#42` (`redCKAAuth tL`) ZERO-RESIDUAL `Fig8SimPkg`** directly at `fig8XI` / `fig8XS` / `fig8XF`
 on the REAL `ckaCertAns` and REAL `ckaQC`, valid across all `w` in `RAMWordWindow` (including
@@ -2452,27 +2386,16 @@ noncomputable def redCKAAuth_fig8SimPkg {ℓ w n qep q : ℕ} {Pt : Type}
       (pos_of_ramWordWindow hWin) n q (ckaCertAns C K Dh encPt encT decT lam)
       (ckaQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin))
       (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF
-      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).fig8.redCKAAuth tL) := by
-  have hNonempty : Nonempty (Fig8SimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w
-      (pos_of_ramWordWindow hWin) n q (ckaCertAns C K Dh encPt encT decT lam)
-      (ckaQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin))
-      (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF
-      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).fig8.redCKAAuth tL)) := by
-    refine Computational.Proofs.WordRAM.Session.Fig8PhaseCost.clamped_fig8_cases
-      ℓ C K idA idB Dh encPt encT decT lam qep q
-      (fun R => Nonempty (Fig8SimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w
-        (pos_of_ramWordWindow hWin) n q (ckaCertAns C K Dh encPt encT decT lam)
-        (ckaQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin))
-        (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF (R.redCKAAuth tL)))
-      (fun hq => ⟨redCKAAuthBucketProg_fig8SimPkg hWin hℓ hW hLawfulPt hPt (idsOf idA idB)
-        (by omega) tL htL⟩)
-      (fun _ => ?_)
-    dsimp only [clampFig8CostedReds]
-    exact ⟨Fig8SimPkg.ite _
-      (fun hc => redCKAAuthBucketProg_fig8SimPkg hWin hℓ hW hLawfulPt hPt (idsOf idA idB)
-        le_rfl tL hc)
-      (fun _ => dummy_cka_fig8SimPkg hWin hℓ hW hLawfulPt hPt C K Dh encPt encT decT lam)⟩
-  exact Classical.choice hNonempty
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).fig8.redCKAAuth tL) :=
+  Classical.choice (Computational.Proofs.WordRAM.Session.Fig8PhaseCost.clamped_fig8_cases
+    ℓ C K idA idB Dh encPt encT decT lam qep q
+    (fun R => Nonempty (Fig8SimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w (pos_of_ramWordWindow hWin) n q
+      (ckaCertAns C K Dh encPt encT decT lam) (ckaQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin))
+      (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF (R.redCKAAuth tL)))
+    (fun hq => ⟨redCKAAuthBucketProg_fig8SimPkg hWin hℓ hW hLawfulPt hPt (idsOf idA idB) (by omega) tL htL⟩)
+    (fun _ => by dsimp only [clampFig8CostedReds]; exact ⟨Fig8SimPkg.ite _
+      (fun hc => redCKAAuthBucketProg_fig8SimPkg hWin hℓ hW hLawfulPt hPt (idsOf idA idB) le_rfl tL hc)
+      (fun _ => dummy_cka_fig8SimPkg hWin hℓ hW hLawfulPt hPt C K Dh encPt encT decT lam)⟩))
 
 /-- **`#43` (`redCKAPriv tL i`) ZERO-RESIDUAL `Fig8SimPkg`** directly at `fig8XI` / `fig8XS` / `fig8XF`
 on the REAL `ckaCertAns` and REAL `ckaQC`, valid across all `w` in `RAMWordWindow` (including
@@ -2491,27 +2414,16 @@ noncomputable def redCKAPriv_fig8SimPkg {ℓ w n qep q : ℕ} {Pt : Type}
       (pos_of_ramWordWindow hWin) n q (ckaCertAns C K Dh encPt encT decT lam)
       (ckaQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin))
       (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF
-      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).fig8.redCKAPriv tL i) := by
-  have hNonempty : Nonempty (Fig8SimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w
-      (pos_of_ramWordWindow hWin) n q (ckaCertAns C K Dh encPt encT decT lam)
-      (ckaQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin))
-      (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF
-      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).fig8.redCKAPriv tL i)) := by
-    refine Computational.Proofs.WordRAM.Session.Fig8PhaseCost.clamped_fig8_cases
-      ℓ C K idA idB Dh encPt encT decT lam qep q
-      (fun R => Nonempty (Fig8SimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w
-        (pos_of_ramWordWindow hWin) n q (ckaCertAns C K Dh encPt encT decT lam)
-        (ckaQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin))
-        (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF (R.redCKAPriv tL i)))
-      (fun hq => ⟨redCKAPrivProg_fig8SimPkg hWin hℓ hW hLawfulPt hPt (idsOf idA idB)
-        (by omega) i (by omega) tL htL⟩)
-      (fun _ => ?_)
-    dsimp only [clampFig8CostedReds]
-    exact ⟨Fig8SimPkg.ite _
-      (fun hc => redCKAPrivProg_fig8SimPkg hWin hℓ hW hLawfulPt hPt (idsOf idA idB)
-        le_rfl i (by omega) tL htL)
-      (fun _ => dummy_cka_fig8SimPkg hWin hℓ hW hLawfulPt hPt C K Dh encPt encT decT lam)⟩
-  exact Classical.choice hNonempty
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).fig8.redCKAPriv tL i) :=
+  Classical.choice (Computational.Proofs.WordRAM.Session.Fig8PhaseCost.clamped_fig8_cases
+    ℓ C K idA idB Dh encPt encT decT lam qep q
+    (fun R => Nonempty (Fig8SimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w (pos_of_ramWordWindow hWin) n q
+      (ckaCertAns C K Dh encPt encT decT lam) (ckaQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin))
+      (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF (R.redCKAPriv tL i)))
+    (fun hq => ⟨redCKAPrivProg_fig8SimPkg hWin hℓ hW hLawfulPt hPt (idsOf idA idB) (by omega) i (by omega) tL htL⟩)
+    (fun _ => by dsimp only [clampFig8CostedReds]; exact ⟨Fig8SimPkg.ite _
+      (fun hc => redCKAPrivProg_fig8SimPkg hWin hℓ hW hLawfulPt hPt (idsOf idA idB) le_rfl i (by omega) tL htL)
+      (fun _ => dummy_cka_fig8SimPkg hWin hℓ hW hLawfulPt hPt C K Dh encPt encT decT lam)⟩))
 
 /-- **`#44` (`redCKAPrivU tL i`) ZERO-RESIDUAL `Fig8SimPkg`** directly at `fig8XI` / `fig8XS` / `fig8XF`
 on the REAL `ckaCertAns` and REAL `ckaQC`, valid across all `w` in `RAMWordWindow` (including
@@ -2530,27 +2442,16 @@ noncomputable def redCKAPrivU_fig8SimPkg {ℓ w n qep q : ℕ} {Pt : Type}
       (pos_of_ramWordWindow hWin) n q (ckaCertAns C K Dh encPt encT decT lam)
       (ckaQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin))
       (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF
-      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).fig8.redCKAPrivU tL i) := by
-  have hNonempty : Nonempty (Fig8SimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w
-      (pos_of_ramWordWindow hWin) n q (ckaCertAns C K Dh encPt encT decT lam)
-      (ckaQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin))
-      (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF
-      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).fig8.redCKAPrivU tL i)) := by
-    refine Computational.Proofs.WordRAM.Session.Fig8PhaseCost.clamped_fig8_cases
-      ℓ C K idA idB Dh encPt encT decT lam qep q
-      (fun R => Nonempty (Fig8SimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w
-        (pos_of_ramWordWindow hWin) n q (ckaCertAns C K Dh encPt encT decT lam)
-        (ckaQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin))
-        (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF (R.redCKAPrivU tL i)))
-      (fun hq => ⟨redCKAPrivUProg_fig8SimPkg hWin hℓ hW hLawfulPt hPt (idsOf idA idB)
-        (by omega) i (by omega) tL htL⟩)
-      (fun _ => ?_)
-    dsimp only [clampFig8CostedReds]
-    exact ⟨Fig8SimPkg.ite _
-      (fun hc => redCKAPrivUProg_fig8SimPkg hWin hℓ hW hLawfulPt hPt (idsOf idA idB)
-        le_rfl i (by omega) tL htL)
-      (fun _ => dummy_cka_fig8SimPkg hWin hℓ hW hLawfulPt hPt C K Dh encPt encT decT lam)⟩
-  exact Classical.choice hNonempty
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).fig8.redCKAPrivU tL i) :=
+  Classical.choice (Computational.Proofs.WordRAM.Session.Fig8PhaseCost.clamped_fig8_cases
+    ℓ C K idA idB Dh encPt encT decT lam qep q
+    (fun R => Nonempty (Fig8SimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w (pos_of_ramWordWindow hWin) n q
+      (ckaCertAns C K Dh encPt encT decT lam) (ckaQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin))
+      (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF (R.redCKAPrivU tL i)))
+    (fun hq => ⟨redCKAPrivUProg_fig8SimPkg hWin hℓ hW hLawfulPt hPt (idsOf idA idB) (by omega) i (by omega) tL htL⟩)
+    (fun _ => by dsimp only [clampFig8CostedReds]; exact ⟨Fig8SimPkg.ite _
+      (fun hc => redCKAPrivUProg_fig8SimPkg hWin hℓ hW hLawfulPt hPt (idsOf idA idB) le_rfl i (by omega) tL htL)
+      (fun _ => dummy_cka_fig8SimPkg hWin hℓ hW hLawfulPt hPt C K Dh encPt encT decT lam)⟩))
 
 end
 

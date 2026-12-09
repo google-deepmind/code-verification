@@ -40,7 +40,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 /-! ## 1. Top-Level `std::env::args_os` Specifications -/
@@ -80,25 +80,7 @@ def argsOsStateSpec {State : Type} (pl : LinkPlacement)
     ArgvCstrsOwn argvPtr dqArr args ∗
     pool (argsOsStepState stepAlloc args st)
 
-theorem argsOsStateSpec_frameX16 {State : Type} (pl : LinkPlacement)
-    (pool : State → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (stepAlloc : Nat → State → State) (validAlloc : Nat → Nat → State → Prop)
-    (allocStackNeed : Nat)
-    (argvPtr : BitVec 64) (dqArgc dqArgv dqArr : Dfrac)
-    (args : List (List (BitVec 8))) (st : State) :
-    (argsOsStateSpec pl pool block stepAlloc validAlloc allocStackNeed
-      argvPtr dqArgc dqArgv dqArr args st).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem argsOsStateSpec_frameX30 {State : Type} (pl : LinkPlacement)
-    (pool : State → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (stepAlloc : Nat → State → State) (validAlloc : Nat → Nat → State → Prop)
-    (allocStackNeed : Nat)
-    (argvPtr : BitVec 64) (dqArgc dqArgv dqArr : Dfrac)
-    (args : List (List (BitVec 8))) (st : State) :
-    (argsOsStateSpec pl pool block stepAlloc validAlloc allocStackNeed
-      argvPtr dqArgc dqArgv dqArr args st).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames argsOsStateSpec
 
 /-- Standard `Mallocng`-budgeted AAPCS64 specification for `std::env::args_os() -> ArgsOs` over
     arbitrary `args : List (List (BitVec 8))` (`args.length < 2 ^ 31`, `24 * args.length ≤ MAX_MALLOC_REQ`). -/
@@ -135,23 +117,7 @@ def argsOsSpec (pl : LinkPlacement)
     ArgvCstrsOwn argvPtr dqArr args ∗
     heap (physAvail - argsOsPhysCost args) (slotsAvail - argsOsSlotsCost args)
 
-theorem argsOsSpec_frameX16 (pl : LinkPlacement)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (allocStackNeed : Nat)
-    (argvPtr : BitVec 64) (dqArgc dqArgv dqArr : Dfrac)
-    (args : List (List (BitVec 8))) (physAvail slotsAvail : Nat) :
-    (argsOsSpec pl heap block allocStackNeed argvPtr dqArgc dqArgv dqArr
-      args physAvail slotsAvail).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem argsOsSpec_frameX30 (pl : LinkPlacement)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (allocStackNeed : Nat)
-    (argvPtr : BitVec 64) (dqArgc dqArgv dqArr : Dfrac)
-    (args : List (List (BitVec 8))) (physAvail slotsAvail : Nat) :
-    (argsOsSpec pl heap block allocStackNeed argvPtr dqArgc dqArgv dqArr
-      args physAvail slotsAvail).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames argsOsSpec
 
 /-! ## 2. Arithmetic & Bitfield Helpers for Prologue (`+0x00 .. +0x9c`) -/
 

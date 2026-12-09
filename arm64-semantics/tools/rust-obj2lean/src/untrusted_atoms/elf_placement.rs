@@ -103,6 +103,26 @@ pub struct ElfTlsInitWitness {
     pub slice_bytes: Vec<u8>,
 }
 
+/// Verified `PT_LOAD` section/sub-section slice carved verbatim from the linked ELF
+/// (e.g. `.eh_frame_hdr`, `.eh_frame`, `.gcc_except_table`, and anonymous `.data` indirect
+/// unwind-table pointer slots).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ElfRawRoSliceWitness {
+    /// UpperCamel Lean identifier stem (e.g. `"EhFrameHdr"`, `"EhFrame"`, `"GccExceptTable"`).
+    pub lean_stem: String,
+    /// Snake-case theorem stem (e.g. `"eh_frame_hdr"`, `"eh_frame"`, `"gcc_except_table"`).
+    pub thm_stem: String,
+    /// Linked ELF section name (e.g. `".eh_frame_hdr"`).
+    pub section_name: String,
+    pub vaddr: u64,
+    pub file_off: u64,
+    pub size: u64,
+    /// `true` when the slice lies in a writable `PF_R | PF_W` segment (emitted as `.rawRelroSlice`
+    /// and frozen once to `.discarded` during static carving), `false` for read-only `.rawRoSlice`.
+    pub is_rw: bool,
+    pub slice_bytes: Vec<u8>,
+}
+
 /// Complete verified ELF64 placement witness for an [`AtomBundle`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ElfPlacementWitness {
@@ -110,6 +130,7 @@ pub struct ElfPlacementWitness {
     pub phdr_vaddr: u64,
     pub phdr_mapped_ro: bool,
     pub pt_tls_init: Option<ElfTlsInitWitness>,
+    pub unwind_slices: Vec<ElfRawRoSliceWitness>,
     pub elf_file_size: usize,
     pub e_phnum: usize,
     pub hdr_len: usize,
@@ -203,6 +224,18 @@ pub fn match_elf_placement(
     units: &[(String, &ObjObject)],
     elf_bytes: &[u8],
     required_exports: &[String],
+) -> Result<ElfPlacementWitness> {
+    match_elf_placement_with_opts(bundle, units, elf_bytes, required_exports, false)
+}
+
+/// Like [`match_elf_placement`], with opt-in `carve_unwind_tables` to carve read-only linked
+/// `.eh_frame_hdr`, `.eh_frame`, and `.gcc_except_table` slices as `StaticAtomKind.rawRoSlice`.
+pub fn match_elf_placement_with_opts(
+    bundle: &AtomBundle,
+    units: &[(String, &ObjObject)],
+    elf_bytes: &[u8],
+    required_exports: &[String],
+    carve_unwind_tables: bool,
 ) -> Result<ElfPlacementWitness> {
     let parsed = parse_static_elf(elf_bytes)?;
     let unit_map: BTreeMap<&str, &ObjObject> =
@@ -781,6 +814,11 @@ pub fn match_elf_placement(
         &placed_atoms,
         &got_slots,
     );
+    let unwind_slices = if carve_unwind_tables {
+        extract_unwind_slice_witnesses(&parsed, &placed_atoms, &got_slots, pt_tls_init.as_ref())?
+    } else {
+        Vec::new()
+    };
     verify_disjoint_static_intervals(
         phdr_mapped_ro,
         parsed.phdr_vaddr,
@@ -788,6 +826,7 @@ pub fn match_elf_placement(
         &placed_atoms,
         &got_slots,
         pt_tls_init.as_ref(),
+        &unwind_slices,
     )?;
 
     Ok(ElfPlacementWitness {
@@ -795,6 +834,7 @@ pub fn match_elf_placement(
         phdr_vaddr: parsed.phdr_vaddr,
         phdr_mapped_ro,
         pt_tls_init,
+        unwind_slices,
         elf_file_size: elf_bytes.len(),
         e_phnum: parsed.e_phnum,
         hdr_len: parsed.hdr_len,
@@ -851,7 +891,7 @@ fn build_id_expr_map(opts: &ElfPlacementOptions, bundle: &AtomBundle) -> BTreeMa
 
 /// Emit a lightweight Lean 4 `BasePlacement` module defining pure scalar ELF64 metadata
 /// (`<p>EntryVaddr`, `<p>PhdrVaddr`, `<p>EPhnum`, `<p>ElfFileSize`) and
-/// `<p>Pl : Carbon.ObjLink.LinkPlacement`, with zero `include_bytes%` or heavy byte slices.
+/// `<p>Pl : AtomSep.ObjLink.LinkPlacement`, with zero `include_bytes%` or heavy byte slices.
 pub fn emit_base_placement_module(
     opts: &ElfPlacementOptions,
     bundle: &AtomBundle,
@@ -890,7 +930,7 @@ pub fn emit_base_placement_module(
 }
 
 /// Emit a single-file Lean 4 placement module defining `<p>HdrBytes`, `<p><Atom>Slice`,
-/// `<p>Pl : Carbon.ObjLink.LinkPlacement`, WHNF-guarded `FastElf` `PT_LOAD` slice realization
+/// `<p>Pl : AtomSep.ObjLink.LinkPlacement`, WHNF-guarded `FastElf` `PT_LOAD` slice realization
 /// theorems, and `<p>StaticConfig`.
 pub fn emit_elf_placement_module(
     opts: &ElfPlacementOptions,
@@ -1064,6 +1104,32 @@ fn emit_elf_placement_module_impl(
             "@[expose] def {p}PtTlsInitBytes : List (BitVec 8) :=\n  {slice_expr}\n"
         );
     }
+    for uw in &witness.unwind_slices {
+        let slice_expr = match &opts.elf_rel_path {
+            Some(rel) => format!(
+                "include_bytes% {} 0x{:x} {}",
+                lean_string_lit(rel),
+                uw.file_off,
+                uw.size
+            ),
+            None => render_inline_bytes(&uw.slice_bytes),
+        };
+        let _ = writeln!(
+            out,
+            "@[expose] def {p}{}Vaddr : BitVec 64 := 0x{:x}#64\n",
+            uw.lean_stem, uw.vaddr
+        );
+        if opts.elf_rel_path.is_some()
+            && let Some(hb) = include_bytes_heartbeats(uw.size as usize)
+        {
+            let _ = writeln!(out, "set_option maxHeartbeats {hb} in");
+        }
+        let _ = writeln!(
+            out,
+            "@[expose] def {p}{}Bytes : List (BitVec 8) :=\n  {slice_expr}\n",
+            uw.lean_stem
+        );
+    }
 
     // 3. `LinkPlacement` witness (omitted when imported from `base_import`)
     if base_import.filter(|s| !s.is_empty()).is_none() {
@@ -1073,6 +1139,7 @@ fn emit_elf_placement_module_impl(
     // 4. Per-atom & GOT WHNF-guarded `FastElf` slice theorems
     if witness.phdr_mapped_ro
         || witness.pt_tls_init.is_some()
+        || !witness.unwind_slices.is_empty()
         || !witness.placed_atoms.is_empty()
         || !witness.got_slots.is_empty()
     {
@@ -1081,7 +1148,7 @@ fn emit_elf_placement_module_impl(
         if let Some(pt_loads) = &pt_loads_opt {
             let _ = writeln!(
                 out,
-                "@[expose] def {p}PtLoads : List Carbon.ObjLink.ParsedPtLoad := ["
+                "@[expose] def {p}PtLoads : List AtomSep.ObjLink.ParsedPtLoad := ["
             );
             for (idx, &(p_flags, p_offset, p_vaddr, p_filesz, p_memsz)) in
                 pt_loads.iter().enumerate()
@@ -1095,31 +1162,31 @@ fn emit_elf_placement_module_impl(
             out.push_str("]\n\n");
             let _ = writeln!(
                 out,
-                "theorem {p}_phdr_valid :\n    Carbon.ObjLink.ParsedPhdrValid {p}HdrBytes {} {p}PtLoads := by\n  exact Carbon.ObjLink.fastParsedPhdrValid_sound (by exact_refl_true)\n",
+                "theorem {p}_phdr_valid :\n    AtomSep.ObjLink.ParsedPhdrValid {p}HdrBytes {} {p}PtLoads := by\n  exact AtomSep.ObjLink.fastParsedPhdrValid_sound (by exact_refl_true)\n",
                 witness.e_phnum
             );
         }
         let (phdr_maps_proof, code_slice_proof, ro_slice_proof, bss_proof) =
             if pt_loads_opt.is_some() {
                 (
-                    format!("Carbon.ObjLink.fastPhdrMapsWithLoads_sound {p}_phdr_valid (by exact_refl_true)"),
-                    format!("Carbon.ObjLink.fastCheckCodeAtomWithLoads_sound {p}_phdr_valid (by exact_refl_true)"),
-                    format!("Carbon.ObjLink.fastCheckRODataAtomWithLoads_sound {p}_phdr_valid (by exact_refl_true)"),
-                    format!("Carbon.ObjLink.fastCheckBssAtomWithLoads_sound {p}_phdr_valid (by exact_refl_true)"),
+                    format!("AtomSep.ObjLink.fastPhdrMapsWithLoads_sound {p}_phdr_valid (by exact_refl_true)"),
+                    format!("AtomSep.ObjLink.fastCheckCodeAtomWithLoads_sound {p}_phdr_valid (by exact_refl_true)"),
+                    format!("AtomSep.ObjLink.fastCheckRODataAtomWithLoads_sound {p}_phdr_valid (by exact_refl_true)"),
+                    format!("AtomSep.ObjLink.fastCheckBssAtomWithLoads_sound {p}_phdr_valid (by exact_refl_true)"),
                 )
             } else {
                 (
-                    "Carbon.ObjLink.fastPhdrMapsFileSlice_sound (by exact_refl_true)".to_string(),
-                    "Carbon.ObjLink.fastCheckPhdrSliceCodeAtom_sound (by exact_refl_true)".to_string(),
-                    "Carbon.ObjLink.fastCheckPhdrSliceRODataAtom_sound (by exact_refl_true)".to_string(),
-                    "Carbon.ObjLink.fastCheckPhdrBssDataAtom_sound (by exact_refl_true)".to_string(),
+                    "AtomSep.ObjLink.fastPhdrMapsFileSlice_sound (by exact_refl_true)".to_string(),
+                    "AtomSep.ObjLink.fastCheckPhdrSliceCodeAtom_sound (by exact_refl_true)".to_string(),
+                    "AtomSep.ObjLink.fastCheckPhdrSliceRODataAtom_sound (by exact_refl_true)".to_string(),
+                    "AtomSep.ObjLink.fastCheckPhdrBssDataAtom_sound (by exact_refl_true)".to_string(),
                 )
             };
         if witness.phdr_mapped_ro {
             let phdr_len = 56 * witness.e_phnum;
             let _ = writeln!(
                 out,
-                "theorem {p}_phdr_maps_ro :\n    Carbon.ObjLink.phdrMapsFileSlice {p}HdrBytes {} 64 0x{:x}#64 {phdr_len} 4 2 = true := by\n  exact {phdr_maps_proof}\n",
+                "theorem {p}_phdr_maps_ro :\n    AtomSep.ObjLink.phdrMapsFileSlice {p}HdrBytes {} 64 0x{:x}#64 {phdr_len} 4 2 = true := by\n  exact {phdr_maps_proof}\n",
                 witness.e_phnum, witness.phdr_vaddr
             );
         }
@@ -1127,8 +1194,16 @@ fn emit_elf_placement_module_impl(
             let (want_flags, forbid_flags) = if tls.is_rw { (6u32, 1u32) } else { (4u32, 2u32) };
             let _ = writeln!(
                 out,
-                "theorem {p}_pt_tls_init_phdr_ok :\n    Carbon.ObjLink.phdrMapsFileSlice {p}HdrBytes {} 0x{:x} 0x{:x}#64 {} {want_flags} {forbid_flags} = true := by\n  exact {phdr_maps_proof}\n",
+                "theorem {p}_pt_tls_init_phdr_ok :\n    AtomSep.ObjLink.phdrMapsFileSlice {p}HdrBytes {} 0x{:x} 0x{:x}#64 {} {want_flags} {forbid_flags} = true := by\n  exact {phdr_maps_proof}\n",
                 witness.e_phnum, tls.file_off, tls.vaddr, tls.size
+            );
+        }
+        for uw in &witness.unwind_slices {
+            let (want_flags, forbid_flags) = if uw.is_rw { (6u32, 1u32) } else { (4u32, 2u32) };
+            let _ = writeln!(
+                out,
+                "theorem {p}_{}_phdr_ok :\n    AtomSep.ObjLink.phdrMapsFileSlice {p}HdrBytes {} 0x{:x} 0x{:x}#64 {} {want_flags} {forbid_flags} = true := by\n  exact {phdr_maps_proof}\n",
+                uw.thm_stem, witness.e_phnum, uw.file_off, uw.vaddr, uw.size
             );
         }
         let reloc_free_full_data: BTreeSet<&AtomIdIr> = bundle
@@ -1147,45 +1222,45 @@ fn emit_elf_placement_module_impl(
                     render_large_slice_thm_opts(&mut out, aw.size, false, true);
                     let _ = writeln!(
                         out,
-                        "theorem {p}_{stem}_slice_ok :\n    Carbon.ObjLink.checkPhdrSliceCodeAtom {p}HdrBytes 0x{file_off:x} {atom_def} {p}Pl {slice_name} = true := by\n  exact {code_slice_proof}\n"
+                        "theorem {p}_{stem}_slice_ok :\n    AtomSep.ObjLink.checkPhdrSliceCodeAtom {p}HdrBytes 0x{file_off:x} {atom_def} {p}Pl {slice_name} = true := by\n  exact {code_slice_proof}\n"
                     );
                 }
                 ElfAtomSliceKind::CodePhdrAndRealizes { file_off } => {
                     render_large_slice_thm_opts(&mut out, aw.size, false, true);
                     let _ = writeln!(
                         out,
-                        "theorem {p}_{stem}_phdr_ok :\n    Carbon.ObjLink.phdrMapsFileSlice {p}HdrBytes {} 0x{file_off:x} ({p}Pl.atomAddr {atom_def}.id) {atom_def}.bytes.length 5 2 = true := by\n  exact {phdr_maps_proof}\n",
+                        "theorem {p}_{stem}_phdr_ok :\n    AtomSep.ObjLink.phdrMapsFileSlice {p}HdrBytes {} 0x{file_off:x} ({p}Pl.atomAddr {atom_def}.id) {atom_def}.bytes.length 5 2 = true := by\n  exact {phdr_maps_proof}\n",
                         witness.e_phnum
                     );
                     render_large_slice_thm_opts(&mut out, aw.size, false, true);
                     let _ = writeln!(
                         out,
-                        "theorem {p}_{stem}_realizes_ok :\n    Carbon.ObjLink.codeAtomRealizesSlice {atom_def} {p}Pl {slice_name} = true := by\n  exact Carbon.ObjLink.fastCodeAtomRealizesSlice_sound (by exact_refl_true)\n"
+                        "theorem {p}_{stem}_realizes_ok :\n    AtomSep.ObjLink.codeAtomRealizesSlice {atom_def} {p}Pl {slice_name} = true := by\n  exact AtomSep.ObjLink.fastCodeAtomRealizesSlice_sound (by exact_refl_true)\n"
                     );
                 }
                 ElfAtomSliceKind::RoDataPhdrSlice { file_off } => {
                     render_large_slice_thm_opts(&mut out, aw.size, uses_fast_match_bytes, false);
                     let _ = writeln!(
                         out,
-                        "theorem {p}_{stem}_slice_ok :\n    Carbon.ObjLink.checkPhdrSliceRODataAtom {p}HdrBytes 0x{file_off:x} {atom_def} {p}Pl {slice_name} = true := by\n  exact {ro_slice_proof}\n"
+                        "theorem {p}_{stem}_slice_ok :\n    AtomSep.ObjLink.checkPhdrSliceRODataAtom {p}HdrBytes 0x{file_off:x} {atom_def} {p}Pl {slice_name} = true := by\n  exact {ro_slice_proof}\n"
                     );
                 }
                 ElfAtomSliceKind::RwDataPhdrAndRealizes { file_off } => {
                     let _ = writeln!(
                         out,
-                        "theorem {p}_{stem}_phdr_ok :\n    Carbon.ObjLink.phdrMapsFileSlice {p}HdrBytes {} 0x{file_off:x} ({p}Pl.atomAddr {atom_def}.id) {atom_def}.size 6 1 = true := by\n  exact {phdr_maps_proof}\n",
+                        "theorem {p}_{stem}_phdr_ok :\n    AtomSep.ObjLink.phdrMapsFileSlice {p}HdrBytes {} 0x{file_off:x} ({p}Pl.atomAddr {atom_def}.id) {atom_def}.size 6 1 = true := by\n  exact {phdr_maps_proof}\n",
                         witness.e_phnum
                     );
                     render_large_slice_thm_opts(&mut out, aw.size, uses_fast_match_bytes, false);
                     let _ = writeln!(
                         out,
-                        "theorem {p}_{stem}_realizes_ok :\n    Carbon.ObjLink.dataAtomRealizesSlice {atom_def} {p}Pl {slice_name} = true := by\n  exact Carbon.ObjLink.fastDataAtomRealizesSlice_sound (by exact_refl_true)\n"
+                        "theorem {p}_{stem}_realizes_ok :\n    AtomSep.ObjLink.dataAtomRealizesSlice {atom_def} {p}Pl {slice_name} = true := by\n  exact AtomSep.ObjLink.fastDataAtomRealizesSlice_sound (by exact_refl_true)\n"
                     );
                 }
                 ElfAtomSliceKind::BssPhdrRange => {
                     let _ = writeln!(
                         out,
-                        "theorem {p}_{stem}_bss_ok :\n    Carbon.ObjLink.checkPhdrBssDataAtom {p}HdrBytes {atom_def} {p}Pl = true := by\n  exact {bss_proof}\n"
+                        "theorem {p}_{stem}_bss_ok :\n    AtomSep.ObjLink.checkPhdrBssDataAtom {p}HdrBytes {atom_def} {p}Pl = true := by\n  exact {bss_proof}\n"
                     );
                 }
             }
@@ -1199,7 +1274,7 @@ fn emit_elf_placement_module_impl(
             let tgt = render_target_ref(&gw.target, &id_expr_map);
             let _ = writeln!(
                 out,
-                "theorem {p}_got_slot_{gi}_phdr_ok :\n    Carbon.ObjLink.phdrMapsFileSlice {p}HdrBytes {} 0x{:x} ({p}Pl.gotSlot ({tgt})) 8 {want_flags} {forbid_flags} = true := by\n  exact {phdr_maps_proof}\n",
+                "theorem {p}_got_slot_{gi}_phdr_ok :\n    AtomSep.ObjLink.phdrMapsFileSlice {p}HdrBytes {} 0x{:x} ({p}Pl.gotSlot ({tgt})) 8 {want_flags} {forbid_flags} = true := by\n  exact {phdr_maps_proof}\n",
                 witness.e_phnum, gw.file_off
             );
             let _ = writeln!(
@@ -1232,6 +1307,17 @@ fn emit_elf_placement_module_impl(
             kind_expr: format!(
                 ".{ctor} 0x{:x} ``{p}PtTlsInitBytes ``{p}_pt_tls_init_phdr_ok",
                 tls.file_off
+            ),
+        });
+    }
+    for uw in &witness.unwind_slices {
+        let ctor = if uw.is_rw { "rawRelroSlice" } else { "rawRoSlice" };
+        static_entries.push(RenderedStaticEntry {
+            vaddr: uw.vaddr,
+            size: uw.size,
+            kind_expr: format!(
+                ".{ctor} 0x{:x} ``{p}{}Bytes ``{p}_{}_phdr_ok",
+                uw.file_off, uw.lean_stem, uw.thm_stem
             ),
         });
     }
@@ -1293,12 +1379,12 @@ fn emit_elf_placement_module_impl(
     if static_entries.is_empty() {
         let _ = writeln!(
             out,
-            "@[expose] def {p}StaticEntries : Array Carbon.ObjLink.StaticAtomEntry := #[]\n"
+            "@[expose] def {p}StaticEntries : Array AtomSep.ObjLink.StaticAtomEntry := #[]\n"
         );
     } else {
         let _ = writeln!(
             out,
-            "@[expose] def {p}StaticEntries : Array Carbon.ObjLink.StaticAtomEntry := #["
+            "@[expose] def {p}StaticEntries : Array AtomSep.ObjLink.StaticAtomEntry := #["
         );
         for (i, e) in static_entries.iter().enumerate() {
             let comma = if i + 1 < static_entries.len() { "," } else { "" };
@@ -1322,7 +1408,7 @@ fn emit_elf_placement_module_impl(
     };
     let _ = writeln!(
         out,
-        "@[expose] def {p}StaticConfig : Carbon.ObjLink.StaticElfConfig where\n  \
+        "@[expose] def {p}StaticConfig : AtomSep.ObjLink.StaticElfConfig where\n  \
          placementConst := ``{p}Pl\n  \
          hdrBytesConst := ``{p}HdrBytes\n  \
          phdrBytesConst? := {phdr_const_expr}\n  \
@@ -1457,7 +1543,7 @@ fn render_link_placement_def(
                  bif Nat.beq b.toBitVec.toFin.val c then _{p}_pl_matchPfx bs cs k d else d\n"
         );
     }
-    let _ = writeln!(out, "@[expose] def {p}Pl : Carbon.ObjLink.LinkPlacement where");
+    let _ = writeln!(out, "@[expose] def {p}Pl : AtomSep.ObjLink.LinkPlacement where");
     render_atom_addr_field(out, p, &witness.atom_addr, id_expr_map);
     render_sym_addr_field(out, p, &witness.sym_addr, &witness.undef_weak);
 
@@ -2252,7 +2338,7 @@ fn verify_got_slot_in_elf(
 }
 
 // ---------------------------------------------------------------------------
-// Exact Rust mirrors of `Carbon.ObjLink` realization predicates
+// Exact Rust mirrors of `AtomSep.ObjLink` realization predicates
 // ---------------------------------------------------------------------------
 
 fn target_base(
@@ -3058,6 +3144,158 @@ fn extract_pt_tls_init_witness(
     })
 }
 
+fn extract_unwind_slice_witnesses(
+    parsed: &ParsedStaticElf<'_>,
+    placed_atoms: &[ElfAtomWitness],
+    got_slots: &[ElfGotWitness],
+    pt_tls_init: Option<&ElfTlsInitWitness>,
+) -> Result<Vec<ElfRawRoSliceWitness>> {
+    const SPECS: &[(&str, &str, &str)] = &[
+        (".eh_frame_hdr", "EhFrameHdr", "eh_frame_hdr"),
+        (".eh_frame", "EhFrame", "eh_frame"),
+        (".gcc_except_table", "GccExceptTable", "gcc_except_table"),
+    ];
+    let mut out = Vec::new();
+    for &(sec_name, lean_stem, thm_stem) in SPECS {
+        let Some(&(vaddr, size)) = parsed.sec_ranges.get(sec_name) else {
+            continue;
+        };
+        if size == 0 {
+            continue;
+        }
+        let end = vaddr
+            .checked_add(size)
+            .ok_or_else(|| anyhow::anyhow!("unwind section `{sec_name}` vaddr overflow"))?;
+        if end > 0x0000_7000_0000_0000 {
+            bail!("unwind section `{sec_name}` [0x{vaddr:x}, 0x{end:x}) exceeds user VA ceiling");
+        }
+        let seg = parsed
+            .segs
+            .iter()
+            .find(|seg| {
+                (seg.p_flags & 4) == 4
+                    && (seg.p_flags & 2) == 0
+                    && seg.p_memsz > 0
+                    && seg.p_vaddr <= vaddr
+                    && (vaddr - seg.p_vaddr).saturating_add(size) <= seg.p_filesz
+                    && seg.p_filesz <= seg.p_memsz
+            })
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "unwind section `{sec_name}` [0x{vaddr:x}, 0x{end:x}) is not mapped inside a read-only PT_LOAD segment"
+                )
+            })?;
+        let file_off = seg.p_offset + (vaddr - seg.p_vaddr);
+        let start = usize::try_from(file_off)
+            .map_err(|_| anyhow::anyhow!("unwind section `{sec_name}` file offset overflow"))?;
+        let slice_end = start
+            .checked_add(
+                usize::try_from(size)
+                    .map_err(|_| anyhow::anyhow!("section size overflow"))?,
+            )
+            .ok_or_else(|| anyhow::anyhow!("unwind section `{sec_name}` file range overflow"))?;
+        if slice_end > parsed.bytes.len() {
+            bail!("unwind section `{sec_name}` extends past end of ELF file");
+        }
+        out.push(ElfRawRoSliceWitness {
+            lean_stem: lean_stem.to_string(),
+            thm_stem: thm_stem.to_string(),
+            section_name: sec_name.to_string(),
+            vaddr,
+            file_off,
+            size,
+            is_rw: false,
+            slice_bytes: parsed.bytes[start..slice_end].to_vec(),
+        });
+    }
+    // Also carve any uncovered file-backed `.data` sub-intervals (e.g. anonymous indirect
+    // `DW_EH_PE_indirect` pointer slots emitted by clang/lld for `.gcc_except_table` / `.eh_frame`
+    // without a user symbol) as `.rawRelroSlice` so `elab_static_carve` freezes them into
+    // persistent read-only `ptsTo ... .discarded` memory.
+    if let Some(&(data_vaddr, data_size)) = parsed.sec_ranges.get(".data")
+        && data_size > 0
+        && let Some(data_end) = data_vaddr.checked_add(data_size)
+        && data_end <= 0x0000_7000_0000_0000
+    {
+        let mut claimed: Vec<(u64, u64)> = Vec::new();
+        for aw in placed_atoms {
+            if aw.size > 0 && aw.in_static_entries {
+                let s = aw.vaddr.max(data_vaddr);
+                let e = aw.vaddr.saturating_add(aw.size).min(data_end);
+                if s < e {
+                    claimed.push((s, e));
+                }
+            }
+        }
+        for gw in got_slots {
+            let s = gw.vaddr.max(data_vaddr);
+            let e = gw.vaddr.saturating_add(8).min(data_end);
+            if s < e {
+                claimed.push((s, e));
+            }
+        }
+        if let Some(tls) = pt_tls_init
+            && tls.size > 0
+        {
+            let s = tls.vaddr.max(data_vaddr);
+            let e = tls.vaddr.saturating_add(tls.size).min(data_end);
+            if s < e {
+                claimed.push((s, e));
+            }
+        }
+        claimed.sort_unstable();
+        let mut cursor = data_vaddr;
+        let mut gaps: Vec<(u64, u64)> = Vec::new();
+        for (s, e) in claimed {
+            if cursor < s {
+                gaps.push((cursor, s));
+            }
+            if e > cursor {
+                cursor = e;
+            }
+        }
+        if cursor < data_end {
+            gaps.push((cursor, data_end));
+        }
+        for (idx, (gap_start, gap_end)) in gaps.into_iter().enumerate() {
+            let gap_size = gap_end - gap_start;
+            let Some(seg) = parsed.segs.iter().find(|seg| {
+                (seg.p_flags & 6) == 6
+                    && (seg.p_flags & 1) == 0
+                    && seg.p_memsz > 0
+                    && seg.p_vaddr <= gap_start
+                    && (gap_start - seg.p_vaddr).saturating_add(gap_size) <= seg.p_filesz
+                    && seg.p_filesz <= seg.p_memsz
+            }) else {
+                continue;
+            };
+            let file_off = seg.p_offset + (gap_start - seg.p_vaddr);
+            let start = usize::try_from(file_off)
+                .map_err(|_| anyhow::anyhow!("unwind .data slot file offset overflow"))?;
+            let slice_end = start
+                .checked_add(
+                    usize::try_from(gap_size)
+                        .map_err(|_| anyhow::anyhow!("unwind .data slot size overflow"))?,
+                )
+                .ok_or_else(|| anyhow::anyhow!("unwind .data slot file range overflow"))?;
+            if slice_end > parsed.bytes.len() {
+                bail!("unwind .data slot [0x{gap_start:x}, 0x{gap_end:x}) extends past end of ELF");
+            }
+            out.push(ElfRawRoSliceWitness {
+                lean_stem: format!("UnwindDataSlot{idx}"),
+                thm_stem: format!("unwind_data_slot_{idx}"),
+                section_name: format!(".data[0x{gap_start:x}..0x{gap_end:x})"),
+                vaddr: gap_start,
+                file_off,
+                size: gap_size,
+                is_rw: true,
+                slice_bytes: parsed.bytes[start..slice_end].to_vec(),
+            });
+        }
+    }
+    Ok(out)
+}
+
 fn verify_disjoint_static_intervals(
     phdr_mapped_ro: bool,
     phdr_vaddr: u64,
@@ -3065,6 +3303,7 @@ fn verify_disjoint_static_intervals(
     placed_atoms: &[ElfAtomWitness],
     got_slots: &[ElfGotWitness],
     pt_tls_init: Option<&ElfTlsInitWitness>,
+    unwind_slices: &[ElfRawRoSliceWitness],
 ) -> Result<()> {
     let mut intervals: Vec<(u64, u64, String)> = Vec::new();
     if phdr_mapped_ro && phdr_len > 0 {
@@ -3074,6 +3313,15 @@ fn verify_disjoint_static_intervals(
         && tls.size > 0
     {
         intervals.push((tls.vaddr, tls.vaddr.saturating_add(tls.size), "PT_TLS(.tdata)".into()));
+    }
+    for uw in unwind_slices {
+        if uw.size > 0 {
+            intervals.push((
+                uw.vaddr,
+                uw.vaddr.saturating_add(uw.size),
+                format!("unwind section `{}`", uw.section_name),
+            ));
+        }
     }
     for aw in placed_atoms {
         if aw.size > 0 && aw.in_static_entries {

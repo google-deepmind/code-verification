@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.EvictedChainSkippedKey.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `EvictedChainSkippedKey`. -/
@@ -19,20 +21,52 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.EvictedChainSkippedKey.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.EvictedChainSkippedKey.FastInputs (
-  evFastKgInpA evKgFilesA evFastKgInpB evKgFilesB evFastInp0 evFiles0
-  evFastInp1 evFiles1 evFastOut1 evFastInp2 evFiles2 evFastOut2
-  evFastInp3 evFiles3 evFastOut3 evFastInp4 evFiles4 evFastOut4
-  evFastInp5 evFiles5 evFastOut5 evFastInp6 evFiles6 evFastOut6
-  evFastInp7 evFiles7 evFastOut7 evFastInp8 evFiles8 evFastOut8
-  evFastInp9 evFiles9 evFastOut9 evFastInp10 evFiles10 evFastOut10
-  evFastInp11 evFiles11 evFastOut11 evFastInp12 evFiles12 evFastOut12
-  evFastInp13 evFiles13 evFastOut13 evFastInp14 evFiles14 evFastOut14
-  evFastInp15 evFiles15 evFastOut15 evFastInp16 evFiles16 evFastOut16
-  evFastInp17 evFiles17 evFastOut17 evFastInp18 evFiles18 evFastOut18
-  evFastInp19 evFiles19 evFastOut19 evFastInp20 evFiles20 evFastOut20
-  evFastInp21 evFiles21 evFastOut21 evFastInp22 evFiles22 evFastOut22
-  evFastInp23 evFiles23 evFastOut23 evFastInp24 evFiles24 evFastOut24
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.EvictedChainSkippedKey.FastInputs (
+  evFastKgInpARaw evFastKgInpBRaw evFastInp0Raw evFastInp1Raw evFastInp2Raw evFastInp3Raw
+  evFastInp4Raw evFastInp5Raw evFastInp6Raw evFastInp7Raw evFastInp8Raw evFastInp9Raw
+  evFastInp10Raw evFastInp11Raw evFastInp12Raw evFastInp13Raw evFastInp14Raw evFastInp15Raw
+  evFastInp16Raw evFastInp17Raw evFastInp18Raw evFastInp19Raw evFastInp20Raw evFastInp21Raw
+  evFastInp22Raw evFastInp23Raw evFastInp24Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.EvictedChainSkippedKey.FastInputs (
+  evKgFilesA evKgFilesB evFiles0 evFiles1 evFastOut1 evFiles2 evFastOut2 evFiles3 evFastOut3
+  evFiles4 evFastOut4 evFiles5 evFastOut5 evFiles6 evFastOut6 evFiles7 evFastOut7 evFiles8
+  evFastOut8 evFiles9 evFastOut9 evFiles10 evFastOut10 evFiles11 evFastOut11 evFiles12
+  evFastOut12 evFiles13 evFastOut13 evFiles14 evFastOut14 evFiles15 evFastOut15 evFiles16
+  evFastOut16 evFiles17 evFastOut17 evFiles18 evFastOut18 evFiles19 evFastOut19 evFiles20
+  evFastOut20 evFiles21 evFastOut21 evFiles22 evFastOut22 evFiles23 evFastOut23 evFiles24
+  evFastOut24
+)
+
+def evFastKgInpA : Inputs := toCliInputs evFastKgInpARaw
+def evFastKgInpB : Inputs := toCliInputs evFastKgInpBRaw
+def evFastInp0 : Inputs := toCliInputs evFastInp0Raw
+def evFastInp1 : Inputs := toCliInputs evFastInp1Raw
+def evFastInp2 : Inputs := toCliInputs evFastInp2Raw
+def evFastInp3 : Inputs := toCliInputs evFastInp3Raw
+def evFastInp4 : Inputs := toCliInputs evFastInp4Raw
+def evFastInp5 : Inputs := toCliInputs evFastInp5Raw
+def evFastInp6 : Inputs := toCliInputs evFastInp6Raw
+def evFastInp7 : Inputs := toCliInputs evFastInp7Raw
+def evFastInp8 : Inputs := toCliInputs evFastInp8Raw
+def evFastInp9 : Inputs := toCliInputs evFastInp9Raw
+def evFastInp10 : Inputs := toCliInputs evFastInp10Raw
+def evFastInp11 : Inputs := toCliInputs evFastInp11Raw
+def evFastInp12 : Inputs := toCliInputs evFastInp12Raw
+def evFastInp13 : Inputs := toCliInputs evFastInp13Raw
+def evFastInp14 : Inputs := toCliInputs evFastInp14Raw
+def evFastInp15 : Inputs := toCliInputs evFastInp15Raw
+def evFastInp16 : Inputs := toCliInputs evFastInp16Raw
+def evFastInp17 : Inputs := toCliInputs evFastInp17Raw
+def evFastInp18 : Inputs := toCliInputs evFastInp18Raw
+def evFastInp19 : Inputs := toCliInputs evFastInp19Raw
+def evFastInp20 : Inputs := toCliInputs evFastInp20Raw
+def evFastInp21 : Inputs := toCliInputs evFastInp21Raw
+def evFastInp22 : Inputs := toCliInputs evFastInp22Raw
+def evFastInp23 : Inputs := toCliInputs evFastInp23Raw
+def evFastInp24 : Inputs := toCliInputs evFastInp24Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.EvictedChainSkippedKey.Files

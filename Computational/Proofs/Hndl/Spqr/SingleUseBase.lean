@@ -17,6 +17,7 @@ public import Mathlib.Data.Finset.Range
 public import VCVio.EvalDist.EvalDistEq
 public import VCVio.EvalDist.MeasureTVDist.Event
 public import VCVio.OracleComp.SimSemantics.SimulateQ
+import VCVio.OracleComp.SimSemantics.StateT.Basic
 
 /-!
 # Reusable Game-Hopping, Eager-vs-Lazy Single-Use, and ML-KEM `δ`-Correctness Base
@@ -118,7 +119,8 @@ theorem boolDist_bind_le_of_good {α : Type} (mx : ProbComp α) (bad : α → Bo
     (hgood : ∀ a, bad a = false → 𝒟[f a] = 𝒟[g a]) :
     𝒟[mx >>= f].boolDist 𝒟[mx >>= g] ≤ 𝒟[bad <$> mx] {true} := by
   have hmap : 𝒟[bad <$> mx] {true} = 𝒟[mx >>= fun a => pure (bad a)] {true} := by
-    rw [map_eq_bind_pure_comp]; rfl
+    rw [map_eq_bind_pure_comp]
+    rfl
   rw [hmap]
   have hone : ∀ (p q : α → ProbComp Bool),
       (∀ a, bad a = false → 𝒟[p a] = 𝒟[q a]) →
@@ -279,7 +281,9 @@ theorem eager_eq_lazy_single_use
       (simulateQ (eagerImpl r) ob).run' s' = (simulateQ lazyImpl ob).run' s' := by
     intro r ob
     induction ob using OracleComp.inductionOn with
-    | pure a => intro s' _; simp
+    | pure a =>
+      intro s' _
+      simp
     | query_bind t k ih =>
       intro s' hu
       simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query, id_eq]
@@ -366,25 +370,33 @@ theorem mlkem_ok_of_not_honestExchangeFails (K : MlKem) (seed : MlKemSeed) (m : 
   unfold mlkemEncaps mlkemKeyGen mlkemDecaps
   dsimp only
   cases he1 : CryptoVerification.LibsignalSpqrV1.encaps1 K (K.fromSeed seed).1.toList m.toList with
-  | error e => rw [he1] at h; simp at h
+  | error e =>
+    rw [he1] at h
+    simp at h
   | ok r1 =>
     rcases r1 with ⟨⟨ct1, es, ssB⟩, rem⟩
     rw [he1] at h
     dsimp only at h
     cases hvalid : CryptoVerification.LibsignalSpqrV1.ek_matches_header K
         (K.fromSeed seed).2.1.toList (K.fromSeed seed).1.toList with
-    | false => rw [hvalid] at h; simp at h
+    | false =>
+      rw [hvalid] at h
+      simp at h
     | true =>
       rw [hvalid] at h
       simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
       cases he2 : CryptoVerification.LibsignalSpqrV1.encaps2 K (K.fromSeed seed).2.1.toList es with
-      | error e => rw [he2] at h; simp at h
+      | error e =>
+        rw [he2] at h
+        simp at h
       | ok ct2 =>
         rw [he2] at h
         dsimp only at h
         cases hdec : CryptoVerification.LibsignalSpqrV1.decaps K
             (K.fromSeed seed).2.2.toList ct1 ct2 with
-        | error e => rw [hdec] at h; simp at h
+        | error e =>
+          rw [hdec] at h
+          simp at h
         | ok ssA =>
           rw [hdec] at h
           have hssEq : ssA = ssB := by simpa using h
@@ -398,7 +410,8 @@ theorem mlkem_ok_of_not_honestExchangeFails (K : MlKem) (seed : MlKemSeed) (m : 
             · have hlendk : (K.fromSeed seed).2.2.toList.length = 2400 := (K.fromSeed seed).2.2.2
               simp only [hlen1, hlen2, hlendk, ↓reduceDIte, Except.ok.injEq] at hdec
               have hssLen : ssB.length = 32 := by
-                rw [← hssEq, ← hdec]; simp
+                rw [← hssEq, ← hdec]
+                simp
               refine ⟨(⟨ct1, hlen1⟩, ⟨ct2, hlen2⟩), ⟨ssB, hssLen⟩, ?_, ?_⟩
               · simp [he2, hlen1, hlen2, hssLen]
               · apply List.Vector.eq
@@ -565,33 +578,14 @@ theorem hybridCka_multiEpoch_disagree_prob_le_mul_delta {Sc Pt CKey : Type} [Zer
         hybridMultiEpochDisagrees D K kdf k (cka.initA initK) (cka.initB initK)] {true} ≤
       (k : ℝ≥0∞) * δ_mlkem := by
   induction k with
-  | zero =>
-    simp [hybridMultiEpochDisagrees]
+  | zero => simp [hybridMultiEpochDisagrees]
   | succ n ih =>
-    have hstep :
-        (do
-            let initK ← ($ᵗ (HybridKey Sc) : ProbComp (HybridKey Sc))
-            let cka := hybridCkaScheme D K kdf
-            hybridMultiEpochDisagrees D K kdf (n + 1) (cka.initA initK) (cka.initB initK)) =ᵈ
-        (do
-            let x₀ ← ($ᵗ Sc : ProbComp Sc)
-            let s₀ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-            let x₁ ← ($ᵗ Sc : ProbComp Sc)
-            let s₁ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-            let m₁ ← ($ᵗ MlKemRand : ProbComp MlKemRand)
-            let cka := hybridCkaScheme D K kdf
-            let sendOut := cka.send (cka.initA (x₀, s₀)) (x₁, (s₁, m₁))
-            let recvOut := cka.receive (cka.initB (x₀, s₀)) sendOut.2.1
-            let rest ← hybridMultiEpochDisagrees D K kdf n
-              (cka.initA (x₁, s₁)) (cka.initB (x₁, s₁))
-            pure (decide (sendOut.2.2 ≠ recvOut.2) || rest)) := by
-      refine ((evalDistEq_uniformSample_prod (α := Sc) (β := MlKemSeed)).bind_left _).trans ?_
-      simp only [bind_assoc, pure_bind, hybridMultiEpochDisagrees]
-      refine EvalDistEq.bind_right _ fun _ => EvalDistEq.bind_right _ fun _ => ?_
-      refine ((evalDistEq_uniformSample_hybridCoins (Sc := Sc)).bind_left _).trans ?_
-      simp only [bind_assoc, pure_bind]
-      exact EvalDistEq.rfl
-    rw [hstep.evalDist_eq]
+    let cka := hybridCkaScheme D K kdf
+    let first : HybridKey Sc → HybridCoins Sc → Bool := fun initK r =>
+      let s := cka.send (cka.initA initK) r
+      decide (s.2.2 ≠ (cka.receive (cka.initB initK) s.2.1).2)
+    let rest : HybridCoins Sc → ProbComp Bool := fun r =>
+      hybridMultiEpochDisagrees D K kdf n (cka.initA (r.1, r.2.1)) (cka.initB (r.1, r.2.1))
     have hor : ∀ (a : Bool) (q : ProbComp Bool),
         𝒟[do let b ← q; pure (a || b)] {true} ≤ 𝒟[(pure a : ProbComp Bool)] {true} + 𝒟[q] {true} := by
       intro a q
@@ -601,120 +595,33 @@ theorem hybridCka_multiEpoch_disagree_prob_le_mul_delta {Sc Pt CKey : Type} [Zer
           Measure.dirac_apply' _ (measurableSet_singleton true), Set.mem_singleton_iff,
           Set.indicator_of_mem, Pi.one_apply]
         exact le_self_add
-    have hconst :
-        𝒟[do
-            let x₁ ← ($ᵗ Sc : ProbComp Sc)
-            let s₁ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-            let cka := hybridCkaScheme D K kdf
-            hybridMultiEpochDisagrees D K kdf n (cka.initA (x₁, s₁)) (cka.initB (x₁, s₁))] {true} =
-        𝒟[do
-            let _x₀ ← ($ᵗ Sc : ProbComp Sc)
-            let _s₀ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-            let x₁ ← ($ᵗ Sc : ProbComp Sc)
-            let s₁ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-            let _m₁ ← ($ᵗ MlKemRand : ProbComp MlKemRand)
-            let cka := hybridCkaScheme D K kdf
-            hybridMultiEpochDisagrees D K kdf n (cka.initA (x₁, s₁)) (cka.initB (x₁, s₁))] {true} := by
-      rw [OracleComp.evalDist_bind_const, OracleComp.evalDist_bind_const]
-      congr 1
-      refine evalDist_bind_congr _ _ _ fun x₁ => evalDist_bind_congr _ _ _ fun s₁ => ?_
-      exact (OracleComp.evalDist_bind_const ($ᵗ MlKemRand : ProbComp MlKemRand) _).symm
     have hbd :
-        𝒟[do
-            let x₀ ← ($ᵗ Sc : ProbComp Sc)
-            let s₀ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-            let x₁ ← ($ᵗ Sc : ProbComp Sc)
-            let s₁ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-            let m₁ ← ($ᵗ MlKemRand : ProbComp MlKemRand)
-            let cka := hybridCkaScheme D K kdf
-            let sendOut := cka.send (cka.initA (x₀, s₀)) (x₁, (s₁, m₁))
-            let recvOut := cka.receive (cka.initB (x₀, s₀)) sendOut.2.1
-            let rest ← hybridMultiEpochDisagrees D K kdf n
-              (cka.initA (x₁, s₁)) (cka.initB (x₁, s₁))
-            pure (decide (sendOut.2.2 ≠ recvOut.2) || rest)] {true} ≤
-        𝒟[do
-            let x₀ ← ($ᵗ Sc : ProbComp Sc)
-            let s₀ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-            let x₁ ← ($ᵗ Sc : ProbComp Sc)
-            let s₁ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-            let m₁ ← ($ᵗ MlKemRand : ProbComp MlKemRand)
-            let cka := hybridCkaScheme D K kdf
-            let sendOut := cka.send (cka.initA (x₀, s₀)) (x₁, (s₁, m₁))
-            let recvOut := cka.receive (cka.initB (x₀, s₀)) sendOut.2.1
-            pure (decide (sendOut.2.2 ≠ recvOut.2))] {true} +
-        𝒟[do
-            let x₁ ← ($ᵗ Sc : ProbComp Sc)
-            let s₁ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-            let cka := hybridCkaScheme D K kdf
-            hybridMultiEpochDisagrees D K kdf n (cka.initA (x₁, s₁)) (cka.initB (x₁, s₁))] {true} := by
-      rw [hconst]
-      refine evalDist_bind_true_le_add _ _ _ _ fun x₀ =>
-        evalDist_bind_true_le_add _ _ _ _ fun s₀ =>
-        evalDist_bind_true_le_add _ _ _ _ fun x₁ =>
-        evalDist_bind_true_le_add _ _ _ _ fun s₁ =>
-        evalDist_bind_true_le_add _ _ _ _ fun m₁ => ?_
-      exact hor _ _
-    have hfirst_le :
-        𝒟[do
-            let x₀ ← ($ᵗ Sc : ProbComp Sc)
-            let s₀ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-            let x₁ ← ($ᵗ Sc : ProbComp Sc)
-            let s₁ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-            let m₁ ← ($ᵗ MlKemRand : ProbComp MlKemRand)
-            let cka := hybridCkaScheme D K kdf
-            let sendOut := cka.send (cka.initA (x₀, s₀)) (x₁, (s₁, m₁))
-            let recvOut := cka.receive (cka.initB (x₀, s₀)) sendOut.2.1
-            pure (decide (sendOut.2.2 ≠ recvOut.2))] {true} ≤ δ_mlkem := by
-      have hrew :
-          (do
-              let k ← ($ᵗ (HybridKey Sc) : ProbComp (HybridKey Sc))
-              let r ← ($ᵗ (HybridCoins Sc) : ProbComp (HybridCoins Sc))
-              let sendOut := (hybridCkaScheme D K kdf).send ((hybridCkaScheme D K kdf).initA k) r
-              let recvOut := (hybridCkaScheme D K kdf).receive
-                ((hybridCkaScheme D K kdf).initB k) sendOut.2.1
-              pure (decide (sendOut.2.2 ≠ recvOut.2))) =ᵈ
-          (do
-              let x₀ ← ($ᵗ Sc : ProbComp Sc)
-              let s₀ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-              let x₁ ← ($ᵗ Sc : ProbComp Sc)
-              let s₁ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-              let m₁ ← ($ᵗ MlKemRand : ProbComp MlKemRand)
-              let cka := hybridCkaScheme D K kdf
-              let sendOut := cka.send (cka.initA (x₀, s₀)) (x₁, (s₁, m₁))
-              let recvOut := cka.receive (cka.initB (x₀, s₀)) sendOut.2.1
-              pure (decide (sendOut.2.2 ≠ recvOut.2))) := by
-        refine ((evalDistEq_uniformSample_prod (α := Sc) (β := MlKemSeed)).bind_left _).trans ?_
-        simp only [bind_assoc, pure_bind]
-        refine EvalDistEq.bind_right _ fun _ => EvalDistEq.bind_right _ fun _ => ?_
-        refine ((evalDistEq_uniformSample_hybridCoins (Sc := Sc)).bind_left _).trans ?_
-        simp only [bind_assoc, pure_bind]
-        exact EvalDistEq.rfl
-      rw [← hrew.evalDist_eq]
-      exact hybridCka_epoch_disagree_prob_le_delta D hD K kdf δ_mlkem hCorr
-    have htail_le :
-        𝒟[do
-            let x₁ ← ($ᵗ Sc : ProbComp Sc)
-            let s₁ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-            let cka := hybridCkaScheme D K kdf
-            hybridMultiEpochDisagrees D K kdf n (cka.initA (x₁, s₁)) (cka.initB (x₁, s₁))] {true} ≤
-          (n : ℝ≥0∞) * δ_mlkem := by
-      have hrew :
-          (do
-              let initK ← ($ᵗ (HybridKey Sc) : ProbComp (HybridKey Sc))
-              let cka := hybridCkaScheme D K kdf
-              hybridMultiEpochDisagrees D K kdf n (cka.initA initK) (cka.initB initK)) =ᵈ
-          (do
-              let x₁ ← ($ᵗ Sc : ProbComp Sc)
-              let s₁ ← ($ᵗ MlKemSeed : ProbComp MlKemSeed)
-              let cka := hybridCkaScheme D K kdf
-              hybridMultiEpochDisagrees D K kdf n (cka.initA (x₁, s₁)) (cka.initB (x₁, s₁))) := by
-        refine ((evalDistEq_uniformSample_prod (α := Sc) (β := MlKemSeed)).bind_left _).trans ?_
-        simp only [bind_assoc, pure_bind]
-        exact EvalDistEq.rfl
-      rw [← hrew.evalDist_eq]
-      exact ih
-    calc _ ≤ δ_mlkem + (n : ℝ≥0∞) * δ_mlkem := hbd.trans (add_le_add hfirst_le htail_le)
-      _ = ((n + 1 : ℕ) : ℝ≥0∞) * δ_mlkem := by push_cast; ring
+      𝒟[do let initK ← ($ᵗ (HybridKey Sc) : ProbComp _); let r ←
+                                                           ($ᵗ (HybridCoins Sc) :
+                                                             ProbComp _); let b ← rest r; pure
+                                                                            (first initK r || b)] {true} ≤
+        𝒟[do let initK ← ($ᵗ (HybridKey Sc) : ProbComp _); let r ← ($ᵗ (HybridCoins Sc) : ProbComp _); pure
+                                                             (first initK r)] {true} +
+        𝒟[do let _initK ← ($ᵗ (HybridKey Sc) : ProbComp _); let r ←
+                                                              ($ᵗ (HybridCoins Sc) : ProbComp _); rest r] {true} :=
+      evalDist_bind_true_le_add _ _ _ _ fun initK =>
+        evalDist_bind_true_le_add _ _ _ _ fun r => hor _ _
+    have hrest : (do let _ ← ($ᵗ (HybridKey Sc) : ProbComp _); let r ← ($ᵗ (HybridCoins Sc) : ProbComp _); rest r) =ᵈ
+        (do let initK ← ($ᵗ (HybridKey Sc) : ProbComp _); hybridMultiEpochDisagrees D K kdf n
+              (cka.initA initK) (cka.initB initK)) := by
+      refine (EvalDistEq.of_evalDist_eq (OracleComp.evalDist_bind_const _ _)).trans ?_
+      refine ((evalDistEq_uniformSample_hybridCoins (Sc := Sc)).bind_left rest).trans ?_
+      refine EvalDistEq.trans ?_ ((evalDistEq_uniformSample_prod (α := Sc) (β := MlKemSeed)).bind_left _).symm
+      simp only [bind_assoc, pure_bind, rest]
+      exact EvalDistEq.bind_right _ fun x => EvalDistEq.bind_right _ fun s =>
+        EvalDistEq.of_evalDist_eq (OracleComp.evalDist_bind_const ($ᵗ MlKemRand : ProbComp MlKemRand) _)
+    calc _ ≤ δ_mlkem + (n : ℝ≥0∞) * δ_mlkem := by
+            refine hbd.trans (add_le_add (hybridCka_epoch_disagree_prob_le_delta D hD K kdf δ_mlkem hCorr) ?_)
+            rw [hrest.evalDist_eq]
+            exact ih
+      _ = ((n + 1 : ℕ) : ℝ≥0∞) * δ_mlkem := by
+        push_cast
+        ring
 
 /-! ## 4. Ping-Pong Epoch & Role-Shape Invariants -/
 
@@ -749,11 +656,13 @@ theorem pingPongInv_afterSend {epoch : Party → ℕ} (_h : PingPongInv epoch) {
     PingPongInv (Function.update epoch P (epoch P + 1)) := by
   simp only [Bool.and_eq_true, beq_iff_eq] at hcan
   cases P
-  · right; left
+  · right
+    left
     simp only [Function.update_self, Function.update_of_ne (by decide : Party.B ≠ Party.A)]
     simp only [Party.other_A, Party.sendsIn, beq_iff_eq] at hcan
     exact ⟨by omega, hcan.2⟩
-  · right; right
+  · right
+    right
     simp only [Function.update_self, Function.update_of_ne (by decide : Party.A ≠ Party.B)]
     simp only [Party.other_B, Party.sendsIn, beq_iff_eq] at hcan
     exact ⟨by omega, hcan.2⟩
@@ -782,11 +691,13 @@ theorem not_sendsIn_of_canReceive {epoch : Party → ℕ} (h : PingPongInv epoch
     rcases h with h1 | ⟨h2, _⟩ | ⟨h3, hpar⟩
     · omega
     · omega
-    · simp only [Party.sendsIn, beq_eq_false_iff_ne]; omega
+    · simp only [Party.sendsIn, beq_eq_false_iff_ne]
+      omega
   · simp only [Party.other_B] at hcan
     rcases h with h1 | ⟨h2, hpar⟩ | ⟨h3, _⟩
     · omega
-    · simp only [Party.sendsIn, beq_eq_false_iff_ne]; omega
+    · simp only [Party.sendsIn, beq_eq_false_iff_ne]
+      omega
     · omega
 
 /-- Role-shape invariant for `HybridState`: a party scheduled to send next holds `(.pub _, .ek _)`;
@@ -804,11 +715,15 @@ theorem roleInv_init {Sc Pt CKey : Type} [Zero Pt] (D : DHFun Sc Pt) (K : MlKem)
   intro P
   cases P
   · constructor
-    · intro _; exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩⟩
-    · intro h; simp [Party.sendsIn] at h
+    · intro _
+      exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩⟩
+    · intro h
+      simp [Party.sendsIn] at h
   · constructor
-    · intro h; simp [Party.sendsIn] at h
-    · intro _; exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩⟩
+    · intro h
+      simp [Party.sendsIn] at h
+    · intro _
+      exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩⟩
 
 theorem roleInv_afterSend {Sc Pt CKey : Type} [Zero Pt] (D : DHFun Sc Pt) (K : MlKem)
     (kdf : Pt → MlKemSS → CKey) {st : Party → HybridState Sc Pt} {epoch : Party → ℕ}
@@ -823,10 +738,12 @@ theorem roleInv_afterSend {Sc Pt CKey : Type} [Zero Pt] (D : DHFun Sc Pt) (K : M
   by_cases hQP : Q = P
   · subst hQP
     have hnext : Q.sendsIn (epoch Q + 1 + 1) = false := by
-      rw [party_sendsIn_succ, hcan.2]; rfl
+      rw [party_sendsIn_succ, hcan.2]
+      rfl
     simp only [Function.update_self, hnext]
     constructor
-    · intro h; exact absurd h (by decide)
+    · intro h
+      exact absurd h (by decide)
     · intro _
       simp only [hybridCkaScheme, dhScheme]
       cases (st Q).1 <;> exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩⟩
@@ -845,13 +762,15 @@ theorem roleInv_afterReceive {Sc Pt CKey : Type} [Zero Pt] (D : DHFun Sc Pt) (K 
   by_cases hQP : Q = P
   · subst hQP
     have hnext : Q.sendsIn (epoch Q + 1 + 1) = true := by
-      rw [party_sendsIn_succ, hns]; rfl
+      rw [party_sendsIn_succ, hns]
+      rfl
     simp only [Function.update_self, hnext]
     constructor
     · intro _
       simp only [hybridCkaScheme, dhScheme]
       cases (st Q).1 <;> exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩⟩
-    · intro h; exact absurd h (by decide)
+    · intro h
+      exact absurd h (by decide)
   · simp only [Function.update_of_ne hQP]
     exact hR Q
 
@@ -896,66 +815,62 @@ theorem revealDhAdvantage_zero {Sc Pt CKey : Type} [Zero Pt] [SampleableType Sc]
     (A : Computational.Proofs.Hndl.Spqr.Defs.RevealDhAdversary Sc Pt CKey) :
     Computational.Proofs.Hndl.Spqr.Defs.revealDhAdvantage D K kdf Δ 0 A = 0 := by
   rw [Computational.Proofs.Hndl.Spqr.Defs.revealDhAdvantage_eq_boolDist]
+  let φ : Computational.Proofs.Hndl.Spqr.Defs.RevealDhState Sc Pt →
+      Computational.Proofs.Hndl.Spqr.Defs.RevealDhState Sc Pt :=
+    fun s => { s with base := { s.base with b := false } }
   have hbr :
       Computational.Proofs.Hndl.Spqr.Defs.revealDhBranch D K kdf Δ 0 true A =ᵈ
       Computational.Proofs.Hndl.Spqr.Defs.revealDhBranch D K kdf Δ 0 false A := by
-    unfold Computational.Proofs.Hndl.Spqr.Defs.revealDhBranch
-    refine EvalDistEq.bind_right _ fun k => ?_
-    let φ : Computational.Proofs.Hndl.Spqr.Defs.RevealDhState Sc Pt →
-        Computational.Proofs.Hndl.Spqr.Defs.RevealDhState Sc Pt :=
-      fun s => { s with base := { s.base with b := false } }
-    refine evalDistEq_simulateQ_run'_of_map _ _ (fun _ => True) φ
+    refine EvalDistEq.bind_right _ fun k => evalDistEq_simulateQ_run'_of_map _ _ (fun _ => True) φ
       (fun _ _ _ _ _ => trivial) (fun t s _ => ?_) A trivial
     rcases t with u | (((((P | ⟨P, r⟩) | P) | P) | P) | P) | ⟨P, T⟩
     · exact liftTarget_ofLift_map φ u s
     · simp only [QueryImpl.add_apply_inr, QueryImpl.add_apply_inl,
         Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
-        Computational.Proofs.Hndl.Spqr.Defs.liftCkaImpl,
-        CryptoGames.CKA.sendImpl, StateT.run_bind, StateT.run_get, pure_bind]
-      have hcsEq : (φ s).base.canSend P = s.base.canSend P := rfl
-      rw [hcsEq]
-      cases hcs : s.base.canSend P
-      · simp [φ]
-      · simp [φ, GameState.afterSend]
+        Computational.Proofs.Hndl.Spqr.Defs.liftCkaImpl, CryptoGames.CKA.sendImpl,
+        StateT.run_bind, StateT.run_get, pure_bind]
+      rw [show (φ s).base.canSend P = s.base.canSend P from rfl]
+      cases s.base.canSend P <;> simp [φ, GameState.afterSend]
+    · simp [φ, Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
+        Computational.Proofs.Hndl.Spqr.Defs.liftCkaImpl, CryptoGames.CKA.sendWithAdversaryCoinsImpl]
+    · simp [φ, Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
+        Computational.Proofs.Hndl.Spqr.Defs.revealDhChallImpl]
     · simp only [QueryImpl.add_apply_inr, QueryImpl.add_apply_inl,
         Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
-        Computational.Proofs.Hndl.Spqr.Defs.liftCkaImpl,
-        CryptoGames.CKA.sendWithAdversaryCoinsImpl, StateT.run_bind, StateT.run_get, pure_bind]
-      simp [φ]
-    · simp only [QueryImpl.add_apply_inr, QueryImpl.add_apply_inl,
-        Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
-        Computational.Proofs.Hndl.Spqr.Defs.revealDhChallImpl,
-        StateT.run_bind, StateT.run_get, pure_bind, φ]
-      have hne : (s.base.epoch P + 1 != 0) = true := by simp
-      simp [hne]
-    · simp only [QueryImpl.add_apply_inr, QueryImpl.add_apply_inl,
-        Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
-        Computational.Proofs.Hndl.Spqr.Defs.liftCkaImpl,
-        CryptoGames.CKA.receiveImpl, StateT.run_bind, StateT.run_get, pure_bind]
-      have hcrEq : (φ s).base.canReceive P = s.base.canReceive P := rfl
-      have hmEq : (φ s).base.lastMsg = s.base.lastMsg := rfl
-      rw [hcrEq, hmEq]
-      cases hcr : s.base.canReceive P
-      · simp [φ]
-      · cases hm : s.base.lastMsg
-        · simp [φ]
-        · simp [φ, GameState.afterReceive]
-    · simp only [QueryImpl.add_apply_inr, QueryImpl.add_apply_inl,
-        Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
-        Computational.Proofs.Hndl.Spqr.Defs.liftCkaImpl,
-        CryptoGames.CKA.corrImpl, StateT.run_bind, StateT.run_get, pure_bind]
-      by_cases hf : Δ ≤ s.base.epoch P <;> simp [hf, φ, GameState.allowCorr, GameState.finished]
-    · simp only [QueryImpl.add_apply_inr, QueryImpl.add_apply_inl,
-        Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
-        Computational.Proofs.Hndl.Spqr.Defs.revealDhExposureImpl,
-        StateT.run_bind, StateT.run_get, pure_bind, φ]
-      simp
-    · simp only [QueryImpl.add_apply_inr,
-        Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
-        Computational.Proofs.Hndl.Spqr.Defs.revealDhProbeImpl,
-        StateT.run_bind, StateT.run_get, pure_bind, φ]
+        Computational.Proofs.Hndl.Spqr.Defs.liftCkaImpl, CryptoGames.CKA.receiveImpl,
+        StateT.run_bind, StateT.run_get, pure_bind]
+      rw [show (φ s).base.canReceive P = s.base.canReceive P from rfl,
+          show (φ s).base.lastMsg = s.base.lastMsg from rfl]
+      cases s.base.canReceive P <;> cases s.base.lastMsg <;> simp [φ, GameState.afterReceive]
+    · by_cases hf : Δ ≤ s.base.epoch P <;>
+        simp [hf, φ, Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
+          Computational.Proofs.Hndl.Spqr.Defs.liftCkaImpl, CryptoGames.CKA.corrImpl,
+          GameState.allowCorr, GameState.finished]
+    · simp [φ, Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
+        Computational.Proofs.Hndl.Spqr.Defs.revealDhExposureImpl]
+    · simp only [QueryImpl.add_apply_inr, Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
+        Computational.Proofs.Hndl.Spqr.Defs.revealDhProbeImpl, StateT.run_bind, StateT.run_get,
+        pure_bind, φ]
       cases (s.base.st P).2 <;> simp [Computational.Proofs.Hndl.Spqr.Defs.isChallengeDkParty]
   rw [hbr.evalDist_eq, Measure.boolDist, ENNReal.absDiff_self]
+
+theorem ckaAdvantage_eq_boolDist {Key State Coins Msg CKey : Type}
+    [SampleableType Key] [SampleableType Coins] [SampleableType CKey]
+    (cka : CryptoGames.CKAScheme Key State Coins Msg CKey) (Δ tStar : ℕ)
+    (A : CryptoGames.CKA.Adversary State Coins Msg CKey) :
+    CryptoGames.CKA.advantage cka Δ tStar A =
+      𝒟[do let k ← ($ᵗ Key : ProbComp Key)
+           let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+             (StateT (GameState State Msg) ProbComp) + CryptoGames.CKA.oracleImpl cka Δ tStar
+           (simulateQ impl A).run' (CryptoGames.CKA.initState cka k true)].boolDist
+      𝒟[do let k ← ($ᵗ Key : ProbComp Key)
+           let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+             (StateT (GameState State Msg) ProbComp) + CryptoGames.CKA.oracleImpl cka Δ tStar
+           (simulateQ impl A).run' (CryptoGames.CKA.initState cka k false)] := by
+  have hcoin : ∀ x : Bool, 𝒟[($ᵗ Bool : ProbComp Bool)] {x} = 1 / 2 := fun _ => by simp
+  rw [← evalDist_boolBias_bind_coin ($ᵗ Bool) _ _ (hcoin true) (hcoin false)]
+  unfold CryptoGames.CKA.advantage CryptoGames.CKA.game
+  congr 2; exact bind_congr fun b => by cases b <;> simp
 
 /-- Standard `CKA.advantage` at `tStar = 0` is identically `0` for any `CKAScheme`. -/
 theorem ckaAdvantage_zero {Key State Coins Msg CKey : Type}
@@ -963,22 +878,8 @@ theorem ckaAdvantage_zero {Key State Coins Msg CKey : Type}
     (cka : CryptoGames.CKAScheme Key State Coins Msg CKey) (Δ : ℕ)
     (A : CryptoGames.CKA.Adversary State Coins Msg CKey) :
     CryptoGames.CKA.advantage cka Δ 0 A = 0 := by
-  have hcoin : ∀ x : Bool, 𝒟[($ᵗ Bool : ProbComp Bool)] {x} = 1 / 2 := fun _ => by simp
-  have hdist : CryptoGames.CKA.advantage cka Δ 0 A =
-      𝒟[do let k ← ($ᵗ Key : ProbComp Key)
-           let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
-             (StateT (GameState State Msg) ProbComp) + CryptoGames.CKA.oracleImpl cka Δ 0
-           (simulateQ impl A).run' (CryptoGames.CKA.initState cka k true)].boolDist
-      𝒟[do let k ← ($ᵗ Key : ProbComp Key)
-           let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
-             (StateT (GameState State Msg) ProbComp) + CryptoGames.CKA.oracleImpl cka Δ 0
-           (simulateQ impl A).run' (CryptoGames.CKA.initState cka k false)] := by
-    rw [← evalDist_boolBias_bind_coin ($ᵗ Bool) _ _ (hcoin true) (hcoin false)]
-    unfold CryptoGames.CKA.advantage CryptoGames.CKA.game
-    congr 2
-    refine bind_congr fun b => ?_
-    cases b <;> simp
-  rw [hdist]
+  rw [ckaAdvantage_eq_boolDist]
+  let φ : GameState State Msg → GameState State Msg := fun s => { s with b := false }
   have hbr :
       (do let k ← ($ᵗ Key : ProbComp Key)
           let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
@@ -988,44 +889,23 @@ theorem ckaAdvantage_zero {Key State Coins Msg CKey : Type}
           let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
             (StateT (GameState State Msg) ProbComp) + CryptoGames.CKA.oracleImpl cka Δ 0
           (simulateQ impl A).run' (CryptoGames.CKA.initState cka k false)) := by
-    refine EvalDistEq.bind_right _ fun k => ?_
-    let φ : GameState State Msg → GameState State Msg := fun s => { s with b := false }
-    refine evalDistEq_simulateQ_run'_of_map _ _ (fun _ => True) φ
+    refine EvalDistEq.bind_right _ fun k => evalDistEq_simulateQ_run'_of_map _ _ (fun _ => True) φ
       (fun _ _ _ _ _ => trivial) (fun t s _ => ?_) A trivial
     rcases t with u | ((((P | ⟨P, r⟩) | P) | P) | P)
     · exact liftTarget_ofLift_map φ u s
-    · simp only [QueryImpl.add_apply_inr, QueryImpl.add_apply_inl,
-        CryptoGames.CKA.oracleImpl, CryptoGames.CKA.sendImpl, StateT.run_bind, StateT.run_get,
-        pure_bind]
-      have hcsEq : (φ s).canSend P = s.canSend P := rfl
-      rw [hcsEq]
-      cases hcs : s.canSend P
-      · simp [φ]
-      · simp [φ, GameState.afterSend]
-    · simp only [QueryImpl.add_apply_inr, QueryImpl.add_apply_inl,
-        CryptoGames.CKA.oracleImpl, CryptoGames.CKA.sendWithAdversaryCoinsImpl, StateT.run_bind,
-        StateT.run_get, pure_bind]
-      simp [φ]
-    · simp only [QueryImpl.add_apply_inr, QueryImpl.add_apply_inl,
-        CryptoGames.CKA.oracleImpl, CryptoGames.CKA.challImpl, StateT.run_bind, StateT.run_get,
-        pure_bind, φ]
-      have hne : (s.epoch P + 1 != 0) = true := by simp
-      simp [hne]
-    · simp only [QueryImpl.add_apply_inr, QueryImpl.add_apply_inl,
-        CryptoGames.CKA.oracleImpl, CryptoGames.CKA.receiveImpl, StateT.run_bind, StateT.run_get,
-        pure_bind]
-      have hcrEq : (φ s).canReceive P = s.canReceive P := rfl
-      have hmEq : (φ s).lastMsg = s.lastMsg := rfl
-      rw [hcrEq, hmEq]
-      cases hcr : s.canReceive P
-      · simp [φ]
-      · cases hm : s.lastMsg
-        · simp [φ]
-        · simp [φ, GameState.afterReceive]
-    · simp only [QueryImpl.add_apply_inr,
-        CryptoGames.CKA.oracleImpl, CryptoGames.CKA.corrImpl, StateT.run_bind, StateT.run_get,
-        pure_bind]
-      by_cases hf : Δ ≤ s.epoch P <;> simp [hf, φ, GameState.allowCorr, GameState.finished]
+    · simp only [QueryImpl.add_apply_inr, QueryImpl.add_apply_inl, CryptoGames.CKA.oracleImpl,
+        CryptoGames.CKA.sendImpl, StateT.run_bind, StateT.run_get, pure_bind]
+      rw [show (φ s).canSend P = s.canSend P from rfl]
+      cases s.canSend P <;> simp [φ, GameState.afterSend]
+    · simp [φ, CryptoGames.CKA.oracleImpl, CryptoGames.CKA.sendWithAdversaryCoinsImpl]
+    · simp [φ, CryptoGames.CKA.oracleImpl, CryptoGames.CKA.challImpl]
+    · simp only [QueryImpl.add_apply_inr, QueryImpl.add_apply_inl, CryptoGames.CKA.oracleImpl,
+        CryptoGames.CKA.receiveImpl, StateT.run_bind, StateT.run_get, pure_bind]
+      rw [show (φ s).canReceive P = s.canReceive P from rfl, show (φ s).lastMsg = s.lastMsg from rfl]
+      cases s.canReceive P <;> cases s.lastMsg <;> simp [φ, GameState.afterReceive]
+    · by_cases hf : Δ ≤ s.epoch P <;>
+        simp [hf, φ, CryptoGames.CKA.oracleImpl, CryptoGames.CKA.corrImpl,
+          GameState.allowCorr, GameState.finished]
   rw [hbr.evalDist_eq, Measure.boolDist, ENNReal.absDiff_self]
 
 /-- Lifting a passive `CKA.Adversary` to `RevealDhAdversary` preserves the exact advantage. -/
@@ -1036,26 +916,7 @@ theorem ckaAdvantage_eq_revealDhAdvantage_lift {Sc Pt CKey : Type} [Zero Pt] [Sa
     CryptoGames.CKA.advantage (hybridCkaScheme D K kdf) Δ tStar A =
       Computational.Proofs.Hndl.Spqr.Defs.revealDhAdvantage D K kdf Δ tStar
         (Computational.Proofs.Hndl.Spqr.Defs.liftToRevealDh A) := by
-  have hcoin : ∀ x : Bool, 𝒟[($ᵗ Bool : ProbComp Bool)] {x} = 1 / 2 := fun _ => by simp
-  have hcka : CryptoGames.CKA.advantage (hybridCkaScheme D K kdf) Δ tStar A =
-      𝒟[do let k ← ($ᵗ (HybridKey Sc) : ProbComp (HybridKey Sc))
-           let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
-             (StateT (GameState (HybridState Sc Pt) (HybridMsg Pt)) ProbComp)
-             + CryptoGames.CKA.oracleImpl (hybridCkaScheme D K kdf) Δ tStar
-           (simulateQ impl A).run'
-             (CryptoGames.CKA.initState (hybridCkaScheme D K kdf) k true)].boolDist
-      𝒟[do let k ← ($ᵗ (HybridKey Sc) : ProbComp (HybridKey Sc))
-           let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
-             (StateT (GameState (HybridState Sc Pt) (HybridMsg Pt)) ProbComp)
-             + CryptoGames.CKA.oracleImpl (hybridCkaScheme D K kdf) Δ tStar
-           (simulateQ impl A).run'
-             (CryptoGames.CKA.initState (hybridCkaScheme D K kdf) k false)] := by
-    rw [← evalDist_boolBias_bind_coin ($ᵗ Bool) _ _ (hcoin true) (hcoin false)]
-    unfold CryptoGames.CKA.advantage CryptoGames.CKA.game
-    congr 2
-    refine bind_congr fun b => ?_
-    cases b <;> simp
-  rw [hcka, Computational.Proofs.Hndl.Spqr.Defs.revealDhAdvantage_eq_boolDist]
+  rw [ckaAdvantage_eq_boolDist, Computational.Proofs.Hndl.Spqr.Defs.revealDhAdvantage_eq_boolDist]
   have hbr : ∀ b : Bool,
       (do let k ← ($ᵗ (HybridKey Sc) : ProbComp (HybridKey Sc))
           let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
@@ -1077,8 +938,7 @@ theorem ckaAdvantage_eq_revealDhAdvantage_lift {Sc Pt CKey : Type} [Zero Pt] [Sa
     rcases t with u | ((((P | ⟨P, r⟩) | P) | P) | P)
     · dsimp only
       rw [simulateQ_query_apply]
-      exact liftTarget_ofLift_map
-        (fun s : Computational.Proofs.Hndl.Spqr.Defs.RevealDhState Sc Pt => s.base) u s
+      exact liftTarget_ofLift_map _ u s
     · dsimp only
       rw [simulateQ_query_apply]
       simp [Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
@@ -1096,8 +956,7 @@ theorem ckaAdvantage_eq_revealDhAdvantage_lift {Sc Pt CKey : Type} [Zero Pt] [Sa
         StateT.run_bind, StateT.run_get, pure_bind]
       by_cases hc : (!(s.base.canSend P) || s.base.epoch P + 1 != tStar) = true
       · simp [hc]
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set, pure_bind]
-        cases s.base.b <;> simp [liftM, monadLift, MonadLift.monadLift]
+      · cases s.base.b <;> simp [hc, liftM, monadLift, MonadLift.monadLift]
     · dsimp only
       rw [simulateQ_query_apply]
       simp [Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
@@ -1107,5 +966,134 @@ theorem ckaAdvantage_eq_revealDhAdvantage_lift {Sc Pt CKey : Type} [Zero Pt] [Sa
       simp [Computational.Proofs.Hndl.Spqr.Defs.revealDhOracleImpl,
         Computational.Proofs.Hndl.Spqr.Defs.liftCkaImpl, CryptoGames.CKA.oracleImpl]
   rw [(hbr true).evalDist_eq, (hbr false).evalDist_eq]
+
+/-! ## 6. Shared `StateT` / `QueryImpl` / Epoch Utilities -/
+
+theorem liftM_self {m : Type → Type} {α : Type} (x : m α) : (liftM x : m α) = x := rfl
+
+theorem map_snd_id {α β : Type} (p : ProbComp (α × β)) :
+    (fun z => (z.1, id z.2)) <$> p = p := by simp
+
+theorem liftM_stateT_run {σ : Type} {m : Type → Type} [Monad m] {α : Type} (x : m α) (s : σ) :
+    (liftM x : StateT σ m α).run s = x >>= fun a => pure (a, s) := rfl
+
+theorem liftTarget_ofLift_run {σ : Type} (u : ℕ) (s : σ) :
+    ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) u).run s =
+      (query (spec := unifSpec) u : ProbComp _) >>= fun a => pure (a, s) := rfl
+
+theorem mem_support_liftTarget_ofLift_run {σ : Type} {u : ℕ} {s : σ}
+    {z : unifSpec.Range u × σ}
+    (hz : z ∈ support (((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) u).run s)) :
+    z.2 = s := by
+  change z ∈ support ((query (spec := unifSpec) u : ProbComp _) >>= fun a => pure (a, s)) at hz
+  simp only [mem_support_bind_iff, mem_support_pure_iff] at hz
+  rcases hz with ⟨_, _, rfl⟩; rfl
+
+theorem liftCkaImpl_run {Sc Pt ι : Type} {S : OracleSpec ι}
+    (impl : QueryImpl S (StateT (GameState (HybridState Sc Pt) (HybridMsg Pt)) ProbComp))
+    (q : S.Domain) (s : Computational.Proofs.Hndl.Spqr.Defs.RevealDhState Sc Pt) :
+    (Computational.Proofs.Hndl.Spqr.Defs.liftCkaImpl impl q).run s =
+      (impl q).run s.base >>= fun z => pure (z.1, { s with base := z.2 }) := by
+  simp [Computational.Proofs.Hndl.Spqr.Defs.liftCkaImpl]
+
+theorem evalDistEq_bind_swap {α β γ : Type} (p : ProbComp α) (q : ProbComp β)
+    (f : α → β → ProbComp γ) :
+    (do let a ← p; let b ← q; f a b) =ᵈ (do let b ← q; let a ← p; f a b) := by
+  let : MeasurableSpace γ := ⊤
+  exact EvalDistEq.of_evalDist_eq (OracleComp.evalDist_bind_bind_swap p q f)
+
+theorem evalDistEq_bind_const_sample {α β : Type} [SampleableType α] (p : ProbComp β) :
+    (do let _ ← ($ᵗ α : ProbComp α); p) =ᵈ p := by
+  let : MeasurableSpace β := ⊤
+  exact EvalDistEq.of_evalDist_eq (OracleComp.evalDist_bind_const ($ᵗ α : ProbComp α) p)
+
+theorem isQueryBoundP_query_bind {ι α : Type} {spec : OracleSpec.{0, 0} ι}
+    {p : ι → Prop} [DecidablePred p] (t : spec.Domain) (mx : spec.Range t → OracleComp spec α)
+    (n : ℕ) :
+    OracleComp.IsQueryBoundP (query (spec := spec) t >>= mx) p n ↔
+      (¬ p t ∨ 0 < n) ∧ ∀ u, OracleComp.IsQueryBoundP (mx u) p (if p t then n - 1 else n) :=
+  Iff.rfl
+
+theorem isQueryBoundP_simulateQ_run_zero {ι₀ ι₁ σ α : Type}
+    {spec₀ : OracleSpec.{0, 0} ι₀} {spec₁ : OracleSpec.{0, 0} ι₁}
+    {p : ι₁ → Prop} [DecidablePred p]
+    (impl : QueryImpl spec₀ (StateT σ (OracleComp spec₁)))
+    (hstep : ∀ t s, OracleComp.IsQueryBoundP ((impl t).run s) p 0)
+    (oa : OracleComp spec₀ α) (s : σ) :
+    OracleComp.IsQueryBoundP ((simulateQ impl oa).run s) p 0 := by
+  induction oa using OracleComp.inductionOn generalizing s with
+  | pure a => simp
+  | query_bind t k ih =>
+    simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query, id_eq,
+      liftM_self, StateT.run_bind]
+    exact (OracleComp.isQueryBoundP_bind (hstep t s) (m := 0) fun z _ => ih z.1 z.2).mono (by omega)
+
+theorem simulateQ_run'_flatten {ι₀ ι₁ σ₁ σ₂ α : Type}
+    {spec₀ : OracleSpec.{0, 0} ι₀} {spec₁ : OracleSpec.{0, 0} ι₁}
+    (outer : QueryImpl spec₁ (StateT σ₂ ProbComp))
+    (inner : QueryImpl spec₀ (StateT σ₁ (OracleComp spec₁)))
+    (oa : OracleComp spec₀ α) (s₁ : σ₁) (s₂ : σ₂) :
+    (simulateQ outer ((simulateQ inner oa).run' s₁)).run' s₂ =
+      (simulateQ (outer.mapStateTBase inner).flattenStateT oa).run' (s₁, s₂) := by
+  rw [QueryImpl.simulateQ_mapStateTBase_run']
+  exact (OracleComp.simulateQ_flattenStateT_run' _ oa _ _).symm
+
+theorem epoch_eq_max_of_canSend {St Msg : Type} {s : GameState St Msg} {P : Party}
+    (hcs : s.canSend P = true) : s.epoch P = max (s.epoch .A) (s.epoch .B) := by
+  simp only [GameState.canSend, Bool.and_eq_true, beq_iff_eq] at hcs
+  cases P <;> simp [Party.other] at hcs <;> omega
+
+theorem epoch_other_le_max {epoch : Party → ℕ} (P : Party) :
+    epoch P.other ≤ max (epoch .A) (epoch .B) := by
+  cases P <;> simp [Party.other]
+
+theorem max_update_eq_of_le {epoch : Party → ℕ} {P : Party} {n b : ℕ}
+    (h1 : max (epoch .A) (epoch .B) < b) (h2 : n < b) :
+    max (Function.update epoch P n .A) (Function.update epoch P n .B) < b := by
+  cases P <;> simp [Function.update] <;> omega
+
+theorem max_update_ge_of_ge {epoch : Party → ℕ} {P : Party} {n b : ℕ}
+    (h1 : b ≤ max (epoch .A) (epoch .B)) (h2 : epoch P ≤ n) :
+    b ≤ max (Function.update epoch P n .A) (Function.update epoch P n .B) := by
+  cases P <;> simp [Function.update] <;> omega
+
+theorem max_update_self_ge {epoch : Party → ℕ} {P : Party} {n : ℕ} :
+    n ≤ max (Function.update epoch P n .A) (Function.update epoch P n .B) := by
+  cases P <;> simp [Function.update]
+
+theorem max_afterSend_le_succ {St Msg : Type} {s : GameState St Msg} {P : Party}
+    {γ : St} {T : Msg} (hcs : s.canSend P = true) :
+    max ((s.afterSend P γ T).epoch .A) ((s.afterSend P γ T).epoch .B) =
+      max (s.epoch .A) (s.epoch .B) + 1 := by
+  have hm := epoch_eq_max_of_canSend hcs
+  cases P <;> simp [GameState.afterSend, Function.update] <;> omega
+
+theorem max_afterReceive_eq {St Msg : Type} {s : GameState St Msg} {P : Party} {γ : St}
+    (hcr : s.canReceive P = true) :
+    max ((s.afterReceive P γ).epoch .A) ((s.afterReceive P γ).epoch .B) =
+      max (s.epoch .A) (s.epoch .B) := by
+  have hcrEq : s.epoch P.other = s.epoch P + 1 := by simpa [GameState.canReceive] using hcr
+  cases P <;> simp [GameState.afterReceive, Function.update, Party.other] at hcrEq ⊢ <;> omega
+
+theorem senderOf_other_sendsIn_pred {tStar : ℕ} (ht2 : 2 ≤ tStar) :
+    (Party.senderOf tStar).other.sendsIn (tStar - 1) = true := by
+  have h1 : (Party.senderOf tStar).sendsIn tStar = true := (party_sendsIn_iff_eq_senderOf _ _).mpr rfl
+  have h2 : (Party.senderOf tStar).other.sendsIn ((tStar - 1) + 1) = false := by
+    rw [show (tStar - 1) + 1 = tStar by omega, party_other_sendsIn, h1]
+    rfl
+  rw [party_sendsIn_succ] at h2
+  cases h : (Party.senderOf tStar).other.sendsIn (tStar - 1) <;> simp_all
+
+theorem eq_senderOf_other_of_sendsIn_pred {tStar : ℕ} (ht2 : 2 ≤ tStar) {P : Party}
+    (h : P.sendsIn (tStar - 1) = true) : P = (Party.senderOf tStar).other :=
+  ((party_sendsIn_iff_eq_senderOf P _).mp h).trans
+    ((party_sendsIn_iff_eq_senderOf _ _).mp (senderOf_other_sendsIn_pred ht2)).symm
+
+theorem senderOf_sendsIn_pred2 {tStar : ℕ} (ht3 : 3 ≤ tStar) :
+    (Party.senderOf tStar).sendsIn (tStar - 2) = true := by
+  have h1 : (Party.senderOf tStar).sendsIn ((tStar - 2) + 1 + 1) = true := by
+    rw [show (tStar - 2) + 1 + 1 = tStar by omega]
+    exact (party_sendsIn_iff_eq_senderOf _ _).mpr rfl
+  simpa [party_sendsIn_succ] using h1
 
 end Computational.Proofs.Hndl.Spqr.SingleUseBase

@@ -47,8 +47,7 @@ theorem encodeUint64Field_length_le (tag : BitVec 32) (v : BitVec 64) :
     have h2 := encodeVarint_length_le v
     omega
 
-theorem decodeVarintAux_length_lt :
-    ∀ (fuel idx : Nat) (acc : BitVec 64) (bs rest : Bytes) (v : BitVec 64),
+theorem decodeVarintAux_length_lt : ∀ (fuel idx : Nat) (acc : BitVec 64) (bs rest : Bytes) (v : BitVec 64),
       Proto.decodeVarintAux fuel idx acc bs = .ok (v, rest) →
       rest.length + 1 ≤ bs.length
   | 0, _, _, _, _, _, h => by simp [Proto.decodeVarintAux] at h
@@ -72,8 +71,7 @@ theorem decodeVarintAux_length_lt :
         simp only [List.length_cons]
         omega
 
-theorem decodeVarint_length_lt {bs rest : Bytes} {v : BitVec 64}
-    (h : Proto.decodeVarint bs = .ok (v, rest)) :
+theorem decodeVarint_length_lt {bs rest : Bytes} {v : BitVec 64} (h : Proto.decodeVarint bs = .ok (v, rest)) :
     rest.length + 1 ≤ bs.length :=
   decodeVarintAux_length_lt 10 0 0#64 bs rest v h
 
@@ -102,9 +100,7 @@ theorem decodeKey_length_lt {bs rest : Bytes} {tag : BitVec 32} {wt : Proto.Wire
           subst hrest
           exact hlt
 
-theorem takeExact_eq_ok :
-    ∀ (n : Nat) (bs sub after : Bytes),
-      Proto.takeExact n bs = .ok (sub, after) →
+theorem takeExact_eq_ok : ∀ (n : Nat) (bs sub after : Bytes), Proto.takeExact n bs = .ok (sub, after) →
       bs = sub ++ after ∧ sub.length = n
   | 0, bs, sub, after, h => by
     simp [Proto.takeExact] at h
@@ -125,15 +121,12 @@ theorem takeExact_eq_ok :
       rcases takeExact_eq_ok n rest hd tl ht with ⟨rfl, hlen⟩
       exact ⟨rfl, by simp [hlen]⟩
 
-theorem takeExact_length_eq {n : Nat} {bs sub after : Bytes}
-    (h : Proto.takeExact n bs = .ok (sub, after)) :
+theorem takeExact_length_eq {n : Nat} {bs sub after : Bytes} (h : Proto.takeExact n bs = .ok (sub, after)) :
     sub.length = n ∧ sub.length + after.length = bs.length := by
   rcases takeExact_eq_ok n bs sub after h with ⟨rfl, hlen⟩
   exact ⟨hlen, by simp⟩
 
-theorem dropExact_length_le :
-    ∀ (n : Nat) (bs after : Bytes),
-      Proto.dropExact n bs = .ok after →
+theorem dropExact_length_le : ∀ (n : Nat) (bs after : Bytes), Proto.dropExact n bs = .ok after →
       after.length + n = bs.length
   | 0, bs, after, h => by
     simp [Proto.dropExact] at h
@@ -181,8 +174,7 @@ theorem skipFieldNonGroup_length_le {wt : Proto.WireType} {bs after : Bytes}
   | startGroup => contradiction
   | endGroup => contradiction
 
-theorem skipGroupLoop_length_le
-    (skipInner : Proto.WireType → BitVec 32 → Bytes → Except Proto.DecodeErr Bytes)
+theorem skipGroupLoop_length_le (skipInner : Proto.WireType → BitVec 32 → Bytes → Except Proto.DecodeErr Bytes)
     (hInner : ∀ wt tag bs after, skipInner wt tag bs = .ok after → after.length ≤ bs.length) :
     ∀ (fuel : Nat) (groupTag : BitVec 32) (bs after : Bytes),
       Proto.skipGroupLoop skipInner fuel groupTag bs = .ok after →
@@ -212,16 +204,14 @@ theorem skipGroupLoop_length_le
           have h2 := skipGroupLoop_length_le skipInner hInner fuel groupTag rest' after h
           omega
 
-theorem skipFieldAux_length_le :
-    ∀ (depth : Nat) (wt : Proto.WireType) (tag : BitVec 32) (bs after : Bytes),
+theorem skipFieldAux_length_le : ∀ (depth : Nat) (wt : Proto.WireType) (tag : BitVec 32) (bs after : Bytes),
       Proto.skipFieldAux depth wt tag bs = .ok after →
       after.length ≤ bs.length
   | 0, _, _, _, _, h => by simp [Proto.skipFieldAux] at h
   | depth + 1, wt, tag, bs, after, h => by
     unfold Proto.skipFieldAux at h
     split at h
-    · exact skipGroupLoop_length_le (Proto.skipFieldAux depth) (skipFieldAux_length_le depth)
-        bs.length tag bs after h
+    · exact skipGroupLoop_length_le (Proto.skipFieldAux depth) (skipFieldAux_length_le depth) bs.length tag bs after h
     · exact skipFieldNonGroup_length_le h
 
 theorem skipField_length_le {wt : Proto.WireType} {tag : BitVec 32} {bs after : Bytes} {depth : Nat}
@@ -291,8 +281,7 @@ theorem mergeBool_length_lt {wt : Proto.WireType} {bs rest : Bytes} {v : Bool}
       subst hrest
       exact decodeVarint_length_lt hdv
 
-theorem mergeBytes_length_le {wt : Proto.WireType} {bs rest v : Bytes}
-    (h : Proto.mergeBytes wt bs = .ok (v, rest)) :
+theorem mergeBytes_length_le {wt : Proto.WireType} {bs rest v : Bytes} (h : Proto.mergeBytes wt bs = .ok (v, rest)) :
     v.length + 1 + rest.length ≤ bs.length ∧ v.length < 2 ^ 64 := by
   unfold Proto.mergeBytes Proto.checkWireType at h
   split at h
@@ -343,8 +332,7 @@ theorem keyAdvanceLoop_ooo_length_le (hkdf : HkdfFn) (ed : ChainEpochDirection)
             dsimp only [] at hrem
             simp only [hge, ↓reduceIte] at hrem
             have hadd := KeyHistory.add_length_le ed.prev k params hnk2
-            have hat_le : atIdx.toNat ≤ (ctr' + params.maxOooKeysOrDefault).toNat :=
-              (BitVec.le_def).mp hge
+            have hat_le : atIdx.toNat ≤ (ctr' + params.maxOooKeysOrDefault).toNat := (BitVec.le_def).mp hge
             have hmod_le : (ctr' + params.maxOooKeysOrDefault).toNat ≤
                 ctr'.toNat + params.maxOooKeysOrDefault.toNat := by
               rw [BitVec.toNat_add]
@@ -363,10 +351,8 @@ theorem keyAdvanceLoop_ooo_length_le (hkdf : HkdfFn) (ed : ChainEpochDirection)
 
 theorem key_ooo_encodeRaw_le (hkdf : HkdfFn) (ed : ChainEpochDirection)
     (atIdx : BitVec 32) (params : ChainParamsPB) {ed' : ChainEpochDirection} {out : Bytes}
-    (hooo : params.maxOooKeysOrDefault.toNat ≤ 2000)
-    (h : ed.key hkdf atIdx params = .ok (ed', out)) :
-    (EpochDirectionPB.encodeRaw ed'.intoPb).length ≤
-      (EpochDirectionPB.encodeRaw ed.intoPb).length + 72112 := by
+    (hooo : params.maxOooKeysOrDefault.toNat ≤ 2000) (h : ed.key hkdf atIdx params = .ok (ed', out)) :
+    (EpochDirectionPB.encodeRaw ed'.intoPb).length ≤ (EpochDirectionPB.encodeRaw ed.intoPb).length + 72112 := by
   unfold ChainEpochDirection.key at h; dsimp only [] at h; split at h
   · rcases hget : ed.prev.get atIdx ed.ctr params with e | ⟨prev', out'⟩
     · simp [hget, Bind.bind, Except.bind] at h
@@ -428,8 +414,7 @@ theorem key_ooo_encodeRaw_le (hkdf : HkdfFn) (ed : ChainEpochDirection)
                   · simp only [List.length_append]; omega
                 omega
 
-theorem encodeVarintAux_mono :
-    ∀ (fuel : Nat) {u v : BitVec 64}, u ≤ v →
+theorem encodeVarintAux_mono : ∀ (fuel : Nat) {u v : BitVec 64}, u ≤ v →
       (Proto.encodeVarintAux fuel u).length ≤ (Proto.encodeVarintAux fuel v).length
   | 0, _, _, _ => by simp [Proto.encodeVarintAux]
   | fuel + 1, u, v, huv => by
@@ -452,8 +437,7 @@ theorem encodeVarint_mono {u v : BitVec 64} (huv : u ≤ v) :
     (Proto.encodeVarint u).length ≤ (Proto.encodeVarint v).length :=
   encodeVarintAux_mono 10 huv
 
-theorem encodeVarintAux_length_le_of_shift :
-    ∀ (fuel k : Nat) (v : BitVec 64),
+theorem encodeVarintAux_length_le_of_shift : ∀ (fuel k : Nat) (v : BitVec 64),
       fuel ≤ 10 → k ≤ fuel → v >>> (7 * k) < 0x80#64 →
       (Proto.encodeVarintAux fuel v).length ≤ k + 1
   | 0, 0, _, _, _, _ => by simp [Proto.encodeVarintAux]
@@ -472,8 +456,7 @@ theorem encodeVarintAux_length_le_of_shift :
       have ih := encodeVarintAux_length_le_of_shift fuel k (v >>> 7) (by omega) (by omega) hlt'
       omega
 
-private theorem ushiftRight_or_eq (a c : BitVec 64) (n : Nat) :
-    (a ||| c) >>> n = (a >>> n) ||| (c >>> n) := by
+private theorem ushiftRight_or_eq (a c : BitVec 64) (n : Nat) : (a ||| c) >>> n = (a >>> n) ||| (c >>> n) := by
   ext i; simp only [BitVec.getElem_ushiftRight, BitVec.getElem_or, BitVec.getLsbD_or]
 
 private theorem varint_acc_shift_step (idx : Nat) (acc : BitVec 64) (b : BitVec 8)
@@ -486,8 +469,7 @@ private theorem varint_acc_shift_step (idx : Nat) (acc : BitVec 64) (b : BitVec 
     rw [hsh, hacc]; rfl
   rw [ushiftRight_or_eq, hacc, BitVec.zero_or]
   rw [ushiftRight_or_eq, hacc2, BitVec.zero_or]
-  have hcases : idx = 0 ∨ idx = 1 ∨ idx = 2 ∨ idx = 3 ∨ idx = 4 ∨
-      idx = 5 ∨ idx = 6 ∨ idx = 7 ∨ idx = 8 := by omega
+  have hcases : idx = 0 ∨ idx = 1 ∨ idx = 2 ∨ idx = 3 ∨ idx = 4 ∨ idx = 5 ∨ idx = 6 ∨ idx = 7 ∨ idx = 8 := by omega
   rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     (revert b; decide)
 
@@ -525,8 +507,7 @@ theorem decodeVarint_encodeVarint_length_le {bs rest : Bytes} {v : BitVec 64}
     (Proto.encodeVarint v).length + rest.length ≤ bs.length := by
   have h0 := decodeVarintAux_encodeVarint_length_le 10 0 0#64 bs rest v (by omega) rfl h; omega
 
-theorem encodeVarintAux_fuel_mono :
-    ∀ (fuel : Nat) (v : BitVec 64),
+theorem encodeVarintAux_fuel_mono : ∀ (fuel : Nat) (v : BitVec 64),
       (Proto.encodeVarintAux fuel v).length ≤ (Proto.encodeVarintAux (fuel + 1) v).length
   | 0, v => by unfold Proto.encodeVarintAux; split <;> simp
   | fuel + 1, v => by
@@ -535,14 +516,11 @@ theorem encodeVarintAux_fuel_mono :
     split; · simp
     · simp only [List.length_cons]; have ih := encodeVarintAux_fuel_mono fuel (v >>> 7); omega
 
-theorem encodeVarintAux_length_pos :
-    ∀ (fuel : Nat) (v : BitVec 64), 1 ≤ (Proto.encodeVarintAux fuel v).length
+theorem encodeVarintAux_length_pos : ∀ (fuel : Nat) (v : BitVec 64), 1 ≤ (Proto.encodeVarintAux fuel v).length
   | 0, _ => by simp [Proto.encodeVarintAux]
   | _ + 1, _ => by unfold Proto.encodeVarintAux; split <;> simp
 
-theorem encodeVarintAux_subadd :
-    ∀ (fuel : Nat) {w u v : BitVec 64},
-      w.toNat ≤ u.toNat + v.toNat →
+theorem encodeVarintAux_subadd : ∀ (fuel : Nat) {w u v : BitVec 64}, w.toNat ≤ u.toNat + v.toNat →
       (Proto.encodeVarintAux fuel w).length ≤
         (Proto.encodeVarintAux fuel u).length + (Proto.encodeVarintAux fuel v).length
   | 0, _, _, _, _ => by simp [Proto.encodeVarintAux]
@@ -588,12 +566,9 @@ theorem encodeVarint_subadd {w u v : BitVec 64} (h : w.toNat ≤ u.toNat + v.toN
 
 theorem mergeFieldsLoop_weight_le {M : Type}
     (mergeField : M → BitVec 32 → Proto.WireType → Bytes → Nat → Except Proto.DecodeErr (M × Bytes))
-    (w : M → Nat) (depth : Nat)
-    (hstep : ∀ m tag wt rest m' rest',
-      mergeField m tag wt rest depth = .ok (m', rest') →
+    (w : M → Nat) (depth : Nat) (hstep : ∀ m tag wt rest m' rest', mergeField m tag wt rest depth = .ok (m', rest') →
       w m' + rest'.length ≤ w m + rest.length + 1) :
-    ∀ (fuel : Nat) (m m' : M) (bs : Bytes),
-      Proto.mergeFieldsLoop mergeField fuel m bs depth = .ok m' →
+    ∀ (fuel : Nat) (m m' : M) (bs : Bytes), Proto.mergeFieldsLoop mergeField fuel m bs depth = .ok m' →
       w m' ≤ w m + bs.length
   | _, m, m', [], h => by simp [Proto.mergeFieldsLoop] at h; subst h; simp
   | 0, _, _, _ :: _, h => by simp [Proto.mergeFieldsLoop] at h
@@ -608,13 +583,10 @@ theorem mergeFieldsLoop_weight_le {M : Type}
 
 theorem mergeFieldsLoop_weight_le_lt64 {M : Type}
     (mergeField : M → BitVec 32 → Proto.WireType → Bytes → Nat → Except Proto.DecodeErr (M × Bytes))
-    (w : M → Nat) (depth : Nat)
-    (hstep : ∀ m tag wt rest m' rest',
-      w m + rest.length < 2 ^ 64 →
+    (w : M → Nat) (depth : Nat) (hstep : ∀ m tag wt rest m' rest', w m + rest.length < 2 ^ 64 →
       mergeField m tag wt rest depth = .ok (m', rest') →
       w m' + rest'.length ≤ w m + rest.length + 1) :
-    ∀ (fuel : Nat) (m m' : M) (bs : Bytes),
-      w m + bs.length < 2 ^ 64 →
+    ∀ (fuel : Nat) (m m' : M) (bs : Bytes), w m + bs.length < 2 ^ 64 →
       Proto.mergeFieldsLoop mergeField fuel m bs depth = .ok m' →
       w m' ≤ w m + bs.length
   | _, m, m', [], _, h => by simp [Proto.mergeFieldsLoop] at h; subst h; simp
@@ -630,8 +602,7 @@ theorem mergeFieldsLoop_weight_le_lt64 {M : Type}
     omega
 
 theorem mergeUint32_encodeUint32Field_length_le (tag : BitVec 32) {wt : Proto.WireType} {bs rest : Bytes} {v : BitVec 32}
-    (htag : (Proto.encodeKey tag .varint).length = 1)
-    (h : Proto.mergeUint32 wt bs = .ok (v, rest)) :
+    (htag : (Proto.encodeKey tag .varint).length = 1) (h : Proto.mergeUint32 wt bs = .ok (v, rest)) :
     (Proto.encodeUint32Field tag v).length + rest.length ≤ bs.length + 1 := by
   unfold Proto.mergeUint32 Proto.checkWireType at h; split at h; · contradiction
   · dsimp only [Bind.bind, Except.bind] at h
@@ -648,8 +619,7 @@ theorem mergeUint32_encodeUint32Field_length_le (tag : BitVec 32) {wt : Proto.Wi
     · rw [List.length_append, htag]; omega
 
 theorem mergeBytes_encodeBytesUncond_length_le (tag : BitVec 32) {wt : Proto.WireType} {bs rest v : Bytes}
-    (htag : (Proto.encodeKey tag .lengthDelimited).length = 1)
-    (h : Proto.mergeBytes wt bs = .ok (v, rest)) :
+    (htag : (Proto.encodeKey tag .lengthDelimited).length = 1) (h : Proto.mergeBytes wt bs = .ok (v, rest)) :
     (Proto.encodeBytesUncond tag v).length + rest.length ≤ bs.length + 1 := by
   unfold Proto.mergeBytes Proto.checkWireType at h; split at h; · contradiction
   · dsimp only [Bind.bind, Except.bind] at h
@@ -663,8 +633,7 @@ theorem mergeBytes_encodeBytesUncond_length_le (tag : BitVec 32) {wt : Proto.Wir
     rw [List.length_append, List.length_append, htag, hlen_eq]; omega
 
 theorem mergeBytes_encodeBytesField_length_le (tag : BitVec 32) {wt : Proto.WireType} {bs rest v : Bytes}
-    (htag : (Proto.encodeKey tag .lengthDelimited).length = 1)
-    (h : Proto.mergeBytes wt bs = .ok (v, rest)) :
+    (htag : (Proto.encodeKey tag .lengthDelimited).length = 1) (h : Proto.mergeBytes wt bs = .ok (v, rest)) :
     (Proto.encodeBytesField tag v).length + rest.length ≤ bs.length + 1 := by
   have h1 := mergeBytes_encodeBytesUncond_length_le tag htag h
   unfold Proto.encodeBytesField; split <;> [simp; skip] <;> omega
@@ -725,16 +694,14 @@ theorem mergeOptMessage_epochDir_length_le (tag : BitVec 32) (wt : Proto.WireTyp
         simp only [Proto.encodeOptMessage, Proto.encodeMessage, List.length_append, htag] at hlt ⊢
         have hsubadd : (BitVec.ofNat 64 (EpochDirectionPB.encodeRaw d').length).toNat ≤
             (BitVec.ofNat 64 (EpochDirectionPB.encodeRaw d0).length).toNat + len.toNat := by
-          rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+          rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
         have hm_var := encodeVarint_subadd hsubadd; omega
 
 theorem chainEpoch_mergeField_length_le (m : ChainEpochPB) (tag : BitVec 32) (wt : Proto.WireType)
     (rest : Bytes) (depth : Nat) (m' : ChainEpochPB) (rest' : Bytes)
     (hlt : (ChainEpochPB.encodeRaw m).length + rest.length < 2 ^ 64)
     (h : ChainEpochPB.mergeField m tag wt rest depth = .ok (m', rest')) :
-    (ChainEpochPB.encodeRaw m').length + rest'.length ≤
-      (ChainEpochPB.encodeRaw m).length + rest.length + 1 := by
+    (ChainEpochPB.encodeRaw m').length + rest'.length ≤ (ChainEpochPB.encodeRaw m).length + rest.length + 1 := by
   unfold ChainEpochPB.mergeField at h
   simp only [ChainEpochPB.encodeRaw, List.length_append] at hlt; split at h
   · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
@@ -752,8 +719,7 @@ theorem chainEpoch_mergeField_length_le (m : ChainEpochPB) (tag : BitVec 32) (wt
     Proto.encodeRepeatedMessage encodeRaw tag (m :: ms) =
       Proto.encodeMessage encodeRaw tag m ++ Proto.encodeRepeatedMessage encodeRaw tag ms := rfl
 
-theorem encodeRepeatedMessage_append {M : Type} (encodeRaw : M → Bytes) (tag : BitVec 32)
-    (ms : List M) (m : M) :
+theorem encodeRepeatedMessage_append {M : Type} (encodeRaw : M → Bytes) (tag : BitVec 32) (ms : List M) (m : M) :
     Proto.encodeRepeatedMessage encodeRaw tag (ms ++ [m]) =
       Proto.encodeRepeatedMessage encodeRaw tag ms ++ Proto.encodeMessage encodeRaw tag m := by
   induction ms with
@@ -801,8 +767,7 @@ theorem mergeRepeatedMessage_chainEpoch_length_le (wt : Proto.WireType)
 
 theorem mergeOptMessage_weight_le {M : Type} [Inhabited M]
     (mergeField : M → BitVec 32 → Proto.WireType → Bytes → Nat → Except Proto.DecodeErr (M × Bytes))
-    (w : M → Nat) (hdef : w default = 0) (depth : Nat)
-    (hstep : ∀ d m tag wt rest m' rest',
+    (w : M → Nat) (hdef : w default = 0) (depth : Nat) (hstep : ∀ d m tag wt rest m' rest',
       mergeField m tag wt rest d = .ok (m', rest') →
       w m' + rest'.length ≤ w m + rest.length + 1)
     (wt : Proto.WireType) (opt opt' : Option M) (bs after : Bytes)
@@ -843,9 +808,7 @@ theorem mergeOptMessage_rest_length_le {M : Type} [Inhabited M]
 
 theorem mergeMessage_weight_le {M : Type}
     (mergeField : M → BitVec 32 → Proto.WireType → Bytes → Nat → Except Proto.DecodeErr (M × Bytes))
-    (w : M → Nat) (depth : Nat)
-    (hstep : ∀ d m tag wt rest m' rest',
-      mergeField m tag wt rest d = .ok (m', rest') →
+    (w : M → Nat) (depth : Nat) (hstep : ∀ d m tag wt rest m' rest', mergeField m tag wt rest d = .ok (m', rest') →
       w m' + rest'.length ≤ w m + rest.length + 1)
     (wt : Proto.WireType) (prev m' : M) (bs after : Bytes)
     (h : Proto.mergeMessage mergeField wt prev bs depth = .ok (m', after)) :
@@ -872,8 +835,7 @@ abbrev linkToPb (link : ChainEpoch) : ChainEpochPB :=
 @[expose] def optChainWeight : Option ChainPB → Nat := optWeight chainWeight
 
 theorem chainPB_mergeField_weight_le (d : Nat) (m : ChainPB) (tag : BitVec 32) (wt : Proto.WireType)
-    (rest : Bytes) (m' : ChainPB) (rest' : Bytes)
-    (h : ChainPB.mergeField m tag wt rest d = .ok (m', rest')) :
+    (rest : Bytes) (m' : ChainPB) (rest' : Bytes) (h : ChainPB.mergeField m tag wt rest d = .ok (m', rest')) :
     chainWeight m' + rest'.length ≤ chainWeight m + rest.length + 1 := by
   unfold ChainPB.mergeField at h; split at h
   · rcases except_bind_eq_ok h with ⟨⟨v, bs'⟩, hm, h⟩; rcases Prod.mk.inj (Except.ok.inj h) with ⟨rfl, rfl⟩
@@ -961,8 +923,7 @@ theorem ced_fromPb_intoPb {pb : EpochDirectionPB} {ced : ChainEpochDirection}
   unfold ChainEpochDirection.fromPb at h; split at h; · contradiction
   · injection h with hced; subst hced; cases pb; rfl
 
-theorem chain_linksFromPb_map_eq :
-    ∀ (pbs : List ChainEpochPB) (links : List ChainEpoch),
+theorem chain_linksFromPb_map_eq : ∀ (pbs : List ChainEpochPB) (links : List ChainEpoch),
       Chain.linksFromPb pbs = .ok links → links.map linkToPb = pbs
   | [], links, h => by simp [Chain.linksFromPb] at h; subst h; rfl
   | link :: rest, links, h => by
@@ -1020,8 +981,7 @@ theorem cedForDirection_encodeRaw_le (genr8r : Bytes) (dir : Direction) :
        omega)
   }
 
-theorem newLink_encodeMessage_le (genr8r : Bytes) (dir : Direction) :
-    (Proto.encodeMessage ChainEpochPB.encodeRaw 3#32
+theorem newLink_encodeMessage_le (genr8r : Bytes) (dir : Direction) : (Proto.encodeMessage ChainEpochPB.encodeRaw 3#32
       (linkToPb { send := Chain.cedForDirection genr8r dir, recv := Chain.cedForDirection genr8r dir.switch })).length ≤ 174 := by
   have hm := encodeMessage_length_le ChainEpochPB.encodeRaw 3#32
     (linkToPb { send := Chain.cedForDirection genr8r dir, recv := Chain.cedForDirection genr8r dir.switch })

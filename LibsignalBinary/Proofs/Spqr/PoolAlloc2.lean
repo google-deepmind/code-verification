@@ -23,7 +23,7 @@ public import LibsignalBinary.Proofs.Spqr.PoolAlloc1 -- proof-setup: allow-publi
 public import LibsignalBinary.Proofs.Spqr.PoolAlloc2a -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.PoolAlloc2c -- proof-setup: allow-public-import
 import VerifiedLibraries.RustStd
-import LibsignalBinary.Proofs.Common.CarbonHoareBase
+import LibsignalBinary.Proofs.Common.AtomSepHoareBase
 import LibsignalBinary.Proofs.Spqr.ChainRecvKeyPure
 import LibsignalBinary.Proofs.Spqr.ChainRecvKeyAdvance
 import LibsignalBinary.Proofs.Spqr.ChainRecvKey
@@ -49,12 +49,12 @@ namespace LibsignalBinary.Proofs.Spqr.PoolAlloc2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk Dfrac Entails GName Reaches SepPersistent SepProp VaGranularity
   emp pure_intro pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_elim_left sepExists_elim
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (Gib2IfacePred MallocngBlock MallocngHeapPAt)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
@@ -111,7 +111,7 @@ theorem mSharedSha_heap_le_max {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   Entails.trans (sepConj_elim_left _ _)
     (mShared_heap_le_max env gid0 ma0 m0 paFloor saFloor pa sa)
 
-open LibsignalBinary.Proofs.Common.CarbonHoareBase (keep_pure stackBelow_dup_bound)
+open LibsignalBinary.Proofs.Common.AtomSepHoareBase (keep_pure stackBelow_dup_bound)
 
 section ChainRecvKeyPoolProof
 attribute [local irreducible] spqrHkdfWith

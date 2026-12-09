@@ -53,8 +53,7 @@ open Symbolic.Swarm.CREF.Cli
 and `c.coins ≠ []`. -/
 theorem coinSplit_rpkNew_accept {c : CliCall} {peer : Address}
     (hcmd : c.cmd = .recv peer) (hc_ne : c.coins ≠ []) (pt : HwBytes) :
-    CoinSplit (cliEntryEvents c ++ cliExitEvents c 0 pt)
-      [.recv c.stdin, .rng c.coins, .accept pt] := by
+    CoinSplit (cliEntryEvents c ++ cliExitEvents c 0 pt) [.recv c.stdin, .rng c.coins, .accept pt] := by
   have hentry : cliEntryEvents c = [.recv c.stdin, .rng c.coins] := by
     simp [cliEntryEvents, hcmd]
   have hexit : cliExitEvents c 0 pt = [.accept pt] := by
@@ -72,31 +71,23 @@ theorem coinSplit_rpkNew_accept {c : CliCall} {peer : Address}
 theorem rpkNew_accept_cReady {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
     {t t' : CliTurn} {accepted : List HwBytes} {acc_hw : List MachineEvent}
-    {b d ct_wire pt : HwBytes} {sm : StateAndMessage} {pf : PreKeyFields}
-    (hext : ExternContractsHoldCli interp)
-    (hwf : ProtocolSetupWF r)
-    (hSeq : S = compSemOf interp r)
-    (hwho : who[(callStarts acc_hw).length]? = some r.bob)
+    {b d ct_wire pt : HwBytes} {sm : StateAndMessage} {pf : PreKeyFields} (hext : ExternContractsHoldCli interp)
+    (hwf : ProtocolSetupWF r) (hSeq : S = compSemOf interp r) (hwho : who[(callStarts acc_hw).length]? = some r.bob)
     (hready : CReadyPure interp r S who ok (t.leakRecords r) t.sent accepted (t.opkUsed r) acc_hw)
     (hhon : DY.Libsignal.Composed.Refinement.HonestIdentity interp r b)
     (hpqh : ∀ q, DY.Libsignal.Composed.Refinement.parsePreKeyWire b = some q →
       DY.Libsignal.Composed.Refinement.PqFromHonest t.sent q.message)
-    (hfresh : ∀ q, DY.Libsignal.Composed.Refinement.parsePreKeyWire b = some q →
-      q.baseKey.take 33 ∉ accepted)
+    (hfresh : ∀ q, DY.Libsignal.Composed.Refinement.parsePreKeyWire b = some q → q.baseKey.take 33 ∉ accepted)
     (hst_lt : sm.state.length < 2 ^ 64)
-    (hcontract : RecvAcceptContractPure interp r (t.opkUsed r) b sm pf d ct_wire pt)
-    (hBin : RpkAcceptBin pf sm)
-    (hTie : AcceptD.AcceptTieD interp r pf d pt sm)
-    (hsent' : t'.sent = t.sent)
-    (hleak' : t'.leakRecords r =
+    (hcontract : RecvAcceptContractPure interp r (t.opkUsed r) b sm pf d ct_wire pt) (hBin : RpkAcceptBin pf sm)
+    (hTie : AcceptD.AcceptTieD interp r pf d pt sm) (hsent' : t'.sent = t.sent) (hleak' : t'.leakRecords r =
       fun q => if q = r.bob then some sm.state else t.leakRecords r q)
     (hopk' : t'.opkUsed r = (t.opkUsed r || (sm.message[opkRemovedIdx]?).any (· != 0#8))) :
     ((∃ g ms, MatchedPrefix interp r S who g ms (acc_hw ++ [.recv b, .rng d, .accept pt])) ∨
       CollisionAt interp r S who ok (acc_hw ++ [.recv b, .rng d, .accept pt])) ∧
     (¬ CollisionAt interp r S who ok (acc_hw ++ [.recv b, .rng d, .accept pt]) →
       ok (callStarts acc_hw).length = true →
-      CReadyPure interp r S who ok (t'.leakRecords r) t'.sent
-        (accepted ++ [pf.baseKey.take 33]) (t'.opkUsed r)
+      CReadyPure interp r S who ok (t'.leakRecords r) t'.sent (accepted ++ [pf.baseKey.take 33]) (t'.opkUsed r)
         (acc_hw ++ [.recv b, .rng d, .accept pt])) := by
   have hS : SemReady interp r S := hSeq ▸ compSemOf_ready interp r hwf
   have hA : RpkAcceptHypsPure interp r S who ok (t.leakRecords r) t.sent accepted (t.opkUsed r)

@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.N25SignalMessageMacOmitsVersionByte.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `N25SignalMessageMacOmitsVersionByte`. -/
@@ -19,9 +21,19 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.N25SignalMessageMacOmitsVersionByte.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.N25SignalMessageMacOmitsVersionByte.FastInputs (
-  n25FastKgInpA n25KgFilesA n25FastKgInpB n25KgFilesB n25FastInp0 n25Files0
-  n25FastInp1 n25Files1 n25FastOut1
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.N25SignalMessageMacOmitsVersionByte.FastInputs (
+  n25FastKgInpARaw n25FastKgInpBRaw n25FastInp0Raw n25FastInp1Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.N25SignalMessageMacOmitsVersionByte.FastInputs (
+  n25KgFilesA n25KgFilesB n25Files0 n25Files1 n25FastOut1
+)
+
+def n25FastKgInpA : Inputs := toCliInputs n25FastKgInpARaw
+def n25FastKgInpB : Inputs := toCliInputs n25FastKgInpBRaw
+def n25FastInp0 : Inputs := toCliInputs n25FastInp0Raw
+def n25FastInp1 : Inputs := toCliInputs n25FastInp1Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.N25SignalMessageMacOmitsVersionByte.Files

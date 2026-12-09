@@ -16,10 +16,11 @@ public import Computational.Specifications.Pqxdh.Game
 
 **Trusted: the statement.** `pqxdhKeyIndBoundActive` (with `activeIdCount`, `activeSpkCount`,
 `activeOpkCount`, `activeSendCount`, `activeSendOpkCount`, `activeDhCount`) and
-`Security.kemDecapsFailureTerm` are used directly by the `KeyInd`, composition, and CLI security
-statements (`Security/HeadlineAbstract.lean`, `Composition/HeadlineAbstract.lean`,
-`LibsignalCli/HeadlineAbstract.lean`, and the intermediate `HeadlineRAM.lean` statements); the
-static `pqxdhKeyIndBound`
+`Security.kemDecapsFailureTermActive` (alongside static `Security.kemDecapsFailureTerm`) are used
+directly by the `KeyInd`, composition, and CLI security statements (`Pqxdh/Security/HeadlineClean.lean`,
+`Composition/HeadlineClean.lean`, `LibsignalCli/HeadlineKeygenClean.lean`,
+`LibsignalCli/HeadlineClean.lean`, and the quarantined legacy statements in
+`Computational/Proofs/IntermediateSpecs/`); the static `pqxdhKeyIndBound`
 is used by `pqxdhAuthBound` (`Security/Auth/Game.lean`) and `pqxdhKeyIndBoundActive_le`. The HNDL
 (`-D KEM`) bounds and `deploymentSetup` live in
 `Computational/Proofs/SpecLemmas/SignalPqxdh/Bound.lean`. See `Computational/docs/TRUSTED_BASE.md`.
@@ -70,17 +71,29 @@ Each online `KeyIndQuery S` (`isKeyIndOnlineQuery`, excluding `.roQuery`) create
 honest principal, pre-key bundle, one-time pre-key, initiator session, and X25519 public key, so
 every active count is bounded by `min q_on S.N_*`. -/
 
+/-- Upper bound on active honest principals created within `q_on` online queries. -/
 def activeIdCount (S : Setup) (q_on : Nat) : Nat := min q_on S.N_id
 
+/-- Upper bound on active signed/Kyber pre-key bundles created within `q_on` online queries. -/
 def activeSpkCount (S : Setup) (q_on : Nat) : Nat := min q_on S.N_spk_tot
 
+/-- Upper bound on active one-time pre-keys created within `q_on` online queries. -/
 def activeOpkCount (S : Setup) (q_on : Nat) : Nat := min q_on S.N_opk_tot
 
+/-- Upper bound on active initiator sessions created within `q_on` online queries. -/
 def activeSendCount (S : Setup) (q_on : Nat) : Nat := min q_on S.N_send_tot
 
+/-- Upper bound on active OPK-bearing initiator sessions created within `q_on` online queries. -/
 def activeSendOpkCount (S : Setup) (q_on : Nat) : Nat := min q_on S.N_send_opk_tot
 
+/-- Upper bound on active honest X25519 public keys created within `q_on` online queries. -/
 def activeDhCount (S : Setup) (q_on : Nat) : Nat := min q_on S.N_dh
+
+/-- Active KEM δ-correctness term: union bound of honest decapsulation failure
+    (`KemDeltaCorrect P δ`) over active `(activeSendCount S q_on, activeSpkCount S q_on)`
+    session–pre-key pairs (`1×` factor via the `1/2`-weighted abort coupling in `KeyInd`). -/
+noncomputable def Security.kemDecapsFailureTermActive (S : Setup) (q_on : Nat) (δ : ℝ≥0∞) : ℝ≥0∞ :=
+  (activeSendCount S q_on : ℝ≥0∞) * (activeSpkCount S q_on : ℝ≥0∞) * δ
 
 /-- Activity-bounded upper bound on `KeyInd` advantage in the `-D DH` regime, obtained from
     `pqxdhKeyIndBound` by replacing static `Setup` capacities with `min q_on S.N_*`. -/
@@ -100,31 +113,5 @@ noncomputable def pqxdhKeyIndBoundActive
   2 * ((n_spk : ℝ≥0∞) * ((n_id : ℝ≥0∞) + (n_send : ℝ≥0∞)) +
     (n_id : ℝ≥0∞) * (n_send : ℝ≥0∞) +
     (n_opk : ℝ≥0∞) * (n_send_opk : ℝ≥0∞)) * epsGapDh
-
-/-- The activity-bounded advantage bound is at most the static capacity bound. -/
-theorem pqxdhKeyIndBoundActive_le
-    (S : Setup) (q_on : Nat)
-    (epsSig epsKemShCr epsGapDh : ℝ≥0∞) :
-    pqxdhKeyIndBoundActive S q_on epsSig epsKemShCr epsGapDh ≤
-      pqxdhKeyIndBound S epsSig epsKemShCr epsGapDh := by
-  unfold pqxdhKeyIndBoundActive pqxdhKeyIndBound
-    activeIdCount activeSpkCount activeOpkCount
-    activeSendCount activeSendOpkCount activeDhCount
-  dsimp only
-  have hid : min q_on S.N_id ≤ S.N_id := Nat.min_le_right _ _
-  have hspk : min q_on S.N_spk_tot ≤ S.N_spk_tot := Nat.min_le_right _ _
-  have hopk : min q_on S.N_opk_tot ≤ S.N_opk_tot := Nat.min_le_right _ _
-  have hsend : min q_on S.N_send_tot ≤ S.N_send_tot := Nat.min_le_right _ _
-  have hsopk : min q_on S.N_send_opk_tot ≤ S.N_send_opk_tot := Nat.min_le_right _ _
-  have hdh : min q_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
-  have hec : min q_on S.N_dh * (min q_on S.N_dh - 1) +
-      min q_on S.N_send_tot * (min q_on S.N_send_tot - 1) ≤
-      S.N_dh * (S.N_dh - 1) + S.N_send_tot * (S.N_send_tot - 1) :=
-    Nat.add_le_add (Nat.mul_le_mul hdh (Nat.sub_le_sub_right hdh 1))
-      (Nat.mul_le_mul hsend (Nat.sub_le_sub_right hsend 1))
-  have hkem : min q_on S.N_spk_tot * (min q_on S.N_spk_tot - 1) ≤
-      S.N_spk_tot * (S.N_spk_tot - 1) :=
-    Nat.mul_le_mul hspk (Nat.sub_le_sub_right hspk 1)
-  gcongr
 
 end SignalPqxdh

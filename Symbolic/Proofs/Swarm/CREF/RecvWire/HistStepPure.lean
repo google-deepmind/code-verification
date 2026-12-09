@@ -54,8 +54,7 @@ theorem rcvHist_quietPost {r : ProtocolSetup} {ms₀ pre post : List Move} {m : 
     TR.runTrace_append (ms₁ := ms₀ ++ pre ++ [m]), TR.runTrace_snoc]
   exact PureXplQuiet.quietExt_of_movesFrom _ post (movesFrom_mono (fun _ _ h => h.2) _ _ hpost)
 
-theorem rcvHist_avail_cases {r : ProtocolSetup} {ms : List Move} {p : Participant} {m : Move}
-    (hm : DecryptBy p m) :
+theorem rcvHist_avail_cases {r : ProtocolSetup} {ms : List Move} {p : Participant} {m : Move} (hm : DecryptBy p m) :
     ∀ st ∈ DY.Libsignal.Composed.Refinement.availableStates r (runTraceMoves r (ms ++ [m])),
       st ∈ DY.Libsignal.Composed.Refinement.availableStates r (runTraceMoves r ms) ∨
         ((runTraceMoves r (ms ++ [m])).at? ((runTraceMoves r (ms ++ [m])).length - 1) : Option HStE) =
@@ -64,8 +63,7 @@ theorem rcvHist_avail_cases {r : ProtocolSetup} {ms : List Move} {p : Participan
   | .decrypt _ stateIdx msgIdx pqIdx spqrMsgIdx wrapped, rfl =>
     exact TR.availableStates_move_decrypt_cases r ms p stateIdx msgIdx pqIdx spqrMsgIdx wrapped
   | .decryptSkipped _ stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped, rfl =>
-    exact TR.availableStates_move_decryptSkipped_cases r ms p stateIdx msgIdx skIdx pqIdx
-      spqrMsgIdx wrapped
+    exact TR.availableStates_move_decryptSkipped_cases r ms p stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped
 
 /-- Preserves `CHist` across a `DecryptBy p` move given `SkippedInstallByteFresh` preservation and
 a `StateRel` / `Nodup` / `RecRecvRkOk` witness whenever the move appends a new state for `p`. -/
@@ -82,8 +80,7 @@ theorem rcvHist_snoc_of_parts {interpretation : ExternInterpretation} {r : Proto
         TR.CHistStep.RecRecvRkOk rec') :
     CHist interpretation r S g (ms ++ [m]) := by
   by_cases hs : ∃ newSt : TRState,
-      ((runTraceMoves r (ms ++ [m])).at? ((runTraceMoves r (ms ++ [m])).length - 1) : Option HStE) =
-        some ⟨⟨p, newSt⟩⟩
+      ((runTraceMoves r (ms ++ [m])).at? ((runTraceMoves r (ms ++ [m])).length - 1) : Option HStE) = some ⟨⟨p, newSt⟩⟩
   · obtain ⟨newSt, hlast⟩ := hs
     obtain ⟨rec', hrel', hnd', hok'⟩ := hstore newSt hlast
     refine TR.CHistStep.cHist_step hch (fun st hst => ?_) hrel' hnd' hok' hbf
@@ -113,11 +110,9 @@ theorem rcvHist_idx_of_current {tr : ExecTrace} {p : Participant} {i : Nat} {st 
 
 theorem rcvHist_storeRel_of_inv {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move} {p : Participant} {b : HwBytes} {newSt : TRState}
-    (hinv : TR.PureTRRecordStateInv interpretation r S (pureTrSlots r) g ms
-      (fun q => if q = p then some b else none))
+    (hinv : TR.PureTRRecordStateInv interpretation r S (pureTrSlots r) g ms (fun q => if q = p then some b else none))
     (hlast : ((runTraceMoves r ms).at? ((runTraceMoves r ms).length - 1) : Option HStE) = some ⟨⟨p, newSt⟩⟩)
-    (hrole : ∀ (st₁ st₂ : TRState) (i j : Nat),
-      ((runTraceMoves r ms).at? i : Option HStE) = some ⟨⟨p, st₁⟩⟩ →
+    (hrole : ∀ (st₁ st₂ : TRState) (i j : Nat), ((runTraceMoves r ms).at? i : Option HStE) = some ⟨⟨p, st₁⟩⟩ →
       ((runTraceMoves r ms).at? j : Option HStE) = some ⟨⟨p, st₂⟩⟩ → st₁.initiator = st₂.initiator) :
     ∃ rec' : RecordRec, b = recordBytes rec' ∧ StateRel interpretation S g newSt rec' ∧
       (rec'.current.receiverChains.map ChainRec.senderRatchetKey).Nodup := by
@@ -133,10 +128,8 @@ theorem rcvHist_storeRel_of_inv {interpretation : ExternInterpretation} {r : Pro
 single-role snapshots for `p`, and `RecRecvRkOk` on `b`. -/
 theorem rcvHist_store_of_inv {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move} {p : Participant} {b : HwBytes}
-    (hinv : TR.PureTRRecordStateInv interpretation r S (pureTrSlots r) g ms
-      (fun q => if q = p then some b else none))
-    (hrole : ∀ (st₁ st₂ : TRState) (i j : Nat),
-      ((runTraceMoves r ms).at? i : Option HStE) = some ⟨⟨p, st₁⟩⟩ →
+    (hinv : TR.PureTRRecordStateInv interpretation r S (pureTrSlots r) g ms (fun q => if q = p then some b else none))
+    (hrole : ∀ (st₁ st₂ : TRState) (i j : Nat), ((runTraceMoves r ms).at? i : Option HStE) = some ⟨⟨p, st₁⟩⟩ →
       ((runTraceMoves r ms).at? j : Option HStE) = some ⟨⟨p, st₂⟩⟩ → st₁.initiator = st₂.initiator)
     (hok : ∀ rec' : RecordRec, b = recordBytes rec' → TR.CHistStep.RecRecvRkOk rec') :
     ∀ newSt : TRState,

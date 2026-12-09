@@ -53,9 +53,7 @@ theorem eraseIdx_counter_ne_of_nodup :
       exact hx_not_mem (by rw [hEq]; exact List.mem_map_of_mem hmkGen_mem)
     · exact eraseIdx_counter_ne_of_nodup hnd_xs hpos hmem_xs
 
-theorem mem_set_eq_or_exists_getElem?_ne {α : Type} :
-    ∀ (l : List α) (i : Nat) (x y : α),
-      y ∈ l.set i x →
+theorem mem_set_eq_or_exists_getElem?_ne {α : Type} : ∀ (l : List α) (i : Nat) (x y : α), y ∈ l.set i x →
       y = x ∨ ∃ j, j ≠ i ∧ l[j]? = some y
   | [], _, _, _, h => by simp at h
   | a :: l, 0, x, y, h => by
@@ -72,8 +70,7 @@ theorem mem_set_eq_or_exists_getElem?_ne {α : Type} :
       · exact Or.inl rfl
       · exact Or.inr ⟨j + 1, fun hEq => hj_ne (Nat.succ.inj hEq), by simp [hj]⟩
 
-theorem map_getElem?_ne_of_nodup {α β : Type} (f : α → β) :
-    ∀ {l : List α} {i j : Nat} {a b : α},
+theorem map_getElem?_ne_of_nodup {α β : Type} (f : α → β) : ∀ {l : List α} {i j : Nat} {a b : α},
       (l.map f).Nodup → l[i]? = some a → l[j]? = some b → j ≠ i → f b ≠ f a
   | [], _, _, _, _, _, hi, _, _ => by simp at hi
   | _ :: _, 0, 0, _, _, _, _, _, hne => absurd rfl hne
@@ -94,8 +91,7 @@ theorem map_getElem?_ne_of_nodup {α β : Type} (f : α → β) :
     obtain ⟨_, hnd_xs⟩ := List.nodup_cons.mp hnd
     exact map_getElem?_ne_of_nodup f hnd_xs hi hj (fun h => hne (congrArg Nat.succ h))
 
-theorem publicKey_serialize_inj {pk1 pk2 : PublicKey}
-    (h : pk1.serialize = pk2.serialize) : pk1 = pk2 := by
+theorem publicKey_serialize_inj {pk1 pk2 : PublicKey} (h : pk1.serialize = pk2.serialize) : pk1 = pk2 := by
   simp only [PublicKey.serialize, List.cons.injEq, true_and] at h
   exact publicKey_ext_bytes_toList h
 
@@ -104,19 +100,15 @@ and differs from `(pk.serialize, counter)` in either counter or sender ratchet k
 theorem takeSkippedKey_remaining_counter_ne_or_srk_ne
     {s s' : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))}
     {pk : PublicKey} {counter : BitVec 32} {mkGen : MessageKeyGenerator} {r2 : RatchetState}
-    (hTake : Mut.exec (RatchetState.takeSkippedKey pk counter) (ratchetStateOf s.state) =
-      (.ok (some mkGen), r2))
+    (hTake : Mut.exec (RatchetState.takeSkippedKey pk counter) (ratchetStateOf s.state) = (.ok (some mkGen), r2))
     (hs' : s'.state.receiverChains = r2.receiverChains)
     (hSrkNodup : (s.state.receiverChains.map ReceiverChain.senderRatchetKey).Nodup)
-    (hMksNodup : ∀ ch ∈ s.state.receiverChains,
-      (ch.messageKeys.map MessageKeyGenerator.counter).Nodup)
+    (hMksNodup : ∀ ch ∈ s.state.receiverChains, (ch.messageKeys.map MessageKeyGenerator.counter).Nodup)
     {c_k : ChainRec} (hc_k : c_k ∈ (sessionToRecordRec s').current.receiverChains)
     {k : BitVec 32 × HwBytes} (hk : k ∈ c_k.messageKeys) :
-    ∃ c_old ∈ (sessionToRecordRec s).current.receiverChains,
-      c_old.senderRatchetKey = c_k.senderRatchetKey ∧
+    ∃ c_old ∈ (sessionToRecordRec s).current.receiverChains, c_old.senderRatchetKey = c_k.senderRatchetKey ∧
       k ∈ c_old.messageKeys ∧
-      (UInt32.ofBitVec k.1 ≠ UInt32.ofBitVec counter ∨
-        c_old.senderRatchetKey ≠ pk.serialize) := by
+      (UInt32.ofBitVec k.1 ≠ UInt32.ofBitVec counter ∨ c_old.senderRatchetKey ≠ pk.serialize) := by
   obtain ⟨ci, ch, pos, _, hch, hsrk, _, hpos, hCnt, _, hR2, _⟩ := takeSkippedKey_ok_some_inv hTake
   have hchMem : ch ∈ s.state.receiverChains := mem_of_getElem?_some s.state.receiverChains ci ch hch
   simp only [sessionToRecordRec, sessionToSessionRec, hs', hR2, List.mem_map] at hc_k

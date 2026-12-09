@@ -306,30 +306,18 @@ variable {Γ Γ' : List PT}
 
 theorem qSigVerify_eval_congr (m : ℕ+) (e : Expr pqxdhOps Γ (.prod (B 32) (.prod (B m) (B 64))))
     (e' : Expr pqxdhOps Γ' (.prod (B 32) (.prod (B m) (B 64)))) (env : Env Γ) (env' : Env Γ')
-    (h : e.eval env = e'.eval env') : (qSigVerify m e).eval env = (qSigVerify m e').eval env' := by
-  have hc : ∀ {Γ₀ : List PT} (e₀ : Expr pqxdhOps Γ₀ (.prod (B 32) (.prod (B m) (B 64))))
-      (env₀ : Env Γ₀), (qSigVerify m e₀).eval env₀ =
-        (qSigVerify m (Γ := [.prod (B 32) (.prod (B m) (B 64))]) (.var .zero)).eval
-          (Env.cons (e₀.eval env₀) Env.nil) := fun _ _ => rfl
-  rw [hc e env, hc e' env', h]
+    (h : e.eval env = e'.eval env') : (qSigVerify m e).eval env = (qSigVerify m e').eval env' :=
+  congrArg (fun a => pqPrimIface.dec (.sigVerify m) a <$> liftM (OracleSpec.query (pqPrimIface.enc (.sigVerify m) a))) h
 
 theorem qKemEncaps_eval_congr (e : Expr pqxdhOps Γ (.prod (B 1568) (B 32)))
     (e' : Expr pqxdhOps Γ' (.prod (B 1568) (B 32))) (env : Env Γ) (env' : Env Γ')
-    (h : e.eval env = e'.eval env') : (qKemEncaps e).eval env = (qKemEncaps e').eval env' := by
-  have hc : ∀ {Γ₀ : List PT} (e₀ : Expr pqxdhOps Γ₀ (.prod (B 1568) (B 32))) (env₀ : Env Γ₀),
-      (qKemEncaps e₀).eval env₀ =
-        (qKemEncaps (Γ := [.prod (B 1568) (B 32)]) (.var .zero)).eval
-          (Env.cons (e₀.eval env₀) Env.nil) := fun _ _ => rfl
-  rw [hc e env, hc e' env', h]
+    (h : e.eval env = e'.eval env') : (qKemEncaps e).eval env = (qKemEncaps e').eval env' :=
+  congrArg (fun a => pqPrimIface.dec .kemEncaps a <$> liftM (OracleSpec.query (pqPrimIface.enc .kemEncaps a))) h
 
 theorem qX25519Base_eval_congr (e : Expr pqxdhOps Γ (B 32)) (e' : Expr pqxdhOps Γ' (B 32))
     (env : Env Γ) (env' : Env Γ') (h : e.eval env = e'.eval env') :
-    (qX25519Base e).eval env = (qX25519Base e').eval env' := by
-  have hc : ∀ {Γ₀ : List PT} (e₀ : Expr pqxdhOps Γ₀ (B 32)) (env₀ : Env Γ₀),
-      (qX25519Base e₀).eval env₀ =
-        (qX25519Base (Γ := [B 32]) (.var .zero)).eval (Env.cons (e₀.eval env₀) Env.nil) :=
-    fun _ _ => rfl
-  rw [hc e env, hc e' env', h]
+    (qX25519Base e).eval env = (qX25519Base e').eval env' :=
+  congrArg (fun a => pqPrimIface.dec .x25519Base a <$> liftM (OracleSpec.query (pqPrimIface.enc .x25519Base a))) h
 
 theorem sBytes32_eval_congr (env : Env Γ) (env' : Env Γ') :
     (gPrim (sBytes32 (Γ := Γ))).eval env = (gPrim (sBytes32 (Γ := Γ'))).eval env' := rfl
@@ -343,8 +331,8 @@ theorem computePos_congr (a b c d : Expr pqxdhOps Γ (B 32)) (a' b' c' d' : Expr
       (computePosC a₀ b₀ c₀ d₀).eval env₀ =
         (computePosC (Γ := [B 32, B 32, B 32, B 32]) (.var .zero) (.var (.succ .zero))
           (.var (.succ (.succ .zero))) (.var (.succ (.succ (.succ .zero))))).eval
-          (Env.cons (a₀.eval env₀) (Env.cons (b₀.eval env₀) (Env.cons (c₀.eval env₀)
-            (Env.cons (d₀.eval env₀) Env.nil)))) := fun _ _ _ _ _ => rfl
+          (.cons (a₀.eval env₀) (.cons (b₀.eval env₀) (.cons (c₀.eval env₀) (.cons (d₀.eval env₀) .nil)))) :=
+    fun _ _ _ _ _ => rfl
   rw [hcan a b c d env, hcan a' b' c' d' env', ha, hb, hc, hd]
 
 theorem computeOptPosInit_congr (a b : Expr pqxdhOps Γ (B 32))
@@ -358,7 +346,7 @@ theorem computeOptPosInit_congr (a b : Expr pqxdhOps Γ (B 32))
       (computeOptPosInitC a₀ b₀ o₀).eval env₀ =
         (computeOptPosInitC (Γ := [B 32, B 32, .opt (.prod U32 (B 32))]) (.var .zero)
           (.var (.succ .zero)) (.var (.succ (.succ .zero)))).eval
-          (Env.cons (a₀.eval env₀) (Env.cons (b₀.eval env₀) (Env.cons (o₀.eval env₀) Env.nil))) :=
+          (.cons (a₀.eval env₀) (.cons (b₀.eval env₀) (.cons (o₀.eval env₀) .nil))) :=
     fun _ _ _ _ => rfl
   rw [hcan a b o env, hcan a' b' o' env', ha, hb, ho]
 
@@ -380,9 +368,9 @@ theorem fgPatchShadow_eval_eq (kFg : ℕ) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : Li
         (.var (.succ (.succ (.succ (.succ (.succ .zero))))))
         (.var (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))
         (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))).eval
-        (Env.cons ((v p1).eval env) (Env.cons ((v p2).eval env) (Env.cons ((v p3).eval env)
-          (Env.cons ((v p4).eval env) (Env.cons ((v ss).eval env) (Env.cons (fgL.eval env)
-            (Env.cons (fgSess.eval env) (Env.cons (ctr.eval env) Env.nil)))))))) := rfl
+        (.cons ((v p1).eval env) (.cons ((v p2).eval env) (.cons ((v p3).eval env)
+          (.cons ((v p4).eval env) (.cons ((v ss).eval env) (.cons (fgL.eval env)
+            (.cons (fgSess.eval env) (.cons (ctr.eval env) .nil)))))))) := rfl
 
 theorem fgPatchShadow_congr (kFg : ℕ) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ Γ₁' Γ₂' Γ₃' Γ₄' Γ₅' Δ' : List PT}
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ]
@@ -403,8 +391,8 @@ theorem fgPatchShadow_congr (kFg : ℕ) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ Γ₁'
     (fgPatchShadowC kFg p1 p2 p3 p4 ss fgL fgSess ctr).eval env =
       (fgPatchShadowC kFg p1' p2' p3' p4' ss' fgL' fgSess' ctr').eval env' := by
   rw [fgPatchShadow_eval_eq kFg p1 p2 p3 p4 ss fgL fgSess ctr env,
-    fgPatchShadow_eval_eq kFg p1' p2' p3' p4' ss' fgL' fgSess' ctr' env', h1, h2, h3, h4, h5, h6,
-    h7, h8]
+    fgPatchShadow_eval_eq kFg p1' p2' p3' p4' ss' fgL' fgSess' ctr' env',
+    h1, h2, h3, h4, h5, h6, h7, h8]
 
 end Shared
 
@@ -478,58 +466,38 @@ second projection `P.pow8 (P.x25519Base _)`. -/
 
 private theorem sigVerify_len_64 (hP : CryptoWellFormedPrimitivesδ P) {pk msg sig : Bytes}
     (hv : P.sigVerify pk msg sig = true) : sig.length = 64 := by
-  rw [hP.sigVerify_eq_xeddsaVerifyRef] at hv
-  unfold xeddsaVerifyRef at hv
-  simp only [Bool.and_eq_true, beq_iff_eq] at hv
-  split_ifs at hv with hif
-  exact hif.1.2
-
-private theorem findML_pure_eval {α : Type} (g : α → Bool) :
-    ∀ l : List α,
-      _root_.ReductionDsl.findML (m := OracleComp PrimBaseSpec) (fun x => pure (g x)) l =
-        pure (l.find? g)
-  | [] => by simp [_root_.ReductionDsl.findML]
-  | x :: xs => by
-    simp only [_root_.ReductionDsl.findML, pure_bind, List.find?]
-    cases h : g x
-    · exact findML_pure_eval g xs
-    · rfl
-
-private theorem anyML_pure_eval {α : Type} (g : α → Bool) :
-    ∀ l : List α,
-      _root_.ReductionDsl.anyML (m := OracleComp PrimBaseSpec) (fun x => pure (g x)) l =
-        pure (l.any g)
-  | [] => by simp [_root_.ReductionDsl.anyML]
-  | x :: xs => by
-    simp only [_root_.ReductionDsl.anyML, pure_bind, List.any_cons]
-    cases h : g x
-    · simpa using anyML_pure_eval g xs
-    · simp
+  rw [hP.sigVerify_eq_xeddsaVerifyRef] at hv; unfold xeddsaVerifyRef at hv
+  simp only [Bool.and_eq_true, beq_iff_eq] at hv; split_ifs at hv with hif; exact hif.1.2
 
 private theorem findML_eq_pure {α : Type} {f : α → OracleComp PrimBaseSpec Bool} (g : α → Bool)
-    (hf : ∀ x, f x = pure (g x)) (l : List α) :
-    _root_.ReductionDsl.findML f l = pure (l.find? g) := by
-  have : f = fun x => pure (g x) := funext hf
-  rw [this]; exact findML_pure_eval g l
+    (hf : ∀ x, f x = pure (g x)) : ∀ l : List α, _root_.ReductionDsl.findML f l = pure (l.find? g)
+  | [] => by simp [_root_.ReductionDsl.findML]
+  | x :: xs => by
+    simp only [_root_.ReductionDsl.findML, hf, pure_bind, List.find?]
+    cases g x
+    · exact findML_eq_pure g hf xs
+    · rfl
 
 private theorem anyML_eq_pure {α : Type} {f : α → OracleComp PrimBaseSpec Bool} (g : α → Bool)
-    (hf : ∀ x, f x = pure (g x)) (l : List α) :
-    _root_.ReductionDsl.anyML f l = pure (l.any g) := by
-  have : f = fun x => pure (g x) := funext hf
-  rw [this]; exact anyML_pure_eval g l
+    (hf : ∀ x, f x = pure (g x)) : ∀ l : List α, _root_.ReductionDsl.anyML f l = pure (l.any g)
+  | [] => by simp [_root_.ReductionDsl.anyML]
+  | x :: xs => by
+    simp only [_root_.ReductionDsl.anyML, hf, pure_bind, List.any_cons]
+    cases g x
+    · simpa using anyML_eq_pure g hf xs
+    · simp
 
 private theorem simulateQ_primElimL_gPrim_sBytes32 {Γ₀ : List PT} (env₀ : Env Γ₀) :
     simulateQ (primElimL gapDhOracleSpec P) ((gPrim (sBytes32 (Γ := Γ₀))).eval env₀) =
       simulateQ (coinImplX gapDhOracleSpec)
         (_root_.SignalPqxdh.LegacyCosted.pqPrimIface.smp.samp .bytes32 ()) := by
   rw [gPrim_eval, simulateQ_primElimL_embedPrim]
-  change _root_.SignalPqxdh.Security.embedPrim (spec := gapDhOracleSpec)
-      (simulateQ (primElim0 P)
-        (simulateQ _root_.SignalPqxdh.LegacyCosted.pqPrimIface.fwdU
-          (_root_.SignalPqxdh.LegacyCosted.pqPrimIface.smp.samp .bytes32 ()))) = _
+  change _root_.SignalPqxdh.Security.embedPrim (spec := gapDhOracleSpec) (simulateQ (primElim0 P)
+    (simulateQ _root_.SignalPqxdh.LegacyCosted.pqPrimIface.fwdU
+      (_root_.SignalPqxdh.LegacyCosted.pqPrimIface.smp.samp .bytes32 ()))) = _
   generalize _root_.SignalPqxdh.LegacyCosted.pqPrimIface.smp.samp .bytes32 () = u
   induction u using OracleComp.inductionOn with
-  | pure a => rfl
+  | pure _ => rfl
   | query_bind n k ih =>
     have hstep :
         simulateQ _root_.SignalPqxdh.LegacyCosted.pqPrimIface.fwdU
@@ -538,18 +506,15 @@ private theorem simulateQ_primElimL_gPrim_sBytes32 {Γ₀ : List PT} (env₀ : E
           fun x => simulateQ _root_.SignalPqxdh.LegacyCosted.pqPrimIface.fwdU (k x) := by
       rw [simulateQ_bind]
       simp only [_root_.SignalPqxdh.LegacyCosted.pqPrimIface, simulateQ_query,
-        OracleQuery.input_query, OracleQuery.cont_query, id_map]
-      rfl
-    rw [hstep, simulateQ_bind, _root_.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh.embedPrim_bind']
+        OracleQuery.input_query, OracleQuery.cont_query, id_map]; rfl
     have hq :
         _root_.SignalPqxdh.Security.embedPrim (spec := gapDhOracleSpec)
           (simulateQ (primElim0 P) (liftM (OracleSpec.query (spec := PrimBaseSpec) (Sum.inl n)))) =
         liftM (OracleSpec.query (spec := PrimBaseSpec + gapDhOracleSpec) (Sum.inl (Sum.inl n))) := by
       unfold _root_.SignalPqxdh.Security.embedPrim
-      simp only [simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map,
-        primElim0]
-      rfl
-    rw [hq, simulateQ_bind]
+      simp only [simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map, primElim0]; rfl
+    rw [hstep, simulateQ_bind, _root_.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh.embedPrim_bind',
+      hq, simulateQ_bind]
     simp only [simulateQ_query, coinImplX, OracleQuery.input_query, OracleQuery.cont_query, id_map]
     exact congrArg _ (funext ih)
 
@@ -595,19 +560,15 @@ private theorem bind_resolveSigPk_primElimL {α : Type} (K : ℕ) {Γ₁ Δ₀ :
     (hk : ∀ sigPk : (B 32).denote, k sigPk = r) :
     (simulateQ (primElimL gapDhOracleSpec P) ((gPrim (resolveSigPkC S K st ik)).eval env₀) >>= k) =
       r := by
-  obtain ⟨sigPk, h⟩ := resolveSigPk_primElimL P S K st ik env₀
-  rw [h, pure_bind, hk sigPk]
+  obtain ⟨sigPk, h⟩ := resolveSigPk_primElimL P S K st ik env₀; rw [h, pure_bind, hk sigPk]
 
 private theorem orE_eval_loc {Γ₀ : List PT} (a b : Expr pqxdhOps Γ₀ .bool) (ρ : Env Γ₀) :
     (orE a b).eval ρ = (a.eval ρ || b.eval ρ) := by
-  simp only [orE, Expr.eval]
-  cases a.eval ρ <;> rfl
+  simp only [orE, Expr.eval]; cases a.eval ρ <;> rfl
 
 private theorem isSomeE_eval_loc {τ : PT} {Γ₀ : List PT} (e : Expr pqxdhOps Γ₀ (.opt τ))
-    (ρ : Env Γ₀) :
-    (isSomeE e).eval ρ = (e.eval ρ).isSome := by
-  simp only [isSomeE, Expr.eval]
-  cases e.eval ρ <;> rfl
+    (ρ : Env Γ₀) : (isSomeE e).eval ρ = (e.eval ρ).isSome := by
+  simp only [isSomeE, Expr.eval]; cases e.eval ρ <;> rfl
 
 private theorem koskBundleOkPows_primElimL (hP : CryptoWellFormedPrimitivesδ P) (K : ℕ)
     {Γ₁ Γ₂ Δ₀ : List PT} [Ext Γ₁ Δ₀] [Ext Γ₂ Δ₀]
@@ -621,46 +582,45 @@ private theorem koskBundleOkPows_primElimL (hP : CryptoWellFormedPrimitivesδ P)
         ((v bu).eval env₀).1.length = 32 ∧
         ((v bu).eval env₀).2.2.1.length = 32 ∧
         ∀ p, ((v bu).eval env₀).2.2.2.2.1 = some p → p.2.length = 32) := by
+  have hAnyLen : ∀ {α : Type} (l : List α) (g : α → Bytes) (n : ℕ) (pk : Bytes),
+      (∀ kv ∈ l, ∃ sk, g kv = P.pow8 (P.x25519Base sk)) →
+      (l.take n).any (fun kv => g kv == P.pow8 pk) = true → pk.length = 32 := by
+    intro α l g n pk hL hAny
+    obtain ⟨kv, hmem, heq⟩ := List.any_eq_true.mp hAny
+    obtain ⟨sk, hsk⟩ := hL kv (List.mem_of_mem_take hmem)
+    exact hP.pow8_base_len pk sk (by rw [← hsk]; exact (beq_iff_eq.mp heq).symm)
+  have hAdvLen : ∀ {pk : Bytes},
+      ((pows.eval env₀).take K).any (fun kv => kv.2 == P.pow8 pk) = true → pk.length = 32 :=
+    fun h => hAnyLen _ (fun kv : Bytes × Bytes => kv.2) K _ hInv.2.2.2 h
+  have hPrinLen : ∀ (pk : Bytes) (e : ℕ × _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.principalEntryTy.denote),
+      (((v st).eval env₀).2.1.take (min K S.N_dh)).find?
+        (fun e => P.pow8 pk == P.pow8 e.2.2.1) = some e → pk.length = 32 := by
+    intro pk e hFind
+    obtain ⟨sk, hsk⟩ := hInv.1 _ (List.mem_of_mem_take (List.mem_of_find?_eq_some hFind))
+    have hEq := List.find?_some hFind
+    exact hP.pow8_base_len pk sk (by rw [← hsk]; exact beq_iff_eq.mp hEq)
+  have hSpkLen : ∀ {pk : Bytes},
+      (((v st).eval env₀).2.2.1.take (min K S.N_dh)).any
+        (fun e => P.pow8 e.2.2.1 == P.pow8 pk) = true → pk.length = 32 :=
+    fun h => hAnyLen _ (fun e => P.pow8 e.2.2.1) (min K S.N_dh) _
+      (fun kv hkv => let ⟨sk, hsk⟩ := hInv.2.1 kv hkv; ⟨sk, congrArg P.pow8 hsk⟩) h
+  have hOpkLen : ∀ {pk : Bytes},
+      (((v st).eval env₀).2.2.2.1.take (min K S.N_dh)).any
+        (fun e => P.pow8 e.2.2.1 == P.pow8 pk) = true → pk.length = 32 :=
+    fun h => hAnyLen _ (fun e => P.pow8 e.2.2.1) (min K S.N_dh) _
+      (fun kv hkv => let ⟨sk, hsk⟩ := hInv.2.2.1 kv hkv; ⟨sk, congrArg P.pow8 hsk⟩) h
   rw [gPrim_eval, simulateQ_primElimL_embedPrim]
   simp only [koskBundleOkPowsC, findHonestC, isGameSpkC, isGameOpkC,
     letV, bindV, caseOptV, findMV, anyMV, Comp.eval, pure_bind, simulateQ_bind,
     simulateQ_findML, simulateQ_anyML]
   rw [findML_eq_pure (fun e => P.pow8 ((buIkB (v bu)).eval env₀) == P.pow8 e.2.2.1) (fun e => by
     rw [qPow8_eval_elim, pure_bind, qPow8_eval_elim, pure_bind, simulateQ_pure]
-    simp only [eqB, Expr.eval, v_eval_cons', v_zero_eval']; rfl)]
-  rw [pure_bind, qPow8_eval_elim, pure_bind]
-  rw [anyML_eq_pure (fun e => P.pow8 e.2.2.1 == P.pow8 ((buSpkB (v bu)).eval env₀)) (fun e => by
-    rw [qPow8_eval_elim, pure_bind, qPow8_eval_elim, pure_bind, simulateQ_pure]
-    simp only [eqB, Expr.eval, v_eval_cons', v_zero_eval']; rfl)]
-  rw [pure_bind, qPow8_eval_elim, pure_bind]
-  have hAdvLen : ∀ {pk : Bytes},
-      ((pows.eval env₀).take K).any (fun kv => kv.2 == P.pow8 pk) = true → pk.length = 32 := by
-    intro pk hAny
-    obtain ⟨kv, hmem, heq⟩ := List.any_eq_true.mp hAny
-    obtain ⟨sk, hsk⟩ := hInv.2.2.2 kv (List.mem_of_mem_take hmem)
-    exact hP.pow8_base_len pk sk (by rw [← hsk]; exact (beq_iff_eq.mp heq).symm)
-  have hPrinLen : ∀ (pk : Bytes) (e : ℕ × _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.principalEntryTy.denote),
-      (((v st).eval env₀).2.1.take (min K S.N_dh)).find?
-        (fun e => P.pow8 pk == P.pow8 e.2.2.1) = some e → pk.length = 32 := by
-    intro pk e hFind
-    have hmem := List.mem_of_mem_take (List.mem_of_find?_eq_some hFind)
-    have heq := List.find?_some hFind
-    obtain ⟨sk, hsk⟩ := hInv.1 _ hmem
-    exact hP.pow8_base_len pk sk (by rw [← hsk]; exact beq_iff_eq.mp heq)
-  have hSpkLen : ∀ {pk : Bytes},
-      (((v st).eval env₀).2.2.1.take (min K S.N_dh)).any
-        (fun e => P.pow8 e.2.2.1 == P.pow8 pk) = true → pk.length = 32 := by
-    intro pk hAny
-    obtain ⟨kv, hmem, heq⟩ := List.any_eq_true.mp hAny
-    obtain ⟨sk, hsk⟩ := hInv.2.1 kv (List.mem_of_mem_take hmem)
-    exact hP.pow8_base_len pk sk (by rw [← hsk]; exact (beq_iff_eq.mp heq).symm)
-  have hOpkLen : ∀ {pk : Bytes},
-      (((v st).eval env₀).2.2.2.1.take (min K S.N_dh)).any
-        (fun e => P.pow8 e.2.2.1 == P.pow8 pk) = true → pk.length = 32 := by
-    intro pk hAny
-    obtain ⟨kv, hmem, heq⟩ := List.any_eq_true.mp hAny
-    obtain ⟨sk, hsk⟩ := hInv.2.2.1 kv (List.mem_of_mem_take hmem)
-    exact hP.pow8_base_len pk sk (by rw [← hsk]; exact (beq_iff_eq.mp heq).symm)
+    simp only [eqB, Expr.eval, v_eval_cons', v_zero_eval']; rfl),
+    pure_bind, qPow8_eval_elim, pure_bind,
+    anyML_eq_pure (fun e => P.pow8 e.2.2.1 == P.pow8 ((buSpkB (v bu)).eval env₀)) (fun e => by
+      rw [qPow8_eval_elim, pure_bind, qPow8_eval_elim, pure_bind, simulateQ_pure]
+      simp only [eqB, Expr.eval, v_eval_cons', v_zero_eval']; rfl),
+    pure_bind, qPow8_eval_elim, pure_bind]
   simp only [Expr.eval, v_eval_cons']
   cases hbuOpk : ((v bu).eval env₀).2.2.2.2.1 with
   | none =>
@@ -669,89 +629,54 @@ private theorem koskBundleOkPows_primElimL (hP : CryptoWellFormedPrimitivesδ P)
       _root_.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh.embedPrim_pure']
     refine ⟨_, rfl, fun hok => ?_⟩
     simp only [orE_eval_loc, isSomeE_eval_loc, isAdvPowsE, eLet, eAny, eqB,
-      Expr.eval, v_eval_cons', v_zero_eval', Bool.and_eq_true, Bool.or_eq_true]
-      at hok
-    refine ⟨?_, ?_, fun p hp => by cases hp⟩
-    · rcases hok.1.1 with hF | hA
-      · obtain ⟨e, hf⟩ := Option.isSome_iff_exists.mp hF
-        exact hPrinLen _ _ hf
-      · exact hAdvLen hA
-    · rcases hok.1.2 with hG | hA
-      · exact hSpkLen hG
-      · exact hAdvLen hA
+      Expr.eval, v_eval_cons', v_zero_eval', Bool.and_eq_true, Bool.or_eq_true] at hok
+    exact ⟨hok.1.1.elim (fun hF => let ⟨e, hf⟩ := Option.isSome_iff_exists.mp hF; hPrinLen _ _ hf) hAdvLen,
+      hok.1.2.elim hSpkLen hAdvLen, fun _ hp => by cases hp⟩
   | some p =>
-    dsimp only []
-    simp only [simulateQ_bind, simulateQ_anyML]
+    dsimp only []; simp only [simulateQ_bind, simulateQ_anyML]
     rw [anyML_eq_pure (fun e => P.pow8 e.2.2.1 == P.pow8 p.2) (fun e => by
       rw [qPow8_eval_elim, pure_bind, qPow8_eval_elim, pure_bind, simulateQ_pure]
-      simp only [eqB, Expr.eval, v_eval_cons', v_zero_eval']; rfl)]
-    rw [pure_bind, qPow8_eval_elim, pure_bind]
+      simp only [eqB, Expr.eval, v_eval_cons', v_zero_eval']; rfl),
+      pure_bind, qPow8_eval_elim, pure_bind]
     simp only [simulateQ_pure, pure_bind,
       _root_.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh.embedPrim_pure']
     refine ⟨_, rfl, fun hok => ?_⟩
     simp only [orE_eval_loc, isSomeE_eval_loc, isAdvPowsE, eLet, eAny, eqB,
       Expr.eval, v_eval_cons', v_zero_eval', Bool.and_eq_true, Bool.or_eq_true] at hok
-    refine ⟨?_, ?_, fun q hq => ?_⟩
-    · rcases hok.1.1 with hF | hA
-      · obtain ⟨e, hf⟩ := Option.isSome_iff_exists.mp hF
-        exact hPrinLen _ _ hf
-      · exact hAdvLen hA
-    · rcases hok.1.2 with hG | hA
-      · exact hSpkLen hG
-      · exact hAdvLen hA
-    · injection hq with hq'; subst hq'
-      rcases hok.2 with hG | hA
-      · exact hOpkLen hG
-      · exact hAdvLen hA
+    exact ⟨hok.1.1.elim (fun hF => let ⟨e, hf⟩ := Option.isSome_iff_exists.mp hF; hPrinLen _ _ hf) hAdvLen,
+      hok.1.2.elim hSpkLen hAdvLen, fun q hq => by
+        injection hq with hq'; subst hq'; exact hok.2.elim hOpkLen hAdvLen⟩
 
 private theorem takeKB_eval_loc {w k : ℕ+} {Γ₀ : List PT} (e : Expr pqxdhOps Γ₀ (B w)) (ρ : Env Γ₀) :
     (takeKB w k e).eval ρ = (e.eval ρ).take k := rfl
-
 private theorem encEC_eval_loc {Γ₀ : List PT} (e : Expr pqxdhOps Γ₀ (B 32)) (ρ : Env Γ₀) :
     (encEC e).eval ρ = _root_.SignalPqxdh.TAG_EC_DJB :: e.eval ρ := rfl
-
 private theorem encKEM_eval_loc {Γ₀ : List PT} (e : Expr pqxdhOps Γ₀ (B 1568)) (ρ : Env Γ₀) :
     (encKEM e).eval ρ = _root_.SignalPqxdh.TAG_KYBER_1024 :: e.eval ρ := rfl
-
 private theorem letV_eval_loc {Γ₀ : List PT} {τ₁ τ₂ : PT} (e : Expr pqxdhOps Γ₀ τ₁)
     (k : Var (τ₁ :: Γ₀) τ₁ → Comp pqxdhOps pqGapDhIface (τ₁ :: Γ₀) τ₂) (ρ : Env Γ₀) :
-    (letV e k).eval ρ = (k .zero).eval (.cons (e.eval ρ) ρ) :=
-  pure_bind (e.eval ρ) _
-
+    (letV e k).eval ρ = (k .zero).eval (.cons (e.eval ρ) ρ) := pure_bind (e.eval ρ) _
 private theorem letV_eval_ex_loc {Γ₀ : List PT} {τ₁ τ₂ : PT} (e : Expr pqxdhOps Γ₀ τ₁)
     (k : Var (τ₁ :: Γ₀) τ₁ → Comp pqxdhOps pqGapDhIface (τ₁ :: Γ₀) τ₂) (ρ : Env Γ₀) :
-    ∃ a : τ₁.denote, (letV e k).eval ρ = (k .zero).eval (.cons a ρ) :=
-  ⟨e.eval ρ, letV_eval_loc e k ρ⟩
-
-private theorem bindV_eval_loc {Γ₀ : List PT} {τ₁ τ₂ : PT}
-    (m : Comp pqxdhOps pqGapDhIface Γ₀ τ₁)
+    ∃ a : τ₁.denote, (letV e k).eval ρ = (k .zero).eval (.cons a ρ) := ⟨e.eval ρ, letV_eval_loc e k ρ⟩
+private theorem bindV_eval_loc {Γ₀ : List PT} {τ₁ τ₂ : PT} (m : Comp pqxdhOps pqGapDhIface Γ₀ τ₁)
     (k : Var (τ₁ :: Γ₀) τ₁ → Comp pqxdhOps pqGapDhIface (τ₁ :: Γ₀) τ₂) (ρ : Env Γ₀) :
     (bindV m k).eval ρ = (m.eval ρ >>= fun a => (k .zero).eval (.cons a ρ)) := rfl
-
 private theorem ite_eval_loc {Γ₀ : List PT} {τ : PT} (b : Expr pqxdhOps Γ₀ .bool)
     (t e : Comp pqxdhOps pqGapDhIface Γ₀ τ) (ρ : Env Γ₀) :
     (Comp.ite b t e).eval ρ = if b.eval ρ then t.eval ρ else e.eval ρ := rfl
-
 private theorem caseOptV_eval_loc {Γ₀ : List PT} {τ₁ τ₂ : PT} (o : Expr pqxdhOps Γ₀ (.opt τ₁))
     (kn : Comp pqxdhOps pqGapDhIface Γ₀ τ₂)
     (ks : Var (τ₁ :: Γ₀) τ₁ → Comp pqxdhOps pqGapDhIface (τ₁ :: Γ₀) τ₂) (ρ : Env Γ₀) :
     (caseOptV o kn ks).eval ρ =
-      match o.eval ρ with
-      | none => kn.eval ρ
-      | some a => (ks .zero).eval (.cons a ρ) := by
-  simp only [caseOptV, Comp.eval]
-  cases o.eval ρ <;> rfl
-
+      match o.eval ρ with | none => kn.eval ρ | some a => (ks .zero).eval (.cons a ρ) := by
+  simp only [caseOptV, Comp.eval]; cases o.eval ρ <;> rfl
 private theorem ret_eval_loc {Γ₀ : List PT} {τ : PT} (e : Expr pqxdhOps Γ₀ τ) (ρ : Env Γ₀) :
     (Comp.ret (I := pqGapDhIface) e).eval ρ = pure (e.eval ρ) := rfl
-
 private theorem ite_false_loc {α : Type} {b : Bool} (h : b = false) (t e : α) :
-    (if b = true then t else e) = e := by
-  subst h; rfl
-
+    (if b = true then t else e) = e := by subst h; rfl
 private theorem ite_true_loc {α : Type} {b : Bool} (h : b = true) (t e : α) :
-    (if b = true then t else e) = t := by
-  subst h; rfl
+    (if b = true then t else e) = t := by subst h; rfl
 
 private theorem guardOkH_not_eval {Δ : List PT} (hasOpk : Bool)
     (bu : _root_.SignalPqxdh.LegacyCosted.bundleT.denote) (ρ : Env Δ) :
@@ -775,8 +700,184 @@ private theorem guardOkH_not_eval {Δ : List PT} (hasOpk : Bool)
       decide (bu.2.2.2.2.2.2.1.length = 1568) &&
       decide (bu.2.2.2.1.length = 64) &&
       decide (bu.2.2.2.2.2.2.2.length = 64)) := by
-  rcases bu with ⟨_, _, _, _, opk, _, _, _⟩
-  cases hasOpk <;> cases opk <;> rfl
+  rcases bu with ⟨_, _, _, _, opk, _, _, _⟩; cases hasOpk <;> cases opk <;> rfl
+
+set_option hygiene false in
+/-- Shared `guardOk = true` stepping prefix (up to `smVE_lift`) for both initiator legs. -/
+local macro "step_init_guard_true" uTy:term "," ev_t:tacticSeq "," rnone_t:tacticSeq : tactic => `(tactic| (
+  have hGuard' := hGuard
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hGuard'
+  rcases hGuard' with ⟨⟨⟨⟨⟨hOpkOk, hIkLen⟩, hSpkLen⟩, hPqLen⟩, hSig1Len⟩, hSig2Len⟩
+  have hOpkU_false :
+      (Expr.not (if hasOpk then isSomeE (buOpkB (v (Var.zero : Var (_ :: Δ) _)))
+        else .not (isSomeE (buOpkB (v (Var.zero : Var (_ :: Δ) _)))))).eval (Env.cons bu env) =
+      false := by
+    cases hasOpk <;> cases hopt : bu.2.2.2.2.1
+    · simp [isSomeE_eval_loc, Expr.eval, v_zero_eval', hopt]
+    · simp [hopt] at hOpkOk
+    · simp [hopt] at hOpkOk
+    · simp [isSomeE_eval_loc, Expr.eval, v_zero_eval', hopt]
+  rw [ite_false_loc (by rw [guardOkH_not_eval, hGuard]; rfl), ite_false_loc hOpkU_false]
+  refine CoinDropRel.of_eq (Eq.symm ?_)
+  simp only [letV, bindV, caseOptV]
+  refine ref_letG_eq _ _ _ _ _ _ _ _ (by cases hasOpk <;> ($ev_t)) fun _ => ?_
+  refine ref_ite _ _ _ _ _ _ _ _ _ _
+    ((sessSidAny_lift P f.kOn _ _ _ _ _ _ (by $ev_t) (by $ev_t)).symm) (fun _ => by $rnone_t) (fun _ => ?_)
+  refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _
+    ((prinFindX_congr f.kOn _ _ _ _ _ _ (stPrin_lift P _ _ _ _ (by $ev_t)) (by $ev_t)).symm)
+    (fun _ => by $rnone_t) (fun ue _ => ?_)
+  refine ref_pureR (u := $uTy) _ _ _ _ _ _ _
+    (by rw [gPrim_eval, simulateQ_primElimL_embedPrim, bundleP8_elim, embedPrim_pure']) ?_
+  refine ref_letR (u := $uTy) _ _ _ _ _ _ ?_
+  refine ref_letR (u := $uTy) _ _ _ _ _ _ ?_
+  refine ref_letR (u := $uTy) _ _ _ _ _ _ ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
+    (koskBundleOkPows_refine P S f.kOn _ _ _ _ _ _ _ _ _ _
+      (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t))) fun ok => ?_
+  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by $ev_t) (fun _ => by $rnone_t) (fun _ => ?_)
+  refine ref_letG_eq _ _ _ _ _ _ _ _ (by cases hasOpk <;> ($ev_t)) fun _ => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _ (sBytes32_eval_congr _ _)) fun ekSkRaw => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _ (sBytes32_eval_congr _ _)) fun coins => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
+    (resolveSigPk_refine P S f.kOn _ _ _ _ _ _ _ (by $ev_t) (by $ev_t) (by $ev_t))) fun sigPk => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
+    (congrArg _ (qSigVerify_eval_congr _ _ _ _ _ (by
+      simp only [encEC_eval_loc, takeKB_eval_loc, buSpkB, Expr.eval, v_eval_cons',
+        v_zero_eval', PNat.val_ofNat, List.take_of_length_le hSpkLen.le])))) fun v1 => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
+    (congrArg _ (qSigVerify_eval_congr _ _ _ _ _ (by
+      simp only [encKEM_eval_loc, takeKB_eval_loc, buPqspkB, Expr.eval, v_eval_cons',
+        v_zero_eval', PNat.val_ofNat, List.take_of_length_le hPqLen.le])))) fun v2 => ?_
+  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by $ev_t) (fun _ => by $rnone_t) (fun _ => ?_)
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
+    (congrArg _ (qKemEncaps_eval_congr _ _ _ _ (by $ev_t)))) fun krOpt => ?_
+  refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by $ev_t) (fun _ => by $rnone_t) (fun kr _ => ?_)
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
+    (congrArg _ (qX25519Base_eval_congr _ _ _ _ (by $ev_t)))) fun ekPkRaw => ?_
+  refine ref_letG_eq _ _ _ _ _ _ _ _ (by $ev_t) fun _ => ?_
+  refine ref_letG_eq _ _ _ _ _ _ _ _ (by $ev_t) fun _ => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
+    (lookupSpkSk_refine P S f.kOn _ _ _ _ _ _ _ _ (by $ev_t) (by $ev_t) (by $ev_t))) fun spkSk => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
+    (computePos_congr _ _ _ _ _ _ _ _ _ _ (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t))) fun p1 => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
+    (computePos_congr _ _ _ _ _ _ _ _ _ _ (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t))) fun p2 => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
+    (computePos_congr _ _ _ _ _ _ _ _ _ _ (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t))) fun p3 => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
+    (computeOptPosInit_congr _ _ _ _ _ _ _ _ (by $ev_t) (by $ev_t) (by $ev_t))) fun p4 => ?_
+  refine ref_letG_eq _ _ _ _ _ _ _ _ (by $ev_t) fun _ => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
+    (fgPatchShadow_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t))) fun patchR => ?_
+  refine ref_letG_eq _ _ _ _ _ _ _ _ (by $ev_t) fun _ => ?_
+  refine ref_letG_eq _ _ _ _ _ _ _ _ (by $ev_t) fun _ => ?_
+  refine ref_letG_eq _ _ _ _ _ _ _ _ (by $ev_t) fun _ => ?_
+  refine ref_letG_eq _ _ _ _ _ _ _ _ (by $ev_t) fun _ => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
+    (honestPeer_refine P S f.kOn _ _ _ _ _ _ (by $ev_t) (by $ev_t))) fun hp => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
+    (checkProv_refine P S f.kOn _ _ _ _ _ _ _ _ _
+      (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t) (by $ev_t))) fun prov => ?_
+  refine ref_letG _ _ (liftSe P) _ _ _ _ _ _ (by ($ev_t); cases bu.2.2.2.2.1 <;> rfl) fun _ => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _
+    (chooseInitRand_refine P S f.kOn _ _ _ _ _ _ (by exact hbSt) rfl) fun dkRand => ?_
+  refine ref_letG _ _ (liftSm P) _ _ _ _ _ _
+    (by exact smVE_lift P _ _ _ _ _ _ _ _ _ _ _ _ (by exact hsm) (by exact hbSt) rfl rfl rfl)
+    fun _ => ?_))
+
+set_option hygiene false in
+/-- Shared `guardOk = false` coin-drop proof for both initiator legs (after `conv_lhs => rw [hOutEq]`). -/
+local macro "solve_init_guard_false" : tactic => `(tactic| (
+  cases hopkU :
+      (Expr.not (if hasOpk then isSomeE (buOpkB (v (Var.zero : Var (_ :: Δ) _)))
+        else .not (isSomeE (buOpkB (v (Var.zero : Var (_ :: Δ) _)))))).eval (Env.cons bu env)
+  · rw [ite_false_loc rfl]
+    obtain ⟨sid_val, hSid⟩ := letV_eval_ex_loc _ _ (Env.cons bu env)
+    rw [hSid, ite_eval_loc]
+    cases hdup : (eAny f.kOn (stSess (v bSt)) fun s =>
+        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sidEq
+          (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.seSid (v s))
+            (v (Var.zero : Var (_root_.SignalPqxdh.LegacyCosted.sidT ::
+              _root_.SignalPqxdh.LegacyCosted.bundleT :: Δ) _))).eval
+        (Env.cons sid_val (Env.cons bu env))
+    · rw [ite_false_loc rfl, caseOptV_eval_loc]
+      cases hprin : (eFind f.kOn (stPrin (v bSt)) fun p => natEq (.fst (v p)) (.fst (v x))).eval
+          (Env.cons sid_val (Env.cons bu env)) with
+      | none =>
+        dsimp only []; rw [ret_eval_loc, simulateQ_pure, map_pure]
+        simp only [rNone, Expr.eval, v_eval_cons']; exact .refl _
+      | some ue =>
+        dsimp only []; rw [bindV_eval_loc, simulateQ_bind]
+        have hInv' : BaseKeysInv P ((v bSt).eval (Env.cons ue (Env.cons sid_val (Env.cons bu env))))
+            ((smPows (v sm)).eval (Env.cons ue (Env.cons sid_val (Env.cons bu env)))) := by
+          simpa only [smPows, Expr.eval, v_eval_cons'] using hInv
+        obtain ⟨ok, hOkEval, hOkLen⟩ := koskBundleOkPows_primElimL P S hP f.kOn bSt
+          (smPows (v sm)) (Var.zero : Var (_root_.SignalPqxdh.LegacyCosted.bundleT :: Δ) _)
+          (Env.cons ue (Env.cons sid_val (Env.cons bu env))) hInv'
+        rw [hOkEval, pure_bind, ite_eval_loc]
+        cases ok with
+        | false =>
+          rw [ite_true_loc (by rfl), ret_eval_loc, simulateQ_pure, map_pure]
+          simp only [rNone, Expr.eval, v_eval_cons']; exact .refl _
+        | true =>
+          rw [ite_false_loc (by rfl)]
+          obtain ⟨isTE_val, hIsTE⟩ := letV_eval_ex_loc _ _
+            (Env.cons true (Env.cons ue (Env.cons sid_val (Env.cons bu env))) : Env (.bool :: _))
+          rw [hIsTE, bindV_eval_loc, simulateQ_bind, map_bind, simulateQ_primElimL_gPrim_sBytes32]
+          obtain ⟨hIk32, hSpk32, hOpk32⟩ := hOkLen rfl
+          simp only [v_eval_cons', v_zero_eval'] at hIk32 hSpk32 hOpk32
+          have hOpkH_true :
+              (if hasOpk then
+                match bu.2.2.2.2.1 with | none => false | some p => decide (p.2.length = 32)
+               else !bu.2.2.2.2.1.isSome) = true := by
+            cases hasOpk <;> cases hopt : bu.2.2.2.2.1
+            · rfl
+            · simp [isSomeE_eval_loc, Expr.eval, v_zero_eval', hopt] at hopkU
+            · simp [isSomeE_eval_loc, Expr.eval, v_zero_eval', hopt] at hopkU
+            · simp [hOpk32 _ hopt]
+          have hBad3 : bu.2.2.2.2.2.2.1.length ≠ 1568 ∨
+              bu.2.2.2.1.length ≠ 64 ∨ bu.2.2.2.2.2.2.2.length ≠ 64 := by
+            by_cases h1 : bu.2.2.2.2.2.2.1.length = 1568
+            · by_cases h2 : bu.2.2.2.1.length = 64
+              · by_cases h3 : bu.2.2.2.2.2.2.2.length = 64
+                · exfalso; apply hGuard; rw [hOpkH_true, hIk32, hSpk32, h1, h2, h3]; rfl
+                · exact Or.inr (Or.inr h3)
+              · exact Or.inr (Or.inl h2)
+            · exact Or.inl h1
+          let u32 := _root_.SignalPqxdh.LegacyCosted.pqPrimIface.smp.samp .bytes32 ()
+          refine .trans _ _ _ (.dropUnif u32 _ _ (.dropUnif u32 _ _ (.refl _)))
+            (CoinDropRel.of_eq ?_)
+          refine congrArg _ (funext fun (ekSkRaw : (B 32).denote) => ?_)
+          rw [bindV_eval_loc, simulateQ_bind, map_bind, simulateQ_primElimL_gPrim_sBytes32]
+          refine congrArg _ (funext fun (coins : (B 32).denote) => Eq.symm ?_)
+          rw [bindV_eval_loc, simulateQ_bind, map_bind]
+          refine bind_resolveSigPk_primElimL P S f.kOn _ _ _ _ _ fun (sigPk : (B 32).denote) => ?_
+          rw [bindV_eval_loc, simulateQ_bind, qSigVerify_primElimL,
+            pure_bind, bindV_eval_loc, simulateQ_bind, qSigVerify_primElimL, pure_bind, ite_eval_loc]
+          by_cases hv :
+              (P.sigVerify sigPk (_root_.SignalPqxdh.encodeEC bu.2.2.1) bu.2.2.2.1 &&
+                P.sigVerify sigPk (_root_.SignalPqxdh.encodeKEM bu.2.2.2.2.2.2.1)
+                  bu.2.2.2.2.2.2.2) = true
+          · have hv12 := Bool.and_eq_true _ _ |>.mp hv
+            have hs1 := sigVerify_len_64 P hP hv12.1
+            have hs2 := sigVerify_len_64 P hP hv12.2
+            have hpqNe : bu.2.2.2.2.2.2.1.length ≠ 1568 :=
+              hBad3.elim id fun h => h.elim (absurd hs1) (absurd hs2)
+            rw [ite_false_loc (by simp [Expr.eval, v_eval_cons', v_zero_eval', hv]),
+              bindV_eval_loc, simulateQ_bind, qKemEncaps_primElimL, pure_bind, caseOptV_eval_loc]
+            simp only [Expr.eval, v_eval_cons', v_zero_eval']
+            rw [hP.kemEncaps_len_reject bu.2.2.2.2.2.2.1 coins hpqNe]
+            dsimp only []; rw [ret_eval_loc, simulateQ_pure, map_pure]
+            simp only [rNone, Expr.eval, v_eval_cons']
+          · have hvF := Bool.eq_false_iff.mpr hv
+            rw [ite_true_loc (by simp [Expr.eval, v_eval_cons', v_zero_eval', hvF]),
+              ret_eval_loc, simulateQ_pure, map_pure]
+            simp only [rNone, Expr.eval, v_eval_cons']
+    · rw [ite_true_loc rfl, ret_eval_loc, simulateQ_pure, map_pure]
+      simp only [rNone, Expr.eval, v_eval_cons']; exact .refl _
+  · rw [ite_true_loc rfl, ret_eval_loc, simulateQ_pure, map_pure]
+    simp only [rNone, Expr.eval, v_eval_cons']; exact .refl _))
 
 theorem initiateGdh2_refine (hP : CryptoWellFormedPrimitivesδ P) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ]
@@ -797,238 +898,24 @@ theorem initiateGdh2_refine (hP : CryptoWellFormedPrimitivesδ P) {Γ₁ Γ₂ �
   rw [letV_eval_loc, letV_eval_loc, ite_eval_loc, ite_eval_loc]
   have hbuEq : (Expr.snd (.snd (v x))).eval env' = (Expr.snd (.snd (v x))).eval env := by
     simp only [Expr.eval, hx]
-  rw [hbuEq]
-  set bu := (Expr.snd (.snd (v x))).eval env
+  rw [hbuEq]; set bu := (Expr.snd (.snd (v x))).eval env
   by_cases hGuard :
       ((if hasOpk then match bu.2.2.2.2.1 with | none => false | some p => decide (p.2.length = 32)
         else !bu.2.2.2.2.1.isSome) &&
-        decide (bu.1.length = 32) &&
-        decide (bu.2.2.1.length = 32) &&
-        decide (bu.2.2.2.2.2.2.1.length = 1568) &&
-        decide (bu.2.2.2.1.length = 64) &&
+        decide (bu.1.length = 32) && decide (bu.2.2.1.length = 32) &&
+        decide (bu.2.2.2.2.2.2.1.length = 1568) && decide (bu.2.2.2.1.length = 64) &&
         decide (bu.2.2.2.2.2.2.2.length = 64)) = true
-  · -- `guardOk = true`: hoisted and lifted unhoisted are propositionally equal
-    have hGuard' := hGuard
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hGuard'
-    rcases hGuard' with ⟨⟨⟨⟨⟨hOpkOk, hIkLen⟩, hSpkLen⟩, hPqLen⟩, hSig1Len⟩, hSig2Len⟩
-    have hOpkU_false :
-        (Expr.not (if hasOpk then isSomeE (buOpkB (v (Var.zero : Var (_ :: Δ) _)))
-          else .not (isSomeE (buOpkB (v (Var.zero : Var (_ :: Δ) _)))))).eval (Env.cons bu env) =
-        false := by
-      cases hasOpk <;> cases hopt : bu.2.2.2.2.1
-      · simp [isSomeE_eval_loc, Expr.eval, v_zero_eval', hopt]
-      · simp [hopt] at hOpkOk
-      · simp [hopt] at hOpkOk
-      · simp [isSomeE_eval_loc, Expr.eval, v_zero_eval', hopt]
-    rw [ite_false_loc (by rw [guardOkH_not_eval, hGuard]; rfl), ite_false_loc hOpkU_false]
-    refine CoinDropRel.of_eq (Eq.symm ?_)
-    simp only [letV, bindV, caseOptV]
-    -- sid
-    refine ref_letG_eq _ _ _ _ _ _ _ _ (by cases hasOpk <;> ev) fun _ => ?_
-    -- duplicate session
-    refine ref_ite _ _ _ _ _ _ _ _ _ _
-      ((sessSidAny_lift P f.kOn _ _ _ _ _ _ (by ev) (by ev)).symm) (fun _ => by rnone) (fun _ => ?_)
-    -- initiator principal
-    refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _
-      ((prinFindX_congr f.kOn _ _ _ _ _ _ (stPrin_lift P _ _ _ _ (by ev)) (by ev)).symm)
-      (fun _ => by rnone) (fun ue _ => ?_)
-    -- hoisted bundle pow8s (right only)
-    refine ref_pureR (u := .prod keyIndRespTy (.prod simTy fgSessCtrTy)) _ _ _ _ _ _ ?a ?hp8 ?_
-    case hp8 => rw [gPrim_eval, simulateQ_primElimL_embedPrim, bundleP8_elim, embedPrim_pure']
-    refine ref_letR (u := .prod keyIndRespTy (.prod simTy fgSessCtrTy)) _ _ _ _ _ _ ?_
-    refine ref_letR (u := .prod keyIndRespTy (.prod simTy fgSessCtrTy)) _ _ _ _ _ _ ?_
-    refine ref_letR (u := .prod keyIndRespTy (.prod simTy fgSessCtrTy)) _ _ _ _ _ _ ?_
-    -- KOSK bundle check
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-      (koskBundleOkPows_refine P S f.kOn _ _ _ _ _ _ _ _ _ _
-        (by ev) (by ev) (by ev) (by ev) (by ev) (by ev) (by ev))) fun ok => ?_
-    refine ref_ite _ _ _ _ _ _ _ _ _ _ (by ev) (fun _ => by rnone) (fun _ => ?_)
-    -- isTE
-    refine ref_letG_eq _ _ _ _ _ _ _ _ (by ev) fun _ => ?_
-    -- ekSkRaw, coins
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _ (sBytes32_eval_congr _ _)) fun ekSkRaw => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _ (sBytes32_eval_congr _ _)) fun coins => ?_
-    -- signing key
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-      (resolveSigPk_refine P S f.kOn _ _ _ _ _ _ _ (by ev) (by ev) (by ev))) fun sigPk => ?_
-    -- signature checks
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-      (congrArg _ (qSigVerify_eval_congr _ _ _ _ _ (by
-        simp only [encEC_eval_loc, takeKB_eval_loc, buSpkB, Expr.eval, v_eval_cons',
-          v_zero_eval', PNat.val_ofNat, List.take_of_length_le hSpkLen.le])))) fun v1 => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-      (congrArg _ (qSigVerify_eval_congr _ _ _ _ _ (by
-        simp only [encKEM_eval_loc, takeKB_eval_loc, buPqspkB, Expr.eval, v_eval_cons',
-          v_zero_eval', PNat.val_ofNat, List.take_of_length_le hPqLen.le])))) fun v2 => ?_
-    refine ref_ite _ _ _ _ _ _ _ _ _ _ (by ev) (fun _ => by rnone) (fun _ => ?_)
-    -- KEM
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-      (congrArg _ (qKemEncaps_eval_congr _ _ _ _ (by ev)))) fun krOpt => ?_
-    refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by ev) (fun _ => by rnone) (fun kr _ => ?_)
-    -- ephemeral key
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-      (congrArg _ (qX25519Base_eval_congr _ _ _ _ (by ev)))) fun ekPkRaw => ?_
-    refine ref_letG_eq _ _ _ _ _ _ _ _ (by ev) fun _ => ?_
-    refine ref_letG_eq _ _ _ _ _ _ _ _ (by ev) fun _ => ?_
-    -- signed-prekey secret
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-      (lookupSpkSk_refine P S f.kOn _ _ _ _ _ _ _ _ (by ev) (by ev) (by ev))) fun spkSk => ?_
-    -- DH positions
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (computePos_congr _ _ _ _ _ _ _ _ _ _ (by ev) (by ev) (by ev) (by ev))) fun p1 => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (computePos_congr _ _ _ _ _ _ _ _ _ _ (by ev) (by ev) (by ev) (by ev))) fun p2 => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (computePos_congr _ _ _ _ _ _ _ _ _ _ (by ev) (by ev) (by ev) (by ev))) fun p3 => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (computeOptPosInit_congr _ _ _ _ _ _ _ _ (by ev) (by ev) (by ev))) fun p4 => ?_
-    refine ref_letG_eq _ _ _ _ _ _ _ _ (by ev) fun _ => ?_
-    -- forgery-table patch
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (fgPatchShadow_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-        (by ev) (by ev) (by ev) (by ev) (by ev) (by ev) (by ev) (by ev))) fun patchR => ?_
-    refine ref_letG_eq _ _ _ _ _ _ _ _ (by ev) fun _ => ?_
-    refine ref_letG_eq _ _ _ _ _ _ _ _ (by ev) fun _ => ?_
-    refine ref_letG_eq _ _ _ _ _ _ _ _ (by ev) fun _ => ?_
-    refine ref_letG_eq _ _ _ _ _ _ _ _ (by ev) fun _ => ?_
-    -- peer lookups
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-      (honestPeer_refine P S f.kOn _ _ _ _ _ _ (by ev) (by ev))) fun hp => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-      (checkProv_refine P S f.kOn _ _ _ _ _ _ _ _ _
-        (by ev) (by ev) (by ev) (by ev) (by ev) (by ev) (by ev))) fun prov => ?_
-    -- new session entry
-    refine ref_letG _ _ (liftSe P) _ _ _ _ _ _
-      (by ev; cases bu.2.2.2.2.1 <;> rfl) fun _ => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _
-      (chooseInitRand_refine P S f.kOn _ _ _ _ _ _ (by exact hbSt) rfl) fun dkRand => ?_
-    refine ref_letG _ _ (liftSm P) _ _ _ _ _ _
-      (by exact smVE_lift P _ _ _ _ _ _ _ _ _ _ _ _ (by exact hsm) (by exact hbSt) rfl rfl rfl)
-      fun _ => ?_
+  · step_init_guard_true (Ty.prod keyIndRespTy (.prod simTy fgSessCtrTy)), ev, rnone
     refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
       (findHonest_refine P S f.kOn _ _ _ _ _ _ (by ev) (by ev))) fun fh => ?_
-    refine ref_ret _ _ _ _ _ _ ?_
-    cases fh <;> ev
-  · -- `guardOk = false`: hoisted rejects immediately; unhoisted rejects before or right after coins
-    have hGuardF :
-        ((if hasOpk then match bu.2.2.2.2.1 with | none => false | some p => decide (p.2.length = 32)
-          else !bu.2.2.2.2.1.isSome) &&
-          decide (bu.1.length = 32) &&
-          decide (bu.2.2.1.length = 32) &&
-          decide (bu.2.2.2.2.2.2.1.length = 1568) &&
-          decide (bu.2.2.2.1.length = 64) &&
-          decide (bu.2.2.2.2.2.2.2.length = 64)) = false :=
-      Bool.eq_false_iff.mpr hGuard
+    refine ref_ret _ _ _ _ _ _ ?_; cases fh <;> ev
+  · have hGuardF := Bool.eq_false_iff.mpr hGuard
     rw [ite_true_loc (by rw [guardOkH_not_eval, hGuardF]; rfl), ret_eval_loc, simulateQ_pure]
     have hOutEq : (Expr.pair rNone (.pair (v sm) (v fgSh))).eval (Env.cons bu env') =
         (rNone.eval (Env.cons bu env), (liftSm P ((v sm).eval env), (v fgSh).eval env)) := by
       simp only [rNone, Expr.eval, v_eval_cons', hsm, hfg]
     conv_lhs => rw [hOutEq]
-    cases hopkU :
-        (Expr.not (if hasOpk then isSomeE (buOpkB (v (Var.zero : Var (_ :: Δ) _)))
-          else .not (isSomeE (buOpkB (v (Var.zero : Var (_ :: Δ) _)))))).eval (Env.cons bu env)
-    · rw [ite_false_loc rfl]
-      obtain ⟨sid_val, hSid⟩ := letV_eval_ex_loc _ _ (Env.cons bu env)
-      rw [hSid, ite_eval_loc]
-      cases hdup : (eAny f.kOn (stSess (v bSt)) fun s =>
-          _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sidEq
-            (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.seSid (v s))
-              (v (Var.zero : Var (_root_.SignalPqxdh.LegacyCosted.sidT ::
-                _root_.SignalPqxdh.LegacyCosted.bundleT :: Δ) _))).eval
-          (Env.cons sid_val (Env.cons bu env))
-      · rw [ite_false_loc rfl, caseOptV_eval_loc]
-        cases hprin : (eFind f.kOn (stPrin (v bSt)) fun p => natEq (.fst (v p)) (.fst (v x))).eval
-            (Env.cons sid_val (Env.cons bu env)) with
-        | none =>
-          dsimp only []
-          rw [ret_eval_loc, simulateQ_pure, map_pure]
-          simp only [rNone, Expr.eval, v_eval_cons']; exact .refl _
-        | some ue =>
-          dsimp only []
-          rw [bindV_eval_loc, simulateQ_bind]
-          have hInv' : BaseKeysInv P ((v bSt).eval
-              (Env.cons ue (Env.cons sid_val (Env.cons bu env))))
-              ((smPows (v sm)).eval
-                (Env.cons ue (Env.cons sid_val (Env.cons bu env)))) := by
-            simpa only [smPows, Expr.eval, v_eval_cons'] using hInv
-          obtain ⟨ok, hOkEval, hOkLen⟩ := koskBundleOkPows_primElimL P S hP f.kOn bSt
-            (smPows (v sm)) (Var.zero : Var (_root_.SignalPqxdh.LegacyCosted.bundleT :: Δ) _)
-            (Env.cons ue (Env.cons sid_val (Env.cons bu env))) hInv'
-          rw [hOkEval, pure_bind, ite_eval_loc]
-          cases ok with
-          | false =>
-            rw [ite_true_loc (by rfl), ret_eval_loc, simulateQ_pure, map_pure]
-            simp only [rNone, Expr.eval, v_eval_cons']; exact .refl _
-          | true =>
-            rw [ite_false_loc (by rfl)]
-            obtain ⟨isTE_val, hIsTE⟩ := letV_eval_ex_loc _ _
-              (Env.cons true (Env.cons ue (Env.cons sid_val (Env.cons bu env))) : Env (.bool :: _))
-            rw [hIsTE, bindV_eval_loc, simulateQ_bind,
-              map_bind, simulateQ_primElimL_gPrim_sBytes32]
-            obtain ⟨hIk32, hSpk32, hOpk32⟩ := hOkLen rfl
-            simp only [v_eval_cons', v_zero_eval'] at hIk32 hSpk32 hOpk32
-            have hOpkH_true :
-                (if hasOpk then
-                  match bu.2.2.2.2.1 with | none => false | some p => decide (p.2.length = 32)
-                 else !bu.2.2.2.2.1.isSome) = true := by
-              cases hasOpk <;> cases hopt : bu.2.2.2.2.1
-              · rfl
-              · simp [isSomeE_eval_loc, Expr.eval, v_zero_eval', hopt] at hopkU
-              · simp [isSomeE_eval_loc, Expr.eval, v_zero_eval', hopt] at hopkU
-              · simp [hOpk32 _ hopt]
-            have hBad3 : bu.2.2.2.2.2.2.1.length ≠ 1568 ∨
-                bu.2.2.2.1.length ≠ 64 ∨ bu.2.2.2.2.2.2.2.length ≠ 64 := by
-              by_cases h1 : bu.2.2.2.2.2.2.1.length = 1568
-              · by_cases h2 : bu.2.2.2.1.length = 64
-                · by_cases h3 : bu.2.2.2.2.2.2.2.length = 64
-                  · exfalso; apply hGuard
-                    rw [hOpkH_true, hIk32, hSpk32, h1, h2, h3]; rfl
-                  · exact Or.inr (Or.inr h3)
-                · exact Or.inr (Or.inl h2)
-              · exact Or.inl h1
-            let u32 := _root_.SignalPqxdh.LegacyCosted.pqPrimIface.smp.samp .bytes32 ()
-            refine .trans _ _ _ (.dropUnif u32 _ _ (.dropUnif u32 _ _ (.refl _)))
-              (CoinDropRel.of_eq ?_)
-            refine congrArg _ (funext fun (ekSkRaw : (B 32).denote) => ?_)
-            rw [bindV_eval_loc, simulateQ_bind, map_bind, simulateQ_primElimL_gPrim_sBytes32]
-            refine congrArg _ (funext fun (coins : (B 32).denote) => Eq.symm ?_)
-            rw [bindV_eval_loc, simulateQ_bind, map_bind]
-            refine bind_resolveSigPk_primElimL P S f.kOn _ _ _ _ _ fun (sigPk : (B 32).denote) => ?_
-            rw [bindV_eval_loc, simulateQ_bind, qSigVerify_primElimL,
-              pure_bind, bindV_eval_loc, simulateQ_bind, qSigVerify_primElimL, pure_bind,
-              ite_eval_loc]
-            by_cases hv :
-                (P.sigVerify sigPk (_root_.SignalPqxdh.encodeEC bu.2.2.1) bu.2.2.2.1 &&
-                  P.sigVerify sigPk (_root_.SignalPqxdh.encodeKEM bu.2.2.2.2.2.2.1)
-                    bu.2.2.2.2.2.2.2) = true
-            · have hv12 : P.sigVerify sigPk (_root_.SignalPqxdh.encodeEC bu.2.2.1) bu.2.2.2.1 = true ∧
-                  P.sigVerify sigPk (_root_.SignalPqxdh.encodeKEM bu.2.2.2.2.2.2.1)
-                    bu.2.2.2.2.2.2.2 = true := by
-                simpa only [Bool.and_eq_true] using hv
-              have hs1 := sigVerify_len_64 P hP hv12.1
-              have hs2 := sigVerify_len_64 P hP hv12.2
-              have hpqNe : bu.2.2.2.2.2.2.1.length ≠ 1568 := by
-                rcases hBad3 with h | h | h
-                · exact h
-                · exact absurd hs1 h
-                · exact absurd hs2 h
-              rw [ite_false_loc (by
-                simp [Expr.eval, v_eval_cons', v_zero_eval', hv]),
-                bindV_eval_loc, simulateQ_bind, qKemEncaps_primElimL, pure_bind, caseOptV_eval_loc]
-              simp only [Expr.eval, v_eval_cons', v_zero_eval']
-              rw [hP.kemEncaps_len_reject bu.2.2.2.2.2.2.1 coins hpqNe]
-              dsimp only []
-              rw [ret_eval_loc, simulateQ_pure, map_pure]
-              simp only [rNone, Expr.eval, v_eval_cons']
-            · have hvF := Bool.eq_false_iff.mpr hv
-              rw [ite_true_loc (by
-                simp [Expr.eval, v_eval_cons', v_zero_eval', hvF]),
-                ret_eval_loc, simulateQ_pure, map_pure]
-              simp only [rNone, Expr.eval, v_eval_cons']
-      · rw [ite_true_loc rfl, ret_eval_loc, simulateQ_pure, map_pure]
-        simp only [rNone, Expr.eval, v_eval_cons']; exact .refl _
-    · rw [ite_true_loc rfl, ret_eval_loc, simulateQ_pure, map_pure]
-      simp only [rNone, Expr.eval, v_eval_cons']; exact .refl _
+    solve_init_guard_false
 
 set_option hygiene false in
 /-- Evaluation normaliser for the active leg (adds `sendOpkCnt`). -/
@@ -1053,14 +940,13 @@ private theorem initiateGdhActive_refine_true
     (hfg : (v fgSh).eval env' = (v fgSh).eval env)
     (hx : (v x).eval env' = (v x).eval env)
     (hcnt : (v sendOpkCnt).eval env' = (v sendOpkCnt).eval env)
+    (bu : _root_.SignalPqxdh.LegacyCosted.bundleT.denote)
+    (hbu : bu = (Expr.snd (.snd (v x))).eval env)
     (hGuard :
-      let bu := (Expr.snd (.snd (v x))).eval env
       ((if hasOpk then match bu.2.2.2.2.1 with | none => false | some p => decide (p.2.length = 32)
         else !bu.2.2.2.2.1.isSome) &&
-        decide (bu.1.length = 32) &&
-        decide (bu.2.2.1.length = 32) &&
-        decide (bu.2.2.2.2.2.2.1.length = 1568) &&
-        decide (bu.2.2.2.1.length = 64) &&
+        decide (bu.1.length = 32) && decide (bu.2.2.1.length = 32) &&
+        decide (bu.2.2.2.2.2.2.1.length = 1568) && decide (bu.2.2.2.1.length = 64) &&
         decide (bu.2.2.2.2.2.2.2.length = 64)) = true) :
     CoinDropRel
       (simulateQ (primElimL gapDhOracleSpec P)
@@ -1070,115 +956,13 @@ private theorem initiateGdhActive_refine_true
           ((initiateGdhActiveShadowInnerB S f pa sm bSt fgSh sendOpkCnt hasOpk x).eval env)) := by
   unfold initiateGdhActiveShadowInnerB initiateGdhActiveShadowInnerBH
   rw [letV_eval_loc, letV_eval_loc, ite_eval_loc, ite_eval_loc]
-  have hbuEq : (Expr.snd (.snd (v x))).eval env' = (Expr.snd (.snd (v x))).eval env := by
-    simp only [Expr.eval, hx]
-  rw [hbuEq]
-  dsimp only [] at hGuard
-  set bu := (Expr.snd (.snd (v x))).eval env
-  have hGuard' := hGuard
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hGuard'
-  rcases hGuard' with ⟨⟨⟨⟨⟨hOpkOk, hIkLen⟩, hSpkLen⟩, hPqLen⟩, hSig1Len⟩, hSig2Len⟩
-  have hOpkU_false :
-      (Expr.not (if hasOpk then isSomeE (buOpkB (v (Var.zero : Var (_ :: Δ) _)))
-        else .not (isSomeE (buOpkB (v (Var.zero : Var (_ :: Δ) _)))))).eval (Env.cons bu env) =
-      false := by
-    cases hasOpk <;> cases hopt : bu.2.2.2.2.1
-    · simp [isSomeE_eval_loc, Expr.eval, v_zero_eval', hopt]
-    · simp [hopt] at hOpkOk
-    · simp [hopt] at hOpkOk
-    · simp [isSomeE_eval_loc, Expr.eval, v_zero_eval', hopt]
-  rw [ite_false_loc (by rw [guardOkH_not_eval, hGuard]; rfl), ite_false_loc hOpkU_false]
-  refine CoinDropRel.of_eq (Eq.symm ?_)
-  simp only [letV, bindV, caseOptV]
-  -- sid
-  refine ref_letG_eq _ _ _ _ _ _ _ _ (by cases hasOpk <;> eva) fun _ => ?_
-  -- duplicate session
-  refine ref_ite _ _ _ _ _ _ _ _ _ _
-    ((sessSidAny_lift P f.kOn _ _ _ _ _ _ (by eva) (by eva)).symm)
-      (fun _ => by rnonea) (fun _ => ?_)
-  -- initiator principal
-  refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _
-    ((prinFindX_congr f.kOn _ _ _ _ _ _ (stPrin_lift P _ _ _ _ (by eva)) (by eva)).symm)
-    (fun _ => by rnonea) (fun ue _ => ?_)
-  -- hoisted bundle pow8s (right only)
-  refine ref_pureR (u := .prod keyIndRespTy (.prod (.prod simTy fgSessCtrTy) .nat))
-    _ _ _ _ _ _ ?a ?hp8 ?_
-  case hp8 => rw [gPrim_eval, simulateQ_primElimL_embedPrim, bundleP8_elim, embedPrim_pure']
-  refine ref_letR (u := .prod keyIndRespTy (.prod (.prod simTy fgSessCtrTy) .nat)) _ _ _ _ _ _ ?_
-  refine ref_letR (u := .prod keyIndRespTy (.prod (.prod simTy fgSessCtrTy) .nat)) _ _ _ _ _ _ ?_
-  refine ref_letR (u := .prod keyIndRespTy (.prod (.prod simTy fgSessCtrTy) .nat)) _ _ _ _ _ _ ?_
-  -- KOSK bundle check
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (koskBundleOkPows_refine P S f.kOn _ _ _ _ _ _ _ _ _ _
-      (by eva) (by eva) (by eva) (by eva) (by eva) (by eva) (by eva))) fun ok => ?_
-  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by eva) (fun _ => by rnonea) (fun _ => ?_)
-  -- isTE
-  refine ref_letG_eq _ _ _ _ _ _ _ _ (by cases hasOpk <;> eva) fun _ => ?_
-  -- ekSkRaw, coins
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _ (sBytes32_eval_congr _ _)) fun ekSkRaw => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _ (sBytes32_eval_congr _ _)) fun coins => ?_
-  -- signing key
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (resolveSigPk_refine P S f.kOn _ _ _ _ _ _ _ (by eva) (by eva) (by eva))) fun sigPk => ?_
-  -- signature checks
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (congrArg _ (qSigVerify_eval_congr _ _ _ _ _ (by
-      simp only [encEC_eval_loc, takeKB_eval_loc, buSpkB, Expr.eval, v_eval_cons',
-        v_zero_eval', PNat.val_ofNat, List.take_of_length_le hSpkLen.le])))) fun v1 => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (congrArg _ (qSigVerify_eval_congr _ _ _ _ _ (by
-      simp only [encKEM_eval_loc, takeKB_eval_loc, buPqspkB, Expr.eval, v_eval_cons',
-        v_zero_eval', PNat.val_ofNat, List.take_of_length_le hPqLen.le])))) fun v2 => ?_
-  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by eva) (fun _ => by rnonea) (fun _ => ?_)
-  -- KEM
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (congrArg _ (qKemEncaps_eval_congr _ _ _ _ (by eva)))) fun krOpt => ?_
-  refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by eva) (fun _ => by rnonea) (fun kr _ => ?_)
-  -- ephemeral key
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (congrArg _ (qX25519Base_eval_congr _ _ _ _ (by eva)))) fun ekPkRaw => ?_
-  refine ref_letG_eq _ _ _ _ _ _ _ _ (by eva) fun _ => ?_
-  refine ref_letG_eq _ _ _ _ _ _ _ _ (by eva) fun _ => ?_
-  -- signed-prekey secret
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (lookupSpkSk_refine P S f.kOn _ _ _ _ _ _ _ _ (by eva) (by eva) (by eva))) fun spkSk => ?_
-  -- DH positions
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-    (computePos_congr _ _ _ _ _ _ _ _ _ _ (by eva) (by eva) (by eva) (by eva))) fun p1 => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-    (computePos_congr _ _ _ _ _ _ _ _ _ _ (by eva) (by eva) (by eva) (by eva))) fun p2 => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-    (computePos_congr _ _ _ _ _ _ _ _ _ _ (by eva) (by eva) (by eva) (by eva))) fun p3 => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-    (computeOptPosInit_congr _ _ _ _ _ _ _ _ (by eva) (by eva) (by eva))) fun p4 => ?_
-  refine ref_letG_eq _ _ _ _ _ _ _ _ (by eva) fun _ => ?_
-  -- forgery-table patch
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-    (fgPatchShadow_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      (by eva) (by eva) (by eva) (by eva) (by eva) (by eva) (by eva) (by eva))) fun patchR => ?_
-  refine ref_letG_eq _ _ _ _ _ _ _ _ (by eva) fun _ => ?_
-  refine ref_letG_eq _ _ _ _ _ _ _ _ (by eva) fun _ => ?_
-  refine ref_letG_eq _ _ _ _ _ _ _ _ (by eva) fun _ => ?_
-  refine ref_letG_eq _ _ _ _ _ _ _ _ (by eva) fun _ => ?_
-  -- peer lookups
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (honestPeer_refine P S f.kOn _ _ _ _ _ _ (by eva) (by eva))) fun hp => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (checkProv_refine P S f.kOn _ _ _ _ _ _ _ _ _
-      (by eva) (by eva) (by eva) (by eva) (by eva) (by eva) (by eva))) fun prov => ?_
-  -- new session entry
-  refine ref_letG _ _ (liftSe P) _ _ _ _ _ _
-    (by eva; cases bu.2.2.2.2.1 <;> rfl) fun _ => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _
-    (chooseInitRand_refine P S f.kOn _ _ _ _ _ _ (by exact hbSt) rfl) fun dkRand => ?_
-  refine ref_letG _ _ (liftSm P) _ _ _ _ _ _
-    (by exact smVE_lift P _ _ _ _ _ _ _ _ _ _ _ _ (by exact hsm) (by exact hbSt) rfl rfl rfl)
-    fun _ => ?_
+  have hbuEq : (Expr.snd (.snd (v x))).eval env' = bu := by simp only [hbu, Expr.eval, hx]
+  rw [hbuEq, ← hbu]
+  step_init_guard_true (Ty.prod keyIndRespTy (.prod (.prod simTy fgSessCtrTy) .nat)), eva, rnonea
   refine ref_letG_eq _ _ _ _ _ _ _ _ (by cases hasOpk <;> eva) fun _ => ?_
   refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
     (findHonest_refine P S f.kOn _ _ _ _ _ _ (by eva) (by eva))) fun fh => ?_
-  refine ref_ret _ _ _ _ _ _ ?_
-  cases fh <;> eva
+  refine ref_ret _ _ _ _ _ _ ?_; cases fh <;> eva
 
 theorem initiateGdhActive_refine (hP : CryptoWellFormedPrimitivesδ P) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Γ₆ Δ : List PT}
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] [Ext Γ₆ Δ]
@@ -1198,33 +982,20 @@ theorem initiateGdhActive_refine (hP : CryptoWellFormedPrimitivesδ P) {Γ₁ Γ
       ((fun r => (r.1, ((liftSm P r.2.1.1, r.2.1.2), r.2.2))) <$>
         simulateQ (primElimL gapDhOracleSpec P)
           ((initiateGdhActiveShadowInnerB S f pa sm bSt fgSh sendOpkCnt hasOpk x).eval env)) := by
+  set bu := (Expr.snd (.snd (v x))).eval env
   by_cases hGuard :
-      ((if hasOpk then
-          match ((Expr.snd (.snd (v x))).eval env).2.2.2.2.1 with
-          | none => false | some p => decide (p.2.length = 32)
-        else !((Expr.snd (.snd (v x))).eval env).2.2.2.2.1.isSome) &&
-        decide (((Expr.snd (.snd (v x))).eval env).1.length = 32) &&
-        decide (((Expr.snd (.snd (v x))).eval env).2.2.1.length = 32) &&
-        decide (((Expr.snd (.snd (v x))).eval env).2.2.2.2.2.2.1.length = 1568) &&
-        decide (((Expr.snd (.snd (v x))).eval env).2.2.2.1.length = 64) &&
-        decide (((Expr.snd (.snd (v x))).eval env).2.2.2.2.2.2.2.length = 64)) = true
+      ((if hasOpk then match bu.2.2.2.2.1 with | none => false | some p => decide (p.2.length = 32)
+        else !bu.2.2.2.2.1.isSome) &&
+        decide (bu.1.length = 32) && decide (bu.2.2.1.length = 32) &&
+        decide (bu.2.2.2.2.2.2.1.length = 1568) && decide (bu.2.2.2.1.length = 64) &&
+        decide (bu.2.2.2.2.2.2.2.length = 64)) = true
   · exact initiateGdhActive_refine_true P S f pa sm bSt fgSh sendOpkCnt hasOpk x env env'
-      hpa hsm hbSt hfg hx hcnt hGuard
+      hpa hsm hbSt hfg hx hcnt bu rfl hGuard
   · unfold initiateGdhActiveShadowInnerB initiateGdhActiveShadowInnerBH
     rw [letV_eval_loc, letV_eval_loc, ite_eval_loc, ite_eval_loc]
-    have hbuEq : (Expr.snd (.snd (v x))).eval env' = (Expr.snd (.snd (v x))).eval env := by
-      simp only [Expr.eval, hx]
+    have hbuEq : (Expr.snd (.snd (v x))).eval env' = bu := by simp only [bu, Expr.eval, hx]
     rw [hbuEq]
-    set bu := (Expr.snd (.snd (v x))).eval env
-    have hGuardF :
-        ((if hasOpk then match bu.2.2.2.2.1 with | none => false | some p => decide (p.2.length = 32)
-          else !bu.2.2.2.2.1.isSome) &&
-          decide (bu.1.length = 32) &&
-          decide (bu.2.2.1.length = 32) &&
-          decide (bu.2.2.2.2.2.2.1.length = 1568) &&
-          decide (bu.2.2.2.1.length = 64) &&
-          decide (bu.2.2.2.2.2.2.2.length = 64)) = false :=
-      Bool.eq_false_iff.mpr hGuard
+    have hGuardF := Bool.eq_false_iff.mpr hGuard
     rw [ite_true_loc (by rw [guardOkH_not_eval, hGuardF]; rfl), ret_eval_loc, simulateQ_pure]
     have hOutEq :
         (Expr.pair rNone (.pair (.pair (v sm) (v fgSh)) (v sendOpkCnt))).eval (Env.cons bu env') =
@@ -1232,111 +1003,7 @@ theorem initiateGdhActive_refine (hP : CryptoWellFormedPrimitivesδ P) {Γ₁ Γ
           (v sendOpkCnt).eval env)) := by
       simp only [rNone, Expr.eval, v_eval_cons', hsm, hfg, hcnt]
     conv_lhs => rw [hOutEq]
-    cases hopkU :
-        (Expr.not (if hasOpk then isSomeE (buOpkB (v (Var.zero : Var (_ :: Δ) _)))
-          else .not (isSomeE (buOpkB (v (Var.zero : Var (_ :: Δ) _)))))).eval (Env.cons bu env)
-    · rw [ite_false_loc rfl]
-      obtain ⟨sid_val, hSid⟩ := letV_eval_ex_loc _ _ (Env.cons bu env)
-      rw [hSid, ite_eval_loc]
-      cases hdup : (eAny f.kOn (stSess (v bSt)) fun s =>
-          _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sidEq
-            (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.seSid (v s))
-              (v (Var.zero : Var (_root_.SignalPqxdh.LegacyCosted.sidT ::
-                _root_.SignalPqxdh.LegacyCosted.bundleT :: Δ) _))).eval
-          (Env.cons sid_val (Env.cons bu env))
-      · rw [ite_false_loc rfl, caseOptV_eval_loc]
-        cases hprin : (eFind f.kOn (stPrin (v bSt)) fun p => natEq (.fst (v p)) (.fst (v x))).eval
-            (Env.cons sid_val (Env.cons bu env)) with
-        | none =>
-          dsimp only []
-          rw [ret_eval_loc, simulateQ_pure, map_pure]
-          simp only [rNone, Expr.eval, v_eval_cons']; exact .refl _
-        | some ue =>
-          dsimp only []
-          rw [bindV_eval_loc, simulateQ_bind]
-          have hInv' : BaseKeysInv P ((v bSt).eval
-              (Env.cons ue (Env.cons sid_val (Env.cons bu env))))
-              ((smPows (v sm)).eval
-                (Env.cons ue (Env.cons sid_val (Env.cons bu env)))) := by
-            simpa only [smPows, Expr.eval, v_eval_cons'] using hInv
-          obtain ⟨ok, hOkEval, hOkLen⟩ := koskBundleOkPows_primElimL P S hP f.kOn bSt
-            (smPows (v sm)) (Var.zero : Var (_root_.SignalPqxdh.LegacyCosted.bundleT :: Δ) _)
-            (Env.cons ue (Env.cons sid_val (Env.cons bu env))) hInv'
-          rw [hOkEval, pure_bind, ite_eval_loc]
-          cases ok with
-          | false =>
-            rw [ite_true_loc (by rfl), ret_eval_loc, simulateQ_pure, map_pure]
-            simp only [rNone, Expr.eval, v_eval_cons']; exact .refl _
-          | true =>
-            rw [ite_false_loc (by rfl)]
-            obtain ⟨isTE_val, hIsTE⟩ := letV_eval_ex_loc _ _
-              (Env.cons true (Env.cons ue (Env.cons sid_val (Env.cons bu env))) : Env (.bool :: _))
-            rw [hIsTE, bindV_eval_loc, simulateQ_bind,
-              map_bind, simulateQ_primElimL_gPrim_sBytes32]
-            obtain ⟨hIk32, hSpk32, hOpk32⟩ := hOkLen rfl
-            simp only [v_eval_cons', v_zero_eval'] at hIk32 hSpk32 hOpk32
-            have hOpkH_true :
-                (if hasOpk then
-                  match bu.2.2.2.2.1 with | none => false | some p => decide (p.2.length = 32)
-                 else !bu.2.2.2.2.1.isSome) = true := by
-              cases hasOpk <;> cases hopt : bu.2.2.2.2.1
-              · rfl
-              · simp [isSomeE_eval_loc, Expr.eval, v_zero_eval', hopt] at hopkU
-              · simp [isSomeE_eval_loc, Expr.eval, v_zero_eval', hopt] at hopkU
-              · simp [hOpk32 _ hopt]
-            have hBad3 : bu.2.2.2.2.2.2.1.length ≠ 1568 ∨
-                bu.2.2.2.1.length ≠ 64 ∨ bu.2.2.2.2.2.2.2.length ≠ 64 := by
-              by_cases h1 : bu.2.2.2.2.2.2.1.length = 1568
-              · by_cases h2 : bu.2.2.2.1.length = 64
-                · by_cases h3 : bu.2.2.2.2.2.2.2.length = 64
-                  · exfalso; apply hGuard
-                    rw [hOpkH_true, hIk32, hSpk32, h1, h2, h3]; rfl
-                  · exact Or.inr (Or.inr h3)
-                · exact Or.inr (Or.inl h2)
-              · exact Or.inl h1
-            let u32 := _root_.SignalPqxdh.LegacyCosted.pqPrimIface.smp.samp .bytes32 ()
-            refine .trans _ _ _ (.dropUnif u32 _ _ (.dropUnif u32 _ _ (.refl _)))
-              (CoinDropRel.of_eq ?_)
-            refine congrArg _ (funext fun (ekSkRaw : (B 32).denote) => ?_)
-            rw [bindV_eval_loc, simulateQ_bind, map_bind, simulateQ_primElimL_gPrim_sBytes32]
-            refine congrArg _ (funext fun (coins : (B 32).denote) => Eq.symm ?_)
-            rw [bindV_eval_loc, simulateQ_bind, map_bind]
-            refine bind_resolveSigPk_primElimL P S f.kOn _ _ _ _ _ fun (sigPk : (B 32).denote) => ?_
-            rw [bindV_eval_loc, simulateQ_bind, qSigVerify_primElimL,
-              pure_bind, bindV_eval_loc, simulateQ_bind, qSigVerify_primElimL, pure_bind,
-              ite_eval_loc]
-            by_cases hv :
-                (P.sigVerify sigPk (_root_.SignalPqxdh.encodeEC bu.2.2.1) bu.2.2.2.1 &&
-                  P.sigVerify sigPk (_root_.SignalPqxdh.encodeKEM bu.2.2.2.2.2.2.1)
-                    bu.2.2.2.2.2.2.2) = true
-            · have hv12 : P.sigVerify sigPk (_root_.SignalPqxdh.encodeEC bu.2.2.1) bu.2.2.2.1 = true ∧
-                  P.sigVerify sigPk (_root_.SignalPqxdh.encodeKEM bu.2.2.2.2.2.2.1)
-                    bu.2.2.2.2.2.2.2 = true := by
-                simpa only [Bool.and_eq_true] using hv
-              have hs1 := sigVerify_len_64 P hP hv12.1
-              have hs2 := sigVerify_len_64 P hP hv12.2
-              have hpqNe : bu.2.2.2.2.2.2.1.length ≠ 1568 := by
-                rcases hBad3 with h | h | h
-                · exact h
-                · exact absurd hs1 h
-                · exact absurd hs2 h
-              rw [ite_false_loc (by
-                simp [Expr.eval, v_eval_cons', v_zero_eval', hv]),
-                bindV_eval_loc, simulateQ_bind, qKemEncaps_primElimL, pure_bind, caseOptV_eval_loc]
-              simp only [Expr.eval, v_eval_cons', v_zero_eval']
-              rw [hP.kemEncaps_len_reject bu.2.2.2.2.2.2.1 coins hpqNe]
-              dsimp only []
-              rw [ret_eval_loc, simulateQ_pure, map_pure]
-              simp only [rNone, Expr.eval, v_eval_cons']
-            · have hvF := Bool.eq_false_iff.mpr hv
-              rw [ite_true_loc (by
-                simp [Expr.eval, v_eval_cons', v_zero_eval', hvF]),
-                ret_eval_loc, simulateQ_pure, map_pure]
-              simp only [rNone, Expr.eval, v_eval_cons']
-      · rw [ite_true_loc rfl, ret_eval_loc, simulateQ_pure, map_pure]
-        simp only [rNone, Expr.eval, v_eval_cons']; exact .refl _
-    · rw [ite_true_loc rfl, ret_eval_loc, simulateQ_pure, map_pure]
-      simp only [rNone, Expr.eval, v_eval_cons']; exact .refl _
+    solve_init_guard_false
 
 end Legs
 

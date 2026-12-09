@@ -33,10 +33,10 @@ open Arm64 (
   leBytes64 leBytes128 word32OfBytesLE word64OfBytesLE word128OfBytesLE
   mapSimdLanes setSimdLane simdDeinterleaveReg getSimdLane
 )
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac ptsTo ptsTo_halve sepConj evalSimdPermuteVal
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyAtom)
 open LibsignalBinary.Generated.Crypto (
   rINvXs_NtNtCs47GgYOf4TGr_12libcrux_sha34simd5arm64INtNtB9_14generic_keccak11KeccakStateKj2_NtNtNtNtCs2kXltWtc1W_4core9core_arch10arm_shared4neon10uint64x2_tEINtNtB9_6traits6AbsorbKB1o_E10load_blockKj88_ECsfhQiQHXAZCx_14libcrux_ml_kemAtom
@@ -143,7 +143,7 @@ theorem keccakAbsorbBlock_eq_f1600_xor (rateLanes : Nat) (s : KeccakState) (blk 
 @[simp] theorem packDualState_length (s0 s1 : KeccakState) :
     (packDualState s0 s1).length = 400 := by
   unfold packDualState
-  have h16 : ∀ x : BitVec 128, (leBytes128 x).length = 16 := Carbon.length_leBytes128
+  have h16 : ∀ x : BitVec 128, (leBytes128 x).length = 16 := AtomSep.length_leBytes128
   simp [List.length_flatten, List.map_map, Function.comp_def, h16]
 
 /-- `keccakRcAtom` (`lanon_..._29Atom`, `192` B) holds the 24 FIPS 202 `keccakRoundConstants`. -/
@@ -271,9 +271,9 @@ theorem leBytes128_pack2x64 (a b : BitVec 64) :
   have heq : (pack2x64 fun l => if l.val = 0 then a else b) = b ++ a := rfl
   rw [heq, ← leBytes64_eq_unpackLane64 a, ← leBytes64_eq_unpackLane64 b]
   have hw : word128OfBytesLE (leBytes64 a ++ leBytes64 b) 0 = b ++ a :=
-    Carbon.word128OfBytesLE_leBytes64_append_leBytes64 a b
+    AtomSep.word128OfBytesLE_leBytes64_append_leBytes64 a b
   have hlen : (leBytes64 a ++ leBytes64 b).length = 16 := by simp
-  rw [← hw, Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
+  rw [← hw, AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
     List.take_of_length_le (by omega)]
 
 @[simp] theorem zip1_2d_pack (vn vm : BitVec 128) :

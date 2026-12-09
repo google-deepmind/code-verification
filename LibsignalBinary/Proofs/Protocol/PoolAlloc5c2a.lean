@@ -18,6 +18,7 @@ public import LibsignalBinary.Proofs.Protocol.PoolAlloc5a -- proof-setup: allow-
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc5c1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc5c2 -- proof-setup: allow-public-import
 import GeneratedLean.RuntimeAtoms
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Pooled `RawVec<{Chain, MessageKey, Vec<u8>}>::grow_one` Contracts (`Protocol.PoolAlloc5c2a`)
@@ -37,9 +38,9 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAlloc5c2a
 
 open Arm64 (BitfieldOp USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails GName AbiSpec AbiCallOk
+open AtomSep (SepProp SepPersistent Entails GName AbiSpec AbiCallOk
   bupd_mono ptsTo ptsToU64 ptsToUninit sepExists_intro)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngBlock mkMallocngIfaceGib2)
 open LibsignalBinary.Generated.Runtime (
@@ -100,15 +101,7 @@ private theorem grow_one_cap_reg {oldCap : Nat} (hdbl : 2 * oldCap < 2 ^ 64) :
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newReq) (remSlots6400 - poolAllocSlots6400 newReq)
 
-@[simp] theorem growOneElemPoolFreshSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (es gid0 ma0 m0 paFloor saFloor rp rs : Nat) :
-    (growOneElemPoolFreshSpec γ pl selfPtr oldPtr es gid0 ma0 m0 paFloor saFloor rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem growOneElemPoolFreshSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (es gid0 ma0 m0 paFloor saFloor rp rs : Nat) :
-    (growOneElemPoolFreshSpec γ pl selfPtr oldPtr es gid0 ma0 m0 paFloor saFloor rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames growOneElemPoolFreshSpec
 
 @[expose] def growOneElemPoolGrowSpec (γ : GName) (pl : LinkPlacement)
     (selfPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
@@ -137,17 +130,7 @@ private theorem grow_one_cap_reg {oldCap : Nat} (hdbl : 2 * oldCap < 2 ^ 64) :
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newReq) (remSlots6400 - poolAllocSlots6400 newReq)
 
-@[simp] theorem growOneElemPoolGrowSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (es oc gid0 ma0 m0 paFloor saFloor rp rs : Nat) :
-    (growOneElemPoolGrowSpec γ pl selfPtr oldPtr bs es oc gid0 ma0 m0 paFloor saFloor rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem growOneElemPoolGrowSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (es oc gid0 ma0 m0 paFloor saFloor rp rs : Nat) :
-    (growOneElemPoolGrowSpec γ pl selfPtr oldPtr bs es oc gid0 ma0 m0 paFloor saFloor rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames growOneElemPoolGrowSpec
 
 theorem grow_one_104_pool_fresh_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

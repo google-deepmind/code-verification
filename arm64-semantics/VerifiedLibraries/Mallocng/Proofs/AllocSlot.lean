@@ -35,7 +35,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Prologue Stack Frame & Empty-Ring (`0x280`) Helpers -/
 
@@ -131,16 +131,15 @@ private theorem metaAddr24_align_bound {m : BitVec 64}
     and `allocSlot_new_root_35c` (`0x35c`). -/
 theorem allocSlot_empty_280 {vg : VaGranularity} {fastSmall : Bool}
     {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
     {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
     {rb0 rb : MachineRegs} {sc req : Nat} {st0 st1 : Pure.MallocngState}
     {physBudget slotsBudget : Nat}
     (hpl : MallocngPlacement pl)
-    (hctx : ctx ⊢ MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (hctx : ctx ⊢ MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
     (hrec : ∀ psc preq pst ppb psb, sc < psc → psc < 48 →
-      AbiCallOk onExit (pl.symAddr "alloc_slot")
-        (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      AbiCallOk onExit (pl.symAddr "alloc_slot") ctx
         (allocSlotSpecMonoAt vg pl psc preq pst ppb psb fastSmall))
     (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bound : allocSlotStackNeed sc ≤ rb0.sp.toNat)
     (hsimd : AllocSlotSimd rb0 rb)
@@ -212,23 +211,22 @@ theorem allocSlot_empty_280 {vg : VaGranularity} {fastSmall : Bool}
 
 /-! ## 2. Single-Step `alloc_slot` Verification (`alloc_slot_step_atom_ok_at`, `alloc_slot_step_ok_at`) -/
 
-/-- Granularity-parameterized single-step `AbiCallOk` proof for `alloc_slotAtom` (`2260` B),
-    assuming `allocSlotSpecMonoAt vg` holds for recursive parent calls at `sc < psc < 48`. -/
-theorem alloc_slot_step_atom_ok_at {vg : VaGranularity} {fastSmall : Bool}
-    {onExit : ProcessOutcome → Prop}
+/-- Granularity-parameterized persistent-context single-step `AbiCallOk` proof for
+    `alloc_slotAtom` (`2260` B), parameterized over any `ctx ⊢ MallocngCoreCodeRodataCtx ...`. -/
+private theorem alloc_slot_step_ctx_atom_ok_at {vg : VaGranularity} {fastSmall : Bool}
+    {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
     {pl : LinkPlacement} (hpl : MallocngPlacement pl)
-    (deps : MallocngDepsIfaceAt vg onExit pl)
-    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
-    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8)
+    (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
+    {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
+    (hctx : ctx ⊢ MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
     {sc req : Nat} {st : Pure.MallocngState} {physBudget slotsBudget : Nat}
     (hrec : ∀ psc preq pst ppb psb, sc < psc → psc < 48 →
-      AbiCallOk onExit (pl.symAddr "alloc_slot")
-        (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      AbiCallOk onExit (pl.symAddr "alloc_slot") ctx
         (allocSlotSpecMonoAt vg pl psc preq pst ppb psb fastSmall)) :
-    AbiCallOk onExit (pl.atomAddr alloc_slotAtom.id)
-      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    AbiCallOk onExit (pl.atomAddr alloc_slotAtom.id) ctx
       (allocSlotSpecAt vg pl sc req st physBudget slotsBudget fastSmall) := by
-  let fullCtx := MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte
+  let fullCtx := ctx
   apply AbiCallOk.of_exact_stack
   intro rb0 hsp0
   change Reaches onExit (pl.atomAddr alloc_slotAtom.id) _
@@ -252,12 +250,12 @@ theorem alloc_slot_step_atom_ok_at {vg : VaGranularity} {fastSmall : Bool}
   intro hsp_bound
   rw [← stackBelow_split_bottom (Nat.le_refl (allocSlotStackNeed sc))]
   have h96_le : 96 ≤ allocSlotStackNeed sc := by unfold allocSlotStackNeed; omega
-  have hcode : fullCtx ⊢ CodeAtomLoaded alloc_slotAtom pl := by
-    dsimp only [fullCtx]; unfold MallocngCodeRodataCtx; sep_frame
-  have hdeb : fullCtx ⊢ RODataAtomLoaded debruijn32_4681Atom pl := by
-    dsimp only [fullCtx]; unfold MallocngCodeRodataCtx; sep_frame
-  have hsc_ro : fullCtx ⊢ RODataAtomLoaded malloc_size_classesAtom pl := by
-    dsimp only [fullCtx]; unfold MallocngCodeRodataCtx; sep_frame
+  have hcode : fullCtx ⊢ CodeAtomLoaded alloc_slotAtom pl :=
+    Entails.trans hctx (by unfold MallocngCoreCodeRodataCtx; sep_frame)
+  have hdeb : fullCtx ⊢ RODataAtomLoaded debruijn32_4681Atom pl :=
+    Entails.trans hctx (by unfold MallocngCoreCodeRodataCtx; sep_frame)
+  have hsc_ro : fullCtx ⊢ RODataAtomLoaded malloc_size_classesAtom pl :=
+    Entails.trans hctx (by unfold MallocngCoreCodeRodataCtx; sep_frame)
   let sp' := rb0.sp - 0x60#64
   have hsp_al : sp'.toNat % 16 = 0 := sp_sub96_aligned16 hsp0 (by omega)
   have hsp_lt : sp'.toNat + 96 ≤ 2 ^ 64 := by
@@ -339,7 +337,7 @@ theorem alloc_slot_step_atom_ok_at {vg : VaGranularity} {fastSmall : Bool}
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     refine Reaches.mono_pre ?_
       (allocSlot_empty_280 (vg := vg) (ctx := fullCtx) (rb := rb_280) (st0 := st) (st1 := st)
-        deps hpl Entails.rfl hrec hsp0 hsp_bound hsimd_280
+        deps hpl hctx hrec hsp0 hsp_bound hsimd_280
         hsc hreq_lt hreq_sc rfl (by dsimp only [rb_280]; rw [hmca]) rfl rfl
         hinv (AllocSlotEmptyRingRel_refl st) hinv hring0 (fun _ _ => rfl) rfl
         (Pure.AllocSlotMetaMono.refl st) hmode_pre hphys_cap)
@@ -388,7 +386,7 @@ theorem alloc_slot_step_atom_ok_at {vg : VaGranularity} {fastSmall : Bool}
           (allocSlot_fast_pop_208 (vg := vg) (ctx := fullCtx) (rb := rb_208) (st := st) (st' := st)
             (gPos := g0Pos) (rest := rest0)
             (physBudget' := physBudget) (slotsBudget' := slotsBudget)
-            hcode hdeb hsp0 hsp_bound hf_208 hg0Pos hok0 (Pure.AllocSlotMetaMono.refl st) hring0_pos
+            hcode hdeb hsp0 hsp_bound hf_208 hg0Pos hinv hok0 (Pure.AllocSlotMetaMono.refl st) hring0_pos
             (fun _ _ => rfl) rfl (by rw [hg0_eq]; exact hav_ne)
             (by dsimp only [rb_208]; rw [hg0_eq])
             (by dsimp only [rb_208]; rw [hg0_eq])
@@ -444,7 +442,7 @@ theorem alloc_slot_step_atom_ok_at {vg : VaGranularity} {fastSmall : Bool}
                 rcases hst1 with ⟨hfm0, rfl, rfl⟩
                 exact AllocSlotEmptyRingRel_dequeueEmptyHead hinv hsc hg0Pos hring0_pos
                   (hg0_eq ▸ hav_eq) hfm0
-              allocSlot_empty_280 (vg := vg) deps hpl Entails.rfl hrec hsp0 hsp_bound hsimd1
+              allocSlot_empty_280 (vg := vg) deps hpl hctx hrec hsp0 hsp_bound hsimd1
                 hsc hreq_lt hreq_sc gx21 gx22 gx23 gx25 hinv hrel1 hinv1 hring1 hring_lt1 htbl1 hmono1
                 hmode_pre hcap1))
         rw [allocMetaStateSepAt_eq_active_split pl st hsc physBudget slotsBudget,
@@ -453,6 +451,42 @@ theorem alloc_slot_step_atom_ok_at {vg : VaGranularity} {fastSmall : Bool}
         unfold allocSlotFullStackSep
         dsimp only [rb_44, etaRegs, sp']
         sep_frame
+
+/-- Granularity-parameterized core single-step `AbiCallOk` proof for `alloc_slotAtom`. -/
+theorem alloc_slot_step_core_atom_ok_at {vg : VaGranularity} {fastSmall : Bool}
+    {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl)
+    (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8)
+    {sc req : Nat} {st : Pure.MallocngState} {physBudget slotsBudget : Nat}
+    (hrec : ∀ psc preq pst ppb psb, sc < psc → psc < 48 →
+      AbiCallOk onExit (pl.symAddr "alloc_slot")
+        (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+        (allocSlotSpecMonoAt vg pl psc preq pst ppb psb fastSmall)) :
+    AbiCallOk onExit (pl.atomAddr alloc_slotAtom.id)
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (allocSlotSpecAt vg pl sc req st physBudget slotsBudget fastSmall) :=
+  alloc_slot_step_ctx_atom_ok_at hpl deps Entails.rfl hrec
+
+/-- Granularity-parameterized single-step `AbiCallOk` proof for `alloc_slotAtom` (`2260` B),
+    assuming `allocSlotSpecMonoAt vg` holds for recursive parent calls at `sc < psc < 48`. -/
+theorem alloc_slot_step_atom_ok_at {vg : VaGranularity} {fastSmall : Bool}
+    {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl)
+    (deps : MallocngDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8)
+    {sc req : Nat} {st : Pure.MallocngState} {physBudget slotsBudget : Nat}
+    (hrec : ∀ psc preq pst ppb psb, sc < psc → psc < 48 →
+      AbiCallOk onExit (pl.symAddr "alloc_slot")
+        (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+        (allocSlotSpecMonoAt vg pl psc preq pst ppb psb fastSmall)) :
+    AbiCallOk onExit (pl.atomAddr alloc_slotAtom.id)
+      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (allocSlotSpecAt vg pl sc req st physBudget slotsBudget fastSmall) :=
+  alloc_slot_step_ctx_atom_ok_at hpl deps.toCore
+    (MallocngCodeRodataCtx_to_core pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte) hrec
 
 /-- Single-step `AbiCallOk` proof for `alloc_slotAtom` (`2260` B) at `.gib64`. -/
 theorem alloc_slot_step_atom_ok {fastSmall : Bool} {onExit : ProcessOutcome → Prop}
@@ -470,6 +504,24 @@ theorem alloc_slot_step_atom_ok {fastSmall : Bool} {onExit : ProcessOutcome → 
       (allocSlotSpec pl sc req st physBudget slotsBudget fastSmall) :=
   alloc_slot_step_atom_ok_at (vg := .gib64) hpl deps.toAtGib64
     auxvPtr pairs randPtr rand16 secureByte hrec
+
+/-- Granularity-parameterized core symbol-level single-step `AbiCallOk` for `alloc_slot(sc, req)`. -/
+theorem alloc_slot_step_core_ok_at {vg : VaGranularity} {fastSmall : Bool}
+    {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl)
+    (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8)
+    {sc req : Nat} {st : Pure.MallocngState} {physBudget slotsBudget : Nat}
+    (hrec : ∀ psc preq pst ppb psb, sc < psc → psc < 48 →
+      AbiCallOk onExit (pl.symAddr "alloc_slot")
+        (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+        (allocSlotSpecMonoAt vg pl psc preq pst ppb psb fastSmall)) :
+    AbiCallOk onExit (pl.symAddr "alloc_slot")
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (allocSlotSpecAt vg pl sc req st physBudget slotsBudget fastSmall) := by
+  rw [hpl.sym_alloc_slot]
+  exact alloc_slot_step_core_atom_ok_at hpl deps auxvPtr pairs randPtr rand16 secureByte hrec
 
 /-- Granularity-parameterized symbol-level single-step `AbiCallOk` for `alloc_slot(sc, req)`. -/
 theorem alloc_slot_step_ok_at {vg : VaGranularity} {fastSmall : Bool}
@@ -531,23 +583,39 @@ private theorem allocSlotSpecMono_vacuous_ge48 {vg : VaGranularity} {fastSmall :
   rintro ⟨hlt, _⟩
   omega
 
-private theorem alloc_slot_mono_fuel_at {vg : VaGranularity} {fastSmall : Bool}
+private theorem alloc_slot_mono_core_fuel_at {vg : VaGranularity} {fastSmall : Bool}
     {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} (hpl : MallocngPlacement pl)
-    (deps : MallocngDepsIfaceAt vg onExit pl)
+    (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
     (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) :
     ∀ (fuel sc req : Nat) (st : Pure.MallocngState) (physBudget slotsBudget : Nat),
       sc < 48 → 48 - sc ≤ fuel →
       AbiCallOk onExit (pl.symAddr "alloc_slot")
-        (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+        (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
         (allocSlotSpecMonoAt vg pl sc req st physBudget slotsBudget fastSmall)
   | 0, sc, _req, _st, _pb, _sb, hsc, hfuel => by omega
   | fuel + 1, sc, req, st, pb, sb, _hsc, hfuel =>
-      alloc_slot_step_ok_at hpl deps auxvPtr pairs randPtr rand16 secureByte
+      alloc_slot_step_core_ok_at hpl deps auxvPtr pairs randPtr rand16 secureByte
         fun psc preq pst ppb psb hlt hp48 =>
-          alloc_slot_mono_fuel_at hpl deps auxvPtr pairs randPtr rand16 secureByte
+          alloc_slot_mono_core_fuel_at hpl deps auxvPtr pairs randPtr rand16 secureByte
             fuel psc preq pst ppb psb hp48 (by omega)
+
+/-- Granularity-parameterized core `48 - sc` induction proving `allocSlotSpecMonoAt vg` across all `sc`. -/
+theorem alloc_slot_mono_core_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl)
+    (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8)
+    (sc req : Nat) (st : Pure.MallocngState) (physBudget slotsBudget : Nat)
+    (fastSmall : Bool := false) :
+    AbiCallOk onExit (pl.symAddr "alloc_slot")
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (allocSlotSpecMonoAt vg pl sc req st physBudget slotsBudget fastSmall) := by
+  rcases Nat.lt_or_ge sc 48 with hsc | hge
+  · exact alloc_slot_mono_core_fuel_at hpl deps auxvPtr pairs randPtr rand16 secureByte
+      (48 - sc) sc req st physBudget slotsBudget hsc (Nat.le_refl _)
+  · exact allocSlotSpecMono_vacuous_ge48 hge
 
 /-- Granularity-parameterized `48 - sc` induction proving `allocSlotSpecMonoAt vg` across all `sc`. -/
 theorem alloc_slot_mono_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
@@ -559,11 +627,11 @@ theorem alloc_slot_mono_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome 
     (fastSmall : Bool := false) :
     AbiCallOk onExit (pl.symAddr "alloc_slot")
       (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
-      (allocSlotSpecMonoAt vg pl sc req st physBudget slotsBudget fastSmall) := by
-  rcases Nat.lt_or_ge sc 48 with hsc | hge
-  · exact alloc_slot_mono_fuel_at hpl deps auxvPtr pairs randPtr rand16 secureByte
-      (48 - sc) sc req st physBudget slotsBudget hsc (Nat.le_refl _)
-  · exact allocSlotSpecMono_vacuous_ge48 hge
+      (allocSlotSpecMonoAt vg pl sc req st physBudget slotsBudget fastSmall) :=
+  AbiCallOk.mono_ctx
+    (MallocngCodeRodataCtx_to_core pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (alloc_slot_mono_core_sym_ok_at hpl deps.toCore auxvPtr pairs randPtr rand16 secureByte
+      sc req st physBudget slotsBudget fastSmall)
 
 /-- Full `48 - sc` induction proving `allocSlotSpecMono` for `alloc_slot(sc, req)` across all `sc`. -/
 theorem alloc_slot_mono_sym_ok {onExit : ProcessOutcome → Prop}
@@ -578,6 +646,21 @@ theorem alloc_slot_mono_sym_ok {onExit : ProcessOutcome → Prop}
       (allocSlotSpecMono pl sc req st physBudget slotsBudget fastSmall) :=
   alloc_slot_mono_sym_ok_at (vg := .gib64) hpl deps.toAtGib64
     auxvPtr pairs randPtr rand16 secureByte sc req st physBudget slotsBudget fastSmall
+
+/-- Granularity-parameterized core symbol-level `AbiCallOk` for `alloc_slot(sc, req)`. -/
+theorem alloc_slot_core_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl)
+    (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8)
+    (sc req : Nat) (st : Pure.MallocngState) (physBudget slotsBudget : Nat)
+    (fastSmall : Bool := false) :
+    AbiCallOk onExit (pl.symAddr "alloc_slot")
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (allocSlotSpecAt vg pl sc req st physBudget slotsBudget fastSmall) :=
+  abiCallOk_allocSlotSpec_of_mono
+    (alloc_slot_mono_core_sym_ok_at hpl deps auxvPtr pairs randPtr rand16 secureByte
+      sc req st physBudget slotsBudget fastSmall)
 
 /-- Granularity-parameterized symbol-level `AbiCallOk` for `alloc_slot(sc, req)` (`allocSlotSpecAt vg`). -/
 theorem alloc_slot_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
@@ -609,6 +692,21 @@ theorem alloc_slot_sym_ok {onExit : ProcessOutcome → Prop}
   alloc_slot_sym_ok_at (vg := .gib64) hpl deps.toAtGib64
     auxvPtr pairs randPtr rand16 secureByte sc req st physBudget slotsBudget fastSmall
 
+/-- Granularity-parameterized core atom-level `AbiCallOk` for `alloc_slotAtom`. -/
+theorem alloc_slot_core_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl)
+    (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8)
+    (sc req : Nat) (st : Pure.MallocngState) (physBudget slotsBudget : Nat)
+    (fastSmall : Bool := false) :
+    AbiCallOk onExit (pl.atomAddr alloc_slotAtom.id)
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (allocSlotSpecAt vg pl sc req st physBudget slotsBudget fastSmall) := by
+  rw [← hpl.sym_alloc_slot]
+  exact alloc_slot_core_sym_ok_at hpl deps auxvPtr pairs randPtr rand16 secureByte
+    sc req st physBudget slotsBudget fastSmall
+
 /-- Granularity-parameterized atom-level `AbiCallOk` for `alloc_slotAtom` (`allocSlotSpecAt vg`). -/
 theorem alloc_slot_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} (hpl : MallocngPlacement pl)
@@ -638,6 +736,23 @@ theorem alloc_slot_atom_ok {onExit : ProcessOutcome → Prop}
   rw [← hpl.sym_alloc_slot]
   exact alloc_slot_sym_ok hpl deps auxvPtr pairs randPtr rand16 secureByte
     sc req st physBudget slotsBudget fastSmall
+
+/-- Granularity-parameterized core persistent-context monotonic wrapper around
+    `alloc_slot_core_sym_ok_at`. -/
+theorem alloc_slot_core_ctx_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx]
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl)
+    (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
+    {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
+    (hctx : ctx ⊢ MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (sc req : Nat) (st : Pure.MallocngState) (physBudget slotsBudget : Nat)
+    (fastSmall : Bool := false) :
+    AbiCallOk onExit (pl.symAddr "alloc_slot") ctx
+      (allocSlotSpecAt vg pl sc req st physBudget slotsBudget fastSmall) :=
+  AbiCallOk.mono_ctx hctx
+    (alloc_slot_core_sym_ok_at hpl deps auxvPtr pairs randPtr rand16 secureByte
+      sc req st physBudget slotsBudget fastSmall)
 
 /-- Granularity-parameterized persistent-context monotonic wrapper around `alloc_slot_sym_ok_at`
     matching `Malloc.lean`'s `h_alloc_slot` callback signature directly. -/

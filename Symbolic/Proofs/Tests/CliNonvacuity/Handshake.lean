@@ -78,8 +78,7 @@ open DY.Libsignal.HwEvents (RunEvent CliEvent)
 open DY.Libsignal.PQXDH.Refinement (wirePrekeyTag preKeyBundleByteLength)
 open CryptoVerification.SignalSession (publicBundleOf)
 open DY.Libsignal.Composed.Refinement
-  (ProtocolSetup OpaqueSymbolSemantics Ghost Step VisEntry VisEventKind
-   BundlePreKeyIds OpkNamed nextBundleIds
+  (ProtocolSetup OpaqueSymbolSemantics Ghost Step VisEntry VisEventKind BundlePreKeyIds OpkNamed nextBundleIds
    setupTrace runSteps runTrace stepView runWrapped inputKind
    secretBytes pubBytes ecKey kyberKey slice preKeyWire
    bobDoneBaseKeys PreKeyRep parsePreKeyWire
@@ -93,27 +92,23 @@ open DY.Libsignal.Composed.Refinement.Cli
 open Symbolic.Tests.Nonvacuity
   (honestHandshakeWithoutOpkTrace honestHandshakeWithOpkTrace)
 open Symbolic.Proofs.Tests.Shared.Composed.HonestSession
-  (opkB o1 stA0 coins0 key0 m0 oOpk stA0Opk coins0Opk key0Opk m0Opk
-   t4 t5 t6 t4Opk t5Opk t6Opk t7Opk)
+  (opkB o1 stA0 coins0 key0 m0 oOpk stA0Opk coins0Opk key0Opk m0Opk t4 t5 t6 t4Opk t5Opk t6Opk t7Opk)
 open Symbolic.Proofs.Tests.Nonvacuity (tHandshakeNoOpk)
 open Symbolic.Proofs.Tests.Shared.Composed.Runs (encMsg parse_encMsg)
 open Symbolic.Proofs.Tests.CliNonvacuity.Defs
   (CliTraceReachableProof invertsGuarded_of_noInverts matchesEvents_run1)
 open Symbolic.Proofs.Tests.CliNonvacuity.Witness
-  (myInterp myHooks myInterp_total myInterp_contracts myHooks_agree
-   freshBytes pt0 mkRecords mkRecords_wf mySem)
+  (myInterp myHooks myInterp_total myInterp_contracts myHooks_agree freshBytes pt0 mkRecords mkRecords_wf mySem)
 open Symbolic.Proofs.Tests.CliNonvacuity.PtNoCollision (not_nextEventCollides_pt)
 open Symbolic.Proofs.Tests.CliNonvacuity.RecvNoCollision
-  (not_collisionAfterExplainedPrefix_of_from not_collision_nil
-   not_collision_step_run not_collision_step_irrelevant
+  (not_collisionAfterExplainedPrefix_of_from not_collision_nil not_collision_step_run not_collision_step_irrelevant
    not_nextEventCollides_accepted_prekey_no_recv)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeModel
   (tsEk tsDhsA entByte tapeInitBytes cSend0 rcBytes bE_cli wire0 pkMsg0 wire0_eq)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCliTraces
   (call0 call1 call2 ev0 ev1 ev2 evsOf call0_runInput cliTraces_handshake)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeSteps
-  (m0Of m1Of m2Of msPrefix2 msOf
-   ghostOf ghostOf_compat mySem_eq_comp
+  (m0Of m1Of m2Of msPrefix2 msOf ghostOf ghostOf_compat mySem_eq_comp
    vis1Comp vis2Comp vis3Comp visPrefix2Comp visOfComp
    setupTrace_false_eq setupTrace_true_eq
    m0_next_false m0_next_true m1_next_false m1_next_true m2_next_false m2_next_true
@@ -136,8 +131,7 @@ open Symbolic.Proofs.Tests.CliNonvacuity.Table.Checkers
 private def initIdsOf (r : ProtocolSetup) : BundlePreKeyIds :=
   (if r.withOpk then some r.opkId else none, r.spkId, r.kpkId)
 
-theorem honestPreKeyRep_mem_prefix2 (withOpk : Bool) :
-    honestPreKeyRep withOpk ∈
+theorem honestPreKeyRep_mem_prefix2 (withOpk : Bool) : honestPreKeyRep withOpk ∈
       preKeyRepresentationsOn myInterp (mkRecords withOpk) (mySem withOpk)
         (ghostOf withOpk) (runTrace (mkRecords withOpk) (msPrefix2 withOpk)) (wire0 withOpk) := by
   cases withOpk
@@ -160,9 +154,7 @@ theorem honestPreKeyRep_mem_prefix2 (withOpk : Bool) :
 
 private def bundleSignedMatchAtBool (γ : DY.Bytes → HwBytes) (b : HwBytes)
     (spk spkSig pqpk pqpkSig : DY.Bytes) : Bool :=
-  (b.length == preKeyBundleByteLength) &&
-    (slice b 46 33 == ecKey (γ spk)) &&
-    (slice b 79 64 == γ spkSig) &&
+  (b.length == preKeyBundleByteLength) && (slice b 46 33 == ecKey (γ spk)) && (slice b 79 64 == γ spkSig) &&
     (slice b 147 1569 == kyberKey (γ pqpk)) &&
     (slice b 1716 64 == γ pqpkSig)
 
@@ -177,8 +169,7 @@ private def bytesMatchEntryAtBool (interp : ExternInterpretation) (r : ProtocolS
     | [spk, spkSig, pqpk, pqpkSig] =>
       bundleSignedMatchAtBool γ b spk spkSig pqpk pqpkSig && (b[4]? == some 0#8)
     | [spk, spkSig, pqpk, pqpkSig, opk] =>
-      bundleSignedMatchAtBool γ b spk spkSig pqpk pqpkSig && (b[4]? == some 1#8) &&
-        (slice b 9 33 == ecKey (γ opk))
+      bundleSignedMatchAtBool γ b spk spkSig pqpk pqpkSig && (b[4]? == some 1#8) && (slice b 9 33 == ecKey (γ opk))
     | _ => false
   | .preKeySend =>
     (kb.1 == .send) &&
@@ -211,8 +202,7 @@ private def bytesMatchEntryAtBool (interp : ExternInterpretation) (r : ProtocolS
 private theorem bytesMatchEntry_of_atBool {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {kb : VisEventKind × HwBytes} {v : VisEntry}
     (h : bytesMatchEntryAtBool interp r (gamma interp S g) kb v = true) :
-    BytesMatchEntry interp r S g kb.1 kb.2 v
-      (if kb.1 == .send then some (initIdsOf r) else none) := by
+    BytesMatchEntry interp r S g kb.1 kb.2 v (if kb.1 == .send then some (initIdsOf r) else none) := by
   unfold bytesMatchEntryAtBool at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨hk, hl⟩ := h
@@ -272,20 +262,17 @@ private theorem forall₂_bytesMatchEntry_of_atBool {interp : ExternInterpretati
     ∀ {kbs : List (VisEventKind × HwBytes)} {vs : List VisEntry},
       forall₂BytesMatchAtBool interp r (gamma interp S g) kbs vs = true →
       List.Forall₂ (fun kb v =>
-        BytesMatchEntry interp r S g kb.1 kb.2 v
-          (if kb.1 == .send then some (initIdsOf r) else none)) kbs vs
+        BytesMatchEntry interp r S g kb.1 kb.2 v (if kb.1 == .send then some (initIdsOf r) else none)) kbs vs
   | [], [], _ => .nil
   | [], _ :: _, h => by simp [forall₂BytesMatchAtBool] at h
   | _ :: _, [], h => by simp [forall₂BytesMatchAtBool] at h
   | _ :: es, _ :: vs, h => by
     simp only [forall₂BytesMatchAtBool, List.length_cons, List.zip_cons_cons, List.all_cons,
       Bool.and_eq_true, beq_iff_eq] at h
-    exact .cons (bytesMatchEntry_of_atBool h.2.1)
-      (forall₂_bytesMatchEntry_of_atBool (by
+    exact .cons (bytesMatchEntry_of_atBool h.2.1) (forall₂_bytesMatchEntry_of_atBool (by
         simp [forall₂BytesMatchAtBool, Nat.succ.inj h.1, h.2.2]))
 
-private theorem forall₂_split_append {α β : Type} {R : α → β → Prop} :
-    ∀ {xs₁ xs₂ : List α} {ys₁ ys₂ : List β},
+private theorem forall₂_split_append {α β : Type} {R : α → β → Prop} : ∀ {xs₁ xs₂ : List α} {ys₁ ys₂ : List β},
       xs₁.length = ys₁.length →
       List.Forall₂ R (xs₁ ++ xs₂) (ys₁ ++ ys₂) →
       List.Forall₂ R xs₁ ys₁ ∧ List.Forall₂ R xs₂ ys₂
@@ -306,20 +293,17 @@ private theorem forall₂_nil_left {α β : Type} {R : α → β → Prop} {bs :
     (h : List.Forall₂ R [] bs) : bs = [] := by
   cases h; rfl
 
-private theorem forall₂_map_left {α α' β : Type} {R : α' → β → Prop} {f : α → α'} :
-    ∀ {as : List α} {bs : List β},
+private theorem forall₂_map_left {α α' β : Type} {R : α' → β → Prop} {f : α → α'} : ∀ {as : List α} {bs : List β},
       List.Forall₂ R (as.map f) bs → List.Forall₂ (fun a b => R (f a) b) as bs
   | [], _, .nil => .nil
   | _ :: _, _, .cons hab hrest => .cons hab (forall₂_map_left hrest)
 
 private def initRngPieces (withOpk : Bool) : List HwBytes :=
-  [freshBytes (tsEk withOpk) 32] ++
-    List.replicate 32 (List.replicate 4 (entByte withOpk)) ++
+  [freshBytes (tsEk withOpk) 32] ++ List.replicate 32 (List.replicate 4 (entByte withOpk)) ++
     [freshBytes (tsDhsA withOpk) 32]
 
 private def kbs1 (withOpk : Bool) : List (VisEventKind × HwBytes) :=
-  (.recv, bundleBlob (publicBundleOf (bE_cli withOpk))) ::
-    (initRngPieces withOpk).map (.rng, ·)
+  (.recv, bundleBlob (publicBundleOf (bE_cli withOpk))) :: (initRngPieces withOpk).map (.rng, ·)
 
 private def kbs2 (withOpk : Bool) : List (VisEventKind × HwBytes) :=
   [(.pt, pt0), (.rng, cSend0.take 32), (.send, wire0 withOpk)]
@@ -327,15 +311,12 @@ private def kbs2 (withOpk : Bool) : List (VisEventKind × HwBytes) :=
 private def kbs3 (withOpk : Bool) : List (VisEventKind × HwBytes) :=
   [(.recv, wire0 withOpk), (.rng, rcBytes withOpk), (.accept, pt0)]
 
-private def kbsAll (withOpk : Bool) : List (VisEventKind × HwBytes) :=
-  (kbs1 withOpk ++ kbs2 withOpk) ++ kbs3 withOpk
+private def kbsAll (withOpk : Bool) : List (VisEventKind × HwBytes) := (kbs1 withOpk ++ kbs2 withOpk) ++ kbs3 withOpk
 
 private def allBytesMatchBool (withOpk : Bool) : Bool :=
-  forall₂BytesMatchAtBool myInterp (mkRecordsComp withOpk) (hsGamma withOpk)
-    (kbsAll withOpk) (visOfComp withOpk)
+  forall₂BytesMatchAtBool myInterp (mkRecordsComp withOpk) (hsGamma withOpk) (kbsAll withOpk) (visOfComp withOpk)
 
-private theorem bytesMatch_handshake (withOpk : Bool) :
-    List.Forall₂ (fun kb v =>
+private theorem bytesMatch_handshake (withOpk : Bool) : List.Forall₂ (fun kb v =>
         BytesMatchEntry myInterp (mkRecords withOpk) (mySem withOpk) (ghostOf withOpk) kb.1 kb.2 v
           (if kb.1 == .send then some (initIdsOf (mkRecords withOpk)) else none))
       (kbsAll withOpk) (visOfComp withOpk) := by
@@ -347,8 +328,7 @@ private theorem bytesMatch_handshake (withOpk : Bool) :
 
 /-! ## `RunMatches` and `Explains` Proofs -/
 
-private theorem bytesMatch_steps (withOpk : Bool) :
-    List.Forall₂ (fun kb v =>
+private theorem bytesMatch_steps (withOpk : Bool) : List.Forall₂ (fun kb v =>
         BytesMatchEntry myInterp (mkRecords withOpk) (mySem withOpk) (ghostOf withOpk) kb.1 kb.2 v
           (if kb.1 == .send then some (initIdsOf (mkRecords withOpk)) else none))
       (kbs1 withOpk) (vis1Comp withOpk) ∧
@@ -379,8 +359,7 @@ private theorem runMatches_ev0 (withOpk : Bool) :
     have hb : ((vis1Comp withOpk).head?.map (·.layout)) = some .bundle := by
       cases withOpk <;> decide +kernel
     rw [hh] at hb; injection hb
-  refine ⟨by cases withOpk <;> rfl,
-    by cases withOpk <;> rfl,
+  refine ⟨by cases withOpk <;> rfl, by cases withOpk <;> rfl,
     by cases withOpk <;> trivial,
     by cases withOpk <;> rfl,
     by cases withOpk
@@ -395,8 +374,7 @@ private theorem runMatches_ev0 (withOpk : Bool) :
     ?_, ?_, rfl,
     by unfold ReadsFaithfully; rw [hlay]; trivial,
     fun _ _ => trivial⟩
-  · have hin : (ev0 withOpk).input = bundleBlob (publicBundleOf (bE_cli withOpk)) :=
-      call0_runInput withOpk
+  · have hin : (ev0 withOpk).input = bundleBlob (publicBundleOf (bE_cli withOpk)) := call0_runInput withOpk
     have hk : inputKind (ev0 withOpk) = .recv := rfl
     rw [hin, hk]; exact hinp0
   · have hdrs0' := forall₂_map_left (f := (VisEventKind.rng, ·)) hdrs0
@@ -425,8 +403,7 @@ private theorem runMatches_ev1 (withOpk : Bool) :
   have hw : runWrapped (ev1 withOpk) = true := by
     dsimp only [ev1, runEventOf, call1, runWrapped]
     rw [wire0_eq]; rfl
-  refine ⟨by cases withOpk <;> rfl,
-    by cases withOpk <;> rfl,
+  refine ⟨by cases withOpk <;> rfl, by cases withOpk <;> rfl,
     by cases withOpk <;> trivial,
     by cases withOpk <;> trivial,
     by cases withOpk
@@ -484,8 +461,7 @@ private theorem runMatches_ev2 (withOpk : Bool) :
         rw [runTrace_msPrefix2_true]; decide +kernel
       simp only [m2Of, ↓reduceIte, hnil]
       rintro ⟨_, h, _⟩; cases h
-  refine ⟨by cases withOpk <;> rfl,
-    by cases withOpk <;> rfl,
+  refine ⟨by cases withOpk <;> rfl, by cases withOpk <;> rfl,
     by cases withOpk <;> trivial,
     by cases withOpk <;> rfl,
     by cases withOpk
@@ -504,8 +480,7 @@ private theorem runMatches_ev2 (withOpk : Bool) :
 
 private theorem nextBundleIds_ev0 (withOpk : Bool) :
     nextBundleIds none (ev0 withOpk) = some (initIdsOf (mkRecords withOpk)) := by
-  have hin : (ev0 withOpk).input = bundleBlob (publicBundleOf (bE_cli withOpk)) :=
-    call0_runInput withOpk
+  have hin : (ev0 withOpk).input = bundleBlob (publicBundleOf (bE_cli withOpk)) := call0_runInput withOpk
   have hcmd : ∃ peer spk, (ev0 withOpk).cmd = .init peer spk := by
     cases withOpk <;> exact ⟨_, _, rfl⟩
   obtain ⟨peer, spk, hcmd⟩ := hcmd
@@ -520,8 +495,7 @@ private theorem nextBundleIds_ev2 (withOpk : Bool) (ids : Option BundlePreKeyIds
     nextBundleIds ids (ev2 withOpk) = ids := by
   cases withOpk <;> rfl
 
-theorem explains_prefix2 (withOpk : Bool) :
-    Explains myInterp (mkRecords withOpk) (mySem withOpk) (ghostOf withOpk)
+theorem explains_prefix2 (withOpk : Bool) : Explains myInterp (mkRecords withOpk) (mySem withOpk) (ghostOf withOpk)
       (msPrefix2 withOpk) (visPrefix2Comp withOpk)
       [.run (ev0 withOpk), .run (ev1 withOpk)] := by
   refine ⟨ghostOf_compat withOpk, ghostWF_msPrefix2 withOpk, modelRunWF_msPrefix2 withOpk, ?_⟩
@@ -533,8 +507,7 @@ theorem explains_prefix2 (withOpk : Bool) :
   rw [List.append_nil, ← nextBundleIds_ev0 withOpk] at h1
   exact matchesEvents_run1 (runMatches_ev0 withOpk) h1
 
-theorem explains_handshake (withOpk : Bool) :
-    Explains myInterp (mkRecords withOpk) (mySem withOpk) (ghostOf withOpk)
+theorem explains_handshake (withOpk : Bool) : Explains myInterp (mkRecords withOpk) (mySem withOpk) (ghostOf withOpk)
       (msOf withOpk) (visOfComp withOpk) (evsOf withOpk) := by
   refine ⟨ghostOf_compat withOpk, ghostWF_msOf withOpk, modelRunWF_msOf withOpk, ?_⟩
   have hnil : MatchesEventsAt myInterp (mkRecords withOpk) (mySem withOpk) (ghostOf withOpk)
@@ -573,8 +546,7 @@ private theorem not_bobStartCollides_handshake (withOpk : Bool) :
   · exact not_bobStartCollides_true
 
 theorem not_collisionAfterExplainedPrefix_handshake (withOpk : Bool) :
-    ¬ CollisionAfterExplainedPrefix myInterp (mkRecords withOpk) (mySem withOpk)
-        (evsOf withOpk) := by
+    ¬ CollisionAfterExplainedPrefix myInterp (mkRecords withOpk) (mySem withOpk) (evsOf withOpk) := by
   apply not_collisionAfterExplainedPrefix_of_from
   unfold evsOf
   apply not_collision_step_irrelevant (by cases withOpk <;> rfl)
@@ -614,10 +586,8 @@ private theorem evsOf_exit_zero (withOpk : Bool) :
   · exact ⟨wire0 withOpk, rfl⟩
   · exact ⟨pt0, rfl⟩
 
-theorem cliReachable_honestHandshakeWithoutOpkTrace :
-    CliTraceReachableProof honestHandshakeWithoutOpkTrace :=
-  ⟨myInterp, myHooks, mkRecords false, mySem false,
-    evsOf false, ghostOf false, msOf false, visOfComp false,
+theorem cliReachable_honestHandshakeWithoutOpkTrace : CliTraceReachableProof honestHandshakeWithoutOpkTrace :=
+  ⟨myInterp, myHooks, mkRecords false, mySem false, evsOf false, ghostOf false, msOf false, visOfComp false,
     cliTraces_handshake false,
     evsOf_exit_zero false,
     explains_handshake false,
@@ -627,10 +597,8 @@ theorem cliReachable_honestHandshakeWithoutOpkTrace :
     by decide +kernel,
     not_collisionAfterExplainedPrefix_handshake false⟩
 
-theorem cliReachable_honestHandshakeWithOpkTrace :
-    CliTraceReachableProof honestHandshakeWithOpkTrace :=
-  ⟨myInterp, myHooks, mkRecords true, mySem true,
-    evsOf true, ghostOf true, msOf true, visOfComp true,
+theorem cliReachable_honestHandshakeWithOpkTrace : CliTraceReachableProof honestHandshakeWithOpkTrace :=
+  ⟨myInterp, myHooks, mkRecords true, mySem true, evsOf true, ghostOf true, msOf true, visOfComp true,
     cliTraces_handshake true,
     evsOf_exit_zero true,
     explains_handshake true,

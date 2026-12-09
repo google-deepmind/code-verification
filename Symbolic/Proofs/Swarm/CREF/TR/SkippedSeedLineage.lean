@@ -52,26 +52,21 @@ theorem rIdx_and_counter_eq_of_skippedSeed_eq_chainKeyAt
     {p : Participant} {stateIdx skIdx rIdx_s srcIdx j : Nat}
     {st : TRState} {c : RecvChain} {s : SessionInfo}
     {pk seed_s : Bytes} {ctr : UInt32}
-    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run tr).1 = some st)
-    (hc : c ∈ st.recv)
-    (hsk : (tr.at? skIdx : Option TREntry) =
-      some ⟨TREvent.SkippedKeyStored s pk ctr seed_s rIdx_s srcIdx⟩)
+    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run tr).1 = some st) (hc : c ∈ st.recv)
+    (hsk : (tr.at? skIdx : Option TREntry) = some ⟨TREvent.SkippedKeyStored s pk ctr seed_s rIdx_s srcIdx⟩)
     (hseed : seed_s = (kdfCk (chainKeyAt c.chainKey j)).2) :
     rIdx_s = c.rIdx ∧ ctr.toNat = c.index.toNat + j := by
   have hInv := compScheduleInv_reachable hreach
-  have hst_at : StateStoredAt p st stateIdx tr :=
-    FreshSigma.at?_eq_some_of_getLocalState_some hst
+  have hst_at : StateStoredAt p st stateIdx tr := FreshSigma.at?_eq_some_of_getLocalState_some hst
   obtain ⟨_, _, _, ⟨_, ikm, dh₁, _, _, _, hrecv⟩, _⟩ := hInv.stateOK p st stateIdx hst_at
   obtain ⟨hc_pos, _, _, ck₀, hroot_c, hck_c⟩ := hrecv c hc
   obtain ⟨hs_pos, _, _, ikm_s, dh₁_s, ck₀_s, _, hroot_s, hseed_s⟩ :=
     hInv.eventOK (TREvent.SkippedKeyStored s pk ctr seed_s rIdx_s srcIdx)
       ⟨skIdx, by rwa [DY.Trace.EventLoggedAt_eq_1]⟩
-  have hchain_eq :
-      chainKeyAt ck₀_s ctr.toNat = chainKeyAt ck₀ (c.index.toNat + j) := by
+  have hchain_eq : chainKeyAt ck₀_s ctr.toNat = chainKeyAt ck₀ (c.index.toNat + j) := by
     apply kdfCk_snd_inj
     rw [← hseed_s, hseed, hck_c, ← chainKeyAt_add]
-  obtain ⟨hck₀_eq, hctr_eq⟩ :=
-    chainKeyAt_root_inj hroot_s.isChainRoot hroot_c.isChainRoot hchain_eq
+  obtain ⟨hck₀_eq, hctr_eq⟩ := chainKeyAt_root_inj hroot_s.isChainRoot hroot_c.isChainRoot hchain_eq
   subst hck₀_eq
   have hm_eq : rIdx_s - 1 = c.rIdx - 1 := (hroot_s.eq_iff hroot_c).1
   exact ⟨by omega, hctr_eq⟩
@@ -85,27 +80,22 @@ theorem rIdx_and_counter_eq_of_skippedSeed_eq_consumeMessageKey
     {p : Participant} {stateIdx skIdx rIdx_s srcIdx : Nat}
     {st : TRState} {c c' : RecvChain} {s : SessionInfo}
     {pk seed_c seed_s : Bytes} {n ctr : UInt32}
-    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run tr).1 = some st)
-    (hc : c ∈ st.recv)
-    (hcons : consumeMessageKey c n = some (seed_c, c'))
-    (hsk : (tr.at? skIdx : Option TREntry) =
+    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run tr).1 = some st) (hc : c ∈ st.recv)
+    (hcons : consumeMessageKey c n = some (seed_c, c')) (hsk : (tr.at? skIdx : Option TREntry) =
       some ⟨TREvent.SkippedKeyStored s pk ctr seed_s rIdx_s srcIdx⟩)
     (hseed : seed_s = seed_c) :
     rIdx_s = c.rIdx ∧ ctr = n := by
   have hInv := compScheduleInv_reachable hreach
-  have hst_at : StateStoredAt p st stateIdx tr :=
-    FreshSigma.at?_eq_some_of_getLocalState_some hst
+  have hst_at : StateStoredAt p st stateIdx tr := FreshSigma.at?_eq_some_of_getLocalState_some hst
   obtain ⟨_, _, _, ⟨_, ikm, dh₁, _, _, _, hrecv⟩, _⟩ := hInv.stateOK p st stateIdx hst_at
-  obtain ⟨_, _, hidx_le, _, _, ck₀, hroot_c, hck_c, hseed_c, _⟩ :=
-    consumeMessageKey_compSchedule (hrecv c hc) hcons
+  obtain ⟨_, _, hidx_le, _, _, ck₀, hroot_c, hck_c, hseed_c, _⟩ := consumeMessageKey_compSchedule (hrecv c hc) hcons
   have hadv : chainKeyAt c.chainKey (n.toNat - c.index.toNat) = chainKeyAt ck₀ n.toNat := by
     rw [hck_c, ← chainKeyAt_add]
     congr 1
     omega
   have hseed' : seed_s = (kdfCk (chainKeyAt c.chainKey (n.toNat - c.index.toNat))).2 := by
     rw [hseed, hseed_c, hadv]
-  obtain ⟨hrIdx, hctr_nat⟩ :=
-    rIdx_and_counter_eq_of_skippedSeed_eq_chainKeyAt hreach hst hc hsk hseed'
+  obtain ⟨hrIdx, hctr_nat⟩ := rIdx_and_counter_eq_of_skippedSeed_eq_chainKeyAt hreach hst hc hsk hseed'
   have hctr_bv : ctr.toBitVec.toNat = n.toBitVec.toNat := by
     change ctr.toNat = n.toNat
     omega

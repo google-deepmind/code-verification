@@ -64,8 +64,7 @@ theorem encodeRecordX_ne_nil (x : RecordExtras) (g : GhostState HwBytes) :
   rw [hkey]
   simp
 
-private theorem filesOf_commonFiles_sessionPath_eq_none
-    (interp : ExternInterpretation) (r : ProtocolSetup) :
+private theorem filesOf_commonFiles_sessionPath_eq_none (interp : ExternInterpretation) (r : ProtocolSetup) :
     filesOf (commonFiles interp r r.alice) (sessionPathOf r r.alice) = none := by
   rw [filesOf_eq_optFold (alicePathList_commonFiles interp r), sessionPathOf_alice_eq]
   refine foldl_false_eq_none _ _ fun f hf => ?_
@@ -88,8 +87,7 @@ theorem AliceDirState.records_eq {interp : ExternInterpretation} {P : PEParams}
     have hsess_al : AlicePathList [(sessionPathOf r r.alice, encodeRecordUnderExtras (fun _ => x) g)] := by
       intro f hf; rw [List.mem_singleton] at hf; subst hf
       simp [sessionPathOf_alice_eq, aliceAllPaths, aliceKeepPaths]
-    rw [filesOf_append_of_alicePaths (alicePathList_commonFiles interp r) hsess_al,
-        filesOf_eq_optFold hsess_al]
+    rw [filesOf_append_of_alicePaths (alicePathList_commonFiles interp r) hsess_al, filesOf_eq_optFold hsess_al]
     simp [encodeRecordX_ne_nil x g]
 
 theorem AliceDirState.scrub_exit1 {interp : ExternInterpretation} {P : PEParams}
@@ -101,8 +99,7 @@ theorem AliceDirState.scrub_exit1 {interp : ExternInterpretation} {P : PEParams}
   have hal_dir := alicePathList_encodeDir hagree hEq hwf hd.alice
   have hal_ext := alicePathList_bundle_coins (publicBundleOf bE) tVec.toList
   rw [pqInitInputs_files_eq]
-  have hfun : filesOf (encodeDir P st ++
-      ((publicBundleOf bE).files bundleDir ++ [(coinsFile, tVec.toList)])) =
+  have hfun : filesOf (encodeDir P st ++ ((publicBundleOf bE).files bundleDir ++ [(coinsFile, tVec.toList)])) =
       fun p => (filesOf ((publicBundleOf bE).files bundleDir ++ [(coinsFile, tVec.toList)]) p).or
         (filesOf (encodeDir P st) p) :=
     funext (filesOf_append_of_alicePaths hal_dir hal_ext)
@@ -113,21 +110,17 @@ theorem AliceDirState.scrub_exit1 {interp : ExternInterpretation} {P : PEParams}
 theorem AliceDirState.scrub_exit0 {interp : ExternInterpretation} {P : PEParams}
     (hagree : ModelAgree interp P) (hEq : ExternCryptoLawsHold interp)
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {t : CliTurn} {st : PqParty}
-    (hd : AliceDirState interp P r (t.dirs r.alice) st)
-    (hsess_none : st.session = none)
+    (hd : AliceDirState interp P r (t.dirs r.alice) st) (hsess_none : st.session = none)
     (bE : PreKeyBundleFields) (tVec : List.Vector (BitVec 8) initiateTapeLen)
     {st' : PqParty} (hal' : AlicePqParty interp r st')
     (x : RecordExtras) (g : GhostState HwBytes) (hsess' : st'.session = some (x, g)) :
-    scrub (filesOf ((pqInitInputs P st bE tVec).files ++ encodeDir P st')) =
-      filesOf (encodeDir P st') := by
+    scrub (filesOf ((pqInitInputs P st bE tVec).files ++ encodeDir P st')) = filesOf (encodeDir P st') := by
   have hal_pq : AlicePathList (pqInitInputs P st bE tVec).files := by
     rw [pqInitInputs_files_eq]
-    exact (alicePathList_encodeDir hagree hEq hwf hd.alice).append
-      (alicePathList_bundle_coins _ _)
+    exact (alicePathList_encodeDir hagree hEq hwf hd.alice).append (alicePathList_bundle_coins _ _)
   have hal_st' := alicePathList_encodeDir hagree hEq hwf hal'
   have hfun : filesOf ((pqInitInputs P st bE tVec).files ++ encodeDir P st') =
-      fun p => (filesOf (encodeDir P st') p).or
-        (filesOf (pqInitInputs P st bE tVec).files p) :=
+      fun p => (filesOf (encodeDir P st') p).or (filesOf (pqInitInputs P st bE tVec).files p) :=
     funext (filesOf_append_of_alicePaths hal_pq hal_st')
   rw [hfun, scrub_or, hd.scrub_exit1 hagree hEq hwf bE tVec,
       scrub_filesOf_keep (aliceKeep_encodeDir hagree hEq hwf hal'), hd.dir_eq]
@@ -147,15 +140,12 @@ theorem AliceDirState.scrub_exit0 {interp : ExternInterpretation} {P : PEParams}
 theorem AliceDirState.after_exit0 {interp : ExternInterpretation} {P : PEParams}
     (hagree : ModelAgree interp P) (hEq : ExternCryptoLawsHold interp)
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {t : CliTurn} {st : PqParty}
-    (hd : AliceDirState interp P r (t.dirs r.alice) st)
-    (hsess_none : st.session = none)
-    {c : CliCall} {peer : Address} {dir : String}
-    (hparty : c.party = r.alice) (hcmd : c.cmd = .init peer dir)
+    (hd : AliceDirState interp P r (t.dirs r.alice) st) (hsess_none : st.session = none)
+    {c : CliCall} {peer : Address} {dir : String} (hparty : c.party = r.alice) (hcmd : c.cmd = .init peer dir)
     (bE : PreKeyBundleFields) (tVec : List.Vector (BitVec 8) initiateTapeLen)
     {st' : PqParty} (hal' : AlicePqParty interp r st') (hwf' : PqxdhPartyInSpecDomain P st')
     (x : RecordExtras) (g : GhostState HwBytes) (hsess' : st'.session = some (x, g)) :
-    let t' := t.after r c 0 []
-      (filesOf ((pqInitInputs P st bE tVec).files ++ encodeDir P st'))
+    let t' := t.after r c 0 [] (filesOf ((pqInitInputs P st bE tVec).files ++ encodeDir P st'))
     AliceDirState interp P r (t'.dirs r.alice) st' ∧
     (∀ q, q ≠ r.alice → t'.dirs q = t.dirs q) ∧
     t'.sent = t.sent ∧

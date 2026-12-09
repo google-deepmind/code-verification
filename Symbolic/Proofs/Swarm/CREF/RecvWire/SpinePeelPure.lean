@@ -68,6 +68,8 @@ cref_hide_foreign_instances
 namespace Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure
 open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPureRcv
 
+open Symbolic.Swarm.CREF.TR.G1.ShapeModKem (KemLeaf)
+
 cref_open
 
 open CryptoProofLib.Refinement (ExternInterpretation)
@@ -93,8 +95,7 @@ attribute [local instance 2000]
   DY.Libsignal.Composed.instHasExecBytes
   DY.Libsignal.Composed.instHasExecTrace
 
-theorem DoneOpkEkAk.append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace}
-    (hd : DoneOpkEkAk tr) (e : E)
+theorem DoneOpkEkAk.append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} (hd : DoneOpkEkAk tr) (e : E)
     (hne : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
       Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none) :
     DoneOpkEkAk (tr.append e) :=
@@ -128,35 +129,28 @@ theorem PreservesBobEk.bind {ek₀ : DY.Bytes} {α β : Type} {f : Traceful α} 
   rw [run_bind_snd_nde]
   rcases (f.run tr).1 with _ | x
   · exact hf tr hek hd
-  · exact hg x (f.run tr).2.val
-      (DY.Bytes.AttackerKnows_le _ _ _ (f.run tr).2.property hek) (hf tr hek hd)
+  · exact hg x (f.run tr).2.val (DY.Bytes.AttackerKnows_le _ _ _ (f.run tr).2.property hek) (hf tr hek hd)
 
 theorem preservesBobEk_logBobDone (b a : Participant)
     (ikB ikA spk pqpk : DY.Bytes) (opk : Option DY.Bytes) (ek₀ ct : DY.Bytes) (keys : HandshakeKeys) :
-    PreservesBobEk ek₀ (DY.ProtocolEvent.logEvent
-      (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek₀ ct keys)) := by
+    PreservesBobEk ek₀ (DY.ProtocolEvent.logEvent (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek₀ ct keys)) := by
   intro tr hek hd
   have hle := (DY.ProtocolEvent.logEvent
     (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek₀ ct keys)).run tr |>.2.property
-  have htr : ((DY.ProtocolEvent.logEvent
-      (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek₀ ct keys)).run tr).2.val =
+  have htr : ((DY.ProtocolEvent.logEvent (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek₀ ct keys)).run tr).2.val =
       tr.append ({ ev := PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek₀ ct keys } :
         DY.ProtocolEvent.ExecEntryT PQXDHEvent) := by
-    simp only [DY.ProtocolEvent.logEvent_eq_1,
-      DY.appendEntry_eq_1,
-      DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1]
+    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1]
     rfl
   refine ⟨fun a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys' i hev o ho => ?_,
           fun b' a' ikB' ikA' spk' pqpk' opk' ek' ct' keys' i hev => ?_⟩
   · rw [htr] at hev
     rcases eventLoggedAt_append_ev_iff.mp hev with ⟨_, hev'⟩ | ⟨_, hEq⟩
-    · exact DY.Bytes.AttackerKnows_le _ _ _ hle
-        (hd.1 a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys' i hev' o ho)
+    · exact DY.Bytes.AttackerKnows_le _ _ _ hle (hd.1 a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys' i hev' o ho)
     · cases hEq
   · rw [htr] at hev
     rcases eventLoggedAt_append_ev_iff.mp hev with ⟨_, hev'⟩ | ⟨_, hEq⟩
-    · exact DY.Bytes.AttackerKnows_le _ _ _ hle
-        (hd.2 b' a' ikB' ikA' spk' pqpk' opk' ek' ct' keys' i hev')
+    · exact DY.Bytes.AttackerKnows_le _ _ _ hle (hd.2 b' a' ikB' ikA' spk' pqpk' opk' ek' ct' keys' i hev')
     · injection hEq with _ _ _ _ _ _ _ hekEq _ _
       subst hekEq
       exact DY.Bytes.AttackerKnows_le _ _ _ hle hek
@@ -165,8 +159,7 @@ theorem doneOpkEkAk_preserves_aliceStart (a b : Participant) (idStateIdx regIdxB
     (bh : BundleHandles) (tr : ExecTrace) (hd : DoneOpkEkAk tr) :
     DoneOpkEkAk ((DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB bh).run tr).2.val := by
   sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
-  refine CompTrace.bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hd
-    (hd.append_other (CompTrace.RndE 32) rfl)
+  refine CompTrace.bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hd (hd.append_other (CompTrace.RndE 32) rfl)
     fun ikA ikBPk _ spkPk _ pqPk _ opk _ _ _ _ _ _ _ _ _ hopk _ _ => ?_
   let hs := CompTrace.aliceOut tr ikA ikBPk spkPk pqPk opk
   let tr1 := tr.append (CompTrace.RndE 32)
@@ -184,9 +177,7 @@ theorem doneOpkEkAk_preserves_aliceStart (a b : Participant) (idStateIdx regIdxB
   let evA := PQXDHEvent.AliceDone a b hs.ikA hs.ikB hs.spk hs.pqpk hs.opk hs.ek hs.ct hs.keys
   let tr6 := tr5.append (CompTrace.PQEvE evA)
   let tr7 := tr6.append (CompTrace.TREvE (TREvent.InitSession a b (DiffieHellman.dhPk dhsA) hs.spk))
-  simp only [DY.Random.genRand_eq_1,
-    DY.Network.sendMessage_eq_1,
-    DY.Libsignal.TripleRatchet.traceLength,
+  simp only [DY.Random.genRand_eq_1, DY.Network.sendMessage_eq_1, DY.Libsignal.TripleRatchet.traceLength,
     DY.ProtocolEvent.logEvent_eq_1,
     DY.PersistentLocalState.storeLocalState_eq_1,
     DY.PersistentGlobalState.storeGlobalState_eq_1,
@@ -198,17 +189,14 @@ theorem doneOpkEkAk_preserves_aliceStart (a b : Participant) (idStateIdx regIdxB
   have hd5 : DoneOpkEkAk tr5 :=
     ((((hd.append_other _ rfl).append_other _ rfl).append_other _ rfl).append_other _ rfl).append_other _ rfl
   have hle06 : tr ≤ tr6 :=
-    Trace.le_trans _ _ _ (Trace.append_le tr _)
-      (Trace.le_trans _ _ _ (Trace.append_le tr1 _)
-        (Trace.le_trans _ _ _ (Trace.append_le tr2 _)
-          (Trace.le_trans _ _ _ (Trace.append_le tr3 _)
+    Trace.le_trans _ _ _ (Trace.append_le tr _) (Trace.le_trans _ _ _ (Trace.append_le tr1 _)
+        (Trace.le_trans _ _ _ (Trace.append_le tr2 _) (Trace.le_trans _ _ _ (Trace.append_le tr3 _)
             (Trace.le_trans _ _ _ (Trace.append_le tr4 _) (Trace.append_le tr5 _)))))
   have hle56 : tr5 ≤ tr6 := Trace.append_le tr5 _
   have hd6 : DoneOpkEkAk tr6 :=
     ⟨fun a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys' i hev o ho => by
       rcases eventLoggedAt_append_ev_iff.mp hev with ⟨_, hev5⟩ | ⟨_, hEq⟩
-      · exact DY.Bytes.AttackerKnows_le _ _ _ hle56
-          (hd5.1 a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys' i hev5 o ho)
+      · exact DY.Bytes.AttackerKnows_le _ _ _ hle56 (hd5.1 a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys' i hev5 o ho)
       · dsimp only [evA, hs, CompTrace.aliceOut] at hEq
         injection hEq with _ _ _ _ _ _ hopkEq _ _ _
         subst hopkEq
@@ -217,21 +205,17 @@ theorem doneOpkEkAk_preserves_aliceStart (a b : Participant) (idStateIdx regIdxB
           (DY.Bytes.AttackerKnows.prove_from_base o tr hn.baseAttackerKnows),
      fun b' a' ikB' ikA' spk' pqpk' opk' ek' ct' keys' i hev => by
       rcases eventLoggedAt_append_ev_iff.mp hev with ⟨_, hev5⟩ | ⟨_, hEq⟩
-      · exact DY.Bytes.AttackerKnows_le _ _ _ hle56
-          (hd5.2 b' a' ikB' ikA' spk' pqpk' opk' ek' ct' keys' i hev5)
+      · exact DY.Bytes.AttackerKnows_le _ _ _ hle56 (hd5.2 b' a' ikB' ikA' spk' pqpk' opk' ek' ct' keys' i hev5)
       · dsimp only [evA] at hEq; cases hEq⟩
   exact ((hd6.append_other _ rfl).append_other _ rfl).append_other _ rfl
 
-theorem doneOpkEkAk_preserves_bobStart (b a : Participant)
-    (kh : BobKeyHandles) (regIdxA : Nat)
-    (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32)
-    (tr : ExecTrace) (hd : DoneOpkEkAk tr) :
+theorem doneOpkEkAk_preserves_bobStart (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
+    (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) (tr : ExecTrace) (hd : DoneOpkEkAk tr) :
     DoneOpkEkAk ((DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).run tr).2.val := by
   sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine CompTrace.bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr hd
     fun sB sS sQ o ikA _ ek ct _ keys _ _ _ _ _ hekNet _ _ _ => ?_
-  have hekAk : ek.AttackerKnows tr :=
-    DY.Bytes.AttackerKnows.prove_from_base ek tr hekNet.baseAttackerKnows
+  have hekAk : ek.AttackerKnows tr := DY.Bytes.AttackerKnows.prove_from_base ek tr hekNet.baseAttackerKnows
   suffices hP : PreservesBobEk ek _ from hP tr hekAk hd
   refine PreservesBobEk.bind (PreservesBobEk.of_noDoneEv (noDoneEv_receiveSignalMsg mh.msg)) fun msg =>
     PreservesBobEk.bind (PreservesBobEk.of_noDoneEv (noDoneEv_ensureReceiverChain _ msg.ratchetKey)) fun ⟨st, _, _⟩ => ?_
@@ -261,8 +245,7 @@ theorem doneOpkEkAk_preserves_bobStart (b a : Participant)
     · exact PreservesBobEk.of_noDoneEv NoDoneEv.failure
   · exact PreservesBobEk.of_noDoneEv NoDoneEv.failure
 
-theorem doneOpkEkAk_of_reachable {tr : ExecTrace} (hr : TR.G1.ReachableTrace tr) :
-    DoneOpkEkAk tr := by
+theorem doneOpkEkAk_of_reachable {tr : ExecTrace} (hr : TR.G1.ReachableTrace tr) : DoneOpkEkAk tr := by
   induction hr with
   | Base => exact doneOpkEkAk_nil
   | Step input _ _ hd =>
@@ -309,13 +292,11 @@ theorem pqxdhKdf_inj_ikm {x y : DY.Bytes} (h : pqxdhKdf x = pqxdhKdf y) : x = y 
   exact (TR.G1.kdfExtract_injective (TR.G1.kdfExtract_injective h1).1).2
 
 unseal DY.Bytes in
-theorem kemEncap_snd_ne_concat (pk e l r : DY.Bytes) :
-    (DY.PQKem.kemEncap pk e).2 ≠ Concat.concat l r :=
+theorem kemEncap_snd_ne_concat (pk e l r : DY.Bytes) : (DY.PQKem.kemEncap pk e).2 ≠ Concat.concat l r :=
   fun h => DY.BytesView.pack_ne_pack_of_proj_none h
 
 unseal DY.Bytes in
-private theorem kemLeaf_ne_concat_rw {ss l r : DY.Bytes}
-    (hk : TR.G1.ShapeModKem.KemLeaf ss) : ss ≠ Concat.concat l r := by
+private theorem kemLeaf_ne_concat_rw {ss l r : DY.Bytes} (hk : KemLeaf ss) : ss ≠ Concat.concat l r := by
   rcases hk with ⟨pk, e, rfl⟩ | ⟨sk, ct, rfl⟩ <;>
     exact fun h => DY.BytesView.pack_ne_pack_of_proj_none h
 
@@ -333,10 +314,8 @@ theorem pqxdhIkm_opt_eq_of_kemEncap
   · exact congrArg some (TR.G1.concat_injective htail).1
 
 private theorem pqxdhIkm_opt_ss_eq_of_kemLeaf_rw
-    {a₁ b₁ e₁ a₂ b₂ e₂ ss₁ ss₂ : DY.Bytes} {d₁ d₂ : Option DY.Bytes}
-    (hk₁ : TR.G1.ShapeModKem.KemLeaf ss₁) (hk₂ : TR.G1.ShapeModKem.KemLeaf ss₂)
-    (h : DY.Libsignal.PQXDH.pqxdhIkm a₁ b₁ e₁ d₁ ss₁ =
-      DY.Libsignal.PQXDH.pqxdhIkm a₂ b₂ e₂ d₂ ss₂) :
+    {a₁ b₁ e₁ a₂ b₂ e₂ ss₁ ss₂ : DY.Bytes} {d₁ d₂ : Option DY.Bytes} (hk₁ : KemLeaf ss₁) (hk₂ : KemLeaf ss₂)
+    (h : DY.Libsignal.PQXDH.pqxdhIkm a₁ b₁ e₁ d₁ ss₁ = DY.Libsignal.PQXDH.pqxdhIkm a₂ b₂ e₂ d₂ ss₂) :
     d₁ = d₂ ∧ ss₁ = ss₂ := by
   unfold DY.Libsignal.PQXDH.pqxdhIkm at h
   have htail := (TR.G1.concat_injective (TR.G1.concat_injective (TR.G1.concat_injective (TR.G1.concat_injective h).2).2).2).2
@@ -362,8 +341,7 @@ theorem ikmHolesKemK_of_loggedIkmRk (i : ExternInterpretation) (S : OpaqueSymbol
       obtain ⟨pk, e, a₀, b₀, e₀, d₀, hct, hikm₀, hkeys₀, _, _, _, _⟩ := hd
       obtain ⟨haEq, hbEq, heEq⟩ := pqxdhIkm_tail_eq (hikm₀.symm.trans hikm₁)
       subst haEq hbEq heEq
-      obtain ⟨t, sA, rfl, _, _, _, _, hag, _⟩ :=
-        hinv.aliceDone a b ikA ikB spk pqpk opk ek ct keys j hev
+      obtain ⟨t, sA, rfl, _, _, _, _, hag, _⟩ := hinv.aliceDone a b ikA ikB spk pqpk opk ek ct keys j hev
       have hct' : ct = (DY.PQKem.kemEncap pqpk (randTerm (t + 1) 32)).1 := congrArg Prod.fst hag
       obtain ⟨hpkEq, heEntEq⟩ := Stage1Kyber.kemEncap_fst_inj (hct.symm.trans hct')
       subst hpkEq heEntEq
@@ -372,14 +350,12 @@ theorem ikmHolesKemK_of_loggedIkmRk (i : ExternInterpretation) (S : OpaqueSymbol
           (DY.PQKem.kemEncap pk (randTerm (t + 1) 32)).2) := congrArg Prod.snd hag
       have hd₀Eq : d₀ = opk.map (agree · (randTerm t 32)) :=
         pqxdhIkm_opt_eq_of_kemEncap (pqxdhKdf_inj_ikm (hikm₀ ▸ hkeys₀.symm.trans hikm'))
-      refine ⟨a₀, b₀, e₀, d₀, (DY.PQKem.kemEncap pk (randTerm (t + 1) 32)).2,
-        hikm₀, ha₁, hb₁, he₁, ?_,
+      refine ⟨a₀, b₀, e₀, d₀, (DY.PQKem.kemEncap pk (randTerm (t + 1) 32)).2, hikm₀, ha₁, hb₁, he₁, ?_,
         TR.G1.Spine.kemKnownFromTwin_of_aliceDone i S g hT hKem32 hev⟩
       intro v hv
       rw [hd₀Eq] at hv
       obtain ⟨o, hopk, rfl⟩ := Option.map_eq_some_iff.mp hv
-      exact TR.G1.Spine.dhHoleK_agree t
-        (hdok.1 a b ikA ikB spk pk opk ek ct keys (t + 5) hev o hopk)
+      exact TR.G1.Spine.dhHoleK_agree t (hdok.1 a b ikA ikB spk pk opk ek ct keys (t + 5) hev o hopk)
     all_goals exact False.elim hd
   | true =>
     cases ev
@@ -389,7 +365,7 @@ theorem ikmHolesKemK_of_loggedIkmRk (i : ExternInterpretation) (S : OpaqueSymbol
       subst haEq hbEq heEq
       obtain ⟨sB, sS, sQ, o, ss, _, _, _, _, ⟨tQ, hsQ, _⟩, hpqpkEq, hopkAt, _, _, hssEq, hkeysEq, _, _⟩ :=
         hinv.bobDone b a ikB ikA spk pqpk opk ek ct keys j hev
-      have hleaf : TR.G1.ShapeModKem.KemLeaf ss := by
+      have hleaf : KemLeaf ss := by
         subst hssEq
         rcases hdec : DY.Libsignal.PQXDH.errToOption (DY.PQKem.kemDecap sQ ct) with _ | s
         · exact .inr ⟨sQ, ct, rfl⟩
@@ -402,23 +378,20 @@ theorem ikmHolesKemK_of_loggedIkmRk (i : ExternInterpretation) (S : OpaqueSymbol
       have hpqAk : (DY.PQKem.kemPk sQ).AttackerKnows T := by
         rw [← hpqpkEq]
         exact hBobAk.2
-      refine ⟨a₀, b₀, e₀, d₀, _,
-        hikm₀, ha₁, hb₁, he₁, ?_,
+      refine ⟨a₀, b₀, e₀, d₀, _, hikm₀, ha₁, hb₁, he₁, ?_,
         TR.G1.Spine.kemKnownFromTwin_bobKemShare i S g hT hKem32 hsQ hBobAk.1 hpqAk⟩
       intro v hv
       rw [hd₀Eq] at hv
       obtain ⟨x, ho, rfl⟩ := Option.map_eq_some_iff.mp hv
       obtain ⟨t, rfl, _⟩ := hopkAt x ho
-      exact TR.G1.Spine.dhHoleK_agree t
-        (hdok.2 b a ikB ikA spk pqpk opk ek ct keys j hev)
+      exact TR.G1.Spine.dhHoleK_agree t (hdok.2 b a ikB ikA spk pqpk opk ek ct keys j hev)
     all_goals exact False.elim hd
 
 end DoneOpkEkAkProof
 
 theorem g1cAttackerBuiltSeedExcl'_of_seedSepAK_and_kem32
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (g : Ghost) (ms : List Move) {Q : DY.Bytes → Prop}
-    (hQ : TR.G1.Spine.SeedSepAKRun interpretation r₀ S g ms Q)
+    (g : Ghost) (ms : List Move) {Q : DY.Bytes → Prop} (hQ : TR.G1.Spine.SeedSepAKRun interpretation r₀ S g ms Q)
     (hKem32 : TR.G1.Spine.AliceKemLen32 interpretation S g (runTraceMoves r₀ ms)) :
     TR.G1.G1cAttackerBuiltSeedExcl' interpretation r₀ S g ms := by
   intro b t₀ msg₀ st₀ mkSeed k_own hreach ht₀ hparse₀ _hnc hst₀ hseed hnk hCase
@@ -432,8 +405,7 @@ theorem g1cAttackerBuiltSeedExcl'_of_seedSepAK_and_kem32
   exact TR.G1.Spine.false_of_oneSidedPeelAK interpretation S g hreach hQ.down
     (fun h => ikmHolesKemK_of_loggedIkmRk interpretation S g hreach hKem32 h)
     (hQ.sep _ _) hv (hQ.seed hst₀ hseed) hnk hseed₀_ak hmemo₀
-    (fun e he => memo_mem_of_computeMac_seed interpretation S g salt₁ mkSeed st₀.peerIk st₀.myIk
-      msg₀.wire he)
+    (fun e he => memo_mem_of_computeMac_seed interpretation S g salt₁ mkSeed st₀.peerIk st₀.myIk msg₀.wire he)
     hseed₀_sh
 
 theorem rcv_abs_of_matchedPrefix
@@ -444,16 +416,13 @@ theorem rcv_abs_of_matchedPrefix
   have hT : TR.G1.ReachableTrace (runTraceMoves r ms) := hmp.2.1.2.2.1.1
   have hKem32 := TR.G1.Spine.aliceKemLen32_of_matchedPrefix hmp
   have hRkTwin : TR.G1.Spine.RkTwinStmt interpretation S g (runTraceMoves r ms) :=
-    TR.G1.Spine.rkTwin interpretation S g hT
-      (TR.G1.Spine.aliceBobTwin_of_reachable interpretation S g hT hKem32)
+    TR.G1.Spine.rkTwin interpretation S g hT (TR.G1.Spine.aliceBobTwin_of_reachable interpretation S g hT hKem32)
   have hQ := TR.G1.Spine.seedSepAKRun_of interpretation r S g ms hT
     (TR.G1.Spine.recvLinkStored_of_reachable hT) hRkTwin
-    (TR.G1.Spine.rkTwinStored interpretation S g hT)
-    (TR.G1.Spine.rootTwin interpretation S g hT hKem32 hRkTwin)
+    (TR.G1.Spine.rkTwinStored interpretation S g hT) (TR.G1.Spine.rootTwin interpretation S g hT hKem32 hRkTwin)
   exact g1cAttackerBuiltSeedExcl'_of_seedSepAK_and_kem32 interpretation r S g ms hQ hKem32
 
-theorem rcv_abs_of_xplBlock
-    (interpretation : ExternInterpretation)
+theorem rcv_abs_of_xplBlock (interpretation : ExternInterpretation)
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant}
     {g : Ghost} {ms₀ pre post : List Move} {m : Move}
     {acc blk : List MachineEvent}
@@ -461,8 +430,7 @@ theorem rcv_abs_of_xplBlock
     (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc blk) :
     TR.G1.G1cAttackerBuiltSeedExcl' interpretation r S g (ms₀ ++ pre) := by
   have hrun_pre : ModelRun r (ms₀ ++ pre) := rcv_resid_modelRun_pre hB
-  have hT : (runTraceMoves r (ms₀ ++ pre)).Reachable
-      DY.Libsignal.Composed.reachability := hrun_pre.2.2.1.1
+  have hT : (runTraceMoves r (ms₀ ++ pre)).Reachable DY.Libsignal.Composed.reachability := hrun_pre.2.2.1.1
   have hKem32_full := TR.G1.Spine.aliceKemLen32_of_matchedPrefix hmp
   have hKem32 : TR.G1.Spine.AliceKemLen32 interpretation S g (runTraceMoves r (ms₀ ++ pre)) := by
     intro t a b ikA ikB spk pqpk opk ek ct keys hev
@@ -471,17 +439,14 @@ theorem rcv_abs_of_xplBlock
       exact le_runMoves_fst (m :: post) (runTraceMoves r (ms₀ ++ pre))
     exact hKem32_full t a b ikA ikB spk pqpk opk ek ct keys
       (Symbolic.Swarm.COMPOSED.CompTrace.eventLoggedAt_mono hle hev)
-  have hLink : TR.G1.Spine.RecvLinkStored (runTraceMoves r (ms₀ ++ pre)) :=
-    TR.G1.Spine.recvLinkStored_of_reachable hT
+  have hLink : TR.G1.Spine.RecvLinkStored (runTraceMoves r (ms₀ ++ pre)) := TR.G1.Spine.recvLinkStored_of_reachable hT
   have hRkTwin : TR.G1.Spine.RkTwinStmt interpretation S g (runTraceMoves r (ms₀ ++ pre)) :=
-    TR.G1.Spine.rkTwin interpretation S g hT
-      (TR.G1.Spine.aliceBobTwin_of_reachable interpretation S g hT hKem32)
+    TR.G1.Spine.rkTwin interpretation S g hT (TR.G1.Spine.aliceBobTwin_of_reachable interpretation S g hT hKem32)
   have hRkTwinStored : TR.G1.Spine.RkTwinStoredStmt interpretation S g (runTraceMoves r (ms₀ ++ pre)) :=
     TR.G1.Spine.rkTwinStored interpretation S g hT
   have hRootTwin : TR.G1.Spine.RootTwinStmt interpretation S g (runTraceMoves r (ms₀ ++ pre)) :=
     TR.G1.Spine.rootTwin interpretation S g hT hKem32 hRkTwin
-  have hQ := TR.G1.Spine.seedSepAKRun_of interpretation r S g (ms₀ ++ pre)
-    hT hLink hRkTwin hRkTwinStored hRootTwin
+  have hQ := TR.G1.Spine.seedSepAKRun_of interpretation r S g (ms₀ ++ pre) hT hLink hRkTwin hRkTwinStored hRootTwin
   exact g1cAttackerBuiltSeedExcl'_of_seedSepAK_and_kem32 interpretation r S g (ms₀ ++ pre) hQ hKem32
 
 end Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure

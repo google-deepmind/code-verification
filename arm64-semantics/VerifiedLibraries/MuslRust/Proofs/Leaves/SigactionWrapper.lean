@@ -31,9 +31,9 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.Reaches
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.Reaches
+open AtomSep.ObjLink
 
 /-! ## 1. `__get_handler_set` (`get_handler_setAtom`, `stackNeed := 0`) -/
 
@@ -58,13 +58,7 @@ def getHandlerSetUninitSpec (pl : LinkPlacement) : AbiSpec where
       ptsTo rb.x0 .full setBytes ∗
       MuslSigactionGlobals pl
 
-@[simp] theorem getHandlerSetUninitSpec_frameX16 (pl : LinkPlacement) :
-    (getHandlerSetUninitSpec pl).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem getHandlerSetUninitSpec_frameX30 (pl : LinkPlacement) :
-    (getHandlerSetUninitSpec pl).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames getHandlerSetUninitSpec
 
 /-- Contract for `__get_handler_set(set)` overwriting `ptsTo set .full dstBs` (`dstBs.length = 8`). -/
 def getHandlerSetSpec (pl : LinkPlacement) (dstBs : List (BitVec 8)) : AbiSpec where
@@ -79,13 +73,7 @@ def getHandlerSetSpec (pl : LinkPlacement) (dstBs : List (BitVec 8)) : AbiSpec w
       ptsTo rb.x0 .full setBytes ∗
       MuslSigactionGlobals pl
 
-@[simp] theorem getHandlerSetSpec_frameX16 (pl : LinkPlacement) (dstBs : List (BitVec 8)) :
-    (getHandlerSetSpec pl dstBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem getHandlerSetSpec_frameX30 (pl : LinkPlacement) (dstBs : List (BitVec 8)) :
-    (getHandlerSetSpec pl dstBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames getHandlerSetSpec
 
 /-- `get_handler_setAtom` satisfies `getHandlerSetUninitSpec pl`. -/
 theorem get_handler_set_uninit_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -300,11 +288,7 @@ def sigactionQueryNullSpec : AbiSpec where
   pre := libcSigactionQueryNullSpec.pre
   post := libcSigactionQueryNullSpec.post
 
-@[simp] theorem sigactionQueryNullSpec_frameX16 : sigactionQueryNullSpec.FrameX16 :=
-  libcSigactionQueryNullSpec_frameX16
-
-@[simp] theorem sigactionQueryNullSpec_frameX30 : sigactionQueryNullSpec.FrameX30 :=
-  libcSigactionQueryNullSpec_frameX30
+#derive_abi_frames sigactionQueryNullSpec
 
 /-- Contract for `sigaction(sig, NULL, oldact)` into uninitialized `oldact` slices (`stackNeed := 224`). -/
 def sigactionQueryOldUninitSpec : AbiSpec where
@@ -312,11 +296,7 @@ def sigactionQueryOldUninitSpec : AbiSpec where
   pre := libcSigactionQueryOldUninitSpec.pre
   post := libcSigactionQueryOldUninitSpec.post
 
-@[simp] theorem sigactionQueryOldUninitSpec_frameX16 : sigactionQueryOldUninitSpec.FrameX16 :=
-  libcSigactionQueryOldUninitSpec_frameX16
-
-@[simp] theorem sigactionQueryOldUninitSpec_frameX30 : sigactionQueryOldUninitSpec.FrameX30 :=
-  libcSigactionQueryOldUninitSpec_frameX30
+#derive_abi_frames sigactionQueryOldUninitSpec
 
 /-- Contract for `sigaction(sig, NULL, oldact)` into uninitialized `oldact` slices
     under exclusive `sigActionsOwn acts` (`stackNeed := 224`). -/
@@ -325,13 +305,7 @@ def sigactionQueryOldOwnUninitSpec (acts : BitVec 32 → SigAction) : AbiSpec wh
   pre := (libcSigactionQueryOldOwnUninitSpec acts).pre
   post := (libcSigactionQueryOldOwnUninitSpec acts).post
 
-@[simp] theorem sigactionQueryOldOwnUninitSpec_frameX16 (acts : BitVec 32 → SigAction) :
-    (sigactionQueryOldOwnUninitSpec acts).FrameX16 :=
-  libcSigactionQueryOldOwnUninitSpec_frameX16 acts
-
-@[simp] theorem sigactionQueryOldOwnUninitSpec_frameX30 (acts : BitVec 32 → SigAction) :
-    (sigactionQueryOldOwnUninitSpec acts).FrameX30 :=
-  libcSigactionQueryOldOwnUninitSpec_frameX30 acts
+#derive_abi_frames sigactionQueryOldOwnUninitSpec
 
 /-- Contract for `sigaction(sig, NULL, oldact)` overwriting 152-byte `oldBs` (`stackNeed := 224`). -/
 def sigactionQueryOldSpec (oldBs : List (BitVec 8)) : AbiSpec where
@@ -339,13 +313,7 @@ def sigactionQueryOldSpec (oldBs : List (BitVec 8)) : AbiSpec where
   pre := (libcSigactionQueryOldSpec oldBs).pre
   post := (libcSigactionQueryOldSpec oldBs).post
 
-@[simp] theorem sigactionQueryOldSpec_frameX16 (oldBs : List (BitVec 8)) :
-    (sigactionQueryOldSpec oldBs).FrameX16 :=
-  libcSigactionQueryOldSpec_frameX16 oldBs
-
-@[simp] theorem sigactionQueryOldSpec_frameX30 (oldBs : List (BitVec 8)) :
-    (sigactionQueryOldSpec oldBs).FrameX30 :=
-  libcSigactionQueryOldSpec_frameX30 oldBs
+#derive_abi_frames sigactionQueryOldSpec
 
 /-- Contract for `sigaction(sig, act, NULL)` (`stackNeed := 224`). -/
 def sigactionSetNullSpec (pl : LinkPlacement) (dqThr dqAct : Dfrac)
@@ -354,17 +322,7 @@ def sigactionSetNullSpec (pl : LinkPlacement) (dqThr dqAct : Dfrac)
   pre := (libcSigactionSetNullSpec pl dqThr dqAct thrByte acts actBs).pre
   post := (libcSigactionSetNullSpec pl dqThr dqAct thrByte acts actBs).post
 
-@[simp] theorem sigactionSetNullSpec_frameX16 (pl : LinkPlacement)
-    (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
-    (actBs : List (BitVec 8)) :
-    (sigactionSetNullSpec pl dqThr dqAct thrByte acts actBs).FrameX16 :=
-  libcSigactionSetNullSpec_frameX16 pl dqThr dqAct thrByte acts actBs
-
-@[simp] theorem sigactionSetNullSpec_frameX30 (pl : LinkPlacement)
-    (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
-    (actBs : List (BitVec 8)) :
-    (sigactionSetNullSpec pl dqThr dqAct thrByte acts actBs).FrameX30 :=
-  libcSigactionSetNullSpec_frameX30 pl dqThr dqAct thrByte acts actBs
+#derive_abi_frames sigactionSetNullSpec
 
 /-- Contract for `sigaction(sig, act, oldact)` into uninitialized `oldact` slices (`stackNeed := 224`). -/
 def sigactionSetOldUninitSpec (pl : LinkPlacement) (dqThr dqAct : Dfrac)
@@ -373,17 +331,7 @@ def sigactionSetOldUninitSpec (pl : LinkPlacement) (dqThr dqAct : Dfrac)
   pre := (libcSigactionSetOldUninitSpec pl dqThr dqAct thrByte acts actBs).pre
   post := (libcSigactionSetOldUninitSpec pl dqThr dqAct thrByte acts actBs).post
 
-@[simp] theorem sigactionSetOldUninitSpec_frameX16 (pl : LinkPlacement)
-    (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
-    (actBs : List (BitVec 8)) :
-    (sigactionSetOldUninitSpec pl dqThr dqAct thrByte acts actBs).FrameX16 :=
-  libcSigactionSetOldUninitSpec_frameX16 pl dqThr dqAct thrByte acts actBs
-
-@[simp] theorem sigactionSetOldUninitSpec_frameX30 (pl : LinkPlacement)
-    (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
-    (actBs : List (BitVec 8)) :
-    (sigactionSetOldUninitSpec pl dqThr dqAct thrByte acts actBs).FrameX30 :=
-  libcSigactionSetOldUninitSpec_frameX30 pl dqThr dqAct thrByte acts actBs
+#derive_abi_frames sigactionSetOldUninitSpec
 
 /-- Contract for `sigaction(sig, act, oldact)` overwriting 152-byte `oldBs` (`stackNeed := 224`). -/
 def sigactionSetOldSpec (pl : LinkPlacement) (dqThr dqAct : Dfrac)
@@ -393,17 +341,7 @@ def sigactionSetOldSpec (pl : LinkPlacement) (dqThr dqAct : Dfrac)
   pre := (libcSigactionSetOldSpec pl dqThr dqAct thrByte acts actBs oldBs).pre
   post := (libcSigactionSetOldSpec pl dqThr dqAct thrByte acts actBs oldBs).post
 
-@[simp] theorem sigactionSetOldSpec_frameX16 (pl : LinkPlacement)
-    (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
-    (actBs oldBs : List (BitVec 8)) :
-    (sigactionSetOldSpec pl dqThr dqAct thrByte acts actBs oldBs).FrameX16 :=
-  libcSigactionSetOldSpec_frameX16 pl dqThr dqAct thrByte acts actBs oldBs
-
-@[simp] theorem sigactionSetOldSpec_frameX30 (pl : LinkPlacement)
-    (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
-    (actBs oldBs : List (BitVec 8)) :
-    (sigactionSetOldSpec pl dqThr dqAct thrByte acts actBs oldBs).FrameX30 :=
-  libcSigactionSetOldSpec_frameX30 pl dqThr dqAct thrByte acts actBs oldBs
+#derive_abi_frames sigactionSetOldSpec
 
 private theorem ValidMuslSignum.sigaction_range {sig : BitVec 32} (h : ValidMuslSignum sig) :
     ConditionHolds .LS (subPState (sig - 1#32) 63#32) = true ∧
@@ -456,17 +394,7 @@ private def mkDelegatedNullSpec (Pre : BitVec 64 → BitVec 64 → BitVec 64 →
   pre := fun rb => Pre rb.x0 rb.x1 rb.x2
   post := fun rb rb' => ⌜rb'.x0 = 0#64⌝ ∗ Post rb.x0 rb.x1 rb.x2
 
-@[simp] private theorem mkDelegatedNullSpec_frameX16
-    (Pre : BitVec 64 → BitVec 64 → BitVec 64 → SepProp)
-    (Post : BitVec 64 → BitVec 64 → BitVec 64 → SepProp) :
-    (mkDelegatedNullSpec Pre Post).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] private theorem mkDelegatedNullSpec_frameX30
-    (Pre : BitVec 64 → BitVec 64 → BitVec 64 → SepProp)
-    (Post : BitVec 64 → BitVec 64 → BitVec 64 → SepProp) :
-    (mkDelegatedNullSpec Pre Post).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames mkDelegatedNullSpec
 
 private theorem sigaction_delegates_null {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (Pre : BitVec 64 → BitVec 64 → BitVec 64 → SepProp)
@@ -521,17 +449,7 @@ private def mkDelegatedOldSpec (Pre : BitVec 64 → BitVec 64 → BitVec 64 → 
   pre := fun rb => Pre rb.x0 rb.x1 rb.x2
   post := fun rb rb' => ∃ₛ oldSa : SigAction, ⌜rb'.x0 = 0#64⌝ ∗ Post oldSa rb.x0 rb.x1 rb.x2
 
-@[simp] private theorem mkDelegatedOldSpec_frameX16
-    (Pre : BitVec 64 → BitVec 64 → BitVec 64 → SepProp)
-    (Post : SigAction → BitVec 64 → BitVec 64 → BitVec 64 → SepProp) :
-    (mkDelegatedOldSpec Pre Post).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] private theorem mkDelegatedOldSpec_frameX30
-    (Pre : BitVec 64 → BitVec 64 → BitVec 64 → SepProp)
-    (Post : SigAction → BitVec 64 → BitVec 64 → BitVec 64 → SepProp) :
-    (mkDelegatedOldSpec Pre Post).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames mkDelegatedOldSpec
 
 private theorem sigaction_delegates_old {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (Pre : BitVec 64 → BitVec 64 → BitVec 64 → SepProp)

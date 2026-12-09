@@ -46,7 +46,7 @@ namespace LibsignalBinary.Proofs.Spqr.StatesRecvArmSendEkAux
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk AbiSpec SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU64 ptsToUninit regsOwn StackBelow Reaches
   sepConj_mono_left sepConj_mono_right
@@ -54,11 +54,11 @@ open Carbon (
   bupd_intro
   word64OfBytesLE_append_leBytes64_zero word64OfBytesLE_append_leBytes64_eight
 )
-open Carbon.Pure (
+open AtomSep.Pure (
   leBytes128_append word64OfBytesLE_leBytes128_lo word64OfBytesLE_leBytes128_hi
   word64OfBytesLE_leBytes64
 )
-open Carbon.ObjLink (AtomId CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (AtomId CodeAtom LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30)
 open CryptoGames.LibsignalSession (ShaCompress)

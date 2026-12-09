@@ -38,7 +38,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.CrossOpt
 
-open Arm64 Carbon VDec.IR VDec.Extract VDec.High VDec.Transfer
+open Arm64 AtomSep VDec.IR VDec.Extract VDec.High VDec.Transfer
 
 /-! ## 1. Signed Bitfield Normalization (`vdec_norm`) -/
 

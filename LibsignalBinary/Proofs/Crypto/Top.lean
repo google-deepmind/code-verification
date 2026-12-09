@@ -34,8 +34,8 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Top
 
-open Carbon (Entails)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (Entails)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Proofs.Crypto.Spec (
   CryptoSampleNttPlacement CryptoLoadedCtx CryptoSatisfiesModule
 )

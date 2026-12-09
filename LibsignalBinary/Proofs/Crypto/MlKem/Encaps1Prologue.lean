@@ -19,7 +19,7 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase -- proof-setup:
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16
 import LibsignalBinary.Proofs.Crypto.MlKem.StackProbe
-import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDecTriples
+import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDec
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdMoves
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
@@ -49,11 +49,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Prologue
 
 open Arm64 (leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   MachineRegs SepProp Dfrac Reaches AbiCallOk CalleeSavedAt CalleeSavedBytes CalleeSavedPreserved
   StackBelow regsOwn ptsTo ptsToUninit ptsTo_append ptsToUninit_add mod16_sub_aligned
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpy_uninit_sym_ok memset_uninit_sym_ok)
 open LibsignalBinary.Generated.Crypto (libcrux_ml_kem_cst16_off0Atom libcrux_ml_kem_cst16_off10Atom libcrux_ml_kem_cst16_off20Atom)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Defs (
@@ -66,7 +66,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonSpec (KeccakNeonContracts kec
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (lane64)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (dup2x64 subAtom shiftPl codeAtomLoaded_subslice_noRelocs)
 open LibsignalBinary.Proofs.Crypto.MlKem.StackProbe (probe_encapsulate1_serialized)
-open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDecTriples (orr_11_eq_add_11)
+open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDec (orr_11_eq_add_11)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step (ntt768ChunkStepsTac)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (sha3_512List)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs (sha3_512List_length)
@@ -283,7 +283,7 @@ theorem step_ser_epilogue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   rw [← saveArea_shift rb0.sp rb0]; dsimp only [CalleeSavedAt, CalleeSavedBytes]
   let plSub := shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x7b74#64)
   rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x7b74#64 = plSub.atomAddr epilogueSubAtom.id from rfl]
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (codeAtomLoaded_epilogue pl)) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (codeAtomLoaded_epilogue pl)) ?_
   sym_block to 0x30; sym_stack_free; sym_ret
 
 /-! ## 3. Short-`ss` Error Path (`x6.toNat < 32`, `+0x0000 -> +0x7ba4`) -/
@@ -304,7 +304,7 @@ theorem step_ser_short_ss {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   · sym_block to 0x7b74
     refine Reaches.mono_pre ?_
       (step_ser_epilogue (Q := ptsTo rb0.x0 .full [1#8, 1#8] ∗ Q)
-        rb0 { rb0 with x8 := 257#64, sp := sp, x29 := sp + 0x4240#64, pstate := Carbon.subPState rb0.x6 32#64 }
+        rb0 { rb0 with x8 := 257#64, sp := sp, x29 := sp + 0x4240#64, pstate := AtomSep.subPState rb0.x6 32#64 }
         hsp0 hsp_def hsp_ge hcap rfl)
     sep_cancel
 
@@ -372,7 +372,7 @@ private theorem split_uninit_prologue (sp : BitVec 64) :
 
 private theorem leBytes128_pair_32 {bs : List (BitVec 8)} (hbs : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) = bs := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
       List.drop_zero, show (bs.drop 16).take 16 = bs.drop 16 by simp [hbs], List.take_append_drop]
 
 private theorem lane64_word128_0 (bs : List (BitVec 8)) (off : Nat) :
@@ -412,12 +412,12 @@ private theorem codeAtomLoaded_pro1 (pl : LinkPlacement) :
     rfl (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
 
 private theorem word128OfBytesLE_readSlice_16 {bs : List (BitVec 8)} {off : Nat} (h : off + 16 ≤ bs.length) :
-    word128OfBytesLE (Carbon.Pure.readSlice bs off 16) 0 = word128OfBytesLE bs off := by
-  have h1 : leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs off 16) 0) = (bs.drop off).take 16 := by
-    dsimp only [Carbon.Pure.readSlice]
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by simp; omega), List.drop_zero, List.take_take, Nat.min_self]
-  have hc := congrArg (fun l => word128OfBytesLE l 0) (h1.trans (Carbon.Pure.leBytes128_word128OfBytesLE h).symm)
-  rw [Carbon.Pure.word128OfBytesLE_leBytes128, Carbon.Pure.word128OfBytesLE_leBytes128] at hc; exact hc
+    word128OfBytesLE (AtomSep.Pure.readSlice bs off 16) 0 = word128OfBytesLE bs off := by
+  have h1 : leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 16) 0) = (bs.drop off).take 16 := by
+    dsimp only [AtomSep.Pure.readSlice]
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp; omega), List.drop_zero, List.take_take, Nat.min_self]
+  have hc := congrArg (fun l => word128OfBytesLE l 0) (h1.trans (AtomSep.Pure.leBytes128_word128OfBytesLE h).symm)
+  rw [AtomSep.Pure.word128OfBytesLE_leBytes128, AtomSep.Pure.word128OfBytesLE_leBytes128] at hc; exact hc
 
 private theorem vecs128Bytes_zero_32 : vecs128Bytes (fun _ => 0#128) = List.replicate 512 0#8 := by decide
 
@@ -426,15 +426,15 @@ open Lean Meta Elab Tactic
 
 private meta partial def findRegsOwnInSep? (e : Expr) : Option Expr :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     (findRegsOwnInSep? (ec.getArg! 0)).orElse fun _ => findRegsOwnInSep? (ec.getArg! 1)
-  else if ec.isAppOfArity ``Carbon.regsOwn 1 then some (ec.getArg! 0) else none
+  else if ec.isAppOfArity ``AtomSep.regsOwn 1 then some (ec.getArg! 0) else none
 
 elab "grab_regs_own" id:ident : tactic => withMainContext do
   let tgt := (← instantiateMVars (← getMainTarget)).cleanupAnnotations
   let some rbExpr := findRegsOwnInSep? (tgt.getArg! 2) | throwError "grab_regs_own: no regsOwn found"
   let g ← getMainGoal
-  let g' ← g.define id.getId (mkConst ``Carbon.MachineRegs) rbExpr
+  let g' ← g.define id.getId (mkConst ``AtomSep.MachineRegs) rbExpr
   let (_, g'') ← g'.intro1P
   replaceMainGoal [g'']
 end GrabRegsMeta
@@ -456,16 +456,16 @@ private theorem step_prologue_ro_setup {onExit : ProcessOutcome → Prop} {pl : 
         ptsToUninit (sp + 0x50#64) 8 ∗ ptsToUninit (sp + 0x58#64) 8 ∗ ptsToUninit (sp + 0x60#64) 0xf0 ∗
         ptsToUninit (sp + 0x150#64) 16 ∗ ptsToUninit (sp + 0x160#64) 32 ∗ ptsToUninit (sp + 0x180#64) 32 ∗ Q) post := by
   rcases hrb with ⟨hsp, hx19, hx20, hx21, hx23, hx24, hx25, hx28, hx29⟩
-  have hro0 := (ctx_sampleRo pl).trans ((Carbon.sepConj_elim_left _ _).trans
+  have hro0 := (ctx_sampleRo pl).trans ((AtomSep.sepConj_elim_left _ _).trans
     (roData_cst16_ptsTo (val := word128OfBytesLE libcrux_ml_kem_cst16_off0Atom.bytes 0)))
-  have hro10 := (ctx_sampleRo pl).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_left _ _).trans (roData_cst16_ptsTo (val := word128OfBytesLE libcrux_ml_kem_cst16_off10Atom.bytes 0))))
-  have hro20 := (ctx_sampleRo pl).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans (roData_cst16_ptsTo (val := word128OfBytesLE libcrux_ml_kem_cst16_off20Atom.bytes 0))))
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_ctx_roData hro0)) ?_
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (Carbon.sepConj_mono_left _ (dup_ctx_roData hro10))) ?_
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (Carbon.sepConj_mono_left _
-    (Carbon.sepConj_mono_left _ (dup_ctx_roData hro20)))) ?_
+  have hro10 := (ctx_sampleRo pl).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_left _ _).trans (roData_cst16_ptsTo (val := word128OfBytesLE libcrux_ml_kem_cst16_off10Atom.bytes 0))))
+  have hro20 := (ctx_sampleRo pl).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans (roData_cst16_ptsTo (val := word128OfBytesLE libcrux_ml_kem_cst16_off20Atom.bytes 0))))
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData hro0)) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (AtomSep.sepConj_mono_left _ (dup_ctx_roData hro10))) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (AtomSep.sepConj_mono_left _
+    (AtomSep.sepConj_mono_left _ (dup_ctx_roData hro20)))) ?_
   rw [show rb = { rb with
       sp := sp, x19 := sp + 0x36c0#64, x20 := sp + 0x10d0#64, x21 := hdrPtr,
       x23 := sp + 0x9b8#64, x24 := sp + 0x8b0#64, x25 := sp + 0x37c8#64, x28 := sp + 0x36c0#64,
@@ -489,12 +489,12 @@ private theorem step_prologue_ro_setup {onExit : ProcessOutcome → Prop} {pl : 
   have hs160 : ptsTo (sp + 0x160#64) .full (leBytes128 (seedDupVec seed 3) ++ leBytes128 (seedDupVec seed 2)) =
       (ptsTo (sp + 0x160#64) .full (leBytes128 (seedDupVec seed 3)) ∗
        ptsTo (sp + 0x170#64) .full (leBytes128 (seedDupVec seed 2))) := by
-    rw [ptsTo_append (by simp), Carbon.length_leBytes128,
+    rw [ptsTo_append (by simp), AtomSep.length_leBytes128,
         show (sp + 0x160#64) + BitVec.ofNat 64 16 = sp + 0x170#64 by rw [BitVec.add_assoc]; rfl]
   have hs180 : ptsTo (sp + 0x180#64) .full (leBytes128 (seedDupVec seed 1) ++ leBytes128 (seedDupVec seed 0)) =
       (ptsTo (sp + 0x180#64) .full (leBytes128 (seedDupVec seed 1)) ∗
        ptsTo (sp + 0x190#64) .full (leBytes128 (seedDupVec seed 0))) := by
-    rw [ptsTo_append (by simp), Carbon.length_leBytes128,
+    rw [ptsTo_append (by simp), AtomSep.length_leBytes128,
         show (sp + 0x180#64) + BitVec.ofNat 64 16 = sp + 0x190#64 by rw [BitVec.add_assoc]; rfl]
   dsimp only [seedDupVec] at hs160 hs180
   simp only [Nat.mul_zero, Nat.mul_one, show 8 * 2 = 16 from rfl, show 8 * 3 = 24 from rfl] at hs160 hs180
@@ -541,11 +541,11 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       conv => lhs; rw [← List.take_append_drop 32 hdr64]
       rw [ptsTo_append (by simp [hhdr]), show (hdr64.take 32).length = 32 by simp [hhdr]]
     rw [hhdr_split]
-    refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_ctx_roData (codeAtomLoaded_pro0 pl))) ?_
+    refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (codeAtomLoaded_pro0 pl))) ?_
     rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x64#64 =
       (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x64#64)).atomAddr (subAtom 241 pro0Bytes).id from rfl]
     ntt768_chunk_steps to 0x94
-    refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+    refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
     rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x64#64)).atomAddr (subAtom 241 pro0Bytes).id + 0x94#64 =
       pl.atomAddr encapsulate1SerializedAtom.id + 0xf8#64 by
         change (pl.atomAddr encapsulate1SerializedAtom.id + 0x64#64) + 0x94#64 = _; rw [BitVec.add_assoc]; rfl]
@@ -564,7 +564,7 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
           show (sp + 0x8b0#64) + BitVec.ofNat 64 randBytes.length = sp + 0x8d0#64 by
             rw [hrand, BitVec.add_assoc]; rfl]
       conv => rhs; rw [← leBytes128_pair_32 hrand, ← leBytes128_pair_32 hp_len]
-      rw [ptsTo_append (by simp), ptsTo_append (by simp)]; simp only [Carbon.length_leBytes128]
+      rw [ptsTo_append (by simp), ptsTo_append (by simp)]; simp only [AtomSep.length_leBytes128]
       rw [show (sp + 0x8b0#64) + BitVec.ofNat 64 16 = sp + 0x8c0#64 by rw [BitVec.add_assoc]; rfl,
           show (sp + 0x8d0#64) + BitVec.ofNat 64 16 = sp + 0x8e0#64 by rw [BitVec.add_assoc]; rfl]
       sep_perm
@@ -579,13 +579,13 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       rw [hrand, hp_len]; unfold keccakSlicePairBytes
       rw [List.append_assoc, List.append_assoc,
           ptsTo_append (by simp), ptsTo_append (by simp), ptsTo_append (by simp)]
-      simp only [Carbon.Pure.leBytes64_length]
+      simp only [AtomSep.Pure.leBytes64_length]
       rw [show (sp + 0x36c0#64) + BitVec.ofNat 64 8 = sp + 0x36c8#64 by rw [BitVec.add_assoc]; rfl,
           show (sp + 0x36c8#64) + BitVec.ofNat 64 8 = sp + 0x36d0#64 by rw [BitVec.add_assoc]; rfl,
           show (sp + 0x36d0#64) + BitVec.ofNat 64 8 = sp + 0x36d8#64 by rw [BitVec.add_assoc]; rfl]
     -- Convert zeroed `[sp + 0x10d0..0x1110)` to `ptsToUninit (sp + 0x10d0#64) 64` and fold `msg` + `desc`
-    have hrs_pk : Carbon.Pure.readSlice (List.drop 32 hdr64) 0 32 = hdr64.drop 32 := by
-      dsimp only [Carbon.Pure.readSlice]; rw [List.drop_zero]; simp [hhdr]
+    have hrs_pk : AtomSep.Pure.readSlice (List.drop 32 hdr64) 0 32 = hdr64.drop 32 := by
+      dsimp only [AtomSep.Pure.readSlice]; rw [List.drop_zero]; simp [hhdr]
     have hx0_add : Add.add (sp + 12288#64) 1728#64 = sp + 0x36c0#64 := by
       change (sp + 12288#64) + 1728#64 = sp + 0x36c0#64; rw [BitVec.add_assoc]; rfl
     have hx1_add : Add.add (sp + 4096#64) 208#64 = sp + 0x10d0#64 := by
@@ -618,10 +618,10 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     have hp_bnd' : (sp + 0x8b0#64).toNat + (randBytes.length + (List.drop 32 hdr64).length) ≤ 2 ^ 64 := by
       simpa [List.length_append] using hp_bnd
     sep_rw [hmsg_eq, hdesc_eq]
-    sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x10d0#64) (bs := leBytes128 0#128) (len := 16) rfl)
-    sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x10e0#64) (bs := leBytes128 0#128) (len := 16) rfl)
-    sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x10f0#64) (bs := leBytes128 0#128) (len := 16) rfl)
-    sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x1100#64) (bs := leBytes128 0#128) (len := 16) rfl)
+    sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x10d0#64) (bs := leBytes128 0#128) (len := 16) rfl)
+    sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x10e0#64) (bs := leBytes128 0#128) (len := 16) rfl)
+    sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x10f0#64) (bs := leBytes128 0#128) (len := 16) rfl)
+    sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x1100#64) (bs := leBytes128 0#128) (len := 16) rfl)
     sep_rw [hu_10d0]
     sym_call hcall_sha3
     generalize hhashed_def : sha3_512List (randBytes ++ hdr64.drop 32) = hashed
@@ -633,11 +633,11 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       exact ptsToUninit_eq_uninitSlots16 (sp + 0x14d0#64) 0 32 (by decide)
     rw [h14d0_split]
     dsimp only [uninitSlots16, Nat.add_zero, Nat.reduceAdd, Nat.reduceMul]
-    refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_ctx_roData (codeAtomLoaded_pro1 pl))) ?_
+    refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (codeAtomLoaded_pro1 pl))) ?_
     rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0xfc#64 =
       (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0xfc#64)).atomAddr (subAtom 242 pro1Bytes).id from rfl]
     ntt768_chunk_steps to 0xb4
-    refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+    refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
     rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0xfc#64)).atomAddr (subAtom 242 pro1Bytes).id + 0xb4#64 =
       pl.atomAddr encapsulate1SerializedAtom.id + 0x1b0#64 by
         change (pl.atomAddr encapsulate1SerializedAtom.id + 0xfc#64) + 0xb4#64 = _; rw [BitVec.add_assoc]; rfl]
@@ -647,7 +647,7 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
         ptsToUninit (sp + 0x10d0#64) 1024 := by
       rw [show sp + 0x1110#64 = (sp + 0x10d0#64) + BitVec.ofNat 64 64 by rw [BitVec.add_assoc]; rfl]
       exact (ptsToUninit_add (m := 64) (n := 0x3c0) (by decide)).symm
-    sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x10d0#64) hhashed_len0)
+    sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x10d0#64) hhashed_len0)
     sep_rw [hu_1024]
     -- At `+0x01b0`: `memset(sp + 0x10d0, 0, 1024)`
     have hx1_zero : BitVec.zeroExtend 64 (BitVec.truncate 32
@@ -692,7 +692,7 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     sep_rw [h1536_merge]
     generalize hzeros_def : List.replicate 1536 (0#8 : BitVec 8) = zeros1536
     have hzeros_len : zeros1536.length = 1536 := by subst hzeros_def; rfl
-    sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x1ad0#64) hhashed_len0)
+    sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x1ad0#64) hhashed_len0)
     sep_rw [hu_1ad0]
     have hven_01c8 := hpl.ven_01c8
     have hcall_mc0 := AbiCallOk.mono_ctx (ctx_memcpy pl)
@@ -720,19 +720,19 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
          ptsTo (sp + 0x1ab0#64) .full (hashed.drop 32)) := by
       have hlo : leBytes128 (word128OfBytesLE hashed 0) ++ leBytes128 (word128OfBytesLE hashed 16) =
           hashed.take 32 := by
-        rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-            Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero]
+        rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+            AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero]
         have ht := List.take_append_drop 16 (hashed.take 32)
         rw [List.take_take, Nat.min_eq_left (by decide), List.drop_take] at ht; simpa using ht
       have hhi : leBytes128 (word128OfBytesLE hashed 32) ++ leBytes128 (word128OfBytesLE hashed 48) =
           hashed.drop 32 := by
-        rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-            Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
+        rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+            AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
             show (hashed.drop 48).take 16 = hashed.drop 48 by simp [hhashed_len0]]
         have hd := List.take_append_drop 16 (hashed.drop 32)
         rw [List.drop_drop] at hd; simpa using hd
       rw [← hlo, ← hhi, ptsTo_append (by simp), ptsTo_append (by simp)]
-      simp only [Carbon.length_leBytes128]
+      simp only [AtomSep.length_leBytes128]
       rw [show (sp + 0x1a90#64) + BitVec.ofNat 64 16 = sp + 0x1aa0#64 by rw [BitVec.add_assoc]; rfl,
           show (sp + 0x1ab0#64) + BitVec.ofNat 64 16 = sp + 0x1ac0#64 by rw [BitVec.add_assoc]; rfl]
       sep_perm
@@ -755,9 +755,9 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     have hdesc_len : (keccakSlicePairBytes (sp + 0x8b0#64) (randBytes.length + (List.drop 32 hdr64).length)
         (sp + 0x8b0#64) (randBytes.length + (List.drop 32 hdr64).length)).length = 0x20 := by
       unfold keccakSlicePairBytes; simp
-    sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x8b0#64) hmsg_len)
-    sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x10d0#64) hzeros_len)
-    sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x36c0#64) hdesc_len)
+    sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x8b0#64) hmsg_len)
+    sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x10d0#64) hzeros_len)
+    sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x36c0#64) hdesc_len)
     have hu_1a0 :
         (ptsToUninit (sp + 0x1a0#64) 0x710 ∗ ptsToUninit (sp + 0x8b0#64) 0x40 ∗
          ptsToUninit (sp + 0x8f0#64) 0x7e0 ∗ ptsToUninit (sp + 0x10d0#64) 0x600 ∗

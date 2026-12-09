@@ -30,17 +30,17 @@ set_option autoImplicit false
 
 public meta section
 
-register_option carbon.bvOracle.timeout : Nat := {
+register_option atomsep.bvOracle.timeout : Nat := {
   defValue := 5
   descr := "Per-query Z3 timeout in seconds for `bv_smt_check` and `bv_oracle`."
 }
 
-register_option carbon.bvOracle.z3Path : String := {
+register_option atomsep.bvOracle.z3Path : String := {
   defValue := ""
   descr := "Explicit path to the Z3 executable (auto-detects `$LEAN_BV_Z3`, `z3`, `~/.local/bin/z3` when empty)."
 }
 
-namespace Carbon.SmtOracle
+namespace AtomSep.SmtOracle
 
 open Lean Meta Elab Tactic
 
@@ -464,10 +464,10 @@ def addAssert (a : String) : EncM Unit :=
 
 def emitPow2Def (maxK : Nat := 64) : String :=
   let rec go (k : Nat) : String :=
-    if k ≥ maxK then "(carbon_pow2_hi k)"
+    if k ≥ maxK then "(atomsep_pow2_hi k)"
     else s!"(ite (= k {k}) {pow2Str k} {go (k + 1)})"
   termination_by maxK - k
-  s!"(declare-fun carbon_pow2_hi (Int) Int)\n(define-fun carbon_pow2 ((k Int)) Int {go 0})"
+  s!"(declare-fun atomsep_pow2_hi (Int) Int)\n(define-fun atomsep_pow2 ((k Int)) Int {go 0})"
 
 def ensureVar (fvarId : FVarId) (leanName : Name) (sort : SmtSort) (finBound? : Option Nat := none) : EncM VarInfo := do
   let s ← get
@@ -799,9 +799,9 @@ partial def analyzeExpr (e : Expr) (finEnv : Std.HashMap FVarId Nat) (prof : For
       return { p with allArithReducible := false }
     | .const n _ =>
       let n := baseConstName n
-      if n == `Carbon.AddWithCarry || n == `Arm64.AddWithCarry32 || n == `Arm64.AddWithCarry64 ||
-         n == `Carbon.subPState || n == `Carbon.addPState || n == `Carbon.logicalPState ||
-         n == `Carbon.adcPState || n == `Carbon.sbcPState || n == `Arm64.ConditionHolds then
+      if n == `AtomSep.AddWithCarry || n == `Arm64.AddWithCarry32 || n == `Arm64.AddWithCarry64 ||
+         n == `AtomSep.subPState || n == `AtomSep.addPState || n == `AtomSep.logicalPState ||
+         n == `AtomSep.adcPState || n == `AtomSep.sbcPState || n == `Arm64.ConditionHolds then
         p := { p with hasBitwiseOp := true, allArithReducible := false }
       for a in args do
         if !(← isType a) && !(← isProof a) then
@@ -1436,14 +1436,14 @@ partial def encodeBv (e : Expr) (w : Nat) : EncM String := do
       else return (← abstractExpr e (.bv w)).asScalar
     | .const n _ =>
       let n := baseConstName n
-      if n == `Carbon.adcVal && args.size == 4 then
+      if n == `AtomSep.adcVal && args.size == 4 then
         let x ← encodeBv args[1]! w
         let y ← encodeBv args[2]! w
         let c ← encodeBool args[3]!
         match addWithCarryBvSmt w x y c with
         | .prod r _ => return r.asScalar
         | _ => return (← abstractExpr e (.bv w)).asScalar
-      else if n == `Carbon.sbcVal && args.size == 4 then
+      else if n == `AtomSep.sbcVal && args.size == 4 then
         let x ← encodeBv args[1]! w
         let y ← encodeBv args[2]! w
         let c ← encodeBool args[3]!
@@ -1676,7 +1676,7 @@ partial def encodeIntOrNat (e : Expr) (isInt : Bool) : EncM String := do
           if let some 2 ← evalConcreteNat? args[args.size - 2]! s.finEnv then
             let exp ← encodeIntOrNat args[args.size - 1]! false
             modify fun st => { st with needPow2 := true, pow2Exps := st.pow2Exps.push exp }
-            recordNat s!"(carbon_pow2 {exp})"
+            recordNat s!"(atomsep_pow2 {exp})"
           else
             return (← abstractExpr e (if isInt then .int else .nat)).asScalar
         else return (← abstractExpr e (if isInt then .int else .nat)).asScalar
@@ -1787,21 +1787,21 @@ partial def encodePState (e : Expr) : EncM (String × String × String × String
                 s!"(= ((_ extract 2 2) {b}) #b1)",
                 s!"(= ((_ extract 1 1) {b}) #b1)",
                 s!"(= ((_ extract 0 0) {b}) #b1)")
-      else if n == `Carbon.subPState && args.size == 3 then
+      else if n == `AtomSep.subPState && args.size == 3 then
         let some w ← evalConcreteNat? args[0]! s.finEnv | return ("false", "false", "false", "false")
         let x ← encodeBv args[1]! w
         let y ← encodeBv args[2]! w
         match addWithCarryBvSmt w x s!"(bvnot {y})" "true" with
         | .prod _ (.pstate fn' fz fc fv) => return (fn', fz, fc, fv)
         | _ => return ("false", "false", "false", "false")
-      else if n == `Carbon.addPState && args.size == 3 then
+      else if n == `AtomSep.addPState && args.size == 3 then
         let some w ← evalConcreteNat? args[0]! s.finEnv | return ("false", "false", "false", "false")
         let x ← encodeBv args[1]! w
         let y ← encodeBv args[2]! w
         match addWithCarryBvSmt w x y "false" with
         | .prod _ (.pstate fn' fz fc fv) => return (fn', fz, fc, fv)
         | _ => return ("false", "false", "false", "false")
-      else if n == `Carbon.adcPState && args.size == 4 then
+      else if n == `AtomSep.adcPState && args.size == 4 then
         let some w ← evalConcreteNat? args[0]! s.finEnv | return ("false", "false", "false", "false")
         let x ← encodeBv args[1]! w
         let y ← encodeBv args[2]! w
@@ -1809,7 +1809,7 @@ partial def encodePState (e : Expr) : EncM (String × String × String × String
         match addWithCarryBvSmt w x y c with
         | .prod _ (.pstate fn' fz fc fv) => return (fn', fz, fc, fv)
         | _ => return ("false", "false", "false", "false")
-      else if n == `Carbon.sbcPState && args.size == 4 then
+      else if n == `AtomSep.sbcPState && args.size == 4 then
         let some w ← evalConcreteNat? args[0]! s.finEnv | return ("false", "false", "false", "false")
         let x ← encodeBv args[1]! w
         let y ← encodeBv args[2]! w
@@ -1817,7 +1817,7 @@ partial def encodePState (e : Expr) : EncM (String × String × String × String
         match addWithCarryBvSmt w x s!"(bvnot {y})" c with
         | .prod _ (.pstate fn' fz fc fv) => return (fn', fz, fc, fv)
         | _ => return ("false", "false", "false", "false")
-      else if n == `Carbon.logicalPState && args.size == 2 then
+      else if n == `AtomSep.logicalPState && args.size == 2 then
         let some w ← evalConcreteNat? args[0]! s.finEnv | return ("false", "false", "false", "false")
         let r ← encodeBv args[1]! w
         return (bvMsbSmt w r, s!"(= {r} {bvLit 0 w})", "false", "false")
@@ -1827,7 +1827,7 @@ partial def encodePState (e : Expr) : EncM (String × String × String × String
         let iargs := inner.getAppArgs
         match ifn with
         | .const iname _ =>
-          if iname == `Carbon.AddWithCarry && iargs.size == 4 then
+          if iname == `AtomSep.AddWithCarry && iargs.size == 4 then
             let some w ← evalConcreteNat? iargs[0]! s.finEnv | return ("false", "false", "false", "false")
             let x ← encodeBv iargs[1]! w
             let y ← encodeBv iargs[2]! w
@@ -2345,7 +2345,7 @@ partial def encodeExpr (e : Expr) (sort : SmtSort) : EncM SmtVal := do
         return .prod (← encodeExpr args[2]! a) (← encodeExpr args[3]! b)
       else abstractExpr e (.prod a b)
     | .const n _ =>
-      if n == `Carbon.AddWithCarry && args.size == 4 then
+      if n == `AtomSep.AddWithCarry && args.size == 4 then
         if let .bv w := a then
           let x ← encodeBv args[1]! w
           let y ← encodeBv args[2]! w
@@ -2644,7 +2644,7 @@ inductive Z3Status where
   deriving Inhabited
 
 def resolveZ3Path (opts : Options) : IO String := do
-  let optPath := carbon.bvOracle.z3Path.get opts
+  let optPath := atomsep.bvOracle.z3Path.get opts
   if !optPath.isEmpty then return optPath
   if let some envPath ← IO.getEnv "LEAN_BV_Z3" then
     if !envPath.isEmpty then return envPath
@@ -2660,7 +2660,7 @@ def resolveZ3Path (opts : Options) : IO String := do
     let localZ3 := s!"{home}/.local/bin/z3"
     if ← tryBin localZ3 then return localZ3
   throw <| IO.userError
-    "Z3 executable not found. Install `z3` on PATH or `~/.local/bin/z3`, or set `LEAN_BV_Z3` / `set_option carbon.bvOracle.z3Path \"...\"`."
+    "Z3 executable not found. Install `z3` on PATH or `~/.local/bin/z3`, or set `LEAN_BV_Z3` / `set_option atomsep.bvOracle.z3Path \"...\"`."
 
 def runZ3 (z3Path : String) (timeoutSec : Nat) (script : String) : IO (Z3Status × Nat) := do
   let t0 ← IO.monoMsNow
@@ -2839,7 +2839,7 @@ structure OracleResult where
 
 def solveGoalWithZ3 (relFVars : Array FVarId) (target : Expr) : MetaM OracleResult := do
   let opts ← getOptions
-  let timeoutSec := carbon.bvOracle.timeout.get opts
+  let timeoutSec := atomsep.bvOracle.timeout.get opts
   let z3Path ← resolveZ3Path opts
   withPeeledGoal target fun peeledVars peeledHyps concl => do
     -- Profile formula across all hypotheses + conclusion
@@ -2978,6 +2978,6 @@ syntax (name := bvOracleTac) "bv_oracle" : tactic
 def evalBvOracle : Tactic := fun _ =>
   runOracleCore "bv_oracle" true
 
-end Carbon.SmtOracle
+end AtomSep.SmtOracle
 
 end

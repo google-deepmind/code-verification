@@ -67,12 +67,12 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Top
 
 open Arm64 (leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk Dfrac Entails ExecAt MachineRegs Reaches SepPersistent SepProp StackBelow
   emp pers_elim pure_sepConj_intro_left ptsTo ptsToUninit regsOwn
   sepConj_emp sepConj_mono_left sepConj_mono_right sepExists_intro sepForall_elim sepImp_elim
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.MLKEM (
   Kyber1024EncapsTerminates Kyber1024DecapsTerminates
   Mlkem768FromSeedTerminates Mlkem768Encaps1Terminates Mlkem768DecapsTerminates
@@ -155,7 +155,7 @@ export LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Select (
 /-- Persistent continuation token discharging any `¬ *Terminates` branch at a `SampleNTT` entry
     (`rfl`-identical to `Cli.ExtDepsPlacement.SampleNttExcuseCtx` and `Kyber1024.SampleNttExcuseCtx`). -/
 @[expose] def SampleNttExcuseCtx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) : SepProp :=
-  Carbon.pers (∀ₛ pc', SampleNttStuckPost pl pc' -∗ ExecAt onExit pc')
+  AtomSep.pers (∀ₛ pc', SampleNttStuckPost pl pc' -∗ ExecAt onExit pc')
 
 instance instSepPersistentSampleNttExcuseCtx (onExit : ProcessOutcome → Prop)
     (pl : LinkPlacement) : SepPersistent (SampleNttExcuseCtx onExit pl) := by
@@ -387,16 +387,16 @@ private theorem decapsulate_neon_core_ok {onExit : ProcessOutcome → Prop} {pl 
     cst3f0_len (by sep_cancel; exact Entails.rfl) ?_
   refine forget_at (addr := sp + 0x240#64)
     (bs := leBytes128 (word128OfBytesLE libcrux_ml_kem_cst16_off3e0Atom.bytes 0)) (n := 16)
-    (Carbon.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
+    (AtomSep.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
   refine forget_at (addr := sp + 0x250#64)
     (bs := leBytes128 (word128OfBytesLE libcrux_ml_kem_cst16_off3d0Atom.bytes 0)) (n := 16)
-    (Carbon.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
+    (AtomSep.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
   refine forget_at (addr := sp + 0x590#64) (bs := (vec32ToBytes (PolyVec128 e2)).take 480) (n := 0x1e0)
     (e2Slots30_take_len e2) (by sep_cancel; exact Entails.rfl) ?_
   refine forget_at (addr := sp + 0x780#64) (bs := leBytes128 (PolyVec128 e2 ⟨30, by decide⟩)) (n := 16)
-    (Carbon.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
+    (AtomSep.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
   refine forget_at (addr := sp + 0x7a0#64) (bs := leBytes128 (PolyVec128 e2 ⟨31, by decide⟩)) (n := 16)
-    (Carbon.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
+    (AtomSep.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
   refine forget_at (addr := sp + 0x1230#64) (bs := rCoins) (n := 32)
     hrCoins_len (by sep_cancel; exact Entails.rfl) ?_
   refine forget_at (addr := sp + 0x16b0#64) (bs := poly16ToBytes tHat0) (n := 512)
@@ -518,7 +518,7 @@ private theorem decapsulate_neon_core_ok {onExit : ProcessOutcome → Prop} {pl 
   · rw [hsave]
     sep_rw [hm000]; sep_rw [hm090]; sep_rw [hm1230]; sep_rw [hm5c40]; sep_rw [hm64b0]
     sep_cancel
-  · refine sepConj_mono_right _ (Carbon.sepExists_mono fun rb' => ?_)
+  · refine sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' => ?_)
     rw [hpipe]
     sep_perm
 

@@ -1,6 +1,6 @@
 # `CaseStudies/Hashbrown`: Rust `hashbrown` v0.17.1 Whole-Binary CLI Verification
 
-Whole-binary CLI verification campaign for [`hashbrown` v0.17.1](../../third_party/hashbrown-0.17.1)
+Whole-binary CLI verification campaign for [`hashbrown` v0.17.1](../../../third_party/hashbrown-0.17.1)
 under the `AtomSep` (`ProofLib`) plan
 (Phase 3: Vertical Slices, Slice 3).
 

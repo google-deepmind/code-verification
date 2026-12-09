@@ -31,10 +31,10 @@ public section
 
 namespace LibsignalBinary.Proofs.Protocol.PoolAlloc4c1
 
-open Carbon (Dfrac GName SepProp Entails ptsTo ptsTo_disjoint_full false_elim
+open AtomSep (Dfrac GName SepProp Entails ptsTo ptsTo_disjoint_full false_elim
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_comm sepConj_mono sepConj_mono_right sepConj_elim_left sepConj_elim_right)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (Gib2IfacePred MallocngHeapPAt MallocngHeapCorePAt
   MallocngHeapPAt_imp SlottedOpenIdStepAt FreeBlockOpenPost
   mallocngStateInv_group_props inv_groupId_nodup sepList groupSepAt slotSep

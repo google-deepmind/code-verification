@@ -12,12 +12,12 @@ module
 public import Computational.Proofs.WordRAM.Compile.Templates.SignalMsgParse  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.Templates.SignalMsgOut  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.InlineTblBnd  -- proof-setup: allow-public-import
-import Computational.Proofs.WordRAM.Compile.AutoCompileMiscInline
+meta import Computational.Proofs.WordRAM.Compile.Templates.SpqrAssemble
 
 /-!
 # Macro-free `.signalMsgParse` & `.isValidSignalWire` entries (`InlineSignalMsgParse`, lane L1b)
 
-Untrusted. Standalone macro-free Word-RAM inline entries at `64 ≤ w`.
+Untrusted. Standalone macro-free Word-RAM inline entries at `64 ≤ w` with unified `DetTB` / `OKT`.
 -/
 
 public section
@@ -34,26 +34,23 @@ open _root_.CryptoGames.LibsignalSession (SignalMessage)
 open _root_.CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open Computational.Proofs.WordRAM.RamLib.Spec (BlockAt)
 open Computational.Proofs.WordRAM.Compile.Interface (numRegs regHp regFp Repr BlobAt)
-open Computational.Proofs.WordRAM.Compile.Prims (exec execs Safe SafeAll execs_cons execs_nil
-  execs_queries exec_queries)
 open Computational.Proofs.WordRAM.Compile.ExprCompile (Gen GenOK codeUn)
 open Computational.Proofs.WordRAM.Compile.CodeSizeCompile (SmallF SmallP smallP_append
   wideSum_of_smallP FinW GenW genW_un)
 open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (genW_mono_L)
-open Computational.Proofs.WordRAM.Compile.MacroExtDet (DetB det_vac)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Nav (fits_mono set_regs set_mem)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc det_param)
+open Computational.Proofs.WordRAM.Compile.MacroWord.Nav (fits_mono)
+open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
 open Computational.Proofs.WordRAM.Compile.MacroExt (ExprOK.unaryDet opReq)
 open Computational.Proofs.WordRAM.Compile.InlineOps (InlineOp InlineTbl)
 open Computational.Proofs.WordRAM.Compile.InlineTblBnd (TblBnd)
+open Computational.Proofs.WordRAM.Compile.Touched.Basic (GenOKT genTouched_un InlineOp.OKT InlineTbl.OKT)
 open Computational.Proofs.WordRAM.Compile.Templates.BitCopy (u2)
-open Computational.Proofs.WordRAM.Compile.Templates.BytesOps (enc_len)
-open Computational.Proofs.WordRAM.Compile.Templates.PreKeyParse (det_seq_ex)
+open Computational.Proofs.WordRAM.Compile.Templates.SpqrAssemble (DetTB detTB_toDetB
+  detTB_toBlockExitsTouched detTAt_intro csym_reg_keep detTAt_csym_end sTB sTBe)
 open Computational.Proofs.WordRAM.Compile.Templates.SignalMsgParse (tryFrom_subslice_bounds
-  smParseBlock smParseBlock_length sp_smParseBlock SmParsePost smParseBlock_det)
+  smParseBlock smParseBlock_length sp_smParseBlock SmParsePost smParseBlock_detTB)
 open Computational.Proofs.WordRAM.Compile.Templates.SignalMsgOut (rAcc smOutBound smOutVal
-  smOut smOut_length sp_smOut smOut_none_det smOut_some_det)
-open Computational.Proofs.WordRAM.Compile.AutoCompileMiscInline (det_straight_both)
+  smOut smOut_length sp_smOut smOut_none_detTB smOut_some_detTB)
 
 /-! ## 1. Finisher code, static sizes, and extra-time bounds -/
 
@@ -67,7 +64,8 @@ open Computational.Proofs.WordRAM.Compile.AutoCompileMiscInline (det_straight_bo
   smParseBlock w dst oF ++ smOut w dst (oF + 543)
 
 @[simp] private theorem isValidSignalWireFin_length (w dst oF : Nat) :
-    (isValidSignalWireFin w dst oF).length = 546 := by simp [isValidSignalWireFin, isValidSignalWireStore]
+    (isValidSignalWireFin w dst oF).length = 546 := by
+  simp [isValidSignalWireFin, isValidSignalWireStore]
 
 @[simp] private theorem signalMsgParseFin_length (w dst oF : Nat) :
     (signalMsgParseFin w dst oF).length = 922 := by simp [signalMsgParseFin]
@@ -94,9 +92,10 @@ private theorem finW_signalMsgParse {N w : Nat} (hw : 64 ≤ w) (hwN : w ≤ N) 
     FinW N (fun _ dst oF => signalMsgParseFin w dst oF) 922 2 0 :=
   fun _ dst oF hd ho => ⟨signalMsgParseFin_length ..,
     Nat.le_of_eq (wideSum_of_smallP (by omega) (smallP_append.mpr
-      ⟨sp_smParseBlock (by omega) hwN (by omega) (by omega), sp_smOut (by omega) hwN (by omega) (by omega)⟩))⟩
+      ⟨sp_smParseBlock (by omega) hwN (by omega) (by omega),
+       sp_smOut (by omega) hwN (by omega) (by omega)⟩))⟩
 
-/-! ## 2. Deterministic execution proofs -/
+/-! ## 2. Unified `DetTB` execution + touched proofs -/
 
 section Det
 
@@ -104,98 +103,80 @@ variable {ι : Type} {spec : OracleSpec ι} [BitCodec spec.Domain]
   [BitCodec (Σ q : spec.Domain, spec.Range q)] {w : Nat} {M : RAMMacros}
   {p : RAMProgram numRegs}
 
-set_option linter.unusedSimpArgs false in
-private theorem isValidSignalWireStore_det (ℓ : Nat) (Pt : Type) [BitCodec Pt]
-    (body : List (BitVec 8)) (dst oS hb0 fp hp x q0 : Nat) (m0 : Nat → Nat)
-    (hb : BlockAt p oS (isValidSignalWireStore dst)) (hdst : fp + dst < hp) (hfh : Fits w hp) :
-    DetB (spec := spec) w M p oS 3 (SmParsePost w fp hp x q0 m0 body) (execs (isValidSignalWireStore dst))
-      (fun _ c' => c'.queries = q0 ∧ c'.data.regs regFp = fp ∧ hp ≤ c'.data.regs regHp ∧
-        c'.data.regs regHp ≤ hp + isValidSignalWireX body ∧ (∀ a, a < hp → a ≠ fp + dst → c'.data.mem a = m0 a) ∧
-        Repr (S := atomicSig ℓ Pt) w (@sEnc (atomicSig ℓ Pt) _) hb0 (c'.data.regs regHp) c'.data.mem .bool
-          ((atomicPureOps ℓ Pt).eval .isValidSignalWire body) (c'.data.mem (fp + dst))) 3 :=
-  det_straight_both (isValidSignalWireStore dst) oS hb fun c ⟨hq, hfp, hhp, _, _, hlow, hpost⟩ => by
-    refine ⟨by exec_simp [isValidSignalWireStore, hfp]; det_fits, ?_⟩
-    have hmem_dst : (execs (isValidSignalWireStore dst) c).data.mem (fp + dst) = c.data.regs rAcc := by
-      exec_simp [rAcc, isValidSignalWireStore, hfp]
-    refine ⟨by exec_simp [isValidSignalWireStore, hq],
-      by exec_simp [isValidSignalWireStore, hfp],
-      by exec_simp [isValidSignalWireStore, hhp, le_refl],
-      by exec_simp [isValidSignalWireStore, hhp]; omega,
-      fun a ha hne => by exec_simp [isValidSignalWireStore, hfp]; rw [ite_eq_right hne]; exact hlow a ha, ?_⟩
-    show (execs (isValidSignalWireStore dst) c).data.mem (fp + dst) = if (SignalMessage.tryFrom protoSignalCodec body).isOk then 1 else 0
-    rw [hmem_dst]; rcases htry : SignalMessage.tryFrom protoSignalCodec body with err | m
-    · rw [htry] at hpost; exact hpost
-    · rw [htry] at hpost; exact hpost.2.1
+private abbrev SmPre (w hb dst room : Nat) (xB : Nat) (body : List (BitVec 8)) (c : RAMCfg numRegs) : Prop :=
+  (c.data.regs regFp + dst + room ≤ hb ∧ 0 < hb ∧ hb ≤ c.data.regs regHp ∧
+    Fits w (c.data.regs regHp + xB)) ∧
+  BlobAt w c.data.mem hb (c.data.regs regHp) (c.data.mem (c.data.regs regFp + (dst + 1))) (BitCodec.encode body)
 
-private theorem isValidSignalWireFin_det (ℓ : Nat) (Pt : Type) [BitCodec Pt]
+private abbrev SmPost (ℓ : Nat) (Pt : Type) [BitCodec Pt] (w hb dst xB : Nat)
+    (t : Ty (atomicSig ℓ Pt)) (v : t.denote) (c c' : RAMCfg numRegs) : Prop :=
+  c'.queries = c.queries ∧ c'.data.regs regFp = c.data.regs regFp ∧
+  c.data.regs regHp ≤ c'.data.regs regHp ∧ c'.data.regs regHp ≤ c.data.regs regHp + xB ∧
+  (∀ a, a < c.data.regs regHp → a ≠ c.data.regs regFp + dst → c'.data.mem a = c.data.mem a) ∧
+  Repr (S := atomicSig ℓ Pt) w (@sEnc (atomicSig ℓ Pt) _) hb (c'.data.regs regHp)
+    c'.data.mem t v (c'.data.mem (c.data.regs regFp + dst))
+
+private theorem isValidSignalWireFin_detTB (ℓ : Nat) (Pt : Type) [BitCodec Pt]
     (body : List (BitVec 8)) (hb_base dst room oF : Nat) (hroom : 2 ≤ room) (hw : 64 ≤ w)
     (hblk : BlockAt p oF (isValidSignalWireFin w dst oF)) :
-    ∃ g, DetB (spec := spec) w M p oF 546
-      (fun c => (c.data.regs regFp + dst + room ≤ hb_base ∧ 0 < hb_base ∧ hb_base ≤ c.data.regs regHp ∧
-          Fits w (c.data.regs regHp + isValidSignalWireX body)) ∧
-        BlobAt w c.data.mem hb_base (c.data.regs regHp) (c.data.mem (c.data.regs regFp + (dst + 1))) (BitCodec.encode body)) g
-      (fun c c' => c'.queries = c.queries ∧ c'.data.regs regFp = c.data.regs regFp ∧ c.data.regs regHp ≤ c'.data.regs regHp ∧
-        c'.data.regs regHp ≤ c.data.regs regHp + isValidSignalWireX body ∧
-        (∀ a, a < c.data.regs regHp → a ≠ c.data.regs regFp + dst → c'.data.mem a = c.data.mem a) ∧
-        Repr (S := atomicSig ℓ Pt) w (@sEnc (atomicSig ℓ Pt) _) hb_base (c'.data.regs regHp) c'.data.mem .bool
-          ((atomicPureOps ℓ Pt).eval .isValidSignalWire body) (c'.data.mem (c.data.regs regFp + dst))) (isValidSignalWireX body) := by
+    DetTB (spec := spec) w M p oF 546 (SmPre w hb_base dst room (isValidSignalWireX body) body)
+      (SmPost ℓ Pt w hb_base dst (isValidSignalWireX body) .bool
+        ((atomicPureOps ℓ Pt).eval .isValidSignalWire body))
+      (isValidSignalWireX body) (fun c => c.data.regs regHp + isValidSignalWireX body) := by
   have hbS : BlockAt p (oF + 543) (isValidSignalWireStore dst) := by simpa only [smParseBlock_length] using hblk.right
-  refine det_param _ (fun c => (c.queries, c.data.regs regFp, c.data.regs regHp, c.data.mem (c.data.regs regFp + (dst + 1)), c.data.mem))
-    (fun ⟨q0, fp, hp, x, m0⟩ c => c.queries = q0 ∧ c.data.regs regFp = fp ∧ c.data.regs regHp = hp ∧ c.data.mem = m0 ∧
-      m0 (fp + (dst + 1)) = x ∧ (fp + dst + room ≤ hb_base ∧ 0 < hb_base ∧ hb_base ≤ hp ∧ Fits w (hp + isValidSignalWireX body)) ∧
-      BlobAt w m0 hb_base hp x (BitCodec.encode body))
-    _ (fun _ ⟨hP, hB⟩ => ⟨rfl, rfl, rfl, rfl, rfl, hP, hB⟩) fun ⟨q0, fp, hp, x, m0⟩ => ?_
-  by_cases hV : (fp + dst + room ≤ hb_base ∧ 0 < hb_base ∧ hb_base ≤ hp ∧ Fits w (hp + isValidSignalWireX body)) ∧
-      BlobAt w m0 hb_base hp x (BitCodec.encode body)
-  · obtain ⟨⟨hdr, _, hbh, hfit⟩, hBlob⟩ := hV
-    obtain ⟨gP, hP0⟩ := smParseBlock_det (spec := spec) (M := M) (fp := fp) (q0 := q0) dst oF hblk.left hw (by omega) hBlob
-      (fits_mono hfit (by unfold isValidSignalWireX; omega))
-    have dP : ∃ g, DetB (spec := spec) w M p oF 543
-        (fun c => c.queries = q0 ∧ c.data.regs regFp = fp ∧ c.data.regs regHp = hp ∧ c.data.mem = m0 ∧ m0 (fp + (dst + 1)) = x) g
-        (fun _ c1 => SmParsePost w fp hp x q0 m0 body c1) (43 * body.length + 600) :=
-      ⟨gP, hP0.mono' (fun _ ⟨hq, hfp, hhp, hm, hx⟩ => ⟨hq, hfp, hhp, by rw [hm, show fp + dst + 1 = fp + (dst + 1) by omega, hx], fun _ _ => by rw [hm]⟩) (fun _ _ _ h => h) le_rfl⟩
-    obtain ⟨gAll, hgAll⟩ := det_seq_ex (o := oF) (la := 543) (lb := 3) dP
-      ⟨_, isValidSignalWireStore_det (spec := spec) (M := M) ℓ Pt body dst (oF + 543) hb_base fp hp x q0 m0 hbS (by omega) (fits_mono hfit (by omega))⟩
-      (t := isValidSignalWireX body) (by unfold isValidSignalWireX; omega)
-    exact ⟨gAll, hgAll.mono' (fun _ ⟨hq, hfp, hhp, hm, hx, _, _⟩ => ⟨hq, hfp, hhp, hm, hx⟩)
-      (fun _ _ ⟨hq, hfp, hhp, hm, _, _, _⟩ hpost _ => by rw [hq, hfp, hhp, hm]; exact hpost) le_rfl⟩
-  · exact ⟨id, (det_vac (spec := spec) (w := w) (M := M) (p := p) oF 546 _ id (fun _ _ => False)).mono'
-      (fun _ ⟨_, _, _, _, _, hP, hB⟩ => hV ⟨hP, hB⟩) (fun _ _ _ h => h.elim) le_rfl⟩
+  refine detTAt_intro fun c ⟨⟨hdr, _, hbh, hfit⟩, hBlob⟩ => ?_
+  set q0 := c.queries; set fp := c.data.regs regFp; set hp := c.data.regs regHp
+  set m0 := c.data.mem; set x := m0 (fp + (dst + 1)); let Bnd := hp + isValidSignalWireX body
+  refine sTB (smParseBlock_detTB (fp := fp) (q0 := q0) (B := Bnd) dst oF hblk.left hw (by omega) hBlob
+      (fits_mono hfit (by unfold isValidSignalWireX; omega)) (by dsimp only [Bnd]; unfold isValidSignalWireX; omega))
+    ⟨rfl, rfl, rfl, by show m0 (fp + dst + 1) = x; rw [show fp + dst + 1 = fp + (dst + 1) by omega], fun _ _ => rfl⟩
+    (fun c1 ⟨hq1, hfp1, hhp1, _, _, hlow1, hpost⟩ => ?_) rfl (by omega) (by unfold isValidSignalWireX; omega)
+  refine detTAt_csym_end hbS (by csym_run_d isValidSignalWireStore)
+    (by csym_safe [hfp1])
+    (by csym_touch [hfp1]) (fun c2 hq2 hr2 hm2 => ?_) rfl (by omega) (by unfold isValidSignalWireX; omega)
+  csym_eval [hfp1] at hm2
+  have hhp2 : c2.data.regs regHp = hp := (csym_reg_keep hr2 regHp).trans hhp1
+  refine ⟨hq2.trans hq1, (csym_reg_keep hr2 regFp).trans hfp1, by rw [hhp2], by rw [hhp2]; omega,
+    fun a ha hne => by rw [hm2, Function.update_of_ne hne]; exact hlow1 a ha, ?_⟩
+  show c2.data.mem (fp + dst) = if (SignalMessage.tryFrom protoSignalCodec body).isOk then 1 else 0
+  rw [hm2, Function.update_self]
+  rcases htry : SignalMessage.tryFrom protoSignalCodec body with _ | m <;> rw [htry] at hpost
+  · exact hpost
+  · exact hpost.2.1
 
-private theorem smOut_ok_bridge (ℓ : Nat) (Pt : Type) [BitCodec Pt]
-    (body : List (BitVec 8)) (m : SignalMessage) (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (dst oOut hb_base fp hp x q0 : Nat) (m0 : Nat → Nat) (hw : 64 ≤ w)
-    (hbOut : BlockAt p oOut (smOut w dst oOut)) (hdst : fp + dst < hb_base) (hbh : hb_base ≤ hp)
-    (hBlob : BlobAt w m0 hb_base hp x (BitCodec.encode body)) (hfBody : Fits w (9 * body.length + 1))
-    (hfit : Fits w (hp + signalMsgParseX body)) :
-    ∃ g, DetB (spec := spec) w M p oOut 379 (SmParsePost w fp hp x q0 m0 body) g
-      (fun _ c' => c'.queries = q0 ∧ c'.data.regs regFp = fp ∧ hp ≤ c'.data.regs regHp ∧
-        c'.data.regs regHp ≤ hp + signalMsgParseX body ∧ (∀ a, a < hp → a ≠ fp + dst → c'.data.mem a = m0 a) ∧
-        Repr (S := atomicSig ℓ Pt) w (@sEnc (atomicSig ℓ Pt) _) hb_base (c'.data.regs regHp) c'.data.mem (.opt signalParsedT)
-          ((atomicPureOps ℓ Pt).eval .signalMsgParse body) (c'.data.mem (fp + dst)))
-      (smOutBound m.ciphertext.length m.pqRatchet.length
-        (if m.addresses.isSome then 1 else 0) (match m.addresses with | some a => a.length | none => 0)) := by
-  refine det_param _ (fun c => (c.data.mem (hp + 109), c.data.mem (hp + 118), c.data.mem (hp + 119),
-      c.data.mem (hp + 121), c.data.mem (hp + 122), c.data.mem (hp + 123), c.data.mem (hp + 124), c.data.mem (hp + 125)))
-    (fun ⟨rkPos, ctPos, ctLen, pqPos, pqLen, addrOk, addrPos, addrLen⟩ c =>
-      SmParsePost w fp hp x q0 m0 body c ∧ c.data.mem (hp + 109) = rkPos ∧
-      c.data.mem (hp + 118) = ctPos ∧ c.data.mem (hp + 119) = ctLen ∧
-      c.data.mem (hp + 121) = pqPos ∧ c.data.mem (hp + 122) = pqLen ∧
-      c.data.mem (hp + 123) = addrOk ∧ c.data.mem (hp + 124) = addrPos ∧ c.data.mem (hp + 125) = addrLen)
-    _ (fun _ h => ⟨h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-    fun ⟨rkPos, ctPos, ctLen, pqPos, pqLen, addrOk, addrPos, addrLen⟩ => ?_
-  let ValidSlots : Prop :=
-    rkPos + 33 ≤ body.length ∧ (∃ hrk32 : ((body.drop (rkPos + 1)).take 32).length = 32,
-      m.senderRatchetKey = ⟨(⟨(body.drop (rkPos + 1)).take 32, hrk32⟩ : List.Vector (BitVec 8) 32)⟩) ∧
-    ctPos + ctLen ≤ body.length ∧ m.ciphertext = (body.drop ctPos).take ctLen ∧
-    pqPos + pqLen ≤ body.length ∧ m.pqRatchet = (body.drop pqPos).take pqLen ∧
-    addrOk ≤ 1 ∧ addrPos + addrLen ≤ body.length ∧
-    m.addresses = if addrOk = 1 then some ((body.drop addrPos).take addrLen) else none
-  by_cases hVS : ValidSlots
-  · obtain ⟨hrk, ⟨hrk32, hm_pk⟩, hct, hm_ct, hpq, hm_pq, had_ok, had_le, hm_ad⟩ := hVS
+private theorem signalMsgParseFin_detTB (ℓ : Nat) (Pt : Type) [BitCodec Pt]
+    (body : List (BitVec 8)) (hb_base dst room oF : Nat) (hroom : 2 ≤ room) (hw : 64 ≤ w)
+    (hblk : BlockAt p oF (signalMsgParseFin w dst oF)) :
+    DetTB (spec := spec) w M p oF 922 (SmPre w hb_base dst room (signalMsgParseX body) body)
+      (SmPost ℓ Pt w hb_base dst (signalMsgParseX body) (.opt signalParsedT)
+        ((atomicPureOps ℓ Pt).eval .signalMsgParse body))
+      (signalMsgParseX body) (fun c => c.data.regs regHp + signalMsgParseX body) := by
+  have hbOut : BlockAt p (oF + 543) (smOut w dst (oF + 543)) := by simpa only [smParseBlock_length] using hblk.right
+  refine detTAt_intro fun c ⟨⟨hdr, _, hbh, hfit⟩, hBlob⟩ => ?_
+  set q0 := c.queries; set fp := c.data.regs regFp; set hp := c.data.regs regHp
+  set m0 := c.data.mem; set x := m0 (fp + (dst + 1)); let Bnd := hp + signalMsgParseX body
+  have hXge : 43 * body.length + 1000 ≤ signalMsgParseX body := by
+    unfold signalMsgParseX; cases SignalMessage.tryFrom protoSignalCodec body <;> dsimp only <;> omega
+  have hfBody : Fits w (9 * body.length + 1) := fits_mono hfit (by omega)
+  refine sTB (smParseBlock_detTB (fp := fp) (q0 := q0) (B := Bnd) dst oF hblk.left hw (by omega) hBlob
+      (fits_mono hfit (by omega)) (by dsimp only [Bnd]; omega))
+    ⟨rfl, rfl, rfl, by show m0 (fp + dst + 1) = x; rw [show fp + dst + 1 = fp + (dst + 1) by omega], fun _ _ => rfl⟩
+    (fun c1 ⟨hq1, hfp1, hhp1, _, _, hlow1, hpost⟩ => ?_) rfl (by omega) (by omega)
+  rcases htry : SignalMessage.tryFrom protoSignalCodec body with _ | m <;> rw [htry] at hpost
+  · have heval_err : (atomicPureOps ℓ Pt).eval .signalMsgParse body = none := by
+      change (match SignalMessage.tryFrom protoSignalCodec body with | .ok _ => _ | .error _ => none) = none; rw [htry]
+    exact sTBe (smOut_none_detTB ℓ Pt dst (oF + 543) hb_base fp hp q0 Bnd m0 (by omega) hbOut (by omega)
+        (fits_mono hfit (by omega)) (by dsimp only [Bnd]; omega))
+      ⟨hq1, hfp1, hhp1, hpost, hlow1⟩
+      (fun _ ⟨hq', hfp', hhp', hmem', hR⟩ => by rw [heval_err]; exact ⟨hq', hfp', by rw [hhp'], by rw [hhp']; omega, hmem', hR⟩)
+      rfl rfl (by omega)
+  · obtain ⟨_, hrA, h101, _, h103, h105, _, ⟨rkPos, _, h109, _, _, _, hrk, _, hm_pk⟩, _,
+      ⟨ctPos, ctLen, h118, h119, _, hct, hm_ct⟩, ⟨pqPos, pqLen, h121, h122, _, hpq, hm_pq⟩,
+      ⟨addrOk, addrPos, addrLen, h123, h124, h125, had_ok, _, had_le, hm_ad⟩, h126⟩ := hpost
     have haddrOk : addrOk = 0 ∨ addrOk = 1 := by omega
-    have hbnd_eq : smOutBound m.ciphertext.length m.pqRatchet.length (if m.addresses.isSome then 1 else 0)
-        (match m.addresses with | some a => a.length | none => 0) = smOutBound ctLen pqLen addrOk addrLen := by
+    have hbnd_eq : smOutBound m.ciphertext.length m.pqRatchet.length
+        (if m.addresses.isSome then 1 else 0) (match m.addresses with | some a => a.length | none => 0) =
+        smOutBound ctLen pqLen addrOk addrLen := by
       rw [show m.ciphertext.length = ctLen by rw [hm_ct, List.length_take, List.length_drop]; omega,
         show m.pqRatchet.length = pqLen by rw [hm_pq, List.length_take, List.length_drop]; omega, hm_ad]
       rcases haddrOk with rfl | rfl
@@ -208,79 +189,16 @@ private theorem smOut_ok_bridge (ℓ : Nat) (Pt : Type) [BitCodec Pt]
       have hpk_eq : m.senderRatchetKey = ⟨⟨(body.drop (rkPos + 1)).take 32, by rw [List.length_take, List.length_drop]; omega⟩⟩ := by rw [hm_pk]
       rw [hpk_eq, hm_ct, hm_pq, hm_ad]
     have hle_X : smOutBound ctLen pqLen addrOk addrLen ≤ signalMsgParseX body := by simp only [signalMsgParseX, htry, hbnd_eq]; omega
-    obtain ⟨gOut, hgOut⟩ := smOut_some_det (spec := spec) (M := M) ℓ Pt body m.messageVersion m.counter m.previousCounter
-      rkPos ctPos ctLen pqPos pqLen addrOk addrPos addrLen hrk hct hpq haddrOk (fun _ => had_le)
-      dst oOut hb_base fp hp x q0 m0 hw hbOut hdst hbh hBlob hfBody (fits_mono hfit (by omega))
-    exact ⟨gOut, hgOut.mono'
-      (fun _ ⟨⟨hq, hfp, hhp, _, _, hlow, hpost⟩, h109, h118, h119, h121, h122, h123, h124, h125⟩ => by
-        rw [htry] at hpost; obtain ⟨_, hrA, h101, _, h103, h105, _, _, _, _, _, _, h126⟩ := hpost
-        exact ⟨hq, hfp, hhp, hrA, hlow, h101, h103, h105, h109, h118, h119, h121, h122, h123, h124, h125, h126⟩)
-      (fun _ _ _ ⟨hq', hfp', hhp1, hhp2, hmem', hR⟩ _ => by rw [heval_eq]; exact ⟨hq', hfp', hhp1, le_trans hhp2 (by omega), hmem', hR⟩)
-      (by rw [hbnd_eq])⟩
-  · refine ⟨id, (det_vac (spec := spec) (w := w) (M := M) (p := p) oOut 379 _ id (fun _ _ => False)).mono'
-      (fun _ ⟨⟨_, _, _, _, _, _, hpost⟩, h109, h118, h119, h121, h122, h123, h124, h125⟩ => ?_) (fun _ _ _ h => h.elim) le_rfl⟩
-    rw [htry] at hpost
-    obtain ⟨_, _, _, _, _, _, _, ⟨_, _, hrk109, _, _, _, hrk', hrk32, hm_pk⟩, _,
-      ⟨_, _, hct118, hct119, _, hct', hm_ct⟩, ⟨_, _, hpq121, hpq122, _, hpq', hm_pq⟩,
-      ⟨_, _, _, had123, had124, had125, had_ok, _, had_le, hm_ad⟩, _⟩ := hpost
-    rcases h109.symm.trans hrk109 with rfl; rcases h118.symm.trans hct118 with rfl; rcases h119.symm.trans hct119 with rfl
-    rcases h121.symm.trans hpq121 with rfl; rcases h122.symm.trans hpq122 with rfl; rcases h123.symm.trans had123 with rfl
-    rcases h124.symm.trans had124 with rfl; rcases h125.symm.trans had125 with rfl
-    exact hVS ⟨hrk', ⟨hrk32, hm_pk⟩, hct', hm_ct, hpq', hm_pq, had_ok, had_le, hm_ad⟩
-
-private theorem signalMsgParseFin_det (ℓ : Nat) (Pt : Type) [BitCodec Pt]
-    (body : List (BitVec 8)) (hb_base dst room oF : Nat) (hroom : 2 ≤ room) (hw : 64 ≤ w)
-    (hblk : BlockAt p oF (signalMsgParseFin w dst oF)) :
-    ∃ g, DetB (spec := spec) w M p oF 922
-      (fun c => (c.data.regs regFp + dst + room ≤ hb_base ∧ 0 < hb_base ∧ hb_base ≤ c.data.regs regHp ∧
-          Fits w (c.data.regs regHp + signalMsgParseX body)) ∧ Fits w (9 * body.length + 1) ∧
-        BlobAt w c.data.mem hb_base (c.data.regs regHp) (c.data.mem (c.data.regs regFp + (dst + 1))) (BitCodec.encode body)) g
-      (fun c c' => c'.queries = c.queries ∧ c'.data.regs regFp = c.data.regs regFp ∧ c.data.regs regHp ≤ c'.data.regs regHp ∧
-        c'.data.regs regHp ≤ c.data.regs regHp + signalMsgParseX body ∧
-        (∀ a, a < c.data.regs regHp → a ≠ c.data.regs regFp + dst → c'.data.mem a = c.data.mem a) ∧
-        Repr (S := atomicSig ℓ Pt) w (@sEnc (atomicSig ℓ Pt) _) hb_base (c'.data.regs regHp) c'.data.mem (.opt signalParsedT)
-          ((atomicPureOps ℓ Pt).eval .signalMsgParse body) (c'.data.mem (c.data.regs regFp + dst))) (signalMsgParseX body) := by
-  have hbOut : BlockAt p (oF + 543) (smOut w dst (oF + 543)) := by simpa only [smParseBlock_length] using hblk.right
-  refine det_param _ (fun c => (c.queries, c.data.regs regFp, c.data.regs regHp, c.data.mem (c.data.regs regFp + (dst + 1)), c.data.mem))
-    (fun ⟨q0, fp, hp, x, m0⟩ c => c.queries = q0 ∧ c.data.regs regFp = fp ∧ c.data.regs regHp = hp ∧ c.data.mem = m0 ∧
-      m0 (fp + (dst + 1)) = x ∧ (fp + dst + room ≤ hb_base ∧ 0 < hb_base ∧ hb_base ≤ hp ∧ Fits w (hp + signalMsgParseX body)) ∧
-      Fits w (9 * body.length + 1) ∧ BlobAt w m0 hb_base hp x (BitCodec.encode body))
-    _ (fun _ ⟨hP, hfB, hB⟩ => ⟨rfl, rfl, rfl, rfl, rfl, hP, hfB, hB⟩) fun ⟨q0, fp, hp, x, m0⟩ => ?_
-  by_cases hV : (fp + dst + room ≤ hb_base ∧ 0 < hb_base ∧ hb_base ≤ hp ∧ Fits w (hp + signalMsgParseX body)) ∧
-      Fits w (9 * body.length + 1) ∧ BlobAt w m0 hb_base hp x (BitCodec.encode body)
-  · obtain ⟨⟨hdr, _, hbh, hfit⟩, hfBody, hBlob⟩ := hV
-    obtain ⟨gP, hP0⟩ := smParseBlock_det (spec := spec) (M := M) (fp := fp) (q0 := q0) dst oF hblk.left hw (by omega) hBlob
-      (fits_mono hfit (by unfold signalMsgParseX; cases SignalMessage.tryFrom protoSignalCodec body <;> dsimp only <;> omega))
-    have dP : ∃ g, DetB (spec := spec) w M p oF 543
-        (fun c => c.queries = q0 ∧ c.data.regs regFp = fp ∧ c.data.regs regHp = hp ∧ c.data.mem = m0 ∧ m0 (fp + (dst + 1)) = x) g
-        (fun _ c1 => SmParsePost w fp hp x q0 m0 body c1) (43 * body.length + 600) :=
-      ⟨gP, hP0.mono' (fun _ ⟨hq, hfp, hhp, hm, hx⟩ => ⟨hq, hfp, hhp, by rw [hm, show fp + dst + 1 = fp + (dst + 1) by omega, hx], fun _ _ => by rw [hm]⟩) (fun _ _ _ h => h) le_rfl⟩
-    rcases htry : SignalMessage.tryFrom protoSignalCodec body with err | m
-    · obtain ⟨gN, hN0⟩ := smOut_none_det (spec := spec) (M := M) ℓ Pt dst (oF + 543) hb_base fp hp q0 m0 (by omega) hbOut (by omega) (fits_mono hfit (by omega))
-      have heval_err : (atomicPureOps ℓ Pt).eval .signalMsgParse body = none := by
-        change (match SignalMessage.tryFrom protoSignalCodec body with | .ok m => _ | .error _ => none) = none; rw [htry]
-      have dN : ∃ g, DetB (spec := spec) w M p (oF + 543) 379 (SmParsePost w fp hp x q0 m0 body) g
-          (fun _ c' => c'.queries = q0 ∧ c'.data.regs regFp = fp ∧ hp ≤ c'.data.regs regHp ∧
-            c'.data.regs regHp ≤ hp + signalMsgParseX body ∧ (∀ a, a < hp → a ≠ fp + dst → c'.data.mem a = m0 a) ∧
-            Repr (S := atomicSig ℓ Pt) w (@sEnc (atomicSig ℓ Pt) _) hb_base (c'.data.regs regHp) c'.data.mem (.opt signalParsedT)
-              ((atomicPureOps ℓ Pt).eval .signalMsgParse body) (c'.data.mem (fp + dst))) 7 :=
-        ⟨gN, hN0.mono' (fun _ ⟨hq, hfp, hhp, _, _, hlow, hpost⟩ => ⟨hq, hfp, hhp, by rwa [htry] at hpost, hlow⟩)
-          (fun _ _ _ ⟨hq', hfp', hhp', hmem', hR⟩ => by rw [heval_err]; exact ⟨hq', hfp', by rw [hhp'], by rw [hhp']; omega, hmem', hR⟩) le_rfl⟩
-      obtain ⟨gAll, hgAll⟩ := det_seq_ex (o := oF) (la := 543) (lb := 379) dP dN
-        (t := signalMsgParseX body) (by simp [signalMsgParseX, htry])
-      exact ⟨gAll, hgAll.mono' (fun _ ⟨hq, hfp, hhp, hm, hx, _, _, _⟩ => ⟨hq, hfp, hhp, hm, hx⟩)
-        (fun _ _ ⟨hq, hfp, hhp, hm, _, _, _, _⟩ hpost _ => by rw [hq, hfp, hhp, hm]; exact hpost) le_rfl⟩
-    · obtain ⟨gAll, hgAll⟩ := det_seq_ex (o := oF) (la := 543) (lb := 379) dP
-        (smOut_ok_bridge (spec := spec) (M := M) ℓ Pt body m htry dst (oF + 543) hb_base fp hp x q0 m0 hw hbOut (by omega) hbh hBlob hfBody hfit)
-        (t := signalMsgParseX body) (by simp [signalMsgParseX, htry]; omega)
-      exact ⟨gAll, hgAll.mono' (fun _ ⟨hq, hfp, hhp, hm, hx, _, _, _⟩ => ⟨hq, hfp, hhp, hm, hx⟩)
-        (fun _ _ ⟨hq, hfp, hhp, hm, _, _, _, _⟩ hpost _ => by rw [hq, hfp, hhp, hm]; exact hpost) le_rfl⟩
-  · exact ⟨id, (det_vac (spec := spec) (w := w) (M := M) (p := p) oF 922 _ id (fun _ _ => False)).mono'
-      (fun _ ⟨_, _, _, _, _, hP, hfB, hB⟩ => hV ⟨hP, hfB, hB⟩) (fun _ _ _ h => h.elim) le_rfl⟩
+    exact sTBe (smOut_some_detTB ℓ Pt body m.messageVersion m.counter m.previousCounter rkPos ctPos ctLen
+        pqPos pqLen addrOk addrPos addrLen hrk hct hpq haddrOk (fun _ => had_le) dst (oF + 543)
+        hb_base fp hp x q0 Bnd m0 hw hbOut (by omega) hbh hBlob hfBody (fits_mono hfit (by omega)) (by dsimp only [Bnd]; omega))
+      ⟨hq1, hfp1, hhp1, hrA, hlow1, h101, h103, h105, h109, h118, h119, h121, h122, h123, h124, h125, h126⟩
+      (fun _ ⟨hq', hfp', hhp1', hhp2', hmem', hR⟩ => by rw [heval_eq]; exact ⟨hq', hfp', hhp1', le_trans hhp2' (by omega), hmem', hR⟩)
+      rfl rfl (by simp only [signalMsgParseX, htry, hbnd_eq]; omega)
 
 end Det
 
-/-! ## 3. `GenOK`, inline table, and `TblBnd` -/
+/-! ## 3. `GenOK`, `GenOKT`, inline table, and `TblBnd` -/
 
 section Table
 
@@ -292,6 +210,66 @@ variable (ℓ : Nat) (Pt : Type)
 @[expose] def codeSignalMsgParse (w : Nat) (ga : Gen) (la : Nat) : Gen :=
   codeUn ga la (fun _ dst oF => signalMsgParseFin w dst oF)
 
+private theorem repr_cast {S : Sig} {w hb hp ptr : Nat} {enc : (b : S.Base) → S.den b → List Bool}
+    {m : Nat → Nat} {t1 t2 : Ty S} (ht : t1 = t2) {v1 : t1.denote}
+    (h : Repr w enc hb hp m t1 v1 ptr) : Repr w enc hb hp m t2 (cast (congrArg Ty.denote ht) v1) ptr := by
+  subst ht; exact h
+
+private theorem gen_sm_unary [BitCodec Pt] {w B : Nat} {M : RAMMacros}
+    {Γ : List (Ty (atomicSig ℓ Pt))} {o : AtomicPureOp}
+    (hdom : (atomicPureOps ℓ Pt).dom o = .base (.bytes 32))
+    (fin : Nat → Nat → List (RAMInstr numRegs)) (lf : Nat) (hfl : ∀ dst oF, (fin dst oF).length = lf)
+    (xf : List (BitVec 8) → Nat)
+    (hdet : ∀ {ι : Type} {spec : OracleSpec ι} [BitCodec spec.Domain]
+        [BitCodec (Σ q : spec.Domain, spec.Range q)] {p : RAMProgram numRegs}
+        (body : List (BitVec 8)) (hb dst room oF : Nat), 2 ≤ room → BlockAt p oF (fin dst oF) →
+      DetTB (spec := spec) w M p oF lf (SmPre w hb dst room (xf body) body)
+        (SmPost ℓ Pt w hb dst (xf body) ((atomicPureOps ℓ Pt).cod o)
+          ((atomicPureOps ℓ Pt).eval o (cast (congrArg Ty.denote hdom.symm) body)))
+        (xf body) (fun c => c.data.regs regHp + xf body))
+    (a : Expr (atomicPureOps ℓ Pt) Γ ((atomicPureOps ℓ Pt).dom o)) (ga : Gen) (la ra : Nat) (Xa : Env Γ → Nat)
+    (hA : GenOK w M (@sEnc (atomicSig ℓ Pt) _) B ga la ra Xa a) :
+    GenOK w M (@sEnc (atomicSig ℓ Pt) _) B (codeUn ga la (fun _ dst oF => fin dst oF)) (la + lf) (opReq ra)
+      (fun ρ => Xa ρ + xf (cast (congrArg Ty.denote hdom) (a.eval ρ))) (Expr.op (O := atomicPureOps ℓ Pt) o a) := by
+  obtain ⟨hlA, tA, hbA, okA⟩ := hA
+  refine ⟨fun offs dst oP => by simp only [codeUn, List.length_append, hlA, hfl],
+    fun ρ => tA ρ + xf (cast (congrArg Ty.denote hdom) (a.eval ρ)),
+    fun ρ => by have := hbA ρ; simp only [Expr.cost, Nat.mul_add]; omega,
+    fun p offs dst room oP hroom hblk => ?_⟩
+  simp only [opReq] at hroom; simp only [codeUn] at hblk
+  refine ExprOK.unaryDet (Expr.op (O := atomicPureOps ℓ Pt) o a) a offs dst room oP la lf
+    tA (fun ρ => xf (cast (congrArg Ty.denote hdom) (a.eval ρ))) (by omega)
+    (okA p offs (dst + 1) (room - 1) oP (by omega) hblk.left) (fun _ h => h.1) fun ρ hb_base {ι} {spec} _ _ => ?_
+  obtain ⟨g, hg⟩ := detTB_toDetB (hdet (spec := spec) (cast (congrArg Ty.denote hdom) (a.eval ρ)) hb_base dst room (oP + la) (by omega)
+    ((congrArg (fun k => BlockAt p (oP + k) _) (hlA offs (dst + 1) oP)).mp hblk.right))
+  refine ⟨g, hg.mono' (fun _ ⟨⟨_, _, hb0, hw', hbh, hfit, _⟩, _, hR⟩ => ⟨⟨hw', hb0, hbh, hfit⟩, (repr_cast hdom hR).2.2⟩)
+    (fun _ _ _ h => by
+      have hcast : cast (congrArg Ty.denote hdom.symm) (cast (congrArg Ty.denote hdom) (a.eval ρ)) = a.eval ρ := by rw [cast_cast, cast_eq]
+      rw [hcast] at h; exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩) le_rfl⟩
+
+private theorem gen_sm_unary_OKT [BitCodec Pt] {w B : Nat} {M : RAMMacros}
+    {Γ : List (Ty (atomicSig ℓ Pt))} {o : AtomicPureOp}
+    (hdom : (atomicPureOps ℓ Pt).dom o = .base (.bytes 32))
+    (fin : Nat → Nat → List (RAMInstr numRegs)) (lf : Nat) (hfl : ∀ dst oF, (fin dst oF).length = lf)
+    (xf : List (BitVec 8) → Nat)
+    (hdet : ∀ {ι : Type} {spec : OracleSpec ι} [BitCodec spec.Domain]
+        [BitCodec (Σ q : spec.Domain, spec.Range q)] {p : RAMProgram numRegs}
+        (body : List (BitVec 8)) (hb dst room oF : Nat), 2 ≤ room → BlockAt p oF (fin dst oF) →
+      DetTB (spec := spec) w M p oF lf (SmPre w hb dst room (xf body) body)
+        (SmPost ℓ Pt w hb dst (xf body) ((atomicPureOps ℓ Pt).cod o)
+          ((atomicPureOps ℓ Pt).eval o (cast (congrArg Ty.denote hdom.symm) body)))
+        (xf body) (fun c => c.data.regs regHp + xf body))
+    (a : Expr (atomicPureOps ℓ Pt) Γ ((atomicPureOps ℓ Pt).dom o)) (ga : Gen) (la ra : Nat) (Xa : Env Γ → Nat)
+    (hA : GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B ga la ra Xa a) :
+    GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B (codeUn ga la (fun _ dst oF => fin dst oF)) (la + lf) (opReq ra)
+      (fun ρ => Xa ρ + xf (cast (congrArg Ty.denote hdom) (a.eval ρ))) (Expr.op (O := atomicPureOps ℓ Pt) o a) :=
+  GenOKT.of_genOK (gen_sm_unary ℓ Pt hdom fin lf hfl xf hdet a ga la ra Xa hA.toGenOK)
+    (genTouched_un (Expr.op (O := atomicPureOps ℓ Pt) o a) a (fun _ dst oF => fin dst oF) lf
+      (fun ρ => xf (cast (congrArg Ty.denote hdom) (a.eval ρ))) hA le_rfl (fun _ => by simp only [Expr.cost, Nat.mul_add]; omega) (fun _ h => h.1)
+      fun p _ dst room oP hrf hblk ρ hb_base ι spec _ _ T c c' hpc ⟨⟨_, _, hb0, hdr, hbh, hfit, _⟩, _, hR⟩ hc' =>
+        detTB_toBlockExitsTouched (hdet (spec := spec) (cast (congrArg Ty.denote hdom) (a.eval ρ)) hb_base dst room (oP + la) hrf hblk)
+          T c c' hpc ⟨⟨hdr, hb0, hbh, hfit⟩, (repr_cast hdom hR).2.2⟩ hc')
+
 theorem gen_isValidSignalWire [BitCodec Pt] {w B : Nat} {M : RAMMacros}
     {Γ : List (Ty (atomicSig ℓ Pt))} (hw : 64 ≤ w)
     (a : Expr (atomicPureOps ℓ Pt) Γ ((atomicPureOps ℓ Pt).dom AtomicPureOp.isValidSignalWire))
@@ -299,19 +277,9 @@ theorem gen_isValidSignalWire [BitCodec Pt] {w B : Nat} {M : RAMMacros}
     (hA : GenOK w M (@sEnc (atomicSig ℓ Pt) _) B ga la ra Xa a) :
     GenOK w M (@sEnc (atomicSig ℓ Pt) _) B (codeIsValidSignalWire w ga la) (la + 546) (opReq ra)
       (fun ρ => Xa ρ + isValidSignalWireX (a.eval ρ))
-      (Expr.op (O := atomicPureOps ℓ Pt) AtomicPureOp.isValidSignalWire a) := by
-  obtain ⟨hlA, tA, hbA, okA⟩ := hA
-  refine ⟨fun offs dst oP => by simp only [codeIsValidSignalWire, codeUn, List.length_append, hlA, isValidSignalWireFin_length],
-    fun ρ => tA ρ + isValidSignalWireX (a.eval ρ), fun ρ => by have := hbA ρ; simp only [Expr.cost, Nat.mul_add]; omega,
-    fun p offs dst room oP hroom hblk => ?_⟩
-  simp only [opReq] at hroom; simp only [codeIsValidSignalWire, codeUn] at hblk
-  refine ExprOK.unaryDet (Expr.op (O := atomicPureOps ℓ Pt) AtomicPureOp.isValidSignalWire a) a offs dst room oP la 546
-    tA (fun ρ => isValidSignalWireX (a.eval ρ)) (by omega)
-    (okA p offs (dst + 1) (room - 1) oP (by omega) hblk.left) (fun _ h => h.1) fun ρ hb_base {ι} {spec} _ _ => ?_
-  obtain ⟨g, hg⟩ := isValidSignalWireFin_det (spec := spec) (w := w) (M := M) (p := p) ℓ Pt (a.eval ρ) hb_base dst room (oP + la) (by omega) hw
-    ((congrArg (fun k => BlockAt p (oP + k) _) (hlA offs (dst + 1) oP)).mp hblk.right)
-  exact ⟨g, hg.mono' (fun _ ⟨⟨_, _, hb0, hw', hbh, hfit, _⟩, _, hR⟩ => ⟨⟨hw', hb0, hbh, hfit⟩, hR.2.2⟩)
-    (fun _ _ _ h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩) le_rfl⟩
+      (Expr.op (O := atomicPureOps ℓ Pt) AtomicPureOp.isValidSignalWire a) :=
+  gen_sm_unary ℓ Pt rfl (isValidSignalWireFin w) 546 (isValidSignalWireFin_length w) isValidSignalWireX
+    (fun body hb dst room oF hr hblk => isValidSignalWireFin_detTB ℓ Pt body hb dst room oF hr hw hblk) a ga la ra Xa hA
 
 theorem gen_signalMsgParse [BitCodec Pt] {w B : Nat} {M : RAMMacros}
     {Γ : List (Ty (atomicSig ℓ Pt))} (hw : 64 ≤ w)
@@ -320,20 +288,9 @@ theorem gen_signalMsgParse [BitCodec Pt] {w B : Nat} {M : RAMMacros}
     (hA : GenOK w M (@sEnc (atomicSig ℓ Pt) _) B ga la ra Xa a) :
     GenOK w M (@sEnc (atomicSig ℓ Pt) _) B (codeSignalMsgParse w ga la) (la + 922) (opReq ra)
       (fun ρ => Xa ρ + signalMsgParseX (a.eval ρ))
-      (Expr.op (O := atomicPureOps ℓ Pt) AtomicPureOp.signalMsgParse a) := by
-  obtain ⟨hlA, tA, hbA, okA⟩ := hA
-  refine ⟨fun offs dst oP => by simp only [codeSignalMsgParse, codeUn, List.length_append, hlA, signalMsgParseFin_length],
-    fun ρ => tA ρ + signalMsgParseX (a.eval ρ), fun ρ => by have := hbA ρ; simp only [Expr.cost, Nat.mul_add]; omega,
-    fun p offs dst room oP hroom hblk => ?_⟩
-  simp only [opReq] at hroom; simp only [codeSignalMsgParse, codeUn] at hblk
-  refine ExprOK.unaryDet (Expr.op (O := atomicPureOps ℓ Pt) AtomicPureOp.signalMsgParse a) a offs dst room oP la 922
-    tA (fun ρ => signalMsgParseX (a.eval ρ)) (by omega)
-    (okA p offs (dst + 1) (room - 1) oP (by omega) hblk.left) (fun _ h => h.1) fun ρ hb_base {ι} {spec} _ _ => ?_
-  obtain ⟨g, hg⟩ := signalMsgParseFin_det (spec := spec) (w := w) (M := M) (p := p) ℓ Pt (a.eval ρ) hb_base dst room (oP + la) (by omega) hw
-    ((congrArg (fun k => BlockAt p (oP + k) _) (hlA offs (dst + 1) oP)).mp hblk.right)
-  exact ⟨g, hg.mono' (fun _ ⟨⟨_, _, hb0, hw', hbh, hfit, _⟩, _, hR⟩ =>
-      ⟨⟨hw', hb0, hbh, hfit⟩, by have hf : Fits w (BitCodec.encode (a.eval ρ)).length := hR.2.1; rwa [enc_len] at hf, hR.2.2⟩)
-    (fun _ _ _ h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩) le_rfl⟩
+      (Expr.op (O := atomicPureOps ℓ Pt) AtomicPureOp.signalMsgParse a) :=
+  gen_sm_unary ℓ Pt rfl (signalMsgParseFin w) 922 (signalMsgParseFin_length w) signalMsgParseX
+    (fun body hb dst room oF hr hblk => signalMsgParseFin_detTB ℓ Pt body hb dst room oF hr hw hblk) a ga la ra Xa hA
 
 @[expose] def isValidSignalWireOp (w : Nat) : InlineOp (atomicPureOps ℓ Pt) .isValidSignalWire where
   code := codeIsValidSignalWire w; len := (· + 546); req := opReq; x := isValidSignalWireX
@@ -348,16 +305,53 @@ theorem gen_signalMsgParse [BitCodec Pt] {w B : Nat} {M : RAMMacros}
 
 theorem atomicSignalMsgParseTbl_OK [BitCodec Pt] (w B : Nat) (hw : 64 ≤ w) :
     (atomicSignalMsgParseTbl ℓ Pt w).OK w (@sEnc (atomicSig ℓ Pt) _) B := by
-  intro o io h
-  cases o <;> simp only [atomicSignalMsgParseTbl, reduceCtorEq, Option.some.injEq] at h <;> subst h
-  case signalMsgParse => exact fun _ _ a ga la ra Xa hA => gen_signalMsgParse ℓ Pt hw a ga la ra Xa hA
-  case isValidSignalWire => exact fun _ _ a ga la ra Xa hA => gen_isValidSignalWire ℓ Pt hw a ga la ra Xa hA
+  intro o io h; cases o with
+  | signalMsgParse => cases h; exact fun _ _ a ga la ra Xa hA => gen_signalMsgParse ℓ Pt hw a ga la ra Xa hA
+  | isValidSignalWire => cases h; exact fun _ _ a ga la ra Xa hA => gen_isValidSignalWire ℓ Pt hw a ga la ra Xa hA
+  | _ => cases h
+
+theorem gen_isValidSignalWire_OKT [BitCodec Pt] {w B : Nat} {M : RAMMacros}
+    {Γ : List (Ty (atomicSig ℓ Pt))} (hw : 64 ≤ w)
+    (a : Expr (atomicPureOps ℓ Pt) Γ ((atomicPureOps ℓ Pt).dom AtomicPureOp.isValidSignalWire))
+    (ga : Gen) (la ra : Nat) (Xa : Env Γ → Nat)
+    (hA : GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B ga la ra Xa a) :
+    GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B (codeIsValidSignalWire w ga la) (la + 546) (opReq ra)
+      (fun ρ => Xa ρ + isValidSignalWireX (a.eval ρ))
+      (Expr.op (O := atomicPureOps ℓ Pt) AtomicPureOp.isValidSignalWire a) :=
+  gen_sm_unary_OKT ℓ Pt rfl (isValidSignalWireFin w) 546 (isValidSignalWireFin_length w) isValidSignalWireX
+    (fun body hb dst room oF hr hblk => isValidSignalWireFin_detTB ℓ Pt body hb dst room oF hr hw hblk) a ga la ra Xa hA
+
+theorem gen_signalMsgParse_OKT [BitCodec Pt] {w B : Nat} {M : RAMMacros}
+    {Γ : List (Ty (atomicSig ℓ Pt))} (hw : 64 ≤ w)
+    (a : Expr (atomicPureOps ℓ Pt) Γ ((atomicPureOps ℓ Pt).dom AtomicPureOp.signalMsgParse))
+    (ga : Gen) (la ra : Nat) (Xa : Env Γ → Nat)
+    (hA : GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B ga la ra Xa a) :
+    GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B (codeSignalMsgParse w ga la) (la + 922) (opReq ra)
+      (fun ρ => Xa ρ + signalMsgParseX (a.eval ρ))
+      (Expr.op (O := atomicPureOps ℓ Pt) AtomicPureOp.signalMsgParse a) :=
+  gen_sm_unary_OKT ℓ Pt rfl (signalMsgParseFin w) 922 (signalMsgParseFin_length w) signalMsgParseX
+    (fun body hb dst room oF hr hblk => signalMsgParseFin_detTB ℓ Pt body hb dst room oF hr hw hblk) a ga la ra Xa hA
+
+theorem isValidSignalWireOp_OKT [BitCodec Pt] (w B : Nat) (hw : 64 ≤ w) :
+    InlineOp.OKT w (@sEnc (atomicSig ℓ Pt) _) B (isValidSignalWireOp ℓ Pt w) :=
+  fun _ _ a ga la ra Xa hA => gen_isValidSignalWire_OKT ℓ Pt hw a ga la ra Xa hA
+
+theorem signalMsgParseOp_OKT [BitCodec Pt] (w B : Nat) (hw : 64 ≤ w) :
+    InlineOp.OKT w (@sEnc (atomicSig ℓ Pt) _) B (signalMsgParseOp ℓ Pt w) :=
+  fun _ _ a ga la ra Xa hA => gen_signalMsgParse_OKT ℓ Pt hw a ga la ra Xa hA
+
+theorem atomicSignalMsgParseTbl_OKT [BitCodec Pt] (w B : Nat) (hw : 64 ≤ w) :
+    InlineTbl.OKT w (@sEnc (atomicSig ℓ Pt) _) B (atomicSignalMsgParseTbl ℓ Pt w) := by
+  intro o io h; cases o with
+  | signalMsgParse => cases h; exact signalMsgParseOp_OKT ℓ Pt w B hw
+  | isValidSignalWire => cases h; exact isValidSignalWireOp_OKT ℓ Pt w B hw
+  | _ => cases h
 
 theorem atomicSignalMsgParseTbl_covers_signalMsgParse (w : Nat) :
-    (atomicSignalMsgParseTbl ℓ Pt w).Covers AtomicPureOp.signalMsgParse := by simp [InlineTbl.Covers, atomicSignalMsgParseTbl]
+    (atomicSignalMsgParseTbl ℓ Pt w).Covers AtomicPureOp.signalMsgParse := Option.some_ne_none _
 
 theorem atomicSignalMsgParseTbl_covers_isValidSignalWire (w : Nat) :
-    (atomicSignalMsgParseTbl ℓ Pt w).Covers AtomicPureOp.isValidSignalWire := by simp [InlineTbl.Covers, atomicSignalMsgParseTbl]
+    (atomicSignalMsgParseTbl ℓ Pt w).Covers AtomicPureOp.isValidSignalWire := Option.some_ne_none _
 
 set_option linter.unusedSimpArgs false in
 private theorem signalMsgParseX_le_ioW (body : List (BitVec 8))
@@ -365,20 +359,28 @@ private theorem signalMsgParseX_le_ioW (body : List (BitVec 8))
     (hs : (atomicPureOps ℓ Pt).ioW .signalMsgParse body ≤ s .signalMsgParse body) :
     signalMsgParseX body ≤ 1377 * (atomicPureOps ℓ Pt).cost .signalMsgParse + 1377 * s .signalMsgParse body := by
   rw [show (atomicPureOps ℓ Pt).cost .signalMsgParse = ℓ / 32 + 18 from rfl]
-  rcases htry : SignalMessage.tryFrom protoSignalCodec body with err | m
+  rcases htry : SignalMessage.tryFrom protoSignalCodec body with _ | m
   · have hio : body.length / 32 + 1 ≤ (atomicPureOps ℓ Pt).ioW .signalMsgParse body := by
-      unfold Ops.ioW; simp only [atomicPureOps, _root_.ReductionDsl.AtomicPureOp.cod, _root_.ReductionDsl.AtomicPureOp.eval, htry, Ty.io, atomicSig, AtomicSort.io]; omega
+      unfold Ops.ioW; simp only [atomicPureOps, _root_.ReductionDsl.AtomicPureOp.cod,
+        _root_.ReductionDsl.AtomicPureOp.eval, htry, Ty.io, atomicSig, AtomicSort.io]; omega
     simp only [signalMsgParseX, htry]; omega
   · obtain ⟨hct_le, hpq_le, had_le⟩ := tryFrom_subslice_bounds htry
     have hct_tk : (m.ciphertext.take body.length).length = m.ciphertext.length := by rw [List.length_take]; omega
     have hpq_tk : (m.pqRatchet.take body.length).length = m.pqRatchet.length := by rw [List.length_take]; omega
     rcases had : m.addresses with _ | a
-    · have hio : (body.length / 32 + 1) + (m.ciphertext.length / 32 + 1) + (m.pqRatchet.length / 32 + 1) ≤ (atomicPureOps ℓ Pt).ioW .signalMsgParse body := by
-        unfold Ops.ioW; simp only [atomicPureOps, _root_.ReductionDsl.AtomicPureOp.cod, _root_.ReductionDsl.AtomicPureOp.eval, htry, had, Option.map_none, B, signalParsedT, signalHdrT, U8, PK, U32, Ty.io, atomicSig, AtomicSort.io, hct_tk, hpq_tk]; omega
-      simp only [signalMsgParseX, smOutBound, htry, had, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, Nat.reduceEqDiff]; omega
+    · have hio : (body.length / 32 + 1) + (m.ciphertext.length / 32 + 1) + (m.pqRatchet.length / 32 + 1) ≤
+          (atomicPureOps ℓ Pt).ioW .signalMsgParse body := by
+        unfold Ops.ioW; simp only [atomicPureOps, _root_.ReductionDsl.AtomicPureOp.cod,
+          _root_.ReductionDsl.AtomicPureOp.eval, htry, had, Option.map_none, B, signalParsedT,
+          signalHdrT, U8, PK, U32, Ty.io, atomicSig, AtomicSort.io, hct_tk, hpq_tk]; omega
+      simp only [signalMsgParseX, smOutBound, htry, had, Option.isSome_none, Bool.false_eq_true,
+        ↓reduceIte, Nat.reduceEqDiff]; omega
     · have ha_le := had_le a had; have ha_tk : (a.take body.length).length = a.length := by rw [List.length_take]; omega
-      have hio : (body.length / 32 + 1) + (m.ciphertext.length / 32 + 1) + (m.pqRatchet.length / 32 + 1) + (a.length / 32 + 1) ≤ (atomicPureOps ℓ Pt).ioW .signalMsgParse body := by
-        unfold Ops.ioW; simp only [atomicPureOps, _root_.ReductionDsl.AtomicPureOp.cod, _root_.ReductionDsl.AtomicPureOp.eval, htry, had, Option.map_some, B, signalParsedT, signalHdrT, U8, PK, U32, Ty.io, atomicSig, AtomicSort.io, hct_tk, hpq_tk, ha_tk]; omega
+      have hio : (body.length / 32 + 1) + (m.ciphertext.length / 32 + 1) + (m.pqRatchet.length / 32 + 1) +
+          (a.length / 32 + 1) ≤ (atomicPureOps ℓ Pt).ioW .signalMsgParse body := by
+        unfold Ops.ioW; simp only [atomicPureOps, _root_.ReductionDsl.AtomicPureOp.cod,
+          _root_.ReductionDsl.AtomicPureOp.eval, htry, had, Option.map_some, B, signalParsedT,
+          signalHdrT, U8, PK, U32, Ty.io, atomicSig, AtomicSort.io, hct_tk, hpq_tk, ha_tk]; omega
       simp only [signalMsgParseX, smOutBound, htry, had, Option.isSome_some, ↓reduceIte]; omega
 
 theorem atomicSignalMsgParseTbl_bnd (w : Nat) (hw : 64 ≤ w) {N : Nat} (hwN : w ≤ N)
@@ -388,19 +390,29 @@ theorem atomicSignalMsgParseTbl_bnd (w : Nat) (hw : 64 ≤ w) {N : Nat} (hwN : w
     TblBnd (atomicSignalMsgParseTbl ℓ Pt w)
       (fun o v => 1377 * (atomicPureOps ℓ Pt).cost o + 1377 * s o v) 7 922 N (fun _ => 0) where
   x_le o io h v := by
-    cases o <;> simp only [atomicSignalMsgParseTbl, reduceCtorEq, Option.some.injEq] at h <;> subst h
-    case signalMsgParse => exact signalMsgParseX_le_ioW ℓ Pt v s (hs_parse v)
-    case isValidSignalWire =>
-      have hio : v.length / 32 + 1 ≤ (atomicPureOps ℓ Pt).ioW .isValidSignalWire v := by unfold Ops.ioW; simp only [Ty.io, AtomicSort.io]; omega
-      have := hs_valid v; show isValidSignalWireX v ≤ 1377 * (ℓ / 32 + 18) + 1377 * s .isValidSignalWire v; unfold isValidSignalWireX; omega
+    cases o with
+    | signalMsgParse => cases h; exact signalMsgParseX_le_ioW ℓ Pt v s (hs_parse v)
+    | isValidSignalWire =>
+      cases h
+      have hio : v.length / 32 + 1 ≤ (atomicPureOps ℓ Pt).ioW .isValidSignalWire v := by
+        unfold Ops.ioW; simp only [Ty.io, AtomicSort.io]; omega
+      have := hs_valid v
+      show isValidSignalWireX v ≤ 1377 * (ℓ / 32 + 18) + 1377 * s .isValidSignalWire v
+      unfold isValidSignalWireX; omega
+    | _ => cases h
   req_le o io h ra := by
-    cases o <;> simp only [atomicSignalMsgParseTbl, reduceCtorEq, Option.some.injEq] at h <;> (subst h; show max 2 (ra + 1) ≤ ra + 7; omega)
+    cases o with
+    | signalMsgParse | isValidSignalWire => cases h; show max 2 (ra + 1) ≤ ra + 7; omega
+    | _ => cases h
   len_le o io h la := by
-    cases o <;> simp only [atomicSignalMsgParseTbl, reduceCtorEq, Option.some.injEq] at h <;> (subst h; show la + _ ≤ la + 922; omega)
+    cases o with
+    | signalMsgParse | isValidSignalWire => cases h; show la + _ ≤ la + 922; omega
+    | _ => cases h
   genW o io h ga la ra La hA := by
-    cases o <;> simp only [atomicSignalMsgParseTbl, reduceCtorEq, Option.some.injEq] at h <;> subst h
-    case signalMsgParse => exact genW_mono_L (genW_un hA (finW_signalMsgParse hw hwN) le_rfl) (by omega)
-    case isValidSignalWire => exact genW_mono_L (genW_un hA (finW_isValidSignalWire hw hwN) le_rfl) (by omega)
+    cases o with
+    | signalMsgParse => cases h; exact genW_mono_L (genW_un hA (finW_signalMsgParse hw hwN) le_rfl) (by omega)
+    | isValidSignalWire => cases h; exact genW_mono_L (genW_un hA (finW_isValidSignalWire hw hwN) le_rfl) (by omega)
+    | _ => cases h
 
 end Table
 

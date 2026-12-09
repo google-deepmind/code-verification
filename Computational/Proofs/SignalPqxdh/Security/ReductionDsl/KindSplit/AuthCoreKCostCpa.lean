@@ -110,12 +110,12 @@ private theorem emptyRoBothAvlE_size_eq {Γ : List (Ty pqAtomicSig)} :
     (emptyRoBothAvlE (Γ := Γ)).size = (emptyRoBothAvlE (Γ := [])).size :=
   rfl
 
-private theorem emptyRoBothAvlE_size_le {Γ : List (Ty pqAtomicSig)} :
+theorem emptyRoBothAvlE_size_le {Γ : List (Ty pqAtomicSig)} :
     (emptyRoBothAvlE (Γ := Γ)).size ≤ 500 := by
   rw [emptyRoBothAvlE_size_eq]
   decide
 
-private theorem liftAuthPrim1_cost_two_mul_le {a r : Ty pqSig}
+theorem liftAuthPrim1_cost_two_mul_le {a r : Ty pqSig}
     (c : Comp pqxdhOps pqPrimIface [a] r) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (embedTy a)) :
     2 * (liftAuthPrim1 c e).cost ≤
@@ -127,7 +127,7 @@ private theorem liftAuthPrim1_cost_two_mul_le {a r : Ty pqSig}
   rw [compRename_cost]
   omega
 
-private theorem liftAuthPrim1_queries_prim_le {a r : Ty pqSig}
+theorem liftAuthPrim1_queries_prim_le {a r : Ty pqSig}
     (c : Comp pqxdhOps pqPrimIface [a] r) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (embedTy a)) :
     (liftAuthPrim1 c e).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤
@@ -139,7 +139,7 @@ private theorem liftAuthPrim1_queries_prim_le {a r : Ty pqSig}
   rw [compRename_queries]
   exact hm
 
-private theorem liftAuthPrim1_size_le {a r : Ty pqSig}
+theorem liftAuthPrim1_size_le {a r : Ty pqSig}
     (c : Comp pqxdhOps pqPrimIface [a] r) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (embedTy a)) :
     (liftAuthPrim1 c e).size ≤ 2 + e.size + 10 * c.size + compLitSize c := by
@@ -193,21 +193,21 @@ private theorem liftExpr1_cost_le {a b : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
     (liftExpr1 e argE).cost ≤ argE.cost + C := by
   simp only [liftExpr1, Expr.cost, exprRename_cost]; omega
 
-private theorem fixedRoCacheE_cost {Γ : List (Ty pqAtomicSig)}
+theorem fixedRoCacheE_cost {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ authFixedAtomicTy) :
     (fixedRoCacheE e).cost ≤ e.cost + 22 := by
   rw [fixedRoCacheE]; refine liftExpr1_cost_le _ e ?_; decide
 
-private theorem fixedRootRoCacheE_cost {Γ : List (Ty pqAtomicSig)}
+theorem fixedRootRoCacheE_cost {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ authFixedAtomicTy) :
     (fixedRootRoCacheE e).cost ≤ e.cost + 22 := by
   rw [fixedRootRoCacheE]; refine liftExpr1_cost_le _ e ?_; decide
 
-private abbrev cpaArmB0 (S : Setup) (F : AuthKindFuels) : ℕ :=
+abbrev cpaArmB0 (S : Setup) (F : AuthKindFuels) : ℕ :=
   128970 + 6100 * F.K_on + 2400 * min F.K_on S.N_dh + 11300 * min F.K_on S.N_sess_tot +
     797 * F.K_ro + (8500 * bits F.K_cap + 2055)
 
-private theorem syncCpaSendRoC_cost_le (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
+theorem syncCpaSendRoC_cost_le (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ authFixedAtomicTy) (roBothE : Expr pqAtomicOps Γ roBothAvlTy) :
     (syncRoBothC (I := pqAuthPrimIface) cap (fixedRoCacheE e) (fixedRootRoCacheE e) roBothE).cost ≤
       8500 * bits cap + 1894 + 2 * e.cost + roBothE.cost := by
@@ -273,31 +273,31 @@ private theorem cpaRecvArmC_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
   unfold cpaArmB0
   omega
 
-private theorem cpaInitPrinArm_cost_le (S : Setup) (F : AuthKindFuels)
+theorem cpaInitPrinArm_cost_le (S : Setup) (F : AuthKindFuels)
     {Γ : List (Ty pqAtomicSig)} :
     (cpaBaseArmC S (fun fhst u => initPrin1KeyFixedKB F fhst u) (Γ := Γ)).cost ≤ cpaArmB0 S F :=
   cpaBaseArmC_cost_le S F _ (initPrin1KeyFixedKB_cost_le F _ _)
     (Nat.le_of_eq (initPrin1KeyFixedKB_r64_le F _ _)) (by unfold cpaArmB0; omega)
 
-private theorem cpaCorruptArm_cost_le (S : Setup) (F : AuthKindFuels)
+theorem cpaCorruptArm_cost_le (S : Setup) (F : AuthKindFuels)
     {Γ : List (Ty pqAtomicSig)} :
     (cpaBaseArmC S (fun fhst u => corruptFixedKB F fhst u) (Γ := Γ)).cost ≤ cpaArmB0 S F :=
   cpaBaseArmC_cost_le S F _ (corruptFixedKB_cost_le F _ _)
     (Nat.le_of_eq (corruptFixedKB_r64_le F _ _)) (by unfold cpaArmB0; omega)
 
-private theorem cpaGenSpkArm_cost_le (S : Setup) (F : AuthKindFuels)
+theorem cpaGenSpkArm_cost_le (S : Setup) (F : AuthKindFuels)
     {Γ : List (Ty pqAtomicSig)} :
     (cpaBaseArmC S (fun fhst x => genSpkFixedKB F fhst x) (Γ := Γ)).cost ≤ cpaArmB0 S F :=
   cpaBaseArmC_cost_le S F _ (genSpkFixedKB_cost_le F _ _)
     (genSpkFixedKB_r64_le F _ _) (by unfold cpaArmB0; omega)
 
-private theorem cpaGenOpkArm_cost_le (S : Setup) (F : AuthKindFuels)
+theorem cpaGenOpkArm_cost_le (S : Setup) (F : AuthKindFuels)
     {Γ : List (Ty pqAtomicSig)} :
     (cpaBaseArmC S (fun fhst x => genOpkFixedKB F fhst x) (Γ := Γ)).cost ≤ cpaArmB0 S F :=
   cpaBaseArmC_cost_le S F _ (genOpkFixedKB_cost_le F _ _)
     (Nat.le_of_eq (genOpkFixedKB_r64_le F _ _)) (by unfold cpaArmB0; omega)
 
-private theorem cpaRegisterArm_cost_le (S : Setup) (F : AuthKindFuels)
+theorem cpaRegisterArm_cost_le (S : Setup) (F : AuthKindFuels)
     {Γ : List (Ty pqAtomicSig)} :
     (cpaBaseArmC S (fun fhst sk => registerFixedKB fhst sk) (Γ := Γ)).cost ≤ cpaArmB0 S F :=
   cpaBaseArmC_cost_le S F _ (registerFixedKB_cost_le _ _)
@@ -313,33 +313,53 @@ private theorem cpaWrapInl_cost_le (S : Setup) {a b : Ty pqAtomicSig}
         (.sum (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy)) b)).cost ≤ B + 4 := by
   simp only [Comp.cost, Expr.cost, Expr.v0]; omega
 
-private theorem cpaRoArm_cost_le (S : Setup) (F : AuthKindFuels) :
+theorem cpaRoArm_cost_tight (S : Setup) (F : AuthKindFuels) :
     (Comp.bind
       (roFixedShadowArmC aiAuthPrim F.K_cap (.pair (.snd (.snd (.fst .v1))) (.snd .v1)) .v0)
       (.ret (.pair (.fst .v0) (cpaRebuildE (.fst .v2) (.snd .v0)))) :
       Comp pqAtomicOps pqAuthPrimIface
         [PB 192, .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
         (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))).cost ≤
-      cpaArmB0 S F := by
+      4420 * bits F.K_cap + 1630 := by
   simp only [Comp.cost]
   refine le_trans (Nat.add_le_add_right
     (Nat.add_le_add_right (roFixedShadowArmC_cost_le aiAuthPrim F.K_cap _ _) _) _) ?_
   simp only [cpaRebuildE, Expr.cost, Expr.v0, Expr.v1, Expr.v2]
-  unfold cpaArmB0; omega
+  omega
 
-private theorem cpaRoRootArm_cost_le (S : Setup) (F : AuthKindFuels) :
+theorem cpaRoRootArm_cost_tight (S : Setup) (F : AuthKindFuels) :
     (Comp.bind
       (roRootFixedShadowArmC aiAuthPrim F.K_cap (.pair (.snd (.snd (.fst .v1))) (.snd .v1)) .v0)
       (.ret (.pair (.fst .v0) (cpaRebuildE (.fst .v2) (.snd .v0)))) :
       Comp pqAtomicOps pqAuthPrimIface
         [.prod (PB 32) (PB 32), .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
         (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))).cost ≤
-      cpaArmB0 S F := by
+      4420 * bits F.K_cap + 1630 := by
   simp only [Comp.cost]
   refine le_trans (Nat.add_le_add_right
     (Nat.add_le_add_right (roRootFixedShadowArmC_cost_le aiAuthPrim F.K_cap _ _) _) _) ?_
   simp only [cpaRebuildE, Expr.cost, Expr.v0, Expr.v1, Expr.v2]
-  unfold cpaArmB0; omega
+  omega
+
+theorem cpaRoArm_cost_le (S : Setup) (F : AuthKindFuels) :
+    (Comp.bind
+      (roFixedShadowArmC aiAuthPrim F.K_cap (.pair (.snd (.snd (.fst .v1))) (.snd .v1)) .v0)
+      (.ret (.pair (.fst .v0) (cpaRebuildE (.fst .v2) (.snd .v0)))) :
+      Comp pqAtomicOps pqAuthPrimIface
+        [PB 192, .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
+        (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))).cost ≤
+      cpaArmB0 S F :=
+  le_trans (cpaRoArm_cost_tight S F) (by unfold cpaArmB0; omega)
+
+theorem cpaRoRootArm_cost_le (S : Setup) (F : AuthKindFuels) :
+    (Comp.bind
+      (roRootFixedShadowArmC aiAuthPrim F.K_cap (.pair (.snd (.snd (.fst .v1))) (.snd .v1)) .v0)
+      (.ret (.pair (.fst .v0) (cpaRebuildE (.fst .v2) (.snd .v0)))) :
+      Comp pqAtomicOps pqAuthPrimIface
+        [.prod (PB 32) (PB 32), .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
+        (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))).cost ≤
+      cpaArmB0 S F :=
+  le_trans (cpaRoRootArm_cost_tight S F) (by unfold cpaArmB0; omega)
 
 private abbrev cpaSendPreInner (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     Comp pqxdhOps pqPrimIface [.prod cpaStTy sendQTy]
@@ -584,10 +604,10 @@ theorem cpaKindInitC_queries_prim_le (S : Setup) (b : QueryBudget) :
   simp only [Comp.queries, Nat.add_zero]
   exact le_trans hm (by omega)
 
-private abbrev cpaArmQ0 (S : Setup) : ℕ :=
+abbrev cpaArmQ0 (S : Setup) : ℕ :=
   40 + 30 * S.N_dh + 12 * S.N_sess_tot
 
-private theorem cpaBaseArmC_queries_prim_le (S : Setup) {arg : Ty pqSig}
+theorem cpaBaseArmC_queries_prim_le (S : Setup) {arg : Ty pqSig}
     (step : ∀ {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ],
       Var Γ₁ authHybridStateFixedTy → Var Γ₂ arg →
       Comp pqxdhOps pqPrimIface Δ RSF)
@@ -639,7 +659,7 @@ private theorem cpaRecvArmC_queries_prim_le (S : Setup) (F : AuthKindFuels) (opk
   simp only [letV, queries_letC]
   unfold cpaArmQ0; omega
 
-private theorem cpaRoArm_queries_prim_le (S : Setup) (F : AuthKindFuels) :
+theorem cpaRoArm_queries_prim_le (S : Setup) (F : AuthKindFuels) :
     (Comp.bind
       (roFixedShadowArmC aiAuthPrim F.K_cap (.pair (.snd (.snd (.fst .v1))) (.snd .v1)) .v0)
       (.ret (.pair (.fst .v0) (cpaRebuildE (.fst .v2) (.snd .v0)))) :
@@ -655,7 +675,7 @@ private theorem cpaRoArm_queries_prim_le (S : Setup) (F : AuthKindFuels) :
     roFixedShadowArmC_queries_zero aiAuthPrim authPrimIfacePrimQueryWeight F.K_cap _ _
   simp only [Comp.queries, Nat.add_zero]; omega
 
-private theorem cpaRoRootArm_queries_prim_le (S : Setup) (F : AuthKindFuels) :
+theorem cpaRoRootArm_queries_prim_le (S : Setup) (F : AuthKindFuels) :
     (Comp.bind
       (roRootFixedShadowArmC aiAuthPrim F.K_cap (.pair (.snd (.snd (.fst .v1))) (.snd .v1)) .v0)
       (.ret (.pair (.fst .v0) (cpaRebuildE (.fst .v2) (.snd .v0)))) :
@@ -827,12 +847,12 @@ private theorem liftExpr1_size_le {a b : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
     (liftExpr1 e argE).size ≤ argE.size + C := by
   simp only [liftExpr1, Expr.size, exprRename_size, mapExpr_size]; omega
 
-private theorem fixedRoCacheE_size_le {Γ : List (Ty pqAtomicSig)}
+theorem fixedRoCacheE_size_le {Γ : List (Ty pqAtomicSig)}
     (fhstE : Expr pqAtomicOps Γ authFixedAtomicTy) :
     (fixedRoCacheE fhstE).size ≤ fhstE.size + 25 :=
   liftExpr1_size_le _ fhstE (by decide)
 
-private theorem fixedRootRoCacheE_size_le {Γ : List (Ty pqAtomicSig)}
+theorem fixedRootRoCacheE_size_le {Γ : List (Ty pqAtomicSig)}
     (fhstE : Expr pqAtomicOps Γ authFixedAtomicTy) :
     (fixedRootRoCacheE fhstE).size ≤ fhstE.size + 25 :=
   liftExpr1_size_le _ fhstE (by decide)
@@ -849,7 +869,7 @@ private theorem cpaWrapInl_size (S : Setup) {a b : Ty pqAtomicSig}
 private theorem cpa_bits_mono {a b : ℕ} (h : a ≤ b) : bits a ≤ bits b := by
   unfold bits; exact Nat.add_le_add_right (Nat.log_mono_right h) 1
 
-private theorem bits_fuels_le_stepCostBudget (S : Setup) (b : QueryBudget) :
+theorem bits_fuels_le_stepCostBudget (S : Setup) (b : QueryBudget) :
     let F := AuthKindFuels.ofBudget S b
     bits F.K_on ≤ bits (stepCostBudget S b) ∧ bits F.K_ro ≤ bits (stepCostBudget S b) ∧
     bits (min b.q_total S.N_send_tot) ≤ bits (stepCostBudget S b) ∧
@@ -1086,35 +1106,50 @@ private theorem cpaSendPostArm_size_le (S : Setup) (F : AuthKindFuels) (opk : Bo
 
 end CpaSizeHelpers
 
-theorem aeadCpa1KeyKindProg_size_le (S : Setup) (b : QueryBudget) :
-    (aeadCpa1KeyKindProg S b).size ≤
-      reductionSizeBudget + 2 ^ 12 * bits (stepCostBudget S b) := by
-  let F := AuthKindFuels.ofBudget S b
-  obtain ⟨hInitS, hInitL, hChS, hChL, hResS, hResL, hFinS, hFinL⟩ := cpaLeaf_sizes S b F
-  obtain ⟨hIpS, hIpL, hCoS, hCoL, hGsS, hGsL, hGoS, hGoL, hRgS, hRgL⟩ := cpaFixedArmLeaf_sizes F
-  obtain ⟨hbOn, hbRo, hbSend, hbDh, hbDh4, hbAvl⟩ := bits_fuels_le_stepCostBudget S b
-  have hInit : (cpaKindInitC S b).size ≤ 3600 + 20 * bits (min b.q_total S.N_send_tot) := by
-    have hm := mapComp_size_le tlAuthPrim tlAuthPrim_sizeLe (cpaInitC S b.q_total)
-    have he := emptyRoBothAvlE_size_le (Γ := [.prod .unit (embedTy cpaStTy), .unit])
-    unfold cpaKindInitC; simp only [Comp.size, Expr.size, Expr.v0]; omega
-  have hCh : cpaKindChDoneC.size ≤ 600 := by
-    have hm := mapComp_size_le tlAuthPrim tlAuthPrim_sizeLe cpaDefaultChC
-    unfold cpaKindChDoneC; simp only [Comp.size, Expr.size, Expr.v0]; erw [compRename_size]
-    exact (show 1 + 1 + 1 + (mapComp tlAuthPrim cpaDefaultChC).size + 1 ≤ 600 by omega)
-  have hRes : (cpaKindResumeC S).size ≤ 21000 := by
-    have hm := mapComp_size_le tlAuthPrim tlAuthPrim_sizeLe cpaResumeC
-    unfold cpaKindResumeC; simp only [Comp.size, Expr.size, Expr.v0, Expr.v1, compRename_size]; omega
-  have hFin : (cpaKindFinishC S F).size ≤
-      5100 + 80 * bits F.K_on + 50 * bits (min F.K_on S.N_dh) + 60 * bits (4 * min F.K_on S.N_dh) := by
-    have hm := mapComp_size_le tlAuthPrim tlAuthPrim_sizeLe (cpaFinishC S F.K_on)
-    unfold cpaKindFinishC; simp only [Comp.size, Expr.size, Expr.v0, compRename_size]; omega
-  have hRoA : (Comp.bind
+theorem cpaSharedArms_size_le (S : Setup) (b : QueryBudget) (F : AuthKindFuels) :
+    (cpaKindInitC S b).size ≤ 3600 + 20 * bits (min b.q_total S.N_send_tot) ∧
+    cpaKindChDoneC.size ≤ 600 ∧
+    (cpaKindFinishC S F).size ≤
+      5100 + 80 * bits F.K_on + 50 * bits (min F.K_on S.N_dh) + 60 * bits (4 * min F.K_on S.N_dh) ∧
+    (Comp.bind
       (roFixedShadowArmC aiAuthPrim F.K_cap (.pair (.snd (.snd (.fst .v1))) (.snd .v1)) .v0)
       (.ret (.pair (.fst .v0) (cpaRebuildE (.fst .v2) (.snd .v0)))) :
       Comp pqAtomicOps pqAuthPrimIface [PB 192, .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
         (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))).size ≤
-      2400 + 2 * bits (avlHeightCap F.K_cap) := by
-    have h : (roFixedShadowArmC aiAuthPrim F.K_cap
+      2400 + 2 * bits (avlHeightCap F.K_cap) ∧
+    (Comp.bind
+      (roRootFixedShadowArmC aiAuthPrim F.K_cap (.pair (.snd (.snd (.fst .v1))) (.snd .v1)) .v0)
+      (.ret (.pair (.fst .v0) (cpaRebuildE (.fst .v2) (.snd .v0)))) :
+      Comp pqAtomicOps pqAuthPrimIface [.prod (PB 32) (PB 32), .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
+        (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))).size ≤
+      2450 + 2 * bits (avlHeightCap F.K_cap) ∧
+    (cpaBaseArmC S (fun fhst u => initPrin1KeyFixedKB F fhst u) (Γ := [(authCodec S).Q])).size ≤
+      150 + 10 * (400 + 2 * bits F.K_on) + 50 ∧
+    (cpaBaseArmC S (fun fhst u => corruptFixedKB F fhst u) (Γ := [(authCodec S).Q])).size ≤
+      150 + 10 * (400 + 2 * bits F.K_on) + 50 ∧
+    (cpaBaseArmC S (fun fhst x => genSpkFixedKB F fhst x) (Γ := [(authCodec S).Q])).size ≤
+      150 + 10 * (700 + 4 * bits F.K_on) + 100 ∧
+    (cpaBaseArmC S (fun fhst x => genOpkFixedKB F fhst x) (Γ := [(authCodec S).Q])).size ≤
+      150 + 10 * (500 + 2 * bits F.K_on) + 50 ∧
+    (cpaBaseArmC S (fun fhst sk => registerFixedKB fhst sk) (Γ := [(authCodec S).Q])).size ≤
+      150 + 10 * 400 + 50 := by
+  obtain ⟨hInitS, hInitL, hChS, hChL, _, _, hFinS, hFinL⟩ := cpaLeaf_sizes S b F
+  obtain ⟨hIpS, hIpL, hCoS, hCoL, hGsS, hGsL, hGoS, hGoL, hRgS, hRgL⟩ := cpaFixedArmLeaf_sizes F
+  refine ⟨?_, ?_, ?_, ?_, ?_,
+    cpaBaseArmC_size_le S (fun fhst u => initPrin1KeyFixedKB F fhst u) (Γ := [(authCodec S).Q]) hIpS hIpL,
+    cpaBaseArmC_size_le S (fun fhst u => corruptFixedKB F fhst u) (Γ := [(authCodec S).Q]) hCoS hCoL,
+    cpaBaseArmC_size_le S (fun fhst x => genSpkFixedKB F fhst x) (Γ := [(authCodec S).Q]) hGsS hGsL,
+    cpaBaseArmC_size_le S (fun fhst x => genOpkFixedKB F fhst x) (Γ := [(authCodec S).Q]) hGoS hGoL,
+    cpaBaseArmC_size_le S (fun fhst sk => registerFixedKB fhst sk) (Γ := [(authCodec S).Q]) hRgS hRgL⟩
+  · have hm := mapComp_size_le tlAuthPrim tlAuthPrim_sizeLe (cpaInitC S b.q_total)
+    have he := emptyRoBothAvlE_size_le (Γ := [.prod .unit (embedTy cpaStTy), .unit])
+    unfold cpaKindInitC; simp only [Comp.size, Expr.size, Expr.v0]; omega
+  · have hm := mapComp_size_le tlAuthPrim tlAuthPrim_sizeLe cpaDefaultChC
+    unfold cpaKindChDoneC; simp only [Comp.size, Expr.size, Expr.v0]; erw [compRename_size]
+    exact (show 1 + 1 + 1 + (mapComp tlAuthPrim cpaDefaultChC).size + 1 ≤ 600 by omega)
+  · have hm := mapComp_size_le tlAuthPrim tlAuthPrim_sizeLe (cpaFinishC S F.K_on)
+    unfold cpaKindFinishC; simp only [Comp.size, Expr.size, Expr.v0, compRename_size]; omega
+  · have h : (roFixedShadowArmC aiAuthPrim F.K_cap
         (.pair (.snd (.snd (.fst .v1))) (.snd .v1)) .v0 :
         Comp pqAtomicOps pqAuthPrimIface
           [PB 192, .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q] _).size ≤
@@ -1124,13 +1159,7 @@ theorem aeadCpa1KeyKindProg_size_le (S : Setup) (b : QueryBudget) :
           (Expr.v0 : Expr pqAtomicOps [PB 192, .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q] _).size :=
       roFixedShadowArmC_size_le aiAuthPrim F.K_cap _ _
     simp only [cpaRebuildE, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2] at h ⊢; omega
-  have hRoRA : (Comp.bind
-      (roRootFixedShadowArmC aiAuthPrim F.K_cap (.pair (.snd (.snd (.fst .v1))) (.snd .v1)) .v0)
-      (.ret (.pair (.fst .v0) (cpaRebuildE (.fst .v2) (.snd .v0)))) :
-      Comp pqAtomicOps pqAuthPrimIface [.prod (PB 32) (PB 32), .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
-        (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))).size ≤
-      2450 + 2 * bits (avlHeightCap F.K_cap) := by
-    have h : (roRootFixedShadowArmC aiAuthPrim F.K_cap
+  · have h : (roRootFixedShadowArmC aiAuthPrim F.K_cap
         (.pair (.snd (.snd (.fst .v1))) (.snd .v1)) .v0 :
         Comp pqAtomicOps pqAuthPrimIface
           [.prod (PB 32) (PB 32), .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q] _).size ≤
@@ -1140,11 +1169,17 @@ theorem aeadCpa1KeyKindProg_size_le (S : Setup) (b : QueryBudget) :
           (Expr.v0 : Expr pqAtomicOps [.prod (PB 32) (PB 32), .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q] _).size :=
       roRootFixedShadowArmC_size_le aiAuthPrim F.K_cap _ _
     simp only [cpaRebuildE, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2] at h ⊢; omega
-  have hB1 := cpaBaseArmC_size_le S (fun fhst u => initPrin1KeyFixedKB F fhst u) (Γ := [(authCodec S).Q]) hIpS hIpL
-  have hB2 := cpaBaseArmC_size_le S (fun fhst u => corruptFixedKB F fhst u) (Γ := [(authCodec S).Q]) hCoS hCoL
-  have hB3 := cpaBaseArmC_size_le S (fun fhst x => genSpkFixedKB F fhst x) (Γ := [(authCodec S).Q]) hGsS hGsL
-  have hB4 := cpaBaseArmC_size_le S (fun fhst x => genOpkFixedKB F fhst x) (Γ := [(authCodec S).Q]) hGoS hGoL
-  have hB12 := cpaBaseArmC_size_le S (fun fhst sk => registerFixedKB fhst sk) (Γ := [(authCodec S).Q]) hRgS hRgL
+
+theorem aeadCpa1KeyKindProg_size_le (S : Setup) (b : QueryBudget) :
+    (aeadCpa1KeyKindProg S b).size ≤
+      reductionSizeBudget + 2 ^ 12 * bits (stepCostBudget S b) := by
+  let F := AuthKindFuels.ofBudget S b
+  obtain ⟨_, _, _, _, hResS, hResL, _, _⟩ := cpaLeaf_sizes S b F
+  obtain ⟨hInit, hCh, hFin, hRoA, hRoRA, hB1, hB2, hB3, hB4, hB12⟩ := cpaSharedArms_size_le S b F
+  obtain ⟨hbOn, hbRo, hbSend, hbDh, hbDh4, hbAvl⟩ := bits_fuels_le_stepCostBudget S b
+  have hRes : (cpaKindResumeC S).size ≤ 21000 := by
+    have hm := mapComp_size_le tlAuthPrim tlAuthPrim_sizeLe cpaResumeC
+    unfold cpaKindResumeC; simp only [Comp.size, Expr.size, Expr.v0, Expr.v1, compRename_size]; omega
   have hRcvT := cpaRecvArmC_size_le S F true (Γ := [(authCodec S).Q])
   have hRcvF := cpaRecvArmC_size_le S F false (Γ := [(authCodec S).Q])
   have hqE : (Expr.var (.succ .zero) :

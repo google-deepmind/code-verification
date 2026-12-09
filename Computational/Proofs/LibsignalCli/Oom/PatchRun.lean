@@ -61,9 +61,9 @@ theorem cliSpecPq_patchRun {exc : Inputs → Prop} {run : CliRun}
     (h : CliSpecPqxdhOrExcusedAbort exc run X W) :
     CliSpecPqxdh (patchRun exc run X W) X W := by
   intro st hwf
-  obtain ⟨hInit, hSend, hWhisper, hPrekey, hOther⟩ := h st hwf
-  obtain ⟨mInit, mSend, mWhisper, mPrekey, mOther⟩ := cliSpecPq_pqModelRun X W st hwf
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  obtain ⟨hInit, hSend, hWhisper, hPrekey, hOther, hRej⟩ := h st hwf
+  obtain ⟨mInit, mSend, mWhisper, mPrekey, mOther, mRej⟩ := cliSpecPq_pqModelRun X W st hwf
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro b t hsess
     exact patchRun_apply_of_outcomeUpTo
       ⟨st, hwf, Or.inl ⟨hsess, b, t, rfl⟩⟩
@@ -89,9 +89,15 @@ theorem cliSpecPq_patchRun {exc : Inputs → Prop} {run : CliRun}
     rw [hp]; split_ifs <;> rfl
   · intro c rc hc hnw hnp
     have hp := patchRun_apply_of_outcomeUpTo
-      ⟨st, hwf, Or.inr (Or.inr (Or.inr (Or.inr ⟨c, rc, hc, hnw, hnp, rfl⟩)))⟩
+      ⟨st, hwf, Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨c, rc, hc, hnw, hnp, rfl⟩))))⟩
       (hOther c rc hc hnw hnp)
       (by rw [mOther c rc hc hnw hnp]; split_ifs <;> rfl)
+    rw [hp]; split_ifs <;> rfl
+  · intro body rc hblt hrej
+    have hp := patchRun_apply_of_outcomeUpTo
+      ⟨st, hwf, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨body, rc, hblt, hrej, rfl⟩))))⟩
+      (hRej body rc hblt hrej)
+      (by rw [mRej body rc hblt hrej]; split_ifs <;> rfl)
     rw [hp]; split_ifs <;> rfl
 
 /-- **Off the excused aborts the patched run is `run`.** -/

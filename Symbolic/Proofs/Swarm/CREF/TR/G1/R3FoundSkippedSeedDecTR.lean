@@ -50,6 +50,10 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR.G1
 
+open DY.Libsignal.PQXDH (aliceAgreement)
+open DY.Libsignal.TripleRatchet (receiveSignalMsg verifyMacAndDecrypt)
+open DY.ProtocolEvent (logEvent_eq_1)
+
 cref_open
 open DY DY.Comparse DY.DiffieHellman DY.Literal DY.X25519
 open DY.Libsignal.TripleRatchet
@@ -76,8 +80,7 @@ private theorem rdec_kdfExtract_inj {s₁ i₁ s₂ i₂ : DY.Bytes}
 
 end RdecInjectivity
 
-private theorem rdec_kdfCk_snd_inj {ck₁ ck₂ : DY.Bytes}
-    (h : (kdfCk ck₁).2 = (kdfCk ck₂).2) : ck₁ = ck₂ :=
+private theorem rdec_kdfCk_snd_inj {ck₁ ck₂ : DY.Bytes} (h : (kdfCk ck₁).2 = (kdfCk ck₂).2) : ck₁ = ck₂ :=
   (rdec_kdfExtract_inj h).1
 
 private theorem rdec_litJunk_of_x25519Key_eq {pk pk' : DY.Bytes} (hj : LitJunk pk)
@@ -88,8 +91,7 @@ private theorem rdec_randTerm_ne_createChain_snd (i n : Nat) (rk pk sk : DY.Byte
     randTerm i n ≠ (createChain rk pk sk).2 := by
   intro h
   have h1 : saltDepth (randTerm i n) = 0 := saltDepth_mkRand i n
-  have h2 : saltDepth (createChain rk pk sk).2 = saltDepth rk + 2 :=
-    saltDepth_createChain_snd rk pk sk
+  have h2 : saltDepth (createChain rk pk sk).2 = saltDepth rk + 2 := saltDepth_createChain_snd rk pk sk
   rw [h, h2] at h1; omega
 
 private theorem rdec_randTerm_ne_pqxdhKdf_ck (i n : Nat) (ikm : DY.Bytes) :
@@ -99,14 +101,12 @@ private theorem rdec_randTerm_ne_pqxdhKdf_ck (i n : Nat) (ikm : DY.Bytes) :
   have h2 : saltDepth (DY.Libsignal.PQXDH.pqxdhKdf ikm).ck = 2 := saltDepth_pqxdhKdf_ck ikm
   rw [h, h2] at h1; omega
 
-theorem rdec_chainOK_chainKeyAt {tr : ExecTrace} {pk ck : DY.Bytes}
-    (h : ChainOKTR tr pk ck) (m : Nat) :
+theorem rdec_chainOK_chainKeyAt {tr : ExecTrace} {pk ck : DY.Bytes} (h : ChainOKTR tr pk ck) (m : Nat) :
     ChainOKTR tr pk (chainKeyAt ck m) := by
   obtain ⟨b, k, rfl, hg, hb⟩ := h
   exact ⟨b, k + m, (chainKeyAt_add b k m).symm, hg, hb⟩
 
-theorem rdec_chainOK_kdfCk_fst {tr : ExecTrace} {pk ck : DY.Bytes}
-    (h : ChainOKTR tr pk ck) :
+theorem rdec_chainOK_kdfCk_fst {tr : ExecTrace} {pk ck : DY.Bytes} (h : ChainOKTR tr pk ck) :
     ChainOKTR tr pk (kdfCk ck).1 := by
   obtain ⟨b, k, rfl, hg, hb⟩ := h
   exact ⟨b, k + 1, (chainKeyAt_succ_eq_kdfCk_fst b k).symm, hg, hb⟩
@@ -116,8 +116,7 @@ private theorem rdec_sinv_append_other {E : Type} [ExecTraceTypes.Has E] {tr : E
     (hnone_st : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option TRStEntry) = none)
     (h : SInvTR tr) : SInvTR (tr.append e) where
   recv p st i hst c hc :=
-    (h.recv p st i (trStateStoredAt_append_other hnone_st hst) c hc).imp
-      (fun h => h.mono (Trace.append_le tr e)) id
+    (h.recv p st i (trStateStoredAt_append_other hnone_st hst) c hc).imp (fun h => h.mono (Trace.append_le tr e)) id
   skip s pk n seed rIdx src j hev := by
     obtain ⟨ck, h1, h2⟩ := h.skip s pk n seed rIdx src j (eventLoggedAt_append_other hnone_tr hev)
     exact ⟨ck, h1, h2.mono (Trace.append_le tr e)⟩
@@ -127,8 +126,7 @@ private theorem rdec_sinv_append_tr {tr : ExecTrace} {ev : TREvent}
     (hev : ∀ s pk n seed rIdx src, ev ≠ TREvent.SkippedKeyStored s pk n seed rIdx src)
     (h : SInvTR tr) : SInvTR (tr.append (TREvE ev)) where
   recv p st i hst c hc :=
-    (h.recv p st i (trStateStoredAt_append_other rfl hst) c hc).imp
-      (fun h => h.mono (Trace.append_le tr _)) id
+    (h.recv p st i (trStateStoredAt_append_other rfl hst) c hc).imp (fun h => h.mono (Trace.append_le tr _)) id
   skip s pk n seed rIdx src j hl := by
     rcases eventLoggedAt_append_same hl with ⟨_, hl⟩ | ⟨_, heq⟩
     · obtain ⟨ck, h1, h2⟩ := h.skip s pk n seed rIdx src j hl
@@ -140,8 +138,7 @@ private theorem rdec_sinv_append_skip {tr : ExecTrace} {s : SessionInfo} {pk see
     {rIdx src : Nat} (hck : ∃ ck, seed = (kdfCk ck).2 ∧ ChainOKTR tr pk ck) (h : SInvTR tr) :
     SInvTR (tr.append (TREvE (TREvent.SkippedKeyStored s pk n seed rIdx src))) where
   recv p st i hst c hc :=
-    (h.recv p st i (trStateStoredAt_append_other rfl hst) c hc).imp
-      (fun h => h.mono (Trace.append_le tr _)) id
+    (h.recv p st i (trStateStoredAt_append_other rfl hst) c hc).imp (fun h => h.mono (Trace.append_le tr _)) id
   skip s' pk' n' seed' rIdx' src' j hl := by
     rcases eventLoggedAt_append_same hl with ⟨_, hl⟩ | ⟨_, heq⟩
     · obtain ⟨ck, h1, h2⟩ := h.skip s' pk' n' seed' rIdx' src' j hl
@@ -152,13 +149,10 @@ private theorem rdec_sinv_append_skip {tr : ExecTrace} {s : SessionInfo} {pk see
       exact ⟨ck, h1, h2.mono (Trace.append_le tr _)⟩
   cks p st i hst := h.cks p st i (trStateStoredAt_append_other rfl hst)
 
-private theorem rdec_sinv_append_st {tr : ExecTrace} {p₀ : Participant} {st₀ : TRState}
-    (hrecv : ∀ c ∈ st₀.recv,
+private theorem rdec_sinv_append_st {tr : ExecTrace} {p₀ : Participant} {st₀ : TRState} (hrecv : ∀ c ∈ st₀.recv,
       ChainOKTR tr c.ratchetKey c.chainKey ∨
-      ∃ ikA ikB pqpk opk t e,
-        c.chainKey = (DY.Libsignal.PQXDH.aliceAgreement ikA (randTerm t 32) ikB c.ratchetKey pqpk opk e).2.ck)
-    (hcks : CksOKTR st₀)
-    (h : SInvTR tr) :
+      ∃ ikA ikB pqpk opk t e, c.chainKey = (aliceAgreement ikA (randTerm t 32) ikB c.ratchetKey pqpk opk e).2.ck)
+    (hcks : CksOKTR st₀) (h : SInvTR tr) :
     SInvTR (tr.append (TRStE p₀ st₀)) where
   recv p st i hst c hc := by
     rcases trStateStoredAt_append_same hst with ⟨_, hst⟩ | ⟨_, _, rfl⟩
@@ -212,13 +206,10 @@ theorem rdec_consumeMessageKey_eq {c c' : RecvChain} {counter : UInt32} {seed : 
         exact ⟨rfl, rfl, rfl⟩
 
 theorem rdec_receiveSignalMsg_some {msgIdx : Nat} {tr : ExecTrace} {msg : TRSignalMsg}
-    (h : ((DY.Libsignal.TripleRatchet.receiveSignalMsg msgIdx).run tr).1 = some msg) :
+    (h : ((receiveSignalMsg msgIdx).run tr).1 = some msg) :
     ∃ t, t.AttackerKnows tr ∧ parseTrSignalMsg t = some msg := by
-  unfold DY.Libsignal.TripleRatchet.receiveSignalMsg at h
-  simp only [DY.Network.receiveMessage_eq_1,
-    DY.getEntry_eq_1,
-    DY.Traceful.mk_eq_1,
-    DY.Traceful.run_eq_1] at h
+  unfold receiveSignalMsg at h
+  simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1] at h
   rcases hnet : (tr.at? msgIdx : Option NetEntry) with _ | ⟨raw⟩
   · simp only [hnet, Bind.bind] at h; cases h
   · simp only [hnet, Bind.bind, Pure.pure] at h
@@ -244,10 +235,9 @@ theorem rdec_ratchetKey_known_of_parse {t : DY.Bytes} {msg : TRSignalMsg} {tr : 
   exact (DY.TrWire.attacker_knows_trWireMsg_args _ _ _ _ _ _ _ tr hwire_ak).1
 
 theorem rdec_verifyMacAndDecrypt_some {st : TRState} {msg : TRSignalMsg}
-    {pqSalt seed m : DY.Bytes} {tr : ExecTrace}
-    (h : ((DY.Libsignal.TripleRatchet.verifyMacAndDecrypt st msg pqSalt seed).run tr).1 = some m) :
+    {pqSalt seed m : DY.Bytes} {tr : ExecTrace} (h : ((verifyMacAndDecrypt st msg pqSalt seed).run tr).1 = some m) :
     msg.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg.wire := by
-  unfold DY.Libsignal.TripleRatchet.verifyMacAndDecrypt at h
+  unfold verifyMacAndDecrypt at h
   simp only [_root_.guard, Traceful.run_bind] at h
   by_contra hne
   simp [hne, Traceful.run_failure] at h
@@ -273,10 +263,9 @@ private theorem rdec_chainOK_createChain_known {tr : ExecTrace} {pk₀ rk pk : D
   · exact absurd hb_eq (pqxdhKdf_ck_ne_createChain_snd _ rk pk (randTerm t₀ 32))
 
 private theorem rdec_chainOK_alice_known {tr : ExecTrace}
-    {pk₀ ikA ikB pk pqpk e : DY.Bytes} {opk : Option DY.Bytes} {t₀ m : Nat}
-    (hj : LitJunk pk)
-    (h : ChainOKTR tr pk₀ (chainKeyAt (DY.Libsignal.PQXDH.aliceAgreement ikA (randTerm t₀ 32) ikB pk pqpk opk e).2.ck m)) :
-    (DY.Libsignal.PQXDH.aliceAgreement ikA (randTerm t₀ 32) ikB pk pqpk opk e).2.ck.AttackerKnows tr := by
+    {pk₀ ikA ikB pk pqpk e : DY.Bytes} {opk : Option DY.Bytes} {t₀ m : Nat} (hj : LitJunk pk)
+    (h : ChainOKTR tr pk₀ (chainKeyAt (aliceAgreement ikA (randTerm t₀ 32) ikB pk pqpk opk e).2.ck m)) :
+    (aliceAgreement ikA (randTerm t₀ 32) ikB pk pqpk opk e).2.ck.AttackerKnows tr := by
   obtain ⟨b, k, hck, hg, hb⟩ := h
   obtain ⟨_, hb_eq⟩ := chainKeyAt_base_inj_tr (.inr (.inr ⟨ikA, ikB, pqpk, opk, t₀, e, rfl⟩)) hb hck.symm
   rcases hb with ⟨i, n, rfl⟩ | ⟨rk', t', rfl⟩ | ⟨ikA', ikB', pqpk', opk', t', e', rfl⟩
@@ -287,8 +276,7 @@ private theorem rdec_chainOK_alice_known {tr : ExecTrace}
     exact (hg (rdec_litJunk_of_x25519Key_eq hj hx)).2
 
 private theorem rdec_stepdown {tr₀ : ExecTrace} (hCk : CkKnownCasesTRP)
-    (hreach : ReachableTrace tr₀) (hI : SInvTR tr₀)
-    (hD : CompDhsOriginInv tr₀)
+    (hreach : ReachableTrace tr₀) (hI : SInvTR tr₀) (hD : CompDhsOriginInv tr₀)
     (hDep : ∀ p st i, TRStateStoredAt p st i tr₀ → saltDepth st.rk = 2 * st.rIdx + 2)
     {p₀ : Participant} {st₀ : TRState} {i₀ : Nat} (hst₀ : TRStateStoredAt p₀ st₀ i₀ tr₀)
     {pk : DY.Bytes} (hj : LitJunk pk) :
@@ -309,8 +297,7 @@ private theorem rdec_stepdown {tr₀ : ExecTrace} (hCk : CkKnownCasesTRP)
           exact rdec_randTerm_ne_createChain_snd i' n' st₀.rk pk (randTerm t₀ 32) hb_eq
         · obtain ⟨t, ht⟩ := rdec_stored_dhs_rand hD hst
           rw [hk, ← chainKeyAt_succ_eq_kdfCk_fst, ht, ht₀] at hcks
-          obtain ⟨_, hb⟩ :=
-            chainKeyAt_base_inj_tr (.inr (.inl ⟨st₀.rk, t₀, rfl⟩)) (.inr (.inl ⟨rk', t, rfl⟩)) hcks
+          obtain ⟨_, hb⟩ := chainKeyAt_base_inj_tr (.inr (.inl ⟨st₀.rk, t₀, rfl⟩)) (.inr (.inl ⟨rk', t, rfl⟩)) hcks
           obtain ⟨hrk', _, hdhs_rand⟩ := createChain_snd_litJunk_tr hj hb
           have hdhs : st.dhs = st₀.dhs := by rw [ht, ht₀, hdhs_rand]
           have hsd : saltDepth st.rk = saltDepth st₀.rk + 2 := by
@@ -327,8 +314,7 @@ private theorem rdec_stepdown {tr₀ : ExecTrace} (hCk : CkKnownCasesTRP)
         · exact False.elim (isChainRoot_pqxdhKdf_ck _ _ (hck_eq.symm.trans hcc))
 
 private theorem rdec_freshSeed {tr₀ : ExecTrace} (hCk : CkKnownCasesTRP)
-    (hreach : ReachableTrace tr₀) (hI : SInvTR tr₀)
-    (hD : CompDhsOriginInv tr₀)
+    (hreach : ReachableTrace tr₀) (hI : SInvTR tr₀) (hD : CompDhsOriginInv tr₀)
     (hDep : ∀ p st i, TRStateStoredAt p st i tr₀ → saltDepth st.rk = 2 * st.rIdx + 2)
     {p₀ : Participant} {st₀ : TRState} {i₀ : Nat} (hst₀ : TRStateStoredAt p₀ st₀ i₀ tr₀)
     {pk : DY.Bytes} (hj : LitJunk pk) (n : Nat)
@@ -344,8 +330,7 @@ private theorem rdec_freshSeed {tr₀ : ExecTrace} (hCk : CkKnownCasesTRP)
 
 private theorem rdec_stepdown_of_ne_dhs {tr₀ : ExecTrace} (hCk : CkKnownCasesTRP)
     (hreach : ReachableTrace tr₀) (hI : SInvTR tr₀) (hD : CompDhsOriginInv tr₀)
-    {rk₀ pk : DY.Bytes} {t₀ : Nat}
-    (hne : ∀ p st i, TRStateStoredAt p st i tr₀ → st.dhs ≠ randTerm t₀ 32)
+    {rk₀ pk : DY.Bytes} {t₀ : Nat} (hne : ∀ p st i, TRStateStoredAt p st i tr₀ → st.dhs ≠ randTerm t₀ 32)
     (hj : LitJunk pk) :
     ∀ n, (chainKeyAt (createChain rk₀ pk (randTerm t₀ 32)).2 n).AttackerKnows tr₀ →
       (createChain rk₀ pk (randTerm t₀ 32)).2.AttackerKnows tr₀
@@ -363,8 +348,7 @@ private theorem rdec_stepdown_of_ne_dhs {tr₀ : ExecTrace} (hCk : CkKnownCasesT
           exact rdec_randTerm_ne_createChain_snd i' n' rk₀ pk (randTerm t₀ 32) hb_eq
         · obtain ⟨t, ht⟩ := rdec_stored_dhs_rand hD hst
           rw [hk, ← chainKeyAt_succ_eq_kdfCk_fst, ht] at hcks
-          obtain ⟨_, hb⟩ :=
-            chainKeyAt_base_inj_tr (.inr (.inl ⟨rk₀, t₀, rfl⟩)) (.inr (.inl ⟨rk', t, rfl⟩)) hcks
+          obtain ⟨_, hb⟩ := chainKeyAt_base_inj_tr (.inr (.inl ⟨rk₀, t₀, rfl⟩)) (.inr (.inl ⟨rk', t, rfl⟩)) hcks
           obtain ⟨_, _, hdhs_rand⟩ := createChain_snd_litJunk_tr hj hb
           exact hne p st i hst (ht.trans hdhs_rand)
       · rcases hI.recv p st i hst c hc with hok | ⟨ikA, ikB, pqpk, opk, t, e, hck_eq⟩
@@ -374,8 +358,7 @@ private theorem rdec_stepdown_of_ne_dhs {tr₀ : ExecTrace} (hCk : CkKnownCasesT
 
 theorem rdec_freshSeed_of_ne_dhs {tr₀ : ExecTrace} (hCk : CkKnownCasesTRP)
     (hreach : ReachableTrace tr₀) (hI : SInvTR tr₀)
-    {rk₀ pk : DY.Bytes} {t₀ : Nat}
-    (hne : ∀ p st i, TRStateStoredAt p st i tr₀ → st.dhs ≠ randTerm t₀ 32)
+    {rk₀ pk : DY.Bytes} {t₀ : Nat} (hne : ∀ p st i, TRStateStoredAt p st i tr₀ → st.dhs ≠ randTerm t₀ 32)
     (hj : LitJunk pk) (n : Nat)
     (h : (kdfCk (chainKeyAt (createChain rk₀ pk (randTerm t₀ 32)).2 n)).2.AttackerKnows tr₀) :
     (createChain rk₀ pk (randTerm t₀ 32)).2.AttackerKnows tr₀ := by
@@ -389,8 +372,8 @@ theorem rdec_freshSeed_of_ne_dhs {tr₀ : ExecTrace} (hCk : CkKnownCasesTRP)
 private theorem rdec_stepdown_alice {tr₀ : ExecTrace} (hCk : CkKnownCasesTRP)
     (hreach : ReachableTrace tr₀) (hI : SInvTR tr₀) (hD : CompDhsOriginInv tr₀)
     {ikA ikB pk pqpk e : DY.Bytes} {opk : Option DY.Bytes} {t₀ : Nat} (hj : LitJunk pk) :
-    ∀ n, (chainKeyAt (DY.Libsignal.PQXDH.aliceAgreement ikA (randTerm t₀ 32) ikB pk pqpk opk e).2.ck n).AttackerKnows tr₀ →
-      (DY.Libsignal.PQXDH.aliceAgreement ikA (randTerm t₀ 32) ikB pk pqpk opk e).2.ck.AttackerKnows tr₀
+    ∀ n, (chainKeyAt (aliceAgreement ikA (randTerm t₀ 32) ikB pk pqpk opk e).2.ck n).AttackerKnows tr₀ →
+      (aliceAgreement ikA (randTerm t₀ 32) ikB pk pqpk opk e).2.ck.AttackerKnows tr₀
   | 0, h => h
   | n + 1, h => by
     rw [chainKeyAt_succ_eq_kdfCk_fst] at h
@@ -416,8 +399,8 @@ private theorem rdec_stepdown_alice {tr₀ : ExecTrace} (hCk : CkKnownCasesTRP)
 private theorem rdec_freshSeed_alice {tr₀ : ExecTrace} (hCk : CkKnownCasesTRP)
     (hreach : ReachableTrace tr₀) (hI : SInvTR tr₀) (hD : CompDhsOriginInv tr₀)
     {ikA ikB pk pqpk e : DY.Bytes} {opk : Option DY.Bytes} {t₀ : Nat} (hj : LitJunk pk) (n : Nat)
-    (h : (kdfCk (chainKeyAt (DY.Libsignal.PQXDH.aliceAgreement ikA (randTerm t₀ 32) ikB pk pqpk opk e).2.ck n)).2.AttackerKnows tr₀) :
-    (DY.Libsignal.PQXDH.aliceAgreement ikA (randTerm t₀ 32) ikB pk pqpk opk e).2.ck.AttackerKnows tr₀ := by
+    (h : (kdfCk (chainKeyAt (aliceAgreement ikA (randTerm t₀ 32) ikB pk pqpk opk e).2.ck n)).2.AttackerKnows tr₀) :
+    (aliceAgreement ikA (randTerm t₀ 32) ikB pk pqpk opk e).2.ck.AttackerKnows tr₀ := by
   rcases seedKnownCasesTR hreach h with h' | ⟨j, ses, pk', n', rIdx, src, hl⟩
   · exact rdec_stepdown_alice hCk hreach hI hD hj n h'
   · obtain ⟨ck, hseed, hok⟩ := hI.skip _ _ _ _ _ _ _ hl
@@ -434,10 +417,7 @@ theorem rdec_logSkippedKeys_fst (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Na
     unfold logSkippedKeys
     rw [run_bind_fst]
     have hlf : ((ProtocolEvent.logEvent (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx src)).run tr).1 = some () := by
-      simp only [DY.ProtocolEvent.logEvent_eq_1,
-        DY.appendEntry_eq_1,
-        DY.Traceful.mk_eq_1,
-        DY.Traceful.run_eq_1]
+      simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
       rfl
     rw [hlf]; dsimp only
     exact rdec_logSkippedKeys_fst s pk rIdx src (kdfCk ck).1 (n + 1) k _
@@ -460,35 +440,23 @@ theorem rdec_sinv_logSkippedKeys (s : SessionInfo) (pk : DY.Bytes) (rIdx src : N
     unfold logSkippedKeys
     rw [run_bind_snd]
     have hlf : ((ProtocolEvent.logEvent (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx src)).run tr).1 = some () := by
-      simp only [DY.ProtocolEvent.logEvent_eq_1,
-        DY.appendEntry_eq_1,
-        DY.Traceful.mk_eq_1,
-        DY.Traceful.run_eq_1]
+      simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
       rfl
     have hls : ((ProtocolEvent.logEvent (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx src)).run tr).2.val =
         tr.append (TREvE (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx src)) := by
-      simp only [DY.ProtocolEvent.logEvent_eq_1,
-        DY.appendEntry_eq_1,
-        DY.Traceful.mk_eq_1,
-        DY.Traceful.run_eq_1]
+      simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
       rfl
     rw [hlf, hls]; dsimp only
-    have h1 : SInvTR (tr.append
-        (TREvE (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx src))) :=
+    have h1 : SInvTR (tr.append (TREvE (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx src))) :=
       rdec_sinv_append_skip ⟨ck, rfl, hck⟩ h
-    have hle := Trace.append_le tr
-      (TREvE (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx src))
-    exact rdec_sinv_logSkippedKeys s pk rIdx src (kdfCk ck).1 (n + 1) k _ h1
-      ((rdec_chainOK_kdfCk_fst hck).mono hle)
+    have hle := Trace.append_le tr (TREvE (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx src))
+    exact rdec_sinv_logSkippedKeys s pk rIdx src (kdfCk ck).1 (n + 1) k _ h1 ((rdec_chainOK_kdfCk_fst hck).mono hle)
 
 private theorem rdec_sinv_decTail (me : Participant) (stH : Nat) (st : TRState) (msg : TRSignalMsg)
     (c c' : RecvChain) (seed pqSalt m spqr' : DY.Bytes) (tr : ExecTrace) (h : SInvTR tr)
-    (hc : ChainOKTR tr msg.ratchetKey c.chainKey)
-    (hc' : ChainOKTR tr c'.ratchetKey c'.chainKey)
-    (hrecv : ∀ x ∈ st.recv,
-      ChainOKTR tr x.ratchetKey x.chainKey ∨
-      ∃ ikA ikB pqpk opk t e,
-        x.chainKey = (DY.Libsignal.PQXDH.aliceAgreement ikA (randTerm t 32) ikB x.ratchetKey pqpk opk e).2.ck)
+    (hc : ChainOKTR tr msg.ratchetKey c.chainKey) (hc' : ChainOKTR tr c'.ratchetKey c'.chainKey)
+    (hrecv : ∀ x ∈ st.recv, ChainOKTR tr x.ratchetKey x.chainKey ∨ ∃ ikA ikB pqpk opk t e,
+        x.chainKey = (aliceAgreement ikA (randTerm t 32) ikB x.ratchetKey pqpk opk e).2.ck)
     (hcks : CksOKTR st) :
     SInvTR ((do
       logSkippedKeys (st.sessionInfo me) msg.ratchetKey c.rIdx stH c.chainKey c.index
@@ -501,8 +469,7 @@ private theorem rdec_sinv_decTail (me : Participant) (stH : Nat) (st : TRState) 
     (msg.counter.toNat - c.index.toNat)).run tr).2.val
   have hle1 : tr ≤ tr1 := rdec_logSkippedKeys_le _ _ _ _ _ _ _ tr
   have h1 : SInvTR tr1 := rdec_sinv_logSkippedKeys _ _ _ _ _ _ _ tr h hc
-  let tr2 := tr1.append
-    (TREvE (TREvent.Received me st.peer msg.ratchetKey msg.counter m))
+  let tr2 := tr1.append (TREvE (TREvent.Received me st.peer msg.ratchetKey msg.counter m))
   have hle2 : tr1 ≤ tr2 := Trace.append_le tr1 _
   have h2 : SInvTR tr2 := rdec_sinv_append_tr (fun _ _ _ _ _ _ h => nomatch h) h1
   let ev := TREvent.MessageKey (st.sessionInfo me) .receiver seed pqSalt msg.counter c.rIdx stH
@@ -515,34 +482,27 @@ private theorem rdec_sinv_decTail (me : Participant) (stH : Nat) (st : TRState) 
       logMessageKeyAndStore me (st.sessionInfo me) .receiver seed pqSalt msg.counter c.rIdx stH { st with recv := setRecvChain st.recv c', spqr := spqr' }).run tr1).2.val =
       tr3.append (TRStE me { st with recv := setRecvChain st.recv c', spqr := spqr' }) := by
     unfold logMessageKeyAndStore
-    simp only [DY.ProtocolEvent.logEvent_eq_1,
-      DY.PersistentLocalState.storeLocalState_eq_1,
+    simp only [logEvent_eq_1, DY.PersistentLocalState.storeLocalState_eq_1,
       DY.PersistentGlobalState.storeGlobalState_eq_1,
       DY.appendEntry_eq_1,
       DY.Traceful.mk_eq_1,
       DY.Traceful.run_eq_1]
     rfl
   rw [htail_eq]
-  refine rdec_sinv_append_st (p₀ := me)
-    (st₀ := { st with recv := setRecvChain st.recv c', spqr := spqr' })
+  refine rdec_sinv_append_st (p₀ := me) (st₀ := { st with recv := setRecvChain st.recv c', spqr := spqr' })
     (fun x hx => ?_) hcks h3
   rcases rdec_mem_setRecvChain hx with rfl | hx
   · exact .inl (hc'.mono hle13)
   · exact (hrecv x hx).imp (fun h => h.mono hle13) id
 
-private theorem rdec_run_sendMessage_bind_snd {α : Type} (m : DY.Bytes)
-    (f : Nat → Traceful α) (tr : ExecTrace) :
+private theorem rdec_run_sendMessage_bind_snd {α : Type} (m : DY.Bytes) (f : Nat → Traceful α) (tr : ExecTrace) :
     ((Network.sendMessage m >>= f).run tr).2.val = ((f tr.length).run (tr.append (NetE m))).2.val := by
-  simp only [DY.Network.sendMessage_eq_1,
-    DY.appendEntry_eq_1,
-    DY.Traceful.mk_eq_1,
-    DY.Traceful.run_eq_1]
+  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   rfl
 
 theorem bind_ensureReceiverChain_tr {Inv : ExecTrace → Prop} {α : Type}
     (st₀ : TRState) (pk : DY.Bytes) (tr₀ : ExecTrace) (hInv₀ : Inv tr₀)
-    {f : TRState × RecvChain × Bool → Traceful α}
-    (hfalse : ∀ c, recvChainFor st₀.toDRState pk = some (c, false) →
+    {f : TRState × RecvChain × Bool → Traceful α} (hfalse : ∀ c, recvChainFor st₀.toDRState pk = some (c, false) →
       Inv ((f (st₀, c, false)).run tr₀).2.val)
     (htrue : ∀ c, recvChainFor st₀.toDRState pk = some (c, true) → (!x25519LowOrder pk) = true →
       let dhs := randTerm tr₀.length 32
@@ -577,8 +537,7 @@ theorem bind_ensureReceiverChain_tr {Inv : ExecTrace → Prop} {α : Type}
 /-- `TripleRatchet.messageDecrypt` preserves `SInvTR`, given `CkKnownCasesTRP` and `DepthTR` on `tr₀`. -/
 theorem sinvTR_messageDecrypt (hCk : CkKnownCasesTRP)
     (me : Participant) (stH msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (tr₀ : ExecTrace)
-    (hreach : ReachableTrace tr₀) (hI : SInvTR tr₀)
-    (hDep : ∀ p st i, TRStateStoredAt p st i tr₀ →
+    (hreach : ReachableTrace tr₀) (hI : SInvTR tr₀) (hDep : ∀ p st i, TRStateStoredAt p st i tr₀ →
       saltDepth st.rk = 2 * st.rIdx + 2) :
     SInvTR ((DY.Libsignal.TripleRatchet.messageDecrypt me stH msgIdx pqIdx spqrMsgIdx).run tr₀).2.val := by
   have hD : CompDhsOriginInv tr₀ := compDhsOriginInv_reachable hreach
@@ -595,12 +554,11 @@ theorem sinvTR_messageDecrypt (hCk : CkKnownCasesTRP)
   simp only [↓reduceIte]
   have hst₀ : TRStateStoredAt p st₀ stH tr₀ := he
   rw [run_bind_snd, CompDhsHelpers.receiveSignalMsg_trace]
-  rcases hrm : ((DY.Libsignal.TripleRatchet.receiveSignalMsg msgIdx).run tr₀).1 with _ | msg
+  rcases hrm : ((receiveSignalMsg msgIdx).run tr₀).1 with _ | msg
   · exact hI
   obtain ⟨t, ht, hparse⟩ := rdec_receiveSignalMsg_some hrm
   dsimp only
-  refine bind_ensureReceiverChain_tr (Inv := SInvTR) st₀ msg.ratchetKey tr₀ hI
-    (fun c hrc => ?_) (fun _ _ _ => ?_)
+  refine bind_ensureReceiverChain_tr (Inv := SInvTR) st₀ msg.ratchetKey tr₀ hI (fun c hrc => ?_) (fun _ _ _ => ?_)
   · -- existing chain (`ratcheted = false`)
     obtain ⟨hcmem, hck⟩ := rdec_recvChainFor_false hrc
     dsimp only
@@ -619,7 +577,7 @@ theorem sinvTR_messageDecrypt (hCk : CkKnownCasesTRP)
     · exact h1
     dsimp only
     rw [run_bind_snd, verifyMacAndDecrypt_trace]
-    rcases hvm : ((DY.Libsignal.TripleRatchet.verifyMacAndDecrypt st₀ msg pqSalt seed).run tr1).1 with _ | m
+    rcases hvm : ((verifyMacAndDecrypt st₀ msg pqSalt seed).run tr1).1 with _ | m
     · exact h1
     have hmac := rdec_verifyMacAndDecrypt_some hvm
     have hc : ChainOKTR tr₀ msg.ratchetKey c.chainKey := by
@@ -636,8 +594,7 @@ theorem sinvTR_messageDecrypt (hCk : CkKnownCasesTRP)
     have hc' : ChainOKTR tr₀ c'.ratchetKey c'.chainKey := by
       rw [hc'k, hc'r, hck]; exact rdec_chainOK_kdfCk_fst (rdec_chainOK_chainKeyAt hc _)
     dsimp only
-    exact rdec_sinv_decTail p stH st₀ msg c c' seed pqSalt m spqr' tr1 h1
-      (hc.mono hle1) (hc'.mono hle1)
+    exact rdec_sinv_decTail p stH st₀ msg c c' seed pqSalt m spqr' tr1 h1 (hc.mono hle1) (hc'.mono hle1)
       (fun x hx => (hI.recv p st₀ stH hst₀ x hx).imp (fun h => h.mono hle1) id)
       (hI.cks p st₀ stH hst₀)
   · -- fresh chain (`ratcheted = true`)
@@ -670,7 +627,7 @@ theorem sinvTR_messageDecrypt (hCk : CkKnownCasesTRP)
     · exact h2
     dsimp only
     rw [run_bind_snd, verifyMacAndDecrypt_trace]
-    rcases hvm : ((DY.Libsignal.TripleRatchet.verifyMacAndDecrypt st msg pqSalt seed).run tr2).1 with _ | m
+    rcases hvm : ((verifyMacAndDecrypt st msg pqSalt seed).run tr2).1 with _ | m
     · exact h2
     have hmac := rdec_verifyMacAndDecrypt_some hvm
     have hgood : GoodTR tr₀ msg.ratchetKey (createChain st₀.rk msg.ratchetKey st₀.dhs).2 := by
@@ -687,23 +644,18 @@ theorem sinvTR_messageDecrypt (hCk : CkKnownCasesTRP)
     have hc0 : ChainOKTR tr₀ msg.ratchetKey c1.chainKey :=
       ⟨_, 0, rfl, hgood, .inr (.inl ⟨st₀.rk, t₀, by dsimp only [c1]; rw [ht₀]⟩)⟩
     dsimp only
-    let tr3 := tr2.append
-      (TREvE (TREvent.DHRatchet p st.peer msg.ratchetKey (DY.DiffieHellman.dhPk st.dhs)))
+    let tr3 := tr2.append (TREvE (TREvent.DHRatchet p st.peer msg.ratchetKey (DY.DiffieHellman.dhPk st.dhs)))
     have hle3 : tr2 ≤ tr3 := Trace.append_le tr2 _
     have h3 : SInvTR tr3 := rdec_sinv_append_tr (fun _ _ _ _ _ _ h => nomatch h) h2
-    let tr4 := tr3.append
-      (TREvE (TREvent.HonestDH (st.sessionInfo p) st.dhs (st.rIdx - 2)))
+    let tr4 := tr3.append (TREvE (TREvent.HonestDH (st.sessionInfo p) st.dhs (st.rIdx - 2)))
     have hle4 : tr3 ≤ tr4 := Trace.append_le tr3 _
     have h4 : SInvTR tr4 := rdec_sinv_append_tr (fun _ _ _ _ _ _ h => nomatch h) h3
-    have hle04 : tr₀ ≤ tr4 :=
-      Trace.le_trans _ _ _ hle1 (Trace.le_trans _ _ _ hle2 (Trace.le_trans _ _ _ hle3 hle4))
+    have hle04 : tr₀ ≤ tr4 := Trace.le_trans _ _ _ hle1 (Trace.le_trans _ _ _ hle2 (Trace.le_trans _ _ _ hle3 hle4))
     have hc4 : ChainOKTR tr4 msg.ratchetKey c1.chainKey := hc0.mono hle04
     have hc'4 : ChainOKTR tr4 c'.ratchetKey c'.chainKey := by
       rw [hc'k, hc'r]; exact rdec_chainOK_kdfCk_fst (rdec_chainOK_chainKeyAt hc4 _)
-    have hrecv4 : ∀ x ∈ st.recv,
-        ChainOKTR tr4 x.ratchetKey x.chainKey ∨
-        ∃ ikA ikB pqpk opk t e,
-          x.chainKey = (DY.Libsignal.PQXDH.aliceAgreement ikA (randTerm t 32) ikB x.ratchetKey pqpk opk e).2.ck := by
+    have hrecv4 : ∀ x ∈ st.recv, ChainOKTR tr4 x.ratchetKey x.chainKey ∨ ∃ ikA ikB pqpk opk t e,
+          x.chainKey = (aliceAgreement ikA (randTerm t 32) ikB x.ratchetKey pqpk opk e).2.ck := by
       intro x hx
       rcases List.mem_append.mp (List.mem_of_mem_drop hx) with hx0 | hxc
       · exact (hI.recv p st₀ stH hst₀ x hx0).imp (fun h => h.mono hle04) id
@@ -715,10 +667,7 @@ theorem sinvTR_messageDecrypt (hCk : CkKnownCasesTRP)
     have hlog_bind : ∀ {α : Type} (ev : TREvent) (k : Unit → Traceful α) (t0 : ExecTrace),
         ((ProtocolEvent.logEvent ev >>= k).run t0).2.val = ((k ()).run (t0.append (TREvE ev))).2.val :=
       fun ev k t0 => by
-        simp only [DY.ProtocolEvent.logEvent_eq_1,
-          DY.appendEntry_eq_1,
-          DY.Traceful.mk_eq_1,
-          DY.Traceful.run_eq_1]
+        simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
         rfl
     simp only [↓reduceIte]
     rw [hlog_bind, hlog_bind]

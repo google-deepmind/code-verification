@@ -41,7 +41,7 @@ abbrev sigReductionAuthDslProg2 (S : Setup) (b : QueryBudget) :=
   sigReductionAuthProg2 S b.q_total
 
 theorem sigHandleDsl_cost_le_tight (S : Setup) (K : Nat) :
-    (sigHandleDsl S K).cost ≤ 364485 + 16915 * K + 3296 * min K S.N_dh := by
+    (sigHandleDsl S K).cost ≤ 365415 + 16915 * K + 3296 * min K S.N_dh := by
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
   simp only [
     sigHandleDsl, sigStepC,
@@ -105,7 +105,7 @@ theorem sigReductionAuthDslProg2_two_mul_totalCost_le_stepCostBudget (S : Setup)
   generalize Nat.log 2 S.N_dh = L_dh at hI ⊢
   generalize Nat.log 2 S.N_sess_tot = L_sess
   generalize b.q_total = q at hI hH ⊢
-  have hMax : max 1 (cH + 32) ≤ 364517 + 16915 * q + 3296 * M_dh := by omega
+  have hMax : max 1 (cH + 32) ≤ 365447 + 16915 * q + 3296 * M_dh := by omega
   have hMul := Nat.mul_le_mul_left q hMax
   cases q with
   | zero => omega

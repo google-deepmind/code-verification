@@ -22,7 +22,7 @@ import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.SlotsZ6Pure -- shake: keep
 import DyLeanLemmas.DY.Actions.ProtocolEvent
-import Symbolic.Proofs.Swarm.CREF.RecvWire.A2bSameOriginPure
+public import Symbolic.Proofs.Swarm.CREF.RecvWire.A2bSameOriginPure -- proof-setup: allow-public-import
 
 /-!
 # Same-Session Seed Equality from Shape Agreement
@@ -65,12 +65,7 @@ open Symbolic.Swarm.COMPOSED.CompRatchet
 
 /-! ## Same-Session Uniqueness of `(ikm, dh₁)` -/
 
-theorem compSessionAt_same_sinfo_eq {tr : ExecTrace} {s : SessionInfo} {d₁ d₂ : Nat}
-    {ikm₁ ikm₂ dh₁ dh₂ : DY.Bytes}
-    (hs₁ : CompSessionAt tr s d₁ ikm₁ dh₁)
-    (hs₂ : CompSessionAt tr s d₂ ikm₂ dh₂) :
-    ikm₁ = ikm₂ ∧ dh₁ = dh₂ :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.compSessionAt_same_sinfo_eq hs₁ hs₂
+abbrev compSessionAt_same_sinfo_eq := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.compSessionAt_same_sinfo_eq
 
 /-! ## Salt Depth under `gamma'` Shape -/
 
@@ -80,38 +75,19 @@ local notation "sd" => Symbolic.Swarm.COMPOSED.CompRatchet.saltDepth
 
 variable (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
 
-theorem a2b_saltDepth_shape_kdfRk_fst (rk dhOut : DY.Bytes) :
-    sd (gamma' i S g (kdfRk rk dhOut).1).shape = sd (gamma' i S g rk).shape + 2 :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_saltDepth_shape_kdfRk_fst i S g rk dhOut
+abbrev a2b_saltDepth_shape_kdfRk_fst := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_saltDepth_shape_kdfRk_fst
 
-theorem a2b_saltDepth_shape_kdfRk_snd (rk dhOut : DY.Bytes) :
-    sd (gamma' i S g (kdfRk rk dhOut).2).shape = sd (gamma' i S g rk).shape + 2 :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_saltDepth_shape_kdfRk_snd i S g rk dhOut
+abbrev a2b_saltDepth_shape_kdfRk_snd := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_saltDepth_shape_kdfRk_snd
 
-theorem a2b_saltDepth_shape_createChain_fst (rk pk sk : DY.Bytes) :
-    sd (gamma' i S g (createChain rk pk sk).1).shape = sd (gamma' i S g rk).shape + 2 :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_saltDepth_shape_createChain_fst i S g rk pk sk
+abbrev a2b_saltDepth_shape_createChain_fst := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_saltDepth_shape_createChain_fst
 
-theorem a2b_saltDepth_shape_pqxdhKdf_ck_eq_rk (ikm : DY.Bytes) :
-    sd (gamma' i S g (pqxdhKdf ikm).ck).shape = sd (gamma' i S g (pqxdhKdf ikm).rk).shape :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_saltDepth_shape_pqxdhKdf_ck_eq_rk i S g ikm
+abbrev a2b_saltDepth_shape_pqxdhKdf_ck_eq_rk := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_saltDepth_shape_pqxdhKdf_ck_eq_rk
 
-theorem a2b_saltDepth_shape_compRkSteps {dh₁ rk₀ rk : DY.Bytes} {d : Nat}
-    (h : CompRkSteps dh₁ d rk₀ rk) :
-    sd (gamma' i S g rk).shape = sd (gamma' i S g rk₀).shape + 2 * d :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_saltDepth_shape_compRkSteps i S g h
+abbrev a2b_saltDepth_shape_compRkSteps := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_saltDepth_shape_compRkSteps
 
-theorem a2b_saltDepth_shape_compChainRootFrom1 {dh₁ ikm ck₀ : DY.Bytes} {m : Nat}
-    (h : CompChainRootFrom1 dh₁ ikm m ck₀) :
-    sd (gamma' i S g ck₀).shape = sd (gamma' i S g (pqxdhKdf ikm).rk).shape + 2 * m :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_saltDepth_shape_compChainRootFrom1 i S g h
+abbrev a2b_saltDepth_shape_compChainRootFrom1 := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_saltDepth_shape_compChainRootFrom1
 
-theorem compChainRootFrom1_depth_eq_of_shape_eq {dh₁ ikm ck₁ ck₂ : DY.Bytes} {m₁ m₂ : Nat}
-    (h₁ : CompChainRootFrom1 dh₁ ikm m₁ ck₁)
-    (h₂ : CompChainRootFrom1 dh₁ ikm m₂ ck₂)
-    (hsh : (gamma' i S g ck₁).shape = (gamma' i S g ck₂).shape) :
-    m₁ = m₂ :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.compChainRootFrom1_depth_eq_of_shape_eq i S g h₁ h₂ hsh
+abbrev compChainRootFrom1_depth_eq_of_shape_eq := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.compChainRootFrom1_depth_eq_of_shape_eq
 
 theorem shape_kdfCk_fst_inj' {ck₁ ck₂ : DY.Bytes}
     (h : (gamma' i S g (kdfCk ck₁).1).shape = (gamma' i S g (kdfCk ck₂).1).shape) :
@@ -128,15 +104,7 @@ theorem shape_chainKeyAt_inj' (n : Nat) : ∀ {ck₁ ck₂ : DY.Bytes},
     (gamma' i S g ck₁).shape = (gamma' i S g ck₂).shape :=
   Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.shape_chainKeyAt_inj' i S g n
 
-theorem stored_dhs_eq_of_createChain_snd_shape_eq
-    {tr : ExecTrace} (hInv : CompScheduleInv tr)
-    {p₁ p₂ : Participant} {st₁ st₂ : TRState} {i₁ i₂ : Nat} {pk : DY.Bytes}
-    (hst₁ : CompTrace.TRStateStoredAt p₁ st₁ i₁ tr)
-    (hst₂ : CompTrace.TRStateStoredAt p₂ st₂ i₂ tr)
-    (hsh : (gamma' i S g (createChain st₁.rk pk st₁.dhs).2).shape =
-      (gamma' i S g (createChain st₂.rk pk st₂.dhs).2).shape) :
-    st₁.dhs = st₂.dhs :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.stored_dhs_eq_of_createChain_snd_shape_eq i S g hInv hst₁ hst₂ hsh
+abbrev stored_dhs_eq_of_createChain_snd_shape_eq := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.stored_dhs_eq_of_createChain_snd_shape_eq
 
 end SaltDepthSchedule
 
@@ -145,56 +113,18 @@ end SaltDepthSchedule
 abbrev LocalRecvRoot (tr : ExecTrace) (pk R : DY.Bytes) : Prop :=
   (∃ (p : Participant) (st₀ : TRState) (i₀ : Nat), CompTrace.TRStateStoredAt p st₀ i₀ tr ∧
     R = (createChain st₀.rk pk st₀.dhs).2) ∨
-  (∃ (keys : HandshakeKeys) (t : Nat) (b : Participant) (idx : Nat),
-    (∃ b' a ikB ikA spk pqpk opk ek ct j,
+  (∃ (keys : HandshakeKeys) (t : Nat) (b : Participant) (idx : Nat), (∃ b' a ikB ikA spk pqpk opk ek ct j,
       tr.EventLoggedAt (PQXDHEvent.BobDone b' a ikB ikA spk pqpk opk ek ct keys) j) ∧
     CompTrace.PQXDHStoredAt tr b { kind := .signedPrekey, sk := randTerm t 32 } idx ∧
     R = (createChain keys.rk pk (randTerm t 32)).2) ∨
-  (∃ keys : HandshakeKeys,
-    (∃ a b ikA ikB spk pqpk opk ek ct j,
+  (∃ keys : HandshakeKeys, (∃ a b ikA ikB spk pqpk opk ek ct j,
       tr.EventLoggedAt (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) j) ∧
     R = keys.ck)
 
-theorem recvRoot_isChainRoot {tr : ExecTrace}
-    (hreach : tr.Reachable DY.Libsignal.Composed.reachability)
-    {pk R : DY.Bytes} (hR : LocalRecvRoot tr pk R) :
-    IsChainRoot R :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.recvRoot_isChainRoot hreach hR
+abbrev recvRoot_isChainRoot := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.recvRoot_isChainRoot
 
-theorem recvRoot_of_compChainRootFrom1_succ_succ {tr : ExecTrace}
-    (hreach : tr.Reachable DY.Libsignal.Composed.reachability)
-    {dh₁ ikm pk ck₀ : DY.Bytes} {k : Nat}
-    (hroot : CompChainRootFrom1 dh₁ ikm (k + 2) ck₀)
-    (hR : LocalRecvRoot tr pk ck₀) :
-    ∃ p₁ st₁ i₁, CompTrace.TRStateStoredAt p₁ st₁ i₁ tr ∧ ck₀ = (createChain st₁.rk pk st₁.dhs).2 :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.recvRoot_of_compChainRootFrom1_succ_succ hreach hroot hR
+abbrev recvRoot_of_compChainRootFrom1_succ_succ := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.recvRoot_of_compChainRootFrom1_succ_succ
 
-theorem a2b_sameOrigin_seed_eq_core
-    (interpretation : ExternInterpretation)
-    (S : OpaqueSymbolSemantics) (g : Ghost) {tr : ExecTrace}
-    (hreach : tr.Reachable DY.Libsignal.Composed.reachability)
-    (hlink : ∀ {p : Participant} {st : TRState} {i₀ : Nat}, CompTrace.TRStateStoredAt p st i₀ tr →
-      ∀ c ∈ st.recv, ∃ R j, c.chainKey = chainKeyAt R j ∧ LocalRecvRoot tr c.ratchetKey R)
-    (hrk_uniq : ∀ {p₁ p₂ : Participant} {st₁ st₂ : TRState} {i₁ i₂ : Nat},
-      CompTrace.TRStateStoredAt p₁ st₁ i₁ tr → CompTrace.TRStateStoredAt p₂ st₂ i₂ tr →
-      st₁.dhs = st₂.dhs → st₁.rk = st₂.rk)
-    {p p₀ : Participant} {stIdx k₀ skIdx rIdx_s srcIdx : Nat}
-    {st st₀ : TRState} {msg : TRSignalMsg} {c c' c₀ : RecvChain}
-    {seed_c seed_s : DY.Bytes}
-    (hst : ((PersistentLocalState.getLocalState p stIdx : Traceful TRState).run tr).1 = some st)
-    (hfind : findRecvChain st.recv msg.ratchetKey = some c)
-    (hcons : consumeMessageKey c msg.counter = some (seed_c, c'))
-    (hsk : (tr.at? skIdx : Option TREntry) =
-      some ⟨TREvent.SkippedKeyStored (st.sessionInfo p) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx⟩)
-    (hshape : (gamma' interpretation S g seed_c).shape = (gamma' interpretation S g seed_s).shape)
-    (hst₀ : ((PersistentLocalState.getLocalState p₀ k₀ : Traceful TRState).run tr).1 = some st₀)
-    (hc₀_rk : c₀.ratchetKey = msg.ratchetKey)
-    (hc₀_seed : (consumeMessageKey c₀ msg.counter).map Prod.fst = some seed_s)
-    (hc₀_origin : c₀ ∈ st₀.recv ∨
-      c₀ = { ratchetKey := msg.ratchetKey, chainKey := (createChain st₀.rk msg.ratchetKey st₀.dhs).2,
-             index := 0, rIdx := st₀.rIdx + 2 } ∨
-      (rIdx_s = 2 ∧ c₀.index = 0)) :
-    seed_s = seed_c ∧ rIdx_s = c.rIdx :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_sameOrigin_seed_eq_core interpretation S g hreach hlink hrk_uniq hst hfind hcons hsk hshape hst₀ hc₀_rk hc₀_seed hc₀_origin
+abbrev a2b_sameOrigin_seed_eq_core := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_sameOrigin_seed_eq_core
 
 end Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep

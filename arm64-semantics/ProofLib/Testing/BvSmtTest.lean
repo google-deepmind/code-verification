@@ -187,31 +187,31 @@ theorem tier6_bv_solve_uf_ite_bv_lia (f : BitVec 64 → Int) (sp : BitVec 64) (y
 theorem flags_hi_addPState_ofNat_nowrap (pos k : Nat)
     (h : pos + k ≤ 2 ^ 64) :
     Arm64.ConditionHolds .HI
-      (Carbon.addPState (BitVec.ofNat 64 pos) (BitVec.ofNat 64 k)) = true → False := by
+      (AtomSep.addPState (BitVec.ofNat 64 pos) (BitVec.ofNat 64 k)) = true → False := by
   bv_smt
 
 theorem flags_hi_addPState_imm3 (x : BitVec 64)
     (h : x.toNat + 2 < 2 ^ 64) :
-    Arm64.ConditionHolds .HI (Carbon.addPState x 3#64) = false := by
+    Arm64.ConditionHolds .HI (AtomSep.addPState x 3#64) = false := by
   bv_smt
 
 theorem flags_ge_addPState_one (x : BitVec 64) (hx : x.toNat < 2 ^ 63) :
-    Arm64.ConditionHolds .GE (Carbon.addPState x 1#64) = true := by
+    Arm64.ConditionHolds .GE (AtomSep.addPState x 1#64) = true := by
   bv_smt
 
 theorem flags_vs_addPState_no_signed_overflow (x y : BitVec 64)
     (hlo : -(2 ^ 63 : Int) ≤ x.toInt + y.toInt)
     (hhi : x.toInt + y.toInt < (2 ^ 63 : Int)) :
-    Arm64.ConditionHolds .VS (Carbon.addPState x y) = false := by
+    Arm64.ConditionHolds .VS (AtomSep.addPState x y) = false := by
   bv_smt
 
 theorem flags_cc_subPState_iff (x y : BitVec 64) :
-    (Arm64.ConditionHolds .CC (Carbon.subPState x y) = true) ↔ x.toNat < y.toNat := by
+    (Arm64.ConditionHolds .CC (AtomSep.subPState x y) = true) ↔ x.toNat < y.toNat := by
   bv_smt
 
 theorem flags_addWithCarry_fst_and_carry (x y : BitVec 64) :
-    (Carbon.AddWithCarry x y false).1 = x + y ∧
-    ((Carbon.AddWithCarry x y false).2.c = true ↔ 2 ^ 64 ≤ x.toNat + y.toNat) := by
+    (AtomSep.AddWithCarry x y false).1 = x + y ∧
+    ((AtomSep.AddWithCarry x y false).2.c = true ↔ 2 ^ 64 ≤ x.toNat + y.toNat) := by
   bv_smt
 
 /-! ## 11. Fixed-Width Unsigned Integers (`UInt8` / `UInt16` / `UInt32` / `UInt64`) -/

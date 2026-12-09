@@ -36,13 +36,13 @@ namespace LibsignalBinary.Proofs.Spqr.ChunkedSend
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
   ptsTo ptsToU64 ptsToUninit regsOwn StackBelow Reaches emp
   ptsTo_append sepConj_mono sepConj_mono_right sepExists_intro sepExists_elim
   pure_sepConj_elim_left pure_sepConj_intro_left bupd_mono bupd_frame_l bupd_frame_r
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (
   memcpyUninitSpec memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
 )
@@ -155,19 +155,7 @@ instance instSepPersistentSpqrChunkedSendCodeCtx (pl : LinkPlacement) :
     ChunkOwn chunkPtr .full chunk ∗
     extraPost
 
-@[simp]
-theorem polyEncoderNextChunkPtrSpecOf_frameX16 (EncOwn : BitVec 64 → PolyEncoder → SepProp)
-    (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk)
-    (extraPre extraPost : SepProp) (nextChunkStack : Nat) :
-    (polyEncoderNextChunkPtrSpecOf EncOwn encPtr chunkPtr enc enc' chunk
-      extraPre extraPost nextChunkStack).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem polyEncoderNextChunkPtrSpecOf_frameX30 (EncOwn : BitVec 64 → PolyEncoder → SepProp)
-    (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk)
-    (extraPre extraPost : SepProp) (nextChunkStack : Nat) :
-    (polyEncoderNextChunkPtrSpecOf EncOwn encPtr chunkPtr enc enc' chunk
-      extraPre extraPost nextChunkStack).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyEncoderNextChunkPtrSpecOf
 
 /-- Pointer-indexed ABI contract shape for `<PolyEncoder as Encoder>::next_chunk`
 (`x0 = encPtr`, `x8 = chunkPtr`). -/
@@ -185,19 +173,7 @@ theorem polyEncoderNextChunkPtrSpecOf_frameX30 (EncOwn : BitVec 64 → PolyEncod
     ChunkOwn chunkPtr .full chunk ∗
     extraPost
 
-@[simp]
-theorem polyEncoderNextChunkPtrSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk)
-    (extraPre extraPost : SepProp) (nextChunkStack : Nat) :
-    (polyEncoderNextChunkPtrSpec block encPtr chunkPtr enc enc' chunk
-      extraPre extraPost nextChunkStack).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem polyEncoderNextChunkPtrSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk)
-    (extraPre extraPost : SepProp) (nextChunkStack : Nat) :
-    (polyEncoderNextChunkPtrSpec block encPtr chunkPtr enc enc' chunk
-      extraPre extraPost nextChunkStack).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyEncoderNextChunkPtrSpec
 
 /-- ABI contract for single-encoder `send_*_chunk` transitions (`Ct2Sampled`, `KeysSampled`,
 `Ct1Received`, `EkReceivedCt1Sampled`). -/
@@ -284,8 +260,8 @@ private theorem movw_880 : BitVec.zeroExtend 64 (BitVec.truncate 32 880#64) = 88
 private theorem movw_928 : BitVec.zeroExtend 64 (BitVec.truncate 32 928#64) = 928#64 := rfl
 
 @[local simp] private theorem readSlice_leBytes128_pair (a b : BitVec 128) :
-    Carbon.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32 = leBytes128 a ++ leBytes128 b := by
-  simp [Carbon.Pure.readSlice]
+    AtomSep.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32 = leBytes128 a ++ leBytes128 b := by
+  simp [AtomSep.Pure.readSlice]
 
 private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C rest : SepProp} {P : Prop} {post : BitVec 64 → SepProp}
@@ -304,7 +280,7 @@ private theorem reaches_forget_3rd {onExit : ProcessOutcome → Prop}
   refine Reaches.bupd_left (Q := A ∗ B ∗ ptsToUninit addr bs.length ∗ rest) ?_ hk
   exact Entails.trans
     (sepConj_mono_right A (sepConj_mono_right B
-      (Entails.trans (Carbon.sepConj_mono_left rest (Carbon.ptsTo_uninit_of_full addr bs))
+      (Entails.trans (AtomSep.sepConj_mono_left rest (AtomSep.ptsTo_uninit_of_full addr bs))
         (bupd_frame_r _ rest))))
     (Entails.trans (sepConj_mono_right A (bupd_frame_l B _)) (bupd_frame_l A _))
 
@@ -397,7 +373,7 @@ theorem ct2Sampled_send_ct2_chunk_sym_ok {onExit : ProcessOutcome → Prop} {pl 
   have hsp_eq : rb.sp - 32#64 - 864#64 = rb.sp - 0x380#64 := by
     simp [BitVec.sub_eq_add_neg, BitVec.add_assoc]
   simp only [hsp_eq, movw_400]
-  rw [Carbon.ptsToUninit_split_three (base := rb.sp - 0x380#64) (totalLen := 808)
+  rw [AtomSep.ptsToUninit_split_three (base := rb.sp - 0x380#64) (totalLen := 808)
         (off := 8) (width := 400) (by decide) (by decide)]
   obtain ⟨hsp_enc_bnd, hsp_enc_al⟩ := sp_sub_add_bnd_al8 (frame := 0x380) (off := 8) (sz := 0x190)
     hsp hsp_bound (by decide) (by decide) (by decide) (by decide)
@@ -479,10 +455,10 @@ theorem ct1Recv_send_ek_chunk_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
   have hsp_eq : rb.sp - 32#64 - 912#64 = rb.sp - 0x3b0#64 := by
     simp [BitVec.sub_eq_add_neg, BitVec.add_assoc]
   simp only [hsp_eq, movw_400, Nat.reduceAdd, readSlice_leBytes128_pair,
-    Carbon.word128OfBytesLE_append_leBytes128_zero,
-    Carbon.word128OfBytesLE_append_leBytes128_sixteen,
-    Carbon.word128OfBytesLE_leBytes128]
-  rw [Carbon.ptsToUninit_split_three (base := rb.sp - 0x3b0#64) (totalLen := 808)
+    AtomSep.word128OfBytesLE_append_leBytes128_zero,
+    AtomSep.word128OfBytesLE_append_leBytes128_sixteen,
+    AtomSep.word128OfBytesLE_leBytes128]
+  rw [AtomSep.ptsToUninit_split_three (base := rb.sp - 0x3b0#64) (totalLen := 808)
         (off := 8) (width := 400) (by decide) (by decide)]
   obtain ⟨hsp_enc_bnd, hsp_enc_al⟩ := sp_sub_add_bnd_al8 (frame := 0x3b0) (off := 8) (sz := 0x190)
     hsp hsp_bound (by decide) (by decide) (by decide) (by decide)
@@ -610,9 +586,9 @@ theorem ekRecvCt1Sampled_send_ct1_chunk_sym_ok {onExit : ProcessOutcome → Prop
   have hsp_eq : rb.sp - 32#64 - 928#64 = rb.sp - 0x3c0#64 := by
     simp [BitVec.sub_eq_add_neg, BitVec.add_assoc]
   simp only [hsp_eq, movw_400, readSlice_leBytes128_pair,
-    Carbon.word128OfBytesLE_append_leBytes128_zero,
-    Carbon.word128OfBytesLE_append_leBytes128_sixteen,
-    Carbon.word128OfBytesLE_leBytes128]
+    AtomSep.word128OfBytesLE_append_leBytes128_zero,
+    AtomSep.word128OfBytesLE_append_leBytes128_sixteen,
+    AtomSep.word128OfBytesLE_leBytes128]
   rw [ptsToUninit_split2 (rb.sp - 0x3c0#64) 400 400 (by decide)]
   obtain ⟨hsp_enc_bnd, hsp_enc_al⟩ :=
     sp_sub_bnd_al8 (frame := 0x3c0) (sz := 0x190) hsp hsp_bound (by decide) (by decide) (by decide)
@@ -639,7 +615,7 @@ theorem ekRecvCt1Sampled_send_ct1_chunk_sym_ok {onExit : ProcessOutcome → Prop
       ptsTo_append (addr := (rb.sp - 0x3c0#64) + 832#64) (by simp),
       ptsTo_append (addr := (rb.sp - 0x3c0#64) + 864#64) (by simp),
       ptsTo_append (addr := (rb.sp - 0x3c0#64) + 896#64) (by simp)]
-  simp only [Carbon.Pure.leBytes128_length, BitVec.add_assoc]
+  simp only [AtomSep.Pure.leBytes128_length, BitVec.add_assoc]
   have huc_merge := (ptsTo_128_split_add (rb.sp - 0x3c0#64) 0x320#64 huc_len).symm
   have hout_merge : ptsTo ((rb.sp - 0x3c0#64) + 0x190#64) .full (encBs' ++ ucBs) =
       (ptsTo ((rb.sp - 0x3c0#64) + 0x190#64) .full encBs' ∗
@@ -716,9 +692,9 @@ theorem headerSent_send_ek_chunk_sym_ok {onExit : ProcessOutcome → Prop} {pl :
   sep_rw [Entails.of_eq (ptsToUninit_split2 (rb.sp - 0x530#64) 8 1272 (by decide)).symm]
   sym_steps
   simp only [movw_400, readSlice_leBytes128_pair,
-    Carbon.word128OfBytesLE_append_leBytes128_zero,
-    Carbon.word128OfBytesLE_append_leBytes128_sixteen,
-    Carbon.word128OfBytesLE_leBytes128]
+    AtomSep.word128OfBytesLE_append_leBytes128_zero,
+    AtomSep.word128OfBytesLE_append_leBytes128_sixteen,
+    AtomSep.word128OfBytesLE_leBytes128]
   rw [ptsToUninit_split2 (rb.sp - 0x530#64) 400 400 (by decide)]
   obtain ⟨hsp_enc_bnd, hsp_enc_al⟩ :=
     sp_sub_bnd_al8 (frame := 0x530) (sz := 0x190) hsp hsp_bound (by decide) (by decide) (by decide)
@@ -750,7 +726,7 @@ theorem headerSent_send_ek_chunk_sym_ok {onExit : ProcessOutcome → Prop} {pl :
   sym_steps; simp only [movw_880]
   rw [ptsTo_append (addr := (rb.sp - 0x530#64) + 800#64) (by simp),
       ptsTo_append (addr := (rb.sp - 0x530#64) + 832#64) (by simp)]
-  simp only [Carbon.Pure.leBytes128_length, BitVec.add_assoc]
+  simp only [AtomSep.Pure.leBytes128_length, BitVec.add_assoc]
   have huc_merge := (ptsTo_80_split_add (rb.sp - 0x530#64) 0x320#64 huc_len).symm
   have htail_merge : ptsTo ((rb.sp - 0x530#64) + 0x320#64) .full (ucBs ++ decBs) =
       (ptsTo ((rb.sp - 0x530#64) + 0x320#64) .full ucBs ∗
@@ -841,9 +817,9 @@ theorem ct1Sampled_send_ct1_chunk_sym_gen_ok {onExit : ProcessOutcome → Prop} 
   sep_rw [Entails.of_eq (ptsToUninit_split2 (rb.sp - 0x560#64) 8 1320 (by decide)).symm]
   sym_steps
   simp only [movw_400, readSlice_leBytes128_pair,
-    Carbon.word128OfBytesLE_append_leBytes128_zero,
-    Carbon.word128OfBytesLE_append_leBytes128_sixteen,
-    Carbon.word128OfBytesLE_leBytes128]
+    AtomSep.word128OfBytesLE_append_leBytes128_zero,
+    AtomSep.word128OfBytesLE_append_leBytes128_sixteen,
+    AtomSep.word128OfBytesLE_leBytes128]
   rw [ptsToUninit_split2 (rb.sp - 0x560#64) 400 400 (by decide)]
   obtain ⟨hsp_enc_bnd, hsp_enc_al⟩ :=
     sp_sub_bnd_al8 (frame := 0x560) (sz := 0x190) hsp hsp_bound (by decide) (by decide) (by decide)
@@ -877,7 +853,7 @@ theorem ct1Sampled_send_ct1_chunk_sym_gen_ok {onExit : ProcessOutcome → Prop} 
       ptsTo_append (addr := (rb.sp - 0x560#64) + 832#64) (by simp),
       ptsTo_append (addr := (rb.sp - 0x560#64) + 864#64) (by simp),
       ptsTo_append (addr := (rb.sp - 0x560#64) + 896#64) (by simp)]
-  simp only [Carbon.Pure.leBytes128_length, BitVec.add_assoc]
+  simp only [AtomSep.Pure.leBytes128_length, BitVec.add_assoc]
   have huc_merge := (ptsTo_128_split_add (rb.sp - 0x560#64) 0x320#64 huc_len).symm
   have htail_merge : ptsTo ((rb.sp - 0x560#64) + 0x320#64) .full (ucBs ++ decBs) =
       (ptsTo ((rb.sp - 0x560#64) + 0x320#64) .full ucBs ∗

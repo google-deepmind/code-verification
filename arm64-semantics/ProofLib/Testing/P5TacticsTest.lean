@@ -38,9 +38,9 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon.Testing.P5
+namespace AtomSep.Testing.P5
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink
 
 @[expose] def wordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
   ws.flatMap Arm64.leBytes32
@@ -642,6 +642,6 @@ theorem test_vaSlotsAt_gib1_gib2_disjoint :
 example : vaSlotsAt .gib1 2 ⊢ vaSlotsAt .gib2 2 := by
   sep_cancel
 
-end Carbon.Testing.P5
+end AtomSep.Testing.P5
 
 end

@@ -22,7 +22,7 @@ public import VerifiedLibraries.Mallocng.Proofs.AllocSlotRingBase
 @[expose] public section
 set_option autoImplicit false
 namespace VerifiedLibraries.Mallocng
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 private theorem bv64_add_ofNat_add (a : BitVec 64) (m n : Nat) :
     a + BitVec.ofNat 64 m + BitVec.ofNat 64 n = a + BitVec.ofNat 64 (m + n) := by

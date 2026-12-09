@@ -54,8 +54,8 @@ public section
 
 namespace LibsignalBinary.Proofs.Spqr.BundleLoadedCtx
 
-open Carbon (Entails SepPersistent SepProp)
-open Carbon.ObjLink (AtomId CodeAtomLoaded LinkPlacement RODataAtomLoaded)
+open AtomSep (Entails SepPersistent SepProp)
+open AtomSep.ObjLink (AtomId CodeAtomLoaded LinkPlacement RODataAtomLoaded)
 open VerifiedLibraries.RustStd (
   rNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4callAtom
 )
@@ -263,12 +263,12 @@ instance instSepPersistentSpqrExtRoCtx (pl : LinkPlacement) :
 
 theorem spqrLoaded_to_recvCodeCtx {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (hctx : ctx ⊢ SpqrFullLoadedCtx pl) (hro : ctx ⊢ SpqrExtRoCtx pl) : ctx ⊢ SpqrRecvCodeCtx pl :=
-  Entails.trans (Entails.trans (Entails.of_eq (Carbon.pers_dup ctx)) (Carbon.sepConj_mono hctx hro))
+  Entails.trans (Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (AtomSep.sepConj_mono hctx hro))
     (by extract_loaded_ctx)
 
 theorem spqrLoaded_to_kdfAuthCodeCtx {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (hctx : ctx ⊢ SpqrFullLoadedCtx pl) (hro : ctx ⊢ SpqrExtRoCtx pl) : ctx ⊢ SpqrKdfAuthCodeCtx pl :=
-  Entails.trans (Entails.trans (Entails.of_eq (Carbon.pers_dup ctx)) (Carbon.sepConj_mono hctx hro))
+  Entails.trans (Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (AtomSep.sepConj_mono hctx hro))
     (by extract_loaded_ctx)
 
 theorem spqrLoaded_to_protoDropCodeCtx {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]

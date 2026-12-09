@@ -11,13 +11,15 @@ module
 
 public import Arm64
 public import Arm64.Testing.Harness.Encode
+public import Arm64.Testing.Harness.SyscallExec
 
 /-!
 # Kernel-Checked ISA Conformance
 
-`decide +kernel` conformance theorems over `Arm64.decode`, `Arm64.encode`, `Arm64.execInst`, and
-the Linux syscall handlers (`execBrk`, `execMunmap`, `execMprotect`, `execMadvise`,
-`execClockGettime`, and `SYS_GETRANDOM`).
+`decide +kernel` and relational conformance theorems over `Arm64.decode`, `Arm64.encode`,
+`Arm64.execInstPure`, and the Linux syscall handlers (`execBrk`, `execMunmap`, `execMprotect`,
+`execMadvise`, `execClockGettimeRel`, `execGetrandomRel`, `execSchedGetaffinityRel`, and
+`execSyscallDefault`).
 -/
 
 @[expose] public section
@@ -82,8 +84,8 @@ theorem pmull_exec_conformance :
 theorem simd_family_a_conformance :
     -- SMOV W0, V1.B[0] (negative byte 0x80 -> 0x00000000ffffff80) and SMOV X0, V1.S[2] (0x80000001 -> 0xffffffff80000001)
     let s1 := (({ os := {} } : State).writeVReg128 1#5 0x0000000080000001_000000000000ff80#128)
-    (execInst (.simdInsDup false false 0b00001#5 0b0101#4 1#5 0#5) s1).readReg64 .x0 = 0x00000000ffffff80#64 ∧
-    (execInst (.simdInsDup true false 0b10100#5 0b0101#4 1#5 0#5) s1).readReg64 .x0 = 0xffffffff80000001#64 ∧
+    (execInstPure (.simdInsDup false false 0b00001#5 0b0101#4 1#5 0#5) s1).readReg64 .x0 = 0x00000000ffffff80#64 ∧
+    (execInstPure (.simdInsDup true false 0b10100#5 0b0101#4 1#5 0#5) s1).readReg64 .x0 = 0xffffffff80000001#64 ∧
     -- MOVI MSL #8 (cmode = 1100, imm8 = 0xa5 -> 0x0000a5ff repeated) and MVNI MSL #16 (cmode = 1101, imm8 = 0xa5 -> ~~~0x00a5ffff)
     evalSimdModImmExt true false 0b101#3 (0b1100#4 ++ 0#1) 0b00101#5 0#128 =
       .ok 0x0000a5ff0000a5ff_0000a5ff0000a5ff#128 ∧
@@ -251,7 +253,7 @@ private theorem prop_congr8 {α : Type} (P : α → α → α → α → α → 
   subst h1 h2 h3 h4 h5 h6 h7 h8; exact hb
 
 /-- Conformance tests for fail-closed `execBrk`:
-    - `brk(0)` returns `s.brk` without consuming an oracle entry or modifying memory;
+    - `brk(0)` returns `s.brk` without modifying memory;
     - `brk(0x40004)` maps a 4 KiB zero-filled RW page `[0x40000, 0x41000)`, deducts `0x1000`
       from `s.physMemAvail`, and checks the 1 MiB VMA guard gap `[0x41000, 0x141000)`;
     - sub-page growth `brk(0x40100)` within `[0x40000, 0x41000)` leaves existing bytes intact;
@@ -275,12 +277,10 @@ theorem brk_fail_closed_conformance :
     let sShrink := execBrk (sSub.writeReg64 .x0 0x40000#64)
     let sOom := execBrk ((s0.setPhysMemAvail 0).writeReg64 .x0 0x40004#64)
     sQuery.readReg64 .x0 = 0x40000#64 ∧
-    sQuery.oracleIdx = 0 ∧
     sQuery.mem.perm 0x40000#64 = none ∧
     sGrow.readReg64 .x0 = 0x40004#64 ∧
     sGrow.brk = 0x40004#64 ∧
     sGrow.physMemAvail = 0 ∧
-    sGrow.oracleIdx = 0 ∧
     sGrow.mem.perm 0x40000#64 = some .rw ∧
     sGrow.mem.perm 0x40fff#64 = some .rw ∧
     sGrow.mem.read8 0x40fff#64 = 0#8 ∧
@@ -346,12 +346,10 @@ theorem brk_fail_closed_conformance :
   exact prop_congr8
     (fun sQuery sGrow sSub sOverlap sBelow sAbove sShrink sOom =>
       sQuery.readReg64 .x0 = 0x40000#64 ∧
-      sQuery.oracleIdx = 0 ∧
       sQuery.mem.perm 0x40000#64 = none ∧
       sGrow.readReg64 .x0 = 0x40004#64 ∧
       sGrow.brk = 0x40004#64 ∧
       sGrow.physMemAvail = 0 ∧
-      sGrow.oracleIdx = 0 ∧
       sGrow.mem.perm 0x40000#64 = some .rw ∧
       sGrow.mem.perm 0x40fff#64 = some .rw ∧
       sGrow.mem.read8 0x40fff#64 = 0#8 ∧
@@ -403,7 +401,84 @@ theorem munmap_conformance :
     sUnmapFrozen.status = .Exception "munmap on frozen memory" := by
   decide +kernel
 
-set_option maxHeartbeats 400000 in
+/-- Executable boolean check for `mprotect_conformance` (using flat `Nat.ble`/`cond` memory and
+    `Bool` `&&` so kernel reduction preserves `let`-sharing and avoids nested `BitVec.sub` closures). -/
+def checkMprotectConformance : Bool :=
+  let mem0 : Memory := ⟨fun a =>
+    let n := a.toNat
+    cond (Nat.ble 0x50000 n && Nat.ble n 0x50fff)
+      (some (some (Perm.rw, {}), cond (Nat.beq n 0x50000) 0x41#8 0#8))
+      (cond (Nat.ble 0x60000 n && Nat.ble n 0x60fff)
+        (some (some (Perm.ro, {}), 0#8))
+        (cond (Nat.ble 0x70000 n && Nat.ble n 0x70fff)
+          (some (some (Perm.rx, {}), cond (Nat.beq n 0x70000) 0x1f#8 0#8))
+          none))⟩
+  let s0 : State := { mem := mem0, os := { physMemAvail := 0x1000 } }
+  let sProtNone := execMprotect
+    (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 0#64)
+  let sProtRw := execMprotect
+    (((sProtNone.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 3#64)
+  let sProtRxOk := execMprotect
+    (((s0.writeReg64 .x0 0x70000#64).writeReg64 .x1 0x123#64).writeReg64 .x2 5#64)
+  let sProtRxZero := execMprotect
+    (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0#64).writeReg64 .x2 5#64)
+  let sProtRxEinval := execMprotect
+    (((s0.writeReg64 .x0 0x70001#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 5#64)
+  let sProtRxEnomem := execMprotect
+    (((s0.writeReg64 .x0 0x72000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 5#64)
+  let sProtRxPartial := execMprotect
+    (((s0.writeReg64 .x0 0x70000#64).writeReg64 .x1 0x2000#64).writeReg64 .x2 5#64)
+  let sProtRxOnRw := execMprotect
+    (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 5#64)
+  let sProtRxOnRo := execMprotect
+    (((s0.writeReg64 .x0 0x60000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 5#64)
+  let sProtEinval := execMprotect
+    (((s0.writeReg64 .x0 0x50001#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 3#64)
+  let sProtZero := execMprotect
+    (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0#64).writeReg64 .x2 3#64)
+  let sProtEnomem := execMprotect
+    (((s0.writeReg64 .x0 0x52000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 3#64)
+  let sProtPartial := execMprotect
+    (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x2000#64).writeReg64 .x2 0#64)
+  let sProtAbove := execMprotect
+    (((s0.writeReg64 .x0 0x0001000000000000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 3#64)
+  let sProtFrozen := execMprotect
+    (((s0.writeReg64 .x0 0x60000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 3#64)
+  let sProtBad := execMprotect
+    (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 1#64)
+  let sProtExecOnly := execMprotect
+    (((s0.writeReg64 .x0 0x70000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 4#64)
+  let sProtRwx := execMprotect
+    (((s0.writeReg64 .x0 0x70000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 7#64)
+  sProtNone.readReg64 .x0 == 0#64 &&
+  sProtNone.mem.perm 0x50000#64 == some .protNone &&
+  sProtNone.mem.read8 0x50000#64 == 0x41#8 &&
+  sProtRw.readReg64 .x0 == 0#64 &&
+  sProtRw.mem.perm 0x50000#64 == some .rw &&
+  sProtRw.mem.read8 0x50000#64 == 0x41#8 &&
+  sProtRxOk.readReg64 .x0 == 0#64 &&
+  sProtRxOk.mem.perm 0x70000#64 == some .rx &&
+  sProtRxOk.mem.read8 0x70000#64 == 0x1f#8 &&
+  sProtRxOk.physMemAvail == 0x1000 &&
+  sProtRxZero.readReg64 .x0 == 0#64 &&
+  sProtRxEinval.readReg64 .x0 == -22#64 &&
+  sProtRxEnomem.readReg64 .x0 == -12#64 &&
+  sProtRxPartial.status == .Exception "mprotect on partially mapped range" &&
+  sProtRxOnRw.status == .Exception "mprotect PROT_READ|PROT_EXEC on non-RX memory" &&
+  sProtRxOnRo.status == .Exception "mprotect PROT_READ|PROT_EXEC on non-RX memory" &&
+  sProtEinval.readReg64 .x0 == -22#64 &&
+  sProtZero.readReg64 .x0 == 0#64 &&
+  sProtEnomem.readReg64 .x0 == -12#64 &&
+  sProtPartial.status == .Exception "mprotect on partially mapped range" &&
+  sProtAbove.status == .Exception "mprotect range exceeds user VA space" &&
+  sProtFrozen.status == .Exception "mprotect on frozen memory" &&
+  sProtBad.status ==
+    .Exception "unmodeled mprotect (only PROT_NONE, PROT_READ|PROT_WRITE, and PROT_READ|PROT_EXEC)" &&
+  sProtExecOnly.status ==
+    .Exception "unmodeled mprotect (only PROT_NONE, PROT_READ|PROT_WRITE, and PROT_READ|PROT_EXEC)" &&
+  sProtRwx.status ==
+    .Exception "unmodeled mprotect (only PROT_NONE, PROT_READ|PROT_WRITE, and PROT_READ|PROT_EXEC)"
+
 /-- Conformance tests for `execMprotect`:
     - transitions `[0x50000, 0x51000)` to `some Perm.protNone` and back to `some Perm.rw`
       without altering byte contents;
@@ -415,77 +490,76 @@ set_option maxHeartbeats 400000 in
       pages, and `.Exception` on partially mapped ranges, ranges past `2 ^ 48`, frozen
       (`Perm.ro`) memory under `PROT_NONE`/`PROT_READ|PROT_WRITE`, or unmodeled `prot`
       (including `PROT_READ`, `PROT_EXEC` alone, and `PROT_READ|PROT_WRITE|PROT_EXEC`). -/
-theorem mprotect_conformance :
-    let mem0 := ((((Mem.empty.mapZero 0x50000#64 0x1000).write8 0x50000#64 0x41#8).mapFresh
-      0x60000#64 0x1000 .ro).mapFresh 0x70000#64 0x1000 .rx).write8 0x70000#64 0x1f#8
-    let s0 : State := { mem := mem0, os := { physMemAvail := 0x1000 } }
-    let sProtNone := execMprotect
-      (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 0#64)
-    let sProtRw := execMprotect
-      (((sProtNone.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 3#64)
-    let sProtRxOk := execMprotect
-      (((s0.writeReg64 .x0 0x70000#64).writeReg64 .x1 0x123#64).writeReg64 .x2 5#64)
-    let sProtRxZero := execMprotect
-      (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0#64).writeReg64 .x2 5#64)
-    let sProtRxEinval := execMprotect
-      (((s0.writeReg64 .x0 0x70001#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 5#64)
-    let sProtRxEnomem := execMprotect
-      (((s0.writeReg64 .x0 0x72000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 5#64)
-    let sProtRxPartial := execMprotect
-      (((s0.writeReg64 .x0 0x70000#64).writeReg64 .x1 0x2000#64).writeReg64 .x2 5#64)
-    let sProtRxOnRw := execMprotect
-      (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 5#64)
-    let sProtRxOnRo := execMprotect
-      (((s0.writeReg64 .x0 0x60000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 5#64)
-    let sProtEinval := execMprotect
-      (((s0.writeReg64 .x0 0x50001#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 3#64)
-    let sProtZero := execMprotect
-      (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0#64).writeReg64 .x2 3#64)
-    let sProtEnomem := execMprotect
-      (((s0.writeReg64 .x0 0x52000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 3#64)
-    let sProtPartial := execMprotect
-      (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x2000#64).writeReg64 .x2 0#64)
-    let sProtAbove := execMprotect
-      (((s0.writeReg64 .x0 0x0001000000000000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 3#64)
-    let sProtFrozen := execMprotect
-      (((s0.writeReg64 .x0 0x60000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 3#64)
-    let sProtBad := execMprotect
-      (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 1#64)
-    let sProtExecOnly := execMprotect
-      (((s0.writeReg64 .x0 0x70000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 4#64)
-    let sProtRwx := execMprotect
-      (((s0.writeReg64 .x0 0x70000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 7#64)
-    sProtNone.readReg64 .x0 = 0#64 ∧
-    sProtNone.mem.perm 0x50000#64 = some .protNone ∧
-    sProtNone.mem.read8 0x50000#64 = 0x41#8 ∧
-    sProtRw.readReg64 .x0 = 0#64 ∧
-    sProtRw.mem.perm 0x50000#64 = some .rw ∧
-    sProtRw.mem.read8 0x50000#64 = 0x41#8 ∧
-    sProtRxOk.readReg64 .x0 = 0#64 ∧
-    sProtRxOk.mem.perm 0x70000#64 = some .rx ∧
-    sProtRxOk.mem.read8 0x70000#64 = 0x1f#8 ∧
-    sProtRxOk.physMemAvail = 0x1000 ∧
-    sProtRxZero.readReg64 .x0 = 0#64 ∧
-    sProtRxEinval.readReg64 .x0 = -22#64 ∧
-    sProtRxEnomem.readReg64 .x0 = -12#64 ∧
-    sProtRxPartial.status = .Exception "mprotect on partially mapped range" ∧
-    sProtRxOnRw.status = .Exception "mprotect PROT_READ|PROT_EXEC on non-RX memory" ∧
-    sProtRxOnRo.status = .Exception "mprotect PROT_READ|PROT_EXEC on non-RX memory" ∧
-    sProtEinval.readReg64 .x0 = -22#64 ∧
-    sProtZero.readReg64 .x0 = 0#64 ∧
-    sProtEnomem.readReg64 .x0 = -12#64 ∧
-    sProtPartial.status = .Exception "mprotect on partially mapped range" ∧
-    sProtAbove.status = .Exception "mprotect range exceeds user VA space" ∧
-    sProtFrozen.status = .Exception "mprotect on frozen memory" ∧
-    sProtBad.status =
-      .Exception "unmodeled mprotect (only PROT_NONE, PROT_READ|PROT_WRITE, and PROT_READ|PROT_EXEC)" ∧
-    sProtExecOnly.status =
-      .Exception "unmodeled mprotect (only PROT_NONE, PROT_READ|PROT_WRITE, and PROT_READ|PROT_EXEC)" ∧
-    sProtRwx.status =
-      .Exception "unmodeled mprotect (only PROT_NONE, PROT_READ|PROT_WRITE, and PROT_READ|PROT_EXEC)" := by
+theorem mprotect_conformance : checkMprotectConformance = true := by
   decide +kernel
 
-set_option maxHeartbeats 400000 in
+/-- Executable boolean check for `madvise_conformance` (using flat `Nat.ble`/`cond` memory and
+    `Bool` `&&` so kernel reduction preserves `let`-sharing across chained `execMadvise` calls). -/
+def checkMadviseConformance : Bool :=
+  let mem0 : Memory := ⟨fun a =>
+    let n := a.toNat
+    cond (Nat.ble 0x50000 n && Nat.ble n 0x50fff)
+      (some (some (Perm.rw, {}), cond (Nat.beq n 0x50000) 0x41#8 0#8))
+      (cond (Nat.beq n 0x51000)
+        (some (none, 0x42#8))
+        (cond (Nat.ble 0x60000 n && Nat.ble n 0x6000f)
+          (some (some (Perm.ro, {}), 0#8))
+          none))⟩
+  let s0 : State := { mem := mem0, os := {} }
+  let sAdvHuge := execMadvise
+    (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 14#64)
+  let sAdvNohuge := execMadvise
+    (((sAdvHuge.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 15#64)
+  let sAdvNoop := execMadvise
+    (((sAdvNohuge.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 16#64)
+  let sAdvWipe := execMadvise
+    (((sAdvNoop.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 18#64)
+  let sAdvKeep := execMadvise
+    (((sAdvWipe.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 19#64)
+  let sAdvDontneed := execMadvise
+    (((sAdvKeep.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 4#64)
+  let sAdvEinval := execMadvise
+    (((s0.writeReg64 .x0 0x50001#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 4#64)
+  let sAdvWrap := execMadvise
+    (((s0.writeReg64 .x0 0xfffffffffffff000#64).writeReg64 .x1 0x2000#64).writeReg64 .x2 4#64)
+  let sAdvEnomem := execMadvise
+    (((s0.writeReg64 .x0 0x52000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 4#64)
+  let sAdvPartial := execMadvise
+    (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x2000#64).writeReg64 .x2 4#64)
+  let sAdvAbove := execMadvise
+    (((s0.writeReg64 .x0 0x0001000000000000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 4#64)
+  let sAdvFrozen := execMadvise
+    (((s0.writeReg64 .x0 0x60000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 4#64)
+  let sAdvInvalid99 := execMadvise
+    (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 99#64)
+  let sAdvInvalidNeg1 := execMadvise
+    (((s0.writeReg64 .x0 0x50001#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 (-1#64))
+  let sAdvBad := execMadvise
+    (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 100#64)
+  sAdvHuge.readReg64 .x0 == 0#64 &&
+  sAdvHuge.mem.read8 0x50000#64 == 0x41#8 &&
+  sAdvNohuge.readReg64 .x0 == 0#64 &&
+  sAdvNohuge.mem.read8 0x50000#64 == 0x41#8 &&
+  sAdvNoop.readReg64 .x0 == 0#64 &&
+  sAdvNoop.mem.read8 0x50000#64 == 0x41#8 &&
+  sAdvWipe.readReg64 .x0 == 0#64 &&
+  sAdvWipe.mem.read8 0x50000#64 == 0x41#8 &&
+  sAdvKeep.readReg64 .x0 == 0#64 &&
+  sAdvKeep.mem.read8 0x50000#64 == 0x41#8 &&
+  sAdvDontneed.readReg64 .x0 == 0#64 &&
+  sAdvDontneed.mem.read8 0x50000#64 == 0#8 &&
+  sAdvDontneed.mem.perm 0x50000#64 == some .rw &&
+  sAdvDontneed.mem.read8 0x51000#64 == 0x42#8 &&
+  sAdvEinval.readReg64 .x0 == -22#64 &&
+  sAdvWrap.readReg64 .x0 == -22#64 &&
+  sAdvEnomem.readReg64 .x0 == -12#64 &&
+  sAdvPartial.status == .Exception "madvise on partially mapped range" &&
+  sAdvAbove.status == .Exception "madvise range exceeds user VA space" &&
+  sAdvFrozen.status == .Exception "madvise on frozen memory" &&
+  sAdvInvalid99.readReg64 .x0 == -22#64 &&
+  sAdvInvalidNeg1.readReg64 .x0 == -22#64 &&
+  sAdvBad.status == .Exception "unmodeled madvise advice"
+
 /-- Conformance tests for `execMadvise`:
     - `MADV_DONTNEED` (`4`) zero-fills `[0x50000, 0x51000)` and leaves permissions and
       neighboring bytes unchanged;
@@ -494,145 +568,157 @@ set_option maxHeartbeats 400000 in
       invalid `advice` outside `madvise_behavior_valid` (`-1`, `99`) or on unaligned `addr` /
       64-bit wraparound, `-ENOMEM` on completely unmapped pages, and `.Exception` on partially
       mapped ranges, ranges past `2 ^ 48`, frozen memory, or valid-but-unmodeled `advice` (`100`). -/
-theorem madvise_conformance :
-    let mem0 := (((Mem.empty.mapZero 0x50000#64 0x1000).write8 0x50000#64 0x41#8).write8
-      0x51000#64 0x42#8).mapFresh 0x60000#64 16 .ro
-    let s0 : State := { mem := mem0, os := {} }
-    let sAdvHuge := execMadvise
-      (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 14#64)
-    let sAdvNohuge := execMadvise
-      (((sAdvHuge.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 15#64)
-    let sAdvNoop := execMadvise
-      (((sAdvNohuge.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 16#64)
-    let sAdvWipe := execMadvise
-      (((sAdvNoop.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 18#64)
-    let sAdvKeep := execMadvise
-      (((sAdvWipe.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 19#64)
-    let sAdvDontneed := execMadvise
-      (((sAdvKeep.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 4#64)
-    let sAdvEinval := execMadvise
-      (((s0.writeReg64 .x0 0x50001#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 4#64)
-    let sAdvWrap := execMadvise
-      (((s0.writeReg64 .x0 0xfffffffffffff000#64).writeReg64 .x1 0x2000#64).writeReg64 .x2 4#64)
-    let sAdvEnomem := execMadvise
-      (((s0.writeReg64 .x0 0x52000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 4#64)
-    let sAdvPartial := execMadvise
-      (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x2000#64).writeReg64 .x2 4#64)
-    let sAdvAbove := execMadvise
-      (((s0.writeReg64 .x0 0x0001000000000000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 4#64)
-    let sAdvFrozen := execMadvise
-      (((s0.writeReg64 .x0 0x60000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 4#64)
-    let sAdvInvalid99 := execMadvise
-      (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 99#64)
-    let sAdvInvalidNeg1 := execMadvise
-      (((s0.writeReg64 .x0 0x50001#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 (-1#64))
-    let sAdvBad := execMadvise
-      (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 100#64)
-    sAdvHuge.readReg64 .x0 = 0#64 ∧
-    sAdvHuge.mem.read8 0x50000#64 = 0x41#8 ∧
-    sAdvNohuge.readReg64 .x0 = 0#64 ∧
-    sAdvNohuge.mem.read8 0x50000#64 = 0x41#8 ∧
-    sAdvNoop.readReg64 .x0 = 0#64 ∧
-    sAdvNoop.mem.read8 0x50000#64 = 0x41#8 ∧
-    sAdvWipe.readReg64 .x0 = 0#64 ∧
-    sAdvWipe.mem.read8 0x50000#64 = 0x41#8 ∧
-    sAdvKeep.readReg64 .x0 = 0#64 ∧
-    sAdvKeep.mem.read8 0x50000#64 = 0x41#8 ∧
-    sAdvDontneed.readReg64 .x0 = 0#64 ∧
-    sAdvDontneed.mem.read8 0x50000#64 = 0#8 ∧
-    sAdvDontneed.mem.perm 0x50000#64 = some .rw ∧
-    sAdvDontneed.mem.read8 0x51000#64 = 0x42#8 ∧
-    sAdvEinval.readReg64 .x0 = -22#64 ∧
-    sAdvWrap.readReg64 .x0 = -22#64 ∧
-    sAdvEnomem.readReg64 .x0 = -12#64 ∧
-    sAdvPartial.status = .Exception "madvise on partially mapped range" ∧
-    sAdvAbove.status = .Exception "madvise range exceeds user VA space" ∧
-    sAdvFrozen.status = .Exception "madvise on frozen memory" ∧
-    sAdvInvalid99.readReg64 .x0 = -22#64 ∧
-    sAdvInvalidNeg1.readReg64 .x0 = -22#64 ∧
-    sAdvBad.status = .Exception "unmodeled madvise advice" := by
+theorem madvise_conformance : checkMadviseConformance = true := by
   decide +kernel
 
-/-- Conformance tests for `execClockGettime`:
-    - valid calls (`clk ∈ 0..7`, writable 16-byte buffer at `tp`) query
-      `s.oracle.clockGettime s.oracleIdx`, write little-endian `tv_sec` at `tp` and `tv_nsec` at
-      `tp + 8`, advance `s.oracleIdx`, and return `0`;
-    - successive calls may return non-monotonic timestamps;
-    - error paths (`-EFAULT` on unwritable `tp`, `.Exception` on `clk > 7`) leave `oracleIdx`
-      unchanged. -/
+/-- Conformance tests for `execClockGettimeWith` / `execClockGettimeDefault` and relational
+    `execClockGettimeRel`:
+    - valid calls (`clk ∈ 0..7`, writable 16-byte buffer at `tp`) accept arbitrary normalized
+      `Timespec` values (including non-monotonic successive calls), writing little-endian `tv_sec`
+      at `tp` and `tv_nsec` at `tp + 8` and returning `0`;
+    - error paths (`-EFAULT` on unwritable `tp`, `.Exception` on `clk > 7`) return the exact
+      error/exception post-state and are uniquely forced under `execClockGettimeRel`. -/
 theorem clock_gettime_conformance :
     let mem0 := Mem.empty.mapZero 0x2000#64 32
-    let oracle0 : Oracle := {
-      clockGettime := fun n =>
-        if n == 0 then { sec := 1700000100#64, nsec := ⟨999999999, by decide⟩ }
-        else { sec := 1700000050#64, nsec := ⟨42, by decide⟩ }
-    }
-    let s0 : State := { mem := mem0, os := { oracle := oracle0 } }
-    let sCall0 := execClockGettime ((s0.writeReg64 .x0 1#64).writeReg64 .x1 0x2000#64)
-    let sEfault := execClockGettime ((sCall0.writeReg64 .x0 0#64).writeReg64 .x1 0x3000#64)
-    let sBadClk := execClockGettime ((sCall0.writeReg64 .x0 8#64).writeReg64 .x1 0x2000#64)
-    let sCall1 := execClockGettime ((sEfault.writeReg64 .x0 7#64).writeReg64 .x1 0x2010#64)
+    let ts0 : Timespec := { sec := 1700000100#64, nsec := ⟨999999999, by decide⟩ }
+    let ts1 : Timespec := { sec := 1700000050#64, nsec := ⟨42, by decide⟩ }
+    let s0 : State := { mem := mem0, os := {} }
+    let sCall0 := execClockGettimeWith ts0 ((s0.writeReg64 .x0 1#64).writeReg64 .x1 0x2000#64)
+    let sEfault := execClockGettimeDefault ((sCall0.writeReg64 .x0 0#64).writeReg64 .x1 0x3000#64)
+    let sBadClk := execClockGettimeDefault ((sCall0.writeReg64 .x0 8#64).writeReg64 .x1 0x2000#64)
+    let sCall1 := execClockGettimeWith ts1 ((sEfault.writeReg64 .x0 7#64).writeReg64 .x1 0x2010#64)
     sCall0.status = .Running ∧
     sCall0.readReg64 .x0 = 0#64 ∧
-    sCall0.oracleIdx = 1 ∧
     sCall0.mem.read64 0x2000#64 = 1700000100#64 ∧
     sCall0.mem.read64 0x2008#64 = 999999999#64 ∧
     sEfault.status = .Running ∧
     sEfault.readReg64 .x0 = -14#64 ∧
-    sEfault.oracleIdx = 1 ∧
     sBadClk.status = .Exception "unmodeled clock_gettime clockid" ∧
-    sBadClk.oracleIdx = 1 ∧
     sCall1.status = .Running ∧
     sCall1.readReg64 .x0 = 0#64 ∧
-    sCall1.oracleIdx = 2 ∧
     sCall1.mem.read64 0x2010#64 = 1700000050#64 ∧
     sCall1.mem.read64 0x2018#64 = 42#64 := by
   decide +kernel
 
-/-- Conformance tests for `SYS_GETRANDOM`:
+/-- Direct relational conformance of `execClockGettimeRel` on valid timestamps, `-EFAULT`, and
+    unmodeled `clockid > 7`. -/
+theorem clock_gettime_rel_conformance :
+    let mem0 := Mem.empty.mapZero 0x2000#64 32
+    let ts0 : Timespec := { sec := 1700000100#64, nsec := ⟨999999999, by decide⟩ }
+    let ts1 : Timespec := { sec := 1700000050#64, nsec := ⟨42, by decide⟩ }
+    let s0 : State := { mem := mem0, os := {} }
+    let sIn0 := (s0.writeReg64 .x0 1#64).writeReg64 .x1 0x2000#64
+    let sInEfault := (s0.writeReg64 .x0 0#64).writeReg64 .x1 0x3000#64
+    let sInBadClk := (s0.writeReg64 .x0 8#64).writeReg64 .x1 0x2000#64
+    execClockGettimeRel sIn0 (execClockGettimeWith ts0 sIn0) ∧
+    execClockGettimeRel sIn0 (execClockGettimeWith ts1 sIn0) ∧
+    (∀ s', execClockGettimeRel sInEfault s' → s' = (sInEfault.writeReg64 .x0 EFAULT_RET).advancePC) ∧
+    (∀ s', execClockGettimeRel sInBadClk s' →
+      s' = sInBadClk.setStatus (.Exception "unmodeled clock_gettime clockid")) := by
+  intro mem0 ts0 ts1 s0 sIn0 sInEfault sInBadClk
+  refine ⟨execClockGettimeWith_rel ts0 sIn0, execClockGettimeWith_rel ts1 sIn0, ?_, ?_⟩
+  · intro s' h
+    have hclk : ¬ (sInEfault.readReg32 Reg.x0).toNat > 7 := by decide +kernel
+    have hcw : (!sInEfault.mem.canWrite (sInEfault.readReg64 Reg.x1) 16) = true := by decide +kernel
+    unfold execClockGettimeRel at h
+    simp only [hclk, hcw, ↓reduceIte] at h
+    exact h
+  · intro s' h
+    have hclk : (sInBadClk.readReg32 Reg.x0).toNat > 7 := by decide +kernel
+    unfold execClockGettimeRel at h
+    simp only [hclk, ↓reduceIte] at h
+    exact h
+
+private theorem syscall_standard_getrandom (s s' : State)
+    (h : s.readReg64 Reg.x8 = SYS_GETRANDOM) :
+    Syscall.standard s s' = execGetrandomRel s s' := by
+  show (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
+    | some (_, f) => f s s'
+    | none => s' = s.setStatus (.Exception "unmodeled syscall (svc)")) = execGetrandomRel s s'
+  rw [h]
+  rfl
+
+/-- Conformance tests for `SYS_GETRANDOM` (`execGetrandomWith` / `execSyscallDefault`):
     - valid `W2` flag masks (`0`, `GRND_NONBLOCK`, `GRND_RANDOM`, `GRND_INSECURE`, and allowed
       combinations, ignoring upper 32 bits of `X2`) with `count ≤ MAX_RW_COUNT` fill `count`
-      bytes from `s.oracle.getrandom s.oracleIdx`, advance `oracleIdx`, and return `count`;
+      bytes and return `count`;
     - unknown flag bits or `GRND_RANDOM | GRND_INSECURE` return `-EINVAL` (`-22`) without
-      modifying memory or advancing `oracleIdx`;
+      modifying memory;
     - `count > MAX_RW_COUNT` fails closed with `.Exception` (Linux clamps to a short read) without
-      modifying memory or advancing `oracleIdx`;
-    - buffers whose first byte is unwritable return `-EFAULT` (`-14`) without modifying memory
-      or advancing `oracleIdx`;
+      modifying memory;
+    - buffers whose first byte is unwritable return `-EFAULT` (`-14`) without modifying memory;
     - buffers writable for a nonempty prefix only fail closed with `.Exception` (Linux returns the
       short copied count). -/
 theorem getrandom_conformance :
     let mem0 := Mem.empty.mapZero 0x2000#64 16
-    let oracle0 : Oracle := { getrandom := fun n i => BitVec.ofNat 8 (16 * n + i + 0x10) }
-    let s0 : State := ({ mem := mem0, os := { oracle := oracle0 } } : State).writeReg64 .x8 SYS_GETRANDOM
-    let call (s : State) (buf count flags : BitVec 64) : State :=
-      execSyscall (((s.writeReg64 .x0 buf).writeReg64 .x1 count).writeReg64 .x2 flags)
-    let sOk0 := call s0 0x2000#64 2#64 0xdeadbeef_00000003#64
-    let sBadBit := call sOk0 0x2000#64 2#64 0x8#64
-    let sMutExcl6 := call sOk0 0x2000#64 2#64 0x6#64
-    let sMutExcl7 := call sOk0 0x2000#64 2#64 0x7#64
-    let sTooBig := call sOk0 0x2000#64 0x7ffff001#64 0#64
-    let sEfault := call sOk0 0x3000#64 2#64 0#64
-    let sPartial := call sOk0 0x200e#64 4#64 0#64
+    let s0 : State := ({ mem := mem0, os := {} } : State).writeReg64 .x8 SYS_GETRANDOM
+    let mkCall (s : State) (buf count flags : BitVec 64) : State :=
+      ((s.writeReg64 .x0 buf).writeReg64 .x1 count).writeReg64 .x2 flags
+    let callDef (s : State) (buf count flags : BitVec 64) : State :=
+      execSyscallDefault (mkCall s buf count flags)
+    let sOk0 := execGetrandomWith (fun i => BitVec.ofNat 8 (i + 0x10))
+      (mkCall s0 0x2000#64 2#64 0xdeadbeef_00000003#64)
+    let sOkDef := callDef s0 0x2000#64 2#64 0xdeadbeef_00000003#64
+    let sBadBit := callDef sOk0 0x2000#64 2#64 0x8#64
+    let sMutExcl6 := callDef sOk0 0x2000#64 2#64 0x6#64
+    let sMutExcl7 := callDef sOk0 0x2000#64 2#64 0x7#64
+    let sTooBig := callDef sOk0 0x2000#64 0x7ffff001#64 0#64
+    let sEfault := callDef sOk0 0x3000#64 2#64 0#64
+    let sPartial := callDef sOk0 0x200e#64 4#64 0#64
     sOk0.status = .Running ∧
     sOk0.readReg64 .x0 = 2#64 ∧
-    sOk0.oracleIdx = 1 ∧
     sOk0.mem.readBytes 0x2000#64 2 = [0x10#8, 0x11#8] ∧
+    sOkDef.status = .Running ∧
+    sOkDef.readReg64 .x0 = 2#64 ∧
+    sOkDef.mem.readBytes 0x2000#64 2 = [0#8, 0#8] ∧
     sBadBit.readReg64 .x0 = -22#64 ∧
-    sBadBit.oracleIdx = 1 ∧
     sBadBit.mem.readBytes 0x2000#64 2 = [0x10#8, 0x11#8] ∧
     sMutExcl6.readReg64 .x0 = -22#64 ∧
-    sMutExcl6.oracleIdx = 1 ∧
     sMutExcl7.readReg64 .x0 = -22#64 ∧
-    sMutExcl7.oracleIdx = 1 ∧
     sTooBig.status = .Exception "unmodeled getrandom count > MAX_RW_COUNT (short read)" ∧
-    sTooBig.oracleIdx = 1 ∧
     sTooBig.mem.readBytes 0x2000#64 2 = [0x10#8, 0x11#8] ∧
     sEfault.readReg64 .x0 = -14#64 ∧
-    sEfault.oracleIdx = 1 ∧
-    sPartial.status = .Exception "unmodeled getrandom partial-fault short read" ∧
-    sPartial.oracleIdx = 1 := by
+    sPartial.status = .Exception "unmodeled getrandom partial-fault short read" := by
   decide +kernel
+
+/-- Direct relational conformance of `Syscall.standard` / `execGetrandomRel`. -/
+theorem getrandom_rel_conformance :
+    let mem0 := Mem.empty.mapZero 0x2000#64 16
+    let s0 : State := ({ mem := mem0, os := {} } : State).writeReg64 .x8 SYS_GETRANDOM
+    let sIn0 := ((s0.writeReg64 .x0 0x2000#64).writeReg64 .x1 2#64).writeReg64 .x2 0xdeadbeef_00000003#64
+    Syscall.standard sIn0 (execGetrandomWith (fun i => BitVec.ofNat 8 (i + 0x10)) sIn0) ∧
+    Syscall.standard sIn0 (execGetrandomDefault sIn0) := by
+  intro mem0 s0 sIn0
+  have hnr : sIn0.readReg64 Reg.x8 = SYS_GETRANDOM := by decide +kernel
+  refine ⟨?_, ?_⟩
+  · rw [syscall_standard_getrandom sIn0 _ hnr]; exact execGetrandomWith_rel _ _
+  · rw [syscall_standard_getrandom sIn0 _ hnr]; exact execGetrandomWith_rel _ _
+
+/-- Conformance tests for `execSchedGetaffinityWith` and `execSchedGetaffinityDefault`. -/
+theorem sched_getaffinity_conformance :
+    let mem0 := Mem.empty.mapZero 0x2000#64 16
+    let s0 : State := { mem := mem0, os := {} }
+    let sIn := ((s0.writeReg64 .x0 0#64).writeReg64 .x1 8#64).writeReg64 .x2 0x2000#64
+    let sDef := execSchedGetaffinityDefault sIn
+    let sEnomem := execSchedGetaffinityWith sIn .refuseEnomem
+    let sEperm := execSchedGetaffinityWith sIn .refuseEperm
+    let sHost := execSchedGetaffinityWith sIn (.hostMask 4 [0x5#64])
+    sDef.status = .Running ∧ sDef.readReg64 .x0 = 8#64 ∧ sDef.mem.read64 0x2000#64 = 1#64 ∧
+    sEnomem.status = .Running ∧ sEnomem.readReg64 .x0 = -ENOMEM ∧
+    sEperm.status = .Running ∧ sEperm.readReg64 .x0 = -EPERM ∧
+    sHost.status = .Running ∧ sHost.readReg64 .x0 = 8#64 ∧ sHost.mem.read64 0x2000#64 = 0x5#64 := by
+  decide +kernel
+
+/-- Direct relational conformance of `execSchedGetaffinityRel`. -/
+theorem sched_getaffinity_rel_conformance (s : State) :
+    execSchedGetaffinityRel s (execSchedGetaffinityDefault s) ∧
+    execSchedGetaffinityRel s (execSchedGetaffinityWith s .refuseEnomem) ∧
+    execSchedGetaffinityRel s (execSchedGetaffinityWith s .refuseEperm) ∧
+    execSchedGetaffinityRel s (execSchedGetaffinityWith s (.hostMask 4 [0x5#64])) :=
+  ⟨execSchedGetaffinityDefault_rel s,
+    execSchedGetaffinityWith_rel .refuseEnomem s,
+    execSchedGetaffinityWith_rel .refuseEperm s,
+    execSchedGetaffinityWith_rel (.hostMask 4 [0x5#64]) s⟩
 
 /-- Conformance tests for ASL boundary cases:
     - reserved and constrained encodings (`DecodeBitMasks` `len = 0` and `immr >= esize`, 8-bit
@@ -648,8 +734,8 @@ theorem isa_asl_audit_conformance :
     decode 0x3c617800#32 = none ∧
     decode 0x48217c40#32 = none ∧
     decode 0xc8200420#32 = none ∧
-    (execInst (.simdAcrossLanes false false 0b10#2 0b00011#5 0#5 2#5) ({ os := {} } : State)).status != .Running ∧
-    (execInst (.simdAcrossLanes false true 0b10#2 0b00011#5 0#5 3#5) ({ os := {} } : State)).status != .Running ∧
+    (execInstPure (.simdAcrossLanes false false 0b10#2 0b00011#5 0#5 2#5) ({ os := {} } : State)).status != .Running ∧
+    (execInstPure (.simdAcrossLanes false true 0b10#2 0b00011#5 0#5 3#5) ({ os := {} } : State)).status != .Running ∧
     evalBitfield .W64 .BFM 0xaaaaaaaaaaaaaaaa#64 0x123456789abcdef0#64 48 15 =
       0xaaaaaaaadef0aaaa#64 ∧
     evalBitfield .W64 .SBFM 0#64 0xfedcba9876543281#64 56 7 =
@@ -669,11 +755,11 @@ theorem isa_asl_audit_conformance :
     flag generation). -/
 theorem fpsr_fpcr_conformance :
     let s0 : State := { os := {} }
-    let sMrsFpcr := execInst (.sysReg true 0x5a20#15 .x0) (s0.writeReg64 .x0 0xdead#64)
-    let sMsrFpcr0 := execInst (.sysReg false 0x5a20#15 .x0) (s0.writeReg64 .x0 0#64)
-    let sMsrFpcrBad := execInst (.sysReg false 0x5a20#15 .x0) (s0.writeReg64 .x0 (1#64 <<< 22))
-    let sMsrFpsrAll := execInst (.sysReg false 0x5a21#15 .x0) (s0.writeReg64 .x0 0xffffffff_ffffffff#64)
-    let sMrsFpsr := execInst (.sysReg true 0x5a21#15 .x1) sMsrFpsrAll
+    let sMrsFpcr := execInstPure (.sysReg true 0x5a20#15 .x0) (s0.writeReg64 .x0 0xdead#64)
+    let sMsrFpcr0 := execInstPure (.sysReg false 0x5a20#15 .x0) (s0.writeReg64 .x0 0#64)
+    let sMsrFpcrBad := execInstPure (.sysReg false 0x5a20#15 .x0) (s0.writeReg64 .x0 (1#64 <<< 22))
+    let sMsrFpsrAll := execInstPure (.sysReg false 0x5a21#15 .x0) (s0.writeReg64 .x0 0xffffffff_ffffffff#64)
+    let sMrsFpsr := execInstPure (.sysReg true 0x5a21#15 .x1) sMsrFpsrAll
     sMrsFpcr.readReg64 .x0 = 0#64 ∧
     sMsrFpcr0.status = .Running ∧
     sMsrFpcrBad.status = .Exception "unsupported FPCR value" ∧
@@ -750,25 +836,25 @@ theorem ld4r_scalar_shl_dit_conformance :
         regs := ⟨fun i => if i == 1#5 then 0x2000#64 else if i == 2#5 then 32#64 else 0#64⟩
         vregs := ⟨fun _ => BitVec.allOnes 128⟩
         os := {} }
-    let sLd4r4S := execInst (.simdLd4r true 2#2 .x1 true 31#5 30#5) sMem
-    let sLd4r2S := execInst (.simdLd4r false 2#2 .x1 true 2#5 4#5) sMem
+    let sLd4r4S := execInstPure (.simdLd4r true 2#2 .x1 true 31#5 30#5) sMem
+    let sLd4r2S := execInstPure (.simdLd4r false 2#2 .x1 true 2#5 4#5) sMem
     let sShlIn : State :=
       { vregs := ⟨fun i =>
           if i == 30#5 then 0xdeadbeefcafebabe_1312111013121110#128
           else 0xdeadbeefcafebabe_0000000000000001#128⟩
         os := {} }
-    let sShl0 := execInst (.simdShlScalar 0#6 30#5 10#5) sShlIn
-    let sShl7 := execInst (.simdShlScalar 7#6 30#5 11#5) sShlIn
-    let sShl63 := execInst (.simdShlScalar 63#6 31#5 12#5) sShlIn
-    let sDitInit := execInst (.sysReg true 0x5a15#15 .x3) ({ os := {} } : State)
-    let sDitSetReg := execInst (.sysReg false 0x5a15#15 .x4)
+    let sShl0 := execInstPure (.simdShlScalar 0#6 30#5 10#5) sShlIn
+    let sShl7 := execInstPure (.simdShlScalar 7#6 30#5 11#5) sShlIn
+    let sShl63 := execInstPure (.simdShlScalar 63#6 31#5 12#5) sShlIn
+    let sDitInit := execInstPure (.sysReg true 0x5a15#15 .x3) ({ os := {} } : State)
+    let sDitSetReg := execInstPure (.sysReg false 0x5a15#15 .x4)
       ({ regs := ⟨fun _ => 0xffffffff_ffffffff#64⟩, os := {} } : State)
-    let sDitClrReg := execInst (.sysReg false 0x5a15#15 .x4)
+    let sDitClrReg := execInstPure (.sysReg false 0x5a15#15 .x4)
       ({ dit := true, regs := ⟨fun _ => ~~~(1#64 <<< 24)⟩, os := {} } : State)
-    let sDitRead1 := execInst (.sysReg true 0x5a15#15 .x5) ({ dit := true, os := {} } : State)
-    let sDitAfterCmp := execInst (.addSubImm .W64 .SUBS .xzr .x1 1#12 false) ({ dit := true, os := {} } : State)
-    let sDitClrImm := execInst (.msrDitImm 0b1110#4) ({ dit := true, os := {} } : State)
-    let sDitSetImm := execInst (.msrDitImm 0b0001#4) ({ os := {} } : State)
+    let sDitRead1 := execInstPure (.sysReg true 0x5a15#15 .x5) ({ dit := true, os := {} } : State)
+    let sDitAfterCmp := execInstPure (.addSubImm .W64 .SUBS .xzr .x1 1#12 false) ({ dit := true, os := {} } : State)
+    let sDitClrImm := execInstPure (.msrDitImm 0b1110#4) ({ dit := true, os := {} } : State)
+    let sDitSetImm := execInstPure (.msrDitImm 0b0001#4) ({ os := {} } : State)
     decode 0x4d60e820#32 = some (.simdLd4r true 2#2 .x1 false 0#5 0#5) ∧
     encode (.simdLd4r true 2#2 .x1 false 0#5 0#5) = some 0x4d60e820#32 ∧
     decode 0x4dffe820#32 = some (.simdLd4r true 2#2 .x1 true 31#5 0#5) ∧
@@ -808,32 +894,32 @@ theorem ld4r_scalar_shl_dit_conformance :
     clearing, saturation, and cumulative `FPSR` exception flags. -/
 theorem advsimd_scalar_and_2s_fp_conformance :
     let sDirty : State := { vregs := ⟨fun _ => BitVec.allOnes 128⟩, os := {} }
-    let sZeroFabd := execInst (.simdFabdScalar false 2#5 1#5 0#5)
+    let sZeroFabd := execInstPure (.simdFabdScalar false 2#5 1#5 0#5)
       (sDirty.writeVReg128 1#5 0xffffffffffffffff_ffffffff80000000#128
         |>.writeVReg128 2#5 0xffffffffffffffff_ffffffff00000000#128)
-    let sNanFabd := execInst (.simdFabdScalar false 5#5 6#5 5#5)
+    let sNanFabd := execInstPure (.simdFabdScalar false 5#5 6#5 5#5)
       (sDirty.writeVReg128 6#5 0xffffffffffffffff_ffffffff3f800000#128
         |>.writeVReg128 5#5 0xffffffffffffffff_ffffffffff800001#128)
-    let sInfFabd64 := execInst (.simdFabdScalar true 1#5 0#5 0#5)
+    let sInfFabd64 := execInstPure (.simdFabdScalar true 1#5 0#5 0#5)
       (sDirty.writeVReg128 0#5 0xffffffffffffffff_7ff0000000000000#128
         |>.writeVReg128 1#5 0xffffffffffffffff_7ff0000000000000#128)
-    let sScvtfMin32 := execInst (.simdIntToFpScalar false false 1#5 1#5)
+    let sScvtfMin32 := execInstPure (.simdIntToFpScalar false false 1#5 1#5)
       (sDirty.writeVReg128 1#5 0xffffffffffffffff_ffffffff80000000#128)
-    let sScvtfMin64 := execInst (.simdIntToFpScalar false true 2#5 2#5)
+    let sScvtfMin64 := execInstPure (.simdIntToFpScalar false true 2#5 2#5)
       (sDirty.writeVReg128 2#5 0xffffffffffffffff_8000000000000000#128)
-    let sUcvtfMax64 := execInst (.simdIntToFpScalar true true 1#5 1#5)
+    let sUcvtfMax64 := execInstPure (.simdIntToFpScalar true true 1#5 1#5)
       (sDirty.writeVReg128 1#5 0xffffffffffffffff_ffffffffffffffff#128)
-    let sFcvtzsSat := execInst (.simdFpToIntScalar false false 0#5 0#5)
+    let sFcvtzsSat := execInstPure (.simdFpToIntScalar false false 0#5 0#5)
       (sDirty.writeVReg128 0#5 0xffffffffffffffff_ffffffff4f000000#128)
-    let sFcvtzuNeg := execInst (.simdFpToIntScalar true false 0#5 0#5)
+    let sFcvtzuNeg := execInstPure (.simdFpToIntScalar true false 0#5 0#5)
       (sDirty.writeVReg128 0#5 0xffffffffffffffff_ffffffffbf800000#128)
-    let sFcvtzsNan := execInst (.simdFpToIntScalar false true 0#5 0#5)
+    let sFcvtzsNan := execInstPure (.simdFpToIntScalar false true 0#5 0#5)
       (sDirty.writeVReg128 0#5 0xffffffffffffffff_7ff8000000000001#128)
-    let sFmul2s := execInst (.simdFmulElem2s 0#2 3#5 4#5 3#5)
+    let sFmul2s := execInstPure (.simdFmulElem2s 0#2 3#5 4#5 3#5)
       (sDirty.writeVReg128 3#5 0xffffffffffffffff_3fc0000040000000#128
         |>.writeVReg128 4#5 0xdeadbeefcafebabe_bf00000040400000#128)
-    let sFaddp := execInst (.simdFaddpScalar false 3#5 3#5) sFmul2s
-    let sFmulHi := execInst (.simdFmulElem2s 3#2 20#5 4#5 3#5)
+    let sFaddp := execInstPure (.simdFaddpScalar false 3#5 3#5) sFmul2s
+    let sFmulHi := execInstPure (.simdFmulElem2s 3#2 20#5 4#5 3#5)
       (sDirty.writeVReg128 4#5 0xdeadbeefcafebabe_bf00000040400000#128
         |>.writeVReg128 20#5 0x40200000_3f000000_bf800000_3f800000#128)
     decode 0x7ea0d420#32 = some (.simdFabdScalar false 0#5 1#5 0#5) ∧
@@ -890,6 +976,166 @@ theorem advsimd_scalar_and_2s_fp_conformance :
     sFmul2s.readVReg128 3#5 = 0x00000000_00000000_bf800000_40c00000#128 ∧
     sFaddp.readVReg128 3#5 = 0x40a00000#128 ∧
     sFmulHi.readVReg128 3#5 = 0x00000000_00000000_bfa00000_40f00000#128 := by
+  decide +kernel
+
+/-- Conformance tests for AdvSIMD `LD2`–`LD4` / `ST2`–`ST4` single-structure lane transfers
+    (`B`/`H`/`S`/`D`, no-offset, post-index immediate and register offset, register wrap-around,
+    untouched-lane preservation, and rejection of reserved/unallocated encodings). -/
+theorem simd_ldst_single_struct_conformance :
+    let m0 : Memory := Mem.ofFn
+      (fun a => BitVec.ofNat 8 (0x10 + (a - 0x2000#64).toNat))
+      (fun a => if (a - 0x2000#64).toNat < 64 then some .rw else none)
+    let sInit : State :=
+      { mem := m0
+        regs := ⟨fun i =>
+          if i == 1#5 then 0x2000#64
+          else if i == 2#5 then 24#64
+          else if i == 20#5 then 0x2010#64
+          else 0#64⟩
+        vregs := ⟨fun i =>
+          if i == 0#5 then 0xa3a2a1a0_a7a6a5a4_abaaa9a8_afaeada0#128
+          else if i == 1#5 then 0xb3b2b1b0_b7b6b5b4_bbbab9b8_bfbebdb1#128
+          else if i == 2#5 then 0xc3c2c1c0_c7c6c5c4_cbcac9c8_cfcecdc2#128
+          else if i == 3#5 then 0xd3d2d1d0_d7d6d5d4_dbdad9d8_dfdeddd3#128
+          else if i == 30#5 then 0x11111111_22222222_33333333_44444444#128
+          else if i == 31#5 then 0x55555555_66666666_77777777_88888888#128
+          else 0xeeeeeeee_eeeeeeee_eeeeeeee_eeeeeeee#128⟩
+        os := {} }
+    -- `st4 {v0.s, v1.s, v2.s, v3.s}[0], [x1], #16` (`0x0dbfa020`)
+    let sSt4 := execInstPure (.simdLdStSingle false false true 4 31#5 2#2 false 0#2 .x1 0#5) sInit
+    -- `ld4 {v30.s, v31.s, v0.s, v1.s}[2], [x1], x2` (register wrap-around + lane 2 update)
+    let sLd4 := execInstPure (.simdLdStSingle true true true 4 2#5 2#2 false 0#2 .x1 30#5)
+      { sInit with mem := sSt4.mem }
+    -- Decode/encode round-trips for `ST4`, `ST3`, `ST2`, `LD4`, `LD3`, `LD2`
+    decode 0x0dbfa020#32 = some (.simdLdStSingle false false true 4 31#5 2#2 false 0#2 .x1 0#5) ∧
+    encode (.simdLdStSingle false false true 4 31#5 2#2 false 0#2 .x1 0#5) = some 0x0dbfa020#32 ∧
+    decode 0x0dbfa281#32 = some (.simdLdStSingle false false true 4 31#5 2#2 false 0#2 .x20 1#5) ∧
+    encode (.simdLdStSingle false false true 4 31#5 2#2 false 0#2 .x20 1#5) = some 0x0dbfa281#32 ∧
+    decode 0x0d200020#32 = some (.simdLdStSingle false false false 2 0#5 0#2 false 0#2 .x1 0#5) ∧
+    encode (.simdLdStSingle false false false 2 0#5 0#2 false 0#2 .x1 0#5) = some 0x0d200020#32 ∧
+    decode 0x4d9f6823#32 = some (.simdLdStSingle false true true 3 31#5 1#2 false 2#2 .x1 3#5) ∧
+    encode (.simdLdStSingle false true true 3 31#5 1#2 false 2#2 .x1 3#5) = some 0x4d9f6823#32 ∧
+    decode 0x4de2a03e#32 = some (.simdLdStSingle true true true 4 2#5 2#2 false 0#2 .x1 30#5) ∧
+    encode (.simdLdStSingle true true true 4 2#5 2#2 false 0#2 .x1 30#5) = some 0x4de2a03e#32 ∧
+    decode 0x4d608420#32 = some (.simdLdStSingle true true false 2 0#5 2#2 false 1#2 .x1 0#5) ∧
+    encode (.simdLdStSingle true true false 2 0#5 2#2 false 1#2 .x1 0#5) = some 0x4d608420#32 ∧
+    -- Unallocated / reserved single-structure encodings fail closed (`none`)
+    decode 0x0d210020#32 = none ∧ -- no-offset with Rm != 0
+    decode 0x0dbf6420#32 = none ∧ -- scale=01, size[0]=1
+    decode 0x0dbfa820#32 = none ∧ -- scale=10, size=10
+    decode 0x0dbfb420#32 = none ∧ -- scale=10, size=01, S=1
+    decode 0x0dbfe020#32 = none ∧ -- scale=11, L=0 (store replicate)
+    -- `ST4` execution checks: writes 4x32-bit lane-0 elements and advances X1 by #16
+    sSt4.readReg64 .x1 = 0x2010#64 ∧
+    sSt4.mem.read32 0x2000#64 = 0xafaeada0#32 ∧
+    sSt4.mem.read32 0x2004#64 = 0xbfbebdb1#32 ∧
+    sSt4.mem.read32 0x2008#64 = 0xcfcecdc2#32 ∧
+    sSt4.mem.read32 0x200c#64 = 0xdfdeddd3#32 ∧
+    -- `LD4` execution checks: updates only lane 2 of V30, V31, V0, V1 and advances X1 by X2=24
+    sLd4.readReg64 .x1 = 0x2018#64 ∧
+    sLd4.readVReg128 30#5 = 0x11111111_afaeada0_33333333_44444444#128 ∧
+    sLd4.readVReg128 31#5 = 0x55555555_bfbebdb1_77777777_88888888#128 ∧
+    sLd4.readVReg128 0#5  = 0xa3a2a1a0_cfcecdc2_abaaa9a8_afaeada0#128 ∧
+    sLd4.readVReg128 1#5  = 0xb3b2b1b0_dfdeddd3_bbbab9b8_bfbebdb1#128 := by
+  decide +kernel
+
+/-- Conformance: `LD2R` and `LD3R` decode/encode round-trips, replication semantics, post-index
+    immediate and register writeback, and `V30`/`V31` register wrap-around. -/
+theorem ld2r_ld3r_decode_encode_exec_conformance :
+    let m0 : Memory := Mem.ofFn
+      (fun a => BitVec.ofNat 8 (1 + (a - 0x2000#64).toNat))
+      (fun a => if (a - 0x2000#64).toNat < 64 then some .rw else none)
+    let sInit : State :=
+      { mem := m0
+        regs := ⟨fun i => if i == 1#5 then 0x2000#64 else if i == 2#5 then 16#64 else 0#64⟩
+        vregs := ⟨fun _ => 0xffffffffffffffff_ffffffffffffffff#128⟩
+        os := {} }
+    let sLd2r := execInstPure (.simdLd2r true 2#2 .x1 true 31#5 31#5) sInit
+    let sLd3r := execInstPure (.simdLd3r false 1#2 .x1 true 2#5 30#5) sInit
+    decode 0x4d60c820#32 = some (.simdLd2r true 2#2 .x1 false 0#5 0#5) ∧
+    encode (.simdLd2r true 2#2 .x1 false 0#5 0#5) = some 0x4d60c820#32 ∧
+    decode 0x4dffc83f#32 = some (.simdLd2r true 2#2 .x1 true 31#5 31#5) ∧
+    encode (.simdLd2r true 2#2 .x1 true 31#5 31#5) = some 0x4dffc83f#32 ∧
+    decode 0x0d40e420#32 = some (.simdLd3r false 1#2 .x1 false 0#5 0#5) ∧
+    encode (.simdLd3r false 1#2 .x1 false 0#5 0#5) = some 0x0d40e420#32 ∧
+    decode 0x0dc2e43e#32 = some (.simdLd3r false 1#2 .x1 true 2#5 30#5) ∧
+    encode (.simdLd3r false 1#2 .x1 true 2#5 30#5) = some 0x0dc2e43e#32 ∧
+    -- `LD2R {v31.4s, v0.4s}, [x1], #8`
+    sLd2r.readReg64 .x1 = 0x2008#64 ∧
+    sLd2r.readVReg128 31#5 = 0x04030201_04030201_04030201_04030201#128 ∧
+    sLd2r.readVReg128 0#5  = 0x08070605_08070605_08070605_08070605#128 ∧
+    -- `LD3R {v30.4h, v31.4h, v0.4h}, [x1], x2` (64-bit vector clears upper 64 bits)
+    sLd3r.readReg64 .x1 = 0x2010#64 ∧
+    sLd3r.readVReg128 30#5 = 0x0000000000000000_0201020102010201#128 ∧
+    sLd3r.readVReg128 31#5 = 0x0000000000000000_0403040304030403#128 ∧
+    sLd3r.readVReg128 0#5  = 0x0000000000000000_0605060506050605#128 := by
+  decide +kernel
+
+/-- Conformance: AdvSIMD by-indexed-element (`simdElem`) decode/encode round-trips, execution
+    checks across integer (`MUL`, `SDOT`, `SQRDMLAH`) and FP (`FMUL` 4S/D/H, `FMULX` Inf×0 = ±2.0),
+    preservation of dedicated `simdFmulElem2s`, and rejection of reserved encodings. -/
+theorem simdElem_decode_encode_exec_conformance :
+    let iMul : Instr := .simdElem (.int false true .mul true 1#3 20#5 1#5 0#5)
+    let iSdot : Instr := .simdElem (.dot true false 2#2 18#5 1#5 0#5)
+    let iSqrdmlah : Instr := .simdElem (.int true true .sqrdmlah false 5#3 3#5 1#5 0#5)
+    let iFmul4s : Instr := .simdElem (.fp false true .fmul .s 3#3 20#5 1#5 0#5)
+    let iFmulxD : Instr := .simdElem (.fp true true .fmulx .d 1#3 2#5 1#5 0#5)
+    let iFmlaH : Instr := .simdElem (.fp false false .fmla .h 2#3 5#5 1#5 0#5)
+    let sInit : State :=
+      { vregs := ⟨fun i =>
+          if i == 1#5 then 0x0000000000000000_7ff0000000000000#128 -- +Inf (f64)
+          else if i == 2#5 then 0x8000000000000000_0000000000000000#128 -- lane 1 = -0.0 (f64)
+          else 0xffffffffffffffff_ffffffffffffffff#128⟩
+        os := {} }
+    let sFmulx := execInstPure iFmulxD sInit
+    (encode iMul).bind decode = some iMul ∧
+    (encode iSdot).bind decode = some iSdot ∧
+    (encode iSqrdmlah).bind decode = some iSqrdmlah ∧
+    (encode iFmul4s).bind decode = some iFmul4s ∧
+    (encode iFmulxD).bind decode = some iFmulxD ∧
+    (encode iFmlaH).bind decode = some iFmlaH ∧
+    -- Dedicated `simdFmulElem2s` remains unchanged and excluded from `simdElem`
+    decode 0x0f839083#32 = some (.simdFmulElem2s 0#2 3#5 4#5 3#5) ∧
+    encode (.simdElem (.fp false false .fmul .s 0#3 3#5 4#5 3#5)) = none ∧
+    -- Reserved `Q=0` vector double-precision by-element decodes to `none`
+    decode 0x0fc09020#32 = none ∧
+    -- `FMULX D0, D1, V2.D[1]` on `(+Inf, -0.0)` gives `-2.0` (`0xc000000000000000`) with 0 flags
+    sFmulx.readVReg128 0#5 = 0x0000000000000000_c000000000000000#128 ∧
+    sFmulx.fpsr = 0#32 := by
+  decide +kernel
+
+/-- Conformance: AdvSIMD scalar (`simdScalar`) decode/encode round-trips across all 5 classes
+    (`shiftImm`, `threeSame`, `threeDiff`, `twoRegMisc`, `pairwise`), execution checks (`ADD`,
+    `FRECPX`, `FCVTXN`), preservation of dedicated scalar constructors, and rejection of reserved
+    encodings. -/
+theorem simdScalar_decode_encode_exec_conformance :
+    let iUshr : Instr := .simdScalar (.shiftImm true 0b1000#4 0b101#3 0b00000#5 1#5 0#5)
+    let iAdd : Instr := .simdScalar (.threeSame false 3#2 2#5 0b10000#5 1#5 0#5)
+    let iSqdmull : Instr := .simdScalar (.threeDiff 2#2 2#5 13#4 1#5 0#5)
+    let iFrecpx : Instr := .simdScalar (.twoRegMisc false 3#2 0b11111#5 1#5 0#5)
+    let iFcvtxn : Instr := .simdScalar (.twoRegMisc true 1#2 0b10110#5 1#5 0#5)
+    let iFmaxp : Instr := .simdScalar (.pairwise 1#2 0b01111#5 1#5 0#5)
+    let sInit : State :=
+      { vregs := ⟨fun i =>
+          if i == 1#5 then 0xffffffffffffffff_000000000000000a#128
+          else if i == 2#5 then 0xffffffffffffffff_0000000000000020#128
+          else 0xffffffffffffffff_ffffffffffffffff#128⟩
+        os := {} }
+    let sAdd := execInstPure iAdd sInit
+    (encode iUshr).bind decode = some iUshr ∧
+    (encode iAdd).bind decode = some iAdd ∧
+    (encode iSqdmull).bind decode = some iSqdmull ∧
+    (encode iFrecpx).bind decode = some iFrecpx ∧
+    (encode iFcvtxn).bind decode = some iFcvtxn ∧
+    (encode iFmaxp).bind decode = some iFmaxp ∧
+    -- Dedicated scalar constructors remain excluded from `simdScalar`
+    encode (.simdScalar (.shiftImm false 0b1000#4 0b000#3 0b01010#5 1#5 0#5)) = none ∧
+    encode (.simdScalar (.threeSame true 2#2 0#5 0b11010#5 1#5 0#5)) = none ∧
+    encode (.simdScalar (.twoRegMisc false 0#2 0b11101#5 1#5 0#5)) = none ∧
+    encode (.simdScalar (.twoRegMisc false 2#2 0b11011#5 1#5 0#5)) = none ∧
+    encode (.simdScalar (.pairwise 0#2 0b01101#5 1#5 0#5)) = none ∧
+    -- Scalar `ADD D0, D1, D2` computes 10 + 32 = 42 and zeroes upper 64 bits
+    sAdd.readVReg128 0#5 = 0x0000000000000000_000000000000002a#128 := by
   decide +kernel
 
 end Testing

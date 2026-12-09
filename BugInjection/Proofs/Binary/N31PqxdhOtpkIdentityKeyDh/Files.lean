@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.N31PqxdhOtpkIdentityKeyDh.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `N31PqxdhOtpkIdentityKeyDh`. -/
@@ -19,9 +21,19 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.N31PqxdhOtpkIdentityKeyDh.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.N31PqxdhOtpkIdentityKeyDh.FastInputs (
-  n31FastKgInpA n31KgFilesA n31FastKgInpB n31KgFilesB n31FastInp0 n31Files0
-  n31FastInp1 n31Files1 n31FastOut1
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.N31PqxdhOtpkIdentityKeyDh.FastInputs (
+  n31FastKgInpARaw n31FastKgInpBRaw n31FastInp0Raw n31FastInp1Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.N31PqxdhOtpkIdentityKeyDh.FastInputs (
+  n31KgFilesA n31KgFilesB n31Files0 n31Files1 n31FastOut1
+)
+
+def n31FastKgInpA : Inputs := toCliInputs n31FastKgInpARaw
+def n31FastKgInpB : Inputs := toCliInputs n31FastKgInpBRaw
+def n31FastInp0 : Inputs := toCliInputs n31FastInp0Raw
+def n31FastInp1 : Inputs := toCliInputs n31FastInp1Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.N31PqxdhOtpkIdentityKeyDh.Files

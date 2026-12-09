@@ -32,7 +32,7 @@ namespace LibsignalBinary.Proofs.Spqr.StatesFromPbUtil
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU64 ptsToUninit regsOwn Reaches
   sepConj_assoc sepConj_mono_left sepConj_mono_right
@@ -41,7 +41,7 @@ open Carbon (
   bupd_intro bupd_frame_r
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_add
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.LibsignalSpqrV1 (Authenticator ProtoAuthenticator)
 open LibsignalBinary.Proofs.Spqr.Defs (
@@ -93,17 +93,6 @@ theorem csAboveX22_step {rb0 rb : MachineRegs} (h : CsAboveX22 rb0 rb) (rb' : Ma
     d10_eq := hd10.trans h.d10_eq, d11_eq := hd11.trans h.d11_eq
     d12_eq := hd12.trans h.d12_eq, d13_eq := hd13.trans h.d13_eq
     d14_eq := hd14.trans h.d14_eq, d15_eq := hd15.trans h.d15_eq }
-
-theorem csAboveX22_call {rb0 rb rb_call rb_ret : MachineRegs}
-    (h : CsAboveX22 rb0 rb) (hcs : CalleeSavedPreserved rb_call rb_ret)
-    (hpre : CsAboveX22 rb rb_call := by exact {}) :
-    CsAboveX22 rb0 rb_ret :=
-  csAboveX22_step
-    (csAboveX22_step h rb_call hpre.x23_eq hpre.x24_eq hpre.x25_eq hpre.x26_eq
-      hpre.x27_eq hpre.x28_eq hpre.d8_eq hpre.d9_eq hpre.d10_eq hpre.d11_eq
-      hpre.d12_eq hpre.d13_eq hpre.d14_eq hpre.d15_eq)
-    rb_ret hcs.x23_eq hcs.x24_eq hcs.x25_eq hcs.x26_eq hcs.x27_eq hcs.x28_eq
-    hcs.d8_eq hcs.d9_eq hcs.d10_eq hcs.d11_eq hcs.d12_eq hcs.d13_eq hcs.d14_eq hcs.d15_eq
 
 theorem csAboveX22_after_call {rb0 rb rb_pre rb_ret rb_post : MachineRegs}
     (h : CsAboveX22 rb0 rb) (hcs : CalleeSavedPreserved rb_pre rb_ret)
@@ -429,7 +418,7 @@ theorem forget_merge_u64_in {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
   refine reaches_bupd_in
     (Entails.trans
       (sepConj_mono_right (ptsToUninit base m) (forget_u64 (base + BitVec.ofNat 64 m) w))
-      (Carbon.bupd_frame_l (ptsToUninit base m) _))
+      (AtomSep.bupd_frame_l (ptsToUninit base m) _))
     hperm ?_
   rw [← ptsToUninit_add h]
   exact hk

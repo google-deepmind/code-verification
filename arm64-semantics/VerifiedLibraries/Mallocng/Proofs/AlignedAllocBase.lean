@@ -27,7 +27,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. AAPCS64 Contracts for `aligned_alloc` & `posix_memalign` -/
 
@@ -48,11 +48,7 @@ def alignedAllocNonOomSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 �
     ptsToUninit ptr req ∗ block ptr req ∗
     heap (physAvail - Pure.mallocPhysCost req) (slotsAvail - Pure.mallocSlotsCost req)
 
-theorem alignedAllocNonOomSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (pa sa maxReq sn : Nat) : (alignedAllocNonOomSpec heap block pa sa maxReq sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem alignedAllocNonOomSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (pa sa maxReq sn : Nat) : (alignedAllocNonOomSpec heap block pa sa maxReq sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames alignedAllocNonOomSpec
 
 /-- Heap-stepping `aligned_alloc(align, req)` contract (`heapIn → heapOut`). -/
 def alignedAllocStepSpec (heapIn heapOut : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
@@ -65,11 +61,7 @@ def alignedAllocStepSpec (heapIn heapOut : Nat → Nat → SepProp) (block : Bit
     (pa sa maxReq sn : Nat) :
     alignedAllocStepSpec heap heap block pa sa maxReq sn = alignedAllocNonOomSpec heap block pa sa maxReq sn := rfl
 
-theorem alignedAllocStepSpec_frameX16 (hIn hOut : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (pa sa maxReq sn : Nat) : (alignedAllocStepSpec hIn hOut block pa sa maxReq sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem alignedAllocStepSpec_frameX30 (hIn hOut : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (pa sa maxReq sn : Nat) : (alignedAllocStepSpec hIn hOut block pa sa maxReq sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames alignedAllocStepSpec
 
 /-- ID-exposing open-state `aligned_alloc(align, req)` contract (`1 ≤ req < MMAP_THRESHOLD`) at `vg`. -/
 def alignedAllocOpenIdSpecAt (vg : VaGranularity) (γ : GName) (pl : LinkPlacement)
@@ -99,12 +91,7 @@ def alignedAllocOpenIdSpecAt (vg : VaGranularity) (γ : GName) (pl : LinkPlaceme
       ptsToUninit ptr req ∗ MallocngBlockWithId γ allocId ptr req ∗
       mmapOpenHeapSepAt vg γ pl st'' retiredIds physRem slotsRem
 
-theorem alignedAllocOpenIdSpecAt_frameX16 (vg : VaGranularity) (γ : GName) (pl : LinkPlacement)
-    (st : Pure.MallocngState) (rIds : List Nat) (pb sb sn : Nat) (fs : Bool) :
-    (alignedAllocOpenIdSpecAt vg γ pl st rIds pb sb sn fs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem alignedAllocOpenIdSpecAt_frameX30 (vg : VaGranularity) (γ : GName) (pl : LinkPlacement)
-    (st : Pure.MallocngState) (rIds : List Nat) (pb sb sn : Nat) (fs : Bool) :
-    (alignedAllocOpenIdSpecAt vg γ pl st rIds pb sb sn fs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames alignedAllocOpenIdSpecAt
 
 /-- Open-state `aligned_alloc(align, req)` contract (`1 ≤ req < MMAP_THRESHOLD`) at `vg`. -/
 def alignedAllocOpenSpecAt (vg : VaGranularity) (γ : GName) (pl : LinkPlacement)
@@ -121,13 +108,7 @@ def alignedAllocOpenSpecAt (vg : VaGranularity) (γ : GName) (pl : LinkPlacement
       ptsToUninit ptr req ∗ MallocngBlock γ ptr req ∗
       mmapOpenHeapSepAt vg γ pl st'' retiredIds physRem slotsRem
 
-theorem alignedAllocOpenSpecAt_frameX16 (vg : VaGranularity) (γ : GName) (pl : LinkPlacement)
-    (st : Pure.MallocngState) (rIds : List Nat) (pb sb sn : Nat) (fs : Bool) :
-    (alignedAllocOpenSpecAt vg γ pl st rIds pb sb sn fs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem alignedAllocOpenSpecAt_frameX30 (vg : VaGranularity) (γ : GName) (pl : LinkPlacement)
-    (st : Pure.MallocngState) (rIds : List Nat) (pb sb sn : Nat) (fs : Bool) :
-    (alignedAllocOpenSpecAt vg γ pl st rIds pb sb sn fs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames alignedAllocOpenSpecAt
 
 /-- Non-OOM AAPCS64 `posix_memalign(memptr, align, req)` contract over `ptsToUninit memptr 8`
     for `align ∈ {8, 16}`, storing `ptr` at `memptr` and returning `0`. -/
@@ -150,13 +131,7 @@ def posixMemalignUninitNonOomSpec (heap : Nat → Nat → SepProp) (block : BitV
       ptsToU64 memptr .full ptr ∗ ptsToUninit ptr req ∗ block ptr req ∗
       heap (physAvail - Pure.mallocPhysCost req) (slotsAvail - Pure.mallocSlotsCost req)
 
-theorem posixMemalignUninitNonOomSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pa sa maxReq sn : Nat) :
-    (posixMemalignUninitNonOomSpec heap block pa sa maxReq sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem posixMemalignUninitNonOomSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pa sa maxReq sn : Nat) :
-    (posixMemalignUninitNonOomSpec heap block pa sa maxReq sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames posixMemalignUninitNonOomSpec
 
 /-- Non-OOM AAPCS64 `posix_memalign(memptr, align, req)` contract over `ptsToU64 memptr .full oldVal`. -/
 def posixMemalignNonOomSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
@@ -171,13 +146,7 @@ def posixMemalignNonOomSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 
     ptsToU64 memptr .full oldVal ∗ heap physAvail slotsAvail
   post := (posixMemalignUninitNonOomSpec heap block physAvail slotsAvail maxReq stackNeed).post
 
-theorem posixMemalignNonOomSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (oldVal : BitVec 64) (pa sa maxReq sn : Nat) :
-    (posixMemalignNonOomSpec heap block oldVal pa sa maxReq sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem posixMemalignNonOomSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (oldVal : BitVec 64) (pa sa maxReq sn : Nat) :
-    (posixMemalignNonOomSpec heap block oldVal pa sa maxReq sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames posixMemalignNonOomSpec
 
 /-! ## 2. 32-Byte Stack Frame & Pure Arithmetic Helpers for `aligned_allocAtom` -/
 
@@ -325,7 +294,7 @@ theorem step_aligned_alloc_prologue_00_to_60 {onExit : ProcessOutcome → Prop}
       ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗ F) (by sep_frame) ?_
   rw [stack32_split (rb0.sp - 32#64), ← hpl.sym_malloc_replaced]
   have hregs0 : regsOwn rb0 = regsOwn { rb0 with x1 := BitVec.ofNat 64 req } := by
-    apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb0, hx1_bv]
+    apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb0, hx1_bv]
   rw [hregs0]
   sym_steps 6; rw [hbics, hand_x2]; sym_branch _hbne
   sym_steps 5
@@ -436,7 +405,7 @@ theorem step_aligned_alloc_ibHdr_64_to_104 {onExit : ProcessOutcome → Prop}
     ibHeaderBytes_split_b3 ptr idx remSlack offset16
   rw [hsplit_ib]
   have hregs0 : regsOwn rb = regsOwn { rb with x0 := ptr, x19 := 16#64, x20 := BitVec.ofNat 64 req } := by
-    apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx19, hx20]
+    apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx19, hx20]
   rw [hregs0]
   sym_branch hcbz_ptr
   · exfalso; exact hptr_nz (by simpa using hcbz_ptr)
@@ -490,7 +459,7 @@ theorem step_aligned_alloc_ibHdr_64_to_104 {onExit : ProcessOutcome → Prop}
       (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 offset16 <<< 4))))) = _
     rw [truncate32_zeroExtend64, hlsl_off]
   have hregs_e8 : regsOwn rb_e8 = regsOwn { rb_e8 with x0 := ptr, x1 := dx, x3 := g.groupAddr } := by
-    apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb_e8, hx0_e8, hx1_e8, hx3_e8]
+    apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb_e8, hx0_e8, hx1_e8, hx3_e8]
   rw [hregs_e8, hpts_grp]; rw [← hptr_grp] at hg_al8 hg_bnd8
   sym_step; rw [← hpts_grp]; sym_steps 3
   refine reaches_bind_regs_realloc fun rb2 hrb2 => ?_
@@ -592,7 +561,7 @@ theorem posix_memalign_uninit_of_aligned_alloc_atom_ok {onExit : ProcessOutcome 
   rw [hrb1] at hx19_2 hx20_2 hx21_2 hx22_2 hx23_2 hx24_2 hx25_2 hx26_2 hx27_2 hx28_2 hsp2
   rw [hrb1] at hd8_2 hd9_2 hd10_2 hd11_2 hd12_2 hd13_2 hd14_2 hd15_2
   have hregs2 : regsOwn rb2 = regsOwn { rb2 with sp := rb0.sp - 32#64, x0 := ptr, x19 := rb0.x0 } := by
-    apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb2, hsp2, hx19_2]
+    apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb2, hsp2, hx19_2]
   let tailRes : SepProp :=
     ptsToU64 rb0.x0 .full ptr ∗ ptsToUninit ptr rb0.x2.toNat ∗ block ptr rb0.x2.toNat ∗
     heap (physAvail - Pure.mallocPhysCost rb0.x2.toNat) (slotsAvail - Pure.mallocSlotsCost rb0.x2.toNat)

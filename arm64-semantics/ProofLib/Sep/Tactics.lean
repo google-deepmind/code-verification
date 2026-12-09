@@ -33,7 +33,7 @@ public meta import ProofLib.BV.SliceSmt
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 /-! ## Pure `sepBig` & List Reflection Bridge -/
 
@@ -718,7 +718,7 @@ theorem goal_bupd_trans (lhs lhs' rhs : SepProp)
     lhs ⊢ |==> rhs :=
   Entails.trans h1 (bupd_bind h2)
 
-end Carbon
+end AtomSep
 
 end
 
@@ -726,12 +726,12 @@ end
 
 @[expose] public meta section
 
-register_option carbon.sep.autoCloseResiduals : Bool := {
+register_option atomsep.sep.autoCloseResiduals : Bool := {
   defValue := false
   descr := "Enable bounded BitVec/byte-slice side-obligation closing and same-head congruence matching inside `sep_frame` and `sym_ret`."
 }
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64 Lean Meta Elab Tactic
 
@@ -877,18 +877,18 @@ def expandExposedAtom (e : Expr) : Expr :=
   else
     c
 
-def knownCarbonHeadFamily? (nm : Name) : Option Name :=
+def knownAtomSepHeadFamily? (nm : Name) : Option Name :=
   if nm == ``ptsTo || nm == ``ptsToU8 || nm == ``ptsToU16 ||
      nm == ``ptsToU32 || nm == ``ptsToU64 || nm == ``ptsToU128 ||
-     nm == `Carbon.ObjLink.GotSlotFrozen || nm == `Carbon.ObjLink.BssDataAtomInit then
+     nm == `AtomSep.ObjLink.GotSlotFrozen || nm == `AtomSep.ObjLink.BssDataAtomInit then
     some ``ptsTo
   else if nm == ``codeAt || nm == ``codeWordAt then
     some ``codeAt
-  else if nm == `Carbon.ObjLink.CodeAtomLoaded ||
-          nm == `Carbon.ObjLink.CodeAtomRangeLoaded ||
-          nm == `Carbon.ObjLink.RODataAtomLoaded ||
-          nm == `Carbon.ObjLink.RWDataAtomInit ||
-          nm == `Carbon.ObjLink.VeneerLoaded ||
+  else if nm == `AtomSep.ObjLink.CodeAtomLoaded ||
+          nm == `AtomSep.ObjLink.CodeAtomRangeLoaded ||
+          nm == `AtomSep.ObjLink.RODataAtomLoaded ||
+          nm == `AtomSep.ObjLink.RWDataAtomInit ||
+          nm == `AtomSep.ObjLink.VeneerLoaded ||
           nm == `Arm64.Process.ExecveStackLayout ||
           nm == ``regsOwn || nm == ``tpidrOwn || nm == ``ptsToUninit ||
           nm == ``protNoneRange || nm == ``anonRange ||
@@ -899,7 +899,6 @@ def knownCarbonHeadFamily? (nm : Name) : Option Name :=
           nm == ``brkOwn || nm == ``physMem ||
           nm == ``fdOwn || nm == ``fdCredit || nm == ``stdinStream ||
           nm == ``stdoutStream || nm == ``stderrStream || nm == ``fsEntries ||
-          nm == ``oracleOwn || nm == ``oracleIdxOwn ||
           nm == ``memPool || nm == ``stateBaseWorld || nm == ``stateBaseWorldAt ||
           nm == ``fullStateWorld || nm == ``fullStateWorldAt ||
           nm == ``StackBelow || nm == ``codeWordsAt ||
@@ -919,15 +918,15 @@ def isCompoundSepConn (nm : Name) : Bool :=
   nm == ``sepImp || nm == ``pers || nm == ``bupd
 
 def isObjLinkAtomPred (nm : Name) : Bool :=
-  nm == `Carbon.ObjLink.CodeAtomLoaded ||
-  nm == `Carbon.ObjLink.CodeAtomRangeLoaded ||
-  nm == `Carbon.ObjLink.RODataAtomLoaded ||
-  nm == `Carbon.ObjLink.RWDataAtomInit ||
-  nm == `Carbon.ObjLink.BssDataAtomInit
+  nm == `AtomSep.ObjLink.CodeAtomLoaded ||
+  nm == `AtomSep.ObjLink.CodeAtomRangeLoaded ||
+  nm == `AtomSep.ObjLink.RODataAtomLoaded ||
+  nm == `AtomSep.ObjLink.RWDataAtomInit ||
+  nm == `AtomSep.ObjLink.BssDataAtomInit
 
 def atomFamily? (e : Expr) : Option Name :=
   match e.cleanupAnnotations.getAppFn.constName? with
-  | some nm => knownCarbonHeadFamily? nm
+  | some nm => knownAtomSepHeadFamily? nm
   | none => none
 
 def isBareMVar (e : Expr) : Bool :=
@@ -1050,9 +1049,9 @@ def unfoldTopUserAddr (e : Expr) : MetaM Expr := do
     let fn := c.getAppFn
     if let .const nm _ := fn then
       if !isPrimArithHead nm &&
-         nm != `Carbon.ObjLink.LinkPlacement.atomAddr &&
-         nm != `Carbon.ObjLink.LinkPlacement.symAddr &&
-         nm != `Carbon.ObjLink.LinkPlacement.gotSlot then
+         nm != `AtomSep.ObjLink.LinkPlacement.atomAddr &&
+         nm != `AtomSep.ObjLink.LinkPlacement.symAddr &&
+         nm != `AtomSep.ObjLink.LinkPlacement.gotSlot then
         if let some u ← unfoldDefinition? cur then
           cur := u
           continue
@@ -1061,12 +1060,12 @@ def unfoldTopUserAddr (e : Expr) : MetaM Expr := do
 
 def asLinkPlacementProj? (e : Expr) : Option (Name × Expr × Expr) :=
   let c := e.cleanupAnnotations
-  if c.isAppOfArity `Carbon.ObjLink.LinkPlacement.atomAddr 2 then
-    some (`Carbon.ObjLink.LinkPlacement.atomAddr, c.getArg! 0, c.getArg! 1)
-  else if c.isAppOfArity `Carbon.ObjLink.LinkPlacement.symAddr 2 then
-    some (`Carbon.ObjLink.LinkPlacement.symAddr, c.getArg! 0, c.getArg! 1)
-  else if c.isAppOfArity `Carbon.ObjLink.LinkPlacement.gotSlot 2 then
-    some (`Carbon.ObjLink.LinkPlacement.gotSlot, c.getArg! 0, c.getArg! 1)
+  if c.isAppOfArity `AtomSep.ObjLink.LinkPlacement.atomAddr 2 then
+    some (`AtomSep.ObjLink.LinkPlacement.atomAddr, c.getArg! 0, c.getArg! 1)
+  else if c.isAppOfArity `AtomSep.ObjLink.LinkPlacement.symAddr 2 then
+    some (`AtomSep.ObjLink.LinkPlacement.symAddr, c.getArg! 0, c.getArg! 1)
+  else if c.isAppOfArity `AtomSep.ObjLink.LinkPlacement.gotSlot 2 then
+    some (`AtomSep.ObjLink.LinkPlacement.gotSlot, c.getArg! 0, c.getArg! 1)
   else
     none
 
@@ -1080,9 +1079,9 @@ def isSymbolicPlacementVar (pl : Expr) : MetaM Bool := do
 def isNonPrimLogicHead (nm : Name) : Bool :=
   nm == ``Eq || nm == ``Ne || nm == ``And || nm == ``Or || nm == ``Iff || nm == ``Not ||
   nm == ``Exists || nm == ``ite || nm == ``dite ||
-  nm == `Carbon.ObjLink.LinkPlacement.atomAddr ||
-  nm == `Carbon.ObjLink.LinkPlacement.symAddr ||
-  nm == `Carbon.ObjLink.LinkPlacement.gotSlot
+  nm == `AtomSep.ObjLink.LinkPlacement.atomAddr ||
+  nm == `AtomSep.ObjLink.LinkPlacement.symAddr ||
+  nm == `AtomSep.ObjLink.LinkPlacement.gotSlot
 
 def isSafeOpenArithWrapper (nm : Name) : Bool :=
   nm == ``BitVec.truncate || nm == ``BitVec.setWidth || nm == ``BitVec.toNat ||
@@ -1554,7 +1553,7 @@ partial def matchBv64AddrDefEq (a1 a2 : Expr) (allowMVar : Bool) (fuel : Nat := 
           let env ← getEnv
           if !key1.hasExprMVar && !key2.hasExprMVar then
             if fastDisjointGround env key1 key2 then return false
-            if nm1 == `Carbon.ObjLink.LinkPlacement.atomAddr then
+            if nm1 == `AtomSep.ObjLink.LinkPlacement.atomAddr then
               if let (some id1, some id2) := (← decodeAtomIdMinimal? key1, ← decodeAtomIdMinimal? key2) then
                 if id1 != id2 then return false
           let sL ← saveState
@@ -1970,7 +1969,7 @@ def matchSpatialAddrPredArgs (p q : Expr) (allowMVar : Bool) : MetaM Bool := do
 def matchObjLinkAtomPredArgs (nm : Name) (p q : Expr) (allowMVar : Bool) : MetaM Bool := do
   let pc := p.cleanupAnnotations
   let qc := q.cleanupAnnotations
-  let isRange := nm == `Carbon.ObjLink.CodeAtomRangeLoaded
+  let isRange := nm == `AtomSep.ObjLink.CodeAtomRangeLoaded
   let expectedArity := if isRange then 4 else 2
   if !pc.isAppOfArity nm expectedArity || !qc.isAppOfArity nm expectedArity then
     return false
@@ -1983,8 +1982,8 @@ def matchObjLinkAtomPredArgs (nm : Name) (p q : Expr) (allowMVar : Bool) : MetaM
   if atom1 != atom2 && !atom1.hasExprMVar && !atom2.hasExprMVar then
     let env ← getEnv
     let idProjName :=
-      if nm == `Carbon.ObjLink.CodeAtomLoaded || isRange then `Carbon.ObjLink.CodeAtom.id
-      else `Carbon.ObjLink.ObjDataAtom.id
+      if nm == `AtomSep.ObjLink.CodeAtomLoaded || isRange then `AtomSep.ObjLink.CodeAtom.id
+      else `AtomSep.ObjLink.ObjDataAtom.id
     if env.contains idProjName then
       let id1 := mkApp (mkConst idProjName) atom1
       let id2 := mkApp (mkConst idProjName) atom2
@@ -2009,8 +2008,8 @@ def matchObjLinkAtomPredArgs (nm : Name) (p q : Expr) (allowMVar : Bool) : MetaM
   if !atom1.hasExprMVar && !atom2.hasExprMVar then
     let env ← getEnv
     let idProjName :=
-      if nm == `Carbon.ObjLink.CodeAtomLoaded || isRange then `Carbon.ObjLink.CodeAtom.id
-      else `Carbon.ObjLink.ObjDataAtom.id
+      if nm == `AtomSep.ObjLink.CodeAtomLoaded || isRange then `AtomSep.ObjLink.CodeAtom.id
+      else `AtomSep.ObjLink.ObjDataAtom.id
     if env.contains idProjName then
       let id1 := mkApp (mkConst idProjName) atom1
       let id2 := mkApp (mkConst idProjName) atom2
@@ -2152,7 +2151,7 @@ def unfoldUserSepDef? (env : Environment) (e : Expr) : Option Expr :=
   let c := e.cleanupAnnotations
   match c.getAppFn.cleanupAnnotations with
   | .const nm lvls =>
-    if (knownCarbonHeadFamily? nm).isSome || env.isConstructor nm ||
+    if (knownAtomSepHeadFamily? nm).isSome || env.isConstructor nm ||
        env.isProjectionFn nm || defBodyHasRecursor env nm then
       none
     else
@@ -2794,49 +2793,151 @@ partial def normNatMaxMinExpr (e : Expr) : Expr :=
     else
       none
 
-partial def pushOmegaFact (e : Expr) (ty : Expr) (acc : Array Expr) :
-    MetaM (Array Expr) := do
+/-- Strip leading lambda binders from a definition RHS (for parametric `abbrev` inspection). -/
+partial def stripLamBinders (e : Expr) : Expr :=
+  match e with
+  | .lam _ _ b _ => stripLamBinders b
+  | _ => e
+
+/-- Fast syntactic check for scalar types handled natively by `omega`
+    (`Nat`, `Int`, `BitVec`, `Fin`, fixed-width `UInt*`/`Int*`, `USize`/`ISize`, `Char`,
+    and transparent `abbrev` aliases thereof). -/
+partial def isOmegaScalarType (env : Environment) (ty : Expr) (fuel : Nat := 2) : Bool :=
+  match fuel with
+  | 0 => false
+  | fuel' + 1 =>
+    let tc := ty.cleanupAnnotations
+    match tc.getAppFn.constName? with
+    | some ``Nat | some ``Int | some ``BitVec | some ``Fin
+    | some ``USize | some ``ISize
+    | some ``UInt8 | some ``UInt16 | some ``UInt32 | some ``UInt64
+    | some ``Int8 | some ``Int16 | some ``Int32 | some ``Int64
+    | some ``Char => true
+    | some ``List | some ``Option | some ``Prod | some ``Array | some ``ByteArray
+    | some ``String | some ``SepProp | some ``Bool =>
+      false
+    | some nm =>
+      match env.find? nm with
+      | some (.defnInfo di) =>
+        match di.hints with
+        | .abbrev => isOmegaScalarType env (stripLamBinders di.value) fuel'
+        | _ => false
+      | _ => false
+    | none => false
+
+/-- True when a `Bool`-valued expression mentions a comparison or numeric operation that `omega`
+    can reason about (e.g., `decide (a ≤ b)`, `BitVec.ult`, `Nat.ble`). -/
+def exprHasOmegaBoolOp (e : Expr) : Bool :=
+  (e.find? fun sub =>
+    match sub.constName? with
+    | some ``decide | some ``BEq.beq | some ``Nat.ble | some ``Nat.blt | some ``Nat.beq
+    | some ``BitVec.ult | some ``BitVec.ule | some ``BitVec.slt | some ``BitVec.sle
+    | some ``BitVec.getLsbD | some ``LE.le | some ``LT.lt | some ``GE.ge | some ``GT.gt
+    | some ``Nat | some ``Int | some ``BitVec | some ``Fin => true
+    | _ => false).isSome
+
+/-- Fast syntactic predicate classifying whether a proposition (or all conjuncts of an `And`
+    goal) is arithmetic-relevant for `omega`. Immediately rejects `List (BitVec 8)` equalities,
+    opaque user predicates, and multi-conjunct bundles containing non-arithmetic clauses. -/
+partial def isOmegaRelevantProp (env : Environment) (e : Expr) (fuel : Nat := 64) : Bool :=
+  match fuel with
+  | 0 => false
+  | fuel' + 1 =>
+    let c := e.cleanupAnnotations
+    if c.isConstOf ``False || c.isConstOf ``True then
+      true
+    else if c.isAppOfArity ``Not 1 then
+      isOmegaRelevantProp env (c.getArg! 0) fuel'
+    else if c.isAppOfArity ``And 2 then
+      isOmegaRelevantProp env (c.getArg! 0) fuel' &&
+      isOmegaRelevantProp env (c.getArg! 1) fuel'
+    else if c.isAppOfArity ``Or 2 then
+      isOmegaRelevantProp env (c.getArg! 0) fuel' ||
+      isOmegaRelevantProp env (c.getArg! 1) fuel'
+    else if c.isAppOfArity ``Iff 2 then
+      isOmegaRelevantProp env (c.getArg! 0) fuel' &&
+      isOmegaRelevantProp env (c.getArg! 1) fuel'
+    else if c.isAppOfArity ``Eq 3 || c.isAppOfArity ``Ne 3 then
+      let ty := c.getArg! 0
+      if isOmegaScalarType env ty then
+        true
+      else if ty.cleanupAnnotations.isConstOf ``Bool then
+        exprHasOmegaBoolOp (c.getArg! 1) || exprHasOmegaBoolOp (c.getArg! 2)
+      else
+        false
+    else if c.isAppOfArity ``LE.le 4 || c.isAppOfArity ``LT.lt 4 ||
+            c.isAppOfArity ``GE.ge 4 || c.isAppOfArity ``GT.gt 4 ||
+            c.isAppOfArity ``Dvd.dvd 4 then
+      isOmegaScalarType env (c.getArg! 0)
+    else if c.isAppOfArity ``Nat.le 2 || c.isAppOfArity ``Nat.lt 2 ||
+            c.isAppOfArity ``Int.le 2 || c.isAppOfArity ``Int.lt 2 then
+      true
+    else
+      match c with
+      | .forallE _ dom body _ =>
+        if body.hasLooseBVars then false
+        else isOmegaRelevantProp env dom fuel' || isOmegaRelevantProp env body fuel'
+      | _ =>
+        match c.getAppFn.constName? with
+        | some nm =>
+          match env.find? nm with
+          | some (.defnInfo di) =>
+            match di.hints with
+            | .abbrev => isOmegaRelevantProp env (stripLamBinders di.value) fuel'
+            | _ => false
+          | _ => false
+        | none => false
+
+/-- Collect free variables occurring in `e` into `acc`, expanding local `let` values up to
+    `letDepth` hops so arithmetic hypotheses referencing `let`-bound subterms stay reachable. -/
+partial def collectFVarsWithLetsInto (lctx : LocalContext) (e : Expr) (acc : FVarIdSet)
+    (letDepth : Nat := 3) : FVarIdSet :=
+  let st := (Lean.collectFVars {} e).fvarSet
+  st.foldl (init := acc) fun s fid =>
+    if s.contains fid then s
+    else
+      let s := s.insert fid
+      if letDepth == 0 then s
+      else
+        match lctx.find? fid with
+        | some decl =>
+          match decl.value? (allowNondep := true) with
+          | some v => collectFVarsWithLetsInto lctx v s (letDepth - 1)
+          | none => s
+        | none => s
+
+/-- Return `true` when `e` references at least one free variable in `s`. -/
+def exprSharesFVar (e : Expr) (s : FVarIdSet) : Bool :=
+  !s.isEmpty &&
+  (e.find? fun sub =>
+    match sub with
+    | .fvar fid => s.contains fid
+    | _ => false).isSome
+
+partial def pushOmegaFactTyped (env : Environment) (keepUnfiltered : Bool)
+    (e : Expr) (ty : Expr) (acc : Array (Expr × Expr)) : MetaM (Array (Expr × Expr)) := do
   let ty := (← instantiateMVars ty).cleanupAnnotations
   if ty.isAppOfArity ``And 2 then
     let a := ty.getArg! 0
     let b := ty.getArg! 1
-    let acc ← pushOmegaFact (mkApp3 (mkConst ``And.left) a b e) a acc
-    pushOmegaFact (mkApp3 (mkConst ``And.right) a b e) b acc
+    let acc ← pushOmegaFactTyped env keepUnfiltered (mkApp3 (mkConst ``And.left) a b e) a acc
+    pushOmegaFactTyped env keepUnfiltered (mkApp3 (mkConst ``And.right) a b e) b acc
+  else if !keepUnfiltered && !isOmegaRelevantProp env ty then
+    return acc
   else
     let hasNatMaxMin :=
       (ty.find? fun s => s.isConstOf ``Nat.max || s.isConstOf ``Nat.min).isSome
     if hasNatMaxMin then
       let ty' := normNatMaxMinExpr ty
-      return acc.push (mkApp2 (mkConst ``id [Level.zero]) ty' e)
+      return acc.push (mkApp2 (mkConst ``id [Level.zero]) ty' e, ty')
     else
-      return acc.push e
+      return acc.push (e, ty)
 
-def tryOmegaMeta (g : MVarId) : MetaM Bool := do
-  g.withContext do
-    let tgt ← instantiateMVars (← g.getType)
-    if tgt.hasExprMVar then
-      return false
-    let s ← saveState
-    try
-      match (← g.falseOrByContra) with
-      | none => return true
-      | some gFalse =>
-        gFalse.withContext do
-          let env ← getEnv
-          let mut facts : Array Expr := #[]
-          for decl in (← getLCtx) do
-            if !decl.isImplementationDetail then
-              let fields ← collectStructPropFields env decl.toExpr decl.type 2
-              if !fields.isEmpty then
-                for (projE, projTy) in fields do
-                  facts ← pushOmegaFact projE projTy facts
-              else if (← isProp decl.type) then
-                facts ← pushOmegaFact decl.toExpr decl.type facts
-          Lean.Elab.Tactic.Omega.omega facts.toList gFalse
-          return (← gFalse.isAssigned)
-    catch _ =>
-      restoreState s
-      return false
+partial def pushOmegaFact (e : Expr) (ty : Expr) (acc : Array Expr) :
+    MetaM (Array Expr) := do
+  let env ← getEnv
+  let pairs ← pushOmegaFactTyped env true e ty #[]
+  return acc ++ pairs.map (·.1)
 
 /-- Run `act` under a tight per-call heartbeat cap (`maxOptHeartbeats` in `maxHeartbeats` option
     units), catching local `maxHeartbeat` runtime exceptions and ordinary exceptions, rolling back
@@ -2873,6 +2974,73 @@ def withCappedHeartbeats? {α : Type} (maxOptHeartbeats : Nat) (act : MetaM (Opt
       if ex.isMaxHeartbeat && !cappedLocally then
         throw ex
       return none)
+
+def tryOmegaMeta (g : MVarId) : MetaM Bool := do
+  g.withContext do
+    let tgt ← instantiateMVars (← g.getType)
+    if tgt.hasExprMVar then
+      return false
+    let env ← getEnv
+    if !isOmegaRelevantProp env tgt then
+      return false
+    let lctxBefore ← getLCtx
+    let s ← saveState
+    try
+      match (← g.falseOrByContra) with
+      | none => return true
+      | some gFalse =>
+        gFalse.withContext do
+          let lctx ← getLCtx
+          let mut negGoalFacts : Array (Expr × Expr) := #[]
+          let mut candFacts : Array (Expr × Expr) := #[]
+          for decl in lctx do
+            if !decl.isImplementationDetail then
+              let isNewNegGoal := !lctxBefore.contains decl.fvarId
+              if isNewNegGoal then
+                negGoalFacts ← pushOmegaFactTyped env true decl.toExpr decl.type negGoalFacts
+              else
+                let fields ← collectStructPropFields env decl.toExpr decl.type 2
+                if !fields.isEmpty then
+                  for (projE, projTy) in fields do
+                    candFacts ← pushOmegaFactTyped env false projE projTy candFacts
+                else if (← isProp decl.type) then
+                  candFacts ← pushOmegaFactTyped env false decl.toExpr decl.type candFacts
+          let isExplicitFalse := tgt.cleanupAnnotations.isConstOf ``False
+          let negExprs : Array Expr := negGoalFacts.map (·.1)
+          let mut prunedFacts : Array Expr := #[]
+          if !isExplicitFalse then
+            let seedFVars := collectFVarsWithLetsInto lctx tgt {}
+            let mut hop1FVars := seedFVars
+            if !seedFVars.isEmpty then
+              for (_, ty) in candFacts do
+                if exprSharesFVar ty seedFVars then
+                  hop1FVars := collectFVarsWithLetsInto lctx ty hop1FVars 1
+            if !hop1FVars.isEmpty then
+              for (e, ty) in candFacts do
+                if exprSharesFVar ty hop1FVars then
+                  prunedFacts := prunedFacts.push e
+            -- Preserve local-context order: feed hypotheses BEFORE the negated goal so `omega`
+            -- learns equalities like `bs.length = 144` before case-splitting `min`/`max` in the goal.
+            prunedFacts := prunedFacts ++ negExprs
+            let sPreOmega ← saveState
+            let okPruned? ← withCappedHeartbeats? 60000 do
+              Lean.Elab.Tactic.Omega.omega prunedFacts.toList gFalse
+              if (← gFalse.isAssigned) then return some () else return none
+            if okPruned?.isSome then
+              return true
+            restoreState sPreOmega
+          let allFacts : Array Expr := candFacts.map (·.1) ++ negExprs
+          if isExplicitFalse || allFacts.size > prunedFacts.size then
+            let okAll? ← withCappedHeartbeats? 30000 do
+              Lean.Elab.Tactic.Omega.omega allFacts.toList gFalse
+              if (← gFalse.isAssigned) then return some () else return none
+            if okAll?.isSome then
+              return true
+          restoreState s
+          return false
+    catch _ =>
+      restoreState s
+      return false
 
 /-- Count AST nodes in `e` up to `limit`, returning `limit + 1` as soon as `limit` is exceeded. -/
 partial def exprSizeBounded (e : Expr) (limit : Nat) : Nat :=
@@ -2919,8 +3087,8 @@ def mkByteLenSimpContext : MetaM Lean.Meta.Simp.Context := do
     ``List.length_append, ``List.length_take, ``List.length_drop,
     ``List.length_cons, ``List.length_nil, ``List.length_replicate,
     ``byteLen_leBytes16, ``byteLen_leBytes32, ``byteLen_leBytes64, ``byteLen_leBytes128,
-    `Carbon.Pure.leBytes16_length, `Carbon.Pure.leBytes32_length,
-    `Carbon.Pure.leBytes64_length, `Carbon.Pure.leBytes128_length,
+    `AtomSep.Pure.leBytes16_length, `AtomSep.Pure.leBytes32_length,
+    `AtomSep.Pure.leBytes64_length, `AtomSep.Pure.leBytes128_length,
     ``Nat.max_eq_max, ``Nat.min_eq_min
   ] do
     st ← addConstIfPresent env st nm
@@ -3088,8 +3256,8 @@ def tryCloseBitVecEqBounded (g : MVarId) : MetaM Bool := do
 def hasByteSliceTrigger (e : Expr) : Bool :=
   (e.find? fun s =>
     let sc := s.cleanupAnnotations
-    sc.isConstOf `Carbon.Pure.readSlice ||
-    sc.isConstOf `Carbon.Pure.writeSlice ||
+    sc.isConstOf `AtomSep.Pure.readSlice ||
+    sc.isConstOf `AtomSep.Pure.writeSlice ||
     sc.isConstOf ``Arm64.leBytes16 ||
     sc.isConstOf ``Arm64.leBytes32 ||
     sc.isConstOf ``Arm64.leBytes64 ||
@@ -3100,7 +3268,7 @@ def hasByteSliceTrigger (e : Expr) : Bool :=
 def hasReadOrWriteSliceConst (e : Expr) : Bool :=
   (e.find? fun s =>
     let sc := s.cleanupAnnotations
-    sc.isConstOf `Carbon.Pure.readSlice || sc.isConstOf `Carbon.Pure.writeSlice).isSome
+    sc.isConstOf `AtomSep.Pure.readSlice || sc.isConstOf `AtomSep.Pure.writeSlice).isSome
 
 /-- Strictly guarded fallback for `Eq (List (BitVec 8)) lhs rhs` involving `readSlice` /
     `writeSlice` / `leBytes*` / `List.take` / `List.drop`. Never unfolds user definitions. -/
@@ -3134,12 +3302,12 @@ def tryCloseByteSliceEqBounded (g : MVarId) : MetaM Bool := do
         ``List.take_append_of_le_length, ``List.drop_append_of_le_length,
         ``List.take_append_length, ``List.drop_append_length,
         ``List.take_of_length_le, ``List.drop_eq_nil_of_le,
-        `Carbon.Pure.readSlice_writeSlice_same, `Carbon.Pure.readSlice_writeSlice_disjoint,
-        `Carbon.Pure.writeSlice_writeSlice_same,
-        `Carbon.Pure.readSlice_append_left, `Carbon.Pure.readSlice_append_right,
-        `Carbon.Pure.readSlice_zero_exact, `Carbon.Pure.readSlice_zero_append_two,
-        `Carbon.Pure.writeSlice_append_left, `Carbon.Pure.writeSlice_append_right,
-        `Carbon.Pure.writeSlice_zero_append_two
+        `AtomSep.Pure.readSlice_writeSlice_same, `AtomSep.Pure.readSlice_writeSlice_disjoint,
+        `AtomSep.Pure.writeSlice_writeSlice_same,
+        `AtomSep.Pure.readSlice_append_left, `AtomSep.Pure.readSlice_append_right,
+        `AtomSep.Pure.readSlice_zero_exact, `AtomSep.Pure.readSlice_zero_append_two,
+        `AtomSep.Pure.writeSlice_append_left, `AtomSep.Pure.writeSlice_append_right,
+        `AtomSep.Pure.writeSlice_zero_append_two
       ] do
         st ← addConstIfPresent env st nm (prio := hiPrio)
       for nm in #[
@@ -3153,21 +3321,21 @@ def tryCloseByteSliceEqBounded (g : MVarId) : MetaM Bool := do
         ``List.append_right_inj, ``List.append_left_inj,
         ``Nat.sub_eq_zero_of_le, ``Nat.max_eq_max, ``Nat.min_eq_min,
         ``byteLen_leBytes16, ``byteLen_leBytes32, ``byteLen_leBytes64, ``byteLen_leBytes128,
-        `Carbon.Pure.leBytes16_length, `Carbon.Pure.leBytes32_length,
-        `Carbon.Pure.leBytes64_length, `Carbon.Pure.leBytes128_length,
-        `Carbon.Pure.readSlice_length, `Carbon.Pure.writeSlice_length,
-        `Carbon.Pure.readSlice_append_span,
-        `Carbon.Pure.leBytes128_append,
-        `Carbon.Pure.leBytes16_word16OfBytesLE, `Carbon.Pure.leBytes32_word32OfBytesLE,
-        `Carbon.Pure.leBytes64_word64OfBytesLE, `Carbon.Pure.leBytes128_word128OfBytesLE,
-        `Carbon.Pure.word16OfBytesLE_leBytes16, `Carbon.Pure.word32OfBytesLE_leBytes32,
-        `Carbon.Pure.word64OfBytesLE_leBytes64, `Carbon.Pure.word128OfBytesLE_leBytes128,
-        `Carbon.Pure.word128OfBytesLE_leBytes64_pair_exact,
-        `Carbon.Pure.word128OfBytesLE_leBytes64_pair_assoc,
-        `Carbon.Pure.word128OfBytesLE_leBytes64_pair,
-        `Carbon.Pure.word64OfBytesLE_leBytes128_lo, `Carbon.Pure.word64OfBytesLE_leBytes128_hi,
-        `Carbon.Pure.word64OfBytesLE_leBytes128_append_lo,
-        `Carbon.Pure.word64OfBytesLE_leBytes128_append_hi
+        `AtomSep.Pure.leBytes16_length, `AtomSep.Pure.leBytes32_length,
+        `AtomSep.Pure.leBytes64_length, `AtomSep.Pure.leBytes128_length,
+        `AtomSep.Pure.readSlice_length, `AtomSep.Pure.writeSlice_length,
+        `AtomSep.Pure.readSlice_append_span,
+        `AtomSep.Pure.leBytes128_append,
+        `AtomSep.Pure.leBytes16_word16OfBytesLE, `AtomSep.Pure.leBytes32_word32OfBytesLE,
+        `AtomSep.Pure.leBytes64_word64OfBytesLE, `AtomSep.Pure.leBytes128_word128OfBytesLE,
+        `AtomSep.Pure.word16OfBytesLE_leBytes16, `AtomSep.Pure.word32OfBytesLE_leBytes32,
+        `AtomSep.Pure.word64OfBytesLE_leBytes64, `AtomSep.Pure.word128OfBytesLE_leBytes128,
+        `AtomSep.Pure.word128OfBytesLE_leBytes64_pair_exact,
+        `AtomSep.Pure.word128OfBytesLE_leBytes64_pair_assoc,
+        `AtomSep.Pure.word128OfBytesLE_leBytes64_pair,
+        `AtomSep.Pure.word64OfBytesLE_leBytes128_lo, `AtomSep.Pure.word64OfBytesLE_leBytes128_hi,
+        `AtomSep.Pure.word64OfBytesLE_leBytes128_append_lo,
+        `AtomSep.Pure.word64OfBytesLE_leBytes128_append_hi
       ] do
         st ← addConstIfPresent env st nm
       let congrThms ← Lean.Meta.getSimpCongrTheorems
@@ -3189,10 +3357,10 @@ def tryCloseByteSliceEqBounded (g : MVarId) : MetaM Bool := do
         let tgt1 ← g1.withContext do instantiateMVars (← g1.getType)
         if hasReadOrWriteSliceConst tgt1 then
           let mut st2 := st
-          if env.contains `Carbon.Pure.readSlice then
-            try st2 ← st2.addDeclToUnfold `Carbon.Pure.readSlice catch _ => Pure.pure ()
-          if env.contains `Carbon.Pure.writeSlice then
-            try st2 ← st2.addDeclToUnfold `Carbon.Pure.writeSlice catch _ => Pure.pure ()
+          if env.contains `AtomSep.Pure.readSlice then
+            try st2 ← st2.addDeclToUnfold `AtomSep.Pure.readSlice catch _ => Pure.pure ()
+          if env.contains `AtomSep.Pure.writeSlice then
+            try st2 ← st2.addDeclToUnfold `AtomSep.Pure.writeSlice catch _ => Pure.pure ()
           let ctx2 ← Lean.Meta.Simp.mkContext cfg #[st2] congrThms
           let (res2?, _) ← simpGoal g1 ctx2 (simprocs := #[simprocs])
             (discharge? := some discharger)
@@ -3205,7 +3373,7 @@ def tryCloseByteSliceEqBounded (g : MVarId) : MetaM Bool := do
     if closed?.isSome then
       return true
     -- Bounded `slice_smt` fallback for symbolic/nested `readSlice`/`writeSlice` equalities.
-    if Carbon.SpatialPlanner.proofLib.sep.useSpatialPlanner.get (← getOptions) then
+    if AtomSep.SpatialPlanner.proofLib.sep.useSpatialPlanner.get (← getOptions) then
       let s ← saveState
       let msgs ← Core.getMessageLog
       let ok ← tryCatchRuntimeEx (do
@@ -3225,38 +3393,40 @@ def tryCloseSideObligationFallback (g : MVarId) : MetaM Bool := do
     return true
   if (← tryCloseByteSliceEqBounded g) then
     return true
-  if (← Carbon.SpatialPlanner.tryCloseSpatialArithGoal g) then
+  if (← AtomSep.SpatialPlanner.tryCloseSpatialArithGoal g) then
     return true
   return false
 
 /-- Try closing a side condition (`need ≤ cap`, `bs.length = len`, etc.) via basic/simp/omega,
     with a strictly bounded fallback for `BitVec` and byte-slice (`readSlice`/`writeSlice`)
-    equalities when `useFallback` or `carbon.sep.autoCloseResiduals` is enabled. -/
+    equalities when `useFallback` or `atomsep.sep.autoCloseResiduals` is enabled.
+    Skips `omega` on non-arithmetic goals (before and after `simp`) and reuses the cached
+    `Nat.max_eq_max`/`Nat.min_eq_min` simp table. -/
 def tryCloseSideObligation (g : MVarId) (useFallback : Bool := false) : MetaM (Option MVarId) := do
-  let allowFallback := useFallback || (← getOptions).getBool `carbon.sep.autoCloseResiduals false
+  let opts ← getOptions
+  let allowFallback := useFallback || opts.getBool `atomsep.sep.autoCloseResiduals false
   if (← tryClosePureBasic g) then
     return none
-  if (← tryOmegaMeta g) then
-    return none
   let tgt ← g.withContext do instantiateMVars (← g.getType)
+  let env ← getEnv
+  if isOmegaRelevantProp env tgt then
+    if (← tryOmegaMeta g) then
+      return none
   if tgt.hasExprMVar then
     return some g
+  let (ctx, simprocs) ← AtomSep.SpatialPlanner.getCachedSideObligSimp
   let s ← saveState
   try
-    let mut simpThms ← Lean.Meta.getSimpTheorems
-    simpThms ← simpThms.addConst ``Nat.max_eq_max
-    simpThms ← simpThms.addConst ``Nat.min_eq_min
-    let congrThms ← Lean.Meta.getSimpCongrTheorems
-    let simprocs ← Lean.Meta.Simp.getSimprocs
-    let ctx ← Lean.Meta.Simp.mkContext {} #[simpThms] congrThms
     let (res?, _) ← simpGoal g ctx (simprocs := #[simprocs])
     match res? with
     | none => return none
     | some (_, g') =>
       if (← tryClosePureBasic g') then
         return none
-      if (← tryOmegaMeta g') then
-        return none
+      let tgt' ← g'.withContext do instantiateMVars (← g'.getType)
+      if isOmegaRelevantProp env tgt' then
+        if (← tryOmegaMeta g') then
+          return none
       if allowFallback then
         if (← tryCloseSideObligationFallback g') then
           return none
@@ -3422,9 +3592,9 @@ partial def searchPullTargetsIdx
   if isBareMVar aj then
     return none
   let idxCur ← idx.instantiateIfMVar
-    expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+    expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
   let rawCands ← idxCur.candidatesFor aj true
-    expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+    expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
   let mut pass1 : Array Nat := #[]
   let mut pass2 : Array Nat := #[]
   for sId in rawCands do
@@ -3523,12 +3693,12 @@ partial def proveSepPermEntails (lhs rhs : Expr) : MetaM (Option Expr) :=
       let prefixLen := rhsAtoms.size - 1
       let mut curTree := t0
       let mut idx ← buildAtomIndex lhsAtoms paths0
-        expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+        expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
       let mut ok := true
       for j in [0 : prefixLen] do
         let q := rhsAtoms[j]!
         let cands ← idx.candidatesFor q false
-          expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+          expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
         let allowFb := cands.size ≤ 4
         let mut found? : Option Nat := none
         for sId in cands do
@@ -3555,12 +3725,12 @@ partial def proveSepPermEntails (lhs rhs : Expr) : MetaM (Option Expr) :=
     return some (mkApp5 (mkConst ``entails_lhs_eq) lhs t0.evalExpr rhs hLhsEq h0)
   let mut curTree := t0
   let mut idx ← buildAtomIndex lhsAtoms paths0
-    expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+    expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
   let mut steps : Array (Expr × Expr × Expr × MetaSepTree) := #[]
   for j in [0 : rhsAtoms.size] do
     let q := rhsAtoms[j]!
     let cands ← idx.candidatesFor q false
-      expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+      expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
     let allowFb := cands.size ≤ 4
     let mut found? : Option Nat := none
     for sId in cands do
@@ -3602,12 +3772,12 @@ partial def proveSepPermEq (lhs rhs : Expr) : MetaM (Option Expr) :=
       let prefixLen := rhsAtoms.size - 1
       let mut curTree := t0
       let mut idx ← buildAtomIndex lhsAtoms paths0
-        expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+        expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
       let mut ok := true
       for j in [0 : prefixLen] do
         let q := rhsAtoms[j]!
         let cands ← idx.candidatesFor q false
-          expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+          expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
         let allowFb := cands.size ≤ 4
         let mut found? : Option Nat := none
         for sId in cands do
@@ -3632,13 +3802,13 @@ partial def proveSepPermEq (lhs rhs : Expr) : MetaM (Option Expr) :=
       return some eqPrf
     let mut curTree := t0
     let mut idx ← buildAtomIndex lhsAtoms paths0
-      expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+      expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
     let mut steps : Array (Expr × Expr × Expr × MetaSepTree) := #[]
     let mut allMatched := true
     for j in [0 : rhsAtoms.size] do
       let q := rhsAtoms[j]!
       let cands ← idx.candidatesFor q false
-        expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+        expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
       let allowFb := cands.size ≤ 4
       let mut found? : Option Nat := none
       for sId in cands do
@@ -3941,7 +4111,17 @@ def tryProveByteListEqFast? (lhsBs rhsBs : Expr) : MetaM (Option Expr) := do
       return some (mkApp (mkConst ``byteList_rfl) rhsBs)
     if (← isDefEqBucketFallback lhsBs rhsBs false) then
       return some (mkApp (mkConst ``byteList_rfl) rhsBs)
-  tryProveSideProp? (mkByteListEqExpr lhsBs rhsBs)
+    let eqTy := mkByteListEqExpr lhsBs rhsBs
+    let sBasic ← saveState
+    let mBasic ← mkFreshExprSyntheticOpaqueMVar eqTy
+    if (← tryClosePureBasic mBasic.mvarId!) then
+      return some (← instantiateMVars mBasic)
+    restoreState sBasic
+    let lctx ← getLCtx
+    if (isRigidCDeclFVar? lctx lhsBs).isSome && (isRigidCDeclFVar? lctx rhsBs).isSome then
+      return none
+    return (← withCappedHeartbeats? 15000 (tryProveSideProp? eqTy))
+  return none
 
 def tryCarvePtsToAtom? (isBupd : Bool) (p q : Expr) :
     MetaM (Option (Expr × Array Expr × Expr × Bool)) := do
@@ -4500,7 +4680,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
           spatialLhsAtoms := spatialLhsAtoms.push (← instIfMVar lhsAtoms0[i]!)
           spatialLhsPaths := spatialLhsPaths.push pathsInit[i]!
       let mut idx ← buildAtomIndex spatialLhsAtoms spatialLhsPaths
-        expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+        expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
       let treeBeforeA := p2Tree.expr
       let (_, rhsAtoms, _, _) := buildDirectSepTree rhsCore
       let mut trueBucket : Array Nat := #[]
@@ -4526,7 +4706,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
           afterPassA := afterPassA.push j
         else
           let cands ← idx.candidatesFor q false
-            expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+            expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
           let allowFb := cands.size ≤ 4
           let mut hit? : Option Nat := none
           for sId in cands do
@@ -4564,7 +4744,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
               nextPending := nextPending.push j
             else
               let cands ← idx.candidatesFor q false
-                expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+                expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
               let allowFb := cands.size ≤ 4
               let mut hit? : Option Nat := none
               for sId in cands do
@@ -4587,7 +4767,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                   idx := idx.consumeSlot sId
           else
             let cands ← idx.candidatesFor q true
-              expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+              expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
             let allowFb := cands.size ≤ 4
             let mut viable : Array Nat := #[]
             for sId in cands do
@@ -4603,7 +4783,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                 anyMVarAssigned := true
                 roundProgress := true
                 idx ← idx.instantiateIfMVar
-                  expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+                  expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
                 p2Tree ← instantiateMetaSepTree p2Tree
                 let qInst ← instIfMVar q
                 let (p, holeTree, hpull) := pullMetaSepTreeAt p2Tree idx.slots[sId]!.path
@@ -4638,7 +4818,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
             let mut exactHit? : Option Nat := none
             if hadCarveLeftovers then
               let cands ← idx.candidatesFor q false
-                expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+                expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
               let allowFb := cands.size ≤ 4
               for sId in cands do
                 if (← matchOrCanonAtom idx.slots[sId]!.atom q false allowFb) then
@@ -4684,7 +4864,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
               let mut handled := false
               if isBupd && (← isDiscardedDfrac dqR) then
                 let cands ← idx.candidatesFor q false
-                  expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+                  expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
                 let mut hitSlot? : Option Nat := none
                 for sId in cands do
                   if let some (addrL, _, bsL) := asPtsTo? idx.slots[sId]!.atom then
@@ -4717,7 +4897,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                 | none => unmatchedIdxs := unmatchedIdxs.push j
                 | some (sId, qInst, leftovers, hcarve, wasDup) =>
                   idx ← idx.instantiateIfMVar
-                    expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+                    expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
                   p2Tree ← instantiateMetaSepTree p2Tree
                   let slotPath := idx.slots[sId]!.path
                   let (p, holeTree, hpull) := pullMetaSepTreeAt p2Tree slotPath
@@ -4743,7 +4923,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                             hpull hins hcarve)
                         p2Tree := outTree
                         let (f1, k1) ← classifyAtomForIndex (← getEnv) (← getLCtx)
-                          expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
+                          expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
                         idx := idx.pushSlot r1 slotPath f1 k1
                         hadCarveLeftovers := true
                       else
@@ -4757,9 +4937,9 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                         let envC ← getEnv
                         let lctxC ← getLCtx
                         let (f1, k1) ← classifyAtomForIndex envC lctxC
-                          expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
+                          expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
                         let (f2, k2) ← classifyAtomForIndex envC lctxC
-                          expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred r2
+                          expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred r2
                         idx := idx.pushSlot r1 (slotPath.push false) f1 k1
                         idx := idx.pushSlot r2 (slotPath.push true) f2 k2
                         hadCarveLeftovers := true
@@ -4778,7 +4958,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                           hpull hins hcarve)
                       p2Tree := outTree
                       let (f1, k1) ← classifyAtomForIndex (← getEnv) (← getLCtx)
-                        expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
+                        expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
                       idx := idx.pushSlot r1 slotPath f1 k1
                       hadCarveLeftovers := true
                     else
@@ -4792,9 +4972,9 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                       let envC ← getEnv
                       let lctxC ← getLCtx
                       let (f1, k1) ← classifyAtomForIndex envC lctxC
-                        expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
+                        expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
                       let (f2, k2) ← classifyAtomForIndex envC lctxC
-                        expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred r2
+                        expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred r2
                       idx := idx.pushSlot r1 (slotPath.push false) f1 k1
                       idx := idx.pushSlot r2 (slotPath.push true) f2 k2
                       hadCarveLeftovers := true
@@ -4818,7 +4998,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
               match carvedHit? with
               | some (sId, qInst, leftovers, hcarve) =>
                 idx ← idx.instantiateIfMVar
-                  expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+                  expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
                 p2Tree ← instantiateMetaSepTree p2Tree
                 let slotPath := idx.slots[sId]!.path
                 let (p, holeTree, hpull) := pullMetaSepTreeAt p2Tree slotPath
@@ -4836,7 +5016,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                       hpull hins hcarve)
                   p2Tree := outTree
                   let (f1, k1) ← classifyAtomForIndex (← getEnv) (← getLCtx)
-                    expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
+                    expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
                   idx := idx.pushSlot r1 slotPath f1 k1
                   hadCarveLeftovers := true
                 else
@@ -4850,9 +5030,9 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                   let envC ← getEnv
                   let lctxC ← getLCtx
                   let (f1, k1) ← classifyAtomForIndex envC lctxC
-                    expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
+                    expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
                   let (f2, k2) ← classifyAtomForIndex envC lctxC
-                    expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred r2
+                    expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred r2
                   idx := idx.pushSlot r1 (slotPath.push false) f1 k1
                   idx := idx.pushSlot r2 (slotPath.push true) f2 k2
                   hadCarveLeftovers := true
@@ -4862,7 +5042,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                   let dummyPts := mkApp3 (mkConst ``ptsTo) addrR (mkConst ``Dfrac.full)
                     (mkApp (mkConst ``List.nil [Level.zero]) bv8TypeExpr)
                   let ptsCands ← idx.candidatesFor dummyPts false
-                    expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+                    expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
                   let mut hitSlot? : Option Nat := none
                   for sId in ptsCands do
                     if let some (addrL, dqL, _) := asPtsTo? idx.slots[sId]!.atom then
@@ -4893,19 +5073,19 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
         -- Spatial Pass C.25: Rust spatial-carving & multi-chunk coalescing planner fallback
         -- (invoked ONLY when syntactic Passes A–C leave unmatched `ptsTo`/`ptsToUninit` atoms).
         if !unmatchedIdxs.isEmpty &&
-            Carbon.SpatialPlanner.proofLib.sep.useSpatialPlanner.get (← getOptions) then
+            AtomSep.SpatialPlanner.proofLib.sep.useSpatialPlanner.get (← getOptions) then
           let mut round := 0
           let mut madeProgress := true
           while madeProgress && !unmatchedIdxs.isEmpty && round < 4 do
             round := round + 1
             madeProgress := false
             let customTags ← IO.mkRef (#[] : Array (Expr × String))
-            let mut lhsChunks : Array Carbon.SpatialPlanner.SpatialChunk := #[]
+            let mut lhsChunks : Array AtomSep.SpatialPlanner.SpatialChunk := #[]
             for sId in idx.liveInFamily ``ptsTo do
               let a ← instIfMVar idx.slots[sId]!.atom
               if let some (baseL, dqL, bsL) := asPtsTo? a then
                 if !baseL.hasExprMVar then
-                  let fTag ← Carbon.SpatialPlanner.assignFracTag dqL customTags
+                  let fTag ← AtomSep.SpatialPlanner.assignFracTag dqL customTags
                   lhsChunks := lhsChunks.push {
                     slot := sId
                     base := baseL
@@ -4927,14 +5107,14 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                     kind := .ptsToUninit
                     fracTag := "full"
                   }
-            let mut tgtChunks : Array Carbon.SpatialPlanner.SpatialChunk := #[]
+            let mut tgtChunks : Array AtomSep.SpatialPlanner.SpatialChunk := #[]
             for j in unmatchedIdxs do
               let q ← instIfMVar rhsAtoms[j]!
               let qc := q.cleanupAnnotations
               if !isBareMVar qc then
                 if let some (addrR, dqR, bsR) := asPtsTo? q then
                   if !addrR.hasExprMVar && !isBareMVar bsR then
-                    let fTag ← Carbon.SpatialPlanner.assignFracTag dqR customTags
+                    let fTag ← AtomSep.SpatialPlanner.assignFracTag dqR customTags
                     let cLens := candidateSliceLengths q bsR
                     let lenR := cLens.getD 0 (mkByteListLen bsR)
                     if !lenR.hasExprMVar then
@@ -4957,7 +5137,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                       fracTag := "full"
                     }
             if !lhsChunks.isEmpty && !tgtChunks.isEmpty then
-              let plans ← Carbon.SpatialPlanner.planSpatialChunks lhsChunks tgtChunks
+              let plans ← AtomSep.SpatialPlanner.planSpatialChunks lhsChunks tgtChunks
               let mut matchedJs : Array Nat := #[]
               for plan in plans do
                 let j := plan.targetIdx
@@ -4975,7 +5155,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                     let firstAtom ← instIfMVar idx.slots[plan.srcSlots[0]!]!.atom
                     let firstIsPtsTo := (asPtsTo? firstAtom).isSome
                     let firstIsUninit := firstAtom.cleanupAnnotations.isAppOfArity ``ptsToUninit 2
-                    let carvedRes? ←
+                    let carvedRes? ← withCappedHeartbeats? 95000 do
                       if let some (addrR, dqR, bsR) := asPtsTo? q then
                         if firstIsPtsTo then
                           let mut chunks : Array (Expr × Expr × Expr × Expr) := #[]
@@ -4987,10 +5167,10 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                             | none => ok := false
                           if ok then
                             if let some (pChain, base0, dq0, mergedBs, hCoal) ←
-                                Carbon.SpatialPlanner.coalescePtsToChain? chunks then
+                                AtomSep.SpatialPlanner.coalescePtsToChain? chunks then
                               let cLens := candidateSliceLengths q bsR
                               if let some (qInst, leftovers, hCarve) ←
-                                  Carbon.SpatialPlanner.carvePtsToWithPlan? isBupd
+                                  AtomSep.SpatialPlanner.carvePtsToWithPlan? isBupd
                                     pChain base0 dq0 mergedBs hCoal q addrR dqR bsR cLens plan then
                                 Pure.pure (some (qInst, leftovers, hCarve))
                               else Pure.pure none
@@ -5011,8 +5191,8 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                             else ok := false
                           if ok then
                             if let some (pChain, base0, totalLen, hCoal) ←
-                                Carbon.SpatialPlanner.coalescePtsToUninitChain? chunks then
-                              Carbon.SpatialPlanner.carvePtsToUninitWithPlan? isBupd
+                                AtomSep.SpatialPlanner.coalescePtsToUninitChain? chunks then
+                              AtomSep.SpatialPlanner.carvePtsToUninitWithPlan? isBupd
                                 pChain base0 totalLen hCoal q addrR lenR plan
                             else Pure.pure none
                           else Pure.pure none
@@ -5029,8 +5209,8 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                             | none => ok := false
                           if ok then
                             if let some (pChain, base0, _, mergedBs, hCoal) ←
-                                Carbon.SpatialPlanner.coalescePtsToChain? chunks then
-                              Carbon.SpatialPlanner.carvePtsToUninitFromFullWithPlan?
+                                AtomSep.SpatialPlanner.coalescePtsToChain? chunks then
+                              AtomSep.SpatialPlanner.carvePtsToUninitFromFullWithPlan?
                                 pChain base0 mergedBs hCoal q addrR lenR plan
                             else Pure.pure none
                           else Pure.pure none
@@ -5038,7 +5218,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                       else Pure.pure none
                     if let some (qInst, leftovers, hCarve) := carvedRes? then
                       idx ← idx.instantiateIfMVar
-                        expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred
+                        expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred
                       p2Tree ← instantiateMetaSepTree p2Tree
                       let s0 := plan.srcSlots[0]!
                       let slot0Path := idx.slots[s0]!.path
@@ -5078,7 +5258,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                               hpull hins hCarve)
                           p2Tree := outTree
                           let (f1, k1) ← classifyAtomForIndex (← getEnv) (← getLCtx)
-                            expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
+                            expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
                           idx := idx.pushSlot r1 slot0Path f1 k1
                           hadCarveLeftovers := true
                         else
@@ -5092,9 +5272,9 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                           let envP ← getEnv
                           let lctxP ← getLCtx
                           let (f1, k1) ← classifyAtomForIndex envP lctxP
-                            expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
+                            expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred r1
                           let (f2, k2) ← classifyAtomForIndex envP lctxP
-                            expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred r2
+                            expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred r2
                           idx := idx.pushSlot r1 (slot0Path.push false) f1 k1
                           idx := idx.pushSlot r2 (slot0Path.push true) f2 k2
                           hadCarveLeftovers := true
@@ -5103,9 +5283,9 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
               if !matchedJs.isEmpty then
                 unmatchedIdxs := unmatchedIdxs.filter fun j => !matchedJs.contains j
         -- Spatial Pass C.5: same-head congruence matching on remaining unmatched atoms
-        -- (enabled by `sep_frame!`, `sym_ret!`, or `set_option carbon.sep.autoCloseResiduals true`).
+        -- (enabled by `sep_frame!`, `sym_ret!`, or `set_option atomsep.sep.autoCloseResiduals true`).
         if !unmatchedIdxs.isEmpty &&
-            (← getOptions).getBool `carbon.sep.autoCloseResiduals false then
+            (← getOptions).getBool `atomsep.sep.autoCloseResiduals false then
           let envC5 ← getEnv
           let lctxC5 ← getLCtx
           let mut remainingAfterC5 : Array Nat := #[]
@@ -5118,7 +5298,7 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
                 if headNm != ``pure && headNm != ``sepExists && headNm != ``sepForall &&
                    headNm != ``emp && !isCompoundSepConn headNm then
                   let (qFam?, _) ← classifyAtomForIndex envC5 lctxC5
-                    expandExposedAtom knownCarbonHeadFamily? isSpatialAddrPred isObjLinkAtomPred q
+                    expandExposedAtom knownAtomSepHeadFamily? isSpatialAddrPred isObjLinkAtomPred q
                   let pool : Array Nat :=
                     match qFam? with
                     | some fam => idx.liveInFamily fam
@@ -5304,7 +5484,7 @@ def pullAtomsToFront (lhs : Expr) (target : Expr) (dupPersistent : Bool := true)
   let (_, lhsPreAtoms, dummyPaths, _) := SepTacImpl.buildDirectSepTree lhs0
   let (_, targetPreAtoms, _, _) := SepTacImpl.buildDirectSepTree target0
   let initIdx ← SepTacImpl.buildAtomIndex lhsPreAtoms dummyPaths
-    SepTacImpl.expandExposedAtom SepTacImpl.knownCarbonHeadFamily?
+    SepTacImpl.expandExposedAtom SepTacImpl.knownAtomSepHeadFamily?
     SepTacImpl.isSpatialAddrPred SepTacImpl.isObjLinkAtomPred
   let budget ← IO.mkRef 512
   let some steps ← SepTacImpl.searchPullTargetsIdx targetPreAtoms 0
@@ -5619,7 +5799,7 @@ def evalSepFrame : Tactic := fun _ =>
   withMainContext do
     liftMetaTactic sepFrameCore
 
-/-- `sep_frame!` runs `sep_frame` with `carbon.sep.autoCloseResiduals := true`, additionally
+/-- `sep_frame!` runs `sep_frame` with `atomsep.sep.autoCloseResiduals := true`, additionally
     auto-closing residual `BitVec` and byte-slice (`readSlice`/`writeSlice`/`leBytes*`) side
     obligations and matching remaining same-head spatial atoms via bounded congruence. -/
 syntax (name := sepFrameBangTac) "sep_frame!" : tactic
@@ -5627,7 +5807,7 @@ syntax (name := sepFrameBangTac) "sep_frame!" : tactic
 @[tactic sepFrameBangTac]
 def evalSepFrameBang : Tactic := fun _ =>
   withMainContext do
-    withOptions (fun opts => opts.setBool `carbon.sep.autoCloseResiduals true) do
+    withOptions (fun opts => opts.setBool `atomsep.sep.autoCloseResiduals true) do
       liftMetaTactic sepFrameCore
 
 /-- `sep_rw [h1, ← h2, ...]` rewrites or transitively applies `SepProp` lemmas inside the spatial
@@ -5696,7 +5876,7 @@ def evalSepApply : Tactic := fun stx =>
             extraGoals := extraGoals.push sg
       setGoals (mainNext :: extraGoals.toList)
 
-end Carbon
+end AtomSep
 
 end
 
@@ -5704,7 +5884,7 @@ end
 
 section SmokeTests
 
-namespace Carbon
+namespace AtomSep
 
 -- 1a. `sep_perm` equality on 7 shuffled atoms with nested trees and `emp` units:
 private example (P1 P2 P3 P4 P5 P6 P7 : SepProp) :
@@ -5831,14 +6011,14 @@ private example (base idx v : BitVec 64) (P : SepProp) :
 
 private example (base : BitVec 64) (w0 w1 w1' : BitVec 64) (P : SepProp) :
     (P ∗ ptsTo base .full
-      (Carbon.Pure.writeSlice (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 8 (Arm64.leBytes64 w1'))) ⊢
+      (AtomSep.Pure.writeSlice (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 8 (Arm64.leBytes64 w1'))) ⊢
       (ptsTo base .full (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1') ∗ P) := by
   sep_frame!
 
 private example (base : BitVec 64) (bs : List (BitVec 8)) (off : Nat) (v : BitVec 64)
     (P : SepProp) (h : off + 8 ≤ bs.length) :
     (P ∗ ptsTo base .full
-      (Carbon.Pure.readSlice (Carbon.Pure.writeSlice bs off (Arm64.leBytes64 v)) off 8)) ⊢
+      (AtomSep.Pure.readSlice (AtomSep.Pure.writeSlice bs off (Arm64.leBytes64 v)) off 8)) ⊢
       (ptsToU64 base .full v ∗ P) := by
   sep_frame!
 
@@ -5847,7 +6027,7 @@ private def smokeUserSlotPred (_addr : BitVec 64) (_bs : List (BitVec 8)) (_n : 
 
 private example (base idx w0 w1 : BitVec 64) (n : Nat) (P : SepProp) :
     (P ∗ smokeUserSlotPred (base + (idx <<< 3))
-      (Carbon.Pure.readSlice (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 8 8) (n + 2)) ⊢
+      (AtomSep.Pure.readSlice (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 8 8) (n + 2)) ⊢
       (smokeUserSlotPred (base + BitVec.ofNat 64 (idx.toNat * 8)) (Arm64.leBytes64 w1) (2 + n) ∗ P) := by
   sep_frame!
 
@@ -5858,6 +6038,6 @@ private example (base addr idx v : BitVec 64) (P : SepProp)
       (ptsToU64 (base + BitVec.ofNat 64 (idx.toNat * 4 + 4)) .full v ∗ P) := by
   sep_frame!
 
-end Carbon
+end AtomSep
 
 end SmokeTests

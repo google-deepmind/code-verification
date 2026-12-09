@@ -31,8 +31,9 @@ open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1
 open Symbolic.Swarm.SHARED.HookAuth
 
-private theorem spqrIdxOfBytes?_spqrLeBytes4 (idx : BitVec 32) :
-    spqrIdxOfBytes? (spqrLeBytes4 idx) = some idx := by
+open Chunked.SendEk.KeysUnsampled (send_hdr_chunk)
+
+private theorem spqrIdxOfBytes?_spqrLeBytes4 (idx : BitVec 32) : spqrIdxOfBytes? (spqrLeBytes4 idx) = some idx := by
   simp only [spqrLeBytes4, spqrIdxOfBytes?, Option.some.injEq]
   apply BitVec.eq_of_toNat_eq
   have hlt : idx.toNat < 4294967296 := idx.isLt
@@ -82,8 +83,7 @@ private theorem authenticator_new_lengths (F : ShaCompress) (k : Bytes) (ep : Ep
     (Authenticator.new F k ep).macKey.length = 32 :=
   authenticator_update_lengths F { rootKey := List.replicate 32 0, macKey := List.replicate 32 0 } ep k
 
-private theorem proto_takeExact_append (xs ys : Bytes) :
-    Proto.takeExact xs.length (xs ++ ys) = .ok (xs, ys) := by
+private theorem proto_takeExact_append (xs ys : Bytes) : Proto.takeExact xs.length (xs ++ ys) = .ok (xs, ys) := by
   induction xs with
   | nil => rfl
   | cons x xs ih =>
@@ -94,8 +94,7 @@ private theorem proto_takeExact_of_length {n : Nat} {xs : Bytes} (h : xs.length 
   subst h
   exact proto_takeExact_append xs ys
 
-private theorem isEmpty_eq_false_of_length_eq_32 {xs : Bytes} (h : xs.length = 32) :
-    xs.isEmpty = false := by
+private theorem isEmpty_eq_false_of_length_eq_32 {xs : Bytes} (h : xs.length = 32) : xs.isEmpty = false := by
   cases xs with
   | nil => cases h
   | cons _ _ => rfl
@@ -136,8 +135,7 @@ private theorem proto_mergeBytes_32 {xs : Bytes} (h : xs.length = 32) (after : B
 
 private theorem mergeFieldsLoop_step {M : Type}
     (mergeField : M → BitVec 32 → WireType → Bytes → Nat → Except DecodeErr (M × Bytes))
-    (fuel : Nat) (m m' : M) (b : BitVec 8) (rest rest' : Bytes) (depth : Nat)
-    (tag : BitVec 32) (wt : WireType)
+    (fuel : Nat) (m m' : M) (b : BitVec 8) (rest rest' : Bytes) (depth : Nat) (tag : BitVec 32) (wt : WireType)
     (hkey : Proto.decodeKey (b :: rest) = .ok ((tag, wt), rest))
     (hfield : mergeField m tag wt rest depth = .ok (m', rest')) :
     Proto.mergeFieldsLoop mergeField (fuel + 1) m (b :: rest) depth =
@@ -173,11 +171,9 @@ private theorem proto_mergeMessage_of_length {M : Type}
     (mergeField : M → BitVec 32 → WireType → Bytes → Nat → Except DecodeErr (M × Bytes))
     (m m' : M) (raw after : Bytes) (n depth' : Nat) (b : BitVec 8)
     (hb : Proto.decodeVarint (b :: (raw ++ after)) = .ok (BitVec.ofNat 64 n, raw ++ after))
-    (hn : (BitVec.ofNat 64 n).toNat = n)
-    (hlen : raw.length = n)
+    (hn : (BitVec.ofNat 64 n).toNat = n) (hlen : raw.length = n)
     (hloop : Proto.mergeFieldsLoop mergeField n m raw depth' = .ok m') :
-    Proto.mergeMessage mergeField .lengthDelimited m (b :: (raw ++ after)) (depth' + 1) =
-      .ok (m', after) := by
+    Proto.mergeMessage mergeField .lengthDelimited m (b :: (raw ++ after)) (depth' + 1) = .ok (m', after) := by
   unfold Proto.mergeMessage Proto.checkWireType
   dsimp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind]
   rw [hb]; dsimp only
@@ -188,8 +184,7 @@ private theorem proto_mergeOptMessage_of_length {M : Type} [Inhabited M]
     (mergeField : M → BitVec 32 → WireType → Bytes → Nat → Except DecodeErr (M × Bytes))
     (m' : M) (raw after : Bytes) (n depth' : Nat) (b : BitVec 8)
     (hb : Proto.decodeVarint (b :: (raw ++ after)) = .ok (BitVec.ofNat 64 n, raw ++ after))
-    (hn : (BitVec.ofNat 64 n).toNat = n)
-    (hlen : raw.length = n)
+    (hn : (BitVec.ofNat 64 n).toNat = n) (hlen : raw.length = n)
     (hloop : Proto.mergeFieldsLoop mergeField n default raw depth' = .ok m') :
     Proto.mergeOptMessage mergeField .lengthDelimited none (b :: (raw ++ after)) (depth' + 1) =
       .ok (some m', after) := by
@@ -206,8 +201,7 @@ private abbrev vnTailA2B : Bytes := [0x18#8, 0x01#8, 0x22#8, 0x00#8]
 private theorem vnInitPb_a2b_encodeRaw {k : Bytes} (hk : k.length = 32) :
     VersionNegotiationPB.encodeRaw (vnInitPb .a2b k) = 0x0a#8 :: 0x20#8 :: (k ++ vnTailA2B) := by
   unfold VersionNegotiationPB.encodeRaw vnInitPb; rw [encodeBytesField_1_of_length_32 hk]
-  change ([0x0a#8, 0x20#8] ++ k) ++ [] ++ [0x18#8, 0x01#8] ++ [0x22#8, 0x00#8] =
-    0x0a#8 :: 0x20#8 :: (k ++ vnTailA2B)
+  change ([0x0a#8, 0x20#8] ++ k) ++ [] ++ [0x18#8, 0x01#8] ++ [0x22#8, 0x00#8] = 0x0a#8 :: 0x20#8 :: (k ++ vnTailA2B)
   simp only [List.append_assoc, List.cons_append, List.nil_append]
 
 private theorem vnInitPb_a2b_encodeRaw_length {k : Bytes} (hk : k.length = 32) :
@@ -218,8 +212,7 @@ private theorem vnInitPb_a2b_mergeFieldsLoop {k : Bytes} (hk : k.length = 32) (d
     Proto.mergeFieldsLoop VersionNegotiationPB.mergeField 38 default
       (VersionNegotiationPB.encodeRaw (vnInitPb .a2b k)) (depth + 1) = .ok (vnInitPb .a2b k) := by
   rw [vnInitPb_a2b_encodeRaw hk]
-  have hf1 : VersionNegotiationPB.mergeField default 1#32 .lengthDelimited
-      (0x20#8 :: (k ++ vnTailA2B)) (depth + 1) =
+  have hf1 : VersionNegotiationPB.mergeField default 1#32 .lengthDelimited (0x20#8 :: (k ++ vnTailA2B)) (depth + 1) =
       .ok ({ (default : VersionNegotiationPB) with authKey := k }, vnTailA2B) := by
     unfold VersionNegotiationPB.mergeField
     dsimp only [beq_self_eq_true, ↓reduceIte, Bind.bind, Except.bind]; rw [proto_mergeBytes_32 hk]; rfl
@@ -295,8 +288,7 @@ private theorem chunkedKeysUnsampledPb_mergeFieldsLoop (auth : Authenticator)
       (ucKeysUnsampledPb_mergeFieldsLoop auth hrk hmk depth)]; rfl
   rw [mergeFieldsLoop_step _ 73 _ _ 0x0a#8 _ _ (depth + 2) 1#32 .lengthDelimited rfl hf1]; rfl
 
-private theorem v1State_mergeField_1 (bs : Bytes) (depth : Nat)
-    (v : V1State.Chunked.KeysUnsampled) (bs' : Bytes)
+private theorem v1State_mergeField_1 (bs : Bytes) (depth : Nat) (v : V1State.Chunked.KeysUnsampled) (bs' : Bytes)
     (h : Proto.mergeMessage V1State.Chunked.KeysUnsampled.mergeField .lengthDelimited default bs depth = .ok (v, bs')) :
     V1State.mergeField default 1#32 .lengthDelimited bs depth =
     .ok ({ innerState := some (.keysUnsampled v) }, bs') := by
@@ -402,8 +394,7 @@ private theorem proto_decodeState_pqRatchetStateA0 {k : Bytes} (hk : k.length = 
   rw [mergeFieldsLoop_step _ 116 _ _ 0x1a#8 _ _ 100 3#32 .lengthDelimited rfl hf3]; rfl
 
 private theorem spqrInitB_a2b_eq (F : ShaCompress) (K : MlKem) (mac : HmacFn) (k : Bytes) :
-    spqrInitB F K mac k [0#8] =
-      Proto.encodeState (pqRatchetStateA0 k (Authenticator.new F k 1#64)) := rfl
+    spqrInitB F K mac k [0#8] = Proto.encodeState (pqRatchetStateA0 k (Authenticator.new F k 1#64)) := rfl
 
 private theorem decodeState_spqrInitB_a2b (F : ShaCompress) (K : MlKem) (mac : HmacFn)
     {k : Bytes} (hk : k.length = 32) :
@@ -427,8 +418,7 @@ private def firstA2BMk (F : ShaCompress) (k : Bytes) : Bytes :=
   let genNext := spqrHkdfWith F (List.replicate 32 0#8) next0 (toBEBytes 4 1#32 ++ chainNextInfo) 64
   (genNext.drop 32).take 32
 
-private theorem firstA2BMk_length (F : ShaCompress) (k : Bytes) :
-    (firstA2BMk F k).length = 32 := by
+private theorem firstA2BMk_length (F : ShaCompress) (k : Bytes) : (firstA2BMk F k).length = 32 := by
   simp [firstA2BMk, length_spqrHkdfWith]
 
 private theorem ced0_a2b_next_length (F : ShaCompress) (k : Bytes) :
@@ -474,8 +464,7 @@ private theorem keyAdvanceLoop_zero_one (F : ShaCompress) (next0 : Bytes) :
 private theorem chain0_b2a_recvKey_one (F : ShaCompress) (k : Bytes) :
     ∃ c', (chain0 F k .b2a).recvKey (spqrHkdfWith F) 0#64 1#32 = .ok (c', firstA2BMk F k) := by
   let next0 := (spqrHkdfWith F (List.replicate 32 0#8) k chainStartInfo 96).drop 32 |>.take 32
-  have hkey :
-      ChainEpochDirection.key (spqrHkdfWith F)
+  have hkey : ChainEpochDirection.key (spqrHkdfWith F)
         { ctr := 0#32, next := next0, prev := KeyHistory.new } 1#32 DEFAULT_CHAIN_PARAMS.intoPb =
       .ok ({ ctr := 1#32
              next := (spqrHkdfWith F (List.replicate 32 0#8) next0 (toBEBytes 4 1#32 ++ chainNextInfo) 64).take 32
@@ -512,28 +501,24 @@ private theorem spqrChainKeyB_a2b_one (F : ShaCompress) (k : Bytes) :
   obtain ⟨c', hc'⟩ := chain0_b2a_recvKey_one F k
   rw [hc']
 
-private theorem firstA2BMk_isEmpty (F : ShaCompress) (k : Bytes) :
-    (firstA2BMk F k).isEmpty = false := by
+private theorem firstA2BMk_isEmpty (F : ShaCompress) (k : Bytes) : (firstA2BMk F k).isEmpty = false := by
   rw [List.isEmpty_eq_false_iff, ← List.length_pos_iff, firstA2BMk_length]
   decide
 
 private theorem messageKeyToSalt?_firstA2BMk (F : ShaCompress) (k : Bytes) :
-    messageKeyToSalt? (some (firstA2BMk F k)) =
-      some (some ⟨firstA2BMk F k, firstA2BMk_length F k⟩) := by
+    messageKeyToSalt? (some (firstA2BMk F k)) = some (some ⟨firstA2BMk F k, firstA2BMk_length F k⟩) := by
   simp only [messageKeyToSalt?, firstA2BMk_length, ↓reduceDIte]
 
 private theorem msgPreamble_serialize_hdr_one (chunk : Chunk) :
     msgPreamble (Message.serialize (P := spqrPolyApi) { epoch := 1#64, payload := .hdr chunk } 1#32) =
       .ok { version := 1#8, epoch := 1#64, index := 1#32
             remaining := 1#8 :: encodeVarintLoop 10 (chunk.index.zeroExtend 64) ++ chunk.data.toList } := by
-  dsimp only [Message.serialize, spqrPolyApi, encode_chunk, encode_varint,
-    List.cons_append, List.nil_append]; rfl
+  dsimp only [Message.serialize, spqrPolyApi, encode_chunk, encode_varint, List.cons_append, List.nil_append]; rfl
 
 private theorem chain0_a2b_sendKey_zero (F : ShaCompress) (k : Bytes) :
     ∃ c', (chain0 F k .a2b).sendKey (spqrHkdfWith F) 0#64 = .ok (c', (1#32, firstA2BMk F k)) := by
   let next0 := (spqrHkdfWith F (List.replicate 32 0#8) k chainStartInfo 96).drop 32 |>.take 32
-  have hnk :
-      ChainEpochDirection.nextKey (spqrHkdfWith F) { ctr := 0#32, next := next0, prev := KeyHistory.new } =
+  have hnk : ChainEpochDirection.nextKey (spqrHkdfWith F) { ctr := 0#32, next := next0, prev := KeyHistory.new } =
       .ok ({ ctr := 1#32
              next := (spqrHkdfWith F (List.replicate 32 0#8) next0 (toBEBytes 4 1#32 ++ chainNextInfo) 64).take 32
              prev := KeyHistory.new }, (1#32, firstA2BMk F k)) := by
@@ -543,17 +528,15 @@ private theorem chain0_a2b_sendKey_zero (F : ShaCompress) (k : Bytes) :
   have hlt : ¬ (0#64 < (chain0 F k .a2b).sendEpoch) := by change ¬ (0#64 < 0#64); decide
   have hep : (chain0 F k .a2b).epochIdx 0#64 = .ok 0 := by unfold Chain.epochIdx chain0; simp
   have hne : ((chain0 F k .a2b).sendEpoch != 0#64) = false := rfl
-  have hlink : (chain0 F k .a2b).links[0]? =
-      some { send := { ctr := 0#32, next := next0, prev := KeyHistory.new }
-             recv := Chain.cedForDirection (spqrHkdfWith F (List.replicate 32 0#8) k chainStartInfo 96) .b2a } := rfl
+  have hlink : (chain0 F k .a2b).links[0]? = some
+      { send := { ctr := 0#32, next := next0, prev := KeyHistory.new }
+        recv := Chain.cedForDirection (spqrHkdfWith F (List.replicate 32 0#8) k chainStartInfo 96) .b2a } := rfl
   simp only [hlt, hep, hne, Bool.false_eq_true, ↓reduceIte, ChainResult.ofError, Bind.bind, Except.bind]
   rw [hlink]; dsimp only [ChainResult.ofPanic, Bind.bind, Except.bind]; rw [hnk]; exact ⟨_, rfl⟩
 
 private theorem sendAfterStates_pqRatchetStateA0 (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (k : Bytes) (auth : Authenticator) (chunk : Chunk)
-    (st1 : States spqrPolyApi (spqrAuthApiWithMac F mac)) :
-    ∃ newStateBytes,
-      sendAfterStates (spqrDepsWithMac F K mac) (spqrHkdfWith F)
+    (k : Bytes) (auth : Authenticator) (chunk : Chunk) (st1 : States spqrPolyApi (spqrAuthApiWithMac F mac)) :
+    ∃ newStateBytes, sendAfterStates (spqrDepsWithMac F K mac) (spqrHkdfWith F)
         (pqRatchetStateToPb (pqRatchetStateA0 k auth))
         { epoch := 1#64, payload := .hdr chunk } none st1 =
       .ok { state := newStateBytes
@@ -575,17 +558,14 @@ private theorem sendAfterStates_pqRatchetStateA0 (F : ShaCompress) (K : MlKem) (
     Bind.bind, Except.bind, Pure.pure, Except.pure]
   exact ⟨_, rfl⟩
 
-private theorem send_spqrInitB_a2b (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (k c : Bytes) (hk : k.length = 32) :
+private theorem send_spqrInitB_a2b (F : ShaCompress) (K : MlKem) (mac : HmacFn) (k c : Bytes) (hk : k.length = 32) :
     (send (spqrDepsWithMac F K mac) (spqrHkdfWith F) (spqrInitB F K mac k [0#8]) c).1 =
       let auth := Authenticator.new F k 1#64
-      match Chunked.SendEk.KeysUnsampled.send_hdr_chunk K spqrPolyApi
-          ({ uc := { epoch := 1#64, auth := auth } } :
-            Chunked.SendEk.KeysUnsampled (spqrAuthApiWithMac F mac)) c with
+      match send_hdr_chunk K spqrPolyApi
+          ({ uc := { epoch := 1#64, auth := auth } } : Chunked.SendEk.KeysUnsampled (spqrAuthApiWithMac F mac)) c with
       | .error _ => .error (.panic .v1)
       | .ok (state', chunk, _) =>
-        sendAfterStates (spqrDepsWithMac F K mac) (spqrHkdfWith F)
-          (pqRatchetStateToPb (pqRatchetStateA0 k auth))
+        sendAfterStates (spqrDepsWithMac F K mac) (spqrHkdfWith F) (pqRatchetStateToPb (pqRatchetStateA0 k auth))
           { epoch := 1#64, payload := .hdr chunk } none (.keysSampled state') := by
   unfold send; rw [decodeState_spqrInitB_a2b F K mac hk]
   generalize Authenticator.new F k 1#64 = auth
@@ -596,9 +576,8 @@ private theorem send_spqrInitB_a2b (F : ShaCompress) (K : MlKem) (mac : HmacFn)
       .ok (.keysUnsampled { uc := { epoch := 1#64, auth := auth } }) := rfl
   dsimp only; rw [hinner]; dsimp only; rw [hfrom]
   dsimp only [spqrDepsWithMac, States.send, StatesResult.ofPanic, Bind.bind, Except.bind, Pure.pure, Except.pure]
-  cases Chunked.SendEk.KeysUnsampled.send_hdr_chunk K spqrPolyApi
-      ({ uc := { epoch := 1#64, auth := auth } } :
-        Chunked.SendEk.KeysUnsampled (spqrAuthApiWithMac F mac)) c with
+  cases send_hdr_chunk K spqrPolyApi
+      ({ uc := { epoch := 1#64, auth := auth } } : Chunked.SendEk.KeysUnsampled (spqrAuthApiWithMac F mac)) c with
   | error e => cases e <;> rfl
   | ok val => rcases val with ⟨state', chunk, tape'⟩; rfl
 
@@ -613,7 +592,7 @@ theorem spqrSendB_fresh_first_of_some (F : ShaCompress) (K : MlKem) (mac : HmacF
   unfold spqrSendB spqrV1WithMac toSpqrModel at hsend
   dsimp only at hsend; rw [send_spqrInitB_a2b F K mac k c hk] at hsend
   generalize Authenticator.new F k 1#64 = auth at hsend; dsimp only at hsend
-  cases hhdr : Chunked.SendEk.KeysUnsampled.send_hdr_chunk K spqrPolyApi
+  cases hhdr : send_hdr_chunk K spqrPolyApi
       ({ uc := { epoch := 1#64, auth := auth } } : Chunked.SendEk.KeysUnsampled (spqrAuthApiWithMac F mac)) c with
   | error p => rw [hhdr] at hsend; nomatch hsend
   | ok val =>

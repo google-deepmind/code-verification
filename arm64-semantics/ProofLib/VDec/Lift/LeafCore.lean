@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 
 /-- Empty callee environment for frameless leaf functions (no calls, no symbol relocs). -/
 @[expose] def emptyCalleeEnv : CalleeEnv where

@@ -11,6 +11,7 @@ module
 
 public import LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Montgomery Kummer-Line & `x25519-dalek` Layouts, Placement, & `AbiSpec`s (`MontgomeryDefs`)
@@ -27,13 +28,13 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.MontgomeryDefs
 
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac AbiSpec Entails
   ptsTo ptsToUninit ptsToU64 emp sepConj sepExists
   sepConj_mono sepExists_elim sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left
   pers_dup
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   roDataAtomLoaded_noRelocs dataAtomRealizesSlice dataAtomRealizesSlice_bounds
 )
@@ -163,13 +164,7 @@ theorem fpInv_of_pow22501 (x : Nat) :
     ptsTo ptrA dqA (fe51Bytes a) ∗
     ptsTo ptrB dqB (fe51Bytes b)
 
-theorem fe51MulSpec_frameX16 (outPtr ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (a b : Fe51) :
-    (fe51MulSpec outPtr ptrA ptrB dqA dqB a b).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem fe51MulSpec_frameX30 (outPtr ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (a b : Fe51) :
-    (fe51MulSpec outPtr ptrA ptrB dqA dqB a b).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fe51MulSpec
 
 /-- AAPCS64 `x8`-sret contract for `FieldElement51::pow2k(out_x8, in_x0, k_w1)`
     (definitionally equal to `Field51Pow.fe51Pow2kSpec`). -/
@@ -193,13 +188,7 @@ theorem fe51MulSpec_frameX30 (outPtr ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (a
       ptsTo outPtr .full (fe51Bytes out)) ∗
     ptsTo inPtr dqIn (fe51Bytes fe)
 
-theorem fe51Pow2kSpec_frameX16 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) :
-    (fe51Pow2kSpec outPtr inPtr dqIn fe k).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem fe51Pow2kSpec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) :
-    (fe51Pow2kSpec outPtr inPtr dqIn fe k).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fe51Pow2kSpec
 
 /-- AAPCS64 contract for `FieldElement51::pow22501(out_x0, in_x1)`
     (definitionally equal to `Field51Pow.fe51Pow22501Spec`). -/
@@ -223,13 +212,7 @@ theorem fe51Pow2kSpec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : F
       ptsTo (outPtr + 40#64) .full (fe51Bytes t3)) ∗
     ptsTo inPtr dqIn (fe51Bytes fe)
 
-theorem fe51Pow22501Spec_frameX16 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) :
-    (fe51Pow22501Spec outPtr inPtr dqIn fe).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem fe51Pow22501Spec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) :
-    (fe51Pow22501Spec outPtr inPtr dqIn fe).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fe51Pow22501Spec
 
 /-! ## 2. Pure RFC 7748 Kummer-Line Operations & `MontProj51` Layout (`80`B `(U, W)`) -/
 
@@ -323,7 +306,7 @@ theorem ptsTo_montProj51Bytes_split (p : BitVec 64) (dq : Dfrac) (pt : MontProj5
     ptsTo p dq (montProj51Bytes pt) =
       (ptsTo p dq (fe51Bytes pt.u) ∗ ptsTo (p + 40#64) dq (fe51Bytes pt.w)) := by
   dsimp only [montProj51Bytes]
-  rw [Carbon.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
   simp only [length_fe51Bytes]
 
 /-- Constant `-1 mod p25519` stored in `lanon_77ec82538d828664b8f09b792e1c0ea0_7Atom`. -/
@@ -581,14 +564,6 @@ instance instSepPersistentMontgomeryLoadedCtx (pl : LinkPlacement) :
     ⌜rb.x0 = ptr ∧ bs.length = 32 ∧ ptr.toNat + 32 ≤ 2 ^ 64⌝ ∗ ptsTo ptr .full bs
   post := fun _ _ => ptsTo ptr .full (List.replicate 32 0#8)
 
-theorem zeroize32Spec_frameX16 (ptr : BitVec 64) (bs : List (BitVec 8)) :
-    (zeroize32Spec ptr bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem zeroize32Spec_frameX30 (ptr : BitVec 64) (bs : List (BitVec 8)) :
-    (zeroize32Spec ptr bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- `ptsToUninit` drop wrapper definitionally equal to `Protocol.DefsSpecsCrypto.x25519Drop32CallSpec`. -/
 @[expose] def x25519Drop32CallSpec (stackNeed : Nat) (ptr : BitVec 64) (bs : List (BitVec 8)) :
     AbiSpec where
@@ -597,13 +572,7 @@ theorem zeroize32Spec_frameX30 (ptr : BitVec 64) (bs : List (BitVec 8)) :
     ⌜rb.x0 = ptr ∧ bs.length = 32 ∧ ptr.toNat + 32 ≤ 2 ^ 64⌝ ∗ ptsTo ptr .full bs
   post := fun _ _ => ptsToUninit ptr 32
 
-theorem x25519Drop32CallSpec_frameX16 (stackNeed : Nat) (ptr : BitVec 64) (bs : List (BitVec 8)) :
-    (x25519Drop32CallSpec stackNeed ptr bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem x25519Drop32CallSpec_frameX30 (stackNeed : Nat) (ptr : BitVec 64) (bs : List (BitVec 8)) :
-    (x25519Drop32CallSpec stackNeed ptr bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames x25519Drop32CallSpec
 
 /-- AAPCS64 `x8`-sret contract for `montgomery::ProjectivePoint::as_affine(out_x8, self_x0)`. -/
 @[expose] def montProjectiveAsAffineSpec (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
@@ -621,13 +590,7 @@ theorem x25519Drop32CallSpec_frameX30 (stackNeed : Nat) (ptr : BitVec 64) (bs : 
     ptsTo outPtr .full (natToLeBytes 32 (fpMul (fe51ToFp pt.u) (fpInv (fe51ToFp pt.w)))) ∗
     ptsTo selfPtr dqSelf (montProj51Bytes pt)
 
-theorem montProjectiveAsAffineSpec_frameX16 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : MontProj51) : (montProjectiveAsAffineSpec outPtr selfPtr dqSelf pt).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem montProjectiveAsAffineSpec_frameX30 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : MontProj51) : (montProjectiveAsAffineSpec outPtr selfPtr dqSelf pt).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames montProjectiveAsAffineSpec
 
 /-- AAPCS64 contract for `montgomery::differential_add_and_double(p_x0, q_x1, u1_x2)`:
     updates `(P, Q)` in-place to `montDiffAddAndDoublePure (fe51ToFp u1) P Q`. -/
@@ -655,15 +618,7 @@ theorem montProjectiveAsAffineSpec_frameX30 (outPtr selfPtr : BitVec 64) (dqSelf
       ptsTo qPtr .full (montProj51Bytes ptQ')) ∗
     ptsTo u1Ptr dqU1 (fe51Bytes u1)
 
-theorem montDiffAddAndDoubleSpec_frameX16 (pPtr qPtr u1Ptr : BitVec 64) (dqU1 : Dfrac)
-    (ptP ptQ : MontProj51) (P Q : Nat × Nat) (u1 : Fe51) :
-    (montDiffAddAndDoubleSpec pPtr qPtr u1Ptr dqU1 ptP ptQ P Q u1).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem montDiffAddAndDoubleSpec_frameX30 (pPtr qPtr u1Ptr : BitVec 64) (dqU1 : Dfrac)
-    (ptP ptQ : MontProj51) (P Q : Nat × Nat) (u1 : Fe51) :
-    (montDiffAddAndDoubleSpec pPtr qPtr u1Ptr dqU1 ptP ptQ P Q u1).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames montDiffAddAndDoubleSpec
 
 /-- AAPCS64 `x8`-sret contract for `<&MontgomeryPoint as Mul<&Scalar>>::mul(out_x8, u_x0, sc_x1)`. -/
 @[expose] def montgomeryMulSpec (outPtr uPtr scalarPtr : BitVec 64) (dqU dqSc : Dfrac)
@@ -686,15 +641,7 @@ theorem montDiffAddAndDoubleSpec_frameX30 (pPtr qPtr u1Ptr : BitVec 64) (dqU1 : 
     ptsTo uPtr dqU uBytes ∗
     ptsTo scalarPtr dqSc scalarBytes
 
-theorem montgomeryMulSpec_frameX16 (outPtr uPtr scalarPtr : BitVec 64) (dqU dqSc : Dfrac)
-    (uBytes scalarBytes : List (BitVec 8)) :
-    (montgomeryMulSpec outPtr uPtr scalarPtr dqU dqSc uBytes scalarBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem montgomeryMulSpec_frameX30 (outPtr uPtr scalarPtr : BitVec 64) (dqU dqSc : Dfrac)
-    (uBytes scalarBytes : List (BitVec 8)) :
-    (montgomeryMulSpec outPtr uPtr scalarPtr dqU dqSc uBytes scalarBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames montgomeryMulSpec
 
 /-- AAPCS64 `x8`-sret contract for `MontgomeryPoint::mul_clamped(out_x8, u_x0, bytes_x1)`:
     clamps the by-value 32-byte buffer `[scalarPtr]` in-place to `clampScalarBytes scalarBytes`
@@ -719,15 +666,7 @@ theorem montgomeryMulSpec_frameX30 (outPtr uPtr scalarPtr : BitVec 64) (dqU dqSc
     ptsTo uPtr dqU uBytes ∗
     ptsTo scalarPtr .full (clampScalarBytes scalarBytes)
 
-theorem montgomeryMulClampedSpec_frameX16 (outPtr uPtr scalarPtr : BitVec 64) (dqU : Dfrac)
-    (uBytes scalarBytes : List (BitVec 8)) :
-    (montgomeryMulClampedSpec outPtr uPtr scalarPtr dqU uBytes scalarBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem montgomeryMulClampedSpec_frameX30 (outPtr uPtr scalarPtr : BitVec 64) (dqU : Dfrac)
-    (uBytes scalarBytes : List (BitVec 8)) :
-    (montgomeryMulClampedSpec outPtr uPtr scalarPtr dqU uBytes scalarBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames montgomeryMulClampedSpec
 
 /-- AAPCS64 `x8`-sret contract for `MontgomeryPoint::to_edwards(out_x8, self_x0, sign_w1)`. -/
 @[expose] def montgomeryToEdwardsSpec (outPtr uPtr : BitVec 64) (dqU : Dfrac)
@@ -747,16 +686,6 @@ theorem montgomeryMulClampedSpec_frameX30 (outPtr uPtr scalarPtr : BitVec 64) (d
     optEd51PtsTo outPtr (montToEdwardsPure uBytes (sign.toNat &&& 1)) ∗
     ptsTo uPtr dqU uBytes
 
-theorem montgomeryToEdwardsSpec_frameX16 (outPtr uPtr : BitVec 64) (dqU : Dfrac)
-    (uBytes : List (BitVec 8)) (sign : BitVec 8) :
-    (montgomeryToEdwardsSpec outPtr uPtr dqU uBytes sign).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem montgomeryToEdwardsSpec_frameX30 (outPtr uPtr : BitVec 64) (dqU : Dfrac)
-    (uBytes : List (BitVec 8)) (sign : BitVec 8) :
-    (montgomeryToEdwardsSpec outPtr uPtr dqU uBytes sign).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- AAPCS64 `x8`-sret contract for `StaticSecret::diffie_hellman(sret_x8, sk_x0, pk_x1)`. -/
 @[expose] def x25519DhCallSpec (stackNeed : Nat)
     (skPtr pkPtr sretPtr : BitVec 64) (dqSk dqPk : Dfrac) (sk pk : List (BitVec 8)) : AbiSpec where
@@ -768,15 +697,7 @@ theorem montgomeryToEdwardsSpec_frameX30 (outPtr uPtr : BitVec 64) (dqU : Dfrac)
   post := fun _ _ =>
     ptsTo skPtr dqSk sk ∗ ptsTo pkPtr dqPk pk ∗ ptsTo sretPtr .full (x25519Pure sk pk)
 
-theorem x25519DhCallSpec_frameX16 (stackNeed : Nat)
-    (skPtr pkPtr sretPtr : BitVec 64) (dqSk dqPk : Dfrac) (sk pk : List (BitVec 8)) :
-    (x25519DhCallSpec stackNeed skPtr pkPtr sretPtr dqSk dqPk sk pk).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem x25519DhCallSpec_frameX30 (stackNeed : Nat)
-    (skPtr pkPtr sretPtr : BitVec 64) (dqSk dqPk : Dfrac) (sk pk : List (BitVec 8)) :
-    (x25519DhCallSpec stackNeed skPtr pkPtr sretPtr dqSk dqPk sk pk).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames x25519DhCallSpec
 
 /-- AAPCS64 `x8`-sret contract for `<PublicKey as From<&EphemeralSecret>>::from` and
     `<PublicKey as From<&StaticSecret>>::from` (`edToMontU (edSmul (clampScalar sk) edBasepoint)`). -/
@@ -795,14 +716,6 @@ theorem x25519DhCallSpec_frameX30 (stackNeed : Nat)
     ptsTo sretPtr .full (natToLeBytes 32 (edToMontU (edSmul (clampScalar sk) edBasepoint))) ∗
     ptsTo skPtr dqSk sk
 
-theorem x25519PublicKeyFromSecretSpec_frameX16 (sretPtr skPtr : BitVec 64) (dqSk : Dfrac)
-    (sk : List (BitVec 8)) :
-    (x25519PublicKeyFromSecretSpec sretPtr skPtr dqSk sk).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem x25519PublicKeyFromSecretSpec_frameX30 (sretPtr skPtr : BitVec 64) (dqSk : Dfrac)
-    (sk : List (BitVec 8)) :
-    (x25519PublicKeyFromSecretSpec sretPtr skPtr dqSk sk).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames x25519PublicKeyFromSecretSpec
 
 end LibsignalBinary.Proofs.Crypto.Curve25519.MontgomeryDefs

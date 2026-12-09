@@ -41,12 +41,12 @@ namespace LibsignalBinary.Proofs.Spqr.KdfAuthBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
   emp ptsTo ptsToU64 ptsToUninit ptsTo_nil ptsTo_append ptsToUninit_zero
   ptsTo_uninit_of_full Reaches bupd_intro sepExists_intro pure_sepConj_intro_left sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (CALLOC_ALLZEROP_ZERO_MAX MallocngIface freeBlockBudgetSpec
   freeBlockBudgetSpec_frameX16 freeBlockBudgetSpec_frameX30)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost freePhysRefund)
@@ -98,24 +98,24 @@ abbrev lanon140Atom := lanon_ee2a7c9dd87421076c4efda6f1cccc03_140Atom
 /-! ## 1. `.rodata` Materialization & `libcrux_hmac::hmac` (`Some(32)`) Contract -/
 /-- Duplicate a persistent `RODataAtomLoaded` resource from `ctx` as `.discarded` `ptsTo`. -/
 theorem with_roData_ptsTo {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx R : SepProp} [SepPersistent ctx] {atom : Carbon.ObjLink.ObjDataAtom} {pl : LinkPlacement}
+    {ctx R : SepProp} [SepPersistent ctx] {atom : AtomSep.ObjLink.ObjDataAtom} {pl : LinkPlacement}
     {post : BitVec 64 → SepProp} (hro : ctx ⊢ RODataAtomLoaded atom pl)
     (hnorel : atom.relocs = [] := by rfl) (hlen : atom.bytes.length = atom.size := by decide)
     (hk : (pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48 →
       Reaches onExit pc ((ctx ∗ ptsTo (pl.atomAddr atom.id) .discarded atom.bytes) ∗ R) post) :
     Reaches onExit pc (ctx ∗ R) post := by
   have hb : ctx ⊢ ⌜(pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48⌝ :=
-    hro.trans ((Carbon.ObjLink.roDataAtomLoaded_bounds atom pl).trans
-      (Carbon.pure_elim fun h => Carbon.pure_intro h.2))
+    hro.trans ((AtomSep.ObjLink.roDataAtomLoaded_bounds atom pl).trans
+      (AtomSep.pure_elim fun h => AtomSep.pure_intro h.2))
   have hp : ctx ⊢ ptsTo (pl.atomAddr atom.id) .discarded atom.bytes :=
-    hro.trans (Carbon.ObjLink.roDataAtomLoaded_noRelocs hnorel hlen)
+    hro.trans (AtomSep.ObjLink.roDataAtomLoaded_noRelocs hnorel hlen)
   have hctx2 : ctx ⊢ ⌜(pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48⌝ ∗ ctx :=
-    Entails.trans (by rw [← Carbon.pers_dup ctx]; exact Entails.rfl)
-      (Carbon.sepConj_mono hb Entails.rfl)
+    Entails.trans (by rw [← AtomSep.pers_dup ctx]; exact Entails.rfl)
+      (AtomSep.sepConj_mono hb Entails.rfl)
   have hctx3 : ctx ⊢ (⌜(pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48⌝ ∗ ctx) ∗
       ptsTo (pl.atomAddr atom.id) .discarded atom.bytes :=
-    Entails.trans (by rw [← Carbon.pers_dup ctx]; exact Entails.rfl)
-      (Carbon.sepConj_mono hctx2 hp)
+    Entails.trans (by rw [← AtomSep.pers_dup ctx]; exact Entails.rfl)
+      (AtomSep.sepConj_mono hctx2 hp)
   have hpre : (ctx ∗ R) ⊢ ⌜(pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48⌝ ∗
       ((ctx ∗ ptsTo (pl.atomAddr atom.id) .discarded atom.bytes) ∗ R) := by
     sep_rw [hctx3]; sep_cancel
@@ -152,19 +152,7 @@ theorem with_roData_ptsTo {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
       ptsTo keyPtr dqKey key ∗ ptsTo dataPtr dqData data ∗
       heap (physAvail - libcruxHmacPhysCost) (slotsAvail - libcruxHmacSlotsCost)
 
-@[simp] theorem libcruxHmacSha256CallSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr keyPtr : BitVec 64) (dqKey : Dfrac) (key : List (BitVec 8))
-    (dataPtr : BitVec 64) (dqData : Dfrac) (data : List (BitVec 8)) (pa sa sn : Nat) :
-    (libcruxHmacSha256CallSpec F heap block sretPtr keyPtr dqKey key dataPtr dqData data pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcruxHmacSha256CallSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr keyPtr : BitVec 64) (dqKey : Dfrac) (key : List (BitVec 8))
-    (dataPtr : BitVec 64) (dqData : Dfrac) (data : List (BitVec 8)) (pa sa sn : Nat) :
-    (libcruxHmacSha256CallSpec F heap block sretPtr keyPtr dqKey key dataPtr dqData data pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcruxHmacSha256CallSpec
 
 attribute [local simp] libcruxHmacSha256CallSpec_frameX16 libcruxHmacSha256CallSpec_frameX30
 
@@ -217,19 +205,7 @@ okm_len @ x6, sret @ x8)`. -/
     ptsTo saltPtr dqSalt salt ∗ ptsTo ikmPtr dqIkm ikm ∗ ptsTo infoPtr dqInfo info ∗
     heap (physAvail - optAllocPhysCost okmLen) (slotsAvail - optAllocSlotsCost okmLen)
 
-@[simp] theorem hkdfToVecExactSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (saltPtr ikmPtr infoPtr sretPtr : BitVec 64) (dqSalt dqIkm dqInfo : Dfrac)
-    (salt ikm info : List (BitVec 8)) (okmLen pa sa azsn csn : Nat) :
-    (hkdfToVecExactSpec F heap block saltPtr ikmPtr infoPtr sretPtr dqSalt dqIkm dqInfo
-      salt ikm info okmLen pa sa azsn csn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem hkdfToVecExactSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (saltPtr ikmPtr infoPtr sretPtr : BitVec 64) (dqSalt dqIkm dqInfo : Dfrac)
-    (salt ikm info : List (BitVec 8)) (okmLen pa sa azsn csn : Nat) :
-    (hkdfToVecExactSpec F heap block saltPtr ikmPtr infoPtr sretPtr dqSalt dqIkm dqInfo
-      salt ikm info okmLen pa sa azsn csn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames hkdfToVecExactSpec
 
 /-- `SpqrByteVecOwn` `AbiSpec` for `spqr::kdf::hkdf_to_vec` (`spqrHkdfToVecSym`), matching
 `Cli.SpqrSendExtSpqrSpecs.hkdfToVecCallSpec`. -/
@@ -258,19 +234,7 @@ okm_len @ x6, sret @ x8)`. -/
       ptsTo saltPtr dqSalt salt ∗ ptsTo ikmPtr dqIkm ikm ∗ ptsTo infoPtr dqInfo info ∗
       heap physAfter slotsAfter
 
-@[simp] theorem hkdfToVecSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (saltPtr ikmPtr infoPtr sretPtr : BitVec 64) (dqSalt dqIkm dqInfo : Dfrac)
-    (salt ikm info : List (BitVec 8)) (okmLen pa sa pn sln sn : Nat) :
-    (hkdfToVecSpec F heap block saltPtr ikmPtr infoPtr sretPtr dqSalt dqIkm dqInfo
-      salt ikm info okmLen pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem hkdfToVecSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (saltPtr ikmPtr infoPtr sretPtr : BitVec 64) (dqSalt dqIkm dqInfo : Dfrac)
-    (salt ikm info : List (BitVec 8)) (okmLen pa sa pn sln sn : Nat) :
-    (hkdfToVecSpec F heap block saltPtr ikmPtr infoPtr sretPtr dqSalt dqIkm dqInfo
-      salt ikm info okmLen pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames hkdfToVecSpec
 
 set_option maxHeartbeats 400000 in
 theorem hkdf_to_vec_exact_of_slice_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -329,7 +293,7 @@ theorem hkdf_to_vec_exact_of_slice_ok {onExit : ProcessOutcome → Prop} {pl : L
          hsalt_bnd, hikm_bnd, hinfo_bnd, by decide⟩
       have hsl0 := hslice physAvail slotsAvail 1#64
       refine Reaches.mono_pre (P' := ptsToUninit 1#64 0 ∗ _)
-        (by rw [ptsToUninit_zero 1#64, Carbon.emp_sepConj]; exact Entails.rfl) ?_
+        (by rw [ptsToUninit_zero 1#64, AtomSep.emp_sepConj]; exact Entails.rfl) ?_
       sym_call hsl0
       have hout_nil : hkdfToSliceUnchecked F salt ikm info 0 = [] :=
         List.eq_nil_of_length_eq_zero (hlen_slice 0)
@@ -337,7 +301,7 @@ theorem hkdf_to_vec_exact_of_slice_ok {onExit : ProcessOutcome → Prop} {pl : L
       rw [hout_nil, hvec_nil, ptsTo_nil]
       have hpack := pack_exact_sret_u64 (block := m.Block) (sret := rb.x8)
         (bufPtr := 1#64) (bs := []) hsret24 (by decide) (by decide) (by decide)
-      simp only [List.length_nil, ↓reduceIte, Carbon.sepConj_emp] at hpack
+      simp only [List.length_nil, ↓reduceIte, AtomSep.sepConj_emp] at hpack
       have hsret_split := (ptsToU64_pair_eq rb.x8 0#64 1#64).symm
       try rw [show BitVec.zeroExtend 64 (BitVec.truncate 32 1#64) = 1#64 from rfl]
       sep_rw [hsret_split]
@@ -430,7 +394,7 @@ theorem hkdf_to_vec_of_slice_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
       salt ikm info okmLen physAvail slotsAvail allocZeroedStackNeed compressStackNeed
       hcode hven_shim hven_allocz hven_slice hshim hallocz hslice)
   · dsimp only [hkdfToVecSpec, hkdfToVecExactSpec]
-    apply Carbon.pure_sepConj_elim_left
+    apply AtomSep.pure_sepConj_elim_left
     intro ⟨h0, h1, h2, h3, h4, h5, h6, h8, hsl, hil, hnl, hsb, hib, hnb, hsa, hs24, hle, hmx, hp, hs⟩
     exact pure_sepConj_intro_left
       ⟨h0, h1, h2, h3, h4, h5, h6, h8, hsl, hil, hnl, hle, hmx, hsb, hib, hnb, hsa, hs24,
@@ -472,19 +436,7 @@ theorem hkdf_to_vec_of_slice_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
       SpqrByteVecOwn block sretPtr .full mac ∗ AuthenticatorOwn block selfPtr dqSelf auth ∗
       ptsTo hdrPtr dqHdr hdr ∗ heap physAfter slotsAfter
 
-@[simp] theorem authMacHdrSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr hdrPtr sretPtr : BitVec 64) (dqSelf dqHdr : Dfrac)
-    (auth : Authenticator) (ep : Epoch) (hdr mac : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (authMacHdrSpec F heap block selfPtr hdrPtr sretPtr dqSelf dqHdr auth ep hdr mac
-      pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem authMacHdrSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr hdrPtr sretPtr : BitVec 64) (dqSelf dqHdr : Dfrac)
-    (auth : Authenticator) (ep : Epoch) (hdr mac : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (authMacHdrSpec F heap block selfPtr hdrPtr sretPtr dqSelf dqHdr auth ep hdr mac
-      pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames authMacHdrSpec
 
 theorem spqrByteVec_expose_borrow (block : BitVec 64 → Nat → SepProp)
     (hdrPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
@@ -500,11 +452,11 @@ theorem spqrByteVec_expose_borrow (block : BitVec 64 → Nat → SepProp)
            ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap
          else emp) := by
   unfold SpqrByteVecOwn
-  apply Carbon.sepExists_elim; intro cap
-  apply Carbon.sepExists_elim; intro bufPtr
+  apply AtomSep.sepExists_elim; intro cap
+  apply AtomSep.sepExists_elim; intro bufPtr
   refine Entails.trans ?_ (sepExists_intro _ cap)
   refine Entails.trans ?_ (sepExists_intro _ bufPtr)
-  apply Carbon.pure_sepConj_elim_left; intro ⟨h24, hle, hc63, hne, hbnd⟩
+  apply AtomSep.pure_sepConj_elim_left; intro ⟨h24, hle, hc63, hne, hbnd⟩
   refine pure_sepConj_intro_left ⟨h24, hle, hc63, hne, hbnd, by omega⟩ ?_
   have hpair : (ptsToU64 (hdrPtr + 8#64) dq bufPtr ∗
       ptsToU64 (hdrPtr + 16#64) dq (BitVec.ofNat 64 bs.length)) =
@@ -588,15 +540,15 @@ theorem with_authenticator_macKey {onExit : ProcessOutcome → Prop} {pc : BitVe
              (macCap - auth.macKey.length) ∗ block macKeyPtr macCap
          else emp) := by
     unfold AuthenticatorOwn
-    apply Carbon.pure_sepConj_elim_left; intro _
+    apply AtomSep.pure_sepConj_elim_left; intro _
     have hb := spqrByteVec_expose_borrow block (selfPtr + 24#64) dq auth.macKey
     have ha32 : (selfPtr + 24#64) + 8#64 = selfPtr + 32#64 := by rw [BitVec.add_assoc]; rfl
     rw [ha32] at hb
-    refine Entails.trans (Carbon.sepConj_mono_right _ hb) ?_
-    rw [Carbon.sepExists_sepConj_right]
-    refine Carbon.sepExists_mono fun macCap => ?_
-    rw [Carbon.sepExists_sepConj_right]
-    refine Carbon.sepExists_mono fun macKeyPtr => ?_
+    refine Entails.trans (AtomSep.sepConj_mono_right _ hb) ?_
+    rw [AtomSep.sepExists_sepConj_right]
+    refine AtomSep.sepExists_mono fun macCap => ?_
+    rw [AtomSep.sepExists_sepConj_right]
+    refine AtomSep.sepExists_mono fun macKeyPtr => ?_
     sep_cancel
   refine Reaches.mono_pre (P' := ∃ₛ macCap : Nat, ∃ₛ macKeyPtr : BitVec 64,
       P ∗ (⌜(selfPtr + 24#64).toNat + 24 ≤ 2 ^ 64 ∧ auth.macKey.length ≤ macCap ∧
@@ -612,10 +564,10 @@ theorem with_authenticator_macKey {onExit : ProcessOutcome → Prop} {pc : BitVe
          ptsToUninit (macKeyPtr + BitVec.ofNat 64 auth.macKey.length)
            (macCap - auth.macKey.length) ∗ block macKeyPtr macCap
        else emp)) ∗ R)
-    (Entails.trans (Carbon.sepConj_mono_right P (Carbon.sepConj_mono_left R hexp)) ?_) ?_
-  · rw [Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_right]
-    refine Carbon.sepExists_mono fun macCap => ?_
-    rw [Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_right]
+    (Entails.trans (AtomSep.sepConj_mono_right P (AtomSep.sepConj_mono_left R hexp)) ?_) ?_
+  · rw [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right]
+    refine AtomSep.sepExists_mono fun macCap => ?_
+    rw [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right]
     exact Entails.rfl
   · apply Reaches.exists_left; intro macCap
     apply Reaches.exists_left; intro macKeyPtr
@@ -632,9 +584,9 @@ theorem reaches_open_5th {α : Type} {onExit : ProcessOutcome → Prop} {pc : Bi
     Reaches onExit pc (A ∗ B ∗ C ∗ D ∗ (∃ₛ x : α, ⌜Q x⌝ ∗ F x) ∗ rest) post := by
   refine Reaches.mono_pre (P' := ∃ₛ x : α, ⌜Q x⌝ ∗ (A ∗ B ∗ C ∗ D ∗ F x ∗ rest)) ?_
     (Reaches.exists_left fun x => Reaches.pure_left (hk x))
-  rw [Carbon.sepExists_sepConj_left]
-  simp only [Carbon.sepExists_sepConj_right]
-  exact Carbon.sepExists_mono fun _ => by sep_cancel
+  rw [AtomSep.sepExists_sepConj_left]
+  simp only [AtomSep.sepExists_sepConj_right]
+  exact AtomSep.sepExists_mono fun _ => by sep_cancel
 
 private theorem macHdr_ok_facts {F : ShaState → List (BitVec 8) → ShaState}
     {auth : Authenticator} {ep : Epoch} {hdr mac : List (BitVec 8)}
@@ -705,15 +657,15 @@ theorem auth_mac_hdr_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   -- Unpack `AuthenticatorOwn` to expose `auth.macKey` (`macCap`, `macKeyPtr`) at `rb.x0 + 24`
   have ha32 : (rb.x0 + 24#64) + 8#64 = rb.x0 + 32#64 := by rw [BitVec.add_assoc]; rfl
   refine Reaches.mono_pre (P' := (ctx ∗ ptsTo (pl.atomAddr lanon140Atom.id) .discarded
-      Authenticator.hdrLabel ∗ Carbon.regsOwn rb ∗
-      Carbon.StackBelow rb.sp (208 + allocStackNeed + hmacStackNeed + freeStackNeed) ∗
+      Authenticator.hdrLabel ∗ AtomSep.regsOwn rb ∗
+      AtomSep.StackBelow rb.sp (208 + allocStackNeed + hmacStackNeed + freeStackNeed) ∗
       ptsToUninit rb.x8 24) ∗ AuthenticatorOwn m.Block rb.x0 dqSelf auth ∗
       (ptsTo rb.x2 dqHdr hdr ∗ m.Heap physAvail slotsAvail)) (by sep_cancel) ?_
   refine with_authenticator_macKey m.Block rb.x0 dqSelf auth
     fun macCap macKeyPtr hmac24 hmac_le hmac_c63 hmac_ne hmac_cap_bnd hmac_bnd => ?_
   refine Reaches.mono_pre (P' := (ctx ∗ ptsTo (pl.atomAddr lanon140Atom.id) .discarded
-      Authenticator.hdrLabel) ∗ Carbon.regsOwn rb ∗
-      Carbon.StackBelow rb.sp (208 + allocStackNeed + hmacStackNeed + freeStackNeed) ∗
+      Authenticator.hdrLabel) ∗ AtomSep.regsOwn rb ∗
+      AtomSep.StackBelow rb.sp (208 + allocStackNeed + hmacStackNeed + freeStackNeed) ∗
       ptsToUninit rb.x8 24 ∗ SpqrByteVecOwn m.Block rb.x0 dqSelf auth.rootKey ∗
       ptsToU64 (rb.x0 + 24#64) dqSelf (BitVec.ofNat 64 macCap) ∗
       ptsTo (rb.x0 + 32#64) dqSelf
@@ -844,7 +796,7 @@ theorem auth_mac_hdr_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     sep_rw [hrestore]
     sep_rw [hpack_mac]; sep_rw [spqrExactByteVecOwn_to_vec]
     refine Entails.trans ?_
-      (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_left _ (pure_sepConj_intro_left hself48 Entails.rfl)))
+      (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_left _ (pure_sepConj_intro_left hself48 Entails.rfl)))
     sep_cancel
 
 /-- Exported symbol-addressed contract for `spqrAuthMacHdrSym` (`Authenticator::mac_hdr`). -/

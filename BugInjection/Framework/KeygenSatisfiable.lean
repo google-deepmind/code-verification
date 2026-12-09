@@ -15,13 +15,14 @@ import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrimsWitness
 /-!
 # Satisfiability and Non-Vacuity for Directory-Opaque `keygen` Witnesses
 
-Provides:
+**Checked by Lean.** Bug-injection non-vacuity infrastructure outside every promoted headline's
+trusted base. Provides:
 1. Kernel-reducible `Decidable` instances for `ValidCliAddress`, `ValidAddressPair`,
-   and `KeygenSetupWF` (complementing `instDecidableCoinsFreshKeygen` in `StatementKeygen.lean`);
+   and `KeygenSetupWF` (complementing `instDecidableCoinsFreshKeygen` in `Statement.lean`);
 2. `real_prims_admissible_keygen_witness : RealPrimsAdmissibleKg`, lifting the closed real-primitive
    admissibility witness from `RealPrimsWitness`;
 3. `keygen_witness_nonvacuous`, the kernel-checked non-vacuity combinator invoked by generated
-   `NonVacuity.lean` modules under `SignalSessionSecureKeygen`.
+   `NonVacuity.lean` modules under `SignalSessionSecure`.
 -/
 
 public section
@@ -57,12 +58,31 @@ theorem real_prims_admissible_keygen_witness : RealPrimsAdmissibleKg := by
   obtain ⟨interp, hExt, hMatch⟩ := real_prims_admissible_witness
   exact ⟨interp, hExt, hMatch⟩
 
+/-- Non-vacuity obligation for a directory-opaque `keygen` witness `(ks, evs)`. -/
+abbrev KeygenWitnessNonvacuous (ks : KeygenSetup) (evs : List CliEventKg) : Prop :=
+  KeygenSetupWF ks ∧ CoinsFreshKeygen ks evs ∧ RealPrimsAdmissibleKg
+
 /-- Kernel-checked non-vacuity combinator for `keygen`-bootstrapped BugInjection witnesses:
 combines `KeygenSetupWF`, dual-list `CoinsFreshKeygen`, and `RealPrimsAdmissibleKg`. -/
 theorem keygen_witness_nonvacuous
     (ks : KeygenSetup) (evs : List CliEventKg)
     (hwf : KeygenSetupWF ks) (hcf : CoinsFreshKeygen ks evs) :
-    KeygenSetupWF ks ∧ CoinsFreshKeygen ks evs ∧ RealPrimsAdmissibleKg :=
+    KeygenWitnessNonvacuous ks evs :=
   ⟨hwf, hcf, real_prims_admissible_keygen_witness⟩
+
+/-- Bundled directory-opaque `keygen` carrier witness `(setup, trace)`. -/
+structure KeygenCarrier where
+  /-- Directory-opaque `keygen` setup (party addresses, pre-key counts, and raw coin tapes). -/
+  setup : KeygenSetup
+  /-- Recorded structured CLI trace `evsKg`. -/
+  trace : List CliEventKg
+
+/-- One-line kernel-checked non-vacuity helper for a `KeygenCarrier` with auto-decided
+`KeygenSetupWF` and `CoinsFreshKeygen` obligations. -/
+theorem KeygenCarrier.nonvacuous (c : KeygenCarrier)
+    (hwf : KeygenSetupWF c.setup := by decide +kernel)
+    (hcf : CoinsFreshKeygen c.setup c.trace := by decide +kernel) :
+    KeygenWitnessNonvacuous c.setup c.trace :=
+  keygen_witness_nonvacuous c.setup c.trace hwf hcf
 
 end Symbolic.BugInjection

@@ -58,8 +58,7 @@ attribute [local instance 2000]
 variable (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
 
 theorem rkTwin_shape_createChain_fst_inj {r₁ k₁ s₁ r₂ k₂ s₂ : DY.Bytes}
-    (h : (gamma' i S g (createChain r₁ k₁ s₁).1).shape =
-      (gamma' i S g (createChain r₂ k₂ s₂).1).shape) :
+    (h : (gamma' i S g (createChain r₁ k₁ s₁).1).shape = (gamma' i S g (createChain r₂ k₂ s₂).1).shape) :
     (gamma' i S g r₁).shape = (gamma' i S g r₂).shape ∧
     (gamma' i S g (DiffieHellman.dh (X25519.normalizeX25519Key k₁) s₁)).shape =
       (gamma' i S g (DiffieHellman.dh (X25519.normalizeX25519Key k₂) s₂)).shape :=
@@ -161,8 +160,7 @@ theorem rkTwin_stored_parent {T : ExecTrace} (hT : ReachableTrace T)
   · exact ⟨(createChain st'.rk pk st'.dhs).1, pk, by rw [heq, hdhs],
       .inl (.inl ⟨p', st', i', hst', rfl⟩)⟩
 
-theorem rkTwin_rkInter_parent {T : ExecTrace} (hT : ReachableTrace T) {pk x : DY.Bytes}
-    (h : RkInter T pk x) :
+theorem rkTwin_rkInter_parent {T : ExecTrace} (hT : ReachableTrace T) {pk x : DY.Bytes} (h : RkInter T pk x) :
     ∃ s r, x = (createChain r pk (randTerm s 32)).1 ∧
       ((∃ (p : Participant) (st : TRState) (i₀ : Nat), TRStateStoredAt p st i₀ T ∧
           st.dhs = randTerm s 32 ∧ r = st.rk) ∨
@@ -188,8 +186,7 @@ theorem rkTwinStored {T : ExecTrace} (hT : ReachableTrace T) : RkTwinStoredStmt 
     omega
 
 theorem rkTwin_core {T : ExecTrace} (hT : ReachableTrace T) (hAB : AliceBobTwin i S g T) (n : Nat) :
-    ∀ {p₁ : Participant} {st₁ : TRState} {i₁ s₁ : Nat} {pk x t₁ t₂ : DY.Bytes},
-      st₁.dhs = randTerm s₁ 32 → s₁ < n →
+    ∀ {p₁ : Participant} {st₁ : TRState} {i₁ s₁ : Nat} {pk x t₁ t₂ : DY.Bytes}, st₁.dhs = randTerm s₁ 32 → s₁ < n →
       TRStateStoredAt p₁ st₁ i₁ T → RkInter T pk x →
       (∀ e ∈ (gamma' i S g st₁.rk).memo, e ∈ (gamma' i S g t₁).memo) →
       (∀ e ∈ (gamma' i S g x).memo, e ∈ (gamma' i S g t₂).memo) →
@@ -236,8 +233,7 @@ theorem rkTwin_core {T : ExecTrace} (hT : ReachableTrace T) (hAB : AliceBobTwin 
         · have heq := hAB hkA hkB hm₁' hm₂' hsh_r
           rw [heq]; exact rkTwin_createChain_fst_cross_eq hk₁ hk₂
 
-theorem rkTwin {T : ExecTrace} (hT : ReachableTrace T) (hAB : AliceBobTwin i S g T) :
-    RkTwinStmt i S g T := by
+theorem rkTwin {T : ExecTrace} (hT : ReachableTrace T) (hAB : AliceBobTwin i S g T) : RkTwinStmt i S g T := by
   intro p₁ st₁ i₁ pk x t₁ t₂ h₁ hx hm₁ hm₂ hsh
   obtain ⟨s, -, hdhs, -⟩ := trStateStoredAt_rk_createChain hT h₁
   exact rkTwin_core i S g hT hAB (s + 1) hdhs (Nat.lt_succ_self s) h₁ hx hm₁ hm₂ hsh

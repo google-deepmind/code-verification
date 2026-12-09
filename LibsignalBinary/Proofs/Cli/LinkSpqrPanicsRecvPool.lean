@@ -43,8 +43,8 @@ namespace LibsignalBinary.Proofs.Cli.LinkSpqrPanicsRecvPool
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk GName SepProp SepPersistent Entails Reaches emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (AbiSpec AbiCallOk GName SepProp SepPersistent Entails Reaches emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface MallocngBlock)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (ChainEpochDirection Chain spqrHkdfWith)
@@ -82,7 +82,7 @@ theorem cliPanicLocContracts_withFrame {onExit : ProcessOutcome → Prop} {pl : 
   option_expect_loc_ok stackNeed msgPtr msgLen locPtr pa sa :=
     abiCallOk_frame_conseq R (hp.option_expect_loc_ok stackNeed msgPtr msgLen locPtr pa sa) (Nat.le_refl _)
       (fun _ => by dsimp only [Runtime.PanicHookSpec.optionExpectLocSpec, mallocngWithFrame]; sep_perm)
-      (fun _ _ => by dsimp only [Runtime.PanicHookSpec.optionExpectLocSpec]; exact Carbon.sepConj_elim_left _ _)
+      (fun _ _ => by dsimp only [Runtime.PanicHookSpec.optionExpectLocSpec]; exact AtomSep.sepConj_elim_left _ _)
 
 /-- Stack requirement for `chainRecvKeyAtom` on reachable panics (`128 + PANIC_HOOK_STACK` vs `chainRecvKeyPoolSN hs`). -/
 @[expose] def chainRecvKeyPanicPoolSN (hs : Nat) : Nat :=
@@ -100,16 +100,7 @@ theorem cliPanicLocContracts_withFrame {onExit : ProcessOutcome → Prop} {pl : 
     ChainOwn block selfPtr .full ch ∗ ptsToUninit sretPtr 0x20 ∗ heap pa sa ∗ abortPre
   post := fun _ _ => ⌜False⌝
 
-section FrameSpec
-variable (F : ShaCompress) (h : Nat → Nat → SepProp) (b : BitVec 64 → Nat → SepProp)
-  (sr sf : BitVec 64) (ch : Chain) (ep : BitVec 64) (i : BitVec 32) (ap : SepProp) (pa sa pn sln sn : Nat)
-
-@[simp] theorem chainRecvKeyPanicPoolSpec_frameX16 :
-    (chainRecvKeyPanicPoolSpec F h b sr sf ch ep i ap pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem chainRecvKeyPanicPoolSpec_frameX30 :
-    (chainRecvKeyPanicPoolSpec F h b sr sf ch ep i ap pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-end FrameSpec
+#derive_abi_frames chainRecvKeyPanicPoolSpec
 
 /-- Lifts `CliPanicLocContracts` from `(env.mShared ...).Heap` to `(mSharedOnce env shaInv ...).Heap`. -/
 theorem cliPanicLocContracts_sharedOnce {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -165,12 +156,12 @@ variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
 include hpers env hpl hpl_spqr hctx hro_cst32 hro hcode_cat hven_cat_shim hven_cat_alloc hven_cat_mc0 hven_cat_mc1 hhkdf hp in
 set_option maxHeartbeats 800000 in
 private theorem recv_key_advance_panic_loop_pool (hcode : ctx ⊢ CodeAtomLoaded chainRecvKeyAtom pl)
-    (spF sretP linkPtr nextPtr : BitVec 64) (paF saF remBaseP remBaseS sb : Nat) (rb0 : Carbon.MachineRegs)
+    (spF sretP linkPtr nextPtr : BitVec 64) (paF saF remBaseP remBaseS sb : Nat) (rb0 : AtomSep.MachineRegs)
     (hsp_al : spF.toNat % 16 = 0) (hsp_bnd : spF.toNat + 0x30 ≤ 2 ^ 64) (hsb_pan : PANIC_HOOK_STACK ≤ sb)
     (hsb_nki : 176 + (96 + 4880) + hs + 1680 ≤ sb) (hsb_re : 112 + 4960 ≤ sb)
     (hlink_bnd : linkPtr.toNat + 0x70 ≤ 2 ^ 64) (hnext_bnd : nextPtr.toNat + 32 ≤ 2 ^ 64)
     (hovf_idx : 2 ^ 32 - 2001 < idx.toNat - 1) {post : BitVec 64 → SepProp} :
-    ∀ (steps capP : Nat) (prevPtr : BitVec 64) (self : ChainEpochDirection) (rb : Carbon.MachineRegs),
+    ∀ (steps capP : Nat) (prevPtr : BitVec 64) (self : ChainEpochDirection) (rb : AtomSep.MachineRegs),
       self.ctr.toNat + steps = 2 ^ 32 - 2001 → self.next.length = 32 →
       self.prev.data.length + 36 * Nat.min steps 1999 ≤ 151236 →
       self.prev.data.length ≤ capP → capP < 2 ^ 63 → prevPtr ≠ 0#64 → prevPtr.toNat + capP ≤ 2 ^ 64 →
@@ -178,7 +169,7 @@ private theorem recv_key_advance_panic_loop_pool (hcode : ctx ⊢ CodeAtomLoaded
       rb.x20.truncate 32 = idx → rb.x21 = linkPtr + 0x68#64 → rb.x22 = linkPtr → rb.x23 = 2000#64 →
       rb.x24 = spF + 8#64 → Spqr.ChainRecvKeyReserve.RecvCsPreserved rb0 rb →
       Reaches onExit (pl.atomAddr chainRecvKeyAtom.id + 0x1c0#64)
-        (ctx ∗ regsOwn rb ∗ Carbon.StackBelow spF sb ∗ ptsToUninit (spF + 8#64) 36 ∗
+        (ctx ∗ regsOwn rb ∗ AtomSep.StackBelow spF sb ∗ ptsToUninit (spF + 8#64) 36 ∗
           ptsTo (linkPtr + 0x40#64) .full (leBytes64 nextPtr ++ leBytes64 32#64) ∗ ptsTo nextPtr .full self.next ∗
           ptsToU64 (linkPtr + 0x50#64) .full (BitVec.ofNat 64 capP) ∗ ptsToU64 (linkPtr + 0x58#64) .full prevPtr ∗
           ptsToU64 (linkPtr + 0x60#64) .full (BitVec.ofNat 64 self.prev.data.length) ∗
@@ -318,13 +309,13 @@ theorem chain_recv_key_panic_shared_ok :
   have hspF_bnd48 : spF.toNat + 0x30 ≤ 2 ^ 64 := by omega
   sym_steps to 0x24
   conv in regsOwn _ => simp (config := { failIfUnchanged := false }) only [hx3_tr, show (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) ||| BitVec.zeroExtend 64 idx) = BitVec.zeroExtend 64 idx by simp]
-  have h40 : ∀ (rb : Carbon.MachineRegs),
+  have h40 : ∀ (rb : AtomSep.MachineRegs),
       rb.sp = spF → rb.x29 = spF + 0x30#64 → rb.x1 = rb0.x1 → rb.x2 = rb0.x2 →
       rb.x19 = rb0.x0 → rb.x20.truncate 32 = idx → Spqr.ChainRecvKeyReserve.RecvCsPreserved rb0 rb →
       Reaches onExit (pl.atomAddr chainRecvKeyAtom.id + 0x40#64)
-        (ctx ∗ regsOwn rb ∗ Carbon.StackBelow spF (sn - 128) ∗ ptsToUninit spF 48 ∗
+        (ctx ∗ regsOwn rb ∗ AtomSep.StackBelow spF (sn - 128) ∗ ptsToUninit spF 48 ∗
           ChainOwn (MallocngBlock γ) rb0.x1 .full ch ∗ ptsToUninit rb0.x0 0x20 ∗ m.Heap pa sa ∗ abortPre)
-        (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜Carbon.CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ Carbon.StackBelow rb0.sp sn ∗ ⌜False⌝) := by
+        (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜AtomSep.CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ AtomSep.StackBelow rb0.sp sn ∗ ⌜False⌝) := by
     intro rb hsp hx29 hx1 hx2 hx19 hx20 hcs
     let w20Full := rb.x20; have hw20_tr : w20Full.truncate 32 = idx := hx20
     have hrb : rb = { rb with sp := spF, x29 := spF + 0x30#64, x1 := rb0.x1, x2 := rb0.x2, x19 := rb0.x0, x20 := w20Full } := by
@@ -455,11 +446,11 @@ theorem chain_recv_key_panic_shared_ok :
           dsimp only [m, Spqr.PoolAlloc5a1.mSharedSha_heap]
           rw [show remBaseP + 384 * (steps + 1) + prevPotPhys 302472 capP = CHAIN_RECV_KEY_POOL_PHYS by dsimp only [remBaseP]; omega,
               show remBaseS + 375 * (steps + 1) + prevPotSlots6400 capP = 6400 * CHAIN_RECV_KEY_POOL_SLOTS by dsimp only [remBaseS]; omega]
-          exact Entails.trans (Carbon.sepConj_mono_left shaInv (Spqr.PoolAlloc1a.sharedPool_to_deserHeap0 env hpa hsa)) (by sep_perm)
+          exact Entails.trans (AtomSep.sepConj_mono_left shaInv (Spqr.PoolAlloc1a.sharedPool_to_deserHeap0 env hpa hsa)) (by sep_perm)
         sep_rw [henter]
         have hmin_steps : Nat.min steps 1999 ≤ 1999 := Nat.min_le_right _ _
         let hadv := recv_key_advance_panic_loop_pool
-          (post := fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜Carbon.CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ Carbon.StackBelow rb0.sp sn ∗ ⌜False⌝)
+          (post := fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜AtomSep.CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ AtomSep.StackBelow rb0.sp sn ∗ ⌜False⌝)
           F shaInv env gid0 ma0 m0 idx abortPre hs hpl hpl_spqr hctx hro_cst32 hro hcode_cat hven_cat_shim hven_cat_alloc hven_cat_mc0 hven_cat_mc1 hhkdf hp hcode
           spF rb0.x0 linkPtr nextPtr paFloor' saFloor' remBaseP remBaseS (sn - 128) rb0 hspF_al hspF_bnd48 (by omega)
           (by dsimp only [chainRecvKeyPoolSN] at hsn_pool; omega) (by dsimp only [chainRecvKeyPoolSN] at hsn_pool; omega) hlink_bnd (by omega) hovf3 steps capP prevPtr
@@ -475,7 +466,7 @@ theorem chain_recv_key_panic_shared_ok :
             refine reaches_forget_ptsTo prevPtr targetLink.recv.prev.data.length (by sep_frame; exact Entails.rfl) rfl ?_
             refine reaches_merge_uninit prevPtr targetLink.recv.prev.data.length (capP - targetLink.recv.prev.data.length) (by omega) (by sep_frame; exact Entails.rfl) ?_
             rw [Nat.add_sub_of_le hprev_le]
-            exact Reaches.mono_pre (by dsimp only [List.length_nil]; simp only [hcP0, ↓reduceIte, Carbon.ptsTo_nil, BitVec.add_zero, Nat.sub_zero, Carbon.emp_sepConj]; sep_frame) hgoal
+            exact Reaches.mono_pre (by dsimp only [List.length_nil]; simp only [hcP0, ↓reduceIte, AtomSep.ptsTo_nil, BitVec.add_zero, Nat.sub_zero, AtomSep.emp_sepConj]; sep_frame) hgoal
         · have hbls_clr : decide (w20Full.truncate 32 ≤ targetLink.recv.ctr + BitVec.truncate 32 2000#64) = true := by
             rw [hw20_tr, show BitVec.truncate 32 2000#64 = 2000#32 from rfl, decide_eq_true_iff, BitVec.le_def]; rw [BitVec.lt_def] at hclear; omega
           sym_steps to 0x1c0; sym_bind_regs rb1c0
@@ -485,10 +476,10 @@ theorem chain_recv_key_panic_shared_ok :
   · have hcbnz_w20 : (idx != 0#32) = true := bne_iff_ne.mpr fun hz => by simp [hex2_0, hz] at hne0
     conv in regsOwn _ => rw [hex2_0]
     sym_steps to 0x40; sym_bind_regs rb40
-    exact Reaches.mono_pre (by sep_frame) (h40 rb40 rfl rfl rfl (by dsimp only [rb40]; exact hex2_0.symm) rfl (by dsimp only [rb40]; simp) (Carbon.CalleeSavedPreserved.refl rb0))
+    exact Reaches.mono_pre (by sep_frame) (h40 rb40 rfl rfl rfl (by dsimp only [rb40]; exact hex2_0.symm) rfl (by dsimp only [rb40]; simp) (AtomSep.CalleeSavedPreserved.refl rb0))
   · have hcbnz_x2 : (rb0.x2 != 0#64) = true := bne_iff_ne.mpr hex2_0
     sym_steps to 0x40; sym_bind_regs rb40
-    exact Reaches.mono_pre (by sep_frame) (h40 rb40 rfl rfl rfl rfl rfl (by dsimp only [rb40]; simp) (Carbon.CalleeSavedPreserved.refl rb0))
+    exact Reaches.mono_pre (by sep_frame) (h40 rb40 rfl rfl rfl rfl rfl (by dsimp only [rb40]; simp) (AtomSep.CalleeSavedPreserved.refl rb0))
 
 /-- Pooled location-aware `AbiCallOk` panic contract (`12,000,000` B / `1,620` slots) for
 `chainRecvKeyAtom` (`Chain::recv_key`) on `mSharedOnce`. -/
@@ -503,7 +494,7 @@ theorem chain_recv_key_panic_sharedOnce_ok :
       hven_cat_shim hven_cat_alloc hven_cat_mc0 hven_cat_mc1 hhkdf hp)
     (Nat.le_refl _)
     (fun _ => by dsimp only [chainRecvKeyPanicPoolSpec, Spqr.PoolAlloc5a1.mSharedOnce_heap, Spqr.PoolAlloc5a1.mSharedSha_heap]; sep_perm)
-    (fun _ _ => by dsimp only [chainRecvKeyPanicPoolSpec]; exact Carbon.sepConj_elim_left _ _)
+    (fun _ _ => by dsimp only [chainRecvKeyPanicPoolSpec]; exact AtomSep.sepConj_elim_left _ _)
 
 end SharedPanicProof
 

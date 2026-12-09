@@ -25,7 +25,7 @@ set_option autoImplicit false
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries VerifiedLibraries.Mallocng VerifiedLibraries.RustStd
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries VerifiedLibraries.Mallocng VerifiedLibraries.RustStd
 
 attribute [local simp]
   stdinFirstPoolInitSpec_frameX16 stdinFirstPoolInitSpec_frameX30 stdinReadPoolInitSpec_frameX16 stdinReadPoolInitSpec_frameX30
@@ -1251,13 +1251,7 @@ private def stdinFirstAbsSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlace
   post := fun _ rb' => ∃ₛ phys1 : Nat, ∃ₛ slots1 : Nat, ⌜rb'.x0 = stdinInstanceAddr pl ∧ Step1Eqs physInit slotsInit phys1 slots1⌝ ∗
     ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗ StdinInstanceReady pl m ∗ ta.InitHeap 1 phys1 slots1
 
-@[local simp] private theorem stdinFirstAbsSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (m : MallocngIface onExit pl)
-    (ta : HashbrownTableAlloc onExit pl m) (rs : RustStdIface onExit pl m) (dqLse : Dfrac) (lseFlag : BitVec 8) (pa sa : Nat) :
-    (stdinFirstAbsSpec pl m ta rs dqLse lseFlag pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[local simp] private theorem stdinFirstAbsSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (m : MallocngIface onExit pl)
-    (ta : HashbrownTableAlloc onExit pl m) (rs : RustStdIface onExit pl m) (dqLse : Dfrac) (lseFlag : BitVec 8) (pa sa : Nat) :
-    (stdinFirstAbsSpec pl m ta rs dqLse lseFlag pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames stdinFirstAbsSpec
 
 private theorem stdin_first_abs_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
     (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m) (rs : RustStdIface onExit pl m)

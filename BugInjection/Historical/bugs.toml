@@ -109,7 +109,7 @@ bug = "cheval26-small-subgroup"
 statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
 inputs = "SmallSubgroup/witness.json"
 expect = "live"
-spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Cheval26SmallSubgroupHighBitComp443/RealDisproof.lean)"
+spec_half = "lifted to `KeygenFitsPinned` from `BugInjection/Proofs/Spec/Cheval26SmallSubgroupHighBitComp443/RealDisproof.lean`"
 notes = """
 Alice initiates a session from Bob's honest pre-key bundle and sends a PreKeySignalMessage
 (calls 0–1). An active network attacker sets bit 255 on the 32-byte Curve25519 `base_key`
@@ -130,7 +130,7 @@ bug = "cheval26-weak-state"
 statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
 inputs = "WeakState/witness.json"
 expect = "live"
-spec_half = "proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Cheval26WeakStateIdx1/RealBsc.lean)"
+spec_half = "lifted to `KeygenFitsPinned` from `BugInjection/Proofs/Spec/Cheval26WeakStateIdx1/RealBsc.lean`"
 notes = """
 Alice initiates session S1 and sends two PreKeySignalMessages (calls 0–2). Bob receives the
 second message first (call 3), caching the skipped counter-0 / SPQR-index-1 key in his S1
@@ -153,12 +153,12 @@ bug = "cv2fstar26-wrong-receiver-uks"
 statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
 inputs = "WrongReceiverUks/witness.json"
 expect = "live"
-spec_half = "open (statement at CliSetupMatchesReal in BugInjection/Proofs/Binary/WrongReceiverUks/Nodes.lean; proof left as sorry)"
+spec_half = "proved at `KeygenFitsPinned` in `BugInjection/Proofs/Spec/Cv2fstar26WrongReceiverUks/Top.lean`"
 notes = """
 2-call CLI witness (`[alice init, alice send]`) for `cv2fstar26-wrong-receiver-uks` (reversing
 `98794de7`, CV2F* Section 5.4.1). Although the full UKS attack in CV2F* Section 5.4.1 involves a
 third party, 2-party `SignalSessionSecure` explicitly enforces the wire-level defense that blocks
-it: on every `preKeySend`, `GhostWF` (`TraceExplanation.lean`) pins protobuf field 6 (`addresses`)
+it: on every `preKeySend`, `GhostWF` (`Statement.lean`) pins protobuf field 6 (`addresses`)
 of the inner `SignalMessage` to the 36-byte `Cli.serializeAddresses ⟨aliceUuid, 1⟩ ⟨bobUuid, 1⟩`
 (covered by the inner MAC). The mutant restores pre-`98794de7` behavior (`addresses = None` on send
 and `verify_mac` without address verification on decrypt), so Alice's Call 1 `PreKeySignalMessage`
@@ -182,12 +182,12 @@ bug = "cv2fstar26-wrong-sender-uks"
 statement = "DY.Libsignal.Composed.Security.SignalSessionSecure"
 inputs = "WrongSenderUks/witness.json"
 expect = "live"
-spec_half = "open (statement at CliSetupMatchesReal in BugInjection/Proofs/Binary/WrongSenderUks/Nodes.lean; proof left as sorry)"
+spec_half = "proved at `KeygenFitsPinned` in `BugInjection/Proofs/Spec/Cv2fstar26WrongSenderUks/Top.lean`"
 notes = """
 2-call CLI witness (`[alice init, alice send]`) for `cv2fstar26-wrong-sender-uks` (reversing
 `81afdfe2`, CV2F* Section 5.4.2). Although the full malicious-server UKS attack in CV2F* Section
 5.4.2 involves a third party, 2-party `SignalSessionSecure` explicitly enforces the wire-level
-defense that blocks it: on every `preKeySend`, `GhostWF` (`TraceExplanation.lean`) pins protobuf
+defense that blocks it: on every `preKeySend`, `GhostWF` (`Statement.lean`) pins protobuf
 field 6 (`addresses`) of the inner `SignalMessage` to the 36-byte
 `Cli.serializeAddresses ⟨aliceUuid, 1⟩ ⟨bobUuid, 1⟩` (`sender [18B] || recipient [18B]`, covered
 by the inner MAC). The mutant restores post-`98794de7` / pre-`81afdfe2` behavior (serializing and

@@ -47,8 +47,8 @@ namespace LibsignalBinary.Proofs.Cli.RatchetEncrypt4
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk AbiSpec CalleeSavedPreserved Dfrac Entails MachineRegs Reaches ReachesAt SepPersistent SepProp StackBelow bupd_frame_l bupd_frame_r bupd_intro bupd_mono emp emp_sepConj fdCredit fsEntries pers_dup ptsTo ptsToU128 ptsToU32 ptsToU64 ptsToU8 ptsToUninit ptsToUninit_add ptsTo_append pure_intro pure_sepConj_elim_left pure_sepConj_intro_left regsOwn sepConj sepConj_assoc sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro sepExists_sepConj_left sepImp sepImp_intro sepImp_mp)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (AbiCallOk AbiSpec CalleeSavedPreserved Dfrac Entails MachineRegs Reaches ReachesAt SepPersistent SepProp StackBelow bupd_frame_l bupd_frame_r bupd_intro bupd_mono emp emp_sepConj fdCredit fsEntries pers_dup ptsTo ptsToU128 ptsToU32 ptsToU64 ptsToU8 ptsToUninit ptsToUninit_add ptsTo_append pure_intro pure_sepConj_elim_left pure_sepConj_intro_left regsOwn sepConj sepConj_assoc sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro sepExists_sepConj_left sepImp sepImp_intro sepImp_mp)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.LibsignalSession (ShaCompress IdentityKey OutgoingTripleRatchet)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -95,10 +95,10 @@ instance (priority := 10) sepJoin_def {A B : SepProp} : SepJoin A B (A ∗ B) :=
 class StripRoCtx (ctx P : SepProp) (Q : outParam SepProp) where entails : P ⊢ Q
 instance (priority := 100) stripRoCtx_sep {ctx A B A' B' C : SepProp} [ha : StripRoCtx ctx A A'] [hb : StripRoCtx ctx B B'] [hj : SepJoin A' B' C] :
     StripRoCtx ctx (A ∗ B) C := ⟨Entails.trans (sepConj_mono ha.entails hb.entails) (Entails.of_eq hj.eq)⟩
-instance (priority := 100) stripRoCtx_big_nil {ctx : SepProp} : StripRoCtx ctx (Carbon.sepBig []) emp := ⟨Entails.rfl⟩
+instance (priority := 100) stripRoCtx_big_nil {ctx : SepProp} : StripRoCtx ctx (AtomSep.sepBig []) emp := ⟨Entails.rfl⟩
 instance (priority := 100) stripRoCtx_big_cons {ctx A A' B' C : SepProp} {ps : List SepProp}
-    [ha : StripRoCtx ctx A A'] [hb : StripRoCtx ctx (Carbon.sepBig ps) B'] [hj : SepJoin A' B' C] :
-    StripRoCtx ctx (Carbon.sepBig (A :: ps)) C := ⟨Entails.trans (sepConj_mono ha.entails hb.entails) (Entails.of_eq hj.eq)⟩
+    [ha : StripRoCtx ctx A A'] [hb : StripRoCtx ctx (AtomSep.sepBig ps) B'] [hj : SepJoin A' B' C] :
+    StripRoCtx ctx (AtomSep.sepBig (A :: ps)) C := ⟨Entails.trans (sepConj_mono ha.entails hb.entails) (Entails.of_eq hj.eq)⟩
 instance (priority := 90) stripRoCtx_ctx {ctx : SepProp} : StripRoCtx ctx ctx emp := ⟨by sep_cancel⟩
 instance (priority := 90) stripRoCtx_emp {ctx : SepProp} : StripRoCtx ctx emp emp := ⟨Entails.rfl⟩
 instance (priority := 90) stripRoCtx_ptsTo {ctx : SepProp} {p : BitVec 64} {bs : List (BitVec 8)} : StripRoCtx ctx (ptsTo p .discarded bs) emp := ⟨by sep_cancel⟩
@@ -142,7 +142,7 @@ theorem cliAddressOwn_as_ref (block : BitVec 64 → Nat → SepProp) (ptr : BitV
 
 theorem word64_truncate8_cons (b0 : BitVec 8) {rest : List (BitVec 8)} (h : 7 ≤ rest.length) :
     (word64OfBytesLE (b0 :: rest) 0).truncate 8 = b0 := by
-  have hle := Carbon.Pure.leBytes64_word64OfBytesLE (xs := b0 :: rest) (by simp; omega); rw [List.drop_zero] at hle
+  have hle := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := b0 :: rest) (by simp; omega); rw [List.drop_zero] at hle
   have hhead : (leBytes64 (word64OfBytesLE (b0 :: rest) 0)).head? = ((b0 :: rest).take 8).head? := congrArg List.head? hle
   unfold leBytes64 at hhead; simp only [List.take_succ_cons, List.head?_cons, Option.some.injEq] at hhead
   exact BitVec.eq_of_toNat_eq (by simpa using congrArg BitVec.toNat hhead)
@@ -161,7 +161,7 @@ theorem neg3_add3_ne_zero_iff {w : BitVec 64} (hne : w ≠ (-3#64 : BitVec 64)) 
   intro heq; apply hne; bv_omega
 
 theorem sepImp_mp_swap (P Q : SepProp) : P ∗ (P -∗ Q) ⊢ Q :=
-  Entails.trans (Entails.of_eq (Carbon.sepConj_comm P (P -∗ Q))) (sepImp_mp P Q)
+  Entails.trans (Entails.of_eq (AtomSep.sepConj_comm P (P -∗ Q))) (sepImp_mp P Q)
 
 theorem split_ptsTo_40_off8 (base : BitVec 64) {bs : List (BitVec 8)} (hl : bs.length = 40) :
     ptsTo (base + 8#64) .full bs ⊢
@@ -356,7 +356,7 @@ theorem encrypt_ok_finish_tail {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       rw [← h216, show ((rb0.sp - 3040#64) + 0x9d0#64) + BitVec.ofNat 64 ((bs240.drop 24).take 208).length = (rb0.sp - 3040#64) + 0xaa0#64 by simp [hl240]] at happ2
       rw [happ2, RatchetEncrypt2.ptsTo_eq_words208 ((rb0.sp - 3040#64) + 0x9d0#64) (by simp [hl240]), List.drop_drop, split_ptsTo_word64 ((rb0.sp - 3040#64) + 0xaa0#64) (n := 0) (by simp [hl240])]
       have hnil : (bs240.drop 232).drop 8 = [] := by apply List.eq_nil_of_length_eq_zero; simp [hl240]
-      rw [hnil, Carbon.ptsTo_nil, sepConj_emp]
+      rw [hnil, AtomSep.ptsTo_nil, sepConj_emp]
     have hx26_fold : (Words208At ((rb0.sp - 3040#64) + 0x9d0#64) ((bs240.drop 24).take 208) ∗
         ptsToU64 ((rb0.sp - 3040#64) + 0xaa0#64) .full (word64OfBytesLE (bs240.drop 232) 0)) ⊢ ptsTo ((rb0.sp - 3040#64) + 0x9d0#64) .full (bs240.drop 24) := Entails.of_eq hx26_eq.symm
     dsimp only [Words208At, Words192At] at hcm_pack hx26_fold; simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc] at hcm_pack hx26_fold
@@ -391,7 +391,7 @@ private theorem reaches_opt_drop_e7c {onExit : ProcessOutcome → Prop} {pl : Li
     refine reaches_blr_call (Frame := Frame) (rb := rC) (cap := rem) (nextPc := pl.atomAddr encryptAtom.id + 0xe88#64) hdrop (by dsimp only [rC]; exact hsp) rfl (Nat.zero_le rem)
       (by dsimp only [ExtDepsStoresLayout.noopRetSpec]; rw [show rC.sp = rb.sp from rfl, emp_sepConj]; sep_perm)
       fun rb' hcs => Reaches.mono_pre (by dsimp only [ExtDepsStoresLayout.noopRetSpec]; rw [show rC.sp = rb.sp from rfl, emp_sepConj]; exact Entails.rfl)
-        (hcont rb' (Carbon.CalleeSavedPreserved.trans (b := rC) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hcs))
+        (hcont rb' (AtomSep.CalleeSavedPreserved.trans (b := rC) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hcs))
 
 theorem reaches_opt_drop_d90 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx P Frame : SepProp} [SepPersistent ctx]
     {rb : MachineRegs} {dropFn : BitVec 64} {rem : Nat} {post : BitVec 64 → SepProp}
@@ -407,7 +407,7 @@ theorem reaches_opt_drop_d90 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     refine reaches_blr_call (Frame := Frame) (rb := rC) (cap := rem) (nextPc := pl.atomAddr encryptAtom.id + 0xd9c#64) hdrop (by dsimp only [rC]; exact hsp) rfl (Nat.zero_le rem)
       (by dsimp only [ExtDepsStoresLayout.noopRetSpec]; rw [show rC.sp = rb.sp from rfl, emp_sepConj]; sep_perm)
       fun rb' hcs => Reaches.mono_pre (by dsimp only [ExtDepsStoresLayout.noopRetSpec]; rw [show rC.sp = rb.sp from rfl, emp_sepConj]; exact Entails.rfl)
-        (hcont rb' (Carbon.CalleeSavedPreserved.trans (b := rC) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hcs))
+        (hcont rb' (AtomSep.CalleeSavedPreserved.trans (b := rC) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hcs))
 
 set_option maxHeartbeats 400000 in
 private theorem encrypt_store_err_from_e30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]

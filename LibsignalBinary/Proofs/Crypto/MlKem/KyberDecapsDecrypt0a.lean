@@ -41,7 +41,7 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsDecrypt0a
 
 open Arm64 (leBytes16 leBytes128)
-open Carbon (Dfrac ptsTo ptsTo_append)
+open AtomSep (Dfrac ptsTo ptsTo_append)
 open CryptoGames.MLKEM (byteDecodeRaw decompressCoeff decodeAndDecompress bytesToPoly16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
   lane16 lane32 pack8x16 vec128ToPoly16
@@ -191,7 +191,7 @@ theorem deserializeChunk16Bytes_eq_leBytes128_pair (d : Nat) (chunk : List (BitV
 
 @[expose] def decompPairAt (d : Nat) (bs : List (BitVec 8)) (c : Nat) :
     BitVec 128 × BitVec 128 :=
-  let chunk := Carbon.Pure.readSlice bs (2 * d * c) (2 * d)
+  let chunk := AtomSep.Pure.readSlice bs (2 * d * c) (2 * d)
   (pack8x16 (fun i => neonDecompressLane16 d (decodeCoeff16 d chunk i.val)),
    pack8x16 (fun i => neonDecompressLane16 d (decodeCoeff16 d chunk (8 + i.val))))
 
@@ -254,7 +254,7 @@ theorem decompPoly_spec {d : Nat} (bs : List (BitVec 8))
       dsimp only
       set c := (idx / 8) / 2
       by_cases hev : (idx / 8) % 2 = 0
-      · simp only [hev, ↓reduceIte, decompPairAt, Carbon.Pure.readSlice, lane16_pack8x16]
+      · simp only [hev, ↓reduceIte, decompPairAt, AtomSep.Pure.readSlice, lane16_pack8x16]
         have hpos : 16 * c + idx % 8 = idx := by dsimp [c]; omega
         have hchunk := decodeCoeff16_chunk_toNat_eq_byteDecodeRaw d bs c (idx % 8) hd_le
           (by omega) (by omega) (by rw [hbs]; rcases hd with rfl | rfl <;> dsimp [c] <;> omega)
@@ -262,7 +262,7 @@ theorem decompPoly_spec {d : Nat} (bs : List (BitVec 8))
         have hlt_y : (decodeCoeff16 d ((bs.drop (2 * d * c)).take (2 * d)) (idx % 8)).toNat < 2 ^ d := by
           rw [hchunk]; exact hraw_lt idx hidx
         rw [(neonDecompressLane16_spec hd4 hlt_y).1, hchunk]
-      · simp only [hev, ↓reduceIte, decompPairAt, Carbon.Pure.readSlice, lane16_pack8x16]
+      · simp only [hev, ↓reduceIte, decompPairAt, AtomSep.Pure.readSlice, lane16_pack8x16]
         have hpos : 16 * c + (8 + idx % 8) = idx := by dsimp [c]; omega
         have hchunk := decodeCoeff16_chunk_toNat_eq_byteDecodeRaw d bs c (8 + idx % 8) hd_le
           (by omega) (by omega) (by rw [hbs]; rcases hd with rfl | rfl <;> dsimp [c] <;> omega)
@@ -282,12 +282,12 @@ theorem ptsTo_focus_slice {srcPtr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8
     (hbnd : total ≤ 2 ^ 64 := by decide) :
     ptsTo srcPtr dq bs =
       (ptsTo srcPtr dq (bs.take (step * c)) ∗
-       ptsTo (srcPtr + BitVec.ofNat 64 (step * c)) dq (Carbon.Pure.readSlice bs (step * c) step) ∗
+       ptsTo (srcPtr + BitVec.ofNat 64 (step * c)) dq (AtomSep.Pure.readSlice bs (step * c) step) ∗
        ptsTo (srcPtr + BitVec.ofNat 64 (step * (c + 1))) dq (bs.drop (step * (c + 1)))) := by
   have hmul : step * (c + 1) = step * c + step := Nat.mul_succ step c
   have hbs_eq : bs =
-      (bs.take (step * c) ++ Carbon.Pure.readSlice bs (step * c) step) ++ bs.drop (step * (c + 1)) := by
-    dsimp only [Carbon.Pure.readSlice]
+      (bs.take (step * c) ++ AtomSep.Pure.readSlice bs (step * c) step) ++ bs.drop (step * (c + 1)) := by
+    dsimp only [AtomSep.Pure.readSlice]
     have h1 : (bs.take (step * (c + 1))).take (step * c) = bs.take (step * c) := by
       rw [List.take_take, Nat.min_eq_left (by omega)]
     have h2 : (bs.take (step * (c + 1))).drop (step * c) = (bs.drop (step * c)).take step := by
@@ -300,8 +300,8 @@ theorem ptsTo_focus_slice {srcPtr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8
       _ = (bs.take (step * c) ++ (bs.drop (step * c)).take step) ++ bs.drop (step * (c + 1)) := by
             rw [h1, h2]
   have hl1 : (bs.take (step * c)).length = step * c := by rw [List.length_take, hbs]; omega
-  have hl2 : (Carbon.Pure.readSlice bs (step * c) step).length = step :=
-    Carbon.Pure.readSlice_length (by rw [hbs]; omega)
+  have hl2 : (AtomSep.Pure.readSlice bs (step * c) step).length = step :=
+    AtomSep.Pure.readSlice_length (by rw [hbs]; omega)
   have hl3 : (bs.drop (step * (c + 1))).length = total - step * (c + 1) := by
     rw [List.length_drop, hbs]
   nth_rw 1 [hbs_eq]

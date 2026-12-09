@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.PrekeyStartV3Accept.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `PrekeyStartV3Accept`. -/
@@ -19,9 +21,20 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.PrekeyStartV3Accept.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.PrekeyStartV3Accept.FastInputs (
-  v3FastKgInpA v3KgFilesA v3FastKgInpB v3KgFilesB v3FastInp0 v3Files0
-  v3FastInp1 v3Files1 v3FastOut1 v3FastInp2 v3Files2 v3FastOut2
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.PrekeyStartV3Accept.FastInputs (
+  v3FastKgInpARaw v3FastKgInpBRaw v3FastInp0Raw v3FastInp1Raw v3FastInp2Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.PrekeyStartV3Accept.FastInputs (
+  v3KgFilesA v3KgFilesB v3Files0 v3Files1 v3FastOut1 v3Files2 v3FastOut2
+)
+
+def v3FastKgInpA : Inputs := toCliInputs v3FastKgInpARaw
+def v3FastKgInpB : Inputs := toCliInputs v3FastKgInpBRaw
+def v3FastInp0 : Inputs := toCliInputs v3FastInp0Raw
+def v3FastInp1 : Inputs := toCliInputs v3FastInp1Raw
+def v3FastInp2 : Inputs := toCliInputs v3FastInp2Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.PrekeyStartV3Accept.Files

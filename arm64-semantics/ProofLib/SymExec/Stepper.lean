@@ -45,7 +45,7 @@ public meta import ProofLib.SymExec.FnRegistry
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64 Arm64.Obj Arm64.Process
 
@@ -139,27 +139,27 @@ theorem slice_bound_write_sym_full (fullBs newBs : List (BitVec 8))
 @[simp]
 theorem pageOf_add_lo12Mask (t : BitVec 64) :
     Arm64.Obj.pageOf t + (t &&& 0xfff#64) = t :=
-  Carbon.pageOf_add_lo12Of t
+  AtomSep.pageOf_add_lo12Of t
 
 @[simp]
 theorem pageOf_add_andOp_lo12 (t : BitVec 64) :
     Arm64.Obj.pageOf t + AndOp.and t 0xfff#64 = t :=
-  Carbon.pageOf_add_lo12Of t
+  AtomSep.pageOf_add_lo12Of t
 
 @[simp]
 theorem pageOf_add_bvAnd_lo12 (t : BitVec 64) :
     Arm64.Obj.pageOf t + BitVec.and t 0xfff#64 = t :=
-  Carbon.pageOf_add_lo12Of t
+  AtomSep.pageOf_add_lo12Of t
 
 @[simp]
 theorem bvAdd_pageOf_lo12Mask (t : BitVec 64) :
     BitVec.add (Arm64.Obj.pageOf t) (t &&& 0xfff#64) = t :=
-  Carbon.pageOf_add_lo12Of t
+  AtomSep.pageOf_add_lo12Of t
 
 @[simp]
 theorem bvAdd_pageOf_andOp_lo12 (t : BitVec 64) :
     BitVec.add (Arm64.Obj.pageOf t) (AndOp.and t 0xfff#64) = t :=
-  Carbon.pageOf_add_lo12Of t
+  AtomSep.pageOf_add_lo12Of t
 
 @[simp]
 theorem bv_sub_add_cancel {w : Nat} (x y : BitVec w) :
@@ -650,84 +650,84 @@ theorem SimdRegs.eta_eq (sr : SimdRegs) :
 
 @[simp]
 theorem readSlice_zero_cons_one (b : BitVec 8) (rest : List (BitVec 8)) :
-    Carbon.Pure.readSlice (b :: rest) 0 1 = [b] := rfl
+    AtomSep.Pure.readSlice (b :: rest) 0 1 = [b] := rfl
 
 @[simp]
 theorem readSlice_zero_leBytes16 (v : BitVec 16) :
-    Carbon.Pure.readSlice (Arm64.leBytes16 v) 0 2 = Arm64.leBytes16 v := rfl
+    AtomSep.Pure.readSlice (Arm64.leBytes16 v) 0 2 = Arm64.leBytes16 v := rfl
 
 @[simp]
 theorem readSlice_zero_leBytes16_append (v : BitVec 16) (rest : List (BitVec 8)) :
-    Carbon.Pure.readSlice (Arm64.leBytes16 v ++ rest) 0 2 = Arm64.leBytes16 v := by
-  unfold Carbon.Pure.readSlice Arm64.leBytes16
+    AtomSep.Pure.readSlice (Arm64.leBytes16 v ++ rest) 0 2 = Arm64.leBytes16 v := by
+  unfold AtomSep.Pure.readSlice Arm64.leBytes16
   rfl
 
 @[simp]
 theorem readSlice_zero_leBytes32 (v : BitVec 32) :
-    Carbon.Pure.readSlice (Arm64.leBytes32 v) 0 4 = Arm64.leBytes32 v := rfl
+    AtomSep.Pure.readSlice (Arm64.leBytes32 v) 0 4 = Arm64.leBytes32 v := rfl
 
 @[simp]
 theorem readSlice_zero_leBytes32_append (v : BitVec 32) (rest : List (BitVec 8)) :
-    Carbon.Pure.readSlice (Arm64.leBytes32 v ++ rest) 0 4 = Arm64.leBytes32 v := by
-  unfold Carbon.Pure.readSlice Arm64.leBytes32
+    AtomSep.Pure.readSlice (Arm64.leBytes32 v ++ rest) 0 4 = Arm64.leBytes32 v := by
+  unfold AtomSep.Pure.readSlice Arm64.leBytes32
   rfl
 
 @[simp]
 theorem readSlice_zero_leBytes64 (v : BitVec 64) :
-    Carbon.Pure.readSlice (Arm64.leBytes64 v) 0 8 = Arm64.leBytes64 v := rfl
+    AtomSep.Pure.readSlice (Arm64.leBytes64 v) 0 8 = Arm64.leBytes64 v := rfl
 
 @[simp]
 theorem readSlice_zero_leBytes64_append (v : BitVec 64) (rest : List (BitVec 8)) :
-    Carbon.Pure.readSlice (Arm64.leBytes64 v ++ rest) 0 8 = Arm64.leBytes64 v := by
-  unfold Carbon.Pure.readSlice Arm64.leBytes64
+    AtomSep.Pure.readSlice (Arm64.leBytes64 v ++ rest) 0 8 = Arm64.leBytes64 v := by
+  unfold AtomSep.Pure.readSlice Arm64.leBytes64
   rfl
 
 @[simp]
 theorem readSlice_zero_leBytes128 (v : BitVec 128) :
-    Carbon.Pure.readSlice (Arm64.leBytes128 v) 0 16 = Arm64.leBytes128 v := by
-  unfold Carbon.Pure.readSlice Arm64.leBytes128 Arm64.leBytes64
+    AtomSep.Pure.readSlice (Arm64.leBytes128 v) 0 16 = Arm64.leBytes128 v := by
+  unfold AtomSep.Pure.readSlice Arm64.leBytes128 Arm64.leBytes64
   rfl
 
 @[simp]
 theorem readSlice_zero_leBytes128_append (v : BitVec 128) (rest : List (BitVec 8)) :
-    Carbon.Pure.readSlice (Arm64.leBytes128 v ++ rest) 0 16 = Arm64.leBytes128 v := by
-  unfold Carbon.Pure.readSlice Arm64.leBytes128 Arm64.leBytes64
+    AtomSep.Pure.readSlice (Arm64.leBytes128 v ++ rest) 0 16 = Arm64.leBytes128 v := by
+  unfold AtomSep.Pure.readSlice Arm64.leBytes128 Arm64.leBytes64
   rfl
 
 theorem readSlice_append_right_of_le {chunk rest : List (BitVec 8)} {L off len : Nat}
     (hL : chunk.length = L) (hle : L ≤ off := by decide) :
-    Carbon.Pure.readSlice (chunk ++ rest) off len =
-      Carbon.Pure.readSlice rest (off - L) len := by
+    AtomSep.Pure.readSlice (chunk ++ rest) off len =
+      AtomSep.Pure.readSlice rest (off - L) len := by
   subst hL
-  unfold Carbon.Pure.readSlice
+  unfold AtomSep.Pure.readSlice
   rw [List.drop_append, List.drop_eq_nil_of_le hle, List.nil_append]
 
 theorem readSlice_cons_of_pos (b : BitVec 8) (rest : List (BitVec 8)) (off len : Nat)
     (h : 1 ≤ off := by decide) :
-    Carbon.Pure.readSlice (b :: rest) off len =
-      Carbon.Pure.readSlice rest (off - 1) len := by
+    AtomSep.Pure.readSlice (b :: rest) off len =
+      AtomSep.Pure.readSlice rest (off - 1) len := by
   match off, h with
   | _ + 1, _ =>
-    unfold Carbon.Pure.readSlice
+    unfold AtomSep.Pure.readSlice
     simp
 
 theorem writeSlice_zero_exact {old patch : List (BitVec 8)} (h : old.length = patch.length) :
-    Carbon.Pure.writeSlice old 0 patch = patch := by
-  unfold Carbon.Pure.writeSlice
+    AtomSep.Pure.writeSlice old 0 patch = patch := by
+  unfold AtomSep.Pure.writeSlice
   simp [List.drop_eq_nil_of_le (Nat.le_of_eq h)]
 
 theorem writeSlice_append_left_exact {chunk rest patch : List (BitVec 8)}
     (h : chunk.length = patch.length) :
-    Carbon.Pure.writeSlice (chunk ++ rest) 0 patch = patch ++ rest := by
-  unfold Carbon.Pure.writeSlice
+    AtomSep.Pure.writeSlice (chunk ++ rest) 0 patch = patch ++ rest := by
+  unfold AtomSep.Pure.writeSlice
   rw [List.take_zero, List.nil_append, Nat.zero_add, ← h, List.drop_left]
 
 theorem writeSlice_append_right_of_le {chunk rest patch : List (BitVec 8)} {L off : Nat}
     (hL : chunk.length = L) (hle : L ≤ off := by decide) :
-    Carbon.Pure.writeSlice (chunk ++ rest) off patch =
-      chunk ++ Carbon.Pure.writeSlice rest (off - L) patch := by
+    AtomSep.Pure.writeSlice (chunk ++ rest) off patch =
+      chunk ++ AtomSep.Pure.writeSlice rest (off - L) patch := by
   subst hL
-  unfold Carbon.Pure.writeSlice
+  unfold AtomSep.Pure.writeSlice
   have htake : (chunk ++ rest).take off = chunk ++ rest.take (off - chunk.length) := by
     rw [List.take_append, List.take_of_length_le hle]
   have hdrop : (chunk ++ rest).drop (off + patch.length) =
@@ -738,27 +738,27 @@ theorem writeSlice_append_right_of_le {chunk rest patch : List (BitVec 8)} {L of
   simp only [htake, hdrop, List.append_assoc]
 
 theorem readSlice_zero_full {bs : List (BitVec 8)} {w : Nat} (h : bs.length = w) :
-    Carbon.Pure.readSlice bs 0 w = bs := by
+    AtomSep.Pure.readSlice bs 0 w = bs := by
   subst h
-  unfold Carbon.Pure.readSlice
+  unfold AtomSep.Pure.readSlice
   simp
 
 theorem readSlice_append_left_of_le {chunk rest : List (BitVec 8)} {L off len : Nat}
     (hL : chunk.length = L) (hle : off + len ≤ L := by decide) :
-    Carbon.Pure.readSlice (chunk ++ rest) off len = Carbon.Pure.readSlice chunk off len := by
+    AtomSep.Pure.readSlice (chunk ++ rest) off len = AtomSep.Pure.readSlice chunk off len := by
   subst hL
-  unfold Carbon.Pure.readSlice
+  unfold AtomSep.Pure.readSlice
   rw [List.drop_append]
   have hlen : len ≤ (chunk.drop off).length := by simp; omega
   rw [List.take_append_of_le_length hlen]
 
 theorem readSlice_append_span_of_le {chunk rest : List (BitVec 8)} {L off len : Nat}
     (hL : chunk.length = L) (h1 : off ≤ L := by decide) (h2 : L ≤ off + len := by decide) :
-    Carbon.Pure.readSlice (chunk ++ rest) off len =
-      Carbon.Pure.readSlice chunk off (L - off) ++
-        Carbon.Pure.readSlice rest 0 (off + len - L) := by
+    AtomSep.Pure.readSlice (chunk ++ rest) off len =
+      AtomSep.Pure.readSlice chunk off (L - off) ++
+        AtomSep.Pure.readSlice rest 0 (off + len - L) := by
   subst hL
-  unfold Carbon.Pure.readSlice
+  unfold AtomSep.Pure.readSlice
   rw [List.drop_zero, List.drop_append, Nat.sub_eq_zero_of_le h1, List.drop_zero, List.take_append]
   have hdl : (chunk.drop off).length = chunk.length - off := List.length_drop
   have htake1 : (chunk.drop off).take len = (chunk.drop off).take (chunk.length - off) := by
@@ -769,10 +769,10 @@ theorem readSlice_append_span_of_le {chunk rest : List (BitVec 8)} {L off len : 
 
 theorem writeSlice_append_left_of_le {chunk rest patch : List (BitVec 8)} {L P off : Nat}
     (hL : chunk.length = L) (hP : patch.length = P) (hle : off + P ≤ L := by decide) :
-    Carbon.Pure.writeSlice (chunk ++ rest) off patch =
-      Carbon.Pure.writeSlice chunk off patch ++ rest := by
+    AtomSep.Pure.writeSlice (chunk ++ rest) off patch =
+      AtomSep.Pure.writeSlice chunk off patch ++ rest := by
   subst hL hP
-  unfold Carbon.Pure.writeSlice
+  unfold AtomSep.Pure.writeSlice
   have htake : (chunk ++ rest).take off = chunk.take off :=
     List.take_append_of_le_length (by omega)
   have hdrop : (chunk ++ rest).drop (off + patch.length) =
@@ -783,11 +783,11 @@ theorem writeSlice_append_left_of_le {chunk rest patch : List (BitVec 8)} {L P o
 theorem writeSlice_append_span_of_le {chunk rest patch : List (BitVec 8)} {L P off : Nat}
     (hL : chunk.length = L) (hP : patch.length = P)
     (h1 : off < L := by decide) (h2 : L < off + P := by decide) :
-    Carbon.Pure.writeSlice (chunk ++ rest) off patch =
-      Carbon.Pure.writeSlice chunk off (Carbon.Pure.readSlice patch 0 (L - off)) ++
-        Carbon.Pure.writeSlice rest 0 (Carbon.Pure.readSlice patch (L - off) (off + P - L)) := by
+    AtomSep.Pure.writeSlice (chunk ++ rest) off patch =
+      AtomSep.Pure.writeSlice chunk off (AtomSep.Pure.readSlice patch 0 (L - off)) ++
+        AtomSep.Pure.writeSlice rest 0 (AtomSep.Pure.readSlice patch (L - off) (off + P - L)) := by
   subst hL hP
-  unfold Carbon.Pure.writeSlice Carbon.Pure.readSlice
+  unfold AtomSep.Pure.writeSlice AtomSep.Pure.readSlice
   have htakeL : (chunk ++ rest).take off = chunk.take off :=
     List.take_append_of_le_length (by omega)
   have hdropL : (chunk ++ rest).drop (off + patch.length) =
@@ -808,14 +808,14 @@ theorem writeSlice_append_span_of_le {chunk rest patch : List (BitVec 8)} {L P o
 
 @[simp]
 theorem readSlice_zero_leBytes128_eight (v : BitVec 128) :
-    Carbon.Pure.readSlice (Arm64.leBytes128 v) 0 8 = Arm64.leBytes64 (v.extractLsb' 0 64) := by
+    AtomSep.Pure.readSlice (Arm64.leBytes128 v) 0 8 = Arm64.leBytes64 (v.extractLsb' 0 64) := by
   unfold Arm64.leBytes128
   exact readSlice_zero_leBytes64_append _ _
 
 @[simp]
 theorem readSlice_eight_leBytes128_eight (v : BitVec 128) :
-    Carbon.Pure.readSlice (Arm64.leBytes128 v) 8 8 = Arm64.leBytes64 (v.extractLsb' 64 64) := by
-  unfold Arm64.leBytes128 Carbon.Pure.readSlice Arm64.leBytes64
+    AtomSep.Pure.readSlice (Arm64.leBytes128 v) 8 8 = Arm64.leBytes64 (v.extractLsb' 64 64) := by
+  unfold Arm64.leBytes128 AtomSep.Pure.readSlice Arm64.leBytes64
   rfl
 
 @[simp]
@@ -883,9 +883,9 @@ theorem word128OfBytesLE_replicate_zero (n off : Nat) :
 
 @[simp]
 theorem readSlice_replicate_zero (n off len : Nat) :
-    Carbon.Pure.readSlice (List.replicate n 0#8) off len =
+    AtomSep.Pure.readSlice (List.replicate n 0#8) off len =
       List.replicate (min len (n - off)) 0#8 := by
-  simp [Carbon.Pure.readSlice]
+  simp [AtomSep.Pure.readSlice]
 
 /-! ## 3. `Reaches` Congruence, Stack Frame, & Return Combinators -/
 
@@ -1123,7 +1123,7 @@ theorem step_atom_memRead_slice_noReloc {onExit : ProcessOutcome → Prop}
     (haddr : addr = base + BitVec.ofNat 64 offSlice)
     (hbnd : offSlice + width ≤ fullBs.length)
     (hfin : evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb
-      (Carbon.Pure.readSlice fullBs offSlice width) = some (nextPc, rb'))
+      (AtomSep.Pure.readSlice fullBs offSlice width) = some (nextPc, rb'))
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base dq fullBs ∗ R) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsTo base dq fullBs ∗ R) post :=
@@ -1194,7 +1194,7 @@ theorem step_atom_memWrite_slice_noReloc {onExit : ProcessOutcome → Prop}
     (haddr : addr = base + BitVec.ofNat 64 offSlice)
     (hbnd : offSlice + newBs.length ≤ fullBs.length)
     (hcont : Reaches onExit nextPc
-      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (Carbon.Pure.writeSlice fullBs offSlice newBs) ∗ R)
+      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (AtomSep.Pure.writeSlice fullBs offSlice newBs) ∗ R)
       post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsTo base .full fullBs ∗ R) post :=
@@ -1352,9 +1352,9 @@ theorem step_atom_memRmw_slice_noReloc {onExit : ProcessOutcome → Prop}
     (haddr : addr = base + BitVec.ofNat 64 offSlice)
     (hbnd : offSlice + width ≤ fullBs.length)
     (hfin : evalMemRmwFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb
-      (Carbon.Pure.readSlice fullBs offSlice width) = some (newBs, nextPc, rb'))
+      (AtomSep.Pure.readSlice fullBs offSlice width) = some (newBs, nextPc, rb'))
     (hcont : Reaches onExit nextPc
-      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (Carbon.Pure.writeSlice fullBs offSlice newBs) ∗ R)
+      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (AtomSep.Pure.writeSlice fullBs offSlice newBs) ∗ R)
       post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsTo base .full fullBs ∗ R) post :=
@@ -1410,7 +1410,7 @@ theorem step_atom_stxr_slice_noReloc {onExit : ProcessOutcome → Prop}
     (hnew : evalStxrBytes sz rt rb = newBs)
     (hcont_ok : Reaches onExit ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64)
       (ctx ∗ regsOwn (rb.writeReg .W32 rs 0#64) ∗
-        ptsTo base .full (Carbon.Pure.writeSlice fullBs offSlice newBs) ∗ exclFuel k ∗ R) post)
+        ptsTo base .full (AtomSep.Pure.writeSlice fullBs offSlice newBs) ∗ exclFuel k ∗ R) post)
     (hcont_fail : 0 < k → Reaches onExit ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64)
       (ctx ∗ regsOwn (rb.writeReg .W32 rs 1#64) ∗
         ptsTo base .full fullBs ∗ exclFuel (k - 1) ∗ R) post) :
@@ -2224,11 +2224,11 @@ private theorem and_xffff0000_eq_of_lt (t : BitVec 64) (ht : t.toNat < 2 ^ 32) :
   have hm : (0xffffffff#64 &&& 0xffff0000#64 : BitVec 64) =
       0xffffffff#64 &&& 0xffffffffffff0000#64 := rfl
   calc t &&& 0xffff0000#64
-      = (t &&& 0xffffffff#64) &&& 0xffff0000#64 := by rw [Carbon.and_u32Max_of_lt t ht]
+      = (t &&& 0xffffffff#64) &&& 0xffff0000#64 := by rw [AtomSep.and_u32Max_of_lt t ht]
     _ = t &&& (0xffffffff#64 &&& 0xffff0000#64) := BitVec.and_assoc _ _ _
     _ = t &&& (0xffffffff#64 &&& 0xffffffffffff0000#64) := by rw [hm]
     _ = (t &&& 0xffffffff#64) &&& 0xffffffffffff0000#64 := (BitVec.and_assoc _ _ _).symm
-    _ = t &&& 0xffffffffffff0000#64 := by rw [Carbon.and_u32Max_of_lt t ht]
+    _ = t &&& 0xffffffffffff0000#64 := by rw [AtomSep.and_u32Max_of_lt t ht]
 
 /-- Combining a split `TLSIE -> LE` `MOVZ Xd, #:tprel_g1:t, LSL #16` (`t &&& 0xffffffffffff0000#64`)
     followed by `MOVK Xd, #:tprel_g0_nc:t` yields `t`. -/
@@ -2683,7 +2683,7 @@ theorem step_atom_ldstLo12_memRead_slice {onExit : ProcessOutcome → Prop}
     (haddr : addr = base + BitVec.ofNat 64 offSlice)
     (hbnd : offSlice + width ≤ fullBs.length)
     (hfin : evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb
-      (Carbon.Pure.readSlice fullBs offSlice width) = some (nextPc, rb'))
+      (AtomSep.Pure.readSlice fullBs offSlice width) = some (nextPc, rb'))
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base dq fullBs ∗ R) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsTo base dq fullBs ∗ R) post :=
@@ -2760,7 +2760,7 @@ theorem step_atom_ldstLo12_memWrite_slice {onExit : ProcessOutcome → Prop}
     (haddr : addr = base + BitVec.ofNat 64 offSlice)
     (hbnd : offSlice + newBs.length ≤ fullBs.length)
     (hcont : Reaches onExit nextPc
-      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (Carbon.Pure.writeSlice fullBs offSlice newBs) ∗ R)
+      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (AtomSep.Pure.writeSlice fullBs offSlice newBs) ∗ R)
       post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsTo base .full fullBs ∗ R) post :=
@@ -3208,21 +3208,21 @@ theorem sp_bound_of_nested_sub {sp : BitVec 64} {n1 n2 sum : Nat}
 theorem length_writeSlice_of_eq {bs patch : List (BitVec 8)} {off nFull nPatch : Nat}
     (hfull : bs.length = nFull) (hpatch : patch.length = nPatch)
     (hbnd : decide (off + nPatch ≤ nFull) = true) :
-    (Carbon.Pure.writeSlice bs off patch).length = nFull := by
+    (AtomSep.Pure.writeSlice bs off patch).length = nFull := by
   have hb : off + patch.length ≤ bs.length := by
     have h0 := of_decide_eq_true hbnd
     omega
-  exact (Carbon.Pure.writeSlice_length hb).trans hfull
+  exact (AtomSep.Pure.writeSlice_length hb).trans hfull
 
 /-- Compute `(readSlice bs off len).length = nLen` from known piece lengths and a decidable bound. -/
 theorem length_readSlice_of_eq {bs : List (BitVec 8)} {off len nFull nLen : Nat}
     (hfull : bs.length = nFull) (hlen : len = nLen)
     (hbnd : decide (off + nLen ≤ nFull) = true) :
-    (Carbon.Pure.readSlice bs off len).length = nLen := by
+    (AtomSep.Pure.readSlice bs off len).length = nLen := by
   have hb : off + len ≤ bs.length := by
     have h0 := of_decide_eq_true hbnd
     omega
-  exact (Carbon.Pure.readSlice_length hb).trans hlen
+  exact (AtomSep.Pure.readSlice_length hb).trans hlen
 
 /-- Compute `(bs.take len).length = outLen` from known list and slice lengths. -/
 theorem length_take_of_eq {bs : List (BitVec 8)} {len nFull nLen outLen : Nat}
@@ -3272,7 +3272,7 @@ theorem step_word_memRead_slice {onExit : ProcessOutcome → Prop}
     (haddr : addr = base + BitVec.ofNat 64 offSlice)
     (hbnd : offSlice + width ≤ fullBs.length)
     (hfin : evalMemReadFinish? (pl.atomAddr atomId + BitVec.ofNat 64 off) inst rb
-      (Carbon.Pure.readSlice fullBs offSlice width) = some (nextPc, rb'))
+      (AtomSep.Pure.readSlice fullBs offSlice width) = some (nextPc, rb'))
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base dq fullBs ∗ R) post) :
     Reaches onExit (pl.atomAddr atomId + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsTo base dq fullBs ∗ R) post :=
@@ -3328,7 +3328,7 @@ theorem step_word_memWrite_slice {onExit : ProcessOutcome → Prop}
     (haddr : addr = base + BitVec.ofNat 64 offSlice)
     (hbnd : offSlice + newBs.length ≤ fullBs.length)
     (hcont : Reaches onExit nextPc
-      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (Carbon.Pure.writeSlice fullBs offSlice newBs) ∗ R)
+      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (AtomSep.Pure.writeSlice fullBs offSlice newBs) ∗ R)
       post) :
     Reaches onExit (pl.atomAddr atomId + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsTo base .full fullBs ∗ R) post :=
@@ -3451,9 +3451,9 @@ theorem step_word_memRmw_slice {onExit : ProcessOutcome → Prop}
     (haddr : addr = base + BitVec.ofNat 64 offSlice)
     (hbnd : offSlice + width ≤ fullBs.length)
     (hfin : evalMemRmwFinish? (pl.atomAddr atomId + BitVec.ofNat 64 off) inst rb
-      (Carbon.Pure.readSlice fullBs offSlice width) = some (newBs, nextPc, rb'))
+      (AtomSep.Pure.readSlice fullBs offSlice width) = some (newBs, nextPc, rb'))
     (hcont : Reaches onExit nextPc
-      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (Carbon.Pure.writeSlice fullBs offSlice newBs) ∗ R)
+      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (AtomSep.Pure.writeSlice fullBs offSlice newBs) ∗ R)
       post) :
     Reaches onExit (pl.atomAddr atomId + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsTo base .full fullBs ∗ R) post :=
@@ -3499,7 +3499,7 @@ theorem step_word_stxr_slice {onExit : ProcessOutcome → Prop}
     (hnew : evalStxrBytes sz rt rb = newBs)
     (hcont_ok : Reaches onExit ((pl.atomAddr atomId + BitVec.ofNat 64 off) + 4#64)
       (ctx ∗ regsOwn (rb.writeReg .W32 rs 0#64) ∗
-        ptsTo base .full (Carbon.Pure.writeSlice fullBs offSlice newBs) ∗ exclFuel k ∗ R) post)
+        ptsTo base .full (AtomSep.Pure.writeSlice fullBs offSlice newBs) ∗ exclFuel k ∗ R) post)
     (hcont_fail : 0 < k → Reaches onExit ((pl.atomAddr atomId + BitVec.ofNat 64 off) + 4#64)
       (ctx ∗ regsOwn (rb.writeReg .W32 rs 1#64) ∗
         ptsTo base .full fullBs ∗ exclFuel (k - 1) ∗ R) post) :
@@ -3924,7 +3924,7 @@ theorem step_singleReloc_ldstLo12_memRead_slice {onExit : ProcessOutcome → Pro
     (haddr : addr = base + BitVec.ofNat 64 offSlice)
     (hbnd : offSlice + width ≤ fullBs.length)
     (hfin : evalMemReadFinish? (pl.atomAddr atomId + BitVec.ofNat 64 off) inst rb
-      (Carbon.Pure.readSlice fullBs offSlice width) = some (nextPc, rb'))
+      (AtomSep.Pure.readSlice fullBs offSlice width) = some (nextPc, rb'))
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base dq fullBs ∗ R) post) :
     Reaches onExit (pl.atomAddr atomId + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsTo base dq fullBs ∗ R) post :=
@@ -3989,7 +3989,7 @@ theorem step_singleReloc_ldstLo12_memWrite_slice {onExit : ProcessOutcome → Pr
     (haddr : addr = base + BitVec.ofNat 64 offSlice)
     (hbnd : offSlice + newBs.length ≤ fullBs.length)
     (hcont : Reaches onExit nextPc
-      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (Carbon.Pure.writeSlice fullBs offSlice newBs) ∗ R)
+      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (AtomSep.Pure.writeSlice fullBs offSlice newBs) ∗ R)
       post) :
     Reaches onExit (pl.atomAddr atomId + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsTo base .full fullBs ∗ R) post :=
@@ -4219,7 +4219,7 @@ theorem memWidth_isAligned_shiftLeft_bv {sz : MemWidth} {x s : BitVec 64}
   rw [BitVec.shiftLeft_eq']
   exact memWidth_isAligned_shiftLeft_nat hs
 
-end Carbon
+end AtomSep
 
 end
 
@@ -4233,7 +4233,7 @@ unfolding bit-loops on symbolic operands.
 -/
 public section
 
-namespace Carbon
+namespace AtomSep
 
 open Lean Meta Simp
 
@@ -4327,7 +4327,345 @@ theorem evalCondSelectPure_csinv_xzr (pc : BitVec 64) (w : Arm64.Width) (rd rn :
   rw [hz]
   rfl
 
-end Carbon
+/-! ### `O(1)` Concrete-Index Register & Evaluator Dispatch Lemmas (Zero Kernel Unfolding) -/
+
+theorem readGpr_0  (rb : MachineRegs) : rb.readGpr  0#5 = rb.x0  := rfl
+theorem readGpr_1  (rb : MachineRegs) : rb.readGpr  1#5 = rb.x1  := rfl
+theorem readGpr_2  (rb : MachineRegs) : rb.readGpr  2#5 = rb.x2  := rfl
+theorem readGpr_3  (rb : MachineRegs) : rb.readGpr  3#5 = rb.x3  := rfl
+theorem readGpr_4  (rb : MachineRegs) : rb.readGpr  4#5 = rb.x4  := rfl
+theorem readGpr_5  (rb : MachineRegs) : rb.readGpr  5#5 = rb.x5  := rfl
+theorem readGpr_6  (rb : MachineRegs) : rb.readGpr  6#5 = rb.x6  := rfl
+theorem readGpr_7  (rb : MachineRegs) : rb.readGpr  7#5 = rb.x7  := rfl
+theorem readGpr_8  (rb : MachineRegs) : rb.readGpr  8#5 = rb.x8  := rfl
+theorem readGpr_9  (rb : MachineRegs) : rb.readGpr  9#5 = rb.x9  := rfl
+theorem readGpr_10 (rb : MachineRegs) : rb.readGpr 10#5 = rb.x10 := rfl
+theorem readGpr_11 (rb : MachineRegs) : rb.readGpr 11#5 = rb.x11 := rfl
+theorem readGpr_12 (rb : MachineRegs) : rb.readGpr 12#5 = rb.x12 := rfl
+theorem readGpr_13 (rb : MachineRegs) : rb.readGpr 13#5 = rb.x13 := rfl
+theorem readGpr_14 (rb : MachineRegs) : rb.readGpr 14#5 = rb.x14 := rfl
+theorem readGpr_15 (rb : MachineRegs) : rb.readGpr 15#5 = rb.x15 := rfl
+theorem readGpr_16 (rb : MachineRegs) : rb.readGpr 16#5 = rb.x16 := rfl
+theorem readGpr_17 (rb : MachineRegs) : rb.readGpr 17#5 = rb.x17 := rfl
+theorem readGpr_18 (rb : MachineRegs) : rb.readGpr 18#5 = rb.x18 := rfl
+theorem readGpr_19 (rb : MachineRegs) : rb.readGpr 19#5 = rb.x19 := rfl
+theorem readGpr_20 (rb : MachineRegs) : rb.readGpr 20#5 = rb.x20 := rfl
+theorem readGpr_21 (rb : MachineRegs) : rb.readGpr 21#5 = rb.x21 := rfl
+theorem readGpr_22 (rb : MachineRegs) : rb.readGpr 22#5 = rb.x22 := rfl
+theorem readGpr_23 (rb : MachineRegs) : rb.readGpr 23#5 = rb.x23 := rfl
+theorem readGpr_24 (rb : MachineRegs) : rb.readGpr 24#5 = rb.x24 := rfl
+theorem readGpr_25 (rb : MachineRegs) : rb.readGpr 25#5 = rb.x25 := rfl
+theorem readGpr_26 (rb : MachineRegs) : rb.readGpr 26#5 = rb.x26 := rfl
+theorem readGpr_27 (rb : MachineRegs) : rb.readGpr 27#5 = rb.x27 := rfl
+theorem readGpr_28 (rb : MachineRegs) : rb.readGpr 28#5 = rb.x28 := rfl
+theorem readGpr_29 (rb : MachineRegs) : rb.readGpr 29#5 = rb.x29 := rfl
+theorem readGpr_30 (rb : MachineRegs) : rb.readGpr 30#5 = rb.x30 := rfl
+theorem readGpr_31 (rb : MachineRegs) : rb.readGpr 31#5 = 0#64   := rfl
+
+theorem writeGpr_0  (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr  0#5 v = { rb with x0  := v } := rfl
+theorem writeGpr_1  (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr  1#5 v = { rb with x1  := v } := rfl
+theorem writeGpr_2  (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr  2#5 v = { rb with x2  := v } := rfl
+theorem writeGpr_3  (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr  3#5 v = { rb with x3  := v } := rfl
+theorem writeGpr_4  (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr  4#5 v = { rb with x4  := v } := rfl
+theorem writeGpr_5  (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr  5#5 v = { rb with x5  := v } := rfl
+theorem writeGpr_6  (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr  6#5 v = { rb with x6  := v } := rfl
+theorem writeGpr_7  (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr  7#5 v = { rb with x7  := v } := rfl
+theorem writeGpr_8  (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr  8#5 v = { rb with x8  := v } := rfl
+theorem writeGpr_9  (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr  9#5 v = { rb with x9  := v } := rfl
+theorem writeGpr_10 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 10#5 v = { rb with x10 := v } := rfl
+theorem writeGpr_11 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 11#5 v = { rb with x11 := v } := rfl
+theorem writeGpr_12 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 12#5 v = { rb with x12 := v } := rfl
+theorem writeGpr_13 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 13#5 v = { rb with x13 := v } := rfl
+theorem writeGpr_14 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 14#5 v = { rb with x14 := v } := rfl
+theorem writeGpr_15 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 15#5 v = { rb with x15 := v } := rfl
+theorem writeGpr_16 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 16#5 v = { rb with x16 := v } := rfl
+theorem writeGpr_17 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 17#5 v = { rb with x17 := v } := rfl
+theorem writeGpr_18 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 18#5 v = { rb with x18 := v } := rfl
+theorem writeGpr_19 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 19#5 v = { rb with x19 := v } := rfl
+theorem writeGpr_20 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 20#5 v = { rb with x20 := v } := rfl
+theorem writeGpr_21 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 21#5 v = { rb with x21 := v } := rfl
+theorem writeGpr_22 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 22#5 v = { rb with x22 := v } := rfl
+theorem writeGpr_23 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 23#5 v = { rb with x23 := v } := rfl
+theorem writeGpr_24 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 24#5 v = { rb with x24 := v } := rfl
+theorem writeGpr_25 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 25#5 v = { rb with x25 := v } := rfl
+theorem writeGpr_26 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 26#5 v = { rb with x26 := v } := rfl
+theorem writeGpr_27 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 27#5 v = { rb with x27 := v } := rfl
+theorem writeGpr_28 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 28#5 v = { rb with x28 := v } := rfl
+theorem writeGpr_29 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 29#5 v = { rb with x29 := v } := rfl
+theorem writeGpr_30 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 30#5 v = { rb with x30 := v } := rfl
+theorem writeGpr_31 (rb : MachineRegs) (v : BitVec 64) : rb.writeGpr 31#5 v = rb                   := rfl
+
+theorem simdRead_0  (sr : SimdRegs) : sr.read  0#5 = sr.v0  := rfl
+theorem simdRead_1  (sr : SimdRegs) : sr.read  1#5 = sr.v1  := rfl
+theorem simdRead_2  (sr : SimdRegs) : sr.read  2#5 = sr.v2  := rfl
+theorem simdRead_3  (sr : SimdRegs) : sr.read  3#5 = sr.v3  := rfl
+theorem simdRead_4  (sr : SimdRegs) : sr.read  4#5 = sr.v4  := rfl
+theorem simdRead_5  (sr : SimdRegs) : sr.read  5#5 = sr.v5  := rfl
+theorem simdRead_6  (sr : SimdRegs) : sr.read  6#5 = sr.v6  := rfl
+theorem simdRead_7  (sr : SimdRegs) : sr.read  7#5 = sr.v7  := rfl
+theorem simdRead_8  (sr : SimdRegs) : sr.read  8#5 = sr.v8  := rfl
+theorem simdRead_9  (sr : SimdRegs) : sr.read  9#5 = sr.v9  := rfl
+theorem simdRead_10 (sr : SimdRegs) : sr.read 10#5 = sr.v10 := rfl
+theorem simdRead_11 (sr : SimdRegs) : sr.read 11#5 = sr.v11 := rfl
+theorem simdRead_12 (sr : SimdRegs) : sr.read 12#5 = sr.v12 := rfl
+theorem simdRead_13 (sr : SimdRegs) : sr.read 13#5 = sr.v13 := rfl
+theorem simdRead_14 (sr : SimdRegs) : sr.read 14#5 = sr.v14 := rfl
+theorem simdRead_15 (sr : SimdRegs) : sr.read 15#5 = sr.v15 := rfl
+theorem simdRead_16 (sr : SimdRegs) : sr.read 16#5 = sr.v16 := rfl
+theorem simdRead_17 (sr : SimdRegs) : sr.read 17#5 = sr.v17 := rfl
+theorem simdRead_18 (sr : SimdRegs) : sr.read 18#5 = sr.v18 := rfl
+theorem simdRead_19 (sr : SimdRegs) : sr.read 19#5 = sr.v19 := rfl
+theorem simdRead_20 (sr : SimdRegs) : sr.read 20#5 = sr.v20 := rfl
+theorem simdRead_21 (sr : SimdRegs) : sr.read 21#5 = sr.v21 := rfl
+theorem simdRead_22 (sr : SimdRegs) : sr.read 22#5 = sr.v22 := rfl
+theorem simdRead_23 (sr : SimdRegs) : sr.read 23#5 = sr.v23 := rfl
+theorem simdRead_24 (sr : SimdRegs) : sr.read 24#5 = sr.v24 := rfl
+theorem simdRead_25 (sr : SimdRegs) : sr.read 25#5 = sr.v25 := rfl
+theorem simdRead_26 (sr : SimdRegs) : sr.read 26#5 = sr.v26 := rfl
+theorem simdRead_27 (sr : SimdRegs) : sr.read 27#5 = sr.v27 := rfl
+theorem simdRead_28 (sr : SimdRegs) : sr.read 28#5 = sr.v28 := rfl
+theorem simdRead_29 (sr : SimdRegs) : sr.read 29#5 = sr.v29 := rfl
+theorem simdRead_30 (sr : SimdRegs) : sr.read 30#5 = sr.v30 := rfl
+theorem simdRead_31 (sr : SimdRegs) : sr.read 31#5 = sr.v31 := rfl
+
+theorem simdWrite_0  (sr : SimdRegs) (v : BitVec 128) : sr.write  0#5 v = { sr with v0  := v } := rfl
+theorem simdWrite_1  (sr : SimdRegs) (v : BitVec 128) : sr.write  1#5 v = { sr with v1  := v } := rfl
+theorem simdWrite_2  (sr : SimdRegs) (v : BitVec 128) : sr.write  2#5 v = { sr with v2  := v } := rfl
+theorem simdWrite_3  (sr : SimdRegs) (v : BitVec 128) : sr.write  3#5 v = { sr with v3  := v } := rfl
+theorem simdWrite_4  (sr : SimdRegs) (v : BitVec 128) : sr.write  4#5 v = { sr with v4  := v } := rfl
+theorem simdWrite_5  (sr : SimdRegs) (v : BitVec 128) : sr.write  5#5 v = { sr with v5  := v } := rfl
+theorem simdWrite_6  (sr : SimdRegs) (v : BitVec 128) : sr.write  6#5 v = { sr with v6  := v } := rfl
+theorem simdWrite_7  (sr : SimdRegs) (v : BitVec 128) : sr.write  7#5 v = { sr with v7  := v } := rfl
+theorem simdWrite_8  (sr : SimdRegs) (v : BitVec 128) : sr.write  8#5 v = { sr with v8  := v } := rfl
+theorem simdWrite_9  (sr : SimdRegs) (v : BitVec 128) : sr.write  9#5 v = { sr with v9  := v } := rfl
+theorem simdWrite_10 (sr : SimdRegs) (v : BitVec 128) : sr.write 10#5 v = { sr with v10 := v } := rfl
+theorem simdWrite_11 (sr : SimdRegs) (v : BitVec 128) : sr.write 11#5 v = { sr with v11 := v } := rfl
+theorem simdWrite_12 (sr : SimdRegs) (v : BitVec 128) : sr.write 12#5 v = { sr with v12 := v } := rfl
+theorem simdWrite_13 (sr : SimdRegs) (v : BitVec 128) : sr.write 13#5 v = { sr with v13 := v } := rfl
+theorem simdWrite_14 (sr : SimdRegs) (v : BitVec 128) : sr.write 14#5 v = { sr with v14 := v } := rfl
+theorem simdWrite_15 (sr : SimdRegs) (v : BitVec 128) : sr.write 15#5 v = { sr with v15 := v } := rfl
+theorem simdWrite_16 (sr : SimdRegs) (v : BitVec 128) : sr.write 16#5 v = { sr with v16 := v } := rfl
+theorem simdWrite_17 (sr : SimdRegs) (v : BitVec 128) : sr.write 17#5 v = { sr with v17 := v } := rfl
+theorem simdWrite_18 (sr : SimdRegs) (v : BitVec 128) : sr.write 18#5 v = { sr with v18 := v } := rfl
+theorem simdWrite_19 (sr : SimdRegs) (v : BitVec 128) : sr.write 19#5 v = { sr with v19 := v } := rfl
+theorem simdWrite_20 (sr : SimdRegs) (v : BitVec 128) : sr.write 20#5 v = { sr with v20 := v } := rfl
+theorem simdWrite_21 (sr : SimdRegs) (v : BitVec 128) : sr.write 21#5 v = { sr with v21 := v } := rfl
+theorem simdWrite_22 (sr : SimdRegs) (v : BitVec 128) : sr.write 22#5 v = { sr with v22 := v } := rfl
+theorem simdWrite_23 (sr : SimdRegs) (v : BitVec 128) : sr.write 23#5 v = { sr with v23 := v } := rfl
+theorem simdWrite_24 (sr : SimdRegs) (v : BitVec 128) : sr.write 24#5 v = { sr with v24 := v } := rfl
+theorem simdWrite_25 (sr : SimdRegs) (v : BitVec 128) : sr.write 25#5 v = { sr with v25 := v } := rfl
+theorem simdWrite_26 (sr : SimdRegs) (v : BitVec 128) : sr.write 26#5 v = { sr with v26 := v } := rfl
+theorem simdWrite_27 (sr : SimdRegs) (v : BitVec 128) : sr.write 27#5 v = { sr with v27 := v } := rfl
+theorem simdWrite_28 (sr : SimdRegs) (v : BitVec 128) : sr.write 28#5 v = { sr with v28 := v } := rfl
+theorem simdWrite_29 (sr : SimdRegs) (v : BitVec 128) : sr.write 29#5 v = { sr with v29 := v } := rfl
+theorem simdWrite_30 (sr : SimdRegs) (v : BitVec 128) : sr.write 30#5 v = { sr with v30 := v } := rfl
+theorem simdWrite_31 (sr : SimdRegs) (v : BitVec 128) : sr.write 31#5 v = { sr with v31 := v } := rfl
+
+theorem readReg64_gpr (rb : MachineRegs) (idx : BitVec 5) :
+    rb.readReg64 (.gpr idx) = rb.readGpr idx := rfl
+theorem readReg64_sp (rb : MachineRegs) :
+    rb.readReg64 .sp = rb.sp := rfl
+theorem readReg64_xzr (rb : MachineRegs) :
+    rb.readReg64 .xzr = 0#64 := rfl
+theorem readReg_W64 (rb : MachineRegs) (r : Arm64.Reg) :
+    rb.readReg .W64 r = rb.readReg64 r := rfl
+theorem readReg_W32 (rb : MachineRegs) (r : Arm64.Reg) :
+    rb.readReg .W32 r = BitVec.zeroExtend 64 (BitVec.truncate 32 (rb.readReg64 r)) := rfl
+
+theorem writeReg64_gpr (rb : MachineRegs) (idx : BitVec 5) (v : BitVec 64) :
+    rb.writeReg64 (.gpr idx) v = rb.writeGpr idx v := rfl
+theorem writeReg64_sp (rb : MachineRegs) (v : BitVec 64) :
+    rb.writeReg64 .sp v = { rb with sp := v } := rfl
+theorem writeReg64_xzr (rb : MachineRegs) (v : BitVec 64) :
+    rb.writeReg64 .xzr v = rb := rfl
+theorem writeReg_W64 (rb : MachineRegs) (r : Arm64.Reg) (v : BitVec 64) :
+    rb.writeReg .W64 r v = rb.writeReg64 r v := rfl
+theorem writeReg_W32 (rb : MachineRegs) (r : Arm64.Reg) (v : BitVec 64) :
+    rb.writeReg .W32 r v = rb.writeReg64 r (BitVec.zeroExtend 64 (BitVec.truncate 32 v)) := rfl
+
+theorem readVReg128_eq (rb : MachineRegs) (idx : BitVec 5) :
+    rb.readVReg128 idx = rb.simd.read idx := rfl
+theorem writeVReg128_eq (rb : MachineRegs) (idx : BitVec 5) (v : BitVec 128) :
+    rb.writeVReg128 idx v = { rb with simd := rb.simd.write idx v } := rfl
+theorem setPState_eq (rb : MachineRegs) (ps : Arm64.PState) :
+    rb.setPState ps = { rb with pstate := ps } := rfl
+theorem setFpsr_eq (rb : MachineRegs) (f : BitVec 32) :
+    rb.setFpsr f = { rb with fpsr := f } := rfl
+theorem orFpsr_eq (rb : MachineRegs) (f : BitVec 32) :
+    rb.orFpsr f = { rb with fpsr := rb.fpsr ||| f } := rfl
+
+theorem stepper_evalPureInstr?_adr (pc : BitVec 64) (page : Bool) (rd : Arm64.Reg) (off : BitVec 64)
+    (rb : MachineRegs) :
+    evalPureInstr? pc (.adr page rd off) rb = some (evalAdrPure pc page rd off rb) := rfl
+theorem evalPureInstr?_addSubImm (pc : BitVec 64) (w : Arm64.Width) (op : Arm64.AddSubOp)
+    (rd rn : Arm64.Reg) (imm12 : BitVec 12) (shift12 : Bool) (rb : MachineRegs) :
+    evalPureInstr? pc (.addSubImm w op rd rn imm12 shift12) rb =
+      some (evalAddSubImmPure pc w op rd rn imm12 shift12 rb) := rfl
+theorem evalPureInstr?_logicalImm (pc : BitVec 64) (w : Arm64.Width) (op : Arm64.LogicalOp)
+    (rd rn : Arm64.Reg) (mask : BitVec 64) (rb : MachineRegs) :
+    evalPureInstr? pc (.logicalImm w op rd rn mask) rb =
+      some (evalLogicalImmPure pc w op rd rn mask rb) := rfl
+theorem evalPureInstr?_moveWide (pc : BitVec 64) (w : Arm64.Width) (op : Arm64.MoveWideOp)
+    (rd : Arm64.Reg) (imm16 : BitVec 16) (hw : Nat) (rb : MachineRegs) :
+    evalPureInstr? pc (.moveWide w op rd imm16 hw) rb =
+      some (evalMoveWidePure pc w op rd imm16 hw rb) := rfl
+theorem evalPureInstr?_bitfield (pc : BitVec 64) (w : Arm64.Width) (op : Arm64.BitfieldOp)
+    (rd rn : Arm64.Reg) (immr imms : Nat) (rb : MachineRegs) :
+    evalPureInstr? pc (.bitfield w op rd rn immr imms) rb =
+      some (evalBitfieldPure pc w op rd rn immr imms rb) := rfl
+theorem evalPureInstr?_extr (pc : BitVec 64) (w : Arm64.Width) (rd rn rm : Arm64.Reg) (lsb : Nat)
+    (rb : MachineRegs) :
+    evalPureInstr? pc (.extr w rd rn rm lsb) rb = some (evalExtrPure pc w rd rn rm lsb rb) := rfl
+theorem evalPureInstr?_logicalShift (pc : BitVec 64) (w : Arm64.Width) (op : Arm64.LogicalOp)
+    (rd rn rm : Arm64.Reg) (sh : Arm64.ShiftType) (amt : Nat) (rb : MachineRegs) :
+    evalPureInstr? pc (.logicalShift w op rd rn rm sh amt) rb =
+      some (evalLogicalShiftPure pc w op rd rn rm sh amt rb) := rfl
+theorem evalPureInstr?_addSubShift (pc : BitVec 64) (w : Arm64.Width) (op : Arm64.AddSubOp)
+    (rd rn rm : Arm64.Reg) (sh : Arm64.ShiftType) (amt : Nat) (rb : MachineRegs) :
+    evalPureInstr? pc (.addSubShift w op rd rn rm sh amt) rb =
+      some (evalAddSubShiftPure pc w op rd rn rm sh amt rb) := rfl
+theorem evalPureInstr?_addSubExt (pc : BitVec 64) (w : Arm64.Width) (op : Arm64.AddSubOp)
+    (rd rn rm : Arm64.Reg) (ext : Arm64.ExtendType) (amt : Nat) (rb : MachineRegs) :
+    evalPureInstr? pc (.addSubExt w op rd rn rm ext amt) rb =
+      some (evalAddSubExtPure pc w op rd rn rm ext amt rb) := rfl
+theorem evalPureInstr?_addSubCarry (pc : BitVec 64) (w : Arm64.Width) (op : Arm64.AddSubOp)
+    (rd rn rm : Arm64.Reg) (rb : MachineRegs) :
+    evalPureInstr? pc (.addSubCarry w op rd rn rm) rb =
+      some (evalAddSubCarryPure pc w op rd rn rm rb) := rfl
+theorem evalPureInstr?_condCompareReg (pc : BitVec 64) (w : Arm64.Width) (isSub : Bool)
+    (rn rm : Arm64.Reg) (nzcv : BitVec 4) (cond : Arm64.CondCode) (rb : MachineRegs) :
+    evalPureInstr? pc (.condCompareReg w isSub rn rm nzcv cond) rb =
+      some (evalCondComparePure pc w isSub false rn 0#64 rm nzcv cond rb) := rfl
+theorem evalPureInstr?_condCompareImm (pc : BitVec 64) (w : Arm64.Width) (isSub : Bool)
+    (rn : Arm64.Reg) (imm5 : BitVec 5) (nzcv : BitVec 4) (cond : Arm64.CondCode) (rb : MachineRegs) :
+    evalPureInstr? pc (.condCompareImm w isSub rn imm5 nzcv cond) rb =
+      some (evalCondComparePure pc w isSub true rn (imm5.zeroExtend 64) .xzr nzcv cond rb) := rfl
+theorem evalPureInstr?_condSelect (pc : BitVec 64) (w : Arm64.Width) (op : Arm64.CondSelectOp)
+    (rd rn rm : Arm64.Reg) (cond : Arm64.CondCode) (rb : MachineRegs) :
+    evalPureInstr? pc (.condSelect w op rd rn rm cond) rb =
+      some (evalCondSelectPure pc w op rd rn rm cond rb) := rfl
+theorem evalPureInstr?_dataProc1 (pc : BitVec 64) (w : Arm64.Width) (op : Arm64.DataProc1Op)
+    (rd rn : Arm64.Reg) (rb : MachineRegs) :
+    evalPureInstr? pc (.dataProc1 w op rd rn) rb =
+      some (evalDataProc1Pure pc w op rd rn rb) := rfl
+theorem evalPureInstr?_dataProc2 (pc : BitVec 64) (w : Arm64.Width) (op : Arm64.DataProc2Op)
+    (rd rn rm : Arm64.Reg) (rb : MachineRegs) :
+    evalPureInstr? pc (.dataProc2 w op rd rn rm) rb =
+      some (evalDataProc2Pure pc w op rd rn rm rb) := rfl
+theorem evalPureInstr?_dataProc3 (pc : BitVec 64) (w : Arm64.Width) (op : Arm64.DataProc3Op)
+    (rd rn rm ra : Arm64.Reg) (rb : MachineRegs) :
+    evalPureInstr? pc (.dataProc3 w op rd rn rm ra) rb =
+      some (evalDataProc3Pure pc w op rd rn rm ra rb) := rfl
+theorem evalPureInstr?_crc32 (pc : BitVec 64) (c : Bool) (sz : Arm64.MemWidth)
+    (rd rn rm : Arm64.Reg) (rb : MachineRegs) :
+    evalPureInstr? pc (.crc32 c sz rd rn rm) rb =
+      some (evalCrc32Pure pc c sz rd rn rm rb) := rfl
+theorem evalPureInstr?_simdAddpScalar (pc : BitVec 64) (rn rd : BitVec 5) (rb : MachineRegs) :
+    evalPureInstr? pc (.simdAddpScalar rn rd) rb =
+      some (evalSimdAddpScalarPure pc rn rd rb) := rfl
+theorem evalPureInstr?_b (pc off : BitVec 64) (rb : MachineRegs) :
+    evalPureInstr? pc (.b off) rb = some (pc + off, rb) := rfl
+theorem evalPureInstr?_bl (pc off : BitVec 64) (rb : MachineRegs) :
+    evalPureInstr? pc (.bl off) rb = some (pc + off, rb.writeReg64 Arm64.Reg.lr (pc + 4#64)) := rfl
+theorem stepper_evalPureInstr?_bCond (pc : BitVec 64) (cond : Arm64.CondCode) (off : BitVec 64)
+    (rb : MachineRegs) :
+    evalPureInstr? pc (.bCond cond off) rb =
+      some (if Arm64.ConditionHolds cond rb.pstate then pc + off else pc + 4#64, rb) := rfl
+theorem evalPureInstr?_br (pc : BitVec 64) (rn : Arm64.Reg) (rb : MachineRegs) :
+    evalPureInstr? pc (.br rn) rb = some (rb.readReg64 rn, rb) := rfl
+theorem evalPureInstr?_blr (pc : BitVec 64) (rn : Arm64.Reg) (rb : MachineRegs) :
+    evalPureInstr? pc (.blr rn) rb =
+      some (rb.readReg64 rn, rb.writeReg64 Arm64.Reg.lr (pc + 4#64)) := rfl
+theorem evalPureInstr?_ret (pc : BitVec 64) (rn : Arm64.Reg) (rb : MachineRegs) :
+    evalPureInstr? pc (.ret rn) rb = some (rb.readReg64 rn, rb) := rfl
+theorem stepper_evalPureInstr?_cbz (pc : BitVec 64) (w : Arm64.Width) (isNZ : Bool) (rt : Arm64.Reg)
+    (off : BitVec 64) (rb : MachineRegs) :
+    evalPureInstr? pc (.cbz w isNZ rt off) rb =
+      some (if (if isNZ then (rb.readReg w rt == 0#64) != true else rb.readReg w rt == 0#64)
+            then pc + off else pc + 4#64, rb) := rfl
+theorem stepper_evalPureInstr?_tbz (pc : BitVec 64) (w : Arm64.Width) (isNZ : Bool) (rt : Arm64.Reg)
+    (bitPos : Nat) (off : BitVec 64) (rb : MachineRegs) :
+    evalPureInstr? pc (.tbz w isNZ rt bitPos off) rb =
+      some (if (rb.readReg64 rt).getLsbD bitPos == isNZ then pc + off else pc + 4#64, rb) := rfl
+theorem stepper_evalPureInstr?_nop (pc : BitVec 64) (rb : MachineRegs) :
+    evalPureInstr? pc .nop rb = some (pc + 4#64, rb) := rfl
+theorem evalPureInstr?_hint (pc : BitVec 64) (imm : BitVec 7) (rb : MachineRegs) :
+    evalPureInstr? pc (.hint imm) rb = some (pc + 4#64, rb) := rfl
+theorem evalPureInstr?_barrier (pc : BitVec 64) (crm : BitVec 4) (op2 : BitVec 3) (rb : MachineRegs) :
+    evalPureInstr? pc (.barrier crm op2) rb = some (pc + 4#64, rb) := rfl
+theorem evalPureInstr?_prfm (pc : BitVec 64) (prfop : BitVec 5) (addr : Arm64.AddrMode)
+    (rb : MachineRegs) :
+    evalPureInstr? pc (.prfm prfop addr) rb = some (pc + 4#64, rb) := rfl
+theorem evalPureInstr?_prfmLit (pc : BitVec 64) (prfop : BitVec 5) (off : BitVec 64)
+    (rb : MachineRegs) :
+    evalPureInstr? pc (.prfmLit prfop off) rb = some (pc + 4#64, rb) := rfl
+theorem evalPureInstr?_msrDitImm (pc : BitVec 64) (imm4 : BitVec 4) (rb : MachineRegs) :
+    evalPureInstr? pc (.msrDitImm imm4) rb = some (pc + 4#64, rb) := rfl
+
+theorem evalMemReadAddr?_ldr (pc : BitVec 64) (w : Arm64.Width) (sz : Arm64.MemWidth)
+    (signed : Bool) (rt : Arm64.Reg) (addr : Arm64.AddrMode) (rb : MachineRegs) :
+    evalMemReadAddr? pc (.ldr w sz signed rt addr) rb =
+      some ((evalAddrModePure rb addr).1, sz.bytes) := rfl
+theorem evalMemReadAddr?_ldrSimd (pc : BitVec 64) (sz : Arm64.SimdMemSize) (vt : BitVec 5)
+    (addr : Arm64.AddrMode) (rb : MachineRegs) :
+    evalMemReadAddr? pc (.ldrSimd sz vt addr) rb =
+      some ((evalAddrModePure rb addr).1, sz.bytes) := rfl
+
+theorem evalMemReadFinish?_ldr (pc : BitVec 64) (w : Arm64.Width) (sz : Arm64.MemWidth)
+    (signed : Bool) (rt : Arm64.Reg) (addr : Arm64.AddrMode) (rb : MachineRegs)
+    (bs : List (BitVec 8)) :
+    evalMemReadFinish? pc (.ldr w sz signed rt addr) rb bs =
+      some (pc + 4#64,
+        (applyAddrWritebackPure rb (evalAddrModePure rb addr).2).writeReg w rt
+          (decodeMemSizedPure sz signed bs 0)) := rfl
+theorem evalMemReadFinish?_ldrSimd (pc : BitVec 64) (sz : Arm64.SimdMemSize) (vt : BitVec 5)
+    (addr : Arm64.AddrMode) (rb : MachineRegs) (bs : List (BitVec 8)) :
+    evalMemReadFinish? pc (.ldrSimd sz vt addr) rb bs =
+      some (pc + 4#64,
+        (applyAddrWritebackPure rb (evalAddrModePure rb addr).2).writeVReg128 vt
+          (decodeSimdSizedPure sz bs 0)) := rfl
+
+theorem evalMemWrite?_str (pc : BitVec 64) (sz : Arm64.MemWidth) (rt : Arm64.Reg)
+    (addr : Arm64.AddrMode) (rb : MachineRegs) :
+    evalMemWrite? pc (.str sz rt addr) rb =
+      some ((evalAddrModePure rb addr).1,
+        encodeMemSizedPure sz (rb.readReg64 rt),
+        pc + 4#64,
+        applyAddrWritebackPure rb (evalAddrModePure rb addr).2) := rfl
+theorem evalMemWrite?_strSimd (pc : BitVec 64) (sz : Arm64.SimdMemSize) (vt : BitVec 5)
+    (addr : Arm64.AddrMode) (rb : MachineRegs) :
+    evalMemWrite? pc (.strSimd sz vt addr) rb =
+      some ((evalAddrModePure rb addr).1,
+        encodeSimdSizedPure sz (rb.readVReg128 vt),
+        pc + 4#64,
+        applyAddrWritebackPure rb (evalAddrModePure rb addr).2) := rfl
+
+theorem checkMemSPAligned_ldr (w : Arm64.Width) (sz : Arm64.MemWidth) (signed : Bool)
+    (rt : Arm64.Reg) (addr : Arm64.AddrMode) (rb : MachineRegs) :
+    checkMemSPAligned (.ldr w sz signed rt addr) rb = checkAddrSPAlignedPure rb addr := rfl
+theorem checkMemSPAligned_str (sz : Arm64.MemWidth) (rt : Arm64.Reg) (addr : Arm64.AddrMode)
+    (rb : MachineRegs) :
+    checkMemSPAligned (.str sz rt addr) rb = checkAddrSPAlignedPure rb addr := rfl
+theorem checkMemSPAligned_ldp (w : Arm64.Width) (signed : Bool) (rt1 rt2 : Arm64.Reg)
+    (addr : Arm64.AddrMode) (rb : MachineRegs) :
+    checkMemSPAligned (.ldp w signed rt1 rt2 addr) rb = checkAddrSPAlignedPure rb addr := rfl
+theorem checkMemSPAligned_stp (w : Arm64.Width) (rt1 rt2 : Arm64.Reg) (addr : Arm64.AddrMode)
+    (rb : MachineRegs) :
+    checkMemSPAligned (.stp w rt1 rt2 addr) rb = checkAddrSPAlignedPure rb addr := rfl
+theorem checkMemSPAligned_ldrSimd (sz : Arm64.SimdMemSize) (vt : BitVec 5) (addr : Arm64.AddrMode)
+    (rb : MachineRegs) :
+    checkMemSPAligned (.ldrSimd sz vt addr) rb = checkAddrSPAlignedPure rb addr := rfl
+theorem checkMemSPAligned_strSimd (sz : Arm64.SimdMemSize) (vt : BitVec 5) (addr : Arm64.AddrMode)
+    (rb : MachineRegs) :
+    checkMemSPAligned (.strSimd sz vt addr) rb = checkAddrSPAlignedPure rb addr := rfl
+theorem checkMemSPAligned_ldpSimd (sz : Arm64.SimdMemSize) (vt1 vt2 : BitVec 5)
+    (addr : Arm64.AddrMode) (rb : MachineRegs) :
+    checkMemSPAligned (.ldpSimd sz vt1 vt2 addr) rb = checkAddrSPAlignedPure rb addr := rfl
+theorem checkMemSPAligned_stpSimd (sz : Arm64.SimdMemSize) (vt1 vt2 : BitVec 5)
+    (addr : Arm64.AddrMode) (rb : MachineRegs) :
+    checkMemSPAligned (.stpSimd sz vt1 vt2 addr) rb = checkAddrSPAlignedPure rb addr := rfl
+
+end AtomSep
 
 end
 
@@ -4337,27 +4675,27 @@ end
 
 @[expose] public meta section
 
-register_option carbon.stepper.symReadSlice : Bool := {
+register_option atomsep.stepper.symReadSlice : Bool := {
   defValue := false
   descr := "Allow `sym_steps` / `sym_block` auto-loops to apply symbolic-offset sub-slice reads from `ptsTo` / `RODataAtomLoaded` (explicit `sym_step` and `sym_steps!` / `sym_block!` always enable them)."
 }
 
-register_option carbon.stepper.symWriteSlice : Bool := {
+register_option atomsep.stepper.symWriteSlice : Bool := {
   defValue := false
   descr := "Allow sym_step / sym_block to apply symbolic-offset writeSlice updates on stores when exact/constant-offset lookup misses."
 }
 
-register_option carbon.stepper.autoStepSymCcmp : Bool := {
+register_option atomsep.stepper.autoStepSymCcmp : Bool := {
   defValue := false
   descr := "Allow `sym_steps` / `sym_block` auto-loops to step through symbolic-flag `CCMP`/`CCMN` instructions (explicit `sym_step` and `sym_steps!` / `sym_block!` always step them)."
 }
 
-register_option carbon.stepper.stopOnIntraBl : Bool := {
+register_option atomsep.stepper.stopOnIntraBl : Bool := {
   defValue := false
   descr := "Stop `sym_steps` / `sym_block` before un-relocated intra-atom `BL` instructions so the caller can dispatch via `sym_call`."
 }
 
-namespace Carbon
+namespace AtomSep
 
 open Lean Meta Elab Tactic
 open Arm64 Arm64.Obj Arm64.Process
@@ -4370,15 +4708,9 @@ namespace SymExecImpl
     template evaluation. Deliberately excludes `BitVec` arithmetic (`+`, `-`, `&&&`), `subPState`,
     `addPState`, `logicalPState`, `ConditionHolds`, `leBytes*`, and `word*OfBytesLE`. -/
 def evalUnfoldDecls : Array Name := #[
-  ``SimdRegs.read, ``SimdRegs.write,
-  ``MachineRegs.readGpr, ``MachineRegs.writeGpr,
-  ``MachineRegs.readReg64, ``MachineRegs.writeReg64,
   ``MachineRegs.readReg32, ``MachineRegs.writeReg32,
-  ``MachineRegs.readReg, ``MachineRegs.writeReg,
-  ``MachineRegs.readVReg128, ``MachineRegs.writeVReg128,
   ``MachineRegs.readVReg64, ``MachineRegs.writeVReg64,
   ``MachineRegs.readVReg32, ``MachineRegs.writeVReg32,
-  ``MachineRegs.setPState, ``MachineRegs.setFpsr, ``MachineRegs.orFpsr,
   ``evalAddSubNoCarry, ``evalLogicalPure, ``applyOptPState,
   ``evalAdrPure, ``evalAddSubImmPure, ``evalLogicalImmPure, ``evalMoveWidePure,
   ``evalBitfieldPure, ``evalExtrPure, ``evalLogicalShiftPure, ``evalAddSubShiftPure,
@@ -4386,31 +4718,31 @@ def evalUnfoldDecls : Array Name := #[
   ``evalDataProc1Pure, ``evalDataProc2Pure, ``evalDataProc3Pure, ``evalCrc32Pure,
   ``liftSimdResult?, ``liftSimdSatResult?, ``evalFmovGprVecPure?, ``evalFpImmPure?,
   ``evalSimdImmShiftPure?, ``evalSimdInsDupPure?, ``evalSimdThreeSamePure?,
-  `Carbon.evalSimdTwoRegMiscPure?, `Carbon.evalSimdAcrossLanesPure?,
+  `AtomSep.evalSimdTwoRegMiscPure?, `AtomSep.evalSimdAcrossLanesPure?,
   ``Arm64.evalSimdModImmExt,
   ``Arm64.evalSimdImmShiftNonZeroExt, ``Arm64.evalSimdImmShiftNonZeroExtSatFlags,
   ``Arm64.evalSimdThreeSameExt, ``Arm64.evalSimdThreeSameExtSatFlags,
   ``Arm64.evalSimdTwoRegMiscExt, ``Arm64.evalSimdTwoRegMiscExtSatFlags,
   ``evalSimdExtPure?, ``evalSimdDupScalarPure?, ``evalSimdAddpScalarPure,
-  `Carbon.evalSimdPermutePure?, `Carbon.evalSimdThreeDiffPure?,
-  `Carbon.evalSimdTblPure?, `Carbon.evalSimdPmullPure?,
-  `Carbon.evalFpComparePure?, `Carbon.evalAesPure?,
-  `Carbon.evalCryptoSha2RegPure?, `Carbon.evalCryptoSha3RegPure?,
-  `Carbon.evalCryptoSha512Reg2Pure?, `Carbon.evalCryptoSha512Reg3Pure?,
-  `Carbon.evalCryptoSha3FourRegPure?, `Carbon.evalCryptoXarPure?,
-  `Carbon.evalSimdFabdScalarPure?, `Carbon.evalSimdIntToFpScalarPure?,
-  `Carbon.evalSimdFpToIntScalarPure?, `Carbon.evalSimdFmulElem2sPure?,
-  `Carbon.evalSimdFaddpScalarPure?,
-  ``Carbon.evalFpDataProc1Pure?, ``Carbon.evalFpDataProc2Pure?,
-  ``Carbon.evalFpCondComparePure?, ``Carbon.evalFpCondSelectPure?,
-  ``Carbon.evalFpDataProc3Pure?, ``Carbon.evalFpFixedConvPure?,
-  ``Carbon.evalFmovGprVecConvPure?, ``Arm64.CondCode.ofBits,
+  `AtomSep.evalSimdPermutePure?, `AtomSep.evalSimdThreeDiffPure?,
+  `AtomSep.evalSimdTblPure?, `AtomSep.evalSimdPmullPure?,
+  `AtomSep.evalFpComparePure?, `AtomSep.evalAesPure?,
+  `AtomSep.evalCryptoSha2RegPure?, `AtomSep.evalCryptoSha3RegPure?,
+  `AtomSep.evalCryptoSha512Reg2Pure?, `AtomSep.evalCryptoSha512Reg3Pure?,
+  `AtomSep.evalCryptoSha3FourRegPure?, `AtomSep.evalCryptoXarPure?,
+  `AtomSep.evalSimdFabdScalarPure?, `AtomSep.evalSimdIntToFpScalarPure?,
+  `AtomSep.evalSimdFpToIntScalarPure?, `AtomSep.evalSimdFmulElem2sPure?,
+  `AtomSep.evalSimdFaddpScalarPure?,
+  ``AtomSep.evalFpDataProc1Pure?, ``AtomSep.evalFpDataProc2Pure?,
+  ``AtomSep.evalFpCondComparePure?, ``AtomSep.evalFpCondSelectPure?,
+  ``AtomSep.evalFpDataProc3Pure?, ``AtomSep.evalFpFixedConvPure?,
+  ``AtomSep.evalFmovGprVecConvPure?, ``Arm64.CondCode.ofBits,
   ``evalPureInstr?,
   ``checkRegSPAlignedPure, ``checkAddrSPAlignedPure, ``checkMemSPAligned, ``checkAtomicAligned,
   ``evalAddrModePure, ``applyAddrWritebackPure,
   ``decodeMemSizedPure, ``encodeMemSizedPure,
   ``decodeSimdSizedPure, ``encodeSimdSizedPure,
-  ``simdLdSt1SingleWidth, ``simdLoadRegsPure, ``simdStoreRegsBytes, ``st1SinglePostPayload,
+  ``simdLdSt1SingleWidth, ``simdLoadRegsPure, ``simdStoreRegsBytes, ``simdStoreSingleBytes, ``st1SinglePostPayload,
   ``evalMemReadAddr?, ``evalMemReadFinish?, ``evalMemWrite?,
   ``evalMemRmwAddr?, ``casExpectedPure, ``evalMemRmwFinish?, ``evalStxrBytes,
   ``lo12RelocScale?, ``decodeLo12MemWord?,
@@ -4421,16 +4753,17 @@ def evalUnfoldDecls : Array Name := #[
   ``Arm64.shiftVal, ``Arm64.shift64, ``Arm64.shift32, ``Arm64.extendVal, ``Arm64.evalBitfield,
   ``Arm64.evalAtomicOp,
   ``Arm64.mkLoadStoreInst, ``Arm64.decodeSimdLoadStoreType,
+  ``Arm64.validSimdLdStSingle, ``Arm64.simdLdStSingleWidth, ``Arm64.simdLdStSingleLaneIdx,
   ``Arm64.validSimdLdSt1Single, ``Arm64.simdLdSt1SingleLaneIdx,
   ``Option.getD, ``Prod.fst, ``Prod.snd
 ]
 
 /-- Conditional/boolean simp lemmas used during template evaluation. -/
 def evalRewriteLemmas : Array Name := #[
-  ``Carbon.evalCondComparePure_unpack,
-  ``Carbon.evalCondSelectPure_csel, ``Carbon.evalCondSelectPure_csinc,
-  ``Carbon.evalCondSelectPure_csneg, ``Carbon.evalCondSelectPure_csinv_gpr,
-  ``Carbon.evalCondSelectPure_csinv_sp, ``Carbon.evalCondSelectPure_csinv_xzr,
+  ``AtomSep.evalCondComparePure_unpack,
+  ``AtomSep.evalCondSelectPure_csel, ``AtomSep.evalCondSelectPure_csinc,
+  ``AtomSep.evalCondSelectPure_csneg, ``AtomSep.evalCondSelectPure_csinv_gpr,
+  ``AtomSep.evalCondSelectPure_csinv_sp, ``AtomSep.evalCondSelectPure_csinv_xzr,
   ``ite_true, ``ite_false, ``dite_true, ``dite_false,
   ``eq_self, ``ge_iff_le, ``Nat.shiftLeft_eq,
   ``Bool.false_eq_true, ``Bool.true_eq_false,
@@ -4449,10 +4782,10 @@ def evalRewriteLemmas : Array Name := #[
   ``zeroExtend64_32_getLsbD_0, ``zeroExtend64_32_getLsbD_7, ``zeroExtend64_32_getLsbD_31,
   ``signExtend64_8_msb, ``signExtend32_8_msb,
   ``cons_getD_zero, ``cons_getElem?_zero_getD,
-  ``Carbon.evalSimdThreeSameExt_sqdmulh_8h, ``Carbon.evalSimdThreeSameExt_sqrdmulh_8h,
-  ``Carbon.evalSimdThreeSameExt_sqdmulh_4s, ``Carbon.evalSimdThreeSameExt_sqrdmulh_4s,
-  ``Carbon.anyZipSimdLane_sqdmulh_8h, ``Carbon.anyZipSimdLane_sqrdmulh_8h,
-  ``Carbon.anyZipSimdLane_sqdmulh_4s, ``Carbon.anyZipSimdLane_sqrdmulh_4s
+  ``AtomSep.evalSimdThreeSameExt_sqdmulh_8h, ``AtomSep.evalSimdThreeSameExt_sqrdmulh_8h,
+  ``AtomSep.evalSimdThreeSameExt_sqdmulh_4s, ``AtomSep.evalSimdThreeSameExt_sqrdmulh_4s,
+  ``AtomSep.anyZipSimdLane_sqdmulh_8h, ``AtomSep.anyZipSimdLane_sqrdmulh_8h,
+  ``AtomSep.anyZipSimdLane_sqdmulh_4s, ``AtomSep.anyZipSimdLane_sqrdmulh_4s
 ]
 
 /-- Algebraic `@[simp]` lemmas used ONLY on modified register fields, branch conditions,
@@ -4468,9 +4801,9 @@ def valSimpLemmas : Array Name := #[
   ``beq_bne_true, ``zeroExtend64_beq_zero, ``zeroExtend64_bne_zero,
   ``atomAddr_add_zero, ``atomAddr_add_off_add, ``atomAddr_add_off_add4, ``atomAddr_add_off_add8,
   ``pageOf_add_lo12Mask, ``pageOf_add_andOp_lo12, ``pageOf_add_bvAnd_lo12,
-  ``bvAdd_pageOf_lo12Mask, ``bvAdd_pageOf_andOp_lo12, ``Carbon.pageOf_add_lo12Of,
-  ``Carbon.tlsdesc_le_combine, ``tlsie_le_combine, ``tlsie_le_combine_andOp,
-  ``tlsie_le_combine_bvAnd, ``Carbon.length_evalStxrBytes,
+  ``bvAdd_pageOf_lo12Mask, ``bvAdd_pageOf_andOp_lo12, ``AtomSep.pageOf_add_lo12Of,
+  ``AtomSep.tlsdesc_le_combine, ``tlsie_le_combine, ``tlsie_le_combine_andOp,
+  ``tlsie_le_combine_bvAnd, ``AtomSep.length_evalStxrBytes,
   ``resolveTarget_zero, ``ObjLink.LinkPlacement.resolveTarget_zero,
   ``ObjLink.LinkPlacement.targetBase_atom_zero, ``targetBase_sym,
   ``ObjLink.LinkPlacement.callTarget_of_veneerAt_none,
@@ -4510,10 +4843,10 @@ def valSimpLemmas : Array Name := #[
   ``bv64_and_allOnes_lit, ``truncate32_and_mask32,
   ``sbfm64_sxtw, ``sbfm64_sxth, ``sbfm64_sxtb,
   ``cons_getD_zero, ``cons_getElem?_zero_getD, ``readSlice_zero_cons_one,
-  ``Carbon.word16OfBytesLE_leBytes16, ``Carbon.word32OfBytesLE_leBytes32,
-  ``Carbon.word64OfBytesLE_leBytes64, ``Carbon.word128OfBytesLE_leBytes128,
-  ``Carbon.length_leBytes16, ``Carbon.length_leBytes32,
-  ``Carbon.length_leBytes64, ``Carbon.length_leBytes128,
+  ``AtomSep.word16OfBytesLE_leBytes16, ``AtomSep.word32OfBytesLE_leBytes32,
+  ``AtomSep.word64OfBytesLE_leBytes64, ``AtomSep.word128OfBytesLE_leBytes128,
+  ``AtomSep.length_leBytes16, ``AtomSep.length_leBytes32,
+  ``AtomSep.length_leBytes64, ``AtomSep.length_leBytes128,
   ``word16OfBytesLE_append_assoc, ``word32OfBytesLE_append_assoc,
   ``word64OfBytesLE_append_assoc, ``word128OfBytesLE_append_assoc,
   ``word16OfBytesLE_append_leBytes16_zero, ``word16OfBytesLE_append_leBytes16_two,
@@ -4555,36 +4888,1498 @@ def valSimpLemmas : Array Name := #[
   ``beq_zero_ite_one_zero_64, ``bne_zero_ite_one_zero_64,
   ``beq_zero_ite_one_zero_32, ``bne_zero_ite_one_zero_32,
   ``bv64_add_one_beq_zero_eq_false,
-  ``Carbon.narrowSimdLanes_xtn_8b, ``Carbon.narrowSimdLanes_xtn2_16b,
-  ``Carbon.narrowSimdLanes_xtn_4h, ``Carbon.narrowSimdLanes_xtn2_8h,
-  ``Carbon.narrowSimdLanes_xtn_2s, ``Carbon.narrowSimdLanes_xtn2_4s,
-  ``Carbon.narrowSimdLanes_shrn_8b, ``Carbon.narrowSimdLanes_shrn2_16b,
-  ``Carbon.narrowSimdLanes_shrn_4h, ``Carbon.narrowSimdLanes_shrn2_8h,
-  ``Carbon.narrowSimdLanes_shrn_2s, ``Carbon.narrowSimdLanes_shrn2_4s,
-  ``Carbon.zipSimdLanes_usra_16b, ``Carbon.zipSimdLanes_usra_8h,
-  ``Carbon.zipSimdLanes_usra_4s, ``Carbon.zipSimdLanes_usra_2d,
-  ``Carbon.zipSimdLanes_ssra_16b, ``Carbon.zipSimdLanes_ssra_8h,
-  ``Carbon.zipSimdLanes_ssra_4s, ``Carbon.zipSimdLanes_ssra_2d,
-  ``Carbon.zipSimdLanes_sshr_16b, ``Carbon.zipSimdLanes_sshr_8h,
-  ``Carbon.zipSimdLanes_sshr_4s, ``Carbon.zipSimdLanes_sshr_2d,
-  ``Carbon.zipSimdLanes_mul_16b, ``Carbon.zipSimdLanes_mul_8h, ``Carbon.zipSimdLanes_mul_4s,
-  ``Carbon.zipSimdLanes_mla_16b, ``Carbon.zipSimdLanes_mla_8h, ``Carbon.zipSimdLanes_mla_4s,
-  ``Carbon.zipSimdLanes_mls_16b, ``Carbon.zipSimdLanes_mls_8h, ``Carbon.zipSimdLanes_mls_4s,
-  ``Carbon.zipSimdLanes_sqdmulh_8h, ``Carbon.zipSimdLanes_sqrdmulh_8h,
-  ``Carbon.zipSimdLanes_sqdmulh_4s, ``Carbon.zipSimdLanes_sqrdmulh_4s,
-  ``Carbon.anyZipSimdLane_sqdmulh_8h, ``Carbon.anyZipSimdLane_sqrdmulh_8h,
-  ``Carbon.anyZipSimdLane_sqdmulh_4s, ``Carbon.anyZipSimdLane_sqrdmulh_4s
+  ``AtomSep.narrowSimdLanes_xtn_8b, ``AtomSep.narrowSimdLanes_xtn2_16b,
+  ``AtomSep.narrowSimdLanes_xtn_4h, ``AtomSep.narrowSimdLanes_xtn2_8h,
+  ``AtomSep.narrowSimdLanes_xtn_2s, ``AtomSep.narrowSimdLanes_xtn2_4s,
+  ``AtomSep.narrowSimdLanes_shrn_8b, ``AtomSep.narrowSimdLanes_shrn2_16b,
+  ``AtomSep.narrowSimdLanes_shrn_4h, ``AtomSep.narrowSimdLanes_shrn2_8h,
+  ``AtomSep.narrowSimdLanes_shrn_2s, ``AtomSep.narrowSimdLanes_shrn2_4s,
+  ``AtomSep.zipSimdLanes_usra_16b, ``AtomSep.zipSimdLanes_usra_8h,
+  ``AtomSep.zipSimdLanes_usra_4s, ``AtomSep.zipSimdLanes_usra_2d,
+  ``AtomSep.zipSimdLanes_ssra_16b, ``AtomSep.zipSimdLanes_ssra_8h,
+  ``AtomSep.zipSimdLanes_ssra_4s, ``AtomSep.zipSimdLanes_ssra_2d,
+  ``AtomSep.zipSimdLanes_sshr_16b, ``AtomSep.zipSimdLanes_sshr_8h,
+  ``AtomSep.zipSimdLanes_sshr_4s, ``AtomSep.zipSimdLanes_sshr_2d,
+  ``AtomSep.zipSimdLanes_mul_16b, ``AtomSep.zipSimdLanes_mul_8h, ``AtomSep.zipSimdLanes_mul_4s,
+  ``AtomSep.zipSimdLanes_mla_16b, ``AtomSep.zipSimdLanes_mla_8h, ``AtomSep.zipSimdLanes_mla_4s,
+  ``AtomSep.zipSimdLanes_mls_16b, ``AtomSep.zipSimdLanes_mls_8h, ``AtomSep.zipSimdLanes_mls_4s,
+  ``AtomSep.zipSimdLanes_sqdmulh_8h, ``AtomSep.zipSimdLanes_sqrdmulh_8h,
+  ``AtomSep.zipSimdLanes_sqdmulh_4s, ``AtomSep.zipSimdLanes_sqrdmulh_4s,
+  ``AtomSep.anyZipSimdLane_sqdmulh_8h, ``AtomSep.anyZipSimdLane_sqrdmulh_8h,
+  ``AtomSep.anyZipSimdLane_sqdmulh_4s, ``AtomSep.anyZipSimdLane_sqrdmulh_4s
 ]
 
 @[inline] def isDeepSliceMode : MetaM Bool := do
-  return (← getOptions).getBool `carbon.stepper.deepSlice false
+  return (← getOptions).getBool `atomsep.stepper.deepSlice false
 
 @[inline] def withDeepSliceMode {α : Type} (k : MetaM α) : MetaM α :=
-  withOptions (fun o => o.setBool `carbon.stepper.deepSlice true) k
+  withOptions (fun o => o.setBool `atomsep.stepper.deepSlice true) k
+
+def stepperSimpCfg : Simp.Config := {
+  zetaDelta := false
+  proj := true
+  iota := true
+  beta := true
+  zeta := true
+  decide := false
+}
+
+def machineRegsProjNames : Array Name := #[
+  ``MachineRegs.x0,  ``MachineRegs.x1,  ``MachineRegs.x2,  ``MachineRegs.x3,
+  ``MachineRegs.x4,  ``MachineRegs.x5,  ``MachineRegs.x6,  ``MachineRegs.x7,
+  ``MachineRegs.x8,  ``MachineRegs.x9,  ``MachineRegs.x10, ``MachineRegs.x11,
+  ``MachineRegs.x12, ``MachineRegs.x13, ``MachineRegs.x14, ``MachineRegs.x15,
+  ``MachineRegs.x16, ``MachineRegs.x17, ``MachineRegs.x18, ``MachineRegs.x19,
+  ``MachineRegs.x20, ``MachineRegs.x21, ``MachineRegs.x22, ``MachineRegs.x23,
+  ``MachineRegs.x24, ``MachineRegs.x25, ``MachineRegs.x26, ``MachineRegs.x27,
+  ``MachineRegs.x28, ``MachineRegs.x29, ``MachineRegs.x30,
+  ``MachineRegs.sp,  ``MachineRegs.pstate, ``MachineRegs.fpsr
+]
+
+def simdRegsProjNames : Array Name := #[
+  ``SimdRegs.v0,  ``SimdRegs.v1,  ``SimdRegs.v2,  ``SimdRegs.v3,
+  ``SimdRegs.v4,  ``SimdRegs.v5,  ``SimdRegs.v6,  ``SimdRegs.v7,
+  ``SimdRegs.v8,  ``SimdRegs.v9,  ``SimdRegs.v10, ``SimdRegs.v11,
+  ``SimdRegs.v12, ``SimdRegs.v13, ``SimdRegs.v14, ``SimdRegs.v15,
+  ``SimdRegs.v16, ``SimdRegs.v17, ``SimdRegs.v18, ``SimdRegs.v19,
+  ``SimdRegs.v20, ``SimdRegs.v21, ``SimdRegs.v22, ``SimdRegs.v23,
+  ``SimdRegs.v24, ``SimdRegs.v25, ``SimdRegs.v26, ``SimdRegs.v27,
+  ``SimdRegs.v28, ``SimdRegs.v29, ``SimdRegs.v30, ``SimdRegs.v31
+]
+
+def bv64Type : Expr := mkApp (mkConst ``BitVec) (mkNatLit 64)
+def bv32Type : Expr := mkApp (mkConst ``BitVec) (mkNatLit 32)
+def bv128Type : Expr := mkApp (mkConst ``BitVec) (mkNatLit 128)
+def pstateType : Expr := mkConst ``Arm64.PState
+
+def mkBv64OfNat (n : Nat) : Expr :=
+  mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit n)
+
+def mkBvLitExpr (w : Nat) (v : BitVec w) : Expr :=
+  mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit w) (mkNatLit v.toNat)
+
+def mkSimdRegsMk (sv : Array Expr) : Expr :=
+  mkAppN (mkConst ``SimdRegs.mk) sv
+
+def mkMachineRegsMk (fields34 : Array Expr) (simdExpr : Expr) : Expr :=
+  mkApp (mkAppN (mkConst ``MachineRegs.mk) fields34) simdExpr
+
+def prodBv64RegsType : Expr :=
+  mkApp2 (mkConst ``Prod [Level.zero, Level.zero]) bv64Type (mkConst ``MachineRegs)
+
+def optProdBv64RegsType : Expr :=
+  mkApp (mkConst ``Option [Level.zero]) prodBv64RegsType
+
+def mkSomePairBv64Regs (pc rb : Expr) : Expr :=
+  mkApp2 (mkConst ``Option.some [Level.zero]) prodBv64RegsType
+    (mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero]) bv64Type (mkConst ``MachineRegs) pc rb)
+
+/-- Decompose `srExpr : SimdRegs` into its 32 `BitVec 128` fields (`O(1)` if already `SimdRegs.mk`,
+    or 32 projection terms otherwise; in both cases `SimdRegs.mk sv = srExpr` is `rfl` by structure eta). -/
+def extractSimdFields (srExpr : Expr) : Array Expr :=
+  let c := srExpr.cleanupAnnotations
+  if c.isAppOfArity ``SimdRegs.mk 32 then
+    c.getAppArgs
+  else
+    simdRegsProjNames.map fun nm => mkApp (mkConst nm) srExpr
+
+/-- Decompose `rbExpr : MachineRegs` into `(fields34, simdFields32)` (`O(1)` if already `MachineRegs.mk`).
+    By Lean 4 kernel structure eta, `MachineRegs.mk fields34 (SimdRegs.mk simdFields32)` is
+    judgmentally equal (`Eq.refl`) to `rbExpr` without unfolding any field expression. -/
+def extractMachineRegsFields (rbExpr : Expr) : Array Expr × Array Expr :=
+  let c := rbExpr.cleanupAnnotations
+  if c.isAppOfArity ``MachineRegs.mk 35 then
+    let args := c.getAppArgs
+    (args.extract 0 34, extractSimdFields args[34]!)
+  else
+    let f34 := machineRegsProjNames.map fun nm => mkApp (mkConst nm) rbExpr
+    let sr := mkApp (mkConst ``MachineRegs.simd) rbExpr
+    (f34, extractSimdFields sr)
+
+/-- Extract a concrete `Nat` from a `Nat` expression via `whnf` (only when free of fvars/mvars). -/
+def evalClosedNat? (e : Expr) : MetaM (Option Nat) := do
+  let e ← instantiateMVars e
+  if e.hasFVar || e.hasMVar then
+    return none
+  let w ← withOptions (fun o => maxRecDepth.set o (Nat.max (maxRecDepth.get o) 65536)) (whnf e)
+  if let some n := w.rawNatLit? then
+    return some n
+  if w.isConstOf ``Nat.zero then
+    return some 0
+  return none
+
+/-- Extract a concrete `BitVec w` value from a closed `BitVec w` expression. -/
+def evalClosedBitVecNat? (wBits : Nat) (e : Expr) : MetaM (Option (BitVec wBits)) := do
+  let e ← instantiateMVars e
+  if e.hasFVar || e.hasMVar then
+    return none
+  let toNatExpr := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit wBits) e
+  let nw ← withOptions (fun o => maxRecDepth.set o (Nat.max (maxRecDepth.get o) 65536))
+    (whnf toNatExpr)
+  if let some n := nw.rawNatLit? then
+    return some (BitVec.ofNat wBits n)
+  if nw.isConstOf ``Nat.zero then
+    return some (BitVec.ofNat wBits 0)
+  return none
+
+/-- Syntactic `O(1)` extraction of a concrete `BitVec w` literal value (`BitVec.ofNat w n` or
+    `OfNat.ofNat (BitVec w) n _`) without invoking `whnf`. -/
+def asBvNatLit? (wBits : Nat) (e : Expr) : Option Nat :=
+  let c := e.cleanupAnnotations
+  if c.isAppOfArity ``BitVec.ofNat 2 then
+    match SepTacImpl.asNatLitVal? (c.getArg! 0), SepTacImpl.asNatLitVal? (c.getArg! 1) with
+    | some w, some n => if w == wBits then some (n % (1 <<< wBits)) else none
+    | _, _ => none
+  else if c.isAppOfArity ``OfNat.ofNat 3 then
+    let ty := (c.getArg! 0).cleanupAnnotations
+    if ty.isAppOfArity ``BitVec 1 && SepTacImpl.asNatLitVal? (ty.getArg! 0) == some wBits then
+      match SepTacImpl.asNatLitVal? (c.getArg! 1) with
+      | some n => some (n % (1 <<< wBits))
+      | none => none
+    else none
+  else none
+
+/-- Extract a concrete 5-bit register index `< 32` without unfolding `MachineRegs`/`SimdRegs`. -/
+def extractConcreteBv5? (e : Expr) : MetaM (Option Nat) := do
+  if let some k := asBvNatLit? 5 e then
+    return some k
+  let c := e.cleanupAnnotations
+  if !c.hasFVar && !c.hasMVar then
+    if let some bv ← evalClosedBitVecNat? 5 c then
+      return some bv.toNat
+  return none
+
+inductive ConcreteRegKind where
+  | gpr (idx : Nat)
+  | sp
+  | xzr
+
+/-- Extract a concrete `Arm64.Reg` constructor (handling `.gpr idx`, `.sp`, `.xzr`, `Reg.lr`, `Reg.fp`,
+    and closed `Reg.x*` / `Reg.from*Bits` expressions). -/
+def extractConcreteReg? (r : Expr) : MetaM (Option ConcreteRegKind) := do
+  let c := r.cleanupAnnotations
+  if c.isConstOf ``Arm64.Reg.sp then return some .sp
+  if c.isConstOf ``Arm64.Reg.xzr then return some .xzr
+  if c.isConstOf ``Arm64.Reg.lr then return some (.gpr 30)
+  if c.isConstOf ``Arm64.Reg.fp then return some (.gpr 29)
+  if c.isAppOfArity ``Arm64.Reg.gpr 1 then
+    if let some k ← extractConcreteBv5? (c.getArg! 0) then
+      return some (.gpr k)
+    return none
+  if !c.hasFVar && !c.hasMVar then
+    let w ← whnf c
+    let wc := w.cleanupAnnotations
+    if wc.isConstOf ``Arm64.Reg.sp then return some .sp
+    if wc.isConstOf ``Arm64.Reg.xzr then return some .xzr
+    if wc.isAppOfArity ``Arm64.Reg.gpr 1 then
+      if let some k ← extractConcreteBv5? (wc.getArg! 0) then
+        return some (.gpr k)
+  return none
+
+def extractConcreteWidth? (w : Expr) : MetaM (Option Arm64.RegWidth) := do
+  let c := w.cleanupAnnotations
+  if c.isConstOf ``Arm64.RegWidth.W32 then return some .W32
+  if c.isConstOf ``Arm64.RegWidth.W64 then return some .W64
+  if !c.hasFVar && !c.hasMVar then
+    let rw ← whnf c
+    let rwc := rw.cleanupAnnotations
+    if rwc.isConstOf ``Arm64.RegWidth.W32 then return some .W32
+    if rwc.isConstOf ``Arm64.RegWidth.W64 then return some .W64
+  return none
+
+/-! ### 2.1a Compiled `Arm64.decode` Fast-Path (`instrToExpr`) & Instruction Classifiers -/
+
+def boolToExpr (b : Bool) : Expr :=
+  if b then mkConst ``Bool.true else mkConst ``Bool.false
+
+def regWidthToExpr : Arm64.RegWidth → Expr
+  | .W32 => mkConst ``Arm64.RegWidth.W32
+  | .W64 => mkConst ``Arm64.RegWidth.W64
+
+def memWidthToExpr : Arm64.MemWidth → Expr
+  | .B8  => mkConst ``Arm64.MemWidth.B8
+  | .H16 => mkConst ``Arm64.MemWidth.H16
+  | .W32 => mkConst ``Arm64.MemWidth.W32
+  | .X64 => mkConst ``Arm64.MemWidth.X64
+
+def condCodeToExpr : Arm64.CondCode → Expr
+  | .EQ => mkConst ``Arm64.CondCode.EQ | .NE => mkConst ``Arm64.CondCode.NE
+  | .CS => mkConst ``Arm64.CondCode.CS | .CC => mkConst ``Arm64.CondCode.CC
+  | .MI => mkConst ``Arm64.CondCode.MI | .PL => mkConst ``Arm64.CondCode.PL
+  | .VS => mkConst ``Arm64.CondCode.VS | .VC => mkConst ``Arm64.CondCode.VC
+  | .HI => mkConst ``Arm64.CondCode.HI | .LS => mkConst ``Arm64.CondCode.LS
+  | .GE => mkConst ``Arm64.CondCode.GE | .LT => mkConst ``Arm64.CondCode.LT
+  | .GT => mkConst ``Arm64.CondCode.GT | .LE => mkConst ``Arm64.CondCode.LE
+  | .AL => mkConst ``Arm64.CondCode.AL | .NV => mkConst ``Arm64.CondCode.NV
+
+def shiftTypeToExpr : Arm64.ShiftType → Expr
+  | .LSL => mkConst ``Arm64.ShiftType.LSL
+  | .LSR => mkConst ``Arm64.ShiftType.LSR
+  | .ASR => mkConst ``Arm64.ShiftType.ASR
+  | .ROR => mkConst ``Arm64.ShiftType.ROR
+
+def extendTypeToExpr : Arm64.ExtendType → Expr
+  | .UXTB => mkConst ``Arm64.ExtendType.UXTB | .UXTH => mkConst ``Arm64.ExtendType.UXTH
+  | .UXTW => mkConst ``Arm64.ExtendType.UXTW | .UXTX => mkConst ``Arm64.ExtendType.UXTX
+  | .SXTB => mkConst ``Arm64.ExtendType.SXTB | .SXTH => mkConst ``Arm64.ExtendType.SXTH
+  | .SXTW => mkConst ``Arm64.ExtendType.SXTW | .SXTX => mkConst ``Arm64.ExtendType.SXTX
+
+def regToExpr : Arm64.Reg → Expr
+  | .gpr idx => mkApp (mkConst ``Arm64.Reg.gpr) (mkBvLitExpr 5 idx)
+  | .sp      => mkConst ``Arm64.Reg.sp
+  | .xzr     => mkConst ``Arm64.Reg.xzr
+
+def simdMemSizeToExpr : Arm64.SimdMemSize → Expr
+  | .B8   => mkConst ``Arm64.SimdMemSize.B8
+  | .H16  => mkConst ``Arm64.SimdMemSize.H16
+  | .S32  => mkConst ``Arm64.SimdMemSize.S32
+  | .D64  => mkConst ``Arm64.SimdMemSize.D64
+  | .Q128 => mkConst ``Arm64.SimdMemSize.Q128
+
+def addrModeToExpr : Arm64.AddrMode → Expr
+  | .Offset base off =>
+    mkApp2 (mkConst ``Arm64.AddrMode.Offset) (regToExpr base) (mkBvLitExpr 64 off)
+  | .UnscaledOffset base off =>
+    mkApp2 (mkConst ``Arm64.AddrMode.UnscaledOffset) (regToExpr base) (mkBvLitExpr 64 off)
+  | .PreIndex base off =>
+    mkApp2 (mkConst ``Arm64.AddrMode.PreIndex) (regToExpr base) (mkBvLitExpr 64 off)
+  | .PostIndex base off =>
+    mkApp2 (mkConst ``Arm64.AddrMode.PostIndex) (regToExpr base) (mkBvLitExpr 64 off)
+  | .RegOffset base idx ext amt =>
+    mkApp4 (mkConst ``Arm64.AddrMode.RegOffset)
+      (regToExpr base) (regToExpr idx) (extendTypeToExpr ext) (mkNatLit amt)
+
+def addSubOpToExpr : Arm64.AddSubOp → Expr
+  | .ADD  => mkConst ``Arm64.AddSubOp.ADD
+  | .ADDS => mkConst ``Arm64.AddSubOp.ADDS
+  | .SUB  => mkConst ``Arm64.AddSubOp.SUB
+  | .SUBS => mkConst ``Arm64.AddSubOp.SUBS
+
+def logicalOpToExpr : Arm64.LogicalOp → Expr
+  | .AND  => mkConst ``Arm64.LogicalOp.AND  | .BIC  => mkConst ``Arm64.LogicalOp.BIC
+  | .ORR  => mkConst ``Arm64.LogicalOp.ORR  | .ORN  => mkConst ``Arm64.LogicalOp.ORN
+  | .EOR  => mkConst ``Arm64.LogicalOp.EOR  | .EON  => mkConst ``Arm64.LogicalOp.EON
+  | .ANDS => mkConst ``Arm64.LogicalOp.ANDS | .BICS => mkConst ``Arm64.LogicalOp.BICS
+
+def moveWideOpToExpr : Arm64.MoveWideOp → Expr
+  | .MOVN => mkConst ``Arm64.MoveWideOp.MOVN
+  | .MOVZ => mkConst ``Arm64.MoveWideOp.MOVZ
+  | .MOVK => mkConst ``Arm64.MoveWideOp.MOVK
+
+def bitfieldOpToExpr : Arm64.BitfieldOp → Expr
+  | .SBFM => mkConst ``Arm64.BitfieldOp.SBFM
+  | .BFM  => mkConst ``Arm64.BitfieldOp.BFM
+  | .UBFM => mkConst ``Arm64.BitfieldOp.UBFM
+
+def condSelectOpToExpr : Arm64.CondSelectOp → Expr
+  | .CSEL  => mkConst ``Arm64.CondSelectOp.CSEL
+  | .CSINC => mkConst ``Arm64.CondSelectOp.CSINC
+  | .CSINV => mkConst ``Arm64.CondSelectOp.CSINV
+  | .CSNEG => mkConst ``Arm64.CondSelectOp.CSNEG
+
+def dataProc1OpToExpr : Arm64.DataProc1Op → Expr
+  | .RBIT  => mkConst ``Arm64.DataProc1Op.RBIT  | .REV16 => mkConst ``Arm64.DataProc1Op.REV16
+  | .REV32 => mkConst ``Arm64.DataProc1Op.REV32 | .REV   => mkConst ``Arm64.DataProc1Op.REV
+  | .CLZ   => mkConst ``Arm64.DataProc1Op.CLZ   | .CLS   => mkConst ``Arm64.DataProc1Op.CLS
+
+def dataProc2OpToExpr : Arm64.DataProc2Op → Expr
+  | .UDIV => mkConst ``Arm64.DataProc2Op.UDIV | .SDIV => mkConst ``Arm64.DataProc2Op.SDIV
+  | .LSLV => mkConst ``Arm64.DataProc2Op.LSLV | .LSRV => mkConst ``Arm64.DataProc2Op.LSRV
+  | .ASRV => mkConst ``Arm64.DataProc2Op.ASRV | .RORV => mkConst ``Arm64.DataProc2Op.RORV
+
+def dataProc3OpToExpr : Arm64.DataProc3Op → Expr
+  | .MADD   => mkConst ``Arm64.DataProc3Op.MADD   | .MSUB   => mkConst ``Arm64.DataProc3Op.MSUB
+  | .SMADDL => mkConst ``Arm64.DataProc3Op.SMADDL | .SMSUBL => mkConst ``Arm64.DataProc3Op.SMSUBL
+  | .UMADDL => mkConst ``Arm64.DataProc3Op.UMADDL | .UMSUBL => mkConst ``Arm64.DataProc3Op.UMSUBL
+  | .SMULH  => mkConst ``Arm64.DataProc3Op.SMULH  | .UMULH  => mkConst ``Arm64.DataProc3Op.UMULH
+
+def atomicOpToExpr : Arm64.AtomicOp → Expr
+  | .ADD  => mkConst ``Arm64.AtomicOp.ADD  | .CLR  => mkConst ``Arm64.AtomicOp.CLR
+  | .EOR  => mkConst ``Arm64.AtomicOp.EOR  | .SET  => mkConst ``Arm64.AtomicOp.SET
+  | .SMAX => mkConst ``Arm64.AtomicOp.SMAX | .SMIN => mkConst ``Arm64.AtomicOp.SMIN
+  | .UMAX => mkConst ``Arm64.AtomicOp.UMAX | .UMIN => mkConst ``Arm64.AtomicOp.UMIN
+  | .SWP  => mkConst ``Arm64.AtomicOp.SWP
+
+def aesOpToExpr : Arm64.AesOp → Expr
+  | .AESE   => mkConst ``Arm64.AesOp.AESE   | .AESD   => mkConst ``Arm64.AesOp.AESD
+  | .AESMC  => mkConst ``Arm64.AesOp.AESMC  | .AESIMC => mkConst ``Arm64.AesOp.AESIMC
+
+def simdElemIntOpToExpr : Arm64.SimdElemIntOp → Expr
+  | .mul => mkConst ``Arm64.SimdElemIntOp.mul
+  | .mla => mkConst ``Arm64.SimdElemIntOp.mla
+  | .mls => mkConst ``Arm64.SimdElemIntOp.mls
+  | .sqdmulh => mkConst ``Arm64.SimdElemIntOp.sqdmulh
+  | .sqrdmulh => mkConst ``Arm64.SimdElemIntOp.sqrdmulh
+  | .sqrdmlah => mkConst ``Arm64.SimdElemIntOp.sqrdmlah
+  | .sqrdmlsh => mkConst ``Arm64.SimdElemIntOp.sqrdmlsh
+  | .mlal u => mkApp (mkConst ``Arm64.SimdElemIntOp.mlal) (boolToExpr u)
+  | .mlsl u => mkApp (mkConst ``Arm64.SimdElemIntOp.mlsl) (boolToExpr u)
+  | .mull u => mkApp (mkConst ``Arm64.SimdElemIntOp.mull) (boolToExpr u)
+  | .sqdmlal => mkConst ``Arm64.SimdElemIntOp.sqdmlal
+  | .sqdmlsl => mkConst ``Arm64.SimdElemIntOp.sqdmlsl
+  | .sqdmull => mkConst ``Arm64.SimdElemIntOp.sqdmull
+
+def simdElemFpOpToExpr : Arm64.SimdElemFpOp → Expr
+  | .fmla => mkConst ``Arm64.SimdElemFpOp.fmla
+  | .fmls => mkConst ``Arm64.SimdElemFpOp.fmls
+  | .fmul => mkConst ``Arm64.SimdElemFpOp.fmul
+  | .fmulx => mkConst ``Arm64.SimdElemFpOp.fmulx
+
+def simdElemPrecToExpr : Arm64.SimdElemPrec → Expr
+  | .h => mkConst ``Arm64.SimdElemPrec.h
+  | .s => mkConst ``Arm64.SimdElemPrec.s
+  | .d => mkConst ``Arm64.SimdElemPrec.d
+
+def simdElemInstrToExpr : Arm64.SimdElemInstr → Expr
+  | .int scalar q op is32 index rm rn rd =>
+    mkAppN (mkConst ``Arm64.SimdElemInstr.int)
+      #[boolToExpr scalar, boolToExpr q, simdElemIntOpToExpr op, boolToExpr is32,
+        mkBvLitExpr 3 index, mkBvLitExpr 5 rm, mkBvLitExpr 5 rn, mkBvLitExpr 5 rd]
+  | .dot q unsigned index rm rn rd =>
+    mkApp6 (mkConst ``Arm64.SimdElemInstr.dot)
+      (boolToExpr q) (boolToExpr unsigned) (mkBvLitExpr 2 index)
+      (mkBvLitExpr 5 rm) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .fp scalar q op prec index rm rn rd =>
+    mkAppN (mkConst ``Arm64.SimdElemInstr.fp)
+      #[boolToExpr scalar, boolToExpr q, simdElemFpOpToExpr op, simdElemPrecToExpr prec,
+        mkBvLitExpr 3 index, mkBvLitExpr 5 rm, mkBvLitExpr 5 rn, mkBvLitExpr 5 rd]
+
+def simdScalarInstrToExpr : Arm64.SimdScalarInstr → Expr
+  | .shiftImm u immh immb opcode rn rd =>
+    mkApp6 (mkConst ``Arm64.SimdScalarInstr.shiftImm)
+      (boolToExpr u) (mkBvLitExpr 4 immh) (mkBvLitExpr 3 immb) (mkBvLitExpr 5 opcode)
+      (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .threeSame u size rm opcode rn rd =>
+    mkApp6 (mkConst ``Arm64.SimdScalarInstr.threeSame)
+      (boolToExpr u) (mkBvLitExpr 2 size) (mkBvLitExpr 5 rm) (mkBvLitExpr 5 opcode)
+      (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .threeDiff size rm opcode rn rd =>
+    mkApp5 (mkConst ``Arm64.SimdScalarInstr.threeDiff)
+      (mkBvLitExpr 2 size) (mkBvLitExpr 5 rm) (mkBvLitExpr 4 opcode)
+      (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .twoRegMisc u size opcode rn rd =>
+    mkApp5 (mkConst ``Arm64.SimdScalarInstr.twoRegMisc)
+      (boolToExpr u) (mkBvLitExpr 2 size) (mkBvLitExpr 5 opcode)
+      (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .pairwise size opcode rn rd =>
+    mkApp4 (mkConst ``Arm64.SimdScalarInstr.pairwise)
+      (mkBvLitExpr 2 size) (mkBvLitExpr 5 opcode) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+
+/-- Reify a natively decoded `Arm64.Instr` directly into a fully reduced canonical `Expr`
+    (avoiding `Meta.whnf` on `Arm64.decode` and `preReduceConcreteRegs`). -/
+def instrToExpr : Arm64.Instr → Expr
+  | .adr page rd off =>
+    mkApp3 (mkConst ``Arm64.Instr.adr) (boolToExpr page) (regToExpr rd) (mkBvLitExpr 64 off)
+  | .addSubImm w op rd rn imm12 shift12 =>
+    mkApp6 (mkConst ``Arm64.Instr.addSubImm)
+      (regWidthToExpr w) (addSubOpToExpr op) (regToExpr rd) (regToExpr rn)
+      (mkBvLitExpr 12 imm12) (boolToExpr shift12)
+  | .logicalImm w op rd rn mask =>
+    mkApp5 (mkConst ``Arm64.Instr.logicalImm)
+      (regWidthToExpr w) (logicalOpToExpr op) (regToExpr rd) (regToExpr rn) (mkBvLitExpr 64 mask)
+  | .moveWide w op rd imm16 hw =>
+    mkApp5 (mkConst ``Arm64.Instr.moveWide)
+      (regWidthToExpr w) (moveWideOpToExpr op) (regToExpr rd) (mkBvLitExpr 16 imm16) (mkNatLit hw)
+  | .bitfield w op rd rn immr imms =>
+    mkApp6 (mkConst ``Arm64.Instr.bitfield)
+      (regWidthToExpr w) (bitfieldOpToExpr op) (regToExpr rd) (regToExpr rn)
+      (mkNatLit immr) (mkNatLit imms)
+  | .extr w rd rn rm lsb =>
+    mkApp5 (mkConst ``Arm64.Instr.extr)
+      (regWidthToExpr w) (regToExpr rd) (regToExpr rn) (regToExpr rm) (mkNatLit lsb)
+  | .b off =>
+    mkApp (mkConst ``Arm64.Instr.b) (mkBvLitExpr 64 off)
+  | .bl off =>
+    mkApp (mkConst ``Arm64.Instr.bl) (mkBvLitExpr 64 off)
+  | .bCond cond off =>
+    mkApp2 (mkConst ``Arm64.Instr.bCond) (condCodeToExpr cond) (mkBvLitExpr 64 off)
+  | .cbz w isNZ rt off =>
+    mkApp4 (mkConst ``Arm64.Instr.cbz)
+      (regWidthToExpr w) (boolToExpr isNZ) (regToExpr rt) (mkBvLitExpr 64 off)
+  | .tbz w isNZ rt bit off =>
+    mkApp5 (mkConst ``Arm64.Instr.tbz)
+      (regWidthToExpr w) (boolToExpr isNZ) (regToExpr rt) (mkNatLit bit) (mkBvLitExpr 64 off)
+  | .br rn => mkApp (mkConst ``Arm64.Instr.br) (regToExpr rn)
+  | .blr rn => mkApp (mkConst ``Arm64.Instr.blr) (regToExpr rn)
+  | .ret rn => mkApp (mkConst ``Arm64.Instr.ret) (regToExpr rn)
+  | .nop => mkConst ``Arm64.Instr.nop
+  | .hint imm => mkApp (mkConst ``Arm64.Instr.hint) (mkBvLitExpr 7 imm)
+  | .barrier crm op2 =>
+    mkApp2 (mkConst ``Arm64.Instr.barrier) (mkBvLitExpr 4 crm) (mkBvLitExpr 3 op2)
+  | .sysReg isRead sysreg rt =>
+    mkApp3 (mkConst ``Arm64.Instr.sysReg)
+      (boolToExpr isRead) (mkBvLitExpr 15 sysreg) (regToExpr rt)
+  | .msrDitImm imm4 =>
+    mkApp (mkConst ``Arm64.Instr.msrDitImm) (mkBvLitExpr 4 imm4)
+  | .dcZva rt => mkApp (mkConst ``Arm64.Instr.dcZva) (regToExpr rt)
+  | .system isHalt imm =>
+    mkApp2 (mkConst ``Arm64.Instr.system) (boolToExpr isHalt) (mkBvLitExpr 16 imm)
+  | .udf imm => mkApp (mkConst ``Arm64.Instr.udf) (mkBvLitExpr 16 imm)
+  | .logicalShift w op rd rn rm sh amt =>
+    mkAppN (mkConst ``Arm64.Instr.logicalShift)
+      #[regWidthToExpr w, logicalOpToExpr op, regToExpr rd, regToExpr rn, regToExpr rm,
+        shiftTypeToExpr sh, mkNatLit amt]
+  | .addSubShift w op rd rn rm sh amt =>
+    mkAppN (mkConst ``Arm64.Instr.addSubShift)
+      #[regWidthToExpr w, addSubOpToExpr op, regToExpr rd, regToExpr rn, regToExpr rm,
+        shiftTypeToExpr sh, mkNatLit amt]
+  | .addSubExt w op rd rn rm ext amt =>
+    mkAppN (mkConst ``Arm64.Instr.addSubExt)
+      #[regWidthToExpr w, addSubOpToExpr op, regToExpr rd, regToExpr rn, regToExpr rm,
+        extendTypeToExpr ext, mkNatLit amt]
+  | .addSubCarry w op rd rn rm =>
+    mkApp5 (mkConst ``Arm64.Instr.addSubCarry)
+      (regWidthToExpr w) (addSubOpToExpr op) (regToExpr rd) (regToExpr rn) (regToExpr rm)
+  | .condCompareReg w isSub rn rm nzcv cond =>
+    mkApp6 (mkConst ``Arm64.Instr.condCompareReg)
+      (regWidthToExpr w) (boolToExpr isSub) (regToExpr rn) (regToExpr rm)
+      (mkBvLitExpr 4 nzcv) (condCodeToExpr cond)
+  | .condCompareImm w isSub rn imm5 nzcv cond =>
+    mkApp6 (mkConst ``Arm64.Instr.condCompareImm)
+      (regWidthToExpr w) (boolToExpr isSub) (regToExpr rn)
+      (mkBvLitExpr 5 imm5) (mkBvLitExpr 4 nzcv) (condCodeToExpr cond)
+  | .condSelect w op rd rn rm cond =>
+    mkApp6 (mkConst ``Arm64.Instr.condSelect)
+      (regWidthToExpr w) (condSelectOpToExpr op) (regToExpr rd) (regToExpr rn) (regToExpr rm)
+      (condCodeToExpr cond)
+  | .dataProc1 w op rd rn =>
+    mkApp4 (mkConst ``Arm64.Instr.dataProc1)
+      (regWidthToExpr w) (dataProc1OpToExpr op) (regToExpr rd) (regToExpr rn)
+  | .dataProc2 w op rd rn rm =>
+    mkApp5 (mkConst ``Arm64.Instr.dataProc2)
+      (regWidthToExpr w) (dataProc2OpToExpr op) (regToExpr rd) (regToExpr rn) (regToExpr rm)
+  | .dataProc3 w op rd rn rm ra =>
+    mkApp6 (mkConst ``Arm64.Instr.dataProc3)
+      (regWidthToExpr w) (dataProc3OpToExpr op) (regToExpr rd) (regToExpr rn) (regToExpr rm)
+      (regToExpr ra)
+  | .crc32 c sz rd rn rm =>
+    mkApp5 (mkConst ``Arm64.Instr.crc32)
+      (boolToExpr c) (memWidthToExpr sz) (regToExpr rd) (regToExpr rn) (regToExpr rm)
+  | .ldr w sz signed rt addr =>
+    mkApp5 (mkConst ``Arm64.Instr.ldr)
+      (regWidthToExpr w) (memWidthToExpr sz) (boolToExpr signed) (regToExpr rt) (addrModeToExpr addr)
+  | .ldrLit w signed rt off =>
+    mkApp4 (mkConst ``Arm64.Instr.ldrLit)
+      (regWidthToExpr w) (boolToExpr signed) (regToExpr rt) (mkBvLitExpr 64 off)
+  | .str sz rt addr =>
+    mkApp3 (mkConst ``Arm64.Instr.str) (memWidthToExpr sz) (regToExpr rt) (addrModeToExpr addr)
+  | .ldp w signed rt1 rt2 addr =>
+    mkApp5 (mkConst ``Arm64.Instr.ldp)
+      (regWidthToExpr w) (boolToExpr signed) (regToExpr rt1) (regToExpr rt2) (addrModeToExpr addr)
+  | .stp w rt1 rt2 addr =>
+    mkApp4 (mkConst ``Arm64.Instr.stp)
+      (regWidthToExpr w) (regToExpr rt1) (regToExpr rt2) (addrModeToExpr addr)
+  | .ldnp sz rn rt rt2 off =>
+    mkApp5 (mkConst ``Arm64.Instr.ldnp)
+      (memWidthToExpr sz) (regToExpr rn) (regToExpr rt) (regToExpr rt2) (mkBvLitExpr 64 off)
+  | .stnp sz rn rt rt2 off =>
+    mkApp5 (mkConst ``Arm64.Instr.stnp)
+      (memWidthToExpr sz) (regToExpr rn) (regToExpr rt) (regToExpr rt2) (mkBvLitExpr 64 off)
+  | .ldarStlr sz isLoad rn rt =>
+    mkApp4 (mkConst ``Arm64.Instr.ldarStlr)
+      (memWidthToExpr sz) (boolToExpr isLoad) (regToExpr rn) (regToExpr rt)
+  | .ldxr sz acq rn rt =>
+    mkApp4 (mkConst ``Arm64.Instr.ldxr)
+      (memWidthToExpr sz) (boolToExpr acq) (regToExpr rn) (regToExpr rt)
+  | .stxr sz rel rs rn rt =>
+    mkApp5 (mkConst ``Arm64.Instr.stxr)
+      (memWidthToExpr sz) (boolToExpr rel) (regToExpr rs) (regToExpr rn) (regToExpr rt)
+  | .ldxp sz acq rn rt rt2 =>
+    mkApp5 (mkConst ``Arm64.Instr.ldxp)
+      (memWidthToExpr sz) (boolToExpr acq) (regToExpr rn) (regToExpr rt) (regToExpr rt2)
+  | .stxp sz rel rs rn rt rt2 =>
+    mkApp6 (mkConst ``Arm64.Instr.stxp)
+      (memWidthToExpr sz) (boolToExpr rel) (regToExpr rs) (regToExpr rn) (regToExpr rt) (regToExpr rt2)
+  | .cas sz acq rel rs rn rt =>
+    mkApp6 (mkConst ``Arm64.Instr.cas)
+      (memWidthToExpr sz) (boolToExpr acq) (boolToExpr rel) (regToExpr rs) (regToExpr rn) (regToExpr rt)
+  | .casp sz acq rel rs rs2 rn rt rt2 =>
+    mkAppN (mkConst ``Arm64.Instr.casp)
+      #[memWidthToExpr sz, boolToExpr acq, boolToExpr rel,
+        regToExpr rs, regToExpr rs2, regToExpr rn, regToExpr rt, regToExpr rt2]
+  | .atomicRmw op sz acq rel rs rn rt =>
+    mkAppN (mkConst ``Arm64.Instr.atomicRmw)
+      #[atomicOpToExpr op, memWidthToExpr sz, boolToExpr acq, boolToExpr rel,
+        regToExpr rs, regToExpr rn, regToExpr rt]
+  | .ldapr sz rn rt =>
+    mkApp3 (mkConst ``Arm64.Instr.ldapr) (memWidthToExpr sz) (regToExpr rn) (regToExpr rt)
+  | .ldapurStlur sz opc rn rt off =>
+    mkApp5 (mkConst ``Arm64.Instr.ldapurStlur)
+      (memWidthToExpr sz) (mkBvLitExpr 2 opc) (regToExpr rn) (regToExpr rt) (mkBvLitExpr 64 off)
+  | .prfm prfop addr =>
+    mkApp2 (mkConst ``Arm64.Instr.prfm) (mkBvLitExpr 5 prfop) (addrModeToExpr addr)
+  | .prfmLit prfop off =>
+    mkApp2 (mkConst ``Arm64.Instr.prfmLit) (mkBvLitExpr 5 prfop) (mkBvLitExpr 64 off)
+  | .ldrSimd sz vt addr =>
+    mkApp3 (mkConst ``Arm64.Instr.ldrSimd)
+      (simdMemSizeToExpr sz) (mkBvLitExpr 5 vt) (addrModeToExpr addr)
+  | .strSimd sz vt addr =>
+    mkApp3 (mkConst ``Arm64.Instr.strSimd)
+      (simdMemSizeToExpr sz) (mkBvLitExpr 5 vt) (addrModeToExpr addr)
+  | .ldrSimdLit sz vt off =>
+    mkApp3 (mkConst ``Arm64.Instr.ldrSimdLit)
+      (simdMemSizeToExpr sz) (mkBvLitExpr 5 vt) (mkBvLitExpr 64 off)
+  | .ldpSimd sz vt1 vt2 addr =>
+    mkApp4 (mkConst ``Arm64.Instr.ldpSimd)
+      (simdMemSizeToExpr sz) (mkBvLitExpr 5 vt1) (mkBvLitExpr 5 vt2) (addrModeToExpr addr)
+  | .stpSimd sz vt1 vt2 addr =>
+    mkApp4 (mkConst ``Arm64.Instr.stpSimd)
+      (simdMemSizeToExpr sz) (mkBvLitExpr 5 vt1) (mkBvLitExpr 5 vt2) (addrModeToExpr addr)
+  | .ldnpSimd sz vt1 vt2 rn off =>
+    mkApp5 (mkConst ``Arm64.Instr.ldnpSimd)
+      (simdMemSizeToExpr sz) (mkBvLitExpr 5 vt1) (mkBvLitExpr 5 vt2) (regToExpr rn) (mkBvLitExpr 64 off)
+  | .stnpSimd sz vt1 vt2 rn off =>
+    mkApp5 (mkConst ``Arm64.Instr.stnpSimd)
+      (simdMemSizeToExpr sz) (mkBvLitExpr 5 vt1) (mkBvLitExpr 5 vt2) (regToExpr rn) (mkBvLitExpr 64 off)
+  | .st1SinglePost q rm opc sBit sz rn vt =>
+    mkAppN (mkConst ``Arm64.Instr.st1SinglePost)
+      #[boolToExpr q, mkBvLitExpr 5 rm, mkBvLitExpr 3 opc, boolToExpr sBit,
+        mkBvLitExpr 2 sz, regToExpr rn, mkBvLitExpr 5 vt]
+  | .simdLdSt1Single isLoad q postIdx rm opc sBit sz rn vt =>
+    mkAppN (mkConst ``Arm64.Instr.simdLdSt1Single)
+      #[boolToExpr isLoad, boolToExpr q, boolToExpr postIdx, mkBvLitExpr 5 rm,
+        mkBvLitExpr 3 opc, boolToExpr sBit, mkBvLitExpr 2 sz, regToExpr rn, mkBvLitExpr 5 vt]
+  | .simdLdStSingle isLoad q postIdx selem rm scale sBit sz rn vt =>
+    mkAppN (mkConst ``Arm64.Instr.simdLdStSingle)
+      #[boolToExpr isLoad, boolToExpr q, boolToExpr postIdx, mkNatLit selem, mkBvLitExpr 5 rm,
+        mkBvLitExpr 2 scale, boolToExpr sBit, mkBvLitExpr 2 sz, regToExpr rn, mkBvLitExpr 5 vt]
+  | .simdLdSt1Multi isLoad q sz nregs rn postIdx rm vt =>
+    mkAppN (mkConst ``Arm64.Instr.simdLdSt1Multi)
+      #[boolToExpr isLoad, boolToExpr q, mkBvLitExpr 2 sz, mkNatLit nregs,
+        regToExpr rn, boolToExpr postIdx, mkBvLitExpr 5 rm, mkBvLitExpr 5 vt]
+  | .simdLdStMulti isLoad q sz selem rn postIdx rm vt =>
+    mkAppN (mkConst ``Arm64.Instr.simdLdStMulti)
+      #[boolToExpr isLoad, boolToExpr q, mkBvLitExpr 2 sz, mkNatLit selem,
+        regToExpr rn, boolToExpr postIdx, mkBvLitExpr 5 rm, mkBvLitExpr 5 vt]
+  | .simdLd1r q sz rn postIdx rm vt =>
+    mkApp6 (mkConst ``Arm64.Instr.simdLd1r)
+      (boolToExpr q) (mkBvLitExpr 2 sz) (regToExpr rn) (boolToExpr postIdx)
+      (mkBvLitExpr 5 rm) (mkBvLitExpr 5 vt)
+  | .simdLd2r q sz rn postIdx rm vt =>
+    mkApp6 (mkConst ``Arm64.Instr.simdLd2r)
+      (boolToExpr q) (mkBvLitExpr 2 sz) (regToExpr rn) (boolToExpr postIdx)
+      (mkBvLitExpr 5 rm) (mkBvLitExpr 5 vt)
+  | .simdLd3r q sz rn postIdx rm vt =>
+    mkApp6 (mkConst ``Arm64.Instr.simdLd3r)
+      (boolToExpr q) (mkBvLitExpr 2 sz) (regToExpr rn) (boolToExpr postIdx)
+      (mkBvLitExpr 5 rm) (mkBvLitExpr 5 vt)
+  | .simdLd4r q sz rn postIdx rm vt =>
+    mkApp6 (mkConst ``Arm64.Instr.simdLd4r)
+      (boolToExpr q) (mkBvLitExpr 2 sz) (regToExpr rn) (boolToExpr postIdx)
+      (mkBvLitExpr 5 rm) (mkBvLitExpr 5 vt)
+  | .fmovGprVec sf ftype rmode opc rn rd =>
+    mkApp6 (mkConst ``Arm64.Instr.fmovGprVec)
+      (boolToExpr sf) (mkBvLitExpr 2 ftype) (mkBvLitExpr 2 rmode) (mkBvLitExpr 3 opc)
+      (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .fpDataProc1 ftype opc rn rd =>
+    mkApp4 (mkConst ``Arm64.Instr.fpDataProc1)
+      (mkBvLitExpr 2 ftype) (mkBvLitExpr 6 opc) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .fpDataProc2 ftype rm opc rn rd =>
+    mkApp5 (mkConst ``Arm64.Instr.fpDataProc2)
+      (mkBvLitExpr 2 ftype) (mkBvLitExpr 5 rm) (mkBvLitExpr 4 opc) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .fpCompare ftype rm op rn opc2 =>
+    mkApp5 (mkConst ``Arm64.Instr.fpCompare)
+      (mkBvLitExpr 2 ftype) (mkBvLitExpr 5 rm) (mkBvLitExpr 2 op) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 opc2)
+  | .fpImm ftype imm8 rd =>
+    mkApp3 (mkConst ``Arm64.Instr.fpImm)
+      (mkBvLitExpr 2 ftype) (mkBvLitExpr 8 imm8) (mkBvLitExpr 5 rd)
+  | .fpCondCompare ftype rm cond rn op nzcv =>
+    mkApp6 (mkConst ``Arm64.Instr.fpCondCompare)
+      (mkBvLitExpr 2 ftype) (mkBvLitExpr 5 rm) (mkBvLitExpr 4 cond) (mkBvLitExpr 5 rn)
+      (boolToExpr op) (mkBvLitExpr 4 nzcv)
+  | .fpCondSelect ftype rm cond rn rd =>
+    mkApp5 (mkConst ``Arm64.Instr.fpCondSelect)
+      (mkBvLitExpr 2 ftype) (mkBvLitExpr 5 rm) (mkBvLitExpr 4 cond) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .fpDataProc3 ftype o1 rm o0 ra rn rd =>
+    mkAppN (mkConst ``Arm64.Instr.fpDataProc3)
+      #[mkBvLitExpr 2 ftype, boolToExpr o1, mkBvLitExpr 5 rm, boolToExpr o0,
+        mkBvLitExpr 5 ra, mkBvLitExpr 5 rn, mkBvLitExpr 5 rd]
+  | .fpFixedConv sf ftype rmode opc scale rn rd =>
+    mkAppN (mkConst ``Arm64.Instr.fpFixedConv)
+      #[boolToExpr sf, mkBvLitExpr 2 ftype, mkBvLitExpr 2 rmode, mkBvLitExpr 3 opc,
+        mkBvLitExpr 6 scale, mkBvLitExpr 5 rn, mkBvLitExpr 5 rd]
+  | .simdImmShift q op immh immb opc rn rd =>
+    mkAppN (mkConst ``Arm64.Instr.simdImmShift)
+      #[boolToExpr q, boolToExpr op, mkBvLitExpr 4 immh, mkBvLitExpr 3 immb,
+        mkBvLitExpr 5 opc, mkBvLitExpr 5 rn, mkBvLitExpr 5 rd]
+  | .simdInsDup q op imm5 imm4 rn rd =>
+    mkApp6 (mkConst ``Arm64.Instr.simdInsDup)
+      (boolToExpr q) (boolToExpr op) (mkBvLitExpr 5 imm5) (mkBvLitExpr 4 imm4)
+      (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdThreeSame q u sz rm opc rn rd =>
+    mkAppN (mkConst ``Arm64.Instr.simdThreeSame)
+      #[boolToExpr q, boolToExpr u, mkBvLitExpr 2 sz, mkBvLitExpr 5 rm,
+        mkBvLitExpr 5 opc, mkBvLitExpr 5 rn, mkBvLitExpr 5 rd]
+  | .simdTwoRegMisc q u sz opc rn rd =>
+    mkApp6 (mkConst ``Arm64.Instr.simdTwoRegMisc)
+      (boolToExpr q) (boolToExpr u) (mkBvLitExpr 2 sz) (mkBvLitExpr 5 opc)
+      (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdAcrossLanes q u sz opc rn rd =>
+    mkApp6 (mkConst ``Arm64.Instr.simdAcrossLanes)
+      (boolToExpr q) (boolToExpr u) (mkBvLitExpr 2 sz) (mkBvLitExpr 5 opc)
+      (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdPermute q sz rm opc rn rd =>
+    mkApp6 (mkConst ``Arm64.Instr.simdPermute)
+      (boolToExpr q) (mkBvLitExpr 2 sz) (mkBvLitExpr 5 rm) (mkBvLitExpr 3 opc)
+      (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdExt q rm imm4 rn rd =>
+    mkApp5 (mkConst ``Arm64.Instr.simdExt)
+      (boolToExpr q) (mkBvLitExpr 5 rm) (mkBvLitExpr 4 imm4) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdTbl q rm len isTbx rn rd =>
+    mkApp6 (mkConst ``Arm64.Instr.simdTbl)
+      (boolToExpr q) (mkBvLitExpr 5 rm) (mkBvLitExpr 2 len) (boolToExpr isTbx)
+      (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdAddpScalar rn rd =>
+    mkApp2 (mkConst ``Arm64.Instr.simdAddpScalar) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdDupScalar imm5 rn rd =>
+    mkApp3 (mkConst ``Arm64.Instr.simdDupScalar)
+      (mkBvLitExpr 5 imm5) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdShlScalar sh rn rd =>
+    mkApp3 (mkConst ``Arm64.Instr.simdShlScalar)
+      (mkBvLitExpr 6 sh) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdPmull q is64 rm rn rd =>
+    mkApp5 (mkConst ``Arm64.Instr.simdPmull)
+      (boolToExpr q) (boolToExpr is64) (mkBvLitExpr 5 rm) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdThreeDiff q u sz rm opc rn rd =>
+    mkAppN (mkConst ``Arm64.Instr.simdThreeDiff)
+      #[boolToExpr q, boolToExpr u, mkBvLitExpr 2 sz, mkBvLitExpr 5 rm,
+        mkBvLitExpr 4 opc, mkBvLitExpr 5 rn, mkBvLitExpr 5 rd]
+  | .aes op rd rn =>
+    mkApp3 (mkConst ``Arm64.Instr.aes) (aesOpToExpr op) (mkBvLitExpr 5 rd) (mkBvLitExpr 5 rn)
+  | .cryptoSha2Reg opc rn rd =>
+    mkApp3 (mkConst ``Arm64.Instr.cryptoSha2Reg)
+      (mkBvLitExpr 5 opc) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .cryptoSha3Reg opc rm rn rd =>
+    mkApp4 (mkConst ``Arm64.Instr.cryptoSha3Reg)
+      (mkBvLitExpr 3 opc) (mkBvLitExpr 5 rm) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .cryptoSha512Reg2 rn rd =>
+    mkApp2 (mkConst ``Arm64.Instr.cryptoSha512Reg2) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .cryptoSha512Reg3 opc rm rn rd =>
+    mkApp4 (mkConst ``Arm64.Instr.cryptoSha512Reg3)
+      (mkBvLitExpr 2 opc) (mkBvLitExpr 5 rm) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .cryptoSha3FourReg isBcax rm ra rn rd =>
+    mkApp5 (mkConst ``Arm64.Instr.cryptoSha3FourReg)
+      (boolToExpr isBcax) (mkBvLitExpr 5 rm) (mkBvLitExpr 5 ra) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .cryptoXar rm imm6 rn rd =>
+    mkApp4 (mkConst ``Arm64.Instr.cryptoXar)
+      (mkBvLitExpr 5 rm) (mkBvLitExpr 6 imm6) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdFabdScalar is64 rm rn rd =>
+    mkApp4 (mkConst ``Arm64.Instr.simdFabdScalar)
+      (boolToExpr is64) (mkBvLitExpr 5 rm) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdIntToFpScalar unsigned is64 rn rd =>
+    mkApp4 (mkConst ``Arm64.Instr.simdIntToFpScalar)
+      (boolToExpr unsigned) (boolToExpr is64) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdFpToIntScalar unsigned is64 rn rd =>
+    mkApp4 (mkConst ``Arm64.Instr.simdFpToIntScalar)
+      (boolToExpr unsigned) (boolToExpr is64) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdFmulElem2s idx rm rn rd =>
+    mkApp4 (mkConst ``Arm64.Instr.simdFmulElem2s)
+      (mkBvLitExpr 2 idx) (mkBvLitExpr 5 rm) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdFaddpScalar is64 rn rd =>
+    mkApp3 (mkConst ``Arm64.Instr.simdFaddpScalar)
+      (boolToExpr is64) (mkBvLitExpr 5 rn) (mkBvLitExpr 5 rd)
+  | .simdElem op =>
+    mkApp (mkConst ``Arm64.Instr.simdElem) (simdElemInstrToExpr op)
+  | .simdScalar op =>
+    mkApp (mkConst ``Arm64.Instr.simdScalar) (simdScalarInstrToExpr op)
+
+/-- `O(1)` check whether a decoded `Arm64.Instr` expression is guaranteed to return `none` from
+    `evalPureInstr?` (loads, stores, atomics, `DC ZVA`, `SVC`/`BRK`, `UDF`). -/
+def isKnownNonPureInstr (instC : Expr) : Bool :=
+  match instC.getAppFn.constName? with
+  | some ``Arm64.Instr.ldr
+  | some ``Arm64.Instr.ldrLit
+  | some ``Arm64.Instr.str
+  | some ``Arm64.Instr.ldp
+  | some ``Arm64.Instr.stp
+  | some ``Arm64.Instr.ldnp
+  | some ``Arm64.Instr.stnp
+  | some ``Arm64.Instr.ldarStlr
+  | some ``Arm64.Instr.ldxr
+  | some ``Arm64.Instr.stxr
+  | some ``Arm64.Instr.ldxp
+  | some ``Arm64.Instr.stxp
+  | some ``Arm64.Instr.cas
+  | some ``Arm64.Instr.casp
+  | some ``Arm64.Instr.atomicRmw
+  | some ``Arm64.Instr.ldapr
+  | some ``Arm64.Instr.ldapurStlur
+  | some ``Arm64.Instr.ldrSimd
+  | some ``Arm64.Instr.strSimd
+  | some ``Arm64.Instr.ldrSimdLit
+  | some ``Arm64.Instr.ldpSimd
+  | some ``Arm64.Instr.stpSimd
+  | some ``Arm64.Instr.ldnpSimd
+  | some ``Arm64.Instr.stnpSimd
+  | some ``Arm64.Instr.st1SinglePost
+  | some ``Arm64.Instr.simdLdSt1Single
+  | some ``Arm64.Instr.simdLdStSingle
+  | some ``Arm64.Instr.simdLdSt1Multi
+  | some ``Arm64.Instr.simdLdStMulti
+  | some ``Arm64.Instr.simdLd1r
+  | some ``Arm64.Instr.simdLd2r
+  | some ``Arm64.Instr.simdLd3r
+  | some ``Arm64.Instr.simdLd4r
+  | some ``Arm64.Instr.dcZva
+  | some ``Arm64.Instr.system
+  | some ``Arm64.Instr.udf => true
+  | _ => false
+
+/-- `O(1)` check whether a decoded `Arm64.Instr` is a known store or atomic RMW instruction
+    (so `stepMemInstrCore` skips `evalMemReadAddrMeta?`). -/
+def isKnownStoreOrRmwInstr (instC : Expr) : Bool :=
+  match instC.getAppFn.constName? with
+  | some ``Arm64.Instr.str
+  | some ``Arm64.Instr.stp
+  | some ``Arm64.Instr.stnp
+  | some ``Arm64.Instr.strSimd
+  | some ``Arm64.Instr.stpSimd
+  | some ``Arm64.Instr.stnpSimd
+  | some ``Arm64.Instr.st1SinglePost
+  | some ``Arm64.Instr.cas
+  | some ``Arm64.Instr.casp
+  | some ``Arm64.Instr.atomicRmw => true
+  | some ``Arm64.Instr.ldarStlr =>
+    instC.getAppNumArgs == 4 && (instC.getArg! 1).cleanupAnnotations.isConstOf ``Bool.false
+  | some ``Arm64.Instr.simdLdSt1Single =>
+    instC.getAppNumArgs == 9 && (instC.getArg! 0).cleanupAnnotations.isConstOf ``Bool.false
+  | some ``Arm64.Instr.simdLdStSingle =>
+    instC.getAppNumArgs == 10 && (instC.getArg! 0).cleanupAnnotations.isConstOf ``Bool.false
+  | some ``Arm64.Instr.simdLdSt1Multi =>
+    instC.getAppNumArgs == 8 && (instC.getArg! 0).cleanupAnnotations.isConstOf ``Bool.false
+  | some ``Arm64.Instr.simdLdStMulti =>
+    instC.getAppNumArgs == 8 && (instC.getArg! 0).cleanupAnnotations.isConstOf ``Bool.false
+  | _ => false
+
+/-- `O(1)` check whether a decoded `Arm64.Instr` is an atomic RMW instruction
+    (so `stepMemInstrCore` jumps directly past `evalMemReadAddrMeta?` and `evalMemWriteMeta?`). -/
+def isKnownRmwInstr (instC : Expr) : Bool :=
+  match instC.getAppFn.constName? with
+  | some ``Arm64.Instr.cas
+  | some ``Arm64.Instr.casp
+  | some ``Arm64.Instr.atomicRmw => true
+  | _ => false
+
+/-! ### 2.1b `O(1)` Concrete-Index Register & Evaluator Simprocs -/
+
+def readGprThmNames : Array Name := #[
+  ``readGpr_0,  ``readGpr_1,  ``readGpr_2,  ``readGpr_3,
+  ``readGpr_4,  ``readGpr_5,  ``readGpr_6,  ``readGpr_7,
+  ``readGpr_8,  ``readGpr_9,  ``readGpr_10, ``readGpr_11,
+  ``readGpr_12, ``readGpr_13, ``readGpr_14, ``readGpr_15,
+  ``readGpr_16, ``readGpr_17, ``readGpr_18, ``readGpr_19,
+  ``readGpr_20, ``readGpr_21, ``readGpr_22, ``readGpr_23,
+  ``readGpr_24, ``readGpr_25, ``readGpr_26, ``readGpr_27,
+  ``readGpr_28, ``readGpr_29, ``readGpr_30, ``readGpr_31
+]
+
+def writeGprThmNames : Array Name := #[
+  ``writeGpr_0,  ``writeGpr_1,  ``writeGpr_2,  ``writeGpr_3,
+  ``writeGpr_4,  ``writeGpr_5,  ``writeGpr_6,  ``writeGpr_7,
+  ``writeGpr_8,  ``writeGpr_9,  ``writeGpr_10, ``writeGpr_11,
+  ``writeGpr_12, ``writeGpr_13, ``writeGpr_14, ``writeGpr_15,
+  ``writeGpr_16, ``writeGpr_17, ``writeGpr_18, ``writeGpr_19,
+  ``writeGpr_20, ``writeGpr_21, ``writeGpr_22, ``writeGpr_23,
+  ``writeGpr_24, ``writeGpr_25, ``writeGpr_26, ``writeGpr_27,
+  ``writeGpr_28, ``writeGpr_29, ``writeGpr_30, ``writeGpr_31
+]
+
+def simdReadThmNames : Array Name := #[
+  ``simdRead_0,  ``simdRead_1,  ``simdRead_2,  ``simdRead_3,
+  ``simdRead_4,  ``simdRead_5,  ``simdRead_6,  ``simdRead_7,
+  ``simdRead_8,  ``simdRead_9,  ``simdRead_10, ``simdRead_11,
+  ``simdRead_12, ``simdRead_13, ``simdRead_14, ``simdRead_15,
+  ``simdRead_16, ``simdRead_17, ``simdRead_18, ``simdRead_19,
+  ``simdRead_20, ``simdRead_21, ``simdRead_22, ``simdRead_23,
+  ``simdRead_24, ``simdRead_25, ``simdRead_26, ``simdRead_27,
+  ``simdRead_28, ``simdRead_29, ``simdRead_30, ``simdRead_31
+]
+
+def simdWriteThmNames : Array Name := #[
+  ``simdWrite_0,  ``simdWrite_1,  ``simdWrite_2,  ``simdWrite_3,
+  ``simdWrite_4,  ``simdWrite_5,  ``simdWrite_6,  ``simdWrite_7,
+  ``simdWrite_8,  ``simdWrite_9,  ``simdWrite_10, ``simdWrite_11,
+  ``simdWrite_12, ``simdWrite_13, ``simdWrite_14, ``simdWrite_15,
+  ``simdWrite_16, ``simdWrite_17, ``simdWrite_18, ``simdWrite_19,
+  ``simdWrite_20, ``simdWrite_21, ``simdWrite_22, ``simdWrite_23,
+  ``simdWrite_24, ``simdWrite_25, ``simdWrite_26, ``simdWrite_27,
+  ``simdWrite_28, ``simdWrite_29, ``simdWrite_30, ``simdWrite_31
+]
+
+def mkBv5OfNat (k : Nat) : Expr :=
+  mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 5) (mkNatLit k)
+
+def reduceReadGprCore (isPost : Bool) (e rb idx : Expr) : SimpM Simp.Step := do
+  let some k ← extractConcreteBv5? idx | return .continue
+  if k == 31 then
+    let outExpr := mkBv64OfNat 0
+    let prf ← mkExpectedTypeHint (mkApp (mkConst ``readGpr_31) rb) (← mkEq e outExpr)
+    return .done { expr := outExpr, proof? := some prf }
+  let rbC := rb.cleanupAnnotations
+  if rbC.isAppOfArity ``MachineRegs.mk 35 then
+    let outExpr := rbC.getArg! k
+    let prf ← mkExpectedTypeHint (mkApp (mkConst readGprThmNames[k]!) rb) (← mkEq e outExpr)
+    return .visit { expr := outExpr, proof? := some prf }
+  if isPost then
+    let outExpr := mkApp (mkConst machineRegsProjNames[k]!) rb
+    let prf ← mkExpectedTypeHint (mkApp (mkConst readGprThmNames[k]!) rb) (← mkEq e outExpr)
+    return .done { expr := outExpr, proof? := some prf }
+  return .continue
+
+def reduceWriteGprCore (isPost : Bool) (e rb idx val : Expr) : SimpM Simp.Step := do
+  let some k ← extractConcreteBv5? idx | return .continue
+  if k == 31 then
+    let prf ← mkExpectedTypeHint (mkApp2 (mkConst ``writeGpr_31) rb val) (← mkEq e rb)
+    return .visit { expr := rb, proof? := some prf }
+  let rbC := rb.cleanupAnnotations
+  if rbC.isAppOfArity ``MachineRegs.mk 35 then
+    if isPost then
+      let outExpr := mkAppN (mkConst ``MachineRegs.mk) (rbC.getAppArgs.set! k val)
+      let prf ← mkExpectedTypeHint (mkApp2 (mkConst writeGprThmNames[k]!) rb val) (← mkEq e outExpr)
+      return .done { expr := outExpr, proof? := some prf }
+    else
+      let valRes ← Simp.simp val
+      let outExpr := mkAppN (mkConst ``MachineRegs.mk) (rbC.getAppArgs.set! k valRes.expr)
+      let hWrite ← mkExpectedTypeHint (mkApp2 (mkConst writeGprThmNames[k]!) rb valRes.expr)
+        (← mkEq (mkApp3 (mkConst ``MachineRegs.writeGpr) rb idx valRes.expr) outExpr)
+      let hTotal ← match valRes.proof? with
+        | none => mkExpectedTypeHint hWrite (← mkEq e outExpr)
+        | some hVal =>
+          let hCongr ← mkCongrArg (mkApp2 (mkConst ``MachineRegs.writeGpr) rb idx) hVal
+          mkEqTrans hCongr hWrite
+      return .done { expr := outExpr, proof? := some hTotal }
+  if isPost then
+    let f34 := machineRegsProjNames.map fun nm => mkApp (mkConst nm) rb
+    let outExpr := mkMachineRegsMk (f34.set! k val) (mkApp (mkConst ``MachineRegs.simd) rb)
+    let prf ← mkExpectedTypeHint (mkApp2 (mkConst writeGprThmNames[k]!) rb val) (← mkEq e outExpr)
+    return .done { expr := outExpr, proof? := some prf }
+  return .continue
+
+def reduceSimdReadCore (isPost : Bool) (e sr idx : Expr) : SimpM Simp.Step := do
+  let some k ← extractConcreteBv5? idx | return .continue
+  let srC := sr.cleanupAnnotations
+  if srC.isAppOfArity ``SimdRegs.mk 32 then
+    let outExpr := srC.getArg! k
+    let prf ← mkExpectedTypeHint (mkApp (mkConst simdReadThmNames[k]!) sr) (← mkEq e outExpr)
+    return .visit { expr := outExpr, proof? := some prf }
+  if isPost then
+    let outExpr := mkApp (mkConst simdRegsProjNames[k]!) sr
+    let prf ← mkExpectedTypeHint (mkApp (mkConst simdReadThmNames[k]!) sr) (← mkEq e outExpr)
+    return .done { expr := outExpr, proof? := some prf }
+  return .continue
+
+def reduceSimdWriteCore (isPost : Bool) (e sr idx val : Expr) : SimpM Simp.Step := do
+  let some k ← extractConcreteBv5? idx | return .continue
+  let srC := sr.cleanupAnnotations
+  if srC.isAppOfArity ``SimdRegs.mk 32 then
+    if isPost then
+      let outExpr := mkSimdRegsMk (srC.getAppArgs.set! k val)
+      let prf ← mkExpectedTypeHint (mkApp2 (mkConst simdWriteThmNames[k]!) sr val) (← mkEq e outExpr)
+      return .done { expr := outExpr, proof? := some prf }
+    else
+      let valRes ← Simp.simp val
+      let outExpr := mkSimdRegsMk (srC.getAppArgs.set! k valRes.expr)
+      let hWrite ← mkExpectedTypeHint (mkApp2 (mkConst simdWriteThmNames[k]!) sr valRes.expr)
+        (← mkEq (mkApp3 (mkConst ``SimdRegs.write) sr idx valRes.expr) outExpr)
+      let hTotal ← match valRes.proof? with
+        | none => mkExpectedTypeHint hWrite (← mkEq e outExpr)
+        | some hVal =>
+          let hCongr ← mkCongrArg (mkApp2 (mkConst ``SimdRegs.write) sr idx) hVal
+          mkEqTrans hCongr hWrite
+      return .done { expr := outExpr, proof? := some hTotal }
+  if isPost then
+    let sv32 := extractSimdFields srC
+    let outExpr := mkSimdRegsMk (sv32.set! k val)
+    let prf ← mkExpectedTypeHint (mkApp2 (mkConst simdWriteThmNames[k]!) sr val) (← mkEq e outExpr)
+    return .done { expr := outExpr, proof? := some prf }
+  return .continue
+
+def reduceReadReg64Core (isPost : Bool) (e rb r : Expr) : SimpM Simp.Step := do
+  let some rk ← extractConcreteReg? r | return .continue
+  match rk with
+  | .xzr =>
+    let outExpr := mkBv64OfNat 0
+    let prf ← mkExpectedTypeHint (mkApp (mkConst ``readReg64_xzr) rb) (← mkEq e outExpr)
+    return .done { expr := outExpr, proof? := some prf }
+  | .sp =>
+    let rbC := rb.cleanupAnnotations
+    if rbC.isAppOfArity ``MachineRegs.mk 35 then
+      let outExpr := rbC.getArg! 31
+      let prf ← mkExpectedTypeHint (mkApp (mkConst ``readReg64_sp) rb) (← mkEq e outExpr)
+      return .visit { expr := outExpr, proof? := some prf }
+    if isPost then
+      let outExpr := mkApp (mkConst ``MachineRegs.sp) rb
+      let prf ← mkExpectedTypeHint (mkApp (mkConst ``readReg64_sp) rb) (← mkEq e outExpr)
+      return .done { expr := outExpr, proof? := some prf }
+    return .continue
+  | .gpr k =>
+    let idxExpr := mkBv5OfNat k
+    let midExpr := mkApp2 (mkConst ``MachineRegs.readGpr) rb idxExpr
+    let h1 ← mkExpectedTypeHint (mkApp2 (mkConst ``readReg64_gpr) rb idxExpr) (← mkEq e midExpr)
+    if k == 31 then
+      let outExpr := mkBv64OfNat 0
+      let h2 := mkApp (mkConst ``readGpr_31) rb
+      return .done { expr := outExpr, proof? := some (← mkEqTrans h1 h2) }
+    let rbC := rb.cleanupAnnotations
+    if rbC.isAppOfArity ``MachineRegs.mk 35 then
+      let outExpr := rbC.getArg! k
+      let h2 ← mkExpectedTypeHint (mkApp (mkConst readGprThmNames[k]!) rb) (← mkEq midExpr outExpr)
+      return .visit { expr := outExpr, proof? := some (← mkEqTrans h1 h2) }
+    if isPost then
+      let outExpr := mkApp (mkConst machineRegsProjNames[k]!) rb
+      let h2 := mkApp (mkConst readGprThmNames[k]!) rb
+      return .done { expr := outExpr, proof? := some (← mkEqTrans h1 h2) }
+    return .continue
+
+def reduceWriteSlotCore (isPost : Bool) (e fnApp : Expr) (thmNm : Name) (rb : Expr)
+    (slot : Nat) (val : Expr) : SimpM Simp.Step := do
+  let rbC := rb.cleanupAnnotations
+  if rbC.isAppOfArity ``MachineRegs.mk 35 then
+    if isPost then
+      let outExpr := mkAppN (mkConst ``MachineRegs.mk) (rbC.getAppArgs.set! slot val)
+      let prf ← mkExpectedTypeHint (mkApp2 (mkConst thmNm) rb val) (← mkEq e outExpr)
+      return .done { expr := outExpr, proof? := some prf }
+    else
+      let valRes ← Simp.simp val
+      let outExpr := mkAppN (mkConst ``MachineRegs.mk) (rbC.getAppArgs.set! slot valRes.expr)
+      let hWrite ← mkExpectedTypeHint (mkApp2 (mkConst thmNm) rb valRes.expr)
+        (← mkEq (mkApp fnApp valRes.expr) outExpr)
+      let hTotal ← match valRes.proof? with
+        | none => mkExpectedTypeHint hWrite (← mkEq e outExpr)
+        | some hVal =>
+          let hCongr ← mkCongrArg fnApp hVal
+          mkEqTrans hCongr hWrite
+      return .done { expr := outExpr, proof? := some hTotal }
+  if isPost then
+    let f34 := machineRegsProjNames.map fun nm => mkApp (mkConst nm) rb
+    let outExpr :=
+      if slot < 34 then mkMachineRegsMk (f34.set! slot val) (mkApp (mkConst ``MachineRegs.simd) rb)
+      else mkMachineRegsMk f34 val
+    let prf ← mkExpectedTypeHint (mkApp2 (mkConst thmNm) rb val) (← mkEq e outExpr)
+    return .done { expr := outExpr, proof? := some prf }
+  return .continue
+
+def reduceWriteReg64Core (isPost : Bool) (e rb r val : Expr) : SimpM Simp.Step := do
+  let some rk ← extractConcreteReg? r | return .continue
+  match rk with
+  | .xzr =>
+    let prf ← mkExpectedTypeHint (mkApp2 (mkConst ``writeReg64_xzr) rb val) (← mkEq e rb)
+    return .visit { expr := rb, proof? := some prf }
+  | .sp =>
+    reduceWriteSlotCore isPost e (mkApp2 (mkConst ``MachineRegs.writeReg64) rb r)
+      ``writeReg64_sp rb 31 val
+  | .gpr k =>
+    let idxExpr := mkBv5OfNat k
+    let outExpr := mkApp3 (mkConst ``MachineRegs.writeGpr) rb idxExpr val
+    let prf ← mkExpectedTypeHint (mkApp3 (mkConst ``writeReg64_gpr) rb idxExpr val) (← mkEq e outExpr)
+    return .visit { expr := outExpr, proof? := some prf }
+
+def mkTrunc32ZeroExt64 (v : Expr) : Expr :=
+  mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 32) (mkNatLit 64)
+    (mkApp3 (mkConst ``BitVec.truncate) (mkNatLit 64) (mkNatLit 32) v)
+
+def reduceReadRegCore (e rb w r : Expr) : SimpM Simp.Step := do
+  let some wk ← extractConcreteWidth? w | return .continue
+  match wk with
+  | .W64 =>
+    let outExpr := mkApp2 (mkConst ``MachineRegs.readReg64) rb r
+    let prf ← mkExpectedTypeHint (mkApp2 (mkConst ``readReg_W64) rb r) (← mkEq e outExpr)
+    return .visit { expr := outExpr, proof? := some prf }
+  | .W32 =>
+    let outExpr := mkTrunc32ZeroExt64 (mkApp2 (mkConst ``MachineRegs.readReg64) rb r)
+    let prf ← mkExpectedTypeHint (mkApp2 (mkConst ``readReg_W32) rb r) (← mkEq e outExpr)
+    return .visit { expr := outExpr, proof? := some prf }
+
+def reduceWriteRegCore (e rb w r val : Expr) : SimpM Simp.Step := do
+  let some wk ← extractConcreteWidth? w | return .continue
+  match wk with
+  | .W64 =>
+    let outExpr := mkApp3 (mkConst ``MachineRegs.writeReg64) rb r val
+    let prf ← mkExpectedTypeHint (mkApp3 (mkConst ``writeReg_W64) rb r val) (← mkEq e outExpr)
+    return .visit { expr := outExpr, proof? := some prf }
+  | .W32 =>
+    let outExpr := mkApp3 (mkConst ``MachineRegs.writeReg64) rb r (mkTrunc32ZeroExt64 val)
+    let prf ← mkExpectedTypeHint (mkApp3 (mkConst ``writeReg_W32) rb r val) (← mkEq e outExpr)
+    return .visit { expr := outExpr, proof? := some prf }
+
+def reduceReadVReg128Core (isPost : Bool) (_e rb idx : Expr) : SimpM Simp.Step := do
+  let some k ← extractConcreteBv5? idx | return .continue
+  let rbC := rb.cleanupAnnotations
+  let srProj := mkApp (mkConst ``MachineRegs.simd) rb
+  let midExpr := mkApp2 (mkConst ``SimdRegs.read) srProj idx
+  let h1 := mkApp2 (mkConst ``readVReg128_eq) rb idx
+  if rbC.isAppOfArity ``MachineRegs.mk 35 then
+    let srC := (rbC.getArg! 34).cleanupAnnotations
+    if srC.isAppOfArity ``SimdRegs.mk 32 then
+      let outExpr := srC.getArg! k
+      let h2 ← mkExpectedTypeHint (mkApp (mkConst simdReadThmNames[k]!) srC) (← mkEq midExpr outExpr)
+      return .visit { expr := outExpr, proof? := some (← mkEqTrans h1 h2) }
+    if isPost then
+      let outExpr := mkApp (mkConst simdRegsProjNames[k]!) srC
+      let h2 ← mkExpectedTypeHint (mkApp (mkConst simdReadThmNames[k]!) srC) (← mkEq midExpr outExpr)
+      return .done { expr := outExpr, proof? := some (← mkEqTrans h1 h2) }
+    return .continue
+  if isPost then
+    let outExpr := mkApp (mkConst simdRegsProjNames[k]!) srProj
+    let h2 ← mkExpectedTypeHint (mkApp (mkConst simdReadThmNames[k]!) srProj) (← mkEq midExpr outExpr)
+    return .done { expr := outExpr, proof? := some (← mkEqTrans h1 h2) }
+  return .continue
+
+def reduceWriteVReg128Core (isPost : Bool) (e rb idx val : Expr) : SimpM Simp.Step := do
+  let some k ← extractConcreteBv5? idx | return .continue
+  let rbC := rb.cleanupAnnotations
+  if rbC.isAppOfArity ``MachineRegs.mk 35 then
+    let srC := (rbC.getArg! 34).cleanupAnnotations
+    if srC.isAppOfArity ``SimdRegs.mk 32 then
+      let fn34 := mkAppN (mkConst ``MachineRegs.mk) (rbC.getAppArgs.extract 0 34)
+      if isPost then
+        let newSr := mkSimdRegsMk (srC.getAppArgs.set! k val)
+        let outExpr := mkApp fn34 newSr
+        let srWriteExpr := mkApp3 (mkConst ``SimdRegs.write) srC idx val
+        let h1 ← mkExpectedTypeHint (mkApp3 (mkConst ``writeVReg128_eq) rb idx val)
+          (← mkEq e (mkApp fn34 srWriteExpr))
+        let hSimd ← mkExpectedTypeHint (mkApp2 (mkConst simdWriteThmNames[k]!) srC val)
+          (← mkEq srWriteExpr newSr)
+        let h2 ← mkCongrArg fn34 hSimd
+        return .done { expr := outExpr, proof? := some (← mkEqTrans h1 h2) }
+      else
+        let valRes ← Simp.simp val
+        let newSr := mkSimdRegsMk (srC.getAppArgs.set! k valRes.expr)
+        let outExpr := mkApp fn34 newSr
+        let srWriteExpr := mkApp3 (mkConst ``SimdRegs.write) srC idx valRes.expr
+        let h1 ← mkExpectedTypeHint (mkApp3 (mkConst ``writeVReg128_eq) rb idx valRes.expr)
+          (← mkEq (mkApp3 (mkConst ``MachineRegs.writeVReg128) rb idx valRes.expr) (mkApp fn34 srWriteExpr))
+        let hSimd ← mkExpectedTypeHint (mkApp2 (mkConst simdWriteThmNames[k]!) srC valRes.expr)
+          (← mkEq srWriteExpr newSr)
+        let h2 ← mkCongrArg fn34 hSimd
+        let hWrite ← mkEqTrans h1 h2
+        let hTotal ← match valRes.proof? with
+          | none => mkExpectedTypeHint hWrite (← mkEq e outExpr)
+          | some hVal =>
+            let hCongr ← mkCongrArg (mkApp2 (mkConst ``MachineRegs.writeVReg128) rb idx) hVal
+            mkEqTrans hCongr hWrite
+        return .done { expr := outExpr, proof? := some hTotal }
+  if isPost then
+    let f34 := machineRegsProjNames.map fun nm => mkApp (mkConst nm) rb
+    let srProj := mkApp (mkConst ``MachineRegs.simd) rb
+    let sv32 := extractSimdFields srProj
+    let newSr := mkSimdRegsMk (sv32.set! k val)
+    let fn34 := mkAppN (mkConst ``MachineRegs.mk) f34
+    let outExpr := mkApp fn34 newSr
+    let srWriteExpr := mkApp3 (mkConst ``SimdRegs.write) srProj idx val
+    let h1 ← mkExpectedTypeHint (mkApp3 (mkConst ``writeVReg128_eq) rb idx val)
+      (← mkEq e (mkApp fn34 srWriteExpr))
+    let hSimd ← mkExpectedTypeHint (mkApp2 (mkConst simdWriteThmNames[k]!) srProj val)
+      (← mkEq srWriteExpr newSr)
+    let h2 ← mkCongrArg fn34 hSimd
+    return .done { expr := outExpr, proof? := some (← mkEqTrans h1 h2) }
+  return .continue
+
+def reduceOrFpsrCore (isPost : Bool) (e rb flags : Expr) : SimpM Simp.Step := do
+  let rbC := rb.cleanupAnnotations
+  if rbC.isAppOfArity ``MachineRegs.mk 35 then
+    let curFpsr := rbC.getArg! 33
+    let newFpsr ← mkAppM ``HOr.hOr #[curFpsr, flags]
+    let valRes ← Simp.simp newFpsr
+    let outExpr := mkAppN (mkConst ``MachineRegs.mk) (rbC.getAppArgs.set! 33 valRes.expr)
+    let midArgs := rbC.getAppArgs.set! 33 newFpsr
+    let midExpr := mkAppN (mkConst ``MachineRegs.mk) midArgs
+    let h1 ← mkExpectedTypeHint (mkApp2 (mkConst ``orFpsr_eq) rb flags) (← mkEq e midExpr)
+    let hTotal ← match valRes.proof? with
+      | none => mkExpectedTypeHint h1 (← mkEq e outExpr)
+      | some hVal =>
+        let h2 := mkAppN (mkConst ``MachineRegs.congr_fpsr) (midArgs ++ #[valRes.expr, hVal])
+        mkEqTrans h1 h2
+    return .done { expr := outExpr, proof? := some hTotal }
+  if isPost then
+    let f34 := machineRegsProjNames.map fun nm => mkApp (mkConst nm) rb
+    let newFpsr ← mkAppM ``HOr.hOr #[f34[33]!, flags]
+    let outExpr := mkMachineRegsMk (f34.set! 33 newFpsr) (mkApp (mkConst ``MachineRegs.simd) rb)
+    let prf ← mkExpectedTypeHint (mkApp2 (mkConst ``orFpsr_eq) rb flags) (← mkEq e outExpr)
+    return .visit { expr := outExpr, proof? := some prf }
+  return .continue
+
+simproc_decl readGprPreSimproc (MachineRegs.readGpr _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.readGpr 2 do return .continue
+  reduceReadGprCore false e (e.getArg! 0) (e.getArg! 1)
+
+simproc_decl readGprPostSimproc (MachineRegs.readGpr _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.readGpr 2 do return .continue
+  reduceReadGprCore true e (e.getArg! 0) (e.getArg! 1)
+
+simproc_decl writeGprPreSimproc (MachineRegs.writeGpr _ _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.writeGpr 3 do return .continue
+  reduceWriteGprCore false e (e.getArg! 0) (e.getArg! 1) (e.getArg! 2)
+
+simproc_decl writeGprPostSimproc (MachineRegs.writeGpr _ _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.writeGpr 3 do return .continue
+  reduceWriteGprCore true e (e.getArg! 0) (e.getArg! 1) (e.getArg! 2)
+
+simproc_decl simdReadPreSimproc (SimdRegs.read _ _) := fun e => do
+  unless e.isAppOfArity ``SimdRegs.read 2 do return .continue
+  reduceSimdReadCore false e (e.getArg! 0) (e.getArg! 1)
+
+simproc_decl simdReadPostSimproc (SimdRegs.read _ _) := fun e => do
+  unless e.isAppOfArity ``SimdRegs.read 2 do return .continue
+  reduceSimdReadCore true e (e.getArg! 0) (e.getArg! 1)
+
+simproc_decl simdWritePreSimproc (SimdRegs.write _ _ _) := fun e => do
+  unless e.isAppOfArity ``SimdRegs.write 3 do return .continue
+  reduceSimdWriteCore false e (e.getArg! 0) (e.getArg! 1) (e.getArg! 2)
+
+simproc_decl simdWritePostSimproc (SimdRegs.write _ _ _) := fun e => do
+  unless e.isAppOfArity ``SimdRegs.write 3 do return .continue
+  reduceSimdWriteCore true e (e.getArg! 0) (e.getArg! 1) (e.getArg! 2)
+
+simproc_decl readReg64PreSimproc (MachineRegs.readReg64 _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.readReg64 2 do return .continue
+  reduceReadReg64Core false e (e.getArg! 0) (e.getArg! 1)
+
+simproc_decl readReg64PostSimproc (MachineRegs.readReg64 _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.readReg64 2 do return .continue
+  reduceReadReg64Core true e (e.getArg! 0) (e.getArg! 1)
+
+simproc_decl writeReg64PreSimproc (MachineRegs.writeReg64 _ _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.writeReg64 3 do return .continue
+  reduceWriteReg64Core false e (e.getArg! 0) (e.getArg! 1) (e.getArg! 2)
+
+simproc_decl writeReg64PostSimproc (MachineRegs.writeReg64 _ _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.writeReg64 3 do return .continue
+  reduceWriteReg64Core true e (e.getArg! 0) (e.getArg! 1) (e.getArg! 2)
+
+simproc_decl readRegPreSimproc (MachineRegs.readReg _ _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.readReg 3 do return .continue
+  reduceReadRegCore e (e.getArg! 0) (e.getArg! 1) (e.getArg! 2)
+
+simproc_decl readRegPostSimproc (MachineRegs.readReg _ _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.readReg 3 do return .continue
+  reduceReadRegCore e (e.getArg! 0) (e.getArg! 1) (e.getArg! 2)
+
+simproc_decl writeRegPreSimproc (MachineRegs.writeReg _ _ _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.writeReg 4 do return .continue
+  reduceWriteRegCore e (e.getArg! 0) (e.getArg! 1) (e.getArg! 2) (e.getArg! 3)
+
+simproc_decl writeRegPostSimproc (MachineRegs.writeReg _ _ _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.writeReg 4 do return .continue
+  reduceWriteRegCore e (e.getArg! 0) (e.getArg! 1) (e.getArg! 2) (e.getArg! 3)
+
+simproc_decl readVReg128PreSimproc (MachineRegs.readVReg128 _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.readVReg128 2 do return .continue
+  reduceReadVReg128Core false e (e.getArg! 0) (e.getArg! 1)
+
+simproc_decl readVReg128PostSimproc (MachineRegs.readVReg128 _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.readVReg128 2 do return .continue
+  reduceReadVReg128Core true e (e.getArg! 0) (e.getArg! 1)
+
+simproc_decl writeVReg128PreSimproc (MachineRegs.writeVReg128 _ _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.writeVReg128 3 do return .continue
+  reduceWriteVReg128Core false e (e.getArg! 0) (e.getArg! 1) (e.getArg! 2)
+
+simproc_decl writeVReg128PostSimproc (MachineRegs.writeVReg128 _ _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.writeVReg128 3 do return .continue
+  reduceWriteVReg128Core true e (e.getArg! 0) (e.getArg! 1) (e.getArg! 2)
+
+simproc_decl setPStatePreSimproc (MachineRegs.setPState _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.setPState 2 do return .continue
+  let rb := e.getArg! 0
+  reduceWriteSlotCore false e (mkApp (mkConst ``MachineRegs.setPState) rb) ``setPState_eq rb 32 (e.getArg! 1)
+
+simproc_decl setPStatePostSimproc (MachineRegs.setPState _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.setPState 2 do return .continue
+  let rb := e.getArg! 0
+  reduceWriteSlotCore true e (mkApp (mkConst ``MachineRegs.setPState) rb) ``setPState_eq rb 32 (e.getArg! 1)
+
+simproc_decl setFpsrPreSimproc (MachineRegs.setFpsr _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.setFpsr 2 do return .continue
+  let rb := e.getArg! 0
+  reduceWriteSlotCore false e (mkApp (mkConst ``MachineRegs.setFpsr) rb) ``setFpsr_eq rb 33 (e.getArg! 1)
+
+simproc_decl setFpsrPostSimproc (MachineRegs.setFpsr _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.setFpsr 2 do return .continue
+  let rb := e.getArg! 0
+  reduceWriteSlotCore true e (mkApp (mkConst ``MachineRegs.setFpsr) rb) ``setFpsr_eq rb 33 (e.getArg! 1)
+
+simproc_decl orFpsrPreSimproc (MachineRegs.orFpsr _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.orFpsr 2 do return .continue
+  reduceOrFpsrCore false e (e.getArg! 0) (e.getArg! 1)
+
+simproc_decl orFpsrPostSimproc (MachineRegs.orFpsr _ _) := fun e => do
+  unless e.isAppOfArity ``MachineRegs.orFpsr 2 do return .continue
+  reduceOrFpsrCore true e (e.getArg! 0) (e.getArg! 1)
+
+/-- `O(1)` pre-simproc bypassing the 67-arm `evalPureInstr?._sparseCasesOn_1` match on concrete
+    `Arm64.Instr` constructors using 1-line `O(1)` kernel dispatch lemmas. -/
+simproc_decl evalPureInstrPreSimproc (evalPureInstr? _ _ _) := fun e => do
+  unless e.isAppOfArity ``evalPureInstr? 3 do return .continue
+  let pc := e.getArg! 0
+  let instC := (e.getArg! 1).cleanupAnnotations
+  let rb := e.getArg! 2
+  let some ctor := instC.getAppFn.constName? | return .continue
+  let args := instC.getAppArgs
+  if isKnownNonPureInstr instC then
+    let outExpr := mkApp (mkConst ``Option.none [Level.zero]) prodBv64RegsType
+    let prf ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) optProdBv64RegsType outExpr)
+      (← mkEq e outExpr)
+    return .done { expr := outExpr, proof? := some prf }
+  let someDirect? : Option Name := match ctor with
+    | ``Arm64.Instr.adr            => some ``stepper_evalPureInstr?_adr
+    | ``Arm64.Instr.addSubImm      => some ``evalPureInstr?_addSubImm
+    | ``Arm64.Instr.logicalImm     => some ``evalPureInstr?_logicalImm
+    | ``Arm64.Instr.moveWide       => some ``evalPureInstr?_moveWide
+    | ``Arm64.Instr.bitfield       => some ``evalPureInstr?_bitfield
+    | ``Arm64.Instr.extr           => some ``evalPureInstr?_extr
+    | ``Arm64.Instr.logicalShift   => some ``evalPureInstr?_logicalShift
+    | ``Arm64.Instr.addSubShift    => some ``evalPureInstr?_addSubShift
+    | ``Arm64.Instr.addSubExt      => some ``evalPureInstr?_addSubExt
+    | ``Arm64.Instr.addSubCarry    => some ``evalPureInstr?_addSubCarry
+    | ``Arm64.Instr.condCompareReg => some ``evalPureInstr?_condCompareReg
+    | ``Arm64.Instr.condCompareImm => some ``evalPureInstr?_condCompareImm
+    | ``Arm64.Instr.condSelect     => some ``evalPureInstr?_condSelect
+    | ``Arm64.Instr.dataProc1      => some ``evalPureInstr?_dataProc1
+    | ``Arm64.Instr.dataProc2      => some ``evalPureInstr?_dataProc2
+    | ``Arm64.Instr.dataProc3      => some ``evalPureInstr?_dataProc3
+    | ``Arm64.Instr.crc32          => some ``evalPureInstr?_crc32
+    | ``Arm64.Instr.simdAddpScalar => some ``evalPureInstr?_simdAddpScalar
+    | ``Arm64.Instr.b              => some ``evalPureInstr?_b
+    | ``Arm64.Instr.bl             => some ``evalPureInstr?_bl
+    | ``Arm64.Instr.bCond          => some ``stepper_evalPureInstr?_bCond
+    | ``Arm64.Instr.br             => some ``evalPureInstr?_br
+    | ``Arm64.Instr.blr            => some ``evalPureInstr?_blr
+    | ``Arm64.Instr.ret            => some ``evalPureInstr?_ret
+    | ``Arm64.Instr.cbz            => some ``stepper_evalPureInstr?_cbz
+    | ``Arm64.Instr.tbz            => some ``stepper_evalPureInstr?_tbz
+    | ``Arm64.Instr.nop            => some ``stepper_evalPureInstr?_nop
+    | ``Arm64.Instr.hint           => some ``evalPureInstr?_hint
+    | ``Arm64.Instr.barrier        => some ``evalPureInstr?_barrier
+    | ``Arm64.Instr.prfm           => some ``evalPureInstr?_prfm
+    | ``Arm64.Instr.prfmLit        => some ``evalPureInstr?_prfmLit
+    | ``Arm64.Instr.msrDitImm      => some ``evalPureInstr?_msrDitImm
+    | _ => none
+  if let some thmNm := someDirect? then
+    let prf := mkAppN (mkConst thmNm) (#[pc] ++ args ++ #[rb])
+    let rhs := (← inferType prf).getArg! 2
+    return .visit { expr := rhs, proof? := some prf }
+  let optDirect? : Option Name := match ctor with
+    | ``Arm64.Instr.fmovGprVec       => some ``evalFmovGprVecPure?
+    | ``Arm64.Instr.fpImm            => some ``evalFpImmPure?
+    | ``Arm64.Instr.simdImmShift     => some ``evalSimdImmShiftPure?
+    | ``Arm64.Instr.simdInsDup       => some ``evalSimdInsDupPure?
+    | ``Arm64.Instr.simdThreeSame    => some ``evalSimdThreeSamePure?
+    | ``Arm64.Instr.simdTwoRegMisc   => some `AtomSep.evalSimdTwoRegMiscPure?
+    | ``Arm64.Instr.simdAcrossLanes  => some `AtomSep.evalSimdAcrossLanesPure?
+    | ``Arm64.Instr.simdExt          => some ``evalSimdExtPure?
+    | ``Arm64.Instr.simdDupScalar    => some ``evalSimdDupScalarPure?
+    | ``Arm64.Instr.simdPermute      => some `AtomSep.evalSimdPermutePure?
+    | ``Arm64.Instr.simdThreeDiff    => some `AtomSep.evalSimdThreeDiffPure?
+    | ``Arm64.Instr.simdTbl          => some `AtomSep.evalSimdTblPure?
+    | ``Arm64.Instr.simdPmull        => some `AtomSep.evalSimdPmullPure?
+    | ``Arm64.Instr.fpCompare        => some `AtomSep.evalFpComparePure?
+    | ``Arm64.Instr.fpDataProc1      => some ``AtomSep.evalFpDataProc1Pure?
+    | ``Arm64.Instr.fpDataProc2      => some ``AtomSep.evalFpDataProc2Pure?
+    | ``Arm64.Instr.fpCondCompare    => some ``AtomSep.evalFpCondComparePure?
+    | ``Arm64.Instr.fpCondSelect     => some ``AtomSep.evalFpCondSelectPure?
+    | ``Arm64.Instr.fpDataProc3      => some ``AtomSep.evalFpDataProc3Pure?
+    | ``Arm64.Instr.fpFixedConv      => some ``AtomSep.evalFpFixedConvPure?
+    | ``Arm64.Instr.aes              => some `AtomSep.evalAesPure?
+    | ``Arm64.Instr.cryptoSha2Reg    => some `AtomSep.evalCryptoSha2RegPure?
+    | ``Arm64.Instr.cryptoSha3Reg    => some `AtomSep.evalCryptoSha3RegPure?
+    | ``Arm64.Instr.cryptoSha512Reg2 => some `AtomSep.evalCryptoSha512Reg2Pure?
+    | ``Arm64.Instr.cryptoSha512Reg3 => some `AtomSep.evalCryptoSha512Reg3Pure?
+    | ``Arm64.Instr.cryptoSha3FourReg => some `AtomSep.evalCryptoSha3FourRegPure?
+    | ``Arm64.Instr.cryptoXar        => some `AtomSep.evalCryptoXarPure?
+    | ``Arm64.Instr.simdFabdScalar   => some `AtomSep.evalSimdFabdScalarPure?
+    | ``Arm64.Instr.simdIntToFpScalar => some `AtomSep.evalSimdIntToFpScalarPure?
+    | ``Arm64.Instr.simdFpToIntScalar => some `AtomSep.evalSimdFpToIntScalarPure?
+    | ``Arm64.Instr.simdFmulElem2s   => some `AtomSep.evalSimdFmulElem2sPure?
+    | ``Arm64.Instr.simdFaddpScalar  => some `AtomSep.evalSimdFaddpScalarPure?
+    | _ => none
+  if let some fnNm := optDirect? then
+    if (← getEnv).contains fnNm then
+      let outExpr := mkAppN (mkConst fnNm) (#[pc] ++ args ++ #[rb])
+      let prf ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) optProdBv64RegsType outExpr)
+        (← mkEq e outExpr)
+      return .visit { expr := outExpr, proof? := some prf }
+  return .continue
+
+/-- `O(1)` pre-simproc bypassing the 18-arm `evalMemReadAddr?` match on common loads. -/
+simproc_decl evalMemReadAddrPreSimproc (evalMemReadAddr? _ _ _) := fun e => do
+  unless e.isAppOfArity ``evalMemReadAddr? 3 do return .continue
+  let pc := e.getArg! 0
+  let instC := (e.getArg! 1).cleanupAnnotations
+  let rb := e.getArg! 2
+  let some ctor := instC.getAppFn.constName? | return .continue
+  let args := instC.getAppArgs
+  let thmNm? : Option Name := match ctor with
+    | ``Arm64.Instr.ldr     => if args.size == 5 then some ``evalMemReadAddr?_ldr else none
+    | ``Arm64.Instr.ldrSimd => if args.size == 3 then some ``evalMemReadAddr?_ldrSimd else none
+    | _ => none
+  if let some thmNm := thmNm? then
+    let prf := mkAppN (mkConst thmNm) (#[pc] ++ args ++ #[rb])
+    let rhs := (← inferType prf).getArg! 2
+    return .visit { expr := rhs, proof? := some prf }
+  return .continue
+
+/-- `O(1)` pre-simproc bypassing the 18-arm `evalMemReadFinish?` match on common loads. -/
+simproc_decl evalMemReadFinishPreSimproc (evalMemReadFinish? _ _ _ _) := fun e => do
+  unless e.isAppOfArity ``evalMemReadFinish? 4 do return .continue
+  let pc := e.getArg! 0
+  let instC := (e.getArg! 1).cleanupAnnotations
+  let rb := e.getArg! 2
+  let bs := e.getArg! 3
+  let some ctor := instC.getAppFn.constName? | return .continue
+  let args := instC.getAppArgs
+  let thmNm? : Option Name := match ctor with
+    | ``Arm64.Instr.ldr     => if args.size == 5 then some ``evalMemReadFinish?_ldr else none
+    | ``Arm64.Instr.ldrSimd => if args.size == 3 then some ``evalMemReadFinish?_ldrSimd else none
+    | _ => none
+  if let some thmNm := thmNm? then
+    let prf := mkAppN (mkConst thmNm) (#[pc] ++ args ++ #[rb, bs])
+    let rhs := (← inferType prf).getArg! 2
+    return .visit { expr := rhs, proof? := some prf }
+  return .continue
+
+/-- `O(1)` pre-simproc bypassing the 12-arm `evalMemWrite?` match on common stores. -/
+simproc_decl evalMemWritePreSimproc (evalMemWrite? _ _ _) := fun e => do
+  unless e.isAppOfArity ``evalMemWrite? 3 do return .continue
+  let pc := e.getArg! 0
+  let instC := (e.getArg! 1).cleanupAnnotations
+  let rb := e.getArg! 2
+  let some ctor := instC.getAppFn.constName? | return .continue
+  let args := instC.getAppArgs
+  let thmNm? : Option Name := match ctor with
+    | ``Arm64.Instr.str     => if args.size == 3 then some ``evalMemWrite?_str else none
+    | ``Arm64.Instr.strSimd => if args.size == 3 then some ``evalMemWrite?_strSimd else none
+    | _ => none
+  if let some thmNm := thmNm? then
+    let prf := mkAppN (mkConst thmNm) (#[pc] ++ args ++ #[rb])
+    let rhs := (← inferType prf).getArg! 2
+    return .visit { expr := rhs, proof? := some prf }
+  return .continue
+
+/-- `O(1)` pre-simproc bypassing `checkMemSPAligned`'s 22-arm match on common loads/stores. -/
+simproc_decl checkMemSPAlignedPreSimproc (checkMemSPAligned _ _) := fun e => do
+  unless e.isAppOfArity ``checkMemSPAligned 2 do return .continue
+  let instC := (e.getArg! 0).cleanupAnnotations
+  let rb := e.getArg! 1
+  let some ctor := instC.getAppFn.constName? | return .continue
+  let args := instC.getAppArgs
+  let thmNm? : Option Name := match ctor with
+    | ``Arm64.Instr.ldr     => if args.size == 5 then some ``checkMemSPAligned_ldr else none
+    | ``Arm64.Instr.str     => if args.size == 3 then some ``checkMemSPAligned_str else none
+    | ``Arm64.Instr.ldp     => if args.size == 5 then some ``checkMemSPAligned_ldp else none
+    | ``Arm64.Instr.stp     => if args.size == 4 then some ``checkMemSPAligned_stp else none
+    | ``Arm64.Instr.ldrSimd => if args.size == 3 then some ``checkMemSPAligned_ldrSimd else none
+    | ``Arm64.Instr.strSimd => if args.size == 3 then some ``checkMemSPAligned_strSimd else none
+    | ``Arm64.Instr.ldpSimd => if args.size == 4 then some ``checkMemSPAligned_ldpSimd else none
+    | ``Arm64.Instr.stpSimd => if args.size == 4 then some ``checkMemSPAligned_stpSimd else none
+    | _ => none
+  if let some thmNm := thmNm? then
+    let prf := mkAppN (mkConst thmNm) (args ++ #[rb])
+    let rhs := (← inferType prf).getArg! 2
+    return .visit { expr := rhs, proof? := some prf }
+  return .continue
+
+/-! ### 2.1c Cached `Simp.Context` & `Simp.Simprocs` Construction (`O(1)` Per Instruction) -/
+
+structure EvalSimpCtxCache where
+  mainModule : Name := .anonymous
+  numModules : Nat := 0
+  numImported : Nat := 0
+  ctxNormal? : Option Simp.Context := none
+  ctxDeep? : Option Simp.Context := none
+  deriving Nonempty
+
+initialize evalSimpCtxCache : IO.Ref EvalSimpCtxCache ← IO.mkRef {}
+
+structure ValBaseSimpCache where
+  mainModule : Name := .anonymous
+  numModules : Nat := 0
+  numImported : Nat := 0
+  normal? : Option (SimpTheorems × Simp.Context) := none
+  normalCond? : Option (SimpTheorems × Simp.Context) := none
+  deep? : Option (SimpTheorems × Simp.Context) := none
+  deepCond? : Option (SimpTheorems × Simp.Context) := none
+  deriving Nonempty
+
+initialize valBaseSimpCache : IO.Ref ValBaseSimpCache ← IO.mkRef {}
+
+structure EvalSimprocsCache where
+  mainModule : Name := .anonymous
+  numModules : Nat := 0
+  numImported : Nat := 0
+  defaultSimprocs? : Option Simp.Simprocs := none
+  evalSimprocs? : Option Simp.Simprocs := none
+  deriving Nonempty
+
+initialize evalSimprocsCache : IO.Ref EvalSimprocsCache ← IO.mkRef {}
+
+/-- Return the cached `(defaultSimprocs, evalSimprocs)` pair (`Simp.getSimprocs` for value/frame
+    simplification vs `Simp.getSimprocs` + `O(1)` register/evaluator simprocs for template
+    evaluation), invalidated cleanly whenever the module or imported environment changes. -/
+def getCachedSimprocsPair : MetaM (Simp.Simprocs × Simp.Simprocs) := do
+  let env ← getEnv
+  let mainMod := env.header.mainModule
+  let numMods := env.header.moduleNames.size
+  let numImp := env.constants.map₁.size
+  let cur ← evalSimprocsCache.get
+  if cur.mainModule == mainMod && cur.numModules == numMods && cur.numImported == numImp then
+    if let (some defSp, some evSp) := (cur.defaultSimprocs?, cur.evalSimprocs?) then
+      return (defSp, evSp)
+  let defSp ← Simp.getSimprocs
+  let mut sp := defSp
+  let preProcs : Array Name := #[
+    ``readGprPreSimproc, ``writeGprPreSimproc,
+    ``simdReadPreSimproc, ``simdWritePreSimproc,
+    ``readReg64PreSimproc, ``writeReg64PreSimproc,
+    ``readRegPreSimproc, ``writeRegPreSimproc,
+    ``readVReg128PreSimproc, ``writeVReg128PreSimproc,
+    ``setPStatePreSimproc, ``setFpsrPreSimproc, ``orFpsrPreSimproc,
+    ``evalPureInstrPreSimproc, ``evalMemReadAddrPreSimproc,
+    ``evalMemReadFinishPreSimproc, ``evalMemWritePreSimproc,
+    ``checkMemSPAlignedPreSimproc
+  ]
+  let postProcs : Array Name := #[
+    ``readGprPostSimproc, ``writeGprPostSimproc,
+    ``simdReadPostSimproc, ``simdWritePostSimproc,
+    ``readReg64PostSimproc, ``writeReg64PostSimproc,
+    ``readRegPostSimproc, ``writeRegPostSimproc,
+    ``readVReg128PostSimproc, ``writeVReg128PostSimproc,
+    ``setPStatePostSimproc, ``setFpsrPostSimproc, ``orFpsrPostSimproc
+  ]
+  for nm in preProcs do
+    if env.contains nm then
+      sp ← sp.add nm (post := false)
+  for nm in postProcs do
+    if env.contains nm then
+      sp ← sp.add nm (post := true)
+  evalSimprocsCache.set {
+    mainModule := mainMod
+    numModules := numMods
+    numImported := numImp
+    defaultSimprocs? := some defSp
+    evalSimprocs? := some sp
+  }
+  return (defSp, sp)
+
+def getDefaultSimprocs : MetaM Simp.Simprocs := do
+  return (← getCachedSimprocsPair).1
+
+def getEvalSimprocs : MetaM Simp.Simprocs := do
+  return (← getCachedSimprocsPair).2
 
 def buildEvalSimpCtx : MetaM Simp.Context := do
   let env ← getEnv
   let deep ← isDeepSliceMode
+  let mainMod := env.header.mainModule
+  let numMods := env.header.moduleNames.size
+  let numImp := env.constants.map₁.size
+  let cur ← evalSimpCtxCache.get
+  let sameEnv := cur.mainModule == mainMod && cur.numModules == numMods && cur.numImported == numImp
+  if sameEnv then
+    if deep then
+      if let some c := cur.ctxDeep? then return c
+    else
+      if let some c := cur.ctxNormal? then return c
   let mut thms : SimpTheorems := {}
   for nm in evalUnfoldDecls do
     if env.contains nm then
@@ -4593,23 +6388,24 @@ def buildEvalSimpCtx : MetaM Simp.Context := do
     if env.contains nm then
       thms ← thms.addConst nm
   if deep then
-    for nm in #[``decide_true, ``decide_false, ``Carbon.bitfieldOp_beq_self] do
+    for nm in #[``decide_true, ``decide_false, ``AtomSep.bitfieldOp_beq_self] do
       if env.contains nm then
         thms ← thms.addConst nm
-  let cfg : Simp.Config := {
-    zetaDelta := false
-    proj := true
-    iota := true
-    beta := true
-    zeta := true
-    decide := false
-  }
-  Simp.mkContext cfg #[thms] {}
+  let ctx ← Simp.mkContext stepperSimpCfg #[thms] {}
+  let nextBase : EvalSimpCtxCache :=
+    if sameEnv then cur
+    else { mainModule := mainMod, numModules := numMods, numImported := numImp }
+  let next :=
+    if deep then { nextBase with ctxDeep? := some ctx }
+    else { nextBase with ctxNormal? := some ctx }
+  evalSimpCtxCache.set next
+  return ctx
 
 /-- Incorporate local `Bool` equalities/negations (`h : c = true`, `h : c = false`,
     `h : ¬ (c = true)`, `h : c ≠ true`, etc.) and `LinkPlacement.veneerAt` equalities into `thms`. -/
-def addLocalBoolAndVeneerHyps (thms0 : SimpTheorems) : MetaM (SimpTheorems × Bool) := do
+def addLocalBoolAndVeneerHyps (thms0 : SimpTheorems) : MetaM (SimpTheorems × Bool × Bool) := do
   let mut thms := thms0
+  let mut addedAny := false
   let mut hasVeneerEq := false
   for decl in (← getLCtx) do
     if !decl.isImplementationDetail then
@@ -4621,18 +6417,24 @@ def addLocalBoolAndVeneerHyps (thms0 : SimpTheorems) : MetaM (SimpTheorems × Bo
         if eqTy.isConstOf ``Bool &&
            (rhs.isConstOf ``Bool.true || rhs.isConstOf ``Bool.false || !lhs.isFVar) &&
            !rhs.containsFVar decl.fvarId then
-          try thms ← thms.add (.fvar decl.fvarId) #[] decl.toExpr catch _ => Pure.pure ()
+          try
+            thms ← thms.add (.fvar decl.fvarId) #[] decl.toExpr
+            addedAny := true
+          catch _ => Pure.pure ()
           if lhs.isAppOfArity ``not 1 then
             let inner := lhs.getArg! 0
             if rhs.isConstOf ``Bool.true then
               let prf := mkApp2 (mkConst ``bool_eq_false_of_bnot_eq_true) inner decl.toExpr
-              try thms ← thms.add (.other (Name.num `_lctx_bt decl.index)) #[] prf catch _ => Pure.pure ()
+              try thms ← thms.add (.other (Name.num `_lctx_bt decl.index)) #[] prf; addedAny := true catch _ => Pure.pure ()
             else if rhs.isConstOf ``Bool.false then
               let prf := mkApp2 (mkConst ``bool_eq_true_of_bnot_eq_false) inner decl.toExpr
-              try thms ← thms.add (.other (Name.num `_lctx_bf decl.index)) #[] prf catch _ => Pure.pure ()
+              try thms ← thms.add (.other (Name.num `_lctx_bf decl.index)) #[] prf; addedAny := true catch _ => Pure.pure ()
         else if lhs.isAppOfArity ``ObjLink.LinkPlacement.veneerAt 3 then
           hasVeneerEq := true
-          try thms ← thms.add (.fvar decl.fvarId) #[] decl.toExpr catch _ => Pure.pure ()
+          try
+            thms ← thms.add (.fvar decl.fvarId) #[] decl.toExpr
+            addedAny := true
+          catch _ => Pure.pure ()
       else if ty.isAppOfArity ``Not 1 then
         let inner := (ty.getArg! 0).cleanupAnnotations
         if inner.isAppOfArity ``Eq 3 && (inner.getArg! 0).cleanupAnnotations.isConstOf ``Bool then
@@ -4640,32 +6442,43 @@ def addLocalBoolAndVeneerHyps (thms0 : SimpTheorems) : MetaM (SimpTheorems × Bo
           let rhs := (inner.getArg! 2).cleanupAnnotations
           if rhs.isConstOf ``Bool.true && !lhs.containsFVar decl.fvarId then
             let prf := mkApp2 (mkConst ``bool_eq_false_of_not_eq_true) lhs decl.toExpr
-            try thms ← thms.add (.other (Name.num `_lctx_nt decl.index)) #[] prf catch _ => Pure.pure ()
+            try thms ← thms.add (.other (Name.num `_lctx_nt decl.index)) #[] prf; addedAny := true catch _ => Pure.pure ()
             if lhs.isAppOfArity ``not 1 then
               let prf2 := mkApp2 (mkConst ``bool_eq_true_of_bnot_eq_false) (lhs.getArg! 0) prf
-              try thms ← thms.add (.other (Name.num `_lctx_nt2 decl.index)) #[] prf2 catch _ => Pure.pure ()
+              try thms ← thms.add (.other (Name.num `_lctx_nt2 decl.index)) #[] prf2; addedAny := true catch _ => Pure.pure ()
           else if rhs.isConstOf ``Bool.false && !lhs.containsFVar decl.fvarId then
             let prf := mkApp2 (mkConst ``bool_eq_true_of_not_eq_false) lhs decl.toExpr
-            try thms ← thms.add (.other (Name.num `_lctx_nf decl.index)) #[] prf catch _ => Pure.pure ()
+            try thms ← thms.add (.other (Name.num `_lctx_nf decl.index)) #[] prf; addedAny := true catch _ => Pure.pure ()
             if lhs.isAppOfArity ``not 1 then
               let prf2 := mkApp2 (mkConst ``bool_eq_false_of_bnot_eq_true) (lhs.getArg! 0) prf
-              try thms ← thms.add (.other (Name.num `_lctx_nf2 decl.index)) #[] prf2 catch _ => Pure.pure ()
+              try thms ← thms.add (.other (Name.num `_lctx_nf2 decl.index)) #[] prf2; addedAny := true catch _ => Pure.pure ()
       else if ty.isAppOfArity ``Ne 3 && (ty.getArg! 0).cleanupAnnotations.isConstOf ``Bool then
         let lhs := (ty.getArg! 1).cleanupAnnotations
         let rhs := (ty.getArg! 2).cleanupAnnotations
         if rhs.isConstOf ``Bool.true && !lhs.containsFVar decl.fvarId then
           let prf := mkApp2 (mkConst ``bool_eq_false_of_ne_true) lhs decl.toExpr
-          try thms ← thms.add (.other (Name.num `_lctx_net decl.index)) #[] prf catch _ => Pure.pure ()
+          try thms ← thms.add (.other (Name.num `_lctx_net decl.index)) #[] prf; addedAny := true catch _ => Pure.pure ()
         else if rhs.isConstOf ``Bool.false && !lhs.containsFVar decl.fvarId then
           let prf := mkApp2 (mkConst ``bool_eq_true_of_ne_false) lhs decl.toExpr
-          try thms ← thms.add (.other (Name.num `_lctx_nef decl.index)) #[] prf catch _ => Pure.pure ()
-  return (thms, hasVeneerEq)
+          try thms ← thms.add (.other (Name.num `_lctx_nef decl.index)) #[] prf; addedAny := true catch _ => Pure.pure ()
+  return (thms, addedAny, hasVeneerEq)
 
-/-- Build the per-goal algebraic value-simplification context, incorporating local `Bool`
-    equalities/negations and `LinkPlacement` equality hypotheses. -/
-def buildValSimpCtx (unfoldCondHolds : Bool := false) : MetaM Simp.Context := do
+def getValBaseSimp (unfoldCondHolds : Bool) : MetaM (SimpTheorems × Simp.Context) := do
   let env ← getEnv
   let deep ← isDeepSliceMode
+  let mainMod := env.header.mainModule
+  let numMods := env.header.moduleNames.size
+  let numImp := env.constants.map₁.size
+  let cur ← valBaseSimpCache.get
+  let sameEnv := cur.mainModule == mainMod && cur.numModules == numMods && cur.numImported == numImp
+  if sameEnv then
+    let hit? := match deep, unfoldCondHolds with
+      | false, false => cur.normal?
+      | false, true  => cur.normalCond?
+      | true,  false => cur.deep?
+      | true,  true  => cur.deepCond?
+    if let some p := hit? then
+      return p
   let mut thms : SimpTheorems := {}
   if unfoldCondHolds && env.contains ``Arm64.ConditionHolds then
     thms := thms.addDeclToUnfoldCore ``Arm64.ConditionHolds
@@ -4673,37 +6486,59 @@ def buildValSimpCtx (unfoldCondHolds : Bool := false) : MetaM Simp.Context := do
     if env.contains nm then
       thms ← thms.addConst nm
   if deep then
-    for nm in #[``decide_true, ``decide_false, ``Carbon.bitfieldOp_beq_self] do
+    for nm in #[``decide_true, ``decide_false, ``AtomSep.bitfieldOp_beq_self] do
       if env.contains nm then
         thms ← thms.addConst nm
-  let (thms', hasVeneerEq) ← addLocalBoolAndVeneerHyps thms
-  thms := thms'
+  let ctx ← Simp.mkContext stepperSimpCfg #[thms] {}
+  let res := (thms, ctx)
+  let nextBase : ValBaseSimpCache :=
+    if sameEnv then cur
+    else { mainModule := mainMod, numModules := numMods, numImported := numImp }
+  let next := match deep, unfoldCondHolds with
+    | false, false => { nextBase with normal? := some res }
+    | false, true  => { nextBase with normalCond? := some res }
+    | true,  false => { nextBase with deep? := some res }
+    | true,  true  => { nextBase with deepCond? := some res }
+  valBaseSimpCache.set next
+  return res
+
+/-- Build the per-goal algebraic value-simplification context, reusing the cached base
+    `SimpTheorems` and layering only local `Bool` equalities/negations and `LinkPlacement`
+    equality hypotheses in a separate small `SimpTheorems` table. -/
+def buildValSimpCtx (unfoldCondHolds : Bool := false) : MetaM Simp.Context := do
+  let (baseThms, baseCtx) ← getValBaseSimp unfoldCondHolds
+  let (localThms, addedAny, hasVeneerEq) ← addLocalBoolAndVeneerHyps {}
+  if !addedAny && !hasVeneerEq then
+    return baseCtx
+  let mut extra := localThms
   if hasVeneerEq then
+    let env ← getEnv
     for nm in #[``ObjLink.LinkPlacement.callTarget, ``ObjLink.LinkPlacement.callTargetAddend, ``Option.getD] do
       if env.contains nm then
-        thms := thms.addDeclToUnfoldCore nm
-  let cfg : Simp.Config := {
-    zetaDelta := false
-    proj := true
-    iota := true
-    beta := true
-    zeta := true
-    decide := false
-  }
-  Simp.mkContext cfg #[thms] {}
+        extra := extra.addDeclToUnfoldCore nm
+  -- Put local `Bool`/veneer hypotheses (`extra`) BEFORE `baseThms` so local hypotheses always
+  -- take priority over base algebraic rewrite lemmas (e.g. `bool_beq_true`, `zeroExtend64_32_getLsbD_31`).
+  Simp.mkContext stepperSimpCfg #[extra, baseThms] {}
 
-/-- Run `Lean.Meta.simp` with default ground simprocs (`Nat`/`BitVec` literal folding) and return
-    `(e', hEq : e = e')`. -/
+/-- Run `Lean.Meta.simp` with cached default ground simprocs (for value/frame simplification;
+    does NOT reduce `MachineRegs.read*`/`write*`) and return `(e', hEq : e = e')`. -/
 def runSimpWith (e : Expr) (ctx : Simp.Context) : MetaM (Expr × Expr) := do
-  let simprocs ← Simp.getSimprocs
+  let simprocs ← getDefaultSimprocs
   let (res, _) ← Lean.Meta.simp e ctx #[simprocs]
   let prf ← res.getProof
   return (res.expr, prf)
 
-/-- Run `Lean.Meta.simp` and return `(res.expr, res.proof?)` (`none` iff `Simp` used purely
-    definitional reductions with zero simproc/lemma proof terms, so `Eq.refl` is exact). -/
+/-- Run `Lean.Meta.simp` with cached ground + `O(1)` register/evaluator simprocs (for `evalCtx`
+    and `AbiSpec` simplification) and return `(e', hEq : e = e')`. -/
+def runEvalSimpWith (e : Expr) (ctx : Simp.Context) : MetaM (Expr × Expr) := do
+  let simprocs ← getEvalSimprocs
+  let (res, _) ← Lean.Meta.simp e ctx #[simprocs]
+  let prf ← res.getProof
+  return (res.expr, prf)
+
+/-- Run `Lean.Meta.simp` with cached eval simprocs and return `(res.expr, res.proof?)`. -/
 def runSimpWithDefEqOpt (e : Expr) (ctx : Simp.Context) : MetaM (Expr × Option Expr) := do
-  let simprocs ← Simp.getSimprocs
+  let simprocs ← getEvalSimprocs
   let (res, _) ← Lean.Meta.simp e ctx #[simprocs]
   return (res.expr, res.proof?)
 
@@ -4772,10 +6607,8 @@ def hasNegBv64ImmSubterm (e : Expr) : Bool :=
       | none => false
     | none => false).isSome
 
-/-- Simplify a single scalar/value expression (`BitVec`, `Bool`, `PState`, `List (BitVec 8)`). -/
-def simpValExpr (e : Expr) : MetaM (Expr × Expr) := do
-  let hasConcretePState := (e.find? fun sub => sub.isConstOf ``Arm64.PState.mk).isSome
-  let ctx ← buildValSimpCtx (unfoldCondHolds := hasConcretePState)
+/-- Simplify a single scalar/value expression using a pre-built value-simplification context. -/
+def simpValExprWithCtx (e : Expr) (ctx : Simp.Context) : MetaM (Expr × Expr) := do
   let (e1, h1) ← runSimpWith e ctx
   if !hasNegBv64ImmSubterm e1 then
     return (e1, h1)
@@ -4787,63 +6620,13 @@ def simpValExpr (e : Expr) : MetaM (Expr × Expr) := do
     let (e3, h3) ← runSimpWith e2 ctx
     return (e3, ← mkEqTrans h12 h3)
 
+/-- Simplify a single scalar/value expression (`BitVec`, `Bool`, `PState`, `List (BitVec 8)`). -/
+def simpValExpr (e : Expr) : MetaM (Expr × Expr) := do
+  let hasConcretePState := (e.find? fun sub => sub.isConstOf ``Arm64.PState.mk).isSome
+  let ctx ← buildValSimpCtx (unfoldCondHolds := hasConcretePState)
+  simpValExprWithCtx e ctx
+
 /-! ### 2.2 `O(1)` Flat `MachineRegs.mk` & `SimdRegs.mk` Constructor Normalization -/
-
-def machineRegsProjNames : Array Name := #[
-  ``MachineRegs.x0,  ``MachineRegs.x1,  ``MachineRegs.x2,  ``MachineRegs.x3,
-  ``MachineRegs.x4,  ``MachineRegs.x5,  ``MachineRegs.x6,  ``MachineRegs.x7,
-  ``MachineRegs.x8,  ``MachineRegs.x9,  ``MachineRegs.x10, ``MachineRegs.x11,
-  ``MachineRegs.x12, ``MachineRegs.x13, ``MachineRegs.x14, ``MachineRegs.x15,
-  ``MachineRegs.x16, ``MachineRegs.x17, ``MachineRegs.x18, ``MachineRegs.x19,
-  ``MachineRegs.x20, ``MachineRegs.x21, ``MachineRegs.x22, ``MachineRegs.x23,
-  ``MachineRegs.x24, ``MachineRegs.x25, ``MachineRegs.x26, ``MachineRegs.x27,
-  ``MachineRegs.x28, ``MachineRegs.x29, ``MachineRegs.x30,
-  ``MachineRegs.sp,  ``MachineRegs.pstate, ``MachineRegs.fpsr
-]
-
-def simdRegsProjNames : Array Name := #[
-  ``SimdRegs.v0,  ``SimdRegs.v1,  ``SimdRegs.v2,  ``SimdRegs.v3,
-  ``SimdRegs.v4,  ``SimdRegs.v5,  ``SimdRegs.v6,  ``SimdRegs.v7,
-  ``SimdRegs.v8,  ``SimdRegs.v9,  ``SimdRegs.v10, ``SimdRegs.v11,
-  ``SimdRegs.v12, ``SimdRegs.v13, ``SimdRegs.v14, ``SimdRegs.v15,
-  ``SimdRegs.v16, ``SimdRegs.v17, ``SimdRegs.v18, ``SimdRegs.v19,
-  ``SimdRegs.v20, ``SimdRegs.v21, ``SimdRegs.v22, ``SimdRegs.v23,
-  ``SimdRegs.v24, ``SimdRegs.v25, ``SimdRegs.v26, ``SimdRegs.v27,
-  ``SimdRegs.v28, ``SimdRegs.v29, ``SimdRegs.v30, ``SimdRegs.v31
-]
-
-def bv64Type : Expr := mkApp (mkConst ``BitVec) (mkNatLit 64)
-def bv32Type : Expr := mkApp (mkConst ``BitVec) (mkNatLit 32)
-def bv128Type : Expr := mkApp (mkConst ``BitVec) (mkNatLit 128)
-def pstateType : Expr := mkConst ``Arm64.PState
-
-def mkSimdRegsMk (sv : Array Expr) : Expr :=
-  mkAppN (mkConst ``SimdRegs.mk) sv
-
-def mkMachineRegsMk (fields34 : Array Expr) (simdExpr : Expr) : Expr :=
-  mkApp (mkAppN (mkConst ``MachineRegs.mk) fields34) simdExpr
-
-/-- Decompose `srExpr : SimdRegs` into its 32 `BitVec 128` fields (`O(1)` if already `SimdRegs.mk`,
-    or 32 projection terms otherwise; in both cases `SimdRegs.mk sv = srExpr` is `rfl` by structure eta). -/
-def extractSimdFields (srExpr : Expr) : Array Expr :=
-  let c := srExpr.cleanupAnnotations
-  if c.isAppOfArity ``SimdRegs.mk 32 then
-    c.getAppArgs
-  else
-    simdRegsProjNames.map fun nm => mkApp (mkConst nm) srExpr
-
-/-- Decompose `rbExpr : MachineRegs` into `(fields34, simdFields32)` (`O(1)` if already `MachineRegs.mk`).
-    By Lean 4 kernel structure eta, `MachineRegs.mk fields34 (SimdRegs.mk simdFields32)` is
-    judgmentally equal (`Eq.refl`) to `rbExpr` without unfolding any field expression. -/
-def extractMachineRegsFields (rbExpr : Expr) : Array Expr × Array Expr :=
-  let c := rbExpr.cleanupAnnotations
-  if c.isAppOfArity ``MachineRegs.mk 35 then
-    let args := c.getAppArgs
-    (args.extract 0 34, extractSimdFields args[34]!)
-  else
-    let f34 := machineRegsProjNames.map fun nm => mkApp (mkConst nm) rbExpr
-    let sr := mkApp (mkConst ``MachineRegs.simd) rbExpr
-    (f34, extractSimdFields sr)
 
 def getMachineRegsSp (a34 : Array Expr) (rbExpr : Expr) : Expr :=
   if h : 31 < a34.size then a34[31] else mkApp (mkConst ``MachineRegs.sp) rbExpr
@@ -4956,11 +6739,31 @@ def machineRegsFieldType (idx : Nat) : Expr :=
     run `simpValExpr` ONLY on changed fields and build a flat `congr_*` / `mk_congr` proof. -/
 def simpChangedRegsFields (m34 : Array Expr) (sm32 : Array Expr)
     (changed66 : Array Bool) : MetaM (Expr × Option Expr) := do
+  let cachedValCtx ← IO.mkRef (none : Option Simp.Context)
+  let cachedValCondCtx ← IO.mkRef (none : Option Simp.Context)
+  let simpField (e : Expr) : MetaM (Expr × Expr) := do
+    let hasConcretePState := (e.find? fun sub => sub.isConstOf ``Arm64.PState.mk).isSome
+    if hasConcretePState then
+      let ctx ← match (← cachedValCondCtx.get) with
+        | some c => Pure.pure c
+        | none =>
+          let c ← buildValSimpCtx (unfoldCondHolds := true)
+          cachedValCondCtx.set (some c)
+          Pure.pure c
+      simpValExprWithCtx e ctx
+    else
+      let ctx ← match (← cachedValCtx.get) with
+        | some c => Pure.pure c
+        | none =>
+          let c ← buildValSimpCtx (unfoldCondHolds := false)
+          cachedValCtx.set (some c)
+          Pure.pure c
+      simpValExprWithCtx e ctx
   let mut simdChg : Array (Nat × Expr × Expr) := #[]
   let mut simdUpdates : Array (Option (Expr × Expr)) := Array.mkEmpty 32
   for j in [0 : 32] do
     if changed66[34 + j]! then
-      let (v', hv) ← simpValExpr sm32[j]!
+      let (v', hv) ← simpField sm32[j]!
       if v' == sm32[j]! then
         simdUpdates := simdUpdates.push none
       else
@@ -4991,7 +6794,7 @@ def simpChangedRegsFields (m34 : Array Expr) (sm32 : Array Expr)
   let mut regUpdates : Array (Option (Expr × Expr)) := Array.mkEmpty 35
   for i in [0 : 34] do
     if changed66[i]! then
-      let (f', hf) ← simpValExpr m34[i]!
+      let (f', hf) ← simpField m34[i]!
       if f' == m34[i]! then
         regUpdates := regUpdates.push none
       else
@@ -5208,35 +7011,6 @@ partial def expandLocalLets (e : Expr) : MetaM Expr := do
     expandLocalLets b
   | _ => return e
 
-/-- Extract a concrete `Nat` from a `Nat` expression via `whnf` (only when free of fvars/mvars). -/
-def evalClosedNat? (e : Expr) : MetaM (Option Nat) := do
-  let e ← instantiateMVars e
-  if e.hasFVar || e.hasMVar then
-    return none
-  let w ← withOptions (fun o => maxRecDepth.set o (Nat.max (maxRecDepth.get o) 65536)) (whnf e)
-  if let some n := w.rawNatLit? then
-    return some n
-  if w.isConstOf ``Nat.zero then
-    return some 0
-  return none
-
-/-- Extract a concrete `BitVec w` value from a closed `BitVec w` expression. -/
-def evalClosedBitVecNat? (wBits : Nat) (e : Expr) : MetaM (Option (BitVec wBits)) := do
-  let e ← instantiateMVars e
-  if e.hasFVar || e.hasMVar then
-    return none
-  let toNatExpr := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit wBits) e
-  let nw ← withOptions (fun o => maxRecDepth.set o (Nat.max (maxRecDepth.get o) 65536))
-    (whnf toNatExpr)
-  if let some n := nw.rawNatLit? then
-    return some (BitVec.ofNat wBits n)
-  if nw.isConstOf ``Nat.zero then
-    return some (BitVec.ofNat wBits 0)
-  return none
-
-def mkBv64OfNat (n : Nat) : Expr :=
-  mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit n)
-
 /-- Deep-reduce closed ground `Nat`, `BitVec`, and inductive-constructor subterms (`Instr`, `Reg`,
     `Width`, `AddrMode`, `Cond`, `Bool`, etc.) inside `e` into clean literals/constructors while
     leaving symbolic subterms (`hasFVar` / `hasMVar`), `Prop`s, and `MachineRegs` untouched. -/
@@ -5275,6 +7049,22 @@ partial def preReduceConcreteRegs (e : Expr) : MetaM Expr := do
     let a' ← preReduceConcreteRegs a
     if f' == f && a' == a then return e else return mkApp f' a'
   | _ => return e
+
+/-- Decode a 32-bit AArch64 instruction word into a canonical reduced `Arm64.Instr` `Expr`.
+    When a concrete `BitVec 32` value is known (either passed directly or syntactically present
+    in `wLit`), runs compiled `Arm64.decode` and reifies via `instrToExpr` in microseconds,
+    avoiding `Meta.whnf` on `Arm64.decode` and `preReduceConcreteRegs`. Falls back to `whnf`
+    only for non-concrete words. -/
+def decodeWordFast? (wVal? : Option (BitVec 32)) (wLit : Expr) : MetaM (Option Expr) := do
+  let wBv? : Option (BitVec 32) := match wVal? with
+    | some v => some v
+    | none => (asBvNatLit? 32 wLit).map (BitVec.ofNat 32)
+  if let some wBv := wBv? then
+    return (Arm64.decode wBv).map instrToExpr
+  let decW ← whnf (mkApp (mkConst ``Arm64.decode) wLit)
+  if decW.isAppOfArity ``Option.some 2 then
+    return some (← preReduceConcreteRegs (decW.getArg! 1))
+  return none
 
 /-- Replace syntactic occurrences of `target` with `replacement` inside `e`, returning
     `(eReplaced, foundAny)`. -/
@@ -5723,13 +7513,13 @@ partial def proveByteListLength? (bsExpr : Expr) : MetaM (Option (Nat × Expr)) 
       let prf := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit n)
       return some (n, prf)
   if c.isAppOfArity ``Arm64.leBytes16 1 then
-    return some (2, mkApp (mkConst ``Carbon.length_leBytes16) (c.getArg! 0))
+    return some (2, mkApp (mkConst ``AtomSep.length_leBytes16) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes32 1 then
-    return some (4, mkApp (mkConst ``Carbon.length_leBytes32) (c.getArg! 0))
+    return some (4, mkApp (mkConst ``AtomSep.length_leBytes32) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes64 1 then
-    return some (8, mkApp (mkConst ``Carbon.length_leBytes64) (c.getArg! 0))
+    return some (8, mkApp (mkConst ``AtomSep.length_leBytes64) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes128 1 then
-    return some (16, mkApp (mkConst ``Carbon.length_leBytes128) (c.getArg! 0))
+    return some (16, mkApp (mkConst ``AtomSep.length_leBytes128) (c.getArg! 0))
   if c.isAppOfArity ``List.nil 1 then
     return some (0, mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit 0))
   if c.isAppOfArity ``List.cons 3 then
@@ -5799,14 +7589,14 @@ partial def proveStackByteListLength? (bsExpr : Expr) (depth : Nat := 32) :
         let prf ← mkExpectedTypeHint hVal (← mkEq lenExpr (mkNatLit n))
         return some (n, prf)
   if c.isAppOfArity ``Arm64.leBytes16 1 then
-    return some (2, mkApp (mkConst ``Carbon.length_leBytes16) (c.getArg! 0))
+    return some (2, mkApp (mkConst ``AtomSep.length_leBytes16) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes32 1 then
-    return some (4, mkApp (mkConst ``Carbon.length_leBytes32) (c.getArg! 0))
+    return some (4, mkApp (mkConst ``AtomSep.length_leBytes32) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes64 1 then
-    return some (8, mkApp (mkConst ``Carbon.length_leBytes64) (c.getArg! 0))
+    return some (8, mkApp (mkConst ``AtomSep.length_leBytes64) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes128 1 then
-    return some (16, mkApp (mkConst ``Carbon.length_leBytes128) (c.getArg! 0))
-  if c.isAppOfArity ``Carbon.Pure.writeSlice 3 && depth > 0 then
+    return some (16, mkApp (mkConst ``AtomSep.length_leBytes128) (c.getArg! 0))
+  if c.isAppOfArity ``AtomSep.Pure.writeSlice 3 && depth > 0 then
     let fullBs := c.getArg! 0
     let offE := c.getArg! 1
     let patchBs := c.getArg! 2
@@ -5828,9 +7618,9 @@ partial def proveStackByteListLength? (bsExpr : Expr) (depth : Nat := 32) :
           mkApp2 (mkConst ``List.length [Level.zero]) bv8Type fullBs]
       let mBnd ← mkFreshExprMVar symBndProp
       if (← SepTacImpl.tryOmegaMeta mBnd.mvarId!) then
-        let hWs := mkApp4 (mkConst ``Carbon.Pure.writeSlice_length) fullBs offE patchBs (← instantiateMVars mBnd)
+        let hWs := mkApp4 (mkConst ``AtomSep.Pure.writeSlice_length) fullBs offE patchBs (← instantiateMVars mBnd)
         return some (nFull, ← mkEqTrans hWs hFull)
-  if c.isAppOfArity ``Carbon.Pure.readSlice 3 && depth > 0 then
+  if c.isAppOfArity ``AtomSep.Pure.readSlice 3 && depth > 0 then
     let fullBs := c.getArg! 0
     let offE := c.getArg! 1
     let rLenE := c.getArg! 2
@@ -6248,7 +8038,7 @@ def proveAlignedBoolCheck (fnName : Name) (instExpr rbExpr : Expr) : MetaM Expr 
   let evalCtx ← buildEvalSimpCtx
   let (lamOut, lamPrf) ← withTemplateMachineRegs fun xs tmplRb => do
     let lhs := mkApp2 (mkConst fnName) instExpr tmplRb
-    let (out, hSimp) ← runSimpWith lhs evalCtx
+    let (out, hSimp) ← runEvalSimpWith lhs evalCtx
     return (← mkLambdaFVars xs out, ← mkLambdaFVars xs hSimp)
   let remBool := lamOut.beta actuals66
   let hMid0 := mkAppN lamPrf actuals66
@@ -6267,10 +8057,10 @@ def proveCheckMemSPAligned (instExpr rbExpr : Expr) : MetaM Expr :=
 def proveCheckAtomicAligned (instExpr rbExpr : Expr) : MetaM Expr :=
   proveAlignedBoolCheck ``checkAtomicAligned instExpr rbExpr
 
-/-- Simplify `Carbon.Pure.readSlice fullBs offSlice width` across `++` chunks before decoding
+/-- Simplify `AtomSep.Pure.readSlice fullBs offSlice width` across `++` chunks before decoding
     register values, returning `(sliceClean, hEq : readSlice fullBs offSlice width = sliceClean)`. -/
 partial def simplifyReadSlice (fullBs : Expr) (offSlice width : Nat) : MetaM (Expr × Expr) := do
-  let raw := mkApp3 (mkConst ``Carbon.Pure.readSlice) fullBs (mkNatLit offSlice) (mkNatLit width)
+  let raw := mkApp3 (mkConst ``AtomSep.Pure.readSlice) fullBs (mkNatLit offSlice) (mkNatLit width)
   let deep ← isDeepSliceMode
   if deep && offSlice == 0 then
     if let some (lenFull, hLenFull) ← proveByteListLength? fullBs then
@@ -6329,11 +8119,11 @@ partial def simplifyReadSlice (fullBs : Expr) (offSlice width : Nat) : MetaM (Ex
         return (outExpr, hJoined)
   simpValExpr raw
 
-/-- Simplify `Carbon.Pure.writeSlice fullBs offSlice newBs` across `++` chunks so multi-field
+/-- Simplify `AtomSep.Pure.writeSlice fullBs offSlice newBs` across `++` chunks so multi-field
     stack/struct stores stay flat `leBytes64 v0 ++ leBytes64 v1` rather than nested `writeSlice`s. -/
 partial def simplifyWriteSlice (fullBs : Expr) (offSlice : Nat) (newBs : Expr) (newLen : Nat) :
     MetaM (Expr × Expr) := do
-  let raw := mkApp3 (mkConst ``Carbon.Pure.writeSlice) fullBs (mkNatLit offSlice) newBs
+  let raw := mkApp3 (mkConst ``AtomSep.Pure.writeSlice) fullBs (mkNatLit offSlice) newBs
   let deep ← isDeepSliceMode
   if offSlice == 0 then
     if let some (lenFull, hLenFull) ← proveByteListLength? fullBs then
@@ -6400,8 +8190,8 @@ partial def simplifyWriteSlice (fullBs : Expr) (offSlice : Nat) (newBs : Expr) (
           let rawPatchR := rawWsR.cleanupAnnotations.getArg! 2
           let hPLAdapt ← mkExpectedTypeHint hPLeft (← mkEq rawPatchL pLeftClean)
           let hPRAdapt ← mkExpectedTypeHint hPRight (← mkEq rawPatchR pRightClean)
-          let hWsL1 ← mkCongrArg (mkApp2 (mkConst ``Carbon.Pure.writeSlice) chunk (mkNatLit offSlice)) hPLAdapt
-          let hWsR1 ← mkCongrArg (mkApp2 (mkConst ``Carbon.Pure.writeSlice) rest (mkNatLit 0)) hPRAdapt
+          let hWsL1 ← mkCongrArg (mkApp2 (mkConst ``AtomSep.Pure.writeSlice) chunk (mkNatLit offSlice)) hPLAdapt
+          let hWsR1 ← mkCongrArg (mkApp2 (mkConst ``AtomSep.Pure.writeSlice) rest (mkNatLit 0)) hPRAdapt
           let (leftClean, hWsL2) ← simplifyWriteSlice chunk offSlice pLeftClean leftLen
           let (rightClean, hWsR2) ← simplifyWriteSlice rest 0 pRightClean rightLen
           let hLeftTot ← mkEqTrans hWsL1 hWsL2
@@ -6418,16 +8208,6 @@ inductive PureEvalOutcome where
   | notPure
   | symbolicBranch (condClean : Expr) (rawCond : Expr) (hCondEq : Expr)
   | ok (nextPc : Expr) (rbNorm : Expr) (hEval : Expr)
-
-def prodBv64RegsType : Expr :=
-  mkApp2 (mkConst ``Prod [Level.zero, Level.zero]) bv64Type (mkConst ``MachineRegs)
-
-def optProdBv64RegsType : Expr :=
-  mkApp (mkConst ``Option [Level.zero]) prodBv64RegsType
-
-def mkSomePairBv64Regs (pc rb : Expr) : Expr :=
-  mkApp2 (mkConst ``Option.some [Level.zero]) prodBv64RegsType
-    (mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero]) bv64Type (mkConst ``MachineRegs) pc rb)
 
 /-- Evaluate `evalPureInstr? pc inst rb` in `O(1)` per untouched register, normalizing `nextPc`
     and `rb'` and detecting unresolved symbolic conditional branches. -/
@@ -6463,8 +8243,14 @@ def evalPureStepMeta (baseExpr pcExpr instExpr rbExpr : Expr) (curOff : Nat) :
           let allVars := #[pcVar] ++ xs
           let pcMid := tPc.replaceFVars allVars allActuals
           let rbMid := tRbC.replaceFVars allVars allActuals
-          let lamPrf? ← hSimp?.mapM (mkLambdaFVars allVars)
-          return some (pcMid, rbMid, lamPrf?, chg)
+          let prfTmpl ← match hSimp? with
+            | some h => Pure.pure h
+            | none =>
+              mkExpectedTypeHint
+                (mkApp2 (mkConst ``Eq.refl [Level.one]) optProdBv64RegsType out)
+                (← mkEq lhs out)
+          let lamPrf ← mkLambdaFVars allVars prfTmpl
+          return some (pcMid, rbMid, some lamPrf, chg)
       return none
   let some (pcMid, rbMid, lamPrf?, changed66) := tmplRes?
     | return .notPure
@@ -6644,8 +8430,14 @@ def evalMemReadFinishMeta (baseExpr pcExpr instExpr rbExpr sliceRaw sliceClean :
             let allVars := #[pcVar, bsVar] ++ xs
             let pcMid := tPc.replaceFVars allVars allActuals
             let rbMid := tRb.replaceFVars allVars allActuals
-            let lamPrf? ← hSimp?.mapM (mkLambdaFVars allVars)
-            return some (pcMid, rbMid, lamPrf?, chg)
+            let prfTmpl ← match hSimp? with
+              | some h => Pure.pure h
+              | none =>
+                mkExpectedTypeHint
+                  (mkApp2 (mkConst ``Eq.refl [Level.one]) optProdBv64RegsType out)
+                  (← mkEq lhs out)
+            let lamPrf ← mkLambdaFVars allVars prfTmpl
+            return some (pcMid, rbMid, some lamPrf, chg)
         return none
   let some (pcMid, rbMid, lamPrf?, changed66) := tmplRes?
     | throwError "sym_step: evalMemReadFinish? failed to reduce on {instExpr}"
@@ -6731,8 +8523,15 @@ def evalMemWriteMeta? (baseExpr pcExpr instExpr rbExpr : Expr) (curOff : Nat) :
               let bsMid := tBs.replaceFVars allVars allActuals
               let pcMid := tPc.replaceFVars allVars allActuals
               let rbMid := tRb.replaceFVars allVars allActuals
-              let lamPrf? ← hSimp?.mapM (mkLambdaFVars allVars)
-              return some (eaMid, bsMid, pcMid, rbMid, lamPrf?, chg)
+              let prfTmpl ← match hSimp? with
+                | some h => Pure.pure h
+                | none =>
+                  let outTy ← inferType lhs
+                  mkExpectedTypeHint
+                    (mkApp2 (mkConst ``Eq.refl [Level.one]) outTy out)
+                    (← mkEq lhs out)
+              let lamPrf ← mkLambdaFVars allVars prfTmpl
+              return some (eaMid, bsMid, pcMid, rbMid, some lamPrf, chg)
       return none
   let some (eaMid, bsMid, pcMid, rbMid, lamPrf?, changed66) := tmplRes?
     | return none
@@ -7496,7 +9295,7 @@ def getAtomWordTreeData? (atomExpr : Expr) :
     MetaM (Option (Name × Array (Option (BitVec 32)) × Expr × Nat)) := do
   let .const atomNm [] := atomExpr.cleanupAnnotations
     | return none
-  if let some cached? := (← Carbon.atomWordTreeDataCache.get).get? atomNm then
+  if let some cached? := (← AtomSep.atomWordTreeDataCache.get).get? atomNm then
     return cached?.map fun (ws, te, nw) => (atomNm, ws, te, nw)
   let computed? ← (try
     let some align ← evalClosedNat? (mkApp (mkConst ``ObjLink.CodeAtom.align) atomExpr)
@@ -7522,7 +9321,7 @@ def getAtomWordTreeData? (atomExpr : Expr) :
     let tExpr := buildBalancedWordTreeExpr words 0 nWords
     Pure.pure (some (words, tExpr, nWords))
   catch _ => Pure.pure none)
-  Carbon.atomWordTreeDataCache.modify (·.insert atomNm computed?)
+  AtomSep.atomWordTreeDataCache.modify (·.insert atomNm computed?)
   return computed?.map fun (ws, te, nw) => (atomNm, ws, te, nw)
 
 def lookupCodeWordFromTree? (ctx atomExpr plExpr hCode : Expr) (curOff : Nat) :
@@ -7537,7 +9336,7 @@ def lookupCodeWordFromTree? (ctx atomExpr plExpr hCode : Expr) (curOff : Nat) :
   try
     Lean.withExporting (isExporting := false) do
       let env ← getEnv
-      let cands := (← Carbon.atomWordTreeDeclCache.get).getD atomNm #[]
+      let cands := (← AtomSep.atomWordTreeDeclCache.get).getD atomNm #[]
       let (defNm, okNm) ← match cands.find? fun (dn, on) => env.contains dn && env.contains on with
         | some pair => Pure.pure pair
         | none =>
@@ -7552,7 +9351,7 @@ def lookupCodeWordFromTree? (ctx atomExpr plExpr hCode : Expr) (curOff : Nat) :
           let okPrf := mkApp2 (mkConst ``Eq.refl [Level.one])
             (mkConst ``Bool) (mkConst ``Bool.true)
           addDecl (.thmDecl { name := on, levelParams := [], type := okTy, value := okPrf })
-          Carbon.atomWordTreeDeclCache.modify fun m => m.insert atomNm ((m.getD atomNm #[]).push (dn, on))
+          AtomSep.atomWordTreeDeclCache.modify fun m => m.insert atomNm ((m.getD atomNm #[]).push (dn, on))
           Pure.pure (dn, on)
       let treeConst := mkConst defNm
       let treeOkConst := mkConst okNm
@@ -8356,11 +10155,11 @@ def prepareReachesPtsToCoalesce?
       restoreState sDq
       return none)
     let some hdq := hdq? | return none
-    let adjProp := Carbon.SpatialPlanner.mkBv64EqExpr
-      (Carbon.SpatialPlanner.mkBv64AddExpr addr0
-        (Carbon.SpatialPlanner.mkBv64OfNatExpr (Carbon.SpatialPlanner.mkByteListLenExpr curBs)))
+    let adjProp := AtomSep.SpatialPlanner.mkBv64EqExpr
+      (AtomSep.SpatialPlanner.mkBv64AddExpr addr0
+        (AtomSep.SpatialPlanner.mkBv64OfNatExpr (AtomSep.SpatialPlanner.mkByteListLenExpr curBs)))
       addrK
-    let some hadj ← Carbon.SpatialPlanner.proveSpatialBvProp? adjProp | return none
+    let some hadj ← AtomSep.SpatialPlanner.proveSpatialBvProp? adjProp | return none
     steps := steps.push (curAtom, curBs, ha1, ha2, hdq, hadj)
     curBs ← mkAppM ``HAppend.hAppend #[curBs, bsK]
     curAtom := mkApp3 (mkConst ``ptsTo) addr0 dq0 curBs
@@ -8429,8 +10228,12 @@ def stepMemInstrCore (mvarId : MVarId)
     else (if isRange then ``step_word_memWrite_uninit_slice else ``step_atom_memWrite_uninit_slice_noReloc)
   let thmRmwExact := if isRange then ``step_word_memRmw else ``step_atom_memRmw_noReloc
   let thmRmwSlice := if isRange then ``step_word_memRmw_slice else ``step_atom_memRmw_slice_noReloc
-  -- Case A: Memory Load (`evalMemReadAddr?`)
-  if let some (eaNorm, widthNat, hAd) ← evalMemReadAddrMeta? targetPc instExpr rbExpr then
+  let instC := instExpr.cleanupAnnotations
+  -- Case A: Memory Load (`evalMemReadAddr?`; skip on known stores and atomic RMWs)
+  let readAddrRes? ←
+    if isKnownStoreOrRmwInstr instC then Pure.pure none
+    else evalMemReadAddrMeta? targetPc instExpr rbExpr
+  if let some (eaNorm, widthNat, hAd) := readAddrRes? then
     let hSp ← proveCheckMemSPAligned instExpr rbExpr
     -- 1. Search spatial `flatAtoms` for matching `ptsTo` / `ptsToU*` / `BssDataAtomInit`
     for i in [0 : flatAtoms.size] do
@@ -8468,7 +10271,7 @@ def stepMemInstrCore (mvarId : MVarId)
                   return (← finishStepCont contGoal baseExpr curOff (normPcAndRegs := false))
               -- Subslice read
               let hBnd ← proveSliceBound bsExpr (offSlice + widthNat)
-              let rawSlice := mkApp3 (mkConst ``Carbon.Pure.readSlice)
+              let rawSlice := mkApp3 (mkConst ``AtomSep.Pure.readSlice)
                 bsExpr (mkNatLit offSlice) (mkNatLit widthNat)
               let (sliceClean, hSliceEq) ← simplifyReadSlice bsExpr offSlice widthNat
               let (_pcN, _rbN, hFin) ← evalMemReadFinishMeta baseExpr targetPc instExpr rbExpr
@@ -8498,7 +10301,7 @@ def stepMemInstrCore (mvarId : MVarId)
             let cg ← applyStepLemma joinedGoal thm args
             return (pcN, rbN, cg)
         let hBnd ← proveSliceBound joinedBs (pair.offSlice + widthNat)
-        let rawSlice := mkApp3 (mkConst ``Carbon.Pure.readSlice)
+        let rawSlice := mkApp3 (mkConst ``AtomSep.Pure.readSlice)
           joinedBs (mkNatLit pair.offSlice) (mkNatLit widthNat)
         let (sliceClean, hSliceEq) ← simplifyReadSlice joinedBs pair.offSlice widthNat
         let (pcN, rbN, hFin) ← evalMemReadFinishMeta baseExpr targetPc instExpr rbExpr
@@ -8526,7 +10329,7 @@ def stepMemInstrCore (mvarId : MVarId)
       let mWithPts ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Reaches) onExit targetPc midPre post)
       arrGoal0.assign (mkAppN (mkConst ``Reaches.with_ctx_ptsTo_discarded)
         #[onExit, targetPc, ctx, frameExpr, ctxPersInst, rbExpr, bufAddr, bsExpr, post, hCtxPts, mWithPts])
-      let rawSlice := mkApp3 (mkConst ``Carbon.Pure.readSlice)
+      let rawSlice := mkApp3 (mkConst ``AtomSep.Pure.readSlice)
         bsExpr (mkNatLit offSlice) (mkNatLit widthNat)
       let (sliceClean, hSliceEq) ← simplifyReadSlice bsExpr offSlice widthNat
       let (pcN, rbN, hFin) ← evalMemReadFinishMeta baseExpr targetPc instExpr rbExpr
@@ -8559,7 +10362,7 @@ def stepMemInstrCore (mvarId : MVarId)
             let mWithPts ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Reaches) onExit targetPc midPre post)
             arrGoal0.assign (mkAppN (mkConst ``Reaches.with_ro_ptsTo_discarded)
               #[onExit, targetPc, ctx, roCand, frameOuter, roPersInst, rbExpr, bufAddr, bsExpr, post, hRoPts, mWithPts])
-            let rawSlice := mkApp3 (mkConst ``Carbon.Pure.readSlice)
+            let rawSlice := mkApp3 (mkConst ``AtomSep.Pure.readSlice)
               bsExpr (mkNatLit offSlice) (mkNatLit widthNat)
             let (sliceClean, hSliceEq) ← simplifyReadSlice bsExpr offSlice widthNat
             let (pcN, rbN, hFin) ← evalMemReadFinishMeta baseExpr targetPc instExpr rbExpr
@@ -8577,8 +10380,9 @@ def stepMemInstrCore (mvarId : MVarId)
     -- 3. Fallback: symbolic-offset subslice read from `ptsTo` / `ptsToU*` / `BssDataAtomInit`
     --    or persistent `RODataAtomLoaded` (structured Tiers a-c only; always enabled for explicit
     --    `sym_step` and for closed `let`-expanded offsets, and enabled in `sym_steps`/`sym_block`
-    --    via `sym_steps!`/`sym_block!` or `carbon.stepper.symReadSlice`)
-    let allowSymRead := !isAutoLoop || (← getOptions).getBool `carbon.stepper.symReadSlice false
+    --    via `sym_steps!`/`sym_block!` or `atomsep.stepper.symReadSlice`)
+    let opts ← getOptions
+    let allowSymRead := !isAutoLoop || opts.getBool `atomsep.stepper.symReadSlice false
     for useDiffFallback in #[false] do
       for i in [0 : flatAtoms.size] do
         if !ctxIdxs.contains i && i != regsIdx && !isNonPtsToAtom flatAtoms[i]! then
@@ -8594,7 +10398,7 @@ def stepMemInstrCore (mvarId : MVarId)
                   let consumed := ctxIdxs ++ #[regsIdx, i]
                   let (arrGoal, _) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
                     #[ctx, mkApp (mkConst ``regsOwn) rbExpr, cand] flatAtoms consumed
-                  let rawSlice := mkApp3 (mkConst ``Carbon.Pure.readSlice)
+                  let rawSlice := mkApp3 (mkConst ``AtomSep.Pure.readSlice)
                     bsExpr offNatE (mkNatLit widthNat)
                   let (sliceClean, hSliceEq?) ←
                     match offLit? with
@@ -8624,7 +10428,7 @@ def stepMemInstrCore (mvarId : MVarId)
           let mWithPts ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Reaches) onExit targetPc midPre post)
           arrGoal0.assign (mkAppN (mkConst ``Reaches.with_ctx_ptsTo_discarded)
             #[onExit, targetPc, ctx, frameExpr, ctxPersInst, rbExpr, bufAddr, bsExpr, post, hCtxPts, mWithPts])
-          let rawSlice := mkApp3 (mkConst ``Carbon.Pure.readSlice)
+          let rawSlice := mkApp3 (mkConst ``AtomSep.Pure.readSlice)
             bsExpr offNatE (mkNatLit widthNat)
           let (sliceClean, hSliceEq?) ←
             match (← evalClosedNat? offNatE) with
@@ -8660,7 +10464,7 @@ def stepMemInstrCore (mvarId : MVarId)
                 let mWithPts ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Reaches) onExit targetPc midPre post)
                 arrGoal0.assign (mkAppN (mkConst ``Reaches.with_ro_ptsTo_discarded)
                   #[onExit, targetPc, ctx, roCand, frameOuter, roPersInst, rbExpr, bufAddr, bsExpr, post, hRoPts, mWithPts])
-                let rawSlice := mkApp3 (mkConst ``Carbon.Pure.readSlice)
+                let rawSlice := mkApp3 (mkConst ``AtomSep.Pure.readSlice)
                   bsExpr offNatE (mkNatLit widthNat)
                 let (sliceClean, hSliceEq?) ←
                   match (← evalClosedNat? offNatE) with
@@ -8680,26 +10484,26 @@ def stepMemInstrCore (mvarId : MVarId)
                   onExit pcN ctx frameWithRo rbN bufAddr bsExpr post mDrop)
                 return mDrop.mvarId!
     -- 4. Fallback: Rust spatial-carving & multi-chunk coalescing planner (`bv-smt --plan-spatial`)
-    if Carbon.SpatialPlanner.proofLib.sep.useSpatialPlanner.get (← getOptions) && !eaNorm.hasExprMVar then
+    if AtomSep.SpatialPlanner.proofLib.sep.useSpatialPlanner.get (← getOptions) && !eaNorm.hasExprMVar then
       let customTags ← IO.mkRef (#[] : Array (Expr × String))
-      let mut lhsChunks : Array Carbon.SpatialPlanner.SpatialChunk := #[]
+      let mut lhsChunks : Array AtomSep.SpatialPlanner.SpatialChunk := #[]
       let mut seenTags : Array String := #[]
       for i in [0 : flatAtoms.size] do
         if !ctxIdxs.contains i && i != regsIdx && !isNonPtsToAtom flatAtoms[i]! then
           if let some (bufAddr, dqExpr, bsExpr) := asPtsToOrBss? flatAtoms[i]! then
             if !bufAddr.hasExprMVar then
-              let fTag ← Carbon.SpatialPlanner.assignFracTag dqExpr customTags
+              let fTag ← AtomSep.SpatialPlanner.assignFracTag dqExpr customTags
               if !seenTags.contains fTag then
                 seenTags := seenTags.push fTag
               lhsChunks := lhsChunks.push {
                 slot := i
                 base := bufAddr
-                len := Carbon.SpatialPlanner.mkByteListLenExpr bsExpr
+                len := AtomSep.SpatialPlanner.mkByteListLenExpr bsExpr
                 kind := .ptsTo
                 fracTag := fTag
               }
       if !lhsChunks.isEmpty then
-        let mut tgtChunks : Array Carbon.SpatialPlanner.SpatialChunk := #[]
+        let mut tgtChunks : Array AtomSep.SpatialPlanner.SpatialChunk := #[]
         for tIdx in [0 : seenTags.size] do
           tgtChunks := tgtChunks.push {
             slot := tIdx
@@ -8708,7 +10512,7 @@ def stepMemInstrCore (mvarId : MVarId)
             kind := .ptsTo
             fracTag := seenTags[tIdx]!
           }
-        let plans ← Carbon.SpatialPlanner.planSpatialChunks lhsChunks tgtChunks
+        let plans ← AtomSep.SpatialPlanner.planSpatialChunks lhsChunks tgtChunks
         for plan in plans do
           if !plan.srcSlots.isEmpty then
             let mut chunks : Array (Expr × Expr × Expr × Expr) := #[]
@@ -8726,24 +10530,24 @@ def stepMemInstrCore (mvarId : MVarId)
               if chunks.size == 1 then
                 let (cand, bufAddr, _dq, bsExpr) := chunks[0]!
                 if let some (offNatE, offLit?, isZeroOff, hRel) ←
-                    Carbon.SpatialPlanner.resolvePlanOffset? bufAddr eaNorm plan then
+                    AtomSep.SpatialPlanner.resolvePlanOffset? bufAddr eaNorm plan then
                   let hSlice? ←
                     if isZeroOff then
-                      Carbon.SpatialPlanner.proveSpatialBvProp?
-                        (Carbon.SpatialPlanner.mkBv64EqExpr eaNorm
-                          (Carbon.SpatialPlanner.mkBv64AddExpr bufAddr
-                            (Carbon.SpatialPlanner.mkBv64OfNatExpr (mkNatLit 0))))
+                      AtomSep.SpatialPlanner.proveSpatialBvProp?
+                        (AtomSep.SpatialPlanner.mkBv64EqExpr eaNorm
+                          (AtomSep.SpatialPlanner.mkBv64AddExpr bufAddr
+                            (AtomSep.SpatialPlanner.mkBv64OfNatExpr (mkNatLit 0))))
                     else
                       Pure.pure (some (← mkEqSymm hRel))
                   if let some hSlice := hSlice? then
-                    let bndProp := Carbon.SpatialPlanner.mkNatLeExpr
-                      (Carbon.SpatialPlanner.mkNatAddExpr offNatE (mkNatLit widthNat))
-                      (Carbon.SpatialPlanner.mkByteListLenExpr bsExpr)
-                    if let some hBnd ← Carbon.SpatialPlanner.proveSpatialBvProp? bndProp then
+                    let bndProp := AtomSep.SpatialPlanner.mkNatLeExpr
+                      (AtomSep.SpatialPlanner.mkNatAddExpr offNatE (mkNatLit widthNat))
+                      (AtomSep.SpatialPlanner.mkByteListLenExpr bsExpr)
+                    if let some hBnd ← AtomSep.SpatialPlanner.proveSpatialBvProp? bndProp then
                       let consumed := ctxIdxs ++ #[regsIdx, plan.srcSlots[0]!]
                       let (arrGoal, _) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
                         #[ctx, mkApp (mkConst ``regsOwn) rbExpr, cand] flatAtoms consumed
-                      let rawSlice := mkApp3 (mkConst ``Carbon.Pure.readSlice)
+                      let rawSlice := mkApp3 (mkConst ``AtomSep.Pure.readSlice)
                         bsExpr offNatE (mkNatLit widthNat)
                       let (sliceClean, hSliceEq?) ←
                         match offLit? with
@@ -8763,27 +10567,27 @@ def stepMemInstrCore (mvarId : MVarId)
                 if let some (mergedBs, coalSteps) ← prepareReachesPtsToCoalesce? chunks then
                   let (_, addr0, _, _) := chunks[0]!
                   if let some (offNatE, offLit?, isZeroOff, hRel) ←
-                      Carbon.SpatialPlanner.resolvePlanOffset? addr0 eaNorm plan then
+                      AtomSep.SpatialPlanner.resolvePlanOffset? addr0 eaNorm plan then
                     let hSlice? ←
                       if isZeroOff then
-                        Carbon.SpatialPlanner.proveSpatialBvProp?
-                          (Carbon.SpatialPlanner.mkBv64EqExpr eaNorm
-                            (Carbon.SpatialPlanner.mkBv64AddExpr addr0
-                              (Carbon.SpatialPlanner.mkBv64OfNatExpr (mkNatLit 0))))
+                        AtomSep.SpatialPlanner.proveSpatialBvProp?
+                          (AtomSep.SpatialPlanner.mkBv64EqExpr eaNorm
+                            (AtomSep.SpatialPlanner.mkBv64AddExpr addr0
+                              (AtomSep.SpatialPlanner.mkBv64OfNatExpr (mkNatLit 0))))
                       else
                         Pure.pure (some (← mkEqSymm hRel))
                     if let some hSlice := hSlice? then
-                      let bndProp := Carbon.SpatialPlanner.mkNatLeExpr
-                        (Carbon.SpatialPlanner.mkNatAddExpr offNatE (mkNatLit widthNat))
-                        (Carbon.SpatialPlanner.mkByteListLenExpr mergedBs)
-                      if let some hBnd ← Carbon.SpatialPlanner.proveSpatialBvProp? bndProp then
+                      let bndProp := AtomSep.SpatialPlanner.mkNatLeExpr
+                        (AtomSep.SpatialPlanner.mkNatAddExpr offNatE (mkNatLit widthNat))
+                        (AtomSep.SpatialPlanner.mkByteListLenExpr mergedBs)
+                      if let some hBnd ← AtomSep.SpatialPlanner.proveSpatialBvProp? bndProp then
                         let consumed := ctxIdxs ++ #[regsIdx] ++ plan.srcSlots
                         let frontAtoms := #[ctx, mkApp (mkConst ``regsOwn) rbExpr] ++ chunks.map (·.1)
                         let (arrGoal, frameExpr) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
                           frontAtoms flatAtoms consumed
                         let joinedGoal ← applyReachesPtsToCoalesce arrGoal onExit targetPc ctx frameExpr rbExpr post
                           chunks coalSteps
-                        let rawSlice := mkApp3 (mkConst ``Carbon.Pure.readSlice)
+                        let rawSlice := mkApp3 (mkConst ``AtomSep.Pure.readSlice)
                           mergedBs offNatE (mkNatLit widthNat)
                         let (sliceClean, hSliceEq?) ←
                           match offLit? with
@@ -8799,9 +10603,11 @@ def stepMemInstrCore (mvarId : MVarId)
                         return (← finishStepCont contGoal baseExpr curOff (normPcAndRegs := false))
     throwError "sym_step: no readable `ptsTo` / `RODataAtomLoaded` found covering address `{eaNorm}` ({widthNat} bytes)"
 
-  -- Case B: Memory Store (`evalMemWrite?`)
-  if let some (eaNorm, newBsNorm, newBsLen, nextPcNorm, rbNorm, hWrite) ←
-      evalMemWriteMeta? baseExpr targetPc instExpr rbExpr curOff then
+  -- Case B: Memory Store (`evalMemWrite?`; skip on known atomic RMWs)
+  let writeRes? ←
+    if isKnownRmwInstr instC then Pure.pure none
+    else evalMemWriteMeta? baseExpr targetPc instExpr rbExpr curOff
+  if let some (eaNorm, newBsNorm, newBsLen, nextPcNorm, rbNorm, hWrite) := writeRes? then
     let hSp ← proveCheckMemSPAligned instExpr rbExpr
     let (_, hNewLen) ← (do
       match (← proveByteListLength? newBsNorm) with
@@ -8846,7 +10652,7 @@ def stepMemInstrCore (mvarId : MVarId)
                 let args := baseStepArgs ++
                   #[(`hsp, hSp), (`heval, hWrite), (`haddr, hSlice), (`hbnd, hBnd)]
                 let contGoal ← applyStepLemma arrGoal thm args
-                let rawWs := mkApp3 (mkConst ``Carbon.Pure.writeSlice)
+                let rawWs := mkApp3 (mkConst ``AtomSep.Pure.writeSlice)
                   oldBsExpr (mkNatLit offSlice) newBsNorm
                 let (cleanWs, hWsEq) ← simplifyWriteSlice oldBsExpr offSlice newBsNorm newBsLen
                 if cleanWs != rawWs then
@@ -8978,7 +10784,7 @@ def stepMemInstrCore (mvarId : MVarId)
         let args := baseStepArgs ++
           #[(`hsp, hSp), (`heval, hWrite), (`haddr, pair.hSlice), (`hbnd, hBnd)]
         let cg ← applyStepLemma joinedGoal thm args
-        let rawWs := mkApp3 (mkConst ``Carbon.Pure.writeSlice)
+        let rawWs := mkApp3 (mkConst ``AtomSep.Pure.writeSlice)
           joinedBs (mkNatLit pair.offSlice) newBsNorm
         let (cleanWs, hWsEq) ← simplifyWriteSlice joinedBs pair.offSlice newBsNorm newBsLen
         if cleanWs != rawWs then
@@ -9009,9 +10815,10 @@ def stepMemInstrCore (mvarId : MVarId)
               return (← finishStepCont splitGoal baseExpr curOff (normPcAndRegs := false))
       return (← finishStepCont finalGoal baseExpr curOff (normPcAndRegs := false))
     -- Fallback 3: symbolic-offset `writeSlice` store (enabled for closed `let`-expanded offsets,
-    -- and for genuinely symbolic offsets when `carbon.stepper.symWriteSlice` is true; structured
+    -- and for genuinely symbolic offsets when `atomsep.stepper.symWriteSlice` is true; structured
     -- Tiers a-c only)
-    let allowSymWrite := carbon.stepper.symWriteSlice.get (← getOptions)
+    let optsW ← getOptions
+    let allowSymWrite := atomsep.stepper.symWriteSlice.get optsW
     let mut foundSymWriteBlocked := false
     for useDiffFallback in #[false] do
       if useDiffFallback && !allowSymWrite then
@@ -9035,7 +10842,7 @@ def stepMemInstrCore (mvarId : MVarId)
                       #[(`hsp, hSp), (`heval, hWrite), (`haddr, hSlice), (`hbnd, hBnd)]
                     let contGoal ← applyStepLemma arrGoal thmWriteSlice args
                     if let some offLit := offLit? then
-                      let rawWs := mkApp3 (mkConst ``Carbon.Pure.writeSlice)
+                      let rawWs := mkApp3 (mkConst ``AtomSep.Pure.writeSlice)
                         oldBsExpr offNatE newBsNorm
                       let (cleanWs, hWsEq) ← simplifyWriteSlice oldBsExpr offLit newBsNorm newBsLen
                       if cleanWs != rawWs then
@@ -9056,8 +10863,8 @@ def stepMemInstrCore (mvarId : MVarId)
                   else
                     foundSymWriteBlocked := true
     -- Fallback 4: Rust spatial-carving & multi-chunk coalescing planner (`bv-smt --plan-spatial`)
-    if Carbon.SpatialPlanner.proofLib.sep.useSpatialPlanner.get (← getOptions) && !eaNorm.hasExprMVar then
-      let mut lhsChunks : Array Carbon.SpatialPlanner.SpatialChunk := #[]
+    if AtomSep.SpatialPlanner.proofLib.sep.useSpatialPlanner.get (← getOptions) && !eaNorm.hasExprMVar then
+      let mut lhsChunks : Array AtomSep.SpatialPlanner.SpatialChunk := #[]
       for i in [0 : flatAtoms.size] do
         if !ctxIdxs.contains i && i != regsIdx && !isNonPtsToAtom flatAtoms[i]! then
           if let some (bufAddr, dqExpr, oldBsExpr) := asPtsToOrBss? flatAtoms[i]! then
@@ -9065,19 +10872,19 @@ def stepMemInstrCore (mvarId : MVarId)
               lhsChunks := lhsChunks.push {
                 slot := i
                 base := bufAddr
-                len := Carbon.SpatialPlanner.mkByteListLenExpr oldBsExpr
+                len := AtomSep.SpatialPlanner.mkByteListLenExpr oldBsExpr
                 kind := .ptsTo
                 fracTag := "full"
               }
       if !lhsChunks.isEmpty then
-        let tgtChunk : Carbon.SpatialPlanner.SpatialChunk := {
+        let tgtChunk : AtomSep.SpatialPlanner.SpatialChunk := {
           slot := 0
           base := eaNorm
           len := mkNatLit newBsLen
           kind := .ptsTo
           fracTag := "full"
         }
-        let plans ← Carbon.SpatialPlanner.planSpatialChunks lhsChunks #[tgtChunk]
+        let plans ← AtomSep.SpatialPlanner.planSpatialChunks lhsChunks #[tgtChunk]
         for plan in plans do
           if !plan.srcSlots.isEmpty then
             let mut chunks : Array (Expr × Expr × Expr × Expr) := #[]
@@ -9098,21 +10905,21 @@ def stepMemInstrCore (mvarId : MVarId)
               if chunks.size == 1 then
                 let (cand, bufAddr, _, oldBsExpr) := chunks[0]!
                 if let some (offNatE, offLit?, isZeroOff, hRel) ←
-                    Carbon.SpatialPlanner.resolvePlanOffset? bufAddr eaNorm plan then
+                    AtomSep.SpatialPlanner.resolvePlanOffset? bufAddr eaNorm plan then
                   let hSlice? ←
                     if isZeroOff then
-                      Carbon.SpatialPlanner.proveSpatialBvProp?
-                        (Carbon.SpatialPlanner.mkBv64EqExpr eaNorm
-                          (Carbon.SpatialPlanner.mkBv64AddExpr bufAddr
-                            (Carbon.SpatialPlanner.mkBv64OfNatExpr (mkNatLit 0))))
+                      AtomSep.SpatialPlanner.proveSpatialBvProp?
+                        (AtomSep.SpatialPlanner.mkBv64EqExpr eaNorm
+                          (AtomSep.SpatialPlanner.mkBv64AddExpr bufAddr
+                            (AtomSep.SpatialPlanner.mkBv64OfNatExpr (mkNatLit 0))))
                     else
                       Pure.pure (some (← mkEqSymm hRel))
                   if let some hSlice := hSlice? then
-                    let bndProp := Carbon.SpatialPlanner.mkNatLeExpr
-                      (Carbon.SpatialPlanner.mkNatAddExpr offNatE
-                        (Carbon.SpatialPlanner.mkByteListLenExpr newBsNorm))
-                      (Carbon.SpatialPlanner.mkByteListLenExpr oldBsExpr)
-                    if let some hBnd ← Carbon.SpatialPlanner.proveSpatialBvProp? bndProp then
+                    let bndProp := AtomSep.SpatialPlanner.mkNatLeExpr
+                      (AtomSep.SpatialPlanner.mkNatAddExpr offNatE
+                        (AtomSep.SpatialPlanner.mkByteListLenExpr newBsNorm))
+                      (AtomSep.SpatialPlanner.mkByteListLenExpr oldBsExpr)
+                    if let some hBnd ← AtomSep.SpatialPlanner.proveSpatialBvProp? bndProp then
                       if allowSymWrite || offLit?.isSome then
                         let consumed := ctxIdxs ++ #[regsIdx, plan.srcSlots[0]!]
                         let (arrGoal, frameExpr) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
@@ -9121,7 +10928,7 @@ def stepMemInstrCore (mvarId : MVarId)
                           #[(`hsp, hSp), (`heval, hWrite), (`haddr, hSlice), (`hbnd, hBnd)]
                         let contGoal ← applyStepLemma arrGoal thmWriteSlice args
                         if let some offLit := offLit? then
-                          let rawWs := mkApp3 (mkConst ``Carbon.Pure.writeSlice)
+                          let rawWs := mkApp3 (mkConst ``AtomSep.Pure.writeSlice)
                             oldBsExpr offNatE newBsNorm
                           let (cleanWs, hWsEq) ← simplifyWriteSlice oldBsExpr offLit newBsNorm newBsLen
                           if cleanWs != rawWs then
@@ -9145,21 +10952,21 @@ def stepMemInstrCore (mvarId : MVarId)
                 if let some (mergedBs, coalSteps) ← prepareReachesPtsToCoalesce? chunks then
                   let (_, addr0, _, _) := chunks[0]!
                   if let some (offNatE, offLit?, isZeroOff, hRel) ←
-                      Carbon.SpatialPlanner.resolvePlanOffset? addr0 eaNorm plan then
+                      AtomSep.SpatialPlanner.resolvePlanOffset? addr0 eaNorm plan then
                     let hSlice? ←
                       if isZeroOff then
-                        Carbon.SpatialPlanner.proveSpatialBvProp?
-                          (Carbon.SpatialPlanner.mkBv64EqExpr eaNorm
-                            (Carbon.SpatialPlanner.mkBv64AddExpr addr0
-                              (Carbon.SpatialPlanner.mkBv64OfNatExpr (mkNatLit 0))))
+                        AtomSep.SpatialPlanner.proveSpatialBvProp?
+                          (AtomSep.SpatialPlanner.mkBv64EqExpr eaNorm
+                            (AtomSep.SpatialPlanner.mkBv64AddExpr addr0
+                              (AtomSep.SpatialPlanner.mkBv64OfNatExpr (mkNatLit 0))))
                       else
                         Pure.pure (some (← mkEqSymm hRel))
                     if let some hSlice := hSlice? then
-                      let bndProp := Carbon.SpatialPlanner.mkNatLeExpr
-                        (Carbon.SpatialPlanner.mkNatAddExpr offNatE
-                          (Carbon.SpatialPlanner.mkByteListLenExpr newBsNorm))
-                        (Carbon.SpatialPlanner.mkByteListLenExpr mergedBs)
-                      if let some hBnd ← Carbon.SpatialPlanner.proveSpatialBvProp? bndProp then
+                      let bndProp := AtomSep.SpatialPlanner.mkNatLeExpr
+                        (AtomSep.SpatialPlanner.mkNatAddExpr offNatE
+                          (AtomSep.SpatialPlanner.mkByteListLenExpr newBsNorm))
+                        (AtomSep.SpatialPlanner.mkByteListLenExpr mergedBs)
+                      if let some hBnd ← AtomSep.SpatialPlanner.proveSpatialBvProp? bndProp then
                         if allowSymWrite || offLit?.isSome then
                           let consumed := ctxIdxs ++ #[regsIdx] ++ plan.srcSlots
                           let frontAtoms := #[ctx, mkApp (mkConst ``regsOwn) rbExpr] ++ chunks.map (·.1)
@@ -9171,7 +10978,7 @@ def stepMemInstrCore (mvarId : MVarId)
                             #[(`hsp, hSp), (`heval, hWrite), (`haddr, hSlice), (`hbnd, hBnd)]
                           let contGoal ← applyStepLemma joinedGoal thmWriteSlice args
                           if let some offLit := offLit? then
-                            let rawWs := mkApp3 (mkConst ``Carbon.Pure.writeSlice)
+                            let rawWs := mkApp3 (mkConst ``AtomSep.Pure.writeSlice)
                               mergedBs offNatE newBsNorm
                             let (cleanWs, hWsEq) ← simplifyWriteSlice mergedBs offLit newBsNorm newBsLen
                             if cleanWs != rawWs then
@@ -9188,7 +10995,7 @@ def stepMemInstrCore (mvarId : MVarId)
                         else
                           foundSymWriteBlocked := true
     if foundSymWriteBlocked then
-      throwError "sym_step: no writable `ptsTo .full` or `ptsToUninit` found covering address `{eaNorm}` ({newBsLen} bytes) (symbolic-offset `ptsTo .full` matched; enable `set_option carbon.stepper.symWriteSlice true` to apply `writeSlice`)"
+      throwError "sym_step: no writable `ptsTo .full` or `ptsToUninit` found covering address `{eaNorm}` ({newBsLen} bytes) (symbolic-offset `ptsTo .full` matched; enable `set_option atomsep.stepper.symWriteSlice true` to apply `writeSlice`)"
     throwError "sym_step: no writable `ptsTo .full` or `ptsToUninit` found covering address `{eaNorm}` ({newBsLen} bytes)"
 
   -- Case C: Atomic Read-Modify-Write (`CAS*`, `SWP*`, `LD<op>*`, non-relocated)
@@ -9229,7 +11036,7 @@ def stepMemInstrCore (mvarId : MVarId)
                       return (← finishStepCont contGoal baseExpr curOff (normPcAndRegs := false))
                   -- Subslice `ptsTo` atomic RMW
                   let hBnd ← proveSliceBound oldBsExpr (offSlice + widthNat)
-                  let rawSlice := mkApp3 (mkConst ``Carbon.Pure.readSlice)
+                  let rawSlice := mkApp3 (mkConst ``AtomSep.Pure.readSlice)
                     oldBsExpr (mkNatLit offSlice) (mkNatLit widthNat)
                   let (sliceClean, hSliceEq) ← simplifyReadSlice oldBsExpr offSlice widthNat
                   let (newBsNorm, nextPcNorm, rbNorm, hFin) ← evalMemRmwFinishMeta baseExpr targetPc instExpr rbExpr
@@ -9237,7 +11044,7 @@ def stepMemInstrCore (mvarId : MVarId)
                   let args := baseStepArgs ++
                     #[(`hal, hAl), (`had, hAd), (`haddr, hSlice), (`hbnd, hBnd), (`hfin, hFin)]
                   let contGoal ← applyStepLemma arrGoal thmRmwSlice args
-                  let rawWs := mkApp3 (mkConst ``Carbon.Pure.writeSlice)
+                  let rawWs := mkApp3 (mkConst ``AtomSep.Pure.writeSlice)
                     oldBsExpr (mkNatLit offSlice) newBsNorm
                   let (cleanWs, hWsEq) ← simplifyWriteSlice oldBsExpr offSlice newBsNorm widthNat
                   if cleanWs != rawWs then
@@ -9598,7 +11405,7 @@ def symStepCore (mvarId : MVarId) (isAutoLoop : Bool := false) : MetaM MVarId :=
         let rhsBaseReg := mkApp (mkConst ``Arm64.Obj.pageOf)
           (mkApp2 (mkConst ``ObjLink.LinkPlacement.gotSlot) plExpr rTarget)
         let evalCtx ← buildEvalSimpCtx
-        let (lhsRed, hLhsRed) ← runSimpWith (← preReduceConcreteRegs lhsBaseReg) evalCtx
+        let (lhsRed, hLhsRed) ← runEvalSimpWith (← preReduceConcreteRegs lhsBaseReg) evalCtx
         let (lhsVal, hLhsVal) ← simpValExpr lhsRed
         let hLhsTot ← mkEqTrans hLhsRed hLhsVal
         let (rhsVal, hRhsVal) ← simpValExpr rhsBaseReg
@@ -9678,11 +11485,11 @@ def symStepCore (mvarId : MVarId) (isAutoLoop : Bool := false) : MetaM MVarId :=
 
     -- 4. Non-relocated instruction (`relocSiteAt atom.relocs curOff = none`)
     let (regsIdx, rbExpr) ← findRegsOwnInAtoms flat.atoms ctxIdxs0
-    let (wLit, hwEq?) ← match treeWord? with
+    let (wVal?, wLit, hwEq?) ← match treeWord? with
       | some (wVal, wl, _) =>
         if (wVal &&& 0xffe0001f#32) == 0xd4000001#32 then
           throwError "sym_step: SVC syscall at offset {curOff}; apply `step_atom_svc_*_noReloc`"
-        Pure.pure (wl, none)
+        Pure.pure (some wVal, wl, none)
       | none =>
         let w0 := mkWordExprForCode atomExpr curOff range0?
         match (← evalClosedBitVecNat? 32 w0) with
@@ -9695,17 +11502,15 @@ def symStepCore (mvarId : MVarId) (isAutoLoop : Bool := false) : MetaM MVarId :=
             throwError "sym_step: SVC syscall at offset {curOff}; apply `step_atom_svc_*_noReloc`"
           let wl := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wVal.toNat)
           let hw ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) bv32Type wl) (← mkEq w0 wl)
-          Pure.pure (wl, some hw)
-        | none => Pure.pure (w0, none)
+          Pure.pure (some wVal, wl, some hw)
+        | none => Pure.pure (none, w0, none)
     let getWordProof? : MetaM (Option Expr) := match treeWord?, range0? with
       | some (_, _, hTW), _ => Pure.pure (some hTW)
       | none, some rg => some <$> mkCodeWordAtFromRange ctx0 atomExpr plExpr hCode0 rg curOff
       | none, none => Pure.pure none
     let decLitCall := mkApp (mkConst ``Arm64.decode) wLit
-    let decW ← whnf decLitCall
-    unless decW.isAppOfArity ``Option.some 2 do
-      throwError "sym_step: failed to decode instruction word at offset {curOff} in `{atomIdExpr}`"
-    let instExpr ← preReduceConcreteRegs (decW.getArg! 1)
+    let some instExpr ← decodeWordFast? wVal? wLit
+      | throwError "sym_step: failed to decode instruction word at offset {curOff} in `{atomIdExpr}`"
     let optInstTy := mkApp (mkConst ``Option [Level.zero]) (mkConst ``Arm64.Instr)
     let someInst := mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr
     let hDecLit ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) optInstTy someInst)
@@ -9757,22 +11562,24 @@ def symStepCore (mvarId : MVarId) (isAutoLoop : Bool := false) : MetaM MVarId :=
                   -- Also normalize `rb.readReg64 rt` inside `tpidrOwn .full (rb.readReg64 rt)`
                   let rawTp := mkApp2 (mkConst ``MachineRegs.readReg64) rbExpr rt
                   let evalCtx ← buildEvalSimpCtx
-                  let (tpMid, hTp1) ← runSimpWith rawTp evalCtx
+                  let (tpMid, hTp1) ← runEvalSimpWith rawTp evalCtx
                   let (tpClean, hTp2) ← simpValExpr tpMid
                   if tpClean != rawTp then
                     let hTpEq ← mkEqTrans hTp1 hTp2
                     let nextPcCanon ← mkAppM ``HAdd.hAdd #[baseExpr, mkBv64OfNat (curOff + 4)]
-                    let hTpProp ← withLocalDeclD `_tp bv64Type fun z => do
-                      let preZ := mkApp2 (mkConst ``sepConj) ctx0
+                    let mkTpPre (tpVal : Expr) : Expr :=
+                      mkApp2 (mkConst ``sepConj) ctx0
                         (mkApp2 (mkConst ``sepConj) (mkApp (mkConst ``regsOwn) rbExpr)
                           (mkApp2 (mkConst ``sepConj)
-                            (mkApp2 (mkConst ``tpidrOwn) (mkConst ``Dfrac.full) z) frameExpr))
-                      mkCongrArg (← mkLambdaFVars #[z] preZ) hTpEq
-                    let lhsPre := (← inferType hTpProp).getArg! 1
-                    let rhsPre := (← inferType hTpProp).getArg! 2
+                            (mkApp2 (mkConst ``tpidrOwn) (mkConst ``Dfrac.full) tpVal) frameExpr))
+                    let lhsPre := mkTpPre rawTp
+                    let rhsPre := mkTpPre tpClean
+                    let hTpProp ← withLocalDeclD `_tp bv64Type fun z => do
+                      mkCongrArg (← mkLambdaFVars #[z] (mkTpPre z)) hTpEq
+                    let hTpPropTyped ← mkExpectedTypeHint hTpProp (← mkEq lhsPre rhsPre)
                     let mClean ← mkFreshExprSyntheticOpaqueMVar
                       (mkApp4 (mkConst ``Reaches) onExit nextPcCanon rhsPre post)
-                    let hImp := mkApp3 (mkConst ``Entails.of_eq) lhsPre rhsPre hTpProp
+                    let hImp := mkApp3 (mkConst ``Entails.of_eq) lhsPre rhsPre hTpPropTyped
                     contNorm.assign (mkApp7 (mkConst ``Reaches.mono_pre)
                       onExit nextPcCanon lhsPre rhsPre post hImp mClean)
                     return mClean.mvarId!
@@ -9786,17 +11593,20 @@ def symStepCore (mvarId : MVarId) (isAutoLoop : Bool := false) : MetaM MVarId :=
       throwError "sym_step: indirect call `blr` at offset {curOff}; use sym_call"
 
     if isAutoLoop && instC.isAppOfArity ``Arm64.Instr.bl 1 &&
-        (← getOptions).getBool `carbon.stepper.stopOnIntraBl false then
+        (← getOptions).getBool `atomsep.stepper.stopOnIntraBl false then
       throwError "sym_step: direct intra-atom call `bl` at offset {curOff}; use sym_call or sym_step"
 
     if isAutoLoop &&
         (instC.isAppOfArity ``Arm64.Instr.condCompareImm 6 ||
          instC.isAppOfArity ``Arm64.Instr.condCompareReg 6) &&
-        !(← getOptions).getBool `carbon.stepper.autoStepSymCcmp false then
-      throwError "sym_step: conditional compare at offset {curOff}; use sym_step, sym_steps!, sym_block!, or set_option carbon.stepper.autoStepSymCcmp true"
+        !(← getOptions).getBool `atomsep.stepper.autoStepSymCcmp false then
+      throwError "sym_step: conditional compare at offset {curOff}; use sym_step, sym_steps!, sym_block!, or set_option atomsep.stepper.autoStepSymCcmp true"
 
-    -- Pure / branch instruction (`evalPureInstr?`)
-    match (← evalPureStepMeta baseExpr targetPc instExpr rbExpr curOff) with
+    -- Pure / branch instruction (`evalPureInstr?`; skip on known memory/atomic/system instructions)
+    let pureOutcome ←
+      if isKnownNonPureInstr instC then Pure.pure .notPure
+      else evalPureStepMeta baseExpr targetPc instExpr rbExpr curOff
+    match pureOutcome with
     | .symbolicBranch condClean _ _ =>
       throwError "symbolic branch condition `{condClean}` at offset {curOff}; use sym_branch"
     | .ok nextPcNorm _rbNorm hEval =>
@@ -9946,17 +11756,15 @@ def symBranchCore (mvarId0 : MVarId) (hypName : Name := `hbr) : MetaM (List MVar
           Pure.pure (ws[curOff / 4]?.join)
         else Pure.pure none
       else Pure.pure none
-    let wDecode ← match treeBv? with
-      | some wBv => Pure.pure (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat))
+    let (wVal?, wDecode) ← match treeBv? with
+      | some wBv => Pure.pure (some wBv, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat))
       | none =>
         let w0 := mkWordExprForCode atomExpr curOff range0?
         match (← evalClosedBitVecNat? 32 w0) with
-        | some wBv => Pure.pure (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat))
-        | none => Pure.pure w0
-    let decW ← whnf (mkApp (mkConst ``Arm64.decode) wDecode)
-    unless decW.isAppOfArity ``Option.some 2 do
-      throwError "sym_branch: failed to decode branch word at offset {curOff}"
-    let instExpr ← preReduceConcreteRegs (decW.getArg! 1)
+        | some wBv => Pure.pure (some wBv, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat))
+        | none => Pure.pure (none, w0)
+    let some instExpr ← decodeWordFast? wVal? wDecode
+      | throwError "sym_branch: failed to decode branch word at offset {curOff}"
     match (← evalPureStepMeta baseExpr targetPc instExpr rbExpr curOff) with
     | .symbolicBranch condClean _ _ =>
       let trueProp ← mkEq condClean (mkConst ``Bool.true)
@@ -10004,25 +11812,23 @@ def symStxrCore (mvarId0 : MVarId) (hkName : Name := `hk) : MetaM (List MVarId) 
         lookupCodeWordFromTree? ctx0 atomExpr plExpr hCode0 curOff
       else
         Pure.pure none
-    let (wLit, hwEq?) ← match treeWordStxr? with
-      | some (_, wl, _) => Pure.pure (wl, none)
+    let (wVal?, wLit, hwEq?) ← match treeWordStxr? with
+      | some (wVal, wl, _) => Pure.pure (some wVal, wl, none)
       | none =>
         let w0 := mkWordExprForCode atomExpr curOff range0?
         match (← evalClosedBitVecNat? 32 w0) with
         | some wVal =>
           let wl := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wVal.toNat)
           let hw ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) bv32Type wl) (← mkEq w0 wl)
-          Pure.pure (wl, some hw)
-        | none => Pure.pure (w0, none)
+          Pure.pure (some wVal, wl, some hw)
+        | none => Pure.pure (none, w0, none)
     let stxrWordProof? ← match treeWordStxr?, range0? with
       | some (_, _, hTW), _ => Pure.pure (some hTW)
       | none, some rg => some <$> mkCodeWordAtFromRange ctx0 atomExpr plExpr hCode0 rg curOff
       | none, none => Pure.pure none
     let decLitCall := mkApp (mkConst ``Arm64.decode) wLit
-    let decW ← whnf decLitCall
-    unless decW.isAppOfArity ``Option.some 2 do
-      throwError "sym_stxr: failed to decode instruction word at offset {curOff}"
-    let instExpr ← preReduceConcreteRegs (decW.getArg! 1)
+    let some instExpr ← decodeWordFast? wVal? wLit
+      | throwError "sym_stxr: failed to decode instruction word at offset {curOff}"
     let optInstTy := mkApp (mkConst ``Option [Level.zero]) (mkConst ``Arm64.Instr)
     let someInst := mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr
     let hDecLit ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) optInstTy someInst)
@@ -10044,8 +11850,8 @@ def symStxrCore (mvarId0 : MVarId) (hkName : Name := `hk) : MetaM (List MVarId) 
     let actuals66 := a34 ++ sv32
     let evalCtx ← buildEvalSimpCtx
     let (lamEa, lamEaPrf, lamNew, lamNewPrf) ← withTemplateMachineRegs fun xs tmplRb => do
-      let (eaOut, hEaS) ← runSimpWith (mkApp2 (mkConst ``MachineRegs.readReg64) tmplRb rn) evalCtx
-      let (newOut, hNewS) ← runSimpWith (mkApp3 (mkConst ``evalStxrBytes) sz rt tmplRb) evalCtx
+      let (eaOut, hEaS) ← runEvalSimpWith (mkApp2 (mkConst ``MachineRegs.readReg64) tmplRb rn) evalCtx
+      let (newOut, hNewS) ← runEvalSimpWith (mkApp3 (mkConst ``evalStxrBytes) sz rt tmplRb) evalCtx
       return (← mkLambdaFVars xs eaOut, ← mkLambdaFVars xs hEaS,
               ← mkLambdaFVars xs newOut, ← mkLambdaFVars xs hNewS)
     let eaMid := lamEa.beta actuals66
@@ -10123,7 +11929,7 @@ def symStxrCore (mvarId0 : MVarId) (hkName : Name := `hk) : MetaM (List MVarId) 
                   (baseArgs ++ #[(`haddr, hSlice), (`hbnd, hBnd)])
                 let okG1 ← finishStepCont okG0 baseExpr curOff (normPcAndRegs := true) (reassocPre := false)
                 -- Simplify `writeSlice` in `okG1` if possible
-                let rawWs := mkApp3 (mkConst ``Carbon.Pure.writeSlice)
+                let rawWs := mkApp3 (mkConst ``AtomSep.Pure.writeSlice)
                   oldBsExpr (mkNatLit offSlice) newBsNorm
                 let (cleanWs, hWsEq) ← simplifyWriteSlice oldBsExpr offSlice newBsNorm szBytesNat
                 let mut okG := okG1
@@ -10614,19 +12420,84 @@ def isAbiSpecDefConst (nm : Name) : MetaM (Option (Array Name)) := do
     | none => #[]
   return some deps
 
-/-- Build a simp context that unfolds `AbiSpec` projections and all `AbiSpec`-returning constants/
-    combinators referenced in `specExpr` (including nested wrappers like `AbiSpec.withSretUninit`),
-    plus pure register/evaluator helpers, local `Bool`/`veneerAt` hypotheses, and `valSimpLemmas`,
-    without unfolding `SepProp` atoms or `MachineRegs` projections on free variables. -/
-def buildAbiSpecSimpCtx (specExpr : Expr) : MetaM Simp.Context := do
-  let env ← getEnv
+structure AbiSpecBaseSimpCache where
+  mainModule : Name := .anonymous
+  numModules : Nat := 0
+  numImported : Nat := 0
+  auxDeps : Array Name := #[]
+  baseThms? : Option SimpTheorems := none
+  baseCtx? : Option Simp.Context := none
+  deriving Nonempty
+
+initialize abiSpecBaseSimpCache : IO.Ref AbiSpecBaseSimpCache ← IO.mkRef {}
+
+/-- Return the cached base `(SimpTheorems, Simp.Context)` pair for `buildAbiSpecSimpCtx`
+    (`AbiSpec` projections, `evalUnfoldDecls`, and `valSimpLemmas`), invalidated whenever the
+    module, imported environment, or any auxiliary `_simp_*` lemmas created during construction
+    are absent from the current environment (e.g. after `saveState`/`restoreState` rollback or
+    across async theorem branches). -/
+def getCachedAbiSpecBaseSimpPair : MetaM (SimpTheorems × Simp.Context) := do
+  let env0 ← getEnv
+  let mainMod := env0.header.mainModule
+  let numMods := env0.header.moduleNames.size
+  let numImp := env0.constants.map₁.size
+  let cur ← abiSpecBaseSimpCache.get
+  if cur.mainModule == mainMod && cur.numModules == numMods && cur.numImported == numImp &&
+     cur.auxDeps.all (fun nm => env0.contains nm) then
+    if let (some thms, some ctx) := (cur.baseThms?, cur.baseCtx?) then
+      return (thms, ctx)
   let mut thms : SimpTheorems := {}
+  let mut auxDeps : Array Name := #[]
   for nm in #[``AbiSpec.stackNeed, ``AbiSpec.pre, ``AbiSpec.post, ``AbiSpec.frame] do
-    if env.contains nm then
+    if env0.contains nm then
       thms := thms.addDeclToUnfoldCore nm
+  for nm in evalUnfoldDecls do
+    if env0.contains nm then
+      thms := thms.addDeclToUnfoldCore nm
+  for nm in valSimpLemmas do
+    if env0.contains nm then
+      let entries ← Lean.Meta.mkSimpTheoremFromConst nm (post := true) (inv := false) (prio := eval_prio default)
+      for st in entries do
+        for c in st.proof.getUsedConstants do
+          if !env0.contains c && !auxDeps.contains c then
+            auxDeps := auxDeps.push c
+        thms := thms.addSimpTheorem st
+  let ctx ← Simp.mkContext
+    { zetaDelta := false, proj := false, iota := true, beta := true, zeta := true,
+      zetaHave := true, letToHave := false, decide := false }
+    #[thms] {}
+  abiSpecBaseSimpCache.set {
+    mainModule := mainMod
+    numModules := numMods
+    numImported := numImp
+    auxDeps := auxDeps
+    baseThms? := some thms
+    baseCtx? := some ctx
+  }
+  return (thms, ctx)
+
+/-- Return the cached base `SimpTheorems` for `buildAbiSpecSimpCtx`. -/
+def getCachedAbiSpecBaseSimpThms : MetaM SimpTheorems := do
+  return (← getCachedAbiSpecBaseSimpPair).1
+
+/-- True if `e` contains any `AbiSpec` projection (`AbiSpec.stackNeed`, `.pre`, `.post`, `.frame`,
+    or raw `.proj ``AbiSpec`). -/
+def hasAbiSpecProjection (e : Expr) : Bool :=
+  (e.find? fun sub =>
+    match sub with
+    | .proj tn _ _ => tn == ``AbiSpec
+    | .const nm _ =>
+      nm == ``AbiSpec.stackNeed || nm == ``AbiSpec.pre ||
+      nm == ``AbiSpec.post || nm == ``AbiSpec.frame
+    | _ => false).isSome
+
+/-- Collect all `AbiSpec`-returning constants/combinators transitively referenced by `specExpr`
+    (depth ≤ 4) that should be unfolded when normalizing `AbiSpec` projections. -/
+def collectAbiSpecUnfoldNames (specExpr : Expr) : MetaM (Array Name) := do
   let specInst ← instantiateMVars specExpr
   let mut frontier : Array Name := specInst.getUsedConstants
   let mut visited : Array Name := #[]
+  let mut unfolds : Array Name := #[]
   for _ in [0 : 4] do
     if frontier.isEmpty then break
     let mut nextFrontier : Array Name := #[]
@@ -10634,27 +12505,62 @@ def buildAbiSpecSimpCtx (specExpr : Expr) : MetaM Simp.Context := do
       if !visited.contains nm then
         visited := visited.push nm
         if let some deps ← isAbiSpecDefConst nm then
-          thms := thms.addDeclToUnfoldCore nm
+          unfolds := unfolds.push nm
           for d in deps do
             if !visited.contains d && !nextFrontier.contains d then
               nextFrontier := nextFrontier.push d
     frontier := nextFrontier
-  for nm in evalUnfoldDecls do
-    if env.contains nm then
-      thms := thms.addDeclToUnfoldCore nm
-  for nm in valSimpLemmas do
-    if env.contains nm then
-      thms ← thms.addConst nm
-  let (thms', hasVeneerEq) ← addLocalBoolAndVeneerHyps thms
+  return unfolds
+
+/-- Build a simp context that unfolds `AbiSpec` projections and all `AbiSpec`-returning constants/
+    combinators referenced in `specExpr` (including nested wrappers like `AbiSpec.withSretUninit`),
+    plus pure register/evaluator helpers, local `Bool`/`veneerAt` hypotheses, and `valSimpLemmas`,
+    without unfolding `SepProp` atoms or `MachineRegs` projections on free variables.
+    Reuses the cached base `Simp.Context` whenever no `AbiSpec` unfolds or local `Bool`/`veneerAt`
+    hypotheses are added. -/
+def buildAbiSpecSimpCtxTracked (specExpr : Expr) (skipUnfoldScan : Bool := false) :
+    MetaM (Simp.Context × Array Name) := do
+  let env ← getEnv
+  let (baseThms, baseCtx) ← getCachedAbiSpecBaseSimpPair
+  let unfolds ←
+    if skipUnfoldScan then Pure.pure #[]
+    else collectAbiSpecUnfoldNames specExpr
+  let mut thms := baseThms
+  for nm in unfolds do
+    thms := thms.addDeclToUnfoldCore nm
+  let (thms', addedAny, hasVeneerEq) ← addLocalBoolAndVeneerHyps thms
+  if unfolds.isEmpty && !addedAny && !hasVeneerEq then
+    return (baseCtx, #[])
   thms := thms'
   if hasVeneerEq then
     for nm in #[``ObjLink.LinkPlacement.callTarget, ``ObjLink.LinkPlacement.callTargetAddend, ``Option.getD] do
       if env.contains nm then
         thms := thms.addDeclToUnfoldCore nm
-  Simp.mkContext
+  let ctx ← Simp.mkContext
     { zetaDelta := false, proj := false, iota := true, beta := true, zeta := true,
       zetaHave := true, letToHave := false, decide := false }
     #[thms] {}
+  return (ctx, unfolds)
+
+def buildAbiSpecSimpCtx (specExpr : Expr) : MetaM Simp.Context := do
+  return (← buildAbiSpecSimpCtxTracked specExpr).1
+
+/-- Fast `buildAbiSpecSimpCtx` variant for `SepProp` expressions (e.g. `sym_ret` RHS): skips
+    `collectAbiSpecUnfoldNames` whenever `e` contains no `AbiSpec` projections, and reuses the
+    cached base `Simp.Context` when no local `Bool`/`veneerAt` hypotheses apply. -/
+def buildAbiSpecSimpCtxForSepProp (e : Expr) : MetaM Simp.Context := do
+  let eInst ← instantiateMVars e
+  let hasProj := hasAbiSpecProjection eInst
+  let scanTarget :=
+    if hasProj then
+      let ec := eInst.cleanupAnnotations
+      if ec.isAppOfArity ``sepConj 2 && !hasAbiSpecProjection (ec.getArg! 0) then
+        ec.getArg! 1
+      else
+        eInst
+    else
+      eInst
+  return (← buildAbiSpecSimpCtxTracked scanTarget (skipUnfoldScan := !hasProj)).1
 
 /-- Safely project field `idx` from `s` without unfolding semireducible definitions on open
     free/meta variables or named `CodeAtom` / `ObjDataAtom` constants: closed non-atom `s` may
@@ -10750,7 +12656,7 @@ def reduceSafeAbiProjsWithProof (e : Expr) : MetaM (Expr × Option Expr) := do
     constructor, reducible, and closed projections across combinator layers without unfolding
     semireducible pure model calls on open variables. -/
 def simpAbiSpecExpr (e : Expr) (sCtx : Simp.Context) : MetaM (Expr × Expr) := do
-  let (mutCur, mutPrf) ← runSimpWith e sCtx
+  let (mutCur, mutPrf) ← runEvalSimpWith e sCtx
   let mut cur := mutCur
   let mut prf := mutPrf
   for _ in [0 : 4] do
@@ -10759,7 +12665,7 @@ def simpAbiSpecExpr (e : Expr) (sCtx : Simp.Context) : MetaM (Expr × Expr) := d
     | none => break
     | some hProj =>
       prf ← mkEqTrans prf hProj
-      let (nextSimp, hSimp) ← runSimpWith nextProj sCtx
+      let (nextSimp, hSimp) ← runEvalSimpWith nextProj sCtx
       prf ← mkEqTrans prf hSimp
       cur := nextSimp
   return (cur, prf)
@@ -10942,7 +12848,7 @@ def splitPureAndSpatialAtoms (atoms : Array Expr) : Array Expr × Array Expr := 
   let mut spats : Array Expr := #[]
   for a in atoms do
     let c := a.cleanupAnnotations
-    if c.isAppOfArity ``Carbon.pure 1 || c.isAppOfArity ``pure 1 then
+    if c.isAppOfArity ``AtomSep.pure 1 || c.isAppOfArity ``pure 1 then
       pures := pures.push (c.getArg! 0)
     else
       spats := spats.push a
@@ -10950,7 +12856,7 @@ def splitPureAndSpatialAtoms (atoms : Array Expr) : Array Expr × Array Expr := 
 
 def isPureSepAtom (a : Expr) : Bool :=
   let c := a.cleanupAnnotations
-  c.isAppOfArity ``Carbon.pure 1 || c.isAppOfArity ``pure 1
+  c.isAppOfArity ``AtomSep.pure 1 || c.isAppOfArity ``pure 1
 
 partial def splitConjPropsAux (p : Expr) (acc : Array Expr) : Array Expr :=
   let c := p.cleanupAnnotations
@@ -11374,7 +13280,7 @@ def matchAndCarveCallSpatialPre (P ctxFull : Expr) (persAtoms linPoolAtoms : Arr
     let q ← instantiateMVars q0
     let qc := q.cleanupAnnotations
     let isTrivial := qc.isConstOf ``emp ||
-      (qc.isAppOfArity ``Carbon.pure 1 && (qc.getArg! 0).cleanupAnnotations.isConstOf ``True)
+      (qc.isAppOfArity ``AtomSep.pure 1 && (qc.getArg! 0).cleanupAnnotations.isConstOf ``True)
     if !isTrivial then
       let ptsReqLen? ←
         match SepTacImpl.asPtsTo? q with
@@ -11385,41 +13291,54 @@ def matchAndCarveCallSpatialPre (P ctxFull : Expr) (persAtoms linPoolAtoms : Arr
       let allowsWholeMatch (candAtom : Expr) : MetaM Bool := do
         if let some reqLen := ptsReqLen? then
           if let some (_, _, fullBs) := SepTacImpl.asPtsTo? candAtom then
+            let reqLenI ← instantiateMVars reqLen
+            let fullBsI ← instantiateMVars fullBs
+            if let (some rN, some fN) :=
+                (SepTacImpl.evalGroundNat? reqLenI, SepTacImpl.estByteListLen? fullBsI) then
+              if rN != fN then
+                return false
             return (← proveNatSideProp?
-              (SepTacImpl.mkNatEqExpr reqLen (SepTacImpl.mkByteListLen fullBs))).isSome
+              (SepTacImpl.mkNatEqExpr reqLenI (SepTacImpl.mkByteListLen fullBsI))).isSome
         return true
       let mut matched := false
-      -- 1. Linear exact match, then structured mvar unification
+      -- 1. Linear exact match, then structured mvar unification (check atom/address compatibility
+      --    before `allowsWholeMatch` so `proveNatSideProp?` never runs on unrelated `ptsTo` atoms)
       for i in [0 : curLinAtoms.size] do
         if !matched then
-          if (← allowsWholeMatch curLinAtoms[i]!) then
-            if (← SepTacImpl.matchAtomsNoMVar curLinAtoms[i]! q) then
+          if (← SepTacImpl.matchAtomsNoMVar curLinAtoms[i]! q) then
+            if (← allowsWholeMatch curLinAtoms[i]!) then
               curLinAtoms := curLinAtoms.eraseIdx! i
               matched := true
               break
       if !matched then
         for i in [0 : curLinAtoms.size] do
           if !matched then
-            if (← allowsWholeMatch curLinAtoms[i]!) then
-              if (← SepTacImpl.tryUnifyStructuredAtoms curLinAtoms[i]! q) then
+            let sCand ← saveState
+            if (← SepTacImpl.tryUnifyStructuredAtoms curLinAtoms[i]! q) then
+              if (← allowsWholeMatch curLinAtoms[i]!) then
                 curLinAtoms := curLinAtoms.eraseIdx! i
                 matched := true
                 break
+              else
+                restoreState sCand
       -- 2. Persistent exact match / structured mvar unification (duplicated, leaving `curLinAtoms` untouched)
       if !matched then
         for i in [0 : persAtoms.size] do
           if !matched then
-            if (← allowsWholeMatch persAtoms[i]!) then
-              if (← SepTacImpl.matchAtomsNoMVar persAtoms[i]! q) then
+            if (← SepTacImpl.matchAtomsNoMVar persAtoms[i]! q) then
+              if (← allowsWholeMatch persAtoms[i]!) then
                 matched := true
                 break
       if !matched then
         for i in [0 : persAtoms.size] do
           if !matched then
-            if (← allowsWholeMatch persAtoms[i]!) then
-              if (← SepTacImpl.tryUnifyStructuredAtoms persAtoms[i]! q) then
+            let sCand ← saveState
+            if (← SepTacImpl.tryUnifyStructuredAtoms persAtoms[i]! q) then
+              if (← allowsWholeMatch persAtoms[i]!) then
                 matched := true
                 break
+              else
+                restoreState sCand
       -- 3. Sub-slice carving (`ptsTo`, persistent `ptsTo` / `RODataAtomLoaded`, `ptsToUninit`)
       if !matched && (SepTacImpl.asPtsTo? q).isSome then
         for i in [0 : curLinAtoms.size] do
@@ -11487,9 +13406,9 @@ def matchAndCarveCallSpatialPre (P ctxFull : Expr) (persAtoms linPoolAtoms : Arr
                   let ptsAtom := mkApp3 (mkConst ``ptsTo) baseAddr (mkConst ``Dfrac.discarded) bsExpr
                   let sRo ← saveState
                   let qMatch? ← (do
-                    if (← allowsWholeMatch ptsAtom) then
-                      let s ← saveState
-                      if (← SepTacImpl.tryUnifyStructuredAtoms ptsAtom q) then
+                    let s ← saveState
+                    if (← SepTacImpl.tryUnifyStructuredAtoms ptsAtom q) then
+                      if (← allowsWholeMatch ptsAtom) then
                         let qI ← instantiateMVars q
                         let heqQ ← mkExpectedTypeHint (mkApp (mkConst ``sepProp_rfl) ptsAtom)
                           (← mkEq ptsAtom qI)
@@ -11559,7 +13478,7 @@ def matchAndCarveCallSpatialPre (P ctxFull : Expr) (persAtoms linPoolAtoms : Arr
                 matched := true
                 break
       -- 4. Fallback: Rust spatial-carving & multi-chunk coalescing planner (`bv-smt --plan-spatial`)
-      if !matched && Carbon.SpatialPlanner.proofLib.sep.useSpatialPlanner.get (← getOptions) then
+      if !matched && AtomSep.SpatialPlanner.proofLib.sep.useSpatialPlanner.get (← getOptions) then
         let customTags ← IO.mkRef (#[] : Array (Expr × String))
         let tgtInfo? ← (do
           if let some (addrR, dqR, bsR) := SepTacImpl.asPtsTo? q then
@@ -11569,7 +13488,7 @@ def matchAndCarveCallSpatialPre (P ctxFull : Expr) (persAtoms linPoolAtoms : Arr
                 else some ((SepTacImpl.candidateSliceLengths q bsR).getD 0 (SepTacImpl.mkByteListLen bsR))
               if let some lenR := lenR? then
                 if !lenR.hasExprMVar then
-                  let fTag ← Carbon.SpatialPlanner.assignFracTag dqR customTags
+                  let fTag ← AtomSep.SpatialPlanner.assignFracTag dqR customTags
                   return some (true, addrR, dqR, bsR, lenR, fTag)
           else if qc.isAppOfArity ``ptsToUninit 2 then
             let addrR := qc.getArg! 0
@@ -11578,17 +13497,17 @@ def matchAndCarveCallSpatialPre (P ctxFull : Expr) (persAtoms linPoolAtoms : Arr
               return some (false, addrR, mkConst ``Dfrac.full, mkConst ``emp, lenR, "full")
           return none)
         if let some (isPtsTarget, addrR, dqR, bsR, lenR, tgtTag) := tgtInfo? then
-          let mut lhsChunks : Array Carbon.SpatialPlanner.SpatialChunk := #[]
+          let mut lhsChunks : Array AtomSep.SpatialPlanner.SpatialChunk := #[]
           for i in [0 : curLinAtoms.size] do
             let a := curLinAtoms[i]!
             if isPtsTarget then
               if let some (baseL, dqL, bsL) := SepTacImpl.asPtsTo? a then
                 if !baseL.hasExprMVar then
-                  let fTag ← Carbon.SpatialPlanner.assignFracTag dqL customTags
+                  let fTag ← AtomSep.SpatialPlanner.assignFracTag dqL customTags
                   lhsChunks := lhsChunks.push {
                     slot := i
                     base := baseL
-                    len := Carbon.SpatialPlanner.mkByteListLenExpr bsL
+                    len := AtomSep.SpatialPlanner.mkByteListLenExpr bsL
                     kind := .ptsTo
                     fracTag := fTag
                   }
@@ -11606,14 +13525,14 @@ def matchAndCarveCallSpatialPre (P ctxFull : Expr) (persAtoms linPoolAtoms : Arr
                     fracTag := "full"
                   }
           if !lhsChunks.isEmpty then
-            let tgtChunk : Carbon.SpatialPlanner.SpatialChunk := {
+            let tgtChunk : AtomSep.SpatialPlanner.SpatialChunk := {
               slot := 0
               base := addrR
               len := lenR
               kind := if isPtsTarget then .ptsTo else .ptsToUninit
               fracTag := tgtTag
             }
-            let plans ← Carbon.SpatialPlanner.planSpatialChunks lhsChunks #[tgtChunk]
+            let plans ← AtomSep.SpatialPlanner.planSpatialChunks lhsChunks #[tgtChunk]
             for plan in plans do
               if !matched && !plan.srcSlots.isEmpty then
                 let mut valid := true
@@ -11632,13 +13551,13 @@ def matchAndCarveCallSpatialPre (P ctxFull : Expr) (persAtoms linPoolAtoms : Arr
                         | none => ok := false
                       if ok then
                         if let some (pChain, base0, dq0, mergedBs, hCoal) ←
-                            Carbon.SpatialPlanner.coalescePtsToChain? chunks then
+                            AtomSep.SpatialPlanner.coalescePtsToChain? chunks then
                           let cLens :=
                             if SepTacImpl.isBareMVar bsR then
                               match ptsReqLen? with | some rl => #[rl] | none => #[]
                             else SepTacImpl.candidateSliceLengths q bsR
                           if let some (qInst, leftovers, hCarve) ←
-                              Carbon.SpatialPlanner.carvePtsToWithPlan? false
+                              AtomSep.SpatialPlanner.carvePtsToWithPlan? false
                                 pChain base0 dq0 mergedBs hCoal q addrR dqR bsR cLens plan ptsReqLen? then
                             Pure.pure (some (pChain, qInst, leftovers, hCarve))
                           else Pure.pure none
@@ -11654,9 +13573,9 @@ def matchAndCarveCallSpatialPre (P ctxFull : Expr) (persAtoms linPoolAtoms : Arr
                         else ok := false
                       if ok then
                         if let some (pChain, base0, totalLen, hCoal) ←
-                            Carbon.SpatialPlanner.coalescePtsToUninitChain? chunks then
+                            AtomSep.SpatialPlanner.coalescePtsToUninitChain? chunks then
                           if let some (qInst, leftovers, hCarve) ←
-                              Carbon.SpatialPlanner.carvePtsToUninitWithPlan? false
+                              AtomSep.SpatialPlanner.carvePtsToUninitWithPlan? false
                                 pChain base0 totalLen hCoal q addrR lenR plan then
                             Pure.pure (some (pChain, qInst, leftovers, hCarve))
                           else Pure.pure none
@@ -11739,7 +13658,7 @@ def symCallCore (mvarId : MVarId) (explicitHok? : Option (Expr × List MVarId) :
     let mut persIdxs : Array Nat := #[]
     for i in [0 : flat.atoms.size] do
       let a := flat.atoms[i]!
-      if a.cleanupAnnotations.isAppOfArity ``Carbon.pure 1 || a.cleanupAnnotations.isAppOfArity ``pure 1 then
+      if a.cleanupAnnotations.isAppOfArity ``AtomSep.pure 1 || a.cleanupAnnotations.isAppOfArity ``pure 1 then
         Pure.pure ()
       else if (← synthSepPersistent? a).isSome then
         persAtoms := persAtoms.push a
@@ -11885,21 +13804,19 @@ def symCallCore (mvarId : MVarId) (explicitHok? : Option (Expr × List MVarId) :
           if isC26 then .relocCall26 nonZeroAddend else .relocJump26 nonZeroAddend
         Pure.pure (kind, cTgt, rTarget, sHint?, some hRel, (none : Option Expr), (none : Option Expr))
       else
-        let (wLit, hwEq?) ← match treeWordCall? with
-          | some (_, wl, _) => Pure.pure (wl, none)
+        let (wVal?, wLit, hwEq?) ← match treeWordCall? with
+          | some (wVal, wl, _) => Pure.pure (some wVal, wl, none)
           | none =>
             let w0 := mkWordExprForCode atomExpr curOff range0?
             match (← evalClosedBitVecNat? 32 w0) with
             | some wVal =>
               let wl := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wVal.toNat)
               let hw ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) bv32Type wl) (← mkEq w0 wl)
-              Pure.pure (wl, some hw)
-            | none => Pure.pure (w0, none)
+              Pure.pure (some wVal, wl, some hw)
+            | none => Pure.pure (none, w0, none)
         let decLitCall := mkApp (mkConst ``Arm64.decode) wLit
-        let decW ← whnf decLitCall
-        unless decW.isAppOfArity ``Option.some 2 do
-          throwError "sym_call: no `.call26`/`.jump26` relocation and failed to decode instruction at offset {curOff}"
-        let instExpr ← preReduceConcreteRegs (decW.getArg! 1)
+        let some instExpr ← decodeWordFast? wVal? wLit
+          | throwError "sym_call: no `.call26`/`.jump26` relocation and failed to decode instruction at offset {curOff}"
         let optInstTy := mkApp (mkConst ``Option [Level.zero]) (mkConst ``Arm64.Instr)
         let someInst := mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr
         let hDecLit ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) optInstTy someInst)
@@ -11931,7 +13848,7 @@ def symCallCore (mvarId : MVarId) (explicitHok? : Option (Expr × List MVarId) :
           let rn := instC.getArg! 0
           let rawTgt := mkApp2 (mkConst ``MachineRegs.readReg64) rbExpr rn
           let evalCtx ← buildEvalSimpCtx
-          let (midTgt, hMid) ← runSimpWith (← preReduceConcreteRegs rawTgt) evalCtx
+          let (midTgt, hMid) ← runEvalSimpWith (← preReduceConcreteRegs rawTgt) evalCtx
           let (cleanTgt, hClean) ← simpValExpr midTgt
           let hTgtEq ← mkEqTrans hMid hClean
           let cleanC := cleanTgt.cleanupAnnotations
@@ -11996,6 +13913,10 @@ def symCallCore (mvarId : MVarId) (explicitHok? : Option (Expr × List MVarId) :
     if candSources.isEmpty then
       throwError "sym_call: no `@[fn_spec]` or local `AbiCallOk` contract found for target `{targetDesc}` at offset {curOff}"
 
+    -- Warm the shared base `AbiSpec` simp table outside the per-candidate rollback loop so any
+    -- auxiliary `_simp_*` lemmas stay registered in the active environment across candidate tries.
+    let _ ← getCachedAbiSpecBaseSimpThms
+
     -- Try each candidate until one adapts and matches the spatial precondition
     let mut lastErr? : Option MessageData := none
     for mkCand in candSources do
@@ -12023,7 +13944,7 @@ def symCallCore (mvarId : MVarId) (explicitHok? : Option (Expr × List MVarId) :
               throwError "target/context mismatch for `{okTy}`{hint}"
             else
               throwError "target/context mismatch for `{okTy}`"
-        let sCtx ← buildAbiSpecSimpCtx spec
+        let (sCtx, abiUnfolds) ← buildAbiSpecSimpCtxTracked spec
         let nextPc4 ← mkAppM ``HAdd.hAdd #[targetPc, mkBv64OfNat 4]
         let hx30? ← if isCall26 then tryProveFrameReg? spec false else Pure.pure none
         let rbForSpec ←
@@ -12043,7 +13964,15 @@ def symCallCore (mvarId : MVarId) (explicitHok? : Option (Expr × List MVarId) :
         let frameExpr := matchedPre.frameExpr
         -- Instantiate `spec` after unifying/carving `spatPreAtoms` against `P`!
         let specInst ← instantiateMVars spec
-        let sCtxInst ← buildAbiSpecSimpCtx specInst
+        let sCtxInst ←
+          if specInst == spec then
+            Pure.pure sCtx
+          else
+            let instUnfolds ← collectAbiSpecUnfoldNames specInst
+            if instUnfolds.all (fun nm => abiUnfolds.contains nm) then
+              Pure.pure sCtx
+            else
+              buildAbiSpecSimpCtx specInst
         let rawSpecPre := mkApp2 (mkConst ``AbiSpec.pre) specInst rbForSpec
         let (cleanSpecPre, hSpecPreEq) ← simpAbiSpecExpr rawSpecPre sCtxInst
         let targetArrangedPre := mkRightSepChain
@@ -13119,14 +15048,22 @@ def symRetCore (mvarId : MVarId) : MetaM (List MVarId) :=
         let flat0 ← flattenSepConj P0
         if let some (atomE, _, _, _, _, range0?) ←
             (try some <$> resolveCodeAtomOrRangeAndCtx flat0.atoms plE atomIdE curOff 4 none catch _ => Pure.pure none) then
-          let w0 := mkWordExprForCode atomE curOff range0?
-          let wDecode ← match (← evalClosedBitVecNat? 32 w0) with
-            | some wBv => Pure.pure (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat))
-            | none => Pure.pure w0
-          let decW ← whnf (mkApp (mkConst ``Arm64.decode) wDecode)
-          if decW.isAppOfArity ``Option.some 2 &&
-             (decW.getArg! 1).cleanupAnnotations.isAppOfArity ``Arm64.Instr.ret 1 then
-            return (← symStepCore curGoal)
+          let treeBv? ←
+            if range0?.isNone && curOff % 4 == 0 then
+              if let some (_, ws, _, _) ← getAtomWordTreeData? atomE then
+                Pure.pure (ws[curOff / 4]?.join)
+              else Pure.pure none
+            else Pure.pure none
+          let (wVal?, wDecode) ← match treeBv? with
+            | some wBv => Pure.pure (some wBv, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat))
+            | none =>
+              let w0 := mkWordExprForCode atomE curOff range0?
+              match (← evalClosedBitVecNat? 32 w0) with
+              | some wBv => Pure.pure (some wBv, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat))
+              | none => Pure.pure (none, w0)
+          if let some instE ← decodeWordFast? wVal? wDecode then
+            if instE.cleanupAnnotations.isAppOfArity ``Arm64.Instr.ret 1 then
+              return (← symStepCore curGoal)
     return curGoal
 
   curGoal.withContext do
@@ -13171,13 +15108,14 @@ def symRetCore (mvarId : MVarId) : MetaM (List MVarId) :=
     frameGoal.setKind .syntheticOpaque
     curGoal.assign (← instantiateMVars (mkAppN retConst rxs))
 
-    -- Simplify `Q rbExpr` on the RHS of `frameGoal : P ⊢ |==> (regsOwn rbExpr ∗ Q rbExpr)`
+    -- Simplify `Q rbExpr` on the RHS of `frameGoal : P ⊢ |==> (regsOwn rbExpr ∗ Q rbExpr)`,
+    -- skipping `collectAbiSpecUnfoldNames` and `Simp.mkContext` when `innerRhs` needs no spec unfolding.
     frameGoal.withContext do
       let fgTy := (← instantiateMVars (← frameGoal.getType)).cleanupAnnotations
       -- `Entails P (bupd rhsSep)`
       let bupdRhs := (fgTy.getArg! 1).cleanupAnnotations
       let innerRhs := bupdRhs.getArg! 0
-      let sCtx ← buildAbiSpecSimpCtx innerRhs
+      let sCtx ← buildAbiSpecSimpCtxForSepProp innerRhs
       let (rhsClean, hRhsEq) ← simpAbiSpecExpr innerRhs sCtx
       let mut gFrame := frameGoal
       if rhsClean != innerRhs then
@@ -13404,13 +15342,13 @@ def evalSymStepsTo : Tactic := fun stx => withRef stx <| withMainContext do
   let g' ← SymExecImpl.symBlockCore g (some stopOff) maxN
   replaceMainGoal [g']
 
-/-- `sym_steps! [<n>]` runs `sym_steps` with `carbon.stepper.autoStepSymCcmp := true` and
-    `carbon.stepper.symReadSlice := true`, stepping straight through symbolic-flag `CCMP`/`CCMN`
+/-- `sym_steps! [<n>]` runs `sym_steps` with `atomsep.stepper.autoStepSymCcmp := true` and
+    `atomsep.stepper.symReadSlice := true`, stepping straight through symbolic-flag `CCMP`/`CCMN`
     instructions and symbolic-offset `ptsTo`/`RODataAtomLoaded` sub-slice reads. -/
 syntax (name := symStepsBangTac) "sym_steps!" (ppSpace colGt num)? : tactic
 
 /-- `sym_steps! to <off> [<maxN>]` runs `sym_steps to <off>` with
-    `carbon.stepper.autoStepSymCcmp := true` and `carbon.stepper.symReadSlice := true`. -/
+    `atomsep.stepper.autoStepSymCcmp := true` and `atomsep.stepper.symReadSlice := true`. -/
 syntax (name := symStepsBangToTac) "sym_steps!" ppSpace colGt &"to" ppSpace colGt num (ppSpace colGt num)? : tactic
 
 @[tactic symStepsBangTac]
@@ -13420,7 +15358,7 @@ def evalSymStepsBang : Tactic := fun stx => withRef stx <| withMainContext do
     | `(tactic| sym_steps!) => Pure.pure 100
     | _ => throwUnsupportedSyntax
   withOptions (fun opts =>
-    (opts.setBool `carbon.stepper.autoStepSymCcmp true).setBool `carbon.stepper.symReadSlice true) do
+    (opts.setBool `atomsep.stepper.autoStepSymCcmp true).setBool `atomsep.stepper.symReadSlice true) do
     let g ← getMainGoal
     let g' ← SymExecImpl.symStepsCore g maxN
     replaceMainGoal [g']
@@ -13432,7 +15370,7 @@ def evalSymStepsBangTo : Tactic := fun stx => withRef stx <| withMainContext do
     | `(tactic| sym_steps! to $off:num) => Pure.pure (off.getNat, 200)
     | _ => throwUnsupportedSyntax
   withOptions (fun opts =>
-    (opts.setBool `carbon.stepper.autoStepSymCcmp true).setBool `carbon.stepper.symReadSlice true) do
+    (opts.setBool `atomsep.stepper.autoStepSymCcmp true).setBool `atomsep.stepper.symReadSlice true) do
     let g ← getMainGoal
     let g' ← SymExecImpl.symBlockCore g (some stopOff) maxN
     replaceMainGoal [g']
@@ -13448,12 +15386,12 @@ syntax (name := symBlockTac) "sym_block" (ppSpace colGt num)? : tactic
     `pc` reaches atom byte offset `pl.atomAddr atom.id + <off>` (or earlier at a branch/call/`RET`). -/
 syntax (name := symBlockToTac) "sym_block" ppSpace colGt &"to" ppSpace colGt num (ppSpace colGt num)? : tactic
 
-/-- `sym_block! [<n>]` runs `sym_block` with `carbon.stepper.autoStepSymCcmp := true` and
-    `carbon.stepper.symReadSlice := true`. -/
+/-- `sym_block! [<n>]` runs `sym_block` with `atomsep.stepper.autoStepSymCcmp := true` and
+    `atomsep.stepper.symReadSlice := true`. -/
 syntax (name := symBlockBangTac) "sym_block!" (ppSpace colGt num)? : tactic
 
 /-- `sym_block! to <off> [<maxN>]` runs `sym_block to <off>` with
-    `carbon.stepper.autoStepSymCcmp := true` and `carbon.stepper.symReadSlice := true`. -/
+    `atomsep.stepper.autoStepSymCcmp := true` and `atomsep.stepper.symReadSlice := true`. -/
 syntax (name := symBlockBangToTac) "sym_block!" ppSpace colGt &"to" ppSpace colGt num (ppSpace colGt num)? : tactic
 
 @[tactic symBlockTac]
@@ -13483,7 +15421,7 @@ def evalSymBlockBang : Tactic := fun stx => withRef stx <| withMainContext do
     | `(tactic| sym_block!) => Pure.pure 200
     | _ => throwUnsupportedSyntax
   withOptions (fun opts =>
-    (opts.setBool `carbon.stepper.autoStepSymCcmp true).setBool `carbon.stepper.symReadSlice true) do
+    (opts.setBool `atomsep.stepper.autoStepSymCcmp true).setBool `atomsep.stepper.symReadSlice true) do
     let g ← getMainGoal
     let g' ← SymExecImpl.symBlockCore g none maxN
     replaceMainGoal [g']
@@ -13495,7 +15433,7 @@ def evalSymBlockBangTo : Tactic := fun stx => withRef stx <| withMainContext do
     | `(tactic| sym_block! to $off:num) => Pure.pure (off.getNat, 200)
     | _ => throwUnsupportedSyntax
   withOptions (fun opts =>
-    (opts.setBool `carbon.stepper.autoStepSymCcmp true).setBool `carbon.stepper.symReadSlice true) do
+    (opts.setBool `atomsep.stepper.autoStepSymCcmp true).setBool `atomsep.stepper.symReadSlice true) do
     let g ← getMainGoal
     let g' ← SymExecImpl.symBlockCore g (some stopOff) maxN
     replaceMainGoal [g']
@@ -13602,14 +15540,14 @@ def evalSymRet : Tactic := fun stx => withRef stx <| withMainContext do
   let gs ← SymExecImpl.symRetCore g
   replaceMainGoal gs
 
-/-- `sym_ret!` runs `sym_ret` with `carbon.sep.autoCloseResiduals := true`, additionally
+/-- `sym_ret!` runs `sym_ret` with `atomsep.sep.autoCloseResiduals := true`, additionally
     auto-closing residual `BitVec`/byte-slice equalities and matching same-head spatial
     postcondition atoms via bounded congruence. -/
 syntax (name := symRetBangTac) "sym_ret!" : tactic
 
 @[tactic symRetBangTac]
 def evalSymRetBang : Tactic := fun stx => withRef stx <| withMainContext do
-  withOptions (fun opts => opts.setBool `carbon.sep.autoCloseResiduals true) do
+  withOptions (fun opts => opts.setBool `atomsep.sep.autoCloseResiduals true) do
     let g ← getMainGoal
     let gs ← SymExecImpl.symRetCore g
     replaceMainGoal gs
@@ -13649,6 +15587,6 @@ def evalSymSplitOr : Tactic := fun stx => withRef stx <| withMainContext do
   let gs ← SymExecImpl.symSplitOrPreCore g
   replaceMainGoal gs
 
-end Carbon
+end AtomSep
 
 end

@@ -28,14 +28,14 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.Reaches
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.Reaches
+open AtomSep.ObjLink
 
 /-! ## 1. Pure & Slice Helpers for `struct sigaction` / `struct k_sigaction` -/
 
 private theorem word64_readSlice_0 {bs : List (BitVec 8)} (hlen : bs.length = 152) :
-    word64OfBytesLE (Carbon.Pure.readSlice bs 0 8) 0 = word64OfBytesLE bs 0 := by
+    word64OfBytesLE (AtomSep.Pure.readSlice bs 0 8) 0 = word64OfBytesLE bs 0 := by
   rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7, rest⟩⟩⟩⟩⟩⟩⟩⟩
   · simp at hlen
   · simp at hlen
@@ -312,7 +312,7 @@ private theorem libc_sigaction_at_6c {onExit : ProcessOutcome → Prop} {pl : Li
     rw [hsym_eintr, word64_readSlice_0 hlen152]
     norm_regs
     refine Reaches.mono_pre ?_
-      (hcont { rb with x0 := (word32OfBytesLE (Carbon.Pure.readSlice actBs 136 4) 0).zeroExtend 64,
+      (hcont { rb with x0 := (word32OfBytesLE (AtomSep.Pure.readSlice actBs 136 4) 0).zeroExtend 64,
                        x1 := 1#64, x6 := word64OfBytesLE actBs 0 }
         rfl rfl rfl rfl rfl (KeepX22To28.refl rb))
     have hpack :
@@ -345,7 +345,7 @@ private theorem libc_sigaction_at_6c {onExit : ProcessOutcome → Prop} {pl : Li
     rw [word64_readSlice_0 hlen152]
     norm_regs
     refine Reaches.mono_pre ?_
-      (hcont { rb with x0 := (word32OfBytesLE (Carbon.Pure.readSlice actBs 136 4) 0).zeroExtend 64,
+      (hcont { rb with x0 := (word32OfBytesLE (AtomSep.Pure.readSlice actBs 136 4) 0).zeroExtend 64,
                        x6 := word64OfBytesLE actBs 0 }
         rfl rfl rfl rfl rfl (KeepX22To28.refl rb))
     have hpack :
@@ -593,7 +593,7 @@ theorem libc_sigaction_prepare_ksa {onExit : ProcessOutcome → Prop} {pl : Link
     have hgo_fc : ∀ (ps : PState),
         Reaches onExit (pl.atomAddr libc_sigactionAtom.id + 256#64)
           (libcSigactionCodeCtx pl ∗
-            regsOwn { rb with x0 := (word32OfBytesLE (Carbon.Pure.readSlice actBs 136 4) 0).zeroExtend 64,
+            regsOwn { rb with x0 := (word32OfBytesLE (AtomSep.Pure.readSlice actBs 136 4) 0).zeroExtend 64,
                               x6 := word64OfBytesLE actBs 0, pstate := ps } ∗
             ptsTo rb.x4 dqAct actBs ∗
             StackBelow rb.sp 32 ∗
@@ -607,7 +607,7 @@ theorem libc_sigaction_prepare_ksa {onExit : ProcessOutcome → Prop} {pl : Link
       refine Reaches.mono_pre ?_
         (libc_sigaction_build_ksa
           (dqAct := dqAct)
-          (rb := { rb with x0 := (word32OfBytesLE (Carbon.Pure.readSlice actBs 136 4) 0).zeroExtend 64,
+          (rb := { rb with x0 := (word32OfBytesLE (AtomSep.Pure.readSlice actBs 136 4) 0).zeroExtend 64,
                            x6 := word64OfBytesLE actBs 0, pstate := ps })
           (R := ptsToUninit (rb.sp + 80#64) 32 ∗ sigMaskOwn 0#64 ∗ MuslSigactionGlobals pl ∗
                 ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗ R)

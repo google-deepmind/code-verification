@@ -325,125 +325,62 @@ theorem buildSecretsKemOmitted_eq_buildSecrets_nil (dh1 dh2 dh3 : Bytes) (dh4? :
       | _ => return false
     | _ => return false
 
-private theorem isQueryBoundP_qGame_bind
-    {p : (Nat ⊕ KeyIndQuery piMinHndlSetup) → Prop} [DecidablePred p]
-    (q : KeyIndQuery piMinHndlSetup)
-    (k : KeyIndResponse → OracleComp (unifSpec + keyIndSpec piMinHndlSetup) Bool)
-    (n : Nat)
-    (hcan : ¬ p (.inr q) ∨ 0 < n)
-    (hk : ∀ r, OracleComp.IsQueryBoundP (k r) p (if p (.inr q) then n - 1 else n)) :
-    OracleComp.IsQueryBoundP (qGame q >>= k) p n := by
-  rw [OracleComp.isQueryBoundP_def, qGame, OracleComp.isQueryBound_query_bind_iff]
-  exact ⟨hcan, hk⟩
-
 private theorem isQueryBoundP_A_kemOmitted (P : Primitives)
-    (p : (Nat ⊕ KeyIndQuery piMinHndlSetup) → Prop) [DecidablePred p]
-    (c1 c2 c3 c4 c5 c6 n : Nat)
-    (h1 : (if p (.inr (.initPrin aliceId)) then 1 else 0) ≤ c1)
-    (h2 : (if p (.inr (.initPrin bobId)) then 1 else 0) ≤ c2)
-    (h3 : (if p (.inr (.genSPK bobId bobSpk0)) then 1 else 0) ≤ c3)
+    (p : (Nat ⊕ KeyIndQuery piMinHndlSetup) → Prop) [DecidablePred p] (c4 n : Nat)
     (h4 : ∀ b, (if p (.inr (.initiateNoOPK aliceId aliceSess0 b)) then 1 else 0) ≤ c4)
-    (h5 : (if p (.inr .revealDhSecrets) then 1 else 0) ≤ c5)
-    (h6 : (if p (.inr (.testSession targetSid)) then 1 else 0) ≤ c6)
-    (hsum : c1 + c2 + c3 + c4 + c5 + c6 ≤ n) :
+    (hsum :
+      (if p (.inr (.initPrin aliceId)) then 1 else 0) +
+      (if p (.inr (.initPrin bobId)) then 1 else 0) +
+      (if p (.inr (.genSPK bobId bobSpk0)) then 1 else 0) + c4 +
+      (if p (.inr .revealDhSecrets) then 1 else 0) +
+      (if p (.inr (.testSession targetSid)) then 1 else 0) ≤ n) :
     OracleComp.IsQueryBoundP (A_kemOmitted P).run p n := by
-  have step : ∀ (q : KeyIndQuery piMinHndlSetup) (c rem m : Nat)
+  have step : ∀ (q : KeyIndQuery piMinHndlSetup) (m : Nat)
       {k : KeyIndResponse → OracleComp (unifSpec + keyIndSpec piMinHndlSetup) Bool},
-      (if p (.inr q) then 1 else 0) ≤ c →
-      c + rem ≤ m →
-      (∀ r m', rem ≤ m' → OracleComp.IsQueryBoundP (k r) p m') →
+      (if p (.inr q) then 1 else 0) ≤ m →
+      (∀ r, OracleComp.IsQueryBoundP (k r) p (m - if p (.inr q) then 1 else 0)) →
       OracleComp.IsQueryBoundP (qGame q >>= k) p m := by
-    intro q c rem m k hc hm hk
-    apply isQueryBoundP_qGame_bind
-    · by_cases hp : p (.inr q)
-      · right; simp only [hp, ↓reduceIte] at hc; omega
-      · exact Or.inl hp
-    · intro r
-      apply hk r
-      by_cases hp : p (.inr q)
-      · simp only [hp, ↓reduceIte] at hc ⊢; omega
-      · simp only [hp, ↓reduceIte]; omega
+    intro q m k hm hk
+    rw [OracleComp.isQueryBoundP_def, qGame, OracleComp.isQueryBound_query_bind_iff]
+    by_cases hp : p (.inr q)
+    · simp only [hp, ↓reduceIte] at hm hk ⊢
+      exact ⟨Or.inr (by omega), hk⟩
+    · simp only [hp, ↓reduceIte, Nat.sub_zero, not_false_eq_true, true_or, true_and] at hk ⊢
+      exact hk
   unfold A_kemOmitted
-  apply step _ c1 (c2 + c3 + c4 + c5 + c6) n h1 (by omega)
-  intro _ m1 hm1
-  apply step _ c2 (c3 + c4 + c5 + c6) m1 h2 (by omega)
-  intro _ m2 hm2
-  apply step _ c3 (c4 + c5 + c6) m2 h3 (by omega)
-  intro rB m3 hm3
+  refine step _ _ (by omega) fun _ => step _ _ (by omega) fun _ => step _ _ (by omega) fun rB => ?_
   cases rB <;> try exact trivial
   case bundleResp bundle =>
-    apply step _ c4 (c5 + c6) m3 (h4 bundle) (by omega)
-    intro _ m4 hm4
-    apply step _ c5 c6 m4 h5 (by omega)
-    intro rDh m5 hm5
+    have hb := h4 bundle
+    refine step _ _ (by omega) fun _ => step _ _ (by omega) fun rDh => ?_
     cases rDh with
-    | dhSecretsResp iks spks opks eks =>
-      cases iks with
-      | nil => exact trivial
-      | cons skB iks1 =>
-        cases iks1 with
-        | nil => exact trivial
-        | cons skA iks2 =>
-          cases iks2 with
-          | cons _ _ => exact trivial
-          | nil =>
-            cases spks with
-            | nil => exact trivial
-            | cons spkSk spks1 =>
-              cases spks1 with
-              | cons _ _ => exact trivial
-              | nil =>
-                cases eks with
-                | nil => exact trivial
-                | cons ekASk eks1 =>
-                  cases eks1 with
-                  | cons _ _ => exact trivial
-                  | nil =>
-                    apply step _ c6 0 m5 h6 (by omega)
-                    intro rT _ _
-                    cases rT <;> exact trivial
+    | dhSecretsResp iks spks _ eks =>
+      rcases iks with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> try exact trivial
+      rcases spks with _ | ⟨_, _ | _⟩ <;> try exact trivial
+      rcases eks with _ | ⟨_, _ | _⟩ <;> try exact trivial
+      exact step _ _ (by omega) fun rT => by cases rT <;> exact trivial
     | _ => exact trivial
 
 /-- `A_kemOmitted P` strictly respects the minimal post-quantum HNDL attack profile `piMinHndl`. -/
 theorem A_kemOmitted_profileBounded (P : Primitives) :
-    HndlProfileBounded piMinHndl (A_kemOmitted P) := by
-  refine ⟨⟨?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
-  · exact isQueryBoundP_A_kemOmitted P isKeyIndRoQuery 0 0 0 0 0 0 0
-      (by simp [isKeyIndRoQuery]) (by simp [isKeyIndRoQuery]) (by simp [isKeyIndRoQuery])
-      (fun _ => by simp [isKeyIndRoQuery]) (by simp [isKeyIndRoQuery])
-      (by simp [isKeyIndRoQuery]) (by omega)
-  · exact isQueryBoundP_A_kemOmitted P isKeyIndSendQuery 0 0 0 1 0 0 piMinHndlSetup.N_send_tot
-      (by simp [isKeyIndSendQuery]) (by simp [isKeyIndSendQuery]) (by simp [isKeyIndSendQuery])
-      (fun _ => by simp [isKeyIndSendQuery]) (by simp [isKeyIndSendQuery])
-      (by simp [isKeyIndSendQuery]) (by decide)
-  · exact isQueryBoundP_A_kemOmitted P isKeyIndRecvQuery 0 0 0 0 0 0 piMinHndlSetup.N_recv_tot
-      (by simp [isKeyIndRecvQuery]) (by simp [isKeyIndRecvQuery]) (by simp [isKeyIndRecvQuery])
-      (fun _ => by simp [isKeyIndRecvQuery]) (by simp [isKeyIndRecvQuery])
-      (by simp [isKeyIndRecvQuery]) (by decide)
-  · exact isQueryBoundP_A_kemOmitted P (fun q => isGameQuery q = true) 1 1 1 1 1 1 6
-      (by simp [isGameQuery]) (by simp [isGameQuery]) (by simp [isGameQuery])
-      (fun _ => by simp [isGameQuery]) (by simp [isGameQuery])
-      (by simp [isGameQuery]) (by omega)
-  · exact isQueryBoundP_A_kemOmitted P isKeyIndOnlineQuery 1 1 1 1 1 1 6
-      (by simp [isKeyIndOnlineQuery]) (by simp [isKeyIndOnlineQuery])
-      (by simp [isKeyIndOnlineQuery]) (fun _ => by simp [isKeyIndOnlineQuery])
-      (by simp [isKeyIndOnlineQuery]) (by simp [isKeyIndOnlineQuery]) (by omega)
-  · exact isQueryBoundP_A_kemOmitted P isKeyIndGenSpkQuery 0 0 1 0 0 0 1
-      (by simp [isKeyIndGenSpkQuery]) (by simp [isKeyIndGenSpkQuery])
-      (by simp [isKeyIndGenSpkQuery]) (fun _ => by simp [isKeyIndGenSpkQuery])
-      (by simp [isKeyIndGenSpkQuery]) (by simp [isKeyIndGenSpkQuery]) (by omega)
-  · exact isQueryBoundP_A_kemOmitted P isKeyIndSendQuery 0 0 0 1 0 0 1
-      (by simp [isKeyIndSendQuery]) (by simp [isKeyIndSendQuery]) (by simp [isKeyIndSendQuery])
-      (fun _ => by simp [isKeyIndSendQuery]) (by simp [isKeyIndSendQuery])
-      (by simp [isKeyIndSendQuery]) (by omega)
-  · exact isQueryBoundP_A_kemOmitted P isKeyIndRevealDhQuery 0 0 0 0 1 0 1
-      (by simp [isKeyIndRevealDhQuery]) (by simp [isKeyIndRevealDhQuery])
-      (by simp [isKeyIndRevealDhQuery]) (fun _ => by simp [isKeyIndRevealDhQuery])
-      (by simp [isKeyIndRevealDhQuery]) (by simp [isKeyIndRevealDhQuery]) (by omega)
-  · exact isQueryBoundP_A_kemOmitted P isKeyIndTestQuery 0 0 0 0 0 1 1
-      (by simp [isKeyIndTestQuery]) (by simp [isKeyIndTestQuery]) (by simp [isKeyIndTestQuery])
-      (fun _ => by simp [isKeyIndTestQuery]) (by simp [isKeyIndTestQuery])
-      (by simp [isKeyIndTestQuery]) (by omega)
+    HndlProfileBounded piMinHndl (A_kemOmitted P) :=
+  ⟨⟨isQueryBoundP_A_kemOmitted P isKeyIndRoQuery 0 0 (fun _ => by simp [isKeyIndRoQuery]) (by simp [isKeyIndRoQuery]),
+    isQueryBoundP_A_kemOmitted P isKeyIndSendQuery 1 _
+      (fun _ => by simp [isKeyIndSendQuery]) (by simp [isKeyIndSendQuery]; decide),
+    isQueryBoundP_A_kemOmitted P isKeyIndRecvQuery 0 _
+      (fun _ => by simp [isKeyIndRecvQuery]) (by simp [isKeyIndRecvQuery]),
+    isQueryBoundP_A_kemOmitted P (fun q => isGameQuery q = true) 1 6
+      (fun _ => by simp [isGameQuery]) (by simp [isGameQuery]),
+    isQueryBoundP_A_kemOmitted P isKeyIndOnlineQuery 1 6
+      (fun _ => by simp [isKeyIndOnlineQuery]) (by simp [isKeyIndOnlineQuery])⟩,
+   isQueryBoundP_A_kemOmitted P isKeyIndGenSpkQuery 0 1
+     (fun _ => by simp [isKeyIndGenSpkQuery]) (by simp [isKeyIndGenSpkQuery]),
+   isQueryBoundP_A_kemOmitted P isKeyIndSendQuery 1 1
+     (fun _ => by simp [isKeyIndSendQuery]) (by simp [isKeyIndSendQuery]),
+   isQueryBoundP_A_kemOmitted P isKeyIndRevealDhQuery 0 1
+     (fun _ => by simp [isKeyIndRevealDhQuery]) (by simp [isKeyIndRevealDhQuery]),
+   isQueryBoundP_A_kemOmitted P isKeyIndTestQuery 0 1
+     (fun _ => by simp [isKeyIndTestQuery]) (by simp [isKeyIndTestQuery])⟩
 
 /-! ## 3. Exact uniform 96-byte `DRKey` hit probability (`1 / 2^768`) -/
 
@@ -464,22 +401,15 @@ private theorem word256ToBytes_inj : Function.Injective word256ToBytes := by
   by_cases hj : j < 256
   · have hi : j / 8 < 32 := by omega
     have hbyte : (word256ToBytes w)[j / 8]'(by rw [word256ToBytes_length]; exact hi) =
-        (word256ToBytes w')[j / 8]'(by rw [word256ToBytes_length]; exact hi) := by
-      simp [h]
-    rw [word256ToBytes_getElem w (j / 8) hi, word256ToBytes_getElem w' (j / 8) hi] at hbyte
-    have hnat : (w.toNat >>> (8 * (j / 8))) % (2 ^ 8) =
-        (w'.toNat >>> (8 * (j / 8))) % (2 ^ 8) := by
-      have hval := congrArg UInt8.toNat hbyte
-      simpa [UInt8.toNat_ofNat] using hval
-    have hmod : j % 8 < 8 := Nat.mod_lt j (by decide)
-    have hbit := congrArg (fun x => x.testBit (j % 8)) hnat
-    simp only [Nat.testBit_mod_two_pow, hmod, decide_true, Bool.true_and,
-      Nat.testBit_shiftRight, Nat.div_add_mod] at hbit
-    exact hbit
-  · rw [Nat.testBit_lt_two_pow
-        (lt_of_lt_of_le w.isLt (Nat.pow_le_pow_right (by decide) (by omega))),
-      Nat.testBit_lt_two_pow
-        (lt_of_lt_of_le w'.isLt (Nat.pow_le_pow_right (by decide) (by omega)))]
+        (word256ToBytes w')[j / 8]'(by rw [word256ToBytes_length]; exact hi) := by simp [h]
+    rw [word256ToBytes_getElem _ _ hi, word256ToBytes_getElem _ _ hi] at hbyte
+    have hnat : (w.toNat >>> (8 * (j / 8))) % (2 ^ 8) = (w'.toNat >>> (8 * (j / 8))) % (2 ^ 8) := by
+      simpa [UInt8.toNat_ofNat] using congrArg UInt8.toNat hbyte
+    have hbit := congrArg (fun x : Nat => x.testBit (j % 8)) hnat
+    rw [Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow] at hbit
+    simpa [Nat.mod_lt j (by decide : 0 < 8), Nat.testBit_shiftRight, Nat.div_add_mod] using hbit
+  · rw [Nat.testBit_lt_two_pow (lt_of_lt_of_le w.isLt (Nat.pow_le_pow_right (by decide) (by omega))),
+        Nat.testBit_lt_two_pow (lt_of_lt_of_le w'.isLt (Nat.pow_le_pow_right (by decide) (by omega)))]
 
 private def bytesToNatLE : Bytes → Nat
   | []      => 0
@@ -490,52 +420,34 @@ private theorem bytesToNatLE_lt (bs : Bytes) : bytesToNatLE bs < 2 ^ (8 * bs.len
   | nil => decide
   | cons x xs ih =>
     have hx : x.toNat < 256 := x.toBitVec.isLt
-    simp only [bytesToNatLE, List.length_cons, Nat.mul_add, Nat.mul_one, pow_add]
-    have h256 : 2 ^ 8 = 256 := by decide
-    rw [h256]
+    simp only [bytesToNatLE, List.length_cons, Nat.mul_add, Nat.mul_one, pow_add,
+      show 2 ^ 8 = 256 by decide]
     omega
 
-private theorem bytesToNatLE_shift_mod (bs : Bytes) :
-    ∀ (i : Nat) (hi : i < bs.length),
-      (bytesToNatLE bs >>> (8 * i)) % 256 = bs[i].toNat := by
-  induction bs with
-  | nil => intro i hi; cases hi
-  | cons x xs ih =>
-    intro i hi
-    cases i with
-    | zero =>
-      have hx : x.toNat < 256 := x.toBitVec.isLt
-      simp only [bytesToNatLE, Nat.mul_zero, Nat.shiftRight_zero, List.getElem_cons_zero]
+private theorem bytesToNatLE_shift_mod : ∀ (bs : Bytes) (i : Nat) (hi : i < bs.length),
+    (bytesToNatLE bs >>> (8 * i)) % 256 = bs[i].toNat
+  | [], _, hi => nomatch hi
+  | x :: xs, 0, _ => by
+    have hx : x.toNat < 256 := x.toBitVec.isLt
+    simp only [bytesToNatLE, Nat.mul_zero, Nat.shiftRight_zero, List.getElem_cons_zero]
+    omega
+  | x :: xs, i' + 1, hi => by
+    have hx : x.toNat < 256 := x.toBitVec.isLt
+    have hdiv : bytesToNatLE (x :: xs) >>> (8 * (i' + 1)) = bytesToNatLE xs >>> (8 * i') := by
+      rw [Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, Nat.mul_add, Nat.mul_one,
+        pow_add, Nat.mul_comm (2 ^ (8 * i')) (2 ^ 8), ← Nat.div_div_eq_div_mul]
+      congr 1
+      simp only [bytesToNatLE, show 2 ^ 8 = 256 by decide]
       omega
-    | succ i' =>
-      have hx : x.toNat < 256 := x.toBitVec.isLt
-      have hi' : i' < xs.length := Nat.lt_of_succ_lt_succ hi
-      have hdiv : bytesToNatLE (x :: xs) >>> (8 * (i' + 1)) =
-          bytesToNatLE xs >>> (8 * i') := by
-        rw [Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, Nat.mul_add, Nat.mul_one,
-          pow_add, Nat.mul_comm (2 ^ (8 * i')) (2 ^ 8), ← Nat.div_div_eq_div_mul]
-        have hstep : bytesToNatLE (x :: xs) / 2 ^ 8 = bytesToNatLE xs := by
-          simp only [bytesToNatLE]
-          have h256 : 2 ^ 8 = 256 := by decide
-          rw [h256]
-          omega
-        rw [hstep]
-      rw [hdiv]
-      exact ih i' hi'
+    rw [hdiv]
+    exact bytesToNatLE_shift_mod xs i' (Nat.lt_of_succ_lt_succ hi)
 
 private theorem word256ToBytes_surj_len32 (b : Bytes) (hb : b.length = 32) :
     ∃ w : BitVec 256, word256ToBytes w = b := by
-  refine ⟨BitVec.ofNat 256 (bytesToNatLE b), ?_⟩
-  have hlt : bytesToNatLE b < 2 ^ 256 := by
-    have h := bytesToNatLE_lt b
-    rw [hb] at h
-    exact h
-  apply List.ext_getElem
-  · rw [word256ToBytes_length, hb]
-  · intro i h1 h2
-    have hi : i < 32 := by rw [hb] at h2; exact h2
-    rw [word256ToBytes_getElem _ i hi, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt,
-      bytesToNatLE_shift_mod b i h2, UInt8.ofNat_toNat]
+  refine ⟨BitVec.ofNat 256 (bytesToNatLE b), List.ext_getElem (by rw [word256ToBytes_length, hb]) fun i _ h2 => ?_⟩
+  have hlt : bytesToNatLE b < 2 ^ 256 := by simpa [hb] using bytesToNatLE_lt b
+  rw [word256ToBytes_getElem _ i (hb ▸ h2), BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt,
+    bytesToNatLE_shift_mod b i h2, UInt8.ofNat_toNat]
 
 private theorem evalDist_bind_const_prob {α β : Type}
     [MeasurableSpace β] [DiscreteMeasurableSpace β]
@@ -545,8 +457,7 @@ private theorem evalDist_bind_const_prob {α β : Type}
   let _ : MeasurableSpace α := ⊤
   have _ : DiscreteMeasurableSpace α := ⟨fun _ => trivial⟩
   rw [evalDist_bind_of_discrete,
-    MeasureTheory.Measure.bind_apply MeasurableSet.of_discrete
-      Measurable.of_discrete.aemeasurable]
+    MeasureTheory.Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable]
   simp only [hf, MeasureTheory.lintegral_const, MeasureTheory.measure_univ, mul_one]
 
 private theorem evalDist_sampleBytes32_singleton
@@ -559,31 +470,11 @@ private theorem evalDist_sampleBytes32_singleton
   have hpre : word256ToBytes ⁻¹' {target} = {w : BitVec 256 | w = w₀} := by
     ext w
     simp only [Set.mem_preimage, Set.mem_singleton_iff, Set.mem_ofPred_eq]
-    constructor
-    · intro hw; exact word256ToBytes_inj (hw.trans hw₀.symm)
-    · rintro rfl; exact hw₀
+    exact ⟨fun hw => word256ToBytes_inj (hw.trans hw₀.symm), fun hw => hw ▸ hw₀⟩
   rw [hpre, ← prEvent_eq_evalDist_of_discrete, SampleableType.prEvent_uniformSample]
-  have hcard : (Fintype.card (BitVec 256) : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 256 := by
-    simp only [Fintype.card_bitVec]
-    norm_num
   have hfilt : (Finset.univ.filter (fun w : BitVec 256 => w = w₀)).card = 1 := by
-    have : Finset.univ.filter (fun w : BitVec 256 => w = w₀) = {w₀} := by
-      ext w; simp
-    rw [this, Finset.card_singleton]
-  simp only [hfilt, hcard, Nat.cast_one]
-
-private theorem evalDist_sampleBytes32_eq_bool (target : Bytes) (ht : target.length = 32) :
-    𝒟[do let x ← sampleBytes32; pure (decide (x == target))] {true} = 1 / (2 : ℝ≥0∞) ^ 256 := by
-  let _ : MeasurableSpace Bytes := ⊤
-  have _ : DiscreteMeasurableSpace Bytes := ⟨fun _ => trivial⟩
-  have hmap : (do let x ← sampleBytes32; pure (decide (x == target))) =
-      (fun x => decide (x == target)) <$> sampleBytes32 := by
-    rw [map_eq_bind_pure_comp]; rfl
-  rw [hmap, evalDist_map_apply_of_discrete _ _ (measurableSet_singleton true)]
-  have hpre : (fun x : Bytes => decide (x == target)) ⁻¹' {true} = {target} := by
-    ext x; simp
-  rw [hpre]
-  exact evalDist_sampleBytes32_singleton target ht
+    rw [show Finset.univ.filter (fun w : BitVec 256 => w = w₀) = {w₀} by ext w; simp, Finset.card_singleton]
+  simp only [hfilt, Nat.cast_one, Fintype.card_bitVec, Nat.cast_pow, Nat.cast_ofNat]
 
 private theorem evalDist_bind_if_eq_singleton {α : Type} [DecidableEq α]
     [MeasurableSpace α] [DiscreteMeasurableSpace α]
@@ -591,13 +482,10 @@ private theorem evalDist_bind_if_eq_singleton {α : Type} [DecidableEq α]
     (hf : ∀ x, 𝒟[f x] {true} = if x = a then c else 0) :
     𝒟[mx >>= f] {true} = c * 𝒟[mx] {a} := by
   rw [evalDist_bind_of_discrete,
-    MeasureTheory.Measure.bind_apply (measurableSet_singleton true)
-      Measurable.of_discrete.aemeasurable]
+    MeasureTheory.Measure.bind_apply (measurableSet_singleton true) Measurable.of_discrete.aemeasurable]
   have hfn : (fun x => 𝒟[f x] {true}) = Set.indicator {a} (fun _ => c) := by
     funext x
-    by_cases hx : x = a
-    · subst hx; simp [hf]
-    · simp [hf, hx]
+    by_cases hx : x = a <;> simp [hf, hx]
   rw [hfn, MeasureTheory.lintegral_indicator_const MeasurableSet.of_discrete]
 
 private theorem evalDist_sampleDRKey96_eq_target (target : DRKey)
@@ -605,58 +493,37 @@ private theorem evalDist_sampleDRKey96_eq_target (target : DRKey)
     (h3 : target.pqrKey.length = 32) :
     𝒟[do let dk ← sampleDRKey96; pure (decide (dk == target))] {true} =
       1 / (2 : ℝ≥0∞) ^ 768 := by
+  rcases target with ⟨rk0, ck0, pk0⟩
   let _ : MeasurableSpace Bytes := ⊤
   have _ : DiscreteMeasurableSpace Bytes := ⟨fun _ => trivial⟩
   unfold sampleDRKey96
   simp only [bind_assoc, pure_bind]
   have hstep1 : ∀ rk ck : Bytes,
-      𝒟[do
-        let pk ← sampleBytes32
-        pure (decide ({ rootKey := rk, chainKey := ck, pqrKey := pk : DRKey } == target))] {true} =
-      if rk = target.rootKey ∧ ck = target.chainKey then 1 / (2 : ℝ≥0∞) ^ 256 else 0 := by
+      𝒟[do let pk ← sampleBytes32
+           pure (decide ({ rootKey := rk, chainKey := ck, pqrKey := pk : DRKey } ==
+             { rootKey := rk0, chainKey := ck0, pqrKey := pk0 : DRKey }))] {true} =
+      if rk = rk0 ∧ ck = ck0 then 1 / (2 : ℝ≥0∞) ^ 256 else 0 := by
     intro rk ck
-    by_cases hrc : rk = target.rootKey ∧ ck = target.chainKey
+    by_cases hrc : rk = rk0 ∧ ck = ck0
     · rcases hrc with ⟨rfl, rfl⟩
       simp only [and_self, ↓reduceIte]
-      have hbind : (do
-          let pk ← sampleBytes32
-          pure (decide ({ rootKey := target.rootKey, chainKey := target.chainKey, pqrKey := pk : DRKey } == target))) =
-          (do let pk ← sampleBytes32; pure (decide (pk == target.pqrKey))) := by
-        congr 1; funext pk
-        cases target
-        simp only [beq_iff_eq, DRKey.mk.injEq, true_and]
-      rw [hbind]
-      exact evalDist_sampleBytes32_eq_bool target.pqrKey h3
+      rw [evalDist_bind_if_eq_singleton sampleBytes32 pk0 1 _ (fun pk => by by_cases hp : pk = pk0 <;> simp [hp]),
+        one_mul, evalDist_sampleBytes32_singleton pk0 h3]
     · simp only [hrc, ↓reduceIte]
-      have hbind : (do
-          let pk ← sampleBytes32
-          pure (decide ({ rootKey := rk, chainKey := ck, pqrKey := pk : DRKey } == target))) =
-          (do let _ ← sampleBytes32; pure false) := by
-        congr 1; funext pk
-        have hne : ({ rootKey := rk, chainKey := ck, pqrKey := pk : DRKey } == target) = false := by
-          cases target
-          simp only [beq_eq_false_iff_ne, ne_eq, DRKey.mk.injEq, not_and]
-          intro h1' h2' _; exact hrc ⟨h1', h2'⟩
+      exact evalDist_bind_const_prob sampleBytes32 _ {true} 0 fun pk => by
+        have hne : ({ rootKey := rk, chainKey := ck, pqrKey := pk : DRKey } ==
+            { rootKey := rk0, chainKey := ck0, pqrKey := pk0 : DRKey }) = false := by
+          rw [beq_eq_false_iff_ne]; intro h; injection h with h1 h2 _; exact hrc ⟨h1, h2⟩
         simp [hne]
-      rw [hbind, evalDist_bind_const_prob sampleBytes32 (fun _ => pure false) {true} 0 (by intro _; simp)]
-  have hstep2 : ∀ rk : Bytes,
-      𝒟[do
-        let ck ← sampleBytes32
-        let pk ← sampleBytes32
-        pure (decide ({ rootKey := rk, chainKey := ck, pqrKey := pk : DRKey } == target))] {true} =
-      if rk = target.rootKey then (1 / (2 : ℝ≥0∞) ^ 256) * (1 / (2 : ℝ≥0∞) ^ 256) else 0 := by
-    intro rk
-    by_cases hr : rk = target.rootKey
-    · simp only [hr, ↓reduceIte]
-      rw [evalDist_bind_if_eq_singleton sampleBytes32 target.chainKey (1 / (2 : ℝ≥0∞) ^ 256) _
-        (fun ck => by simpa [hr] using hstep1 rk ck),
-        evalDist_sampleBytes32_singleton target.chainKey h2]
-    · simp only [hr, ↓reduceIte]
-      exact evalDist_bind_const_prob sampleBytes32 _ {true} 0 (fun ck => by
-        simpa [hr] using hstep1 rk ck)
-  rw [evalDist_bind_if_eq_singleton sampleBytes32 target.rootKey
-    ((1 / (2 : ℝ≥0∞) ^ 256) * (1 / (2 : ℝ≥0∞) ^ 256)) _ hstep2,
-    evalDist_sampleBytes32_singleton target.rootKey h1]
+  rw [evalDist_bind_if_eq_singleton sampleBytes32 rk0 ((1 / (2 : ℝ≥0∞) ^ 256) * (1 / (2 : ℝ≥0∞) ^ 256)) _ (fun rk => by
+        by_cases hr : rk = rk0
+        · simp only [hr, ↓reduceIte]
+          rw [evalDist_bind_if_eq_singleton sampleBytes32 ck0 (1 / (2 : ℝ≥0∞) ^ 256) _
+            (fun ck => by rw [hstep1 rk0 ck]; simp), evalDist_sampleBytes32_singleton ck0 h2]
+        · simp only [hr, ↓reduceIte]
+          exact evalDist_bind_const_prob sampleBytes32 _ {true} 0 fun ck => by
+            rw [hstep1 rk ck]; simp [hr]),
+      evalDist_sampleBytes32_singleton rk0 h1]
   have h256_top : (2 : ℝ≥0∞) ^ 256 ≠ ⊤ := ENNReal.pow_ne_top ENNReal.ofNat_ne_top
   rw [one_div, one_div,
     ← ENNReal.mul_inv (Or.inl (by positivity)) (Or.inl h256_top),
@@ -674,24 +541,7 @@ private theorem hkdfDerive96_field_lengths (P : Primitives) (hKdf : WellFormedKd
 
 /-! ## 4. Exact symbolic execution of `A_kemOmitted` & `pqxdhKemSsOmitted_attack_adv` -/
 
-private def attackRealBranch (P : Primitives) : ProbComp Bool := do
-  let skA ← sampleScalar32
-  let skB ← sampleScalar32
-  let spkSk ← sampleScalar32
-  let _rSpk ← sampleRandom64
-  let _seed ← sampleRandom64
-  let _rPq ← sampleRandom64
-  let ekASk ← sampleScalar32
-  let _wCoins ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-  let _drKeyRand ← sampleDRKey96
-  let dkReal := P.hkdfDerive96 (buildSecretsKemOmitted
-    (P.x25519 skA (P.x25519Base spkSk))
-    (P.x25519 ekASk (P.x25519Base skB))
-    (P.x25519 ekASk (P.x25519Base spkSk))
-    none)
-  return decide (dkReal == dkReal)
-
-private def attackRandBranch (P : Primitives) : ProbComp Bool := do
+private def attackBranch (P : Primitives) (isReal : Bool) : ProbComp Bool := do
   let skA ← sampleScalar32
   let skB ← sampleScalar32
   let spkSk ← sampleScalar32
@@ -704,41 +554,40 @@ private def attackRandBranch (P : Primitives) : ProbComp Bool := do
   let dkReal := P.hkdfDerive96 (buildSecretsKemOmitted
     (P.x25519 skA (P.x25519Base spkSk))
     (P.x25519 ekASk (P.x25519Base skB))
-    (P.x25519 ekASk (P.x25519Base spkSk))
-    none)
-  return decide (drKeyRand == dkReal)
+    (P.x25519 ekASk (P.x25519Base spkSk)) none)
+  return decide ((if isReal then dkReal else drKeyRand) == dkReal)
 
-private theorem attackRealBranch_prob_true (P : Primitives) :
-    𝒟[attackRealBranch P] {true} = 1 := by
-  unfold attackRealBranch
-  apply evalDist_bind_const_prob; intro _
-  apply evalDist_bind_const_prob; intro _
-  apply evalDist_bind_const_prob; intro _
-  apply evalDist_bind_const_prob; intro _
-  apply evalDist_bind_const_prob; intro _
-  apply evalDist_bind_const_prob; intro _
-  apply evalDist_bind_const_prob; intro _
-  apply evalDist_bind_const_prob; intro _
-  apply evalDist_bind_const_prob; intro _
+private theorem attackBranch_true_prob (P : Primitives) :
+    𝒟[attackBranch P true] {true} = 1 := by
+  unfold attackBranch
+  repeat (apply evalDist_bind_const_prob; intro _)
   simp
 
-private theorem attackRandBranch_prob_true (P : Primitives) (hKdf : WellFormedKdf P) :
-    𝒟[attackRandBranch P] {true} = 1 / (2 : ℝ≥0∞) ^ 768 := by
-  unfold attackRandBranch
-  apply evalDist_bind_const_prob; intro skA
-  apply evalDist_bind_const_prob; intro skB
-  apply evalDist_bind_const_prob; intro spkSk
-  apply evalDist_bind_const_prob; intro _
-  apply evalDist_bind_const_prob; intro _
-  apply evalDist_bind_const_prob; intro _
-  apply evalDist_bind_const_prob; intro ekASk
-  apply evalDist_bind_const_prob; intro _
+private theorem attackBranch_false_prob (P : Primitives) (hKdf : WellFormedKdf P) :
+    𝒟[attackBranch P false] {true} = 1 / (2 : ℝ≥0∞) ^ 768 := by
+  unfold attackBranch
+  apply evalDist_bind_const_prob
+  intro skA
+  apply evalDist_bind_const_prob
+  intro skB
+  apply evalDist_bind_const_prob
+  intro spkSk
+  apply evalDist_bind_const_prob
+  intro _
+  apply evalDist_bind_const_prob
+  intro _
+  apply evalDist_bind_const_prob
+  intro _
+  apply evalDist_bind_const_prob
+  intro ekASk
+  apply evalDist_bind_const_prob
+  intro _
   have hlen := hkdfDerive96_field_lengths P hKdf (buildSecretsKemOmitted
     (P.x25519 skA (P.x25519Base spkSk))
     (P.x25519 ekASk (P.x25519Base skB))
-    (P.x25519 ekASk (P.x25519Base spkSk))
-    none)
-  exact evalDist_sampleDRKey96_eq_target _ hlen.1 hlen.2.1 hlen.2.2
+    (P.x25519 ekASk (P.x25519Base spkSk)) none)
+  simpa only [Bool.false_eq_true, ↓reduceIte] using
+    evalDist_sampleDRKey96_eq_target _ hlen.1 hlen.2.1 hlen.2.2
 
 private theorem simulateQ_qGame_bind {σ : Type}
     (ki : QueryImpl (keyIndSpec piMinHndlSetup) (StateT σ ProbComp))
@@ -753,69 +602,98 @@ private theorem simulateQ_qGame_bind {σ : Type}
   rw [qGame, simulateQ_query_bind, StateT.run_bind]
   rfl
 
-private theorem pqxdhKemSsOmitted_exp_inner_eq (P : Primitives) (hP : WellFormedPrimitivesδ P)
-    (secb : Bool) :
-    (do
-      let (b', finalSt) ←
-        (simulateQ
-          ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (KeyIndState piMinHndlSetup) ProbComp) +
-            pqxdhKemSsOmittedHndlImpl piMinHndlSetup P)
-          (A_kemOmitted P).run).run (KeyIndState.empty piMinHndlSetup secb)
-      let allTestedClean :=
-        finalSt.sessions.all (fun s =>
-          !s.tested ||
-            isKeyIndInitStillFresh P false finalSt.principals finalSt.spkBundles finalSt.respSessions s) &&
-        finalSt.respSessions.all (fun r =>
-          !r.tested ||
-            SignalPqxdh.isKeyIndRespStillFresh P false finalSt.principals finalSt.spkBundles finalSt.sessions r)
-      if !allTestedClean then
-        let coin ← $ᵗ Bool
-        return coin
-      else
-        return (b' == secb)) =
-    (do
-      let skA ← sampleScalar32
-      let skB ← sampleScalar32
-      let spkSk ← sampleScalar32
-      let _rSpk ← sampleRandom64
-      let _seed ← sampleRandom64
-      let _rPq ← sampleRandom64
-      let ekASk ← sampleScalar32
-      let _wCoins ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-      let drKeyRand ← sampleDRKey96
+private def A_kemOmittedTail (P : Primitives) :
+    OracleComp (unifSpec + keyIndSpec piMinHndlSetup) Bool := do
+  let respDh ← qGame .revealDhSecrets
+  match respDh with
+  | .dhSecretsResp [skB, skA] [spkSk] _ [ekASk] =>
+    let respTest ← qGame (.testSession targetSid)
+    match respTest with
+    | .drKeyResp dkTest =>
+      let ikBPk := P.x25519Base skB
+      let spkPk := P.x25519Base spkSk
+      let dh1 := P.x25519 skA spkPk
+      let dh2 := P.x25519 ekASk ikBPk
+      let dh3 := P.x25519 ekASk spkPk
+      let dkComputed := P.hkdfDerive96 (buildSecretsKemOmitted dh1 dh2 dh3 none)
+      return decide (dkTest == dkComputed)
+    | _ => return false
+  | _ => return false
+
+private theorem simulateQ_A_kemOmitted_prefix (P : Primitives) (hP : WellFormedPrimitivesδ P)
+    (ki : QueryImpl (keyIndSpec piMinHndlSetup) (StateT (KeyIndState piMinHndlSetup) ProbComp))
+    (hki : ∀ q, q ≠ .revealDhSecrets → ki q = pqxdhKemSsOmittedHndlImpl piMinHndlSetup P q)
+    (secb : Bool)
+    (post : Bool × KeyIndState piMinHndlSetup → ProbComp Bool)
+    (rhs : Bytes → Bytes → Bytes → Bytes → DRKey → ProbComp Bool)
+    (hstep5 : ∀ skA skB spkSk rSpk seed rPq ekASk wCoins ss kemCt drKeyRand,
+      P.kemEncaps (P.kemKeyGen seed).1 (word256ToBytes wCoins) = some (ss, kemCt) →
+      let ikAPk := P.x25519Base skA
+      let ikBPk := P.x25519Base skB
+      let spkPk := P.x25519Base spkSk
+      let pqspkPair := P.kemKeyGen seed
       let dkReal := P.hkdfDerive96 (buildSecretsKemOmitted
-        (P.x25519 skA (P.x25519Base spkSk))
-        (P.x25519 ekASk (P.x25519Base skB))
-        (P.x25519 ekASk (P.x25519Base spkSk))
-        none)
-      return (decide ((if secb then dkReal else drKeyRand) == dkReal) == secb)) := by
+        (P.x25519 skA spkPk) (P.x25519 ekASk ikBPk) (P.x25519 ekASk spkPk) none)
+      let st4 : KeyIndState piMinHndlSetup := {
+        KeyIndState.empty piMinHndlSetup secb with
+        principals :=
+          [(1, { secIKA0 := skB, ikAPk := ikBPk, secIKAsign := skB, ikSignPk := ikBPk, corrupted := false }),
+           (0, { secIKA0 := skA, ikAPk := ikAPk, secIKAsign := skA, ikSignPk := ikAPk, corrupted := false })],
+        spkBundles :=
+          [((1, 0), { spkSk := spkSk, spkPk := spkPk,
+                      spkSig := P.sigSign skB (encodeEC spkPk) rSpk,
+                      pqspkSk := pqspkPair.2, pqspkPk := pqspkPair.1,
+                      pqspkSig := P.sigSign skB (encodeKEM pqspkPair.1) rPq })],
+        sessions := [{
+          sid := targetSid, honestPeer := some 1, peerIkPk := ikBPk,
+          peerSpkPk := spkPk, peerOpkPk? := none, peerPqspkPk := pqspkPair.1,
+          spkHonest := true, opkHonest := false, pqspkHonest := true,
+          ekASk := ekASk, fresh := true, drKeyReal := dkReal, drKeyRand := drKeyRand,
+          hdr := { ikAPk := ikAPk, ekAPk := P.x25519Base ekASk, spkId := UInt32.ofNat 0,
+                   opkId? := none, pqspkId := UInt32.ofNat 0, kemCt := kemCt },
+          tested := false }] }
+      ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget
+          (StateT (KeyIndState piMinHndlSetup) ProbComp) + ki)
+        (A_kemOmittedTail P)).run st4 >>= post) =
+      rhs skA skB spkSk ekASk drKeyRand) :
+    ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget
+        (StateT (KeyIndState piMinHndlSetup) ProbComp) + ki)
+      (A_kemOmitted P).run).run (KeyIndState.empty piMinHndlSetup secb) >>= post) =
+    (do
+      let skA ← sampleScalar32; let skB ← sampleScalar32; let spkSk ← sampleScalar32
+      let _rSpk ← sampleRandom64; let _seed ← sampleRandom64; let _rPq ← sampleRandom64
+      let ekASk ← sampleScalar32; let _wCoins ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
+      let drKeyRand ← sampleDRKey96
+      rhs skA skB spkSk ekASk drKeyRand) := by
   dsimp only [A_kemOmitted]
-  -- Step 1: `.initPrin aliceId`
-  rw [simulateQ_qGame_bind]
+  rw [simulateQ_qGame_bind, hki _ (by simp)]
   simp only [pqxdhKemSsOmittedHndlImpl, KeyIndState.empty, aliceId, List.any_nil,
     Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_set,
     StateT.run_pure, StateT.run_monadLift, bind_assoc, pure_bind]
-  congr 1; funext skA
-  -- Step 2: `.initPrin bobId`
-  rw [simulateQ_qGame_bind]
+  congr 1
+  funext skA
+  rw [simulateQ_qGame_bind, hki _ (by simp)]
   simp only [pqxdhKemSsOmittedHndlImpl, bobId, List.any_cons, List.any_nil,
     show (0 == 1) = false by decide, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
     StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, StateT.run_monadLift,
     bind_assoc, pure_bind]
-  congr 1; funext skB
-  -- Step 3: `.genSPK bobId bobSpk0`
-  rw [simulateQ_qGame_bind]
+  congr 1
+  funext skB
+  rw [simulateQ_qGame_bind, hki _ (by simp)]
   simp only [pqxdhKemSsOmittedHndlImpl, pqxdhKeyIndImpl, bobSpk0,
     List.any_nil, List.find?_cons, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte,
     StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, StateT.run_monadLift,
     bind_assoc, pure_bind]
-  congr 1; funext spkSk
-  congr 1; funext rSpk
+  congr 1
+  funext spkSk
+  congr 1
+  funext rSpk
   simp only [monadLift_self, sampleKemKeyGen, bind_assoc, pure_bind]
-  congr 1; funext seed
-  congr 1; funext rPq
-  -- Step 4: `.initiateNoOPK aliceId aliceSess0 bundle`
-  rw [simulateQ_qGame_bind]
+  congr 1
+  funext seed
+  congr 1
+  funext rPq
+  rw [simulateQ_qGame_bind, hki _ (by simp)]
   have hFindBob :
       findHonestPrincipal P
         [(1, { secIKA0 := skB, ikAPk := P.x25519Base skB,
@@ -826,13 +704,11 @@ private theorem pqxdhKemSsOmitted_exp_inner_eq (P : Primitives) (hP : WellFormed
       some (1, { secIKA0 := skB, ikAPk := P.x25519Base skB,
                  secIKAsign := skB, ikSignPk := P.x25519Base skB, corrupted := false }) := by
     simp [findHonestPrincipal]
-  have hSig1 :
-      P.sigVerify (P.x25519Base skB) (encodeEC (P.x25519Base spkSk))
-        (P.sigSign skB (encodeEC (P.x25519Base spkSk)) rSpk) = true := by
+  have hSig1 : P.sigVerify (P.x25519Base skB) (encodeEC (P.x25519Base spkSk))
+      (P.sigSign skB (encodeEC (P.x25519Base spkSk)) rSpk) = true := by
     simpa [hP.sigPkGen_eq_x25519Base] using hP.sig_corr skB (encodeEC (P.x25519Base spkSk)) rSpk
-  have hSig2 :
-      P.sigVerify (P.x25519Base skB) (encodeKEM (P.kemKeyGen seed).1)
-        (P.sigSign skB (encodeKEM (P.kemKeyGen seed).1) rPq) = true := by
+  have hSig2 : P.sigVerify (P.x25519Base skB) (encodeKEM (P.kemKeyGen seed).1)
+      (P.sigSign skB (encodeKEM (P.kemKeyGen seed).1) rPq) = true := by
     simpa [hP.sigPkGen_eq_x25519Base] using hP.sig_corr skB (encodeKEM (P.kemKeyGen seed).1) rPq
   simp only [pqxdhKemSsOmittedHndlImpl, runKeyIndInitiateKemOmitted, evalHkdfOrRo,
     aliceSess0, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
@@ -842,37 +718,57 @@ private theorem pqxdhKemSsOmitted_exp_inner_eq (P : Primitives) (hP : WellFormed
     Bool.not_true, resolveSigPk, hSig1, hSig2,
     StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
     bind_assoc, pure_bind]
-  congr 1; funext ekASk
+  congr 1
+  funext ekASk
   simp only [sampleCoins32, sampleBytes32, map_eq_bind_pure_comp, Function.comp_def,
     bind_assoc, pure_bind]
-  congr 1; funext wCoins
-  have hEncSome : (P.kemEncaps (P.kemKeyGen seed).1 (word256ToBytes wCoins)).isSome = true :=
-    hP.kemEncaps_isSome (P.kemKeyGen seed).1 (word256ToBytes wCoins)
-      (hP.kemKeyGen_valid seed).1 (word256ToBytes_length wCoins)
-  obtain ⟨⟨ss, kemCt⟩, hEnc⟩ := Option.isSome_iff_exists.mp hEncSome
+  congr 1
+  funext wCoins
+  obtain ⟨⟨ss, kemCt⟩, hEnc⟩ := Option.isSome_iff_exists.mp
+    (hP.kemEncaps_isSome (P.kemKeyGen seed).1 (word256ToBytes wCoins)
+      (hP.kemKeyGen_valid seed).1 (word256ToBytes_length wCoins))
   simp only [hEnc, Option.map_none, isHonestUncorruptedPeer, checkBundleProvenance,
     hFindBob, Bool.not_false, ↓reduceIte, List.any_cons, beq_self_eq_true, Bool.and_self,
     keyIndPartnerRandKey?, List.find?_nil,
     StateT.run_bind, StateT.run_set, StateT.run_pure, StateT.run_monadLift, monadLift_self,
     bind_assoc, pure_bind]
-  -- Steps 5–6 (`.revealDhSecrets`, `.testSession`) and end-of-game freshness are purely
-  -- deterministic (no further random draws), so the remaining continuation matches directly.
   congr 1
+  funext drKeyRand
+  exact hstep5 skA skB spkSk rSpk seed rPq ekASk wCoins ss kemCt drKeyRand hEnc
 
 private theorem pqxdhKemSsOmitted_exp_eq_branches (P : Primitives) (hP : WellFormedPrimitivesδ P) :
     pqxdhHndlKeyIndExpForHandshake piMinHndl.setup P
       (pqxdhKemSsOmittedHndlImpl piMinHndl.setup P) (A_kemOmitted P) =
     (do
       let secb ← ($ᵗ Bool : ProbComp Bool)
-      let z ← if secb then attackRealBranch P else attackRandBranch P
+      let z ← attackBranch P secb
       pure (secb == z)) := by
   unfold pqxdhHndlKeyIndExpForHandshake
   congr 1
   funext secb
-  refine (pqxdhKemSsOmitted_exp_inner_eq P hP secb).trans ?_
-  cases secb <;>
-    simp only [Bool.false_eq_true, ↓reduceIte, attackRealBranch, attackRandBranch,
-      bind_assoc, pure_bind, Bool.beq_comm]
+  refine (simulateQ_A_kemOmitted_prefix P hP _ (fun _ _ => rfl) secb _
+    (fun skA skB spkSk ekASk drKeyRand =>
+      let dkReal := P.hkdfDerive96 (buildSecretsKemOmitted
+        (P.x25519 skA (P.x25519Base spkSk))
+        (P.x25519 ekASk (P.x25519Base skB))
+        (P.x25519 ekASk (P.x25519Base spkSk)) none)
+      return (decide ((if secb then dkReal else drKeyRand) == dkReal) == secb))
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ => by
+      dsimp only [piMinHndl]; unfold A_kemOmittedTail
+      rw [simulateQ_qGame_bind]
+      simp only [pqxdhKemSsOmittedHndlImpl, pqxdhKeyIndImpl, KeyIndState.empty,
+        StateT.run_bind, StateT.run_get, StateT.run_pure, List.map_cons, List.map_nil,
+        Bool.false_eq_true, ↓reduceIte, pure_bind]
+      rw [simulateQ_qGame_bind]
+      simp only [pqxdhKemSsOmittedHndlImpl, pqxdhKeyIndImpl,
+        StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure,
+        SignalPqxdh.isKeyIndSessionTestable, List.find?_cons,
+        beq_self_eq_true, Bool.not_false, Bool.not_true, Bool.false_eq_true,
+        Bool.and_self, ↓reduceIte, simulateQ_pure, pure_bind,
+        isKeyIndInitStillFresh, SignalPqxdh.isKeyIndRespStillFresh,
+        SignalPqxdh.keyIndInitCorruptionClause, Bool.false_and, Bool.beq_comm]
+      cases secb <;> simp [Bool.beq_comm])).trans ?_
+  simp only [attackBranch, bind_assoc, pure_bind, Bool.beq_comm]
 
 /-- Exact distinguishing advantage of `A_kemOmitted` against `pqxdh-kem-ss-omitted`:
     `Adv = 1 - 1 / 2^768`. -/
@@ -881,10 +777,17 @@ theorem pqxdhKemSsOmitted_attack_adv_eq (P : Primitives) (hP : WellFormedPrimiti
       (pqxdhKemSsOmittedHndlImpl piMinHndl.setup P) (A_kemOmitted P) =
     1 - 1 / (2 : ℝ≥0∞) ^ 768 := by
   unfold HndlKeyIndAdvantageFor
-  rw [pqxdhKemSsOmitted_exp_eq_branches P hP,
-    evalDist_boolBias_bind_uniformBool (attackRealBranch P) (attackRandBranch P)]
+  have hbr : (do let secb ← ($ᵗ Bool : ProbComp Bool); let z ← attackBranch P secb; pure (secb == z)) =
+      (do let secb ← ($ᵗ Bool : ProbComp Bool)
+          let z ← if secb then attackBranch P true else attackBranch P false
+          pure (secb == z)) := by
+    congr 1
+    funext secb
+    cases secb <;> rfl
+  rw [pqxdhKemSsOmitted_exp_eq_branches P hP, hbr,
+    evalDist_boolBias_bind_uniformBool (attackBranch P true) (attackBranch P false)]
   unfold MeasureTheory.Measure.boolDist ENNReal.absDiff
-  rw [attackRealBranch_prob_true P, attackRandBranch_prob_true P hP.toWellFormedKdf]
+  rw [attackBranch_true_prob P, attackBranch_false_prob P hP.toWellFormedKdf]
   have hle : (1 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 768 ≤ 1 := by
     rw [one_div]
     exact ENNReal.inv_le_one.mpr (one_le_pow₀ (by norm_num))
@@ -894,28 +797,21 @@ theorem pqxdhKemSsOmitted_attack_adv_eq (P : Primitives) (hP : WellFormedPrimiti
 theorem quarter_lt_one_sub_two_pow_neg768 :
     piMinHndl.threshold < 1 - 1 / (2 : ℝ≥0∞) ^ 768 := by
   change (1 : ℝ≥0∞) / 4 < 1 - 1 / (2 : ℝ≥0∞) ^ 768
-  have h4le : (4 : ℝ≥0∞) ≤ (2 : ℝ≥0∞) ^ 768 := by
-    calc (4 : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 2 := by norm_num
-      _ ≤ (2 : ℝ≥0∞) ^ 768 := pow_le_pow_right₀ (by norm_num) (by decide)
-  have h768 : (1 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 768 ≤ (1 : ℝ≥0∞) / 4 := by
+  have h768 : (1 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 768 ≤ 1 / 4 := by
     rw [one_div, one_div]
-    exact ENNReal.inv_le_inv.mpr h4le
-  have h768_ne_top : (1 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 768 ≠ ⊤ :=
-    ne_top_of_le_ne_top (by simp) h768
-  have hquarter_lt_half : (1 : ℝ≥0∞) / 4 + (1 : ℝ≥0∞) / 4 < 1 := by
-    have hsum : (1 : ℝ≥0∞) / 4 + (1 : ℝ≥0∞) / 4 = (1 : ℝ≥0∞) / 2 := by
+    exact ENNReal.inv_le_inv.mpr (calc (4 : ℝ≥0∞) = 2 ^ 2 := by norm_num
+      _ ≤ 2 ^ 768 := pow_le_pow_right₀ (by norm_num) (by decide))
+  have hsum_lt : (1 : ℝ≥0∞) / 4 + 1 / (2 : ℝ≥0∞) ^ 768 < 1 :=
+    lt_of_le_of_lt (add_le_add_right h768 _) (by
       rw [← ENNReal.add_div, show (1 : ℝ≥0∞) + 1 = 2 by norm_num,
         show (2 : ℝ≥0∞) / 4 = (2 * 1) / (2 * 2) by norm_num,
-        ENNReal.mul_div_mul_left _ _ (by norm_num) ENNReal.ofNat_ne_top]
-    rw [hsum, one_div]
-    exact ENNReal.inv_lt_one.mpr (by norm_num)
-  have hsum_lt : (1 : ℝ≥0∞) / 4 + (1 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 768 < 1 :=
-    lt_of_le_of_lt (add_le_add_right h768 _) hquarter_lt_half
+        ENNReal.mul_div_mul_left _ _ (by norm_num) ENNReal.ofNat_ne_top, one_div]
+      exact ENNReal.inv_lt_one.mpr (by norm_num))
   have h768_le_one : (1 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 768 ≤ 1 := by
-    rw [one_div]; exact ENNReal.inv_le_one.mpr (one_le_pow₀ (by norm_num))
+    rw [one_div]
+    exact ENNReal.inv_le_one.mpr (one_le_pow₀ (by norm_num))
   by_contra hnot
-  have hge : 1 - (1 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 768 ≤ (1 : ℝ≥0∞) / 4 := not_lt.mp hnot
-  have hadd := add_le_add_left hge ((1 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 768)
+  have hadd := add_le_add_left (not_lt.mp hnot) ((1 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 768)
   rw [tsub_add_cancel_of_le h768_le_one] at hadd
   exact not_lt_of_ge hadd hsum_lt
 
@@ -982,123 +878,29 @@ theorem pqxdhKemSsOmitted_classical_adv_zero (P : Primitives) (hP : WellFormedPr
     𝒟[SignalPqxdh.pqxdhKeyInd1KeyExpForHandshake piMinHndl.setup P
         (pqxdhKemSsOmittedClassicalImpl piMinHndl.setup P) (A_kemOmitted P)].boolBias = 0 := by
   let constFalse : ProbComp Bool := do
-    let _ ← sampleScalar32
-    let _ ← sampleScalar32
-    let _ ← sampleScalar32
-    let _ ← sampleRandom64
-    let _ ← sampleRandom64
-    let _ ← sampleRandom64
-    let _ ← sampleScalar32
-    let _ ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-    let _ ← sampleDRKey96
-    pure false
-  have hInner : ∀ secb : Bool,
-      (do
-        let (b', finalSt) ←
-          (simulateQ
-            ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (KeyIndState piMinHndlSetup) ProbComp) +
-              pqxdhKemSsOmittedClassicalImpl piMinHndlSetup P)
-            (A_kemOmitted P).run).run (KeyIndState.empty piMinHndlSetup secb)
-        let allTestedClean :=
-          finalSt.sessions.all (fun s =>
-            !s.tested ||
-              isKeyIndInitStillFresh P true finalSt.principals finalSt.spkBundles finalSt.respSessions s) &&
-          finalSt.respSessions.all (fun r =>
-            !r.tested ||
-              SignalPqxdh.isKeyIndRespStillFresh P true finalSt.principals finalSt.spkBundles finalSt.sessions r)
-        if !allTestedClean then
-          let coin ← $ᵗ Bool
-          return coin
-        else
-          return (b' == secb)) =
-      (do
-        let z ← constFalse
-        pure (secb == z)) := by
-    intro secb
-    dsimp only [A_kemOmitted, constFalse]
-    -- Step 1: `.initPrin aliceId`
-    rw [simulateQ_qGame_bind]
-    simp only [pqxdhKemSsOmittedClassicalImpl, pqxdhKemSsOmittedHndlImpl, KeyIndState.empty,
-      aliceId, List.any_nil, Bool.false_eq_true, ↓reduceIte,
-      StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, StateT.run_monadLift,
-      bind_assoc, pure_bind]
-    congr 1; funext skA
-    -- Step 2: `.initPrin bobId`
-    rw [simulateQ_qGame_bind]
-    simp only [pqxdhKemSsOmittedClassicalImpl, pqxdhKemSsOmittedHndlImpl, bobId, List.any_cons,
-      List.any_nil, show (0 == 1) = false by decide, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
-      StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, StateT.run_monadLift,
-      bind_assoc, pure_bind]
-    congr 1; funext skB
-    -- Step 3: `.genSPK bobId bobSpk0`
-    rw [simulateQ_qGame_bind]
-    simp only [pqxdhKemSsOmittedClassicalImpl, pqxdhKemSsOmittedHndlImpl, pqxdhKeyIndImpl,
-      bobSpk0, List.any_nil, List.find?_cons, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte,
-      StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, StateT.run_monadLift,
-      bind_assoc, pure_bind]
-    congr 1; funext spkSk
-    congr 1; funext rSpk
-    simp only [monadLift_self, sampleKemKeyGen, bind_assoc, pure_bind]
-    congr 1; funext seed
-    congr 1; funext rPq
-    -- Step 4: `.initiateNoOPK aliceId aliceSess0 bundle`
-    rw [simulateQ_qGame_bind]
-    have hFindBob :
-        findHonestPrincipal P
-          [(1, { secIKA0 := skB, ikAPk := P.x25519Base skB,
-                 secIKAsign := skB, ikSignPk := P.x25519Base skB, corrupted := false }),
-           (0, { secIKA0 := skA, ikAPk := P.x25519Base skA,
-                 secIKAsign := skA, ikSignPk := P.x25519Base skA, corrupted := false })]
-          (P.x25519Base skB) =
-        some (1, { secIKA0 := skB, ikAPk := P.x25519Base skB,
-                   secIKAsign := skB, ikSignPk := P.x25519Base skB, corrupted := false }) := by
-      simp [findHonestPrincipal]
-    have hSig1 :
-        P.sigVerify (P.x25519Base skB) (encodeEC (P.x25519Base spkSk))
-          (P.sigSign skB (encodeEC (P.x25519Base spkSk)) rSpk) = true := by
-      simpa [hP.sigPkGen_eq_x25519Base] using hP.sig_corr skB (encodeEC (P.x25519Base spkSk)) rSpk
-    have hSig2 :
-        P.sigVerify (P.x25519Base skB) (encodeKEM (P.kemKeyGen seed).1)
-          (P.sigSign skB (encodeKEM (P.kemKeyGen seed).1) rPq) = true := by
-      simpa [hP.sigPkGen_eq_x25519Base] using hP.sig_corr skB (encodeKEM (P.kemKeyGen seed).1) rPq
-    simp only [pqxdhKemSsOmittedClassicalImpl, pqxdhKemSsOmittedHndlImpl,
-      runKeyIndInitiateKemOmitted, evalHkdfOrRo, aliceSess0, Option.isSome_none,
-      Bool.false_eq_true, ↓reduceIte, List.any_nil, List.find?_cons,
-      show (1 == 0) = false by decide, koskBundleOk, SignalPqxdh.isGameIdKey,
-      SignalPqxdh.isGameSpk, hFindBob, Option.isSome_some, Bool.true_or, List.any_cons,
-      beq_self_eq_true, Bool.and_self, Bool.not_true, resolveSigPk, hSig1, hSig2,
-      StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
-      bind_assoc, pure_bind]
-    congr 1; funext ekASk
-    simp only [sampleCoins32, sampleBytes32, map_eq_bind_pure_comp, Function.comp_def,
-      bind_assoc, pure_bind]
-    congr 1; funext wCoins
-    have hEncSome : (P.kemEncaps (P.kemKeyGen seed).1 (word256ToBytes wCoins)).isSome = true :=
-      hP.kemEncaps_isSome (P.kemKeyGen seed).1 (word256ToBytes wCoins)
-        (hP.kemKeyGen_valid seed).1 (word256ToBytes_length wCoins)
-    obtain ⟨⟨ss, kemCt⟩, hEnc⟩ := Option.isSome_iff_exists.mp hEncSome
-    simp only [hEnc, Option.map_none, isHonestUncorruptedPeer, checkBundleProvenance,
-      hFindBob, Bool.not_false, ↓reduceIte, List.any_cons, beq_self_eq_true, Bool.and_self,
-      keyIndPartnerRandKey?, List.find?_nil,
-      StateT.run_bind, StateT.run_set, StateT.run_pure, StateT.run_monadLift, monadLift_self,
-      bind_assoc, pure_bind]
-    congr 1; funext _drKeyRand
-    -- Step 5: `.revealDhSecrets` returns `.noneResp`, so `A_kemOmitted` aborts with `false`
-    rw [simulateQ_qGame_bind]
-    simp only [pqxdhKemSsOmittedClassicalImpl, StateT.run_pure, simulateQ_pure,
-      List.all_cons, List.all_nil, Bool.not_false, Bool.true_or, Bool.and_self,
-      Bool.not_true, Bool.false_eq_true, ↓reduceIte, pure_bind, Bool.beq_comm]
+    let _ ← sampleScalar32; let _ ← sampleScalar32; let _ ← sampleScalar32
+    let _ ← sampleRandom64; let _ ← sampleRandom64; let _ ← sampleRandom64
+    let _ ← sampleScalar32; let _ ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
+    let _ ← sampleDRKey96; pure false
   have hExp :
       SignalPqxdh.pqxdhKeyInd1KeyExpForHandshake piMinHndl.setup P
         (pqxdhKemSsOmittedClassicalImpl piMinHndl.setup P) (A_kemOmitted P) =
-      (do
-        let secb ← ($ᵗ Bool : ProbComp Bool)
-        let z ← if secb then constFalse else constFalse
-        pure (secb == z)) := by
+      (do let secb ← ($ᵗ Bool : ProbComp Bool)
+          let z ← if secb then constFalse else constFalse
+          pure (secb == z)) := by
     unfold SignalPqxdh.pqxdhKeyInd1KeyExpForHandshake
-    congr 1; funext secb
-    refine (hInner secb).trans ?_
-    cases secb <;> rfl
+    congr 1
+    funext secb
+    refine (simulateQ_A_kemOmitted_prefix P hP _
+      (fun q hq => by cases q <;> first | exact absurd rfl hq | rfl) secb _
+      (fun _ _ _ _ _ => pure (secb == false)) fun _ _ _ _ _ _ _ _ _ _ _ _ => by
+        dsimp only [piMinHndl]
+        unfold A_kemOmittedTail
+        rw [simulateQ_qGame_bind]
+        simp only [pqxdhKemSsOmittedClassicalImpl, KeyIndState.empty, StateT.run_pure, simulateQ_pure,
+          List.all_cons, List.all_nil, Bool.not_false, Bool.true_or, Bool.and_self,
+          Bool.not_true, Bool.false_eq_true, ↓reduceIte, pure_bind, Bool.beq_comm]).trans ?_
+    cases secb <;> simp only [Bool.false_eq_true, ↓reduceIte, constFalse, bind_assoc, pure_bind]
   rw [hExp, evalDist_boolBias_bind_uniformBool, MeasureTheory.Measure.boolDist_self]
 
 end Computational.Proofs.Hndl.BugInj.PqxdhKemSsOmittedAttack

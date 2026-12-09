@@ -29,7 +29,7 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 private theorem encodeAuxvPairs_length (pairs : List (BitVec 64 × BitVec 64)) :
     (encodeAuxvPairs pairs).length = (pairs.length + 1) * 16 := by
@@ -184,7 +184,7 @@ attribute [irreducible] allocMetaInitFrameSep
 
 /-- Loop invariant at `__malloc_alloc_meta+0xac` over remaining `auxv` entries `rem`. -/
 private theorem allocMeta_auxv_loop {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {deps : MallocngDepsIfaceAt vg onExit pl}
+    {pl : LinkPlacement} {deps : MallocngCoreDepsIfaceAt vg onExit pl}
     {R : SepProp}
     {auxvPtr randPtr : BitVec 64}
     {rem : List (BitVec 64 × BitVec 64)}
@@ -268,7 +268,7 @@ private theorem allocMeta_auxv_loop {vg : VaGranularity} {onExit : ProcessOutcom
                                       x20 := Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId),
                                       x21 := sp' + 0x48#64, x22 := pl.symAddr "__libc" } := by
       dsimp only [etaRegs, sp']
-      rw [← hx21, ← hs23.sp_eq, ← hx0, ← hx19, ← hx20', ← hx22, ← Carbon.SimdRegs.eta_eq rb.simd]
+      rw [← hx21, ← hs23.sp_eq, ← hx0, ← hx19, ← hx20', ← hx22, ← AtomSep.SimdRegs.eta_eq rb.simd]
     dsimp only [encodeAuxvPairs]
     rw [allocMetaStateSep_eq_initFrame vg pl st physBudget slotsBudget hma_nil, hrb]
     sym_steps 2
@@ -360,7 +360,7 @@ private theorem allocMeta_auxv_loop {vg : VaGranularity} {onExit : ProcessOutcom
                                       x20 := Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId),
                                       x21 := sp' + 0x48#64, x22 := pl.symAddr "__libc" } := by
       dsimp only [etaRegs, sp']
-      rw [← hx21, ← hs23.sp_eq, ← hx0, ← hx19, ← hx20', ← hx22, ← Carbon.SimdRegs.eta_eq rb.simd]
+      rw [← hx21, ← hs23.sp_eq, ← hx0, ← hx19, ← hx20', ← hx22, ← AtomSep.SimdRegs.eta_eq rb.simd]
     rw [hsplit, BitVec.add_assoc auxvPtr off 16#64, hrb]
     sym_steps 2
     sym_branch hcbz
@@ -425,7 +425,7 @@ private theorem allocMeta_auxv_loop {vg : VaGranularity} {onExit : ProcessOutcom
         sym_steps 6
         sym_call (deps.memcpy_ok .discarded (leBytes64 secVal) (rand16.drop 8))
         have hsec_bytes : rand16.drop 8 = leBytes64 (word64OfBytesLE rand16 8) := by
-          rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega)]
+          rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)]
           have hd8 : (rand16.drop 8).length = 8 := hdrop_len
           exact (List.take_of_length_le (by omega)).symm
         have h48_sec : ptsTo (sp' + 72#64) .full (rand16.drop 8) =
@@ -461,7 +461,7 @@ private theorem allocMeta_auxv_loop {vg : VaGranularity} {onExit : ProcessOutcom
 /-- Steps `__malloc_alloc_meta+0x5c .. 0xd8` when `st.initDone = 0`, reaching `0x1c` in state
     `Pure.initSecret st secFinal` (`initDone = 1`). -/
 theorem allocMeta_init_secret {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {deps : MallocngDepsIfaceAt vg onExit pl}
+    {pl : LinkPlacement} {deps : MallocngCoreDepsIfaceAt vg onExit pl}
     {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
     {randPtr : BitVec 64} {rand16 : List (BitVec 8)}
     {secureByte : BitVec 8}
@@ -481,7 +481,7 @@ theorem allocMeta_init_secret {vg : VaGranularity} {onExit : ProcessOutcome → 
       rb1.x20 = Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtom.id) →
       let sp' := rb0.sp - 0x50#64
       Reaches onExit (pl.atomAddr malloc_alloc_metaAtom.id + 0x1c#64)
-        (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+        (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
           regsOwn rb1 ∗
           ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
           ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
@@ -491,7 +491,7 @@ theorem allocMeta_init_secret {vg : VaGranularity} {onExit : ProcessOutcome → 
         post) :
     let sp' := rb0.sp - 0x50#64
     Reaches onExit (pl.atomAddr malloc_alloc_metaAtom.id + 0x5c#64)
-      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
         regsOwn rb ∗
         ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
         ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
@@ -500,11 +500,11 @@ theorem allocMeta_init_secret {vg : VaGranularity} {onExit : ProcessOutcome → 
         allocMetaStateSepAt vg pl st physBudget slotsBudget)
       post := by
   intro sp'
-  -- Duplicate persistent `MallocngCodeRodataCtx` so `hcont` receives it intact!
+  -- Duplicate persistent `MallocngCoreCodeRodataCtx` so `hcont` receives it intact!
   apply Reaches.dupl_pers
   have hpure_auxv :
-      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
-        MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+        MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
         regsOwn rb ∗
         ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
         ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
@@ -516,7 +516,7 @@ theorem allocMeta_init_secret {vg : VaGranularity} {onExit : ProcessOutcome → 
         auxvPtr.toNat + (pairs.length + 1) * 16 ≤ 2 ^ 64 ∧
         rand16.length = 16 ∧
         randPtr.toNat + 16 ≤ 2 ^ 64⌝ := by
-    unfold MallocngCodeRodataCtx MallocngLibcAuxvCtx
+    unfold MallocngCoreCodeRodataCtx MallocngLibcAuxvCtx
     sep_frame
   apply Reaches.assert_pure hpure_auxv
   rintro ⟨hnz, hrand, hauxv_bnd, hrand_len, hrand_bnd⟩
@@ -536,18 +536,18 @@ theorem allocMeta_init_secret {vg : VaGranularity} {onExit : ProcessOutcome → 
                                     x20 := Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId),
                                     x21 := rb0.x21, x22 := rb0.x22 } := by
     dsimp only [etaRegs, sp']
-    rw [← hf.sp_eq, ← hx20', ← hf.x21_eq, ← hf.x22_eq, ← Carbon.SimdRegs.eta_eq rb.simd]
+    rw [← hf.sp_eq, ← hx20', ← hf.x21_eq, ← hf.x22_eq, ← AtomSep.SimdRegs.eta_eq rb.simd]
   rw [stack48_split sp', hrb]
-  -- Extract the persistent code + auxv atoms from the first copy of `MallocngCodeRodataCtx`:
+  -- Extract the persistent code + auxv atoms from the first copy of `MallocngCoreCodeRodataCtx`:
   let subCtx : SepProp :=
     CodeAtomLoaded malloc_alloc_metaAtom pl ∗ deps.Ctx ∗
       ptsToU64 (pl.symAddr "__libc" + 8#64) .discarded auxvPtr ∗
       ptsTo (auxvPtr + 0#64) .discarded (encodeAuxvPairs pairs) ∗
       ptsTo randPtr .discarded rand16
-  have hsub : MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ⊢ subCtx := by
+  have hsub : MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ⊢ subCtx := by
     dsimp only [subCtx]
     rw [BitVec.add_zero]
-    unfold MallocngCodeRodataCtx MallocngLibcAuxvCtx LibcPostInitCtx
+    unfold MallocngCoreCodeRodataCtx MallocngLibcAuxvCtx LibcPostInitCtx
     sep_frame
   refine Reaches.mono_pre (sepConj_mono_left _ hsub) ?_
   dsimp only [subCtx]
@@ -565,7 +565,7 @@ theorem allocMeta_init_secret {vg : VaGranularity} {onExit : ProcessOutcome → 
     rw [BitVec.add_zero]; exact hauxv_bnd
   refine Reaches.mono_pre ?_
     (allocMeta_auxv_loop (deps := deps)
-      (R := MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (R := MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
       (rem := pairs) (rand16 := rand16)
       (st := st) (physBudget := physBudget) (slotsBudget := slotsBudget)
       (off := 0#64) (secVal := initMul)

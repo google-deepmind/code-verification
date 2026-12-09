@@ -39,8 +39,7 @@ open DY.Libsignal.PQXDH (HandshakeKeys HandshakeKeysAt HandshakeWasCompromisedAt
 /-- The excuse that `FSQueryP P` grants for the message-key seed `mk` (the conclusion of
 `FSQuery`). -/
 @[expose] def FSExcuse (P : TestTracePredicates) (mk : Bytes) : Prop :=
-  P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
+  P.Compromised mk ∨ (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
     (∃ rk ck, DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk)
 
 theorem fsQuery_iff (P : TestTracePredicates) :
@@ -56,9 +55,7 @@ session at `j₂` that `FSExcuse (mkTestTracePredicates tr)` nevertheless excuse
     ∃ (mk : Bytes) (keys : HandshakeKeys) (j₁ j₂ : Nat) (s : SessionInfo) (ck : Bytes),
       tr.EventLogged (ComposedEvent.HandshakeSession s j₂) ∧
       HandshakeKeysAt tr j₂ keys ∧ ¬ HandshakeWasCompromisedAt tr j₂ ∧
-      (∃ dir pqSalt n i parentStateIdx,
-        tr.EventLogged
-          (TREvent.MessageKey s dir mk pqSalt n i parentStateIdx)) ∧
+      (∃ dir pqSalt n i parentStateIdx, tr.EventLogged (TREvent.MessageKey s dir mk pqSalt n i parentStateIdx)) ∧
       (mkTestTracePredicates tr).MessageKey mk ∧
       ¬ (mkTestTracePredicates tr).AttackerKnows mk ∧
       FSExcuse (mkTestTracePredicates tr) mk ∧
@@ -89,9 +86,7 @@ its initial root or chain key is excused. -/
 /-- Existence of a reachable trace and an attacker-unknown message-key seed `mk` excused by
 `tracePredicatesOld` and unexcused by `mkTestTracePredicates`. -/
 @[expose] def OldOverExcusesReplayWitness : Prop :=
-  ∃ tr : ExecTrace, tr.Reachable reachability ∧
-    ∃ mk : Bytes,
-      (mkTestTracePredicates tr).MessageKey mk ∧
+  ∃ tr : ExecTrace, tr.Reachable reachability ∧ ∃ mk : Bytes, (mkTestTracePredicates tr).MessageKey mk ∧
       ¬ (mkTestTracePredicates tr).AttackerKnows mk ∧
       FSExcuse (tracePredicatesOld tr) mk ∧
       ¬ FSExcuse (mkTestTracePredicates tr) mk

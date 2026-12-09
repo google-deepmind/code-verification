@@ -49,14 +49,14 @@ namespace LibsignalBinary.Proofs.Spqr.PoolAlloc2a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk Dfrac Entails GName MachineRegs Reaches SepPersistent SepProp
   bupd_intro ptsTo ptsToU32 ptsToU64 ptsToUninit
   regsOwn ptsTo_append ptsToUninit_add
   pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_assoc sepConj_elim_left sepConj_mono_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (
   MallocngBlock MallocngIface freeBudgetSpec mallocNonOomSpec reallocGrowSpec reallocNullNonOomSpec
 )
@@ -310,23 +310,11 @@ theorem prevPot_grow_step {oldCap reqCap maxBase maxCap : Nat}
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remP - poolAllocPhys tot) (remS - poolAllocSlots6400 tot)
 
-@[simp] theorem sliceConcat2PoolSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (dq0 dq1 : Dfrac) (outVecPtr slicesPtr p0 p1 : BitVec 64)
-    (bs0 bs1 : List (BitVec 8)) (gid0 ma0 m0 pf sf rp rs : Nat) :
-    (sliceConcat2PoolSpec γ pl dq0 dq1 outVecPtr slicesPtr p0 p1 bs0 bs1
-      gid0 ma0 m0 pf sf rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sliceConcat2PoolSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (dq0 dq1 : Dfrac) (outVecPtr slicesPtr p0 p1 : BitVec 64)
-    (bs0 bs1 : List (BitVec 8)) (gid0 ma0 m0 pf sf rp rs : Nat) :
-    (sliceConcat2PoolSpec γ pl dq0 dq1 outVecPtr slicesPtr p0 p1 bs0 bs1
-      gid0 ma0 m0 pf sf rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sliceConcat2PoolSpec
 
 @[local simp] private theorem readSlice_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice Arm64.leBytes64; rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice Arm64.leBytes64; rfl
 
 theorem slice_concat2_ne_pool_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {γ : GName}
@@ -497,19 +485,7 @@ charging `poolAllocPhys 35 = 384` B and `poolAllocSlots6400 35 = 375` slot-units
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor (remP - 384) (remS - 375) ∗
     shaInv
 
-@[simp] theorem nextKeyInternalPoolSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (shaInv : SepProp) (γ : GName) (pl : LinkPlacement) (outPairPtr nextBufPtr ctrPtr : BitVec 64)
-    (next : List (BitVec 8)) (ctr : BitVec 32) (gid0 ma0 m0 pf sf rp rs hsn : Nat) :
-    (nextKeyInternalPoolSpec F shaInv γ pl outPairPtr nextBufPtr ctrPtr next ctr
-      gid0 ma0 m0 pf sf rp rs hsn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem nextKeyInternalPoolSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (shaInv : SepProp) (γ : GName) (pl : LinkPlacement) (outPairPtr nextBufPtr ctrPtr : BitVec 64)
-    (next : List (BitVec 8)) (ctr : BitVec 32) (gid0 ma0 m0 pf sf rp rs hsn : Nat) :
-    (nextKeyInternalPoolSpec F shaInv γ pl outPairPtr nextBufPtr ctrPtr next ctr
-      gid0 ma0 m0 pf sf rp rs hsn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames nextKeyInternalPoolSpec
 
 theorem next_key_internal_pool_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {γ : GName}
@@ -557,7 +533,7 @@ theorem next_key_internal_pool_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
       rw [hp35, hs35]
       refine pure_sepConj_elim_left fun ⟨h1, h2, h3, _, _, h6, _, _, h9, h10, h11, h12, h13⟩ =>
         Entails.trans (by sep_perm)
-          (Carbon.sepConj_mono
+          (AtomSep.sepConj_mono
             (pure_sepConj_intro_left
               ⟨h1, h2, h3, by rw [hlen4]; decide, by rw [hlen31]; decide,
                by rw [hlen4, hlen31]; decide, h6, h9, h10, h11, h12, h13⟩ Entails.rfl)

@@ -50,14 +50,12 @@ theorem ckOut_split_of_ak {T : ExecTrace} {s₀ i₀ : DY.Bytes} (hs : s₀.Atta
   have hX : (KdfExtract.kdfExtract s₀ i₀).AttackerKnows T := ak_hmac hs hi
   cases b with
   | true =>
-    exact ⟨chainKeyAt (KdfExtract.kdfExtract s₀ i₀) j, litByte 1, rfl,
-      attackerKnows_chainKeyAt_srk j hX, ak_lit _⟩
+    exact ⟨chainKeyAt (KdfExtract.kdfExtract s₀ i₀) j, litByte 1, rfl, attackerKnows_chainKeyAt_srk j hX, ak_lit _⟩
   | false =>
     cases j with
     | zero => exact ⟨s₀, i₀, rfl, hs, hi⟩
     | succ j =>
-      refine ⟨chainKeyAt (KdfExtract.kdfExtract s₀ i₀) j, litByte 2, ?_,
-        attackerKnows_chainKeyAt_srk j hX, ak_lit _⟩
+      refine ⟨chainKeyAt (KdfExtract.kdfExtract s₀ i₀) j, litByte 2, ?_, attackerKnows_chainKeyAt_srk j hX, ak_lit _⟩
       exact chainKeyAt_succ_eq_kdfCk_fst _ j
 
 theorem ckOut_hkdfBlock2_split_of_ak {T : ExecTrace} {prk : DY.Bytes} (hp : prk.AttackerKnows T)
@@ -81,8 +79,7 @@ output over `RootX`, or a `kdfExtract` on attacker-known inputs. -/
 theorem unf_of_cks {T : ExecTrace} (hT : ReachableTrace T) {p : Participant} {st : TRState}
     {i₀ : Nat} (hst : TRStateStoredAt p st i₀ T) : UNF T st.cks := by
   obtain ⟨rk1, k, j, hcks, hrk⟩ := stCksIsCreateChain_of_stored hT hst
-  exact .inr (.inl ⟨(createChain rk1 k st.dhs).2, j, false,
-    .inl ⟨p, st, i₀, j, hst, hcks, rk1, k, rfl, hrk⟩, hcks⟩)
+  exact .inr (.inl ⟨(createChain rk1 k st.dhs).2, j, false, .inl ⟨p, st, i₀, j, hst, hcks, rk1, k, rfl, hrk⟩, hcks⟩)
 
 theorem unf_of_recv {T : ExecTrace} (hT : ReachableTrace T) (hLink : RecvLinkStored T)
     {p : Participant} {st : TRState} {i₀ : Nat} (hst : TRStateStoredAt p st i₀ T)
@@ -192,8 +189,7 @@ theorem good_of_recvSeed {T : ExecTrace} (hLink : RecvLinkStored T) {p : Partici
     {seed : DY.Bytes} (hseed : recvSeed st msg = some seed) : Good T seed := by
   rcases hf : findRecvChain st.recv msg.ratchetKey with _ | c
   · rw [recvSeed_eq_of_findRecvChain_none hf hseed]
-    exact .inl ⟨msg.ratchetKey, _, msg.counter.toNat, true,
-      .inl ⟨p, st, i₀, hst, rfl⟩, rfl⟩
+    exact .inl ⟨msg.ratchetKey, _, msg.counter.toNat, true, .inl ⟨p, st, i₀, hst, rfl⟩, rfl⟩
   · obtain ⟨hc, -, rfl⟩ := recvSeed_eq_of_findRecvChain_some hf hseed
     obtain ⟨R, j, hcR, hR⟩ := hLink hst c hc
     rw [hcR, chainKeyAt_add]
@@ -212,8 +208,7 @@ structure SeedSepAKRun (interpretation : ExternInterpretation) (r₀ : ProtocolS
 `RkTwinStoredStmt`, and `RootTwinStmt`. -/
 theorem seedSepAKRun_of (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (g : Ghost) (ms : List Move) (hT : ReachableTrace (runTraceMoves r₀ ms))
-    (hLink : RecvLinkStored (runTraceMoves r₀ ms))
-    (hRkTwin : RkTwinStmt interpretation S g (runTraceMoves r₀ ms))
+    (hLink : RecvLinkStored (runTraceMoves r₀ ms)) (hRkTwin : RkTwinStmt interpretation S g (runTraceMoves r₀ ms))
     (hRkTwinStored : RkTwinStoredStmt interpretation S g (runTraceMoves r₀ ms))
     (hRootTwin : RootTwinStmt interpretation S g (runTraceMoves r₀ ms)) :
     SeedSepAKRun interpretation r₀ S g ms (Good (runTraceMoves r₀ ms)) where

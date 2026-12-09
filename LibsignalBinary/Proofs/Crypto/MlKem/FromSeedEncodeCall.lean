@@ -48,12 +48,12 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedEncodeCall
 
 open Arm64 (leBytes64 leBytes128 word32OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp MachineRegs StackBelow CalleeSavedPreserved AbiCallOk Entails Reaches
   regsOwn ptsTo ptsTo_append ptsToUninit ptsToUninit_add ptsTo_uninit_of_full
   sepConj_mono_left sepConj_mono_right sepConj_elim_right bupd_frame_r
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   CodeAtom LinkPlacement RelocSite CodeAtomLoaded relocSiteAt step_atom_call26_frameX30
 )
 open VerifiedLibraries.MuslRust (
@@ -127,8 +127,8 @@ theorem sp_off_len_bound {sp : BitVec 64} (hbnd : sp.toNat + 0x75b0 ≤ 2 ^ 64)
 theorem bytes32_exists_pair {bs : List (BitVec 8)} (h : bs.length = 32) :
     ∃ v0 v1 : BitVec 128, bs = leBytes128 v0 ++ leBytes128 v1 := by
   refine ⟨word128OfBytesLE bs 0, word128OfBytesLE (bs.drop 16) 0, ?_⟩
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by simp [h])]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by simp [h])]
   simp [List.take_of_length_le (by simp [h] : (bs.drop 16).length ≤ 16)]
 
 theorem vecSlotsFrom_zero24_eq (sp : BitVec 64) (off : Nat)

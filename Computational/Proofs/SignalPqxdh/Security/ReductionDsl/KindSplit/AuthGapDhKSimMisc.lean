@@ -596,13 +596,13 @@ theorem fgArmSim_initPrin (S : Setup) (b : QueryBudget) :
       erw [mem_support_bind_iff] at hrs'; obtain ⟨s0, _, hrs'⟩ := hrs'
       erw [mem_support_bind_iff] at hrs'; obtain ⟨pk0, _, hrs'⟩ := hrs'
       erw [mem_support_pure_iff] at hrs'; rcases hrs' with ⟨rfl, rfl⟩
-      refine fgSimShadowInv_online_sim (AuthQuery.initPrin u) trivial nofun nofun hroom hInv sim₀ hSim
-        _ ?_ _ (Nat.le_trans hPows₀ (Nat.le_succ _))
-      have hb1 := hb₀.mono (Nat.le_succ _)
-      exact ⟨by simpa only [List.length_cons] using Nat.succ_le_succ hb₀.principals_le,
-        hb1.spkBundles_le, hb1.opkEntries_le, hb1.sessions_le, hb1.usedSendSessions_le, hb1.usedRecvOPK_le,
-        hb1.usedRecvNoOPK_le, hb1.seenKyberBaseKeys_le, hb1.sentOPKEvents_le, hb1.sentNoOPKEvents_le,
-        hb1.recvdOPKEvents_le, hb1.recvdNoOPKEvents_le, hb1.advKeys_le⟩
+      refine fgSimShadowInv_online_sim (AuthQuery.initPrin u) trivial nofun nofun hroom hInv sim₀ hSim _
+        (by have hb1 := hb₀.mono (Nat.le_succ _)
+            exact ⟨by simpa only [List.length_cons] using Nat.succ_le_succ hb₀.principals_le,
+              hb1.spkBundles_le, hb1.opkEntries_le, hb1.sessions_le, hb1.usedSendSessions_le,
+              hb1.usedRecvOPK_le, hb1.usedRecvNoOPK_le, hb1.seenKyberBaseKeys_le, hb1.sentOPKEvents_le,
+              hb1.sentNoOPKEvents_le, hb1.recvdOPKEvents_le, hb1.recvdNoOPKEvents_le, hb1.advKeys_le⟩)
+        _ (Nat.le_trans hPows₀ (Nat.le_succ _))
 
 theorem fgArmSim_corruptIK (S : Setup) (b : QueryBudget) :
     FgArmSim S b AuthQuery.corruptIK (armEval_corruptIK S b) := by
@@ -648,13 +648,13 @@ theorem fgArmSim_corruptIK (S : Setup) (b : QueryBudget) :
       simpa only [hSim] using hInv.bump_unchanged (AuthQuery.corruptIK u) hroom
     | some _ =>
       simp only [hFind, embedPrim_pure, pure_bind, mem_support_pure_iff] at hrs'; rcases hrs' with ⟨rfl, rfl⟩
-      refine fgSimShadowInv_online_sim (AuthQuery.corruptIK u) trivial nofun nofun hroom hInv sim₀ hSim
-        _ ?_ _ (Nat.le_trans hPows₀ (Nat.le_succ _))
-      have hb1 := hb₀.mono (Nat.le_succ _)
-      exact ⟨by simpa only [List.length_map] using Nat.le_trans hb₀.principals_le (Nat.le_succ _),
-        hb1.spkBundles_le, hb1.opkEntries_le, hb1.sessions_le, hb1.usedSendSessions_le, hb1.usedRecvOPK_le,
-        hb1.usedRecvNoOPK_le, hb1.seenKyberBaseKeys_le, hb1.sentOPKEvents_le, hb1.sentNoOPKEvents_le,
-        hb1.recvdOPKEvents_le, hb1.recvdNoOPKEvents_le, hb1.advKeys_le⟩
+      refine fgSimShadowInv_online_sim (AuthQuery.corruptIK u) trivial nofun nofun hroom hInv sim₀ hSim _
+        (by have hb1 := hb₀.mono (Nat.le_succ _)
+            exact ⟨by simpa only [List.length_map] using hb1.principals_le,
+              hb1.spkBundles_le, hb1.opkEntries_le, hb1.sessions_le, hb1.usedSendSessions_le,
+              hb1.usedRecvOPK_le, hb1.usedRecvNoOPK_le, hb1.seenKyberBaseKeys_le, hb1.sentOPKEvents_le,
+              hb1.sentNoOPKEvents_le, hb1.recvdOPKEvents_le, hb1.recvdNoOPKEvents_le, hb1.advKeys_le⟩)
+        _ (Nat.le_trans hPows₀ (Nat.le_succ _))
 
 private theorem liftCsArm_eval {Γ : List (Ty pqAtomicSig)} {Arg : Ty pqSig}
     (legC : Comp pqxdhOps pqSigAndDdhIface [Arg] (.prod authRespTy (.prod fgSimTy .nat)))
@@ -726,12 +726,12 @@ theorem fgArmSim_genSPK (S : Setup) (b : QueryBudget) :
         (embedVal fgSimTy ((sim₀.1.1, sim₀.1.2.1, sim₀.1.2.2.1, spk', sim₀.1.2.2.2.2),
           (sim₀.2.1, (sim₀.2.2.1, (sim₀.2.2.2.1, (sim₀.2.2.2.2.1, (sim₀.2.2.2.2.2.1, sim₀.2.2.2.2.2.2))))))) aux := by
     intro spk' hSpkL
-    refine fgSimShadowInv_online_sim (AuthQuery.genSPK p.1 p.2) trivial nofun nofun hroom hInv sim₀ hSim
-      _ ?_ _ (Nat.le_trans hPows₀ (Nat.le_succ _))
-    have hb1 := hb₀.mono (Nat.le_succ _)
-    exact ⟨hb1.principals_le, hSpkL, hb1.opkEntries_le, hb1.sessions_le, hb1.usedSendSessions_le,
-      hb1.usedRecvOPK_le, hb1.usedRecvNoOPK_le, hb1.seenKyberBaseKeys_le, hb1.sentOPKEvents_le,
-      hb1.sentNoOPKEvents_le, hb1.recvdOPKEvents_le, hb1.recvdNoOPKEvents_le, hb1.advKeys_le⟩
+    exact fgSimShadowInv_online_sim (AuthQuery.genSPK p.1 p.2) trivial nofun nofun hroom hInv sim₀ hSim _
+      (by have hb1 := hb₀.mono (Nat.le_succ _)
+          exact ⟨hb1.principals_le, hSpkL, hb1.opkEntries_le, hb1.sessions_le, hb1.usedSendSessions_le,
+            hb1.usedRecvOPK_le, hb1.usedRecvNoOPK_le, hb1.seenKyberBaseKeys_le, hb1.sentOPKEvents_le,
+            hb1.sentNoOPKEvents_le, hb1.recvdOPKEvents_le, hb1.recvdNoOPKEvents_le, hb1.advKeys_le⟩)
+      _ (Nat.le_trans hPows₀ (Nat.le_succ _))
   have hFgSup : ∀ {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} (role' : _)
       (paV : Var Γ₁ a1gParams2Ty) (simV : Var Γ₂ fgSimTy) (xV : Var Γ₃ (.prod .nat .nat))
       [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] (env : Env Δ),
@@ -899,14 +899,14 @@ theorem fgArmSim_genOPK (S : Setup) (b : QueryBudget) :
     · simp only [eval_sampleBytes32, eval_queryPrim, embedPrim_bind, embedPrim_pure, Expr.eval, Env.get_vz,
         map_eq_bind_pure_comp, Function.comp_apply, pure_bind, bind_assoc, mem_support_bind_iff, mem_support_pure_iff] at hrs'
       rcases hrs' with ⟨sk0, _, pk0, _, rfl, rfl⟩
-      refine fgSimShadowInv_online_sim (AuthQuery.genOPK p.1 p.2.1 p.2.2) trivial nofun nofun hroom hInv sim₀ hSim
-        _ ?_ _ (Nat.le_trans hPows₀ (Nat.le_succ _))
-      have hb1 := hb₀.mono (Nat.le_succ _)
-      exact ⟨hb1.principals_le, hb1.spkBundles_le,
-        by simpa only [List.length_cons] using Nat.succ_le_succ hb₀.opkEntries_le,
-        hb1.sessions_le, hb1.usedSendSessions_le, hb1.usedRecvOPK_le, hb1.usedRecvNoOPK_le,
-        hb1.seenKyberBaseKeys_le, hb1.sentOPKEvents_le, hb1.sentNoOPKEvents_le,
-        hb1.recvdOPKEvents_le, hb1.recvdNoOPKEvents_le, hb1.advKeys_le⟩
+      refine fgSimShadowInv_online_sim (AuthQuery.genOPK p.1 p.2.1 p.2.2) trivial nofun nofun hroom hInv sim₀ hSim _
+        (by have hb1 := hb₀.mono (Nat.le_succ _)
+            exact ⟨hb1.principals_le, hb1.spkBundles_le,
+              by simpa only [List.length_cons] using Nat.succ_le_succ hb₀.opkEntries_le,
+              hb1.sessions_le, hb1.usedSendSessions_le, hb1.usedRecvOPK_le, hb1.usedRecvNoOPK_le,
+              hb1.seenKyberBaseKeys_le, hb1.sentOPKEvents_le, hb1.sentNoOPKEvents_le,
+              hb1.recvdOPKEvents_le, hb1.recvdNoOPKEvents_le, hb1.advKeys_le⟩)
+        _ (Nat.le_trans hPows₀ (Nat.le_succ _))
 
 theorem fgArmSim_revealDhSecrets (S : Setup) (b : QueryBudget) :
     FgArmSim S b (fun _ => AuthQuery.revealDhSecrets) (armEval_revealDhSecrets S b) := by
@@ -962,12 +962,13 @@ theorem fgArmSim_registerKey (S : Setup) (b : QueryBudget) :
     · dsimp only [aPk, fsUpd, fsMk, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, stUpd, stAdv] at hrs'
       simp only [Comp.queryPrimC, Comp.eval, Expr.eval, Env.get_vs, Env.get_vz] at hrs'
       rcases hrs' with ⟨_, ⟨_, _, rfl⟩, _, ⟨_, _, rfl⟩, rfl, rfl⟩
-      refine fgSimShadowInv_online_sim (AuthQuery.registerKey sk) trivial nofun nofun hroom hInv sim₀ hSim _ ?_ _
-        (by simpa only [List.length_cons] using Nat.succ_le_succ hPows₀)
-      have hb1 := hb₀.mono (Nat.le_succ _)
-      exact ⟨hb1.principals_le, hb1.spkBundles_le, hb1.opkEntries_le, hb1.sessions_le,
-        hb1.usedSendSessions_le, hb1.usedRecvOPK_le, hb1.usedRecvNoOPK_le, hb1.seenKyberBaseKeys_le,
-        hb1.sentOPKEvents_le, hb1.sentNoOPKEvents_le, hb1.recvdOPKEvents_le, hb1.recvdNoOPKEvents_le,
-        by simpa only [List.length_cons] using Nat.succ_le_succ hb₀.advKeys_le⟩
+      refine fgSimShadowInv_online_sim (AuthQuery.registerKey sk) trivial nofun nofun hroom hInv sim₀ hSim _
+        (by have hb1 := hb₀.mono (Nat.le_succ _)
+            exact ⟨hb1.principals_le, hb1.spkBundles_le, hb1.opkEntries_le, hb1.sessions_le,
+              hb1.usedSendSessions_le, hb1.usedRecvOPK_le, hb1.usedRecvNoOPK_le,
+              hb1.seenKyberBaseKeys_le, hb1.sentOPKEvents_le, hb1.sentNoOPKEvents_le,
+              hb1.recvdOPKEvents_le, hb1.recvdNoOPKEvents_le,
+              by simpa only [List.length_cons] using Nat.succ_le_succ hb₀.advKeys_le⟩)
+        _ (by simpa only [List.length_cons] using Nat.succ_le_succ hPows₀)
 
 end Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSimMisc

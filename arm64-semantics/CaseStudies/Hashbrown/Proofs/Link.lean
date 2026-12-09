@@ -30,9 +30,9 @@ namespace CaseStudies.Hashbrown
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
-open Carbon.Process
+open AtomSep
+open AtomSep.ObjLink
+open AtomSep.Process
 open VerifiedLibraries.MuslRust
 open VerifiedLibraries.Mallocng
 open VerifiedLibraries.RustStd

@@ -47,8 +47,7 @@ open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.TR Symb
 open Symbolic.Swarm.CREF.TR.RecvDec (trDhRatchetState)
 
 /-- Replaces the sender chain's public key in `s` with `P` and sets `previousCounter := 0`. -/
-@[expose] def rpkSessionNorm (P : PublicKey) (s : Session (List (BitVec 8))) :
-    Session (List (BitVec 8)) :=
+@[expose] def rpkSessionNorm (P : PublicKey) (s : Session (List (BitVec 8))) : Session (List (BitVec 8)) :=
   { s with
     state :=
       { s.state with
@@ -60,13 +59,11 @@ theorem rpkD_dhRatchetStep_congr {C : Crypto} {their : PublicKey} {coins : BitVe
     {r0 r0' r1 : RatchetState} {ck : ChainKey}
     (hok : Mut.exec (RatchetState.dhRatchetStep C their coins) r0 = (.ok ck, r1))
     (hrk : r0'.rootKey = r0.rootKey) (hrc : r0'.receiverChains = r0.receiverChains)
-    (hmfj : r0'.maxForwardJumps = r0.maxForwardJumps)
-    (P : PublicKey)
+    (hmfj : r0'.maxForwardJumps = r0.maxForwardJumps) (P : PublicKey)
     (hsc : r0'.senderChain = r0.senderChain.map fun sc =>
       { sc with ratchetKey := { sc.ratchetKey with publicKey := P } }) :
     Mut.exec (RatchetState.dhRatchetStep C their coins) r0' = (.ok ck, r1) := by
-  obtain ⟨sc, newRootKey, finalRootKey, senderChainKey, hsc0, hrc1, hrc2, hr1⟩ :=
-    dhRatchetStep_ok_inv hok
+  obtain ⟨sc, newRootKey, finalRootKey, senderChainKey, hsc0, hrc1, hrc2, hr1⟩ := dhRatchetStep_ok_inv hok
   rw [hsc0, Option.map_some] at hsc
   subst hr1
   rcases r0' with ⟨rk', sc', rcs', pc', mfj'⟩
@@ -82,10 +79,8 @@ theorem rpkD_dhRatchetStep_congr {C : Crypto} {their : PublicKey} {coins : BitVe
 theorem rpkD_dhRatchetStep_norm {C : Crypto} {their : PublicKey} {coins : BitVec 256}
     {s : Session (List (BitVec 8))} {r1 : RatchetState}
     {ck : ChainKey} (P : PublicKey)
-    (hok : Mut.exec (RatchetState.dhRatchetStep C their coins) (ratchetStateOf s.state) =
-      (.ok ck, r1)) :
-    Mut.exec (RatchetState.dhRatchetStep C their coins)
-      (ratchetStateOf (rpkSessionNorm P s).state) = (.ok ck, r1) :=
+    (hok : Mut.exec (RatchetState.dhRatchetStep C their coins) (ratchetStateOf s.state) = (.ok ck, r1)) :
+    Mut.exec (RatchetState.dhRatchetStep C their coins) (ratchetStateOf (rpkSessionNorm P s).state) = (.ok ck, r1) :=
   rpkD_dhRatchetStep_congr hok rfl rfl rfl P rfl
 
 /-- Establishes post-step `StateRel` and `consumeMessageKey` properties for `dhRatchetStep` on `s`
@@ -94,29 +89,20 @@ theorem rpkD_stateRel_and_consumeMessageKey_of_dhRatchetStep
     (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (hEquations : ExternCryptoLawsHold interpretation)
     (E D : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block := fun _ b => b)
-    {st : TRState} {s : Session (List (BitVec 8))}
-    (P : PublicKey)
+    {st : TRState} {s : Session (List (BitVec 8))} (P : PublicKey)
     (hrel : StateRel interpretation S g st (sessionToRecordRec (rpkSessionNorm P s)))
-    (hRkLen : (gamma interpretation S g st.rk).length = 32)
-    (hDhsLen : (gamma interpretation S g st.dhs).length = 32)
+    (hRkLen : (gamma interpretation S g st.rk).length = 32) (hDhsLen : (gamma interpretation S g st.dhs).length = 32)
     (hCkLens : ∀ c ∈ st.recv, (gamma interpretation S g c.chainKey).length = 32)
-    {their : PublicKey} {pk : DY.Bytes} {counter : BitVec 32}
-    (hTheir : their = ⟨vec32 (gamma interpretation S g pk)⟩)
+    {their : PublicKey} {pk : DY.Bytes} {counter : BitVec 32} (hTheir : their = ⟨vec32 (gamma interpretation S g pk)⟩)
     (hPkLen : (gamma interpretation S g pk).length = 32)
-    {rngIdx : Nat} {rngBytes : List (BitVec 8)}
-    (hRng : g.σ rngIdx 32 = rngBytes) (hRngLen : rngBytes.length = 32)
-    {spqr' : DY.Bytes} {newPqrState : List (BitVec 8)}
-    (hspqr' : gamma interpretation S g spqr' = newPqrState)
+    {rngIdx : Nat} {rngBytes : List (BitVec 8)} (hRng : g.σ rngIdx 32 = rngBytes) (hRngLen : rngBytes.length = 32)
+    {spqr' : DY.Bytes} {newPqrState : List (BitVec 8)} (hspqr' : gamma interpretation S g spqr' = newPqrState)
     {ck_r ck_adv ck_next : ChainKey} {r1 r_adv r2 : RatchetState}
-    (hFindNone : (ratchetStateOf s.state).findReceiverChainKey their = .ok none)
-    (hStep :
-      Mut.exec
+    (hFindNone : (ratchetStateOf s.state).findReceiverChainKey their = .ok none) (hStep : Mut.exec
         (RatchetState.dhRatchetStep (cryptoOf' interpretation E D) their (pinCoins (some rngBytes)))
         (ratchetStateOf s.state) = (.ok ck_r, r1))
     (hNotLt : ¬ (counter < ck_r.index))
-    (hJump : (counter - ck_r.index).toNat ≤ CryptoGames.LibsignalSession.maxForwardJumps)
-    (hAdv :
-      Mut.exec
+    (hJump : (counter - ck_r.index).toNat ≤ CryptoGames.LibsignalSession.maxForwardJumps) (hAdv : Mut.exec
         (RatchetState.advanceChain (sha256CompressFunction interpretation)
           their counter (counter - ck_r.index).toNat ck_r)
         r1 = (.ok ck_adv, r_adv))
@@ -137,8 +123,7 @@ theorem rpkD_stateRel_and_consumeMessageKey_of_dhRatchetStep
       r2 = { r1 with
         receiverChains := r1.receiverChains.set (r1.receiverChains.length - 1)
           { senderRatchetKey := their, chainKey := some ck_next, messageKeys := mks' } } ∧
-      StateRel interpretation S g { st1 with recv := setRecvChain st1.recv c', spqr := spqr' }
-        (sessionToRecordRec
+      StateRel interpretation S g { st1 with recv := setRecvChain st1.recv c', spqr := spqr' } (sessionToRecordRec
           { s with
             state :=
               { s.state with
@@ -146,12 +131,9 @@ theorem rpkD_stateRel_and_consumeMessageKey_of_dhRatchetStep
                 senderChain := r2.senderChain, receiverChains := r2.receiverChains,
                 pqRatchetState := newPqrState, pendingPreKey := false }
             pendingPreKey := none, pendingKyberPreKey := none }) ∧
-      (∀ rc ∈ r2.receiverChains,
-        rc ∈ s.state.receiverChains ∨
+      (∀ rc ∈ r2.receiverChains, rc ∈ s.state.receiverChains ∨
         rc = { senderRatchetKey := their, chainKey := some ck_next, messageKeys := mks' }) ∧
-      (∀ k ∈ mks',
-        ∃ j < msgCounter.toNat - c.index.toNat,
-          k.counter = c.index.toBitVec + BitVec.ofNat 32 j ∧
+      (∀ k ∈ mks', ∃ j < msgCounter.toNat - c.index.toNat, k.counter = c.index.toBitVec + BitVec.ofNat 32 j ∧
           UInt32.ofBitVec k.counter = c.index + UInt32.ofNat j ∧
           UInt32.ofBitVec k.counter ≠ msgCounter ∧
           k.seed = gamma interpretation S g (kdfCk (chainKeyAt c.chainKey j)).2 ∧

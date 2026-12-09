@@ -43,13 +43,13 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.StackProbe
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   MachineRegs SepProp Entails Reaches regsOwn ptsTo ptsToUninit ptsToUninit_add
   StackBelow stackBelow_alloc stackFrame_ptsTo_to_uninit_len spAligned_of_mod16
   mod16_sub_aligned subPState evalPureInstr? evalMemWrite? checkMemSPAligned
   step_atom_memWrite_uninit_prefix_noReloc sepConj_mono_left bupd_frame_r bupd_mono
 )
-open Carbon.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded relocSiteAt step_atom_pure_noReloc)
+open AtomSep.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded relocSiteAt step_atom_pure_noReloc)
 open LibsignalBinary.Generated.Crypto (
   rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental17validate_pk_bytesAtom
   rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental12encapsulate2Atom
@@ -121,7 +121,7 @@ private theorem decode_bne_back12 :
 /-- Step a 2-instruction 4 KiB page probe (`sub sp, sp, #0x1, lsl #12; str xzr, [sp]`),
     preserving all GPRs `x0..x30`, all SIMD registers `v0..v31`, and `pstate`. -/
 theorem step_probe_page {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [Carbon.SepPersistent ctx]
+    {ctx R : SepProp} [AtomSep.SepPersistent ctx]
     {atom : CodeAtom} {pl : LinkPlacement} {off cap : Nat}
     {rb : MachineRegs} {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -149,10 +149,10 @@ theorem step_probe_page {onExit : ProcessOutcome → Prop}
     have hs := stackBelow_alloc (sp := rb.sp) hcap
     have hrw : BitVec.ofNat 64 4096 = 4096#64 := rfl
     rw [hrw] at hs
-    refine Entails.trans (Carbon.sepConj_mono Entails.rfl (Carbon.sepConj_mono Entails.rfl
-      (Carbon.sepConj_mono_left _ hs))) ?_
+    refine Entails.trans (AtomSep.sepConj_mono Entails.rfl (AtomSep.sepConj_mono Entails.rfl
+      (AtomSep.sepConj_mono_left _ hs))) ?_
     sep_cancel
-  refine Carbon.Reaches.mono_pre halloc (Reaches.pure_left fun _hsp_le => ?_)
+  refine AtomSep.Reaches.mono_pre halloc (Reaches.pure_left fun _hsp_le => ?_)
   have hdec0 : Arm64.decode (word32OfBytesLE atom.bytes off) =
       some (.addSubImm .W64 .SUB .sp .sp 1#12 true) := hw0 ▸ decode_sub_sp_page
   refine step_atom_pure_noReloc hctx hoff_align (by omega) hnone0 halign_atom hdec0 rfl ?_
@@ -189,12 +189,12 @@ theorem step_probe_page {onExit : ProcessOutcome → Prop}
     refine Entails.trans (sepConj_mono_left _ ht)
       (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_))
     sep_cancel
-  exact Carbon.Reaches.bupd_left habs hcont
+  exact AtomSep.Reaches.bupd_left habs hcont
 
 /-- Step a 2-instruction sub-page remainder probe (`sub sp, sp, #imm12; str xzr, [sp]`),
     preserving all GPRs `x0..x30`, all SIMD registers `v0..v31`, and `pstate`. -/
 theorem step_probe_rem {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [Carbon.SepPersistent ctx]
+    {ctx R : SepProp} [AtomSep.SepPersistent ctx]
     {atom : CodeAtom} {pl : LinkPlacement} {off cap : Nat} {imm12 : BitVec 12}
     {rb : MachineRegs} {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -226,10 +226,10 @@ theorem step_probe_rem {onExit : ProcessOutcome → Prop}
           (StackBelow (rb.sp - imm12.zeroExtend 64) (cap - imm12.toNat) ∗ R))) := by
     have hs := stackBelow_alloc (sp := rb.sp) hcap
     rw [himm_eq] at hs
-    refine Entails.trans (Carbon.sepConj_mono Entails.rfl (Carbon.sepConj_mono Entails.rfl
-      (Carbon.sepConj_mono_left _ hs))) ?_
+    refine Entails.trans (AtomSep.sepConj_mono Entails.rfl (AtomSep.sepConj_mono Entails.rfl
+      (AtomSep.sepConj_mono_left _ hs))) ?_
     sep_cancel
-  refine Carbon.Reaches.mono_pre halloc (Reaches.pure_left fun _hsp_le => ?_)
+  refine AtomSep.Reaches.mono_pre halloc (Reaches.pure_left fun _hsp_le => ?_)
   refine step_atom_pure_noReloc hctx hoff_align (by omega) hnone0 halign_atom hdec0 rfl ?_
   rw [pc_add_4 (by omega)]
   have hsp1 : ({ rb with sp := rb.sp - imm12.zeroExtend 64 } : MachineRegs).spAligned = true :=
@@ -262,7 +262,7 @@ theorem step_probe_rem {onExit : ProcessOutcome → Prop}
     refine Entails.trans (sepConj_mono_left _ ht)
       (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_))
     sep_cancel
-  exact Carbon.Reaches.bupd_left habs hcont
+  exact AtomSep.Reaches.bupd_left habs hcont
 
 /-! ## 3. Multi-Page `x9` Stack-Probe Loop (`sub x9, sp, #nPages, lsl #12` + 4-Insn Loop) -/
 
@@ -299,8 +299,8 @@ private theorem spFinal_add_pages (sp : BitVec 64) (k : Nat)
 private theorem stackBelow_sp_bound (sp : BitVec 64) (cap : Nat) :
     StackBelow sp cap ⊢ ⌜cap ≤ sp.toNat⌝ ∗ StackBelow sp cap := by
   unfold StackBelow
-  refine Carbon.pure_sepConj_elim_left fun hcap => ?_
-  exact Carbon.pure_sepConj_intro_left hcap (Carbon.pure_sepConj_intro_left hcap Entails.rfl)
+  refine AtomSep.pure_sepConj_elim_left fun hcap => ?_
+  exact AtomSep.pure_sepConj_intro_left hcap (AtomSep.pure_sepConj_intro_left hcap Entails.rfl)
 
 private theorem eval_sub_sp_page (pc : BitVec 64) (rb : MachineRegs) :
     evalPureInstr? pc (.addSubImm .W64 .SUB .sp .sp 1#12 true) rb =
@@ -309,7 +309,7 @@ private theorem eval_sub_sp_page (pc : BitVec 64) (rb : MachineRegs) :
 private theorem eval_cmp_sp_x9_sub4096 (pc : BitVec 64) (rb : MachineRegs) :
     evalPureInstr? pc (.addSubExt .W64 .SUBS .xzr .sp .x9 .UXTX 0) { rb with sp := rb.sp - 4096#64 } =
       some (pc + 4#64, { rb with sp := rb.sp - 4096#64, pstate := subPState (rb.sp - 4096#64) rb.x9 }) := by
-  dsimp only [evalPureInstr?, Carbon.evalAddSubExtPure, extendVal]
+  dsimp only [evalPureInstr?, AtomSep.evalAddSubExtPure, extendVal]
   rw [BitVec.shiftLeft_zero]
   rfl
 
@@ -320,7 +320,7 @@ private theorem eval_str_xzr_sp (pc : BitVec 64) (rb : MachineRegs) :
 /-- Inductive invariant stepper for `remPages + 1` remaining 4 KiB pages of the 4-instruction
     `x9` stack-probe loop (`sub sp, #0x1000; cmp sp, x9; str xzr, [sp]; b.ne loop`). -/
 theorem step_probe_loop_body {onExit : ProcessOutcome → Prop}
-    {ctx : SepProp} [Carbon.SepPersistent ctx]
+    {ctx : SepProp} [AtomSep.SepPersistent ctx]
     {atom : CodeAtom} {pl : LinkPlacement} {loopOff : Nat}
     {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -360,10 +360,10 @@ theorem step_probe_loop_body {onExit : ProcessOutcome → Prop}
             (StackBelow (rb.sp - 4096#64) (cap - 4096) ∗ R))) := by
       have hs := stackBelow_alloc (sp := rb.sp) hcap
       rw [hbv4096] at hs
-      refine Entails.trans (Carbon.sepConj_mono Entails.rfl (Carbon.sepConj_mono Entails.rfl
-        (Carbon.sepConj_mono_left _ hs))) ?_
+      refine Entails.trans (AtomSep.sepConj_mono Entails.rfl (AtomSep.sepConj_mono Entails.rfl
+        (AtomSep.sepConj_mono_left _ hs))) ?_
       sep_cancel
-    refine Carbon.Reaches.mono_pre halloc (Reaches.pure_left fun _hsp_le => ?_)
+    refine AtomSep.Reaches.mono_pre halloc (Reaches.pure_left fun _hsp_le => ?_)
     -- 1. sub sp, sp, #0x1000
     refine step_atom_pure_noReloc hctx hoff_align (by omega) hnone0 halign_atom
       (hw0 ▸ decode_sub_sp_page) (eval_sub_sp_page _ rb) ?_
@@ -396,9 +396,9 @@ theorem step_probe_loop_body {onExit : ProcessOutcome → Prop}
         some (pl.atomAddr atom.id + BitVec.ofNat 64 (loopOff + 16), rb2) := by
       have hcond : ConditionHolds .NE rb1.pstate = false := by
         change ConditionHolds .NE (subPState (rb.sp - 4096#64) rb.x9) = false
-        rw [hx9, Carbon.conditionHolds_NE_subPState, bne_self_eq_false]
+        rw [hx9, AtomSep.conditionHolds_NE_subPState, bne_self_eq_false]
       have hrb_eq : rb1 = rb2 := by dsimp only [rb1, rb2]; rw [hx9]
-      rw [Carbon.evalPureInstr?_bCond, hcond, pc_add_4 hoff_u64,
+      rw [AtomSep.evalPureInstr?_bCond, hcond, pc_add_4 hoff_u64,
         show (loopOff + 12) + 4 = loopOff + 16 by omega, hrb_eq]
       rfl
     refine step_atom_pure_noReloc hctx (by omega) hoff_bound hnone3 halign_atom hdec3 heval3 ?_
@@ -425,7 +425,7 @@ theorem step_probe_loop_body {onExit : ProcessOutcome → Prop}
       refine Entails.trans (sepConj_mono_left _ ht)
         (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_))
       sep_cancel
-    exact Carbon.Reaches.bupd_left habs hcont
+    exact AtomSep.Reaches.bupd_left habs hcont
   | k + 1, cap, rb, R, hsp, hcap, hx9, hcont => by
     dsimp only at hcont
     have hbv4096 : BitVec.ofNat 64 4096 = 4096#64 := rfl
@@ -438,10 +438,10 @@ theorem step_probe_loop_body {onExit : ProcessOutcome → Prop}
       have hb := stackBelow_sp_bound rb.sp cap
       have hs := stackBelow_alloc (sp := rb.sp) (by omega : 4096 ≤ cap)
       rw [hbv4096] at hs
-      refine Entails.trans (Carbon.sepConj_mono Entails.rfl (Carbon.sepConj_mono Entails.rfl
-        (Carbon.sepConj_mono_left _ (Entails.trans hb (Carbon.sepConj_mono Entails.rfl hs))))) ?_
+      refine Entails.trans (AtomSep.sepConj_mono Entails.rfl (AtomSep.sepConj_mono Entails.rfl
+        (AtomSep.sepConj_mono_left _ (Entails.trans hb (AtomSep.sepConj_mono Entails.rfl hs))))) ?_
       sep_cancel
-    refine Carbon.Reaches.mono_pre halloc
+    refine AtomSep.Reaches.mono_pre halloc
       (Reaches.pure_left fun hcap_sp => Reaches.pure_left fun _hsp4096 => ?_)
     have hsp_le : 4096 * (k + 2) ≤ rb.sp.toNat := Nat.le_trans hcap hcap_sp
     -- 1. sub sp, sp, #0x1000
@@ -475,9 +475,9 @@ theorem step_probe_loop_body {onExit : ProcessOutcome → Prop}
         some (pl.atomAddr atom.id + BitVec.ofNat 64 loopOff, rb1) := by
       have hcond : ConditionHolds .NE rb1.pstate = true := by
         change ConditionHolds .NE (subPState (rb.sp - 4096#64) rb.x9) = true
-        rw [hx9, Carbon.conditionHolds_NE_subPState]
+        rw [hx9, AtomSep.conditionHolds_NE_subPState]
         exact sp1_bne_target rb.sp k hsp_le
-      rw [Carbon.evalPureInstr?_bCond, hcond]
+      rw [AtomSep.evalPureInstr?_bCond, hcond]
       rfl
     refine step_atom_pure_noReloc hctx (by omega) hoff_bound hnone3 halign_atom hdec3 heval3 ?_
     -- Absorb touched 8 bytes back into `ptsToUninit (rb.sp - 4096#64) 4096`
@@ -504,7 +504,7 @@ theorem step_probe_loop_body {onExit : ProcessOutcome → Prop}
       refine Entails.trans (sepConj_mono_left _ ht)
         (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_))
       sep_cancel
-    refine Carbon.Reaches.bupd_left habs ?_
+    refine AtomSep.Reaches.bupd_left habs ?_
     -- Apply inductive hypothesis for `k` remaining pages (`k + 1` pages from `rb1.sp`)
     have hx9_next : rb1.x9 = rb1.sp - BitVec.ofNat 64 (4096 * (k + 1)) := by
       dsimp only [rb1]
@@ -549,7 +549,7 @@ theorem step_probe_loop_body {onExit : ProcessOutcome → Prop}
     clobbering ONLY `x9` and `pstate` while preserving all ABI/sret/callee-saved registers
     `x0..x8`, `x10..x30` and all SIMD registers `v0..v31`. -/
 theorem step_probe_loop_x9 {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [Carbon.SepPersistent ctx]
+    {ctx R : SepProp} [AtomSep.SepPersistent ctx]
     {atom : CodeAtom} {pl : LinkPlacement} {off cap : Nat} {nPages : BitVec 12}
     {rb : MachineRegs} {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -590,7 +590,7 @@ theorem step_probe_loop_x9 {onExit : ProcessOutcome → Prop}
       (.addSubImm .W64 .SUB .x9 .sp nPages true) rb =
       some ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64,
         { rb with x9 := rb.sp - BitVec.ofNat 64 (4096 * nPages.toNat) }) := by
-    dsimp only [evalPureInstr?, Carbon.evalAddSubImmPure]
+    dsimp only [evalPureInstr?, AtomSep.evalAddSubImmPure]
     rw [hlsl12]
     rfl
   refine step_atom_pure_noReloc hctx hoff_align (by omega) hnone0 halign_atom hdec0 heval0 ?_
@@ -608,7 +608,7 @@ theorem step_probe_loop_x9 {onExit : ProcessOutcome → Prop}
 
 /-- `mlkem768::incremental::validate_pk_bytes` (`+0x14 .. +0x1c`): 1-page inline stack probe. -/
 theorem probe_validate_pk_bytes {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [Carbon.SepPersistent ctx]
+    {ctx R : SepProp} [AtomSep.SepPersistent ctx]
     {pl : LinkPlacement} {cap : Nat} {rb : MachineRegs} {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental17validate_pk_bytesAtom pl)
     (hsp : rb.sp.toNat % 16 = 0)
@@ -626,7 +626,7 @@ theorem probe_validate_pk_bytes {onExit : ProcessOutcome → Prop}
 set_option maxRecDepth 262144 in
 /-- `mlkem768::incremental::encapsulate2` (`+0x24 .. +0x34`): 1-page + `0x770` remainder probe (`6000` B). -/
 theorem probe_encapsulate2 {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [Carbon.SepPersistent ctx]
+    {ctx R : SepProp} [AtomSep.SepPersistent ctx]
     {pl : LinkPlacement} {cap : Nat} {rb : MachineRegs} {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental12encapsulate2Atom pl)
     (hsp : rb.sp.toNat % 16 = 0)
@@ -653,7 +653,7 @@ theorem probe_encapsulate2 {onExit : ProcessOutcome → Prop}
 set_option maxRecDepth 262144 in
 /-- `ind_cca::incremental::neon::encapsulate1_serialized` (`+0x2c .. +0x4c`): 4x unrolled page probes (`16384` B). -/
 theorem probe_encapsulate1_serialized {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [Carbon.SepPersistent ctx]
+    {ctx R : SepProp} [AtomSep.SepPersistent ctx]
     {pl : LinkPlacement} {cap : Nat} {rb : MachineRegs} {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom pl)
     (hsp : rb.sp.toNat % 16 = 0)
@@ -685,7 +685,7 @@ theorem probe_encapsulate1_serialized {onExit : ProcessOutcome → Prop}
 set_option maxRecDepth 262144 in
 /-- `ind_cca::incremental::neon::decapsulate_compressed_key` (`+0x2c .. +0x40`): 6-page `x9` probe loop (`24576` B). -/
 theorem probe_decapsulate_compressed_key {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [Carbon.SepPersistent ctx]
+    {ctx R : SepProp} [AtomSep.SepPersistent ctx]
     {pl : LinkPlacement} {cap : Nat} {rb : MachineRegs} {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom pl)
     (hsp : rb.sp.toNat % 16 = 0)
@@ -705,7 +705,7 @@ theorem probe_decapsulate_compressed_key {onExit : ProcessOutcome → Prop}
 set_option maxRecDepth 262144 in
 /-- `ind_cca::incremental::neon::generate_keypair_compressed` (`+0x2c .. +0x40`): 7-page `x9` probe loop (`28672` B). -/
 theorem probe_generate_keypair_compressed {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [Carbon.SepPersistent ctx]
+    {ctx R : SepProp} [AtomSep.SepPersistent ctx]
     {pl : LinkPlacement} {cap : Nat} {rb : MachineRegs} {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom pl)
     (hsp : rb.sp.toNat % 16 = 0)
@@ -725,7 +725,7 @@ theorem probe_generate_keypair_compressed {onExit : ProcessOutcome → Prop}
 set_option maxRecDepth 262144 in
 /-- `ind_cca::instantiations::neon::kyber_encapsulate` (`+0x2c .. +0x40`): 8-page `x9` probe loop (`32768` B). -/
 theorem probe_kyber_encapsulate {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [Carbon.SepPersistent ctx]
+    {ctx R : SepProp} [AtomSep.SepPersistent ctx]
     {pl : LinkPlacement} {cap : Nat} {rb : MachineRegs} {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom pl)
     (hsp : rb.sp.toNat % 16 = 0)
@@ -745,7 +745,7 @@ theorem probe_kyber_encapsulate {onExit : ProcessOutcome → Prop}
 set_option maxRecDepth 262144 in
 /-- `ind_cca::instantiations::neon::kyber_decapsulate` (`+0x2c .. +0x40`): 8-page `x9` probe loop (`32768` B). -/
 theorem probe_kyber_decapsulate {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [Carbon.SepPersistent ctx]
+    {ctx R : SepProp} [AtomSep.SepPersistent ctx]
     {pl : LinkPlacement} {cap : Nat} {rb : MachineRegs} {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom pl)
     (hsp : rb.sp.toNat % 16 = 0)

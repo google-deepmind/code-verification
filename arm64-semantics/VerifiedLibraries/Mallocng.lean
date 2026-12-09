@@ -86,7 +86,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 -- Verify `@[fn_spec]` coverage across all 31 `Mallocng` code atoms.
 -- Ignored external `MuslRust` libc leaf targets (supplied via `MuslAllocDepsIface`):
@@ -159,30 +159,30 @@ theorem realloc_wrap_sym_ok {onExit : ProcessOutcome → Prop} {ctx : SepProp} [
 
 private theorem maxMmapSlotReqAt_of_mmapAllocPageBytes {vg : VaGranularity} {req : Nat}
     (hmax : req ≤ Pure.MAX_MALLOC_REQ)
-    (hsl : Pure.mmapAllocPageBytes req 4080 ≤ vg.maxVmaBytes) :
+    (hsl : Pure.mmapAllocPageBytes req 4080 ≤ vg.maxLargeVmaBytes) :
     req ≤ maxMmapSlotReqAt vg := by
   have hge := Pure.mmapAllocPageBytes_ge req 4080
   cases vg with
   | gib64 => exact hmax
   | gib2 =>
-    have hs : VaGranularity.gib2.maxVmaBytes = 2 ^ 31 := rfl
+    have hs : VaGranularity.gib2.maxLargeVmaBytes = 2 ^ 31 := rfl
     have hm : maxMmapSlotReqAt .gib2 = 2 ^ 31 - 4096 := rfl
     omega
   | gib1 =>
-    have hs : VaGranularity.gib1.maxVmaBytes = 2 ^ 30 + 2 ^ 17 := rfl
+    have hs : VaGranularity.gib1.maxLargeVmaBytes = 2 ^ 30 + 2 ^ 17 := rfl
     have hm : maxMmapSlotReqAt .gib1 = 2 ^ 30 + 2 ^ 17 - 4096 := rfl
     omega
   | mib512 =>
-    have hs : VaGranularity.mib512.maxVmaBytes = 2 ^ 29 := rfl
+    have hs : VaGranularity.mib512.maxLargeVmaBytes = 2 ^ 29 := rfl
     have hm : maxMmapSlotReqAt .mib512 = 2 ^ 29 - 4096 := rfl
     omega
   | mib256 =>
-    have hs : VaGranularity.mib256.maxVmaBytes = 2 ^ 28 + 2 ^ 17 := rfl
+    have hs : VaGranularity.mib256.maxLargeVmaBytes = 2 ^ 28 + 2 ^ 17 := rfl
     have hm : maxMmapSlotReqAt .mib256 = 2 ^ 28 + 2 ^ 17 - 4096 := rfl
     omega
   | mib64 =>
-    have hs : VaGranularity.mib64.maxVmaBytes = 2 ^ 26 := rfl
-    have hm : maxMmapSlotReqAt .mib64 = 2 ^ 26 - 4096 := rfl
+    have hs : VaGranularity.mib64.maxLargeVmaBytes = 2 ^ 28 + 2 ^ 17 := rfl
+    have hm : maxMmapSlotReqAt .mib64 = 2 ^ 28 + 2 ^ 17 - 4096 := rfl
     omega
 
 /-- Closed fixed-`newReq` `__libc_realloc(ptr, newReq)` contract stepping `P → Q → R` at any `vg`
@@ -227,7 +227,8 @@ theorem libc_realloc_grow_req_pqr_closed_sym_ok_at {vg : VaGranularity}
       FreeBlockOpenPost st gPos idx allocId oldReq off st2 unmapPages →
       R st2 (physAvail - Pure.mallocPhysCost newReq + Pure.freePhysRefund oldReq)
         (pe + (unmapPages * 4096 - Pure.freePhysRefund oldReq))
-        (slotsAvail - Pure.mallocSlotsCost newReq) (se + (if 0 < unmapPages then 2 else 0)))
+        (slotsAvail - Pure.mallocSlotsCost newReq)
+        (se + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0)))
     (hPR_inplace : ReallocInplaceReqStepAt vg P R ptr oldReq newReq physAvail slotsAvail)
     (hPR_mremap : ReallocMremapReqStepAt vg P R ptr oldReq newReq physAvail slotsAvail)
     (hmeta_guard : ∀ (st : Pure.MallocngState) (pe se : Nat),
@@ -239,6 +240,17 @@ theorem libc_realloc_grow_req_pqr_closed_sym_ok_at {vg : VaGranularity}
         intros
         simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
           metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64] <;>
+        first | trivial | assumption | omega)
+    (hva_guard : ∀ (st : Pure.MallocngState) (pe se : Nat),
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      largeVaReserveGuardAt vg (Pure.mmapAllocPageBytes newReq 4080) (slotsAvail + se) := by
+        intros
+        simp only [largeVaReserveGuardAt_gib64, largeVaReserveGuardAt_gib2,
+          largeVaReserveGuardAt_gib1, largeVaReserveGuardAt_mib512,
+          largeVaReserveGuardAt_mib256, largeVaReserveGuardAt_mib64] <;>
         first | trivial | assumption | omega) :
     AbiCallOk onExit (pl.symAddr "__libc_realloc") ctx
       (reallocGrowReqStepSpecAt vg (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg R γ pl)
@@ -260,16 +272,21 @@ theorem libc_realloc_grow_req_pqr_closed_sym_ok_at {vg : VaGranularity}
       need_locks_zero_of_libcCtx
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0
   refine Reaches.assert_pure
-    (φ := newReq ≤ Pure.MAX_MALLOC_REQ ∧ Pure.mmapAllocPageBytes newReq 4080 ≤ vg.maxVmaBytes)
+    (φ := newReq ≤ Pure.MAX_MALLOC_REQ ∧ Pure.mmapAllocPageBytes newReq 4080 ≤ vg.maxLargeVmaBytes)
     (by dsimp only [reallocGrowReqStepSpecAt]; sep_frame) fun ⟨hmax_r, hsl_r⟩ => ?_
   exact libc_realloc_grow_req_pqr_sym_ok_at hpl deps hR_mono hcode_lr hsc_ro hdeb_ro hdeps_ctx
     ptr bs oldReq newReq physAvail slotsAvail
     (libc_malloc_impl_req_pq_sym_ok_at hpl deps hctx newReq physAvail slotsAvail hPQ_slot hPQ_mmap
       (fun _ _ _ _ _ _ _ _ _ => maxMmapSlotReqAt_of_mmapAllocPageBytes hmax_r hsl_r)
-      hmeta_guard)
+      hmeta_guard
+      (fun _ _ _ _ st pe se hinv hcap hP =>
+        largeVaReserveGuardAt_mono (hva_guard st pe se hinv hcap hP)
+          (by unfold Pure.mmapAllocPageBytes Arm64.Process.pageAlignUp Arm64.Obj.pageSize
+                Arm64.pageAlignUp PAGE_SIZE; omega)
+          (Nat.le_refl _)))
     (libc_free_block_pq_sym_ok_at hpl deps hcode_lf hcode_nf hsc_ro hnl0 hdeps_ctx
       ptr oldReq (physAvail - Pure.mallocPhysCost newReq) (slotsAvail - Pure.mallocSlotsCost newReq) hQR_free)
-    hPR_inplace hPR_mremap rb0 4960 hsp0 (Nat.le_refl _)
+    hPR_inplace hPR_mremap hva_guard rb0 4960 hsp0 (Nat.le_refl _)
 
 /-- Closed fixed-`newReq` `realloc(ptr, newReq)` contract stepping `P → Q → R` at any `vg`. -/
 theorem realloc_grow_req_pqr_closed_sym_ok_at {vg : VaGranularity}
@@ -312,7 +329,8 @@ theorem realloc_grow_req_pqr_closed_sym_ok_at {vg : VaGranularity}
       FreeBlockOpenPost st gPos idx allocId oldReq off st2 unmapPages →
       R st2 (physAvail - Pure.mallocPhysCost newReq + Pure.freePhysRefund oldReq)
         (pe + (unmapPages * 4096 - Pure.freePhysRefund oldReq))
-        (slotsAvail - Pure.mallocSlotsCost newReq) (se + (if 0 < unmapPages then 2 else 0)))
+        (slotsAvail - Pure.mallocSlotsCost newReq)
+        (se + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0)))
     (hPR_inplace : ReallocInplaceReqStepAt vg P R ptr oldReq newReq physAvail slotsAvail)
     (hPR_mremap : ReallocMremapReqStepAt vg P R ptr oldReq newReq physAvail slotsAvail)
     (hmeta_guard : ∀ (st : Pure.MallocngState) (pe se : Nat),
@@ -324,13 +342,24 @@ theorem realloc_grow_req_pqr_closed_sym_ok_at {vg : VaGranularity}
         intros
         simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
           metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64] <;>
+        first | trivial | assumption | omega)
+    (hva_guard : ∀ (st : Pure.MallocngState) (pe se : Nat),
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      largeVaReserveGuardAt vg (Pure.mmapAllocPageBytes newReq 4080) (slotsAvail + se) := by
+        intros
+        simp only [largeVaReserveGuardAt_gib64, largeVaReserveGuardAt_gib2,
+          largeVaReserveGuardAt_gib1, largeVaReserveGuardAt_mib512,
+          largeVaReserveGuardAt_mib256, largeVaReserveGuardAt_mib64] <;>
         first | trivial | assumption | omega) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocGrowReqStepSpecAt vg (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg R γ pl)
         (MallocngBlock γ) ptr bs oldReq newReq physAvail slotsAvail 4960) :=
   realloc_wrap_sym_ok hpl (Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame))
     (libc_realloc_grow_req_pqr_closed_sym_ok_at hpl deps hR_mono hctx ptr bs oldReq newReq
-      physAvail slotsAvail hPQ_slot hPQ_mmap hQR_free hPR_inplace hPR_mremap hmeta_guard)
+      physAvail slotsAvail hPQ_slot hPQ_mmap hQR_free hPR_inplace hPR_mremap hmeta_guard hva_guard)
 
 /-- Closed universal-`newReq` slot-gated `__libc_realloc(ptr, newReq)` stepping `P → Q → R`. -/
 theorem libc_realloc_grow_slot_pqr_closed_sym_ok_at {vg : VaGranularity}
@@ -370,7 +399,7 @@ theorem libc_realloc_grow_slot_pqr_closed_sym_ok_at {vg : VaGranularity}
       p = (st.groups[gPos]'hgPos).slotAddr idx + BitVec.ofNat 64 (16 * off) →
       FreeBlockOpenPost st gPos idx allocId r off st2 unmapPages →
       R st2 (pa + Pure.freePhysRefund r) (pe + (unmapPages * 4096 - Pure.freePhysRefund r))
-        sa (se + (if 0 < unmapPages then 2 else 0)))
+        sa (se + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0)))
     (hPR_inplace : ReallocInplaceStepAt vg P R oldReq physAvail slotsAvail)
     (hPR_mremap : ReallocMremapStepAt vg P R oldReq physAvail slotsAvail)
     (hmeta_guard : ∀ (st : Pure.MallocngState) (pe se : Nat),
@@ -382,11 +411,32 @@ theorem libc_realloc_grow_slot_pqr_closed_sym_ok_at {vg : VaGranularity}
         intros
         simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
           metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64] <;>
+        first | trivial | assumption | omega)
+    (hva_guard : ∀ (newReq : Nat) (st : Pure.MallocngState) (pe se : Nat),
+      1 ≤ newReq → newReq ≤ Pure.MAX_MALLOC_REQ →
+      Pure.mmapAllocPageBytes newReq 4080 ≤ vg.maxLargeVmaBytes →
+      Pure.reallocPhysCost newReq ≤ physAvail → Pure.reallocSlotsCost newReq ≤ slotsAvail →
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      largeVaReserveGuardAt vg (Pure.mmapAllocPageBytes newReq 4080) (slotsAvail + se) := by
+        intros
+        simp only [largeVaReserveGuardAt_gib64, largeVaReserveGuardAt_gib2,
+          largeVaReserveGuardAt_gib1, largeVaReserveGuardAt_mib512,
+          largeVaReserveGuardAt_mib256, largeVaReserveGuardAt_mib64] <;>
         first | trivial | assumption | omega) :
     AbiCallOk onExit (pl.symAddr "__libc_realloc") ctx
       (reallocGrowSlotStepSpecAt vg (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg R γ pl)
         (MallocngBlock γ) ptr bs oldReq physAvail slotsAvail 4960) := by
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0
+  dsimp only [reallocGrowSlotStepSpecAt]
+  apply Reaches.assert_pure
+    (φ := 1 ≤ rb0.x1.toNat ∧ rb0.x1.toNat ≤ Pure.MAX_MALLOC_REQ ∧
+      Pure.mmapAllocPageBytes rb0.x1.toNat 4080 ≤ vg.maxLargeVmaBytes ∧
+      Pure.reallocPhysCost rb0.x1.toNat ≤ physAvail ∧ Pure.reallocSlotsCost rb0.x1.toNat ≤ slotsAvail)
+    (by sep_frame)
+  rintro ⟨h1_s, hmax_s, hslot_s, hp_s, hs_s⟩
   have hok := libc_realloc_grow_req_pqr_closed_sym_ok_at (vg := vg) (P := P) (Q := Q) (R := R) (γ := γ)
     hpl deps hR_mono hctx ptr bs oldReq rb0.x1.toNat physAvail slotsAvail
     (fun st st'' pe se physRem slotsRem => hPQ_slot physAvail slotsAvail st st'' pe se rb0.x1.toNat physRem slotsRem)
@@ -398,9 +448,10 @@ theorem libc_realloc_grow_slot_pqr_closed_sym_ok_at {vg : VaGranularity}
     (fun st pe se aid _ gPos off hgPos hidx0 nb np hinv hcap hP _ _ _ _ hsl0 hsc hmp hnp hle hthr hhi _ hp hs hmin hal hva =>
       hPR_mremap st pe se aid rb0.x1.toNat gPos off hgPos hidx0 nb np hinv hcap hP hsl0 hsc hmp hnp hle hthr hhi hp hs hmin hal hva)
     hmeta_guard
+    (fun st pe se hinv hcap hP => hva_guard rb0.x1.toNat st pe se h1_s hmax_s hslot_s hp_s hs_s hinv hcap hP)
     rb0 4960 hsp0 (Nat.le_refl _)
   refine Reaches.mono_pre ?_ hok
-  dsimp only [reallocGrowSlotStepSpecAt, reallocGrowReqStepSpecAt]
+  dsimp only [reallocGrowReqStepSpecAt]
   exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
     (pure_sepConj_elim_left fun ⟨h0, hne, hl, hg, h1, hm, hsl, hp, hs⟩ =>
       pure_sepConj_intro_left ⟨h0, rfl, hne, hl, hg, h1, hm, hsl, hp, hs⟩ Entails.rfl)))
@@ -443,7 +494,7 @@ theorem realloc_grow_slot_pqr_closed_sym_ok_at {vg : VaGranularity}
       p = (st.groups[gPos]'hgPos).slotAddr idx + BitVec.ofNat 64 (16 * off) →
       FreeBlockOpenPost st gPos idx allocId r off st2 unmapPages →
       R st2 (pa + Pure.freePhysRefund r) (pe + (unmapPages * 4096 - Pure.freePhysRefund r))
-        sa (se + (if 0 < unmapPages then 2 else 0)))
+        sa (se + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0)))
     (hPR_inplace : ReallocInplaceStepAt vg P R oldReq physAvail slotsAvail)
     (hPR_mremap : ReallocMremapStepAt vg P R oldReq physAvail slotsAvail)
     (hmeta_guard : ∀ (st : Pure.MallocngState) (pe se : Nat),
@@ -455,13 +506,27 @@ theorem realloc_grow_slot_pqr_closed_sym_ok_at {vg : VaGranularity}
         intros
         simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
           metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64] <;>
+        first | trivial | assumption | omega)
+    (hva_guard : ∀ (newReq : Nat) (st : Pure.MallocngState) (pe se : Nat),
+      1 ≤ newReq → newReq ≤ Pure.MAX_MALLOC_REQ →
+      Pure.mmapAllocPageBytes newReq 4080 ≤ vg.maxLargeVmaBytes →
+      Pure.reallocPhysCost newReq ≤ physAvail → Pure.reallocSlotsCost newReq ≤ slotsAvail →
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      largeVaReserveGuardAt vg (Pure.mmapAllocPageBytes newReq 4080) (slotsAvail + se) := by
+        intros
+        simp only [largeVaReserveGuardAt_gib64, largeVaReserveGuardAt_gib2,
+          largeVaReserveGuardAt_gib1, largeVaReserveGuardAt_mib512,
+          largeVaReserveGuardAt_mib256, largeVaReserveGuardAt_mib64] <;>
         first | trivial | assumption | omega) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
       (reallocGrowSlotStepSpecAt vg (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg R γ pl)
         (MallocngBlock γ) ptr bs oldReq physAvail slotsAvail 4960) :=
   realloc_wrap_sym_ok hpl (Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame))
     (libc_realloc_grow_slot_pqr_closed_sym_ok_at hpl deps hR_mono hctx ptr bs oldReq
-      physAvail slotsAvail hPQ_slot hPQ_mmap hQR_free hPR_inplace hPR_mremap hmeta_guard)
+      physAvail slotsAvail hPQ_slot hPQ_mmap hQR_free hPR_inplace hPR_mremap hmeta_guard hva_guard)
 
 /-! ## Turnkey `.gib64` `mkMallocngIface` Constructor -/
 
@@ -1178,6 +1243,9 @@ structure MallocngCallocIface (onExit : ProcessOutcome → Prop) (pl : LinkPlace
   calloc_ok : ∀ physAvail slotsAvail : Nat,
     AbiCallOk onExit (pl.symAddr "calloc") Ctx
       (callocNonOomSpec Heap Block CALLOC_ALLZEROP_ZERO_MAX physAvail slotsAvail callocStackNeed)
+  calloc_full_ok : ∀ physAvail slotsAvail : Nat,
+    AbiCallOk onExit (pl.symAddr "calloc") Ctx
+      (callocNonOomSpec Heap Block Pure.MAX_MALLOC_REQ physAvail slotsAvail callocStackNeed)
   aligned_alloc_ok : ∀ physAvail slotsAvail : Nat,
     AbiCallOk onExit (pl.symAddr "aligned_alloc") Ctx
       (alignedAllocNonOomSpec Heap Block physAvail slotsAvail
@@ -1255,6 +1323,8 @@ def mkMallocngCallocIface {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     posixMemalignStackNeed_le := by decide
     calloc_ok := fun pa sa =>
       calloc_sym_ok (γ := γ) hpl hplExt deps hctx hcode_c hcode_az hmemset_ctx pa sa
+    calloc_full_ok := fun pa sa =>
+      calloc_full_sym_ok (γ := γ) hpl hplExt deps hctx hcode_c hcode_az hmemset_ctx pa sa
     aligned_alloc_ok := fun pa sa =>
       aligned_alloc_sym_ok (γ := γ) hpl deps hctx hplExt.sym_aligned_alloc hcode_aa hplExt.ven_aa_malloc pa sa
     posix_memalign_uninit_ok := fun pa sa =>
@@ -1314,6 +1384,14 @@ def mkMallocngCallocIfaceGib2 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         hpl hplExt deps hctx hcode_c hcode_az hmemset_ctx pa sa
         (fun _ _ _ _ _ _ _ h1 hle hpc _ _ _ hP hstep =>
           gib2IfacePred_slotted h1 (hlt_thr _ hle) hpc hP hstep)
+      rw [callocStepSpec_self] at h0; exact h0
+    calloc_full_ok := fun pa sa => by
+      have h0 := calloc_pq_fullrange_sym_ok_at (vg := .gib2)
+        (P := Gib2IfacePred) (Q := Gib2IfacePred) (γ := γ)
+        hpl hplExt deps hctx hcode_c hcode_az hmemset_ctx pa sa
+        (fun _ _ _ _ _ _ _ h1 hlt hpc _ _ _ hP hstep => gib2IfacePred_slotted h1 hlt hpc hP hstep)
+        (fun _ _ _ _ _ _ _ _ hge _ hpc _ _ _ hP hstep => gib2IfacePred_mmap hge hpc hP hstep)
+        (fun _ _ _ _ _ _ hP => by dsimp only [Gib2IfacePred] at hP; omega)
       rw [callocStepSpec_self] at h0; exact h0
     aligned_alloc_ok := haa_ok
     posix_memalign_uninit_ok := fun pa sa =>

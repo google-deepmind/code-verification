@@ -10,15 +10,14 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Proofs.Spqr.TopApiJoin -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Spqr.StatesDefs
 import LibsignalBinary.Proofs.Spqr.TopApiRelocBase
 
 /-!
-# SPQR v1.6.0 `spqr::recv` `States` Relocation, Word-0 Niche Inspection, & `RecvRelocFacts` (`TopApiReloc`)
+# SPQR v1.6.0 `spqr::recv` Word-0 Niche Inspection & `RecvRelocFacts` (`TopApiReloc`)
 
-Completes `recvRelocFacts_ok` (`RecvRelocFacts F block`) by proving `Relocatable 928` for runtime
-`StatesOwn` and the `-3` niche word-0 decomposition `inner_word0` for `OptPqRatchetInnerPBOwn` in
-**Export 32** (`spqr::recv`) of ([LibsignalBinary](../../../README.md)).
+Proves the `-3` niche word-0 decomposition `optPqInner_unpack_word0` for `OptPqRatchetInnerPBOwn`
+and assembles `recvRelocFacts_ok` (`RecvRelocFacts F block`) in **Export 32** (`spqr::recv`) of
+([LibsignalBinary](../../../README.md)).
 -/
 
 set_option autoImplicit false
@@ -28,54 +27,27 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.TopApiReloc
 
 open Arm64
-open Arm64.Process (ProcessOutcome)
-open Carbon (
-  SepProp Dfrac Entails Reaches emp ptsTo ptsToU32 ptsToU64 ptsToUninit
-  sepConj_mono sepExists_intro sepExists_elim
-  pure_sepConj_elim_left
+open AtomSep (
+  SepProp Dfrac Entails emp ptsTo ptsToU32 ptsToU64 ptsToUninit
+  sepConj_mono sepExists_intro sepExists_elim pure_sepConj_elim_left
 )
 open CryptoGames.LibsignalSession (ShaCompress)
-open CryptoVerification.LibsignalSpqrV1 (
-  PolyEncoder V1State PqRatchetState States
-  spqrPolyApi spqrAuthApi
-)
-open CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk (
-  KeysUnsampled HeaderSent EkSent EkSentCt1Received
-)
-open CryptoVerification.LibsignalSpqrV1.Unchunked.SendCt (
-  NoHeaderReceived HeaderReceived Ct1Sent Ct1SentEkReceived Ct2Sent
-)
-open LibsignalBinary.Proofs.Spqr.Defs (
-  vecNoneNicheWord SpqrByteVecOwn PointSliceOwn PolySliceOwn
-)
+open CryptoVerification.LibsignalSpqrV1 (V1State PqRatchetState)
+open LibsignalBinary.Proofs.Spqr.Defs (vecNoneNicheWord SpqrByteVecOwn)
 open LibsignalBinary.Proofs.Spqr.ProtoPBDefs (
   nicheMinus2Word nicheMinus3Word
   OptProtoAuthenticatorOwn OptPolyEncoderPBOwn OptPolyDecoderPBOwn
   UnchunkedCt1SentPBOwn OptUnchunkedCt1SentPBOwn
   ChunkedCt1SampledPBOwn V1StatePBOwn OptPqRatchetInnerPBOwn
 )
-open LibsignalBinary.Proofs.Spqr.StatesDefs (
-  PolyEncoderTag64Own
-  UnchunkedKeysUnsampledOwn UnchunkedHeaderSentOwn UnchunkedEkSentOwn
-  UnchunkedEkSentCt1ReceivedOwn UnchunkedNoHeaderReceivedOwn UnchunkedHeaderReceivedOwn
-  UnchunkedCt1SentOwn UnchunkedCt1SentEkReceivedOwn UnchunkedCt2SentOwn
-  ChunkedHeaderSentOwn ChunkedCt1ReceivedOwn ChunkedEkSentCt1ReceivedOwn
-  ChunkedEkReceivedCt1SampledOwn ChunkedCt2SampledOwn StatesOwn
-)
 open LibsignalBinary.Proofs.Spqr.RelocOwn (
   Relocatable add_ofNat_bound
-  relocatable_ptsTo relocatable_ptsToU32 relocatable_ptsToU64
-  relocatable_spqrByteVecOwn relocatable_authenticatorOwn
-  relocatable_pointSliceOwn relocatable_polySliceOwn
-  relocatable_polyEncoderOwn relocatable_polyDecoderOwn
-  reaches_exists_elim_left
+  relocatable_ptsTo relocatable_ptsToU32 relocatable_ptsToU64 relocatable_spqrByteVecOwn
 )
 open LibsignalBinary.Proofs.Spqr.TopApiRelocBase (
-  pure_intro_left reloc_bound_and_pure
-  reloc_seq2 reloc_seq3 reloc_seq4 reloc_seq5 reloc_seq8
+  pure_intro_left reloc_bound_and_pure reloc_seq2 reloc_seq3 reloc_seq4 reloc_seq5 reloc_seq8
   reloc_tagged_tail reloc_tagged2_tail
-  reloc_spqrErrorOwn reloc_messageOwn reloc_chainOwn
-  reloc_optVersionNegotiationPB reloc_chainPB reloc_optChainPB
+  reloc_spqrErrorOwn reloc_optVersionNegotiationPB reloc_optChainPB
   reloc_optProtoAuth reloc_optPolyEncoderPB reloc_optPolyDecoderPB
   reloc_chunkedKeysUnsampledPB reloc_chunkedKeysSampledPB reloc_chunkedHeaderSentPB
   reloc_chunkedCt1ReceivedPB reloc_chunkedEkSentCt1ReceivedPB reloc_chunkedNoHeaderReceivedPB
@@ -84,239 +56,6 @@ open LibsignalBinary.Proofs.Spqr.TopApiRelocBase (
   reloc_v1StatePB reloc_optPqRatchetInnerPB reloc_pqRatchetStatePB
 )
 open LibsignalBinary.Proofs.Spqr.TopApiJoin (RecvRelocFacts)
-
-/-! ## 1. Runtime `StatesOwn` (`928` B) Relocation -/
-
-private theorem reloc_polyEncoderTag64Own (block : BitVec 64 → Nat → SepProp)
-    (enc : PolyEncoder) :
-    Relocatable 0x190 (fun p => PolyEncoderTag64Own block p .full enc) := by
-  cases hs : enc.s with
-  | points pts =>
-    have hcore : Relocatable 0x190 (fun p =>
-        ∃ₛ pad1 : List (BitVec 8),
-          ⌜p.toNat + 0x190 ≤ 2 ^ 64 ∧ pad1.length = 4 ∧ pts.length = 16⌝ ∗
-          ptsToU64 p .full 0#64 ∗
-          PointSliceOwn block (p + 8#64) .full pts ∗
-          ptsToU32 (p + 0x188#64) .full enc.idx ∗
-          ptsTo (p + 0x18c#64) .full pad1) := by
-      apply Relocatable.sepExists; intro pad1
-      refine reloc_bound_and_pure fun ⟨hp1, hpts⟩ => ?_
-      have hslice := relocatable_pointSliceOwn block pts
-      rw [hpts] at hslice
-      exact reloc_seq4 (relocatable_ptsToU64 0#64) hslice
-        (relocatable_ptsToU32 enc.idx) (relocatable_ptsTo pad1 hp1)
-    refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) hcore
-    · apply sepExists_elim; intro pad1
-      apply pure_sepConj_elim_left; rintro ⟨hbnd, hp1, hpts⟩
-      unfold PolyEncoderTag64Own
-      simp only [hs]
-      apply Entails.trans _ (sepExists_intro _ pad1)
-      refine Entails.trans ?_ (pure_intro_left ⟨hbnd, hp1⟩)
-      refine Entails.trans (by sep_perm : _ ⊢
-        ptsToU32 (p + 0x188#64) .full enc.idx ∗
-        ptsTo (p + 0x18c#64) .full pad1 ∗
-        (ptsToU64 p .full 0#64 ∗ PointSliceOwn block (p + 8#64) .full pts)) ?_
-      exact sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (pure_intro_left hpts))
-    · unfold PolyEncoderTag64Own
-      simp only [hs]
-      apply sepExists_elim; intro pad1
-      apply pure_sepConj_elim_left; rintro ⟨hbnd, hp1⟩
-      refine Entails.trans (by sep_perm : _ ⊢ ⌜pts.length = 16⌝ ∗
-        (ptsToU64 p .full 0#64 ∗ PointSliceOwn block (p + 8#64) .full pts ∗
-          ptsToU32 (p + 0x188#64) .full enc.idx ∗ ptsTo (p + 0x18c#64) .full pad1)) ?_
-      apply pure_sepConj_elim_left; intro hpts
-      apply Entails.trans _ (sepExists_intro _ pad1)
-      exact pure_intro_left ⟨hbnd, hp1, hpts⟩
-  | polys polys =>
-    have hcore : Relocatable 0x190 (fun p =>
-        ∃ₛ pad1 : List (BitVec 8),
-          ⌜p.toNat + 0x190 ≤ 2 ^ 64 ∧ pad1.length = 4 ∧ polys.length = 16⌝ ∗
-          ptsToU64 p .full 1#64 ∗
-          PolySliceOwn block (p + 8#64) .full polys ∗
-          ptsToU32 (p + 0x188#64) .full enc.idx ∗
-          ptsTo (p + 0x18c#64) .full pad1) := by
-      apply Relocatable.sepExists; intro pad1
-      refine reloc_bound_and_pure fun ⟨hp1, hpolys⟩ => ?_
-      have hslice := relocatable_polySliceOwn block polys
-      rw [hpolys] at hslice
-      exact reloc_seq4 (relocatable_ptsToU64 1#64) hslice
-        (relocatable_ptsToU32 enc.idx) (relocatable_ptsTo pad1 hp1)
-    refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) hcore
-    · apply sepExists_elim; intro pad1
-      apply pure_sepConj_elim_left; rintro ⟨hbnd, hp1, hpolys⟩
-      unfold PolyEncoderTag64Own
-      simp only [hs]
-      apply Entails.trans _ (sepExists_intro _ pad1)
-      refine Entails.trans ?_ (pure_intro_left ⟨hbnd, hp1⟩)
-      refine Entails.trans (by sep_perm : _ ⊢
-        ptsToU32 (p + 0x188#64) .full enc.idx ∗
-        ptsTo (p + 0x18c#64) .full pad1 ∗
-        (ptsToU64 p .full 1#64 ∗ PolySliceOwn block (p + 8#64) .full polys)) ?_
-      exact sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (pure_intro_left hpolys))
-    · unfold PolyEncoderTag64Own
-      simp only [hs]
-      apply sepExists_elim; intro pad1
-      apply pure_sepConj_elim_left; rintro ⟨hbnd, hp1⟩
-      refine Entails.trans (by sep_perm : _ ⊢ ⌜polys.length = 16⌝ ∗
-        (ptsToU64 p .full 1#64 ∗ PolySliceOwn block (p + 8#64) .full polys ∗
-          ptsToU32 (p + 0x188#64) .full enc.idx ∗ ptsTo (p + 0x18c#64) .full pad1)) ?_
-      apply pure_sepConj_elim_left; intro hpolys
-      apply Entails.trans _ (sepExists_intro _ pad1)
-      exact pure_intro_left ⟨hbnd, hp1, hpolys⟩
-
-private theorem reloc_ucKeysUnsampled {F : ShaCompress} (block : BitVec 64 → Nat → SepProp)
-    (u : KeysUnsampled (spqrAuthApi F)) :
-    Relocatable 56 (fun p => UnchunkedKeysUnsampledOwn block p .full u) :=
-  Relocatable.bound_left
-    (reloc_seq2 (relocatable_authenticatorOwn block u.auth) (relocatable_ptsToU64 u.epoch))
-
-private theorem reloc_ucHeaderSent {F : ShaCompress} (block : BitVec 64 → Nat → SepProp)
-    (u : HeaderSent (spqrAuthApi F)) :
-    Relocatable 104 (fun p => UnchunkedHeaderSentOwn block p .full u) :=
-  Relocatable.bound_left
-    (reloc_seq4 (relocatable_authenticatorOwn block u.auth)
-      (relocatable_spqrByteVecOwn block u.ek)
-      (relocatable_spqrByteVecOwn block u.dk)
-      (relocatable_ptsToU64 u.epoch))
-
-private theorem reloc_ucEkSent {F : ShaCompress} (block : BitVec 64 → Nat → SepProp)
-    (u : EkSent (spqrAuthApi F)) :
-    Relocatable 80 (fun p => UnchunkedEkSentOwn block p .full u) :=
-  Relocatable.bound_left
-    (reloc_seq3 (relocatable_authenticatorOwn block u.auth)
-      (relocatable_spqrByteVecOwn block u.dk)
-      (relocatable_ptsToU64 u.epoch))
-
-private theorem reloc_ucEkSentCt1Received {F : ShaCompress} (block : BitVec 64 → Nat → SepProp)
-    (u : EkSentCt1Received (spqrAuthApi F)) :
-    Relocatable 104 (fun p => UnchunkedEkSentCt1ReceivedOwn block p .full u) :=
-  Relocatable.bound_left
-    (reloc_seq4 (relocatable_authenticatorOwn block u.auth)
-      (relocatable_spqrByteVecOwn block u.dk)
-      (relocatable_spqrByteVecOwn block u.ct1)
-      (relocatable_ptsToU64 u.epoch))
-
-private theorem reloc_ucNoHeaderReceived {F : ShaCompress} (block : BitVec 64 → Nat → SepProp)
-    (u : NoHeaderReceived (spqrAuthApi F)) :
-    Relocatable 56 (fun p => UnchunkedNoHeaderReceivedOwn block p .full u) :=
-  Relocatable.bound_left
-    (reloc_seq2 (relocatable_authenticatorOwn block u.auth) (relocatable_ptsToU64 u.epoch))
-
-private theorem reloc_ucHeaderReceived {F : ShaCompress} (block : BitVec 64 → Nat → SepProp)
-    (u : HeaderReceived (spqrAuthApi F)) :
-    Relocatable 80 (fun p => UnchunkedHeaderReceivedOwn block p .full u) :=
-  Relocatable.bound_left
-    (reloc_seq3 (relocatable_authenticatorOwn block u.auth)
-      (relocatable_spqrByteVecOwn block u.hdr)
-      (relocatable_ptsToU64 u.epoch))
-
-private theorem reloc_ucCt1Sent {F : ShaCompress} (block : BitVec 64 → Nat → SepProp)
-    (u : Ct1Sent (spqrAuthApi F)) :
-    Relocatable 128 (fun p => UnchunkedCt1SentOwn block p .full u) :=
-  Relocatable.bound_left
-    (reloc_seq5 (relocatable_authenticatorOwn block u.auth)
-      (relocatable_spqrByteVecOwn block u.hdr)
-      (relocatable_spqrByteVecOwn block u.es)
-      (relocatable_spqrByteVecOwn block u.ct1)
-      (relocatable_ptsToU64 u.epoch))
-
-private theorem reloc_ucCt1SentEkReceived {F : ShaCompress} (block : BitVec 64 → Nat → SepProp)
-    (u : Ct1SentEkReceived (spqrAuthApi F)) :
-    Relocatable 128 (fun p => UnchunkedCt1SentEkReceivedOwn block p .full u) :=
-  Relocatable.bound_left
-    (reloc_seq5 (relocatable_authenticatorOwn block u.auth)
-      (relocatable_spqrByteVecOwn block u.es)
-      (relocatable_spqrByteVecOwn block u.ek)
-      (relocatable_spqrByteVecOwn block u.ct1)
-      (relocatable_ptsToU64 u.epoch))
-
-private theorem reloc_ucCt2Sent {F : ShaCompress} (block : BitVec 64 → Nat → SepProp)
-    (u : Ct2Sent (spqrAuthApi F)) :
-    Relocatable 56 (fun p => UnchunkedCt2SentOwn block p .full u) :=
-  Relocatable.bound_left
-    (reloc_seq2 (relocatable_authenticatorOwn block u.auth) (relocatable_ptsToU64 u.epoch))
-
-private theorem reloc_chunkedHeaderSent {F : ShaCompress} (block : BitVec 64 → Nat → SepProp)
-    (s : CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent spqrPolyApi (spqrAuthApi F)) :
-    Relocatable 880 (fun p => ChunkedHeaderSentOwn block p .full s) :=
-  Relocatable.bound_left
-    (reloc_seq3 (relocatable_polyEncoderOwn block s.sending_ek)
-      (reloc_ucEkSent block s.uc)
-      (relocatable_polyDecoderOwn block s.receiving_ct1))
-
-private theorem reloc_chunkedCt1Received {F : ShaCompress} (block : BitVec 64 → Nat → SepProp)
-    (s : CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.Ct1Received spqrPolyApi (spqrAuthApi F)) :
-    Relocatable 504 (fun p => ChunkedCt1ReceivedOwn block p .full s) :=
-  Relocatable.bound_left
-    (reloc_seq2 (relocatable_polyEncoderOwn block s.sending_ek)
-      (reloc_ucEkSentCt1Received block s.uc))
-
-private theorem reloc_chunkedEkSentCt1Received {F : ShaCompress}
-    (block : BitVec 64 → Nat → SepProp)
-    (s : CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.EkSentCt1Received
-      spqrPolyApi (spqrAuthApi F)) :
-    Relocatable 504 (fun p => ChunkedEkSentCt1ReceivedOwn block p .full s) :=
-  Relocatable.bound_left
-    (reloc_seq2 (reloc_ucEkSentCt1Received block s.uc)
-      (relocatable_polyDecoderOwn block s.receiving_ct2))
-
-private theorem reloc_chunkedEkReceivedCt1Sampled {F : ShaCompress}
-    (block : BitVec 64 → Nat → SepProp)
-    (s : CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.EkReceivedCt1Sampled
-      spqrPolyApi (spqrAuthApi F)) :
-    Relocatable 528 (fun p => ChunkedEkReceivedCt1SampledOwn block p .full s) :=
-  Relocatable.bound_left
-    (reloc_seq2 (relocatable_polyEncoderOwn block s.sending_ct1)
-      (reloc_ucCt1SentEkReceived block s.uc))
-
-private theorem reloc_chunkedCt2Sampled {F : ShaCompress} (block : BitVec 64 → Nat → SepProp)
-    (s : CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.Ct2Sampled
-      spqrPolyApi (spqrAuthApi F)) :
-    Relocatable 456 (fun p => ChunkedCt2SampledOwn block p .full s) :=
-  Relocatable.bound_left
-    (reloc_seq2 (relocatable_polyEncoderOwn block s.sending_ct2)
-      (reloc_ucCt2Sent block s.uc))
-
-private theorem reloc_statesOwn (F : ShaCompress) (block : BitVec 64 → Nat → SepProp)
-    (st : States spqrPolyApi (spqrAuthApi F)) :
-    Relocatable 928 (fun p => StatesOwn (F := F) block p .full st) := by
-  unfold StatesOwn
-  cases st with
-  | keysUnsampled s =>
-    exact reloc_tagged_tail 2#64 864 (reloc_ucKeysUnsampled block s.uc)
-  | keysSampled s =>
-    exact reloc_tagged2_tail 3#64 416
-      (relocatable_polyEncoderOwn block s.sending_hdr)
-      (reloc_ucHeaderSent block s.uc)
-  | headerSent s =>
-    exact reloc_tagged_tail 4#64 40 (reloc_chunkedHeaderSent block s)
-  | ct1Received s =>
-    exact reloc_tagged_tail 5#64 416 (reloc_chunkedCt1Received block s)
-  | ekSentCt1Received s =>
-    exact reloc_tagged_tail 6#64 416 (reloc_chunkedEkSentCt1Received block s)
-  | noHeaderReceived s =>
-    exact reloc_tagged2_tail 7#64 464
-      (reloc_ucNoHeaderReceived block s.uc)
-      (relocatable_polyDecoderOwn block s.receiving_hdr)
-  | headerReceived s =>
-    exact reloc_tagged2_tail 8#64 440
-      (reloc_ucHeaderReceived block s.uc)
-      (relocatable_polyDecoderOwn block s.receiving_ek)
-  | ct1Sampled s =>
-    exact Relocatable.bound_left
-      (reloc_seq3 (reloc_polyEncoderTag64Own block s.sending_ct1)
-        (reloc_ucCt1Sent block s.uc)
-        (relocatable_polyDecoderOwn block s.receiving_ek))
-  | ekReceivedCt1Sampled s =>
-    exact reloc_tagged_tail 10#64 392 (reloc_chunkedEkReceivedCt1Sampled block s)
-  | ct1Acknowledged s =>
-    exact reloc_tagged2_tail 11#64 392
-      (reloc_ucCt1Sent block s.uc)
-      (relocatable_polyDecoderOwn block s.receiving_ek)
-  | ct2Sampled s =>
-    exact reloc_tagged_tail 12#64 464 (reloc_chunkedCt2Sampled block s)
-
-/-! ## 2. `OptPqRatchetInnerPBOwn` Word-0 Niche Inspection & `recvRelocFacts_ok` -/
 
 private def Word0Split (P : BitVec 64 → SepProp) : Prop :=
   ∀ ptr : BitVec 64, ptr.toNat + 0xe0 ≤ 2 ^ 64 →
@@ -381,9 +120,9 @@ private theorem word0Split_head_tail (w0 : BitVec 64) {Q : BitVec 64 → SepProp
   intro ptr hptr
   have hq : (ptr + 8#64).toNat + 216 ≤ 2 ^ 64 := add_ofNat_bound hptr
   refine Entails.trans (sepConj_mono Entails.rfl (hQ (ptr + 8#64) hq)) ?_
-  rw [Carbon.sepConj_comm, Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepConj_comm, AtomSep.sepExists_sepConj_left]
   apply sepExists_elim; intro bsTail
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   apply sepExists_elim; intro H
   let φ := bsTail.length = 216 ∧
     ∀ q : BitVec 64, q.toNat + 216 ≤ 2 ^ 64 → (ptsTo q .full bsTail ∗ H) ⊢ Q q
@@ -468,7 +207,7 @@ private theorem word0Split_ct1SampledPB (block : BitVec 64 → Nat → SepProp)
     · unfold ChunkedCt1SampledPBOwn OptUnchunkedCt1SentPBOwn
       simp only [huc]
       apply pure_sepConj_elim_left; intro _
-      rw [Carbon.sepExists_sepConj_left]
+      rw [AtomSep.sepExists_sepConj_left]
       apply sepExists_elim; intro tail
       refine Entails.trans (by sep_perm : _ ⊢
         ⌜p.toNat + 0x80 ≤ 2 ^ 64 ∧ tail.length = 120⌝ ∗
@@ -592,8 +331,8 @@ private theorem word0Split_ct1SampledPB (block : BitVec 64 → Nat → SepProp)
           ptsToU64 (p + 0x78#64) .full u.epoch ∗
           OptPolyEncoderPBOwn block (p + 0x80#64) .full v.sendingCt1 ∗
           OptPolyDecoderPBOwn block (p + 0xb8#64) .full v.receivingEk) ⊢ _
-      rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro cap
-      rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bufPtr
+      rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro cap
+      rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bufPtr
       refine Entails.trans (by sep_perm : _ ⊢
         ⌜p.toNat + 24 ≤ 2 ^ 64 ∧ u.hdr.length ≤ cap ∧ cap < 2 ^ 63 ∧
           bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64⌝ ∗
@@ -656,95 +395,50 @@ private theorem word0Split_v1StatePB (block : BitVec 64 → Nat → SepProp) (pb
       exact word0Split_tagged 0x800000000000000a#64 104 (by decide)
         (reloc_chunkedCt2SampledPB block v)
 
-private theorem inner_word0_ok (block : BitVec 64 → Nat → SepProp)
-    {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {ptr : BitVec 64}
-    {opt : Option PqRatchetState.Inner} {A B C rest : SepProp} {post : BitVec 64 → SepProp}
-    (hbnd : ptr.toNat + 0xe0 ≤ 2 ^ 64)
-    (hk : ∀ (w0 : BitVec 64) (bsTail : List (BitVec 8)) (H : SepProp),
-      bsTail.length = 216 →
-      (w0 = nicheMinus3Word ↔ opt = none) →
-      (opt = none → H = emp) →
-      (∀ dst : BitVec 64, dst.toNat + 0xe0 ≤ 2 ^ 64 →
-        (ptsToU64 dst .full w0 ∗ ptsTo (dst + 8#64) .full bsTail ∗ H) ⊢
-          OptPqRatchetInnerPBOwn block dst .full opt) →
-      Reaches onExit pc
-        (A ∗ B ∗ C ∗ ptsToU64 ptr .full w0 ∗ ptsTo (ptr + 8#64) .full bsTail ∗ H ∗ rest) post) :
-    Reaches onExit pc (A ∗ B ∗ C ∗ OptPqRatchetInnerPBOwn block ptr .full opt ∗ rest) post := by
+
+/-- Direct `SepProp` entailment unpacking `OptPqRatchetInnerPBOwn` (`224` B) into word-0 `w0`
+(`w0 = nicheMinus3Word ↔ opt = none`), `216`-byte tail, and residual `H`. -/
+theorem optPqInner_unpack_word0 (block : BitVec 64 → Nat → SepProp)
+    (ptr : BitVec 64) (opt : Option PqRatchetState.Inner) (hbnd : ptr.toNat + 0xe0 ≤ 2 ^ 64) :
+    OptPqRatchetInnerPBOwn block ptr .full opt ⊢
+      ∃ₛ (w0 : BitVec 64) (bsTail : List (BitVec 8)) (H : SepProp),
+        ⌜bsTail.length = 216 ∧ (w0 = nicheMinus3Word ↔ opt = none) ∧
+          (∀ dst : BitVec 64, dst.toNat + 0xe0 ≤ 2 ^ 64 →
+            (ptsToU64 dst .full w0 ∗ ptsTo (dst + 8#64) .full bsTail ∗ H) ⊢
+            OptPqRatchetInnerPBOwn block dst .full opt)⌝ ∗
+        ptsToU64 ptr .full w0 ∗ ptsTo (ptr + 8#64) .full bsTail ∗ H := by
   cases opt with
   | none =>
     unfold OptPqRatchetInnerPBOwn
-    refine Reaches.mono_pre (by sep_perm :
-      (A ∗ B ∗ C ∗
-        (∃ₛ tail : List (BitVec 8),
-          ⌜ptr.toNat + 0xe0 ≤ 2 ^ 64 ∧ tail.length = 216⌝ ∗
-          ptsToU64 ptr .full nicheMinus3Word ∗
-          ptsTo (ptr + 8#64) .full tail) ∗ rest) ⊢
-      (∃ₛ tail : List (BitVec 8),
-        ⌜ptr.toNat + 0xe0 ≤ 2 ^ 64 ∧ tail.length = 216⌝ ∗
-        ptsToU64 ptr .full nicheMinus3Word ∗
-        ptsTo (ptr + 8#64) .full tail) ∗ (A ∗ B ∗ C ∗ rest)) ?_
-    apply reaches_exists_elim_left; intro tail
-    refine Reaches.mono_pre (by sep_perm :
-      ((⌜ptr.toNat + 0xe0 ≤ 2 ^ 64 ∧ tail.length = 216⌝ ∗
-          ptsToU64 ptr .full nicheMinus3Word ∗
-          ptsTo (ptr + 8#64) .full tail) ∗ (A ∗ B ∗ C ∗ rest)) ⊢
-      ⌜ptr.toNat + 0xe0 ≤ 2 ^ 64 ∧ tail.length = 216⌝ ∗
-        (A ∗ B ∗ C ∗ ptsToU64 ptr .full nicheMinus3Word ∗
-          ptsTo (ptr + 8#64) .full tail ∗ emp ∗ rest)) ?_
-    refine Reaches.pure_left fun ⟨_, hlen⟩ => ?_
-    refine hk nicheMinus3Word tail emp hlen ⟨fun _ => rfl, fun _ => rfl⟩ (fun _ => rfl)
-      fun dst hdst => ?_
-    unfold OptPqRatchetInnerPBOwn
-    have hpair : dst.toNat + 0xe0 ≤ 2 ^ 64 ∧ tail.length = 216 := ⟨hdst, hlen⟩
-    apply Entails.trans _ (sepExists_intro _ tail)
-    refine Entails.trans ?_ (pure_intro_left hpair)
-    sep_cancel
+    refine sepExists_elim fun tail => pure_sepConj_elim_left fun ⟨_, hlen⟩ => ?_
+    refine Entails.trans ?_ (sepExists_intro _ nicheMinus3Word)
+    refine Entails.trans ?_ (sepExists_intro _ tail)
+    refine Entails.trans ?_ (sepExists_intro _ emp)
+    refine AtomSep.pure_sepConj_intro_left ⟨hlen, ⟨fun _ => rfl, fun _ => rfl⟩, fun dst hdst => ?_⟩ ?_
+    · refine Entails.trans ?_ (sepExists_intro _ tail)
+      exact AtomSep.pure_sepConj_intro_left ⟨hdst, hlen⟩ (by sep_cancel)
+    · sep_cancel
   | some inner =>
     cases inner with
     | v1 pb =>
-      have hstep :
-          (A ∗ B ∗ C ∗ OptPqRatchetInnerPBOwn block ptr .full (some (.v1 pb)) ∗ rest) ⊢
-          (∃ₛ (w0 : BitVec 64) (bsTail : List (BitVec 8)) (H : SepProp),
-            ⌜bsTail.length = 216 ∧ w0 ≠ nicheMinus3Word ∧
-              (∀ dst : BitVec 64, dst.toNat + 0xe0 ≤ 2 ^ 64 →
-                (ptsToU64 dst .full w0 ∗ ptsTo (dst + 8#64) .full bsTail ∗ H) ⊢
-                  V1StatePBOwn block dst .full pb)⌝ ∗
-            ptsToU64 ptr .full w0 ∗ ptsTo (ptr + 8#64) .full bsTail ∗ H) ∗
-          (A ∗ B ∗ C ∗ rest) := by
-        unfold OptPqRatchetInnerPBOwn
-        refine Entails.trans
-          (by sep_perm : (A ∗ B ∗ C ∗ V1StatePBOwn block ptr .full pb ∗ rest) ⊢
-            V1StatePBOwn block ptr .full pb ∗ (A ∗ B ∗ C ∗ rest)) ?_
-        exact sepConj_mono (word0Split_v1StatePB block pb ptr hbnd) Entails.rfl
-      refine Reaches.mono_pre hstep ?_
-      apply reaches_exists_elim_left; intro w0
-      apply reaches_exists_elim_left; intro bsTail
-      apply reaches_exists_elim_left; intro H
-      let φ := bsTail.length = 216 ∧ w0 ≠ nicheMinus3Word ∧
-        (∀ dst : BitVec 64, dst.toNat + 0xe0 ≤ 2 ^ 64 →
-          (ptsToU64 dst .full w0 ∗ ptsTo (dst + 8#64) .full bsTail ∗ H) ⊢
-            V1StatePBOwn block dst .full pb)
-      refine Reaches.mono_pre (by sep_perm :
-        ((⌜φ⌝ ∗ ptsToU64 ptr .full w0 ∗ ptsTo (ptr + 8#64) .full bsTail ∗ H) ∗
-          (A ∗ B ∗ C ∗ rest)) ⊢
-        ⌜φ⌝ ∗ (A ∗ B ∗ C ∗ ptsToU64 ptr .full w0 ∗ ptsTo (ptr + 8#64) .full bsTail ∗ H ∗ rest)) ?_
-      exact Reaches.pure_left fun ⟨hlen, hne, hrec⟩ =>
-        hk w0 bsTail H hlen ⟨fun h => absurd h hne, fun h => nomatch h⟩ (fun h => nomatch h) hrec
+      unfold OptPqRatchetInnerPBOwn
+      refine Entails.trans (word0Split_v1StatePB block pb ptr hbnd) ?_
+      refine sepExists_elim fun w0 => sepExists_elim fun bsTail => sepExists_elim fun H => ?_
+      refine pure_sepConj_elim_left fun ⟨hlen, hne, hrec⟩ => ?_
+      refine Entails.trans ?_ (sepExists_intro _ w0)
+      refine Entails.trans ?_ (sepExists_intro _ bsTail)
+      refine Entails.trans ?_ (sepExists_intro _ H)
+      exact AtomSep.pure_sepConj_intro_left ⟨hlen, ⟨fun h => absurd h hne, fun h => nomatch h⟩, hrec⟩ Entails.rfl
 
-/-- Complete `RecvRelocFacts F block` instance for `spqr::recv` (`TopApiNegotiate`, `TopApiV1`, and
-`TopApiCleanup`). -/
+
+/-- Complete `RecvRelocFacts F block` instance for `spqr::recv`. -/
 theorem recvRelocFacts_ok (F : ShaCompress) (block : BitVec 64 → Nat → SepProp) :
     RecvRelocFacts F block where
   reloc_err := reloc_spqrErrorOwn
-  reloc_msg := reloc_messageOwn
-  reloc_chain := reloc_chainOwn block
   reloc_vn := reloc_optVersionNegotiationPB block
-  reloc_chain_pb := reloc_chainPB block
   reloc_opt_chain_pb := reloc_optChainPB block
   reloc_v1_pb := reloc_v1StatePB block
   reloc_opt_inner_pb := reloc_optPqRatchetInnerPB block
   reloc_pq_pb := reloc_pqRatchetStatePB block
-  reloc_states := reloc_statesOwn F block
-  inner_word0 hbnd hk := inner_word0_ok block hbnd hk
 
 end LibsignalBinary.Proofs.Spqr.TopApiReloc

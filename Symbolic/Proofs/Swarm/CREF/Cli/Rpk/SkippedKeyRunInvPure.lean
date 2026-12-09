@@ -52,8 +52,7 @@ open DY.Libsignal.TripleRatchet
 open CryptoProofLib.Refinement (ExternInterpretation)
 open Symbolic.Swarm.CREF.TR.FreshSigma (run_bind_snd at?_eq_some_of_getLocalState_some)
 open Symbolic.Swarm.CREF.TR.RecvDec
-  (at?_append_of_lt at?_eq_none_of_le at?_append_non_entry
-   logSkippedKeysTr logSkippedKeysTr_length
+  (at?_append_of_lt at?_eq_none_of_le at?_append_non_entry logSkippedKeysTr logSkippedKeysTr_length
    at?_trEntry_logSkippedKeysTr_lt at?_trEntry_logSkippedKeysTr_add
    at?_trEntry_logSkippedKeysTr_exists at?_stEntry_logSkippedKeysTr
    decTailTr getLocalState_snd decrypt_next_noRatchet_eq)
@@ -106,16 +105,14 @@ private theorem PreservesSkSrcFrom.bind {n₀ : Nat} {α β : Type} {x : Tracefu
     (hx : PreservesSkSrcFrom n₀ x) (hf : ∀ a, PreservesSkSrcFrom n₀ (f a)) :
     PreservesSkSrcFrom n₀ (x >>= f) := by
   intro tr hn₀ hsk
-  have hle : tr.length ≤ (x.run tr).2.val.length :=
-    Trace.length_le tr (x.run tr).2.val (x.run tr).2.property
+  have hle : tr.length ≤ (x.run tr).2.val.length := Trace.length_le tr (x.run tr).2.val (x.run tr).2.property
   have h1 := hx tr hn₀ hsk
   rw [Traceful.run_bind]
   rcases h : x.run tr with ⟨_ | a, trMid, _⟩
   · rw [h] at h1; exact h1
   · rw [h] at h1 hle; exact hf a trMid (Nat.le_trans hn₀ hle) h1
 
-private theorem PreservesSkSrcFrom.prodCasesOn {n₀ : Nat} {α β γ : Type}
-    (p : α × β) (f : α → β → Traceful γ)
+private theorem PreservesSkSrcFrom.prodCasesOn {n₀ : Nat} {α β γ : Type} (p : α × β) (f : α → β → Traceful γ)
     (hf : ∀ a b, PreservesSkSrcFrom n₀ (f a b)) :
     PreservesSkSrcFrom n₀ (Prod.casesOn p f) := by
   rcases p with ⟨a, b⟩; exact hf a b
@@ -136,8 +133,7 @@ private theorem PreservesSkSrcFrom.logSkippedKeys (s : SessionInfo) (pk : DY.Byt
   exact skippedKeySrcLt_logSkippedKeysTr s pk rIdx src ck n k hsrc hsk
 
 private theorem PreservesSkSrcFrom.bind_getLocalState {n₀ : Nat} {β : Type}
-    (me : Participant) (stH : Nat) {f : TRState → Traceful β}
-    (hf : ∀ st, PreservesSkSrcFrom (stH + 1) (f st)) :
+    (me : Participant) (stH : Nat) {f : TRState → Traceful β} (hf : ∀ st, PreservesSkSrcFrom (stH + 1) (f st)) :
     PreservesSkSrcFrom n₀ (PersistentLocalState.getLocalState me stH >>= f) := by
   intro tr _ hsk
   rw [run_bind_snd, getLocalState_snd]
@@ -150,8 +146,7 @@ private theorem PreservesSkSrcFrom.bind_getLocalState {n₀ : Nat} {β : Type}
     exact hf st tr hlt hsk
 
 private theorem PreservesSkSrcFrom.bobStartTail {n₀ : Nat} (b : Participant) (st : TRState)
-    (msg : TRSignalMsg) (c : RecvChain) (skipped : Nat) (m seed pqSalt : DY.Bytes)
-    (st' : TRState) :
+    (msg : TRSignalMsg) (c : RecvChain) (skipped : Nat) (m seed pqSalt : DY.Bytes) (st' : TRState) :
     PreservesSkSrcFrom n₀ (do
       let childIdx := (← TripleRatchet.traceLength) + skipped + 2
       TripleRatchet.logSkippedKeys (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped
@@ -232,8 +227,7 @@ local macro "tr_sksrc" : tactic => `(tactic| repeat (first
 private theorem PreservesSkSrcFrom.bobStart {n₀ : Nat} (b a : Participant)
     (kh : DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA : Nat)
     (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    PreservesSkSrcFrom n₀
-      (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
+    PreservesSkSrcFrom n₀ (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]; tr_sksrc
 
 theorem skippedKeySrcLt_move_next (m : Move) {tr : ExecTrace} (h : SkippedKeySrcLt tr) :
@@ -248,8 +242,7 @@ theorem skippedKeySrcLt_move_next (m : Move) {tr : ExecTrace} (h : SkippedKeySrc
       (NoNewSk.bind (NoNewSk.aliceStart a b idStateIdx regIdxB bh) fun _ => NoNewSk.pure _)
   | bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown =>
     unfold Move.act
-    exact PreservesSkSrcFrom.bind
-      (PreservesSkSrcFrom.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx)
+    exact PreservesSkSrcFrom.bind (PreservesSkSrcFrom.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx)
       fun _ => PreservesSkSrcFrom.of_noNewSk (NoNewSk.pure _)
   | encrypt me stateIdx coinsLen pqIdx wrap =>
     exact PreservesSkSrcFrom.of_noNewSk (by unfold Move.act TripleRatchet.messageEncrypt; tr_nosk)
@@ -266,20 +259,16 @@ theorem skippedKeySrcLt_move_next (m : Move) {tr : ExecTrace} (h : SkippedKeySrc
     exact PreservesSkSrcFrom.of_noNewSk (by unfold Move.act; tr_nosk)
   | compromiseIK p stateIdx =>
     unfold Move.act
-    exact PreservesSkSrcFrom.of_noNewSk
-      (NoNewSk.bind (NoNewSk.compromiseIK p stateIdx) fun _ => NoNewSk.pure _)
+    exact PreservesSkSrcFrom.of_noNewSk (NoNewSk.bind (NoNewSk.compromiseIK p stateIdx) fun _ => NoNewSk.pure _)
   | compromiseSPK p stateIdx =>
     unfold Move.act
-    exact PreservesSkSrcFrom.of_noNewSk
-      (NoNewSk.bind (NoNewSk.compromiseSPK p stateIdx) fun _ => NoNewSk.pure _)
+    exact PreservesSkSrcFrom.of_noNewSk (NoNewSk.bind (NoNewSk.compromiseSPK p stateIdx) fun _ => NoNewSk.pure _)
   | compromisePQSPK p stateIdx =>
     unfold Move.act
-    exact PreservesSkSrcFrom.of_noNewSk
-      (NoNewSk.bind (NoNewSk.compromisePQSPK p stateIdx) fun _ => NoNewSk.pure _)
+    exact PreservesSkSrcFrom.of_noNewSk (NoNewSk.bind (NoNewSk.compromisePQSPK p stateIdx) fun _ => NoNewSk.pure _)
   | compromiseOPK p stateIdx =>
     unfold Move.act
-    exact PreservesSkSrcFrom.of_noNewSk
-      (NoNewSk.bind (NoNewSk.compromiseOPK p stateIdx) fun _ => NoNewSk.pure _)
+    exact PreservesSkSrcFrom.of_noNewSk (NoNewSk.bind (NoNewSk.compromiseOPK p stateIdx) fun _ => NoNewSk.pure _)
   | exposeKey me stateIdx k =>
     exact PreservesSkSrcFrom.of_noNewSk (by unfold Move.act TripleRatchet.exposeKey; tr_nosk)
   | exposeSpqr me stateIdx =>
@@ -295,15 +284,13 @@ theorem skippedKeySrcLt_move_next (m : Move) {tr : ExecTrace} (h : SkippedKeySrc
 
 theorem skippedKeySrcLt_setupTrace (r₀ : ProtocolSetup) : SkippedKeySrcLt (setupTrace r₀) := by
   unfold setupTrace
-  exact skippedKeySrcLt_move_next (.setup r₀.alice r₀.bob r₀.withOpk)
-    (fun _ _ _ _ _ _ i h => by
+  exact skippedKeySrcLt_move_next (.setup r₀.alice r₀.bob r₀.withOpk) (fun _ _ _ _ _ _ i h => by
       have hlen := Trace.at?_eq_some_implies_length_le (EntryT := TREntry) (Trace.nil : ExecTrace) i
       rw [DY.Trace.EventLoggedAt_eq_1] at h
       rw [h, DY.Trace.length_eq_1] at hlen
       omega)
 
-theorem skippedKeySrcLt_runTrace (r₀ : ProtocolSetup) (ms : List Move) :
-    SkippedKeySrcLt (runTraceMoves r₀ ms) := by
+theorem skippedKeySrcLt_runTrace (r₀ : ProtocolSetup) (ms : List Move) : SkippedKeySrcLt (runTraceMoves r₀ ms) := by
   induction ms using List.reverseRecOn with
   | nil => exact skippedKeySrcLt_setupTrace r₀
   | append_singleton ms m ih =>
@@ -314,8 +301,7 @@ theorem skippedKeySrcLt_runTrace (r₀ : ProtocolSetup) (ms : List Move) :
 
 theorem skippedInstallByteFresh_snoc_of_noNewSk'
     (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (r₀ : ProtocolSetup) (ms : List Move) (m : Move)
-    (hno_new : NoNewSkSnoc r₀ ms m)
+    (r₀ : ProtocolSetup) (ms : List Move) (m : Move) (hno_new : NoNewSkSnoc r₀ ms m)
     (h1 : SkippedInstallByteFresh interpretation S g r₀ ms) :
     SkippedInstallByteFresh interpretation S g r₀ (ms ++ [m]) := by
   have hle : runTraceMoves r₀ ms ≤ runTraceMoves r₀ (ms ++ [m]) := by
@@ -327,18 +313,15 @@ theorem skippedInstallByteFresh_snoc_of_noNewSk'
 theorem skippedInstallByteFresh_encrypt'
     (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (r₀ : ProtocolSetup) (ms : List Move) (me : Participant) (stH coinsLen pqIdx : Nat)
-    (wrap : Option (Nat × Nat) := none)
-    (h1 : SkippedInstallByteFresh interpretation S g r₀ ms) :
+    (wrap : Option (Nat × Nat) := none) (h1 : SkippedInstallByteFresh interpretation S g r₀ ms) :
     SkippedInstallByteFresh interpretation S g r₀ (ms ++ [.encrypt me stH coinsLen pqIdx wrap]) :=
   skippedInstallByteFresh_snoc_of_noNewSk' interpretation S g r₀ ms _
     (noNewSkSnoc_encrypt r₀ ms me stH coinsLen pqIdx wrap) h1
 
 theorem skippedInstallByteFresh_decryptSkipped'
     (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (r₀ : ProtocolSetup) (ms : List Move)
-    (me : Participant) (stH msgH evH pqIdx : Nat) (spqrMsgIdx : UInt32)
-    (wrapped : Bool := false)
-    (h1 : SkippedInstallByteFresh interpretation S g r₀ ms) :
+    (r₀ : ProtocolSetup) (ms : List Move) (me : Participant) (stH msgH evH pqIdx : Nat) (spqrMsgIdx : UInt32)
+    (wrapped : Bool := false) (h1 : SkippedInstallByteFresh interpretation S g r₀ ms) :
     SkippedInstallByteFresh interpretation S g r₀
       (ms ++ [.decryptSkipped me stH msgH evH pqIdx spqrMsgIdx wrapped]) :=
   skippedInstallByteFresh_snoc_of_noNewSk' interpretation S g r₀ ms _

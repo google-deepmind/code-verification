@@ -39,10 +39,10 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.ProtoEncodeMsg
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails Reaches sepConj_mono_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyAtom memcpyUninitSpec memcpy_uninit_sym_ok)
 open CryptoVerification.LibsignalSpqrV1 (
   ChainParamsPB ProtoAuthenticator EpochDirectionPB

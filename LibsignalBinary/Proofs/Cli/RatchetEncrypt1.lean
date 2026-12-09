@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 public section
 
-open Carbon (AbiCallOk AbiSpec CalleeSavedPreserved Dfrac Entails MachineRegs Reaches Reaches_ptsTo_va_bound SepPersistent SepProp StackBelow emp emp_sepConj pers_dup ptsTo ptsToU128 ptsToU32 ptsToU64 ptsToU8 ptsToUninit ptsTo_append pure_sepConj_elim_left pure_sepConj_intro_left regsOwn sepConj sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro sepExists_mono sepExists_sepConj_left sepExists_sepConj_right sepImp sepImp_intro sepImp_mp)
+open AtomSep (AbiCallOk AbiSpec CalleeSavedPreserved Dfrac Entails MachineRegs Reaches Reaches_ptsTo_va_bound SepPersistent SepProp StackBelow emp emp_sepConj pers_dup ptsTo ptsToU128 ptsToU32 ptsToU64 ptsToU8 ptsToUninit ptsTo_append pure_sepConj_elim_left pure_sepConj_intro_left regsOwn sepConj sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro sepExists_mono sepExists_sepConj_left sepExists_sepConj_right sepImp sepImp_intro sepImp_mp)
 
 namespace LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 
@@ -58,11 +58,11 @@ open LibsignalBinary.Proofs.Cli.RatchetClone0 (
 
 theorem leBytes64_word64_exact {xs : List (BitVec 8)} (h : xs.length = 8) :
     leBytes64 (word64OfBytesLE xs 0) = xs := by
-  rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
+  rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
 
 theorem leBytes128_word128_exact {xs : List (BitVec 8)} (h : xs.length = 16) :
     leBytes128 (word128OfBytesLE xs 0) = xs := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
 
 theorem split_ptsTo_word64 (p : BitVec 64) {bs : List (BitVec 8)} {n : Nat}
     (hlen : bs.length = 8 + n) (hbnd : 8 + n ≤ 2 ^ 64 := by decide) :
@@ -70,7 +70,7 @@ theorem split_ptsTo_word64 (p : BitVec 64) {bs : List (BitVec 8)} {n : Nat}
       (ptsToU64 p .full (word64OfBytesLE bs 0) ∗ ptsTo (p + 8#64) .full (bs.drop 8)) := by
   have hbs : bs = bs.take 8 ++ bs.drop 8 := (List.take_append_drop 8 bs).symm
   have hw : leBytes64 (word64OfBytesLE bs 0) = bs.take 8 := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero]
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero]
   have happ := ptsTo_append (addr := p) (dq := .full) (bs1 := bs.take 8) (bs2 := bs.drop 8)
     (by simp [hlen]; omega)
   unfold ptsToU64; rw [← hbs, show (bs.take 8).length = 8 by simp [hlen], ← hw] at happ
@@ -82,7 +82,7 @@ theorem split_ptsTo_word128 (p : BitVec 64) {bs : List (BitVec 8)} {n : Nat}
       (ptsToU128 p .full (word128OfBytesLE bs 0) ∗ ptsTo (p + 16#64) .full (bs.drop 16)) := by
   have hbs : bs = bs.take 16 ++ bs.drop 16 := (List.take_append_drop 16 bs).symm
   have hw : leBytes128 (word128OfBytesLE bs 0) = bs.take 16 := by
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero]
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero]
   have happ := ptsTo_append (addr := p) (dq := .full) (bs1 := bs.take 16) (bs2 := bs.drop 16)
     (by simp [hlen]; omega)
   unfold ptsToU128; rw [← hbs, show (bs.take 16).length = 16 by simp [hlen], ← hw] at happ
@@ -93,7 +93,7 @@ theorem reaches_materialize_uninit {onExit : ProcessOutcome → Prop} {pc : BitV
     (hperm : P ⊢ ptsToUninit addr len ∗ R)
     (hk : ∀ bs : List (BitVec 8), bs.length = len → Reaches onExit pc (ptsTo addr .full bs ∗ R) post) :
     Reaches onExit pc P post :=
-  Carbon.Reaches.mono_pre hperm (Carbon.Reaches.materialize_uninit addr len hk)
+  AtomSep.Reaches.mono_pre hperm (AtomSep.Reaches.materialize_uninit addr len hk)
 
 theorem reaches_ptsTo_lt_pow64 {onExit : ProcessOutcome → Prop} {pc ptr : BitVec 64}
     {dq : Dfrac} {bs : List (BitVec 8)} {P R : SepProp} {post : BitVec 64 → SepProp}
@@ -101,8 +101,8 @@ theorem reaches_ptsTo_lt_pow64 {onExit : ProcessOutcome → Prop} {pc ptr : BitV
     (hk : ptr.toNat + bs.length < 2 ^ 64 → Reaches onExit pc (ptsTo ptr dq bs ∗ R) post) :
     Reaches onExit pc P post := by
   by_cases hnil : bs = []
-  · exact Carbon.Reaches.mono_pre hperm (hk (by subst hnil; simp only [List.length_nil, Nat.add_zero]; exact ptr.isLt))
-  · exact Carbon.Reaches.mono_pre hperm (Reaches_ptsTo_va_bound hnil fun hva =>
+  · exact AtomSep.Reaches.mono_pre hperm (hk (by subst hnil; simp only [List.length_nil, Nat.add_zero]; exact ptr.isLt))
+  · exact AtomSep.Reaches.mono_pre hperm (Reaches_ptsTo_va_bound hnil fun hva =>
       hk (by change ptr.toNat + bs.length ≤ 2 ^ 48 at hva; omega))
 
 /-- Saved `x19..x30` callee-saved register area (`96 = 0x60` B) at `fpBase` (`= rb0.sp - 0x60`). -/
@@ -127,14 +127,14 @@ theorem reaches_of_abiCallOk_frame {onExit : ProcessOutcome → Prop} {entry : B
     Reaches onExit entry (ctx ∗ regsOwn rb ∗ StackBelow rb0.sp cap ∗ P)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
         regsOwn rb' ∗ StackBelow rb0.sp cap ∗ Q rb') := by
-  have hf := (Carbon.AbiCallOk.frame F hok) rb cap hsp hneed
-  dsimp only [Carbon.AbiSpec.frame] at hf
+  have hf := (AtomSep.AbiCallOk.frame F hok) rb cap hsp hneed
+  dsimp only [AtomSep.AbiSpec.frame] at hf
   rw [hsp_eq, hx30_eq] at hf
-  refine Carbon.Reaches.mono_pre
+  refine AtomSep.Reaches.mono_pre
     (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ hpre))) ?_
-  refine Carbon.Reaches.mono_post (fun _ => sepConj_mono_right _ (sepExists_mono fun rb' => ?_)) hf
+  refine AtomSep.Reaches.mono_post (fun _ => sepConj_mono_right _ (sepExists_mono fun rb' => ?_)) hf
   refine pure_sepConj_elim_left fun hcs =>
-    pure_sepConj_intro_left (Carbon.CalleeSavedPreserved.trans hcs0 hcs) ?_
+    pure_sepConj_intro_left (AtomSep.CalleeSavedPreserved.trans hcs0 hcs) ?_
   exact sepConj_mono_right _ (sepConj_mono_right _ (hpost rb' hcs))
 
 /-- Sequence an indirect `blr` call whose target PC is already `entry` and return address `rb.x30 = nextPc`. -/
@@ -147,21 +147,21 @@ theorem reaches_blr_call {onExit : ProcessOutcome → Prop} {entry nextPc : BitV
     (hcont : ∀ rb', CalleeSavedPreserved rb rb' →
       Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb rb' ∗ Frame) post) :
     Reaches onExit entry P post := by
-  have hf := (Carbon.AbiCallOk.frame Frame hok) rb cap hsp hneed
-  dsimp only [Carbon.AbiSpec.frame] at hf; rw [hx30] at hf
+  have hf := (AtomSep.AbiCallOk.frame Frame hok) rb cap hsp hneed
+  dsimp only [AtomSep.AbiSpec.frame] at hf; rw [hx30] at hf
   have hdup : (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb ∗ Frame) ⊢
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ (spec.pre rb ∗ Frame)) ∗ ctx := by
-    refine Carbon.Entails.trans (sepConj_mono_left _ (Carbon.Entails.of_eq (pers_dup ctx))) ?_; sep_perm
-  refine Carbon.Reaches.mono_pre (Carbon.Entails.trans hpre hdup) (Carbon.Reaches.bind (Carbon.Reaches.frame ctx hf) fun pc' => ?_)
+    refine AtomSep.Entails.trans (sepConj_mono_left _ (AtomSep.Entails.of_eq (pers_dup ctx))) ?_; sep_perm
+  refine AtomSep.Reaches.mono_pre (AtomSep.Entails.trans hpre hdup) (AtomSep.Reaches.bind (AtomSep.Reaches.frame ctx hf) fun pc' => ?_)
   have hp : ((⌜pc' = nextPc⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
       regsOwn rb' ∗ StackBelow rb.sp cap ∗ (spec.post rb rb' ∗ Frame)) ∗ ctx) ⊢
       ⌜pc' = nextPc⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
         (ctx ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb rb' ∗ Frame) := by
     rw [sepConj_assoc, sepExists_sepConj_left]
     refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_); sep_perm
-  refine Carbon.Reaches.mono_pre hp ?_
-  refine Carbon.Reaches.pure_left fun hpc => ?_; subst hpc
-  exact Carbon.Reaches.exists_left fun rb' => Carbon.Reaches.pure_left fun hcs => hcont rb' hcs
+  refine AtomSep.Reaches.mono_pre hp ?_
+  refine AtomSep.Reaches.pure_left fun hpc => ?_; subst hpc
+  exact AtomSep.Reaches.exists_left fun rb' => AtomSep.Reaches.pure_left fun hcs => hcont rb' hcs
 
 /-! ## 2. `RelocAt` & `RelocHead` Instances for `Ratchet` Envelopes -/
 
@@ -189,7 +189,7 @@ theorem reloc_boxSlice (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) (bs 
       (⌜p.toNat + 16 ≤ 2 ^ 64 ∧ bs.length < 2 ^ 63 ∧ bufPtr ≠ 0#64 ∧ bufPtr.toNat + bs.length ≤ 2 ^ 64⌝ ∗
         ptsToU64 p dq bufPtr ∗ ptsToU64 (p + 8#64) dq (BitVec.ofNat 64 bs.length) ∗
         if bs.length = 0 then emp else ptsTo bufPtr dq bs ∗ if dq = .full then block bufPtr bs.length else emp) := by
-    intro p; dsimp only [Rest]; apply Carbon.Entails.antisymm
+    intro p; dsimp only [Rest]; apply AtomSep.Entails.antisymm
     · refine pure_sepConj_elim_left fun h1 => ?_
       have hp : ((ptsToU64 p dq bufPtr ∗ ptsToU64 (p + 8#64) dq (BitVec.ofNat 64 bs.length)) ∗
           (⌜bs.length < 2 ^ 63 ∧ bufPtr ≠ 0#64 ∧ bufPtr.toNat + bs.length ≤ 2 ^ 64⌝ ∗
@@ -198,7 +198,7 @@ theorem reloc_boxSlice (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) (bs 
             ptsToU64 p dq bufPtr ∗ ptsToU64 (p + 8#64) dq (BitVec.ofNat 64 bs.length) ∗
             if bs.length = 0 then emp else ptsTo bufPtr dq bs ∗ if dq = .full then block bufPtr bs.length else emp) := by sep_perm
       rw [hp]; refine pure_sepConj_elim_left fun ⟨h2, h3, h4⟩ => ?_
-      rw [pure_eq_emp ⟨h1, h2, h3, h4⟩, emp_sepConj]; exact Carbon.Entails.rfl
+      rw [pure_eq_emp ⟨h1, h2, h3, h4⟩, emp_sepConj]; exact AtomSep.Entails.rfl
     · refine pure_sepConj_elim_left fun ⟨h1, h2, h3, h4⟩ => ?_
       rw [pure_eq_emp h1, pure_eq_emp ⟨h2, h3, h4⟩]; sep_perm
   exact reloc_congr heq (reloc_pure (reloc_frame_r Rest (reloc_pair (reloc_u64 dq bufPtr) (reloc_u64 dq _))))
@@ -211,7 +211,7 @@ theorem reloc_optBoxSlice (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)
     intro src dst hdst; dsimp only
     refine pure_sepConj_elim_left fun ⟨_, hl8⟩ => ?_
     have hp := reloc_pair (reloc_u64 dq 0#64) (reloc_ptsTo_len dq tail8 8 hl8) src dst hdst
-    refine Carbon.Entails.trans hp (sepExists_mono fun bs => ?_)
+    refine AtomSep.Entails.trans hp (sepExists_mono fun bs => ?_)
     refine sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_))
     rw [pure_eq_emp ⟨hdst, hl8⟩, emp_sepConj]; exact sepImp_mp _ _
   | some bs => exact reloc_boxSlice block dq bs
@@ -244,7 +244,7 @@ theorem reloc_optPreKeyId (dq : Dfrac) (opt : Option (BitVec 32)) :
     intro src dst hdst; dsimp only
     refine pure_sepConj_elim_left fun ⟨_, hl4⟩ => ?_
     have hp := reloc_pair (reloc_u32 dq 0#32) (reloc_ptsTo_len dq tail4 4 hl4) src dst hdst
-    refine Carbon.Entails.trans hp (sepExists_mono fun bs => ?_)
+    refine AtomSep.Entails.trans hp (sepExists_mono fun bs => ?_)
     refine sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_))
     rw [pure_eq_emp ⟨hdst, hl4⟩, emp_sepConj]; exact sepImp_mp _ _
   | some id =>
@@ -259,7 +259,7 @@ theorem reloc_optKyberPayload (block : BitVec 64 → Nat → SepProp) (dq : Dfra
     intro src dst hdst; dsimp only
     refine pure_sepConj_elim_left fun ⟨_, hl16⟩ => ?_
     have hp := reloc_pair (reloc_u64 dq 0#64) (reloc_ptsTo_len dq tail16 16 hl16) src dst hdst
-    refine Carbon.Entails.trans hp (sepExists_mono fun bs => ?_)
+    refine AtomSep.Entails.trans hp (sepExists_mono fun bs => ?_)
     refine sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_))
     rw [pure_eq_emp ⟨hdst, hl16⟩, emp_sepConj]; exact sepImp_mp _ _
   | some kp =>
@@ -269,7 +269,7 @@ theorem reloc_optKyberPayload (block : BitVec 64 → Nat → SepProp) (dq : Dfra
     have hp := reloc_pair (reloc_pair (reloc_boxSlice block dq kp.ciphertext) (reloc_u32 dq kp.preKeyId))
       (reloc_ptsTo_len dq pad4 4 hl4) src dst hdst
     dsimp only at hp; simp only [sepConj_assoc] at hp
-    refine Carbon.Entails.trans hp (sepExists_mono fun bs => ?_)
+    refine AtomSep.Entails.trans hp (sepExists_mono fun bs => ?_)
     refine sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_))
     rw [pure_eq_emp ⟨hdst, hl4⟩, emp_sepConj]; exact sepImp_mp _ _
 
@@ -290,8 +290,8 @@ theorem relocHead_of_word_tail {w0 : BitVec 64} {nTail : Nat} {pred : BitVec 64 
     by_cases hn0 : nTail = 0
     · subst hn0; simp only [Nat.add_zero]; exact Nat.le_of_lt (dst + 8#64).isLt
     · rw [BitVec.toNat_add, show (8#64 : BitVec 64).toNat = 8 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
-  refine Carbon.Entails.trans (sepConj_mono_right _ (hQ (src + 8#64) (dst + 8#64) hdstQ)) ?_
-  rw [sepExists_sepConj_right]; refine Carbon.Entails.trans ?_ (sepExists_intro _ w0)
+  refine AtomSep.Entails.trans (sepConj_mono_right _ (hQ (src + 8#64) (dst + 8#64) hdstQ)) ?_
+  rw [sepExists_sepConj_right]; refine AtomSep.Entails.trans ?_ (sepExists_intro _ w0)
   refine sepExists_mono fun bsTail => ?_
   have hp : (ptsToU64 src .full w0 ∗ (⌜bsTail.length = nTail⌝ ∗ ptsTo (src + 8#64) .full bsTail ∗
       (ptsTo (dst + 8#64) .full bsTail -∗ Q (dst + 8#64)))) =
@@ -310,16 +310,16 @@ theorem relocHead_exists {α : Sort _} {F : α → BitVec 64 → SepProp} {nTail
     (h : ∀ x, RelocHead (F x) nTail pred) :
     RelocHead (fun p => ∃ₛ x, F x p) nTail pred := by
   intro src dst hdst; dsimp only
-  refine sepExists_elim fun x => Carbon.Entails.trans (h x src dst hdst) ?_
+  refine sepExists_elim fun x => AtomSep.Entails.trans (h x src dst hdst) ?_
   refine sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_
   refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_)))
-  exact Carbon.Entails.trans (sepImp_mp _ _) (sepExists_intro (fun y => F y dst) x)
+  exact AtomSep.Entails.trans (sepImp_mp _ _) (sepExists_intro (fun y => F y dst) x)
 
 theorem relocHead_frame_r {P : BitVec 64 → SepProp} {nTail : Nat} {pred : BitVec 64 → Prop}
     (H : SepProp) (h : RelocHead P nTail pred) :
     RelocHead (fun p => P p ∗ H) nTail pred := by
   intro src dst hdst; dsimp only
-  refine Carbon.Entails.trans (sepConj_mono_left H (h src dst hdst)) ?_
+  refine AtomSep.Entails.trans (sepConj_mono_left H (h src dst hdst)) ?_
   rw [sepExists_sepConj_left]; refine sepExists_mono fun w0 => ?_
   rw [sepExists_sepConj_left]; refine sepExists_mono fun bsTail => ?_
   have hp1 : ((⌜pred w0 ∧ bsTail.length = nTail⌝ ∗ ptsToU64 src .full w0 ∗ ptsTo (src + 8#64) .full bsTail ∗
@@ -343,8 +343,8 @@ theorem relocHead_pair {P1 P2 : BitVec 64 → SepProp} {n1 n2 : Nat} {pred : Bit
     by_cases hn2 : n2 = 0
     · subst hn2; simp only [Nat.add_zero]; exact Nat.le_of_lt (dst + BitVec.ofNat 64 (8 + n1)).isLt
     · rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  refine Carbon.Entails.trans (sepConj_mono_left _ (h1 src dst hdst1))
-    (Carbon.Entails.trans (sepConj_mono_right _ (h2 (src + BitVec.ofNat 64 (8 + n1)) (dst + BitVec.ofNat 64 (8 + n1)) hdst2)) ?_)
+  refine AtomSep.Entails.trans (sepConj_mono_left _ (h1 src dst hdst1))
+    (AtomSep.Entails.trans (sepConj_mono_right _ (h2 (src + BitVec.ofNat 64 (8 + n1)) (dst + BitVec.ofNat 64 (8 + n1)) hdst2)) ?_)
   rw [sepExists_sepConj_left]; refine sepExists_elim fun w0 => ?_
   rw [sepExists_sepConj_left]; refine sepExists_elim fun bs1 => ?_
   rw [sepExists_sepConj_right]; refine sepExists_elim fun bs2 => ?_
@@ -362,8 +362,8 @@ theorem relocHead_pair {P1 P2 : BitVec 64 → SepProp} {n1 n2 : Nat} {pred : Bit
   have happ_d := ptsTo_append (addr := dst + 8#64) (dq := .full) (bs1 := bs1) (bs2 := bs2) hsum
   rw [hl1, show (src + 8#64) + BitVec.ofNat 64 n1 = src + BitVec.ofNat 64 (8 + n1) by bv_omega] at happ_s
   rw [hl1, show (dst + 8#64) + BitVec.ofNat 64 n1 = dst + BitVec.ofNat 64 (8 + n1) by bv_omega] at happ_d
-  refine Carbon.Entails.trans ?_ (sepExists_intro _ w0)
-  refine Carbon.Entails.trans ?_ (sepExists_intro _ (bs1 ++ bs2))
+  refine AtomSep.Entails.trans ?_ (sepExists_intro _ w0)
+  refine AtomSep.Entails.trans ?_ (sepExists_intro _ (bs1 ++ bs2))
   rw [pure_eq_emp ⟨hw0, by simp [hl1, hl2]⟩, emp_sepConj, happ_s]
   refine sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_))
   rw [happ_d]
@@ -380,13 +380,13 @@ theorem relocAt_of_relocHead {P : BitVec 64 → SepProp} {nTail : Nat} {pred : B
     (h : RelocHead P nTail pred) (hbnd : 8 + nTail ≤ 2 ^ 64 := by decide) :
     RelocAt P .full (8 + nTail) := by
   intro src dst hdst
-  refine Carbon.Entails.trans (h src dst hdst) (sepExists_elim fun w0 => sepExists_elim fun bsTail => ?_)
+  refine AtomSep.Entails.trans (h src dst hdst) (sepExists_elim fun w0 => sepExists_elim fun bsTail => ?_)
   refine pure_sepConj_elim_left fun ⟨_, hl⟩ => ?_
   have happ_s := (ptsTo_append (addr := src) (dq := .full) (bs1 := leBytes64 w0) (bs2 := bsTail) (by simp [hl]; omega)).symm
   have happ_d := ptsTo_append (addr := dst) (dq := .full) (bs1 := leBytes64 w0) (bs2 := bsTail) (by simp [hl]; omega)
   unfold ptsToU64 at *
   rw [show (leBytes64 w0).length = 8 from rfl] at happ_s happ_d
-  refine Carbon.Entails.trans ?_ (sepExists_intro _ (leBytes64 w0 ++ bsTail))
+  refine AtomSep.Entails.trans ?_ (sepExists_intro _ (leBytes64 w0 ++ bsTail))
   rw [pure_eq_emp (by simp [hl]), emp_sepConj, ← sepConj_assoc, happ_s]
   refine sepConj_mono_right _ (sepImp_intro ?_); rw [happ_d]; exact sepImp_mp _ _
 
@@ -424,7 +424,7 @@ theorem relocHead_vecU8 (block : BitVec 64 → Nat → SepProp) (bs : List (BitV
         (reloc_pair (reloc_u64 .full bufPtr) (reloc_u64 .full (BitVec.ofNat 64 bs.length))))
   have hsub := relocHead_frame_r
     (if cap = 0 then emp else ptsTo bufPtr .full bs ∗
-      if Carbon.Dfrac.full = .full then ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap else emp)
+      if AtomSep.Dfrac.full = .full then ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap else emp)
     hwt src dst hdst
   dsimp only at hsub
   rw [show (src + 8#64) + 8#64 = src + 16#64 by bv_omega,
@@ -432,15 +432,15 @@ theorem relocHead_vecU8 (block : BitVec 64 → Nat → SepProp) (bs : List (BitV
   have hp_in : (ptsToU64 src .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (src + 8#64) .full bufPtr ∗
       ptsToU64 (src + 16#64) .full (BitVec.ofNat 64 bs.length) ∗
       if cap = 0 then emp else ptsTo bufPtr .full bs ∗
-        if Carbon.Dfrac.full = .full then ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap else emp) =
+        if AtomSep.Dfrac.full = .full then ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap else emp) =
       ((ptsToU64 src .full (BitVec.ofNat 64 cap) ∗ (ptsToU64 (src + 8#64) .full bufPtr ∗
         ptsToU64 (src + 16#64) .full (BitVec.ofNat 64 bs.length))) ∗
       if cap = 0 then emp else ptsTo bufPtr .full bs ∗
-        if Carbon.Dfrac.full = .full then ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap else emp) := by sep_perm
-  rw [hp_in]; refine Carbon.Entails.trans hsub (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_)
+        if AtomSep.Dfrac.full = .full then ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap else emp) := by sep_perm
+  rw [hp_in]; refine AtomSep.Entails.trans hsub (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_)
   refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_)))
   rw [pure_eq_emp ⟨hdst, hle, hc63, hne, hbnd⟩, emp_sepConj]
-  exact Carbon.Entails.trans (sepImp_mp _ _) (by sep_perm)
+  exact AtomSep.Entails.trans (sepImp_mp _ _) (by sep_perm)
 
 theorem relocHead_speVal (block : BitVec 64 → Nat → SepProp) (rv : SpeRuntimeVal) :
     RelocHead (fun p => SignalProtocolErrorValOwn block p .full rv) 40 IsNonReadyPollWord := by
@@ -453,7 +453,7 @@ theorem relocHead_speVal (block : BitVec 64 → Nat → SepProp) (rv : SpeRuntim
     have hwt : RelocHead _ 40 IsNonReadyPollWord :=
       relocHead_of_word_tail (speTag_nonReady hle34) (reloc_ptsTo_len .full payload40 40 hl40)
     have hp := hwt src dst hdst
-    refine Carbon.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_)
+    refine AtomSep.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_)
     refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_)))
     dsimp only; rw [pure_eq_emp ⟨hdst, htag, hl40⟩, emp_sepConj]; exact sepImp_mp _ _
   | withString tag strBytes tail16 =>
@@ -468,10 +468,10 @@ theorem relocHead_speVal (block : BitVec 64 → Nat → SepProp) (rv : SpeRuntim
     have hp := hwt src dst hdst; dsimp only at hp
     rw [show (src + 8#64) + 24#64 = src + 32#64 by bv_omega,
       show (dst + 8#64) + 24#64 = dst + 32#64 by bv_omega] at hp
-    refine Carbon.Entails.trans (by sep_perm) (Carbon.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_))
+    refine AtomSep.Entails.trans (by sep_perm) (AtomSep.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_))
     refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_)))
     dsimp only; rw [pure_eq_emp ⟨hdst, htag, hl16⟩, emp_sepConj]
-    exact Carbon.Entails.trans (sepImp_mp _ _) (by sep_perm)
+    exact AtomSep.Entails.trans (sepImp_mp _ _) (by sep_perm)
   | sessionNotFound addrOpt tail =>
     cases addrOpt with
     | none =>
@@ -481,21 +481,21 @@ theorem relocHead_speVal (block : BitVec 64 → Nat → SepProp) (rv : SpeRuntim
       have hwt : RelocHead _ 40 IsNonReadyPollWord :=
         relocHead_of_word_tail hnw (reloc_ptsTo_len .full tail 40 hl40)
       have hp := hwt src dst hdst
-      refine Carbon.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_)
+      refine AtomSep.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_)
       refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_)))
       dsimp only; rw [pure_eq_emp ⟨hdst, hl40⟩, emp_sepConj]; exact sepImp_mp _ _
     | some nameBytes =>
       dsimp only [SignalProtocolErrorValOwn]; intro src dst hdst
       refine pure_sepConj_elim_left fun ⟨_, hl24⟩ => ?_
       have hv : RelocHead (fun p => RustVecU8Own block p .full nameBytes) 16 IsNonReadyPollWord := by
-        intro s d hd; refine Carbon.Entails.trans (relocHead_vecU8 block nameBytes s d hd) ?_
+        intro s d hd; refine AtomSep.Entails.trans (relocHead_vecU8 block nameBytes s d hd) ?_
         refine sepExists_mono fun w0 => sepExists_mono fun bs => ?_
         refine pure_sepConj_elim_left fun ⟨hc, hl⟩ => ?_
-        rw [pure_eq_emp ⟨⟨hc.2.1, hc.2.2⟩, hl⟩, emp_sepConj]; exact Carbon.Entails.rfl
+        rw [pure_eq_emp ⟨⟨hc.2.1, hc.2.2⟩, hl⟩, emp_sepConj]; exact AtomSep.Entails.rfl
       have hwt : RelocHead _ 40 IsNonReadyPollWord :=
         relocHead_pair hv (reloc_ptsTo_len .full tail 24 hl24)
       have hp := hwt src dst hdst; dsimp only at hp
-      refine Carbon.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_)
+      refine AtomSep.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_)
       refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_)))
       dsimp only; rw [pure_eq_emp ⟨hdst, hl24⟩, emp_sepConj]; exact sepImp_mp _ _
 
@@ -528,10 +528,10 @@ theorem relocHead_otr (block : BitVec 64 → Nat → SepProp)
   have hwt : RelocHead _ 192 IsVecCapWord := relocHead_pair (relocHead_vecU8 block otr.pqrState) htail
   have hp := hwt src dst hdst; dsimp only at hp
   simp only [show BitVec.ofNat 64 (8 + 16) = 0x18#64 from rfl, BitVec.add_assoc, BitVec.reduceAdd] at hp
-  refine Carbon.Entails.trans (by sep_perm) (Carbon.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_))
+  refine AtomSep.Entails.trans (by sep_perm) (AtomSep.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_))
   refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_)))
   rw [pure_eq_emp ⟨hdst, hl7⟩, emp_sepConj]
-  exact Carbon.Entails.trans (sepImp_mp _ _) (by sep_perm)
+  exact AtomSep.Entails.trans (sepImp_mp _ _) (by sep_perm)
 
 theorem relocHead_signalMessage (block : BitVec 64 → Nat → SepProp)
     (sm : SignalMessage) (addrs : Option (List (BitVec 8))) :
@@ -560,10 +560,10 @@ theorem relocHead_signalMessage (block : BitVec 64 → Nat → SepProp)
   have hwt : RelocHead _ 112 IsVecCapWord := relocHead_pair (relocHead_vecU8 block sm.pqRatchet) htail
   have hp := hwt src dst hdst; dsimp only at hp
   simp only [show BitVec.ofNat 64 (8 + 16) = 0x18#64 from rfl, BitVec.add_assoc, BitVec.reduceAdd] at hp
-  refine Carbon.Entails.trans (by sep_perm) (Carbon.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_))
+  refine AtomSep.Entails.trans (by sep_perm) (AtomSep.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_))
   refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_)))
   rw [pure_eq_emp ⟨hdst, hl7⟩, emp_sepConj]
-  exact Carbon.Entails.trans (sepImp_mp _ _) (by sep_perm)
+  exact AtomSep.Entails.trans (sepImp_mp _ _) (by sep_perm)
 
 theorem relocHead_pksm (block : BitVec 64 → Nat → SepProp)
     (pm : PreKeySignalMessage) (innerAddrs : Option (List (BitVec 8))) :
@@ -595,10 +595,10 @@ theorem relocHead_pksm (block : BitVec 64 → Nat → SepProp)
     relocHead_pair (relocHead_signalMessage block pm.message innerAddrs) htail
   have hp := hwt src dst hdst; dsimp only at hp
   simp only [show BitVec.ofNat 64 (8 + 112) = 0x78#64 from rfl, BitVec.add_assoc, BitVec.reduceAdd] at hp
-  refine Carbon.Entails.trans (by sep_perm) (Carbon.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_))
+  refine AtomSep.Entails.trans (by sep_perm) (AtomSep.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_))
   refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_)))
   rw [pure_eq_emp ⟨hdst, hl7⟩, emp_sepConj]
-  exact Carbon.Entails.trans (sepImp_mp _ _) (by sep_perm)
+  exact AtomSep.Entails.trans (sepImp_mp _ _) (by sep_perm)
 
 theorem relocHead_ciphertextMessage (block : BitVec 64 → Nat → SepProp) (cm : CiphertextMessageVal) :
     RelocHead (fun p => CiphertextMessageOwn block p .full cm) 240 IsNonReadyPollWord := by
@@ -615,16 +615,16 @@ theorem relocHead_ciphertextMessage (block : BitVec 64 → Nat → SepProp) (cm 
     have hp := hwt src dst hdst; dsimp only at hp
     rw [show (src + 8#64) + 0x78#64 = src + 0x80#64 by bv_omega,
       show (dst + 8#64) + 0x78#64 = dst + 0x80#64 by bv_omega] at hp
-    refine Carbon.Entails.trans (by sep_perm) (Carbon.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_))
+    refine AtomSep.Entails.trans (by sep_perm) (AtomSep.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_))
     refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_)))
     rw [pure_eq_emp ⟨hdst, hl120⟩, emp_sepConj]
-    exact Carbon.Entails.trans (sepImp_mp _ _) (by sep_perm)
+    exact AtomSep.Entails.trans (sepImp_mp _ _) (by sep_perm)
   | preKey pm innerAddrs =>
     intro src dst hdst
-    refine Carbon.Entails.trans (relocHead_pksm block pm innerAddrs src dst hdst) ?_
+    refine AtomSep.Entails.trans (relocHead_pksm block pm innerAddrs src dst hdst) ?_
     refine sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_
     refine pure_sepConj_elim_left fun ⟨hc, hl⟩ => ?_
-    rw [pure_eq_emp ⟨⟨hc.2.1, hc.2.2⟩, hl⟩, emp_sepConj]; exact Carbon.Entails.rfl
+    rw [pure_eq_emp ⟨⟨hc.2.1, hc.2.2⟩, hl⟩, emp_sepConj]; exact AtomSep.Entails.rfl
 
 theorem relocHead_sessionStructure (block : BitVec 64 → Nat → SepProp) (sd : ProtoSessionData) :
     RelocHead (fun p => SessionStructureOwn block p .full sd) 336 IsVecCapWord := by
@@ -660,9 +660,9 @@ theorem relocHead_sessionStructure (block : BitVec 64 → Nat → SepProp) (sd :
   have hwt : RelocHead _ 336 IsVecCapWord := relocHead_pair (relocHead_vecU8 block sd.localIdentityPublic) hTail
   have hp := hwt src dst hdst; dsimp only [Tail] at hp
   simp only [show BitVec.ofNat 64 (8 + 16) = 0x18#64 from rfl, BitVec.add_assoc, BitVec.reduceAdd] at hp
-  refine Carbon.Entails.trans (by sep_perm) (Carbon.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_))
+  refine AtomSep.Entails.trans (by sep_perm) (AtomSep.Entails.trans hp (sepExists_mono fun w0 => sepExists_mono fun bsTail => ?_))
   refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepImp_intro ?_)))
   rw [pure_eq_emp hdst, emp_sepConj]
-  exact Carbon.Entails.trans (sepImp_mp _ _) (by sep_perm)
+  exact AtomSep.Entails.trans (sepImp_mp _ _) (by sep_perm)
 
 end LibsignalBinary.Proofs.Cli.RatchetEncrypt1

@@ -35,8 +35,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdExit
 
 open Lean Meta Elab Tactic
 open Arm64 (leBytes128)
-open Carbon (SepProp sepConj Reaches regsOwn MachineRegs SimdRegs ptsTo)
-open Carbon.ObjLink (CodeAtomLoaded)
+open AtomSep (SepProp sepConj Reaches regsOwn MachineRegs SimdRegs ptsTo)
+open AtomSep.ObjLink (CodeAtomLoaded)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (dup8x16)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdMem (polySlot8)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdMemStep (canonBv64Addr)
@@ -49,7 +49,7 @@ elab "pull_poly32_out " atomId:ident outTerm:term : tactic => do
   mvarId.withContext do
     let atomNm ← resolveGlobalConstNoOverload atomId
     let atomConst := mkConst atomNm
-    let outExpr ← elabTerm outTerm (some Carbon.SymExecImpl.bv64Type)
+    let outExpr ← elabTerm outTerm (some AtomSep.SymExecImpl.bv64Type)
     let (outRoot, outBase, _) ← canonBv64Addr (← instantiateMVars outExpr)
     let goalTy := (← instantiateMVars (← mvarId.getType)).cleanupAnnotations
     unless goalTy.isAppOfArity ``Reaches 4 do
@@ -58,7 +58,7 @@ elab "pull_poly32_out " atomId:ident outTerm:term : tactic => do
     let pc := goalTy.getArg! 1
     let P := goalTy.getArg! 2
     let post := goalTy.getArg! 3
-    let flat ← Carbon.flattenSepConj P
+    let flat ← AtomSep.flattenSepConj P
     let mut cIdx? : Option Nat := none
     let mut rIdx? : Option Nat := none
     let mut qIdxs : Array (Option Nat) := #[none, none, none, none]
@@ -82,7 +82,7 @@ elab "pull_poly32_out " atomId:ident outTerm:term : tactic => do
       let some qi := qIdxs[k]! | throwError "pull_poly32_out: missing polySlot8 quarter {k}"
       idxs := idxs.push qi
       front := front.push flat.atoms[qi]!
-    let (g', _) ← Carbon.SymExecImpl.rearrangeReachesGoal mvarId onExit pc pc none P post
+    let (g', _) ← AtomSep.SymExecImpl.rearrangeReachesGoal mvarId onExit pc pc none P post
       front flat.atoms idxs
     replaceMainGoal [g']
 
@@ -98,14 +98,14 @@ elab "pull_sp_pts16 " startLit:num cntLit:num : tactic => do
     let pc := goalTy.getArg! 1
     let P := goalTy.getArg! 2
     let post := goalTy.getArg! 3
-    let flat ← Carbon.flattenSepConj P
+    let flat ← AtomSep.flattenSepConj P
     let mut spExpr? : Option Expr := none
     for idx in [0 : flat.atoms.size] do
       let a := flat.atoms[idx]!.cleanupAnnotations
       if spExpr?.isNone && a.isAppOfArity ``regsOwn 1 then
         let rbC := (a.getArg! 0).cleanupAnnotations
         if rbC.isAppOfArity ``MachineRegs.mk 35 then
-          let (f34, _) := Carbon.SymExecImpl.extractMachineRegsFields rbC
+          let (f34, _) := AtomSep.SymExecImpl.extractMachineRegsFields rbC
           spExpr? := some f34[31]!
     let some spExpr := spExpr? | throwError "pull_sp_pts16: could not extract sp from regsOwn"
     let (spRoot, spBase, _) ← canonBv64Addr spExpr
@@ -124,7 +124,7 @@ elab "pull_sp_pts16 " startLit:num cntLit:num : tactic => do
         | throwError "pull_sp_pts16: missing ptsTo at sp + 0x{Nat.toDigits 16 (startOff + 16 * i)}"
       idxs := idxs.push si
       front := front.push flat.atoms[si]!
-    let (g', _) ← Carbon.SymExecImpl.rearrangeReachesGoal mvarId onExit pc pc none P post
+    let (g', _) ← AtomSep.SymExecImpl.rearrangeReachesGoal mvarId onExit pc pc none P post
       front flat.atoms idxs
     replaceMainGoal [g']
 
@@ -146,7 +146,7 @@ elab "sever_ntt_lets" : tactic => do
   let (_, g0) ← (← getMainGoal).intros
   let mut curGoal := g0
   let bv32Ty := mkApp (mkConst ``BitVec) (mkNatLit 32)
-  let bv64Ty := Carbon.SymExecImpl.bv64Type
+  let bv64Ty := AtomSep.SymExecImpl.bv64Type
   let bv128Ty := mkApp (mkConst ``BitVec) (mkNatLit 128)
   -- 1. Sever `fpsr`
   curGoal ← curGoal.withContext do
@@ -158,9 +158,9 @@ elab "sever_ntt_lets" : tactic => do
     let r1 := (pC.getArg! 1).cleanupAnnotations
     let rbC := (r1.getArg! 0).cleanupAnnotations.getArg! 0 |>.cleanupAnnotations
     let rTail := r1.getArg! 1
-    let (f34, sv32) := Carbon.SymExecImpl.extractMachineRegsFields rbC
-    let rbBvar := Carbon.SymExecImpl.mkMachineRegsMk (f34.set! 33 (.bvar 0))
-      (Carbon.SymExecImpl.mkSimdRegsMk sv32)
+    let (f34, sv32) := AtomSep.SymExecImpl.extractMachineRegsFields rbC
+    let rbBvar := AtomSep.SymExecImpl.mkMachineRegsMk (f34.set! 33 (.bvar 0))
+      (AtomSep.SymExecImpl.mkSimdRegsMk sv32)
     let bodyTy := mkApp4 (mkConst ``Reaches) onExit pc
       (mkApp2 (mkConst ``sepConj) cSub (mkApp2 (mkConst ``sepConj) (mkApp (mkConst ``regsOwn) rbBvar) rTail))
       post
@@ -250,7 +250,7 @@ elab "simp_ntt_out" "[" rules:Parser.Tactic.simpLemma,* "]" : tactic => withMain
 elab "mlkem_step_big" : tactic => withMainContext do
   let g ← getMainGoal
   let g' ← withOptions (fun o => maxRecDepth.set o 262144) <|
-    Carbon.SymExecImpl.withDeepSliceMode
+    AtomSep.SymExecImpl.withDeepSliceMode
       (LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.stepSingleMlkemInstr g)
   replaceMainGoal [g']
 

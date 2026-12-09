@@ -16,6 +16,8 @@ public import Symbolic.Specifications.Concrete.ExternInterpretation
 /-!
 # Term Concretization
 
+**Trusted: definitions used by the statement.**
+
 Maps symbolic `DY.Bytes` terms of the 12-theory composed model to concrete `HwBytes` (`gamma`),
 paired with each term's structural `shape` and non-opaque subterm `memo` (`gamma'`). Algebraic
 constructors evaluate as transparent `node`s via `ExternInterpretation`; SPQR, KEM public keys,
@@ -46,6 +48,7 @@ def clampByte (i : Nat) (b : BitVec 8) : BitVec 8 :=
 /-- RFC 7748 scalar clamping on 32-byte scalars (identity on other lengths). -/
 def clamp (k : HwBytes) : HwBytes := if k.length = 32 then k.mapIdx clampByte else k
 
+/-- RFC 7748 u-coordinate of concrete `HwBytes` `b`. -/
 def x25519UCoord (b : HwBytes) : Nat := DY.X25519.uCoord (b.map BitVec.toNat)
 
 /-- `w` encoded as `n` little-endian bytes. -/
@@ -61,6 +64,7 @@ def variantBytes (b : HwBytes) (v : Fin 4) : HwBytes :=
     leBytes 32 (if v.val % 2 = 1 then u' + 2 ^ 255 else u')
   else b
 
+/-- Converts a `ByteArray` into `HwBytes` (`List (BitVec 8)`). -/
 def ofByteArray (b : ByteArray) : HwBytes := b.data.toList.map UInt8.toBitVec
 
 /-- Symbolic literal term carrying `v`. -/
@@ -100,49 +104,62 @@ section Fold
 
 variable (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
 
+/-- Constructs a transparent `ConcretizedTerm` recording `(self, sh, v)` in its `memo`. -/
 def node (v : HwBytes) (self sh : DY.Bytes) (cs : List ConcretizedTerm) : ConcretizedTerm :=
   { bytes := v, shape := sh, memo := (self, sh, v) :: cs.flatMap (·.memo) }
 
+/-- Constructs an opaque `ConcretizedTerm` whose shape collapses to the literal `litOf v`. -/
 def opaqueNode (v : HwBytes) (cs : List ConcretizedTerm) : ConcretizedTerm :=
   { bytes := v, shape := litOf v, memo := cs.flatMap (·.memo) }
 
 /-- Zero-pad or truncate an SPQR message key `k` to the 32-byte HKDF salt (`[]` yields 32 zeros). -/
 def spqrKeyBytes (k : HwBytes) : HwBytes := (k ++ List.replicate 32 0).take 32
 
+/-- Constructs an opaque `ConcretizedTerm` for an SPQR key normalized to 32 bytes via `spqrKeyBytes`. -/
 def spqrKeyNode (v : HwBytes) (cs : List ConcretizedTerm) : ConcretizedTerm := opaqueNode (spqrKeyBytes v) cs
 
+/-- Concretizes a symbolic `Random` term via the ghost assignment `g.σ` (or `[]` if `size = 0`). -/
 def concretizeRandom : DY.Bytes.PartialFunction DY.Random.Random ConcretizedTerm :=
   fun x _ => if x.size = 0 then { bytes := [], shape := litOf [], memo := [] }
     else node (g.σ x.timestamp x.size) x.pack x.pack []
+/-- Concretizes a symbolic `Literal` term to its raw byte sequence. -/
 def concretizeLit : DY.Bytes.PartialFunction DY.Literal.Literal.SubF ConcretizedTerm :=
   fun x _ => node (ofByteArray x.lit) x.pack x.pack []
+/-- Concretizes symbolic concatenation `lhs ‖ rhs` by appending child bytes. -/
 def concretizeConcat : DY.Bytes.PartialFunction DY.Concat.Concat.SubF ConcretizedTerm :=
   fun x rec => let l := rec x.lhs; let r := rec x.rhs
     node (l.bytes ++ r.bytes) x.pack ({ x with lhs := l.shape, rhs := r.shape }).pack [l, r]
+/-- Concretizes `DhPk sk` via `x25519PublicKeySymbol` on the RFC 7748 clamped scalar. -/
 def concretizeDhPk : DY.Bytes.PartialFunction DY.DiffieHellman.DhPk.SubF ConcretizedTerm :=
   fun x rec => let s := rec x.sk
     node ((interpretation x25519PublicKeySymbol [clamp s.bytes]).getD []) x.pack
       ({ x with sk := s.shape }).pack [s]
+/-- Concretizes `Dh pk sk` via `x25519AgreementSymbol` on the RFC 7748 clamped scalar and `pk`. -/
 def concretizeDh : DY.Bytes.PartialFunction DY.DiffieHellman.Dh.SubF ConcretizedTerm :=
   fun x rec => let p := rec x.pk; let s := rec x.sk
     node ((interpretation x25519AgreementSymbol [clamp s.bytes, p.bytes]).getD []) x.pack
       ({ x with pk := p.shape, sk := s.shape }).pack [p, s]
+/-- Concretizes `KdfExtract salt ikm` as HMAC-SHA256 using `interpretation`'s SHA-256 compression. -/
 def concretizeKdf : DY.Bytes.PartialFunction DY.KdfExtract.KdfExtract.SubF ConcretizedTerm :=
   fun x rec => let a := rec x.salt; let b := rec x.ikm
     node (hmacWith (sha256CompressFunction interpretation) a.bytes b.bytes) x.pack
       ({ x with salt := a.shape, ikm := b.shape }).pack [a, b]
+/-- Concretizes `SymEnc.Enc key iv msg` via `aesCbcEncryptSymbol` with 16-byte truncated IV. -/
 def concretizeSym : DY.Bytes.PartialFunction DY.SymEnc.Enc.SubF ConcretizedTerm :=
   fun x rec =>
     let k := rec x.key; let i := rec x.iv; let m := rec x.msg
     node ((interpretation aesCbcEncryptSymbol [m.bytes, k.bytes, i.bytes.take 16]).getD []) x.pack
       ({ x with key := k.shape, iv := i.shape, msg := m.shape }).pack [k, i, m]
+/-- Concretizes `Trunc8 input` by taking the first 8 bytes. -/
 def concretizeTrunc : DY.Bytes.PartialFunction DY.Trunc.Trunc8.SubF ConcretizedTerm :=
   fun x rec => let a := rec x.input
     node (a.bytes.take 8) x.pack ({ x with input := a.shape }).pack [a]
+/-- Concretizes `X25519.Variant key variation torsion` via `torsionShift` and `variantBytes`. -/
 def concretizeVariant : DY.Bytes.PartialFunction DY.X25519.Variant.SubF ConcretizedTerm :=
   fun x rec => let k := rec x.key
     node (variantBytes (torsionShift interpretation k.bytes x.torsion) x.variation) x.pack
       ({ x with key := k.shape }).pack [k]
+/-- Concretizes a `TrWireMsg` term to its `SignalMessage` MAC-authenticated wire bytes. -/
 def concretizeTrWire : DY.Bytes.PartialFunction DY.TrWire.TrWireMsg.SubF ConcretizedTerm :=
   fun x rec =>
     let rk := rec x.senderRatchetKey; let ct := rec x.ciphertext; let pq := rec x.pqRatchet
@@ -156,8 +173,10 @@ def concretizeTrWire : DY.Bytes.PartialFunction DY.TrWire.TrWireMsg.SubF Concret
                 encodingVariation := ev }).pack
       [rk, ct, pq]
 
+/-- Concretizes `PQKem.Pk sk` as an opaque node via `S.kemPk`. -/
 def concretizeKemPk : DY.Bytes.PartialFunction DY.PQKem.Pk.SubF ConcretizedTerm :=
   fun x rec => let s := rec x.sk; opaqueNode (S.kemPk s.bytes) [s]
+/-- Concretizes `PQKem.Encap pk entropy` (1568-byte ciphertext prefix when `|entropy| = 32`). -/
 def concretizeKemEncap : DY.Bytes.PartialFunction DY.PQKem.Encap.SubF ConcretizedTerm :=
   fun x rec =>
     let p := rec x.pk; let e := rec x.entropy
@@ -165,6 +184,7 @@ def concretizeKemEncap : DY.Bytes.PartialFunction DY.PQKem.Encap.SubF Concretize
       node (((interpretation kyberEncapsSymbol [p.bytes, e.bytes]).getD []).take 1568)
         x.pack ({ x with pk := p.shape, entropy := e.shape }).pack [p, e]
     else opaqueNode [] [p, e]
+/-- Concretizes `PQKem.SharedSecret pk entropy` (32-byte shared-secret suffix when `|entropy| = 32`). -/
 def concretizeKemSS (_ : OpaqueSymbolSemantics) :
     DY.Bytes.PartialFunction DY.PQKem.SharedSecret.SubF ConcretizedTerm :=
   fun x rec =>
@@ -173,55 +193,75 @@ def concretizeKemSS (_ : OpaqueSymbolSemantics) :
       node (((interpretation kyberEncapsSymbol [p.bytes, e.bytes]).getD []).drop 1568)
         x.pack ({ x with pk := p.shape, entropy := e.shape }).pack [p, e]
     else opaqueNode [] [p, e]
+/-- Concretizes `PQKem.RejKey sk cipher` transparently via `S.kemDecap`. -/
 def concretizeKemRej : DY.Bytes.PartialFunction DY.PQKem.RejKey.SubF ConcretizedTerm :=
   fun x rec =>
     let s := rec x.sk; let c := rec x.cipher
     node (S.kemDecap s.bytes c.bytes)
       x.pack ({ x with sk := s.shape, cipher := c.shape }).pack [s, c]
+/-- Concretizes `Signature.Vk sk` as an opaque node via `S.vk`. -/
 def concretizeVk : DY.Bytes.PartialFunction DY.Signature.Vk.SubF ConcretizedTerm :=
   fun x rec => let s := rec x.sk; opaqueNode (S.vk s.bytes) [s]
+/-- Concretizes `Signature.Sign sk nonce msg` as an opaque node via `S.sign`. -/
 def concretizeSign : DY.Bytes.PartialFunction DY.Signature.Sign.SubF ConcretizedTerm :=
   fun x rec => let s := rec x.sk; let n := rec x.nonce; let m := rec x.msg
     opaqueNode (S.sign s.bytes n.bytes m.bytes) [s, n, m]
+/-- Concretizes `Spqr.InitState` via `S.init`. -/
 def concretizeSpqrInit : DY.Bytes.PartialFunction DY.Spqr.InitState.SubF ConcretizedTerm :=
   fun x rec => let a := rec x.authKey; let p := rec x.params; opaqueNode (S.init a.bytes p.bytes) [a, p]
+/-- Concretizes `Spqr.SendState` via `S.sendState`. -/
 def concretizeSpqrSendState : DY.Bytes.PartialFunction DY.Spqr.SendState.SubF ConcretizedTerm :=
   fun x rec => let a := rec x.st; let b := rec x.coins; opaqueNode (S.sendState a.bytes b.bytes) [a, b]
+/-- Concretizes `Spqr.SendKey` via `S.sendKey`, normalized to 32 bytes. -/
 def concretizeSpqrSendKey : DY.Bytes.PartialFunction DY.Spqr.SendKey.SubF ConcretizedTerm :=
   fun x rec => let a := rec x.st; let b := rec x.coins; spqrKeyNode (S.sendKey a.bytes b.bytes) [a, b]
+/-- Concretizes `Spqr.SendMsg` via `S.sendMsg`. -/
 def concretizeSpqrSendMsg : DY.Bytes.PartialFunction DY.Spqr.SendMsg.SubF ConcretizedTerm :=
   fun x rec => let a := rec x.st; let b := rec x.coins; opaqueNode (S.sendMsg a.bytes b.bytes) [a, b]
+/-- Concretizes `Spqr.RecvState` via `S.recvState`. -/
 def concretizeSpqrRecvState : DY.Bytes.PartialFunction DY.Spqr.RecvState.SubF ConcretizedTerm :=
   fun x rec => let a := rec x.st; let b := rec x.msg; opaqueNode (S.recvState a.bytes b.bytes) [a, b]
+/-- Concretizes `Spqr.RecvKey` via `S.recvKey`, normalized to 32 bytes. -/
 def concretizeSpqrRecvKey : DY.Bytes.PartialFunction DY.Spqr.RecvKey.SubF ConcretizedTerm :=
   fun x rec => let a := rec x.st; let b := rec x.msg; spqrKeyNode (S.recvKey a.bytes b.bytes) [a, b]
+/-- Concretizes `Spqr.ChainKey` via `S.chainKey`, normalized to 32 bytes. -/
 def concretizeSpqrChainKey : DY.Bytes.PartialFunction DY.Spqr.ChainKey.SubF ConcretizedTerm :=
   fun x rec => let a := rec x.authKey; let p := rec x.params; let i := rec x.idx
     spqrKeyNode (S.chainKey a.bytes p.bytes i.bytes) [a, p, i]
 
+/-- Concretization dispatch for the `Literal` sub-functor. -/
 def litFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Literal.SubF.internal id) ConcretizedTerm
   | 0 => concretizeLit
+/-- Concretization dispatch for the `Concat` sub-functor. -/
 def concatFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Concat.SubF.internal id) ConcretizedTerm
   | 0 => concretizeConcat
+/-- Concretization dispatch for the `DiffieHellman` sub-functors (`DhPk`, `Dh`). -/
 def dhFuns : (id : Fin 2) → DY.Bytes.PartialFunction (DY.DiffieHellman.SubF.internal id) ConcretizedTerm
   | 0 => concretizeDhPk interpretation
   | 1 => concretizeDh interpretation
+/-- Concretization dispatch for the `KdfExtract` sub-functor. -/
 def kdfFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.KdfExtract.SubF.internal id) ConcretizedTerm
   | 0 => concretizeKdf interpretation
+/-- Concretization dispatch for the `SymEnc` sub-functor. -/
 def symFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.SymEnc.SubF.internal id) ConcretizedTerm
   | 0 => concretizeSym interpretation
+/-- Concretization dispatch for the `Trunc` sub-functor. -/
 def truncFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Trunc.SubF.internal id) ConcretizedTerm
   | 0 => concretizeTrunc
+/-- Concretization dispatch for the `X25519` sub-functor. -/
 def x25519Funs : (id : Fin 1) → DY.Bytes.PartialFunction (DY.X25519.SubF.internal id) ConcretizedTerm
   | 0 => concretizeVariant interpretation
+/-- Concretization dispatch for the `PQKem` sub-functors (`Pk`, `Encap`, `SharedSecret`, `RejKey`). -/
 def kemFuns : (id : Fin 4) → DY.Bytes.PartialFunction (DY.PQKem.SubF.internal id) ConcretizedTerm
   | 0 => concretizeKemPk S
   | 1 => concretizeKemEncap interpretation
   | 2 => concretizeKemSS interpretation S
   | 3 => concretizeKemRej S
+/-- Concretization dispatch for the `Signature` sub-functors (`Vk`, `Sign`). -/
 def sigFuns : (id : Fin 2) → DY.Bytes.PartialFunction (DY.Signature.SubF.internal id) ConcretizedTerm
   | 0 => concretizeVk S
   | 1 => concretizeSign S
+/-- Concretization dispatch for the 7 `Spqr` sub-functors. -/
 def spqrFuns : (id : Fin 7) → DY.Bytes.PartialFunction (DY.Spqr.SubF.internal id) ConcretizedTerm
   | 0 => concretizeSpqrInit S
   | 1 => concretizeSpqrSendState S
@@ -230,9 +270,11 @@ def spqrFuns : (id : Fin 7) → DY.Bytes.PartialFunction (DY.Spqr.SubF.internal 
   | 4 => concretizeSpqrRecvState S
   | 5 => concretizeSpqrRecvKey S
   | 6 => concretizeSpqrChainKey S
+/-- Concretization dispatch for the `TrWire` sub-functor. -/
 def trWireFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.TrWire.SubF.internal id) ConcretizedTerm
   | 0 => concretizeTrWire g
 
+/-- Combined concretization dispatch across all 12 equational theories of `Composed.SubF`. -/
 def allFuns : (id : Fin 12) →
     DY.Bytes.PartialFunction (DY.Libsignal.Composed.SubF.internal id) ConcretizedTerm
   | 0 => concretizeRandom g
@@ -248,6 +290,7 @@ def allFuns : (id : Fin 12) →
   | 10 => DY.Bytes.PartialFunction.combine (spqrFuns S)
   | 11 => DY.Bytes.PartialFunction.combine (trWireFuns g)
 
+/-- Total fold algebra evaluating every 12-theory `DY.Bytes` term to a `ConcretizedTerm`. -/
 def concretizeAll : DY.Bytes.Function ConcretizedTerm := DY.Bytes.PartialFunction.combine (allFuns interpretation S g)
 
 /-- Concretization of `b` returning `(bytes, shape, memo)`. -/

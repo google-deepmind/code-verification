@@ -12,6 +12,7 @@ module
 public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyCoupling
 import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyGapDh
+import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveShcrHop
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveShallow -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveGapDhPre -- proof-setup: allow-public-import
@@ -41,7 +42,7 @@ open SignalPqxdh (
   GapDhWithSignAdv GapDhWithSign gapDhWithSignExp GapDhWithSignReal
   sampleScalar32 activeIdCount activeSpkCount activeOpkCount activeSendCount activeSendOpkCount
 )
-open SignalPqxdh.Security (kemDecapsFailureTermReal keyInd1KeyAllTestedClean opkSlotFlatIdx)
+open SignalPqxdh.Security (kemDecapsFailureTermActiveReal keyInd1KeyAllTestedClean opkSlotFlatIdx)
 open SignalPqxdh.Security.RoKem (sampleIndexRange)
 open SignalPqxdh.Security.FgGapDh (initSessionSlotIdx)
 open SignalPqxdh.Security.FgGapDh1Key (unifGdhSign)
@@ -685,7 +686,13 @@ theorem ki1KeyActiveGapDhShallow_of_four_legs (S : Setup)
   have hC := keyIndAdvG3_1Key_le_prob_badKeyIndFgAny4_add_corr_1Key S P hP b A
   have hG := prob_badKeyIndFgAny4_1Key_le_gapDhWithSign_active_of_four_legs S P b A
     (hLen P hP b A) (hDh1 P hP b A) (hDh3 P hP b A) (hDh2 P hP b A) (hDh4 P hP b A)
-  have hCorr := prob_hasBadKemCorrRecords_1Key_le S P δ hδ A.1
+  have hCorr :
+      (𝒟[runKeyIndShCrSim1Key S P A.1 >>= fun x =>
+        pure (Proofs.SignalPqxdh.Security.PqxdhDelta.hasBadKemCorrRecords S P
+          x.2.2.initKemRecs x.2.2.recvKemRecs)] {true}).toReal ≤
+        (activeSendCount S b.q_on : ℝ) * (activeSpkCount S b.q_on : ℝ) * δ :=
+    Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveShcrHop.prob_hasBadKemCorrRecords_1Key_le_active
+      S P δ hδ b A
   have hTot :
       (fgActiveTotalIndexCount S b.q_on : ℝ) =
       (activeSpkCount S b.q_on : ℝ) *
@@ -696,9 +703,8 @@ theorem ki1KeyActiveGapDhShallow_of_four_legs (S : Setup)
     push_cast
     ring
   have hTerm :
-      2 * ((S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ) * δ) = kemDecapsFailureTermReal S δ := by
-    unfold kemDecapsFailureTermReal
-    ring
+      (activeSendCount S b.q_on : ℝ) * (activeSpkCount S b.q_on : ℝ) * δ =
+        kemDecapsFailureTermActiveReal S b.q_on δ := rfl
   rw [hTot] at hG
   linarith
 

@@ -42,7 +42,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.BatchV0762
 
-open Arm64 Arm64.Process Arm64.Obj Carbon Carbon.ObjLink
+open Arm64 Arm64.Process Arm64.Obj AtomSep AtomSep.ObjLink
 open VDec.IR VDec.Lift VDec.Extract VDec.High
 
 /-! ## 1. GOT-Slot Relocation Lifting (`gotPair` + Split `adrGotPage` / `ld64GotLo12`) -/

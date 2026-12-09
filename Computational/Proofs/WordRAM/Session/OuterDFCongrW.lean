@@ -12,27 +12,8 @@ module
 public import Computational.Proofs.WordRAM.Session.Fig8LiftCostsClamped  -- proof-setup: allow-public-import SessRedParams/compileSessAdv/compileFig8Adv/SessAdvUnliftSimHoles/OuterDFRedParams appear in public congruence theorems
 public import Computational.Proofs.WordRAM.Session.LinkSlices  -- proof-setup: allow-public-import OuterDFCongrW/SessionFamilyParams/compileSessionReds appear in outerDF_slice_congrW_clamped
 public import Computational.Proofs.WordRAM.Session.MapsCongr  -- proof-setup: allow-public-import AdvEq/AdvEqW/ImplWFit/WFits/Classes appear in public signatures
-import Computational.Proofs.ReductionDsl.OpQuery
-import Computational.Proofs.ReductionDsl.OpQuerySess
-import Computational.Proofs.WordRAM.Compile.Compiled
-import Computational.Proofs.WordRAM.Compile.CompCompile
-import Computational.Proofs.WordRAM.Compile.CompileRed
-import Computational.Proofs.WordRAM.Compile.CompileSim
-import Computational.Proofs.WordRAM.Compile.ExprCompile
-import Computational.Proofs.WordRAM.Compile.ReSamp
-import Computational.Proofs.WordRAM.Compile.ReSampDist
-import Computational.Proofs.WordRAM.Compile.Simulation
-import Computational.Proofs.WordRAM.Compile.StatefulChal
-import Computational.Proofs.WordRAM.Compile.Transducer
-import Computational.Proofs.WordRAM.Compile.UnifSampRand
-import Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic
-import Computational.Proofs.WordRAM.Compile.WireBridge
 import Computational.Proofs.WordRAM.Form1.AdvTransfer
 import Computational.Proofs.WordRAM.Form1.ModelRunSim
-import Computational.Proofs.WordRAM.Session.LiftCompile
-import Computational.Proofs.WordRAM.Session.LiftCompileJ
-import Computational.Proofs.WordRAM.Session.WireBijIso
-import Computational.Proofs.WordRAM.Session.WireTransport
 
 /-!
 # Generic 1-stage `AdvEqW` congruence for `compileSessAdv` and `compileFig8Adv` (`OuterDFCongrW`)
@@ -83,11 +64,9 @@ open CryptoVerification.E2E.RAM (CkaG Fig8DFG FsG PrngG SessPrimArgs advCls advD
   runAdv)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open MainSecurity (BitCodec GameWireCodec OracleRAMTransducer RAMMacros RAMProgram RAMSnapshot
-  RAMWordWindow TransducerWireSpec WireCodec capDec capQ evalRAMPhase nativeWire runRAMHandleLoop
-  stepFuel)
-open ReductionDsl (AtomicBaseUnif Comp CostedReduction Env Expr GameCodec Iface Ops Sig Ty
-  atomicBaseSamplers atomicFig8Ops atomicSessionOps atomicSig ckaTargetIface fig8SmIfaceDF
-  fsaeadHeaderIface handlerImpl isGameQuery prngTargetIface unifSamplers)
+  RAMWordWindow TransducerWireSpec WireCodec capDec evalRAMPhase runRAMHandleLoop stepFuel)
+open ReductionDsl (AtomicBaseUnif Comp CostedReduction Expr GameCodec Iface Ops Sig Ty
+  atomicBaseSamplers atomicFig8Ops atomicSessionOps atomicSig handlerImpl unifSamplers)
 open SessionPrim (SessPrimQuery sessPrimSpec)
 open Computational.Proofs.ReductionDsl.OpQuery (TEmbed WireBij simulateQ_liftRed_eval)
 open Computational.Proofs.ReductionDsl.OpQuerySess (sessTblL)
@@ -99,34 +78,31 @@ open Computational.Proofs.WordRAM.Compile.CompileSim (AllGameQueries AnswersInSI
   compileRedB phaseOKG_coup phaseOKG_of_genOKC run_eq_of_implA_q wireEval_queriesWithin
   wireHandlerImpl_reach_and_queries_qIn)
 open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred gsupp numRegs wireBridge wireEval
-  wireSpec)
+open Computational.Proofs.WordRAM.Compile.Interface (AnsPred numRegs wireBridge wireEval wireSpec)
 open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampI reSampR)
 open Computational.Proofs.WordRAM.Compile.ReSampDist (CoinUnif DEqS eval_reSampR)
 open Computational.Proofs.WordRAM.Compile.Simulation (Coup liftImpl optionT_lift_inj
   runRAMHandleLoop_inl runRAMHandleLoop_inr simulateQ_liftImpl simulateQ_wireHandlerImpl
   stepFuel_nil_of wireHandlerImpl)
 open Computational.Proofs.WordRAM.Compile.StatefulChal (answersIn_implA implA)
-open Computational.Proofs.WordRAM.Compile.Transducer (PhaseOK mkTransducer phaseOK_coup)
+open Computational.Proofs.WordRAM.Compile.Transducer (PhaseOK phaseOK_coup)
 open Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic (atomicSampR_deq)
 open Computational.Proofs.WordRAM.Compile.WireBridge (wireBridge_sound)
 open Computational.Proofs.WordRAM.Form1.AdvTransfer (capChalS run_simulateQ_capQ)
 open Computational.Proofs.WordRAM.Form1.ModelRunSim (SimBound cntSim isQueryBoundP_bind_congr_of_imp
   isQueryBoundP_of_bind_mem_support run_simulateQ_cntSim_query_bind simBound_of_isQueryBoundP
   simulateQ_capQ_eq_of_simBound wQ)
-open Computational.Proofs.WordRAM.Session.ClassesInst (gRedBounded_eval_inr qbClasses)
+open Computational.Proofs.WordRAM.Session.ClassesInst (qbClasses)
 open Computational.Proofs.WordRAM.Session.DslMaps (dslMaps)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (CoinPathSub OuterDFRedParams SessRedParams
   ansOK_sessPt_simAdv coinPathSub_simAdv_reSampR compileFig8Adv compileOuterDF compileRedB_reSampR
-  compileSessAdv deqS_simAdv_of_deqS fig8ToSessOps fig8ToSessOps_eval fig8ToSessOps_totalCost
+  compileSessAdv deqS_simAdv_of_deqS fig8ToSessOps fig8ToSessOps_totalCost
   inlOpsC_eval inlOpsRed liftSessBaseRed liftSessBaseRed_eval ptStbl reSampEC
   runAdv_sessBaseCompileB_advEqW sessBaseIface sessPtWireBij sessReSampFn sessReSampWireBij
   sessReSamp_bridgeCompat withAtomicSmp withBaseSmp)
-open Computational.Proofs.WordRAM.Session.Fig8LiftCosts (OuterDFQOutBounds
-  outerDFQOutBounds_of_bounded)
+open Computational.Proofs.WordRAM.Session.Fig8LiftCosts (outerDFQOutBounds_of_bounded)
 open Computational.Proofs.WordRAM.Session.Fig8LiftCostsClamped (OuterDFUnliftSimHoles
-  SessAdvUnliftSimHoles compileFig8Adv_runAdv_unlift compileSessAdv_runAdv_unlift
-  reSamp_liftSessBase_prim_queryBound_unlift)
+  SessAdvUnliftSimHoles compileSessAdv_runAdv_unlift reSamp_liftSessBase_prim_queryBound_unlift)
 open Computational.Proofs.WordRAM.Session.Fig8WireBij (ckaTarget_fwdU ckaWireBij fig8SmDFWireBij
   fig8SmDF_fwdU fsaeadHeaderWireBij fsaeadHeader_fwdU prngTarget_fwdU prngWireBij)
 open Computational.Proofs.WordRAM.Session.LiftCompile (wireBridgeT wireBridgeT_toQueryImpl)
@@ -136,7 +112,6 @@ open Computational.Proofs.WordRAM.Session.LinkInst (SessionFamilyParams compileS
 open Computational.Proofs.WordRAM.Session.LinkSlices (OuterDFCongrW)
 open Computational.Proofs.WordRAM.Session.MapsCongr (AdvEq AdvEqW Classes ImplWFit WFits advCoin
   advEqW_true_iff)
-open Computational.Proofs.WordRAM.Session.WireTransport (WireIso)
 
 namespace Computational.Proofs.WordRAM.Session.OuterDFCongrW
 
@@ -202,120 +177,136 @@ noncomputable abbrev probeBad {κ α : Type} {G : OracleSpec κ}
   probeBadG false Q_in oa
 
 open Classical in
-private theorem guardAdv_inl {κ α : Type} {G : OracleSpec κ} (d : α) (Q_in : G.Domain → Prop) (u : ℕ)
-    (k : (unifSpec + G).Range (.inl u) → OracleComp (unifSpec + G) α) (fuel : ℕ) :
-    guardAdv d Q_in (liftM ((unifSpec + G).query (.inl u)) >>= k) fuel =
-      ((query (spec := unifSpec + G) (.inl u) : OracleComp (unifSpec + G) (unifSpec.Range u)) >>=
-        fun v => guardAdv d Q_in (k v) fuel) := by
-  dsimp only [guardAdv]
-  rw [construct_query_bind]
+private noncomputable def filterAdv {κ α β : Type} {G : OracleSpec κ}
+    (onPure : α → β) (onZero onBad : β) (Q_in : G.Domain → Prop)
+    (oa : OracleComp (unifSpec + G) α) : ℕ → OracleComp (unifSpec + G) β :=
+  OracleComp.construct (C := fun _ => ℕ → OracleComp (unifSpec + G) β)
+    (fun a _ => pure (onPure a)) (fun q _ rec fuel =>
+      match q with
+      | .inl u => (query (spec := unifSpec + G) (.inl u) :
+          OracleComp (unifSpec + G) (unifSpec.Range u)) >>= fun v => rec v fuel
+      | .inr t => match fuel with
+        | 0 => pure onZero
+        | fuel' + 1 =>
+            if Q_in t then (query (spec := unifSpec + G) (.inr t) :
+              OracleComp (unifSpec + G) (G.Range t)) >>= fun y => rec y fuel'
+            else pure onBad)
+    oa
 
 open Classical in
-private theorem guardAdv_inr_succ {κ α : Type} {G : OracleSpec κ} (d : α) (Q_in : G.Domain → Prop) (t : G.Domain)
+private theorem filterAdv_inl {κ α β : Type} {G : OracleSpec κ}
+    (onPure : α → β) (onZero onBad : β) (Q_in : G.Domain → Prop) (u : ℕ)
+    (k : (unifSpec + G).Range (.inl u) → OracleComp (unifSpec + G) α) (fuel : ℕ) :
+    filterAdv onPure onZero onBad Q_in (liftM ((unifSpec + G).query (.inl u)) >>= k) fuel =
+      ((query (spec := unifSpec + G) (.inl u) : OracleComp (unifSpec + G) (unifSpec.Range u)) >>=
+        fun v => filterAdv onPure onZero onBad Q_in (k v) fuel) := by
+  dsimp only [filterAdv]; rw [construct_query_bind]
+
+open Classical in
+private theorem filterAdv_inr_succ {κ α β : Type} {G : OracleSpec κ}
+    (onPure : α → β) (onZero onBad : β) (Q_in : G.Domain → Prop) (t : G.Domain)
     (k : (unifSpec + G).Range (.inr t) → OracleComp (unifSpec + G) α) (fuel' : ℕ) :
-    guardAdv d Q_in (liftM ((unifSpec + G).query (.inr t)) >>= k) (fuel' + 1) =
+    filterAdv onPure onZero onBad Q_in (liftM ((unifSpec + G).query (.inr t)) >>= k) (fuel' + 1) =
       if Q_in t then
         (query (spec := unifSpec + G) (.inr t) : OracleComp (unifSpec + G) (G.Range t)) >>=
-          fun y => guardAdv d Q_in (k y) fuel'
-      else
-        pure d := by
-  dsimp only [guardAdv]
-  rw [construct_query_bind]
+          fun y => filterAdv onPure onZero onBad Q_in (k y) fuel'
+      else pure onBad := by
+  dsimp only [filterAdv]; rw [construct_query_bind]
 
 open Classical in
-private theorem probeBadG_inl {κ α : Type} {G : OracleSpec κ} (onZero : Bool) (Q_in : G.Domain → Prop) (u : ℕ)
-    (k : (unifSpec + G).Range (.inl u) → OracleComp (unifSpec + G) α) (fuel : ℕ) :
-    probeBadG onZero Q_in (liftM ((unifSpec + G).query (.inl u)) >>= k) fuel =
-      ((query (spec := unifSpec + G) (.inl u) : OracleComp (unifSpec + G) (unifSpec.Range u)) >>=
-        fun v => probeBadG onZero Q_in (k v) fuel) := by
-  dsimp only [probeBadG]
-  rw [construct_query_bind]
+private theorem isQueryBoundP_filterAdv {κ α β : Type} {G : OracleSpec κ}
+    (onPure : α → β) (onZero onBad : β) (Q_in : G.Domain → Prop) (oa : OracleComp (unifSpec + G) α) :
+    ∀ fuel : ℕ, IsQueryBoundP (filterAdv onPure onZero onBad Q_in oa fuel) (fun q => q.isRight = true) fuel := by
+  induction oa using OracleComp.inductionOn with
+  | pure _ => intro _; simp [filterAdv]
+  | query_bind q _ ih =>
+    intro fuel; rcases q with u | t
+    · rw [filterAdv_inl]
+      change IsQueryBoundP (liftM ((unifSpec + G).query (.inl u)) >>= _) _ fuel
+      rw [isQueryBoundP_query_bind_iff]
+      exact ⟨by simp, fun v => by simpa using ih v fuel⟩
+    · cases fuel with
+      | zero => simp [filterAdv]
+      | succ fuel' =>
+        rw [filterAdv_inr_succ]; split_ifs with hQt
+        · change IsQueryBoundP (liftM ((unifSpec + G).query (.inr t)) >>= _) _ (fuel' + 1)
+          rw [isQueryBoundP_query_bind_iff]
+          exact ⟨by simp, fun y => by simpa using ih y fuel'⟩
+        · simp
 
 open Classical in
-private theorem probeBadG_inr_succ {κ α : Type} {G : OracleSpec κ}
-    (onZero : Bool) (Q_in : G.Domain → Prop) (t : G.Domain)
-    (k : (unifSpec + G).Range (.inr t) → OracleComp (unifSpec + G) α) (fuel' : ℕ) :
-    probeBadG onZero Q_in (liftM ((unifSpec + G).query (.inr t)) >>= k) (fuel' + 1) =
-      if Q_in t then
-        (query (spec := unifSpec + G) (.inr t) : OracleComp (unifSpec + G) (G.Range t)) >>=
-          fun y => probeBadG onZero Q_in (k y) fuel'
-      else
-        pure true := by
-  dsimp only [probeBadG]
-  rw [construct_query_bind]
+private theorem allGameQueries_filterAdv {κ α β : Type} {G : OracleSpec κ}
+    (onPure : α → β) (onZero onBad : β) (Q_in : G.Domain → Prop) (oa : OracleComp (unifSpec + G) α) :
+    ∀ fuel : ℕ, AllGameQueries Q_in (filterAdv onPure onZero onBad Q_in oa fuel) := by
+  induction oa using OracleComp.inductionOn with
+  | pure _ => intro _; simp [filterAdv, AllGameQueries]
+  | query_bind q _ ih =>
+    intro fuel; rcases q with u | t
+    · rw [filterAdv_inl]
+      change AllGameQueries Q_in (liftM ((unifSpec + G).query (.inl u)) >>= _)
+      simp only [AllGameQueries, construct_query_bind]; exact fun v => ih v fuel
+    · cases fuel with
+      | zero => simp [filterAdv, AllGameQueries]
+      | succ fuel' =>
+        rw [filterAdv_inr_succ]; split_ifs with hQt
+        · change AllGameQueries Q_in (liftM ((unifSpec + G).query (.inr t)) >>= _)
+          simp only [AllGameQueries, construct_query_bind]; exact ⟨hQt, fun y => ih y fuel'⟩
+        · simp [AllGameQueries]
+
+open Classical in
+private theorem guardAdv_eq_filterAdv {κ α : Type} {G : OracleSpec κ}
+    (d : α) (Q_in : G.Domain → Prop) (oa : OracleComp (unifSpec + G) α) :
+    ∀ fuel : ℕ, guardAdv d Q_in oa fuel = filterAdv id d d Q_in oa fuel := by
+  induction oa using OracleComp.inductionOn with
+  | pure a => intro _; rfl
+  | query_bind q k ih =>
+    intro fuel; rcases q with u | t
+    · dsimp only [guardAdv, filterAdv]; rw [construct_query_bind, construct_query_bind]
+      exact bind_congr fun v => ih v fuel
+    · cases fuel with
+      | zero => dsimp only [guardAdv, filterAdv]; rw [construct_query_bind, construct_query_bind]
+      | succ fuel' =>
+        dsimp only [guardAdv, filterAdv]; rw [construct_query_bind, construct_query_bind]
+        dsimp only; split_ifs
+        · exact bind_congr fun y => ih y fuel'
+        · rfl
+
+open Classical in
+private theorem probeBadG_eq_filterAdv {κ α : Type} {G : OracleSpec κ}
+    (onZero : Bool) (Q_in : G.Domain → Prop) (oa : OracleComp (unifSpec + G) α) :
+    ∀ fuel : ℕ, probeBadG onZero Q_in oa fuel = filterAdv (fun _ => false) onZero true Q_in oa fuel := by
+  induction oa using OracleComp.inductionOn with
+  | pure a => intro _; rfl
+  | query_bind q k ih =>
+    intro fuel; rcases q with u | t
+    · dsimp only [probeBadG, filterAdv]; rw [construct_query_bind, construct_query_bind]
+      exact bind_congr fun v => ih v fuel
+    · cases fuel with
+      | zero => dsimp only [probeBadG, filterAdv]; rw [construct_query_bind, construct_query_bind]
+      | succ fuel' =>
+        dsimp only [probeBadG, filterAdv]; rw [construct_query_bind, construct_query_bind]
+        dsimp only; split_ifs
+        · exact bind_congr fun y => ih y fuel'
+        · rfl
 
 open Classical in
 theorem isQueryBoundP_guardAdv {κ α : Type} {G : OracleSpec κ}
     (d : α) (Q_in : G.Domain → Prop) (oa : OracleComp (unifSpec + G) α) :
-    ∀ fuel : ℕ, IsQueryBoundP (guardAdv d Q_in oa fuel) (fun q => q.isRight = true) fuel := by
-  induction oa using OracleComp.inductionOn with
-  | pure _ => intro _; simp [guardAdv]
-  | query_bind q _ ih =>
-    intro fuel
-    rcases q with u | t
-    · simp only [guardAdv, construct_query_bind]
-      change IsQueryBoundP (liftM ((unifSpec + G).query (.inl u)) >>= fun v => guardAdv d Q_in _ fuel) _ fuel
-      rw [isQueryBoundP_query_bind_iff]
-      exact ⟨by simp, fun v => by simpa using ih v fuel⟩
-    · cases fuel with
-      | zero => simp [guardAdv]
-      | succ fuel' =>
-        simp only [guardAdv, construct_query_bind]
-        split_ifs with hQt
-        · change IsQueryBoundP
-            (liftM ((unifSpec + G).query (.inr t)) >>= fun y => guardAdv d Q_in _ fuel')
-            _ (fuel' + 1)
-          rw [isQueryBoundP_query_bind_iff]
-          exact ⟨by simp, fun y => by simpa using ih y fuel'⟩
-        · simp
+    ∀ fuel : ℕ, IsQueryBoundP (guardAdv d Q_in oa fuel) (fun q => q.isRight = true) fuel :=
+  fun fuel => guardAdv_eq_filterAdv d Q_in oa fuel ▸ isQueryBoundP_filterAdv id d d Q_in oa fuel
 
 open Classical in
 theorem allGameQueries_guardAdv {κ α : Type} {G : OracleSpec κ}
     (d : α) (Q_in : G.Domain → Prop) (oa : OracleComp (unifSpec + G) α) :
-    ∀ fuel : ℕ, AllGameQueries Q_in (guardAdv d Q_in oa fuel) := by
-  induction oa using OracleComp.inductionOn with
-  | pure _ => intro _; simp [guardAdv, AllGameQueries]
-  | query_bind q _ ih =>
-    intro fuel
-    rcases q with u | t
-    · simp only [guardAdv, construct_query_bind]
-      change AllGameQueries Q_in (liftM ((unifSpec + G).query (.inl u)) >>= _)
-      simp only [AllGameQueries, construct_query_bind]
-      exact fun v => ih v fuel
-    · cases fuel with
-      | zero => simp [guardAdv, AllGameQueries]
-      | succ fuel' =>
-        simp only [guardAdv, construct_query_bind]
-        split_ifs with hQt
-        · change AllGameQueries Q_in (liftM ((unifSpec + G).query (.inr t)) >>= _)
-          simp only [AllGameQueries, construct_query_bind]
-          exact ⟨hQt, fun y => ih y fuel'⟩
-        · simp [AllGameQueries]
+    ∀ fuel : ℕ, AllGameQueries Q_in (guardAdv d Q_in oa fuel) :=
+  fun fuel => guardAdv_eq_filterAdv d Q_in oa fuel ▸ allGameQueries_filterAdv id d d Q_in oa fuel
 
 open Classical in
 theorem isQueryBoundP_probeBadG {κ α : Type} {G : OracleSpec κ}
     (onZero : Bool) (Q_in : G.Domain → Prop) (oa : OracleComp (unifSpec + G) α) :
-    ∀ fuel : ℕ, IsQueryBoundP (probeBadG onZero Q_in oa fuel) (fun q => q.isRight = true) fuel := by
-  induction oa using OracleComp.inductionOn with
-  | pure _ => intro _; simp [probeBadG]
-  | query_bind q _ ih =>
-    intro fuel
-    rcases q with u | t
-    · simp only [probeBadG, construct_query_bind]
-      change IsQueryBoundP (liftM ((unifSpec + G).query (.inl u)) >>= fun v => probeBadG onZero Q_in _ fuel) _ fuel
-      rw [isQueryBoundP_query_bind_iff]
-      exact ⟨by simp, fun v => by simpa using ih v fuel⟩
-    · cases fuel with
-      | zero => simp [probeBadG]
-      | succ fuel' =>
-        simp only [probeBadG, construct_query_bind]
-        split_ifs with hQt
-        · change IsQueryBoundP
-            (liftM ((unifSpec + G).query (.inr t)) >>= fun y => probeBadG onZero Q_in _ fuel')
-            _ (fuel' + 1)
-          rw [isQueryBoundP_query_bind_iff]
-          exact ⟨by simp, fun y => by simpa using ih y fuel'⟩
-        · simp
+    ∀ fuel : ℕ, IsQueryBoundP (probeBadG onZero Q_in oa fuel) (fun q => q.isRight = true) fuel :=
+  fun fuel => probeBadG_eq_filterAdv onZero Q_in oa fuel ▸
+    isQueryBoundP_filterAdv (fun _ => false) onZero true Q_in oa fuel
 
 theorem isQueryBoundP_probeBad {κ α : Type} {G : OracleSpec κ}
     (Q_in : G.Domain → Prop) (oa : OracleComp (unifSpec + G) α) :
@@ -325,25 +316,9 @@ theorem isQueryBoundP_probeBad {κ α : Type} {G : OracleSpec κ}
 open Classical in
 theorem allGameQueries_probeBadG {κ α : Type} {G : OracleSpec κ}
     (onZero : Bool) (Q_in : G.Domain → Prop) (oa : OracleComp (unifSpec + G) α) :
-    ∀ fuel : ℕ, AllGameQueries Q_in (probeBadG onZero Q_in oa fuel) := by
-  induction oa using OracleComp.inductionOn with
-  | pure _ => intro _; simp [probeBadG, AllGameQueries]
-  | query_bind q _ ih =>
-    intro fuel
-    rcases q with u | t
-    · simp only [probeBadG, construct_query_bind]
-      change AllGameQueries Q_in (liftM ((unifSpec + G).query (.inl u)) >>= _)
-      simp only [AllGameQueries, construct_query_bind]
-      exact fun v => ih v fuel
-    · cases fuel with
-      | zero => simp [probeBadG, AllGameQueries]
-      | succ fuel' =>
-        simp only [probeBadG, construct_query_bind]
-        split_ifs with hQt
-        · change AllGameQueries Q_in (liftM ((unifSpec + G).query (.inr t)) >>= _)
-          simp only [AllGameQueries, construct_query_bind]
-          exact ⟨hQt, fun y => ih y fuel'⟩
-        · simp [AllGameQueries]
+    ∀ fuel : ℕ, AllGameQueries Q_in (probeBadG onZero Q_in oa fuel) :=
+  fun fuel => probeBadG_eq_filterAdv onZero Q_in oa fuel ▸
+    allGameQueries_filterAdv (fun _ => false) onZero true Q_in oa fuel
 
 theorem allGameQueries_probeBad {κ α : Type} {G : OracleSpec κ}
     (Q_in : G.Domain → Prop) (oa : OracleComp (unifSpec + G) α) :
@@ -375,26 +350,21 @@ theorem probeBadG_support_false {κ α σ : Type} {G : OracleSpec κ}
     (step : QueryImpl (unifSpec + G) (StateT σ ProbComp)) (s : σ)
     {p : Bool × σ} (hp : p ∈ support ((simulateQ step (probeBadG onZero Q_in oa fuel)).run s)) : p.1 = false := by
   induction oa using OracleComp.inductionOn generalizing fuel s p with
-  | pure _ =>
-    simp [probeBadG] at hp
-    exact congrArg Prod.fst hp
+  | pure _ => simp [probeBadG] at hp; exact congrArg Prod.fst hp
   | query_bind q mx ih =>
     rw [isQueryBoundP_query_bind_iff] at hb
+    simp only [AllGameQueries, construct_query_bind] at hG
     rcases q with u | t
-    · simp only [AllGameQueries, construct_query_bind] at hG
-      simp only [probeBadG, construct_query_bind] at hp
+    · simp only [probeBadG, construct_query_bind] at hp
       change p ∈ support ((step (.inl u)).run s >>=
         fun q' => (simulateQ step (probeBadG onZero Q_in (mx q'.1) fuel)).run q'.2) at hp
-      rw [mem_support_bind_iff] at hp
-      obtain ⟨q', -, hp'⟩ := hp
+      rw [mem_support_bind_iff] at hp; obtain ⟨q', -, hp'⟩ := hp
       exact ih q'.1 (by simpa using hb.2 q'.1) (hG q'.1) q'.2 hp'
-    · simp only [AllGameQueries, construct_query_bind] at hG
-      obtain ⟨fuel', rfl⟩ : ∃ m, fuel = m + 1 := ⟨fuel - 1, by simp at hb; omega⟩
+    · obtain ⟨fuel', rfl⟩ : ∃ m, fuel = m + 1 := ⟨fuel - 1, by simp at hb; omega⟩
       simp only [probeBadG, construct_query_bind, hG.1, ↓reduceIte] at hp
       change p ∈ support ((step (.inr t)).run s >>=
         fun q' => (simulateQ step (probeBadG onZero Q_in (mx q'.1) fuel')).run q'.2) at hp
-      rw [mem_support_bind_iff] at hp
-      obtain ⟨q', -, hp'⟩ := hp
+      rw [mem_support_bind_iff] at hp; obtain ⟨q', -, hp'⟩ := hp
       exact ih q'.1 (by simpa using hb.2 q'.1) (hG.2 q'.1) q'.2 hp'
 
 theorem allGameQueries_mono {κ α : Type} {G : OracleSpec κ} {P Q : G.Domain → Prop} (h : ∀ t, P t → Q t)
@@ -402,11 +372,10 @@ theorem allGameQueries_mono {κ α : Type} {G : OracleSpec κ} {P Q : G.Domain �
   induction oa using OracleComp.inductionOn with
   | pure _ => simp [AllGameQueries]
   | query_bind q _ ih =>
+    simp only [AllGameQueries, construct_query_bind] at hp ⊢
     rcases q with u | t
-    · simp only [AllGameQueries, construct_query_bind] at hp ⊢
-      exact fun v => ih v (hp v)
-    · simp only [AllGameQueries, construct_query_bind] at hp ⊢
-      exact ⟨h t hp.1, fun y => ih y (hp.2 y)⟩
+    · exact fun v => ih v (hp v)
+    · exact ⟨h t hp.1, fun y => ih y (hp.2 y)⟩
 
 theorem allGameQueries_and {κ α : Type} {G : OracleSpec κ}
     {P Q : G.Domain → Prop} {oa : OracleComp (unifSpec + G) α}
@@ -414,11 +383,10 @@ theorem allGameQueries_and {κ α : Type} {G : OracleSpec κ}
   induction oa using OracleComp.inductionOn with
   | pure _ => simp [AllGameQueries]
   | query_bind q _ ih =>
+    simp only [AllGameQueries, construct_query_bind] at hp hq ⊢
     rcases q with u | t
-    · simp only [AllGameQueries, construct_query_bind] at hp hq ⊢
-      exact fun v => ih v (hp v) (hq v)
-    · simp only [AllGameQueries, construct_query_bind] at hp hq ⊢
-      exact ⟨⟨hp.1, hq.1⟩, fun y => ih y (hp.2 y) (hq.2 y)⟩
+    · exact fun v => ih v (hp v) (hq v)
+    · exact ⟨⟨hp.1, hq.1⟩, fun y => ih y (hp.2 y) (hq.2 y)⟩
 
 end GuardProbe
 
@@ -495,14 +463,11 @@ theorem dslRedWFit_fig8ToSessOps {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero 
     obtain ⟨InvR, hCoin, hInit, hStep⟩ := h.step_fit hFit
     have hInitEq : (fig8ToSessOps K decT R₀).init.eval (.cons () .nil) = R₀.init.eval (.cons () .nil) := by
       simp [fig8ToSessOps, Fig8Compile.inlOpsRed, Fig8Compile.inlOpsC_eval]
-    have hImplEq : ∀ t sR, ((fig8ToSessOps K decT R₀).impl (.inr t)).run sR = (R₀.impl (.inr t)).run sR := by
-      intro t sR
+    have hImplEq : ∀ t sR, ((fig8ToSessOps K decT R₀).impl (.inr t)).run sR = (R₀.impl (.inr t)).run sR := fun t sR => by
       simp [CostedReduction.impl, handlerImpl, fig8ToSessOps, Fig8Compile.inlOpsRed, Fig8Compile.inlOpsC_eval]
     refine ⟨InvR, hCoin, fun s₀ hs₀ p hp => ?_, fun k hk t ht sR s hsR hs q hq => ?_⟩
-    · rw [hInitEq] at hp
-      exact hInit s₀ hs₀ p hp
-    · rw [hImplEq t sR] at hq
-      exact hStep k hk t ht sR s hsR hs q hq
+    · rw [hInitEq] at hp; exact hInit s₀ hs₀ p hp
+    · rw [hImplEq t sR] at hq; exact hStep k hk t ht sR s hsR hs q hq
 
 private inductive DslState (σR σ : Type) : Type
   | halted (overFuel : Bool) (bad : Bool) (b : Bool) (sR : σR) (s : σ)
@@ -516,10 +481,14 @@ private def dslExtBad {σR σ : Type} (onZero : Bool) : Bool × DslState σR σ 
   | (_, .halted overFuel bad _ sR s) => ((if onZero then overFuel || bad else bad), (sR, s))
   | (_, .live _ sR s) => (false, (sR, s))
 
+section DslPriv
+
+variable {S : Sig} {O : Ops S} {ιW κ : Type} {W : OracleSpec ιW} {G : OracleSpec κ}
+  [∀ t, Inhabited (G.Range t)] {I : Iface S (unifSpec + W)} {Cd : GameCodec S G}
+
 open Classical in
-private noncomputable def dslLoopImpl {S : Sig} {O : Ops S} {ιW κ : Type} {W : OracleSpec ιW}
-    {G : OracleSpec κ} [∀ t, Inhabited (G.Range t)] {I : Iface S (unifSpec + W)}
-    {Cd : GameCodec S G} (Q_in : G.Domain → Prop) (R : CostedReduction O I G Cd .unit .unit .bool .bool)
+private noncomputable def dslLoopImpl (Q_in : G.Domain → Prop)
+    (R : CostedReduction O I G Cd .unit .unit .bool .bool)
     {σ : Type} (impl : QueryImpl (unifSpec + W) (StateT σ ProbComp)) :
     QueryImpl (unifSpec + G) (StateT (DslState R.σ.denote σ) ProbComp)
   | .inl u => fun
@@ -533,15 +502,12 @@ private noncomputable def dslLoopImpl {S : Sig} {O : Ops S} {ιW κ : Type} {W :
       | .live (fuel' + 1) sR s =>
           if Q_in t then
             (fun p => (p.1.1, .live fuel' p.1.2 p.2)) <$> (simulateQ impl ((R.impl (.inr t)).run sR)).run s
-          else
-            pure (default, .halted false true false sR s)
+          else pure (default, .halted false true false sR s)
 
-private theorem coinUnif_dslLoopImpl {S : Sig} {O : Ops S} {ιW κ : Type} {W : OracleSpec ιW}
-    {G : OracleSpec κ} [∀ t, Inhabited (G.Range t)] {I : Iface S (unifSpec + W)}
-    {Cd : GameCodec S G} (Q_in : G.Domain → Prop) (R : CostedReduction O I G Cd .unit .unit .bool .bool)
+private theorem coinUnif_dslLoopImpl (Q_in : G.Domain → Prop)
+    (R : CostedReduction O I G Cd .unit .unit .bool .bool)
     {σ : Type} {impl : QueryImpl (unifSpec + W) (StateT σ ProbComp)} (hc : CoinUnif (advCoin W) impl) :
-    CoinUnif (advCoin G) (dslLoopImpl Q_in R impl) := by
-  intro n st
+    CoinUnif (advCoin G) (dslLoopImpl Q_in R impl) := fun n st => by
   rw [show advCoin G n = liftM ((unifSpec + G).query (.inl n)) from rfl, simulateQ_spec_query]
   rcases st with ⟨overFuel, bad, b, sR, s⟩ | ⟨fuel, sR, s⟩
   · exact EvalDistEq.rfl
@@ -550,15 +516,14 @@ private theorem coinUnif_dslLoopImpl {S : Sig} {O : Ops S} {ιW κ : Type} {W : 
     simpa [Functor.map_map] using (hc n s).map (fun p => (p.1, DslState.live fuel sR p.2))
 
 open Classical in
-private theorem implWFit_dslLoopImpl {S : Sig} {O : Ops S} {ιW κ : Type} {W : OracleSpec ιW}
-    {G : OracleSpec κ} [∀ t, Inhabited (G.Range t)] {I : Iface S (unifSpec + W)} {Cd : GameCodec S G}
+private theorem implWFit_dslLoopImpl
     {WF_W : ∀ t : W.Domain, W.Range t → Prop} {WF_G : ∀ t : G.Domain, G.Range t → Prop}
     {Q_in : G.Domain → Prop} {qF : ℕ} {R : CostedReduction O I G Cd .unit .unit .bool .bool}
     (hdflt : ∀ t : G.Domain, WF_G t default)
     {σ : Type} {impl : QueryImpl (unifSpec + W) (StateT σ ProbComp)} {Inv : σ → Prop}
-    (hFit : ImplWFit WF_W impl Inv) (InvR : ℕ → R.σ.denote → σ → Prop) (hCoin : ∀ k u sR s q, InvR k sR s → Inv s →
-      q ∈ support ((simulateQ impl (liftM ((unifSpec + W).query (.inl u)))).run s) →
-        InvR k sR q.2)
+    (hFit : ImplWFit WF_W impl Inv) (InvR : ℕ → R.σ.denote → σ → Prop)
+    (hCoin : ∀ k u sR s q, InvR k sR s → Inv s →
+      q ∈ support ((simulateQ impl (liftM ((unifSpec + W).query (.inl u)))).run s) → InvR k sR q.2)
     (hStep : ∀ k, k < qF → ∀ t, Q_in t → ∀ sR s, InvR (k + 1) sR s → Inv s →
       ∀ q ∈ support ((simulateQ impl ((R.impl (.inr t)).run sR)).run s),
         WF_G t q.1.1 ∧ InvR k q.1.2 q.2 ∧ Inv q.2) :
@@ -568,233 +533,153 @@ private theorem implWFit_dslLoopImpl {S : Sig} {O : Ops S} {ιW κ : Type} {W : 
   coin_inv u st hst p hp := by
     rcases st with ⟨overFuel, bad, b, sR, s⟩ | ⟨fuel, sR, s⟩
     · change p ∈ support ((fun v => (v, DslState.halted overFuel bad b sR s)) <$> $[0..u]) at hp
-      rw [support_map] at hp
-      obtain ⟨_, -, rfl⟩ := hp
-      trivial
+      rw [support_map] at hp; obtain ⟨_, -, rfl⟩ := hp; trivial
     · change p ∈ support ((fun q => (q.1, DslState.live fuel sR q.2)) <$>
         (simulateQ impl (advCoin W u)).run s) at hp
-      rw [support_map] at hp
-      obtain ⟨q, hq, rfl⟩ := hp
+      rw [support_map] at hp; obtain ⟨q, hq, rfl⟩ := hp
       have hq' : q ∈ support ((simulateQ impl (liftM ((unifSpec + W).query (.inl u)))).run s) := hq
-      have hInv' : Inv q.2 := by
-        rw [simulateQ_spec_query] at hq'
-        exact hFit.coin_inv u s hst.2.2 q hq'
+      have hInv' : Inv q.2 := by rw [simulateQ_spec_query] at hq'; exact hFit.coin_inv u s hst.2.2 q hq'
       exact ⟨hst.1, hCoin fuel u sR s q hst.2.1 hst.2.2 hq', hInv'⟩
   chal_fit t st hst p hp := by
     rcases st with ⟨overFuel, bad, b, sR, s⟩ | ⟨fuel, sR, s⟩
     · change p ∈ support (pure (default, DslState.halted overFuel bad b sR s)) at hp
-      rw [support_pure, Set.mem_singleton_iff] at hp
-      subst hp
-      exact ⟨hdflt t, trivial⟩
+      rw [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact ⟨hdflt t, trivial⟩
     · cases fuel with
       | zero =>
         change p ∈ support (pure (default, DslState.halted true false false sR s)) at hp
-        rw [support_pure, Set.mem_singleton_iff] at hp
-        subst hp
-        exact ⟨hdflt t, trivial⟩
+        rw [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact ⟨hdflt t, trivial⟩
       | succ fuel' =>
         change p ∈ support (if Q_in t then
             (fun q => (q.1.1, DslState.live fuel' q.1.2 q.2)) <$> (simulateQ impl ((R.impl (.inr t)).run sR)).run s
           else pure (default, DslState.halted false true false sR s)) at hp
         split_ifs at hp with hQt
-        · rw [support_map] at hp
-          obtain ⟨q, hq, rfl⟩ := hp
+        · rw [support_map] at hp; obtain ⟨q, hq, rfl⟩ := hp
           obtain ⟨hwf, hIR, hI⟩ := hStep fuel' (by omega) t hQt sR s hst.2.1 hst.2.2 q hq
           exact ⟨hwf, by omega, hIR, hI⟩
-        · rw [support_pure, Set.mem_singleton_iff] at hp
-          subst hp
-          exact ⟨hdflt t, trivial⟩
+        · rw [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact ⟨hdflt t, trivial⟩
 
-private theorem dslLoopImpl_halted_guard {S : Sig} {O : Ops S} {ιW κ : Type} {W : OracleSpec ιW}
-    {G : OracleSpec κ} [∀ t, Inhabited (G.Range t)] {I : Iface S (unifSpec + W)}
-    {Cd : GameCodec S G} (Q_in : G.Domain → Prop) (R : CostedReduction O I G Cd .unit .unit .bool .bool)
-    {σ : Type} (impl : QueryImpl (unifSpec + W) (StateT σ ProbComp))
-    (oa : OracleComp (unifSpec + G) Bool) (overFuel bad b : Bool) (sR : R.σ.denote) (s : σ) :
-    dslExtGuard <$> (simulateQ (dslLoopImpl Q_in R impl) oa).run (.halted overFuel bad b sR s) =ᵈ
-      (pure ((b, sR), s) : ProbComp ((Bool × R.σ.denote) × σ)) := by
-  induction oa using OracleComp.inductionOn with
-  | pure _ =>
-    change dslExtGuard <$> (pure (_, DslState.halted overFuel bad b sR s) : ProbComp _) =ᵈ _
-    simp [dslExtGuard]
-  | query_bind q k ih =>
-    simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
-    rcases q with u | t
-    · change dslExtGuard <$> (((fun v => (v, DslState.halted overFuel bad b sR s)) <$> $[0..u]) >>=
-          fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ _
-      rw [bind_map_left, map_bind]
-      exact (EvalDistEq.rfl.bind fun v => ih v).trans (uniformFin_bind_const u _)
-    · change dslExtGuard <$> ((pure (default, DslState.halted overFuel bad b sR s) : ProbComp _) >>=
-          fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ _
-      rw [pure_bind]
-      exact ih default
-
-private theorem dslLoopImpl_halted_bad {S : Sig} {O : Ops S} {ιW κ : Type} {W : OracleSpec ιW}
-    {G : OracleSpec κ} [∀ t, Inhabited (G.Range t)] {I : Iface S (unifSpec + W)}
-    {Cd : GameCodec S G} (onZero : Bool) (Q_in : G.Domain → Prop)
+private theorem dslLoopImpl_halted_ext (Q_in : G.Domain → Prop)
     (R : CostedReduction O I G Cd .unit .unit .bool .bool)
-    {σ : Type} (impl : QueryImpl (unifSpec + W) (StateT σ ProbComp))
-    (oa : OracleComp (unifSpec + G) Bool) (overFuel bad b : Bool) (sR : R.σ.denote) (s : σ) : dslExtBad onZero <$>
-        (simulateQ (dslLoopImpl Q_in R impl) oa).run (.halted overFuel bad b sR s) =ᵈ
-      (pure ((if onZero then overFuel || bad else bad), (sR, s)) :
-        ProbComp (Bool × (R.σ.denote × σ))) := by
+    {σ γ : Type} (impl : QueryImpl (unifSpec + W) (StateT σ ProbComp))
+    (ext : Bool × DslState R.σ.denote σ → γ)
+    (overFuel bad b : Bool) (sR : R.σ.denote) (s : σ) (c : γ)
+    (hExt : ∀ a, ext (a, .halted overFuel bad b sR s) = c)
+    (oa : OracleComp (unifSpec + G) Bool) :
+    ext <$> (simulateQ (dslLoopImpl Q_in R impl) oa).run (.halted overFuel bad b sR s) =ᵈ
+      (pure c : ProbComp γ) := by
   induction oa using OracleComp.inductionOn with
-  | pure _ =>
-    change dslExtBad onZero <$> (pure (_, DslState.halted overFuel bad b sR s) : ProbComp _) =ᵈ _
-    simp [dslExtBad]
+  | pure a =>
+    change ext <$> (pure (a, DslState.halted overFuel bad b sR s) : ProbComp _) =ᵈ _
+    simp [hExt]
   | query_bind q k ih =>
     simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
     rcases q with u | t
-    · change dslExtBad onZero <$>
-          (((fun v => (v, DslState.halted overFuel bad b sR s)) <$> $[0..u]) >>=
-            fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ _
+    · change ext <$> (((fun v => (v, DslState.halted overFuel bad b sR s)) <$> $[0..u]) >>=
+          fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ _
       rw [bind_map_left, map_bind]
-      exact (EvalDistEq.rfl.bind fun v => ih v).trans (uniformFin_bind_const u _)
-    · change dslExtBad onZero <$>
-          ((pure (default, DslState.halted overFuel bad b sR s) : ProbComp _) >>=
-            fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ _
-      rw [pure_bind]
-      exact ih default
+      exact (EvalDistEq.rfl.bind fun v => ih v).trans (uniformFin_bind_const u c)
+    · change ext <$> ((pure (default, DslState.halted overFuel bad b sR s) : ProbComp _) >>=
+          fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ _
+      rw [pure_bind]; exact ih default
 
 open Classical in
-private theorem dslLoopImpl_live_guard {S : Sig} {O : Ops S} {ιW κ : Type} {W : OracleSpec ιW}
-    {G : OracleSpec κ} [∀ t, Inhabited (G.Range t)] {I : Iface S (unifSpec + W)} {Cd : GameCodec S G}
+private theorem dslLoopImpl_live_filter
+    (hIU : ∀ u, I.fwdU u = (liftM ((unifSpec + W).query (.inl u)) : OracleComp (unifSpec + W) (unifSpec.Range u)))
+    (Q_in : G.Domain → Prop) (R : CostedReduction O I G Cd .unit .unit .bool .bool)
+    {σ γ : Type} (impl : QueryImpl (unifSpec + W) (StateT σ ProbComp))
+    (ext : Bool × DslState R.σ.denote σ → γ) (post : (Bool × R.σ.denote) × σ → γ)
+    (onPure : Bool → Bool) (onZero onBad : Bool)
+    (hLive : ∀ a fuel sR s, ext (a, .live fuel sR s) = post ((onPure a, sR), s))
+    (hZero : ∀ a sR s, ext (a, .halted true false false sR s) = post ((onZero, sR), s))
+    (hBad : ∀ a sR s, ext (a, .halted false true false sR s) = post ((onBad, sR), s))
+    (oa : OracleComp (unifSpec + G) Bool) (fuel : ℕ) (sR : R.σ.denote) (s : σ) :
+    ext <$> (simulateQ (dslLoopImpl Q_in R impl) oa).run (.live fuel sR s) =ᵈ
+      post <$> (simulateQ impl ((simulateQ R.impl (filterAdv onPure onZero onBad Q_in oa fuel)).run sR)).run s := by
+  induction oa using OracleComp.inductionOn generalizing fuel sR s with
+  | pure b =>
+    change ext <$> (pure (b, DslState.live fuel sR s) : ProbComp _) =ᵈ _
+    simp [filterAdv, hLive]
+  | query_bind q k ih =>
+    rcases q with u | t
+    · have hcoin : ((simulateQ R.impl ((query (spec := unifSpec + G) (.inl u) : OracleComp (unifSpec + G) _) >>=
+            fun v => filterAdv onPure onZero onBad Q_in (k v) fuel)).run sR) =
+          (advCoin W u >>= fun v => (simulateQ R.impl (filterAdv onPure onZero onBad Q_in (k v) fuel)).run sR) := by
+        simp [CostedReduction.impl, handlerImpl, StateT.run_bind, StateT.run_lift, hIU u, advCoin]
+      rw [filterAdv_inl, hcoin]
+      simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
+      change ext <$> (((fun p : unifSpec.Range u × σ => (p.1, DslState.live fuel sR p.2)) <$>
+            (simulateQ impl (advCoin W u)).run s) >>=
+          fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ
+        post <$> ((simulateQ impl (advCoin W u)).run s >>= fun p : unifSpec.Range u × σ =>
+          (simulateQ impl ((simulateQ R.impl (filterAdv onPure onZero onBad Q_in (k p.1) fuel)).run sR)).run p.2)
+      rw [bind_map_left, map_bind, map_bind]
+      exact EvalDistEq.rfl.bind fun (p : unifSpec.Range u × σ) => ih p.1 fuel sR p.2
+    · cases fuel with
+      | zero =>
+        simp only [filterAdv, construct_query_bind, simulateQ_pure, StateT.run_pure,
+          simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
+        change ext <$> ((pure (default, DslState.halted true false false sR s) : ProbComp _) >>=
+            fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ
+          post <$> pure ((onZero, sR), s)
+        rw [pure_bind, map_pure]
+        exact dslLoopImpl_halted_ext Q_in R impl ext true false false sR s _ (fun a => hZero a sR s) (k default)
+      | succ fuel' =>
+        rw [filterAdv_inr_succ]
+        split_ifs with hQt
+        · have hgame : ((simulateQ R.impl ((query (spec := unifSpec + G) (.inr t) : OracleComp (unifSpec + G) _) >>=
+                fun y => filterAdv onPure onZero onBad Q_in (k y) fuel')).run sR) =
+              ((R.impl (.inr t)).run sR >>=
+                fun p => (simulateQ R.impl (filterAdv onPure onZero onBad Q_in (k p.1) fuel')).run p.2) := by
+            simp [StateT.run_bind]
+          rw [hgame]; simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
+          change ext <$> (((if Q_in t then
+                (fun p : (G.Range t × R.σ.denote) × σ => (p.1.1, DslState.live fuel' p.1.2 p.2)) <$>
+                  (simulateQ impl ((R.impl (.inr t)).run sR)).run s
+              else pure (default, DslState.halted false true false sR s)) : ProbComp _) >>=
+              fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ
+            post <$> ((simulateQ impl ((R.impl (.inr t)).run sR)).run s >>=
+              fun p : (G.Range t × R.σ.denote) × σ =>
+                (simulateQ impl ((simulateQ R.impl (filterAdv onPure onZero onBad Q_in (k p.1.1) fuel')).run p.1.2)).run p.2)
+          simp only [hQt, ↓reduceIte, bind_map_left, map_bind]
+          exact EvalDistEq.rfl.bind fun (p : (G.Range t × R.σ.denote) × σ) => ih p.1.1 fuel' p.1.2 p.2
+        · simp only [simulateQ_pure, StateT.run_pure, simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
+          change ext <$> (((if Q_in t then
+                (fun p : (G.Range t × R.σ.denote) × σ => (p.1.1, DslState.live fuel' p.1.2 p.2)) <$>
+                  (simulateQ impl ((R.impl (.inr t)).run sR)).run s
+              else pure (default, DslState.halted false true false sR s)) : ProbComp _) >>=
+              fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ
+            post <$> pure ((onBad, sR), s)
+          simp only [hQt, ↓reduceIte, pure_bind, map_pure]
+          exact dslLoopImpl_halted_ext Q_in R impl ext false true false sR s _ (fun a => hBad a sR s) (k default)
+
+open Classical in
+private theorem dslLoopImpl_live_guard
     (hIU : ∀ u, I.fwdU u = (liftM ((unifSpec + W).query (.inl u)) : OracleComp (unifSpec + W) (unifSpec.Range u)))
     (Q_in : G.Domain → Prop) (R : CostedReduction O I G Cd .unit .unit .bool .bool)
     {σ : Type} (impl : QueryImpl (unifSpec + W) (StateT σ ProbComp))
     (oa : OracleComp (unifSpec + G) Bool) (fuel : ℕ) (sR : R.σ.denote) (s : σ) :
     dslExtGuard <$> (simulateQ (dslLoopImpl Q_in R impl) oa).run (.live fuel sR s) =ᵈ
       (simulateQ impl ((simulateQ R.impl (guardAdv false Q_in oa fuel)).run sR)).run s := by
-  induction oa using OracleComp.inductionOn generalizing fuel sR s with
-  | pure b =>
-    change dslExtGuard <$> (pure (b, DslState.live fuel sR s) : ProbComp _) =ᵈ _
-    simp [guardAdv, dslExtGuard]
-  | query_bind q k ih =>
-    rcases q with u | t
-    · have hcoin : ((simulateQ R.impl ((query (spec := unifSpec + G) (.inl u) : OracleComp (unifSpec + G) _) >>=
-            fun v => guardAdv false Q_in (k v) fuel)).run sR) =
-          (advCoin W u >>= fun v => (simulateQ R.impl (guardAdv false Q_in (k v) fuel)).run sR) := by
-        simp [CostedReduction.impl, handlerImpl, StateT.run_bind, StateT.run_lift, hIU u, advCoin]
-      rw [guardAdv_inl, hcoin]
-      simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
-      change dslExtGuard <$> (((fun p : unifSpec.Range u × σ => (p.1, DslState.live fuel sR p.2)) <$>
-            (simulateQ impl (advCoin W u)).run s) >>=
-          fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ _
-      rw [bind_map_left, map_bind]
-      exact EvalDistEq.rfl.bind fun (p : unifSpec.Range u × σ) => ih p.1 fuel sR p.2
-    · cases fuel with
-      | zero =>
-        simp only [guardAdv, construct_query_bind, simulateQ_pure, StateT.run_pure,
-          simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
-        change dslExtGuard <$>
-            ((pure (default, DslState.halted true false false sR s) : ProbComp _) >>=
-              fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ
-          pure ((false, sR), s)
-        rw [pure_bind]
-        exact dslLoopImpl_halted_guard Q_in R impl (k default) true false false sR s
-      | succ fuel' =>
-        rw [guardAdv_inr_succ]
-        split_ifs with hQt
-        · have hgame : ((simulateQ R.impl
-              ((query (spec := unifSpec + G) (.inr t) : OracleComp (unifSpec + G) _) >>=
-                fun y => guardAdv false Q_in (k y) fuel')).run sR) =
-              ((R.impl (.inr t)).run sR >>=
-                fun p => (simulateQ R.impl (guardAdv false Q_in (k p.1) fuel')).run p.2) := by
-            simp [StateT.run_bind]
-          rw [hgame]
-          simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
-          change dslExtGuard <$> (((if Q_in t then
-                (fun p : (G.Range t × R.σ.denote) × σ => (p.1.1, DslState.live fuel' p.1.2 p.2)) <$>
-                  (simulateQ impl ((R.impl (.inr t)).run sR)).run s
-              else pure (default, DslState.halted false true false sR s)) : ProbComp _) >>=
-              fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ _
-          simp only [hQt, ↓reduceIte, bind_map_left, map_bind]
-          exact EvalDistEq.rfl.bind fun (p : (G.Range t × R.σ.denote) × σ) => ih p.1.1 fuel' p.1.2 p.2
-        · simp only [simulateQ_pure, StateT.run_pure, simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
-          change dslExtGuard <$> (((if Q_in t then
-                (fun p : (G.Range t × R.σ.denote) × σ => (p.1.1, DslState.live fuel' p.1.2 p.2)) <$>
-                  (simulateQ impl ((R.impl (.inr t)).run sR)).run s
-              else pure (default, DslState.halted false true false sR s)) : ProbComp _) >>=
-              fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ
-            pure ((false, sR), s)
-          simp only [hQt, ↓reduceIte, pure_bind]
-          exact dslLoopImpl_halted_guard Q_in R impl (k default) false true false sR s
+  rw [guardAdv_eq_filterAdv]
+  simpa [id_map] using
+    dslLoopImpl_live_filter hIU Q_in R impl dslExtGuard id id false false
+      (fun _ _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) oa fuel sR s
 
 open Classical in
-private theorem dslLoopImpl_live_bad {S : Sig} {O : Ops S} {ιW κ : Type} {W : OracleSpec ιW}
-    {G : OracleSpec κ} [∀ t, Inhabited (G.Range t)] {I : Iface S (unifSpec + W)} {Cd : GameCodec S G}
-    (onZero : Bool) (hIU : ∀ u, I.fwdU u =
-      (liftM ((unifSpec + W).query (.inl u)) : OracleComp (unifSpec + W) (unifSpec.Range u)))
+private theorem dslLoopImpl_live_bad (onZero : Bool)
+    (hIU : ∀ u, I.fwdU u = (liftM ((unifSpec + W).query (.inl u)) : OracleComp (unifSpec + W) (unifSpec.Range u)))
     (Q_in : G.Domain → Prop) (R : CostedReduction O I G Cd .unit .unit .bool .bool)
     {σ : Type} (impl : QueryImpl (unifSpec + W) (StateT σ ProbComp))
     (oa : OracleComp (unifSpec + G) Bool) (fuel : ℕ) (sR : R.σ.denote) (s : σ) :
     dslExtBad onZero <$> (simulateQ (dslLoopImpl Q_in R impl) oa).run (.live fuel sR s) =ᵈ
       (fun p : (Bool × R.σ.denote) × σ => (p.1.1, (p.1.2, p.2))) <$>
         (simulateQ impl ((simulateQ R.impl (probeBadG onZero Q_in oa fuel)).run sR)).run s := by
-  induction oa using OracleComp.inductionOn generalizing fuel sR s with
-  | pure _ =>
-    change dslExtBad onZero <$> (pure (_, DslState.live fuel sR s) : ProbComp _) =ᵈ _
-    simp [probeBadG, dslExtBad]
-  | query_bind q k ih =>
-    rcases q with u | t
-    · have hcoin : ((simulateQ R.impl ((query (spec := unifSpec + G) (.inl u) : OracleComp (unifSpec + G) _) >>=
-            fun v => probeBadG onZero Q_in (k v) fuel)).run sR) =
-          (advCoin W u >>= fun v =>
-            (simulateQ R.impl (probeBadG onZero Q_in (k v) fuel)).run sR) := by
-        simp [CostedReduction.impl, handlerImpl, StateT.run_bind, StateT.run_lift, hIU u, advCoin]
-      rw [probeBadG_inl, hcoin]
-      simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
-      change dslExtBad onZero <$>
-          (((fun p : unifSpec.Range u × σ => (p.1, DslState.live fuel sR p.2)) <$>
-              (simulateQ impl (advCoin W u)).run s) >>=
-            fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ
-        (fun p : (Bool × R.σ.denote) × σ => (p.1.1, (p.1.2, p.2))) <$>
-          ((simulateQ impl (advCoin W u)).run s >>=
-            fun p : unifSpec.Range u × σ =>
-              (simulateQ impl ((simulateQ R.impl (probeBadG onZero Q_in (k p.1) fuel)).run sR)).run
-                p.2)
-      rw [bind_map_left, map_bind, map_bind]
-      exact EvalDistEq.rfl.bind fun (p : unifSpec.Range u × σ) => ih p.1 fuel sR p.2
-    · cases fuel with
-      | zero =>
-        simp only [probeBadG, construct_query_bind, simulateQ_pure, StateT.run_pure,
-          simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
-        change dslExtBad onZero <$>
-            ((pure (default, DslState.halted true false false sR s) : ProbComp _) >>=
-              fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ
-          (fun p : (Bool × R.σ.denote) × σ => (p.1.1, (p.1.2, p.2))) <$> pure ((onZero, sR), s)
-        rw [pure_bind]
-        simpa using (dslLoopImpl_halted_bad onZero Q_in R impl (k default) true false false sR s)
-      | succ fuel' =>
-        rw [probeBadG_inr_succ]
-        split_ifs with hQt
-        · have hgame : ((simulateQ R.impl
-              ((query (spec := unifSpec + G) (.inr t) : OracleComp (unifSpec + G) _) >>=
-                fun y => probeBadG onZero Q_in (k y) fuel')).run sR) =
-              ((R.impl (.inr t)).run sR >>=
-                fun p => (simulateQ R.impl (probeBadG onZero Q_in (k p.1) fuel')).run p.2) := by
-            simp [StateT.run_bind]
-          rw [hgame]
-          simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
-          change dslExtBad onZero <$> (((if Q_in t then
-                (fun p : (G.Range t × R.σ.denote) × σ => (p.1.1, DslState.live fuel' p.1.2 p.2)) <$>
-                  (simulateQ impl ((R.impl (.inr t)).run sR)).run s
-              else pure (default, DslState.halted false true false sR s)) : ProbComp _) >>=
-              fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ
-            (fun p : (Bool × R.σ.denote) × σ => (p.1.1, (p.1.2, p.2))) <$>
-              ((simulateQ impl ((R.impl (.inr t)).run sR)).run s >>=
-                fun p : (G.Range t × R.σ.denote) × σ =>
-                  (simulateQ impl ((simulateQ R.impl (probeBadG onZero Q_in (k p.1.1) fuel')).run p.1.2)).run p.2)
-          simp only [hQt, ↓reduceIte, bind_map_left, map_bind]
-          exact EvalDistEq.rfl.bind fun (p : (G.Range t × R.σ.denote) × σ) => ih p.1.1 fuel' p.1.2 p.2
-        · simp only [simulateQ_pure, StateT.run_pure, simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
-          change dslExtBad onZero <$> (((if Q_in t then
-                (fun p : (G.Range t × R.σ.denote) × σ => (p.1.1, DslState.live fuel' p.1.2 p.2)) <$>
-                  (simulateQ impl ((R.impl (.inr t)).run sR)).run s
-              else pure (default, DslState.halted false true false sR s)) : ProbComp _) >>=
-              fun p => (simulateQ (dslLoopImpl Q_in R impl) (k p.1)).run p.2) =ᵈ
-            (fun p : (Bool × R.σ.denote) × σ => (p.1.1, (p.1.2, p.2))) <$> pure ((true, sR), s)
-          simp only [hQt, ↓reduceIte, pure_bind]
-          simpa using (dslLoopImpl_halted_bad onZero Q_in R impl (k default) false true false sR s)
+  rw [probeBadG_eq_filterAdv]
+  exact dslLoopImpl_live_filter hIU Q_in R impl (dslExtBad onZero) (fun p => (p.1.1, (p.1.2, p.2)))
+    (fun _ => false) onZero true (fun _ _ _ _ => rfl)
+    (fun _ _ _ => by cases onZero <;> rfl) (fun _ _ _ => by cases onZero <;> rfl) oa fuel sR s
+
+end DslPriv
 
 /-- Parametric pure-DSL `AdvEqW` congruence and `probeBadG onZero` `false`-support from
 `DslRedWFit`. -/
@@ -831,8 +716,7 @@ theorem dsl_congrW_and_no_badG {S : Sig} {O : Ops S} {ιW κ : Type} {W : Oracle
           (simulateQ impl ((simulateQ R.impl X').run p₀.1.2)).run p₀.2 := by
       have hL := dslLoopImpl_live_guard hIU Q_in R impl X qF p₀.1.2 p₀.2
       have hR := dslLoopImpl_live_guard hIU Q_in R impl X' qF p₀.1.2 p₀.2
-      rw [hX'eq] at hR
-      exact hL.symm.trans (hRun.trans hR)
+      rw [hX'eq] at hR; exact hL.symm.trans (hRun.trans hR)
     exact (hMid.bind fun _ => EvalDistEq.rfl).evalDist_eq
   · intro σ impl Inv hc hFit s₀ hs₀ r hr
     obtain ⟨InvR, hCoin, hInit, hStep⟩ := hFitR.step_fit hFit
@@ -843,46 +727,36 @@ theorem dsl_congrW_and_no_badG {S : Sig} {O : Ops S} {ιW κ : Type} {W : Oracle
     obtain ⟨hIR₀, hI₀⟩ := hInit s₀ hs₀ p₀ hp₀
     have hRun := (hXX' _ (dslLoopImpl Q_in R impl) _ hDslCoin hDslFit
       (.live qF p₀.1.2 p₀.2) ⟨le_rfl, hIR₀, hI₀⟩).map (dslExtBad onZero)
-    have hEqBad : ((fun p : (Bool × R.σ.denote) × σ => (p.1.1, (p.1.2, p.2))) <$>
-          (simulateQ impl ((simulateQ R.impl (probeBadG onZero Q_in X qF)).run p₀.1.2)).run p₀.2) =ᵈ
-        ((fun p : (Bool × R.σ.denote) × σ => (p.1.1, (p.1.2, p.2))) <$>
-          (simulateQ impl ((simulateQ R.impl (probeBadG onZero Q_in X' qF)).run p₀.1.2)).run p₀.2) :=
-      (dslLoopImpl_live_bad onZero hIU Q_in R impl X qF p₀.1.2 p₀.2).symm.trans
-        (hRun.trans (dslLoopImpl_live_bad onZero hIU Q_in R impl X' qF p₀.1.2 p₀.2))
+    have hEqBad := (dslLoopImpl_live_bad onZero hIU Q_in R impl X qF p₀.1.2 p₀.2).symm.trans
+      (hRun.trans (dslLoopImpl_live_bad onZero hIU Q_in R impl X' qF p₀.1.2 p₀.2))
     simp only [simulateQ_map, StateT.run_map, support_map] at hr'
     obtain ⟨q, hq, rfl⟩ := hr'
     have hmemL : (q.1.1, (q.1.2, q.2)) ∈ support ((fun p : (Bool × R.σ.denote) × σ => (p.1.1, (p.1.2, p.2))) <$>
           (simulateQ impl ((simulateQ R.impl (probeBadG onZero Q_in X qF)).run p₀.1.2)).run p₀.2) := by
-      rw [support_map]
-      exact ⟨q, hq, rfl⟩
+      rw [support_map]; exact ⟨q, hq, rfl⟩
     let : MeasurableSpace (Bool × (R.σ.denote × σ)) := ⊤
     rw [OracleComp.support_eq_of_evalDistEq hEqBad, support_map] at hmemL
     obtain ⟨q', hq', hqq'⟩ := hmemL
     have hfst : q.1.1 = q'.1.1 := ((by simpa using hqq'.symm : q.1.1 = q'.1.1 ∧ q.1.2 = q'.1.2 ∧ q.2 = q'.2)).1
     let stepG : QueryImpl (unifSpec + G) (StateT (R.σ.denote × σ) ProbComp) :=
       fun qy ⟨sR', s'⟩ =>
-        (fun p : (unifSpec + G).Range qy × R.σ.denote × σ => (p.1, (p.2.1, p.2.2))) <$>
-          ((fun p : ((unifSpec + G).Range qy × R.σ.denote) × σ => (p.1.1, (p.1.2, p.2))) <$>
-            (simulateQ impl ((R.impl qy).run sR')).run s')
+        (fun p : ((unifSpec + G).Range qy × R.σ.denote) × σ => (p.1.1, (p.1.2, p.2))) <$>
+          (simulateQ impl ((R.impl qy).run sR')).run s'
     have hStepEq : ∀ (oa : OracleComp (unifSpec + G) Bool) (sR' : R.σ.denote) (s' : σ),
         (fun p : (Bool × R.σ.denote) × σ => (p.1.1, (p.1.2, p.2))) <$>
           (simulateQ impl ((simulateQ R.impl oa).run sR')).run s' =
-        (simulateQ stepG oa).run (sR', s') := by
-      intro oa
+        (simulateQ stepG oa).run (sR', s') := fun oa => by
       induction oa using OracleComp.inductionOn with
-      | pure b => intro _ _; simp
+      | pure _ => intro _ _; simp
       | query_bind qy mx ih =>
         intro sR' s'
         simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query, map_bind]
         change _ = (stepG qy (sR', s') >>= fun p => (simulateQ stepG (mx p.1)).run p.2)
-        dsimp only [stepG]
-        rw [Functor.map_map, bind_map_left]
+        dsimp only [stepG]; rw [bind_map_left]
         exact bind_congr fun p => ih p.1.1 p.1.2 p.2
     have hq'' : (q'.1.1, (q'.1.2, q'.2)) ∈ support
         ((simulateQ stepG (probeBadG onZero Q_in X' qF)).run (p₀.1.2, p₀.2)) := by
-      rw [← hStepEq]
-      rw [support_map]
-      exact ⟨q', hq', rfl⟩
+      rw [← hStepEq, support_map]; exact ⟨q', hq', rfl⟩
     exact hfst.trans (probeBadG_support_false onZero hqX' hGX' stepG (p₀.1.2, p₀.2) hq'')
 
 /-- Pure-DSL `AdvEqW` congruence (with `guardAdv`) and `probeBad` `false`-support from
@@ -915,72 +789,38 @@ private theorem dslImpl_eq_guardAdv_of_no_badG_true {S : Sig} {O : Ops S} {ιW �
         r'.1 = false) →
       (simulateQ impl ((simulateQ R.impl oa).run sR)).run s =
         (simulateQ impl ((simulateQ R.impl (guardAdv false Q_in oa fuel)).run sR)).run s := by
+  have hstep : ∀ {α' : Type} (q : (unifSpec + G).Domain)
+      (f : (unifSpec + G).Range q → OracleComp (unifSpec + G) α') (sR : R.σ.denote),
+      (simulateQ R.impl ((query (spec := unifSpec + G) q : OracleComp (unifSpec + G) _) >>= f)).run sR =
+        ((R.impl q).run sR >>= fun q₀ => (simulateQ R.impl (f q₀.1)).run q₀.2) := fun _ _ _ => by
+    simp [StateT.run_bind]
   induction oa using OracleComp.inductionOn with
-  | pure _ =>
-    intro fuel sR s _
-    simp [guardAdv]
+  | pure _ => intro _ _ _ _; simp [guardAdv]
   | query_bind q k ih =>
     intro fuel sR s hno
     rcases q with u | t
-    · have hstep : ∀ {α' : Type} (f : unifSpec.Range u → OracleComp (unifSpec + G) α'),
-          ((simulateQ R.impl
-            ((query (spec := unifSpec + G) (.inl u) : OracleComp (unifSpec + G) _) >>= f)).run sR) =
-          ((R.impl (.inl u)).run sR >>= fun q₀ => (simulateQ R.impl (f q₀.1)).run q₀.2) := by
-        intro α' f
-        simp [StateT.run_bind]
-      simp only [guardAdv, construct_query_bind]
-      have hL : (simulateQ impl ((simulateQ R.impl (liftM ((unifSpec + G).query (.inl u)) >>= k)).run sR)).run s =
-          ((simulateQ impl ((R.impl (.inl u)).run sR)).run s >>=
-            fun p : (unifSpec.Range u × R.σ.denote) × σ =>
-              (simulateQ impl ((simulateQ R.impl (k p.1.1)).run p.1.2)).run p.2) := by
-        simp [StateT.run_bind]
-      rw [hL, hstep]
+    · simp only [guardAdv, construct_query_bind]
+      change (simulateQ impl ((simulateQ R.impl ((query (spec := unifSpec + G) (.inl u) :
+        OracleComp (unifSpec + G) (unifSpec.Range u)) >>= k)).run sR)).run s = _
+      rw [hstep (.inl u), hstep (.inl u)]
       simp only [simulateQ_bind, StateT.run_bind]
-      refine bind_congr_of_forall_mem_support _
-        fun (p : (unifSpec.Range u × R.σ.denote) × σ) hp => ih p.1.1 fuel p.1.2 p.2 fun r' hr' => ?_
-      apply hno r'
-      simp only [probeBadG, construct_query_bind]
-      rw [hstep, map_bind]
-      simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff]
-      exact ⟨p, hp, hr'⟩
+      refine bind_congr_of_forall_mem_support _ fun p hp => ih p.1.1 fuel p.1.2 p.2 fun r' hr' => hno r' (by
+        simp only [probeBadG, construct_query_bind]; rw [hstep (.inl u), map_bind]
+        simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff]; exact ⟨p, hp, hr'⟩)
     · cases fuel with
       | zero =>
-        exfalso
-        have hbad : (true, s) ∈ support ((simulateQ impl (Prod.fst <$> (simulateQ R.impl
-              (probeBadG true Q_in (liftM ((unifSpec + G).query (.inr t)) >>= k) 0)).run sR)).run
-            s) := by
-          simp [probeBadG]
-        exact Bool.noConfusion (hno (true, s) hbad)
+        exact Bool.noConfusion (hno (true, s) (by simp [probeBadG]))
       | succ fuel' =>
         by_cases hQt : Q_in t
-        · have hstep : ∀ {α' : Type} (f : G.Range t → OracleComp (unifSpec + G) α'),
-              ((simulateQ R.impl ((query (spec := unifSpec + G) (.inr t) : OracleComp (unifSpec + G) _) >>= f)).run
-                sR) =
-              ((R.impl (.inr t)).run sR >>= fun q₀ => (simulateQ R.impl (f q₀.1)).run q₀.2) := by
-            intro α' f
-            simp [StateT.run_bind]
-          simp only [guardAdv, construct_query_bind, hQt, ↓reduceIte]
-          have hL : (simulateQ impl ((simulateQ R.impl
-                (liftM ((unifSpec + G).query (.inr t)) >>= k)).run sR)).run s =
-              ((simulateQ impl ((R.impl (.inr t)).run sR)).run s >>=
-                fun p : (G.Range t × R.σ.denote) × σ =>
-                  (simulateQ impl ((simulateQ R.impl (k p.1.1)).run p.1.2)).run p.2) := by
-            simp [StateT.run_bind]
-          rw [hL, hstep]
+        · simp only [guardAdv, construct_query_bind, hQt, ↓reduceIte]
+          change (simulateQ impl ((simulateQ R.impl ((query (spec := unifSpec + G) (.inr t) :
+            OracleComp (unifSpec + G) (G.Range t)) >>= k)).run sR)).run s = _
+          rw [hstep (.inr t), hstep (.inr t)]
           simp only [simulateQ_bind, StateT.run_bind]
-          refine bind_congr_of_forall_mem_support _
-            fun (p : (G.Range t × R.σ.denote) × σ) hp => ih p.1.1 fuel' p.1.2 p.2 fun r' hr' => ?_
-          apply hno r'
-          simp only [probeBadG, construct_query_bind, hQt, ↓reduceIte]
-          rw [hstep, map_bind]
-          simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff]
-          exact ⟨p, hp, hr'⟩
-        · exfalso
-          have hbad : (true, s) ∈ support ((simulateQ impl (Prod.fst <$> (simulateQ R.impl (probeBadG true Q_in
-                  (liftM ((unifSpec + G).query (.inr t)) >>= k) (fuel' + 1))).run sR)).run
-              s) := by
-            simp [probeBadG, hQt]
-          exact Bool.noConfusion (hno (true, s) hbad)
+          refine bind_congr_of_forall_mem_support _ fun p hp => ih p.1.1 fuel' p.1.2 p.2 fun r' hr' => hno r' (by
+            simp only [probeBadG, construct_query_bind, hQt, ↓reduceIte]; rw [hstep (.inr t), map_bind]
+            simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff]; exact ⟨p, hp, hr'⟩)
+        · exact Bool.noConfusion (hno (true, s) (by simp [probeBadG, hQt]))
 
 /-- **Public pure-DSL `AdvEqW` congruence from `DslRedWFit` (unguarded LHS `X`):**
 for any 1-stage `CostedReduction` `R` satisfying `DslRedWFit WF_W WF_G Q_in qF R`, if `X'` makes at
@@ -1001,16 +841,13 @@ theorem dsl_congrW {S : Sig} {O : Ops S} {ιW κ : Type} {W : OracleSpec ιW}
   intro σ impl Inv hc hFit s₀ hs₀
   suffices hEqRun :
       (simulateQ impl (R.eval (fun _ => X) ())).run s₀ =
-        (simulateQ impl (R.eval (fun _ => guardAdv false Q_in X qF) ())).run s₀ by
-    rw [hEqRun]
+        (simulateQ impl (R.eval (fun _ => guardAdv false Q_in X qF) ())).run s₀ by rw [hEqRun]
   unfold CostedReduction.eval
   simp only [simulateQ_bind, StateT.run_bind]
   refine bind_congr_of_forall_mem_support _ fun p₀ hp₀ => ?_
-  have hLoop := dslImpl_eq_guardAdv_of_no_badG_true Q_in R impl X qF p₀.1.2 p₀.2 fun r' hr' =>
+  rw [dslImpl_eq_guardAdv_of_no_badG_true Q_in R impl X qF p₀.1.2 p₀.2 fun r' hr' =>
     hNoBadTrue hc hFit s₀ hs₀ r' (by
-      simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff]
-      exact ⟨p₀, hp₀, hr'⟩)
-  rw [hLoop]
+      simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff]; exact ⟨p₀, hp₀, hr'⟩)]
 
 end DslCongr
 
@@ -1032,10 +869,8 @@ private theorem loop_coupN_qIn {ιG ιW : Type} {G' : OracleSpec ιG} {W : Oracl
         (simulateQ gd (evalRAMPhase (spec := W) w M handleP tStep snap (game.encQ t)))
         (simulateQ gd ((wImpl (.inr t)).run s)))
     (oa : OracleComp (unifSpec + G') aOut') : ∀ n snap s, IsQueryBoundP oa (fun q => q.isRight = true) n →
-      AllGameQueries Q_in oa →
-      InvN n snap s →
-      Coup (fun (p : aOut' × RAMSnapshot r) (q : aOut' × σ) =>
-          p.1 = q.1 ∧ ∃ m ≤ n, InvN m p.2 q.2)
+      AllGameQueries Q_in oa → InvN n snap s →
+      Coup (fun (p : aOut' × RAMSnapshot r) (q : aOut' × σ) => p.1 = q.1 ∧ ∃ m ≤ n, InvN m p.2 q.2)
         (simulateQ gd (runRAMHandleLoop (W_chal := W) w M handleP (fun _ => tStep) game cAOut oa n snap))
         (simulateQ gd ((simulateQ wImpl oa).run s)) := by
   induction oa using OracleComp.inductionOn with
@@ -1045,24 +880,21 @@ private theorem loop_coupN_qIn {ιG ιW : Type} {G' : OracleSpec ιG} {W : Oracl
     exact Coup.pure ⟨rfl, n, le_rfl, hInv⟩
   | query_bind q mx ih =>
     intro n snap s hb hG hInv
+    rw [isQueryBoundP_query_bind_iff] at hb
+    simp only [AllGameQueries, construct_query_bind] at hG
     rcases q with u | t
-    · rw [isQueryBoundP_query_bind_iff] at hb
-      simp only [AllGameQueries, construct_query_bind] at hG
-      rw [runRAMHandleLoop, construct_query_bind]
+    · rw [runRAMHandleLoop, construct_query_bind]
       simp [simulateQ_query, StateT.run_bind, hwu]
       exact (Coup.refl _).bind fun a b hab => by
-        subst hab
-        exact ih a n snap s (by simpa using hb.2 a) (hG a) hInv
-    · rw [isQueryBoundP_query_bind_iff] at hb
-      simp only [AllGameQueries, construct_query_bind] at hG
-      obtain ⟨n', rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by simp at hb; omega⟩
+        subst hab; exact ih a n snap s (by simpa using hb.2 a) (hG a) hInv
+    · obtain ⟨n', rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by simp at hb; omega⟩
       rw [runRAMHandleLoop, construct_query_bind]
       simp only [simulateQ_bind, StateT.run_bind, simulateQ_query, OracleQuery.input_query,
         OracleQuery.cont_query, id_map]
       refine (hstep n' t snap s hG.1 hInv).bind fun p q hpq => ?_
       rw [hpq.1]
       exact (ih q.1 n' p.2 q.2 (by simpa using hb.2 q.1) (hG.2 q.1) hpq.2).mono
-        fun a b ⟨h1, m, hm, h2⟩ => ⟨h1, m, by omega, h2⟩
+        fun _ _ ⟨h1, m, hm, h2⟩ => ⟨h1, m, by omega, h2⟩
 
 private theorem compileRedB_initLoop_eq_implA {S : Sig} {O : Ops S} {T_i κ : Type}
     {T : OracleSpec T_i} {I : Iface S T} {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn : Ty S}
@@ -1087,23 +919,20 @@ private theorem compileRedB_initLoop_eq_implA {S : Sig} {O : Ops S} {T_i κ : Ty
   intro T_ram
   obtain ⟨XI, hXI, hXIb⟩ := h.xInit
   obtain ⟨XS, hXS, hXSb⟩ := h.xStep
-  have gI := (h.gen hB hw).init hXI
-  have gS := (h.gen hB hw).handle hXS
   have hinit : PhaseOK w M enc A T_ram.initP T_ram.tInit (RAMSnapshot.empty numRegs)
       (ws.cIn.encode x) R.init (.cons x .nil) id
       (fun (p : List Bool × RAMSnapshot numRegs) (q : aIn.denote × R.σ.denote) =>
         ws.cAIn.decodeOut p.1 = q.1 ∧ InvN qFuel p.2 q.2) :=
-    phaseOK_of_genOKC gI rc.init h.reqInit _ _ _ hXIb _ _ h.dsInit h.fitsInit
+    phaseOK_of_genOKC ((h.gen hB hw).init hXI) rc.init h.reqInit _ _ _ hXIb _ _ h.dsInit h.fitsInit
   have hstep : ∀ n t snap s, n < qFuel → Q_in t → InvN (n + 1) snap s → Reach (n + 1) s →
       PhaseOKG w M enc A T_ram.handleP T_ram.tStep snap (ws.game.encQ t)
         R.handle (.cons s (.cons (Cd.qenc t) .nil)) id
         (fun (p : List Bool × RAMSnapshot numRegs) (v : Cd.R.denote × R.σ.denote) =>
           ws.game.decR t p.1 = Cd.rdec t v.1 ∧ InvN n p.2 v.2) :=
     fun n q snap s hn hq hs hR =>
-      phaseOKG_of_genOKC gS rc.step h.reqStep _ _ _ (hXSb n q snap s hn hq hs hR) _ _
-        (h.dsStep n q snap s hn hq hs hR) (h.fitsStep n q snap s hn hq hs hR)
+      phaseOKG_of_genOKC ((h.gen hB hw).handle hXS) rc.step h.reqStep _ _ _
+        (hXSb n q snap s hn hq hs hR) _ _ (h.dsStep n q snap s hn hq hs hR) (h.fitsStep n q snap s hn hq hs hR)
   have hA := answersIn_implA (I := I) A
-  have hTK : T_ram.tStepK = [] := rfl
   have hK : Coup Eq (simulateQ (liftImpl (implA I A))
         (evalRAMPhase (spec := wireSpec I) w M T_ram.initP T_ram.tInit (RAMSnapshot.empty T_ram.r)
             (ws.cIn.encode x) >>= fun p₀ =>
@@ -1112,26 +941,22 @@ private theorem compileRedB_initLoop_eq_implA {S : Sig} {O : Ops S} {T_i κ : Ty
       (simulateQ (liftImpl (implA I A))
         (wireEval R.init (.cons x .nil) >>= fun q₀ =>
           Prod.fst <$> (simulateQ (wireHandlerImpl R.handle) oa).run q₀.2)) := by
-    simp only [simulateQ_bind, simulateQ_map, stepFuel_nil_of hTK]
-    have hC := phaseOK_coup w M enc A _ _ _ _ _ _ _ _ hinit _ hA
+    simp only [simulateQ_bind, simulateQ_map, stepFuel_nil_of (rfl : T_ram.tStepK = [])]
     have hC' := coup_restrict_map (implA I A) A hA _ _ _
-      (fun q : aIn.denote × R.σ.denote => Reach qFuel q.2) (fun v hv => h.reachInit v hv) hC
-    have hm : (fun v : aIn.denote × R.σ.denote => v) = id := rfl
-    rw [hm, id_map] at hC'
+      (fun q : aIn.denote × R.σ.denote => Reach qFuel q.2) (fun v hv => h.reachInit v hv)
+      (phaseOK_coup w M enc A _ _ _ _ _ _ _ _ hinit _ hA)
+    rw [show (fun v : aIn.denote × R.σ.denote => v) = id from rfl, id_map] at hC'
     refine (hC'.mono
       (R' := fun (p : List Bool × RAMSnapshot numRegs) (q : aIn.denote × R.σ.denote) =>
         InvN qFuel p.2 q.2 ∧ Reach qFuel q.2)
       fun _ _ h0 => ⟨h0.1.2, h0.2⟩).bind fun p₀ q₀ hpq₀ => ?_
     refine (loop_coupN_qIn w M T_ram.handleP T_ram.tStep ws.game ws.cAOut (liftImpl (implA I A))
-      (wireHandlerImpl R.handle) Q_in
-      (fun n snap s => n ≤ qFuel ∧ InvN n snap s ∧ Reach n s)
-      (fun _ => rfl)
+      (wireHandlerImpl R.handle) Q_in (fun n snap s => n ≤ qFuel ∧ InvN n snap s ∧ Reach n s) (fun _ => rfl)
       (fun n t snap s ht ⟨hn, hinv, hR⟩ => by
         have hlt : n < qFuel := by omega
-        have hC0 := phaseOKG_coup w M enc A _ _ _ _ _ _ _ _ (hstep n t snap s hlt ht hinv hR) (implA I A) hA
         have hC1 := coup_restrict_map (implA I A) A hA _ (wireEval R.handle (.cons s (.cons (Cd.qenc t) .nil))) id
-          (fun v : Cd.R.denote × R.σ.denote => Reach n v.2)
-          (fun v hv => h.reachStep n s hlt hR t ht v hv) hC0
+          (fun v : Cd.R.denote × R.σ.denote => Reach n v.2) (fun v hv => h.reachStep n s hlt hR t ht v hv)
+          (phaseOKG_coup w M enc A _ _ _ _ _ _ _ _ (hstep n t snap s hlt ht hinv hR) (implA I A) hA)
         rw [id_map] at hC1
         have hC2 := hC1.map (f := id) (g := fun v : Cd.R.denote × R.σ.denote => (Cd.rdec t v.1, v.2))
           (R' := fun (p : List Bool × RAMSnapshot numRegs) (q : G.Range t × R.σ.denote) =>
@@ -1161,62 +986,43 @@ private theorem runRAMHandleLoop_eq_guardAdv_of_no_bad {ιG ιW : Type} {G : Ora
       (simulateQ chal_br (runRAMHandleLoop (W_chal := W_chal) w M handleP tStep game cAOut
           (guardAdv false Q_in oa fuel) fuel snap)).run bs := by
   induction oa using OracleComp.inductionOn with
-  | pure _ =>
-    intro fuel snap bs _
-    simp [guardAdv]
+  | pure _ => intro _ _ _ _; simp [guardAdv]
   | query_bind q k ih =>
     intro fuel snap bs hno
     rcases q with u | t
-    · rw [runRAMHandleLoop_inl]
-      simp only [guardAdv, construct_query_bind]
+    · rw [runRAMHandleLoop_inl]; simp only [guardAdv, construct_query_bind]
       change (simulateQ chal_br (_ >>= _)).run bs =
         (simulateQ chal_br (runRAMHandleLoop (W_chal := W_chal) w M handleP tStep game cAOut
             (liftM ((unifSpec + G).query (.inl u)) >>= fun v => guardAdv false Q_in (k v) fuel)
             fuel snap)).run bs
-      rw [runRAMHandleLoop_inl]
-      simp only [simulateQ_bind, StateT.run_bind]
+      rw [runRAMHandleLoop_inl]; simp only [simulateQ_bind, StateT.run_bind]
       refine bind_congr_of_forall_mem_support _ fun (p : unifSpec.Range u × τ) hp =>
-        ih p.1 fuel snap p.2 fun r' hr' => ?_
-      apply hno r'
-      simp only [probeBad, probeBadG, construct_query_bind]
-      change r' ∈ support ((simulateQ chal_br
-        (Prod.fst <$> runRAMHandleLoop (W_chal := W_chal) w M handleP tStep game cAOut
-          (liftM ((unifSpec + G).query (.inl u)) >>= fun v => probeBad Q_in (k v) fuel)
-          fuel snap)).run bs)
-      rw [runRAMHandleLoop_inl, map_bind]
-      simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff]
-      exact ⟨p, hp, hr'⟩
+        ih p.1 fuel snap p.2 fun r' hr' => hno r' (by
+          simp only [probeBad, probeBadG, construct_query_bind]
+          change r' ∈ support ((simulateQ chal_br (Prod.fst <$> runRAMHandleLoop (W_chal := W_chal) w M
+            handleP tStep game cAOut (liftM ((unifSpec + G).query (.inl u)) >>= fun v => probeBad Q_in (k v) fuel)
+            fuel snap)).run bs)
+          rw [runRAMHandleLoop_inl, map_bind]
+          simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff]; exact ⟨p, hp, hr'⟩)
     · cases fuel with
-      | zero =>
-        simp [guardAdv, runRAMHandleLoop, hd]
+      | zero => simp [guardAdv, runRAMHandleLoop, hd]
       | succ fuel' =>
         by_cases hQt : Q_in t
-        · rw [runRAMHandleLoop_inr]
-          simp only [guardAdv, construct_query_bind, hQt, ↓reduceIte]
+        · rw [runRAMHandleLoop_inr]; simp only [guardAdv, construct_query_bind, hQt, ↓reduceIte]
           change (simulateQ chal_br (_ >>= _)).run bs =
             (simulateQ chal_br (runRAMHandleLoop (W_chal := W_chal) w M handleP tStep game cAOut
                 (liftM ((unifSpec + G).query (.inr t)) >>= fun y => guardAdv false Q_in (k y) fuel')
                 (fuel' + 1) snap)).run bs
-          rw [runRAMHandleLoop_inr]
-          simp only [simulateQ_bind, StateT.run_bind]
-          refine bind_congr_of_forall_mem_support _
-            fun (p : (List Bool × RAMSnapshot r) × τ) hp => ih (game.decR t p.1.1) fuel' p.1.2 p.2 fun r' hr' => ?_
-          apply hno r'
-          simp only [probeBad, probeBadG, construct_query_bind, hQt, ↓reduceIte]
-          change r' ∈ support ((simulateQ chal_br
-            (Prod.fst <$> runRAMHandleLoop (W_chal := W_chal) w M handleP tStep game cAOut
-              (liftM ((unifSpec + G).query (.inr t)) >>= fun y => probeBad Q_in (k y) fuel')
-              (fuel' + 1) snap)).run bs)
-          rw [runRAMHandleLoop_inr, map_bind]
-          simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff]
-          exact ⟨p, hp, hr'⟩
-        · exfalso
-          have hbad : (true, bs) ∈ support ((simulateQ chal_br
-              (Prod.fst <$> runRAMHandleLoop (W_chal := W_chal) w M handleP tStep game cAOut
-                (probeBad Q_in (liftM ((unifSpec + G).query (.inr t)) >>= k) (fuel' + 1))
-                (fuel' + 1) snap)).run bs) := by
-            simp [probeBad, probeBadG, hQt, runRAMHandleLoop]
-          exact Bool.noConfusion (hno (true, bs) hbad)
+          rw [runRAMHandleLoop_inr]; simp only [simulateQ_bind, StateT.run_bind]
+          refine bind_congr_of_forall_mem_support _ fun (p : (List Bool × RAMSnapshot r) × τ) hp =>
+            ih (game.decR t p.1.1) fuel' p.1.2 p.2 fun r' hr' => hno r' (by
+              simp only [probeBad, probeBadG, construct_query_bind, hQt, ↓reduceIte]
+              change r' ∈ support ((simulateQ chal_br (Prod.fst <$> runRAMHandleLoop (W_chal := W_chal) w M
+                handleP tStep game cAOut (liftM ((unifSpec + G).query (.inr t)) >>= fun y => probeBad Q_in (k y) fuel')
+                (fuel' + 1) snap)).run bs)
+              rw [runRAMHandleLoop_inr, map_bind]
+              simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff]; exact ⟨p, hp, hr'⟩)
+        · exact Bool.noConfusion (hno (true, bs) (by simp [probeBad, probeBadG, hQt, runRAMHandleLoop]))
 
 private theorem comp_queries_zero {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {J : Iface S T} {Γ : List (Ty S)} {t : Ty S} (c : Comp O J Γ t) : c.queries (fun _ => 0) (fun _ => 0) = 0 := by
@@ -1237,12 +1043,10 @@ private theorem simBound_advCls0_of_sim' {ℓ : ℕ} {Pt : Type} [DecidableEq Pt
     [SampleableType Pt] {ιW : Type} (P : SessPrimArgs ℓ Pt) (W : OracleSpec ιW) {α : Type}
     (X : OracleComp (unifSpec + (sessPrimSpec ℓ Pt + W)) α) {n : ℕ}
     (h : IsQueryBoundP (simulateQ (P.simAdv W) X) (wQ ιW) n) : SimBound X (P.simAdv W) (advCls ℓ Pt ιW 0) n := by
-  suffices H : ∀ s,
-      ∀ z ∈ support ((simulateQ (cntSim (advCls ℓ Pt ιW 0) (P.simAdv W)) X).run s),
-        z.2 ≤ s + n by
+  suffices H : ∀ s, ∀ z ∈ support ((simulateQ (cntSim (advCls ℓ Pt ιW 0) (P.simAdv W)) X).run s), z.2 ≤ s + n by
     intro z hz; simpa using H 0 z hz
   induction X using OracleComp.inductionOn generalizing n with
-  | pure x => intro s z hz; simp at hz; subst hz; simp
+  | pure _ => intro s z hz; simp at hz; subst hz; simp
   | query_bind t k ih =>
     intro s z hz
     rw [run_simulateQ_cntSim_query_bind] at hz
@@ -1265,27 +1069,26 @@ private theorem simBound_advCls0_of_sim' {ℓ : ℕ} {Pt : Type} [DecidableEq Pt
 private theorem isQueryBoundP_initLoop_of_eval {S : Sig} {O : Ops S} {ι κ : Type}
     {T : OracleSpec ι} {J : Iface S T} {G : OracleSpec κ} {Cd : GameCodec S G}
     {p : ι → Prop} [DecidablePred p] {n : ℕ} (R : CostedReduction O J G Cd .unit .unit .bool .bool)
-    (oa : OracleComp (unifSpec + G) Bool) (h : IsQueryBoundP (R.eval (fun _ => oa) ()) p n) : IsQueryBoundP
-      (R.init.eval (.cons () .nil) >>= fun q₀ =>
-        Prod.fst <$> (simulateQ R.impl oa).run q₀.2) p n := by
-  have h1 : (R.init.eval (.cons () .nil) >>= fun q₀ =>
-        Prod.fst <$> (simulateQ R.impl oa).run q₀.2) =
-      ((R.init.eval (.cons () .nil) >>= fun q₀ => (simulateQ R.impl oa).run q₀.2) >>=
-        fun q₁ => pure q₁.1) := by
+    (oa : OracleComp (unifSpec + G) Bool) (h : IsQueryBoundP (R.eval (fun _ => oa) ()) p n) :
+    IsQueryBoundP (R.init.eval (.cons () .nil) >>= fun q₀ => Prod.fst <$> (simulateQ R.impl oa).run q₀.2) p n := by
+  have h1 : (R.init.eval (.cons () .nil) >>= fun q₀ => Prod.fst <$> (simulateQ R.impl oa).run q₀.2) =
+      ((R.init.eval (.cons () .nil) >>= fun q₀ => (simulateQ R.impl oa).run q₀.2) >>= fun q₁ => pure q₁.1) := by
     simp [bind_assoc, map_eq_bind_pure_comp]
   have h2 : R.eval (fun _ => oa) () =
       ((R.init.eval (.cons () .nil) >>= fun q₀ => (simulateQ R.impl oa).run q₀.2) >>=
         fun q₁ => R.finish.eval (.cons q₁.2 (.cons q₁.1 .nil))) := by
     simp [CostedReduction.eval, bind_assoc]
-  rw [h1]
-  rw [h2] at h
+  rw [h1]; rw [h2] at h
   exact isQueryBoundP_bind_congr_of_imp h fun _ _ _ _ => by simp
 
-private theorem sessReSampFn_support_sub' {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {w : ℕ} (hw0 : 0 < w)
+section SessRamHelpers
+
+variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  {ιW : Type} {W : OracleSpec ιW} {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+  {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
+
+private theorem sessReSampFn_support_sub' [BitCodec Pt] {w : ℕ} (hw0 : 0 < w)
     (s : (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).smp.Samp)
     (x : ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).smp.sDom s).denote) :
     ∀ v ∈ support (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0 s x),
@@ -1293,37 +1096,30 @@ private theorem sessReSampFn_support_sub' {ℓ : ℕ} {Pt : Type} [BitCodec Pt] 
   rcases s with _ | _ | (_ | _ | _)
   · exact fun _ hv => hv
   · exact fun _ hv => hv
-  · intro v _; simp [sessBaseIface, withBaseSmp, atomicBaseSamplers, unifSamplers,
-      AtomicBaseUnif.sort]; exact Set.mem_univ _
-  · intro v _; simp [sessBaseIface, withBaseSmp, atomicBaseSamplers, unifSamplers,
-      AtomicBaseUnif.sort]; exact Set.mem_univ _
-  · intro v _; simp [sessBaseIface, withBaseSmp, atomicBaseSamplers, unifSamplers,
-      AtomicBaseUnif.sort]; exact Set.mem_univ _
+  all_goals
+    intro v _
+    simp [sessBaseIface, withBaseSmp, atomicBaseSamplers, unifSamplers, AtomicBaseUnif.sort]
+    exact Set.mem_univ _
 
-private theorem simulateQ_inl_eq_liftM' {ιW : Type} (W : OracleSpec ιW) {α : Type} (p : ProbComp α) : simulateQ
-      (fun n => (liftM ((unifSpec + W).query (.inl n)) :
-        OracleComp (unifSpec + W) (unifSpec.Range n)) : QueryImpl unifSpec _) p =
-      (liftM p : OracleComp (unifSpec + W) α) := by
-  induction p using OracleComp.inductionOn with
-  | pure _ => simp
-  | query_bind n mx ih =>
-    simp only [simulateQ_bind, simulateQ_spec_query]
-    exact bind_congr fun u => ih u
-
-private theorem support_simulateQ_liftM_probComp' {ιW : Type} {W : OracleSpec ιW}
+private theorem support_simulateQ_liftM_probComp'
     {WFit : ∀ t : W.Domain, W.Range t → Prop} {σ : Type}
     {impl : QueryImpl (unifSpec + W) (StateT σ ProbComp)} {Inv : σ → Prop}
     (hFit : ImplWFit WFit impl Inv) {α : Type} (oa : ProbComp α) : ∀ (s : σ), Inv s →
       ∀ q ∈ support ((simulateQ impl (liftM oa : OracleComp (unifSpec + W) α)).run s),
         q.1 ∈ support (liftM oa : OracleComp (unifSpec + W) α) ∧ Inv q.2 := by
-  rw [← simulateQ_inl_eq_liftM' W oa]
+  have hSim : ∀ (p : ProbComp α),
+      simulateQ (fun n => (liftM ((unifSpec + W).query (.inl n)) :
+        OracleComp (unifSpec + W) (unifSpec.Range n)) : QueryImpl unifSpec _) p = liftM p := fun p => by
+    induction p using OracleComp.inductionOn with
+    | pure _ => simp
+    | query_bind _ _ ih => simp only [simulateQ_bind, simulateQ_spec_query]; exact bind_congr ih
+  rw [← hSim oa]
   induction oa using OracleComp.inductionOn with
-  | pure a =>
+  | pure _ =>
     intro s hs q hq
     simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hq ⊢
-    subst hq
-    exact ⟨rfl, hs⟩
-  | query_bind n k ih =>
+    subst hq; exact ⟨rfl, hs⟩
+  | query_bind n _ ih =>
     intro s hs q hq
     simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query, support_bind,
       Set.mem_iUnion, exists_prop] at hq ⊢
@@ -1331,42 +1127,24 @@ private theorem support_simulateQ_liftM_probComp' {ιW : Type} {W : OracleSpec �
     obtain ⟨hq1, hq2⟩ := ih z.1 z.2 (hFit.coin_inv n s hs z hz) q hqk
     exact ⟨⟨z.1, by simp, hq1⟩, hq2⟩
 
-private theorem sessBase_enc_inl_is_prim' {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW} {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (g₁ : {o : (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op //
+private theorem sessBase_enc_inl_is_prim'
+    (g₁ : {o : (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op //
       (sessTblL ℓ Pt W C K Dh encPt encT decT lam o).isSome = true})
-    (x' : ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).dom (.inl g₁)).denote) : ∃ pq : SessPrimQuery ℓ Pt,
+    (x' : ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).dom (.inl g₁)).denote) :
+    ∃ pq : SessPrimQuery ℓ Pt,
       (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).enc (.inl g₁) x' = .inr (.inl pq) := by
   rcases g₁ with ⟨((((p | (⟨⟩ | o)) | o) | (⟨⟩ | (_ | _))) | o), h⟩
   · exact nomatch h
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
+  all_goals exact ⟨_, rfl⟩
 
-private theorem sessBase_enc_smp_is_prim' {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW} {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
+private theorem sessBase_enc_smp_is_prim'
     (g₂ : {s : (withAtomicSmp I).smp.Samp // (ptStbl ℓ Pt W I s).isSome = true})
     (x' : ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).dom (.inr (.inl g₂))).denote) :
     ∃ pq : SessPrimQuery ℓ Pt,
-      (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).enc (.inr (.inl g₂)) x' =
-        .inr (.inl pq) := by
-  rcases g₂ with ⟨(_ | _ | (_ | _ | _ | _)), h⟩
-  · exact nomatch h
-  · exact nomatch h
-  · exact nomatch h
-  · exact nomatch h
-  · exact nomatch h
-  · exact ⟨_, rfl⟩
+      (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).enc (.inr (.inl g₂)) x' = .inr (.inl pq) := by
+  rcases g₂ with ⟨(_ | _ | (_ | _ | _ | _)), h⟩ <;> first | exact ⟨_, rfl⟩ | exact nomatch h
 
-private theorem simAdv_prim_fit' {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW} (P : SessPrimArgs ℓ Pt)
+private theorem simAdv_prim_fit' (P : SessPrimArgs ℓ Pt)
     {WFit : ∀ t : W.Domain, W.Range t → Prop} {σ : Type}
     {impl : QueryImpl (unifSpec + W) (StateT σ ProbComp)} {Inv : σ → Prop} (hFit : ImplWFit WFit impl Inv)
     {α : Type} {i : (unifSpec + (sessPrimSpec ℓ Pt + W)).Domain} {pq : SessPrimQuery ℓ Pt}
@@ -1380,8 +1158,7 @@ private theorem simAdv_prim_fit' {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero 
   obtain ⟨hq1, hq2⟩ := support_simulateQ_liftM_probComp' hFit (P.impl pq) s hs q hq
   exact ⟨hPrim q.1 hq1, hq2⟩
 
-private theorem simAdv_chal_fit' {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW} (P : SessPrimArgs ℓ Pt)
+private theorem simAdv_chal_fit' (P : SessPrimArgs ℓ Pt)
     {WFit : ∀ t : W.Domain, W.Range t → Prop} {σ : Type}
     {impl : QueryImpl (unifSpec + W) (StateT σ ProbComp)} {Inv : σ → Prop} (hFit : ImplWFit WFit impl Inv)
     {α : Type} {i : (unifSpec + (sessPrimSpec ℓ Pt + W)).Domain} {t : W.Domain} (hi : i = .inr (.inr t))
@@ -1389,25 +1166,21 @@ private theorem simAdv_chal_fit' {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero 
     {A_pred : α → Prop} (hChal : ∀ y : W.Range t, WFit t y → A_pred (ansBack y)) {s : σ} (hs : Inv s)
     {q : (unifSpec + (sessPrimSpec ℓ Pt + W)).Range i × σ}
     (hq : q ∈ support ((simulateQ impl (P.simAdv W i)).run s)) : A_pred (dec q.1) ∧ Inv q.2 := by
-  subst hi
-  cases hdec
+  subst hi; cases hdec
   have hsim : P.simAdv W (.inr (.inr t)) = liftM ((unifSpec + W).query (.inr t)) := rfl
   rw [hsim, simulateQ_spec_query] at hq
   obtain ⟨hwf, hinv⟩ := hFit.chal_fit t s hs q hq
   exact ⟨hChal q.1 hwf, hinv⟩
 
-private theorem answersInSInvQ_sessCapChalS' {ℓ : ℕ} {Pt : Type} [Inhabited Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} [∀ t, Inhabited (W t)] (hI : WireBij W I) (hIU : ∀ u, I.fwdU u =
-      (liftM ((unifSpec + W).query (.inl u)) : OracleComp (unifSpec + W) (unifSpec.Range u)))
+private theorem answersInSInvQ_sessCapChalS' [Inhabited Pt] [∀ t, Inhabited (W t)]
+    (hI : WireBij W I)
+    (hIU : ∀ u, I.fwdU u = (liftM ((unifSpec + W).query (.inl u)) : OracleComp (unifSpec + W) (unifSpec.Range u)))
     (f : SampFn (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)) {WFit : ∀ t : W.Domain, W.Range t → Prop}
     {Q : ∀ g : (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).Tag,
       ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).dom g).denote → Prop}
-    {A : AnsPred (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)} (hdflt : ∀ g' x', Q g' x' →
-      A g' x' ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).dec g' x'
-        (advDflt ℓ Pt W ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).enc g' x'))))
+    {A : AnsPred (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)}
+    (hdflt : ∀ g' x', Q g' x' → A g' x' ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).dec g' x'
+      (advDflt ℓ Pt W ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).enc g' x'))))
     (hPrimInl : ∀ g₁ x', Q (.inl g₁) x' →
       ∀ u ∈ support ((⟨C, K, Dh, encPt, encT, decT, lam⟩ : SessPrimArgs ℓ Pt).simAdv W
           ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).enc (.inl g₁) x')),
@@ -1415,8 +1188,7 @@ private theorem answersInSInvQ_sessCapChalS' {ℓ : ℕ} {Pt : Type} [Inhabited 
     (hPrimSmp : ∀ g₂ x', Q (.inr (.inl g₂)) x' →
       ∀ u ∈ support ((⟨C, K, Dh, encPt, encT, decT, lam⟩ : SessPrimArgs ℓ Pt).simAdv W
           ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).enc (.inr (.inl g₂)) x')),
-        A (.inr (.inl g₂)) x'
-          ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).dec (.inr (.inl g₂)) x' u))
+        A (.inr (.inl g₂)) x' ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).dec (.inr (.inl g₂)) x' u))
     (hChal : ∀ g₀ x', Q (.inr (.inr g₀)) x' → ∀ y : W.Range (hI.toQ g₀ x'), WFit (hI.toQ g₀ x') y →
         A (.inr (.inr g₀)) x' (hI.ansBack g₀ x' y))
     {σ : Type} {impl : QueryImpl (unifSpec + W) (StateT σ ProbComp)} {Inv : σ → Prop}
@@ -1435,12 +1207,10 @@ private theorem answersInSInvQ_sessCapChalS' {ℓ : ℕ} {Pt : Type} [Inhabited 
     have hfwd : (reSampI J f).fwdU u = (liftM ((unifSpec + (sessPrimSpec ℓ Pt + W)).query (.inl u)) :
           OracleComp (unifSpec + (sessPrimSpec ℓ Pt + W)) (unifSpec.Range u)) := by
       change simulateQ (TEmbed.mid (sessPrimSpec ℓ Pt) W).impl (I.fwdU u) = _
-      rw [hIU u]
-      simp [TEmbed.impl, TEmbed.mid]
+      rw [hIU u]; simp [TEmbed.impl, TEmbed.mid]
     rw [hfwd, simulateQ_spec_query] at hp
     have hnc : ¬ ∃ j : Fin 2, advCls ℓ Pt ιW j (.inl u) = true ∧ bs.1 j = 0 := by
-      rintro ⟨j, hj, -⟩
-      fin_cases j <;> simp [advCls] at hj
+      rintro ⟨j, hj, -⟩; fin_cases j <;> simp [advCls] at hj
     change p ∈ support ((if ∃ j, advCls ℓ Pt ιW j (.inl u) = true ∧ bs.1 j = 0 then
         pure (advDflt ℓ Pt W (.inl u), bs)
       else (fun q => (q.1, (capDec (advCls ℓ Pt ιW) (.inl u) bs.1, q.2))) <$>
@@ -1457,24 +1227,20 @@ private theorem answersInSInvQ_sessCapChalS' {ℓ : ℕ} {Pt : Type} [Inhabited 
       else (fun q => (q.1, (capDec (advCls ℓ Pt ιW) (J.enc g' x') bs.1, q.2))) <$>
         ((impl ∘ₛ P.simAdv W) (J.enc g' x')).run bs.2)) at hp
     split_ifs at hp with hblk
-    · simp only [support_pure] at hp
-      subst hp
-      exact ⟨hdflt g' x' hqx, hbs⟩
-    · rw [support_map] at hp
-      obtain ⟨q, hq, rfl⟩ := hp
-      rw [QueryImpl.apply_compose] at hq
+    · simp only [support_pure] at hp; subst hp; exact ⟨hdflt g' x' hqx, hbs⟩
+    · rw [support_map] at hp; obtain ⟨q, hq, rfl⟩ := hp; rw [QueryImpl.apply_compose] at hq
       rcases g' with g₁ | (g₂ | g₀)
       · obtain ⟨pq, hpq⟩ := sessBase_enc_inl_is_prim' g₁ x'
         exact simAdv_prim_fit' P hFit hpq (hPrimInl g₁ x' hqx) hbs hq
       · obtain ⟨pq, hpq⟩ := sessBase_enc_smp_is_prim' g₂ x'
         exact simAdv_prim_fit' P hFit hpq (hPrimSmp g₂ x' hqx) hbs hq
       · have he : J.enc (.inr (.inr g₀)) x' = .inr (.inr (hI.toQ g₀ x')) := by
-          change (TEmbed.mid (sessPrimSpec ℓ Pt) W).emb (I.enc g₀ x') = _
-          rw [hI.enc_eq g₀ x']
-          rfl
-        have hdec : HEq (J.dec (.inr (.inr g₀)) x') (hI.ansBack g₀ x') :=
-          (sessPtWireBij ℓ Pt W C K Dh encPt encT decT lam I hI).dec_heq (.inr (.inr g₀)) x'
-        exact simAdv_chal_fit' P hFit he hdec (hChal g₀ x' hqx) hbs hq
+          change (TEmbed.mid (sessPrimSpec ℓ Pt) W).emb (I.enc g₀ x') = _; rw [hI.enc_eq g₀ x']; rfl
+        exact simAdv_chal_fit' P hFit he
+          ((sessPtWireBij ℓ Pt W C K Dh encPt encT decT lam I hI).dec_heq (.inr (.inr g₀)) x')
+          (hChal g₀ x' hqx) hbs hq
+
+end SessRamHelpers
 
 /-- **Generic 1-stage `AdvEqW` congruence for `compileSessAdv` at a fixed query-fit predicate `Q₀`.** -/
 theorem compileSessAdv_congrW_at {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
@@ -1500,14 +1266,13 @@ theorem compileSessAdv_congrW_at {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabite
         (compileSessAdv w p R) (fun _ => X') ()) := by
   obtain ⟨enc, Ans, Q_in, Q, InvN, Reach, hR, hQi, hQs, hQf, hdflt, hPi, hPs, hCh, hAdv⟩ := hs.holes
   obtain ⟨hqX', hGX'_in⟩ := hAdv X' hX'
+  let P : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, lam⟩
   let Q_both : G.Domain → Prop := fun t => Q_in t ∧ Q₀ t
   have hGX' : AllGameQueries Q_both X' := allGameQueries_and hGX'_in (hAdvQ₀ X' hX')
   let Y := guardAdv false Q_both X qF
   have hqY : IsQueryBoundP Y (fun q => q.isRight = true) qF := isQueryBoundP_guardAdv false Q_both X qF
-  have hGY_both : AllGameQueries Q_both Y := allGameQueries_guardAdv false Q_both X qF
-  have hGY : AllGameQueries Q_in Y := allGameQueries_mono (fun _ h => h.1) hGY_both
-  have hRunY : AdvEqW WF_W (runAdv (⟨C, K, Dh, encPt, encT, decT, lam⟩ : SessPrimArgs ℓ Pt) W g () () w qF qOut c
-        (compileSessAdv w p R) (fun _ => Y) ())
+  have hGY : AllGameQueries Q_in Y := allGameQueries_mono (fun _ h => h.1) (allGameQueries_guardAdv false Q_both X qF)
+  have hRunY : AdvEqW WF_W (runAdv P W g () () w qF qOut c (compileSessAdv w p R) (fun _ => Y) ())
       (R.eval (fun _ => Y) ()) :=
     runAdv_sessBaseCompileB_advEqW
       (iD := (sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w hs.hw0 hI).domCodec)
@@ -1516,31 +1281,22 @@ theorem compileSessAdv_congrW_at {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabite
       hR hs.hB28 hs.hw hQi hQs hQf hdflt hPi hPs hCh (fun _ => Y) (fun _ => hqY) (fun _ => hGY)
       (hQOut Y hqY)
       (reSamp_liftSessBase_prim_queryBound_unlift hIU _ R hcost (fun _ => Y) (fun _ => hqY) ())
-  have hRunX' : AdvEqW WF_W (runAdv (⟨C, K, Dh, encPt, encT, decT, lam⟩ : SessPrimArgs ℓ Pt) W g () () w qF qOut c
-        (compileSessAdv w p R) (fun _ => X') ())
-      (R.eval (fun _ => X') ()) :=
-    compileSessAdv_runAdv_unlift hI hIU g w qF qOut c AdvOK p R hcost hs X' hX' (hQOut X' hqX')
+  have hRunX' := compileSessAdv_runAdv_unlift hI hIU g w qF qOut c AdvOK p R hcost hs X' hX' (hQOut X' hqX')
   obtain ⟨hDslEq, hNoBadDsl⟩ :=
     dsl_congrW_and_no_bad (I := withAtomicSmp I)
       (show ∀ u, (withAtomicSmp I).fwdU u = liftM ((unifSpec + W).query (.inl u)) from hIU)
       (hFitR.mono_qIn fun _ h => h.2) hqX' hGX' hXX'
   suffices hXY : AdvEqW WF_W
-      (runAdv (⟨C, K, Dh, encPt, encT, decT, lam⟩ : SessPrimArgs ℓ Pt) W g () () w qF qOut c
-        (compileSessAdv w p R) (fun _ => X) ())
-      (runAdv (⟨C, K, Dh, encPt, encT, decT, lam⟩ : SessPrimArgs ℓ Pt) W g () () w qF qOut c
-        (compileSessAdv w p R) (fun _ => Y) ()) from
+      (runAdv P W g () () w qF qOut c (compileSessAdv w p R) (fun _ => X) ())
+      (runAdv P W g () () w qF qOut c (compileSessAdv w p R) (fun _ => Y) ()) from
     hXY.trans (hRunY.trans (hDslEq.trans hRunX'.symm))
   intro σ impl Inv hc hFit s₀ hs₀
-  -- Establish exact syntactic equality under `impl` at `s₀` between `X` and `Y`.
   suffices hEqRun :
-      (simulateQ impl (runAdv (⟨C, K, Dh, encPt, encT, decT, lam⟩ : SessPrimArgs ℓ Pt) W g () () w qF qOut c
-          (compileSessAdv w p R) (fun _ => X) ())).run s₀ =
-      (simulateQ impl (runAdv (⟨C, K, Dh, encPt, encT, decT, lam⟩ : SessPrimArgs ℓ Pt) W g () () w qF qOut c
-          (compileSessAdv w p R) (fun _ => Y) ())).run s₀ by
+      (simulateQ impl (runAdv P W g () () w qF qOut c (compileSessAdv w p R) (fun _ => X) ())).run s₀ =
+      (simulateQ impl (runAdv P W g () () w qF qOut c (compileSessAdv w p R) (fun _ => Y) ())).run s₀ by
     rw [hEqRun]
   let _ := (sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w hs.hw0 hI).domCodec
   let _ := (sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w hs.hw0 hI).pairCodec
-  let P : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, lam⟩
   let J := sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I
   let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hs.hw0
   let R_base := liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I R
@@ -1559,11 +1315,13 @@ theorem compileSessAdv_congrW_at {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabite
   let chal := capChalS (advCls ℓ Pt ιW) (advDflt ℓ Pt W) (impl ∘ₛ P.simAdv W)
   let chal_br := chal ∘ₛ wireBridge (reSampI J f)
   have hbr : ws.bridge.toQueryImpl = wireBridge (reSampI J f) := wireBridgeT_toQueryImpl (reSampI J f)
-  -- Show `(true, _) ∉ support` for `initP >>= runRAMHandleLoop ... (probeBad Q_both X qF)` under `chal_br`.
   let PB := probeBad Q_both X qF
   have hqPB : IsQueryBoundP PB (fun q => q.isRight = true) qF := isQueryBoundP_probeBad Q_both X qF
-  have hGPB_both : AllGameQueries Q_both PB := allGameQueries_probeBad Q_both X qF
-  have hGPB : AllGameQueries Q_in PB := allGameQueries_mono (fun _ h => h.1) hGPB_both
+  have hGPB : AllGameQueries Q_in PB := allGameQueries_mono (fun _ h => h.1) (allGameQueries_probeBad Q_both X qF)
+  let ramPB := evalRAMPhase (spec := wireSpec (reSampI J f)) w RAMMacros.none T_re.initP T_re.tInit
+      (RAMSnapshot.empty T_re.r) (ws.cIn.encode ()) >>= fun p₀ =>
+    Prod.fst <$> runRAMHandleLoop (W_chal := wireSpec (reSampI J f)) w RAMMacros.none
+      T_re.handleP (stepFuel w T_re.tStep T_re.tStepK ws.game) ws.game ws.cAOut PB qF p₀.2
   have hKPB := compileRedB_initLoop_eq_implA R_re p.rc ws InvN Reach () qF hR hs.hB28 hs.hw PB hqPB hGPB
   have hQWPB : GuardedQueriesWithin (reSampI J f) Ans Q (fun _ => 0) 0
       (wireEval R_re.init (.cons () .nil) >>= fun q₀ =>
@@ -1578,10 +1336,9 @@ theorem compileSessAdv_congrW_at {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabite
     rw [comp_queries_zero, Nat.mul_zero] at hloop
     simpa [map_eq_bind_pure_comp] using
       GuardedQueriesWithin.bind hloop.1 (n₂ := 0) fun r _ => GuardedQueriesWithin.pure 0 r.1
-  have hAnsChal := answersInSInvQ_sessCapChalS' hI hIU f hdflt hPi hPs hCh hFit
   have hEqPB := run_eq_of_implA_q (I := reSampI J f) Ans Q (fun _ => 0) 0 chal_br
-    (fun _ bs => Inv bs.2) hAnsChal false hKPB hQWPB (![qOut, c], s₀) hs₀
-  -- Remove `capQ` on `PB` and transport through `eval_reSampR` to `R`.
+    (fun _ bs => Inv bs.2) (answersInSInvQ_sessCapChalS' hI hIU f hdflt hPi hPs hCh hFit)
+    false hKPB hQWPB (![qOut, c], s₀) hs₀
   let R_echo : CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (withAtomicSmp I)
       G Cd .unit .unit .bool .bool :=
     { σ := R.σ, init := R.init, handle := R.handle, finish := .ret (.var (.succ .zero)) }
@@ -1590,96 +1347,57 @@ theorem compileSessAdv_congrW_at {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabite
       ({ σ := R'.σ, init := R'.init, handle := R'.handle, finish := .ret (.var (.succ .zero)) } :
         CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) J' G Cd
           .unit .unit .bool .bool).eval (fun _ => PB) () =
-      (R'.init.eval (.cons () .nil) >>= fun q₀ =>
-        Prod.fst <$> (simulateQ R'.impl PB).run q₀.2) := by
-    intro ι' T' J' R'
+      (R'.init.eval (.cons () .nil) >>= fun q₀ => Prod.fst <$> (simulateQ R'.impl PB).run q₀.2) := fun _ => by
     simp [CostedReduction.eval, CostedReduction.impl, Comp.eval, Expr.eval, map_eq_bind_pure_comp]
   let R_echo_base := liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I R_echo
   let R_echo_re := reSampR f R_echo_base
   have hEcho_re_eq : R_echo_re.eval (fun _ => PB) () =
-      (R_re.init.eval (.cons () .nil) >>= fun q₀ =>
-        Prod.fst <$> (simulateQ R_re.impl PB).run q₀.2) := by
-    rw [← hEcho_eval R_re]
-    rfl
+      (R_re.init.eval (.cons () .nil) >>= fun q₀ => Prod.fst <$> (simulateQ R_re.impl PB).run q₀.2) := by
+    rw [← hEcho_eval R_re]; rfl
   have hEcho_sim : simulateQ (P.simAdv W) (R_echo_base.eval (fun _ => PB) ()) = R_echo.eval (fun _ => PB) () := by
     rw [liftSessBaseRed_eval, simulateQ_liftRed_eval (ansOK_sessPt_simAdv P W I hIU)]
   have hEcho_sub : CoinPathSub (simulateQ (P.simAdv W) (R_echo_re.eval (fun _ => PB) ()))
       (R_echo.eval (fun _ => PB) ()) :=
     hEcho_sim ▸ coinPathSub_simAdv_reSampR P hIU f (sessReSampFn_support_sub' hs.hw0) R_echo_base (fun _ => PB) ()
   have hEcho_W : IsQueryBoundP (R_echo.eval (fun _ => PB) ()) (fun q => q.isRight = true) qOut := by
-    rw [hEcho_eval R]
-    exact isQueryBoundP_initLoop_of_eval R PB (hQOut PB hqPB)
-  have hSim0_PB : SimBound (R_echo_re.eval (fun _ => PB) ()) (P.simAdv W) (advCls ℓ Pt ιW 0) qOut := by
-    refine simBound_advCls0_of_sim' P W _ ?_
-    exact hEcho_sub.isQueryBoundP (wQ ιW) (fun _ => by simp [wQ])
+    rw [hEcho_eval R]; exact isQueryBoundP_initLoop_of_eval R PB (hQOut PB hqPB)
+  have hSim0_PB : SimBound (R_echo_re.eval (fun _ => PB) ()) (P.simAdv W) (advCls ℓ Pt ιW 0) qOut :=
+    simBound_advCls0_of_sim' P W _ <| hEcho_sub.isQueryBoundP (wQ ιW) (fun _ => by simp [wQ])
       (hEcho_W.of_imp fun q hq => by rcases q with _ | _ <;> simp [wQ] at hq ⊢)
   have hSim1_PB : SimBound (R_echo_re.eval (fun _ => PB) ()) (P.simAdv W) (advCls ℓ Pt ιW 1) c := by
-    refine simBound_of_isQueryBoundP (P.simAdv W) ?_
-    rw [hEcho_re_eq]
+    refine simBound_of_isQueryBoundP (P.simAdv W) ?_; rw [hEcho_re_eq]
     exact isQueryBoundP_initLoop_of_eval R_re PB
       (reSamp_liftSessBase_prim_queryBound_unlift hIU f R hcost (fun _ => PB) (fun _ => hqPB) ())
-  have : ∀ t, Nonempty ((unifSpec + W).Range t) := by
-    rintro (n | t)
-    · exact ⟨(0 : Fin (n + 1))⟩
-    · exact ⟨default⟩
-  have hcap_PB : simulateQ (P.simAdv W)
-      (capQ (advCls ℓ Pt ιW) ![qOut, c] (advDflt ℓ Pt W) (R_echo_re.eval (fun _ => PB) ())) =
-      simulateQ (P.simAdv W) (R_echo_re.eval (fun _ => PB) ()) :=
-    simulateQ_capQ_eq_of_simBound (advCls ℓ Pt ιW) (advDflt ℓ Pt W) (P.simAdv W) _ ![qOut, c]
-      (Fin.forall_fin_two.2 ⟨hSim0_PB, hSim1_PB⟩)
+  have : ∀ t, Nonempty ((unifSpec + W).Range t) := fun | .inl n => ⟨(0 : Fin (n + 1))⟩ | .inr _ => ⟨default⟩
+  have hcap_PB := simulateQ_capQ_eq_of_simBound (advCls ℓ Pt ιW) (advDflt ℓ Pt W) (P.simAdv W)
+    (R_echo_re.eval (fun _ => PB) ()) ![qOut, c] (Fin.forall_fin_two.2 ⟨hSim0_PB, hSim1_PB⟩)
   have hdeq_PB : DEqS (advCoin W) (simulateQ (P.simAdv W) (R_echo_re.eval (fun _ => PB) ()))
       (R_echo.eval (fun _ => PB) ()) := by
     rw [← hEcho_sim]
     exact deqS_simAdv_of_deqS (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) P hIU
       (eval_reSampR (I := J) f (fun s x' => atomicSampR_deq w hs.hw0 s x') R_echo_base (fun _ => PB) ())
-  have hEqPB' : ((fun p : Bool × ((Fin 2 → ℕ) × σ) => (p.1, p.2.2)) <$> (simulateQ chal_br
-          (evalRAMPhase (spec := wireSpec (reSampI J f)) w RAMMacros.none T_re.initP T_re.tInit
-              (RAMSnapshot.empty T_re.r) (ws.cIn.encode ()) >>= fun p₀ =>
-            Prod.fst <$> runRAMHandleLoop (W_chal := wireSpec (reSampI J f)) w RAMMacros.none
-              T_re.handleP (stepFuel w T_re.tStep T_re.tStepK ws.game) ws.game ws.cAOut PB qF
-              p₀.2)).run (![qOut, c], s₀)) =
+  have hEqPB' : ((fun p : Bool × ((Fin 2 → ℕ) × σ) => (p.1, p.2.2)) <$>
+        (simulateQ chal_br ramPB).run (![qOut, c], s₀)) =
       (simulateQ impl (simulateQ (P.simAdv W) (R_echo_re.eval (fun _ => PB) ()))).run s₀ := by
-    have hRhs : ((fun p : Bool × ((Fin 2 → ℕ) × σ) => (p.1, p.2.2)) <$> (simulateQ chal_br
-            (wireEval R_re.init (.cons () .nil) >>= fun q₀ =>
-              Prod.fst <$> (simulateQ (wireHandlerImpl R_re.handle) PB).run q₀.2)).run
-          (![qOut, c], s₀)) =
-        (simulateQ impl (simulateQ (P.simAdv W) (R_echo_re.eval (fun _ => PB) ()))).run s₀ := by
-      dsimp only [chal_br, chal]
-      rw [QueryImpl.simulateQ_compose, simulateQ_wireEval_initLoop, ← hEcho_re_eq,
-        ← run_simulateQ_capQ, QueryImpl.simulateQ_compose, hcap_PB]
-    exact (congrArg (fun z => (fun p : Bool × ((Fin 2 → ℕ) × σ) => (p.1, p.2.2)) <$> z) hEqPB).trans hRhs
-  have hDistPB : (Prod.fst <$> (simulateQ chal_br
-        (evalRAMPhase (spec := wireSpec (reSampI J f)) w RAMMacros.none T_re.initP T_re.tInit
-            (RAMSnapshot.empty T_re.r) (ws.cIn.encode ()) >>= fun p₀ =>
-          Prod.fst <$> runRAMHandleLoop (W_chal := wireSpec (reSampI J f)) w RAMMacros.none
-            T_re.handleP (stepFuel w T_re.tStep T_re.tStepK ws.game) ws.game ws.cAOut PB qF
-            p₀.2)).run (![qOut, c], s₀)) =ᵈ
+    refine (congrArg (fun z => (fun p : Bool × ((Fin 2 → ℕ) × σ) => (p.1, p.2.2)) <$> z) hEqPB).trans ?_
+    dsimp only [chal_br, chal]
+    rw [QueryImpl.simulateQ_compose, simulateQ_wireEval_initLoop, ← hEcho_re_eq,
+      ← run_simulateQ_capQ, QueryImpl.simulateQ_compose, hcap_PB]
+  have hDistPB : (Prod.fst <$> (simulateQ chal_br ramPB).run (![qOut, c], s₀)) =ᵈ
       (Prod.fst <$> (simulateQ impl (R_echo.eval (fun _ => PB) ())).run s₀) := by
     have hfst := congrArg (fun z => Prod.fst <$> z) hEqPB'
-    rw [Functor.map_map] at hfst
-    change (Prod.fst <$> _) = _ at hfst
-    rw [hfst]
+    rw [Functor.map_map] at hfst; change (Prod.fst <$> _) = _ at hfst; rw [hfst]
     exact (hdeq_PB σ impl hc s₀).map Prod.fst
-  have hNoBadRam : ∀ r' ∈ support ((simulateQ chal_br
-      (evalRAMPhase (spec := wireSpec (reSampI J f)) w RAMMacros.none T_re.initP T_re.tInit
-          (RAMSnapshot.empty T_re.r) (ws.cIn.encode ()) >>= fun p₀ =>
-        Prod.fst <$> runRAMHandleLoop (W_chal := wireSpec (reSampI J f)) w RAMMacros.none
-          T_re.handleP (stepFuel w T_re.tStep T_re.tStepK ws.game) ws.game ws.cAOut PB qF
-          p₀.2)).run (![qOut, c], s₀)),
-      r'.1 = false := by
+  have hNoBadRam : ∀ r' ∈ support ((simulateQ chal_br ramPB).run (![qOut, c], s₀)), r'.1 = false := by
     intro r' hr'
     have hmem : r'.1 ∈ support (Prod.fst <$> (simulateQ impl (R_echo.eval (fun _ => PB) ())).run s₀) := by
       let : MeasurableSpace Bool := ⊤
-      rw [← OracleComp.support_eq_of_evalDistEq hDistPB, support_map]
-      exact ⟨r', hr', rfl⟩
-    rw [support_map] at hmem
-    obtain ⟨q, hq, hqr⟩ := hmem
+      rw [← OracleComp.support_eq_of_evalDistEq hDistPB, support_map]; exact ⟨r', hr', rfl⟩
+    rw [support_map] at hmem; obtain ⟨q, hq, hqr⟩ := hmem
     rw [hEcho_eval R] at hq
     exact hqr.symm.trans (hNoBadDsl hc hFit s₀ hs₀ q hq)
-  -- Conclude syntactic equality of `runAdv ... X` and `runAdv ... Y` under `(impl, s₀)`.
-  rw [hTeq]
-  unfold runAdv
+  rw [hTeq]; unfold runAdv
   rw [← QueryImpl.simulateQ_compose, ← QueryImpl.simulateQ_compose,
     run_simulateQ_capQ, run_simulateQ_capQ, hWireZ X, hWireZ Y]
   simp only [OracleRAMTransducer.eval, hbr]
@@ -1688,16 +1406,12 @@ theorem compileSessAdv_congrW_at {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabite
       (simulateQ chal_br (T_re.evalKernel w RAMMacros.none ws (fun _ => X) () qF)).run (![qOut, c], s₀) =
     (fun p : Bool × ((Fin 2 → ℕ) × σ) => (p.1, p.2.2)) <$>
       (simulateQ chal_br (T_re.evalKernel w RAMMacros.none ws (fun _ => Y) () qF)).run (![qOut, c], s₀)
-  congr 1
-  unfold OracleRAMTransducer.evalKernel
-  simp only [simulateQ_bind, StateT.run_bind]
+  congr 1; unfold OracleRAMTransducer.evalKernel; simp only [simulateQ_bind, StateT.run_bind]
   refine bind_congr_of_forall_mem_support _ fun p₀ hp₀ => ?_
-  have hLoopEq := runRAMHandleLoop_eq_guardAdv_of_no_bad w RAMMacros.none T_re.handleP
+  rw [runRAMHandleLoop_eq_guardAdv_of_no_bad w RAMMacros.none T_re.handleP
     (stepFuel w T_re.tStep T_re.tStepK ws.game) ws.game ws.cAOut rfl Q_both chal_br X qF p₀.1.2 p₀.2
     fun r' hr' => hNoBadRam r' (by
-      simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff]
-      exact ⟨p₀, hp₀, hr'⟩)
-  rw [hLoopEq]
+      simp only [ramPB, simulateQ_bind, StateT.run_bind, mem_support_bind_iff]; exact ⟨p₀, hp₀, hr'⟩)]
 
 /-- **Generic 1-stage `AdvEqW` congruence for `compileFig8Adv` at a fixed query-fit predicate `Q₀`.** -/
 theorem compileFig8Adv_congrW_at {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
@@ -1898,52 +1612,43 @@ theorem outerDF_congrW_of_bounded {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabit
   rcases hB with ⟨_, _, _, _, _, _, _, hChallDF, hC2, hC3, hCU, _, _, _⟩
   refine ⟨fun hX' hXX' =>
       compileFig8Adv_congrW (fig8SmDFWireBij ℓ Pt) (fig8SmDF_fwdU ℓ Pt) _ w q q _ AdvDF
-        P.challSimDF R.challSimDF hChallDF.1 hs.challSimDF
-        (fun Z hZ => hQOut.challSimDF Z (hDF0 Z hZ))
+        P.challSimDF R.challSimDF hChallDF.1 hs.challSimDF (fun Z hZ => hQOut.challSimDF Z (hDF0 Z hZ))
         hf.challSimDF hX' hXX',
     fun t ht _ _ hX' hXX' => advEqW_true_iff.mp <|
       compileFig8Adv_congrW (ckaWireBij ℓ Pt) (ckaTarget_fwdU ℓ Pt) _ w q _ _ AdvDF
         (P.B_cka (some (t - 2)) t) (R.B_cka (some (t - 2)) t) (hC2 t ht).1.1 (hs.B_cka2 t ht)
-        (fun Z hZ => hQOut.B_cka2 t ht Z (hDF0 Z hZ))
-        (hf.B_cka2 t ht) hX' hXX',
+        (fun Z hZ => hQOut.B_cka2 t ht Z (hDF0 Z hZ)) (hf.B_cka2 t ht) hX' hXX',
     fun t ht _ _ hX' hXX' => advEqW_true_iff.mp <|
       compileFig8Adv_congrW (prngWireBij ℓ Pt) (prngTarget_fwdU ℓ Pt) _ w q _ _ AdvDF
         (P.B_prng (some (t - 2)) t) (R.B_prng (some (t - 2)) t) (hC2 t ht).2.1.1 (hs.B_prng2 t ht)
-        (fun Z hZ => hQOut.B_prng2 t ht Z (hDF0 Z hZ))
-        (hf.B_prng2 t ht) hX' hXX',
+        (fun Z hZ => hQOut.B_prng2 t ht Z (hDF0 Z hZ)) (hf.B_prng2 t ht) hX' hXX',
     fun t ht j hj stage la _ _ hX' hXX' =>
       compileFig8Adv_congrW (fsaeadHeaderWireBij ℓ Pt) (fsaeadHeader_fwdU ℓ Pt) _ w q _ _ AdvDF
         (P.B_fs stage la j (some (t - 2)) t) (R.B_fs stage la j (some (t - 2)) t)
         ((hC2 t ht).2.2 j hj stage la).1 (hs.B_fs2 t ht j hj stage la)
-        (fun Z hZ => hQOut.B_fs2 t ht j hj stage la Z (hDF0 Z hZ))
-        (hf.B_fs2 t ht j hj stage la) hX' hXX',
+        (fun Z hZ => hQOut.B_fs2 t ht j hj stage la Z (hDF0 Z hZ)) (hf.B_fs2 t ht j hj stage la) hX' hXX',
     fun t ht _ _ hX' hXX' => advEqW_true_iff.mp <|
       compileFig8Adv_congrW (ckaWireBij ℓ Pt) (ckaTarget_fwdU ℓ Pt) _ w q _ _ AdvDF
         (P.B_cka (some (t - 3)) t) (R.B_cka (some (t - 3)) t) (hC3 t ht).1.1 (hs.B_cka3 t ht)
-        (fun Z hZ => hQOut.B_cka3 t ht Z (hDF0 Z hZ))
-        (hf.B_cka3 t ht) hX' hXX',
+        (fun Z hZ => hQOut.B_cka3 t ht Z (hDF0 Z hZ)) (hf.B_cka3 t ht) hX' hXX',
     fun t ht _ _ hX' hXX' => advEqW_true_iff.mp <|
       compileFig8Adv_congrW (prngWireBij ℓ Pt) (prngTarget_fwdU ℓ Pt) _ w q _ _ AdvDF
         (P.B_prng (some (t - 3)) t) (R.B_prng (some (t - 3)) t) (hC3 t ht).2.1.1 (hs.B_prng3 t ht)
-        (fun Z hZ => hQOut.B_prng3 t ht Z (hDF0 Z hZ))
-        (hf.B_prng3 t ht) hX' hXX',
+        (fun Z hZ => hQOut.B_prng3 t ht Z (hDF0 Z hZ)) (hf.B_prng3 t ht) hX' hXX',
     fun t ht j hj stage la _ _ hX' hXX' =>
       compileFig8Adv_congrW (fsaeadHeaderWireBij ℓ Pt) (fsaeadHeader_fwdU ℓ Pt) _ w q _ _ AdvDF
         (P.B_fs stage la j (some (t - 3)) t) (R.B_fs stage la j (some (t - 3)) t)
         ((hC3 t ht).2.2 j hj stage la).1 (hs.B_fs3 t ht j hj stage la)
-        (fun Z hZ => hQOut.B_fs3 t ht j hj stage la Z (hDF0 Z hZ))
-        (hf.B_fs3 t ht j hj stage la) hX' hXX',
+        (fun Z hZ => hQOut.B_fs3 t ht j hj stage la Z (hDF0 Z hZ)) (hf.B_fs3 t ht j hj stage la) hX' hXX',
     fun tL htL par _ _ hX' hXX' => advEqW_true_iff.mp <|
       compileFig8Adv_congrW (ckaWireBij ℓ Pt) (ckaTarget_fwdU ℓ Pt) _ w q _ _ AdvDF
         (P.B_cka_u tL par) (R.B_cka_u tL par) (hCU tL htL par).1.1 (hs.B_cka_u tL htL par)
-        (fun Z hZ => hQOut.B_cka_u tL htL par Z (hDF0 Z hZ))
-        (hf.B_cka_u tL htL par) hX' hXX',
+        (fun Z hZ => hQOut.B_cka_u tL htL par Z (hDF0 Z hZ)) (hf.B_cka_u tL htL par) hX' hXX',
     fun tL htL par t ht _ _ hX' hXX' => advEqW_true_iff.mp <|
       compileFig8Adv_congrW (prngWireBij ℓ Pt) (prngTarget_fwdU ℓ Pt) _ w q _ _ AdvDF
         (P.B_prng_u tL par t) (R.B_prng_u tL par t) ((hCU tL htL par).2 t ht).1.1
         (hs.B_prng_u tL htL par t ht)
-        (fun Z hZ => hQOut.B_prng_u tL htL par t ht Z (hDF0 Z hZ))
-        (hf.B_prng_u tL htL par t ht) hX' hXX',
+        (fun Z hZ => hQOut.B_prng_u tL htL par t ht Z (hDF0 Z hZ)) (hf.B_prng_u tL htL par t ht) hX' hXX',
     fun tL htL par t ht j hj stage la _ _ hX' hXX' =>
       compileFig8Adv_congrW (fsaeadHeaderWireBij ℓ Pt) (fsaeadHeader_fwdU ℓ Pt) _ w q _ _ AdvDF
         (P.B_fs_u stage la j tL par t) (R.B_fs_u stage la j tL par t)
@@ -1960,47 +1665,37 @@ theorem outerDF_dsl_congrW {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     (WF : WFits Pt ℓ) (Kc : Classes Pt ℓ) (qep q : ℕ)
     (hqDF : ∀ Z, Kc.df Z → IsQueryBoundP Z (fun qy => qy.isRight = true) q)
     (R : SessionCostedReductions Pt ℓ C K idA idB Dh encPt encT decT lam)
-    (hf : OuterDFDslFitHoles WF qep q Kc.df R) : OuterDFCongrW WF Kc qep q (dslMaps q R) where
-  challSimDF := fun {_ X'} hX' hXX' =>
-    let ⟨_, hAdvQ₀, hFit⟩ := hf.challSimDF
-    dsl_congrW (I := withAtomicSmp (fig8SmIfaceDF ℓ Pt)) (fig8SmDF_fwdU ℓ Pt)
-      hFit (hqDF X' hX') (hAdvQ₀ X' hX') hXX'
-  B_cka2 := fun t ht {_ X'} hX' hXX' => advEqW_true_iff.mp <|
-    let ⟨_, hAdvQ₀, hFit⟩ := hf.B_cka2 t ht
-    dsl_congrW (I := withAtomicSmp (ckaTargetIface ℓ Pt)) (ckaTarget_fwdU ℓ Pt)
-      hFit (hqDF X' hX') (hAdvQ₀ X' hX') hXX'
-  B_prng2 := fun t ht {_ X'} hX' hXX' => advEqW_true_iff.mp <|
-    let ⟨_, hAdvQ₀, hFit⟩ := hf.B_prng2 t ht
-    dsl_congrW (I := withAtomicSmp (prngTargetIface ℓ Pt)) (prngTarget_fwdU ℓ Pt)
-      hFit (hqDF X' hX') (hAdvQ₀ X' hX') hXX'
-  B_fs2 := fun t ht j hj stage la {_ X'} hX' hXX' =>
-    let ⟨_, hAdvQ₀, hFit⟩ := hf.B_fs2 t ht j hj stage la
-    dsl_congrW (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (fsaeadHeader_fwdU ℓ Pt)
-      hFit (hqDF X' hX') (hAdvQ₀ X' hX') hXX'
-  B_cka3 := fun t ht {_ X'} hX' hXX' => advEqW_true_iff.mp <|
-    let ⟨_, hAdvQ₀, hFit⟩ := hf.B_cka3 t ht
-    dsl_congrW (I := withAtomicSmp (ckaTargetIface ℓ Pt)) (ckaTarget_fwdU ℓ Pt)
-      hFit (hqDF X' hX') (hAdvQ₀ X' hX') hXX'
-  B_prng3 := fun t ht {_ X'} hX' hXX' => advEqW_true_iff.mp <|
-    let ⟨_, hAdvQ₀, hFit⟩ := hf.B_prng3 t ht
-    dsl_congrW (I := withAtomicSmp (prngTargetIface ℓ Pt)) (prngTarget_fwdU ℓ Pt)
-      hFit (hqDF X' hX') (hAdvQ₀ X' hX') hXX'
-  B_fs3 := fun t ht j hj stage la {_ X'} hX' hXX' =>
-    let ⟨_, hAdvQ₀, hFit⟩ := hf.B_fs3 t ht j hj stage la
-    dsl_congrW (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (fsaeadHeader_fwdU ℓ Pt)
-      hFit (hqDF X' hX') (hAdvQ₀ X' hX') hXX'
-  B_cka_u := fun tL htL par {_ X'} hX' hXX' => advEqW_true_iff.mp <|
-    let ⟨_, hAdvQ₀, hFit⟩ := hf.B_cka_u tL htL par
-    dsl_congrW (I := withAtomicSmp (ckaTargetIface ℓ Pt)) (ckaTarget_fwdU ℓ Pt)
-      hFit (hqDF X' hX') (hAdvQ₀ X' hX') hXX'
-  B_prng_u := fun tL htL par t ht {_ X'} hX' hXX' => advEqW_true_iff.mp <|
-    let ⟨_, hAdvQ₀, hFit⟩ := hf.B_prng_u tL htL par t ht
-    dsl_congrW (I := withAtomicSmp (prngTargetIface ℓ Pt)) (prngTarget_fwdU ℓ Pt)
-      hFit (hqDF X' hX') (hAdvQ₀ X' hX') hXX'
-  B_fs_u := fun tL htL par t ht j hj stage la {_ X'} hX' hXX' =>
-    let ⟨_, hAdvQ₀, hFit⟩ := hf.B_fs_u tL htL par t ht j hj stage la
-    dsl_congrW (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt)) (fsaeadHeader_fwdU ℓ Pt)
-      hFit (hqDF X' hX') (hAdvQ₀ X' hX') hXX'
+    (hf : OuterDFDslFitHoles WF qep q Kc.df R) : OuterDFCongrW WF Kc qep q (dslMaps q R) :=
+  let mk {ιW' : Type} {W' : OracleSpec ιW'} {I' : Iface (atomicSig ℓ Pt) (unifSpec + W')}
+      {WF_W' : ∀ t : W'.Domain, W'.Range t → Prop}
+      {Cd' : GameCodec (atomicSig ℓ Pt) (Fig8DFG Pt ℓ)}
+      (hIU : ∀ u, I'.fwdU u = (liftM ((unifSpec + W').query (.inl u)) : OracleComp (unifSpec + W') (unifSpec.Range u)))
+      (R' : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I')
+        (Fig8DFG Pt ℓ) Cd' .unit .unit .bool .bool)
+      (hfit : ∃ Q₀, (∀ Z, Kc.df Z → AllGameQueries Q₀ Z) ∧ DslRedWFit WF_W' WF.df Q₀ q R')
+      {X X'} (hX' : Kc.df X') (hXX' : AdvEqW WF.df X X') :
+      AdvEqW WF_W' (R'.eval (fun _ => X) ()) (R'.eval (fun _ => X') ()) :=
+    let ⟨_, hAdvQ₀, hFit⟩ := hfit
+    dsl_congrW (I := withAtomicSmp I') hIU hFit (hqDF X' hX') (hAdvQ₀ X' hX') hXX'
+  { challSimDF := fun {_ _} hX' hXX' => mk (fig8SmDF_fwdU ℓ Pt) R.challSimDF hf.challSimDF hX' hXX'
+    B_cka2 := fun t ht {_ _} hX' hXX' => advEqW_true_iff.mp <|
+      mk (ckaTarget_fwdU ℓ Pt) (R.B_cka (some (t - 2)) t) (hf.B_cka2 t ht) hX' hXX'
+    B_prng2 := fun t ht {_ _} hX' hXX' => advEqW_true_iff.mp <|
+      mk (prngTarget_fwdU ℓ Pt) (R.B_prng (some (t - 2)) t) (hf.B_prng2 t ht) hX' hXX'
+    B_fs2 := fun t ht j hj stage la {_ _} hX' hXX' =>
+      mk (fsaeadHeader_fwdU ℓ Pt) (R.B_fs stage la j (some (t - 2)) t) (hf.B_fs2 t ht j hj stage la) hX' hXX'
+    B_cka3 := fun t ht {_ _} hX' hXX' => advEqW_true_iff.mp <|
+      mk (ckaTarget_fwdU ℓ Pt) (R.B_cka (some (t - 3)) t) (hf.B_cka3 t ht) hX' hXX'
+    B_prng3 := fun t ht {_ _} hX' hXX' => advEqW_true_iff.mp <|
+      mk (prngTarget_fwdU ℓ Pt) (R.B_prng (some (t - 3)) t) (hf.B_prng3 t ht) hX' hXX'
+    B_fs3 := fun t ht j hj stage la {_ _} hX' hXX' =>
+      mk (fsaeadHeader_fwdU ℓ Pt) (R.B_fs stage la j (some (t - 3)) t) (hf.B_fs3 t ht j hj stage la) hX' hXX'
+    B_cka_u := fun tL htL par {_ _} hX' hXX' => advEqW_true_iff.mp <|
+      mk (ckaTarget_fwdU ℓ Pt) (R.B_cka_u tL par) (hf.B_cka_u tL htL par) hX' hXX'
+    B_prng_u := fun tL htL par t ht {_ _} hX' hXX' => advEqW_true_iff.mp <|
+      mk (prngTarget_fwdU ℓ Pt) (R.B_prng_u tL par t) (hf.B_prng_u tL htL par t ht) hX' hXX'
+    B_fs_u := fun tL htL par t ht j hj stage la {_ _} hX' hXX' =>
+      mk (fsaeadHeader_fwdU ℓ Pt) (R.B_fs_u stage la j tL par t) (hf.B_fs_u tL htL par t ht j hj stage la) hX' hXX' }
 
 /-- **Direct `LinkSlices.OuterDFCongrW` closer on `v1SessionRedsHaltedClamped`** (both RAM `toMaps`
 and pure-DSL `dslMaps`) for `OuterDFSlice.congr_outerDF`. -/
@@ -2027,8 +1722,7 @@ theorem outerDF_slice_congrW_clamped {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [In
     outerDF_congrW_of_bounded WF w qep q Kc.sess Kc.df _ hB P hs hf
   refine ⟨?_, outerDF_dsl_congrW WF Kc qep q ?_ _ hf⟩
   · dsimp only [compileSessionReds, CryptoVerification.E2E.RAM.SessionRAMReds.toMaps]
-    rw [hPF]
-    exact ⟨hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hc9, hc10⟩
+    rw [hPF]; exact ⟨hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hc9, hc10⟩
   · intro Z hZ
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hAdv⟩ := hs.challSimDF.holes
     exact (hAdv Z hZ).1

@@ -14,6 +14,7 @@ public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.SessionMutators1 -- proof-setup: allow-public-import
 public import GeneratedLean.ProtocolAtoms -- proof-setup: allow-public-import
@@ -31,8 +32,8 @@ namespace LibsignalBinary.Proofs.Protocol.SessionMutators
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsToUninit_zero sepExists_intro sepImp_intro sepImp_mp_symm pure_sepConj_elim_left sepConj_assoc emp_sepConj sepConj_emp sepConj_mono_left bupd_intro bupd_mono bupd_frame_l bupd_frame_r)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsToUninit_zero sepExists_intro sepImp_intro sepImp_mp_symm pure_sepConj_elim_left sepConj_assoc emp_sepConj sepConj_emp sepConj_mono_left bupd_intro bupd_mono bupd_frame_l bupd_frame_r)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.HMAC (keyToBytes32)
 open CryptoGames.LibsignalSession (ChainKey OutgoingTripleRatchet)
 open CryptoGames.LibsignalSessionApi (Session)
@@ -40,7 +41,8 @@ open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.AllocShims (rust_no_alloc_shim_in_runtime_ctx rust_alloc_in_runtime_ctx)
-open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolRatchetPqxdhCtx)
+open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore)
+open LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (ProtocolRatchetCoreCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord RustVecU8Own ProtoMessageKeyData ProtoChainKeyData OptProtoChainKeyOwn ProtoChainData ProtoChainOwn ProtoMessageKeySliceOwn VecProtoMessageKeyOwn OptProtoChainOwn OptPendingPreKeyOwn OptPendingKyberOwn ProtoSessionData SessionStructureOwn ChainKeyAt PublicKeyAt PrivateKeyAt KeyPairAt IdentityKeyAt OutgoingTripleRatchetOwn)
 open LibsignalBinary.Proofs.Protocol.SessionClone0 (pure_eq_emp reaches_contradict_false reaches_pure_4th reaches_mat_uninit reaches_forget_ptsTo reaches_merge_uninit reaches_strip_alloc_pure ptsToU64_pair_eq ofNat64_eq_zero_iff ofNat64_add_one_ne_zero SimdCsEq simdCsEq_refl simdCsEq_upd simdCsEq_v8_15 simdCsEq_step RelocAt reloc_ptsTo reloc_pure reloc_pair reloc_congr reloc_hdr24 uninit_of_reloc reaches_forget_reloc)
 open LibsignalBinary.Proofs.Protocol.SessionMutators1 (reaches_bind_framed reaches_forget_vec_data dealloc_no_refund_in_runtime_ctx slt_one_eq_true_iff cmn3_hi_false leBytes128_pair_of_len32 leBytes128_readSlice32 SessionCoreFrame)
@@ -80,8 +82,7 @@ theorem applyOtrProto_ofSession (otr : OutgoingTripleRatchet (List (BitVec 8))) 
   { stackNeed := 128 + max allocStackNeed freeStackNeed
     pre := fun rb => ⌜rb.x0 = otrPtr ∧ rb.x1 = statePtr ∧ mallocPhysCost 32 ≤ physAvail ∧ mallocSlotsCost 32 ≤ slotsAvail⌝ ∗ OutgoingTripleRatchetOwn block otrPtr .full otr ∗ SessionStructureOwn block statePtr .full sd ∗ heap physAvail slotsAvail
     post := fun _ _ => ptsToUninit otrPtr 200 ∗ SessionStructureOwn block statePtr .full (applyOtrProto otr sd) ∗ heap (physAvail - mallocPhysCost 32) (slotsAvail - mallocSlotsCost 32) }
-theorem otrApplyToSessionStateSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (otrPtr statePtr : BitVec 64) (otr : OutgoingTripleRatchet (List (BitVec 8))) (sd : ProtoSessionData) (pa sa an fn : Nat) : (otrApplyToSessionStateSpec heap block otrPtr statePtr otr sd pa sa an fn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem otrApplyToSessionStateSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (otrPtr statePtr : BitVec 64) (otr : OutgoingTripleRatchet (List (BitVec 8))) (sd : ProtoSessionData) (pa sa an fn : Nat) : (otrApplyToSessionStateSpec heap block otrPtr statePtr otr sd pa sa an fn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames otrApplyToSessionStateSpec
 
 private def otrFieldSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (otrPtr statePtr : BitVec 64) (otr : OutgoingTripleRatchet (List (BitVec 8))) (oldPq : List (BitVec 8)) (oldSc : Option ProtoChainData) (pa sa an fn : Nat) : AbiSpec :=
   { stackNeed := 128 + max an fn
@@ -211,7 +212,7 @@ private theorem otr_field_join_c4 {onExit : ProcessOutcome → Prop} {pl : LinkP
     have hr2 : rb2 = { rb2 with sp := rb0.sp - 128#64, x19 := rb0.x0, x20 := rb0.x1 + 0x78#64 } := by cases rb2; dsimp only at hsp2 hx19_2 hx20_2 ⊢; rw [hsp2, hx19_2, hx20_2]
     rw [hr2]; dsimp only [OtrSavedStack]; sym_steps; sym_stack_free
     rw [show max m.mallocStackNeed m.freeStackNeed + 128 = 128 + max m.mallocStackNeed m.freeStackNeed by omega]
-    rw [Carbon.Pure.leBytes128_append, ← ptsToU64_pair_eq (rb0.x1 + 0x78#64)]
+    rw [AtomSep.Pure.leBytes128_append, ← ptsToU64_pair_eq (rb0.x1 + 0x78#64)]
     refine reaches_forget_ptsTo rb0.x0 16 (by sep_frame; exact Entails.rfl) (by simp) ?_
     refine reaches_forget_ptsTo (rb0.x0 + 16#64) 8 (by sep_frame; exact Entails.rfl) (by simp) ?_
     refine reaches_merge_uninit rb0.x0 16 8 (by decide) (by sep_frame; exact Entails.rfl) ?_
@@ -306,8 +307,8 @@ private theorem otr_field_some_ck {onExit : ProcessOutcome → Prop} {pl : LinkP
       exact Reaches.mono_pre (by sep_frame) (hjoin rb1 (BitVec.ofNat 64 c1) b1 (BitVec.ofNat 64 ch.senderRatchetKey.length) (BitVec.ofNat 64 c2) b2 (BitVec.ofNat 64 ch.senderRatchetKeyPrivate.length) (BitVec.ofNat 64 c3) b3 (BitVec.ofNat 64 ch.messageKeys.length) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (simdCsEq_upd hsimd3 rfl))
 
 set_option maxHeartbeats 400000 in
-private theorem otr_field_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (otrPtr statePtr : BitVec 64) (otr : OutgoingTripleRatchet (List (BitVec 8))) (oldPq : List (BitVec 8)) (oldSc : Option ProtoChainData) (pa sa : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolRatchetPqxdhCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr otrApplyToSessionStateAtom.id) ctx (otrFieldSpec m.Heap m.Block otrPtr statePtr otr oldPq oldSc pa sa m.mallocStackNeed m.freeStackNeed) := by
-  have hcode : ctx ⊢ CodeAtomLoaded otrApplyToSessionStateAtom pl := Entails.trans hctx (by unfold ProtocolRatchetPqxdhCtx; sep_cancel)
+private theorem otr_field_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (otrPtr statePtr : BitVec 64) (otr : OutgoingTripleRatchet (List (BitVec 8))) (oldPq : List (BitVec 8)) (oldSc : Option ProtoChainData) (pa sa : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolRatchetCoreCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr otrApplyToSessionStateAtom.id) ctx (otrFieldSpec m.Heap m.Block otrPtr statePtr otr oldPq oldSc pa sa m.mallocStackNeed m.freeStackNeed) := by
+  have hcode : ctx ⊢ CodeAtomLoaded otrApplyToSessionStateAtom pl := Entails.trans hctx (by unfold ProtocolRatchetCoreCtx; sep_cancel)
   have hven_shim := hpl.no_veneers otrApplyToSessionStateAtom.id 0x2c; have hven_alloc := hpl.no_veneers otrApplyToSessionStateAtom.id 0x38
   have hven_d1 := hpl.no_veneers otrApplyToSessionStateAtom.id 0x90
   have hshim := rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) hpl.runtime hrt
@@ -438,7 +439,7 @@ private theorem otr_field_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
           exact Reaches.mono_pre (by dsimp only [ScPrefix, ScTarget, tch, OtrSavedStack]; rw [show BitVec.ofNat 64 (32 + 18446744073709551612) = 28#64 from rfl]; simp only [Nat.reduceAdd]; sep_frame)
             (otr_field_some_ck m otr oldPq ch oldCk rb0 rbPre newCkBuf pa1 sa1 c1 c2 c3 b1 b2 b3 hpl hcode hrt hm hst344 hsp_bound hsp_al hckNe hckBnd rfl rfl rfl rfl rfl rfl rfl (simdCsEq_v8_15 hsimd2) hu72)
 
-theorem otr_apply_to_session_state_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (otrPtr statePtr : BitVec 64) (otr : OutgoingTripleRatchet (List (BitVec 8))) (sd : ProtoSessionData) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolRatchetPqxdhCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr otrApplyToSessionStateAtom.id) ctx (otrApplyToSessionStateSpec m.Heap m.Block otrPtr statePtr otr sd physAvail slotsAvail m.mallocStackNeed m.freeStackNeed) := by
+theorem otr_apply_to_session_state_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (otrPtr statePtr : BitVec 64) (otr : OutgoingTripleRatchet (List (BitVec 8))) (sd : ProtoSessionData) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolRatchetCoreCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr otrApplyToSessionStateAtom.id) ctx (otrApplyToSessionStateSpec m.Heap m.Block otrPtr statePtr otr sd physAvail slotsAvail m.mallocStackNeed m.freeStackNeed) := by
   let R := SessionCoreFrame m.Block statePtr sd ∗ OptPendingPreKeyOwn m.Block (statePtr + 0xf8#64) .full sd.pendingPreKey ∗ OptPendingKyberOwn m.Block (statePtr + 0x128#64) .full sd.pendingKyberPreKey
   refine AbiCallOk.conseq (spec := (otrFieldSpec m.Heap m.Block otrPtr statePtr otr sd.pqRatchetState sd.senderChain physAvail slotsAvail m.mallocStackNeed m.freeStackNeed).frame R) (Nat.le_refl _) (fun rb => ?_) (fun _ _ => ?_) ((otr_field_ok m otrPtr statePtr otr sd.pqRatchetState sd.senderChain physAvail slotsAvail hpl hctx hrt hm).frame R)
   · dsimp only [otrApplyToSessionStateSpec, otrFieldSpec, AbiSpec.frame, SessionStructureOwn, R, SessionCoreFrame]
@@ -448,7 +449,7 @@ theorem otr_apply_to_session_state_atom_ok {onExit : ProcessOutcome → Prop} {p
     rw [pure_eq_emp ⟨hx0, hx1, hbnd, hpa, hsa⟩, pure_eq_emp hbnd, emp_sepConj]; sep_frame
   · dsimp only [otrApplyToSessionStateSpec, otrFieldSpec, AbiSpec.frame, SessionStructureOwn, applyOtrProto, R, SessionCoreFrame]; sep_frame
 
-theorem otr_apply_to_session_state_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (otrPtr statePtr : BitVec 64) (otr : OutgoingTripleRatchet (List (BitVec 8))) (sd : ProtoSessionData) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolRatchetPqxdhCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr otrApplyToSessionStateSym) ctx (otrApplyToSessionStateSpec m.Heap m.Block otrPtr statePtr otr sd physAvail slotsAvail m.mallocStackNeed m.freeStackNeed) := by
+theorem otr_apply_to_session_state_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (otrPtr statePtr : BitVec 64) (otr : OutgoingTripleRatchet (List (BitVec 8))) (sd : ProtoSessionData) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolRatchetCoreCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr otrApplyToSessionStateSym) ctx (otrApplyToSessionStateSpec m.Heap m.Block otrPtr statePtr otr sd physAvail slotsAvail m.mallocStackNeed m.freeStackNeed) := by
   unfold otrApplyToSessionStateSym; rw [hpl.sym_03]; exact otr_apply_to_session_state_atom_ok m otrPtr statePtr otr sd physAvail slotsAvail hpl hctx hrt hm
 
 end LibsignalBinary.Proofs.Protocol.SessionMutators

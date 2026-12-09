@@ -58,8 +58,7 @@ private theorem promXpl_hmid_no_recv {mid : List MachineEvent}
 
 private theorem promXpl_hmid_filter_head {mid : List MachineEvent} {pt : HwBytes}
     (hmid : mid = [] ∨ ∃ rb : HwBytes, mid = [.rng rb] ∧ rb.length = 32) :
-    ((mid ++ [MachineEvent.accept pt]).filter fun e => eventKind e != .rng).head? =
-      some (.accept pt) := by
+    ((mid ++ [MachineEvent.accept pt]).filter fun e => eventKind e != .rng).head? = some (.accept pt) := by
   rcases hmid with rfl | ⟨rb, rfl, -⟩ <;> rfl
 
 private theorem promXpl_tag_ne_whisper {tag : BitVec 8} {body : HwBytes} {pf : PreKeyFields}
@@ -76,8 +75,7 @@ theorem promXpl_mid_cases_of_acceptCallBy₂
     {rec b : HwBytes} {sm : StateAndMessage} {pf : PreKeyFields}
     {sess sess' : Session (List (BitVec 8))}
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
-    (hC : PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec b sm pf
-      sess sess' coins expected pt) :
+    (hC : PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt) :
     mid = [] ∨ ∃ d : HwBytes, mid = [.rng d] := by
   rcases hC.hmid with rfl | ⟨rb, rfl, _⟩
   · exact Or.inl rfl
@@ -92,12 +90,9 @@ theorem promXpl_hbka_of_acceptCallBy₂
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
     (hC : PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec (tag :: body) sm pf
       sess sess' coins expected pt)
-    {g : Ghost} {ms : List Move}
-    (hc : CleanBy interpretation r S who ok g ms acc) :
-    ∃ ek ∈ bobDoneBaseKeys (runTraceMoves r ms),
-      ecKey (gamma interpretation S g ek) = pf.baseKey.take 33 := by
-  have hbk_acc : pf.baseKey.take 33 ∈ e'.accepted :=
-    prom_baseKey_in_accepted hC.entry hC.out.hpf
+    {g : Ghost} {ms : List Move} (hc : CleanBy interpretation r S who ok g ms acc) :
+    ∃ ek ∈ bobDoneBaseKeys (runTraceMoves r ms), ecKey (gamma interpretation S g ek) = pf.baseKey.take 33 := by
+  have hbk_acc : pf.baseKey.take 33 ∈ e'.accepted := prom_baseKey_in_accepted hC.entry hC.out.hpf
   obtain ⟨ek, hek, heq⟩ := ((hC.entry.ready.2.1.clean g ms hc).1).2.1.2.2.1 _ hbk_acc
   exact ⟨ek, hek, heq.symm⟩
 
@@ -110,8 +105,7 @@ theorem promXpl_knownBaseKey_of_acceptCallBy₂
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
     (hC : PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec (tag :: body) sm pf
       sess sess' coins expected pt)
-    {g : Ghost} {ms : List Move}
-    (hc : CleanBy interpretation r S who ok g ms acc) :
+    {g : Ghost} {ms : List Move} (hc : CleanBy interpretation r S who ok g ms acc) :
     KnownBaseKey interpretation r S g ms pf := by
   obtain ⟨ek, hek, heq⟩ := promXpl_hbka_of_acceptCallBy₂ hC hc
   exact ⟨ek, hek, heq.symm⟩
@@ -119,17 +113,14 @@ theorem promXpl_knownBaseKey_of_acceptCallBy₂
 theorem promXpl_explains_pin_ok_end
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {g : Ghost}
-    {ms : List Move} {acc : List MachineEvent}
-    (hf : ExplainsMoves interpretation r S who ok g ms acc) :
-    ExplainsMoves interpretation r S who
-      (fun k => if k = (callStarts acc).length then true else ok k) g ms acc := by
+    {ms : List Move} {acc : List MachineEvent} (hf : ExplainsMoves interpretation r S who ok g ms acc) :
+    ExplainsMoves interpretation r S who (fun k => if k = (callStarts acc).length then true else ok k) g ms acc := by
   refine ⟨hf.1, fun i m hi => ?_⟩
   have hlt : i < ms.length := by
     by_contra hge
     rw [List.getElem?_eq_none (Nat.le_of_not_lt hge)] at hi
     cases hi
-  have hcc_ms : callCount (runVis r ms) = (callStarts acc).length :=
-    prom_callCount_of_forall₂ hf.1.2.2.2.2.2
+  have hcc_ms : callCount (runVis r ms) = (callStarts acc).length := prom_callCount_of_forall₂ hf.1.2.2.2.2.2
   by_cases hk : callCount (runVis r (ms.take i)) = (callStarts acc).length
   · refine ⟨fun ds hrej => ?_, fun _ => by simp only [hk, ↓reduceIte]⟩
     subst hrej
@@ -137,13 +128,11 @@ theorem promXpl_explains_pin_ok_end
       conv_lhs => rw [← List.take_append_drop i ms, ← List.cons_getElem_drop_succ (h := hlt)]
       rw [List.getElem?_eq_getElem hlt, Option.some.injEq] at hi
       rw [hi]
-    have hvis : runVis r ms =
-        runVis r (ms.take i) ++
+    have hvis : runVis r ms = runVis r (ms.take i) ++
           (runMoves (Move.reject ds :: ms.drop (i + 1)) (runTraceMoves r (ms.take i))).2 := by
       conv_lhs => rw [hsplit]
       exact runVis_append r (ms.take i) _
-    have hcc_pos : 1 ≤
-        callCount (runMoves (Move.reject ds :: ms.drop (i + 1)) (runTraceMoves r (ms.take i))).2 := by
+    have hcc_pos : 1 ≤ callCount (runMoves (Move.reject ds :: ms.drop (i + 1)) (runTraceMoves r (ms.take i))).2 := by
       rw [runMoves_cons_snd, callCount_append]
       have h1 : 1 ≤ callCount ((Move.reject ds).vis (runTraceMoves r (ms.take i))) := by
         simp [Move.vis, callCount]
@@ -158,8 +147,7 @@ theorem promXpl_explains_pin_ok_end
 
 theorem prom_decSel_cases_of_noDraw
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {ok : Nat → Bool}
-    (hNoDraw : PromNoDrawOK interpretation r S who ok) :
+    {who : List Participant} {ok : Nat → Bool} (hNoDraw : PromNoDrawOK interpretation r S who ok) :
     PromDecSelCases interpretation r S who ok :=
   fun j e' _mid acc rec b sm pf sess sess' coins expected pt hC =>
     prom_decSel_cases_out hC.out fun hnil =>
@@ -179,8 +167,7 @@ theorem prom_decSel_cases_of_noDraw
           spqrMsgIdx (decide (tag ≠ wireWhisperTag)) ∨
       ∃ skIdx, m = Move.decryptSkipped p stateIdx ((runTraceMoves r ms).length + 1) skIdx
         (runTraceMoves r ms).length spqrMsgIdx (decide (tag ≠ wireWhisperTag))) ∧
-    RawDecryptMatched interpretation r S g₁
-      (ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]))
+    RawDecryptMatched interpretation r S g₁ (ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]))
       (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt]))
 
 /-- Produces `CBadG2Hyp` when `ok j = true` from `PromXplRawKnWitness` via `cBadG2_of_rawWitness`. -/
@@ -193,9 +180,7 @@ theorem promXpl_cBadG2_of_acceptCallBy₂_of_rawKn
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
     (hC : PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec (tag :: body) sm pf
       sess sess' coins expected pt)
-    (hok : ok j = true)
-    (hw : ∀ g ms t',
-      CleanBy interpretation r S who ok g ms acc →
+    (hok : ok j = true) (hw : ∀ g ms t', CleanBy interpretation r S who ok g ms acc →
       t' ∈ recvRepresentations interpretation r S g ms pf.message →
       ¬ RecvCollision interpretation r S g ms t' →
       RecvExcuseFree interpretation r S who ok g ms acc (.recv (tag :: body)) (mid ++ [.accept pt]) pf.message t' →
@@ -224,8 +209,7 @@ theorem promXpl_matchedPrefix_of_acceptCallBy₂_of_rawKn
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
     (hC : PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec (tag :: body) sm pf
       sess sess' coins expected pt)
-    (hncol : ¬ CollisionAt interpretation r S who ok (acc ++ promAccBlk (tag :: body) mid pt))
-    (hw : ∀ g ms t',
+    (hncol : ¬ CollisionAt interpretation r S who ok (acc ++ promAccBlk (tag :: body) mid pt)) (hw : ∀ g ms t',
       CleanBy interpretation r S who ok g ms acc →
       t' ∈ recvRepresentations interpretation r S g ms pf.message →
       ¬ RecvCollision interpretation r S g ms t' →
@@ -233,10 +217,8 @@ theorem promXpl_matchedPrefix_of_acceptCallBy₂_of_rawKn
       PromXplRawKnWitness interpretation r S g ms acc mid r.bob tag body pf.message pt) :
     ∃ g ms, MatchedPrefix interpretation r S who g ms (acc ++ promAccBlk (tag :: body) mid pt) := by
   obtain ⟨g₀, ms₀, hc₀⟩ := hC.entry.ready.1
-  obtain ⟨t₀, ht₀⟩ :=
-    prom_recvRepresentations_nonempty_of_parsePreKeyWire interpretation r S g₀ ms₀ hC.out.hpf
-  rcases cBadStep_promote_before_c13 interpretation hc₀ ht₀
-      (promXpl_hmid_filter_head hC.hmid) hC.out.hpf
+  obtain ⟨t₀, ht₀⟩ := prom_recvRepresentations_nonempty_of_parsePreKeyWire interpretation r S g₀ ms₀ hC.out.hpf
+  rcases cBadStep_promote_before_c13 interpretation hc₀ ht₀ (promXpl_hmid_filter_head hC.hmid) hC.out.hpf
       (promXpl_knownBaseKey_of_acceptCallBy₂ hC hc₀) with
     ⟨g', ms', t', hc', ht', hnc', hEF'⟩ | hcol
   · obtain ⟨g₁, _stateIdx, _spqrMsgIdx, pqSalt, t_m, m, hfr, ht_m, _hpq_kn, _hcur, hm, hraw⟩ :=
@@ -248,8 +230,7 @@ theorem promXpl_matchedPrefix_of_acceptCallBy₂_of_rawKn
     have hmid : mid = [] ∨ ∃ d : HwBytes, mid = [.rng d] := promXpl_mid_cases_of_acceptCallBy₂ hC
     have hok_pin : (fun k => if k = (callStarts acc).length then true else ok k)
         (callStarts acc).length = true := by simp only [↓reduceIte]
-    have hExpl := explains_append_decrypt_step
-      (promXpl_explains_pin_ok_end hc₁.explains) ht₁ hwho_cs hok_pin hm hmid
+    have hExpl := explains_append_decrypt_step (promXpl_explains_pin_ok_end hc₁.explains) ht₁ hwho_cs hok_pin hm hmid
       (Or.inr ⟨htag, pf, hC.out.hpf, rfl, promXpl_hbka_of_acceptCallBy₂ hC hc₁⟩) hraw
     exact ⟨g₁, ms' ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]), hExpl.1⟩
   · exact False.elim (hncol hcol)
@@ -259,11 +240,9 @@ theorem promXpl_explainOK_of_rawKn
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
     (hRawKn : ∀ j e' mid acc rec tag body sm pf sess sess' coins expected pt,
-      PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec (tag :: body) sm pf
-        sess sess' coins expected pt →
+      PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec (tag :: body) sm pf sess sess' coins expected pt →
       ¬ CollisionAt interpretation r S who ok (acc ++ promAccBlk (tag :: body) mid pt) →
-      ∀ g ms t',
-        CleanBy interpretation r S who ok g ms acc →
+      ∀ g ms t', CleanBy interpretation r S who ok g ms acc →
         t' ∈ recvRepresentations interpretation r S g ms pf.message →
         ¬ RecvCollision interpretation r S g ms t' →
         RecvExcuseFree interpretation r S who ok g ms acc (.recv (tag :: body)) (mid ++ [.accept pt]) pf.message t' →
@@ -276,10 +255,8 @@ theorem promXpl_explainOK_of_rawKn
     have hw := hRawKn j e' mid acc rec tag body sm pf sess sess' coins expected pt hC hncol
     refine ⟨promXpl_matchedPrefix_of_acceptCallBy₂_of_rawKn hC hncol hw, fun hok => ?_⟩
     obtain ⟨g₀, ms₀, hc₀⟩ := hC.entry.ready.1
-    obtain ⟨t₀, ht₀⟩ :=
-      prom_recvRepresentations_nonempty_of_parsePreKeyWire interpretation r S g₀ ms₀ hC.out.hpf
-    rcases cBadStep_promote_c13 interpretation hc₀ ht₀
-        (promXpl_hmid_no_recv hC.hmid)
+    obtain ⟨t₀, ht₀⟩ := prom_recvRepresentations_nonempty_of_parsePreKeyWire interpretation r S g₀ ms₀ hC.out.hpf
+    rcases cBadStep_promote_c13 interpretation hc₀ ht₀ (promXpl_hmid_no_recv hC.hmid)
         (promXpl_hmid_filter_head hC.hmid)
         hC.out.hpf
         (promXpl_knownBaseKey_of_acceptCallBy₂ hC hc₀)
@@ -292,14 +269,12 @@ theorem promXpl_explainOK_of_rawKn
 `PromRawKnBranchOK` obligations (`Skipped`, `NoRatchet`, and `RatchetDH`). -/
 theorem prom_explainOK_of_rawKnBranches
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {ok : Nat → Bool}
-    (hNoDraw : PromNoDrawOK interpretation r S who ok)
+    {who : List Participant} {ok : Nat → Bool} (hNoDraw : PromNoDrawOK interpretation r S who ok)
     (hCtx : PromRawCtxSupply interpretation r S who ok)
     (hSk : PromRawKnBranchOK interpretation r S who ok PromDecSelSkipped)
     (hNR : PromRawKnBranchOK interpretation r S who ok PromDecSelNoRatchet)
     (hDH : PromRawKnBranchOK interpretation r S who ok PromDecSelRatchetDH) :
     PromExplainOK interpretation r S who ok :=
-  promXpl_explainOK_of_rawKn
-    (prom_hRawKn_of_rawKnBranches (prom_decSel_cases_of_noDraw hNoDraw) hCtx hSk hNR hDH)
+  promXpl_explainOK_of_rawKn (prom_hRawKn_of_rawKnBranches (prom_decSel_cases_of_noDraw hNoDraw) hCtx hSk hNR hDH)
 
 end Symbolic.Swarm.CREF.CliPure

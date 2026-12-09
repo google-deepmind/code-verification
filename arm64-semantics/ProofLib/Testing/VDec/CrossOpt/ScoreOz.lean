@@ -22,7 +22,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.CrossOpt
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 abbrev scoreOzCalleeSymLocs : List (Loc × SymVal) :=
   [(.gpr 19#5, .savedCallee .x19), (.gpr 20#5, .savedCallee .x20),

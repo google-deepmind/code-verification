@@ -35,11 +35,11 @@ namespace LibsignalBinary.Proofs.Cli.StoresDrop
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails
   Reaches ReachesAt regsOwn emp ptsToU64 ptsToUninit emp_sepConj pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own)
@@ -93,7 +93,7 @@ local macro "drop_vec_cbz_step" atom:ident callOff:num nextOff:num vecPtr:term :
   · have hc_ne : cap ≠ 0 := fun h0 => by subst h0; simp at hcbz
     simp only [hc_ne, ↓reduceIte]
     refine reaches_forget_vec_data bufPtr cap _ (by omega) (by omega) (by sep_frame; exact Entails.rfl) ?_
-    have hven := hpl.no_veneers (Carbon.ObjLink.CodeAtom.id $atom) $callOff
+    have hven := hpl.no_veneers (AtomSep.ObjLink.CodeAtom.id $atom) $callOff
     sym_steps; sym_call (dealloc_no_refund_in_runtime_ctx m bufPtr cap pa sa hpl hrt hm)
     try sym_steps to $nextOff
     refine reaches_forget_vecHdr24 $vecPtr _ _ _ (by sep_frame; exact Entails.rfl) ?_
@@ -101,7 +101,7 @@ local macro "drop_vec_cbz_step" atom:ident callOff:num nextOff:num vecPtr:term :
 
 set_option hygiene false in
 local macro "seq_vec_cbz" "(" atom:ident "," callOff:num "," off2:num "," spE:term "," stCap:term "," vecPtr:term "," bs:term "," inv:term ")" : tactic => `(tactic|
-  refine reaches_bind_framed (nextPc := pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
+  refine reaches_bind_framed (nextPc := pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
     (A := ctx ∗ regsOwn _ ∗ StackBelow $spE $stCap ∗ RustVecU8Own m.Block $vecPtr .full $bs ∗ m.Heap pa sa)
     (Q := ∃ₛ r : MachineRegs, ⌜$inv r⌝ ∗ regsOwn r ∗ StackBelow $spE $stCap ∗ ptsToUninit $vecPtr 24 ∗ m.Heap pa sa)
     (by sep_frame; exact Entails.rfl)
@@ -133,8 +133,8 @@ local macro "def_dir_loop" elemThm:ident loopThm:ident atom:ident
       (x19v x20v x21v elemPtr : BitVec 64) (kv : List (BitVec 8) × List (BitVec 8)) (rb : MachineRegs)
       (hsp : rb.sp = spFrame) (hx19 : rb.x19 = x19v) (hx20 : rb.x20 = x20v)
       (hx21 : rb.x21 = x21v) (hx22 : rb.x22 = elemPtr + 32#64) (hcs0 : CsAboveX22 rb0 rb) :
-      ReachesAt onExit (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $loopBodyOff)
-        (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $loopBackOff)
+      ReachesAt onExit (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $loopBodyOff)
+        (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $loopBackOff)
         (ctx ∗ regsOwn rb ∗ StackBelow spFrame remStack ∗
           RustVecU8Own m.Block elemPtr .full kv.1 ∗
           RustVecU8Own m.Block (elemPtr + 24#64) .full kv.2 ∗ m.Heap pa sa)
@@ -168,8 +168,8 @@ local macro "def_dir_loop" elemThm:ident loopThm:ident atom:ident
         (kv :: rest).length < 2 ^ 63 → elemPtr.toNat + 48 * (kv :: rest).length ≤ 2 ^ 64 →
         rb.sp = spFrame → rb.x19 = x19v → rb.x20 = x20v →
         rb.x21 = BitVec.ofNat 64 (kv :: rest).length → rb.x22 = elemPtr + 32#64 → CsAboveX22 rb0 rb →
-        ReachesAt onExit (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $loopBodyOff)
-          (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $loopExitOff)
+        ReachesAt onExit (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $loopBodyOff)
+          (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $loopExitOff)
           (ctx ∗ regsOwn rb ∗ StackBelow spFrame remStack ∗
             DirEntrySliceOwn m.Block elemPtr .full (kv :: rest) ∗ m.Heap pa sa)
           (∃ₛ rb' : MachineRegs,
@@ -224,18 +224,6 @@ def_dir_loop drop_sf_elem drop_sf_loop cliDropGlueSessionFilesAtom 0x24 0x30 0x4
   pre := fun rb =>
     ⌜rb.x0 = selfPtr⌝ ∗ DirOwn block selfPtr pathPtr pathLen .full changed ∗ heap physAvail slotsAvail
   post := fun _ _ => ptsToUninit selfPtr 40 ∗ heap physAvail slotsAvail
-
-theorem dropGlueSessionFilesSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr pathPtr : BitVec 64) (pathLen : Nat)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (pa sa fn : Nat) :
-    (dropGlueSessionFilesSpec heap block selfPtr pathPtr pathLen ch pa sa fn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropGlueSessionFilesSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr pathPtr : BitVec 64) (pathLen : Nat)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (pa sa fn : Nat) :
-    (dropGlueSessionFilesSpec heap block selfPtr pathPtr pathLen ch pa sa fn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 theorem cli_drop_glue_session_files_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
@@ -320,8 +308,8 @@ local macro "def_inline_dir_non_tail" blockThm:ident elemThm:ident loopThm:ident
       (changed : List (List (BitVec 8) × List (BitVec 8))) (rb0 rb : MachineRegs)
       (hsp_al : spFrame.toNat % 16 = 0)
       (hsp : rb.sp = spFrame) (hx19 : rb.x19 = basePtr) (hcs0 : CsAboveX22 rb0 rb) :
-      ReachesAt onExit (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $startOff)
-        (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $doneOff)
+      ReachesAt onExit (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $startOff)
+        (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $doneOff)
         (ctx ∗ regsOwn rb ∗ StackBelow spFrame remStack ∗
           DirOwn m.Block (basePtr + BitVec.ofNat 64 $dirByteOff) pathPtr pathLen .full changed ∗
           m.Heap pa sa)
@@ -332,9 +320,9 @@ local macro "def_inline_dir_non_tail" blockThm:ident elemThm:ident loopThm:ident
     let dirPtr := basePtr + BitVec.ofNat 64 $dirByteOff
     have hr0 : rb = { rb with sp := spFrame, x19 := basePtr } := by cases rb; subst hsp hx19; rfl
     rw [hr0]
-    have hvenBuf := hpl.no_veneers (Carbon.ObjLink.CodeAtom.id $atom) $bufCallOff
-    have hs_loop : ReachesAt onExit (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $startOff)
-        (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $loopExitOff)
+    have hvenBuf := hpl.no_veneers (AtomSep.ObjLink.CodeAtom.id $atom) $bufCallOff
+    have hs_loop : ReachesAt onExit (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $startOff)
+        (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $loopExitOff)
         (ctx ∗ regsOwn { rb with sp := spFrame, x19 := basePtr } ∗ StackBelow spFrame remStack ∗
           ptsToU64 dirPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (dirPtr + 8#64) .full bufPtr ∗
           ptsToU64 (dirPtr + 16#64) .full (BitVec.ofNat 64 changed.length) ∗
@@ -404,11 +392,11 @@ local macro "def_inline_dir_tail" finishThm:ident elemThm:ident loopThm:ident at
       (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_al : (rb0.sp - 48#64).toNat % 16 = 0)
       (hsp : rb.sp = rb0.sp - 48#64) (hx19 : rb.x19 = basePtr) (hcs0 : CsAboveX22 rb0 rb)
       (hstack : 48 ≤ rb0.sp.toNat) :
-      Reaches onExit (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $startOff)
+      Reaches onExit (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $startOff)
         (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 48#64) remStack ∗
-          Carbon.ptsTo (rb0.sp - 48#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-          Carbon.ptsTo (rb0.sp - 48#64 + 16#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
-          Carbon.ptsTo (rb0.sp - 48#64 + 16#64 + 16#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19) ∗
+          AtomSep.ptsTo (rb0.sp - 48#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
+          AtomSep.ptsTo (rb0.sp - 48#64 + 16#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
+          AtomSep.ptsTo (rb0.sp - 48#64 + 16#64 + 16#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19) ∗
           ptsToUninit basePtr $dirByteOff ∗
           DirOwn m.Block (basePtr + BitVec.ofNat 64 $dirByteOff) pathPtr pathLen .full changed ∗
           m.Heap pa sa)
@@ -419,10 +407,10 @@ local macro "def_inline_dir_tail" finishThm:ident elemThm:ident loopThm:ident at
     let dirPtr := basePtr + BitVec.ofNat 64 $dirByteOff
     have hr0 : rb = { rb with sp := rb0.sp - 48#64, x19 := basePtr } := by cases rb; subst hsp hx19; rfl
     rw [hr0]
-    have hvenTail := hpl.no_veneers (Carbon.ObjLink.CodeAtom.id $atom) $tailBrOff
+    have hvenTail := hpl.no_veneers (AtomSep.ObjLink.CodeAtom.id $atom) $tailBrOff
     have htotEq : $dirByteOff + 40 = $totalBytes := by decide
-    have hs_loop : ReachesAt onExit (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $startOff)
-        (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $loopExitOff)
+    have hs_loop : ReachesAt onExit (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $startOff)
+        (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $loopExitOff)
         (ctx ∗ regsOwn { rb with sp := rb0.sp - 48#64, x19 := basePtr } ∗ StackBelow (rb0.sp - 48#64) remStack ∗
           ptsToU64 dirPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (dirPtr + 8#64) .full bufPtr ∗
           ptsToU64 (dirPtr + 16#64) .full (BitVec.ofNat 64 changed.length) ∗
@@ -493,18 +481,6 @@ def_inline_dir_tail finish_if_dir1 drop_if_elem1 drop_if_loop1 cliDropGlueIdenti
   pre := fun rb =>
     ⌜rb.x0 = selfPtr⌝ ∗ IdentityFilesOwn block selfPtr p0 l0 p1 l1 .full ch0 ch1 ∗ heap physAvail slotsAvail
   post := fun _ _ => ptsToUninit selfPtr 80 ∗ heap physAvail slotsAvail
-
-theorem dropGlueIdentityFilesSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr p0 : BitVec 64) (l0 : Nat) (p1 : BitVec 64) (l1 : Nat)
-    (ch0 ch1 : List (List (BitVec 8) × List (BitVec 8))) (pa sa fn : Nat) :
-    (dropGlueIdentityFilesSpec heap block selfPtr p0 l0 p1 l1 ch0 ch1 pa sa fn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropGlueIdentityFilesSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr p0 : BitVec 64) (l0 : Nat) (p1 : BitVec 64) (l1 : Nat)
-    (ch0 ch1 : List (List (BitVec 8) × List (BitVec 8))) (pa sa fn : Nat) :
-    (dropGlueIdentityFilesSpec heap block selfPtr p0 l0 p1 l1 ch0 ch1 pa sa fn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 theorem cli_drop_glue_identity_files_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
@@ -605,13 +581,7 @@ def_inline_dir_tail finish_st_pub drop_st_p_elem drop_st_p_loop cliDropGlueStore
   pre := fun rb => ⌜rb.x0 = selfPtr⌝ ∗ StoresOwn pl block selfPtr .full st ∗ heap physAvail slotsAvail
   post := fun _ _ => ptsToUninit selfPtr 320 ∗ heap physAvail slotsAvail
 
-theorem dropGlueStoresSpec_frameX16 (pl : LinkPlacement) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (st : StoresState) (pa sa fn : Nat) :
-    (dropGlueStoresSpec pl heap block selfPtr st pa sa fn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropGlueStoresSpec_frameX30 (pl : LinkPlacement) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (st : StoresState) (pa sa fn : Nat) :
-    (dropGlueStoresSpec pl heap block selfPtr st pa sa fn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueStoresSpec
 
 private theorem fold_identity_files (block : BitVec 64 → Nat → SepProp)
     (p p0 : BitVec 64) (l0 : Nat) (p1 : BitVec 64) (l1 : Nat)

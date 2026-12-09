@@ -37,7 +37,7 @@ namespace LibsignalBinary.Proofs.Spqr.ChunkedRecvEkCt2Pure
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU8 ptsToU64 ptsToUninit Reaches
   sepConj_assoc sepConj_mono
@@ -81,14 +81,8 @@ theorem movw_33 :
 theorem movw_35 :
     ((0#64 &&& 18446744073709486080#64 ||| 35#64) &&& 4294967295#64) = 35#64 := by decide
 
-theorem movw_48 :
-    ((0#64 &&& 18446744073709486080#64 ||| 48#64) &&& 4294967295#64) = 48#64 := by decide
-
 theorem movw_128 :
     ((0#64 &&& 18446744073709486080#64 ||| 128#64) &&& 4294967295#64) = 128#64 := by decide
-
-theorem movw_504 :
-    ((0#64 &&& 18446744073709486080#64 ||| 504#64) &&& 4294967295#64) = 504#64 := by decide
 
 theorem movw_960 :
     ((0#64 &&& 18446744073709486080#64 ||| 960#64) &&& 4294967295#64) = 960#64 := by decide
@@ -109,15 +103,6 @@ theorem reaches_reloc_pull {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
   rw [sepConj_assoc]; apply Reaches.pure_left; rintro ⟨hlen, hrec⟩
   exact Reaches.mono_pre (by sep_perm :
     ((ptsTo src .full bs ∗ H) ∗ frame) ⊢ (ptsTo src .full bs ∗ H ∗ frame)) (hk bs H hlen hrec)
-
-theorem reaches_materialize_pull {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {pre frame : SepProp} {post : BitVec 64 → SepProp}
-    (addr : BitVec 64) (len : Nat)
-    (hpull : pre ⊢ ptsToUninit addr len ∗ frame)
-    (hk : ∀ bs : List (BitVec 8), bs.length = len →
-      Reaches onExit pc (ptsTo addr .full bs ∗ frame) post) :
-    Reaches onExit pc pre post :=
-  Reaches.mono_pre hpull (Carbon.Reaches.materialize_uninit addr len hk)
 
 theorem reaches_exists_pull {α : Type} {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {pre frame : SepProp} {F : α → SepProp} {post : BitVec 64 → SepProp}
@@ -141,10 +126,6 @@ theorem u64_pair_eq_ptsTo16 (p a b : BitVec 64) :
   have h8 : (leBytes64 a).length = 8 := by simp
   change (ptsTo p .full (leBytes64 a) ∗ ptsTo (p + 8#64) .full (leBytes64 b)) = _
   rw [ptsTo_append (by simp), h8]
-
-theorem leBytes128_append64 (hi lo : BitVec 64) :
-    leBytes128 (hi ++ lo) = leBytes64 lo ++ leBytes64 hi :=
-  Carbon.Pure.leBytes128_append hi lo
 
 theorem add_one_eq_zero_iff (w : BitVec 64) :
     w + 1#64 = 0#64 ↔ w = vecNoneNicheWord := by
@@ -566,42 +547,14 @@ theorem horizOr64_eq_zero_iff (d : BitVec 64) :
     · rw [BitVec.getLsbD_zero, ← show 32 + (16 + (8 + k % 8)) = k by omega]; exact h7
   · rintro rfl; rfl
 
-theorem mask32_getLsbD_of_lt8 {k : Nat} (hk : k < 8) :
-    (4294967295#64 : BitVec 64).getLsbD k = true := by
-  rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7) with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-
-theorem horizOr64_w0_eq (d : BitVec 64) :
-    let x1 := d ||| (d >>> 32)
-    let x2 := x1 ||| (x1 >>> 16)
-    (((x2 &&& 4294967295#64) ||| ((x2 >>> 8) &&& 4294967295#64)) &&& 4294967295#64).truncate 8 =
-      horizOr64 d := by
-  dsimp only [horizOr64]
-  apply BitVec.eq_of_getLsbD_eq; intro k hk
-  simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_and,
-    BitVec.getLsbD_or, hk, decide_true, Bool.true_and, mask32_getLsbD_of_lt8 hk, Bool.and_true]
-
 theorem word64_xor_eq_zero_iff {a b : List (BitVec 8)} (ha : a.length = 8) (hb : b.length = 8) :
     (word64OfBytesLE b 0 ^^^ word64OfBytesLE a 0) = 0#64 ↔ a = b := by
   rw [BitVec.xor_eq_zero_iff]
   constructor
   · intro heq
     have hle := congrArg leBytes64 heq
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega),
-        Carbon.Pure.leBytes64_word64OfBytesLE (by omega)] at hle
-    simp only [List.drop_zero] at hle
-    rw [List.take_of_length_le (by omega), List.take_of_length_le (by omega)] at hle
-    exact hle.symm
-  · rintro rfl; rfl
-
-theorem word128_xor_eq_zero_iff {a b : List (BitVec 8)} (ha : a.length = 16) (hb : b.length = 16) :
-    (word128OfBytesLE b 0 ^^^ word128OfBytesLE a 0) = 0#128 ↔ a = b := by
-  rw [BitVec.xor_eq_zero_iff]
-  constructor
-  · intro heq
-    have hle := congrArg leBytes128 heq
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-        Carbon.Pure.leBytes128_word128OfBytesLE (by omega)] at hle
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega),
+        AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)] at hle
     simp only [List.drop_zero] at hle
     rw [List.take_of_length_le (by omega), List.take_of_length_le (by omega)] at hle
     exact hle.symm
@@ -621,8 +574,6 @@ structure SpSimdEq (pre post : MachineRegs) : Prop where
   d14_eq : post.simd.v14.truncate 64 = pre.simd.v14.truncate 64 := by rfl
   d15_eq : post.simd.v15.truncate 64 = pre.simd.v15.truncate 64 := by rfl
 
-theorem spSimdEq_refl (rb : MachineRegs) : SpSimdEq rb rb := {}
-
 theorem spSimdEq_trans {a b c : MachineRegs} (h1 : SpSimdEq a b) (h2 : SpSimdEq b c) :
     SpSimdEq a c :=
   { sp_eq  := h2.sp_eq.trans h1.sp_eq
@@ -634,16 +585,6 @@ theorem spSimdEq_trans {a b c : MachineRegs} (h1 : SpSimdEq a b) (h2 : SpSimdEq 
     d13_eq := h2.d13_eq.trans h1.d13_eq
     d14_eq := h2.d14_eq.trans h1.d14_eq
     d15_eq := h2.d15_eq.trans h1.d15_eq }
-
-theorem calleeSavedPreserved_of_spSimdEq {rb0 rb2 : MachineRegs}
-    {sp0 : BitVec 64} (h : SpSimdEq { rb0 with sp := sp0 } rb2) :
-    CalleeSavedPreserved rb0
-      { rb2 with
-        x19 := rb0.x19, x20 := rb0.x20, x21 := rb0.x21, x22 := rb0.x22,
-        x23 := rb0.x23, x24 := rb0.x24, x25 := rb0.x25, x26 := rb0.x26,
-        x27 := rb0.x27, x28 := rb0.x28, x29 := rb0.x29, sp := rb0.sp } :=
-  { d8_eq := h.d8_eq, d9_eq := h.d9_eq, d10_eq := h.d10_eq, d11_eq := h.d11_eq
-    d12_eq := h.d12_eq, d13_eq := h.d13_eq, d14_eq := h.d14_eq, d15_eq := h.d15_eq }
 
 macro "prove_sp_simd_core" : tactic => `(tactic|
   (try dsimp only at *

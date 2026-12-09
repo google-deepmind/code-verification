@@ -42,8 +42,7 @@ is not explained by Bob's session-start path. -/
 theorem not_bobStart_of_bobDone (h : PathFaithful interpretation r S g ms τ₁) {i : Nat}
     {m : Move} {b : HwBytes} {p : PreKeyFields} (hi : ms[i]? = some m)
     (hcall : (callStarts τ₁)[callCount (runVis r (ms.take i))]? = some (.recv b))
-    (hparse : parsePreKeyWire b = some p)
-    (hdone : ∃ ek ∈ bobDoneBaseKeys (runTraceMoves r (ms.take i)),
+    (hparse : parsePreKeyWire b = some p) (hdone : ∃ ek ∈ bobDoneBaseKeys (runTraceMoves r (ms.take i)),
       ecKey (gamma interpretation S g ek) = p.baseKey.take 33) :
     m.prekeyPath? ≠ some false := by
   intro hpath

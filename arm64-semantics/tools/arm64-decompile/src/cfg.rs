@@ -268,6 +268,7 @@ fn inst_use_def(inst: Instr) -> (BTreeSet<u8>, BTreeSet<u8>, bool, bool) {
         | Instr::StpSimd { .. }
         | Instr::St1SinglePost { .. }
         | Instr::SimdLdSt1Single { .. }
+        | Instr::SimdLdStSingle { .. }
         | Instr::SimdLdSt1Multi { .. }
         | Instr::SimdLdStMulti { .. }
         | Instr::SimdLd1r { .. }

@@ -11,17 +11,11 @@ module
 
 public import Arm64 -- proof-setup: allow-public-import
 public import ProofLib -- proof-setup: allow-public-import
-public import GeneratedLean.CliAtoms -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
-public import VerifiedLibraries.RustStd -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Model -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.Coins -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendPlacement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendOwn -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.SpqrSendExtDeps -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendRelocStates -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendCutPoints -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Protocol.DefsLayout
@@ -29,10 +23,10 @@ import LibsignalBinary.Proofs.Cli.SpqrSendReloc
 import LibsignalBinary.Proofs.Cli.SpqrSendArmsSimple
 
 /-!
-# Prologue Framing, `OptVersionNegotiationPB` Splitters, & Shared Cleanup (`Cli.SpqrSendPrologueBase`)
+# Shared Prologue Framing & `OptVersionNegotiationPB` / `V1StatePB` Splitters (`Cli.SpqrSendPrologueBase`)
 
-Shared `.rodata` extractors, `OptVersionNegotiationPBOwn` / `V1StatePBOwn` peek-and-split lemmas,
-and `0x038c..0x039c -> 0x1204` cleanup helpers for `SpqrSendPrologue` in
+Shared `.rodata` extractors and `SpqrErrorOwn` / `OptVersionNegotiationPBOwn` / `V1StatePBOwn`
+peek-and-split lemmas shared by `SpqrSendVDecTop` and `SpqrSend1a` in
 [LibsignalBinary](../../../README.md).
 -/
 
@@ -44,73 +38,37 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendPrologueBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
-  CodeAtomLoaded RODataAtomLoaded StackBelow regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit
-  Reaches sepConj_assoc sepConj_mono_left sepConj_mono_right sepExists_intro sepExists_elim
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs
+  RODataAtomLoaded StackBelow emp ptsTo ptsToU32 ptsToU64 ptsToUninit
+  Reaches sepConj_assoc sepConj_mono_right sepExists_intro sepExists_elim
   sepExists_sepConj_left sepExists_sepConj_right pure_sepConj_elim_left pure_sepConj_intro_left
-  ptsTo_append ptsToUninit_add bupd_frame_r)
-open Carbon.ObjLink (LinkPlacement ObjDataAtom)
-open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
-open VerifiedLibraries.RustStd (rustDeallocSym)
+  ptsTo_append)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom)
+open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress)
-open CryptoVerification.LibsignalSpqrV1 (MlKem Error V1State ChainPB VersionNegotiationPB
-  States spqrPolyApi spqrAuthApi spqrDeps spqrHkdfWith send)
-open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
-open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord RustVecU8Own OptVecU8Own)
-open LibsignalBinary.Proofs.Cli.Coins (CoinsState)
-open LibsignalBinary.Generated.Cli (libsignal_cli_ratchet_cst16_off30Atom)
-open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (spqrSendCoinsAtom spqrSendCoinsJtAtom
-  CliSpqrSendPlacement CliSpqrSendLoadedCtx ro_alias_ratchet_cst16_off30 roDataAtomLoaded_ptsTo_bounds)
-open LibsignalBinary.Proofs.Cli.SpqrSendDefs (SpqrByteVecOwn SpqrOptByteVecOwn OptChainParamsPBOwn
-  OptChainPBOwn VersionNegotiationPBOwn OptVersionNegotiationPBOwn SpqrErrorBytesMatch SpqrErrorOwn)
+open CryptoVerification.LibsignalSpqrV1 (Error V1State VersionNegotiationPB
+  States spqrPolyApi spqrAuthApi)
+open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord RustVecU8Own)
+open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (spqrSendCoinsJtAtom
+  CliSpqrSendLoadedCtx roDataAtomLoaded_ptsTo_bounds)
+open LibsignalBinary.Proofs.Cli.SpqrSendDefs (SpqrByteVecOwn OptChainParamsPBOwn
+  VersionNegotiationPBOwn OptVersionNegotiationPBOwn SpqrErrorBytesMatch SpqrErrorOwn)
 open LibsignalBinary.Proofs.Cli.SpqrSendOwn (nicheMinus2Word nicheMinus3Word OptUnchunkedCt1SentPBOwn
   UnchunkedCt1SentPBOwn ChunkedCt1SampledPBOwn V1StatePBOwn SendResultOwn)
-open LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs (coinsTapePad spqrSendTapeAfter)
-open LibsignalBinary.Proofs.Cli.SpqrSendExtDeps (spqrSendNextPtrAfter CliSpqrSendBudgets CliSpqrSendExtDeps)
 open LibsignalBinary.Proofs.Cli.SpqrSendReloc (Relocatable add_ofNat_bound relocatable_ptsToU32
   relocatable_optChainParamsPBOwn)
 open LibsignalBinary.Proofs.Cli.SpqrSendRelocStates (statesTagWord)
-open LibsignalBinary.Proofs.Cli.SpqrSendCutPoints (SimdCalleeSaved simdCalleeSaved_of_call
-  SavedCalleeRegsOwn SendDropChainAt1204)
-open LibsignalBinary.Proofs.Cli.SpqrSendArmsSimple (arm_simd_eq arm_mat arm_absorb ptsTo_split2 ptsTo_join2)
+open LibsignalBinary.Proofs.Cli.SpqrSendCutPoints (SavedCalleeRegsOwn)
+open LibsignalBinary.Proofs.Cli.SpqrSendArmsSimple (ptsTo_split2 ptsTo_join2)
 
-/-! ## 1. ROData, No-Refund Dealloc, & `SpqrErrorOwn` / `OptVersionNegotiationPBOwn` Helpers -/
+/-! ## 1. ROData & `SpqrErrorOwn` / `OptVersionNegotiationPBOwn` Helpers -/
 
 theorem ctx_send_jt {pl : LinkPlacement} {ctx : SepProp}
     (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) : ctx ⊢ RODataAtomLoaded spqrSendCoinsJtAtom pl :=
   Entails.trans hctx (by unfold CliSpqrSendLoadedCtx; sep_cancel)
 
-theorem ctx_cst16_off30 {pl : LinkPlacement} {ctx : SepProp}
-    (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    ctx ⊢ RODataAtomLoaded libsignal_cli_ratchet_cst16_off30Atom pl :=
-  Entails.trans (Entails.trans hctx (by unfold CliSpqrSendLoadedCtx; sep_cancel)) (ro_alias_ratchet_cst16_off30 hpl)
-
-@[expose] def freeBlockNoRefundSpec (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) : AbiSpec where
-  stackNeed := sn
-  pre := fun rb => ⌜rb.x0 = ptr ∧ ptr ≠ 0#64⌝ ∗ ptsToUninit ptr req ∗ block ptr req ∗ heap pa sa
-  post := fun _ _ => heap pa sa
-
 attribute [local irreducible] CliSpqrSendLoadedCtx
 set_option maxRecDepth 100000
-
-@[simp] theorem freeBlockNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem freeBlockNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dealloc_block_no_refund_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {F : ShaCompress} {K : MlKem} {B : CliSpqrSendBudgets}
-    (m : MallocngIface onExit pl) (deps : CliSpqrSendExtDeps onExit pl ctx m F K B)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) (ptr : BitVec 64) (req pa sa : Nat) :
-    AbiCallOk onExit (pl.symAddr rustDeallocSym) ctx
-      (freeBlockNoRefundSpec m.Heap m.Block ptr req pa sa m.freeStackNeed) :=
-  AbiCallOk.conseq (spec := freeBlockBudgetSpec m.Heap m.Block ptr req pa sa m.freeStackNeed)
-    (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => m.Heap_mono (Nat.le_add_right _ _) (Nat.le_refl _))
-    (deps.runtime.rust_dealloc_block_ok m ptr req pa sa hrt hm)
 
 theorem reaches_with_roData {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     (atom : ObjDataAtom) {pl : LinkPlacement} {ctx state : SepProp} [SepPersistent ctx]
@@ -318,7 +276,7 @@ theorem optVnRest_dealloc_of_not_slt {onExit : ProcessOutcome → Prop} {pl : Li
       (|==> (ptsToUninit bufPtr cap ∗ m.Block bufPtr cap)) := by
   cases opt with
   | none =>
-    unfold OptVnRest; dsimp only; refine Entails.trans (by rw [← Carbon.sepConj_emp ⌜_⌝]; exact Entails.rfl) ?_
+    unfold OptVnRest; dsimp only; refine Entails.trans (by rw [← AtomSep.sepConj_emp ⌜_⌝]; exact Entails.rfl) ?_
     apply pure_sepConj_elim_left; rintro rfl
     have hfalse : vecNoneNicheWord.slt 1#64 = true := by decide
     rw [hfalse] at hge; cases hge
@@ -333,7 +291,7 @@ theorem optVnRest_dealloc_of_not_slt {onExit : ProcessOutcome → Prop} {pl : Li
         ptsToUninit (bufPtr + BitVec.ofNat 64 vn.authKey.length) (cap - vn.authKey.length) ∗
         m.Block bufPtr cap) ⊢ |==> (ptsToUninit bufPtr cap ∗ m.Block bufPtr cap) := by
       simpa [sepConj_assoc] using m.reclaim_vec_prefix (ptr := bufPtr) (bs := vn.authKey) (req := cap) hle (by omega)
-    have hw := Carbon.word64OfBytesLE_append_leBytes64_zero bufPtr (leBytes64 (BitVec.ofNat 64 vn.authKey.length))
+    have hw := AtomSep.word64OfBytesLE_append_leBytes64_zero bufPtr (leBytes64 (BitVec.ofNat 64 vn.authKey.length))
     refine Entails.trans ?_ (sepExists_intro _ cap); refine Entails.trans ?_ (sepExists_intro _ bufPtr)
     refine pure_sepConj_intro_left ⟨by omega, hcap63, rfl, hne, hw⟩ ?_
     exact Entails.trans (by sep_cancel : (H24 ∗ _) ⊢ _) hrec
@@ -439,117 +397,5 @@ theorem pack_savedCalleeRegs (sp1 : BitVec 64) (rb0 : MachineRegs) :
       ptsTo (sp1 + 80#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)) ⊢ SavedCalleeRegsOwn sp1 rb0 := by
   unfold SavedCalleeRegsOwn; repeat sep_rw [ptsTo_stp_pair]
   simp only [BitVec.add_assoc]; sep_perm
-
-private theorem empty_spqrByteVecOwn (block : BitVec 64 → Nat → SepProp) (p : BitVec 64)
-    (hp : p.toNat + 24 ≤ 2 ^ 64) :
-    (ptsToU64 p .full 0#64 ∗ ptsToU64 (p + 8#64) .full 1#64 ∗ ptsToU64 (p + 16#64) .full 0#64) ⊢
-      SpqrByteVecOwn block p .full [] := by
-  unfold SpqrByteVecOwn RustVecU8Own; refine Entails.trans ?_ (sepExists_intro _ 0)
-  refine Entails.trans ?_ (sepExists_intro _ 1#64); simp only [↓reduceIte, List.length_nil]
-  sep_cancel; exact ⟨hp, Nat.zero_le _, by decide, by decide, by decide⟩
-
-theorem pack_empty_sendResultOwn (block : BitVec 64 → Nat → SepProp)
-    (sretPtr : BitVec 64) (tail16 : List (BitVec 8))
-    (hsret_bnd : sretPtr.toNat + 0x48 ≤ 2 ^ 64) (htail16 : tail16.length = 16) :
-    (ptsTo sretPtr .full (leBytes64 0#64 ++ leBytes64 1#64) ∗
-      ptsTo (sretPtr + 0x10#64) .full (leBytes64 0#64 ++ leBytes64 0#64) ∗
-      ptsToU64 (sretPtr + 0x20#64) .full 1#64 ∗
-      ptsTo (sretPtr + 0x28#64) .full (leBytes64 0#64 ++ leBytes64 vecNoneNicheWord) ∗
-      ptsTo (sretPtr + 0x38#64) .full tail16) ⊢
-    SendResultOwn block sretPtr .full (.ok { state := [], msg := [], key := none }) := by
-  have hv1 := empty_spqrByteVecOwn block sretPtr (by omega)
-  have hv2 := empty_spqrByteVecOwn block (sretPtr + 0x18#64) (add_ofNat_bound (n1 := 0x18) (n2 := 24) (by omega))
-  rw [show (sretPtr + 0x18#64) + 8#64 = sretPtr + 0x20#64 by bv_omega,
-    show (sretPtr + 0x18#64) + 16#64 = sretPtr + 0x28#64 by bv_omega] at hv2
-  have hv3 : (ptsToU64 (sretPtr + 0x30#64) .full vecNoneNicheWord ∗ ptsTo (sretPtr + 0x38#64) .full tail16) ⊢
-      SpqrOptByteVecOwn block (sretPtr + 0x30#64) .full none := by
-    unfold SpqrOptByteVecOwn OptVecU8Own; dsimp only; refine Entails.trans ?_ (sepExists_intro _ tail16)
-    rw [show (sretPtr + 0x30#64) + 8#64 = sretPtr + 0x38#64 by bv_omega]
-    exact pure_sepConj_intro_left ⟨add_ofNat_bound (n1 := 0x30) (n2 := 24) hsret_bnd, htail16⟩ Entails.rfl
-  unfold SendResultOwn; dsimp only; repeat sep_rw [ptsTo_stp_pair]
-  simp only [BitVec.add_assoc]; sep_rw [hv1, hv2, hv3]; exact pure_sepConj_intro_left hsret_bnd (by sep_cancel)
-
-theorem with_sret_err_slots {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P R : SepProp} (sretPtr : BitVec 64) {post : BitVec 64 → SepProp}
-    (hpull : P ⊢ ptsToUninit sretPtr 72 ∗ R := by sep_frame; exact Entails.rfl)
-    (hk : ∀ r0 r1 r2 r3 : List (BitVec 8), r3.length = 40 →
-      Reaches onExit pc (ptsTo sretPtr .full r0 ∗ ptsTo (sretPtr + 8#64) .full r1 ∗
-        ptsTo (sretPtr + 24#64) .full r2 ∗ ptsTo (sretPtr + 32#64) .full r3 ∗ R) post) :
-    Reaches onExit pc P post := by
-  have hsplit : ptsToUninit sretPtr 72 = (ptsToUninit sretPtr 8 ∗ ptsToUninit (sretPtr + 8#64) 16 ∗
-      ptsToUninit (sretPtr + 24#64) 8 ∗ ptsToUninit (sretPtr + 32#64) 40) := by
-    rw [ptsToUninit_add (m := 32) (n := 40) (by decide), ptsToUninit_add (m := 24) (n := 8) (by decide),
-      ptsToUninit_add (m := 8) (n := 16) (by decide)]; simp only [sepConj_assoc]
-  refine Reaches.mono_pre (Entails.trans hpull (by rw [hsplit]; exact Entails.rfl)) ?_
-  refine arm_mat sretPtr 8 (hk := fun r0 _ => ?_); refine arm_mat (sretPtr + 8#64) 16 (hk := fun r1 _ => ?_)
-  refine arm_mat (sretPtr + 24#64) 8 (hk := fun r2 _ => ?_); refine arm_mat (sretPtr + 32#64) 40 (hk := fun r3 hr3 => ?_)
-  exact Reaches.mono_pre (by sep_perm) (hk r0 r1 r2 r3 hr3)
-
-theorem finish_vn_to_1204 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
-    {F : ShaCompress} {K : MlKem} {B : CliSpqrSendBudgets}
-    {sretPtr stateHdrPtr nextPtr : BitVec 64} {dqState dqTape : Dfrac}
-    {stateBs tape : List (BitVec 8)} {physAvail slotsAvail physNeed slotsNeed calleeStack : Nat}
-    (hpl : CliSpqrSendPlacement pl) (hcode : ctx ⊢ CodeAtomLoaded spqrSendCoinsAtom pl)
-    (hrt_ctx : ctx ⊢ RuntimeLoadedCtx pl) (hm_ctx : ctx ⊢ m.Ctx)
-    (deps : CliSpqrSendExtDeps onExit pl ctx m F K B) {pa sa : Nat} {rb0 rb : MachineRegs}
-    {optVn : Option VersionNegotiationPB} {optChain : Option ChainPB}
-    {w0 : BitVec 64} {v0 v1 v2 : List (BitVec 8)} (b : Bool) {post : BitVec 64 → SepProp}
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bnd : 0x1f80 + calleeStack ≤ rb0.sp.toNat)
-    (hrb_sp : rb.sp = rb0.sp - 0x1f80#64) (hrb_x23 : rb.x23 = w0) (hsimd : SimdCalleeSaved rb0 rb)
-    (hslt : w0.slt 1#64 = b) (hv0 : v0.length = 16) (hv1 : v1.length = 8) (hv2 : v2.length = 16)
-    (hfree_st : m.freeStackNeed ≤ calleeStack) (hpa : physAvail - physNeed ≤ pa) (hsa : slotsAvail - slotsNeed ≤ sa)
-    (hcont : ∀ rb', Reaches onExit (pl.atomAddr spqrSendCoinsAtom.id + 0x1204#64)
-      (ctx ∗ SendDropChainAt1204 pl F K m.Heap m.Block sretPtr stateHdrPtr nextPtr dqState dqTape
-        stateBs tape physAvail slotsAvail physNeed slotsNeed calleeStack rb0 rb' optChain) post) :
-    let sp := rb0.sp - 0x1f80#64
-    Reaches onExit (pl.atomAddr spqrSendCoinsAtom.id + if b then 0x1204#64 else 0x038c#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow sp calleeStack ∗ ptsToUninit sp 0x30 ∗
-        ptsToU64 (sp + 0x30#64) .full w0 ∗ ptsTo (sp + 0x38#64) .full v0 ∗
-        ptsTo (sp + 0x48#64) .full v1 ∗ ptsTo (sp + 0x50#64) .full v2 ∗
-        OptVnRest m.Block optVn w0 v0 v1 v2 ∗ OptChainPBOwn m.Block (sp + 0x60#64) .full optChain ∗
-        ptsToUninit (sp + 0xb0#64) (0x1f20 - 0xb0) ∗ SavedCalleeRegsOwn (rb0.sp - 0x60#64) rb0 ∗
-        SendResultOwn m.Block sretPtr .full (send (spqrDeps F K) (spqrHkdfWith F) stateBs (coinsTapePad tape)).1 ∗
-        RustVecU8Own m.Block stateHdrPtr dqState stateBs ∗
-        CoinsState pl dqTape (spqrSendNextPtrAfter F K nextPtr stateBs tape)
-          (spqrSendTapeAfter F K stateBs tape) ∗ m.Heap pa sa) post := by
-  intro sp
-  cases b with
-  | true =>
-    refine Reaches.mono_pre (by sep_rw [optVnRest_drop_of_slt m.Block optVn w0 v0 v1 v2 hslt]; exact Entails.rfl) ?_
-    refine arm_absorb sp (sp + 0x30#64) 48 8 rfl ?_; refine arm_absorb sp (sp + 0x38#64) 56 16 hv0 ?_
-    refine arm_absorb sp (sp + 0x48#64) 72 8 hv1 ?_; refine arm_absorb sp (sp + 0x50#64) 80 16 hv2 ?_
-    refine Reaches.mono_pre ?_ (hcont rb)
-    unfold SendDropChainAt1204; dsimp only; simp only [sepExists_sepConj_right]
-    refine Entails.trans ?_ (sepExists_intro _ pa); refine Entails.trans ?_ (sepExists_intro _ sa)
-    sep_cancel; exact ⟨hrb_sp, hsp0, hsp_bnd, hsimd, hpa, hsa⟩
-  | false =>
-    have hsp_al : sp.toNat % 16 = 0 := by dsimp [sp]; bv_omega
-    have hrb_eq : rb = { rb with sp := sp, x23 := w0 } := by cases rb; simp_all only [sp]
-    rw [hrb_eq]; have hven398 := hpl.no_veneers spqrSendCoinsAtom.id 0x398
-    refine Reaches.mono_pre (by
-      sep_rw [optVnRest_dealloc_of_not_slt m optVn w0 v0 v1 v2 hslt]; simp only [sepExists_sepConj_left]; exact Entails.rfl) ?_
-    apply Reaches.exists_left; intro cap; apply Reaches.exists_left; intro bufPtr
-    refine Reaches.mono_pre (by sep_frame; exact Entails.rfl : _ ⊢
-      ⌜1 ≤ cap ∧ cap < 2 ^ 63 ∧ w0 = BitVec.ofNat 64 cap ∧ bufPtr ≠ 0#64 ∧ word64OfBytesLE v0 0 = bufPtr⌝ ∗ _) ?_
-    apply Reaches.pure_left; rintro ⟨_, _, rfl, hne, hv0_w⟩
-    refine Reaches.bupd_left
-      (Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ (|==> (ptsToUninit bufPtr cap ∗ m.Block bufPtr cap)) ∗ _)
-        (bupd_frame_r _ _)) ?_
-    have hv0_split : ptsTo (sp + 0x38#64) .full v0 =
-        (ptsToU64 (sp + 0x38#64) .full bufPtr ∗ ptsTo (sp + 0x40#64) .full (v0.drop 8)) := by
-      have h := SpqrSendReloc.ptsTo_split_8 (sp + 0x38#64) .full v0 (by omega) (by omega)
-      rwa [hv0_w, show (sp + 0x38#64) + 8#64 = sp + 0x40#64 by bv_omega] at h
-    refine Reaches.mono_pre (by sep_rw [hv0_split]; exact Entails.rfl) ?_
-    sym_steps to 0x398
-    sym_call (dealloc_block_no_refund_ok m deps hrt_ctx hm_ctx bufPtr cap pa sa)
-    have hsimd_call : SimdCalleeSaved rb0 rb_ret := simdCalleeSaved_of_call (arm_simd_eq hsimd) hcs
-    sym_steps to 0x1204; sym_bind_regs rbAfter
-    refine arm_absorb sp (sp + 0x30#64) 48 8 rfl ?_; refine arm_absorb sp (sp + 0x38#64) 56 8 rfl ?_
-    refine arm_absorb (bs := v0.drop 8) sp (sp + 0x40#64) 64 8 (by simp [hv0]) ?_; refine arm_absorb sp (sp + 0x48#64) 72 8 hv1 ?_
-    refine arm_absorb sp (sp + 0x50#64) 80 16 hv2 ?_; refine Reaches.mono_pre ?_ (hcont rbAfter)
-    unfold SendDropChainAt1204; dsimp only; simp only [sepExists_sepConj_right]
-    refine Entails.trans ?_ (sepExists_intro _ pa); refine Entails.trans ?_ (sepExists_intro _ sa)
-    sep_cancel; exact ⟨rfl, hsp0, hsp_bnd, by dsimp [rbAfter]; exact arm_simd_eq hsimd_call, hpa, hsa⟩
 
 end LibsignalBinary.Proofs.Cli.SpqrSendPrologueBase

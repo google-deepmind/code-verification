@@ -379,6 +379,9 @@ fn check_containment(
     let prefix_zero =
         src_base.trim() == dst_base.trim() || checker.check_valid(&format!("(= {dst_base} {src_base})"));
     let suffix_zero = checker.check_valid(&format!("(= (+ {rel_off} {dst_len}) {src_len})"));
+    if checker.timed_out() {
+        return None;
+    }
     let rel_offset_const = if prefix_zero { Some(0) } else { None };
     let exact_match = prefix_zero && suffix_zero;
     Some(MatchInfo { rel_offset_const, exact_match, prefix_zero, suffix_zero })
@@ -509,21 +512,32 @@ fn match_and_prune_chain(
     let mut b = chain.len() - 1;
     let mut best = check_subchain(a, b, checker)?;
 
-    // Prune prefix chunks while target remains contained.
-    while a < b && !checker.timed_out() {
+    // Prune prefix chunks while target remains contained; abort on timeout so we never emit
+    // a half-pruned chain with unresolved offsets.
+    while a < b {
+        if checker.timed_out() {
+            return None;
+        }
         if let Some(m_info) = check_subchain(a + 1, b, checker) {
             a += 1;
             best = m_info;
+        } else if checker.timed_out() {
+            return None;
         } else {
             break;
         }
     }
 
     // Prune suffix chunks while target remains contained.
-    while a < b && !checker.timed_out() {
+    while a < b {
+        if checker.timed_out() {
+            return None;
+        }
         if let Some(m_info) = check_subchain(a, b - 1, checker) {
             b -= 1;
             best = m_info;
+        } else if checker.timed_out() {
+            return None;
         } else {
             break;
         }

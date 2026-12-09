@@ -27,11 +27,11 @@ namespace LibsignalBinary.Proofs.Wire.UuidDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec SepProp SepPersistent Dfrac ptsTo ptsToUninit Reaches
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
-open Carbon.Pure (
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.Pure (
   lane8 lanes8 leBytes128_eq_lanes8 leBytes128_word128OfBytesLE simdZip1_8 simdUzp1_8 simdUzp2_8
 )
 open LibsignalBinary.Generated.Wire (
@@ -223,19 +223,7 @@ ASCII hex. -/
         rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
       fmtRecv fmtPtr s' failed
 
-theorem formatterWriteStrSpec_frameX16 {σ : Type} (stackNeed : Nat)
-    (fmtRecv : BitVec 64 → σ → Bool → SepProp)
-    (onWrite : σ → List (BitVec 8) → σ → Bool → Prop)
-    (fmtPtr strPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (s : σ) :
-    (formatterWriteStrSpec stackNeed fmtRecv onWrite fmtPtr strPtr dq bs s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem formatterWriteStrSpec_frameX30 {σ : Type} (stackNeed : Nat)
-    (fmtRecv : BitVec 64 → σ → Bool → SepProp)
-    (onWrite : σ → List (BitVec 8) → σ → Bool → Prop)
-    (fmtPtr strPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (s : σ) :
-    (formatterWriteStrSpec stackNeed fmtRecv onWrite fmtPtr strPtr dq bs s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames formatterWriteStrSpec
 
 /-! ## 2. SIMD Lane & Finite-Byte Bridge Lemmas -/
 
@@ -254,15 +242,15 @@ theorem lane8_orr_and_shift (acc x : BitVec 128) (j : Nat) {i : Nat} (hi : i < 1
     lane8 (acc ||| ((x &&& 0xff#128) <<< (j * 8))) i =
       if i = j then lane8 acc i ||| x.setWidth 8 else lane8 acc i := by
   apply BitVec.eq_of_getLsbD_eq; intro k hk
-  rw [Carbon.Pure.getLsbD_lane8 _ i k hk]
+  rw [AtomSep.Pure.getLsbD_lane8 _ i k hk]
   simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_and, mask8_getLsbD]
   have hik : i * 8 + k < 128 := by omega
   by_cases hij : i = j
   · subst hij
-    simp only [↓reduceIte, BitVec.getLsbD_or, Carbon.Pure.getLsbD_lane8 acc i k hk,
+    simp only [↓reduceIte, BitVec.getLsbD_or, AtomSep.Pure.getLsbD_lane8 acc i k hk,
       BitVec.getLsbD_setWidth]
     simp [hik, show ¬ (i * 8 + k < i * 8) by omega, show i * 8 + k - i * 8 = k by omega, hk]
-  · simp only [hij, ↓reduceIte, Carbon.Pure.getLsbD_lane8 acc i k hk]
+  · simp only [hij, ↓reduceIte, AtomSep.Pure.getLsbD_lane8 acc i k hk]
     by_cases hlt : i * 8 + k < j * 8
     · simp [hik, hlt]
     · simp [hik, hlt, show ¬ (i * 8 + k - j * 8 < 8) by omega]
@@ -369,7 +357,7 @@ theorem split_bytes32_as_q2 {bs : List (BitVec 8)} (hlen : bs.length = 32) :
 
 theorem split_bytes16_as_d2 {bs : List (BitVec 8)} (hlen : bs.length = 16) :
     bs = leBytes64 (word64OfBytesLE bs 0) ++ leBytes64 (word64OfBytesLE bs 8) := by
-  rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega), Carbon.Pure.leBytes64_word64OfBytesLE (by omega)]
+  rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)]
   simp only [List.drop_zero]
   have h1 : bs = bs.take 8 ++ bs.drop 8 := (List.take_append_drop 8 bs).symm
   have h2 : bs.drop 8 = (bs.drop 8).take 8 := by rw [List.take_of_length_le (by simp [hlen])]
@@ -406,19 +394,19 @@ theorem lane8_const_eq (v : BitVec 128) (b : BitVec 8)
   h ⟨i, hi⟩
 
 theorem lane8_evalSimdPermute_uzp1 (vn vm : BitVec 128) {j : Nat} (hj : j < 16) :
-    lane8 (Carbon.evalSimdPermuteVal true 0#2 1#3 vn vm) j =
+    lane8 (AtomSep.evalSimdPermuteVal true 0#2 1#3 vn vm) j =
       if j < 8 then lane8 vn (2 * j) else lane8 vm (2 * (j - 8)) := by
-  rw [Carbon.evalSimdPermuteVal_uzp1_16b, Carbon.Pure.lane8_uzp1 vn vm hj]
+  rw [AtomSep.evalSimdPermuteVal_uzp1_16b, AtomSep.Pure.lane8_uzp1 vn vm hj]
 
 theorem lane8_evalSimdPermute_uzp2 (vn vm : BitVec 128) {j : Nat} (hj : j < 16) :
-    lane8 (Carbon.evalSimdPermuteVal true 0#2 5#3 vn vm) j =
+    lane8 (AtomSep.evalSimdPermuteVal true 0#2 5#3 vn vm) j =
       if j < 8 then lane8 vn (2 * j + 1) else lane8 vm (2 * (j - 8) + 1) := by
-  rw [Carbon.evalSimdPermuteVal_uzp2_16b, Carbon.Pure.lane8_uzp2 vn vm hj]
+  rw [AtomSep.evalSimdPermuteVal_uzp2_16b, AtomSep.Pure.lane8_uzp2 vn vm hj]
 
 theorem lane8_evalSimdPermute_zip1 (vn vm : BitVec 128) {j : Nat} (hj : j < 16) :
-    lane8 (Carbon.evalSimdPermuteVal true 0#2 3#3 vn vm) j =
+    lane8 (AtomSep.evalSimdPermuteVal true 0#2 3#3 vn vm) j =
       if j % 2 = 0 then lane8 vn (j / 2) else lane8 vm (j / 2) := by
-  rw [Carbon.evalSimdPermuteVal_zip1_16b, Carbon.Pure.lane8_zip1 vn vm hj]
+  rw [AtomSep.evalSimdPermuteVal_zip1_16b, AtomSep.Pure.lane8_zip1 vn vm hj]
 
 @[expose] def hexInvalidHalf (v : BitVec 128) : BitVec 128 :=
   (Arm64.zipSimdLanes true 8
@@ -443,8 +431,8 @@ private theorem lane8_hexInvalidHalf (v : BitVec 128) {i : Nat} (hi : i < 16) :
   have hcfa : lane8 333610163647978885748406477874282560250#128 i = 0xfa#8 :=
     lane8_const_eq _ _ (by decide) hi
   unfold hexInvalidHalf
-  rw [Carbon.Pure.lane8_and, lane8_zipSimdLanes_true8 _ _ _ hi, lane8_zipSimdLanes_true8 _ _ _ hi,
-      lane8_zipSimdLanes_true8 _ _ _ hi, lane8_zipSimdLanes_true8 _ _ _ hi, Carbon.Pure.lane8_orr,
+  rw [AtomSep.Pure.lane8_and, lane8_zipSimdLanes_true8 _ _ _ hi, lane8_zipSimdLanes_true8 _ _ _ hi,
+      lane8_zipSimdLanes_true8 _ _ _ hi, lane8_zipSimdLanes_true8 _ _ _ hi, AtomSep.Pure.lane8_orr,
       hc20, hcd0, hc99, hc09, hcfa, setWidth8_add_zeroExtend128, setWidth8_add_zeroExtend128,
       ult_zeroExtend128_8, ult_zeroExtend128_8, setWidth8_ite_255_0, setWidth8_ite_255_0]
   exact hex_invalid_mask_byte (lane8 v i)
@@ -479,8 +467,8 @@ private theorem lane8_hexDecodeHalf (v : BitVec 128) {i : Nat} (hi : i < 16)
         (Arm64.zipSimdLanes true 8 v 277563656155118432942674189591403090128#128 (fun x y => x + y))
         12009965891327239886942633203474172169#128
         (fun x y => if y.ult x = true then 255#128 else 0#128)))) i = _
-  simp only [Carbon.Pure.lane8_eor, Carbon.Pure.lane8_and, Carbon.Pure.lane8_orr,
-    Carbon.Pure.lane8_not _ hi, lane8_zipSimdLanes_true8 _ _ _ hi,
+  simp only [AtomSep.Pure.lane8_eor, AtomSep.Pure.lane8_and, AtomSep.Pure.lane8_orr,
+    AtomSep.Pure.lane8_not _ hi, lane8_zipSimdLanes_true8 _ _ _ hi,
     hc20, hcd0, hca9, hc09, setWidth8_add_zeroExtend128, ult_zeroExtend128_8, setWidth8_ite_255_0]
   exact hex_decode_nibble_of_valid hvalid
 
@@ -502,13 +490,13 @@ private theorem umaxv_foldl_00_ff (vn : BitVec 128) (n : Nat) (hn : n ≤ 16)
 
 private theorem simdUmaxvVal_00_ff_bit0 (vn : BitVec 128)
     (h01 : ∀ i, i < 16 → lane8 vn i = 0x00#8 ∨ lane8 vn i = 0xff#8) :
-    (!(BitVec.truncate 32 (Carbon.simdUmaxvVal 16 8 255#128 vn)).getLsbD 0) =
+    (!(BitVec.truncate 32 (AtomSep.simdUmaxvVal 16 8 255#128 vn)).getLsbD 0) =
       (List.range 16).all (fun i => lane8 vn i == 0x00#8) := by
-  have heq : Carbon.simdUmaxvVal 16 8 255#128 vn =
+  have heq : AtomSep.simdUmaxvVal 16 8 255#128 vn =
       (List.range 16).foldl (fun cur i =>
         let lane := (vn >>> (i * 8)) &&& 255#128
         if BitVec.ult cur lane then lane else cur) 0#128 := by
-    dsimp only [Carbon.simdUmaxvVal]
+    dsimp only [AtomSep.simdUmaxvVal]
     simp only [Std.Legacy.Range.forIn_eq_forIn_range', show [:16].size = 16 from rfl,
       List.range'_succ, List.range'_zero, List.forIn_cons, List.forIn_nil,
       Id.run, Pure.pure, Bind.bind, ← apply_ite ForInStep.yield]; rfl
@@ -525,20 +513,20 @@ private theorem list_all_and_swap {α : Type} (xs : List α) (f g : α → Bool)
 
 theorem hexInvalidOr_tbz_eq_all (qLo qHi : BitVec 128) :
     (!(BitVec.truncate 32
-        (Carbon.simdUmaxvVal 16 8 255#128 (hexInvalidHalf qHi ||| hexInvalidHalf qLo))).getLsbD 0) =
+        (AtomSep.simdUmaxvVal 16 8 255#128 (hexInvalidHalf qHi ||| hexInvalidHalf qLo))).getLsbD 0) =
       (leBytes128 qLo ++ leBytes128 qHi).all isAsciiHexByte := by
   have h01 : ∀ i, i < 16 →
       lane8 (hexInvalidHalf qHi ||| hexInvalidHalf qLo) i = 0x00#8 ∨
       lane8 (hexInvalidHalf qHi ||| hexInvalidHalf qLo) i = 0xff#8 := by
     intro i hi
-    rw [Carbon.Pure.lane8_orr, lane8_hexInvalidHalf qHi hi, lane8_hexInvalidHalf qLo hi]
+    rw [AtomSep.Pure.lane8_orr, lane8_hexInvalidHalf qHi hi, lane8_hexInvalidHalf qLo hi]
     cases isAsciiHexByte (lane8 qHi i) <;> cases isAsciiHexByte (lane8 qLo i) <;> simp
   rw [simdUmaxvVal_00_ff_bit0 _ h01, leBytes128_eq_lanes8, leBytes128_eq_lanes8, List.all_append]
   have hlane : ∀ i (hi : i < 16),
       (lane8 (hexInvalidHalf qHi ||| hexInvalidHalf qLo) i == 0x00#8) =
         (isAsciiHexByte (lane8 qHi i) && isAsciiHexByte (lane8 qLo i)) := by
     intro i hi
-    rw [Carbon.Pure.lane8_orr, lane8_hexInvalidHalf qHi hi, lane8_hexInvalidHalf qLo hi]
+    rw [AtomSep.Pure.lane8_orr, lane8_hexInvalidHalf qHi hi, lane8_hexInvalidHalf qLo hi]
     cases isAsciiHexByte (lane8 qHi i) <;> cases isAsciiHexByte (lane8 qLo i) <;> rfl
   have h1 :
       ((List.range 16).all fun i => lane8 (hexInvalidHalf qHi ||| hexInvalidHalf qLo) i == 0x00#8) =
@@ -556,9 +544,9 @@ theorem leBytes128_decodeHex32_eq (qLo qHi : BitVec 128)
     (hall : (leBytes128 qLo ++ leBytes128 qHi).all isAsciiHexByte = true) :
     leBytes128
       ((Arm64.mapSimdLanes true 8
-          (Carbon.evalSimdPermuteVal true 0#2 1#3 (hexDecodeHalf qLo) (hexDecodeHalf qHi))
+          (AtomSep.evalSimdPermuteVal true 0#2 1#3 (hexDecodeHalf qLo) (hexDecodeHalf qHi))
           (fun lane => lane <<< 4)) |||
-        Carbon.evalSimdPermuteVal true 0#2 5#3 (hexDecodeHalf qLo) (hexDecodeHalf qHi)) =
+        AtomSep.evalSimdPermuteVal true 0#2 5#3 (hexDecodeHalf qLo) (hexDecodeHalf qHi)) =
       decodeHex32Bytes (leBytes128 qLo ++ leBytes128 qHi) := by
   have hall' : ∀ k, k < 32 → isAsciiHexByte ((leBytes128 qLo ++ leBytes128 qHi).getD k 0#8) = true := by
     intro k hk
@@ -571,21 +559,21 @@ theorem leBytes128_decodeHex32_eq (qLo qHi : BitVec 128)
     intro k hk
     have hlenLo : (leBytes128 qLo).length = 16 := by simp
     rw [List.getD_eq_getElem?_getD, List.getElem?_append_left (by omega),
-        ← List.getD_eq_getElem?_getD, Carbon.Pure.getD_leBytes128]
+        ← List.getD_eq_getElem?_getD, AtomSep.Pure.getD_leBytes128]
   have hget_hi : ∀ k, k < 16 → (leBytes128 qLo ++ leBytes128 qHi).getD (16 + k) 0#8 = lane8 qHi k := by
     intro k hk
     have hlenLo : (leBytes128 qLo).length = 16 := by simp
     rw [List.getD_eq_getElem?_getD, List.getElem?_append_right (by omega),
         show 16 + k - (leBytes128 qLo).length = k by omega,
-        ← List.getD_eq_getElem?_getD, Carbon.Pure.getD_leBytes128]
+        ← List.getD_eq_getElem?_getD, AtomSep.Pure.getD_leBytes128]
   rw [leBytes128_eq_lanes8]
   apply List.ext_getElem
   · simp [decodeHex32Bytes]
   · intro i hi1 _hi2
     have hi : i < 16 := by simpa using hi1
-    rw [Carbon.Pure.getElem_lanes8]
+    rw [AtomSep.Pure.getElem_lanes8]
     simp only [decodeHex32Bytes, List.getElem_map, List.getElem_range]
-    rw [Carbon.Pure.lane8_orr, lane8_mapSimdLanes_true8 _ _ hi,
+    rw [AtomSep.Pure.lane8_orr, lane8_mapSimdLanes_true8 _ _ hi,
         setWidth8_shl4_zeroExtend128, lane8_evalSimdPermute_uzp1 _ _ hi, lane8_evalSimdPermute_uzp2 _ _ hi]
     by_cases hi8 : i < 8
     · have h2i : 2 * i < 16 := by omega

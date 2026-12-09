@@ -39,11 +39,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdCommon
 
 open Arm64 (leBytes32 leBytes64 leBytes128 word32OfBytesLE word64OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp Reaches regsOwn MachineRegs ptsTo ptsTo_append
   sepConj_assoc sepConj_comm sepConj_left_comm
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (lane64 dup8x16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps (
   simdAdd8h simdSub8h simdMul8h simdSqdmulh8h simdSshr8h
@@ -360,7 +360,7 @@ theorem ptsTo_zetaTreeNtt_slots (zb : BitVec 64) :
 /-! ## 4. `step_seg_add_x17_lsl9` & `finish_poly32_out` Combinators -/
 
 theorem step_seg_add_x17_lsl9 {onExit : ProcessOutcome → Prop} {R : SepProp}
-    {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement} {len off off4 : Nat}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement} {len off off4 : Nat}
     {rb : MachineRegs} {outPtr : BitVec 64} {post : BitVec 64 → SepProp}
     (hlen : atom.bytes.length = len) (hnorel : atom.relocs = [])
     (hal : Nat.max atom.align 4 % 4 = 0)
@@ -498,7 +498,7 @@ theorem reaches_with_pts16Prefix {onExit : ProcessOutcome → Prop}
     (n off : Nat) (hbnd : off + 16 * n ≤ 2 ^ 64)
     (h : ∀ vs : List (BitVec 128), vs.length = n →
       Reaches onExit pc (pts16Prefix sp off .full vs R) post) :
-    Reaches onExit pc (Carbon.ptsToUninit (sp + BitVec.ofNat 64 off) (16 * n) ∗ R) post := by
+    Reaches onExit pc (AtomSep.ptsToUninit (sp + BitVec.ofNat 64 off) (16 * n) ∗ R) post := by
   refine reaches_with_slots16 n off hbnd fun vs hvs => ?_
   rw [← pts16Prefix_eq_slots16]
   exact h vs hvs
@@ -506,7 +506,7 @@ theorem reaches_with_pts16Prefix {onExit : ProcessOutcome → Prop}
 theorem reaches_restore_pts16Prefix {onExit : ProcessOutcome → Prop}
     {pc sp : BitVec 64} {R : SepProp} {post : BitVec 64 → SepProp}
     (n off : Nat) (vs : List (BitVec 128))
-    (h : Reaches onExit pc (Carbon.ptsToUninit (sp + BitVec.ofNat 64 off) (16 * n) ∗ R) post)
+    (h : Reaches onExit pc (AtomSep.ptsToUninit (sp + BitVec.ofNat 64 off) (16 * n) ∗ R) post)
     (hlen : vs.length = n := by rfl)
     (hbnd : off + 16 * n ≤ 2 ^ 64 := by decide) :
     Reaches onExit pc (pts16Prefix sp off .full vs R) post := by
@@ -601,7 +601,7 @@ theorem reaches_restore_polySlot8_16 {onExit : ProcessOutcome → Prop}
     {pc sp : BitVec 64} {R : SepProp} {post : BitVec 64 → SepProp}
     {s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 : BitVec 128}
     (off : Nat)
-    (h : Reaches onExit pc (Carbon.ptsToUninit (sp + BitVec.ofNat 64 off) 256 ∗ R) post)
+    (h : Reaches onExit pc (AtomSep.ptsToUninit (sp + BitVec.ofNat 64 off) 256 ∗ R) post)
     (hbnd : off + 256 ≤ 2 ^ 64 := by decide) :
     Reaches onExit pc
       (polySlot8 (sp + BitVec.ofNat 64 off) .full s0 s1 s2 s3 s4 s5 s6 s7 ∗
@@ -629,7 +629,7 @@ theorem reaches_restore_polySlot8_18 {onExit : ProcessOutcome → Prop}
     {pc sp : BitVec 64} {R : SepProp} {post : BitVec 64 → SepProp}
     {s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 s16 s17 : BitVec 128}
     (off : Nat)
-    (h : Reaches onExit pc (Carbon.ptsToUninit (sp + BitVec.ofNat 64 off) 288 ∗ R) post)
+    (h : Reaches onExit pc (AtomSep.ptsToUninit (sp + BitVec.ofNat 64 off) 288 ∗ R) post)
     (hbnd : off + 288 ≤ 2 ^ 64 := by decide) :
     Reaches onExit pc
       (polySlot8 (sp + BitVec.ofNat 64 off) .full s0 s1 s2 s3 s4 s5 s6 s7 ∗

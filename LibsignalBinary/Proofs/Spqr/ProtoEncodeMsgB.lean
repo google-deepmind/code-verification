@@ -37,13 +37,13 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgB
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   sepConj_mono_right sepExists_intro
   pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
 open CryptoVerification.LibsignalSpqrV1 (PolynomialEncoder pbToProtoPolyEncoder)
 open CryptoVerification.LibsignalSpqrV1.Proto (
@@ -144,7 +144,7 @@ theorem prost_msg_encode_poly_encoder_cap_with_len_ok {onExit : ProcessOutcome �
         x10 := BitVec.ofNat 64 (bs.length + 1),
         x19 := vecPtr, x20 := msgPtr,
         x29 := rb.sp - 48#64, sp := rb.sp - 48#64,
-        pstate := Carbon.subPState (BitVec.ofNat 64 cap) (BitVec.ofNat 64 bs.length) } := ⟨rfl, {}⟩
+        pstate := AtomSep.subPState (BitVec.ofNat 64 cap) (BitVec.ofNat 64 bs.length) } := ⟨rfl, {}⟩
     have hpure_len : msgPtr = msgPtr ∧ PolynomialEncoder.encodedLen pb < 2 ^ 63 := by
       refine ⟨rfl, ?_⟩
       have : PolynomialEncoder.encodedLen pb = (PolynomialEncoder.encodeRaw pb).length := rfl
@@ -298,7 +298,7 @@ theorem prost_msg_encode_poly_encoder_cap_with_len_ok {onExit : ProcessOutcome �
             ptsTo (msgPtr + 0x34#64) dq pad))
       ?_ ?_
     · intro pc'
-      apply sepConj_mono_right; apply Carbon.sepExists_mono; intro rb'
+      apply sepConj_mono_right; apply AtomSep.sepExists_mono; intro rb'
       apply sepConj_mono_right; apply sepConj_mono_right; apply sepConj_mono_right
       rw [← hoff32, ← hoff40, show bs2 ++ encodeRepeatedBytes 3#32 pb.polys =
         bs ++ encodeMessage PolynomialEncoder.encodeRaw 2#32 pb from hbs3_eq]

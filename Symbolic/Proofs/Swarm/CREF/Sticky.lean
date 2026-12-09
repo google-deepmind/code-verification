@@ -38,8 +38,7 @@ private theorem sticky_lt_of_rngPin {τ₂ τ' : List MachineEvent} {k : Nat}
     (hpin : ((τ₂ ++ τ').take k).all (fun ev => eventKind ev == .rng) = true) :
     k < τ₂.length := by
   by_contra hk
-  rw [List.take_append, List.take_of_length_le (by omega), List.all_append,
-    Bool.and_eq_true] at hpin
+  rw [List.take_append, List.take_of_length_le (by omega), List.all_append, Bool.and_eq_true] at hpin
   obtain ⟨pt, hpt⟩ := hacc
   have hnil : τ₂.filter (fun e => eventKind e != .rng) = [] := by
     rw [List.filter_eq_nil_iff]

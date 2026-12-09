@@ -68,8 +68,8 @@ use crate::trusted_common::{
     ExternKind, Extraction, ObjObject, SymBind, SymSection, sha256_hex,
 };
 use crate::trusted_extractor::{
-    Trim, check_name_collisions, demangle_rust_symbol, disambiguate_symbol_names, parse_c_object,
-    parse_elf_rel, parse_object, parse_object_with,
+    Trim, check_name_collisions, demangle_rust_symbol, disambiguate_symbol_names,
+    parse_c_object_with_opts, parse_elf_rel, parse_object, parse_object_with,
 };
 
 fn git_output(args: &[&str], cwd: &Path) -> Option<String> {
@@ -1614,6 +1614,26 @@ pub fn extract_native_object(
     extra_cflags: &[String],
     extra_cxxflags: &[String],
 ) -> Result<(ObjObject, String, String)> {
+    extract_native_object_with_opts(
+        tc,
+        compiler,
+        crate_dir,
+        cfg,
+        extra_cflags,
+        extra_cxxflags,
+        false,
+    )
+}
+
+fn extract_native_object_with_opts(
+    tc: &Toolchain,
+    compiler: &ResolvedNativeCompiler,
+    crate_dir: &Path,
+    cfg: &NativeObjectConfig,
+    extra_cflags: &[String],
+    extra_cxxflags: &[String],
+    allow_exceptions: bool,
+) -> Result<(ObjObject, String, String)> {
     let src_path = crate_dir.join(&cfg.source);
     let src_bytes =
         fs::read(&src_path).with_context(|| format!("failed to read {}", src_path.display()))?;
@@ -1628,7 +1648,7 @@ pub fn extract_native_object(
     argv.extend(args);
     tc.run(&argv, Some(crate_dir), &[])?;
     let elf_bytes = fs::read(&obj_path)?;
-    let o = parse_c_object(&cfg.name, elf_bytes)?;
+    let o = parse_c_object_with_opts(&cfg.name, elf_bytes, allow_exceptions)?;
     let n_relocs: usize = o.sections.iter().map(|s| s.relocs.len()).sum();
     let prov = format!(
         "source `{}` sha256 {}; {} bytes, sha256 {}; {} sections ({}), {} symbols, \
@@ -1789,6 +1809,7 @@ fn extract_c_prebuilt_object(
     crate_dir: &Path,
     obj_rel: &Path,
     used_names: &mut BTreeSet<String>,
+    allow_exceptions: bool,
 ) -> Result<(ObjObject, String)> {
     let obj_path = crate_dir.join(obj_rel);
     let elf_bytes =
@@ -1800,7 +1821,7 @@ fn extract_c_prebuilt_object(
         name = format!("{base_name}_{idx}");
         idx += 1;
     }
-    let o = parse_c_object(&name, elf_bytes)
+    let o = parse_c_object_with_opts(&name, elf_bytes, allow_exceptions)
         .with_context(|| format!("prebuilt object `{}`", obj_rel.display()))?;
     let n_relocs: usize = o.sections.iter().map(|s| s.relocs.len()).sum();
     let prov = format!(
@@ -1822,6 +1843,7 @@ fn extract_c_archive_objects(
     crate_dir: &Path,
     arch_rel: &Path,
     used_names: &mut BTreeSet<String>,
+    allow_exceptions: bool,
 ) -> Result<Vec<(ObjObject, String)>> {
     let arch_path = crate_dir.join(arch_rel);
     let bytes =
@@ -1867,7 +1889,7 @@ fn extract_c_archive_objects(
                 }
             }
         }
-        let o = parse_c_object(&obj_name, data.to_vec())
+        let o = parse_c_object_with_opts(&obj_name, data.to_vec(), allow_exceptions)
             .with_context(|| format!("{}({member_name})", arch_rel.display()))?;
         let n_relocs: usize = o.sections.iter().map(|s| s.relocs.len()).sum();
         let prov = format!(
@@ -2214,9 +2236,16 @@ pub fn extract_with_rlibs_and_oracle(
                 .as_ref()
                 .expect("native compiler resolved for native_objects");
             let lang = if n.is_cpp() { "C++" } else { "C" };
-            let (o, prov, cmd) =
-                extract_native_object(tc, compiler, crate_dir, n, &cfg.c_flags, &cfg.cxx_flags)
-                    .with_context(|| format!("native object `{}`", n.name))?;
+            let (o, prov, cmd) = extract_native_object_with_opts(
+                tc,
+                compiler,
+                crate_dir,
+                n,
+                &cfg.c_flags,
+                &cfg.cxx_flags,
+                cfg.allow_exceptions,
+            )
+            .with_context(|| format!("native object `{}`", n.name))?;
             if cfg.atoms.emit_oracle {
                 oracle_artifacts.extend(
                     collect_native_oracle_artifacts(
@@ -2255,9 +2284,16 @@ pub fn extract_with_rlibs_and_oracle(
                 cxx_flags: Vec::new(),
                 is_cxx: Some(false),
             };
-            let (o, prov, cmd) =
-                extract_native_object(tc, compiler, crate_dir, &n, &cfg.c_flags, &[])
-                    .with_context(|| format!("c_sources `{}`", src.display()))?;
+            let (o, prov, cmd) = extract_native_object_with_opts(
+                tc,
+                compiler,
+                crate_dir,
+                &n,
+                &cfg.c_flags,
+                &[],
+                cfg.allow_exceptions,
+            )
+            .with_context(|| format!("c_sources `{}`", src.display()))?;
             if cfg.atoms.emit_oracle {
                 oracle_artifacts.extend(
                     collect_native_oracle_artifacts(tc, compiler, crate_dir, &n, &cfg.c_flags, &[])
@@ -2288,9 +2324,16 @@ pub fn extract_with_rlibs_and_oracle(
                 cxx_flags: Vec::new(),
                 is_cxx: Some(true),
             };
-            let (o, prov, cmd) =
-                extract_native_object(tc, compiler, crate_dir, &n, &cfg.c_flags, &cfg.cxx_flags)
-                    .with_context(|| format!("cxx_sources `{}`", src.display()))?;
+            let (o, prov, cmd) = extract_native_object_with_opts(
+                tc,
+                compiler,
+                crate_dir,
+                &n,
+                &cfg.c_flags,
+                &cfg.cxx_flags,
+                cfg.allow_exceptions,
+            )
+            .with_context(|| format!("cxx_sources `{}`", src.display()))?;
             if cfg.atoms.emit_oracle {
                 oracle_artifacts.extend(
                     collect_native_oracle_artifacts(
@@ -2312,19 +2355,34 @@ pub fn extract_with_rlibs_and_oracle(
         }
         for obj_rel in &cfg.c_objects {
             if obj_rel.extension().and_then(|e| e.to_str()) == Some("a") {
-                let extracted = extract_c_archive_objects(crate_dir, obj_rel, &mut used_names)?;
+                let extracted = extract_c_archive_objects(
+                    crate_dir,
+                    obj_rel,
+                    &mut used_names,
+                    cfg.allow_exceptions,
+                )?;
                 for (o, prov) in extracted {
                     sysroot_provenance.push((format!("Object `{}.o` (archive)", o.name), prov));
                     objects.push(o);
                 }
             } else {
-                let (o, prov) = extract_c_prebuilt_object(crate_dir, obj_rel, &mut used_names)?;
+                let (o, prov) = extract_c_prebuilt_object(
+                    crate_dir,
+                    obj_rel,
+                    &mut used_names,
+                    cfg.allow_exceptions,
+                )?;
                 sysroot_provenance.push((format!("Object `{}.o` (prebuilt)", o.name), prov));
                 objects.push(o);
             }
         }
         for arch_rel in &cfg.c_archives {
-            let extracted = extract_c_archive_objects(crate_dir, arch_rel, &mut used_names)?;
+            let extracted = extract_c_archive_objects(
+                crate_dir,
+                arch_rel,
+                &mut used_names,
+                cfg.allow_exceptions,
+            )?;
             for (o, prov) in extracted {
                 sysroot_provenance.push((format!("Object `{}.o` (archive)", o.name), prov));
                 objects.push(o);
@@ -2827,10 +2885,10 @@ mod tests {
             .find(|f| f.path.to_string_lossy().ends_with("LayoutSampleAtoms.lean"))
             .expect("LayoutSampleAtoms.lean emitted");
         let src = std::str::from_utf8(&atoms_lean.contents).unwrap();
-        assert!(src.contains("def read_allAtom : Carbon.ObjLink.CodeAtom"));
-        assert!(src.contains("def ro_valAtom : Carbon.ObjLink.ObjDataAtom"));
-        assert!(src.contains("def rw_valAtom : Carbon.ObjLink.ObjDataAtom"));
-        assert!(src.contains("def bss_arrAtom : Carbon.ObjLink.ObjDataAtom"));
+        assert!(src.contains("def read_allAtom : AtomSep.ObjLink.CodeAtom"));
+        assert!(src.contains("def ro_valAtom : AtomSep.ObjLink.ObjDataAtom"));
+        assert!(src.contains("def rw_valAtom : AtomSep.ObjLink.ObjDataAtom"));
+        assert!(src.contains("def bss_arrAtom : AtomSep.ObjLink.ObjDataAtom"));
     }
 
     #[test]

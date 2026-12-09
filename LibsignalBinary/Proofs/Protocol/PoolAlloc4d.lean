@@ -44,11 +44,11 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAlloc4d
 
 open Arm64 (USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk AbiSpec MachineRegs Reaches GName SepProp SepPersistent Entails
+open AtomSep (AbiCallOk AbiSpec MachineRegs Reaches GName SepProp SepPersistent Entails
   ptsToUninit StackBelow regsOwn pure_intro sepExists_mono
   sepExists_sepConj_right pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_mono_right sepConj_elim_left sepConj_elim_right)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngIface MallocngDepsIfaceAt
   mkMallocngIfaceGib2 MallocngBlock MallocngHeapPAt MallocngHeapPAt_mono maxMallocReqAt
@@ -152,19 +152,7 @@ theorem decodeVarintSlowOk_of_atom {onExit : ProcessOutcome → Prop} {pl : Link
       (allocLiveMp liveMp req) (allocRemMp remMp req)
       (allocLiveMc liveMc req) (allocRemMc remMc req) 0 0
 
-@[simp] theorem rdlAllocDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement) (req : Nat)
-    (gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc : Nat) :
-    (rdlAllocDeserSpec γ pl req gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rdlAllocDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement) (req : Nat)
-    (gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc : Nat) :
-    (rdlAllocDeserSpec γ pl req gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlAllocDeserSpec
 
 attribute [local simp] freeBlockStepSpec_frameX16 freeBlockStepSpec_frameX30
 
@@ -229,13 +217,7 @@ private theorem deser_alloc_pe_se_ok {gid0 uCap wCap maxExtra paFloor saFloor
   pre := fun rb => ⌜φ rb.x0.toNat⌝ ∗ heapIn
   post := fun _ rb' => postPtr rb'.x0
 
-@[simp] theorem mallocPtrOutSpec_frameX16 (φ : Nat → Prop) (heapIn : SepProp)
-    (postPtr : BitVec 64 → SepProp) : (mallocPtrOutSpec φ heapIn postPtr).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem mallocPtrOutSpec_frameX30 (φ : Nat → Prop) (heapIn : SepProp)
-    (postPtr : BitVec 64 → SepProp) : (mallocPtrOutSpec φ heapIn postPtr).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mallocPtrOutSpec
 
 theorem rust_alloc_of_malloc_ptr_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -307,8 +289,9 @@ theorem rust_alloc_deser_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         simp only [allocRemW, allocRemCnt, allocLiveMp, allocRemMp, allocLiveMc, allocRemMc, hnlt, ↓reduceIte]
         exact deserPoolPred_mmap_step hge hmp hmc hP (by rwa [Nat.zero_add, Nat.zero_add]))
       (hmeta_guard := by intros; simp [VerifiedLibraries.Mallocng.metaShiftGuardAt_gib2])
+      (hva_guard := by intros; trivial)
     exact abiCallOk_conseq_with_pre hmalloc0 (φ := fun r => φ r.x0.toNat) (Nat.le_refl _)
-      (fun _ => Entails.trans (sepConj_elim_left _ _) (Carbon.pure_elim pure_intro))
+      (fun _ => Entails.trans (sepConj_elim_left _ _) (AtomSep.pure_elim pure_intro))
       (fun _ ⟨_, hb⟩ => by
         dsimp only [mallocPtrOutSpec, mallocOpenPoolStepSpecAt, heapIn, DeserPoolHeap]
         have := hb.1; have := hb.2.1; have : 4194304 ≤ maxMallocReqAt .gib2 := by decide
@@ -333,15 +316,7 @@ theorem rust_alloc_deser_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     ptsToUninit origPtr cap ∗ block origPtr cap ∗ heapIn
   post := fun _ _ => heapOut
 
-@[simp] theorem evenDropStepSpec_frameX16 (heapIn heapOut : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (dataVal slicePtr : BitVec 64) (off len : Nat) :
-    (evenDropStepSpec heapIn heapOut block dataVal slicePtr off len).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem evenDropStepSpec_frameX30 (heapIn heapOut : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (dataVal slicePtr : BitVec 64) (off len : Nat) :
-    (evenDropStepSpec heapIn heapOut block dataVal slicePtr off len).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames evenDropStepSpec
 
 private theorem rust_dealloc_of_free_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {spec : AbiSpec}

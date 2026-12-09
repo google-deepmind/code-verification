@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.ReductionDsl.SM.RedPRNG -- proof-setup: allow-public-import
+import Computational.Proofs.ReductionDsl.SM.PotOKEngine
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Potential
 import Computational.Proofs.ReductionDsl.Notation
 public import Computational.Proofs.GameHop.ReductionDsl.SupportWP -- proof-setup: allow-public-import
@@ -114,21 +115,21 @@ theorem party_sendsIn_succ_false (P : Party) (n : ℕ) (h : P.sendsIn n = true) 
 
 theorem pGet_eval_st_prng {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (st : Expr O' Γ' (.prod vpT vpT)) (p : Expr O' Γ' .bool) (ρ : Env Γ') :
-    (pGet st p).eval ρ = if p.eval ρ then (st.eval ρ).2 else (st.eval ρ).1 := by
-  cases hp : (p.eval ρ : Bool) <;> simp [pGet, Expr.eval, Expr.v0, hp]
+    (pGet st p).eval ρ = if p.eval ρ then (st.eval ρ).2 else (st.eval ρ).1 :=
+  PotOKEngine.pGet_eval_st st p ρ
 
 theorem pSet_eval_st_prng {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (st : Expr O' Γ' (.prod vpT vpT)) (p : Expr O' Γ' .bool) (v : Expr O' Γ' vpT) (ρ : Env Γ') :
     (pSet st p v).eval ρ =
-      if p.eval ρ then ((st.eval ρ).1, v.eval ρ) else (v.eval ρ, (st.eval ρ).2) := by
-  cases hp : (p.eval ρ : Bool) <;> simp [pSet, Expr.eval, Expr.v0, hp]
+      if p.eval ρ then ((st.eval ρ).1, v.eval ρ) else (v.eval ρ, (st.eval ρ).2) :=
+  PotOKEngine.pSet_eval_st st p v ρ
 
 theorem prngOtherPot_add_pGet (mo : Mode)
     (stAB : (@prngVpTy KC Γ CCoins T I KR RSt K SS RS M E).denote ×
       (@prngVpTy KC Γ CCoins T I KR RSt K SS RS M E).denote) (p : Bool) :
     prngOtherPot mo stAB p + prngVpReady mo (if p then stAB.2 else stAB.1) =
-      prngVpReady mo stAB.1 + prngVpReady mo stAB.2 := by
-  cases p <;> simp [prngOtherPot, Nat.add_comm]
+      prngVpReady mo stAB.1 + prngVpReady mo stAB.2 :=
+  PotOKEngine.otherVpPot_add_pGet (prngVpReady mo) stAB p
 
 theorem prngPot_pSet_eq (mo : Mode)
     (stAB : (@prngVpTy KC Γ CCoins T I KR RSt K SS RS M E).denote ×
@@ -136,85 +137,64 @@ theorem prngPot_pSet_eq (mo : Mode)
     (p : Bool) (vp' : (@prngVpTy KC Γ CCoins T I KR RSt K SS RS M E).denote) :
     (let st' := if p then (stAB.1, vp') else (vp', stAB.2);
      prngVpReady mo st'.1 + prngVpReady mo st'.2) =
-      prngOtherPot mo stAB p + prngVpReady mo vp' := by
-  cases p <;> simp [prngOtherPot, Nat.add_comm]
+      prngOtherPot mo stAB p + prngVpReady mo vp' :=
+  PotOKEngine.esVpPot_pSet_eq (prngVpReady mo) stAB p vp'
 
 theorem cLeakE_st_prng {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (s : Expr O' Γ' (cGsTy vpT)) (l : Expr O' Γ' .nat) (ρ : Env Γ') :
-    ((cLeakE s l).eval ρ).1 = (s.eval ρ).1 := by
-  simp [cLeakE, cGsMk, cGsSt, Expr.eval, Expr.v0]
+    ((cLeakE s l).eval ρ).1 = (s.eval ρ).1 :=
+  PotOKEngine.cLeakE_st s l ρ
 
 theorem cEpMgmtE_some_st_prng {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (Δ qep : ℕ) (s : Expr O' Γ' (cGsTy vpT)) (p bad : Expr O' Γ' .bool) (ρ : Env Γ')
     {s₁ : (cGsTy vpT).denote} (h : (cEpMgmtE Δ qep s p bad).eval ρ = some s₁) :
-    s₁.1 = (s.eval ρ).1 := by
-  simp only [cEpMgmtE, letE_eval, pair_eval, ite_eval] at h
-  set v0 : (Ty.prod (cGsTy vpT) (.prod .bool .bool)).denote := (s.eval ρ, p.eval ρ, bad.eval ρ)
-  change (if (sendsInE _ _).eval (Env.cons (t := .prod (cGsTy vpT) (.prod .bool .bool)) v0 ρ)
-    then _ else _) = some s₁ at h
-  split_ifs at h
-  · cases h
-  · simp only [some_eval, Option.some.injEq] at h
-    subst h
-    simp only [cGsMk, cGsSt, Expr.eval, Expr.v0, Env.get_cons_zero]
-    exact cLeakE_st_prng _ _ _
-  · simp only [some_eval, Option.some.injEq] at h; subst h; rfl
-  · cases h
-  · simp only [some_eval, Option.some.injEq] at h; subst h; rfl
+    s₁.1 = (s.eval ρ).1 :=
+  PotOKEngine.cEpMgmtE_some_st Δ qep s p bad ρ h
 
 theorem cDeleteE_st_prng {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (L : ℕ) (s : Expr O' Γ' (cGsTy vpT)) (pos : Expr O' Γ' posTy) (ρ : Env Γ') :
-    ((cDeleteE L s pos).eval ρ).1 = (s.eval ρ).1 := by
-  simp [cDeleteE, cGsMk, cGsSt, Expr.eval, Expr.v0]
+    ((cDeleteE L s pos).eval ρ).1 = (s.eval ρ).1 :=
+  PotOKEngine.cDeleteE_st L s pos ρ
 
 theorem cAcceptE_st_prng {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (L : ℕ) (s : Expr O' Γ' (cGsTy vpT)) (p : Expr O' Γ' .bool)
     (st' : Expr O' Γ' vpT) (pos : Expr O' Γ' posTy) (ρ : Env Γ') :
     ((cAcceptE L s p st' pos).eval ρ).1 =
-      if p.eval ρ then ((s.eval ρ).1.1, st'.eval ρ) else (st'.eval ρ, (s.eval ρ).1.2) := by
-  cases hp : (p.eval ρ : Bool) <;>
-    simp [cAcceptE, cGsMk, cGsSt, pSet_eval_st_prng, cDeleteE_st_prng, Expr.eval, Expr.v0, hp]
+      if p.eval ρ then ((s.eval ρ).1.1, st'.eval ρ) else (st'.eval ρ, (s.eval ρ).1.2) :=
+  PotOKEngine.cAcceptE_st L s p st' pos ρ
 
 theorem cGsSetStP_st_prng {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (s : Expr O' Γ' (cGsTy vpT)) (p : Expr O' Γ' .bool) (st' : Expr O' Γ' vpT) (ρ : Env Γ') :
     ((cGsSetStP s p st').eval ρ).1 =
-      if p.eval ρ then ((s.eval ρ).1.1, st'.eval ρ) else (st'.eval ρ, (s.eval ρ).1.2) := by
-  cases hp : (p.eval ρ : Bool) <;>
-    simp [cGsSetStP, cGsMk, cGsSt, pSet_eval_st_prng, Expr.eval, Expr.v0, hp]
+      if p.eval ρ then ((s.eval ρ).1.1, st'.eval ρ) else (st'.eval ρ, (s.eval ρ).1.2) :=
+  PotOKEngine.cGsSetStP_st s p st' ρ
 
 theorem cGsSetWin_st_prng {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (s : Expr O' Γ' (cGsTy vpT)) (w : Expr O' Γ' .bool) (ρ : Env Γ') :
-    ((cGsSetWin s w).eval ρ).1 = (s.eval ρ).1 := by
-  simp [cGsSetWin, cGsMk, cGsSt, Expr.eval, Expr.v0]
+    ((cGsSetWin s w).eval ρ).1 = (s.eval ρ).1 :=
+  PotOKEngine.cGsSetWin_st s w ρ
 
 theorem cRecordE_st_prng {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (L Δ : ℕ) (s : Expr O' Γ' (cGsTy vpT)) (p : Expr O' Γ' .bool)
     (st' : Expr O' Γ' vpT) (r : Expr O' Γ' cRecTy) (isChall : Expr O' Γ' .bool) (ρ : Env Γ') :
     ((cRecordE L Δ s p st' r isChall).eval ρ).1 =
-      if p.eval ρ then ((s.eval ρ).1.1, st'.eval ρ) else (st'.eval ρ, (s.eval ρ).1.2) := by
-  cases hp : (p.eval ρ : Bool) <;>
-    simp [cRecordE, cGsMk, cGsSt, pSet_eval_st_prng, Expr.eval, Expr.v0, hp]
+      if p.eval ρ then ((s.eval ρ).1.1, st'.eval ρ) else (st'.eval ρ, (s.eval ρ).1.2) :=
+  PotOKEngine.cRecordE_st L Δ s p st' r isChall ρ
 
 theorem cAfterCorrE_st_prng {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (L : ℕ) (s : Expr O' Γ' (cGsTy vpT)) (p : Expr O' Γ' .bool) (ρ : Env Γ') :
-    ((cAfterCorrE L s p).eval ρ).1 = (s.eval ρ).1 := by
-  simp [cAfterCorrE, cGsMk, cGsSt, cLeakE_st_prng, Expr.eval, Expr.v0]
+    ((cAfterCorrE L s p).eval ρ).1 = (s.eval ρ).1 :=
+  PotOKEngine.cAfterCorrE_st L s p ρ
 
 theorem isQueryBoundP_min_prng {ι' : Type} {spec' : OracleSpec.{0, 0} ι'} {α : Type}
     {P : ι' → Prop} [DecidablePred P] {oa : OracleComp spec' α} {a b : ℕ}
     (ha : oa.IsQueryBoundP P a) (hb : oa.IsQueryBoundP P b) :
-    oa.IsQueryBoundP P (min a b) := by
-  rcases Nat.le_total a b with h | h
-  · rwa [Nat.min_eq_left h]
-  · rwa [Nat.min_eq_right h]
+    oa.IsQueryBoundP P (min a b) :=
+  PotOKEngine.isQueryBoundP_min ha hb
 
 theorem prngIface_fwdU_zero (n : ℕ) :
-    ((II).fwdU n).IsQueryBoundP P_prng 0 := by
-  change OracleComp.IsQueryBoundP
-    (liftM (OracleSpec.query (spec := unifSpec + CryptoGames.PRFPRNG.spec RSt I K) (.inl n)))
-    P_prng 0
-  rw [← bind_pure (liftM _), isQueryBoundP_query_bind_iff]
-  exact ⟨Or.inl (by simp [isGameQuery]), fun _ => by simp⟩
+    ((II).fwdU n).IsQueryBoundP P_prng 0 :=
+  PotOKEngine.fwdU_inl_zero (fun _ => by simp [isGameQuery]) n
 
 structure PotOKSPrng {ι' : Type} {T' : OracleSpec.{0, 0} ι'} {α : Type}
     (P : ι' → Prop) [DecidablePred P] (B : α → ℕ) (oa : OracleComp T' α) (n : ℕ) : Prop where
@@ -271,25 +251,21 @@ theorem potSPrng_caseSum {S' : Sig} {ι' : Type} {T' : OracleSpec.{0, 0} ι'}
 
 theorem ite_fst_eq_prng {α β : Type} {P_cond : Prop} [Decidable P_cond]
     {g1 g2 : α × β} {x : α} (h1 : g1.1 = x) (h2 : g2.1 = x) :
-    (if P_cond then g1 else g2).1 = x := by
-  by_cases hc : P_cond <;> simp [hc, h1, h2]
+    (if P_cond then g1 else g2).1 = x :=
+  PotOKEngine.ite_fst_eq h1 h2
 
 theorem prngPot_mk_eq (mo : Mode)
     {g1 g2 : (@cGsTy KC Γ CCoins T I KR RSt K SS RS M E prngVpTy).denote}
     {h1 h2 : (@prngHsTy KC Γ CCoins T I KR RSt K SS RS M E).denote} {ab : Bool}
     (hst : g1.1 = g2.1) :
-    prngPot mo (g1, h1, ab) = prngPot mo (g2, h2, ab) := by
-  simp only [prngPot, hst]
+    prngPot mo (g1, h1, ab) = prngPot mo (g2, h2, ab) :=
+  PotOKEngine.esVpPot_mk_eq (prngVpReady mo) hst
 
 theorem potSPrng_comp_const {Γ' : List (Ty S)} {τ : Ty S}
     (c : Comp OO II Γ' τ) (ρ : Env Γ') {B : τ.denote → ℕ} (r n : ℕ)
     (hB : ∀ a, B a ≤ r) (hq : c.queries (fun _ => 1) (fun _ => 0) + r ≤ n) :
     PotOKSPrng P_prng B (c.eval ρ) n :=
-  ⟨fun {_} _ hk =>
-    (isQueryBoundP_bind
-      (Comp.queryBound_eval P_prng (fun _ => 1) (fun _ => 0)
-        (fun _ _ _ => Nat.le_refl 1) prngIface_fwdU_zero c ρ)
-      (fun a _ => (hk a).mono (hB a))).mono hq⟩
+  ⟨(PotOKEngine.potInv_comp_const prngIface_fwdU_zero c ρ r n hB hq).toPotOK⟩
 
 theorem potOKS_simulateQ_handlerImpl_step1_prng
     {S' : Sig} {O' : Ops S'} {ι' : Type} {T' : OracleSpec.{0, 0} ι'} {I' : Iface S' T'}
@@ -301,29 +277,9 @@ theorem potOKS_simulateQ_handlerImpl_step1_prng
     {mx : OracleComp (unifSpec + G) α} {qAdv : ℕ}
     (hq : mx.IsQueryBoundP (isGameQuery (G := G)) qAdv) (st : σ.denote) :
     PotOKSPrng P (fun _ : α × σ.denote => 0)
-      ((simulateQ (handlerImpl (C := C) h) mx).run st) (qAdv + B st) := by
-  induction mx using OracleComp.inductionOn generalizing qAdv st with
-  | pure a =>
-    simp only [simulateQ_pure, StateT.run_pure]
-    exact ⟨fun {β} k hk => by simpa using (hk (a, st)).mono (Nat.zero_le (qAdv + B st))⟩
-  | query_bind q k ih =>
-    rw [isQueryBoundP_query_bind_iff] at hq
-    rw [simulateQ_query_bind, StateT.run_bind]
-    rcases q with uq | gq
-    · change PotOKSPrng P _
-        ((do let u ← I'.fwdU uq; return (u, st)) >>=
-          fun x => (simulateQ (handlerImpl (C := C) h) (k x.1)).run x.2) (qAdv + B st)
-      rw [bind_assoc]
-      refine PotOKSPrng.bind' (m := 0) (r := qAdv + B st) (hU uq) (fun u => ?_) (by omega)
-      rw [pure_bind]; exact ih u (by simpa [isGameQuery] using hq.2 u) st
-    · have hpos : 0 < qAdv := hq.1.resolve_left (by simp [isGameQuery])
-      obtain ⟨m, rfl⟩ : ∃ m, qAdv = m + 1 := ⟨qAdv - 1, by omega⟩
-      change PotOKSPrng P _
-        ((do let p ← h.eval (.cons st (.cons (C.qenc gq) .nil)); return (C.rdec gq p.1, p.2)) >>=
-          fun x => (simulateQ (handlerImpl (C := C) h) (k x.1)).run x.2) ((m + 1) + B st)
-      rw [show (m + 1) + B st = 1 + m + B st by omega, bind_assoc]
-      refine PotOKSPrng.bindPot (hStep m (C.qenc gq) st) (fun p => ?_)
-      rw [pure_bind]; exact ih (C.rdec gq p.1) (by simpa [isGameQuery] using hq.2 (C.rdec gq p.1)) p.2
+      ((simulateQ (handlerImpl (C := C) h) mx).run st) (qAdv + B st) :=
+  ⟨(PotOKEngine.potInv_simulateQ_handlerImpl_step1 (fun _ => True) B hU h
+    (fun m q s _ => PotOKEngine.PotOKInv.ofPotOK (hStep m q s).run) hq st trivial).toPotOK⟩
 
 theorem rootPRNGC_potOKS (mo : Mode) {Γ' : List (Ty S)}
     (tE : Expr OO Γ' .nat) (ikE : Expr OO Γ' (.base .i)) (σvE : Expr OO Γ' (.opt (.base .sig)))
@@ -680,6 +636,28 @@ theorem commitEC_potOKS {B : ℕ} {mo : Mode}
     Bool.false_eq_true, ↓reduceIte]
   cases (pE.eval ρ : Bool) <;> (simp only [prngOtherPot, ↓reduceIte, Bool.false_eq_true]; omega)
 
+private theorem PrngHooksSpec.toEngine {B : ℕ} {mo : Mode}
+    {hk : HooksC OO II (.base .γ) (.opt (.base .sig)) (.base .ss) (.base .rs) prngHsTy}
+    (hhk : PrngHooksSpec B mo hk) :
+    PotOKEngine.EngineVpPotSpec P_prng hk (prngVpReady mo) (fun _ new => prngVpReady mo new) where
+  vSendC_pot hE ctxE pE sE mE pairE rE ρ m m_other :=
+    (PotOKEngine.PotOKInv.ofPotOK (vSendC_potOKS hhk hE ctxE pE sE mE pairE rE ρ m m_other).run).imp
+      (fun _ _ => trivial)
+      (fun a => by rcases a with ⟨_ | ⟨_, _⟩, _⟩ <;> simp [prngVSendPost, PotOKEngine.vpVSendPost])
+  vRecvC_pot hE ctxE pE sE cE recE ρ m m_other :=
+    (PotOKEngine.PotOKInv.ofPotOK (vRecvC_potOKS hhk hE ctxE pE sE cE recE ρ m m_other).run).imp
+      (fun _ _ => trivial)
+      (fun a => by rcases a with ⟨_ | (_ | ⟨_, _, _, _⟩), _⟩ <;> simp [prngVRecvPost, PotOKEngine.vpVRecvPost])
+  commitEC_pot L _ esE sE pE oldE newE posE ρ m hNoAbort _ :=
+    ((PotOKEngine.PotOKInv.ofPotOK (commitEC_potOKS hhk L esE sE pE oldE newE posE ρ m hNoAbort).run).imp
+      (fun _ _ => trivial)
+      (fun a => by rcases a with ⟨_ | _, _⟩ <;> simp [prngCommitECPost, PotOKEngine.vpCommitPost, prngPot, PotOKEngine.esVpPot])).mono
+      (by simp [prngOtherPot, PotOKEngine.otherVpPot])
+  reveal_pot hE ctxE pE vpE ρ r := by
+    rw [hhk.hReveal]
+    exact PotOKEngine.potInv_comp_const prngIface_fwdU_zero _ ρ r (1 + r)
+      (fun _ => Nat.le_refl _) (by simp [prngRevealC_queries])
+
 theorem transmitEC_potOKS {B : ℕ} {mo : Mode}
     {hk : HooksC OO II (.base .γ) (.opt (.base .sig)) (.base .ss) (.base .rs) prngHsTy}
     (hhk : PrngHooksSpec B mo hk) (L Δcka qep : ℕ) (π : Policy)
@@ -688,45 +666,8 @@ theorem transmitEC_potOKS {B : ℕ} {mo : Mode}
     (ρ : Env Γ') (m : ℕ) :
     PotOKSPrng P_prng (fun x => m + prngPot mo x.2)
       ((transmitEC hk L (2 + Δcka) qep π esE argE).eval ρ)
-      (1 + m + prngPot mo (esE.eval ρ)) := by
-  unfold transmitEC; rw [eval_bind_ret]
-  refine potSPrng_ite (fun _ => potSPrng_ret (by simp [Expr.eval, Expr.v0])) (fun hNotAbWin => ?_)
-  have hab : (esE.eval ρ).2.2 = false := by
-    simp [orE_eval, esAbort, Expr.eval, Expr.v0] at hNotAbWin; exact hNotAbWin.1
-  refine potSPrng_caseOpt (fun _ => potSPrng_ret (by simp [Expr.eval, Expr.v0])) (fun s1 hs1 => ?_)
-  refine potSPrng_ite
-    (fun _ => potSPrng_ret (by simp [prngPot, esSetAbort, letE_eval, esMk, Expr.eval, Expr.v0, Expr.v1]; omega))
-    (fun _ => ?_)
-  rw [eval_bind]
-  have hs1_st : s1.1 = (esE.eval ρ).1.1 := by
-    have hs1' := cEpMgmtE_some_st_prng (2 + Δcka) qep (esG (.fst .v0))
-      (.fst (.snd .v0)) (isSomeE (.snd (.snd (.snd .v0)))) (.cons (esE.eval ρ, argE.eval ρ) ρ) hs1
-    simpa [esG, Expr.eval, Expr.v0, Env.get_cons_zero] using hs1'
-  set p0 := (argE.eval ρ).1
-  set m_other := prngOtherPot mo s1.1 p0
-  have hSend := vSendC_potOKS hhk (esH (.fst (Expr.v1 (O := OO)))) .v0 (.fst (.snd .v1))
-    (pGet (cGsSt .v0) (.fst (.snd .v1))) (.fst (.snd (.snd .v1))) .none (.snd (.snd (.snd .v1)))
-    (.cons s1 (.cons (esE.eval ρ, argE.eval ρ) ρ)) m m_other
-  simp only [pGet_eval_st_prng, cGsSt, Expr.eval, Expr.v0, Expr.v1,
-    Env.get_cons_zero, Env.get_cons_succ] at hSend
-  have hSum : m_other + prngVpReady mo (if p0 then s1.1.2 else s1.1.1) = prngPot mo (esE.eval ρ) := by
-    rw [prngOtherPot_add_pGet, hs1_st]; simp [prngPot, hab]
-  rw [show 1 + m + prngPot mo (esE.eval ρ) =
-      1 + m + m_other + prngVpReady mo (if p0 then s1.1.2 else s1.1.1) by omega]
-  refine PotOKSPrng.bindPot hSend (fun _ => ?_)
-  refine potSPrng_caseOpt (fun hNone => ?_) (fun stCt hSome => ?_)
-  · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hNone
-    exact potSPrng_ret (by simp [prngVSendPost, hNone, prngPot, esMk, Expr.eval])
-  · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hSome
-    refine potSPrng_ret ?_
-    simp only [prngVSendPost, hSome, prngPot, esMk, esAbort, cRecordE_st_prng,
-      Expr.eval, Expr.v0, Expr.v2, Expr.v3, Env.get_cons_zero, Env.get_cons_succ, hab,
-      Bool.false_eq_true, ↓reduceIte]
-    have hEq := prngPot_pSet_eq mo s1.1 p0 stCt.1; dsimp only at hEq
-    change m + (let st' := if p0 then (s1.1.1, stCt.1) else (stCt.1, s1.1.2);
-                prngVpReady mo st'.1 + prngVpReady mo st'.2) ≤
-      m + m_other + prngVpReady mo stCt.1
-    rw [hEq]; omega
+      (1 + m + prngPot mo (esE.eval ρ)) :=
+  ⟨(PotOKEngine.transmitEC_vpPot_potOKInv hhk.toEngine L (2 + Δcka) qep π esE argE ρ m).toPotOK⟩
 
 theorem challEC_potOKS {B : ℕ} {mo : Mode}
     {hk : HooksC OO II (.base .γ) (.opt (.base .sig)) (.base .ss) (.base .rs) prngHsTy}
@@ -737,49 +678,8 @@ theorem challEC_potOKS {B : ℕ} {mo : Mode}
     (ρ : Env Γ') (m : ℕ) :
     PotOKSPrng P_prng (fun x => m + prngPot mo x.2)
       ((challEC hk L (2 + Δcka) qep cfg π esE argE).eval ρ)
-      (1 + m + prngPot mo (esE.eval ρ)) := by
-  unfold challEC; rw [eval_bind_ret]
-  refine potSPrng_ite (fun _ => potSPrng_ret (by simp [Expr.eval, Expr.v0])) (fun hNotAbWin => ?_)
-  have hab : (esE.eval ρ).2.2 = false := by
-    simp [orE_eval, esAbort, Expr.eval, Expr.v0] at hNotAbWin; exact hNotAbWin.1
-  refine potSPrng_caseOpt (fun _ => potSPrng_ret (by simp [Expr.eval, Expr.v0])) (fun s1 hs1 => ?_)
-  refine potSPrng_ite (fun _ => potSPrng_ret (by simp [Expr.eval, Expr.v1])) (fun _ => ?_)
-  refine potSPrng_ite
-    (fun _ => potSPrng_ret (by simp [prngPot, esSetAbort, letE_eval, esMk, Expr.eval, Expr.v0, Expr.v1]; omega))
-    (fun _ => ?_)
-  rw [eval_bind]
-  have hs1_st : s1.1 = (esE.eval ρ).1.1 := by
-    have hs1' := cEpMgmtE_some_st_prng (2 + Δcka) qep (esG (.fst .v0))
-      (.fst (.snd .v0)) (isSomeE (.snd (.snd (.snd (.snd .v0))))) (.cons (esE.eval ρ, argE.eval ρ) ρ) hs1
-    simpa [esG, Expr.eval, Expr.v0, Env.get_cons_zero] using hs1'
-  set p0 := (argE.eval ρ).1
-  set m_other := prngOtherPot mo s1.1 p0
-  have hSend := vSendC_potOKS hhk (esH (.fst (Expr.v1 (O := OO)))) .v0 (.fst (.snd .v1))
-    (pGet (cGsSt .v0) (.fst (.snd .v1)))
-    (cfg.challMsgE (pGet (cGsEpoch .v0) (.fst (.snd .v1))) (cGsB (esG (.fst .v1)))
-      (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1)))))
-    (.some (.pair (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1))))))
-    (.snd (.snd (.snd (.snd .v1)))) (.cons s1 (.cons (esE.eval ρ, argE.eval ρ) ρ)) m m_other
-  simp only [pGet_eval_st_prng, cGsSt, Expr.eval, Expr.v0, Expr.v1,
-    Env.get_cons_zero, Env.get_cons_succ] at hSend
-  have hSum : m_other + prngVpReady mo (if p0 then s1.1.2 else s1.1.1) = prngPot mo (esE.eval ρ) := by
-    rw [prngOtherPot_add_pGet, hs1_st]; simp [prngPot, hab]
-  rw [show 1 + m + prngPot mo (esE.eval ρ) =
-      1 + m + m_other + prngVpReady mo (if p0 then s1.1.2 else s1.1.1) by omega]
-  refine PotOKSPrng.bindPot hSend (fun _ => ?_)
-  refine potSPrng_caseOpt (fun hNone => ?_) (fun stCt hSome => ?_)
-  · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hNone
-    exact potSPrng_ret (by simp [prngVSendPost, hNone, prngPot, esMk, Expr.eval])
-  · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hSome
-    refine potSPrng_ret ?_
-    simp only [prngVSendPost, hSome, prngPot, esMk, esAbort, cRecordE_st_prng,
-      Expr.eval, Expr.v0, Expr.v2, Expr.v3, Env.get_cons_zero, Env.get_cons_succ, hab,
-      Bool.false_eq_true, ↓reduceIte]
-    have hEq := prngPot_pSet_eq mo s1.1 p0 stCt.1; dsimp only at hEq
-    change m + (let st' := if p0 then (s1.1.1, stCt.1) else (stCt.1, s1.1.2);
-                prngVpReady mo st'.1 + prngVpReady mo st'.2) ≤
-      m + m_other + prngVpReady mo stCt.1
-    rw [hEq]; omega
+      (1 + m + prngPot mo (esE.eval ρ)) :=
+  ⟨(PotOKEngine.challEC_vpPot_potOKInv hhk.toEngine L (2 + Δcka) qep cfg π esE argE ρ m).toPotOK⟩
 
 theorem deliverEC_potOKS {B : ℕ} {mo : Mode}
     {hk : HooksC OO II (.base .γ) (.opt (.base .sig)) (.base .ss) (.base .rs) prngHsTy}
@@ -788,73 +688,8 @@ theorem deliverEC_potOKS {B : ℕ} {mo : Mode}
     (ρ : Env Γ') (m : ℕ) :
     PotOKSPrng P_prng (fun x => m + prngPot mo x.2)
       ((deliverEC hk L maxSkip cfg esE argE).eval ρ)
-      (1 + m + prngPot mo (esE.eval ρ)) := by
-  unfold deliverEC; rw [eval_bind_ret]
-  refine potSPrng_ite (fun _ => potSPrng_ret (by simp [Expr.eval, Expr.v0])) (fun hNotAbWin => ?_)
-  have hab : (esE.eval ρ).2.2 = false := by
-    simp [orE_eval, esAbort, Expr.eval, Expr.v0] at hNotAbWin; exact hNotAbWin.1
-  refine potSPrng_caseOpt (fun _ => potSPrng_ret (by simp [Expr.eval, Expr.v0])) (fun r1 _ => ?_)
-  rw [eval_bind]
-  set m_other := prngOtherPot mo (esE.eval ρ).1.1 (argE.eval ρ).1
-  have hRecv := vRecvC_potOKS hhk (esH (.fst (Expr.v1 (O := OO)))) (esG (.fst .v1))
-    (.fst (.snd .v1)) (pGet (cGsSt (esG (.fst .v1))) (.fst (.snd .v1))) (.snd (.snd .v1)) (.some .v0)
-    (.cons r1 (.cons (esE.eval ρ, argE.eval ρ) ρ)) m m_other
-  simp only [pGet_eval_st_prng, cGsSt, esG, Expr.eval, Expr.v0, Expr.v1,
-    Env.get_cons_zero, Env.get_cons_succ] at hRecv
-  change PotOKSPrng P_prng
-    (prngVRecvPost mo m m_other
-      (if ((argE.eval ρ).1 : Bool) then (esE.eval ρ).1.1.2 else (esE.eval ρ).1.1.1)) _ _ at hRecv
-  have hSum : m_other +
-      prngVpReady mo (if (argE.eval ρ).1 then (esE.eval ρ).1.1.2 else (esE.eval ρ).1.1.1) =
-      prngPot mo (esE.eval ρ) := by
-    rw [prngOtherPot_add_pGet]; simp [prngPot, hab]
-  rw [show 1 + m + prngPot mo (esE.eval ρ) =
-      1 + m + m_other +
-        prngVpReady mo (if (argE.eval ρ).1 then (esE.eval ρ).1.1.2 else (esE.eval ρ).1.1.1) by omega]
-  refine PotOKSPrng.bindPot hRecv (fun recvOut => ?_)
-  refine potSPrng_caseOpt (fun hNone => ?_) (fun resInner hSome => ?_)
-  · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hNone
-    exact potSPrng_ret (by simp [prngVRecvPost, hNone, prngPot, esMk, Expr.eval])
-  · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hSome
-    refine potSPrng_caseOpt (fun hInNone => ?_) (fun tup hInSome => ?_)
-    · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hInNone
-      refine potSPrng_ret ?_
-      simp only [prngVRecvPost, hSome, hInNone, esMk, esAbort, esG,
-        Expr.eval, Expr.v1, Expr.v2, Expr.v3, Env.get_cons_zero, Env.get_cons_succ, hab]
-      refine Nat.le_trans
-        (Nat.add_le_add_left (Nat.le_of_eq
-          (prngPot_mk_eq mo (g2 := (esE.eval ρ).1) (h2 := (esE.eval ρ).2.1)
-            (ite_fst_eq_prng (by rw [cGsSetWin_st_prng]; rfl) rfl))) m) ?_
-      simp only [prngPot, Bool.false_eq_true, ↓reduceIte]
-      have hEqSum : prngVpReady mo (esE.eval ρ).1.1.1 + prngVpReady mo (esE.eval ρ).1.1.2 =
-          m_other + prngVpReady mo
-            (if (argE.eval ρ).1 then (esE.eval ρ).1.1.2 else (esE.eval ρ).1.1.1) := by
-        simpa [prngPot, hab] using hSum.symm
-      omega
-    · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hInSome
-      rw [eval_bind]
-      have hCom := commitEC_potOKS hhk L (esSetH (.fst (Expr.v4 (O := OO))) (.snd .v2))
-        (esG (.fst .v4)) (.fst (.snd .v4)) (pGet (cGsSt (esG (.fst .v4))) (.fst (.snd .v4)))
-        (.fst .v0) (cRecPos .v3)
-        (.cons tup (.cons resInner (.cons recvOut (.cons r1 (.cons (esE.eval ρ, argE.eval ρ) ρ))))) m
-        (by simp [esSetH, letE_eval, esMk, esAbort, Expr.eval, Expr.v0, Expr.v4, hab])
-      simp only [esG, Expr.eval, Expr.v0, Expr.v4, Env.get_cons_zero, Env.get_cons_succ] at hCom
-      have hPre :
-          m + prngOtherPot mo (esE.eval ρ).1.1 (argE.eval ρ).1 + prngVpReady mo tup.1 ≤
-            prngVRecvPost mo m m_other
-              (if (argE.eval ρ).1 then (esE.eval ρ).1.1.2 else (esE.eval ρ).1.1.1) recvOut := by
-        simp [prngVRecvPost, hSome, hInSome, m_other]
-      refine ⟨fun {_} k hk' => (PotOKSPrng.bindPot hCom (fun comOut => ?_)).run k hk' |>.mono hPre⟩
-      refine potSPrng_caseOpt (fun hCNone => ?_) (fun s_acc hCSome => ?_)
-      · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hCNone
-        exact potSPrng_ret (by simp [prngCommitECPost, hCNone, Expr.eval, Expr.v0])
-      · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hCSome
-        refine potSPrng_ret ?_
-        simp only [prngCommitECPost, hCSome, esSetG, letE_eval, esMk, esAbort,
-          Expr.eval, Expr.v0, Expr.v1, Expr.v5, Expr.v6, Env.get_cons_zero, Env.get_cons_succ]
-        exact Nat.add_le_add_left (Nat.le_of_eq
-          (prngPot_mk_eq mo (g2 := s_acc) (h2 := comOut.2.2.1)
-            (ite_fst_eq_prng (by rw [cGsSetWin_st_prng]; rfl) rfl))) m
+      (1 + m + prngPot mo (esE.eval ρ)) :=
+  ⟨(PotOKEngine.deliverEC_vpPot_potOKInv hhk.toEngine L maxSkip cfg esE argE ρ m).toPotOK⟩
 
 theorem injectEC_potOKS {B : ℕ} {mo : Mode}
     {hk : HooksC OO II (.base .γ) (.opt (.base .sig)) (.base .ss) (.base .rs) prngHsTy}
@@ -863,89 +698,8 @@ theorem injectEC_potOKS {B : ℕ} {mo : Mode}
     (ρ : Env Γ') (m : ℕ) :
     PotOKSPrng P_prng (fun x => m + prngPot mo x.2)
       ((injectEC hk L (2 + Δcka) qep cfg esE argE).eval ρ)
-      (1 + m + prngPot mo (esE.eval ρ)) := by
-  unfold injectEC; rw [eval_bind_ret]
-  refine potSPrng_ite (fun _ => potSPrng_ret (by simp [Expr.eval, Expr.v0])) (fun hNotRef => ?_)
-  have hab : (esE.eval ρ).2.2 = false := by
-    simp [orE_eval, esAbort, Expr.eval, Expr.v0] at hNotRef; exact hNotRef.1
-  rw [eval_bind]
-  set m_other := prngOtherPot mo (esE.eval ρ).1.1 (argE.eval ρ).1
-  have hRecv := vRecvC_potOKS hhk (esH (.fst (Expr.v0 (O := OO)))) (esG (.fst .v0))
-    (.fst (.snd .v0)) (pGet (cGsSt (esG (.fst .v0))) (.fst (.snd .v0))) (.snd (.snd .v0)) .none
-    (.cons (esE.eval ρ, argE.eval ρ) ρ) m m_other
-  simp only [pGet_eval_st_prng, cGsSt, esG, Expr.eval, Expr.v0, Env.get_cons_zero] at hRecv
-  change PotOKSPrng P_prng
-    (prngVRecvPost mo m m_other
-      (if ((argE.eval ρ).1 : Bool) then (esE.eval ρ).1.1.2 else (esE.eval ρ).1.1.1)) _ _ at hRecv
-  have hSum : m_other +
-      prngVpReady mo (if (argE.eval ρ).1 then (esE.eval ρ).1.1.2 else (esE.eval ρ).1.1.1) =
-      prngPot mo (esE.eval ρ) := by
-    rw [prngOtherPot_add_pGet]; simp [prngPot, hab]
-  rw [show 1 + m + prngPot mo (esE.eval ρ) =
-      1 + m + m_other +
-        prngVpReady mo (if (argE.eval ρ).1 then (esE.eval ρ).1.1.2 else (esE.eval ρ).1.1.1) by omega]
-  refine PotOKSPrng.bindPot hRecv (fun recvOut => ?_)
-  refine potSPrng_caseOpt (fun hNone => ?_) (fun resInner hSome => ?_)
-  · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hNone
-    exact potSPrng_ret (by simp [prngVRecvPost, hNone, prngPot, esMk, Expr.eval])
-  · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hSome
-    refine potSPrng_caseOpt (fun hInNone => ?_) (fun tup hInSome => ?_)
-    · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hInNone
-      refine potSPrng_ret ?_
-      simp only [prngVRecvPost, hSome, hInNone, prngPot, esSetH, letE_eval, esMk, esAbort, esG,
-        Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get_cons_zero, Env.get_cons_succ, hab,
-        Bool.false_eq_true, ↓reduceIte]
-      have hEqSum : prngVpReady mo (esE.eval ρ).1.1.1 + prngVpReady mo (esE.eval ρ).1.1.2 =
-          m_other + prngVpReady mo
-            (if (argE.eval ρ).1 then (esE.eval ρ).1.1.2 else (esE.eval ρ).1.1.1) := by
-        simpa [prngPot, hab] using hSum.symm
-      omega
-    · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hInSome
-      refine potSPrng_ite (fun _ => ?_) (fun _ => ?_)
-      · refine potSPrng_ret ?_
-        simp only [prngVRecvPost, hSome, hInSome, prngPot, esSetH, letE_eval, esMk, esAbort, esG,
-          Expr.eval, Expr.v0, Expr.v2, Expr.v3, Env.get_cons_zero, Env.get_cons_succ, hab,
-          Bool.false_eq_true, ↓reduceIte]
-        have hEqSum : prngVpReady mo (esE.eval ρ).1.1.1 + prngVpReady mo (esE.eval ρ).1.1.2 =
-            m_other + prngVpReady mo
-              (if (argE.eval ρ).1 then (esE.eval ρ).1.1.2 else (esE.eval ρ).1.1.1) := by
-          simpa [prngPot, hab] using hSum.symm
-        omega
-      · refine potSPrng_ite (fun _ => ?_) (fun _ => ?_)
-        · rw [eval_bind]
-          have hCom := commitEC_potOKS hhk L (esSetH (.fst (Expr.v3 (O := OO))) (.snd .v2))
-            (esG (.fst .v3)) (.fst (.snd .v3)) (pGet (cGsSt (esG (.fst .v3))) (.fst (.snd .v3)))
-            (.fst .v0) (.pair (otherE (.fst (.snd .v3)))
-              (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-            (.cons tup (.cons resInner (.cons recvOut (.cons (esE.eval ρ, argE.eval ρ) ρ)))) m
-            (by simp [esSetH, letE_eval, esMk, esAbort, Expr.eval, Expr.v0, Expr.v3, hab])
-          simp only [esG, Expr.eval, Expr.v0, Expr.v3, Env.get_cons_zero, Env.get_cons_succ] at hCom
-          have hPre :
-              m + prngOtherPot mo (esE.eval ρ).1.1 (argE.eval ρ).1 + prngVpReady mo tup.1 ≤
-                prngVRecvPost mo m m_other
-                  (if (argE.eval ρ).1 then (esE.eval ρ).1.1.2 else (esE.eval ρ).1.1.1) recvOut := by
-            simp [prngVRecvPost, hSome, hInSome, m_other]
-          refine ⟨fun {_} k hk' => (PotOKSPrng.bindPot hCom (fun comOut => ?_)).run k hk' |>.mono hPre⟩
-          refine potSPrng_caseOpt (fun hCNone => ?_) (fun _ hCSome => ?_)
-          · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hCNone
-            exact potSPrng_ret (by simp [prngCommitECPost, hCNone, Expr.eval, Expr.v0])
-          · simp only [Expr.eval, Expr.v0, Env.get_cons_zero] at hCSome
-            exact potSPrng_ret (by
-              simp [prngCommitECPost, hCSome, prngPot, esSetG, letE_eval, esMk, esH, esAbort,
-                Expr.eval, Expr.v0, Expr.v1])
-        · refine potSPrng_ret ?_
-          simp only [prngVRecvPost, hSome, hInSome, esSetG, esSetH, letE_eval, esMk, esAbort, esG,
-            Expr.eval, Expr.v0, Expr.v2, Expr.v3, Env.get_cons_zero, Env.get_cons_succ, hab]
-          refine Nat.le_trans
-            (Nat.add_le_add_left (Nat.le_of_eq
-              (prngPot_mk_eq mo (g2 := (esE.eval ρ).1) (h2 := (esE.eval ρ).2.1)
-                (ite_fst_eq_prng (by rw [cGsSetWin_st_prng]; rfl) rfl))) m) ?_
-          simp only [prngPot, Bool.false_eq_true, ↓reduceIte]
-          have hEqSum : prngVpReady mo (esE.eval ρ).1.1.1 + prngVpReady mo (esE.eval ρ).1.1.2 =
-              m_other + prngVpReady mo
-                (if (argE.eval ρ).1 then (esE.eval ρ).1.1.2 else (esE.eval ρ).1.1.1) := by
-            simpa [prngPot, hab] using hSum.symm
-          omega
+      (1 + m + prngPot mo (esE.eval ρ)) :=
+  ⟨(PotOKEngine.injectEC_vpPot_potOKInv hhk.toEngine L (2 + Δcka) qep cfg esE argE ρ m).toPotOK⟩
 
 theorem corrEC_potOKS {B : ℕ} {mo : Mode}
     {hk : HooksC OO II (.base .γ) (.opt (.base .sig)) (.base .ss) (.base .rs) prngHsTy}
@@ -954,19 +708,8 @@ theorem corrEC_potOKS {B : ℕ} {mo : Mode}
     (ρ : Env Γ') (m : ℕ) :
     PotOKSPrng P_prng (fun x => m + prngPot mo x.2)
       ((corrEC hk L π esE pE).eval ρ)
-      (1 + m + prngPot mo (esE.eval ρ)) := by
-  unfold corrEC; rw [eval_bind_ret]
-  refine potSPrng_ite (fun _ => potSPrng_ret (by simp [Expr.eval, Expr.v0])) (fun _ => ?_)
-  refine potSPrng_ite
-    (fun _ => potSPrng_ret (by simp [prngPot, esSetAbort, letE_eval, esMk, Expr.eval, Expr.v0]; omega))
-    (fun _ => ?_)
-  rw [hhk.hReveal, eval_bind]
-  refine PotOKSPrng.bindPot
-    (potSPrng_comp_const _ _ (m + prngPot mo (esE.eval ρ)) (1 + m + prngPot mo (esE.eval ρ))
-      (fun _ => Nat.le_refl _) (by simp [prngRevealC_queries])) (fun _ => ?_)
-  exact potSPrng_caseOpt (fun _ => potSPrng_ret (by simp [prngPot, esMk, Expr.eval]))
-    (fun _ _ => potSPrng_ret (by
-      simp [prngPot, esMk, esAbort, esG, cAfterCorrE_st_prng, Expr.eval, Expr.v2]))
+      (1 + m + prngPot mo (esE.eval ρ)) :=
+  ⟨(PotOKEngine.corrEC_vpPot_potOKInv hhk.toEngine L π esE pE ρ m).toPotOK⟩
 
 theorem implEC_potOKS {B : ℕ} {mo : Mode}
     {hk : HooksC OO II (.base .γ) (.opt (.base .sig)) (.base .ss) (.base .rs) prngHsTy}
@@ -975,27 +718,8 @@ theorem implEC_potOKS {B : ℕ} {mo : Mode}
     (qE : Expr OO Γ' (ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E)) (ρ : Env Γ') (m : ℕ) :
     PotOKSPrng P_prng (fun x => m + prngPot mo x.2)
       ((implEC hk L (2 + Δcka) qep maxSkip cfg π esE qE).eval ρ)
-      (1 + m + prngPot mo (esE.eval ρ)) := by
-  unfold implEC; rw [eval_bind_ret]
-  refine potSPrng_caseSum (fun _ _ => ?_) (fun _ _ => ?_)
-  · refine potSPrng_caseSum (fun _ _ => ?_) (fun _ _ => ?_)
-    · refine potSPrng_caseSum (fun _ _ => ?_) (fun _ _ => ?_)
-      · refine potSPrng_caseSum (fun _ _ => ?_) (fun _ _ => ?_)
-        · rw [eval_bind]; exact PotOKSPrng.bindPot
-            (transmitEC_potOKS hhk L Δcka qep π (.fst (Expr.v4 (O := OO))) .v0 _ m)
-            (fun _ => potSPrng_ret (by simp [Expr.eval, Expr.v0]))
-        · rw [eval_bind]; exact PotOKSPrng.bindPot
-            (challEC_potOKS hhk L Δcka qep cfg π (.fst (Expr.v4 (O := OO))) .v0 _ m)
-            (fun _ => potSPrng_ret (by simp [Expr.eval, Expr.v0]))
-      · rw [eval_bind]; exact PotOKSPrng.bindPot
-          (deliverEC_potOKS hhk L maxSkip cfg (.fst (Expr.v3 (O := OO))) .v0 _ m)
-          (fun _ => potSPrng_ret (by simp [Expr.eval, Expr.v0]))
-    · rw [eval_bind]; exact PotOKSPrng.bindPot
-        (injectEC_potOKS hhk L Δcka qep cfg (.fst (Expr.v2 (O := OO))) .v0 _ m)
-        (fun _ => potSPrng_ret (by simp [Expr.eval, Expr.v0]))
-  · rw [eval_bind]; exact PotOKSPrng.bindPot
-      (corrEC_potOKS hhk L π (.fst (Expr.v1 (O := OO))) .v0 _ m)
-      (fun _ => potSPrng_ret (by simp [Expr.eval, Expr.v0]))
+      (1 + m + prngPot mo (esE.eval ρ)) :=
+  ⟨(PotOKEngine.implEC_vpPot_potOKInv hhk.toEngine L (2 + Δcka) qep maxSkip cfg π esE qE ρ m).toPotOK⟩
 
 theorem initPRNGEStateC_potOKS (mo : Mode) {Γ' : List (Ty S)} (bE : Expr OO Γ' .bool)
     (ρ : Env Γ') (m : ℕ) :

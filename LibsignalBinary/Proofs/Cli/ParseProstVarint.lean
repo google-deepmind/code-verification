@@ -35,13 +35,13 @@ namespace LibsignalBinary.Proofs.Cli.ParseProstVarint
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails
   ptsTo ptsToU64 sepExists_intro sepExists_elim
   pure_sepConj_intro_left pure_sepConj_elim_left
   sepConj_mono sepConj_mono_right sepConj_elim_left sepConj_elim_right
 )
-open Carbon.ObjLink (AtomId LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (AtomId LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoVerification.LibsignalProtoCodec (decodeVarint)
@@ -182,7 +182,7 @@ theorem cli_prost_decode_varint_atom_ok {onExit : ProcessOutcome → Prop} {pl :
           (sepConj_mono_right _ (sepConj_elim_right _ _))))
       | none =>
         refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-          (Carbon.sepExists_mono fun kb => sepConj_mono_right _ ?_)))
+          (AtomSep.sepExists_mono fun kb => sepConj_mono_right _ ?_)))
         rw [inner0_wire_eq_proto]; exact Entails.rfl
   have herr : ∀ (kindPtr : BitVec 64) (kindBytes : List (BitVec 8)) (pa sa : Nat),
       AbiCallOk onExit (pl'.symAddr LibsignalBinary.Proofs.Spqr.Defs.extProstDecodeErrorFromSym) ctx

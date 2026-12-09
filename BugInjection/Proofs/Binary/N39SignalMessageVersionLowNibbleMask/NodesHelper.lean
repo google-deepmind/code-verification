@@ -16,6 +16,7 @@ public import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLift
 public import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftNoOrd
 public import BugInjection.Proofs.Spec.NaturalRealCommon.Clean5Explain23209Real -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Spec.NaturalRealCommon.RecvNoCollision23209Real -- proof-setup: allow-public-import
+import BugInjection.Proofs.Binary.NodesMemoCommon
 import BugInjection.Proofs.Spec.Cheval26SmallSubgroupHighBitComp443.CliBridge
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKeccak
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKyberLits
@@ -218,14 +219,14 @@ theorem macLenOk_msgMut3_23209 : MacLenOk msgMut3_23209.mac :=
 def n39DhKeys : List DY.Bytes :=
   [tRnd 0 32, tRnd 5 32, tRnd 10 32, tRnd 22 32, tRnd 24 32, tRnd 38 32]
 
-private theorem dhFlipKeysOk_createChain_dhPk {P : DY.Bytes → Prop} {rk k sk : DY.Bytes}
-    (hrk : DhFlipKeysOk P rk) (hk : DhFlipKeysOk P k) (hsk : DhFlipKeysOk P sk)
-    (hk_in : P k) (hsk_in : P sk) :
-    DhFlipKeysOk P (createChain rk (dhPk k) sk).1 ∧
-    DhFlipKeysOk P (createChain rk (dhPk k) sk).2 :=
-  let hprk := dhFlipKeysOk_hmac hrk (dhFlipKeysOk_agree_dhPk hk hsk hk_in hsk_in)
-  ⟨dhFlipKeysOk_hkdfBlock1 hprk (dhFlipKeysOk_lit P _),
-   dhFlipKeysOk_hkdfBlock2 hprk (dhFlipKeysOk_lit P _)⟩
+open BugInjection.Proofs.Binary.NodesMemoCommon
+  (MemoAll dhFlipKeysOk_createChain_dhPk eq_false_of_not_eq_true memoAll_agree_dhPk
+   memoAll_bool_serialize memoAll_concat memoAll_dhPk memoAll_hkdfBlock1 memoAll_hkdfBlock2
+   memoAll_hkdfBlock3 memoAll_kdf memoAll_kemEncap_fst memoAll_kemEncap_snd memoAll_kemPk
+   memoAll_lit memoAll_litOf memoAll_rand memoAll_recvTailTerm memoAll_serialize_pqxdh
+   memoAll_slowNat_serialize memoAll_slowString_serialize memoAll_spqrChainKey memoAll_spqrInit
+   memoAll_spqrRecvState memoAll_spqrSendMsg memoAll_spqrSendState memoAll_symEnc memoAll_trWireMsg
+   memoAll_trunc8 memoAll_uint32_serialize)
 
 theorem n39_shiftTermOk_all :
     ShiftTermOk tMut3_23209 ∧
@@ -745,26 +746,32 @@ private theorem cert_pk39_uniq :
          decide (i = j) || (pk39Bytes[i]! != pk39Bytes[j]!))) = true := by
   rfl_kernel
 
-/-! ## 4. Structural `MemoDisj` Proof for `t9Clean 64` + `tMut3_23209` -/
+/-! ## 4. Structural `MemoDisj39` Helpers & Concrete Length Certificates -/
 
 private def AllAscii (b : HwBytes) : Prop := ∀ c ∈ b, c.toNat < 128
 
 private def BytesDisj39 (b : HwBytes) : Prop :=
   (∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ b) ∧ b ∉ pk39Bytes
 
-private def MemoDisj39 (interp' : ExternInterpretation) (S0 : OpaqueSymbolSemantics)
+private def P39 (interp' : ExternInterpretation) (S0 : OpaqueSymbolSemantics) (g0 : Ghost)
+    (y : DY.Bytes × DY.Bytes × HwBytes) : Prop :=
+  (∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ y.2.2) ∧
+  (y.2.2 ∉ pk39Bytes ∨
+    ∃ s ∈ n39DhKeys, y.2.2 = gamma interp' S0 g0 (dhPk s) ∧
+      y.2.1 = (gamma' interp' S0 g0 (dhPk s)).shape)
+
+private abbrev MemoDisj39 (interp' : ExternInterpretation) (S0 : OpaqueSymbolSemantics)
     (g0 : Ghost) (t : DY.Bytes) : Prop :=
-  ∀ y ∈ (gamma' interp' S0 g0 t).memo,
-    (∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ y.2.2) ∧
-    (y.2.2 ∉ pk39Bytes ∨
-      ∃ s ∈ n39DhKeys, y.2.2 = gamma interp' S0 g0 (dhPk s) ∧
-        y.2.1 = (gamma' interp' S0 g0 (dhPk s)).shape)
+  MemoAll (P39 interp' S0 g0) interp' S0 g0 t
+
+private theorem p39_of_bytesDisj39 {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
+    {g0 : Ghost} {t sh : DY.Bytes} {b : HwBytes} (hb : BytesDisj39 b) :
+    P39 interp' S0 g0 (t, sh, b) := ⟨hb.1, Or.inl hb.2⟩
 
 private theorem extraLeaves_len_nonAscii :
     ∀ e ∈ shiftExtraLeavesKg keygenSetup false,
       (e.2.2.length = 32 ∨ e.2.2.length = 64) ∧ ∃ c ∈ e.2.2, 128 ≤ c.toNat := by
-  have h := cert_extra39
-  unfold checkExtra39Bool at h
+  have h := cert_extra39; unfold checkExtra39Bool at h
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, beq_iff_eq,
     List.any_eq_true, decide_eq_true_eq] at h
   exact h.1.1.1.1.1
@@ -775,420 +782,52 @@ private theorem pk39_props :
   have h := cert_pk39_uniq
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne,
     List.any_eq_true, decide_eq_true_eq, List.mem_range] at h
-  refine ⟨fun p hp => ?_, fun i hi j hj heq => ?_⟩
-  · obtain ⟨⟨hl, ha⟩, hdisj⟩ := h.1 p hp
-    exact ⟨hl, ha, hdisj⟩
-  · rcases h.2 i hi j hj with rfl | hne
-    · rfl
-    · exact absurd heq hne
+  refine ⟨fun p hp => ⟨(h.1 p hp).1.1, (h.1 p hp).1.2, (h.1 p hp).2⟩, fun i hi j hj heq => ?_⟩
+  rcases h.2 i hi j hj with rfl | hne
+  · rfl
+  · exact absurd heq hne
 
-private theorem bytesDisj39_of_len_ne {b : HwBytes} (h32 : b.length ≠ 32) (h64 : b.length ≠ 64) :
+private theorem bytesDisj39_of_len_ne {b : HwBytes} (h : b.length ≠ 32 ∧ b.length ≠ 64) :
     BytesDisj39 b := by
-  refine ⟨fun e he heq => ?_, fun hpk => ?_⟩
-  · rcases (extraLeaves_len_nonAscii e he).1 with h | h <;> rw [heq] at h <;> contradiction
-  · exact h32 (pk39_props.1 b hpk).1
+  refine ⟨fun e he heq => ?_, fun hpk => h.1 (pk39_props.1 b hpk).1⟩
+  rcases (extraLeaves_len_nonAscii e he).1 with h1 | h1 <;> rw [heq] at h1
+  · exact h.1 h1
+  · exact h.2 h1
+
+private theorem p39_of_lt32 {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
+    {g0 : Ghost} (t sh : DY.Bytes) (b : HwBytes) (h : b.length < 32) :
+    P39 interp' S0 g0 (t, sh, b) :=
+  p39_of_bytesDisj39 (bytesDisj39_of_len_ne ⟨by omega, by omega⟩)
 
 private theorem bytesDisj39_of_allAscii {b : HwBytes} (ha : AllAscii b) : BytesDisj39 b := by
   refine ⟨fun e he heq => ?_, fun hpk => ?_⟩
-  · obtain ⟨c, hc, hge⟩ := (extraLeaves_len_nonAscii e he).2
-    rw [heq] at hc; have hlt := ha c hc; omega
-  · obtain ⟨c, hc, hge⟩ := (pk39_props.1 b hpk).2.1
-    have hlt := ha c hc; omega
+  · obtain ⟨c, hc, hge⟩ := (extraLeaves_len_nonAscii e he).2; rw [heq] at hc; have := ha c hc; omega
+  · obtain ⟨c, hc, hge⟩ := (pk39_props.1 b hpk).2.1; have := ha c hc; omega
 
 private theorem bytesDisj39_of_mem {b : HwBytes} (hm : b ∈ concrete39Lit) : BytesDisj39 b := by
-  have h := cert_extra39
-  unfold checkExtra39Bool at h
+  have h := cert_extra39; unfold checkExtra39Bool at h
   simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne] at h
-  refine ⟨fun e he => h.1.1.1.1.2 e he b (List.mem_append_right _ hm), fun hpk => ?_⟩
-  exact (pk39_props.1 b hpk).2.2 b hm rfl
+  exact ⟨fun e he => h.1.1.1.1.2 e he b (List.mem_append_right _ hm),
+    fun hpk => (pk39_props.1 b hpk).2.2 b hm rfl⟩
 
 private theorem pkExtraDisj39_of_mem {b : HwBytes} (hm : b ∈ pk39Bytes) :
     ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ b := by
-  have h := cert_extra39
-  unfold checkExtra39Bool at h
+  have h := cert_extra39; unfold checkExtra39Bool at h
   simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne] at h
-  intro e he
-  exact h.1.1.1.1.2 e he b (List.mem_append_left _ hm)
+  exact fun e he => h.1.1.1.1.2 e he b (List.mem_append_left _ hm)
 
 private theorem allAscii_append {a b : HwBytes} (ha : AllAscii a) (hb : AllAscii b) :
-    AllAscii (a ++ b) := by
-  intro c hc
-  rcases List.mem_append.mp hc with h1 | h2
-  · exact ha c h1
-  · exact hb c h2
-
-private theorem memoDisj39_lit {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} (ba : ByteArray) (hb : BytesDisj39 (ofByteArray ba)) :
-    MemoDisj39 interp' S0 g0 (DY.Literal.literalToBytes ba) := by
-  intro y hy
-  rw [gamma'_literalToBytes] at hy
-  simp only [node, List.flatMap_nil, List.mem_singleton] at hy
-  subst hy; exact ⟨hb.1, Or.inl hb.2⟩
-
-private theorem memoDisj39_litOf {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} (bs : HwBytes) (hb : BytesDisj39 bs) :
-    MemoDisj39 interp' S0 g0 (litOf bs) := by
-  intro y hy
-  rw [gamma'_litOf] at hy
-  simp only [node, List.flatMap_nil, List.mem_singleton] at hy
-  subst hy; exact ⟨hb.1, Or.inl hb.2⟩
-
-private theorem memoDisj39_rand {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} {ts sz : Nat} (hsz : sz ≠ 0) (hb : BytesDisj39 (g0.σ ts sz)) :
-    MemoDisj39 interp' S0 g0 (randTerm ts sz) := by
-  intro y hy
-  rw [gamma'_randTerm_nz interp' S0 g0 hsz] at hy
-  simp only [node, List.flatMap_nil, List.mem_singleton] at hy
-  subst hy; exact ⟨hb.1, Or.inl hb.2⟩
-
-private theorem memoDisj39_concat {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} {a b : DY.Bytes}
-    (ha : MemoDisj39 interp' S0 g0 a) (hb : MemoDisj39 interp' S0 g0 b)
-    (hroot : BytesDisj39 (gamma interp' S0 g0 a ++ gamma interp' S0 g0 b)) :
-    MemoDisj39 interp' S0 g0 (DY.Concat.concat a b) := by
-  intro y hy
-  rw [gamma'_concat] at hy
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    List.mem_cons, List.mem_append] at hy
-  rcases hy with rfl | h1 | h2
-  · exact ⟨hroot.1, Or.inl hroot.2⟩
-  · exact ha y h1
-  · exact hb y h2
+    AllAscii (a ++ b) := fun c hc => (List.mem_append.mp hc).elim (ha c) (hb c)
 
 private theorem memoDisj39_dhPk {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
     {g0 : Ghost} (hReal : RealPrimsMatch interp') {sk : DY.Bytes}
-    (hsk_mem : sk ∈ n39DhKeys)
-    (hlen : (gamma interp' S0 g0 sk).length = 32)
+    (hsk_mem : sk ∈ n39DhKeys) (hlen : (gamma interp' S0 g0 sk).length = 32)
     (hsk : MemoDisj39 interp' S0 g0 sk)
     (hroot : ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ x25519PubBytesFast (gamma interp' S0 g0 sk)) :
-    MemoDisj39 interp' S0 g0 (dhPk sk) := by
-  intro y hy
-  have hg := gamma'_dhPk_real S0 g0 hReal hlen
-  have hsh : (gamma' interp' S0 g0 (dhPk sk)).shape = dhPk (gamma' interp' S0 g0 sk).shape := by
-    rw [hg]; rfl
-  have hby : gamma interp' S0 g0 (dhPk sk) = x25519PubBytesFast (gamma interp' S0 g0 sk) :=
-    gamma_dhPk_real S0 g0 hReal hlen
-  rw [hg] at hy
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hy
-  rcases hy with rfl | h1
-  · exact ⟨hroot, Or.inr ⟨sk, hsk_mem, hby.symm, hsh.symm⟩⟩
-  · exact hsk y h1
-
-private theorem memoDisj39_agree_dhPk {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} (hc : ExternContractsHoldCli interp') (hReal : RealPrimsMatch interp')
-    {sk1 sk2 : DY.Bytes}
-    (hs1 : sk1 ∈ n39DhKeys) (hs2 : sk2 ∈ n39DhKeys)
-    (hl1 : (gamma interp' S0 g0 sk1).length = 32)
-    (hl2 : (gamma interp' S0 g0 sk2).length = 32)
-    (hsk1 : MemoDisj39 interp' S0 g0 sk1) (hsk2 : MemoDisj39 interp' S0 g0 sk2)
-    (hpk1 : ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ x25519PubBytesFast (gamma interp' S0 g0 sk1))
-    (hpk2 : ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ x25519PubBytesFast (gamma interp' S0 g0 sk2))
-    (hroot : BytesDisj39 (x25519DhBytesFast (gamma interp' S0 g0 sk1)
-      (x25519PubBytesFast (gamma interp' S0 g0 sk2)))) :
-    MemoDisj39 interp' S0 g0 (DY.X25519.agree (dhPk sk2) sk1) := by
-  have hdh_comm : x25519DhBytesFast (gamma interp' S0 g0 sk2)
-        (x25519PubBytesFast (gamma interp' S0 g0 sk1)) =
-      x25519DhBytesFast (gamma interp' S0 g0 sk1)
-        (x25519PubBytesFast (gamma interp' S0 g0 sk2)) := by
-    have hcomm := hc.1.x25519_agreement_commutes
-      (DY.Libsignal.Composed.Refinement.clamp (gamma interp' S0 g0 sk2))
-      (DY.Libsignal.Composed.Refinement.clamp (gamma interp' S0 g0 sk1))
-    rw [← Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.interp_x25519Dh_real hReal hl2
-          (Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.x25519PubBytesFast_length _),
-        ← Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.interp_x25519Pub_real hReal hl1,
-        hcomm,
-        Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.interp_x25519Pub_real hReal hl2,
-        Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.interp_x25519Dh_real hReal hl1
-          (Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.x25519PubBytesFast_length _)]
-  have hpk1_len : (gamma interp' S0 g0 (dhPk sk1)).length = 32 := by
-    rw [gamma_dhPk_real S0 g0 hReal hl1]
-    exact Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.x25519PubBytesFast_length _
-  have hpk2_len : (gamma interp' S0 g0 (dhPk sk2)).length = 32 := by
-    rw [gamma_dhPk_real S0 g0 hReal hl2]
-    exact Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.x25519PubBytesFast_length _
-  have hm_pk1 := memoDisj39_dhPk hReal hs1 hl1 hsk1 hpk1
-  have hm_pk2 := memoDisj39_dhPk hReal hs2 hl2 hsk2 hpk2
-  intro y hy
-  unfold DY.X25519.agree at hy
-  rw [x25519Key_dhPk_eq sk2] at hy
-  dsimp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh, DY.DiffieHellman.instCanDHBytes] at hy
-  have hv : (dhPk sk2).view? DY.DiffieHellman.DhPk.SubF = some ⟨sk2⟩ := DY.BytesView.view_pack _
-  rw [hv] at hy; dsimp only at hy
-  split at hy
-  · change y ∈ (gamma' interp' S0 g0
-      ({ pk := dhPk sk2, sk := sk1 } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack).memo at hy
-    rw [gamma'_dh_pack_real S0 g0 hReal hpk2_len hl1] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy
-    rcases hy with rfl | h1 | h2
-    · dsimp only
-      change (∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ x25519DhBytesFast (gamma interp' S0 g0 sk1) (gamma interp' S0 g0 (dhPk sk2))) ∧
-        (x25519DhBytesFast (gamma interp' S0 g0 sk1) (gamma interp' S0 g0 (dhPk sk2)) ∉ pk39Bytes ∨ _)
-      rw [gamma_dhPk_real S0 g0 hReal hl2]; exact ⟨hroot.1, Or.inl hroot.2⟩
-    · exact hm_pk2 y h1
-    · exact hsk1 y h2
-  · change y ∈ (gamma' interp' S0 g0
-      ({ pk := dhPk sk1, sk := sk2 } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack).memo at hy
-    rw [gamma'_dh_pack_real S0 g0 hReal hpk1_len hl2] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy
-    rcases hy with rfl | h1 | h2
-    · dsimp only
-      change (∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ x25519DhBytesFast (gamma interp' S0 g0 sk2) (gamma interp' S0 g0 (dhPk sk1))) ∧
-        (x25519DhBytesFast (gamma interp' S0 g0 sk2) (gamma interp' S0 g0 (dhPk sk1)) ∉ pk39Bytes ∨ _)
-      rw [gamma_dhPk_real S0 g0 hReal hl1, hdh_comm]; exact ⟨hroot.1, Or.inl hroot.2⟩
-    · exact hm_pk1 y h1
-    · exact hsk2 y h2
-
-private theorem memoDisj39_kdf {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} (hReal : RealPrimsMatch interp') {salt ikm : DY.Bytes}
-    (hs : MemoDisj39 interp' S0 g0 salt) (hi : MemoDisj39 interp' S0 g0 ikm)
-    (hroot : BytesDisj39 (hmacSha256Fast (gamma interp' S0 g0 salt) (gamma interp' S0 g0 ikm))) :
-    MemoDisj39 interp' S0 g0 (DY.KdfExtract.kdfExtract salt ikm) := by
-  intro y hy
-  rw [gamma'_kdfExtract_real S0 g0 hReal] at hy
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    List.mem_cons, List.mem_append] at hy
-  rcases hy with rfl | h1 | h2
-  · exact ⟨hroot.1, Or.inl hroot.2⟩
-  · exact hs y h1
-  · exact hi y h2
-
-private theorem memoDisj39_kemPk {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} {sk : DY.Bytes} (hsk : MemoDisj39 interp' S0 g0 sk) :
-    MemoDisj39 interp' S0 g0 (DY.PQKem.kemPk sk) := by
-  intro y hy
-  rw [gamma'_kemPk] at hy
-  simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hy
-  exact hsk y hy
-
-private theorem memoDisj39_spqrInit {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} {a p : DY.Bytes}
-    (ha : MemoDisj39 interp' S0 g0 a) (hp : MemoDisj39 interp' S0 g0 p) :
-    MemoDisj39 interp' S0 g0 (DY.Spqr.spqrInit a p) := by
-  intro y hy
-  unfold DY.Spqr.spqrInit gamma' at hy
-  rw [DY.Bytes.rec_eq (DY.Libsignal.Composed.Refinement.concretizeSpqrInit S0)
-        (concretizeAll interp' S0 g0)] at hy
-  simp only [DY.Libsignal.Composed.Refinement.concretizeSpqrInit, opaqueNode,
-    List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
-  rcases hy with h1 | h2
-  · exact ha y h1
-  · exact hp y h2
-
-private theorem memoDisj39_spqrChainKey {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} {a p i : DY.Bytes}
-    (ha : MemoDisj39 interp' S0 g0 a) (hp : MemoDisj39 interp' S0 g0 p)
-    (hi : MemoDisj39 interp' S0 g0 i) :
-    MemoDisj39 interp' S0 g0 (DY.Spqr.spqrChainKey a p i) := by
-  intro y hy
-  unfold DY.Spqr.spqrChainKey gamma' at hy
-  rw [DY.Bytes.rec_eq (DY.Libsignal.Composed.Refinement.concretizeSpqrChainKey S0)
-        (concretizeAll interp' S0 g0)] at hy
-  simp only [DY.Libsignal.Composed.Refinement.concretizeSpqrChainKey, spqrKeyNode, opaqueNode,
-    List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
-  rcases hy with h1 | h2 | h3
-  · exact ha y h1
-  · exact hp y h2
-  · exact hi y h3
-
-private theorem memoDisj39_spqrSendState {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} {st c : DY.Bytes}
-    (hs : MemoDisj39 interp' S0 g0 st) (hc : MemoDisj39 interp' S0 g0 c) :
-    MemoDisj39 interp' S0 g0 (({ st := st, coins := c } : DY.Spqr.SendState.SubF DY.Bytes).pack) := by
-  intro y hy
-  unfold gamma' at hy
-  rw [DY.Bytes.rec_eq (DY.Libsignal.Composed.Refinement.concretizeSpqrSendState S0)
-        (concretizeAll interp' S0 g0)] at hy
-  simp only [DY.Libsignal.Composed.Refinement.concretizeSpqrSendState, opaqueNode,
-    List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
-  rcases hy with h1 | h2
-  · exact hs y h1
-  · exact hc y h2
-
-private theorem memoDisj39_spqrSendMsg {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} {st c : DY.Bytes}
-    (hs : MemoDisj39 interp' S0 g0 st) (hc : MemoDisj39 interp' S0 g0 c) :
-    MemoDisj39 interp' S0 g0 (({ st := st, coins := c } : DY.Spqr.SendMsg.SubF DY.Bytes).pack) := by
-  intro y hy
-  unfold gamma' at hy
-  rw [DY.Bytes.rec_eq (DY.Libsignal.Composed.Refinement.concretizeSpqrSendMsg S0)
-        (concretizeAll interp' S0 g0)] at hy
-  simp only [DY.Libsignal.Composed.Refinement.concretizeSpqrSendMsg, opaqueNode,
-    List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
-  rcases hy with h1 | h2
-  · exact hs y h1
-  · exact hc y h2
-
-private theorem memoDisj39_spqrRecvState {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} {st m : DY.Bytes}
-    (hs : MemoDisj39 interp' S0 g0 st) (hm : MemoDisj39 interp' S0 g0 m) :
-    MemoDisj39 interp' S0 g0 (({ st := st, msg := m } : DY.Spqr.RecvState.SubF DY.Bytes).pack) := by
-  intro y hy
-  unfold gamma' at hy
-  rw [DY.Bytes.rec_eq (DY.Libsignal.Composed.Refinement.concretizeSpqrRecvState S0)
-        (concretizeAll interp' S0 g0)] at hy
-  simp only [DY.Libsignal.Composed.Refinement.concretizeSpqrRecvState, opaqueNode,
-    List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
-  rcases hy with h1 | h2
-  · exact hs y h1
-  · exact hm y h2
-
-private theorem memoDisj39_trunc8 {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} {x : DY.Bytes} (hx : MemoDisj39 interp' S0 g0 x) :
-    MemoDisj39 interp' S0 g0 (DY.Trunc.trunc8 x) := by
-  intro y hy
-  rw [gamma'_trunc8] at hy
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hy
-  rcases hy with rfl | h1
-  · have hb := bytesDisj39_of_len_ne (b := (gamma' interp' S0 g0 x).bytes.take 8)
-      (by simp [List.length_take]; omega) (by simp [List.length_take]; omega)
-    exact ⟨hb.1, Or.inl hb.2⟩
-  · exact hx y h1
-
-private theorem memoDisj39_trWireMsg {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} (ver : UInt8) (rk : DY.Bytes) (cnt pcnt : UInt32) (ct pq : DY.Bytes)
-    (ev : DY.TrWire.EncodingVariation)
-    (hrk : MemoDisj39 interp' S0 g0 rk) (hct : MemoDisj39 interp' S0 g0 ct)
-    (hpq : MemoDisj39 interp' S0 g0 pq)
-    (hroot : BytesDisj39 (gamma interp' S0 g0 (DY.TrWire.trWireMsg ver rk cnt pcnt ct pq ev))) :
-    MemoDisj39 interp' S0 g0 (DY.TrWire.trWireMsg ver rk cnt pcnt ct pq ev) := by
-  intro y hy
-  have h1 := gamma'_trWireMsg interp' S0 g0 ver rk cnt pcnt ct pq ev
-  have hbytes : (gamma' interp' S0 g0 (DY.TrWire.trWireMsg ver rk cnt pcnt ct pq ev)).bytes =
-      gamma interp' S0 g0 (DY.TrWire.trWireMsg ver rk cnt pcnt ct pq ev) := rfl
-  rw [h1] at hy hbytes
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    List.mem_cons, List.mem_append] at hy hbytes
-  rcases hy with rfl | h1' | h2' | h3'
-  · have hb := hbytes ▸ hroot; exact ⟨hb.1, Or.inl hb.2⟩
-  · exact hrk y h1'
-  · exact hct y h2'
-  · exact hpq y h3'
-
-private theorem memoDisj39_symEnc {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} (hReal : RealPrimsMatch interp') {k iv pt : DY.Bytes}
-    (hk32 : (gamma interp' S0 g0 k).length = 32)
-    (hiv16 : 16 ≤ (gamma interp' S0 g0 iv).length)
-    (hk : MemoDisj39 interp' S0 g0 k) (hiv : MemoDisj39 interp' S0 g0 iv)
-    (hpt : MemoDisj39 interp' S0 g0 pt)
-    (hroot : BytesDisj39 (aesCbcEncryptFast (gamma interp' S0 g0 k) (gamma interp' S0 g0 iv)
-      (gamma interp' S0 g0 pt))) :
-    MemoDisj39 interp' S0 g0 (DY.SymEnc.symEnc k iv pt) := by
-  intro y hy
-  rw [gamma'_symEnc_real S0 g0 hReal hk32 hiv16] at hy
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-    List.mem_cons, List.mem_append] at hy
-  rcases hy with rfl | h1 | h2 | h3
-  · exact ⟨hroot.1, Or.inl hroot.2⟩
-  · exact hk y h1
-  · exact hiv y h2
-  · exact hpt y h3
-
-private theorem memoDisj39_bool_mem {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} (b : Bool) {p : DY.Bytes}
-    (hp : p ∈ (_root_.Comparse.NonExtensibleMessageFormat.bool (Bytes := DY.Bytes)).serialize b) :
-    MemoDisj39 interp' S0 g0 p ∧ (gamma interp' S0 g0 p).length = 1 := by
-  obtain ⟨ba, hsz, hser⟩ := bool_serialize_singleton b
-  rw [hser, List.mem_singleton] at hp; subst hp
-  have hlen : (ofByteArray ba).length = 1 := by unfold ofByteArray; simp [hsz]
-  refine ⟨memoDisj39_lit ba (bytesDisj39_of_len_ne (by omega) (by omega)), ?_⟩
-  rw [gamma_literalToBytes_eq]; exact hlen
-
-private theorem memoDisj39_slowNat_mem {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} : ∀ (n : Nat) {p : DY.Bytes},
-    p ∈ (_root_.Comparse.NonExtensibleMessageFormat.slowNat (Bytes := DY.Bytes)).serialize n →
-    MemoDisj39 interp' S0 g0 p ∧ (gamma interp' S0 g0 p).length = 1
-  | 0, _, hp => by rw [slowNat_serialize_zero] at hp; exact memoDisj39_bool_mem false hp
-  | n + 1, _, hp => by
-    rw [slowNat_serialize_succ] at hp
-    rcases List.mem_append.mp hp with h1 | h2
-    · exact memoDisj39_bool_mem true h1
-    · exact memoDisj39_slowNat_mem n h2
-
-private theorem slowNat_serialize_len {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} : ∀ (n : Nat),
-    (((_root_.Comparse.NonExtensibleMessageFormat.slowNat (Bytes := DY.Bytes)).serialize n).map
-      fun p => (gamma interp' S0 g0 p).length).sum = n + 1
-  | 0 => by
-    rw [slowNat_serialize_zero]
-    obtain ⟨ba, hsz, hser⟩ := bool_serialize_singleton false
-    rw [hser]; simp [gamma_literalToBytes_eq, ofByteArray, hsz]
-  | n + 1 => by
-    rw [slowNat_serialize_succ, List.map_append, List.sum_append]
-    obtain ⟨ba, hsz, hser⟩ := bool_serialize_singleton true
-    rw [hser, slowNat_serialize_len n]
-    simp [gamma_literalToBytes_eq, ofByteArray, hsz]; omega
-
-private theorem memoDisj39_uint32_mem {interp' : ExternInterpretation} {S0 : OpaqueSymbolSemantics}
-    {g0 : Ghost} (x : UInt32) {p : DY.Bytes}
-    (hp : p ∈ (_root_.Comparse.NonExtensibleMessageFormat.uint32 (Bytes := DY.Bytes)).serialize x) :
-    MemoDisj39 interp' S0 g0 p ∧ (gamma interp' S0 g0 p).length = 4 := by
-  obtain ⟨ba, hsz, hser⟩ := uint32_serialize_singleton x
-  rw [hser, List.mem_singleton] at hp; subst hp
-  have hlen : (ofByteArray ba).length = 4 := by unfold ofByteArray; simp [hsz]
-  refine ⟨memoDisj39_lit ba (bytesDisj39_of_len_ne (by omega) (by omega)), ?_⟩
-  rw [gamma_literalToBytes_eq]; exact hlen
-
-private theorem memoDisj39_slowString_ascii {interp' : ExternInterpretation}
-    {S0 : OpaqueSymbolSemantics} {g0 : Ghost} (s : String)
-    (hs : AllAscii (shiftUtf8HwBytes s)) {p : DY.Bytes}
-    (hp : p ∈ (_root_.Comparse.NonExtensibleMessageFormat.slowString (Bytes := DY.Bytes)).serialize s) :
-    MemoDisj39 interp' S0 g0 p := by
-  rw [slowString_serialize_eq] at hp
-  simp only [List.mem_append, List.mem_singleton] at hp
-  rcases hp with hnat | rfl
-  · exact (memoDisj39_slowNat_mem _ hnat).1
-  · exact memoDisj39_lit _ (bytesDisj39_of_allAscii (by rw [ofByteArray_toUTF8_eq_shift]; exact hs))
-
-private theorem memoDisj39_concatPrefixes_short {interp' : ExternInterpretation}
-    {S0 : OpaqueSymbolSemantics} {g0 : Ghost} :
-    ∀ {ps : List DY.Bytes} {tail : DY.Bytes},
-      (∀ p ∈ ps, MemoDisj39 interp' S0 g0 p) →
-      MemoDisj39 interp' S0 g0 tail →
-      (ps.map fun p => (gamma interp' S0 g0 p).length).sum + (gamma interp' S0 g0 tail).length < 32 →
-      MemoDisj39 interp' S0 g0 (_root_.Comparse.concatPrefixes ps tail) ∧
-      (gamma interp' S0 g0 (_root_.Comparse.concatPrefixes ps tail)).length =
-        (ps.map fun p => (gamma interp' S0 g0 p).length).sum + (gamma interp' S0 g0 tail).length
-  | [], tail, _, ht, _ => by rw [concatPrefixes_nil]; simp [ht]
-  | p :: ps, tail, hps, ht, hlt => by
-    rw [concatPrefixes_cons]
-    simp only [List.map_cons, List.sum_cons] at hlt ⊢
-    have hrest := memoDisj39_concatPrefixes_short
-      (fun q hq => hps q (List.mem_cons_of_mem _ hq)) ht (by omega)
-    have hlen : (gamma interp' S0 g0 p ++
-        gamma interp' S0 g0 (_root_.Comparse.concatPrefixes ps tail)).length =
-        (gamma interp' S0 g0 p).length +
-        ((ps.map fun q => (gamma interp' S0 g0 q).length).sum + (gamma interp' S0 g0 tail).length) := by
-      rw [List.length_append, hrest.2]
-    refine ⟨memoDisj39_concat (hps p List.mem_cons_self) hrest.1
-        (bytesDisj39_of_len_ne (by omega) (by omega)), ?_⟩
-    rw [gamma_concat, hlen]; omega
-
-private theorem memoDisj39_recvTailTerm {interp' : ExternInterpretation}
-    {S0 : OpaqueSymbolSemantics} {g0 : Ghost} (c : RecvChain) (hc : c.rIdx < 20) :
-    MemoDisj39 interp' S0 g0 (recvTailTerm c) := by
-  unfold recvTailTerm
-  have hemp_l : (gamma interp' S0 g0 Comparse.BytesLike.empty).length = 0 := by
-    change (gamma interp' S0 g0 (DY.Literal.literalToBytes .empty)).length = 0
-    rw [gamma_literalToBytes_eq]; rfl
-  have hemp_m : MemoDisj39 interp' S0 g0 Comparse.BytesLike.empty :=
-    memoDisj39_lit .empty (bytesDisj39_of_len_ne (by simp [ofByteArray]) (by simp [ofByteArray]))
-  have hu_sum : (((_root_.Comparse.NonExtensibleMessageFormat.uint32 (Bytes := DY.Bytes)).serialize
-      c.index).map fun p => (gamma interp' S0 g0 p).length).sum = 4 := by
-    obtain ⟨ba, hsz, hser⟩ := uint32_serialize_singleton c.index
-    rw [hser]; simp [gamma_literalToBytes_eq, ofByteArray, hsz]
-  refine (memoDisj39_concatPrefixes_short (fun p hp => ?_) hemp_m ?_).1
-  · rcases List.mem_append.mp hp with h1 | h2
-    · exact (memoDisj39_uint32_mem c.index h1).1
-    · exact (memoDisj39_slowNat_mem c.rIdx h2).1
-  · rw [List.map_append, List.sum_append, hu_sum, slowNat_serialize_len c.rIdx, hemp_l]
-    omega
-
-private theorem eq_false_of_not_eq_true {b : Bool} (h : (!b) = true) : b = false := by
-  cases b with
-  | false => rfl
-  | true => cases h
+    MemoDisj39 interp' S0 g0 (dhPk sk) :=
+  memoAll_dhPk hReal hlen hsk
+    ⟨hroot, Or.inr ⟨sk, hsk_mem, (gamma_dhPk_real S0 g0 hReal hlen).symm,
+      by rw [gamma'_dhPk_real S0 g0 hReal hlen]; rfl⟩⟩
 
 private theorem cert_allAscii_utf8_const :
     (((shiftUtf8HwBytes "alice").all fun c => decide (c.toNat < 128)) &&
@@ -1203,15 +842,10 @@ private theorem cert_allAscii_utf8_const :
   rfl_kernel
 
 private theorem allAscii_utf8_const :
-    AllAscii (shiftUtf8HwBytes "alice") ∧
-    AllAscii (shiftUtf8HwBytes "bob") ∧
-    AllAscii pqxdhLabelBytes ∧
-    AllAscii whisperRatchetBytes ∧
-    AllAscii localWhisperMessageKeysBytes ∧
-    AllAscii zeroSaltBytes ∧
-    AllAscii spqrA2BBytes ∧
-    AllAscii spqrB2ABytes ∧
-    AllAscii spqrIdx1Bytes := by
+    AllAscii (shiftUtf8HwBytes "alice") ∧ AllAscii (shiftUtf8HwBytes "bob") ∧
+    AllAscii pqxdhLabelBytes ∧ AllAscii whisperRatchetBytes ∧
+    AllAscii localWhisperMessageKeysBytes ∧ AllAscii zeroSaltBytes ∧
+    AllAscii spqrA2BBytes ∧ AllAscii spqrB2ABytes ∧ AllAscii spqrIdx1Bytes := by
   have hb := cert_allAscii_utf8_const
   simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hb
   exact ⟨hb.1.1.1.1.1.1.1.1, hb.1.1.1.1.1.1.1.2, hb.1.1.1.1.1.1.2, hb.1.1.1.1.1.2,
@@ -1227,7 +861,7 @@ private theorem cert_lit_lens_39 :
     (lit_stA0Cks.length == 32) && (lit_salt1.length == 32) && (lit_seed1.length == 32) &&
     (lit_stA1Cks.length == 32) && (lit_tg40_prk.length == 32) && (lit_tg40_ck.length == 32) &&
     (lit_tg40_mk.length == 32) && (lit_tg40_iv.length == 32) && (lit_tg40_fmac.length == 32) &&
-    (lit_wire1.length == 135) && (ct0_23209.length == 16) && (mac1_23209.length == 8) &&
+    (lit_wire1.length == 135) && ((aesCbcEncryptFast lit_tg40_ck lit_tg40_iv c1PtFast).length == 16) && (mac1_23209.length == 8) &&
     (compKyberCt0.length == 1568) && (compKyberSs0.length == 32) &&
     (discontinuityBytes.length == 32) && (pqxdhLabelBytes.length == 46) &&
     (whisperRatchetBytes.length == 14) && (localWhisperMessageKeysBytes.length == 18) &&
@@ -1239,37 +873,24 @@ private theorem cert_lit_lens_39 :
 private theorem eq_wire3Fast_n39 :
     DY.Libsignal.Composed.Refinement.trWireBytes [] DY.TrWire.canonicalVariation
       { version := 0, ratchetKey := lit_dhsAPk, counter := 1, previousCounter := 0,
-        ciphertext := ct3Fast_n39 } pq3Fast_n39 = wire3Fast_n39 :=
-  eq_of_beq (by rfl_kernel)
+        ciphertext := ct3Fast_n39 } pq3Fast_n39 = wire3Fast_n39 := eq_of_beq (by rfl_kernel)
 
-private theorem eq_body3Fast_n39 : wire3Fast_n39 ++ mac3Fast_n39 = body3Fast_n39 :=
-  eq_of_beq (by rfl_kernel)
+private theorem eq_body3Fast_n39 : wire3Fast_n39 ++ mac3Fast_n39 = body3Fast_n39 := eq_of_beq (by rfl_kernel)
 
-private theorem assumedInjective_concat (a b : DY.Bytes) :
-    assumedInjective (DY.Concat.concat a b) = false := by
+private theorem assumedInjective_concat (a b : DY.Bytes) : assumedInjective (DY.Concat.concat a b) = false := by
   change assumedInjective ({ lhs := a, rhs := b } : DY.Concat.Concat.SubF DY.Bytes).pack = false
-  unfold assumedInjective
-  simp (disch := decide) only [view_pack_none, Option.map_none, Option.getD_none,
-    Option.isSome_none, Bool.or_false]
+  unfold assumedInjective; simp (disch := decide) only [view_pack_none, Option.map_none, Option.getD_none, Option.isSome_none, Bool.or_false]
 
 private theorem assumedInjective_trWireMsg (ver : UInt8) (rk : DY.Bytes) (cnt pcnt : UInt32)
     (ct pq : DY.Bytes) (ev : DY.TrWire.EncodingVariation) :
     assumedInjective (DY.TrWire.trWireMsg ver rk cnt pcnt ct pq ev) = false := by
-  change assumedInjective
-    ({ version := ver, senderRatchetKey := rk, counter := cnt, previousCounter := pcnt,
-       ciphertext := ct, pqRatchet := pq, encodingVariation := ev } :
-      DY.TrWire.TrWireMsg.SubF DY.Bytes).pack = false
   unfold assumedInjective
-  simp (disch := decide) only [view_pack_none, Option.map_none, Option.getD_none,
-    Option.isSome_none, Bool.or_false]
+  dsimp only [DY.TrWire.trWireMsg, DY.TrWire.CanTrWireMsg.trWireMsg, DY.TrWire.instCanTrWireMsgBytes]
+  simp (disch := decide) only [view_pack_none, Option.map_none, Option.getD_none, Option.isSome_none, Bool.or_self]
 
-private theorem assumedInjective_litOf (bs : HwBytes) :
-    assumedInjective (litOf bs) = false := by
-  change assumedInjective ({ lit := ByteArray.mk (bs.map UInt8.ofBitVec).toArray } :
-      DY.Literal.Literal.SubF DY.Bytes).pack = false
-  unfold assumedInjective
-  simp (disch := decide) only [view_pack_none, Option.map_none, Option.getD_none,
-    Option.isSome_none, Bool.or_false]
+private theorem assumedInjective_litOf (bs : HwBytes) : assumedInjective (litOf bs) = false := by
+  change assumedInjective ({ lit := ByteArray.mk (bs.map UInt8.ofBitVec).toArray } : DY.Literal.Literal.SubF DY.Bytes).pack = false
+  unfold assumedInjective; simp (disch := decide) only [view_pack_none, Option.map_none, Option.getD_none, Option.isSome_none, Bool.or_false]
 
 private theorem serialize_pqxdh_memo_n39 (interp' : ExternInterpretation)
     (S0 : OpaqueSymbolSemantics) (g0 : Ghost)
@@ -1278,48 +899,18 @@ private theorem serialize_pqxdh_memo_n39 (interp' : ExternInterpretation)
     (hsk_m : MemoDisj39 interp' S0 g0 ls.state.sk)
     (hsk_anc : gamma interp' S0 g0 ls.state.sk ∈ anchor39Keys) :
     MemoDisj39 interp' S0 g0 (DY.Comparse.serialize ls) := by
-  have hcert := cert_extra39
-  unfold checkExtra39Bool at hcert
+  have hcert := cert_extra39; unfold checkExtra39Bool at hcert
   simp only [Bool.and_eq_true, List.all_eq_true] at hcert
-  have hno_inf : ∀ e ∈ shiftExtraLeavesKg keygenSetup false,
-      ¬ List.IsInfix (gamma interp' S0 g0 ls.state.sk) e.2.2 := fun e he =>
-    not_isInfix_of_bool (eq_false_of_not_eq_true (hcert.1.1.1.2 e he _ hsk_anc))
-  have hps : ∀ p ∈ _root_.Comparse.NonExtensibleMessageFormat.slowString.serialize ls.participant ++
-        (_root_.Comparse.NonExtensibleMessageFormat.bool.serialize ls.state.kind.toBits.1 ++
-          _root_.Comparse.NonExtensibleMessageFormat.bool.serialize ls.state.kind.toBits.2),
-      MemoDisj39 interp' S0 g0 p := by
-    intro p hp
-    simp only [List.mem_append] at hp
-    rcases hp with h1 | h2 | h3
-    · rcases hpart with hp' | hp' <;> rw [hp'] at h1
-      · exact memoDisj39_slowString_ascii "alice" allAscii_utf8_const.1 h1
-      · exact memoDisj39_slowString_ascii "bob" allAscii_utf8_const.2.1 h1
-    · exact (memoDisj39_bool_mem _ h2).1
-    · exact (memoDisj39_bool_mem _ h3).1
-  have hcp : ∀ (ps : List DY.Bytes), (∀ p ∈ ps, MemoDisj39 interp' S0 g0 p) →
-      MemoDisj39 interp' S0 g0 (_root_.Comparse.concatPrefixes ps ls.state.sk) ∧
-      List.IsSuffix (gamma interp' S0 g0 ls.state.sk)
-        (gamma interp' S0 g0 (_root_.Comparse.concatPrefixes ps ls.state.sk)) := by
-    intro ps
-    induction ps with
-    | nil =>
-      intro _; rw [concatPrefixes_nil]; exact ⟨hsk_m, List.suffix_rfl⟩
-    | cons p rest ih =>
-      intro hmem
-      rw [concatPrefixes_cons]
-      have ⟨hmr, hsuf⟩ := ih (fun q hq => hmem q (List.mem_cons_of_mem _ hq))
-      have hsuf' : List.IsSuffix (gamma interp' S0 g0 ls.state.sk)
-          (gamma interp' S0 g0 p ++ gamma interp' S0 g0 (_root_.Comparse.concatPrefixes rest ls.state.sk)) := by
-        obtain ⟨pre, hpre⟩ := hsuf
-        exact ⟨gamma interp' S0 g0 p ++ pre, by rw [List.append_assoc, hpre]⟩
-      refine ⟨memoDisj39_concat (hmem p List.mem_cons_self) hmr ?_, ?_⟩
-      · refine ⟨fun e he heq => hno_inf e he (by rw [heq]; exact hsuf'.isInfix), fun hpk => ?_⟩
-        have hni_pk := not_isInfix_of_bool (eq_false_of_not_eq_true
-          ((hcert.2 _ (List.mem_append_left _ hpk)).1.1.2 _ hsk_anc))
-        exact hni_pk hsuf'.isInfix
-      · rw [gamma_concat]; exact hsuf'
-  rw [serialize_local_pqxdh_eq_bridge]
-  exact (hcp _ hps).1
+  refine memoAll_serialize_pqxdh ls p39_of_lt32 ?_ hsk_m fun _ _ _ hsuf => ?_
+  · apply p39_of_bytesDisj39; apply bytesDisj39_of_allAscii
+    rw [ofByteArray_toUTF8_eq_shift]
+    rcases hpart with h | h <;> rw [h]
+    · exact allAscii_utf8_const.1
+    · exact allAscii_utf8_const.2.1
+  · refine ⟨fun e he heq => not_isInfix_of_bool (eq_false_of_not_eq_true
+        (hcert.1.1.1.2 e he _ hsk_anc)) (by rw [heq]; exact hsuf.isInfix),
+      Or.inl fun hpk => not_isInfix_of_bool (eq_false_of_not_eq_true
+        ((hcert.2 _ (List.mem_append_left _ hpk)).1.1.2 _ hsk_anc)) hsuf.isInfix⟩
 
 /-! ## 5. Main `ExtraLeavesDisjoint` & `DhKeysDisjoint` for `t9Clean 64` + `tMut3_23209` -/
 
@@ -1345,12 +936,11 @@ theorem extraAndDhDisjoint_n39_clean5
   have hl := cert_gClean_lens
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hl
   rcases hl with ⟨⟨⟨⟨⟨⟨⟨hl0, hl5⟩, hl10⟩, hl22⟩, hl23⟩, hl24⟩, hl32⟩, hl38⟩
-  obtain ⟨hr0, hr5, hr10, hr16, hr22, hr23, hr24, hr31, hr32, hr38⟩ :=
-    gamma_gClean23209_rands interp' S0
+  obtain ⟨hr0, hr5, hr10, hr16, hr22, hr23, hr24, hr31, hr32, hr38⟩ := gamma_gClean23209_rands interp' S0
   obtain ⟨hpk0, hpk5, hpk10, hpk22, hpk24, hpk38⟩ := gamma_gClean23209_pks S0 hReal
   obtain ⟨hct0, hrk0, hck0, hpqr0⟩ := gamma_gClean23209_o1 hc0 hReal hkpk
-  obtain ⟨hkey0, hinitA, hpqMsg1, hspqr1, hstA0_rk, hstA0_cks, hstA1_cks,
-    hct1, hwire1, hmac1, henc1⟩ := gamma_gClean23209_enc1 hc0 hReal hSpqr hkpk
+  obtain ⟨hkey0, _, _, _, hstA0_rk, hstA0_cks, hstA1_cks, hct1, hwire1, hmac1, _⟩ :=
+    gamma_gClean23209_enc1 hc0 hReal hSpqr hkpk
   have hLb := cert_lit_lens_39
   simp only [Bool.and_eq_true, beq_iff_eq] at hLb
   rcases hLb with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hl_ikAPk, hl_ikBPk⟩, hl_spkBPk⟩, hl_ekPk⟩,
@@ -1361,117 +951,73 @@ theorem extraAndDhDisjoint_n39_clean5
     hl_kyberCt0⟩, hl_kyberSs0⟩, hl_disc⟩, hl_pqLbl⟩, hl_wrLbl⟩, hl_wmkLbl⟩,
     hl_c1Pt⟩, hl_body3⟩, hl_wire3⟩, hl_mac3⟩, hl_ct3⟩, hl_pq3⟩, hl_dhsB⟩, hl_rkB1⟩
   have hA := allAscii_utf8_const
-  have hlb1 : gamma interp' S0 gClean23209 (litByte 1) = [0x01#8] := gamma_litByte_eq interp' S0 gClean23209 1
-  have hlb2 : gamma interp' S0 gClean23209 (litByte 2) = [0x02#8] := gamma_litByte_eq interp' S0 gClean23209 2
-  have hlb3 : gamma interp' S0 gClean23209 (litByte 3) = [0x03#8] := gamma_litByte_eq interp' S0 gClean23209 3
-  have hlb5 : gamma interp' S0 gClean23209 (litByte 5) = [0x05#8] := gamma_litByte_eq interp' S0 gClean23209 5
+  have hlb1 : gamma interp' S0 gClean23209 (litByte 1) = [0x01#8] := gamma_litByte_eq _ _ _ 1
+  have hlb2 : gamma interp' S0 gClean23209 (litByte 2) = [0x02#8] := gamma_litByte_eq _ _ _ 2
+  have hlb3 : gamma interp' S0 gClean23209 (litByte 3) = [0x03#8] := gamma_litByte_eq _ _ _ 3
+  have hlb5 : gamma interp' S0 gClean23209 (litByte 5) = [0x05#8] := gamma_litByte_eq _ _ _ 5
+  have mkP : ∀ {t sh b}, BytesDisj39 b → P39 interp' S0 gClean23209 (t, sh, b) := fun h => p39_of_bytesDisj39 h
+  have mkMem : ∀ {t sh b}, b ∈ concrete39Lit → P39 interp' S0 gClean23209 (t, sh, b) := fun h => mkP (bytesDisj39_of_mem h)
+  have mkLen : ∀ {t sh b}, b.length ≠ 32 ∧ b.length ≠ 64 → P39 interp' S0 gClean23209 (t, sh, b) := fun h => mkP (bytesDisj39_of_len_ne h)
+  have mLb : ∀ b : UInt8, MemoDisj39 interp' S0 gClean23209 (litByte b) := fun b =>
+    memoAll_lit _ (p39_of_lt32 _ _ _ (by simp [ofByteArray]))
+  have hLitStr_g : ∀ s, gamma interp' S0 gClean23209 (lit s) = shiftUtf8HwBytes s := fun s => by
+    unfold lit; rw [gamma_literalToBytes_eq, ofByteArray_toUTF8_eq_shift]
+  have mLitStr : ∀ s, AllAscii (shiftUtf8HwBytes s) → MemoDisj39 interp' S0 gClean23209 (lit s) :=
+    fun s hs => memoAll_lit _ (mkP (bytesDisj39_of_allAscii (by rw [ofByteArray_toUTF8_eq_shift]; exact hs)))
+  have hAsciiByte : ∀ (b : BitVec 8), b.toNat < 128 → AllAscii [b] := fun _ hb c hc => by
+    simp only [List.mem_singleton] at hc; subst hc; exact hb
+  have h38_fast : gamma interp' S0 gClean23209 (tRnd 38 32) = dhsBFast_23209 := hr38.trans rngMsg39_eq_dhsBFast
   -- Leaf `MemoDisj39` facts
-  have m0 : MemoDisj39 interp' S0 gClean23209 (tRnd 0 32) :=
-    memoDisj39_rand (by decide) (by change BytesDisj39 hbSetup.aliceId; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
-  have m5 : MemoDisj39 interp' S0 gClean23209 (tRnd 5 32) :=
-    memoDisj39_rand (by decide) (by change BytesDisj39 hbSetup.bobId; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
-  have m10 : MemoDisj39 interp' S0 gClean23209 (tRnd 10 32) :=
-    memoDisj39_rand (by decide) (by change BytesDisj39 hbSetup.spk; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
-  have m16 : MemoDisj39 interp' S0 gClean23209 (tRnd 16 64) :=
-    memoDisj39_rand (by decide) (by change BytesDisj39 (fillFresh 16 64); exact bytesDisj39_of_mem (by simp [concrete39Lit]))
-  have m22 : MemoDisj39 interp' S0 gClean23209 (tRnd 22 32) :=
-    memoDisj39_rand (by decide) (by change BytesDisj39 rngEkFast; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
-  have m23 : MemoDisj39 interp' S0 gClean23209 (tRnd 23 32) :=
-    memoDisj39_rand (by decide) (by change BytesDisj39 compKyberE0; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
-  have m24 : MemoDisj39 interp' S0 gClean23209 (tRnd 24 32) :=
-    memoDisj39_rand (by decide) (by change BytesDisj39 rngDhsFast; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
+  have mRandMem : ∀ {ts sz b}, sz ≠ 0 → gamma interp' S0 gClean23209 (tRnd ts sz) = b → b ∈ concrete39Lit →
+      MemoDisj39 interp' S0 gClean23209 (tRnd ts sz) := fun hnz hg hm =>
+    memoAll_rand hnz (by
+      rw [← gamma_randTerm_nz interp' S0 gClean23209 hnz]
+      change P39 _ _ _ (_, _, gamma interp' S0 gClean23209 (tRnd _ _))
+      rw [hg]; exact mkMem hm)
+  have m0 : MemoDisj39 interp' S0 gClean23209 (tRnd 0 32) := mRandMem (by decide) hr0 (by simp [concrete39Lit])
+  have m5 : MemoDisj39 interp' S0 gClean23209 (tRnd 5 32) := mRandMem (by decide) hr5 (by simp [concrete39Lit])
+  have m10 : MemoDisj39 interp' S0 gClean23209 (tRnd 10 32) := mRandMem (by decide) hr10 (by simp [concrete39Lit])
+  have m16 : MemoDisj39 interp' S0 gClean23209 (tRnd 16 64) := mRandMem (by decide) hr16 (by simp [concrete39Lit])
+  have m22 : MemoDisj39 interp' S0 gClean23209 (tRnd 22 32) := mRandMem (by decide) hr22 (by simp [concrete39Lit])
+  have m23 : MemoDisj39 interp' S0 gClean23209 (tRnd 23 32) := mRandMem (by decide) hr23 (by simp [concrete39Lit])
+  have m24 : MemoDisj39 interp' S0 gClean23209 (tRnd 24 32) := mRandMem (by decide) hr24 (by simp [concrete39Lit])
   have m31 : MemoDisj39 interp' S0 gClean23209 (tRnd 31 32) :=
-    memoDisj39_rand (by decide)
-      (bytesDisj39_of_len_ne (by change c1PtFast.length ≠ 32; omega)
-        (by change c1PtFast.length ≠ 64; omega))
-  have m32 : MemoDisj39 interp' S0 gClean23209 (tRnd 32 64) :=
-    memoDisj39_rand (by decide) (by change BytesDisj39 mlkemSeed0; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
-  have m38 : MemoDisj39 interp' S0 gClean23209 (tRnd 38 32) :=
-    memoDisj39_rand (by decide)
-      (by change BytesDisj39 Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.CliBridge.rngMsg39
-          rw [rngMsg39_eq_dhsBFast]; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
-  have h38_fast : gamma interp' S0 gClean23209 (tRnd 38 32) = dhsBFast_23209 :=
-    hr38.trans rngMsg39_eq_dhsBFast
+    memoAll_rand (by decide) (by
+      rw [← gamma_randTerm_nz interp' S0 gClean23209 (by decide)]
+      change P39 _ _ _ (_, _, gamma interp' S0 gClean23209 (tRnd 31 32))
+      rw [hr31]; exact mkLen ⟨by omega, by omega⟩)
+  have m32 : MemoDisj39 interp' S0 gClean23209 (tRnd 32 64) := mRandMem (by decide) hr32 (by simp [concrete39Lit])
+  have m38 : MemoDisj39 interp' S0 gClean23209 (tRnd 38 32) := mRandMem (by decide) h38_fast (by simp [concrete39Lit])
   -- Public keys `MemoDisj39`
-  have dPk0 : ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ x25519PubBytesFast (gamma interp' S0 gClean23209 (tRnd 0 32)) := by
-    rw [hr0]; change ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ ikAPub_23209; rw [eq_ikAPk]; exact pkExtraDisj39_of_mem (by simp [pk39Bytes])
-  have dPk5 : ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ x25519PubBytesFast (gamma interp' S0 gClean23209 (tRnd 5 32)) := by
-    rw [hr5]; change ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ ikBPub_23209; rw [eq_ikBPk]; exact pkExtraDisj39_of_mem (by simp [pk39Bytes])
-  have dPk10 : ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ x25519PubBytesFast (gamma interp' S0 gClean23209 (tRnd 10 32)) := by
-    rw [hr10]; change ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ spkBPub_23209; rw [eq_spkBPk]; exact pkExtraDisj39_of_mem (by simp [pk39Bytes])
-  have dPk22 : ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ x25519PubBytesFast (gamma interp' S0 gClean23209 (tRnd 22 32)) := by
-    rw [hr22]; change ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ ekAPub_23209; rw [eq_ekPk]; exact pkExtraDisj39_of_mem (by simp [pk39Bytes])
-  have dPk24 : ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ x25519PubBytesFast (gamma interp' S0 gClean23209 (tRnd 24 32)) := by
-    rw [hr24]; change ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ dhsAPub_23209; rw [eq_dhsAPk]; exact pkExtraDisj39_of_mem (by simp [pk39Bytes])
-  have dPk38 : ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ x25519PubBytesFast (gamma interp' S0 gClean23209 (tRnd 38 32)) := by
-    rw [h38_fast, eq_dhsBPk]; exact pkExtraDisj39_of_mem (by simp [pk39Bytes])
   have mPk0 : MemoDisj39 interp' S0 gClean23209 (dhPk (tRnd 0 32)) :=
-    memoDisj39_dhPk hReal (by simp [n39DhKeys]) (hr0.symm ▸ hl0) m0 dPk0
+    memoDisj39_dhPk hReal (by simp [n39DhKeys]) (hr0.symm ▸ hl0) m0
+      (by rw [hr0]; change ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ ikAPub_23209; rw [eq_ikAPk]; exact pkExtraDisj39_of_mem (by simp [pk39Bytes]))
   have mPk5 : MemoDisj39 interp' S0 gClean23209 (dhPk (tRnd 5 32)) :=
-    memoDisj39_dhPk hReal (by simp [n39DhKeys]) (hr5.symm ▸ hl5) m5 dPk5
+    memoDisj39_dhPk hReal (by simp [n39DhKeys]) (hr5.symm ▸ hl5) m5
+      (by rw [hr5]; change ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ ikBPub_23209; rw [eq_ikBPk]; exact pkExtraDisj39_of_mem (by simp [pk39Bytes]))
   have mPk10 : MemoDisj39 interp' S0 gClean23209 (dhPk (tRnd 10 32)) :=
-    memoDisj39_dhPk hReal (by simp [n39DhKeys]) (hr10.symm ▸ hl10) m10 dPk10
+    memoDisj39_dhPk hReal (by simp [n39DhKeys]) (hr10.symm ▸ hl10) m10
+      (by rw [hr10]; change ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ spkBPub_23209; rw [eq_spkBPk]; exact pkExtraDisj39_of_mem (by simp [pk39Bytes]))
   have mPk22 : MemoDisj39 interp' S0 gClean23209 o1Pure.ek :=
-    memoDisj39_dhPk hReal (by simp [n39DhKeys]) (hr22.symm ▸ hl22) m22 dPk22
+    memoDisj39_dhPk hReal (by simp [n39DhKeys]) (hr22.symm ▸ hl22) m22
+      (by rw [hr22]; change ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ ekAPub_23209; rw [eq_ekPk]; exact pkExtraDisj39_of_mem (by simp [pk39Bytes]))
   have mPk24 : MemoDisj39 interp' S0 gClean23209 (dhPk (tRnd 24 32)) :=
-    memoDisj39_dhPk hReal (by simp [n39DhKeys]) (hr24.symm ▸ hl24) m24 dPk24
+    memoDisj39_dhPk hReal (by simp [n39DhKeys]) (hr24.symm ▸ hl24) m24
+      (by rw [hr24]; change ∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ dhsAPub_23209; rw [eq_dhsAPk]; exact pkExtraDisj39_of_mem (by simp [pk39Bytes]))
+  have mPk38 : MemoDisj39 interp' S0 gClean23209 (dhPk (tRnd 38 32)) :=
+    memoDisj39_dhPk hReal (by simp [n39DhKeys]) (hr38.symm ▸ hl38) m38
+      (by rw [h38_fast, eq_dhsBPk]; exact pkExtraDisj39_of_mem (by simp [pk39Bytes]))
   -- KEM encap (`o1Pure.ct`) and KEM SS
   have hpk16 : gamma interp' S0 gClean23209 (DY.PQKem.kemPk (tRnd 16 64)) = compKyberPk := by
-    unfold gamma; rw [gamma'_kemPk]; change S0.kemPk (gamma interp' S0 gClean23209 (tRnd 16 64)) = _
-    rw [hr16, hkpk]
-  have mKemPk : MemoDisj39 interp' S0 gClean23209 (DY.PQKem.kemPk (tRnd 16 64)) :=
-    memoDisj39_kemPk m16
-  have hpk16_len : (gamma interp' S0 gClean23209 (DY.PQKem.kemPk (tRnd 16 64))).length = 1568 := by
-    rw [hpk16]; exact Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKyberLits.compKyberPk_length
-  have mCt0 : MemoDisj39 interp' S0 gClean23209 o1Pure.ct := by
-    intro y hy
-    have he32 : (gamma interp' S0 gClean23209 (tRnd 23 32)).length = 32 := hr23.symm ▸ hl23
-    have hbytes : (gamma' interp' S0 gClean23209
-        ({ pk := DY.PQKem.kemPk (tRnd 16 64), entropy := tRnd 23 32 } : DY.PQKem.Encap.SubF DY.Bytes).pack).bytes =
-        compKyberCt0 := hct0
-    change y ∈ (gamma' interp' S0 gClean23209
-        ({ pk := DY.PQKem.kemPk (tRnd 16 64), entropy := tRnd 23 32 } : DY.PQKem.Encap.SubF DY.Bytes).pack).memo at hy
-    unfold gamma' at hy hbytes
-    rw [DY.Bytes.rec_eq (DY.Libsignal.Composed.Refinement.concretizeKemEncap interp')
-          (concretizeAll interp' S0 gClean23209)] at hy hbytes
-    dsimp only [DY.Libsignal.Composed.Refinement.concretizeKemEncap] at hy hbytes
-    have he32' : ((tRnd 23 32).rec (concretizeAll interp' S0 gClean23209)).bytes.length = 32 := he32
-    simp only [he32', ↓reduceIte, node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy hbytes
-    rcases hy with hy0 | h1 | h2
-    · rw [hy0]
-      have hb' : BytesDisj39 compKyberCt0 := bytesDisj39_of_len_ne (by omega) (by omega)
-      change (∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ _) ∧ _
-      rw [hbytes]; exact ⟨hb'.1, Or.inl hb'.2⟩
-    · exact mKemPk y h1
-    · exact m23 y h2
+    unfold gamma; rw [gamma'_kemPk]; change S0.kemPk (gamma interp' S0 gClean23209 (tRnd 16 64)) = _; rw [hr16, hkpk]
+  have mKemPk := memoAll_kemPk m16
+  have mCt0 : MemoDisj39 interp' S0 gClean23209 o1Pure.ct :=
+    memoAll_kemEncap_fst (hr23.symm ▸ hl23) mKemPk m23 hct0 (fun _ _ => mkLen ⟨by omega, by omega⟩)
   have hss0_g : gamma interp' S0 gClean23209
       (DY.PQKem.kemEncap (DY.PQKem.kemPk (tRnd 16 64)) (tRnd 23 32)).2 = compKyberSs0 :=
     Symbolic.BugInjection.Proofs.NaturalRealCommon.Clean5Trace23209Real.gamma_kemEncap_snd_row0
       S0 gClean23209 hReal hpk16 hr23
-  have mSs0 : MemoDisj39 interp' S0 gClean23209
-      (DY.PQKem.kemEncap (DY.PQKem.kemPk (tRnd 16 64)) (tRnd 23 32)).2 := by
-    intro y hy
-    have he32 : (gamma interp' S0 gClean23209 (tRnd 23 32)).length = 32 := hr23.symm ▸ hl23
-    have hbytes : (gamma' interp' S0 gClean23209
-        ({ pk := DY.PQKem.kemPk (tRnd 16 64), entropy := tRnd 23 32 } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack).bytes =
-        compKyberSs0 := hss0_g
-    change y ∈ (gamma' interp' S0 gClean23209
-        ({ pk := DY.PQKem.kemPk (tRnd 16 64), entropy := tRnd 23 32 } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack).memo at hy
-    unfold gamma' at hy hbytes
-    rw [DY.Bytes.rec_eq (DY.Libsignal.Composed.Refinement.concretizeKemSS interp' S0)
-          (concretizeAll interp' S0 gClean23209)] at hy hbytes
-    dsimp only [DY.Libsignal.Composed.Refinement.concretizeKemSS] at hy hbytes
-    have he32' : ((tRnd 23 32).rec (concretizeAll interp' S0 gClean23209)).bytes.length = 32 := he32
-    simp only [he32', ↓reduceIte, node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy hbytes
-    rcases hy with hy0 | h1 | h2
-    · rw [hy0]
-      have hb' : BytesDisj39 compKyberSs0 := bytesDisj39_of_mem (by simp [concrete39Lit])
-      change (∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ _) ∧ _
-      rw [hbytes]; exact ⟨hb'.1, Or.inl hb'.2⟩
-    · exact mKemPk y h1
-    · exact m23 y h2
+  have mSs0 := memoAll_kemEncap_snd (hr23.symm ▸ hl23) mKemPk m23 hss0_g (fun _ _ => mkMem (by simp [concrete39Lit]))
   -- DH terms
   have hdh1_g : gamma interp' S0 gClean23209 (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 0 32)) = lit_dh1 := by
     rw [gamma_agree_dhPk_real S0 gClean23209 hc0 hReal (hr0.symm ▸ hl0) (hr10.symm ▸ hl10), hr0, hr10]
@@ -1488,56 +1034,32 @@ theorem extraAndDhDisjoint_n39_clean5
   have hdhBob_g : gamma interp' S0 gClean23209 (DY.X25519.agree (dhPk (tRnd 24 32)) (tRnd 38 32)) = lit_dhBob := by
     rw [gamma_agree_dhPk_real S0 gClean23209 hc0 hReal (hr38.symm ▸ hl38) (hr24.symm ▸ hl24), h38_fast, hr24]
     change x25519DhBytesFast dhsBFast_23209 dhsAPub_23209 = lit_dhBob; rw [eq_dhsAPk, eq_dhBob]
-  have mDh1 := memoDisj39_agree_dhPk hc0 hReal (by simp [n39DhKeys]) (by simp [n39DhKeys])
-    (hr0.symm ▸ hl0) (hr10.symm ▸ hl10) m0 m10 dPk0 dPk10
-    (by rw [hr0, hr10]; change BytesDisj39 (x25519DhBytesFast hbSetup.aliceId spkBPub_23209)
-        rw [eq_spkBPk, eq_dh1]; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
-  have mDh2 := memoDisj39_agree_dhPk hc0 hReal (by simp [n39DhKeys]) (by simp [n39DhKeys])
-    (hr22.symm ▸ hl22) (hr5.symm ▸ hl5) m22 m5 dPk22 dPk5
-    (by rw [hr22, hr5]; change BytesDisj39 (x25519DhBytesFast rngEkFast ikBPub_23209)
-        rw [eq_ikBPk, eq_dh2]; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
-  have mDh3 := memoDisj39_agree_dhPk hc0 hReal (by simp [n39DhKeys]) (by simp [n39DhKeys])
-    (hr22.symm ▸ hl22) (hr10.symm ▸ hl10) m22 m10 dPk22 dPk10
-    (by rw [hr22, hr10]; change BytesDisj39 (x25519DhBytesFast rngEkFast spkBPub_23209)
-        rw [eq_spkBPk, eq_dh3]; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
-  have mDhInit := memoDisj39_agree_dhPk hc0 hReal (by simp [n39DhKeys]) (by simp [n39DhKeys])
-    (hr24.symm ▸ hl24) (hr10.symm ▸ hl10) m24 m10 dPk24 dPk10
-    (by rw [hr24, hr10]; change BytesDisj39 (x25519DhBytesFast rngDhsFast spkBPub_23209)
-        rw [eq_spkBPk, eq_dhInit]; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
-  have mDhBob := memoDisj39_agree_dhPk hc0 hReal (by simp [n39DhKeys]) (by simp [n39DhKeys])
-    (hr38.symm ▸ hl38) (hr24.symm ▸ hl24) m38 m24 dPk38 dPk24
-    (by rw [h38_fast, hr24]; change BytesDisj39 (x25519DhBytesFast dhsBFast_23209 dhsAPub_23209)
-        rw [eq_dhsAPk, eq_dhBob]; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
-  -- Literals helper
-  have mLitByte : ∀ b : UInt8, MemoDisj39 interp' S0 gClean23209 (litByte b) := fun b =>
-    memoDisj39_lit _ (bytesDisj39_of_len_ne (by simp [ofByteArray]) (by simp [ofByteArray]))
-  have hLitStr_g : ∀ s, gamma interp' S0 gClean23209 (lit s) = shiftUtf8HwBytes s := fun s => by
-    unfold lit; rw [gamma_literalToBytes_eq, ofByteArray_toUTF8_eq_shift]
-  have mLitStr : ∀ s, AllAscii (shiftUtf8HwBytes s) → MemoDisj39 interp' S0 gClean23209 (lit s) :=
-    fun s hs => memoDisj39_lit _ (bytesDisj39_of_allAscii (by rw [ofByteArray_toUTF8_eq_shift]; exact hs))
-  have mZero : MemoDisj39 interp' S0 gClean23209 zeroSalt :=
-    memoDisj39_lit _ (bytesDisj39_of_allAscii hA.2.2.2.2.2.1)
-  have mDisc : MemoDisj39 interp' S0 gClean23209 DY.Libsignal.PQXDH.discontinuity :=
-    memoDisj39_lit _ (by change BytesDisj39 discontinuityBytes; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
+  have mDh1 := memoAll_agree_dhPk hc0 hReal (hr0.symm ▸ hl0) (hr10.symm ▸ hl10) m0 m10 mPk0 mPk10
+    (fun _ _ => by rw [hr0, hr10]; change P39 _ _ _ (_, _, x25519DhBytesFast hbSetup.aliceId spkBPub_23209)
+                   rw [eq_spkBPk, eq_dh1]; exact mkMem (by simp [concrete39Lit]))
+  have mDh2 := memoAll_agree_dhPk hc0 hReal (hr22.symm ▸ hl22) (hr5.symm ▸ hl5) m22 m5 mPk22 mPk5
+    (fun _ _ => by rw [hr22, hr5]; change P39 _ _ _ (_, _, x25519DhBytesFast rngEkFast ikBPub_23209)
+                   rw [eq_ikBPk, eq_dh2]; exact mkMem (by simp [concrete39Lit]))
+  have mDh3 := memoAll_agree_dhPk hc0 hReal (hr22.symm ▸ hl22) (hr10.symm ▸ hl10) m22 m10 mPk22 mPk10
+    (fun _ _ => by rw [hr22, hr10]; change P39 _ _ _ (_, _, x25519DhBytesFast rngEkFast spkBPub_23209)
+                   rw [eq_spkBPk, eq_dh3]; exact mkMem (by simp [concrete39Lit]))
+  have mDhInit := memoAll_agree_dhPk hc0 hReal (hr24.symm ▸ hl24) (hr10.symm ▸ hl10) m24 m10 mPk24 mPk10
+    (fun _ _ => by rw [hr24, hr10]; change P39 _ _ _ (_, _, x25519DhBytesFast rngDhsFast spkBPub_23209)
+                   rw [eq_spkBPk, eq_dhInit]; exact mkMem (by simp [concrete39Lit]))
+  have mDhBob := memoAll_agree_dhPk hc0 hReal (hr38.symm ▸ hl38) (hr24.symm ▸ hl24) m38 m24 mPk38 mPk24
+    (fun _ _ => by rw [h38_fast, hr24]; change P39 _ _ _ (_, _, x25519DhBytesFast dhsBFast_23209 dhsAPub_23209)
+                   rw [eq_dhsAPk, eq_dhBob]; exact mkMem (by simp [concrete39Lit]))
   -- PQXDH IKM & KDF (`o1Pure.keys.{rk, ck, pqr}`)
-  have mIkm3 := memoDisj39_concat mDh3 mSs0
-    (by rw [hdh3_g, hss0_g]; exact bytesDisj39_of_mem (by simp [concrete39Lit]))
-  have mIkm2 := memoDisj39_concat mDh2 mIkm3
-    (bytesDisj39_of_len_ne
-      (by rw [hdh2_g, gamma_concat, hdh3_g, hss0_g]; simp only [List.length_append]; omega)
-      (by rw [hdh2_g, gamma_concat, hdh3_g, hss0_g]; simp only [List.length_append]; omega))
-  have mIkm1 := memoDisj39_concat mDh1 mIkm2
-    (bytesDisj39_of_len_ne
-      (by rw [hdh1_g, gamma_concat, gamma_concat, hdh2_g, hdh3_g, hss0_g]; simp only [List.length_append]; omega)
-      (by rw [hdh1_g, gamma_concat, gamma_concat, hdh2_g, hdh3_g, hss0_g]; simp only [List.length_append]; omega))
-  have mIkm := memoDisj39_concat mDisc mIkm1
-    (bytesDisj39_of_len_ne
-      (by rw [show gamma interp' S0 gClean23209 DY.Libsignal.PQXDH.discontinuity = discontinuityBytes from gamma_literalToBytes_eq _ _ _ _,
-              gamma_concat, gamma_concat, gamma_concat, hdh1_g, hdh2_g, hdh3_g, hss0_g]
-          simp only [List.length_append]; omega)
-      (by rw [show gamma interp' S0 gClean23209 DY.Libsignal.PQXDH.discontinuity = discontinuityBytes from gamma_literalToBytes_eq _ _ _ _,
-              gamma_concat, gamma_concat, gamma_concat, hdh1_g, hdh2_g, hdh3_g, hss0_g]
-          simp only [List.length_append]; omega))
+  have mZero : MemoDisj39 interp' S0 gClean23209 zeroSalt := memoAll_lit _ (mkP (bytesDisj39_of_allAscii hA.2.2.2.2.2.1))
+  have mDisc : MemoDisj39 interp' S0 gClean23209 DY.Libsignal.PQXDH.discontinuity :=
+    memoAll_lit _ (by change P39 _ _ _ (_, _, discontinuityBytes); exact mkMem (by simp [concrete39Lit]))
+  have hdisc_g : gamma interp' S0 gClean23209 DY.Libsignal.PQXDH.discontinuity = discontinuityBytes :=
+    gamma_literalToBytes_eq _ _ _ _
+  have hzero_g : gamma interp' S0 gClean23209 zeroSalt = zeroSaltBytes := gamma_literalToBytes_eq _ _ _ _
+  have mIkm3 := memoAll_concat mDh3 mSs0 (by rw [hdh3_g, hss0_g]; exact mkMem (by simp [concrete39Lit]))
+  have mIkm2 := memoAll_concat mDh2 mIkm3 (mkLen (by rw [hdh2_g, gamma_concat, hdh3_g, hss0_g]; simp only [List.length_append]; omega))
+  have mIkm1 := memoAll_concat mDh1 mIkm2 (mkLen (by rw [hdh1_g, gamma_concat, gamma_concat, hdh2_g, hdh3_g, hss0_g]; simp only [List.length_append]; omega))
+  have mIkm := memoAll_concat mDisc mIkm1 (mkLen (by rw [hdisc_g, gamma_concat, gamma_concat, gamma_concat, hdh1_g, hdh2_g, hdh3_g, hss0_g]; simp only [List.length_append]; omega))
   have hpqPrk_g : gamma interp' S0 gClean23209
       (hmac zeroSalt (DY.Libsignal.PQXDH.pqxdhIkm
         (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 0 32))
@@ -1545,11 +1067,8 @@ theorem extraAndDhDisjoint_n39_clean5
         (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 22 32)) none
         (DY.PQKem.kemEncap (DY.PQKem.kemPk (tRnd 16 64)) (tRnd 23 32)).2)) = lit_pqPrk := by
     unfold DY.Libsignal.PQXDH.pqxdhIkm
-    rw [gamma_hmac_real S0 gClean23209 hReal,
-        show gamma interp' S0 gClean23209 zeroSalt = zeroSaltBytes from gamma_literalToBytes_eq _ _ _ _,
-        gamma_concat, gamma_concat, gamma_concat, gamma_concat,
-        show gamma interp' S0 gClean23209 DY.Libsignal.PQXDH.discontinuity = discontinuityBytes from gamma_literalToBytes_eq _ _ _ _,
-        hdh1_g, hdh2_g, hdh3_g, hss0_g, eq_pqPrk]
+    rw [gamma_hmac_real S0 gClean23209 hReal, hzero_g, gamma_concat, gamma_concat, gamma_concat, gamma_concat,
+        hdisc_g, hdh1_g, hdh2_g, hdh3_g, hss0_g, eq_pqPrk]
   have mPqPrk : MemoDisj39 interp' S0 gClean23209
       (hmac zeroSalt (DY.Libsignal.PQXDH.pqxdhIkm
         (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 0 32))
@@ -1557,415 +1076,220 @@ theorem extraAndDhDisjoint_n39_clean5
         (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 22 32)) none
         (DY.PQKem.kemEncap (DY.PQKem.kemPk (tRnd 16 64)) (tRnd 23 32)).2)) := by
     unfold hmac DY.Libsignal.PQXDH.pqxdhIkm
-    refine memoDisj39_kdf hReal mZero mIkm ?_
-    rw [show gamma interp' S0 gClean23209 zeroSalt = zeroSaltBytes from gamma_literalToBytes_eq _ _ _ _,
-        gamma_concat, gamma_concat, gamma_concat, gamma_concat,
-        show gamma interp' S0 gClean23209 DY.Libsignal.PQXDH.discontinuity = discontinuityBytes from gamma_literalToBytes_eq _ _ _ _,
-        hdh1_g, hdh2_g, hdh3_g, hss0_g, eq_pqPrk]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
-  have mPqLbl : MemoDisj39 interp' S0 gClean23209 DY.Libsignal.PQXDH.pqxdhLabel :=
-    mLitStr _ hA.2.2.1
-  have hpqLbl_g : gamma interp' S0 gClean23209 DY.Libsignal.PQXDH.pqxdhLabel = pqxdhLabelBytes :=
-    hLitStr_g _
-  have mRk0 : MemoDisj39 interp' S0 gClean23209 o1Pure.keys.rk := by
-    change MemoDisj39 interp' S0 gClean23209 (DY.KdfExtract.kdfExtract
-      (hmac zeroSalt (DY.Libsignal.PQXDH.pqxdhIkm
-        (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 0 32))
-        (DY.X25519.agree (dhPk (tRnd 5 32)) (tRnd 22 32))
-        (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 22 32)) none
-        (DY.PQKem.kemEncap (DY.PQKem.kemPk (tRnd 16 64)) (tRnd 23 32)).2))
-      (DY.Concat.concat DY.Libsignal.PQXDH.pqxdhLabel (litByte 1)))
-    refine memoDisj39_kdf hReal mPqPrk
-      (memoDisj39_concat mPqLbl (mLitByte 1)
-        (bytesDisj39_of_allAscii (allAscii_append (hpqLbl_g ▸ hA.2.2.1)
-          (by rw [hlb1]; intro c hc; simp at hc; subst hc; decide)))) ?_
-    rw [hpqPrk_g, gamma_concat, hpqLbl_g, hlb1, eq_keysRk]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
-  have mCk0 : MemoDisj39 interp' S0 gClean23209 o1Pure.keys.ck := by
-    change MemoDisj39 interp' S0 gClean23209 (DY.KdfExtract.kdfExtract
-      (hmac zeroSalt (DY.Libsignal.PQXDH.pqxdhIkm
-        (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 0 32))
-        (DY.X25519.agree (dhPk (tRnd 5 32)) (tRnd 22 32))
-        (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 22 32)) none
-        (DY.PQKem.kemEncap (DY.PQKem.kemPk (tRnd 16 64)) (tRnd 23 32)).2))
-      (DY.Concat.concat o1Pure.keys.rk (DY.Concat.concat DY.Libsignal.PQXDH.pqxdhLabel (litByte 2))))
-    refine memoDisj39_kdf hReal mPqPrk
-      (memoDisj39_concat mRk0
-        (memoDisj39_concat mPqLbl (mLitByte 2)
-          (bytesDisj39_of_allAscii (allAscii_append (hpqLbl_g ▸ hA.2.2.1)
-            (by rw [hlb2]; intro c hc; simp at hc; subst hc; decide))))
-        (bytesDisj39_of_len_ne
-          (by rw [hrk0, eq_rk0_23209, gamma_concat, hpqLbl_g, hlb2]; simp only [List.length_append, List.length_singleton]; omega)
-          (by rw [hrk0, eq_rk0_23209, gamma_concat, hpqLbl_g, hlb2]; simp only [List.length_append, List.length_singleton]; omega))) ?_
-    rw [hpqPrk_g, gamma_concat, gamma_concat, hrk0, eq_rk0_23209, hpqLbl_g, hlb2, eq_keysCk]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
-  have mPqr0 : MemoDisj39 interp' S0 gClean23209 o1Pure.keys.pqr := by
-    change MemoDisj39 interp' S0 gClean23209 (DY.KdfExtract.kdfExtract
-      (hmac zeroSalt (DY.Libsignal.PQXDH.pqxdhIkm
-        (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 0 32))
-        (DY.X25519.agree (dhPk (tRnd 5 32)) (tRnd 22 32))
-        (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 22 32)) none
-        (DY.PQKem.kemEncap (DY.PQKem.kemPk (tRnd 16 64)) (tRnd 23 32)).2))
-      (DY.Concat.concat o1Pure.keys.ck (DY.Concat.concat DY.Libsignal.PQXDH.pqxdhLabel (litByte 3))))
-    refine memoDisj39_kdf hReal mPqPrk
-      (memoDisj39_concat mCk0
-        (memoDisj39_concat mPqLbl (mLitByte 3)
-          (bytesDisj39_of_allAscii (allAscii_append (hpqLbl_g ▸ hA.2.2.1)
-            (by rw [hlb3]; intro c hc; simp at hc; subst hc; decide))))
-        (bytesDisj39_of_len_ne
-          (by rw [hck0, eq_ck0_23209, gamma_concat, hpqLbl_g, hlb3]; simp only [List.length_append, List.length_singleton]; omega)
-          (by rw [hck0, eq_ck0_23209, gamma_concat, hpqLbl_g, hlb3]; simp only [List.length_append, List.length_singleton]; omega))) ?_
-    rw [hpqPrk_g, gamma_concat, gamma_concat, hck0, eq_ck0_23209, hpqLbl_g, hlb3, eq_keysPqr]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
+    refine memoAll_kdf hReal mZero mIkm ?_
+    rw [hzero_g, gamma_concat, gamma_concat, gamma_concat, gamma_concat, hdisc_g, hdh1_g, hdh2_g, hdh3_g, hss0_g, eq_pqPrk]
+    exact mkMem (by simp [concrete39Lit])
+  have mPqLbl := mLitStr _ hA.2.2.1
+  have hpqLbl_g : gamma interp' S0 gClean23209 DY.Libsignal.PQXDH.pqxdhLabel = pqxdhLabelBytes := hLitStr_g _
+  have mRk0 : MemoDisj39 interp' S0 gClean23209 o1Pure.keys.rk :=
+    memoAll_hkdfBlock1 hReal mPqPrk mPqLbl (mLb 1)
+      (fun _ _ => mkP (bytesDisj39_of_allAscii (allAscii_append (hpqLbl_g ▸ hA.2.2.1) (hAsciiByte _ (by decide)))))
+      (fun _ _ => mkMem (Eq.mpr (congrArg (· ∈ concrete39Lit)
+        (Eq.trans (congrArg₂ hmacSha256Fast hpqPrk_g (congrArg (· ++ [1#8]) hpqLbl_g)) eq_keysRk))
+        (by simp [concrete39Lit])))
+  have mCk0 : MemoDisj39 interp' S0 gClean23209 o1Pure.keys.ck :=
+    memoAll_hkdfBlock2 hReal mPqPrk mRk0 mPqLbl (mLb 2)
+      (fun _ _ => mkP (bytesDisj39_of_allAscii (allAscii_append (hpqLbl_g ▸ hA.2.2.1) (hAsciiByte _ (by decide)))))
+      (fun _ _ => mkLen (Eq.mpr (congrArg (fun b => b.length ≠ 32 ∧ b.length ≠ 64)
+        (congrArg₂ HAppend.hAppend (hrk0.trans eq_rk0_23209) (congrArg (· ++ [2#8]) hpqLbl_g)))
+        (by simp only [List.length_append, List.length_singleton]; omega)))
+      (fun _ _ => mkMem (Eq.mpr (congrArg (· ∈ concrete39Lit)
+        (Eq.trans (congrArg₂ hmacSha256Fast hpqPrk_g
+          (congrArg₂ HAppend.hAppend (hrk0.trans eq_rk0_23209) (congrArg (· ++ [2#8]) hpqLbl_g)))
+          eq_keysCk))
+        (by simp [concrete39Lit])))
+  have mPqr0 : MemoDisj39 interp' S0 gClean23209 o1Pure.keys.pqr :=
+    memoAll_hkdfBlock3 hReal mPqPrk mCk0 mPqLbl (mLb 3)
+      (fun _ _ => mkP (bytesDisj39_of_allAscii (allAscii_append (hpqLbl_g ▸ hA.2.2.1) (hAsciiByte _ (by decide)))))
+      (fun _ _ => mkLen (Eq.mpr (congrArg (fun b => b.length ≠ 32 ∧ b.length ≠ 64)
+        (congrArg₂ HAppend.hAppend (hck0.trans eq_ck0_23209) (congrArg (· ++ [3#8]) hpqLbl_g)))
+        (by simp only [List.length_append, List.length_singleton]; omega)))
+      (fun _ _ => mkMem (Eq.mpr (congrArg (· ∈ concrete39Lit)
+        (Eq.trans (congrArg₂ hmacSha256Fast hpqPrk_g
+          (congrArg₂ HAppend.hAppend (hck0.trans eq_ck0_23209) (congrArg (· ++ [3#8]) hpqLbl_g)))
+          eq_keysPqr))
+        (by simp [concrete39Lit])))
   -- Alice & Bob serialized IKs
-  have mSerA : MemoDisj39 interp' S0 gClean23209 stA0Pure.myIk := by
-    dsimp only [stA0Pure, aliceSt, o1Pure, DY.Libsignal.PQXDH.serializedIk, DY.Libsignal.PQXDH.encodeEC,
-      DY.Libsignal.PQXDH.ecKeyType]
-    refine memoDisj39_concat (mLitByte 5) mPk0
-      (bytesDisj39_of_len_ne (by rw [hlb5, hpk0, eq_ikAPk]; simp only [List.length_append, List.length_singleton]; omega)
-        (by rw [hlb5, hpk0, eq_ikAPk]; simp only [List.length_append, List.length_singleton]; omega))
-  have mSerB : MemoDisj39 interp' S0 gClean23209 stA0Pure.peerIk := by
-    dsimp only [stA0Pure, aliceSt, o1Pure, DY.Libsignal.PQXDH.serializedIk, DY.Libsignal.PQXDH.encodeEC,
-      DY.Libsignal.PQXDH.ecKeyType]
-    refine memoDisj39_concat (mLitByte 5) mPk5
-      (bytesDisj39_of_len_ne (by rw [hlb5, hpk5, eq_ikBPk]; simp only [List.length_append, List.length_singleton]; omega)
-        (by rw [hlb5, hpk5, eq_ikBPk]; simp only [List.length_append, List.length_singleton]; omega))
+  have mSerA : MemoDisj39 interp' S0 gClean23209 stA0Pure.myIk :=
+    memoAll_concat (mLb 5) mPk0 (mkLen (by
+      rw [show DY.Libsignal.PQXDH.ecKeyType = 5 from rfl, show o1Pure.ikA = dhPk (tRnd 0 32) from rfl,
+          hlb5, hpk0, eq_ikAPk]
+      simp only [List.length_append, List.length_singleton]; omega))
+  have mSerB : MemoDisj39 interp' S0 gClean23209 stA0Pure.peerIk :=
+    memoAll_concat (mLb 5) mPk5 (mkLen (by
+      rw [show DY.Libsignal.PQXDH.ecKeyType = 5 from rfl, show o1Pure.ikB = dhPk (tRnd 5 32) from rfl,
+          hlb5, hpk5, eq_ikBPk]
+      simp only [List.length_append, List.length_singleton]; omega))
+  have hSerA_g : gamma interp' S0 gClean23209 stA0Pure.myIk = 0x05#8 :: lit_ikAPk := by
+    dsimp only [stA0Pure, aliceSt, o1Pure, DY.Libsignal.PQXDH.serializedIk, DY.Libsignal.PQXDH.encodeEC, DY.Libsignal.PQXDH.ecKeyType]
+    rw [gamma_concat, hlb5, hpk0, eq_ikAPk]; rfl
+  have hSerB_g : gamma interp' S0 gClean23209 stA0Pure.peerIk = 0x05#8 :: lit_ikBPk := by
+    dsimp only [stA0Pure, aliceSt, o1Pure, DY.Libsignal.PQXDH.serializedIk, DY.Libsignal.PQXDH.encodeEC, DY.Libsignal.PQXDH.ecKeyType]
+    rw [gamma_concat, hlb5, hpk5, eq_ikBPk]; rfl
   -- `stA0Pure` fields (`rk`, `cks`, `sid`, `spqr`)
-  have mWrLbl : MemoDisj39 interp' S0 gClean23209 (lit "WhisperRatchet") :=
-    mLitStr "WhisperRatchet" hA.2.2.2.1
-  have hWrLbl_g : gamma interp' S0 gClean23209 (lit "WhisperRatchet") = whisperRatchetBytes :=
-    hLitStr_g "WhisperRatchet"
+  have mWrLbl := mLitStr "WhisperRatchet" hA.2.2.2.1
+  have hWrLbl_g : gamma interp' S0 gClean23209 (lit "WhisperRatchet") = whisperRatchetBytes := hLitStr_g "WhisperRatchet"
   have hstA0Prk_g : gamma interp' S0 gClean23209
       (hmac o1Pure.keys.rk (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 24 32))) = lit_stA0Prk := by
     rw [gamma_hmac_real S0 gClean23209 hReal, hrk0, eq_rk0_23209, hdhInit_g, eq_stA0Prk]
   have mStA0Prk : MemoDisj39 interp' S0 gClean23209
       (hmac o1Pure.keys.rk (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 24 32))) := by
-    unfold hmac
-    refine memoDisj39_kdf hReal mRk0 mDhInit ?_
-    rw [hrk0, eq_rk0_23209, hdhInit_g, eq_stA0Prk]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
-  have mStA0Rk : MemoDisj39 interp' S0 gClean23209 stA0Pure.rk := by
-    change MemoDisj39 interp' S0 gClean23209 (DY.KdfExtract.kdfExtract
-      (hmac o1Pure.keys.rk (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 24 32)))
-      (DY.Concat.concat (lit "WhisperRatchet") (litByte 1)))
-    refine memoDisj39_kdf hReal mStA0Prk
-      (memoDisj39_concat mWrLbl (mLitByte 1)
-        (bytesDisj39_of_allAscii (allAscii_append (hWrLbl_g ▸ hA.2.2.2.1)
-          (by rw [hlb1]; intro c hc; simp at hc; subst hc; decide)))) ?_
-    rw [hstA0Prk_g, gamma_concat, hWrLbl_g, hlb1, eq_stA0Rk]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
-  have mStA0Cks : MemoDisj39 interp' S0 gClean23209 stA0Pure.cks := by
-    change MemoDisj39 interp' S0 gClean23209 (DY.KdfExtract.kdfExtract
-      (hmac o1Pure.keys.rk (DY.X25519.agree (dhPk (tRnd 10 32)) (tRnd 24 32)))
-      (DY.Concat.concat stA0Pure.rk (DY.Concat.concat (lit "WhisperRatchet") (litByte 2))))
-    refine memoDisj39_kdf hReal mStA0Prk
-      (memoDisj39_concat mStA0Rk
-        (memoDisj39_concat mWrLbl (mLitByte 2)
-          (bytesDisj39_of_allAscii (allAscii_append (hWrLbl_g ▸ hA.2.2.2.1)
-            (by rw [hlb2]; intro c hc; simp at hc; subst hc; decide))))
-        (bytesDisj39_of_len_ne
-          (by rw [hstA0_rk, eq_rkA0_23209, gamma_concat, hWrLbl_g, hlb2]; simp only [List.length_append, List.length_singleton]; omega)
-          (by rw [hstA0_rk, eq_rkA0_23209, gamma_concat, hWrLbl_g, hlb2]; simp only [List.length_append, List.length_singleton]; omega))) ?_
-    rw [hstA0Prk_g, gamma_concat, gamma_concat, hstA0_rk, eq_rkA0_23209, hWrLbl_g, hlb2, eq_stA0Cks]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
-  have mStA0Sid : MemoDisj39 interp' S0 gClean23209 stA0Pure.sid := by
-    dsimp only [stA0Pure, aliceSt]
-    refine memoDisj39_concat mPk24 mRk0 ?_
-    rw [hpk24, eq_dhsAPk, hrk0, eq_rk0_23209]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
-  have mSpqrA2B : MemoDisj39 interp' S0 gClean23209 spqrA2B :=
-    memoDisj39_lit _ (bytesDisj39_of_allAscii hA.2.2.2.2.2.2.1)
-  have mSpqrB2A : MemoDisj39 interp' S0 gClean23209 spqrB2A :=
-    memoDisj39_lit _ (bytesDisj39_of_allAscii hA.2.2.2.2.2.2.2.1)
+    unfold hmac; refine memoAll_kdf hReal mRk0 mDhInit ?_
+    rw [hrk0, eq_rk0_23209, hdhInit_g, eq_stA0Prk]; exact mkMem (by simp [concrete39Lit])
+  have mStA0Rk : MemoDisj39 interp' S0 gClean23209 stA0Pure.rk :=
+    memoAll_hkdfBlock1 hReal mStA0Prk mWrLbl (mLb 1)
+      (fun _ _ => mkP (bytesDisj39_of_allAscii (allAscii_append (hWrLbl_g ▸ hA.2.2.2.1) (hAsciiByte _ (by decide)))))
+      (fun _ _ => by rw [show o1Pure.spk = dhPk (tRnd 10 32) from rfl, hstA0Prk_g, hWrLbl_g, eq_stA0Rk]
+                     exact mkMem (by simp [concrete39Lit]))
+  have mStA0Cks : MemoDisj39 interp' S0 gClean23209 stA0Pure.cks :=
+    memoAll_hkdfBlock2 hReal mStA0Prk mStA0Rk mWrLbl (mLb 2)
+      (fun _ _ => mkP (bytesDisj39_of_allAscii (allAscii_append (hWrLbl_g ▸ hA.2.2.2.1) (hAsciiByte _ (by decide)))))
+      (fun _ _ => mkLen (by rw [show gamma _ _ _ (hkdfBlock1 _ _) = rkA0_23209 from hstA0_rk, eq_rkA0_23209, hWrLbl_g]
+                            simp only [List.length_append, List.length_singleton]; omega))
+      (fun _ _ => by rw [show gamma _ _ _ (hkdfBlock1 _ _) = rkA0_23209 from hstA0_rk,
+                         show o1Pure.spk = dhPk (tRnd 10 32) from rfl, hstA0Prk_g, eq_rkA0_23209, hWrLbl_g, eq_stA0Cks]
+                     exact mkMem (by simp [concrete39Lit]))
+  have mStA0Sid : MemoDisj39 interp' S0 gClean23209 stA0Pure.sid :=
+    memoAll_concat mPk24 mRk0 (by rw [hpk24, eq_dhsAPk, hrk0, eq_rk0_23209]; exact mkMem (by simp [concrete39Lit]))
+  have mSpqrA2B : MemoDisj39 interp' S0 gClean23209 spqrA2B := memoAll_lit _ (mkP (bytesDisj39_of_allAscii hA.2.2.2.2.2.2.1))
+  have mSpqrB2A : MemoDisj39 interp' S0 gClean23209 spqrB2A := memoAll_lit _ (mkP (bytesDisj39_of_allAscii hA.2.2.2.2.2.2.2.1))
   have mSpqrIdx1 : MemoDisj39 interp' S0 gClean23209 (DY.Spqr.encodeSpqrIndexTerm 1) :=
-    memoDisj39_lit _ (bytesDisj39_of_allAscii hA.2.2.2.2.2.2.2.2)
-  have mSpqrA0 : MemoDisj39 interp' S0 gClean23209 stA0Pure.spqr :=
-    memoDisj39_spqrInit mPqr0 mSpqrA2B
-  have mKey0 : MemoDisj39 interp' S0 gClean23209 key0Pure :=
-    memoDisj39_spqrChainKey mPqr0 mSpqrA2B mSpqrIdx1
-  have mPqMsg1 : MemoDisj39 interp' S0 gClean23209 (pqMsg1Pure 64) :=
-    memoDisj39_spqrSendMsg mSpqrA0 m32
-  have mSpqrA1 : MemoDisj39 interp' S0 gClean23209 (stA1Pure 64).spqr :=
-    memoDisj39_spqrSendState mSpqrA0 m32
-  have mSpqrB1 : MemoDisj39 interp' S0 gClean23209 (stB1Pure 64).spqr :=
-    memoDisj39_spqrRecvState (memoDisj39_spqrInit mPqr0 mSpqrB2A) mPqMsg1
+    memoAll_lit _ (mkP (bytesDisj39_of_allAscii hA.2.2.2.2.2.2.2.2))
+  have mSpqrA0 : MemoDisj39 interp' S0 gClean23209 stA0Pure.spqr := memoAll_spqrInit mPqr0 mSpqrA2B
+  have mKey0 : MemoDisj39 interp' S0 gClean23209 key0Pure := memoAll_spqrChainKey mPqr0 mSpqrA2B mSpqrIdx1
+  have mPqMsg1 : MemoDisj39 interp' S0 gClean23209 (pqMsg1Pure 64) := memoAll_spqrSendMsg mSpqrA0 m32
+  have mSpqrA1 : MemoDisj39 interp' S0 gClean23209 (stA1Pure 64).spqr := memoAll_spqrSendState mSpqrA0 m32
+  have mSpqrB1 : MemoDisj39 interp' S0 gClean23209 (stB1Pure 64).spqr := memoAll_spqrRecvState (memoAll_spqrInit mPqr0 mSpqrB2A) mPqMsg1
   -- `stA1Pure.cks`, `seed1`, `trMsgKeys`, `encMsg1Pure`
   have mStA1Cks : MemoDisj39 interp' S0 gClean23209 (stA1Pure 64).cks := by
     dsimp only [stA1Pure, encSt, kdfCk, hmac]
-    refine memoDisj39_kdf hReal mStA0Cks (mLitByte 2) ?_
-    rw [hstA0_cks, eq_cksA0_23209, hlb2, eq_stA1Cks]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
+    refine memoAll_kdf hReal mStA0Cks (mLb 2) ?_
+    rw [hstA0_cks, eq_cksA0_23209, hlb2, eq_stA1Cks]; exact mkMem (by simp [concrete39Lit])
   have hseed1_g : gamma interp' S0 gClean23209 (kdfCk stA0Pure.cks).2 = lit_seed1 := by
-    dsimp only [kdfCk]
-    rw [gamma_hmac_real S0 gClean23209 hReal, hstA0_cks, eq_cksA0_23209, hlb1, eq_seed1]
+    dsimp only [kdfCk]; rw [gamma_hmac_real S0 gClean23209 hReal, hstA0_cks, eq_cksA0_23209, hlb1, eq_seed1]
   have mSeed1 : MemoDisj39 interp' S0 gClean23209 (kdfCk stA0Pure.cks).2 := by
-    dsimp only [kdfCk, hmac]
-    refine memoDisj39_kdf hReal mStA0Cks (mLitByte 1) ?_
-    rw [hstA0_cks, eq_cksA0_23209, hlb1, eq_seed1]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
-  have mWmkLbl : MemoDisj39 interp' S0 gClean23209 (lit "WhisperMessageKeys") :=
-    mLitStr "WhisperMessageKeys" hA.2.2.2.2.1
-  have hWmkLbl_g : gamma interp' S0 gClean23209 (lit "WhisperMessageKeys") =
-      localWhisperMessageKeysBytes := hLitStr_g "WhisperMessageKeys"
-  have htg40_prk_g : gamma interp' S0 gClean23209 (hmac key0Pure (kdfCk stA0Pure.cks).2) =
-      lit_tg40_prk := by
+    dsimp only [kdfCk, hmac]; refine memoAll_kdf hReal mStA0Cks (mLb 1) ?_
+    rw [hstA0_cks, eq_cksA0_23209, hlb1, eq_seed1]; exact mkMem (by simp [concrete39Lit])
+  have mWmkLbl := mLitStr "WhisperMessageKeys" hA.2.2.2.2.1
+  have hWmkLbl_g : gamma interp' S0 gClean23209 (lit "WhisperMessageKeys") = localWhisperMessageKeysBytes := hLitStr_g _
+  have htg40_prk_g : gamma interp' S0 gClean23209 (hmac key0Pure (kdfCk stA0Pure.cks).2) = lit_tg40_prk := by
     rw [gamma_hmac_real S0 gClean23209 hReal, hkey0, eq_salt1, hseed1_g, eq_tg40_prk]
   have mTg40Prk : MemoDisj39 interp' S0 gClean23209 (hmac key0Pure (kdfCk stA0Pure.cks).2) := by
-    unfold hmac
-    refine memoDisj39_kdf hReal mKey0 mSeed1 ?_
-    rw [hkey0, eq_salt1, hseed1_g, eq_tg40_prk]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
-  have htg40_ck_g : gamma interp' S0 gClean23209
-      (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).cipherKey = lit_tg40_ck := by
-    dsimp only [trMsgKeys, hkdfBlock1]
-    rw [gamma_hmac_real S0 gClean23209 hReal, htg40_prk_g, gamma_concat, hWmkLbl_g,
-        hlb1, eq_tg40_ck]
-  have mTg40Ck : MemoDisj39 interp' S0 gClean23209
-      (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).cipherKey := by
-    change MemoDisj39 interp' S0 gClean23209 (DY.KdfExtract.kdfExtract
-      (hmac key0Pure (kdfCk stA0Pure.cks).2)
-      (DY.Concat.concat (lit "WhisperMessageKeys") (litByte 1)))
-    refine memoDisj39_kdf hReal mTg40Prk
-      (memoDisj39_concat mWmkLbl (mLitByte 1)
-        (bytesDisj39_of_allAscii (allAscii_append (hWmkLbl_g ▸ hA.2.2.2.2.1)
-          (by rw [hlb1]; intro c hc; simp at hc; subst hc; decide)))) ?_
-    rw [htg40_prk_g, gamma_concat, hWmkLbl_g, hlb1, eq_tg40_ck]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
-  have htg40_mk_g : gamma interp' S0 gClean23209
-      (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).macKey = lit_tg40_mk := by
+    unfold hmac; refine memoAll_kdf hReal mKey0 mSeed1 ?_
+    rw [hkey0, eq_salt1, hseed1_g, eq_tg40_prk]; exact mkMem (by simp [concrete39Lit])
+  have htg40_ck_g : gamma interp' S0 gClean23209 (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).cipherKey = lit_tg40_ck := by
+    dsimp only [trMsgKeys, hkdfBlock1]; rw [gamma_hmac_real S0 gClean23209 hReal, htg40_prk_g, gamma_concat, hWmkLbl_g, hlb1, eq_tg40_ck]
+  have mTg40Ck : MemoDisj39 interp' S0 gClean23209 (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).cipherKey :=
+    memoAll_hkdfBlock1 hReal mTg40Prk mWmkLbl (mLb 1)
+      (fun _ _ => mkP (bytesDisj39_of_allAscii (allAscii_append (hWmkLbl_g ▸ hA.2.2.2.2.1) (hAsciiByte _ (by decide)))))
+      (fun _ _ => by rw [htg40_prk_g, hWmkLbl_g, eq_tg40_ck]; exact mkMem (by simp [concrete39Lit]))
+  have htg40_mk_g : gamma interp' S0 gClean23209 (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).macKey = lit_tg40_mk := by
     dsimp only [trMsgKeys, hkdfBlock2]
     rw [gamma_hmac_real S0 gClean23209 hReal, htg40_prk_g, gamma_concat, gamma_concat,
-        show gamma interp' S0 gClean23209 (hkdfBlock1 _ _) = lit_tg40_ck from htg40_ck_g,
-        hWmkLbl_g, hlb2, eq_tg40_mk]
-  have mTg40Mk : MemoDisj39 interp' S0 gClean23209
-      (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).macKey := by
-    change MemoDisj39 interp' S0 gClean23209 (DY.KdfExtract.kdfExtract
-      (hmac key0Pure (kdfCk stA0Pure.cks).2)
-      (DY.Concat.concat (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).cipherKey
-        (DY.Concat.concat (lit "WhisperMessageKeys") (litByte 2))))
-    refine memoDisj39_kdf hReal mTg40Prk
-      (memoDisj39_concat mTg40Ck
-        (memoDisj39_concat mWmkLbl (mLitByte 2)
-          (bytesDisj39_of_allAscii (allAscii_append (hWmkLbl_g ▸ hA.2.2.2.2.1)
-            (by rw [hlb2]; intro c hc; simp at hc; subst hc; decide))))
-        (bytesDisj39_of_len_ne
-          (by rw [htg40_ck_g, gamma_concat, hWmkLbl_g, hlb2]
-              simp only [List.length_append, List.length_singleton]; omega)
-          (by rw [htg40_ck_g, gamma_concat, hWmkLbl_g, hlb2]
-              simp only [List.length_append, List.length_singleton]; omega))) ?_
-    rw [htg40_prk_g, gamma_concat, gamma_concat, htg40_ck_g, hWmkLbl_g, hlb2, eq_tg40_mk]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
-  have htg40_iv_g : gamma interp' S0 gClean23209
-      (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).iv = lit_tg40_iv := by
+        show gamma interp' S0 gClean23209 (hkdfBlock1 _ _) = lit_tg40_ck from htg40_ck_g, hWmkLbl_g, hlb2, eq_tg40_mk]
+  have mTg40Mk : MemoDisj39 interp' S0 gClean23209 (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).macKey :=
+    memoAll_hkdfBlock2 hReal mTg40Prk mTg40Ck mWmkLbl (mLb 2)
+      (fun _ _ => mkP (bytesDisj39_of_allAscii (allAscii_append (hWmkLbl_g ▸ hA.2.2.2.2.1) (hAsciiByte _ (by decide)))))
+      (fun _ _ => mkLen (by rw [show gamma _ _ _ (hkdfBlock1 _ _) = lit_tg40_ck from htg40_ck_g, hWmkLbl_g]
+                            simp only [List.length_append, List.length_singleton]; omega))
+      (fun _ _ => by rw [htg40_prk_g, show gamma _ _ _ (hkdfBlock1 _ _) = lit_tg40_ck from htg40_ck_g, hWmkLbl_g, eq_tg40_mk]
+                     exact mkMem (by simp [concrete39Lit]))
+  have htg40_iv_g : gamma interp' S0 gClean23209 (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).iv = lit_tg40_iv := by
     dsimp only [trMsgKeys, hkdfBlock3]
     rw [gamma_hmac_real S0 gClean23209 hReal, htg40_prk_g, gamma_concat, gamma_concat,
-        show gamma interp' S0 gClean23209 (hkdfBlock2 _ _) = lit_tg40_mk from htg40_mk_g,
-        hWmkLbl_g, hlb3, eq_tg40_iv]
-  have mTg40Iv : MemoDisj39 interp' S0 gClean23209
-      (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).iv := by
-    change MemoDisj39 interp' S0 gClean23209 (DY.KdfExtract.kdfExtract
-      (hmac key0Pure (kdfCk stA0Pure.cks).2)
-      (DY.Concat.concat (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).macKey
-        (DY.Concat.concat (lit "WhisperMessageKeys") (litByte 3))))
-    refine memoDisj39_kdf hReal mTg40Prk
-      (memoDisj39_concat mTg40Mk
-        (memoDisj39_concat mWmkLbl (mLitByte 3)
-          (bytesDisj39_of_allAscii (allAscii_append (hWmkLbl_g ▸ hA.2.2.2.2.1)
-            (by rw [hlb3]; intro c hc; simp at hc; subst hc; decide))))
-        (bytesDisj39_of_len_ne
-          (by rw [htg40_mk_g, gamma_concat, hWmkLbl_g, hlb3]
-              simp only [List.length_append, List.length_singleton]; omega)
-          (by rw [htg40_mk_g, gamma_concat, hWmkLbl_g, hlb3]
-              simp only [List.length_append, List.length_singleton]; omega))) ?_
-    rw [htg40_prk_g, gamma_concat, gamma_concat, htg40_mk_g, hWmkLbl_g, hlb3, eq_tg40_iv]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
+        show gamma interp' S0 gClean23209 (hkdfBlock2 _ _) = lit_tg40_mk from htg40_mk_g, hWmkLbl_g, hlb3, eq_tg40_iv]
+  have mTg40Iv : MemoDisj39 interp' S0 gClean23209 (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).iv :=
+    memoAll_hkdfBlock3 hReal mTg40Prk mTg40Mk mWmkLbl (mLb 3)
+      (fun _ _ => mkP (bytesDisj39_of_allAscii (allAscii_append (hWmkLbl_g ▸ hA.2.2.2.2.1) (hAsciiByte _ (by decide)))))
+      (fun _ _ => mkLen (by rw [show gamma _ _ _ (hkdfBlock2 _ _) = lit_tg40_mk from htg40_mk_g, hWmkLbl_g]
+                            simp only [List.length_append, List.length_singleton]; omega))
+      (fun _ _ => by rw [htg40_prk_g, show gamma _ _ _ (hkdfBlock2 _ _) = lit_tg40_mk from htg40_mk_g, hWmkLbl_g, eq_tg40_iv]
+                     exact mkMem (by simp [concrete39Lit]))
   have mCt1 : MemoDisj39 interp' S0 gClean23209 (encSig1Pure 64).2.ciphertext := by
     dsimp only [encSig1Pure, encSig]
-    refine memoDisj39_symEnc hReal
-      (by rw [htg40_ck_g]; exact hl_tg40_ck)
-      (by rw [htg40_iv_g, hl_tg40_iv]; omega)
-      mTg40Ck mTg40Iv m31 ?_
-    have hct_eq : aesCbcEncryptFast (gamma interp' S0 gClean23209 (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).cipherKey)
-        (gamma interp' S0 gClean23209 (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).iv)
-        (gamma interp' S0 gClean23209 (tRnd 31 32)) = ct0_23209 := by
-      have h1 := Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.gamma_symEnc_real S0 gClean23209 hReal
-        (k := (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).cipherKey)
-        (iv := (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).iv)
-        (m := tRnd 31 32)
-        (by rw [htg40_ck_g]; exact hl_tg40_ck)
-        (by rw [htg40_iv_g, hl_tg40_iv]; omega)
-      exact h1.symm.trans hct1
-    rw [hct_eq]
-    exact bytesDisj39_of_len_ne (by omega) (by omega)
-  have mWire1 : MemoDisj39 interp' S0 gClean23209 (encSig1Pure 64).2.wire := by
-    change MemoDisj39 interp' S0 gClean23209
-      (DY.TrWire.trWireMsg DY.Libsignal.TripleRatchet.messageVersion (dhPk (tRnd 24 32)) 0 0
-        (encSig1Pure 64).2.ciphertext (pqMsg1Pure 64) DY.TrWire.canonicalVariation)
-    refine memoDisj39_trWireMsg _ _ _ _ _ _ _ mPk24 mCt1 mPqMsg1 ?_
-    change BytesDisj39 (gamma interp' S0 gClean23209 (encSig1Pure 64).2.wire)
-    rw [hwire1, eq_wire1]
-    exact bytesDisj39_of_len_ne (by omega) (by omega)
-  have hSerA_g : gamma interp' S0 gClean23209 stA0Pure.myIk = 0x05#8 :: lit_ikAPk := by
-    dsimp only [stA0Pure, aliceSt, o1Pure, DY.Libsignal.PQXDH.serializedIk, DY.Libsignal.PQXDH.encodeEC,
-      DY.Libsignal.PQXDH.ecKeyType]
-    rw [gamma_concat, hlb5, hpk0, eq_ikAPk]; rfl
-  have hSerB_g : gamma interp' S0 gClean23209 stA0Pure.peerIk = 0x05#8 :: lit_ikBPk := by
-    dsimp only [stA0Pure, aliceSt, o1Pure, DY.Libsignal.PQXDH.serializedIk, DY.Libsignal.PQXDH.encodeEC,
-      DY.Libsignal.PQXDH.ecKeyType]
-    rw [gamma_concat, hlb5, hpk5, eq_ikBPk]; rfl
+    refine memoAll_symEnc hReal (htg40_ck_g.symm ▸ hl_tg40_ck) (by rw [htg40_iv_g, hl_tg40_iv]; omega)
+      mTg40Ck mTg40Iv m31 fun _ _ => ?_
+    rw [htg40_ck_g, htg40_iv_g, hr31]
+    exact mkLen ⟨by omega, by omega⟩
+  have mWire1 : MemoDisj39 interp' S0 gClean23209 (encSig1Pure 64).2.wire :=
+    memoAll_trWireMsg _ _ _ _ _ _ _ mPk24 mCt1 mPqMsg1 fun _ _ => by
+      change P39 _ _ _ (_, _, gamma interp' S0 gClean23209 (encSig1Pure 64).2.wire)
+      rw [hwire1, eq_wire1]; exact mkLen ⟨by omega, by omega⟩
   have mMac1 : MemoDisj39 interp' S0 gClean23209 (encSig1Pure 64).2.mac := by
-    change MemoDisj39 interp' S0 gClean23209
-      (computeMac (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).macKey
-        stA0Pure.myIk stA0Pure.peerIk (encSig1Pure 64).2.wire)
+    change MemoDisj39 interp' S0 gClean23209 (computeMac (trMsgKeys key0Pure (kdfCk stA0Pure.cks).2).macKey stA0Pure.myIk stA0Pure.peerIk (encSig1Pure 64).2.wire)
     unfold computeMac hmac
-    refine memoDisj39_trunc8 (memoDisj39_kdf hReal mTg40Mk
-      (memoDisj39_concat mSerA
-        (memoDisj39_concat mSerB mWire1
-          (bytesDisj39_of_len_ne
-            (by rw [hSerB_g, hwire1, eq_wire1]; simp only [List.length_append, List.length_cons]; omega)
-            (by rw [hSerB_g, hwire1, eq_wire1]; simp only [List.length_append, List.length_cons]; omega)))
-        (bytesDisj39_of_len_ne
-          (by rw [hSerA_g, gamma_concat, hSerB_g, hwire1, eq_wire1]; simp only [List.length_append, List.length_cons]; omega)
-          (by rw [hSerA_g, gamma_concat, hSerB_g, hwire1, eq_wire1]; simp only [List.length_append, List.length_cons]; omega))) ?_)
-    rw [htg40_mk_g, gamma_concat, gamma_concat, hSerA_g, hSerB_g, hwire1, eq_wire1, eq_tg40_fmac]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
-  have mEncMsg1 : MemoDisj39 interp' S0 gClean23209 (encMsg1Pure 64) := by
-    change MemoDisj39 interp' S0 gClean23209 (DY.Concat.concat (encSig1Pure 64).2.wire (encSig1Pure 64).2.mac)
-    refine memoDisj39_concat mWire1 mMac1 ?_
-    rw [hwire1, eq_wire1, hmac1]
-    exact bytesDisj39_of_len_ne
-      (by simp only [List.length_append]; omega)
-      (by simp only [List.length_append]; omega)
-  -- `stB1Pure 64` fields (`rkB1`, `cksB1`, `sid`, `cB'Pure`)
-  have hstBPrk_g : gamma interp' S0 gClean23209
-      (hmac stA0Pure.rk (DY.X25519.agree (dhPk (tRnd 24 32)) (tRnd 38 32))) = lit_stBPrk := by
+    refine memoAll_trunc8 (memoAll_kdf hReal mTg40Mk
+      (memoAll_concat mSerA
+        (memoAll_concat mSerB mWire1 (mkLen (by rw [hSerB_g, hwire1, eq_wire1]; simp only [List.length_append, List.length_cons]; omega)))
+        (mkLen (by rw [hSerA_g, gamma_concat, hSerB_g, hwire1, eq_wire1]; simp only [List.length_append, List.length_cons]; omega)))
+      (by rw [htg40_mk_g, gamma_concat, gamma_concat, hSerA_g, hSerB_g, hwire1, eq_wire1, eq_tg40_fmac]
+          exact mkMem (by simp [concrete39Lit])))
+      (p39_of_lt32 _ _ _ (by simp [List.length_take]))
+  have mEncMsg1 : MemoDisj39 interp' S0 gClean23209 (encMsg1Pure 64) :=
+    memoAll_concat mWire1 mMac1 (mkLen (by
+      change (gamma interp' S0 gClean23209 (encSig1Pure 64).2.wire ++
+              gamma interp' S0 gClean23209 (encSig1Pure 64).2.mac).length ≠ 32 ∧
+             (gamma interp' S0 gClean23209 (encSig1Pure 64).2.wire ++
+              gamma interp' S0 gClean23209 (encSig1Pure 64).2.mac).length ≠ 64
+      rw [hwire1, eq_wire1, hmac1]; simp only [List.length_append]; omega))
+  -- `stB1Pure 64` fields
+  have hstBPrk_g : gamma interp' S0 gClean23209 (hmac stA0Pure.rk (DY.X25519.agree (dhPk (tRnd 24 32)) (tRnd 38 32))) = lit_stBPrk := by
     rw [gamma_hmac_real S0 gClean23209 hReal, hstA0_rk, eq_rkA0_23209, hdhBob_g, eq_stBPrk]
-  have mStBPrk : MemoDisj39 interp' S0 gClean23209
-      (hmac stA0Pure.rk (DY.X25519.agree (dhPk (tRnd 24 32)) (tRnd 38 32))) := by
-    unfold hmac
-    refine memoDisj39_kdf hReal mStA0Rk mDhBob ?_
-    rw [hstA0_rk, eq_rkA0_23209, hdhBob_g, eq_stBPrk]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
-  have hstB1Rk_eq : (stB1Pure 64).rk =
-      hkdfBlock1 (hmac stA0Pure.rk (DY.X25519.agree (dhPk (tRnd 24 32)) (tRnd 38 32)))
-        (lit "WhisperRatchet") := by
-    dsimp only [stB1Pure, stB0'Pure, ratchetState, stB00Pure, bobSt0]
-    rw [stA0Pure_rk_comm]; rfl
-  have hstB1Cks_eq : (stB1Pure 64).cks =
-      hkdfBlock2 (hmac stA0Pure.rk (DY.X25519.agree (dhPk (tRnd 24 32)) (tRnd 38 32)))
-        (lit "WhisperRatchet") := by
-    dsimp only [stB1Pure, stB0'Pure, ratchetState, stB00Pure, bobSt0]
-    rw [stA0Pure_rk_comm]; rfl
+  have mStBPrk : MemoDisj39 interp' S0 gClean23209 (hmac stA0Pure.rk (DY.X25519.agree (dhPk (tRnd 24 32)) (tRnd 38 32))) := by
+    unfold hmac; refine memoAll_kdf hReal mStA0Rk mDhBob ?_
+    rw [hstA0_rk, eq_rkA0_23209, hdhBob_g, eq_stBPrk]; exact mkMem (by simp [concrete39Lit])
+  have hstB1Rk_eq : (stB1Pure 64).rk = hkdfBlock1 (hmac stA0Pure.rk (DY.X25519.agree (dhPk (tRnd 24 32)) (tRnd 38 32))) (lit "WhisperRatchet") := by
+    dsimp only [stB1Pure, stB0'Pure, ratchetState, stB00Pure, bobSt0]; rw [stA0Pure_rk_comm]; rfl
+  have hstB1Cks_eq : (stB1Pure 64).cks = hkdfBlock2 (hmac stA0Pure.rk (DY.X25519.agree (dhPk (tRnd 24 32)) (tRnd 38 32))) (lit "WhisperRatchet") := by
+    dsimp only [stB1Pure, stB0'Pure, ratchetState, stB00Pure, bobSt0]; rw [stA0Pure_rk_comm]; rfl
   have hstB1Rk_g : gamma interp' S0 gClean23209 (stB1Pure 64).rk = lit_rkB1 := by
-    rw [hstB1Rk_eq]; unfold hkdfBlock1
-    rw [gamma_hmac_real S0 gClean23209 hReal, hstBPrk_g, gamma_concat, hWrLbl_g, hlb1, eq_rkB1]
+    rw [hstB1Rk_eq]; unfold hkdfBlock1; rw [gamma_hmac_real S0 gClean23209 hReal, hstBPrk_g, gamma_concat, hWrLbl_g, hlb1, eq_rkB1]
   have mStB1Rk : MemoDisj39 interp' S0 gClean23209 (stB1Pure 64).rk := by
     rw [hstB1Rk_eq]
-    change MemoDisj39 interp' S0 gClean23209 (DY.KdfExtract.kdfExtract
-      (hmac stA0Pure.rk (DY.X25519.agree (dhPk (tRnd 24 32)) (tRnd 38 32)))
-      (DY.Concat.concat (lit "WhisperRatchet") (litByte 1)))
-    refine memoDisj39_kdf hReal mStBPrk
-      (memoDisj39_concat mWrLbl (mLitByte 1)
-        (bytesDisj39_of_allAscii (allAscii_append (hWrLbl_g ▸ hA.2.2.2.1)
-          (by rw [hlb1]; intro c hc; simp at hc; subst hc; decide)))) ?_
-    rw [hstBPrk_g, gamma_concat, hWrLbl_g, hlb1, eq_rkB1]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
+    exact memoAll_hkdfBlock1 hReal mStBPrk mWrLbl (mLb 1)
+      (fun _ _ => mkP (bytesDisj39_of_allAscii (allAscii_append (hWrLbl_g ▸ hA.2.2.2.1) (hAsciiByte _ (by decide)))))
+      (fun _ _ => by rw [hstBPrk_g, hWrLbl_g, eq_rkB1]; exact mkMem (by simp [concrete39Lit]))
   have mStB1Cks : MemoDisj39 interp' S0 gClean23209 (stB1Pure 64).cks := by
     rw [hstB1Cks_eq]
-    change MemoDisj39 interp' S0 gClean23209 (DY.KdfExtract.kdfExtract
-      (hmac stA0Pure.rk (DY.X25519.agree (dhPk (tRnd 24 32)) (tRnd 38 32)))
-      (DY.Concat.concat (hkdfBlock1 (hmac stA0Pure.rk (DY.X25519.agree (dhPk (tRnd 24 32)) (tRnd 38 32))) (lit "WhisperRatchet"))
-        (DY.Concat.concat (lit "WhisperRatchet") (litByte 2))))
-    refine memoDisj39_kdf hReal mStBPrk
-      (memoDisj39_concat (hstB1Rk_eq ▸ mStB1Rk)
-        (memoDisj39_concat mWrLbl (mLitByte 2)
-          (bytesDisj39_of_allAscii (allAscii_append (hWrLbl_g ▸ hA.2.2.2.1)
-            (by rw [hlb2]; intro c hc; simp at hc; subst hc; decide))))
-        (bytesDisj39_of_len_ne
-          (by rw [← hstB1Rk_eq, hstB1Rk_g, gamma_concat, hWrLbl_g, hlb2]; simp only [List.length_append, List.length_singleton]; omega)
-          (by rw [← hstB1Rk_eq, hstB1Rk_g, gamma_concat, hWrLbl_g, hlb2]; simp only [List.length_append, List.length_singleton]; omega))) ?_
-    rw [hstBPrk_g, gamma_concat, gamma_concat, ← hstB1Rk_eq, hstB1Rk_g, hWrLbl_g, hlb2, eq_cksB1]
-    exact bytesDisj39_of_mem (by simp [concrete39Lit])
+    exact memoAll_hkdfBlock2 hReal mStBPrk (hstB1Rk_eq ▸ mStB1Rk) mWrLbl (mLb 2)
+      (fun _ _ => mkP (bytesDisj39_of_allAscii (allAscii_append (hWrLbl_g ▸ hA.2.2.2.1) (hAsciiByte _ (by decide)))))
+      (fun _ _ => mkLen (by rw [← hstB1Rk_eq, hstB1Rk_g, hWrLbl_g]; simp only [List.length_append, List.length_singleton]; omega))
+      (fun _ _ => by rw [hstBPrk_g, ← hstB1Rk_eq, hstB1Rk_g, hWrLbl_g, eq_cksB1]; exact mkMem (by simp [concrete39Lit]))
   have hstB1Sid_eq : (stB1Pure 64).sid = stA0Pure.sid := by
-    dsimp only [stB1Pure, stB0'Pure, ratchetState, stB00Pure, bobSt0, stA0Pure, aliceSt, encSig]
-    rw [x25519Key_dhPk_eq]
-  -- `tMut3_23209` memo classification (`MemoDisj39` + `assumedInjective` ∈ `inj39Bytes`)
-  have mMut3_and_inj :
-      ∀ y ∈ (gamma' interp' S0 gClean23209 tMut3_23209).memo,
-        ((∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ y.2.2) ∧
-         (y.2.2 ∉ pk39Bytes ∨
-          ∃ s ∈ n39DhKeys, y.2.2 = gamma interp' S0 gClean23209 (dhPk s) ∧
-            y.2.1 = (gamma' interp' S0 gClean23209 (dhPk s)).shape)) ∧
-        (assumedInjective y.1 = true → y.2.2 ∈ inj39Bytes) := by
-    intro y hy
-    unfold tMut3_23209 at hy
-    rw [gamma'_concat] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy
+    dsimp only [stB1Pure, stB0'Pure, ratchetState, stB00Pure, bobSt0, stA0Pure, aliceSt, encSig]; rw [x25519Key_dhPk_eq]
+  -- `tMut3_23209` memo classification
+  have hwMut_g : gamma interp' S0 gClean23209 wMut3_23209 = wire3Fast_n39 := by
+    unfold wMut3_23209 gamma; rw [gamma'_trWireMsg]; dsimp only [node]
+    have ha0 : gClean23209.addr (DY.TrWire.trWireMsg 0 (dhPk (tRnd 24 32)) 1 0
+        (litOf ct3Fast_n39) (litOf pq3Fast_n39) DY.TrWire.canonicalVariation) = [] := by
+      dsimp only [gClean23209]
+      rw [Symbolic.BugInjection.Proofs.NaturalRealCommon.Clean5Trace23209Real.isVer4Wire_trWireMsg]; rfl
+    change DY.Libsignal.Composed.Refinement.trWireBytes (gClean23209.addr _) _
+      { version := 0, ratchetKey := gamma interp' S0 gClean23209 (dhPk (tRnd 24 32)), counter := 1, previousCounter := 0,
+        ciphertext := gamma interp' S0 gClean23209 (litOf ct3Fast_n39) } (gamma interp' S0 gClean23209 (litOf pq3Fast_n39)) = wire3Fast_n39
+    rw [ha0, hpk24, eq_dhsAPk, show gamma interp' S0 gClean23209 (litOf ct3Fast_n39) = ct3Fast_n39 from by unfold gamma; rw [gamma'_litOf]; rfl,
+        show gamma interp' S0 gClean23209 (litOf pq3Fast_n39) = pq3Fast_n39 from by unfold gamma; rw [gamma'_litOf]; rfl]
+    exact eq_wire3Fast_n39
+  have mMut3_and_inj : ∀ y ∈ (gamma' interp' S0 gClean23209 tMut3_23209).memo,
+      P39 interp' S0 gClean23209 y ∧ (assumedInjective y.1 = true → y.2.2 ∈ inj39Bytes) := by
+    intro y hy; unfold tMut3_23209 at hy; rw [gamma'_concat] at hy
+    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy
     rcases hy with hy0 | hw | hm
     · rw [hy0]
       refine ⟨?_, fun hai => by rw [assumedInjective_concat] at hai; cases hai⟩
-      have hbody : gamma interp' S0 gClean23209 wMut3_23209 ++ gamma interp' S0 gClean23209 (litOf mac3Fast_n39) =
-          body3Fast_n39 := by
-        have hw_g : gamma interp' S0 gClean23209 wMut3_23209 = wire3Fast_n39 := by
-          unfold wMut3_23209 gamma; rw [gamma'_trWireMsg]
-          dsimp only [node]
-          have ha0 : gClean23209.addr (DY.TrWire.trWireMsg 0 (dhPk (tRnd 24 32)) 1 0
-              (litOf ct3Fast_n39) (litOf pq3Fast_n39) DY.TrWire.canonicalVariation) = [] := by
-            dsimp only [gClean23209]
-            rw [Symbolic.BugInjection.Proofs.NaturalRealCommon.Clean5Trace23209Real.isVer4Wire_trWireMsg]; rfl
-          change DY.Libsignal.Composed.Refinement.trWireBytes (gClean23209.addr _) _
-            { version := 0, ratchetKey := gamma interp' S0 gClean23209 (dhPk (tRnd 24 32)),
-              counter := 1, previousCounter := 0,
-              ciphertext := gamma interp' S0 gClean23209 (litOf ct3Fast_n39) }
-            (gamma interp' S0 gClean23209 (litOf pq3Fast_n39)) = wire3Fast_n39
-          rw [ha0, hpk24, eq_dhsAPk,
-              show gamma interp' S0 gClean23209 (litOf ct3Fast_n39) = ct3Fast_n39 from by unfold gamma; rw [gamma'_litOf]; rfl,
-              show gamma interp' S0 gClean23209 (litOf pq3Fast_n39) = pq3Fast_n39 from by unfold gamma; rw [gamma'_litOf]; rfl]
-          exact eq_wire3Fast_n39
-        rw [hw_g, show gamma interp' S0 gClean23209 (litOf mac3Fast_n39) = mac3Fast_n39 from by unfold gamma; rw [gamma'_litOf]; rfl]
+      have hbody : gamma interp' S0 gClean23209 wMut3_23209 ++ gamma interp' S0 gClean23209 (litOf mac3Fast_n39) = body3Fast_n39 := by
+        rw [hwMut_g, show gamma interp' S0 gClean23209 (litOf mac3Fast_n39) = mac3Fast_n39 from by unfold gamma; rw [gamma'_litOf]; rfl]
         exact eq_body3Fast_n39
-      have hb' : BytesDisj39 body3Fast_n39 := bytesDisj39_of_len_ne (by omega) (by omega)
-      dsimp only
-      change (∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ (gamma interp' S0 gClean23209 wMut3_23209 ++ gamma interp' S0 gClean23209 (litOf mac3Fast_n39))) ∧
-        ((gamma interp' S0 gClean23209 wMut3_23209 ++ gamma interp' S0 gClean23209 (litOf mac3Fast_n39)) ∉ pk39Bytes ∨ _)
-      rw [hbody]; exact ⟨hb'.1, Or.inl hb'.2⟩
-    · unfold wMut3_23209 at hw
-      rw [gamma'_trWireMsg] at hw
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append] at hw
+      change P39 _ _ _ (_, _, gamma interp' S0 gClean23209 wMut3_23209 ++ gamma interp' S0 gClean23209 (litOf mac3Fast_n39))
+      rw [hbody]; exact mkLen ⟨by omega, by omega⟩
+    · unfold wMut3_23209 at hw; rw [gamma'_trWireMsg] at hw
+      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hw
       rcases hw with hw0 | hrk | hct | hpq
-      · rw [hw0]
-        refine ⟨?_, fun hai => by rw [assumedInjective_trWireMsg] at hai; cases hai⟩
-        have ha0 : gClean23209.addr (DY.TrWire.trWireMsg 0 (dhPk (tRnd 24 32)) 1 0
-            (litOf ct3Fast_n39) (litOf pq3Fast_n39) DY.TrWire.canonicalVariation) = [] := by
-          dsimp only [gClean23209]
-          rw [Symbolic.BugInjection.Proofs.NaturalRealCommon.Clean5Trace23209Real.isVer4Wire_trWireMsg]; rfl
-        have hw_g : DY.Libsignal.Composed.Refinement.trWireBytes
-            (gClean23209.addr (DY.TrWire.trWireMsg 0 (dhPk (tRnd 24 32)) 1 0
-              (litOf ct3Fast_n39) (litOf pq3Fast_n39) DY.TrWire.canonicalVariation))
-            DY.TrWire.canonicalVariation
-            { version := (0 : UInt8).toNat
-              ratchetKey := (gamma' interp' S0 gClean23209 (dhPk (tRnd 24 32))).bytes
-              counter := (1 : UInt32).toNat
-              previousCounter := (0 : UInt32).toNat
-              ciphertext := (gamma' interp' S0 gClean23209 (litOf ct3Fast_n39)).bytes }
-            (gamma' interp' S0 gClean23209 (litOf pq3Fast_n39)).bytes = wire3Fast_n39 := by
-          rw [ha0]
-          change DY.Libsignal.Composed.Refinement.trWireBytes [] _
-            { version := 0, ratchetKey := gamma interp' S0 gClean23209 (dhPk (tRnd 24 32)),
-              counter := 1, previousCounter := 0,
-              ciphertext := gamma interp' S0 gClean23209 (litOf ct3Fast_n39) }
-            (gamma interp' S0 gClean23209 (litOf pq3Fast_n39)) = wire3Fast_n39
-          rw [hpk24, eq_dhsAPk,
-              show gamma interp' S0 gClean23209 (litOf ct3Fast_n39) = ct3Fast_n39 from by unfold gamma; rw [gamma'_litOf]; rfl,
-              show gamma interp' S0 gClean23209 (litOf pq3Fast_n39) = pq3Fast_n39 from by unfold gamma; rw [gamma'_litOf]; rfl]
-          exact eq_wire3Fast_n39
-        have hb' : BytesDisj39 wire3Fast_n39 := bytesDisj39_of_len_ne (by omega) (by omega)
-        dsimp only
-        change (∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ DY.Libsignal.Composed.Refinement.trWireBytes _ _ _ _) ∧
-          (DY.Libsignal.Composed.Refinement.trWireBytes _ _ _ _ ∉ pk39Bytes ∨ _)
-        rw [hw_g]; exact ⟨hb'.1, Or.inl hb'.2⟩
+      · rw [hw0]; refine ⟨?_, fun hai => by rw [assumedInjective_trWireMsg] at hai; cases hai⟩
+        have hb' : (gamma' interp' S0 gClean23209 wMut3_23209).bytes = wire3Fast_n39 := hwMut_g
+        unfold wMut3_23209 at hb'; rw [gamma'_trWireMsg] at hb'; dsimp only [node] at hb'
+        change P39 _ _ _ (_, _, DY.Libsignal.Composed.Refinement.trWireBytes _ _ _ _)
+        rw [hb']; exact mkLen ⟨by omega, by omega⟩
       · refine ⟨mPk24 y hrk, fun _ => ?_⟩
         rw [gamma'_dhPk_real S0 gClean23209 hReal (hr24.symm ▸ hl24)] at hrk
         simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hrk
@@ -1974,42 +1298,37 @@ theorem extraAndDhDisjoint_n39_clean5
           rw [hr24]; change dhsAPub_23209 ∈ inj39Bytes; rw [eq_dhsAPk]; simp [inj39Bytes, pk39Bytes]
         · change y ∈ (gamma' interp' S0 gClean23209 (randTerm 24 32)).memo at h24'
           rw [gamma'_randTerm_nz interp' S0 gClean23209 (by decide)] at h24'
-          simp only [node, List.flatMap_nil, List.mem_singleton] at h24'
-          subst h24'
-          change rngDhsFast ∈ inj39Bytes; simp [inj39Bytes]
-      · rw [gamma'_litOf] at hct
-        simp only [node, List.flatMap_nil, List.mem_singleton] at hct
-        subst hct
-        have hb' : BytesDisj39 ct3Fast_n39 := bytesDisj39_of_len_ne (by omega) (by omega)
-        exact ⟨⟨hb'.1, Or.inl hb'.2⟩, fun hai => by rw [assumedInjective_litOf] at hai; cases hai⟩
-      · rw [gamma'_litOf] at hpq
-        simp only [node, List.flatMap_nil, List.mem_singleton] at hpq
-        subst hpq
-        have hb' : BytesDisj39 pq3Fast_n39 := bytesDisj39_of_len_ne (by omega) (by omega)
-        exact ⟨⟨hb'.1, Or.inl hb'.2⟩, fun hai => by rw [assumedInjective_litOf] at hai; cases hai⟩
-    · rw [gamma'_litOf] at hm
-      simp only [node, List.flatMap_nil, List.mem_singleton] at hm
-      subst hm
-      have hb' : BytesDisj39 mac3Fast_n39 := bytesDisj39_of_len_ne (by omega) (by omega)
-      exact ⟨⟨hb'.1, Or.inl hb'.2⟩, fun hai => by rw [assumedInjective_litOf] at hai; cases hai⟩
-  -- Proxy roots of storedStates (`stA0Pure`, `stA1Pure 64`, `stB1Pure 64`)
+          simp only [node, List.flatMap_nil, List.mem_singleton] at h24'; subst h24'
+          change gClean23209.σ 24 32 ∈ inj39Bytes
+          rw [← gamma_randTerm_nz interp' S0 gClean23209 (by decide), show randTerm 24 32 = tRnd 24 32 from rfl, hr24]
+          simp [inj39Bytes]
+      · rw [gamma'_litOf] at hct; simp only [node, List.flatMap_nil, List.mem_singleton] at hct; subst hct
+        exact ⟨mkLen ⟨by omega, by omega⟩, fun hai => by rw [assumedInjective_litOf] at hai; cases hai⟩
+      · rw [gamma'_litOf] at hpq; simp only [node, List.flatMap_nil, List.mem_singleton] at hpq; subst hpq
+        exact ⟨mkLen ⟨by omega, by omega⟩, fun hai => by rw [assumedInjective_litOf] at hai; cases hai⟩
+    · rw [gamma'_litOf] at hm; simp only [node, List.flatMap_nil, List.mem_singleton] at hm; subst hm
+      exact ⟨mkLen ⟨by omega, by omega⟩, fun hai => by rw [assumedInjective_litOf] at hai; cases hai⟩
+  -- Proxy roots of storedStates
   have mStRoots : ∀ ls ∈ storedStates r0 (t9Clean 64),
       (∀ p ∈ trStateProxyRoots ls, MemoDisj39 interp' S0 gClean23209 p) ∧
       gamma interp' S0 gClean23209 (stateAnchorPair ls).1 ∈ anchor39Keys := by
     rw [storedStates_t9Clean ha hb hopk]
     have hancA : gamma interp' S0 gClean23209 (stateAnchorPair ⟨"alice", stA0Pure⟩).1 ∈ anchor39Keys := by
-      change gamma interp' S0 gClean23209 o1Pure.keys.ck ∈ anchor39Keys
-      rw [hck0, eq_ck0_23209]; simp [anchor39Keys]
+      change gamma interp' S0 gClean23209 o1Pure.keys.ck ∈ anchor39Keys; rw [hck0, eq_ck0_23209]; simp [anchor39Keys]
     have hancB : gamma interp' S0 gClean23209 (stateAnchorPair ⟨"bob", stB1Pure 64⟩).1 ∈ anchor39Keys := by
-      change gamma interp' S0 gClean23209 (cB'Pure 64).chainKey ∈ anchor39Keys
-      rw [cB'Pure_chainKey_eq, hstA1_cks, eq_cksA1_23209]; simp [anchor39Keys]
+      change gamma interp' S0 gClean23209 (cB'Pure 64).chainKey ∈ anchor39Keys; rw [cB'Pure_chainKey_eq, hstA1_cks, eq_cksA1_23209]; simp [anchor39Keys]
+    have hStrP : ∀ s, s = "alice" ∨ s = "bob" →
+        P39 interp' S0 gClean23209 (DY.Literal.literalToBytes s.toUTF8, DY.Literal.literalToBytes s.toUTF8, ofByteArray s.toUTF8) := by
+      intro s hs; apply mkP; apply bytesDisj39_of_allAscii; rw [ofByteArray_toUTF8_eq_shift]
+      rcases hs with rfl | rfl
+      · exact hA.1
+      · exact hA.2.1
     have hProxyHelper : ∀ (ls : DY.PersistentLocalState.LocalState TRState),
         (ls.participant = "alice" ∨ ls.participant = "bob") →
         (ls.state.peer = "alice" ∨ ls.state.peer = "bob") →
         (∀ c ∈ ls.state.recv, c.rIdx < 20) →
         (∀ t ∈ [ls.state.myIk, ls.state.peerIk, ls.state.rk, ls.state.dhs, ls.state.cks,
-            ls.state.sid, ls.state.spqr] ++
-            ls.state.recv.flatMap (fun c => [c.ratchetKey, c.chainKey]),
+            ls.state.sid, ls.state.spqr] ++ ls.state.recv.flatMap (fun c => [c.ratchetKey, c.chainKey]),
           MemoDisj39 interp' S0 gClean23209 t) →
         ∀ p ∈ trStateProxyRoots ls, MemoDisj39 interp' S0 gClean23209 p := by
       intro ls hp1 hp2 hrc hcore p hp
@@ -2017,78 +1336,49 @@ theorem extraAndDhDisjoint_n39_clean5
           MemoDisj39 interp' S0 gClean23209 (stateAnchorPair ls).2 := by
         unfold stateAnchorPair
         cases hgl : ls.state.recv.getLast? with
-        | none =>
-          exact ⟨hcore _ (by simp), memoDisj39_lit .empty (bytesDisj39_of_len_ne (by simp [ofByteArray]) (by simp [ofByteArray]))⟩
+        | none => exact ⟨hcore _ (by simp), memoAll_lit .empty (p39_of_lt32 _ _ _ (by simp [ofByteArray]))⟩
         | some cLast =>
-          have hc : cLast ∈ ls.state.recv := List.mem_of_getLast? hgl
+          have hc := List.mem_of_getLast? hgl
           exact ⟨hcore _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨cLast, hc, by simp⟩)),
-            memoDisj39_recvTailTerm cLast (hrc cLast hc)⟩
+            memoAll_recvTailTerm p39_of_lt32 cLast (hrc cLast hc)⟩
       unfold trStateProxyRoots at hp
       simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_flatMap] at hp
       rcases hp with ((((((((((h | h) | h) | h) | h) | h) | h) | h) | h) | h) | h)
-      · exact (memoDisj39_bool_mem true h).1
-      · exact (memoDisj39_bool_mem false h).1
-      · rcases hp1 with h' | h' <;> rw [h'] at h
-        · exact memoDisj39_slowString_ascii "alice" hA.1 h
-        · exact memoDisj39_slowString_ascii "bob" hA.2.1 h
-      · rcases hp2 with h' | h' <;> rw [h'] at h
-        · exact memoDisj39_slowString_ascii "alice" hA.1 h
-        · exact memoDisj39_slowString_ascii "bob" hA.2.1 h
+      · exact (memoAll_bool_serialize p39_of_lt32 true h).1
+      · exact (memoAll_bool_serialize p39_of_lt32 false h).1
+      · exact memoAll_slowString_serialize p39_of_lt32 _ (hStrP _ hp1) h
+      · exact memoAll_slowString_serialize p39_of_lt32 _ (hStrP _ hp2) h
       · rcases h with rfl | rfl | rfl | rfl | rfl <;> exact hcore _ (by simp)
-      · exact (memoDisj39_uint32_mem _ h).1
-      · exact (memoDisj39_uint32_mem _ h).1
+      · exact (memoAll_uint32_serialize p39_of_lt32 _ h).1
+      · exact (memoAll_uint32_serialize p39_of_lt32 _ h).1
       · subst h; exact hcore _ (by simp)
-      · exact (memoDisj39_slowNat_mem _ h).1
+      · exact (memoAll_slowNat_serialize p39_of_lt32 _ h).1
       · rcases h with rfl | rfl | rfl | rfl
         · exact hcore _ (by simp)
-        · exact memoDisj39_lit .empty (bytesDisj39_of_len_ne (by simp [ofByteArray]) (by simp [ofByteArray]))
+        · exact memoAll_lit .empty (p39_of_lt32 _ _ _ (by simp [ofByteArray]))
         · exact hancM.1
         · exact hancM.2
       · obtain ⟨c, hc, hcm⟩ := h
         rcases hcm with ((rfl | rfl) | h1) | h2
         · exact hcore _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨c, hc, by simp⟩))
         · exact hcore _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨c, hc, by simp⟩))
-        · exact (memoDisj39_uint32_mem _ h1).1
-        · exact (memoDisj39_slowNat_mem _ h2).1
-    intro ls hls
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hls
+        · exact (memoAll_uint32_serialize p39_of_lt32 _ h1).1
+        · exact (memoAll_slowNat_serialize p39_of_lt32 _ h2).1
+    intro ls hls; simp only [List.mem_cons, List.not_mem_nil, or_false] at hls
     rcases hls with rfl | rfl | rfl
     · refine ⟨hProxyHelper _ (Or.inl rfl) (Or.inr rfl)
         (fun c hc => by simp [stA0Pure, aliceSt] at hc; subst hc; decide) ?_, hancA⟩
-      intro t ht
-      simp only [stA0Pure, aliceSt, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at ht
+      intro t ht; simp only [stA0Pure, aliceSt, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at ht
       rcases ht with (rfl | rfl | rfl | rfl | rfl | rfl | rfl) | (rfl | rfl)
-      · exact mSerA
-      · exact mSerB
-      · exact mStA0Rk
-      · exact m24
-      · exact mStA0Cks
-      · exact mStA0Sid
-      · exact mSpqrA0
-      · exact mPk10
-      · exact mCk0
+      all_goals first | exact mSerA | exact mSerB | exact mStA0Rk | exact m24 | exact mStA0Cks | exact mStA0Sid | exact mSpqrA0 | exact mPk10 | exact mCk0
     · refine ⟨hProxyHelper _ (Or.inl rfl) (Or.inr rfl)
         (fun c hc => by simp [stA1Pure, encSt, stA0Pure, aliceSt] at hc; subst hc; decide) ?_, hancA⟩
-      intro t ht
-      simp only [stA1Pure, encSt, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at ht
-      rcases ht with (rfl | rfl | rfl | rfl | rfl | rfl | rfl) | hrec
-      · exact mSerA
-      · exact mSerB
-      · exact mStA0Rk
-      · exact m24
-      · exact mStA1Cks
-      · exact mStA0Sid
-      · exact mSpqrA1
-      · simp only [stA0Pure, aliceSt, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.not_mem_nil, or_false] at hrec
-        rcases hrec with rfl | rfl
-        · exact mPk10
-        · exact mCk0
+      intro t ht; simp only [stA1Pure, encSt, stA0Pure, aliceSt, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at ht
+      rcases ht with (rfl | rfl | rfl | rfl | rfl | rfl | rfl) | (rfl | rfl)
+      all_goals first | exact mSerA | exact mSerB | exact mStA0Rk | exact m24 | exact mStA1Cks | exact mStA0Sid | exact mSpqrA1 | exact mPk10 | exact mCk0
     · refine ⟨hProxyHelper _ (Or.inr rfl) (Or.inl rfl)
         (fun c hc => by simp [stB1Pure, cB'Pure] at hc; subst hc; decide) ?_, hancB⟩
-      intro t ht
-      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_flatMap] at ht
+      intro t ht; simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_flatMap] at ht
       rcases ht with (rfl | rfl | rfl | rfl | rfl | rfl | rfl) | ⟨c, hc, hcm⟩
       · exact mSerB
       · exact mSerA
@@ -2102,8 +1392,7 @@ theorem extraAndDhDisjoint_n39_clean5
         · exact mPk24
         · rw [cB'Pure_chainKey_eq]; exact mStA1Cks
   -- Unpack `cert_extra39`
-  have hcert := cert_extra39
-  unfold checkExtra39Bool at hcert
+  have hcert := cert_extra39; unfold checkExtra39Bool at hcert
   simp only [Bool.and_eq_true, List.all_eq_true] at hcert
   obtain ⟨⟨⟨⟨⟨_, _⟩, hExAnc⟩, hExPair⟩, hExLit⟩, hInjEx⟩ := hcert
   have hPk38_lit : gamma interp' S0 gClean23209 (dhPk (tRnd 38 32)) = lit_dhsBPk := by
@@ -2122,26 +1411,19 @@ theorem extraAndDhDisjoint_n39_clean5
     intro s₁ hs₁ s₂ hs₂ hgam
     have hpk22' : gamma interp' S0 gClean23209 (dhPk (tRnd 22 32)) = ekAPub_23209 := hpk22
     simp only [n39DhKeys, List.mem_cons, List.not_mem_nil, or_false] at hs₁ hs₂
-    rcases hs₁ with rfl | rfl | rfl | rfl | rfl | rfl <;>
-      rcases hs₂ with rfl | rfl | rfl | rfl | rfl | rfl
+    rcases hs₁ with rfl | rfl | rfl | rfl | rfl | rfl <;> rcases hs₂ with rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | rfl
-      | (try rw [hpk0, eq_ikAPk] at hgam
-         try rw [hpk5, eq_ikBPk] at hgam
-         try rw [hpk10, eq_spkBPk] at hgam
-         try rw [hpk22', eq_ekPk] at hgam
-         try rw [hpk24, eq_dhsAPk] at hgam
-         try rw [hPk38_lit] at hgam
+      | ((try rw [hpk0, eq_ikAPk] at hgam)
+         (try rw [hpk5, eq_ikBPk] at hgam)
+         (try rw [hpk10, eq_spkBPk] at hgam)
+         (try rw [hpk22', eq_ekPk] at hgam)
+         (try rw [hpk24, eq_dhsAPk] at hgam)
+         (try rw [hPk38_lit] at hgam)
          exact absurd (congrArg List.head? hgam) (by decide))
-  have hAllMemo :
-      ∀ y ∈ (prefixTerms r0 (t9Clean 64) (visClean5 64) ++ [tMut3_23209]).flatMap
-        (fun t => (gamma' interp' S0 gClean23209 t).memo),
-        (∀ e ∈ shiftExtraLeavesKg keygenSetup false, e.2.2 ≠ y.2.2) ∧
-        (y.2.2 ∉ pk39Bytes ∨
-          ∃ s ∈ n39DhKeys, y.2.2 = gamma interp' S0 gClean23209 (dhPk s) ∧
-            y.2.1 = (gamma' interp' S0 gClean23209 (dhPk s)).shape) := by
-    intro y hy
-    rw [List.flatMap_append] at hy
+  have hAllMemo : ∀ y ∈ (prefixTerms r0 (t9Clean 64) (visClean5 64) ++ [tMut3_23209]).flatMap
+        (fun t => (gamma' interp' S0 gClean23209 t).memo), P39 interp' S0 gClean23209 y := by
+    intro y hy; rw [List.flatMap_append] at hy
     rcases List.mem_append.mp hy with hy_pref | hy_new
     · obtain ⟨t, ht, hmy⟩ := List.mem_flatMap.mp hy_pref
       dsimp only [prefixTerms, principalTerms] at ht
@@ -2155,25 +1437,17 @@ theorem extraAndDhDisjoint_n39_clean5
         · exact mEncMsg1 y hmy
       · rcases serialize_localTR_memo interp' S0 gClean23209 ls hmy with ⟨p, hp, hmp⟩ | ⟨_, hsuf⟩
         · exact (mStRoots ls hls).1 p hp y hmp
-        · refine ⟨fun e he heq => ?_, Or.inl fun hpk => ?_⟩
-          · rw [← heq] at hsuf
-            have hni := not_isInfix_of_bool (eq_false_of_not_eq_true (hExAnc e he _ (mStRoots ls hls).2))
-            exact not_isSuffix_of_not_isInfix hni hsuf
-          · have hni := not_isInfix_of_bool (eq_false_of_not_eq_true
-              ((hInjEx y.2.2 (List.mem_append_left _ hpk)).1.1.2 _ (mStRoots ls hls).2))
-            exact not_isSuffix_of_not_isInfix hni hsuf
+        · exact ⟨fun e he heq => not_isSuffix_of_not_isInfix (not_isInfix_of_bool
+              (eq_false_of_not_eq_true (hExAnc e he _ (mStRoots ls hls).2))) (heq ▸ hsuf),
+            Or.inl fun hpk => not_isSuffix_of_not_isInfix (not_isInfix_of_bool
+              (eq_false_of_not_eq_true ((hInjEx y.2.2 (List.mem_append_left _ hpk)).1.1.2 _ (mStRoots ls hls).2))) hsuf⟩
       · simp only [pqSecrets7003, List.mem_cons, List.not_mem_nil, or_false] at hsec
         rcases hsec with rfl | rfl | rfl | rfl
-        · exact serialize_pqxdh_memo_n39 interp' S0 gClean23209 _ (Or.inl rfl) m0
-            (by change gamma interp' S0 gClean23209 (tRnd 0 32) ∈ anchor39Keys; rw [hr0]; simp [anchor39Keys]) y hmy
-        · exact serialize_pqxdh_memo_n39 interp' S0 gClean23209 _ (Or.inr rfl) m5
-            (by change gamma interp' S0 gClean23209 (tRnd 5 32) ∈ anchor39Keys; rw [hr5]; simp [anchor39Keys]) y hmy
-        · exact serialize_pqxdh_memo_n39 interp' S0 gClean23209 _ (Or.inr rfl) m10
-            (by change gamma interp' S0 gClean23209 (tRnd 10 32) ∈ anchor39Keys; rw [hr10]; simp [anchor39Keys]) y hmy
-        · exact serialize_pqxdh_memo_n39 interp' S0 gClean23209 _ (Or.inr rfl) m16
-            (by change gamma interp' S0 gClean23209 (tRnd 16 64) ∈ anchor39Keys; rw [hr16]; simp [anchor39Keys]) y hmy
-      · simp only [List.mem_singleton] at hpt; subst hpt
-        exact m31 y hmy
+        · exact serialize_pqxdh_memo_n39 interp' S0 gClean23209 _ (Or.inl rfl) m0 (by change gamma _ _ _ (tRnd 0 32) ∈ _; rw [hr0]; simp [anchor39Keys]) y hmy
+        · exact serialize_pqxdh_memo_n39 interp' S0 gClean23209 _ (Or.inr rfl) m5 (by change gamma _ _ _ (tRnd 5 32) ∈ _; rw [hr5]; simp [anchor39Keys]) y hmy
+        · exact serialize_pqxdh_memo_n39 interp' S0 gClean23209 _ (Or.inr rfl) m10 (by change gamma _ _ _ (tRnd 10 32) ∈ _; rw [hr10]; simp [anchor39Keys]) y hmy
+        · exact serialize_pqxdh_memo_n39 interp' S0 gClean23209 _ (Or.inr rfl) m16 (by change gamma _ _ _ (tRnd 16 64) ∈ _; rw [hr16]; simp [anchor39Keys]) y hmy
+      · simp only [List.mem_singleton] at hpt; subst hpt; exact m31 y hmy
     · simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at hy_new
       exact (mMut3_and_inj y hy_new).1
   have hInjDisj : ∀ {b : HwBytes}, b ∈ inj39Bytes →
@@ -2181,57 +1455,34 @@ theorem extraAndDhDisjoint_n39_clean5
       (∀ ls ∈ storedStates r0 (t9Clean 64),
         ¬ ((gamma interp' S0 gClean23209 (stateAnchorPair ls).1 ++
             gamma interp' S0 gClean23209 (stateAnchorPair ls).2) <:+ b)) ∧
-      b.length ≠ 1 ∧
-      (∀ lb ∈ shiftPqxdhSerNameBytes, b ≠ lb) := by
-    intro b hb_in
-    have h1 := hInjEx b hb_in
-    refine ⟨fun e he hsub => ?_, fun ls hls => ?_, bne_iff_ne.mp h1.1.2,
-      fun lb hlb => bne_iff_ne.mp (h1.2 lb hlb)⟩
-    · have h2 := eq_false_of_not_eq_true (h1.1.1.1 e he)
-      obtain ⟨hlen, hdrop⟩ := suffix_drop_eq hsub
-      rw [decide_eq_true hlen, Bool.true_and, beq_eq_false_iff_ne] at h2
-      exact h2 hdrop
-    · have hni := not_isInfix_of_bool (eq_false_of_not_eq_true (h1.1.1.2 _ (mStRoots ls hls).2))
-      exact not_isSuffix_of_not_isInfix hni
+      b.length ≠ 1 ∧ (∀ lb ∈ shiftPqxdhSerNameBytes, b ≠ lb) := by
+    intro b hb_in; have h1 := hInjEx b hb_in
+    refine ⟨fun e he hsub => ?_, fun ls hls => not_isSuffix_of_not_isInfix
+        (not_isInfix_of_bool (eq_false_of_not_eq_true (h1.1.1.2 _ (mStRoots ls hls).2))),
+      bne_iff_ne.mp h1.1.2, fun lb hlb => bne_iff_ne.mp (h1.2 lb hlb)⟩
+    have h2 := eq_false_of_not_eq_true (h1.1.1.1 e he)
+    obtain ⟨hlen, hdrop⟩ := suffix_drop_eq hsub
+    rw [decide_eq_true hlen, Bool.true_and, beq_eq_false_iff_ne] at h2; exact h2 hdrop
   refine ⟨⟨?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_⟩⟩
-  · -- (1) `∀ e ∈ extraLeaves, ∀ y ∈ allMemo0, e.2.2 ≠ y.2.2`
-    intro e he y hy
-    have hy' : y ∈ (prefixTerms r0 (t9Clean 64) (visClean5 64) ++ [tMut3_23209]).flatMap
-        (fun t => (gamma' interp' S0 gClean23209 t).memo) := by rw [List.flatMap_append]; exact hy
-    exact (hAllMemo y hy').1 e he
-  · -- (2) `∀ e ∈ extraLeaves, ∀ ls ∈ storedStates, ¬ IsSuffix (anchor ls) e.2.2`
-    intro e he ls hls
-    have hni := not_isInfix_of_bool (eq_false_of_not_eq_true (hExAnc e he _ (mStRoots ls hls).2))
-    exact not_isSuffix_of_not_isInfix hni
-  · -- (3) Pairwise non-suffix among `extraLeaves`
-    intro e₁ he₁ e₂ he₂ hsub
+  · intro e he y hy; exact (hAllMemo y (by rw [List.flatMap_append]; exact hy)).1 e he
+  · intro e he ls hls
+    exact not_isSuffix_of_not_isInfix (not_isInfix_of_bool (eq_false_of_not_eq_true (hExAnc e he _ (mStRoots ls hls).2)))
+  · intro e₁ he₁ e₂ he₂ hsub
     have h1 := hExPair e₁ he₁ e₂ he₂
     simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h1
     rcases h1 with ⟨⟨h1a, h1b⟩, h1c⟩ | h
     · exact ⟨h1a, h1b, h1c⟩
     · obtain ⟨hlen, hdrop⟩ := suffix_drop_eq hsub
-      have hf := eq_false_of_not_eq_true h
-      rw [decide_eq_true hlen, Bool.true_and, beq_eq_false_iff_ne] at hf
+      have hf := eq_false_of_not_eq_true h; rw [decide_eq_true hlen, Bool.true_and, beq_eq_false_iff_ne] at hf
       exact absurd hdrop hf
-  · -- (4) Extra leaves length ≠ 1 and ∉ `shiftPqxdhSerNameBytes`
-    intro e he
-    have h1 := hExLit e he
-    exact ⟨bne_iff_ne.mp h1.1, fun lb hlb => bne_iff_ne.mp (h1.2 lb hlb)⟩
-  · -- (5) `inj39Bytes` disjoint from extra leaves, anchors, len 1, names
-    intro y hy hinj
-    simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at hy
+  · intro e he; exact ⟨bne_iff_ne.mp (hExLit e he).1, fun lb hlb => bne_iff_ne.mp ((hExLit e he).2 lb hlb)⟩
+  · intro y hy hinj; simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at hy
     exact hInjDisj ((mMut3_and_inj y hy).2 hinj)
-  · -- `DhKeysDisjoint` (1)
-    intro s hs y hy hbytes
+  · intro s hs y hy hbytes
     rcases (hAllMemo y hy).2 with hnot | ⟨s', hs', heq_b, heq_sh⟩
     · exact absurd (hbytes ▸ hDhInPk s hs) hnot
-    · have hss : s = s' := hDhInj s hs s' hs' (hbytes.trans heq_b)
-      rw [hss, heq_sh]
-  · -- `DhKeysDisjoint` (2)
-    intro s₁ hs₁ s₂ hs₂ hbytes
-    rw [hDhInj s₁ hs₁ s₂ hs₂ hbytes]
-  · -- `DhKeysDisjoint` (3)
-    intro s hs
-    exact hInjDisj (List.mem_append_left _ (hDhInPk s hs))
+    · rw [hDhInj s hs s' hs' (hbytes.trans heq_b), heq_sh]
+  · intro s₁ hs₁ s₂ hs₂ hbytes; rw [hDhInj s₁ hs₁ s₂ hs₂ hbytes]
+  · intro s hs; exact hInjDisj (List.mem_append_left _ (hDhInPk s hs))
 
 end Symbolic.BugInjection.Disproofs.Impl.N39SignalMessageVersionLowNibbleMask.NodesHelper

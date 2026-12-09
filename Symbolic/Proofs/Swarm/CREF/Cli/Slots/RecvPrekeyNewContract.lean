@@ -34,6 +34,9 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.Cli.Slots
 
+open DY.Libsignal.TripleRatchet.Refinement (clamp)
+open SignalPqxdh.Model (acceptKeys)
+
 cref_open
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoVerification CryptoVerification.LibsignalSessionRepr
@@ -59,11 +62,9 @@ private theorem ite_none_eq_some_iff {c : Prop} [Decidable c] {α : Type} {x : O
   by_cases hc : c <;> simp [hc]
 
 theorem rpkNew_acceptKeys_some_guards {P : SignalPqxdh.Primitives}
-    {inp : SignalPqxdh.AcceptKeysInput} {dk : SignalPqxdh.DRKey}
-    (hacc : SignalPqxdh.Model.acceptKeys P inp = some dk) :
-    P.isCanonical inp.hdr.ekAPk = true ∧
-      P.x25519 inp.ikBSk inp.hdr.ekAPk ≠ List.replicate 32 0 := by
-  unfold SignalPqxdh.Model.acceptKeys at hacc
+    {inp : SignalPqxdh.AcceptKeysInput} {dk : SignalPqxdh.DRKey} (hacc : acceptKeys P inp = some dk) :
+    P.isCanonical inp.hdr.ekAPk = true ∧ P.x25519 inp.ikBSk inp.hdr.ekAPk ≠ List.replicate 32 0 := by
+  unfold acceptKeys at hacc
   simp only [bind, option_bind_guard, ite_none_eq_some_iff] at hacc
   rcases hacc with ⟨_, _, _, _, hcanon, _, hdh2, _⟩
   exact ⟨hcanon, bne_iff_ne.mp hdh2⟩
@@ -72,17 +73,12 @@ theorem rpkNew_acceptKeys_some_guards {P : SignalPqxdh.Primitives}
 accepting `SignalPqxdh.Model.acceptKeys` call. -/
 theorem rpkNew_acceptKeys_baseKey_ok
     {interp : ExternInterpretation} {P : PEParams} {X : UnreachedPqxdhPrimitives} {r : ProtocolSetup}
-    (hhooks : ModelAgree interp P)
-    (hExt : ExternContractsHoldCli interp)
-    (hwf : ProtocolSetupWF r)
+    (hhooks : ModelAgree interp P) (hExt : ExternContractsHoldCli interp) (hwf : ProtocolSetupWF r)
     {inp : SignalPqxdh.AcceptKeysInput} {dk : SignalPqxdh.DRKey}
-    {p : PreKeyFields} {bk32 : HwBytes}
-    (hbk_len : bk32.length = 32)
-    (hbk_take : p.baseKey.take 33 = 5#8 :: bk32)
-    (hdr_ek : inp.hdr.ekAPk = toU8 bk32)
-    (hdh2_eq : ofU8 ((modelPrims X P).x25519 inp.ikBSk inp.hdr.ekAPk) =
+    {p : PreKeyFields} {bk32 : HwBytes} (hbk_len : bk32.length = 32) (hbk_take : p.baseKey.take 33 = 5#8 :: bk32)
+    (hdr_ek : inp.hdr.ekAPk = toU8 bk32) (hdh2_eq : ofU8 ((modelPrims X P).x25519 inp.ikBSk inp.hdr.ekAPk) =
       TR.dhAgreeBytes interp (secretBytes r 1) bk32)
-    (hacc : SignalPqxdh.Model.acceptKeys (modelPrims X P) inp = some dk) :
+    (hacc : acceptKeys (modelPrims X P) inp = some dk) :
     ((p.baseKey.take 33).drop 1).length = 32 ∧
       DY.X25519.leValue (((p.baseKey.take 33).drop 1).map BitVec.toNat) < DY.X25519.p25519 ∧
       DY.X25519.isLowOrderKey (((p.baseKey.take 33).drop 1).map BitVec.toNat) = false ∧
@@ -97,20 +93,17 @@ theorem rpkNew_acceptKeys_baseKey_ok
     exact hcanon
   obtain ⟨hlt, htf⟩ := isCanonical_modelPrims_inv hhooks X bkV hcanon_vec
   have hsk1_len : (secretBytes r 1).length = 32 := (secretBytes_length_bob hwf).2.1
-  have hclamp_len : (DY.Libsignal.TripleRatchet.Refinement.clamp (secretBytes r 1)).length = 32 := by
-    simp [DY.Libsignal.TripleRatchet.Refinement.clamp, hsk1_len]
+  have hclamp_len : (clamp (secretBytes r 1)).length = 32 := by
+    simp [clamp, hsk1_len]
   have hlow : DY.X25519.isLowOrderKey (bk32.map BitVec.toNat) = false := by
     cases hl : DY.X25519.isLowOrderKey (bk32.map BitVec.toNat)
     · rfl
     · exfalso
-      have hz := (hExt.1.x25519_agreement_zero_iff_low_order
-        (DY.Libsignal.TripleRatchet.Refinement.clamp (secretBytes r 1)) bk32 hclamp_len hbk_len).mpr hl
-      have hdh2_zero : ofU8 ((modelPrims X P).x25519 inp.ikBSk inp.hdr.ekAPk) =
-          List.replicate 32 0#8 := by
+      have hz := (hExt.1.x25519_agreement_zero_iff_low_order (clamp (secretBytes r 1)) bk32 hclamp_len hbk_len).mpr hl
+      have hdh2_zero : ofU8 ((modelPrims X P).x25519 inp.ikBSk inp.hdr.ekAPk) = List.replicate 32 0#8 := by
         rw [hdh2_eq]
         simpa [TR.dhAgreeBytes] using hz
-      have hdh2_u8 : (modelPrims X P).x25519 inp.ikBSk inp.hdr.ekAPk =
-          List.replicate 32 0 := by
+      have hdh2_u8 : (modelPrims X P).x25519 inp.ikBSk inp.hdr.ekAPk = List.replicate 32 0 := by
         have h := congrArg toU8 hdh2_zero
         rw [toU8_ofU8_id] at h
         simpa [toU8] using h
@@ -119,40 +112,33 @@ theorem rpkNew_acceptKeys_baseKey_ok
 
 theorem rpkNew_acceptKeys_baseKey_ok_of_idPriv
     {interp : ExternInterpretation} {P : PEParams} {X : UnreachedPqxdhPrimitives} {r : ProtocolSetup}
-    (hhooks : ModelAgree interp P)
-    (hExt : ExternContractsHoldCli interp)
-    (hwf : ProtocolSetupWF r)
+    (hhooks : ModelAgree interp P) (hExt : ExternContractsHoldCli interp) (hwf : ProtocolSetupWF r)
     {me : LocalIdentity} {k : ResponderPreKeySecrets} {m : PreKeyMessageFields} {dk : SignalPqxdh.DRKey} {p : PreKeyFields}
     (hid : me.idPriv = Symbolic.Swarm.TRREF.SpqrSemOf.bytesToVec 32 (secretBytes r 1))
-    (hbk_take : p.baseKey.take 33 = djbKey m.baseKey)
-    (hacc : SignalPqxdh.Model.acceptKeys (modelPrims X P)
+    (hbk_take : p.baseKey.take 33 = djbKey m.baseKey) (hacc : acceptKeys (modelPrims X P)
       (acceptInput P me k m) = some dk) :
     ((p.baseKey.take 33).drop 1).length = 32 ∧
       DY.X25519.leValue (((p.baseKey.take 33).drop 1).map BitVec.toNat) < DY.X25519.p25519 ∧
       DY.X25519.isLowOrderKey (((p.baseKey.take 33).drop 1).map BitVec.toNat) = false ∧
       DY.Libsignal.PQXDH.Refinement.X25519TorsionFree ((p.baseKey.take 33).drop 1) := by
   have hsk1_len : (secretBytes r 1).length = 32 := (secretBytes_length_bob hwf).2.1
-  have hdh2 : ofU8 ((modelPrims X P).x25519
-      (acceptInput P me k m).ikBSk (acceptInput P me k m).hdr.ekAPk) =
+  have hdh2 : ofU8 ((modelPrims X P).x25519 (acceptInput P me k m).ikBSk (acceptInput P me k m).hdr.ekAPk) =
       TR.dhAgreeBytes interp (secretBytes r 1) m.baseKey.toList := by
-    change ofU8 ((modelPrims X P).x25519
-      (vecU8 (keyPairOf P.C me.idPriv).privateKey.bytes) (vecU8 m.baseKey)) = _
+    change ofU8 ((modelPrims X P).x25519 (vecU8 (keyPairOf P.C me.idPriv).privateKey.bytes) (vecU8 m.baseKey)) = _
     rw [hid]
     exact x25519_modelPrims_keyPairOf_bytesToVec hhooks X hsk1_len m.baseKey
   exact rpkNew_acceptKeys_baseKey_ok hhooks hExt hwf m.baseKey.toList_length hbk_take rfl hdh2 hacc
 
 /-! ## SHA-256, HMAC, and HKDF Key Derivation Equivalence -/
 
-private theorem ofU8_append_rpnc579 (xs ys : List UInt8) :
-    ofU8 (xs ++ ys) = ofU8 xs ++ ofU8 ys := by
+private theorem ofU8_append_rpnc579 (xs ys : List UInt8) : ofU8 (xs ++ ys) = ofU8 xs ++ ofU8 ys := by
   simp [ofU8]
 
 private theorem ofU8_replicate_rpnc579 (n : Nat) (b : UInt8) :
     ofU8 (List.replicate n b) = List.replicate n b.toBitVec := by
   simp [ofU8]
 
-private theorem ofU8_length_rpnc579 (xs : List UInt8) :
-    (ofU8 xs).length = xs.length := by
+private theorem ofU8_length_rpnc579 (xs : List UInt8) : (ofU8 xs).length = xs.length := by
   simp [ofU8]
 
 private theorem fitBytesRef_of_length_eq_local {n : Nat} {bs : List UInt8} (h : bs.length = n) :
@@ -165,8 +151,7 @@ private theorem sha256Ref_length_local (P : SignalPqxdh.Primitives) (msg : List 
     (SignalPqxdh.sha256Ref P msg).length = 32 :=
   SignalPqxdh.fitBytesRef_length 32 _
 
-private theorem beWord32_toBEBytes4_rpnc579 (w : BitVec 32) :
-    beWord 32 (HMAC.toBEBytes 4 w) 0 = w :=
+private theorem beWord32_toBEBytes4_rpnc579 (w : BitVec 32) : beWord 32 (HMAC.toBEBytes 4 w) 0 = w :=
   _root_.Symbolic.Swarm.CREF.Cli.Slots.beWord32_toBEBytes4 w
 
 private theorem sha256StateBytes_length_rpnc579 : ∀ h : HMAC.ShaState, (sha256StateBytes h).length = 32
@@ -176,8 +161,7 @@ private theorem fitBytesRef_32_sha256StateBytes (h : HMAC.ShaState) :
     SignalPqxdh.fitBytesRef 32 (sha256StateBytes h) = sha256StateBytes h :=
   fitBytesRef_of_length_eq_local (sha256StateBytes_length_rpnc579 h)
 
-private theorem sha256StateOf_sha256StateBytes_rpnc579 : ∀ h : HMAC.ShaState,
-    sha256StateOf (sha256StateBytes h) = h
+private theorem sha256StateOf_sha256StateBytes_rpnc579 : ∀ h : HMAC.ShaState, sha256StateOf (sha256StateBytes h) = h
   | ⟨[w0, w1, w2, w3, w4, w5, w6, w7], _⟩ => by
     apply Subtype.ext; unfold sha256StateOf sha256StateBytes; rw [ofU8_toU8_id]
     change [beWord 32 (HMAC.toBEBytes 4 w0) 0, beWord 32 (HMAC.toBEBytes 4 w1) 0,
@@ -207,15 +191,13 @@ private theorem sha256Step_sha256StateBytes {P : SignalPqxdh.Primitives}
     (h : HMAC.ShaState) (blk : List UInt8) :
     SignalPqxdh.sha256Step P (sha256StateBytes h) blk = sha256StateBytes (F h (ofU8 blk)) := by
   unfold SignalPqxdh.sha256Step
-  rw [fitBytesRef_32_sha256StateBytes, hsha, sha256StateOf_sha256StateBytes_rpnc579,
-    fitBytesRef_32_sha256StateBytes]
+  rw [fitBytesRef_32_sha256StateBytes, hsha, sha256StateOf_sha256StateBytes_rpnc579, fitBytesRef_32_sha256StateBytes]
 
 private theorem foldl_sha256Step_sha256StateBytes {P : SignalPqxdh.Primitives}
     {F : HMAC.ShaState → HwBytes → HMAC.ShaState}
     (hsha : ∀ st blk, P.sha256Compress st blk = sha256StateBytes (F (sha256StateOf st) (ofU8 blk)))
     (blks : List (List UInt8)) (h : HMAC.ShaState) :
-    blks.foldl (SignalPqxdh.sha256Step P) (sha256StateBytes h) =
-      sha256StateBytes ((blks.map ofU8).foldl F h) := by
+    blks.foldl (SignalPqxdh.sha256Step P) (sha256StateBytes h) = sha256StateBytes ((blks.map ofU8).foldl F h) := by
   induction blks generalizing h with
   | nil => rfl
   | cons b bs ih =>
@@ -234,8 +216,7 @@ private theorem setWidth8_ushift_and_ff (w : BitVec 64) (k : BitVec 64) (s : Nat
   have hlt : s + i < 64 := by omega
   simp [hk, hlt, hff]
 
-private theorem ofU8_u64_be_rpnc579 (u : UInt64) :
-    ofU8 [((u >>> 56) &&& 0xFF).toUInt8, ((u >>> 48) &&& 0xFF).toUInt8,
+private theorem ofU8_u64_be_rpnc579 (u : UInt64) : ofU8 [((u >>> 56) &&& 0xFF).toUInt8, ((u >>> 48) &&& 0xFF).toUInt8,
       ((u >>> 40) &&& 0xFF).toUInt8, ((u >>> 32) &&& 0xFF).toUInt8,
       ((u >>> 24) &&& 0xFF).toUInt8, ((u >>> 16) &&& 0xFF).toUInt8,
       ((u >>> 8) &&& 0xFF).toUInt8, (u &&& 0xFF).toUInt8] =
@@ -248,8 +229,7 @@ private theorem ofU8_u64_be_rpnc579 (u : UInt64) :
     (w >>> 8#64 &&& 0xFF#64).setWidth 8, (w &&& 0xFF#64).setWidth 8] =
     [w.extractLsb' 56 8, w.extractLsb' 48 8, w.extractLsb' 40 8, w.extractLsb' 32 8,
      w.extractLsb' 24 8, w.extractLsb' 16 8, w.extractLsb' 8 8, w.extractLsb' 0 8]
-  rw [setWidth8_ushift_and_ff w 56#64 56 rfl (by decide),
-      setWidth8_ushift_and_ff w 48#64 48 rfl (by decide),
+  rw [setWidth8_ushift_and_ff w 56#64 56 rfl (by decide), setWidth8_ushift_and_ff w 48#64 48 rfl (by decide),
       setWidth8_ushift_and_ff w 40#64 40 rfl (by decide),
       setWidth8_ushift_and_ff w 32#64 32 rfl (by decide),
       setWidth8_ushift_and_ff w 24#64 24 rfl (by decide),
@@ -287,20 +267,17 @@ private theorem ofU8_sha256Ref {P : SignalPqxdh.Primitives}
     ofU8 (SignalPqxdh.sha256Ref P msg) = HMAC.sha256With F (ofU8 msg) := by
   unfold SignalPqxdh.sha256Ref HMAC.sha256With; dsimp only
   have hinit : SignalPqxdh.sha256InitState = sha256StateBytes HMAC.sha256IV := rfl
-  rw [hinit, foldl_sha256Step_sha256StateBytes hsha,
-    fitBytesRef_32_sha256StateBytes, ofU8_sha256StateBytes_rpnc579,
+  rw [hinit, foldl_sha256Step_sha256StateBytes hsha, fitBytesRef_32_sha256StateBytes, ofU8_sha256StateBytes_rpnc579,
     map_ofU8_chunkBlocks_64_rpnc579, ofU8_sha256Pad_rpnc579]
 
 private theorem ofU8_fitBytesRef_of_le_rpnc579 {n : Nat} {bs : List UInt8} (h : bs.length ≤ n) :
-    ofU8 (SignalPqxdh.fitBytesRef n bs) =
-      ofU8 bs ++ List.replicate (n - (ofU8 bs).length) 0#8 := by
+    ofU8 (SignalPqxdh.fitBytesRef n bs) = ofU8 bs ++ List.replicate (n - (ofU8 bs).length) 0#8 := by
   unfold SignalPqxdh.fitBytesRef
   rw [List.take_of_length_le h, ofU8_append_rpnc579, ofU8_replicate_rpnc579, ofU8_length_rpnc579]
   rfl
 
 private theorem ofU8_xorBytes_replicate_rpnc579 (xs : List UInt8) (b : UInt8) :
-    ofU8 (SignalPqxdh.xorBytes xs (List.replicate xs.length b)) =
-      (ofU8 xs).map (· ^^^ b.toBitVec) := by
+    ofU8 (SignalPqxdh.xorBytes xs (List.replicate xs.length b)) = (ofU8 xs).map (· ^^^ b.toBitVec) := by
   induction xs with
   | nil => rfl
   | cons x xs ih =>
@@ -309,10 +286,8 @@ private theorem ofU8_xorBytes_replicate_rpnc579 (xs : List UInt8) (b : UInt8) :
       (x ^^^ b) :: (ofU8 xs).map (· ^^^ b)
     rw [ih]
 
-private theorem ofU8_xorBytes_replicate_of_length {xs : List UInt8} {k : Nat} (b : UInt8)
-    (h : xs.length = k) :
-    ofU8 (SignalPqxdh.xorBytes xs (List.replicate k b)) =
-      (ofU8 xs).map (· ^^^ b.toBitVec) := by
+private theorem ofU8_xorBytes_replicate_of_length {xs : List UInt8} {k : Nat} (b : UInt8) (h : xs.length = k) :
+    ofU8 (SignalPqxdh.xorBytes xs (List.replicate k b)) = (ofU8 xs).map (· ^^^ b.toBitVec) := by
   subst h; exact ofU8_xorBytes_replicate_rpnc579 xs b
 
 private theorem ofU8_hmacSha256Ref {P : SignalPqxdh.Primitives}
@@ -362,23 +337,20 @@ private theorem byteArray_toList_loop_aux (l : List UInt8) :
       have hlen : l.length ≤ i := Nat.not_lt.mp hge
       rw [List.drop_of_length_le hlen, List.append_nil]
 
-private theorem ofU8_byteArray_toList (ba : ByteArray) :
-    ofU8 ba.toList = ofByteArray ba := by
+private theorem ofU8_byteArray_toList (ba : ByteArray) : ofU8 ba.toList = ofByteArray ba := by
   rcases ba with ⟨⟨l⟩⟩
   unfold ByteArray.toList
   rw [byteArray_toList_loop_aux l l.length 0 [] (by omega)]
   rfl
 
-private theorem ofU8_infoPqxdh : ofU8 SignalPqxdh.INFO_PQXDH = TR.pqxdhLabelBytes :=
-  ofU8_byteArray_toList _
+private theorem ofU8_infoPqxdh : ofU8 SignalPqxdh.INFO_PQXDH = TR.pqxdhLabelBytes := ofU8_byteArray_toList _
 
 private theorem ofU8_discontinuity : ofU8 SignalPqxdh.F_X25519 = TR.discontinuityBytes := rfl
 
 /-- Byte-level agreement between the root, chain, and PQR keys derived by
 `SignalPqxdh.Model.acceptKeys` and `TR.pqxdhKdfBytes`. -/
 theorem rpkNew_acceptKeys_eq_pqxdhKdfBytes
-    {interp : ExternInterpretation} {P : PEParams} {X : UnreachedPqxdhPrimitives}
-    (hhooks : ModelAgree interp P)
+    {interp : ExternInterpretation} {P : PEParams} {X : UnreachedPqxdhPrimitives} (hhooks : ModelAgree interp P)
     {inp : SignalPqxdh.AcceptKeysInput} {dk : SignalPqxdh.DRKey}
     {r : ProtocolSetup} {p : PreKeyFields} {ct_wire : HwBytes}
     (hdh1 : ofU8 ((modelPrims X P).x25519 inp.spkBSk inp.hdr.ikAPk) =
@@ -388,13 +360,11 @@ theorem rpkNew_acceptKeys_eq_pqxdhKdfBytes
     (hdh3 : ofU8 ((modelPrims X P).x25519 inp.spkBSk inp.hdr.ekAPk) =
       TR.dhAgreeBytes interp (secretBytes r 2) (TR.ekBytes p))
     (hopk : (p.preKeyId = none ∧ inp.hdr.opkId? = none ∧ inp.opkBSk? = none) ∨
-      (∃ id1 id2 opkSk, p.preKeyId = some id1 ∧ inp.hdr.opkId? = some id2 ∧
-        inp.opkBSk? = some opkSk ∧
-        ofU8 ((modelPrims X P).x25519 opkSk inp.hdr.ekAPk) =
-          TR.dhAgreeBytes interp (secretBytes r 6) (TR.ekBytes p)))
+      (∃ id1 id2 opkSk, p.preKeyId = some id1 ∧ inp.hdr.opkId? = some id2 ∧ inp.opkBSk? = some opkSk ∧
+        ofU8 ((modelPrims X P).x25519 opkSk inp.hdr.ekAPk) = TR.dhAgreeBytes interp (secretBytes r 6) (TR.ekBytes p)))
     (hkem : ((modelPrims X P).kemDecaps inp.pqspkBSk inp.hdr.kemCt).map ofU8 =
       some ((kyberDecapsBytes interp r ct_wire).getD []))
-    (hacc : SignalPqxdh.Model.acceptKeys (modelPrims X P) inp = some dk) :
+    (hacc : acceptKeys (modelPrims X P) inp = some dk) :
     let F := sha256CompressFunction interp
     let ikABytes := pubBytes interp (secretBytes r 0)
     let ikBskBytes := secretBytes r 1
@@ -406,20 +376,17 @@ theorem rpkNew_acceptKeys_eq_pqxdhKdfBytes
     let dh4 := p.preKeyId.map (fun _ => TR.dhAgreeBytes interp (secretBytes r 6) ek)
     let ss := (kyberDecapsBytes interp r ct_wire).getD []
     let (rk, ck, pqr) := TR.pqxdhKdfBytes F (TR.pqxdhIkmBytes dh1 dh2 dh3 dh4 ss)
-    ofU8 dk.rootKey = rk ∧
-      ofU8 dk.chainKey = ck ∧
-      ofU8 dk.pqrKey = pqr ∧
+    ofU8 dk.rootKey = rk ∧ ofU8 dk.chainKey = ck ∧ ofU8 dk.pqrKey = pqr ∧
       rk.length = 32 ∧ ck.length = 32 ∧ pqr.length = 32 := by
   intro F ikABytes ikBskBytes spkBytes ek dh1 dh2 dh3 dh4 ss
   let MP := modelPrims X P
-  have hsha : ∀ st blk, MP.sha256Compress st blk =
-      sha256StateBytes (F (sha256StateOf st) (ofU8 blk)) := by
+  have hsha : ∀ st blk, MP.sha256Compress st blk = sha256StateBytes (F (sha256StateOf st) (ofU8 blk)) := by
     intro st blk
     change sha256StateBytes (P.C.F (sha256StateOf st) (ofU8 blk)) = _
     rw [hhooks.1]
   have hhkdf : MP.hkdfDerive96 = SignalPqxdh.hkdfDerive96Ref MP := rfl
-  change SignalPqxdh.Model.acceptKeys MP inp = some dk at hacc
-  unfold SignalPqxdh.Model.acceptKeys at hacc
+  change acceptKeys MP inp = some dk at hacc
+  unfold acceptKeys at hacc
   simp only [bind, option_bind_guard, ite_none_eq_some_iff] at hacc
   rcases hacc with ⟨_, _, _, _, _, _, _, _, hacc⟩
   cases hkem_raw : MP.kemDecaps inp.pqspkBSk inp.hdr.kemCt with
@@ -430,16 +397,10 @@ theorem rpkNew_acceptKeys_eq_pqxdhKdfBytes
     change (MP.kemDecaps inp.pqspkBSk inp.hdr.kemCt).map ofU8 = _ at hkem
     rw [hkem_raw] at hkem
     simp only [Option.map_some, Option.some.injEq] at hkem
-    have hsecrets :
-        ∃ dh4?,
-          dk = MP.hkdfDerive96
-            (SignalPqxdh.buildSecrets
-              (MP.x25519 inp.spkBSk inp.hdr.ikAPk)
+    have hsecrets : ∃ dh4?, dk = MP.hkdfDerive96 (SignalPqxdh.buildSecrets (MP.x25519 inp.spkBSk inp.hdr.ikAPk)
               (MP.x25519 inp.ikBSk inp.hdr.ekAPk)
               (MP.x25519 inp.spkBSk inp.hdr.ekAPk) dh4? ssRaw) ∧
-          ofU8 (SignalPqxdh.buildSecrets
-            (MP.x25519 inp.spkBSk inp.hdr.ikAPk)
-            (MP.x25519 inp.ikBSk inp.hdr.ekAPk)
+          ofU8 (SignalPqxdh.buildSecrets (MP.x25519 inp.spkBSk inp.hdr.ikAPk) (MP.x25519 inp.ikBSk inp.hdr.ekAPk)
             (MP.x25519 inp.spkBSk inp.hdr.ekAPk) dh4? ssRaw) =
             TR.pqxdhIkmBytes dh1 dh2 dh3 dh4 ss := by
       rcases hopk with ⟨hp0, hi0, hs0⟩ | ⟨id1, id2, opkSk, hp1, hi1, hs1, hdh4_eq⟩
@@ -481,12 +442,10 @@ theorem rpkNew_acceptKeys_eq_pqxdhKdfBytes
       rw [ofU8_hmacSha256Ref hsha, hprk, ofU8_append_rpnc579, ofU8_append_rpnc579,
         ht1, ofU8_infoPqxdh, List.append_assoc]
       rfl
-    have ht3 : ofU8 (SignalPqxdh.hmacSha256Ref MP rawPrk
-        (SignalPqxdh.hmacSha256Ref MP rawPrk
+    have ht3 : ofU8 (SignalPqxdh.hmacSha256Ref MP rawPrk (SignalPqxdh.hmacSha256Ref MP rawPrk
           (SignalPqxdh.hmacSha256Ref MP rawPrk (SignalPqxdh.INFO_PQXDH ++ [0x01]) ++
             SignalPqxdh.INFO_PQXDH ++ [0x02]) ++ SignalPqxdh.INFO_PQXDH ++ [0x03])) =
-        ByteSpecs.hmacWith F prk
-          (ByteSpecs.hmacWith F prk (ByteSpecs.hmacWith F prk (TR.pqxdhLabelBytes ++ [1#8]) ++
+        ByteSpecs.hmacWith F prk (ByteSpecs.hmacWith F prk (ByteSpecs.hmacWith F prk (TR.pqxdhLabelBytes ++ [1#8]) ++
             (TR.pqxdhLabelBytes ++ [2#8])) ++ (TR.pqxdhLabelBytes ++ [3#8])) := by
       rw [ofU8_hmacSha256Ref hsha, hprk, ofU8_append_rpnc579, ofU8_append_rpnc579,
         ht2, ofU8_infoPqxdh, List.append_assoc]

@@ -58,6 +58,9 @@ open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure
 open Symbolic.Swarm.CREF.SendWire
 open Symbolic.Swarm.CREF.TR Symbolic.Swarm.CREF.CliPure.TR
 open Symbolic.Swarm.CREF.TR.FreshSigma (StampsLt TraceEntriesLt traceEntriesLt_at?_net)
+open DY.Bytes.PartialFunction (combine_eq)
+open DY.Libsignal.TripleRatchet (trHonestWireMsg)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.PQXDH.Refinement (wirePrekeyTag)
@@ -72,8 +75,7 @@ open Proofs.libsignal.SR (interpW)
 open Symbolic.Swarm.TRREF.SpqrSemOf (spqrModelOf)
 
 @[expose] def PendingRecordCanon (rec : HwBytes) : Prop :=
-  ∃ sess : Session (List (BitVec 8)),
-    TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q rec sess ∧
+  ∃ sess : Session (List (BitVec 8)), TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q rec sess ∧
     TR.Pure.slots_RecordInScopeP ⟨some sess⟩ ∧
     TR.Pure.slots_RecordScopeP TR.Pure.slots_NonEmptyV1Q ⟨some sess⟩ ∧
     sess.state.remoteIdentity.isSome = true ∧
@@ -82,8 +84,7 @@ open Symbolic.Swarm.TRREF.SpqrSemOf (spqrModelOf)
     SpqrOooBounded sess.state.pqRatchetState
 
 theorem ooo_of_pendingRecordCanon {recBytes : HwBytes}
-    {gs : Session (List (BitVec 8))}
-    (hcanon : PendingRecordCanon recBytes)
+    {gs : Session (List (BitVec 8))} (hcanon : PendingRecordCanon recBytes)
     (hrc : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes gs) :
     SpqrOooBounded gs.state.pqRatchetState ∧ gs.state.pqRatchetState.length < 2 ^ 32 := by
   obtain ⟨sess₀, hrc₀, -, -, -, h62, -, hooo₀⟩ := hcanon
@@ -93,8 +94,7 @@ theorem ooo_of_pendingRecordCanon {recBytes : HwBytes}
   exact ⟨hpq ▸ hooo₀, hpqlen⟩
 
 theorem ooo_of_pureTRRecordCanon_sess {r : ProtocolSetup} {p : Participant} {recBytes : HwBytes}
-    {gs : Session (List (BitVec 8))}
-    (hcanon : TR.Pure.TRRecordCanon r p recBytes)
+    {gs : Session (List (BitVec 8))} (hcanon : TR.Pure.TRRecordCanon r p recBytes)
     (hrc : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes gs) :
     SpqrOooBounded gs.state.pqRatchetState ∧ gs.state.pqRatchetState.length < 2 ^ 32 := by
   obtain ⟨sess₀, hrc₀, -, -, -, h62, -, -, hooo₀⟩ := hcanon
@@ -103,8 +103,7 @@ theorem ooo_of_pureTRRecordCanon_sess {r : ProtocolSetup} {p : Participant} {rec
   obtain ⟨-, -, -, -, -, -, -, hpqlen, -⟩ := hrc
   exact ⟨hpq ▸ hooo₀, hpqlen⟩
 
-theorem pqStateOf_recordBytes_pure (rr : RecordRec) :
-    pqStateOf (recordBytes rr) = rr.current.pqRatchetState := by
+theorem pqStateOf_recordBytes_pure (rr : RecordRec) : pqStateOf (recordBytes rr) = rr.current.pqRatchetState := by
   rw [pqStateOf, DY.Libsignal.Rust.decodeRecordBytes?_recordBytes]; rfl
 
 theorem pqStateOf_eq_gamma_of_stateRel_pure {interpretation : ExternInterpretation}
@@ -119,10 +118,8 @@ theorem pqStateOf_eq_gamma_of_stateRel_pure {interpretation : ExternInterpretati
 `PureAliceInitPending` record. -/
 theorem recPending_imp_alice_pending_of_recRel
     (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (p : Participant) (rec : HwBytes) (g : Ghost) (ms : List Move)
-    (hreclen : rec.length < 2 ^ 32 - 2 ^ 20)
-    (hpend_rec : PureRecPending rec)
-    (hrec_rel : PureCRecRelH interpretation r S g ms p rec) :
+    (p : Participant) (rec : HwBytes) (g : Ghost) (ms : List Move) (hreclen : rec.length < 2 ^ 32 - 2 ^ 20)
+    (hpend_rec : PureRecPending rec) (hrec_rel : PureCRecRelH interpretation r S g ms p rec) :
     p = r.alice ∧ PureAliceInitPending interpretation r S g ms rec := by
   rcases hpend_rec with ⟨sess_p, hrc_p, hppk_p⟩
   have hss : SingleSession rec :=
@@ -133,15 +130,13 @@ theorem recPending_imp_alice_pending_of_recRel
   · exfalso
     obtain ⟨_, _, _, _, _, _, _, _, _, hcanon_fn, _, _⟩ := htr p rec (by simp)
     have hcanon : TR.Pure.TRRecordCanon r p rec := hcanon_fn hreclen
-    have hnone : sess_p.pendingPreKey = none :=
-      TR.SendRetCoinsCliPure.pendingPreKey_eq_none_of_canon hcanon hrc_p
+    have hnone : sess_p.pendingPreKey = none := TR.SendRetCoinsCliPure.pendingPreKey_eq_none_of_canon hcanon hrc_p
     rw [hnone] at hppk_p
     cases hppk_p
   · exact hpend
 
 theorem pqStateOf_of_canonical_Q_pend {Q : HwBytes → Prop} {rec : HwBytes}
-    {sess : Session (List (BitVec 8))}
-    (hrc : TR.Pure.slots_RecordCanonical_Q Q rec sess) :
+    {sess : Session (List (BitVec 8))} (hrc : TR.Pure.slots_RecordCanonical_Q Q rec sess) :
     pqStateOf rec = sess.state.pqRatchetState := by
   have hrb : rec = recordBytes (TR.SendRetCoinsCliPure.sessionToRecordRecPending sess) :=
     hrc.1.trans (TR.SendRetCoinsCliPure.recordBytes_sessionToRecordRecPending_of_canonical_Q hrc).symm
@@ -150,25 +145,21 @@ theorem pqStateOf_of_canonical_Q_pend {Q : HwBytes → Prop} {rec : HwBytes}
 
 theorem pendingRecordCanon_of_aliceInitPending
     (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (g : Ghost) (ms : List Move) (rec : HwBytes)
-    (hpend : PureAliceInitPending interpretation r S g ms rec)
-    (hreclen : rec.length < 2 ^ 32 - 2 ^ 20)
-    (hooo : SpqrOooBounded (pqStateOf rec)) :
+    (g : Ghost) (ms : List Move) (rec : HwBytes) (hpend : PureAliceInitPending interpretation r S g ms rec)
+    (hreclen : rec.length < 2 ^ 32 - 2 ^ 20) (hooo : SpqrOooBounded (pqStateOf rec)) :
     PendingRecordCanon rec := by
   obtain ⟨sess, sc, remote, items, kpk, st, stateIdx, ekIdx, ctIdx, ek, ct,
     hrc, hscope1, hscope2, _hget, _hcur, _hinit, _hpeer, _hek, _hct,
     _hreg, _hver, _hpn, _hlid, hrem, _hrem_ser, _hsc, _hrk, _hck, _hidx,
     _hppk, _hts, _hbk, _hkpk, _hct_ser, _hpq, _hrecR⟩ := hpend
-  have hpq_eq : pqStateOf rec = sess.state.pqRatchetState :=
-    pqStateOf_of_canonical_Q_pend hrc
+  have hpq_eq : pqStateOf rec = sess.state.pqRatchetState := pqStateOf_of_canonical_Q_pend hrc
   rw [hpq_eq] at hooo
   refine ⟨sess, hrc, hscope1, hscope2, ?_, by omega, hreclen, hooo⟩
   rw [hrem]
   rfl
 
 theorem stampsLt_of_getMessageSentAt {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ts : Nat} {tr : ExecTrace}
-    (htr : TraceEntriesLt i S g ts tr) {j : Nat} {x : DY.Bytes}
+    {g : Ghost} {ts : Nat} {tr : ExecTrace} (htr : TraceEntriesLt i S g ts tr) {j : Nat} {x : DY.Bytes}
     (h : tr.getMessageSentAt j = some x) : StampsLt i S g ts x := by
   simp only [DY.Trace.getMessageSentAt_eq_1] at h
   rcases hat : (tr.at? j : Option DY.Network.ExecEntryT) with _ | ⟨m⟩
@@ -195,8 +186,7 @@ theorem serializeContent_some_addr_eq (rk : PublicKey)
 theorem serializeContent_pending_eq_trWireBytes (rk : PublicKey)
     (counter previousCounter : BitVec 32) (ctext pqMsgBytes : List (BitVec 8))
     (hct : ctext.length < 2 ^ 64) (hpq : pqMsgBytes.length < 2 ^ 64) :
-    serializeContent protoSignalCodec 4#8 rk counter previousCounter ctext pqMsgBytes
-      (some pqHarnessAddrBytes) =
+    serializeContent protoSignalCodec 4#8 rk counter previousCounter ctext pqMsgBytes (some pqHarnessAddrBytes) =
       trWireBytes pqHarnessAddrBytes canonicalVariation
         ⟨4, rk.bytes.toList, counter.toNat, previousCounter.toNat, ctext⟩ pqMsgBytes := by
   rw [serializeContent_some_addr_eq,
@@ -204,8 +194,7 @@ theorem serializeContent_pending_eq_trWireBytes (rk : PublicKey)
       encodeBytesField6_pqHarnessAddrBytes,
       DY.Libsignal.TripleRatchet.Refinement.trWireBytes_canonical]
 
-theorem psm_field_lengths_lt_of_wire_lt
-    (regId : BitVec 32) (preKeyId : Option (BitVec 32)) (spkId kpkId : BitVec 32)
+theorem psm_field_lengths_lt_of_wire_lt (regId : BitVec 32) (preKeyId : Option (BitVec 32)) (spkId kpkId : BitVec 32)
     (kpkCt : HwBytes) (baseKey : PublicKey) (localId : IdentityKey) (innerMsg : SignalMessage)
     (hw_lt : (wirePrekeyTag :: (PreKeySignalMessage.new 4#8 regId preKeyId spkId
       (some ⟨kpkId, kpkCt⟩) baseKey localId innerMsg).serialized).length < 2 ^ 64) :
@@ -215,15 +204,13 @@ theorem psm_field_lengths_lt_of_wire_lt
   have h4 : innerMsg.serialized.length ≤
       (CryptoGames.LibsignalSessionApi.Prost.bytesField 4 (some innerMsg.serialized)).length := by
     simp [CryptoGames.LibsignalSessionApi.Prost.bytesField]; omega
-  have h8 : kpkCt.length ≤
-      (CryptoGames.LibsignalSessionApi.Prost.bytesField 8 (some kpkCt)).length := by
+  have h8 : kpkCt.length ≤ (CryptoGames.LibsignalSessionApi.Prost.bytesField 8 (some kpkCt)).length := by
     simp [CryptoGames.LibsignalSessionApi.Prost.bytesField]; omega
   simp only [List.length_cons, List.length_append] at hw_lt; omega
 
 theorem ctext_and_pq_length_lt_of_inner_lt (F : ShaCompress) (macKey : BitVec 256)
     (rk : PublicKey) (counter previousCounter : BitVec 32) (ctext pqMsgBytes : List (BitVec 8))
-    (localId remote : IdentityKey)
-    (hmsg : (SignalMessage.new F protoSignalCodec 4#8 macKey (some pqHarnessAddrBytes)
+    (localId remote : IdentityKey) (hmsg : (SignalMessage.new F protoSignalCodec 4#8 macKey (some pqHarnessAddrBytes)
       rk counter previousCounter ctext localId remote pqMsgBytes).serialized.length < 2 ^ 64) :
     ctext.length < 2 ^ 64 ∧ pqMsgBytes.length < 2 ^ 64 := by
   dsimp only [SignalMessage.new] at hmsg
@@ -244,20 +231,16 @@ unseal DY.Bytes in
 private instance subFunction_gTrWire0_pend (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, trWireFuns,
-      DY.Bytes.PartialFunction.combine_eq]
+    simp only [concretizeAll, allFuns, trWireFuns, combine_eq]
     rfl⟩
 
-theorem gamma_trHonestWireMsg_addr
-    (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+theorem gamma_trHonestWireMsg_addr (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (rk : DY.Bytes) (c pc : UInt32) (ct pq : DY.Bytes) :
-    gamma interpretation S g (DY.Libsignal.TripleRatchet.trHonestWireMsg rk c pc ct pq) =
-      trWireBytes
-        (g.addr (DY.Libsignal.TripleRatchet.trHonestWireMsg rk c pc ct pq))
+    gamma interpretation S g (trHonestWireMsg rk c pc ct pq) = trWireBytes (g.addr (trHonestWireMsg rk c pc ct pq))
         canonicalVariation
         ⟨4, gamma interpretation S g rk, c.toNat, pc.toNat, gamma interpretation S g ct⟩
         (gamma interpretation S g pq) := by
-  unfold DY.Libsignal.TripleRatchet.trHonestWireMsg gamma gamma'
+  unfold trHonestWireMsg gamma gamma'
   change (((⟨4, rk, c, pc, ct, pq, DY.TrWire.canonicalVariation⟩ :
     DY.TrWire.TrWireMsg.SubF DY.Bytes).pack).rec (concretizeAll interpretation S g)).bytes = _
   rw [DY.Bytes.rec_eq (concretizeTrWire g) (concretizeAll interpretation S g)]
@@ -266,8 +249,7 @@ theorem gamma_trHonestWireMsg_addr
 theorem sendMatches_of_preKeyWire_comp (interpretation : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (g : Ghost) (preKeyId : Option (BitVec 32)) (spkId kpkId : BitVec 32)
     (ek ct msg : DY.Bytes) :
-    SendMatches interpretation r S g (some (preKeyId, spkId, kpkId))
-      (preKeyWire preKeyId spkId kpkId r.regIdA
+    SendMatches interpretation r S g (some (preKeyId, spkId, kpkId)) (preKeyWire preKeyId spkId kpkId r.regIdA
         (ecKey (pubBytes interpretation (secretBytes r 0)))
         (gamma interpretation S g ek) (gamma interpretation S g ct) (gamma interpretation S g msg))
       [ek, ct, msg] :=
@@ -277,14 +259,12 @@ unseal DY.Bytes in
 private instance subFunction_gRandom_pend (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns,
-      DY.Bytes.PartialFunction.combine_eq]
+    simp only [concretizeAll, allFuns, combine_eq]
     rfl⟩
 
 theorem gamma_sendPendingGhost_coins_all_pend (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics)
     (g : Ghost) (ts : Nat) (pt coins : HwBytes) :
-    gamma interpretation S (sendPendingGhost g ts pt coins)
-      (randTerm (ts + 1) coins.length) = coins := by
+    gamma interpretation S (sendPendingGhost g ts pt coins) (randTerm (ts + 1) coins.length) = coins := by
   by_cases h : coins.length = 0
   · have hnil := List.eq_nil_of_length_eq_zero h
     subst hnil
@@ -302,14 +282,12 @@ unseal DY.Bytes in
 private instance subFunction_gConcat0_pend (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeConcat (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, concatFuns,
-      DY.Bytes.PartialFunction.combine_eq]
+    simp only [concretizeAll, allFuns, concatFuns, combine_eq]
     rfl⟩
 
 private theorem gamma_concat_pend (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (a b : DY.Bytes) :
-    gamma interpretation S g (DY.Concat.concat a b) =
-      gamma interpretation S g a ++ gamma interpretation S g b := by
+    gamma interpretation S g (DY.Concat.concat a b) = gamma interpretation S g a ++ gamma interpretation S g b := by
   unfold gamma gamma'
   show ((({ lhs := a, rhs := b } : DY.Concat.Concat.SubF DY.Bytes).pack).rec
     (concretizeAll interpretation S g)).bytes = _
@@ -320,25 +298,18 @@ theorem innerMsg_serialized_eq_gamma_encMsg
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (hEq : ExternCryptoLawsHold interpretation)
     (g : Ghost) (ts : Nat) (pt coins : HwBytes) (st : TRState)
     (sc : SenderChain) (localId remote : IdentityKey) (previousCounter : BitVec 32)
-    (newPqState pqMsgBytes : HwBytes) (salt?)
-    (hinit : TR.SendRetCoinsCliPure.SpqrInitA2BKdf st.spqr)
-    (hsend : (spqrModelOf interpretation).send
-      (gamma interpretation (compSemOf interpretation r₀)
+    (newPqState pqMsgBytes : HwBytes) (salt?) (hinit : TR.SendRetCoinsCliPure.SpqrInitA2BKdf st.spqr)
+    (hsend : (spqrModelOf interpretation).send (gamma interpretation (compSemOf interpretation r₀)
         (sendPendingGhost g ts pt coins) st.spqr)
       coins = some (newPqState, salt?, pqMsgBytes))
-    (hidx : sc.chainKey.index = st.ns.toBitVec)
-    (hpctr : previousCounter = st.pn.toBitVec)
-    (hck : keyToBytes32 sc.chainKey.key =
-      gamma interpretation (compSemOf interpretation r₀)
+    (hidx : sc.chainKey.index = st.ns.toBitVec) (hpctr : previousCounter = st.pn.toBitVec)
+    (hck : keyToBytes32 sc.chainKey.key = gamma interpretation (compSemOf interpretation r₀)
         (sendPendingGhost g ts pt coins) st.cks)
-    (hrk : sc.ratchetKey.publicKey.bytes.toList =
-      gamma interpretation (compSemOf interpretation r₀)
+    (hrk : sc.ratchetKey.publicKey.bytes.toList = gamma interpretation (compSemOf interpretation r₀)
         (sendPendingGhost g ts pt coins) (DY.DiffieHellman.dhPk st.dhs))
-    (hloc : localId.serialize =
-      gamma interpretation (compSemOf interpretation r₀)
+    (hloc : localId.serialize = gamma interpretation (compSemOf interpretation r₀)
         (sendPendingGhost g ts pt coins) st.myIk)
-    (hrem : remote.serialize =
-      gamma interpretation (compSemOf interpretation r₀)
+    (hrem : remote.serialize = gamma interpretation (compSemOf interpretation r₀)
         (sendPendingGhost g ts pt coins) st.peerIk)
     (hinner_lt :
       let F := sha256CompressFunction interpretation
@@ -401,10 +372,9 @@ theorem innerMsg_serialized_eq_gamma_encMsg
     (gamma_sendPendingGhost_pt interpretation S g ts pt coins).symm
   have hct_gam : ctext = gamma interpretation S g' (DY.SymEnc.symEnc keys.cipherKey keys.iv (randTerm ts 32)) := by
     dsimp only [ctext, interpW]; rw [hpt_gam, hmk_c, hmk_iv, TR.SendRetCoinsCliPure.gamma_symEnc_tr]
-  have hwire_def : encWire st coins.length ts =
-      DY.Libsignal.TripleRatchet.trHonestWireMsg (DY.DiffieHellman.dhPk st.dhs) st.ns st.pn
+  have hwire_def : encWire st coins.length ts = trHonestWireMsg (DY.DiffieHellman.dhPk st.dhs) st.ns st.pn
         (DY.SymEnc.symEnc keys.cipherKey keys.iv (randTerm ts 32)) pqTerm := rfl
-  have haddr_pq : g'.addr (DY.Libsignal.TripleRatchet.trHonestWireMsg (DY.DiffieHellman.dhPk st.dhs)
+  have haddr_pq : g'.addr (trHonestWireMsg (DY.DiffieHellman.dhPk st.dhs)
       st.ns st.pn (DY.SymEnc.symEnc keys.cipherKey keys.iv (randTerm ts 32)) pqTerm) = pqHarnessAddrBytes := by
     rw [← hwire_def]; exact sendPendingGhost_addr_encWire g st coins.length ts pt coins
   have hwire_gam : serializeContent protoSignalCodec 4#8 sc.ratchetKey.publicKey sc.chainKey.index

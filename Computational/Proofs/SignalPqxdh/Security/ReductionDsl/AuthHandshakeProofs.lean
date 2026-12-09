@@ -372,7 +372,7 @@ theorem F_X25519_length : F_X25519.length = 32 := by decide
 @[simp] theorem sendC_costUB (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (sendC (Δ := Δ) S K opk st x).costUB =
-      (if opk then 90138 else 90139) + 4093 * K + 1030 * min K S.N_dh := by
+      (if opk then 90293 else 90294) + 4093 * K + 1030 * min K S.N_dh := by
   cases opk <;>
   · simp only [sendC, koskBundleOkC_costUB, resolveSigPkC_costUB, findHonestC_costUB,
       hkdfOrRoC_true_costUB, rootRoC_costUB, firstMsgADE_costUB, buildSecretsE_costUB, sidEq_costUB,
@@ -391,7 +391,7 @@ theorem F_X25519_length : F_X25519.length = 32 := by decide
 
 @[simp] theorem sendB_costUB (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (sendB (Δ := Δ) S K opk st x).costUB = 90157 + 4093 * K + 1030 * min K S.N_dh := by
+    (sendB (Δ := Δ) S K opk st x).costUB = 90312 + 4093 * K + 1030 * min K S.N_dh := by
   cases opk <;>
   · simp only [sendB, sendC_costUB, isSomeE, buOpkB, aNone, rs,
       Bool.false_eq_true, ite_true, ite_false, costUB_v, Comp.costUB, Expr.costUB]
@@ -403,7 +403,7 @@ theorem F_X25519_length : F_X25519.length = 32 := by decide
     (oSk? : Expr pqxdhOps Δ (.opt (B 32)))
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (recvTailC S K true st x kE bE oSk?).costUB =
-      oSk?.costUB + 74960 + 671 * K + 206 * min K S.N_dh := by
+      oSk?.costUB + 75270 + 671 * K + 206 * min K S.N_dh := by
   simp only [recvTailC, findHonestC_costUB, hkdfOrRoC_true_costUB, rootRoC_costUB,
     firstMsgADE_costUB, buildSecretsE_costUB, kyberCheckE_costUB,
     bindV, letV, caseOptV, eMap, eCaseOpt, Comp.costUB_letC,
@@ -426,7 +426,7 @@ theorem F_X25519_length : F_X25519.length = 32 := by decide
     (oSk? : Expr pqxdhOps Δ (.opt (B 32)))
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (recvTailC S K false st x kE bE oSk?).costUB =
-      oSk?.costUB + 74820 + 631 * K + 206 * min K S.N_dh := by
+      oSk?.costUB + 75130 + 631 * K + 206 * min K S.N_dh := by
   simp only [recvTailC, findHonestC_costUB, hkdfOrRoC_true_costUB, rootRoC_costUB,
     firstMsgADE_costUB, buildSecretsE_costUB, kyberCheckE_costUB,
     bindV, letV, caseOptV, eCaseOpt, Comp.costUB_letC,
@@ -442,7 +442,7 @@ theorem F_X25519_length : F_X25519.length = 32 := by decide
 
 @[simp] theorem recvB_true_costUB (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (recvB (Δ := Δ) S K true st x).costUB = 75293 + 817 * K + 412 * min K S.N_dh := by
+    (recvB (Δ := Δ) S K true st x).costUB = 75603 + 817 * K + 412 * min K S.N_dh := by
   simp only [recvB, recvTailC_true_costUB, koskSenderOkC_costUB, optU32Eq_costUB,
     bindV, letV, caseOptV, eFind, eAny, Comp.costUB_letC,
     nat3Eq, nat2Eq, natEq,
@@ -455,7 +455,7 @@ theorem F_X25519_length : F_X25519.length = 32 := by decide
 
 @[simp] theorem recvB_false_costUB (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (recvB (Δ := Δ) S K false st x).costUB = 75123 + 752 * K + 412 * min K S.N_dh := by
+    (recvB (Δ := Δ) S K false st x).costUB = 75433 + 752 * K + 412 * min K S.N_dh := by
   simp only [recvB, recvTailC_false_costUB, koskSenderOkC_costUB, optU32Eq_costUB,
     bindV, letV, caseOptV, eFind, eAny, Comp.costUB_letC,
     nat3Eq, nat2Eq, natEq,
@@ -484,7 +484,7 @@ theorem F_X25519_length : F_X25519.length = 32 := by decide
   omega
 
 theorem sigHandleDsl_cost_le (S : Setup) (K : Nat) :
-    (sigHandleDsl S K).cost ≤ 364485 + 16915 * K + 3296 * S.N_dh := by
+    (sigHandleDsl S K).cost ≤ 365415 + 16915 * K + 3296 * S.N_dh := by
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
   simp only [
     sigHandleDsl, sigStepC,

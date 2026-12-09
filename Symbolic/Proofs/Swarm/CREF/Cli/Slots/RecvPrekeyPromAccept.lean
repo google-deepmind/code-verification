@@ -70,8 +70,7 @@ theorem rpkProm_encodeRecord_some_ne_nil (sess : Session HwBytes) :
   S = compSemOf interp r →
   ∀ (who : List Participant) (ok : Nat → Bool)
     (records : Participant → Option HwBytes) (sent accepted : List HwBytes) (opkUsed : Bool)
-    (acc_hw mid : List MachineEvent) (rec_ b rec' pt : HwBytes)
-    (pf : PreKeyFields) (sess sess' : Session HwBytes)
+    (acc_hw mid : List MachineEvent) (rec_ b rec' pt : HwBytes) (pf : PreKeyFields) (sess sess' : Session HwBytes)
     (coins : BitVec 256) (expected : Option HwBytes),
     who[(callStarts acc_hw).length]? = some r.bob →
     records r.bob = some rec_ →
@@ -85,8 +84,7 @@ theorem rpkProm_encodeRecord_some_ne_nil (sess : Session HwBytes) :
     PromPureAcceptOut interp r rec_ b rec' mid pt pf sess sess' coins expected →
     ((∃ g ms, MatchedPrefix interp r S who g ms (acc_hw ++ promAccBlk b mid pt)) ∨
       CollisionAt interp r S who ok (acc_hw ++ promAccBlk b mid pt)) ∧
-    (¬ CollisionAt interp r S who ok (acc_hw ++ promAccBlk b mid pt) →
-      ok (callStarts acc_hw).length = true →
+    (¬ CollisionAt interp r S who ok (acc_hw ++ promAccBlk b mid pt) → ok (callStarts acc_hw).length = true →
       (∃ g ms, Clean interp r S who ok g ms (acc_hw ++ promAccBlk b mid pt)) ∧
       PureCRel interp r S who ok (fun q => if q = r.bob then some rec' else records q)
         sent accepted (acc_hw ++ promAccBlk b mid pt) ∧
@@ -100,8 +98,7 @@ theorem purePromAcceptStepSpec_proved (interp : ExternInterpretation) (r : Proto
   · exact ⟨Or.inr hcol, fun hncol => False.elim (hncol hcol)⟩
   · have hS : SemReady interp r S := hSeq ▸ compSemOf_ready interp r hwf
     let e' : PromTurn := ⟨records, sent, accepted, opkUsed⟩
-    have hR : CReadyPure interp r S who ok e'.records e'.sent e'.accepted e'.opkUsed acc_hw :=
-      ⟨hclean, hrel, hopk⟩
+    have hR : CReadyPure interp r S who ok e'.records e'.sent e'.accepted e'.opkUsed acc_hw := ⟨hclean, hrel, hopk⟩
     have hentry : PromEntryHyps interp r S who ok (callStarts acc_hw).length e' acc_hw rec_ b :=
       prom_entry_hyps_pure hwf hR hwho hrec hlen hpm hhon hpqh
     let sm : StateAndMessage := { state := rec', message := List.replicate 47 0#8 ++ pt }
@@ -125,8 +122,7 @@ theorem purePromAcceptStepSpec_proved (interp : ExternInterpretation) (r : Proto
         out := hbinOut
         ver := hout.hver
         nodraw := hout.hnodraw }
-    obtain ⟨hmp, hcont⟩ :=
-      slot_rpk_prom_accept_pure interp hext r hwf S hS hSeq hcall hcol
+    obtain ⟨hmp, hcont⟩ := slot_rpk_prom_accept_pure interp hext r hwf S hS hSeq hcall hcol
     exact ⟨Or.inl hmp, fun _ hok => hcont hok⟩
 
 end Symbolic.Swarm.CREF.Cli

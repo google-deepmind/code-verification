@@ -36,7 +36,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.ProtoMergeV1Vec
 
 open Arm64
-open Carbon (SepProp Dfrac Entails ptsTo ptsToU64
+open AtomSep (SepProp Dfrac Entails ptsTo ptsToU64
   sepConj_assoc sepConj_mono_left sepExists_intro sepExists_elim sepExists_sepConj_left
   pure_sepConj_intro_left pure_sepConj_elim_left)
 open CryptoVerification.LibsignalSpqrV1 (PolynomialEncoder PolynomialDecoder V1State)

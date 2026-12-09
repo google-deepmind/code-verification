@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Syscalls.Common
+public import Arm64.Trusted.Syscalls.Include.Uapi
 public import Arm64.Trusted.Syscalls.Mm.Mmap
 
 /-!
@@ -76,8 +76,8 @@ def MREMAP_MAYMOVE : BitVec 64 := 1#64
         with `-EINVAL`;
       - fails closed with `.Exception "unmodeled mremap (old_size == 0)"` when `oldLen == 0` or
         `oldLen > 2 ^ 64 - PAGE_SIZE` (where C `PAGE_ALIGN(old_len)` wraps to `0`);
-      - `[INTENTIONAL_OVERAPPROX]`: queries `s.oracle.mremapRefusal s.oracleIdx == some .enomem`
-        immediately after `check_mremap_params`, consuming `s.nextOracle` and returning `-ENOMEM`
+      - `[INTENTIONAL_OVERAPPROX]`: may non-deterministically return `-ENOMEM` immediately after
+        `check_mremap_params` (`RLIMIT_AS` / `vm.max_map_count`) before inspecting VMA mappings;
         (`check_map_count_against_split_early` before `vma_lookup`, `mm/mremap.c:2039-2042`, plus
         later `may_expand_vm` refusals at `mm/mremap.c:1870`);
       - when `oldAddr.toNat + oldAligned > USER_VA_LIMIT`: returns `-EFAULT` if the starting page
@@ -92,75 +92,72 @@ def MREMAP_MAYMOVE : BitVec 64 := 1#64
         returns `-EFAULT` (`vma_lookup` miss in `check_prep_vma`, `mm/mremap.c:1787,2047`);
       - if `[oldAddr, oldAddr + oldAligned)` is not uniformly `some Perm.rw` or not anonymous,
         fails closed with `.Exception`;
-      - `[INTENTIONAL_OVERAPPROX]`: if `s.oracle.mremapRefusal s.oracleIdx == some .efault`,
-        consumes `s.nextOracle`, leaves `s.mem` unchanged, and returns `-EFAULT`
+      - `[INTENTIONAL_OVERAPPROX]`: may non-deterministically return `-EFAULT`
         (`old_len > vma->vm_end - addr` in `check_prep_vma`, `mm/mremap.c:1849`, over-approximating
         adjacent anonymous mappings that remain unmerged `vm_area_struct`s in the kernel maple tree);
-      - otherwise (`mremapRefusal == none`): proceeds with in-place resize (`flags == 0`) or
-        `MREMAP_MAYMOVE` relocation via `sanitizeMmapAddr mUnmapped cand newAligned`. -/
-def execMremap (s : State) : State :=
+      - otherwise proceeds with in-place resize (`flags == 0`) or `MREMAP_MAYMOVE` relocation to
+        any `newBase` satisfying `ValidMmapAddr mUnmapped newBase newAligned`. -/
+def execMremapRel (s s' : State) : Prop :=
   let oldAddr := untaggedAddr (s.readReg64 Reg.x0)
   let oldLen  := (s.readReg64 Reg.x1).toNat
   let newLen  := (s.readReg64 Reg.x2).toNat
   let flags   := s.readReg64 Reg.x3
   if flags != 0#64 && flags != MREMAP_MAYMOVE then
-    s.setStatus (.Exception "unmodeled mremap flags")
+    s' = s.setStatus (.Exception "unmodeled mremap flags")
   else if oldAddr.toNat % PAGE_SIZE != 0 || newLen == 0 || !decide (newLen ≤ USER_VA_LIMIT) then
-    (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+    s' = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
   else if oldLen == 0 || !decide (oldLen ≤ 2 ^ 64 - PAGE_SIZE) then
-    s.setStatus (.Exception "unmodeled mremap (old_size == 0)")
-  else if s.oracle.mremapRefusal s.oracleIdx == some .enomem then
-    ((s.nextOracle).writeReg64 Reg.x0 (-ENOMEM)).advancePC
+    s' = s.setStatus (.Exception "unmodeled mremap (old_size == 0)")
   else
+    s' = (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC ∨
     let oldAligned := pageAlignUp oldLen
     let newAligned := pageAlignUp newLen
     if !decide (oldAddr.toNat + oldAligned ≤ USER_VA_LIMIT) then
       if !decide (oldAddr.toNat < USER_VA_LIMIT) || s.mem.canMap oldAddr PAGE_SIZE then
-        ((s.nextOracle).writeReg64 Reg.x0 EFAULT_RET).advancePC
+        s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
       else if newAligned == oldAligned then
-        ((s.nextOracle).writeReg64 Reg.x0 oldAddr).advancePC
+        s' = (s.writeReg64 Reg.x0 oldAddr).advancePC
       else if decide (newAligned < oldAligned) then
-        ((s.nextOracle).writeReg64 Reg.x0 (-EINVAL)).advancePC
+        s' = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
       else
-        ((s.nextOracle).writeReg64 Reg.x0 EFAULT_RET).advancePC
+        s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
     else if !s.mem.allPerm (fun p => !p.frozen) oldAddr oldAligned then
-      s.setStatus (.Exception "mremap on frozen memory")
+      s' = s.setStatus (.Exception "mremap on frozen memory")
     else if s.mem.canMap oldAddr oldAligned then
-      ((s.nextOracle).writeReg64 Reg.x0 EFAULT_RET).advancePC
+      s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
     else if !s.mem.allPerm (· == some Perm.rw) oldAddr oldAligned then
-      s.setStatus (.Exception "unmodeled mremap (range not uniformly PROT_READ|PROT_WRITE)")
+      s' = s.setStatus (.Exception "unmodeled mremap (range not uniformly PROT_READ|PROT_WRITE)")
     else if !s.mem.allAnon oldAddr oldAligned then
-      s.setStatus (.Exception "unmodeled mremap on non-anonymous memory")
-    else if s.oracle.mremapRefusal s.oracleIdx == some .efault then
-      ((s.nextOracle).writeReg64 Reg.x0 EFAULT_RET).advancePC
-    else if flags == 0#64 then
-      if decide (newAligned ≤ oldAligned) then
-        let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
-        ((((s.setMem mem').setPhysMemAvail
-          (s.physMemAvail + oldAligned - newAligned)).nextOracle).writeReg64
-          Reg.x0 oldAddr).advancePC
-      else if !decide (oldAddr.toNat + newAligned ≤ USER_VA_LIMIT) ||
-          !s.mem.canMap (oldAddr + BitVec.ofNat 64 oldAligned) (newAligned - oldAligned) then
-        ((s.nextOracle).writeReg64 Reg.x0 (-ENOMEM)).advancePC
-      else if !decide (newAligned ≤ s.physMemAvail + oldAligned) then
-        s.setStatus .OutOfMemory
-      else
-        let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
-        ((((s.setMem mem').setPhysMemAvail
-          (s.physMemAvail + oldAligned - newAligned)).nextOracle).writeReg64
-          Reg.x0 oldAddr).advancePC
+      s' = s.setStatus (.Exception "unmodeled mremap on non-anonymous memory")
     else
-      let mUnmapped := s.mem.unmapNonFrozen oldAddr oldAligned
-      match sanitizeMmapAddr mUnmapped (s.oracle.mmap s.oracleIdx) newAligned with
-      | none =>
-        ((s.nextOracle).writeReg64 Reg.x0 (-ENOMEM)).advancePC
-      | some newBase =>
-        if !decide (newAligned ≤ s.physMemAvail + oldAligned) then
-          s.setStatus .OutOfMemory
+      s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC ∨
+      if flags == 0#64 then
+        if decide (newAligned ≤ oldAligned) then
+          let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
+          s' = (((s.setMem mem').setPhysMemAvail
+            (s.physMemAvail + oldAligned - newAligned)).writeReg64
+            Reg.x0 oldAddr).advancePC
+        else if !decide (oldAddr.toNat + newAligned ≤ USER_VA_LIMIT) ||
+            !s.mem.canMap (oldAddr + BitVec.ofNat 64 oldAligned) (newAligned - oldAligned) then
+          s' = (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
+        else if !decide (newAligned ≤ s.physMemAvail + oldAligned) then
+          s' = s.setStatus .OutOfMemory
         else
-          let mem' := s.mem.remapRw oldAddr oldAligned newBase newAligned
-          ((((s.setMem mem').setPhysMemAvail
-            (s.physMemAvail + oldAligned - newAligned)).nextOracle).writeReg64
-            Reg.x0 newBase).advancePC
+          let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
+          s' = (((s.setMem mem').setPhysMemAvail
+            (s.physMemAvail + oldAligned - newAligned)).writeReg64
+            Reg.x0 oldAddr).advancePC
+      else
+        let mUnmapped := s.mem.unmapNonFrozen oldAddr oldAligned
+        (∃ newBase, ValidMmapAddr mUnmapped newBase newAligned ∧
+          s' = (if !decide (newAligned ≤ s.physMemAvail + oldAligned) then
+            s.setStatus .OutOfMemory
+          else
+            let mem' := s.mem.remapRw oldAddr oldAligned newBase newAligned
+            (((s.setMem mem').setPhysMemAvail
+              (s.physMemAvail + oldAligned - newAligned)).writeReg64
+              Reg.x0 newBase).advancePC)) ∨
+        ((¬ ∃ newBase, ValidMmapAddr mUnmapped newBase newAligned) ∧
+          s' = (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC)
 
 end Arm64

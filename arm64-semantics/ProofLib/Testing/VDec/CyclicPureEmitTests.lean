@@ -20,9 +20,9 @@ import ProofLib.Pure.Slice
 Exercises verbatim `arm64-decompile --mode fn --emit-pure` output on two cyclic loops:
 1. `scanByte` (cyclic RO loop counting `0x0a` bytes in a buffer): proves loop correctness directly
    over the generated `mutual` function `scanBytePureFuelBlk1` / `scanBytePureFuel` and bridges to
-   `Carbon.AbiCallOk` via `scanBytePureFuel_eq_some` + `liftFnAtom_pure_sound`.
+   `AtomSep.AbiCallOk` via `scanBytePureFuel_eq_some` + `liftFnAtom_pure_sound`.
 2. `incBuf` (cyclic RW void loop incrementing every byte in place): proves loop correctness
-   directly over `incBufPureFuelBlk1` / `incBufPureFuel` and bridges to `Carbon.AbiCallOk` via
+   directly over `incBufPureFuelBlk1` / `incBufPureFuel` and bridges to `AtomSep.AbiCallOk` via
    `incBufPureFuel_eq_some` + `liftFnAtom_state_void_sound`.
 3. Pins `#print axioms` strictly to `[propext, Classical.choice, Quot.sound]`.
 -/
@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 /-! ## Test 1: Cyclic RO Byte-Scanning Loop (`scanByte`) -/
 
@@ -316,8 +316,8 @@ private theorem scanBytePureFuelBlk1_ok (base : BitVec 64) (bs : List (BitVec 8)
         have hsub : (base + BitVec.ofNat 64 off - base).toNat = off := by
           rw [BitVec.add_comm, BitVec.add_sub_cancel]
           simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show off < 2 ^ 64 by omega)]
-        have hslice : Carbon.Pure.readSlice bs off 1 = [bs[off]'hoff_lt] := by
-          rw [Carbon.Pure.readSlice, hdrop]; rfl
+        have hslice : AtomSep.Pure.readSlice bs off 1 = [bs[off]'hoff_lt] := by
+          rw [AtomSep.Pure.readSlice, hdrop]; rfl
         simp [readMemRegions, MemWidth.bytes, hsub, show off + 1 ≤ bs.length by omega, hslice]
       rw [scanBytePureFuelBlk1.eq_2, hread]
       simp only [Bind.bind, Option.bind_some, List.headD_cons, ConditionHolds, subPState_z]
@@ -652,10 +652,10 @@ private theorem incPrefix_length (k : Nat) (bs : List (BitVec 8)) :
   simp [incPrefix]; omega
 
 private theorem incPrefix_step {k : Nat} {bs : List (BitVec 8)} (hk : k < bs.length) :
-    Carbon.Pure.writeSlice (incPrefix k bs) k [bs[k]'hk + 1#8] = incPrefix (k + 1) bs := by
+    AtomSep.Pure.writeSlice (incPrefix k bs) k [bs[k]'hk + 1#8] = incPrefix (k + 1) bs := by
   have htake_len : ((bs.take k).map (· + 1#8)).length = k := by simp; omega
   have hdrop : bs.drop k = bs[k]'hk :: bs.drop (k + 1) := List.drop_eq_getElem_cons hk
-  simp only [Carbon.Pure.writeSlice, incPrefix, List.length_singleton]
+  simp only [AtomSep.Pure.writeSlice, incPrefix, List.length_singleton]
   rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
   rw [List.drop_append, htake_len, List.drop_eq_nil_of_le (by omega), List.nil_append]
   rw [show k + 1 - k = 1 by omega, hdrop, List.drop_succ_cons, List.drop_zero]
@@ -684,7 +684,7 @@ private theorem incBufPureFuelBlk1_ok (base : BitVec 64) (bs : List (BitVec 8))
           (base + BitVec.ofNat 64 off) .B8 = some [bs[off]'hoff_lt] := by
         simp only [readStateMem, readRWRegions, RWRegion.init, MemWidth.bytes, List.length_map,
           incPrefix_length, hsub, show off + 1 ≤ bs.length by omega, decide_true, ↓reduceIte,
-          readSlice_map_some, readOptBytes_map_some, Carbon.Pure.readSlice, hdrop_pre,
+          readSlice_map_some, readOptBytes_map_some, AtomSep.Pure.readSlice, hdrop_pre,
           List.take_succ_cons, List.take_zero]
       have htrunc : ((bs[off]'hoff_lt).zeroExtend 32 + 0x1#32).truncate 8 = bs[off]'hoff_lt + 1#8 := by
         apply BitVec.eq_of_toNat_eq

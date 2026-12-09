@@ -45,8 +45,7 @@ theorem clampByte_idem (i : Nat) (b : BitVec 8) : clampByte i (clampByte i b) = 
   split
   · rw [BitVec.and_assoc, BitVec.and_self]
   · split
-    · have h : ∀ x : BitVec 8,
-          (((x &&& 0x7F#8) ||| 0x40#8) &&& 0x7F#8) ||| 0x40#8 = (x &&& 0x7F#8) ||| 0x40#8 := by
+    · have h : ∀ x : BitVec 8, (((x &&& 0x7F#8) ||| 0x40#8) &&& 0x7F#8) ||| 0x40#8 = (x &&& 0x7F#8) ||| 0x40#8 := by
         decide
       exact h b
     · rfl
@@ -63,8 +62,7 @@ theorem clamp_clamp (k : HwBytes) : clamp (clamp k) = clamp k := by
   · rfl
 
 /-- Literal bytes round-trip through `ByteArray`. -/
-theorem ofByteArray_toByteArray (bs : HwBytes) :
-    ofByteArray ⟨(bs.map UInt8.ofBitVec : List UInt8).toArray⟩ = bs := by
+theorem ofByteArray_toByteArray (bs : HwBytes) : ofByteArray ⟨(bs.map UInt8.ofBitVec : List UInt8).toArray⟩ = bs := by
   simp [ofByteArray, Function.comp_def]
 
 end Gamma
@@ -80,8 +78,7 @@ open DY.Libsignal.Rust
 
 section RecordBytes
 
-@[expose] def pbFields (l : List (Nat × PbValue)) : HwBytes :=
-  l.flatMap (fun p => encodeField p.1 0 0 p.2)
+@[expose] def pbFields (l : List (Nat × PbValue)) : HwBytes := l.flatMap (fun p => encodeField p.1 0 0 p.2)
 
 @[expose] def PbOk (p : Nat × PbValue) : Prop :=
   match p.2 with
@@ -109,9 +106,7 @@ export DY.Libsignal.Composed.Refinement (
   clampByte clamp x25519UCoord leBytes variantBytes ofByteArray litOf
   trItemEncode honestTrItems trFields trWireBytes spqrKeyBytes
   Ghost ConcretizedTerm gamma' gamma
-  clampByte_idem  clamp_clamp ofByteArray_toByteArray
-    pbFields PbOk
-   sessionBytes
+  clampByte_idem  clamp_clamp ofByteArray_toByteArray pbFields PbOk sessionBytes
 )
 end DY.Libsignal.TripleRatchet.Refinement
 

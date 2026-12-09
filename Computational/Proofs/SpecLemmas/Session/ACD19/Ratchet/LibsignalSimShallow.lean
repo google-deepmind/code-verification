@@ -11,6 +11,7 @@ module
 
 public import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.LibsignalSim -- proof-setup: allow-public-import
 public import Computational.Specifications.Session.ACD19.Ratchet.LibsignalSim
+public import LibsignalBinary.Specifications.CryptoGames.AEAD.EffSalt
 public import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound
 
 public section

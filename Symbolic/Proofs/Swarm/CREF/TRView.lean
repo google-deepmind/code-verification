@@ -62,14 +62,12 @@ open DY.Libsignal.PQXDH (PQXDHEvent)
 
 @[simp] theorem encDraws_nil : encDraws [] = [] := rfl
 
-theorem decVis_false (tr tr' : ExecTrace) (stateIdx msgIdx : Nat) :
-    decVis tr tr' stateIdx msgIdx false =
+theorem decVis_false (tr tr' : ExecTrace) (stateIdx msgIdx : Nat) : decVis tr tr' stateIdx msgIdx false =
       ((tr.getMessageSentAt msgIdx).map (trEntry .recv)).toList ++
         (newRandoms tr tr').map (fun r => trEntry .rng r.1) ++
         ((receivedPlaintext tr tr').map (trEntry .accept)).toList := rfl
 
-theorem decVis_true (tr tr' : ExecTrace) (stateIdx msgIdx : Nat) :
-    decVis tr tr' stateIdx msgIdx true =
+theorem decVis_true (tr tr' : ExecTrace) (stateIdx msgIdx : Nat) : decVis tr tr' stateIdx msgIdx true =
       ((tr.getMessageSentAt msgIdx).map fun b =>
           (⟨.recv, [b], .preKeyInner (sessionBaseKeys tr stateIdx), none⟩ : VisEntry)).toList ++
         (newRandoms tr tr').map (fun r => trEntry .rng r.1) ++
@@ -106,8 +104,7 @@ theorem vis_decryptSkipped_false {me : Participant} {stateIdx msgIdx skIdx pqIdx
         ((receivedPlaintext tr tr').map (trEntry .accept)).toList ++ exposures tr tr' := by
   rw [vis_decryptSkipped h, decVis_false]
 
-theorem vis_attackerSend {msg : DY.Bytes} {tr tr' : ExecTrace}
-    (h : (Move.attackerSend msg).next tr = tr') :
+theorem vis_attackerSend {msg : DY.Bytes} {tr tr' : ExecTrace} (h : (Move.attackerSend msg).next tr = tr') :
     (Move.attackerSend msg).vis tr = exposures tr tr' := by
   subst h; rfl
 
@@ -133,8 +130,7 @@ theorem at?_append_length {E2 : Type} [ExecTraceTypes.Has E2] (tr : ExecTrace) (
   simp only [Trace.at?, hlt, ↓reduceDIte]
   simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, ↓reduceDIte]
 
-theorem at?_append_self' (tr : ExecTrace) (e : E) :
-    ((tr.append e).at? tr.length : Option E) = some e := by
+theorem at?_append_self' (tr : ExecTrace) (e : E) : ((tr.append e).at? tr.length : Option E) = some e := by
   rw [at?_append_length, TraceEntryHas.inj_proj_eq]
 
 theorem at?_ge_length {E2 : Type} [ExecTraceTypes.Has E2] (tr : ExecTrace) {i : Nat}
@@ -161,8 +157,7 @@ theorem getEventAt_append_lt (EventT : Type) [ExecTraceTypes.Has (ProtocolEvent.
 @[simp] theorem exposures_self' (tr : ExecTrace) : exposures tr tr = [] := by
   simp [exposures]
 
-theorem mem_newIndices {tr0 tr : ExecTrace} {i : Nat} :
-    i ∈ newIndices tr0 tr ↔ tr0.length ≤ i ∧ i < tr.length := by
+theorem mem_newIndices {tr0 tr : ExecTrace} {i : Nat} : i ∈ newIndices tr0 tr ↔ tr0.length ≤ i ∧ i < tr.length := by
   simp only [newIndices, List.mem_range'_1]
   omega
 
@@ -184,14 +179,12 @@ theorem newRandoms_append {tr0 tr : ExecTrace} (h : tr0.length ≤ tr.length) (e
   rw [at?_append_lt tr e (mem_newIndices.mp hi).2]
 
 theorem newRandoms_append_rnd {tr0 tr : ExecTrace} (h : tr0.length ≤ tr.length) (n : Nat) :
-    newRandoms tr0 (tr.append (DY.Random.ExecEntryT.mk n)) =
-      newRandoms tr0 tr ++ [(randTerm tr.length n, n)] := by
+    newRandoms tr0 (tr.append (DY.Random.ExecEntryT.mk n)) = newRandoms tr0 tr ++ [(randTerm tr.length n, n)] := by
   rw [newRandoms_append h, at?_append_self']
   rfl
 
 theorem newRandoms_append_of_proj {tr0 tr : ExecTrace} (h : tr0.length ≤ tr.length) (e : E)
-    (hproj : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option DY.Random.ExecEntryT) = none) :
+    (hproj : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option DY.Random.ExecEntryT) = none) :
     newRandoms tr0 (tr.append e) = newRandoms tr0 tr := by
   rw [newRandoms_append h, at?_append_length, hproj]
   simp
@@ -217,8 +210,7 @@ theorem receivedAt_append_lt (tr : ExecTrace) (e : E) {i : Nat} (hi : i < tr.len
   simp only [receivedAt, getEventAt_append_lt TREvent tr e hi]
 
 theorem receivedPlaintext_append {tr0 tr : ExecTrace} (h : tr0.length ≤ tr.length) (e : E) :
-    receivedPlaintext tr0 (tr.append e) =
-      (receivedPlaintext tr0 tr).or (receivedAt (tr.append e) tr.length) := by
+    receivedPlaintext tr0 (tr.append e) = (receivedPlaintext tr0 tr).or (receivedAt (tr.append e) tr.length) := by
   rw [receivedPlaintext_eq, receivedPlaintext_eq, newIndices_append h, List.findSome?_append]
   have hcongr : (newIndices tr0 tr).findSome? (receivedAt (tr.append e)) =
       (newIndices tr0 tr).findSome? (receivedAt tr) := by

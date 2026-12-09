@@ -19,7 +19,7 @@ public import Mathlib.Basic.ENNReal.Basic
 unfolded by the promoted `HeadlineClean.lean` statements (see `Computational/docs/TRUSTED_BASE.md`
 for the exact trusted-vs-checked partition). Its
 import closure contains only `Complexity/Machine`, `MainSecurity/*`, and Mathlib/VCVio — nothing
-from `Reductions/ReductionDsl/` or `Proofs/`.
+from `Proofs/ReductionDsl/` or `Proofs/`.
 
 Provides the minimal, parametric interface decoupling cryptographic oracle games from the concrete
 Word-RAM machine model:
@@ -82,21 +82,11 @@ def AdversaryModel.ofPred : AdversaryModel.{u, u} where
   Budget G := G.Adv → Prop
   Admissible _ P A := P A
 
-@[simp] theorem AdversaryModel.ofPred_admissible (G : OracleGame.{u})
-    (P : G.Adv → Prop) (A : G.Adv) :
-    AdversaryModel.ofPred.Admissible G P A ↔ P A :=
-  Iff.rfl
-
 /-- Restrict an `AdversaryModel` by conjoining an extra per-game predicate (e.g., syntactic
 query-count bounds alongside Word-RAM resource bounds). -/
 def AdversaryModel.restrict (M : AdversaryModel.{u, v}) : AdversaryModel.{u, max u v} where
   Budget G := M.Budget G × (G.Adv → Prop)
   Admissible G b A := M.Admissible G b.1 A ∧ b.2 A
-
-@[simp] theorem AdversaryModel.restrict_admissible (M : AdversaryModel.{u, v})
-    (G : OracleGame.{u}) (b : M.Budget G) (extra : G.Adv → Prop) (A : G.Adv) :
-    M.restrict.Admissible G (b, extra) A ↔ M.Admissible G b A ∧ extra A :=
-  Iff.rfl
 
 /-! ## 2. Native Word-RAM game realizations -/
 
@@ -136,56 +126,6 @@ def WordRAMGameRealizesBudget {ι : Type} (G : OracleSpec ι)
     (oa : OracleComp (unifSpec + G) Bool) : Prop :=
   GameAdvRAMWithinAt G (cap.toNat w) w n ansBudget steps queries advice oa
 
-theorem wordRAMGameRealizes_eq_at {ι : Type} (G : OracleSpec ι)
-    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    (cap : AddressBankCap) (w n nAns T Q D : ℕ) (oa : OracleComp (unifSpec + G) Bool) :
-    WordRAMGameRealizes G ⟨cap, w, n, nAns, T, Q, D⟩ oa =
-      GameAdvRAMWithinAt G (cap.toNat w) w n (fun _ => nAns) T Q D oa :=
-  rfl
-
-theorem wordRAMGameRealizesBudget_eq_at {ι : Type} (G : OracleSpec ι)
-    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    (cap : AddressBankCap) (w n : ℕ) (ansBudget : G.Domain → ℕ) (T Q D : ℕ)
-    (oa : OracleComp (unifSpec + G) Bool) :
-    WordRAMGameRealizesBudget G cap w n ansBudget T Q D oa =
-      GameAdvRAMWithinAt G (cap.toNat w) w n ansBudget T Q D oa :=
-  rfl
-
-theorem wordRAMGameRealizesBudget_single_eq {ι : Type} (G : OracleSpec ι)
-    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    (w n : ℕ) (ansBudget : G.Domain → ℕ) (T Q D : ℕ) (oa : OracleComp (unifSpec + G) Bool) :
-    WordRAMGameRealizesBudget G .single w n ansBudget T Q D oa =
-      GameAdvRAMWithinBudget G w n ansBudget T Q D oa :=
-  rfl
-
-theorem wordRAMGameRealizes_single_eq_ans {ι : Type} (G : OracleSpec ι)
-    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    (w n nAns T Q D : ℕ) (oa : OracleComp (unifSpec + G) Bool) :
-    WordRAMGameRealizes G ⟨.single, w, n, nAns, T, Q, D⟩ oa =
-      GameAdvRAMWithinAns G w n nAns T Q D oa :=
-  rfl
-
-theorem wordRAMGameRealizes_single_uniform_eq {ι : Type} (G : OracleSpec ι)
-    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    (w n T Q D : ℕ) (oa : OracleComp (unifSpec + G) Bool) :
-    WordRAMGameRealizes G ⟨.single, w, n, n, T, Q, D⟩ oa =
-      GameAdvRAMWithin G w n T Q D oa :=
-  rfl
-
-theorem wordRAMGameRealizes_double_eq {ι : Type} (G : OracleSpec ι)
-    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    (w n nAns T Q D : ℕ) (oa : OracleComp (unifSpec + G) Bool) :
-    WordRAMGameRealizes G ⟨.double, w, n, nAns, T, Q, D⟩ oa =
-      GameAdvRAMWithinAt G (2 * 2 ^ (w - 4)) w n (fun _ => nAns) T Q D oa :=
-  rfl
-
-theorem wordRAMGameRealizes_quad_eq {ι : Type} (G : OracleSpec ι)
-    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    (w n nAns T Q D : ℕ) (oa : OracleComp (unifSpec + G) Bool) :
-    WordRAMGameRealizes G ⟨.quad, w, n, nAns, T, Q, D⟩ oa =
-      GameAdvRAMWithinAt G (4 * 2 ^ (w - 4)) w n (fun _ => nAns) T Q D oa :=
-  rfl
-
 /-- Combine an `AdmissibleBudget req` with an answer allowance `nAns` and total query cap
 `queries` into a `WordRAMGameBudget`. -/
 def AdmissibleBudget.toGameBudget {req : MachineReq} (b : AdmissibleBudget req)
@@ -207,21 +147,6 @@ def AdmissibleBudget.RealizesBudget {req : MachineReq} {ι : Type} (G : OracleSp
     (b : AdmissibleBudget req) (ansBudget : G.Domain → ℕ) (queries : ℕ)
     (oa : OracleComp (unifSpec + G) Bool) : Prop :=
   WordRAMGameRealizesBudget G req.bankCap b.w b.n ansBudget b.steps queries b.advice oa
-
-theorem admissibleBudget_realizes_eq_at {req : MachineReq} {ι : Type} (G : OracleSpec ι)
-    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    (b : AdmissibleBudget req) (nAns queries : ℕ) (oa : OracleComp (unifSpec + G) Bool) :
-    b.Realizes G nAns queries oa =
-      GameAdvRAMWithinAt G (req.bankCap.toNat b.w) b.w b.n (fun _ => nAns) b.steps queries b.advice oa :=
-  rfl
-
-theorem admissibleBudget_realizesBudget_eq_at {req : MachineReq} {ι : Type} (G : OracleSpec ι)
-    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
-    (b : AdmissibleBudget req) (ansBudget : G.Domain → ℕ) (queries : ℕ)
-    (oa : OracleComp (unifSpec + G) Bool) :
-    b.RealizesBudget G ansBudget queries oa =
-      GameAdvRAMWithinAt G (req.bankCap.toNat b.w) b.w b.n ansBudget b.steps queries b.advice oa :=
-  rfl
 
 /-- External game adversary class combining syntactic game bounds `extra A` (such as
 `QueryBounded` / `MakesAtMostQueries`) with native Word-RAM realization of `toComp A`. -/
@@ -252,11 +177,6 @@ def OracleAugmented.Admissible {ProgAdv : Type u} {TargetAdv : Type v}
     (aug : OracleAugmented ProgAdv TargetAdv) (B : TargetAdv) : Prop :=
   ∃ g : ProgAdv, aug.progAdmissible g ∧ B = aug.sim g
 
-theorem OracleAugmented.admissible_sim {ProgAdv : Type u} {TargetAdv : Type v}
-    (aug : OracleAugmented ProgAdv TargetAdv) {g : ProgAdv} (hg : aug.progAdmissible g) :
-    aug.Admissible (aug.sim g) :=
-  ⟨g, hg, rfl⟩
-
 /-- Pull back a target `OracleGame` along `aug.sim` to a game directly over pre-simulation
 programs `ProgAdv`. -/
 def OracleAugmented.pullbackGame {ProgAdv : Type u} (G : OracleGame.{v})
@@ -272,10 +192,5 @@ def OracleAugmentedRel {ProgAdv : Type u} {TargetAdv : Type v}
     (progAdmissible : ProgAdv → Prop) (simRel : ProgAdv → TargetAdv → Prop)
     (B : TargetAdv) : Prop :=
   ∃ g : ProgAdv, progAdmissible g ∧ simRel g B
-
-theorem OracleAugmented.admissible_eq_rel {ProgAdv : Type u} {TargetAdv : Type v}
-    (aug : OracleAugmented ProgAdv TargetAdv) (B : TargetAdv) :
-    aug.Admissible B = OracleAugmentedRel aug.progAdmissible (fun g B' => B' = aug.sim g) B :=
-  rfl
 
 end MainSecurity.Complexity

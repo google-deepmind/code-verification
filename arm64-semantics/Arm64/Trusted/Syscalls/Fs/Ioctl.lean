@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Syscalls.Common
+public import Arm64.Trusted.Syscalls.Include.Uapi
 
 /-!
 # Linux VFS `ioctl` Syscall
@@ -61,27 +61,20 @@ def execIoctl (s : State) : State :=
   let rawFd := s.readReg32 Reg.x0
   let cmd   := s.readReg32 Reg.x1
   let arg   := s.readReg64 Reg.x2
-  if rawFd.slt 0#32 then (s.writeReg64 Reg.x0 (-EBADF)).advancePC
-  else
-    let fd := rawFd.zeroExtend 64
-    match s.fs.fds fd with
-    | some desc =>
-      if (desc.kind == .localFile || desc.kind == .localDir) &&
-          (cmd == FIOCLEX_W32 || cmd == FIONCLEX_W32) then
-        let fs' := s.fs.setFd fd (some { desc with cloexec := cmd == FIOCLEX_W32 })
-        ((s.setFs fs').writeReg64 Reg.x0 0#64).advancePC
-      else if desc.kind != .localFile then s.setStatus (.Exception "unmodeled non-file fd")
-      else if cmd == FIONREAD_W32 then
-        if !decide (arg.toNat + 4 ≤ 2 ^ 64) || !s.mem.canWrite arg 4 then
-          (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
-        else
-          let avail : BitVec 32 :=
-            BitVec.ofNat 32 (s.fs.fdBytes desc).length - BitVec.ofNat 32 desc.offset
-          ((s.setMem (s.mem.writeBytes arg (leBytes32 avail))).writeReg64 Reg.x0 0#64).advancePC
-      else if isTtyOnlyIoctl cmd then (s.writeReg64 Reg.x0 (-ENOTTY)).advancePC
-      else s.setStatus (.Exception "unmodeled ioctl cmd")
-    | none =>
-      if fd < 3#64 then s.setStatus (.Exception "unmodeled stdio fd")
-      else (s.writeReg64 Reg.x0 (-EBADF)).advancePC
+  withOpenFd s rawFd fun fd desc =>
+    if (desc.kind == .localFile || desc.kind == .localDir) &&
+        (cmd == FIOCLEX_W32 || cmd == FIONCLEX_W32) then
+      let fs' := s.fs.setFd fd (some { desc with cloexec := cmd == FIOCLEX_W32 })
+      ((s.setFs fs').writeReg64 Reg.x0 0#64).advancePC
+    else if desc.kind != .localFile then s.setStatus (.Exception "unmodeled non-file fd")
+    else if cmd == FIONREAD_W32 then
+      if !decide (arg.toNat + 4 ≤ 2 ^ 64) || !s.mem.canWrite arg 4 then
+        (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+      else
+        let avail : BitVec 32 :=
+          BitVec.ofNat 32 (s.fs.fdBytes desc).length - BitVec.ofNat 32 desc.offset
+        ((s.setMem (s.mem.writeBytes arg (leBytes32 avail))).writeReg64 Reg.x0 0#64).advancePC
+    else if isTtyOnlyIoctl cmd then (s.writeReg64 Reg.x0 (-ENOTTY)).advancePC
+    else s.setStatus (.Exception "unmodeled ioctl cmd")
 
 end Arm64

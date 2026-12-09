@@ -39,13 +39,13 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenDefs
 
 open Arm64 (leBytes64 leBytes128)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent SepNoStop Dfrac AbiSpec Entails
   ptsTo ptsToUninit ptsToUninit_add ptsTo_uninit_of_full
   sepConj_elim_left sepConj_elim_right sepConj_mono_left sepConj_mono_right
   bupd_frame_l bupd_frame_r bupd_mono bupd_trans
 )
-open Carbon.ObjLink (AtomId CodeAtom ObjDataAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (AtomId CodeAtom ObjDataAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyAtom memsetAtom)
 open CryptoGames.MLKEM (
   Poly Poly16 zeroPoly Kyber1024KeyGenTerminates kyber1024KeyPair
@@ -310,15 +310,8 @@ max callee headroom in `keccak2_136_1f`; wrapper is a 3-instruction zero-stack t
     ptsTo sretPtr .full (sk ++ pk) ∗
     ptsTo seedPtr dqSeed seed.toList
 
-@[simp] theorem kyberKeyGenSpec_frameX16 (dqSeed : Dfrac) (sretPtr seedPtr : BitVec 64)
-    (seed : List.Vector (BitVec 8) 64) :
-    (kyberKeyGenSpec dqSeed sretPtr seedPtr seed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kyberKeyGenSpec_frameX30 (dqSeed : Dfrac) (sretPtr seedPtr : BitVec 64)
-    (seed : List.Vector (BitVec 8) 64) :
-    (kyberKeyGenSpec dqSeed sretPtr seedPtr seed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+set_option maxRecDepth 4096 in
+#derive_abi_frames kyberKeyGenSpec
 
 /-- Caller-aligned terminating `AbiSpec` for `mlkem1024::kyber::generate_key_pair`
 (`x0 = seedPtr`, `x8 = sretPtr`, `26736 ≤ stackNeed`). -/
@@ -337,15 +330,8 @@ max callee headroom in `keccak2_136_1f`; wrapper is a 3-instruction zero-stack t
     ptsTo sretPtr .full (sk ++ pk) ∗
     ptsTo seedPtr dqSeed seed.toList
 
-@[simp] theorem kyberKeyGenCallSpec_frameX16 (sretPtr seedPtr : BitVec 64) (dqSeed : Dfrac)
-    (seed : List.Vector (BitVec 8) 64) (sn : Nat) :
-    (kyberKeyGenCallSpec sretPtr seedPtr dqSeed seed sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kyberKeyGenCallSpec_frameX30 (sretPtr seedPtr : BitVec 64) (dqSeed : Dfrac)
-    (seed : List.Vector (BitVec 8) 64) (sn : Nat) :
-    (kyberKeyGenCallSpec sretPtr seedPtr dqSeed seed sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+set_option maxRecDepth 4096 in
+#derive_abi_frames kyberKeyGenCallSpec
 
 /-- Inner AAPCS64 contract for `kyber_generate_keypair::<4>` (`x0 = outPtr`, `x1 = seedPtr`). -/
 @[expose] noncomputable def kyberKeyGenInnerSpec (dqSeed : Dfrac) (outPtr seedPtr : BitVec 64)
@@ -360,15 +346,8 @@ max callee headroom in `keccak2_136_1f`; wrapper is a 3-instruction zero-stack t
     ptsTo outPtr .full (sk ++ pk) ∗
     ptsTo seedPtr dqSeed seed.toList
 
-@[simp] theorem kyberKeyGenInnerSpec_frameX16 (dqSeed : Dfrac) (outPtr seedPtr : BitVec 64)
-    (seed : List.Vector (BitVec 8) 64) :
-    (kyberKeyGenInnerSpec dqSeed outPtr seedPtr seed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kyberKeyGenInnerSpec_frameX30 (dqSeed : Dfrac) (outPtr seedPtr : BitVec 64)
-    (seed : List.Vector (BitVec 8) 64) :
-    (kyberKeyGenInnerSpec dqSeed outPtr seedPtr seed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+set_option maxRecDepth 4096 in
+#derive_abi_frames kyberKeyGenInnerSpec
 
 /-! ## 4. Stack Partition Predicates (`kgHeaderSep`, `aMat16Sep`, `polyVec4Sep`, `kgCbd2CstSlots`) -/
 
@@ -520,8 +499,8 @@ and read directly by Track B2 (`+0x5114 .. +0x69a4`) without reloading `.rodata`
 
 /-- Callee-save area `[sp + 0x6360 .. sp + 0x6400)` (`160` B) for `kyberKeyGenNeonAtom`
 (`d15..d8`, `x29`, `x30`, `x28..x19` in exact prologue `stp` order). -/
-@[expose] def kgSaveArea (sp : BitVec 64) (rb0 : Carbon.MachineRegs) : SepProp :=
-  Carbon.CalleeSavedAt (sp + 0x6360#64)
+@[expose] def kgSaveArea (sp : BitVec 64) (rb0 : AtomSep.MachineRegs) : SepProp :=
+  AtomSep.CalleeSavedAt (sp + 0x6360#64)
     [rb0.simd.v15.truncate 64, rb0.simd.v14.truncate 64,
      rb0.simd.v13.truncate 64, rb0.simd.v12.truncate 64,
      rb0.simd.v11.truncate 64, rb0.simd.v10.truncate 64,

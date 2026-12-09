@@ -5,7 +5,7 @@
 // Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Fine-grained `Carbon.ObjLink` Lean 4 atom & export emitter (`[OUTSIDE TCB]`).
+//! Fine-grained `AtomSep.ObjLink` Lean 4 atom & export emitter (`[OUTSIDE TCB]`).
 //!
 //! Emits each [`CodeAtomIr`], [`DataAtomIr`], and [`ExportDefIr`] as its own standalone
 //! `@[expose] def` declaration—never monolithic whole-`.o` blobs—so downstream specifications
@@ -60,7 +60,7 @@ impl Default for EmitAtomsOptions {
     fn default() -> Self {
         Self {
             license_header: default_apache_header_lines(),
-            title: "Extracted Carbon.ObjLink Atoms".to_string(),
+            title: "Extracted AtomSep.ObjLink Atoms".to_string(),
             provenance: Vec::new(),
             namespace: None,
             bin_file_name: None,
@@ -77,7 +77,7 @@ pub struct AtomsEmission {
     pub bin_bytes: Option<Vec<u8>>,
 }
 
-/// Emit standalone `Carbon.ObjLink` `AtomId`, `CodeAtom`, `ObjDataAtom`, and `ExportDef`
+/// Emit standalone `AtomSep.ObjLink` `AtomId`, `CodeAtom`, `ObjDataAtom`, and `ExportDef`
 /// declarations for `bundle`.
 pub fn emit_atoms_module(opts: &EmitAtomsOptions, bundle: &AtomBundle) -> AtomsEmission {
     let mut id_expr_map: BTreeMap<AtomIdIr, String> = BTreeMap::new();
@@ -107,7 +107,7 @@ pub fn emit_atoms_module(opts: &EmitAtomsOptions, bundle: &AtomBundle) -> AtomsE
     for c in &bundle.code {
         let _ = writeln!(
             body,
-            "@[expose] def {}AtomId : Carbon.ObjLink.AtomId := {}",
+            "@[expose] def {}AtomId : AtomSep.ObjLink.AtomId := {}",
             c.ident,
             render_raw_atom_id(&c.id)
         );
@@ -115,7 +115,7 @@ pub fn emit_atoms_module(opts: &EmitAtomsOptions, bundle: &AtomBundle) -> AtomsE
     for d in &bundle.data {
         let _ = writeln!(
             body,
-            "@[expose] def {}AtomId : Carbon.ObjLink.AtomId := {}",
+            "@[expose] def {}AtomId : AtomSep.ObjLink.AtomId := {}",
             d.ident,
             render_raw_atom_id(&d.id)
         );
@@ -143,7 +143,7 @@ pub fn emit_atoms_module(opts: &EmitAtomsOptions, bundle: &AtomBundle) -> AtomsE
         ) {
             let _ = writeln!(body, "{}", render_cpp_doc_comment(&sig));
         }
-        let _ = writeln!(body, "@[expose] def {}Atom : Carbon.ObjLink.CodeAtom :=", c.ident);
+        let _ = writeln!(body, "@[expose] def {}Atom : AtomSep.ObjLink.CodeAtom :=", c.ident);
         let _ = writeln!(body, "  {{ id := {}AtomId", c.ident);
         let _ = writeln!(body, "    debugName := {}", lean_string_lit(&c.debug_name));
         let _ = writeln!(body, "    align := {}", c.align);
@@ -178,7 +178,7 @@ pub fn emit_atoms_module(opts: &EmitAtomsOptions, bundle: &AtomBundle) -> AtomsE
         }
         let _ = writeln!(
             body,
-            "@[expose] def {}Atom : Carbon.ObjLink.ObjDataAtom :=",
+            "@[expose] def {}Atom : AtomSep.ObjLink.ObjDataAtom :=",
             d.ident
         );
         let _ = writeln!(body, "  {{ id := {}AtomId", d.ident);
@@ -201,7 +201,7 @@ pub fn emit_atoms_module(opts: &EmitAtomsOptions, bundle: &AtomBundle) -> AtomsE
         }
         let _ = writeln!(
             body,
-            "@[expose] def {}Export : Carbon.ObjLink.ExportDef :=",
+            "@[expose] def {}Export : AtomSep.ObjLink.ExportDef :=",
             e.ident
         );
         let _ = writeln!(

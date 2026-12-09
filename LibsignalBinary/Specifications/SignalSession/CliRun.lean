@@ -9,8 +9,6 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Specifications.SignalSession.Process
-public import LibsignalBinary.Specifications.SignalSession.Run
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhInputs
 
 @[expose] public section
@@ -25,8 +23,9 @@ parameter bundle `(C, Q)` instantiated at `realCliHooks` (`RealPrimsMatch` in
 `Symbolic/Specifications/Refinement/ElfBinding.lean`) by `signal_session_secure`
 (`Symbolic/Theorems/Security.lean`), `comp_refines_cli`, and `real_prims_admissible`
 (`Symbolic/Theorems/Refinement.lean`). The computational binary headlines in
-`Computational/Theorems/Main.lean` instantiate the closed `realPEParams` bundle in
-`CliBinaryPq.lean` and `StatementPqElf.lean`; see `Computational/docs/TRUSTED_BASE.md`.
+`Computational/Theorems/Main.lean` instantiate the closed `realPEParams` /
+`realPEParamsWithKeygen` bundles via `CliElfRun.lean` and `CliBinaryPq.lean`; see
+`Computational/docs/TRUSTED_BASE.md`.
 
 ## Direct `Program.pureMem` execution
 
@@ -91,7 +90,8 @@ execute their compiled `aarch64-unknown-linux-musl` ELF machine code directly ag
 
 `W : CliHooks` holds the symbolic primitive bundle `(C, Q)` guarded per input via
 `RealHooksAgreeOnInput` in `ElfBinding.lean` (while the computational binary headlines in
-`CliBinaryPq.lean` and `StatementPqElf.lean` instantiate the closed `realPEParams` bundle directly).
+`CliElfRun.lean` and `CliBinaryPq.lean` instantiate the closed `realPEParams` /
+`realPEParamsWithKeygen` bundles directly).
 -/
 
 namespace CryptoVerification.SignalSession

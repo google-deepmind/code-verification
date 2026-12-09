@@ -83,8 +83,7 @@ open Symbolic.Swarm.CREF.TR.RecvDec
 theorem stateRel_and_consumeMessageKey_of_existing_tr
     (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     {st : TRState} {s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))}
-    (hrel : StateRel interpretation S g st (sessionToRecordRec s))
-    (hNodup : (st.recv.map RecvChain.ratchetKey).Nodup)
+    (hrel : StateRel interpretation S g st (sessionToRecordRec s)) (hNodup : (st.recv.map RecvChain.ratchetKey).Nodup)
     (hCkLens : ∀ c ∈ st.recv, (gamma interpretation S g c.chainKey).length = 32)
     {their : PublicKey} {counter : BitVec 32} {ck ck_adv ck_next : ChainKey} {r_adv r2 : RatchetState}
     {spqr' : DY.Bytes} {newPqrState : List (BitVec 8)} (hspqr' : gamma interpretation S g spqr' = newPqrState)
@@ -110,8 +109,7 @@ theorem stateRel_and_consumeMessageKey_of_existing_tr
           { ch with chainKey := some ck_next, messageKeys := mks' } } ∧
       StateRel interpretation S g { st with recv := setRecvChain st.recv c', spqr := spqr' }
         (sessionToRecordRec { s with state := { s.state with receiverChains := r2.receiverChains, pqRatchetState := newPqrState } }) ∧
-      (∀ k ∈ mks', k ∈ ch.messageKeys ∨
-        ∃ j < msgCounter.toNat - c.index.toNat,
+      (∀ k ∈ mks', k ∈ ch.messageKeys ∨ ∃ j < msgCounter.toNat - c.index.toNat,
           k.counter = c.index.toBitVec + BitVec.ofNat 32 j ∧
           UInt32.ofBitVec k.counter = c.index + UInt32.ofNat j ∧
           UInt32.ofBitVec k.counter ≠ msgCounter ∧
@@ -238,8 +236,7 @@ theorem matchedPrefix_decrypt_noRatchet_two_attackerSend {interpretation : Exter
     rw [hlen, DY.Trace.getMessageSentAt_eq_1, Trace.at?_append]
   have hpqSalt2 : (((runTraceMoves r₀ ms_a2).append (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length :
       Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
-    rw [htr_a2,
-        at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
+    rw [htr_a2, at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
         at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
     exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
   have hstep := matchedPrefix_step_decrypt_noRatchet hmp2 hcur2 hst2 hmsg2 hparse hver hfind

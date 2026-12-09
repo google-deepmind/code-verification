@@ -18,39 +18,12 @@ import Computational.Proofs.WordRAM.Session.AbstractBridge
 import Computational.Proofs.WordRAM.Session.ClassesInst
 
 /-!
-# Native Bank-`3` + Banks-`4..11` Session-Mixture Linker (`ModelSessLeafLink`, SC6)
+# Native Bank-`3` + Banks-`4..11` Session-Mixture Linker Interfaces (`ModelSessLeafLink`, SC6)
 
-Untrusted, proofs only (`Computational/Proofs/`). Decomposes `SessLeafMPrimLinkB` (shared 1:1
-between Lemma 3 `ModelSecureAbstract` and the Main CLI `CliPqxdhElfSecureAbstract`) into clean,
-`w = 64`-satisfiable components and proves the complete algebraic, distributional, and query-cap
-transfer spine unconditionally:
-
-1. **Mixture `MakesAtMostQueries` & `SessMixMapsPurePreds` upgrades (§1):**
-   * `isQueryBoundP_prefixAdvAvg`, `cka_makesAtMostQueries_prefixAdvAvg`, and
-     `prng_makesAtMostQueries_prefixAdvAvg`: lift `.inr` query bounds through `prefixAdvAvg oa D`.
-   * `sessMixMapsInPreds_of_purePreds_dsl`: upgrades `SessMixMapsPurePreds` on
-     `dslMaps q (v1SessionRedsHaltedClamped …)` unconditionally to full `SessMixMapsInPreds` via
-     `v1SessionRedsHaltedClamped_bounded` + `ClassesInst.qbClasses_sessPres`.
-   * `sessMixMapsInPreds_of_purePreds_toMaps`: upgrades `SessMixMapsPurePreds` on `(R o).toMaps`
-     unconditionally to full `SessMixMapsInPreds` via `runAdv_isQueryBoundP`.
-2. **`SessLeafPredsClosedW` & `SessionRAMLinkWAbs` transfer (§2):**
-   * Proves `sessMPrimLeafPredsEqOn_closedW` (`sessMPrimLeafPredsEqOn` is left-closed under
-     `AdvEq`, `AdvEqW (wireGameFit …)`, and `PrgEq`).
-   * Proves `sessMixMapsInPreds_dsl_of_sessionRAMLinkWAbs`: transfers `SessMixMapsPurePreds` from
-     SC4's `(D_sess …).toMaps` (`SessionRAMLinkWAbs`, with zero `.ok` hypothesis) to full
-     `SessMixMapsInPreds` on `dslMaps q (v1SessionRedsHaltedClamped …)`.
-3. **`clampSessAns`, `refuseCorrB0_advEq`, `ToMapsCongr` joint coupling, and `reSampR2` bridge (§3):**
-   * Clamps `SessG ℓ` answers at `ShortAnsAt (SessG ℓ) (fun _ => nAns)` (`clampSessAns`), turning
-     `deqOnAnsAt (SessG ℓ) (fun _ => nAns)` into unguarded `AdvEq` while preserving
-     `MakesAtMostQueries`, `AllGameQueriesFit`, and `eqOnAnsAt (SessG ℓ) (fun _ => nAns)` identically.
-   * Transfers `SessMixMapsPurePreds` on `(D_sess …).toMaps` across any joint `ProbComp` coupling
-     `J` (`sessMixMapsPurePreds_toMaps_of_joint`) via `ToMapsCongr` (`runAdv_advEq`, `runCoin_deq`,
-     `sessCongr_of_toMaps`) and `refuseCorrB0_advEq`.
-   * Bridges `reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) (Re.prefixRed k)` to un-resampled
-     `Re.prefixRed k` unconditionally via `Inst2.stageOne_reSampR2_deq` + `ReSampDist.eval2_reSampR2`.
-4. **`w = 64`-satisfiable native prefix & chain interfaces (`CompiledHaltedPrefixForNative`,
-   `PrefixSessMPrimRAMWithin`, `PrefixSessMPrimLinker`, `SessionPrefixChainInLeafClasses`) &
-   master assembly theorem (`sessLeafMPrimLinkB_of_components`, §4).**
+Untrusted, proofs only (`Computational/Proofs/`). Provides `SessMixMapsPurePreds`,
+`sessMPrimLeafPredsEqOn_closedW`, `sessMixMapsInPreds_dsl_of_sessionRAMLinkWAbs`, joint
+couplings (`deq_bind_of_joint`, `reSampR2_joint_prefixRed`), honest-answer predicates
+(`SessHonestAns`, `MPrimSessHonest`), and the native 2-stage prefix/session chain interfaces.
 -/
 
 public section
@@ -63,70 +36,62 @@ open scoped BigOperators ENNReal
 open OracleComp OracleSpec
 open PRGScheme (PRGAdversary)
 open _root_.MainSecurity (AllGameQueriesFit BitCodec Fits LawfulBitCodec OracleRangeCodec RAMCfg
-  RAMComputesWithinCanonWhere RAMMacros RAMPhaseCanonQueriesWhere RAMPhaseHaltsStepAt RAMProgram
-  RAMSnapshot RAMWidthOK RAMWordWindow ShortAnsAt TwoStageRAMTransducer TwoStageWireSpec
-  ansBudgetSum decodeOrDefault eqOnAnsAt evalOracleRAM evalRAMPhase instBitCodecAddOracleSigma
-  instBitCodecSingleOracleSigma ramLoad ramProgramBits ramQueryPreOK ramStepWithin restrictAnsAt
-  specAnsAt stepFuel supportAnsAt)
-open _root_.MainSecurity.RAMBound (RAMKindBudget2 RAMTwoStageTotalTime ramTime)
+  RAMMacros RAMPhaseCanonQueriesWhere RAMPhaseHaltsStepAt RAMProgram RAMSnapshot RAMWidthOK
+  RAMWordWindow ShortAnsAt TwoStageRAMTransducer TwoStageWireSpec ansBudgetSum decodeOrDefault
+  eqOnAnsAt evalRAMPhase ramLinkFactor ramLoad ramProgramBits ramQueryPreOK ramStepWithin
+  stepFuel supportAnsAt)
+open _root_.MainSecurity.RAMBound (RAMKindBudget2 RAMTwoStageTotalTime)
 open _root_.SignalPqxdh (CryptoWellFormedPrimitivesδ Primitives QueryBudget Setup)
 open _root_.SignalPqxdh.Security.Abstract (SetupFits32 SpqrOutBounded)
-open _root_.CryptoGames (MACScheme Party PRFPRNG WireAEAD)
+open _root_.CryptoGames (PRFPRNG)
 open _root_.CryptoGames.CBC (Plain)
 open _root_.CryptoGames.CKA (DHFun)
-open _root_.CryptoGames.FSAEAD.Thm5 (isLookaheadHop slotToHybridHopIndex)
 open _root_.CryptoGames.LibsignalSM (Fig8Adv)
 open _root_.CryptoGames.LibsignalSession (Crypto GhostState IdentityKey PublicKey)
 open _root_.CryptoGames.Ratchet.LibsignalInst (lMultiWireRedOfIds lWire)
-open _root_.CryptoGames.SM (Adversary AdversaryComp MakesAtMostQueries RecvResult
-  admissibleLastLeakGuesses challQuery corrQuery deliverQuery injectQuery spec transmitQuery)
+open _root_.CryptoGames.SM (MakesAtMostQueries RecvResult admissibleLastLeakGuesses)
 open _root_.CryptoGames.SM.Construction (healEpoch)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.LibsignalSession (FsAdv fsSlotCount)
 open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
-open CryptoVerification.E2E (Bytes Fig8AdvDF FsMaps SessAdv SessionMaps bhE2ECostBudget
-  bhE2ECostBudgetMin bhE2ECostBudgetByKindN bhKindCounts configRefuseEarlyBobCorr
-  paramsIdsWithSpqr prefixAdvAvg prefixPrfAvg prefixPrgAvg sessionSchemeFixedSpk
-  spkSwapHybridCount stageOneAsProbComp v1SessionRedsHaltedClamped v1SessionRedsHaltedClamped_bounded)
+open CryptoVerification.E2E (Bytes Fig8AdvDF FsMaps SessAdv SessionMaps bhE2ECostBudgetByKindN
+  bhE2ECostBudgetMin bhKindCounts configRefuseEarlyBobCorr paramsIdsWithSpqr prefixAdvAvg
+  prefixPrfAvg prefixPrgAvg sessionSchemeFixedSpk spkSwapHybridCount stageOneAsProbComp
+  v1SessionRedsHaltedClamped v1SessionRedsHaltedClamped_bounded)
 open CryptoVerification.E2E.RefuseB0 (refuseCorrB0)
 open CryptoVerification.E2E.RAM (BhG MPrimG ModelPrimArgs PrefixCtx SessG SessPrimArgs
-  SessionRAMFamily SessionRAMReds modelRAMTime modelRAMTimeByKind modelWireMin prefixStage1
-  prefixStage2 prefixWire runAdv_isQueryBoundP sessionRAMTimeMax sessionWireMin)
-open CryptoVerification.E2E.Abstract (CkaGA MPrimGA ModelPrimBundle MultiSlotWireGA PrngGA PtPrfGA
-  SaltPrfGA SessGA SessionGroupAndKemOK ckaAnsBudget fsQA modelAddrBudget modelAdvKMPrimCap
-  modelAdviceBudget modelSessMPrimCap modelTimeKi modelTimeSess mprimAnsBudget
-  multiSlotWireAnsBudget prngAnsBudget ptPrfAnsBudget saltPrfAnsBudget sessionAdviceBudget
-  sessionAnsSlack sessionDescH sessionGameAnsBound sessionIOBound sessionPrimCap sessionTimeH
-  simMPrimAdv)
+  SessionRAMFamily modelRAMTime modelRAMTimeByKind modelWireMin prefixStage1 prefixStage2
+  prefixWire sessionRAMTimeMax sessionWireMin)
+open CryptoVerification.E2E.Abstract (MPrimGA ModelPrimBundle SessGA SessionGroupAndKemOK
+  modelAddrBudget modelSessMPrimCap modelTimeSess mprimAnsBudget sessionDescH sessionGameAnsBound
+  sessionIOBound sessionPrimCap sessionTimeH simMPrimAdv)
 open _root_.ReductionDsl (Mid isGameQuery)
 open Computational.Proofs.E2E.Dsl.CompositionHaltedReds (redsHalted)
 open Computational.Proofs.E2E.Dsl.M4ReductionsIface (BhTargetAdvPerInstanceBounded)
 open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (mprimTightBudget)
 open Computational.Proofs.WordRAM.Compile.CompileSim (AllGameQueries)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampR2)
-open Computational.Proofs.WordRAM.Compile.ReSampDist (CoinUnif DEqS eval2_reSampR2 sim_coin)
+open Computational.Proofs.WordRAM.Compile.ReSampDist (eval2_reSampR2)
 open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (BhAnsWordWFSat
-  BhMPrimOrGameRAMWithin bhAnsBudgetTight deqOnAnsPred modelTimeKi_le_comp_part restrictAnsPred
-  sessMPrimLeafPredsEqOn sessionCostSum_mono)
+  BhMPrimOrGameRAMWithin bhAnsBudgetTight deqOnAnsPred restrictAnsPred sessMPrimLeafPredsEqOn)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst2 (e2eSessionReSampFn
-  isQueryBoundP_eval2_reSampR2_iff stageOne_reSampR2_deq support_stageOne_reSampR2)
+  stageOne_reSampR2_deq)
 open Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge (gameRTrackHalted
   sampledSessionPqrOf)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly (AdvGameBounded RAMPhaseHaltsAt
   RAMStage2DoneHaltsByKind supportHonest)
-open _root_.MainSecurity (ramLinkFactor)
 open Computational.Proofs.WordRAM.Session.AbstractBoundCollapse (FsPrivMixInPreds
-  FsSlotAuthMixInPreds SessLeafPreds SessMixMapsInPreds ramTime_mono ramWidthOK_mono)
+  FsSlotAuthMixInPreds SessLeafPreds SessMixMapsInPreds)
 open Computational.Proofs.WordRAM.Session.AbstractBridge (multiWireBranch_congr_advEqW_slot
   multiWireBranch_prefixAdvAvg_congr slotMultiWireAnsFit)
-open Computational.Proofs.WordRAM.Session.ClassesInst (gRedBounded_eval_inr qbClasses_adv
-  qbClasses_refuse qbClasses_sessPres refuseCorrB0_allGameQueriesFit refuseCorrB0_makesAtMostQueries)
+open Computational.Proofs.WordRAM.Session.ClassesInst (gRedBounded_eval_inr
+  refuseCorrB0_makesAtMostQueries)
 open Computational.Proofs.WordRAM.Session.DslMaps (dslMaps)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
 open Computational.Proofs.WordRAM.Session.LinkSlices (SessionRAMLinkWAbs slotQueryFit)
 open Computational.Proofs.WordRAM.Session.MapsCongr (AdvEq AdvEqW Classes FsAgreeW FsCongrW
-  FsPres PrgEq SessAgreeW SessCongrW SessPres WFits advCoin
-  advEq_prefixAdvAvg_of_support prgEq_prefixPrgAvg_of_support)
+  FsPres PrgEq SessAgreeW SessCongrW SessPres WFits advEq_prefixAdvAvg_of_support
+  prgEq_prefixPrgAvg_of_support)
 
 /-! ## §1. `SessMixMapsPurePreds` & Unconditional `MakesAtMostQueries` Upgrades -/
 
@@ -207,38 +172,20 @@ structure SessMixMapsPurePreds {Pt : Type} {ℓ : ℕ} {α : Type} (oa : ProbCom
     ∀ j ∈ Finset.range spkSwapHybridCount,
       P.extractPrf (prefixPrfAvg oa fun o => (M o).spk.hop2PrfRedK j (s o) (A o))
 
-/-- `IsQueryBoundP` for any non-coin predicate `p` (`∀ u, ¬ p (.inl u)`) lifts across
-`prefixAdvAvg oa D` whenever `D o` satisfies the bound on `support oa`. -/
-theorem isQueryBoundP_prefixAdvAvg {ι : Type} {spec : OracleSpec ι} {α β : Type}
+private theorem isQueryBoundP_prefixAdvAvg {ι : Type} {spec : OracleSpec ι} {α β : Type}
     {p : (unifSpec + spec).Domain → Prop} [DecidablePred p] (hp : ∀ u, ¬ p (.inl u))
     (oa : ProbComp α) (D : α → OracleComp (unifSpec + spec) β) {m : ℕ}
     (hD : ∀ o ∈ support oa, (D o).IsQueryBoundP p m) :
     (prefixAdvAvg oa D).IsQueryBoundP p m := by
   unfold prefixAdvAvg
   induction oa using OracleComp.inductionOn with
-  | pure a =>
-      simpa using hD a (by simp)
+  | pure a => simpa using hD a (by simp)
   | query_bind n mx ih =>
       change ((liftM ((unifSpec + spec).query (.inl n)) : OracleComp (unifSpec + spec) _) >>=
           fun u => (liftM (mx u) : OracleComp (unifSpec + spec) α) >>= D).IsQueryBoundP p m
       rw [isQueryBoundP_query_bind_iff]
       simp only [hp n, ↓reduceIte]
       exact ⟨Or.inl not_false, fun u => ih u fun o ho => hD o (by simp; exact ⟨u, ho⟩)⟩
-
-theorem cka_makesAtMostQueries_prefixAdvAvg {α Key State Coins Msg CKey : Type}
-    (oa : ProbComp α) (D : α → CryptoGames.CKA.Adversary State Coins Msg CKey) {m : ℕ}
-    (hD : ∀ o ∈ support oa, CryptoGames.CKA.MakesAtMostQueries (D o) m) :
-    CryptoGames.CKA.MakesAtMostQueries (prefixAdvAvg oa D) m := by
-  unfold CryptoGames.CKA.MakesAtMostQueries at hD ⊢
-  let _ := Key
-  exact isQueryBoundP_prefixAdvAvg (fun u h => by simp at h) oa D hD
-
-theorem prng_makesAtMostQueries_prefixAdvAvg {α State Input Output : Type}
-    (oa : ProbComp α) (D : α → PRFPRNG.Adversary State Input Output) {m : ℕ}
-    (hD : ∀ o ∈ support oa, PRFPRNG.MakesAtMostQueries (D o) m) :
-    PRFPRNG.MakesAtMostQueries (prefixAdvAvg oa D) m := by
-  unfold PRFPRNG.MakesAtMostQueries at hD ⊢
-  exact isQueryBoundP_prefixAdvAvg (fun u h => by simp at h) oa D hD
 
 private theorem fwdU_inr_zero {ιW : Type} {W : OracleSpec ιW}
     {pOut : (unifSpec + W).Domain → Prop} [DecidablePred pOut]
@@ -247,14 +194,9 @@ private theorem fwdU_inr_zero {ιW : Type} {W : OracleSpec ιW}
       OracleComp (unifSpec + W) (unifSpec.Range u)).IsQueryBoundP pOut 0 := by
   change (liftM ((unifSpec + W).query (.inl u)) :
     OracleComp (unifSpec + W) _).IsQueryBoundP pOut 0
-  rw [isQueryBoundP_query_iff]
-  exact fun h => absurd h (hp0 u)
+  rw [isQueryBoundP_query_iff]; exact fun h => absurd h (hp0 u)
 
-/-- **Unconditional upgrade `SessMixMapsPurePreds` → `SessMixMapsInPreds` on `dslMaps` of
-`v1SessionRedsHaltedClamped`:** discharges all CKA (`2 + 2 * q`) and PRNG
-(`min (2 + 2 * q) (q + 3)`) `MakesAtMostQueries` conjuncts from `MakesAtMostQueries (A o) q` and
-`v1SessionRedsHaltedClamped_bounded`. -/
-theorem sessMixMapsInPreds_of_purePreds_dsl {Pt : Type} [DecidableEq Pt] [Zero Pt]
+private theorem sessMixMapsInPreds_of_purePreds_dsl {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {ℓ : ℕ} {α : Type}
     (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
@@ -276,106 +218,79 @@ theorem sessMixMapsInPreds_of_purePreds_dsl {Pt : Type} [DecidableEq Pt] [Zero P
     v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K (ida o) (idb o) Dh encPt encT decT 0 qep q
   have hRefQ : ∀ o ∈ support oa, MakesAtMostQueries (refuseCorrB0 (A o)) q :=
     fun o ho => refuseCorrB0_makesAtMostQueries (A o) q (hAQ o ho)
-  have hSimQ : ∀ o ∈ support oa, MakesAtMostQueries ((M_dsl o).simFig8 (refuseCorrB0 (A o))) q := by
-    intro o ho
-    exact gRedBounded_eval_inr (hBnd o).2.2.2.1 (hRefQ o ho : (refuseCorrB0 (A o)).IsQueryBoundP _ _)
-      (fun t => by cases t <;> simp [isGameQuery])
-      (fwdU_inr_zero fun _ h => by cases h) ()
+  have evalInr {S_r : ReductionDsl.Sig} {O_r : ReductionDsl.Ops S_r} {ιW κ : Type}
+      {W_r : OracleSpec ιW} {I_r : ReductionDsl.Iface S_r (unifSpec + W_r)}
+      {G_r : OracleSpec κ} {Cd_r : ReductionDsl.GameCodec S_r G_r} {aOut out : ReductionDsl.Ty S_r}
+      {R_r : ReductionDsl.CostedReduction O_r I_r G_r Cd_r .unit .unit aOut out}
+      {mIn mOut B_r : ℕ} {pIn : (unifSpec + G_r).Domain → Prop} [DecidablePred pIn]
+      {pOut : (unifSpec + W_r).Domain → Prop} [DecidablePred pOut]
+      (hR : CryptoVerification.LibsignalSession.GRedBounded R_r (fun _ => 1) (fun _ => 0) mIn mOut B_r)
+      {X : OracleComp (unifSpec + G_r) aOut.denote} (hX : X.IsQueryBoundP pIn mIn)
+      (hpIn : ∀ t, isGameQuery t ↔ pIn t := by intro t; cases t <;> simp [isGameQuery])
+      (hpOut : ∀ u, ¬ pOut (.inl u) := by intro _ h; simp at h)
+      (hfwd : ∀ u, I_r.fwdU u = (query (spec := unifSpec + W_r) (.inl u) : OracleComp _ _) := by intro _; rfl) :
+      (R_r.eval (fun _ => X) ()).IsQueryBoundP pOut mOut :=
+    gRedBounded_eval_inr hR hX hpIn (fun u => by rw [hfwd u]; exact fwdU_inr_zero hpOut u) ()
+  have mkCka : ∀ {St Cn Msg CK} (D : α → CryptoGames.CKA.Adversary St Cn Msg CK) {m},
+      (∀ o ∈ support oa, CryptoGames.CKA.MakesAtMostQueries (D o) m) →
+      CryptoGames.CKA.MakesAtMostQueries (prefixAdvAvg oa D) m := fun D _ hD =>
+    isQueryBoundP_prefixAdvAvg (fun _ h => by simp at h) oa D hD
+  have mkPrng : ∀ {St In Out} (D : α → PRFPRNG.Adversary St In Out) {m},
+      (∀ o ∈ support oa, PRFPRNG.MakesAtMostQueries (D o) m) →
+      PRFPRNG.MakesAtMostQueries (prefixAdvAvg oa D) m := fun D _ hD =>
+    isQueryBoundP_prefixAdvAvg (fun _ h => by simp at h) oa D hD
+  have hSimQ : ∀ o ∈ support oa, MakesAtMostQueries ((M_dsl o).simFig8 (refuseCorrB0 (A o))) q :=
+    fun o ho => evalInr (hBnd o).2.2.2.1 (hRefQ o ho)
   have hChallQ : ∀ o ∈ support oa,
-      MakesAtMostQueries ((M_dsl o).fig8.challSim ((M_dsl o).simFig8 (refuseCorrB0 (A o)))) q := by
-    intro o ho
-    exact gRedBounded_eval_inr (hBnd o).2.1.1
-      (hSimQ o ho : ((M_dsl o).simFig8 (refuseCorrB0 (A o))).IsQueryBoundP _ _)
-      (fun t => by cases t <;> simp [isGameQuery])
-      (fwdU_inr_zero fun _ h => by cases h) ()
+      MakesAtMostQueries ((M_dsl o).fig8.challSim ((M_dsl o).simFig8 (refuseCorrB0 (A o)))) q :=
+    fun o ho => evalInr (hBnd o).2.1.1 (hSimQ o ho)
   have hPrivQ : ∀ i < (qep + 1) + 1, ∀ o ∈ support oa,
-      MakesAtMostQueries ((M_dsl o).fig8.privRedB i ((M_dsl o).simFig8 (refuseCorrB0 (A o)))) q := by
-    intro i hi o ho
-    exact gRedBounded_eval_inr ((hBnd o).2.1.2.1 i hi)
-      (hSimQ o ho : ((M_dsl o).simFig8 (refuseCorrB0 (A o))).IsQueryBoundP _ _)
-      (fun t => by cases t <;> simp [isGameQuery])
-      (fwdU_inr_zero fun _ h => by cases h) ()
+      MakesAtMostQueries ((M_dsl o).fig8.privRedB i ((M_dsl o).simFig8 (refuseCorrB0 (A o)))) q :=
+    fun i hi o ho => evalInr ((hBnd o).2.1.2.1 i hi) (hSimQ o ho)
   have hDfSimQ : ∀ o ∈ support oa,
-      ((M_dsl o).simDeliverForge (refuseCorrB0 (A o))).IsQueryBoundP (· matches Sum.inr _) q := by
-    intro o ho
-    exact gRedBounded_eval_inr (hBnd o).2.2.2.2.1
-      (hRefQ o ho : (refuseCorrB0 (A o)).IsQueryBoundP _ _)
-      (fun t => by cases t <;> simp [isGameQuery])
-      (fwdU_inr_zero fun _ h => by cases h) ()
+      ((M_dsl o).simDeliverForge (refuseCorrB0 (A o))).IsQueryBoundP (· matches Sum.inr _) q :=
+    fun o ho => evalInr (hBnd o).2.2.2.2.1 (hRefQ o ho)
   have hChallDfQ : ∀ o ∈ support oa,
       ((M_dsl o).challSimDF ((M_dsl o).simDeliverForge (refuseCorrB0 (A o)))).IsQueryBoundP
-        (· matches Sum.inr _) q := by
-    intro o ho
-    exact gRedBounded_eval_inr (hBnd o).2.2.2.2.2.2.2.1 (hDfSimQ o ho)
-      (fun t => by cases t <;> simp [isGameQuery])
-      (fwdU_inr_zero fun _ h => by cases h) ()
-  refine
+        (· matches Sum.inr _) q :=
+    fun o ho => evalInr (hBnd o).2.2.2.2.2.2.2.1 (hDfSimQ o ho)
+  let hF := fun o => (hBnd o).2.1.2.2.2.2.2.2.2.2.2.2
+  let hD := fun o => (hBnd o).2.2.2.2.2.2.2.2
+  exact
     { fig8Auth := fun tL htL =>
-        ⟨⟨cka_makesAtMostQueries_prefixAdvAvg (Key := BitVec 256) oa _ fun o ho =>
-            ((hBnd o).2.1.2.2.2.2.2.2.2.2.2.2.1 tL htL _ (hChallQ o ho)).mono (by omega),
+        ⟨⟨mkCka _ fun o ho => ((hF o).1 tL htL _ (hChallQ o ho)).mono (by omega),
           (hPure.fig8Auth tL htL).1⟩,
          fun t ht =>
-          ⟨⟨prng_makesAtMostQueries_prefixAdvAvg oa _ fun o ho =>
-              (hBnd o).2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.1 tL htL t ht _ (hChallQ o ho),
-            ((hPure.fig8Auth tL htL).2 t ht).1⟩,
-           ((hPure.fig8Auth tL htL).2 t ht).2⟩⟩
+          ⟨⟨mkPrng _ fun o ho => (hF o).2.2.2.1 tL htL t ht _ (hChallQ o ho),
+            ((hPure.fig8Auth tL htL).2 t ht).1⟩, ((hPure.fig8Auth tL htL).2 t ht).2⟩⟩
       fig8Priv := fun i hi =>
-        let hi' : i < (qep + 1) + 1 := Finset.mem_range.mp hi
+        let hi' := Finset.mem_range.mp hi
         ⟨fun tL htL =>
-          ⟨⟨cka_makesAtMostQueries_prefixAdvAvg (Key := BitVec 256) oa _ fun o ho =>
-              ((hBnd o).2.1.2.2.2.2.2.2.2.2.2.2.2.1 i hi' tL htL _ (hPrivQ i hi' o ho)).mono
-                (by omega),
+          ⟨⟨mkCka _ fun o ho => ((hF o).2.1 i hi' tL htL _ (hPrivQ i hi' o ho)).mono (by omega),
             ((hPure.fig8Priv i hi).1 tL htL).1⟩,
-           ⟨cka_makesAtMostQueries_prefixAdvAvg (Key := BitVec 256) oa _ fun o ho =>
-              ((hBnd o).2.1.2.2.2.2.2.2.2.2.2.2.2.2.1 i hi' tL htL _ (hPrivQ i hi' o ho)).mono
-                (by omega),
+           ⟨mkCka _ fun o ho => ((hF o).2.2.1 i hi' tL htL _ (hPrivQ i hi' o ho)).mono (by omega),
             ((hPure.fig8Priv i hi).1 tL htL).2.1⟩,
-           ⟨prng_makesAtMostQueries_prefixAdvAvg oa _ fun o ho =>
-              ((hBnd o).2.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 i hi' tL htL _
-                (hPrivQ i hi' o ho)).mono (by omega),
+           ⟨mkPrng _ fun o ho => ((hF o).2.2.2.2.1 i hi' tL htL _ (hPrivQ i hi' o ho)).mono (by omega),
             ((hPure.fig8Priv i hi).1 tL htL).2.2⟩⟩,
-         (hPure.fig8Priv i hi).2.1,
-         (hPure.fig8Priv i hi).2.2⟩
+         (hPure.fig8Priv i hi).2.1, (hPure.fig8Priv i hi).2.2⟩
       hiddenSalt2 := fun t ht =>
-        ⟨⟨cka_makesAtMostQueries_prefixAdvAvg (Key := BitVec 256) oa _ fun o ho => by
-            unfold CryptoGames.CKA.MakesAtMostQueries
-            exact gRedBounded_eval_inr ((hBnd o).2.2.2.2.2.2.2.2.1 t ht).1 (hChallDfQ o ho)
-              (fun x => by cases x <;> simp [isGameQuery])
-              (fwdU_inr_zero fun _ h => by simp at h) (),
-          (hPure.hiddenSalt2 t ht).1⟩,
-         ⟨prng_makesAtMostQueries_prefixAdvAvg oa _ fun o ho =>
-            ((hBnd o).2.2.2.2.2.2.2.2.2.2.2.1 t ht _ (hChallDfQ o ho)).1,
-          (hPure.hiddenSalt2 t ht).2.1⟩,
-         (hPure.hiddenSalt2 t ht).2.2⟩
+        ⟨⟨mkCka _ fun o ho => evalInr ((hD o).1 t ht).1 (hChallDfQ o ho), (hPure.hiddenSalt2 t ht).1⟩,
+         ⟨mkPrng _ fun o ho => ((hD o).2.2.2.1 t ht _ (hChallDfQ o ho)).1,
+          (hPure.hiddenSalt2 t ht).2.1⟩, (hPure.hiddenSalt2 t ht).2.2⟩
       hiddenSalt3 := fun t ht =>
-        ⟨⟨cka_makesAtMostQueries_prefixAdvAvg (Key := BitVec 256) oa _ fun o ho => by
-            unfold CryptoGames.CKA.MakesAtMostQueries
-            exact gRedBounded_eval_inr ((hBnd o).2.2.2.2.2.2.2.2.2.1 t ht).1 (hChallDfQ o ho)
-              (fun x => by cases x <;> simp [isGameQuery])
-              (fwdU_inr_zero fun _ h => by simp at h) (),
-          (hPure.hiddenSalt3 t ht).1⟩,
-         ⟨prng_makesAtMostQueries_prefixAdvAvg oa _ fun o ho =>
-            ((hBnd o).2.2.2.2.2.2.2.2.2.2.2.2.1 t ht _ (hChallDfQ o ho)).1,
-          (hPure.hiddenSalt3 t ht).2.1⟩,
-         (hPure.hiddenSalt3 t ht).2.2⟩
+        ⟨⟨mkCka _ fun o ho => evalInr ((hD o).2.1 t ht).1 (hChallDfQ o ho), (hPure.hiddenSalt3 t ht).1⟩,
+         ⟨mkPrng _ fun o ho => ((hD o).2.2.2.2.1 t ht _ (hChallDfQ o ho)).1,
+          (hPure.hiddenSalt3 t ht).2.1⟩, (hPure.hiddenSalt3 t ht).2.2⟩
       hiddenSaltU := fun tL htL par hpar =>
-        ⟨⟨cka_makesAtMostQueries_prefixAdvAvg (Key := BitVec 256) oa _ fun o ho => by
-            unfold CryptoGames.CKA.MakesAtMostQueries
-            exact gRedBounded_eval_inr ((hBnd o).2.2.2.2.2.2.2.2.2.2.1 tL htL par).1
-              (hChallDfQ o ho) (fun x => by cases x <;> simp [isGameQuery])
-              (fwdU_inr_zero fun _ h => by simp at h) (),
+        ⟨⟨mkCka _ fun o ho => evalInr ((hD o).2.2.1 tL htL par).1 (hChallDfQ o ho),
           (hPure.hiddenSaltU tL htL par hpar).1⟩,
          fun t ht =>
-          ⟨⟨prng_makesAtMostQueries_prefixAdvAvg oa _ fun o ho =>
-              ((hBnd o).2.2.2.2.2.2.2.2.2.2.2.2.2 tL htL par t ht _ (hChallDfQ o ho)).1,
+          ⟨⟨mkPrng _ fun o ho => ((hD o).2.2.2.2.2 tL htL par t ht _ (hChallDfQ o ho)).1,
             ((hPure.hiddenSaltU tL htL par hpar).2 t ht).1⟩,
            ((hPure.hiddenSaltU tL htL par hpar).2 t ht).2⟩⟩
-      epoch0 := hPure.epoch0
-      uniformStart := hPure.uniformStart
-      spkLeak := hPure.spkLeak
-      spkLeakU := hPure.spkLeakU
-      hop2Prg := hPure.hop2Prg
-      hop2Prf := hPure.hop2Prf }
+      epoch0 := hPure.epoch0, uniformStart := hPure.uniformStart
+      spkLeak := hPure.spkLeak, spkLeakU := hPure.spkLeakU
+      hop2Prg := hPure.hop2Prg, hop2Prf := hPure.hop2Prf }
 
 end PureMixPreds
 
@@ -419,11 +334,10 @@ theorem sessMPrimLeafPredsEqOn_closedW (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] 
   extractPrf hEq := fun ⟨L', B_ram, hAdv, hB, hDeq⟩ => ⟨L', B_ram, hEq.trans hAdv, hB, hDeq⟩
   expandPrg hEq := fun ⟨B_ram, hB, hDeq⟩ => ⟨B_ram, hB, fun rc hrc => (hEq rc).trans (hDeq rc hrc)⟩
 
-theorem fsSlotAuthMixInPreds_of_congrW {Pt : Type} [DecidableEq Pt] [BitCodec Pt]
+private theorem fsSlotAuthMixInPreds_of_congrW {Pt : Type} [DecidableEq Pt] [BitCodec Pt]
     {ℓ n qR : ℕ} {WF : WFits Pt ℓ} {K : Classes Pt ℓ}
     {α : Type} {C : Crypto} {encT : Pt → PublicKey} {P : SessLeafPreds Pt ℓ}
-    (hCl : SessLeafPredsClosedW ℓ C encT P)
-    (hSlotWF : slotMultiWireAnsFit ℓ WF.slot)
+    (hCl : SessLeafPredsClosedW ℓ C encT P) (hSlotWF : slotMultiWireAnsFit ℓ WF.slot)
     (hKcSlot : ∀ X, K.slot X → ∃ X₀, AdvEqW WF.slot X X₀ ∧ AllGameQueries (slotQueryFit ℓ n) X₀)
     {oa : ProbComp α} {ida idb : α → IdentityKey} {M M' : α → FsMaps Pt ℓ}
     {A A' : Bool → Bool → α → FsAdv Pt ℓ}
@@ -436,33 +350,22 @@ theorem fsSlotAuthMixInPreds_of_congrW {Pt : Type} [DecidableEq Pt] [BitCodec Pt
     FsSlotAuthMixInPreds oa ida idb qR P M' A' := by
   have hc := fun b l o (ho : o ∈ support oa) =>
     (hAg o ho).chain (hCg o ho) (hPr o ho) (hA b l o ho) (hK b l o ho)
-  refine ⟨fun j hj => ?_, fun la => ?_⟩
-  · have hj' : j < fsSlotCount qR := Finset.mem_range.mp hj
-    obtain ⟨hChainM, hSaltM⟩ := hIn.1 j hj
-    refine ⟨?_, ?_⟩
-    · exact hCl.chainPrg
-        (prgEq_prefixPrgAvg_of_support oa _ _ fun o ho => ((hc false _ o ho).2.2.1 j hj').symm)
-        hChainM
-    · exact hCl.saltPrf
-        (advEq_prefixAdvAvg_of_support oa _ _ fun o ho =>
-          ((hc false _ o ho).2.2.2.2.2.1 j hj' _).symm)
-        hSaltM
-  · refine hCl.multiWireOtcca (fun b => ?_) (hIn.2 la)
-    refine multiWireBranch_prefixAdvAvg_congr C ℓ encT oa _ _ b fun o ho => ?_
-    have hp := (hc true la o ho).1
-    have hpk := (hPr o ho).pubRed _ (hK true la o ho)
-    have hms := (hPr o ho).multiRedAuth la _ hpk
-    have hm : AdvEqW WF.slot ((M o).multiRedAuth la ((M o).pubRed (A true la o)))
-        ((M' o).multiRedAuth la ((M' o).pubRed (A' true la o))) :=
-      ((hCg o ho).multiRedAuth la hpk hp).trans ((hAg o ho).multiRedAuth la _ hpk)
-    obtain ⟨X₀, hX₀, hQ₀⟩ := hKcSlot _ hms
-    exact (multiWireBranch_congr_advEqW_slot C ℓ n encT (ida o, idb o) hSlotWF hm hX₀ hQ₀ b).symm
+  exact ⟨fun j hj =>
+    let hj' := Finset.mem_range.mp hj
+    ⟨hCl.chainPrg (prgEq_prefixPrgAvg_of_support oa _ _ fun o ho => ((hc false _ o ho).2.2.1 j hj').symm) (hIn.1 j hj).1,
+     hCl.saltPrf (advEq_prefixAdvAvg_of_support oa _ _ fun o ho => ((hc false _ o ho).2.2.2.2.2.1 j hj' _).symm) (hIn.1 j hj).2⟩,
+    fun la => hCl.multiWireOtcca (fun b =>
+      multiWireBranch_prefixAdvAvg_congr C ℓ encT oa _ _ b fun o ho => by
+        have hpk := (hPr o ho).pubRed _ (hK true la o ho)
+        obtain ⟨X₀, hX₀, hQ₀⟩ := hKcSlot _ ((hPr o ho).multiRedAuth la _ hpk)
+        exact (multiWireBranch_congr_advEqW_slot C ℓ n encT (ida o, idb o) hSlotWF
+          (((hCg o ho).multiRedAuth la hpk (hc true la o ho).1).trans ((hAg o ho).multiRedAuth la _ hpk)) hX₀ hQ₀ b).symm)
+      (hIn.2 la)⟩
 
-theorem fsPrivMixInPreds_of_congrW {Pt : Type} [DecidableEq Pt] [BitCodec Pt]
+private theorem fsPrivMixInPreds_of_congrW {Pt : Type} [DecidableEq Pt] [BitCodec Pt]
     {ℓ n qR : ℕ} {WF : WFits Pt ℓ} {K : Classes Pt ℓ}
     {α : Type} {C : Crypto} {encT : Pt → PublicKey} {P : SessLeafPreds Pt ℓ}
-    (hCl : SessLeafPredsClosedW ℓ C encT P)
-    (hSlotWF : slotMultiWireAnsFit ℓ WF.slot)
+    (hCl : SessLeafPredsClosedW ℓ C encT P) (hSlotWF : slotMultiWireAnsFit ℓ WF.slot)
     (hKcSlot : ∀ X, K.slot X → ∃ X₀, AdvEqW WF.slot X X₀ ∧ AllGameQueries (slotQueryFit ℓ n) X₀)
     {oa : ProbComp α} {ida idb : α → IdentityKey} {M M' : α → FsMaps Pt ℓ}
     {A A' : α → FsAdv Pt ℓ}
@@ -473,36 +376,23 @@ theorem fsPrivMixInPreds_of_congrW {Pt : Type} [DecidableEq Pt] [BitCodec Pt]
     (hK : ∀ o ∈ support oa, K.fs (A' o))
     (hIn : FsPrivMixInPreds oa ida idb qR P M A) :
     FsPrivMixInPreds oa ida idb qR P M' A' := by
-  have hc := fun o (ho : o ∈ support oa) =>
-    (hAg o ho).chain (hCg o ho) (hPr o ho) (hA o ho) (hK o ho)
-  refine ⟨fun j hj => ?_, fun la => ?_⟩
-  · have hj' : j < fsSlotCount qR := Finset.mem_range.mp hj
-    obtain ⟨hChainM, hSaltM⟩ := hIn.1 j hj
-    refine ⟨?_, ?_⟩
-    · exact hCl.chainPrg
-        (prgEq_prefixPrgAvg_of_support oa _ _ fun o ho => ((hc o ho).2.1 j hj').symm)
-        hChainM
-    · exact hCl.saltPrf
-        (advEq_prefixAdvAvg_of_support oa _ _ fun o ho => ((hc o ho).2.2.2.1 j hj' _).symm)
-        hSaltM
-  · refine hCl.multiWireOtcca (fun b => ?_) (hIn.2 la)
-    refine multiWireBranch_prefixAdvAvg_congr C ℓ encT oa _ _ b fun o ho => ?_
-    have hp := (hc o ho).1
-    have hpk := (hPr o ho).pubRed _ (hK o ho)
-    have hms := (hPr o ho).multiRed la _ hpk
-    have hm : AdvEqW WF.slot ((M o).multiRed la ((M o).pubRed (A o)))
-        ((M' o).multiRed la ((M' o).pubRed (A' o))) :=
-      ((hCg o ho).multiRed la hpk hp).trans ((hAg o ho).multiRed la _ hpk)
-    obtain ⟨X₀, hX₀, hQ₀⟩ := hKcSlot _ hms
-    exact (multiWireBranch_congr_advEqW_slot C ℓ n encT (ida o, idb o) hSlotWF hm hX₀ hQ₀ b).symm
+  have hc := fun o (ho : o ∈ support oa) => (hAg o ho).chain (hCg o ho) (hPr o ho) (hA o ho) (hK o ho)
+  exact ⟨fun j hj =>
+    let hj' := Finset.mem_range.mp hj
+    ⟨hCl.chainPrg (prgEq_prefixPrgAvg_of_support oa _ _ fun o ho => ((hc o ho).2.1 j hj').symm) (hIn.1 j hj).1,
+     hCl.saltPrf (advEq_prefixAdvAvg_of_support oa _ _ fun o ho => ((hc o ho).2.2.2.1 j hj' _).symm) (hIn.1 j hj).2⟩,
+    fun la => hCl.multiWireOtcca (fun b =>
+      multiWireBranch_prefixAdvAvg_congr C ℓ encT oa _ _ b fun o ho => by
+        have hpk := (hPr o ho).pubRed _ (hK o ho)
+        obtain ⟨X₀, hX₀, hQ₀⟩ := hKcSlot _ ((hPr o ho).multiRed la _ hpk)
+        exact (multiWireBranch_congr_advEqW_slot C ℓ n encT (ida o, idb o) hSlotWF
+          (((hCg o ho).multiRed la hpk (hc o ho).1).trans ((hAg o ho).multiRed la _ hpk)) hX₀ hQ₀ b).symm)
+      (hIn.2 la)⟩
 
-/-- **Pull back `SessMixMapsPurePreds` from `M` (native `toMaps`) to `M'` (`dslMaps`) across
-`SessCongrW` + `SessAgreeW` + `SessPres`.** -/
-theorem sessMixMapsPurePreds_of_congrW {Pt : Type} [DecidableEq Pt] [BitCodec Pt]
-    {ℓ n qep q : ℕ} {WF : WFits Pt ℓ}
-    {K : Classes Pt ℓ} {α : Type} {C : Crypto} {encT : Pt → PublicKey} {P : SessLeafPreds Pt ℓ}
-    (hCl : SessLeafPredsClosedW ℓ C encT P)
-    (hSlotWF : slotMultiWireAnsFit ℓ WF.slot)
+private theorem sessMixMapsPurePreds_of_congrW {Pt : Type} [DecidableEq Pt] [BitCodec Pt]
+    {ℓ n qep q : ℕ} {WF : WFits Pt ℓ} {K : Classes Pt ℓ} {α : Type}
+    {C : Crypto} {encT : Pt → PublicKey} {P : SessLeafPreds Pt ℓ}
+    (hCl : SessLeafPredsClosedW ℓ C encT P) (hSlotWF : slotMultiWireAnsFit ℓ WF.slot)
     (hKcSlot : ∀ X, K.slot X → ∃ X₀, AdvEqW WF.slot X X₀ ∧ AllGameQueries (slotQueryFit ℓ n) X₀)
     {oa : ProbComp α} {ida idb : α → IdentityKey} {s : α → BitVec 256}
     {M M' : α → SessionMaps Pt ℓ} {A : α → SessAdv ℓ}
@@ -514,164 +404,100 @@ theorem sessMixMapsPurePreds_of_congrW {Pt : Type} [DecidableEq Pt] [BitCodec Pt
     (hIn : SessMixMapsPurePreds oa ida idb qep q s P M A) :
     SessMixMapsPurePreds oa ida idb qep q s P M' A := by
   have hK' : ∀ o ∈ support oa, K.sess (refuseCorrB0 (A o)) := fun o ho => hRef _ (hK o ho)
-  have hSim := fun o (ho : o ∈ support oa) =>
-    (hAg o ho).simChain (hCg o ho) (hPr o ho) (hK' o ho)
-  have hDf := fun o (ho : o ∈ support oa) =>
-    (hAg o ho).dfChain (hCg o ho) (hPr o ho) (hK' o ho)
-  have hSpkU : ∀ o ∈ support oa,
-      AdvEq ((M o).spk.spkLeakRedU (fun x => (M o).spk.spkLeakRed x (A o)))
-        ((M' o).spk.spkLeakRedU (fun x => (M' o).spk.spkLeakRed x (A o))) := fun o ho =>
-    ((hCg o ho).spkLeakRedU fun x => (hAg o ho).spkLeakRed x _ (hK o ho)).trans
-      ((hAg o ho).spkLeakRedU _ ((hPr o ho).spkLeakRed _ (hK o ho)))
-  refine
+  have hSim := fun o (ho : o ∈ support oa) => (hAg o ho).simChain (hCg o ho) (hPr o ho) (hK' o ho)
+  have hDf := fun o (ho : o ∈ support oa) => (hAg o ho).dfChain (hCg o ho) (hPr o ho) (hK' o ho)
+  have hFsSlot := fun {X X' : Bool → Bool → α → FsAdv Pt ℓ}
+      (hX : ∀ st la, ∀ o ∈ support oa, AdvEqW WF.fs (X st la o) (X' st la o))
+      (hKX : ∀ st la, ∀ o ∈ support oa, K.fs (X' st la o)) =>
+    fsSlotAuthMixInPreds_of_congrW (ida := ida) (idb := idb) hCl hSlotWF hKcSlot
+      (fun o ho => (hCg o ho).fs) (fun o ho => (hAg o ho).fs) (fun o ho => (hPr o ho).fs) hX hKX
+  have hFsPriv := fun {X X' : α → FsAdv Pt ℓ}
+      (hX : ∀ o ∈ support oa, AdvEqW WF.fs (X o) (X' o))
+      (hKX : ∀ o ∈ support oa, K.fs (X' o)) =>
+    fsPrivMixInPreds_of_congrW (ida := ida) (idb := idb) hCl hSlotWF hKcSlot
+      (fun o ho => (hCg o ho).fs) (fun o ho => (hAg o ho).fs) (fun o ho => (hPr o ho).fs) hX hKX
+  have hAdv := fun {ι : Type} {spec : OracleSpec ι} {β : Type} {Q : OracleComp (unifSpec + spec) β → Prop}
+      (hQ : ∀ {L₁ L₂}, AdvEq L₁ L₂ → Q L₂ → Q L₁) {D₁ D₂ : α → _}
+      (h : ∀ o ∈ support oa, AdvEq (D₁ o) (D₂ o)) =>
+    hQ (advEq_prefixAdvAvg_of_support oa _ _ fun o ho => (h o ho).symm)
+  have hPrg := fun {Q : PRGAdversary (BitVec 256 × BitVec 256) → Prop}
+      (hQ : ∀ {L₁ L₂}, PrgEq L₁ L₂ → Q L₂ → Q L₁) {D₁ D₂ : α → _}
+      (h : ∀ o ∈ support oa, PrgEq (D₁ o) (D₂ o)) =>
+    hQ (prgEq_prefixPrgAvg_of_support oa _ _ fun o ho => (h o ho).symm)
+  exact
     { fig8Auth := fun tL htL =>
-        ⟨hCl.cka
-          (advEq_prefixAdvAvg_of_support oa _ _ fun o ho =>
-            (((hCg o ho).fig8.redCKAAuth tL htL (hSim o ho).2.2.2.1 (hSim o ho).2.2.1).trans
-              ((hAg o ho).fig8.redCKAAuth tL htL _ (hSim o ho).2.2.2.1)).symm)
-          (hIn.fig8Auth tL htL).1,
+        ⟨hAdv hCl.cka (fun o ho => ((hCg o ho).fig8.redCKAAuth tL htL (hSim o ho).2.2.2.1 (hSim o ho).2.2.1).trans
+            ((hAg o ho).fig8.redCKAAuth tL htL _ (hSim o ho).2.2.2.1)) (hIn.fig8Auth tL htL).1,
          fun t ht =>
-          ⟨hCl.prng
-            (advEq_prefixAdvAvg_of_support oa _ _ fun o ho =>
-              (((hCg o ho).fig8.redPRNGAuth tL htL t ht (hSim o ho).2.2.2.1 (hSim o ho).2.2.1).trans
-                ((hAg o ho).fig8.redPRNGAuth tL htL t ht _ (hSim o ho).2.2.2.1)).symm)
-            ((hIn.fig8Auth tL htL).2 t ht).1,
+          ⟨hAdv hCl.prng (fun o ho => ((hCg o ho).fig8.redPRNGAuth tL htL t ht (hSim o ho).2.2.2.1 (hSim o ho).2.2.1).trans
+              ((hAg o ho).fig8.redPRNGAuth tL htL t ht _ (hSim o ho).2.2.2.1)) ((hIn.fig8Auth tL htL).2 t ht).1,
            fun j hj =>
-            let hj' : j < q + 1 := Finset.mem_range.mp hj
-            fsSlotAuthMixInPreds_of_congrW hCl hSlotWF hKcSlot
-              (fun o ho => (hCg o ho).fs) (fun o ho => (hAg o ho).fs) (fun o ho => (hPr o ho).fs)
-              (fun st la o ho =>
-                ((hCg o ho).fig8.redFSAuth tL htL t ht j hj' st la (hSim o ho).2.2.2.1
-                    (hSim o ho).2.2.1).trans
-                  ((hAg o ho).fig8.redFSAuth tL htL t ht j hj' st la _ (hSim o ho).2.2.2.1))
-              (fun st la o ho =>
-                (hPr o ho).fig8.redFSAuth tL htL t ht j hj' st la _ (hSim o ho).2.2.2.1)
+            let hj' := Finset.mem_range.mp hj
+            hFsSlot (fun st la o ho =>
+              ((hCg o ho).fig8.redFSAuth tL htL t ht j hj' st la (hSim o ho).2.2.2.1 (hSim o ho).2.2.1).trans
+                ((hAg o ho).fig8.redFSAuth tL htL t ht j hj' st la _ (hSim o ho).2.2.2.1))
+              (fun st la o ho => (hPr o ho).fig8.redFSAuth tL htL t ht j hj' st la _ (hSim o ho).2.2.2.1)
               (((hIn.fig8Auth tL htL).2 t ht).2 j hj)⟩⟩
       fig8Priv := fun i hi =>
-        let hi' : i < (qep + 1) + 1 := Finset.mem_range.mp hi
+        let hi' := Finset.mem_range.mp hi
         let hpv := fun o (ho : o ∈ support oa) => (hSim o ho).2.2.2.2 i hi'
         ⟨fun tL htL =>
-          ⟨hCl.cka
-            (advEq_prefixAdvAvg_of_support oa _ _ fun o ho =>
-              (((hCg o ho).fig8.redCKAPriv i hi' tL htL (hpv o ho).2 (hpv o ho).1).trans
-                ((hAg o ho).fig8.redCKAPriv i hi' tL htL _ (hpv o ho).2)).symm)
-            ((hIn.fig8Priv i hi).1 tL htL).1,
-           hCl.cka
-            (advEq_prefixAdvAvg_of_support oa _ _ fun o ho =>
-              (((hCg o ho).fig8.redCKAPrivU i hi' tL htL (hpv o ho).2 (hpv o ho).1).trans
-                ((hAg o ho).fig8.redCKAPrivU i hi' tL htL _ (hpv o ho).2)).symm)
-            ((hIn.fig8Priv i hi).1 tL htL).2.1,
-           hCl.prng
-            (advEq_prefixAdvAvg_of_support oa _ _ fun o ho =>
-              (((hCg o ho).fig8.redPRNGPriv i hi' tL htL (hpv o ho).2 (hpv o ho).1).trans
-                ((hAg o ho).fig8.redPRNGPriv i hi' tL htL _ (hpv o ho).2)).symm)
-            ((hIn.fig8Priv i hi).1 tL htL).2.2⟩,
-         fsPrivMixInPreds_of_congrW hCl hSlotWF hKcSlot
-          (fun o ho => (hCg o ho).fs) (fun o ho => (hAg o ho).fs) (fun o ho => (hPr o ho).fs)
-          (fun o ho =>
-            ((hCg o ho).fig8.redFSPriv i hi' (hpv o ho).2 (hpv o ho).1).trans
-              ((hAg o ho).fig8.redFSPriv i hi' _ (hpv o ho).2))
-          (fun o ho => (hPr o ho).fig8.redFSPriv i hi' _ (hpv o ho).2)
-          (hIn.fig8Priv i hi).2.1,
-         fsPrivMixInPreds_of_congrW hCl hSlotWF hKcSlot
-          (fun o ho => (hCg o ho).fs) (fun o ho => (hAg o ho).fs) (fun o ho => (hPr o ho).fs)
-          (fun o ho =>
-            ((hCg o ho).fig8.redFSPrivCoin i hi' (hpv o ho).2 (hpv o ho).1).trans
-              ((hAg o ho).fig8.redFSPrivCoin i hi' _ (hpv o ho).2))
-          (fun o ho => (hPr o ho).fig8.redFSPrivCoin i hi' _ (hpv o ho).2)
-          (hIn.fig8Priv i hi).2.2⟩
+          ⟨hAdv hCl.cka (fun o ho => ((hCg o ho).fig8.redCKAPriv i hi' tL htL (hpv o ho).2 (hpv o ho).1).trans
+              ((hAg o ho).fig8.redCKAPriv i hi' tL htL _ (hpv o ho).2)) ((hIn.fig8Priv i hi).1 tL htL).1,
+           hAdv hCl.cka (fun o ho => ((hCg o ho).fig8.redCKAPrivU i hi' tL htL (hpv o ho).2 (hpv o ho).1).trans
+              ((hAg o ho).fig8.redCKAPrivU i hi' tL htL _ (hpv o ho).2)) ((hIn.fig8Priv i hi).1 tL htL).2.1,
+           hAdv hCl.prng (fun o ho => ((hCg o ho).fig8.redPRNGPriv i hi' tL htL (hpv o ho).2 (hpv o ho).1).trans
+              ((hAg o ho).fig8.redPRNGPriv i hi' tL htL _ (hpv o ho).2)) ((hIn.fig8Priv i hi).1 tL htL).2.2⟩,
+         hFsPriv (fun o ho => ((hCg o ho).fig8.redFSPriv i hi' (hpv o ho).2 (hpv o ho).1).trans
+            ((hAg o ho).fig8.redFSPriv i hi' _ (hpv o ho).2))
+          (fun o ho => (hPr o ho).fig8.redFSPriv i hi' _ (hpv o ho).2) (hIn.fig8Priv i hi).2.1,
+         hFsPriv (fun o ho => ((hCg o ho).fig8.redFSPrivCoin i hi' (hpv o ho).2 (hpv o ho).1).trans
+            ((hAg o ho).fig8.redFSPrivCoin i hi' _ (hpv o ho).2))
+          (fun o ho => (hPr o ho).fig8.redFSPrivCoin i hi' _ (hpv o ho).2) (hIn.fig8Priv i hi).2.2⟩
       hiddenSalt2 := fun t ht =>
-        ⟨hCl.cka
-          (advEq_prefixAdvAvg_of_support oa _ _ fun o ho =>
-            (((hCg o ho).B_cka2 t ht (hDf o ho).2 (hDf o ho).1).trans
-              ((hAg o ho).B_cka2 t ht _ (hDf o ho).2)).symm)
-          (hIn.hiddenSalt2 t ht).1,
-         hCl.prng
-          (advEq_prefixAdvAvg_of_support oa _ _ fun o ho =>
-            (((hCg o ho).B_prng2 t ht (hDf o ho).2 (hDf o ho).1).trans
-              ((hAg o ho).B_prng2 t ht _ (hDf o ho).2)).symm)
-          (hIn.hiddenSalt2 t ht).2.1,
+        ⟨hAdv hCl.cka (fun o ho => ((hCg o ho).B_cka2 t ht (hDf o ho).2 (hDf o ho).1).trans
+            ((hAg o ho).B_cka2 t ht _ (hDf o ho).2)) (hIn.hiddenSalt2 t ht).1,
+         hAdv hCl.prng (fun o ho => ((hCg o ho).B_prng2 t ht (hDf o ho).2 (hDf o ho).1).trans
+            ((hAg o ho).B_prng2 t ht _ (hDf o ho).2)) (hIn.hiddenSalt2 t ht).2.1,
          fun j hj =>
-          let hj' : j < q := Finset.mem_range.mp hj
-          fsSlotAuthMixInPreds_of_congrW hCl hSlotWF hKcSlot
-            (fun o ho => (hCg o ho).fs) (fun o ho => (hAg o ho).fs) (fun o ho => (hPr o ho).fs)
-            (fun st la o ho =>
-              ((hCg o ho).B_fs2 t ht j hj' st la (hDf o ho).2 (hDf o ho).1).trans
-                ((hAg o ho).B_fs2 t ht j hj' st la _ (hDf o ho).2))
+          let hj' := Finset.mem_range.mp hj
+          hFsSlot (fun st la o ho => ((hCg o ho).B_fs2 t ht j hj' st la (hDf o ho).2 (hDf o ho).1).trans
+              ((hAg o ho).B_fs2 t ht j hj' st la _ (hDf o ho).2))
             (fun st la o ho => (hPr o ho).B_fs2 t ht j hj' st la _ (hDf o ho).2)
             ((hIn.hiddenSalt2 t ht).2.2 j hj)⟩
       hiddenSalt3 := fun t ht =>
-        ⟨hCl.cka
-          (advEq_prefixAdvAvg_of_support oa _ _ fun o ho =>
-            (((hCg o ho).B_cka3 t ht (hDf o ho).2 (hDf o ho).1).trans
-              ((hAg o ho).B_cka3 t ht _ (hDf o ho).2)).symm)
-          (hIn.hiddenSalt3 t ht).1,
-         hCl.prng
-          (advEq_prefixAdvAvg_of_support oa _ _ fun o ho =>
-            (((hCg o ho).B_prng3 t ht (hDf o ho).2 (hDf o ho).1).trans
-              ((hAg o ho).B_prng3 t ht _ (hDf o ho).2)).symm)
-          (hIn.hiddenSalt3 t ht).2.1,
+        ⟨hAdv hCl.cka (fun o ho => ((hCg o ho).B_cka3 t ht (hDf o ho).2 (hDf o ho).1).trans
+            ((hAg o ho).B_cka3 t ht _ (hDf o ho).2)) (hIn.hiddenSalt3 t ht).1,
+         hAdv hCl.prng (fun o ho => ((hCg o ho).B_prng3 t ht (hDf o ho).2 (hDf o ho).1).trans
+            ((hAg o ho).B_prng3 t ht _ (hDf o ho).2)) (hIn.hiddenSalt3 t ht).2.1,
          fun j hj =>
-          let hj' : j < q := Finset.mem_range.mp hj
-          fsSlotAuthMixInPreds_of_congrW hCl hSlotWF hKcSlot
-            (fun o ho => (hCg o ho).fs) (fun o ho => (hAg o ho).fs) (fun o ho => (hPr o ho).fs)
-            (fun st la o ho =>
-              ((hCg o ho).B_fs3 t ht j hj' st la (hDf o ho).2 (hDf o ho).1).trans
-                ((hAg o ho).B_fs3 t ht j hj' st la _ (hDf o ho).2))
+          let hj' := Finset.mem_range.mp hj
+          hFsSlot (fun st la o ho => ((hCg o ho).B_fs3 t ht j hj' st la (hDf o ho).2 (hDf o ho).1).trans
+              ((hAg o ho).B_fs3 t ht j hj' st la _ (hDf o ho).2))
             (fun st la o ho => (hPr o ho).B_fs3 t ht j hj' st la _ (hDf o ho).2)
             ((hIn.hiddenSalt3 t ht).2.2 j hj)⟩
       hiddenSaltU := fun tL htL par hpar =>
-        ⟨hCl.cka
-          (advEq_prefixAdvAvg_of_support oa _ _ fun o ho =>
-            (((hCg o ho).B_cka_u tL htL par (hDf o ho).2 (hDf o ho).1).trans
-              ((hAg o ho).B_cka_u tL htL par _ (hDf o ho).2)).symm)
-          (hIn.hiddenSaltU tL htL par hpar).1,
+        ⟨hAdv hCl.cka (fun o ho => ((hCg o ho).B_cka_u tL htL par (hDf o ho).2 (hDf o ho).1).trans
+            ((hAg o ho).B_cka_u tL htL par _ (hDf o ho).2)) (hIn.hiddenSaltU tL htL par hpar).1,
          fun t ht =>
-          ⟨hCl.prng
-            (advEq_prefixAdvAvg_of_support oa _ _ fun o ho =>
-              (((hCg o ho).B_prng_u tL htL par t ht (hDf o ho).2 (hDf o ho).1).trans
-                ((hAg o ho).B_prng_u tL htL par t ht _ (hDf o ho).2)).symm)
-            ((hIn.hiddenSaltU tL htL par hpar).2 t ht).1,
+          ⟨hAdv hCl.prng (fun o ho => ((hCg o ho).B_prng_u tL htL par t ht (hDf o ho).2 (hDf o ho).1).trans
+              ((hAg o ho).B_prng_u tL htL par t ht _ (hDf o ho).2)) ((hIn.hiddenSaltU tL htL par hpar).2 t ht).1,
            fun j hj =>
-            let hj' : j < q := Finset.mem_range.mp hj
-            fsSlotAuthMixInPreds_of_congrW hCl hSlotWF hKcSlot
-              (fun o ho => (hCg o ho).fs) (fun o ho => (hAg o ho).fs) (fun o ho => (hPr o ho).fs)
-              (fun st la o ho =>
-                ((hCg o ho).B_fs_u tL htL par t ht j hj' st la (hDf o ho).2 (hDf o ho).1).trans
-                  ((hAg o ho).B_fs_u tL htL par t ht j hj' st la _ (hDf o ho).2))
+            let hj' := Finset.mem_range.mp hj
+            hFsSlot (fun st la o ho => ((hCg o ho).B_fs_u tL htL par t ht j hj' st la (hDf o ho).2 (hDf o ho).1).trans
+                ((hAg o ho).B_fs_u tL htL par t ht j hj' st la _ (hDf o ho).2))
               (fun st la o ho => (hPr o ho).B_fs_u tL htL par t ht j hj' st la _ (hDf o ho).2)
               (((hIn.hiddenSaltU tL htL par hpar).2 t ht).2 j hj)⟩⟩
-      epoch0 :=
-        hCl.rootPrg
-          (prgEq_prefixPrgAvg_of_support oa _ _ fun o ho =>
-            ((hAg o ho).epoch0Red _ (hK' o ho)).symm)
-          hIn.epoch0
-      uniformStart :=
-        hCl.rootPrg
-          (prgEq_prefixPrgAvg_of_support oa _ _ fun o ho =>
-            ((hAg o ho).uniformStartRed _ (hK' o ho)).symm)
-          hIn.uniformStart
-      spkLeak :=
-        hCl.extractPrf
-          (advEq_prefixAdvAvg_of_support oa _ _ fun o ho =>
-            ((hAg o ho).spkLeakRed _ _ (hK o ho)).symm)
-          hIn.spkLeak
-      spkLeakU :=
-        hCl.extractPrf
-          (advEq_prefixAdvAvg_of_support oa _ _ fun o ho => (hSpkU o ho).symm)
-          hIn.spkLeakU
-      hop2Prg := fun j hj =>
-        let hj' : j < spkSwapHybridCount := Finset.mem_range.mp hj
-        hCl.expandPrg
-          (prgEq_prefixPrgAvg_of_support oa _ _ fun o ho =>
-            ((hAg o ho).hop2PrgRedK j hj' _ _ (hK o ho)).symm)
-          (hIn.hop2Prg j hj)
-      hop2Prf := fun j hj =>
-        let hj' : j < spkSwapHybridCount := Finset.mem_range.mp hj
-        hCl.extractPrf
-          (advEq_prefixAdvAvg_of_support oa _ _ fun o ho =>
-            ((hAg o ho).hop2PrfRedK j hj' _ _ (hK o ho)).symm)
-          (hIn.hop2Prf j hj) }
+      epoch0 := hPrg hCl.rootPrg (fun o ho => (hAg o ho).epoch0Red _ (hK' o ho)) hIn.epoch0
+      uniformStart := hPrg hCl.rootPrg (fun o ho => (hAg o ho).uniformStartRed _ (hK' o ho)) hIn.uniformStart
+      spkLeak := hAdv hCl.extractPrf (fun o ho => (hAg o ho).spkLeakRed _ _ (hK o ho)) hIn.spkLeak
+      spkLeakU := hAdv hCl.extractPrf (fun o ho =>
+        ((hCg o ho).spkLeakRedU fun x => (hAg o ho).spkLeakRed x _ (hK o ho)).trans
+          ((hAg o ho).spkLeakRedU _ ((hPr o ho).spkLeakRed _ (hK o ho)))) hIn.spkLeakU
+      hop2Prg := fun j hj => hPrg hCl.expandPrg
+        (fun o ho => (hAg o ho).hop2PrgRedK j (Finset.mem_range.mp hj) _ _ (hK o ho)) (hIn.hop2Prg j hj)
+      hop2Prf := fun j hj => hAdv hCl.extractPrf
+        (fun o ho => (hAg o ho).hop2PrfRedK j (Finset.mem_range.mp hj) _ _ (hK o ho)) (hIn.hop2Prf j hj) }
 
 /-- **Full `SessMixMapsInPreds` on `dslMaps` of `v1SessionRedsHaltedClamped` from SC4's
 `SessionRAMLinkWAbs` + `SessMixMapsPurePreds` on `(D_sess …).toMaps` (zero `.ok` hypothesis).** -/
@@ -710,18 +536,9 @@ theorem sessMixMapsInPreds_dsl_of_sessionRAMLinkWAbs {Pt : Type} [DecidableEq Pt
 
 end LeafClosureAndRAMLink
 
-/-! ## §3. `clampSessAns`, `refuseCorrB0_advEq`, Joint `ProbComp` Coupling, and `reSampR2` Bridge -/
+/-! ## §3. Joint `ProbComp` Coupling and `reSampR2` Bridge -/
 
-section JointCouplingAndClamp
-
-private theorem simulateQ_advCoin_eq_liftM {ι : Type} (W : OracleSpec ι) {α : Type}
-    (oa : ProbComp α) :
-    simulateQ (advCoin W) oa = (liftM oa : OracleComp (unifSpec + W) α) := by
-  induction oa using OracleComp.inductionOn with
-  | pure _ => simp
-  | query_bind n mx ih =>
-      simp only [simulateQ_bind, simulateQ_spec_query, advCoin]
-      exact bind_congr fun u => ih u
+section JointCoupling
 
 /-- Joint `ProbComp` bind congruence (`oa₁ >>= f₁ =ᵈ oa₂ >>= f₂`) from a coupling `J`. -/
 theorem deq_bind_of_joint {α β γ : Type}
@@ -729,17 +546,14 @@ theorem deq_bind_of_joint {α β γ : Type}
     (hJ₁ : Prod.fst <$> J =ᵈ oa₁) (hJ₂ : Prod.snd <$> J =ᵈ oa₂)
     (f₁ : α → ProbComp γ) (f₂ : β → ProbComp γ)
     (hf : ∀ p ∈ support J, f₁ p.1 =ᵈ f₂ p.2) :
-    (oa₁ >>= f₁) =ᵈ (oa₂ >>= f₂) := by
-  have hL : (oa₁ >>= f₁) =ᵈ (J >>= fun p => f₁ p.1) := by
-    have h := EvalDistEq.bind hJ₁.symm fun o₁ => EvalDistEq.refl (f₁ o₁)
-    simpa only [bind_map_left, Function.comp_def] using h
-  have hR : (J >>= fun p => f₂ p.2) =ᵈ (oa₂ >>= f₂) := by
-    have h := EvalDistEq.bind hJ₂ fun o₂ => EvalDistEq.refl (f₂ o₂)
-    simpa only [bind_map_left, Function.comp_def] using h
-  refine hL.trans (EvalDistEq.trans ?_ hR)
-  let : MeasurableSpace γ := ⊤
-  exact evalDistEq_iff_evalDist_eq.mpr
-    (OracleComp.evalDist_bind_congr_of_support J _ _ fun p hp => (hf p hp).evalDist_eq)
+    (oa₁ >>= f₁) =ᵈ (oa₂ >>= f₂) :=
+  (by simpa only [bind_map_left, Function.comp_def] using
+      EvalDistEq.bind hJ₁.symm fun o₁ => EvalDistEq.refl (f₁ o₁) : (oa₁ >>= f₁) =ᵈ (J >>= fun p => f₁ p.1)).trans
+    ((let : MeasurableSpace γ := ⊤
+      evalDistEq_iff_evalDist_eq.mpr
+        (OracleComp.evalDist_bind_congr_of_support J _ _ fun p hp => (hf p hp).evalDist_eq)).trans
+      (by simpa only [bind_map_left, Function.comp_def] using
+        EvalDistEq.bind hJ₂ fun o₂ => EvalDistEq.refl (f₂ o₂)))
 
 /-- **Unconditional diagonal `ProbComp` coupling from `reSampR2 (e2eSessionReSampFn …)` to
 un-resampled `Re.prefixRed k`** (proving identical `PrefixCtx` and unguarded `AdvEq` on Stage 2). -/
@@ -765,32 +579,22 @@ theorem reSampR2_joint_prefixRed {Pt : Type} [BitCodec Pt]
           ((reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) (Re.prefixRed k)).eval2
             p.2.2 flip qTot false) := by
   intro Re MidT oa_dsl oa_rs
-  refine ⟨(fun o : PrefixCtx × MidT => (o, o)) <$> oa_rs, ?_, ?_, ?_⟩
-  · rw [Functor.map_map]
-    change id <$> oa_rs =ᵈ oa_dsl
-    rw [id_map]
-    exact (stageOne_reSampR2_deq w hw0 (Re.prefixRed k) (fun _ => B_A) () qTot false)
-  · rw [Functor.map_map]
-    change id <$> oa_rs =ᵈ oa_rs
-    rw [id_map]
-  · intro p hp
-    rw [support_map, Set.mem_image] at hp
-    obtain ⟨o, -, rfl⟩ := hp
-    exact ⟨rfl,
-      (eval2_reSampR2 (e2eSessionReSampFn ℓ Pt w hw0)
-        (Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic.atomicSampR_deq w hw0)
-        (Re.prefixRed k) o.2 flip qTot false).symm⟩
+  refine ⟨(fun o : PrefixCtx × MidT => (o, o)) <$> oa_rs, ?_, ?_, fun p hp => ?_⟩
+  · rw [Functor.map_map]; change id <$> oa_rs =ᵈ oa_dsl; rw [id_map]
+    exact stageOne_reSampR2_deq w hw0 (Re.prefixRed k) (fun _ => B_A) () qTot false
+  · rw [Functor.map_map]; change id <$> oa_rs =ᵈ oa_rs; rw [id_map]
+  · rw [support_map, Set.mem_image] at hp; obtain ⟨o, -, rfl⟩ := hp
+    exact ⟨rfl, (eval2_reSampR2 (e2eSessionReSampFn ℓ Pt w hw0)
+      (Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic.atomicSampR_deq w hw0)
+      (Re.prefixRed k) o.2 flip qTot false).symm⟩
 
-end JointCouplingAndClamp
+end JointCoupling
 
-/-! ## §4. `w = 64`-Satisfiable Native Prefix & Chain Interfaces and Master `SessLeafMPrimBoundB` Assembly -/
+/-! ## §4. `w = 64`-Satisfiable Native Prefix & Chain Interfaces -/
 
 section NativePrefixAndAssembly
 
-/-- Word-width `.nat`-field well-formedness on `SessG ℓ` answers (definitionally matching
-`BhAnsWordWFSat w S ℓ (.inr ⟨0, smq⟩) r` across all `w` and `S`):
-* `.dl` / `.ij`: `some (.accepted t i _) → t < 2 ^ 32 ∧ i < 2 ^ 33`;
-* `.cr`: `some g → g.epoch < 2 ^ 32 ∧ g.chainEpochs.length < 2 ^ 32 ∧ ∀ e ∈ g.chainEpochs, e < 2 ^ 32`. -/
+/-- Word-width `.nat`-field well-formedness on `SessG ℓ` answers. -/
 @[expose] def SessAnsWordWF (ℓ : ℕ) :
     (smq : (SessG ℓ).Domain) → (SessG ℓ).Range smq → Prop
   | .inl (.inl (.inl _)), _ => True
@@ -802,8 +606,7 @@ section NativePrefixAndAssembly
       ∀ g, r = some g →
         g.epoch < 2 ^ 32 ∧ g.chainEpochs.length < 2 ^ 32 ∧ ∀ e ∈ g.chainEpochs, e < 2 ^ 32
 
-/-- Per-query honest `SessG ℓ` answer-bit budget matching `bhAnsBudgetTight`'s `.inr` arms
-(`8 * ℓ + 1024` on `deliver`/`inject`, `18 * ℓ + 2 ^ 26` on `transmit`/`chall`/`corr`). -/
+/-- Per-query honest `SessG ℓ` answer-bit budget matching `bhAnsBudgetTight`'s `.inr` arms. -/
 @[expose] def sessHonestAnsBudget (ℓ : ℕ) : (SessG ℓ).Domain → ℕ
   | .inl (.inl (.inr _)) | .inl (.inr _) => 8 * ℓ + 1024
   | _ => 18 * ℓ + 2 ^ 26
@@ -817,23 +620,15 @@ theorem sessHonestAnsBudget_eq_bhAnsBudgetTight (S : Setup) (ℓ sid : ℕ)
     sessHonestAnsBudget ℓ smq = bhAnsBudgetTight S ℓ (.inr ⟨sid, smq⟩) := by
   rcases smq with (((_ | _) | _) | _) | _ <;> rfl
 
-/-- Honest `SessG ℓ` answer predicate (`sessHonestAnsBudget ℓ` bits and `SessAnsWordWF ℓ`),
-matching `bhAnsBudgetTight` and L3's `CompQuerySer` `pqLenGuardBlk` + `rrGuardBlk` guards at
-`w ≥ 64`. -/
+/-- Honest `SessG ℓ` answer predicate (`sessHonestAnsBudget ℓ` bits and `SessAnsWordWF ℓ`). -/
 @[expose] def SessHonestAns (ℓ : ℕ) (smq : (SessG ℓ).Domain) (r : (SessG ℓ).Range smq) : Prop :=
   ShortAnsAt (SessG ℓ) (sessHonestAnsBudget ℓ) smq r ∧ SessAnsWordWF ℓ smq r
 
-/-- Honest Stage-1/Stage-2 challenger answer predicate on `MPrimG ℓ Pt + SessG ℓ`:
-`MPrimG ℓ Pt` answers fit `mprimTightBudget ℓ`, and `SessG ℓ` answers satisfy `SessHonestAns ℓ`. -/
+/-- Honest Stage-1/Stage-2 challenger answer predicate on `MPrimG ℓ Pt + SessG ℓ`. -/
 @[expose] def MPrimSessHonest (ℓ : ℕ) {Pt : Type} [BitCodec Pt] :
     (q : (MPrimG ℓ Pt + SessG ℓ).Domain) → (MPrimG ℓ Pt + SessG ℓ).Range q → Prop
   | .inl pq, r => ShortAnsAt (MPrimG ℓ Pt) (mprimTightBudget ℓ) pq r
   | .inr smq, r => SessHonestAns ℓ smq r
-
-theorem sessAnsWordWF_eq_bhAnsWordWFSat (S : Setup) (ℓ : ℕ)
-    (smq : (SessG ℓ).Domain) (r : (SessG ℓ).Range smq) :
-    SessAnsWordWF ℓ smq r = BhAnsWordWFSat 64 S ℓ (.inr ⟨0, smq⟩) r := by
-  rcases smq with (((_ | _) | _) | _) | _ <;> rfl
 
 theorem sessAnsWordWF_imp_bhAnsWordWFSat {w : ℕ} (hw64 : 64 ≤ w) (S : Setup) (ℓ : ℕ)
     (sid : ℕ) (smq : (SessG ℓ).Domain) (r : (SessG ℓ).Range smq)
@@ -844,16 +639,10 @@ theorem sessAnsWordWF_imp_bhAnsWordWFSat {w : ℕ} (hw64 : 64 ≤ w) (S : Setup)
   rcases smq with (((_ | _) | _) | _) | _
   · trivial
   · trivial
-  · intro t i m hr
-    obtain ⟨ht, hi⟩ := h t i m hr
-    exact ⟨lt_of_lt_of_le ht h32, lt_of_lt_of_le hi h33⟩
-  · intro t i m hr
-    obtain ⟨ht, hi⟩ := h t i m hr
-    exact ⟨lt_of_lt_of_le ht h32, lt_of_lt_of_le hi h33⟩
-  · intro g hr
-    obtain ⟨he, hlen, hall⟩ := h g hr
-    exact ⟨lt_of_lt_of_le he h32, lt_of_lt_of_le hlen h32,
-      fun e hm => lt_of_lt_of_le (hall e hm) h32⟩
+  · exact fun t i m hr => let ⟨ht, hi⟩ := h t i m hr; ⟨lt_of_lt_of_le ht h32, lt_of_lt_of_le hi h33⟩
+  · exact fun t i m hr => let ⟨ht, hi⟩ := h t i m hr; ⟨lt_of_lt_of_le ht h32, lt_of_lt_of_le hi h33⟩
+  · exact fun g hr => let ⟨he, hl, ha⟩ := h g hr
+      ⟨lt_of_lt_of_le he h32, lt_of_lt_of_le hl h32, fun e hm => lt_of_lt_of_le (ha e hm) h32⟩
 
 @[expose] def modelSessChalPreds (ℓ : ℕ) (Pt : Type) :
     Fin 2 → (MPrimG ℓ Pt + SessG ℓ).Domain → Bool
@@ -862,9 +651,7 @@ theorem sessAnsWordWF_imp_bhAnsWordWFSat {w : ℕ} (hw64 : 64 ≤ w) (S : Setup)
   | _, _ => false
 
 /-- Stage-2 post-resume per-kind halting & canonical-query certificate allowing early `outBits = []`
-abort (`.halt rZ rZ` in `CompQuerySer` when a dishonest `SessG ℓ` challenger sends an `nAns`-bounded
-answer violating `SessHonestAns ℓ`); `PrefixSessMPrimLinker` branches on `regOutLen == 0` to
-`abortPC`. -/
+abort under `ansW₂`. -/
 @[expose] def RAMStage2PostLoopHaltsOrAbortByKind {ιG ιW₁ ιW₂ ιT : Type}
     {G : OracleSpec ιG} {W_chal₁ : OracleSpec ιW₁} {W_chal₂ : OracleSpec ιW₂} {T : OracleSpec ιT}
     {In₁ Ch In₂ aIn aOut Out : Type}
@@ -911,8 +698,7 @@ answer violating `SessHonestAns ℓ`); `PrefixSessMPrimLinker` branches on `regO
           RAMPhaseCanonQueriesWhere W_chal₂ wd qBufOK₂ R.handlePostP
             (stepFuel wd R.tPost R.tPostK w.game t) ansW₂ snap (w.game.encQ t)))
 
-/-- Stage-2 `resumeP` + `RAMStage2PostLoopHaltsOrAbortByKind` from a paused snapshot, allowing
-early `respBits = []` abort when `resumeP`'s `SessG ℓ` answer violates `SessHonestAns ℓ`. -/
+/-- Stage-2 `resumeP` + `RAMStage2PostLoopHaltsOrAbortByKind` from a paused snapshot. -/
 @[expose] def RAMStage2PausedHaltsOrAbortByKind {ιG ιW₁ ιW₂ ιT : Type}
     {G : OracleSpec ιG} {W_chal₁ : OracleSpec ιW₁} {W_chal₂ : OracleSpec ιW₂} {T : OracleSpec ιT}
     {In₁ Ch In₂ aIn aOut Out : Type}
@@ -937,7 +723,7 @@ early `respBits = []` abort when `resumeP`'s `SessG ℓ` answer violates `SessHo
         snap (w.cIn₂.encode x₂))
 
 /-- Coupled Stage-1 + Stage-2 worst-case per-kind halting & canonical-query certificate allowing
-Stage-2 `outBits = []` guard aborts (`CompQuerySer.rrGuardBlk` / `pqLenGuardBlk`) under `ansW₂`. -/
+`outBits = []` guard aborts under `ansW₂`. -/
 @[expose] def RAMStage1LoopHaltsOrAbortByKind {ιG ιW₁ ιW₂ ιT : Type}
     {G : OracleSpec ιG} {W_chal₁ : OracleSpec ιW₁} {W_chal₂ : OracleSpec ιW₂} {T : OracleSpec ιT}
     {In₁ Ch In₂ aIn aOut Out : Type}
@@ -1005,8 +791,7 @@ Stage-2 `outBits = []` guard aborts (`CompQuerySer.rrGuardBlk` / `pqLenGuardBlk`
           RAMPhaseCanonQueriesWhere W_chal₁ wd qBufOK₁ R.handlePreP
             (stepFuel wd R.tPre R.tPreK w.game t) ansW₁ snap (w.game.encQ t)))
 
-/-- End-to-end 2-stage worst-case per-kind chain halting & canonical-query certificate allowing
-Stage-1/Stage-2 `outBits = []` guard aborts under `ansW₁` / `ansW₂`. -/
+/-- End-to-end 2-stage worst-case per-kind chain halting & canonical-query certificate. -/
 @[expose] def RAMStage1ChainHaltsOrAbortByKind {ιG ιW₁ ιW₂ ιT : Type}
     {G : OracleSpec ιG} {W_chal₁ : OracleSpec ιW₁} {W_chal₂ : OracleSpec ιW₂} {T : OracleSpec ιT}
     {In₁ Ch In₂ aIn aOut Out : Type}
@@ -1138,14 +923,11 @@ Stage-1/Stage-2 `outBits = []` guard aborts under `ansW₁` / `ansW₂`. -/
       RAMStage1LoopHonestRespPred w R wd M K qFuel₂ n respOK honestIn₂ honestW₁ honestW₂ chOK
         qFuel₁ counts p₀.2
 
-/-- Step-inductive halting certificate exposing `(c'.time, c'.queries)` at `.halt` so 2-stage native
-programs sharing a single step/query budget across Stage 1 + Stage 2 can split `(t₁ + T₂ ≤ T_ki,
-q₁ + c₂ ≤ c_pref)` per Stage-1 halting path without charging `2 * T_B` or `2 * c_B`. -/
+/-- Step-inductive halting certificate exposing `(c'.time, c'.queries)` at `.halt`. -/
 @[expose] def ramRunHaltsStepAtTimed {ι : Type} (spec : OracleSpec ι)
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     {r : ℕ} (w : ℕ) (p : RAMProgram r) (maxTime Q S : ℕ)
-    (ansBudget : spec.Domain → ℕ)
-    (memOK : Finset ℕ → Prop)
+    (ansBudget : spec.Domain → ℕ) (memOK : Finset ℕ → Prop)
     (post : List Bool → RAMSnapshot r → ℕ → ℕ → Prop) :
     ℕ → RAMCfg r → Prop
   | 0, _ => False
@@ -1165,49 +947,13 @@ q₁ + c₂ ≤ c_pref)` per Stage-1 halting path without charging `2 * T_B` or 
 @[expose] def RAMPhaseHaltsStepAtTimed {ι : Type} (spec : OracleSpec ι)
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     {r : ℕ} (w : ℕ) (p : RAMProgram r) (T Q S : ℕ)
-    (ansBudget : spec.Domain → ℕ)
-    (memOK : Finset ℕ → Prop)
+    (ansBudget : spec.Domain → ℕ) (memOK : Finset ℕ → Prop)
     (post : List Bool → RAMSnapshot r → ℕ → ℕ → Prop)
     (snap : RAMSnapshot r) (bs : List Bool) : Prop :=
   ∃ c₀, ramLoad w snap bs = some c₀ ∧
     ramRunHaltsStepAtTimed spec w p T Q S ansBudget memOK post T c₀
 
-theorem RAMPhaseHaltsStepAtTimed.toRAMPhaseHaltsStepAt {ι : Type} {spec : OracleSpec ι}
-    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
-    {r : ℕ} {w : ℕ} {p : RAMProgram r} {T Q S : ℕ}
-    {ansBudget : spec.Domain → ℕ} {memOK : Finset ℕ → Prop}
-    {post : List Bool → RAMSnapshot r → ℕ → ℕ → Prop}
-    {post₀ : List Bool → RAMSnapshot r → Prop}
-    (hImp : ∀ out snap t q, post out snap t q → post₀ out snap)
-    {snap : RAMSnapshot r} {bs : List Bool}
-    (h : RAMPhaseHaltsStepAtTimed spec w p T Q S ansBudget memOK post snap bs) :
-    RAMPhaseHaltsStepAt spec w p T Q S ansBudget memOK post₀ snap bs := by
-  have go : ∀ (fuel : ℕ) {c : RAMCfg r},
-      ramRunHaltsStepAtTimed spec w p T Q S ansBudget memOK post fuel c →
-      _root_.MainSecurity.ramRunHaltsAt spec w p T Q S ansBudget memOK post₀ fuel c := by
-    intro fuel
-    induction fuel with
-    | zero => intro _ hf; nomatch hf
-    | succ fuel ih =>
-        rintro c ⟨ht, hq, hsp, hm, hpre, hnext⟩
-        refine ⟨ht, hq, hsp, hm, hpre, fun st hst => ?_⟩
-        cases st with
-        | fault => exact hnext .fault hst
-        | next c' => exact ih (hnext (.next c') hst)
-        | halt out c' =>
-            obtain ⟨t1, t2, t3, t4, hp⟩ := hnext (.halt out c') hst
-            exact ⟨t1, t2, t3, t4, hImp out ⟨c'.data, c'.touched⟩ c'.time c'.queries hp⟩
-  obtain ⟨c₀, hLoad, hRun⟩ := h
-  exact ⟨c₀, hLoad, go T hRun⟩
-
-/-- **`w = 64`-satisfiable compiled 2-stage `redsHalted.prefixRed k` transducer certificate
-(`CompiledHaltedPrefixForNative`, shared 1:1 with SC5 `HaltedInst.lean`):**
-mirrors `UnboundedAssembly.Res2ForAbstract` for `prefixWire S ℓ Pt` (`r_le : R.r ≤ 256`,
-`R.descBits ≤ 2 ^ 50`, `250 * R.descBits + 2 ^ 21 ≤ D_comp`, per-phase
-`RAMStage1ChainHaltsOrAbortByKind` + `RAMStage1ChainHonestRespPred` at `bhAnsBudgetTight S ℓ` +
-`BhAnsWordWFSat w S ℓ`, and uncapped `IsQueryBoundP` caps `![0, c]` in Stage 1 and `![qs k, c]`
-in Stage 2 along `MPrimSessHonest ℓ` paths) and couples `(prefixStage1, prefixStage2)` against
-`reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) (Re.prefixRed k)` under `deqOnAnsPred (SessHonestAns ℓ)`. -/
+/-- **`w = 64`-satisfiable compiled 2-stage `redsHalted.prefixRed k` transducer certificate.** -/
 @[expose] def CompiledHaltedPrefixForNative {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] (D_comp : ℕ) (S : Setup) (ℓ : ℕ) : Prop :=
   LawfulBitCodec Pt →
@@ -1309,14 +1055,7 @@ in Stage 2 along `MPrimSessHonest ℓ` paths) and couples `(prefixStage1, prefix
                     p.1.2 flip qTot false)
                   (prefixStage2 (S := S) MP_args w qTot c R p.2.2 flip))
 
-/-- **Two-stage native `< 4 * 2 ^ (w - 4)` representation of `(prefixStage1, prefixStage2)`
-(`PrefixSessMPrimRAMWithin`):**
-captures the linked `R_pref ∘ p_B` 2-stage word-RAM machine `(p₁, p₂)` in banks `0..3`
-(`< 4 * 2 ^ (w - 4)`) with per-path combined Stage-1 + Stage-2 step budget `t₁ + T₂ ≤ T_ki`,
-combined `MPrimGA` call cap `q₁ + c₂ ≤ c_pref`, description `≤ D_B`, Stage-2 `SessGA ℓ` query cap
-`n_sess` (`nIO` in L3/Main since CLI Hop-1 `.ij` `wrapWhisperWire` queries have length
-`≤ n + 7 ≤ nIO`), unrestricted syntactic `evalRAMPhase` query caps, and standard
-`eqOnAnsAt (SessGA ℓ) (fun _ => nAns)` on Stage 2. -/
+/-- **Two-stage native `< 4 * 2 ^ (w - 4)` representation of `(prefixStage1, prefixStage2)`.** -/
 @[expose] def PrefixSessMPrimRAMWithin {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] (ℓ : ℕ) (MP : ModelPrimBundle ℓ Pt)
     (w n_sess nAns T_ki D_B q_sm c_pref : ℕ) {St : Type}
@@ -1383,69 +1122,7 @@ combined `MPrimGA` call cap `q₁ + c₂ ≤ c_pref`, description `≤ D_B`, Sta
         eqOnAnsAt (spec := SessGA ℓ) (fun _ => nAns)
           (A_sm_ram o) (simulateQ (simMPrimAdv ℓ Pt MP (SessGA ℓ)) (g₂ o))))
 
-/-- **Bank-`3` 2-stage native linker (`PrefixSessMPrimLinker`):**
-links any `BhMPrimOrGameRAMWithin` adversary `B_A` (in banks `< 3 * 2 ^ (w - 4)`) with a
-`CompiledHaltedPrefixForNative` transducer `R` (in bank `3`) into a `PrefixSessMPrimRAMWithin`
-pair `(oa_ram, A_sm_ram)` at query cap `nIO` coupled to
-`reSampR2 (e2eSessionReSampFn …) (Re.prefixRed k)` under `deqOnAnsPred (SessHonestAns ℓ)`. -/
-@[expose] def PrefixSessMPrimLinker {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    [BitCodec Pt] [Inhabited Pt] (D_comp : ℕ) (S : Setup) (ℓ : ℕ) : Prop :=
-  CompiledHaltedPrefixForNative (Pt := Pt) D_comp S ℓ →
-  LawfulBitCodec Pt →
-  (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-  SetupFits32 S →
-  ∀ (P : Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
-    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (δ_dh : ℝ≥0∞),
-    CryptoWellFormedPrimitivesδ P →
-    SpqrOutBounded P →
-    SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
-  ∀ (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ),
-    (∀ k < qStart, 2 * (qs k + 1) + 25002 < 2 ^ 32) →
-  ∀ (w n T_B D_B_in c_B : ℕ) (hWin : RAMWordWindow w),
-    let nAns := sessionGameAnsBound ℓ qep n
-    let nIO := sessionIOBound ℓ qep n
-    let D_B := ramLinkFactor * D_B_in + D_comp
-    modelWireMin ≤ n →
-    RAMWidthOK w (16 * modelAddrBudget S ℓ qep b qStart qs T_B n) nIO →
-    Fits w D_B →
-    let qDR := ∑ k ∈ Finset.range qStart, qs k
-    let qInst := Finset.sup (Finset.range qStart) qs
-    let qTot := b.q_total + qStart + qDR
-    let MP : ModelPrimBundle ℓ Pt := ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
-    let T_ki := modelTimeKi S ℓ qep b qStart qs T_B n
-    let c_pref := c_B + 2 * modelAdvKMPrimCap S ℓ qep b qStart qs
-    let Re := redsHalted (Pt := Pt) S ℓ P C K qep decT encT b qStart qDR qInst
-    ∀ (B_A : OracleComp (unifSpec + BhG S ℓ) Bool),
-      BhTargetAdvPerInstanceBounded S B_A b qStart qs →
-      AllGameQueriesFit nIO B_A →
-      BhMPrimOrGameRAMWithin S ℓ MP w nIO nAns T_B D_B_in qTot c_B B_A →
-      ∀ k < qStart, ∀ flip : Bool,
-        let hw0 := pos_of_ramWordWindow hWin
-        let MidT := Mid (BhG S ℓ) Bool (Re.prefixRed k).π.denote (Re.prefixRed k).σ.denote PrefixCtx
-        let oa_rs : ProbComp (PrefixCtx × MidT) := stageOneAsProbComp
-          ((reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) (Re.prefixRed k)).eval1
-            (fun _ => B_A) () qTot false)
-        let runTrack (idA idB : IdentityKey) (s : BitVec 256) (X : SessAdv ℓ) : ProbComp Bool :=
-          Prod.fst <$> gameRTrackHalted sampledSessionPqrOf C.F K
-            (sessionSchemeFixedSpk
-              (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ s)
-            3 qep (configRefuseEarlyBobCorr decT encT) X
-        ∃ (St : Type) (oa_ram : ProbComp (PrefixCtx × St))
-          (A_sm_ram : PrefixCtx × St → SessAdv ℓ),
-          PrefixSessMPrimRAMWithin ℓ MP w nIO nAns T_ki D_B (qs k) c_pref oa_ram A_sm_ram ∧
-          (oa_rs >>= fun o =>
-              runTrack o.1.1 o.1.2.1 o.1.2.2
-                ((reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) (Re.prefixRed k)).eval2
-                  o.2 flip qTot false)) =ᵈ
-            (oa_ram >>= fun o => runTrack o.1.1 o.1.2.1 o.1.2.2 (A_sm_ram o))
-
-/-- **Banks-`4..11` pre-composed Session mixture chain membership (`SessionPrefixChainInLeafClasses`):**
-2-stage + `MPrimGA` + runtime-`(idA, idB, s)` counterpart of `SessionChainInLeafClasses`: for any
-native 2-stage `(oa_ram, A_sm_ram)` satisfying `PrefixSessMPrimRAMWithin` at query cap `nIO` in
-`< 4 * 2 ^ (w - 4)`, places every `prefix*Avg oa_ram` leaf of `(D w nIO hWin C K o.1.1 o.1.2.1 …).toMaps`
-into `sessMPrimLeafPredsEqOn` at `(sessionTimeH ℓ qep qInst T_ki n, sessionDescH D_sess D_B,
-c_pref + sessionPrimCap ℓ qep qInst)`. -/
+/-- **Banks-`4..11` pre-composed Session mixture chain membership.** -/
 @[expose] def SessionPrefixChainInLeafClasses {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] (D_sess ℓ : ℕ)
     (D : (w n : ℕ) → RAMWordWindow w → SessionRAMFamily Pt) : Prop :=
@@ -1483,9 +1160,7 @@ c_pref + sessionPrimCap ℓ qep qInst)`. -/
         ∀ X, (Kc C qep q).slot X →
           ∃ X₀, AdvEqW (WF C qep q).slot X X₀ ∧ AllGameQueries (slotQueryFit ℓ nIO) X₀
 
-/-- Single-challenger `gameRTrackHalted` congruence under `deqOnAnsPred (SessHonestAns ℓ)` when
-both adversaries make at most `qMax` queries (`2 * (qMax + 1) + 25002 < 2 ^ 32`): holds because
-`oracleImplRTrackHalted` only emits `SessHonestAns ℓ` responses along `≤ qMax` queries. -/
+/-- Single-challenger `gameRTrackHalted` congruence under `deqOnAnsPred (SessHonestAns ℓ)`. -/
 @[expose] def GameRTrackHaltedHonestAns {Pt : Type} (ℓ : ℕ) : Prop :=
   ∀ (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (qep qMax : ℕ),
     2 * (qMax + 1) + 25002 < 2 ^ 32 →
@@ -1503,10 +1178,7 @@ both adversaries make at most `qMax` queries (`2 * (qMax + 1) + 25002 < 2 ^ 32`)
             (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ s)
           3 qep (configRefuseEarlyBobCorr decT encT) A₂
 
-/-- **`w = 64`-satisfiable Session-mixture bound linker (`SessLeafMPrimBoundB`, shared 1:1 with SC5):**
-swaps `(oa_dsl, A_sm_dsl)` directly to unclamped native `(oa_ram, A_sm_ram)` inside `gameRTrackHalted`
-and places `dslMaps (qs k) (v1SessionRedsHaltedClamped …)` on `(oa_ram, A_sm_ram)` in
-`sessMPrimLeafPredsEqOn` (needing zero `clampSessAns`, `SessOuterClampInvariant`, or `hDslFit`). -/
+/-- **`w = 64`-satisfiable Session-mixture bound linker (`SessLeafMPrimBoundB`).** -/
 @[expose] def SessLeafMPrimBoundB {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] (D_comp D_sess : ℕ) (S : Setup) (ℓ : ℕ) : Prop :=
   LawfulBitCodec Pt →
@@ -1564,182 +1236,6 @@ and places `dslMaps (qs k) (v1SessionRedsHaltedClamped …)` on `(oa_ram, A_sm_r
               (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K o.1.1 o.1.2.1 Dh encPt encT decT 0
                 qep (qs k)))
             A_sm_ram
-
-private theorem sessionWireMin_le_nIO {ℓ qep n : ℕ} (hn : modelWireMin ≤ n) :
-    sessionWireMin ≤ sessionIOBound ℓ qep n := by
-  have hn' : sessionWireMin ≤ n := hn
-  unfold sessionIOBound sessionGameAnsBound sessionAnsSlack
-  omega
-
-private theorem ramWidthOK_sessChain_of_modelAddrBudget {S : Setup} {ℓ qep : ℕ} {b : QueryBudget}
-    {qStart : ℕ} {qs : ℕ → ℕ} {w T_B n : ℕ}
-    (hW : RAMWidthOK w (16 * modelAddrBudget S ℓ qep b qStart qs T_B n) (sessionIOBound ℓ qep n)) :
-    RAMWidthOK w
-      (16 * sessionTimeH ℓ qep (Finset.sup (Finset.range qStart) qs)
-        (modelTimeKi S ℓ qep b qStart qs T_B n) n)
-      (sessionIOBound ℓ qep n) := by
-  have hKi := modelTimeKi_le_comp_part S ℓ qep b qStart qs T_B n
-  dsimp only at hKi
-  refine ramWidthOK_mono ?_ le_rfl hW
-  unfold modelAddrBudget sessionTimeH
-  dsimp only
-  omega
-
-private theorem ramWidthOK_sess_nIO_of_modelAddrBudget {S : Setup} {ℓ qep : ℕ} {b : QueryBudget}
-    {qStart : ℕ} {qs : ℕ → ℕ} {w T_B n k : ℕ} (hk : k < qStart)
-    (hW : RAMWidthOK w (16 * modelAddrBudget S ℓ qep b qStart qs T_B n) (sessionIOBound ℓ qep n)) :
-    RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep (qs k) (sessionIOBound ℓ qep n))
-      (sessionIOBound ℓ qep n) := by
-  let qInst := Finset.sup (Finset.range qStart) qs
-  have hqk : qs k ≤ qInst := Finset.le_sup (f := qs) (Finset.mem_range.mpr hk)
-  have hStepLe : sessionRAMTimeMax ℓ qep (qs k) (sessionIOBound ℓ qep n) ≤
-      CryptoVerification.E2E.Abstract.sessionStepTimeMax ℓ qep qInst n :=
-    ramTime_mono (sessionCostSum_mono hqk) (by omega) le_rfl
-  refine ramWidthOK_mono ?_ le_rfl hW
-  dsimp only [qInst] at hStepLe
-  unfold modelAddrBudget sessionTimeH
-  dsimp only
-  omega
-
-/-- **Master `SessLeafMPrimBoundB` Assembly Theorem (`sessLeafMPrimBoundB_of_components`):**
-proves `SessLeafMPrimBoundB D_comp D_sess S ℓ` (shared 1:1 between Lemma 3 `ModelSecureAbstract`
-and the Main CLI `CliPqxdhElfSecureAbstract`) cleanly from:
-1. `CompiledHaltedPrefixForNative D_comp S ℓ` (SC5 `HaltedInst.lean`);
-2. `PrefixSessMPrimLinker D_comp S ℓ` (bank-`3` 2-stage native linker);
-3. SC4's `SessionRAMLinkWAbs` + SC1/SC4's `SessionPrefixChainInLeafClasses D_sess ℓ D_sess_fam`
-   (banks `4..11`, instantiated at `n_sess := sessionIOBound ℓ qep n`);
-4. `GameRTrackHaltedHonestAns ℓ` (`oracleImplRTrackHalted` honest-answer congruence). -/
-theorem sessLeafMPrimBoundB_of_components {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    [BitCodec Pt] [Inhabited Pt] (D_comp D_sess : ℕ) (S : Setup) (ℓ : ℕ)
-    (hComp : CompiledHaltedPrefixForNative (Pt := Pt) D_comp S ℓ)
-    (hLink3 : PrefixSessMPrimLinker (Pt := Pt) D_comp S ℓ)
-    (hTrackHonest : GameRTrackHaltedHonestAns (Pt := Pt) ℓ)
-    (hSessFam :
-      ℓ < 10 ^ 6 →
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∃ (WF : ℕ → ℕ → Crypto → ℕ → ℕ → WFits Pt ℓ)
-        (D : (w n : ℕ) → RAMWordWindow w → SessionRAMFamily Pt)
-        (Kc : ℕ → ℕ → Crypto → ℕ → ℕ → Classes Pt ℓ),
-        (∀ (w n : ℕ) (hWin : RAMWordWindow w),
-          sessionWireMin ≤ n → SessionRAMLinkWAbs ℓ w n (WF w n) (D w n hWin) (Kc w n)) ∧
-        SessionPrefixChainInLeafClasses D_sess ℓ D) :
-    SessLeafMPrimBoundB (Pt := Pt) D_comp D_sess S ℓ := by
-  intro hLaw hPtFixed hS P C K qep decT encT Dh encPt δ_dh hP hSpqr hSG
-    b qStart qs hq32 w n T_B D_B_in c_B hWin _nAns _nIO _D_B hnMin hW hFitsDB
-    _qDR _qInst _qTot _MP _T_sess _D_sessH _cSess _Re B_A hBh hfitIO hBhRAM k hk flip
-  let nAns := sessionGameAnsBound ℓ qep n
-  let nIO := sessionIOBound ℓ qep n
-  let D_B := ramLinkFactor * D_B_in + D_comp
-  let qDR := ∑ i ∈ Finset.range qStart, qs i
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let qTot := b.q_total + qStart + qDR
-  let MP : ModelPrimBundle ℓ Pt := ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
-  let T_ki := modelTimeKi S ℓ qep b qStart qs T_B n
-  let T_sess := modelTimeSess S ℓ qep b qStart qs T_B n
-  let D_sessH := sessionDescH D_sess D_B
-  let c_pref := c_B + 2 * modelAdvKMPrimCap S ℓ qep b qStart qs
-  let cSess := c_B + modelSessMPrimCap S ℓ qep b qStart qs
-  let Re := redsHalted (Pt := Pt) S ℓ P C K qep decT encT b qStart qDR qInst
-  let hw0 := pos_of_ramWordWindow hWin
-  have hnSess : sessionWireMin ≤ n := hnMin
-  have hnSessIO : sessionWireMin ≤ nIO := sessionWireMin_le_nIO hnMin
-  have hqk_le : qs k ≤ qInst := Finset.le_sup (f := qs) (Finset.mem_range.mpr hk)
-  have hW_sessIO : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep (qs k) nIO) nIO :=
-    ramWidthOK_sess_nIO_of_modelAddrBudget hk hW
-  have hW_chain : RAMWidthOK w (16 * sessionTimeH ℓ qep qInst T_ki n) nIO :=
-    ramWidthOK_sessChain_of_modelAddrBudget hW
-  have hcSess_eq : c_pref + sessionPrimCap ℓ qep qInst = cSess := by
-    dsimp only [c_pref, cSess, qInst]
-    unfold modelSessMPrimCap
-    dsimp only
-    omega
-  obtain ⟨_WF, D_sess_fam, _Kc, _hSessLinkF, hChain⟩ := hSessFam hSG.plain_bound hLaw hPtFixed
-  -- 1. Bank-3 native `(oa_ram, A_sm_ram)` coupled to `reSampR2 … (Re.prefixRed k)` inside `gameRTrackHalted`
-  obtain ⟨St, oa_ram, A_sm_ram, hPrefRAM, hDeq_rs_ram⟩ :=
-    hLink3 hComp hLaw hPtFixed hS P C K qep decT encT Dh encPt δ_dh hP hSpqr hSG
-      b qStart qs hq32 w n T_B D_B_in c_B hWin hnMin hW hFitsDB B_A hBh hfitIO hBhRAM k hk flip
-  -- 2. Swap `oa_dsl >>= gameRTrackHalted A_sm_dsl` → `oa_ram >>= gameRTrackHalted A_sm_ram`
-  have hMQ_dsl :=
-    (Computational.Proofs.WordRAM.Form1.Composition.HaltedModelBound.sessionTracked_bias_le_redsHalted
-      (Pt := Pt) S ℓ P C K qep decT encT hP.toWellFormedPrimitivesδ b qStart qs B_A
-      (Computational.Proofs.WordRAM.Form1.Composition.HaltedModelBound.targetAdvPerInstanceBounded_of_bh
-        hBh)).2.1
-  let runTrack (idA idB : IdentityKey) (s : BitVec 256) (X : SessAdv ℓ) : ProbComp Bool :=
-    Prod.fst <$> gameRTrackHalted sampledSessionPqrOf C.F K
-      (sessionSchemeFixedSpk
-        (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ s)
-      3 qep (configRefuseEarlyBobCorr decT encT) X
-  let MidT := Mid (BhG S ℓ) Bool (Re.prefixRed k).π.denote (Re.prefixRed k).σ.denote PrefixCtx
-  let oa_dsl : ProbComp (PrefixCtx × MidT) :=
-    stageOneAsProbComp ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false)
-  let oa_rs : ProbComp (PrefixCtx × MidT) :=
-    stageOneAsProbComp
-      ((reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) (Re.prefixRed k)).eval1
-        (fun _ => B_A) () qTot false)
-  obtain ⟨J_rs, hJ_rs1, hJ_rs2, hJ_rs_supp⟩ :=
-    reSampR2_joint_prefixRed (Pt := Pt) (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K)
-      (qep := qep) (decT := decT) (encT := encT) w hw0 b qStart qDR qInst k B_A qTot flip
-  have hMQ_rs : ∀ o₂ ∈ support oa_rs,
-      MakesAtMostQueries
-        ((reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) (Re.prefixRed k)).eval2 o₂.2 flip qTot false)
-        (qs k) := by
-    intro o₂ ho₂
-    have ho_dsl : o₂ ∈ support oa_dsl := by
-      change o₂ ∈ support (stageOneAsProbComp ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false))
-      rwa [← support_stageOne_reSampR2 w hw0 (Re.prefixRed k) (fun _ => B_A) () qTot false]
-    exact
-      (isQueryBoundP_eval2_reSampR2_iff
-        (e2eSessionReSampFn ℓ Pt w hw0)
-        (Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic.atomicSampR_deq w hw0)
-        (fun n u => by
-          dsimp only [CryptoVerification.E2E.Costed.e2eSessionTargetIface]
-          simp)
-        (fwdU_inr_zero fun _ h => by simp at h)
-        (Re.prefixRed k) o₂.2 flip qTot false (qs k)).mpr
-        (hMQ_dsl k hk o₂ ho_dsl flip)
-  have hDeq_dsl_rs :
-      (oa_dsl >>= fun o =>
-          runTrack o.1.1 o.1.2.1 o.1.2.2 ((Re.prefixRed k).eval2 o.2 flip qTot false)) =ᵈ
-        (oa_rs >>= fun o =>
-            runTrack o.1.1 o.1.2.1 o.1.2.2
-              ((reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) (Re.prefixRed k)).eval2
-                o.2 flip qTot false)) :=
-    deq_bind_of_joint J_rs hJ_rs1 hJ_rs2 _ _ fun p hp => by
-      obtain ⟨hCtx, hAdv2⟩ := hJ_rs_supp p hp
-      rcases p with ⟨⟨⟨idA₁, idB₁, s₁⟩, st₁⟩, ⟨⟨idA₂, idB₂, s₂⟩, st₂⟩⟩
-      rcases Prod.mk.inj hCtx with ⟨rfl, hCtx'⟩
-      rcases Prod.mk.inj hCtx' with ⟨rfl, rfl⟩
-      have hp1 : ((idA₁, idB₁, s₁), st₁) ∈ support oa_dsl := by
-        rw [← support_eq_of_evalDistEq hJ_rs1, support_map, Set.mem_image]
-        exact ⟨(((idA₁, idB₁, s₁), st₁), ((idA₁, idB₁, s₁), st₂)), hp, rfl⟩
-      have hp2 : ((idA₁, idB₁, s₁), st₂) ∈ support oa_rs := by
-        rw [← support_eq_of_evalDistEq hJ_rs2, support_map, Set.mem_image]
-        exact ⟨(((idA₁, idB₁, s₁), st₁), ((idA₁, idB₁, s₁), st₂)), hp, rfl⟩
-      exact (hTrackHonest C K idA₁ idB₁ qep (qs k) (hq32 k hk)
-        s₁ decT encT _ _ (hMQ_dsl k hk _ hp1 flip) (hMQ_rs _ hp2)
-        (deqOnAnsPred.of_advEq _ hAdv2)).map Prod.fst
-  have hBiasEq :
-      𝒟[stageOneAsProbComp ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false) >>= fun o =>
-          runTrack o.1.1 o.1.2.1 o.1.2.2 ((Re.prefixRed k).eval2 o.2 flip qTot false)].boolBias =
-        𝒟[oa_ram >>= fun o => runTrack o.1.1 o.1.2.1 o.1.2.2 (A_sm_ram o)].boolBias :=
-    congrArg (fun d => d.boolBias) (hDeq_dsl_rs.trans hDeq_rs_ram).evalDist_eq
-  -- 3. Run `hChain` directly on unclamped `(oa_ram, A_sm_ram)` at `n_sess := nIO`
-  obtain ⟨hPure_ram, WF', Kc', hSessLink', hSlotWF', hKcSlot'⟩ :=
-    hChain hLaw hPtFixed P C K Dh encPt encT decT δ_dh hP hSpqr hSG
-      qep (qs k) qInst hqk_le (hq32 k hk) w n T_ki D_B c_pref hWin hnSess hW_chain hFitsDB
-      oa_ram A_sm_ram hPrefRAM
-  rw [hcSess_eq] at hPure_ram
-  -- 4. Transfer `(D_sess_fam w nIO …).toMaps` → `dslMaps` directly on unclamped `(oa_ram, A_sm_ram)`!
-  have hCl := sessMPrimLeafPredsEqOn_closedW ℓ Pt MP w T_sess D_sessH (qs k) cSess
-  have hInjEncT : Function.Injective encT := fun a b hab =>
-    Option.some.inj ((hSG.dec_enc a).symm.trans (hab ▸ hSG.dec_enc b))
-  have hIn_ram :=
-    sessMixMapsInPreds_dsl_of_sessionRAMLinkWAbs hSessLink' C K Dh encPt encT decT hInjEncT
-      hSG.plain_bound (hq32 k hk) hW_sessIO hSlotWF' hKcSlot' hCl oa_ram
-      (fun o => o.1.1) (fun o => o.1.2.1) (fun o => o.1.2.2) A_sm_ram
-      hPrefRAM.1 hPrefRAM.2.1 hPure_ram
-  exact ⟨St, oa_ram, A_sm_ram, hBiasEq.le, hPrefRAM.1, hIn_ram⟩
 
 end NativePrefixAndAssembly
 

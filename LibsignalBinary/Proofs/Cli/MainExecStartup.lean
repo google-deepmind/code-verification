@@ -43,12 +43,12 @@ namespace LibsignalBinary.Proofs.Cli.MainExecStartup
 open Arm64 ProofLib
 open Arm64.Process (ElfImage ProcessInit ProcessInputs ProcessOutcome STACK_BASE_MIN bytesOfString
   initFsState ProcessRunsTo)
-open Carbon (SepProp SepPersistent GName VaGranularity Entails AbiCallOk ExecAt fullStateWorldAt memPool
+open AtomSep (SepProp SepPersistent GName VaGranularity Entails AbiCallOk ExecAt fullStateWorldAt memPool
   emp stdinStream fdCredit fsEntries stdoutStream stderrStream
   pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro sepExists_elim sepConj_emp
   elf_loadState_adequacy_at)
-open Carbon.ObjLink (LinkPlacement)
-open Carbon.Process (execveArgvPtr execveAuxvPtr)
+open AtomSep.ObjLink (LinkPlacement)
+open AtomSep.Process (execveArgvPtr execveAuxvPtr)
 open VerifiedLibraries.MuslRust (MuslRustTlsPhdrLayout builtin_tlsAtom)
 open VerifiedLibraries.Mallocng (MallocngIface
   mkMallocngIfaceGib2 mkMallocngIfaceGib2_ctx_of_loaded mkMallocngIfaceGib2_init_heapCore)
@@ -71,11 +71,12 @@ open LibsignalBinary.Proofs.Runtime.StartupCli.Top (transparent_argvPtr_tail_bou
 open LibsignalBinary.Proofs.LinkBase (
   LibsignalCliCoreLoaded LibsignalCliStaticLoaded LibsignalCliStaticWritable)
 open LibsignalBinary.Proofs.Cli.Coins (CoinsGlobalsOwn)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (SampleNttExcuseCtx SampleNttStuckAdequacy)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (SampleNttExcuseCtx)
 open LibsignalBinary.Proofs.Cli.HrmSpecs (CliAllLoadedCtx)
 open LibsignalBinary.Proofs.Cli.MainExecParse1 (CliArgvCstrsOwn)
 open LibsignalBinary.Proofs.Cli.MainExecDefs (mainStackNeed MAIN_MALFORMED_PHYS MAIN_MALFORMED_SLOTS)
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
+  SampleNttStuckAdequacyDet
   cliRun_eq_some_of_runsTo cliInputs0 cliInputs0_valid cli_loadState_ok cli_loadState_sp_and_cap
   brk_bounds_of_wellFormed transparentArgvPairs_cliInputs0_length
   transparentArgvPairs_cliInputs0_snd
@@ -89,13 +90,40 @@ open LibsignalBinary.Proofs.Cli.MainExecStartup2 (
 /-! ## 1. `.gib2` Whole-Process Adequacy & Malformed Command-Line Rejection -/
 
 private theorem processRunsTo_mono {prog : Program} {s0 : State} {p1 p2 : ProcessOutcome → Prop}
-    (hp : ∀ out, p1 out → p2 out) (h : ProcessRunsTo prog s0 p1) : ProcessRunsTo prog s0 p2 :=
-  ⟨h.1.imp (fun ⟨out, hex, hp1⟩ => ⟨out, hex, hp out hp1⟩) id,
-   fun s' hst => (h.2 s' hst).imp (fun ⟨out, hto, hp1⟩ => ⟨out, hto, hp out hp1⟩) id⟩
+    (hp : ∀ out, p1 out → p2 out) (h : ProcessRunsTo prog s0 p1) : ProcessRunsTo prog s0 p2 := by
+  unfold ProcessRunsTo at h ⊢
+  generalize ([] : List Effect) = tr at h ⊢
+  induction h with
+  | here hd =>
+    exact .here (hd.imp (fun ⟨out, hterm, hp1, htr⟩ => ⟨out, hterm, hp out hp1, htr⟩) id)
+  | step hrun hprog _ ih =>
+    exact .step hrun hprog ih
 
 /-- Combined hardware SHA-256 and SHA-512 lazy `cpufeatures` storage invariant. -/
 @[expose] def cliShaHwStorageInv (pl : LinkPlacement) : SepProp :=
   Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl
+
+/-- Raw `.gib2` `mkMallocngIfaceGib2` constructor parameterized by an arbitrary `onExit` predicate
+(without `cliShaHwStorageInv` framed into `Heap`). -/
+@[expose] def cliMkMallocngGib2RawOnExit (onExit : ProcessOutcome → Prop)
+    {pl : LinkPlacement} {entryAddr : BitVec 64}
+    (hpl : CliStartupPlacement pl entryAddr) (sp0 : BitVec 64) (i : Inputs)
+    (phdrAddr : BitVec 64) (phnum : Nat) (γ : GName) :
+    MallocngIface onExit pl :=
+  let muslDeps := cliMuslAllocDepsGib2 onExit hpl.cliAll hpl.sym_errno
+  mkMallocngIfaceGib2 hpl.full.mallocng muslDeps (execveAuxvPtr sp0 (cliInputs0 i))
+    (transparentAuxvEntries (cliInputs0 i) phdrAddr 56 phnum entryAddr)
+    (transparentRandomAddr (cliInputs0 i)) (cliInputs0 i).init.auxv.randomBytes 0#8 γ
+
+/-- Canonical `.gib2` `MallocngIface` constructor parameterized by an arbitrary `onExit` predicate,
+bundling `cliShaHwStorageInv pl` into `Heap` / `HeapCore`. -/
+@[expose] def cliMkMallocngGib2OnExit (onExit : ProcessOutcome → Prop)
+    {pl : LinkPlacement} {entryAddr : BitVec 64}
+    (hpl : CliStartupPlacement pl entryAddr) (sp0 : BitVec 64) (i : Inputs)
+    (phdrAddr : BitVec 64) (phnum : Nat) (γ : GName) :
+    MallocngIface onExit pl :=
+  mallocngWithFrame (cliMkMallocngGib2RawOnExit onExit hpl sp0 i phdrAddr phnum γ)
+    (cliShaHwStorageInv pl)
 
 /-- Raw `.gib2` `mkMallocngIfaceGib2` constructor over initial `execve(2)` stack/auxv state
 (without `cliShaHwStorageInv` framed into `Heap`). -/
@@ -153,10 +181,10 @@ theorem cli_elf_execAt_of_main_gib2 {elf : ElfImage} {i : Inputs} {s0 : State}
         (execveAuxvPtr s0.sp (cliInputs0 i))
         (transparentAuxvEntries (cliInputs0 i) phdrAddr 56 phnum entryAddr)
         (transparentRandomAddr (cliInputs0 i)) (cliInputs0 i).init.auxv.randomBytes 0#8
-        elf.brkStart (2 ^ 30) 130800 hb_min hb_lim (by decide : 2 ^ 30 ≤ Carbon.VaGranularity.gib2.slotBytes)
-      refine Entails.trans (Carbon.sepConj_mono_left (cliShaHwStorageInv pl) hinit) ?_
-      refine Entails.trans (Carbon.bupd_frame_r _ (cliShaHwStorageInv pl)) (Carbon.bupd_mono ?_)
-      rw [Carbon.sepExists_sepConj_left]
+        elf.brkStart (2 ^ 30) 130800 hb_min hb_lim (by decide : 2 ^ 30 ≤ AtomSep.VaGranularity.gib2.slotBytes)
+      refine Entails.trans (AtomSep.sepConj_mono_left (cliShaHwStorageInv pl) hinit) ?_
+      refine Entails.trans (AtomSep.bupd_frame_r _ (cliShaHwStorageInv pl)) (AtomSep.bupd_mono ?_)
+      rw [AtomSep.sepExists_sepConj_left]
       exact Entails.rfl)
     hmain
 
@@ -169,7 +197,8 @@ theorem cli_elf_run_plain_adequacy_of_main_gib2 {elf : ElfImage} {i : Inputs} {P
     (hpl : CliStartupPlacement pl entryAddr)
     (htls : MuslRustTlsPhdrLayout phdrAddr phnum tdataVaddr tlsIdx phdrBytes tdataBytes)
     (hsymtab : CryptoSampleNttSymtab elf pl)
-    (hadeq : SampleNttStuckAdequacy elf pl)
+    (hadeq : SampleNttStuckAdequacyDet elf pl)
+    (hdet : ∀ o1 o2, P o1 → P o2 → o1 = o2)
     (hwf : elf.WellFormed = true) (hentry : elf.entry = entryAddr)
     (hphdr : elf.phdrVaddr = phdrAddr) (hphent : elf.phent = 56) (hphnum : elf.phnum = phnum)
     (hbrk : elf.brkStart.toNat ≤ STACK_BASE_MIN)
@@ -187,7 +216,7 @@ theorem cli_elf_run_plain_adequacy_of_main_gib2 {elf : ElfImage} {i : Inputs} {P
         phdrAddr entryAddr phnum tdataBytes finalOut finalEntries) :
     OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i P := by
   obtain ⟨s0, hload⟩ := cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles
-  exact hadeq i s0 P hload hsymtab
+  exact hadeq i s0 P hdet hload hsymtab
     (cli_elf_execAt_of_main_gib2 hpl htls hentry hphdr hphent hphnum hbrk hascii hfit hload
       (hcarve s0 hload) hloaded_static hloaded_cli hwritable (hmain s0 hload))
 
@@ -296,16 +325,16 @@ theorem cli_elf_rejects_malformed_of_carve {elf : ElfImage} {i : Inputs}
       have htail_bnd : (execveArgvPtr s0.sp + 8#64).toNat + 8 * pairs.length ≤ 2 ^ 64 := by
         rw [hsp_eq]; exact transparent_argvPtr_tail_bound hv0
       dsimp only [CliMainSpatialPre, pairs, entries0, VaGranularity.initSupply]
-      simp only [Bool.false_eq_true, ↓reduceIte, Carbon.sepConj_emp]
-      conv => rhs; rw [Carbon.sepConj_assoc]
+      simp only [Bool.false_eq_true, ↓reduceIte, AtomSep.sepConj_emp]
+      conv => rhs; rw [AtomSep.sepConj_assoc]
       exact pure_sepConj_intro_left
         ⟨hx0, hx1, hplen, fun k hk _ => transparentArgvPairs_cliInputs0_snd i k hk,
           hascii, hfit, hmal, htail_bnd, by decide, by decide⟩
         (by sep_perm)
     · intro _ rb_out _ _ _
       dsimp only; simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun pa' => ?_
-      rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun sa' => ?_
+      rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun pa' => ?_
+      rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun sa' => ?_
       have hpure_p :
           ((⌜2 ^ 30 - MAIN_MALFORMED_PHYS ≤ pa' ∧ 130800 - MAIN_MALFORMED_SLOTS ≤ sa' ∧ rb_out.x0 = 2#64⌝ ∗
               m.Heap pa' sa') ∗

@@ -555,11 +555,11 @@ private theorem recvTailKC_legWP {L_key B_dh B_kemD : ℕ}
         · intro _ hRtPost
           refine ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨⟨hdr.2.2, hpq⟩, fun sp? _ => ?_⟩⟩⟩
           cases sp? with
-          | none => exact hBase
+          | none => exact ⟨hRoPost, hRtPost⟩
           | some _ =>
               refine ⟨trivial, fun _ _ => ⟨hct, fun pt? _ => ?_⟩⟩
               cases pt? with
-              | none => exact hBase
+              | none => exact ⟨hRoPost, hRtPost⟩
               | some _ =>
                   refine LegWP.mono _ (fun _ _ => ?_)
                     (legWP_triv_of_noVarLen gAns B_spqr B_pt B_ct (findHonestC S K_on st _) _ (findHonestC_noVarLen S K_on st _))

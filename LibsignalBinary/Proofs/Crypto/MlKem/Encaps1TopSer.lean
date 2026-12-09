@@ -46,12 +46,12 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1TopSer
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CalleeSavedAt CalleeSavedPreserved Dfrac Entails MachineRegs Reaches
   SepProp StackBelow ptsTo ptsToU64 ptsToUninit ptsTo_uninit_of_full pure_sepConj_intro_left
   regsOwn sepExists_intro
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.SHA3 (sha3_512List shake256List)
 open CryptoGames.MLKEM (
   Poly zeroPoly polyAdd polyNtt polyInvNtt vecDotNtt sampleNtt sampleMatrixWith
@@ -90,7 +90,7 @@ private theorem serSpillSlots_eq_calleeSaved5 (sp : BitVec 64) (rb0 : MachineReg
     serSpillSlots sp rb0 =
       CalleeSavedAt sp [rb0.x5, rb0.x0, rb0.x2, rb0.x3, rb0.x4] := by
   unfold serSpillSlots
-  rw [calleeSavedAt_five_eq, Carbon.CalleeSavedAt_pair, Carbon.CalleeSavedAt_pair,
+  rw [calleeSavedAt_five_eq, AtomSep.CalleeSavedAt_pair, AtomSep.CalleeSavedAt_pair,
       add_off_bv64 sp 24 8 32 rfl]
   dsimp only [ptsToU64]; sep_perm
 
@@ -102,8 +102,8 @@ private theorem forget_poly_at {onExit : ProcessOutcome → Prop} {pc : BitVec 6
   refine Reaches.bupd_left (hp.trans ?_) hcont
   rw [polySlots128_eq_ptsTo, ← vecs128Bytes_length vecs]
   exact Entails.trans
-    (Carbon.sepConj_mono_left _ (ptsTo_uninit_of_full addr (vecs128Bytes vecs)))
-    (Carbon.bupd_frame_r _ _)
+    (AtomSep.sepConj_mono_left _ (ptsTo_uninit_of_full addr (vecs128Bytes vecs)))
+    (AtomSep.bupd_frame_r _ _)
 
 /-- Output triple `(ct1, es, ss)` computed by `encapsulate1_serialized` on `hdr64` (`64` B) and
 `randBytes` (`32` B). -/
@@ -218,7 +218,7 @@ theorem encapsulate1_serialized_ok (onExit : ProcessOutcome → Prop) {pl : Link
         ptsToUninit sretPtr 961 ∗ ptsToUninit esPtr 2080 ∗ ptsToUninit ssPtr 32 ∗
         ptsTo hdrPtr dqHdr hdr64 ∗ ptsTo randPtr dqRand randBytes))
     (by sep_perm) ?_
-  refine Carbon.Reaches.pure_left
+  refine AtomSep.Reaches.pure_left
     fun ⟨hx0, hx1, hx2, hx3, hx4, hx5, hx6, hes_len, hss_len, hsret_bnd, hhdr, hrand, hterm⟩ => ?_
   have hss_rb0 : 32 ≤ rb0.x6.toNat := by rw [hx6]; exact hss_len
   rw [← hx1, ← hx2]

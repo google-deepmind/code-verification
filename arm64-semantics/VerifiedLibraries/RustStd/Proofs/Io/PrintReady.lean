@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 /-- Pure invariants for `stdio::_print` on `u64`/`usize` + `"\n"` (`StdoutInstanceReady`). -/
@@ -76,25 +76,7 @@ def stdioPrintU64ReadySpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacemen
     StdoutInstanceReady pl m [] ∗
     stdoutStream (outBytes ++ (formatDecimalNat v.toNat ++ [0x0a#8]))
 
-theorem stdioPrintU64ReadySpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl)
-    (templatePtr : BitVec 64) (tdq : Dfrac)
-    (argsPtr valPtr fmtFn : BitVec 64) (argsDq valDq : Dfrac) (v : BitVec 64)
-    (tp tid : BitVec 64) (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (outBytes : List (BitVec 8)) :
-    (stdioPrintU64ReadySpec pl m templatePtr tdq argsPtr valPtr fmtFn argsDq valDq v
-      tp tid dqCap dqTp dqTid dqLse lseFlag outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdioPrintU64ReadySpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl)
-    (templatePtr : BitVec 64) (tdq : Dfrac)
-    (argsPtr valPtr fmtFn : BitVec 64) (argsDq valDq : Dfrac) (v : BitVec 64)
-    (tp tid : BitVec 64) (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (outBytes : List (BitVec 8)) :
-    (stdioPrintU64ReadySpec pl m templatePtr tdq argsPtr valPtr fmtFn argsDq valDq v
-      tp tid dqCap dqTp dqTid dqLse lseFlag outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdioPrintU64ReadySpec
 
 /-- End-to-end `stdio::_print` contract on `StdoutInstanceReady pl m []` for `u64`/`usize` + `"\n"`. -/
 theorem stdio_print_u64_ready_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

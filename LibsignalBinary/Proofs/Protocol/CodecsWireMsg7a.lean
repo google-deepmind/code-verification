@@ -10,23 +10,23 @@ limitations under the License.
 module
 
 public import ProofLib
+public import ProofLib.VDec
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsWireMsg6b -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Protocol.CodecsWireMsg6c -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsWireMsg6d -- proof-setup: allow-public-import
 import GeneratedLean.ProtocolAtoms
 
 /-!
-# `P035` (`SignalMessage::try_from`) `.rodata`, Error Packers, Heap Unpack, & Epilogue (`CodecsWireMsg7a`)
+# `P035` (`SignalMessage::try_from`) `.rodata`, Packers, & VDec Frame Helpers (`CodecsWireMsg7a`)
 
-Proves `.rodata` constant realization lemmas (`cst8_offa8Atom`, `cst16_off4f0..520Atom`),
-`SignalMessageResultOwn` error packers for all 7 `SignalMessage.tryFrom` error variants,
-`OptVecU8Own` register-unpack / `CleanupVecOwn` / condition-flag helpers, and the shared
-function epilogue `sm_epilogue_at_450` (`+0x450..+0x470`) for
-[LibsignalBinary](../../../README.md).
+Shared `.rodata` constant lemmas (`ro16SpeTag`, `ro_cst8_offa8_pts`, `ro_cst16_4f0..520_pts`),
+`SignalMessageResultOwn` error packers, `OptVecHeapOwn` / `CleanupVecOwn` conversions,
+pure `SignalMessage.tryFrom` unfolding, and `SmCalleeSavedArea` ↔ `framePrivateOwn` bridges
+for the VDec proofs in `CodecsWireMsg6`, `CodecsWireMsg7c`, and `CodecsWireMsg7`.
 -/
 
 set_option autoImplicit false
@@ -38,45 +38,41 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsWireMsg7a
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open Classical
-open Carbon (
-  SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
-  StackBelow conditionHolds_CS_addPState
-  regsOwn emp ptsTo ptsToU64 ptsToUninit
-  ptsTo_nil ptsTo_append ptsToUninit_add ptsTo_uninit_of_full stackBelow_free_uninit
-  Reaches bupd_intro bupd_mono bupd_frame_r
-  sepConj_assoc sepConj_mono_left
-  sepExists sepExists_intro sepExists_elim sepExists_sepConj_left
+open AtomSep (
+  SepProp Dfrac Entails MachineRegs
+  conditionHolds_CS_addPState emp ptsTo ptsToU64 ptsToUninit
+  ptsTo_append ptsToUninit_add ptsTo_uninit_of_full bupd_intro bupd_mono bupd_frame_r
+  sepConj_assoc sepConj_mono_left sepExists sepExists_intro sepExists_elim sepExists_sepConj_left
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (
-  LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
+open AtomSep.ObjLink (
+  LinkPlacement ObjDataAtom RODataAtomLoaded
   realizeRODataBytes roDataAtomLoaded_realizes_bytes
 )
 open VerifiedLibraries.Mallocng (MallocngIface)
-open CryptoGames.LibsignalSession (SignalProtocolError)
+open CryptoGames.LibsignalSession (
+  PublicKey SignalMessage SignalProtocolError preKyberVersion currentVersion macLength
+)
+open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolPlacementCore ProtocolCodecsCtx ProtocolMergedRoCtx
+  ProtocolPlacementCore ProtocolMergedRoCtx
   ro_alias_cst8_offa8 ro_alias_cst16_off4f0
 )
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   vecNoneNicheWord speTagBaseWord isSpeCopyTag SpeRuntimeVal SpeMatchesModel
-  SignalProtocolErrorValOwn SignalProtocolErrorOwn SignalMessageResultOwn
+  SignalProtocolErrorValOwn SignalProtocolErrorOwn SignalMessageOwn SignalMessageResultOwn
   RustVecU8Own OptVecU8Own
 )
 open LibsignalBinary.Proofs.Protocol.CodecsWireMsg6b (
-  SmCalleeSavedArea Simd9To15Eq smSubStackNeed smTryFromStackNeed
+  SmCalleeSavedArea smSubStackNeed
 )
-open LibsignalBinary.Proofs.Protocol.CodecsWireMsg6c (
-  reaches_forget_any reaches_materialize_any
-)
-open LibsignalBinary.Proofs.Protocol.CodecsWireMsg6d (
-  smTryFromAtom add_off_bd reaches_with_regs
-)
+open LibsignalBinary.Proofs.Protocol.CodecsWireMsg6d (add_off_bd)
 open LibsignalBinary.Generated.Protocol (
   cst8_offa8Atom cst16_off4f0Atom cst16_off500Atom cst16_off510Atom cst16_off520Atom
 )
 
-/-! ## 1. `.rodata` Constant Extraction & `128`-Bit Store Split Helpers -/
+/-! ## 1. `.rodata` Constant Extraction -/
 
 /-- `SignalProtocolError` copy-variant tag stored in the upper 64 bits of a 16-byte `.rodata`
 `Err(SPE)` header constant. -/
@@ -90,65 +86,60 @@ theorem ro_cst8_offa8_pts {pl : LinkPlacement} {ctx : SepProp}
     Entails.trans (Entails.trans hmerged (by unfold ProtocolMergedRoCtx; sep_cancel))
       (ro_alias_cst8_offa8 hpl)
   have hb : realizeRODataBytes cst8_offa8Atom pl = leBytes64 1#64 := by
-    have hr : realizeRODataBytes cst8_offa8Atom pl = cst8_offa8Atom.bytes := rfl
-    rw [hr]; decide
+    change cst8_offa8Atom.bytes = _; decide
   exact hb ▸ Entails.trans hro (roDataAtomLoaded_realizes_bytes cst8_offa8Atom pl)
 
 theorem ro_cst16_4f0_pts {pl : LinkPlacement} {ctx : SepProp}
-    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl) :
+    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreCtx pl) :
     ctx ⊢ ptsTo (pl.atomAddr cst16_off4f0Atom.id) .discarded
       (leBytes64 vecNoneNicheWord ++
         leBytes64 (speTagBaseWord + BitVec.ofNat 64 (ro16SpeTag cst16_off4f0Atom))) := by
   have hro : ctx ⊢ RODataAtomLoaded cst16_off4f0Atom pl :=
-    Entails.trans (Entails.trans hcodecs (by unfold ProtocolCodecsCtx; sep_cancel))
+    Entails.trans (Entails.trans hcodecs (by unfold ProtocolCodecsCoreCtx; sep_cancel))
       (ro_alias_cst16_off4f0 hpl)
   have hb : realizeRODataBytes cst16_off4f0Atom pl =
       leBytes64 vecNoneNicheWord ++
         leBytes64 (speTagBaseWord + BitVec.ofNat 64 (ro16SpeTag cst16_off4f0Atom)) := by
-    have hr : realizeRODataBytes cst16_off4f0Atom pl = cst16_off4f0Atom.bytes := rfl
-    rw [hr]; decide
+    change cst16_off4f0Atom.bytes = _; decide
   exact hb ▸ Entails.trans hro (roDataAtomLoaded_realizes_bytes cst16_off4f0Atom pl)
 
 theorem ro_cst16_500_pts {pl : LinkPlacement} {ctx : SepProp}
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl) :
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreCtx pl) :
     ctx ⊢ ptsTo (pl.atomAddr cst16_off500Atom.id) .discarded
       (leBytes64 vecNoneNicheWord ++
         leBytes64 (speTagBaseWord + BitVec.ofNat 64 (ro16SpeTag cst16_off500Atom))) := by
   have hro : ctx ⊢ RODataAtomLoaded cst16_off500Atom pl :=
-    Entails.trans hcodecs (by unfold ProtocolCodecsCtx; sep_cancel)
+    Entails.trans hcodecs (by unfold ProtocolCodecsCoreCtx; sep_cancel)
   have hb : realizeRODataBytes cst16_off500Atom pl =
       leBytes64 vecNoneNicheWord ++
         leBytes64 (speTagBaseWord + BitVec.ofNat 64 (ro16SpeTag cst16_off500Atom)) := by
-    have hr : realizeRODataBytes cst16_off500Atom pl = cst16_off500Atom.bytes := rfl
-    rw [hr]; decide
+    change cst16_off500Atom.bytes = _; decide
   exact hb ▸ Entails.trans hro (roDataAtomLoaded_realizes_bytes cst16_off500Atom pl)
 
 theorem ro_cst16_510_pts {pl : LinkPlacement} {ctx : SepProp}
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl) :
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreCtx pl) :
     ctx ⊢ ptsTo (pl.atomAddr cst16_off510Atom.id) .discarded
       (leBytes64 vecNoneNicheWord ++
         leBytes64 (speTagBaseWord + BitVec.ofNat 64 (ro16SpeTag cst16_off510Atom))) := by
   have hro : ctx ⊢ RODataAtomLoaded cst16_off510Atom pl :=
-    Entails.trans hcodecs (by unfold ProtocolCodecsCtx; sep_cancel)
+    Entails.trans hcodecs (by unfold ProtocolCodecsCoreCtx; sep_cancel)
   have hb : realizeRODataBytes cst16_off510Atom pl =
       leBytes64 vecNoneNicheWord ++
         leBytes64 (speTagBaseWord + BitVec.ofNat 64 (ro16SpeTag cst16_off510Atom)) := by
-    have hr : realizeRODataBytes cst16_off510Atom pl = cst16_off510Atom.bytes := rfl
-    rw [hr]; decide
+    change cst16_off510Atom.bytes = _; decide
   exact hb ▸ Entails.trans hro (roDataAtomLoaded_realizes_bytes cst16_off510Atom pl)
 
 theorem ro_cst16_520_pts {pl : LinkPlacement} {ctx : SepProp}
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl) :
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreCtx pl) :
     ctx ⊢ ptsTo (pl.atomAddr cst16_off520Atom.id) .discarded
       (leBytes64 vecNoneNicheWord ++
         leBytes64 (speTagBaseWord + BitVec.ofNat 64 (ro16SpeTag cst16_off520Atom))) := by
   have hro : ctx ⊢ RODataAtomLoaded cst16_off520Atom pl :=
-    Entails.trans hcodecs (by unfold ProtocolCodecsCtx; sep_cancel)
+    Entails.trans hcodecs (by unfold ProtocolCodecsCoreCtx; sep_cancel)
   have hb : realizeRODataBytes cst16_off520Atom pl =
       leBytes64 vecNoneNicheWord ++
         leBytes64 (speTagBaseWord + BitVec.ofNat 64 (ro16SpeTag cst16_off520Atom)) := by
-    have hr : realizeRODataBytes cst16_off520Atom pl = cst16_off520Atom.bytes := rfl
-    rw [hr]; decide
+    change cst16_off520Atom.bytes = _; decide
   exact hb ▸ Entails.trans hro (roDataAtomLoaded_realizes_bytes cst16_off520Atom pl)
 
 theorem ro16_4f0_ok : isSpeCopyTag (ro16SpeTag cst16_off4f0Atom) = true ∧
@@ -163,45 +154,32 @@ theorem ro16_510_ok : isSpeCopyTag (ro16SpeTag cst16_off510Atom) = true ∧
 theorem ro16_520_ok : isSpeCopyTag (ro16SpeTag cst16_off520Atom) = true ∧
     ro16SpeTag cst16_off520Atom ≠ 23 := by decide
 
-theorem w64_pair_0 (a b : BitVec 64) :
-    Arm64.word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a :=
-  Carbon.Pure.word64OfBytesLE_leBytes64 a
+/-! ## 2. `SignalMessageResultOwn` Error Packers & `SmTryFromResOwn` -/
 
-theorem w64_pair_8 (a b : BitVec 64) :
-    Arm64.word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b :=
-  Carbon.Pure.word64OfBytesLE_leBytes64 b
-
-theorem w64_single_0 (a : BitVec 64) :
-    Arm64.word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a) 0 8) 0 = a :=
-  Carbon.Pure.word64OfBytesLE_leBytes64 a
-
-theorem q0_ro16_split {sretPtr : BitVec 64} (_hsret : sretPtr.toNat + 120 ≤ 2 ^ 64)
-    (w1 : BitVec 64) :
-    ptsTo sretPtr .full
-      (Arm64.leBytes128 (Arm64.word128OfBytesLE
-        (Carbon.Pure.readSlice (leBytes64 vecNoneNicheWord ++ leBytes64 w1) 0 16) 0)) =
-      (ptsToU64 sretPtr .full vecNoneNicheWord ∗ ptsToU64 (sretPtr + 8#64) .full w1) := by
-  let u := leBytes64 vecNoneNicheWord ++ leBytes64 w1
-  have hu : u.length = 16 := by simp [u, leBytes64]
-  have hrs : Carbon.Pure.readSlice u 0 16 = u := by
-    simp [Carbon.Pure.readSlice, List.take_of_length_le (Nat.le_of_eq hu)]
-  have h128 : Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice u 0 16) 0) = u := by
-    rw [hrs, Carbon.Pure.leBytes128_word128OfBytesLE (by simp [hu]), List.drop_zero,
-      List.take_of_length_le (Nat.le_of_eq hu)]
-  rw [h128]
-  dsimp only [u]
-  rw [ptsTo_append (by dsimp [leBytes64]; omega),
-    show (leBytes64 vecNoneNicheWord).length = 8 from rfl]
-  rfl
-
-/-! ## 2. `SignalMessageResultOwn` Error Packers (`120` B at `sretPtr`) -/
-
-/-- Non-`DuplicatedMessage` / non-`InvalidMessage` / non-`Panic` errors matched by any
-`SpeRuntimeVal.copy tag payload40` with `tag ≠ 23`. -/
 @[expose] def SmNonDupErr (err : SignalProtocolError) : Prop :=
   (∀ ci cnt, err ≠ .duplicatedMessage ci cnt) ∧
   (∀ mt r, err ≠ .invalidMessage mt r) ∧
   err ≠ .panic
+
+theorem smNonDup_invalidProtobuf : SmNonDupErr .invalidProtobufEncoding :=
+  ⟨fun _ _ h => SignalProtocolError.noConfusion h,
+   fun _ _ h => SignalProtocolError.noConfusion h,
+   fun h => SignalProtocolError.noConfusion h⟩
+
+theorem smNonDup_tooShort (n : Nat) : SmNonDupErr (.ciphertextMessageTooShort n) :=
+  ⟨fun _ _ h => SignalProtocolError.noConfusion h,
+   fun _ _ h => SignalProtocolError.noConfusion h,
+   fun h => SignalProtocolError.noConfusion h⟩
+
+theorem smNonDup_legacyVer (v : BitVec 8) : SmNonDupErr (.legacyCiphertextVersion v) :=
+  ⟨fun _ _ h => SignalProtocolError.noConfusion h,
+   fun _ _ h => SignalProtocolError.noConfusion h,
+   fun h => SignalProtocolError.noConfusion h⟩
+
+theorem smNonDup_unrecVer (v : BitVec 8) : SmNonDupErr (.unrecognizedCiphertextVersion v) :=
+  ⟨fun _ _ h => SignalProtocolError.noConfusion h,
+   fun _ _ h => SignalProtocolError.noConfusion h,
+   fun h => SignalProtocolError.noConfusion h⟩
 
 theorem speMatchesModel_of_nonDup {tag : Nat} {pl40 : List (BitVec 8)} {err : SignalProtocolError}
     (hne23 : tag ≠ 23) (hnd : SmNonDupErr err) :
@@ -247,84 +225,67 @@ theorem pack_sm_err_copy {block : BitVec 64 → Nat → SepProp} {sretPtr : BitV
   refine pure_sepConj_intro_left ⟨hsret, ht64⟩ ?_
   sep_rw [hval]; sep_frame
 
-/-- Packs `SignalMessageResultOwn block sretPtr .full (.error err)` from a `k`-byte payload prefix
-at `sretPtr + 0x10` (`k ≤ 40`) and `ptsToUninit (sretPtr + (16 + k)) (104 - k)`. -/
-theorem reaches_pack_sm_err {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P Frame : SepProp} {post : BitVec 64 → SepProp}
-    (block : BitVec 64 → Nat → SepProp) (sretPtr : BitVec 64)
-    (tag : Nat) (payloadK : List (BitVec 8)) (err : SignalProtocolError)
-    (hsret : sretPtr.toNat + 120 ≤ 2 ^ 64)
-    (hcopy : isSpeCopyTag tag = true) (hne23 : tag ≠ 23) (hnd : SmNonDupErr err)
-    (hk : payloadK.length ≤ 40)
-    (hperm : P ⊢
-      (ptsToU64 sretPtr .full vecNoneNicheWord ∗
-        ptsToU64 (sretPtr + 8#64) .full (speTagBaseWord + BitVec.ofNat 64 tag) ∗
-        ptsTo (sretPtr + 0x10#64) .full payloadK ∗
-        ptsToUninit (sretPtr + BitVec.ofNat 64 (16 + payloadK.length)) (104 - payloadK.length)) ∗
-      Frame)
-    (hcont : Reaches onExit pc
-      (SignalMessageResultOwn block sretPtr .full (.error err) ∗ Frame) post) :
-    Reaches onExit pc P post := by
-  let k := payloadK.length
-  have h104 : 104 - k = (40 - k) + 64 := by omega
-  have haddr38 :
-      (sretPtr + BitVec.ofNat 64 (16 + k)) + BitVec.ofNat 64 (40 - k) = sretPtr + 0x38#64 := by
-    have hk_eq : (16 + k) + (40 - k) = 56 := by omega
-    have h1 : (sretPtr + BitVec.ofNat 64 (16 + k)) + BitVec.ofNat 64 (40 - k) =
-        sretPtr + BitVec.ofNat 64 ((16 + k) + (40 - k)) := by bv_omega
-    rw [h1, hk_eq]
-  have hsplit : ptsToUninit (sretPtr + BitVec.ofNat 64 (16 + k)) (104 - k) =
-      (ptsToUninit (sretPtr + BitVec.ofNat 64 (16 + k)) (40 - k) ∗
-        ptsToUninit (sretPtr + 0x38#64) 64) := by
-    rw [h104, ptsToUninit_add (by omega), haddr38]
-  refine Reaches.mono_pre hperm ?_
-  rw [hsplit]
-  refine reaches_materialize_any (sretPtr + BitVec.ofNat 64 (16 + k)) (40 - k)
-    (by sep_frame; exact Entails.rfl) fun pad hpad => ?_
-  refine reaches_materialize_any (sretPtr + 0x38#64) 64
-    (by sep_frame; exact Entails.rfl) fun tail64 htail64 => ?_
-  have hsret16 : (sretPtr + 0x10#64).toNat + 40 ≤ 2 ^ 64 := add_off_bd (off := 16) (by omega)
-  have haddr_k : (sretPtr + 0x10#64) + BitVec.ofNat 64 k = sretPtr + BitVec.ofNat 64 (16 + k) := by
-    bv_omega
-  have hjoin : (ptsTo (sretPtr + 0x10#64) .full payloadK ∗
-      ptsTo (sretPtr + BitVec.ofNat 64 (16 + k)) .full pad) =
-      ptsTo (sretPtr + 0x10#64) .full (payloadK ++ pad) := by
-    have h := (ptsTo_append (addr := sretPtr + 0x10#64) (dq := .full)
-      (bs1 := payloadK) (bs2 := pad) (by rw [hpad]; dsimp [k] at *; omega)).symm
-    dsimp only [k] at haddr_k
-    rwa [haddr_k] at h
-  have hp40 : (payloadK ++ pad).length = 40 := by rw [List.length_append, hpad]; dsimp [k]; omega
-  have hpack := pack_sm_err_copy (block := block) hsret hcopy hne23 hnd hp40 htail64
-  refine Reaches.mono_pre ?_ hcont
-  sep_rw [Entails.of_eq hjoin]; sep_rw [hpack]; sep_frame
+@[expose] def SmTryFromResOwn (block : BitVec 64 → Nat → SepProp) (sretPtr : BitVec 64)
+    (res : Except SignalProtocolError SignalMessage) : SepProp :=
+  match res with
+  | .ok sm => SignalMessageOwn block sretPtr .full sm sm.addresses
+  | .error err => SignalMessageResultOwn block sretPtr .full (.error err)
 
-/-- Specialized 16-byte `str q0, [x19]` error packer (`k = 0`, `ptsToUninit (sretPtr + 0x10) 104`). -/
-theorem reaches_pack_sm_err16 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P Frame : SepProp} {post : BitVec 64 → SepProp}
-    (block : BitVec 64 → Nat → SepProp) (sretPtr : BitVec 64)
-    (tag : Nat) (err : SignalProtocolError)
-    (hsret : sretPtr.toNat + 120 ≤ 2 ^ 64)
-    (hcopy : isSpeCopyTag tag = true) (hne23 : tag ≠ 23) (hnd : SmNonDupErr err)
-    (hperm : P ⊢
-      (ptsTo sretPtr .full
-        (Arm64.leBytes128 (Arm64.word128OfBytesLE
-          (Carbon.Pure.readSlice
-            (leBytes64 vecNoneNicheWord ++
-              leBytes64 (speTagBaseWord + BitVec.ofNat 64 tag)) 0 16) 0)) ∗
-        ptsToUninit (sretPtr + 0x10#64) 104) ∗ Frame)
-    (hcont : Reaches onExit pc
-      (SignalMessageResultOwn block sretPtr .full (.error err) ∗ Frame) post) :
-    Reaches onExit pc P post := by
-  refine reaches_pack_sm_err block sretPtr tag [] err hsret hcopy hne23 hnd (by decide) ?_ hcont
-  refine Entails.trans hperm ?_
-  rw [q0_ro16_split hsret (speTagBaseWord + BitVec.ofNat 64 tag), List.length_nil, ptsTo_nil]
-  dsimp only [Nat.add_zero, Nat.sub_zero]
-  sep_frame
+theorem sm_tryFrom_of_valid_ver {bs : List (BitVec 8)} {verByte : BitVec 8}
+    (hbs9 : 9 ≤ bs.length) (hver : verByte = bs.headD 0)
+    (hv3 : ¬ (verByte >>> 4 < preKyberVersion))
+    (hv4 : ¬ (currentVersion < verByte >>> 4)) :
+    SignalMessage.tryFrom protoSignalCodec bs =
+      match protoSignalCodec.decode ((bs.take (bs.length - 8)).drop 1) with
+      | none => .error .invalidProtobufEncoding
+      | some p =>
+        match p.ratchetKey with
+        | none => .error .invalidProtobufEncoding
+        | some rk =>
+          match PublicKey.deserialize rk with
+          | .error err => .error err
+          | .ok pk =>
+            match p.counter with
+            | none => .error .invalidProtobufEncoding
+            | some cnt =>
+              match p.ciphertext with
+              | none => .error .invalidProtobufEncoding
+              | some ct =>
+                .ok { messageVersion := verByte >>> 4
+                      senderRatchetKey := pk
+                      counter := cnt
+                      previousCounter := p.previousCounter.getD 0
+                      ciphertext := ct
+                      pqRatchet := p.pqRatchet.getD []
+                      addresses := p.addresses
+                      serialized := bs } := by
+  have hnot_lt9 : ¬ (bs.length < macLength + 1) := by unfold macLength; omega
+  unfold SignalMessage.tryFrom
+  rw [← hver]
+  simp only [hnot_lt9, hv3, hv4, ↓reduceIte]
+  dsimp only [macLength]
+  cases protoSignalCodec.decode ((bs.take (bs.length - 8)).drop 1) with
+  | none => rfl
+  | some p =>
+    dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    cases p.ratchetKey with
+    | none => rfl
+    | some rk =>
+      dsimp only
+      cases PublicKey.deserialize rk with
+      | error _ => rfl
+      | ok _ =>
+        dsimp only
+        cases p.counter with
+        | none => rfl
+        | some _ =>
+          dsimp only
+          cases p.ciphertext with
+          | none => rfl
+          | some _ => rfl
 
-/-! ## 3. `OptVecU8Own` Unpack, `OptVecHeapOwn`, `CleanupVecOwn`, & Condition Flags -/
+/-! ## 3. `OptVecHeapOwn`, `CleanupVecOwn`, & BitVec Helpers -/
 
-/-- Heap-only component of an `Option<Vec<u8>>` after its 3 header words `(capW, ptrW, lenW)` have
-been loaded into registers/stack scratch. -/
 @[expose] def OptVecHeapOwn (block : BitVec 64 → Nat → SepProp)
     (capW ptrW : BitVec 64) (opt : Option (List (BitVec 8))) : SepProp :=
   match opt with
@@ -338,8 +299,6 @@ been loaded into registers/stack scratch. -/
          ptsToUninit (ptrW + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗
          block ptrW cap)
 
-/-- Unified deallocation-ready resource for an `Option<Vec<u8>>` (`allocCap = 0` covers both
-`None` (`-1`) and `Some` with `cap = 0`). -/
 @[expose] def CleanupVecOwn (block : BitVec 64 → Nat → SepProp)
     (capW ptrW : BitVec 64) : SepProp :=
   ∃ₛ allocCap : Nat,
@@ -350,8 +309,8 @@ been loaded into registers/stack scratch. -/
 
 private theorem split_bytes16 (bs : List (BitVec 8)) (h : bs.length = 16) :
     bs = leBytes64 (Arm64.word64OfBytesLE bs 0) ++ leBytes64 (Arm64.word64OfBytesLE bs 8) := by
-  have ht := Carbon.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega)
-  have hd := Carbon.Pure.leBytes64_word64OfBytesLE (xs := bs.drop 8) (off := 0) (by simp [h])
+  have ht := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega)
+  have hd := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs.drop 8) (off := 0) (by simp [h])
   have hoff8 : Arm64.word64OfBytesLE (bs.drop 8) 0 = Arm64.word64OfBytesLE bs 8 := by
     rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7, rest⟩⟩⟩⟩⟩⟩⟩⟩ <;>
       simp at h; rfl
@@ -366,12 +325,14 @@ theorem optVecU8_to_words (block : BitVec 64 → Nat → SepProp)
       ∃ₛ capW : BitVec 64, ∃ₛ ptrW : BitVec 64, ∃ₛ lenW : BitVec 64,
         ⌜slot.toNat + 24 ≤ 2 ^ 64 ∧
           (∀ bs, opt = some bs → lenW = BitVec.ofNat 64 bs.length)⌝ ∗
-        ptsTo slot .full (leBytes64 capW ++ leBytes64 ptrW) ∗
+        ptsToU64 slot .full capW ∗
+        ptsToU64 (slot + 8#64) .full ptrW ∗
         ptsToU64 (slot + 16#64) .full lenW ∗
         OptVecHeapOwn block capW ptrW opt := by
   let Body : BitVec 64 → BitVec 64 → BitVec 64 → SepProp := fun cW pW lW =>
     ⌜slot.toNat + 24 ≤ 2 ^ 64 ∧ (∀ bs, opt = some bs → lW = BitVec.ofNat 64 bs.length)⌝ ∗
-    ptsTo slot .full (leBytes64 cW ++ leBytes64 pW) ∗
+    ptsToU64 slot .full cW ∗
+    ptsToU64 (slot + 8#64) .full pW ∗
     ptsToU64 (slot + 16#64) .full lW ∗
     OptVecHeapOwn block cW pW opt
   cases opt with
@@ -380,25 +341,17 @@ theorem optVecU8_to_words (block : BitVec 64 → Nat → SepProp)
     refine sepExists_elim fun tail16 => pure_sepConj_elim_left fun ⟨hs24, ht16⟩ => ?_
     let pW := Arm64.word64OfBytesLE tail16 0
     let lW := Arm64.word64OfBytesLE tail16 8
-    have hsp16 := split_bytes16 tail16 ht16
     have ht_split : ptsTo (slot + 8#64) .full tail16 =
         (ptsToU64 (slot + 8#64) .full pW ∗ ptsToU64 (slot + 16#64) .full lW) := by
-      conv => lhs; rw [hsp16]
+      conv => lhs; rw [split_bytes16 tail16 ht16]
       rw [ptsTo_append (by dsimp [leBytes64]; omega),
         show (leBytes64 pW).length = 8 from rfl,
-        show (slot + 8#64) + 8#64 = slot + 16#64 by bv_omega]
-      rfl
-    have h01 : (ptsToU64 slot .full vecNoneNicheWord ∗ ptsToU64 (slot + 8#64) .full pW) =
-        ptsTo slot .full (leBytes64 vecNoneNicheWord ++ leBytes64 pW) := by
-      have h := (ptsTo_append (addr := slot) (dq := .full)
-        (bs1 := leBytes64 vecNoneNicheWord) (bs2 := leBytes64 pW) (by dsimp [leBytes64]; omega)).symm
-      rwa [show (leBytes64 vecNoneNicheWord).length = 8 from rfl] at h
+        show (slot + 8#64) + 8#64 = slot + 16#64 by bv_omega]; rfl
     refine Entails.trans ?_
       (Entails.trans (sepExists_intro (Body vecNoneNicheWord pW) lW)
         (Entails.trans (sepExists_intro (fun p => sepExists (Body vecNoneNicheWord p)) pW)
           (sepExists_intro (fun c => sepExists fun p => sepExists (Body c p)) vecNoneNicheWord)))
-    dsimp only [Body, OptVecHeapOwn]
-    rw [ht_split, ← sepConj_assoc, h01]
+    dsimp only [Body, OptVecHeapOwn]; rw [ht_split]
     have hp1 : slot.toNat + 24 ≤ 2 ^ 64 ∧ ∀ bs : List (BitVec 8), (none : Option (List (BitVec 8))) = some bs → lW = BitVec.ofNat 64 bs.length :=
       ⟨hs24, fun _ h => nomatch h⟩
     have hp2 : vecNoneNicheWord = vecNoneNicheWord := rfl
@@ -409,11 +362,6 @@ theorem optVecU8_to_words (block : BitVec 64 → Nat → SepProp)
       pure_sepConj_elim_left fun ⟨hs24, hle, hc63, hnz, hbnd⟩ => ?_
     let cW := BitVec.ofNat 64 cap
     let lW := BitVec.ofNat 64 bs.length
-    have h01 : (ptsToU64 slot .full cW ∗ ptsToU64 (slot + 8#64) .full bufPtr) =
-        ptsTo slot .full (leBytes64 cW ++ leBytes64 bufPtr) := by
-      have h := (ptsTo_append (addr := slot) (dq := .full)
-        (bs1 := leBytes64 cW) (bs2 := leBytes64 bufPtr) (by dsimp [leBytes64]; omega)).symm
-      rwa [show (leBytes64 cW).length = 8 from rfl] at h
     refine Entails.trans ?_
       (Entails.trans (sepExists_intro (Body cW bufPtr) lW)
         (Entails.trans (sepExists_intro (fun p => sepExists (Body cW p)) bufPtr)
@@ -424,18 +372,15 @@ theorem optVecU8_to_words (block : BitVec 64 → Nat → SepProp)
         bufPtr ≠ 0#64 ∧ bufPtr.toNat + c ≤ 2 ^ 64⌝ ∗
       (if c = 0 then emp
        else ptsTo bufPtr .full bs ∗
-         ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (c - bs.length) ∗
-         block bufPtr c)
+         ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (c - bs.length) ∗ block bufPtr c)
     have hheap : (if cap = 0 then emp
         else ptsTo bufPtr .full bs ∗
           (if (Dfrac.full : Dfrac) = .full then
              ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap
            else emp)) ⊢ sepExists H := by
       simp only [↓reduceIte]
-      exact Entails.trans
-        (pure_sepConj_intro_left ⟨rfl, hle, hc63, hnz, hbnd⟩ Entails.rfl)
+      exact Entails.trans (pure_sepConj_intro_left ⟨rfl, hle, hc63, hnz, hbnd⟩ Entails.rfl)
         (sepExists_intro H cap)
-    rw [← sepConj_assoc, h01]
     have hp1 : slot.toNat + 24 ≤ 2 ^ 64 ∧ ∀ bs' : List (BitVec 8), some bs = some bs' → lW = BitVec.ofNat 64 bs'.length :=
       ⟨hs24, fun _ h => by injection h with h'; subst h'; rfl⟩
     sep_rw [hheap]; sep_frame
@@ -477,20 +422,9 @@ theorem optVecHeapOwn_to_cleanup (block : BitVec 64 → Nat → SepProp)
           (1 ≤ cap ∧ cap < 2 ^ 63 ∧ capW = BitVec.ofNat 64 cap ∧
             ptrW ≠ 0#64 ∧ ptrW.toNat + cap ≤ 2 ^ 64) :=
         Or.inr ⟨by omega, hc63, hcw, hnz, hbnd⟩
-      exact Entails.trans (by dsimp only [C]; rw [ite_eq_right_iff.mpr fun h => False.elim (hc0 h)]; exact pure_sepConj_intro_left hp Entails.rfl)
+      exact Entails.trans
+        (by dsimp only [C]; rw [ite_eq_right_iff.mpr fun h => False.elim (hc0 h)]; exact pure_sepConj_intro_left hp Entails.rfl)
         (sepExists_intro C cap)
-
-theorem reaches_optVecHeap_to_cleanup {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P Frame : SepProp} {post : BitVec 64 → SepProp}
-    (block : BitVec 64 → Nat → SepProp) (capW ptrW : BitVec 64)
-    (opt : Option (List (BitVec 8)))
-    (hperm : P ⊢ OptVecHeapOwn block capW ptrW opt ∗ Frame)
-    (hk : Reaches onExit pc (CleanupVecOwn block capW ptrW ∗ Frame) post) :
-    Reaches onExit pc P post :=
-  Reaches.mono_pre hperm
-    (Reaches.bupd_left
-      (Entails.trans (sepConj_mono_left Frame (optVecHeapOwn_to_cleanup block capW ptrW opt))
-        (bupd_frame_r _ Frame)) hk)
 
 theorem repack_rustVecU8_from_heapOwn (block : BitVec 64 → Nat → SepProp)
     {hdr capW ptrW : BitVec 64} {bs : List (BitVec 8)} (hhdr : hdr.toNat + 24 ≤ 2 ^ 64) :
@@ -498,30 +432,22 @@ theorem repack_rustVecU8_from_heapOwn (block : BitVec 64 → Nat → SepProp)
       ptsToU64 hdr .full capW ∗ ptsToU64 (hdr + 8#64) .full ptrW ∗
       ptsToU64 (hdr + 16#64) .full (BitVec.ofNat 64 bs.length)) ⊢
       RustVecU8Own block hdr .full bs := by
-  unfold OptVecHeapOwn
-  dsimp only
-  rw [sepExists_sepConj_left]
-  refine sepExists_elim fun cap => ?_
-  simp only [sepConj_assoc]
-  refine pure_sepConj_elim_left fun ⟨hcw, hle, hc63, hnz, hbnd⟩ => ?_
-  subst hcw
+  unfold OptVecHeapOwn; dsimp only; rw [sepExists_sepConj_left]
+  refine sepExists_elim fun cap => ?_; simp only [sepConj_assoc]
+  refine pure_sepConj_elim_left fun ⟨hcw, hle, hc63, hnz, hbnd⟩ => ?_; subst hcw
   unfold RustVecU8Own
   let V : Nat → BitVec 64 → SepProp := fun c p =>
     ⌜hdr.toNat + 24 ≤ 2 ^ 64 ∧ bs.length ≤ c ∧ c < 2 ^ 63 ∧ p ≠ 0#64 ∧ p.toNat + c ≤ 2 ^ 64⌝ ∗
     ptsToU64 hdr .full (BitVec.ofNat 64 c) ∗ ptsToU64 (hdr + 8#64) .full p ∗
     ptsToU64 (hdr + 16#64) .full (BitVec.ofNat 64 bs.length) ∗
-    (if c = 0 then emp
-     else ptsTo p .full bs ∗
-       (if (Dfrac.full : Dfrac) = .full then
-          ptsToUninit (p + BitVec.ofNat 64 bs.length) (c - bs.length) ∗ block p c
-        else emp))
-  refine Entails.trans ?_
-    (Entails.trans (sepExists_intro (V cap) ptrW)
-      (sepExists_intro (fun c => sepExists (V c)) cap))
-  dsimp only [V]
+    (if c = 0 then emp else ptsTo p .full bs ∗
+      (if (Dfrac.full : Dfrac) = .full then
+         ptsToUninit (p + BitVec.ofNat 64 bs.length) (c - bs.length) ∗ block p c else emp))
+  refine Entails.trans ?_ (Entails.trans (sepExists_intro (V cap) ptrW)
+    (sepExists_intro (fun c => sepExists (V c)) cap))
+  dsimp only [V]; simp only [↓reduceIte]
   have hp : hdr.toNat + 24 ≤ 2 ^ 64 ∧ bs.length ≤ cap ∧ cap < 2 ^ 63 ∧
       ptrW ≠ 0#64 ∧ ptrW.toNat + cap ≤ 2 ^ 64 := ⟨hhdr, hle, hc63, hnz, hbnd⟩
-  simp only [↓reduceIte]
   sep_frame
 
 theorem pack_rustVecU8_empty (block : BitVec 64 → Nat → SepProp)
@@ -535,17 +461,13 @@ theorem pack_rustVecU8_empty (block : BitVec 64 → Nat → SepProp)
       p ≠ 0#64 ∧ p.toNat + c ≤ 2 ^ 64⌝ ∗
     ptsToU64 hdr .full (BitVec.ofNat 64 c) ∗ ptsToU64 (hdr + 8#64) .full p ∗
     ptsToU64 (hdr + 16#64) .full (BitVec.ofNat 64 ([] : List (BitVec 8)).length) ∗
-    (if c = 0 then emp
-     else ptsTo p .full [] ∗
-       (if (Dfrac.full : Dfrac) = .full then
-          ptsToUninit (p + BitVec.ofNat 64 ([] : List (BitVec 8)).length)
-            (c - ([] : List (BitVec 8)).length) ∗ block p c
-        else emp))
-  refine Entails.trans ?_
-    (Entails.trans (sepExists_intro (V 0) 1#64)
-      (sepExists_intro (fun c => sepExists (V c)) 0))
-  dsimp only [V, List.length_nil]
-  simp only [↓reduceIte]
+    (if c = 0 then emp else ptsTo p .full [] ∗
+      (if (Dfrac.full : Dfrac) = .full then
+         ptsToUninit (p + BitVec.ofNat 64 ([] : List (BitVec 8)).length) (c - ([] : List (BitVec 8)).length) ∗ block p c
+       else emp))
+  refine Entails.trans ?_ (Entails.trans (sepExists_intro (V 0) 1#64)
+    (sepExists_intro (fun c => sepExists (V c)) 0))
+  dsimp only [V, List.length_nil]; simp only [↓reduceIte]
   have hp : hdr.toNat + 24 ≤ 2 ^ 64 ∧ 0 ≤ 0 ∧ 0 < 2 ^ 63 ∧
       (1#64 : BitVec 64) ≠ 0#64 ∧ (1#64 : BitVec 64).toNat + 0 ≤ 2 ^ 64 :=
     ⟨hhdr, Nat.le_refl _, by decide, by decide, by decide⟩
@@ -553,180 +475,164 @@ theorem pack_rustVecU8_empty (block : BitVec 64 → Nat → SepProp)
 
 theorem slt_one_of_zero_or_neg1 {capW : BitVec 64}
     (h : capW = vecNoneNicheWord ∨ capW = 0#64) :
-    decide (BitVec.slt capW 1#64) = true := by
+    BitVec.slt capW 1#64 = true := by
   rcases h with rfl | rfl <;> decide
 
 theorem slt_one_of_pos_cap {cap : Nat} (h1 : 1 ≤ cap) (h63 : cap < 2 ^ 63) :
-    decide (BitVec.slt (BitVec.ofNat 64 cap) 1#64) = false := by
+    BitVec.slt (BitVec.ofNat 64 cap) 1#64 = false := by
   have htn : (BitVec.ofNat 64 cap).toNat = cap := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  rw [decide_eq_false_iff_not]
   simp only [BitVec.slt, BitVec.toInt, htn, show (1#64 : BitVec 64).toNat = 1 from rfl,
-    decide_eq_true_eq]
-  omega
+    decide_eq_false_iff_not]; omega
 
 theorem hi_cmn3_sub1_of_zero_or_neg1 {capW : BitVec 64}
     (h : capW = vecNoneNicheWord ∨ capW = 0#64) :
-    ConditionHolds .HI (Carbon.addPState (capW - 1#64) 3#64) = true := by
+    ConditionHolds .HI (AtomSep.addPState (capW - 1#64) 3#64) = true := by
   rcases h with rfl | rfl <;> decide
 
 theorem hi_cmn3_sub1_of_pos_cap {cap : Nat} (h1 : 1 ≤ cap) (h63 : cap < 2 ^ 63) :
-    ConditionHolds .HI (Carbon.addPState (BitVec.ofNat 64 cap - 1#64) 3#64) = false := by
+    ConditionHolds .HI (AtomSep.addPState (BitVec.ofNat 64 cap - 1#64) 3#64) = false := by
   have htn : (BitVec.ofNat 64 cap).toNat = cap := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hle : 1#64 ≤ BitVec.ofNat 64 cap := by rw [BitVec.le_def, htn]; exact h1
   have hsub_tn : (BitVec.ofNat 64 cap - 1#64).toNat = cap - 1 := by
     rw [BitVec.toNat_sub_of_le hle, htn, show (1#64 : BitVec 64).toNat = 1 from rfl]
-  have hcs : (Carbon.addPState (BitVec.ofNat 64 cap - 1#64) 3#64).c = false := by
-    change ConditionHolds .CS (Carbon.addPState (BitVec.ofNat 64 cap - 1#64) 3#64) = false
+  have hcs : (AtomSep.addPState (BitVec.ofNat 64 cap - 1#64) 3#64).c = false := by
+    change ConditionHolds .CS (AtomSep.addPState (BitVec.ofNat 64 cap - 1#64) 3#64) = false
     rw [conditionHolds_CS_addPState, hsub_tn, show (3#64 : BitVec 64).toNat = 3 from rfl]
     exact decide_eq_false (by omega)
   simp [ConditionHolds, hcs]
 
 theorem optVec_capW_ne_neg2 {capW : BitVec 64}
     (h : capW = vecNoneNicheWord ∨ ∃ cap : Nat, cap < 2 ^ 63 ∧ capW = BitVec.ofNat 64 cap) :
-    (capW + 2#64 == 0#64) = false := by
+    capW + 2#64 ≠ 0#64 := by
   rcases h with rfl | ⟨cap, hc63, rfl⟩
   · decide
-  · rw [Bool.eq_false_iff]; intro heq; rw [beq_iff_eq] at heq
-    have htn : (BitVec.ofNat 64 cap).toNat = cap := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have ht := congrArg BitVec.toNat heq
-    rw [BitVec.toNat_add, htn, show (2#64 : BitVec 64).toNat = 2 from rfl,
-      show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by omega)] at ht
-    omega
+  · intro heq; have ht := congrArg BitVec.toNat heq
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (a := cap) (by omega),
+      show (2#64 : BitVec 64).toNat = 2 from rfl, show (0#64 : BitVec 64).toNat = 0 from rfl,
+      Nat.mod_eq_of_lt (a := cap + 2) (by omega)] at ht; omega
 
-theorem optVec_capW_add1_zero_of_none : (vecNoneNicheWord + 1#64 == 0#64) = true := by decide
+theorem sm_post_stack_bounds {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) :
+    m.freeStackNeed ≤ smSubStackNeed m ∧
+    32 + m.freeStackNeed ≤ smSubStackNeed m ∧
+    32 + Nat.max m.freeStackNeed (Nat.max 64 m.reallocStackNeed) ≤ smSubStackNeed m ∧
+    48 + m.mallocStackNeed ≤ smSubStackNeed m := by
+  unfold smSubStackNeed
+  have hmax : Nat.max m.freeStackNeed (Nat.max 64 m.reallocStackNeed) ≤
+      64 + m.freeStackNeed + m.reallocStackNeed :=
+    Nat.max_le.mpr ⟨by omega, Nat.max_le.mpr ⟨by omega, by omega⟩⟩
+  exact ⟨by omega, by omega, by omega, by omega⟩
 
-theorem optVec_capW_add1_ne_zero_of_cap {cap : Nat} (hc63 : cap < 2 ^ 63) :
-    (BitVec.ofNat 64 cap + 1#64 == 0#64) = false := by
-  rw [Bool.eq_false_iff]; intro heq; rw [beq_iff_eq] at heq
-  have htn : (BitVec.ofNat 64 cap).toNat = cap := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have ht := congrArg BitVec.toNat heq
-  rw [BitVec.toNat_add, htn, show (1#64 : BitVec 64).toNat = 1 from rfl,
-    show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by omega)] at ht
-  omega
+/-! ## 4. Shared VDec `framePrivateOwn` ↔ `SmCalleeSavedArea` Bridge -/
 
-/-! ## 4. Shared Epilogue `sm_epilogue_at_450` (`+0x450..+0x470`) -/
+private theorem slotOwn_savedD8 (pl : LinkPlacement) (rb0 : MachineRegs) (env : List VDec.IR.Val)
+    (n : Nat) (addr atomBase : BitVec 64) :
+    VDec.Lift.slotOwn pl rb0 env n addr 8 (some (.savedD .d8)) atomBase =
+      (∃ₛ v : BitVec 64, ⌜v = rb0.simd.v8.truncate 64⌝ ∗ ptsToU64 addr .full v) := rfl
 
-private theorem merge_uninit_at {spF : BitVec 64} (m n : Nat) (h : m + n ≤ 2 ^ 64) :
-    (ptsToUninit spF m ∗ ptsToUninit (spF + BitVec.ofNat 64 m) n) = ptsToUninit spF (m + n) :=
-  (ptsToUninit_add h).symm
+private theorem slotOwn_savedCallee (pl : LinkPlacement) (rb0 : MachineRegs) (env : List VDec.IR.Val)
+    (n : Nat) (addr atomBase : BitVec 64) (r : VDec.Lift.CalleeReg) :
+    VDec.Lift.slotOwn pl rb0 env n addr 8 (some (.savedCallee r)) atomBase =
+      (∃ₛ v : BitVec 64, ⌜v = r.read rb0⌝ ∗ ptsToU64 addr .full v) := rfl
 
-/-- Shared `P035` epilogue (`+0x450..+0x470`): restores `SmCalleeSavedArea`, frees the `432`-byte
-stack frame back into `StackBelow rb0.sp (smTryFromStackNeed m)`, and executes `ret`. -/
-theorem sm_epilogue_at_450 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
-    (rb0 r : MachineRegs) (spF : BitVec 64) (Post : SepProp)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsp0 : rb0.sp.toNat % 16 = 0) (h432_le : 432 ≤ rb0.sp.toNat)
-    (hspF_def : spF = rb0.sp - 432#64)
-    (hr_sp : r.sp = spF) (hsimd : Simd9To15Eq rb0 r) :
-    Reaches onExit (pl.atomAddr smTryFromAtom.id + 0x450#64)
-      (ctx ∗ regsOwn r ∗ StackBelow spF (smSubStackNeed m) ∗
-        SmCalleeSavedArea spF rb0 ∗
-        ptsToUninit spF 320 ∗ ptsToUninit (spF + 0x148#64) 8 ∗ Post)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb0.sp (smTryFromStackNeed m) ∗ Post) := by
-  have hcode : ctx ⊢ CodeAtomLoaded smTryFromAtom pl :=
-    Entails.trans hcodecs (by unfold ProtocolCodecsCtx; sep_cancel)
-  have hsp_al : spF.toNat % 16 = 0 := by
-    rw [hspF_def, BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact h432_le)]
-    change (rb0.sp.toNat - 432) % 16 = 0; omega
-  have hr_eq : r = { r with sp := spF } := by
-    cases r; dsimp at hr_sp; subst hr_sp; rfl
+private theorem ptsToU64_to_slotEq (addr v0 : BitVec 64) :
+    ptsToU64 addr .full v0 ⊢ (∃ₛ v : BitVec 64, ⌜v = v0⌝ ∗ ptsToU64 addr .full v) :=
+  Entails.trans (pure_sepConj_intro_left rfl Entails.rfl)
+    (sepExists_intro (fun v => ⌜v = v0⌝ ∗ ptsToU64 addr .full v) v0)
+
+private theorem slotEq_to_ptsToU64 (addr v0 : BitVec 64) :
+    (∃ₛ v : BitVec 64, ⌜v = v0⌝ ∗ ptsToU64 addr .full v) ⊢ ptsToU64 addr .full v0 :=
+  sepExists_elim fun _ => pure_sepConj_elim_left fun h => h ▸ Entails.rfl
+
+private theorem pts_pair_u64 (addr a b : BitVec 64) :
+    ptsTo addr .full (leBytes64 a ++ leBytes64 b) =
+      (ptsToU64 addr .full a ∗ ptsToU64 (addr + 8#64) .full b) := by
+  rw [ptsTo_append (by dsimp [leBytes64]; omega), show (leBytes64 a).length = 8 from rfl]; rfl
+
+theorem smCalleeSavedArea_to_framePrivate (pl : LinkPlacement) (rb0 : MachineRegs)
+    (env : List VDec.IR.Val) (n : Nat) (spF atomBase : BitVec 64)
+    (hspF : spF = rb0.sp - 432#64)
+    (slots : List (Option VDec.Lift.SymVal))
+    (hslots : slots = [some (.savedD .d8), some (.savedCallee .x29), some (.savedCallee .x30),
+      some (.savedCallee .x28), some (.savedCallee .x27), some (.savedCallee .x26),
+      some (.savedCallee .x25), some (.savedCallee .x24), some (.savedCallee .x23),
+      some (.savedCallee .x22), some (.savedCallee .x21), some (.savedCallee .x20),
+      some (.savedCallee .x19)])
+    (lay : VDec.Lift.FrameLayout)
+    (hlay : lay.frameSize = 432 ∧ lay.regions =
+      [.alloca 0 0 320, .slot 0 320 8, .alloca 1 328 8,
+       .slot 1 336 8, .slot 2 344 8, .slot 3 352 8, .slot 4 360 8,
+       .slot 5 368 8, .slot 6 376 8, .slot 7 384 8, .slot 8 392 8,
+       .slot 9 400 8, .slot 10 408 8, .slot 11 416 8, .slot 12 424 8]) :
+    SmCalleeSavedArea spF rb0 ⊢ VDec.Lift.framePrivateOwn pl lay rb0 env n slots atomBase := by
+  unfold VDec.Lift.framePrivateOwn
+  rw [hlay.1, hlay.2, hslots, ← hspF]
+  simp only [VDec.Lift.framePrivateOwnAux, List.getElem?_cons_zero, List.getElem?_cons_succ,
+    Option.join, Option.bind_some, id_eq, slotOwn_savedD8, slotOwn_savedCallee,
+    VDec.Lift.CalleeReg.read]
   unfold SmCalleeSavedArea
-  refine Reaches.mono_pre
-    (show _ ⊢ ctx ∗ regsOwn { r with sp := spF } ∗ StackBelow spF (smSubStackNeed m) ∗
-      ptsToU64 (spF + 0x140#64) .full (rb0.simd.v8.truncate 64) ∗
-      ptsTo (spF + 0x150#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-      ptsTo (spF + 0x160#64) .full (leBytes64 rb0.x28 ++ leBytes64 rb0.x27) ∗
-      ptsTo (spF + 0x170#64) .full (leBytes64 rb0.x26 ++ leBytes64 rb0.x25) ∗
-      ptsTo (spF + 0x180#64) .full (leBytes64 rb0.x24 ++ leBytes64 rb0.x23) ∗
-      ptsTo (spF + 0x190#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
-      ptsTo (spF + 0x1a0#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19) ∗
-      ptsToUninit spF 320 ∗ ptsToUninit (spF + 0x148#64) 8 ∗ Post by
-      sep_rw [Entails.of_eq (congrArg regsOwn hr_eq)]; sep_frame) ?_
-  sym_steps to 0x470
-  refine reaches_with_regs fun rRet hrRet => ?_
-  refine reaches_forget_any (spF + 0x140#64) (leBytes64 (rb0.simd.v8.truncate 64)) 8
-    (by simp [leBytes64]) (by dsimp [ptsToU64]; sep_frame; exact Entails.rfl) ?_
-  refine reaches_forget_any (spF + 0x150#64) (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) 16
-    (by simp [leBytes64]) (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_forget_any (spF + 0x160#64) (leBytes64 rb0.x28 ++ leBytes64 rb0.x27) 16
-    (by simp [leBytes64]) (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_forget_any (spF + 0x170#64) (leBytes64 rb0.x26 ++ leBytes64 rb0.x25) 16
-    (by simp [leBytes64]) (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_forget_any (spF + 0x180#64) (leBytes64 rb0.x24 ++ leBytes64 rb0.x23) 16
-    (by simp [leBytes64]) (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_forget_any (spF + 0x190#64) (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) 16
-    (by simp [leBytes64]) (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_forget_any (spF + 0x1a0#64) (leBytes64 rb0.x20 ++ leBytes64 rb0.x19) 16
-    (by simp [leBytes64]) (by sep_frame; exact Entails.rfl) ?_
-  have hframe_merge :
-      (ptsToUninit spF 320 ∗ ptsToUninit (spF + 0x140#64) 8 ∗ ptsToUninit (spF + 0x148#64) 8 ∗
-        ptsToUninit (spF + 0x150#64) 16 ∗ ptsToUninit (spF + 0x160#64) 16 ∗
-        ptsToUninit (spF + 0x170#64) 16 ∗ ptsToUninit (spF + 0x180#64) 16 ∗
-        ptsToUninit (spF + 0x190#64) 16 ∗ ptsToUninit (spF + 0x1a0#64) 16) =
-        ptsToUninit spF 432 := by
-    have m1 : (ptsToUninit spF 320 ∗ ptsToUninit (spF + 0x140#64) 8) = ptsToUninit spF 328 :=
-      merge_uninit_at (spF := spF) 320 8 (by decide)
-    have m2 : (ptsToUninit spF 328 ∗ ptsToUninit (spF + 0x148#64) 8) = ptsToUninit spF 336 :=
-      merge_uninit_at (spF := spF) 328 8 (by decide)
-    have m3 : (ptsToUninit spF 336 ∗ ptsToUninit (spF + 0x150#64) 16) = ptsToUninit spF 352 :=
-      merge_uninit_at (spF := spF) 336 16 (by decide)
-    have m4 : (ptsToUninit spF 352 ∗ ptsToUninit (spF + 0x160#64) 16) = ptsToUninit spF 368 :=
-      merge_uninit_at (spF := spF) 352 16 (by decide)
-    have m5 : (ptsToUninit spF 368 ∗ ptsToUninit (spF + 0x170#64) 16) = ptsToUninit spF 384 :=
-      merge_uninit_at (spF := spF) 368 16 (by decide)
-    have m6 : (ptsToUninit spF 384 ∗ ptsToUninit (spF + 0x180#64) 16) = ptsToUninit spF 400 :=
-      merge_uninit_at (spF := spF) 384 16 (by decide)
-    have m7 : (ptsToUninit spF 400 ∗ ptsToUninit (spF + 0x190#64) 16) = ptsToUninit spF 416 :=
-      merge_uninit_at (spF := spF) 400 16 (by decide)
-    have m8 : (ptsToUninit spF 416 ∗ ptsToUninit (spF + 0x1a0#64) 16) = ptsToUninit spF 432 :=
-      merge_uninit_at (spF := spF) 416 16 (by decide)
-    simp only [← sepConj_assoc]
-    rw [m1, m2, m3, m4, m5, m6, m7, m8]
-  have hfree_sb : (StackBelow spF (smSubStackNeed m) ∗ ptsToUninit spF 432) =
-      StackBelow rb0.sp (smTryFromStackNeed m) := by
-    rw [hspF_def, stackBelow_free_uninit h432_le, Nat.add_comm (smSubStackNeed m) 432]
-    rfl
-  have hsp_ret : rRet.sp = rb0.sp := by rw [hrRet]; dsimp only; rw [hspF_def]; bv_omega
-  have hx30_ret : rRet.x30 = rb0.x30 := by rw [hrRet]
-  have hcs : CalleeSavedPreserved rb0 rRet := by
-    rcases hsimd with ⟨hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩
-    refine
-      { x19_eq := by rw [hrRet]
-        x20_eq := by rw [hrRet]
-        x21_eq := by rw [hrRet]
-        x22_eq := by rw [hrRet]
-        x23_eq := by rw [hrRet]
-        x24_eq := by rw [hrRet]
-        x25_eq := by rw [hrRet]
-        x26_eq := by rw [hrRet]
-        x27_eq := by rw [hrRet]
-        x28_eq := by rw [hrRet]
-        x29_eq := by rw [hrRet]
-        sp_eq := hsp_ret
-        d8_eq := by rw [hrRet]; dsimp only; bv_omega
-        d9_eq := by rw [hrRet]; exact hd9
-        d10_eq := by rw [hrRet]; exact hd10
-        d11_eq := by rw [hrRet]; exact hd11
-        d12_eq := by rw [hrRet]; exact hd12
-        d13_eq := by rw [hrRet]; exact hd13
-        d14_eq := by rw [hrRet]; exact hd14
-        d15_eq := by rw [hrRet]; exact hd15 }
-  have hrRet_eq : rRet = { rRet with x30 := rb0.x30, sp := rb0.sp } := by
-    cases rRet; dsimp at hx30_ret hsp_ret; subst hx30_ret hsp_ret; rfl
-  refine Reaches.mono_pre
-    (show _ ⊢ ctx ∗ regsOwn { rRet with x30 := rb0.x30, sp := rb0.sp } ∗
-      StackBelow rb0.sp (smTryFromStackNeed m) ∗ Post by
-      sep_rw [Entails.of_eq (congrArg regsOwn hrRet_eq)]
-      sep_rw [Entails.of_eq hframe_merge]; sep_rw [Entails.of_eq hfree_sb]; sep_frame) ?_
-  sym_step
-  exact Reaches.ret rfl (hrRet_eq ▸ hcs)
-    (Entails.trans (by sep_frame) (bupd_intro _))
+  simp only [pts_pair_u64, BitVec.add_assoc, BitVec.reduceAdd]
+  sep_rw [ptsToU64_to_slotEq (spF + 320#64), ptsToU64_to_slotEq (spF + 336#64),
+    ptsToU64_to_slotEq (spF + 344#64), ptsToU64_to_slotEq (spF + 352#64),
+    ptsToU64_to_slotEq (spF + 360#64), ptsToU64_to_slotEq (spF + 368#64),
+    ptsToU64_to_slotEq (spF + 376#64), ptsToU64_to_slotEq (spF + 384#64),
+    ptsToU64_to_slotEq (spF + 392#64), ptsToU64_to_slotEq (spF + 400#64),
+    ptsToU64_to_slotEq (spF + 408#64), ptsToU64_to_slotEq (spF + 416#64),
+    ptsToU64_to_slotEq (spF + 424#64)]
+  sep_frame
+
+theorem framePrivate_to_smCalleeSavedArea (pl : LinkPlacement) (rb0 : MachineRegs)
+    (env : List VDec.IR.Val) (n : Nat) (spF atomBase : BitVec 64)
+    (hspF : spF = rb0.sp - 432#64)
+    (slots : List (Option VDec.Lift.SymVal))
+    (hslots : slots = [some (.savedD .d8), some (.savedCallee .x29), some (.savedCallee .x30),
+      some (.savedCallee .x28), some (.savedCallee .x27), some (.savedCallee .x26),
+      some (.savedCallee .x25), some (.savedCallee .x24), some (.savedCallee .x23),
+      some (.savedCallee .x22), some (.savedCallee .x21), some (.savedCallee .x20),
+      some (.savedCallee .x19)])
+    (lay : VDec.Lift.FrameLayout)
+    (hlay : lay.frameSize = 432 ∧ lay.regions =
+      [.alloca 0 0 320, .slot 0 320 8, .alloca 1 328 8,
+       .slot 1 336 8, .slot 2 344 8, .slot 3 352 8, .slot 4 360 8,
+       .slot 5 368 8, .slot 6 376 8, .slot 7 384 8, .slot 8 392 8,
+       .slot 9 400 8, .slot 10 408 8, .slot 11 416 8, .slot 12 424 8]) :
+    VDec.Lift.framePrivateOwn pl lay rb0 env n slots atomBase ⊢ SmCalleeSavedArea spF rb0 := by
+  unfold VDec.Lift.framePrivateOwn
+  rw [hlay.1, hlay.2, hslots, ← hspF]
+  simp only [VDec.Lift.framePrivateOwnAux, List.getElem?_cons_zero, List.getElem?_cons_succ,
+    Option.join, Option.bind_some, id_eq, slotOwn_savedD8, slotOwn_savedCallee,
+    VDec.Lift.CalleeReg.read]
+  unfold SmCalleeSavedArea
+  simp only [pts_pair_u64, BitVec.add_assoc, BitVec.reduceAdd]
+  sep_rw [slotEq_to_ptsToU64 (spF + 320#64), slotEq_to_ptsToU64 (spF + 336#64),
+    slotEq_to_ptsToU64 (spF + 344#64), slotEq_to_ptsToU64 (spF + 352#64),
+    slotEq_to_ptsToU64 (spF + 360#64), slotEq_to_ptsToU64 (spF + 368#64),
+    slotEq_to_ptsToU64 (spF + 376#64), slotEq_to_ptsToU64 (spF + 384#64),
+    slotEq_to_ptsToU64 (spF + 392#64), slotEq_to_ptsToU64 (spF + 400#64),
+    slotEq_to_ptsToU64 (spF + 408#64), slotEq_to_ptsToU64 (spF + 416#64),
+    slotEq_to_ptsToU64 (spF + 424#64)]
+  sep_frame
+
+theorem simdCalleePreservedMask_fe_of_eq {rb0 rb : MachineRegs}
+    (h : LibsignalBinary.Proofs.Protocol.CodecsWireMsg6b.Simd9To15Eq rb0 rb) :
+    VDec.Lift.SimdCalleePreservedMask 0xfe#8 rb0 rb := by
+  rcases h with ⟨h9, h10, h11, h12, h13, h14, h15⟩
+  intro c hc
+  cases c with
+  | d8 => simp [VDec.Lift.SimdCalleeReg.bitIdx] at hc
+  | d9 => exact h9
+  | d10 => exact h10
+  | d11 => exact h11
+  | d12 => exact h12
+  | d13 => exact h13
+  | d14 => exact h14
+  | d15 => exact h15
+
+theorem simd9To15Eq_of_mask_fe {rb0 rb : MachineRegs}
+    (h : VDec.Lift.SimdCalleePreservedMask 0xfe#8 rb0 rb) :
+    LibsignalBinary.Proofs.Protocol.CodecsWireMsg6b.Simd9To15Eq rb0 rb :=
+  ⟨h .d9 rfl, h .d10 rfl, h .d11 rfl, h .d12 rfl, h .d13 rfl, h .d14 rfl, h .d15 rfl⟩
 
 end LibsignalBinary.Proofs.Protocol.CodecsWireMsg7a

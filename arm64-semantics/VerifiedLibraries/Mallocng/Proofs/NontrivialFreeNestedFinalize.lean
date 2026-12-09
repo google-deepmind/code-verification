@@ -19,7 +19,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-- Packaged pure & geometric context handed from `nontrivialFree_allfree_68` to `+0x304` when `g.mapPages = 0`. -/
 structure NestedCollapseCtx (st0 stMid : Pure.MallocngState) (g : Pure.GroupDesc) where

@@ -17,8 +17,6 @@ import VCVio.EvalDist.Monad.Basic
 import Computational.Proofs.GameHop.Swap
 import Computational.Proofs.SignalPqxdh.Security.AuthHopInterface
 import Computational.Proofs.SignalPqxdh.Security.AuthSubHops1to3
-import Computational.Proofs.SignalPqxdh.Security.AuthSubHops1to3C
-import Computational.Proofs.SignalPqxdh.Security.AuthSubHops1to3E
 import Computational.Proofs.SignalPqxdh.Security.CollisionsA
 import Computational.Proofs.SignalPqxdh.Security.CollisionsB
 import Computational.Proofs.SignalPqxdh.Security.SigHopA

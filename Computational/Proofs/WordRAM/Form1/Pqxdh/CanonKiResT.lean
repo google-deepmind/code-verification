@@ -98,7 +98,7 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonClampIn (clampIn1 clampIn2
   redOpsB_pqMFOpB_clampIn1)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonMFOps (canonKiShcrHR2 gdhKH_pqMFOpB
   sigKH_pqMFOpB)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonRes (AuthCanonPhaseHyps CanonArm1PhaseOK CanonArm2PhaseOK KeyIndBudgetClamped clampBudget clampBudget_idem compiledSim2Q_toKernelSim2 dummyOracleRAMTransducer dummyTwoStageRAMTransducer form1Auth1KeyForAbstract_38_of_canonPhaseHyps gdhPrimQueryBudget_clampBudget gdhQueryBudget_clampBudget keyIndAdvOK_clampBudget keyIndBudgetClamped_clampBudget keyIndKindCounts_clampBudget pqxdhKeyIndAdvantageBoundActiveδ_mono_q_on pqxdhRAMTimeSplit_clampBudget_ki res1ForAbstract_of_canonArm1 res2ForAbstract_of_canonArm2 two_pow_18_le_keyIndNIO unboundedSide_clampBudget)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonRes (AuthCanonPhaseHyps CanonArm1PhaseOK CanonArm2PhaseOK KeyIndBudgetClamped clampBudget clampBudget_idem compiledSim2Q_toKernelSim2 dummyOracleRAMTransducer dummyTwoStageRAMTransducer gdhPrimQueryBudget_clampBudget gdhQueryBudget_clampBudget keyIndAdvOK_clampBudget keyIndBudgetClamped_clampBudget keyIndKindCounts_clampBudget pqxdhKeyIndAdvantageBoundActiveδ_mono_q_on pqxdhRAMTimeSplit_clampBudget_ki res1ForAbstract_of_canonArm1 res2ForAbstract_of_canonArm2 two_pow_18_le_keyIndNIO unboundedSide_clampBudget)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSimHoles (KeyIndNatFuels
   canonKiShcrHNatRC2Of keyIndAnsCap keyIndPqMFRedsOf_shcr_desc_le_35)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqQuerySerG (auSigDdhCapG auSigDdhCapG_le auSigDdh_nativeAnsAG_eq nativeAnsAG nativeQueryCodeG pqECNatAuthSigDdhG)
@@ -360,42 +360,5 @@ theorem pqxdhKeyIndAbstractδ_of_canonPhaseHypsT {S : Setup}
     (HK : KeyIndCanonPhaseHypsT S) (HTL : KeyIndTransducerLinks S (2 ^ 35)) :
     PqxdhKeyIndAbstractδAt (2 ^ 35) S :=
   pqxdhKeyIndAbstractδAt_35_of_canonPhaseHypsT HK HTL
-
-/-- Combined Abstract Word-RAM Lemma 1 at `(2 ^ 35, 2 ^ 38)` (`Auth` reused verbatim). -/
-theorem pqxdhAbstractδAt_35_38_of_canonPhaseHypsT {S : Setup}
-    (HK : KeyIndCanonPhaseHypsT S) (HTLKi : KeyIndTransducerLinks S (2 ^ 35))
-    (HA : AuthCanonPhaseHyps S) (HTLAu : AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S :=
-  pqxdhAbstractδAt_of_form1 (by decide) (by decide)
-    (form1KeyIndForAbstract_35_of_canonPhaseHypsT HK) HTLKi
-    (form1Auth1KeyForAbstract_38_of_canonPhaseHyps HA) HTLAu
-
-/-- Legacy combined Abstract Word-RAM Lemma 1 at `(2 ^ 35, 2 ^ 38)` (`Auth` reused verbatim). -/
-theorem pqxdhAbstractδ_of_canonPhaseHypsT {S : Setup}
-    (HK : KeyIndCanonPhaseHypsT S) (HTLKi : KeyIndTransducerLinks S (2 ^ 35))
-    (HA : AuthCanonPhaseHyps S) (HTLAu : AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S :=
-  pqxdhAbstractδAt_35_38_of_canonPhaseHypsT HK HTLKi HA HTLAu
-
-/-- Top-level PQXDH correctness + Abstract Word-RAM Security (Lemma 1) at `(2 ^ 35, 2 ^ 38)`
-(`Auth` reused verbatim). -/
-theorem pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonPhaseHypsT
-    (HK : ∀ S : Setup, KeyIndCanonPhaseHypsT S)
-    (HTLKi : ∀ S : Setup, KeyIndTransducerLinks S (2 ^ 35))
-    (HA : ∀ S : Setup, AuthCanonPhaseHyps S)
-    (HTLAu : ∀ S : Setup, AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδAt_of_form1 (by decide) (by decide)
-    (fun S => form1KeyIndForAbstract_35_of_canonPhaseHypsT (HK S)) HTLKi
-    (fun S => form1Auth1KeyForAbstract_38_of_canonPhaseHyps (HA S)) HTLAu
-
-/-- Legacy top-level PQXDH correctness + Abstract Word-RAM Security (Lemma 1) at `(2 ^ 35, 2 ^ 38)`. -/
-theorem pqxdhCorrectAndSecureAbstractδ_of_canonPhaseHypsT
-    (HK : ∀ S : Setup, KeyIndCanonPhaseHypsT S)
-    (HTLKi : ∀ S : Setup, KeyIndTransducerLinks S (2 ^ 35))
-    (HA : ∀ S : Setup, AuthCanonPhaseHyps S)
-    (HTLAu : ∀ S : Setup, AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonPhaseHypsT HK HTLKi HA HTLAu
 
 end Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiResT

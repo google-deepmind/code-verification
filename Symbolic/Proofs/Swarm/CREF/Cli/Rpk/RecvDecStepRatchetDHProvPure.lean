@@ -64,6 +64,9 @@ set_option linter.unusedSectionVars false
 namespace Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
 open Symbolic.Swarm.CREF.TR hiding PureBinCanonSession PureRecordRepr at?_append_of_lt gamma_concat getLocalState_fst leValue_leBytes length_leBytes newRandoms_append_rnd p25519_lt p25519_pos runMoves_append runTrace_append runTrace_snoc runVis_append runVis_snoc run_bind_fst run_bind_snd uOf_leBytes uOf_lt
 
+open DY.ProtocolEvent (logEvent_eq_1)
+open DY.TraceEntryHas (proj)
+
 cref_open
 cref_open_tr
 
@@ -122,8 +125,7 @@ theorem receiverKeyUsedB_false_of_gt_rIdx_tr {tr : ExecTrace} {p : Participant} 
 
 theorem not_consumed_of_skippedKeyStored_gt_rIdx_tr {tr : ExecTrace} {p : Participant} {st : TRState}
     (hF : TRRecvCountersFresh tr p st) {r : Nat} (hr : st.rIdx < r)
-    {seed pk_k seed_k : DY.Bytes} {n n_k : UInt32} {rIdx_k srcIdx_k skIdx_k : Nat}
-    (hlog : tr.EventLoggedAt
+    {seed pk_k seed_k : DY.Bytes} {n n_k : UInt32} {rIdx_k srcIdx_k skIdx_k : Nat} (hlog : tr.EventLoggedAt
       (TREvent.SkippedKeyStored (st.sessionInfo p) pk_k n_k seed_k rIdx_k srcIdx_k) skIdx_k) :
     ¬ (seed = seed_k ∧ n = n_k ∧ r = rIdx_k) := by
   rintro ⟨_, _, hEq⟩; have hle := hF.2.2.1 pk_k n_k seed_k rIdx_k srcIdx_k skIdx_k hlog; omega
@@ -131,18 +133,16 @@ theorem not_consumed_of_skippedKeyStored_gt_rIdx_tr {tr : ExecTrace} {p : Partic
 section SkippedUsedLt
 
 private theorem rf_proj_inj {E : Type} [ExecTraceTypes.Has E] (e : E) :
-    (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E) = some e := by
+    (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E) = some e := by
   rw [DY.TraceEntryHas.inj_proj_eq]
 private theorem rf_at?_append_of_lt {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E1) {i : Nat} (hi : i < tr.length) :
     ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) :=
   at?_append_of_lt tr e hi
 private theorem rf_at?_append_cases {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
-    {tr : ExecTrace} {e : E1} {x : E2} {i : Nat}
-    (h : ((tr.append e).at? i : Option E2) = some x) :
+    {tr : ExecTrace} {e : E1} {x : E2} {i : Nat} (h : ((tr.append e).at? i : Option E2) = some x) :
     (i < tr.length ∧ (tr.at? i : Option E2) = some x) ∨
-    (i = tr.length ∧
-      (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = some x) := by
+    (i = tr.length ∧ (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = some x) := by
   have hlt : i < (tr.append e).length := by
     have := Trace.at?_eq_some_implies_length_le (EntryT := E2) (tr.append e) i; rw [h] at this; exact this
   have hlen : (tr.append e).length = tr.length + 1 := by
@@ -152,7 +152,7 @@ private theorem rf_at?_append_cases {E1 E2 : Type} [ExecTraceTypes.Has E1] [Exec
   · simp only [Trace.at?, hlt, ↓reduceDIte] at h
     simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, DY.Trace.nil_length_not_lt, ↓reduceDIte] at h; exact .inr ⟨rfl, h⟩
 private theorem rf_eventLoggedAt_append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E}
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
+    (hnone : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
     {ev : TREvent} {i : Nat} (h : (tr.append e).EventLoggedAt ev i) : tr.EventLoggedAt ev i := by
   simp only [DY.Trace.EventLoggedAt_eq_1] at h ⊢
   rcases rf_at?_append_cases h with ⟨_, h⟩ | ⟨_, hp⟩
@@ -179,8 +179,7 @@ private theorem RFPreserves.monadLiftErr {Inv : ExecTrace → Prop} {α : Type} 
 private theorem RFPreserves.getEntry {Inv : ExecTrace → Prop} {E : Type} [ExecTraceTypes.Has E] (i : Nat) :
     RFPreserves Inv (DY.getEntry i : Traceful E) :=
   RFPreserves.of_id fun _ => by simp only [DY.getEntry_eq_1, Traceful.run_mk]
-private theorem RFPreserves.traceLength {Inv : ExecTrace → Prop} :
-    RFPreserves Inv traceLength :=
+private theorem RFPreserves.traceLength {Inv : ExecTrace → Prop} : RFPreserves Inv traceLength :=
   RFPreserves.of_id fun _ => by unfold DY.Libsignal.TripleRatchet.traceLength; simp only [Traceful.run_mk]
 private theorem RFPreserves.guardP {Inv : ExecTrace → Prop} (p : Prop) [Decidable p] :
     RFPreserves Inv (_root_.guard p : Traceful Unit) := by
@@ -226,12 +225,10 @@ private theorem RFPreserves.verifyMacAndDecrypt {Inv : ExecTrace → Prop}
 private theorem RFPreserves.and {P Q : ExecTrace → Prop} {α : Type} {x : Traceful α}
     (hP : RFPreserves P x) (hQ : RFPreserves Q x) : RFPreserves (fun tr => P tr ∧ Q tr) x :=
   fun tr ⟨hp, hq⟩ => ⟨hP tr hp, hQ tr hq⟩
-private theorem RFPreserves.lt_length (k : Nat) {α : Type} (x : Traceful α) :
-    RFPreserves (fun t => k < t.length) x :=
+private theorem RFPreserves.lt_length (k : Nat) {α : Type} (x : Traceful α) : RFPreserves (fun t => k < t.length) x :=
   fun tr hk => Nat.lt_of_lt_of_le hk (Trace.length_le _ _ (x.run tr).2.property)
 private theorem RFPreserves.bind_getEntry_lt {Inv : ExecTrace → Prop} {α : Type}
-    (evH : Nat) {f : TREntry → Traceful α}
-    (hf : ∀ e, RFPreserves (fun tr => Inv tr ∧ evH < tr.length) (f e)) :
+    (evH : Nat) {f : TREntry → Traceful α} (hf : ∀ e, RFPreserves (fun tr => Inv tr ∧ evH < tr.length) (f e)) :
     RFPreserves Inv ((DY.getEntry evH : Traceful TREntry) >>= f) := by
   intro tr hInv
   have hrun : (DY.getEntry evH : Traceful TREntry).run tr = (tr.at? evH, ⟨tr, Trace.le_refl tr⟩) := by
@@ -247,7 +244,7 @@ private theorem RFPreserves.bind_getEntry_lt {Inv : ExecTrace → Prop} {α : Ty
 @[expose] def TRSkippedUsedLt (tr : ExecTrace) : Prop :=
   ∀ s k i, tr.EventLoggedAt (TREvent.SkippedKeyUsed s k) i → k < tr.length
 private theorem TRSkippedUsedLt.append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E}
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
+    (hnone : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
     (h : TRSkippedUsedLt tr) : TRSkippedUsedLt (tr.append e) := by
   intro s k i hi; have hk := h s k i (rf_eventLoggedAt_append_other hnone hi)
   simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
@@ -261,8 +258,7 @@ private theorem TRSkippedUsedLt.inertOnNonTR :
 private theorem RFPreserves.su_logEvent (ev : TREvent) (hne : ∀ s h, ev ≠ .SkippedKeyUsed s h) :
     RFPreserves TRSkippedUsedLt (DY.ProtocolEvent.logEvent ev) := by
   intro tr h s k i hi
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk, Traceful.run_pure] at hi ⊢
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure] at hi ⊢
   rcases rf_eventLoggedAt_append_tr hi with ⟨_, hi⟩ | ⟨_, heq⟩
   · have hk := h s k i hi
     simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
@@ -284,15 +280,12 @@ private theorem RFPreserves.su_logSkippedKeys (s : SessionInfo) (pk : DY.Bytes) 
     exact RFPreserves.bind (RFPreserves.su_logEvent _ (by intro _ _ h; cases h)) fun _ =>
       RFPreserves.su_logSkippedKeys s pk rIdx sourceStateIdx _ _ k
 private theorem RFPreserves.su_logMessageKeyAndStore (me : Participant) (s : SessionInfo)
-    (dir : KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (rIdx parentStateIdx : Nat)
-    (st : TRState) :
-    RFPreserves TRSkippedUsedLt
-      (logMessageKeyAndStore me s dir seed pqSalt n rIdx parentStateIdx st) := by
+    (dir : KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (rIdx parentStateIdx : Nat) (st : TRState) :
+    RFPreserves TRSkippedUsedLt (logMessageKeyAndStore me s dir seed pqSalt n rIdx parentStateIdx st) := by
   unfold logMessageKeyAndStore
   refine RFPreserves.bind (RFPreserves.su_logEvent _ (by intro _ _ h; cases h)) fun _ =>
     fun _ h => by
-      simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-        DY.PersistentGlobalState.storeGlobalState_eq_1,
+      simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
         DY.appendEntry_eq_1, Traceful.run_mk]
       exact TRSkippedUsedLt.append_other rfl h
 private theorem RFPreserves.su_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
@@ -330,12 +323,10 @@ private theorem RFPreserves.su_aliceStart (a b : Participant) (idStateIdx regIdx
     RFPreserves.bind (TRSkippedUsedLt.inertOnNonTR.preserves_logPQX _) fun _ =>
     RFPreserves.bind (RFPreserves.su_logEvent _ (by intro _ _ hc; cases hc)) fun _ =>
     RFPreserves.bind (fun _ h => by
-      simp only [DY.ProtocolEvent.logEvent_eq_1,
-        DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+      simp only [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
       exact TRSkippedUsedLt.inertOnNonTR.append_cEv _ _ h) fun _ =>
     fun _ h => by
-      simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-        DY.PersistentGlobalState.storeGlobalState_eq_1,
+      simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
         DY.appendEntry_eq_1, Traceful.run_mk]
       exact TRSkippedUsedLt.append_other rfl h
   exact hTail _ ((hInv₀.append_other rfl).append_other rfl)
@@ -355,8 +346,7 @@ private theorem RFPreserves.su_bobStart (b a : Participant)
       refine RFPreserves.bind (TRSkippedUsedLt.inertOnNonTR.preserves_sendMessage _) fun _ =>
         RFPreserves.bind (RFPreserves.receiveMessage _) fun pqSalt =>
         RFPreserves.bind (RFPreserves.verifyMacAndDecrypt _ _ _ _) fun pt => ?_
-      have hTail (opkOpt : Option DY.Bytes) :
-          RFPreserves TRSkippedUsedLt (do
+      have hTail (opkOpt : Option DY.Bytes) : RFPreserves TRSkippedUsedLt (do
             let doneIdx ← DY.Libsignal.TripleRatchet.traceLength
             DY.ProtocolEvent.logEvent (PQXDHEvent.BobDone b a o.ikB o.ikA o.spk o.pqpk opkOpt o.ek o.ct o.keys)
             if ratcheted then
@@ -380,8 +370,7 @@ private theorem RFPreserves.su_bobStart (b a : Participant)
             logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt
               msg.counter c.rIdx childIdx { st with recv := setRecvChain st.recv c', spqr := spqr' }) :=
           RFPreserves.bind (fun _ h => by
-            simp only [DY.ProtocolEvent.logEvent_eq_1,
-              DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+            simp only [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
             exact TRSkippedUsedLt.inertOnNonTR.append_cEv _ _ h) fun _ =>
           RFPreserves.bind RFPreserves.traceLength fun _ =>
           RFPreserves.bind (RFPreserves.su_logSkippedKeys _ _ _ _ _ _ _) fun _ =>
@@ -443,30 +432,21 @@ private theorem RFPreserves.su_messageDecryptSkipped (me : Participant)
   cases ev with
   | SkippedKeyStored s pk n seed rIdx sourceStateIdx =>
     dsimp only
-    refine RFPreserves.bind
-      (RFPreserves.and (RFPreserves.guardP _) (RFPreserves.lt_length evH _)) fun _ =>
-      RFPreserves.bind
-        (RFPreserves.and (RFPreserves.guardTrace _) (RFPreserves.lt_length evH _)) fun _ => ?_
+    refine RFPreserves.bind (RFPreserves.and (RFPreserves.guardP _) (RFPreserves.lt_length evH _)) fun _ =>
+      RFPreserves.bind (RFPreserves.and (RFPreserves.guardTrace _) (RFPreserves.lt_length evH _)) fun _ => ?_
     split
-    · refine RFPreserves.bind
-        (RFPreserves.and (TRSkippedUsedLt.inertOnNonTR.preserves_sendMessage _)
+    · refine RFPreserves.bind (RFPreserves.and (TRSkippedUsedLt.inertOnNonTR.preserves_sendMessage _)
           (RFPreserves.lt_length evH _)) fun _ =>
-        RFPreserves.bind
-          (RFPreserves.and (RFPreserves.receiveMessage _) (RFPreserves.lt_length evH _)) fun _ =>
-        RFPreserves.bind
-          (RFPreserves.and (RFPreserves.verifyMacAndDecrypt _ _ _ _)
+        RFPreserves.bind (RFPreserves.and (RFPreserves.receiveMessage _) (RFPreserves.lt_length evH _)) fun _ =>
+        RFPreserves.bind (RFPreserves.and (RFPreserves.verifyMacAndDecrypt _ _ _ _)
             (RFPreserves.lt_length evH _)) fun _ =>
-        RFPreserves.bind
-          (fun t ⟨hInv, hlt⟩ => by
-            simp only [DY.ProtocolEvent.logEvent_eq_1,
-              DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+        RFPreserves.bind (fun t ⟨hInv, hlt⟩ => by
+            simp only [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
             exact ⟨hInv.append_used hlt, by
               simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega⟩) fun _ =>
-        RFPreserves.bind
-          (RFPreserves.and (RFPreserves.su_logEvent _ (by intro _ _ h; cases h))
+        RFPreserves.bind (RFPreserves.and (RFPreserves.su_logEvent _ (by intro _ _ h; cases h))
             (RFPreserves.lt_length evH _)) fun _ =>
-        RFPreserves.and (RFPreserves.su_logMessageKeyAndStore _ _ _ _ _ _ _ _ _)
-          (RFPreserves.lt_length evH _)
+        RFPreserves.and (RFPreserves.su_logMessageKeyAndStore _ _ _ _ _ _ _ _ _) (RFPreserves.lt_length evH _)
     · exact RFPreserves.and RFPreserves.failure (RFPreserves.lt_length evH _)
   | _ => exact RFPreserves.and RFPreserves.failure (RFPreserves.lt_length evH _)
 private theorem RFPreserves.su_exposeKey (me : Participant) (stH : Nat) (k : KeyComponent) :
@@ -490,8 +470,7 @@ private theorem RFPreserves.su_exposeSpqr (me : Participant) (stH : Nat) :
   exact RFPreserves.bind (RFPreserves.getLocalState _ _) fun _ =>
     RFPreserves.bind (RFPreserves.su_logEvent _ (by intro _ _ h; cases h)) fun _ =>
     TRSkippedUsedLt.inertOnNonTR.preserves_sendMessage _
-private theorem RFPreserves.su_exposeSkipped (evH : Nat) :
-    RFPreserves TRSkippedUsedLt (exposeSkipped evH) := by
+private theorem RFPreserves.su_exposeSkipped (evH : Nat) : RFPreserves TRSkippedUsedLt (exposeSkipped evH) := by
   unfold DY.Libsignal.TripleRatchet.exposeSkipped
   refine RFPreserves.bind (RFPreserves.getEntry _) fun _ => ?_
   split
@@ -499,12 +478,9 @@ private theorem RFPreserves.su_exposeSkipped (evH : Nat) :
       RFPreserves.bind (RFPreserves.su_logEvent _ (by intro _ _ h; cases h)) fun _ =>
       TRSkippedUsedLt.inertOnNonTR.preserves_sendMessage _
   · exact RFPreserves.failure
-theorem trSkippedUsedLt_reachable {tr : ExecTrace} (h : tr.Reachable reachability) :
-    TRSkippedUsedLt tr :=
-  TRSkippedUsedLt.inertOnNonTR.reachable_induction
-    (fun _ _ _ hi => by
-      simp [DY.Trace.EventLoggedAt_eq_1, Trace.at?,
-        DY.Trace.length_eq_1] at hi)
+theorem trSkippedUsedLt_reachable {tr : ExecTrace} (h : tr.Reachable reachability) : TRSkippedUsedLt tr :=
+  TRSkippedUsedLt.inertOnNonTR.reachable_induction (fun _ _ _ hi => by
+      simp [DY.Trace.EventLoggedAt_eq_1, Trace.at?, DY.Trace.length_eq_1] at hi)
     RFPreserves.su_aliceStart RFPreserves.su_bobStart RFPreserves.su_messageEncrypt
     RFPreserves.su_messageDecrypt RFPreserves.su_messageDecryptSkipped
     RFPreserves.su_exposeKey RFPreserves.su_exposeSpqr RFPreserves.su_exposeSkipped h

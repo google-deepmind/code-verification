@@ -16,7 +16,7 @@ import ProofLib.VDec.Extract.Bridge
 /-!
 # Platform `x18` Reservation (`AbiFlavor`) Regression Tests (`ProofLib.Testing.AbiFlavorTests`)
 
-Covers positive and negative behavior of `Carbon.AbiFlavor` (`.sysv` vs. `.fixedX18`, corresponding
+Covers positive and negative behavior of `AtomSep.AbiFlavor` (`.sysv` vs. `.fixedX18`, corresponding
 to `-Zfixed-x18` / `-ffixed-x18`) across:
 1. Core `CalleeSavedPreservedFor`, `AbiLoopPreservedFor`, and `AbiCallOk.toSysv`.
 2. Symbolic execution (`sym_open_inv`, `sym_steps`, `sym_call`, `sym_ret`, `sym_pack_post`,
@@ -28,9 +28,9 @@ to `-Zfixed-x18` / `-ffixed-x18`) across:
 
 set_option autoImplicit false
 
-namespace Carbon.Testing.AbiFlavorTests
+namespace AtomSep.Testing.AbiFlavorTests
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 private def wordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
   ws.flatMap Arm64.leBytes32
@@ -385,4 +385,4 @@ theorem carryX18AcrossCall_fixedX18_accepted :
     (liftFn carryX18AcrossCallCfg carryX18HintsFixedX18 .fixedX18).isSome = true := by
   decide +kernel
 
-end Carbon.Testing.AbiFlavorTests
+end AtomSep.Testing.AbiFlavorTests

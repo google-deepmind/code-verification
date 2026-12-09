@@ -23,7 +23,7 @@ public import Arm64.Trusted.ISA.State
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 
@@ -519,7 +519,7 @@ theorem ofState_writeVReg32 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx
 theorem applyToState_ofState {OsExt VmExt : Type} (s : CpuState OsExt VmExt) :
     (ofState s).applyToState s = s := by
   cases s with
-  | mk regs vregs sp pc pstate mem tpidrEl0 fpsr dit exclFails status symtab os =>
+  | mk regs vregs sp pc pstate mem tpidrEl0 fpsr dit exclFails status os =>
     simp only [applyToState, ofState, SimdRegs.toVRegFile_ofVRegFile]
     congr 1
     apply RegFile.ext
@@ -703,4 +703,4 @@ theorem of_fixedX18 {a b : MachineRegs}
 
 end CalleeSavedPreservedFor
 
-end Carbon
+end AtomSep

@@ -30,18 +30,14 @@ public meta import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopKeccakBase -
 public meta import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak -- proof-setup: allow-public-import
 import GeneratedLean.CryptoAtoms
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768DecodePure
-import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Keccak01
-import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Keccak23
-import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Keccak45
+import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Keccak
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopDefs
 import LibsignalBinary.Proofs.Crypto.MlKem.SimdEval
 meta import GeneratedLean.CryptoAtoms
-meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Keccak01
-meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Keccak23
-meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Keccak45
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Keccak
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 
 /-!
@@ -61,11 +57,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SampleNttSponge
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   MachineRegs SimdRegs SepProp Entails Reaches StackBelow
   regsOwn ptsTo ptsToUninit ptsTo_append ptsToUninit_add
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   libcrux_ml_kem_cst16_off430Atom libcrux_ml_kem_cst16_off440Atom libcrux_ml_kem_cst16_off450Atom
 )
@@ -73,15 +69,15 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768DecodePure (decapsCtx_neonCode
 open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs (
   decapsulateNeonAtom zetasAtom Decaps768Placement Decaps768LoadedCtx decapsulateNeonAtom_len
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Keccak01 (
+open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Keccak (
   dec0Regs dec0EntryStack dec0ExitStack step_dec0_loop
   dec1Regs dec1EntryStack dec1ExitStack step_dec1_loop
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Keccak23 (
+open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Keccak (
   dec2Regs dec2EntryStack dec2ExitStack step_dec2_loop
   dec3Regs dec3EntryStack dec3ExitStack step_dec3_loop
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Keccak45 (
+open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Keccak (
   dec4Regs dec4EntryStack dec4ExitStack step_dec4_loop
   dec5Regs dec5EntryStack dec5ExitStack step_dec5_loop
 )
@@ -134,25 +130,25 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (KeccakState k
 
 theorem dup_decaps_ctx {pl : LinkPlacement} {P : SepProp} (h : Decaps768LoadedCtx pl ⊢ P) :
     Decaps768LoadedCtx pl ⊢ Decaps768LoadedCtx pl ∗ P := by
-  conv => lhs; rw [Carbon.pers_dup (Decaps768LoadedCtx pl)]
-  exact Carbon.sepConj_mono_right _ h
+  conv => lhs; rw [AtomSep.pers_dup (Decaps768LoadedCtx pl)]
+  exact AtomSep.sepConj_mono_right _ h
 
 theorem decaps_ctx_rc (pl : LinkPlacement) :
     Decaps768LoadedCtx pl ⊢ RODataAtomLoaded keccakRcAtom pl :=
-  (decapsCtx_sampleNttSubCtx pl).trans ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_left _ _))
+  (decapsCtx_sampleNttSubCtx pl).trans ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_left _ _))
 
 section DecapsSpongeMeta
 open Lean Meta Elab Tactic
 
 private meta partial def findRegsOwnDecaps? (e : Expr) : Option Expr :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     (findRegsOwnDecaps? (ec.getArg! 0)).orElse fun _ => findRegsOwnDecaps? (ec.getArg! 1)
-  else if ec.isAppOfArity ``Carbon.regsOwn 1 then some (ec.getArg! 0) else none
+  else if ec.isAppOfArity ``AtomSep.regsOwn 1 then some (ec.getArg! 0) else none
 
 private meta def parsePtsTo128Decaps? (e : Expr) : Option (Expr × Expr) :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.ptsTo 3 && (ec.getArg! 1).cleanupAnnotations.isConstOf ``Carbon.Dfrac.full &&
+  if ec.isAppOfArity ``AtomSep.ptsTo 3 && (ec.getArg! 1).cleanupAnnotations.isConstOf ``AtomSep.Dfrac.full &&
      (ec.getArg! 2).cleanupAnnotations.isAppOfArity ``Arm64.leBytes128 1 then
     some (ec.getArg! 0, (ec.getArg! 2).cleanupAnnotations.getArg! 0)
   else none
@@ -161,18 +157,18 @@ private meta partial def rewriteTreeDecaps (sp e rbTarget : Expr)
     (scratchOffs : Array (Nat × Expr)) (laneOffs : Array (Nat × Expr × Expr)) :
     MetaM (Expr × Expr × Array MVarId) := do
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     let p := ec.getArg! 0; let q := ec.getArg! 1
     let (p', hp, gs1) ← rewriteTreeDecaps sp p rbTarget scratchOffs laneOffs
     let (q', hq, gs2) ← rewriteTreeDecaps sp q rbTarget scratchOffs laneOffs
-    return (mkApp2 (mkConst ``Carbon.sepConj) p' q',
-      mkAppN (mkConst ``Carbon.sepConj_mono) #[p, p', q, q', hp, hq], gs1 ++ gs2)
-  else if ec.isAppOfArity ``Carbon.regsOwn 1 then
+    return (mkApp2 (mkConst ``AtomSep.sepConj) p' q',
+      mkAppN (mkConst ``AtomSep.sepConj_mono) #[p, p', q, q', hp, hq], gs1 ++ gs2)
+  else if ec.isAppOfArity ``AtomSep.regsOwn 1 then
     let rbAct := ec.getArg! 0; let rbActC := rbAct.cleanupAnnotations
     let rbTgtUnf := ((← unfoldDefinition? rbTarget).getD rbTarget).headBeta.cleanupAnnotations
-    if rbActC.isAppOfArity ``Carbon.MachineRegs.mk 35 && rbTgtUnf.isAppOfArity ``Carbon.MachineRegs.mk 35 then
+    if rbActC.isAppOfArity ``AtomSep.MachineRegs.mk 35 && rbTgtUnf.isAppOfArity ``AtomSep.MachineRegs.mk 35 then
       let sAct := (rbActC.getArg! 34).cleanupAnnotations; let sTgt := (rbTgtUnf.getArg! 34).cleanupAnnotations
-      if sAct.isAppOfArity ``Carbon.SimdRegs.mk 32 && sTgt.isAppOfArity ``Carbon.SimdRegs.mk 32 then
+      if sAct.isAppOfArity ``AtomSep.SimdRegs.mk 32 && sTgt.isAppOfArity ``AtomSep.SimdRegs.mk 32 then
         let asArgs := sAct.getAppArgs; let bsArgs := sTgt.getAppArgs
         let mut hPrfs : Array Expr := #[]; let mut sGoals : Array MVarId := #[]
         for k in [:32] do
@@ -186,10 +182,10 @@ private meta partial def rewriteTreeDecaps (sp e rbTarget : Expr)
         for k in [:32] do abArgs := (abArgs.push asArgs[k]!).push bsArgs[k]!
         let hFullEq := mkAppN (mkConst ``regs_eq_of_simd)
           #[rbAct, rbTarget, ← mkEqRefl rbTarget, mkAppN (mkConst ``simd_ext_eq) (abArgs ++ hPrfs)]
-        return (mkApp (mkConst ``Carbon.regsOwn) rbTarget,
+        return (mkApp (mkConst ``AtomSep.regsOwn) rbTarget,
           mkAppN (mkConst ``regsOwn_entails_of_eq) #[rbAct, rbTarget, hFullEq], sGoals)
     let mEq ← mkFreshExprSyntheticOpaqueMVar (← mkEq rbAct rbTarget)
-    return (mkApp (mkConst ``Carbon.regsOwn) rbTarget,
+    return (mkApp (mkConst ``AtomSep.regsOwn) rbTarget,
       mkAppN (mkConst ``regsOwn_entails_of_eq) #[rbAct, rbTarget, mEq], #[mEq.mvarId!])
   else if let some (addr, actVal) := parsePtsTo128Decaps? ec then
     if let some offNat ← parseSpAddOffExt? sp addr then
@@ -200,14 +196,14 @@ private meta partial def rewriteTreeDecaps (sp e rbTarget : Expr)
       for (lOff, lAddr, tgtVal) in laneOffs do
         if offNat == lOff then
           let ha ← mkEqRefl lAddr
-          let outE := mkApp3 (mkConst ``Carbon.ptsTo) lAddr (mkConst ``Carbon.Dfrac.full) (mkApp (mkConst ``Arm64.leBytes128) tgtVal)
+          let outE := mkApp3 (mkConst ``AtomSep.ptsTo) lAddr (mkConst ``AtomSep.Dfrac.full) (mkApp (mkConst ``Arm64.leBytes128) tgtVal)
           if actVal == tgtVal then
             return (outE, mkAppN (mkConst ``ptsTo_addr_val_eq) #[addr, lAddr, actVal, tgtVal, ha, ← mkEqRefl tgtVal], #[])
           else
             let mEq ← mkFreshExprSyntheticOpaqueMVar (← mkEq actVal tgtVal)
             return (outE, mkAppN (mkConst ``ptsTo_addr_val_eq) #[addr, lAddr, actVal, tgtVal, ha, mEq], #[mEq.mvarId!])
-    return (e, mkApp (mkConst ``Carbon.Entails.refl) e, #[])
-  else return (e, mkApp (mkConst ``Carbon.Entails.refl) e, #[])
+    return (e, mkApp (mkConst ``AtomSep.Entails.refl) e, #[])
+  else return (e, mkApp (mkConst ``AtomSep.Entails.refl) e, #[])
 
 elab "decaps_sponge_step_loop" ppSpace loopId:ident ppSpace regsId:ident ppSpace stackId:ident
     ppSpace plStx:term:max ppSpace spStx:term:max ppSpace s0Stx:term:max ppSpace s1Stx:term:max ppSpace hspStx:term:max : tactic =>
@@ -223,7 +219,7 @@ elab "decaps_sponge_step_loop" ppSpace loopId:ident ppSpace regsId:ident ppSpace
       let hsp ← elabTerm hspStx none
       let regsName ← resolveGlobalConstNoOverload regsId; let stackName ← resolveGlobalConstNoOverload stackId
       let loopName ← resolveGlobalConstNoOverload loopId
-      let rcAddr := mkApp2 (mkConst ``LinkPlacement.atomAddr) pl (mkApp (mkConst ``Carbon.ObjLink.ObjDataAtom.id) (mkConst ``keccakRcAtom))
+      let rcAddr := mkApp2 (mkConst ``LinkPlacement.atomAddr) pl (mkApp (mkConst ``AtomSep.ObjLink.ObjDataAtom.id) (mkConst ``keccakRcAtom))
       let rbTarget := mkAppN (mkConst regsName) #[rbAct, rbAct, sp, rcAddr, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit 0), s0, s1]
       let stackExpr := mkApp3 (mkConst stackName) sp s0 s1
       let stackUnf := (← unfoldDefinition? stackExpr).getD stackExpr
@@ -239,7 +235,7 @@ elab "decaps_sponge_step_loop" ppSpace loopId:ident ppSpace regsId:ident ppSpace
       let (preNorm, hNorm, eqGoals) ← rewriteTreeDecaps sp preActual rbTarget scratchOffs laneOffs
       let calDec := mkApp2 (mkConst ``CodeAtomLoaded) (mkConst ``decapsulateNeonAtom) pl
       let roRc := mkApp2 (mkConst ``RODataAtomLoaded) (mkConst ``keccakRcAtom) pl
-      let regsTargetAtom := mkApp (mkConst ``Carbon.regsOwn) rbTarget
+      let regsTargetAtom := mkApp (mkConst ``AtomSep.regsOwn) rbTarget
       let fixedAtoms := #[calDec, roRc, regsTargetAtom] ++ stackAtoms
       let mut restAtoms : Array Expr := #[]; let mut usedFixed := Array.replicate fixedAtoms.size false
       for na in collectAtomsI preNorm do
@@ -252,11 +248,11 @@ elab "decaps_sponge_step_loop" ppSpace loopId:ident ppSpace regsId:ident ppSpace
       let rChain := mkSepChainI restAtoms
       let targetPre := mkSepChainI #[calDec, roRc, regsTargetAtom, stackExpr, rChain]
       let hPerm ← proveDirectPermI preNorm (mkSepChainI #[calDec, roRc, regsTargetAtom, stackUnf, rChain])
-      let hFull := mkAppN (mkConst ``Carbon.Entails.trans) #[preActual, preNorm, targetPre, hNorm, hPerm]
+      let hFull := mkAppN (mkConst ``AtomSep.Entails.trans) #[preActual, preNorm, targetPre, hNorm, hPerm]
       let pPartial := mkAppN (mkConst loopName) #[onExit, pl, rbAct, rbAct, sp, s0, s1, rChain, post, hsp]
       let .forallE _ hNextTy _ _ ← inferType pPartial | throwError "decaps_sponge_step_loop: expected hNext"
       let mNext ← mkFreshExprSyntheticOpaqueMVar hNextTy
-      g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, pc, preActual, targetPre, post, hFull, mkApp pPartial mNext])
+      g.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, pc, preActual, targetPre, post, hFull, mkApp pPartial mNext])
       replaceMainGoal (mNext.mvarId! :: eqGoals.toList)
 
 elab "decaps_with_sub" ppSpace hCalStx:term:max : tactic => withMainContext do
@@ -271,13 +267,13 @@ elab "decaps_with_sub" ppSpace hCalStx:term:max : tactic => withMainContext do
       if ctxAtom?.isNone && a.cleanupAnnotations.isAppOfArity ``Decaps768LoadedCtx 1 then ctxAtom? := some a; continue
       others := others.push a
     let some cAtom := ctxAtom? | throwError "decaps_with_sub: missing Decaps768LoadedCtx"
-    let restChain := mkSepChainI others; let pulled := mkApp2 (mkConst ``Carbon.sepConj) cAtom restChain
-    let hPerm ← proveDirectPermI preActual pulled; let dupPair := mkApp2 (mkConst ``Carbon.sepConj) cAtom subLoaded
-    let hDup ← mkAppM ``dup_decaps_ctx #[hCal]; let midPre := mkApp2 (mkConst ``Carbon.sepConj) dupPair restChain
-    let hMono := mkAppN (mkConst ``Carbon.sepConj_mono_left) #[ctxExpr, dupPair, restChain, hDup]
-    let hFull := mkAppN (mkConst ``Carbon.Entails.trans) #[preActual, pulled, midPre, hPerm, hMono]
-    let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pc midPre post)
-    g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, pc, preActual, midPre, post, hFull, mCont])
+    let restChain := mkSepChainI others; let pulled := mkApp2 (mkConst ``AtomSep.sepConj) cAtom restChain
+    let hPerm ← proveDirectPermI preActual pulled; let dupPair := mkApp2 (mkConst ``AtomSep.sepConj) cAtom subLoaded
+    let hDup ← mkAppM ``dup_decaps_ctx #[hCal]; let midPre := mkApp2 (mkConst ``AtomSep.sepConj) dupPair restChain
+    let hMono := mkAppN (mkConst ``AtomSep.sepConj_mono_left) #[ctxExpr, dupPair, restChain, hDup]
+    let hFull := mkAppN (mkConst ``AtomSep.Entails.trans) #[preActual, pulled, midPre, hPerm, hMono]
+    let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc midPre post)
+    g.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, pc, preActual, midPre, post, hFull, mCont])
     replaceMainGoal [mCont.mvarId!]
 
 end DecapsSpongeMeta
@@ -503,24 +499,24 @@ private theorem step_sponge_body {onExit : ProcessOutcome → Prop} {pl : LinkPl
       x25 := sp + 0x5268#64, x26 := 256#64, x27 := sp + 0x4b60#64, x28 := sp + 0x5160#64,
       x29 := sp + 0x6500#64 }
     by cases rb; simp_all]
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_decaps_ctx (decaps_ctx_rc pl))) ?_
-  rw [Carbon.sepConj_assoc]
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_decaps_ctx (decapsCtx_neonCode pl))) ?_
-  rw [Carbon.sepConj_comm (Decaps768LoadedCtx pl) (CodeAtomLoaded decapsulateNeonAtom pl), Carbon.sepConj_assoc]
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_decaps_ctx (decaps_ctx_rc pl))) ?_
+  rw [AtomSep.sepConj_assoc]
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_decaps_ctx (decapsCtx_neonCode pl))) ?_
+  rw [AtomSep.sepConj_comm (Decaps768LoadedCtx pl) (CodeAtomLoaded decapsulateNeonAtom pl), AtomSep.sepConj_assoc]
   unfold decapsSampleConstKeep rhoDupSlots
   rw [show libcrux_ml_kem_cst16_off450Atom.bytes = leBytes128 cst20Vec by decide,
       show libcrux_ml_kem_cst16_off440Atom.bytes = leBytes128 cst10Vec by decide,
       show libcrux_ml_kem_cst16_off430Atom.bytes = leBytes128 cst0Vec by decide]
-  dsimp only [rawSlots16, Nat.reduceMul, Nat.reduceAdd]; simp only [Carbon.sepConj_emp]
+  dsimp only [rawSlots16, Nat.reduceMul, Nat.reduceAdd]; simp only [AtomSep.sepConj_emp]
   -- 1. B0 + DEC#0
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (by
-    conv => lhs; rw [Carbon.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl)]
-    exact Carbon.sepConj_mono_right _ (cal_b0 pl))) ?_
-  rw [Carbon.sepConj_assoc, show pl.atomAddr decapsulateNeonAtom.id + 0x4318#64 =
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (by
+    conv => lhs; rw [AtomSep.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl)]
+    exact AtomSep.sepConj_mono_right _ (cal_b0 pl))) ?_
+  rw [AtomSep.sepConj_assoc, show pl.atomAddr decapsulateNeonAtom.id + 0x4318#64 =
     (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4318#64)).atomAddr (subAtom 344 b0Bytes).id from rfl]
   sponge_focus_offs sp [0xd0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x720, 0x7c0, 0x8f0, 0x920]
   intro R_bg0 hR_bg0; ntt768_chunk_steps (latch := false) to 0x8c
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_; subst hR_bg0
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; subst hR_bg0
   rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4318#64)).atomAddr (subAtom 344 b0Bytes).id + 0x8c#64 =
     pl.atomAddr decapsulateNeonAtom.id + 0x43a4#64 by
       change (pl.atomAddr decapsulateNeonAtom.id + 0x4318#64) + 0x8c#64 = _; rw [BitVec.add_assoc]; rfl]
@@ -530,14 +526,14 @@ private theorem step_sponge_body {onExit : ProcessOutcome → Prop} {pl : LinkPl
     generalize hsB1 : keccakF1600 (colState0 rho r 1) = sB1
     dsimp only [dec0Regs, dec0ExitStack]; keccak_open_scratches
     -- 2. B1 + DEC#1
-    refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (by
-      conv => lhs; rw [Carbon.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl)]
-      exact Carbon.sepConj_mono_right _ (cal_b1 pl))) ?_
-    rw [Carbon.sepConj_assoc, show pl.atomAddr decapsulateNeonAtom.id + 0x46bc#64 =
+    refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (by
+      conv => lhs; rw [AtomSep.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl)]
+      exact AtomSep.sepConj_mono_right _ (cal_b1 pl))) ?_
+    rw [AtomSep.sepConj_assoc, show pl.atomAddr decapsulateNeonAtom.id + 0x46bc#64 =
       (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x46bc#64)).atomAddr (subAtom 345 b1Bytes).id from rfl]
     sponge_focus_offs sp [0xc0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x470, 0x480, 0x490, 0x4a0, 0x4b0, 0x4c0, 0x580, 0x6e0, 0x6f0, 0x730, 0x7e0, 0x8f0, 0x900, 0x910, 0x930]
     intro R_bg1 hR_bg1; ntt768_chunk_steps (latch := false) to 0xc8
-    refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_; sponge_split_stps sp; subst hR_bg1
+    refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_split_stps sp; subst hR_bg1
     rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x46bc#64)).atomAddr (subAtom 345 b1Bytes).id + 0xc8#64 =
       pl.atomAddr decapsulateNeonAtom.id + 0x4784#64 by
         change (pl.atomAddr decapsulateNeonAtom.id + 0x46bc#64) + 0xc8#64 = _; rw [BitVec.add_assoc]; rfl]
@@ -547,40 +543,40 @@ private theorem step_sponge_body {onExit : ProcessOutcome → Prop} {pl : LinkPl
       dsimp only [dec1Regs, dec1ExitStack]; keccak_open_scratches
       -- 3. B2 + DEC#2
       rw [split_5d18 sp]
-      refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (by
-        conv => lhs; rw [Carbon.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl)]
-        exact Carbon.sepConj_mono_right _ (cal_b2 pl))) ?_
-      rw [Carbon.sepConj_assoc, show pl.atomAddr decapsulateNeonAtom.id + 0x4a9c#64 =
+      refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (by
+        conv => lhs; rw [AtomSep.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl)]
+        exact AtomSep.sepConj_mono_right _ (cal_b2 pl))) ?_
+      rw [AtomSep.sepConj_assoc, show pl.atomAddr decapsulateNeonAtom.id + 0x4a9c#64 =
         (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4a9c#64)).atomAddr (subAtom 346 b2Bytes).id from rfl]
       sponge_focus_offs sp [0xb8, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x470, 0x480, 0x490, 0x4a0, 0x4b0, 0x4c0, 0x580, 0x590, 0x5a0, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x6d0, 0x6e0, 0x6f0, 0x700, 0x710, 0x720, 0x730, 0x7c0, 0x7d0, 0x7e0, 0x8d0, 0x8f0, 0x900, 0x910, 0x920, 0x5d18]
       intro R_bg2 hR_bg2; ntt768_chunk_steps (latch := false) to 0xd0
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4a9c#64)).atomAddr (subAtom 346 b2Bytes).id + 0xd0#64 =
         pl.atomAddr decapsulateNeonAtom.id + 0x4b6c#64 by
           change (pl.atomAddr decapsulateNeonAtom.id + 0x4a9c#64) + 0xd0#64 = _; rw [BitVec.add_assoc]; rfl]
-      have hz16 : (leBytes128 0#128).length = 16 := Carbon.length_leBytes128 _
+      have hz16 : (leBytes128 0#128).length = 16 := AtomSep.length_leBytes128 _
       have hz32 : (leBytes128 0#128 ++ leBytes128 0#128).length = 32 := by simp
-      sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x5d18#64) hz16)
-      sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0x5d18#64) + 0x10#64) hz32)
-      sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0x5d18#64) + 0x30#64) hz32)
-      sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0x5d18#64) + 0x50#64) hz32)
-      sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0x5d18#64) + 0x70#64) hz32)
-      sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0x5d18#64) + 0x90#64) hz32)
-      sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0x5d18#64) + 0xb0#64) hz32)
+      sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := sp + 0x5d18#64) hz16)
+      sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0x5d18#64) + 0x10#64) hz32)
+      sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0x5d18#64) + 0x30#64) hz32)
+      sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0x5d18#64) + 0x50#64) hz32)
+      sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0x5d18#64) + 0x70#64) hz32)
+      sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0x5d18#64) + 0x90#64) hz32)
+      sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0x5d18#64) + 0xb0#64) hz32)
       sep_rw [← split_5d18 sp]; sponge_split_stps sp; subst hR_bg2
       decaps_sponge_step_loop step_dec2_loop dec2Regs dec2EntryStack pl sp sA1 sB1 hsp
       intro rbS2
       generalize hsA2 : keccakF1600 sA1 = sA2; generalize hsB2 : keccakF1600 sB1 = sB2
       dsimp only [dec2Regs, dec2ExitStack]; keccak_open_scratches
       -- 4. B3 + DEC#3
-      refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (by
-        conv => lhs; rw [Carbon.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl)]
-        exact Carbon.sepConj_mono_right _ (cal_b3 pl))) ?_
-      rw [Carbon.sepConj_assoc, show pl.atomAddr decapsulateNeonAtom.id + 0x4e94#64 =
+      refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (by
+        conv => lhs; rw [AtomSep.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl)]
+        exact AtomSep.sepConj_mono_right _ (cal_b3 pl))) ?_
+      rw [AtomSep.sepConj_assoc, show pl.atomAddr decapsulateNeonAtom.id + 0x4e94#64 =
         (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4e94#64)).atomAddr (subAtom 347 b3Bytes).id from rfl]
       sponge_focus_offs sp [0x1e0, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x650, 0x660, 0x670, 0x680, 0x700, 0x710, 0x7a0, 0x7d0, 0x7f0, 0x860]
       intro R_bg3 hR_bg3; ntt768_chunk_steps (latch := false) to 0x78
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_; sponge_split_stps sp; subst hR_bg3
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_split_stps sp; subst hR_bg3
       rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4e94#64)).atomAddr (subAtom 347 b3Bytes).id + 0x78#64 =
         pl.atomAddr decapsulateNeonAtom.id + 0x4f0c#64 by
           change (pl.atomAddr decapsulateNeonAtom.id + 0x4e94#64) + 0x78#64 = _; rw [BitVec.add_assoc]; rfl]
@@ -589,14 +585,14 @@ private theorem step_sponge_body {onExit : ProcessOutcome → Prop} {pl : LinkPl
       generalize hsA3 : keccakF1600 sA2 = sA3; generalize hsB3 : keccakF1600 sB2 = sB3
       dsimp only [dec3Regs, dec3ExitStack]; keccak_open_scratches
       -- 5. B4 + DEC#4
-      refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (by
-        conv => lhs; rw [Carbon.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl)]
-        exact Carbon.sepConj_mono_right _ (cal_b4 pl))) ?_
-      rw [Carbon.sepConj_assoc, show pl.atomAddr decapsulateNeonAtom.id + 0x5230#64 =
+      refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (by
+        conv => lhs; rw [AtomSep.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl)]
+        exact AtomSep.sepConj_mono_right _ (cal_b4 pl))) ?_
+      rw [AtomSep.sepConj_assoc, show pl.atomAddr decapsulateNeonAtom.id + 0x5230#64 =
         (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5230#64)).atomAddr (subAtom 348 b4Bytes).id from rfl]
       sponge_focus_offs sp [0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x4d0, 0x4e0, 0x4f0, 0x500, 0x510, 0x520, 0x530, 0x540, 0x550, 0x560, 0x570, 0x580, 0x590, 0x5a0, 0x610, 0x620, 0x630, 0x640, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x6d0, 0x7e0, 0x820, 0x830, 0x840, 0x8a0, 0x8b0, 0x8c0, 0x8d0, 0x8f0, 0x900, 0x910, 0x930, 0x940]
       intro R_bg4 hR_bg4; ntt768_chunk_steps (latch := false) to 0xb0
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_; sponge_split_stps sp; subst hR_bg4
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_split_stps sp; subst hR_bg4
       rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5230#64)).atomAddr (subAtom 348 b4Bytes).id + 0xb0#64 =
         pl.atomAddr decapsulateNeonAtom.id + 0x52e0#64 by
           change (pl.atomAddr decapsulateNeonAtom.id + 0x5230#64) + 0xb0#64 = _; rw [BitVec.add_assoc]; rfl]
@@ -605,14 +601,14 @@ private theorem step_sponge_body {onExit : ProcessOutcome → Prop} {pl : LinkPl
       generalize hsC2 : keccakF1600 sC1 = sC2
       dsimp only [dec4Regs, dec4ExitStack]; keccak_open_scratches
       -- 6. B5 + DEC#5
-      refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (by
-        conv => lhs; rw [Carbon.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl)]
-        exact Carbon.sepConj_mono_right _ (cal_b5 pl))) ?_
-      rw [Carbon.sepConj_assoc, show pl.atomAddr decapsulateNeonAtom.id + 0x5608#64 =
+      refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (by
+        conv => lhs; rw [AtomSep.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl)]
+        exact AtomSep.sepConj_mono_right _ (cal_b5 pl))) ?_
+      rw [AtomSep.sepConj_assoc, show pl.atomAddr decapsulateNeonAtom.id + 0x5608#64 =
         (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5608#64)).atomAddr (subAtom 349 b5Bytes).id from rfl]
       sponge_focus_offs sp [0x100, 0x110, 0x120, 0x130, 0x140, 0x150, 0x160, 0x170, 0x180, 0x190, 0x1a0, 0x1b0, 0x1c0, 0x1d0, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x640, 0x750, 0x760, 0x780, 0x810, 0x820, 0x850, 0x870, 0x880, 0x8e0]
       intro R_bg5 hR_bg5; ntt768_chunk_steps (latch := false) to 0xa0
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_; sponge_split_stps sp; subst hR_bg5
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_split_stps sp; subst hR_bg5
       rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5608#64)).atomAddr (subAtom 349 b5Bytes).id + 0xa0#64 =
         pl.atomAddr decapsulateNeonAtom.id + 0x56a8#64 by
           change (pl.atomAddr decapsulateNeonAtom.id + 0x5608#64) + 0xa0#64 = _; rw [BitVec.add_assoc]; rfl]
@@ -620,8 +616,8 @@ private theorem step_sponge_body {onExit : ProcessOutcome → Prop} {pl : LinkPl
       intro rbS5
       generalize hsC3 : keccakF1600 sC2 = sC3
       dsimp only [dec5Regs, dec5ExitStack]
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       sponge_match_exit sp sponge6ExitStack (fun rbAct =>
         Decaps768LoadedCtx pl ∗
         regsOwn (sponge6ExitRegs rbAct pl sp r sA1 sB1 sC1 sA2 sB2 sC2 sA3 sB3 sC3) ∗
@@ -709,12 +705,12 @@ theorem step_sample_sponge6 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     rw [show (0x18 : Nat) = 16 + 8 from rfl, ptsToUninit_add (by decide),
         show (sp + 0x4b60#64) + BitVec.ofNat 64 16 = sp + 0x4b70#64 by rw [BitVec.add_assoc]; rfl]
   rw [hu_5800, hu_4b60]; dsimp only [decapsOuterRegs]
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_decaps_ctx (cal_shead pl))) ?_
-  rw [Carbon.sepConj_comm (Decaps768LoadedCtx pl) (CodeAtomLoaded _ _), Carbon.sepConj_assoc,
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_decaps_ctx (cal_shead pl))) ?_
+  rw [AtomSep.sepConj_comm (Decaps768LoadedCtx pl) (CodeAtomLoaded _ _), AtomSep.sepConj_assoc,
       show pl.atomAddr decapsulateNeonAtom.id + 0x42f4#64 =
         (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x42f4#64)).atomAddr (subAtom 343 sheadBytes).id from rfl]
   ntt768_chunk_steps to 0x20
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x42f4#64)).atomAddr (subAtom 343 sheadBytes).id + 0x20#64 =
     pl.atomAddr decapsulateNeonAtom.id + 0x4314#64 by
       change (pl.atomAddr decapsulateNeonAtom.id + 0x42f4#64) + 0x20#64 = _; rw [BitVec.add_assoc]; rfl]
@@ -735,20 +731,20 @@ theorem step_sample_sponge6 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
        ptsTo (sp + 0x4b60#64) .full (leBytes128 0#128) ∗ ptsTo (sp + 0x4b70#64) .full (leBytes64 0#64) ∗
        ptsToUninit (sp + 0x5800#64) 0x518 ∗ ptsToUninit (sp + 0x5d18#64) 0xd0 ∗ Q))
     (by
-      rw [Carbon.stackBelow_zero]
-      change _ ⊢ Decaps768LoadedCtx pl ∗ regsOwn rbPreMs ∗ Carbon.emp ∗ ptsToUninit (sp + 0x16b0#64) 0x660 ∗ _
+      rw [AtomSep.stackBelow_zero]
+      change _ ⊢ Decaps768LoadedCtx pl ∗ regsOwn rbPreMs ∗ AtomSep.emp ∗ ptsToUninit (sp + 0x16b0#64) 0x660 ∗ _
       sep_perm)
     (step_decaps_memset_uninit (off := 0x4314) (nextOff := 0x4318) (cap := 0) hpl (hrel := rfl)
       (hsp := hsp) (hdst_bnd := hb_16b0)
       (hcont := fun rbPostMs hcs _ => ?_))
-  rw [Carbon.stackBelow_zero, Carbon.emp_sepConj]
+  rw [AtomSep.stackBelow_zero, AtomSep.emp_sepConj]
   dsimp +zetaDelta only [] at hcs ⊢
   change Reaches onExit _ (Decaps768LoadedCtx pl ∗ regsOwn rbPostMs ∗
     ptsTo (sp + 0x16b0#64) .full (List.replicate 1632 ((0#64).truncate 8)) ∗ _) post
   have hz4b60 : ptsTo (sp + 0x4b60#64) .full (leBytes128 0#128) =
       (ptsTo (sp + 0x4b60#64) .full (leBytes64 0#64) ∗ ptsTo (sp + 0x4b68#64) .full (leBytes64 0#64)) := by
     rw [show leBytes128 0#128 = leBytes64 0#64 ++ leBytes64 0#64 by decide,
-        ptsTo_append (by simp), Carbon.Pure.leBytes64_length,
+        ptsTo_append (by simp), AtomSep.Pure.leBytes64_length,
         show (sp + 0x4b60#64) + BitVec.ofNat 64 8 = sp + 0x4b68#64 by rw [BitVec.add_assoc]; rfl]
   sep_rw [zero1632_split sp, hz4b60]; unfold decapsSampleConstSlots
   refine Reaches.mono_pre ((by sep_perm) : _ ⊢
@@ -762,7 +758,7 @@ theorem step_sample_sponge6 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
          ptsTo (sp + 0x4b60#64) .full (leBytes64 0#64) ∗ ptsTo (sp + 0x4b68#64) .full (leBytes64 0#64) ∗
          ptsTo (sp + 0x4b70#64) .full (leBytes64 0#64) ∗ ptsToUninit (sp + 0x5800#64) 0x518 ∗ Q)))) ?_
   refine materialize_rawSlots16 sp 16 15 (by decide) fun f0 => ?_
-  rw [← Carbon.sepConj_assoc, Carbon.sepConj_comm (rawSlots16 _ _ _ _) _, Carbon.sepConj_assoc]
+  rw [← AtomSep.sepConj_assoc, AtomSep.sepConj_comm (rawSlots16 _ _ _ _) _, AtomSep.sepConj_assoc]
   refine materialize_rawSlots16 sp 38 111 (by decide) fun f1 => ?_
   refine Reaches.mono_pre (by sep_perm)
     (step_sponge_body (rho := rho)

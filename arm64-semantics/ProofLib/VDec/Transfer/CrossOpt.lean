@@ -31,7 +31,7 @@ import ProofLib.Sep.Tactics
   5. Outlining vs inlining (`MProgSimEnv.call_right_spec` for inline call-free stores/loops vs
      outlined callee calls like `memset`, and `MProgSimEnv.call_left_spec` for outlined source
      calls vs inlined target bodies).
-  Provides end-to-end `Carbon.AbiCallOk` lifting (`liftFnAtom_crossOpt_monadic_sound`,
+  Provides end-to-end `AtomSep.AbiCallOk` lifting (`liftFnAtom_crossOpt_monadic_sound`,
   `liftFnAtom_crossOpt_monadic_sret_sound`, plus `_alloca` variants) and the `vdec_tv_mprog_env`
   automation tactic.
 -/
@@ -42,7 +42,7 @@ set_option autoImplicit false
 
 namespace VDec.Transfer
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
 
 private instance : Trans Entails Entails Entails := ⟨Entails.trans⟩
 
@@ -154,12 +154,25 @@ inductive MProgOkFCore (callees : CalleeEnv) (ro : List SepRegion)
       {Q : α → List RWRegion → SepProp} {spec : IRCallSpec} {R : SepProp}
       {rwOf : List Val → List RWRegion} {pOf : List Val → SepProp} :
       callees.hasCallAddr target spec →
+      spec.isSret = false →
       (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R)) →
       (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
         spec.post args rv ∗ R ⊢ |==> (rwRegionsOwn (rwOf rv) ∗ regionsOwn ro ∗ pOf rv)) →
       (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
         MProgOkFCore callees ro tailPost tailReclaim (k rv) (rwOf rv) (pOf rv) Q) →
       MProgOkFCore callees ro tailPost tailReclaim (.callIndirect target args rc k) rw P Q
+  | callIndirectSret {α : Type} {target : BitVec 64} {args : List Val} {rc : Nat}
+      {k : List Val → MProg α} {rw : List RWRegion} {P : SepProp}
+      {Q : α → List RWRegion → SepProp} {spec : IRCallSpec} {R : SepProp}
+      {rwOf : List Val → List RWRegion} {pOf : List Val → SepProp} :
+      callees.hasCallAddr target spec →
+      spec.isSret = true →
+      (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R)) →
+      (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
+        spec.post args rv ∗ R ⊢ |==> (rwRegionsOwn (rwOf rv) ∗ regionsOwn ro ∗ pOf rv)) →
+      (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
+        MProgOkFCore callees ro tailPost tailReclaim (k rv) (rwOf rv) (pOf rv) Q) →
+      MProgOkFCore callees ro tailPost tailReclaim (.callIndirectSret target args rc k) rw P Q
   | tailCall {α : Type} {sym : SymId} {args : List Val} {rw : List RWRegion}
       {P : SepProp} {Q : α → List RWRegion → SepProp}
       {spec : IRCallSpec} {R : SepProp} :
@@ -171,6 +184,7 @@ inductive MProgOkFCore (callees : CalleeEnv) (ro : List SepRegion)
       {P : SepProp} {Q : α → List RWRegion → SepProp}
       {spec : IRCallSpec} {R : SepProp} :
       callees.hasCallAddr target spec →
+      spec.isSret = false →
       (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> tailPreWith (spec.pre args) R tailReclaim) →
       (∀ rv : List Val, spec.post args rv ∗ R ⊢ tailPost rv) →
       MProgOkFCore callees ro tailPost tailReclaim (.tailCallIndirect target args) rw P Q
@@ -237,9 +251,10 @@ theorem MProgOkF.to_mprogOk {callees : CalleeEnv} {ro : List SepRegion}
   | casOp hal hr hw _ ih => exact MProgOk.casOp hal hr hw ih
   | stxrOp hal hl hr hw hfuel _ _ ihS ihF => exact MProgOk.stxrOp hal hl hr hw hfuel ihS ihF
   | call hc hpre hpost _ ih => exact MProgOk.call hc hpre hpost ih
-  | callIndirect hc hpre hpost _ ih => exact MProgOk.callIndirect hc hpre hpost ih
+  | callIndirect hc hsret hpre hpost _ ih => exact MProgOk.callIndirect hc hpre hpost ih hsret
+  | callIndirectSret hc hsret hpre hpost _ ih => exact MProgOk.callIndirectSret hc hpre hpost ih hsret
   | tailCall hc hpre hret => exact MProgOk.tailCall hc hpre (fun rv => Entails.trans (hret rv) (bupd_intro _))
-  | tailCallIndirect hc hpre hret => exact MProgOk.tailCallIndirect hc hpre (fun rv => Entails.trans (hret rv) (bupd_intro _))
+  | tailCallIndirect hc hsret hpre hret => exact MProgOk.tailCallIndirect hc hpre (fun rv => Entails.trans (hret rv) (bupd_intro _)) hsret
   | callNoRet hc hpre hfalse => exact MProgOk.callNoRet hc hpre hfalse
   | bupd_frame hupd _ ih => exact MProgOk.bupd (bupd_frame_l2 _ _ _ _ hupd) ih
   | pure_left _ ih => exact MProgOk.pure_left ih
@@ -273,10 +288,11 @@ theorem MProgOkF.conseq {callees : CalleeEnv} {ro : List SepRegion}
   | stxrOp hal hl hr hw hfuel _ _ ihS ihF =>
       exact .stxrOp hal hl hr hw hfuel (ihS hpost) (fun hpos => ihF hpos hpost)
   | call hc hp hq _ ih => exact .call hc hp hq (fun rv hl ha => ih rv hl ha hpost)
-  | callIndirect hc hp hq _ ih => exact .callIndirect hc hp hq (fun rv hl ha => ih rv hl ha hpost)
+  | callIndirect hc hsret hp hq _ ih => exact .callIndirect hc hsret hp hq (fun rv hl ha => ih rv hl ha hpost)
+  | callIndirectSret hc hsret hp hq _ ih => exact .callIndirectSret hc hsret hp hq (fun rv hl ha => ih rv hl ha hpost)
   | tailCall hc hp hret => exact .tailCall hc hp (fun rv => Entails.trans (hret rv) (htail rv))
-  | tailCallIndirect hc hp hret =>
-      exact .tailCallIndirect hc hp (fun rv => Entails.trans (hret rv) (htail rv))
+  | tailCallIndirect hc hsret hp hret =>
+      exact .tailCallIndirect hc hsret hp (fun rv => Entails.trans (hret rv) (htail rv))
   | callNoRet hc hp hf => exact .callNoRet hc hp hf
   | bupd_frame hu _ ih => exact .bupd_frame hu (ih hpost)
   | pure_left _ ih => exact .pure_left (fun hφ => ih hφ hpost)
@@ -308,9 +324,10 @@ theorem MProgOkF.bind {callees : CalleeEnv} {ro : List SepRegion}
   | stxrOp hal hl hr hw hfuel _ _ ihS ihF =>
       exact .stxrOp hal hl hr hw hfuel (ihS hk) (fun hpos => ihF hpos hk)
   | call hc hpre hpost _ ih => exact .call hc hpre hpost (fun rv hl ha => ih rv hl ha hk)
-  | callIndirect hc hpre hpost _ ih => exact .callIndirect hc hpre hpost (fun rv hl ha => ih rv hl ha hk)
+  | callIndirect hc hsret hpre hpost _ ih => exact .callIndirect hc hsret hpre hpost (fun rv hl ha => ih rv hl ha hk)
+  | callIndirectSret hc hsret hpre hpost _ ih => exact .callIndirectSret hc hsret hpre hpost (fun rv hl ha => ih rv hl ha hk)
   | tailCall hc hpre hret => exact .tailCall hc hpre hret
-  | tailCallIndirect hc hpre hret => exact .tailCallIndirect hc hpre hret
+  | tailCallIndirect hc hsret hpre hret => exact .tailCallIndirect hc hsret hpre hret
   | callNoRet hc hpre hfalse => exact .callNoRet hc hpre hfalse
   | bupd_frame hupd _ ih => exact .bupd_frame hupd (ih hk)
   | pure_left _ ih => exact .pure_left (fun hφ => ih hφ hk)
@@ -461,15 +478,26 @@ private theorem mprogOkF_bind_inv_aux {callees : CalleeEnv} {ro : List SepRegion
           simp only [MProg.call_bind] at heq; cases heq
           exact .call hcall hpre hpost (fun rv hlen hi64 => ih rv hlen hi64 (k' rv) f rfl)
       | _ => cases heq
-  | callIndirect hcall hpre hpost hk ih =>
+  | callIndirect hcall hsret hpre hpost hk ih =>
       intro α p f heq
       cases p with
       | ret a0 =>
           rw [MProg.ret_bind] at heq
-          exact wpFrameF_ret (heq ▸ .callIndirect hcall hpre hpost hk)
+          exact wpFrameF_ret (heq ▸ .callIndirect hcall hsret hpre hpost hk)
       | callIndirect target' args' rc' k' =>
           simp only [MProg.callIndirect_bind] at heq; cases heq
-          exact .callIndirect hcall hpre hpost
+          exact .callIndirect hcall hsret hpre hpost
+            (fun rv hlen hi64 => ih rv hlen hi64 (k' rv) f rfl)
+      | _ => cases heq
+  | callIndirectSret hcall hsret hpre hpost hk ih =>
+      intro α p f heq
+      cases p with
+      | ret a0 =>
+          rw [MProg.ret_bind] at heq
+          exact wpFrameF_ret (heq ▸ .callIndirectSret hcall hsret hpre hpost hk)
+      | callIndirectSret target' args' rc' k' =>
+          simp only [MProg.callIndirectSret_bind] at heq; cases heq
+          exact .callIndirectSret hcall hsret hpre hpost
             (fun rv hlen hi64 => ih rv hlen hi64 (k' rv) f rfl)
       | _ => cases heq
   | tailCall hcall hpre hret =>
@@ -480,15 +508,15 @@ private theorem mprogOkF_bind_inv_aux {callees : CalleeEnv} {ro : List SepRegion
           simp only [MProg.tailCall_bind] at heq; cases heq
           exact .tailCall hcall hpre hret
       | _ => cases heq
-  | tailCallIndirect hcall hpre hret =>
+  | tailCallIndirect hcall hsret hpre hret =>
       intro α p f heq
       cases p with
       | ret a0 =>
           rw [MProg.ret_bind] at heq
-          exact wpFrameF_ret (heq ▸ .tailCallIndirect hcall hpre hret)
+          exact wpFrameF_ret (heq ▸ .tailCallIndirect hcall hsret hpre hret)
       | tailCallIndirect target' args' =>
           simp only [MProg.tailCallIndirect_bind] at heq; cases heq
-          exact .tailCallIndirect hcall hpre hret
+          exact .tailCallIndirect hcall hsret hpre hret
       | _ => cases heq
   | callNoRet hcall hpre hfalse =>
       intro α p f heq
@@ -617,6 +645,7 @@ theorem MProgOkF.of_evalMProgPure {callees : CalleeEnv} {ro : List SepRegion}
   | stxrOp _ _ _ _ => simp [evalMProgPure] at heval
   | call _ _ _ _ => simp [evalMProgPure] at heval
   | callIndirect _ _ _ _ => simp [evalMProgPure] at heval
+  | callIndirectSret _ _ _ _ => simp [evalMProgPure] at heval
   | tailCall _ _ => simp [evalMProgPure] at heval
   | tailCallIndirect _ _ => simp [evalMProgPure] at heval
   | callNoRet _ _ => simp [evalMProgPure] at heval
@@ -773,9 +802,22 @@ theorem MProgOkF.of_typedRefines {callees : CalleeEnv} {ro : List SepRegion}
   | callIndirect _ ih =>
       generalize hp : MProg.callIndirect _ _ _ _ = p0 at hok
       induction hok with
-      | callIndirect hc hpre hpost hk _ =>
+      | callIndirect hc hsret hpre hpost hk _ =>
           cases hp
-          exact .callIndirect hc hpre hpost
+          exact .callIndirect hc hsret hpre hpost
+            (fun rv hlen hall => ih rv ⟨hlen, hall⟩ (hk rv hlen hall))
+      | bupd_frame h _ ihb => exact .bupd_frame h (ihb hp)
+      | pure_left _ ihp => exact .pure_left fun hφ => ihp hφ hp
+      | exists_left _ ihe => exact .exists_left fun x => ihe x hp
+      | materialize_uninit addr len _ ihm =>
+          exact .materialize_uninit addr len fun bs hbs => ihm bs hbs hp
+      | _ => cases hp
+  | callIndirectSret _ ih =>
+      generalize hp : MProg.callIndirectSret _ _ _ _ = p0 at hok
+      induction hok with
+      | callIndirectSret hc hsret hpre hpost hk _ =>
+          cases hp
+          exact .callIndirectSret hc hsret hpre hpost
             (fun rv hlen hall => ih rv ⟨hlen, hall⟩ (hk rv hlen hall))
       | bupd_frame h _ ihb => exact .bupd_frame h (ihb hp)
       | pure_left _ ihp => exact .pure_left fun hφ => ihp hφ hp
@@ -982,15 +1024,25 @@ private theorem mprogOkF_evalMProgPure_inv_aux
           exact hcont _ (heq ▸ .call hc hp hq hk)
       | fail | call _ _ _ _ => simp [evalMProgPure] at heval
       | _ => cases heq
-  | callIndirect hc hp hq hk _ =>
+  | callIndirect hc hsret hp hq hk _ =>
       intro α pInline k a rwSrc' pBin rwBin QBin heq heval hcont
       cases pInline with
       | ret a0 =>
           simp only [evalMProgPure, Option.some.injEq, Prod.mk.injEq] at heval
           rcases heval with ⟨rfl, rfl⟩
           rw [MProg.ret_bind] at heq
-          exact hcont _ (heq ▸ .callIndirect hc hp hq hk)
+          exact hcont _ (heq ▸ .callIndirect hc hsret hp hq hk)
       | fail | callIndirect _ _ _ _ => simp [evalMProgPure] at heval
+      | _ => cases heq
+  | callIndirectSret hc hsret hp hq hk _ =>
+      intro α pInline k a rwSrc' pBin rwBin QBin heq heval hcont
+      cases pInline with
+      | ret a0 =>
+          simp only [evalMProgPure, Option.some.injEq, Prod.mk.injEq] at heval
+          rcases heval with ⟨rfl, rfl⟩
+          rw [MProg.ret_bind] at heq
+          exact hcont _ (heq ▸ .callIndirectSret hc hsret hp hq hk)
+      | fail | callIndirectSret _ _ _ _ => simp [evalMProgPure] at heval
       | _ => cases heq
   | tailCall hc hp hret =>
       intro α pInline k a rwSrc' pBin rwBin QBin heq heval hcont
@@ -1002,14 +1054,14 @@ private theorem mprogOkF_evalMProgPure_inv_aux
           exact hcont _ (heq ▸ .tailCall hc hp hret)
       | fail | tailCall _ _ => simp [evalMProgPure] at heval
       | _ => cases heq
-  | tailCallIndirect hc hp hret =>
+  | tailCallIndirect hc hsret hp hret =>
       intro α pInline k a rwSrc' pBin rwBin QBin heq heval hcont
       cases pInline with
       | ret a0 =>
           simp only [evalMProgPure, Option.some.injEq, Prod.mk.injEq] at heval
           rcases heval with ⟨rfl, rfl⟩
           rw [MProg.ret_bind] at heq
-          exact hcont _ (heq ▸ .tailCallIndirect hc hp hret)
+          exact hcont _ (heq ▸ .tailCallIndirect hc hsret hp hret)
       | fail | tailCallIndirect _ _ => simp [evalMProgPure] at heval
       | _ => cases heq
   | callNoRet hc hp hf =>
@@ -1048,12 +1100,13 @@ theorem MProgOkF.noTail_weaken {α : Type} {callees : CalleeEnv} {ro : List SepR
   | casOp hal hr hw _ ih => exact .casOp hal hr hw ih
   | stxrOp hal hl hr hw hfuel _ _ ihS ihF => exact .stxrOp hal hl hr hw hfuel ihS ihF
   | call hc hp hq _ ih => exact .call hc hp hq ih
-  | callIndirect hc hp hq _ ih => exact .callIndirect hc hp hq ih
+  | callIndirect hc hsret hp hq _ ih => exact .callIndirect hc hsret hp hq ih
+  | callIndirectSret hc hsret hp hq _ ih => exact .callIndirectSret hc hsret hp hq ih
   | tailCall hc hp hret =>
       exact .tailCall hc (Entails.trans hp (bupd_mono (htr _ _)))
         (fun rv => Entails.trans (hret rv) (pure_elim False.elim))
-  | tailCallIndirect hc hp hret =>
-      exact .tailCallIndirect hc (Entails.trans hp (bupd_mono (htr _ _)))
+  | tailCallIndirect hc hsret hp hret =>
+      exact .tailCallIndirect hc hsret (Entails.trans hp (bupd_mono (htr _ _)))
         (fun rv => Entails.trans (hret rv) (pure_elim False.elim))
   | callNoRet hc hp hf => exact .callNoRet hc hp hf
   | bupd_frame hu _ ih => exact .bupd_frame hu ih
@@ -1217,12 +1270,13 @@ theorem MProgSimEnv.refl {α : Type} (callees : CalleeEnv) (ro : List SepRegion)
   | casOp hal hr hw _ ih => exact .casOp hal hr hw ih
   | stxrOp hal hl hr hw hfuel _ _ ihS ihF => exact .stxrOp hal hl hr hw hfuel ihS ihF
   | call hc hp hq _ ih => exact .call hc hp hq ih
-  | callIndirect hc hp hq _ ih => exact .callIndirect hc hp hq ih
+  | callIndirect hc hsret hp hq _ ih => exact .callIndirect hc hsret hp hq ih
+  | callIndirectSret hc hsret hp hq _ ih => exact .callIndirectSret hc hsret hp hq ih
   | tailCall hc hp hret =>
       exact .tailCall hc (goal_bupd_trans _ _ _ hp (hTail.2 _ _))
         (fun rv => Entails.trans (hret rv) (hTail.1 rv))
-  | tailCallIndirect hc hp hret =>
-      exact .tailCallIndirect hc (goal_bupd_trans _ _ _ hp (hTail.2 _ _))
+  | tailCallIndirect hc hsret hp hret =>
+      exact .tailCallIndirect hc hsret (goal_bupd_trans _ _ _ hp (hTail.2 _ _))
         (fun rv => Entails.trans (hret rv) (hTail.1 rv))
   | callNoRet hc hp hf => exact .callNoRet hc hp hf
   | bupd_frame hu _ ih => exact .bupd_frame hu ih
@@ -2496,7 +2550,7 @@ theorem bv64_sub_add_ofNat_toNat (b0 : BitVec 64) {n : Nat} (hn : n < 2 ^ 64) :
     rw [BitVec.add_comm, BitVec.add_sub_cancel]
   rw [hsub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
 
-/-! ## 6. End-to-End `Carbon.AbiCallOk` Cross-Opt Lifting Theorems -/
+/-! ## 6. End-to-End `AtomSep.AbiCallOk` Cross-Opt Lifting Theorems -/
 
 /-- Helper collapsing the postcondition existential of `MProgSimEnv` into `MProgOk`'s target
     postcondition via `hpost`. -/
@@ -2540,10 +2594,10 @@ private theorem crossOpt_mprogOk_post {cBin : CalleeEnv} {roBin : List SepRegion
   subst hrv
   exact hpost rvSrc rwSrc' rwBin' hR'
 
-/-- Standard-ABI (`x0..x(n-1)`) end-to-end `CodeAtom → Carbon.AbiCallOk` cross-optimization
+/-- Standard-ABI (`x0..x(n-1)`) end-to-end `CodeAtom → AtomSep.AbiCallOk` cross-optimization
     lifting theorem: verify a clean high-level `srcProg` ONCE in `MProgOkF`, prove `MProgSimEnv`
     to the target binary's `binHigh` (handling differing `CalleeEnv`s, `ro` tables, stack
-    `allocas`, and loop layouts), and obtain `Carbon.AbiCallOk` for the target binary. -/
+    `allocas`, and loop layouts), and obtain `AtomSep.AbiCallOk` for the target binary. -/
 theorem liftFnAtom_crossOpt_monadic_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
@@ -2568,7 +2622,7 @@ theorem liftFnAtom_crossOpt_monadic_sound
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs calleesBin m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs calleesBin m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwBinIn rb) ∗ regionsOwn (roBin rb) ∗ frameIn rb))
     (hR0 : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2633,7 +2687,7 @@ theorem liftFnAtom_crossOpt_monadic_sound_alloca
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs calleesBin m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs calleesBin m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwBinIn rb) ∗ regionsOwn (roBin rb) ∗ frameIn rb))
     (hR0 : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2713,7 +2767,7 @@ theorem liftFnAtom_crossOpt_monadic_sound_alloca_bounds
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs calleesBin m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs calleesBin m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwBinIn rb) ∗ regionsOwn (roBin rb) ∗ frameIn rb))
     (hR0 : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2764,7 +2818,7 @@ theorem liftFnAtom_crossOpt_monadic_sound_alloca_bounds
   exact crossOpt_mprogOk_post hbin
     (fun rv rwSrc' rwBin' hR' => hpost rb ab rv rwSrc' rwBin' hab hdisj hR')
 
-/-- Indirect-result (`x8` `sret`) end-to-end `CodeAtom → Carbon.AbiCallOk` cross-optimization
+/-- Indirect-result (`x8` `sret`) end-to-end `CodeAtom → AtomSep.AbiCallOk` cross-optimization
     lifting theorem (for Rust functions returning structs/enums via `x8`). -/
 theorem liftFnAtom_crossOpt_monadic_sret_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -2790,7 +2844,7 @@ theorem liftFnAtom_crossOpt_monadic_sret_sound
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs calleesBin m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs calleesBin m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwBinIn rb) ∗ regionsOwn (roBin rb) ∗ frameIn rb))
     (hR0 : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2854,7 +2908,7 @@ theorem liftFnAtom_crossOpt_monadic_sret_sound_alloca
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs calleesBin m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs calleesBin m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwBinIn rb) ∗ regionsOwn (roBin rb) ∗ frameIn rb))
     (hR0 : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2933,7 +2987,7 @@ theorem liftFnAtom_crossOpt_monadic_sret_sound_alloca_bounds
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs calleesBin m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs calleesBin m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwBinIn rb) ∗ regionsOwn (roBin rb) ∗ frameIn rb))
     (hR0 : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),

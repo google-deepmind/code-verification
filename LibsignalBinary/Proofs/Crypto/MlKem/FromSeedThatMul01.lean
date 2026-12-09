@@ -38,8 +38,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedThatMul01
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac SepProp MachineRegs Reaches regsOwn ptsTo)
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep (Dfrac SepProp MachineRegs Reaches regsOwn ptsTo)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
 )
@@ -95,7 +95,7 @@ theorem mono_ptsTo_bytes {onExit : ProcessOutcome → Prop} {pc ptr : BitVec 64}
     {dq : Dfrac} {bs1 bs2 : List (BitVec 8)} {P Q : SepProp} {post : BitVec 64 → SepProp}
     (hbs : bs1 = bs2)
     (hcont : Reaches onExit pc (ptsTo ptr dq bs2 ∗ Q) post)
-    (hperm : P ⊢ ptsTo ptr dq bs1 ∗ Q := by sep_cancel; exact Carbon.Entails.refl _) :
+    (hperm : P ⊢ ptsTo ptr dq bs1 ∗ Q := by sep_cancel; exact AtomSep.Entails.refl _) :
     Reaches onExit pc P post := by
   refine Reaches.mono_pre hperm ?_
   rw [hbs]; exact hcont
@@ -103,7 +103,7 @@ theorem mono_ptsTo_bytes {onExit : ProcessOutcome → Prop} {pc ptr : BitVec 64}
 theorem with_goal_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {r : MachineRegs} {P Q : SepProp} {post : BitVec 64 → SepProp}
     (h : let rb' := r; Reaches onExit pc (regsOwn rb' ∗ Q) post)
-    (hperm : P ⊢ regsOwn r ∗ Q := by sep_cancel; exact Carbon.Entails.refl _) :
+    (hperm : P ⊢ regsOwn r ∗ Q := by sep_cancel; exact AtomSep.Entails.refl _) :
     Reaches onExit pc P post :=
   Reaches.mono_pre hperm h
 

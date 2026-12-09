@@ -24,7 +24,7 @@ public import Arm64.Trusted.Pure.Ascii
 
 @[expose] public section
 
-namespace Carbon.Pure
+namespace AtomSep.Pure
 
 /-! ## Pure ASCII Case Conversion -/
 
@@ -170,4 +170,4 @@ theorem lut256_lookup_eq {lut : List (BitVec 8)} {f : BitVec 8 → BitVec 8}
     simp
   rwa [hb] at h
 
-end Carbon.Pure
+end AtomSep.Pure

@@ -9,12 +9,7 @@ limitations under the License.
 
 module
 
-public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.DefsI0
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.DefsReal -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.I0Laws
-public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.PtNoCollision
-public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.NoFullExplains
-public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvNoCollision
 public import BugInjection.Proofs.Spec.Common.CoinsFresh
 public import BugInjection.Framework.CliShapePlaced -- proof-setup: allow-public-import
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.PtNoCollisionReal
@@ -26,8 +21,7 @@ import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvNoCollisionR
 
 Assembles `not_explains_full_real`, `not_nextEventCollides_send_real`, and
 `not_nextEventCollides_recv_real` under `evictedCompFitsReal` and `RealSpqrMatch` to prove
-`spec_half_real` and `not_signalSessionSecureReal_of_implHalf` (alongside the Stage 4
-`spec_half_pinned` and `not_signalSessionSecurePlaced_of_implHalf`) for `EvictedChainSkippedKeyCli`.
+`spec_half_real` and `not_signalSessionSecureReal_of_implHalf` for `EvictedChainSkippedKeyCli`.
 -/
 
 @[expose] public section
@@ -43,60 +37,15 @@ open DY.Libsignal.Composed.Refinement.Cli (CoinsFresh NextEventCollides)
 open Symbolic.BugInjection
   (cliCompShape cliCompShapeReal cliCompShapeRealSpec
    not_signalSessionSecureReal_of_realSpec_witness)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.DefsI0
-  (evictedI0 evictedHooks0)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.I0Laws
-  (evictedI0_externContractsHoldCli evictedI0_hooksAgree)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.PtNoCollision
-  (not_nextEventCollides_send)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.NoFullExplains
-  (not_explains_full)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvNoCollision
-  (not_nextEventCollides_recv)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.PtNoCollisionReal
   (not_nextEventCollides_send_real)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.NoFullExplainsReal
   (not_explains_full_real)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvNoCollisionReal
   (not_nextEventCollides_recv_real)
-abbrev evictedCompFitsPinned : cliCompShape.Interp → ProtocolSetup → Prop :=
-  Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.DefsI0.evictedCompFitsPinned
 
 abbrev evictedCompFitsReal : cliCompShape.Interp → ProtocolSetup → Prop :=
   Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.DefsReal.evictedCompFitsReal
-
-theorem evictedCompFitsPinned_sub_fits :
-    ∀ iw r, evictedCompFitsPinned iw r →
-      Symbolic.BugInjection.Synthetic.Witnesses.EvictedChainSkippedKeyCli.fits iw r :=
-  Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.I0Laws.evictedCompFitsPinned_sub_fits
-
-theorem evictedCompFitsPinned_satisfiable :
-    ∃ iw r, evictedCompFitsPinned iw r :=
-  Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.I0Laws.evictedCompFitsPinned_satisfiable
-
-theorem spec_half_pinned :
-    cliCompShape.SpecHalf evictedCompFitsPinned
-      Symbolic.BugInjection.Synthetic.Witnesses.EvictedChainSkippedKeyCli.trace := by
-  intro ⟨interp, W⟩ r hfit
-  have hbase := hfit.1
-  obtain ⟨⟨hc, hi_eq, _, _, _, _⟩, _, _⟩ := hfit
-  subst hi_eq
-  refine ⟨hc.1, ?_⟩
-  intro S _ hor
-  have hfit0 : evictedCompFitsPinned (evictedI0, evictedHooks0) r :=
-    ⟨hbase, evictedI0_externContractsHoldCli, evictedI0_hooksAgree⟩
-  rcases hor with ⟨g, ss, vis, hex⟩ | ⟨evs₁, ev, evs₂, g, ss, vis, hsplit, hex, hcol⟩
-  · exact not_explains_full r S g ss vis hfit0 hex
-  · cases hcmd : ev.cmd with
-    | init _ _ | keygen _ _ =>
-      unfold NextEventCollides at hcol
-      rw [hcmd] at hcol
-      exact hcol
-    | send peer =>
-      exact not_nextEventCollides_send r S g ss vis evs₁ ev evs₂ hfit0 hsplit hex ⟨peer, hcmd⟩ hcol
-    | recv peer =>
-      exact not_nextEventCollides_recv r S g ss vis evs₁ ev evs₂ hfit0
-        (fun g' ss' vis' => not_explains_full r S g' ss' vis' hfit0) hsplit hex ⟨peer, hcmd⟩ hcol
 
 theorem coinsFresh_evTrace_real :
     ∀ iw r, evictedCompFitsReal iw r →

@@ -75,8 +75,7 @@ theorem noRatchet_decryptWitness_of_seedKnown_at
     (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes g_rw.sess)
     (hpq : PqFromHonest sent body) (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
     (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms₁ body) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hver₀ : msg₀.version = messageVersion) (hrk₀ : msg₀.ratchetKey = rk)
-    (hMacBytes : body.drop (body.length - 8) =
+    (hver₀ : msg₀.version = messageVersion) (hrk₀ : msg₀.ratchetKey = rk) (hMacBytes : body.drop (body.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st.peerIk st.myIk msg₀.wire))
     (hPeerK : st.peerIk.AttackerKnows (runTraceMoves r₀ ms₁)) (hMyK : st.myIk.AttackerKnows (runTraceMoves r₀ ms₁))
     (hDecOk : interpretation DY.Libsignal.Refinement.aesCbcDecryptSymbol
@@ -139,8 +138,7 @@ theorem noRatchet_decryptWitness_of_authentic_at
     recBytes body rec st st g_rw t₀ msg₀ m newPqrState pqrKey
     hst hrecBytes hrel rfl hcanon_q ht₀ hparse₀ htry hempty hrecv_spqr
   obtain ⟨spqrMsgIdx, spqr', key, hspqr_step, hspqr'_gam, _⟩ := hOut.exists_step
-  exact ⟨t₀, msg₀, pqSalt, ptTerm, spqr', key, spqrMsgIdx,
-    ht₀, hpqSalt_kn, ht₀.1, hparse₀, hver₀, hrk₀, rfl,
+  exact ⟨t₀, msg₀, pqSalt, ptTerm, spqr', key, spqrMsgIdx, ht₀, hpqSalt_kn, ht₀.1, hparse₀, hver₀, hrk₀, rfl,
     hspqr_step, hspqr'_gam, hmac₀, hdec₀, ht₀.2.1, hpt_gam⟩
 
 theorem noRatchet_decryptWitness_of_g1_disj_at
@@ -158,8 +156,7 @@ theorem noRatchet_decryptWitness_of_g1_disj_at
     (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes g_rw.sess)
     (hpq : PqFromHonest sent body) (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
     (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms₁ body) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hver₀ : msg₀.version = messageVersion) (hrk₀ : msg₀.ratchetKey = rk)
-    (hMacBytes : body.drop (body.length - 8) =
+    (hver₀ : msg₀.version = messageVersion) (hrk₀ : msg₀.ratchetKey = rk) (hMacBytes : body.drop (body.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st.peerIk st.myIk msg₀.wire))
     (hPeerK : st.peerIk.AttackerKnows (runTraceMoves r₀ ms₁)) (hMyK : st.myIk.AttackerKnows (runTraceMoves r₀ ms₁))
     (hDecOk : interpretation DY.Libsignal.Refinement.aesCbcDecryptSymbol
@@ -167,8 +164,7 @@ theorem noRatchet_decryptWitness_of_g1_disj_at
        (gamma interpretation S g (trMsgKeys k_own seed).iv).take 16] = some pt)
     (hrecv_spqr : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
       g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
-    (hDisj : seed.AttackerKnows (runTraceMoves r₀ ms₁) ∨
-      ∃ salt ∈ honestSalts r₀ ms₁,
+    (hDisj : seed.AttackerKnows (runTraceMoves r₀ ms₁) ∨ ∃ salt ∈ honestSalts r₀ ms₁,
         AuthenticDecryptRepB3St interpretation r₀ S g ms₁ body pt t₀ msg₀ st salt seed ∧
         gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st.peerIk st.myIk msg₀.wire) =
           gamma interpretation S g (computeMac (trMsgKeys salt seed).macKey st.peerIk st.myIk msg₀.wire) ∧
@@ -185,8 +181,7 @@ theorem noRatchet_decryptWitness_of_g1_disj_at
       msg'.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg'.wire ∧
       DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv msg'.ciphertext = some ptTerm ∧
       gamma interpretation S g t' = body ∧ gamma interpretation S g ptTerm = pt :=
-  hDisj.elim
-    (noRatchet_decryptWitness_of_seedKnown_at interpretation hCrypto r₀ S hS g p stateIdx ms₁ evs sent
+  hDisj.elim (noRatchet_decryptWitness_of_seedKnown_at interpretation hCrypto r₀ S hS g p stateIdx ms₁ evs sent
       recBytes body pt rec st g_rw t₀ msg₀ m rk seed k_own newPqrState pqrKey
       hmp hfit hsent hrecBytes hrel hst hcanon_q hpq htry ht₀ hparse₀ hver₀ hrk₀
       hMacBytes hPeerK hMyK hDecOk hrecv_spqr)

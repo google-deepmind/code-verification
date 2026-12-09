@@ -401,15 +401,15 @@ theorem byteLane64_leWord64_mirrorCtrlBytes {entries : List BucketEntry} {pos la
 
 theorem readSlice_mirrorCtrlBytes_eq {entries : List BucketEntry} {pos : Nat}
     (hb : entries.length = 4 ∨ 8 ≤ entries.length) (hpos : pos < entries.length) :
-    Carbon.Pure.readSlice (mirrorCtrlBytes entries.length (entries.map BucketEntry.ctrlByte)) pos 8 =
+    AtomSep.Pure.readSlice (mirrorCtrlBytes entries.length (entries.map BucketEntry.ctrlByte)) pos 8 =
       (List.range 8).map (groupLaneByte entries pos) := by
   have hlen : (mirrorCtrlBytes entries.length (entries.map BucketEntry.ctrlByte)).length =
       entries.length + 8 := mirrorCtrlBytes_length (List.length_map _) hb
   apply List.ext_getElem
-  · rw [Carbon.Pure.readSlice_length (by omega)]; simp
+  · rw [AtomSep.Pure.readSlice_length (by omega)]; simp
   · intro i hi1 _hi2
-    rw [Carbon.Pure.readSlice_length (by omega)] at hi1
-    simp only [Carbon.Pure.readSlice, List.getElem_take, List.getElem_drop,
+    rw [AtomSep.Pure.readSlice_length (by omega)] at hi1
+    simp only [AtomSep.Pure.readSlice, List.getElem_take, List.getElem_drop,
                List.getElem_map, List.getElem_range]
     exact mirrorCtrlBytes_getElem_groupLaneByte hb hpos hi1
 

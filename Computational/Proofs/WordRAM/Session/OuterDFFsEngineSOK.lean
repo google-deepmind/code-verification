@@ -176,106 +176,9 @@ theorem compilePureAuxExpr_fsMulti_eq_fsPure {ℓ : ℕ} {Pt : Type} [DecidableE
     ∀ {Γ : List (Ty (prngSigAt ℓ Pt))} {t : Ty (prngSigAt ℓ Pt)}
       (e : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ t),
       compilePureAuxExpr (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 sampBV) e =
-        compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV) e
-  | _, _, .var _ => rfl
-  | _, _, .unit => rfl
-  | _, _, .bool _ => rfl
-  | _, _, .nat _ => rfl
-  | _, _, .add a b => congrArg₂ Expr.add
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b)
-  | _, _, .sub a b => congrArg₂ Expr.sub
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b)
-  | _, _, .mulK k a => congrArg (Expr.mulK k)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-  | _, _, .divK k a => congrArg (Expr.divK k)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-  | _, _, .modK k a => congrArg (Expr.modK k)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-  | _, _, .lt a b => congrArg₂ Expr.lt
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b)
-  | _, _, .eqN a b => congrArg₂ Expr.eqN
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b)
-  | _, _, .not a => congrArg Expr.not
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-  | _, _, .and a b => congrArg₂ Expr.and
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b)
-  | _, _, .ite c a b =>
-      have hc := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV c
-      have ha := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a
-      have hb := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b
-      by simp only [compilePureAuxExpr, hc, ha, hb]; rfl
-  | _, _, .pair a b => congrArg₂ Expr.pair
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b)
-  | _, _, .fst a => congrArg Expr.fst
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-  | _, _, .snd a => congrArg Expr.snd
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-  | _, _, .inl a => congrArg Expr.inl
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-  | _, _, .inr a => congrArg Expr.inr
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-  | _, _, .none => rfl
-  | _, _, .some a => congrArg Expr.some
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-  | _, _, .caseOpt e n s =>
-      have he := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV e
-      have hn := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV n
-      have hs := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV s
-      by simp only [compilePureAuxExpr, he, hn, hs]; rfl
-  | _, _, .caseSum e l r =>
-      have he := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV e
-      have hl := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV l
-      have hr := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV r
-      by simp only [compilePureAuxExpr, he, hl, hr]; rfl
-  | _, _, .letE e b => congrArg₂ Expr.letE
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV e)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b)
-  | _, _, .op _ a =>
-      have ha := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a
-      by simp only [compilePureAuxExpr, ha]; rfl
-  | _, _, .nil => rfl
-  | _, _, .cons a b => congrArg₂ Expr.cons
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b)
-  | _, _, .len a => congrArg Expr.len
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-  | _, _, .take a b => congrArg₂ Expr.take
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b)
-  | _, _, .appendL k a b => congrArg₂ (Expr.appendL k)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b)
-  | _, _, .findB k a b => congrArg₂ (Expr.findB k)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b)
-  | _, _, .anyB k a b => congrArg₂ (Expr.anyB k)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b)
-  | _, _, .mapB k a b => congrArg₂ (Expr.mapB k)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b)
-  | _, _, .foldrB k a b c =>
-      have ha := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a
-      have hb := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b
-      have hc := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV c
-      by simp only [compilePureAuxExpr, ha, hb, hc]; rfl
-  | _, _, .tconst a => congrArg Expr.tconst
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-  | _, _, .tget a b => congrArg₂ Expr.tget
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a)
-      (compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b)
-  | _, _, .tset a b c =>
-      have ha := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV a
-      have hb := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV b
-      have hc := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 sampBV c
-      by simp only [compilePureAuxExpr, ha, hb, hc]; rfl
-
+        compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV) e := by
+  intro Γ t e
+  induction e <;> simp only [compilePureAuxExpr, *] <;> rfl
 
 section AutoVars
 
@@ -284,34 +187,35 @@ variable {ℓ : ℕ} {w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero 
 local notation "SOKw" => SessOK w (aEnc ℓ Pt)
 local notation "sSig" => atomicSig ℓ Pt
 local notation "sEnc" => aEnc ℓ Pt
+local notation "fsMapCtx" Γ:arg => mapCtx (fSortCKA ℓ Pt) (Ty.prod IdKey IdKey) Γ
+local notation "fsIf" => CryptoGames.SM.Construction.fsaeadMultiHeaderAdIface (BitVec 256)
+  (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256)
+  (BitVec 256) (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+  (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+  ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
 
 /-- Vacuous `SubstSrcOK` discharge when `P` is contradictory (`0` work, `0` elaboration of `c`). -/
 theorem SubstSrcOK.of_false
- {ιW : Type} {W : OracleSpec ιW}
- {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
- {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
- {I : Iface (sSig) (unifSpec + W)} {hw0 : 0 < w}
- {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
- (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
- {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
- (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
- (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
- {S₁ : Sig} {O₁ : Ops S₁} {ι₁ : Type} {T₁ : OracleSpec ι₁}
- {I₁ : Iface S₁ T₁} {I₂ : Iface (sSig) T₁}
- {auxT rStTy : Ty (sSig)}
- (M : PureAuxBundle S₁ (sSig) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ I₂ auxT)
- {mapSamp : ∀ (s : I₂.smp.Samp) {Δ : List (Ty (sSig))},
- Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₂.smp.sDom s) →
- Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₂.smp.sTy s)}
- {qImpl : (g : I₂.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
- [I₂.dom g, rStTy] (.prod (I₂.cod g) rStTy)}
- {Γ : List (Ty S₁)} {Δ : List (Ty (sSig))} {t : Ty S₁}
- {envMap : ∀ ⦃u⦄, Var (mapCtx M.fSort auxT Γ) u →
- Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
- {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
- {P : Env Δ → Prop} {c : Comp O₁ I₁ Γ t}
- {Q : Env Δ → (Ty.prod (mapTy M.fSort t) rStTy).denote → Prop} {B : ℕ}
- (hFalse : ∀ ρ, P ρ → False) :
+    {ιW : Type} {W : OracleSpec ιW} {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    {I : Iface (sSig) (unifSpec + W)} {hw0 : 0 < w}
+    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
+    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
+    {S₁ : Sig} {O₁ : Ops S₁} {ι₁ : Type} {T₁ : OracleSpec ι₁}
+    {I₁ : Iface S₁ T₁} {I₂ : Iface (sSig) T₁} {auxT rStTy : Ty (sSig)}
+    (M : PureAuxBundle S₁ (sSig) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ I₂ auxT)
+    {mapSamp : ∀ (s : I₂.smp.Samp) {Δ : List (Ty (sSig))},
+      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₂.smp.sDom s) →
+      Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₂.smp.sTy s)}
+    {qImpl : (g : I₂.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) [I₂.dom g, rStTy] (.prod (I₂.cod g) rStTy)}
+    {Γ : List (Ty S₁)} {Δ : List (Ty (sSig))} {t : Ty S₁}
+    {envMap : ∀ ⦃u⦄, Var (mapCtx M.fSort auxT Γ) u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
+    {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy} {P : Env Δ → Prop} {c : Comp O₁ I₁ Γ t}
+    {Q : Env Δ → (Ty.prod (mapTy M.fSort t) rStTy).denote → Prop} {B : ℕ}
+    (hFalse : ∀ ρ, P ρ → False) :
     SubstSrcOK K decT hw0 (sEnc) Ans Wd M mapSamp qImpl envMap rExpr P c Q B :=
   .direct (SubstOK.of_false hFalse (compilePureAuxComp M c) B)
 
@@ -319,425 +223,235 @@ theorem SubstSrcOK.of_false
 `EnvFitsW w (aEnc ℓ Pt) ρ₀`, collapsing environment quantification and exposing `ValFitsW` on all
 bound variables at zero cost. -/
 theorem SubstSrcOK.pointwise
- {ιW : Type} {W : OracleSpec ιW}
- {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
- {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
- {I : Iface (sSig) (unifSpec + W)} {hw0 : 0 < w}
- {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
- (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
- {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
- (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
- (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
- {S₁ : Sig} {O₁ : Ops S₁} {ι₁ : Type} {T₁ : OracleSpec ι₁}
- {I₁ : Iface S₁ T₁} {I₂ : Iface (sSig) T₁}
- {auxT rStTy : Ty (sSig)}
- (M : PureAuxBundle S₁ (sSig) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ I₂ auxT)
- {mapSamp : ∀ (s : I₂.smp.Samp) {Δ : List (Ty (sSig))},
- Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₂.smp.sDom s) →
- Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₂.smp.sTy s)}
- {qImpl : (g : I₂.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
- [I₂.dom g, rStTy] (.prod (I₂.cod g) rStTy)}
- {Γ : List (Ty S₁)} {Δ : List (Ty (sSig))} {t : Ty S₁}
- {envMap : ∀ ⦃u⦄, Var (mapCtx M.fSort auxT Γ) u →
- Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
- {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy}
- {P : Env Δ → Prop} {c : Comp O₁ I₁ Γ t}
- {Q : Env Δ → (Ty.prod (mapTy M.fSort t) rStTy).denote → Prop} {B : ℕ}
- (h : ∀ ρ₀ : Env Δ, P ρ₀ → EnvFitsW w (sEnc) ρ₀ → SubstSrcOK K decT hw0 (sEnc) Ans Wd M mapSamp qImpl envMap rExpr
- (fun ρ => ρ = ρ₀) c (fun _ y => Q ρ₀ y) B) :
+    {ιW : Type} {W : OracleSpec ιW} {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    {I : Iface (sSig) (unifSpec + W)} {hw0 : 0 < w}
+    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
+    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
+    {S₁ : Sig} {O₁ : Ops S₁} {ι₁ : Type} {T₁ : OracleSpec ι₁}
+    {I₁ : Iface S₁ T₁} {I₂ : Iface (sSig) T₁} {auxT rStTy : Ty (sSig)}
+    (M : PureAuxBundle S₁ (sSig) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ I₂ auxT)
+    {mapSamp : ∀ (s : I₂.smp.Samp) {Δ : List (Ty (sSig))},
+      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₂.smp.sDom s) →
+      Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₂.smp.sTy s)}
+    {qImpl : (g : I₂.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) [I₂.dom g, rStTy] (.prod (I₂.cod g) rStTy)}
+    {Γ : List (Ty S₁)} {Δ : List (Ty (sSig))} {t : Ty S₁}
+    {envMap : ∀ ⦃u⦄, Var (mapCtx M.fSort auxT Γ) u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
+    {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ rStTy} {P : Env Δ → Prop} {c : Comp O₁ I₁ Γ t}
+    {Q : Env Δ → (Ty.prod (mapTy M.fSort t) rStTy).denote → Prop} {B : ℕ}
+    (h : ∀ ρ₀ : Env Δ, P ρ₀ → EnvFitsW w (sEnc) ρ₀ → SubstSrcOK K decT hw0 (sEnc) Ans Wd M mapSamp qImpl envMap rExpr
+      (fun ρ => ρ = ρ₀) c (fun _ y => Q ρ₀ y) B) :
     SubstSrcOK K decT hw0 (sEnc) Ans Wd M mapSamp qImpl envMap rExpr P c Q B :=
   .direct (.direct {
     fits := fun ρ hp hρ => (h ρ hp hρ).sessOK.fits ρ rfl hρ
     post := fun ρ hp hρ y hy => (h ρ hp hρ).sessOK.post ρ rfl hρ y hy
-    dyn := fun ρ hp hρ => (h ρ hp hρ).sessOK.dyn ρ rfl hρ
-  })
+    dyn := fun ρ hp hρ => (h ρ hp hρ).sessOK.dyn ρ rfl hρ })
+
+section FsCombinators
+
+variable {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+  {idOf : Party → IdentityKey} {hw0 : 0 < w}
+  {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
+  {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+    (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
+
+local notation "aFig8" => atomicFig8Ops ℓ Pt C Dh encPt encT lam
+local notation "fsOps" B0:arg => fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0
+local notation "fsPB" B0:arg => fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))
+local notation "fsMB" qep':arg qR:arg B0:arg => fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))
+local notation "fsRQ" stage:arg la:arg sIdx:arg qR:arg => routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR
+
+private theorem liftReE_subst_fsPure
+    {qep' qR B0 : ℕ} {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty sSig)} {t : Ty (prngSigAt ℓ Pt)}
+    {envMap : ∀ ⦃u⦄, Var (fsMapCtx Γ) u → Expr aFig8 Δ u}
+    (hwEnv : ∀ ⦃u⦄ (v : Var (fsMapCtx Γ) u), isWireOnly (envMap v) = true)
+    {P₀ : Env (fsMapCtx Γ) → Prop} {e : Expr (fsOps B0) Γ t}
+    {Q₀ : Env (fsMapCtx Γ) → (mapTy (fSortCKA ℓ Pt) t).denote → Prop}
+    {P : Env Δ → Prop} {B : ℕ}
+    (he : SOKw Ans Wd P₀ (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
+      (compilePureAuxExpr (fsPB B0) e)) Q₀ B)
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → P₀ (evalEnvMap envMap ρ)) :
+    SOKw Ans Wd P (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
+      (substExpr envMap (compilePureAuxExpr (fsMB qep' qR B0) e)))
+      (fun ρ v => Q₀ (evalEnvMap envMap ρ) v) B := by
+  have hEq := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)) e
+  have h0 := SessOK.liftReE_substExpr_wire envMap hwEnv (hEq.symm ▸ he)
+  exact { fits := fun ρ hp hρ => h0.fits ρ (hPre ρ hp hρ) hρ
+          post := fun ρ hp hρ y hy => h0.post ρ (hPre ρ hp hρ) hρ y hy
+          dyn := fun ρ hp hρ => h0.dyn ρ (hPre ρ hp hρ) hρ }
+
+private theorem liftReE_subst_noOp_fs
+    {qep' qR B0 : ℕ} {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty sSig)} {t : Ty (prngSigAt ℓ Pt)}
+    {envMap : ∀ ⦃u⦄, Var (fsMapCtx Γ) u → Expr aFig8 Δ u}
+    (hwEnv : ∀ ⦃u⦄ (v : Var (fsMapCtx Γ) u), isWireOnly (envMap v) = true)
+    {P : Env Δ → Prop} (e : Expr (fsOps B0) Γ t) (heNo : noOpExpr e = true)
+    (heFit : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (compilePureAuxExpr (fsPB B0) e) (evalEnvMap envMap ρ)) :
+    SOKw Ans Wd P (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
+      (substExpr envMap (compilePureAuxExpr (fsMB qep' qR B0) e)))
+      (fun ρ v => (compilePureAuxExpr (fsPB B0) e).eval (evalEnvMap envMap ρ) = v) 0 := by
+  have hEq := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)) e
+  have hSubNo : noOpExpr (substExpr envMap (compilePureAuxExpr (fsMB qep' qR B0) e)) = true :=
+    noOpExpr_substExpr envMap (fun ⦃_⦄ v => noOpExpr_of_isWireOnly _ (hwEnv v)) _
+      (noOpExpr_compilePureAuxExpr (fsMB qep' qR B0) e heNo)
+  exact SessOK.liftRe_ret _ (liftQFree_of_noOpExpr _ hSubNo)
+    (fun ρ hp hρ => exprFitsW_substExpr w sEnc envMap _ ρ
+      (fun ⦃_⦄ v => exprFitsW_of_isWireOnly w sEnc _ (hwEnv v) ρ) (hEq.symm ▸ heFit ρ hp hρ))
+    (fun ρ _ _ => ((substExpr_eval envMap (compilePureAuxExpr (fsMB qep' qR B0) e) ρ).trans
+      (congrArg (fun x : Expr aFig8 (fsMapCtx Γ) (mapTy (fSortCKA ℓ Pt) t) => x.eval (evalEnvMap envMap ρ)) hEq)).symm)
+    (fun ρ _ _ => le_of_eq (exprWork_of_noOpExpr _ _ hSubNo ρ))
 
 /-- `SubstSrcOK.ret` on `fsMultiPureAuxBundle` directly from a `SessOK` proof on `fsPureAuxBundle`. -/
 theorem SubstSrcOK.ret_fsPure
- {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
- {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
- {idOf : Party → IdentityKey} {hw0 : 0 < w}
- {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
- {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
- (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
- {stage la : Bool} {sIdx qep' qR B0 : ℕ}
- {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (sSig))} {t : Ty (prngSigAt ℓ Pt)}
- {envMap : ∀ ⦃u⦄, Var (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) u →
- Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
- {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (routerStTy ℓ Pt)}
- (hwEnv : ∀ ⦃u⦄ (v : Var (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) u), isWireOnly (envMap v) = true)
- (hwR : isWireOnly rExpr = true)
- {P₀ : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) → Prop}
- {e : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ t}
- {Q₀ : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) → (mapTy (fSortCKA ℓ Pt) t).denote → Prop}
- {P : Env Δ → Prop}
- {Q : Env Δ → (Ty.prod (mapTy (fSortCKA ℓ Pt) t) (routerStTy ℓ Pt)).denote → Prop} {B : ℕ}
- (he : SOKw Ans Wd P₀ (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
- (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) e))
- Q₀ B)
- (hPre : ∀ ρ, P ρ → EnvFitsW w (sEnc) ρ → P₀ (evalEnvMap envMap ρ))
- (hPost : ∀ ρ y, P ρ → EnvFitsW w (sEnc) ρ → Q₀ (evalEnvMap envMap ρ) y → Q ρ (y, rExpr.eval ρ)) :
-    SubstSrcOK K decT hw0 (sEnc) Ans Wd
-      (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
-      (fun s {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e')
-      (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
-      envMap rExpr P (.ret e) Q B := by
-  have hEq := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)) e
-  exact SubstSrcOK.ret_pureAux _ hwEnv hwR (hEq.symm ▸ he) hPre hPost
+    {stage la : Bool} {sIdx qep' qR B0 : ℕ}
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty sSig)} {t : Ty (prngSigAt ℓ Pt)}
+    {envMap : ∀ ⦃u⦄, Var (fsMapCtx Γ) u → Expr aFig8 Δ u} {rExpr : Expr aFig8 Δ (routerStTy ℓ Pt)}
+    (hwEnv : ∀ ⦃u⦄ (v : Var (fsMapCtx Γ) u), isWireOnly (envMap v) = true) (hwR : isWireOnly rExpr = true)
+    {P₀ : Env (fsMapCtx Γ) → Prop} {e : Expr (fsOps B0) Γ t}
+    {Q₀ : Env (fsMapCtx Γ) → (mapTy (fSortCKA ℓ Pt) t).denote → Prop}
+    {P : Env Δ → Prop} {Q : Env Δ → (Ty.prod (mapTy (fSortCKA ℓ Pt) t) (routerStTy ℓ Pt)).denote → Prop} {B : ℕ}
+    (he : SOKw Ans Wd P₀ (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
+      (compilePureAuxExpr (fsPB B0) e)) Q₀ B)
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → P₀ (evalEnvMap envMap ρ))
+    (hPost : ∀ ρ y, P ρ → EnvFitsW w sEnc ρ → Q₀ (evalEnvMap envMap ρ) y → Q ρ (y, rExpr.eval ρ)) :
+    SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e') (fsRQ stage la sIdx qR)
+      envMap rExpr P (.ret e) Q B :=
+  SubstSrcOK.ret_pureAux _ hwEnv hwR
+    ((compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)) e).symm ▸ he)
+    hPre hPost
 
 /-- `SubstSrcOK.ite` from a `SessOK` boolean guard proof on `fsPureAuxBundle`. -/
 theorem SubstSrcOK.ite_fsPure
- {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
- {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
- {idOf : Party → IdentityKey} {hw0 : 0 < w}
- {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
- {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
- (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
- {stage la : Bool} {sIdx qep' qR B0 : ℕ}
- {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (sSig))} {t : Ty (prngSigAt ℓ Pt)}
- {envMap : ∀ ⦃u⦄, Var (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) u →
- Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
- {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (routerStTy ℓ Pt)}
- (hwEnv : ∀ ⦃u⦄ (v : Var (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) u), isWireOnly (envMap v) = true)
- {P₀ : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) → Prop}
- {b : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ .bool}
- {Qb₀ : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) → Bool → Prop}
- {P : Env Δ → Prop}
- {c d : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
- (CryptoGames.SM.Construction.fsaeadMultiHeaderAdIface (BitVec 256)
- (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256)
- (BitVec 256) (RatchetSenderState (BitVec 256))
- (RatchetReceiverState (BitVec 256) (BitVec 256)) (LibsignalMsgPublicPart × Plain ℓ)
- (ℕ × LibsignalCiphertextWithSalt32) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256))
- ($ᵗ Pt) ($ᵗ (BitVec 256))) Γ t}
- {Q : Env Δ → (Ty.prod (mapTy (fSortCKA ℓ Pt) t) (routerStTy ℓ Pt)).denote → Prop}
- {Bb Bc Bd : ℕ}
- (hb : SOKw Ans Wd P₀ (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
- (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) b))
- Qb₀ Bb)
- (hPre : ∀ ρ, P ρ → EnvFitsW w (sEnc) ρ → P₀ (evalEnvMap envMap ρ))
- (hc : SubstSrcOK K decT hw0 (sEnc) Ans Wd
- (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
- (fun s {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e')
- (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
- envMap rExpr (fun ρ => P ρ ∧ Qb₀ (evalEnvMap envMap ρ) true) c Q Bc)
- (hd : SubstSrcOK K decT hw0 (sEnc) Ans Wd
- (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
- (fun s {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e')
- (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
- envMap rExpr (fun ρ => P ρ ∧ Qb₀ (evalEnvMap envMap ρ) false) d Q Bd) :
-    SubstSrcOK K decT hw0 (sEnc) Ans Wd
-      (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
-      (fun s {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e')
-      (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
-      envMap rExpr P (.ite b c d) Q (Bb + max Bc Bd) := by
-  have hEq := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)) b
-  have hb' : SOKw Ans Wd P (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
-        (substExpr envMap (compilePureAuxExpr
-          (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))) b)))
-      (fun ρ v => Qb₀ (evalEnvMap envMap ρ) v) Bb := by
-    have h0 := SessOK.liftReE_substExpr_wire envMap hwEnv (hEq.symm ▸ hb)
-    exact {
-      fits := fun ρ hp hρ => h0.fits ρ (hPre ρ hp hρ) hρ
-      post := fun ρ hp hρ y hy => h0.post ρ (hPre ρ hp hρ) hρ y hy
-      dyn := fun ρ hp hρ => h0.dyn ρ (hPre ρ hp hρ) hρ
-    }
-  exact .ite hb' hc hd
+    {stage la : Bool} {sIdx qep' qR B0 : ℕ}
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty sSig)} {t : Ty (prngSigAt ℓ Pt)}
+    {envMap : ∀ ⦃u⦄, Var (fsMapCtx Γ) u → Expr aFig8 Δ u} {rExpr : Expr aFig8 Δ (routerStTy ℓ Pt)}
+    (hwEnv : ∀ ⦃u⦄ (v : Var (fsMapCtx Γ) u), isWireOnly (envMap v) = true)
+    {P₀ : Env (fsMapCtx Γ) → Prop} {b : Expr (fsOps B0) Γ .bool}
+    {Qb₀ : Env (fsMapCtx Γ) → Bool → Prop} {P : Env Δ → Prop} {c d : Comp (fsOps B0) fsIf Γ t}
+    {Q : Env Δ → (Ty.prod (mapTy (fSortCKA ℓ Pt) t) (routerStTy ℓ Pt)).denote → Prop} {Bb Bc Bd : ℕ}
+    (hb : SOKw Ans Wd P₀ (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
+      (compilePureAuxExpr (fsPB B0) b)) Qb₀ Bb)
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → P₀ (evalEnvMap envMap ρ))
+    (hc : SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e') (fsRQ stage la sIdx qR)
+      envMap rExpr (fun ρ => P ρ ∧ Qb₀ (evalEnvMap envMap ρ) true) c Q Bc)
+    (hd : SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e') (fsRQ stage la sIdx qR)
+      envMap rExpr (fun ρ => P ρ ∧ Qb₀ (evalEnvMap envMap ρ) false) d Q Bd) :
+    SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e') (fsRQ stage la sIdx qR)
+      envMap rExpr P (.ite b c d) Q (Bb + max Bc Bd) :=
+  .ite (liftReE_subst_fsPure hwEnv hb hPre) hc hd
 
 /-- `0`-work `SubstSrcOK.ite` for op-free `b` (`noOpExpr b = true`), recording exact boolean
 equalities in both branches! -/
 theorem SubstSrcOK.ite_noOp_fs
- {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
- {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
- {idOf : Party → IdentityKey} {hw0 : 0 < w}
- {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
- {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
- (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
- {stage la : Bool} {sIdx qep' qR B0 : ℕ}
- {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (sSig))} {t : Ty (prngSigAt ℓ Pt)}
- {envMap : ∀ ⦃u⦄, Var (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) u →
- Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
- {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (routerStTy ℓ Pt)}
- (hwEnv : ∀ ⦃u⦄ (v : Var (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) u), isWireOnly (envMap v) = true)
- {P : Env Δ → Prop}
- (b : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ .bool)
- {c d : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
- (CryptoGames.SM.Construction.fsaeadMultiHeaderAdIface (BitVec 256)
- (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256)
- (BitVec 256) (RatchetSenderState (BitVec 256))
- (RatchetReceiverState (BitVec 256) (BitVec 256)) (LibsignalMsgPublicPart × Plain ℓ)
- (ℕ × LibsignalCiphertextWithSalt32) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256))
- ($ᵗ Pt) ($ᵗ (BitVec 256))) Γ t}
- {Q : Env Δ → (Ty.prod (mapTy (fSortCKA ℓ Pt) t) (routerStTy ℓ Pt)).denote → Prop}
- {Bc Bd : ℕ}
- (hbNo : noOpExpr b = true)
- (hbFit : ∀ ρ, P ρ → EnvFitsW w (sEnc) ρ → exprFitsW w (sEnc)
- (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) b)
- (evalEnvMap envMap ρ))
- (hc : SubstSrcOK K decT hw0 (sEnc) Ans Wd
- (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
- (fun s {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e')
- (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
- envMap rExpr
- (fun ρ => P ρ ∧ (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) b).eval
- (evalEnvMap envMap ρ) = true) c Q Bc)
- (hd : SubstSrcOK K decT hw0 (sEnc) Ans Wd
- (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
- (fun s {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e')
- (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
- envMap rExpr
- (fun ρ => P ρ ∧ (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) b).eval
- (evalEnvMap envMap ρ) = false) d Q Bd) :
-    SubstSrcOK K decT hw0 (sEnc) Ans Wd
-      (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
-      (fun s {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e')
-      (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
-      envMap rExpr P (.ite b c d) Q (max Bc Bd) := by
-  let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))
-  let MP := fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))
-  have hEq := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)) b
-  have hSubNo : noOpExpr (substExpr envMap (compilePureAuxExpr M b)) = true :=
-    noOpExpr_substExpr envMap (fun ⦃_⦄ v => noOpExpr_of_isWireOnly _ (hwEnv v)) _
-      (noOpExpr_compilePureAuxExpr M b hbNo)
-  have hbSess : SOKw Ans Wd P (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
-        (substExpr envMap (compilePureAuxExpr M b)))
-      (fun ρ v => (compilePureAuxExpr MP b).eval (evalEnvMap envMap ρ) = v) 0 :=
-    SessOK.liftRe_ret _ (liftQFree_of_noOpExpr _ hSubNo)
-      (fun ρ hp hρ => exprFitsW_substExpr w (sEnc) envMap _ ρ
-        (fun ⦃_⦄ v => exprFitsW_of_isWireOnly w (sEnc) _ (hwEnv v) ρ)
-        (hEq.symm ▸ hbFit ρ hp hρ))
-      (fun ρ _ _ => by
-        dsimp only [M, MP]
-        rw [hEq, substExpr_eval])
-      (fun ρ _ _ => le_of_eq (exprWork_of_noOpExpr _ _ hSubNo ρ))
-  exact (SubstSrcOK.ite hbSess hc hd).conseq (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
+    {stage la : Bool} {sIdx qep' qR B0 : ℕ}
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty sSig)} {t : Ty (prngSigAt ℓ Pt)}
+    {envMap : ∀ ⦃u⦄, Var (fsMapCtx Γ) u → Expr aFig8 Δ u} {rExpr : Expr aFig8 Δ (routerStTy ℓ Pt)}
+    (hwEnv : ∀ ⦃u⦄ (v : Var (fsMapCtx Γ) u), isWireOnly (envMap v) = true)
+    {P : Env Δ → Prop} (b : Expr (fsOps B0) Γ .bool) {c d : Comp (fsOps B0) fsIf Γ t}
+    {Q : Env Δ → (Ty.prod (mapTy (fSortCKA ℓ Pt) t) (routerStTy ℓ Pt)).denote → Prop} {Bc Bd : ℕ}
+    (hbNo : noOpExpr b = true)
+    (hbFit : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (compilePureAuxExpr (fsPB B0) b) (evalEnvMap envMap ρ))
+    (hc : SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e') (fsRQ stage la sIdx qR)
+      envMap rExpr (fun ρ => P ρ ∧ (compilePureAuxExpr (fsPB B0) b).eval (evalEnvMap envMap ρ) = true) c Q Bc)
+    (hd : SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e') (fsRQ stage la sIdx qR)
+      envMap rExpr (fun ρ => P ρ ∧ (compilePureAuxExpr (fsPB B0) b).eval (evalEnvMap envMap ρ) = false) d Q Bd) :
+    SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e') (fsRQ stage la sIdx qR)
+      envMap rExpr P (.ite b c d) Q (max Bc Bd) :=
+  (SubstSrcOK.ite (liftReE_subst_noOp_fs hwEnv b hbNo hbFit) hc hd).conseq
+    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
 
 /-- `SubstSrcOK.caseOpt` from a `SessOK` scrutinee proof on `fsPureAuxBundle`. -/
 theorem SubstSrcOK.caseOpt_fsPure
- {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
- {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
- {idOf : Party → IdentityKey} {hw0 : 0 < w}
- {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
- {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
- (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
- {stage la : Bool} {sIdx qep' qR B0 : ℕ}
- {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (sSig))}
- {a t : Ty (prngSigAt ℓ Pt)}
- {envMap : ∀ ⦃u⦄, Var (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) u →
- Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
- {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (routerStTy ℓ Pt)}
- (hwEnv : ∀ ⦃u⦄ (v : Var (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) u), isWireOnly (envMap v) = true)
- {P₀ : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) → Prop}
- {e : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.opt a)}
- {Qe₀ : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) →
- Option (mapTy (fSortCKA ℓ Pt) a).denote → Prop}
- {P : Env Δ → Prop}
- {n : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
- (CryptoGames.SM.Construction.fsaeadMultiHeaderAdIface (BitVec 256)
- (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256)
- (BitVec 256) (RatchetSenderState (BitVec 256))
- (RatchetReceiverState (BitVec 256) (BitVec 256)) (LibsignalMsgPublicPart × Plain ℓ)
- (ℕ × LibsignalCiphertextWithSalt32) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256))
- ($ᵗ Pt) ($ᵗ (BitVec 256))) Γ t}
- {s : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
- (CryptoGames.SM.Construction.fsaeadMultiHeaderAdIface (BitVec 256)
- (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256)
- (BitVec 256) (RatchetSenderState (BitVec 256))
- (RatchetReceiverState (BitVec 256) (BitVec 256)) (LibsignalMsgPublicPart × Plain ℓ)
- (ℕ × LibsignalCiphertextWithSalt32) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256))
- ($ᵗ Pt) ($ᵗ (BitVec 256))) (a :: Γ) t}
- {Q : Env Δ → (Ty.prod (mapTy (fSortCKA ℓ Pt) t) (routerStTy ℓ Pt)).denote → Prop}
- {Be Bn Bs : ℕ}
- (he : SOKw Ans Wd P₀ (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
- (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) e))
- Qe₀ Be)
- (hPre : ∀ ρ, P ρ → EnvFitsW w (sEnc) ρ → P₀ (evalEnvMap envMap ρ))
- (hn : SubstSrcOK K decT hw0 (sEnc) Ans Wd
- (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
- (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e')
- (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
- envMap rExpr (fun ρ => P ρ ∧ Qe₀ (evalEnvMap envMap ρ) none) n Q Bn)
- (hs : SubstSrcOK K decT hw0 (sEnc) Ans Wd
- (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
- (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e')
- (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
- (Γ := a :: Γ) (liftEnv1 envMap) (exprWk1 rExpr)
- (fun ρ' : Env (mapTy (fSortCKA ℓ Pt) a :: Δ) =>
- P (envTl ρ') ∧ Qe₀ (evalEnvMap envMap (envTl ρ')) (some (envHd ρ')))
- s (fun ρ' y => Q (envTl ρ') y) Bs) :
-    SubstSrcOK K decT hw0 (sEnc) Ans Wd
-      (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
-      (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e')
-      (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
-      envMap rExpr P (.caseOpt e n s) Q (Be + max Bn Bs) := by
-  have hEq := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)) e
-  have he' : SOKw Ans Wd P (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
-        (substExpr envMap (compilePureAuxExpr
-          (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))) e)))
-      (fun ρ v => Qe₀ (evalEnvMap envMap ρ) v) Be := by
-    have h0 := SessOK.liftReE_substExpr_wire envMap hwEnv (hEq.symm ▸ he)
-    exact {
-      fits := fun ρ hp hρ => h0.fits ρ (hPre ρ hp hρ) hρ
-      post := fun ρ hp hρ y hy => h0.post ρ (hPre ρ hp hρ) hρ y hy
-      dyn := fun ρ hp hρ => h0.dyn ρ (hPre ρ hp hρ) hρ
-    }
-  exact .caseOpt he' hn hs
+    {stage la : Bool} {sIdx qep' qR B0 : ℕ}
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty sSig)} {a t : Ty (prngSigAt ℓ Pt)}
+    {envMap : ∀ ⦃u⦄, Var (fsMapCtx Γ) u → Expr aFig8 Δ u} {rExpr : Expr aFig8 Δ (routerStTy ℓ Pt)}
+    (hwEnv : ∀ ⦃u⦄ (v : Var (fsMapCtx Γ) u), isWireOnly (envMap v) = true)
+    {P₀ : Env (fsMapCtx Γ) → Prop} {e : Expr (fsOps B0) Γ (.opt a)}
+    {Qe₀ : Env (fsMapCtx Γ) → Option (mapTy (fSortCKA ℓ Pt) a).denote → Prop}
+    {P : Env Δ → Prop} {n : Comp (fsOps B0) fsIf Γ t} {s : Comp (fsOps B0) fsIf (a :: Γ) t}
+    {Q : Env Δ → (Ty.prod (mapTy (fSortCKA ℓ Pt) t) (routerStTy ℓ Pt)).denote → Prop} {Be Bn Bs : ℕ}
+    (he : SOKw Ans Wd P₀ (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
+      (compilePureAuxExpr (fsPB B0) e)) Qe₀ Be)
+    (hPre : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → P₀ (evalEnvMap envMap ρ))
+    (hn : SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e') (fsRQ stage la sIdx qR)
+      envMap rExpr (fun ρ => P ρ ∧ Qe₀ (evalEnvMap envMap ρ) none) n Q Bn)
+    (hs : SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e') (fsRQ stage la sIdx qR)
+      (Γ := a :: Γ) (liftEnv1 envMap) (exprWk1 rExpr)
+      (fun ρ' : Env (mapTy (fSortCKA ℓ Pt) a :: Δ) => P (envTl ρ') ∧ Qe₀ (evalEnvMap envMap (envTl ρ')) (some (envHd ρ')))
+      s (fun ρ' y => Q (envTl ρ') y) Bs) :
+    SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e') (fsRQ stage la sIdx qR)
+      envMap rExpr P (.caseOpt e n s) Q (Be + max Bn Bs) :=
+  .caseOpt (liftReE_subst_fsPure hwEnv he hPre) hn hs
 
 /-- `0`-work `SubstSrcOK.caseOpt` for op-free `e` (`noOpExpr e = true`). -/
 theorem SubstSrcOK.caseOpt_noOp_fs
- {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
- {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
- {idOf : Party → IdentityKey} {hw0 : 0 < w}
- {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
- {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
- (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
- {stage la : Bool} {sIdx qep' qR B0 : ℕ}
- {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (sSig))}
- {a t : Ty (prngSigAt ℓ Pt)}
- {envMap : ∀ ⦃u⦄, Var (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) u →
- Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
- {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (routerStTy ℓ Pt)}
- (hwEnv : ∀ ⦃u⦄ (v : Var (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) u), isWireOnly (envMap v) = true)
- {P : Env Δ → Prop}
- (e : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.opt a))
- {n : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
- (CryptoGames.SM.Construction.fsaeadMultiHeaderAdIface (BitVec 256)
- (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256)
- (BitVec 256) (RatchetSenderState (BitVec 256))
- (RatchetReceiverState (BitVec 256) (BitVec 256)) (LibsignalMsgPublicPart × Plain ℓ)
- (ℕ × LibsignalCiphertextWithSalt32) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256))
- ($ᵗ Pt) ($ᵗ (BitVec 256))) Γ t}
- {s : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
- (CryptoGames.SM.Construction.fsaeadMultiHeaderAdIface (BitVec 256)
- (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256)
- (BitVec 256) (RatchetSenderState (BitVec 256))
- (RatchetReceiverState (BitVec 256) (BitVec 256)) (LibsignalMsgPublicPart × Plain ℓ)
- (ℕ × LibsignalCiphertextWithSalt32) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256))
- ($ᵗ Pt) ($ᵗ (BitVec 256))) (a :: Γ) t}
- {Q : Env Δ → (Ty.prod (mapTy (fSortCKA ℓ Pt) t) (routerStTy ℓ Pt)).denote → Prop}
- {Bn Bs : ℕ}
- (heNo : noOpExpr e = true)
- (heFit : ∀ ρ, P ρ → EnvFitsW w (sEnc) ρ → exprFitsW w (sEnc)
- (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) e)
- (evalEnvMap envMap ρ))
- (hn : SubstSrcOK K decT hw0 (sEnc) Ans Wd
- (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
- (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e')
- (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
- envMap rExpr
- (fun ρ => P ρ ∧ (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) e).eval
- (evalEnvMap envMap ρ) = none) n Q Bn)
- (hs : SubstSrcOK K decT hw0 (sEnc) Ans Wd
- (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
- (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e')
- (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
- (Γ := a :: Γ) (liftEnv1 envMap) (exprWk1 rExpr)
- (fun ρ' : Env (mapTy (fSortCKA ℓ Pt) a :: Δ) =>
- P (envTl ρ') ∧ (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) e).eval
- (evalEnvMap envMap (envTl ρ')) = some (envHd ρ'))
- s (fun ρ' y => Q (envTl ρ') y) Bs) :
-    SubstSrcOK K decT hw0 (sEnc) Ans Wd
-      (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
-      (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e')
-      (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
-      envMap rExpr P (.caseOpt e n s) Q (max Bn Bs) := by
-  let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))
-  let MP := fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))
-  have hEq := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)) e
-  have hSubNo : noOpExpr (substExpr envMap (compilePureAuxExpr M e)) = true :=
-    noOpExpr_substExpr envMap (fun ⦃_⦄ v => noOpExpr_of_isWireOnly _ (hwEnv v)) _
-      (noOpExpr_compilePureAuxExpr M e heNo)
-  have heSess : SOKw Ans Wd P (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
-        (substExpr envMap (compilePureAuxExpr M e)))
-      (fun ρ v => (compilePureAuxExpr MP e).eval (evalEnvMap envMap ρ) = v) 0 :=
-    SessOK.liftRe_ret _ (liftQFree_of_noOpExpr _ hSubNo)
-      (fun ρ hp hρ => exprFitsW_substExpr w (sEnc) envMap _ ρ
-        (fun ⦃_⦄ v => exprFitsW_of_isWireOnly w (sEnc) _ (hwEnv v) ρ)
-        (hEq.symm ▸ heFit ρ hp hρ))
-      (fun ρ _ _ =>
-        ((congrArg (fun x => (substExpr envMap x).eval ρ) hEq).trans
-          (substExpr_eval envMap (compilePureAuxExpr MP e) ρ)).symm)
-      (fun ρ _ _ => le_of_eq (exprWork_of_noOpExpr _ _ hSubNo ρ))
-  exact (SubstSrcOK.caseOpt heSess hn hs).conseq (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
+    {stage la : Bool} {sIdx qep' qR B0 : ℕ}
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty sSig)} {a t : Ty (prngSigAt ℓ Pt)}
+    {envMap : ∀ ⦃u⦄, Var (fsMapCtx Γ) u → Expr aFig8 Δ u} {rExpr : Expr aFig8 Δ (routerStTy ℓ Pt)}
+    (hwEnv : ∀ ⦃u⦄ (v : Var (fsMapCtx Γ) u), isWireOnly (envMap v) = true)
+    {P : Env Δ → Prop} (e : Expr (fsOps B0) Γ (.opt a))
+    {n : Comp (fsOps B0) fsIf Γ t} {s : Comp (fsOps B0) fsIf (a :: Γ) t}
+    {Q : Env Δ → (Ty.prod (mapTy (fSortCKA ℓ Pt) t) (routerStTy ℓ Pt)).denote → Prop} {Bn Bs : ℕ}
+    (heNo : noOpExpr e = true)
+    (heFit : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (compilePureAuxExpr (fsPB B0) e) (evalEnvMap envMap ρ))
+    (hn : SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e') (fsRQ stage la sIdx qR)
+      envMap rExpr (fun ρ => P ρ ∧ (compilePureAuxExpr (fsPB B0) e).eval (evalEnvMap envMap ρ) = none) n Q Bn)
+    (hs : SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e') (fsRQ stage la sIdx qR)
+      (Γ := a :: Γ) (liftEnv1 envMap) (exprWk1 rExpr)
+      (fun ρ' : Env (mapTy (fSortCKA ℓ Pt) a :: Δ) => P (envTl ρ') ∧
+        (compilePureAuxExpr (fsPB B0) e).eval (evalEnvMap envMap (envTl ρ')) = some (envHd ρ'))
+      s (fun ρ' y => Q (envTl ρ') y) Bs) :
+    SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e') (fsRQ stage la sIdx qR)
+      envMap rExpr P (.caseOpt e n s) Q (max Bn Bs) :=
+  (SubstSrcOK.caseOpt (liftReE_subst_noOp_fs hwEnv e heNo heFit) hn hs).conseq
+    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
 
 /-- `0`-work `SubstSrcOK.caseSum` for op-free `e` (`noOpExpr e = true`). -/
 theorem SubstSrcOK.caseSum_noOp_fs
- {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
- {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
- {idOf : Party → IdentityKey} {hw0 : 0 < w}
- {Ans : AnsPred (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
- {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
- (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
- {stage la : Bool} {sIdx qep' qR B0 : ℕ}
- {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (sSig))}
- {a b t : Ty (prngSigAt ℓ Pt)}
- {envMap : ∀ ⦃u⦄, Var (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) u →
- Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u}
- {rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (routerStTy ℓ Pt)}
- (hwEnv : ∀ ⦃u⦄ (v : Var (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) u), isWireOnly (envMap v) = true)
- {P : Env Δ → Prop}
- (e : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.sum a b))
- {l : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
- (CryptoGames.SM.Construction.fsaeadMultiHeaderAdIface (BitVec 256)
- (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256)
- (BitVec 256) (RatchetSenderState (BitVec 256))
- (RatchetReceiverState (BitVec 256) (BitVec 256)) (LibsignalMsgPublicPart × Plain ℓ)
- (ℕ × LibsignalCiphertextWithSalt32) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256))
- ($ᵗ Pt) ($ᵗ (BitVec 256))) (a :: Γ) t}
- {r : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
- (CryptoGames.SM.Construction.fsaeadMultiHeaderAdIface (BitVec 256)
- (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256)
- (BitVec 256) (RatchetSenderState (BitVec 256))
- (RatchetReceiverState (BitVec 256) (BitVec 256)) (LibsignalMsgPublicPart × Plain ℓ)
- (ℕ × LibsignalCiphertextWithSalt32) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256))
- ($ᵗ Pt) ($ᵗ (BitVec 256))) (b :: Γ) t}
- {Q : Env Δ → (Ty.prod (mapTy (fSortCKA ℓ Pt) t) (routerStTy ℓ Pt)).denote → Prop}
- {Bl Br : ℕ}
- (heNo : noOpExpr e = true)
- (heFit : ∀ ρ, P ρ → EnvFitsW w (sEnc) ρ → exprFitsW w (sEnc)
- (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) e)
- (evalEnvMap envMap ρ))
- (hl : SubstSrcOK K decT hw0 (sEnc) Ans Wd
- (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
- (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e')
- (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
- (Γ := a :: Γ) (liftEnv1 envMap) (exprWk1 rExpr)
- (fun ρ' : Env (mapTy (fSortCKA ℓ Pt) a :: Δ) =>
- P (envTl ρ') ∧ (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) e).eval
- (evalEnvMap envMap (envTl ρ')) = .inl (envHd ρ'))
- l (fun ρ' y => Q (envTl ρ') y) Bl)
- (hr : SubstSrcOK K decT hw0 (sEnc) Ans Wd
- (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
- (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e')
- (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
- (Γ := b :: Γ) (liftEnv1 envMap) (exprWk1 rExpr)
- (fun ρ' : Env (mapTy (fSortCKA ℓ Pt) b :: Δ) =>
- P (envTl ρ') ∧ (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) e).eval
- (evalEnvMap envMap (envTl ρ')) = .inr (envHd ρ'))
- r (fun ρ' y => Q (envTl ρ') y) Br) :
-    SubstSrcOK K decT hw0 (sEnc) Ans Wd
-      (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
-      (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e')
-      (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR)
-      envMap rExpr P (.caseSum e l r) Q (max Bl Br) := by
-  let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256))
-  let MP := fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))
-  have hEq := compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)) e
-  have hSubNo : noOpExpr (substExpr envMap (compilePureAuxExpr M e)) = true :=
-    noOpExpr_substExpr envMap (fun ⦃_⦄ v => noOpExpr_of_isWireOnly _ (hwEnv v)) _
-      (noOpExpr_compilePureAuxExpr M e heNo)
-  have heSess : SOKw Ans Wd P (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
-        (substExpr envMap (compilePureAuxExpr M e)))
-      (fun ρ v => (compilePureAuxExpr MP e).eval (evalEnvMap envMap ρ) = v) 0 :=
-    SessOK.liftRe_ret _ (liftQFree_of_noOpExpr _ hSubNo)
-      (fun ρ hp hρ => exprFitsW_substExpr w (sEnc) envMap _ ρ
-        (fun ⦃_⦄ v => exprFitsW_of_isWireOnly w (sEnc) _ (hwEnv v) ρ)
-        (hEq.symm ▸ heFit ρ hp hρ))
-      (fun ρ _ _ =>
-        ((congrArg (fun x => (substExpr envMap x).eval ρ) hEq).trans
-          (substExpr_eval envMap (compilePureAuxExpr MP e) ρ)).symm)
-      (fun ρ _ _ => le_of_eq (exprWork_of_noOpExpr _ _ hSubNo ρ))
-  exact (SubstSrcOK.caseSum heSess hl hr).conseq (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
+    {stage la : Bool} {sIdx qep' qR B0 : ℕ}
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty sSig)} {a b t : Ty (prngSigAt ℓ Pt)}
+    {envMap : ∀ ⦃u⦄, Var (fsMapCtx Γ) u → Expr aFig8 Δ u} {rExpr : Expr aFig8 Δ (routerStTy ℓ Pt)}
+    (hwEnv : ∀ ⦃u⦄ (v : Var (fsMapCtx Γ) u), isWireOnly (envMap v) = true)
+    {P : Env Δ → Prop} (e : Expr (fsOps B0) Γ (.sum a b))
+    {l : Comp (fsOps B0) fsIf (a :: Γ) t} {r : Comp (fsOps B0) fsIf (b :: Γ) t}
+    {Q : Env Δ → (Ty.prod (mapTy (fSortCKA ℓ Pt) t) (routerStTy ℓ Pt)).denote → Prop} {Bl Br : ℕ}
+    (heNo : noOpExpr e = true)
+    (heFit : ∀ ρ, P ρ → EnvFitsW w sEnc ρ → exprFitsW w sEnc (compilePureAuxExpr (fsPB B0) e) (evalEnvMap envMap ρ))
+    (hl : SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e') (fsRQ stage la sIdx qR)
+      (Γ := a :: Γ) (liftEnv1 envMap) (exprWk1 rExpr)
+      (fun ρ' : Env (mapTy (fSortCKA ℓ Pt) a :: Δ) => P (envTl ρ') ∧
+        (compilePureAuxExpr (fsPB B0) e).eval (evalEnvMap envMap (envTl ρ')) = .inl (envHd ρ'))
+      l (fun ρ' y => Q (envTl ρ') y) Bl)
+    (hr : SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e') (fsRQ stage la sIdx qR)
+      (Γ := b :: Γ) (liftEnv1 envMap) (exprWk1 rExpr)
+      (fun ρ' : Env (mapTy (fSortCKA ℓ Pt) b :: Δ) => P (envTl ρ') ∧
+        (compilePureAuxExpr (fsPB B0) e).eval (evalEnvMap envMap (envTl ρ')) = .inr (envHd ρ'))
+      r (fun ρ' y => Q (envTl ρ') y) Br) :
+    SubstSrcOK K decT hw0 sEnc Ans Wd (fsMB qep' qR B0)
+      (fun s' {_} e' => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e') (fsRQ stage la sIdx qR)
+      envMap rExpr P (.caseSum e l r) Q (max Bl Br) :=
+  (SubstSrcOK.caseSum (liftReE_subst_noOp_fs hwEnv e heNo heFit) hl hr).conseq
+    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
+
+end FsCombinators
 
 end AutoVars
 
@@ -1154,550 +868,257 @@ variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [Sam
     (sessReI ℓ w Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0)}
 
 local notation "lRE" => liftReE C K Dh encPt encT decT lam
+local notation "lRE0" => liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
+local notation "SOKw" => SessOK w (aEnc ℓ Pt) Ans Wd
+local notation "fsOps" B0:arg => fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0
+local notation "fsPB" B0:arg => fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))
+local notation "fsMapCtx" Γ:arg => mapCtx (fSortCKA ℓ Pt) (Ty.prod IdKey IdKey) Γ
+local notation "fsHdrTy" => ckaHdrTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+  (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+  (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+  (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+local notation "fsHdrCtTy" => ckaHdrCtTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+  (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+  (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+  (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+local notation "fsDFBucketHsTy" => fsMultiDFBucketHsTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+  (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+  (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+  (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
 
 private theorem get_auxVar_cons {S₁ S₂ : Sig} (f : S₁.Base → Ty S₂) (auxT : Ty S₂)
     (a : Ty S₁) (Γ : List (Ty S₁)) (ρ : Env (mapCtx f auxT (a :: Γ))) :
     ρ.get (auxVar f auxT (a :: Γ)) = (envTl ρ).get (auxVar f auxT Γ) := by
   cases ρ; rfl
 
-private theorem tableLookupE_sessOK_gen
-    {B0 : ℕ} {I₁ : Iface (prngSigAt ℓ Pt) (unifSpec + FsG Pt ℓ)} {auxT : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle (prngSigAt ℓ Pt) (atomicSig ℓ Pt) (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      I₁ (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) auxT)
-    {L B_eqI : ℕ} (hL : Fits w L) {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
-    {AuxOK : auxT.denote → Prop} (tblE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ
-      (.list (.prod (.base .i) (.base .k))))
-    (ikE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.base .i)) {Bt Bi : ℕ}
-    (hAux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ))) (heqI : SessOK w (aEnc ℓ Pt) Ans Wd
-      (fun ρ : Env [.prod (mapTy M.fSort (.base .i)) (mapTy M.fSort (.base .i)), auxT] =>
-        AuxOK (envHd (envTl ρ)))
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0 (M.opMacro CKAOp.eqI))
-      (fun _ _ => True) B_eqI)
-    (htbl : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M tblE))
-      (fun _ _ => True) Bt)
-    (hik : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M ikE))
-      (fun _ _ => True) Bi) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M (tableLookupE L tblE ikE)))
-      (fun _ _ => True) ((Bt + Bi) + L * B_eqI) := by
-  let entT : Ty (prngSigAt ℓ Pt) := .prod (.base CKASort.i) (.base CKASort.k)
-  let Γ₁ := mapCtx M.fSort auxT (.prod (.list entT) (.base CKASort.i) :: Γ)
-  let P₁ : Env Γ₁ → Prop := fun ρ' => P (envTl ρ') ∧ (True ∧ True)
-  have hList : SessOK w (aEnc ℓ Pt) Ans Wd P₁ (lRE (fsaeadHeaderIface ℓ Pt) hw0 (.fst (.var .zero)))
-      (fun _ l => ∀ _ ∈ l.take L, True) 0 :=
-    (liftReE_fst (liftReE_var P₁ .zero)).conseq (fun _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl
-  let Γ₂ := mapCtx M.fSort auxT (entT :: .opt (.base CKASort.k) :: .prod (.list entT) (.base CKASort.i) :: Γ)
-  let P₂ : Env Γ₂ → Prop := fun ρ'' => P₁ (envTl (envTl ρ'')) ∧ True ∧ True
-  have hEqArg : SessOK w (aEnc ℓ Pt) Ans Wd P₂ (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M
-          (.pair (.snd .v2) (.fst .v0) : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-            (entT :: .opt (.base CKASort.k) :: .prod (.list entT) (.base CKASort.i) :: Γ)
-            (.prod (.base CKASort.i) (.base CKASort.i)))))
-      (fun _ _ => True) 0 :=
-    (liftReE_pair (liftReE_snd (liftReE_var P₂ (.succ (.succ .zero))))
-      (liftReE_fst (liftReE_var P₂ .zero))).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
-  have hEqI := (pureAux_op M CKAOp.eqI (P := P₂) (Pop := fun ρ => AuxOK (envHd (envTl ρ)))
-    (Qop := fun _ _ => True) hEqArg
-    (fun ρ'' _ (hp : P₂ ρ'') _ => by
-      simp only [envHd_cons, envTl_cons]
-      rw [get_auxVar_cons, get_auxVar_cons, get_auxVar_cons]
-      exact hAux _ hp.1.1)
-    heqI).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add B_eqI).le
-  have hStep : SessOK w (aEnc ℓ Pt) Ans Wd P₂ (lRE (fsaeadHeaderIface ℓ Pt) hw0 (.ite (compilePureAuxExpr M
-            (Expr.op (O := fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-              CKAOp.eqI (.pair (.snd .v2) (.fst .v0)) :
-              Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-                (entT :: .opt (.base CKASort.k) :: .prod (.list entT) (.base CKASort.i) :: Γ) .bool))
-          (.some (.snd (.var .zero))) (.var (.succ .zero))))
-      (fun _ _ => True) B_eqI :=
-    (liftReE_ite (W := FsG Pt ℓ) (I := fsaeadHeaderIface ℓ Pt) hEqI
-      ((liftReE_some (liftReE_snd (liftReE_var P₂ .zero))).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
-      ((liftReE_var P₂ (.succ .zero)).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)).conseq
-      (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.add_zero B_eqI).le
-  refine (liftReE_letE (Qb := fun _ _ => ∃ n ≤ L, True) (liftReE_pair htbl hik)
-    (liftReE_foldrB L (ElemOK := fun _ _ => True) (Inv := fun _ _ _ => True) hL (fun _ hj => fits_mono hj hL) hList
-      ((liftReE_none P₁).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
-      (fun _ _ => hStep))).conseq (fun _ h => h) (fun _ _ _ _ => trivial) ?_
-  omega
+private theorem fsOp_aux {B0 : ℕ} (o : CKAOp) {Γ : List (Ty (prngSigAt ℓ Pt))}
+    {a : Expr (fsOps B0) Γ ((fsOps B0).dom o)} {P : Env (fsMapCtx Γ) → Prop} {Ba Bop : ℕ}
+    (ha : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) a)) (fun _ _ => True) Ba)
+    (hAux : ∀ ρ, P ρ → ρ.get (auxVar (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) = (idOf .A, idOf .B))
+    (hop : SOKw (fun ρ : Env [mapTy (fSortCKA ℓ Pt) ((fsOps B0).dom o), .prod IdKey IdKey] => envHd (envTl ρ) = (idOf .A, idOf .B))
+      (lRE0 ((fsPB B0).opMacro o)) (fun _ _ => True) Bop) :
+    SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) (.op o a))) (fun _ _ => True) (Ba + Bop) :=
+  (pureAux_op (W := FsG Pt ℓ) (I := fsaeadHeaderIface ℓ Pt) (fsPB B0) o ha
+    (fun ρ _ hp _ => by simp only [envHd_cons, envTl_cons]; exact hAux ρ hp) hop).conseq
+    (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
 
 /-- `tableLookupE L tblE ikE` on `fsPureAuxBundle`: scans at most `L` entries (`L * 3250000` work). -/
 theorem tableLookupE_sessOK {B0 L pqB addrB serB mEqE hEqE mEqM hEqM : ℕ}
     (hOps : FsMultiOpCerts hw0 Ans Wd idOf B0 B0 pqB addrB serB mEqE hEqE mEqM hEqM) (hL : Fits w L)
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) → Prop}
-    (tblE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.list (.prod (.base .i) (.base .k))))
-    (ikE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.base .i)) {Bt Bi : ℕ}
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (fsMapCtx Γ) → Prop}
+    (tblE : Expr (fsOps B0) Γ (.list (.prod (.base .i) (.base .k))))
+    (ikE : Expr (fsOps B0) Γ (.base .i)) {Bt Bi : ℕ}
     (hAux : ∀ ρ, P ρ → ρ.get (auxVar (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) = (idOf .A, idOf .B))
-    (htbl : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) tblE))
-      (fun _ _ => True) Bt)
-    (hik : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) ikE))
-      (fun _ _ => True) Bi) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-          (tableLookupE L tblE ikE)))
-      (fun _ _ => True) ((Bt + Bi) + L * 3250000) :=
-  tableLookupE_sessOK_gen (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (AuxOK := fun aux => aux = (idOf .A, idOf .B)) hL tblE ikE hAux hOps.eqI htbl hik
-
-private theorem sessionsMemE_sessOK_gen
-    {B0 : ℕ} {I₁ : Iface (prngSigAt ℓ Pt) (unifSpec + FsG Pt ℓ)} {auxT : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle (prngSigAt ℓ Pt) (atomicSig ℓ Pt) (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      I₁ (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) auxT)
-    {L B_eqI : ℕ} (hL : Fits w L) {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
-    {AuxOK : auxT.denote → Prop}
-    (sesE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.list (.base CKASort.i)))
-    (ikE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.base CKASort.i)) {Bs Bi : ℕ}
-    (hAux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ))) (heqI : SessOK w (aEnc ℓ Pt) Ans Wd
-      (fun ρ : Env [.prod (mapTy M.fSort (.base .i)) (mapTy M.fSort (.base .i)), auxT] =>
-        AuxOK (envHd (envTl ρ)))
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0 (M.opMacro CKAOp.eqI))
-      (fun _ _ => True) B_eqI)
-    (hses : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M sesE))
-      (fun _ _ => True) Bs)
-    (hik : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M ikE))
-      (fun _ _ => True) Bi) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M (sessionsMemE L sesE ikE)))
-      (fun _ _ => True) ((Bs + Bi) + L * B_eqI) := by
-  let Γ₁ := mapCtx M.fSort auxT (.prod (.list (.base CKASort.i)) (.base CKASort.i) :: Γ)
-  let P₁ : Env Γ₁ → Prop := fun ρ' => P (envTl ρ') ∧ (True ∧ True)
-  have hList : SessOK w (aEnc ℓ Pt) Ans Wd P₁ (lRE (fsaeadHeaderIface ℓ Pt) hw0 (.fst (.var .zero)))
-      (fun _ l => ∀ _ ∈ l.take L, True) 0 :=
-    (liftReE_fst (liftReE_var P₁ .zero)).conseq (fun _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl
-  let Γ₂ := mapCtx M.fSort auxT
-    (.base CKASort.i :: .bool :: .prod (.list (.base CKASort.i)) (.base CKASort.i) :: Γ)
-  let P₂ : Env Γ₂ → Prop := fun ρ'' => P₁ (envTl (envTl ρ'')) ∧ True ∧ True
-  have hEqArg : SessOK w (aEnc ℓ Pt) Ans Wd P₂ (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M
-          (.pair .v0 (.snd .v2) : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-            (.base CKASort.i :: .bool :: .prod (.list (.base CKASort.i)) (.base CKASort.i) :: Γ)
-            (.prod (.base CKASort.i) (.base CKASort.i)))))
-      (fun _ _ => True) 0 :=
-    (liftReE_pair (liftReE_var P₂ .zero) (liftReE_snd (liftReE_var P₂ (.succ (.succ .zero))))).conseq
-      (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
-  have hEqI := (pureAux_op M CKAOp.eqI (P := P₂) (Pop := fun ρ => AuxOK (envHd (envTl ρ)))
-    (Qop := fun _ _ => True) hEqArg
-    (fun ρ'' _ (hp : P₂ ρ'') _ => by
-      simp only [envHd_cons, envTl_cons]
-      rw [get_auxVar_cons, get_auxVar_cons, get_auxVar_cons]
-      exact hAux _ hp.1.1)
-    heqI).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add B_eqI).le
-  have hStep : SessOK w (aEnc ℓ Pt) Ans Wd P₂ (lRE (fsaeadHeaderIface ℓ Pt) hw0 (.ite (compilePureAuxExpr M
-            (Expr.op (O := fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) CKAOp.eqI (.pair .v0 (.snd .v2)) :
-              Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-                (.base CKASort.i :: .bool :: .prod (.list (.base CKASort.i)) (.base CKASort.i) :: Γ)
-                .bool))
-          (.bool true) (.var (.succ .zero))))
-      (fun _ _ => True) B_eqI :=
-    (liftReE_ite (W := FsG Pt ℓ) (I := fsaeadHeaderIface ℓ Pt) hEqI
-      ((liftReE_bool P₂ true).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
-      ((liftReE_var P₂ (.succ .zero)).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)).conseq
-      (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.add_zero B_eqI).le
-  refine (liftReE_letE (Qb := fun _ _ => ∃ n ≤ L, True) (liftReE_pair hses hik)
-    (liftReE_foldrB L (ElemOK := fun _ _ => True) (Inv := fun _ _ _ => True) hL (fun _ hj => fits_mono hj hL) hList
-      ((liftReE_bool P₁ false).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
-      (fun _ _ => hStep))).conseq (fun _ h => h) (fun _ _ _ _ => trivial) ?_
-  omega
+    (htbl : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) tblE)) (fun _ _ => True) Bt)
+    (hik : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) ikE)) (fun _ _ => True) Bi) :
+    SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) (tableLookupE L tblE ikE))) (fun _ _ => True) ((Bt + Bi) + L * 3250000) := by
+  let entT : Ty (prngSigAt ℓ Pt) := .prod (.base CKASort.i) (.base CKASort.k)
+  let P₁ : Env (fsMapCtx (.prod (.list entT) (.base CKASort.i) :: Γ)) → Prop := fun ρ' => P (envTl ρ') ∧ (True ∧ True)
+  let P₂ : Env (fsMapCtx (entT :: .opt (.base CKASort.k) :: .prod (.list entT) (.base CKASort.i) :: Γ)) → Prop :=
+    fun ρ'' => P₁ (envTl (envTl ρ'')) ∧ True ∧ True
+  have hEqI := (fsOp_aux (B0 := B0) CKAOp.eqI
+    (a := (.pair (.snd .v2) (.fst .v0) : Expr (fsOps B0) (entT :: .opt (.base CKASort.k) :: .prod (.list entT) (.base CKASort.i) :: Γ) _))
+    ((liftReE_pair (liftReE_snd (liftReE_var P₂ (.succ (.succ .zero)))) (liftReE_fst (liftReE_var P₂ .zero))).conseq
+      (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
+    (fun ρ'' hp => by rw [get_auxVar_cons, get_auxVar_cons, get_auxVar_cons]; exact hAux _ hp.1.1)
+    hOps.eqI).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add _).le
+  refine (liftReE_letE (Qb := fun _ _ => ∃ n ≤ L, True) (liftReE_pair htbl hik)
+    (liftReE_foldrB L (ElemOK := fun _ _ => True) (Inv := fun _ _ _ => True) hL (fun _ hj => fits_mono hj hL)
+      ((liftReE_fst (liftReE_var P₁ .zero)).conseq (fun _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl)
+      ((liftReE_none P₁).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
+      (fun _ _ => (liftReE_ite (W := FsG Pt ℓ) (I := fsaeadHeaderIface ℓ Pt) hEqI
+        ((liftReE_some (liftReE_snd (liftReE_var P₂ .zero))).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
+        ((liftReE_var P₂ (.succ .zero)).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)).conseq
+        (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.add_zero _).le))).conseq
+    (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
 
 /-- `sessionsMemE L sesE ikE` on `fsPureAuxBundle`: scans at most `L` entries (`L * 3250000` work). -/
 theorem sessionsMemE_sessOK {B0 L pqB addrB serB mEqE hEqE mEqM hEqM : ℕ}
     (hOps : FsMultiOpCerts hw0 Ans Wd idOf B0 B0 pqB addrB serB mEqE hEqE mEqM hEqM) (hL : Fits w L)
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) → Prop}
-    (sesE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.list (.base CKASort.i)))
-    (ikE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.base CKASort.i)) {Bs Bi : ℕ}
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (fsMapCtx Γ) → Prop}
+    (sesE : Expr (fsOps B0) Γ (.list (.base CKASort.i))) (ikE : Expr (fsOps B0) Γ (.base CKASort.i)) {Bs Bi : ℕ}
     (hAux : ∀ ρ, P ρ → ρ.get (auxVar (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) = (idOf .A, idOf .B))
-    (hses : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) sesE))
-      (fun _ _ => True) Bs)
-    (hik : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) ikE))
-      (fun _ _ => True) Bi) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-          (sessionsMemE L sesE ikE)))
-      (fun _ _ => True) ((Bs + Bi) + L * 3250000) :=
-  sessionsMemE_sessOK_gen (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (AuxOK := fun aux => aux = (idOf .A, idOf .B)) hL sesE ikE hAux hOps.eqI hses hik
-
-private theorem sessionsIdxOfE_sessOK_gen
-    {B0 : ℕ} {I₁ : Iface (prngSigAt ℓ Pt) (unifSpec + FsG Pt ℓ)} {auxT : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle (prngSigAt ℓ Pt) (atomicSig ℓ Pt) (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      I₁ (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) auxT)
-    {L B_eqI : ℕ} (hL : Fits w L) {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
-    {AuxOK : auxT.denote → Prop}
-    (sesE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.list (.base CKASort.i)))
-    (ikE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.base CKASort.i)) {Bs Bi : ℕ}
-    (hAux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ))) (heqI : SessOK w (aEnc ℓ Pt) Ans Wd
-      (fun ρ : Env [.prod (mapTy M.fSort (.base .i)) (mapTy M.fSort (.base .i)), auxT] =>
-        AuxOK (envHd (envTl ρ)))
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0 (M.opMacro CKAOp.eqI))
-      (fun _ _ => True) B_eqI)
-    (hses : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M sesE))
-      (fun _ _ => True) Bs)
-    (hik : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M ikE))
-      (fun _ _ => True) Bi) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M (sessionsIdxOfE L sesE ikE)))
-      (fun _ idx => idx ≤ L) ((Bs + Bi) + L * B_eqI) := by
-  have h0 : Fits w 0 := Nat.two_pow_pos w
-  have h1 : Fits w 1 := Nat.one_lt_two_pow (Nat.ne_of_gt hw0)
-  let Γ₁ := mapCtx M.fSort auxT (.prod (.list (.base CKASort.i)) (.base CKASort.i) :: Γ)
-  let P₁ : Env Γ₁ → Prop := fun ρ' => P (envTl ρ') ∧ (True ∧ True)
-  have hList : SessOK w (aEnc ℓ Pt) Ans Wd P₁ (lRE (fsaeadHeaderIface ℓ Pt) hw0 (.fst (.var .zero)))
-      (fun _ l => ∀ _ ∈ l.take L, True) 0 :=
-    (liftReE_fst (liftReE_var P₁ .zero)).conseq (fun _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl
-  let Γ₂ := mapCtx M.fSort auxT (.base CKASort.i :: .nat :: .prod (.list (.base CKASort.i)) (.base CKASort.i) :: Γ)
-  let P₂ : Env Γ₂ → Prop := fun ρ'' => P₁ (envTl (envTl ρ'')) ∧ ∃ j < L, True ∧ ρ''.get (.succ .zero) ≤ j
-  have hEqArg : SessOK w (aEnc ℓ Pt) Ans Wd P₂ (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M
-          (.pair .v0 (.snd .v2) : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-            (.base CKASort.i :: .nat :: .prod (.list (.base CKASort.i)) (.base CKASort.i) :: Γ)
-            (.prod (.base CKASort.i) (.base CKASort.i)))))
-      (fun _ _ => True) 0 :=
-    (liftReE_pair (liftReE_var P₂ .zero) (liftReE_snd (liftReE_var P₂ (.succ (.succ .zero))))).conseq
-      (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
-  have hEqI := (pureAux_op M CKAOp.eqI (P := P₂) (Pop := fun ρ => AuxOK (envHd (envTl ρ)))
-    (Qop := fun _ _ => True) hEqArg
-    (fun ρ'' _ (hp : P₂ ρ'') _ => by
-      simp only [envHd_cons, envTl_cons]
-      rw [get_auxVar_cons, get_auxVar_cons, get_auxVar_cons]
-      exact hAux _ hp.1.1)
-    heqI).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add B_eqI).le
-  have hStep : ∀ j < L, SessOK w (aEnc ℓ Pt) Ans Wd
-      (fun ρ'' : Env Γ₂ => P₁ (envTl (envTl ρ'')) ∧ True ∧ envHd (envTl ρ'') ≤ j)
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0 (.ite (compilePureAuxExpr M
-            (Expr.op (O := fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) CKAOp.eqI (.pair .v0 (.snd .v2)) :
-              Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-                (.base CKASort.i :: .nat :: .prod (.list (.base CKASort.i)) (.base CKASort.i) :: Γ)
-                .bool))
-          (.nat 0) (.add (.var (.succ .zero)) (.nat 1))))
-      (fun _ y => y ≤ j + 1) B_eqI := fun j hj => by
-    let Pstep : Env Γ₂ → Prop :=
-      fun ρ'' => P₁ (envTl (envTl ρ'')) ∧ True ∧ envHd (envTl ρ'') ≤ j
-    have hIncJ : SessOK w (aEnc ℓ Pt) Ans Wd Pstep (lRE (fsaeadHeaderIface ℓ Pt) hw0
-          (.add (.var (.succ .zero)) (.nat 1)))
-        (fun _ y => y ≤ j + 1) 0 :=
-      (liftReE_add (liftReE_var Pstep (.succ .zero)) (liftReE_nat Pstep 1 h1)
-        (fun ρ'' x y (hp : Pstep ρ'') ha hb => by
-          rw [env_get_succ, env_get_zero] at ha
-          have hle : x ≤ j := ha ▸ hp.2.2
-          rw [hb]
-          exact fits_mono ((Nat.add_le_add_right hle 1).trans hj) hL)).conseq
-        (fun _ h => h)
-        (fun ρ'' y (hp : Pstep ρ'') ⟨x, _, ha, hb, hy⟩ => by
-          rw [env_get_succ, env_get_zero] at ha
-          have hle : x ≤ j := ha ▸ hp.2.2
-          rw [hy, hb]
-          exact Nat.add_le_add_right hle 1)
-        le_rfl
-    exact (liftReE_ite (W := FsG Pt ℓ) (I := fsaeadHeaderIface ℓ Pt) (hEqI.conseq
-        (fun ρ'' (hp : Pstep ρ'') =>
-          ⟨hp.1, j, hj, trivial, by rw [env_get_succ, env_get_zero]; exact hp.2.2⟩)
-        (fun _ _ _ _ => trivial) le_rfl)
-      ((liftReE_nat Pstep 0 h0).conseq (fun _ h => h) (fun _ _ _ hy => by rw [hy]; exact Nat.zero_le _) le_rfl)
-      hIncJ).conseq (fun _ h => h) (fun _ _ _ h => h) (Nat.add_zero B_eqI).le
-  refine (liftReE_letE (Qb := fun _ y => ∃ k ≤ L, y ≤ k) (liftReE_pair hses hik)
-    (liftReE_foldrB L (ElemOK := fun _ _ => True) (Inv := fun _ k y => y ≤ k)
-      hL (fun _ hj => fits_mono hj hL) hList
-      ((liftReE_nat P₁ 0 h0).conseq (fun _ h => h) (fun _ _ _ hy => by rw [hy]) le_rfl)
-      hStep)).conseq (fun _ h => h)
-      (fun _ y _ ⟨k, hk, hy⟩ => hy.trans hk) ?_
-  omega
+    (hses : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) sesE)) (fun _ _ => True) Bs)
+    (hik : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) ikE)) (fun _ _ => True) Bi) :
+    SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) (sessionsMemE L sesE ikE))) (fun _ _ => True) ((Bs + Bi) + L * 3250000) := by
+  let P₁ : Env (fsMapCtx (.prod (.list (.base CKASort.i)) (.base CKASort.i) :: Γ)) → Prop := fun ρ' => P (envTl ρ') ∧ (True ∧ True)
+  let P₂ : Env (fsMapCtx (.base CKASort.i :: .bool :: .prod (.list (.base CKASort.i)) (.base CKASort.i) :: Γ)) → Prop :=
+    fun ρ'' => P₁ (envTl (envTl ρ'')) ∧ True ∧ True
+  have hEqI := (fsOp_aux (B0 := B0) CKAOp.eqI
+    (a := (.pair .v0 (.snd .v2) : Expr (fsOps B0) (.base CKASort.i :: .bool :: .prod (.list (.base CKASort.i)) (.base CKASort.i) :: Γ) _))
+    ((liftReE_pair (liftReE_var P₂ .zero) (liftReE_snd (liftReE_var P₂ (.succ (.succ .zero))))).conseq
+      (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
+    (fun ρ'' hp => by rw [get_auxVar_cons, get_auxVar_cons, get_auxVar_cons]; exact hAux _ hp.1.1)
+    hOps.eqI).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add _).le
+  refine (liftReE_letE (Qb := fun _ _ => ∃ n ≤ L, True) (liftReE_pair hses hik)
+    (liftReE_foldrB L (ElemOK := fun _ _ => True) (Inv := fun _ _ _ => True) hL (fun _ hj => fits_mono hj hL)
+      ((liftReE_fst (liftReE_var P₁ .zero)).conseq (fun _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl)
+      ((liftReE_bool P₁ false).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
+      (fun _ _ => (liftReE_ite (W := FsG Pt ℓ) (I := fsaeadHeaderIface ℓ Pt) hEqI
+        ((liftReE_bool P₂ true).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
+        ((liftReE_var P₂ (.succ .zero)).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)).conseq
+        (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.add_zero _).le))).conseq
+    (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
 
 /-- `sessionsIdxOfE L sesE ikE` on `fsPureAuxBundle`: returns an index `≤ L` in `L * 3250000` work! -/
 theorem sessionsIdxOfE_sessOK {B0 L pqB addrB serB mEqE hEqE mEqM hEqM : ℕ}
     (hOps : FsMultiOpCerts hw0 Ans Wd idOf B0 B0 pqB addrB serB mEqE hEqE mEqM hEqM) (hL : Fits w L)
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) → Prop}
-    (sesE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.list (.base CKASort.i)))
-    (ikE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.base CKASort.i)) {Bs Bi : ℕ}
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (fsMapCtx Γ) → Prop}
+    (sesE : Expr (fsOps B0) Γ (.list (.base CKASort.i))) (ikE : Expr (fsOps B0) Γ (.base CKASort.i)) {Bs Bi : ℕ}
     (hAux : ∀ ρ, P ρ → ρ.get (auxVar (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) = (idOf .A, idOf .B))
-    (hses : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) sesE))
-      (fun _ _ => True) Bs)
-    (hik : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) ikE))
-      (fun _ _ => True) Bi) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-          (sessionsIdxOfE L sesE ikE)))
-      (fun _ idx => idx ≤ L) ((Bs + Bi) + L * 3250000) :=
-  sessionsIdxOfE_sessOK_gen (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (AuxOK := fun aux => aux = (idOf .A, idOf .B)) hL sesE ikE hAux hOps.eqI hses hik
+    (hses : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) sesE)) (fun _ _ => True) Bs)
+    (hik : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) ikE)) (fun _ _ => True) Bi) :
+    SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) (sessionsIdxOfE L sesE ikE))) (fun _ idx => idx ≤ L) ((Bs + Bi) + L * 3250000) := by
+  have h0 : Fits w 0 := Nat.two_pow_pos w; have h1 : Fits w 1 := Nat.one_lt_two_pow (Nat.ne_of_gt hw0)
+  let P₁ : Env (fsMapCtx (.prod (.list (.base CKASort.i)) (.base CKASort.i) :: Γ)) → Prop := fun ρ' => P (envTl ρ') ∧ (True ∧ True)
+  let Γ₂ := fsMapCtx (.base CKASort.i :: .nat :: .prod (.list (.base CKASort.i)) (.base CKASort.i) :: Γ)
+  let P₂ : Env Γ₂ → Prop := fun ρ'' => P₁ (envTl (envTl ρ'')) ∧ ∃ j < L, True ∧ ρ''.get (.succ .zero) ≤ j
+  have hEqI := (fsOp_aux (B0 := B0) CKAOp.eqI
+    (a := (.pair .v0 (.snd .v2) : Expr (fsOps B0) (.base CKASort.i :: .nat :: .prod (.list (.base CKASort.i)) (.base CKASort.i) :: Γ) _))
+    ((liftReE_pair (liftReE_var P₂ .zero) (liftReE_snd (liftReE_var P₂ (.succ (.succ .zero))))).conseq
+      (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
+    (fun ρ'' hp => by rw [get_auxVar_cons, get_auxVar_cons, get_auxVar_cons]; exact hAux _ hp.1.1)
+    hOps.eqI).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add _).le
+  refine (liftReE_letE (Qb := fun _ y => ∃ k ≤ L, y ≤ k) (liftReE_pair hses hik)
+    (liftReE_foldrB L (ElemOK := fun _ _ => True) (Inv := fun _ k y => y ≤ k) hL (fun _ hj => fits_mono hj hL)
+      ((liftReE_fst (liftReE_var P₁ .zero)).conseq (fun _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl)
+      ((liftReE_nat P₁ 0 h0).conseq (fun _ h => h) (fun _ _ _ hy => by rw [hy]) le_rfl)
+      (fun j hj => by
+        let Pstep : Env Γ₂ → Prop := fun ρ'' => P₁ (envTl (envTl ρ'')) ∧ True ∧ envHd (envTl ρ'') ≤ j
+        exact (liftReE_ite (W := FsG Pt ℓ) (I := fsaeadHeaderIface ℓ Pt)
+          (hEqI.conseq (fun ρ'' hp => ⟨hp.1, j, hj, trivial, by rw [env_get_succ, env_get_zero]; exact hp.2.2⟩)
+            (fun _ _ _ _ => trivial) le_rfl)
+          ((liftReE_nat Pstep 0 h0).conseq (fun _ h => h) (fun _ _ _ hy => by rw [hy]; exact Nat.zero_le _) le_rfl)
+          ((liftReE_add (liftReE_var Pstep (.succ .zero)) (liftReE_nat Pstep 1 h1)
+            (fun ρ'' x y hp ha hb => by rw [env_get_succ, env_get_zero] at ha; rw [hb]; exact fits_mono ((Nat.add_le_add_right (ha ▸ hp.2.2) 1).trans hj) hL)).conseq
+            (fun _ h => h) (fun ρ'' y hp ⟨x, _, ha, hb, hy⟩ => by rw [env_get_succ, env_get_zero] at ha; rw [hy, hb]; exact Nat.add_le_add_right (ha ▸ hp.2.2) 1) le_rfl)).conseq
+          (fun _ h => h) (fun _ _ _ h => h) (Nat.add_zero _).le))).conseq
+    (fun _ h => h) (fun _ y _ ⟨k, hk, hy⟩ => hy.trans hk) (by omega)
 
 /-- `sessionsLenE L sesE` on `fsPureAuxBundle`: returns length `≤ L` in **`0`** work! -/
 theorem sessionsLenE_sessOK {B0 L : ℕ} (hL : Fits w L) {Γ : List (Ty (prngSigAt ℓ Pt))}
-    {P : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) → Prop}
-    (sesE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.list (.base CKASort.i))) {Bs : ℕ}
-    (hses : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) sesE))
-      (fun _ _ => True) Bs) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-          (sessionsLenE L sesE)))
-      (fun _ len => len ≤ L) Bs := by
-  have h0 : Fits w 0 := Nat.two_pow_pos w
-  have h1 : Fits w 1 := Nat.one_lt_two_pow (Nat.ne_of_gt hw0)
-  let Γ₂ := mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) (.base CKASort.i :: .nat :: Γ)
+    {P : Env (fsMapCtx Γ) → Prop} (sesE : Expr (fsOps B0) Γ (.list (.base CKASort.i))) {Bs : ℕ}
+    (hses : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) sesE)) (fun _ _ => True) Bs) :
+    SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) (sessionsLenE L sesE))) (fun _ len => len ≤ L) Bs := by
+  have h0 : Fits w 0 := Nat.two_pow_pos w; have h1 : Fits w 1 := Nat.one_lt_two_pow (Nat.ne_of_gt hw0)
+  let Γ₂ := fsMapCtx (.base CKASort.i :: .nat :: Γ)
   exact (liftReE_foldrB (u := .nat) (Bf := 0) L (ElemOK := fun _ _ => True) (Inv := fun _ k (y : ℕ) => y ≤ k)
     hL (fun _ hj => fits_mono hj hL)
     (hses.conseq (fun _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl)
-    ((liftReE_nat P 0 h0).conseq (fun _ h => h) (fun _ _ _ hy => by subst hy; omega) le_rfl) (fun j hj =>
+    ((liftReE_nat P 0 h0).conseq (fun _ h => h) (fun _ _ _ hy => by subst hy; omega) le_rfl) fun j hj =>
       let Pstep : Env Γ₂ → Prop := fun ρ'' => P (envTl (envTl ρ'')) ∧ True ∧ envHd (envTl ρ'') ≤ j
       (liftReE_add (B₁ := 0) (B₂ := 0) (liftReE_var Pstep (.succ .zero)) (liftReE_nat Pstep 1 h1)
-        (fun ρ'' x y (hp : Pstep ρ'') ha hb => by
-          rw [env_get_succ, env_get_zero] at ha
-          have hle : x ≤ j := ha ▸ hp.2.2
-          rw [hb]
-          exact fits_mono ((Nat.add_le_add_right hle 1).trans hj) hL)).conseq
-        (fun _ h => h)
-        (fun ρ'' y (hp : Pstep ρ'') ⟨x, _, ha, hb, hy⟩ => by
-          rw [env_get_succ, env_get_zero] at ha
-          have hle : x ≤ j := ha ▸ hp.2.2
-          rw [hy, hb]
-          exact Nat.add_le_add_right hle 1)
-        le_rfl)).conseq
+        (fun ρ'' x y hp ha hb => by rw [env_get_succ, env_get_zero] at ha; rw [hb]; exact fits_mono ((Nat.add_le_add_right (ha ▸ hp.2.2) 1).trans hj) hL)).conseq
+        (fun _ h => h) (fun ρ'' y hp ⟨x, _, ha, hb, hy⟩ => by rw [env_get_succ, env_get_zero] at ha; rw [hy, hb]; exact Nat.add_le_add_right (ha ▸ hp.2.2) 1) le_rfl).conseq
     (fun _ h => h) (fun _ _ _ ⟨k, hk, hy⟩ => hy.trans hk) (by omega)
 
 /-- `sessionsAppendOneE L sesE ikE` on `fsPureAuxBundle`: **`0`** extra work! -/
 theorem sessionsAppendOneE_sessOK {B0 L : ℕ} (hL1 : Fits w (L + 1)) {Γ : List (Ty (prngSigAt ℓ Pt))}
-    {P : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) → Prop}
-    (sesE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.list (.base CKASort.i)))
-    (ikE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.base CKASort.i)) {Bs Bi : ℕ}
-    (hses : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) sesE))
-      (fun _ _ => True) Bs)
-    (hik : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) ikE))
-      (fun _ _ => True) Bi) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-          (sessionsAppendOneE L sesE ikE)))
-      (fun _ _ => True) (Bs + Bi) := by
-  have hL : Fits w L := fits_mono (Nat.le_succ L) hL1
-  have h1 : Fits w 1 := fits_mono (by omega) hL1
-  let Γ₂ := mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) (.base CKASort.i :: .list (.base CKASort.i) :: Γ)
-  exact (liftReE_foldrB (u := .list PtT) (Bf := 0) L (ElemOK := fun _ _ => True)
-    (Inv := fun _ k (acc : List Pt) => acc.length = k + 1)
-    hL (fun _ hj => fits_mono hj hL)
-    (hses.conseq (fun _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl) ((liftReE_cons hik (liftReE_nil P)
-      (fun _ l _ hl => by subst hl; exact h1)).conseq
-      (fun _ h => h)
-      (fun _ _ _ ⟨_, l, _, hl, hz⟩ => by rw [hz, hl]; rfl)
-      (Nat.add_zero Bi).le)
-    (fun j hj =>
+    {P : Env (fsMapCtx Γ) → Prop} (sesE : Expr (fsOps B0) Γ (.list (.base CKASort.i)))
+    (ikE : Expr (fsOps B0) Γ (.base CKASort.i)) {Bs Bi : ℕ}
+    (hses : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) sesE)) (fun _ _ => True) Bs)
+    (hik : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) ikE)) (fun _ _ => True) Bi) :
+    SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) (sessionsAppendOneE L sesE ikE))) (fun _ _ => True) (Bs + Bi) := by
+  have hL : Fits w L := fits_mono (Nat.le_succ L) hL1; have h1 : Fits w 1 := fits_mono (by omega) hL1
+  let Γ₂ := fsMapCtx (.base CKASort.i :: .list (.base CKASort.i) :: Γ)
+  exact (liftReE_foldrB (u := .list PtT) (Bf := 0) L (ElemOK := fun _ _ => True) (Inv := fun _ k (acc : List Pt) => acc.length = k + 1)
+    hL (fun _ hj => fits_mono hj hL) (hses.conseq (fun _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl)
+    ((liftReE_cons hik (liftReE_nil P) (fun _ l _ hl => by subst hl; exact h1)).conseq
+      (fun _ h => h) (fun _ _ _ ⟨_, l, _, hl, hz⟩ => by rw [hz, hl]; rfl) (Nat.add_zero Bi).le)
+    fun j hj =>
       (liftReE_cons (B₁ := 0) (B₂ := 0)
-        (liftReE_var (fun ρ'' : Env Γ₂ =>
-          P (envTl (envTl ρ'')) ∧ True ∧ (envHd (envTl ρ'')).length = j + 1) .zero)
+        (liftReE_var (fun ρ'' : Env Γ₂ => P (envTl (envTl ρ'')) ∧ True ∧ (envHd (envTl ρ'')).length = j + 1) .zero)
         (liftReE_var _ (.succ .zero))
-        (fun ρ'' l hp hl => by
-          rw [env_get_succ, env_get_zero] at hl
-          rw [hl, hp.2.2]
-          exact fits_mono (by omega) hL1)).conseq
-        (fun _ h => h)
-        (fun ρ'' _ hp ⟨_, l, _, hl, hz⟩ => by
-          rw [env_get_succ, env_get_zero] at hl
-          rw [hz, List.length_cons, hl, hp.2.2])
-        le_rfl)).conseq
+        (fun ρ'' l hp hl => by rw [env_get_succ, env_get_zero] at hl; rw [hl, hp.2.2]; exact fits_mono (by omega) hL1)).conseq
+        (fun _ h => h) (fun ρ'' _ hp ⟨_, l, _, hl, hz⟩ => by rw [env_get_succ, env_get_zero] at hl; rw [hz, List.length_cons, hl, hp.2.2]) le_rfl).conseq
     (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-
-private theorem fsTransFindE_sessOK_gen
-    {B0 : ℕ} {I₁ : Iface (prngSigAt ℓ Pt) (unifSpec + FsG Pt ℓ)} {auxT : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle (prngSigAt ℓ Pt) (atomicSig ℓ Pt) (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      I₁ (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) auxT)
-    {L cntCap B_eqT B_eqE : ℕ} (hL : Fits w L) {Γ : List (Ty (prngSigAt ℓ Pt))}
-    {P : Env (mapCtx M.fSort auxT Γ) → Prop} {AuxOK : auxT.denote → Prop}
-    {CtEntOK CtInOK : (mapTy M.fSort (.base CKASort.ct)).denote → Prop}
-    {EqEPre : (mapTy M.fSort (.base CKASort.ct)).denote →
-      (mapTy M.fSort (.base CKASort.ct)).denote → auxT.denote → Prop}
-    (trE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ
-      (.list (.prod .nat (ckaHdrCtTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)))))
-    (hcE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ
-      (ckaHdrCtTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)))
-    {Bt Bh : ℕ} (hAux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ)))
-    (hPreE : ∀ ct1 ct2 aux, CtEntOK ct1 → CtInOK ct2 → AuxOK aux → EqEPre ct1 ct2 aux)
-    (heqT : SessOK w (aEnc ℓ Pt) Ans Wd
-      (fun ρ : Env [.prod (mapTy M.fSort (.base .t)) (mapTy M.fSort (.base .t)), auxT] =>
-        AuxOK (envHd (envTl ρ)))
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0 (M.opMacro CKAOp.eqT))
-      (fun _ _ => True) B_eqT)
-    (heqE : SessOK w (aEnc ℓ Pt) Ans Wd
-      (fun ρ : Env [.prod (mapTy M.fSort (.base .ct)) (mapTy M.fSort (.base .ct)), auxT] =>
-        EqEPre (envHd ρ).1 (envHd ρ).2 (envHd (envTl ρ)))
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0 (M.opMacro CKAOp.eqE))
-      (fun _ _ => True) B_eqE)
-    (htr : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M trE))
-      (fun _ l => (List.take L l).length ≤ cntCap ∧ ∀ e ∈ List.take L l, CtEntOK e.2.2) Bt)
-    (hhc : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M hcE))
-      (fun _ cval => CtInOK cval.2) Bh) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M (fsTransFindE L trE hcE)))
-      (fun _ _ => True) ((Bt + Bh) + cntCap * (B_eqT + B_eqE)) := by
-  let hctT := ckaHdrCtTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-    (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-  let entT : Ty (prngSigAt ℓ Pt) := .prod .nat hctT
-  let Γ₁ := mapCtx M.fSort auxT (.prod (.list entT) hctT :: Γ)
-  let P₁ : Env Γ₁ → Prop := fun ρ' =>
-    P (envTl ρ') ∧ ((List.take L (envHd ρ').1).length ≤ cntCap ∧
-      ∀ e ∈ List.take L (envHd ρ').1, CtEntOK e.2.2) ∧ CtInOK (envHd ρ').2.2
-  have hList : SessOK w (aEnc ℓ Pt) Ans Wd P₁ (lRE (fsaeadHeaderIface ℓ Pt) hw0 (.fst (.var .zero)))
-      (fun _ l => (List.take L l).length ≤ cntCap ∧ ∀ e ∈ List.take L l, CtEntOK e.2.2) 0 :=
-    (liftReE_fst (liftReE_var P₁ .zero)).conseq (fun _ h => h) (fun ρ' l hp ⟨p0, hp0, hl⟩ => by
-        rw [env_get_zero] at hp0; subst hp0; subst hl; exact hp.2.1) le_rfl
-  let Γ₂ := mapCtx M.fSort auxT (entT :: .prod (.list entT) hctT :: Γ)
-  let P₂ : Env Γ₂ → Prop := fun ρ'' => P₁ (envTl ρ'') ∧ CtEntOK (envHd ρ'').2.2
-  have hc1 : SessOK w (aEnc ℓ Pt) Ans Wd P₂ (lRE (fsaeadHeaderIface ℓ Pt) hw0 (.snd (.var .zero)))
-      (fun _ a => CtEntOK a.2) 0 :=
-    (liftReE_snd (liftReE_var P₂ .zero)).conseq (fun _ h => h) (fun ρ'' _ hp ⟨p0, hp0, ha⟩ => by
-        rw [env_get_zero] at hp0; subst hp0; subst ha; exact hp.2) le_rfl
-  have hc2 : SessOK w (aEnc ℓ Pt) Ans Wd P₂ (lRE (fsaeadHeaderIface ℓ Pt) hw0 (.snd (.var (.succ .zero))))
-      (fun _ b => CtInOK b.2) 0 :=
-    (liftReE_snd (liftReE_var P₂ (.succ .zero))).conseq (fun _ h => h) (fun ρ'' _ hp ⟨p0, hp0, hb⟩ => by
-        rw [env_get_succ, env_get_zero] at hp0; subst hp0; subst hb; exact hp.1.2.2) le_rfl
-  have hPred : SessOK w (aEnc ℓ Pt) Ans Wd P₂ (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M
-          (hdrCtEqE (.snd .v0) (.snd .v1) : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-              (entT :: .prod (.list entT) hctT :: Γ) .bool)))
-      (fun _ _ => True) (B_eqT + B_eqE) :=
-    (hdrCtEqE_sessOK M (Γ := entT :: .prod (.list entT) hctT :: Γ) (c₁ := .snd .v0) (c₂ := .snd .v1) (P := P₂)
-      (EqTPre := fun _ _ aux => AuxOK aux)
-      (EqEPre := EqEPre)
-      hc1 hc2
-      (fun ρ'' _ _ _ _ (hp : P₂ ρ'') _ _ _ _ => by
-        rw [get_auxVar_cons, get_auxVar_cons]
-        exact hAux _ hp.1.1)
-      (fun ρ'' a b (hp : P₂ ρ'') ha hb => by
-        refine hPreE a.2 b.2 _ ha hb ?_
-        rw [get_auxVar_cons, get_auxVar_cons]
-        exact hAux _ hp.1.1)
-      heqT heqE).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add _).le
-  refine (liftReE_letE (Qb := fun _ y => ∀ x, y = some x → CtEntOK x.2.2) (liftReE_pair htr hhc)
-    (liftReE_findB L cntCap hL hList hPred)).conseq (fun _ h => h) (fun _ _ _ _ => trivial) ?_
-  omega
 
 /-- `fsTransFindE L trE hcE` on `fsPureAuxBundle`: scans at most `cntCap` entries (`0 * n` work!). -/
 theorem fsTransFindE_sessOK {B0 L n cntCap pqB addrB : ℕ} (hw64 : 64 ≤ w) (hℓ : ℓ < 10 ^ 6) (hL : Fits w L)
     (hOps : FsMultiOpCerts hw0 Ans Wd idOf B0 B0 pqB addrB (fsRecvByteCap ℓ n)
-    (2 ^ 24) (fsRecvByteCap ℓ n + 2 ^ 24) (2 * pqB + 16) (fsRecvByteCap ℓ n + 2 * ℓ + 2 ^ 23))
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) → Prop}
-    (trE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ
-      (.list (.prod .nat (ckaHdrCtTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)))))
-    (hcE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ
-      (ckaHdrCtTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)))
-    {Bt Bh : ℕ} (hAux : ∀ ρ, P ρ → ρ.get (auxVar (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) = (idOf .A, idOf .B))
-    (htr : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) trE))
+      (2 ^ 24) (fsRecvByteCap ℓ n + 2 ^ 24) (2 * pqB + 16) (fsRecvByteCap ℓ n + 2 * ℓ + 2 ^ 23))
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (fsMapCtx Γ) → Prop}
+    (trE : Expr (fsOps B0) Γ (.list (.prod .nat fsHdrCtTy))) (hcE : Expr (fsOps B0) Γ fsHdrCtTy) {Bt Bh : ℕ}
+    (hAux : ∀ ρ, P ρ → ρ.get (auxVar (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) = (idOf .A, idOf .B))
+    (htr : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) trE))
       (fun _ (l : List (ℕ × ((ℕ × Option Pt) × (lctT (ℓ := ℓ) (Pt := Pt)).denote))) =>
-        (List.take L l).length ≤ cntCap ∧
-          ∀ e ∈ List.take L l, e.2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23) Bt)
-    (hhc : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) hcE))
+        (List.take L l).length ≤ cntCap ∧ ∀ e ∈ List.take L l, e.2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23) Bt)
+    (hhc : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) hcE))
       (fun _ (cval : (ℕ × Option Pt) × (lctT (ℓ := ℓ) (Pt := Pt)).denote) =>
         cval.2.2.1.1.length ≤ fsRecvByteCap ℓ n) Bh) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-          (fsTransFindE L trE hcE)))
+    SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) (fsTransFindE L trE hcE)))
       (fun _ _ => True) ((Bt + Bh) + cntCap * 375000000) := by
-  refine (fsTransFindE_sessOK_gen (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (AuxOK := fun aux => aux = (idOf .A, idOf .B))
-    (CtEntOK := fun (ct : (lctT (ℓ := ℓ) (Pt := Pt)).denote) =>
-      ct.2.1.1.length ≤ 6 * ℓ + 2 ^ 23)
-    (CtInOK := fun (ct : (lctT (ℓ := ℓ) (Pt := Pt)).denote) =>
-      ct.2.1.1.length ≤ fsRecvByteCap ℓ n)
-    hL trE hcE hAux
+  let entT : Ty (prngSigAt ℓ Pt) := .prod .nat fsHdrCtTy
+  let P₁ : Env (fsMapCtx (.prod (.list entT) fsHdrCtTy :: Γ)) → Prop := fun ρ' =>
+    P (envTl ρ') ∧ ((List.take L (envHd ρ').1).length ≤ cntCap ∧
+      ∀ e ∈ List.take L (envHd ρ').1, e.2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23) ∧ (envHd ρ').2.2.2.1.1.length ≤ fsRecvByteCap ℓ n
+  let P₂ : Env (fsMapCtx (entT :: .prod (.list entT) fsHdrCtTy :: Γ)) → Prop :=
+    fun ρ'' => P₁ (envTl ρ'') ∧ (envHd ρ'').2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23
+  have hc1 : SOKw P₂ (lRE0 (.snd (.var .zero)))
+      (fun _ (a : (ℕ × Option Pt) × (lctT (ℓ := ℓ) (Pt := Pt)).denote) => a.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23) 0 :=
+    (liftReE_snd (liftReE_var P₂ .zero)).conseq (fun _ h => h)
+      (fun ρ'' _ hp ⟨_, hp0, ha⟩ => by rw [env_get_zero] at hp0; subst hp0; subst ha; exact hp.2) le_rfl
+  have hc2 : SOKw P₂ (lRE0 (.snd (.var (.succ .zero))))
+      (fun _ (b : (ℕ × Option Pt) × (lctT (ℓ := ℓ) (Pt := Pt)).denote) => b.2.2.1.1.length ≤ fsRecvByteCap ℓ n) 0 :=
+    (liftReE_snd (liftReE_var P₂ (.succ .zero))).conseq (fun _ h => h)
+      (fun ρ'' _ hp ⟨_, hp0, hb⟩ => by rw [env_get_succ, env_get_zero] at hp0; subst hp0; subst hb; exact hp.1.2.2) le_rfl
+  have hPred := (hdrCtEqE_sessOK (W := FsG Pt ℓ) (I := fsaeadHeaderIface ℓ Pt) (fsPB B0)
+    (Γ := entT :: .prod (.list entT) fsHdrCtTy :: Γ)
+    (c₁ := .snd .v0) (c₂ := .snd .v1) (P := P₂)
+    (EqTPre := fun _ _ aux => aux = (idOf .A, idOf .B))
     (EqEPre := fun (ct1 ct2 : (lctT (ℓ := ℓ) (Pt := Pt)).denote) _ =>
       min ct1.2.1.1.length ct2.2.1.1.length ≤ 2 ^ 24 ∧
-      ct1.2.1.1.length ≤ fsRecvByteCap ℓ n + 2 ^ 24 ∧
-      ct2.2.1.1.length ≤ fsRecvByteCap ℓ n + 2 ^ 24)
-    (fun ct1 ct2 _ ha hb _ => by
+      ct1.2.1.1.length ≤ fsRecvByteCap ℓ n + 2 ^ 24 ∧ ct2.2.1.1.length ≤ fsRecvByteCap ℓ n + 2 ^ 24)
+    hc1 hc2
+    (fun ρ'' _ _ _ _ (hp : P₂ ρ'') _ _ _ _ => by rw [get_auxVar_cons, get_auxVar_cons]; exact hAux _ hp.1.1)
+    (fun _ a b _ ha hb => by
       have hc23 : (2 : ℕ) ^ 23 = 8388608 := by norm_num
       have hc24 : (2 : ℕ) ^ 24 = 16777216 := by norm_num
-      have ha24 : ct1.2.1.1.length ≤ 2 ^ 24 := by rw [hc23] at ha; rw [hc24]; omega
+      have ha24 : a.2.2.1.1.length ≤ 2 ^ 24 := by rw [hc23] at ha; rw [hc24]; omega
       exact ⟨(Nat.min_le_left _ _).trans ha24, by omega, by omega⟩)
-    hOps.eqT hOps.eqE htr hhc).conseq (fun _ h => h) (fun _ _ _ _ => trivial) ?_
+    hOps.eqT hOps.eqE).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add _).le
+  refine (liftReE_letE (Qb := fun _ y => ∀ x, y = some x → x.2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23) (liftReE_pair htr hhc)
+    (liftReE_findB L cntCap hL
+      ((liftReE_fst (liftReE_var P₁ .zero)).conseq (fun _ h => h)
+        (fun ρ' _ hp ⟨_, hp0, hl⟩ => by rw [env_get_zero] at hp0; subst hp0; subst hl; exact hp.2.1) le_rfl)
+      hPred)).conseq (fun _ h => h) (fun _ _ _ _ => trivial) ?_
   have hd : (2 : ℕ) ^ 24 / w ≤ 2 ^ 24 / 64 := Nat.div_le_div_left hw64 (by norm_num)
   have hc : (2 : ℕ) ^ 24 / 64 = 262144 := by norm_num
   have hper : 3250000 + (1377 * (2 ^ 24 / w) + 120000) ≤ 375000000 := by rw [hc] at hd; omega
-  exact Nat.add_le_add_left (Nat.mul_le_mul_left cntCap hper) (Bt + Bh)
+  exact (Nat.add_le_add_left (Nat.mul_le_mul_left cntCap hper) (Bt + Bh)).trans' (by omega)
 
-private theorem ite_eq_or_eq {α : Type} :
-    ∀ (p : Prop) [Decidable p] (t f : α), (if p then t else f) = f ∨ (if p then t else f) = t
-  | _, isFalse _, _, _ => Or.inl rfl
-  | _, isTrue _, _, _ => Or.inr rfl
-
-private theorem foldr_step_sub {α : Type} (step : α → List α → List α) (z : List α)
-    (hz : z = []) (hstep : ∀ x acc, step x acc = acc ∨ step x acc = x :: acc) : ∀ (xs : List α),
-      (xs.foldr step z).length ≤ xs.length ∧ ∀ e ∈ xs.foldr step z, e ∈ xs
-  | [] => by rw [List.foldr_nil, hz]; exact ⟨le_rfl, fun _ h => nomatch h⟩
+private theorem foldr_step_sub {α : Type} (step : α → List α → List α)
+    (hstep : ∀ x acc, step x acc = acc ∨ step x acc = x :: acc) : ∀ (xs : List α),
+      (xs.foldr step []).length ≤ xs.length ∧ ∀ e ∈ xs.foldr step [], e ∈ xs
+  | [] => ⟨le_rfl, fun _ h => nomatch h⟩
   | x :: xs => by
-    dsimp only [List.foldr_cons]
-    rcases foldr_step_sub step z hz hstep xs with ⟨ihL, ihM⟩
-    rcases hstep x (xs.foldr step z) with h | h <;> rw [h]
+    rcases foldr_step_sub step hstep xs with ⟨ihL, ihM⟩
+    rcases hstep x (xs.foldr step []) with h | h <;> simp only [List.foldr_cons, h]
     · exact ⟨ihL.trans (Nat.le_succ _), fun e he => List.mem_cons_of_mem x (ihM e he)⟩
-    · exact ⟨Nat.succ_le_succ ihL, fun e he => by
-        rcases List.mem_cons.mp he with rfl | hm
-        · exact List.mem_cons_self
-        · exact List.mem_cons_of_mem x (ihM e hm)⟩
+    · exact ⟨Nat.succ_le_succ ihL, fun e he => (List.mem_cons.mp he).elim (· ▸ List.mem_cons_self) (List.mem_cons_of_mem x ∘ ihM e)⟩
 
-private theorem fsTransFilterE_sessOK_gen
-    {B0 : ℕ} {I₁ : Iface (prngSigAt ℓ Pt) (unifSpec + FsG Pt ℓ)} {auxT : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle (prngSigAt ℓ Pt) (atomicSig ℓ Pt) (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      I₁ (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) auxT)
-    {L cntCap : ℕ} (hL : Fits w L) {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
-    {EntOK : (mapTy M.fSort (fsTransEntryTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-      (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))).denote → Prop}
-    (trE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ
-      (.list (fsTransEntryTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))))
-    (dropE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ .nat) {Bt Bd : ℕ}
-    (htr : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M trE))
-      (fun _ l => (List.take L l).length ≤ cntCap ∧ ∀ e ∈ List.take L l, EntOK e) Bt)
-    (hdrop : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M dropE))
-      (fun _ _ => True) Bd) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M (fsTransFilterE L trE dropE)))
-      (fun _ l' => (List.take L l').length ≤ cntCap ∧ ∀ e ∈ List.take L l', EntOK e)
+/-- `fsTransFilterE L trE dropE` on `fsPureAuxBundle`: **`0`** extra work and preserves `take L`
+length/ciphertext-byte bounds! -/
+theorem fsTransFilterE_sessOK {B0 L cntCap : ℕ} (hL : Fits w L) {Γ : List (Ty (prngSigAt ℓ Pt))}
+    {P : Env (fsMapCtx Γ) → Prop} (trE : Expr (fsOps B0) Γ (.list (.prod .nat fsHdrCtTy)))
+    (dropE : Expr (fsOps B0) Γ .nat) {Bt Bd : ℕ}
+    (htr : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) trE))
+      (fun _ (l : List (ℕ × ((ℕ × Option Pt) × (lctT (ℓ := ℓ) (Pt := Pt)).denote))) =>
+        (List.take L l).length ≤ cntCap ∧ ∀ e ∈ List.take L l, e.2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23) Bt)
+    (hdrop : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) dropE)) (fun _ _ => True) Bd) :
+    SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) (fsTransFilterE L trE dropE)))
+      (fun _ (l' : List (ℕ × ((ℕ × Option Pt) × (lctT (ℓ := ℓ) (Pt := Pt)).denote))) =>
+        (List.take L l').length ≤ cntCap ∧ ∀ e ∈ List.take L l', e.2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23)
       (Bt + Bd) := by
-  let entT := fsTransEntryTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-    (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-  let Γ₁ := mapCtx M.fSort auxT (.prod (.list entT) .nat :: Γ)
-  let P₁ : Env Γ₁ → Prop := fun ρ' =>
-    P (envTl ρ') ∧ ((List.take L (envHd ρ').1).length ≤ cntCap ∧ ∀ e ∈ List.take L (envHd ρ').1, EntOK e) ∧ True
-  let bodyE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (.prod (.list entT) .nat :: Γ) (.list entT) :=
+  let entT : Ty (prngSigAt ℓ Pt) := .prod .nat fsHdrCtTy
+  let P₁ : Env (fsMapCtx (.prod (.list entT) .nat :: Γ)) → Prop := fun ρ' =>
+    P (envTl ρ') ∧ ((List.take L (envHd ρ').1).length ≤ cntCap ∧
+      ∀ e ∈ List.take L (envHd ρ').1, e.2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23) ∧ True
+  let bodyE : Expr (fsOps B0) (.prod (.list entT) .nat :: Γ) (.list entT) :=
     .foldrB L (.fst .v0) .nil (.ite (.not (.eqN (.fst .v0) (.snd .v2))) (.cons .v0 .v1) .v1)
-  have hFold : SessOK w (aEnc ℓ Pt) Ans Wd P₁ (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M bodyE))
-      (fun _ l' => (List.take L l').length ≤ cntCap ∧ ∀ e ∈ List.take L l', EntOK e) 0 :=
-    pureAux_of_noOps (w := w) (enc := aEnc ℓ Pt) (A := Ans) (Wd := Wd) (hw0 := hw0) M (P := P₁)
-      (Q := fun _ l' => (List.take L l').length ≤ cntCap ∧ ∀ e ∈ List.take L l', EntOK e)
-      bodyE
+  have hFold : SOKw P₁ (lRE0 (compilePureAuxExpr (fsPB B0) bodyE))
+      (fun _ l' => (List.take L l').length ≤ cntCap ∧ ∀ e ∈ List.take L l', e.2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23) 0 :=
+    pureAux_of_noOps (w := w) (enc := aEnc ℓ Pt) (A := Ans) (Wd := Wd) (hw0 := hw0) (fsPB B0) bodyE
       (by dsimp [bodyE, ExprOps]; repeat constructor)
       (fun ρ' _ _ => by
         rcases ρ' with _ | ⟨⟨l0, d0⟩, ρ0⟩
@@ -1705,86 +1126,30 @@ private theorem fsTransFilterE_sessOK_gen
         refine ⟨hL, trivial, trivial, fun j _ hget => ⟨⟨trivial, trivial⟩, ?_⟩⟩
         split
         · refine ⟨trivial, trivial, fits_mono ?_ hL⟩
-          have hj : j < (List.take L ((Expr.var (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam) .zero).fst.eval
-                (Env.cons (l0, d0) ρ0))).length :=
-            (List.getElem?_eq_some_iff.mp hget).1
-          have htk : (List.take L ((Expr.var (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam) .zero).fst.eval
-                (Env.cons (l0, d0) ρ0))).length ≤ L :=
-            List.length_take_le L _
-          have hlen : (List.drop (j + 1)
-              (List.take L ((Expr.var (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam) .zero).fst.eval
-                (Env.cons (l0, d0) ρ0)))).length + 1 ≤ L := by
-            simp only [List.length_drop]; omega
-          let step1 : (mapTy M.fSort entT).denote →
-              List (mapTy M.fSort entT).denote → List (mapTy M.fSort entT).denote :=
-            fun y acc =>
-              (Expr.ite (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-                (.not (.eqN (.fst (.var .zero)) (.snd (.var (.succ (.succ .zero))))))
-                (.cons (.var .zero) (.var (.succ .zero))) (.var (.succ .zero))).eval
-                (Env.cons y (Env.cons acc (Env.cons (l0, d0) ρ0)))
-          have hsub := (foldr_step_sub step1 [] rfl
-            (fun x acc => by
-              dsimp only [step1, Expr.eval, Env.get_cons_zero, Env.get_cons_succ]
-              exact ite_eq_or_eq _ _ _)
-            (List.drop (j + 1)
-              (List.take L ((Expr.var (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam) .zero).fst.eval
-                (Env.cons (l0, d0) ρ0))))).1
-          dsimp only [Expr.eval, Env.get_cons_succ, Env.get_cons_zero]
-          exact (Nat.add_le_add_right hsub 1).trans hlen
+          have hj := (List.getElem?_eq_some_iff.mp hget).1
+          have htk := List.length_take_le L l0
+          have hsub := (foldr_step_sub (fun y acc => if (!decide (y.1 = d0)) = true then y :: acc else acc)
+            (fun x acc => by by_cases hc : (!decide (x.1 = d0)) = true <;> simp [hc])
+            (List.drop (j + 1) (List.take L l0))).1
+          dsimp only [Expr.eval, Env.get_cons_succ, Env.get_cons_zero] at hj ⊢
+          have : (List.drop (j + 1) (List.take L l0)).length + 1 ≤ L := by simp only [List.length_drop]; omega
+          exact (Nat.add_le_add_right hsub 1).trans this
         · exact trivial)
       (fun ρ' hp' _ => by
         rcases ρ' with _ | ⟨⟨l0, d0⟩, ρ0⟩
-        obtain ⟨_, ⟨hlen, hall⟩, _⟩ := hp'
-        simp only [envHd_cons] at hlen hall
+        obtain ⟨_, ⟨hlen, hall⟩, _⟩ := hp'; simp only [envHd_cons] at hlen hall
         dsimp only [bodyE, compilePureAuxExpr, mapVarAux, Expr.v0, Expr.v1, Expr.v2, Expr.eval]
         simp only [Env.get_cons_succ, Env.get_cons_zero]
-        let step2 : (mapTy M.fSort entT).denote →
-            List (mapTy M.fSort entT).denote → List (mapTy M.fSort entT).denote :=
-          fun x acc => if (!decide (x.1 = d0)) = true then x :: acc else acc
-        have hsub := foldr_step_sub step2 [] rfl
-          (fun x acc => by
-            dsimp only [step2]
-            by_cases hc : (!decide (x.1 = d0)) = true <;> simp [hc])
-          (List.take L l0)
-        refine ⟨(List.length_take_le' L _).trans (hsub.1.trans hlen), fun e he => ?_⟩
-        exact hall e (hsub.2 e (List.mem_of_mem_take he)))
-  exact (liftReE_letE (Qb := fun _ l' => (List.take L l').length ≤ cntCap ∧ ∀ e ∈ List.take L l', EntOK e)
-    (liftReE_pair htr hdrop) hFold).conseq (fun _ h => h) (fun _ _ _ h => h) (Nat.add_zero (Bt + Bd)).le
-
-/-- `fsTransFilterE L trE dropE` on `fsPureAuxBundle`: **`0`** extra work and preserves `take L`
-length/ciphertext-byte bounds! -/
-theorem fsTransFilterE_sessOK {B0 L cntCap : ℕ} (hL : Fits w L) {Γ : List (Ty (prngSigAt ℓ Pt))}
-    {P : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) → Prop}
-    (trE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ
-      (.list (.prod .nat (ckaHdrCtTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)))))
-    (dropE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ .nat) {Bt Bd : ℕ}
-    (htr : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) trE))
-      (fun _ (l : List (ℕ × ((ℕ × Option Pt) × (lctT (ℓ := ℓ) (Pt := Pt)).denote))) =>
-        (List.take L l).length ≤ cntCap ∧
-          ∀ e ∈ List.take L l, e.2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23) Bt)
-    (hdrop : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) dropE))
-      (fun _ _ => True) Bd) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-          (fsTransFilterE L trE dropE)))
-      (fun _ (l' : List (ℕ × ((ℕ × Option Pt) × (lctT (ℓ := ℓ) (Pt := Pt)).denote))) =>
-        (List.take L l').length ≤ cntCap ∧
-          ∀ e ∈ List.take L l', e.2.2.2.1.1.length ≤ 6 * ℓ + 2 ^ 23) (Bt + Bd) :=
-  fsTransFilterE_sessOK_gen (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    hL trE dropE htr hdrop
+        have hsub := foldr_step_sub (fun x acc => if (!decide (x.1 = d0)) = true then x :: acc else acc)
+          (fun x acc => by by_cases hc : (!decide (x.1 = d0)) = true <;> simp [hc]) (List.take L l0)
+        exact ⟨(List.length_take_le' L _).trans (hsub.1.trans hlen), fun e he => hall e (hsub.2 e (List.mem_of_mem_take he))⟩)
+  exact (liftReE_letE (liftReE_pair htr hdrop) hFold).conseq (fun _ h => h) (fun _ _ _ h => h) (Nat.add_zero _).le
 
 /-- `rangeListC L` (`[L - 1, ..., 0]`) inside `SubstSrcOK` (**`0`** dynamic work, `1`-line wrapper
 around `RedFSAuthBody.rangeListBucketC_substOK`!). -/
 theorem rangeListC_substSrcOK (stage la : Bool) (sIdx qep' qR B0 L : ℕ) (hL : Fits w L)
     {Γ' : List (Ty (prngSigAt ℓ Pt))} {Δ : List (Ty (atomicSig ℓ Pt))}
-    (envMap : ∀ ⦃u⦄, Var (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ') u →
-      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u)
+    (envMap : ∀ ⦃u⦄, Var (fsMapCtx Γ') u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u)
     (rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (routerStTy ℓ Pt)) {P : Env Δ → Prop}
     (hrWire : isWireOnly rExpr = true) : SubstSrcOK K decT hw0 (aEnc ℓ Pt) Ans Wd
       (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)))
@@ -1800,316 +1165,131 @@ omit [BitCodec Pt] in
 maps `.inl rs` to `some rs`, `.inr _` to `none`, and preserves `none` above `tcur` plus the
 skipped-key sum bound! -/
 theorem unliftMultiDFVRE_eval_props {B0 L tc skipCap : ℕ} {Γ : List (Ty (prngSigAt ℓ Pt))}
-    (vRE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.tbl (.opt (.sum (.base .rs) .nat))))
-    (rngE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.list .nat))
-    (ρ : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ)) (hvNat : ∀ e rs, ((compilePureAuxExpr
-        (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) vRE).eval ρ) e =
-        some (.inl rs) → rs.2.1 < 2 ^ 60 ∧ ∀ p ∈ rs.2.2, p.1 < 2 ^ 60)
-    (hvNone : ∀ e > tc, ((compilePureAuxExpr
-        (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) vRE).eval ρ) e = none)
+    (vRE : Expr (fsOps B0) Γ (.tbl (.opt (.sum (.base .rs) .nat)))) (rngE : Expr (fsOps B0) Γ (.list .nat))
+    (ρ : Env (fsMapCtx Γ))
+    (hvNat : ∀ e rs, ((compilePureAuxExpr (fsPB B0) vRE).eval ρ) e = some (.inl rs) →
+      rs.2.1 < 2 ^ 60 ∧ ∀ p ∈ rs.2.2, p.1 < 2 ^ 60)
+    (hvNone : ∀ e > tc, ((compilePureAuxExpr (fsPB B0) vRE).eval ρ) e = none)
     (hvSk : ((List.range (tc + 1)).map fun e =>
-      match ((compilePureAuxExpr
-          (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) vRE).eval ρ) e with
-      | some (.inl rs) => rs.2.2.length
-      | _ => 0).sum ≤ skipCap) :
-    let vrTbl := (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-      (unliftMultiDFVRE L vRE rngE)).eval ρ
+      match ((compilePureAuxExpr (fsPB B0) vRE).eval ρ) e with | some (.inl rs) => rs.2.2.length | _ => 0).sum ≤ skipCap) :
+    let vrTbl := (compilePureAuxExpr (fsPB B0) (unliftMultiDFVRE L vRE rngE)).eval ρ
     (∀ e > tc, vrTbl e = none) ∧ (∀ k ≤ tc, ∀ rck ri sk, vrTbl k = some (rck, (ri, sk)) →
       ri < 2 ^ 60 ∧ ∀ p ∈ sk, p.1 < 2 ^ 60) ∧
-    ((List.range (tc + 1)).map fun k =>
-      match vrTbl k with | none => 0 | some (_, (_, sk)) => sk.length).sum ≤ skipCap := by
+    ((List.range (tc + 1)).map fun k => match vrTbl k with | none => 0 | some (_, (_, sk)) => sk.length).sum ≤ skipCap := by
   intro vrTbl
-  let MP := fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))
-  let vR0 := (compilePureAuxExpr MP vRE).eval ρ
-  let rng0 := ((compilePureAuxExpr MP rngE).eval ρ).take L
-  have hSub : ∀ (xs : List ℕ) (k : ℕ),
-      let tbl := xs.foldr (fun t (acc : ℕ → Option (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote) =>
-        fun x => if x = t then
-          match vR0 t with
-          | none => none
-          | some (.inl rs) => some rs
-          | some (.inr _) => none
-        else acc x) (fun _ => none)
-      tbl k = none ∨ (∃ rs, vR0 k = some (.inl rs) ∧ tbl k = some rs) := by
-    intro xs k
-    induction xs with
+  let vR0 := (compilePureAuxExpr (fsPB B0) vRE).eval ρ
+  let rng0 := ((compilePureAuxExpr (fsPB B0) rngE).eval ρ).take L
+  let step : ℕ → (ℕ → Option (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote) → ℕ → Option (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote :=
+    fun t acc x => if x = t then match vR0 t with | some (.inl rs) => some rs | _ => none else acc x
+  have hSub : ∀ (xs : List ℕ) (k : ℕ), xs.foldr step (fun _ => none) k = none ∨
+      ∃ rs, vR0 k = some (.inl rs) ∧ xs.foldr step (fun _ => none) k = some rs := by
+    intro xs k; induction xs with
     | nil => exact Or.inl rfl
     | cons t tl ih =>
-      dsimp only [List.foldr_cons]
-      by_cases hkt : k = t
-      · subst hkt
-        simp only [↓reduceIte]
-        rcases hv : vR0 k with _ | (rs | _)
+      dsimp only [List.foldr_cons, step]; by_cases hkt : k = t
+      · subst hkt; simp only [↓reduceIte]; rcases hv : vR0 k with _ | (rs | _)
         · exact Or.inl rfl
         · exact Or.inr ⟨rs, rfl, rfl⟩
         · exact Or.inl rfl
-      · simp only [hkt, ↓reduceIte]
-        exact ih
-  have hEqTbl : vrTbl = rng0.foldr
-      (fun t (acc : ℕ → Option (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote) =>
-        fun x => if x = t then
-          match vR0 t with
-          | none => none
-          | some (.inl rs) => some rs
-          | some (.inr _) => none
-        else acc x) (fun _ => none) := by
+      · simp only [hkt, ↓reduceIte]; exact ih
+  have hEqTbl : vrTbl = rng0.foldr step (fun _ => none) := by
     funext x
-    simp only [vrTbl, unliftMultiDFVRE, unliftMultiDFEntryE, compilePureAuxExpr,
-      mapVarAux, Expr.v0, Expr.v1, Expr.v2, Expr.eval,
-      Env.get_cons_zero, Env.get_cons_succ, vR0, rng0]
-    generalize List.take L ((compilePureAuxExpr MP rngE).eval ρ) = xs
+    simp only [vrTbl, unliftMultiDFVRE, unliftMultiDFEntryE, compilePureAuxExpr, mapVarAux, Expr.v0, Expr.v1, Expr.v2,
+      Expr.eval, Env.get_cons_zero, Env.get_cons_succ, vR0, rng0, step]
+    generalize List.take L ((compilePureAuxExpr (fsPB B0) rngE).eval ρ) = xs
     induction xs generalizing x with
     | nil => rfl
     | cons t tl ih =>
-      dsimp only [List.foldr_cons]
-      by_cases hxt : x = t
-      · subst hxt
-        simp only [↓reduceIte, MP]
-        rcases (compilePureAuxExpr
-            (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) vRE).eval ρ x with
-          _ | (_ | _) <;> rfl
+      dsimp only [List.foldr_cons]; by_cases hxt : x = t
+      · subst hxt; simp only [↓reduceIte]; rcases (compilePureAuxExpr (fsPB B0) vRE).eval ρ x with _ | (_ | _) <;> rfl
       · simp only [hxt, ↓reduceIte]; exact ih x
   refine ⟨fun e he => ?_, fun k _ rck ri sk hk => ?_, ?_⟩
-  · rw [hEqTbl]
-    rcases hSub rng0 e with h | ⟨rs, hrs, _⟩
+  · rw [hEqTbl]; rcases hSub rng0 e with h | ⟨rs, hrs, _⟩
     · exact h
-    · have hve : vR0 e = none := hvNone e he
-      rw [hve] at hrs; cases hrs
-  · rw [hEqTbl] at hk
-    rcases hSub rng0 k with h | ⟨rs, hrs, htbl⟩
+    · dsimp only [vR0] at hrs; rw [hvNone e he] at hrs; cases hrs
+  · rw [hEqTbl] at hk; rcases hSub rng0 k with h | ⟨rs, hrs, htbl⟩
     · rw [h] at hk; cases hk
-    · rw [htbl] at hk; injection hk with hEq; subst hEq
-      exact hvNat k _ hrs
-  · have hPtLe : ∀ k ∈ List.range (tc + 1),
-        (match vrTbl k with | none => 0 | some (_, (_, sk)) => sk.length) ≤
-        (match vR0 k with | some (.inl rs) => rs.2.2.length | _ => 0) := by
-      intro k _
-      rw [hEqTbl]
-      rcases hSub rng0 k with h | ⟨⟨rck, ri, sk⟩, hrs, htbl⟩
-      · rw [h]; exact Nat.zero_le _
-      · rw [htbl, hrs]
-    exact (List.sum_le_sum hPtLe).trans hvSk
+    · rw [htbl] at hk; cases Option.some.inj hk; exact hvNat k _ hrs
+  · refine (List.sum_le_sum fun k _ => ?_).trans hvSk
+    rw [hEqTbl]; rcases hSub rng0 k with h | ⟨⟨rck, ri, sk⟩, hrs, htbl⟩
+    · rw [h]; exact Nat.zero_le _
+    · dsimp only [vR0] at hrs; rw [htbl, hrs]
 
 omit [BitCodec Pt] [Zero Pt] [SampleableType Pt] in
 /-- Note `unliftMultiVRE` and `unliftMultiDFVRE` are definitionally equal! -/
 theorem unliftMultiVRE_eq_df {B0 L : ℕ} {Γ : List (Ty (prngSigAt ℓ Pt))}
-    (vRE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.tbl (.opt (.sum (.base .rs) .nat))))
-    (rngE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.list .nat)) :
+    (vRE : Expr (fsOps B0) Γ (.tbl (.opt (.sum (.base .rs) .nat)))) (rngE : Expr (fsOps B0) Γ (.list .nat)) :
     unliftMultiVRE L vRE rngE = unliftMultiDFVRE L vRE rngE := rfl
-
-omit [Zero Pt] [SampleableType Pt] in
-private theorem exprFitsW_unliftMultiDFVRE_gen {B0 : ℕ} {O₂ : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
-    {I₁ : Iface (prngSigAt ℓ Pt) T} {I₂ : Iface (atomicSig ℓ Pt) T} {auxT : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle (prngSigAt ℓ Pt) (atomicSig ℓ Pt)
-      (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) O₂ I₁ I₂ auxT)
-    {L : ℕ} (hL : Fits w L) {Γ : List (Ty (prngSigAt ℓ Pt))}
-    (vRE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.tbl (.opt (.sum (.base .rs) .nat))))
-    (rngE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.list .nat))
-    (ρ : Env (mapCtx M.fSort auxT Γ)) (hv : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M vRE) ρ)
-    (hr : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M rngE) ρ) :
-    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M (unliftMultiDFVRE L vRE rngE)) ρ := by
-  dsimp only [unliftMultiDFVRE, unliftMultiDFEntryE, compilePureAuxExpr, exprFitsW]
-  refine ⟨⟨hv, hr⟩, hL, trivial, trivial, fun _ _ _ => ⟨trivial, trivial, ⟨trivial, trivial⟩, ?_⟩⟩
-  split
-  · exact trivial
-  · refine ⟨trivial, ?_⟩
-    split <;> exact trivial
 
 /-- `exprFitsW` of `unliftMultiDFVRE L vRE rngE` under `Fits w L` (`0` work!). -/
 theorem exprFitsW_unliftMultiDFVRE {B0 L : ℕ} (hL : Fits w L) {Γ : List (Ty (prngSigAt ℓ Pt))}
-    (vRE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.tbl (.opt (.sum (.base .rs) .nat))))
-    (rngE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.list .nat))
-    (ρ : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ)) (hv : exprFitsW w (aEnc ℓ Pt)
-      (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) vRE) ρ)
-    (hr : exprFitsW w (aEnc ℓ Pt)
-      (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) rngE) ρ) :
-    exprFitsW w (aEnc ℓ Pt)
-      (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-        (unliftMultiDFVRE L vRE rngE)) ρ :=
-  exprFitsW_unliftMultiDFVRE_gen
-    (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) hL vRE rngE ρ hv hr
-
-omit [Zero Pt] [SampleableType Pt] in
-private theorem exprFitsW_anyExtMultiDFVRE_gen {B0 : ℕ} {O₂ : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
-    {I₁ : Iface (prngSigAt ℓ Pt) T} {I₂ : Iface (atomicSig ℓ Pt) T} {auxT : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle (prngSigAt ℓ Pt) (atomicSig ℓ Pt)
-      (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) O₂ I₁ I₂ auxT)
-    {L : ℕ} (hL : Fits w L) {Γ : List (Ty (prngSigAt ℓ Pt))}
-    (vRE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.tbl (.opt (.sum (.base .rs) .nat))))
-    (rngE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.list .nat))
-    (ρ : Env (mapCtx M.fSort auxT Γ)) (hv : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M vRE) ρ)
-    (hr : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M rngE) ρ) :
-    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M (anyExtMultiDFVRE L vRE rngE)) ρ := by
-  dsimp only [anyExtMultiDFVRE, isExtMultiDFEntryE, orE, compilePureAuxExpr, exprFitsW]
-  refine ⟨⟨hv, hr⟩, hL, trivial, trivial, fun _ _ _ => ⟨?_, ?_⟩⟩
-  · refine ⟨⟨trivial, trivial⟩, ?_⟩
-    split
-    · exact trivial
-    · refine ⟨trivial, ?_⟩
-      split <;> exact trivial
-  · split <;> exact trivial
+    (vRE : Expr (fsOps B0) Γ (.tbl (.opt (.sum (.base .rs) .nat)))) (rngE : Expr (fsOps B0) Γ (.list .nat))
+    (ρ : Env (fsMapCtx Γ))
+    (hv : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr (fsPB B0) vRE) ρ)
+    (hr : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr (fsPB B0) rngE) ρ) :
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr (fsPB B0) (unliftMultiDFVRE L vRE rngE)) ρ := by
+  dsimp only [unliftMultiDFVRE, unliftMultiDFEntryE, compilePureAuxExpr, mapVarAux, Expr.v0, Expr.v1, Expr.v2, exprFitsW]
+  refine ⟨⟨hv, hr⟩, hL, trivial, trivial, fun _ _ _ => ⟨trivial, trivial, ⟨trivial, trivial⟩, ?_⟩⟩
+  split
+  · exact trivial
+  · exact ⟨trivial, by split <;> exact trivial⟩
 
 /-- `exprFitsW` of `anyExtMultiDFVRE L vRE rngE` under `Fits w L` (`0` work!). -/
 theorem exprFitsW_anyExtMultiDFVRE {B0 L : ℕ} (hL : Fits w L) {Γ : List (Ty (prngSigAt ℓ Pt))}
-    (vRE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.tbl (.opt (.sum (.base .rs) .nat))))
-    (rngE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (.list .nat))
-    (ρ : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ)) (hv : exprFitsW w (aEnc ℓ Pt)
-      (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) vRE) ρ)
-    (hr : exprFitsW w (aEnc ℓ Pt)
-      (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) rngE) ρ) :
-    exprFitsW w (aEnc ℓ Pt)
-      (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-        (anyExtMultiDFVRE L vRE rngE)) ρ :=
-  exprFitsW_anyExtMultiDFVRE_gen
-    (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) hL vRE rngE ρ hv hr
-
-omit [Zero Pt] [SampleableType Pt] in
-private theorem exprFitsW_postLeakDFBucketE_gen {B0 : ℕ} {O₂ : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
-    {I₁ : Iface (prngSigAt ℓ Pt) T} {I₂ : Iface (atomicSig ℓ Pt) T} {auxT : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle (prngSigAt ℓ Pt) (atomicSig ℓ Pt)
-      (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) O₂ I₁ I₂ auxT)
-    (tL : Option ℕ) (htL : ∀ l, tL = some l → Fits w l)
-    {vpT : Ty (prngSigAt ℓ Pt)} {Γ : List (Ty (prngSigAt ℓ Pt))}
-    (ctxE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (cGsTy vpT))
-    (ρ : Env (mapCtx M.fSort auxT Γ)) (hctx : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M ctxE) ρ) :
-    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M (postLeakDFBucketE tL ctxE)) ρ := by
-  rcases tL with _ | l
-  · dsimp only [postLeakDFBucketE, cGsTL, ltOptE, CryptoGames.SM.leN, optNatLit,
-      compilePureAuxExpr, exprFitsW, Expr.eval]
-    refine ⟨hctx, ?_⟩
-    split
-    · exact trivial
-    · exact ⟨⟨trivial, trivial⟩, trivial, trivial⟩
-  · dsimp only [postLeakDFBucketE, cGsTL, ltOptE, CryptoGames.SM.leN, optNatLit,
-      compilePureAuxExpr, exprFitsW, Expr.eval]
-    refine ⟨hctx, ?_⟩
-    split
-    · exact trivial
-    · exact ⟨⟨htL l rfl, trivial⟩, trivial, trivial, trivial⟩
+    (vRE : Expr (fsOps B0) Γ (.tbl (.opt (.sum (.base .rs) .nat)))) (rngE : Expr (fsOps B0) Γ (.list .nat))
+    (ρ : Env (fsMapCtx Γ))
+    (hv : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr (fsPB B0) vRE) ρ)
+    (hr : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr (fsPB B0) rngE) ρ) :
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr (fsPB B0) (anyExtMultiDFVRE L vRE rngE)) ρ := by
+  dsimp only [anyExtMultiDFVRE, isExtMultiDFEntryE, orE, compilePureAuxExpr, mapVarAux, Expr.v0, Expr.v1, Expr.v2, exprFitsW]
+  refine ⟨⟨hv, hr⟩, hL, trivial, trivial, fun _ _ _ => ⟨⟨⟨trivial, trivial⟩, ?_⟩, by split <;> exact trivial⟩⟩
+  split
+  · exact trivial
+  · exact ⟨trivial, by split <;> exact trivial⟩
 
 /-- `exprFitsW` of `postLeakDFBucketE tL ctxE` (`0` work!). -/
 theorem exprFitsW_postLeakDFBucketE {B0 : ℕ} (tL : Option ℕ) (htL : ∀ l, tL = some l → Fits w l)
     {vpT : Ty (prngSigAt ℓ Pt)} {Γ : List (Ty (prngSigAt ℓ Pt))}
-    (ctxE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ (cGsTy vpT))
-    (ρ : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ)) (hctx : exprFitsW w (aEnc ℓ Pt)
-      (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) ctxE) ρ) :
-    exprFitsW w (aEnc ℓ Pt)
-      (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-        (postLeakDFBucketE tL ctxE)) ρ :=
-  exprFitsW_postLeakDFBucketE_gen
-    (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) tL htL ctxE ρ hctx
-
-private theorem isHonestHdrMultiDFBucketE_sessOK_gen
-    {B0 : ℕ} {I₁ : Iface (prngSigAt ℓ Pt) (unifSpec + FsG Pt ℓ)} {auxT : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle (prngSigAt ℓ Pt) (atomicSig ℓ Pt) (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      I₁ (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) auxT)
-    {B_eqT : ℕ} {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
-    {AuxOK : auxT.denote → Prop} (hE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ
-      (fsMultiDFBucketHsTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)))
-    (hdrE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ
-      (ckaHdrTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)))
-    {Bh Bd : ℕ} (hAux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ))) (heqT : SessOK w (aEnc ℓ Pt) Ans Wd
-      (fun ρ : Env [.prod (mapTy M.fSort (.base .t)) (mapTy M.fSort (.base .t)), auxT] =>
-        AuxOK (envHd (envTl ρ)))
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0 (M.opMacro CKAOp.eqT))
-      (fun _ _ => True) B_eqT)
-    (hh : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M hE))
-      (fun _ _ => True) Bh)
-    (hhdr : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M hdrE))
-      (fun _ _ => True) Bd) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0 (compilePureAuxExpr M (isHonestHdrMultiDFBucketE hE hdrE)))
-      (fun _ _ => True) ((Bh + Bd) + B_eqT) := by
-  let hsT := fsMultiDFBucketHsTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-    (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-  let hdrT := ckaHdrTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-    (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-  let ceT : Ty (prngSigAt ℓ Pt) :=
-    .prod (.base CKASort.t) (.prod (.base CKASort.sig) (.prod (.base CKASort.k) (.opt .nat)))
-  let Γ₁ := mapCtx M.fSort auxT (.prod hsT hdrT :: Γ)
-  let P₁ : Env Γ₁ → Prop := fun ρ' => P (envTl ρ') ∧ (True ∧ True)
-  let Γ₂ := mapCtx M.fSort auxT (.base CKASort.t :: .prod hsT hdrT :: Γ)
-  let P₂ : Env Γ₂ → Prop := fun ρ'' => P₁ (envTl ρ'') ∧ True
-  let Γ₃ := mapCtx M.fSort auxT (ceT :: .base CKASort.t :: .prod hsT hdrT :: Γ)
-  let P₃ : Env Γ₃ → Prop := fun ρ''' => P₂ (envTl ρ''') ∧ True
-  have hEqT := (pureAux_op M CKAOp.eqT (P := P₃) (Pop := fun ρ => AuxOK (envHd (envTl ρ))) (Qop := fun _ _ => True)
-    (a := (.pair (.fst .v0) .v1 : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (ceT :: .base CKASort.t :: .prod hsT hdrT :: Γ) (.prod (.base CKASort.t) (.base CKASort.t))))
-    ((liftReE_pair (liftReE_fst (liftReE_var P₃ .zero))
-      (liftReE_var P₃ (.succ .zero))).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
-    (fun ρ''' _ (hp : P₃ ρ''') _ => by
-      simp only [envHd_cons, envTl_cons]
-      rw [get_auxVar_cons, get_auxVar_cons, get_auxVar_cons]
-      exact hAux _ hp.1.1.1)
-    heqT).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add B_eqT).le
-  let opE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (ceT :: .base CKASort.t :: .prod hsT hdrT :: Γ) .bool :=
-    Expr.op (O := fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) CKAOp.eqT (.pair (.fst .v0) .v1)
-  have hCase2 : SessOK w (aEnc ℓ Pt) Ans Wd P₂ (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (.caseOpt (.tget (.fst (.fst (.var (.succ .zero)))) (.fst (.snd (.var (.succ .zero))))) (.bool false)
-          (compilePureAuxExpr M opE)))
-      (fun _ _ => True) B_eqT :=
-    (liftReE_caseOpt ((liftReE_tget (liftReE_fst (liftReE_fst (liftReE_var P₂ (.succ .zero))))
-        (liftReE_fst (liftReE_snd (liftReE_var P₂ (.succ .zero))))).conseq
-        (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
-      (Qa := fun _ _ => True) (fun _ _ _ _ => trivial)
-      ((liftReE_bool _ false).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_le B_eqT))
-      hEqT).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add B_eqT).le
-  have hCase1 : SessOK w (aEnc ℓ Pt) Ans Wd P₁ (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (.caseOpt (.snd (.snd (.var .zero))) (.bool false)
-          (.caseOpt (.tget (.fst (.fst (.var (.succ .zero)))) (.fst (.snd (.var (.succ .zero))))) (.bool false)
-            (compilePureAuxExpr M opE))))
-      (fun _ _ => True) B_eqT :=
-    (liftReE_caseOpt ((liftReE_snd (liftReE_snd (liftReE_var P₁ .zero))).conseq
-        (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
-      (Qa := fun _ _ => True) (fun _ _ _ _ => trivial)
-      ((liftReE_bool _ false).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_le B_eqT))
-      hCase2).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add B_eqT).le
-  refine (liftReE_letE (Qb := fun _ _ => True) (liftReE_pair hh hhdr) hCase1).conseq
-    (fun _ h => h) (fun _ _ _ _ => trivial) ?_
-  omega
+    (ctxE : Expr (fsOps B0) Γ (cGsTy vpT)) (ρ : Env (fsMapCtx Γ))
+    (hctx : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr (fsPB B0) ctxE) ρ) :
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr (fsPB B0) (postLeakDFBucketE tL ctxE)) ρ := by
+  rcases tL with _ | l <;>
+    dsimp only [postLeakDFBucketE, cGsTL, ltOptE, CryptoGames.SM.leN, optNatLit, compilePureAuxExpr, exprFitsW, Expr.eval]
+  · refine ⟨hctx, ?_⟩; split; exact trivial; exact ⟨⟨trivial, trivial⟩, trivial, trivial⟩
+  · refine ⟨hctx, ?_⟩; split; exact trivial; exact ⟨⟨htL l rfl, trivial⟩, trivial, trivial, trivial⟩
 
 /-- `isHonestHdrMultiDFBucketE hE hdrE` on `fsPureAuxBundle`: at most 1 `CKAOp.eqT` (`3250000` work). -/
 theorem isHonestHdrMultiDFBucketE_sessOK {B0 pqB addrB serB mEqE hEqE mEqM hEqM : ℕ}
     (hOps : FsMultiOpCerts hw0 Ans Wd idOf B0 B0 pqB addrB serB mEqE hEqE mEqM hEqM)
-    {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) → Prop}
-    (hE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ
-      (fsMultiDFBucketHsTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)))
-    (hdrE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) Γ
-      (ckaHdrTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)))
-    {Bh Bd : ℕ} (hAux : ∀ ρ, P ρ → ρ.get (auxVar (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) = (idOf .A, idOf .B))
-    (hh : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) hE))
-      (fun _ _ => True) Bh)
-    (hhdr : SessOK w (aEnc ℓ Pt) Ans Wd P (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) hdrE))
-      (fun _ _ => True) Bd) :
-    SessOK w (aEnc ℓ Pt) Ans Wd P
-      (lRE (fsaeadHeaderIface ℓ Pt) hw0
-        (compilePureAuxExpr (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-          (isHonestHdrMultiDFBucketE hE hdrE)))
-      (fun _ _ => True) ((Bh + Bd) + 3250000) :=
-  isHonestHdrMultiDFBucketE_sessOK_gen
-    (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (AuxOK := fun aux => aux = (idOf .A, idOf .B))
-    hE hdrE hAux hOps.eqT hh hhdr
+    {Γ : List (Ty (prngSigAt ℓ Pt))} {P : Env (fsMapCtx Γ) → Prop}
+    (hE : Expr (fsOps B0) Γ fsDFBucketHsTy) (hdrE : Expr (fsOps B0) Γ fsHdrTy) {Bh Bd : ℕ}
+    (hAux : ∀ ρ, P ρ → ρ.get (auxVar (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ) = (idOf .A, idOf .B))
+    (hh : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) hE)) (fun _ _ => True) Bh)
+    (hhdr : SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) hdrE)) (fun _ _ => True) Bd) :
+    SOKw P (lRE0 (compilePureAuxExpr (fsPB B0) (isHonestHdrMultiDFBucketE hE hdrE))) (fun _ _ => True) ((Bh + Bd) + 3250000) := by
+  let ceT : Ty (prngSigAt ℓ Pt) := .prod (.base CKASort.t) (.prod (.base CKASort.sig) (.prod (.base CKASort.k) (.opt .nat)))
+  let P₁ : Env (fsMapCtx (.prod fsDFBucketHsTy fsHdrTy :: Γ)) → Prop := fun ρ' => P (envTl ρ') ∧ (True ∧ True)
+  let P₂ : Env (fsMapCtx (.base CKASort.t :: .prod fsDFBucketHsTy fsHdrTy :: Γ)) → Prop := fun ρ'' => P₁ (envTl ρ'') ∧ True
+  let P₃ : Env (fsMapCtx (ceT :: .base CKASort.t :: .prod fsDFBucketHsTy fsHdrTy :: Γ)) → Prop := fun ρ''' => P₂ (envTl ρ''') ∧ True
+  have hEqT := (fsOp_aux (B0 := B0) CKAOp.eqT
+    (a := (.pair (.fst .v0) .v1 : Expr (fsOps B0) (ceT :: .base CKASort.t :: .prod fsDFBucketHsTy fsHdrTy :: Γ) _))
+    ((liftReE_pair (liftReE_fst (liftReE_var P₃ .zero)) (liftReE_var P₃ (.succ .zero))).conseq
+      (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
+    (fun ρ''' hp => by rw [get_auxVar_cons, get_auxVar_cons, get_auxVar_cons]; exact hAux _ hp.1.1.1)
+    hOps.eqT).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add _).le
+  have hCase2 := (liftReE_caseOpt
+    ((liftReE_tget (liftReE_fst (liftReE_fst (liftReE_var P₂ (.succ .zero)))) (liftReE_fst (liftReE_snd (liftReE_var P₂ (.succ .zero))))).conseq
+      (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
+    (Qa := fun _ _ => True) (fun _ _ _ _ => trivial)
+    ((liftReE_bool _ false).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_le _)) hEqT).conseq
+    (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add _).le
+  have hCase1 := (liftReE_caseOpt ((liftReE_snd (liftReE_snd (liftReE_var P₁ .zero))).conseq
+      (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
+    (Qa := fun _ _ => True) (fun _ _ _ _ => trivial)
+    ((liftReE_bool _ false).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_le _)) hCase2).conseq
+    (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add _).le
+  exact (liftReE_letE (Qb := fun _ _ => True) (liftReE_pair hh hhdr) hCase1).conseq
+    (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
 
 end SharedHelpers
 

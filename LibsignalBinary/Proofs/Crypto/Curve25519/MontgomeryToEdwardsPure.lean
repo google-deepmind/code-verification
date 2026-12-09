@@ -28,7 +28,7 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.MontgomeryToEdwardsPure
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac MachineRegs Reaches
   regsOwn ptsTo ptsToU64 ptsToU128
 )
@@ -57,68 +57,7 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.MontgomeryDefs (
 
 attribute [local irreducible] recoverXEven fpInv fpPow
 
-/-! ## 1. Seam Bitfield & Canonicalization Lemmas -/
-
-/-- Seam byte 12 (`lsr x13, u1, #45; bfi w13, w_u2, #6, #26`) in `sym_step` normal form. -/
-theorem hwByte12_bfi_sym_eq (u1 u2 : BitVec 64) :
-    BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32
-      (if (Arm64.BitfieldOp.BFM == Arm64.BitfieldOp.UBFM) = true then
-        BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 u2) <<< 6))
-      else
-        BitVec.zeroExtend 64 (BitVec.truncate 32
-          (BitVec.zeroExtend 64 (BitVec.truncate 32 (u1 >>> 45)) &&&
-              ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 26 - 1) <<< 6) |||
-            (BitVec.zeroExtend 64 (BitVec.truncate 32 u2) &&&
-                BitVec.ofNat 64 (Nat.shiftLeft 1 26 - 1)) <<< 6))))) =
-      (((u1 &&& mask51) >>> 45) ||| ((u2 &&& mask51) <<< 6)).truncate 8 := by
-  have hne : (Arm64.BitfieldOp.BFM == Arm64.BitfieldOp.UBFM) = false := rfl
-  rw [hne]; dsimp only [Nat.shiftLeft]; apply BitVec.eq_of_getLsbD_eq; intro b hb
-  rcases (by omega : b = 0 ∨ b = 1 ∨ b = 2 ∨ b = 3 ∨ b = 4 ∨ b = 5 ∨ b = 6 ∨ b = 7) with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [mask51]
-
-/-- Seam byte 19 (`lsr x13, u2, #50; bfi w13, w_u3, #1, #31`) in `sym_step` normal form. -/
-theorem hwByte19_bfi_sym_eq (u2 u3 : BitVec 64) :
-    BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32
-      (if (Arm64.BitfieldOp.BFM == Arm64.BitfieldOp.UBFM) = true then
-        BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 u3) <<< 1))
-      else
-        BitVec.zeroExtend 64 (BitVec.truncate 32
-          (BitVec.zeroExtend 64 (BitVec.truncate 32 (u2 >>> 50)) &&&
-              ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 31 - 1) <<< 1) |||
-            (BitVec.zeroExtend 64 (BitVec.truncate 32 u3) &&&
-                BitVec.ofNat 64 (Nat.shiftLeft 1 31 - 1)) <<< 1))))) =
-      (((u2 &&& mask51) >>> 50) ||| ((u3 &&& mask51) <<< 1)).truncate 8 := by
-  have hne : (Arm64.BitfieldOp.BFM == Arm64.BitfieldOp.UBFM) = false := rfl
-  rw [hne]; dsimp only [Nat.shiftLeft]; apply BitVec.eq_of_getLsbD_eq; intro b hb
-  rcases (by omega : b = 0 ∨ b = 1 ∨ b = 2 ∨ b = 3 ∨ b = 4 ∨ b = 5 ∨ b = 6 ∨ b = 7) with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [mask51]
-
-/-- Seam byte 25 (`lsr x13, u3, #47; bfi w13, w_u4, #4, #28`) in `sym_step` normal form. -/
-theorem hwByte25_bfi_sym_eq (u3 u4 : BitVec 64) :
-    BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32
-      (if (Arm64.BitfieldOp.BFM == Arm64.BitfieldOp.UBFM) = true then
-        BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 u4) <<< 4))
-      else
-        BitVec.zeroExtend 64 (BitVec.truncate 32
-          (BitVec.zeroExtend 64 (BitVec.truncate 32 (u3 >>> 47)) &&&
-              ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 28 - 1) <<< 4) |||
-            (BitVec.zeroExtend 64 (BitVec.truncate 32 u4) &&&
-                BitVec.ofNat 64 (Nat.shiftLeft 1 28 - 1)) <<< 4))))) =
-      (((u3 &&& mask51) >>> 47) ||| ((u4 &&& mask51) <<< 4)).truncate 8 := by
-  have hne : (Arm64.BitfieldOp.BFM == Arm64.BitfieldOp.UBFM) = false := rfl
-  rw [hne]; dsimp only [Nat.shiftLeft]; apply BitVec.eq_of_getLsbD_eq; intro b hb
-  rcases (by omega : b = 0 ∨ b = 1 ∨ b = 2 ∨ b = 3 ∨ b = 4 ∨ b = 5 ∨ b = 6 ∨ b = 7) with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [mask51]
-
-/-- Signed top byte 31 (`ubfx x9, u4, #44, #7; orr w9, w9, w_sign, lsl #7`) in `sym_step` normal form. -/
-theorem hwByte31_sign_sym_eq (u4 w20 : BitVec 64) :
-    BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32
-      (BitVec.zeroExtend 64 (BitVec.truncate 32 (u4 >>> 44 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 7 - 1))) |||
-        BitVec.zeroExtend 64 (BitVec.truncate 32 w20 <<< 7)))) =
-      ((((u4 &&& mask51) >>> 44)).truncate 8 ||| (w20.truncate 8 <<< 7)) := by
-  dsimp only [Nat.shiftLeft]; apply BitVec.eq_of_getLsbD_eq; intro b hb
-  rcases (by omega : b = 0 ∨ b = 1 ∨ b = 2 ∨ b = 3 ∨ b = 4 ∨ b = 5 ∨ b = 6 ∨ b = 7) with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [mask51]
+/-! ## 1. Canonicalization Lemma -/
 
 private theorem fe51WeakReduce_of_masked (a0 a1 a2 a3 a4 : BitVec 64) :
     fe51WeakReduce (a0 &&& mask51) (a1 &&& mask51) (a2 &&& mask51) (a3 &&& mask51) (a4 &&& mask51) =
@@ -310,22 +249,10 @@ theorem yVal_exists_of_chain (uBytes : List (BitVec 8))
 
 /-! ## 3. Layout, Constant-Time Comparison, & Address Normalization Helpers -/
 
-theorem word64OfBytesLE_readSlice (bs : List (BitVec 8)) (off : Nat) :
-    Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs off 8) 0 = Arm64.word64OfBytesLE bs off := by
-  unfold Carbon.Pure.readSlice Arm64.word64OfBytesLE Arm64.word32OfBytesLE
-  simp [List.getD_eq_getElem?_getD]
-
-theorem ptsTo_pair64_split (p : BitVec 64) (dq : Dfrac) (a b : BitVec 64) :
-    ptsTo p dq (Arm64.leBytes64 a ++ Arm64.leBytes64 b) =
-      (ptsToU64 p dq a ∗ ptsToU64 (p + 8#64) dq b) := by
-  rw [Carbon.ptsTo_append (by simp [Arm64.leBytes64]),
-      show (Arm64.leBytes64 a).length = 8 by simp [Arm64.leBytes64]]
-  rfl
-
 theorem ptsTo_pair128_split (p : BitVec 64) (dq : Dfrac) (a b : BitVec 128) :
     ptsTo p dq (Arm64.leBytes128 a ++ Arm64.leBytes128 b) =
       (ptsToU128 p dq a ∗ ptsToU128 (p + 16#64) dq b) := by
-  rw [Carbon.ptsTo_append (by simp [Arm64.leBytes128, Arm64.leBytes64]),
+  rw [AtomSep.ptsTo_append (by simp [Arm64.leBytes128, Arm64.leBytes64]),
       show (Arm64.leBytes128 a).length = 16 by simp [Arm64.leBytes128, Arm64.leBytes64]]
   rfl
 
@@ -343,10 +270,10 @@ theorem fe51Bytes_ptsToU128_eq (ptr : BitVec 64) (dq : Dfrac) (fe : Fe51) :
     change (BitVec.extractLsb' 64 64 (hi ++ lo)).getLsbD i = hi.getLsbD i
     rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
     simp [hi64, show ¬(64 + i < 64) by omega]
-  rw [ptsTo_fe51Bytes_eq, Carbon.ptsToU128_split64 ptr, Carbon.ptsToU128_split64 (ptr + 16#64),
+  rw [ptsTo_fe51Bytes_eq, AtomSep.ptsToU128_split64 ptr, AtomSep.ptsToU128_split64 (ptr + 16#64),
       hex0, hex64, hex0, hex64]
   dsimp only [fe51PtsTo]
-  simp only [BitVec.add_assoc, Carbon.sepConj_assoc]
+  simp only [BitVec.add_assoc, AtomSep.sepConj_assoc]
   rfl
 
 theorem packLimbs51_with_sign (c : Fe51) (sign : BitVec 8) :
@@ -391,24 +318,9 @@ theorem ct_eq_minus_one_eq (uBytes uBs mBs : List (BitVec 8)) (uFe mOne : Fe51) 
   rw [huBs, hmBs, hmOne_fp,
       natToLeBytes_beq_iff (fe51ToFp_lt uFe) p25519_sub_one_lt, hu_dec, heqM1]
 
-theorem bv64_add_add_const (a : BitVec 64) (m n : Nat) :
-    (a + BitVec.ofNat 64 m) + BitVec.ofNat 64 n = a + BitVec.ofNat 64 (m + n) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-
-theorem bv64_add_sub_const (a : BitVec 64) (m n : Nat) (h : n ≤ m) :
-    (a + BitVec.ofNat 64 m) - BitVec.ofNat 64 n = a + BitVec.ofNat 64 (m - n) := by
-  have hm : BitVec.ofNat 64 m = BitVec.ofNat 64 (m - n) + BitVec.ofNat 64 n := by
-    rw [← BitVec.ofNat_add, Nat.sub_add_cancel h]
-  rw [hm, ← BitVec.add_assoc, BitVec.add_sub_cancel]
-
 theorem bias16_0_sub_one_add (x : BitVec 64) :
-    x + 0x007f_ffff_ffff_fecf#64 = (x + bias16_0) - 1#64 :=
-  (bv64_add_sub_const x 0x007f_ffff_ffff_fed0 1 (by omega)).symm
-
-theorem reaches_bind_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {C R : SepProp} {rbExp : MachineRegs} {post : BitVec 64 → SepProp}
-    (hk : ∀ rbMid : MachineRegs, rbMid = rbExp → Reaches onExit pc (C ∗ regsOwn rbMid ∗ R) post) :
-    Reaches onExit pc (C ∗ regsOwn rbExp ∗ R) post :=
-  hk rbExp rfl
+    x + 0x007f_ffff_ffff_fecf#64 = (x + bias16_0) - 1#64 := by
+  have h : (0x007f_ffff_ffff_fed0#64 : BitVec 64) = 0x007f_ffff_ffff_fecf#64 + 1#64 := rfl
+  rw [show bias16_0 = 0x007f_ffff_ffff_fed0#64 from rfl, h, ← BitVec.add_assoc, BitVec.add_sub_cancel]
 
 end LibsignalBinary.Proofs.Crypto.Curve25519.MontgomeryToEdwardsPure

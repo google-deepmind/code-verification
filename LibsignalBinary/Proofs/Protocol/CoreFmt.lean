@@ -39,14 +39,14 @@ namespace LibsignalBinary.Proofs.Protocol.CoreFmt
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
   Entails Reaches CodeAtomLoaded RODataAtomLoaded regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64
   ptsToUninit ptsTo_nil ptsTo_append ptsToUninit_add length_leBytes32 length_leBytes64
   sepExists_intro sepExists_elim sepExists_mono sepExists_sepConj_left sepExists_sepConj_right
   sepConj_assoc emp_sepConj sepConj_emp sepConj_elim_left sepConj_elim_right
   sepConj_mono sepConj_mono_left sepConj_mono_right pure_sepConj_intro_left pure_sepConj_elim_left
   pers_dup bupd_intro)
-open Carbon.ObjLink (LinkPlacement ObjDataAtom roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice)
 open VerifiedLibraries.RustStd (FmtWriteVtable formatterBytes defaultFmtFlags)
 open LibsignalBinary.Generated.Protocol (str1_1_off62Atom str1_1_off10eAtom)
 open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore)
@@ -91,15 +91,7 @@ theorem fmtWriteChunksRel_of_single {σ : Type} {onWrite : σ → List (BitVec 8
       ⌜FmtWriteChunksRel vt.onWrite argChunks s s' failed ∧
         rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗ vt.recv dataPtr s' failed
 
-@[simp] theorem protocolFmtSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (sn : Nat) (ep : Prop) (ar : SepProp)
-    (cs : List (List (BitVec 8))) (vp fp dp : BitVec 64) (fdq : Dfrac) (fl : BitVec 32) (pr : BitVec 16) (s : σ) :
-    (protocolFmtSpec vt sn ep ar cs vp fp dp fdq fl pr s).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem protocolFmtSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (sn : Nat) (ep : Prop) (ar : SepProp)
-    (cs : List (List (BitVec 8))) (vp fp dp : BitVec 64) (fdq : Dfrac) (fl : BitVec 32) (pr : BitVec 16) (s : σ) :
-    (protocolFmtSpec vt sn ep ar cs vp fp dp fdq fl pr s).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames protocolFmtSpec
 
 /-- Unformatted `core::fmt::Arguments` callback specialization (`flags = defaultFmtFlags`, `0#16`). -/
 abbrev fmtChunksArgSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
@@ -123,15 +115,7 @@ abbrev fmtChunksArgSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ :
     ∃ₛ failed : Bool, ∃ₛ s' : σ,
       ⌜vt.onWrite s bs s' failed ∧ rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗ vt.recv dataPtr s' failed
 
-@[simp] theorem displayStrUnpaddedSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (sn : Nat) (sp : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8))
-    (fp dp : BitVec 64) (fdq : Dfrac) (fl : BitVec 32) (pr : BitVec 16) (s : σ) :
-    (displayStrUnpaddedSpec vt sn sp sdq bs fp dp fdq fl pr s).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem displayStrUnpaddedSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (sn : Nat) (sp : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8))
-    (fp dp : BitVec 64) (fdq : Dfrac) (fl : BitVec 32) (pr : BitVec 16) (s : σ) :
-    (displayStrUnpaddedSpec vt sn sp sdq bs fp dp fdq fl pr s).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames displayStrUnpaddedSpec
 
 /-- `<u8 as core::fmt::Display>::fmt` (`displayU8Sym`) on an unpadded `Formatter`. -/
 @[expose] def displayU8UnpaddedSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
@@ -150,15 +134,7 @@ abbrev fmtChunksArgSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ :
       ⌜vt.onWrite s (formatDecimalNat v.toNat) s' failed ∧
         rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗ vt.recv dataPtr s' failed
 
-@[simp] theorem displayU8UnpaddedSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (sn : Nat) (vp : BitVec 64) (vdq : Dfrac) (v : BitVec 8)
-    (fp dp : BitVec 64) (fdq : Dfrac) (fl : BitVec 32) (pr : BitVec 16) (s : σ) :
-    (displayU8UnpaddedSpec vt sn vp vdq v fp dp fdq fl pr s).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem displayU8UnpaddedSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (sn : Nat) (vp : BitVec 64) (vdq : Dfrac) (v : BitVec 8)
-    (fp dp : BitVec 64) (fdq : Dfrac) (fl : BitVec 32) (pr : BitVec 16) (s : σ) :
-    (displayU8UnpaddedSpec vt sn vp vdq v fp dp fdq fl pr s).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames displayU8UnpaddedSpec
 
 /-- `core::fmt::rt` bytecode for `"{}{lit}{}"` (`[0xc0, lit.length] ++ lit ++ [0xc0, 0x00]`). -/
 @[expose] def fmtTemplateArgLitArgBytes (lit : List (BitVec 8)) : List (BitVec 8) :=
@@ -181,15 +157,7 @@ abbrev fmtChunksArgSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ :
       ⌜FmtWriteChunksRel vt.onWrite argChunks s s' failed ∧
         rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗ vt.recv dataPtr s' failed
 
-@[simp] theorem fmtWriteArg0Spec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (sn : Nat) (ar : SepProp) (cs : List (List (BitVec 8)))
-    (dp tp : BitVec 64) (tdq : Dfrac) (ap vp fn : BitVec 64) (adq : Dfrac) (s : σ) :
-    (fmtWriteArg0Spec vt sn ar cs dp tp tdq ap vp fn adq s).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem fmtWriteArg0Spec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (sn : Nat) (ar : SepProp) (cs : List (List (BitVec 8)))
-    (dp tp : BitVec 64) (tdq : Dfrac) (ap vp fn : BitVec 64) (adq : Dfrac) (s : σ) :
-    (fmtWriteArg0Spec vt sn ar cs dp tp tdq ap vp fn adq s).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fmtWriteArg0Spec
 
 /-- `core::fmt::write` on `"{}{lit}{}"` (`fmtTemplateArgLitArgBytes lit`). -/
 @[expose] def fmtWriteArgLitArgSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
@@ -215,19 +183,7 @@ abbrev fmtChunksArgSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ :
       ⌜FmtWriteChunksRel vt.onWrite out s s' failed ∧
         rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗ vt.recv dataPtr s' failed
 
-@[simp] theorem fmtWriteArgLitArgSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (s0 s1 : Nat) (r0 r1 : SepProp) (lit : List (BitVec 8))
-    (c0 c1 : List (List (BitVec 8))) (dp tp : BitVec 64) (tdq : Dfrac) (ap v0 f0 v1 f1 : BitVec 64)
-    (adq : Dfrac) (s : σ) :
-    (fmtWriteArgLitArgSpec vt s0 s1 r0 r1 lit c0 c1 dp tp tdq ap v0 f0 v1 f1 adq s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem fmtWriteArgLitArgSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (s0 s1 : Nat) (r0 r1 : SepProp) (lit : List (BitVec 8))
-    (c0 c1 : List (List (BitVec 8))) (dp tp : BitVec 64) (tdq : Dfrac) (ap v0 f0 v1 f1 : BitVec 64)
-    (adq : Dfrac) (s : σ) :
-    (fmtWriteArgLitArgSpec vt s0 s1 r0 r1 lit c0 c1 dp tp tdq ap v0 f0 v1 f1 adq s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fmtWriteArgLitArgSpec
 
 /-- External `core::fmt` callee contract bundle consumed by `Protocol.CoreFmt`. -/
 structure ProtocolFmtDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -273,11 +229,11 @@ structure ProtocolFmtDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
 /-! ## 2. Spatial, `.rodata`, & Formatter Byte Helpers -/
 
 private theorem formatterBytes_read0 (d v : BitVec 64) (fl : BitVec 32) (w p : BitVec 16) :
-    word64OfBytesLE (Carbon.Pure.readSlice (formatterBytes d v fl w p) 0 16) 0 = d := by
+    word64OfBytesLE (AtomSep.Pure.readSlice (formatterBytes d v fl w p) 0 16) 0 = d := by
   change word64OfBytesLE (leBytes64 d ++ leBytes64 v) 0 = d; simp
 
 private theorem formatterBytes_read8 (d v : BitVec 64) (fl : BitVec 32) (w p : BitVec 16) :
-    word64OfBytesLE (Carbon.Pure.readSlice (formatterBytes d v fl w p) 0 16) 8 = v := by
+    word64OfBytesLE (AtomSep.Pure.readSlice (formatterBytes d v fl w p) 0 16) 8 = v := by
   change word64OfBytesLE (leBytes64 d ++ leBytes64 v) 8 = v; simp
 
 attribute [local simp] formatterBytes_read0 formatterBytes_read8
@@ -312,7 +268,7 @@ private theorem roData_ptsTo_full {atom : ObjDataAtom} {pl : LinkPlacement}
     roDataAtomLoaded_extract_slice (atom := atom) (pl := pl) (off := 0) (len := atom.size) (by omega) hrel hlen
 
 private theorem reaches_with_roData {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {callerAtom : Carbon.ObjLink.CodeAtom} {atom : ObjDataAtom} {pl : LinkPlacement}
+    {callerAtom : AtomSep.ObjLink.CodeAtom} {atom : ObjDataAtom} {pl : LinkPlacement}
     {ctx state : SepProp} [SepPersistent ctx] {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ CodeAtomLoaded callerAtom pl) (hro : ctx ⊢ RODataAtomLoaded atom pl)
     (hk : let ctx' := ctx ∗ ptsTo (pl.atomAddr atom.id) .discarded atom.bytes

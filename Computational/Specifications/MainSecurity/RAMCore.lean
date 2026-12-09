@@ -15,23 +15,18 @@ public import Mathlib.Data.Nat.Log
 # Shared word-RAM step budget, advice cap, and word-width side conditions
 
 **Trusted in part.** See `Computational/docs/TRUSTED_BASE.md`. All definitions except
-`adviceBudget` (used only by intermediate `HeadlineRAM.lean`) are unfolded by the promoted abstract
-word-RAM headlines (`HeadlineAbstract.lean`). It imports only
-`Mathlib.Data.Nat.Log` and nothing from `Reductions/ReductionDsl/`. It holds the definitions shared
-by the word-RAM ("form 1") vocabulary `RAMNative.lean` and the form-2 vocabulary `RAMWire.lean`,
-which previously each carried byte-identical copies in the same namespace (so both could not be
-imported together). Each definition below is moved verbatim (same term); only the
-`RAMWordWindow` docstring merges the two copies' wording (the window floor was later raised from
-`35` to `64`, and `ramWireMax` added, as approved trusted edits).
+`adviceBudget` (retained for legacy Form-1 bridges in `Proofs/IntermediateSpecs/`) are unfolded by
+the promoted abstract word-RAM headlines (`HeadlineClean.lean`, `HeadlineKeygenClean.lean`). It
+imports only `Mathlib.Data.Nat.Log` and nothing from `Proofs/ReductionDsl/`. It holds the shared
+word-RAM step-budget, word-width, and wire-bound definitions:
 
 * `ramTimeK`, `ramTime0`, `ramQueryIOK`, `ramTime c q n = 2 ^ 16 · c + 1024 · (q + 1)(n + 1) +
   1024`: the **linear** word-RAM step budget for a reduction whose abstract per-run cost is `c`,
   handling `q` adversary queries at wire-bit bound `n`.
-* `adviceBudget = 2 ^ 64`: the description-size allowance.
+* `adviceBudget = 2 ^ 64`: the legacy Form-1 description-size allowance.
 * `RAMWordWindow` (`64 ≤ w ≤ 192`), `RAMWidthOK`: side conditions on the word size `w`.
-* `ramWireMax = 2 ^ 20`: the wire-bit upper bound `n ≤ ramWireMax` used by Lemma 1, Clause 2 of
-  Lemma 3 and the Main CLI theorem (Clause 1 and Lemma 2 carry no `n ≤ ramWireMax` cap), and all
-  four intermediate Form-1 `HeadlineRAM.lean` statements.
+* `ramWireMax = 2 ^ 20`: the wire-bit upper bound `n ≤ ramWireMax` used by Lemma 1 and Clause 2 of
+  Lemma 3 and the Main CLI theorem (Clause 1 and Lemma 2 carry no `n ≤ ramWireMax` cap).
 -/
 
 @[expose] public section
@@ -82,12 +77,12 @@ def RAMWordWindow (w : Nat) : Prop :=
   64 ≤ w ∧ w ≤ 192
 
 /-- **Wire-bit upper bound `n`** (`2 ^ 20` bits = 128 KiB): imposed on Lemma 1
-(`PqxdhKeyIndAbstractδAt`, `PqxdhAuth1KeyAbstractδAt`) and on **Clause 2 only** of Lemma 3
-(`ModelSecureAbstractAt`) and the Main CLI theorem (`CliAbstractConclusion`), as well as all four
-intermediate Form-1 `HeadlineRAM.lean` statements (alongside each statement's lower bound, e.g.
-`ramWireMin = 2 ^ 16`). Promoted Lemma 2 (`SessionSecureAbstractAt`) and Clause 1 of Lemma 3 and
-the Main CLI theorem carry **no** `n ≤ ramWireMax` cap. The bound keeps `n` far below every word
-width in the window (`n < 2 ^ 64 ≤ 2 ^ w`) and covers every honest PQXDH handshake wire value. -/
+(`PqxdhKeyIndSecureAt`, `PqxdhAuth1KeySecureAt`) and on **Clause 2 only** of Lemma 3
+(`ModelSecureAt`) and the Main CLI theorem (`CliKeygenRunnerSecure` / `CliRunnerSecure`),
+alongside each statement's lower bound (e.g. `ramWireMin = 2 ^ 16`). Promoted Lemma 2
+(`SessionSecureAt`) and Clause 1 of Lemma 3 and the Main CLI theorem carry **no** `n ≤ ramWireMax`
+cap. The bound keeps `n` far below every word width in the window (`n < 2 ^ 64 ≤ 2 ^ w`) and
+covers every honest PQXDH handshake wire value. -/
 def ramWireMax : Nat := 2 ^ 20
 
 /-- **Transdichotomous addressability side condition**: word width `w` addresses every memory cell

@@ -70,8 +70,7 @@ variable {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSe
 
 theorem _root_.Symbolic.Swarm.CREF.PureCRel.recs (h : PureCRel interp r S who ok records sent accepted acc)
     (hc : Clean interp r S who ok g ms acc) :
-    ∀ p b, records p = some b →
-      (p = r.alice ∨ p = r.bob) ∧ b ≠ [] ∧ PureCRecRelH interp r S g ms p b :=
+    ∀ p b, records p = some b → (p = r.alice ∨ p = r.bob) ∧ b ≠ [] ∧ PureCRecRelH interp r S g ms p b :=
   (h.clean g ms hc).1.1
 
 theorem _root_.Symbolic.Swarm.CREF.PureCRel.book (h : PureCRel interp r S who ok records sent accepted acc)
@@ -91,8 +90,7 @@ theorem _root_.Symbolic.Swarm.CREF.PureCRel.bks (h : PureCRel interp r S who ok 
 
 end PureCRelProjections
 
-theorem pureBobKyberNone_empty (r : ProtocolSetup) : PureBobKyberNone r (fun _ => none) :=
-  fun _ h => nomatch h
+theorem pureBobKyberNone_empty (r : ProtocolSetup) : PureBobKyberNone r (fun _ => none) := fun _ h => nomatch h
 
 theorem pureBobKyberNone_erase {r : ProtocolSetup} {records : Participant → Option HwBytes}
     (p : Participant) (h : PureBobKyberNone r records) :
@@ -104,8 +102,7 @@ theorem pureBobKyberNone_erase {r : ProtocolSetup} {records : Participant → Op
     exact h rr hrec
 
 theorem bobRecordBaseKeyInAccepted_erase {r : ProtocolSetup} {records : Participant → Option HwBytes}
-    {accepted : List HwBytes} (p : Participant)
-    (h : BobRecordBaseKeyInAccepted r records accepted) :
+    {accepted : List HwBytes} (p : Participant) (h : BobRecordBaseKeyInAccepted r records accepted) :
     BobRecordBaseKeyInAccepted r (fun q => if q = p then none else records q) accepted := by
   intro rr hrec
   by_cases hbp : r.bob = p
@@ -126,8 +123,7 @@ theorem bobRecordBaseKeyInSession_erase {interp : ExternInterpretation} {r : Pro
 theorem pureCRelAt_eraseRecord {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ms : List Move}
     {records : Participant → Option HwBytes} {sent accepted : List HwBytes}
-    {acc : List MachineEvent} (p : Participant)
-    (h : PureCRelAt interp r S g ms records sent accepted acc) :
+    {acc : List MachineEvent} (p : Participant) (h : PureCRelAt interp r S g ms records sent accepted acc) :
     PureCRelAt interp r S g ms (fun q => if q = p then none else records q) sent accepted acc := by
   refine ⟨fun q b hqb => ?_, h.2⟩
   by_cases hqp : q = p
@@ -138,8 +134,7 @@ theorem pureCRelAt_eraseRecord {interp : ExternInterpretation} {r : ProtocolSetu
 theorem pureCRel_eraseRecord {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
     {records : Participant → Option HwBytes} {sent accepted : List HwBytes}
-    {acc : List MachineEvent} (p : Participant)
-    (h : PureCRel interp r S who ok records sent accepted acc) :
+    {acc : List MachineEvent} (p : Participant) (h : PureCRel interp r S who ok records sent accepted acc) :
     PureCRel interp r S who ok (fun q => if q = p then none else records q) sent accepted acc where
   oooAll := fun q b hqb => by
     by_cases hqp : q = p
@@ -149,7 +144,6 @@ theorem pureCRel_eraseRecord {interp : ExternInterpretation} {r : ProtocolSetup}
   bka := bobRecordBaseKeyInAccepted_erase p h.bka
   bkn := pureBobKyberNone_erase p h.bkn
   clean := fun g ms hc =>
-    ⟨pureCRelAt_eraseRecord p (h.clean g ms hc).1,
-     bobRecordBaseKeyInSession_erase p (h.clean g ms hc).2⟩
+    ⟨pureCRelAt_eraseRecord p (h.clean g ms hc).1, bobRecordBaseKeyInSession_erase p (h.clean g ms hc).2⟩
 
 end Symbolic.Swarm.CREF.CliPure

@@ -51,14 +51,11 @@ open DY.Libsignal.TripleRatchet (SessionInfo DRState RecvChain findRecvChain rec
 open CryptoProofLib.Refinement (ExternInterpretation)
 open Symbolic.Swarm.CREF.TR.FreshSigma (StEntry TREntry)
 open Symbolic.Swarm.CREF.TR.RecvDec
-  (at?_append_of_lt at?_append_non_entry
-   logSkippedKeysTr logSkippedKeysTr_length
+  (at?_append_of_lt at?_append_non_entry logSkippedKeysTr logSkippedKeysTr_length
    at?_trEntry_logSkippedKeysTr_lt at?_trEntry_logSkippedKeysTr_add
-   at?_stEntry_logSkippedKeysTr decTailTr getLocalState_snd
-    decrypt_next_noRatchet_eq)
+   at?_stEntry_logSkippedKeysTr decTailTr getLocalState_snd decrypt_next_noRatchet_eq)
 
-theorem le_runMoves_fst (ms : List Move) (tr : ExecTrace) :
-    tr ≤ (runMoves ms tr).1 :=
+theorem le_runMoves_fst (ms : List Move) (tr : ExecTrace) : tr ≤ (runMoves ms tr).1 :=
   RecvHistStep2.le_runMoves_fst ms tr
 
 /-- Every logged `TREvent.SkippedKeyStored` event on `tr` has `src < tr.length`. -/
@@ -69,8 +66,7 @@ theorem le_runMoves_fst (ms : List Move) (tr : ExecTrace) :
 /-! ## Preservation across moves without new `SkippedKeyStored` events -/
 
 theorem trStateStoredAt_of_le_of_lt {tr₁ tr₂ : ExecTrace} (hle : tr₁ ≤ tr₂)
-    {p : Participant} {st : TRState} {src : Nat} (hlt : src < tr₁.length)
-    (h2 : TRStateStoredAt p st src tr₂) :
+    {p : Participant} {st : TRState} {src : Nat} (hlt : src < tr₁.length) (h2 : TRStateStoredAt p st src tr₂) :
     TRStateStoredAt p st src tr₁ := by
   have hlt2 : src < tr₂.length := by
     have hlen := Trace.at?_eq_some_implies_length_le (EntryT := StEntry) tr₂ src
@@ -84,10 +80,8 @@ theorem trStateStoredAt_of_le_of_lt {tr₁ tr₂ : ExecTrace} (hle : tr₁ ≤ t
 
 theorem skippedInstallByteFresh_of_le_of_noNewSk
     (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (r₀ : ProtocolSetup) (ms₁ ms₂ : List Move)
-    (h1 : SkippedInstallByteFresh interpretation S g r₀ ms₁)
-    (hsrc_lt : SkippedKeySrcLt (runTraceMoves r₀ ms₁))
-    (hle : runTraceMoves r₀ ms₁ ≤ runTraceMoves r₀ ms₂)
+    (r₀ : ProtocolSetup) (ms₁ ms₂ : List Move) (h1 : SkippedInstallByteFresh interpretation S g r₀ ms₁)
+    (hsrc_lt : SkippedKeySrcLt (runTraceMoves r₀ ms₁)) (hle : runTraceMoves r₀ ms₁ ≤ runTraceMoves r₀ ms₂)
     (hno_new : ∀ s pk n seed rIdx src i,
       (runTraceMoves r₀ ms₂).EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) i →
       (runTraceMoves r₀ ms₁).EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) i) :
@@ -107,8 +101,7 @@ theorem skippedInstallByteFresh_of_le_of_noNewSk
 /-! ## Existing-chain decrypt preservation of `SkippedInstallByteFresh` -/
 
 theorem recvChainFor_eq_some_false_of_findRecvChain_some
-    {st : DRState} {pk : DY.Bytes} {c : RecvChain}
-    (hfind : findRecvChain st.recv pk = some c) :
+    {st : DRState} {pk : DY.Bytes} {c : RecvChain} (hfind : findRecvChain st.recv pk = some c) :
     recvChainFor st pk = some (c, false) := by
   unfold recvChainFor
   rw [hfind]
@@ -118,18 +111,14 @@ theorem skippedInstallByteFresh_decTailTr_of_findRecvChain_some
     (r₀ : ProtocolSetup) (ms : List Move)
     {tr : ExecTrace} {me : Participant} {stH : Nat}
     {st : TRState} {c c' : RecvChain} {pk seed pqSalt ptTerm spqr' : DY.Bytes} {n : UInt32}
-    (htr_le : runTraceMoves r₀ ms ≤ tr)
-    (hno_new_pre : ∀ s' pk' n' seed' rIdx' src' i',
+    (htr_le : runTraceMoves r₀ ms ≤ tr) (hno_new_pre : ∀ s' pk' n' seed' rIdx' src' i',
       tr.EventLoggedAt (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i' →
       (runTraceMoves r₀ ms).EventLoggedAt (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i')
-    (hst_pre : ∀ {p₀ : Participant} {st₀ : TRState} {src : Nat},
-      src < (runTraceMoves r₀ ms).length →
+    (hst_pre : ∀ {p₀ : Participant} {st₀ : TRState} {src : Nat}, src < (runTraceMoves r₀ ms).length →
       TRStateStoredAt p₀ st₀ src (decTailTr tr me stH st c c' pk seed pqSalt ptTerm spqr' n) →
       TRStateStoredAt p₀ st₀ src (runTraceMoves r₀ ms))
-    (hstH : TRStateStoredAt me st stH tr)
-    (hfind : findRecvChain st.recv pk = some c)
-    (hsrc_lt : SkippedKeySrcLt (runTraceMoves r₀ ms))
-    (h1 : SkippedInstallByteFresh interpretation S g r₀ ms) :
+    (hstH : TRStateStoredAt me st stH tr) (hfind : findRecvChain st.recv pk = some c)
+    (hsrc_lt : SkippedKeySrcLt (runTraceMoves r₀ ms)) (h1 : SkippedInstallByteFresh interpretation S g r₀ ms) :
     ∀ (s' : SessionInfo) (pk' : DY.Bytes) (n' : UInt32) (seed' : DY.Bytes) (rIdx' src' i' : Nat)
       (p₀ : Participant) (st₀ : TRState) (c₀ : RecvChain),
       (decTailTr tr me stH st c c' pk seed pqSalt ptTerm spqr' n).EventLoggedAt
@@ -178,8 +167,7 @@ theorem skippedInstallByteFresh_decTailTr_of_findRecvChain_some
       have hlog0' := hlog0
       rw [DY.Trace.EventLoggedAt_eq_1] at hlog0'
       rwa [hlog0'] at hlen
-    have hsrc_lt0 : src' < (runTraceMoves r₀ ms).length :=
-      hsrc_lt s' pk' n' seed' rIdx' src' i' hlog0
+    have hsrc_lt0 : src' < (runTraceMoves r₀ ms).length := hsrc_lt s' pk' n' seed' rIdx' src' i' hlog0
     exact h1 s' pk' n' seed' rIdx' src' i' p₀ st₀ c₀ hlog0 (hst_pre hsrc_lt0 hst₀) hrc c_m hc_m
   · have hi_lt1 : i' < tr1.length := by
       have hlen := Trace.at?_eq_some_implies_length_le (EntryT := TREntry) tr1 i'
@@ -190,8 +178,7 @@ theorem skippedInstallByteFresh_decTailTr_of_findRecvChain_some
       logSkippedKeysTr_length (st.sessionInfo me) pk c.rIdx stH c.chainKey c.index k tr
     have hj_lt : i' - tr.length < k := by omega
     have hi_eq : i' = tr.length + (i' - tr.length) := by omega
-    have hat_add := at?_trEntry_logSkippedKeysTr_add
-      (st.sessionInfo me) pk c.rIdx stH c.chainKey c.index k tr hj_lt
+    have hat_add := at?_trEntry_logSkippedKeysTr_add (st.sessionInfo me) pk c.rIdx stH c.chainKey c.index k tr hj_lt
     have hlog_tr1' := hlog_tr1
     rw [DY.Trace.EventLoggedAt_eq_1] at hlog_tr1'
     rw [hi_eq, hat_add] at hlog_tr1'

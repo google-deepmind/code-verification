@@ -50,12 +50,12 @@ namespace LibsignalBinary.Proofs.Cli.KeygenPoolDefs
 
 open Arm64 (USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails GName AbiSpec AbiCallOk
   CodeAtomLoaded ptsTo ptsToU64 ptsToUninit
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (
   MallocngPlacement MallocngBlock MallocngHeapPAt Gib2IfacePred maxHeapPhysInit
@@ -74,10 +74,14 @@ open LibsignalBinary.Proofs.Protocol.PoolAlloc5d (
   poolAllocSlots6400 DeserPoolBPred deserPoolPredCore_init
 )
 open LibsignalBinary.Proofs.Protocol.PoolAlloc5c1 (
-  DeserPoolHeap DeserHeap0 mkDeserPoolIface deserPoolHeap_absorb
+  DeserPoolHeap DeserHeap0 mkDeserPoolIface deserPoolHeap_absorb deserHeap0_mono
 )
 open LibsignalBinary.Proofs.Protocol.PoolAlloc5c1a (
   rdlAllocDeserReqSpec rdlReallocDeserReqSpec
+  rust_alloc_deserHeap0_sym_ok rust_realloc_deserHeap0_sym_ok
+)
+open LibsignalBinary.Proofs.Cli.AutoCliEngine (
+  CliAllocIface abiCallOk_of_pointwise cliRdlReallocSpec
 )
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
   decimalBytes pathBytes addressTextBytes kemPublicKeyDecode CliAddressRef DirOwn
@@ -216,15 +220,7 @@ theorem enter_deserHeap0_keygen (γ : GName) (pl : LinkPlacement)
   post := fun _ _ =>
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor remPhys remSlots6400
 
-@[simp] theorem rustDeallocDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
-    (rustDeallocDeserSpec γ pl ptr req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rustDeallocDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
-    (rustDeallocDeserSpec γ pl ptr req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rustDeallocDeserSpec
 
 /-- `__rust_dealloc` preserves `DeserHeap0` with zero budget loss (`0-sorry`). -/
 theorem rust_dealloc_deserHeap0_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -245,6 +241,53 @@ theorem rust_dealloc_deserHeap0_sym_ok {onExit : ProcessOutcome → Prop} {pl : 
     (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => ?_) hraw
   dsimp only [freeBlockBudgetSpec, rustDeallocDeserSpec, mPool, mkDeserPoolIface]
   exact deserPoolHeap_absorb γ pl (Nat.zero_le _) (Nat.zero_le _)
+
+/-- Canonical `CliAllocIface` instance for full-range `.gib2` `DeserHeap0`. -/
+@[expose] def cliAllocOfDeserHeap0 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64)) (randPtr : BitVec 64)
+    (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (hplR : RuntimePlacement pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
+    (gid0 ma0 m0 paFloor saFloor : Nat) :
+    CliAllocIface onExit pl ctx where
+  Heap := DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
+  Block := MallocngBlock γ
+  maxReq := 2 ^ 30
+  maxReq_le := by decide
+  allocPhys := poolAllocPhys
+  allocSlots := poolAllocSlots6400
+  reallocPhys := poolAllocPhys
+  reallocSlots := poolAllocSlots6400
+  freeRefund := fun _ => 0
+  allocStackNeed := 4880
+  reallocStackNeed := 4960
+  freeStackNeed := 1680
+  Heap_mono := fun hp hs => deserHeap0_mono γ pl hp hs
+  alloc_ok rp rs := abiCallOk_of_pointwise fun rb =>
+    ⟨rdlAllocDeserReqSpec γ pl gid0 ma0 m0 paFloor saFloor rb.x0.toNat rp rs,
+      Nat.le_refl _,
+      by
+        dsimp only [LibsignalBinary.Proofs.Common.AllocIfaceDefs.unifiedRdlAllocSpec, rdlAllocDeserReqSpec]
+        exact pure_sepConj_elim_left fun ⟨h1, h2, h3, h4, h5, h6⟩ =>
+          pure_sepConj_intro_left ⟨rfl, h1, h2, h3, h4, h5, h6⟩ Entails.rfl,
+      fun _ => Entails.rfl,
+      rust_alloc_deserHeap0_sym_ok hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
+        hplR hrt hm gid0 ma0 m0 paFloor saFloor rb.x0.toNat rp rs⟩
+  realloc_ok ptr bs oldReq rp rs := abiCallOk_of_pointwise fun rb =>
+    ⟨rdlReallocDeserReqSpec γ pl ptr bs gid0 ma0 m0 paFloor saFloor oldReq rb.x3.toNat rp rs,
+      Nat.le_refl _,
+      by
+        dsimp only [cliRdlReallocSpec, rdlReallocDeserReqSpec]
+        exact pure_sepConj_elim_left fun ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ =>
+          pure_sepConj_intro_left ⟨h0, h1, h3, h4, rfl, h2, h5, h6, h7, h8, h9, h10⟩ Entails.rfl,
+      fun _ => Entails.rfl,
+      rust_realloc_deserHeap0_sym_ok hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
+        hplR hrt hm ptr bs gid0 ma0 m0 paFloor saFloor oldReq rb.x3.toNat rp rs⟩
+  dealloc_ok ptr req rp rs :=
+    rust_dealloc_deserHeap0_sym_ok hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
+      hplR hrt hm ptr req gid0 ma0 m0 paFloor saFloor rp rs
 
 /-! ## 2. Atom Abbreviations for Existing CLI Leaf Helpers (`C01` & `C02`) -/
 
@@ -331,15 +374,7 @@ abbrev cliKemPubSerializeAtom :=
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys 192) (remSlots6400 - poolAllocSlots6400 192)
 
-@[simp] theorem growOneDirEntryFreshDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (growOneDirEntryFreshDeserSpec γ pl selfPtr oldPtr gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem growOneDirEntryFreshDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (growOneDirEntryFreshDeserSpec γ pl selfPtr oldPtr gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames growOneDirEntryFreshDeserSpec
 
 /-- Pooled `<RawVec<(String, Vec<u8>)>>::grow_one` realloc (`oldCap → max (2*oldCap) 4`) spec on
 `DeserHeap0`. -/
@@ -370,17 +405,7 @@ abbrev cliKemPubSerializeAtom :=
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newReq) (remSlots6400 - poolAllocSlots6400 newReq)
 
-@[simp] theorem growOneDirEntryGrowDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (oldCap : Nat) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (growOneDirEntryGrowDeserSpec γ pl selfPtr oldPtr oldCap bs gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem growOneDirEntryGrowDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (oldCap : Nat) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (growOneDirEntryGrowDeserSpec γ pl selfPtr oldPtr oldCap bs gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames growOneDirEntryGrowDeserSpec
 
 /-- Pooled `<str as ToOwned>::to_owned` specification on `DeserHeap0`. -/
 @[expose] def strToOwnedDeserSpec (γ : GName) (pl : LinkPlacement)
@@ -400,17 +425,7 @@ abbrev cliKemPubSerializeAtom :=
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys bs.length) (remSlots6400 - poolAllocSlots6400 bs.length)
 
-@[simp] theorem strToOwnedDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr strPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (strToOwnedDeserSpec γ pl sretPtr strPtr dq bs gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem strToOwnedDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr strPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (strToOwnedDeserSpec γ pl sretPtr strPtr dq bs gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames strToOwnedDeserSpec
 
 /-- Pooled `Dir::put::<String>(dirPtr @ x0, keyStringPtr @ x1, valVecPtr @ x2)` on `DeserHeap0`. -/
 @[expose] def dirPutStringDeserSpec (γ : GName) (pl : LinkPlacement)
@@ -436,21 +451,7 @@ abbrev cliKemPubSerializeAtom :=
       (remPhys - dirPutStringPoolPhys changed.length)
       (remSlots6400 - dirPutStringPoolSlots6400 changed.length)
 
-@[simp] theorem dirPutStringDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (dirPtr pathPtr kPtr vPtr : BitVec 64) (pathLen : Nat)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (nm v : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (dirPutStringDeserSpec γ pl dirPtr pathPtr kPtr vPtr pathLen ch nm v
-      gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem dirPutStringDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (dirPtr pathPtr kPtr vPtr : BitVec 64) (pathLen : Nat)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (nm v : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (dirPutStringDeserSpec γ pl dirPtr pathPtr kPtr vPtr pathLen ch nm v
-      gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dirPutStringDeserSpec
 
 /-- Pooled `Dir::put::<&str>(dirPtr @ x0, keyPtr @ x1, keyLen @ x2, valVecPtr @ x3)` on `DeserHeap0`. -/
 @[expose] def dirPutStrDeserSpec (γ : GName) (pl : LinkPlacement)
@@ -477,21 +478,7 @@ abbrev cliKemPubSerializeAtom :=
       (remPhys - dirPutStrPoolPhys nameBytes.length changed.length)
       (remSlots6400 - dirPutStrPoolSlots6400 nameBytes.length changed.length)
 
-@[simp] theorem dirPutStrDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (dirPtr pathPtr kPtr vPtr : BitVec 64) (pathLen : Nat) (dqK : Dfrac)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (nm v : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (dirPutStrDeserSpec γ pl dirPtr pathPtr kPtr vPtr pathLen dqK ch nm v
-      gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem dirPutStrDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (dirPtr pathPtr kPtr vPtr : BitVec 64) (pathLen : Nat) (dqK : Dfrac)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (nm v : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (dirPutStrDeserSpec γ pl dirPtr pathPtr kPtr vPtr pathLen dqK ch nm v
-      gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dirPutStrDeserSpec
 
 /-- Pooled `libsignal_cli::stores::decimal(sretPtr @ x0, id @ w1) -> String` on `DeserHeap0`. -/
 @[expose] def decimalDeserSpec (γ : GName) (pl : LinkPlacement)
@@ -508,15 +495,7 @@ abbrev cliKemPubSerializeAtom :=
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - DECIMAL_POOL_PHYS) (remSlots6400 - DECIMAL_POOL_SLOTS6400)
 
-@[simp] theorem decimalDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr : BitVec 64) (id : BitVec 32) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (decimalDeserSpec γ pl sretPtr id gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem decimalDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr : BitVec 64) (id : BitVec 32) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (decimalDeserSpec γ pl sretPtr id gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames decimalDeserSpec
 
 /-- Pooled `libsignal_cli::stores::path(sretPtr @ x0, dirPtr @ x1, dirLen @ x2, namePtr @ x3,
 nameLen @ x4)` on `DeserHeap0`. -/
@@ -542,17 +521,7 @@ nameLen @ x4)` on `DeserHeap0`. -/
       (remPhys - pathPoolPhys dirBytes.length nameBytes.length)
       (remSlots6400 - pathPoolSlots6400 dirBytes.length nameBytes.length)
 
-@[simp] theorem pathDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr dirPtr namePtr : BitVec 64) (dqD dqN : Dfrac) (d n : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (pathDeserSpec γ pl sretPtr dirPtr namePtr dqD dqN d n gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem pathDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr dirPtr namePtr : BitVec 64) (dqD dqN : Dfrac) (d n : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (pathDeserSpec γ pl sretPtr dirPtr namePtr dqD dqN d n gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames pathDeserSpec
 
 /-- Pooled `libsignal_cli::stores::address_text(sretPtr @ x0, addrPtr @ x1) -> String` on
 `DeserHeap0`. -/
@@ -575,17 +544,7 @@ nameLen @ x4)` on `DeserHeap0`. -/
       (remPhys - addressTextPoolPhys nameBytes.length)
       (remSlots6400 - addressTextPoolSlots6400 nameBytes.length)
 
-@[simp] theorem addressTextDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr addrPtr : BitVec 64) (dq : Dfrac) (nm : List (BitVec 8)) (dev : BitVec 8)
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (addressTextDeserSpec γ pl sretPtr addrPtr dq nm dev gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem addressTextDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr addrPtr : BitVec 64) (dq : Dfrac) (nm : List (BitVec 8)) (dev : BitVec 8)
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (addressTextDeserSpec γ pl sretPtr addrPtr dq nm dev gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames addressTextDeserSpec
 
 /-- Pooled 2-slice `<[&[u8]] as Concat<u8>>::concat` on `DeserHeap0`. -/
 @[expose] def sliceConcat2DeserSpec (γ : GName) (pl : LinkPlacement)
@@ -614,19 +573,7 @@ nameLen @ x4)` on `DeserHeap0`. -/
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys tot) (remSlots6400 - poolAllocSlots6400 tot)
 
-@[simp] theorem sliceConcat2DeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr slicesPtr p0 p1 : BitVec 64) (dqS dq0 dq1 : Dfrac) (b0 b1 : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (sliceConcat2DeserSpec γ pl sretPtr slicesPtr p0 p1 dqS dq0 dq1 b0 b1
-      gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sliceConcat2DeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr slicesPtr p0 p1 : BitVec 64) (dqS dq0 dq1 : Dfrac) (b0 b1 : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (sliceConcat2DeserSpec γ pl sretPtr slicesPtr p0 p1 dqS dq0 dq1 b0 b1
-      gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sliceConcat2DeserSpec
 
 /-- Pooled `cliDoReserveAtom` fresh (`cap = 0`, `u8` elements) specification on `DeserHeap0`. -/
 @[expose] def cliDoReserveFreshU8DeserSpec (γ : GName) (pl : LinkPlacement)
@@ -651,15 +598,7 @@ nameLen @ x4)` on `DeserHeap0`. -/
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newCap) (remSlots6400 - poolAllocSlots6400 newCap)
 
-@[simp] theorem cliDoReserveFreshU8DeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (gid0 ma0 m0 paF saF len add rp rs : Nat) :
-    (cliDoReserveFreshU8DeserSpec γ pl selfPtr oldPtr gid0 ma0 m0 paF saF len add rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cliDoReserveFreshU8DeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (gid0 ma0 m0 paF saF len add rp rs : Nat) :
-    (cliDoReserveFreshU8DeserSpec γ pl selfPtr oldPtr gid0 ma0 m0 paF saF len add rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliDoReserveFreshU8DeserSpec
 
 /-- Pooled `cliDoReserveAtom` grow (`oldCap ≥ 1`, `u8` elements) specification on `DeserHeap0`. -/
 @[expose] def cliDoReserveGrowU8DeserSpec (γ : GName) (pl : LinkPlacement)
@@ -688,19 +627,7 @@ nameLen @ x4)` on `DeserHeap0`. -/
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newCap) (remSlots6400 - poolAllocSlots6400 newCap)
 
-@[simp] theorem cliDoReserveGrowU8DeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (oldCap : Nat) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paF saF len add rp rs : Nat) :
-    (cliDoReserveGrowU8DeserSpec γ pl selfPtr oldPtr oldCap bs
-      gid0 ma0 m0 paF saF len add rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cliDoReserveGrowU8DeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (oldCap : Nat) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paF saF len add rp rs : Nat) :
-    (cliDoReserveGrowU8DeserSpec γ pl selfPtr oldPtr oldCap bs
-      gid0 ma0 m0 paF saF len add rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliDoReserveGrowU8DeserSpec
 
 /-- Pooled `<kem::Key<Public>>::deserialize` (`cliKemPubDeserializeAtom`) on `DeserHeap0`. -/
 @[expose] def kemPublicKeyDeserializeDeserSpec (γ : GName) (pl : LinkPlacement)
@@ -720,19 +647,7 @@ nameLen @ x4)` on `DeserHeap0`. -/
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys 1568) (remSlots6400 - poolAllocSlots6400 1568)
 
-@[simp] theorem kemPublicKeyDeserializeDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (kemPublicKeyDeserializeDeserSpec γ pl sretPtr slicePtr dq bs
-      gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kemPublicKeyDeserializeDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (kemPublicKeyDeserializeDeserSpec γ pl sretPtr slicePtr dq bs
-      gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kemPublicKeyDeserializeDeserSpec
 
 /-- Pooled `<kem::Key<Public>>::serialize` (`cliKemPubSerializeAtom`) on `DeserHeap0`. -/
 @[expose] def kemPublicKeySerializeDeserSpec (γ : GName) (pl : LinkPlacement)
@@ -753,17 +668,7 @@ nameLen @ x4)` on `DeserHeap0`. -/
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys outLen) (remSlots6400 - poolAllocSlots6400 outLen)
 
-@[simp] theorem kemPublicKeySerializeDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (rawPtr : BitVec 64) (dq : Dfrac) (rawBs : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (kemPublicKeySerializeDeserSpec γ pl rawPtr dq rawBs gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kemPublicKeySerializeDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (rawPtr : BitVec 64) (dq : Dfrac) (rawBs : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (kemPublicKeySerializeDeserSpec γ pl rawPtr dq rawBs gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kemPublicKeySerializeDeserSpec
 
 /-- Named-field contract bundle for `DeserHeap0` allocator shims and all pooled CLI leaf helpers
 (`C01` + `C02`), consumed by `C07`–`C17` without cyclic imports. -/

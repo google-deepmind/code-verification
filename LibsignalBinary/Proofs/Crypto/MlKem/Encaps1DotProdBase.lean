@@ -23,6 +23,7 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdShifts
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdPerm
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdMoves
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot0
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 
 /-!
@@ -42,8 +43,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1DotProdBase
 open Arm64 (leBytes16 leBytes128 word32OfBytesLE)
 open Arm64.Obj (pageOf)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac MachineRegs SepProp Reaches regsOwn ptsTo ptsToUninit)
-open Carbon.ObjLink (
+open AtomSep (Dfrac MachineRegs SepProp Reaches regsOwn ptsTo ptsToUninit)
+open AtomSep.ObjLink (
   LinkPlacement CodeAtomLoaded RODataAtomLoaded
   relocSiteAt relaxableAdrpAddAt relaxableGotPairAt isStandaloneRelocOffset
   roDataAtomLoaded_extract_slice step_atom_adrpAdd step_atom_single_adrp
@@ -234,7 +235,7 @@ theorem enter_subAtom {onExit : ProcessOutcome → Prop}
       (Ntt768SimdBase.subAtom idx bs).id + 0#64 := by simp [Ntt768SimdBase.shiftPl]
   rw [hpc]
   refine Reaches.mono_pre ?_ hstep
-  exact (Carbon.sepConj_mono (dup_ctx_roData hsub) (.refl Rest)).trans (by sep_frame)
+  exact (AtomSep.sepConj_mono (dup_ctx_roData hsub) (.refl Rest)).trans (by sep_frame)
 
 theorem exit_subAtom {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {idx : Nat} {bs : List (BitVec 8)} {base : BitVec 64}
@@ -308,7 +309,7 @@ theorem step_p4_setup {onExit : ProcessOutcome → Prop}
 /-- Recursive `32`-byte paired `leBytes128` slot chain starting at `base + startOff`. -/
 @[expose] def pairSlotsFrom (base : BitVec 64) (dq : Dfrac) (vecs : Fin 32 → BitVec 128)
     (startOff k : Nat) : Nat → SepProp
-  | 0 => Carbon.emp
+  | 0 => AtomSep.emp
   | m + 1 =>
     ptsTo (base + BitVec.ofNat 64 startOff) dq
       (leBytes128 (vecs ⟨(2 * k) % 32, Nat.mod_lt _ (by decide)⟩) ++
@@ -335,12 +336,12 @@ theorem vecSlotsFrom_eq_pairSlotsFrom (base : BitVec 64) (dq : Dfrac)
           (leBytes128 (vecs ⟨(2 * k) % 32, Nat.mod_lt _ (by decide)⟩)) ∗
          ptsTo (base + BitVec.ofNat 64 (startOff + 16)) dq
           (leBytes128 (vecs ⟨(2 * k + 1) % 32, Nat.mod_lt _ (by decide)⟩))) := by
-      rw [Carbon.ptsTo_append (by rw [Carbon.length_leBytes128, Carbon.length_leBytes128]; decide),
-          Carbon.length_leBytes128, BitVec.add_assoc]
+      rw [AtomSep.ptsTo_append (by rw [AtomSep.length_leBytes128, AtomSep.length_leBytes128]; decide),
+          AtomSep.length_leBytes128, BitVec.add_assoc]
       congr 2; congr 1; bv_omega
-    rw [happ, ← Carbon.sepConj_assoc, show 2 * k + 1 + 1 = 2 * (k + 1) by omega,
+    rw [happ, ← AtomSep.sepConj_assoc, show 2 * k + 1 + 1 = 2 * (k + 1) by omega,
         show startOff + 16 + 16 = startOff + 32 by omega, ih (startOff + 32) (k + 1),
-        Carbon.sepConj_assoc]
+        AtomSep.sepConj_assoc]
 
 theorem polySlots128_eq_pairSlots128 (base : BitVec 64) (dq : Dfrac) (vecs : Fin 32 → BitVec 128) :
     polySlots128 base dq vecs = polyPairSlots128 base dq vecs :=
@@ -349,7 +350,7 @@ theorem polySlots128_eq_pairSlots128 (base : BitVec 64) (dq : Dfrac) (vecs : Fin
 /-- `n` consecutive `16`-byte vector slots addressed as `sp + BitVec.ofNat 64 (off + 16 * j)`. -/
 @[expose] def vecSlotsAtSp (sp : BitVec 64) (dq : Dfrac) (vecs : Fin 32 → BitVec 128)
     (off k : Nat) : Nat → SepProp
-  | 0 => Carbon.emp
+  | 0 => AtomSep.emp
   | m + 1 =>
     ptsTo (sp + BitVec.ofNat 64 off) dq (leBytes128 (vecs ⟨k % 32, Nat.mod_lt _ (by decide)⟩)) ∗
     vecSlotsAtSp sp dq vecs (off + 16) (k + 1) m
@@ -374,7 +375,7 @@ theorem polySlots128_eq_vecSlotsAtSp (sp : BitVec 64) (baseOff : Nat) (dq : Dfra
 theorem polySlots128_to_ptsToUninit (base : BitVec 64) (vecs : Fin 32 → BitVec 128) :
     polySlots128 base .full vecs ⊢ |==> ptsToUninit base 512 := by
   rw [polySlots128_eq_ptsTo]
-  exact Carbon.stackFrame_ptsTo_to_uninit_len (vecs128Bytes_length vecs)
+  exact AtomSep.stackFrame_ptsTo_to_uninit_len (vecs128Bytes_length vecs)
 
 /-- All-zero `256`-lane `Poly16`. -/
 @[expose] def zeroPoly16 : Poly16 := Array.replicate 256 0#16
@@ -408,7 +409,7 @@ theorem ptsTo_zero_1536_eq_polySlots128 (base : BitVec 64) :
   have hlen2 : (List.replicate 512 (0#8)).length +
       (List.replicate 512 (0#8)).length ≤ 2 ^ 64 := by
     rw [List.length_replicate]; decide
-  rw [hsplit1536, Carbon.ptsTo_append hlen1, Carbon.ptsTo_append hlen2]
+  rw [hsplit1536, AtomSep.ptsTo_append hlen1, AtomSep.ptsTo_append hlen2]
   simp only [List.length_replicate, BitVec.add_assoc]
   dsimp only [BitVec.ofNat, Nat.reduceMod, BitVec.reduceAdd]
   rw [polySlots128_eq_ptsTo, polySlots128_eq_ptsTo, polySlots128_eq_ptsTo, vecs128Bytes_zero]
@@ -448,9 +449,9 @@ theorem ctx_zeta_quad (pl : LinkPlacement) {m : Nat} (hm : m < 16) :
     (off := 128 + 8 * m) (len := 8) (by change 128 + 8 * m + 8 ≤ 256; omega)
     rfl (by atom_decide))
   rw [zetaAtom_quad_bytes hm,
-      Carbon.ptsTo_append (by simp [leBytes16]),
-      Carbon.ptsTo_append (by simp [leBytes16]),
-      Carbon.ptsTo_append (by simp [leBytes16])] at hextr
+      AtomSep.ptsTo_append (by simp [leBytes16]),
+      AtomSep.ptsTo_append (by simp [leBytes16]),
+      AtomSep.ptsTo_append (by simp [leBytes16])] at hextr
   have hl2 : ∀ v : BitVec 16, (leBytes16 v).length = 2 := fun _ => rfl
   simp only [hl2, BitVec.add_assoc] at hextr
   have ha1 : BitVec.ofNat 64 (128 + 8 * m) + 2#64 = BitVec.ofNat 64 (130 + 8 * m) := by bv_omega
@@ -459,53 +460,6 @@ theorem ctx_zeta_quad (pl : LinkPlacement) {m : Nat} (hm : m < 16) :
   rwa [ha1, ha2, ha3] at hextr
 
 /-! ## 4. Pure Vector Algebra for `ntt_multiply` & `polyAdd16` -/
-
-private theorem lane16_eq_append_lane8 (w : BitVec 128) (i : Fin 8) :
-    lane16 w i = lane8 w ⟨2 * i.val + 1, by omega⟩ ++ lane8 w ⟨2 * i.val, by omega⟩ := by
-  apply BitVec.eq_of_getLsbD_eq; intro b hb
-  simp only [lane16, lane8, BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hb, decide_true, Bool.true_and]
-  by_cases hb8 : b < 8
-  · simp [hb8]; congr 1; omega
-  · simp [hb8, show b - 8 < 8 by omega]; congr 1; omega
-
-private theorem lane16_simdExt16b_8_self (v : BitVec 128) (i : Fin 8) :
-    lane16 (simdExt16b v v 8) i = lane16 v ⟨(i.val + 4) % 8, by omega⟩ := by
-  rw [lane16_eq_append_lane8, lane16_eq_append_lane8 v]
-  unfold simdExt16b
-  rw [Ntt768SimdPerm.lane8_pack16x8, Ntt768SimdPerm.lane8_pack16x8]
-  rcases i with ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hi⟩ <;> try omega
-  all_goals dsimp only; rfl
-
-private theorem extract16_hi_eq_ushr (x : BitVec 32) :
-    x.extractLsb' 16 16 = (x >>> 16).truncate 16 := by
-  apply BitVec.eq_of_getLsbD_eq; intro b hb
-  simp [BitVec.truncate_eq_setWidth, hb, Nat.add_comm]
-
-private theorem extract16_lo_eq_trunc (x : BitVec 32) :
-    x.extractLsb' 0 16 = x.truncate 16 := by
-  apply BitVec.eq_of_getLsbD_eq; intro b hb
-  simp [BitVec.truncate_eq_setWidth, hb]
-
-private theorem lane16_montMul_vec (x y : BitVec 128) (c : Fin 8) :
-    lane16 (simdSub8h (simdSshr8h (simdSqdmulh8h x y) 1)
-      (simdSshr8h (simdSqdmulh8h (simdMul8h (simdMul8h x y) (dup8x16 0xf301#16)) (dup8x16 0xd01#16)) 1)) c =
-    neonMontgomeryMul16 (lane16 x c) (lane16 y c) := by
-  simp only [lane16_simdSub8h, lane16_simdSshr8h, lane16_simdSqdmulh8h, lane16_simdMul8h,
-    lane16_dup8x16, neonMontgomeryMul16, neonMontgomeryReduce16]
-
-private theorem lane16_montRed_trn (lo hi : BitVec 128) (c : Fin 8) :
-    lane16 (simdSub8h (simdTrn2_8h lo hi)
-      (simdSshr8h (simdSqdmulh8h (simdMul8h (simdTrn1_8h lo hi) (dup8x16 0xf301#16)) (dup8x16 0xd01#16)) 1)) c =
-    let p32 := if h : c.val % 2 = 0 then lane32 lo ⟨c.val / 2, by omega⟩ else lane32 hi ⟨c.val / 2, by omega⟩
-    neonMontgomeryReduce16 (p32.truncate 16) ((p32 >>> 16).truncate 16) := by
-  rcases c with ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hc⟩ <;> try omega
-  all_goals
-    simp only [lane16_simdSub8h, lane16_simdSshr8h, lane16_simdSqdmulh8h, lane16_simdMul8h,
-      lane16_dup8x16, lane16_simdTrn1_8h, lane16_simdTrn2_8h,
-      Nat.reduceDiv, Nat.reduceMod, Nat.reduceMul, Nat.reduceAdd,
-      Nat.reduceEqDiff, beq_iff_eq, ↓reduceIte, ↓reduceDIte, neonMontgomeryReduce16]
-    simp only [lane16_of_lane32, Nat.reduceDiv, Nat.reduceMod, Nat.reduceEqDiff, ↓reduceIte,
-      extract16_hi_eq_ushr, extract16_lo_eq_trunc]
 
 /-- First-half pure vectors (`oddLo, oddHi, evenLo, evenHi`) at `+0x5e2c` (`off = 0x184`). -/
 @[expose] def nttMulPreVecs (va0 va1 vr0 vr1 : BitVec 128) (z0 z1 z2 z3 : BitVec 16) :
@@ -550,118 +504,10 @@ theorem getD_ofFn_256 {α : Type} (g : Fin 256 → α) (i : Nat) (d : α) (hi : 
     (Array.ofFn g).getD i d = g ⟨i, hi⟩ := by
   simp [Array.getD, hi]
 
-private theorem neonPolyNttMul16_lane (lhs rhs : Poly16) {m b : Nat}
-    (hm : m < 16) (hb : b < 2) (i : Fin 8) :
-    (neonPolyNttMul16 lhs rhs).getD (8 * (2 * m + b) + i.val) 0#16 =
-      let p := 8 * m + 4 * b + i.val / 2
-      let a0 := lhs.getD (2 * p) 0#16
-      let a1 := lhs.getD (2 * p + 1) 0#16
-      let b0 := rhs.getD (2 * p) 0#16
-      let b1 := rhs.getD (2 * p + 1) 0#16
-      let baseZ := zetaTableAt (64 + 4 * m + 2 * b + (i.val / 2) / 2)
-      let z := if (i.val / 2) % 2 = 0 then baseZ else -baseZ
-      if i.val % 2 = 0 then
-        let prod32 := (neonMontgomeryMul16 a1 b1).signExtend 32 * z.signExtend 32 +
-          a0.signExtend 32 * b0.signExtend 32
-        neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)
-      else
-        let prod32 := a0.signExtend 32 * b1.signExtend 32 + a1.signExtend 32 * b0.signExtend 32
-        neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16) := by
-  have hidx : 8 * (2 * m + b) + i.val < 256 := by omega
-  rw [neonPolyNttMul16, getD_ofFn_256 _ _ _ hidx]
-  dsimp only
-  have hp : (8 * (2 * m + b) + i.val) / 2 = 8 * m + 4 * b + i.val / 2 := by omega
-  have hpe : ((8 * m + 4 * b + i.val / 2) % 2 == 0) = decide ((i.val / 2) % 2 = 0) := by
-    rw [Bool.eq_iff_iff]; simp [beq_iff_eq]; omega
-  have hie : ((8 * (2 * m + b) + i.val) % 2 == 0) = decide (i.val % 2 = 0) := by
-    rw [Bool.eq_iff_iff]; simp [beq_iff_eq]; omega
-  have hzk : 64 + (8 * m + 4 * b + i.val / 2) / 2 = 64 + 4 * m + 2 * b + (i.val / 2) / 2 := by omega
-  have hzt := (zetaTableAt_eq_zetasTimesMontgomeryR
-    (by omega : 64 + 4 * m + 2 * b + (i.val / 2) / 2 < 128)).symm
-  rw [hp, hzk, hzt, hpe, hie]
-  by_cases h1 : i.val % 2 = 0 <;> by_cases h2 : (i.val / 2) % 2 = 0 <;> simp [h1, h2]
-
-private theorem lane16_zext128_zero (z : BitVec 16) (h : 0 < 8) :
-    lane16 (z.zeroExtend 128) ⟨0, h⟩ = z := by
-  apply BitVec.eq_of_getLsbD_eq; intro b hb
-  rw [lane16, BitVec.getLsbD_extractLsb']; dsimp only
-  have hb128 : b < 128 := by omega
-  simp only [Nat.mul_zero, Nat.zero_add, hb, hb128, decide_true, Bool.true_and,
-    BitVec.zeroExtend, BitVec.getLsbD_setWidth]
-
-private theorem nttMulIterVecs_gen (lhs rhs : Poly16) (z0 z1 z2 z3 : BitVec 16)
-    {m : Nat} (hm : m < 16) :
-    let pickZ := fun q : Nat =>
-      if q = 0 then z0 else if q = 1 then z1 else if q = 2 then z2 else z3
-    nttMulIterVecs
-      (PolyVec128 lhs ⟨2 * m, by omega⟩)
-      (PolyVec128 lhs ⟨2 * m + 1, by omega⟩)
-      (PolyVec128 rhs ⟨2 * m, by omega⟩)
-      (PolyVec128 rhs ⟨2 * m + 1, by omega⟩)
-      z0 z1 z2 z3 =
-    (pack8x16 (fun i =>
-      let p := 8 * m + i.val / 2
-      let a0 := lhs.getD (2 * p) 0#16
-      let a1 := lhs.getD (2 * p + 1) 0#16
-      let b0 := rhs.getD (2 * p) 0#16
-      let b1 := rhs.getD (2 * p + 1) 0#16
-      let baseZ := pickZ ((i.val / 2) / 2)
-      let z := if (i.val / 2) % 2 = 0 then baseZ else -baseZ
-      if i.val % 2 = 0 then
-        let prod32 := (neonMontgomeryMul16 a1 b1).signExtend 32 * z.signExtend 32 +
-          a0.signExtend 32 * b0.signExtend 32
-        neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)
-      else
-        let prod32 := a0.signExtend 32 * b1.signExtend 32 + a1.signExtend 32 * b0.signExtend 32
-        neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)),
-     pack8x16 (fun i =>
-      let p := 8 * m + 4 + i.val / 2
-      let a0 := lhs.getD (2 * p) 0#16
-      let a1 := lhs.getD (2 * p + 1) 0#16
-      let b0 := rhs.getD (2 * p) 0#16
-      let b1 := rhs.getD (2 * p + 1) 0#16
-      let baseZ := pickZ (2 + (i.val / 2) / 2)
-      let z := if (i.val / 2) % 2 = 0 then baseZ else -baseZ
-      if i.val % 2 = 0 then
-        let prod32 := (neonMontgomeryMul16 a1 b1).signExtend 32 * z.signExtend 32 +
-          a0.signExtend 32 * b0.signExtend 32
-        neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)
-      else
-        let prod32 := a0.signExtend 32 * b1.signExtend 32 + a1.signExtend 32 * b0.signExtend 32
-        neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16))) := by
-  dsimp only
-  have hmul_odd : ∀ a0 a1 b0 b1 : BitVec 16,
-      b0.signExtend 32 * a1.signExtend 32 + b1.signExtend 32 * a0.signExtend 32 =
-      a0.signExtend 32 * b1.signExtend 32 + a1.signExtend 32 * b0.signExtend 32 := by
-    intro a0 a1 b0 b1
-    rw [BitVec.mul_comm (b0.signExtend 32), BitVec.mul_comm (b1.signExtend 32), BitVec.add_comm]
-  have hmul_even : ∀ x z a b : BitVec 16,
-      x.signExtend 32 * z.signExtend 32 + b.signExtend 32 * a.signExtend 32 =
-      x.signExtend 32 * z.signExtend 32 + a.signExtend 32 * b.signExtend 32 := by
-    intro x z a b; rw [BitVec.mul_comm (b.signExtend 32)]
-  apply Prod.ext <;> (apply ext_lane16; apply fin8_cases)
-  all_goals
-    rw [lane16_pack8x16]
-    unfold nttMulIterVecs nttMulPreVecs nttMulPostVecs; dsimp only
-    rw [lane16_of_lane32]
-    simp only [Fin.isValue, Fin.val_zero, Fin.val_one, Fin.val_two,
-      show ((3 : Fin 8).val) = 3 from rfl, show ((4 : Fin 8).val) = 4 from rfl,
-      show ((5 : Fin 8).val) = 5 from rfl, show ((6 : Fin 8).val) = 6 from rfl,
-      show ((7 : Fin 8).val) = 7 from rfl,
-      Nat.reduceDiv, Nat.reduceMod, Nat.reduceMul, Nat.reduceAdd, Nat.reduceSub,
-      Nat.add_zero, Nat.zero_add, Nat.reduceLT, Nat.reduceBEq, Nat.reduceEqDiff,
-      Bool.false_eq_true, ↓reduceIte, ↓reduceDIte,
-      lane32_simdUzp1_4s, lane32_simdRev64_4s, lane32_simdTrn1_4s, lane32_simdTrn2_4s,
-      extract16_lane32_lo, extract16_lane32_hi,
-      lane16_simdTrn1_8h, lane16_simdTrn2_8h,
-      lane16_montRed_trn, lane32_simdSmlal4s, lane32_simdSmull4s,
-      lane16_simdExt16b_8_self, lane16_montMul_vec,
-      lane16_simdIns16, lane16_zext128_zero, lane16_polyVec128]
-    simp only [← Nat.mul_assoc, Nat.mul_add, Nat.reduceMul, Nat.add_assoc, Nat.reduceAdd]
-  case fst.h0 | fst.h2 | fst.h4 | fst.h6 | snd.h0 | snd.h2 | snd.h4 | snd.h6 =>
-    rw [hmul_even]
-  case fst.h1 | fst.h3 | fst.h5 | fst.h7 | snd.h1 | snd.h3 | snd.h5 | snd.h7 =>
-    rw [hmul_odd]
+private theorem zext128_eq_zext32_128 (z : BitVec 16) :
+    z.zeroExtend 128 = (z.zeroExtend 32).zeroExtend 128 := by
+  apply BitVec.eq_of_getLsbD_eq; intro k hk
+  simp [BitVec.zeroExtend, hk]
 
 theorem nttMulIterVecs_eq_polyVec128 (lhs rhs : Poly16) {m : Nat} (hm : m < 16) :
     nttMulIterVecs
@@ -675,29 +521,15 @@ theorem nttMulIterVecs_eq_polyVec128 (lhs rhs : Poly16) {m : Nat} (hm : m < 16) 
       (zetaTableAt (64 + 4 * m + 3)) =
     (PolyVec128 (neonPolyNttMul16 lhs rhs) ⟨2 * m, by omega⟩,
      PolyVec128 (neonPolyNttMul16 lhs rhs) ⟨2 * m + 1, by omega⟩) := by
-  rw [nttMulIterVecs_gen lhs rhs _ _ _ _ hm]
-  apply Prod.ext
-  · apply ext_lane16; apply fin8_cases
-    all_goals
-      rw [lane16_pack8x16, lane16_polyVec128]; dsimp only
-      rw [show 8 * (2 * m) = 8 * (2 * m + 0) from rfl,
-          neonPolyNttMul16_lane lhs rhs hm (by decide : 0 < 2)]
-      dsimp only [Fin.isValue, Fin.val_zero, Fin.val_one, Fin.val_two]
-      simp only [show ((3 : Fin 8).val) = 3 from rfl, show ((4 : Fin 8).val) = 4 from rfl,
-        show ((5 : Fin 8).val) = 5 from rfl, show ((6 : Fin 8).val) = 6 from rfl,
-        show ((7 : Fin 8).val) = 7 from rfl,
-        Nat.reduceDiv, Nat.reduceMod, Nat.reduceMul, Nat.add_zero,
-        Nat.reduceEqDiff, ↓reduceIte]
-  · apply ext_lane16; apply fin8_cases
-    all_goals
-      rw [lane16_pack8x16, lane16_polyVec128]; dsimp only
-      rw [neonPolyNttMul16_lane lhs rhs hm (by decide : 1 < 2)]
-      dsimp only [Fin.isValue, Fin.val_zero, Fin.val_one, Fin.val_two]
-      simp only [show ((3 : Fin 8).val) = 3 from rfl, show ((4 : Fin 8).val) = 4 from rfl,
-        show ((5 : Fin 8).val) = 5 from rfl, show ((6 : Fin 8).val) = 6 from rfl,
-        show ((7 : Fin 8).val) = 7 from rfl,
-        Nat.reduceDiv, Nat.reduceMod, Nat.reduceMul, Nat.reduceAdd, Nat.add_zero,
-        Nat.reduceEqDiff, ↓reduceIte, Nat.add_assoc]
+  have hzLo : simdIns16 (simdIns16 (simdIns16 ((zetaTableAt (64 + 4 * m)).zeroExtend 128) 1
+        (zetaTableAt (64 + 4 * m + 2))) 2 (-zetaTableAt (64 + 4 * m))) 3
+        (-zetaTableAt (64 + 4 * m + 2)) = Ntt1024Dot0.nttMulZLo m := by
+    rw [zext128_eq_zext32_128]; rfl
+  have hzHi : simdIns16 (simdIns16 (simdIns16 ((zetaTableAt (64 + 4 * m + 1)).zeroExtend 128) 1
+        (zetaTableAt (64 + 4 * m + 3))) 2 (-zetaTableAt (64 + 4 * m + 1))) 3
+        (-zetaTableAt (64 + 4 * m + 3)) = Ntt1024Dot0.nttMulZHi m := by
+    rw [zext128_eq_zext32_128]; rfl
+  exact Ntt1024Dot0.nttMulNeonPair_swap_eq hm hzLo hzHi lhs rhs
 
 theorem simdAdd8h_polyVec128 (a b : Poly16) (k : Fin 32) :
     simdAdd8h (PolyVec128 b k) (PolyVec128 a k) = PolyVec128 (polyAdd16 a b) k := by

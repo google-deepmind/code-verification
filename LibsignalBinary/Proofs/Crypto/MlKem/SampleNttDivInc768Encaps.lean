@@ -15,11 +15,12 @@ public import LibsignalBinary.Proofs.Crypto.Spec -- proof-setup: allow-public-im
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Defs -- proof-setup: allow-public-import
 import GeneratedLean.CryptoAtoms
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNtt37Step
-import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak67
+import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Prologue
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleDefs
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleInit
+import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleRefill
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleRowCopy
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleSponge
 import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSampleNttBase
@@ -33,7 +34,6 @@ import LibsignalBinary.Proofs.Crypto.MlKem.PolyNeon
 import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivInc768Aux
 import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopKeccakBase
 import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDec
-import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDecTriples
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak
@@ -41,7 +41,7 @@ meta import Lean
 meta import ProofLib
 meta import GeneratedLean.CryptoAtoms
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNtt37Step
-meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak67
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Prologue
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleBase
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleInit
@@ -55,7 +55,7 @@ meta import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopKeccakBase
 /-!
 # ML-KEM-768 `encapsulate1` `SampleNTT` Divergence (`SampleNttDivInc768Encaps`)
 
-Proves `Carbon.ExecAt.stop_diverge_loop` non-termination at `pl.symAddr mlkemEncaps1Sym`
+Proves `AtomSep.ExecAt.stop_diverge_loop` non-termination at `pl.symAddr mlkemEncaps1Sym`
 (`step_encaps1_diverge_execAt_of_onStop`) for [LibsignalBinary](../../../../README.md).
 -/
 
@@ -69,13 +69,13 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivInc768Encaps
 
 open Arm64 (ConditionHolds PState State Steps Program leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac Entails ExecAt MachineRegs Reaches Reaches_ptsTo_va_bound SepNoStop SepProp
+open AtomSep (Dfrac Entails ExecAt MachineRegs Reaches Reaches_ptsTo_va_bound SepNoStop SepProp
   StackBelow affine_elim emp pers_dup ptsTo ptsToUninit ptsToUninit_add ptsTo_append
   pure_sepConj_elim_left pure_sepConj_intro_left regsOwn sepConj_assoc sepConj_elim_right sepConj_emp
   sepConj_mono_left sepConj_mono_right sepExists_intro stackBelow_alloc stackBelow_shrink stopAllowed subPState)
-open Carbon.ExecAt (stop_diverge_loop)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
-open Carbon.Pure (writeSlice)
+open AtomSep.ExecAt (stop_diverge_loop)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.Pure (writeSlice)
 open CryptoGames.MLKEM (Shake128MatrixTerminates Mlkem768Encaps1Terminates parseRej12Candidates shake128FirstBlocks bytesToPoly16)
 open CryptoGames.SHA3 (sha3_512List)
 open LibsignalBinary.Proofs.Crypto.Spec (mlkemEncaps1Sym)
@@ -84,20 +84,21 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs (keccakRcAtom dualLane)
 open LibsignalBinary.Proofs.Crypto.MlKem.PolyNeon (EncapsStateToBytesCtx)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Defs (encapsulate1Atom encapsulate1SerializedAtom
   Encaps1Placement Encaps1LoadedCtx Encaps1RoDataCtx Encaps1SampleRoCtx Encaps1CbdRoCtxA Encaps1CbdRoCtxB Encaps1InvRoCtx polySlots128 ctx_encaps1 ctx_ser)
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak67 (e16Regs e16EntryStack e16ExitStack step_e16_loop e17Regs e17EntryStack e17ExitStack step_e17_loop)
+open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak (e16Regs e16EntryStack e16ExitStack step_e16_loop e17Regs e17EntryStack e17ExitStack step_e17_loop)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Prologue (sampleNttConstSlots sampleNttOuterRegs step_ser_prologue)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleBase (sAbs keccakF1600_permuteN ctx_rc)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleDefs (sampleRefillRegs csel_clampSampled clamp_lt256_of_blo clamp_eq256_of_not_blo clamp_eq256_of_bhs clamp_lt256_of_not_bhs)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleInit (sampleRefillStack2 step_clamp_c0_tail step_sample_init)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleRowCopy (spSlots16 ptsTo_packHalfwordsLE_eq_spSlots16 ptsTo_zero_1536_eq_vecSlots vecSlotsFrom_eq_polySlots128_off step_copy_hdr step_copy_col0 step_copy_col1 step_copy_col2)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleSponge (step_sample_sponge6)
+open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleRefill (E1RefillPre E1RowDoneCont step_sample_refill_cut)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSampleNttBase (uninit_split_at)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSampleNttExtract (add_eq_hadd readReg64_gpr9 readReg64_gpr10 reaches_of_entails)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSubBase (stackBelow_sp_bound)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (subAtom shiftPl codeAtomLoaded_subslice_noRelocs)
 open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivInc768Aux (RowTerm3 exists_first_div_idx3 rowTerm3_witnesses false_of_not_rowTerm3_clamped256 IncLoopMid reaches_cut_incLoopMid reaches_back_incLoopMid bv_add_ne_of_ne bv64_sub_mod16 sp_toNat_sub_bnd reaches_demote_ptsTo rate_eq_shake128BlockAt rej_refill_raw_inv step_atom_call26_enter writeSlice_len_of_eq trunc8_zext_getD0 wrap_shuffle_take32)
 open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDec (step_rej_chunks_ed)
-open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDecTriples (rejEncDecSubAtom codeAtomLoaded_rejE1_extra rejEncDecRegs)
+open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDec (rejEncDecSubAtom codeAtomLoaded_rejE1_extra rejEncDecRegs)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (PolyVec128)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec (packHalfwordsLE packHalfwordsLE_length rejChunksFoldPure clampSampled RejSlotRawInv RejSlotClampedInv shake128BlockAt_length extra_lt_of_lt256)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (keccakF1600 keccakPermuteN shake128BlockAt)
@@ -109,265 +110,7 @@ private instance (pl : LinkPlacement) : SepNoStop (Encaps1RoDataCtx pl) := by
   unfold Encaps1RoDataCtx Encaps1SampleRoCtx Encaps1CbdRoCtxA Encaps1CbdRoCtxB Encaps1InvRoCtx; infer_instance
 instance instSepNoStopEncaps1LoadedCtx (pl : LinkPlacement) : SepNoStop (Encaps1LoadedCtx pl) := by unfold Encaps1LoadedCtx; infer_instance
 
-/-! ## 1. `Encaps1` Refill Cut (`+0x2580 -> +0x25e0 -> +0x026c ∨ +0x2580`) & Loop Invariant -/
-
-private theorem e1_entails_of_eq {P Q : SepProp} (h : P = Q) : P ⊢ Q := h ▸ Entails.refl P
-private meta partial def unfocusE1 (rFVarId : Lean.FVarId) (rChain hLeaf : Lean.Expr) (e : Lean.Expr) :
-    Lean.Meta.MetaM (Option (Lean.Expr × Lean.Expr)) := do
-  let ec := e.cleanupAnnotations
-  if ec.isFVar && ec.fvarId! == rFVarId then return some (rChain, hLeaf)
-  else if ec.isAppOfArity ``Carbon.sepConj 2 then
-    let l := ec.getArg! 0; let r := ec.getArg! 1
-    if let some (r', hr) ← unfocusE1 rFVarId rChain hLeaf r then
-      return some (Lean.mkApp2 (Lean.mkConst ``Carbon.sepConj) l r', Lean.mkAppN (Lean.mkConst ``sepConj_mono_right) #[l, r, r', hr])
-    else if let some (l', hl) ← unfocusE1 rFVarId rChain hLeaf l then
-      return some (Lean.mkApp2 (Lean.mkConst ``Carbon.sepConj) l' r, Lean.mkAppN (Lean.mkConst ``sepConj_mono_left) #[l, l', r, hl])
-    else return none
-  else return none
-local elab "e1_unfocus" ppSpace hId:ident : tactic => Lean.Elab.Tactic.withMainContext do
-  let g ← Lean.Elab.Tactic.getMainGoal
-  g.withContext do
-    let some hDecl := (← Lean.getLCtx).findFromUserName? hId.getId | Lean.throwError "unknown {hId}"
-    let some (_, lhs, rhs) := (← Lean.instantiateMVars hDecl.type).cleanupAnnotations.eq? | Lean.throwError "not eq"
-    let lhsC := lhs.cleanupAnnotations; let rFVarId := lhsC.fvarId!
-    let tgt := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations
-    let hLeaf := Lean.mkApp3 (Lean.mkConst ``e1_entails_of_eq) lhsC rhs hDecl.toExpr
-    let some (pre', hEnt) ← unfocusE1 rFVarId rhs hLeaf (tgt.getArg! 2) | Lean.throwError "not found"
-    let mSub ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar (Lean.mkApp4 (Lean.mkConst ``Reaches) (tgt.getArg! 0) (tgt.getArg! 1) pre' (tgt.getArg! 3))
-    g.assign (Lean.mkAppN (Lean.mkConst ``Reaches.mono_pre) #[tgt.getArg! 0, tgt.getArg! 1, tgt.getArg! 2, pre', tgt.getArg! 3, hEnt, mSub])
-    Lean.Elab.Tactic.replaceMainGoal [← mSub.mvarId!.tryClearMany #[hDecl.fvarId, rFVarId]]
-
-private theorem readReg64_gpr11 (r : MachineRegs) : r.readReg64 (.gpr 11#5) = r.x11 := rfl
-private theorem hx26_norm1 (sp : BitVec 64) : sp + BitVec.ofNat 64 14027 = (sp + 0x36c0#64) + 11#64 := by rw [BitVec.add_assoc]; rfl
-private theorem parent_len_ser : encapsulate1SerializedAtom.bytes.length = 31732 := rfl
-
-private def b6E1Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x2580 0x60
-private def b7aE1Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x2904 0xbc
-private def b7bE1Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x29c0 0xb4
-private def uRefE1Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x2d78 0x10c
-private def rejHdrE1Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x2e84 0x30
-private def clampRefE1Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x31b8 0xc8
-
-private theorem cal_b6_e1 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 258 b6E1Bytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2580#64)) := (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 258) (start := 0x2580) (len := 0x60) rfl (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
-private theorem cal_b7a_e1 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 259 b7aE1Bytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2904#64)) := (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 259) (start := 0x2904) (len := 0xbc) rfl (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
-private theorem cal_b7b_e1 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 260 b7bE1Bytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x29c0#64)) := (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 260) (start := 0x29c0) (len := 0xb4) rfl (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
-private theorem cal_uref_e1 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 261 uRefE1Bytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2d78#64)) := (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 261) (start := 0x2d78) (len := 0x10c) rfl (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
-private theorem cal_rej_e1 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 262 rejHdrE1Bytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2e84#64)) := (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 262) (start := 0x2e84) (len := 0x30) rfl (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
-private theorem cal_clamp_e1 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 263 clampRefE1Bytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x31b8#64)) := (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 263) (start := 0x31b8) (len := 0xc8) rfl (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
-
-private theorem step_rej_e1_aligned {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (rb : MachineRegs)
-    {dq : Dfrac} {slotPtr bufPtr : BitVec 64} (rem sampled : Nat) {hws : List (BitVec 16)} {buf : List (BitVec 8)}
-    {R : SepProp} {post : BitVec 64 → SepProp} (hx12 : rb.x12 = BitVec.ofNat 64 sampled) (hx13 : rb.x13 = slotPtr)
-    (hx14 : rb.x14 = bufPtr + 11#64) (hx15 : rb.x15 = BitVec.ofNat 64 (rem + 1)) (hs_le : sampled ≤ 271)
-    (hrem : rem < 21) (hhws : hws.length = 272) (hbuf : 24 * (rem + 1) ≤ buf.length) (hbuf64 : buf.length ≤ 2 ^ 64)
-    (hnext : ∀ (wbase' acc' x0' x1' x18' : BitVec 64) (pst' : PState),
-      let res := rejChunksFoldPure buf (rem + 1) sampled hws
-      Reaches onExit (pl.atomAddr rejEncDecSubAtom.id - 0x2c#64) (CodeAtomLoaded rejEncDecSubAtom pl ∗
-        regsOwn (rejEncDecRegs rb (BitVec.ofNat 64 res.1) slotPtr ((bufPtr + BitVec.ofNat 64 (24 * (rem + 1))) + 11#64) 0#64 wbase' acc' x0' x1' x18' pst') ∗
-        ptsTo bufPtr dq buf ∗ ptsTo slotPtr .full (packHalfwordsLE res.2) ∗ R) post) :
-    Reaches onExit (pl.atomAddr rejEncDecSubAtom.id + 0x10#64)
-      (CodeAtomLoaded rejEncDecSubAtom pl ∗ regsOwn rb ∗ ptsTo bufPtr dq buf ∗ ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
-  have hrb : rb = rejEncDecRegs rb (BitVec.ofNat 64 sampled) slotPtr (bufPtr + 11#64) (BitVec.ofNat 64 (rem + 1)) rb.x16 rb.x17 rb.x0 rb.x1 rb.x18 rb.pstate := by cases rb; simp_all [rejEncDecRegs]
-  refine Reaches.mono_pre ?_
-    (step_rej_chunks_ed (x16 := rb.x16) (x17 := rb.x17) (x0 := rb.x0) (x1 := rb.x1) (x18 := rb.x18) (pst := rb.pstate) rb rem hs_le hrem hhws hbuf hbuf64 hnext)
-  conv => lhs; rw [hrb]
-  exact Entails.refl _
-
-private theorem e1_rej_go (pl : LinkPlacement) : (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2e84#64)).atomAddr (subAtom 262 rejHdrE1Bytes).id + 0x40#64 = (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2eb4#64)).atomAddr rejEncDecSubAtom.id + 0x10#64 := by
-  change (pl.atomAddr encapsulate1SerializedAtom.id + 0x2e84#64) + 0x40#64 = (pl.atomAddr encapsulate1SerializedAtom.id + 0x2eb4#64) + 0x10#64; rw [BitVec.add_assoc, BitVec.add_assoc]; rfl
-private theorem e1_rej_ret (pl : LinkPlacement) : (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2eb4#64)).atomAddr rejEncDecSubAtom.id - 0x2c#64 = (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2e84#64)).atomAddr (subAtom 262 rejHdrE1Bytes).id + 0x4#64 := by
-  change (pl.atomAddr encapsulate1SerializedAtom.id + 0x2eb4#64) - 0x2c#64 = (pl.atomAddr encapsulate1SerializedAtom.id + 0x2e84#64) + 0x4#64; rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.add_assoc]; rfl
-private theorem off_30c8 (sp : BitVec 64) : (sp + 0x30c0#64) + (1#64 <<< 3) = sp + 0x30c8#64 := by change (sp + 0x30c0#64) + 8#64 = _; rw [BitVec.add_assoc]; rfl
-private theorem off_30d0 (sp : BitVec 64) : (sp + 0x30c0#64) + (2#64 <<< 3) = sp + 0x30d0#64 := by change (sp + 0x30c0#64) + 16#64 = _; rw [BitVec.add_assoc]; rfl
-private theorem e1_end (pl : LinkPlacement) (idx s l t : Nat) (bs : List (BitVec 8)) (h : BitVec.ofNat 64 s + BitVec.ofNat 64 l = BitVec.ofNat 64 t := by decide) :
-    (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + BitVec.ofNat 64 s)).atomAddr (subAtom idx bs).id + BitVec.ofNat 64 l = pl.atomAddr encapsulate1SerializedAtom.id + BitVec.ofNat 64 t := by
-  change (pl.atomAddr encapsulate1SerializedAtom.id + BitVec.ofNat 64 s) + BitVec.ofNat 64 l = _; rw [BitVec.add_assoc, h]
-private theorem e1_sub (pl : LinkPlacement) (idx s d t : Nat) (bs : List (BitVec 8)) (h : BitVec.ofNat 64 s - BitVec.ofNat 64 d = BitVec.ofNat 64 t := by decide) :
-    (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + BitVec.ofNat 64 s)).atomAddr (subAtom idx bs).id - BitVec.ofNat 64 d = pl.atomAddr encapsulate1SerializedAtom.id + BitVec.ofNat 64 t := by
-  change (pl.atomAddr encapsulate1SerializedAtom.id + BitVec.ofNat 64 s) - BitVec.ofNat 64 d = _; rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, ← BitVec.sub_eq_add_neg, h]
-
-private abbrev E1RefillPre (pl : LinkPlacement) (rbRef : MachineRegs) (sp : BitVec 64) (capSub r extra c0 c1 c2 : Nat)
-    (seed : List (BitVec 8)) (hws0 hws1 hws2 : List (BitVec 16)) (Q : SepProp) : SepProp :=
-  let sA := keccakPermuteN (extra + 2) (sAbs seed r 0); let sB := keccakPermuteN (extra + 2) (sAbs seed r 1); let sC := keccakPermuteN (extra + 2) (sAbs seed r 2)
-  Encaps1LoadedCtx pl ∗ regsOwn (sampleRefillRegs rbRef pl sp r sA sB sC) ∗ StackBelow sp capSub ∗ sampleNttConstSlots sp seed ∗
-    sampleRefillStack2 sp sA sB sC ∗ ptsToUninit (sp + 0x1a0#64) 0x250 ∗ ptsToUninit (sp + 0x4b0#64) 0x30 ∗ ptsToUninit (sp + 0x6e0#64) 0x10 ∗
-    ptsToUninit (sp + 0x700#64) 0x10 ∗ ptsToUninit (sp + 0x8b0#64) 0x820 ∗ ptsTo (sp + 0x10d0#64) .full (packHalfwordsLE hws0) ∗
-    ptsTo (sp + 0x12f0#64) .full (packHalfwordsLE hws1) ∗ ptsTo (sp + 0x1510#64) .full (packHalfwordsLE hws2) ∗ ptsToUninit (sp + 0x1730#64) 0x360 ∗
-    ptsTo (sp + 0x30c0#64) .full (leBytes64 (BitVec.ofNat 64 c0)) ∗ ptsTo (sp + 0x30c8#64) .full (leBytes64 (BitVec.ofNat 64 c1)) ∗
-    ptsTo (sp + 0x30d0#64) .full (leBytes64 (BitVec.ofNat 64 c2)) ∗ ptsToUninit (sp + 0x36c0#64) 0x1f8 ∗ Q
-
-private abbrev E1RowDoneCont (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (sp : BitVec 64)
-    (capSub r : Nat) (seed : List (BitVec 8)) (Q : SepProp) (post : BitVec 64 → SepProp) : Prop :=
-  ∀ (rbDone : MachineRegs) (extraDone : Nat) (hws0' hws1' hws2' : List (BitVec 16)),
-    rbDone.sp = sp → rbDone.x8 = BitVec.ofNat 64 (r + 1) → rbDone.x19 = pl.atomAddr keccakRcAtom.id →
-    rbDone.x20 = sp + 0x10d0#64 → rbDone.x21 = sp + 0x30c0#64 → rbDone.x22 = BitVec.ofNat 64 r → rbDone.x23 = sp + 0x9b8#64 →
-    rbDone.x24 = 544#64 → rbDone.x25 = sp + 0x37c8#64 → rbDone.x26 = (sp + 0x36c0#64) + 11#64 → rbDone.x27 = 256#64 →
-    rbDone.x28 = sp + 0x36c0#64 → rbDone.x29 = sp + 0x4240#64 →
-    RejSlotClampedInv (parseRej12Candidates (shake128FirstBlocks (seed ++ [BitVec.ofNat 8 r, 0#8]) (extraDone + 3))) 256 hws0' →
-    RejSlotClampedInv (parseRej12Candidates (shake128FirstBlocks (seed ++ [BitVec.ofNat 8 r, 1#8]) (extraDone + 3))) 256 hws1' →
-    RejSlotClampedInv (parseRej12Candidates (shake128FirstBlocks (seed ++ [BitVec.ofNat 8 r, 2#8]) (extraDone + 3))) 256 hws2' →
-    Reaches onExit (pl.atomAddr encapsulate1SerializedAtom.id + 0x26c#64)
-      (Encaps1LoadedCtx pl ∗ regsOwn rbDone ∗ StackBelow sp capSub ∗ sampleNttConstSlots sp seed ∗ ptsToUninit (sp + 0x1a0#64) 0xf30 ∗
-        ptsTo (sp + 0x10d0#64) .full (packHalfwordsLE hws0') ∗ ptsTo (sp + 0x12f0#64) .full (packHalfwordsLE hws1') ∗
-        ptsTo (sp + 0x1510#64) .full (packHalfwordsLE hws2') ∗ ptsToUninit (sp + 0x1730#64) 0x360 ∗ ptsTo (sp + 0x30c0#64) .full (leBytes64 256#64) ∗
-        ptsTo (sp + 0x30c8#64) .full (leBytes64 256#64) ∗ ptsTo (sp + 0x30d0#64) .full (leBytes64 256#64) ∗ ptsToUninit (sp + 0x36c0#64) 0x1f8 ∗ Q) post
-
-local macro "e1_match_next" pl:term:max sp:term:max capSub:term:max seed:term:max r:term:max extra:term:max
-    hws0:term:max hws1:term:max hws2:term:max raw0:term:max raw1:term:max raw2:term:max Q:term:max
-    hnext:term:max hlt:term:max hcl0:term:max hcl1:term:max hcl2:term:max : tactic =>
-  `(tactic| (
-    sponge_match_exit $sp sampleRefillStack2 (fun rbE =>
-      Encaps1LoadedCtx $pl ∗ regsOwn (sampleRefillRegs rbE $pl $sp $r (keccakPermuteN ($extra + 3) (sAbs $seed $r 0)) (keccakPermuteN ($extra + 3) (sAbs $seed $r 1)) (keccakPermuteN ($extra + 3) (sAbs $seed $r 2))) ∗
-        StackBelow $sp $capSub ∗ sampleNttConstSlots $sp $seed ∗ sampleRefillStack2 $sp (keccakPermuteN ($extra + 3) (sAbs $seed $r 0)) (keccakPermuteN ($extra + 3) (sAbs $seed $r 1)) (keccakPermuteN ($extra + 3) (sAbs $seed $r 2)) ∗
-        ptsToUninit ($sp + 0x1a0#64) 0x250 ∗ ptsToUninit ($sp + 0x4b0#64) 0x30 ∗ ptsToUninit ($sp + 0x6e0#64) 0x10 ∗ ptsToUninit ($sp + 0x700#64) 0x10 ∗
-        ptsToUninit ($sp + 0x8b0#64) 0x820 ∗ ptsTo ($sp + 0x10d0#64) .full (packHalfwordsLE $hws0) ∗ ptsTo ($sp + 0x12f0#64) .full (packHalfwordsLE $hws1) ∗ ptsTo ($sp + 0x1510#64) .full (packHalfwordsLE $hws2) ∗
-        ptsToUninit ($sp + 0x1730#64) 0x360 ∗ ptsTo ($sp + 0x30c0#64) .full (leBytes64 (BitVec.ofNat 64 (clampSampled $raw0))) ∗
-        ptsTo ($sp + 0x30c8#64) .full (leBytes64 (BitVec.ofNat 64 (clampSampled $raw1))) ∗ ptsTo ($sp + 0x30d0#64) .full (leBytes64 (BitVec.ofNat 64 (clampSampled $raw2))) ∗ ptsToUninit ($sp + 0x36c0#64) 0x1f8 ∗ $Q);
-    exact $hnext _ _ _ _ $hws0 $hws1 $hws2 $hlt $hcl0 $hcl1 $hcl2))
-
-set_option maxHeartbeats 1200000 in
-attribute [local irreducible] dualLane keccakF1600 sAbs keccakPermuteN in
-private theorem encaps1_refill_cut {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (rbRef : MachineRegs) {sp : BitVec 64} {capSub r extra c0 c1 c2 : Nat}
-    {seed : List (BitVec 8)} {hws0 hws1 hws2 : List (BitVec 16)} {Q : SepProp} {post : BitVec 64 → SepProp}
-    (hsp : sp.toNat % 16 = 0)
-    (hcl0_in : RejSlotClampedInv (parseRej12Candidates (shake128FirstBlocks (seed ++ [BitVec.ofNat 8 r, 0#8]) (extra + 3))) c0 hws0)
-    (hcl1_in : RejSlotClampedInv (parseRej12Candidates (shake128FirstBlocks (seed ++ [BitVec.ofNat 8 r, 1#8]) (extra + 3))) c1 hws1)
-    (hcl2_in : RejSlotClampedInv (parseRej12Candidates (shake128FirstBlocks (seed ++ [BitVec.ofNat 8 r, 2#8]) (extra + 3))) c2 hws2)
-    (hcut : ∀ P_mid : SepProp,
-      (∀ (post' : BitVec 64 → SepProp), E1RowDoneCont onExit pl sp capSub r seed Q post' →
-        (∀ (rbNext : MachineRegs) (c0' c1' c2' : Nat) (hws0' hws1' hws2' : List (BitVec 16)),
-          (c0' < 256 ∨ c1' < 256 ∨ c2' < 256) →
-          RejSlotClampedInv (parseRej12Candidates (shake128FirstBlocks (seed ++ [BitVec.ofNat 8 r, 0#8]) (extra + 4))) c0' hws0' →
-          RejSlotClampedInv (parseRej12Candidates (shake128FirstBlocks (seed ++ [BitVec.ofNat 8 r, 1#8]) (extra + 4))) c1' hws1' →
-          RejSlotClampedInv (parseRej12Candidates (shake128FirstBlocks (seed ++ [BitVec.ofNat 8 r, 2#8]) (extra + 4))) c2' hws2' →
-          Reaches onExit (pl.atomAddr encapsulate1SerializedAtom.id + 0x2580#64)
-            (E1RefillPre pl rbNext sp capSub r (extra + 1) c0' c1' c2' seed hws0' hws1' hws2' Q) post') →
-        Reaches onExit (pl.atomAddr encapsulate1SerializedAtom.id + 0x25e0#64) P_mid post') →
-      Reaches onExit (pl.atomAddr encapsulate1SerializedAtom.id + 0x25e0#64) P_mid post) :
-    Reaches onExit (pl.atomAddr encapsulate1SerializedAtom.id + 0x2580#64)
-      (E1RefillPre pl rbRef sp capSub r extra c0 c1 c2 seed hws0 hws1 hws2 Q) post := by
-  dsimp only [E1RefillPre, sampleRefillRegs, sampleRefillStack2]; keccak_open_scratches
-  sponge_with_sub (ctx_rc pl); sponge_with_sub (ctx_ser pl); sponge_with_sub (cal_b6_e1 pl)
-  rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x2580#64 = (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2580#64)).atomAddr (subAtom 258 b6E1Bytes).id from rfl]
-  sponge_focus_offs_ext sp [0x3f0, 0x460, 0x470, 0x480, 0x4a0, 0x670, 0x680, 0x720, 0x740, 0x7c0, 0x7f0, 0x800, 0x850, 0x890]
-  intro R_b6 hR_b6; ntt768_chunk_steps to 0x60
-  refine Reaches.mono_pre (sepConj_elim_right _ _) ?_; e1_unfocus hR_b6
-  rw [e1_end pl 258 0x2580 0x60 0x25e0 b6E1Bytes]; refine hcut _ fun post' hdone hnext => ?_
-  sponge_step_loop step_e16_loop e16Regs e16EntryStack pl sp (keccakPermuteN (extra + 2) (sAbs seed r 0)) (keccakPermuteN (extra + 2) (sAbs seed r 1)) hsp
-  · intro rbS6; dsimp only [e16Regs, e16ExitStack]; keccak_open_scratches; sponge_with_sub (cal_b7a_e1 pl)
-    rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x2904#64 = (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2904#64)).atomAddr (subAtom 259 b7aE1Bytes).id from rfl]
-    sponge_focus_offs_ext sp [0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x480, 0x490, 0x4a0, 0x560, 0x570, 0x580, 0x5b0, 0x650, 0x690, 0x6a0, 0x6d0, 0x6f0, 0x710, 0x720, 0x730, 0x750, 0x760, 0x770, 0x780, 0x7a0, 0x7b0, 0x7c0, 0x7d0, 0x7e0, 0x7f0, 0x800, 0x840, 0x850, 0x860, 0x870, 0x890]
-    intro R_b7a hR_b7a; ntt768_chunk_steps to 0xbc; refine Reaches.mono_pre (sepConj_elim_right _ _) ?_; e1_unfocus hR_b7a
-    rw [e1_end pl 259 0x2904 0xbc 0x29c0 b7aE1Bytes]; sponge_with_sub (cal_b7b_e1 pl)
-    rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x29c0#64 = (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x29c0#64)).atomAddr (subAtom 260 b7bE1Bytes).id from rfl]
-    sponge_focus_offs_ext sp [0x3f0, 0x470, 0x4e0, 0x4f0, 0x500, 0x510, 0x520, 0x530, 0x540, 0x550, 0x590, 0x5a0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x660, 0x670, 0x680, 0x6b0, 0x6c0, 0x740, 0x790, 0x810, 0x820, 0x830]
-    intro R_b7b hR_b7b; ntt768_chunk_steps to 0xb4; refine Reaches.mono_pre (sepConj_elim_right _ _) ?_; e1_unfocus hR_b7b
-    rw [e1_end pl 260 0x29c0 0xb4 0x2a74 b7bE1Bytes]
-    sponge_step_loop step_e17_loop e17Regs e17EntryStack pl sp (keccakPermuteN (extra + 2) (sAbs seed r 2)) (keccakPermuteN (extra + 2) (sAbs seed r 2)) hsp
-    · intro rbS7; dsimp only [e17Regs, e17ExitStack]
-      refine Reaches.mono_pre (sepConj_elim_right _ _) (Reaches.mono_pre (sepConj_elim_right _ _) ?_)
-      keccak_open_scratches; init_split_uninit_36c0 sp; sponge_with_sub (cal_uref_e1 pl)
-      rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x2d78#64 = (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2d78#64)).atomAddr (subAtom 261 uRefE1Bytes).id from rfl]
-      sponge_focus_offs_ext sp [0x4e0, 0x4f0, 0x500, 0x510, 0x530, 0x540, 0x550, 0x560, 0x570, 0x580, 0x590, 0x5a0, 0x5c0, 0x5e0, 0x5f0, 0x600, 0x610, 0x630, 0x640, 0x660, 0x6f0, 0x710, 0x730, 0x36c0, 0x36d0, 0x36e0, 0x36f0, 0x3700, 0x3710, 0x3720, 0x3730, 0x3740, 0x3750, 0x3760, 0x3768, 0x3778, 0x3788, 0x3798, 0x37a8, 0x37b8, 0x37c8, 0x37d8, 0x37e8, 0x37f8, 0x3808, 0x3810, 0x3820, 0x3830, 0x3840, 0x3850, 0x3860, 0x3870, 0x3880, 0x3890, 0x38a0, 0x38b0]
-      intro R_ur hR_ur; ntt768_chunk_steps to 0x10c; refine Reaches.mono_pre (sepConj_elim_right _ _) ?_; e1_unfocus hR_ur
-      rw [e1_end pl 261 0x2d78 0x10c 0x2e84 uRefE1Bytes]
-      sponge_norm_rate_stores_arr sp 0x36c0 0x38b8
-      sponge_fold_rate168_arr sp 0x36c0 (keccakF1600 (keccakPermuteN (extra + 2) (sAbs seed r 0)))
-      sponge_fold_rate168_arr sp 0x3768 (keccakF1600 (keccakPermuteN (extra + 2) (sAbs seed r 1)))
-      sponge_fold_rate168_arr sp 0x3810 (keccakF1600 (keccakPermuteN (extra + 2) (sAbs seed r 2)))
-      rw [rate_eq_shake128BlockAt seed r 0 extra, rate_eq_shake128BlockAt seed r 1 extra, rate_eq_shake128BlockAt seed r 2 extra]
-      sponge_focus_with_ctx sp [0x36c0, 0x3768, 0x3810, 0x10d0, 0x12f0, 0x1510, 0x30c0, 0x30c8, 0x30d0]
-      intro R_rej hR_rej; sponge_with_sub (cal_rej_e1 pl)
-      rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x2e84#64 = (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2e84#64)).atomAddr (subAtom 262 rejHdrE1Bytes).id from rfl]
-      sponge_focus_offs_ext sp [0x30c0]; intro R_rr0 hR_rr0; ntt768_chunk_steps to 0x2c; sym_step
-      refine Reaches.mono_pre (sepConj_elim_right _ _) ?_; subst hR_rr0; rw [e1_rej_go pl]
-      sponge_with_sub ((ctx_ser pl).trans (codeAtomLoaded_rejE1_extra pl)); grab_regs_own rbRej0
-      refine reaches_of_entails (step_rej_e1_aligned (pl := shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2eb4#64))
-        (dq := .full) (slotPtr := sp + 0x10d0#64) (bufPtr := sp + 0x36c0#64) (sampled := c0) (hws := hws0)
-        (buf := shake128BlockAt (seed ++ [BitVec.ofNat 8 r, 0#8]) (extra + 3)) rbRej0 6 (by dsimp only [rbRej0]) (by dsimp only [rbRej0])
-        (by dsimp only [rbRej0]; bv_omega) (by dsimp only [rbRej0]; rfl) (Nat.le_trans hcl0_in.sampled_le_256 (by decide)) (by decide) hcl0_in.1.1
-        (by rw [shake128BlockAt_length]) (by rw [shake128BlockAt_length]; decide) fun _ _ _ _ _ _ => ?_) (by sep_cancel; exact Entails.refl _)
-      dsimp only [rejEncDecRegs, rbRej0]; repeat rw [add_eq_hadd]; repeat rw [BitVec.add_assoc]; try dsimp only [BitVec.reduceAdd]
-      have hraw0_inv := rej_refill_raw_inv hcl0_in
-      generalize rejChunksFoldPure (shake128BlockAt (seed ++ [BitVec.ofNat 8 r, 0#8]) (extra + 3)) 7 c0 hws0 = res0 at hraw0_inv ⊢
-      rcases res0 with ⟨raw0, hws0'⟩; dsimp only at hraw0_inv ⊢
-      have hraw0_le : raw0 ≤ 271 := by rcases hraw0_inv.2.1 with ⟨h, _⟩ | ⟨_, h, _⟩ <;> omega
-      sponge_with_sub (cal_rej_e1 pl); rw [e1_rej_ret pl]
-      sponge_focus_offs_ext sp [0x30c0, 0x30c8]; intro R_rr1 hR_rr1; ntt768_chunk_steps to 0x10; sym_branch hbr_c1
-      · exfalso; change (1#64 == 3#64) = true at hbr_c1; exact absurd hbr_c1 (by decide)
-      · try rw [← off_30c8 sp]; ntt768_chunk_steps to 0x2c; try rw [off_30c8 sp]; sym_step
-        refine Reaches.mono_pre (sepConj_elim_right _ _) ?_; subst hR_rr1; rw [e1_rej_go pl]
-        repeat rw [add_eq_hadd]; repeat rw [BitVec.add_assoc]; try dsimp only [BitVec.reduceAdd]; grab_regs_own rbRej1
-        refine reaches_of_entails (step_rej_e1_aligned (pl := shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2eb4#64))
-          (dq := .full) (slotPtr := sp + 0x12f0#64) (bufPtr := sp + 0x3768#64) (sampled := c1) (hws := hws1)
-          (buf := shake128BlockAt (seed ++ [BitVec.ofNat 8 r, 1#8]) (extra + 3)) rbRej1 6 (by dsimp only [rbRej1]) (by dsimp only [rbRej1])
-          (by dsimp only [rbRej1]; bv_omega) (by dsimp only [rbRej1]; rfl) (Nat.le_trans hcl1_in.sampled_le_256 (by decide)) (by decide) hcl1_in.1.1
-          (by rw [shake128BlockAt_length]) (by rw [shake128BlockAt_length]; decide) fun _ _ _ _ _ _ => ?_) (by sep_cancel; exact Entails.refl _)
-        dsimp only [rejEncDecRegs, rbRej1]; repeat rw [BitVec.add_assoc]
-        have hraw1_inv := rej_refill_raw_inv hcl1_in
-        generalize rejChunksFoldPure (shake128BlockAt (seed ++ [BitVec.ofNat 8 r, 1#8]) (extra + 3)) 7 c1 hws1 = res1 at hraw1_inv ⊢
-        rcases res1 with ⟨raw1, hws1'⟩; dsimp only at hraw1_inv ⊢
-        have hraw1_le : raw1 ≤ 271 := by rcases hraw1_inv.2.1 with ⟨h, _⟩ | ⟨_, h, _⟩ <;> omega
-        sponge_with_sub (cal_rej_e1 pl); rw [e1_rej_ret pl]
-        sponge_focus_offs_ext sp [0x30c8, 0x30d0]; intro R_rr2 hR_rr2
-        try rw [← off_30c8 sp]; ntt768_chunk_steps to 0x10; try rw [off_30c8 sp]; sym_branch hbr_c2
-        · exfalso; change (2#64 == 3#64) = true at hbr_c2; exact absurd hbr_c2 (by decide)
-        · try rw [← off_30d0 sp]; ntt768_chunk_steps to 0x2c; try rw [off_30d0 sp]; sym_step
-          refine Reaches.mono_pre (sepConj_elim_right _ _) ?_; subst hR_rr2; rw [e1_rej_go pl]
-          repeat rw [add_eq_hadd]; repeat rw [BitVec.add_assoc]; try dsimp only [BitVec.reduceAdd]; grab_regs_own rbRej2
-          refine reaches_of_entails (step_rej_e1_aligned (pl := shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2eb4#64))
-            (dq := .full) (slotPtr := sp + 0x1510#64) (bufPtr := sp + 0x3810#64) (sampled := c2) (hws := hws2)
-            (buf := shake128BlockAt (seed ++ [BitVec.ofNat 8 r, 2#8]) (extra + 3)) rbRej2 6 (by dsimp only [rbRej2]) (by dsimp only [rbRej2]; bv_omega)
-            (by dsimp only [rbRej2]; bv_omega) (by dsimp only [rbRej2]; rfl) (Nat.le_trans hcl2_in.sampled_le_256 (by decide)) (by decide) hcl2_in.1.1
-            (by rw [shake128BlockAt_length]) (by rw [shake128BlockAt_length]; decide) fun _ _ _ _ _ _ => ?_) (by sep_cancel; exact Entails.refl _)
-          dsimp only [rejEncDecRegs, rbRej2]; repeat rw [BitVec.add_assoc]
-          have hraw2_inv := rej_refill_raw_inv hcl2_in
-          generalize rejChunksFoldPure (shake128BlockAt (seed ++ [BitVec.ofNat 8 r, 2#8]) (extra + 3)) 7 c2 hws2 = res2 at hraw2_inv ⊢
-          rcases res2 with ⟨raw2, hws2'⟩; dsimp only at hraw2_inv ⊢
-          have hraw2_le : raw2 ≤ 271 := by rcases hraw2_inv.2.1 with ⟨h, _⟩ | ⟨_, h, _⟩ <;> omega
-          sponge_with_sub (cal_rej_e1 pl); rw [e1_rej_ret pl]
-          sponge_focus_offs_ext sp [0x30d0]; intro R_rr3 hR_rr3
-          try rw [← off_30d0 sp]; ntt768_chunk_steps to 0x10; try rw [off_30d0 sp]; sym_branch hbr_c3
-          · refine Reaches.mono_pre (sepConj_elim_right _ _) ?_; subst hR_rr3; sponge_drop_rej_sub; subst hR_rej
-            rw [e1_end pl 262 0x2e84 0x334 0x31b8 rejHdrE1Bytes]
-            sponge_norm_uninit_lits; sponge_free_range sp 0x36c0 0x38b8
-            have hcl0 := RejSlotRawInv.clamp hraw0_inv
-            have hcl1 := RejSlotRawInv.clamp hraw1_inv
-            have hcl2 := RejSlotRawInv.clamp hraw2_inv
-            sponge_with_sub (cal_clamp_e1 pl)
-            rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x31b8#64 = (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x31b8#64)).atomAddr (subAtom 263 clampRefE1Bytes).id from rfl]
-            sponge_focus_offs_ext sp [0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x490, 0x520, 0x5b0, 0x5d0, 0x620, 0x650, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x6d0, 0x750, 0x760, 0x770, 0x780, 0x790, 0x7a0, 0x7b0, 0x810, 0x820, 0x830, 0x840, 0x850, 0x860, 0x870, 0x890, 0x30c0, 0x30c8, 0x30d0]
-            intro R_clr hR_clr
-            ntt768_chunk_steps (latch := false) to 0x18; ntt768_chunk_steps (latch := false) to 0x38
-            repeat rw [readReg64_gpr9]; repeat rw [readReg64_gpr10]; rw [csel_clampSampled hraw0_le, csel_clampSampled hraw1_le]
-            ntt768_chunk_steps (latch := false) to 0x60; ntt768_chunk_steps (latch := false) to 0x80
-            ntt768_chunk_steps (latch := false) to 0x9c; ntt768_chunk_steps (latch := false) to 0xa4
-            repeat rw [readReg64_gpr11]; rw [csel_clampSampled hraw2_le]; ntt768_chunk_steps (latch := false) to 0xb8
-            sym_branch hbr_cl2 <;> repeat rw [readReg64_gpr11] at hbr_cl2
-            · refine Reaches.mono_pre (sepConj_elim_right _ _) ?_; subst hR_clr
-              rw [e1_sub pl 263 0x31b8 0xc38 0x2580 clampRefE1Bytes, keccakF1600_permuteN, keccakF1600_permuteN, keccakF1600_permuteN, show (extra + 2) + 1 = extra + 3 from rfl, hx26_norm1 sp]
-              e1_match_next pl sp capSub seed r extra hws0' hws1' hws2' raw0 raw1 raw2 Q hnext (Or.inr (Or.inr (clamp_lt256_of_blo hraw2_le hbr_cl2))) hcl0 hcl1 hcl2
-            · have hc2_eq := clamp_eq256_of_not_blo hraw2_le hbr_cl2
-              ntt768_chunk_steps (latch := false) to 0xc0
-              sym_branch hbr_cl1 <;> repeat rw [readReg64_gpr10] at hbr_cl1
-              · have hc1_eq := clamp_eq256_of_bhs hraw1_le hbr_cl1
-                refine Reaches.mono_pre (sepConj_elim_right _ _) ?_; subst hR_clr
-                rw [e1_sub pl 263 0x31b8 0xc40 0x2578 clampRefE1Bytes, keccakF1600_permuteN, keccakF1600_permuteN, keccakF1600_permuteN, show (extra + 2) + 1 = extra + 3 from rfl]
-                sponge_focus_with_ctx sp []; intro R_tl hR_tl; rw [hx26_norm1 sp]; grab_regs_own rbTail
-                refine reaches_of_entails
-                  (step_clamp_c0_tail (Q := R_tl) rbTail hraw0_le rfl (fun pst' hc0_eq => ?_) (fun _ hc0_lt => ?_)) (by sponge_perm)
-                · subst hR_tl; rw [hc0_eq] at hcl0 ⊢; rw [hc1_eq] at hcl1 ⊢; rw [hc2_eq] at hcl2 ⊢
-                  sponge_norm_uninit_lits; sponge_free_range sp 0x1a0 0x10d0
-                  exact Reaches.mono_pre (by sponge_perm)
-                    (hdone { rbTail with pstate := pst' } (extra + 1) hws0' hws1' hws2' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hcl0 hcl1 hcl2)
-                · subst hR_tl; dsimp only [rbTail]
-                  e1_match_next pl sp capSub seed r extra hws0' hws1' hws2' raw0 raw1 raw2 Q hnext (Or.inl hc0_lt) hcl0 hcl1 hcl2
-              · have hc1_lt := clamp_lt256_of_not_bhs hraw1_le hbr_cl1
-                sym_step; refine Reaches.mono_pre (sepConj_elim_right _ _) ?_; subst hR_clr
-                rw [e1_sub pl 263 0x31b8 0xc38 0x2580 clampRefE1Bytes, keccakF1600_permuteN, keccakF1600_permuteN, keccakF1600_permuteN, show (extra + 2) + 1 = extra + 3 from rfl, hx26_norm1 sp]
-                e1_match_next pl sp capSub seed r extra hws0' hws1' hws2' raw0 raw1 raw2 Q hnext (Or.inr (Or.inl hc1_lt)) hcl0 hcl1 hcl2
-          · exfalso; change (3#64 == 3#64) = false at hbr_c3; exact absurd hbr_c3 (by decide)
+/-! ## 1. `Encaps1` Refill Loop Invariant (`Encaps1LoopInv`) -/
 
 private def Encaps1LoopInv (pl : LinkPlacement) (sp : BitVec 64) (capSub : Nat) (seed : List (BitVec 8)) (Q : SepProp) (r extra : Nat) : SepProp :=
   ∃ₛ (rbRef : MachineRegs) (c0 c1 c2 : Nat) (hws0 hws1 hws2 : List (BitVec 16)),
@@ -401,7 +144,7 @@ private theorem encaps1_loop_mid {pl : LinkPlacement} {sp : BitVec 64} {capSub r
   refine Reaches.exists_left fun rbRef => Reaches.exists_left fun c0 => Reaches.exists_left fun c1 =>
     Reaches.exists_left fun c2 => Reaches.exists_left fun hws0 => Reaches.exists_left fun hws1 =>
     Reaches.exists_left fun hws2 => Reaches.pure_left fun ⟨hcl0, hcl1, hcl2⟩ => ?_
-  exact encaps1_refill_cut rbRef hsp hcl0 hcl1 hcl2 fun _ hrest => reaches_cut_incLoopMid (hrest _
+  exact step_sample_refill_cut rbRef hsp hcl0 hcl1 hcl2 fun _ hrest => reaches_cut_incLoopMid (hrest _
     (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hc0 hc1 hc2 => False.elim (false_of_not_rowTerm3_clamped256 hdiv hc0 hc1 hc2))
     fun _ _ _ _ _ _ _ _ hc0 hc1 hc2 => pack_encaps1LoopInv hc0 hc1 hc2)
 
@@ -425,7 +168,7 @@ private theorem encaps1_refill_fuel_row {onExit : ProcessOutcome → Prop} {pl :
   cases fuel with
   | zero => omega
   | succ f =>
-    exact encaps1_refill_cut rbRef hsp hcl0 hcl1 hcl2 fun _ hrest => hrest post hdone fun rbNext c0' c1' c2' hws0' hws1' hws2' hlt' hcl0' hcl1' hcl2' =>
+    exact step_sample_refill_cut rbRef hsp hcl0 hcl1 hcl2 fun _ hrest => hrest post hdone fun rbNext c0' c1' c2' hws0' hws1' hws2' hlt' hcl0' hcl1' hcl2' =>
       encaps1_refill_fuel_row f maxWit rbNext hsp hw0 hw1 hw2 (by omega) hlt' hcl0' hcl1' hcl2' hdone
 
 /-! ## 2. Terminating Prefix Rows (`r < 2`), Prologue, & `stop_diverge_loop` -/
@@ -481,13 +224,13 @@ private theorem step_encaps1_term_row_lt2 {onExit : ProcessOutcome → Prop} {pl
     have demote1 : ∀ {a : BitVec 64} {bs : List (BitVec 8)} {n : Nat} {R : SepProp}, bs.length = n →
         Reaches onExit (pl.atomAddr encapsulate1SerializedAtom.id + 0x504#64) (R ∗ ptsToUninit a n) post →
         Reaches onExit (pl.atomAddr encapsulate1SerializedAtom.id + 0x504#64) (ptsTo a .full bs ∗ R) post :=
-      fun hlen h => reaches_demote_ptsTo hlen (Reaches.mono_pre (by rw [Carbon.sepConj_comm]; exact Entails.rfl) h)
+      fun hlen h => reaches_demote_ptsTo hlen (Reaches.mono_pre (by rw [AtomSep.sepConj_comm]; exact Entails.rfl) h)
     refine demote1 (by rw [packHalfwordsLE_length, hcl0.1.1] : (packHalfwordsLE hws0).length = 544) ?_; simp only [sepConj_assoc]
     refine demote1 (by rw [packHalfwordsLE_length, hcl1.1.1] : (packHalfwordsLE hws1).length = 544) ?_; simp only [sepConj_assoc]
     refine demote1 (by rw [packHalfwordsLE_length, hcl2.1.1] : (packHalfwordsLE hws2).length = 544) ?_; simp only [sepConj_assoc]
-    refine demote1 (Carbon.Pure.leBytes64_length 256#64) ?_; simp only [sepConj_assoc]
-    refine demote1 (Carbon.Pure.leBytes64_length 256#64) ?_; simp only [sepConj_assoc]
-    refine demote1 (Carbon.Pure.leBytes64_length 256#64) ?_; simp only [sepConj_assoc]
+    refine demote1 (AtomSep.Pure.leBytes64_length 256#64) ?_; simp only [sepConj_assoc]
+    refine demote1 (AtomSep.Pure.leBytes64_length 256#64) ?_; simp only [sepConj_assoc]
+    refine demote1 (AtomSep.Pure.leBytes64_length 256#64) ?_; simp only [sepConj_assoc]
     have hm1a0 : ptsToUninit (sp + 0x1a0#64) 0x18f0 = (ptsToUninit (sp + 0x1a0#64) 0xf30 ∗ ptsToUninit (sp + 0x10d0#64) 544 ∗ ptsToUninit (sp + 0x12f0#64) 544 ∗ ptsToUninit (sp + 0x1510#64) 544 ∗ ptsToUninit (sp + 0x1730#64) 0x360) := by
       rw [uninit_split_at sp 0x1a0 0xf30 0x9c0, uninit_split_at sp 0x10d0 544 0x7a0, uninit_split_at sp 0x12f0 544 0x580, uninit_split_at sp 0x1510 544 0x360]
     have hm30c0 : ptsToUninit (sp + 0x30c0#64) 0x18 = (ptsToUninit (sp + 0x30c0#64) 8 ∗ ptsToUninit (sp + 0x30c8#64) 8 ∗ ptsToUninit (sp + 0x30d0#64) 8) := by
@@ -538,7 +281,7 @@ local elab "e1_ws_len" nStx:num : tactic => Lean.Elab.Tactic.withMainContext do
   let _ ← Lean.Elab.Tactic.run hwMVar.mvarId! do
     Lean.Elab.Tactic.evalTactic (← `(tactic|
       simp (config := { failIfUnchanged := false }) only [
-        Carbon.Pure.leBytes128_length, Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes32_length,
+        AtomSep.Pure.leBytes128_length, AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes32_length,
         List.length_append, List.length_cons, List.length_nil] <;> decide))
   let prf := Lean.mkApp6 (Lean.mkConst ``writeSlice_len_of_eq) bs patch off nExpr hprev (← Lean.instantiateMVars hwMVar)
   let newTy ← Lean.Meta.mkEq (← Lean.Meta.mkAppM ``List.length #[ws]) nExpr
@@ -558,7 +301,7 @@ private theorem split_zeros_4608 (sp : BitVec 64) : ptsTo (sp + 0x1ad0#64) .full
       show (sp + 0x20d0#64) + BitVec.ofNat 64 1536 = sp + 0x26d0#64 by rw [BitVec.add_assoc]; rfl]
 
 set_option maxHeartbeats 800000 in
-attribute [local irreducible] Carbon.Pure.writeSlice sha3_512List in
+attribute [local irreducible] AtomSep.Pure.writeSlice sha3_512List in
 private theorem step_encaps1_to_0504 {pl : LinkPlacement} (hpl : Encaps1Placement pl)
     {rb0 : MachineRegs} {stackNeed : Nat} {dqHdr dqRand : Dfrac} {hdr rand : List (BitVec 8)} {post : BitVec 64 → SepProp}
     (hsp0 : rb0.sp.toNat % 16 = 0) (hstack : 18336 ≤ stackNeed) (hx1 : hdr.length = rb0.x1.toNat)
@@ -605,7 +348,7 @@ private theorem step_encaps1_to_0504 {pl : LinkPlacement} (hpl : Encaps1Placemen
   refine Reaches.materialize_uninit (spSub + 0x80#64) 16 fun save0 hsave0_len => ?_
   refine Reaches.mono_pre (by sep_perm : _ ⊢ CodeAtomLoaded encapsulate1Atom pl ∗ regsOwn rb0 ∗ ptsTo spSub .full stk0 ∗ ptsTo (spSub + 0x80#64) .full save0 ∗ ptsTo rb0.x0 dqHdr hdr64 ∗ StackBelow spSub 18192 ∗ Encaps1LoadedCtx pl ∗ ptsTo rb0.x2 dqRand rand) ?_
   have hcond : ConditionHolds .HI (subPState rb0.x1 0x3f#64) = true := by
-    rw [Carbon.conditionHolds_HI_subPState, decide_eq_true_iff, BitVec.lt_def, show (0x3f#64 : BitVec 64).toNat = 63 from rfl, ← hx1]; omega
+    rw [AtomSep.conditionHolds_HI_subPState, decide_eq_true_iff, BitVec.lt_def, show (0x3f#64 : BitVec 64).toNat = 63 from rfl, ← hx1]; omega
   dsimp only [spSub] at hspSub16 hspSub_bnd hspSub128_bnd ⊢
   rcases rb0 with ⟨x0_0, x1_0, x2_0, x3_0, x4_0, x5_0, x6_0, x7_0, x8_0, x9_0, x10_0, x11_0, x12_0, x13_0, x14_0, x15_0, x16_0, x17_0, x18_0, x19_0, x20_0, x21_0, x22_0, x23_0, x24_0, x25_0, x26_0, x27_0, x28_0, x29_0, x30_0, sp0, pstate0, fpsr0, simd0⟩; cases simd0
   dsimp only at hx1 hx6 hcond hsp0 hsp0_cap hspSub16 hspSub_bnd hspSub128_bnd hhdr64_bnd hcont ⊢

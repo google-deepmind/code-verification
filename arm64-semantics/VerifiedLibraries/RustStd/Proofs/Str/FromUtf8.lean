@@ -33,10 +33,10 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.Pure
-open Carbon.ObjLink
-open Carbon.ABI.Rust
+open AtomSep
+open AtomSep.Pure
+open AtomSep.ObjLink
+open AtomSep.ABI.Rust
 
 /-! ## 1. 16-Byte SWAR ASCII Chunk Lemma -/
 
@@ -400,8 +400,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-! ## 3. Exported Atom & `@[fn_spec]` Contracts -/
 

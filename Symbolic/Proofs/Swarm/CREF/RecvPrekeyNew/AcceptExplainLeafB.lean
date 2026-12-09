@@ -93,8 +93,7 @@ attribute [local instance 2000]
 private theorem leafB_shape_concat_inj (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {l₁ r₁ l₂ r₂ : DY.Bytes}
     (h : (gamma' i S g (Concat.concat l₁ r₁)).shape = (gamma' i S g (Concat.concat l₂ r₂)).shape) :
-    (gamma' i S g l₁).shape = (gamma' i S g l₂).shape ∧
-      (gamma' i S g r₁).shape = (gamma' i S g r₂).shape := by
+    (gamma' i S g l₁).shape = (gamma' i S g l₂).shape ∧ (gamma' i S g r₁).shape = (gamma' i S g r₂).shape := by
   rw [shape_concat_tr, shape_concat_tr] at h
   exact concat_injective h
 
@@ -115,8 +114,7 @@ private theorem leafB_concat_ne_dhPack (l r p s : DY.Bytes) :
   intro h
   have h1 := DY.BytesView.view_pack (SubF := DY.DiffieHellman.Dh.SubF) { pk := p, sk := s }
   change DY.Bytes.view? (({ pk := p, sk := s } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) _ = _ at h1
-  have h2 : DY.Bytes.view? (Concat.concat l r) DY.DiffieHellman.Dh.SubF = none :=
-    DY.BytesView.view?_pack_eq_none _ _
+  have h2 : DY.Bytes.view? (Concat.concat l r) DY.DiffieHellman.Dh.SubF = none := DY.BytesView.view?_pack_eq_none _ _
   rw [← h, h2] at h1
   contradiction
 
@@ -153,8 +151,7 @@ private theorem leafB_literalToBytes_inj {b₁ b₂ : ByteArray}
   exact (congrArg DY.Literal.Literal.SubF.lit h1).symm
 
 private theorem leafB_eq_of_shape_eq_literal (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {b₁ b₂ : ByteArray}
-    (h : (gamma' i S g (Literal.literalToBytes b₁)).shape =
+    {b₁ b₂ : ByteArray} (h : (gamma' i S g (Literal.literalToBytes b₁)).shape =
       (gamma' i S g (Literal.literalToBytes b₂)).shape) :
     (Literal.literalToBytes b₁ : DY.Bytes) = Literal.literalToBytes b₂ := by
   rwa [shape_literalToBytes, shape_literalToBytes] at h
@@ -197,30 +194,25 @@ private theorem leafB_no7_lit (i : ExternInterpretation) (S : OpaqueSymbolSemant
       (gamma' i S g (Literal.literalToBytes b)).shape :=
   fun h => leafB_shape_literal_ne_concat i S g b _ _ h.symm
 
-private theorem leafB_no7_x1 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (L b1 : DY.Bytes) :
+private theorem leafB_no7_x1 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (L b1 : DY.Bytes) :
     (gamma' i S g (Concat.concat b1 (Concat.concat pqxdhLabel (litByte 3)))).shape ≠
       (gamma' i S g (Concat.concat L (litByte 1))).shape :=
   fun h => leafB_shape_literal_ne_concat i S g _ _ _ (leafB_shape_concat_inj i S g h).2.symm
 
-private theorem leafB_no7_wr2 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (X b1 : DY.Bytes) :
+private theorem leafB_no7_wr2 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (X b1 : DY.Bytes) :
     (gamma' i S g (Concat.concat b1 (Concat.concat pqxdhLabel (litByte 3)))).shape ≠
       (gamma' i S g (Concat.concat X (Concat.concat (lit "WhisperRatchet") (litByte 2)))).shape :=
-  fun h => leafB_shape_lit_wr_ne_pq i S g
-    (leafB_shape_concat_inj i S g (leafB_shape_concat_inj i S g h).2).1.symm
+  fun h => leafB_shape_lit_wr_ne_pq i S g (leafB_shape_concat_inj i S g (leafB_shape_concat_inj i S g h).2).1.symm
 
 private theorem leafB_ak_lit {T : ExecTrace} (b : ByteArray) :
     (Literal.literalToBytes b : DY.Bytes).AttackerKnows T :=
   Literal.attacker_knows_literalToBytes b T
 
-private theorem leafB_ak_concat {T : ExecTrace} {l r : DY.Bytes}
-    (hl : l.AttackerKnows T) (hr : r.AttackerKnows T) :
+private theorem leafB_ak_concat {T : ExecTrace} {l r : DY.Bytes} (hl : l.AttackerKnows T) (hr : r.AttackerKnows T) :
     (Concat.concat l r).AttackerKnows T :=
   Concat.attacker_knows_concat l r T hl hr
 
-private theorem leafB_ak_hmac {T : ExecTrace} {k m : DY.Bytes}
-    (hk : k.AttackerKnows T) (hm : m.AttackerKnows T) :
+private theorem leafB_ak_hmac {T : ExecTrace} {k m : DY.Bytes} (hk : k.AttackerKnows T) (hm : m.AttackerKnows T) :
     (hmac k m).AttackerKnows T :=
   KdfExtract.attacker_knows_kdfExtract k m T hk hm
 
@@ -234,19 +226,16 @@ private theorem leafB_ak_hkdfBlock2 {T : ExecTrace} {prk info : DY.Bytes}
     (hkdfBlock2 prk info).AttackerKnows T :=
   leafB_ak_hmac hp (leafB_ak_concat (leafB_ak_hkdfBlock1 hp hi) (leafB_ak_concat hi (leafB_ak_lit _)))
 
-private theorem leafB_ak_split {T : ExecTrace} {l r : DY.Bytes}
-    (h : (Concat.concat l r).AttackerKnows T) :
+private theorem leafB_ak_split {T : ExecTrace} {l r : DY.Bytes} (h : (Concat.concat l r).AttackerKnows T) :
     l.AttackerKnows T ∧ r.AttackerKnows T := by
   have h1 := Concat.attacker_knows_split _ l.length T h
   rw [Concat.split_concat] at h1
   exact h1
 
 private theorem leafB_peel_outer (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {T : ExecTrace} (hT : ReachableTrace T) {u s₁ i₁ : DY.Bytes}
-    (hu : u.AttackerKnows T)
+    {T : ExecTrace} (hT : ReachableTrace T) {u s₁ i₁ : DY.Bytes} (hu : u.AttackerKnows T)
     (hsh : (gamma' i S g u).shape = (gamma' i S g (KdfExtract.kdfExtract s₁ i₁)).shape) :
-    ∃ s' i', u = KdfExtract.kdfExtract s' i' ∧
-      (gamma' i S g s').shape = (gamma' i S g s₁).shape ∧
+    ∃ s' i', u = KdfExtract.kdfExtract s' i' ∧ (gamma' i S g s').shape = (gamma' i S g s₁).shape ∧
       (gamma' i S g i').shape = (gamma' i S g i₁).shape ∧
       ((HonestKdfOut T u ∨ SkippedSeedLogged T u) ∨
         (∃ b1, i' = Concat.concat b1 (Concat.concat pqxdhLabel (litByte 3))) ∨
@@ -281,20 +270,17 @@ private theorem leafB_pqxdhKdf_rk_eq (ikm : DY.Bytes) :
 private theorem leafB_pqxdhKdf_ck_eq (ikm : DY.Bytes) :
     (pqxdhKdf ikm).ck = hkdfBlock2 (hmac zeroSalt ikm) pqxdhLabel := rfl
 
-private theorem leafB_hkdfBlock1_inj {p₁ l₁ p₂ l₂ : DY.Bytes}
-    (h : hkdfBlock1 p₁ l₁ = hkdfBlock1 p₂ l₂) :
+private theorem leafB_hkdfBlock1_inj {p₁ l₁ p₂ l₂ : DY.Bytes} (h : hkdfBlock1 p₁ l₁ = hkdfBlock1 p₂ l₂) :
     p₁ = p₂ ∧ l₁ = l₂ := by
   have h' : KdfExtract.kdfExtract p₁ (Concat.concat l₁ (litByte 1)) =
       KdfExtract.kdfExtract p₂ (Concat.concat l₂ (litByte 1)) := h
   exact ⟨(kdfExtract_inj_rk h').1, (concat_inj_rk (kdfExtract_inj_rk h').2).1⟩
 
-private theorem leafB_hkdfBlock2_inj {p₁ l₁ p₂ l₂ : DY.Bytes}
-    (h : hkdfBlock2 p₁ l₁ = hkdfBlock2 p₂ l₂) :
+private theorem leafB_hkdfBlock2_inj {p₁ l₁ p₂ l₂ : DY.Bytes} (h : hkdfBlock2 p₁ l₁ = hkdfBlock2 p₂ l₂) :
     p₁ = p₂ ∧ l₁ = l₂ := by
   have h' : KdfExtract.kdfExtract p₁ (Concat.concat (hkdfBlock1 p₁ l₁) (Concat.concat l₁ (litByte 2))) =
       KdfExtract.kdfExtract p₂ (Concat.concat (hkdfBlock1 p₂ l₂) (Concat.concat l₂ (litByte 2))) := h
-  exact ⟨(kdfExtract_inj_rk h').1,
-    (concat_inj_rk (concat_inj_rk (kdfExtract_inj_rk h').2).2).1⟩
+  exact ⟨(kdfExtract_inj_rk h').1, (concat_inj_rk (concat_inj_rk (kdfExtract_inj_rk h').2).2).1⟩
 
 private theorem leafB_litByte_two_ne_one : litByte 2 ≠ litByte 1 := by
   intro h
@@ -302,43 +288,35 @@ private theorem leafB_litByte_two_ne_one : litByte 2 ≠ litByte 1 := by
   revert h1
   decide
 
-private theorem leafB_hkdfBlock2_ne_hkdfBlock1 (p₁ l₁ p₂ l₂ : DY.Bytes) :
-    hkdfBlock2 p₁ l₁ ≠ hkdfBlock1 p₂ l₂ := by
+private theorem leafB_hkdfBlock2_ne_hkdfBlock1 (p₁ l₁ p₂ l₂ : DY.Bytes) : hkdfBlock2 p₁ l₁ ≠ hkdfBlock1 p₂ l₂ := by
   intro h
   have h' : KdfExtract.kdfExtract p₁ (Concat.concat (hkdfBlock1 p₁ l₁) (Concat.concat l₁ (litByte 2))) =
       KdfExtract.kdfExtract p₂ (Concat.concat l₂ (litByte 1)) := h
   exact concat_ne_literal_rk _ _ _ (concat_inj_rk (kdfExtract_inj_rk h').2).2
 
-private theorem leafB_kdfCk_fst_ne_hkdfBlock1 (ck p l : DY.Bytes) :
-    (kdfCk ck).1 ≠ hkdfBlock1 p l := by
+private theorem leafB_kdfCk_fst_ne_hkdfBlock1 (ck p l : DY.Bytes) : (kdfCk ck).1 ≠ hkdfBlock1 p l := by
   intro h
-  have h' : KdfExtract.kdfExtract ck (litByte 2) =
-      KdfExtract.kdfExtract p (Concat.concat l (litByte 1)) := h
+  have h' : KdfExtract.kdfExtract ck (litByte 2) = KdfExtract.kdfExtract p (Concat.concat l (litByte 1)) := h
   exact concat_ne_literal_rk _ _ _ (kdfExtract_inj_rk h').2.symm
 
-private theorem leafB_kdfCk_snd_ne_hkdfBlock1 (ck p l : DY.Bytes) :
-    (kdfCk ck).2 ≠ hkdfBlock1 p l := by
+private theorem leafB_kdfCk_snd_ne_hkdfBlock1 (ck p l : DY.Bytes) : (kdfCk ck).2 ≠ hkdfBlock1 p l := by
   intro h
-  have h' : KdfExtract.kdfExtract ck (litByte 1) =
-      KdfExtract.kdfExtract p (Concat.concat l (litByte 1)) := h
+  have h' : KdfExtract.kdfExtract ck (litByte 1) = KdfExtract.kdfExtract p (Concat.concat l (litByte 1)) := h
   exact concat_ne_literal_rk _ _ _ (kdfExtract_inj_rk h').2.symm
 
-private theorem leafB_kdfCk_snd_ne_hkdfBlock2 (ck p l : DY.Bytes) :
-    (kdfCk ck).2 ≠ hkdfBlock2 p l := by
+private theorem leafB_kdfCk_snd_ne_hkdfBlock2 (ck p l : DY.Bytes) : (kdfCk ck).2 ≠ hkdfBlock2 p l := by
   intro h
   have h' : KdfExtract.kdfExtract ck (litByte 1) =
       KdfExtract.kdfExtract p (Concat.concat (hkdfBlock1 p l) (Concat.concat l (litByte 2))) := h
   exact concat_ne_literal_rk _ _ _ (kdfExtract_inj_rk h').2.symm
 
-private theorem leafB_kdfCk_fst_ne_snd (a b : DY.Bytes) :
-    (kdfCk a).1 ≠ (kdfCk b).2 := by
+private theorem leafB_kdfCk_fst_ne_snd (a b : DY.Bytes) : (kdfCk a).1 ≠ (kdfCk b).2 := by
   intro h
   have h' : KdfExtract.kdfExtract a (litByte 2) = KdfExtract.kdfExtract b (litByte 1) := h
   exact leafB_litByte_two_ne_one (kdfExtract_inj_rk h').2
 
 private theorem leafB_kdfCk_snd_inj {a b : DY.Bytes} (h : (kdfCk a).2 = (kdfCk b).2) : a = b :=
-  (kdfExtract_inj_rk (show KdfExtract.kdfExtract a (litByte 1) =
-    KdfExtract.kdfExtract b (litByte 1) from h)).1
+  (kdfExtract_inj_rk (show KdfExtract.kdfExtract a (litByte 1) = KdfExtract.kdfExtract b (litByte 1) from h)).1
 
 private theorem leafB_ckOut_ne_hkdfBlock1 (b : Bool) (p l p' l' : DY.Bytes) :
     ∀ j, leafB_ckOut b (chainKeyAt (hkdfBlock2 p l) j) ≠ hkdfBlock1 p' l' := by
@@ -354,8 +332,7 @@ private theorem leafB_ckOut_ne_hkdfBlock1 (b : Bool) (p l p' l' : DY.Bytes) :
       exact leafB_kdfCk_fst_ne_hkdfBlock1 _ _ _
 
 private theorem leafB_ckOut_align {p₁ l₁ p₂ l₂ : DY.Bytes} {b₁ b₂ : Bool} {j₁ j₂ : Nat}
-    (h : leafB_ckOut b₁ (chainKeyAt (hkdfBlock2 p₁ l₁) j₁) =
-      leafB_ckOut b₂ (chainKeyAt (hkdfBlock2 p₂ l₂) j₂)) :
+    (h : leafB_ckOut b₁ (chainKeyAt (hkdfBlock2 p₁ l₁) j₁) = leafB_ckOut b₂ (chainKeyAt (hkdfBlock2 p₂ l₂) j₂)) :
     b₁ = b₂ ∧ j₁ = j₂ ∧ hkdfBlock2 p₁ l₁ = hkdfBlock2 p₂ l₂ := by
   have base : ∀ {k₁ k₂ : Nat}, chainKeyAt (hkdfBlock2 p₁ l₁) k₁ = chainKeyAt (hkdfBlock2 p₂ l₂) k₂ →
       k₁ = k₂ ∧ hkdfBlock2 p₁ l₁ = hkdfBlock2 p₂ l₂ := fun {k₁ k₂} hk => by
@@ -378,8 +355,7 @@ private theorem leafB_ckOut_align {p₁ l₁ p₂ l₂ : DY.Bytes} {b₁ b₂ : 
 private theorem leafB_not_spineRk_keys_rk_of_view_none
     (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {r : ProtocolSetup} (hne : r.alice ≠ r.bob) {ms : List Move} {p : PreKeyFields} {x' : PreKeyRep}
-    {keys' : PQXDH.HandshakeKeys}
-    (hkeys : bobKeys r p x' = some keys')
+    {keys' : PQXDH.HandshakeKeys} (hkeys : bobKeys r p x' = some keys')
     (hv : (DY.X25519.normalizeX25519Key x'.ek).view? DY.DiffieHellman.DhPk.SubF = none) :
     ¬ SpineRk (LoggedIkmRk (runTraceMoves r ms)) false keys'.rk := by
   intro hrk
@@ -406,10 +382,8 @@ private theorem leafB_not_spineRk_keys_rk_of_view_none
 private theorem leafB_not_spineRk_bobChain_ckOut_of_view_none
     (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {r : ProtocolSetup} (hne : r.alice ≠ r.bob) {ms : List Move} {p : PreKeyFields} {x' : PreKeyRep}
-    {keys' : PQXDH.HandshakeKeys} {msg' : TRSignalMsg}
-    (hkeys : bobKeys r p x' = some keys')
-    (hv : (DY.X25519.normalizeX25519Key x'.ek).view? DY.DiffieHellman.DhPk.SubF = none)
-    (j : Nat) (b : Bool) :
+    {keys' : PQXDH.HandshakeKeys} {msg' : TRSignalMsg} (hkeys : bobKeys r p x' = some keys')
+    (hv : (DY.X25519.normalizeX25519Key x'.ek).view? DY.DiffieHellman.DhPk.SubF = none) (j : Nat) (b : Bool) :
     ¬ SpineRk (LoggedIkmRk (runTraceMoves r ms)) true
       (leafB_ckOut b (chainKeyAt (createChain keys'.rk msg'.ratchetKey (setupSecret r 2)).2 j)) := by
   intro hsp
@@ -462,16 +436,12 @@ private theorem leafB_ckOut_hkdfBlock2_split_of_ak {T : ExecTrace} {prk : DY.Byt
     hp (leafB_ak_concat (leafB_ak_hkdfBlock1 hp (leafB_ak_lit _))
       (leafB_ak_concat (leafB_ak_lit _) (leafB_ak_lit _))) b j
 
-private theorem leafB_peel_bobQ_of_recvChainSpine
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+private theorem leafB_peel_bobQ_of_recvChainSpine (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {r : ProtocolSetup} (hne : r.alice ≠ r.bob) {ms : List Move} {p : PreKeyFields} {x' : PreKeyRep}
-    {keys' : PQXDH.HandshakeKeys} {msg' : TRSignalMsg}
-    (hkeys : bobKeys r p x' = some keys')
+    {keys' : PQXDH.HandshakeKeys} {msg' : TRSignalMsg} (hkeys : bobKeys r p x' = some keys')
     (hv : (DY.X25519.normalizeX25519Key x'.ek).view? DY.DiffieHellman.DhPk.SubF = none)
     {c : RecvChain} (hc : RecvChainSpine (runTraceMoves r ms) c) (b_u : Bool)
-    {s₁ i₁ : DY.Bytes}
-    (hQ : (∃ (j : Nat) (b : Bool),
-      KdfExtract.kdfExtract s₁ i₁ =
+    {s₁ i₁ : DY.Bytes} (hQ : (∃ (j : Nat) (b : Bool), KdfExtract.kdfExtract s₁ i₁ =
         leafB_ckOut b (chainKeyAt (createChain keys'.rk msg'.ratchetKey (setupSecret r 2)).2 j)) ∨
       KdfExtract.kdfExtract s₁ i₁ = keys'.rk)
     (hu_c : KdfExtract.kdfExtract s₁ i₁ = leafB_ckOut b_u c.chainKey) :
@@ -480,10 +450,8 @@ private theorem leafB_peel_bobQ_of_recvChainSpine
   rcases hc with ⟨rk', t, j_u, -, -, hcj, hH | hprk⟩ |
       ⟨dh1, dh2, dh3, dh4, pk_kem, r_kem, j_u, hcj, _⟩
   · obtain ⟨p', st', i', j', hst', hcks, _⟩ := hH
-    have hsp0 : SpineRk (LoggedIkmRk (runTraceMoves r ms)) true
-        (createChain rk' c.ratchetKey (randTerm t 32)).2 :=
-      G1bAux.spineRk_of_chainKeyAt i S g j'
-        (hcks ▸ (spStateRk_of_trStoredAt (traceOkR_runTrace r ms) hst').cks)
+    have hsp0 : SpineRk (LoggedIkmRk (runTraceMoves r ms)) true (createChain rk' c.ratchetKey (randTerm t 32)).2 :=
+      G1bAux.spineRk_of_chainKeyAt i S g j' (hcks ▸ (spStateRk_of_trStoredAt (traceOkR_runTrace r ms) hst').cks)
     have hsp_u : SpineRk (LoggedIkmRk (runTraceMoves r ms)) true (leafB_ckOut b_u c.chainKey) := by
       rw [hcj]
       exact leafB_spineRk_ckOut b_u (leafB_spineRk_chainKeyAt hsp0 j_u)
@@ -507,17 +475,13 @@ private theorem leafB_peel_bobQ_of_recvChainSpine
       rw [hcj, leafB_pqxdhKdf_ck_eq, hkeys_eq, leafB_pqxdhKdf_rk_eq] at heq
       exact absurd heq (leafB_ckOut_ne_hkdfBlock1 b_u _ _ _ _ j_u)
 
-private theorem leafB_peel_bobQ_of_view_none
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+private theorem leafB_peel_bobQ_of_view_none (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {r : ProtocolSetup} (hne : r.alice ≠ r.bob) {ms : List Move} {p : PreKeyFields} {x' : PreKeyRep}
-    {keys' : PQXDH.HandshakeKeys} (msg' : TRSignalMsg)
-    (hreach : ReachableTrace (runTraceMoves r ms))
+    {keys' : PQXDH.HandshakeKeys} (msg' : TRSignalMsg) (hreach : ReachableTrace (runTraceMoves r ms))
     (hkeys : bobKeys r p x' = some keys')
     (hv : (DY.X25519.normalizeX25519Key x'.ek).view? DY.DiffieHellman.DhPk.SubF = none)
-    {s₁ i₁ : DY.Bytes}
-    (hu : (KdfExtract.kdfExtract s₁ i₁).AttackerKnows (runTraceMoves r ms))
-    (hQ : (∃ (j : Nat) (b : Bool),
-      KdfExtract.kdfExtract s₁ i₁ =
+    {s₁ i₁ : DY.Bytes} (hu : (KdfExtract.kdfExtract s₁ i₁).AttackerKnows (runTraceMoves r ms))
+    (hQ : (∃ (j : Nat) (b : Bool), KdfExtract.kdfExtract s₁ i₁ =
         leafB_ckOut b (chainKeyAt (createChain keys'.rk msg'.ratchetKey (setupSecret r 2)).2 j)) ∨
       KdfExtract.kdfExtract s₁ i₁ = keys'.rk)
     (h7 : ∀ b1, (gamma' i S g (Concat.concat b1 (Concat.concat pqxdhLabel (litByte 3)))).shape ≠
@@ -572,11 +536,9 @@ private theorem leafB_tr_bobKeys_eq (r : ProtocolSetup) (p : PreKeyFields) (q : 
     by_cases h1 : r.withOpk = true <;> by_cases h2 : id = r.opkId <;>
       simp [h1, h2, Bind.bind, Option.bind, Pure.pure, Option.map]
 
-private theorem leafB_peel_chainKeyAt_of_view_none
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+private theorem leafB_peel_chainKeyAt_of_view_none (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {r : ProtocolSetup} (hne : r.alice ≠ r.bob) {ms : List Move} {p : PreKeyFields} {x' : PreKeyRep}
-    {keys' : PQXDH.HandshakeKeys} (msg' : TRSignalMsg)
-    (hreach : ReachableTrace (runTraceMoves r ms))
+    {keys' : PQXDH.HandshakeKeys} (msg' : TRSignalMsg) (hreach : ReachableTrace (runTraceMoves r ms))
     (hkeys : bobKeys r p x' = some keys')
     (hv : (DY.X25519.normalizeX25519Key x'.ek).view? DY.DiffieHellman.DhPk.SubF = none) :
     ∀ j : Nat,
@@ -588,16 +550,14 @@ private theorem leafB_peel_chainKeyAt_of_view_none
   | succ j ih =>
     intro h
     rw [chainKeyAt_succ_eq_kdfCk_fst] at h
-    have hstep := leafB_peel_bobQ_of_view_none i S g hne msg' hreach hkeys hv h
-      (.inl ⟨j + 1, false,
+    have hstep := leafB_peel_bobQ_of_view_none i S g hne msg' hreach hkeys hv h (.inl ⟨j + 1, false,
         (chainKeyAt_succ_eq_kdfCk_fst (createChain keys'.rk msg'.ratchetKey (setupSecret r 2)).2 j).symm⟩)
       (leafB_no7_lit i S g (ByteArray.mk #[2]))
     exact ih hstep.1
 
 private theorem leafB_agree_sk_ak_of_view_none
     {T : ExecTrace} (hreach : ReachableTrace T)
-    {pk sk : DY.Bytes}
-    (hv : (DY.X25519.normalizeX25519Key pk).view? DY.DiffieHellman.DhPk.SubF = none)
+    {pk sk : DY.Bytes} (hv : (DY.X25519.normalizeX25519Key pk).view? DY.DiffieHellman.DhPk.SubF = none)
     (h : (PQXDH.agree pk sk).AttackerKnows T) :
     sk.AttackerKnows T := by
   rcases agree_attackerKnows_inv hreach h with hsk | ⟨s, hs, _⟩
@@ -607,42 +567,30 @@ private theorem leafB_agree_sk_ak_of_view_none
     rw [DY.BytesView.view_pack] at hv
     cases hv
 
-private theorem leafB_peel_hmac_dh
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+private theorem leafB_peel_hmac_dh (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {T : ExecTrace} (hreach : ReachableTrace T) {rk pk sk : DY.Bytes}
     (h : (KdfExtract.kdfExtract rk (dh pk sk)).AttackerKnows T) :
     rk.AttackerKnows T ∧ (dh pk sk).AttackerKnows T := by
   rcases kdfInputValidProv_of_attackerKnows_reachable hreach h with
     ⟨hrk', hdk'⟩ | ⟨heq, _⟩ | ⟨heq, _⟩ | ⟨heq, _⟩ | ⟨_, heq, _⟩ | ⟨_, heq, _⟩ | ⟨_, heq⟩
   · exact ⟨hrk', hdk'⟩
-  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm)
-      (leafB_shape_literal_ne_dh i S g _ _ _)
-  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm)
-      (leafB_shape_literal_ne_dh i S g _ _ _)
-  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm)
-      (leafB_shape_concat_ne_dh i S g _ _ _ _)
-  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm)
-      (leafB_shape_concat_ne_dh i S g _ _ _ _)
-  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm)
-      (leafB_shape_concat_ne_dh i S g _ _ _ _)
-  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm)
-      (leafB_shape_concat_ne_dh i S g _ _ _ _)
+  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm) (leafB_shape_literal_ne_dh i S g _ _ _)
+  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm) (leafB_shape_literal_ne_dh i S g _ _ _)
+  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm) (leafB_shape_concat_ne_dh i S g _ _ _ _)
+  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm) (leafB_shape_concat_ne_dh i S g _ _ _ _)
+  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm) (leafB_shape_concat_ne_dh i S g _ _ _ _)
+  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm) (leafB_shape_concat_ne_dh i S g _ _ _ _)
 
-private theorem leafB_peel_hmac_pqxdhIkm
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {T : ExecTrace} (hreach : ReachableTrace T)
-    (pk sk dh2 dh3 : DY.Bytes) (dh4 : Option DY.Bytes) (ss : DY.Bytes)
-    (h : (KdfExtract.kdfExtract zeroSalt
-      (PQXDH.pqxdhIkm (PQXDH.agree pk sk) dh2 dh3 dh4 ss)).AttackerKnows T) :
+private theorem leafB_peel_hmac_pqxdhIkm (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    {T : ExecTrace} (hreach : ReachableTrace T) (pk sk dh2 dh3 : DY.Bytes) (dh4 : Option DY.Bytes) (ss : DY.Bytes)
+    (h : (KdfExtract.kdfExtract zeroSalt (PQXDH.pqxdhIkm (PQXDH.agree pk sk) dh2 dh3 dh4 ss)).AttackerKnows T) :
     (PQXDH.pqxdhIkm (PQXDH.agree pk sk) dh2 dh3 dh4 ss).AttackerKnows T := by
   unfold PQXDH.pqxdhIkm PQXDH.agree at h ⊢
   rcases kdfInputValidProv_of_attackerKnows_reachable hreach h with
     ⟨_, hk'⟩ | ⟨heq, _⟩ | ⟨heq, _⟩ | ⟨heq, _⟩ | ⟨_, heq, _⟩ | ⟨_, heq, _⟩ | ⟨_, heq⟩
   · exact hk'
-  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm)
-      (leafB_shape_literal_ne_concat i S g _ _ _)
-  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm)
-      (leafB_shape_literal_ne_concat i S g _ _ _)
+  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm) (leafB_shape_literal_ne_concat i S g _ _ _)
+  · exact absurd (congrArg (fun t => (gamma' i S g t).shape) heq.symm) (leafB_shape_literal_ne_concat i S g _ _ _)
   · exact absurd (leafB_shape_concat_inj i S g (congrArg (fun t => (gamma' i S g t).shape) heq.symm)).1
       (leafB_shape_lit_wr_ne_disc i S g)
   · exact absurd (leafB_shape_concat_inj i S g (leafB_shape_concat_inj i S g
@@ -659,20 +607,17 @@ private theorem leafB_peel_seed_to_rk_d_of_view_none
     (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {r : ProtocolSetup} (hne : r.alice ≠ r.bob) {ms : List Move} {p : PreKeyFields} {x' : PreKeyRep}
     {keys' : PQXDH.HandshakeKeys} {msg' : TRSignalMsg} {seed' : DY.Bytes} {c' : RecvChain}
-    (hreach : ReachableTrace (runTraceMoves r ms))
-    (hkeys : bobKeys r p x' = some keys')
+    (hreach : ReachableTrace (runTraceMoves r ms)) (hkeys : bobKeys r p x' = some keys')
     (hcmk : consumeMessageKey (bobChain r keys' msg') msg'.counter = some (seed', c'))
     (hv : (DY.X25519.normalizeX25519Key x'.ek).view? DY.DiffieHellman.DhPk.SubF = none)
     (hseed_ak : seed'.AttackerKnows (runTraceMoves r ms)) :
     keys'.rk.AttackerKnows (runTraceMoves r ms) ∧
       (dh (DY.X25519.normalizeX25519Key msg'.ratchetKey) (setupSecret r 2)).AttackerKnows (runTraceMoves r ms) := by
   let T := runTraceMoves r ms
-  have hseed_eq : seed' = KdfExtract.kdfExtract
-      (chainKeyAt (createChain keys'.rk msg'.ratchetKey (setupSecret r 2)).2
+  have hseed_eq : seed' = KdfExtract.kdfExtract (chainKeyAt (createChain keys'.rk msg'.ratchetKey (setupSecret r 2)).2
         (msg'.counter.toNat - (bobChain r keys' msg').index.toNat)) (litByte 1) :=
     (consumeMessageKey_eq_spine hcmk).1
-  have hseed_ak' : (KdfExtract.kdfExtract
-      (chainKeyAt (createChain keys'.rk msg'.ratchetKey (setupSecret r 2)).2
+  have hseed_ak' : (KdfExtract.kdfExtract (chainKeyAt (createChain keys'.rk msg'.ratchetKey (setupSecret r 2)).2
         (msg'.counter.toNat - (bobChain r keys' msg').index.toNat)) (litByte 1)).AttackerKnows T := by
     rw [← hseed_eq]; exact hseed_ak
   have hckj_ak := (leafB_peel_bobQ_of_view_none i S g hne msg' hreach hkeys hv hseed_ak'
@@ -686,16 +631,14 @@ private theorem leafB_peel_seed_to_rk_d_of_view_none
         (Concat.concat (lit "WhisperRatchet") (litByte 2)))).AttackerKnows T := hcc_ak
   have hrkd_ak : (KdfExtract.kdfExtract keys'.rk
       (dh (DY.X25519.normalizeX25519Key msg'.ratchetKey) (setupSecret r 2))).AttackerKnows T :=
-    (leafB_peel_bobQ_of_view_none i S g hne msg' hreach hkeys hv hcc_ak'
-      (.inl ⟨0, false, rfl⟩)
+    (leafB_peel_bobQ_of_view_none i S g hne msg' hreach hkeys hv hcc_ak' (.inl ⟨0, false, rfl⟩)
       (leafB_no7_wr2 i S g (hkdfBlock1 (hmac keys'.rk (dh (DY.X25519.normalizeX25519Key msg'.ratchetKey) (setupSecret r 2))) (lit "WhisperRatchet")))).1
   exact leafB_peel_hmac_dh i S g hreach hrkd_ak
 
 private theorem leafB_pqxdhIkm_swap_ek_ak
     {T : ExecTrace} (hreach : ReachableTrace T)
     (dh1 pk sk1 sk2 : DY.Bytes) (opk : Option DY.Bytes) (ss ek_x : DY.Bytes)
-    (hv : (DY.X25519.normalizeX25519Key pk).view? DY.DiffieHellman.DhPk.SubF = none)
-    (hek_x_ak : ek_x.AttackerKnows T)
+    (hv : (DY.X25519.normalizeX25519Key pk).view? DY.DiffieHellman.DhPk.SubF = none) (hek_x_ak : ek_x.AttackerKnows T)
     (hikm : (PQXDH.pqxdhIkm dh1 (PQXDH.agree pk sk1) (PQXDH.agree pk sk2)
       (opk.map (PQXDH.agree pk ·)) ss).AttackerKnows T) :
     (PQXDH.pqxdhIkm dh1 (PQXDH.agree ek_x sk1) (PQXDH.agree ek_x sk2)
@@ -706,12 +649,9 @@ private theorem leafB_pqxdhIkm_swap_ek_ak
   obtain ⟨hdh3_ak, hR_ak⟩ := leafB_ak_split hk3
   have hsk1_ak : sk1.AttackerKnows T := leafB_agree_sk_ak_of_view_none hreach hv hdh2_ak
   have hsk2_ak : sk2.AttackerKnows T := leafB_agree_sk_ak_of_view_none hreach hv hdh3_ak
-  have hek_x_key_ak : (DY.X25519.normalizeX25519Key ek_x).AttackerKnows T :=
-    attackerKnows_x25519Key hek_x_ak
-  have hdh20_ak : (PQXDH.agree ek_x sk1).AttackerKnows T :=
-    DiffieHellman.attacker_knows_dh _ _ _ hek_x_key_ak hsk1_ak
-  have hdh30_ak : (PQXDH.agree ek_x sk2).AttackerKnows T :=
-    DiffieHellman.attacker_knows_dh _ _ _ hek_x_key_ak hsk2_ak
+  have hek_x_key_ak : (DY.X25519.normalizeX25519Key ek_x).AttackerKnows T := attackerKnows_x25519Key hek_x_ak
+  have hdh20_ak : (PQXDH.agree ek_x sk1).AttackerKnows T := DiffieHellman.attacker_knows_dh _ _ _ hek_x_key_ak hsk1_ak
+  have hdh30_ak : (PQXDH.agree ek_x sk2).AttackerKnows T := DiffieHellman.attacker_knows_dh _ _ _ hek_x_key_ak hsk2_ak
   cases opk with
   | none =>
     exact leafB_ak_concat hdisc_ak
@@ -719,8 +659,7 @@ private theorem leafB_pqxdhIkm_swap_ek_ak
   | some o =>
     obtain ⟨hdh4_ak, hss_ak⟩ := leafB_ak_split hR_ak
     have ho_ak : o.AttackerKnows T := leafB_agree_sk_ak_of_view_none hreach hv hdh4_ak
-    have hdh40_ak : (PQXDH.agree ek_x o).AttackerKnows T :=
-      DiffieHellman.attacker_knows_dh _ _ _ hek_x_key_ak ho_ak
+    have hdh40_ak : (PQXDH.agree ek_x o).AttackerKnows T := DiffieHellman.attacker_knows_dh _ _ _ hek_x_key_ak ho_ak
     exact leafB_ak_concat hdisc_ak (leafB_ak_concat hdh1_ak (leafB_ak_concat hdh20_ak
       (leafB_ak_concat hdh30_ak (leafB_ak_concat hdh40_ak hss_ak))))
 
@@ -728,8 +667,7 @@ private theorem leafB_peel_seed_to_seed0_of_view_none
     (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {r : ProtocolSetup} (hne : r.alice ≠ r.bob) {ms : List Move} {p : PreKeyFields} {x' : PreKeyRep}
     {keys' : PQXDH.HandshakeKeys} {msg' : TRSignalMsg} {seed' : DY.Bytes} {c' : RecvChain}
-    (hreach : ReachableTrace (runTraceMoves r ms))
-    (hkeys : bobKeys r p x' = some keys')
+    (hreach : ReachableTrace (runTraceMoves r ms)) (hkeys : bobKeys r p x' = some keys')
     (hcmk : consumeMessageKey (bobChain r keys' msg') msg'.counter = some (seed', c'))
     (hv : (DY.X25519.normalizeX25519Key x'.ek).view? DY.DiffieHellman.DhPk.SubF = none)
     (hseed_ak : seed'.AttackerKnows (runTraceMoves r ms))
@@ -754,8 +692,7 @@ private theorem leafB_peel_seed_to_seed0_of_view_none
         (PQXDH.agree x'.ek (setupSecret r 2)) (opk.map (PQXDH.agree x'.ek ·)) ss))
       (Concat.concat pqxdhLabel (litByte 1))).AttackerKnows T := by
     rw [← hrk'_eq]; exact hrk_d_pair.1
-  have hprk_ak : (KdfExtract.kdfExtract zeroSalt
-      (PQXDH.pqxdhIkm (PQXDH.agree (setupPublic r 0) (setupSecret r 2))
+  have hprk_ak : (KdfExtract.kdfExtract zeroSalt (PQXDH.pqxdhIkm (PQXDH.agree (setupPublic r 0) (setupSecret r 2))
         (PQXDH.agree x'.ek (setupSecret r 1))
         (PQXDH.agree x'.ek (setupSecret r 2)) (opk.map (PQXDH.agree x'.ek ·)) ss)).AttackerKnows T :=
     (leafB_peel_bobQ_of_view_none i S g hne msg' hreach hkeys hv hrk'_ak
@@ -796,39 +733,29 @@ theorem rpk_seed_ak_exactRep
     (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
     (hpubcanon : X25519PubCanonical interpretation ∧
       DY.Libsignal.PQXDH.Refinement.X25519TorsionShiftsRejected interpretation)
-    (hmp : MatchedPrefix interpretation r S who g ms acc)
-    (hp : parsePreKeyWire b = some p)
-    (hnk : ¬ KyberMismatchOn interpretation r S g p x')
-    (hct_wire : p.kyberCiphertext = some (kyberKey ct_wire))
-    (hct_len : ct_wire.length = 1568)
-    (hopk_ok : p.preKeyId = none ∨ (r.withOpk = true ∧ p.preKeyId = some r.opkId))
+    (hmp : MatchedPrefix interpretation r S who g ms acc) (hp : parsePreKeyWire b = some p)
+    (hnk : ¬ KyberMismatchOn interpretation r S g p x') (hct_wire : p.kyberCiphertext = some (kyberKey ct_wire))
+    (hct_len : ct_wire.length = 1568) (hopk_ok : p.preKeyId = none ∨ (r.withOpk = true ∧ p.preKeyId = some r.opkId))
     (hx' : x' ∈ preKeyRepresentations interpretation r S g ms b)
     (hnbsc : ¬ BobSessionStartCollidesOrImplicitRejects interpretation r S g ms p x')
-    (hkeys : bobKeys r p x' = some keys')
-    (hparse : parseTrSignalMsg x'.msg = some msg')
+    (hkeys : bobKeys r p x' = some keys') (hparse : parseTrSignalMsg x'.msg = some msg')
     (hcmk : TripleRatchet.consumeMessageKey (bobChain r keys' msg') msg'.counter = some (seed', c'))
     (hspqr : DY.Spqr.spqrRecv (DY.Spqr.spqrInit keys'.pqr TripleRatchet.spqrB2A)
       msg'.pqRatchet (preKeySpqrIndex p) = some (st'', salt'))
-    (hbss : TR.bobSaltSeed r p x' = some (salt', seed'))
-    (hek_len : (gamma interpretation S g x'.ek).length = 32)
+    (hbss : TR.bobSaltSeed r p x' = some (salt', seed')) (hek_len : (gamma interpretation S g x'.ek).length = 32)
     (hek_canon : DY.X25519.leValue ((gamma interpretation S g x'.ek).map BitVec.toNat) < DY.X25519.p25519)
     (hek_notlow : DY.X25519.isLowOrderKey ((gamma interpretation S g x'.ek).map BitVec.toNat) = false ∧
       DY.Libsignal.PQXDH.Refinement.X25519TorsionFree (gamma interpretation S g x'.ek))
     (hlow' : TripleRatchet.x25519LowOrder msg'.ratchetKey = false)
-    (hctr'_le : msg'.counter.toNat ≤ TripleRatchet.maxForwardJumps)
-    (hmac_T_gamma : gamma interpretation S g
-      (TripleRatchet.computeMac (TripleRatchet.trMsgKeys salt' seed').macKey
-        (PQXDH.serializedIk (setupPublic r 0))
+    (hctr'_le : msg'.counter.toNat ≤ TripleRatchet.maxForwardJumps) (hmac_T_gamma : gamma interpretation S g
+      (TripleRatchet.computeMac (TripleRatchet.trMsgKeys salt' seed').macKey (PQXDH.serializedIk (setupPublic r 0))
         (PQXDH.serializedIk (setupPublic r 2)) msg'.wire) =
       gamma interpretation S g msg'.mac)
-    (hdec_wire : interpretation DY.Libsignal.Refinement.aesCbcDecryptSymbol
-      [gamma interpretation S g msg'.ciphertext,
+    (hdec_wire : interpretation DY.Libsignal.Refinement.aesCbcDecryptSymbol [gamma interpretation S g msg'.ciphertext,
        gamma interpretation S g (TripleRatchet.trMsgKeys salt' seed').cipherKey,
        (gamma interpretation S g (TripleRatchet.trMsgKeys salt' seed').iv).take 16] = some pt)
-    (hpq_ne : gamma interpretation S g msg'.pqRatchet ≠ [])
-    (hseed_ak : seed'.AttackerKnows (runTraceMoves r ms)) :
-    ∃ (x : PreKeyRep) (msg : TRSignalMsg) (salt seed pqSalt m : DY.Bytes),
-      x.ct = x'.ct ∧
+    (hpq_ne : gamma interpretation S g msg'.pqRatchet ≠ []) (hseed_ak : seed'.AttackerKnows (runTraceMoves r ms)) :
+    ∃ (x : PreKeyRep) (msg : TRSignalMsg) (salt seed pqSalt m : DY.Bytes), x.ct = x'.ct ∧
       x ∈ preKeyRepresentations interpretation r S g ms b ∧
       PQXDH.isCanonicalKey x.ek = true ∧
       parseTrSignalMsg x.msg = some msg ∧
@@ -838,8 +765,7 @@ theorem rpk_seed_ak_exactRep
       msg.mac = TripleRatchet.computeMac (TripleRatchet.trMsgKeys pqSalt seed).macKey
         (PQXDH.serializedIk (setupPublic r 0))
         (PQXDH.serializedIk (setupPublic r 2)) msg.wire ∧
-      PQXDH.errToOption (DY.SymEnc.symDec
-        (TripleRatchet.trMsgKeys pqSalt seed).cipherKey
+      PQXDH.errToOption (DY.SymEnc.symDec (TripleRatchet.trMsgKeys pqSalt seed).cipherKey
         (TripleRatchet.trMsgKeys pqSalt seed).iv msg.ciphertext) = some m ∧
       gamma interpretation S g m = pt := by
   have hne : r.alice ≠ r.bob := hwf.1
@@ -853,11 +779,9 @@ theorem rpk_seed_ak_exactRep
       rw [hv] at hpv
       exact hpv.symm
     let ek_x := DY.X25519.normalizeX25519Key x'.ek
-    have hek_x_ak : ek_x.AttackerKnows (runTraceMoves r ms) :=
-      attackerKnows_x25519Key hek'_ak
+    have hek_x_ak : ek_x.AttackerKnows (runTraceMoves r ms) := attackerKnows_x25519Key hek'_ak
     have hek_x_gam : gamma interpretation S g ek_x = gamma interpretation S g x'.ek :=
-      leaf_gamma_x25519Key_eq interpretation S g hEq hpubcanon.1 hpubcanon.2
-        x'.ek s.sk hek_key hek_canon hek_notlow.2
+      leaf_gamma_x25519Key_eq interpretation S g hEq hpubcanon.1 hpubcanon.2 x'.ek s.sk hek_key hek_canon hek_notlow.2
     have hdhPk_var : (DY.DiffieHellman.dhPk s.sk).view? DY.X25519.Variant.SubF = none := by
       dsimp only [DY.DiffieHellman.dhPk]
       exact DY.BytesView.view?_pack_eq_none _ _
@@ -893,12 +817,10 @@ theorem rpk_seed_ak_exactRep
       hek_x_ak hek_x_gam hek_x_can hbss0 hseed_ak
   | none =>
     let ek_x := litOf (gamma interpretation S g x'.ek)
-    have hek_x_ak : ek_x.AttackerKnows (runTraceMoves r ms) :=
-      TR.RecvRep.knows_litOf _ _
+    have hek_x_ak : ek_x.AttackerKnows (runTraceMoves r ms) := TR.RecvRep.knows_litOf _ _
     have hek_x_gam : gamma interpretation S g ek_x = gamma interpretation S g x'.ek :=
       TR.RecvRep.gamma_litOf interpretation S g _
-    have hek_x_can : PQXDH.isCanonicalKey ek_x = true :=
-      leaf_isCanonicalKey_litOf _ hek_notlow.1
+    have hek_x_can : PQXDH.isCanonicalKey ek_x = true := leaf_isCanonicalKey_litOf _ hek_notlow.1
     obtain ⟨opk, hsel, hseed0_ak⟩ :=
       leafB_peel_seed_to_seed0_of_view_none interpretation S g hne hreach hkeys hcmk hv hseed_ak hek_x_ak
     let x0 : PreKeyRep := { ek := ek_x, ct := x'.ct, msg := x'.msg }
@@ -911,8 +833,7 @@ theorem rpk_seed_ak_exactRep
         (createChain keys0.rk msg'.ratchetKey (setupSecret r 2)).2 msg'.counter hctr'_le 2
     obtain ⟨st0, salt0, hspqr0, _⟩ :=
       TR.spqrRecv_init_b2a_of_gamma_ne_nil interpretation S g keys0.pqr msg'.pqRatchet (preKeySpqrIndex p) hpq_ne
-    let seed0 := (kdfCk (chainKeyAt (createChain keys0.rk msg'.ratchetKey (setupSecret r 2)).2
-      msg'.counter.toNat)).2
+    let seed0 := (kdfCk (chainKeyAt (createChain keys0.rk msg'.ratchetKey (setupSecret r 2)).2 msg'.counter.toNat)).2
     have hbss0 : TR.bobSaltSeed r p x0 = some (salt0, seed0) := by
       unfold TR.bobSaltSeed TR.bobChain
       have hparse0 : parseTrSignalMsg x0.msg = some msg' := hparse

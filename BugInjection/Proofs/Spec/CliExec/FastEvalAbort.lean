@@ -17,11 +17,13 @@ public import BugInjection.Proofs.Spec.CliExec.RadixMem
 public import BugInjection.Proofs.Spec.CliExec.FastState
 public import BugInjection.Proofs.Spec.CliExec.FastEvalAlu
 public import BugInjection.Proofs.Spec.CliExec.PlacedExecCore
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Spec.CliExec.PlacedExecBatched
 public import BugInjection.Proofs.Spec.CliExec.SyscallSoundnessPlaced
 public import BugInjection.Proofs.Spec.CliExec.PlacedExecSound
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
+public import BugInjection.Proofs.Spec.CliExec.FastEvalAbortCore
 import BugInjection.Proofs.Spec.CliExec.SyscallFsSound
 import BugInjection.Proofs.Spec.CliExec.InstKeepsFrozen
 import BugInjection.Proofs.Spec.CliExec.InitPlacedSound
@@ -56,10 +58,11 @@ set_option autoImplicit false
 open Arm64 (
   AtomicOp CpuProgram CpuState EFAULT_RET EINVAL ESRCH ExecStatus Instr LINUX_SIGABRT Mem Memory
   PID_MAX_LIMIT Program Reg SIGABRT_MASK SIG_DFL SIG_UNBLOCKABLE_MASK SYS_RT_SIGPROCMASK SYS_TGKILL
-  SYS_TKILL State Step Steps Width MemWidth checkRegSPAligned evalAtomicOp evalSvc
-  execBrk execClose execExit execFcntl execFstat execFutex execGetpid execInstWithSvc
-  execMmap execMprotect execMremap execMunmap execOpenat execRead execRtSigprocmask
-  execSetTidAddress execTgkill execTkill execWrite leBytes64
+  SYS_TKILL State Step Steps Width MemWidth checkRegSPAligned evalAtomicOp evalSvcRel
+  execBrk execClose execExit execFcntl execFstat execFutex execGetpid execInstPure
+  execMmapAt execMmapRel execMprotect execMunmap execOpenat execRead execRtSigprocmask
+  execSendSpecific execSetTidAddress execTgkill execTkill execWrite leBytes64 withOpenFd
+  wrapSvcState
 )
 open Arm64.Process (ElfImage ProcessInputs ProcessOutcome)
 open CryptoVerification.SignalSession (CliElfAddrs Inputs cliProcessInputs cliRun cliRunElf filesOf)
@@ -70,14 +73,18 @@ open Symbolic.BugInjection.Proofs.CliExec.RadixMemAux (
 open Symbolic.BugInjection.Proofs.CliExec.RadixMem (FastMem)
 open Symbolic.BugInjection.Proofs.CliExec.FastState (FastState)
 open Symbolic.BugInjection.Proofs.CliExec.FastEvalScalar (
-  fastCheckRegSPAligned fastCheckRegSPAligned_eq writeSized2_setMem_agrees writeSized_setMem_agrees
+  InstStepDet evalSvcRel_iff_of_det fastCheckRegSPAligned fastCheckRegSPAligned_eq
+  writeSized2_setMem_agrees writeSized_setMem_agrees
 )
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecCore (
   FastProgPlaced FastReachablePlacedCore ICachePlacedSound PrebuiltElfPlaced StepEntryPlaced
-  btSetStepPlaced checkFastAborted checkFastAborted_sound checkFastExited checkFastExited0
-  checkFastExited0_sound checkFastExited_sound fastEvalInstPlaced fastRunChunkCachedPlacedCore
-  fastRunChunkCachedPlacedCore_eq fastStepPlacedCore icachePlacedSound_empty
-  initFastStateFromBasePlaced lookupStepEntryPlaced progPlacedDepth progPlacedWordBound
+  btSetStepPlaced checkFastAborted checkFastExited checkFastExited0 fastEvalInstPlaced
+  fastRunChunkCachedPlacedCore fastRunChunkCachedPlacedCore_eq fastStepPlacedCore
+  icachePlacedSound_empty initFastStateFromBasePlacedProcess lookupStepEntryPlaced
+  progPlacedDepth progPlacedWordBound
+)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (
+  checkFastAborted_sound checkFastExited0_sound checkFastExited_sound initFastStateFromBasePlaced
 )
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecBatched (
   fastEvalInstPlacedB fastEvalInstPlaced_eq_batched
@@ -91,14 +98,24 @@ open Symbolic.BugInjection.Proofs.CliExec.SyscallSoundnessPlaced (
   syscall_standard_setTidAddress syscall_standard_write
 )
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSound (
-  FastProgSoundPlaced cliRun_eq_some_of_signaled cliRun_eq_some_of_steps
-  fastReachablePlacedCore_sound keepsFrozen_refl keepsFrozen_trans
+  FastProgSoundPlaced StepDet StepsDet cliRun_eq_some_of_signaled cliRun_eq_some_of_steps
+  fastReachablePlacedCore_sound keepsFrozen_refl keepsFrozen_trans stepDet_of_instStepDet
 )
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (
-  ElfFullSpecPlaced MkCkpt ckptInit headerElfOfFullPlaced initFastStateFromBasePlaced_congr
+  ElfFullSpecPlaced MkCkpt ckptInit headerElfOfFullPlaced initFastStateFromBasePlacedProcess_congr
   prebuiltOfFullPlaced runElfChunkPlacedRHS
 )
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullValidElf)
+open Symbolic.BugInjection.Proofs.CliExec.FastEvalAbortCore (
+  AbortSigState ElfCkptReachablePlacedLse checkElfFinalChunkPlacedAbortedLse
+  checkElfFinalChunkPlacedExited0Lse checkElfFinalChunkPlacedExitedLse fastEvalInstAbort
+  fastEvalInstAbortB fastEvalInstAbortSig fastEvalInstAbortSigB fastEvalInstAbortSig_eq_batched
+  fastEvalInstAbort_eq_batched fastEvalInstAbort_of_placed fastExecAtomicRmw fastExecCas
+  fastExecCasp fastExecLdapr fastExecLdapurStlur fastExecRtSigprocmask fastExecTgkill fastExecTkill
+  fastRunChunkCachedPlacedLse fastRunChunkCachedPlacedLseB fastRunChunkCachedPlacedLse_eq_batched
+  fastRunPow2CachedPlacedAbortSig fastStepCachedPlacedAbortSig runElfChunkPlacedLseLHS
+  runElfChunkPlacedLseLHSB runElfChunkPlacedLseLHS_eq_batched
+)
 open Symbolic.BugInjection.Proofs.CliExec.SyscallFsSound (
   canWrite_congr_perm canWrite_split keepsFrozen_of_cells_eq keepsFrozen_writeBytes
   keepsFrozen_writeSized perm_writeSized_eq
@@ -106,146 +123,16 @@ open Symbolic.BugInjection.Proofs.CliExec.SyscallFsSound (
 open Symbolic.BugInjection.Proofs.CliExec.InstKeepsFrozen (cells_eq_of_keepsFrozen)
 open Symbolic.BugInjection.Proofs.CliExec.ElfRunDirectSound (initFastStateFromBaseElf_sound_of_valid)
 
-/-! ## 1. Pure `FastState` Evaluators for the 5 LSE/RCpc Atomic Opcodes -/
-
-/-- Evaluator for `Instr.cas` (`CAS{A}{L}{B,H}`) on `FastState`, matching `execInstWithSvc`. -/
-@[expose] def fastExecCas (sz : MemWidth) (rs rn rt : Reg) (fs : FastState) : Option FastState :=
-  if !fastCheckRegSPAligned fs rn then
-    none
-  else
-    let ea := fs.readReg64 rn
-    if !sz.isAligned ea then
-      none
-    else if !(fs.mem.canRead ea sz.bytes && fs.mem.canWrite ea sz.bytes) then
-      none
-    else
-      let w : Width := match sz with | .X64 => .W64 | _ => .W32
-      let old := fs.mem.readSized sz false ea
-      let rsv := fs.readReg64 rs
-      let expected : BitVec 64 :=
-        match sz with
-        | .B8 => (rsv.truncate 8).zeroExtend 64
-        | .H16 => (rsv.truncate 16).zeroExtend 64
-        | .W32 => (rsv.truncate 32).zeroExtend 64
-        | .X64 => rsv
-      let fs1 :=
-        if old == expected then fs.setMem (fs.mem.writeSized sz ea (fs.readReg64 rt)) else fs
-      some (fs1.writeReg w rs old).advancePC
-
-/-- Evaluator for `Instr.casp` (`CASP{A}{L}`) on `FastState`, matching `execInstWithSvc`. -/
-@[expose] def fastExecCasp (sz : MemWidth) (rs rs2 rn rt rt2 : Reg) (fs : FastState) :
-    Option FastState :=
-  if !fastCheckRegSPAligned fs rn then
-    none
-  else
-    let ea := fs.readReg64 rn
-    let step : BitVec 64 := BitVec.ofNat 64 sz.bytes
-    if (ea &&& (step + step - 1#64)) != 0#64 then
-      none
-    else if !(fs.mem.canRead ea (2 * sz.bytes) && fs.mem.canWrite ea (2 * sz.bytes)) then
-      none
-    else
-      let w : Width := match sz with | .X64 => .W64 | _ => .W32
-      let old1 := fs.mem.readSized sz false ea
-      let old2 := fs.mem.readSized sz false (ea + step)
-      let cmp := old1 == (fs.readReg w rs) && old2 == (fs.readReg w rs2)
-      let fs1 :=
-        if cmp then
-          fs.setMem ((fs.mem.writeSized sz ea (fs.readReg64 rt)).writeSized sz (ea + step)
-            (fs.readReg64 rt2))
-        else fs
-      some ((fs1.writeReg w rs old1).writeReg w rs2 old2).advancePC
-
-/-- Evaluator for `Instr.atomicRmw` (`LD<op>*`, `ST<op>*`, `SWP*`) on `FastState`, matching
-`execInstWithSvc`. -/
-@[expose] def fastExecAtomicRmw (op : AtomicOp) (sz : MemWidth) (rs rn rt : Reg)
-    (fs : FastState) : Option FastState :=
-  if !fastCheckRegSPAligned fs rn then
-    none
-  else
-    let ea := fs.readReg64 rn
-    if !sz.isAligned ea then
-      none
-    else if !(fs.mem.canRead ea sz.bytes && fs.mem.canWrite ea sz.bytes) then
-      none
-    else
-      let w : Width := match sz with | .X64 => .W64 | _ => .W32
-      let old := fs.mem.readSized sz false ea
-      let new := evalAtomicOp op sz old (fs.readReg64 rs)
-      some ((fs.setMem (fs.mem.writeSized sz ea new)).writeReg w rt old).advancePC
-
-/-- Evaluator for `Instr.ldapr` (`LDAPR*`) on `FastState`, matching `execInstWithSvc`. -/
-@[expose] def fastExecLdapr (sz : MemWidth) (rn rt : Reg) (fs : FastState) : Option FastState :=
-  if !fastCheckRegSPAligned fs rn then
-    none
-  else
-    let ea := fs.readReg64 rn
-    if !sz.isAligned ea then
-      none
-    else if !fs.mem.canRead ea sz.bytes then
-      none
-    else
-      let w : Width := match sz with | .X64 => .W64 | _ => .W32
-      some (fs.writeReg w rt (fs.mem.readSized sz false ea)).advancePC
-
-/-- Evaluator for `Instr.ldapurStlur` (`STLUR*` / `LDAPUR*` / `LDAPURS*`) on `FastState`,
-matching `execInstWithSvc`. -/
-@[expose] def fastExecLdapurStlur (sz : MemWidth) (opc : BitVec 2) (rn rt : Reg)
-    (offset : BitVec 64) (fs : FastState) : Option FastState :=
-  if !fastCheckRegSPAligned fs rn then
-    none
-  else
-    let ea := fs.readReg64 rn + offset
-    if !sz.isAligned ea then
-      none
-    else if opc == 0#2 then
-      if !fs.mem.canWrite ea sz.bytes then
-        none
-      else
-        some (fs.setMem (fs.mem.writeSized sz ea (fs.readReg64 rt))).advancePC
-    else if !fs.mem.canRead ea sz.bytes then
-      none
-    else if opc == 1#2 then
-      let w : Width := match sz with | .X64 => .W64 | _ => .W32
-      some (fs.writeReg w rt (fs.mem.readSized sz false ea)).advancePC
-    else if opc == 2#2 then
-      some (fs.writeReg .W64 rt (fs.mem.readSized sz true ea)).advancePC
-    else
-      some (fs.writeReg .W32 rt (fs.mem.readSized sz true ea)).advancePC
-
-/-- LSE/RCpc-extended instruction evaluator on `FastState`, delegating all other instructions to
-`PlacedExecCore.fastEvalInstPlaced`. -/
-@[expose] def fastEvalInstAbort (inst : Arm64.Instr) (fs : FastState) : Option FastState :=
-  match inst with
-  | .casp sz _acq _rel rs rs2 rn rt rt2 => fastExecCasp sz rs rs2 rn rt rt2 fs
-  | .ldapurStlur sz opc rn rt offset => fastExecLdapurStlur sz opc rn rt offset fs
-  | _ => fastEvalInstPlaced inst fs
-
-/-- Cache-line-batched counterpart of `fastEvalInstAbort`, delegating all other instructions to
-`PlacedExecBatched.fastEvalInstPlacedB`. -/
-@[expose] def fastEvalInstAbortB (inst : Arm64.Instr) (fs : FastState) : Option FastState :=
-  match inst with
-  | .casp sz _acq _rel rs rs2 rn rt rt2 => fastExecCasp sz rs rs2 rn rt rt2 fs
-  | .ldapurStlur sz opc rn rt offset => fastExecLdapurStlur sz opc rn rt offset fs
-  | _ => fastEvalInstPlacedB inst fs
-
-theorem fastEvalInstAbort_eq_batched :
-    fastEvalInstAbort = fastEvalInstAbortB := by
-  funext inst fs
-  cases inst with
-  | casp _ _ _ _ _ _ _ _ => rfl
-  | ldapurStlur _ _ _ _ _ => rfl
-  | _ =>
-    dsimp only [fastEvalInstAbort, fastEvalInstAbortB]
-    exact congrFun (congrFun fastEvalInstPlaced_eq_batched _) fs
-
-theorem fastEvalInstAbort_of_placed {inst : Arm64.Instr} {fs fs' : FastState}
-    (h : fastEvalInstPlaced inst fs = some fs') :
-    fastEvalInstAbort inst fs = some fs' := by
-  cases inst with
-  | casp _ _ _ _ _ _ _ _ => nomatch h
-  | ldapurStlur _ _ _ _ _ => nomatch h
-  | _ => exact h
+export Symbolic.BugInjection.Proofs.CliExec.FastEvalAbortCore (
+  AbortSigState ElfCkptReachablePlacedLse checkElfFinalChunkPlacedAbortedLse
+  checkElfFinalChunkPlacedExited0Lse checkElfFinalChunkPlacedExitedLse fastEvalInstAbort
+  fastEvalInstAbortB fastEvalInstAbortSig fastEvalInstAbortSigB fastEvalInstAbortSig_eq_batched
+  fastEvalInstAbort_eq_batched fastEvalInstAbort_of_placed fastExecAtomicRmw fastExecCas
+  fastExecCasp fastExecLdapr fastExecLdapurStlur fastExecRtSigprocmask fastExecTgkill fastExecTkill
+  fastRunChunkCachedPlacedLse fastRunChunkCachedPlacedLseB fastRunChunkCachedPlacedLse_eq_batched
+  fastRunPow2CachedPlacedAbortSig fastStepCachedPlacedAbortSig runElfChunkPlacedLseLHS
+  runElfChunkPlacedLseLHSB runElfChunkPlacedLseLHS_eq_batched
+)
 
 /-! ## 2. Soundness (`Agrees` + `KeepsFrozen`) for the 5 LSE/RCpc Opcodes -/
 
@@ -291,13 +178,13 @@ private theorem fastExecCasp_branch {c : Bool} {fs1 fs2 : FastState} {s1 s2 : St
       by rw [state_advancePC_mem, state_writeReg_mem, state_writeReg_mem]; exact ht.2⟩
 
 private theorem fastExecCas_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sz : MemWidth} {acq rel : Bool} {rs rn rt : Reg}
+    {sz : MemWidth} {acq rel : Bool} {rs rn rt : Reg}
     (heval : fastExecCas sz rs rn rt fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.cas sz acq rel rs rn rt) s) ∧
-      s.mem.KeepsFrozen (execInstWithSvc svc (.cas sz acq rel rs rn rt) s).mem := by
+    fs'.Agrees (execInstPure (.cas sz acq rel rs rn rt) s) ∧
+      s.mem.KeepsFrozen (execInstPure (.cas sz acq rel rs rn rt) s).mem := by
   unfold fastExecCas at heval
   rw [fastCheckRegSPAligned_eq h, FastState.readReg64_eq h rn] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkRegSPAligned s rn
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -319,13 +206,13 @@ private theorem fastExecCas_sound {fs fs' : FastState} {s : State} (h : fs.Agree
             ⟨h, keepsFrozen_refl s.mem⟩
 
 private theorem fastExecCasp_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sz : MemWidth} {acq rel : Bool} {rs rs2 rn rt rt2 : Reg}
+    {sz : MemWidth} {acq rel : Bool} {rs rs2 rn rt rt2 : Reg}
     (heval : fastExecCasp sz rs rs2 rn rt rt2 fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.casp sz acq rel rs rs2 rn rt rt2) s) ∧
-      s.mem.KeepsFrozen (execInstWithSvc svc (.casp sz acq rel rs rs2 rn rt rt2) s).mem := by
+    fs'.Agrees (execInstPure (.casp sz acq rel rs rs2 rn rt rt2) s) ∧
+      s.mem.KeepsFrozen (execInstPure (.casp sz acq rel rs rs2 rn rt rt2) s).mem := by
   unfold fastExecCasp at heval
   rw [fastCheckRegSPAligned_eq h, FastState.readReg64_eq h rn] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkRegSPAligned s rn
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -358,13 +245,13 @@ private theorem fastExecCasp_sound {fs fs' : FastState} {s : State} (h : fs.Agre
     · simp [hal] at heval
 
 private theorem fastExecAtomicRmw_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {op : AtomicOp} {sz : MemWidth} {acq rel : Bool} {rs rn rt : Reg}
+    {op : AtomicOp} {sz : MemWidth} {acq rel : Bool} {rs rn rt : Reg}
     (heval : fastExecAtomicRmw op sz rs rn rt fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.atomicRmw op sz acq rel rs rn rt) s) ∧
-      s.mem.KeepsFrozen (execInstWithSvc svc (.atomicRmw op sz acq rel rs rn rt) s).mem := by
+    fs'.Agrees (execInstPure (.atomicRmw op sz acq rel rs rn rt) s) ∧
+      s.mem.KeepsFrozen (execInstPure (.atomicRmw op sz acq rel rs rn rt) s).mem := by
   unfold fastExecAtomicRmw at heval
   rw [fastCheckRegSPAligned_eq h, FastState.readReg64_eq h rn] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkRegSPAligned s rn
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -385,13 +272,13 @@ private theorem fastExecAtomicRmw_sound {fs fs' : FastState} {s : State} (h : fs
           exact keepsFrozen_writeSized hcw
 
 private theorem fastExecLdapr_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sz : MemWidth} {rn rt : Reg}
+    {sz : MemWidth} {rn rt : Reg}
     (heval : fastExecLdapr sz rn rt fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.ldapr sz rn rt) s) ∧
-      s.mem.KeepsFrozen (execInstWithSvc svc (.ldapr sz rn rt) s).mem := by
+    fs'.Agrees (execInstPure (.ldapr sz rn rt) s) ∧
+      s.mem.KeepsFrozen (execInstPure (.ldapr sz rn rt) s).mem := by
   unfold fastExecLdapr at heval
   rw [fastCheckRegSPAligned_eq h, FastState.readReg64_eq h rn] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkRegSPAligned s rn
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -409,13 +296,13 @@ private theorem fastExecLdapr_sound {fs fs' : FastState} {s : State} (h : fs.Agr
         exact keepsFrozen_refl s.mem
 
 private theorem fastExecLdapurStlur_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sz : MemWidth} {opc : BitVec 2} {rn rt : Reg} {offset : BitVec 64}
+    {sz : MemWidth} {opc : BitVec 2} {rn rt : Reg} {offset : BitVec 64}
     (heval : fastExecLdapurStlur sz opc rn rt offset fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.ldapurStlur sz opc rn rt offset) s) ∧
-      s.mem.KeepsFrozen (execInstWithSvc svc (.ldapurStlur sz opc rn rt offset) s).mem := by
+    fs'.Agrees (execInstPure (.ldapurStlur sz opc rn rt offset) s) ∧
+      s.mem.KeepsFrozen (execInstPure (.ldapurStlur sz opc rn rt offset) s).mem := by
   unfold fastExecLdapurStlur at heval
   rw [fastCheckRegSPAligned_eq h, FastState.readReg64_eq h rn] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkRegSPAligned s rn
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -460,130 +347,47 @@ private theorem fastExecLdapurStlur_sound {fs fs' : FastState} {s : State} (h : 
           rw [state_advancePC_mem, state_setMem_mem]
           exact keepsFrozen_writeSized hcw
 
-/-- `EvalSoundPlaced` contract (`Agrees` + `KeepsFrozen`) for `fastEvalInstAbort`. -/
+/-- `EvalSoundPlaced` contract (`InstStepDet` + `Agrees` + `KeepsFrozen`) for `fastEvalInstAbort`. -/
 theorem fastEvalInstAbort_sound : EvalSoundPlaced fastEvalInstAbort := by
   intro prog hsvc inst fs fs' s hag heval
   cases inst with
   | casp sz acq rel rs rs2 rn rt rt2 =>
-    simpa only [CpuProgram.evalInst] using fastExecCasp_sound hag (evalSvc prog.svc) heval
+    obtain ⟨hag', hkf⟩ := fastExecCasp_sound hag heval
+    exact ⟨execInstPure _ s, InstStepDet.of_pure (by nofun), hag', hkf⟩
   | ldapurStlur sz opc rn rt offset =>
-    simpa only [CpuProgram.evalInst] using fastExecLdapurStlur_sound hag (evalSvc prog.svc) heval
+    obtain ⟨hag', hkf⟩ := fastExecLdapurStlur_sound hag heval
+    exact ⟨execInstPure _ s, InstStepDet.of_pure (by nofun), hag', hkf⟩
   | _ => exact fastEvalInstPlaced_sound hsvc hag heval
 
-/-! ## 3. Standard LSE-Capable Chunk Runners (for Non-Abort Calls Using LSE Atomics) -/
-
-abbrev fastRunChunkCachedPlacedLse : FastProgPlaced → Nat → FastState → Option FastState :=
-  fastRunChunkCachedPlacedCore fastEvalInstAbort
-
-abbrev fastRunChunkCachedPlacedLseB : FastProgPlaced → Nat → FastState → Option FastState :=
-  fastRunChunkCachedPlacedCore fastEvalInstAbortB
-
-theorem fastRunChunkCachedPlacedLse_eq_batched (fp : FastProgPlaced) (k : Nat) (fs : FastState) :
-    fastRunChunkCachedPlacedLse fp k fs = fastRunChunkCachedPlacedLseB fp k fs := by
-  unfold fastRunChunkCachedPlacedLse fastRunChunkCachedPlacedLseB
-  rw [fastEvalInstAbort_eq_batched]
-
-/-- LSE-capable counterpart of `ElfFullSpecPlacedCore.runElfChunkPlacedLHS`. -/
-@[expose] def runElfChunkPlacedLseLHS (fs : ElfFullSpecPlaced) (inp : Inputs) (k : Nat)
-    (src : MkCkpt) : Option FastState :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
-  | none => none
-  | some fs0 => fastRunChunkCachedPlacedLse pb.prog k (src pb fs0)
-
-/-- Cache-line-batched counterpart of `runElfChunkPlacedLseLHS`. -/
-@[expose] def runElfChunkPlacedLseLHSB (fs : ElfFullSpecPlaced) (inp : Inputs) (k : Nat)
-    (src : MkCkpt) : Option FastState :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
-  | none => none
-  | some fs0 => fastRunChunkCachedPlacedLseB pb.prog k (src pb fs0)
-
-theorem runElfChunkPlacedLseLHS_eq_batched (fs : ElfFullSpecPlaced) (inp : Inputs) (k : Nat)
-    (src : MkCkpt) :
-    runElfChunkPlacedLseLHS fs inp k src = runElfChunkPlacedLseLHSB fs inp k src := by
-  unfold runElfChunkPlacedLseLHS runElfChunkPlacedLseLHSB
-  dsimp only
-  cases initFastStateFromBasePlaced (headerElfOfFullPlaced fs) (prebuiltOfFullPlaced fs) inp with
-  | none => rfl
-  | some fs0 => exact fastRunChunkCachedPlacedLse_eq_batched _ k _
-
-/-- LSE-capable final `.exited 0` chunk checker. -/
-@[expose] def checkElfFinalChunkPlacedExited0Lse (fs : ElfFullSpecPlaced) (inp : Inputs)
-    (k : Nat) (src : MkCkpt) (outStdout : List (BitVec 8))
-    (outFiles : List (String × List (BitVec 8))) : Bool :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
-  | none => false
-  | some fs0 =>
-    match fastRunChunkCachedPlacedLse pb.prog k (src pb fs0) with
-    | none => false
-    | some fsf => checkFastExited0 fsf outStdout outFiles
-
-/-- LSE-capable final `.exited code` chunk checker. -/
-@[expose] def checkElfFinalChunkPlacedExitedLse (fs : ElfFullSpecPlaced) (inp : Inputs)
-    (k : Nat) (src : MkCkpt) (code : BitVec 64) (outStdout : List (BitVec 8))
-    (outFiles : List (String × List (BitVec 8))) : Bool :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
-  | none => false
-  | some fs0 =>
-    match fastRunChunkCachedPlacedLse pb.prog k (src pb fs0) with
-    | none => false
-    | some fsf => checkFastExited fsf code outStdout outFiles
-
-/-- LSE-capable reachability from `fs0` to `dst (prebuiltOfFullPlaced fs) fs0`. -/
-@[expose] def ElfCkptReachablePlacedLse (fs : ElfFullSpecPlaced) (inp : Inputs) (dst : MkCkpt) :
-    Prop :=
-  ∀ fs0 : FastState,
-    initFastStateFromBasePlaced (headerElfOfFullPlaced fs) (prebuiltOfFullPlaced fs) inp =
-      some fs0 →
-    FastReachablePlacedCore fastEvalInstAbort (prebuiltOfFullPlaced fs).prog fs0
-      (dst (prebuiltOfFullPlaced fs) fs0)
-
-theorem ElfCkptReachablePlacedLse.init {fs : ElfFullSpecPlaced} {inp : Inputs} :
-    ElfCkptReachablePlacedLse fs inp ckptInit := by
-  intro fs0 _
-  exact .refl fs0
-
-theorem ElfCkptReachablePlacedLse.step {fs : ElfFullSpecPlaced} {inp : Inputs} {src dst : MkCkpt}
-    {k : Nat}
-    (hprev : ElfCkptReachablePlacedLse fs inp src)
-    (hchunk : runElfChunkPlacedLseLHS fs inp k src = runElfChunkPlacedRHS fs inp dst) :
-    ElfCkptReachablePlacedLse fs inp dst := by
-  intro fs0 hinit
-  have h1 := hprev fs0 hinit
-  unfold runElfChunkPlacedLseLHS runElfChunkPlacedRHS at hchunk
-  dsimp only at hchunk
-  rw [hinit] at hchunk
-  dsimp only at hchunk
-  exact .trans h1 (.pow2 k (fastRunChunkCachedPlacedCore_eq hchunk))
+/-! ## 3. Direct-ELF Soundness for LSE-Capable Checkpoint Chains -/
 
 private theorem reach_of_elfFinalChunkLse_aux
-    {addrs : CliElfAddrs} {elf : ElfImage} {fs : ElfFullSpecPlaced} {inp : Inputs}
+    {addrs : CliElfAddrs} {elf : ElfImage} {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
     {k : Nat} {src : MkCkpt} {checkF : FastState → Bool}
     (hv : ElfFullValidElf addrs elf fs)
-    (hreach : ElfCkptReachablePlacedLse fs inp src)
+    (hreach : ElfCkptReachablePlacedLse fs pinputs src)
     (hok : (let pb := prebuiltOfFullPlaced fs
-            match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
+            match initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
             | none => false
             | some fs0 =>
               match fastRunChunkCachedPlacedLse pb.prog k (src pb fs0) with
               | none => false
               | some fsf => checkF fsf) = true) :
     ∃ (fs0 fsf : FastState),
-      initFastStateFromBasePlaced elf (prebuiltOfFullPlaced fs) inp = some fs0 ∧
+      initFastStateFromBasePlacedProcess elf (prebuiltOfFullPlaced fs) pinputs = some fs0 ∧
       FastReachablePlacedCore fastEvalInstAbort (prebuiltOfFullPlaced fs).prog fs0 fsf ∧
       checkF fsf = true := by
   dsimp only at hok
-  cases hinit_h : initFastStateFromBasePlaced (headerElfOfFullPlaced fs) (prebuiltOfFullPlaced fs) inp with
+  cases hinit_h : initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs)
+      (prebuiltOfFullPlaced fs) pinputs with
   | none => rw [hinit_h] at hok; nomatch hok
   | some fs0 =>
     rw [hinit_h] at hok
     dsimp only at hok
-    have hinit_e : initFastStateFromBasePlaced elf (prebuiltOfFullPlaced fs) inp = some fs0 := by
-      rw [initFastStateFromBasePlaced_congr (e1 := elf) (e2 := headerElfOfFullPlaced fs)
-        (prebuiltOfFullPlaced fs) inp
+    have hinit_e :
+        initFastStateFromBasePlacedProcess elf (prebuiltOfFullPlaced fs) pinputs = some fs0 := by
+      rw [initFastStateFromBasePlacedProcess_congr (e1 := elf) (e2 := headerElfOfFullPlaced fs)
+        (prebuiltOfFullPlaced fs) pinputs
         hv.entry_eq hv.phdrVaddr_eq hv.phent_eq hv.phnum_eq hv.brkStart_eq,
         hinit_h]
     cases hrun : fastRunChunkCachedPlacedLse (prebuiltOfFullPlaced fs).prog k
@@ -597,11 +401,11 @@ private theorem reach_of_elfFinalChunkLse_aux
 /-- Direct-ELF exit soundness for an LSE-capable checkpoint chain terminating with `.exited code`. -/
 theorem cliRunElf_of_elfFinalChunk_exited_lse
     {elf : ElfImage} {addrs : CliElfAddrs}
-    {fs : ElfFullSpecPlaced} {realInp fastInp : Inputs} {k : Nat} {src : MkCkpt}
+    {fs : ElfFullSpecPlaced} {realInp : Inputs} {fastInp : ProcessInputs} {k : Nat} {src : MkCkpt}
     {code : BitVec 64} {realStdout fastStdout : List (BitVec 8)}
     {outFiles : List (String × List (BitVec 8))}
     (hv : ElfFullValidElf addrs elf fs)
-    (hinp : realInp = fastInp)
+    (hinp : cliProcessInputs realInp = fastInp)
     (hstd : realStdout = fastStdout)
     (hreach : ElfCkptReachablePlacedLse fs fastInp src)
     (hok : checkElfFinalChunkPlacedExitedLse fs fastInp k src code fastStdout outFiles = true) :
@@ -618,10 +422,10 @@ theorem cliRunElf_of_elfFinalChunk_exited_lse
 /-- Direct-ELF `.exited 0` soundness for an LSE-capable checkpoint chain. -/
 theorem cliRunElf_eq_of_ckpt_chain_lse
     {elf : ElfImage} {addrs : CliElfAddrs}
-    {fs : ElfFullSpecPlaced} {realInp fastInp : Inputs} {k : Nat} {src : MkCkpt}
+    {fs : ElfFullSpecPlaced} {realInp : Inputs} {fastInp : ProcessInputs} {k : Nat} {src : MkCkpt}
     {realStdout fastStdout : List (BitVec 8)} {outFiles : List (String × List (BitVec 8))}
     (hv : ElfFullValidElf addrs elf fs)
-    (hinp : realInp = fastInp)
+    (hinp : cliProcessInputs realInp = fastInp)
     (hstd : realStdout = fastStdout)
     (hreach : ElfCkptReachablePlacedLse fs fastInp src)
     (hok : checkElfFinalChunkPlacedExited0Lse fs fastInp k src fastStdout outFiles = true) :
@@ -632,10 +436,10 @@ theorem cliRunElf_eq_of_ckpt_chain_lse
 /-- Alias matching `ElfRunDirectSound.cliRunElf_of_elfFinalChunk`. -/
 theorem cliRunElf_of_elfFinalChunk_lse
     {elf : ElfImage} {addrs : CliElfAddrs}
-    {fs : ElfFullSpecPlaced} {realInp fastInp : Inputs} {k : Nat} {src : MkCkpt}
+    {fs : ElfFullSpecPlaced} {realInp : Inputs} {fastInp : ProcessInputs} {k : Nat} {src : MkCkpt}
     {realStdout fastStdout : List (BitVec 8)} {outFiles : List (String × List (BitVec 8))}
     (hv : ElfFullValidElf addrs elf fs)
-    (hinp : realInp = fastInp)
+    (hinp : cliProcessInputs realInp = fastInp)
     (hstd : realStdout = fastStdout)
     (hreach : ElfCkptReachablePlacedLse fs fastInp src)
     (hok : checkElfFinalChunkPlacedExited0Lse fs fastInp k src fastStdout outFiles = true) :
@@ -726,9 +530,6 @@ private theorem sigEq_setPhysMemAvail {s0 s : State} {n : Nat} (h : SigEq s s0) 
 private theorem sigEq_setFs {s0 s : State} {ffs : Arm64.FsState} (h : SigEq s s0) :
     SigEq (s.setFs ffs) s0 := h
 
-private theorem sigEq_nextOracle {s0 s : State} (h : SigEq s s0) :
-    SigEq s.nextOracle s0 := h
-
 private theorem sigEq_stepExclOracle {s0 s : State} (h : SigEq s s0) :
     SigEq s.stepExclOracle s0 := h
 
@@ -781,8 +582,8 @@ private theorem sigEq_applyOpenVerdict {s s0 : State} {v : Arm64.OpenVerdict} (h
   | errno _ => exact h
   | trap _ => exact h
 
-private theorem sigEq_evalSvc {svc : State → State} {s : State} (h : SigEq (svc s) s) :
-    SigEq (evalSvc svc s) s :=
+private theorem sigEq_wrapSvcState {s sRaw : State} (h : SigEq sRaw s) :
+    SigEq (wrapSvcState s sRaw) s :=
   h
 
 local macro "sig_zeta" : tactic =>
@@ -810,7 +611,6 @@ local macro "prove_sigEq" : tactic =>
       | with_reducible apply sigEq_setBrk
       | with_reducible apply sigEq_setPhysMemAvail
       | with_reducible apply sigEq_setFs
-      | with_reducible apply sigEq_nextOracle
       | with_reducible apply sigEq_stepExclOracle
       | with_reducible apply sigEq_appendTrace
       | with_reducible apply sigEq_simdLoadRegs
@@ -827,7 +627,7 @@ attribute [local irreducible]
   CpuState.writeReg64 CpuState.writeReg32 CpuState.writeReg CpuState.writeVReg128 CpuState.writeVReg64
   CpuState.writeVReg32 CpuState.setPC CpuState.advancePC CpuState.setPState CpuState.setFpsr CpuState.orFpsr
   CpuState.setDit CpuState.setMem CpuState.setStatus CpuState.setBrk CpuState.setPhysMemAvail CpuState.setFs
-  CpuState.nextOracle CpuState.stepExclOracle CpuState.appendTrace
+  CpuState.stepExclOracle CpuState.appendTrace
   CpuState.readReg64 CpuState.readReg32 CpuState.readReg CpuState.readVReg128 CpuState.readVReg64 CpuState.readVReg32
   Arm64.simdLoadRegs Arm64.applySimdResult Arm64.applySimdSatResult Arm64.applyOpenVerdict
   Arm64.evalAddSub Arm64.evalLogical Arm64.evalBitfield
@@ -841,7 +641,7 @@ attribute [local irreducible]
   Mem.writeSimdSized Mem.readBytes Mem.writeBytes Mem.allPerm Mem.allAnon
   Mem.canMap Mem.countRw Mem.unmapNonFrozen Mem.mapZero Mem.setPermNonFrozen
   Mem.remapRw Arm64.readCString Arm64.openatPure Arm64.checkOpenFlags
-  Arm64.sanitizeMmapAddr Arm64.encodeLinuxStat Arm64.pageAlignUp Arm64.untaggedAddr
+  Arm64.encodeLinuxStat Arm64.pageAlignUp Arm64.untaggedAddr
   Arm64.FsState.allocFd Arm64.FsState.fdBytes Arm64.FsState.writePos Arm64.FsState.fileBytes
   Arm64.TraceEvent.ofBytes
 
@@ -933,9 +733,8 @@ private theorem execStp_sigEq (w : Width) (rt1 rt2 : Reg) (addr : Arm64.AddrMode
     SigEq (Arm64.execStp w rt1 rt2 addr s) s := by
   unfold Arm64.execStp; prove_sigEq; cases (Arm64.evalAddrMode s addr).2 <;> prove_sigEq
 
-private theorem execInstWithSvc_nonSvc_sigEq (svc : State → State) (inst : Instr) (s : State)
-    (hne : inst ≠ .system false 0#16) :
-    SigEq (execInstWithSvc svc inst s) s := by
+private theorem execInstPure_sigEq (inst : Instr) (s : State) :
+    SigEq (execInstPure inst s) s := by
   cases inst with
   | addSubImm w op rd rn imm12 shift12 => exact execAddSubImm_sigEq w op rd rn imm12 shift12 s
   | addSubShift w op rd rn rm sh amt => exact execAddSubShift_sigEq w op rd rn rm sh amt s
@@ -960,38 +759,29 @@ private theorem execInstWithSvc_nonSvc_sigEq (svc : State → State) (inst : Ins
   | ldp w signed rt1 rt2 addr => exact execLdp_sigEq w signed rt1 rt2 addr s
   | stp w rt1 rt2 addr => exact execStp_sigEq w rt1 rt2 addr s
   | ldnp sz rn rt rt2 offset =>
-    dsimp only [execInstWithSvc]
+    dsimp only [execInstPure]
     exact execLdp_sigEq _ false rt rt2 (.Offset rn offset) s
   | stnp sz rn rt rt2 offset =>
-    dsimp only [execInstWithSvc]
+    dsimp only [execInstPure]
     exact execStp_sigEq _ rt rt2 (.Offset rn offset) s
   | ldrSimd _ _ addr =>
-    dsimp only [execInstWithSvc]; prove_sigEq; cases (Arm64.evalAddrMode s addr).2 <;> prove_sigEq
+    dsimp only [execInstPure]; prove_sigEq; cases (Arm64.evalAddrMode s addr).2 <;> prove_sigEq
   | strSimd _ _ addr =>
-    dsimp only [execInstWithSvc]; prove_sigEq; cases (Arm64.evalAddrMode s addr).2 <;> prove_sigEq
+    dsimp only [execInstPure]; prove_sigEq; cases (Arm64.evalAddrMode s addr).2 <;> prove_sigEq
   | ldpSimd _ _ _ addr =>
-    dsimp only [execInstWithSvc]; prove_sigEq; cases (Arm64.evalAddrMode s addr).2 <;> prove_sigEq
+    dsimp only [execInstPure]; prove_sigEq; cases (Arm64.evalAddrMode s addr).2 <;> prove_sigEq
   | stpSimd _ _ _ addr =>
-    dsimp only [execInstWithSvc]; prove_sigEq; cases (Arm64.evalAddrMode s addr).2 <;> prove_sigEq
+    dsimp only [execInstPure]; prove_sigEq; cases (Arm64.evalAddrMode s addr).2 <;> prove_sigEq
   | simdThreeSame _ u _ _ _ _ _ =>
-    dsimp only [execInstWithSvc]; prove_sigEq
+    dsimp only [execInstPure]; prove_sigEq
     · cases u <;> (split <;> prove_sigEq)
     · prove_sigEq
-  | system isHalt imm =>
-    dsimp only [execInstWithSvc]
-    cases isHalt with
-    | true => simp only [↓reduceIte]; prove_sigEq
-    | false =>
-      have hne0 : imm ≠ 0#16 := fun h => hne (by subst h; rfl)
-      have hbeq : (imm == 0#16) = false := beq_eq_false_iff_ne.mpr hne0
-      simp only [Bool.false_eq_true, ↓reduceIte, hbeq]
-      prove_sigEq
   | _ =>
-    dsimp only [execInstWithSvc]
+    dsimp only [execInstPure]
     prove_sigEq
 
 private theorem execFcntl_sigEq (s : State) : SigEq (execFcntl s) s := by
-  unfold execFcntl; sig_zeta
+  unfold execFcntl withOpenFd; sig_zeta
   apply sigEq_ite; · prove_sigEq
   cases s.fs.fds ((s.readReg32 Reg.x0).zeroExtend 64) <;> prove_sigEq
 
@@ -1006,7 +796,7 @@ private theorem execOpenat_sigEq (s : State) : SigEq (execOpenat s) s := by
   · prove_sigEq
 
 private theorem execClose_sigEq (s : State) : SigEq (execClose s) s := by
-  unfold execClose; sig_zeta
+  unfold execClose withOpenFd; sig_zeta
   apply sigEq_ite; · prove_sigEq
   cases s.fs.fds ((s.readReg32 Reg.x0).zeroExtend 64) <;> prove_sigEq
 
@@ -1022,7 +812,7 @@ private theorem execWrite_sigEq (s : State) : SigEq (execWrite s) s := by
   cases s.fs.fds ((s.readReg32 Reg.x0).zeroExtend 64) <;> prove_sigEq
 
 private theorem execFstat_sigEq (s : State) : SigEq (execFstat s) s := by
-  unfold execFstat; sig_zeta
+  unfold execFstat withOpenFd; sig_zeta
   apply sigEq_ite; · prove_sigEq
   cases s.fs.fds ((s.readReg32 Reg.x0).zeroExtend 64) <;> prove_sigEq
 
@@ -1054,77 +844,95 @@ private theorem execBrk_sigEq (s : State) : SigEq (execBrk s) s := by
 private theorem execMunmap_sigEq (s : State) : SigEq (execMunmap s) s := by
   unfold execMunmap; prove_sigEq
 
-private theorem execMremap_sigEq (s : State) : SigEq (execMremap s) s := by
-  unfold execMremap; prove_sigEq; all_goals (cases Arm64.sanitizeMmapAddr _ _ _ <;> prove_sigEq)
+private theorem execMmapAt_sigEq (s : State) (base : BitVec 64) (size : Nat) (prot : BitVec 64)
+    (baseMem : Memory) (reclaimed : Nat) :
+    SigEq (execMmapAt s base size prot baseMem reclaimed) s := by
+  unfold execMmapAt; prove_sigEq
 
-private theorem execMmap_sigEq (s : State) : SigEq (execMmap s) s := by
-  unfold execMmap; prove_sigEq; all_goals (cases Arm64.sanitizeMmapAddr _ _ _ <;> prove_sigEq)
+private theorem execMmapRel_sigEq {s s' : State} (h : execMmapRel s s') : SigEq s' s := by
+  unfold execMmapRel at h; dsimp only at h
+  split at h
+  · subst h; prove_sigEq
+  · split at h
+    · subst h; prove_sigEq
+    · split at h
+      · split at h
+        · subst h; prove_sigEq
+        · split at h
+          · subst h; prove_sigEq
+          · subst h; exact execMmapAt_sigEq _ _ _ _ _ _
+      · rcases h with ⟨base, _, h⟩ | ⟨_, h⟩
+        · subst h; exact execMmapAt_sigEq _ _ _ _ _ _
+        · subst h; prove_sigEq
 
 private theorem execMprotect_sigEq (s : State) : SigEq (execMprotect s) s := by
   unfold execMprotect; prove_sigEq
 
 end NonSignalPreservation
 
-private theorem fastExecSyscallPlaced_sigEq {fs fs' : FastState} {s : State}
-    (hag : fs.Agrees s) (heval : PlacedExecCore.fastExecSyscallPlaced fs = some fs') :
-    SigEq (Arm64.Syscall.standard s) s := by
+private theorem fastExecSyscallPlaced_sigEq {fs fs' : FastState} {s s' : State}
+    (hag : fs.Agrees s) (heval : PlacedExecCore.fastExecSyscallPlaced fs = some fs')
+    (hs' : Arm64.Syscall.standard s s') :
+    SigEq s' s := by
   unfold PlacedExecCore.fastExecSyscallPlaced at heval
   rw [FastState.readReg64_eq hag Reg.x8] at heval
   dsimp only at heval
   by_cases h25 : (s.readReg64 Reg.x8 == 25#64) = true
-  · rw [syscall_standard_fcntl h25]; exact execFcntl_sigEq s
+  · rw [syscall_standard_fcntl h25] at hs'; subst hs'; exact execFcntl_sigEq s
   · simp only [h25, Bool.false_eq_true, ↓reduceIte] at heval
     by_cases h56 : (s.readReg64 Reg.x8 == 56#64) = true
-    · rw [syscall_standard_openat h56]; exact execOpenat_sigEq s
+    · rw [syscall_standard_openat h56] at hs'; subst hs'; exact execOpenat_sigEq s
     · simp only [h56, Bool.false_eq_true, ↓reduceIte] at heval
       by_cases h57 : (s.readReg64 Reg.x8 == 57#64) = true
-      · rw [syscall_standard_close h57]; exact execClose_sigEq s
+      · rw [syscall_standard_close h57] at hs'; subst hs'; exact execClose_sigEq s
       · simp only [h57, Bool.false_eq_true, ↓reduceIte] at heval
         by_cases h63 : (s.readReg64 Reg.x8 == 63#64) = true
-        · rw [syscall_standard_read h63]; exact execRead_sigEq s
+        · rw [syscall_standard_read h63] at hs'; subst hs'; exact execRead_sigEq s
         · simp only [h63, Bool.false_eq_true, ↓reduceIte] at heval
           by_cases h64 : (s.readReg64 Reg.x8 == 64#64) = true
-          · rw [syscall_standard_write h64]; exact execWrite_sigEq s
+          · rw [syscall_standard_write h64] at hs'; subst hs'; exact execWrite_sigEq s
           · simp only [h64, Bool.false_eq_true, ↓reduceIte] at heval
             by_cases h80 : (s.readReg64 Reg.x8 == 80#64) = true
-            · rw [syscall_standard_fstat h80]; exact execFstat_sigEq s
+            · rw [syscall_standard_fstat h80] at hs'; subst hs'; exact execFstat_sigEq s
             · simp only [h80, Bool.false_eq_true, ↓reduceIte] at heval
               by_cases h93 : (s.readReg64 Reg.x8 == 93#64) = true
-              · rw [syscall_standard_exit h93]; exact execExit_sigEq s
+              · rw [syscall_standard_exit h93] at hs'; subst hs'; exact execExit_sigEq s
               · by_cases h94 : (s.readReg64 Reg.x8 == 94#64) = true
-                · rw [syscall_standard_exitGroup h94]; exact execExit_sigEq s
+                · rw [syscall_standard_exitGroup h94] at hs'; subst hs'; exact execExit_sigEq s
                 · have h934f : ((s.readReg64 Reg.x8 == 93#64) ||
                       (s.readReg64 Reg.x8 == 94#64)) = false := by
                     simp [Bool.eq_false_iff.mpr h93, Bool.eq_false_iff.mpr h94]
                   simp only [h934f, Bool.false_eq_true, ↓reduceIte] at heval
                   by_cases h96 : (s.readReg64 Reg.x8 == 96#64) = true
-                  · rw [syscall_standard_setTidAddress h96]; exact execSetTidAddress_sigEq s
+                  · rw [syscall_standard_setTidAddress h96] at hs'; subst hs'; exact execSetTidAddress_sigEq s
                   · simp only [h96, Bool.false_eq_true, ↓reduceIte] at heval
                     by_cases h98 : (s.readReg64 Reg.x8 == 98#64) = true
-                    · rw [syscall_standard_futex h98]; exact execFutex_sigEq s
+                    · rw [syscall_standard_futex h98] at hs'; subst hs'; exact execFutex_sigEq s
                     · simp only [h98, Bool.false_eq_true, ↓reduceIte] at heval
                       by_cases h172 : (s.readReg64 Reg.x8 == 172#64) = true
-                      · rw [syscall_standard_getpid h172]; exact execGetpid_sigEq s
+                      · rw [syscall_standard_getpid h172] at hs'; subst hs'; exact execGetpid_sigEq s
                       · by_cases h178 : (s.readReg64 Reg.x8 == 178#64) = true
-                        · rw [syscall_standard_gettid h178]; exact execGetpid_sigEq s
+                        · rw [syscall_standard_gettid h178] at hs'; subst hs'; exact execGetpid_sigEq s
                         · have h1728f : ((s.readReg64 Reg.x8 == 172#64) ||
                               (s.readReg64 Reg.x8 == 178#64)) = false := by
                             simp [Bool.eq_false_iff.mpr h172, Bool.eq_false_iff.mpr h178]
                           simp only [h1728f, Bool.false_eq_true, ↓reduceIte] at heval
                           by_cases h214 : (s.readReg64 Reg.x8 == 214#64) = true
-                          · rw [syscall_standard_brk h214]; exact execBrk_sigEq s
+                          · rw [syscall_standard_brk h214] at hs'; subst hs'; exact execBrk_sigEq s
                           · simp only [h214, Bool.false_eq_true, ↓reduceIte] at heval
                             by_cases h215 : (s.readReg64 Reg.x8 == 215#64) = true
-                            · rw [syscall_standard_munmap h215]; exact execMunmap_sigEq s
+                            · rw [syscall_standard_munmap h215] at hs'; subst hs'; exact execMunmap_sigEq s
                             · simp only [h215, Bool.false_eq_true, ↓reduceIte] at heval
                               by_cases h216 : (s.readReg64 Reg.x8 == 216#64) = true
-                              · rw [syscall_standard_mremap h216]; exact execMremap_sigEq s
+                              · simp only [h216, ↓reduceIte,
+                                  Symbolic.BugInjection.Proofs.CliExec.FastSyscalls.fastExecMremap] at heval
+                                nomatch heval
                               · simp only [h216, Bool.false_eq_true, ↓reduceIte] at heval
                                 by_cases h222 : (s.readReg64 Reg.x8 == 222#64) = true
-                                · rw [syscall_standard_mmap h222]; exact execMmap_sigEq s
+                                · rw [syscall_standard_mmap h222] at hs'; exact execMmapRel_sigEq hs'
                                 · simp only [h222, Bool.false_eq_true, ↓reduceIte] at heval
                                   by_cases h226 : (s.readReg64 Reg.x8 == 226#64) = true
-                                  · rw [syscall_standard_mprotect h226]; exact execMprotect_sigEq s
+                                  · rw [syscall_standard_mprotect h226] at hs'; subst hs'; exact execMprotect_sigEq s
                                   · simp only [h226, Bool.false_eq_true, ↓reduceIte] at heval
                                     nomatch heval
 
@@ -1132,247 +940,92 @@ private theorem fastExecSyscallPlaced_sigEq {fs fs' : FastState} {s : State}
 `sigActions` on `Arm64.State`. -/
 theorem fastEvalInstAbort_sig_unchanged
     {prog : Program} (hsvc : prog.svc = Arm64.Syscall.standard)
-    {inst : Instr} {fs fs' : FastState} {s : State}
-    (hag : fs.Agrees s) (heval : fastEvalInstAbort inst fs = some fs') :
-    SigEq (prog.evalInst inst s) s := by
+    {inst : Instr} {fs fs' : FastState} {s s' : State}
+    (hag : fs.Agrees s) (heval : fastEvalInstAbort inst fs = some fs')
+    (hstep : InstStepDet prog inst s s') :
+    SigEq s' s := by
   by_cases hsys : inst = .system false 0#16
   · subst hsys
-    have hev_eq : prog.evalInst (.system false 0#16) s = evalSvc Arm64.Syscall.standard s := by
-      simp only [CpuProgram.evalInst, hsvc, execInstWithSvc, Bool.false_eq_true, ↓reduceIte,
-        beq_self_eq_true]
-    rw [hev_eq]
-    exact sigEq_evalSvc (fastExecSyscallPlaced_sigEq hag heval)
-  · exact execInstWithSvc_nonSvc_sigEq (evalSvc prog.svc) inst s hsys
+    have hiff : ∀ s'', evalSvcRel prog.svc s s'' ↔ s'' = s' := by
+      simpa only [InstStepDet, ↓reduceIte] using hstep
+    obtain ⟨sRaw, hsRaw, rfl⟩ := (hiff s').mpr rfl
+    rw [hsvc] at hsRaw
+    exact sigEq_wrapSvcState (fastExecSyscallPlaced_sigEq hag heval hsRaw)
+  · have hs' : s' = execInstPure inst s := by
+      simpa only [InstStepDet, hsys, ↓reduceIte] using hstep
+    subst hs'
+    exact execInstPure_sigEq inst s
 
-/-! ## 5. Signal-Tracking `AbortSigState` & `rt_sigprocmask` / `tkill` / `tgkill` -/
+/-! ## 5. Soundness of Signal-Tracking `AbortSigState` & `rt_sigprocmask` / `tkill` / `tgkill` -/
 
-/-- `FastState` paired with the per-thread `sigMask` and `sigPending` words needed to step musl's
-native `abort()` -> `raise(SIGABRT)` (`__block_app_sigs` / `tkill` / `__restore_sigs`) chain to
-`.Signaled 6#7` under `Program.pureMem`. -/
-structure AbortSigState where
-  fs         : FastState
-  sigMask    : BitVec 64 := 0#64
-  sigPending : BitVec 64 := 0#64
-
-/-- Extensional agreement of `AbortSigState` with `Arm64.State` under default signal dispositions
-(`sigActions = fun _ => {}`). -/
-@[expose] def AbortSigState.Agrees (st : AbortSigState) (s : State) : Prop :=
-  st.fs.Agrees s ∧
-  st.sigMask = s.sigMask ∧
-  st.sigPending = s.sigPending ∧
-  s.sigActions = fun _ => {}
-
-/-- `SYS_RT_SIGPROCMASK` (`135`) on `AbortSigState` under default signal dispositions (`SIG_DFL`). -/
-@[expose] def fastExecRtSigprocmask (st : AbortSigState) : Option AbortSigState :=
-  let fs := st.fs
-  let how        := fs.readReg32 Reg.x0
-  let set        := fs.readReg64 Reg.x1
-  let oldset     := fs.readReg64 Reg.x2
-  let sigsetsize := fs.readReg64 Reg.x3
-  if sigsetsize != 8#64 then
-    some { st with fs := (fs.writeReg64 Reg.x0 (-EINVAL)).advancePC }
-  else if set != 0#64 && !decide (set.toNat + 8 ≤ 2 ^ 64) then
-    some { st with fs := (fs.writeReg64 Reg.x0 EFAULT_RET).advancePC }
-  else if set != 0#64 && !fs.mem.allPerm (·.r) set 8 then
-    some { st with fs := (fs.writeReg64 Reg.x0 EFAULT_RET).advancePC }
-  else if set != 0#64 && !fs.mem.canRead set 8 then
-    none
-  else if set != 0#64 && how != 0#32 && how != 1#32 && how != 2#32 then
-    some { st with fs := (fs.writeReg64 Reg.x0 (-EINVAL)).advancePC }
-  else
-    let oldMask := st.sigMask
-    let newMask :=
-      if set == 0#64 then oldMask
-      else
-        let m := fs.mem.read64 set
-        (if how == 0#32 then oldMask ||| m
-         else if how == 1#32 then oldMask &&& ~~~m
-         else m) &&& ~~~SIG_UNBLOCKABLE_MASK
-    withForcedBV newMask fun mask' =>
-      let fs2 :=
-        if oldset == 0#64 then
-          (fs.writeReg64 Reg.x0 0#64).advancePC
-        else if !decide (oldset.toNat + 8 ≤ 2 ^ 64) || !fs.mem.canWrite oldset 8 then
-          (fs.writeReg64 Reg.x0 EFAULT_RET).advancePC
-        else
-          ((fs.setMem (fs.mem.writeBytes oldset (leBytes64 oldMask))).writeReg64 Reg.x0 0#64).advancePC
-      let deliverable := st.sigPending &&& ~~~mask'
-      if deliverable == 0#64 then
-        some { fs := fs2, sigMask := mask', sigPending := st.sigPending }
-      else if deliverable == SIGABRT_MASK then
-        withForcedBV (st.sigPending &&& ~~~SIGABRT_MASK) fun pend' =>
-          some { fs := fs2.setStatus (.Signaled 6#7), sigMask := mask', sigPending := pend' }
-      else
-        none
-
-/-- `SYS_TKILL` (`130`) on `AbortSigState` under default signal dispositions (`SIG_DFL`). -/
-@[expose] def fastExecTkill (st : AbortSigState) : Option AbortSigState :=
-  let fs := st.fs
-  let tid := fs.readReg32 Reg.x0
-  let sig := fs.readReg32 Reg.x1
-  if tid.sle 0#32 then
-    some { st with fs := (fs.writeReg64 Reg.x0 (-EINVAL)).advancePC }
-  else if tid != 1#32 then
-    if tid.toNat > PID_MAX_LIMIT then
-      some { st with fs := (fs.writeReg64 Reg.x0 (-ESRCH)).advancePC }
-    else
-      none
-  else if sig.slt 0#32 || sig.toNat > 64 then
-    some { st with fs := (fs.writeReg64 Reg.x0 (-EINVAL)).advancePC }
-  else if sig == 0#32 then
-    some { st with fs := (fs.writeReg64 Reg.x0 0#64).advancePC }
-  else if sig == LINUX_SIGABRT then
-    if (st.sigMask &&& SIGABRT_MASK) != 0#64 then
-      withForcedBV (st.sigPending ||| SIGABRT_MASK) fun pend' =>
-        some {
-          fs := (fs.writeReg64 Reg.x0 0#64).advancePC
-          sigMask := st.sigMask
-          sigPending := pend'
-        }
-    else
-      some { st with fs := fs.setStatus (.Signaled 6#7) }
-  else
-    none
-
-/-- `SYS_TGKILL` (`131`) on `AbortSigState` under default signal dispositions (`SIG_DFL`). -/
-@[expose] def fastExecTgkill (st : AbortSigState) : Option AbortSigState :=
-  let fs := st.fs
-  let tgid := fs.readReg32 Reg.x0
-  let tid  := fs.readReg32 Reg.x1
-  let sig  := fs.readReg32 Reg.x2
-  if tid.sle 0#32 || tgid.sle 0#32 then
-    some { st with fs := (fs.writeReg64 Reg.x0 (-EINVAL)).advancePC }
-  else if tid != 1#32 then
-    if tid.toNat > PID_MAX_LIMIT then
-      some { st with fs := (fs.writeReg64 Reg.x0 (-ESRCH)).advancePC }
-    else
-      none
-  else if tgid != 1#32 then
-    some { st with fs := (fs.writeReg64 Reg.x0 (-ESRCH)).advancePC }
-  else if sig.slt 0#32 || sig.toNat > 64 then
-    some { st with fs := (fs.writeReg64 Reg.x0 (-EINVAL)).advancePC }
-  else if sig == 0#32 then
-    some { st with fs := (fs.writeReg64 Reg.x0 0#64).advancePC }
-  else if sig == LINUX_SIGABRT then
-    if (st.sigMask &&& SIGABRT_MASK) != 0#64 then
-      withForcedBV (st.sigPending ||| SIGABRT_MASK) fun pend' =>
-        some {
-          fs := (fs.writeReg64 Reg.x0 0#64).advancePC
-          sigMask := st.sigMask
-          sigPending := pend'
-        }
-    else
-      some { st with fs := fs.setStatus (.Signaled 6#7) }
-  else
-    none
-
-/-- Signal-tracking instruction evaluator on `AbortSigState` extending `fastEvalInstAbort` with
-`tkill` (`130`), `tgkill` (`131`), and `rt_sigprocmask` (`135`). -/
-@[expose] def fastEvalInstAbortSig (inst : Instr) (st : AbortSigState) : Option AbortSigState :=
-  match inst with
-  | .system false 0#16 =>
-    let nr := st.fs.readReg64 Reg.x8
-    if nr == SYS_TKILL then fastExecTkill st
-    else if nr == SYS_TGKILL then fastExecTgkill st
-    else if nr == SYS_RT_SIGPROCMASK then fastExecRtSigprocmask st
-    else
-      match fastEvalInstAbort (.system false 0#16) st.fs with
-      | some fs' => some { st with fs := fs' }
-      | none => none
-  | _ =>
-    match fastEvalInstAbort inst st.fs with
-    | some fs' => some { st with fs := fs' }
-    | none => none
-
-/-- Cache-line-batched counterpart of `fastEvalInstAbortSig`. -/
-@[expose] def fastEvalInstAbortSigB (inst : Instr) (st : AbortSigState) : Option AbortSigState :=
-  match inst with
-  | .system false 0#16 =>
-    let nr := st.fs.readReg64 Reg.x8
-    if nr == SYS_TKILL then fastExecTkill st
-    else if nr == SYS_TGKILL then fastExecTgkill st
-    else if nr == SYS_RT_SIGPROCMASK then fastExecRtSigprocmask st
-    else
-      match fastEvalInstAbortB (.system false 0#16) st.fs with
-      | some fs' => some { st with fs := fs' }
-      | none => none
-  | _ =>
-    match fastEvalInstAbortB inst st.fs with
-    | some fs' => some { st with fs := fs' }
-    | none => none
-
-theorem fastEvalInstAbortSig_eq_batched :
-    fastEvalInstAbortSig = fastEvalInstAbortSigB := by
-  funext inst st
-  unfold fastEvalInstAbortSig fastEvalInstAbortSigB
-  rw [fastEvalInstAbort_eq_batched]
-
-private theorem syscall_standard_tkill {s : State} (hx8 : (s.readReg64 Reg.x8 == SYS_TKILL) = true) :
-    Arm64.Syscall.standard s = execTkill s := by
+private theorem syscall_standard_tkill {s s' : State}
+    (hx8 : (s.readReg64 Reg.x8 == SYS_TKILL) = true) :
+    Arm64.Syscall.standard s s' ↔ s' = execTkill s := by
   unfold Arm64.Syscall.standard Arm64.Syscall.dispatch; rw [eq_of_beq hx8]; rfl
 
-private theorem syscall_standard_tgkill {s : State} (hx8 : (s.readReg64 Reg.x8 == SYS_TGKILL) = true) :
-    Arm64.Syscall.standard s = execTgkill s := by
+private theorem syscall_standard_tgkill {s s' : State}
+    (hx8 : (s.readReg64 Reg.x8 == SYS_TGKILL) = true) :
+    Arm64.Syscall.standard s s' ↔ s' = execTgkill s := by
   unfold Arm64.Syscall.standard Arm64.Syscall.dispatch; rw [eq_of_beq hx8]; rfl
 
-private theorem syscall_standard_rtSigprocmask {s : State}
+private theorem syscall_standard_rtSigprocmask {s s' : State}
     (hx8 : (s.readReg64 Reg.x8 == SYS_RT_SIGPROCMASK) = true) :
-    Arm64.Syscall.standard s = execRtSigprocmask s := by
+    Arm64.Syscall.standard s s' ↔ s' = execRtSigprocmask s := by
   unfold Arm64.Syscall.standard Arm64.Syscall.dispatch; rw [eq_of_beq hx8]; rfl
 
 private theorem fs_writeReg64_tpidr (fs : FastState) (r : Reg) (v : BitVec 64) :
     (fs.writeReg64 r v).tpidrEl0 = fs.tpidrEl0 := by
-  rcases fs with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
-  cases r <;> (simp only [FastState.writeReg64]; try (split <;> rfl); try rfl)
+  rcases fs with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  cases r <;> (simp only [FastState.writeReg64]; try (split <;> rfl))
 
 private theorem fs_advancePC_tpidr (fs : FastState) : fs.advancePC.tpidrEl0 = fs.tpidrEl0 := by
-  rcases fs with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  rcases fs with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
   simp only [FastState.advancePC, FastState.setPC]; split <;> rfl
 
 private theorem fs_setMem_tpidr (fs : FastState) (fm : FastMem) :
     (fs.setMem fm).tpidrEl0 = fs.tpidrEl0 := by
-  rcases fs with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  rcases fs with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
   rcases fm with ⟨_, _, _⟩; rfl
 
 private theorem fs_setStatus_tpidr (fs : FastState) (st : ExecStatus) :
     (fs.setStatus st).tpidrEl0 = fs.tpidrEl0 := by
   simp [FastState.setStatus, RadixMemAux.withForcedExecStatus_eq, FastState.withFields_eq]
 
-private theorem evalSvc_abortSig_of_agrees {svc : State → State} {st st' : AbortSigState} {s : State}
+private theorem wrapSvcState_abortSig_of_agrees {st st' : AbortSigState} {s sRaw : State}
     (hag : st.fs.Agrees s)
-    (hag' : st'.Agrees (svc s))
-    (hkf : s.mem.KeepsFrozen (svc s).mem)
+    (hag' : st'.Agrees sRaw)
+    (hkf : s.mem.KeepsFrozen sRaw.mem)
     (htpidr : st'.fs.tpidrEl0 = st.fs.tpidrEl0) :
-    st'.Agrees (evalSvc svc s) ∧ s.mem.KeepsFrozen (evalSvc svc s).mem := by
+    st'.Agrees (wrapSvcState s sRaw) ∧ s.mem.KeepsFrozen (wrapSvcState s sRaw).mem := by
   rcases hag' with ⟨hfs', hmask', hpend', hacts'⟩
-  have hmem_ag : st'.fs.mem.Agrees (evalSvc svc s).mem := by
+  have hmem_ag : st'.fs.mem.Agrees (wrapSvcState s sRaw).mem := by
     intro a
-    dsimp only [evalSvc]
+    dsimp only [wrapSvcState]
     by_cases hf : (s.mem.perm a).frozen = true
     · simp only [hf, ↓reduceIte]
       exact (hfs'.mem a).trans (cells_eq_of_keepsFrozen hkf hf)
     · simp only [Bool.eq_false_iff.mpr hf, Bool.false_eq_true, ↓reduceIte]
       exact hfs'.mem a
-  have hkf_eval : s.mem.KeepsFrozen (evalSvc svc s).mem := by
+  have hkf_eval : s.mem.KeepsFrozen (wrapSvcState s sRaw).mem := by
     apply keepsFrozen_of_cells_eq
     intro a hf
-    dsimp only [evalSvc]
+    dsimp only [wrapSvcState]
     have hf' : (s.mem.perm a).frozen = true := hf
     simp only [hf', ↓reduceIte]
   exact ⟨⟨⟨hfs'.regs, hfs'.sp, hfs'.pc, hfs'.pstate, hmem_ag, htpidr.trans hag.tpidrEl0,
-    hfs'.fpsr, hfs'.brkStart, hfs'.brk, hfs'.physMemAvail, hfs'.fs, hfs'.oracle,
-    hfs'.oracleIdx, hfs'.exclFails, hfs'.trace, hfs'.status, hfs'.sigAltStack⟩,
+    hfs'.fpsr, hfs'.brkStart, hfs'.brk, hfs'.physMemAvail, hfs'.fs,
+    hfs'.exclFails, hfs'.trace, hfs'.status, hfs'.sigAltStack⟩,
     hmask', hpend', hacts'⟩, hkf_eval⟩
 
 private theorem fastState_agrees_setSigMask {fs : FastState} {s : State} (h : fs.Agrees s)
     (m : BitVec 64) : fs.Agrees (s.setSigMask m) :=
   ⟨h.regs, h.sp, h.pc, h.pstate, h.mem, h.tpidrEl0, h.fpsr, h.brkStart, h.brk,
-    h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails, h.trace, h.status, h.sigAltStack⟩
+    h.physMemAvail, h.fs, h.exclFails, h.trace, h.status, h.sigAltStack⟩
 
 private theorem fastState_agrees_setSigPending {fs : FastState} {s : State} (h : fs.Agrees s)
     (p : BitVec 64) : fs.Agrees (s.setSigPending p) :=
   ⟨h.regs, h.sp, h.pc, h.pstate, h.mem, h.tpidrEl0, h.fpsr, h.brkStart, h.brk,
-    h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails, h.trace, h.status, h.sigAltStack⟩
+    h.physMemAvail, h.fs, h.exclFails, h.trace, h.status, h.sigAltStack⟩
 
 private theorem fastExecTkill_sound {st st' : AbortSigState} {s : State}
     (hag : st.Agrees s) (heval : fastExecTkill st = some st') :
@@ -1380,8 +1033,9 @@ private theorem fastExecTkill_sound {st st' : AbortSigState} {s : State}
       st'.fs.tpidrEl0 = st.fs.tpidrEl0 := by
   rcases hag with ⟨hfs, hmask, hpend, hacts⟩
   unfold fastExecTkill at heval
-  unfold execTkill
+  unfold execTkill execSendSpecific
   dsimp only at heval ⊢
+  simp only [Bool.or_false]
   rw [FastState.readReg32_eq hfs Reg.x0, FastState.readReg32_eq hfs Reg.x1] at heval
   by_cases h1 : (s.readReg32 Reg.x0).sle 0#32 = true
   · simp only [h1, ↓reduceIte, Option.some.injEq] at heval ⊢; subst heval
@@ -1438,7 +1092,7 @@ private theorem fastExecTgkill_sound {st st' : AbortSigState} {s : State}
       st'.fs.tpidrEl0 = st.fs.tpidrEl0 := by
   rcases hag with ⟨hfs, hmask, hpend, hacts⟩
   unfold fastExecTgkill at heval
-  unfold execTgkill
+  unfold execTgkill execSendSpecific
   dsimp only at heval ⊢
   rw [FastState.readReg32_eq hfs Reg.x0, FastState.readReg32_eq hfs Reg.x1,
       FastState.readReg32_eq hfs Reg.x2] at heval
@@ -1646,12 +1300,16 @@ private theorem fastExecRtSigprocmask_sound {st st' : AbortSigState} {s : State}
               · simp only [Bool.eq_false_iff.mpr hda, Bool.false_eq_true, ↓reduceIte] at heval
                 nomatch heval
 
-/-- Single-step soundness of `fastEvalInstAbortSig` (`AbortSigState.Agrees` + `KeepsFrozen`). -/
+/-- Single-step soundness of `fastEvalInstAbortSig` (`InstStepDet` + `AbortSigState.Agrees` +
+`KeepsFrozen`). -/
 theorem fastEvalInstAbortSig_sound
     {prog : Program} (hsvc : prog.svc = Arm64.Syscall.standard)
     {inst : Instr} {st st' : AbortSigState} {s : State}
     (hag : st.Agrees s) (heval : fastEvalInstAbortSig inst st = some st') :
-    st'.Agrees (prog.evalInst inst s) ∧ s.mem.KeepsFrozen (prog.evalInst inst s).mem := by
+    ∃ s' : State,
+      InstStepDet prog inst s s' ∧
+      st'.Agrees s' ∧
+      s.mem.KeepsFrozen s'.mem := by
   unfold fastEvalInstAbortSig at heval
   cases inst with
   | system isHalt imm =>
@@ -1662,44 +1320,50 @@ theorem fastEvalInstAbortSig_sound
       | none => rw [hf] at heval; nomatch heval
       | some fs' =>
         rw [hf] at heval; injection heval with heq; subst heq
-        obtain ⟨hag', hkf⟩ := fastEvalInstAbort_sound hsvc hag.1 hf
-        obtain ⟨hm, hp, ha⟩ := fastEvalInstAbort_sig_unchanged hsvc hag.1 hf
-        exact ⟨⟨hag', hag.2.1.trans hm.symm, hag.2.2.1.trans hp.symm, ha.trans hag.2.2.2⟩, hkf⟩
+        obtain ⟨s', hdet, hag', hkf⟩ := fastEvalInstAbort_sound hsvc hag.1 hf
+        obtain ⟨hm, hp, ha⟩ := fastEvalInstAbort_sig_unchanged hsvc hag.1 hf hdet
+        exact ⟨s', hdet, ⟨hag', hag.2.1.trans hm.symm, hag.2.2.1.trans hp.symm, ha.trans hag.2.2.2⟩,
+          hkf⟩
     | false =>
       by_cases h0 : imm = 0#16
       · subst h0
         dsimp only at heval
-        have hev_eq : prog.evalInst (.system false 0#16) s = evalSvc Arm64.Syscall.standard s := by
-          simp only [CpuProgram.evalInst, hsvc, execInstWithSvc, Bool.false_eq_true, ↓reduceIte,
-            beq_self_eq_true]
-        rw [hev_eq]
         rw [FastState.readReg64_eq hag.1 Reg.x8] at heval
         by_cases htk : (s.readReg64 Reg.x8 == SYS_TKILL) = true
         · simp only [htk, ↓reduceIte] at heval
           obtain ⟨hag', hkf, htp⟩ := fastExecTkill_sound hag heval
-          rw [← syscall_standard_tkill htk] at hag' hkf
-          exact evalSvc_abortSig_of_agrees hag.1 hag' hkf htp
+          have hrel : ∀ sRaw, prog.svc s sRaw ↔ sRaw = execTkill s := by
+            intro sRaw; rw [hsvc]; exact syscall_standard_tkill htk
+          obtain ⟨hagW, hkfW⟩ := wrapSvcState_abortSig_of_agrees hag.1 hag' hkf htp
+          exact ⟨wrapSvcState s (execTkill s),
+            InstStepDet.of_svc_det (evalSvcRel_iff_of_det hrel), hagW, hkfW⟩
         · simp only [Bool.eq_false_iff.mpr htk, Bool.false_eq_true, ↓reduceIte] at heval
           by_cases htg : (s.readReg64 Reg.x8 == SYS_TGKILL) = true
           · simp only [htg, ↓reduceIte] at heval
             obtain ⟨hag', hkf, htp⟩ := fastExecTgkill_sound hag heval
-            rw [← syscall_standard_tgkill htg] at hag' hkf
-            exact evalSvc_abortSig_of_agrees hag.1 hag' hkf htp
+            have hrel : ∀ sRaw, prog.svc s sRaw ↔ sRaw = execTgkill s := by
+              intro sRaw; rw [hsvc]; exact syscall_standard_tgkill htg
+            obtain ⟨hagW, hkfW⟩ := wrapSvcState_abortSig_of_agrees hag.1 hag' hkf htp
+            exact ⟨wrapSvcState s (execTgkill s),
+              InstStepDet.of_svc_det (evalSvcRel_iff_of_det hrel), hagW, hkfW⟩
           · simp only [Bool.eq_false_iff.mpr htg, Bool.false_eq_true, ↓reduceIte] at heval
             by_cases hsp : (s.readReg64 Reg.x8 == SYS_RT_SIGPROCMASK) = true
             · simp only [hsp, ↓reduceIte] at heval
               obtain ⟨hag', hkf, htp⟩ := fastExecRtSigprocmask_sound hag heval
-              rw [← syscall_standard_rtSigprocmask hsp] at hag' hkf
-              exact evalSvc_abortSig_of_agrees hag.1 hag' hkf htp
+              have hrel : ∀ sRaw, prog.svc s sRaw ↔ sRaw = execRtSigprocmask s := by
+                intro sRaw; rw [hsvc]; exact syscall_standard_rtSigprocmask hsp
+              obtain ⟨hagW, hkfW⟩ := wrapSvcState_abortSig_of_agrees hag.1 hag' hkf htp
+              exact ⟨wrapSvcState s (execRtSigprocmask s),
+                InstStepDet.of_svc_det (evalSvcRel_iff_of_det hrel), hagW, hkfW⟩
             · simp only [Bool.eq_false_iff.mpr hsp, Bool.false_eq_true, ↓reduceIte] at heval
               cases hf : fastEvalInstAbort (.system false 0#16) st.fs with
               | none => rw [hf] at heval; nomatch heval
               | some fs' =>
                 rw [hf] at heval; injection heval with heq; subst heq
-                rw [← hev_eq]
-                obtain ⟨hag', hkf⟩ := fastEvalInstAbort_sound hsvc hag.1 hf
-                obtain ⟨hm, hp, ha⟩ := fastEvalInstAbort_sig_unchanged hsvc hag.1 hf
-                exact ⟨⟨hag', hag.2.1.trans hm.symm, hag.2.2.1.trans hp.symm, ha.trans hag.2.2.2⟩,
+                obtain ⟨s', hdet, hag', hkf⟩ := fastEvalInstAbort_sound hsvc hag.1 hf
+                obtain ⟨hm, hp, ha⟩ := fastEvalInstAbort_sig_unchanged hsvc hag.1 hf hdet
+                exact ⟨s', hdet,
+                  ⟨hag', hag.2.1.trans hm.symm, hag.2.2.1.trans hp.symm, ha.trans hag.2.2.2⟩,
                   hkf⟩
       · have hneq : (imm == 0#16) = false := beq_eq_false_iff_ne.mpr h0
         dsimp only at heval
@@ -1709,65 +1373,22 @@ theorem fastEvalInstAbortSig_sound
           | none => rw [hf] at heval; nomatch heval
           | some fs' =>
             rw [hf] at heval; injection heval with heq; subst heq
-            obtain ⟨hag', hkf⟩ := fastEvalInstAbort_sound hsvc hag.1 hf
-            obtain ⟨hm, hp, ha⟩ := fastEvalInstAbort_sig_unchanged hsvc hag.1 hf
-            exact ⟨⟨hag', hag.2.1.trans hm.symm, hag.2.2.1.trans hp.symm, ha.trans hag.2.2.2⟩, hkf⟩
+            obtain ⟨s', hdet, hag', hkf⟩ := fastEvalInstAbort_sound hsvc hag.1 hf
+            obtain ⟨hm, hp, ha⟩ := fastEvalInstAbort_sig_unchanged hsvc hag.1 hf hdet
+            exact ⟨s', hdet,
+              ⟨hag', hag.2.1.trans hm.symm, hag.2.2.1.trans hp.symm, ha.trans hag.2.2.2⟩, hkf⟩
   | _ =>
     dsimp only at heval
     cases hf : fastEvalInstAbort _ st.fs with
     | none => rw [hf] at heval; nomatch heval
     | some fs' =>
       rw [hf] at heval; injection heval with heq; subst heq
-      obtain ⟨hag', hkf⟩ := fastEvalInstAbort_sound hsvc hag.1 hf
-      obtain ⟨hm, hp, ha⟩ := fastEvalInstAbort_sig_unchanged hsvc hag.1 hf
-      exact ⟨⟨hag', hag.2.1.trans hm.symm, hag.2.2.1.trans hp.symm, ha.trans hag.2.2.2⟩, hkf⟩
+      obtain ⟨s', hdet, hag', hkf⟩ := fastEvalInstAbort_sound hsvc hag.1 hf
+      obtain ⟨hm, hp, ha⟩ := fastEvalInstAbort_sig_unchanged hsvc hag.1 hf hdet
+      exact ⟨s', hdet,
+        ⟨hag', hag.2.1.trans hm.symm, hag.2.2.1.trans hp.symm, ha.trans hag.2.2.2⟩, hkf⟩
 
-/-! ## 6. Cached `AbortSigState` Runners for Native-`SIGABRT` Final Chunks -/
-
-/-- Single-step runner on `AbortSigState` populating instruction cache `ic`. -/
-@[expose] def fastStepCachedPlacedAbortSig
-    (evalS : Instr → AbortSigState → Option AbortSigState)
-    (fp : FastProgPlaced) (ic : BinTree StepEntryPlaced) (st : AbortSigState) :
-    Option (BinTree StepEntryPlaced × AbortSigState) :=
-  match st.fs.status with
-  | .Running =>
-    let va := st.fs.pc.toNat
-    if Nat.beq (Nat.mod va 4) 0 && Nat.blt (Nat.div va 4) progPlacedWordBound then
-      let idx := Nat.div va 4
-      match btGet progPlacedDepth ic idx with
-      | some (.instr inst) =>
-        match evalS inst st with
-        | some st' => some (ic, st')
-        | none => none
-      | some .unmapped => none
-      | none =>
-        let e := lookupStepEntryPlaced fp idx
-        withForcedBinTree (btSetStepPlaced ic idx e) fun ic' =>
-          match e with
-          | .instr inst =>
-            match evalS inst st with
-            | some st' => some (ic', st')
-            | none => none
-          | .unmapped => none
-    else
-      none
-  | _ => none
-
-/-- Execute up to `2 ^ k` steps on `AbortSigState` by recursive doubling, populating `ic`. -/
-@[expose] def fastRunPow2CachedPlacedAbortSig
-    (evalS : Instr → AbortSigState → Option AbortSigState) (fp : FastProgPlaced) :
-    Nat → BinTree StepEntryPlaced → AbortSigState → Option (BinTree StepEntryPlaced × AbortSigState)
-  | 0, ic, st =>
-    match st.fs.status with
-    | .Running => fastStepCachedPlacedAbortSig evalS fp ic st
-    | _ => some (ic, st)
-  | k + 1, ic, st =>
-    match st.fs.status with
-    | .Running =>
-      match fastRunPow2CachedPlacedAbortSig evalS fp k ic st with
-      | some (ic1, st1) => fastRunPow2CachedPlacedAbortSig evalS fp k ic1 st1
-      | none => none
-    | _ => some (ic, st)
+/-! ## 6. Cached `AbortSigState` Soundness for Native-`SIGABRT` Final Chunks -/
 
 /-- Single-step soundness + cache preservation for `fastStepCachedPlacedAbortSig`. -/
 theorem fastStepCachedPlacedAbortSig_sound
@@ -1780,7 +1401,7 @@ theorem fastStepCachedPlacedAbortSig_sound
     (hstep : fastStepCachedPlacedAbortSig fastEvalInstAbortSig fp ic st = some (ic', st')) :
     ICachePlacedSound fp ic' ∧
     ∃ s' : State,
-      Step Program.pureMem s s' ∧
+      StepDet Program.pureMem s s' ∧
       st'.Agrees s' ∧
       m0.KeepsFrozen s'.mem := by
   unfold fastStepCachedPlacedAbortSig at hstep
@@ -1811,9 +1432,10 @@ theorem fastStepCachedPlacedAbortSig_sound
           | some st1 =>
             rw [hev] at hstep
             injection hstep with hp; injection hp with h1 h2; subst h1 h2
-            obtain ⟨hag', hkf1⟩ := fastEvalInstAbortSig_sound (prog := Program.pureMem) rfl hag hev
+            obtain ⟨s', hdet, hag', hkf1⟩ :=
+              fastEvalInstAbortSig_sound (prog := Program.pureMem) rfl hag hev
             rw [hag.1.pc] at hspec
-            exact ⟨hic, Program.pureMem.evalInst inst s, Step.exec h_run hspec, hag',
+            exact ⟨hic, s', stepDet_of_instStepDet h_run hspec hdet, hag',
               keepsFrozen_trans hkf hkf1⟩
       | none =>
         rw [hget] at hstep
@@ -1843,9 +1465,10 @@ theorem fastStepCachedPlacedAbortSig_sound
           | some st1 =>
             rw [hev] at hstep
             injection hstep with hp; injection hp with h1 h2; subst h1 h2
-            obtain ⟨hag', hkf1⟩ := fastEvalInstAbortSig_sound (prog := Program.pureMem) rfl hag hev
+            obtain ⟨s', hdet, hag', hkf1⟩ :=
+              fastEvalInstAbortSig_sound (prog := Program.pureMem) rfl hag hev
             rw [hag.1.pc] at hspec
-            exact ⟨hic_new, Program.pureMem.evalInst inst s, Step.exec h_run hspec, hag',
+            exact ⟨hic_new, s', stepDet_of_instStepDet h_run hspec hdet, hag',
               keepsFrozen_trans hkf hkf1⟩
     · nomatch hstep
   all_goals nomatch hstep
@@ -1942,25 +1565,13 @@ theorem fastRunPow2CachedPlacedAbortSig_mono
       injection h with hp; injection hp with h1 _; subst h1
       intro _ _ hnone; exact hnone
 
-/-- Final `.aborted` (empty-stdout `SIGABRT`) chunk checker using `fastEvalInstAbortSig`. -/
-@[expose] def checkElfFinalChunkPlacedAbortedLse (fs : ElfFullSpecPlaced) (inp : Inputs)
-    (k : Nat) (src : MkCkpt) : Bool :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
-  | none => false
-  | some fs0 =>
-    match fastRunPow2CachedPlacedAbortSig fastEvalInstAbortSig pb.prog k .empty
-        { fs := src pb fs0, sigMask := 0#64, sigPending := 0#64 } with
-    | none => false
-    | some (_, stf) => checkFastAborted stf.fs
-
 /-- Single-step soundness of `fastStepPlacedCore fastEvalInstAbort` with `SigEq` preservation. -/
 theorem fastStepPlacedCore_abort_sound_sig
     {fp : FastProgPlaced} {m0 : Memory} {fs1 fs2 : FastState} {s1 : State}
     (hfp : FastProgSoundPlaced fp m0)
     (hag1 : fs1.Agrees s1) (hkf1 : m0.KeepsFrozen s1.mem)
     (hst1 : fastStepPlacedCore fastEvalInstAbort fp fs1 = some fs2) :
-    ∃ s2 : State, Step Program.pureMem s1 s2 ∧ fs2.Agrees s2 ∧
+    ∃ s2 : State, StepDet Program.pureMem s1 s2 ∧ fs2.Agrees s2 ∧
       m0.KeepsFrozen s2.mem ∧ SigEq s2 s1 := by
   unfold fastStepPlacedCore at hst1
   cases hrun : fs1.status <;> rw [hrun] at hst1
@@ -1977,9 +1588,10 @@ theorem fastStepPlacedCore_abort_sound_sig
       | unmapped => rw [hget] at hst1; nomatch hst1
       | instr inst =>
         rw [hget] at hst1 hspec
-        obtain ⟨hag2, hkf2⟩ := fastEvalInstAbort_sound (prog := Program.pureMem) rfl hag1 hst1
-        have hsig2 := fastEvalInstAbort_sig_unchanged (prog := Program.pureMem) rfl hag1 hst1
-        exact ⟨Program.pureMem.evalInst inst s1, Step.exec hsrun hspec, hag2,
+        obtain ⟨s2, hdet, hag2, hkf2⟩ :=
+          fastEvalInstAbort_sound (prog := Program.pureMem) rfl hag1 hst1
+        have hsig2 := fastEvalInstAbort_sig_unchanged (prog := Program.pureMem) rfl hag1 hst1 hdet
+        exact ⟨s2, stepDet_of_instStepDet hsrun hspec hdet, hag2,
           keepsFrozen_trans hkf1 hkf2, hsig2⟩
     · nomatch hst1
   all_goals nomatch hst1
@@ -1991,20 +1603,20 @@ private theorem fastReachablePlacedAbort_sig_sound
     (hag : fs0.Agrees s0)
     (hkf : m0.KeepsFrozen s0.mem) :
     ∃ sf : State,
-      Steps Program.pureMem s0 sf ∧
+      StepsDet Program.pureMem s0 sf ∧
       fsf.Agrees sf ∧
       m0.KeepsFrozen sf.mem ∧
       SigEq sf s0 := by
   have hstep_sig : ∀ {fs1 fs2 : FastState} {s1 : State},
       fs1.Agrees s1 → m0.KeepsFrozen s1.mem →
       fastStepPlacedCore fastEvalInstAbort fp fs1 = some fs2 →
-      ∃ s2 : State, Step Program.pureMem s1 s2 ∧ fs2.Agrees s2 ∧
+      ∃ s2 : State, StepDet Program.pureMem s1 s2 ∧ fs2.Agrees s2 ∧
         m0.KeepsFrozen s2.mem ∧ SigEq s2 s1 :=
     fun hag1 hkf1 hst1 => fastStepPlacedCore_abort_sound_sig hfp hag1 hkf1 hst1
   have hsteps_sig : ∀ {fuel : Nat} {fs1 fs2 : FastState} {s1 : State},
       fs1.Agrees s1 → m0.KeepsFrozen s1.mem →
       PlacedExecCore.fastRunStepsPlacedCore fastEvalInstAbort fuel fp fs1 = some fs2 →
-      ∃ s2 : State, Steps Program.pureMem s1 s2 ∧ fs2.Agrees s2 ∧
+      ∃ s2 : State, StepsDet Program.pureMem s1 s2 ∧ fs2.Agrees s2 ∧
         m0.KeepsFrozen s2.mem ∧ SigEq s2 s1 := by
     intro fuel
     induction fuel with
@@ -2030,7 +1642,7 @@ private theorem fastReachablePlacedAbort_sig_sound
   have hpow2_sig : ∀ {k : Nat} {fs1 fs2 : FastState} {s1 : State},
       fs1.Agrees s1 → m0.KeepsFrozen s1.mem →
       PlacedExecCore.fastRunPow2PlacedCore fastEvalInstAbort fp k fs1 = some fs2 →
-      ∃ s2 : State, Steps Program.pureMem s1 s2 ∧ fs2.Agrees s2 ∧
+      ∃ s2 : State, StepsDet Program.pureMem s1 s2 ∧ fs2.Agrees s2 ∧
         m0.KeepsFrozen s2.mem ∧ SigEq s2 s1 := by
     intro k
     induction k with
@@ -2054,10 +1666,7 @@ private theorem fastReachablePlacedAbort_sig_sound
           rw [hmid] at hrun
           obtain ⟨sm, hst1, hagm, hkfm, hsigm⟩ := ih hag1 hkf1 hmid
           obtain ⟨sf, hst2, hagf, hkff, hsigf⟩ := ih hagm hkfm hrun
-          have htrans : ∀ {a b c : State}, Steps Program.pureMem a b → Steps Program.pureMem b c →
-              Steps Program.pureMem a c := by
-            intro a b c hab hbc; induction hab with | refl => exact hbc | step hs _ ih => exact .step hs (ih hbc)
-          exact ⟨sf, htrans hst1 hst2, hagf, hkff, hsigf.trans hsigm⟩
+          exact ⟨sf, hst1.trans hst2, hagf, hkff, hsigf.trans hsigm⟩
       all_goals
         injection hrun with hrun; subst hrun
         exact ⟨s1, .refl s1, hag1, hkf1, SigEq.refl s1⟩
@@ -2068,10 +1677,7 @@ private theorem fastReachablePlacedAbort_sig_sound
   | trans _ _ ih1 ih2 =>
     obtain ⟨sm, hst1, hagm, hkfm, hsigm⟩ := ih1 hag hkf
     obtain ⟨sf, hst2, hagf, hkff, hsigf⟩ := ih2 hagm hkfm
-    have htrans : ∀ {a b c : State}, Steps Program.pureMem a b → Steps Program.pureMem b c →
-        Steps Program.pureMem a c := by
-      intro a b c hab hbc; induction hab with | refl => exact hbc | step hs _ ih => exact .step hs (ih hbc)
-    exact ⟨sf, htrans hst1 hst2, hagf, hkff, hsigf.trans hsigm⟩
+    exact ⟨sf, hst1.trans hst2, hagf, hkff, hsigf.trans hsigm⟩
 
 private theorem fastRunPow2CachedPlacedAbortSig_steps_sound
     {fp : FastProgPlaced} {m0 : Memory} {k : Nat}
@@ -2082,7 +1688,7 @@ private theorem fastRunPow2CachedPlacedAbortSig_steps_sound
     (hkf : m0.KeepsFrozen s.mem)
     (hrun : fastRunPow2CachedPlacedAbortSig fastEvalInstAbortSig fp k ic st = some (ic', stf)) :
     ICachePlacedSound fp ic' ∧
-    ∃ sf : State, Steps Program.pureMem s sf ∧ stf.Agrees sf ∧ m0.KeepsFrozen sf.mem := by
+    ∃ sf : State, StepsDet Program.pureMem s sf ∧ stf.Agrees sf ∧ m0.KeepsFrozen sf.mem := by
   induction k generalizing ic ic' st stf s with
   | zero =>
     unfold fastRunPow2CachedPlacedAbortSig at hrun
@@ -2104,10 +1710,7 @@ private theorem fastRunPow2CachedPlacedAbortSig_steps_sound
         rw [hmid] at hrun
         obtain ⟨hic1, s1, hst1, hag1, hkf1⟩ := ih hic hag hkf hmid
         obtain ⟨hic2, sf, hst2, hagf, hkff⟩ := ih hic1 hag1 hkf1 hrun
-        have htrans : ∀ {a b c : State}, Steps Program.pureMem a b → Steps Program.pureMem b c →
-            Steps Program.pureMem a c := by
-          intro a b c hab hbc; induction hab with | refl => exact hbc | step hs _ ih => exact .step hs (ih hbc)
-        exact ⟨hic2, sf, htrans hst1 hst2, hagf, hkff⟩
+        exact ⟨hic2, sf, hst1.trans hst2, hagf, hkff⟩
     all_goals
       injection hrun with hp; injection hp with h1 h2; subst h1 h2
       exact ⟨hic, s, .refl s, hag, hkf⟩
@@ -2116,24 +1719,25 @@ private theorem fastRunPow2CachedPlacedAbortSig_steps_sound
 using `fastEvalInstAbortSig` on the final chunk. -/
 theorem cliRunElf_of_elfFinalChunk_aborted_lse
     {elf : ElfImage} {addrs : CliElfAddrs}
-    {fs : ElfFullSpecPlaced} {realInp fastInp : Inputs} {k : Nat} {src : MkCkpt}
+    {fs : ElfFullSpecPlaced} {realInp : Inputs} {fastInp : ProcessInputs} {k : Nat} {src : MkCkpt}
     (hv : ElfFullValidElf addrs elf fs)
-    (hinp : realInp = fastInp)
+    (hinp : cliProcessInputs realInp = fastInp)
     (hreach : ElfCkptReachablePlacedLse fs fastInp src)
     (hok : checkElfFinalChunkPlacedAbortedLse fs fastInp k src = true) :
     cliRunElf elf addrs realInp = some .aborted := by
   subst hinp
   unfold checkElfFinalChunkPlacedAbortedLse at hok
   dsimp only at hok
-  cases hinit_h : initFastStateFromBasePlaced (headerElfOfFullPlaced fs) (prebuiltOfFullPlaced fs)
-      realInp with
+  cases hinit_h : initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs)
+      (prebuiltOfFullPlaced fs) (cliProcessInputs realInp) with
   | none => rw [hinit_h] at hok; nomatch hok
   | some fs0 =>
     rw [hinit_h] at hok
     dsimp only at hok
     have hinit_e : initFastStateFromBasePlaced elf (prebuiltOfFullPlaced fs) realInp = some fs0 := by
-      rw [initFastStateFromBasePlaced_congr (e1 := elf) (e2 := headerElfOfFullPlaced fs)
-        (prebuiltOfFullPlaced fs) realInp
+      unfold initFastStateFromBasePlaced
+      rw [initFastStateFromBasePlacedProcess_congr (e1 := elf) (e2 := headerElfOfFullPlaced fs)
+        (prebuiltOfFullPlaced fs) (cliProcessInputs realInp)
         hv.entry_eq hv.phdrVaddr_eq hv.phent_eq hv.phnum_eq hv.brkStart_eq,
         hinit_h]
     cases hrun : fastRunPow2CachedPlacedAbortSig fastEvalInstAbortSig (prebuiltOfFullPlaced fs).prog
@@ -2154,10 +1758,7 @@ theorem cliRunElf_of_elfFinalChunk_aborted_lse
         fastRunPow2CachedPlacedAbortSig_steps_sound hfp
           (icachePlacedSound_empty _) hagm_sig hkfm hrun
       obtain ⟨hst, hout⟩ := checkFastAborted_sound hagf_sig.1 hok
-      have htrans : ∀ {a b c : State}, Steps Program.pureMem a b → Steps Program.pureMem b c →
-          Steps Program.pureMem a c := by
-        intro a b c hab hbc; induction hab with | refl => exact hbc | step hs _ ih => exact .step hs (ih hbc)
-      exact cliRun_eq_some_of_signaled hload (htrans hst1 hst2) hst hout
+      exact cliRun_eq_some_of_signaled hload (hst1.trans hst2) hst hout
 
 end
 

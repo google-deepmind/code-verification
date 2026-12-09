@@ -52,8 +52,7 @@ theorem a2b_quietPre {r : ProtocolSetup} {ms₀ pre : List Move}
 
 theorem a2b_quietPost {r : ProtocolSetup} {ms₀ pre post : List Move} {m : Move}
     (hpost : MovesFrom InvisibleNoEffect (m.next (runMoves pre (runTraceMoves r ms₀)).1) post) :
-    XplQuiet.QuietExt (runTraceMoves r (ms₀ ++ pre ++ [m]))
-      (runTraceMoves r (ms₀ ++ (pre ++ m :: post))) := by
+    XplQuiet.QuietExt (runTraceMoves r (ms₀ ++ pre ++ [m])) (runTraceMoves r (ms₀ ++ (pre ++ m :: post))) := by
   rw [show ms₀ ++ (pre ++ m :: post) = ms₀ ++ pre ++ [m] ++ post by simp,
     TR.runTrace_append (ms₁ := ms₀ ++ pre ++ [m]), TR.runTrace_snoc, TR.runTrace_append]
   exact XplQuiet.quietExt_of_movesFrom _ post (movesFrom_mono (fun _ _ h => h.2) _ _ hpost)

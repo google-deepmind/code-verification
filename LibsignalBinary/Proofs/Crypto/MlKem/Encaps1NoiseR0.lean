@@ -45,10 +45,10 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1NoiseR0
 
 open Arm64 (leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   MachineRegs SepProp Dfrac Entails Reaches AbiCallOk StackBelow regsOwn ptsTo ptsToUninit
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (memset_uninit_sym_ok)
 open LibsignalBinary.Generated.Crypto (
   libcrux_ml_kem_cst16_off30Atom libcrux_ml_kem_cst16_off40Atom libcrux_ml_kem_cst16_off50Atom
@@ -249,12 +249,12 @@ private theorem step_ser_p2_rodata_a {onExit : ProcessOutcome → Prop} {pl : Li
     let plR := shiftPlSub pl (subRelId 218) encapsulate1SerializedAtom.id 0x33f0
     Reaches onExit (plR.atomAddr (subAtomRel 218 p2RodataBytes p2RodataRelocs).id)
       (CodeAtomLoaded (subAtomRel 218 p2RodataBytes p2RodataRelocs) plR ∗
-        Carbon.RODataAtomLoaded libcrux_ml_kem_cst16_off30Atom plR ∗
-        Carbon.RODataAtomLoaded libcrux_ml_kem_cst16_off40Atom plR ∗
-        Carbon.RODataAtomLoaded libcrux_ml_kem_cst16_off50Atom plR ∗
-        Carbon.RODataAtomLoaded libcrux_ml_kem_cst16_off60Atom plR ∗
-        Carbon.RODataAtomLoaded libcrux_ml_kem_cst16_off70Atom plR ∗
-        Carbon.RODataAtomLoaded libcrux_ml_kem_cst16_offc0Atom plR ∗
+        AtomSep.RODataAtomLoaded libcrux_ml_kem_cst16_off30Atom plR ∗
+        AtomSep.RODataAtomLoaded libcrux_ml_kem_cst16_off40Atom plR ∗
+        AtomSep.RODataAtomLoaded libcrux_ml_kem_cst16_off50Atom plR ∗
+        AtomSep.RODataAtomLoaded libcrux_ml_kem_cst16_off60Atom plR ∗
+        AtomSep.RODataAtomLoaded libcrux_ml_kem_cst16_off70Atom plR ∗
+        AtomSep.RODataAtomLoaded libcrux_ml_kem_cst16_offc0Atom plR ∗
         regsOwn rb ∗ ptsToUninit (sp + 0x840#64) 16 ∗
         ptsToUninit (sp + 0x8b0#64) 16 ∗ ptsToUninit (sp + 0x8c0#64) 16 ∗
         ptsToUninit (sp + 0x8d0#64) 16 ∗ ptsToUninit (sp + 0x8e0#64) 16 ∗
@@ -290,8 +290,8 @@ private theorem step_ser_p2_rodata_a {onExit : ProcessOutcome → Prop} {pl : Li
   refine bind_regs (by sep_cancel; exact Entails.refl _) fun rbMid hrMid => ?_
   refine Reaches.mono_pre (by sep_cancel) (hcont rbMid ?_)
   rw [hrMid, hrb_eq]
-  dsimp only [p2RoMidRegs, Carbon.ObjLink.LinkPlacement.resolveTarget,
-    Carbon.ObjLink.LinkPlacement.targetBase]
+  dsimp only [p2RoMidRegs, AtomSep.ObjLink.LinkPlacement.resolveTarget,
+    AtomSep.ObjLink.LinkPlacement.targetBase]
   try simp only [BitVec.add_zero]
   rfl
 
@@ -309,13 +309,13 @@ private theorem step_ser_p2_rodata_b {onExit : ProcessOutcome → Prop} {pl : Li
     let plR := shiftPlSub pl (subRelId 218) encapsulate1SerializedAtom.id 0x33f0
     Reaches onExit (plR.atomAddr (subAtomRel 218 p2RodataBytes p2RodataRelocs).id + 0x11c#64)
       (CodeAtomLoaded (subAtomRel 218 p2RodataBytes p2RodataRelocs) plR ∗ Encaps1CbdRoCtxB plR ∗
-        Carbon.RODataAtomLoaded libcrux_ml_kem_cst16_off80Atom plR ∗
-        Carbon.RODataAtomLoaded libcrux_ml_kem_cst16_off90Atom plR ∗
-        Carbon.RODataAtomLoaded libcrux_ml_kem_cst16_offa0Atom plR ∗
-        Carbon.RODataAtomLoaded libcrux_ml_kem_cst16_offb0Atom plR ∗
-        Carbon.RODataAtomLoaded libcrux_ml_kem_cst16_offd0Atom plR ∗
-        Carbon.RODataAtomLoaded libcrux_ml_kem_cst16_offe0Atom plR ∗
-        Carbon.RODataAtomLoaded libcrux_ml_kem_cst16_offf0Atom plR ∗
+        AtomSep.RODataAtomLoaded libcrux_ml_kem_cst16_off80Atom plR ∗
+        AtomSep.RODataAtomLoaded libcrux_ml_kem_cst16_off90Atom plR ∗
+        AtomSep.RODataAtomLoaded libcrux_ml_kem_cst16_offa0Atom plR ∗
+        AtomSep.RODataAtomLoaded libcrux_ml_kem_cst16_offb0Atom plR ∗
+        AtomSep.RODataAtomLoaded libcrux_ml_kem_cst16_offd0Atom plR ∗
+        AtomSep.RODataAtomLoaded libcrux_ml_kem_cst16_offe0Atom plR ∗
+        AtomSep.RODataAtomLoaded libcrux_ml_kem_cst16_offf0Atom plR ∗
         regsOwn (p2RoMidRegs rb plR sp prf0 prf2) ∗
         ptsToUninit (sp + 0x5a0#64) 16 ∗ ptsToUninit (sp + 0x5b0#64) 16 ∗
         uninitSlots16 sp 0x750 15 ∗
@@ -345,7 +345,7 @@ private theorem step_ser_p2_rodata_b {onExit : ProcessOutcome → Prop} {pl : Li
   have hrOut : rbEnd = p2OuterRegs rbEnd pl sp 0 := by
     rw [hrEnd]; dsimp only [p2OuterRegs, plR, shiftPlSub]
     simp only [Nat.mul_zero, BitVec.add_zero, BitVec.add_assoc]; rfl
-  have hro (atom : Carbon.ObjLink.ObjDataAtom)
+  have hro (atom : AtomSep.ObjLink.ObjDataAtom)
       (h : leBytes128 (word128OfBytesLE atom.bytes 0) = atom.bytes := by decide) := h
   refine Reaches.mono_pre ?_ (hcont rbEnd)
   rw [← hrOut]; unfold cbd2CstSlots
@@ -391,10 +391,10 @@ theorem step_ser_p2_rodata {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       Encaps1LoadedCtx pl ∗
       Encaps1CbdRoCtxB (shiftPlSub pl (subRelId 218) encapsulate1SerializedAtom.id 0x33f0) ∗
       Encaps1CbdRoCtxA (shiftPlSub pl (subRelId 218) encapsulate1SerializedAtom.id 0x33f0) := by
-    refine ((dup_ctx_roData hRoA).trans (Carbon.sepConj_mono_left _ (dup_ctx_roData hRoB))).trans ?_
-    simp only [Carbon.sepConj_assoc]; exact Entails.refl _
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ hDupRo) ?_
-  simp only [Carbon.sepConj_assoc]
+    refine ((dup_ctx_roData hRoA).trans (AtomSep.sepConj_mono_left _ (dup_ctx_roData hRoB))).trans ?_
+    simp only [AtomSep.sepConj_assoc]; exact Entails.refl _
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ hDupRo) ?_
+  simp only [AtomSep.sepConj_assoc]
   refine enter_subAtomRel 218 0x33f0 0x248 p2RodataBytes p2RodataRelocs ?_
   refine forget_ptsTo_at (addr := sp + 0x8b0#64) (bs := descBs) ?_
   rw [hdesc, show (32 : Nat) = 16 + 16 from rfl, sp_uninit_split sp 0x8b0 16 16,

@@ -67,11 +67,9 @@ open DY.Libsignal.TripleRatchet.Cheval
 
 /-- `PostCompromiseSecurity` parameterized by the trace query `Q`. -/
 def PostCompromiseSecurityWith (Q : TestTracePredicates → Prop) : Prop :=
-  ∀ tr : ExecTrace, tr.Reachable reachability →
-    Q (mkTestTracePredicates tr)
+  ∀ tr : ExecTrace, tr.Reachable reachability → Q (mkTestTracePredicates tr)
 
-theorem postCompromiseSecurityWith_real :
-    PostCompromiseSecurityWith PCSQueryP ↔ PostCompromiseSecurity :=
+theorem postCompromiseSecurityWith_real : PostCompromiseSecurityWith PCSQueryP ↔ PostCompromiseSecurity :=
   forall₂_congr fun tr _ => (pcsQuery_iff_test tr _).symm
 
 theorem PostCompromiseSecurityWith.mono {Q Q' : TestTracePredicates → Prop}
@@ -81,256 +79,151 @@ theorem PostCompromiseSecurityWith.mono {Q Q' : TestTracePredicates → Prop}
 
 /-! ## Disjunct-drop and boundary mutants -/
 
+private def PCSQueryGen (D1 : TestTracePredicates → Bytes → Prop) (D2 : TestTracePredicates → Bytes → Prop)
+    (D3 : TestTracePredicates → Bytes → Bytes → Prop) (D4 : TestTracePredicates → Bytes → Bytes → Bytes → Prop)
+    (P : TestTracePredicates) : Prop :=
+  ∀ mk rk_prev ownSk peerSk, P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
+    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
+    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
+    D1 P mk ∨ D2 P mk ∨ D3 P rk_heal mk ∨ D4 P rk_prev ownSk peerSk
+
+private abbrev d1Real (P : TestTracePredicates) (mk : Bytes) : Prop := P.Compromised mk
+private abbrev d2Real (P : TestTracePredicates) (mk : Bytes) : Prop := ∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck
+private abbrev d3Real (P : TestTracePredicates) (rk_heal mk : Bytes) : Prop :=
+  ∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk
+private abbrev d4Real (P : TestTracePredicates) (rk_prev ownSk peerSk : Bytes) : Prop :=
+  (∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧ (P.Compromised ownSk ∨ P.Compromised peerSk)
+
 section DisjunctAndBoundaryMutants
 
 def PCSQuery_mkWith (D1 : TestTracePredicates → Bytes → Prop) (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    D1 P mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+  PCSQueryGen D1 d2Real d3Real d4Real P
 
 theorem pcsQuery_mkWith_real (P : TestTracePredicates) :
     PCSQuery_mkWith (fun P mk => P.Compromised mk) P ↔ PCSQueryP P := Iff.rfl
 
 def PCSQuery_withoutMK (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
+  ∀ mk rk_prev ownSk peerSk, P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
     let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
     (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+    d2Real P mk ∨ d3Real P rk_heal mk ∨ d4Real P rk_prev ownSk peerSk
 
 theorem pcsQuery_withoutMK_iff (P : TestTracePredicates) :
     PCSQuery_withoutMK P ↔ PCSQuery_mkWith (fun _ _ => False) P := by
-  simp [PCSQuery_withoutMK, PCSQuery_mkWith]
+  simp [PCSQuery_withoutMK, PCSQuery_mkWith, PCSQueryGen]
 
-def PostCompromiseSecurity_withoutMK : Prop :=
-  PostCompromiseSecurityWith PCSQuery_withoutMK
+def PostCompromiseSecurity_withoutMK : Prop := PostCompromiseSecurityWith PCSQuery_withoutMK
 
 def PCSQuery_ckWith (D2 : TestTracePredicates → Bytes → Prop) (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    D2 P mk ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+  PCSQueryGen d1Real D2 d3Real d4Real P
 
 theorem pcsQuery_ckWith_real (P : TestTracePredicates) :
     PCSQuery_ckWith (fun P mk => ∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) P ↔ PCSQueryP P :=
   Iff.rfl
 
 def PCSQuery_withoutCK (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
+  ∀ mk rk_prev ownSk peerSk, P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
     let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
     (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+    d1Real P mk ∨ d3Real P rk_heal mk ∨ d4Real P rk_prev ownSk peerSk
 
 theorem pcsQuery_withoutCK_iff (P : TestTracePredicates) :
     PCSQuery_withoutCK P ↔ PCSQuery_ckWith (fun _ _ => False) P := by
-  simp [PCSQuery_withoutCK, PCSQuery_ckWith]
+  simp [PCSQuery_withoutCK, PCSQuery_ckWith, PCSQueryGen]
 
-def PostCompromiseSecurity_withoutCK : Prop :=
-  PostCompromiseSecurityWith PCSQuery_withoutCK
+def PostCompromiseSecurity_withoutCK : Prop := PostCompromiseSecurityWith PCSQuery_withoutCK
 
 def PCSQuery_rkPostWith (D3 : TestTracePredicates → Bytes → Bytes → Prop) (P : TestTracePredicates) :
-    Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    D3 P rk_heal mk ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+    Prop := PCSQueryGen d1Real d2Real D3 d4Real P
 
-theorem pcsQuery_rkPostWith_real (P : TestTracePredicates) :
-    PCSQuery_rkPostWith
-      (fun P rk_heal mk =>
-        ∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧
-          P.Compromised rk) P ↔ PCSQueryP P := Iff.rfl
+theorem pcsQuery_rkPostWith_real (P : TestTracePredicates) : PCSQuery_rkPostWith (fun P rk_heal mk =>
+          ∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk) P ↔
+      PCSQueryP P := Iff.rfl
 
 def PCSQuery_withoutRKPost (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
+  ∀ mk rk_prev ownSk peerSk, P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
     let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
     (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+    d1Real P mk ∨ d2Real P mk ∨ d4Real P rk_prev ownSk peerSk
 
 theorem pcsQuery_withoutRKPost_iff (P : TestTracePredicates) :
     PCSQuery_withoutRKPost P ↔ PCSQuery_rkPostWith (fun _ _ _ => False) P := by
-  simp [PCSQuery_withoutRKPost, PCSQuery_rkPostWith]
+  simp [PCSQuery_withoutRKPost, PCSQuery_rkPostWith, PCSQueryGen]
 
 def PCSQuery_rkPostDescWith (R : Bytes → Bytes → Prop) (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, R rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+  PCSQueryGen d1Real d2Real
+    (fun P rk_heal mk => ∃ rk ck, R rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk)
+    d4Real P
 
 theorem pcsQuery_rkPostDescWith_real (P : TestTracePredicates) :
     PCSQuery_rkPostDescWith RootDescends P ↔ PCSQueryP P := Iff.rfl
 
 def PCSQuery_rkPostStrict (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, (RootDescends rk_heal rk ∧ rk ≠ rk_heal) ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧
-      P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+  PCSQuery_rkPostDescWith (fun rk_heal rk => RootDescends rk_heal rk ∧ rk ≠ rk_heal) P
 
-theorem pcsQuery_rkPostStrict_def (P : TestTracePredicates) :
-    PCSQuery_rkPostStrict P ↔
+theorem pcsQuery_rkPostStrict_def (P : TestTracePredicates) : PCSQuery_rkPostStrict P ↔
       PCSQuery_rkPostDescWith (fun rk_heal rk => RootDescends rk_heal rk ∧ rk ≠ rk_heal) P :=
   Iff.rfl
 
-def PostCompromiseSecurity_withoutRKPost : Prop :=
-  PostCompromiseSecurityWith PCSQuery_withoutRKPost
-
-def PostCompromiseSecurity_rkPostStrict : Prop :=
-  PostCompromiseSecurityWith PCSQuery_rkPostStrict
+def PostCompromiseSecurity_withoutRKPost : Prop := PostCompromiseSecurityWith PCSQuery_withoutRKPost
+def PostCompromiseSecurity_rkPostStrict : Prop := PostCompromiseSecurityWith PCSQuery_rkPostStrict
 
 def PCSQuery_rkPreShareWith (S : TestTracePredicates → Bytes → Bytes → Prop) (P : TestTracePredicates) :
     Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧ S P ownSk peerSk)
+  PCSQueryGen d1Real d2Real d3Real
+    (fun P rk_prev ownSk peerSk => (∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧ S P ownSk peerSk) P
 
 theorem pcsQuery_rkPreShareWith_real (P : TestTracePredicates) :
     PCSQuery_rkPreShareWith (fun P ownSk peerSk => P.Compromised ownSk ∨ P.Compromised peerSk) P ↔
       PCSQueryP P := Iff.rfl
 
 def PCSQuery_withoutRKPreOwn (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      P.Compromised peerSk)
+  PCSQuery_rkPreShareWith (fun P _ peerSk => P.Compromised peerSk) P
 
-theorem pcsQuery_withoutRKPreOwn_def (P : TestTracePredicates) :
-    PCSQuery_withoutRKPreOwn P ↔
+theorem pcsQuery_withoutRKPreOwn_def (P : TestTracePredicates) : PCSQuery_withoutRKPreOwn P ↔
       PCSQuery_rkPreShareWith (fun P _ peerSk => P.Compromised peerSk) P := Iff.rfl
 
 def PCSQuery_withoutRKPrePeer (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      P.Compromised ownSk)
+  PCSQuery_rkPreShareWith (fun P ownSk _ => P.Compromised ownSk) P
 
-theorem pcsQuery_withoutRKPrePeer_def (P : TestTracePredicates) :
-    PCSQuery_withoutRKPrePeer P ↔
+theorem pcsQuery_withoutRKPrePeer_def (P : TestTracePredicates) : PCSQuery_withoutRKPrePeer P ↔
       PCSQuery_rkPreShareWith (fun P ownSk _ => P.Compromised ownSk) P := Iff.rfl
 
 def PCSQuery_rkPreWith (D4 : TestTracePredicates → Bytes → Bytes → Bytes → Prop)
-    (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk) ∨
-    D4 P rk_prev ownSk peerSk
+    (P : TestTracePredicates) : Prop := PCSQueryGen d1Real d2Real d3Real D4 P
 
-theorem pcsQuery_rkPreWith_real (P : TestTracePredicates) :
-    PCSQuery_rkPreWith
-      (fun P rk_prev ownSk peerSk =>
-        (∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-          (P.Compromised ownSk ∨ P.Compromised peerSk)) P ↔ PCSQueryP P := Iff.rfl
+theorem pcsQuery_rkPreWith_real (P : TestTracePredicates) : PCSQuery_rkPreWith (fun P rk_prev ownSk peerSk =>
+          (∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧ (P.Compromised ownSk ∨ P.Compromised peerSk)) P ↔
+      PCSQueryP P := Iff.rfl
 
 def PCSQuery_withoutRKPre (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
+  ∀ mk rk_prev ownSk peerSk, P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
     let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
     (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk)
+    d1Real P mk ∨ d2Real P mk ∨ d3Real P rk_heal mk
 
 theorem pcsQuery_withoutRKPre_iff (P : TestTracePredicates) :
     PCSQuery_withoutRKPre P ↔ PCSQuery_rkPreWith (fun _ _ _ _ => False) P := by
-  simp [PCSQuery_withoutRKPre, PCSQuery_rkPreWith]
+  simp [PCSQuery_withoutRKPre, PCSQuery_rkPreWith, PCSQueryGen]
 
 def PCSQuery_rkPreDescWith (R : Bytes → Bytes → Prop) (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk) ∨
-    ((∃ rk, R rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+  PCSQueryGen d1Real d2Real d3Real (fun P rk_prev ownSk peerSk =>
+      (∃ rk, R rk rk_prev ∧ P.Compromised rk) ∧ (P.Compromised ownSk ∨ P.Compromised peerSk)) P
 
 theorem pcsQuery_rkPreDescWith_real (P : TestTracePredicates) :
     PCSQuery_rkPreDescWith RootDescends P ↔ PCSQueryP P := Iff.rfl
 
 def PCSQuery_rkPreStrict (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk) ∨
-    ((∃ rk, (RootDescends rk rk_prev ∧ rk ≠ rk_prev) ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+  PCSQuery_rkPreDescWith (fun rk rk_prev => RootDescends rk rk_prev ∧ rk ≠ rk_prev) P
 
-theorem pcsQuery_rkPreStrict_def (P : TestTracePredicates) :
-    PCSQuery_rkPreStrict P ↔
+theorem pcsQuery_rkPreStrict_def (P : TestTracePredicates) : PCSQuery_rkPreStrict P ↔
       PCSQuery_rkPreDescWith (fun rk rk_prev => RootDescends rk rk_prev ∧ rk ≠ rk_prev) P :=
   Iff.rfl
 
-def PostCompromiseSecurity_withoutRKPreOwn : Prop :=
-  PostCompromiseSecurityWith PCSQuery_withoutRKPreOwn
-
-def PostCompromiseSecurity_withoutRKPrePeer : Prop :=
-  PostCompromiseSecurityWith PCSQuery_withoutRKPrePeer
-
-def PostCompromiseSecurity_withoutRKPre : Prop :=
-  PostCompromiseSecurityWith PCSQuery_withoutRKPre
-
-def PostCompromiseSecurity_rkPreStrict : Prop :=
-  PostCompromiseSecurityWith PCSQuery_rkPreStrict
+def PostCompromiseSecurity_withoutRKPreOwn : Prop := PostCompromiseSecurityWith PCSQuery_withoutRKPreOwn
+def PostCompromiseSecurity_withoutRKPrePeer : Prop := PostCompromiseSecurityWith PCSQuery_withoutRKPrePeer
+def PostCompromiseSecurity_withoutRKPre : Prop := PostCompromiseSecurityWith PCSQuery_withoutRKPre
+def PostCompromiseSecurity_rkPreStrict : Prop := PostCompromiseSecurityWith PCSQuery_rkPreStrict
 
 /-- Dropping `P.Compromised mk` from `PCSQuery` is refuted on `trMK`, where only the skipped
 post-heal message key `mkB0` is exposed. -/
@@ -488,22 +381,14 @@ end DisjunctAndBoundaryMutants
 section DescentMutants
 
 def PCSQuery_rkPreDirect (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧
-      P.Compromised rk) ∨
-    (P.Compromised rk_prev ∧ (P.Compromised ownSk ∨ P.Compromised peerSk))
+  PCSQueryGen d1Real d2Real d3Real
+    (fun P rk_prev ownSk peerSk => P.Compromised rk_prev ∧ (P.Compromised ownSk ∨ P.Compromised peerSk)) P
 
 theorem pcsQuery_rkPreDirect_iff (P : TestTracePredicates) :
     PCSQuery_rkPreDirect P ↔ PCSQuery_rkPreDescWith Eq P := by
-  simp [PCSQuery_rkPreDirect, PCSQuery_rkPreDescWith]
+  simp [PCSQuery_rkPreDirect, PCSQuery_rkPreDescWith, PCSQueryGen]
 
-def PostCompromiseSecurity_rkPreDirect : Prop :=
-  PostCompromiseSecurityWith PCSQuery_rkPreDirect
+def PostCompromiseSecurity_rkPreDirect : Prop := PostCompromiseSecurityWith PCSQuery_rkPreDirect
 
 /-- Restricting pre-heal root descent to `rk = rk_prev` is refuted on `trDC`, where `stA0.rk`
 (parent of `rk_prev = stB1.rk`), `dhsA`, and `dhsA2` are exposed without exposing `stB1.rk`. -/
@@ -515,60 +400,41 @@ theorem not_PostCompromiseSecurity_rkPreDirect : ¬ PostCompromiseSecurity_rkPre
   rcases hPCS trDC trDC_reach mkA4_0 stB1.rk dhsA2 dhsB1 trDC_messageKey trDC_knows
       trDC_honestDH_dhsA2 trDC_honestDH_dhsB1 hHeal with
     hComp | ⟨ck, hDM, hComp⟩ | ⟨rk, _, hDesc, _, _, hComp⟩ | ⟨hComp, _⟩
-  · have h0 := trDC_compromised_saltDepth hComp
-    rw [saltDepth_mkA4_0] at h0; omega
-  · have hDM' : DerivesMsgKey ck (kdfCk (createChain stB1.rk (dhPk dhsB1) dhsA2).2).2 := by
-      rw [← stA4_cks_eq]; exact hDM
-    have hck := eq_of_derivesMsgKey_createChain_zero hDM'
+  · have h0 := trDC_compromised_saltDepth hComp; rw [saltDepth_mkA4_0] at h0; omega
+  · have hck := eq_of_derivesMsgKey_createChain_zero (by rw [mkA4_0, stA4_cks_eq] at hDM; exact hDM)
     have h0 := trDC_compromised_saltDepth hComp
     rw [hck, saltDepth_createChain_snd, saltDepth_stB1_rk] at h0; omega
   · have h1 := saltDepth_le_of_rootDescends hDesc
     change saltDepth (createChain stB1.rk (dhPk dhsB1) dhsA2).1 ≤ saltDepth rk at h1
     rw [saltDepth_createChain_fst, saltDepth_stB1_rk] at h1
     have h0 := trDC_compromised_saltDepth hComp; omega
-  · have h0 := trDC_compromised_saltDepth hComp
-    rw [saltDepth_stB1_rk] at h0; omega
+  · have h0 := trDC_compromised_saltDepth hComp; rw [saltDepth_stB1_rk] at h0; omega
 
 def PCSQuery_rkPostDirect (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, rk = rk_heal ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+  PCSQuery_rkPostDescWith (fun rk_heal rk => rk = rk_heal) P
 
 theorem pcsQuery_rkPostDirect_def (P : TestTracePredicates) :
-    PCSQuery_rkPostDirect P ↔ PCSQuery_rkPostDescWith (fun rk_heal rk => rk = rk_heal) P :=
-  Iff.rfl
+    PCSQuery_rkPostDirect P ↔ PCSQuery_rkPostDescWith (fun rk_heal rk => rk = rk_heal) P := Iff.rfl
 
-def PostCompromiseSecurity_rkPostDirect : Prop :=
-  PostCompromiseSecurityWith PCSQuery_rkPostDirect
+def PostCompromiseSecurity_rkPostDirect : Prop := PostCompromiseSecurityWith PCSQuery_rkPostDirect
 
 /-- Restricting post-heal root descent to `rk = rk_heal` is refuted on `trRP`, where exposing
 `stA4.rk` (one step after `rk_heal = stB1.rk`) and `dhsA2` reveals `mkB5_0`. -/
 theorem not_PostCompromiseSecurity_rkPostDirect : ¬ PostCompromiseSecurity_rkPostDirect := by
   intro hPCS
   have hDescHeal : RootDescends (createChain stA0.rk (dhPk dhsA) dhsB1).1 stA4.rk := by
-    rw [← stB1_rk_eq, stA4_rk_eq]
-    exact .step .refl
+    rw [← stB1_rk_eq, stA4_rk_eq]; exact .step .refl
   have hHeal : DerivesMsgKey (createChain stA0.rk (dhPk dhsA) dhsB1).2 mkB5_0 ∨
       ∃ ck, DerivesChain (createChain stA0.rk (dhPk dhsA) dhsB1).1 ck ∧ DerivesMsgKey ck mkB5_0 :=
     .inr ⟨stB5.cks, ⟨stA4.rk, dhPk dhsA2, dhsB2, hDescHeal, stB5_cks_eq⟩, ⟨0, rfl⟩⟩
   rcases hPCS trRP trRP_reach mkB5_0 stA0.rk dhsB1 dhsA trRP_messageKey trRP_knows
       trRP_honestDH_dhsB1 trRP_honestDH_dhsA hHeal with
     hComp | ⟨ck, hDM, hComp⟩ | ⟨rk, _, hrk, _, _, hComp⟩ | ⟨⟨rk, hDesc, hComp⟩, _⟩
-  · have h0 := trRP_compromised_saltDepth hComp
-    rw [saltDepth_mkB5_0] at h0; omega
-  · have hDM' : DerivesMsgKey ck (kdfCk (createChain stA4.rk (dhPk dhsA2) dhsB2).2).2 := by
-      rw [← stB5_cks_eq]; exact hDM
-    have hck := eq_of_derivesMsgKey_createChain_zero hDM'
+  · have h0 := trRP_compromised_saltDepth hComp; rw [saltDepth_mkB5_0] at h0; omega
+  · have hck := eq_of_derivesMsgKey_createChain_zero (by rw [mkB5_0, stB5_cks_eq] at hDM; exact hDM)
     have h0 := trRP_compromised_saltDepth hComp
     rw [hck, saltDepth_createChain_snd, saltDepth_stA4_rk] at h0; omega
-  · have h0 := trRP_compromised_saltDepth hComp
-    rw [hrk] at h0
+  · have h0 := trRP_compromised_saltDepth hComp; rw [hrk] at h0
     change saltDepth (createChain stA0.rk (dhPk dhsA) dhsB1).1 = 8 ∨
       saltDepth (createChain stA0.rk (dhPk dhsA) dhsB1).1 = 0 at h0
     rw [saltDepth_createChain_fst, saltDepth_stA0_rk] at h0; omega
@@ -578,53 +444,32 @@ theorem not_PostCompromiseSecurity_rkPostDirect : ¬ PostCompromiseSecurity_rkPo
 def DerivesChainWith (R : Bytes → Bytes → Prop) (rk ck : Bytes) : Prop :=
   ∃ rk' theirPk ourSk, R rk rk' ∧ ck = (createChain rk' theirPk ourSk).2
 
-theorem derivesChainWith_real (rk ck : Bytes) :
-    DerivesChainWith RootDescends rk ck ↔ DerivesChain rk ck := Iff.rfl
+theorem derivesChainWith_real (rk ck : Bytes) : DerivesChainWith RootDescends rk ck ↔ DerivesChain rk ck := Iff.rfl
 
 /-- Chain derivation from a strict descendant `rk' ≠ rk` of `rk`, omitting `RootDescends.refl`. -/
-def DerivesChainStrict (rk ck : Bytes) : Prop :=
-  ∃ rk' theirPk ourSk, (RootDescends rk rk' ∧ rk' ≠ rk) ∧ ck = (createChain rk' theirPk ourSk).2
+def DerivesChainStrict (rk ck : Bytes) : Prop := DerivesChainWith (fun rk rk' => RootDescends rk rk' ∧ rk' ≠ rk) rk ck
 
-theorem derivesChainStrict_def (rk ck : Bytes) :
-    DerivesChainStrict rk ck ↔
+theorem derivesChainStrict_def (rk ck : Bytes) : DerivesChainStrict rk ck ↔
       DerivesChainWith (fun rk rk' => RootDescends rk rk' ∧ rk' ≠ rk) rk ck := Iff.rfl
 
 def PCSQuery_rkPostChainWith (DC : Bytes → Bytes → Prop) (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DC rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+  PCSQueryGen d1Real d2Real
+    (fun P rk_heal mk => ∃ rk ck, RootDescends rk_heal rk ∧ DC rk ck ∧ DerivesMsgKey ck mk ∧ P.Compromised rk)
+    d4Real P
 
 theorem pcsQuery_rkPostChainWith_real (P : TestTracePredicates) :
     PCSQuery_rkPostChainWith DerivesChain P ↔ PCSQueryP P := Iff.rfl
 
-def PCSQuery_rkPostChainStrict (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChainStrict rk ck ∧ DerivesMsgKey ck mk ∧
-      P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+def PCSQuery_rkPostChainStrict (P : TestTracePredicates) : Prop := PCSQuery_rkPostChainWith DerivesChainStrict P
 
 theorem pcsQuery_rkPostChainStrict_def (P : TestTracePredicates) :
     PCSQuery_rkPostChainStrict P ↔ PCSQuery_rkPostChainWith DerivesChainStrict P := Iff.rfl
 
-def PostCompromiseSecurity_rkPostChainStrict : Prop :=
-  PostCompromiseSecurityWith PCSQuery_rkPostChainStrict
+def PostCompromiseSecurity_rkPostChainStrict : Prop := PostCompromiseSecurityWith PCSQuery_rkPostChainStrict
 
 /-- Omitting `RootDescends.refl` from `DerivesChain` in the post-heal disjunct is refuted on
 `trRKPost`, where `rk_heal = stB1.rk` is the direct parent of `stA4.cks`. -/
-theorem not_PostCompromiseSecurity_rkPostChainStrict :
-    ¬ PostCompromiseSecurity_rkPostChainStrict := by
+theorem not_PostCompromiseSecurity_rkPostChainStrict : ¬ PostCompromiseSecurity_rkPostChainStrict := by
   intro hPCS
   have hHeal : DerivesMsgKey (createChain stA0.rk (dhPk dhsA) dhsB1).2 mkA4_0 ∨
       ∃ ck, DerivesChain (createChain stA0.rk (dhPk dhsA) dhsB1).1 ck ∧ DerivesMsgKey ck mkA4_0 :=
@@ -633,22 +478,16 @@ theorem not_PostCompromiseSecurity_rkPostChainStrict :
       trRKPost_honestDH_dhsB1 trRKPost_honestDH_dhsA hHeal with
     hComp | ⟨ck, hDM, hComp⟩ | ⟨rk, ck, hDesc, ⟨rk', _, _, ⟨hDesc', hne⟩, hck⟩, hDM, _⟩ |
     ⟨⟨rk, hDesc, hComp⟩, _⟩
-  · have h0 := trRKPost_compromised_saltDepth hComp
-    rw [saltDepth_mkA4_0] at h0; omega
-  · have hDM' : DerivesMsgKey ck (kdfCk (createChain stB1.rk (dhPk dhsB1) dhsA2).2).2 := by
-      rw [← stA4_cks_eq]; exact hDM
-    have hck := eq_of_derivesMsgKey_createChain_zero hDM'
+  · have h0 := trRKPost_compromised_saltDepth hComp; rw [saltDepth_mkA4_0] at h0; omega
+  · have hck := eq_of_derivesMsgKey_createChain_zero (by rw [mkA4_0, stA4_cks_eq] at hDM; exact hDM)
     have h0 := trRKPost_compromised_saltDepth hComp
     rw [hck, saltDepth_createChain_snd, saltDepth_stB1_rk] at h0; omega
-  · have hDM' : DerivesMsgKey ck (kdfCk (createChain stB1.rk (dhPk dhsB1) dhsA2).2).2 := by
-      rw [← stA4_cks_eq]; exact hDM
-    have h1 := congrArg saltDepth ((eq_of_derivesMsgKey_createChain_zero hDM').symm.trans hck)
+  · have h1 := congrArg saltDepth ((eq_of_derivesMsgKey_createChain_zero (by rw [mkA4_0, stA4_cks_eq] at hDM; exact hDM)).symm.trans hck)
     simp only [saltDepth_createChain_snd, saltDepth_stB1_rk] at h1
     have h2 := saltDepth_lt_of_rootDescends_ne hDesc' hne
     have h3 := saltDepth_le_of_rootDescends hDesc
     change saltDepth (createChain stA0.rk (dhPk dhsA) dhsB1).1 ≤ saltDepth rk at h3
-    rw [saltDepth_createChain_fst, saltDepth_stA0_rk] at h3
-    omega
+    rw [saltDepth_createChain_fst, saltDepth_stA0_rk] at h3; omega
   · have h1 := saltDepth_of_rootDescends_stA0_rk hDesc
     have h0 := trRKPost_compromised_saltDepth hComp; omega
 
@@ -659,78 +498,38 @@ end DescentMutants
 section MsgKeyStepMutants
 
 /-- Message-key derivation restricted to the initial step (`steps = 0`). -/
-def DerivesMsgKey0 (ck mk : Bytes) : Prop :=
-  mk = (kdfCk ck).2
+def DerivesMsgKey0 (ck mk : Bytes) : Prop := mk = (kdfCk ck).2
 
 theorem derivesMsgKey_zero_iff (ck mk : Bytes) :
     (∃ steps : Nat, steps = 0 ∧ mk = (kdfCk (chainKeyAt ck steps)).2) ↔ DerivesMsgKey0 ck mk := by
   simp [DerivesMsgKey0, chainKeyAt]
 
 def PCSQuery_ckStepsWith (DM : Bytes → Bytes → Prop) (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DM ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧
-      P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+  PCSQueryGen d1Real (fun P mk => ∃ ck, DM ck mk ∧ P.Compromised ck) d3Real d4Real P
 
 theorem pcsQuery_ckStepsWith_real (P : TestTracePredicates) :
     PCSQuery_ckStepsWith DerivesMsgKey P ↔ PCSQueryP P := Iff.rfl
 
-def PCSQuery_ckSteps0 (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey0 ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck mk ∧
-      P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+def PCSQuery_ckSteps0 (P : TestTracePredicates) : Prop := PCSQuery_ckStepsWith DerivesMsgKey0 P
 
 theorem pcsQuery_ckSteps0_def (P : TestTracePredicates) :
     PCSQuery_ckSteps0 P ↔ PCSQuery_ckStepsWith DerivesMsgKey0 P := Iff.rfl
 
 def PCSQuery_rkPostStepsWith (DM : Bytes → Bytes → Prop) (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DM ck mk ∧
-      P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+  PCSQueryGen d1Real d2Real
+    (fun P rk_heal mk => ∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DM ck mk ∧ P.Compromised rk)
+    d4Real P
 
 theorem pcsQuery_rkPostStepsWith_real (P : TestTracePredicates) :
     PCSQuery_rkPostStepsWith DerivesMsgKey P ↔ PCSQueryP P := Iff.rfl
 
-def PCSQuery_rkPostSteps0 (P : TestTracePredicates) : Prop :=
-  ∀ mk rk_prev ownSk peerSk,
-    P.MessageKey mk → P.AttackerKnows mk → P.HonestDH ownSk → P.HonestDH peerSk →
-    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
-    (DerivesMsgKey ck_heal mk ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck mk) →
-    P.Compromised mk ∨
-    (∃ ck, DerivesMsgKey ck mk ∧ P.Compromised ck) ∨
-    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey0 ck mk ∧
-      P.Compromised rk) ∨
-    ((∃ rk, RootDescends rk rk_prev ∧ P.Compromised rk) ∧
-      (P.Compromised ownSk ∨ P.Compromised peerSk))
+def PCSQuery_rkPostSteps0 (P : TestTracePredicates) : Prop := PCSQuery_rkPostStepsWith DerivesMsgKey0 P
 
 theorem pcsQuery_rkPostSteps0_def (P : TestTracePredicates) :
     PCSQuery_rkPostSteps0 P ↔ PCSQuery_rkPostStepsWith DerivesMsgKey0 P := Iff.rfl
 
-def PostCompromiseSecurity_ckSteps0 : Prop :=
-  PostCompromiseSecurityWith PCSQuery_ckSteps0
-
-def PostCompromiseSecurity_rkPostSteps0 : Prop :=
-  PostCompromiseSecurityWith PCSQuery_rkPostSteps0
+def PostCompromiseSecurity_ckSteps0 : Prop := PostCompromiseSecurityWith PCSQuery_ckSteps0
+def PostCompromiseSecurity_rkPostSteps0 : Prop := PostCompromiseSecurityWith PCSQuery_rkPostSteps0
 
 /-- Restricting `DerivesMsgKey` to `steps = 0` in the chain-key disjunct is refuted on `trCK2`,
 where exposing `stB2.cks` reveals Bob's second message key `mkB1` (`steps = 1`). -/

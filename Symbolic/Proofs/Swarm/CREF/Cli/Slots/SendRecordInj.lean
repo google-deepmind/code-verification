@@ -49,8 +49,7 @@ open Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure (sessionToRecordRecPendi
 
 /-! ## Protobuf Field-List Injectivity -/
 
-private theorem pbFields_inj_sr {l₁ l₂ : List (Nat × PbValue)}
-    (h₁ : ∀ x ∈ l₁, PbOk x) (h₂ : ∀ x ∈ l₂, PbOk x)
+private theorem pbFields_inj_sr {l₁ l₂ : List (Nat × PbValue)} (h₁ : ∀ x ∈ l₁, PbOk x) (h₂ : ∀ x ∈ l₂, PbOk x)
     (h : pbFields l₁ = pbFields l₂) : l₁ = l₂ :=
   _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.pbFields_inj h₁ h₂ h
 
@@ -115,8 +114,7 @@ private theorem pbFields_optU32FieldList (tag : Nat) (ov : Option (BitVec 32))
       apply BitVec.eq_of_toNat_eq; have := v.isLt; simp [BitVec.toNat_setWidth]
     rw [hvw]
 
-private theorem pbFields_u32FieldList_sr (tag : Nat) (v : BitVec 32)
-    (htag : tag * 8 < 2 ^ 64 := by decide) :
+private theorem pbFields_u32FieldList_sr (tag : Nat) (v : BitVec 32) (htag : tag * 8 < 2 ^ 64 := by decide) :
     pbFields (u32FieldList_sr tag v) = CryptoVerification.E2E.Record.uint32Field tag v := by
   rw [← u32Field_eq_uint32Field tag v htag]
   unfold u32FieldList_sr DY.Libsignal.Composed.Refinement.u32Field
@@ -124,8 +122,7 @@ private theorem pbFields_u32FieldList_sr (tag : Nat) (v : BitVec 32)
   · subst hv; rfl
   · simp [hv, pbFields]
 
-private theorem pbFields_int32FieldList_sr (tag : Nat) (v : BitVec 32)
-    (htag : tag * 8 < 2 ^ 64 := by decide) :
+private theorem pbFields_int32FieldList_sr (tag : Nat) (v : BitVec 32) (htag : tag * 8 < 2 ^ 64 := by decide) :
     pbFields (int32FieldList_sr tag v) = CryptoVerification.E2E.Record.int32Field tag v := by
   unfold int32FieldList_sr CryptoVerification.E2E.Record.int32Field
   by_cases hv : v = 0#32
@@ -145,8 +142,7 @@ private theorem pbFields_bytesFieldList_sr (tag : Nat) (b : HwBytes)
   unfold bytesFieldList_sr DY.Libsignal.Composed.Refinement.bytesField
   split <;> simp [pbFields]
 
-private theorem signExtend64_toNat_eq (v : BitVec 32) :
-    (v.signExtend 64).toNat =
+private theorem signExtend64_toNat_eq (v : BitVec 32) : (v.signExtend 64).toNat =
       if 2 * v.toNat < 2 ^ 32 then v.toNat else v.toNat + (2 ^ 64 - 2 ^ 32) := by
   have hd : (v.signExtend 64).toNat =
       ((if 2 * v.toNat < 2 ^ 32 then (v.toNat : Int) else (v.toNat : Int) - (2 ^ 32 : Nat)) %
@@ -165,13 +161,11 @@ private theorem signExtend64_toNat_inj {v₁ v₂ : BitVec 32}
 
 /-! ## Key, Chain, and Pending Pre-Key Field Injectivity -/
 
-theorem publicKey_serialize_injective {pk₁ pk₂ : PublicKey}
-    (h : pk₁.serialize = pk₂.serialize) : pk₁ = pk₂ := by
+theorem publicKey_serialize_injective {pk₁ pk₂ : PublicKey} (h : pk₁.serialize = pk₂.serialize) : pk₁ = pk₂ := by
   cases pk₁ with | mk b₁ => cases pk₂ with | mk b₂ =>
   simp [PublicKey.serialize] at h; exact congrArg PublicKey.mk (Subtype.ext h)
 
-theorem identityKey_serialize_injective {ik₁ ik₂ : IdentityKey}
-    (h : ik₁.serialize = ik₂.serialize) : ik₁ = ik₂ := by
+theorem identityKey_serialize_injective {ik₁ ik₂ : IdentityKey} (h : ik₁.serialize = ik₂.serialize) : ik₁ = ik₂ := by
   cases ik₁ with | mk pk₁ => cases ik₂ with | mk pk₂ =>
   exact congrArg IdentityKey.mk (publicKey_serialize_injective h)
 
@@ -240,26 +234,20 @@ private theorem encPendingPreKey_injective {p₁ p₂ : PendingPreKey}
     unfold encPendingPreKey l₁
     rw [hts₁, show CryptoVerification.E2E.Record.uint64Field 4 0#64 = [] from rfl, List.append_nil]
     simp only [pbFields, List.flatMap_append]
-    change optUint32Field 1 p₁.preKeyId ++
-        CryptoVerification.E2E.Record.bytesField 2 p₁.baseKey.serialize ++
+    change optUint32Field 1 p₁.preKeyId ++ CryptoVerification.E2E.Record.bytesField 2 p₁.baseKey.serialize ++
         CryptoVerification.E2E.Record.int32Field 3 p₁.signedPreKeyId =
-      pbFields (optU32FieldList 1 p₁.preKeyId) ++
-        pbFields (bytesFieldList_sr 2 p₁.baseKey.serialize) ++
+      pbFields (optU32FieldList 1 p₁.preKeyId) ++ pbFields (bytesFieldList_sr 2 p₁.baseKey.serialize) ++
         pbFields (int32FieldList_sr 3 p₁.signedPreKeyId)
-    rw [pbFields_optU32FieldList 1, pbFields_bytesFieldList_sr 2 _ hlen₁,
-        pbFields_int32FieldList_sr 3]
+    rw [pbFields_optU32FieldList 1, pbFields_bytesFieldList_sr 2 _ hlen₁, pbFields_int32FieldList_sr 3]
   have henc₂ : encPendingPreKey p₂ = pbFields l₂ := by
     unfold encPendingPreKey l₂
     rw [hts₂, show CryptoVerification.E2E.Record.uint64Field 4 0#64 = [] from rfl, List.append_nil]
     simp only [pbFields, List.flatMap_append]
-    change optUint32Field 1 p₂.preKeyId ++
-        CryptoVerification.E2E.Record.bytesField 2 p₂.baseKey.serialize ++
+    change optUint32Field 1 p₂.preKeyId ++ CryptoVerification.E2E.Record.bytesField 2 p₂.baseKey.serialize ++
         CryptoVerification.E2E.Record.int32Field 3 p₂.signedPreKeyId =
-      pbFields (optU32FieldList 1 p₂.preKeyId) ++
-        pbFields (bytesFieldList_sr 2 p₂.baseKey.serialize) ++
+      pbFields (optU32FieldList 1 p₂.preKeyId) ++ pbFields (bytesFieldList_sr 2 p₂.baseKey.serialize) ++
         pbFields (int32FieldList_sr 3 p₂.signedPreKeyId)
-    rw [pbFields_optU32FieldList 1, pbFields_bytesFieldList_sr 2 _ hlen₂,
-        pbFields_int32FieldList_sr 3]
+    rw [pbFields_optU32FieldList 1, pbFields_bytesFieldList_sr 2 _ hlen₂, pbFields_int32FieldList_sr 3]
   have hok₁ : ∀ x ∈ l₁, PbOk x := by
     intro x hx; simp only [l₁, List.mem_append] at hx
     rcases hx with (hx | hx) | hx
@@ -372,16 +360,14 @@ theorem normPending_sessionToRecordRecPending (s : Session (List (BitVec 8))) :
 /-- Any two sessions satisfying `slots_RecordCanonical_Q slots_NonEmptyV1Q` on the same serialized
 record bytes `bs` are equal. -/
 theorem recordCanonical_Q_inj {bs : List (BitVec 8)}
-    {s₁ s₂ : Session (List (BitVec 8))}
-    (h₁ : slots_RecordCanonical_Q slots_NonEmptyV1Q bs s₁)
+    {s₁ s₂ : Session (List (BitVec 8))} (h₁ : slots_RecordCanonical_Q slots_NonEmptyV1Q bs s₁)
     (h₂ : slots_RecordCanonical_Q slots_NonEmptyV1Q bs s₂) :
     s₁ = s₂ := by
   have hb₁ : bs = DY.Libsignal.Composed.Refinement.recordBytes (sessionToRecordRecPending s₁) :=
     h₁.1.trans (TR.SendRetCoinsCliPure.recordBytes_sessionToRecordRecPending_of_canonical_Q h₁).symm
   have hb₂ : bs = DY.Libsignal.Composed.Refinement.recordBytes (sessionToRecordRecPending s₂) :=
     h₂.1.trans (TR.SendRetCoinsCliPure.recordBytes_sessionToRecordRecPending_of_canonical_Q h₂).symm
-  have hnorm : TR.normPending (sessionToRecordRecPending s₁) =
-      TR.normPending (sessionToRecordRecPending s₂) :=
+  have hnorm : TR.normPending (sessionToRecordRecPending s₁) = TR.normPending (sessionToRecordRecPending s₂) :=
     TR.recordBytes_injective (hb₁.symm.trans hb₂)
   rw [normPending_sessionToRecordRecPending, normPending_sessionToRecordRecPending] at hnorm
   have hcur := congrArg (·.current) hnorm
@@ -434,8 +420,7 @@ theorem recordCanonical_Q_inj {bs : List (BitVec 8)}
     identityKey_serialize_injective (congrArg (·.localIdentityPublic) hcur)
   have hrem : s₁.state.remoteIdentity = s₂.state.remoteIdentity :=
     remoteIdentity_getD_injective (congrArg (·.remoteIdentityPublic) hcur)
-  have hrk : s₁.state.rootKey = s₂.state.rootKey :=
-    keyToBytes32_injective (congrArg (·.rootKey) hcur)
+  have hrk : s₁.state.rootKey = s₂.state.rootKey := keyToBytes32_injective (congrArg (·.rootKey) hcur)
   have hpct : s₁.state.previousCounter = s₂.state.previousCounter :=
     congrArg (·.previousCounter) hcur
   have hpq : s₁.state.pqRatchetState = s₂.state.pqRatchetState :=
@@ -448,10 +433,8 @@ theorem recordCanonical_Q_inj {bs : List (BitVec 8)}
   have hflag : s₁.state.pendingPreKey = s₂.state.pendingPreKey := by
     change s₁.state.pendingPreKey = s₂.state.pendingPreKey
     rw [hwf₁, hwf₂, hppk]
-  rcases s₁ with ⟨⟨ver₁, loc₁, rem₁, rk₁, pct₁, sc₁, rc₁, flag₁, pq₁⟩,
-    ppk₁, pkp₁, lreg₁, rreg₁, abk₁⟩
-  rcases s₂ with ⟨⟨ver₂, loc₂, rem₂, rk₂, pct₂, sc₂, rc₂, flag₂, pq₂⟩,
-    ppk₂, pkp₂, lreg₂, rreg₂, abk₂⟩
+  rcases s₁ with ⟨⟨ver₁, loc₁, rem₁, rk₁, pct₁, sc₁, rc₁, flag₁, pq₁⟩, ppk₁, pkp₁, lreg₁, rreg₁, abk₁⟩
+  rcases s₂ with ⟨⟨ver₂, loc₂, rem₂, rk₂, pct₂, sc₂, rc₂, flag₂, pq₂⟩, ppk₂, pkp₂, lreg₂, rreg₂, abk₂⟩
   dsimp at hver hloc hrem hrk hpct hsc hrc hflag hpq hppk hpkp hlreg hrreg habk
   subst hver; subst hloc; subst hrem; subst hrk; subst hpct; subst hsc; subst hrc
   subst hflag; subst hpq; subst hppk; subst hpkp; subst hlreg; subst hrreg; subst habk

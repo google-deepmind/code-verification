@@ -39,7 +39,7 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 open Arm64.Process
@@ -420,13 +420,13 @@ theorem aliasAtom_jump26_veneer_ok {onExit : ProcessOutcome → Prop}
       (r := { offset := 0, kind := .jump26, target := .sym targetSym false, addend := 0 })
       (sepConj_elim_left _ _) hrel rfl rfl rfl hw0 halign_atom hsp hcap hok_ven
 
-end Carbon
+end AtomSep
 
 end
 
 @[expose] public meta section
 
-namespace Carbon
+namespace AtomSep
 
 open Lean Elab Command Meta
 
@@ -1104,7 +1104,7 @@ def elabDeriveFnSpecsSelfTestCmd : CommandElab := fun stx => do
         elabCommand c
   | _ => throwUnsupportedSyntax
 
-end Carbon
+end AtomSep
 
 end
 
@@ -1114,10 +1114,10 @@ end
 
 public section
 
-namespace Carbon.DeriveFnSpecsTests
+namespace AtomSep.DeriveFnSpecsTests
 
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open Arm64.Process
 
 @[expose] def testWordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
@@ -1277,7 +1277,7 @@ private theorem test_caller_via_derived_alias_veneer
 -- Completeness check across all test `CodeAtom`s (`__test_derive_impl`, `__test_derive_alias`):
 #check_fn_specs [testAliasAtom, testCallerAtom, test_derive_unit_alias_trampolineAtom]
 
-end Carbon.DeriveFnSpecsTests
+end AtomSep.DeriveFnSpecsTests
 
 end
 

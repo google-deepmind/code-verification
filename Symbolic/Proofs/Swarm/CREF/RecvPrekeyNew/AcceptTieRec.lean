@@ -39,10 +39,8 @@ open DY.Libsignal.TripleRatchet (TRState isCurrentSnapshot skippedKeyUsedB recei
 /-- After `Move.bobStart`, `rpkR_finalSt w` is stored as Bob's current local state snapshot. -/
 theorem rpkR_final_current {r : ProtocolSetup} {ms : List Move} {b a : Participant}
     {kh : PQXDH.BobKeyHandles} {regA : Nat} {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat}
-    {spqrMsgIdx : UInt32} {shown : Nat}
-    (w : BobStartOk (runTraceMoves r ms) b a kh regA mh pqIdx spqrMsgIdx) :
-    ∃ stateIdx,
-      ((PersistentLocalState.getLocalState b stateIdx : Traceful TRState).run
+    {spqrMsgIdx : UInt32} {shown : Nat} (w : BobStartOk (runTraceMoves r ms) b a kh regA mh pqIdx spqrMsgIdx) :
+    ∃ stateIdx, ((PersistentLocalState.getLocalState b stateIdx : Traceful TRState).run
         (runTraceMoves r (ms ++ [.bobStart b a kh regA mh pqIdx spqrMsgIdx shown]))).1 =
         some (rpkR_finalSt w) ∧
       isCurrentSnapshot (runTraceMoves r (ms ++ [.bobStart b a kh regA mh pqIdx spqrMsgIdx shown]))
@@ -58,12 +56,8 @@ theorem rpkR_final_current {r : ProtocolSetup} {ms : List Move} {b a : Participa
 `TR.StateRel`, logged and unused skipped message keys, and `Nodup` receiver chains. -/
 @[expose] def RpkRecRel (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (tr : ExecTrace) (p : Participant) (st : TRState) (bytes : HwBytes) : Prop :=
-  ∃ rec : RecordRec,
-    bytes = recordBytes rec ∧
-    TR.StateRel interpretation S g st rec ∧
-    (∀ c ∈ rec.current.receiverChains, ∀ k ∈ c.messageKeys,
-      ∃ pk rIdx srcIdx skIdx seed,
-        tr.EventLoggedAt
+  ∃ rec : RecordRec, bytes = recordBytes rec ∧ TR.StateRel interpretation S g st rec ∧
+    (∀ c ∈ rec.current.receiverChains, ∀ k ∈ c.messageKeys, ∃ pk rIdx srcIdx skIdx seed, tr.EventLoggedAt
           (DY.Libsignal.TripleRatchet.TREvent.SkippedKeyStored (st.sessionInfo p) pk
             (UInt32.ofBitVec k.1) seed rIdx srcIdx) skIdx ∧
         !skippedKeyUsedB tr skIdx ∧
@@ -73,7 +67,6 @@ theorem rpkR_final_current {r : ProtocolSetup} {ms : List Move} {b a : Participa
         (DY.Libsignal.TripleRatchet.findRecvChain st.toDRState.recv pk).isSome = true) ∧
     ((rec.current.receiverChains.map ChainRec.senderRatchetKey).Nodup ∧
       (∀ c ∈ rec.current.receiverChains, (c.messageKeys.map Prod.fst).Nodup) ∧
-      ∀ c ∈ rec.current.receiverChains, ∀ k ∈ c.messageKeys,
-        ∃ ck, c.chainKey = some ck ∧ k.1 < ck.1)
+      ∀ c ∈ rec.current.receiverChains, ∀ k ∈ c.messageKeys, ∃ ck, c.chainKey = some ck ∧ k.1 < ck.1)
 
 end Symbolic.Swarm.CREF

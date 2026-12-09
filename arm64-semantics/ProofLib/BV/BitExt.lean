@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon.BV
+namespace AtomSep.BV
 
 /-! ## 1. Register `ProofLib.BV.Norm` Core Lemmas & Simprocs into `@[bv_norm]` -/
 
@@ -57,25 +57,25 @@ attribute [bv_norm]
   and_mask_add_and_not_mask
   toNat_mul_setWidth_of_le
   toNat_umulh_of_le
-  Carbon.AddWithCarry_add_fst
-  Carbon.AddWithCarry_sub_fst
-  Carbon.AddWithCarry64_add_fst
-  Carbon.AddWithCarry32_add_fst
-  Carbon.AddWithCarry64_sub_fst
-  Carbon.AddWithCarry32_sub_fst
-  Carbon.adcVal_false
-  Carbon.adcVal_true
-  Carbon.sbcVal_true
-  Carbon.sbcVal_false
-  Carbon.conditionHolds_AL
-  Carbon.conditionHolds_NV
-  Carbon.Pure.pageOf_add_lo12Of
-  Carbon.Pure.lo12Of_add_pageOf
-  Carbon.Pure.lo12Of_pageOf
-  Carbon.Pure.pageOf_lo12Of
-  Carbon.Pure.pageOf_idem
-  Carbon.Pure.lo12Of_idem
-  Carbon.Pure.zeroExtend64_and_0xfff32_setWidth32
+  AtomSep.AddWithCarry_add_fst
+  AtomSep.AddWithCarry_sub_fst
+  AtomSep.AddWithCarry64_add_fst
+  AtomSep.AddWithCarry32_add_fst
+  AtomSep.AddWithCarry64_sub_fst
+  AtomSep.AddWithCarry32_sub_fst
+  AtomSep.adcVal_false
+  AtomSep.adcVal_true
+  AtomSep.sbcVal_true
+  AtomSep.sbcVal_false
+  AtomSep.conditionHolds_AL
+  AtomSep.conditionHolds_NV
+  AtomSep.Pure.pageOf_add_lo12Of
+  AtomSep.Pure.lo12Of_add_pageOf
+  AtomSep.Pure.lo12Of_pageOf
+  AtomSep.Pure.pageOf_lo12Of
+  AtomSep.Pure.pageOf_idem
+  AtomSep.Pure.lo12Of_idem
+  AtomSep.Pure.zeroExtend64_and_0xfff32_setWidth32
 
 attribute [bv_norm]
   bvMaskToNatSimproc
@@ -132,7 +132,7 @@ theorem getLsbD_zero_eq {w i : Nat} (m : BitVec w) (hm : m = 0#w) :
     m.getLsbD i = false := by
   rw [hm, BitVec.getLsbD_zero]
 
-end Carbon.BV
+end AtomSep.BV
 
 end
 
@@ -140,7 +140,7 @@ end
 
 public meta section
 
-namespace Carbon.BV
+namespace AtomSep.BV
 
 open Lean Meta Elab Tactic Simp
 
@@ -269,7 +269,7 @@ def trySmallWidthDecide : TacticM Bool := do
       if smalls.isEmpty then pure mvar
       else pure (← mvar.revert smalls).2
     replaceMainGoal [mvar]
-    evalTactic (← `(tactic| simp only [Carbon.BV.forall_bitVec_iff_fin]))
+    evalTactic (← `(tactic| simp only [AtomSep.BV.forall_bitVec_iff_fin]))
     evalTactic (← `(tactic| decide +kernel))
     if (← getGoals).isEmpty then
       return true
@@ -327,7 +327,7 @@ def bvBitsCore : TacticM Unit := do
           BitVec.getLsbD_append, BitVec.getLsbD_rotateLeft, BitVec.getLsbD_rotateRight,
           BitVec.getLsbD_replicate, BitVec.getLsbD_allOnes, BitVec.getLsbD_zero,
           BitVec.getLsbD_twoPow, BitVec.getLsbD_ofBool,
-          Carbon.BV.bvMaskGetLsbDSimproc]))
+          AtomSep.BV.bvMaskGetLsbDSimproc]))
       if (← getGoals).isEmpty then return
       evalTactic (← `(tactic| first | rfl | grind | (simp_all; omega)))
       return
@@ -336,14 +336,14 @@ def bvBitsCore : TacticM Unit := do
       evalTactic (← `(tactic|
         try simp only [
           BitVec.zeroExtend_eq_setWidth, BitVec.truncate_eq_setWidth,
-          Carbon.BV.bvSingleBitBneSimproc, Carbon.BV.bvSingleBitBeqSimproc,
+          AtomSep.BV.bvSingleBitBneSimproc, AtomSep.BV.bvSingleBitBeqSimproc,
           BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_xor, BitVec.getLsbD_not,
           BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_sshiftRight,
           BitVec.getLsbD_setWidth, BitVec.getLsbD_signExtend, BitVec.getLsbD_extractLsb',
           BitVec.getLsbD_append, BitVec.getLsbD_rotateLeft, BitVec.getLsbD_rotateRight,
           BitVec.getLsbD_replicate, BitVec.getLsbD_allOnes, BitVec.getLsbD_zero,
           BitVec.getLsbD_twoPow, BitVec.getLsbD_ofBool,
-          Carbon.BV.bvMaskGetLsbDSimproc]))
+          AtomSep.BV.bvMaskGetLsbDSimproc]))
       if (← getGoals).isEmpty then return
       evalTactic (← `(tactic| first | rfl | grind))
       return
@@ -537,6 +537,6 @@ def bvDisjointOrCore : TacticM Bool := do
 elab "bv_disjoint_or" : tactic => do
   let _ ← bvDisjointOrCore
 
-end Carbon.BV
+end AtomSep.BV
 
 end

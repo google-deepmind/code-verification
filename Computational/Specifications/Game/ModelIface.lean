@@ -17,14 +17,14 @@ public import Computational.Specifications.Game.BinaryHarnessNative
 
 **Trusted: the statement.** Read with `Computational/Specifications/Game/GenericGame.lean`,
 `Computational/Specifications/Game/BinaryHarnessNative.lean`, and
-`Computational/Specifications/Composition/HeadlineAbstract.lean`. See
+`Computational/Specifications/Composition/HeadlineClean.lean`. See
 `Computational/docs/TRUSTED_BASE.md`.
 
 This file defines the `KeyInd` game over an arbitrary `KeyInd` oracle handler
 `ki : QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp)`
 (the paper's `H`) and the composed-game interface `modelIface` (`Σ_model^H`), which runs `ki`
 followed by the byte-level Double Ratchet + SPQR session model on `GhostState Bytes`. Promoted
-Lemma 3 (`ModelSecureAbstract`, `Computational/Specifications/Composition/HeadlineAbstract.lean`)
+Lemma 3 (`ModelSecure`, `Computational/Specifications/Composition/HeadlineClean.lean`)
 instantiates `modelIface` at the real one-key handshake `pqxdhKeyIndImpl1KeyReal S P` (while legacy
 `ModelSecure` in `Computational/Proofs/LegacySpec/Composition/StatementModel.lean` quantifies over
 an arbitrary `ki`).
@@ -134,9 +134,16 @@ def modelReassoc :
   | .inr dq =>
     query (spec := unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (.inr (.inr dq))
 
+/-- Reassociates a composed-model adversary `A` onto `unifSpec + bhTargetGameSpec S ℓ (BitVec 512)`. -/
 def modelAdvRun (A : OracleComp (composedSpec S ℓ (GhostState Bytes)) Bool) :
     OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) Bool :=
   simulateQ modelReassoc A
+
+/-- Honest-send-coin predicate on a multi-session model adversary `A`: every `transmit` and `chall`
+query to every promoted session passes `r = none`, so the game draws fresh uniform SPQR V1 send
+coins (`$ᵗ BitVec 512`). -/
+abbrev ModelHonestSendCoins (A : OracleComp (composedSpec S ℓ (GhostState Bytes)) Bool) : Prop :=
+  ComposedHonestSendCoins A
 
 /-- Model interface `Σ_model^H` of `G(Σ)` over handshake handler `ki`, primitives `P`, session
 crypto `C`, SPQR KEM `K`, and epoch cap `qep`, with leaked party state `GhostState Bytes`,

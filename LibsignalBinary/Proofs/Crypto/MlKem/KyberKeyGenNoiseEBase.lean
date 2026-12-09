@@ -31,8 +31,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenNoiseEBase
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp MachineRegs StackBelow Reaches regsOwn ptsTo ptsToUninit)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (SepProp MachineRegs StackBelow Reaches regsOwn ptsTo ptsToUninit)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.SHA3 (shake256List)
 open CryptoGames.MLKEM (Poly16 polyNtt sampleVecCbd2)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedDefs (zetaAtom)

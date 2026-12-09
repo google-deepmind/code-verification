@@ -516,15 +516,15 @@ theorem byteLane64_leWord64_mirrorCtrlBytes {primary : List (BitVec 8)} {pos lan
 
 theorem readSlice_mirrorCtrlBytes_eq {primary : List (BitVec 8)} {pos : Nat}
     (hb : primary.length = 4 ∨ 8 ≤ primary.length) (hpos : pos < primary.length) :
-    Carbon.Pure.readSlice (mirrorCtrlBytes primary.length primary) pos 8 =
+    AtomSep.Pure.readSlice (mirrorCtrlBytes primary.length primary) pos 8 =
       (List.range 8).map (groupLaneByte primary pos) := by
   have hlen : (mirrorCtrlBytes primary.length primary).length = primary.length + 8 :=
     mirrorCtrlBytes_length rfl hb
   apply List.ext_getElem
-  · rw [Carbon.Pure.readSlice_length (by omega)]; simp
+  · rw [AtomSep.Pure.readSlice_length (by omega)]; simp
   · intro i hi1 _hi2
-    rw [Carbon.Pure.readSlice_length (by omega)] at hi1
-    simp only [Carbon.Pure.readSlice, List.getElem_take, List.getElem_drop,
+    rw [AtomSep.Pure.readSlice_length (by omega)] at hi1
+    simp only [AtomSep.Pure.readSlice, List.getElem_take, List.getElem_drop,
                List.getElem_map, List.getElem_range]
     exact mirrorCtrlBytes_getElem_groupLaneByte hb hpos hi1
 

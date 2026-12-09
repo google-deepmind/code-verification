@@ -30,10 +30,10 @@ namespace LibsignalBinary.Proofs.Runtime.Atomics
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails Dfrac MachineRegs AbiCallOk Reaches
+open AtomSep (SepProp SepPersistent Entails Dfrac MachineRegs AbiCallOk Reaches
   CalleeSavedPreserved CodeAtomLoaded StackBelow regsOwn ptsTo ptsToU8 ptsToU64 exclFuel subPState
   sepConj_mono_right sepExists_mono pure_sepConj_elim_left pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.RustStd (OutlineAtomicPreserved aarch64Cas8AcqSpec)
 open LibsignalBinary.Generated.Runtime (
   aarch64_cas8_acq_relAtom aarch64_ldadd8_relAtom aarch64_ldadd8_relaxAtom)

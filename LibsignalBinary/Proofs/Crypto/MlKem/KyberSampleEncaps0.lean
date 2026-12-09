@@ -31,11 +31,11 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps0
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs Reaches
   regsOwn ptsTo ptsToUninit
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (
   KeccakState keccakF1600 keccakAbsorb
 )
@@ -49,8 +49,8 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge0 (
   enter_seg_block exit_seg_block step_keccak_block exit_keccak_block
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak (shake128Seed)
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak2 (encK3VState)
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak3 (
+open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakEnc (encK3VState)
+open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakEnc (
   encK4Atom encK4Atom_sub encK4Mem encK4ExitMem encK4VState encK4_ok
   encK5Atom encK5Atom_sub encK5Mem encK5ExitMem encK5VState encK5_ok
 )
@@ -224,7 +224,7 @@ theorem enc_k45_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     exact ⟨hsp', h19.trans hx19A4, h20.trans hx20A4, h21.trans hx21A4, h22.trans hx22A4,
            h23.trans hx23A4, h24.trans hx24A4, h25.trans hx25A4, h26.trans hx26A4,
            h27.trans hx27A4, h29.trans hx29A4⟩
-  unfold encK5ExitMem
+  unfold encK5ExitMem encK5Mem
   flat_sp
   prep_sp16 sp [0x0f0, 0x100, 0x160, 0x170, 0x180, 0x190, 0x1a0, 0x1b0, 0x1c0, 0x1d0, 0x1e0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x240, 0x250, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x470, 0x480, 0x490, 0x4b0, 0x4c0, 0x4d0, 0x4e0, 0x4f0, 0x500, 0x510, 0x520, 0x530, 0x540, 0x550, 0x560, 0x570, 0x580, 0x590, 0x5a0, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x650, 0x660, 0x670, 0x680, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x6d0, 0x6e0, 0x700, 0x720, 0x730, 0x740, 0x750, 0x760, 0x770, 0x780, 0x790, 0x7b0, 0x7d0, 0x7f0, 0x820, 0x830, 0x850, 0x860, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x8d0, 0x8e0, 0x8f0, 0x910, 0x930, 0x950, 0x960, 0x980, 0x990, 0x9a0] [0x460, 0x4a0, 0x6f0, 0x710, 0x7a0, 0x7c0, 0x810, 0x840, 0x870, 0x880, 0x900, 0x920, 0x940, 0x970]
   change Reaches onExit _ (ctx ∗ (regsOwn rb' ∗ (encAfterK5Spills sp s0_0 s1_0 s2_0 s3_0 ∗ _))) post
@@ -277,10 +277,10 @@ theorem enc_absorb6_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
          (encRowConsts sp dqE8 rho ∗ cnts4 (sp + 0x60c0#64) 0 0 0 0 ∗
           ptsTo (sp + 0x0a30#64) .full (List.replicate 2176 0#8) ∗ R)))) := by
     sep_perm
-  refine Carbon.Reaches.mono_pre hpre1 ?_
+  refine AtomSep.Reaches.mono_pre hpre1 ?_
   refine enc_k23_ok hpl hctx hsp16 hspBnd hm1 hv1 fun rb2 hm2 hv3 => ?_
   refine enc_k45_ok hctx hsp16 hspBnd hm2 hv3 fun rb' hm' hv5 => ?_
-  refine Carbon.Reaches.mono_pre ?_ (hcont rb' hm' hv5)
+  refine AtomSep.Reaches.mono_pre ?_ (hcont rb' hm' hv5)
   sep_perm
 
 end LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps0

@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries VerifiedLibraries.Mallocng
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries VerifiedLibraries.Mallocng
 open VerifiedLibraries.RustStd
 
 /-! ## 1. Pure `ResizeScanInv` Partition & Step/Finish Lemmas -/
@@ -1535,7 +1535,7 @@ private theorem resize_copy_one_item_ok {onExit : ProcessOutcome → Prop} {pl :
     conv =>
       arg 3
       rw [hx12_dec, Pure.clearLowest_expandHighBitMask,
-          Carbon.Pure.leBytes128_append, hsrc_sub, hdst_sub,
+          AtomSep.Pure.leBytes128_append, hsrc_sub, hdst_sub,
           hperm_slots_out, hu_src, hu_dst_slot]
     -- `+0x3a8: cbnz x12, +0x314`
     sym_branch hcbnz12

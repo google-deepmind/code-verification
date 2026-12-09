@@ -56,6 +56,9 @@ namespace Symbolic.Swarm.CREF.CliPure.TR.G1
 open Symbolic.Swarm.CREF.TR hiding PureBinCanonSession PureRecordRepr SpqrSem at?_append_of_lt gamma_concat getLocalState_fst leValue_leBytes length_leBytes newRandoms_append_rnd p25519_lt p25519_pos runMoves_append runTrace_append runTrace_snoc runVis_append runVis_snoc run_bind_fst run_bind_snd uOf_leBytes uOf_lt
 open Symbolic.Swarm.CREF.TR.G1 hiding gamma_kdfExtract_tr gamma_symEnc_tr
 
+open CryptoGames.Ratchet (clampScalar)
+open DY.Libsignal.Refinement (torsionShift)
+
 cref_open
 
 open DY DY.Comparse DY.Literal DY.DiffieHellman DY.Libsignal
@@ -91,8 +94,7 @@ theorem length_gamma_hmac_tr (interpretation : ExternInterpretation) (S : Opaque
   rw [gamma_kdfExtract_tr]
   exact Symbolic.Swarm.CREF.TR.length_hmacWith _ _ _
 
-theorem their_and_pkLen_of_gamma_rkSwap
-    (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
+theorem their_and_pkLen_of_gamma_rkSwap (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     {their : PublicKey} {rk_c : DY.Bytes} {msg₀ : TRSignalMsg}
     (hTheir₀ : their = ⟨vec32 (gamma interpretation S g msg₀.ratchetKey)⟩)
     (hPkLen₀ : (gamma interpretation S g msg₀.ratchetKey).length = 32)
@@ -112,8 +114,7 @@ theorem their_and_pkLen_of_gamma_rkSwap
 private theorem stateRel_sessionToRecordRec_iff_tr_rkSwap
     (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (st : TRState) (s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))) :
-    StateRel interpretation S g st (sessionToRecordRec s) ↔
-      eraseSkipped (eraseUnmodelled (sessionToSessionRec s)) =
+    StateRel interpretation S g st (sessionToRecordRec s) ↔ eraseSkipped (eraseUnmodelled (sessionToSessionRec s)) =
         sessionOf interpretation (gamma interpretation S g) st :=
   _root_.Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.stateRel_sessionToRecordRec_iff_tr interpretation S g st s
 
@@ -142,8 +143,7 @@ private theorem senderRatchetKey_of_mem_recv_of_stateRel_tr_rkSwap
     List.mem_map_of_mem hc
   rw [← hmap] at hmem
   obtain ⟨rc, hrcMem, hrcEq⟩ := List.mem_map.mp hmem
-  have htoList : rc.senderRatchetKey.bytes.toList = gamma interpretation S g c.ratchetKey :=
-    (List.cons.inj hrcEq).2
+  have htoList : rc.senderRatchetKey.bytes.toList = gamma interpretation S g c.ratchetKey := (List.cons.inj hrcEq).2
   exact ⟨rc, hrcMem, (publicKey_eq_vec32_of_toList_eq htoList).1⟩
 
 theorem findRecvChain_eq_none_of_dhRatchetStep_rkSwap
@@ -195,13 +195,11 @@ private theorem gamma_literalToBytes_rkSwap
 private theorem gamma_x25519Variant_raw_rkSwap
     (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (k : DY.Bytes) (v : Fin 4) (t : Fin 8 := 0) :
     gamma interpretation S g (({key := k, variation := v, torsion := t} : DY.X25519.Variant.SubF DY.Bytes).pack) =
-      DY.Libsignal.Refinement.variantBytes
-        (DY.Libsignal.Refinement.torsionShift interpretation (gamma interpretation S g k) t) v := by
+      DY.Libsignal.Refinement.variantBytes (torsionShift interpretation (gamma interpretation S g k) t) v := by
   unfold gamma gamma'
   rw [DY.Bytes.rec_eq (concretizeVariant interpretation) (concretizeAll interpretation S g)]; rfl
 
-private theorem agreement_gamma_x25519Key_rkSwap
-    (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
+private theorem agreement_gamma_x25519Key_rkSwap (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (hEquations : ExternCryptoLawsHold interpretation) (a : HwBytes) (pk : DY.Bytes) :
     interpretation x25519AgreementSymbol [a, gamma interpretation S g (DY.X25519.normalizeX25519Key pk)] =
       interpretation x25519AgreementSymbol [a, gamma interpretation S g pk] := by
@@ -211,10 +209,9 @@ private theorem agreement_gamma_x25519Key_rkSwap
     have hv := DY.Bytes.pack_view? DY.X25519.Variant.SubF pk
     simp only [h] at hv
     rw [← hv, gamma_x25519Variant_raw_rkSwap interpretation S g x.key x.variation x.torsion]
-    have htl : (DY.Libsignal.Refinement.torsionShift interpretation
-        (gamma interpretation S g x.key) x.torsion).length =
+    have htl : (torsionShift interpretation (gamma interpretation S g x.key) x.torsion).length =
           (gamma interpretation S g x.key).length := by
-      unfold DY.Libsignal.Refinement.torsionShift
+      unfold torsionShift
       split
       · rfl
       · rename_i h
@@ -230,9 +227,9 @@ private theorem agreement_gamma_x25519Key_rkSwap
       have hs := DY.Libsignal.Refinement.variantBytes_spec _ hl' x.variation
       rw [← hEquations.x25519_agreement_torsion_invariant a (gamma interpretation S g x.key) x.torsion]
       exact hEquations.x25519_agreement_reads_u_coordinate a _ _ hl' hs.1 hs.2.symm
-    · have hts : DY.Libsignal.Refinement.torsionShift interpretation
+    · have hts : torsionShift interpretation
           (gamma interpretation S g x.key) x.torsion = gamma interpretation S g x.key := by
-        unfold DY.Libsignal.Refinement.torsionShift; simp [hl]
+        unfold torsionShift; simp [hl]
       rw [hts]
       unfold DY.Libsignal.Refinement.variantBytes
       simp only [hl, ↓reduceIte]
@@ -242,18 +239,15 @@ private theorem map_toNat_ofByteArray_data_rkSwap (ba : ByteArray) :
     (ofByteArray ba).map BitVec.toNat = ba.data.toList.map UInt8.toNat := by
   unfold ofByteArray; rw [List.map_map]; rfl
 
-theorem x25519LowOrder_false_of_dhRatchetStep_rkSwap
-    (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
+theorem x25519LowOrder_false_of_dhRatchetStep_rkSwap (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (hEq : ExternCryptoLawsHold interpretation)
     (E D : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block := fun _ b => b)
     {their : PublicKey} {coins : BitVec 256} {rk_c : DY.Bytes} {msg₀ : TRSignalMsg}
     (hTheir₀ : their = ⟨vec32 (gamma interpretation S g msg₀.ratchetKey)⟩)
     (hPkLen₀ : (gamma interpretation S g msg₀.ratchetKey).length = 32)
     (hγ_rk_c : gamma interpretation S g rk_c = gamma interpretation S g msg₀.ratchetKey)
-    {r0 r1 : RatchetState} {ck : ChainKey}
-    (hDh :
-      Mut.exec (RatchetState.dhRatchetStep (cryptoOf' interpretation E D) their coins) r0 =
-        (.ok ck, r1)) :
+    {r0 r1 : RatchetState} {ck : ChainKey} (hDh :
+      Mut.exec (RatchetState.dhRatchetStep (cryptoOf' interpretation E D) their coins) r0 = (.ok ck, r1)) :
     x25519LowOrder rk_c = false := by
   have hTheir : their.bytes.toList = gamma interpretation S g rk_c :=
     (their_and_pkLen_of_gamma_rkSwap interpretation S g hTheir₀ hPkLen₀ hγ_rk_c).2.2
@@ -276,24 +270,18 @@ theorem x25519LowOrder_false_of_dhRatchetStep_rkSwap
         unfold ofByteArray; rw [List.length_map]; simpa [List.length_map] using hlow_len
       have hlow_of : DY.X25519.isLowOrderKey ((ofByteArray b).map BitVec.toNat) = true := by
         rw [map_toNat_ofByteArray_data_rkSwap]; exact hlow
-      have hsec_len := (CryptoGames.Ratchet.clampScalar sc.ratchetKey.privateKey.bytes).toList_length
-      have hiff := hEq.x25519_agreement_zero_iff_low_order
-        (CryptoGames.Ratchet.clampScalar sc.ratchetKey.privateKey.bytes).toList
+      have hsec_len := (clampScalar sc.ratchetKey.privateKey.bytes).toList_length
+      have hiff := hEq.x25519_agreement_zero_iff_low_order (clampScalar sc.ratchetKey.privateKey.bytes).toList
         (ofByteArray b) hsec_len hlen_of
       have hz0 := hiff.mpr hlow_of
       have hagr := agreement_gamma_x25519Key_rkSwap interpretation S g hEq
-        (CryptoGames.Ratchet.clampScalar sc.ratchetKey.privateKey.bytes).toList rk_c
+        (clampScalar sc.ratchetKey.privateKey.bytes).toList rk_c
       rw [hγ_key, ← hTheir] at hagr
-      have hz :
-          (interpretation x25519AgreementSymbol
-            [(CryptoGames.Ratchet.clampScalar sc.ratchetKey.privateKey.bytes).toList,
+      have hz : (interpretation x25519AgreementSymbol [(clampScalar sc.ratchetKey.privateKey.bytes).toList,
               their.bytes.toList]).getD [] = List.replicate 32 0#8 := by
         rw [← hagr]; exact hz0
-      have hlen := hEq.x25519_agreement_length
-        (CryptoGames.Ratchet.clampScalar sc.ratchetKey.privateKey.bytes).toList their.bytes.toList
-      have hz' :
-          ((cryptoOf' interpretation E D).X
-            (CryptoGames.Ratchet.clampScalar sc.ratchetKey.privateKey.bytes) their.bytes).toList =
+      have hlen := hEq.x25519_agreement_length (clampScalar sc.ratchetKey.privateKey.bytes).toList their.bytes.toList
+      have hz' : ((cryptoOf' interpretation E D).X (clampScalar sc.ratchetKey.privateKey.bytes) their.bytes).toList =
             List.replicate 32 0#8 := by
         dsimp only [cryptoOf']
         rw [Proofs.libsignal.RngG.CliPure.DecCrypto.vec32_toList_of_length_eq_32 _ hlen]; exact hz
@@ -302,12 +290,9 @@ theorem x25519LowOrder_false_of_dhRatchetStep_rkSwap
 
 /-- Transfers `consumeMessageKey` on `trDhRatchetState` from `msg₀.ratchetKey` to any `rk_c` since
 the fresh chain index is `0`. -/
-theorem consumeMessageKey_trDhRatchetState_rkSwap_of_msg₀
-    (st₀ : TRState) (msg₀ : TRSignalMsg) (rngIdx : Nat)
-    (seed₀ : DY.Bytes) (c'₀ : RecvChain) (rk_c : DY.Bytes)
-    (hcons₀ :
-      consumeMessageKey (trDhRatchetState st₀ msg₀.ratchetKey rngIdx).2 msg₀.counter =
-        some (seed₀, c'₀)) :
+theorem consumeMessageKey_trDhRatchetState_rkSwap_of_msg₀ (st₀ : TRState) (msg₀ : TRSignalMsg) (rngIdx : Nat)
+    (seed₀ : DY.Bytes) (c'₀ : RecvChain) (rk_c : DY.Bytes) (hcons₀ :
+      consumeMessageKey (trDhRatchetState st₀ msg₀.ratchetKey rngIdx).2 msg₀.counter = some (seed₀, c'₀)) :
     let seed_c := (kdfCk (chainKeyAt (createChain st₀.rk rk_c st₀.dhs).2 msg₀.counter.toNat)).2
     let c'_c : RecvChain :=
       { ratchetKey := rk_c
@@ -326,8 +311,7 @@ theorem consumeMessageKey_trDhRatchetState_rkSwap_of_msg₀
   change msg₀.counter.toNat - (0 : UInt32).toNat ≤ DY.Libsignal.TripleRatchet.maxForwardJumps at h2
   change seed₀ = (kdfCk (chainKeyAt (createChain st₀.rk msg₀.ratchetKey st₀.dhs).2
     (msg₀.counter.toNat - (0 : UInt32).toNat))).2 at hseed₀_eq
-  have hcons_c :
-      consumeMessageKey (trDhRatchetState st₀ rk_c rngIdx).2 msg₀.counter = some (seed_c, c'_c) :=
+  have hcons_c : consumeMessageKey (trDhRatchetState st₀ rk_c rngIdx).2 msg₀.counter = some (seed_c, c'_c) :=
     (consumeMessageKey_eq_some_iff_tr (trDhRatchetState st₀ rk_c rngIdx).2
       msg₀.counter seed_c c'_c).mpr ⟨h1, h2, h3, rfl, rfl⟩
   exact ⟨hcons_c, hseed₀_eq, rfl, rfl⟩

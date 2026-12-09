@@ -19,112 +19,124 @@ public import LibsignalBinary.Proofs.Spqr.StatesDefs -- proof-setup: allow-publi
 public import LibsignalBinary.Proofs.Spqr.StatesFromPbBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.StatesFromPbCommon -- proof-setup: allow-public-import
 public import GeneratedLean.SpqrAtoms -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Spqr.StatesFromPbEntry
-import LibsignalBinary.Proofs.Spqr.StatesFromPbPrologue
-import LibsignalBinary.Proofs.Spqr.StatesFromPbArm0
-import LibsignalBinary.Proofs.Spqr.StatesFromPbArm1
-import LibsignalBinary.Proofs.Spqr.StatesFromPbArm2
-import LibsignalBinary.Proofs.Spqr.StatesFromPbArm3
-import LibsignalBinary.Proofs.Spqr.StatesFromPbArm4
-import LibsignalBinary.Proofs.Spqr.StatesFromPbArm5
-import LibsignalBinary.Proofs.Spqr.StatesFromPbArm6
-import LibsignalBinary.Proofs.Spqr.StatesFromPbArm7a
-import LibsignalBinary.Proofs.Spqr.StatesFromPbArm7
-import LibsignalBinary.Proofs.Spqr.StatesFromPbArm8
-import LibsignalBinary.Proofs.Spqr.StatesFromPbArm9
-import LibsignalBinary.Proofs.Spqr.StatesFromPbArm10
+import LibsignalBinary.Proofs.Spqr.StatesFromPbV2Defs
+import LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group1
+import LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group2
+import LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group3
+import LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group4
+import LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group5
+import LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group6
 
 /-!
 # SPQR v1.6.0 `States::from_pb` Top-Level `AbiCallOk` Contracts (**EXPORT 30**, `StatesFromPb`)
 
 Assembles the `none` branch and all 11 jump-table arms (`0..10`, including untagged Arm `7`
 `Ct1Sampled`) of `_RNvMNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB4_6States7from_pb`
-(`spqrStatesFromPbSym`, `2,892` instructions) into `0-sorry` atom-level and symbol-level
-`AbiCallOk` contracts against `statesFromPbSpec` for [SPQR](.).
+(`spqrStatesFromPbSym`, `2,886` instructions) via `ProofLib.VDec.V2` into `0-sorry` atom-level
+and symbol-level `AbiCallOk` contracts against `statesFromPbSpec` for [SPQR](.).
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 
 public section
 
 namespace LibsignalBinary.Proofs.Spqr.StatesFromPb
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
-  Dfrac SepProp SepPersistent Entails Reaches
-  AbiCallOk regsOwn StackBelow ptsToUninit
+open AtomSep (
+  SepProp SepPersistent Entails AbiCallOk ptsTo ptsToU64 ptsToUninit
   sepConj_elim_left sepConj_elim_right
-  sepExists_elim sepExists_intro sepExists_sepConj_left sepExists_sepConj_right
+  sepExists_elim sepExists_intro
   pure_sepConj_elim_left pure_sepConj_intro_left
+  ptsTo_uninit_of_full
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
-open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open VDec.V2 (wpBlock)
+open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
-open VerifiedLibraries.MuslRust (memcpyUninitSpec)
-open VerifiedLibraries.RustStd (
-  rustNoAllocShimSym rustNoAllocShimSpec
-  rustAllocSym rdlAllocSpec
-  rustDeallocSym
-)
 open CryptoGames.LibsignalSession (ShaCompress)
-open CryptoVerification.LibsignalSpqrV1 (
-  Poly PolyEncoder PolyDecoder PolynomialError
-  ProtoAuthenticator ProtoPolynomialEncoder ProtoPolynomialDecoder
-  V1State spqrAuthApi
-)
-open CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk (EkSent)
-open CryptoVerification.LibsignalSpqrV1.Unchunked.SendCt (Ct1Sent)
-open LibsignalBinary.Proofs.Spqr.Defs (
-  spqrStatesFromPbSym extMemcpySym
-  PolySliceOwn PolyEncoderOwn ProtoPolyEncoderOwn
-)
+open CryptoVerification.LibsignalSpqrV1 (V1State)
+open LibsignalBinary.Proofs.Spqr.Defs (spqrStatesFromPbSym)
 open LibsignalBinary.Proofs.Spqr.ProtoPBDefs (
-  V1StatePBOwn UnchunkedCt1SentEkReceivedPBOwn
+  V1StatePBOwn ChunkedKeysUnsampledPBOwn ChunkedCt1SampledPBOwn
+  OptPolyEncoderPBOwn OptPolyDecoderPBOwn
 )
-open LibsignalBinary.Proofs.Spqr.StatesDefs (
-  statesFromPbSpec
-  UnchunkedCt1SentOwn UnchunkedEkSentOwn
-  dropGlueSpec authFromPbCallSpec
-  polyEncoderFromPbCallSpec polyDecoderFromPbCallSpec
-)
+open LibsignalBinary.Proofs.Spqr.StatesDefs (statesFromPbSpec)
 open LibsignalBinary.Proofs.Spqr.StatesFromPbBase (
   ct1SentFromPbAtom ekSentCt1RecvFromPbAtom
   statesFromPbAtom statesFromPbJtAtom
-  authFromPbAtom polyEncoderFromPbAtom polyDecoderFromPbAtom
-  dropGluePoly16Atom dropGluePolyEncoderAtom dropGlueProtoPolyEncoderAtom
-  dropGlueCt1SentAtom dropGlueEkSentAtom dropGluePbCt1SentEkRecvAtom
   SpqrStatesFromPbPlacement SpqrStatesFromPbCodeCtx SpqrStatesFromPbDeps
-  V1StateAuthMaxOk inlineAuthPhysCost
+  V1StateAuthMaxOk leBytes64_length
 )
 open LibsignalBinary.Proofs.Spqr.StatesFromPbCommon (
-  statesFromPbPhysNeed statesFromPbSlotsNeed
-  statesSubStackNeed statesFromPbStackNeed
+  statesFromPbPhysNeed statesFromPbSlotsNeed statesFromPbStackNeed
 )
-open LibsignalBinary.Proofs.Spqr.StatesFromPbEntry (ArmEntryBounds)
-open LibsignalBinary.Proofs.Spqr.StatesFromPbPrologue (
-  v1StateAuthMaxOk_of_budget prologue_alloc_0000_to_002c
-  prologue_none_002c prologue_jt_002c prologue_tagged_002c
+open LibsignalBinary.Proofs.Spqr.StatesFromPbV2Defs (
+  statesFromPbV2Cfg statesFromPbV2Post statesFromPbV2TailPost
+  spqrStatesFromPb_v2_sound v1StateAuthMaxOk_of_budget
 )
-open LibsignalBinary.Proofs.Spqr.StatesFromPbArm0 (exec_arm0_keysUnsampled)
-open LibsignalBinary.Proofs.Spqr.StatesFromPbArm1 (exec_arm1_keysSampled)
-open LibsignalBinary.Proofs.Spqr.StatesFromPbArm2 (exec_arm2_headerSent)
-open LibsignalBinary.Proofs.Spqr.StatesFromPbArm3 (exec_arm3_ct1Received)
-open LibsignalBinary.Proofs.Spqr.StatesFromPbArm4 (exec_arm4_ekSentCt1Received)
-open LibsignalBinary.Proofs.Spqr.StatesFromPbArm5 (exec_arm5_noHeaderReceived)
-open LibsignalBinary.Proofs.Spqr.StatesFromPbArm6 (exec_arm6_headerReceived)
-open LibsignalBinary.Proofs.Spqr.StatesFromPbArm7a (unpack_chunkedCt1Sampled_w0)
-open LibsignalBinary.Proofs.Spqr.StatesFromPbArm7 (exec_arm7_ct1Sampled)
-open LibsignalBinary.Proofs.Spqr.StatesFromPbArm8 (exec_arm8_ekReceivedCt1Sampled)
-open LibsignalBinary.Proofs.Spqr.StatesFromPbArm9 (exec_arm9_ct1Acknowledged)
-open LibsignalBinary.Proofs.Spqr.StatesFromPbArm10 (exec_arm10_ct2Sampled)
+open LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group1 (
+  tagged2ArgBlock wp_entry_none wp_entry_arm0 wp_entry_tagged_2arg wp_entry_arm7
+  wp_arm0_keysUnsampled wp_arm3_ct1Received wp_arm10_ct2Sampled
+)
+open LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group2 (
+  wp_arm5_noHeaderReceived wp_arm9_ct1Acknowledged
+)
+open LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group3 (
+  wp_arm4_ekSentCt1Received wp_arm6_headerReceived
+)
+open LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group4 (
+  wp_arm1_keysSampled wp_arm8_ekReceivedCt1Sampled
+)
+open LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group5 (wp_arm2_headerSent)
+open LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group6 (
+  Arm7UcPBHeap unpack_arm7_uc_pb wp_arm7_ct1Sampled
+)
+open GeneratedLean.VDec.SpqrStatesFromPbDecomp (spqrStatesFromPbIR)
 
-private theorem reaches_pure_4th {φ : Prop} {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {A B C R : SepProp} {post : BitVec 64 → SepProp}
-    (hk : φ → Reaches onExit pc (A ∗ B ∗ C ∗ R) post) :
-    Reaches onExit pc (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ R)) post := by
-  refine Reaches.mono_pre (by sep_perm : (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ R)) ⊢ ⌜φ⌝ ∗ (A ∗ B ∗ C ∗ R)) ?_
-  exact Reaches.pure_left hk
+private theorem wp_tagged_2arg_arm {F : ShaCompress} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    (deps : SpqrStatesFromPbDeps F onExit pl ctx m)
+    (allocaBase : Nat → BitVec 64) (pbPtr sretPtr : BitVec 64)
+    (a1 a2 a3 a4 a5 a6 : BitVec 64) (v0 v1 v2 v3 v4 : BitVec 128)
+    (pb : V1State) (physAvail slotsAvail : Nat)
+    (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 8 ∨ k = 9 ∨ k = 10)
+    (tailOff : BitVec 64) (tailLen : Nat) (Payload : SepProp)
+    (hro : ctx ⊢ RODataAtomLoaded statesFromPbJtAtom pl)
+    (harm :
+      (ctx ∗ ptsToUninit sretPtr 0x3a0 ∗ ptsToUninit pbPtr 8 ∗ Payload ∗
+        ptsToUninit (pbPtr + tailOff) tailLen ∗ m.Heap physAvail slotsAvail ∗
+        ptsToUninit (allocaBase 0) 2312 ∗ ptsToUninit (allocaBase 1) 8) ⊢
+        wpBlock onExit (statesFromPbV2Cfg deps) spqrStatesFromPbIR allocaBase
+          (statesFromPbV2Post m deps allocaBase pbPtr sretPtr pb physAvail slotsAvail)
+          (tagged2ArgBlock k) [.i64 pbPtr, .i64 sretPtr]
+          (statesFromPbV2TailPost m deps pbPtr sretPtr pb physAvail slotsAvail)) :
+    (ctx ∗ ptsToUninit sretPtr 0x3a0 ∗
+      (∃ₛ tail : List (BitVec 8),
+        ⌜pbPtr.toNat + 0xe0 ≤ 2 ^ 64 ∧ tail.length = tailLen⌝ ∗
+        ptsToU64 pbPtr .full (0x8000000000000000#64 + BitVec.ofNat 64 k) ∗
+        Payload ∗ ptsTo (pbPtr + tailOff) .full tail) ∗
+      m.Heap physAvail slotsAvail ∗
+      ptsToUninit (allocaBase 0) 2312 ∗ ptsToUninit (allocaBase 1) 8) ⊢
+      wpBlock onExit (statesFromPbV2Cfg deps) spqrStatesFromPbIR allocaBase
+        (statesFromPbV2Post m deps allocaBase pbPtr sretPtr pb physAvail slotsAvail)
+        0 [.i64 sretPtr, .i64 pbPtr, .i64 a1, .i64 a2, .i64 a3, .i64 a4, .i64 a5, .i64 a6,
+           .v128 v0, .v128 v1, .v128 v2, .v128 v3, .v128 v4]
+        (statesFromPbV2TailPost m deps pbPtr sretPtr pb physAvail slotsAvail) := by
+  iStart as [#hctx hsretU hpbOwn hheap ha0 ha1]
+  iDestruct hpbOwn as ⟨%tail, %hp, htag, hpay, htail⟩
+  iMod (ptsTo_uninit_of_full (pbPtr + tailOff) tail) with [htail] as htailU
+  rw [hp.2]
+  iApply (wp_entry_tagged_2arg deps allocaBase pbPtr sretPtr a1 a2 a3 a4 a5 a6 v0 v1 v2 v3 v4 k hk
+    (ptsToUninit sretPtr 0x3a0 ∗ Payload ∗ ptsToUninit (pbPtr + tailOff) tailLen ∗
+      m.Heap physAvail slotsAvail ∗ ptsToUninit (allocaBase 0) 2312 ∗ ptsToUninit (allocaBase 1) 8)
+    pb physAvail slotsAvail hro ?_)
+  · iFrame!
+  · iStart as [#hctx htag [hsretU [hpay [htailU [hheap [ha0 ha1]]]]]]
+    iMod (ptsTo_uninit_of_full pbPtr _) with [htag] as hpb0
+    rw [leBytes64_length]
+    iApply (harm)
+    iFrame!
 
 /-- Exact-budget `AbiCallOk` contract for `statesFromPbAtom` given `SpqrStatesFromPbDeps`. -/
 theorem states_from_pb_atom_ok_exact_of_deps {F : ShaCompress}
@@ -151,137 +163,94 @@ theorem states_from_pb_atom_ok_exact_of_deps {F : ShaCompress}
     hctx.trans ((sepConj_elim_right _ _).trans ((sepConj_elim_right _ _).trans (sepConj_elim_left _ _)))
   have hro : ctx ⊢ RODataAtomLoaded statesFromPbJtAtom pl :=
     hctx.trans ((sepConj_elim_right _ _).trans ((sepConj_elim_right _ _).trans (sepConj_elim_right _ _)))
-  apply AbiCallOk.of_exact_stack
-  intro rb0 hsp0
-  dsimp only [statesFromPbSpec, statesFromPbStackNeed]
-  refine reaches_pure_4th fun ⟨hx0, hx8, hpb_bnd, hpb_al, hsret_bnd, hsret_al, hphys, hslots⟩ => ?_
+  refine spqrStatesFromPb_v2_sound m deps hpl pbPtr sretPtr pb physAvail slotsAvail hcode ?_
+  intro allocaBase a1 a2 a3 a4 a5 a6 v0 v1 v2 v3 v4 hab hpb_bnd _hpb_al hsret_bnd _hsret_al hphys hslots
   have hmax : V1StateAuthMaxOk pb := v1StateAuthMaxOk_of_budget deps pb physAvail hphys hmax_or
-  refine prologue_alloc_0000_to_002c rb0 pbPtr sretPtr (statesSubStackNeed deps) _
-    hcode hsp0 hx0 hx8 fun rb2c hsp980 hcs hsp hx0_2c hx19 hx29 => ?_
-  have hb : ArmEntryBounds deps rb0 pbPtr sretPtr pb physAvail slotsAvail :=
-    { hsp0 := hsp0
-      hsp980 := hsp980
-      hpb_bnd := hpb_bnd
-      hpb_al := hpb_al
-      hsret_bnd := hsret_bnd
-      hsret_al := hsret_al
-      hphys := hphys
-      hslots := hslots
-      hmax := hmax }
-  dsimp only [V1StatePBOwn]
   rcases hpb : pb.innerState with _ | st
-  · conv => arg 3; simp only [sepExists_sepConj_left, sepExists_sepConj_right]
-    refine Reaches.exists_left fun tail216 =>
-      Reaches.mono_pre
-        (show _ ⊢ ⌜pbPtr.toNat + 0xe0 ≤ 2 ^ 64 ∧ tail216.length = 216⌝ ∗ _ by sep_frame; exact Entails.rfl)
-        (Reaches.pure_left fun ⟨_, ht216⟩ => ?_)
-    refine Reaches.mono_pre ?_
-      (prologue_none_002c deps rb0 rb2c pbPtr sretPtr pb tail216 physAvail slotsAvail
-        hcode hb hpb ht216 hcs hsp hx0_2c hx19)
-    sep_perm
-  · cases st with
+  · exact wp_entry_none deps allocaBase pbPtr sretPtr a1 a2 a3 a4 a5 a6 v0 v1 v2 v3 v4
+      pb physAvail slotsAvail hsret_bnd hpb hphys hslots
+  · dsimp only [V1StatePBOwn]; rw [hpb]
+    cases st with
     | keysUnsampled v =>
-      exact Reaches.mono_pre (by dsimp only; sep_perm)
-        (prologue_tagged_002c deps rb0 rb2c pbPtr sretPtr 0x8000000000000000#64 0x0080#64 0x40#64
-          0 160 pb _ physAvail slotsAvail hcode hro hb (by decide) (by decide) (by decide) (by decide)
-          hcs hsp hx0_2c hx19 hx29 fun rbArm hrArm =>
-            exec_arm0_keysUnsampled deps rb0 rbArm pbPtr sretPtr pb v physAvail slotsAvail
-              hpl hcode hb hrArm hpb)
+      dsimp only
+      iStart as [#hctx hsretU hpbOwn hheap ha0 ha1]
+      iDestruct hpbOwn as ⟨%tail, %hp, htag, hv, htail⟩
+      iApply (wp_entry_arm0 deps allocaBase pbPtr sretPtr a1 a2 a3 a4 a5 a6 v0 v1 v2 v3 v4
+        (ptsToUninit sretPtr 0x3a0 ∗ ChunkedKeysUnsampledPBOwn m.Block (pbPtr + 8#64) .full v ∗
+          (∃ₛ t : List (BitVec 8), ⌜t.length = 160⌝ ∗ ptsTo (pbPtr + 0x40#64) .full t) ∗
+          m.Heap physAvail slotsAvail ∗ ptsToUninit (allocaBase 0) 2312 ∗ ptsToUninit (allocaBase 1) 8)
+        pb physAvail slotsAvail hro ?_)
+      · iFrame!
+        iExists tail; iSplitL []
+        · iPureIntro; exact hp.2
+        · iExact htail
+      · intro u1 u2
+        iStart as [#hctx htag [hsretU [hv [htailE [hheap [ha0 ha1]]]]]]
+        iApply (wp_arm0_keysUnsampled deps allocaBase pbPtr sretPtr a1 a2 a3 a4 a5 a6 u1 u2 v3 v4
+          pb v physAvail slotsAvail hab hsret_bnd hpb hphys hslots hmax)
+        iFrame!
     | keysSampled v =>
-      exact Reaches.mono_pre (by dsimp only; sep_perm)
-        (prologue_tagged_002c deps rb0 rb2c pbPtr sretPtr 0x8000000000000001#64 0x0434#64 0xa8#64
-          1 56 pb _ physAvail slotsAvail hcode hro hb (by decide) (by decide) (by decide) (by decide)
-          hcs hsp hx0_2c hx19 hx29 fun rbArm hrArm =>
-            exec_arm1_keysSampled deps rb0 rbArm pbPtr sretPtr pb v physAvail slotsAvail
-              hpl hcode hb hrArm hpb)
+      exact wp_tagged_2arg_arm deps allocaBase pbPtr sretPtr a1 a2 a3 a4 a5 a6 v0 v1 v2 v3 v4
+        pb physAvail slotsAvail 1 (by decide) 0xa8#64 56 _ hro
+        (wp_arm1_keysSampled deps allocaBase pbPtr sretPtr pb physAvail slotsAvail v
+          hab hsret_bnd hpb hmax_or hphys hslots)
     | headerSent v =>
-      exact Reaches.mono_pre (by dsimp only; sep_perm)
-        (prologue_tagged_002c deps rb0 rb2c pbPtr sretPtr 0x8000000000000002#64 0x01dc#64 0xb8#64
-          2 40 pb _ physAvail slotsAvail hcode hro hb (by decide) (by decide) (by decide) (by decide)
-          hcs hsp hx0_2c hx19 hx29 fun rbArm hrArm =>
-            exec_arm2_headerSent deps rb0 rbArm pbPtr sretPtr pb v physAvail slotsAvail
-              hpl hcode hb hrArm hpb)
+      exact wp_tagged_2arg_arm deps allocaBase pbPtr sretPtr a1 a2 a3 a4 a5 a6 v0 v1 v2 v3 v4
+        pb physAvail slotsAvail 2 (by decide) 0xb8#64 40 _ hro
+        (wp_arm2_headerSent deps allocaBase pbPtr sretPtr pb physAvail slotsAvail v
+          hab hsret_bnd hpb hmax_or hphys hslots)
     | ct1Received v =>
-      exact Reaches.mono_pre (by dsimp only; sep_perm)
-        (prologue_tagged_002c deps rb0 rb2c pbPtr sretPtr 0x8000000000000003#64 0x0294#64 0xa8#64
-          3 56 pb _ physAvail slotsAvail hcode hro hb (by decide) (by decide) (by decide) (by decide)
-          hcs hsp hx0_2c hx19 hx29 fun rbArm hrArm =>
-            exec_arm3_ct1Received deps rb0 rbArm pbPtr sretPtr pb v physAvail slotsAvail
-              hpl hcode hcode_eks hb hrArm hpb)
+      exact wp_tagged_2arg_arm deps allocaBase pbPtr sretPtr a1 a2 a3 a4 a5 a6 v0 v1 v2 v3 v4
+        pb physAvail slotsAvail 3 (by decide) 0xa8#64 56 _ hro
+        (wp_arm3_ct1Received deps allocaBase pbPtr sretPtr pb v physAvail slotsAvail
+          hpl hctx hab hsret_bnd hpb hmax hphys hslots)
     | ekSentCt1Received v =>
-      exact Reaches.mono_pre (by dsimp only; sep_perm)
-        (prologue_tagged_002c deps rb0 rb2c pbPtr sretPtr 0x8000000000000004#64 0x00e8#64 0x98#64
-          4 72 pb _ physAvail slotsAvail hcode hro hb (by decide) (by decide) (by decide) (by decide)
-          hcs hsp hx0_2c hx19 hx29 fun rbArm hrArm =>
-            exec_arm4_ekSentCt1Received deps rb0 rbArm pbPtr sretPtr pb v physAvail slotsAvail
-              hpl hcode hcode_eks hb hrArm hpb)
+      exact wp_tagged_2arg_arm deps allocaBase pbPtr sretPtr a1 a2 a3 a4 a5 a6 v0 v1 v2 v3 v4
+        pb physAvail slotsAvail 4 (by decide) 0x98#64 72 _ hro
+        (wp_arm4_ekSentCt1Received deps allocaBase pbPtr sretPtr pb physAvail slotsAvail v
+          hpl hcode_eks hab hsret_bnd hpb hmax_or hphys hslots)
     | noHeaderReceived v =>
-      exact Reaches.mono_pre (by dsimp only; sep_perm)
-        (prologue_tagged_002c deps rb0 rb2c pbPtr sretPtr 0x8000000000000005#64 0x0520#64 0x68#64
-          5 120 pb _ physAvail slotsAvail hcode hro hb (by decide) (by decide) (by decide) (by decide)
-          hcs hsp hx0_2c hx19 hx29 fun rbArm hrArm =>
-            exec_arm5_noHeaderReceived deps rb0 rbArm pbPtr sretPtr pb v physAvail slotsAvail
-              hpl hcode hb hrArm hpb)
+      exact wp_tagged_2arg_arm deps allocaBase pbPtr sretPtr a1 a2 a3 a4 a5 a6 v0 v1 v2 v3 v4
+        pb physAvail slotsAvail 5 (by decide) 0x68#64 120 _ hro
+        (wp_arm5_noHeaderReceived deps allocaBase pbPtr sretPtr pb physAvail slotsAvail v
+          hab hsret_bnd hpb hmax hphys hslots)
     | headerReceived v =>
-      exact Reaches.mono_pre (by dsimp only; sep_perm)
-        (prologue_tagged_002c deps rb0 rb2c pbPtr sretPtr 0x8000000000000006#64 0x0594#64 0x80#64
-          6 96 pb _ physAvail slotsAvail hcode hro hb (by decide) (by decide) (by decide) (by decide)
-          hcs hsp hx0_2c hx19 hx29 fun rbArm hrArm =>
-            exec_arm6_headerReceived deps rb0 rbArm pbPtr sretPtr pb v physAvail slotsAvail
-              hpl hcode hb hrArm hpb)
+      exact wp_tagged_2arg_arm deps allocaBase pbPtr sretPtr a1 a2 a3 a4 a5 a6 v0 v1 v2 v3 v4
+        pb physAvail slotsAvail 6 (by decide) 0x80#64 96 _ hro
+        (wp_arm6_headerReceived deps allocaBase pbPtr sretPtr pb physAvail slotsAvail v
+          hab hsret_bnd hpb hmax_or hphys hslots)
     | ct1Sampled v =>
-      refine Reaches.mono_pre
-        (by dsimp only; sep_rw [unpack_chunkedCt1Sampled_w0 m.Block pbPtr v]; exact Entails.rfl) ?_
-      conv => arg 3; simp only [sepExists_sepConj_left, sepExists_sepConj_right]
-      refine Reaches.exists_left fun w0 =>
-        Reaches.mono_pre
-          (show _ ⊢ ⌜pbPtr.toNat + 0xe0 ≤ 2 ^ 64 ∧ w0 ≠ ProtoPBDefs.nicheMinus2Word ∧
-            11 ≤ (w0 ^^^ 0x8000000000000000#64).toNat⌝ ∗ _ by sep_frame; exact Entails.rfl)
-          (Reaches.pure_left fun ⟨_, hne2, hge11⟩ => ?_)
-      refine Reaches.mono_pre
-        (show _ ⊢ ctx ∗ regsOwn rb2c ∗
-          StackBelow (rb0.sp - 0x980#64) (statesSubStackNeed deps) ∗
-          ptsToUninit sretPtr 0x3a0 ∗
-          ptsToUninit (rb0.sp - 0x980#64) 0x910 ∗
-          ptsToUninit ((rb0.sp - 0x980#64) + 0x918#64) 8 ∗
-          StatesFromPbCommon.StatesCalleeSavedSlots rb0 (rb0.sp - 0x980#64) ∗
-          Carbon.ptsToU64 pbPtr .full w0 ∗
-          (StatesFromPbArm7a.Arm7UcTailOwn m.Block pbPtr v.uc w0 ∗
-            ProtoPBDefs.OptPolyEncoderPBOwn m.Block (pbPtr + 0x80#64) .full v.sendingCt1 ∗
-            ProtoPBDefs.OptPolyDecoderPBOwn m.Block (pbPtr + 0xb8#64) .full v.receivingEk) ∗
-          m.Heap physAvail slotsAvail by sep_perm) ?_
-      refine prologue_jt_002c deps rb0 rb2c pbPtr sretPtr w0 0x0404#64 7 pb
-        (StatesFromPbArm7a.Arm7UcTailOwn m.Block pbPtr v.uc w0 ∗
-          ProtoPBDefs.OptPolyEncoderPBOwn m.Block (pbPtr + 0x80#64) .full v.sendingCt1 ∗
-          ProtoPBDefs.OptPolyDecoderPBOwn m.Block (pbPtr + 0xb8#64) .full v.receivingEk)
-        physAvail slotsAvail
-        hcode hro hb (by decide) hne2 (Or.inr ⟨hge11, rfl⟩) (by decide) hcs hsp hx0_2c hx19 hx29
-        fun rbArm hrArm hx9 => ?_
-      refine Reaches.mono_pre ?_
-        (exec_arm7_ct1Sampled deps rb0 rbArm pbPtr sretPtr w0 pb v physAvail slotsAvail
-          hpl hcode hcode_ct1 hb hrArm hx9 hpb)
-      sep_perm
+      dsimp only [ChunkedCt1SampledPBOwn]
+      iStart as [#hctx hsretU [%_hpb2 [huc [henc hdec]]] hheap ha0 ha1]
+      iDestruct (unpack_arm7_uc_pb m pbPtr v.uc) with [huc] as ⟨%w0, %mid120, %hp7, hw0, hmid, hucH⟩
+      rcases hp7 with ⟨hne2, hge11, h120⟩
+      iApply (wp_entry_arm7 deps allocaBase pbPtr sretPtr w0 a1 a2 a3 a4 a5 a6 v0 v1 v2 v3 v4
+        (ptsToUninit sretPtr 0x3a0 ∗ ptsTo (pbPtr + 8#64) .full mid120 ∗
+          Arm7UcPBHeap m v.uc w0 mid120 ∗
+          OptPolyEncoderPBOwn m.Block (pbPtr + 0x80#64) .full v.sendingCt1 ∗
+          OptPolyDecoderPBOwn m.Block (pbPtr + 0xb8#64) .full v.receivingEk ∗
+          m.Heap physAvail slotsAvail ∗ ptsToUninit (allocaBase 0) 2312 ∗ ptsToUninit (allocaBase 1) 8)
+        pb physAvail slotsAvail hro hne2 hge11 ?_)
+      · iFrame!
+      · iStart as [#hctx hw0 [hsretU [hmid [hucH [henc [hdec [hheap [ha0 ha1]]]]]]]]
+        iApply (wp_arm7_ct1Sampled deps allocaBase pbPtr sretPtr pb physAvail slotsAvail
+          hpl hcode_ct1 v w0 mid120 hab hsret_bnd hpb_bnd hpb hmax_or hphys hslots h120)
+        iFrame!
     | ekReceivedCt1Sampled v =>
-      exact Reaches.mono_pre (by dsimp only; sep_perm)
-        (prologue_tagged_002c deps rb0 rb2c pbPtr sretPtr 0x8000000000000008#64 0x06bc#64 0xc0#64
-          8 32 pb _ physAvail slotsAvail hcode hro hb (by decide) (by decide) (by decide) (by decide)
-          hcs hsp hx0_2c hx19 hx29 fun rbArm hrArm =>
-            exec_arm8_ekReceivedCt1Sampled deps rb0 rbArm pbPtr sretPtr pb v physAvail slotsAvail
-              hpl hcode hb hrArm hpb)
+      exact wp_tagged_2arg_arm deps allocaBase pbPtr sretPtr a1 a2 a3 a4 a5 a6 v0 v1 v2 v3 v4
+        pb physAvail slotsAvail 8 (by decide) 0xc0#64 32 _ hro
+        (wp_arm8_ekReceivedCt1Sampled deps allocaBase pbPtr sretPtr pb physAvail slotsAvail v
+          hab hsret_bnd hpb hmax_or hphys hslots)
     | ct1Acknowledged v =>
-      exact Reaches.mono_pre (by dsimp only; sep_perm)
-        (prologue_tagged_002c deps rb0 rb2c pbPtr sretPtr 0x8000000000000009#64 0x019c#64 0xb0#64
-          9 48 pb _ physAvail slotsAvail hcode hro hb (by decide) (by decide) (by decide) (by decide)
-          hcs hsp hx0_2c hx19 hx29 fun rbArm hrArm =>
-            exec_arm9_ct1Acknowledged deps rb0 rbArm pbPtr sretPtr pb v physAvail slotsAvail
-              hpl hcode hcode_ct1 hb hrArm hpb)
+      exact wp_tagged_2arg_arm deps allocaBase pbPtr sretPtr a1 a2 a3 a4 a5 a6 v0 v1 v2 v3 v4
+        pb physAvail slotsAvail 9 (by decide) 0xb0#64 48 _ hro
+        (wp_arm9_ct1Acknowledged deps allocaBase pbPtr sretPtr pb physAvail slotsAvail v
+          hpl hcode_ct1 hab hsret_bnd hpb hmax hphys hslots)
     | ct2Sampled v =>
-      exact Reaches.mono_pre (by dsimp only; sep_perm)
-        (prologue_tagged_002c deps rb0 rb2c pbPtr sretPtr 0x800000000000000a#64 0x0638#64 0x78#64
-          10 104 pb _ physAvail slotsAvail hcode hro hb (by decide) (by decide) (by decide) (by decide)
-          hcs hsp hx0_2c hx19 hx29 fun rbArm hrArm =>
-            exec_arm10_ct2Sampled deps rb0 rbArm pbPtr sretPtr pb v physAvail slotsAvail
-              hpl hcode hb hrArm hpb)
+      exact wp_tagged_2arg_arm deps allocaBase pbPtr sretPtr a1 a2 a3 a4 a5 a6 v0 v1 v2 v3 v4
+        pb physAvail slotsAvail 10 (by decide) 0x78#64 104 _ hro
+        (wp_arm10_ct2Sampled deps allocaBase pbPtr sretPtr pb v physAvail slotsAvail
+          hab hpb_bnd hsret_bnd hpb hmax hphys hslots)
 
 /-- Monotone-budget `AbiCallOk` contract for `statesFromPbAtom` given `SpqrStatesFromPbDeps`. -/
 theorem states_from_pb_atom_ok_of_deps {F : ShaCompress}

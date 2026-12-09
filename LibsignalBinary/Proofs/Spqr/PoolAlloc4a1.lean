@@ -53,13 +53,13 @@ namespace LibsignalBinary.Proofs.Spqr.PoolAlloc4a1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk AbiSpec Dfrac Entails GName SepPersistent SepProp emp
   extract_pers length_leBytes64 pers_dup ptsTo ptsToU64 ptsTo_va_bound
   pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc sepConj_emp sepConj_mono
   sepExists_elim sepExists_intro
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngBlock MallocngIface)
 open VerifiedLibraries.MuslRust (memcpyAtom memcpyUninitSpec memcpy_uninit_sym_ok)
 open CryptoVerification.LibsignalSpqrV1.Proto (WireType decodeVarint encodeVarint)
@@ -372,21 +372,7 @@ when `decodeVarint bs = .ok (len, rest)` and `len.toNat ≤ rest.length`. -/
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remP - bytesFreshPoolPhys len.toNat) (remS - bytesFreshPoolSlots6400 len.toNat)
 
-@[simp] theorem prostBytesMergeFreshPoolSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs rest : List (BitVec 8)) (len : BitVec 64)
-    (gid0 ma0 m0 paFloor saFloor remP remS : Nat) :
-    (prostBytesMergeFreshPoolSpec γ pl vecPtr bufPtrPtr slicePtr dataPtr dq bs rest len
-      gid0 ma0 m0 paFloor saFloor remP remS).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem prostBytesMergeFreshPoolSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs rest : List (BitVec 8)) (len : BitVec 64)
-    (gid0 ma0 m0 paFloor saFloor remP remS : Nat) :
-    (prostBytesMergeFreshPoolSpec γ pl vecPtr bufPtrPtr slicePtr dataPtr dq bs rest len
-      gid0 ma0 m0 paFloor saFloor remP remS).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostBytesMergeFreshPoolSpec
 
 /-! ## 3. `ProstSubCursorOwn` Varint Sub-Cursor Wrappers on `DeserHeap0` -/
 
@@ -407,21 +393,7 @@ when `decodeVarint bs = .ok (len, rest)` and `len.toNat ≤ rest.length`. -/
     ptsTo basePtr dq baseBs ∗
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor remP remS
 
-@[simp] theorem subDecodeVarintOkPoolSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (bufPtrPtr slicePtr basePtr : BitVec 64) (dq : Dfrac)
-    (baseBs cur cur' : List (BitVec 8)) (val : BitVec 64)
-    (gid0 ma0 m0 paFloor saFloor remP remS : Nat) :
-    (subDecodeVarintOkPoolSpec γ pl bufPtrPtr slicePtr basePtr dq baseBs cur cur' val
-      gid0 ma0 m0 paFloor saFloor remP remS).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem subDecodeVarintOkPoolSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (bufPtrPtr slicePtr basePtr : BitVec 64) (dq : Dfrac)
-    (baseBs cur cur' : List (BitVec 8)) (val : BitVec 64)
-    (gid0 ma0 m0 paFloor saFloor remP remS : Nat) :
-    (subDecodeVarintOkPoolSpec γ pl bufPtrPtr slicePtr basePtr dq baseBs cur cur' val
-      gid0 ma0 m0 paFloor saFloor remP remS).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames subDecodeVarintOkPoolSpec
 
 theorem sub_decode_varint_ok_deserHeap0 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {γ : GName}

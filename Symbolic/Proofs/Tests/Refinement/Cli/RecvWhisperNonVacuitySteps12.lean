@@ -29,6 +29,10 @@ open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoVerification.E2E CryptoVerification.LibsignalProtoCodec
 open CryptoVerification.SignalSession
 
+open CryptoVerification.LibsignalSpqrV1 (Chain chainFromVersionNegotiation spqrDeps spqrHkdfWith
+  spqrPolyApi)
+open SignalPqxdh.Model (initiateKeys)
+
 set_option maxRecDepth 32768
 
 /-! ## Step 1: Handshake and `pqInitModel` on Alice -/
@@ -39,8 +43,7 @@ set_option maxRecDepth 32768
 @[expose] def nvBaseA : KeyPair := keyPairOf nvW.C (List.Vector.replicate 32 5#8)
 @[expose] def nvEphA : KeyPair := KeyPair.generate nvW.C (HKDF.bytesToKey32 (List.replicate 32 5#8))
 @[expose] def nvKey0 : BitVec 256 := HKDF.bytesToKey32 (ofU8 SignalPqxdh.sha256InitState)
-@[expose] def nvPA : BitVec 256 × BitVec 256 :=
-  Ratchet.rootKdf nvCrypto.F nvKey0 (List.replicate 32 1#8)
+@[expose] def nvPA : BitVec 256 × BitVec 256 := Ratchet.rootKdf nvCrypto.F nvKey0 (List.replicate 32 1#8)
 
 @[expose] def nvHdr : SignalPqxdh.HandshakeHdr :=
   { ikAPk := vecU8 nvIdA.publicKey.bytes
@@ -51,31 +54,26 @@ set_option maxRecDepth 32768
     kemCt := vecU8 nvVec1568 }
 
 private theorem initiateKeys_of_eqs (P : SignalPqxdh.Primitives) (inp : SignalPqxdh.InitiateKeysInput)
-    (ss kemCt ekAPk : SignalPqxdh.Bytes) (dk : SignalPqxdh.DRKey)
-    (htrust : inp.trustedPeer = true)
+    (ss kemCt ekAPk : SignalPqxdh.Bytes) (dk : SignalPqxdh.DRKey) (htrust : inp.trustedPeer = true)
     (hopk : inp.bundle.opkB? = none)
     (hsig1 : P.sigVerify inp.bundle.ikB (SignalPqxdh.encodeEC inp.bundle.spkB) inp.bundle.spkSig = true)
     (hsig2 : P.sigVerify inp.bundle.ikB (SignalPqxdh.encodeKEM inp.bundle.pqspkB) inp.bundle.pqspkSig = true)
-    (hkem : P.kemEncaps inp.bundle.pqspkB inp.kemCoins = some (ss, kemCt))
-    (hbase : P.x25519Base inp.ekASk = ekAPk)
+    (hkem : P.kemEncaps inp.bundle.pqspkB inp.kemCoins = some (ss, kemCt)) (hbase : P.x25519Base inp.ekASk = ekAPk)
     (h1 : (P.x25519 inp.ikASk inp.bundle.spkB != List.replicate 32 0) = true)
     (h2 : (P.x25519 inp.ekASk inp.bundle.ikB != List.replicate 32 0) = true)
     (h3 : (P.x25519 inp.ekASk inp.bundle.spkB != List.replicate 32 0) = true)
-    (hkdf : P.hkdfDerive96 (SignalPqxdh.buildSecrets
-      (P.x25519 inp.ikASk inp.bundle.spkB)
+    (hkdf : P.hkdfDerive96 (SignalPqxdh.buildSecrets (P.x25519 inp.ikASk inp.bundle.spkB)
       (P.x25519 inp.ekASk inp.bundle.ikB)
       (P.x25519 inp.ekASk inp.bundle.spkB) none ss) = dk) :
-    SignalPqxdh.Model.initiateKeys P inp =
-      some (dk, { ikAPk := inp.ikAPk, ekAPk := ekAPk, spkId := inp.bundle.spkId,
-                  opkId? := none, pqspkId := inp.bundle.pqspkId, kemCt := kemCt }) := by
-  unfold SignalPqxdh.Model.initiateKeys
+    initiateKeys P inp = some (dk,
+      { ikAPk := inp.ikAPk, ekAPk := ekAPk, spkId := inp.bundle.spkId,
+        opkId? := none, pqspkId := inp.bundle.pqspkId, kemCt := kemCt }) := by
+  unfold initiateKeys
   simp only [htrust, hopk, hsig1, hsig2, hkem, hbase, h1, h2, h3, hkdf,
     SignalPqxdh.dhOptNonZero, «guard», bind, Bind.bind, Option.bind, pure, Pure.pure,
     Option.map, eq_self, ↓reduceIte]
 
-theorem nv_initiateKeys :
-    SignalPqxdh.Model.initiateKeys (modelPrims nvX nvW)
-      (initiateInput nvW nvStA0.me nvBundleB nvTapeA) =
+theorem nv_initiateKeys : initiateKeys (modelPrims nvX nvW) (initiateInput nvW nvStA0.me nvBundleB nvTapeA) =
     some (nvDk, nvHdr) := by
   have hsig1 : (modelPrims nvX nvW).sigVerify (vecU8 nvIdB.publicKey.bytes)
       (SignalPqxdh.encodeEC (vecU8 nvSpkB.publicKey.bytes)) (vecU8 nvSigZero64) = true :=
@@ -83,18 +81,15 @@ theorem nv_initiateKeys :
   have hsig2 : (modelPrims nvX nvW).sigVerify (vecU8 nvIdB.publicKey.bytes)
       (SignalPqxdh.encodeKEM (vecU8 nvVec1568)) (vecU8 nvSigZero64) = true :=
     sigVerify_nv_sigZero64 _ _
-  have hkem : (modelPrims nvX nvW).kemEncaps (vecU8 nvVec1568)
-      (vecU8 (initiateKemCoins nvTapeA)) =
+  have hkem : (modelPrims nvX nvW).kemEncaps (vecU8 nvVec1568) (vecU8 (initiateKemCoins nvTapeA)) =
       some (vecU8 (List.Vector.replicate 32 1#8), vecU8 nvVec1568) := by
     have hpkLen : ((vecU8 nvVec1568).length == SignalPqxdh.kyberPkLen) = true := by
       rw [vecU8_length]; rfl
     dsimp only [modelPrims, blockLevelPrims, nvW]
     simp only [hpkLen, ↓reduceIte]
     rw [nvVec1568_eq]
-  have hxBne : ∀ a b, ((modelPrims nvX nvW).x25519 a b != List.replicate 32 0) = true :=
-    fun _ _ => rfl
-  have hbase : (modelPrims nvX nvW).x25519Base (toU8 (nvTapeA.toList.take 32)) =
-      vecU8 nvBaseA.publicKey.bytes := rfl
+  have hxBne : ∀ a b, ((modelPrims nvX nvW).x25519 a b != List.replicate 32 0) = true := fun _ _ => rfl
+  have hbase : (modelPrims nvX nvW).x25519Base (toU8 (nvTapeA.toList.take 32)) = vecU8 nvBaseA.publicKey.bytes := rfl
   have hinp : initiateInput nvW nvStA0.me nvBundleB nvTapeA =
       { ikASk := vecU8 nvIdA.privateKey.bytes
         ikAPk := vecU8 nvIdA.publicKey.bytes
@@ -125,14 +120,12 @@ theorem nv_initiateKeys :
       nvPqA0).addReceiverChain ⟨nvSpkB.publicKey.bytes⟩ ⟨nvKey0, 0#32⟩).setSenderChain
     nvEphA ⟨nvPA.2, 0#32⟩).setUnacknowledgedPreKeyMessage
 
-@[expose] def nvXA : RecordExtras :=
-  initiatorRecordExtras nvStA0.me nvBundleB nvBaseA.publicKey nvVec1568
+@[expose] def nvXA : RecordExtras := initiatorRecordExtras nvStA0.me nvBundleB nvBaseA.publicKey nvVec1568
 
 @[expose] def nvStA1 : PqParty :=
   { nvStA0 with peerId := some ⟨nvIdB.publicKey⟩, session := some (nvXA, ⟨.A, nvSA0, 0, [0]⟩) }
 
-theorem nv_step1_init :
-    pqInitModel nvX nvW nvStA0 nvBundleB nvTapeA = some (some (nvStA1, [])) := by
+theorem nv_step1_init : pqInitModel nvX nvW nvStA0 nvBundleB nvTapeA = some (some (nvStA1, [])) := by
   unfold pqInitModel initiateState
   have htrust : nvStA0.trusts ⟨⟨nvBundleB.idPub⟩⟩ = true := rfl
   rw [htrust]
@@ -141,8 +134,7 @@ theorem nv_step1_init :
   dsimp only
   have hcoinsA : (nvTapeA.toList.drop 160).take 32 = List.replicate 32 5#8 := rfl
   rw [hcoinsA]
-  have hinitSess :
-      initializeInitiatorSession nvW.C (pqxdhSpqrSession nvW)
+  have hinitSess : initializeInitiatorSession nvW.C (pqxdhSpqrSession nvW)
         ⟨(keyPairOf nvW.C nvStA0.me.idPriv).publicKey⟩ ⟨⟨nvBundleB.idPub⟩⟩ ⟨nvBundleB.spkPub⟩
         nvKey0 nvKey0 nvKey0 (HKDF.bytesToKey32 (List.replicate 32 5#8)) =
       .ok (((SessionState.new currentVersion ⟨nvIdA.publicKey⟩ ⟨nvIdB.publicKey⟩ nvPA.1
@@ -169,12 +161,10 @@ theorem nv_step1_init :
     minVersion := 1#32
     chainParams := some CryptoVerification.LibsignalSpqrV1.ChainParams.default.intoPb }
 
-@[expose] def nvHdrMac : HwBytes :=
-  nvAuth0.macHdrUnchecked nvCrypto.F 1#64 (List.replicate 64 0#8)
+@[expose] def nvHdrMac : HwBytes := nvAuth0.macHdrUnchecked nvCrypto.F 1#64 (List.replicate 64 0#8)
 
 @[expose] def nvPe0 : CryptoVerification.LibsignalSpqrV1.PolyEncoder :=
-  match CryptoVerification.LibsignalSpqrV1.PolyEncoder.encodeBytes
-      (List.replicate 64 0#8 ++ nvHdrMac) with
+  match CryptoVerification.LibsignalSpqrV1.PolyEncoder.encodeBytes (List.replicate 64 0#8 ++ nvHdrMac) with
   | .ok (.ok enc) => enc
   | _ => default
 
@@ -184,14 +174,13 @@ theorem nv_step1_init :
   | .ok p => p
   | .error _ => (default, default)
 
-@[expose] def nvChA0 : CryptoVerification.LibsignalSpqrV1.Chain :=
-  match CryptoVerification.LibsignalSpqrV1.chainFromVersionNegotiation
-      (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith nvCrypto.F) nvVnA with
+@[expose] def nvChA0 : Chain :=
+  match chainFromVersionNegotiation (spqrHkdfWith nvCrypto.F) nvVnA with
   | .ok c => c
   | .error _ => default
 
-@[expose] def nvChA1Key : CryptoVerification.LibsignalSpqrV1.Chain × (BitVec 32 × HwBytes) :=
-  match nvChA0.sendKey (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith nvCrypto.F) 0#64 with
+@[expose] def nvChA1Key : Chain × (BitVec 32 × HwBytes) :=
+  match nvChA0.sendKey (spqrHkdfWith nvCrypto.F) 0#64 with
   | .ok res => res
   | .error _ => (default, (0#32, []))
 
@@ -199,13 +188,11 @@ theorem nv_step1_init :
     CryptoVerification.LibsignalSpqrV1.V1State :=
   { inner := some { innerState := some (.keysSampled
       { uc := some { epoch := 1#64, auth := some nvAuth0.intoPb, ek := nvEk1152, dk := nvDk2400 }
-        sendingHdr := some (CryptoVerification.LibsignalSpqrV1.protoPolyEncoderToPb
-          nvPe1Chunk.1.intoPb) }) }
+        sendingHdr := some (CryptoVerification.LibsignalSpqrV1.protoPolyEncoderToPb nvPe1Chunk.1.intoPb) }) }
     versionNegotiation := some nvVnA
     chain := some nvChA1Key.1.intoPb }
 
-@[expose] def nvPqA1 : HwBytes :=
-  (CryptoVerification.LibsignalSpqrV1.spqrDeps nvCrypto.F nvMlKem).encodeState nvPbA1
+@[expose] def nvPqA1 : HwBytes := (spqrDeps nvCrypto.F nvMlKem).encodeState nvPbA1
 
 @[expose] def nvSalt1 : Option (List.Vector (BitVec 8) 32) :=
   match CryptoVerification.LibsignalSpqrV1.messageKeyToSalt? (some nvChA1Key.2.2) with
@@ -218,44 +205,32 @@ theorem replicate32_zero_len : (List.replicate 32 (0#8)).length = 32 := rfl
   { index := 0#16, data := ⟨List.replicate 32 0#8, replicate32_zero_len⟩ }
 
 @[expose] def nvPqMsg1 : HwBytes :=
-  (CryptoVerification.LibsignalSpqrV1.spqrDeps nvCrypto.F nvMlKem).msgSerialize
+  (spqrDeps nvCrypto.F nvMlKem).msgSerialize
     { epoch := 1#64, payload := .hdr nvChunk0 } nvChA1Key.2.1
 
-theorem spqr_send_v1
-    (D : CryptoVerification.LibsignalSpqrV1.SpqrApiDeps)
-    (hkdf : CryptoVerification.LibsignalSpqrV1.HkdfFn)
-    (stateBytes tape tape' msgTail : HwBytes)
-    (pb : D.V1StatePB)
-    (vn : CryptoVerification.LibsignalSpqrV1.VersionNegotiationPB)
-    (st0 st1 : D.States)
-    (msg : D.MessageV1)
-    (ch0 ch2 : CryptoVerification.LibsignalSpqrV1.Chain)
-    (idx : BitVec 32)
-    (msgKey : HwBytes)
+theorem spqr_send_v1 (D : CryptoVerification.LibsignalSpqrV1.SpqrApiDeps)
+    (hkdf : CryptoVerification.LibsignalSpqrV1.HkdfFn) (stateBytes tape tape' msgTail : HwBytes) (pb : D.V1StatePB)
+    (vn : CryptoVerification.LibsignalSpqrV1.VersionNegotiationPB) (st0 st1 : D.States) (msg : D.MessageV1)
+    (ch0 ch2 : Chain) (idx : BitVec 32) (msgKey : HwBytes)
     (hdec : CryptoVerification.LibsignalSpqrV1.decodeState D stateBytes =
       .ok { inner := some pb, chain := none, versionNegotiation := some vn })
-    (hfrom : D.statesFromPb pb = .ok st0)
-    (hsend : D.statesSend st0 tape = (.ok (msg, none, st1), tape'))
-    (hvn : vn.minVersion = 1#32)
-    (hch : CryptoVerification.LibsignalSpqrV1.chainFromVersionNegotiation hkdf vn = .ok ch0)
-    (hep : D.msgEpoch msg = 1#64)
-    (hsk : ch0.sendKey hkdf (1#64 - 1#64) = .ok (ch2, (idx, msgKey)))
-    (hser : D.msgSerialize msg idx = 1#8 :: msgTail)
+    (hfrom : D.statesFromPb pb = .ok st0) (hsend : D.statesSend st0 tape = (.ok (msg, none, st1), tape'))
+    (hvn : vn.minVersion = 1#32) (hch : chainFromVersionNegotiation hkdf vn = .ok ch0) (hep : D.msgEpoch msg = 1#64)
+    (hsk : ch0.sendKey hkdf (1#64 - 1#64) = .ok (ch2, (idx, msgKey))) (hser : D.msgSerialize msg idx = 1#8 :: msgTail)
     (hne : msgKey.isEmpty = false) :
-    (CryptoVerification.LibsignalSpqrV1.send D hkdf stateBytes tape).1 =
-      .ok { state := D.encodeState
-              { inner := some (D.statesIntoPb st1)
-                versionNegotiation := some vn
-                chain := some ch2.intoPb }
-            msg := 1#8 :: msgTail
-            key := some msgKey } := by
+    (CryptoVerification.LibsignalSpqrV1.send D hkdf stateBytes tape).1 = .ok
+      { state := D.encodeState
+          { inner := some (D.statesIntoPb st1)
+            versionNegotiation := some vn
+            chain := some ch2.intoPb }
+        msg := 1#8 :: msgTail
+        key := some msgKey } := by
   cases D
   cases vn
   dsimp only at *
   subst hvn
   unfold CryptoVerification.LibsignalSpqrV1.send
-  simp only [hdec, hfrom, hsend,
-    CryptoVerification.LibsignalSpqrV1.sendAfterStates,
+  simp only [hdec, hfrom, hsend, CryptoVerification.LibsignalSpqrV1.sendAfterStates,
     CryptoVerification.LibsignalSpqrV1.Version.toI32,
     CryptoVerification.LibsignalSpqrV1.Version.toU8,
     CryptoVerification.LibsignalSpqrV1.SpqrApiResult.ofError,
@@ -268,15 +243,13 @@ theorem spqr_send_v1
     show ((1#8 : BitVec 8) != 1#8) = false from rfl,
     hne, Bool.false_eq_true, ↓reduceIte]
 
-theorem nv_spqrSend1 :
-    (pqxdhSpqrSession nvW).send nvPqA0 nvCoins64A = some (nvPqA1, nvSalt1, nvPqMsg1) ∧
+theorem nv_spqrSend1 : (pqxdhSpqrSession nvW).send nvPqA0 nvCoins64A = some (nvPqA1, nvSalt1, nvPqMsg1) ∧
     (pqxdhSpqrSession nvW).sendPanics nvPqA0 nvCoins64A = false := by
-  let D := CryptoVerification.LibsignalSpqrV1.spqrDeps nvCrypto.F nvMlKem
+  let D := spqrDeps nvCrypto.F nvMlKem
   let pb0A : D.V1StatePB :=
     { innerState := some (.keysUnsampled
         { uc := some { epoch := 1#64, auth := some nvAuth0.intoPb } }) }
-  let st0A : D.States :=
-    .keysUnsampled { uc := { epoch := 1#64, auth := nvAuth0 } }
+  let st0A : D.States := .keysUnsampled { uc := { epoch := 1#64, auth := nvAuth0 } }
   let st1 : D.States :=
     .keysSampled
       { uc := { epoch := 1#64, auth := nvAuth0, ek := nvEk1152, dk := nvDk2400 }
@@ -290,14 +263,10 @@ theorem nv_spqrSend1 :
                dk := (nvMlKem.fromSeed nvSeedA).2.2.toList
                hdr := (nvMlKem.fromSeed nvSeedA).1.toList }, []) := rfl
     rw [hg0, nvEk1152_def, nvDk2400_def, nvMlKem_fromSeed_hdr]
-  have hpe0 : CryptoVerification.LibsignalSpqrV1.spqrPolyApi.encode_bytes
-      (List.replicate 64 0#8 ++ nvHdrMac) = .ok (.ok nvPe0) := rfl
-  have hpe1 : CryptoVerification.LibsignalSpqrV1.spqrPolyApi.next_chunk nvPe0 =
-      .ok (nvPe1Chunk.1, nvChunk0) := by
-    have hp : CryptoVerification.LibsignalSpqrV1.spqrPolyApi.next_chunk nvPe0 =
-        .ok nvPe1Chunk := rfl
-    have hvec : nvPe1Chunk.2.data =
-        (0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ
+  have hpe0 : spqrPolyApi.encode_bytes (List.replicate 64 0#8 ++ nvHdrMac) = .ok (.ok nvPe0) := rfl
+  have hpe1 : spqrPolyApi.next_chunk nvPe0 = .ok (nvPe1Chunk.1, nvChunk0) := by
+    have hp : spqrPolyApi.next_chunk nvPe0 = .ok nvPe1Chunk := rfl
+    have hvec : nvPe1Chunk.2.data = (0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ
          0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ
          0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ
          0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ 0#8 ::ᵥ
@@ -317,22 +286,18 @@ theorem nv_spqrSend1 :
       dsimp only [nvChunk0]
       congr 1
   have hfrom0 : D.statesFromPb pb0A = .ok st0A := by
-    dsimp only [D, pb0A, st0A, CryptoVerification.LibsignalSpqrV1.spqrDeps,
-      CryptoVerification.LibsignalSpqrV1.liftStatesResult,
+    dsimp only [D, pb0A, st0A, spqrDeps, CryptoVerification.LibsignalSpqrV1.liftStatesResult,
       CryptoVerification.LibsignalSpqrV1.States.from_pb,
       CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.KeysUnsampled.from_pb,
       CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.KeysUnsampled.from_pb,
       Functor.map, Except.map, Bind.bind, Except.bind, Pure.pure, Except.pure]
-    rw [show (CryptoVerification.LibsignalSpqrV1.spqrAuthApi nvCrypto.F).from_pb
-          nvAuth0.intoPb = nvAuth0 from
+    rw [show (CryptoVerification.LibsignalSpqrV1.spqrAuthApi nvCrypto.F).from_pb nvAuth0.intoPb = nvAuth0 from
         CryptoVerification.LibsignalSpqrV1.Authenticator.fromPb_intoPb nvAuth0]
   have hmac0 : (CryptoVerification.LibsignalSpqrV1.spqrAuthApi nvCrypto.F).mac_hdr
       nvAuth0 1#64 (List.replicate 64 0#8) = .ok nvHdrMac := rfl
-  have hstatesSend :
-      D.statesSend st0A nvCoins64A =
+  have hstatesSend : D.statesSend st0A nvCoins64A =
       (.ok ({ epoch := 1#64, payload := .hdr nvChunk0 }, none, st1), []) := by
-    dsimp only [D, st0A, st1, CryptoVerification.LibsignalSpqrV1.spqrDeps,
-      CryptoVerification.LibsignalSpqrV1.States.send,
+    dsimp only [D, st0A, st1, spqrDeps, CryptoVerification.LibsignalSpqrV1.States.send,
       CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.KeysUnsampled.send_hdr_chunk,
       CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.KeysUnsampled.send_header,
       CryptoVerification.LibsignalSpqrV1.expectEncodeBytes,
@@ -348,23 +313,17 @@ theorem nv_spqrSend1 :
     dsimp only
     conv => lhs; rw [hpe1]
     rfl
-  have hchA0 : CryptoVerification.LibsignalSpqrV1.chainFromVersionNegotiation
-      (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith nvCrypto.F) nvVnA = .ok nvChA0 := rfl
-  have hskA0 : nvChA0.sendKey
-      (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith nvCrypto.F) (1#64 - 1#64) =
+  have hchA0 : chainFromVersionNegotiation (spqrHkdfWith nvCrypto.F) nvVnA = .ok nvChA0 := rfl
+  have hskA0 : nvChA0.sendKey (spqrHkdfWith nvCrypto.F) (1#64 - 1#64) =
       .ok (nvChA1Key.1, (nvChA1Key.2.1, nvChA1Key.2.2)) := rfl
-  have hser1 : ∃ msgTail,
-      D.msgSerialize { epoch := 1#64, payload := .hdr nvChunk0 } nvChA1Key.2.1 =
-        1#8 :: msgTail ∧
+  have hser1 : ∃ msgTail, D.msgSerialize { epoch := 1#64, payload := .hdr nvChunk0 } nvChA1Key.2.1 = 1#8 :: msgTail ∧
       1#8 :: msgTail = nvPqMsg1 := ⟨_, rfl, rfl⟩
   obtain ⟨msgTail, hserD, hserEq⟩ := hser1
-  have hkeyEq : CryptoVerification.LibsignalSpqrV1.messageKeyToSalt? (some nvChA1Key.2.2) =
-      some nvSalt1 := rfl
-  have htop : (CryptoVerification.LibsignalSpqrV1.send D
-      (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith nvCrypto.F) nvPqA0 nvCoins64A).1 =
+  have hkeyEq : CryptoVerification.LibsignalSpqrV1.messageKeyToSalt? (some nvChA1Key.2.2) = some nvSalt1 := rfl
+  have htop : (CryptoVerification.LibsignalSpqrV1.send D (spqrHkdfWith nvCrypto.F) nvPqA0 nvCoins64A).1 =
       .ok { state := nvPqA1, msg := nvPqMsg1, key := some nvChA1Key.2.2 } := by
     rw [← hserEq]
-    exact spqr_send_v1 D (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith nvCrypto.F)
+    exact spqr_send_v1 D (spqrHkdfWith nvCrypto.F)
       nvPqA0 nvCoins64A [] msgTail pb0A nvVnA st0A st1 _ nvChA0 nvChA1Key.1
       nvChA1Key.2.1 nvChA1Key.2.2 hdec0 hfrom0 hstatesSend rfl hchA0 rfl hskA0 hserD rfl
   refine ⟨?_, ?_⟩
@@ -412,8 +371,7 @@ theorem nv_spqrSend1 :
 @[expose] def nvStA2 : PqParty :=
   { nvStA1 with peerId := some ⟨nvIdB.publicKey⟩, session := some (nvXA, ⟨.A, nvSA1, 0, [0]⟩) }
 
-theorem nv_msgEncrypt1 :
-    SessionState.messageEncrypt nvW.C protoSignalCodec (pqxdhSpqrSession nvW)
+theorem nv_msgEncrypt1 : SessionState.messageEncrypt nvW.C protoSignalCodec (pqxdhSpqrSession nvW)
       ((pqxdhSessionParams nvW).sendAddrs .A) nvPt1 nvCoins64A nvSA0 =
     (.ok nvInnerMsg1, nvSA1) := by
   have hFrom : Mut.exec OutgoingTripleRatchet.fromSessionState nvSA0 =
@@ -421,8 +379,7 @@ theorem nv_msgEncrypt1 :
        { nvSA0 with pqRatchetState := [] }) := rfl
   unfold SessionState.messageEncrypt
   rw [hFrom]
-  dsimp only [OutgoingTripleRatchet.encrypt,
-    Mut.exec, ExceptT.run, StateT.run, Id.run,
+  dsimp only [OutgoingTripleRatchet.encrypt, Mut.exec, ExceptT.run, StateT.run, Id.run,
     monadLift, MonadLift.monadLift, MonadLiftT.monadLift, liftM,
     ExceptT.lift, Functor.map, StateT.map,
     bind, Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.bindCont,
@@ -433,8 +390,7 @@ theorem nv_msgEncrypt1 :
   rw [nv_spqrSend1.1]
   rfl
 
-theorem nv_step2_sendA :
-    pqSendModel nvW nvStA1 nvPt1 nvCoins64A = some (some (nvStA2, nvWire1)) := by
+theorem nv_step2_sendA : pqSendModel nvW nvStA1 nvPt1 nvCoins64A = some (some (nvStA2, nvWire1)) := by
   unfold pqSendModel
   have hrem : nvSA0.remoteIdentity = some ⟨nvIdB.publicKey⟩ := rfl
   have hpend : nvSA0.pendingPreKey = true := rfl

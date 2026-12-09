@@ -42,7 +42,7 @@ import Mathlib.Tactic.Continuity
 import Symbolic.Proofs.Swarm.CREF.TR.PureCanon
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.WireShapeInj -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR -- proof-setup: allow-public-import
-import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepNoRatchetWAtHelpersPure
+public import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepNoRatchetWAtHelpersPure -- proof-setup: allow-public-import
 
 /-!
 # Existing-Chain Decrypt Helpers and Ratchet-Key Dispatch Definitions
@@ -69,9 +69,7 @@ open DY.Libsignal.HwEvents (MachineEvent)
 open DY.Libsignal.TripleRatchet (SessionInfo RecvChain findRecvChain setRecvChain recvChainFor
   consumeMessageKey computeMac messageVersion)
 
-theorem knows_setupPublic (r₀ : ProtocolSetup) (hNe : r₀.alice ≠ r₀.bob) (ms : List Move) (i : Nat) (hi : i = 0 ∨ i = 2) :
-    (setupPublic r₀ i).AttackerKnows (runTraceMoves r₀ ms) :=
-  Symbolic.Swarm.CREF.CliPureRcv.TRPure.knows_setupPublic r₀ hNe ms i hi
+abbrev knows_setupPublic := @Symbolic.Swarm.CREF.CliPureRcv.TRPure.knows_setupPublic
 
 end Symbolic.Swarm.CREF.CliPure.TR
 
@@ -115,21 +113,9 @@ open Symbolic.Swarm.CREF.TR.NoTrWireU (NoTrWireU )
 open Symbolic.Swarm.CREF.TR.RecvCol (TRRecvAllCollide)
 open Symbolic.Swarm.CREF.TR.RecvRep (decrypt_recvRepresentations_nonempty_of_tryFrom)
 
-theorem getElem?_receiverChains_inj_of_nodup
-    {rcs : List ReceiverChain} (hnodup : (rcs.map ReceiverChain.senderRatchetKey).Nodup)
-    {i j : Nat} {rc₁ rc₂ : ReceiverChain} {pk : PublicKey}
-    (h1 : rcs[i]? = some rc₁) (h2 : rcs[j]? = some rc₂) (hk1 : rc₁.senderRatchetKey = pk) (hk2 : rc₂.senderRatchetKey = pk) : i = j :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.getElem?_receiverChains_inj_of_nodup hnodup h1 h2 hk1 hk2
+abbrev getElem?_receiverChains_inj_of_nodup := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.getElem?_receiverChains_inj_of_nodup
 
-theorem nodup_and_lt_of_existing_tr
-    {F : ShaCompress} {their : PublicKey} {counter : BitVec 32} {ck ck_adv ck_next : ChainKey} {r_adv r2 : RatchetState}
-    {s s' : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))}
-    (hFind : (ratchetStateOf s.state).findReceiverChainKey their = .ok (some ck)) (hNotLt : ¬ (counter < ck.index))
-    (hAdv : Mut.exec (RatchetState.advanceChain F their counter (counter - ck.index).toNat ck) (ratchetStateOf s.state) = (.ok ck_adv, r_adv))
-    (hNext : ck_adv.nextChainKey F = .ok ck_next) (hSet : Mut.exec (RatchetState.setReceiverChainKey their ck_next) r_adv = (.ok (), r2))
-    (hs' : s'.state.receiverChains = r2.receiverChains) (hwf : RecordChainsWF3 (sessionToRecordRec s)) :
-    RecordChainsWF3 (sessionToRecordRec s') :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.nodup_and_lt_of_existing_tr hFind hNotLt hAdv hNext hSet hs' hwf
+abbrev nodup_and_lt_of_existing_tr := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.nodup_and_lt_of_existing_tr
 
 end Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
 
@@ -178,12 +164,10 @@ open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
 @[expose] def AuthenticDecryptRepB3St (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : SpqrSem)
     (g : Ghost) (ms₁ : List Move) (_body pt : HwBytes) (_t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
     (st_prov : TRState) (_salt seed : DY.Bytes) : Prop :=
-  ∃ (st_s : TRState) (t_c coinsLen : Nat),
-    st_s ∈ availableStates r₀ (runTraceMoves r₀ ms₁) ∧
+  ∃ (st_s : TRState) (t_c coinsLen : Nat), st_s ∈ availableStates r₀ (runTraceMoves r₀ ms₁) ∧
     msg₀.pqRatchet = (DY.Spqr.spqrSend st_s.spqr (randTerm t_c coinsLen)).2.2 ∧
     DY.Spqr.spqrEmptyMsg msg₀.pqRatchet = false ∧
-    ∃ (pqSalt ptTerm : DY.Bytes),
-      pqSalt.AttackerKnows (runTraceMoves r₀ ms₁) ∧
+    ∃ (pqSalt ptTerm : DY.Bytes), pqSalt.AttackerKnows (runTraceMoves r₀ ms₁) ∧
       msg₀.mac = computeMac (trMsgKeys pqSalt seed).macKey st_prov.peerIk st_prov.myIk msg₀.wire ∧
       DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv msg₀.ciphertext = some ptTerm ∧
       gamma interpretation S g ptTerm = pt

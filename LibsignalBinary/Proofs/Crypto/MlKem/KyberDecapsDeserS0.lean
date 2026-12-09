@@ -49,11 +49,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsDeserS0
 
 open Arm64 (leBytes64 leBytes128 word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   CalleeSavedPreserved Dfrac MachineRegs Reaches SepPersistent SepProp StackBelow
   ptsTo ptsToUninit regsOwn
 )
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded RelocSite relocSiteAt)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded RelocSite relocSiteAt)
 open VerifiedLibraries.MuslRust (
   memsetUninitSpec memsetUninitSpec_frameX30
   memcpyUninitSpec memcpyUninitSpec_frameX30
@@ -117,8 +117,8 @@ theorem call_memset_zero {onExit : ProcessOutcome → Prop}
     (hsp := by rw [hsp]; exact hsp_al) (hcap := by dsimp [memsetUninitSpec]; decide)
     (hpre := by
       dsimp -zeta only [memsetUninitSpec]
-      rw [hsp, hx0, hx2, eq_true hva, Carbon.pure_true, Carbon.emp_sepConj]
-      sep_cancel; exact Carbon.Entails.rfl)
+      rw [hsp, hx0, hx2, eq_true hva, AtomSep.pure_true, AtomSep.emp_sepConj]
+      sep_cancel; exact AtomSep.Entails.rfl)
     (hcont := fun rb' hcs => ?_)
   dsimp only [memsetUninitSpec]
   rw [hsp, hx0, hx1, hx2, show (0#64 : BitVec 64).truncate 8 = 0#8 from rfl]
@@ -184,8 +184,8 @@ theorem call_memcpy_keep {onExit : ProcessOutcome → Prop}
       dsimp -zeta only [memcpyUninitSpec]
       have hφ : srcBs.length = len ∧ dst.toNat + len ≤ 2 ^ 64 ∧ src.toNat + len ≤ 2 ^ 64 :=
         ⟨hlen, hdst_va, hsrc_va⟩
-      rw [hsp, hx0, hx1, hx2, eq_true hφ, Carbon.pure_true, Carbon.emp_sepConj]
-      sep_cancel; exact Carbon.Entails.rfl)
+      rw [hsp, hx0, hx1, hx2, eq_true hφ, AtomSep.pure_true, AtomSep.emp_sepConj]
+      sep_cancel; exact AtomSep.Entails.rfl)
     (hcont := fun rb' hcs => ?_)
   dsimp only [memcpyUninitSpec]
   rw [hsp, hx0, hx1]
@@ -286,7 +286,7 @@ private theorem step_zero38_sub {onExit : ProcessOutcome → Prop}
     ptsToUninit_eq_uninitSlots rb.sp 0x38e0 16 32 (by decide)
   sep_rw [hsplit]
   dsimp only [uninitSlots]
-  simp only [Nat.reduceAdd, Carbon.sepConj_emp]
+  simp only [Nat.reduceAdd, AtomSep.sepConj_emp]
   conv in regsOwn _ => rw [show rb = { rb with simd := { rb.simd with v1 := 0#128 } } by
     cases rb; rename_i simd; cases simd; dsimp only at hv1 ⊢; subst hv1; rfl]
   sym_kyber_seg segDecZero38 segDecZero38_len segDecZero38_norel segDecZero38_al to 0x0080
@@ -296,7 +296,7 @@ private theorem step_zero38_sub {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre
     (P' := slots16 rb.sp 0x38e0 (List.replicate 32 0#128) ∗
       (CodeAtomLoaded segDecZero38 plSub ∗ regsOwn rb ∗ R))
-    (by dsimp only [List.replicate, slots16]; simp only [Nat.reduceAdd, Carbon.sepConj_emp]; sep_perm) ?_
+    (by dsimp only [List.replicate, slots16]; simp only [Nat.reduceAdd, AtomSep.sepConj_emp]; sep_perm) ?_
   refine reaches_restore_slots16 0x38e0 (List.replicate 32 0#128) (by decide) ?_
   exact Reaches.mono_pre (by sep_perm) hcont
 

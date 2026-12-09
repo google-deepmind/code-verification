@@ -488,6 +488,8 @@ fn try_lift_atom(
                     .max()
                     .unwrap_or(0),
                 ret_count: ret_regs.len(),
+                varg_count: 0,
+                vret_count: 0,
                 uses_sret: entry_args.contains(&8),
                 sret_override: None,
             });
@@ -732,6 +734,7 @@ fn extract_lifted_callees(
                 sym,
                 args,
                 ret_count,
+                ..
             } = op
             {
                 record(*sym, args.len(), *ret_count, false);
@@ -1299,14 +1302,19 @@ fn analyze_intraproc_param_taints(
                     sym,
                     args,
                     ret_count,
+                    vret_count,
                 } => {
                     record_call_args(*sym, args, &env, &mut local_access);
-                    for _ in 0..*ret_count {
+                    for _ in 0..(*ret_count + *vret_count) {
                         env.push(BTreeSet::new());
                     }
                 }
-                Op::CallIndirect { ret_count, .. } => {
-                    for _ in 0..*ret_count {
+                Op::CallIndirect {
+                    ret_count,
+                    vret_count,
+                    ..
+                } => {
+                    for _ in 0..(*ret_count + *vret_count) {
                         env.push(BTreeSet::new());
                     }
                 }
@@ -1882,6 +1890,14 @@ impl Hash for CanonPureOp {
                 139u8.hash(state);
                 (q, size, s).hash(state);
             }
+            PureOp::SimdPackSingle { w, idx } => {
+                140u8.hash(state);
+                (*w as u8, idx).hash(state);
+            }
+            PureOp::SimdSetLaneFromChunk { w, idx, s } => {
+                141u8.hash(state);
+                (*w as u8, idx, s).hash(state);
+            }
         }
     }
 }
@@ -1992,6 +2008,7 @@ enum CanonOp {
         target: usize,
         args: Vec<usize>,
         ret_count: usize,
+        is_sret: bool,
     },
 }
 
@@ -2291,28 +2308,33 @@ fn canonicalize_ir(
                     sym,
                     args,
                     ret_count,
+                    vret_count,
                 } => {
                     let norm_args: Vec<usize> = args.iter().map(|&db| to_ssa(env_len, db)).collect();
-                    env_len += *ret_count;
+                    env_len += *ret_count + *vret_count;
                     CanonOp::Call {
                         sym_id: *sym,
                         callee: resolve_callee(*sym),
                         args: norm_args,
-                        ret_count: *ret_count,
+                        ret_count: *ret_count + *vret_count,
                     }
                 }
                 Op::CallIndirect {
                     target,
                     args,
                     ret_count,
+                    is_sret,
+                    vret_count,
+                    ..
                 } => {
                     let t = to_ssa(env_len, *target);
                     let norm_args: Vec<usize> = args.iter().map(|&db| to_ssa(env_len, db)).collect();
-                    env_len += *ret_count;
+                    env_len += *ret_count + *vret_count;
                     CanonOp::CallIndirect {
                         target: t,
                         args: norm_args,
-                        ret_count: *ret_count,
+                        ret_count: *ret_count + *vret_count,
+                        is_sret: *is_sret,
                     }
                 }
             };
@@ -2363,7 +2385,7 @@ fn canonicalize_ir(
                 callee: resolve_callee(*sym),
                 args: norm_args(args),
             },
-            Term::TailCallIndirect { target, args } => CanonTerm::TailCallIndirect {
+            Term::TailCallIndirect { target, args, .. } => CanonTerm::TailCallIndirect {
                 target: to_ssa(env_len, *target),
                 args: norm_args(args),
             },

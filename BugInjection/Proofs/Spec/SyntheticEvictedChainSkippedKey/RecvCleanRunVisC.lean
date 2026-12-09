@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvCleanRunVisB
+public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvCleanRunGhost
 import DyLeanLemmas.DY.Bytes.Basic
 
 /-!

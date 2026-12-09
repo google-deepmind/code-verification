@@ -37,10 +37,10 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendMsgEncodePolyDec
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
+open AtomSep (AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   sepExists_intro sepExists_elim pure_sepConj_intro_left pure_sepConj_elim_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1 (PolynomialDecoder ProtoPolynomialDecoder
   pbToProtoPolyDecoder protoPolyDecoderToPb)
 open CryptoVerification.LibsignalSpqrV1.Proto (WireType encodeVarint encodeKey encodeUint32Field
@@ -342,7 +342,7 @@ theorem msg_enc_poly_decoder_cap_atom_ok {onExit : ProcessOutcome → Prop}
   sep_rw [nestedByteVec_pack_flat block msgPtr ptsBufPtr dq ptsCap pb.pts hpts24 hpts_le hpts63 hptsNe hptsAl hptsBd]
   cases hcomp : pb.isComplete
   · sym_steps; have hcs_fields := hs_rep.2; cases hcs_fields; sym_stack_free; sym_ret
-    refine Entails.trans ?_ (Carbon.bupd_intro _)
+    refine Entails.trans ?_ (AtomSep.bupd_intro _)
     have hpb := close_poly_dec_pb block msgPtr dq pb pad hmsg40 hpad7
     simp only [hcomp, Bool.false_eq_true, ↓reduceIte] at hpb; sep_rw [hpb]
     have hb_eq : bs2 ++ encodeRepeatedBytes 3#32 pb.pts = bs ++ encodeMessage PolynomialDecoder.encodeRaw tag pb := by
@@ -364,16 +364,16 @@ theorem msg_enc_poly_decoder_cap_atom_ok {onExit : ProcessOutcome → Prop}
       · rw [uninit_split_at bufPtr (b3Atom.length + 1) 1 cap (by omega) hbufBd]
         sym_steps; rw [bv64_ofNat_add_one (by omega : (b3Atom.length + 1) + 1 < 2 ^ 64)]
         have hcs_fields := hs_rep.2; cases hcs_fields; sym_stack_free; sym_ret
-        refine Entails.trans ?_ (Carbon.bupd_intro _)
+        refine Entails.trans ?_ (AtomSep.bupd_intro _)
         have hpts1 : ptsTo bufPtr .full b3Atom ∗ ptsToU8 (bufPtr + BitVec.ofNat 64 b3Atom.length) .full 32#8 =
             ptsTo bufPtr .full (b3Atom ++ [32#8]) := by
-          simpa [Carbon.ptsToU8] using (ptsTo_append_at bufPtr b3Atom [32#8] (by simp; omega))
+          simpa [AtomSep.ptsToU8] using (ptsTo_append_at bufPtr b3Atom [32#8] (by simp; omega))
         sep_rw [Entails.of_eq hpts1]
         have hpts2 : ptsTo bufPtr .full (b3Atom ++ [32#8]) ∗
             ptsToU8 (bufPtr + BitVec.ofNat 64 (b3Atom.length + 1)) .full 1#8 =
             ptsTo bufPtr .full ((b3Atom ++ [32#8]) ++ [1#8]) := by
           rw [show b3Atom.length + 1 = (b3Atom ++ [32#8]).length by simp]
-          simpa [Carbon.ptsToU8] using (ptsTo_append_at bufPtr (b3Atom ++ [32#8]) [1#8] (by simp; omega))
+          simpa [AtomSep.ptsToU8] using (ptsTo_append_at bufPtr (b3Atom ++ [32#8]) [1#8] (by simp; omega))
         sep_rw [Entails.of_eq hpts2]
         have hb_final : (b3Atom ++ [32#8]) ++ [1#8] = bs ++ encodeMessage PolynomialDecoder.encodeRaw tag pb := by
           have hbf : encodeBoolField 4#32 true = [32#8, 1#8] := by decide

@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace VDec.Extract
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift
 
 /-! ## Oracle-Indexed Pure / Read-Only Evaluator -/
 
@@ -196,7 +196,7 @@ private theorem evalPureOpsOracle_oidx_le {symAddr : SymId → BitVec 64} {mem :
           | some bs => simp only [hr] at h; exact ih h
       | loadQ _ | loadPairQ _ | loadVecN _ _ _ | store _ _ _ | storePair64 _ _ _ | storeD _ _ | storeQ _ _ | storePairQ _ _ _ | storeVecN _ _ _
       | loadAtomic _ _ _ | storeAtomic _ _ _ | atomicRmw _ _ _ _ _ | cas _ _ _ _ _ | stxr _ _ _
-      | call _ _ _ | callIndirect _ _ _ =>
+      | call _ _ _ _ | callIndirect _ _ _ _ _ _ =>
           simp [evalPureOpsOracle] at h
 
 private theorem evalPureOpsOracle_congr_ge {symAddr : SymId → BitVec 64} {mem : List ReadRegion}
@@ -233,7 +233,7 @@ private theorem evalPureOpsOracle_congr_ge {symAddr : SymId → BitVec 64} {mem 
           | some bs => exact ih hcongr
       | loadQ _ | loadPairQ _ | loadVecN _ _ _ | store _ _ _ | storePair64 _ _ _ | storeD _ _ | storeQ _ _ | storePairQ _ _ _ | storeVecN _ _ _
       | loadAtomic _ _ _ | storeAtomic _ _ _ | atomicRmw _ _ _ _ _ | cas _ _ _ _ _ | stxr _ _ _
-      | call _ _ _ | callIndirect _ _ _ =>
+      | call _ _ _ _ | callIndirect _ _ _ _ _ _ =>
           rfl
 
 private theorem evalPureOpsOracle_congr_lt {symAddr : SymId → BitVec 64} {mem : List ReadRegion}
@@ -271,7 +271,7 @@ private theorem evalPureOpsOracle_congr_lt {symAddr : SymId → BitVec 64} {mem 
           | some bs => simp only [hr] at h ⊢; exact ih h
       | loadQ _ | loadPairQ _ | loadVecN _ _ _ | store _ _ _ | storePair64 _ _ _ | storeD _ _ | storeQ _ _ | storePairQ _ _ _ | storeVecN _ _ _
       | loadAtomic _ _ _ | storeAtomic _ _ _ | atomicRmw _ _ _ _ _ | cas _ _ _ _ _ | stxr _ _ _
-      | call _ _ _ | callIndirect _ _ _ =>
+      | call _ _ _ _ | callIndirect _ _ _ _ _ _ =>
           simp [evalPureOpsOracle] at h
 
 private theorem evalPureFuelOracle_congr_ge {fn : IRFn} {symAddr : SymId → BitVec 64}
@@ -310,7 +310,7 @@ private theorem evalPureFuelOracle_congr_ge {fn : IRFn} {symAddr : SymId → Bit
                   cases lookupSwitch (envGet env scrut).as64 cases with
                   | none => rfl
                   | some arm => exact ih hcongr'
-              | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ | unreachable => rfl
+              | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ _ _ | unreachable => rfl
 
 private theorem evalStateOpsOracle_oidx_le {symAddr : SymId → BitVec 64} {ro : List ReadRegion}
     {oracle : Nat → BitVec 64} {ops : List Op} {env env' : List Val}
@@ -358,7 +358,7 @@ private theorem evalStateOpsOracle_oidx_le {symAddr : SymId → BitVec 64} {ro :
           | some rw1 => simp only [hw] at h; exact ih h
       | loadQ _ | loadPairQ _ | loadVecN _ _ _ | storeD _ _ | storeQ _ _ | storePairQ _ _ _ | storeVecN _ _ _
       | loadAtomic _ _ _ | storeAtomic _ _ _ | atomicRmw _ _ _ _ _ | cas _ _ _ _ _ | stxr _ _ _
-      | call _ _ _ | callIndirect _ _ _ =>
+      | call _ _ _ _ | callIndirect _ _ _ _ _ _ =>
           simp [evalStateOpsOracle] at h
 
 private theorem evalStateOpsOracle_congr_ge {symAddr : SymId → BitVec 64} {ro : List ReadRegion}
@@ -407,7 +407,7 @@ private theorem evalStateOpsOracle_congr_ge {symAddr : SymId → BitVec 64} {ro 
           | some rw1 => exact ih hcongr
       | loadQ _ | loadPairQ _ | loadVecN _ _ _ | storeD _ _ | storeQ _ _ | storePairQ _ _ _ | storeVecN _ _ _
       | loadAtomic _ _ _ | storeAtomic _ _ _ | atomicRmw _ _ _ _ _ | cas _ _ _ _ _ | stxr _ _ _
-      | call _ _ _ | callIndirect _ _ _ =>
+      | call _ _ _ _ | callIndirect _ _ _ _ _ _ =>
           rfl
 
 private theorem evalStateOpsOracle_congr_lt {symAddr : SymId → BitVec 64} {ro : List ReadRegion}
@@ -457,7 +457,7 @@ private theorem evalStateOpsOracle_congr_lt {symAddr : SymId → BitVec 64} {ro 
           | some rw1 => simp only [hw] at h ⊢; exact ih h
       | loadQ _ | loadPairQ _ | loadVecN _ _ _ | storeD _ _ | storeQ _ _ | storePairQ _ _ _ | storeVecN _ _ _
       | loadAtomic _ _ _ | storeAtomic _ _ _ | atomicRmw _ _ _ _ _ | cas _ _ _ _ _ | stxr _ _ _
-      | call _ _ _ | callIndirect _ _ _ =>
+      | call _ _ _ _ | callIndirect _ _ _ _ _ _ =>
           simp [evalStateOpsOracle] at h
 
 private theorem evalStateFuelOracle_congr_ge {fn : IRFn} {symAddr : SymId → BitVec 64}
@@ -496,7 +496,7 @@ private theorem evalStateFuelOracle_congr_ge {fn : IRFn} {symAddr : SymId → Bi
                   cases lookupSwitch (envGet env scrut).as64 cases with
                   | none => rfl
                   | some arm => exact ih hcongr'
-              | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ | unreachable => rfl
+              | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ _ _ | unreachable => rfl
 
 /-! ## Soundness of Oracle-Indexed Evaluators -/
 
@@ -613,7 +613,7 @@ theorem evalPureOpsOracle_sound {callees : CalleeEnv} {ab : AllocaId → BitVec 
                   exact h
       | loadQ _ | loadPairQ _ | loadVecN _ _ _ | store _ _ _ | storePair64 _ _ _ | storeD _ _ | storeQ _ _ | storePairQ _ _ _ | storeVecN _ _ _
       | loadAtomic _ _ _ | storeAtomic _ _ _ | atomicRmw _ _ _ _ _ | cas _ _ _ _ _ | stxr _ _ _
-      | call _ _ _ | callIndirect _ _ _ =>
+      | call _ _ _ _ | callIndirect _ _ _ _ _ _ =>
           rcases hstep (fun _ => 0#64) with ⟨_, _, h⟩
           simp [evalPureOpsOracle] at h
 
@@ -719,7 +719,7 @@ theorem evalPureFuelOracle_sound {fn : IRFn} {callees : CalleeEnv} {ab : AllocaI
                     rw [evalPureFuelOracle_congr_ge (oracle2 := oracle1)
                       (fun i hi => by simp [os, oracleSplice, show ¬ (i < oidx1) by omega])] at h
                     exact ⟨retVals, oidx', h, hpost⟩
-            | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ | unreachable =>
+            | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ _ _ | unreachable =>
                 rcases heval oracle0 with ⟨_, _, h, _⟩
                 simp [evalPureFuelOracle, hblk, hops, hterm] at h
 
@@ -920,7 +920,7 @@ theorem evalStateOpsOracle_sound {callees : CalleeEnv} {ab : AllocaId → BitVec
                   exact h
       | loadQ _ | loadPairQ _ | loadVecN _ _ _ | storeD _ _ | storeQ _ _ | storePairQ _ _ _ | storeVecN _ _ _
       | loadAtomic _ _ _ | storeAtomic _ _ _ | atomicRmw _ _ _ _ _ | cas _ _ _ _ _ | stxr _ _ _
-      | call _ _ _ | callIndirect _ _ _ =>
+      | call _ _ _ _ | callIndirect _ _ _ _ _ _ =>
           rcases hstep (fun _ => 0#64) with ⟨_, _, _, h⟩
           simp [evalStateOpsOracle] at h
 
@@ -1030,7 +1030,7 @@ theorem evalStateFuelOracle_sound {fn : IRFn} {callees : CalleeEnv} {ab : Alloca
                     rw [evalStateFuelOracle_congr_ge (oracle2 := oracle1)
                       (fun i hi => by simp [os, oracleSplice, show ¬ (i < oidx1) by omega])] at h
                     exact ⟨retVals, rw', oidx', h, hpost⟩
-            | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ | unreachable =>
+            | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ _ _ | unreachable =>
                 rcases heval oracle0 with ⟨_, _, _, h, _⟩
                 simp [evalStateFuelOracle, hblk, hops, hterm] at h
 
@@ -1292,7 +1292,7 @@ theorem irFnOk_of_evalStateFuelOracle_pairRel {fn : IRFn} {callees : CalleeEnv}
       rw [hregs]
       exact Entails.trans (by sep_perm) (pure_sepConj_intro_left hrel Entails.rfl)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for oracle-passing pure / read-only
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for oracle-passing pure / read-only
     functions (`retCount = 1`). Requires `heval` to hold for every `oracle : Nat → BitVec 64`. -/
 theorem liftFnAtom_pureOracle_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -1327,7 +1327,7 @@ theorem liftFnAtom_pureOracle_sound
     calleeAbiEnv_empty
     (irFnOk_of_evalPureFuelOracle harg hnoAllocas heval)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for oracle-passing relational 2-register
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for oracle-passing relational 2-register
     (`x0`, `x1`) pure / read-only functions. -/
 theorem liftFnAtom_pureOracle_pairRel_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -1365,7 +1365,7 @@ theorem liftFnAtom_pureOracle_pairRel_sound
     (irFnOk_of_evalPureFuelOracle_pairRel harg hnoAllocas heval)
     hret
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for oracle-passing state functions
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for oracle-passing state functions
     (`retCount = 1`). Requires `heval` to hold for every `oracle : Nat → BitVec 64`. -/
 theorem liftFnAtom_stateOracle_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -1405,7 +1405,7 @@ theorem liftFnAtom_stateOracle_sound
     calleeAbiEnv_empty
     (irFnOk_of_evalStateFuelOracle harg hnoAllocas heval)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for oracle-passing relational 2-register
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for oracle-passing relational 2-register
     (`x0`, `x1`) state functions. Requires `heval` to hold for every `oracle : Nat → BitVec 64`. -/
 theorem liftFnAtom_stateOracle_pairRel_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]

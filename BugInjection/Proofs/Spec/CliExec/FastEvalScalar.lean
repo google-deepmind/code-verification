@@ -16,7 +16,7 @@ public import BugInjection.Proofs.Spec.CliExec.FastEvalAlu
 # Closure-Free Scalar, Load/Store, System-Register, and `fastEvalScalar` Evaluator
 
 GPR and SIMD load/store, `dc zva`, system-register, `brk`/`svc`, and top-level `fastEvalScalar`
-instruction evaluators over `FastState` with `Arm64.CpuProgram.evalInst` soundness (`fastEvalScalar_sound`).
+instruction evaluators over `FastState` with `InstStepDet` / `execInstPure` soundness (`fastEvalScalar_sound`).
 -/
 
 @[expose] public section
@@ -29,6 +29,32 @@ open Arm64 Arm64.Mem
 open Symbolic.BugInjection.Proofs.CliExec.RadixMemAux
 open Symbolic.BugInjection.Proofs.CliExec.RadixMem
 open Symbolic.BugInjection.Proofs.CliExec.FastState
+
+/-- Unique post-state relation for executing decoded instruction `inst` from `s` under `prog`:
+`execInstPure inst s` for non-`SVC #0` instructions, and a unique `evalSvcRel prog.svc`
+successor for `SVC #0` (`.system false 0#16`). -/
+def InstStepDet (prog : Program) (inst : Instr) (s s' : State) : Prop :=
+  if inst = .system false 0#16 then
+    ∀ s'', evalSvcRel prog.svc s s'' ↔ s'' = s'
+  else
+    s' = execInstPure inst s
+
+theorem InstStepDet.of_pure {prog : Program} {inst : Instr} {s : State}
+    (hnot : inst ≠ .system false 0#16) :
+    InstStepDet prog inst s (execInstPure inst s) := by
+  simp [InstStepDet, hnot]
+
+theorem InstStepDet.of_svc_det {prog : Program} {s s' : State}
+    (hdet : ∀ s'', evalSvcRel prog.svc s s'' ↔ s'' = s') :
+    InstStepDet prog (.system false 0#16) s s' := by
+  simpa [InstStepDet] using hdet
+
+theorem evalSvcRel_iff_of_det {svc : Syscall.SyscallRel} {s sRaw0 : State}
+    (h : ∀ sRaw, svc s sRaw ↔ sRaw = sRaw0) (s'' : State) :
+    evalSvcRel svc s s'' ↔ s'' = wrapSvcState s sRaw0 := by
+  constructor
+  · rintro ⟨sRaw, hsvc, rfl⟩; rw [(h sRaw).mp hsvc]
+  · rintro rfl; exact ⟨sRaw0, (h sRaw0).mpr rfl, rfl⟩
 
 def fastExecLdr (w : Width) (size : MemWidth) (signed : Bool) (rt : Reg) (addr : AddrMode)
     (fs : FastState) : Option FastState :=
@@ -199,12 +225,12 @@ def fastExecLdarStlr (sz : MemWidth) (isLoad : Bool) (rn rt : Reg)
         some (fs.setMem (fs.mem.writeSized sz ea val)).advancePC
 
 theorem fastExecLdarStlr_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sz : MemWidth} {isLoad : Bool} {rn rt : Reg}
+    {sz : MemWidth} {isLoad : Bool} {rn rt : Reg}
     (heval : fastExecLdarStlr sz isLoad rn rt fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.ldarStlr sz isLoad rn rt) s) := by
+    fs'.Agrees (execInstPure (.ldarStlr sz isLoad rn rt) s) := by
   unfold fastExecLdarStlr at heval
   rw [fastCheckRegSPAligned_eq h, FastState.readReg64_eq h rn] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkRegSPAligned s rn
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -239,12 +265,12 @@ def fastExecLdrSimd (sz : SimdMemSize) (vt : BitVec 5) (addr : AddrMode)
       some ((applyWriteback fs wb).writeVReg128 vt (fs.mem.readSimdSized sz ea)).advancePC
 
 theorem fastExecLdrSimd_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sz : SimdMemSize} {vt : BitVec 5} {addr : AddrMode}
+    {sz : SimdMemSize} {vt : BitVec 5} {addr : AddrMode}
     (heval : fastExecLdrSimd sz vt addr fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.ldrSimd sz vt addr) s) := by
+    fs'.Agrees (execInstPure (.ldrSimd sz vt addr) s) := by
   unfold fastExecLdrSimd at heval
   rw [fastCheckAddrSPAligned_eq h, fastEvalAddrMode_eq h] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkAddrSPAligned s addr
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -265,12 +291,12 @@ def fastExecStrSimd (sz : SimdMemSize) (vt : BitVec 5) (addr : AddrMode)
       some (applyWriteback (fs.setMem (fs.mem.writeSimdSized sz ea (fs.readVReg128 vt))) wb).advancePC
 
 theorem fastExecStrSimd_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sz : SimdMemSize} {vt : BitVec 5} {addr : AddrMode}
+    {sz : SimdMemSize} {vt : BitVec 5} {addr : AddrMode}
     (heval : fastExecStrSimd sz vt addr fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.strSimd sz vt addr) s) := by
+    fs'.Agrees (execInstPure (.strSimd sz vt addr) s) := by
   unfold fastExecStrSimd at heval
   rw [fastCheckAddrSPAligned_eq h, fastEvalAddrMode_eq h] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkAddrSPAligned s addr
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -295,12 +321,12 @@ def fastExecLdpSimd (sz : SimdMemSize) (vt1 vt2 : BitVec 5) (addr : AddrMode)
       some (((applyWriteback fs wb).writeVReg128 vt1 v1).writeVReg128 vt2 v2).advancePC
 
 theorem fastExecLdpSimd_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sz : SimdMemSize} {vt1 vt2 : BitVec 5} {addr : AddrMode}
+    {sz : SimdMemSize} {vt1 vt2 : BitVec 5} {addr : AddrMode}
     (heval : fastExecLdpSimd sz vt1 vt2 addr fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.ldpSimd sz vt1 vt2 addr) s) := by
+    fs'.Agrees (execInstPure (.ldpSimd sz vt1 vt2 addr) s) := by
   unfold fastExecLdpSimd at heval
   rw [fastCheckAddrSPAligned_eq h, fastEvalAddrMode_eq h] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkAddrSPAligned s addr
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -330,12 +356,12 @@ def fastExecStpSimd (sz : SimdMemSize) (vt1 vt2 : BitVec 5) (addr : AddrMode)
       some (applyWriteback (fs.setMem m2) wb).advancePC
 
 theorem fastExecStpSimd_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sz : SimdMemSize} {vt1 vt2 : BitVec 5} {addr : AddrMode}
+    {sz : SimdMemSize} {vt1 vt2 : BitVec 5} {addr : AddrMode}
     (heval : fastExecStpSimd sz vt1 vt2 addr fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.stpSimd sz vt1 vt2 addr) s) := by
+    fs'.Agrees (execInstPure (.stpSimd sz vt1 vt2 addr) s) := by
   unfold fastExecStpSimd at heval
   rw [fastCheckAddrSPAligned_eq h, fastEvalAddrMode_eq h] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkAddrSPAligned s addr
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -387,11 +413,11 @@ def fastExecSysReg (isRead : Bool) (sysreg : BitVec 15) (rt : Reg)
     none
 
 theorem fastExecSysReg_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {isRead : Bool} {sysreg : BitVec 15} {rt : Reg}
+    {isRead : Bool} {sysreg : BitVec 15} {rt : Reg}
     (heval : fastExecSysReg isRead sysreg rt fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.sysReg isRead sysreg rt) s) := by
+    fs'.Agrees (execInstPure (.sysReg isRead sysreg rt) s) := by
   unfold fastExecSysReg at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   by_cases h1 : (sysreg == 0x5e82#15) = true
   · simp only [h1, ↓reduceIte] at heval ⊢
     cases isRead
@@ -455,12 +481,12 @@ def fastExecDcZva (rn : Reg) (fs : FastState) : Option FastState :=
       some (fs.setMem m4).advancePC
 
 theorem fastExecDcZva_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {rn : Reg}
+    {rn : Reg}
     (heval : fastExecDcZva rn fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.dcZva rn) s) := by
+    fs'.Agrees (execInstPure (.dcZva rn) s) := by
   unfold fastExecDcZva at heval
   rw [fastCheckRegSPAligned_eq h, FastState.readReg64_eq h] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkRegSPAligned s rn
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -494,22 +520,25 @@ def fastExecSystem (isHalt : Bool) (imm : BitVec 16) (fs : FastState) : Option F
   else
     none
 
-private theorem evalSvc_standard_exitGroup {s : State} (hx8 : (s.readReg64 Reg.x8 == 94#64) = true) :
-    evalSvc Syscall.standard s = s.setStatus (.Exited (s.readReg64 Reg.x0)) := by
+private theorem evalSvcRel_standard_exitGroup {s : State} (hx8 : (s.readReg64 Reg.x8 == 94#64) = true) :
+    ∀ s'', evalSvcRel Syscall.standard s s'' ↔ s'' = s.setStatus (.Exited (s.readReg64 Reg.x0)) := by
   have hx8' : s.readReg64 Reg.x8 = 94#64 := eq_of_beq hx8
-  have hstd : Syscall.standard s = s.setStatus (.Exited (s.readReg64 Reg.x0)) := by
+  have hstd : ∀ sRaw, Syscall.standard s sRaw ↔ sRaw = s.setStatus (.Exited (s.readReg64 Reg.x0)) := by
+    intro sRaw
     simp [Syscall.standard, Syscall.dispatch, Syscall.standardTable, Syscall.stdioTable,
-      SYS_READ, SYS_WRITE, SYS_READV, SYS_WRITEV, SYS_EXIT, SYS_EXIT_GROUP, execExit, hx8']
-  unfold evalSvc
-  rw [hstd]
-  cases s; cases ‹Memory›
-  simp only [CpuState.setStatus, ite_self]
+      SYS_READ, SYS_WRITE, SYS_READV, SYS_WRITEV, SYS_EXIT, SYS_EXIT_GROUP, SvcRel.ofFn, execExit, hx8']
+  have hwrap : wrapSvcState s (s.setStatus (.Exited (s.readReg64 Reg.x0))) =
+      s.setStatus (.Exited (s.readReg64 Reg.x0)) := by
+    unfold wrapSvcState; cases s; cases ‹Memory›; simp only [CpuState.setStatus, ite_self]
+  intro s''
+  rw [evalSvcRel_iff_of_det hstd s'', hwrap]
 
-private theorem evalSvc_standard_setTidAddress {s : State}
+private theorem evalSvcRel_standard_setTidAddress {s : State}
     (hx8 : (s.readReg64 Reg.x8 == 96#64) = true) :
-    evalSvc Syscall.standard s = (s.writeReg64 Reg.x0 SIM_TID).advancePC := by
+    ∀ s'', evalSvcRel Syscall.standard s s'' ↔ s'' = (s.writeReg64 Reg.x0 SIM_TID).advancePC := by
   have hx8' : s.readReg64 Reg.x8 = 96#64 := eq_of_beq hx8
-  have hstd : Syscall.standard s = (s.writeReg64 Reg.x0 SIM_TID).advancePC := by
+  have hstd : ∀ sRaw, Syscall.standard s sRaw ↔ sRaw = (s.writeReg64 Reg.x0 SIM_TID).advancePC := by
+    intro sRaw
     simp [Syscall.standard, Syscall.dispatch, Syscall.standardTable, Syscall.stdioTable,
       Syscall.fileIoOnlyTable, Syscall.pollTable, Syscall.allocTable, Syscall.signalsTable,
       Syscall.timeTable, Syscall.randomTable, Syscall.miscTable,
@@ -517,24 +546,26 @@ private theorem evalSvc_standard_setTidAddress {s : State}
       SYS_OPENAT, SYS_CLOSE, SYS_LSEEK, SYS_PREAD64, SYS_FSTAT, SYS_PPOLL, SYS_BRK, SYS_MUNMAP,
       SYS_MREMAP, SYS_MMAP, SYS_MPROTECT, SYS_MADVISE, SYS_TKILL, SYS_TGKILL,
       SYS_SIGALTSTACK, SYS_RT_SIGACTION, SYS_RT_SIGPROCMASK, SYS_CLOCK_GETTIME,
-      SYS_GETRANDOM, SYS_SET_TID_ADDRESS, execSetTidAddress, hx8']
-  unfold evalSvc
-  rw [hstd]
-  cases s; cases ‹Memory›
-  simp [CpuState.writeReg64, CpuState.advancePC]
+      SYS_GETRANDOM, SYS_SET_TID_ADDRESS, SvcRel.ofFn, execSetTidAddress, hx8']
+  have hwrap : wrapSvcState s ((s.writeReg64 Reg.x0 SIM_TID).advancePC) =
+      (s.writeReg64 Reg.x0 SIM_TID).advancePC := by
+    unfold wrapSvcState; cases s; cases ‹Memory›; simp [CpuState.writeReg64, CpuState.advancePC]
+  intro s''
+  rw [evalSvcRel_iff_of_det hstd s'', hwrap]
 
 theorem fastExecSystem_sound {prog : Program} (hsvc : prog.svc = Syscall.standard)
     {fs fs' : FastState} {s : State} (h : fs.Agrees s)
     {isHalt : Bool} {imm : BitVec 16}
     (heval : fastExecSystem isHalt imm fs = some fs') :
-    fs'.Agrees (prog.evalInst (.system isHalt imm) s) := by
+    ∃ s' : State, InstStepDet prog (.system isHalt imm) s s' ∧ fs'.Agrees s' := by
   unfold fastExecSystem at heval
-  simp only [CpuProgram.evalInst, hsvc, execInstWithSvc]
   cases isHalt
-  · simp only [Bool.false_eq_true, ↓reduceIte] at heval ⊢
+  · simp only [Bool.false_eq_true, ↓reduceIte] at heval
     cases himm : imm == 0#16
     · simp [himm] at heval
-    · simp only [himm, ↓reduceIte] at heval ⊢
+    · have himm_eq : imm = 0#16 := eq_of_beq himm
+      subst himm_eq
+      simp only [himm, ↓reduceIte] at heval
       rw [FastState.readReg64_eq h Reg.x8] at heval
       cases hx94 : s.readReg64 Reg.x8 == 94#64
       · simp only [hx94, Bool.false_eq_true, ↓reduceIte] at heval
@@ -542,13 +573,16 @@ theorem fastExecSystem_sound {prog : Program} (hsvc : prog.svc = Syscall.standar
         · simp [hx96] at heval
         · simp only [hx96, ↓reduceIte, Option.some.injEq] at heval
           subst heval
-          rw [evalSvc_standard_setTidAddress hx96]
-          exact FastState.advancePC_agrees (FastState.writeReg64_agrees h Reg.x0 SIM_TID)
+          exact ⟨_, InstStepDet.of_svc_det (hsvc ▸ evalSvcRel_standard_setTidAddress hx96),
+            FastState.advancePC_agrees (FastState.writeReg64_agrees h Reg.x0 SIM_TID)⟩
       · simp only [hx94, ↓reduceIte, Option.some.injEq] at heval
         subst heval
-        rw [evalSvc_standard_exitGroup hx94, FastState.readReg64_eq h Reg.x0]
-        exact FastState.setStatus_agrees h _
-  · simp only [↓reduceIte] at heval ⊢
+        rw [FastState.readReg64_eq h Reg.x0]
+        exact ⟨_, InstStepDet.of_svc_det (hsvc ▸ evalSvcRel_standard_exitGroup hx94),
+          FastState.setStatus_agrees h _⟩
+  · simp only [↓reduceIte] at heval
+    refine ⟨execInstPure (.system true imm) s, InstStepDet.of_pure (by nofun), ?_⟩
+    simp only [execInstPure, ↓reduceIte]
     cases himm : imm == 1#16 <;>
       simp only [himm, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at heval ⊢ <;>
       subst heval <;>
@@ -610,95 +644,108 @@ def fastEvalScalar (inst : Instr) (fs : FastState) : Option FastState :=
   | .strSimd sz vt addr => fastExecStrSimd sz vt addr fs
   | _ => none
 
-/-- Soundness of `fastEvalScalar` against `prog.evalInst` under `Syscall.standard`. -/
+private theorem pureStep {prog : Program} {inst : Instr} {fs' : FastState} {s : State}
+    (hnot : inst ≠ .system false 0#16) (hag : fs'.Agrees (execInstPure inst s)) :
+    ∃ s' : State, InstStepDet prog inst s s' ∧ fs'.Agrees s' :=
+  ⟨execInstPure inst s, InstStepDet.of_pure hnot, hag⟩
+
+/-- Soundness of `fastEvalScalar` against `InstStepDet` under `Syscall.standard`. -/
 theorem fastEvalScalar_sound {prog : Program} (hsvc : prog.svc = Syscall.standard)
     {inst : Instr} {fs fs' : FastState} {s : State}
     (hag : fs.Agrees s) (heval : fastEvalScalar inst fs = some fs') :
-    fs'.Agrees (prog.evalInst inst s) := by
+    ∃ s' : State, InstStepDet prog inst s s' ∧ fs'.Agrees s' := by
   delta fastEvalScalar at heval
   cases inst with
-  | ldr w sz signed rt addr => exact fastExecLdr_sound hag heval
-  | str sz rt addr => exact fastExecStr_sound hag heval
-  | ldp w signed rt1 rt2 addr => exact fastExecLdp_sound hag heval
-  | stp w rt1 rt2 addr => exact fastExecStp_sound hag heval
+  | ldr w sz signed rt addr => exact pureStep (by nofun) (fastExecLdr_sound hag heval)
+  | str sz rt addr => exact pureStep (by nofun) (fastExecStr_sound hag heval)
+  | ldp w signed rt1 rt2 addr => exact pureStep (by nofun) (fastExecLdp_sound hag heval)
+  | stp w rt1 rt2 addr => exact pureStep (by nofun) (fastExecStp_sound hag heval)
   | adr page rd offset =>
     dsimp only at heval; injection heval with heval; subst heval
-    simp only [CpuProgram.evalInst, execInstWithSvc, hag.pc]
+    refine pureStep (by nofun) ?_
+    simp only [execInstPure, hag.pc]
     exact FastState.advancePC_agrees (FastState.writeReg64_agrees hag rd _)
   | addSubImm w op rd rn imm12 shift12 =>
     dsimp only at heval; injection heval with heval; subst heval
-    exact fastExecAddSubImm_agrees hag w op rd rn imm12 shift12
+    exact pureStep (by nofun) (fastExecAddSubImm_agrees hag w op rd rn imm12 shift12)
   | logicalImm w op rd rn mask =>
     dsimp only at heval; injection heval with heval; subst heval
-    exact fastExecLogicalImm_agrees hag w op rd rn mask
+    exact pureStep (by nofun) (fastExecLogicalImm_agrees hag w op rd rn mask)
   | moveWide w op rd imm16 hw =>
     dsimp only at heval; injection heval with heval; subst heval
-    exact fastExecMoveWide_agrees hag w op rd imm16 hw
+    exact pureStep (by nofun) (fastExecMoveWide_agrees hag w op rd imm16 hw)
   | bitfield w op rd rn immr imms =>
     dsimp only at heval; injection heval with heval; subst heval
-    exact fastExecBitfield_agrees hag w op rd rn immr imms
+    exact pureStep (by nofun) (fastExecBitfield_agrees hag w op rd rn immr imms)
   | extr w rd rn rm lsb =>
     dsimp only at heval; injection heval with heval; subst heval
-    exact fastExecExtr_agrees hag (evalSvc prog.svc) w rd rn rm lsb
+    exact pureStep (by nofun) (fastExecExtr_agrees hag w rd rn rm lsb)
   | logicalShift w op rd rn rm shift amount =>
     dsimp only at heval; injection heval with heval; subst heval
-    exact fastExecLogicalShift_agrees hag w op rd rn rm shift amount
+    exact pureStep (by nofun) (fastExecLogicalShift_agrees hag w op rd rn rm shift amount)
   | addSubShift w op rd rn rm shift amount =>
     dsimp only at heval; injection heval with heval; subst heval
-    exact fastExecAddSubShift_agrees hag w op rd rn rm shift amount
+    exact pureStep (by nofun) (fastExecAddSubShift_agrees hag w op rd rn rm shift amount)
   | addSubExt w op rd rn rm ext amount =>
     dsimp only at heval; injection heval with heval; subst heval
-    exact fastExecAddSubExt_agrees hag w op rd rn rm ext amount
+    exact pureStep (by nofun) (fastExecAddSubExt_agrees hag w op rd rn rm ext amount)
   | condCompareReg w isSub rn rm nzcv cond =>
     dsimp only at heval; injection heval with heval; subst heval
-    exact fastExecCondCompare_agrees hag w isSub false rn 0#64 rm nzcv cond
+    exact pureStep (by nofun) (fastExecCondCompare_agrees hag w isSub false rn 0#64 rm nzcv cond)
   | condCompareImm w isSub rn imm5 nzcv cond =>
     dsimp only at heval; injection heval with heval; subst heval
-    exact fastExecCondCompare_agrees hag w isSub true rn (imm5.zeroExtend 64) .xzr nzcv cond
+    exact pureStep (by nofun) (fastExecCondCompare_agrees hag w isSub true rn (imm5.zeroExtend 64) .xzr nzcv cond)
   | condSelect w op rd rn rm cond =>
     dsimp only at heval; injection heval with heval; subst heval
-    exact fastExecCondSelect_agrees hag w op rd rn rm cond
+    exact pureStep (by nofun) (fastExecCondSelect_agrees hag w op rd rn rm cond)
   | dataProc1 w op rd rn =>
     dsimp only at heval; injection heval with heval; subst heval
-    exact fastExecDataProc1_agrees hag w op rd rn
+    exact pureStep (by nofun) (fastExecDataProc1_agrees hag w op rd rn)
   | dataProc2 w op rd rn rm =>
     dsimp only at heval; injection heval with heval; subst heval
-    exact fastExecDataProc2_agrees hag w op rd rn rm
+    exact pureStep (by nofun) (fastExecDataProc2_agrees hag w op rd rn rm)
   | dataProc3 w op rd rn rm ra =>
     dsimp only at heval; injection heval with heval; subst heval
-    exact fastExecDataProc3_agrees hag w op rd rn rm ra
+    exact pureStep (by nofun) (fastExecDataProc3_agrees hag w op rd rn rm ra)
   | b offset =>
     dsimp only at heval; injection heval with heval; subst heval
-    simp only [CpuProgram.evalInst, execInstWithSvc, hag.pc]
+    refine pureStep (by nofun) ?_
+    simp only [execInstPure, hag.pc]
     exact FastState.setPC_agrees hag _
   | bl offset =>
     dsimp only at heval; injection heval with heval; subst heval
-    simp only [CpuProgram.evalInst, execInstWithSvc, hag.pc]
+    refine pureStep (by nofun) ?_
+    simp only [execInstPure, hag.pc]
     exact FastState.setPC_agrees (FastState.writeReg64_agrees hag Reg.lr _) _
   | bCond cond offset =>
     dsimp only at heval
     simp only [hag.pstate, hag.pc] at heval
-    simp only [CpuProgram.evalInst, execInstWithSvc]
+    refine pureStep (by nofun) ?_
+    simp only [execInstPure]
     split at heval <;> rename_i hc <;>
       simp only [hc, ↓reduceIte, Bool.false_eq_true, Option.some.injEq] at heval ⊢ <;> subst heval
     · exact FastState.setPC_agrees hag _
     · exact FastState.advancePC_agrees hag
   | br rn =>
     dsimp only at heval; injection heval with heval; subst heval
-    simp only [CpuProgram.evalInst, execInstWithSvc, FastState.readReg64_eq hag]
+    refine pureStep (by nofun) ?_
+    simp only [execInstPure, FastState.readReg64_eq hag]
     exact FastState.setPC_agrees hag _
   | blr rn =>
     dsimp only at heval; injection heval with heval; subst heval
-    simp only [CpuProgram.evalInst, execInstWithSvc, FastState.readReg64_eq hag, hag.pc]
+    refine pureStep (by nofun) ?_
+    simp only [execInstPure, FastState.readReg64_eq hag, hag.pc]
     exact FastState.setPC_agrees (FastState.writeReg64_agrees hag Reg.lr _) _
   | ret rn =>
     dsimp only at heval; injection heval with heval; subst heval
-    simp only [CpuProgram.evalInst, execInstWithSvc, FastState.readReg64_eq hag]
+    refine pureStep (by nofun) ?_
+    simp only [execInstPure, FastState.readReg64_eq hag]
     exact FastState.setPC_agrees hag _
   | cbz w isNonZero rt offset =>
     dsimp only at heval
     simp only [FastState.readReg_eq hag, hag.pc] at heval
-    simp only [CpuProgram.evalInst, execInstWithSvc]
+    refine pureStep (by nofun) ?_
+    simp only [execInstPure]
     cases isNonZero <;> simp only [Bool.false_eq_true, ↓reduceIte] at heval ⊢
     all_goals
       split at heval <;> rename_i hc <;>
@@ -708,23 +755,25 @@ theorem fastEvalScalar_sound {prog : Program} (hsvc : prog.svc = Syscall.standar
   | tbz w isNonZero rt bitPos offset =>
     dsimp only at heval
     simp only [FastState.readReg64_eq hag, hag.pc] at heval
-    simp only [CpuProgram.evalInst, execInstWithSvc]
+    refine pureStep (by nofun) ?_
+    simp only [execInstPure]
     split at heval <;> rename_i hc <;>
       simp only [hc, ↓reduceIte, Bool.false_eq_true, Option.some.injEq] at heval ⊢ <;> subst heval
     · exact FastState.setPC_agrees hag _
     · exact FastState.advancePC_agrees hag
   | nop =>
     dsimp only at heval; injection heval with heval; subst heval
-    simp only [CpuProgram.evalInst, execInstWithSvc]
+    refine pureStep (by nofun) ?_
+    simp only [execInstPure]
     exact FastState.advancePC_agrees hag
-  | dcZva rn => exact fastExecDcZva_sound hag (evalSvc prog.svc) heval
+  | dcZva rn => exact pureStep (by nofun) (fastExecDcZva_sound hag heval)
   | system isHalt imm => exact fastExecSystem_sound hsvc hag heval
-  | ldarStlr sz isLoad rn rt => exact fastExecLdarStlr_sound hag (evalSvc prog.svc) heval
-  | sysReg isRead sysreg rt => exact fastExecSysReg_sound hag (evalSvc prog.svc) heval
-  | ldpSimd sz vt1 vt2 addr => exact fastExecLdpSimd_sound hag (evalSvc prog.svc) heval
-  | stpSimd sz vt1 vt2 addr => exact fastExecStpSimd_sound hag (evalSvc prog.svc) heval
-  | ldrSimd sz vt addr => exact fastExecLdrSimd_sound hag (evalSvc prog.svc) heval
-  | strSimd sz vt addr => exact fastExecStrSimd_sound hag (evalSvc prog.svc) heval
+  | ldarStlr sz isLoad rn rt => exact pureStep (by nofun) (fastExecLdarStlr_sound hag heval)
+  | sysReg isRead sysreg rt => exact pureStep (by nofun) (fastExecSysReg_sound hag heval)
+  | ldpSimd sz vt1 vt2 addr => exact pureStep (by nofun) (fastExecLdpSimd_sound hag heval)
+  | stpSimd sz vt1 vt2 addr => exact pureStep (by nofun) (fastExecStpSimd_sound hag heval)
+  | ldrSimd sz vt addr => exact pureStep (by nofun) (fastExecLdrSimd_sound hag heval)
+  | strSimd sz vt addr => exact pureStep (by nofun) (fastExecStrSimd_sound hag heval)
   | _ => nomatch heval
 
 end Symbolic.BugInjection.Proofs.CliExec.FastEvalScalar

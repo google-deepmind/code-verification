@@ -33,13 +33,13 @@ namespace LibsignalBinary.Proofs.Crypto.Aes.Armv8ExpandBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk Reaches ExecAt
   regsOwn StackBelow ptsTo ptsToU8 ptsToU64 ptsToU128 ptsToUninit Entails
   ptsTo_append ptsToUninit_add ptsTo_uninit_of_full
   sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Protocol (
   rINvNtNtCsb7bNH8B6C8Z_3aes5armv86expand17inv_expanded_keysKjf_ECs9gJywVhUl3q_13signal_cryptoAtom
   rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtCsjxYjlTL81BW_3cbc7decrypt9DecryptorNtNtCsb7bNH8B6C8Z_3aes10autodetect6Aes256EECs9gJywVhUl3q_13signal_cryptoAtom
@@ -53,11 +53,11 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Defs (
 attribute [local irreducible] evalAesOp
 
 /-- Short alias for the monomorphized `aes::armv8::expand::inv_expanded_keys::<15>` code atom. -/
-abbrev armv8InvExpandedKeysAtom : Carbon.ObjLink.CodeAtom :=
+abbrev armv8InvExpandedKeysAtom : AtomSep.ObjLink.CodeAtom :=
   rINvNtNtCsb7bNH8B6C8Z_3aes5armv86expand17inv_expanded_keysKjf_ECs9gJywVhUl3q_13signal_cryptoAtom
 
 /-- Short alias for `core::ptr::drop_glue::<Decryptor<Aes256>>` in `signal_crypto`. -/
-abbrev dropDecryptorAes256Atom : Carbon.ObjLink.CodeAtom :=
+abbrev dropDecryptorAes256Atom : AtomSep.ObjLink.CodeAtom :=
   rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtCsjxYjlTL81BW_3cbc7decrypt9DecryptorNtNtCsb7bNH8B6C8Z_3aes10autodetect6Aes256EECs9gJywVhUl3q_13signal_cryptoAtom
 
 /-! ## 1. `roundKeys15At` ↔ `ptsTo` / `ptsToUninit` Bridges -/
@@ -198,16 +198,6 @@ theorem roundKeys15At_to_ptsToUninit (ptr : BitVec 64) (rks : Vector (BitVec 128
   post := fun _ _ =>
     roundKeys15At dkPtr .full (armv8InvExpandedKeys ek) ∗ roundKeys15At ekPtr dqEk ek
 
-theorem armv8InvExpandedKeys15Spec_frameX16 (dkPtr ekPtr : BitVec 64) (dqEk : Dfrac)
-    (ek oldDk : Vector (BitVec 128) 15) :
-    (armv8InvExpandedKeys15Spec dkPtr ekPtr dqEk ek oldDk).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem armv8InvExpandedKeys15Spec_frameX30 (dkPtr ekPtr : BitVec 64) (dqEk : Dfrac)
-    (ek oldDk : Vector (BitVec 128) 15) :
-    (armv8InvExpandedKeys15Spec dkPtr ekPtr dqEk ek oldDk).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- `inv_expanded_keys::<15>` over uninitialized `ptsToUninit dkPtr 240`. -/
 @[expose] def armv8InvExpandedKeys15UninitSpec (dkPtr ekPtr : BitVec 64) (dqEk : Dfrac)
     (ek : Vector (BitVec 128) 15) : AbiSpec where
@@ -218,15 +208,7 @@ theorem armv8InvExpandedKeys15Spec_frameX30 (dkPtr ekPtr : BitVec 64) (dqEk : Df
   post := fun _ _ =>
     roundKeys15At dkPtr .full (armv8InvExpandedKeys ek) ∗ roundKeys15At ekPtr dqEk ek
 
-theorem armv8InvExpandedKeys15UninitSpec_frameX16 (dkPtr ekPtr : BitVec 64) (dqEk : Dfrac)
-    (ek : Vector (BitVec 128) 15) :
-    (armv8InvExpandedKeys15UninitSpec dkPtr ekPtr dqEk ek).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem armv8InvExpandedKeys15UninitSpec_frameX30 (dkPtr ekPtr : BitVec 64) (dqEk : Dfrac)
-    (ek : Vector (BitVec 128) 15) :
-    (armv8InvExpandedKeys15UninitSpec dkPtr ekPtr dqEk ek).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames armv8InvExpandedKeys15UninitSpec
 
 /-- `armv8InvExpandedKeysAtom` satisfies `armv8InvExpandedKeys15Spec` (`0-sorry`). -/
 theorem armv8_inv_expanded_keys15_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -291,14 +273,6 @@ theorem armv8_inv_expanded_keys15_uninit_atom_ok (onExit : ProcessOutcome → Pr
     ptsTo (decryptorPtr + 960#64) .full (List.replicate 16 0#8) ∗
     ptsToU8 storageAddr dqSt 1#8
 
-theorem dropDecryptorHwZeroSpec_frameX16 (storageAddr decryptorPtr : BitVec 64) (dqSt : Dfrac) :
-    (dropDecryptorHwZeroSpec storageAddr decryptorPtr dqSt).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropDecryptorHwZeroSpec_frameX30 (storageAddr decryptorPtr : BitVec 64) (dqSt : Dfrac) :
-    (dropDecryptorHwZeroSpec storageAddr decryptorPtr dqSt).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Stack-cleanup `AbiSpec` for `drop_glue::<Decryptor<Aes256>>` returning `ptsToUninit decryptorPtr 976`. -/
 @[expose] def dropDecryptorHwUninitSpec (storageAddr decryptorPtr : BitVec 64)
     (dqSt : Dfrac) : AbiSpec where
@@ -309,13 +283,7 @@ theorem dropDecryptorHwZeroSpec_frameX30 (storageAddr decryptorPtr : BitVec 64) 
   post := fun _ _ =>
     ptsToUninit decryptorPtr 976 ∗ ptsToU8 storageAddr dqSt 1#8
 
-theorem dropDecryptorHwUninitSpec_frameX16 (storageAddr decryptorPtr : BitVec 64) (dqSt : Dfrac) :
-    (dropDecryptorHwUninitSpec storageAddr decryptorPtr dqSt).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropDecryptorHwUninitSpec_frameX30 (storageAddr decryptorPtr : BitVec 64) (dqSt : Dfrac) :
-    (dropDecryptorHwUninitSpec storageAddr decryptorPtr dqSt).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropDecryptorHwUninitSpec
 
 private theorem bind_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A Rest : SepProp} {rbCur : MachineRegs} {post : BitVec 64 → SepProp}
@@ -417,7 +385,7 @@ private theorem dropHwLoop_reaches (onExit : ProcessOutcome → Prop) (pl : Link
       cases rbL; dsimp only at hspL hx30; subst hspL hx30; rfl
     rw [hrbL]
     dsimp only [↓reduceIte, Nat.sub_zero]
-    rw [Carbon.ptsToUninit_zero]
+    rw [AtomSep.ptsToUninit_zero]
     sym_steps
     sym_stack_free
     sym_ret
@@ -497,7 +465,7 @@ theorem drop_decryptor_aes256_zero_atom_ok (onExit : ProcessOutcome → Prop) (p
       ‹16 ≤ _› 480 (Nat.le_refl 480) rbNext
       (by rw [hrb]) (by rw [hrb]) (by rw [hrb]) (by rw [hrb])
       (by rw [hrb]; constructor <;> rfl))
-  simp only [Nat.sub_self, List.replicate_zero, Carbon.ptsTo_nil,
+  simp only [Nat.sub_self, List.replicate_zero, AtomSep.ptsTo_nil,
     BitVec.add_zero]
   have hiv := iv16_ptsToU8_eq (decryptorPtr + 960#64)
   simp only [BitVec.add_assoc] at hiv ⊢
@@ -514,14 +482,14 @@ theorem drop_decryptor_aes256_uninit_atom_ok (onExit : ProcessOutcome → Prop) 
   have hok := drop_decryptor_aes256_zero_atom_ok onExit pl decryptorPtr dqSt rb cap hsp hle
   refine Reaches.bupd_post (Reaches.mono_post (fun pc' => ?_) hok)
   dsimp only [dropDecryptorHwZeroSpec, dropDecryptorHwUninitSpec]
-  refine Entails.trans ?_ (Carbon.bupd_frame_l _ _)
+  refine Entails.trans ?_ (AtomSep.bupd_frame_l _ _)
   refine sepConj_mono_right _ ?_
-  refine Entails.trans (Carbon.sepExists_mono fun rb' => ?_) (Carbon.bupd_sepExists _)
-  refine Entails.trans ?_ (Carbon.bupd_frame_l _ _)
+  refine Entails.trans (AtomSep.sepExists_mono fun rb' => ?_) (AtomSep.bupd_sepExists _)
+  refine Entails.trans ?_ (AtomSep.bupd_frame_l _ _)
   refine sepConj_mono_right _ ?_
-  refine Entails.trans ?_ (Carbon.bupd_frame_l _ _)
+  refine Entails.trans ?_ (AtomSep.bupd_frame_l _ _)
   refine sepConj_mono_right _ ?_
-  refine Entails.trans ?_ (Carbon.bupd_frame_l _ _)
+  refine Entails.trans ?_ (AtomSep.bupd_frame_l _ _)
   refine sepConj_mono_right _ ?_
   have h480 : ptsTo decryptorPtr .full (List.replicate 480 0#8) ⊢ |==> ptsToUninit decryptorPtr 480 := by
     have h := ptsTo_uninit_of_full decryptorPtr (List.replicate 480 0#8)
@@ -536,7 +504,7 @@ theorem drop_decryptor_aes256_uninit_atom_ok (onExit : ProcessOutcome → Prop) 
     rw [BitVec.add_assoc, ← BitVec.ofNat_add]
   rw [ha960]
   refine Entails.trans (sepConj_mono h480 (sepConj_mono_right _ (sepConj_mono_left _ h16))) ?_
-  refine Entails.trans (Carbon.bupd_frame_r _ _) ?_
+  refine Entails.trans (AtomSep.bupd_frame_r _ _) ?_
   have hin :
       (ptsToUninit (decryptorPtr + 480#64) 480 ∗
         ((|==> ptsToUninit (decryptorPtr + 960#64) 16) ∗
@@ -544,11 +512,11 @@ theorem drop_decryptor_aes256_uninit_atom_ok (onExit : ProcessOutcome → Prop) 
       |==> (ptsToUninit (decryptorPtr + 480#64) 480 ∗
         (ptsToUninit (decryptorPtr + 960#64) 16 ∗
          ptsToU8 (pl.symAddr featuresAesStorageSym) dqSt 1#8)) :=
-    Entails.trans (sepConj_mono_right _ (Carbon.bupd_frame_r _ _)) (Carbon.bupd_frame_l _ _)
-  refine Entails.trans (Carbon.bupd_mono (sepConj_mono_right _ hin)) ?_
-  refine Entails.trans (Carbon.bupd_mono (Carbon.bupd_frame_l _ _)) ?_
-  rw [Carbon.bupd_trans]
-  refine Carbon.bupd_mono ?_
+    Entails.trans (sepConj_mono_right _ (AtomSep.bupd_frame_r _ _)) (AtomSep.bupd_frame_l _ _)
+  refine Entails.trans (AtomSep.bupd_mono (sepConj_mono_right _ hin)) ?_
+  refine Entails.trans (AtomSep.bupd_mono (AtomSep.bupd_frame_l _ _)) ?_
+  rw [AtomSep.bupd_trans]
+  refine AtomSep.bupd_mono ?_
   sep_perm
 
 end LibsignalBinary.Proofs.Crypto.Aes.Armv8ExpandBase

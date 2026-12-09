@@ -29,7 +29,7 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon.ObjLink
+namespace AtomSep.ObjLink
 
 open Arm64
 open Arm64.Process
@@ -429,7 +429,7 @@ theorem rwDataAtomInit_realizes_bytes (atom : ObjDataAtom) (pl : LinkPlacement)
   rw [dataAtomRealizesBytes_eq_realizeRODataBytes hok hreal]
   exact Entails.rfl
 
-/-- Extract an arbitrary subslice `Carbon.Pure.readSlice (realizeRODataBytes atom pl) off len` from
+/-- Extract an arbitrary subslice `AtomSep.Pure.readSlice (realizeRODataBytes atom pl) off len` from
     `RODataAtomLoaded atom pl`. -/
 theorem roDataAtomLoaded_extract_subslice (atom : ObjDataAtom) (pl : LinkPlacement)
     (off len : Nat)
@@ -437,7 +437,7 @@ theorem roDataAtomLoaded_extract_subslice (atom : ObjDataAtom) (pl : LinkPlaceme
     (hbnd : off + len ≤ atom.size := by decide) :
     RODataAtomLoaded atom pl ⊢
       ptsTo (pl.atomAddr atom.id + BitVec.ofNat 64 off) .discarded
-        (Carbon.Pure.readSlice (realizeRODataBytes atom pl) off len) := by
+        (AtomSep.Pure.readSlice (realizeRODataBytes atom pl) off len) := by
   refine Entails.trans (assert_pure_left (roDataAtomLoaded_bounds atom pl)) ?_
   apply pure_sepConj_elim_left
   intro ⟨_, hbound48⟩
@@ -544,10 +544,10 @@ theorem realizeRODataBytes_readSlice_reloc {atom : ObjDataAtom} (pl : LinkPlacem
     (hrel : relocSiteAt atom.relocs off = some r)
     (hw : absDataRelocWidth r.kind = some w) :
     off + w ≤ atom.size ∧
-    Carbon.Pure.readSlice (realizeRODataBytes atom pl) off w = realizeDataRelocChunk pl r := by
+    AtomSep.Pure.readSlice (realizeRODataBytes atom pl) off w = realizeDataRelocChunk pl r := by
   unfold checkRODataRelocs at hok
   simp only [Bool.and_eq_true, beq_iff_eq] at hok
-  unfold realizeRODataBytes Carbon.Pure.readSlice
+  unfold realizeRODataBytes AtomSep.Pure.readSlice
   rw [concatByteChunks_eq_flatten]
   simpa only [Nat.sub_zero] using
     roDataChunks_flatten_drop_reloc atom pl hok.1 0 atom.relocs off w r hok.2 hrel hw
@@ -658,9 +658,9 @@ private theorem testVtable_extract_header (pl : LinkPlacement) :
         [0x18#8, 0x00#8, 0x00#8, 0x00#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8] :=
   roDataAtomLoaded_extract_subslice testVtableAtom pl 0 8
 
-end Carbon.ObjLink
+end AtomSep.ObjLink
 
-namespace Carbon
+namespace AtomSep
 
 export ObjLink (
   absDataRelocWidth
@@ -683,6 +683,6 @@ export ObjLink (
   roDataAtomLoaded_extract_abs32
 )
 
-end Carbon
+end AtomSep
 
 end

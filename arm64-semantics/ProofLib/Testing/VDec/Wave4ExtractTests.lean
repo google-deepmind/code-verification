@@ -51,7 +51,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 private def wave4CalleeSymLocs : List (Loc × SymVal) :=
   CalleeReg.all.map (fun c => (.gpr c.toIdx, .savedCallee c))
@@ -359,7 +359,7 @@ theorem loadDFmov_abi_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       show loadDFmovIR.entry = 0 from rfl, loadDFmov_tv_tactic]
   simp only [sepRegionsToMem, List.map_cons, List.map_nil, readMemRegions, BitVec.sub_self,
     BitVec.toNat_zero, Nat.zero_add, MemWidth.bytes, hlen, Nat.le_refl, decide_true, ↓reduceIte,
-    Option.bind_some, Option.map_some, Carbon.Pure.readSlice, List.drop_zero]
+    Option.bind_some, Option.map_some, AtomSep.Pure.readSlice, List.drop_zero]
   rw [List.take_of_length_le (by omega)]
 
 /-! ## End-to-End Pure Relational 2-Reg (`purePairRelAbiSpec`) + `loadPair64` -/
@@ -496,7 +496,7 @@ theorem purePairRel_custom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         rw [purePairRel_blk1_tv]
         simp only [sepRegionsToMem, List.map_cons, List.map_nil, readMemRegions16, BitVec.sub_self,
           BitVec.toNat_zero, Nat.zero_add, hlen, Nat.le_refl, decide_true, ↓reduceIte,
-          Option.bind_some, Option.map_some, Carbon.Pure.readSlice, List.drop_zero]
+          Option.bind_some, Option.map_some, AtomSep.Pure.readSlice, List.drop_zero]
         have htake16 : bs.take 16 = bs := List.take_of_length_le (by omega)
         rw [htake16])
   refine abiCallOk_of_purePairRel_spec_conseq (Nat.le_refl 0) ?_ ?_ hok
@@ -611,7 +611,7 @@ private theorem leBytes64_word64OfBytesLE_pair {bs : List (BitVec 8)} (hlen : bs
       Arm64.leBytes64 (Arm64.word64OfBytesLE (bs.drop 8) 0) = bs := by
   have h1 : 0 + 8 ≤ (bs.take 8).length := by rw [List.length_take]; omega
   have h2 : 0 + 8 ≤ (bs.drop 8).length := by rw [List.length_drop]; omega
-  rw [Carbon.Pure.leBytes64_word64OfBytesLE h1, Carbon.Pure.leBytes64_word64OfBytesLE h2]
+  rw [AtomSep.Pure.leBytes64_word64OfBytesLE h1, AtomSep.Pure.leBytes64_word64OfBytesLE h2]
   simp only [List.drop_zero]
   have hdrop : (bs.drop 8).take 8 = bs.drop 8 :=
     List.take_of_length_le (by rw [List.length_drop]; omega)
@@ -645,7 +645,7 @@ theorem stateCopyDispose_bupd_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       have hread : readStateMem16 [] (rwIn rb) rb.x0 = some bs := by
         simp only [readStateMem16, rwIn, readRWRegions16_init, BitVec.sub_self,
           BitVec.toNat_zero, Nat.zero_add, hlen, Nat.le_refl, decide_true, ↓reduceIte,
-          Carbon.Pure.readSlice, List.drop_zero]
+          AtomSep.Pure.readSlice, List.drop_zero]
         rw [List.take_of_length_le (by omega)]
       have hpatch : Arm64.leBytes64 (Arm64.word64OfBytesLE (bs.take 8) 0) ++
           Arm64.leBytes64 (Arm64.word64OfBytesLE (bs.drop 8) 0) = bs :=

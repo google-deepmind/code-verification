@@ -11,26 +11,16 @@ module
 
 public import Computational.Proofs.WordRAM.Compile.Templates.WrapPreKey -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.Templates.ConvFin -- proof-setup: allow-public-import
-meta import Computational.Proofs.WordRAM.Compile.Templates.AutoTemplatesTac
-import Computational.Proofs.WordRAM.Compile.Templates.AutoTemplatesCore
-import Computational.Proofs.WordRAM.Compile.Templates.AutoTemplatesTac
+meta import Computational.Proofs.WordRAM.Compile.Templates.SpqrAssemble
+import Computational.Proofs.WordRAM.Compile.RamSymExec.SymExec
+import Computational.Proofs.WordRAM.Compile.AutoCodec.Micro
 
 /-!
 # Macro-free `spqrStateJoin` finisher template (lane L1c)
 
 Untrusted. Relocatable word-RAM finisher `spqrJoinFin w dst o` for `AtomicPureOp.spqrStateJoin`
-(`spqrStatePartsT → B 32`, `cost = 11200`) at `64 ≤ w`, zero `.macro` instructions:
-
-1. Reserves 12 random-access scratch words at `hp .. hp + 11` (`JoinSt`, monotone slot hierarchy
-   `KeepScr`) and opens a packed `OutSt` bit-stream at `hp + 12` (`xD = hp + 13`).
-2. Serializes `vn?` (`VersionNegotiationPB`, tag `1`), `ch?` (`ChainPB`, tag `2`, with arbitrary
-   `links` list of `(send?, recv?)` `EpochDirectionPB`s and `joinSpqrPrev entries tail`), and `v1?`
-   (raw `V1State` bytes, tag `3`), computing exact submessage lengths via read-only header/varint
-   walks before each length-delimited header.
-3. Clamps the packed stream to `32 * 11000 = 352000` bytes via `WrapPreKey.closeClamp`.
+(`spqrStatePartsT → B 32`, `cost = 11200`) at `64 ≤ w`, zero `.macro` instructions.
 -/
-
-public section
 
 set_option autoImplicit false
 
@@ -42,153 +32,114 @@ open _root_.MainSecurity (BitCodec RAMMacros RAMProgram RAMCfg RAMInstr RAMBinOp
 open Computational.Proofs.WordRAM.RamLib.Spec (BlockAt)
 open Computational.Proofs.WordRAM.RamLib.Instr (goto condHolds)
 open Computational.Proofs.WordRAM.Compile.Interface (numRegs regHp regFp BlobAt cellPtr)
-open Computational.Proofs.WordRAM.Compile.Prims (exec execs Safe SafeAll execs_cons execs_nil
-  execs_queries)
-open Computational.Proofs.WordRAM.Compile.MacroExtDet (DetB det_straight det_seq det_vac)
-open Computational.Proofs.WordRAM.Compile.MacroWord.LoopV (det_loopK loopT loopT_zero loopT_succ)
+open Computational.Proofs.WordRAM.Compile.Prims (exec execs Safe SafeAll execs_cons execs_nil execs_queries)
+open Computational.Proofs.WordRAM.Compile.MacroExtDet (DetB)
 open Computational.Proofs.WordRAM.Compile.MacroWord.Nav (fits_mono set_regs set_mem)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (det_param DetB.len_eq)
+open Computational.Proofs.WordRAM.Compile.Touched.Basic (InstrsTouchedBelow InstrTouchedBelow
+  execs_touchedBelow)
 open Computational.Proofs.WordRAM.Compile.Templates.BlobEqW (and_two_pow_sub_one)
 open Computational.Proofs.WordRAM.Compile.Templates.BitStream (sb rdVal rdVal_sb
   unpackWords_eq_iff_sb)
 open Computational.Proofs.WordRAM.Compile.Templates.BitCopy (xW xMask xD xP xA xS xE xB xF
-  u1 u2 u3 u4 u5 rdCode wrCode stepCode copyLoop rd_det Keep rdCode_length wrCode_length
-  copyLoop_length)
+  u1 u2 u3 u4 u5 rdCode wrCode copyLoop Keep rdCode_length wrCode_length copyLoop_length)
 open Computational.Proofs.WordRAM.Compile.Templates.BlobCopy (fl fl_append fl_length fl_take
-  SegSt setupCode finCode seg_loop)
-open Computational.Proofs.WordRAM.Compile.Templates.BytesFin (ldArg ProPre TailPost)
-open Computational.Proofs.WordRAM.Compile.Templates.BytesOps (enc_len sb_blob_fl gD_app_l gD_app_r
+  SegSt)
+open Computational.Proofs.WordRAM.Compile.Templates.BytesFin (ldArg ProPre)
+open Computational.Proofs.WordRAM.Compile.Templates.BytesOps (sb_blob_fl gD_app_l gD_app_r
   gD_take blob_facts)
 open Computational.Proofs.WordRAM.Compile.Templates.Varint (vbyte vbyte_succ)
 open Computational.Proofs.WordRAM.Compile.Templates.SpqrAssemble (iteCode iteCode_length
-  ite_true_det ite_false_det fits_64 shl_32 mul_mask_64 loopT_const)
+  fits_64 shl_32 mul_mask_64 DetTB DetTAt detTAt_intro detTAt_done detTAt_mono detTAt_reidx
+  detTAt_seq detTAt_straight detTAt_step_detTB detTAt_step_detTB_end detTAt_step_detBT4
+  detTAt_step_detBT4Ex_end detTAt_ite_cases detTAt_while isNoMemAll noMemAll_touchedBelow
+  rdCode_detBT4 seg_loop_detBT4 symExecC csym_reg_keep detTAt_csym detTAt_csym_ns
+  detTAt_csym_ns_end sTB sTBe)
 open Computational.Proofs.WordRAM.Compile.Templates.ConvLoop (fixCode step8Code cbodyCode convLoop
-  fixCode_length cbodyCode_length convLoop_length frameV fix_det)
+  fixCode_length convLoop_length frameV fix_det)
 open Computational.Proofs.WordRAM.Compile.Templates.ConvFin (encode_bv_length encode_bv_getD
   div_lt_wordsFor)
 open Computational.Proofs.WordRAM.Compile.Templates.WrapPreKey (OutSt outSt_goto segSt_congr
   openOut step0 step1 maskLoad32 lenBlob emit1 emitVar copyAll prepClamp closeClamp VSpec
   openOut_length step0_length step1_length maskLoad32_length lenBlob_length emit1_length
   emitVar_length copyAll_length prepClamp_length closeClamp_length
-  openOut_det wrStep9_det emit1_det emitVar_det copyAll_det closeClamp_det)
-open Computational.Proofs.WordRAM.Compile.Templates.AutoTemplatesCore (RegOnlyAvoid
-  execs_regOnly blkSplit loopParts detStraightLen detSeqEx detLiftEx detMonoEx detParamEx detVacEx detParamWit)
+  openOut_detTB wrStep9_detTB emit1_detTB emitVar_detTB copyAll_detTB closeClamp_detTB)
+open Computational.Proofs.WordRAM.Compile.RamSymExec.SymExec (SymRegs SymExpr SafeAllObls
+  TouchAllObls SymState)
+open Computational.Proofs.WordRAM.Compile.AutoCodec.Micro (blkSplit loopParts)
+
+public section
 
 /-! ## 1. Pure protobuf wire model & step budget -/
-
-/-- Arbitrary-`ℕ` LEB128 varint encoder (matching `Proto.encodeVarint` on `BitVec 64`). -/
 def leb (n : Nat) : List (BitVec 8) :=
-  if n < 128 then [BitVec.ofNat 8 n]
-  else BitVec.ofNat 8 (n % 128 + 128) :: leb (n / 128)
+  if n < 128 then [BitVec.ofNat 8 n] else BitVec.ofNat 8 (n % 128 + 128) :: leb (n / 128)
 termination_by n
 decreasing_by omega
 
-theorem leb_facts :
-    ∀ n : Nat, VSpec n (leb n) ∧ (leb n).length ≤ n / 128 + 2 := by
-  intro n
+theorem leb_facts : ∀ n : Nat, VSpec n (leb n) ∧ (leb n).length ≤ n / 128 + 2 := fun n => by
   induction n using Nat.strongRecOn with
   | ind n ih =>
-    rw [leb]
-    split_ifs with hlt
+    rw [leb]; split_ifs with hlt
     · refine ⟨⟨by simp, fun j hj => ?_, by simp [hlt], fun i hi => by simp at hi⟩, by simp⟩
-      simp only [List.length_singleton] at hj
-      obtain rfl : j = 0 := by omega
-      simp only [List.getElem_cons_zero, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega : n < 2 ^ 8), vbyte, Nat.pow_zero, Nat.div_one,
-        Nat.zero_add, Nat.pow_one, Nat.div_eq_of_lt hlt]
-      omega
-    · have hge : 128 ≤ n := by omega
-      obtain ⟨hv, hlen⟩ := ih (n / 128) (Nat.div_lt_self (by omega) (by decide))
-      refine ⟨⟨by simp, fun j hj => ?_, ?_, fun i hi => ?_⟩, ?_⟩
+      obtain rfl : j = 0 := by simp at hj; omega
+      simp only [List.getElem_cons_zero, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n < 2 ^ 8),
+        vbyte, Nat.pow_zero, Nat.div_one, Nat.zero_add, Nat.pow_one, Nat.div_eq_of_lt hlt]; omega
+    · obtain ⟨hv, hlen⟩ := ih (n / 128) (Nat.div_lt_self (by omega) (by decide))
+      refine ⟨⟨by simp, fun j hj => ?_, ?_, fun i hi => ?_⟩, by simp only [List.length_cons]; omega⟩
       · rcases j with _ | j
-        · simp only [List.getElem_cons_zero, BitVec.toNat_ofNat,
-            vbyte, Nat.pow_zero, Nat.div_one, Nat.zero_add, Nat.pow_one]
-          omega
-        · simp only [List.getElem_cons_succ]
-          rw [← vbyte_succ]
-          exact hv.bytes j (by simp only [List.length_cons] at hj; omega)
-      · simp only [List.length_cons, Nat.add_sub_cancel]
-        obtain ⟨m, hm⟩ : ∃ m, (leb (n / 128)).length = m + 1 :=
+        · simp only [List.getElem_cons_zero, BitVec.toNat_ofNat, vbyte, Nat.pow_zero, Nat.div_one,
+            Nat.zero_add, Nat.pow_one]; omega
+        · rw [List.getElem_cons_succ, ← vbyte_succ]; exact hv.bytes j (by simp at hj; omega)
+      · obtain ⟨m, hm⟩ : ∃ m, (leb (n / 128)).length = m + 1 :=
           ⟨(leb (n / 128)).length - 1, by have := hv.len_pos; omega⟩
-        have hlast := hv.last_lt
-        rw [hm] at hlast ⊢
+        have hlast := hv.last_lt; simp only [List.length_cons, Nat.add_sub_cancel, hm] at hlast ⊢
         rwa [Nat.pow_succ', ← Nat.div_div_eq_div_mul]
-      · simp only [List.length_cons] at hi
-        rcases i with _ | i
-        · simp only [Nat.pow_zero, Nat.div_one]; exact hge
-        · rw [Nat.pow_succ', ← Nat.div_div_eq_div_mul]
-          exact hv.cont_ge i (by omega)
-      · simp only [List.length_cons]
-        have hq : 1 ≤ n / 128 := by omega
-        have hdiv : (n / 128) / 128 + 1 ≤ n / 128 := by omega
-        omega
+      · rcases i with _ | i
+        · simp only [Nat.pow_zero, Nat.div_one]; omega
+        · rw [Nat.pow_succ', ← Nat.div_div_eq_div_mul]; exact hv.cont_ge i (by simp at hi; omega)
 
-private theorem leb_len_pow :
-    ∀ (k n : Nat), 1 ≤ k → n < 128 ^ k → (leb n).length ≤ k
+private theorem leb_len_pow : ∀ (k n : Nat), 1 ≤ k → n < 128 ^ k → (leb n).length ≤ k
   | 0, _, hk, _ => by omega
   | k + 1, n, _, hn => by
-    rw [leb]
-    split_ifs with hlt
+    rw [leb]; split_ifs with hlt
     · simp
-    · simp only [List.length_cons]
-      rcases k with _ | k'
-      · simp only [Nat.zero_add, Nat.pow_one] at hn; omega
-      · have hn' : n / 128 < 128 ^ (k' + 1) := by rw [Nat.pow_succ'] at hn; omega
-        have := leb_len_pow (k' + 1) (n / 128) (by omega) hn'
-        omega
+    · rcases k with _ | k'
+      · simp at hn; omega
+      · simp only [List.length_cons]
+        have := leb_len_pow (k' + 1) (n / 128) (by omega) (by rw [Nat.pow_succ'] at hn; omega); omega
 
 theorem leb_len_u32 {n : Nat} (h : n < 2 ^ 32) : (leb n).length ≤ 5 :=
   leb_len_pow 5 n (by decide) (lt_trans h (by decide))
-
 theorem leb_len_u64 {n : Nat} (h : n < 2 ^ 64) : (leb n).length ≤ 10 :=
   leb_len_pow 10 n (by decide) (lt_trans h (by decide))
-
 theorem leb_len_mod64 (n : Nat) : (leb (n % 2 ^ 64)).length ≤ 10 :=
   leb_len_u64 (Nat.mod_lt _ (by decide))
 
-/-- Unsigned 64-bit value of `(BitVec.ofNat 32 u).signExtend 64` for `u < 2 ^ 32`. -/
-@[expose] def sext32 (u : Nat) : Nat :=
-  if u < 2 ^ 31 then u else u + (2 ^ 64 - 2 ^ 32)
+@[expose] def sext32 (u : Nat) : Nat := if u < 2 ^ 31 then u else u + (2 ^ 64 - 2 ^ 32)
 
 theorem sext32_lt {u : Nat} (hu : u < 2 ^ 32) : sext32 u < 2 ^ 64 := by
-  unfold sext32
-  have hMK : (2 : Nat) ^ 32 < 2 ^ 64 := by norm_num
-  generalize (2 : Nat) ^ 64 = K, (2 : Nat) ^ 32 = M at hMK hu ⊢
-  split_ifs <;> omega
-
+  unfold sext32; have hMK : (2 : Nat) ^ 32 < 2 ^ 64 := by norm_num
+  generalize (2 : Nat) ^ 64 = K, (2 : Nat) ^ 32 = M at hMK hu ⊢; split_ifs <;> omega
 theorem sext32_eq_zero_iff {u : Nat} (_hu : u < 2 ^ 32) : sext32 u = 0 ↔ u = 0 := by
-  unfold sext32
-  have hHM : (0 : Nat) < 2 ^ 31 := by norm_num
+  unfold sext32; have hHM : (0 : Nat) < 2 ^ 31 := by norm_num
   have hMK : (2 : Nat) ^ 32 < 2 ^ 64 := by norm_num
-  generalize (2 : Nat) ^ 64 = K, (2 : Nat) ^ 32 = M, (2 : Nat) ^ 31 = H at hHM hMK ⊢
-  split_ifs <;> omega
-
+  generalize (2 : Nat) ^ 64 = K, (2 : Nat) ^ 32 = M, (2 : Nat) ^ 31 = H at hHM hMK ⊢; split_ifs <;> omega
 theorem sext32_eval {u : Nat} (hu : u < 2 ^ 32) :
     u + ((u >>> 31) * (2 ^ 32 - 1)) <<< 32 = sext32 u := by
-  rw [Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
-  unfold sext32
-  split_ifs with hlt
+  rw [Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]; unfold sext32; split_ifs with hlt
   · rw [Nat.div_eq_of_lt hlt]; simp
   · have hdiv : u / 2 ^ 31 = 1 := by
-      have h2 : (2 : Nat) ^ 32 = 2 * 2 ^ 31 := by norm_num
+      have : (2 : Nat) ^ 32 = 2 * 2 ^ 31 := by norm_num
       omega
-    have hmul : (2 ^ 32 - 1) * 2 ^ 32 = 2 ^ 64 - 2 ^ 32 := by decide
-    rw [hdiv, Nat.one_mul, hmul]
+    rw [hdiv, Nat.one_mul, show (2 ^ 32 - 1) * 2 ^ 32 = 2 ^ 64 - 2 ^ 32 by decide]
 
-/-- 4-byte big-endian encoding of `u < 2 ^ 32`. -/
 @[expose] def be4 (u : Nat) : List (BitVec 8) :=
-  [BitVec.ofNat 8 ((u / 2 ^ 24) % 256),
-   BitVec.ofNat 8 ((u / 2 ^ 16) % 256),
-   BitVec.ofNat 8 ((u / 2 ^ 8) % 256),
-   BitVec.ofNat 8 (u % 256)]
-
+  [BitVec.ofNat 8 ((u / 2 ^ 24) % 256), BitVec.ofNat 8 ((u / 2 ^ 16) % 256),
+   BitVec.ofNat 8 ((u / 2 ^ 8) % 256), BitVec.ofNat 8 (u % 256)]
 /-- 32-byte little-endian encoding of `k : BitVec 256`. -/
 @[expose] def le32 (k : BitVec 256) : List (BitVec 8) :=
   List.ofFn fun j : Fin 32 => k.extractLsb' (8 * j.val) 8
-
 @[simp] theorem be4_length (u : Nat) : (be4 u).length = 4 := rfl
 @[simp] theorem le32_length (k : BitVec 256) : (le32 k).length = 32 := by simp [le32]
-
 abbrev ParamsData := Nat × Nat
 abbrev VnData := List (BitVec 8) × Nat × Nat × Option ParamsData
 abbrev PrevEntry := Nat × BitVec 256
@@ -196,203 +147,124 @@ abbrev DirData := Nat × List (BitVec 8) × List PrevEntry × List (BitVec 8)
 abbrev LinkData := Option DirData × Option DirData
 abbrev ChainData := Nat × Nat × List LinkData × List (BitVec 8) × Nat × Option ParamsData
 abbrev PartsData := Option (List (BitVec 8)) × Option VnData × Option ChainData
-
-@[expose] def encU32Field (tag : BitVec 8) (u : Nat) : List (BitVec 8) :=
-  if u = 0 then [] else tag :: leb u
-
-@[expose] def encI32Field (tag : BitVec 8) (u : Nat) : List (BitVec 8) :=
-  if u = 0 then [] else tag :: leb (sext32 u)
-
-@[expose] def encU64Field (tag : BitVec 8) (u : Nat) : List (BitVec 8) :=
-  if u = 0 then [] else tag :: leb u
-
+@[expose] def encU32Field (tag : BitVec 8) (u : Nat) : List (BitVec 8) := if u = 0 then [] else tag :: leb u
+@[expose] def encI32Field (tag : BitVec 8) (u : Nat) : List (BitVec 8) := if u = 0 then [] else tag :: leb (sext32 u)
+@[expose] def encU64Field (tag : BitVec 8) (u : Nat) : List (BitVec 8) := if u = 0 then [] else tag :: leb u
 @[expose] def encBytesUncond (tag : BitVec 8) (bs : List (BitVec 8)) : List (BitVec 8) :=
   [tag] ++ leb (bs.length % 2 ^ 64) ++ bs
-
 @[expose] def encBytesField (tag : BitVec 8) (bs : List (BitVec 8)) : List (BitVec 8) :=
   if bs.isEmpty then [] else encBytesUncond tag bs
-
 @[expose] def encSubMsg (tag : BitVec 8) (raw : List (BitVec 8)) : List (BitVec 8) :=
   [tag] ++ leb (raw.length % 2 ^ 64) ++ raw
-
-@[expose] def encParamsRaw (p : ParamsData) : List (BitVec 8) :=
-  encU32Field 0x08#8 p.1 ++ encU32Field 0x10#8 p.2
-
+@[expose] def encParamsRaw (p : ParamsData) : List (BitVec 8) := encU32Field 0x08#8 p.1 ++ encU32Field 0x10#8 p.2
 @[expose] def encOptParams (tag : BitVec 8) : Option ParamsData → List (BitVec 8)
-  | none => []
-  | some p => encSubMsg tag (encParamsRaw p)
-
+  | none => [] | some p => encSubMsg tag (encParamsRaw p)
 @[expose] def encVnRaw (vn : VnData) : List (BitVec 8) :=
-  encBytesField 0x0a#8 vn.1 ++ encI32Field 0x10#8 vn.2.1 ++
-    encI32Field 0x18#8 vn.2.2.1 ++ encOptParams 0x22#8 vn.2.2.2
-
+  encBytesField 0x0a#8 vn.1 ++ encI32Field 0x10#8 vn.2.1 ++ encI32Field 0x18#8 vn.2.2.1 ++ encOptParams 0x22#8 vn.2.2.2
 @[expose] def encOptVn : Option VnData → List (BitVec 8)
-  | none => []
-  | some vn => encSubMsg 0x0a#8 (encVnRaw vn)
-
+  | none => [] | some vn => encSubMsg 0x0a#8 (encVnRaw vn)
 @[expose] def encPrev (entries : List PrevEntry) (tail : List (BitVec 8)) : List (BitVec 8) :=
   (entries.flatMap fun e => be4 e.1 ++ le32 e.2) ++ tail.take 35
-
 @[expose] def encDirRaw (d : DirData) : List (BitVec 8) :=
-  encU32Field 0x08#8 d.1 ++ encBytesField 0x12#8 d.2.1 ++
-    encBytesField 0x1a#8 (encPrev d.2.2.1 d.2.2.2)
-
+  encU32Field 0x08#8 d.1 ++ encBytesField 0x12#8 d.2.1 ++ encBytesField 0x1a#8 (encPrev d.2.2.1 d.2.2.2)
 @[expose] def encOptDir (tag : BitVec 8) : Option DirData → List (BitVec 8)
-  | none => []
-  | some d => encSubMsg tag (encDirRaw d)
-
-@[expose] def encLinkRaw (lk : LinkData) : List (BitVec 8) :=
-  encOptDir 0x0a#8 lk.1 ++ encOptDir 0x12#8 lk.2
-
-@[expose] def encLinks (lks : List LinkData) : List (BitVec 8) :=
-  lks.flatMap fun lk => encSubMsg 0x1a#8 (encLinkRaw lk)
-
+  | none => [] | some d => encSubMsg tag (encDirRaw d)
+@[expose] def encLinkRaw (lk : LinkData) : List (BitVec 8) := encOptDir 0x0a#8 lk.1 ++ encOptDir 0x12#8 lk.2
+@[expose] def encLinks (lks : List LinkData) : List (BitVec 8) := lks.flatMap fun lk => encSubMsg 0x1a#8 (encLinkRaw lk)
 @[expose] def encChainRaw (ch : ChainData) : List (BitVec 8) :=
-  encI32Field 0x08#8 ch.1 ++ encU64Field 0x10#8 ch.2.1 ++
-    encLinks ch.2.2.1 ++ encBytesField 0x22#8 ch.2.2.2.1 ++
-    encU64Field 0x28#8 ch.2.2.2.2.1 ++ encOptParams 0x32#8 ch.2.2.2.2.2
-
+  encI32Field 0x08#8 ch.1 ++ encU64Field 0x10#8 ch.2.1 ++ encLinks ch.2.2.1 ++
+    encBytesField 0x22#8 ch.2.2.2.1 ++ encU64Field 0x28#8 ch.2.2.2.2.1 ++ encOptParams 0x32#8 ch.2.2.2.2.2
 @[expose] def encOptChain : Option ChainData → List (BitVec 8)
-  | none => []
-  | some ch => encSubMsg 0x12#8 (encChainRaw ch)
-
+  | none => [] | some ch => encSubMsg 0x12#8 (encChainRaw ch)
 @[expose] def encOptV1 : Option (List (BitVec 8)) → List (BitVec 8)
-  | none => []
-  | some v1 => encBytesUncond 0x1a#8 v1
-
+  | none => [] | some v1 => encBytesUncond 0x1a#8 v1
 @[expose] def encJoinRaw (parts : PartsData) : List (BitVec 8) :=
   encOptVn parts.2.1 ++ encOptChain parts.2.2 ++ encOptV1 parts.1
-
 @[expose] def spqrJoinCap : Nat := 32 * 11000
-
 /-- Per-substructure step budget (`≤ 1377 * cost + 1377 * ioW`). -/
-@[expose] def dirExtra (d : DirData) : Nat :=
-  40 * d.2.1.length + 2000 * d.2.2.1.length + 4000
-
-@[expose] def optDirExtra : Option DirData → Nat
-  | none => 100
-  | some d => dirExtra d
-
-@[expose] def linkExtra (lk : LinkData) : Nat :=
-  1800 + optDirExtra lk.1 + optDirExtra lk.2
-
+@[expose] def dirExtra (d : DirData) : Nat := 40 * d.2.1.length + 2000 * d.2.2.1.length + 4000
+@[expose] def optDirExtra : Option DirData → Nat | none => 100 | some d => dirExtra d
+@[expose] def linkExtra (lk : LinkData) : Nat := 1800 + optDirExtra lk.1 + optDirExtra lk.2
 @[expose] def chExtra : Option ChainData → Nat
-  | none => 200
-  | some ch => 40 * ch.2.2.2.1.length + 1200 * ch.2.2.1.length +
-      (ch.2.2.1.map linkExtra).sum + 5000
-
-@[expose] def vnExtra : Option VnData → Nat
-  | none => 200
-  | some vn => 40 * vn.1.length + 3000
-
-@[expose] def v1Extra : Option (List (BitVec 8)) → Nat
-  | none => 200
-  | some v1 => 40 * v1.length + 1000
-
+  | none => 200 | some ch => 40 * ch.2.2.2.1.length + 1200 * ch.2.2.1.length + (ch.2.2.1.map linkExtra).sum + 5000
+@[expose] def vnExtra : Option VnData → Nat | none => 200 | some vn => 40 * vn.1.length + 3000
+@[expose] def v1Extra : Option (List (BitVec 8)) → Nat | none => 200 | some v1 => 40 * v1.length + 1000
 @[expose] def spqrJoinExtra (parts : PartsData) : Nat :=
   5000 + v1Extra parts.1 + vnExtra parts.2.1 + chExtra parts.2.2
 
 theorem encPrev_length (entries : List PrevEntry) (tail : List (BitVec 8)) :
     (encPrev entries tail).length = 36 * entries.length + min 35 tail.length := by
-  unfold encPrev
-  rw [List.length_append, List.length_flatMap, List.length_take]
-  have hmap : List.map (fun e : PrevEntry => (be4 e.1 ++ le32 e.2).length) entries =
+  unfold encPrev; rw [List.length_append, List.length_flatMap, List.length_take]
+  have hmap : entries.map (fun e : PrevEntry => (be4 e.1 ++ le32 e.2).length) =
       List.replicate entries.length 36 := by
     induction entries with
     | nil => rfl
-    | cons _ tl ih =>
-      simp only [List.map_cons, List.length_append, be4_length, le32_length, List.length_cons,
-        List.replicate_succ, ← ih]
-  rw [hmap, List.sum_replicate, smul_eq_mul]
-  omega
+    | cons _ _ ih => simp only [List.map_cons, List.length_append, be4_length, le32_length, List.length_cons, List.replicate_succ, ← ih]
+  rw [hmap, List.sum_replicate, smul_eq_mul]; omega
 
 private theorem encU32Field_len_le (tag : BitVec 8) {u : Nat} (hu : u < 2 ^ 32) :
     (encU32Field tag u).length ≤ 6 := by
   unfold encU32Field; split_ifs; · simp
-  simp only [List.length_cons]; have := leb_len_u32 hu; omega
-
+  have := leb_len_u32 hu; simp only [List.length_cons]; omega
 private theorem encI32Field_len_le (tag : BitVec 8) {u : Nat} (hu : u < 2 ^ 32) :
     (encI32Field tag u).length ≤ 11 := by
   unfold encI32Field; split_ifs; · simp
-  simp only [List.length_cons]; have := leb_len_u64 (sext32_lt hu); omega
-
+  have := leb_len_u64 (sext32_lt hu); simp only [List.length_cons]; omega
 private theorem encU64Field_len_le (tag : BitVec 8) {u : Nat} (hu : u < 2 ^ 64) :
     (encU64Field tag u).length ≤ 11 := by
   unfold encU64Field; split_ifs; · simp
-  simp only [List.length_cons]; have := leb_len_u64 hu; omega
-
+  have := leb_len_u64 hu; simp only [List.length_cons]; omega
 private theorem encBytesUncond_len_le (tag : BitVec 8) (bs : List (BitVec 8)) :
     (encBytesUncond tag bs).length ≤ bs.length + 11 := by
-  unfold encBytesUncond
-  simp only [List.length_append, List.length_singleton]
-  have := leb_len_mod64 bs.length; omega
-
+  have := leb_len_mod64 bs.length; unfold encBytesUncond; simp only [List.length_append, List.length_singleton]; omega
 private theorem encBytesField_len_le (tag : BitVec 8) (bs : List (BitVec 8)) :
     (encBytesField tag bs).length ≤ bs.length + 11 := by
   unfold encBytesField; split_ifs; · simp
   exact encBytesUncond_len_le tag bs
-
 private theorem encSubMsg_len_le (tag : BitVec 8) (raw : List (BitVec 8)) :
     (encSubMsg tag raw).length ≤ raw.length + 11 := by
-  unfold encSubMsg
-  simp only [List.length_append, List.length_singleton]
-  have := leb_len_mod64 raw.length; omega
+  have := leb_len_mod64 raw.length; unfold encSubMsg; simp only [List.length_append, List.length_singleton]; omega
 
 theorem encParamsRaw_len_le {p : ParamsData} (h1 : p.1 < 2 ^ 32) (h2 : p.2 < 2 ^ 32) :
     (encParamsRaw p).length ≤ 12 := by
-  unfold encParamsRaw; rw [List.length_append]
-  have := encU32Field_len_le 0x08#8 h1; have := encU32Field_len_le 0x10#8 h2; omega
-
-theorem encOptParams_len_eq (tag : BitVec 8) {p : ParamsData}
-    (h1 : p.1 < 2 ^ 32) (h2 : p.2 < 2 ^ 32) :
+  have := encU32Field_len_le 0x08#8 h1; have := encU32Field_len_le 0x10#8 h2
+  simp [encParamsRaw]; omega
+theorem encOptParams_len_eq (tag : BitVec 8) {p : ParamsData} (h1 : p.1 < 2 ^ 32) (h2 : p.2 < 2 ^ 32) :
     (encOptParams tag (some p)).length = 2 + (encParamsRaw p).length := by
   have hle := encParamsRaw_len_le h1 h2
-  have h64 : (encParamsRaw p).length < 2 ^ 64 := lt_of_le_of_lt hle (by decide)
-  have h128 : (encParamsRaw p).length < 128 := by omega
   unfold encOptParams encSubMsg
   rw [List.length_append, List.length_append, List.length_singleton,
-    Nat.mod_eq_of_lt h64, leb]
-  simp only [h128, ↓reduceIte, List.length_singleton]
-
+    Nat.mod_eq_of_lt (lt_of_le_of_lt hle (by decide)), leb]
+  simp [show (encParamsRaw p).length < 128 by omega]
 private theorem encOptParams_len_le (tag : BitVec 8) :
-    ∀ cp? : Option ParamsData,
-      (∀ p, cp? = some p → p.1 < 2 ^ 32 ∧ p.2 < 2 ^ 32) →
+    ∀ cp? : Option ParamsData, (∀ p, cp? = some p → p.1 < 2 ^ 32 ∧ p.2 < 2 ^ 32) →
       (encOptParams tag cp?).length ≤ 14
   | none, _ => by simp [encOptParams]
   | some p, hp => by
-    obtain ⟨h1, h2⟩ := hp p rfl
-    rw [encOptParams_len_eq tag h1 h2]
+    obtain ⟨h1, h2⟩ := hp p rfl; rw [encOptParams_len_eq tag h1 h2]
     have := encParamsRaw_len_le h1 h2; omega
 
 /-! ## 2. Heap layout predicates -/
-
 @[expose] def U32At (hp : Nat) (m0 : Nat → Nat) (p v : Nat) : Prop :=
   p + 1 < hp ∧ v < 2 ^ 32 ∧ m0 (p + 1) % 2 ^ 32 = v
-
 @[expose] def U64At (hp : Nat) (m0 : Nat → Nat) (p v : Nat) : Prop :=
   p + 1 < hp ∧ v < 2 ^ 64 ∧ m0 (p + 1) % 2 ^ 64 = v
-
 @[expose] def BytesAt (w hb0 hp : Nat) (m0 : Nat → Nat) (p : Nat) (bs : List (BitVec 8)) : Prop :=
   BlobAt w m0 hb0 hp p (BitCodec.encode bs) ∧ Fits w (9 * bs.length + 1)
-
 @[expose] def Key256At (w hb0 hp : Nat) (m0 : Nat → Nat) (p : Nat) (k : BitVec 256) : Prop :=
   BlobAt w m0 hb0 hp p (BitCodec.encode k)
-
 @[expose] def OptAt {α : Type} (P : Nat → α → Prop) (hp : Nat) (m0 : Nat → Nat) (pOpt : Nat) :
     Option α → Prop
   | none => pOpt = 0
   | some x => 0 < pOpt ∧ pOpt < hp ∧ P (m0 pOpt) x
-
 @[expose] def ListAt {α : Type} (P : Nat → α → Prop) (w hp : Nat) (m0 : Nat → Nat)
     (pList : Nat) (xs : List α) : Prop :=
   pList + 1 < hp ∧ m0 pList = xs.length ∧ Fits w xs.length ∧
     ∀ k (hk : k < xs.length),
       cellPtr m0 (m0 (pList + 1)) k + 1 < hp ∧
       P (m0 (cellPtr m0 (m0 (pList + 1)) k)) xs[k]
-
 @[expose] def ParamsAt (hp : Nat) (m0 : Nat → Nat) (p : Nat) (d : ParamsData) : Prop :=
   p + 1 < hp ∧ U32At hp m0 (m0 p) d.1 ∧ U32At hp m0 (m0 (p + 1)) d.2
-
 @[expose] def VnAt (w hb0 hp : Nat) (m0 : Nat → Nat) (p : Nat) (vn : VnData) : Prop :=
   ∃ p1 p2, p + 1 < hp ∧ p1 + 1 < hp ∧ p2 + 1 < hp ∧
     m0 (p + 1) = p1 ∧ m0 (p1 + 1) = p2 ∧
@@ -400,10 +272,8 @@ private theorem encOptParams_len_le (tag : BitVec 8) :
     U32At hp m0 (m0 p1) vn.2.1 ∧
     U32At hp m0 (m0 p2) vn.2.2.1 ∧
     OptAt (ParamsAt hp m0) hp m0 (m0 (p2 + 1)) vn.2.2.2
-
 @[expose] def PrevEntryAt (w hb0 hp : Nat) (m0 : Nat → Nat) (p : Nat) (e : PrevEntry) : Prop :=
   p + 1 < hp ∧ U32At hp m0 (m0 p) e.1 ∧ Key256At w hb0 hp m0 (m0 (p + 1)) e.2
-
 @[expose] def DirAt (w hb0 hp : Nat) (m0 : Nat → Nat) (p : Nat) (d : DirData) : Prop :=
   ∃ p1 p2, p + 1 < hp ∧ p1 + 1 < hp ∧ p2 + 1 < hp ∧
     m0 (p + 1) = p1 ∧ m0 (p1 + 1) = p2 ∧
@@ -411,12 +281,10 @@ private theorem encOptParams_len_le (tag : BitVec 8) :
     BytesAt w hb0 hp m0 (m0 p1) d.2.1 ∧
     ListAt (PrevEntryAt w hb0 hp m0) w hp m0 (m0 p2) d.2.2.1 ∧
     BytesAt w hb0 hp m0 (m0 (p2 + 1)) d.2.2.2
-
 @[expose] def LinkAt (w hb0 hp : Nat) (m0 : Nat → Nat) (p : Nat) (lk : LinkData) : Prop :=
   p + 1 < hp ∧
     OptAt (DirAt w hb0 hp m0) hp m0 (m0 p) lk.1 ∧
     OptAt (DirAt w hb0 hp m0) hp m0 (m0 (p + 1)) lk.2
-
 @[expose] def ChainAt (w hb0 hp : Nat) (m0 : Nat → Nat) (p : Nat) (ch : ChainData) : Prop :=
   ∃ p1 p2 p3 p4,
     p + 1 < hp ∧ p1 + 1 < hp ∧ p2 + 1 < hp ∧ p3 + 1 < hp ∧ p4 + 1 < hp ∧
@@ -427,7 +295,6 @@ private theorem encOptParams_len_le (tag : BitVec 8) :
     BytesAt w hb0 hp m0 (m0 p3) ch.2.2.2.1 ∧
     U64At hp m0 (m0 p4) ch.2.2.2.2.1 ∧
     OptAt (ParamsAt hp m0) hp m0 (m0 (p4 + 1)) ch.2.2.2.2.2
-
 @[expose] def PartsAt (w fp hp hb0 dst : Nat) (m0 : Nat → Nat) (parts : PartsData) : Prop :=
   fp + (dst + 1) < hb0 ∧ hb0 ≤ hp ∧
     ∃ p0 p1, p0 + 1 < hp ∧ p1 + 1 < hp ∧
@@ -436,91 +303,73 @@ private theorem encOptParams_len_le (tag : BitVec 8) :
       OptAt (VnAt w hb0 hp m0) hp m0 (m0 p1) parts.2.1 ∧
       OptAt (ChainAt w hb0 hp m0) hp m0 (m0 (p1 + 1)) parts.2.2
 
-/-- Total serialized byte-length bound `9 * |encJoinRaw parts| + 100 ≤ spqrJoinExtra parts` for any
-well-laid-out `parts`. -/
+private theorem encDirRaw_len_le {w hb0 hp : Nat} {m0 : Nat → Nat} {pDir : Nat} {d : DirData}
+    (hd : DirAt w hb0 hp m0 pDir d) : 9 * (encDirRaw d).length + 200 ≤ dirExtra d := by
+  obtain ⟨_, _, _, _, _, _, _, hctr, _⟩ := hd
+  have := encU32Field_len_le 0x08#8 hctr.2.1; have := encBytesField_len_le 0x12#8 d.2.1
+  have hpv := encBytesField_len_le 0x1a#8 (encPrev d.2.2.1 d.2.2.2)
+  rw [encPrev_length] at hpv; simp only [encDirRaw, List.length_append, dirExtra] at *; omega
+private theorem encOptDir_len_le {w hb0 hp : Nat} {m0 : Nat → Nat} {pOpt : Nat} {d? : Option DirData}
+    (hd : OptAt (DirAt w hb0 hp m0) hp m0 pOpt d?) (tag : BitVec 8) :
+    9 * (encOptDir tag d?).length ≤ optDirExtra d? - 90 := by
+  cases d? with
+  | none => simp [encOptDir, optDirExtra]
+  | some d =>
+    have := encDirRaw_len_le hd.2.2; have := encSubMsg_len_le tag (encDirRaw d)
+    simp only [encOptDir, optDirExtra] at *; omega
+private theorem encLinkRaw_len_le {w hb0 hp : Nat} {m0 : Nat → Nat} {pLk : Nat} {lk : LinkData}
+    (hlk : LinkAt w hb0 hp m0 pLk lk) :
+    9 * (encSubMsg 0x1a#8 (encLinkRaw lk)).length ≤ linkExtra lk ∧
+    9 * (encLinkRaw lk).length + 100 ≤ linkExtra lk := by
+  have := encOptDir_len_le hlk.2.1 0x0a#8; have := encOptDir_len_le hlk.2.2 0x12#8
+  have := encSubMsg_len_le 0x1a#8 (encLinkRaw lk)
+  simp only [encLinkRaw, List.length_append, linkExtra] at *; omega
+private theorem encLinks_len_le {w hb0 hp : Nat} {m0 : Nat → Nat} {pLks : Nat} {lks : List LinkData}
+    (hlks : ListAt (LinkAt w hb0 hp m0) w hp m0 pLks lks) :
+    9 * (encLinks lks).length ≤ (lks.map linkExtra).sum := by
+  have hall : ∀ k (hk : k < lks.length),
+      9 * (encSubMsg 0x1a#8 (encLinkRaw lks[k])).length ≤ linkExtra lks[k] :=
+    fun k hk => (encLinkRaw_len_le (hlks.2.2.2 k hk).2).1
+  clear hlks; induction lks with
+  | nil => simp [encLinks]
+  | cons _ _ ih =>
+    have h0 := hall 0 (by simp); simp only [List.getElem_cons_zero] at h0
+    have := ih fun k hk => hall (k + 1) (by simp; omega)
+    simp only [encLinks, List.flatMap_cons, List.length_append, List.map_cons, List.sum_cons] at *; omega
+
 theorem encJoinRaw_len_bound {w fp hp hb0 dst : Nat} {m0 : Nat → Nat} {parts : PartsData}
     (L : PartsAt w fp hp hb0 dst m0 parts) :
     9 * (encJoinRaw parts).length + 100 ≤ spqrJoinExtra parts := by
   obtain ⟨_, _, p0, p1, _, _, _, _, hV1, hVn, hCh⟩ := L
-  have hv1_bnd : 9 * (encOptV1 parts.1).length ≤ v1Extra parts.1 := by
-    cases hv1 : parts.1 with
+  have hv1 : 9 * (encOptV1 parts.1).length ≤ v1Extra parts.1 := by
+    cases h : parts.1 with
     | none => simp [encOptV1, v1Extra]
-    | some bs =>
-      have := encBytesUncond_len_le 0x1a#8 bs
-      simp only [encOptV1, v1Extra]; omega
-  have hvn_bnd : 9 * (encOptVn parts.2.1).length ≤ vnExtra parts.2.1 := by
-    cases hvn : parts.2.1 with
+    | some bs => have := encBytesUncond_len_le 0x1a#8 bs; simp only [encOptV1, v1Extra]; omega
+  have hvn : 9 * (encOptVn parts.2.1).length ≤ vnExtra parts.2.1 := by
+    cases h : parts.2.1 with
     | none => simp [encOptVn, vnExtra]
     | some vn =>
-      rw [hvn] at hVn
-      obtain ⟨_, hp_pos, hVn'⟩ := hVn
-      obtain ⟨_, _, _, _, _, _, _, _, hu1, hu2, hcp⟩ := hVn'
-      have hsub := encSubMsg_len_le 0x0a#8 (encVnRaw vn)
-      have hb1 := encBytesField_len_le 0x0a#8 vn.1
-      have hi1 := encI32Field_len_le 0x10#8 hu1.2.1
-      have hi2 := encI32Field_len_le 0x18#8 hu2.2.1
-      have hpm := encOptParams_len_le 0x22#8 vn.2.2.2 (fun p hp' => by
-        rw [hp'] at hcp; exact ⟨hcp.2.2.2.1.2.1, hcp.2.2.2.2.2.1⟩)
-      simp only [encOptVn, encVnRaw, List.length_append, vnExtra] at *
-      omega
-  have hdir_bnd : ∀ pOpt (d? : Option DirData), OptAt (DirAt w hb0 hp m0) hp m0 pOpt d? →
-      ∀ tag, 9 * (encOptDir tag d?).length ≤ optDirExtra d? - 90 := by
-    intro pOpt d? hd tag
-    cases d? with
-    | none => simp [encOptDir, optDirExtra]
-    | some d =>
-      obtain ⟨_, _, hDir⟩ := hd
-      obtain ⟨_, _, _, _, _, _, _, huCtr, _, _, _⟩ := hDir
-      have hsub := encSubMsg_len_le tag (encDirRaw d)
-      have hc := encU32Field_len_le 0x08#8 huCtr.2.1
-      have hn := encBytesField_len_le 0x12#8 d.2.1
-      have hpv := encBytesField_len_le 0x1a#8 (encPrev d.2.2.1 d.2.2.2)
-      rw [encPrev_length] at hpv
-      simp only [encOptDir, encDirRaw, List.length_append, optDirExtra, dirExtra] at *
-      omega
-  have hch_bnd : 9 * (encOptChain parts.2.2).length ≤ chExtra parts.2.2 := by
-    cases hch : parts.2.2 with
+      rw [h] at hVn; obtain ⟨_, _, _, _, _, _, _, _, _, _, hu1, hu2, hcp⟩ := hVn
+      have := encSubMsg_len_le 0x0a#8 (encVnRaw vn); have := encBytesField_len_le 0x0a#8 vn.1
+      have := encI32Field_len_le 0x10#8 hu1.2.1; have := encI32Field_len_le 0x18#8 hu2.2.1
+      have := encOptParams_len_le 0x22#8 vn.2.2.2 fun p hp' => by
+        rw [hp'] at hcp; exact ⟨hcp.2.2.2.1.2.1, hcp.2.2.2.2.2.1⟩
+      simp only [encOptVn, encVnRaw, List.length_append, vnExtra] at *; omega
+  have hch : 9 * (encOptChain parts.2.2).length ≤ chExtra parts.2.2 := by
+    cases h : parts.2.2 with
     | none => simp [encOptChain, chExtra]
     | some ch =>
-      rw [hch] at hCh
-      obtain ⟨_, _, hCh'⟩ := hCh
-      obtain ⟨_, _, _, _, -, -, -, -, -, -, -, -, -, huDir, huCe, hLks, -, huSe, hcp⟩ := hCh'
-      have hsub := encSubMsg_len_le 0x12#8 (encChainRaw ch)
-      have hd1 := encI32Field_len_le 0x08#8 huDir.2.1
-      have he1 := encU64Field_len_le 0x10#8 huCe.2.1
-      have hnr := encBytesField_len_le 0x22#8 ch.2.2.2.1
-      have he2 := encU64Field_len_le 0x28#8 huSe.2.1
-      have hpm := encOptParams_len_le 0x32#8 ch.2.2.2.2.2 (fun p hp' => by
-        rw [hp'] at hcp; exact ⟨hcp.2.2.2.1.2.1, hcp.2.2.2.2.2.1⟩)
-      have hlks_bnd : 9 * (encLinks ch.2.2.1).length ≤ (ch.2.2.1.map linkExtra).sum := by
-        have hall : ∀ k (hk : k < ch.2.2.1.length),
-            9 * (encSubMsg 0x1a#8 (encLinkRaw ch.2.2.1[k])).length ≤ linkExtra ch.2.2.1[k] := by
-          intro k hk
-          obtain ⟨-, hs1, hs2⟩ := (hLks.2.2.2 k hk).2
-          have hs' := hdir_bnd _ _ hs1 0x0a#8
-          have hr' := hdir_bnd _ _ hs2 0x12#8
-          have hlsub := encSubMsg_len_le 0x1a#8 (encLinkRaw ch.2.2.1[k])
-          simp only [encLinkRaw, List.length_append, linkExtra] at *
-          omega
-        clear hLks hsub hd1 he1 hnr he2 hpm huDir huCe huSe hcp hch hV1 hVn
-        revert hall
-        induction ch.2.2.1 with
-        | nil => intro _; simp [encLinks]
-        | cons lk tl ih =>
-          intro hall
-          have h0 := hall 0 (by simp)
-          simp only [List.getElem_cons_zero] at h0
-          have ih' := ih (fun k hk => hall (k + 1) (by simp only [List.length_cons]; omega))
-          simp only [encLinks, List.flatMap_cons, List.length_append, List.map_cons,
-            List.sum_cons] at *
-          omega
-      simp only [encOptChain, encChainRaw, List.length_append, chExtra] at *
-      omega
-  simp only [encJoinRaw, List.length_append, spqrJoinExtra]
-  omega
+      rw [h] at hCh
+      obtain ⟨_, _, _, _, _, _, -, -, -, -, -, -, -, -, -, huDir, huCe, hLks, -, huSe, hcp⟩ := hCh
+      have := encSubMsg_len_le 0x12#8 (encChainRaw ch); have := encI32Field_len_le 0x08#8 huDir.2.1
+      have := encU64Field_len_le 0x10#8 huCe.2.1; have := encBytesField_len_le 0x22#8 ch.2.2.2.1
+      have := encU64Field_len_le 0x28#8 huSe.2.1; have := encLinks_len_le hLks
+      have := encOptParams_len_le 0x32#8 ch.2.2.2.2.2 fun p hp' => by
+        rw [hp'] at hcp; exact ⟨hcp.2.2.2.1.2.1, hcp.2.2.2.2.2.1⟩
+      simp only [encOptChain, encChainRaw, List.length_append, chExtra] at *; omega
+  simp only [encJoinRaw, List.length_append, spqrJoinExtra]; omega
 
 /-! ## 3. Finisher code & `@[simp]` instruction lengths -/
-
 @[expose] def slotV1Opt : Fin 12 := ⟨0, by decide⟩
 @[expose] def slotVnOpt : Fin 12 := ⟨1, by decide⟩
 @[expose] def slotChOpt : Fin 12 := ⟨2, by decide⟩
@@ -533,15 +382,12 @@ theorem encJoinRaw_len_bound {w fp hp hb0 dst : Nat} {m0 : Nat → Nat} {parts :
 @[expose] def slotEntCell : Fin 12 := ⟨9, by decide⟩
 @[expose] def slotEntRem : Fin 12 := ⟨10, by decide⟩
 @[expose] def slotTmp : Fin 12 := ⟨11, by decide⟩
-
 /-- Read scratch slot `k` (`hp + k`) into `r` (3 instructions). -/
 @[expose] def rdScr (k : Fin 12) (r : Fin numRegs) : List (RAMInstr numRegs) :=
   [.const u5 (12 - k.val), .bin .sub u5 regHp u5, .load r u5]
-
 /-- Write register `r` into scratch slot `k` (`hp + k`) (3 instructions). -/
 @[expose] def wrScr (k : Fin 12) (r : Fin numRegs) : List (RAMInstr numRegs) :=
   [.const u5 (12 - k.val), .bin .sub u5 regHp u5, .store u5 r]
-
 /-- Unpack `(v1?, (vn?, ch?))` into scratch slots `0..2` and advance `regHp += 12` (18 instrs). -/
 @[expose] def initScr (dst : Nat) : List (RAMInstr numRegs) :=
   ldArg dst ++
@@ -550,92 +396,74 @@ theorem encJoinRaw_len_bound {w fp hp hb0 dst : Nat} {m0 : Nat → Nat} {parts :
   [.load u2 u1, .const u5 1, .bin .add u3 regHp u5, .store u3 u2,
    .bin .add u1 u1 u5, .load u2 u1, .bin .add u3 u3 u5, .store u3 u2,
    .const u5 12, .bin .add regHp regHp u5]
-
 /-- Open `JoinSt` stream at `hp + 12` (32 instructions). -/
 @[expose] def openJoin (w dst : Nat) : List (RAMInstr numRegs) :=
   initScr dst ++ openOut w
-
 /-- Run `body` when `regs r ≠ regs z`, skip when equal (`body.length + 2` instructions). -/
 @[expose] def whenNeZero (r z : Fin numRegs) (body : List (RAMInstr numRegs)) (o : Nat) :
     List (RAMInstr numRegs) :=
   iteCode (.eq r z) body [] o
-
 /-- Mask `xA := xA % 2 ^ 64` (7 instructions, constants `≤ 32`). -/
 @[expose] def m64Code : List (RAMInstr numRegs) :=
   [.const u5 1, .const u3 32, .bin .shiftLeft u3 u5 u3,
    .bin .sub u4 u3 u5, .bin .add u3 u3 u5, .bin .mul u3 u4 u3,
    .bin .and xA xA u3]
-
 /-- Load low 64 bits of scalar blob `u1` into `xA` (10 instructions). -/
 @[expose] def loadU64 : List (RAMInstr numRegs) :=
   [.const u5 1, .bin .add u1 u1 u5, .load xA u1] ++ m64Code
-
 /-- Sign-extend `xA < 2 ^ 32` to 64 bits `sext32 xA` (10 instructions). -/
 @[expose] def sext32Code : List (RAMInstr numRegs) :=
   [.const u5 31, .bin .shiftRight u4 xA u5,
    .const u5 1, .const u3 32, .bin .shiftLeft u3 u5 u3, .bin .sub u5 u3 u5,
    .bin .mul u4 u4 u5, .const u3 32, .bin .shiftLeft u4 u4 u3, .bin .add xA xA u4]
-
 /-- Loop body adding `(leb xA).length` to `xF` (5 instructions). -/
 @[expose] def varLenBody : List (RAMInstr numRegs) :=
   [.const u5 1, .bin .add xF xF u5, .const u5 7, .bin .shiftRight xA xA u5, .copy xS xA]
-
 /-- Loop of `varLenCode` (7 instructions). -/
 @[expose] def varLenLoop (oL : Nat) : List (RAMInstr numRegs) :=
   .branch (.eq xS xE) (oL + 5 + 2) :: (varLenBody ++ [.jump oL])
-
 /-- Add `(leb xA).length` to `xF` (9 instructions). -/
 @[expose] def varLenCode (oV : Nat) : List (RAMInstr numRegs) :=
   [.const xS 1, .const xE 0] ++ varLenLoop (oV + 2)
-
 @[expose] def addU32Len (o : Nat) : List (RAMInstr numRegs) :=
   maskLoad32 ++ [.const xE 0] ++
     whenNeZero xA xE ([.const u5 1, .bin .add xF xF u5] ++ varLenCode (o + 11)) (o + 8)
-
 @[expose] def addI32Len (o : Nat) : List (RAMInstr numRegs) :=
   maskLoad32 ++ [.const xE 0] ++
     whenNeZero xA xE (sext32Code ++ [.const u5 1, .bin .add xF xF u5] ++ varLenCode (o + 21))
       (o + 8)
-
 @[expose] def addU64Len (o : Nat) : List (RAMInstr numRegs) :=
   loadU64 ++ [.const xE 0] ++
     whenNeZero xA xE ([.const u5 1, .bin .add xF xF u5] ++ varLenCode (o + 14)) (o + 11)
-
 @[expose] def addBytesLen (o : Nat) : List (RAMInstr numRegs) :=
   lenBlob ++ [.const xE 0] ++
     whenNeZero xA xE
       ([.const u5 1, .bin .add xF xF u5, .bin .add xF xF xA] ++ m64Code ++ varLenCode (o + 17))
       (o + 6)
-
 /-- Given `u1 = pD2` (`[pEntries, pTail]`), set `xA := 36 * |entries| + min 35 |tail|` (16 instrs). -/
 @[expose] def calcPrevLen : List (RAMInstr numRegs) :=
   [.load u2 u1, .load u2 u2, .const u5 36, .bin .mul u3 u2 u5] ++
   step1 ++ lenBlob ++
   [.const u4 35, .bin .sub u5 u4 xA, .bin .sub u4 u4 u5, .bin .add xA u3 u4]
-
 @[expose] def addPrevLen (o : Nat) : List (RAMInstr numRegs) :=
   calcPrevLen ++ [.const xE 0] ++
     whenNeZero xA xE
       ([.const u5 1, .bin .add xF xF u5, .bin .add xF xF xA] ++ m64Code ++ varLenCode (o + 28))
       (o + 17)
-
 @[expose] def paramsRawLen (o : Nat) : List (RAMInstr numRegs) :=
   wrScr slotTmp u1 ++ [.const xF 0] ++ step0 ++ addU32Len (o + 5) ++
     rdScr slotTmp u1 ++ step1 ++ addU32Len (o + 32)
-
 @[expose] def addOptParamsLen (o : Nat) : List (RAMInstr numRegs) :=
   [.const u4 0] ++
     whenNeZero u1 u4
       (wrScr slotDirPtr xF ++ step0 ++ paramsRawLen (o + 6) ++ rdScr slotDirPtr u3 ++
         [.const u5 2, .bin .add xF xF u5, .bin .add xF xF u3])
       (o + 1)
-
 @[expose] def dirRawLen (o : Nat) : List (RAMInstr numRegs) :=
   wrScr slotDirPtr u1 ++ [.const xF 0] ++
     step0 ++ addU32Len (o + 5) ++
     rdScr slotDirPtr u1 ++ step1 ++ step0 ++ addBytesLen (o + 33) ++
     rdScr slotDirPtr u1 ++ step1 ++ step1 ++ addPrevLen (o + 69)
-
 @[expose] def addOptDirLen (o : Nat) : List (RAMInstr numRegs) :=
   [.const u4 0] ++
     whenNeZero u1 u4
@@ -643,42 +471,33 @@ theorem encJoinRaw_len_bound {w fp hp hb0 dst : Nat} {m0 : Nat → Nat} {parts :
         [.copy xA xF, .const u5 1, .bin .add xF xF u5, .bin .add xF xF u3] ++
         m64Code ++ varLenCode (o + 127))
       (o + 1)
-
 @[expose] def linkRawLen (o : Nat) : List (RAMInstr numRegs) :=
   wrScr slotLinkPtr u1 ++ [.const xF 0] ++
     step0 ++ addOptDirLen (o + 5) ++
     rdScr slotLinkPtr u1 ++ step1 ++ addOptDirLen (o + 148)
-
 @[expose] def linksLenInit : List (RAMInstr numRegs) :=
   wrScr slotChAcc xF ++ [.load xS u1] ++ wrScr slotLinkRem xS ++
     step1 ++ wrScr slotLinkCell u1 ++ [.const xE 0]
-
 @[expose] def linksLenStepPre : List (RAMInstr numRegs) :=
   rdScr slotLinkCell u1 ++ [.load u2 u1] ++ step1 ++ wrScr slotLinkCell u1 ++
     rdScr slotLinkRem u3 ++ [.const u5 1, .bin .sub u3 u3 u5] ++ wrScr slotLinkRem u3 ++
     [.copy u1 u2]
-
 @[expose] def linksLenStepPost (oP : Nat) : List (RAMInstr numRegs) :=
   rdScr slotChAcc u3 ++ [.copy xA xF, .const u5 1, .bin .add xF xF u5, .bin .add xF xF u3] ++
     m64Code ++ varLenCode (oP + 14) ++
     wrScr slotChAcc xF ++ rdScr slotLinkRem xS ++ [.const xE 0]
-
 @[expose] def linksLenBody (oB : Nat) : List (RAMInstr numRegs) :=
   linksLenStepPre ++ linkRawLen (oB + 19) ++ linksLenStepPost (oB + 304)
-
 @[expose] def linksLenWhile (oL : Nat) : List (RAMInstr numRegs) :=
   .branch (.eq xS xE) (oL + 334 + 2) :: (linksLenBody (oL + 1) ++ [.jump oL])
-
 @[expose] def linksLenLoop (o : Nat) : List (RAMInstr numRegs) :=
   linksLenInit ++ linksLenWhile (o + 14) ++ rdScr slotChAcc xF
-
 @[expose] def vnRawLen (o : Nat) : List (RAMInstr numRegs) :=
   wrScr slotCur u1 ++ [.const xF 0] ++
     step0 ++ addBytesLen (o + 5) ++
     rdScr slotCur u1 ++ step1 ++ step0 ++ addI32Len (o + 39) ++
     rdScr slotCur u1 ++ step1 ++ step1 ++ step0 ++ addI32Len (o + 80) ++
     rdScr slotCur u1 ++ step1 ++ step1 ++ step1 ++ addOptParamsLen (o + 123)
-
 @[expose] def chRawLen (o : Nat) : List (RAMInstr numRegs) :=
   wrScr slotCur u1 ++ [.const xF 0] ++
     step0 ++ addI32Len (o + 5) ++
@@ -687,33 +506,26 @@ theorem encJoinRaw_len_bound {w fp hp hb0 dst : Nat} {m0 : Nat → Nat} {parts :
     rdScr slotCur u1 ++ step1 ++ step1 ++ step1 ++ step0 ++ addBytesLen (o + 443) ++
     rdScr slotCur u1 ++ step1 ++ step1 ++ step1 ++ step1 ++ step0 ++ addU64Len (o + 486) ++
     rdScr slotCur u1 ++ step1 ++ step1 ++ step1 ++ step1 ++ step1 ++ addOptParamsLen (o + 528)
-
 /-- Emit `[tag] ++ leb (xF % 2 ^ 64)` (64 instructions). -/
 @[expose] def emitSubHdr (tag : BitVec 8) (o : Nat) : List (RAMInstr numRegs) :=
   [.copy xA xF] ++ m64Code ++ emit1 tag ++ emitVar (o + 32)
-
 @[expose] def emitU32Field (tag : BitVec 8) (o : Nat) : List (RAMInstr numRegs) :=
   maskLoad32 ++ [.const xE 0] ++
     whenNeZero xA xE (emit1 tag ++ emitVar (o + 33)) (o + 8)
-
 @[expose] def emitI32Field (tag : BitVec 8) (o : Nat) : List (RAMInstr numRegs) :=
   maskLoad32 ++ [.const xE 0] ++
     whenNeZero xA xE (sext32Code ++ emit1 tag ++ emitVar (o + 43)) (o + 8)
-
 @[expose] def emitU64Field (tag : BitVec 8) (o : Nat) : List (RAMInstr numRegs) :=
   loadU64 ++ [.const xE 0] ++
     whenNeZero xA xE (emit1 tag ++ emitVar (o + 36)) (o + 11)
-
 @[expose] def emitBytesUncond (tag : BitVec 8) (o : Nat) : List (RAMInstr numRegs) :=
   wrScr slotTmp u1 ++ lenBlob ++ m64Code ++ emit1 tag ++ emitVar (o + 39) ++
     rdScr slotTmp u1 ++ copyAll (o + 74)
-
 @[expose] def emitBytesField (tag : BitVec 8) (o : Nat) : List (RAMInstr numRegs) :=
   wrScr slotTmp u1 ++ lenBlob ++ [.const xE 0] ++
     whenNeZero xA xE
       (m64Code ++ emit1 tag ++ emitVar (o + 41) ++ rdScr slotTmp u1 ++ copyAll (o + 76))
       (o + 9)
-
 @[expose] def emitOptParams (tag : BitVec 8) (o : Nat) : List (RAMInstr numRegs) :=
   [.const u4 0] ++
     whenNeZero u1 u4
@@ -721,49 +533,36 @@ theorem encJoinRaw_len_bound {w fp hp hb0 dst : Nat} {m0 : Nat → Nat} {parts :
         rdScr slotDirPtr u1 ++ step0 ++ emitU32Field 0x08#8 (o + 127) ++
         rdScr slotDirPtr u1 ++ step1 ++ emitU32Field 0x10#8 (o + 199))
       (o + 1)
-
 @[expose] def emitBeByte (sh : Nat) : List (RAMInstr numRegs) :=
   [.const u4 sh, .bin .shiftRight u3 xA u4] ++ fixCode ++
     (wrCode ++ [.const u5 9, .bin .add xP xP u5])
-
 @[expose] def emitBe4 : List (RAMInstr numRegs) :=
   emitBeByte 24 ++ emitBeByte 16 ++ emitBeByte 8 ++ emitBeByte 0
-
 @[expose] def emitKey32Prep : List (RAMInstr numRegs) :=
   [.const u5 1, .bin .add xA u1 u5, .const xS 0, .const u4 64, .const u5 4, .bin .mul xE u4 u5]
-
 @[expose] def emitKey32 (o : Nat) : List (RAMInstr numRegs) :=
   emitKey32Prep ++ convLoop (o + 6)
-
 @[expose] def copyTake35 (o : Nat) : List (RAMInstr numRegs) :=
   prepClamp 35 1 ++ copyLoop (o + 14)
-
 @[expose] def entInit : List (RAMInstr numRegs) :=
   [.load xS u1] ++ wrScr slotEntRem xS ++ step1 ++ wrScr slotEntCell u1 ++ [.const xE 0]
-
 @[expose] def entStepPre : List (RAMInstr numRegs) :=
   rdScr slotEntCell u1 ++ [.load u2 u1] ++ step1 ++ wrScr slotEntCell u1 ++
     rdScr slotEntRem u3 ++ [.const u5 1, .bin .sub u3 u3 u5] ++ wrScr slotEntRem u3 ++
     wrScr slotTmp u2 ++ [.copy u1 u2] ++ step0 ++ maskLoad32
-
 @[expose] def entBody (oB : Nat) : List (RAMInstr numRegs) :=
   entStepPre ++ emitBe4 ++ rdScr slotTmp u1 ++ step1 ++ emitKey32 (oB + 128) ++
     rdScr slotEntRem xS ++ [.const xE 0]
-
 @[expose] def entWhile (oL : Nat) : List (RAMInstr numRegs) :=
   .branch (.eq xS xE) (oL + 182 + 2) :: (entBody (oL + 1) ++ [.jump oL])
-
 @[expose] def emitPrevEntries (o : Nat) : List (RAMInstr numRegs) :=
   entInit ++ entWhile (o + 11)
-
 @[expose] def emitPrevBody (o : Nat) : List (RAMInstr numRegs) :=
   [.copy xF xA] ++ emitSubHdr 0x1a#8 (o + 19) ++
     rdScr slotDirPtr u1 ++ step1 ++ step1 ++ step0 ++ emitPrevEntries (o + 93) ++
     rdScr slotDirPtr u1 ++ step1 ++ step1 ++ step1 ++ copyTake35 (o + 300)
-
 @[expose] def emitPrevField (o : Nat) : List (RAMInstr numRegs) :=
   calcPrevLen ++ ([.const xE 0] ++ whenNeZero xA xE (emitPrevBody o) (o + 17))
-
 @[expose] def emitOptDir (tag : BitVec 8) (o : Nat) : List (RAMInstr numRegs) :=
   [.const u4 0] ++
     whenNeZero u1 u4
@@ -772,22 +571,17 @@ theorem encJoinRaw_len_bound {w fp hp hb0 dst : Nat} {m0 : Nat → Nat} {parts :
         rdScr slotDirPtr u1 ++ step1 ++ step0 ++ emitBytesField 0x12#8 (o + 254) ++
         rdScr slotDirPtr u1 ++ step1 ++ step1 ++ emitPrevField (o + 384))
       (o + 1)
-
 @[expose] def emitLinksInit : List (RAMInstr numRegs) :=
   [.load xS u1] ++ wrScr slotLinkRem xS ++ step1 ++ wrScr slotLinkCell u1 ++ [.const xE 0]
-
 @[expose] def emitLinksBody (oB : Nat) : List (RAMInstr numRegs) :=
   linksLenStepPre ++ linkRawLen (oB + 19) ++ emitSubHdr 0x1a#8 (oB + 304) ++
     rdScr slotLinkPtr u1 ++ step0 ++ emitOptDir 0x0a#8 (oB + 372) ++
     rdScr slotLinkPtr u1 ++ step1 ++ emitOptDir 0x12#8 (oB + 1116) ++
     rdScr slotLinkRem xS ++ [.const xE 0]
-
 @[expose] def emitLinksWhile (oL : Nat) : List (RAMInstr numRegs) :=
   .branch (.eq xS xE) (oL + 1858 + 2) :: (emitLinksBody (oL + 1) ++ [.jump oL])
-
 @[expose] def emitLinksLoop (o : Nat) : List (RAMInstr numRegs) :=
   emitLinksInit ++ emitLinksWhile (o + 11)
-
 @[expose] def segVn (o : Nat) : List (RAMInstr numRegs) :=
   rdScr slotVnOpt u1 ++ [.const u4 0] ++
     whenNeZero u1 u4
@@ -797,7 +591,6 @@ theorem encJoinRaw_len_bound {w fp hp hb0 dst : Nat} {m0 : Nat → Nat} {parts :
         rdScr slotCur u1 ++ step1 ++ step1 ++ step0 ++ emitI32Field 0x18#8 (o + 477) ++
         rdScr slotCur u1 ++ step1 ++ step1 ++ step1 ++ emitOptParams 0x22#8 (o + 565))
       (o + 4)
-
 @[expose] def segCh (o : Nat) : List (RAMInstr numRegs) :=
   rdScr slotChOpt u1 ++ [.const u4 0] ++
     whenNeZero u1 u4
@@ -811,133 +604,116 @@ theorem encJoinRaw_len_bound {w fp hp hb0 dst : Nat} {m0 : Nat → Nat} {parts :
         rdScr slotCur u1 ++ step1 ++ step1 ++ step1 ++ step1 ++ step1 ++
           emitOptParams 0x32#8 (o + 2938))
       (o + 4)
-
 @[expose] def segV1 (o : Nat) : List (RAMInstr numRegs) :=
   rdScr slotV1Opt u1 ++ [.const u4 0] ++
     whenNeZero u1 u4 (step0 ++ emitBytesUncond 0x1a#8 (o + 6)) (o + 4)
-
 /-- Complete `spqrStateJoin` finisher (4221 instructions). -/
 @[expose] def spqrJoinFin (w dst o : Nat) : List (RAMInstr numRegs) :=
   openJoin w dst ++ segVn (o + 32) ++ segCh (o + 864) ++ segV1 (o + 4069) ++
     closeClamp spqrJoinCap dst
 
-@[simp] theorem rdScr_length (k : Fin 12) (r : Fin numRegs) : (rdScr k r).length = 3 := rfl
-@[simp] theorem wrScr_length (k : Fin 12) (r : Fin numRegs) : (wrScr k r).length = 3 := rfl
-@[simp] theorem initScr_length (dst : Nat) : (initScr dst).length = 18 := rfl
-@[simp] theorem openJoin_length (w dst : Nat) : (openJoin w dst).length = 32 := by simp [openJoin]
-@[simp] theorem whenNeZero_length (r z : Fin numRegs) (b : List (RAMInstr numRegs)) (o : Nat) :
+end
+
+local notation "RIs" => List (RAMInstr numRegs)
+
+local macro "lth" n:ident args:bracketedBinder* ":" rhs:term ":=" prf:term : command =>
+  `(@[simp] private theorem $n $args* : $rhs := $prf)
+
+lth rdScr_length (k : Fin 12) (r : Fin numRegs) : (rdScr k r).length = 3 := rfl
+lth wrScr_length (k : Fin 12) (r : Fin numRegs) : (wrScr k r).length = 3 := rfl
+lth initScr_length (dst : Nat) : (initScr dst).length = 18 := rfl
+lth openJoin_length (w dst : Nat) : (openJoin w dst).length = 32 := by simp [openJoin]
+lth whenNeZero_length (r z : Fin numRegs) (b : RIs) (o : Nat) :
     (whenNeZero r z b o).length = b.length + 2 := by simp [whenNeZero]
-@[simp] theorem m64Code_length : m64Code.length = 7 := rfl
-@[simp] theorem loadU64_length : loadU64.length = 10 := rfl
-@[simp] theorem sext32Code_length : sext32Code.length = 10 := rfl
-@[simp] theorem varLenBody_length : varLenBody.length = 5 := rfl
-@[simp] theorem varLenLoop_length (oL : Nat) : (varLenLoop oL).length = 7 := rfl
-@[simp] theorem varLenCode_length (oV : Nat) : (varLenCode oV).length = 9 := rfl
-@[simp] theorem addU32Len_length (o : Nat) : (addU32Len o).length = 21 := by simp [addU32Len]
-@[simp] theorem addI32Len_length (o : Nat) : (addI32Len o).length = 31 := by simp [addI32Len]
-@[simp] theorem addU64Len_length (o : Nat) : (addU64Len o).length = 24 := by simp [addU64Len]
-@[simp] theorem addBytesLen_length (o : Nat) : (addBytesLen o).length = 27 := by simp [addBytesLen]
-@[simp] theorem calcPrevLen_length : calcPrevLen.length = 16 := rfl
-@[simp] theorem addPrevLen_length (o : Nat) : (addPrevLen o).length = 38 := by simp [addPrevLen]
-@[simp] theorem paramsRawLen_length (o : Nat) : (paramsRawLen o).length = 53 := by
-  simp [paramsRawLen]
-@[simp] theorem addOptParamsLen_length (o : Nat) : (addOptParamsLen o).length = 66 := by
-  simp [addOptParamsLen]
-@[simp] theorem dirRawLen_length (o : Nat) : (dirRawLen o).length = 107 := by simp [dirRawLen]
-@[simp] theorem addOptDirLen_length (o : Nat) : (addOptDirLen o).length = 137 := by
-  simp [addOptDirLen]
-@[simp] theorem linkRawLen_length (o : Nat) : (linkRawLen o).length = 285 := by simp [linkRawLen]
-@[simp] theorem linksLenInit_length : linksLenInit.length = 14 := rfl
-@[simp] theorem linksLenStepPre_length : linksLenStepPre.length = 19 := rfl
-@[simp] theorem linksLenStepPost_length (oP : Nat) : (linksLenStepPost oP).length = 30 := by
-  simp [linksLenStepPost]
-@[simp] theorem linksLenBody_length (oB : Nat) : (linksLenBody oB).length = 334 := by
-  simp [linksLenBody]
-@[simp] theorem linksLenWhile_length (oL : Nat) : (linksLenWhile oL).length = 336 := by
-  simp [linksLenWhile]
-@[simp] theorem linksLenLoop_length (o : Nat) : (linksLenLoop o).length = 353 := by
-  simp [linksLenLoop]
-@[simp] theorem vnRawLen_length (o : Nat) : (vnRawLen o).length = 189 := by
+lth m64Code_length : m64Code.length = 7 := rfl
+lth loadU64_length : loadU64.length = 10 := rfl
+lth sext32Code_length : sext32Code.length = 10 := rfl
+lth varLenBody_length : varLenBody.length = 5 := rfl
+lth varLenLoop_length (oL : Nat) : (varLenLoop oL).length = 7 := rfl
+lth varLenCode_length (oV : Nat) : (varLenCode oV).length = 9 := rfl
+lth addU32Len_length (o : Nat) : (addU32Len o).length = 21 := by simp [addU32Len]
+lth addI32Len_length (o : Nat) : (addI32Len o).length = 31 := by simp [addI32Len]
+lth addU64Len_length (o : Nat) : (addU64Len o).length = 24 := by simp [addU64Len]
+lth addBytesLen_length (o : Nat) : (addBytesLen o).length = 27 := by simp [addBytesLen]
+lth calcPrevLen_length : calcPrevLen.length = 16 := rfl
+lth addPrevLen_length (o : Nat) : (addPrevLen o).length = 38 := by simp [addPrevLen]
+lth paramsRawLen_length (o : Nat) : (paramsRawLen o).length = 53 := by simp [paramsRawLen]
+lth addOptParamsLen_length (o : Nat) : (addOptParamsLen o).length = 66 := by simp [addOptParamsLen]
+lth dirRawLen_length (o : Nat) : (dirRawLen o).length = 107 := by simp [dirRawLen]
+lth addOptDirLen_length (o : Nat) : (addOptDirLen o).length = 137 := by simp [addOptDirLen]
+lth linkRawLen_length (o : Nat) : (linkRawLen o).length = 285 := by simp [linkRawLen]
+lth linksLenInit_length : linksLenInit.length = 14 := rfl
+lth linksLenStepPre_length : linksLenStepPre.length = 19 := rfl
+lth linksLenStepPost_length (oP : Nat) : (linksLenStepPost oP).length = 30 := by simp [linksLenStepPost]
+lth linksLenBody_length (oB : Nat) : (linksLenBody oB).length = 334 := by simp [linksLenBody]
+lth linksLenWhile_length (oL : Nat) : (linksLenWhile oL).length = 336 := by simp [linksLenWhile]
+lth linksLenLoop_length (o : Nat) : (linksLenLoop o).length = 353 := by simp [linksLenLoop]
+lth vnRawLen_length (o : Nat) : (vnRawLen o).length = 189 := by
   unfold vnRawLen
   simp only [List.length_append, List.length_cons, List.length_nil, wrScr_length, rdScr_length,
     step0_length, step1_length, addBytesLen_length, addI32Len_length, addOptParamsLen_length]
-@[simp] theorem chRawLen_length (o : Nat) : (chRawLen o).length = 594 := by
+lth chRawLen_length (o : Nat) : (chRawLen o).length = 594 := by
   unfold chRawLen
   simp only [List.length_append, List.length_cons, List.length_nil, wrScr_length, rdScr_length,
     step0_length, step1_length, addI32Len_length, addU64Len_length, linksLenLoop_length,
     addBytesLen_length, addOptParamsLen_length]
-@[simp] theorem emitSubHdr_length (tag : BitVec 8) (o : Nat) : (emitSubHdr tag o).length = 64 := by
-  simp [emitSubHdr]
-@[simp] theorem emitU32Field_length (tag : BitVec 8) (o : Nat) :
-    (emitU32Field tag o).length = 66 := by simp [emitU32Field]
-@[simp] theorem emitI32Field_length (tag : BitVec 8) (o : Nat) :
-    (emitI32Field tag o).length = 76 := by simp [emitI32Field]
-@[simp] theorem emitU64Field_length (tag : BitVec 8) (o : Nat) :
-    (emitU64Field tag o).length = 69 := by simp [emitU64Field]
-@[simp] theorem emitBytesUncond_length (tag : BitVec 8) (o : Nat) :
-    (emitBytesUncond tag o).length = 118 := by simp [emitBytesUncond]
-@[simp] theorem emitBytesField_length (tag : BitVec 8) (o : Nat) :
-    (emitBytesField tag o).length = 121 := by simp [emitBytesField]
-@[simp] theorem emitOptParams_length (tag : BitVec 8) (o : Nat) :
-    (emitOptParams tag o).length = 266 := by simp [emitOptParams]
-@[simp] theorem emitBeByte_length (sh : Nat) : (emitBeByte sh).length = 23 := by simp [emitBeByte]
-@[simp] theorem emitBe4_length : emitBe4.length = 92 := by simp [emitBe4]
-@[simp] theorem emitKey32Prep_length : emitKey32Prep.length = 6 := rfl
-@[simp] theorem emitKey32_length (o : Nat) : (emitKey32 o).length = 50 := by
-  simp [emitKey32, convLoop_length]
-@[simp] theorem copyTake35_length (o : Nat) : (copyTake35 o).length = 52 := by
-  simp [copyTake35, copyLoop_length]
-@[simp] theorem entInit_length : entInit.length = 11 := rfl
-@[simp] theorem entStepPre_length : entStepPre.length = 30 := rfl
-@[simp] theorem entBody_length (oB : Nat) : (entBody oB).length = 182 := by simp [entBody]
-@[simp] theorem entWhile_length (oL : Nat) : (entWhile oL).length = 184 := by simp [entWhile]
-@[simp] theorem emitPrevEntries_length (o : Nat) : (emitPrevEntries o).length = 195 := by
-  simp [emitPrevEntries]
-@[simp] theorem emitPrevBody_length (o : Nat) : (emitPrevBody o).length = 334 := by
+lth emitSubHdr_length (t : BitVec 8) (o : Nat) : (emitSubHdr t o).length = 64 := by simp [emitSubHdr]
+lth emitU32Field_length (t : BitVec 8) (o : Nat) : (emitU32Field t o).length = 66 := by simp [emitU32Field]
+lth emitI32Field_length (t : BitVec 8) (o : Nat) : (emitI32Field t o).length = 76 := by simp [emitI32Field]
+lth emitU64Field_length (t : BitVec 8) (o : Nat) : (emitU64Field t o).length = 69 := by simp [emitU64Field]
+lth emitBytesUncond_length (t : BitVec 8) (o : Nat) : (emitBytesUncond t o).length = 118 := by simp [emitBytesUncond]
+lth emitBytesField_length (t : BitVec 8) (o : Nat) : (emitBytesField t o).length = 121 := by simp [emitBytesField]
+lth emitOptParams_length (t : BitVec 8) (o : Nat) : (emitOptParams t o).length = 266 := by simp [emitOptParams]
+lth emitBeByte_length (sh : Nat) : (emitBeByte sh).length = 23 := by simp [emitBeByte]
+lth emitBe4_length : emitBe4.length = 92 := by simp [emitBe4]
+lth emitKey32Prep_length : emitKey32Prep.length = 6 := rfl
+lth emitKey32_length (o : Nat) : (emitKey32 o).length = 50 := by simp [emitKey32, convLoop_length]
+lth copyTake35_length (o : Nat) : (copyTake35 o).length = 52 := by simp [copyTake35, copyLoop_length]
+lth entInit_length : entInit.length = 11 := rfl
+lth entStepPre_length : entStepPre.length = 30 := rfl
+lth entBody_length (oB : Nat) : (entBody oB).length = 182 := by simp [entBody]
+lth entWhile_length (oL : Nat) : (entWhile oL).length = 184 := by simp [entWhile]
+lth emitPrevEntries_length (o : Nat) : (emitPrevEntries o).length = 195 := by simp [emitPrevEntries]
+lth emitPrevBody_length (o : Nat) : (emitPrevBody o).length = 334 := by
   unfold emitPrevBody
   simp only [List.length_append, List.length_cons, List.length_nil, emitSubHdr_length, rdScr_length,
     step0_length, step1_length, emitPrevEntries_length, copyTake35_length]
-@[simp] theorem emitPrevField_length (o : Nat) : (emitPrevField o).length = 353 := by
+lth emitPrevField_length (o : Nat) : (emitPrevField o).length = 353 := by
   unfold emitPrevField
   simp only [List.length_append, List.length_cons, List.length_nil, calcPrevLen_length,
     whenNeZero_length, emitPrevBody_length]
-@[simp] theorem emitOptDir_length (tag : BitVec 8) (o : Nat) :
-    (emitOptDir tag o).length = 738 := by
+lth emitOptDir_length (t : BitVec 8) (o : Nat) : (emitOptDir t o).length = 738 := by
   unfold emitOptDir
   simp only [List.length_append, List.length_cons, List.length_nil, whenNeZero_length,
     step0_length, step1_length, wrScr_length, rdScr_length, dirRawLen_length, emitSubHdr_length,
     emitU32Field_length, emitBytesField_length, emitPrevField_length]
-@[simp] theorem emitLinksInit_length : emitLinksInit.length = 11 := rfl
-@[simp] theorem emitLinksBody_length (oB : Nat) : (emitLinksBody oB).length = 1858 := by
+lth emitLinksInit_length : emitLinksInit.length = 11 := rfl
+lth emitLinksBody_length (oB : Nat) : (emitLinksBody oB).length = 1858 := by
   unfold emitLinksBody
   simp only [List.length_append, List.length_cons, List.length_nil, linksLenStepPre_length,
-    linkRawLen_length, emitSubHdr_length, rdScr_length, step0_length, step1_length,
-    emitOptDir_length]
-@[simp] theorem emitLinksWhile_length (oL : Nat) : (emitLinksWhile oL).length = 1860 := by
-  simp [emitLinksWhile]
-@[simp] theorem emitLinksLoop_length (o : Nat) : (emitLinksLoop o).length = 1871 := by
-  simp [emitLinksLoop]
-@[simp] theorem segVn_length (o : Nat) : (segVn o).length = 832 := by
+    linkRawLen_length, emitSubHdr_length, rdScr_length, step0_length, step1_length, emitOptDir_length]
+lth emitLinksWhile_length (oL : Nat) : (emitLinksWhile oL).length = 1860 := by simp [emitLinksWhile]
+lth emitLinksLoop_length (o : Nat) : (emitLinksLoop o).length = 1871 := by simp [emitLinksLoop]
+lth segVn_length (o : Nat) : (segVn o).length = 832 := by
   unfold segVn
-  simp only [List.length_append, List.length_cons, List.length_nil, rdScr_length,
-    whenNeZero_length, step0_length, step1_length, vnRawLen_length, emitSubHdr_length,
-    emitBytesField_length, emitI32Field_length, emitOptParams_length]
-@[simp] theorem segCh_length (o : Nat) : (segCh o).length = 3205 := by
+  simp only [List.length_append, List.length_cons, List.length_nil, rdScr_length, whenNeZero_length,
+    step0_length, step1_length, vnRawLen_length, emitSubHdr_length, emitBytesField_length,
+    emitI32Field_length, emitOptParams_length]
+lth segCh_length (o : Nat) : (segCh o).length = 3205 := by
   unfold segCh
-  simp only [List.length_append, List.length_cons, List.length_nil, rdScr_length,
-    whenNeZero_length, step0_length, step1_length, chRawLen_length, emitSubHdr_length,
-    emitI32Field_length, emitU64Field_length, emitLinksLoop_length, emitBytesField_length,
-    emitOptParams_length]
-@[simp] theorem segV1_length (o : Nat) : (segV1 o).length = 125 := by
+  simp only [List.length_append, List.length_cons, List.length_nil, rdScr_length, whenNeZero_length,
+    step0_length, step1_length, chRawLen_length, emitSubHdr_length, emitI32Field_length,
+    emitU64Field_length, emitLinksLoop_length, emitBytesField_length, emitOptParams_length]
+lth segV1_length (o : Nat) : (segV1 o).length = 125 := by
   unfold segV1
-  simp only [List.length_append, List.length_cons, List.length_nil, rdScr_length,
-    whenNeZero_length, step0_length, emitBytesUncond_length]
-@[simp] theorem spqrJoinFin_length (w dst o : Nat) : (spqrJoinFin w dst o).length = 4221 := by
-  unfold spqrJoinFin
-  simp only [List.length_append, openJoin_length, segVn_length, segCh_length, segV1_length,
-    closeClamp_length]
+  simp only [List.length_append, List.length_cons, List.length_nil, rdScr_length, whenNeZero_length,
+    step0_length, emitBytesUncond_length]
 
-/-! ## 4. `JoinSt`, scratch-slot operations, and control combinators -/
+@[simp] public theorem spqrJoinFin_length (w dst o : Nat) : (spqrJoinFin w dst o).length = 4221 := by
+  unfold spqrJoinFin
+  simp only [List.length_append, openJoin_length, segVn_length, segCh_length, segV1_length, closeClamp_length]
+
+/-! ## 4. `JC`, `JSt`, scratch-slot operations, and `DetTAt` combinators -/
 
 section JoinState
 
@@ -945,1935 +721,193 @@ variable {ι : Type} {spec : OracleSpec ι} [BitCodec spec.Domain]
   [BitCodec (Σ q : spec.Domain, spec.Range q)] {w : Nat} {M : RAMMacros}
   {p : RAMProgram numRegs}
 
-@[expose] def mscr (m0 : Nat → Nat) (hp : Nat) (s : Fin 12 → Nat) (a : Nat) : Nat :=
+private structure JC (w : Nat) where
+  fp : Nat
+  hp : Nat
+  hb0 : Nat
+  q0 : Nat
+  B : Nat
+  m0 : Nat → Nat
+  hw : 64 ≤ w
+  hfh : Fits w (hp + 12) ∧ hp + 12 ≤ B
+
+private def mscr (m0 : Nat → Nat) (hp : Nat) (s : Fin 12 → Nat) (a : Nat) : Nat :=
   if a < hp then m0 a else if h : a - hp < 12 then s ⟨a - hp, h⟩ else m0 a
 
-theorem mscr_lt {m0 : Nat → Nat} {hp a : Nat} {s : Fin 12 → Nat} (ha : a < hp) :
+private theorem mscr_lt {m0 : Nat → Nat} {hp a : Nat} {s : Fin 12 → Nat} (ha : a < hp) :
     mscr m0 hp s a = m0 a := by simp only [mscr, ha, ↓reduceIte]
 
-theorem mscr_slot (m0 : Nat → Nat) (hp : Nat) (s : Fin 12 → Nat) (k : Fin 12) :
+private theorem mscr_slot (m0 : Nat → Nat) (hp : Nat) (s : Fin 12 → Nat) (k : Fin 12) :
     mscr m0 hp s (hp + k.val) = s k := by
   have h1 : ¬ hp + k.val < hp := by omega
   have h2 : hp + k.val - hp < 12 := by omega
   simp only [mscr, h1, ↓reduceIte, h2, ↓reduceDIte]; congr 1; ext; dsimp; omega
 
-theorem blobAt_mscr {hb0 hp p0 : Nat} {m0 : Nat → Nat} {s : Fin 12 → Nat} {bs : List Bool}
-    (hw0 : 0 < w) (hb : BlobAt w m0 hb0 hp p0 bs) :
-    BlobAt w (mscr m0 hp s) hb0 (hp + 12) p0 bs := by
+private theorem blobAt_mscr {hb0 hp p0 : Nat} {m0 : Nat → Nat} {s : Fin 12 → Nat} {bs : List Bool}
+    (hw0 : 0 < w) (hb : BlobAt w m0 hb0 hp p0 bs) : BlobAt w (mscr m0 hp s) hb0 (hp + 12) p0 bs := by
   obtain ⟨hm, hlo, hhi, hunp⟩ := hb
   refine ⟨by rw [mscr_lt (by omega), hm], hlo, by omega, ?_⟩
   rw [unpackWords_eq_iff_sb hw0] at hunp ⊢
   intro i hi; rw [← hunp i hi]; unfold sb
   rw [mscr_lt (by have := div_lt_wordsFor hw0 hi; omega)]
 
-@[expose] def JoinSt (w fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat)
-    (bs : List (BitVec 8)) (c : RAMCfg numRegs) : Prop :=
-  OutSt w fp (hp + 12) (mscr m0 hp s) q0 bs c
+private abbrev JSt (E : JC w) (s : Fin 12 → Nat) (bs : List (BitVec 8)) (c : RAMCfg numRegs) : Prop :=
+  OutSt w E.fp (E.hp + 12) (mscr E.m0 E.hp s) E.q0 bs c
 
-@[expose] def scrOf (hp : Nat) (c : RAMCfg numRegs) : Fin 12 → Nat :=
-  fun k => c.data.mem (hp + k.val)
+private abbrev JRoom (E : JC w) (n : Nat) : Prop :=
+  Fits w (E.hp + 9 * n + 20) ∧ E.hp + 9 * n + 20 ≤ E.B
 
-theorem joinSt_scrOf {fp hp : Nat} {m0 : Nat → Nat} {s : Fin 12 → Nat} {q0 : Nat}
-    {bs : List (BitVec 8)} {c : RAMCfg numRegs} (h : JoinSt w fp hp m0 s q0 bs c) :
-    scrOf hp c = s := by
-  funext k; unfold scrOf; rw [h.2.2.2.2.2.2.2.2.1 (hp + k.val) (by omega), mscr_slot]
+local notation "JDT" E:max o:max L:max c:max Post:max T:max =>
+  DetTAt (spec := spec) w M p o L c Post T (JC.B E)
 
-theorem joinSt_goto {fp hp : Nat} {m0 : Nat → Nat} {s : Fin 12 → Nat} {q0 : Nat}
-    {bs : List (BitVec 8)} (c : RAMCfg numRegs) (pc' : Nat) (h : JoinSt w fp hp m0 s q0 bs c) :
-    JoinSt w fp hp m0 s q0 bs (goto c pc') := outSt_goto c pc' h
-
-@[expose] def KeepScr (k : Nat) (s s' : Fin 12 → Nat) : Prop :=
+private abbrev JKeep (k : Nat) (s s' : Fin 12 → Nat) : Prop :=
   ∀ i : Fin 12, i.val < k → s' i = s i
 
-theorem keepScr_refl (k : Nat) (s : Fin 12 → Nat) : KeepScr k s s := fun _ _ => rfl
-theorem keepScr_trans {k : Nat} {s1 s2 s3 : Fin 12 → Nat}
-    (h1 : KeepScr k s1 s2) (h2 : KeepScr k s2 s3) : KeepScr k s1 s3 := fun i hi => (h2 i hi).trans (h1 i hi)
-theorem keepScr_mono {k1 k2 : Nat} {s s' : Fin 12 → Nat} (hle : k1 ≤ k2) (h : KeepScr k2 s s') :
-    KeepScr k1 s s' := fun i hi => h i (lt_of_lt_of_le hi hle)
-theorem keepScr_update {k : Nat} (s : Fin 12 → Nat) (j : Fin 12) (v : Nat) (hj : k ≤ j.val) :
-    KeepScr k s (Function.update s j v) := fun i hi =>
-  Function.update_of_ne (fun h => by have := congrArg Fin.val h; omega) _ _
+private abbrev JRF (E : JC w) (s : Fin 12 → Nat) (bs : List (BitVec 8)) (acc : Nat) :
+    RAMCfg numRegs → Prop := fun c' => JSt E s bs c' ∧ c'.data.regs xF = acc
 
-/-- Core registers preserved by every `JoinSt`-friendly straight-line block. -/
+private abbrev JRS (E : JC w) (k : Nat) (s : Fin 12 → Nat) (bs : List (BitVec 8)) (acc : Nat) :
+    RAMCfg numRegs → Prop := fun c' => ∃ s', JKeep k s s' ∧ JSt E s' bs c' ∧ c'.data.regs xF = acc
+
+private abbrev JSO (E : JC w) (k : Nat) (s : Fin 12 → Nat) (bs out : List (BitVec 8)) :
+    RAMCfg numRegs → Prop := fun c' => ∃ s', JKeep k s s' ∧ JSt E s' (bs ++ out) c'
+
+private theorem jk_step {k1 k2 : Nat} {s1 s2 s3 : Fin 12 → Nat}
+    (h1 : JKeep k1 s1 s2) (h2 : JKeep k2 s2 s3) (hle : k1 ≤ k2 := by decide) : JKeep k1 s1 s3 :=
+  fun i hi => (h2 i (lt_of_lt_of_le hi hle)).trans (h1 i hi)
+
+private theorem jk_upd {k : Nat} {s1 s2 : Fin 12 → Nat} (h1 : JKeep k s1 s2) (j : Fin 12) (v : Nat)
+    (hj : k ≤ j.val := by decide) : JKeep k s1 (Function.update s2 j v) :=
+  fun i hi => (Function.update_of_ne (fun h => by have := congrArg Fin.val h; omega) _ _).trans (h1 i hi)
+
+private theorem jk_u {k : Nat} (s : Fin 12 → Nat) (j : Fin 12) (v : Nat)
+    (hj : k ≤ j.val := by decide) : JKeep k s (Function.update s j v) :=
+  jk_upd (fun _ _ => rfl) j v hj
+
 private def joinCoreRegs : List (Fin numRegs) := [regFp, regHp, xW, xMask, xB, xD, xP]
 
-private theorem joinSt_of_agree {fp hp q0 : Nat} {m0 : Nat → Nat} {s : Fin 12 → Nat}
-    {bs : List (BitVec 8)} {c c' : RAMCfg numRegs} (hJ : JoinSt w fp hp m0 s q0 bs c)
-    (hq : c'.queries = c.queries) (hm : c'.data.mem = c.data.mem)
-    (hr : ∀ r ∈ joinCoreRegs, c'.data.regs r = c.data.regs r) :
-    JoinSt w fp hp m0 s q0 bs c' := by
-  obtain ⟨h0, hF, hH, hW, hMk, hB, hD, hP, hlow, hhd, hbits, hinv⟩ := hJ
+private theorem joinSt_upd {E : JC w} {s s' : Fin 12 → Nat} {bs : List (BitVec 8)}
+    {c c' : RAMCfg numRegs} (hJ : JSt E s bs c) (hq : c'.queries = c.queries)
+    (hr : ∀ r ∈ joinCoreRegs, c'.data.regs r = c.data.regs r)
+    (hlo : ∀ x, x < E.hp + 12 → c'.data.mem x = mscr E.m0 E.hp s' x)
+    (hhi : ∀ x, E.hp + 12 ≤ x → c'.data.mem x = c.data.mem x) : JSt E s' bs c' := by
+  obtain ⟨h0, hF, hH, hW, hMk, hB, hD, hP, _, hhd, hbits, hinv⟩ := hJ
   refine ⟨hq.trans h0, (hr regFp (by decide)).trans hF, (hr regHp (by decide)).trans hH,
     (hr xW (by decide)).trans hW, (hr xMask (by decide)).trans hMk, (hr xB (by decide)).trans hB,
-    (hr xD (by decide)).trans hD, (hr xP (by decide)).trans hP, ?_, ?_, ?_, ?_⟩
-  all_goals rwa [hm]
+    (hr xD (by decide)).trans hD, (hr xP (by decide)).trans hP, hlo,
+    by rw [hhi _ le_rfl]; exact hhd,
+    fun i hi => by rw [← hbits i hi]; unfold sb; rw [hhi _ (by have := Nat.zero_le (i / w); omega)],
+    by rw [hhi _ (by have := Nat.zero_le (9 * bs.length / w); omega)]; exact hinv⟩
 
-private theorem joinSt_regOnly {code : List (RAMInstr numRegs)} {fp hp q0 : Nat}
-    {m0 : Nat → Nat} {s : Fin 12 → Nat} {bs : List (BitVec 8)} {c : RAMCfg numRegs}
-    (hJ : JoinSt w fp hp m0 s q0 bs c) (hok : RegOnlyAvoid joinCoreRegs code = true) :
-    JoinSt w fp hp m0 s q0 bs (execs code c) :=
-  let ⟨hm, hr⟩ := execs_regOnly joinCoreRegs code c hok
-  joinSt_of_agree hJ (execs_queries _ _) hm hr
+private theorem joinSt_of_agree {E : JC w} {s : Fin 12 → Nat} {bs : List (BitVec 8)}
+    {c c' : RAMCfg numRegs} (hJ : JSt E s bs c) (hq : c'.queries = c.queries)
+    (hm : c'.data.mem = c.data.mem) (hr : ∀ r ∈ joinCoreRegs, c'.data.regs r = c.data.regs r) :
+    JSt E s bs c' :=
+  joinSt_upd hJ hq hr (fun x hx => by rw [hm]; exact hJ.2.2.2.2.2.2.2.2.1 x hx) (fun _ _ => by rw [hm])
 
-private theorem joinSt_of_keep {fp hp q0 : Nat} {m0 : Nat → Nat} {s : Fin 12 → Nat}
-    {bs : List (BitVec 8)} {c c' : RAMCfg numRegs} (hJ : JoinSt w fp hp m0 s q0 bs c)
-    (hq : c'.queries = c.queries) (hm : c'.data.mem = c.data.mem)
-    (hkeep : Keep c c') :
-    JoinSt w fp hp m0 s q0 bs c' :=
+private theorem joinSt_of_csym {E : JC w} {regs : SymRegs numRegs} {s : Fin 12 → Nat}
+    {bs : List (BitVec 8)} {c c' : RAMCfg numRegs} (hJ : JSt E s bs c)
+    (hq : c'.queries = c.queries) (hr : c'.data.regs = SymRegs.eval regs c.data)
+    (hm : c'.data.mem = c.data.mem)
+    (hk : joinCoreRegs.all (fun r => !SymRegs.hasReg regs r) = true := by rfl) : JSt E s bs c' :=
+  joinSt_of_agree hJ hq hm fun r hmem =>
+    csym_reg_keep hr r (by simpa using List.all_eq_true.mp hk r hmem)
+
+private theorem joinSt_of_keep {E : JC w} {s : Fin 12 → Nat} {bs : List (BitVec 8)}
+    {c c' : RAMCfg numRegs} (hJ : JSt E s bs c) (hq : c'.queries = c.queries)
+    (hm : c'.data.mem = c.data.mem) (hkeep : Keep c c') : JSt E s bs c' :=
   joinSt_of_agree hJ hq hm fun r hr => hkeep r (by
     simp only [joinCoreRegs, List.mem_cons, List.not_mem_nil, or_false] at hr
     rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide)
 
-private theorem joinSt_mem_lt {fp hp q0 a : Nat} {m0 : Nat → Nat} {s : Fin 12 → Nat}
-    {bs : List (BitVec 8)} {c : RAMCfg numRegs} (hJ : JoinSt w fp hp m0 s q0 bs c) (ha : a < hp) :
-    c.data.mem a = m0 a := by rw [hJ.2.2.2.2.2.2.2.2.1 a (by omega), mscr_lt ha]
+private theorem joinSt_upd_slot {E : JC w} {s : Fin 12 → Nat} {bs : List (BitVec 8)}
+    {c c' : RAMCfg numRegs} {k : Fin 12} {v : Nat} (hJ : JSt E s bs c)
+    (hq : c'.queries = c.queries) (hr : ∀ r ∈ joinCoreRegs, c'.data.regs r = c.data.regs r)
+    (hm : c'.data.mem = Function.update c.data.mem (E.hp + k.val) v) :
+    JSt E (Function.update s k v) bs c' :=
+  joinSt_upd hJ hq hr (fun x hx => by
+    rw [hm]; by_cases hxk : x = E.hp + k.val
+    · subst hxk; rw [Function.update_self, mscr_slot, Function.update_self]
+    · rw [Function.update_of_ne hxk, hJ.2.2.2.2.2.2.2.2.1 x hx]; unfold mscr
+      split_ifs with h1 h2
+      · rfl
+      · rw [Function.update_of_ne fun he => hxk (by have := congrArg Fin.val he; dsimp at this; omega)]
+      · rfl)
+    fun x hx => by rw [hm, Function.update_of_ne (by have := k.isLt; omega)]
 
-private theorem joinSt_mem_slot {fp hp q0 : Nat} {m0 : Nat → Nat} {s : Fin 12 → Nat}
-    {bs : List (BitVec 8)} {c : RAMCfg numRegs} (hJ : JoinSt w fp hp m0 s q0 bs c) (k : Fin 12) :
-    c.data.mem (hp + k.val) = s k := by rw [hJ.2.2.2.2.2.2.2.2.1 (hp + k.val) (by omega), mscr_slot]
+private theorem joinSt_upd_csym {E : JC w} {regs : SymRegs numRegs} {s : Fin 12 → Nat}
+    {bs : List (BitVec 8)} {c c' : RAMCfg numRegs} {k : Fin 12} {v : Nat} (hJ : JSt E s bs c)
+    (hq : c'.queries = c.queries) (hr : c'.data.regs = SymRegs.eval regs c.data)
+    (hm : c'.data.mem = Function.update c.data.mem (E.hp + k.val) v)
+    (hk : joinCoreRegs.all (fun r => !SymRegs.hasReg regs r) = true := by rfl) :
+    JSt E (Function.update s k v) bs c' :=
+  joinSt_upd_slot hJ hq (fun r hmem => csym_reg_keep hr r (by simpa using List.all_eq_true.mp hk r hmem)) hm
 
-/-- Lift a `s`-indexed `DetB` to an existential `(∃ s, JoinSt ... s ... ∧ P s c)` precondition. -/
-theorem jLift {o len t : Nat} {fp hp : Nat} {m0 : Nat → Nat} {q0 : Nat} {bs : List (BitVec 8)}
-    {P : (Fin 12 → Nat) → RAMCfg numRegs → Prop} {Post : RAMCfg numRegs → Prop}
-    (h : ∀ s, ∃ g, DetB (spec := spec) w M p o len
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ P s c) g (fun _ c' => Post c') t) :
-    ∃ g, DetB (spec := spec) w M p o len
-      (fun c => ∃ s, JoinSt w fp hp m0 s q0 bs c ∧ P s c) g (fun _ c' => Post c') t :=
-  det_param _ (scrOf hp) (fun s c => JoinSt w fp hp m0 s q0 bs c ∧ P s c) (fun _ c' => Post c')
-    (fun c ⟨s, hj, hp0⟩ => by have hs := joinSt_scrOf hj; subst hs; exact ⟨hj, hp0⟩)
-    (fun s => let ⟨g, hg⟩ := h s; ⟨g, hg.mono' (fun _ hc => hc) (fun _ _ _ hq _ => hq) le_rfl⟩)
+private theorem joinSt_mem_lt {E : JC w} {s : Fin 12 → Nat} {bs : List (BitVec 8)}
+    {c : RAMCfg numRegs} {a : Nat} (hJ : JSt E s bs c) (ha : a < E.hp) :
+    c.data.mem a = E.m0 a := by rw [hJ.2.2.2.2.2.2.2.2.1 a (by omega), mscr_lt ha]
 
-/-- Top-down sequencing combinator: propagates concrete remaining length `l - la` and budget `t - tA`. -/
-private theorem jSeq {o la l tA t : Nat} {Pre Mid Post : RAMCfg numRegs → Prop}
-    (hA : ∃ gA, DetB (spec := spec) w M p o la Pre gA (fun _ c' => Mid c') tA)
-    (hB : ∃ gB, DetB (spec := spec) w M p (o + la) (l - la) Mid gB (fun _ c'' => Post c'') (t - tA))
-    (hl : la ≤ l := by omega) (ht : tA ≤ t := by omega) :
-    ∃ g, DetB (spec := spec) w M p o l Pre g (fun _ c'' => Post c'') t :=
-  detSeqEx hA hB rfl (by omega) (by omega)
+private theorem joinSt_mem_slot {E : JC w} {s : Fin 12 → Nat} {bs : List (BitVec 8)}
+    {c : RAMCfg numRegs} (hJ : JSt E s bs c) (k : Fin 12) :
+    c.data.mem (E.hp + k.val) = s k := by rw [hJ.2.2.2.2.2.2.2.2.1 (E.hp + k.val) (by omega), mscr_slot]
 
-/-- Sequence an existential `DetB` yielding `∃ s1, KeepScr k s s1 ∧ P1 s1 ∧ JoinSt s1 bs1 ∧ R`
-with a continuation indexed by `s1`. Eliminates all `jLift + by_cases + det_vac` boilerplate. -/
-private theorem jSeqKeepP {o l1 l t1 t k : Nat} {fp hp q0 : Nat} {m0 : Nat → Nat}
-    {s : Fin 12 → Nat} {bs1 : List (BitVec 8)}
-    {Pre : RAMCfg numRegs → Prop} {P1 : (Fin 12 → Nat) → Prop}
-    {R Post : RAMCfg numRegs → Prop}
-    (h1 : ∃ g, DetB (spec := spec) w M p o l1 Pre g
-      (fun _ c' => ∃ s1, KeepScr k s s1 ∧ P1 s1 ∧ JoinSt w fp hp m0 s1 q0 bs1 c' ∧ R c') t1)
-    (h2 : ∀ s1, KeepScr k s s1 → P1 s1 → ∃ g, DetB (spec := spec) w M p (o + l1) (l - l1)
-      (fun c => JoinSt w fp hp m0 s1 q0 bs1 c ∧ R c) g (fun _ c' => Post c') (t - t1))
-    (hl : l1 ≤ l := by omega) (ht : t1 ≤ t := by omega) :
-    ∃ g, DetB (spec := spec) w M p o l Pre g (fun _ c' => Post c') t := by
-  have h1' := detMonoEx
-    (Post' := fun c' => ∃ s1, JoinSt w fp hp m0 s1 q0 bs1 c' ∧ KeepScr k s s1 ∧ P1 s1 ∧ R c')
-    h1 (fun _ h => h) (fun _ _ _ ⟨s1, hk, hp1, hj, hr⟩ => ⟨s1, hj, hk, hp1, hr⟩)
-  have h2' := jLift (spec := spec) (M := M) (p := p) (o := o + l1) (len := l - l1) (t := t - t1)
-    (fp := fp) (hp := hp) (m0 := m0) (q0 := q0) (bs := bs1)
-    (P := fun s1 c => KeepScr k s s1 ∧ P1 s1 ∧ R c) (Post := Post) fun s1 => by
-      by_cases hG : KeepScr k s s1 ∧ P1 s1
-      · exact detMonoEx (h2 s1 hG.1 hG.2) (fun _ ⟨hj, _, _, hr⟩ => ⟨hj, hr⟩) (fun _ _ _ h => h)
-      · exact detVacEx fun _ ⟨_, hk, hp1, _⟩ => hG ⟨hk, hp1⟩
-  exact detSeqEx h1' h2' rfl (by omega) (by omega)
+private theorem jRoom_mono {E : JC w} {a b : Nat} (h : JRoom E b) (hab : a ≤ b) : JRoom E a :=
+  ⟨fits_mono h.1 (by omega), by omega⟩
 
-/-- Sequence when the first stage produces `∃ s1, KeepScr k s s1 ∧ JoinSt s1 bs1 ∧ R`. -/
-private theorem jSeqKeep {o l1 l t1 t k : Nat} {fp hp q0 : Nat} {m0 : Nat → Nat}
-    {s : Fin 12 → Nat} {bs1 : List (BitVec 8)} {Pre R Post : RAMCfg numRegs → Prop}
-    (h1 : ∃ g, DetB (spec := spec) w M p o l1 Pre g
-      (fun _ c' => ∃ s1, KeepScr k s s1 ∧ JoinSt w fp hp m0 s1 q0 bs1 c' ∧ R c') t1)
-    (h2 : ∀ s1, KeepScr k s s1 → ∃ g, DetB (spec := spec) w M p (o + l1) (l - l1)
-      (fun c => JoinSt w fp hp m0 s1 q0 bs1 c ∧ R c) g (fun _ c' => Post c') (t - t1))
-    (hl : l1 ≤ l := by omega) (ht : t1 ≤ t := by omega) :
-    ∃ g, DetB (spec := spec) w M p o l Pre g (fun _ c' => Post c') t :=
-  jSeqKeepP (P1 := fun _ => True)
-    (detMonoEx h1 (fun _ h => h) (fun _ _ _ ⟨s1, hk, hj, hr⟩ => ⟨s1, hk, trivial, hj, hr⟩))
-    (fun s1 hk _ => h2 s1 hk) hl ht
+private theorem jRoom_out {E : JC w} {n : Nat} (h : JRoom E n) :
+    Fits w (9 * n) ∧ Fits w ((E.hp + 12) + 1 + 9 * n / w + 1) ∧
+      (E.hp + 12) + 1 + 9 * n / w + 1 < E.B :=
+  ⟨fits_mono h.1 (by omega),
+   fits_mono h.1 (by have := Nat.div_le_self (9 * n) w; omega),
+   by have := Nat.div_le_self (9 * n) w; omega⟩
 
-/-- Sequence when the first stage produces `∃ s1, KeepScr k s s1 ∧ JoinSt s1 bs1`. -/
-private theorem jSeqKeep1 {o l1 l t1 t k : Nat} {fp hp q0 : Nat} {m0 : Nat → Nat}
-    {s : Fin 12 → Nat} {bs1 : List (BitVec 8)} {Pre Post : RAMCfg numRegs → Prop}
-    (h1 : ∃ g, DetB (spec := spec) w M p o l1 Pre g
-      (fun _ c' => ∃ s1, KeepScr k s s1 ∧ JoinSt w fp hp m0 s1 q0 bs1 c') t1)
-    (h2 : ∀ s1, KeepScr k s s1 → ∃ g, DetB (spec := spec) w M p (o + l1) (l - l1)
-      (JoinSt w fp hp m0 s1 q0 bs1) g (fun _ c' => Post c') (t - t1))
-    (hl : l1 ≤ l := by omega) (ht : t1 ≤ t := by omega) :
-    ∃ g, DetB (spec := spec) w M p o l Pre g (fun _ c' => Post c') t :=
-  jSeqKeep (R := fun _ => True)
-    (detMonoEx h1 (fun _ h => h) (fun _ _ _ ⟨s1, hk, hj⟩ => ⟨s1, hk, hj, trivial⟩))
-    (fun s1 hk => detMonoEx (h2 s1 hk) (fun _ h => h.1) (fun _ _ _ h => h)) hl ht
+private theorem jRoom_wr {E : JC w} {n : Nat} (h : JRoom E (n + 1)) :
+    Fits w (9 * (n + 1)) ∧ Fits w ((E.hp + 12) + 1 + 9 * n / w + 1) ∧
+      (E.hp + 12) + 1 + 9 * n / w + 1 < E.B :=
+  ⟨fits_mono h.1 (by omega),
+   fits_mono h.1 (by have := Nat.div_le_self (9 * n) w; omega),
+   by have := Nat.div_le_self (9 * n) w; omega⟩
 
-theorem whenNeZero_zero_det (r z : Fin numRegs) (body : List (RAMInstr numRegs)) (o : Nat)
-    (hb : BlockAt p o (whenNeZero r z body o)) {Pre : RAMCfg numRegs → Prop}
-    (hc : ∀ c, c.pc = o → Pre c → c.data.regs r = c.data.regs z)
-    (hgoto : ∀ c pc', Pre c → Pre (goto c pc')) :
-    ∃ g, DetB (spec := spec) w M p o (body.length + 2) Pre g (fun _ c' => Pre c') 2 := by
-  unfold whenNeZero at hb
-  have hNil : DetB (spec := spec) w M p (o + body.length + 2) 0 Pre (execs []) (fun _ c' => Pre c') 0 :=
-    (det_straight (spec := spec) (w := w) (M := M) (p := p) [] _ (fun _ hk => by simp at hk)).mono'
-      (fun _ _ => trivial) (fun _ _ h _ => h) le_rfl
-  exact ite_true_det (Pre := Pre) (.eq r z) body [] o hb hNil
-    (fun c hpc hp0 => by simp [condHolds, hc c hpc hp0]) (fun c _ hp0 => hgoto c _ hp0)
+local macro "jfits" : tactic =>
+  `(tactic| (
+    have _jhw := (by assumption : JC _).hw
+    have _jfh := (by assumption : JC _).hfh.1
+    try (repeat' with_reducible refine And.intro ?_ ?_)
+    all_goals try csym_fits))
 
-theorem whenNeZero_ne_det (r z : Fin numRegs) (body : List (RAMInstr numRegs)) (o lb : Nat)
-    (hb : BlockAt p o (whenNeZero r z body o)) (hlb : body.length = lb)
-    {Pre PreB Post : RAMCfg numRegs → Prop} (tB : Nat)
-    (hPost : ∀ c pc', Post c → Post (goto c pc'))
-    (hB : BlockAt p (o + 1) body →
-      ∃ gB, DetB (spec := spec) w M p (o + 1) lb PreB gB (fun _ c' => Post c') tB)
-    (hc : ∀ c, c.pc = o → Pre c → c.data.regs r ≠ c.data.regs z)
-    (hPB : ∀ c, c.pc = o → Pre c → PreB (goto c (o + 1))) :
-    ∃ g, DetB (spec := spec) w M p o (lb + 2) Pre g (fun _ c' => Post c') (tB + 2) := by
-  subst hlb; unfold whenNeZero at hb
-  have hb' : BlockAt p o ([RAMInstr.branch (.eq r z) (o + body.length + 2)] ++
-      (body ++ [RAMInstr.jump (o + (body.length + 2 + 0))])) := by simpa [iteCode] using hb
-  obtain ⟨gB, hgB⟩ := hB hb'.right.left
-  exact ite_false_det (Pre := Pre) (.eq r z) body [] o hb hPost hgB
-    (fun c hpc hp0 => by simp [condHolds, hc c hpc hp0]) hPB
+local macro "jtch" : tactic =>
+  `(tactic| (
+    have _jB := (by assumption : JC _).hfh.2
+    try (repeat' with_reducible refine And.intro ?_ ?_)
+    all_goals try (first | exact True.intro | assumption | omega)))
 
-/-- Straight-line `[.const z 0] ++ whenNeZero r z body (o + 1)` combinator. -/
-private theorem jWhenZero {o lb l t : Nat} (r z : Fin numRegs) (body : List (RAMInstr numRegs))
-    (hb : BlockAt p o ([.const z 0] ++ whenNeZero r z body (o + 1)))
-    {fp hp q0 v : Nat} {m0 : Nat → Nat} {s : Fin 12 → Nat} {bs : List (BitVec 8)}
-    {P Post : RAMCfg numRegs → Prop}
-    (hw : 64 ≤ w) (hz : z ∉ joinCoreRegs) (hzr : z ≠ r)
-    (hP_const : ∀ c, P c → P (execs [.const z 0] c))
-    (hP_goto : ∀ c pc', P c → P (goto c pc'))
-    (hPost_goto : ∀ c pc', Post c → Post (goto c pc'))
-    (hlb : body.length = lb) (hl : lb + 3 = l := by omega)
-    (h0 : v = 0 → 3 ≤ t ∧ ∀ c, JoinSt w fp hp m0 s q0 bs c → P c → Post c)
-    (hne : v ≠ 0 → BlockAt p (o + 2) body →
-      (∃ g, DetB (spec := spec) w M p (o + 2) lb
-        (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs r = v ∧ P c) g
-        (fun _ c' => Post c') (t - 3)) ∧ 3 ≤ t) :
-    ∃ g, DetB (spec := spec) w M p o l
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs r = v ∧ P c) g
-      (fun _ c' => Post c') t := by
-  obtain ⟨hbC, hbW⟩ := blkSplit hb (oB := o + 1) (by simp)
-  have hC : ∃ g, DetB (spec := spec) w M p o 1
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs r = v ∧ P c) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs r = v ∧ c'.data.regs z = 0 ∧ P c') 1 :=
-    ⟨execs [.const z 0], (det_straight [.const z 0] o hbC).mono'
-      (fun _ _ => ⟨fits_64 hw (by decide), trivial⟩)
-      (fun c _ ⟨hj, hr, hp0⟩ _ => ⟨joinSt_of_agree hj (execs_queries _ _) rfl (fun q hq => by
-          have hqz : q ≠ z := fun h => hz (h ▸ hq)
-          simp only [execs_cons, execs_nil, exec, set_regs, Function.update_of_ne hqz]),
-        by simp only [execs_cons, execs_nil, exec, set_regs, Function.update_of_ne hzr.symm, hr],
-        by simp only [execs_cons, execs_nil, exec, set_regs, Function.update_self],
-        hP_const c hp0⟩) le_rfl⟩
-  by_cases hv : v = 0
-  · obtain ⟨ht3, h0p⟩ := h0 hv
-    have hW := whenNeZero_zero_det (spec := spec) (w := w) (M := M) r z body (o + 1) hbW
-      (Pre := fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs r = v ∧ c.data.regs z = 0 ∧ P c)
-      (fun _ _ ⟨_, hr, hzc, _⟩ => by rw [hr, hv, hzc])
-      (fun c pc' ⟨hj, hr, hzc, hp0⟩ => ⟨joinSt_goto c pc' hj, hr, hzc, hP_goto c pc' hp0⟩)
-    exact detSeqEx hC (detMonoEx hW (fun _ h => h) (fun _ _ _ ⟨hj, _, _, hp0⟩ => h0p _ hj hp0))
-      rfl (by omega) (by omega)
-  · have hW := whenNeZero_ne_det (spec := spec) (w := w) (M := M) r z body (o + 1) lb hbW hlb
-      (Pre := fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs r = v ∧ c.data.regs z = 0 ∧ P c)
-      (PreB := fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs r = v ∧ P c)
-      (Post := Post) (t - 3) hPost_goto
-      (fun hbB => (hne hv (by simpa only [Nat.add_assoc] using hbB)).1)
-      (fun _ _ ⟨_, hr, hzc, _⟩ => by rw [hr, hzc]; exact hv)
-      (fun c _ ⟨hj, hr, _, hp0⟩ => ⟨joinSt_goto c _ hj, hr, hP_goto c _ hp0⟩)
-    have ht3 : 3 ≤ t := by
-      unfold whenNeZero at hbW
-      have hb' : BlockAt p (o + 1) ([RAMInstr.branch (.eq r z) (o + 1 + body.length + 2)] ++
-          (body ++ [RAMInstr.jump (o + 1 + (body.length + 2 + 0))])) := by simpa [iteCode] using hbW
-      exact (hne hv (by simpa only [List.length_singleton, Nat.add_assoc] using hb'.right.left)).2
-    exact detSeqEx hC hW rfl (by omega) (by omega)
+local macro "jr" : tactic =>
+  `(tactic| (
+    apply jRoom_mono (by assumption)
+    (try simp only [List.length_append] at *)
+    (try simp only [List.length_singleton] at *)
+    omega))
 
-theorem rdScr_det (k : Fin 12) (r : Fin numRegs) (o : Nat) (hb : BlockAt p o (rdScr k r))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hfh : Fits w (hp + 12))
-    (hr : r ≠ regFp ∧ r ≠ regHp ∧ r ≠ xW ∧ r ≠ xMask ∧ r ≠ xB ∧ r ≠ xD ∧ r ≠ xP ∧ r ≠ u5) :
-    DetB (spec := spec) w M p o 3 (JoinSt w fp hp m0 s q0 bs) (execs (rdScr k r))
-      (fun c c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs r = s k ∧
-        ∀ q : Fin numRegs, q ≠ r → q ≠ u5 → c'.data.regs q = c.data.regs q) 3 := by
-  have hsub : hp + 12 - (12 - k.val) = hp + k.val := by have := k.isLt; omega
-  obtain ⟨hrF, hrH, hrW, hrM, hrB, hrD, hrP, hr5⟩ := hr
-  refine (det_straight (rdScr k r) o hb).mono'
-    (fun c hc => by
-      det_simp [rdScr, hc.2.2.1]; exact ⟨fits_64 hw (by omega), fits_mono hfh (by omega)⟩)
-    (fun c _ hc _ => by
-      have hm : c.data.mem (hp + k.val) = s k := joinSt_mem_slot hc k
-      have hregs : ∀ q : Fin numRegs, q ≠ r → q ≠ u5 →
-          (execs (rdScr k r) c).data.regs q = c.data.regs q := fun q hqr hq5 => by
-        simp only [rdScr, execs_cons, execs_nil, exec, set_regs,
-          Function.update_of_ne hqr, Function.update_of_ne hq5]
-      refine ⟨joinSt_of_agree hc (execs_queries _ _) rfl fun q hq => by
-          simp only [joinCoreRegs, List.mem_cons, List.not_mem_nil, or_false] at hq
-          rcases hq with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-          · exact hregs _ hrF.symm (by decide)
-          · exact hregs _ hrH.symm (by decide)
-          · exact hregs _ hrW.symm (by decide)
-          · exact hregs _ hrM.symm (by decide)
-          · exact hregs _ hrB.symm (by decide)
-          · exact hregs _ hrD.symm (by decide)
-          · exact hregs _ hrP.symm (by decide),
-        by simp only [rdScr, execs_cons, execs_nil, exec, RAMBinOp.eval, set_regs, set_mem,
-            Function.update_self, Function.update_of_ne (by decide : regHp ≠ u5), hc.2.2.1, hsub, hm],
-        hregs⟩) le_rfl
-
-theorem wrScr_det (k : Fin 12) (r : Fin numRegs) (o : Nat) (hb : BlockAt p o (wrScr k r))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hfh : Fits w (hp + 12)) (hr5 : r ≠ u5) :
-    DetB (spec := spec) w M p o 3 (JoinSt w fp hp m0 s q0 bs) (execs (wrScr k r))
-      (fun c c' => JoinSt w fp hp m0 (Function.update s k (c.data.regs r)) q0 bs c' ∧
-        ∀ q : Fin numRegs, q ≠ u5 → c'.data.regs q = c.data.regs q) 3 := by
-  have hsub : hp + 12 - (12 - k.val) = hp + k.val := by have := k.isLt; omega
-  refine (det_straight (wrScr k r) o hb).mono'
-    (fun c hc => by
-      det_simp [wrScr, hc.2.2.1]; exact ⟨fits_64 hw (by omega), fits_mono hfh (by omega)⟩)
-    (fun c _ hc _ => by
-      obtain ⟨hq, hF, hH, hW, hMk, hB, hD, hP, hlow, hhd, hbits, hinv⟩ := hc
-      have hm1 : (execs (wrScr k r) c).data.mem = Function.update c.data.mem (hp + k.val) (c.data.regs r) := by
-        simp only [wrScr, execs_cons, execs_nil, exec, RAMBinOp.eval, set_regs, set_mem,
-          Function.update_self, Function.update_of_ne hr5, Function.update_of_ne (by decide : regHp ≠ u5),
-          hH, hsub]
-      have hregs : ∀ q : Fin numRegs, q ≠ u5 → (execs (wrScr k r) c).data.regs q = c.data.regs q :=
-        fun q hq5 => by simp only [wrScr, execs_cons, execs_nil, exec, set_regs, Function.update_of_ne hq5]
-      refine ⟨⟨by simp only [execs_queries, hq],
-        (hregs _ (by decide)).trans hF, (hregs _ (by decide)).trans hH,
-        (hregs _ (by decide)).trans hW, (hregs _ (by decide)).trans hMk,
-        (hregs _ (by decide)).trans hB, (hregs _ (by decide)).trans hD,
-        (hregs _ (by decide)).trans hP, ?_, ?_, ?_, ?_⟩, hregs⟩
-      · intro x hx; rw [hm1]
-        by_cases hxk : x = hp + k.val
-        · subst hxk; rw [Function.update_self, mscr_slot, Function.update_self]
-        · rw [Function.update_of_ne hxk, hlow x hx]; unfold mscr
-          split_ifs with h1 h2
-          · rfl
-          · rw [Function.update_of_ne (fun he => by have := congrArg Fin.val he; dsimp at this; omega)]
-          · rfl
-      · rw [hm1, Function.update_of_ne (by have := k.isLt; omega)]; exact hhd
-      · intro i hi; rw [hm1, ← hbits i hi]; unfold sb
-        rw [Function.update_of_ne (by have := k.isLt; have := Nat.zero_le (i / w); omega)]
-      · rw [hm1, Function.update_of_ne (by have := k.isLt; have := Nat.zero_le (9 * bs.length / w); omega)]
-        exact hinv) le_rfl
-
-theorem openJoin_det (dst o : Nat) (hb : BlockAt p o (openJoin w dst))
-    (fp hp hb0 : Nat) (m0 : Nat → Nat) (q0 f0 : Nat) (parts : PartsData)
-    (L : PartsAt w fp hp hb0 dst m0 parts) (hw : 64 ≤ w) (hfh : Fits w (hp + 13)) :
-    ∃ (s0 : Fin 12 → Nat) (g : RAMCfg numRegs → RAMCfg numRegs),
-      OptAt (BytesAt w hb0 hp m0) hp m0 (s0 slotV1Opt) parts.1 ∧
-      OptAt (VnAt w hb0 hp m0) hp m0 (s0 slotVnOpt) parts.2.1 ∧
-      OptAt (ChainAt w hb0 hp m0) hp m0 (s0 slotChOpt) parts.2.2 ∧
-      DetB (spec := spec) w M p o 32 (ProPre fp hp m0 q0 f0) g
-        (fun _ c' => JoinSt w fp hp m0 s0 q0 [] c') 32 := by
-  obtain ⟨hdst, hhb, p0, p1, hp0, hp1, hm_arg, hm_p0, hV1, hVn, hCh⟩ := L
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 18) hb (by simp)
-  let s0 : Fin 12 → Nat := fun k =>
-    if k.val = 0 then m0 p0 else if k.val = 1 then m0 p1
-    else if k.val = 2 then m0 (p1 + 1) else m0 (hp + k.val)
-  have hm_eq : Function.update (Function.update (Function.update m0 hp (m0 p0)) (hp + 1) (m0 p1))
-      (hp + 2) (m0 (p1 + 1)) = mscr m0 hp s0 := by
-    funext a
-    by_cases h2 : a = hp + 2
-    · subst h2; simp [mscr, s0]
-    · rw [Function.update_of_ne h2]
-      by_cases h1 : a = hp + 1
-      · subst h1; simp [mscr, s0]
-      · rw [Function.update_of_ne h1]
-        by_cases h0 : a = hp
-        · subst h0; simp [mscr, s0]
-        · rw [Function.update_of_ne h0]; unfold mscr s0
-          split_ifs with ha hk k0 k1 k2
-          · rfl
-          · dsimp at k0; omega
-          · dsimp at k1; omega
-          · dsimp at k2; omega
-          · exact congrArg m0 (by dsimp; omega)
-          · rfl
-  have h1 : DetB (spec := spec) w M p o 18 (ProPre fp hp m0 q0 f0) (execs (initScr dst))
-      (fun _ c' => ProPre fp (hp + 12) (mscr m0 hp s0) q0 f0 c') 18 :=
-    (det_straight (initScr dst) o hb1).mono'
-      (fun c ⟨_, hF, hH, hm, _⟩ => by
-        det_simp [initScr, ldArg, step1, hF, hH, hm, hm_arg, hm_p0,
-          show p0 + 1 ≠ hp by omega, show p1 ≠ hp by omega, show p1 + 1 ≠ hp by omega,
-          show p1 + 1 ≠ hp + 1 by omega]
-        exact ⟨fits_mono hfh (by omega), fits_mono hfh (by omega), fits_64 hw (by decide),
-          fits_mono hfh (by omega), fits_64 hw (by decide), fits_mono hfh (by omega),
-          fits_mono hfh (by omega), fits_mono hfh (by omega), fits_64 hw (by decide),
-          fits_mono hfh (by omega)⟩)
-      (fun c _ ⟨hq, hF, hH, hm, hFf⟩ _ => ⟨by simp only [execs_queries, hq],
-        by det_simp [initScr, ldArg, step1, hF],
-        by det_simp [initScr, ldArg, step1, hH],
-        by det_simp [initScr, ldArg, step1, hF, hH, hm, hm_arg, hm_p0,
-             show p0 + 1 ≠ hp by omega, show p1 ≠ hp by omega, show p1 + 1 ≠ hp by omega,
-             show p1 + 1 ≠ hp + 1 by omega]
-           rw [show hp + 1 + 1 = hp + 2 by omega]; exact hm_eq,
-        by det_simp [initScr, ldArg, step1, hFf]⟩) le_rfl
-  obtain ⟨_, h2⟩ := openOut_det (spec := spec) (M := M) (o + 18) hb2 fp (hp + 12)
-    (mscr m0 hp s0) q0 f0 hw hfh
-  exact ⟨s0, _, hV1, hVn, hCh, (det_seq h1 h2 (fun _ _ _ hq => hq)).mono' (fun _ h => h)
-    (fun _ _ _ hq => hq.2) le_rfl⟩
-
-theorem closeJoin_det (dst o : Nat) (hb : BlockAt p o (closeClamp spqrJoinCap dst))
-    (fp hp hb0 : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hdst : fp + dst < hb0) (hhb : hb0 ≤ hp)
-    (hfL : Fits w (9 * bs.length + 1)) (hfh : Fits w ((hp + 12) + 9 * bs.length / w + 2)) :
-    ∃ g, DetB (spec := spec) w M p o 27 (JoinSt w fp hp m0 s q0 bs) g
-      (fun _ c' =>
-        c'.queries = q0 ∧ c'.data.regs regFp = fp ∧
-        c'.data.regs regHp = (hp + 12) + 1 +
-          wordsFor w (9 * (bs.take spqrJoinCap).length + 1) ∧
-        (∀ x, x < hp → x ≠ fp + dst → c'.data.mem x = m0 x) ∧
-        c'.data.mem (fp + dst) = hp + 12 ∧
-        BlobAt w c'.data.mem hb0 (c'.data.regs regHp) (hp + 12)
-          (BitCodec.encode (bs.take spqrJoinCap))) 27 := by
-  obtain ⟨g, hg⟩ := closeClamp_det (spec := spec) (M := M) spqrJoinCap dst o hb fp (hp + 12) hb0
-    (mscr m0 hp s) q0 bs hw hdst (by omega) (fits_64 hw (by unfold spqrJoinCap; decide)) hfL hfh
-  exact ⟨g, hg.mono' (fun _ h => h) (fun _ _ _ ⟨hq, hF, hH, hlow, hdst_eq, hm1, hlo, hhi, hunp⟩ =>
-    ⟨hq, hF, hH, fun x hx hne => by rw [hlow x (by omega) hne, mscr_lt hx],
-     hdst_eq, hm1, hlo, by rw [hH]; exact hhi, hunp⟩) le_rfl⟩
-
-/-! ## 5. Substructure length bounds, navigation combinators, and length calculators -/
-
-theorem cellPtr_succ_right (mem : Nat → Nat) :
+private theorem cellPtr_succ_right (mem : Nat → Nat) :
     ∀ (ptr d : Nat), cellPtr mem ptr (d + 1) = mem (cellPtr mem ptr d + 1)
   | _, 0 => rfl
   | ptr, d + 1 => cellPtr_succ_right mem (mem (ptr + 1)) d
 
-theorem encDirRaw_len_le {hb0 hp : Nat} {m0 : Nat → Nat} {pDir : Nat} {d : DirData}
-    (hd : DirAt w hb0 hp m0 pDir d) : 9 * (encDirRaw d).length + 200 ≤ dirExtra d := by
-  obtain ⟨_, _, _, _, _, _, _, hctr, _⟩ := hd
-  have hc := encU32Field_len_le 0x08#8 hctr.2.1
-  have hn := encBytesField_len_le 0x12#8 d.2.1
-  have hpv := encBytesField_len_le 0x1a#8 (encPrev d.2.2.1 d.2.2.2)
-  rw [encPrev_length] at hpv; simp only [encDirRaw, List.length_append, dirExtra] at *; omega
+private theorem take_succ_flatMap {α β : Type} (f : α → List β) (xs : List α) {d : Nat} (hd : d < xs.length) :
+    (xs.take (d + 1)).flatMap f = (xs.take d).flatMap f ++ f xs[d] := by
+  rw [List.take_add_one, List.getElem?_eq_getElem hd, Option.toList_some, List.flatMap_append, List.flatMap_singleton]
 
-theorem encOptDir_len_le {hb0 hp : Nat} {m0 : Nat → Nat} {pOpt : Nat} {d? : Option DirData}
-    (hd : OptAt (DirAt w hb0 hp m0) hp m0 pOpt d?) (tag : BitVec 8) :
-    9 * (encOptDir tag d?).length ≤ optDirExtra d? - 90 := by
-  cases d? with
-  | none => simp [encOptDir, optDirExtra]
-  | some d =>
-    have := encDirRaw_len_le hd.2.2; have := encSubMsg_len_le tag (encDirRaw d)
-    simp only [encOptDir, optDirExtra] at *; omega
+private theorem take_flatMap_len_le {α β : Type} (f : α → List β) (xs : List α) (n : Nat) :
+    ((xs.take n).flatMap f).length ≤ (xs.flatMap f).length := by
+  conv_rhs => rw [← List.take_append_drop n xs]
+  simp only [List.flatMap_append, List.length_append]; exact Nat.le_add_right _ _
 
-theorem encLinkRaw_len_le {hb0 hp : Nat} {m0 : Nat → Nat} {pLk : Nat} {lk : LinkData}
-    (hlk : LinkAt w hb0 hp m0 pLk lk) :
-    9 * (encSubMsg 0x1a#8 (encLinkRaw lk)).length ≤ linkExtra lk ∧
-    9 * (encLinkRaw lk).length + 100 ≤ linkExtra lk := by
-  have := encOptDir_len_le hlk.2.1 0x0a#8; have := encOptDir_len_le hlk.2.2 0x12#8
-  have := encSubMsg_len_le 0x1a#8 (encLinkRaw lk)
-  simp only [encLinkRaw, List.length_append, linkExtra] at *; omega
-
-theorem encLinks_take_succ (lks : List LinkData) {d : Nat} (hd : d < lks.length) :
-    encLinks (lks.take (d + 1)) = encLinks (lks.take d) ++ encSubMsg 0x1a#8 (encLinkRaw lks[d]) := by
-  unfold encLinks
-  rw [List.take_add_one, List.getElem?_eq_getElem hd, Option.toList_some, List.flatMap_append,
-    List.flatMap_singleton]
-
-private theorem step0_j_det (o ptr : Nat) (hb : BlockAt p o step0)
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hptr : ptr < hp) :
-    DetB (spec := spec) w M p o 1
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) (execs step0)
-      (fun c c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs u1 = m0 ptr ∧
-        c'.data.regs xF = c.data.regs xF) 1 :=
-  (det_straight step0 o hb).mono' (fun _ _ => ⟨trivial, trivial⟩)
-    (fun c _ ⟨hc, hu1⟩ _ => ⟨joinSt_regOnly hc (by rfl),
-      by det_simp [step0, hu1, joinSt_mem_lt hc hptr], by det_simp [step0]⟩) le_rfl
-
-private theorem step1_j_det (o ptr : Nat) (hb : BlockAt p o step1)
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hptr : ptr + 1 < hp) (hfh : Fits w (hp + 12)) :
-    DetB (spec := spec) w M p o 3
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) (execs step1)
-      (fun c c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs u1 = m0 (ptr + 1) ∧
-        c'.data.regs xF = c.data.regs xF) 3 :=
-  (det_straight step1 o hb).mono'
-    (fun _ ⟨_, hu1⟩ => by det_simp [step1, hu1]; exact ⟨fits_64 hw (by decide), fits_mono hfh (by omega)⟩)
-    (fun c _ ⟨hc, hu1⟩ _ => ⟨joinSt_regOnly hc (by rfl),
-      by det_simp [step1, hu1, joinSt_mem_lt hc hptr], by det_simp [step1]⟩) le_rfl
-
-private theorem loadU32_j_det (o ptr u : Nat) (hb : BlockAt p o maskLoad32)
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hu : U32At hp m0 ptr u) (hfh : Fits w (hp + 12)) :
-    DetB (spec := spec) w M p o 7
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) (execs maskLoad32)
-      (fun c c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = u ∧
-        c'.data.regs xF = c.data.regs xF) 7 := by
-  obtain ⟨hptr, hu_lt, hmod⟩ := hu
-  have hm32 : m0 (ptr + 1) &&& (2 ^ 32 - 1) = u := by rw [and_two_pow_sub_one, hmod]
-  exact (det_straight maskLoad32 o hb).mono'
-    (fun c ⟨hc, hu1⟩ => by
-      det_simp [maskLoad32, hu1, joinSt_mem_lt hc hptr, shl_32, hm32]
-      exact ⟨fits_64 hw (by decide), fits_mono hfh (by omega), fits_64 hw (by decide),
-        fits_64 hw (by decide), fits_64 hw (by decide), fits_64 hw (lt_trans hu_lt (by decide))⟩)
-    (fun c _ ⟨hc, hu1⟩ _ => ⟨joinSt_regOnly hc (by rfl),
-      by det_simp [maskLoad32, hu1, joinSt_mem_lt hc hptr, shl_32, hm32],
-      by det_simp [maskLoad32]⟩) le_rfl
-
-private theorem lenBlob_j_det (o ptr hb0 : Nat) (hb : BlockAt p o lenBlob)
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs src : List (BitVec 8))
-    (hw : 64 ≤ w) (hsrc : BytesAt w hb0 hp m0 ptr src) :
-    DetB (spec := spec) w M p o 5
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) (execs lenBlob)
-      (fun c c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = src.length ∧
-        c'.data.regs xF = c.data.regs xF) 5 := by
-  obtain ⟨hblob, hfS⟩ := hsrc; obtain ⟨hLv, _, hhi⟩ := blob_facts (by omega) hblob
-  have hptr : ptr < hp := by have := Nat.zero_le (9 * src.length / w); omega
-  have hdiv : (9 * src.length + 1 - 1) / 9 = src.length := by omega
-  exact (det_straight lenBlob o hb).mono'
-    (fun c ⟨hc, hu1⟩ => by
-      det_simp [lenBlob, hu1, joinSt_mem_lt hc hptr, hLv, hdiv]
-      exact ⟨fits_64 hw (by decide), fits_mono hfS (by omega), fits_64 hw (by decide),
-        fits_mono hfS (by omega)⟩)
-    (fun c _ ⟨hc, hu1⟩ _ => ⟨joinSt_regOnly hc (by rfl),
-      by det_simp [lenBlob, hu1, joinSt_mem_lt hc hptr, hLv, hdiv],
-      by det_simp [lenBlob]⟩) le_rfl
-
-private theorem m64_j_det (o n : Nat) (hb : BlockAt p o m64Code)
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) :
-    DetB (spec := spec) w M p o 7
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = n) (execs m64Code)
-      (fun c c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = n % 2 ^ 64 ∧
-        c'.data.regs xF = c.data.regs xF) 7 := by
-  have hm64 : n &&& (2 ^ 64 - 1) = n % 2 ^ 64 := and_two_pow_sub_one n 64
-  exact (det_straight m64Code o hb).mono'
-    (fun _ ⟨_, hA⟩ => by
-      det_simp [m64Code, hA, shl_32, mul_mask_64, hm64]
-      exact ⟨fits_64 hw (by decide), fits_64 hw (by decide), fits_64 hw (by decide),
-        fits_64 hw (by decide), fits_64 hw (by decide), fits_64 hw (by decide),
-        fits_64 hw (Nat.mod_lt _ (by decide))⟩)
-    (fun c _ ⟨hc, hA⟩ _ => ⟨joinSt_regOnly hc (by rfl),
-      by det_simp [m64Code, hA, shl_32, mul_mask_64, hm64], by det_simp [m64Code]⟩) le_rfl
-
-private theorem loadU64_j_det (o ptr u : Nat) (hb : BlockAt p o loadU64)
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hu : U64At hp m0 ptr u) (hfh : Fits w (hp + 12)) :
-    DetB (spec := spec) w M p o 10
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) (execs loadU64)
-      (fun c c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = u ∧
-        c'.data.regs xF = c.data.regs xF) 10 := by
-  obtain ⟨hptr, _, hmod⟩ := hu
-  have h1 : DetB (spec := spec) w M p o 3
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr)
-      (execs [.const u5 1, .bin .add u1 u1 u5, .load xA u1])
-      (fun c c' => (JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = m0 (ptr + 1)) ∧
-        c'.data.regs xF = c.data.regs xF) 3 :=
-    (det_straight [.const u5 1, .bin .add u1 u1 u5, .load xA u1] o hb.left).mono'
-      (fun _ ⟨_, hu1⟩ => by det_simp [hu1]; exact ⟨fits_64 hw (by decide), fits_mono hfh (by omega)⟩)
-      (fun c _ ⟨hc, hu1⟩ _ => ⟨⟨joinSt_regOnly hc (by rfl),
-        by det_simp [hu1, joinSt_mem_lt hc hptr]⟩, by det_simp []⟩) le_rfl
-  exact (det_seq h1 (m64_j_det (o + 3) (m0 (ptr + 1)) hb.right fp hp m0 s q0 bs hw)
-    (fun _ _ _ hq => hq.1)).mono' (fun _ h => h)
-    (fun _ _ _ ⟨⟨_, hF1⟩, hj2, hA2, hF2⟩ => ⟨hj2, by rw [hA2, hmod], hF2.trans hF1⟩) le_rfl
-
-private theorem sext32_j_det (o u : Nat) (hb : BlockAt p o sext32Code)
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hu : u < 2 ^ 32) :
-    DetB (spec := spec) w M p o 10
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = u) (execs sext32Code)
-      (fun c c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = sext32 u ∧
-        c'.data.regs xF = c.data.regs xF) 10 := by
-  have hev := sext32_eval hu; have hlt := sext32_lt hu
-  have hsr : u >>> 31 ≤ 1 := by rw [Nat.shiftRight_eq_div_pow]; omega
-  have hmul_lt : (u >>> 31) * (2 ^ 32 - 1) < 2 ^ 32 := by
-    rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hsr with h | h <;> simp [h]
-  have hshl_lt : ((u >>> 31) * (2 ^ 32 - 1)) <<< 32 < 2 ^ 64 := by
-    rw [Nat.shiftLeft_eq]; rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hsr with h | h <;> simp [h]
-  exact (det_straight sext32Code o hb).mono'
-    (fun _ ⟨_, hA⟩ => by
-      det_simp [sext32Code, hA, shl_32, hev]
-      exact ⟨fits_64 hw (by decide), fits_64 hw (lt_of_le_of_lt hsr (by decide)),
-        fits_64 hw (by decide), fits_64 hw (by decide), fits_64 hw (by decide),
-        fits_64 hw (by decide), fits_64 hw (lt_trans hmul_lt (by decide)),
-        fits_64 hw (by decide), fits_64 hw hshl_lt, fits_64 hw hlt⟩)
-    (fun c _ ⟨hc, hA⟩ _ => ⟨joinSt_regOnly hc (by rfl),
-      by det_simp [sext32Code, hA, shl_32, hev], by det_simp [sext32Code]⟩) le_rfl
-
-/-- Lift `c.data.regs xF = acc` through any `DetB` preserving `xF`. -/
-private theorem jLiftF2 {o n t acc : Nat} {A B C D : RAMCfg numRegs → Prop}
-    {g : RAMCfg numRegs → RAMCfg numRegs}
-    (h : DetB (spec := spec) w M p o n (fun c => A c ∧ B c) g
-      (fun c c' => C c' ∧ D c' ∧ c'.data.regs xF = c.data.regs xF) t) :
-    ∃ g', DetB (spec := spec) w M p o n (fun c => A c ∧ B c ∧ c.data.regs xF = acc) g'
-      (fun _ c' => C c' ∧ D c' ∧ c'.data.regs xF = acc) t :=
-  detLiftEx h (fun _ ⟨ha, hb, _⟩ => ⟨ha, hb⟩) (fun _ _ ⟨_, _, hF⟩ ⟨hc, hd, hF'⟩ => ⟨hc, hd, hF'.trans hF⟩)
-
-/-- Drop the third conjunct (typically `xF` preservation) from a `DetB`. -/
-private theorem jDrop3 {o n t : Nat} {Pre : RAMCfg numRegs → Prop}
-    {C D : RAMCfg numRegs → Prop} {E : RAMCfg numRegs → RAMCfg numRegs → Prop}
-    {g : RAMCfg numRegs → RAMCfg numRegs}
-    (h : DetB (spec := spec) w M p o n Pre g (fun c c' => C c' ∧ D c' ∧ E c c') t) :
-    ∃ g', DetB (spec := spec) w M p o n Pre g' (fun _ c' => C c' ∧ D c') t :=
-  detLiftEx h (fun _ h => h) (fun _ _ _ ⟨hc, hd, _⟩ => ⟨hc, hd⟩)
-
-/-- CPS navigation combinators: prepend `rdScr`/`wrScr`/`step0`/`step1` top-down onto a continuation. -/
-private theorem jPreRdF {o l t : Nat} (k : Fin 12) {fp hp acc acc' ptr q0 : Nat}
-    {m0 : Nat → Nat} {s : Fin 12 → Nat} {bs : List (BitVec 8)} {Post : RAMCfg numRegs → Prop}
-    {rest : List (RAMInstr numRegs)} (hb : BlockAt p o (rdScr k u1 ++ rest))
-    (hw : 64 ≤ w) (hfh : Fits w (hp + 12)) (hs : s k = ptr) (hf : acc = acc' := by rfl)
-    (h : BlockAt p (o + 3) rest → ∃ g, DetB (spec := spec) w M p (o + 3) (l - 3)
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr ∧ c.data.regs xF = acc') g
-      (fun _ c' => Post c') (t - 3))
-    (hl : 3 ≤ l := by omega) (ht : 3 ≤ t := by omega) :
-    ∃ g, DetB (spec := spec) w M p o l
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xF = acc) g (fun _ c' => Post c') t := by
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 3) hb (by simp)
-  exact jSeq (detLiftEx (rdScr_det k u1 o hb1 fp hp m0 s q0 bs hw hfh (by decide))
-    (fun _ h => h.1) (fun _ _ ⟨_, hF⟩ ⟨hj, hu1, hr⟩ =>
-      ⟨hj, hu1.trans hs, by rw [hr xF (by decide) (by decide), hF, hf]⟩)) (h hb2) hl ht
-
-private theorem jPreS0F {o l t : Nat} {fp hp acc ptr q0 : Nat}
-    {m0 : Nat → Nat} {s : Fin 12 → Nat} {bs : List (BitVec 8)} {Post : RAMCfg numRegs → Prop}
-    {rest : List (RAMInstr numRegs)} (hb : BlockAt p o (step0 ++ rest)) (hptr : ptr < hp)
-    (h : BlockAt p (o + 1) rest → ∃ g, DetB (spec := spec) w M p (o + 1) (l - 1)
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = m0 ptr ∧ c.data.regs xF = acc) g
-      (fun _ c' => Post c') (t - 1))
-    (hl : 1 ≤ l := by omega) (ht : 1 ≤ t := by omega) :
-    ∃ g, DetB (spec := spec) w M p o l
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr ∧ c.data.regs xF = acc) g
-      (fun _ c' => Post c') t := by
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 1) hb (by simp)
-  exact jSeq (detLiftEx (step0_j_det o ptr hb1 fp hp m0 s q0 bs hptr)
-    (fun _ ⟨hj, hu1, _⟩ => ⟨hj, hu1⟩)
-    (fun _ _ ⟨_, _, hF⟩ ⟨hj, hu1, hF'⟩ => ⟨hj, hu1, hF'.trans hF⟩)) (h hb2) hl ht
-
-private theorem jPreS1F {o l t : Nat} {fp hp acc ptr pNext q0 : Nat}
-    {m0 : Nat → Nat} {s : Fin 12 → Nat} {bs : List (BitVec 8)} {Post : RAMCfg numRegs → Prop}
-    {rest : List (RAMInstr numRegs)} (hb : BlockAt p o (step1 ++ rest))
-    (hw : 64 ≤ w) (hptr : ptr + 1 < hp) (hfh : Fits w (hp + 12)) (hm : m0 (ptr + 1) = pNext := by rfl)
-    (h : BlockAt p (o + 3) rest → ∃ g, DetB (spec := spec) w M p (o + 3) (l - 3)
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pNext ∧ c.data.regs xF = acc) g
-      (fun _ c' => Post c') (t - 3))
-    (hl : 3 ≤ l := by omega) (ht : 3 ≤ t := by omega) :
-    ∃ g, DetB (spec := spec) w M p o l
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr ∧ c.data.regs xF = acc) g
-      (fun _ c' => Post c') t := by
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 3) hb (by simp)
-  exact jSeq (detLiftEx (step1_j_det o ptr hb1 fp hp m0 s q0 bs hw hptr hfh)
-    (fun _ ⟨hj, hu1, _⟩ => ⟨hj, hu1⟩)
-    (fun _ _ ⟨_, _, hF⟩ ⟨hj, hu1, hF'⟩ => ⟨hj, hu1.trans hm, hF'.trans hF⟩)) (h hb2) hl ht
-
-private theorem jPreWrInit0 {o l t : Nat} (k : Fin 12) {fp hp ptr q0 : Nat}
-    {m0 : Nat → Nat} {s : Fin 12 → Nat} {bs : List (BitVec 8)} {Post : RAMCfg numRegs → Prop}
-    {rest : List (RAMInstr numRegs)} (hb : BlockAt p o (wrScr k u1 ++ ([.const xF 0] ++ rest)))
-    (hw : 64 ≤ w) (hfh : Fits w (hp + 12))
-    (h : BlockAt p (o + 4) rest → ∃ g, DetB (spec := spec) w M p (o + 4) (l - 4)
-      (fun c => JoinSt w fp hp m0 (Function.update s k ptr) q0 bs c ∧
-        c.data.regs u1 = ptr ∧ c.data.regs xF = 0) g (fun _ c' => Post c') (t - 4))
-    (hl : 4 ≤ l := by omega) (ht : 4 ≤ t := by omega) :
-    ∃ g, DetB (spec := spec) w M p o l
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) g (fun _ c' => Post c') t := by
-  obtain ⟨hbW, hbR1⟩ := blkSplit (oB := o + 3) hb (by simp)
-  obtain ⟨hbC, hbR2⟩ := blkSplit (oB := o + 4) hbR1 (by simp)
-  have d1 : ∃ g, DetB (spec := spec) w M p o 3
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) g
-      (fun _ c' => JoinSt w fp hp m0 (Function.update s k ptr) q0 bs c' ∧ c'.data.regs u1 = ptr) 3 :=
-    detLiftEx (wrScr_det k u1 o hbW fp hp m0 s q0 bs hw hfh (by decide))
-      (fun _ h => h.1) (fun _ _ ⟨_, hu1⟩ ⟨hj, hr⟩ =>
-        ⟨by simpa [hu1] using hj, by rw [hr u1 (by decide), hu1]⟩)
-  have d2 : ∃ g, DetB (spec := spec) w M p (o + 3) 1
-      (fun c => JoinSt w fp hp m0 (Function.update s k ptr) q0 bs c ∧ c.data.regs u1 = ptr) g
-      (fun _ c' => JoinSt w fp hp m0 (Function.update s k ptr) q0 bs c' ∧
-        c'.data.regs u1 = ptr ∧ c'.data.regs xF = 0) 1 :=
-    ⟨execs [.const xF 0], (det_straight [.const xF 0] (o + 3) hbC).mono'
-      (fun _ _ => ⟨fits_64 hw (by decide), trivial⟩)
-      (fun c _ ⟨hj, hu1⟩ _ => ⟨joinSt_regOnly hj (by rfl), by det_simp [hu1], by det_simp []⟩) le_rfl⟩
-  exact jSeq (detSeqEx d1 d2 rfl rfl le_rfl) (h hbR2) hl ht
-
-private theorem jPreRd {o l t : Nat} (k : Fin 12) {fp hp ptr q0 : Nat}
-    {m0 : Nat → Nat} {s : Fin 12 → Nat} {bs : List (BitVec 8)} {Post : RAMCfg numRegs → Prop}
-    {rest : List (RAMInstr numRegs)} (hb : BlockAt p o (rdScr k u1 ++ rest))
-    (hw : 64 ≤ w) (hfh : Fits w (hp + 12)) (hs : s k = ptr)
-    (h : BlockAt p (o + 3) rest → ∃ g, DetB (spec := spec) w M p (o + 3) (l - 3)
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) g (fun _ c' => Post c') (t - 3))
-    (hl : 3 ≤ l := by omega) (ht : 3 ≤ t := by omega) :
-    ∃ g, DetB (spec := spec) w M p o l (JoinSt w fp hp m0 s q0 bs) g (fun _ c' => Post c') t := by
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 3) hb (by simp)
-  exact jSeq (detLiftEx (rdScr_det k u1 o hb1 fp hp m0 s q0 bs hw hfh (by decide))
-    (fun _ h => h) (fun _ _ _ ⟨hj, hu1, _⟩ => ⟨hj, hu1.trans hs⟩)) (h hb2) hl ht
-
-private theorem jPreWr {o l t : Nat} (k : Fin 12) {fp hp ptr q0 : Nat}
-    {m0 : Nat → Nat} {s : Fin 12 → Nat} {bs : List (BitVec 8)} {Post : RAMCfg numRegs → Prop}
-    {rest : List (RAMInstr numRegs)} (hb : BlockAt p o (wrScr k u1 ++ rest))
-    (hw : 64 ≤ w) (hfh : Fits w (hp + 12))
-    (h : BlockAt p (o + 3) rest → ∃ g, DetB (spec := spec) w M p (o + 3) (l - 3)
-      (fun c => JoinSt w fp hp m0 (Function.update s k ptr) q0 bs c ∧ c.data.regs u1 = ptr) g
-      (fun _ c' => Post c') (t - 3))
-    (hl : 3 ≤ l := by omega) (ht : 3 ≤ t := by omega) :
-    ∃ g, DetB (spec := spec) w M p o l
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) g (fun _ c' => Post c') t := by
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 3) hb (by simp)
-  exact jSeq (detLiftEx (wrScr_det k u1 o hb1 fp hp m0 s q0 bs hw hfh (by decide))
-    (fun _ h => h.1) (fun _ _ ⟨_, hu1⟩ ⟨hj, hr⟩ =>
-      ⟨by simpa [hu1] using hj, by rw [hr u1 (by decide), hu1]⟩)) (h hb2) hl ht
-
-private theorem jPreS0 {o l t : Nat} {fp hp ptr q0 : Nat}
-    {m0 : Nat → Nat} {s : Fin 12 → Nat} {bs : List (BitVec 8)} {Post : RAMCfg numRegs → Prop}
-    {rest : List (RAMInstr numRegs)} (hb : BlockAt p o (step0 ++ rest)) (hptr : ptr < hp)
-    (h : BlockAt p (o + 1) rest → ∃ g, DetB (spec := spec) w M p (o + 1) (l - 1)
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = m0 ptr) g (fun _ c' => Post c') (t - 1))
-    (hl : 1 ≤ l := by omega) (ht : 1 ≤ t := by omega) :
-    ∃ g, DetB (spec := spec) w M p o l
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) g (fun _ c' => Post c') t := by
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 1) hb (by simp)
-  exact jSeq (detLiftEx (step0_j_det o ptr hb1 fp hp m0 s q0 bs hptr)
-    (fun _ h => h) (fun _ _ _ ⟨hj, hu1, _⟩ => ⟨hj, hu1⟩)) (h hb2) hl ht
-
-private theorem jPreS1 {o l t : Nat} {fp hp ptr pNext q0 : Nat}
-    {m0 : Nat → Nat} {s : Fin 12 → Nat} {bs : List (BitVec 8)} {Post : RAMCfg numRegs → Prop}
-    {rest : List (RAMInstr numRegs)} (hb : BlockAt p o (step1 ++ rest))
-    (hw : 64 ≤ w) (hptr : ptr + 1 < hp) (hfh : Fits w (hp + 12)) (hm : m0 (ptr + 1) = pNext := by rfl)
-    (h : BlockAt p (o + 3) rest → ∃ g, DetB (spec := spec) w M p (o + 3) (l - 3)
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pNext) g (fun _ c' => Post c') (t - 3))
-    (hl : 3 ≤ l := by omega) (ht : 3 ≤ t := by omega) :
-    ∃ g, DetB (spec := spec) w M p o l
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) g (fun _ c' => Post c') t := by
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 3) hb (by simp)
-  exact jSeq (detLiftEx (step1_j_det o ptr hb1 fp hp m0 s q0 bs hw hptr hfh)
-    (fun _ h => h) (fun _ _ _ ⟨hj, hu1, _⟩ => ⟨hj, hu1.trans hm⟩)) (h hb2) hl ht
-
-@[expose] def VarLenInv (w fp hp n acc : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat)
-    (q0 : Nat) (bs : List (BitVec 8)) (k : Nat) (c : RAMCfg numRegs) : Prop :=
-  let N := (leb n).length
-  k ≤ N ∧ JoinSt w fp hp m0 s q0 bs c ∧
-    c.data.regs xA = n / 128 ^ (N - k) ∧ c.data.regs xF = acc + (N - k) ∧
-    c.data.regs xE = 0 ∧ (c.data.regs xS = 0 ↔ k = 0)
-
-private theorem varLen_det (oV n acc : Nat) (hb : BlockAt p oV (varLenCode oV))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hfn : Fits w n) (hfF : Fits w (acc + (leb n).length)) :
-    ∃ g, DetB (spec := spec) w M p oV 9
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = n ∧ c.data.regs xF = acc) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xF = acc + (leb n).length)
-      (7 * (leb n).length + 3) := by
-  obtain ⟨hv_pos, _, hv_last, hv_cont⟩ := (leb_facts n).1
-  let N := (leb n).length
-  obtain ⟨hbr, hbody, hj⟩ := loopParts 5 hb.right
-  have hInit : ∃ g, DetB (spec := spec) w M p oV 2
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = n ∧ c.data.regs xF = acc) g
-      (fun _ c' => VarLenInv w fp hp n acc m0 s q0 bs N c') 2 :=
-    ⟨execs [.const xS 1, .const xE 0], (det_straight [.const xS 1, .const xE 0] oV hb.left).mono'
-      (fun _ _ => ⟨fits_64 hw (by decide), fits_64 hw (by decide), trivial⟩)
-      (fun c _ ⟨hc, hA, hFf⟩ _ => by
-        simp only [VarLenInv, N, Nat.sub_self, pow_zero, Nat.div_one, Nat.add_zero]
-        exact ⟨le_rfl, joinSt_regOnly hc (by rfl), by det_simp [hA], by det_simp [hFf],
-          by det_simp [], by det_simp []; exact ⟨fun h => absurd h (by decide), fun h => absurd h (by omega)⟩⟩) le_rfl⟩
-  have hBody : ∀ k, ∃ fn, DetB (spec := spec) w M p (oV + 2 + 1) 5
-      (VarLenInv w fp hp n acc m0 s q0 bs (k + 1)) fn
-      (fun _ c' => VarLenInv w fp hp n acc m0 s q0 bs k c') 5 := fun k => by
-    by_cases hk : k < N
-    swap
-    · exact detVacEx fun _ hc => by have := hc.1; omega
-    let d := (leb n).length - (k + 1)
-    have hd1 : d + 1 = (leb n).length - k := by omega
-    have hshr : (n / 128 ^ ((leb n).length - (k + 1))) >>> 7 = n / 128 ^ (d + 1) := by
-      show (n / 128 ^ d) >>> 7 = n / 128 ^ (d + 1)
-      rw [Nat.shiftRight_eq_div_pow, show 2 ^ 7 = 128 from rfl, Nat.div_div_eq_div_mul, ← Nat.pow_succ]
-    refine ⟨execs varLenBody, (det_straight varLenBody (oV + 2 + 1) hbody).mono'
-      (fun _ ⟨_, _, hA, hFf, _, _⟩ => by
-        det_simp [varLenBody, hA, hFf, hshr]
-        exact ⟨fits_64 hw (by decide), fits_mono hfF (by omega),
-          fits_64 hw (by decide), fits_mono hfn (Nat.div_le_self _ _)⟩)
-      (fun c _ ⟨_, hc, hA, hFf, hE, _⟩ _ => by
-        refine ⟨by omega, joinSt_regOnly hc (by rfl),
-          by det_simp [varLenBody, hA, hshr, hd1],
-          by det_simp [varLenBody, hFf]; omega,
-          by det_simp [varLenBody, hE], ?_⟩
-        det_simp [varLenBody, hA, hshr]
-        rcases Nat.eq_zero_or_pos k with rfl | hkpos
-        · simp only [iff_true]; rw [Nat.pow_succ, ← Nat.div_div_eq_div_mul]
-          exact Nat.div_eq_of_lt hv_last
-        · simp only [show k ≠ 0 by omega, iff_false]
-          have := hv_cont d (by dsimp only [d] at *; omega)
-          rw [Nat.pow_succ, ← Nat.div_div_eq_div_mul]; omega) le_rfl⟩
-  have hLoop := det_loopK (spec := spec) (w := w) (M := M) (p := p) (fun _ => 5) (.eq xS xE)
-    (VarLenInv w fp hp n acc m0 s q0 bs) (fun c => acc + N - c.data.regs xF) hbr hj
-    (fun _ c pc' h => ⟨h.1, joinSt_goto c pc' h.2.1, h.2.2⟩)
-    (fun _ _ hc => by simp [condHolds, hc.2.2.2.2.1, (hc.2.2.2.2.2).2 rfl])
-    (fun _ _ _ hc => by
-      have hS : _ ≠ 0 := fun h0 => by have := (hc.2.2.2.2.2).1 h0; omega
-      simp [condHolds, hS, hc.2.2.2.2.1])
-    (fun _ _ hc => by have := hc.1; rw [hc.2.2.2.1]; omega) hBody N
-  exact detSeqEx hInit (detMonoEx hLoop (fun _ h => h)
-    (fun _ _ _ hq => by simpa [Nat.sub_zero] using (⟨hq.2.1, hq.2.2.2.1⟩ : JoinSt _ _ _ _ _ _ _ _ ∧ _)))
-    rfl rfl (by rw [loopT_const]; omega)
-
-/-- Shared body of `addU32Len`, `addI32Len`, `addU64Len`: `[const u5 1, add xF xF u5] ++ varLenCode`. -/
-private theorem addTagVarLen_det (o v acc : Nat)
-    (hb : BlockAt p o ([.const u5 1, .bin .add xF xF u5] ++ varLenCode (o + 2)))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hfv : Fits w v) (hfF : Fits w (acc + (1 + (leb v).length))) :
-    ∃ g, DetB (spec := spec) w M p o 11
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = v ∧ c.data.regs xF = acc) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xF = acc + (1 + (leb v).length))
-      (7 * (leb v).length + 5) := by
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 2) hb (by simp)
-  have h1 : ∃ g, DetB (spec := spec) w M p o 2
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = v ∧ c.data.regs xF = acc) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = v ∧ c'.data.regs xF = acc + 1) 2 :=
-    ⟨execs [.const u5 1, .bin .add xF xF u5], (det_straight [.const u5 1, .bin .add xF xF u5] o hb1).mono'
-      (fun _ ⟨_, _, hFf⟩ => by det_simp [hFf]; exact ⟨fits_64 hw (by decide), fits_mono hfF (by omega)⟩)
-      (fun c _ ⟨hc, hA, hFf⟩ _ => ⟨joinSt_regOnly hc (by rfl), by det_simp [hA], by det_simp [hFf]⟩) le_rfl⟩
-  exact detSeqEx h1 (detMonoEx (varLen_det (o + 2) v (acc + 1) hb2 fp hp m0 s q0 bs hw hfv
-    (fits_mono hfF (by omega))) (fun _ h => h) (fun _ _ _ ⟨hj, hFf⟩ => ⟨hj, by omega⟩)) rfl rfl (by omega)
-
-private theorem addU32Len_det (tag : BitVec 8) (o ptr u acc : Nat)
-    (hb : BlockAt p o (addU32Len o)) (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat)
-    (q0 : Nat) (bs : List (BitVec 8)) (hw : 64 ≤ w) (hu : U32At hp m0 ptr u)
-    (hfh : Fits w (hp + 12)) (hfF : Fits w (acc + (encU32Field tag u).length)) :
-    ∃ g, DetB (spec := spec) w M p o 21
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr ∧ c.data.regs xF = acc) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xF = acc + (encU32Field tag u).length) 60 := by
-  unfold addU32Len at hb; simp only [List.append_assoc] at hb
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 7) hb (by simp)
-  have d1 := jLiftF2 (spec := spec) (M := M) (acc := acc) (loadU32_j_det o ptr u hb1 fp hp m0 s q0 bs hw hu hfh)
-  refine detSeqEx d1 (jWhenZero (lb := 11) (t := 53) xA xE _ hb2 (v := u) (P := fun c => c.data.regs xF = acc) hw
-    (by decide) (by decide) (fun _ h => by det_simp [h]) (fun _ _ h => h)
-    (fun c pc' ⟨hj, hF⟩ => ⟨joinSt_goto c pc' hj, hF⟩) (by simp) rfl
-    (fun hu0 => ⟨by omega, fun _ hj hF => ⟨hj, by simpa [encU32Field, hu0] using hF⟩⟩)
-    (fun hu0 hbB => ⟨?_, by omega⟩)) rfl rfl (by omega)
-  have hl : (encU32Field tag u).length = 1 + (leb u).length := by simp [encU32Field, hu0]; omega
-  have := leb_len_u32 hu.2.1
-  exact detMonoEx (addTagVarLen_det (o + 9) u acc (by simpa only [Nat.add_assoc] using hbB)
-    fp hp m0 s q0 bs hw (fits_64 hw (lt_trans hu.2.1 (by decide))) (by rwa [← hl]))
-    (fun _ h => h) (fun _ _ _ ⟨hj, hF⟩ => ⟨hj, by rwa [hl]⟩) (by omega)
-
-private theorem addI32Len_det (tag : BitVec 8) (o ptr u acc : Nat)
-    (hb : BlockAt p o (addI32Len o)) (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat)
-    (q0 : Nat) (bs : List (BitVec 8)) (hw : 64 ≤ w) (hu : U32At hp m0 ptr u)
-    (hfh : Fits w (hp + 12)) (hfF : Fits w (acc + (encI32Field tag u).length)) :
-    ∃ g, DetB (spec := spec) w M p o 31
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr ∧ c.data.regs xF = acc) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xF = acc + (encI32Field tag u).length) 100 := by
-  unfold addI32Len at hb; simp only [List.append_assoc] at hb
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 7) hb (by simp)
-  have d1 := jLiftF2 (spec := spec) (M := M) (acc := acc) (loadU32_j_det o ptr u hb1 fp hp m0 s q0 bs hw hu hfh)
-  refine detSeqEx d1 (jWhenZero (lb := 21) (t := 93) xA xE _ hb2 (v := u) (P := fun c => c.data.regs xF = acc) hw
-    (by decide) (by decide) (fun _ h => by det_simp [h]) (fun _ _ h => h)
-    (fun c pc' ⟨hj, hF⟩ => ⟨joinSt_goto c pc' hj, hF⟩) (by simp) rfl
-    (fun hu0 => ⟨by omega, fun _ hj hF => ⟨hj, by simpa [encI32Field, hu0] using hF⟩⟩)
-    (fun hu0 hbB => ⟨?_, by omega⟩)) rfl rfl (by omega)
-  have hl : (encI32Field tag u).length = 1 + (leb (sext32 u)).length := by simp [encI32Field, hu0]; omega
-  have := leb_len_u64 (sext32_lt hu.2.1)
-  have hbB' : BlockAt p (o + 9) (sext32Code ++ ([.const u5 1, .bin .add xF xF u5] ++ varLenCode (o + 21))) := by
-    simpa only [List.append_assoc, Nat.add_assoc] using hbB
-  obtain ⟨hbS, hbV⟩ := blkSplit (oB := o + 19) hbB' (by simp)
-  have dS := jLiftF2 (spec := spec) (M := M) (acc := acc) (sext32_j_det (o + 9) u hbS fp hp m0 s q0 bs hw hu.2.1)
-  exact detSeqEx dS (detMonoEx (addTagVarLen_det (o + 19) (sext32 u) acc hbV fp hp m0 s q0 bs hw
-    (fits_64 hw (sext32_lt hu.2.1)) (by rwa [← hl])) (fun _ h => h)
-    (fun _ _ _ ⟨hj, hF⟩ => ⟨hj, by rwa [hl]⟩)) rfl rfl (by omega)
-
-private theorem addU64Len_det (tag : BitVec 8) (o ptr u acc : Nat)
-    (hb : BlockAt p o (addU64Len o)) (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat)
-    (q0 : Nat) (bs : List (BitVec 8)) (hw : 64 ≤ w) (hu : U64At hp m0 ptr u)
-    (hfh : Fits w (hp + 12)) (hfF : Fits w (acc + (encU64Field tag u).length)) :
-    ∃ g, DetB (spec := spec) w M p o 24
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr ∧ c.data.regs xF = acc) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xF = acc + (encU64Field tag u).length) 100 := by
-  unfold addU64Len at hb; simp only [List.append_assoc] at hb
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 10) hb (by simp)
-  have d1 := jLiftF2 (spec := spec) (M := M) (acc := acc) (loadU64_j_det o ptr u hb1 fp hp m0 s q0 bs hw hu hfh)
-  refine detSeqEx d1 (jWhenZero (lb := 11) (t := 90) xA xE _ hb2 (v := u) (P := fun c => c.data.regs xF = acc) hw
-    (by decide) (by decide) (fun _ h => by det_simp [h]) (fun _ _ h => h)
-    (fun c pc' ⟨hj, hF⟩ => ⟨joinSt_goto c pc' hj, hF⟩) (by simp) rfl
-    (fun hu0 => ⟨by omega, fun _ hj hF => ⟨hj, by simpa [encU64Field, hu0] using hF⟩⟩)
-    (fun hu0 hbB => ⟨?_, by omega⟩)) rfl rfl (by omega)
-  have hl : (encU64Field tag u).length = 1 + (leb u).length := by simp [encU64Field, hu0]; omega
-  have := leb_len_u64 hu.2.1
-  exact detMonoEx (addTagVarLen_det (o + 12) u acc (by simpa only [Nat.add_assoc] using hbB)
-    fp hp m0 s q0 bs hw (fits_64 hw hu.2.1) (by rwa [← hl]))
-    (fun _ h => h) (fun _ _ _ ⟨hj, hF⟩ => ⟨hj, by rwa [hl]⟩) (by omega)
-
-private theorem addLenPayload_det (o L acc : Nat)
-    (hb : BlockAt p o ([.const u5 1, .bin .add xF xF u5, .bin .add xF xF xA] ++ m64Code ++ varLenCode (o + 10)))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hfF : Fits w (acc + (1 + (leb (L % 2 ^ 64)).length + L))) :
-    ∃ g, DetB (spec := spec) w M p o 19
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = L ∧ c.data.regs xF = acc) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xF = acc + (1 + (leb (L % 2 ^ 64)).length + L)) 83 := by
-  simp only [List.append_assoc] at hb
-  obtain ⟨hb1, hbR⟩ := blkSplit (oB := o + 3) hb (by simp)
-  obtain ⟨hb2, hb3⟩ := blkSplit (oB := o + 10) hbR (by simp)
-  have d1 : ∃ g, DetB (spec := spec) w M p o 3
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = L ∧ c.data.regs xF = acc) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = L ∧ c'.data.regs xF = acc + 1 + L) 3 :=
-    ⟨execs [.const u5 1, .bin .add xF xF u5, .bin .add xF xF xA],
-     (det_straight [.const u5 1, .bin .add xF xF u5, .bin .add xF xF xA] o hb1).mono'
-       (fun _ ⟨_, hA, hF⟩ => by
-         det_simp [hA, hF]; exact ⟨fits_64 hw (by decide), fits_mono hfF (by omega), fits_mono hfF (by omega)⟩)
-       (fun c _ ⟨hc, hA, hF⟩ _ => ⟨joinSt_regOnly hc (by rfl), by det_simp [hA], by det_simp [hA, hF]⟩) le_rfl⟩
-  have d2 := jLiftF2 (spec := spec) (M := M) (acc := acc + 1 + L) (m64_j_det (o + 3) L hb2 fp hp m0 s q0 bs hw)
-  have := leb_len_mod64 L
-  exact detSeqEx (detSeqEx d1 d2 rfl rfl le_rfl)
-    (detMonoEx (varLen_det (o + 10) (L % 2 ^ 64) (acc + 1 + L) hb3 fp hp m0 s q0 bs hw
-      (fits_64 hw (Nat.mod_lt _ (by decide))) (fits_mono hfF (by omega)))
-      (fun _ h => h) (fun _ _ _ ⟨hj, hF⟩ => ⟨hj, by omega⟩)) rfl rfl (by omega)
-
-/-- Shared submessage-length combiner (`addOptDirLen` & `linksLenStepPost`):
-reads saved `acc` from `slot` into `u3`, adds `1 + (leb (rawL % 2^64)).length + rawL`. -/
-private theorem addSubLenFromScr_det (slot : Fin 12) (o rawL acc : Nat)
-    (hb : BlockAt p o (rdScr slot u3 ++
-      ([.copy xA xF, .const u5 1, .bin .add xF xF u5, .bin .add xF xF u3] ++ (m64Code ++ varLenCode (o + 14)))))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hfh : Fits w (hp + 12)) (hs : s slot = acc)
-    (hfF : Fits w (acc + (1 + (leb (rawL % 2 ^ 64)).length + rawL))) :
-    ∃ g, DetB (spec := spec) w M p o 23
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xF = rawL) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧
-        c'.data.regs xF = acc + (1 + (leb (rawL % 2 ^ 64)).length + rawL)) 90 := by
-  obtain ⟨hb1, hbR1⟩ := blkSplit (oB := o + 3) hb (by simp)
-  obtain ⟨hb2, hbR2⟩ := blkSplit (oB := o + 7) hbR1 (by simp)
-  obtain ⟨hb3, hb4⟩ := blkSplit (oB := o + 14) hbR2 (by simp)
-  have d1 := detLiftEx (spec := spec) (M := M) (Pre' := fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xF = rawL)
-    (Post := fun c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs u3 = acc ∧ c'.data.regs xF = rawL)
-    (rdScr_det slot u3 o hb1 fp hp m0 s q0 bs hw hfh (by decide))
-    (fun _ h => h.1) (fun _ _ ⟨_, hF⟩ ⟨hj, hu3, hr⟩ =>
-      ⟨hj, hu3.trans hs, by rw [hr xF (by decide) (by decide), hF]⟩)
-  have d2 : ∃ g, DetB (spec := spec) w M p (o + 3) 4
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u3 = acc ∧ c.data.regs xF = rawL) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = rawL ∧ c'.data.regs xF = rawL + 1 + acc) 4 :=
-    ⟨execs [.copy xA xF, .const u5 1, .bin .add xF xF u5, .bin .add xF xF u3],
-     (det_straight [.copy xA xF, .const u5 1, .bin .add xF xF u5, .bin .add xF xF u3] (o + 3) hb2).mono'
-       (fun _ ⟨_, hu3, hF⟩ => by
-         det_simp [hu3, hF]; exact ⟨fits_64 hw (by decide), fits_mono hfF (by omega), fits_mono hfF (by omega)⟩)
-       (fun c _ ⟨hc, hu3, hF⟩ _ => ⟨joinSt_regOnly hc (by rfl), by det_simp [hF], by det_simp [hu3, hF]⟩) le_rfl⟩
-  have d3 := jLiftF2 (spec := spec) (M := M) (acc := rawL + 1 + acc) (m64_j_det (o + 7) rawL hb3 fp hp m0 s q0 bs hw)
-  have := leb_len_mod64 rawL
-  exact detSeqEx (detSeqEx (detSeqEx d1 d2 rfl rfl le_rfl) d3 rfl rfl le_rfl)
-    (detMonoEx (varLen_det (o + 14) (rawL % 2 ^ 64) (rawL + 1 + acc) hb4 fp hp m0 s q0 bs hw
-      (fits_64 hw (Nat.mod_lt _ (by decide))) (fits_mono hfF (by omega)))
-      (fun _ h => h) (fun _ _ _ ⟨hj, hF⟩ => ⟨hj, by omega⟩)) rfl rfl (by omega)
-
-private theorem addBytesLen_det (tag : BitVec 8) (o ptr hb0 acc : Nat)
-    (hb : BlockAt p o (addBytesLen o)) (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat)
-    (q0 : Nat) (bs src : List (BitVec 8)) (hw : 64 ≤ w) (hsrc : BytesAt w hb0 hp m0 ptr src)
-    (hfF : Fits w (acc + (encBytesField tag src).length)) :
-    ∃ g, DetB (spec := spec) w M p o 27
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr ∧ c.data.regs xF = acc) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xF = acc + (encBytesField tag src).length) 100 := by
-  unfold addBytesLen at hb; simp only [List.append_assoc] at hb
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 5) hb (by simp)
-  have d1 := jLiftF2 (spec := spec) (M := M) (acc := acc) (lenBlob_j_det o ptr hb0 hb1 fp hp m0 s q0 bs src hw hsrc)
-  refine detSeqEx d1 (jWhenZero (lb := 19) (t := 95) xA xE _ hb2 (v := src.length) (P := fun c => c.data.regs xF = acc) hw
-    (by decide) (by decide) (fun _ h => by det_simp [h]) (fun _ _ h => h)
-    (fun c pc' ⟨hj, hF⟩ => ⟨joinSt_goto c pc' hj, hF⟩) (by simp) rfl
-    (fun h0 => ⟨by omega, fun _ hj hF => by
-      have hn : src = [] := List.eq_nil_of_length_eq_zero h0
-      exact ⟨hj, by simpa [hn, encBytesField] using hF⟩⟩)
-    (fun hne hbB => ⟨?_, by omega⟩)) rfl rfl (by omega)
-  have hl : (encBytesField tag src).length = 1 + (leb (src.length % 2 ^ 64)).length + src.length := by
-    cases src with | nil => exact absurd rfl hne | cons b tl => simp [encBytesField, encBytesUncond]; omega
-  exact detMonoEx (addLenPayload_det (o + 7) src.length acc (by simpa only [Nat.add_assoc, List.append_assoc] using hbB)
-    fp hp m0 s q0 bs hw (by rwa [← hl])) (fun _ h => h) (fun _ _ _ ⟨hj, hF⟩ => ⟨hj, by rwa [hl]⟩) (by omega)
-
-private theorem calcPrevLen_det (o p2 hb0 : Nat) (hb : BlockAt p o calcPrevLen)
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat)
-    (bs tail : List (BitVec 8)) (entries : List PrevEntry)
-    (hw : 64 ≤ w) (hp2 : p2 + 1 < hp)
-    (hent : ListAt (PrevEntryAt w hb0 hp m0) w hp m0 (m0 p2) entries)
-    (htail : BytesAt w hb0 hp m0 (m0 (p2 + 1)) tail)
-    (hfh : Fits w (hp + 12)) (hfPv : Fits w (36 * entries.length + 35)) :
-    ∃ g, DetB (spec := spec) w M p o 16
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = p2) g
-      (fun c c' => JoinSt w fp hp m0 s q0 bs c' ∧
-        c'.data.regs xA = (encPrev entries tail).length ∧ c'.data.regs xF = c.data.regs xF) 16 := by
-  obtain ⟨hpL, hmL, _, _⟩ := hent
-  have hb' : BlockAt p o ([.load u2 u1, .load u2 u2, .const u5 36, .bin .mul u3 u2 u5] ++
-      (step1 ++ (lenBlob ++ [.const u4 35, .bin .sub u5 u4 xA, .bin .sub u4 u4 u5, .bin .add xA u3 u4]))) := by
-    unfold calcPrevLen at hb; simpa only [List.append_assoc] using hb
-  obtain ⟨hb1, hbR1⟩ := blkSplit (oB := o + 4) hb' (by simp)
-  obtain ⟨hb2, hbR2⟩ := blkSplit (oB := o + 7) hbR1 (by simp)
-  obtain ⟨hb3, hb4⟩ := blkSplit (oB := o + 12) hbR2 (by simp)
-  have d1 : DetB (spec := spec) w M p o 4
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = p2)
-      (execs [.load u2 u1, .load u2 u2, .const u5 36, .bin .mul u3 u2 u5])
-      (fun c c' => (JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs u1 = p2) ∧
-        c'.data.regs u3 = 36 * entries.length ∧ c'.data.regs xF = c.data.regs xF) 4 :=
-    (det_straight [.load u2 u1, .load u2 u2, .const u5 36, .bin .mul u3 u2 u5] o hb1).mono'
-      (fun c ⟨hc, hu1⟩ => by
-        det_simp [hu1, joinSt_mem_lt hc (by omega : p2 < hp), joinSt_mem_lt hc (by omega : m0 p2 < hp), hmL]
-        exact ⟨fits_64 hw (by decide), fits_mono hfPv (by omega)⟩)
-      (fun c _ ⟨hc, hu1⟩ _ => ⟨⟨joinSt_regOnly hc (by rfl), by det_simp [hu1]⟩,
-        by det_simp [hu1, joinSt_mem_lt hc (by omega : p2 < hp),
-            joinSt_mem_lt hc (by omega : m0 p2 < hp), hmL]; omega,
-        by det_simp []⟩) le_rfl
-  have d2 := (step1_j_det (spec := spec) (M := M) (o + 4) p2 hb2 fp hp m0 s q0 bs hw hp2 hfh).mono'
-    (Pre' := fun c => (JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = p2) ∧ c.data.regs u3 = 36 * entries.length)
-    (Q' := fun c c' => (JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs u1 = m0 (p2 + 1)) ∧
-      c'.data.regs u3 = 36 * entries.length ∧ c'.data.regs xF = c.data.regs xF)
-    (fun _ h => h.1) (fun c _ ⟨_, hu3⟩ ⟨hj, hu1, hF⟩ => ⟨⟨hj, hu1⟩, by det_simp [step1, hu3], hF⟩) le_rfl
-  have d3 := (lenBlob_j_det (spec := spec) (M := M) (o + 7) (m0 (p2 + 1)) hb0 hb3 fp hp m0 s q0 bs tail hw htail).mono'
-    (Pre' := fun c => (JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = m0 (p2 + 1)) ∧ c.data.regs u3 = 36 * entries.length)
-    (Q' := fun c c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = tail.length ∧
-      c'.data.regs u3 = 36 * entries.length ∧ c'.data.regs xF = c.data.regs xF)
-    (fun _ h => h.1) (fun c _ ⟨_, hu3⟩ ⟨hj, hA, hF⟩ => ⟨hj, hA, by det_simp [lenBlob, hu3], hF⟩) le_rfl
-  have d4 : DetB (spec := spec) w M p (o + 12) 4
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = tail.length ∧ c.data.regs u3 = 36 * entries.length)
-      (execs [.const u4 35, .bin .sub u5 u4 xA, .bin .sub u4 u4 u5, .bin .add xA u3 u4])
-      (fun c c' => JoinSt w fp hp m0 s q0 bs c' ∧
-        c'.data.regs xA = (encPrev entries tail).length ∧ c'.data.regs xF = c.data.regs xF) 4 :=
-    (det_straight [.const u4 35, .bin .sub u5 u4 xA, .bin .sub u4 u4 u5, .bin .add xA u3 u4] (o + 12) hb4).mono'
-      (fun _ ⟨_, hA, hu3⟩ => by
-        det_simp [hA, hu3]; exact ⟨fits_64 hw (by decide), fits_64 hw (by omega),
-          fits_64 hw (by omega), fits_mono hfPv (by omega)⟩)
-      (fun c _ ⟨hc, hA, hu3⟩ _ => ⟨joinSt_regOnly hc (by rfl),
-        by det_simp [hA, hu3]; rw [encPrev_length]; omega, by det_simp []⟩) le_rfl
-  have s12 := det_seq d1 d2 (fun _ _ _ ⟨h1, h2, _⟩ => ⟨h1, h2⟩)
-  have s123 := det_seq s12 d3 (fun _ _ _ ⟨_, h1, h2, _⟩ => ⟨h1, h2⟩)
-  have s1234 := det_seq s123 d4 (fun _ _ _ ⟨_, h1, h2, h3, _⟩ => ⟨h1, h2, h3⟩)
-  exact ⟨_, s1234.mono' (fun _ h => h)
-    (fun _ _ _ ⟨⟨⟨⟨_, _, hF1⟩, _, _, hF2⟩, _, _, _, hF3⟩, hj, hA, hF4⟩ =>
-      ⟨hj, hA, hF4.trans (hF3.trans (hF2.trans hF1))⟩) le_rfl⟩
-
-private theorem addPrevLen_det (o p2 hb0 acc : Nat) (hb : BlockAt p o (addPrevLen o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat)
-    (bs tail : List (BitVec 8)) (entries : List PrevEntry)
-    (hw : 64 ≤ w) (hp2 : p2 + 1 < hp)
-    (hent : ListAt (PrevEntryAt w hb0 hp m0) w hp m0 (m0 p2) entries)
-    (htail : BytesAt w hb0 hp m0 (m0 (p2 + 1)) tail)
-    (hfh : Fits w (hp + 12)) (hfPv : Fits w (36 * entries.length + 35))
-    (hfF : Fits w (acc + (encBytesField 0x1a#8 (encPrev entries tail)).length)) :
-    ∃ g, DetB (spec := spec) w M p o 38
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = p2 ∧ c.data.regs xF = acc) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧
-        c'.data.regs xF = acc + (encBytesField 0x1a#8 (encPrev entries tail)).length) 110 := by
-  unfold addPrevLen at hb; simp only [List.append_assoc] at hb
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 16) hb (by simp)
-  obtain ⟨_, h1r⟩ := calcPrevLen_det (spec := spec) (M := M) o p2 hb0 hb1 fp hp m0 s q0 bs tail entries hw hp2 hent htail hfh hfPv
-  have d1 := jLiftF2 (spec := spec) (M := M) (acc := acc) h1r
-  refine detSeqEx d1 (jWhenZero (lb := 19) (t := 94) xA xE _ hb2 (v := (encPrev entries tail).length)
-    (P := fun c => c.data.regs xF = acc) hw (by decide) (by decide)
-    (fun _ h => by det_simp [h]) (fun _ _ h => h)
-    (fun c pc' ⟨hj, hF⟩ => ⟨joinSt_goto c pc' hj, hF⟩) (by simp) rfl
-    (fun h0 => ⟨by omega, fun _ hj hF => by
-      have hn : encPrev entries tail = [] := List.eq_nil_of_length_eq_zero h0
-      exact ⟨hj, by simpa [hn, encBytesField] using hF⟩⟩)
-    (fun hne hbB => ⟨?_, by omega⟩)) rfl rfl (by omega)
-  have hl : (encBytesField 0x1a#8 (encPrev entries tail)).length =
-      1 + (leb ((encPrev entries tail).length % 2 ^ 64)).length + (encPrev entries tail).length := by
-    cases h : encPrev entries tail with
-    | nil => exact absurd (by simp [h]) hne
-    | cons b tl => simp [encBytesField, encBytesUncond]; omega
-  exact detMonoEx (addLenPayload_det (o + 18) (encPrev entries tail).length acc
-    (by simpa only [Nat.add_assoc, List.append_assoc] using hbB) fp hp m0 s q0 bs hw (by rwa [← hl]))
-    (fun _ h => h) (fun _ _ _ ⟨hj, hF⟩ => ⟨hj, by rwa [hl]⟩) (by omega)
-
-private theorem paramsRawLen_det (o pP : Nat) (hb : BlockAt p o (paramsRawLen o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (pm : ParamsData) (hw : 64 ≤ w) (hpm : ParamsAt hp m0 pP pm) (hfh : Fits w (hp + 12)) :
-    ∃ g, DetB (spec := spec) w M p o 53
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pP) g
-      (fun _ c' => ∃ s', KeepScr 11 s s' ∧ JoinSt w fp hp m0 s' q0 bs c' ∧
-        c'.data.regs xF = (encParamsRaw pm).length) 140 := by
-  obtain ⟨hpP, hu1_pm, hu2_pm⟩ := hpm
-  have hpm_le := encParamsRaw_len_le hu1_pm.2.1 hu2_pm.2.1
-  have hb' : BlockAt p o (wrScr slotTmp u1 ++ ([.const xF 0] ++
-      (step0 ++ (addU32Len (o + 5) ++ (rdScr slotTmp u1 ++ (step1 ++ addU32Len (o + 32))))))) := by
-    unfold paramsRawLen at hb; simpa only [List.append_assoc] using hb
-  let s1 := Function.update s slotTmp pP
-  let L1 := (encU32Field 0x08#8 pm.1).length
-  exact jPreWrInit0 slotTmp hb' hw hfh (fun hb =>
-    jPreS0F hb (by omega) (fun hb => by
-      obtain ⟨hbA1, hbR1⟩ := blkSplit (oB := o + 26) hb (by simp)
-      refine jSeq (addU32Len_det 0x08#8 (o + 5) (m0 pP) pm.1 0 hbA1 fp hp m0 s1 q0 bs hw hu1_pm hfh
-        (fits_64 hw (by have := encU32Field_len_le 0x08#8 hu1_pm.2.1; omega))) ?_
-      exact jPreRdF slotTmp hbR1 hw hfh (by simp [s1]) (by omega : 0 + L1 = L1) (fun hb =>
-        jPreS1F hb hw hpP hfh rfl (fun hb =>
-          detMonoEx (addU32Len_det 0x10#8 (o + 32) (m0 (pP + 1)) pm.2 L1 hb fp hp m0 s1 q0 bs hw hu2_pm hfh
-            (fits_64 hw (by unfold encParamsRaw at hpm_le; rw [List.length_append] at hpm_le; omega)))
-            (fun _ h => h) (fun _ _ _ ⟨hj, hF⟩ => ⟨s1, keepScr_update s slotTmp pP (by decide), hj,
-              by simpa [encParamsRaw, L1] using hF⟩)))))
-
-private theorem addOptParamsLen_det (tag : BitVec 8) (o pOpt acc : Nat)
-    (hb : BlockAt p o (addOptParamsLen o)) (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat)
-    (q0 : Nat) (bs : List (BitVec 8)) (cp? : Option ParamsData)
-    (hw : 64 ≤ w) (hcp : OptAt (ParamsAt hp m0) hp m0 pOpt cp?)
-    (hfh : Fits w (hp + 12)) (hfF : Fits w (acc + (encOptParams tag cp?).length)) :
-    ∃ g, DetB (spec := spec) w M p o 66
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pOpt ∧ c.data.regs xF = acc) g
-      (fun _ c' => ∃ s', KeepScr 8 s s' ∧ JoinSt w fp hp m0 s' q0 bs c' ∧
-        c'.data.regs xF = acc + (encOptParams tag cp?).length) 160 := by
-  refine jWhenZero (lb := 63) (t := 160) u1 u4 _ hb (v := pOpt) (P := fun c => c.data.regs xF = acc) hw
-    (by decide) (by decide) (fun _ h => by det_simp [h]) (fun _ _ h => h)
-    (fun c pc' ⟨s', hk, hj, hF⟩ => ⟨s', hk, joinSt_goto c pc' hj, hF⟩) (by simp) rfl
-    (fun hp0 => ⟨by omega, fun _ hj hF => by
-      cases cp? with
-      | none => exact ⟨s, keepScr_refl 8 s, hj, by simpa [encOptParams] using hF⟩
-      | some _ => exact absurd hp0 (by have := hcp.1; omega)⟩)
-    (fun hpne hbB => ⟨?_, by omega⟩)
-  cases cp? with
-  | none => exact absurd hcp hpne
-  | some pm =>
-    obtain ⟨_, hp_lt, hpm⟩ := hcp
-    have hlen_eq := encOptParams_len_eq tag hpm.2.1.2.1 hpm.2.2.2.1
-    simp only [List.append_assoc] at hbB
-    obtain ⟨hbW, hbR1⟩ := blkSplit (oB := o + 5) hbB (by simp)
-    let s1 := Function.update s slotDirPtr acc
-    have hk1 : KeepScr 8 s s1 := keepScr_update s slotDirPtr acc (by decide)
-    have dW := detLiftEx (spec := spec) (M := M)
-      (Pre' := fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pOpt ∧ c.data.regs xF = acc)
-      (Post := fun c' => JoinSt w fp hp m0 s1 q0 bs c' ∧ c'.data.regs u1 = pOpt)
-      (wrScr_det slotDirPtr xF (o + 2) hbW fp hp m0 s q0 bs hw hfh (by decide))
-      (fun _ h => h.1) (fun _ _ ⟨_, hu1, hF⟩ ⟨hj, hr⟩ =>
-        ⟨by simpa [s1, hF] using hj, by rw [hr u1 (by decide), hu1]⟩)
-    refine jSeq dW (jPreS0 hbR1 hp_lt fun hb => ?_)
-    obtain ⟨hbP, hbR2⟩ := blkSplit (oB := o + 59) hb (by simp)
-    refine jSeqKeep (paramsRawLen_det (o + 6) (m0 pOpt) hbP fp hp m0 s1 q0 bs pm hw hpm hfh)
-      (fun s2 hk2 => ?_)
-    obtain ⟨hbRd, hbAdd⟩ := blkSplit (oB := o + 62) hbR2 (by simp)
-    have dRd := detLiftEx (spec := spec) (M := M)
-      (Pre' := fun c => JoinSt w fp hp m0 s2 q0 bs c ∧ c.data.regs xF = (encParamsRaw pm).length)
-      (Post := fun c' => JoinSt w fp hp m0 s2 q0 bs c' ∧ c'.data.regs u3 = acc ∧ c'.data.regs xF = (encParamsRaw pm).length)
-      (rdScr_det slotDirPtr u3 (o + 59) hbRd fp hp m0 s2 q0 bs hw hfh (by decide))
-      (fun _ h => h.1) (fun _ _ ⟨_, hF⟩ ⟨hj, hu3, hr⟩ =>
-        ⟨hj, by rw [hu3, hk2 slotDirPtr (by decide)]; simp [s1],
-         by rw [hr xF (by decide) (by decide), hF]⟩)
-    have dAdd : ∃ g, DetB (spec := spec) w M p (o + 62) 3
-        (fun c => JoinSt w fp hp m0 s2 q0 bs c ∧ c.data.regs u3 = acc ∧ c.data.regs xF = (encParamsRaw pm).length) g
-        (fun _ c' => ∃ s', KeepScr 8 s s' ∧ JoinSt w fp hp m0 s' q0 bs c' ∧
-          c'.data.regs xF = acc + (encOptParams tag (some pm)).length) 3 :=
-      ⟨execs [.const u5 2, .bin .add xF xF u5, .bin .add xF xF u3],
-       (det_straight [.const u5 2, .bin .add xF xF u5, .bin .add xF xF u3] (o + 62) hbAdd).mono'
-         (fun _ ⟨_, hu3, hF⟩ => by
-           det_simp [hu3, hF]; exact ⟨fits_64 hw (by decide), fits_mono hfF (by omega), fits_mono hfF (by omega)⟩)
-         (fun c _ ⟨hc, hu3, hF⟩ _ => ⟨s2, keepScr_trans hk1 (keepScr_mono (by decide) hk2),
-           joinSt_regOnly hc (by rfl), by det_simp [hu3, hF]; rw [hlen_eq]; omega⟩) le_rfl⟩
-    exact detSeqEx dRd dAdd rfl rfl (by omega)
-
-private theorem dirRawLen_det (o pDir hb0 : Nat) (hb : BlockAt p o (dirRawLen o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (d : DirData) (hw : 64 ≤ w) (hd : DirAt w hb0 hp m0 pDir d)
-    (hfh : Fits w (hp + 12)) (hfD : Fits w (dirExtra d)) :
-    let s' := Function.update s slotDirPtr pDir
-    ∃ g, DetB (spec := spec) w M p o 107
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pDir) g
-      (fun _ c' => JoinSt w fp hp m0 s' q0 bs c' ∧ c'.data.regs xF = (encDirRaw d).length) 320 := by
-  intro s'; have hd_le := encDirRaw_len_le hd
-  obtain ⟨p1, p2, hp0, hp1, hp2, hm1, hm2, huCtr, hNext, hEnt, hTail⟩ := hd
-  have hb' : BlockAt p o (wrScr slotDirPtr u1 ++ ([.const xF 0] ++
-      (step0 ++ (addU32Len (o + 5) ++ (rdScr slotDirPtr u1 ++ (step1 ++ (step0 ++ (addBytesLen (o + 33) ++
-        (rdScr slotDirPtr u1 ++ (step1 ++ (step1 ++ addPrevLen (o + 69)))))))))))) := by
-    unfold dirRawLen at hb; simpa only [List.append_assoc] using hb
-  let L1 := (encU32Field 0x08#8 d.1).length
-  let L2 := L1 + (encBytesField 0x12#8 d.2.1).length
-  have hraw : (encDirRaw d).length = L2 + (encBytesField 0x1a#8 (encPrev d.2.2.1 d.2.2.2)).length := by
-    simp [encDirRaw, L2, L1, Nat.add_assoc]
-  exact jPreWrInit0 slotDirPtr hb' hw hfh (fun hb =>
-    jPreS0F hb (by omega) (fun hb => by
-      obtain ⟨hb1, hbR1⟩ := blkSplit (oB := o + 26) hb (by simp)
-      refine jSeq (addU32Len_det 0x08#8 (o + 5) (m0 pDir) d.1 0 hb1 fp hp m0 s' q0 bs hw huCtr hfh
-        (fits_mono hfD (by omega))) ?_
-      exact jPreRdF slotDirPtr hbR1 hw hfh (by simp [s']) (by omega : 0 + L1 = L1) (fun hb =>
-        jPreS1F hb hw hp0 hfh hm1 (fun hb =>
-          jPreS0F hb (by omega) (fun hb => by
-            obtain ⟨hb2, hbR2⟩ := blkSplit (oB := o + 60) hb (by simp)
-            refine jSeq (addBytesLen_det 0x12#8 (o + 33) (m0 p1) hb0 L1 hb2 fp hp m0 s' q0 bs d.2.1
-              hw hNext (fits_mono hfD (by omega))) ?_
-            exact jPreRdF slotDirPtr hbR2 hw hfh (by simp [s']) rfl (fun hb =>
-              jPreS1F hb hw hp0 hfh hm1 (fun hb =>
-                jPreS1F hb hw hp1 hfh hm2 (fun hb =>
-                  detMonoEx (addPrevLen_det (o + 69) p2 hb0 L2 hb fp hp m0 s' q0 bs d.2.2.2 d.2.2.1
-                    hw hp2 hEnt hTail hfh (fits_mono hfD (by simp only [dirExtra]; omega))
-                    (fits_mono hfD (by omega)))
-                    (fun _ h => h) (fun _ _ _ ⟨hj, hF⟩ => ⟨hj, by rwa [hraw]⟩)))))))))
-
-private theorem addOptDirLen_det (tag : BitVec 8) (o pOpt hb0 acc : Nat)
-    (hb : BlockAt p o (addOptDirLen o)) (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat)
-    (q0 : Nat) (bs : List (BitVec 8)) (d? : Option DirData)
-    (hw : 64 ≤ w) (hd : OptAt (DirAt w hb0 hp m0) hp m0 pOpt d?)
-    (hfh : Fits w (hp + 12)) (hfD : Fits w (optDirExtra d?))
-    (hfF : Fits w (acc + (encOptDir tag d?).length)) :
-    ∃ g, DetB (spec := spec) w M p o 137
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pOpt ∧ c.data.regs xF = acc) g
-      (fun _ c' => ∃ s', KeepScr 8 s s' ∧ JoinSt w fp hp m0 s' q0 bs c' ∧
-        c'.data.regs xF = acc + (encOptDir tag d?).length) 420 := by
-  refine jWhenZero (lb := 134) (t := 420) u1 u4 _ hb (v := pOpt) (P := fun c => c.data.regs xF = acc) hw
-    (by decide) (by decide) (fun _ h => by det_simp [h]) (fun _ _ h => h)
-    (fun c pc' ⟨s', hk, hj, hF⟩ => ⟨s', hk, joinSt_goto c pc' hj, hF⟩) (by simp) rfl
-    (fun hp0 => ⟨by omega, fun _ hj hF => by
-      cases d? with
-      | none => exact ⟨s, keepScr_refl 8 s, hj, by simpa [encOptDir] using hF⟩
-      | some _ => exact absurd hp0 (by have := hd.1; omega)⟩)
-    (fun hpne hbB => ⟨?_, by omega⟩)
-  cases d? with
-  | none => exact absurd hd hpne
-  | some d =>
-    obtain ⟨_, hp_lt, hDir⟩ := hd
-    let rawL := (encDirRaw d).length
-    have hlen_eq : (encOptDir tag (some d)).length = 1 + (leb (rawL % 2 ^ 64)).length + rawL := by
-      simp [encOptDir, encSubMsg, rawL]; omega
-    simp only [List.append_assoc] at hbB
-    obtain ⟨hbW, hbR1⟩ := blkSplit (oB := o + 5) hbB (by simp)
-    let s1 := Function.update s slotTmp acc
-    let s2 := Function.update s1 slotDirPtr (m0 pOpt)
-    have hk : KeepScr 8 s s2 := keepScr_trans (keepScr_update _ slotTmp _ (by decide))
-      (keepScr_update _ slotDirPtr _ (by decide))
-    have dW := detLiftEx (spec := spec) (M := M)
-      (Pre' := fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pOpt ∧ c.data.regs xF = acc)
-      (Post := fun c' => JoinSt w fp hp m0 s1 q0 bs c' ∧ c'.data.regs u1 = pOpt)
-      (wrScr_det slotTmp xF (o + 2) hbW fp hp m0 s q0 bs hw hfh (by decide))
-      (fun _ h => h.1) (fun _ _ ⟨_, hu1, hF⟩ ⟨hj, hr⟩ =>
-        ⟨by simpa [s1, hF] using hj, by rw [hr u1 (by decide), hu1]⟩)
-    refine jSeq dW (jPreS0 hbR1 hp_lt fun hb => ?_)
-    obtain ⟨hbD, hbSub⟩ := blkSplit (oB := o + 113) hb (by simp)
-    refine jSeq (dirRawLen_det (o + 6) (m0 pOpt) hb0 hbD fp hp m0 s1 q0 bs d hw hDir hfh
-      (by simpa [optDirExtra] using hfD)) ?_
-    exact detMonoEx (addSubLenFromScr_det slotTmp (o + 113) rawL acc
-      (by simpa only [List.append_assoc, Nat.add_assoc] using hbSub) fp hp m0 s2 q0 bs hw hfh
-      (by simp [s2, s1, slotDirPtr, slotTmp]) (by rwa [← hlen_eq]))
-      (fun _ h => h) (fun _ _ _ ⟨hj, hF⟩ => ⟨s2, hk, hj, by rwa [hlen_eq]⟩) (by omega)
-
-private theorem linkRawLen_det (o pLk hb0 : Nat) (hb : BlockAt p o (linkRawLen o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (lk : LinkData) (hw : 64 ≤ w) (hlk : LinkAt w hb0 hp m0 pLk lk)
-    (hfh : Fits w (hp + 12)) (hfLk : Fits w (linkExtra lk)) :
-    ∃ g, DetB (spec := spec) w M p o 285
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pLk) g
-      (fun _ c' => ∃ s', KeepScr 7 s s' ∧ s' slotLinkPtr = pLk ∧ JoinSt w fp hp m0 s' q0 bs c' ∧
-        c'.data.regs xF = (encLinkRaw lk).length) 860 := by
-  have hlk_le := (encLinkRaw_len_le hlk).2; obtain ⟨hpLk, hs1_opt, hs2_opt⟩ := hlk
-  have hb' : BlockAt p o (wrScr slotLinkPtr u1 ++ ([.const xF 0] ++
-      (step0 ++ (addOptDirLen (o + 5) ++ (rdScr slotLinkPtr u1 ++ (step1 ++ addOptDirLen (o + 148))))))) := by
-    unfold linkRawLen at hb; simpa only [List.append_assoc] using hb
-  let s1 := Function.update s slotLinkPtr pLk
-  have hk1 : KeepScr 7 s s1 := keepScr_update s slotLinkPtr pLk (by decide)
-  let L1 := (encOptDir 0x0a#8 lk.1).length
-  exact jPreWrInit0 slotLinkPtr hb' hw hfh (fun hb =>
-    jPreS0F hb (by omega) (fun hb => by
-      obtain ⟨hb1, hbR⟩ := blkSplit (oB := o + 142) hb (by simp)
-      refine jSeqKeep (addOptDirLen_det 0x0a#8 (o + 5) (m0 pLk) hb0 0 hb1 fp hp m0 s1 q0 bs lk.1 hw
-        hs1_opt hfh (fits_mono hfLk (by simp only [linkExtra]; omega))
-        (fits_mono hfLk (by simp only [encLinkRaw, List.length_append] at hlk_le; omega)))
-        (fun s2 hk2 => ?_)
-      have hs2 : s2 slotLinkPtr = pLk := by rw [hk2 slotLinkPtr (by decide)]; simp [s1]
-      exact jPreRdF slotLinkPtr hbR hw hfh hs2 (by omega : 0 + L1 = L1) (fun hb =>
-        jPreS1F hb hw hpLk hfh rfl (fun hb =>
-          detMonoEx (addOptDirLen_det 0x12#8 (o + 148) (m0 (pLk + 1)) hb0 L1 hb fp hp m0 s2 q0 bs lk.2 hw
-            hs2_opt hfh (fits_mono hfLk (by simp only [linkExtra]; omega))
-            (fits_mono hfLk (by simp only [encLinkRaw, List.length_append] at hlk_le; omega)))
-            (fun _ h => h) (fun _ _ _ ⟨s3, hk3, hj, hF⟩ =>
-              ⟨s3, keepScr_trans hk1 (keepScr_trans (keepScr_mono (by decide) hk2) (keepScr_mono (by decide) hk3)),
-               by rw [hk3 slotLinkPtr (by decide), hs2], hj, by simpa [encLinkRaw, L1] using hF⟩)))))
-
-/-- Shared list-loop initializer (`entInit` / `emitLinksInit`, and suffix of `linksLenInit`):
-`[.load xS u1] ++ wrScr slotRem xS ++ step1 ++ wrScr slotCell u1 ++ [.const xE 0]`. -/
-private theorem listInit_det (slotRem slotCell : Fin 12) (o pL N : Nat)
-    (hb : BlockAt p o ([.load xS u1] ++ (wrScr slotRem xS ++ (step1 ++ (wrScr slotCell u1 ++ [.const xE 0])))))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hpL : pL + 1 < hp) (hmL : m0 pL = N) (hfh : Fits w (hp + 12)) :
-    let s' := Function.update (Function.update s slotRem N) slotCell (m0 (pL + 1))
-    ∃ g, DetB (spec := spec) w M p o 11
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pL) g
-      (fun _ c' => JoinSt w fp hp m0 s' q0 bs c' ∧ c'.data.regs xS = N ∧ c'.data.regs xE = 0) 11 := by
-  intro s'
-  obtain ⟨hb1, hbR1⟩ := blkSplit (oB := o + 1) hb (by simp)
-  obtain ⟨hb2, hbR2⟩ := blkSplit (oB := o + 4) hbR1 (by simp)
-  obtain ⟨hb3, hbR3⟩ := blkSplit (oB := o + 7) hbR2 (by simp)
-  obtain ⟨hb4, hb5⟩ := blkSplit (oB := o + 10) hbR3 (by simp)
-  let sa := Function.update s slotRem N
-  have d1 : ∃ g, DetB (spec := spec) w M p o 1
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pL) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs u1 = pL ∧ c'.data.regs xS = N) 1 :=
-    ⟨execs [.load xS u1], (det_straight [.load xS u1] o hb1).mono' (fun _ _ => ⟨trivial, trivial⟩)
-      (fun c _ ⟨hc, hu1⟩ _ => ⟨joinSt_regOnly hc (by rfl), by det_simp [hu1],
-        by det_simp [hu1, joinSt_mem_lt hc (by omega : pL < hp), hmL]⟩) le_rfl⟩
-  have d2 := detLiftEx (spec := spec) (M := M)
-    (Pre' := fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pL ∧ c.data.regs xS = N)
-    (Post := fun c' => JoinSt w fp hp m0 sa q0 bs c' ∧ c'.data.regs u1 = pL ∧ c'.data.regs xS = N)
-    (wrScr_det slotRem xS (o + 1) hb2 fp hp m0 s q0 bs hw hfh (by decide))
-    (fun _ h => h.1) (fun _ _ ⟨_, hu1, hS⟩ ⟨hj, hr⟩ =>
-      ⟨by simpa [sa, hS] using hj, by rw [hr u1 (by decide), hu1], by rw [hr xS (by decide), hS]⟩)
-  have d3 : ∃ g, DetB (spec := spec) w M p (o + 4) 3
-      (fun c => JoinSt w fp hp m0 sa q0 bs c ∧ c.data.regs u1 = pL ∧ c.data.regs xS = N) g
-      (fun _ c' => JoinSt w fp hp m0 sa q0 bs c' ∧ c'.data.regs u1 = m0 (pL + 1) ∧ c'.data.regs xS = N) 3 :=
-    ⟨execs step1, (det_straight step1 (o + 4) hb3).mono'
-      (fun _ ⟨_, hu1, _⟩ => by det_simp [step1, hu1]; exact ⟨fits_64 hw (by decide), fits_mono hfh (by omega)⟩)
-      (fun c _ ⟨hc, hu1, hS⟩ _ => ⟨joinSt_regOnly hc (by rfl),
-        by det_simp [step1, hu1, joinSt_mem_lt hc hpL], by det_simp [step1, hS]⟩) le_rfl⟩
-  have d4 := detLiftEx (spec := spec) (M := M)
-    (Pre' := fun c => JoinSt w fp hp m0 sa q0 bs c ∧ c.data.regs u1 = m0 (pL + 1) ∧ c.data.regs xS = N)
-    (Post := fun c' => JoinSt w fp hp m0 s' q0 bs c' ∧ c'.data.regs xS = N)
-    (wrScr_det slotCell u1 (o + 7) hb4 fp hp m0 sa q0 bs hw hfh (by decide))
-    (fun _ h => h.1) (fun _ _ ⟨_, hu1, hS⟩ ⟨hj, hr⟩ =>
-      ⟨by simpa [s', sa, hu1] using hj, by rw [hr xS (by decide), hS]⟩)
-  have d5 : ∃ g, DetB (spec := spec) w M p (o + 10) 1
-      (fun c => JoinSt w fp hp m0 s' q0 bs c ∧ c.data.regs xS = N) g
-      (fun _ c' => JoinSt w fp hp m0 s' q0 bs c' ∧ c'.data.regs xS = N ∧ c'.data.regs xE = 0) 1 :=
-    ⟨execs [.const xE 0], (det_straight [.const xE 0] (o + 10) hb5).mono'
-      (fun _ _ => ⟨fits_64 hw (by decide), trivial⟩)
-      (fun c _ ⟨hc, hS⟩ _ => ⟨joinSt_regOnly hc (by rfl), by det_simp [hS], by det_simp []⟩) le_rfl⟩
-  exact detSeqEx (detSeqEx (detSeqEx (detSeqEx d1 d2 rfl rfl le_rfl) d3 rfl rfl le_rfl) d4 rfl rfl le_rfl) d5
-
-/-- Shared list-cell pop (`linksLenStepPre` & prefix of `entStepPre`):
-advances `slotCell` to `m0 (cell + 1)`, decrements `slotRem` from `k + 1` to `k`, leaves `u2 = m0 cell`. -/
-private theorem listPop_det (slotCell slotRem : Fin 12) (hne : slotCell ≠ slotRem) (o cell k : Nat)
-    (hb : BlockAt p o (rdScr slotCell u1 ++ ([.load u2 u1] ++ (step1 ++ (wrScr slotCell u1 ++
-      (rdScr slotRem u3 ++ ([.const u5 1, .bin .sub u3 u3 u5] ++ wrScr slotRem u3)))))))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hcell : cell + 1 < hp) (hfh : Fits w (hp + 12)) (hfk : Fits w (k + 1))
-    (hs_cell : s slotCell = cell) (hs_rem : s slotRem = k + 1) :
-    let s' := Function.update (Function.update s slotCell (m0 (cell + 1))) slotRem k
-    ∃ g, DetB (spec := spec) w M p o 18 (JoinSt w fp hp m0 s q0 bs) g
-      (fun _ c' => JoinSt w fp hp m0 s' q0 bs c' ∧ c'.data.regs u2 = m0 cell) 18 := by
-  intro s'
-  obtain ⟨hb1, hbR1⟩ := blkSplit (oB := o + 3) hb (by simp)
-  obtain ⟨hb2, hbR2⟩ := blkSplit (oB := o + 4) hbR1 (by simp)
-  obtain ⟨hb3, hbR3⟩ := blkSplit (oB := o + 7) hbR2 (by simp)
-  obtain ⟨hb4, hbR4⟩ := blkSplit (oB := o + 10) hbR3 (by simp)
-  obtain ⟨hb5, hbR5⟩ := blkSplit (oB := o + 13) hbR4 (by simp)
-  obtain ⟨hb6, hb7⟩ := blkSplit (oB := o + 15) hbR5 (by simp)
-  let s1 := Function.update s slotCell (m0 (cell + 1))
-  have hs1_rem : s1 slotRem = k + 1 := by dsimp only [s1]; rw [Function.update_of_ne hne.symm]; exact hs_rem
-  have d1 := detLiftEx (spec := spec) (M := M)
-    (Post := fun c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs u1 = cell)
-    (rdScr_det slotCell u1 o hb1 fp hp m0 s q0 bs hw hfh (by decide))
-    (fun _ h => h) (fun _ _ _ ⟨hj, hu1, _⟩ => ⟨hj, hu1.trans hs_cell⟩)
-  have d2 : ∃ g, DetB (spec := spec) w M p (o + 3) 1
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = cell) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs u1 = cell ∧ c'.data.regs u2 = m0 cell) 1 :=
-    ⟨execs [.load u2 u1], (det_straight [.load u2 u1] (o + 3) hb2).mono' (fun _ _ => ⟨trivial, trivial⟩)
-      (fun c _ ⟨hc, hu1⟩ _ => ⟨joinSt_regOnly hc (by rfl), by det_simp [hu1],
-        by det_simp [hu1, joinSt_mem_lt hc (by omega : cell < hp)]⟩) le_rfl⟩
-  have d3 : ∃ g, DetB (spec := spec) w M p (o + 4) 3
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = cell ∧ c.data.regs u2 = m0 cell) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs u1 = m0 (cell + 1) ∧ c'.data.regs u2 = m0 cell) 3 :=
-    ⟨execs step1, (det_straight step1 (o + 4) hb3).mono'
-      (fun _ ⟨_, hu1, _⟩ => by det_simp [step1, hu1]; exact ⟨fits_64 hw (by decide), fits_mono hfh (by omega)⟩)
-      (fun c _ ⟨hc, hu1, hu2⟩ _ => ⟨joinSt_regOnly hc (by rfl),
-        by det_simp [step1, hu1, joinSt_mem_lt hc hcell], by det_simp [step1, hu2]⟩) le_rfl⟩
-  have d4 := detLiftEx (spec := spec) (M := M)
-    (Pre' := fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = m0 (cell + 1) ∧ c.data.regs u2 = m0 cell)
-    (Post := fun c' => JoinSt w fp hp m0 s1 q0 bs c' ∧ c'.data.regs u2 = m0 cell)
-    (wrScr_det slotCell u1 (o + 7) hb4 fp hp m0 s q0 bs hw hfh (by decide))
-    (fun _ h => h.1) (fun _ _ ⟨_, hu1, hu2⟩ ⟨hj, hr⟩ =>
-      ⟨by simpa [s1, hu1] using hj, by rw [hr u2 (by decide), hu2]⟩)
-  have d5 := detLiftEx (spec := spec) (M := M)
-    (Pre' := fun c => JoinSt w fp hp m0 s1 q0 bs c ∧ c.data.regs u2 = m0 cell)
-    (Post := fun c' => JoinSt w fp hp m0 s1 q0 bs c' ∧ c'.data.regs u2 = m0 cell ∧ c'.data.regs u3 = k + 1)
-    (rdScr_det slotRem u3 (o + 10) hb5 fp hp m0 s1 q0 bs hw hfh (by decide))
-    (fun _ h => h.1) (fun _ _ ⟨_, hu2⟩ ⟨hj, hu3, hr⟩ =>
-      ⟨hj, by rw [hr u2 (by decide) (by decide), hu2], hu3.trans hs1_rem⟩)
-  have d6 : ∃ g, DetB (spec := spec) w M p (o + 13) 2
-      (fun c => JoinSt w fp hp m0 s1 q0 bs c ∧ c.data.regs u2 = m0 cell ∧ c.data.regs u3 = k + 1) g
-      (fun _ c' => JoinSt w fp hp m0 s1 q0 bs c' ∧ c'.data.regs u2 = m0 cell ∧ c'.data.regs u3 = k) 2 :=
-    ⟨execs [.const u5 1, .bin .sub u3 u3 u5], (det_straight [.const u5 1, .bin .sub u3 u3 u5] (o + 13) hb6).mono'
-      (fun _ ⟨_, _, hu3⟩ => by det_simp [hu3]; exact ⟨fits_64 hw (by decide), fits_mono hfk (by omega)⟩)
-      (fun c _ ⟨hc, hu2, hu3⟩ _ => ⟨joinSt_regOnly hc (by rfl), by det_simp [hu2], by det_simp [hu3]; omega⟩) le_rfl⟩
-  have d7 := detLiftEx (spec := spec) (M := M)
-    (Pre' := fun c => JoinSt w fp hp m0 s1 q0 bs c ∧ c.data.regs u2 = m0 cell ∧ c.data.regs u3 = k)
-    (Post := fun c' => JoinSt w fp hp m0 s' q0 bs c' ∧ c'.data.regs u2 = m0 cell)
-    (wrScr_det slotRem u3 (o + 15) hb7 fp hp m0 s1 q0 bs hw hfh (by decide))
-    (fun _ h => h.1) (fun _ _ ⟨_, hu2, hu3⟩ ⟨hj, hr⟩ =>
-      ⟨by simpa [s', s1, hu3] using hj, by rw [hr u2 (by decide), hu2]⟩)
-  exact detSeqEx (detSeqEx (detSeqEx (detSeqEx (detSeqEx (detSeqEx d1 d2) d3) d4) d5) d6) d7
-
-/-- Shared loop-tail reload: `rdScr slotRem xS ++ [.const xE 0]`. -/
-private theorem jReloadRem {o : Nat} (slotRem : Fin 12) {fp hp k q0 : Nat}
-    {m0 : Nat → Nat} {s : Fin 12 → Nat} {bs : List (BitVec 8)}
-    (hb : BlockAt p o (rdScr slotRem xS ++ [.const xE 0]))
-    (hw : 64 ≤ w) (hfh : Fits w (hp + 12)) (hs : s slotRem = k) :
-    ∃ g, DetB (spec := spec) w M p o 4 (JoinSt w fp hp m0 s q0 bs) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xS = k ∧ c'.data.regs xE = 0) 4 := by
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 3) hb (by simp)
-  have d1 := detLiftEx (spec := spec) (M := M)
-    (Post := fun c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xS = k)
-    (rdScr_det slotRem xS o hb1 fp hp m0 s q0 bs hw hfh (by decide))
-    (fun _ h => h) (fun _ _ _ ⟨hj, hS, _⟩ => ⟨hj, hS.trans hs⟩)
-  have d2 : ∃ g, DetB (spec := spec) w M p (o + 3) 1
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xS = k) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xS = k ∧ c'.data.regs xE = 0) 1 :=
-    ⟨execs [.const xE 0], (det_straight [.const xE 0] (o + 3) hb2).mono'
-      (fun _ _ => ⟨fits_64 hw (by decide), trivial⟩)
-      (fun c _ ⟨hc, hS⟩ _ => ⟨joinSt_regOnly hc (by rfl), by det_simp [hS], by det_simp []⟩) le_rfl⟩
-  exact detSeqEx d1 d2
-
-private theorem linksLenStepPre_det (o cell k : Nat) (hb : BlockAt p o linksLenStepPre)
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hcell : cell + 1 < hp) (hfh : Fits w (hp + 12)) (hfk : Fits w (k + 1))
-    (hs_cell : s slotLinkCell = cell) (hs_rem : s slotLinkRem = k + 1) :
-    let s' := Function.update (Function.update s slotLinkCell (m0 (cell + 1))) slotLinkRem k
-    ∃ g, DetB (spec := spec) w M p o 19 (JoinSt w fp hp m0 s q0 bs) g
-      (fun _ c' => JoinSt w fp hp m0 s' q0 bs c' ∧ c'.data.regs u1 = m0 cell) 19 := by
-  intro s'
-  have hb' : BlockAt p o ((rdScr slotLinkCell u1 ++ ([.load u2 u1] ++ (step1 ++ (wrScr slotLinkCell u1 ++
-      (rdScr slotLinkRem u3 ++ ([.const u5 1, .bin .sub u3 u3 u5] ++ wrScr slotLinkRem u3)))))) ++
-      [.copy u1 u2]) := by unfold linksLenStepPre at hb; simpa only [List.append_assoc] using hb
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 18) hb' (by simp)
-  have d2 : ∃ g, DetB (spec := spec) w M p (o + 18) 1
-      (fun c => JoinSt w fp hp m0 s' q0 bs c ∧ c.data.regs u2 = m0 cell) g
-      (fun _ c' => JoinSt w fp hp m0 s' q0 bs c' ∧ c'.data.regs u1 = m0 cell) 1 :=
-    ⟨execs [.copy u1 u2], (det_straight [.copy u1 u2] (o + 18) hb2).mono' (fun _ _ => ⟨trivial, trivial⟩)
-      (fun c _ ⟨hc, hu2⟩ _ => ⟨joinSt_regOnly hc (by rfl), by det_simp [hu2]⟩) le_rfl⟩
-  exact detSeqEx (listPop_det slotLinkCell slotLinkRem (by decide) o cell k hb1 fp hp m0 s q0 bs
-    hw hcell hfh hfk hs_cell hs_rem) d2
-
-@[expose] def LinksLenInv (w fp hp pLks acc : Nat) (m0 : Nat → Nat) (s0 : Fin 12 → Nat)
-    (q0 : Nat) (bs : List (BitVec 8)) (lks : List LinkData) (k : Nat) (c : RAMCfg numRegs) : Prop :=
-  let N := lks.length
-  ∃ s, JoinSt w fp hp m0 s q0 bs c ∧ KeepScr 4 s0 s ∧ k ≤ N ∧
-    s slotChAcc = acc + (encLinks (lks.take (N - k))).length ∧
-    s slotLinkRem = k ∧ s slotLinkCell = cellPtr m0 (m0 (pLks + 1)) (N - k) ∧
-    c.data.regs xS = k ∧ c.data.regs xE = 0
-
-private theorem linksLenLoop_det (o pLks hb0 acc : Nat) (hb : BlockAt p o (linksLenLoop o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s0 : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (lks : List LinkData) (hw : 64 ≤ w)
-    (hlks : ListAt (LinkAt w hb0 hp m0) w hp m0 pLks lks)
-    (hfh : Fits w (hp + 12))
-    (hfLks : ∀ j (hj : j < lks.length), Fits w (linkExtra lks[j]))
-    (hfF : Fits w (acc + (encLinks lks).length)) :
-    ∃ g, DetB (spec := spec) w M p o 353
-      (fun c => JoinSt w fp hp m0 s0 q0 bs c ∧ c.data.regs u1 = pLks ∧ c.data.regs xF = acc) g
-      (fun _ c' => ∃ s', KeepScr 4 s0 s' ∧ JoinSt w fp hp m0 s' q0 bs c' ∧
-        c'.data.regs xF = acc + (encLinks lks).length) (1000 * lks.length + 30) := by
-  obtain ⟨hpLks, hmLks, hfN, hcells⟩ := hlks; let N := lks.length
-  unfold linksLenLoop at hb; simp only [List.append_assoc] at hb
-  obtain ⟨hbI, hbR1⟩ := blkSplit (oB := o + 14) hb (by simp)
-  obtain ⟨hbW, hbEnd⟩ := blkSplit (oB := o + 350) hbR1 (by simp)
-  have hInit : ∃ g, DetB (spec := spec) w M p o 14
-      (fun c => JoinSt w fp hp m0 s0 q0 bs c ∧ c.data.regs u1 = pLks ∧ c.data.regs xF = acc) g
-      (fun _ c' => LinksLenInv w fp hp pLks acc m0 s0 q0 bs lks N c') 14 := by
-    have hbI' : BlockAt p o (wrScr slotChAcc xF ++
-        ([.load xS u1] ++ (wrScr slotLinkRem xS ++ (step1 ++ (wrScr slotLinkCell u1 ++ [.const xE 0]))))) := by
-      unfold linksLenInit at hbI; simpa only [List.append_assoc] using hbI
-    obtain ⟨hbW0, hbLi⟩ := blkSplit (oB := o + 3) hbI' (by simp)
-    let sa := Function.update s0 slotChAcc acc
-    have d0 := detLiftEx (spec := spec) (M := M)
-      (Pre' := fun c => JoinSt w fp hp m0 s0 q0 bs c ∧ c.data.regs u1 = pLks ∧ c.data.regs xF = acc)
-      (Post := fun c' => JoinSt w fp hp m0 sa q0 bs c' ∧ c'.data.regs u1 = pLks)
-      (wrScr_det slotChAcc xF o hbW0 fp hp m0 s0 q0 bs hw hfh (by decide))
-      (fun _ h => h.1) (fun _ _ ⟨_, hu1, hF⟩ ⟨hj, hr⟩ =>
-        ⟨by simpa [sa, hF] using hj, by rw [hr u1 (by decide), hu1]⟩)
-    exact detSeqEx d0 (detMonoEx (listInit_det slotLinkRem slotLinkCell (o + 3) pLks N hbLi fp hp m0 sa q0 bs
-      hw hpLks hmLks hfh) (fun _ h => h) (fun _ _ _ ⟨hj, hS, hE⟩ =>
-      ⟨_, hj, keepScr_trans (keepScr_update _ slotChAcc _ (by decide))
-        (keepScr_trans (keepScr_update _ slotLinkRem _ (by decide)) (keepScr_update _ slotLinkCell _ (by decide))),
-       le_rfl, by simp [sa, N, encLinks, slotLinkCell, slotLinkRem, slotChAcc],
-       by simp [slotLinkCell, slotLinkRem], by simp [N, cellPtr, slotLinkCell], hS, hE⟩))
-  let oL := o + 14
-  obtain ⟨hbr, hbody, hjmp⟩ := loopParts 334 hbW
-  have hBody : ∀ k, ∃ fn, DetB (spec := spec) w M p (oL + 1) 334
-      (LinksLenInv w fp hp pLks acc m0 s0 q0 bs lks (k + 1)) fn
-      (fun _ c' => LinksLenInv w fp hp pLks acc m0 s0 q0 bs lks k c') 980 := fun k => by
-    by_cases hk : k < N
-    swap
-    · exact detVacEx fun _ ⟨_, _, _, hk', _⟩ => by omega
-    let d := N - (k + 1)
-    have hd_lt : d < lks.length := by omega
-    have hd1 : d + 1 = N - k := by omega
-    obtain ⟨hcell_lt, hlk_d⟩ := hcells d hd_lt
-    let acc_d := acc + (encLinks (lks.take d)).length
-    let rawL := (encLinkRaw lks[d]).length
-    have hacc_next : acc + (encLinks (lks.take (N - k))).length =
-        acc_d + (1 + (leb (rawL % 2 ^ 64)).length + rawL) := by
-      rw [← hd1, encLinks_take_succ lks hd_lt, List.length_append]
-      simp only [acc_d, rawL, encSubMsg, List.length_append, List.length_singleton]; omega
-    have hsub_le : (encLinks (lks.take (N - k))).length ≤ (encLinks lks).length := by
-      have hs : lks = lks.take (N - k) ++ lks.drop (N - k) := (List.take_append_drop _ _).symm
-      conv_rhs => rw [hs]
-      simp only [encLinks, List.flatMap_append, List.length_append]
-      exact Nat.le_add_right _ _
-    refine jLift (fp := fp) (hp := hp) (m0 := m0) (q0 := q0) (bs := bs)
-      (P := fun s c => KeepScr 4 s0 s ∧ k + 1 ≤ N ∧ s slotChAcc = acc_d ∧
-        s slotLinkRem = k + 1 ∧ s slotLinkCell = cellPtr m0 (m0 (pLks + 1)) d ∧
-        c.data.regs xS = k + 1 ∧ c.data.regs xE = 0)
-      (Post := LinksLenInv w fp hp pLks acc m0 s0 q0 bs lks k) fun s => by
-      by_cases hPs : KeepScr 4 s0 s ∧ s slotChAcc = acc_d ∧ s slotLinkRem = k + 1 ∧
-          s slotLinkCell = cellPtr m0 (m0 (pLks + 1)) d
-      swap
-      · exact detVacEx fun _ ⟨_, hk0, _, h1, h2, h3, _⟩ => hPs ⟨hk0, h1, h2, h3⟩
-      obtain ⟨hk0, hs_acc, hs_rem, hs_cell⟩ := hPs
-      have hbB : BlockAt p (oL + 1) (linksLenStepPre ++ (linkRawLen (oL + 1 + 19) ++
-          linksLenStepPost (oL + 1 + 304))) := by unfold linksLenBody at hbody; simpa only [List.append_assoc] using hbody
-      obtain ⟨hbb1, hbR1⟩ := blkSplit (oB := oL + 1 + 19) hbB (by simp)
-      obtain ⟨hbb2, hbPost⟩ := blkSplit (oB := oL + 1 + 304) hbR1 (by simp)
-      let cell := cellPtr m0 (m0 (pLks + 1)) d
-      let s1 := Function.update (Function.update s slotLinkCell (m0 (cell + 1))) slotLinkRem k
-      have hk1 : KeepScr 4 s0 s1 := keepScr_trans hk0 (keepScr_trans
-        (keepScr_update _ slotLinkCell _ (by decide)) (keepScr_update _ slotLinkRem _ (by decide)))
-      have hs1_acc : s1 slotChAcc = acc_d := by
-        simp only [s1]; rw [Function.update_of_ne (by decide), Function.update_of_ne (by decide)]; exact hs_acc
-      have hs1_cell : s1 slotLinkCell = cellPtr m0 (m0 (pLks + 1)) (N - k) := by
-        simp only [s1, Function.update_of_ne (by decide : slotLinkCell ≠ slotLinkRem), Function.update_self]
-        rw [← hd1, cellPtr_succ_right]
-      have dPre := detMonoEx (spec := spec) (M := M)
-        (Pre' := fun c => JoinSt w fp hp m0 s q0 bs c ∧ KeepScr 4 s0 s ∧ k + 1 ≤ N ∧ s slotChAcc = acc_d ∧
-          s slotLinkRem = k + 1 ∧ s slotLinkCell = cellPtr m0 (m0 (pLks + 1)) d ∧
-          c.data.regs xS = k + 1 ∧ c.data.regs xE = 0)
-        (linksLenStepPre_det (oL + 1) cell k hbb1 fp hp m0 s q0 bs hw hcell_lt hfh
-          (fits_mono hfN (by omega)) hs_cell hs_rem) (fun _ h => h.1) (fun _ _ _ h => h)
-      have d12 := detSeqEx dPre (linkRawLen_det (oL + 1 + 19) (m0 cell) hb0 hbb2 fp hp m0 s1 q0 bs
-        lks[d] hw hlk_d hfh (hfLks d hd_lt)) rfl rfl le_rfl
-      refine jSeqKeepP (P1 := fun s2 => s2 slotLinkPtr = m0 cell) d12 (fun s2 hk2 _ => ?_)
-      let oP := oL + 1 + 304
-      have hbP : BlockAt p oP ((rdScr slotChAcc u3 ++ ([.copy xA xF, .const u5 1, .bin .add xF xF u5, .bin .add xF xF u3] ++
-          (m64Code ++ varLenCode (oP + 14)))) ++ (wrScr slotChAcc xF ++ (rdScr slotLinkRem xS ++ [.const xE 0]))) := by
-        unfold linksLenStepPost at hbPost; simpa only [List.append_assoc] using hbPost
-      obtain ⟨hpSub, hpR⟩ := blkSplit (oB := oP + 23) hbP (by simp)
-      obtain ⟨hpWr, hpRel⟩ := blkSplit (oB := oP + 26) hpR (by simp)
-      have dSub := addSubLenFromScr_det (spec := spec) (M := M) slotChAcc oP rawL acc_d hpSub fp hp m0 s2 q0 bs hw hfh
-        (by rw [hk2 slotChAcc (by decide), hs1_acc]) (fits_mono hfF (by omega))
-      let acc_next := acc + (encLinks (lks.take (N - k))).length
-      let s3 := Function.update s2 slotChAcc acc_next
-      have dWr := detLiftEx (spec := spec) (M := M)
-        (Pre' := fun c => JoinSt w fp hp m0 s2 q0 bs c ∧ c.data.regs xF = acc_d + (1 + (leb (rawL % 2 ^ 64)).length + rawL))
-        (Post := JoinSt w fp hp m0 s3 q0 bs)
-        (wrScr_det slotChAcc xF (oP + 23) hpWr fp hp m0 s2 q0 bs hw hfh (by decide))
-        (fun _ h => h.1) (fun _ _ ⟨_, hF⟩ ⟨hj, _⟩ => by simpa [s3, acc_next, hacc_next, hF] using hj)
-      exact detSeqEx (detSeqEx dSub dWr)
-        (detMonoEx (jReloadRem slotLinkRem hpRel hw hfh
-          (by dsimp only [s3]; rw [Function.update_of_ne (by decide), hk2 slotLinkRem (by decide)]; simp [s1]))
-          (fun _ h => h) (fun _ _ _ ⟨hj, hS, hE⟩ =>
-            ⟨s3, hj, keepScr_trans hk1 (keepScr_trans (keepScr_mono (by decide) hk2)
-              (keepScr_update _ slotChAcc _ (by decide))), by omega, by simp [s3, acc_next, N],
-             by dsimp only [s3]; rw [Function.update_of_ne (by decide), hk2 slotLinkRem (by decide)]; simp [s1],
-             by dsimp only [s3]; rw [Function.update_of_ne (by decide), hk2 slotLinkCell (by decide), hs1_cell],
-             hS, hE⟩)) rfl rfl (by omega)
-  have hLoop := det_loopK (spec := spec) (w := w) (M := M) (p := p) (fun _ => 980) (.eq xS xE)
-    (LinksLenInv w fp hp pLks acc m0 s0 q0 bs lks) (fun c => c.data.regs xS) hbr hjmp
-    (fun _ c pc' ⟨s, hj, h1, h2, h3, h4, h5, hS, hE⟩ => ⟨s, joinSt_goto c pc' hj, h1, h2, h3, h4, h5, hS, hE⟩)
-    (fun _ _ ⟨_, _, _, _, _, _, _, hS, hE⟩ => by simp [condHolds, hS, hE])
-    (fun _ _ _ ⟨_, _, _, _, _, _, _, hS, hE⟩ => by simp [condHolds, hS, hE])
-    (fun _ _ ⟨_, _, _, _, _, _, _, hS, _⟩ => hS) hBody N
-  refine jSeqKeepP (P1 := fun s => s slotChAcc = acc + (encLinks lks).length)
-    (detMonoEx (detSeqEx hInit hLoop rfl rfl le_rfl)
-      (fun _ h => h) (fun _ _ _ ⟨s, hj, hk0, _, h1, _⟩ => ⟨s, hk0, by simpa [N] using h1, hj, trivial⟩)
-      (by rw [loopT_const]))
-    (fun s hk0 hAcc =>
-      detMonoEx (detLiftEx (rdScr_det slotChAcc xF (o + 350) hbEnd fp hp m0 s q0 bs hw hfh (by decide))
-        (fun _ h => h.1) (fun _ _ _ ⟨hj, hF, _⟩ => ⟨s, hk0, hj, hF.trans hAcc⟩))
-        (fun _ h => h) (fun _ _ _ h => h) (by omega)) (ht := by omega)
-
-private theorem vnRawLen_det (o pVn hb0 : Nat) (hb : BlockAt p o (vnRawLen o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (vn : VnData) (hw : 64 ≤ w) (hvn : VnAt w hb0 hp m0 pVn vn)
-    (hfh : Fits w (hp + 12)) (hfVn : Fits w (vnExtra (some vn))) :
-    ∃ g, DetB (spec := spec) w M p o 189
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pVn) g
-      (fun _ c' => ∃ s', KeepScr 3 s s' ∧ s' slotCur = pVn ∧ JoinSt w fp hp m0 s' q0 bs c' ∧
-        c'.data.regs xF = (encVnRaw vn).length) 500 := by
-  obtain ⟨p1, p2, hp0, hp1, hp2, hm1, hm2, hAuth, hDir, hMin, hCp⟩ := hvn
-  have hvn_le : (encVnRaw vn).length ≤ vn.1.length + 48 := by
-    have := encBytesField_len_le 0x0a#8 vn.1; have := encI32Field_len_le 0x10#8 hDir.2.1
-    have := encI32Field_len_le 0x18#8 hMin.2.1
-    have := encOptParams_len_le 0x22#8 vn.2.2.2 (fun pm hp' => by rw [hp'] at hCp; exact ⟨hCp.2.2.2.1.2.1, hCp.2.2.2.2.2.1⟩)
-    simp only [encVnRaw, List.length_append] at *; omega
-  have hb' : BlockAt p o (wrScr slotCur u1 ++ ([.const xF 0] ++
-      (step0 ++ (addBytesLen (o + 5) ++
-        (rdScr slotCur u1 ++ (step1 ++ (step0 ++ (addI32Len (o + 39) ++
-          (rdScr slotCur u1 ++ (step1 ++ (step1 ++ (step0 ++ (addI32Len (o + 80) ++
-            (rdScr slotCur u1 ++ (step1 ++ (step1 ++ (step1 ++ addOptParamsLen (o + 123)))))))))))))))))) := by
-    unfold vnRawLen at hb; simpa only [List.append_assoc] using hb
-  let s1 := Function.update s slotCur pVn
-  let L1 := (encBytesField 0x0a#8 vn.1).length
-  let L2 := L1 + (encI32Field 0x10#8 vn.2.1).length
-  let L3 := L2 + (encI32Field 0x18#8 vn.2.2.1).length
-  have hraw : (encVnRaw vn).length = L3 + (encOptParams 0x22#8 vn.2.2.2).length := by
-    simp [encVnRaw, L3, L2, L1, Nat.add_assoc]
-  exact jPreWrInit0 slotCur hb' hw hfh (fun hb =>
-    jPreS0F hb (by omega) (fun hb => by
-      obtain ⟨hb1, hbR1⟩ := blkSplit (oB := o + 32) hb (by simp)
-      refine jSeq (addBytesLen_det 0x0a#8 (o + 5) (m0 pVn) hb0 0 hb1 fp hp m0 s1 q0 bs vn.1 hw hAuth
-        (fits_mono hfVn (by simp only [vnExtra]; omega))) ?_
-      exact jPreRdF slotCur hbR1 hw hfh (by simp [s1]) (by omega : 0 + L1 = L1) (fun hb =>
-        jPreS1F hb hw hp0 hfh hm1 (fun hb =>
-          jPreS0F hb (by omega) (fun hb => by
-            obtain ⟨hb2, hbR2⟩ := blkSplit (oB := o + 70) hb (by simp)
-            refine jSeq (addI32Len_det 0x10#8 (o + 39) (m0 p1) vn.2.1 L1 hb2 fp hp m0 s1 q0 bs hw hDir hfh
-              (fits_mono hfVn (by simp only [vnExtra]; omega))) ?_
-            exact jPreRdF slotCur hbR2 hw hfh (by simp [s1]) rfl (fun hb =>
-              jPreS1F hb hw hp0 hfh hm1 (fun hb =>
-                jPreS1F hb hw hp1 hfh hm2 (fun hb =>
-                  jPreS0F hb (by omega) (fun hb => by
-                    obtain ⟨hb3, hbR3⟩ := blkSplit (oB := o + 111) hb (by simp)
-                    refine jSeq (addI32Len_det 0x18#8 (o + 80) (m0 p2) vn.2.2.1 L2 hb3 fp hp m0 s1 q0 bs hw hMin hfh
-                      (fits_mono hfVn (by simp only [vnExtra]; omega))) ?_
-                    exact jPreRdF slotCur hbR3 hw hfh (by simp [s1]) rfl (fun hb =>
-                      jPreS1F hb hw hp0 hfh hm1 (fun hb =>
-                        jPreS1F hb hw hp1 hfh hm2 (fun hb =>
-                          jPreS1F hb hw hp2 hfh rfl (fun hb =>
-                            detMonoEx (addOptParamsLen_det 0x22#8 (o + 123) (m0 (p2 + 1)) L3 hb fp hp m0 s1 q0 bs
-                              vn.2.2.2 hw hCp hfh (fits_mono hfVn (by simp only [vnExtra]; omega)))
-                              (fun _ h => h) (fun _ _ _ ⟨s2, hk2, hj, hF⟩ =>
-                                ⟨s2, keepScr_trans (keepScr_update _ slotCur _ (by decide)) (keepScr_mono (by decide) hk2),
-                                 by rw [hk2 slotCur (by decide)]; simp [s1], hj, by rwa [hraw]⟩))))))))))))))
-
-private theorem chRawLen_det (o pCh hb0 : Nat) (hb : BlockAt p o (chRawLen o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (ch : ChainData) (hw : 64 ≤ w) (hch : ChainAt w hb0 hp m0 pCh ch)
-    (hfh : Fits w (hp + 12)) (hfCh : Fits w (chExtra (some ch))) :
-    ∃ g, DetB (spec := spec) w M p o 594
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pCh) g
-      (fun _ c' => ∃ s', KeepScr 3 s s' ∧ s' slotCur = pCh ∧ JoinSt w fp hp m0 s' q0 bs c' ∧
-        c'.data.regs xF = (encChainRaw ch).length) (1000 * ch.2.2.1.length + 720) := by
-  obtain ⟨p1, p2, p3, p4, hp0, hp1, hp2, hp3, hp4, hm1, hm2, hm3, hm4, hDir, hCe, hLks, hNr, hSe, hCp⟩ := hch
-  have hlks_bnd : 9 * (encLinks ch.2.2.1).length ≤ (ch.2.2.1.map linkExtra).sum := by
-    have hall : ∀ k (hk : k < ch.2.2.1.length),
-        9 * (encSubMsg 0x1a#8 (encLinkRaw ch.2.2.1[k])).length ≤ linkExtra ch.2.2.1[k] :=
-      fun k hk => (encLinkRaw_len_le (hLks.2.2.2 k hk).2).1
-    clear hLks hDir hCe hNr hSe hCp hfCh; revert hall
-    induction ch.2.2.1 with
-    | nil => intro _; simp [encLinks]
-    | cons lk tl ih =>
-      intro hall; have h0 := hall 0 (by simp); simp only [List.getElem_cons_zero] at h0
-      have ih' := ih (fun k hk => hall (k + 1) (by simp only [List.length_cons]; omega))
-      simp only [encLinks, List.flatMap_cons, List.length_append, List.map_cons, List.sum_cons] at *; omega
-  have hch_le : 9 * (encChainRaw ch).length + 100 ≤ chExtra (some ch) := by
-    have := encI32Field_len_le 0x08#8 hDir.2.1; have := encU64Field_len_le 0x10#8 hCe.2.1
-    have := encBytesField_len_le 0x22#8 ch.2.2.2.1; have := encU64Field_len_le 0x28#8 hSe.2.1
-    have := encOptParams_len_le 0x32#8 ch.2.2.2.2.2 (fun pm hp' => by rw [hp'] at hCp; exact ⟨hCp.2.2.2.1.2.1, hCp.2.2.2.2.2.1⟩)
-    simp only [encChainRaw, List.length_append, chExtra] at *; omega
-  have hf_lks : ∀ j (hj : j < ch.2.2.1.length), Fits w (linkExtra ch.2.2.1[j]) := fun j hj =>
-    fits_mono hfCh (by have := List.le_sum_of_mem (List.mem_map_of_mem (f := linkExtra) (List.getElem_mem hj)); simp only [chExtra]; omega)
-  have hb' : BlockAt p o (wrScr slotCur u1 ++ ([.const xF 0] ++
-      (step0 ++ (addI32Len (o + 5) ++
-        (rdScr slotCur u1 ++ (step1 ++ (step0 ++ (addU64Len (o + 43) ++
-          (rdScr slotCur u1 ++ (step1 ++ (step1 ++ (step0 ++ (linksLenLoop (o + 77) ++
-            (rdScr slotCur u1 ++ (step1 ++ (step1 ++ (step1 ++ (step0 ++ (addBytesLen (o + 443) ++
-              (rdScr slotCur u1 ++ (step1 ++ (step1 ++ (step1 ++ (step1 ++ (step0 ++ (addU64Len (o + 486) ++
-                (rdScr slotCur u1 ++ (step1 ++ (step1 ++ (step1 ++ (step1 ++ (step1 ++
-                  addOptParamsLen (o + 528))))))))))))))))))))))))))))))))) := by
-    unfold chRawLen at hb; simpa only [List.append_assoc] using hb
-  let s1 := Function.update s slotCur pCh
-  have hk1 : KeepScr 3 s s1 := keepScr_update s slotCur pCh (by decide)
-  let L1 := (encI32Field 0x08#8 ch.1).length
-  let L2 := L1 + (encU64Field 0x10#8 ch.2.1).length
-  let L3 := L2 + (encLinks ch.2.2.1).length
-  let L4 := L3 + (encBytesField 0x22#8 ch.2.2.2.1).length
-  let L5 := L4 + (encU64Field 0x28#8 ch.2.2.2.2.1).length
-  have hraw : (encChainRaw ch).length = L5 + (encOptParams 0x32#8 ch.2.2.2.2.2).length := by
-    simp [encChainRaw, L5, L4, L3, L2, L1, Nat.add_assoc]
-  exact jPreWrInit0 slotCur hb' hw hfh (fun hb =>
-    jPreS0F hb (by omega) (fun hb => by
-      obtain ⟨hb1, hbR1⟩ := blkSplit (oB := o + 36) hb (by simp)
-      refine jSeq (addI32Len_det 0x08#8 (o + 5) (m0 pCh) ch.1 0 hb1 fp hp m0 s1 q0 bs hw hDir hfh
-        (fits_mono hfCh (by omega))) ?_
-      exact jPreRdF slotCur hbR1 hw hfh (by simp [s1]) (by omega : 0 + L1 = L1) (fun hb =>
-        jPreS1F hb hw hp0 hfh hm1 (fun hb =>
-          jPreS0F hb (by omega) (fun hb => by
-            obtain ⟨hb2, hbR2⟩ := blkSplit (oB := o + 67) hb (by simp)
-            refine jSeq (addU64Len_det 0x10#8 (o + 43) (m0 p1) ch.2.1 L1 hb2 fp hp m0 s1 q0 bs hw hCe hfh
-              (fits_mono hfCh (by omega))) ?_
-            exact jPreRdF slotCur hbR2 hw hfh (by simp [s1]) rfl (fun hb =>
-              jPreS1F hb hw hp0 hfh hm1 (fun hb =>
-                jPreS1F hb hw hp1 hfh hm2 (fun hb =>
-                  jPreS0F hb (by omega) (fun hb => by
-                    obtain ⟨hb3, hbR3⟩ := blkSplit (oB := o + 430) hb (by simp)
-                    refine jSeqKeep (linksLenLoop_det (o + 77) (m0 p2) hb0 L2 hb3 fp hp m0 s1 q0 bs
-                      ch.2.2.1 hw hLks hfh hf_lks (fits_mono hfCh (by omega))) (fun s2 hk2 => ?_)
-                    have hs2 : s2 slotCur = pCh := by rw [hk2 slotCur (by decide)]; simp [s1]
-                    refine detMonoEx (t := 460) ?_ (fun _ h => h) (fun _ _ _ h => h) (by omega)
-                    exact jPreRdF slotCur hbR3 hw hfh hs2 rfl (fun hb =>
-                      jPreS1F hb hw hp0 hfh hm1 (fun hb =>
-                        jPreS1F hb hw hp1 hfh hm2 (fun hb =>
-                          jPreS1F hb hw hp2 hfh hm3 (fun hb =>
-                            jPreS0F hb (by omega) (fun hb => by
-                              obtain ⟨hb4, hbR4⟩ := blkSplit (oB := o + 470) hb (by simp)
-                              refine jSeq (addBytesLen_det 0x22#8 (o + 443) (m0 p3) hb0 L3 hb4 fp hp m0 s2 q0 bs
-                                ch.2.2.2.1 hw hNr (fits_mono hfCh (by omega))) ?_
-                              exact jPreRdF slotCur hbR4 hw hfh hs2 rfl (fun hb =>
-                                jPreS1F hb hw hp0 hfh hm1 (fun hb =>
-                                  jPreS1F hb hw hp1 hfh hm2 (fun hb =>
-                                    jPreS1F hb hw hp2 hfh hm3 (fun hb =>
-                                      jPreS1F hb hw hp3 hfh hm4 (fun hb =>
-                                        jPreS0F hb (by omega) (fun hb => by
-                                          obtain ⟨hb5, hbR5⟩ := blkSplit (oB := o + 510) hb (by simp)
-                                          refine jSeq (addU64Len_det 0x28#8 (o + 486) (m0 p4) ch.2.2.2.2.1 L4 hb5
-                                            fp hp m0 s2 q0 bs hw hSe hfh (fits_mono hfCh (by omega))) ?_
-                                          exact jPreRdF slotCur hbR5 hw hfh hs2 rfl (fun hb =>
-                                            jPreS1F hb hw hp0 hfh hm1 (fun hb =>
-                                              jPreS1F hb hw hp1 hfh hm2 (fun hb =>
-                                                jPreS1F hb hw hp2 hfh hm3 (fun hb =>
-                                                  jPreS1F hb hw hp3 hfh hm4 (fun hb =>
-                                                    jPreS1F hb hw hp4 hfh rfl (fun hb =>
-                                                      detMonoEx (addOptParamsLen_det 0x32#8 (o + 528) (m0 (p4 + 1)) L5 hb
-                                                        fp hp m0 s2 q0 bs ch.2.2.2.2.2 hw hCp hfh (fits_mono hfCh (by omega)))
-                                                        (fun _ h => h) (fun _ _ _ ⟨s3, hk3, hj, hF⟩ =>
-                                                          ⟨s3, keepScr_trans hk1 (keepScr_trans (keepScr_mono (by decide) hk2)
-                                                            (keepScr_mono (by decide) hk3)),
-                                                           by rw [hk3 slotCur (by decide), hs2], hj, by rwa [hraw]⟩)))))))))))))))))))))))))))
-
-/-! ## 5b. Field and submessage emitters -/
-
-/-- Single monotone word-width witness covering scratch slots and `totalBytes` of packed output. -/
-@[expose] def JoinRoom (w hp totalBytes : Nat) : Prop :=
-  Fits w (hp + 9 * totalBytes + 20)
-
-private theorem joinRoom_mono {hp a b : Nat} (h : JoinRoom w hp b) (hab : a ≤ b) : JoinRoom w hp a :=
-  fits_mono h (by omega)
-private theorem joinRoom_hfh {hp a : Nat} (h : JoinRoom w hp a) : Fits w (hp + 12) := fits_mono h (by omega)
-private theorem joinRoom_hfP {hp a : Nat} (h : JoinRoom w hp a) : Fits w (9 * a) := fits_mono h (by omega)
-private theorem joinRoom_hfd {hp a : Nat} (h : JoinRoom w hp a) : Fits w ((hp + 12) + 1 + 9 * a / w + 1) :=
-  fits_mono h (by have := Nat.div_le_self (9 * a) w; omega)
-
-private theorem jEmit1_det (b : BitVec 8) (o : Nat) (hb : BlockAt p o (emit1 b))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hr : JoinRoom w hp (bs.length + 1)) :
-    ∃ g, DetB (spec := spec) w M p o 24 (JoinSt w fp hp m0 s q0 bs) g
-      (fun c c' => JoinSt w fp hp m0 s q0 (bs ++ [b]) c' ∧ c'.data.regs xA = c.data.regs xA) 24 :=
-  emit1_det b o hb fp (hp + 12) (mscr m0 hp s) q0 bs hw (joinRoom_hfP hr) (joinRoom_hfd (joinRoom_mono hr (by omega)))
-
-private theorem jEmitVar_det (oV n : Nat) (hb : BlockAt p oV (emitVar oV))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hfn : Fits w n) (hr : JoinRoom w hp (bs.length + (leb n).length)) :
-    ∃ g, DetB (spec := spec) w M p oV 32
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = n) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 (bs ++ leb n) c') (30 * (leb n).length + 3) := by
-  obtain ⟨h1, h2, h3, h4⟩ := (leb_facts n).1
-  exact emitVar_det oV hb fp (hp + 12) n (mscr m0 hp s) q0 bs (leb n) hw hfn h1 h2 h3 h4
-    (joinRoom_hfP hr) (joinRoom_hfd hr)
-
-private theorem jCopyAll_det (oC hb0 pSrc : Nat) (hb : BlockAt p oC (copyAll oC))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs src : List (BitVec 8))
-    (hw : 64 ≤ w) (hsrc : BytesAt w hb0 hp m0 pSrc src) (hr : JoinRoom w hp (bs.length + src.length)) :
-    ∃ g, DetB (spec := spec) w M p oC 44
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pSrc) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 (bs ++ src) c') (38 * src.length + 7) :=
-  copyAll_det oC hb fp (hp + 12) hb0 pSrc (mscr m0 hp s) q0 bs src hw
-    (blobAt_mscr (by omega) hsrc.1) hsrc.2 (joinRoom_hfP hr) (joinRoom_hfd hr)
-
-/-- Shared `emit1 tag ++ emitVar (o + 24)` emitter (56 instrs). -/
-private theorem emitTagVar_det (tag : BitVec 8) (o v : Nat)
-    (hb : BlockAt p o (emit1 tag ++ emitVar (o + 24)))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hfv : Fits w v) (hr : JoinRoom w hp (bs.length + 1 + (leb v).length)) :
-    ∃ g, DetB (spec := spec) w M p o 56
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = v) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 (bs ++ ([tag] ++ leb v)) c') (30 * (leb v).length + 27) := by
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 24) hb (by simp)
-  obtain ⟨_, d1r⟩ := jEmit1_det (spec := spec) (M := M) tag o hb1 fp hp m0 s q0 bs hw (joinRoom_mono hr (by omega))
-  have d1 := detLiftEx (spec := spec) (M := M)
-    (Pre' := fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = v)
-    (Post := fun c' => JoinSt w fp hp m0 s q0 (bs ++ [tag]) c' ∧ c'.data.regs xA = v)
-    d1r (fun _ h => h.1) (fun _ _ ⟨_, hA⟩ ⟨hj, hA'⟩ => ⟨hj, hA'.trans hA⟩)
-  exact detSeqEx d1 (detMonoEx (jEmitVar_det (o + 24) v hb2 fp hp m0 s q0 (bs ++ [tag]) hw hfv
-    (joinRoom_mono hr (by simp))) (fun _ h => h)
-    (fun _ _ _ hj => by simpa only [List.append_assoc] using hj)) rfl rfl (by omega)
-
-private theorem emitSubHdr_det (tag : BitVec 8) (o L : Nat) (hb : BlockAt p o (emitSubHdr tag o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hr : JoinRoom w hp (bs.length + 1 + (leb (L % 2 ^ 64)).length)) :
-    ∃ g, DetB (spec := spec) w M p o 64
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xF = L) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 (bs ++ ([tag] ++ leb (L % 2 ^ 64))) c') 350 := by
-  have hb' : BlockAt p o ([.copy xA xF] ++ (m64Code ++ (emit1 tag ++ emitVar (o + 32)))) := by
-    unfold emitSubHdr at hb; simpa only [List.append_assoc] using hb
-  obtain ⟨hb1, hbR⟩ := blkSplit (oB := o + 1) hb' (by simp)
-  obtain ⟨hb2, hb3⟩ := blkSplit (oB := o + 8) hbR (by simp)
-  have d1 : ∃ g, DetB (spec := spec) w M p o 1
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xF = L) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = L) 1 :=
-    ⟨execs [.copy xA xF], (det_straight [.copy xA xF] o hb1).mono' (fun _ _ => ⟨trivial, trivial⟩)
-      (fun c _ ⟨hc, hF⟩ _ => ⟨joinSt_regOnly hc (by rfl), by det_simp [hF]⟩) le_rfl⟩
-  have d2 := jDrop3 (spec := spec) (M := M) (m64_j_det (o + 1) L hb2 fp hp m0 s q0 bs hw)
-  have := leb_len_mod64 L
-  exact detSeqEx (detSeqEx d1 d2) (emitTagVar_det tag (o + 8) (L % 2 ^ 64)
-    (by simpa only [Nat.add_assoc] using hb3) fp hp m0 s q0 bs hw
-    (fits_64 hw (Nat.mod_lt _ (by decide))) hr) rfl rfl (by omega)
-
-private theorem emitU32Field_det (tag : BitVec 8) (o ptr u : Nat)
-    (hb : BlockAt p o (emitU32Field tag o)) (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat)
-    (q0 : Nat) (bs : List (BitVec 8)) (hw : 64 ≤ w) (hu : U32At hp m0 ptr u)
-    (hr : JoinRoom w hp (bs.length + (encU32Field tag u).length)) :
-    ∃ g, DetB (spec := spec) w M p o 66
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 (bs ++ encU32Field tag u) c') 200 := by
-  unfold emitU32Field at hb; simp only [List.append_assoc] at hb
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 7) hb (by simp)
-  have d1 := detLiftEx (spec := spec) (M := M)
-    (Post := fun c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = u ∧ True)
-    (loadU32_j_det o ptr u hb1 fp hp m0 s q0 bs hw hu (joinRoom_hfh hr))
-    (fun _ h => h) (fun _ _ _ ⟨hj, hA, _⟩ => ⟨hj, hA, trivial⟩)
-  refine detSeqEx d1 (jWhenZero (lb := 56) (t := 193) xA xE _ hb2 (v := u) (P := fun _ => True) hw (by decide) (by decide)
-    (fun _ _ => trivial) (fun _ _ _ => trivial) (fun c pc' hj => joinSt_goto c pc' hj) (by simp) rfl
-    (fun hu0 => ⟨by omega, fun _ hj _ => by simpa [encU32Field, hu0] using hj⟩)
-    (fun hu0 hbB => ⟨?_, by omega⟩)) rfl rfl (by omega)
-  have hl : (encU32Field tag u).length = 1 + (leb u).length := by simp [encU32Field, hu0]; omega
-  have := leb_len_u32 hu.2.1
-  exact detMonoEx (emitTagVar_det tag (o + 9) u (by simpa only [Nat.add_assoc] using hbB) fp hp m0 s q0 bs hw
-    (fits_64 hw (lt_trans hu.2.1 (by decide))) (joinRoom_mono hr (by omega)))
-    (fun _ h => ⟨h.1, h.2.1⟩) (fun _ _ _ hj => by simpa [encU32Field, hu0] using hj) (by omega)
-
-private theorem emitI32Field_det (tag : BitVec 8) (o ptr u : Nat)
-    (hb : BlockAt p o (emitI32Field tag o)) (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat)
-    (q0 : Nat) (bs : List (BitVec 8)) (hw : 64 ≤ w) (hu : U32At hp m0 ptr u)
-    (hr : JoinRoom w hp (bs.length + (encI32Field tag u).length)) :
-    ∃ g, DetB (spec := spec) w M p o 76
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 (bs ++ encI32Field tag u) c') 360 := by
-  unfold emitI32Field at hb; simp only [List.append_assoc] at hb
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 7) hb (by simp)
-  have d1 := detLiftEx (spec := spec) (M := M)
-    (Post := fun c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = u ∧ True)
-    (loadU32_j_det o ptr u hb1 fp hp m0 s q0 bs hw hu (joinRoom_hfh hr))
-    (fun _ h => h) (fun _ _ _ ⟨hj, hA, _⟩ => ⟨hj, hA, trivial⟩)
-  refine detSeqEx d1 (jWhenZero (lb := 66) (t := 353) xA xE _ hb2 (v := u) (P := fun _ => True) hw (by decide) (by decide)
-    (fun _ _ => trivial) (fun _ _ _ => trivial) (fun c pc' hj => joinSt_goto c pc' hj) (by simp) rfl
-    (fun hu0 => ⟨by omega, fun _ hj _ => by simpa [encI32Field, hu0] using hj⟩)
-    (fun hu0 hbB => ⟨?_, by omega⟩)) rfl rfl (by omega)
-  have hl : (encI32Field tag u).length = 1 + (leb (sext32 u)).length := by simp [encI32Field, hu0]; omega
-  have := leb_len_u64 (sext32_lt hu.2.1)
-  have hbB' : BlockAt p (o + 9) (sext32Code ++ (emit1 tag ++ emitVar (o + 43))) := by
-    simpa only [List.append_assoc, Nat.add_assoc] using hbB
-  obtain ⟨hbS, hbTV⟩ := blkSplit (oB := o + 19) hbB' (by simp)
-  have dS := detLiftEx (spec := spec) (M := M)
-    (Pre' := fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = u ∧ True)
-    (Post := fun c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = sext32 u)
-    (sext32_j_det (o + 9) u hbS fp hp m0 s q0 bs hw hu.2.1)
-    (fun _ h => ⟨h.1, h.2.1⟩) (fun _ _ _ ⟨hj, hA, _⟩ => ⟨hj, hA⟩)
-  exact detSeqEx dS (detMonoEx (emitTagVar_det tag (o + 19) (sext32 u)
-    (by simpa only [Nat.add_assoc] using hbTV) fp hp m0 s q0 bs hw
-    (fits_64 hw (sext32_lt hu.2.1)) (joinRoom_mono hr (by omega)))
-    (fun _ h => h) (fun _ _ _ hj => by simpa [encI32Field, hu0] using hj)) rfl rfl (by omega)
-
-private theorem emitU64Field_det (tag : BitVec 8) (o ptr u : Nat)
-    (hb : BlockAt p o (emitU64Field tag o)) (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat)
-    (q0 : Nat) (bs : List (BitVec 8)) (hw : 64 ≤ w) (hu : U64At hp m0 ptr u)
-    (hr : JoinRoom w hp (bs.length + (encU64Field tag u).length)) :
-    ∃ g, DetB (spec := spec) w M p o 69
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 (bs ++ encU64Field tag u) c') 360 := by
-  unfold emitU64Field at hb; simp only [List.append_assoc] at hb
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 10) hb (by simp)
-  have d1 := detLiftEx (spec := spec) (M := M)
-    (Post := fun c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = u ∧ True)
-    (loadU64_j_det o ptr u hb1 fp hp m0 s q0 bs hw hu (joinRoom_hfh hr))
-    (fun _ h => h) (fun _ _ _ ⟨hj, hA, _⟩ => ⟨hj, hA, trivial⟩)
-  refine detSeqEx d1 (jWhenZero (lb := 56) (t := 350) xA xE _ hb2 (v := u) (P := fun _ => True) hw (by decide) (by decide)
-    (fun _ _ => trivial) (fun _ _ _ => trivial) (fun c pc' hj => joinSt_goto c pc' hj) (by simp) rfl
-    (fun hu0 => ⟨by omega, fun _ hj _ => by simpa [encU64Field, hu0] using hj⟩)
-    (fun hu0 hbB => ⟨?_, by omega⟩)) rfl rfl (by omega)
-  have hl : (encU64Field tag u).length = 1 + (leb u).length := by simp [encU64Field, hu0]; omega
-  have := leb_len_u64 hu.2.1
-  exact detMonoEx (emitTagVar_det tag (o + 12) u (by simpa only [Nat.add_assoc] using hbB) fp hp m0 s q0 bs hw
-    (fits_64 hw hu.2.1) (joinRoom_mono hr (by omega)))
-    (fun _ h => ⟨h.1, h.2.1⟩) (fun _ _ _ hj => by simpa [encU64Field, hu0] using hj) (by omega)
-
-/-- Shared body of `emitBytesUncond` and `emitBytesField` (110 instrs). -/
-private theorem emitBytesBody_det (tag : BitVec 8) (o ptr hb0 : Nat)
-    (hb : BlockAt p o (m64Code ++ ((emit1 tag ++ emitVar (o + 31)) ++ (rdScr slotTmp u1 ++ copyAll (o + 66)))))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs src : List (BitVec 8))
-    (hw : 64 ≤ w) (hs : s slotTmp = ptr) (hsrc : BytesAt w hb0 hp m0 ptr src)
-    (hr : JoinRoom w hp (bs.length + (encBytesUncond tag src).length)) :
-    ∃ g, DetB (spec := spec) w M p o 110
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = src.length) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 (bs ++ encBytesUncond tag src) c') (38 * src.length + 345) := by
-  have hlen : (encBytesUncond tag src).length = 1 + (leb (src.length % 2 ^ 64)).length + src.length := by
-    simp [encBytesUncond]; omega
-  have := leb_len_mod64 src.length
-  obtain ⟨hb1, hbR1⟩ := blkSplit (oB := o + 7) hb (by simp)
-  obtain ⟨hb2, hb3⟩ := blkSplit (oB := o + 63) hbR1 (by simp)
-  have d1 := jDrop3 (spec := spec) (M := M) (m64_j_det o src.length hb1 fp hp m0 s q0 bs hw)
-  have d2 := emitTagVar_det (spec := spec) (M := M) tag (o + 7) (src.length % 2 ^ 64)
-    (by simpa only [Nat.add_assoc] using hb2) fp hp m0 s q0 bs hw
-    (fits_64 hw (Nat.mod_lt _ (by decide))) (joinRoom_mono hr (by omega))
-  let bs1 := bs ++ ([tag] ++ leb (src.length % 2 ^ 64))
-  exact jSeq (detSeqEx d1 d2) (jPreRd slotTmp hb3 hw (joinRoom_hfh hr) hs fun hb =>
-    detMonoEx (jCopyAll_det (o + 66) hb0 ptr hb fp hp m0 s q0 bs1 src hw hsrc
-      (joinRoom_mono hr (by simp only [bs1, List.length_append, List.length_singleton]; omega)))
-      (fun _ h => h) (fun _ _ _ hj => by simpa [bs1, encBytesUncond, List.append_assoc] using hj))
-
-private theorem emitBytesUncond_det (tag : BitVec 8) (o ptr hb0 : Nat)
-    (hb : BlockAt p o (emitBytesUncond tag o)) (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat)
-    (q0 : Nat) (bs src : List (BitVec 8)) (hw : 64 ≤ w) (hsrc : BytesAt w hb0 hp m0 ptr src)
-    (hr : JoinRoom w hp (bs.length + (encBytesUncond tag src).length)) :
-    ∃ g, DetB (spec := spec) w M p o 118
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) g
-      (fun _ c' => ∃ s', KeepScr 11 s s' ∧ JoinSt w fp hp m0 s' q0 (bs ++ encBytesUncond tag src) c')
-      (38 * src.length + 360) := by
-  have hb' : BlockAt p o (wrScr slotTmp u1 ++ (lenBlob ++
-      (m64Code ++ ((emit1 tag ++ emitVar (o + 39)) ++ (rdScr slotTmp u1 ++ copyAll (o + 74)))))) := by
-    unfold emitBytesUncond at hb; simpa only [List.append_assoc] using hb
-  let s1 := Function.update s slotTmp ptr
-  exact jPreWr slotTmp hb' hw (joinRoom_hfh hr) (fun hb => by
-    obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 8) hb (by simp)
-    exact detSeqEx (detLiftEx (lenBlob_j_det (o + 3) ptr hb0 hb1 fp hp m0 s1 q0 bs src hw hsrc)
-        (fun _ h => h) (fun _ _ _ ⟨hj, hA, _⟩ => ⟨hj, hA⟩))
-      (detMonoEx (emitBytesBody_det tag (o + 8) ptr hb0 (by simpa only [Nat.add_assoc] using hb2)
-        fp hp m0 s1 q0 bs src hw (by simp [s1]) hsrc hr)
-        (fun _ h => h) (fun _ _ _ hj => ⟨s1, keepScr_update _ slotTmp _ (by decide), hj⟩))
-      rfl rfl (by omega)) (ht := by omega)
-
-private theorem emitBytesField_det (tag : BitVec 8) (o ptr hb0 : Nat)
-    (hb : BlockAt p o (emitBytesField tag o)) (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat)
-    (q0 : Nat) (bs src : List (BitVec 8)) (hw : 64 ≤ w) (hsrc : BytesAt w hb0 hp m0 ptr src)
-    (hr : JoinRoom w hp (bs.length + (encBytesField tag src).length)) :
-    ∃ g, DetB (spec := spec) w M p o 121
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = ptr) g
-      (fun _ c' => ∃ s', KeepScr 11 s s' ∧ JoinSt w fp hp m0 s' q0 (bs ++ encBytesField tag src) c')
-      (38 * src.length + 370) := by
-  have hb' : BlockAt p o (wrScr slotTmp u1 ++ (lenBlob ++ ([.const xE 0] ++ whenNeZero xA xE
-      (m64Code ++ emit1 tag ++ emitVar (o + 41) ++ rdScr slotTmp u1 ++ copyAll (o + 76)) (o + 9)))) := by
-    unfold emitBytesField at hb; simpa only [List.append_assoc] using hb
-  let s1 := Function.update s slotTmp ptr
-  have hk1 : KeepScr 11 s s1 := keepScr_update s slotTmp ptr (by decide)
-  exact jPreWr slotTmp hb' hw (joinRoom_hfh hr) (fun hb => by
-    obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 8) hb (by simp)
-    refine detSeqEx (detLiftEx (lenBlob_j_det (o + 3) ptr hb0 hb1 fp hp m0 s1 q0 bs src hw hsrc)
-        (fun _ h => h) (fun _ _ _ ⟨hj, hA, _⟩ => ⟨hj, hA, trivial⟩))
-      (jWhenZero (lb := 110) (t := 38 * src.length + 362) xA xE _ hb2 (v := src.length) (P := fun _ => True) hw (by decide) (by decide)
-        (fun _ _ => trivial) (fun _ _ _ => trivial)
-        (fun c pc' ⟨s', hk, hj⟩ => ⟨s', hk, joinSt_goto c pc' hj⟩) (by simp) rfl
-        (fun h0 => ⟨by omega, fun _ hj _ => by
-          have hn : src = [] := List.eq_nil_of_length_eq_zero h0
-          exact ⟨s1, hk1, by simpa [hn, encBytesField] using hj⟩⟩)
-        (fun hne hbB => ⟨?_, by omega⟩)) rfl rfl (by omega)
-    have hEq : encBytesField tag src = encBytesUncond tag src := by
-      cases src with | nil => exact absurd rfl hne | cons _ _ => simp [encBytesField]
-    exact detMonoEx (emitBytesBody_det tag (o + 10) ptr hb0
-      (by simpa only [List.append_assoc, Nat.add_assoc] using hbB) fp hp m0 s1 q0 bs src hw
-      (by simp [s1]) hsrc (by rwa [← hEq]))
-      (fun _ h => ⟨h.1, h.2.1⟩) (fun _ _ _ hj => ⟨s1, hk1, by rwa [hEq]⟩) (by omega)) (ht := by omega)
-
-private theorem emitOptParams_det (tag : BitVec 8) (o pOpt : Nat)
-    (hb : BlockAt p o (emitOptParams tag o)) (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat)
-    (q0 : Nat) (bs : List (BitVec 8)) (cp? : Option ParamsData)
-    (hw : 64 ≤ w) (hcp : OptAt (ParamsAt hp m0) hp m0 pOpt cp?)
-    (hr : JoinRoom w hp (bs.length + (encOptParams tag cp?).length)) :
-    ∃ g, DetB (spec := spec) w M p o 266
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pOpt) g
-      (fun _ c' => ∃ s', KeepScr 8 s s' ∧ JoinSt w fp hp m0 s' q0 (bs ++ encOptParams tag cp?) c') 950 := by
-  refine detMonoEx (jWhenZero (lb := 263) (t := 950) u1 u4 _ hb (v := pOpt) (P := fun _ => True) hw (by decide) (by decide)
-    (fun _ _ => trivial) (fun _ _ _ => trivial)
-    (fun c pc' ⟨s', hk, hj⟩ => ⟨s', hk, joinSt_goto c pc' hj⟩) (by simp) rfl
-    (fun hp0 => ⟨by omega, fun _ hj _ => by
-      cases cp? with
-      | none => exact ⟨s, keepScr_refl 8 s, by simpa [encOptParams] using hj⟩
-      | some _ => exact absurd hp0 (by have := hcp.1; omega)⟩)
-    (fun hpne hbB => ⟨?_, by omega⟩)) (fun _ ⟨hj, hu1⟩ => ⟨hj, hu1, trivial⟩) (fun _ _ _ h => h)
-  cases cp? with
-  | none => exact absurd hcp hpne
-  | some pm =>
-    obtain ⟨_, hp_lt, hpm⟩ := hcp; obtain ⟨hpP, hu1_pm, hu2_pm⟩ := hpm
-    have hfh := joinRoom_hfh hr; let rawL := (encParamsRaw pm).length
-    have hlen : (encOptParams tag (some pm)).length =
-        1 + (leb (rawL % 2 ^ 64)).length + (encU32Field 0x08#8 pm.1).length + (encU32Field 0x10#8 pm.2).length := by
-      simp [encOptParams, encSubMsg, encParamsRaw, rawL]; omega
-    simp only [List.append_assoc] at hbB
-    refine detMonoEx (t := 947) (jPreS0 hbB hp_lt fun hb =>
-      jPreWr slotDirPtr hb hw hfh fun hb => by
-        obtain ⟨hbLen, hbR⟩ := blkSplit (oB := o + 59) hb (by simp)
-        let s1 := Function.update s slotDirPtr (m0 pOpt)
-        have hk1 : KeepScr 8 s s1 := keepScr_update s slotDirPtr (m0 pOpt) (by decide)
-        refine jSeqKeep (paramsRawLen_det (o + 6) (m0 pOpt) hbLen fp hp m0 s1 q0 bs pm hw ⟨hpP, hu1_pm, hu2_pm⟩ hfh)
-          (fun s2 hk2 => ?_)
-        have hs2 : s2 slotDirPtr = m0 pOpt := by rw [hk2 slotDirPtr (by decide)]; simp [s1]
-        obtain ⟨hbH, hbR1⟩ := blkSplit (oB := o + 123) hbR (by simp)
-        let bs1 := bs ++ ([tag] ++ leb (rawL % 2 ^ 64))
-        let bs2 := bs1 ++ encU32Field 0x08#8 pm.1
-        refine jSeq (emitSubHdr_det tag (o + 59) rawL hbH fp hp m0 s2 q0 bs hw (joinRoom_mono hr (by omega)))
-          (jPreRd slotDirPtr hbR1 hw hfh hs2 fun hb =>
-            jPreS0 hb (by omega) fun hb => by
-              obtain ⟨hbF1, hbR2⟩ := blkSplit (oB := o + 193) hb (by simp)
-              exact jSeq (emitU32Field_det 0x08#8 (o + 127) (m0 (m0 pOpt)) pm.1 hbF1 fp hp m0 s2 q0 bs1 hw hu1_pm
-                (joinRoom_mono hr (by simp only [bs1, List.length_append, List.length_singleton]; omega)))
-                (jPreRd slotDirPtr hbR2 hw hfh hs2 fun hb =>
-                  jPreS1 hb hw hpP hfh rfl fun hb =>
-                    detMonoEx (emitU32Field_det 0x10#8 (o + 199) (m0 (m0 pOpt + 1)) pm.2 hb fp hp m0 s2 q0 bs2 hw hu2_pm
-                      (joinRoom_mono hr (by simp only [bs2, bs1, List.length_append, List.length_singleton]; omega)))
-                      (fun _ h => h) (fun _ _ _ hj =>
-                        ⟨s2, keepScr_trans hk1 (keepScr_mono (by decide) hk2),
-                         by simpa [bs2, bs1, rawL, encOptParams, encSubMsg, encParamsRaw, List.append_assoc] using hj⟩))))
-      (fun _ h => ⟨h.1, h.2.1⟩) (fun _ _ _ h => h)
+private theorem prevEntries_flat_len (es : List PrevEntry) :
+    (es.flatMap fun e => be4 e.1 ++ le32 e.2).length = 36 * es.length := by
+  simpa [encPrev] using encPrev_length es []
 
 private theorem frameV_eq (g : Nat) : frameV g = 1 + 2 * (g % 256) := by
-  have h0 : ∀ x : Nat, ((x <<< 1) ||| 1) = 1 + 2 * x := fun x => by
-    apply Nat.eq_of_testBit_eq; intro i
+  have h0 : ∀ x : Nat, ((x <<< 1) ||| 1) = 1 + 2 * x := fun x => Nat.eq_of_testBit_eq fun i => by
     rcases i with _ | i
     · simp [Nat.testBit, Nat.shiftLeft_eq]
     · rw [Nat.testBit_or, Nat.testBit_shiftLeft]
@@ -2882,940 +916,1365 @@ private theorem frameV_eq (g : Nat) : frameV g = 1 + 2 * (g % 256) := by
         Bool.or_false, Nat.testBit_succ, show (1 + 2 * x) / 2 = x by omega]
   unfold frameV; rw [show (255 : Nat) = 2 ^ 8 - 1 from rfl, and_two_pow_sub_one]; exact h0 (g % 256)
 
-private theorem emitBeByte_det (sh o u : Nat) (hb : BlockAt p o (emitBeByte sh))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hsh : sh < 64) (hfu : Fits w u) (hr : JoinRoom w hp (bs.length + 1)) :
+section Primitives
+
+variable {E : JC w} {s : Fin 12 → Nat} {bs : List (BitVec 8)} {c : RAMCfg numRegs}
+
+private theorem jBind {o la L tA T : Nat} {Mid Post : RAMCfg numRegs → Prop}
+    (hA : JDT E o la c Mid tA) (hB : ∀ c1, Mid c1 → JDT E (o + la) (L - la) c1 Post (T - tA))
+    (hla : la ≤ L := by omega) (htA : tA ≤ T := by omega) : JDT E o L c Post T :=
+  detTAt_seq (detTAt_mono hA hB rfl le_rfl le_rfl) hla htA
+
+private theorem jSB {o la L tA T : Nat} {sub rest : RIs} {Mid Post : RAMCfg numRegs → Prop}
+    (hb : BlockAt p o (sub ++ rest)) (hA : BlockAt p o sub → JDT E o la c Mid tA)
+    (hB : BlockAt p (o + la) rest → ∀ c1, Mid c1 → JDT E (o + la) (L - la) c1 Post (T - tA))
+    (hla : sub.length = la := by simp) (hL : la ≤ L := by omega) (hT : tA ≤ T := by omega) :
+    JDT E o L c Post T :=
+  let ⟨hb1, hb2⟩ := blkSplit (oB := o + la) hb (by omega)
+  jBind (hA hb1) (hB hb2) hL hT
+
+private theorem jMono {o L L' T T' : Nat} {Post Post' : RAMCfg numRegs → Prop}
+    (h : JDT E o L c Post T) (hPost : ∀ c', Post c' → Post' c')
+    (hL : L = L' := by omega) (hT : T ≤ T' := by omega) : JDT E o L' c Post' T' :=
+  detTAt_mono h hPost hL hT le_rfl
+
+private theorem jStepNoMem {o o1 la L tA T : Nat} {code : RIs} {Pre : RAMCfg numRegs → Prop}
+    {Q : RAMCfg numRegs → RAMCfg numRegs → Prop} {Post : RAMCfg numRegs → Prop}
+    (hA : DetB (spec := spec) w M p o1 la Pre (execs code) Q tA) (hc : Pre c)
+    (hCont : ∀ c1, Q c c1 → JDT E (o1 + la) (L - la) c1 Post (T - tA))
+    (hnm : isNoMemAll code = true := by decide)
+    (ho : o1 = o := by omega) (hL : la ≤ L := by omega) (hT : tA ≤ T := by omega) : JDT E o L c Post T := by
+  subst ho
+  have h1 : JDT E o1 la c (Q c) tA :=
+    ⟨execs code, hA.mono' (fun _ hsc => hsc ▸ hc)
+      (fun c _ hsc hq => by subst hsc; exact ⟨hq, execs_touchedBelow (noMemAll_touchedBelow E.B hnm c)⟩) le_rfl⟩
+  exact detTAt_seq (detTAt_mono h1 hCont rfl le_rfl le_rfl) hL hT
+
+private theorem jAt_sym (la : Nat) {o o1 L T : Nat} {code : RIs} {regs : SymRegs numRegs}
+    {sObl tObl : List (SymExpr numRegs)} {steps : Nat} {Post : RAMCfg numRegs → Prop}
+    (hb : BlockAt p o1 code) (hJ : JSt E s bs c)
+    (hrun : symExecC code (SymState.init numRegs) = some ⟨regs, .init, sObl, tObl, steps⟩)
+    (hsafe : SafeAllObls w c.data sObl) (htch : TouchAllObls E.B c.data tObl)
+    (hCont : ∀ c1, JSt E s bs c1 → c1.data.regs = SymRegs.eval regs c.data →
+      JDT E (o1 + la) (L - la) c1 Post (T - la))
+    (hk : joinCoreRegs.all (fun r => !SymRegs.hasReg regs r) = true := by rfl)
+    (hla : steps = la := by rfl) (ho : o1 = o := by omega)
+    (hL : la ≤ L := by omega) (hT : la ≤ T := by omega) : JDT E o L c Post T :=
+  detTAt_csym_ns la hb hrun hsafe htch (fun c1 hq hr hm => hCont c1 (joinSt_of_csym hJ hq hr hm hk) hr)
+    hla ho hL hT
+
+private theorem jAt_sym_end {o o1 L T : Nat} {code : RIs} {regs : SymRegs numRegs}
+    {sObl tObl : List (SymExpr numRegs)} {steps : Nat} {Post : RAMCfg numRegs → Prop}
+    (hb : BlockAt p o1 code) (hJ : JSt E s bs c)
+    (hrun : symExecC code (SymState.init numRegs) = some ⟨regs, .init, sObl, tObl, steps⟩)
+    (hsafe : SafeAllObls w c.data sObl) (htch : TouchAllObls E.B c.data tObl)
+    (hPost : ∀ c1, JSt E s bs c1 → c1.data.regs = SymRegs.eval regs c.data → Post c1)
+    (hk : joinCoreRegs.all (fun r => !SymRegs.hasReg regs r) = true := by rfl)
+    (hL : steps = L := by rfl) (ho : o1 = o := by omega) (hT : L ≤ T := by omega) : JDT E o L c Post T :=
+  detTAt_csym_ns_end hb hrun hsafe htch (fun c1 hq hr hm => hPost c1 (joinSt_of_csym hJ hq hr hm hk) hr)
+    hL ho hT
+
+private theorem jAt_rdScr (k : Fin 12) (r : Fin numRegs) {o L T : Nat} {rest : RIs}
+    {Post : RAMCfg numRegs → Prop} (hb : BlockAt p o (rdScr k r ++ rest))
+    (hr : r ∉ joinCoreRegs ∧ r ≠ u5) (hJ : JSt E s bs c)
+    (hCont : BlockAt p (o + 3) rest → ∀ c1, JSt E s bs c1 → c1.data.regs r = s k →
+      (∀ q : Fin numRegs, q ≠ r → q ≠ u5 → c1.data.regs q = c.data.regs q) →
+      JDT E (o + 3) (L - 3) c1 Post (T - 3))
+    (hL : 3 ≤ L := by omega) (hT : 3 ≤ T := by omega) : JDT E o L c Post T := by
+  have hsub : E.hp + 12 - (12 - k.val) = E.hp + k.val := by have := k.isLt; omega
+  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 3) hb (by simp)
+  have hregs : ∀ q : Fin numRegs, q ≠ r → q ≠ u5 → (execs (rdScr k r) c).data.regs q = c.data.regs q :=
+    fun q hqr hq5 => by simp only [rdScr, execs_cons, execs_nil, exec, set_regs, Function.update_of_ne hqr, Function.update_of_ne hq5]
+  have hJ' := joinSt_of_agree hJ (execs_queries _ _) rfl fun q hq =>
+    hregs q (fun h => hr.1 (h ▸ hq)) (fun h => by subst h; exact absurd hq (by decide))
+  have hrv : (execs (rdScr k r) c).data.regs r = s k := by
+    simp only [rdScr, execs_cons, execs_nil, exec, RAMBinOp.eval, set_regs, set_mem,
+      Function.update_self, Function.update_of_ne (by decide : regHp ≠ u5), hJ.2.2.1, hsub, joinSt_mem_slot hJ k]
+  exact detTAt_straight hb1
+    (by simp only [rdScr, SafeAll, Safe, exec, RAMBinOp.eval, set_regs,
+          Function.update_self, Function.update_of_ne (by decide : regHp ≠ u5), hJ.2.2.1]
+        exact ⟨fits_64 E.hw (by have := k.isLt; omega), fits_mono E.hfh.1 (by omega), trivial, trivial⟩)
+    (by simp only [rdScr, InstrsTouchedBelow, InstrTouchedBelow, exec, RAMBinOp.eval, set_regs,
+          Function.update_self, Function.update_of_ne (by decide : regHp ≠ u5), hJ.2.2.1,
+          true_and, and_true]; have := k.isLt; have := E.hfh.2; omega)
+    (hCont hb2 _ hJ' hrv hregs) (rdScr_length k r) rfl hL hT
+
+private theorem jAt_wrScr (k : Fin 12) (r : Fin numRegs) {o L T : Nat} {rest : RIs}
+    {Post : RAMCfg numRegs → Prop} (hb : BlockAt p o (wrScr k r ++ rest)) (hr5 : r ≠ u5) (hJ : JSt E s bs c)
+    (hCont : BlockAt p (o + 3) rest → ∀ c1, JSt E (Function.update s k (c.data.regs r)) bs c1 →
+      (∀ q : Fin numRegs, q ≠ u5 → c1.data.regs q = c.data.regs q) →
+      JDT E (o + 3) (L - 3) c1 Post (T - 3))
+    (hL : 3 ≤ L := by omega) (hT : 3 ≤ T := by omega) : JDT E o L c Post T := by
+  have hsub : E.hp + 12 - (12 - k.val) = E.hp + k.val := by have := k.isLt; omega
+  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 3) hb (by simp)
+  have hm1 : (execs (wrScr k r) c).data.mem = Function.update c.data.mem (E.hp + k.val) (c.data.regs r) := by
+    simp only [wrScr, execs_cons, execs_nil, exec, RAMBinOp.eval, set_regs, set_mem,
+      Function.update_self, Function.update_of_ne hr5, Function.update_of_ne (by decide : regHp ≠ u5), hJ.2.2.1, hsub]
+  have hregs : ∀ q : Fin numRegs, q ≠ u5 → (execs (wrScr k r) c).data.regs q = c.data.regs q :=
+    fun q hq5 => by simp only [wrScr, execs_cons, execs_nil, exec, set_regs, Function.update_of_ne hq5]
+  have hJ' := joinSt_upd_slot hJ (execs_queries _ _)
+    (fun q hq => hregs q (fun h => by subst h; exact absurd hq (by decide))) hm1
+  exact detTAt_straight hb1
+    (by simp only [wrScr, SafeAll, Safe, exec, RAMBinOp.eval, set_regs,
+          Function.update_self, Function.update_of_ne (by decide : regHp ≠ u5), hJ.2.2.1]
+        exact ⟨fits_64 E.hw (by have := k.isLt; omega), fits_mono E.hfh.1 (by omega), trivial, trivial⟩)
+    (by simp only [wrScr, InstrsTouchedBelow, InstrTouchedBelow, exec, RAMBinOp.eval, set_regs,
+          Function.update_self, Function.update_of_ne (by decide : regHp ≠ u5), hJ.2.2.1,
+          true_and, and_true]; have := k.isLt; have := E.hfh.2; omega)
+    (hCont hb2 _ hJ' hregs) (wrScr_length k r) rfl hL hT
+
+private theorem jAt_step0 {o L T ptr : Nat} {rest : RIs} {Post : RAMCfg numRegs → Prop}
+    (hb : BlockAt p o (step0 ++ rest)) (hptr : ptr < E.hp) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = ptr)
+    (hCont : BlockAt p (o + 1) rest → ∀ c1, JSt E s bs c1 → c1.data.regs u1 = E.m0 ptr →
+      c1.data.regs xF = c.data.regs xF → JDT E (o + 1) (L - 1) c1 Post (T - 1))
+    (hL : 1 ≤ L := by omega) (hT : 1 ≤ T := by omega) : JDT E o L c Post T := by
+  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 1) hb (by simp)
+  exact jAt_sym 1 hb1 hJ (by csym_run_d step0) (by trivial) (by csym_eval [hu1]; jtch)
+    fun c1 hJ1 hr1 => hCont hb2 c1 hJ1 (by csym_reg hr1 [hu1, joinSt_mem_lt hJ hptr]) (csym_reg_keep hr1 xF)
+
+private theorem jAt_step1 {o L T ptr : Nat} {rest : RIs} {Post : RAMCfg numRegs → Prop}
+    (hb : BlockAt p o (step1 ++ rest)) (hptr : ptr + 1 < E.hp) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = ptr)
+    (hCont : BlockAt p (o + 3) rest → ∀ c1, JSt E s bs c1 → c1.data.regs u1 = E.m0 (ptr + 1) →
+      c1.data.regs xF = c.data.regs xF → JDT E (o + 3) (L - 3) c1 Post (T - 3))
+    (hL : 3 ≤ L := by omega) (hT : 3 ≤ T := by omega) : JDT E o L c Post T := by
+  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 3) hb (by simp)
+  exact jAt_sym 3 hb1 hJ (by csym_run_d step1) (by csym_eval [hu1]; jfits) (by csym_eval [hu1]; jtch)
+    fun c1 hJ1 hr1 => hCont hb2 c1 hJ1 (by csym_reg hr1 [hu1, joinSt_mem_lt hJ hptr]) (csym_reg_keep hr1 xF)
+
+private theorem jAt_wrInit0 (k : Fin 12) {o L T ptr : Nat} {rest : RIs} {Post : RAMCfg numRegs → Prop}
+    (hb : BlockAt p o (wrScr k u1 ++ ([.const xF 0] ++ (step0 ++ rest))))
+    (hptr : ptr < E.hp) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = ptr)
+    (hCont : BlockAt p (o + 5) rest → ∀ c1, JSt E (Function.update s k ptr) bs c1 →
+      c1.data.regs u1 = E.m0 ptr → c1.data.regs xF = 0 → JDT E (o + 5) (L - 5) c1 Post (T - 5))
+    (hL : 5 ≤ L := by omega) (hT : 5 ≤ T := by omega) : JDT E o L c Post T := by
+  have hsub : E.hp + 12 - (12 - k.val) = E.hp + k.val := by have := k.isLt; omega
+  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 5) (by simpa only [List.append_assoc] using hb :
+    BlockAt p o ((wrScr k u1 ++ ([.const xF 0] ++ step0)) ++ rest)) (by simp)
+  have hne : ptr ≠ E.hp + k.val := by omega
+  refine detTAt_csym 5 hb1 (by dsimp only [wrScr, step0]; csym_run)
+    (by csym_eval [hJ.2.2.1, hsub]; have := k.isLt; jfits)
+    (by csym_eval [hJ.2.2.1, hsub, hu1]; have := k.isLt; jtch) (fun c1 hq1 hr1 hm1 => ?_) rfl rfl hL hT
+  exact hCont hb2 c1 (joinSt_upd_csym hJ hq1 hr1 (by csym_eval [hJ.2.2.1, hsub, hu1] at hm1; exact hm1))
+    (by csym_reg hr1 [hJ.2.2.1, hsub, hu1, Function.update_of_ne hne, joinSt_mem_lt hJ hptr]) (by csym_reg hr1 [])
+
+private theorem jAt_whenZero {o L T v : Nat} (r z : Fin numRegs) (body : RIs) {Post : RAMCfg numRegs → Prop}
+    (hb : BlockAt p o ([.const z 0] ++ whenNeZero r z body (o + 1)))
+    (hz : z ∉ joinCoreRegs) (hzr : z ≠ r) (hJ : JSt E s bs c) (hrv : c.data.regs r = v)
+    (hlb : body.length = L - 3)
+    (h0 : v = 0 → ∀ c1, JSt E s bs c1 → (∀ q : Fin numRegs, q ≠ z → c1.data.regs q = c.data.regs q) → Post c1)
+    (hne : v ≠ 0 → BlockAt p (o + 2) body → ∀ c1, JSt E s bs c1 → c1.data.regs r = v →
+      (∀ q : Fin numRegs, q ≠ z → c1.data.regs q = c.data.regs q) → JDT E (o + 2) (L - 3) c1 Post (T - 3))
+    (hPost_goto : ∀ c' pc', Post c' → Post (goto c' pc') := by intro _ _ h; exact h)
+    (hL : 3 ≤ L := by omega) (hT : 3 ≤ T := by omega) : JDT E o L c Post T := by
+  obtain ⟨hbC, hbW⟩ := blkSplit (oB := o + 1) hb (by simp)
+  have hregs : ∀ q : Fin numRegs, q ≠ z → (execs [.const z 0] c).data.regs q = c.data.regs q :=
+    fun q hqz => by simp only [execs_cons, execs_nil, exec, set_regs, Function.update_of_ne hqz]
+  have hJ1 := joinSt_of_agree hJ (execs_queries _ _) rfl fun q hq => hregs q (fun h => hz (h ▸ hq))
+  have hr1 : (execs [.const z 0] c).data.regs r = v := (hregs r hzr.symm).trans hrv
+  have hz1 : (execs [.const z 0] c).data.regs z = 0 := by simp [execs_cons, execs_nil, exec, set_regs]
+  refine detTAt_straight (la := 1) hbC ⟨fits_64 E.hw (by decide), trivial⟩ ⟨trivial, trivial⟩ ?_ rfl rfl (by omega) (by omega)
+  exact detTAt_ite_cases (v = 0) hbW
+    (by simp [condHolds, show (exec (.const z 0) c).data.regs r = v from hr1, show (exec (.const z 0) c).data.regs z = 0 from hz1])
+    (fun hv0 _ => detTAt_done (hPost_goto _ _ (h0 hv0 _ hJ1 hregs)))
+    (fun hvne hbB => jMono (hne hvne (by simpa only [Nat.add_assoc] using hbB) _ (outSt_goto _ _ hJ1) hr1 hregs)
+      (fun _ h => hPost_goto _ _ h) hlb.symm (by omega)) rfl (by simp [hlb]; omega) (by omega)
+
+private def navCode : Nat → Nat → RIs → RIs
+  | 0, 0, rest => rest | 0, _ + 1, rest => step0 ++ rest | k + 1, f0, rest => step1 ++ navCode k f0 rest
+private def navPtr (m0 : Nat → Nat) (ptr : Nat) : Nat → Nat → Nat
+  | 0, 0 => ptr | 0, _ + 1 => m0 ptr | k + 1, f0 => navPtr m0 (m0 (ptr + 1)) k f0
+private def NavOk (hp : Nat) (m0 : Nat → Nat) (ptr : Nat) : Nat → Nat → Prop
+  | 0, 0 => True | 0, _ + 1 => ptr < hp | k + 1, f0 => ptr + 1 < hp ∧ NavOk hp m0 (m0 (ptr + 1)) k f0
+
+local macro "jnav_ok" "[" hs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| (simp only [NavOk, $hs,*]; repeat (first | exact trivial | omega | constructor)))
+local macro "jnav_ptr" "[" hs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| (simp only [navPtr, $hs,*]; try rfl))
+
+private theorem jAt_nav (k f0 : Nat) {o L T ptr : Nat} {rest : RIs} {Post : RAMCfg numRegs → Prop}
+    (hb : BlockAt p o (navCode k f0 rest)) (hok : NavOk E.hp E.m0 ptr k f0) (hJ : JSt E s bs c)
+    (hu1 : c.data.regs u1 = ptr)
+    (hCont : BlockAt p (o + (3 * k + f0)) rest → ∀ c1, JSt E s bs c1 →
+      c1.data.regs u1 = navPtr E.m0 ptr k f0 → c1.data.regs xF = c.data.regs xF →
+      JDT E (o + (3 * k + f0)) (L - (3 * k + f0)) c1 Post (T - (3 * k + f0)))
+    (hf0 : f0 ≤ 1 := by omega) (hL : 3 * k + f0 ≤ L := by omega) (hT : 3 * k + f0 ≤ T := by omega) :
+    JDT E o L c Post T := by
+  induction k generalizing o L T ptr c with
+  | zero =>
+    rcases f0 with _ | _ | f0
+    · exact detTAt_reidx (hCont (by simpa [navCode] using hb) c hJ hu1 rfl) (by omega) (by omega) (by omega)
+    · exact jAt_step0 hb hok hJ hu1 (fun hb1 c1 hJ1 hu1_1 hF1 =>
+        detTAt_reidx (hCont (by simpa using hb1) c1 hJ1 hu1_1 hF1) (by omega) (by omega) (by omega)) (by omega) (by omega)
+    · omega
+  | succ k ih =>
+    exact jAt_step1 hb hok.1 hJ hu1 (fun hb1 c1 hJ1 hu1_1 hF1 =>
+      ih hb1 hok.2 hJ1 hu1_1 (fun hb2 c2 hJ2 hu1_2 hF2 =>
+        detTAt_reidx (hCont (by simpa only [show o + 3 + (3 * k + f0) = o + (3 * (k + 1) + f0) by omega] using hb2)
+          c2 hJ2 hu1_2 (hF2.trans hF1)) (by omega) (by omega) (by omega)) (by omega) (by omega)) (by omega) (by omega)
+
+private theorem jNav (slot : Fin 12) (k f0 o' : Nat) {o L T ptr target : Nat} {rest : RIs}
+    {Post : RAMCfg numRegs → Prop} (hb : BlockAt p o (rdScr slot u1 ++ navCode k f0 rest))
+    (hs : s slot = ptr) (hok : NavOk E.hp E.m0 ptr k f0) (ht : navPtr E.m0 ptr k f0 = target) (hJ : JSt E s bs c)
+    (hCont : BlockAt p o' rest → ∀ c1, JSt E s bs c1 → c1.data.regs u1 = target →
+      c1.data.regs xF = c.data.regs xF → JDT E o' (L - (3 + 3 * k + f0)) c1 Post (T - (3 + 3 * k + f0)))
+    (hf0 : f0 ≤ 1 := by omega) (ho : o + (3 + 3 * k + f0) = o' := by omega)
+    (hL : 3 + 3 * k + f0 ≤ L := by omega) (hT : 3 + 3 * k + f0 ≤ T := by omega) : JDT E o L c Post T :=
+  jAt_rdScr slot u1 hb (by decide) hJ (fun hb1 c1 hJ1 hu1_1 hr1 =>
+    jAt_nav k f0 hb1 hok hJ1 (hu1_1.trans hs) (fun hb2 c2 hJ2 hu1_2 hF2 =>
+      detTAt_reidx (hCont (by rw [← ho]; simpa only [show o + 3 + (3 * k + f0) = o + (3 + 3 * k + f0) by omega] using hb2)
+        c2 hJ2 (hu1_2.trans ht) (hF2.trans (hr1 xF (by decide) (by decide)))) (by omega) (by omega) (by omega))
+      hf0 (by omega) (by omega)) (by omega) (by omega)
+
+private theorem jNavB (slot : Fin 12) (k f0 oSub : Nat) {o L T la tA ptr target : Nat}
+    {sub rest : RIs} {Mid Post : RAMCfg numRegs → Prop}
+    (hb : BlockAt p o (rdScr slot u1 ++ navCode k f0 (sub ++ rest)))
+    (hs : s slot = ptr) (hok : NavOk E.hp E.m0 ptr k f0) (ht : navPtr E.m0 ptr k f0 = target) (hJ : JSt E s bs c)
+    (hA : BlockAt p oSub sub → ∀ c1, JSt E s bs c1 → c1.data.regs u1 = target →
+      c1.data.regs xF = c.data.regs xF → JDT E oSub la c1 Mid tA)
+    (hB : BlockAt p (oSub + la) rest → ∀ c2, Mid c2 →
+      JDT E (oSub + la) (L - (3 + 3 * k + f0 + la)) c2 Post (T - (3 + 3 * k + f0 + tA)))
+    (hf0 : f0 ≤ 1 := by omega) (hoSub : o + (3 + 3 * k + f0) = oSub := by omega)
+    (hla : sub.length = la := by simp)
+    (hL : 3 + 3 * k + f0 + la ≤ L := by omega) (hT : 3 + 3 * k + f0 + tA ≤ T := by omega) : JDT E o L c Post T :=
+  jNav slot k f0 oSub hb hs hok ht hJ (fun hbSR c1 hJ1 hu1 hF1 =>
+    jSB hbSR (fun hbS => hA hbS c1 hJ1 hu1 hF1) (fun hbR c2 hm =>
+      detTAt_reidx (hB hbR c2 hm) rfl (by omega) (by omega)) hla (by omega) (by omega))
+    hf0 hoSub (by omega) (by omega)
+
+local macro "jsb" hb:term "," sub:term "=>" hbR:Lean.Parser.Term.funBinder pat:Lean.Parser.Term.funBinder : tactic =>
+  `(tactic| refine jSB $hb $sub fun $hbR _ $pat => ?_)
+
+local macro "jnb" sl:term "," k:term "," f0:term "," oS:term "," hb:term "," hs:term ","
+    "[" ns:Lean.Parser.Tactic.simpLemma,* "]" "," hJ:term ":" sub:term "=>" hbR:Lean.Parser.Term.funBinder pat:Lean.Parser.Term.funBinder : tactic =>
+  `(tactic| refine jNavB $sl $k $f0 $oS $hb $hs (by jnav_ok [$ns,*]) (by jnav_ptr [$ns,*]) $hJ $sub fun $hbR _ $pat => ?_)
+
+local macro "jne" sl:term "," k:term "," f0:term "," oS:term "," hb:term "," hs:term ","
+    "[" ns:Lean.Parser.Tactic.simpLemma,* "]" "," hJ:term "=>" hbR:Lean.Parser.Term.funBinder hJ':Lean.Parser.Term.funBinder hu1':Lean.Parser.Term.funBinder hF':Lean.Parser.Term.funBinder : tactic =>
+  `(tactic| refine jNav $sl $k $f0 $oS $hb $hs (by jnav_ok [$ns,*]) (by jnav_ptr [$ns,*]) $hJ fun $hbR _ $hJ' $hu1' $hF' => ?_)
+
+private theorem jAt_opt {α : Type} {P : Nat → α → Prop} {o L T pOpt : Nat} {opt? : Option α}
+    (body : RIs) {Post : RAMCfg numRegs → Prop} (hb : BlockAt p o ([.const u4 0] ++ whenNeZero u1 u4 body (o + 1)))
+    (hopt : OptAt P E.hp E.m0 pOpt opt?) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = pOpt)
+    (hlb : body.length = L - 3)
+    (hNone : opt? = none → ∀ c1, JSt E s bs c1 → c1.data.regs xF = c.data.regs xF → Post c1)
+    (hSome : ∀ x, opt? = some x → pOpt < E.hp → P (E.m0 pOpt) x → BlockAt p (o + 2) body →
+      ∀ c1, JSt E s bs c1 → c1.data.regs u1 = pOpt → c1.data.regs xF = c.data.regs xF →
+      JDT E (o + 2) (L - 3) c1 Post (T - 3))
+    (hPost_goto : ∀ c' pc', Post c' → Post (goto c' pc') := by intro _ _ h; exact h)
+    (hL : 3 ≤ L := by omega) (hT : 3 ≤ T := by omega) : JDT E o L c Post T :=
+  jAt_whenZero u1 u4 body hb (by decide) (by decide) hJ hu1 hlb
+    (fun hp0 c1 hJ1 hr1 => by
+      cases opt? with | none => exact hNone rfl c1 hJ1 (hr1 xF (by decide)) | some _ => exact absurd hp0 (by have := hopt.1; omega))
+    (fun hpne hbB c1 hJ1 hu1_1 hr1 => by
+      cases opt? with | none => exact absurd hopt hpne | some x => exact hSome x rfl hopt.2.1 hopt.2.2 hbB c1 hJ1 hu1_1 (hr1 xF (by decide)))
+    hPost_goto hL hT
+
+private theorem jAt_optStep0 {α : Type} {P : Nat → α → Prop} {o L T pOpt : Nat} {opt? : Option α}
+    (body : RIs) {Post : RAMCfg numRegs → Prop}
+    (hb : BlockAt p o ([.const u4 0] ++ whenNeZero u1 u4 (step0 ++ body) (o + 1)))
+    (hopt : OptAt P E.hp E.m0 pOpt opt?) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = pOpt)
+    (hlb : body.length = L - 4)
+    (hNone : opt? = none → ∀ c1, JSt E s bs c1 → Post c1)
+    (hSome : ∀ x, opt? = some x → P (E.m0 pOpt) x → BlockAt p (o + 3) body →
+      ∀ c1, JSt E s bs c1 → c1.data.regs u1 = E.m0 pOpt → JDT E (o + 3) (L - 4) c1 Post (T - 4))
+    (hPost_goto : ∀ c' pc', Post c' → Post (goto c' pc') := by intro _ _ h; exact h)
+    (hL : 4 ≤ L := by omega) (hT : 4 ≤ T := by omega) : JDT E o L c Post T :=
+  jAt_opt (step0 ++ body) hb hopt hJ hu1 (by simp [hlb]; omega) (fun h c1 hJ1 _ => hNone h c1 hJ1)
+    (fun x hx hp_lt hP hbB c1 hJ1 hu1_1 _ =>
+      jAt_step0 hbB hp_lt hJ1 hu1_1 (fun hb1 c2 hJ2 hu1_2 _ =>
+        detTAt_reidx (hSome x hx hP (by simpa only [Nat.add_assoc] using hb1) c2 hJ2 hu1_2)
+          (by omega) (by omega) (by omega)) (by omega) (by omega))
+    hPost_goto (by omega) (by omega)
+
+private theorem jAt_rdOptStep0 {α : Type} {P : Nat → α → Prop} (slot : Fin 12) {o L T : Nat}
+    {opt? : Option α} (body : RIs) {Post : RAMCfg numRegs → Prop}
+    (hb : BlockAt p o (rdScr slot u1 ++ ([.const u4 0] ++ whenNeZero u1 u4 (step0 ++ body) (o + 4))))
+    (hopt : OptAt P E.hp E.m0 (s slot) opt?) (hJ : JSt E s bs c) (hlb : body.length = L - 7)
+    (hNone : opt? = none → ∀ c1, JSt E s bs c1 → Post c1)
+    (hSome : ∀ x, opt? = some x → P (E.m0 (s slot)) x → BlockAt p (o + 6) body →
+      ∀ c1, JSt E s bs c1 → c1.data.regs u1 = E.m0 (s slot) → JDT E (o + 6) (L - 7) c1 Post (T - 7))
+    (hPost_goto : ∀ c' pc', Post c' → Post (goto c' pc') := by intro _ _ h; exact h)
+    (hL : 7 ≤ L := by omega) (hT : 7 ≤ T := by omega) : JDT E o L c Post T :=
+  jAt_rdScr slot u1 hb (by decide) hJ (fun hb1 c1 hJ1 hu1_1 _ =>
+    jAt_optStep0 body (by simpa only [Nat.add_assoc] using hb1) hopt hJ1 hu1_1 (by omega) hNone
+      (fun x hx hP hb2 c2 hJ2 hu1_2 =>
+        detTAt_reidx (hSome x hx hP (by simpa only [Nat.add_assoc] using hb2) c2 hJ2 hu1_2)
+          (by omega) (by omega) (by omega)) hPost_goto (by omega) (by omega)) (by omega) (by omega)
+
+private theorem openJoin_at (dst o f0 : Nat) (hb : BlockAt p o (openJoin w dst))
+    (parts : PartsData) (L : PartsAt w E.fp E.hp E.hb0 dst E.m0 parts)
+    (hfh13 : Fits w (E.hp + 13)) (hB14 : E.hp + 14 ≤ E.B) (hPre : ProPre E.fp E.hp E.m0 E.q0 f0 c) :
+    ∃ s0 : Fin 12 → Nat, OptAt (BytesAt w E.hb0 E.hp E.m0) E.hp E.m0 (s0 slotV1Opt) parts.1 ∧
+      OptAt (VnAt w E.hb0 E.hp E.m0) E.hp E.m0 (s0 slotVnOpt) parts.2.1 ∧
+      OptAt (ChainAt w E.hb0 E.hp E.m0) E.hp E.m0 (s0 slotChOpt) parts.2.2 ∧
+      JDT E o 32 c (JSt E s0 []) 32 := by
+  obtain ⟨hdst, hhb, p0, p1, hp0, hp1, hm_arg, hm_p0, hV1, hVn, hCh⟩ := L
+  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 18) hb (by simp)
+  let s0 : Fin 12 → Nat := fun k =>
+    if k.val = 0 then E.m0 p0 else if k.val = 1 then E.m0 p1
+    else if k.val = 2 then E.m0 (p1 + 1) else E.m0 (E.hp + k.val)
+  have hm_eq : Function.update (Function.update (Function.update E.m0 E.hp (E.m0 p0)) (E.hp + 1) (E.m0 p1))
+      (E.hp + 2) (E.m0 (p1 + 1)) = mscr E.m0 E.hp s0 := by
+    funext a; unfold mscr s0
+    by_cases h2 : a = E.hp + 2; · subst h2; simp
+    rw [Function.update_of_ne h2]; by_cases h1 : a = E.hp + 1; · subst h1; simp
+    rw [Function.update_of_ne h1]; by_cases h0 : a = E.hp; · subst h0; simp
+    rw [Function.update_of_ne h0]; split_ifs <;> dsimp only at * <;> first | rfl | omega | exact congrArg E.m0 (by omega)
+  refine ⟨s0, hV1, hVn, hCh, ?_⟩; obtain ⟨hq, hF, hH, hm, hFf⟩ := hPre
+  have hne1 : p0 + 1 ≠ E.hp := by omega
+  have hne2 : p1 ≠ E.hp := by omega
+  have hne3 : p1 + 1 ≠ E.hp := by omega
+  have hne4 : p1 + 1 ≠ E.hp + 1 := by omega
+  refine detTAt_csym 18 hb1 (by dsimp only [initScr, ldArg, step1]; csym_run)
+    (by csym_eval [hF, hH, hm, hm_arg, hm_p0, Function.update_of_ne hne1, Function.update_of_ne hne2,
+          Function.update_of_ne hne3, Function.update_of_ne hne4]; jfits)
+    (by csym_eval [hF, hH, hm, hm_arg, hm_p0, Function.update_of_ne hne1, Function.update_of_ne hne2,
+          Function.update_of_ne hne3, Function.update_of_ne hne4]; jtch) fun c1 hq1 hr1 hm1 => ?_
+  have hPre1 : ProPre E.fp (E.hp + 12) (mscr E.m0 E.hp s0) E.q0 f0 c1 :=
+    ⟨hq1.trans hq, (csym_reg_keep hr1 regFp).trans hF, by csym_reg hr1 [hH],
+      by csym_eval [hF, hH, hm, hm_arg, hm_p0, Function.update_of_ne hne1, Function.update_of_ne hne2,
+           Function.update_of_ne hne3, Function.update_of_ne hne4] at hm1
+         rw [hm1, show E.hp + 1 + 1 = E.hp + 2 by omega]; exact hm_eq, (csym_reg_keep hr1 xF).trans hFf⟩
+  exact sTBe (openOut_detTB (spec := spec) (M := M) (o + 18) hb2 E.fp (E.hp + 12) E.B
+    (mscr E.m0 E.hp s0) E.q0 f0 E.hw hfh13 (by omega)) hPre1 (fun _ h => h)
+
+private theorem closeJoin_at (dst o : Nat) (hb : BlockAt p o (closeClamp spqrJoinCap dst))
+    (hdst : E.fp + dst < E.hb0) (hhb : E.hb0 ≤ E.hp)
+    (hfL : Fits w (9 * bs.length + 1)) (hfh : Fits w ((E.hp + 12) + 9 * bs.length / w + 2))
+    (hB : (E.hp + 12) + 1 + 9 * bs.length / w < E.B) (hJ : JSt E s bs c) :
+    JDT E o 27 c (fun c' => c'.queries = E.q0 ∧ c'.data.regs regFp = E.fp ∧
+      c'.data.regs regHp = (E.hp + 12) + 1 + wordsFor w (9 * (bs.take spqrJoinCap).length + 1) ∧
+      (∀ x, x < E.hp → x ≠ E.fp + dst → c'.data.mem x = E.m0 x) ∧ c'.data.mem (E.fp + dst) = E.hp + 12 ∧
+      BlobAt w c'.data.mem E.hb0 (c'.data.regs regHp) (E.hp + 12) (BitCodec.encode (bs.take spqrJoinCap))) 27 :=
+  sTBe (closeClamp_detTB (spec := spec) (M := M) spqrJoinCap dst o hb E.fp (E.hp + 12) E.hb0 E.B
+    (mscr E.m0 E.hp s) E.q0 bs E.hw hdst (by omega) (fits_64 E.hw (by unfold spqrJoinCap; decide)) hfL hfh hB)
+    hJ fun _ ⟨hq, hF, hH, hlow, hdst_eq, hm1, hlo, hhi, hunp⟩ =>
+      ⟨hq, hF, hH, fun x hx hne => by rw [hlow x (by omega) hne, mscr_lt hx], hdst_eq, hm1, hlo, by rw [hH]; exact hhi, hunp⟩
+
+/-! ## 5. Primitive & length-calculator specs -/
+
+private theorem loadU32_at {o ptr u : Nat} (hb : BlockAt p o maskLoad32) (hu : U32At E.hp E.m0 ptr u)
+    (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = ptr) :
+    JDT E o 7 c (fun c' => JSt E s bs c' ∧ c'.data.regs xA = u ∧ c'.data.regs xF = c.data.regs xF) 7 := by
+  obtain ⟨hptr, hu_lt, hmod⟩ := hu; have hm32 : E.m0 (ptr + 1) &&& (2 ^ 32 - 1) = u := by rw [and_two_pow_sub_one, hmod]
+  exact jAt_sym_end hb hJ (by csym_run_d maskLoad32) (by csym_eval [hu1, joinSt_mem_lt hJ hptr, shl_32, hm32]; jfits)
+    (by csym_eval [hu1]; jtch) fun _ hJ' hr' => ⟨hJ', by csym_reg hr' [hu1, joinSt_mem_lt hJ hptr, shl_32, hm32], csym_reg_keep hr' xF⟩
+
+private theorem lenBlob_at {o ptr : Nat} {src : List (BitVec 8)} (hb : BlockAt p o lenBlob)
+    (hsrc : BytesAt w E.hb0 E.hp E.m0 ptr src) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = ptr) :
+    JDT E o 5 c (fun c' => JSt E s bs c' ∧ c'.data.regs xA = src.length ∧ c'.data.regs xF = c.data.regs xF) 5 := by
+  obtain ⟨hblob, hfS⟩ := hsrc; obtain ⟨hLv, _, hhi⟩ := blob_facts (by have := E.hw; omega) hblob
+  have hptr : ptr < E.hp := by have := Nat.zero_le (9 * src.length / w); omega
+  have hdiv : (9 * src.length + 1 - 1) / 9 = src.length := by omega
+  exact jAt_sym_end hb hJ (by csym_run_d lenBlob) (by csym_eval [hu1, joinSt_mem_lt hJ hptr, hLv, hdiv]; jfits)
+    (by csym_eval [hu1]; jtch) fun _ hJ' hr' => ⟨hJ', by csym_reg hr' [hu1, joinSt_mem_lt hJ hptr, hLv, hdiv], csym_reg_keep hr' xF⟩
+
+private theorem m64_at {o n : Nat} (hb : BlockAt p o m64Code) (hJ : JSt E s bs c) (hA : c.data.regs xA = n) :
+    JDT E o 7 c (fun c' => JSt E s bs c' ∧ c'.data.regs xA = n % 2 ^ 64 ∧ c'.data.regs xF = c.data.regs xF) 7 := by
+  have hm64 : n &&& (2 ^ 64 - 1) = n % 2 ^ 64 := and_two_pow_sub_one n 64
+  have hlt := Nat.mod_lt n (by decide : 0 < 2 ^ 64)
+  exact jAt_sym_end hb hJ (by csym_run_d m64Code) (by csym_eval [hA, shl_32, mul_mask_64, hm64]; jfits) (by trivial)
+    fun _ hJ' hr' => ⟨hJ', by csym_reg hr' [hA, shl_32, mul_mask_64, hm64], csym_reg_keep hr' xF⟩
+
+private theorem loadU64_at {o ptr u : Nat} (hb : BlockAt p o loadU64) (hu : U64At E.hp E.m0 ptr u)
+    (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = ptr) :
+    JDT E o 10 c (fun c' => JSt E s bs c' ∧ c'.data.regs xA = u ∧ c'.data.regs xF = c.data.regs xF) 10 := by
+  obtain ⟨hptr, hu_lt, hmod⟩ := hu; have hm64 : E.m0 (ptr + 1) &&& (2 ^ 64 - 1) = u := by rw [and_two_pow_sub_one, hmod]
+  exact jAt_sym_end hb hJ (by dsimp only [loadU64, m64Code]; csym_run)
+    (by csym_eval [hu1, joinSt_mem_lt hJ hptr, shl_32, mul_mask_64, hm64]; jfits) (by csym_eval [hu1]; jtch)
+    fun _ hJ' hr' => ⟨hJ', by csym_reg hr' [hu1, joinSt_mem_lt hJ hptr, shl_32, mul_mask_64, hm64], csym_reg_keep hr' xF⟩
+
+private theorem sext32_at {o u : Nat} (hb : BlockAt p o sext32Code) (hu : u < 2 ^ 32)
+    (hJ : JSt E s bs c) (hA : c.data.regs xA = u) :
+    JDT E o 10 c (fun c' => JSt E s bs c' ∧ c'.data.regs xA = sext32 u ∧ c'.data.regs xF = c.data.regs xF) 10 := by
+  have hev := sext32_eval hu; have hlt := sext32_lt hu; have hsr : u >>> 31 ≤ 1 := by rw [Nat.shiftRight_eq_div_pow]; omega
+  have hmul : (u >>> 31) * (2 ^ 32 - 1) < 2 ^ 64 := by rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hsr with h | h <;> rw [h] <;> decide
+  have hshl : ((u >>> 31) * (2 ^ 32 - 1)) <<< 32 < 2 ^ 64 := by rw [Nat.shiftLeft_eq]; rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hsr with h | h <;> rw [h] <;> decide
+  exact jAt_sym_end hb hJ (by csym_run_d sext32Code) (by csym_eval [hA, shl_32, hev]; jfits) (by trivial)
+    fun _ hJ' hr' => ⟨hJ', by csym_reg hr' [hA, shl_32, hev], csym_reg_keep hr' xF⟩
+
+private theorem varLen_at {oV n acc : Nat} (hb : BlockAt p oV (varLenCode oV)) (hfn : Fits w n)
+    (hfF : Fits w (acc + (leb n).length)) (hJ : JSt E s bs c) (hA : c.data.regs xA = n) (hFf : c.data.regs xF = acc) :
+    JDT E oV 9 c (JRF E s bs (acc + (leb n).length)) (7 * (leb n).length + 3) := by
+  obtain ⟨hv_pos, _, hv_last, hv_cont⟩ := (leb_facts n).1; let N := (leb n).length
+  obtain ⟨hbr, hbody, hj⟩ := loopParts 5 hb.right
+  let Inv (k : Nat) (c' : RAMCfg numRegs) : Prop :=
+    k ≤ N ∧ JSt E s bs c' ∧ c'.data.regs xA = n / 128 ^ (N - k) ∧
+    c'.data.regs xF = acc + (N - k) ∧ c'.data.regs xE = 0 ∧ (c'.data.regs xS = 0 ↔ k = 0)
+  refine jAt_sym 2 hb.left hJ (by csym_run) (by csym_eval []; jfits) (by trivial) fun c0 hJ0 hr0 => ?_
+  have hI0 : Inv N c0 := ⟨le_rfl, hJ0, by rw [csym_reg_keep hr0 xA, hA]; simp [N],
+    by rw [csym_reg_keep hr0 xF, hFf]; simp [N], by csym_reg hr0 [],
+    by have hS0 : c0.data.regs xS = 1 := (by csym_reg hr0 []); simp [hS0, show N ≠ 0 by omega]⟩
+  refine detTAt_while (.eq xS xE) Inv (fun k => k) (fun k => 7 * k + 1) hbr hj
+    (fun _ _ _ h => ⟨h.1, outSt_goto _ _ h.2.1, h.2.2⟩) N hI0
+    (fun k hk => ⟨by omega, fun _ _ hc => by subst hk; simp [condHolds, hc.2.2.2.2.1, hc.2.2.2.2.2.2 rfl]⟩)
+    (fun k hk => ⟨fun c' _ hc => by
+        have hS : c'.data.regs xS ≠ 0 := by
+          intro h0; exact absurd (hc.2.2.2.2.2.1 h0) (by omega)
+        simp [condHolds, hS, hc.2.2.2.2.1],
+      k - 1, 5, by omega, by omega, fun c' ⟨hkle, hJc, hAc, hFc, hEc, _⟩ => by
+        set d := N - k
+        have hshr : (n / 128 ^ d) >>> 7 = n / 128 ^ (d + 1) := by
+          rw [Nat.shiftRight_eq_div_pow, show 2 ^ 7 = 128 from rfl, Nat.div_div_eq_div_mul, ← Nat.pow_succ]
+        exact jAt_sym_end hbody hJc (by csym_run_d varLenBody)
+          (by csym_eval [hAc, hFc, hshr]
+              exact ⟨fits_mono hfn (Nat.div_le_self _ _), fits_64 E.hw (by decide), fits_mono hfF (by omega), fits_64 E.hw (by decide)⟩)
+          (by trivial) fun c1 hJ1 hr1 => ⟨by omega, hJ1, by csym_reg hr1 [hAc, hshr, show d + 1 = N - (k - 1) by omega],
+            by csym_reg hr1 [hFc]; omega, (csym_reg_keep hr1 xE).trans hEc, by
+              have hS1 : c1.data.regs xS = n / 128 ^ (d + 1) := (by csym_reg hr1 [hAc, hshr])
+              rw [hS1]
+              rcases Nat.eq_zero_or_pos (k - 1) with hk0 | hkpos
+              · simp only [hk0, iff_true]; rw [show d + 1 = N - 1 + 1 by omega, Nat.pow_succ, ← Nat.div_div_eq_div_mul]; exact Nat.div_eq_of_lt hv_last
+              · simp only [show k - 1 ≠ 0 by omega, iff_false]; have := hv_cont d (by omega); rw [Nat.pow_succ, ← Nat.div_div_eq_div_mul]; omega⟩⟩)
+    (fun k_end _ hk_end hc => by subst hk_end; exact detTAt_done (by simpa [N] using ⟨hc.2.1, hc.2.2.2.1⟩)) (by omega) (by omega)
+
+private theorem addTagVarLen_at {o v acc : Nat}
+    (hb : BlockAt p o ([.const u5 1, .bin .add xF xF u5] ++ varLenCode (o + 2)))
+    (hfv : Fits w v) (hfF : Fits w (acc + (1 + (leb v).length)))
+    (hJ : JSt E s bs c) (hA : c.data.regs xA = v) (hF : c.data.regs xF = acc) :
+    JDT E o 11 c (JRF E s bs (acc + (1 + (leb v).length))) (7 * (leb v).length + 5) := by
+  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 2) hb (by simp)
+  refine jAt_sym 2 hb1 hJ (by csym_run) (by csym_eval [hF]; jfits) (by trivial) fun _ hJ1 hr1 => ?_
+  exact jMono (varLen_at (acc := acc + 1) hb2 hfv (fits_mono hfF (by omega)) hJ1
+    ((csym_reg_keep hr1 xA).trans hA) (by csym_reg hr1 [hF])) (fun _ ⟨hj, hF'⟩ => ⟨hj, by omega⟩) rfl (by omega)
+
+private theorem addScalarLen_at {o L T la tA u v acc : Nat} {ldCode body : RIs} {fld : List (BitVec 8)}
+    (hb : BlockAt p o (ldCode ++ ([.const xE 0] ++ whenNeZero xA xE body (o + la + 1)))) (hlb : body.length = L - la - 3)
+    (hLd : BlockAt p o ldCode → JDT E o la c (fun c1 => JSt E s bs c1 ∧ c1.data.regs xA = u ∧ c1.data.regs xF = acc) tA)
+    (h0 : u = 0 → fld.length = 0) (hne : u ≠ 0 → fld.length = 1 + (leb v).length)
+    (hBody : u ≠ 0 → BlockAt p (o + la + 2) body → ∀ c1, JSt E s bs c1 → c1.data.regs xA = u →
+      c1.data.regs xF = acc → JDT E (o + la + 2) (L - la - 3) c1 (JRF E s bs (acc + (1 + (leb v).length))) (T - tA - 3))
+    (hla : ldCode.length = la := by simp) (hL : la + 3 ≤ L := by omega) (hT : tA + 3 ≤ T := by omega) :
+    JDT E o L c (JRF E s bs (acc + fld.length)) T :=
+  jSB hb hLd (fun hb2 _ ⟨hJ1, hA1, hF1⟩ =>
+    jAt_whenZero xA xE body hb2 (by decide) (by decide) hJ1 hA1 (by omega)
+      (fun hu0 _ hJ' hr' => ⟨hJ', by rw [h0 hu0, Nat.add_zero]; exact (hr' xF (by decide)).trans hF1⟩)
+      (fun hu0 hbB c2 hJ2 hA2 hr2 => jMono (hBody hu0 (by simpa only [Nat.add_assoc] using hbB) c2 hJ2 hA2
+        ((hr2 xF (by decide)).trans hF1)) (fun _ ⟨hj, hF'⟩ => ⟨hj, by rw [hne hu0]; exact hF'⟩) (by omega) (by omega))
+      (by intro _ _ h; exact h) (by omega) (by omega)) hla (by omega) (by omega)
+
+private theorem addU32Len_at (tag : BitVec 8) {o ptr u acc : Nat} (hb : BlockAt p o (addU32Len o))
+    (hu : U32At E.hp E.m0 ptr u) (hfF : Fits w (acc + (encU32Field tag u).length))
+    (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = ptr) (hF : c.data.regs xF = acc) :
+    JDT E o 21 c (JRF E s bs (acc + (encU32Field tag u).length)) 60 :=
+  addScalarLen_at (tA := 7) (v := u) (fld := encU32Field tag u) (by unfold addU32Len at hb; simpa only [List.append_assoc] using hb)
+    (by simp) (fun hb1 => jMono (loadU32_at hb1 hu hJ hu1) (fun _ ⟨hj, ha, hf⟩ => ⟨hj, ha, hf.trans hF⟩))
+    (fun h0 => by simp [encU32Field, h0]) (fun hne => by simp [encU32Field, hne]; omega)
+    (fun hne hbB _ hJ' hA' hF' => by
+      have hl : (encU32Field tag u).length = 1 + (leb u).length := by simp [encU32Field, hne]; omega
+      have := leb_len_u32 hu.2.1
+      exact jMono (addTagVarLen_at (by simpa only [Nat.add_assoc] using hbB) (fits_64 E.hw (lt_trans hu.2.1 (by decide)))
+        (by rwa [← hl]) hJ' hA' hF') (fun _ h => h) rfl (by omega))
+
+private theorem addI32Len_at (tag : BitVec 8) {o ptr u acc : Nat} (hb : BlockAt p o (addI32Len o))
+    (hu : U32At E.hp E.m0 ptr u) (hfF : Fits w (acc + (encI32Field tag u).length))
+    (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = ptr) (hF : c.data.regs xF = acc) :
+    JDT E o 31 c (JRF E s bs (acc + (encI32Field tag u).length)) 100 :=
+  addScalarLen_at (tA := 7) (v := sext32 u) (fld := encI32Field tag u) (by unfold addI32Len at hb; simpa only [List.append_assoc] using hb)
+    (by simp) (fun hb1 => jMono (loadU32_at hb1 hu hJ hu1) (fun _ ⟨hj, ha, hf⟩ => ⟨hj, ha, hf.trans hF⟩))
+    (fun h0 => by simp [encI32Field, h0]) (fun hne => by simp [encI32Field, hne]; omega)
+    (fun hne hbB _ hJ' hA' hF' => by
+      have hl : (encI32Field tag u).length = 1 + (leb (sext32 u)).length := by simp [encI32Field, hne]; omega
+      have := leb_len_u64 (sext32_lt hu.2.1)
+      jsb (by simpa only [List.append_assoc, Nat.add_assoc] using hbB), (fun hbS => sext32_at hbS hu.2.1 hJ' hA') => hbV ⟨hJ2, hA2, hF2⟩
+      exact jMono (addTagVarLen_at (by simpa only [Nat.add_assoc] using hbV) (fits_64 E.hw (sext32_lt hu.2.1))
+        (by rwa [← hl]) hJ2 hA2 (hF2.trans hF')) (fun _ h => h) rfl (by omega))
+
+private theorem addU64Len_at (tag : BitVec 8) {o ptr u acc : Nat} (hb : BlockAt p o (addU64Len o))
+    (hu : U64At E.hp E.m0 ptr u) (hfF : Fits w (acc + (encU64Field tag u).length))
+    (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = ptr) (hF : c.data.regs xF = acc) :
+    JDT E o 24 c (JRF E s bs (acc + (encU64Field tag u).length)) 100 :=
+  addScalarLen_at (tA := 10) (v := u) (fld := encU64Field tag u) (by unfold addU64Len at hb; simpa only [List.append_assoc] using hb)
+    (by simp) (fun hb1 => jMono (loadU64_at hb1 hu hJ hu1) (fun _ ⟨hj, ha, hf⟩ => ⟨hj, ha, hf.trans hF⟩))
+    (fun h0 => by simp [encU64Field, h0]) (fun hne => by simp [encU64Field, hne]; omega)
+    (fun hne hbB _ hJ' hA' hF' => by
+      have hl : (encU64Field tag u).length = 1 + (leb u).length := by simp [encU64Field, hne]; omega
+      have := leb_len_u64 hu.2.1
+      exact jMono (addTagVarLen_at (by simpa only [Nat.add_assoc] using hbB) (fits_64 E.hw hu.2.1)
+        (by rwa [← hl]) hJ' hA' hF') (fun _ h => h) rfl (by omega))
+
+private theorem addM64VarLen_at {o L acc : Nat} (hb : BlockAt p o (m64Code ++ varLenCode (o + 7)))
+    (hfF : Fits w (acc + (leb (L % 2 ^ 64)).length)) (hJ : JSt E s bs c) (hA : c.data.regs xA = L)
+    (hF : c.data.regs xF = acc) : JDT E o 16 c (JRF E s bs (acc + (leb (L % 2 ^ 64)).length)) 80 := by
+  have := leb_len_mod64 L
+  jsb hb, (fun hb2 => m64_at (n := L) hb2 hJ hA) => hb3 ⟨hJ2, hA2, hF2⟩
+  exact jMono (varLen_at (acc := acc) hb3 (fits_64 E.hw (Nat.mod_lt _ (by decide))) hfF hJ2 hA2 (hF2.trans hF))
+    (fun _ h => h) rfl (by omega)
+
+private theorem addSubLenFromScr_at (slot : Fin 12) {o rawL acc : Nat}
+    (hb : BlockAt p o (rdScr slot u3 ++ ([.copy xA xF, .const u5 1, .bin .add xF xF u5, .bin .add xF xF u3] ++
+      (m64Code ++ varLenCode (o + 14)))))
+    (hs : s slot = acc) (hfF : Fits w (acc + (1 + (leb (rawL % 2 ^ 64)).length + rawL)))
+    (hJ : JSt E s bs c) (hF : c.data.regs xF = rawL) :
+    JDT E o 23 c (JRF E s bs (acc + (1 + (leb (rawL % 2 ^ 64)).length + rawL))) 90 := by
+  refine jAt_rdScr slot u3 hb (by decide) hJ fun hb1 c1 hJ1 hu3 hr1 => ?_
+  have hF1 : c1.data.regs xF = rawL := (hr1 xF (by decide) (by decide)).trans hF
+  have hu3' : c1.data.regs u3 = acc := hu3.trans hs
+  obtain ⟨hb2, hb3⟩ := blkSplit (oB := o + 7) hb1 (by simp)
+  refine jAt_sym 4 hb2 hJ1 (by csym_run) (by csym_eval [hu3', hF1]; jfits) (by trivial) fun _ hJ2 hr2 => ?_
+  exact jMono (addM64VarLen_at (L := rawL) (acc := rawL + 1 + acc) (by simpa only [Nat.add_assoc] using hb3)
+    (fits_mono hfF (by omega)) hJ2 (by csym_reg hr2 [hF1]) (by csym_reg hr2 [hu3', hF1]))
+    (fun _ ⟨hj, hF'⟩ => ⟨hj, by omega⟩) rfl (by omega)
+
+private theorem addLenField_at (tag : BitVec 8) {o L T la tA acc : Nat} {src : List (BitVec 8)} {ldCode : RIs}
+    (hb : BlockAt p o (ldCode ++ ([.const xE 0] ++ whenNeZero xA xE
+      ([.const u5 1, .bin .add xF xF u5, .bin .add xF xF xA] ++ m64Code ++ varLenCode (o + la + 12)) (o + la + 1))))
+    (hfF : Fits w (acc + (encBytesField tag src).length))
+    (hLd : BlockAt p o ldCode → JDT E o la c (fun c1 => JSt E s bs c1 ∧ c1.data.regs xA = src.length ∧ c1.data.regs xF = acc) tA)
+    (hla : ldCode.length = la := by simp) (hL : la + 22 = L := by omega) (hT : tA + 86 ≤ T := by omega) :
+    JDT E o L c (JRF E s bs (acc + (encBytesField tag src).length)) T :=
+  jSB hb hLd (fun hb2 _ ⟨hJ1, hA1, hF1⟩ =>
+    jAt_whenZero xA xE _ hb2 (by decide) (by decide) hJ1 hA1 (by simp; omega)
+      (fun h0 _ hJ' hr' => ⟨hJ', by simpa [List.eq_nil_of_length_eq_zero h0, encBytesField] using (hr' xF (by decide)).trans hF1⟩)
+      (fun hne hbB _ hJ' hA' hr' => by
+        have hl : (encBytesField tag src).length = 1 + (leb (src.length % 2 ^ 64)).length + src.length := by
+          cases src with | nil => exact absurd rfl hne | cons _ _ => simp [encBytesField, encBytesUncond]; omega
+        obtain ⟨hbP, hbM⟩ := blkSplit (oB := o + la + 5) (by simpa only [Nat.add_assoc, List.append_assoc] using hbB :
+          BlockAt p (o + la + 2) ([.const u5 1, .bin .add xF xF u5, .bin .add xF xF xA] ++ (m64Code ++ varLenCode (o + la + 12)))) (by simp)
+        have hF' := (hr' xF (by decide)).trans hF1
+        refine jAt_sym 3 hbP hJ' (by csym_run) (by csym_eval [hA', hF']; rw [hl] at hfF; jfits) (by trivial) fun _ hJ2 hr2 => ?_
+        exact jMono (addM64VarLen_at (L := src.length) (acc := acc + 1 + src.length)
+          (by simpa only [Nat.add_assoc] using hbM) (fits_mono hfF (by omega)) hJ2
+          ((csym_reg_keep hr2 xA).trans hA') (by csym_reg hr2 [hA', hF']))
+          (fun _ ⟨hj, hF2⟩ => ⟨hj, by omega⟩) (by omega) (by omega))
+      (by intro _ _ h; exact h) (by omega) (by omega)) hla (by omega) (by omega)
+
+private theorem addBytesLen_at (tag : BitVec 8) {o ptr acc : Nat} {src : List (BitVec 8)}
+    (hb : BlockAt p o (addBytesLen o)) (hsrc : BytesAt w E.hb0 E.hp E.m0 ptr src)
+    (hfF : Fits w (acc + (encBytesField tag src).length)) (hJ : JSt E s bs c)
+    (hu1 : c.data.regs u1 = ptr) (hF : c.data.regs xF = acc) :
+    JDT E o 27 c (JRF E s bs (acc + (encBytesField tag src).length)) 100 :=
+  addLenField_at (tA := 5) tag (by unfold addBytesLen at hb; simpa only [List.append_assoc] using hb) hfF
+    fun hb1 => jMono (lenBlob_at hb1 hsrc hJ hu1) (fun _ ⟨hj, ha, hf⟩ => ⟨hj, ha, hf.trans hF⟩)
+
+private theorem calcPrevLen_at {o p2 : Nat} {tail : List (BitVec 8)} {entries : List PrevEntry}
+    (hb : BlockAt p o calcPrevLen) (hp2 : p2 + 1 < E.hp)
+    (hent : ListAt (PrevEntryAt w E.hb0 E.hp E.m0) w E.hp E.m0 (E.m0 p2) entries)
+    (htail : BytesAt w E.hb0 E.hp E.m0 (E.m0 (p2 + 1)) tail) (hfPv : Fits w (36 * entries.length + 35))
+    (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = p2) :
+    JDT E o 16 c (fun c' => JSt E s bs c' ∧ c'.data.regs xA = (encPrev entries tail).length ∧ c'.data.regs xF = c.data.regs xF) 16 := by
+  obtain ⟨hpL, hmL, _, _⟩ := hent
+  obtain ⟨hblob, hfS⟩ := htail; obtain ⟨hLv, _, hhi⟩ := blob_facts (by have := E.hw; omega) hblob
+  have hptr : E.m0 (p2 + 1) < E.hp := by have := Nat.zero_le (9 * tail.length / w); omega
+  have hdiv : (9 * tail.length + 1 - 1) / 9 = tail.length := by omega
+  have hm1 := joinSt_mem_lt hJ (by omega : p2 < E.hp); have hm2 := joinSt_mem_lt hJ (by omega : E.m0 p2 < E.hp)
+  have hm3 := joinSt_mem_lt hJ hp2; have hm4 := joinSt_mem_lt hJ hptr
+  exact jAt_sym_end hb hJ (by dsimp only [calcPrevLen, step1, lenBlob]; csym_run)
+    (by csym_eval [hu1, hm1, hm2, hm3, hm4, hmL, hLv, hdiv]; jfits) (by csym_eval [hu1, hm1, hm3]; jtch)
+    fun _ hJ' hr' => ⟨hJ', by csym_reg hr' [hu1, hm1, hm2, hm3, hm4, hmL, hLv, hdiv]; rw [encPrev_length]; omega, csym_reg_keep hr' xF⟩
+
+private theorem addPrevLen_at {o p2 acc : Nat} {tail : List (BitVec 8)} {entries : List PrevEntry}
+    (hb : BlockAt p o (addPrevLen o)) (hp2 : p2 + 1 < E.hp)
+    (hent : ListAt (PrevEntryAt w E.hb0 E.hp E.m0) w E.hp E.m0 (E.m0 p2) entries)
+    (htail : BytesAt w E.hb0 E.hp E.m0 (E.m0 (p2 + 1)) tail) (hfPv : Fits w (36 * entries.length + 35))
+    (hfF : Fits w (acc + (encBytesField 0x1a#8 (encPrev entries tail)).length))
+    (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = p2) (hF : c.data.regs xF = acc) :
+    JDT E o 38 c (JRF E s bs (acc + (encBytesField 0x1a#8 (encPrev entries tail)).length)) 110 :=
+  addLenField_at (tA := 16) 0x1a#8 (by unfold addPrevLen at hb; simpa only [List.append_assoc] using hb) hfF
+    fun hb1 => jMono (calcPrevLen_at hb1 hp2 hent htail hfPv hJ hu1) (fun _ ⟨hj, ha, hf⟩ => ⟨hj, ha, hf.trans hF⟩)
+
+private theorem paramsRawLen_at {o pP : Nat} {pm : ParamsData} (hb : BlockAt p o (paramsRawLen o))
+    (hpm : ParamsAt E.hp E.m0 pP pm) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = pP) :
+    JDT E o 53 c (JRS E 11 s bs (encParamsRaw pm).length) 140 := by
+  obtain ⟨hpP, hu1_pm, hu2_pm⟩ := hpm; have hpm_le := encParamsRaw_len_le hu1_pm.2.1 hu2_pm.2.1
+  unfold paramsRawLen at hb; simp only [List.append_assoc] at hb
+  refine jAt_wrInit0 slotTmp hb (by omega) hJ hu1 fun hb _ hJ2 hu1_2 hF2 => ?_
+  jsb hb, (fun hb => addU32Len_at 0x08#8 hb hu1_pm (fits_64 E.hw (by have := encU32Field_len_le 0x08#8 hu1_pm.2.1; omega)) hJ2 hu1_2 hF2) => hbR1 ⟨hJ3, hF3⟩
+  jne slotTmp, 1, 0, (o + 32), hbR1, (Function.update_self ..), [], hJ3 => hb hJ5 hu1_5 hF5
+  exact jMono (addU32Len_at 0x10#8 (acc := (encU32Field 0x08#8 pm.1).length) hb hu2_pm
+    (fits_64 E.hw (by unfold encParamsRaw at hpm_le; rw [List.length_append] at hpm_le; omega)) hJ5 hu1_5 (hF5.trans (by simpa using hF3)))
+    (fun _ ⟨hj, hF'⟩ => ⟨_, jk_u s slotTmp pP, hj, by simpa [encParamsRaw] using hF'⟩) rfl (by omega)
+
+private theorem addOptParamsLen_at (tag : BitVec 8) {o pOpt acc : Nat} {cp? : Option ParamsData}
+    (hb : BlockAt p o (addOptParamsLen o)) (hcp : OptAt (ParamsAt E.hp E.m0) E.hp E.m0 pOpt cp?)
+    (hfF : Fits w (acc + (encOptParams tag cp?).length)) (hJ : JSt E s bs c)
+    (hu1 : c.data.regs u1 = pOpt) (hF : c.data.regs xF = acc) :
+    JDT E o 66 c (JRS E 8 s bs (acc + (encOptParams tag cp?).length)) 160 :=
+  jAt_opt _ hb hcp hJ hu1 (by simp)
+    (fun h _ hJ' hF' => ⟨s, fun _ _ => rfl, hJ', by simpa [h, encOptParams] using hF'.trans hF⟩)
+    (fun pm hpm_eq hp_lt hpm hbB _ hJ0 hu1_0 hF0 => by
+      have hlen_eq := encOptParams_len_eq tag hpm.2.1.2.1 hpm.2.2.2.1; simp only [List.append_assoc] at hbB
+      refine jAt_wrScr slotDirPtr xF hbB (by decide) hJ0 fun hb _ hJ1 hr1 => ?_
+      refine jAt_step0 hb hp_lt (by rwa [hF0.trans hF] at hJ1) ((hr1 u1 (by decide)).trans hu1_0) fun hb _ hJ2 hu1_2 _ => ?_
+      jsb hb, (fun hbP => paramsRawLen_at hbP hpm hJ2 hu1_2) => hbR2 ⟨s2, hk2, hJ3, hF3⟩
+      refine jAt_rdScr slotDirPtr u3 hbR2 (by decide) hJ3 fun hb c4 hJ4 hu3_4 hr4 => ?_
+      have hF4 : c4.data.regs xF = (encParamsRaw pm).length := (hr4 xF (by decide) (by decide)).trans hF3
+      have hu3' : c4.data.regs u3 = acc := by rw [hu3_4, hk2 slotDirPtr (by decide)]; simp
+      exact jAt_sym_end hb hJ4 (by csym_run) (by csym_eval [hu3', hF4]; rw [hpm_eq, hlen_eq] at hfF; jfits) (by trivial)
+        fun _ hJ' hr' => ⟨s2, jk_step (jk_u s slotDirPtr acc) hk2, hJ', by csym_reg hr' [hu3', hF4]; rw [hpm_eq, hlen_eq]; omega⟩)
+
+private theorem dirRawLen_at {o pDir : Nat} {d : DirData} (hb : BlockAt p o (dirRawLen o))
+    (hd : DirAt w E.hb0 E.hp E.m0 pDir d) (hfD : Fits w (dirExtra d)) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = pDir) :
+    JDT E o 107 c (JRF E (Function.update s slotDirPtr pDir) bs (encDirRaw d).length) 320 := by
+  have hd_le := encDirRaw_len_le hd; obtain ⟨p1, p2, hp0, hp1, hp2, hm1, hm2, huCtr, hNext, hEnt, hTail⟩ := hd
+  unfold dirRawLen at hb; simp only [List.append_assoc] at hb
+  let L1 := (encU32Field 0x08#8 d.1).length; let L2 := L1 + (encBytesField 0x12#8 d.2.1).length
+  have hraw : (encDirRaw d).length = L2 + (encBytesField 0x1a#8 (encPrev d.2.2.1 d.2.2.2)).length := by simp [encDirRaw, L2, L1, Nat.add_assoc]
+  refine jAt_wrInit0 slotDirPtr hb (by omega) hJ hu1 fun hb _ hJ2 hu1_2 hF2 => ?_
+  jsb hb, (fun hb1 => addU32Len_at 0x08#8 hb1 huCtr (fits_mono hfD (by omega)) hJ2 hu1_2 hF2) => hbR1 ⟨hJ3, hF3⟩
+  jnb slotDirPtr, 1, 1, (o + 33), hbR1, (Function.update_self ..), [hm1], hJ3 :
+    (fun hb2 _ hJ hu1 hF => addBytesLen_at 0x12#8 (acc := L1) hb2 hNext (fits_mono hfD (by omega)) hJ hu1 (hF.trans (by simpa [L1] using hF3))) => hbR2 ⟨hJ7, hF7⟩
+  jne slotDirPtr, 2, 0, (o + 69), hbR2, (Function.update_self ..), [hm1, hm2], hJ7 => hb hJ10 hu1_10 hF10
+  exact jMono (addPrevLen_at (acc := L2) hb hp2 hEnt hTail (fits_mono hfD (by simp only [dirExtra]; omega))
+    (fits_mono hfD (by omega)) hJ10 hu1_10 (hF10.trans hF7)) (fun _ ⟨hj, hF'⟩ => ⟨hj, by rwa [hraw]⟩) rfl (by omega)
+
+private theorem addOptDirLen_at (tag : BitVec 8) {o pOpt acc : Nat} {d? : Option DirData}
+    (hb : BlockAt p o (addOptDirLen o)) (hd : OptAt (DirAt w E.hb0 E.hp E.m0) E.hp E.m0 pOpt d?)
+    (hfD : Fits w (optDirExtra d?)) (hfF : Fits w (acc + (encOptDir tag d?).length))
+    (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = pOpt) (hF : c.data.regs xF = acc) :
+    JDT E o 137 c (JRS E 8 s bs (acc + (encOptDir tag d?).length)) 420 :=
+  jAt_opt _ hb hd hJ hu1 (by simp)
+    (fun h _ hJ' hF' => ⟨s, fun _ _ => rfl, hJ', by simpa [h, encOptDir] using hF'.trans hF⟩)
+    (fun d hd_eq hp_lt hDir hbB _ hJ0 hu1_0 hF0 => by
+      have hlen_eq : (encOptDir tag (some d)).length = 1 + (leb ((encDirRaw d).length % 2 ^ 64)).length + (encDirRaw d).length := by
+        simp [encOptDir, encSubMsg]; omega
+      simp only [List.append_assoc] at hbB
+      refine jAt_wrScr slotTmp xF hbB (by decide) hJ0 fun hb _ hJ1 hr1 => ?_
+      refine jAt_step0 hb hp_lt (by rwa [hF0.trans hF] at hJ1) ((hr1 u1 (by decide)).trans hu1_0) fun hb _ hJ2 hu1_2 _ => ?_
+      jsb hb, (fun hbD => dirRawLen_at hbD hDir (by simpa [hd_eq, optDirExtra] using hfD) hJ2 hu1_2) => hbSub ⟨hJ3, hF3⟩
+      exact jMono (addSubLenFromScr_at slotTmp (acc := acc) (by simpa only [List.append_assoc, Nat.add_assoc] using hbSub)
+        (by simp [slotDirPtr, slotTmp]) (by rw [hd_eq, hlen_eq] at hfF; exact hfF) hJ3 hF3)
+        (fun _ ⟨hj, hF'⟩ => ⟨_, jk_upd (jk_u s slotTmp acc) slotDirPtr _, hj, by rw [hd_eq, hlen_eq]; exact hF'⟩) rfl (by omega))
+
+private theorem linkRawLen_at {o pLk : Nat} {lk : LinkData} (hb : BlockAt p o (linkRawLen o))
+    (hlk : LinkAt w E.hb0 E.hp E.m0 pLk lk) (hfLk : Fits w (linkExtra lk)) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = pLk) :
+    JDT E o 285 c (fun c' => ∃ s', JKeep 7 s s' ∧ s' slotLinkPtr = pLk ∧ JSt E s' bs c' ∧ c'.data.regs xF = (encLinkRaw lk).length) 860 := by
+  have hlk_le := (encLinkRaw_len_le hlk).2; obtain ⟨hpLk, hs1_opt, hs2_opt⟩ := hlk
+  unfold linkRawLen at hb; simp only [List.append_assoc] at hb; let L1 := (encOptDir 0x0a#8 lk.1).length
+  refine jAt_wrInit0 slotLinkPtr hb (by omega) hJ hu1 fun hb _ hJ2 hu1_2 hF2 => ?_
+  jsb hb, (fun hb1 => addOptDirLen_at 0x0a#8 hb1 hs1_opt (fits_mono hfLk (by simp only [linkExtra]; omega))
+    (fits_mono hfLk (by simp only [encLinkRaw, List.length_append] at hlk_le; omega)) hJ2 hu1_2 hF2) => hbR ⟨s2, hk2, hJ3, hF3⟩
+  have hs2 : s2 slotLinkPtr = pLk := by rw [hk2 slotLinkPtr (by decide)]; simp
+  jne slotLinkPtr, 1, 0, (o + 148), hbR, hs2, [], hJ3 => hb hJ5 hu1_5 hF5
+  exact jMono (addOptDirLen_at 0x12#8 (acc := L1) hb hs2_opt (fits_mono hfLk (by simp only [linkExtra]; omega))
+    (fits_mono hfLk (by simp only [encLinkRaw, List.length_append] at hlk_le; omega)) hJ5 hu1_5 (hF5.trans (by simpa [L1] using hF3)))
+    (fun _ ⟨s3, hk3, hj, hF'⟩ => ⟨s3, jk_step (jk_step (jk_u s slotLinkPtr pLk) hk2) hk3,
+      by rw [hk3 slotLinkPtr (by decide), hs2], hj, by simpa [encLinkRaw, L1] using hF'⟩) rfl (by omega)
+
+private theorem jAt_listInit (slotRem slotCell : Fin 12) {o L T pL N : Nat} {rest : RIs} {Post : RAMCfg numRegs → Prop}
+    (hb : BlockAt p o (([.load xS u1] ++ (wrScr slotRem xS ++ (step1 ++ (wrScr slotCell u1 ++ [.const xE 0])))) ++ rest))
+    (hpL : pL + 1 < E.hp) (hmL : E.m0 pL = N) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = pL)
+    (hCont : BlockAt p (o + 11) rest → ∀ c1,
+      JSt E (Function.update (Function.update s slotRem N) slotCell (E.m0 (pL + 1))) bs c1 →
+      c1.data.regs xS = N → c1.data.regs xE = 0 → JDT E (o + 11) (L - 11) c1 Post (T - 11))
+    (hL : 11 ≤ L := by omega) (hT : 11 ≤ T := by omega) : JDT E o L c Post T := by
+  have hsR : E.hp + 12 - (12 - slotRem.val) = E.hp + slotRem.val := by have := slotRem.isLt; omega
+  have hsC : E.hp + 12 - (12 - slotCell.val) = E.hp + slotCell.val := by have := slotCell.isLt; omega
+  have hm0 := joinSt_mem_lt hJ (by omega : pL < E.hp)
+  obtain ⟨hb1, hbR⟩ := blkSplit (oB := o + 4) (by simpa only [List.append_assoc] using hb :
+    BlockAt p o (([.load xS u1] ++ wrScr slotRem xS) ++ ((step1 ++ (wrScr slotCell u1 ++ [.const xE 0])) ++ rest))) (by simp)
+  obtain ⟨hb2, hb3⟩ := blkSplit (oB := o + 11) hbR (by simp)
+  refine detTAt_csym 4 hb1 (by dsimp only [wrScr]; csym_run)
+    (by csym_eval [hJ.2.2.1, hu1, hsR]; have := slotRem.isLt; jfits)
+    (by csym_eval [hJ.2.2.1, hu1, hsR]; have := slotRem.isLt; jtch) (fun c1 hq1 hr1 hm1 => ?_) rfl rfl (by omega) (by omega)
+  have hJ1 := joinSt_upd_csym hJ hq1 hr1 (by csym_eval [hJ.2.2.1, hu1, hsR, hm0, hmL] at hm1; exact hm1)
+  have hu1_1 : c1.data.regs u1 = pL := (csym_reg_keep hr1 u1).trans hu1
+  have hS1 : c1.data.regs xS = N := by csym_reg hr1 [hu1, hm0, hmL]
+  have hm1' := joinSt_mem_lt hJ1 hpL
+  refine detTAt_csym 7 hb2 (by dsimp only [step1, wrScr]; csym_run)
+    (by csym_eval [hJ1.2.2.1, hu1_1, hsC]; have := slotCell.isLt; jfits)
+    (by csym_eval [hJ1.2.2.1, hu1_1, hsC]; have := slotCell.isLt; jtch) (fun c2 hq2 hr2 hm2 => ?_) rfl rfl (by omega) (by omega)
+  exact detTAt_reidx (hCont hb3 c2
+    (joinSt_upd_csym hJ1 hq2 hr2 (by csym_eval [hJ1.2.2.1, hu1_1, hsC, hm1'] at hm2; exact hm2))
+    ((csym_reg_keep hr2 xS).trans hS1) (by csym_reg hr2 [])) (by omega) (by omega) (by omega)
+
+private def listPopCode (slotCell slotRem : Fin 12) : RIs :=
+  rdScr slotCell u1 ++ ([.load u2 u1] ++ (step1 ++ (wrScr slotCell u1 ++
+    (rdScr slotRem u3 ++ ([.const u5 1, .bin .sub u3 u3 u5] ++ wrScr slotRem u3)))))
+
+private theorem jAt_listPop (slotCell slotRem : Fin 12) (hne : slotCell ≠ slotRem)
+    {o L T cell k : Nat} {rest : RIs} {Post : RAMCfg numRegs → Prop}
+    (hb : BlockAt p o (listPopCode slotCell slotRem ++ rest))
+    (hcell : cell + 1 < E.hp) (hfk : Fits w (k + 1)) (hs_cell : s slotCell = cell)
+    (hs_rem : s slotRem = k + 1) (hJ : JSt E s bs c)
+    (hCont : BlockAt p (o + 18) rest → ∀ c1,
+      JSt E (Function.update (Function.update s slotCell (E.m0 (cell + 1))) slotRem k) bs c1 →
+      c1.data.regs u2 = E.m0 cell → JDT E (o + 18) (L - 18) c1 Post (T - 18))
+    (hL : 18 ≤ L := by omega) (hT : 18 ≤ T := by omega) : JDT E o L c Post T := by
+  have hsC : E.hp + 12 - (12 - slotCell.val) = E.hp + slotCell.val := by have := slotCell.isLt; omega
+  have hsR : E.hp + 12 - (12 - slotRem.val) = E.hp + slotRem.val := by have := slotRem.isLt; omega
+  have hmS_c := (joinSt_mem_slot hJ slotCell).trans hs_cell
+  have hm0 := joinSt_mem_lt hJ (by omega : cell < E.hp); have hm1 := joinSt_mem_lt hJ hcell
+  obtain ⟨hb1, hbR⟩ := blkSplit (oB := o + 10) (by unfold listPopCode at hb; simpa only [List.append_assoc] using hb :
+    BlockAt p o ((rdScr slotCell u1 ++ ([.load u2 u1] ++ (step1 ++ wrScr slotCell u1))) ++
+      ((rdScr slotRem u3 ++ ([.const u5 1, .bin .sub u3 u3 u5] ++ wrScr slotRem u3)) ++ rest))) (by simp)
+  obtain ⟨hb2, hb3⟩ := blkSplit (oB := o + 18) hbR (by simp)
+  refine detTAt_csym 10 hb1 (by dsimp only [rdScr, wrScr, step1]; csym_run)
+    (by csym_eval [hJ.2.2.1, hsC, hmS_c]; have := slotCell.isLt; jfits)
+    (by csym_eval [hJ.2.2.1, hsC, hmS_c]; have := slotCell.isLt; jtch) (fun c1 hq1 hr1 hm1' => ?_) rfl rfl (by omega) (by omega)
+  have hJ1 := joinSt_upd_csym hJ hq1 hr1 (by csym_eval [hJ.2.2.1, hsC, hmS_c, hm1] at hm1'; exact hm1')
+  have hu2_1 : c1.data.regs u2 = E.m0 cell := by csym_reg hr1 [hJ.2.2.1, hsC, hmS_c, hm0]
+  have hmS_r : c1.data.mem (E.hp + slotRem.val) = k + 1 := by
+    rw [joinSt_mem_slot hJ1 slotRem, Function.update_of_ne hne.symm, hs_rem]
+  refine detTAt_csym 8 hb2 (by dsimp only [rdScr, wrScr]; csym_run)
+    (by csym_eval [hJ1.2.2.1, hsR, hmS_r]; have := slotRem.isLt; jfits)
+    (by csym_eval [hJ1.2.2.1, hsR]; have := slotRem.isLt; jtch) (fun c2 hq2 hr2 hm2 => ?_) rfl rfl (by omega) (by omega)
+  exact detTAt_reidx (hCont hb3 c2
+    (joinSt_upd_csym hJ1 hq2 hr2 (by csym_eval [hJ1.2.2.1, hsR, hmS_r] at hm2; rw [hm2, Nat.add_sub_cancel]))
+    ((csym_reg_keep hr2 u2).trans hu2_1)) (by omega) (by omega) (by omega)
+
+private theorem jAt_listWhile {α : Type} {Elem : Nat → α → Prop} (slotCell slotRem : Fin 12)
+    (hne : slotCell ≠ slotRem) (keepK : Nat) {o bodyLen T pL : Nat} {xs : List α} {s0 sInit : Fin 12 → Nat}
+    (bsOf : Nat → List (BitVec 8)) (Extra : (Fin 12 → Nat) → Nat → Prop) (cost stepT : Nat → Nat) (body mid : RIs)
+    (hb : BlockAt p o (([.load xS u1] ++ (wrScr slotRem xS ++ (step1 ++ (wrScr slotCell u1 ++ [.const xE 0])))) ++
+      (.branch (.eq xS xE) (o + 11 + bodyLen + 2) :: (body ++ [.jump (o + 11)]))))
+    (hbody_eq : body = listPopCode slotCell slotRem ++ (mid ++ (rdScr slotRem xS ++ [.const xE 0])))
+    (hlst : ListAt Elem w E.hp E.m0 pL xs) (hk0 : JKeep keepK s0 sInit)
+    (hEx0 : Extra (Function.update (Function.update sInit slotRem xs.length) slotCell (E.m0 (pL + 1))) 0)
+    (hJ : JSt E sInit (bsOf 0) c) (hu1 : c.data.regs u1 = pL) (hc0 : 1 ≤ cost 0)
+    (hcStep : ∀ k, 0 < k → k ≤ xs.length → stepT (xs.length - k) + cost (k - 1) + 2 ≤ cost k) (hcN : 11 + cost xs.length ≤ T)
+    (hStep : ∀ d (hd : d < xs.length),
+      let cell := cellPtr E.m0 (E.m0 (pL + 1)) d; let k := xs.length - d
+      Elem (E.m0 cell) xs[d] → ∀ s, JKeep keepK s0 s → s slotRem = k → s slotCell = cell → Extra s d →
+      let s1 := Function.update (Function.update s slotCell (E.m0 (cell + 1))) slotRem (k - 1)
+      JKeep keepK s0 s1 → s1 slotRem = k - 1 → s1 slotCell = cellPtr E.m0 (E.m0 (pL + 1)) (d + 1) →
+      BlockAt p (o + 30) mid → ∀ c1, JSt E s1 (bsOf d) c1 → c1.data.regs u2 = E.m0 cell →
+      JDT E (o + 30) (bodyLen - 22) c1 (fun c2 => ∃ s', JKeep keepK s0 s' ∧ s' slotRem = k - 1 ∧
+        s' slotCell = cellPtr E.m0 (E.m0 (pL + 1)) (d + 1) ∧ Extra s' (d + 1) ∧ JSt E s' (bsOf (d + 1)) c2) (stepT d - 22))
+    (hkCell : keepK ≤ slotCell.val := by decide) (hkRem : keepK ≤ slotRem.val := by decide)
+    (hblen : body.length = bodyLen := by simp) (hmlen : mid.length = bodyLen - 22 := by simp)
+    (hStepT : ∀ d, d < xs.length → 22 ≤ stepT d := by intro _ _; omega) :
+    JDT E o (11 + bodyLen + 2) c (fun c' => ∃ s', JKeep keepK s0 s' ∧ Extra s' xs.length ∧ JSt E s' (bsOf xs.length) c') T := by
+  obtain ⟨hpL, hmL, hfN, hcells⟩ := hlst
+  refine jAt_listInit slotRem slotCell hb hpL hmL hJ hu1 (fun hbW c1 hJ1 hS1 hE1 => ?_) (by omega) (by omega)
+  obtain ⟨hbr, hbody, hjmp⟩ := loopParts bodyLen hbW hblen
+  have hblen22 : 22 ≤ bodyLen := by have := congrArg List.length hbody_eq; unfold listPopCode at this; simp at this; omega
+  let Inv (k : Nat) (c' : RAMCfg numRegs) : Prop :=
+    ∃ s, JSt E s (bsOf (xs.length - k)) c' ∧ JKeep keepK s0 s ∧ k ≤ xs.length ∧
+      s slotRem = k ∧ s slotCell = cellPtr E.m0 (E.m0 (pL + 1)) (xs.length - k) ∧ Extra s (xs.length - k) ∧
+      c'.data.regs xS = k ∧ c'.data.regs xE = 0
+  let cost' (k : Nat) : Nat := if k ≤ xs.length then cost k else cost xs.length + 2 * (k - xs.length)
+  have hI0 : Inv xs.length c1 := ⟨_, by simpa using hJ1, jk_upd (jk_upd hk0 slotRem _ hkRem) slotCell _ hkCell,
+    le_rfl, by simp [Function.update_of_ne hne.symm], by simp [cellPtr], by simpa using hEx0, hS1, hE1⟩
+  refine detTAt_while (.eq xS xE) Inv (fun k => k) cost' hbr hjmp
+    (fun _ _ _ ⟨s, hj, h1, h2, h3, h4, h5, hS, hE⟩ => ⟨s, outSt_goto _ _ hj, h1, h2, h3, h4, h5, hS, hE⟩) xs.length hI0
+    (fun k hk => ⟨by subst hk; dsimp only [cost']; simp [hc0], fun _ _ ⟨_, _, _, _, _, _, _, hS, hE⟩ => by subst hk; simp [condHolds, hS, hE]⟩)
+    (fun k hk => ⟨fun _ _ ⟨_, _, _, _, _, _, _, hS, hE⟩ => by simp [condHolds, hS, hE, show k ≠ 0 by omega],
+      k - 1, if k ≤ xs.length then stepT (xs.length - k) else 0, by omega, by
+        dsimp only [cost']; split_ifs with h1 h2
+        · have := hcStep k hk h1; omega
+        · omega
+        · rw [show k - 1 = xs.length by omega]; omega
+        · omega,
+      fun c' ⟨s, hJc, hk_s, hkle, hs_rem, hs_cell, hEx, _, _⟩ => ?_⟩)
+    (fun k_end _ hk_end ⟨s', hj', hk', _, _, _, hEx', _⟩ => by
+      subst hk_end; exact detTAt_reidx (detTAt_done (spec := spec) (T := 0) (B := E.B)
+        ⟨s', hk', by simpa using hEx', by simpa using hj'⟩) rfl (by omega) (Nat.zero_le _))
+    (by omega) (by dsimp only [cost']; simp only [le_rfl, ↓reduceIte]; omega)
+  simp only [hkle, ↓reduceIte]; let d := xs.length - k; have hd_lt : d < xs.length := by omega
+  have hd1 : d + 1 = xs.length - (k - 1) := by omega
+  obtain ⟨hcell_lt, hElem⟩ := hcells d hd_lt; let cell := cellPtr E.m0 (E.m0 (pL + 1)) d; have hstep22 := hStepT d hd_lt
+  refine jAt_listPop slotCell slotRem hne (hbody_eq ▸ hbody) hcell_lt (fits_mono hfN (by omega))
+    hs_cell (by omega : s slotRem = (xs.length - d - 1) + 1) hJc (fun hbRest c2 hJ2 hu2_2 => ?_) (by omega)
+    (by dsimp only [d] at hstep22; omega)
+  let s1 := Function.update (Function.update s slotCell (E.m0 (cell + 1))) slotRem (xs.length - d - 1)
+  have hk1 : JKeep keepK s0 s1 := jk_upd (jk_upd hk_s slotCell _ hkCell) slotRem _ hkRem
+  have hs1_cell : s1 slotCell = cellPtr E.m0 (E.m0 (pL + 1)) (d + 1) := by
+    dsimp only [s1]; rw [Function.update_of_ne hne, Function.update_self, cellPtr_succ_right]
+  refine jSB hbRest (fun hbMid => detTAt_reidx (hStep d hd_lt hElem s hk_s (by omega) hs_cell hEx hk1 (by simp) hs1_cell
+      (by simpa only [show o + 11 + 1 + 18 = o + 30 by omega] using hbMid) c2 hJ2 hu2_2) (by omega) rfl le_rfl)
+    (fun hbRel _ ⟨s', hk', hs'_rem, hs'_cell, hEx', hJ3⟩ =>
+      jAt_rdScr slotRem xS hbRel (by decide) hJ3 (fun hb2 _ hJ4 hS4 _ =>
+        jAt_sym_end hb2 hJ4 (by csym_run) (by csym_eval []; exact fits_64 E.hw (by decide)) (by trivial)
+          (fun _ hJ5 hr5 => ⟨s', by rwa [← hd1], hk', by omega, by rw [hs'_rem]; omega, by rwa [← hd1], by rwa [← hd1],
+            (csym_reg_keep hr5 xS).trans (hS4.trans (by rw [hs'_rem]; omega)), by csym_reg hr5 []⟩) (by rfl) (by change 1 = bodyLen - 18 - (bodyLen - 22) - 3; omega) rfl
+          (by dsimp only [d] at hstep22 ⊢; omega)) (by omega) (by dsimp only [d] at hstep22 ⊢; omega))
+    hmlen (by omega) (by dsimp only [d] at hstep22 ⊢; omega)
+
+private theorem linksLenLoop_at {o pLks acc : Nat} {s0 : Fin 12 → Nat} {lks : List LinkData}
+    (hb : BlockAt p o (linksLenLoop o)) (hlks : ListAt (LinkAt w E.hb0 E.hp E.m0) w E.hp E.m0 pLks lks)
+    (hfLks : ∀ j (hj : j < lks.length), Fits w (linkExtra lks[j])) (hfF : Fits w (acc + (encLinks lks).length))
+    (hJ : JSt E s0 bs c) (hu1 : c.data.regs u1 = pLks) (hF : c.data.regs xF = acc) :
+    JDT E o 353 c (JRS E 4 s0 bs (acc + (encLinks lks).length)) (1000 * lks.length + 30) := by
+  have hb' : BlockAt p o (wrScr slotChAcc xF ++
+      ((([.load xS u1] ++ (wrScr slotLinkRem xS ++ (step1 ++ (wrScr slotLinkCell u1 ++ [.const xE 0])))) ++
+      linksLenWhile (o + 14)) ++ rdScr slotChAcc xF)) := by
+    unfold linksLenLoop linksLenInit at hb; simpa only [List.append_assoc] using hb
+  refine jAt_wrScr slotChAcc xF hb' (by decide) hJ (fun hbR _ hJ1 hr1 => ?_) (by omega) (by omega)
+  let oP := o + 14 + 1 + 304
+  let mid : RIs := [.copy u1 u2] ++ (linkRawLen (o + 14 + 1 + 19) ++
+    ((rdScr slotChAcc u3 ++ ([.copy xA xF, .const u5 1, .bin .add xF xF u5, .bin .add xF xF u3] ++
+      (m64Code ++ varLenCode (oP + 14)))) ++ wrScr slotChAcc xF))
+  refine jSB hbR (fun hbLoop => jAt_listWhile (o := o + 3) (bodyLen := 334) (T := 1000 * lks.length + 20)
+      (sInit := Function.update s0 slotChAcc acc) slotLinkCell slotLinkRem (by decide) 4
+      (fun _ => bs) (fun s d => s slotChAcc = acc + (encLinks (lks.take d)).length)
+      (fun k => 982 * k + 1) (fun _ => 980) (linksLenBody (o + 14 + 1)) mid
+      (by unfold linksLenWhile at hbLoop; simpa only [show o + 3 + 11 = o + 14 by omega] using hbLoop)
+      (by unfold linksLenBody linksLenStepPre linksLenStepPost listPopCode; dsimp only [mid, oP]; simp only [List.append_assoc])
+      hlks (jk_u s0 slotChAcc acc) (by simp [encLinks, slotLinkCell, slotLinkRem, slotChAcc]) (by rwa [hF] at hJ1)
+      ((hr1 u1 (by decide)).trans hu1) (by omega) (fun _ _ _ => by omega) (by omega)
+      (fun d hd hlk_d s _ _ _ hs_acc hk1 hs1_rem hs1_cell hbMid _ hJ2 hu2_2 => by
+        let acc_d := acc + (encLinks (lks.take d)).length; let rawL := (encLinkRaw lks[d]).length
+        have hacc_next : acc + (encLinks (lks.take (d + 1))).length = acc_d + (1 + (leb (rawL % 2 ^ 64)).length + rawL) := by
+          rw [show encLinks (lks.take (d + 1)) = encLinks (lks.take d) ++ encSubMsg 0x1a#8 (encLinkRaw lks[d]) from
+            take_succ_flatMap _ lks hd, List.length_append]
+          simp only [acc_d, rawL, encSubMsg, List.length_append, List.length_singleton]; omega
+        have hsub_le := take_flatMap_len_le (fun lk => encSubMsg 0x1a#8 (encLinkRaw lk)) lks (d + 1)
+        obtain ⟨hbCp, hbR1⟩ := blkSplit (oB := o + 14 + 1 + 19) hbMid (by simp)
+        refine jAt_sym 1 hbCp hJ2 (by csym_run) (by trivial) (by trivial) fun _ hJ2' hr2' => ?_
+        jsb hbR1, (fun hbLen => detTAt_reidx (linkRawLen_at hbLen hlk_d (hfLks d hd) hJ2' (by csym_reg hr2' [hu2_2])) (by omega) rfl le_rfl) => hbPost ⟨s2, hk2, _, hJ3, hF3⟩
+        jsb hbPost, (fun hpSub => detTAt_reidx (addSubLenFromScr_at slotChAcc (rawL := rawL) (acc := acc_d)
+            (by simpa only [show o + 14 + 1 + 19 + 285 = oP by omega] using hpSub)
+            (by rw [hk2 slotChAcc (by decide), Function.update_of_ne (by decide), Function.update_of_ne (by decide)]; exact hs_acc)
+            (fits_mono hfF (by unfold encLinks at hacc_next ⊢; omega)) hJ3 hF3) (by omega) rfl le_rfl) => hpWr ⟨hJ4, hF4⟩
+        refine jAt_wrScr slotChAcc xF (by rw [List.append_nil]; exact hpWr) (by decide) hJ4
+          (fun _ _ hJ5 _ => detTAt_done ⟨Function.update s2 slotChAcc (acc + (encLinks (lks.take (d + 1))).length),
+            jk_upd (jk_step hk1 hk2) slotChAcc _,
+            by rw [Function.update_of_ne (by decide), hk2 slotLinkRem (by decide), hs1_rem],
+            by rw [Function.update_of_ne (by decide), hk2 slotLinkCell (by decide), hs1_cell],
+            by simp, by simpa [hacc_next, hF4] using hJ5⟩) (by omega) (by omega))
+      (hmlen := by dsimp only [mid]; simp))
+    (fun hbEnd _ ⟨s_end, hk_end, hAcc_end, hJ_end⟩ =>
+      jAt_rdScr slotChAcc xF (by rw [List.append_nil]; exact hbEnd) (by decide) hJ_end
+        (fun _ _ hJ_fin hF_fin _ => detTAt_done ⟨s_end, hk_end, hJ_fin, by simpa using hF_fin.trans hAcc_end⟩) (by omega) (by omega))
+    (by simp) (by omega) (by omega)
+
+private theorem vnRawLen_at {o pVn : Nat} {vn : VnData} (hb : BlockAt p o (vnRawLen o))
+    (hvn : VnAt w E.hb0 E.hp E.m0 pVn vn) (hfVn : Fits w (vnExtra (some vn))) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = pVn) :
+    JDT E o 189 c (fun c' => ∃ s', JKeep 3 s s' ∧ s' slotCur = pVn ∧ JSt E s' bs c' ∧ c'.data.regs xF = (encVnRaw vn).length) 500 := by
+  obtain ⟨p1, p2, hp0, hp1, hp2, hm1, hm2, hAuth, hDir, hMin, hCp⟩ := hvn
+  have hvn_le : (encVnRaw vn).length ≤ vn.1.length + 48 := by
+    have := encBytesField_len_le 0x0a#8 vn.1; have := encI32Field_len_le 0x10#8 hDir.2.1; have := encI32Field_len_le 0x18#8 hMin.2.1
+    have := encOptParams_len_le 0x22#8 vn.2.2.2 fun pm hp' => by rw [hp'] at hCp; exact ⟨hCp.2.2.2.1.2.1, hCp.2.2.2.2.2.1⟩
+    simp only [encVnRaw, List.length_append] at *; omega
+  unfold vnRawLen at hb; simp only [List.append_assoc] at hb
+  let L1 := (encBytesField 0x0a#8 vn.1).length; let L2 := L1 + (encI32Field 0x10#8 vn.2.1).length; let L3 := L2 + (encI32Field 0x18#8 vn.2.2.1).length
+  have hraw : (encVnRaw vn).length = L3 + (encOptParams 0x22#8 vn.2.2.2).length := by simp [encVnRaw, L3, L2, L1, Nat.add_assoc]
+  refine jAt_wrInit0 slotCur hb (by omega) hJ hu1 fun hb _ hJ2 hu1_2 hF2 => ?_
+  jsb hb, (fun hb1 => addBytesLen_at 0x0a#8 hb1 hAuth (fits_mono hfVn (by simp only [vnExtra]; omega)) hJ2 hu1_2 hF2) => hbR1 ⟨hJ3, hF3⟩
+  jnb slotCur, 1, 1, (o + 39), hbR1, (Function.update_self ..), [hm1], hJ3 :
+    (fun hb2 _ hJ hu1 hF => addI32Len_at 0x10#8 (acc := L1) hb2 hDir (fits_mono hfVn (by simp only [vnExtra]; omega)) hJ hu1 (hF.trans (by simpa [L1] using hF3))) => hbR2 ⟨hJ7, hF7⟩
+  jnb slotCur, 2, 1, (o + 80), hbR2, (Function.update_self ..), [hm1, hm2], hJ7 :
+    (fun hb3 _ hJ hu1 hF => addI32Len_at 0x18#8 (acc := L2) hb3 hMin (fits_mono hfVn (by simp only [vnExtra]; omega)) hJ hu1 (hF.trans hF7)) => hbR3 ⟨hJ12, hF12⟩
+  jne slotCur, 3, 0, (o + 123), hbR3, (Function.update_self ..), [hm1, hm2], hJ12 => hb hJ16 hu1_16 hF16
+  exact jMono (addOptParamsLen_at 0x22#8 (acc := L3) hb hCp (fits_mono hfVn (by simp only [vnExtra]; omega)) hJ16 hu1_16 (hF16.trans hF12))
+    (fun _ ⟨s2, hk2, hj, hF'⟩ => ⟨s2, jk_step (jk_u s slotCur pVn) hk2, by rw [hk2 slotCur (by decide)]; simp, hj, by rwa [hraw]⟩) rfl (by omega)
+
+private theorem chRawLen_at {o pCh : Nat} {ch : ChainData} (hb : BlockAt p o (chRawLen o))
+    (hch : ChainAt w E.hb0 E.hp E.m0 pCh ch) (hfCh : Fits w (chExtra (some ch))) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = pCh) :
+    JDT E o 594 c (fun c' => ∃ s', JKeep 3 s s' ∧ s' slotCur = pCh ∧ JSt E s' bs c' ∧ c'.data.regs xF = (encChainRaw ch).length)
+      (1000 * ch.2.2.1.length + 720) := by
+  obtain ⟨p1, p2, p3, p4, hp0, hp1, hp2, hp3, hp4, hm1, hm2, hm3, hm4, hDir, hCe, hLks, hNr, hSe, hCp⟩ := hch
+  have hlks_bnd := encLinks_len_le hLks
+  have hch_le : 9 * (encChainRaw ch).length + 100 ≤ chExtra (some ch) := by
+    have := encI32Field_len_le 0x08#8 hDir.2.1; have := encU64Field_len_le 0x10#8 hCe.2.1
+    have := encBytesField_len_le 0x22#8 ch.2.2.2.1; have := encU64Field_len_le 0x28#8 hSe.2.1
+    have := encOptParams_len_le 0x32#8 ch.2.2.2.2.2 fun pm hp' => by rw [hp'] at hCp; exact ⟨hCp.2.2.2.1.2.1, hCp.2.2.2.2.2.1⟩
+    simp only [encChainRaw, List.length_append, chExtra] at *; omega
+  have hf_lks : ∀ j (hj : j < ch.2.2.1.length), Fits w (linkExtra ch.2.2.1[j]) := fun j hj =>
+    fits_mono hfCh (by have := List.le_sum_of_mem (List.mem_map_of_mem (f := linkExtra) (List.getElem_mem hj)); simp only [chExtra]; omega)
+  unfold chRawLen at hb; simp only [List.append_assoc] at hb
+  let L1 := (encI32Field 0x08#8 ch.1).length; let L2 := L1 + (encU64Field 0x10#8 ch.2.1).length
+  let L3 := L2 + (encLinks ch.2.2.1).length; let L4 := L3 + (encBytesField 0x22#8 ch.2.2.2.1).length; let L5 := L4 + (encU64Field 0x28#8 ch.2.2.2.2.1).length
+  have hraw : (encChainRaw ch).length = L5 + (encOptParams 0x32#8 ch.2.2.2.2.2).length := by simp [encChainRaw, L5, L4, L3, L2, L1, Nat.add_assoc]
+  refine jAt_wrInit0 slotCur hb (by omega) hJ hu1 fun hb _ hJ2 hu1_2 hF2 => ?_
+  jsb hb, (fun hb1 => addI32Len_at 0x08#8 hb1 hDir (fits_mono hfCh (by omega)) hJ2 hu1_2 hF2) => hbR1 ⟨hJ3, hF3⟩
+  jnb slotCur, 1, 1, (o + 43), hbR1, (Function.update_self ..), [hm1], hJ3 :
+    (fun hb2 _ hJ hu1 hF => addU64Len_at 0x10#8 (acc := L1) hb2 hCe (fits_mono hfCh (by omega)) hJ hu1 (hF.trans (by simpa [L1] using hF3))) => hbR2 ⟨hJ7, hF7⟩
+  jnb slotCur, 2, 1, (o + 77), hbR2, (Function.update_self ..), [hm1, hm2], hJ7 :
+    (fun hb3 _ hJ hu1 hF => linksLenLoop_at (acc := L2) hb3 hLks hf_lks (fits_mono hfCh (by omega)) hJ hu1 (hF.trans hF7)) => hbR3 ⟨s2, hk2, hJ12, hF12⟩
+  have hs2 : s2 slotCur = pCh := by rw [hk2 slotCur (by decide)]; simp
+  jnb slotCur, 3, 1, (o + 443), hbR3, hs2, [hm1, hm2, hm3], hJ12 :
+    (fun hb4 _ hJ hu1 hF => addBytesLen_at 0x22#8 (acc := L3) hb4 hNr (fits_mono hfCh (by omega)) hJ hu1 (hF.trans hF12)) => hbR4 ⟨hJ18, hF18⟩
+  jnb slotCur, 4, 1, (o + 486), hbR4, hs2, [hm1, hm2, hm3, hm4], hJ18 :
+    (fun hb5 _ hJ hu1 hF => addU64Len_at 0x28#8 (acc := L4) hb5 hSe (fits_mono hfCh (by omega)) hJ hu1 (hF.trans hF18)) => hbR5 ⟨hJ25, hF25⟩
+  jne slotCur, 5, 0, (o + 528), hbR5, hs2, [hm1, hm2, hm3, hm4], hJ25 => hb hJ31 hu1_31 hF31
+  exact jMono (addOptParamsLen_at 0x32#8 (acc := L5) hb hCp (fits_mono hfCh (by omega)) hJ31 hu1_31 (hF31.trans hF25))
+    (fun _ ⟨s3, hk3, hj, hF'⟩ => ⟨s3, jk_step (jk_step (jk_u s slotCur pCh) hk2) hk3, by rw [hk3 slotCur (by decide), hs2], hj, by rwa [hraw]⟩) rfl (by omega)
+
+/-! ## 5b. Field and submessage emitters -/
+
+private theorem jEmit1_at (b : BitVec 8) {o : Nat} (hb : BlockAt p o (emit1 b))
+    (hr : JRoom E (bs.length + 1)) (hJ : JSt E s bs c) :
+    JDT E o 24 c (fun c' => JSt E s (bs ++ [b]) c' ∧ c'.data.regs xA = c.data.regs xA) 24 :=
+  have ⟨h1, h2, h3⟩ := jRoom_wr hr
+  sTBe (emit1_detTB b o hb E.fp (E.hp + 12) E.B (mscr E.m0 E.hp s) E.q0 bs E.hw h1 h2 h3) hJ (fun _ h => h)
+
+private theorem jEmitVar_at {oV n : Nat} (hb : BlockAt p oV (emitVar oV)) (hfn : Fits w n)
+    (hr : JRoom E (bs.length + (leb n).length)) (hJ : JSt E s bs c) (hA : c.data.regs xA = n) :
+    JDT E oV 32 c (JSt E s (bs ++ leb n)) (30 * (leb n).length + 3) := by
+  obtain ⟨h1, h2, h3, h4⟩ := (leb_facts n).1; obtain ⟨r1, r2, r3⟩ := jRoom_out hr
+  exact sTBe (emitVar_detTB oV hb E.fp (E.hp + 12) n E.B (mscr E.m0 E.hp s) E.q0 bs (leb n) E.hw hfn h1 h2 h3 h4 r1 r2 r3) ⟨hJ, hA⟩ (fun _ h => h)
+
+private theorem jCopyAll_at {oC pSrc : Nat} {src : List (BitVec 8)} (hb : BlockAt p oC (copyAll oC))
+    (hsrc : BytesAt w E.hb0 E.hp E.m0 pSrc src) (hr : JRoom E (bs.length + src.length)) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = pSrc) :
+    JDT E oC 44 c (JSt E s (bs ++ src)) (38 * src.length + 7) :=
+  have ⟨r1, r2, r3⟩ := jRoom_out hr
+  sTBe (copyAll_detTB oC hb E.fp (E.hp + 12) E.hb0 pSrc E.B (mscr E.m0 E.hp s) E.q0 bs src E.hw
+    (blobAt_mscr (by have := E.hw; omega) hsrc.1) hsrc.2 r1 r2 r3) ⟨hJ, hu1⟩ (fun _ h => h)
+
+private theorem emitTagVar_at (tag : BitVec 8) {o v : Nat} (hb : BlockAt p o (emit1 tag ++ emitVar (o + 24)))
+    (hfv : Fits w v) (hr : JRoom E (bs.length + 1 + (leb v).length)) (hJ : JSt E s bs c) (hA : c.data.regs xA = v) :
+    JDT E o 56 c (JSt E s (bs ++ ([tag] ++ leb v))) (30 * (leb v).length + 27) :=
+  jSB hb (fun hb1 => jEmit1_at tag hb1 (by jr) hJ) fun hb2 _ ⟨hJ1, hA1⟩ =>
+    jMono (jEmitVar_at hb2 hfv (by jr) hJ1 (hA1.trans hA)) (fun _ hj => by simpa only [List.append_assoc] using hj) rfl (by omega)
+
+private theorem emitSubHdr_at (tag : BitVec 8) {o L : Nat} (hb : BlockAt p o (emitSubHdr tag o))
+    (hr : JRoom E (bs.length + 1 + (leb (L % 2 ^ 64)).length)) (hJ : JSt E s bs c) (hF : c.data.regs xF = L) :
+    JDT E o 64 c (JSt E s (bs ++ ([tag] ++ leb (L % 2 ^ 64)))) 350 := by
+  have hb' : BlockAt p o ([.copy xA xF] ++ (m64Code ++ (emit1 tag ++ emitVar (o + 32)))) := by
+    unfold emitSubHdr at hb; simpa only [List.append_assoc] using hb
+  obtain ⟨hb1, hbR⟩ := blkSplit (oB := o + 1) hb' (by simp)
+  refine jAt_sym 1 hb1 hJ (by csym_run) (by trivial) (by trivial) fun _ hJ1 hr1 => ?_
+  jsb hbR, (fun hb2 => m64_at (n := L) hb2 hJ1 (by csym_reg hr1 [hF])) => hb3 ⟨hJ2, hA2, _⟩
+  have := leb_len_mod64 L
+  exact jMono (emitTagVar_at tag (by simpa only [Nat.add_assoc] using hb3) (fits_64 E.hw (Nat.mod_lt _ (by decide))) hr hJ2 hA2) (fun _ h => h) rfl (by omega)
+
+private theorem emitScalarField_at (tag : BitVec 8) {o L T la tA u v : Nat} {fld : List (BitVec 8)} {ldCode body : RIs}
+    (hb : BlockAt p o (ldCode ++ ([.const xE 0] ++ whenNeZero xA xE body (o + la + 1)))) (hlb : body.length = L - la - 3)
+    (hLd : BlockAt p o ldCode → JDT E o la c (fun c1 => JSt E s bs c1 ∧ c1.data.regs xA = u) tA)
+    (h0 : u = 0 → fld = []) (hne : u ≠ 0 → fld = [tag] ++ leb v)
+    (hBody : u ≠ 0 → BlockAt p (o + la + 2) body → ∀ c1, JSt E s bs c1 → c1.data.regs xA = u →
+      JDT E (o + la + 2) (L - la - 3) c1 (JSt E s (bs ++ ([tag] ++ leb v))) (T - tA - 3))
+    (hla : ldCode.length = la := by simp) (hL : la + 3 ≤ L := by omega) (hT : tA + 3 ≤ T := by omega) :
+    JDT E o L c (JSt E s (bs ++ fld)) T :=
+  jSB hb hLd (fun hb2 _ ⟨hJ1, hA1⟩ =>
+    jAt_whenZero xA xE body hb2 (by decide) (by decide) hJ1 hA1 (by omega)
+      (fun hu0 _ hJ' _ => by simpa [h0 hu0] using hJ')
+      (fun hu0 hbB c2 hJ2 hA2 _ => jMono (hBody hu0 (by simpa only [Nat.add_assoc] using hbB) c2 hJ2 hA2)
+        (fun _ hj => by rwa [hne hu0]) (by omega) (by omega))
+      (fun _ _ hj => outSt_goto _ _ hj) (by omega) (by omega)) hla (by omega) (by omega)
+
+private theorem emitU32Field_at (tag : BitVec 8) {o ptr u : Nat} (hb : BlockAt p o (emitU32Field tag o))
+    (hu : U32At E.hp E.m0 ptr u) (hr : JRoom E (bs.length + (encU32Field tag u).length)) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = ptr) :
+    JDT E o 66 c (JSt E s (bs ++ encU32Field tag u)) 200 :=
+  emitScalarField_at (tA := 7) tag (v := u) (fld := encU32Field tag u) (by unfold emitU32Field at hb; simpa only [List.append_assoc] using hb)
+    (by simp) (fun hb1 => jMono (loadU32_at hb1 hu hJ hu1) (fun _ ⟨hj, ha, _⟩ => ⟨hj, ha⟩))
+    (fun h0 => by simp [encU32Field, h0]) (fun hne => by simp [encU32Field, hne])
+    (fun hne hbB _ hJ' hA' => by
+      have hl : (encU32Field tag u).length = 1 + (leb u).length := by simp [encU32Field, hne]; omega
+      have := leb_len_u32 hu.2.1
+      exact jMono (emitTagVar_at tag (by simpa only [Nat.add_assoc] using hbB) (fits_64 E.hw (lt_trans hu.2.1 (by decide))) (by jr) hJ' hA') (fun _ h => h) rfl (by omega))
+
+private theorem emitI32Field_at (tag : BitVec 8) {o ptr u : Nat} (hb : BlockAt p o (emitI32Field tag o))
+    (hu : U32At E.hp E.m0 ptr u) (hr : JRoom E (bs.length + (encI32Field tag u).length)) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = ptr) :
+    JDT E o 76 c (JSt E s (bs ++ encI32Field tag u)) 360 :=
+  emitScalarField_at (tA := 7) tag (v := sext32 u) (fld := encI32Field tag u) (by unfold emitI32Field at hb; simpa only [List.append_assoc] using hb)
+    (by simp) (fun hb1 => jMono (loadU32_at hb1 hu hJ hu1) (fun _ ⟨hj, ha, _⟩ => ⟨hj, ha⟩))
+    (fun h0 => by simp [encI32Field, h0]) (fun hne => by simp [encI32Field, hne])
+    (fun hne hbB _ hJ' hA' => by
+      have hl : (encI32Field tag u).length = 1 + (leb (sext32 u)).length := by simp [encI32Field, hne]; omega
+      have := leb_len_u64 (sext32_lt hu.2.1)
+      jsb (by simpa only [List.append_assoc, Nat.add_assoc] using hbB), (fun hbS => sext32_at hbS hu.2.1 hJ' hA') => hbTV ⟨hJ2, hA2, _⟩
+      exact jMono (emitTagVar_at tag (by simpa only [Nat.add_assoc] using hbTV) (fits_64 E.hw (sext32_lt hu.2.1)) (by jr) hJ2 hA2) (fun _ h => h) rfl (by omega))
+
+private theorem emitU64Field_at (tag : BitVec 8) {o ptr u : Nat} (hb : BlockAt p o (emitU64Field tag o))
+    (hu : U64At E.hp E.m0 ptr u) (hr : JRoom E (bs.length + (encU64Field tag u).length)) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = ptr) :
+    JDT E o 69 c (JSt E s (bs ++ encU64Field tag u)) 360 :=
+  emitScalarField_at (tA := 10) tag (v := u) (fld := encU64Field tag u) (by unfold emitU64Field at hb; simpa only [List.append_assoc] using hb)
+    (by simp) (fun hb1 => jMono (loadU64_at hb1 hu hJ hu1) (fun _ ⟨hj, ha, _⟩ => ⟨hj, ha⟩))
+    (fun h0 => by simp [encU64Field, h0]) (fun hne => by simp [encU64Field, hne])
+    (fun hne hbB _ hJ' hA' => by
+      have hl : (encU64Field tag u).length = 1 + (leb u).length := by simp [encU64Field, hne]; omega
+      have := leb_len_u64 hu.2.1
+      exact jMono (emitTagVar_at tag (by simpa only [Nat.add_assoc] using hbB) (fits_64 E.hw hu.2.1) (by jr) hJ' hA') (fun _ h => h) rfl (by omega))
+
+private theorem emitBytesBody_at (tag : BitVec 8) {o ptr : Nat} {src : List (BitVec 8)}
+    (hb : BlockAt p o (m64Code ++ ((emit1 tag ++ emitVar (o + 31)) ++ (rdScr slotTmp u1 ++ copyAll (o + 66)))))
+    (hs : s slotTmp = ptr) (hsrc : BytesAt w E.hb0 E.hp E.m0 ptr src)
+    (hr : JRoom E (bs.length + (encBytesUncond tag src).length)) (hJ : JSt E s bs c) (hA : c.data.regs xA = src.length) :
+    JDT E o 110 c (JSt E s (bs ++ encBytesUncond tag src)) (38 * src.length + 345) := by
+  have hlen : (encBytesUncond tag src).length = 1 + (leb (src.length % 2 ^ 64)).length + src.length := by simp [encBytesUncond]; omega
+  have := leb_len_mod64 src.length
+  jsb hb, (fun hb1 => m64_at hb1 hJ hA) => hbR1 ⟨hJ1, hA1, _⟩
+  jsb hbR1, (fun hb2 => emitTagVar_at tag (by simpa only [Nat.add_assoc] using hb2) (fits_64 E.hw (Nat.mod_lt _ (by decide))) (by jr) hJ1 hA1) => hb3 hJ2
+  refine jAt_rdScr slotTmp u1 hb3 (by decide) hJ2 fun hb4 _ hJ3 hu1_3 _ => ?_
+  exact jMono (jCopyAll_at (by simpa only [Nat.add_assoc] using hb4) hsrc (by jr) hJ3 (hu1_3.trans hs))
+    (fun _ hj => by simpa [encBytesUncond, List.append_assoc] using hj) rfl (by omega)
+
+private theorem emitBytesUncond_at (tag : BitVec 8) {o ptr : Nat} {src : List (BitVec 8)}
+    (hb : BlockAt p o (emitBytesUncond tag o)) (hsrc : BytesAt w E.hb0 E.hp E.m0 ptr src)
+    (hr : JRoom E (bs.length + (encBytesUncond tag src).length)) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = ptr) :
+    JDT E o 118 c (JSO E 11 s bs (encBytesUncond tag src)) (38 * src.length + 360) := by
+  have hb' : BlockAt p o (wrScr slotTmp u1 ++ (lenBlob ++
+      (m64Code ++ ((emit1 tag ++ emitVar (o + 39)) ++ (rdScr slotTmp u1 ++ copyAll (o + 74)))))) := by
+    unfold emitBytesUncond at hb; simpa only [List.append_assoc] using hb
+  refine jAt_wrScr slotTmp u1 hb' (by decide) hJ fun hb1 _ hJ1 hr1 => ?_; rw [hu1] at hJ1
+  jsb hb1, (fun hbL => lenBlob_at hbL hsrc hJ1 ((hr1 u1 (by decide)).trans hu1)) => hbB ⟨hJ2, hA2, _⟩
+  exact jMono (emitBytesBody_at tag (by simpa only [Nat.add_assoc] using hbB) (by simp) hsrc hr hJ2 hA2)
+    (fun _ hj => ⟨_, jk_u s slotTmp ptr, hj⟩) rfl (by omega)
+
+private theorem emitBytesField_at (tag : BitVec 8) {o ptr : Nat} {src : List (BitVec 8)}
+    (hb : BlockAt p o (emitBytesField tag o)) (hsrc : BytesAt w E.hb0 E.hp E.m0 ptr src)
+    (hr : JRoom E (bs.length + (encBytesField tag src).length)) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = ptr) :
+    JDT E o 121 c (JSO E 11 s bs (encBytesField tag src)) (38 * src.length + 370) := by
+  have hb' : BlockAt p o (wrScr slotTmp u1 ++ (lenBlob ++ ([.const xE 0] ++ whenNeZero xA xE
+      (m64Code ++ emit1 tag ++ emitVar (o + 41) ++ rdScr slotTmp u1 ++ copyAll (o + 76)) (o + 9)))) := by
+    unfold emitBytesField at hb; simpa only [List.append_assoc] using hb
+  refine jAt_wrScr slotTmp u1 hb' (by decide) hJ fun hb1 _ hJ1 hr1 => ?_; rw [hu1] at hJ1
+  jsb hb1, (fun hbL => lenBlob_at hbL hsrc hJ1 ((hr1 u1 (by decide)).trans hu1)) => hbW ⟨hJ2, hA2, _⟩
+  refine jAt_whenZero xA xE _ hbW (by decide) (by decide) hJ2 hA2 (by simp)
+    (fun h0 _ hJ' _ => ⟨_, jk_u s slotTmp ptr, by simpa [List.eq_nil_of_length_eq_zero h0, encBytesField] using hJ'⟩)
+    (fun hne hbB _ hJ' hA' _ => ?_) (fun _ _ ⟨s', hk, hj⟩ => ⟨s', hk, outSt_goto _ _ hj⟩)
+  have hEq : encBytesField tag src = encBytesUncond tag src := by cases src with | nil => exact absurd rfl hne | cons _ _ => simp [encBytesField]
+  exact jMono (emitBytesBody_at tag (by simpa only [List.append_assoc, Nat.add_assoc] using hbB)
+    (by simp) hsrc (by rwa [← hEq]) hJ' hA') (fun _ hj => ⟨_, jk_u s slotTmp ptr, by rwa [hEq]⟩) rfl (by omega)
+
+private theorem emitOptParams_at (tag : BitVec 8) {o pOpt : Nat} {cp? : Option ParamsData}
+    (hb : BlockAt p o (emitOptParams tag o)) (hcp : OptAt (ParamsAt E.hp E.m0) E.hp E.m0 pOpt cp?)
+    (hr : JRoom E (bs.length + (encOptParams tag cp?).length)) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = pOpt) :
+    JDT E o 266 c (JSO E 8 s bs (encOptParams tag cp?)) 950 := by
+  unfold emitOptParams at hb; simp only [List.append_assoc] at hb
+  refine jAt_optStep0 _ hb hcp hJ hu1 (by simp) (fun h _ hJ' => ⟨s, fun _ _ => rfl, by simpa [h, encOptParams] using hJ'⟩)
+    (fun pm hpm_eq ⟨hpP, hu1_pm, hu2_pm⟩ hb _ hJ1 hu1_1 => ?_) (fun _ _ ⟨s', hk, hj⟩ => ⟨s', hk, outSt_goto _ _ hj⟩)
+  have hlen : (encOptParams tag cp?).length = 1 + (leb ((encParamsRaw pm).length % 2 ^ 64)).length +
+      (encU32Field 0x08#8 pm.1).length + (encU32Field 0x10#8 pm.2).length := by simp [hpm_eq, encOptParams, encSubMsg, encParamsRaw]; omega
+  refine jAt_wrScr slotDirPtr u1 hb (by decide) hJ1 fun hb _ hJ2 hr2 => ?_; rw [hu1_1] at hJ2
+  jsb hb, (fun hbLen => paramsRawLen_at hbLen ⟨hpP, hu1_pm, hu2_pm⟩ hJ2 ((hr2 u1 (by decide)).trans hu1_1)) => hbR ⟨s2, hk2, hJ3, hF3⟩
+  have hs2 : s2 slotDirPtr = E.m0 pOpt := by rw [hk2 slotDirPtr (by decide)]; simp
+  jsb hbR, (fun hbH => emitSubHdr_at tag hbH (by jr) hJ3 hF3) => hbR1 hJ4
+  jnb slotDirPtr, 0, 1, (o + 127), hbR1, hs2, [], hJ4 : (fun hbF1 _ hJ hu1 _ => emitU32Field_at 0x08#8 hbF1 hu1_pm (by jr) hJ hu1) => hbR2 hJ7
+  jne slotDirPtr, 1, 0, (o + 199), hbR2, hs2, [], hJ7 => hb hJ9 hu1_9 _
+  exact jMono (emitU32Field_at 0x10#8 hb hu2_pm (by jr) hJ9 hu1_9)
+    (fun _ hj => ⟨s2, jk_step (jk_u s slotDirPtr (E.m0 pOpt)) hk2, by simpa [hpm_eq, encOptParams, encSubMsg, encParamsRaw, List.append_assoc] using hj⟩) rfl (by omega)
+
+private theorem emitBeByte_at (sh : Nat) {o u : Nat} (hb : BlockAt p o (emitBeByte sh)) (hsh : sh < 64)
+    (hfu : Fits w u) (hr : JRoom E (bs.length + 1)) (hJ : JSt E s bs c) (hA : c.data.regs xA = u) :
     let b := BitVec.ofNat 8 ((u / 2 ^ sh) % 256)
-    ∃ g, DetB (spec := spec) w M p o 23
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = u) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 (bs ++ [b]) c' ∧ c'.data.regs xA = u) 23 := by
+    JDT E o 23 c (fun c' => JSt E s (bs ++ [b]) c' ∧ c'.data.regs xA = u) 23 := by
   intro b; unfold emitBeByte at hb; simp only [List.append_assoc] at hb
-  obtain ⟨hb1, hbR⟩ := blkSplit (oB := o + 2) hb (by simp)
-  obtain ⟨hb2, hb3⟩ := blkSplit (oB := o + 7) hbR (by simp)
-  have d1 : ∃ g, DetB (spec := spec) w M p o 2
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = u) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = u ∧ c'.data.regs u3 = u / 2 ^ sh) 2 :=
-    ⟨execs [.const u4 sh, .bin .shiftRight u3 xA u4], (det_straight [.const u4 sh, .bin .shiftRight u3 xA u4] o hb1).mono'
-      (fun _ ⟨_, hA⟩ => by det_simp [hA]; exact ⟨fits_64 hw (by omega), fits_mono hfu (Nat.shiftRight_le _ _)⟩)
-      (fun c _ ⟨hc, hA⟩ _ => ⟨joinSt_regOnly hc (by rfl), by det_simp [hA],
-        by det_simp [hA, Nat.shiftRight_eq_div_pow]⟩) le_rfl⟩
-  have hb_nat : frameV (u / 2 ^ sh) = 1 + 2 * b.toNat := by rw [frameV_eq]; simp [b]
-  have d2 := detLiftEx (spec := spec) (M := M)
-    (Pre' := fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = u ∧ c.data.regs u3 = u / 2 ^ sh)
-    (Post := fun c' => (JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs u3 = 1 + 2 * b.toNat) ∧ c'.data.regs xA = u)
-    (fix_det (w := w) (o + 2) hb2 (u / 2 ^ sh) (by omega))
-    (fun _ ⟨hj, _, hu3⟩ => ⟨hj.2.2.2.2.2.1, hu3⟩)
-    (fun _ _ ⟨hj, hA, _⟩ ⟨hq, hm, hkeep, hu3⟩ =>
-      ⟨⟨joinSt_of_keep hj hq hm hkeep, hu3.trans hb_nat⟩, (hkeep xA (by decide)).trans hA⟩)
-  obtain ⟨_, d3r⟩ := wrStep9_det (spec := spec) (M := M) (o + 7) (by simpa only [List.append_assoc] using hb3) fp (hp + 12)
-    (mscr m0 hp s) q0 bs b hw (joinRoom_hfP hr) (joinRoom_hfd (joinRoom_mono hr (by omega)))
-  have d3 := detLiftEx (spec := spec) (M := M)
-    (Pre' := fun c => (JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u3 = 1 + 2 * b.toNat) ∧ c.data.regs xA = u)
-    (Post := fun c' => JoinSt w fp hp m0 s q0 (bs ++ [b]) c' ∧ c'.data.regs xA = u)
-    d3r (fun _ h => h.1) (fun _ _ ⟨_, hA⟩ ⟨hj, hA', _⟩ => ⟨hj, hA'.trans hA⟩)
-  exact detSeqEx (detSeqEx d1 d2) d3
+  obtain ⟨hb1, hbR⟩ := blkSplit (oB := o + 2) hb (by simp); obtain ⟨hb2, hb3⟩ := blkSplit (oB := o + 7) hbR (by simp)
+  refine jAt_sym 2 hb1 hJ (by csym_run) (by csym_eval [hA]; exact ⟨fits_mono hfu (Nat.shiftRight_le _ _), fits_64 E.hw (by omega)⟩) (by trivial) fun _ hJ1 hr1 => ?_
+  refine jStepNoMem (fix_det (w := w) (o + 2) hb2 (u / 2 ^ sh) (by have := E.hw; omega))
+    ⟨hJ1.2.2.2.2.2.1, by csym_reg hr1 [hA, Nat.shiftRight_eq_div_pow]⟩ (fun _ ⟨hq, hm, hkeep, hu3⟩ => ?_) (by decide) rfl (by omega) (by omega)
+  have ⟨r1, r2, r3⟩ := jRoom_wr hr
+  exact sTBe (wrStep9_detTB (spec := spec) (M := M) (o + 7) (by simpa only [List.append_assoc] using hb3)
+    E.fp (E.hp + 12) E.B (mscr E.m0 E.hp s) E.q0 bs b E.hw r1 r2 r3)
+    ⟨joinSt_of_keep hJ1 hq hm hkeep, hu3.trans (by rw [frameV_eq]; simp [b])⟩
+    fun _ ⟨hj, hA', _⟩ => ⟨hj, hA'.trans ((hkeep xA (by decide)).trans ((csym_reg_keep hr1 xA).trans hA))⟩
 
-private theorem emitBe4_det (o u : Nat) (hb : BlockAt p o emitBe4)
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (hw : 64 ≤ w) (hfu : Fits w u) (hr : JoinRoom w hp (bs.length + 4)) :
-    ∃ g, DetB (spec := spec) w M p o 92
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = u) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 (bs ++ be4 u) c') 92 := by
+private theorem emitBe4_at {o u : Nat} (hb : BlockAt p o emitBe4) (hfu : Fits w u)
+    (hr : JRoom E (bs.length + 4)) (hJ : JSt E s bs c) (hA : c.data.regs xA = u) : JDT E o 92 c (JSt E s (bs ++ be4 u)) 92 := by
   unfold emitBe4 at hb; simp only [List.append_assoc] at hb
-  obtain ⟨hb1, hbR1⟩ := blkSplit (oB := o + 23) hb (by simp)
-  obtain ⟨hb2, hbR2⟩ := blkSplit (oB := o + 46) hbR1 (by simp)
-  obtain ⟨hb3, hb4⟩ := blkSplit (oB := o + 69) hbR2 (by simp)
-  let b0 := BitVec.ofNat 8 ((u / 2 ^ 24) % 256); let b1 := BitVec.ofNat 8 ((u / 2 ^ 16) % 256)
-  let b2 := BitVec.ofNat 8 ((u / 2 ^ 8) % 256); let b3 := BitVec.ofNat 8 ((u / 2 ^ 0) % 256)
-  exact detMonoEx (detSeqEx (detSeqEx (detSeqEx
-    (emitBeByte_det 24 o u hb1 fp hp m0 s q0 bs hw (by decide) hfu (joinRoom_mono hr (by omega)))
-    (emitBeByte_det 16 (o + 23) u hb2 fp hp m0 s q0 (bs ++ [b0]) hw (by decide) hfu (joinRoom_mono hr (by simp))))
-    (emitBeByte_det 8 (o + 46) u hb3 fp hp m0 s q0 ((bs ++ [b0]) ++ [b1]) hw (by decide) hfu (joinRoom_mono hr (by simp))))
-    (emitBeByte_det 0 (o + 69) u hb4 fp hp m0 s q0 (((bs ++ [b0]) ++ [b1]) ++ [b2]) hw (by decide) hfu (joinRoom_mono hr (by simp))))
-    (fun _ h => h) (fun _ _ _ ⟨hj, _⟩ => by simpa [be4, b0, b1, b2, b3, List.append_assoc] using hj)
+  jsb hb, (fun hb => emitBeByte_at 24 hb (by decide) hfu (by jr) hJ hA) => hb ⟨hJ1, hA1⟩
+  jsb hb, (fun hb => emitBeByte_at 16 hb (by decide) hfu (by jr) hJ1 hA1) => hb ⟨hJ2, hA2⟩
+  jsb hb, (fun hb => emitBeByte_at 8 hb (by decide) hfu (by jr) hJ2 hA2) => hb ⟨hJ3, hA3⟩
+  exact jMono (emitBeByte_at 0 hb (by decide) hfu (by jr) hJ3 hA3) (fun _ ⟨hj, _⟩ => by simpa [be4, List.append_assoc] using hj) rfl le_rfl
 
-@[expose] def Key32Inv (w fp hp pKey : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat)
-    (bs : List (BitVec 8)) (key : BitVec 256) (k : Nat) (c : RAMCfg numRegs) : Prop :=
-  k ≤ 32 ∧ JoinSt w fp hp m0 s q0 (bs ++ (le32 key).take (32 - k)) c ∧
-    c.data.regs xA = pKey + 1 ∧ c.data.regs xS = 8 * (32 - k) ∧ c.data.regs xE = 256
-
-private theorem emitKey32_det (o hb0 pKey : Nat) (hb : BlockAt p o (emitKey32 o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (key : BitVec 256) (hw : 64 ≤ w) (hkey : Key256At w hb0 hp m0 pKey key)
-    (hr : JoinRoom w hp (bs.length + 32)) :
-    ∃ g, DetB (spec := spec) w M p o 50
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pKey) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 (bs ++ le32 key) c') 1415 := by
-  have hw0 : 0 < w := by omega
-  have hfh := joinRoom_hfh hr
-  have hp_lt : pKey < hp := by
-    have := hkey.2.2.1; have := div_lt_wordsFor hw0 (w := w) (i := 0) (L := (BitCodec.encode key).length)
-      (by rw [encode_bv_length]; omega); omega
+private theorem emitKey32_at {o pKey : Nat} {key : BitVec 256} (hb : BlockAt p o (emitKey32 o))
+    (hkey : Key256At w E.hb0 E.hp E.m0 pKey key) (hr : JRoom E (bs.length + 32)) (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = pKey) :
+    JDT E o 50 c (JSt E s (bs ++ le32 key)) 1415 := by
+  have hw0 : 0 < w := by have := E.hw; omega
+  have hp_lt : pKey < E.hp := by
+    have := hkey.2.2.1; have := div_lt_wordsFor hw0 (w := w) (i := 0) (L := (BitCodec.encode key).length) (by rw [encode_bv_length]; omega); omega
   obtain ⟨hbP, hbL⟩ := blkSplit (oB := o + 6) hb (by simp)
-  have hPrep : ∃ g, DetB (spec := spec) w M p o 6
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pKey) g
-      (fun _ c' => Key32Inv w fp hp pKey m0 s q0 bs key 32 c') 6 :=
-    ⟨execs emitKey32Prep, (det_straight emitKey32Prep o hbP).mono'
-      (fun _ ⟨_, hu1⟩ => by
-        det_simp [emitKey32Prep, hu1]
-        exact ⟨fits_64 hw (by decide), fits_mono hfh (by omega), fits_64 hw (by decide),
-          fits_64 hw (by decide), fits_64 hw (by decide), fits_64 hw (by decide)⟩)
-      (fun c _ ⟨hc, hu1⟩ _ => by
-        simp only [Key32Inv, Nat.sub_self, List.take_zero, List.append_nil, Nat.mul_zero]
-        exact ⟨le_rfl, joinSt_regOnly hc (by rfl), by det_simp [emitKey32Prep, hu1],
-          by det_simp [emitKey32Prep], by det_simp [emitKey32Prep]⟩) le_rfl⟩
-  let oL := o + 6; obtain ⟨hbr, hbody, hjmp⟩ := loopParts 42 hbL
-  have hBody : ∀ k, ∃ fn, DetB (spec := spec) w M p (oL + 1) 42
-      (Key32Inv w fp hp pKey m0 s q0 bs key (k + 1)) fn
-      (fun _ c' => Key32Inv w fp hp pKey m0 s q0 bs key k c') 42 := fun k => by
-    by_cases hk : k < 32
-    swap
-    · exact detVacEx fun _ hc => by have := hc.1; omega
-    let d := 32 - (k + 1)
-    have hd_lt : d < 32 := by omega
-    have hd1 : d + 1 = 32 - k := by omega
-    let b : BitVec 8 := (le32 key)[d]'(by rw [le32_length]; exact hd_lt)
-    have hb_eq : b = key.extractLsb' (8 * d) 8 :=
-      List.getElem_ofFn (f := fun j : Fin 32 => key.extractLsb' (8 * j.val) 8) (i := d) (by simp [hd_lt])
-    let bs_d := bs ++ (le32 key).take d
-    have hcur_len : bs_d.length = bs.length + d := by simp only [bs_d, List.length_append, List.length_take, le32_length]; omega
-    have htk_succ : bs ++ (le32 key).take (32 - k) = bs_d ++ [b] := by
-      rw [← hd1, List.take_add_one, List.getElem?_eq_getElem (by rw [le32_length]; exact hd_lt),
-        Option.toList_some, List.append_assoc]
-    have hbC : BlockAt p (oL + 1) (rdCode ++ (fixCode ++ ((wrCode ++ [.const u5 9, .bin .add xP xP u5]) ++
-        [.const u5 8, .bin .add xS xS u5]))) := by
-      unfold cbodyCode step8Code at hbody; simpa only [List.append_assoc, List.cons_append, List.nil_append] using hbody
-    obtain ⟨hb1, hbR1⟩ := blkSplit (oB := oL + 1 + 19) hbC (by simp)
-    obtain ⟨hb2, hbR2⟩ := blkSplit (oB := oL + 1 + 24) hbR1 (by simp)
-    obtain ⟨hb3, hb4⟩ := blkSplit (oB := oL + 1 + 40) hbR2 (by simp)
-    have hfa : (pKey + 1) + (8 * d) / w + 1 ≤ hp := by
-      have := div_lt_wordsFor hw0 (i := 8 * d) (L := (BitCodec.encode key).length) (by rw [encode_bv_length]; omega)
-      have := hkey.2.2.1; omega
-    refine detParamWit (fun c => c.data.mem) fun m ⟨c0, ⟨_, hj0, _, _, _⟩, hm0_eq⟩ => ?_
-    let gVal := rdVal w (m ((pKey + 1) + (8 * d) / w)) (m ((pKey + 1) + (8 * d) / w + 1)) ((8 * d) % w) 9
-    have hg_byte : gVal % 256 = b.toNat := by
-      apply Nat.eq_of_testBit_eq; intro t
-      rw [show 256 = 2 ^ 8 from rfl, ← and_two_pow_sub_one, Nat.testBit_and, Nat.testBit_two_pow_sub_one]
-      by_cases ht : t < 8
-      · simp only [ht, decide_true, Bool.and_true]; dsimp only [gVal]
-        rw [rdVal_sb hw0 m (pKey + 1) (8 * d) 9 t (by omega) (by omega)]
-        have hlt_hp : (pKey + 1) + (8 * d + t) / w < hp := by
-          have := div_lt_wordsFor hw0 (i := 8 * d + t) (L := (BitCodec.encode key).length) (by rw [encode_bv_length]; omega)
-          have := hkey.2.2.1; omega
-        have hsb_eq : sb w m (pKey + 1) (8 * d + t) = sb w m0 (pKey + 1) (8 * d + t) := by
-          unfold sb; rw [← hm0_eq, joinSt_mem_lt hj0 hlt_hp]
-        have hget : (BitCodec.encode key)[8 * d + t]'(by rw [encode_bv_length]; omega) =
-            (BitCodec.encode key).getD (8 * d + t) false := by
-          rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [encode_bv_length]; omega), Option.getD_some]
-        rw [hsb_eq, ((unpackWords_eq_iff_sb hw0) _ _ _).mp hkey.2.2.2 (8 * d + t) (by rw [encode_bv_length]; omega),
-          hget, encode_bv_getD, hb_eq, BitVec.extractLsb'_toNat, ← and_two_pow_sub_one,
-          Nat.testBit_and, Nat.testBit_two_pow_sub_one, Nat.testBit_shiftRight]
-        simp only [ht, decide_true, Bool.and_true]; rfl
-      · simp only [ht, decide_false, Bool.and_false]; symm
-        exact Nat.testBit_lt_two_pow (lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
-    have d1 := detLiftEx (spec := spec) (M := M)
-      (Pre' := fun c => Key32Inv w fp hp pKey m0 s q0 bs key (k + 1) c ∧ c.data.mem = m)
-      (Post := fun c' => JoinSt w fp hp m0 s q0 bs_d c' ∧ c'.data.regs u3 = gVal ∧
-        c'.data.regs xA = pKey + 1 ∧ c'.data.regs xS = 8 * d ∧ c'.data.regs xE = 256)
-      (rd_det (oL + 1) hb1 (pKey + 1) (8 * d) (by omega)
-        (fits_mono hfh (by omega)) (fits_64 hw (by omega)))
-      (fun _ ⟨⟨_, hj, hA, hS, _⟩, _⟩ => ⟨hj.2.2.2.1, hj.2.2.2.2.1, hA, hS, hj.2.2.2.2.2.1⟩)
-      (fun _ _ ⟨⟨_, hj, hA, hS, hE⟩, hm_c⟩ ⟨hq, hm', hkeep, hu3⟩ =>
-        ⟨joinSt_of_keep hj hq hm' hkeep, by simpa [gVal, hm_c] using hu3,
-         (hkeep xA (by decide)).trans hA, (hkeep xS (by decide)).trans hS, (hkeep xE (by decide)).trans hE⟩)
-    have d2 := detLiftEx (spec := spec) (M := M)
-      (Pre' := fun c => JoinSt w fp hp m0 s q0 bs_d c ∧ c.data.regs u3 = gVal ∧
-        c.data.regs xA = pKey + 1 ∧ c.data.regs xS = 8 * d ∧ c.data.regs xE = 256)
-      (Post := fun c' => (JoinSt w fp hp m0 s q0 bs_d c' ∧ c'.data.regs u3 = 1 + 2 * b.toNat) ∧
-        c'.data.regs xA = pKey + 1 ∧ c'.data.regs xS = 8 * d ∧ c'.data.regs xE = 256)
-      (fix_det (w := w) (oL + 1 + 19) hb2 gVal (by omega))
-      (fun _ ⟨hj, hu3, _⟩ => ⟨hj.2.2.2.2.2.1, hu3⟩)
-      (fun _ _ ⟨hj, _, hA, hS, hE⟩ ⟨hq, hm', hkeep, hu3⟩ =>
-        ⟨⟨joinSt_of_keep hj hq hm' hkeep, hu3.trans (by rw [frameV_eq, hg_byte])⟩,
-         (hkeep xA (by decide)).trans hA, (hkeep xS (by decide)).trans hS, (hkeep xE (by decide)).trans hE⟩)
-    have hr_d : JoinRoom w hp (bs_d.length + 1) := joinRoom_mono hr (by omega)
-    obtain ⟨_, d3r⟩ := wrStep9_det (spec := spec) (M := M) (oL + 1 + 24) hb3 fp (hp + 12) (mscr m0 hp s) q0 bs_d b hw
-      (joinRoom_hfP hr_d) (joinRoom_hfd (joinRoom_mono hr_d (by omega)))
-    have d3 := detLiftEx (spec := spec) (M := M)
-      (Pre' := fun c => (JoinSt w fp hp m0 s q0 bs_d c ∧ c.data.regs u3 = 1 + 2 * b.toNat) ∧
-        c.data.regs xA = pKey + 1 ∧ c.data.regs xS = 8 * d ∧ c.data.regs xE = 256)
-      (Post := fun c' => JoinSt w fp hp m0 s q0 (bs_d ++ [b]) c' ∧
-        c'.data.regs xA = pKey + 1 ∧ c'.data.regs xS = 8 * d ∧ c'.data.regs xE = 256)
-      d3r (fun _ h => h.1)
-      (fun _ _ ⟨_, hA, hS, hE⟩ ⟨hj, hA', hS', hE', _⟩ => ⟨hj, hA'.trans hA, hS'.trans hS, hE'.trans hE⟩)
-    have d4 : ∃ g, DetB (spec := spec) w M p (oL + 1 + 40) 2
-        (fun c => JoinSt w fp hp m0 s q0 (bs_d ++ [b]) c ∧ c.data.regs xA = pKey + 1 ∧ c.data.regs xS = 8 * d ∧ c.data.regs xE = 256) g
-        (fun _ c' => Key32Inv w fp hp pKey m0 s q0 bs key k c') 2 :=
-      ⟨execs [.const u5 8, .bin .add xS xS u5], (det_straight [.const u5 8, .bin .add xS xS u5] (oL + 1 + 40) hb4).mono'
-        (fun _ ⟨_, _, hS, _⟩ => by det_simp [hS]; exact ⟨fits_64 hw (by decide), fits_64 hw (by omega)⟩)
-        (fun c _ ⟨hc, hA, hS, hE⟩ _ => ⟨by omega,
-          by rw [htk_succ]; exact joinSt_regOnly hc (by rfl),
-          by det_simp [hA], by det_simp [hS]; omega, by det_simp [hE]⟩) le_rfl⟩
-    exact detSeqEx (detSeqEx (detSeqEx d1 d2) d3) d4
-  have hLoop := det_loopK (spec := spec) (w := w) (M := M) (p := p) (fun _ => 42) (.eq xS xE)
-    (Key32Inv w fp hp pKey m0 s q0 bs key) (fun c => (256 - c.data.regs xS) / 8) hbr hjmp
-    (fun _ c pc' h => ⟨h.1, joinSt_goto c pc' h.2.1, h.2.2⟩)
-    (fun _ _ ⟨_, _, _, hS, hE⟩ => by simp [condHolds, hS, hE])
-    (fun _ _ _ ⟨_, _, _, hS, hE⟩ => by simp [condHolds, hS, hE]; omega)
-    (fun _ _ ⟨_, _, _, hS, _⟩ => by rw [hS]; omega) hBody 32
-  exact detSeqEx hPrep (detMonoEx hLoop (fun _ h => h) (fun _ _ _ ⟨_, hj, _⟩ =>
-    by simpa [Nat.sub_zero, List.take_of_length_le (by simp : (le32 key).length ≤ 32)] using hj))
-    rfl rfl (by simp [loopT_const])
+  refine jAt_sym 6 hbP hJ (by csym_run_d emitKey32Prep) (by csym_eval [hu1]; jfits) (by trivial) fun c0 hJ0 hr0 => ?_
+  let Inv (k : Nat) (c' : RAMCfg numRegs) : Prop :=
+    k ≤ 32 ∧ JSt E s (bs ++ (le32 key).take (32 - k)) c' ∧ c'.data.regs xA = pKey + 1 ∧ c'.data.regs xS = 8 * (32 - k) ∧ c'.data.regs xE = 256
+  have hI0 : Inv 32 c0 := ⟨le_rfl, by simpa using hJ0, by csym_reg hr0 [hu1], by csym_reg hr0 [], by csym_reg hr0 []⟩
+  obtain ⟨hbr, hbody, hjmp⟩ := loopParts 42 hbL
+  refine detTAt_while (.eq xS xE) Inv (fun k => k) (fun k => 44 * k + 1) hbr hjmp
+    (fun _ _ _ h => ⟨h.1, outSt_goto _ _ h.2.1, h.2.2⟩) 32 hI0
+    (fun k hk => ⟨by omega, fun _ _ ⟨_, _, _, hS, hE⟩ => by subst hk; simp [condHolds, hS, hE]⟩)
+    (fun k hk => ⟨fun _ _ ⟨_, _, _, hS, hE⟩ => by simp [condHolds, hS, hE]; omega, k - 1, 42, by omega, by omega, fun c' ⟨hkle, hj, hA, hS, hE⟩ => ?_⟩)
+    (fun k_end _ hk_end ⟨_, hj, _⟩ => by subst hk_end; exact detTAt_done (by simpa [List.take_of_length_le (by simp : (le32 key).length ≤ 32)] using hj))
+    (by omega) (by omega)
+  let d := 32 - k; have hd_lt : d < 32 := by omega
+  let b : BitVec 8 := (le32 key)[d]'(by rw [le32_length]; exact hd_lt)
+  have hb_eq : b = key.extractLsb' (8 * d) 8 := List.getElem_ofFn (f := fun j : Fin 32 => key.extractLsb' (8 * j.val) 8) (i := d) (by simp [hd_lt])
+  let bs_d := bs ++ (le32 key).take d
+  have hcur_len : bs_d.length = bs.length + d := by simp only [bs_d, List.length_append, List.length_take, le32_length]; omega
+  have htk_succ : bs ++ (le32 key).take (32 - (k - 1)) = bs_d ++ [b] := by
+    rw [show 32 - (k - 1) = d + 1 by omega, List.take_add_one, List.getElem?_eq_getElem (by rw [le32_length]; exact hd_lt), Option.toList_some, List.append_assoc]
+  have hbC : BlockAt p (o + 6 + 1) (rdCode ++ (fixCode ++ ((wrCode ++ [.const u5 9, .bin .add xP xP u5]) ++ [.const u5 8, .bin .add xS xS u5]))) := by
+    unfold cbodyCode step8Code at hbody; simpa only [List.append_assoc, List.cons_append, List.nil_append] using hbody
+  obtain ⟨hb1, hbR1⟩ := blkSplit (oB := o + 6 + 1 + 19) hbC (by simp)
+  obtain ⟨hb2, hbR2⟩ := blkSplit (oB := o + 6 + 1 + 24) hbR1 (by simp); obtain ⟨hb3, hb4⟩ := blkSplit (oB := o + 6 + 1 + 40) hbR2 (by simp)
+  have hfa : (pKey + 1) + (8 * d) / w + 1 ≤ E.hp := by
+    have := div_lt_wordsFor hw0 (i := 8 * d) (L := (BitCodec.encode key).length) (by rw [encode_bv_length]; omega); have := hkey.2.2.1; omega
+  let gVal := rdVal w (c'.data.mem ((pKey + 1) + (8 * d) / w)) (c'.data.mem ((pKey + 1) + (8 * d) / w + 1)) ((8 * d) % w) 9
+  have hg_byte : gVal % 256 = b.toNat := Nat.eq_of_testBit_eq fun t => by
+    rw [show 256 = 2 ^ 8 from rfl, ← and_two_pow_sub_one, Nat.testBit_and, Nat.testBit_two_pow_sub_one]
+    by_cases ht : t < 8
+    · simp only [ht, decide_true, Bool.and_true]; dsimp only [gVal]
+      have := E.hw
+      rw [rdVal_sb hw0 c'.data.mem (pKey + 1) (8 * d) 9 t (by omega) (by omega)]
+      have hlt_hp : (pKey + 1) + (8 * d + t) / w < E.hp := by
+        have := div_lt_wordsFor hw0 (i := 8 * d + t) (L := (BitCodec.encode key).length) (by rw [encode_bv_length]; omega); have := hkey.2.2.1; omega
+      have hsb_eq : sb w c'.data.mem (pKey + 1) (8 * d + t) = sb w E.m0 (pKey + 1) (8 * d + t) := by unfold sb; rw [joinSt_mem_lt hj hlt_hp]
+      rw [hsb_eq, ((unpackWords_eq_iff_sb hw0) _ _ _).mp hkey.2.2.2 (8 * d + t) (by rw [encode_bv_length]; omega),
+        show (BitCodec.encode key)[8 * d + t]'(by rw [encode_bv_length]; omega) = (BitCodec.encode key).getD (8 * d + t) false by
+          rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [encode_bv_length]; omega), Option.getD_some],
+        encode_bv_getD, hb_eq, BitVec.extractLsb'_toNat, ← and_two_pow_sub_one, Nat.testBit_and, Nat.testBit_two_pow_sub_one, Nat.testBit_shiftRight]
+      simp only [ht, decide_true, Bool.and_true]; rfl
+    · simp only [ht, decide_false, Bool.and_false]; symm
+      exact Nat.testBit_lt_two_pow (lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
+  refine detTAt_step_detBT4 (rdCode_detBT4 (o := o + 6 + 1) (N := 9) hb1 (pKey + 1) (8 * d) E.B (by have := E.hw; omega)
+      (fits_mono E.hfh.1 (by omega)) (fits_64 E.hw (by omega)) (by have := E.hfh.2; omega) le_rfl)
+    ⟨hj.2.2.2.1, hj.2.2.2.2.1, hA, hS, hj.2.2.2.2.2.1⟩ le_rfl (fun _ ⟨hq1, hm1, hk1, hu3_1⟩ => ?_) rfl (by simp) (by omega)
+  have hJ1 := joinSt_of_keep hj hq1 hm1 hk1
+  refine jStepNoMem (fix_det (w := w) (o + 6 + 1 + 19) hb2 gVal (by have := E.hw; omega)) ⟨hJ1.2.2.2.2.2.1, hu3_1⟩
+    (fun _ ⟨hq2, hm2, hk2, hu3_2⟩ => ?_) (by decide) (by simp) (by simp) (by omega)
+  have ⟨r1, r2, r3⟩ := jRoom_wr (jRoom_mono hr (by omega : bs_d.length + 1 ≤ bs.length + 32))
+  refine sTB (wrStep9_detTB (spec := spec) (M := M) (o + 6 + 1 + 24) hb3 E.fp (E.hp + 12) E.B (mscr E.m0 E.hp s) E.q0 bs_d b E.hw
+      r1 r2 r3) ⟨joinSt_of_keep hJ1 hq2 hm2 hk2, hu3_2.trans (by rw [frameV_eq, hg_byte])⟩ (fun _ ⟨hJ3, hA3, hS3, hE3, _⟩ => ?_)
+    rfl (by simp only [rdCode_length]; omega) (by omega)
+  have hA3' := hA3.trans ((hk2 xA (by decide)).trans ((hk1 xA (by decide)).trans hA))
+  have hS3' := hS3.trans ((hk2 xS (by decide)).trans ((hk1 xS (by decide)).trans hS))
+  have hE3' := hE3.trans ((hk2 xE (by decide)).trans ((hk1 xE (by decide)).trans hE))
+  exact jAt_sym_end hb4 hJ3 (by csym_run) (by csym_eval [hS3']; jfits) (by trivial)
+    (fun _ hJ4 hr4 => ⟨by omega, by rwa [htk_succ], (csym_reg_keep hr4 xA).trans hA3',
+      by csym_reg hr4 [hS3']; omega, (csym_reg_keep hr4 xE).trans hE3'⟩) (by rfl) (by simp only [rdCode_length]) (by omega) (by simp only [rdCode_length]; omega)
 
-private theorem copyTake35_det (o hb0 pSrc : Nat) (hb : BlockAt p o (copyTake35 o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs src : List (BitVec 8))
-    (hw : 64 ≤ w) (hsrc : BytesAt w hb0 hp m0 pSrc src)
-    (hr : JoinRoom w hp (bs.length + (src.take 35).length)) :
-    ∃ g, DetB (spec := spec) w M p o 52
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pSrc) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 (bs ++ src.take 35) c') 1350 := by
-  have hw0 : 0 < w := by omega
-  have hblob := blobAt_mscr (s := s) hw0 hsrc.1
-  have hfS := hsrc.2; obtain ⟨hLv, _, hsh⟩ := blob_facts hw0 hblob
-  have hzS := Nat.zero_le (9 * src.length / w); have hfp := joinRoom_hfh hr
-  let n₁ := 35 - (35 - src.length)
-  have htk_len : (src.take 35).length = n₁ := by rw [List.length_take]; dsimp only [n₁]; omega
+private theorem copyTake35_at {o pSrc : Nat} {src : List (BitVec 8)} (hb : BlockAt p o (copyTake35 o))
+    (hsrc : BytesAt w E.hb0 E.hp E.m0 pSrc src) (hr : JRoom E (bs.length + (src.take 35).length))
+    (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = pSrc) : JDT E o 52 c (JSt E s (bs ++ src.take 35)) 1350 := by
+  have hw0 : 0 < w := by have := E.hw; omega
+  have hblob := blobAt_mscr (s := s) hw0 hsrc.1; have hfS := hsrc.2; obtain ⟨hLv, _, hsh⟩ := blob_facts hw0 hblob
+  let n₁ := 35 - (35 - src.length); have htk_len : (src.take 35).length = n₁ := by rw [List.length_take]; dsimp only [n₁]; omega
   obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 14) hb (by simp)
   have hdiv9 : (9 * src.length + 1 - 1) / 9 = src.length := by omega
-  have d1 : ∃ g, DetB (spec := spec) w M p o 14
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pSrc) g
-      (fun _ c' => SegSt w fp (hp + 12) 0 (mscr m0 hp s) q0 (fun i => (fl bs).getD i false) (9 * bs.length) c' ∧
-        c'.data.regs xA = pSrc + 1 ∧ c'.data.regs xS = 0 ∧ c'.data.regs xE = 0 + 9 * n₁ ∧ c'.data.regs xF = 9 * n₁) 14 :=
-    ⟨execs (prepClamp 35 1), (det_straight (prepClamp 35 1) o hb1).mono'
-      (fun c ⟨hc, hu1⟩ => by
-        have hm1 : c.data.mem pSrc = 9 * src.length + 1 := by rw [hc.2.2.2.2.2.2.2.2.1 _ (by omega), hLv]
-        det_simp [prepClamp, hu1, hm1, hdiv9]
-        exact ⟨fits_64 hw (by decide), fits_mono hfS (by omega), fits_64 hw (by decide),
-          fits_mono hfS (by omega), fits_64 hw (by decide), fits_64 hw (by decide),
-          fits_64 hw (by decide), fits_64 hw (by omega), fits_64 hw (by omega),
-          fits_64 hw (by omega), fits_64 hw (by decide), fits_mono hfp (by omega)⟩)
-      (fun c _ ⟨hc, hu1⟩ _ => by
-        have hm1 : c.data.mem pSrc = 9 * src.length + 1 := by rw [hc.2.2.2.2.2.2.2.2.1 _ (by omega), hLv]
-        exact ⟨joinSt_regOnly hc (by rfl), by det_simp [prepClamp, hu1], by det_simp [prepClamp],
-          by det_simp [prepClamp, hu1, hm1, hdiv9]; dsimp only [n₁]; omega,
-          by det_simp [prepClamp, hu1, hm1, hdiv9]; dsimp only [n₁]; omega⟩) le_rfl⟩
-  exact detSeqEx d1 (detMonoEx (seg_loop (o + 14) hb2 fp (hp + 12) 0 (mscr m0 hp s) q0 (fun i => (fl bs).getD i false)
-      (9 * bs.length) (pSrc + 1) 0 n₁ (9 * n₁) (by omega) (by rw [Nat.zero_add]; exact fits_64 hw (by omega))
-      (by rw [Nat.zero_add]; exact fits_mono hfp (by have : 9 * n₁ / w ≤ 9 * src.length / w := Nat.div_le_div_right (by omega); omega))
-      (by rw [show 9 * bs.length + 9 * n₁ = 9 * (bs.length + (src.take 35).length) by rw [htk_len]; omega]; exact joinRoom_hfP hr)
-      (by rw [show 9 * bs.length + 9 * n₁ = 9 * (bs.length + (src.take 35).length) by rw [htk_len]; omega]; exact joinRoom_hfd hr)
-      (fun i hi => by have : i / w ≤ 9 * src.length / w := Nat.div_le_div_right (by omega); omega))
-    (fun _ h => h) (fun _ _ _ ⟨hseg, _⟩ => by
+  have hps_lt : pSrc + 1 < E.hp + 12 := by have := Nat.zero_le (9 * src.length / w); omega
+  have hm1 : c.data.mem pSrc = 9 * src.length + 1 := by rw [hJ.2.2.2.2.2.2.2.2.1 _ (by omega), hLv]
+  have ⟨r1, r2, r3⟩ := jRoom_out hr; have h9eq : 9 * bs.length + 9 * n₁ = 9 * (bs.length + (src.take 35).length) := by rw [htk_len]; omega
+  refine jAt_sym 14 hb1 hJ (by csym_run_d prepClamp) (by csym_eval [hu1, hm1, hdiv9]; jfits) (by csym_eval [hu1]; jtch) fun _ hJ1 hr1 => ?_
+  exact detTAt_step_detBT4Ex_end (seg_loop_detBT4 (oL := o + 14) (Nbound := o + 14 + 38) hb2 E.fp (E.hp + 12) 0 E.B
+      (mscr E.m0 E.hp s) E.q0 (fun i => (fl bs).getD i false) (9 * bs.length) (pSrc + 1) 0 n₁ (9 * n₁) (by have := E.hw; omega)
+      (by rw [Nat.zero_add]; exact fits_64 E.hw (by omega))
+      (by rw [Nat.zero_add]; exact fits_mono E.hfh.1 (by have : 9 * n₁ / w ≤ 9 * src.length / w := Nat.div_le_div_right (by omega); omega))
+      (h9eq ▸ r1) (h9eq ▸ r2) (fun i hi => by have : i / w ≤ 9 * src.length / w := Nat.div_le_div_right (by omega); omega) (h9eq ▸ r3) le_rfl)
+    ⟨hJ1, by csym_reg hr1 [hu1], by csym_reg hr1 [], by csym_reg hr1 [hu1, hm1, hdiv9]; dsimp only [n₁]; omega,
+      by csym_reg hr1 [hu1, hm1, hdiv9]; dsimp only [n₁]; omega⟩ le_rfl
+    (fun _ ⟨hseg, _⟩ => by
       rw [show 9 * bs.length + 9 * n₁ = 9 * (bs ++ src.take 35).length by rw [List.length_append, htk_len]; omega] at hseg
-      refine segSt_congr hseg fun i hi => ?_
-      rw [List.length_append, htk_len] at hi; rw [fl_append]; split
+      refine segSt_congr hseg fun i hi => ?_; rw [List.length_append, htk_len] at hi; rw [fl_append]; split
       · rename_i hlt; rw [gD_app_l (by rw [fl_length]; exact hlt)]
-      · rename_i hge
-        rw [Nat.zero_add, sb_blob_fl hw0 hblob (i - 9 * bs.length) (by omega),
-          gD_app_r (by rw [fl_length]; omega), fl_length, fl_take, gD_take (by dsimp only [n₁] at hi; omega)]))
-    rfl rfl (by omega)
+      · rename_i hge; rw [Nat.zero_add, sb_blob_fl hw0 hblob (i - 9 * bs.length) (by omega), gD_app_r (by rw [fl_length]; omega), fl_length, fl_take, gD_take (by dsimp only [n₁] at hi; omega)])
+    rfl (by simp) (by omega)
 
-private theorem prevEntries_take_succ (es : List PrevEntry) {d : Nat} (hd : d < es.length) :
-    (es.take (d + 1)).flatMap (fun e => be4 e.1 ++ le32 e.2) =
-      (es.take d).flatMap (fun e => be4 e.1 ++ le32 e.2) ++ (be4 es[d].1 ++ le32 es[d].2) := by
-  rw [List.take_add_one, List.getElem?_eq_getElem hd, Option.toList_some, List.flatMap_append, List.flatMap_singleton]
+private theorem emitPrevEntries_at {o pEnt : Nat} {s0 : Fin 12 → Nat} {entries : List PrevEntry}
+    (hb : BlockAt p o (emitPrevEntries o)) (hent : ListAt (PrevEntryAt w E.hb0 E.hp E.m0) w E.hp E.m0 pEnt entries)
+    (hr : JRoom E (bs.length + 36 * entries.length)) (hJ : JSt E s0 bs c) (hu1 : c.data.regs u1 = pEnt) :
+    JDT E o 195 c (JSO E 9 s0 bs (entries.flatMap fun e => be4 e.1 ++ le32 e.2)) (1600 * entries.length + 20) := by
+  let mid : RIs := wrScr slotTmp u2 ++ ([.copy u1 u2] ++ (step0 ++ (maskLoad32 ++
+    (emitBe4 ++ (rdScr slotTmp u1 ++ (step1 ++ emitKey32 (o + 11 + 1 + 128)))))))
+  have hb' : BlockAt p o (([.load xS u1] ++ (wrScr slotEntRem xS ++ (step1 ++ (wrScr slotEntCell u1 ++ [.const xE 0])))) ++
+      (.branch (.eq xS xE) (o + 11 + 182 + 2) :: (entBody (o + 11 + 1) ++ [.jump (o + 11)]))) := by
+    unfold emitPrevEntries entInit entWhile at hb; simpa only [List.append_assoc] using hb
+  refine jMono (jAt_listWhile (o := o) (bodyLen := 182) (T := 1600 * entries.length + 20) slotEntCell slotEntRem (by decide) 9
+    (fun d => bs ++ (entries.take d).flatMap (fun e => be4 e.1 ++ le32 e.2)) (fun _ _ => True)
+    (fun k => 1582 * k + 1) (fun _ => 1580) (entBody (o + 11 + 1)) mid hb'
+    (by unfold entBody entStepPre listPopCode; dsimp only [mid]; simp only [List.append_assoc])
+    hent (fun _ _ => rfl) trivial (by simpa using hJ) hu1 (by omega) (fun _ _ _ => by omega) (by omega)
+    (fun d hd ⟨hpE, huIdx, hKey⟩ _ _ _ _ _ hk1 hs1_rem hs1_cell hbMid _ hJ2 hu2_2 => by
+      let cell := cellPtr E.m0 (E.m0 (pEnt + 1)) d; let bs_d := bs ++ (entries.take d).flatMap (fun e => be4 e.1 ++ le32 e.2)
+      have hbs_d_len : bs_d.length = bs.length + 36 * d := by simp only [bs_d, List.length_append, prevEntries_flat_len, List.length_take]; omega
+      have hbs_next : bs ++ (entries.take (d + 1)).flatMap (fun e => be4 e.1 ++ le32 e.2) = (bs_d ++ be4 entries[d].1) ++ le32 entries[d].2 := by
+        rw [take_succ_flatMap _ entries hd]; simp only [bs_d, List.append_assoc]
+      refine jAt_wrScr slotTmp u2 hbMid (by decide) hJ2 fun hbR1 _ hJ3 hr3 => ?_; rw [hu2_2] at hJ3
+      obtain ⟨hbCp, hbR2⟩ := blkSplit (oB := o + 34) hbR1 (by simp)
+      refine jAt_sym 1 hbCp hJ3 (by csym_run) (by trivial) (by trivial) fun _ hJ3' hr3' => ?_
+      refine jAt_step0 (ptr := E.m0 cell) hbR2 (by dsimp only [cell]; omega) hJ3' (by csym_reg hr3' [(hr3 u2 (by decide)).trans hu2_2]; rfl) fun hbR3 _ hJ4 hu1_4 _ => ?_
+      jsb hbR3, (fun hbU => loadU32_at hbU huIdx hJ4 hu1_4) => hbR4 ⟨hJ5, hA5, _⟩
+      jsb hbR4, (fun hbBe => emitBe4_at hbBe (fits_64 E.hw (lt_trans huIdx.2.1 (by decide))) (jRoom_mono hr (by dsimp only [bs_d] at hbs_d_len; omega)) hJ5 hA5) => hbR5 hJ6
+      jne slotTmp, 1, 0, (o + 140), hbR5, (Function.update_self ..), [], hJ6 => hbK hJ8 hu1_8 _
+      exact jMono (emitKey32_at (by unfold emitKey32; simpa only [show o + 11 + 1 + 128 = o + 140 by omega] using hbK) hKey
+        (jRoom_mono hr (by dsimp only [bs_d] at hbs_d_len; simp; omega)) hJ8 hu1_8)
+        (fun _ hj => ⟨_, jk_upd hk1 slotTmp _, by rw [Function.update_of_ne (by decide), hs1_rem],
+          by rw [Function.update_of_ne (by decide), hs1_cell], trivial, by rw [hbs_next]; exact hj⟩) rfl (by omega))
+    (hmlen := by dsimp only [mid]; simp)) (fun _ ⟨s', hk, _, hj⟩ => ⟨s', hk, by simpa using hj⟩) rfl le_rfl
 
-private theorem prevEntries_flat_len (es : List PrevEntry) :
-    (es.flatMap fun e => be4 e.1 ++ le32 e.2).length = 36 * es.length := by
-  simpa [encPrev] using encPrev_length es []
-
-private theorem entStepPre_det (o hb0 cell k : Nat) (hb : BlockAt p o entStepPre)
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (e : PrevEntry) (hw : 64 ≤ w) (hcell : cell + 1 < hp)
-    (he : PrevEntryAt w hb0 hp m0 (m0 cell) e)
-    (hfh : Fits w (hp + 12)) (hfk : Fits w (k + 1))
-    (hs_cell : s slotEntCell = cell) (hs_rem : s slotEntRem = k + 1) :
-    let s' := Function.update (Function.update (Function.update s slotEntCell (m0 (cell + 1))) slotEntRem k) slotTmp (m0 cell)
-    ∃ g, DetB (spec := spec) w M p o 30 (JoinSt w fp hp m0 s q0 bs) g
-      (fun _ c' => JoinSt w fp hp m0 s' q0 bs c' ∧ c'.data.regs xA = e.1) 30 := by
-  intro s'; obtain ⟨hpE, huIdx, _⟩ := he
-  have hb' : BlockAt p o ((rdScr slotEntCell u1 ++ ([.load u2 u1] ++ (step1 ++ (wrScr slotEntCell u1 ++
-      (rdScr slotEntRem u3 ++ ([.const u5 1, .bin .sub u3 u3 u5] ++ wrScr slotEntRem u3)))))) ++
-      (wrScr slotTmp u2 ++ ([.copy u1 u2] ++ (step0 ++ maskLoad32)))) := by
-    unfold entStepPre at hb; simpa only [List.append_assoc] using hb
-  obtain ⟨hbPop, hbR1⟩ := blkSplit (oB := o + 18) hb' (by simp)
-  obtain ⟨hbW, hbR2⟩ := blkSplit (oB := o + 21) hbR1 (by simp)
-  obtain ⟨hbCp, hbR3⟩ := blkSplit (oB := o + 22) hbR2 (by simp)
-  let s2 := Function.update (Function.update s slotEntCell (m0 (cell + 1))) slotEntRem k
-  have dW := detLiftEx (spec := spec) (M := M)
-    (Pre' := fun c => JoinSt w fp hp m0 s2 q0 bs c ∧ c.data.regs u2 = m0 cell)
-    (Post := fun c' => JoinSt w fp hp m0 s' q0 bs c' ∧ c'.data.regs u2 = m0 cell)
-    (wrScr_det slotTmp u2 (o + 18) hbW fp hp m0 s2 q0 bs hw hfh (by decide))
-    (fun _ h => h.1) (fun _ _ ⟨_, hu2⟩ ⟨hj, hr⟩ =>
-      ⟨by simpa [s', s2, hu2] using hj, by rw [hr u2 (by decide), hu2]⟩)
-  have dCp : ∃ g, DetB (spec := spec) w M p (o + 21) 1
-      (fun c => JoinSt w fp hp m0 s' q0 bs c ∧ c.data.regs u2 = m0 cell) g
-      (fun _ c' => JoinSt w fp hp m0 s' q0 bs c' ∧ c'.data.regs u1 = m0 cell) 1 :=
-    ⟨execs [.copy u1 u2], (det_straight [.copy u1 u2] (o + 21) hbCp).mono' (fun _ _ => ⟨trivial, trivial⟩)
-      (fun c _ ⟨hc, hu2⟩ _ => ⟨joinSt_regOnly hc (by rfl), by det_simp [hu2]⟩) le_rfl⟩
-  exact jSeq (detSeqEx (detSeqEx (listPop_det slotEntCell slotEntRem (by decide) o cell k hbPop
-      fp hp m0 s q0 bs hw hcell hfh hfk hs_cell hs_rem) dW) dCp)
-    (jPreS0 hbR3 (by omega) fun hb =>
-      jDrop3 (spec := spec) (M := M) (loadU32_j_det (o + 23) (m0 (m0 cell)) e.1 hb fp hp m0 s' q0 bs hw huIdx hfh))
-
-@[expose] def PrevEntInv (w fp hp pEnt : Nat) (m0 : Nat → Nat) (s0 : Fin 12 → Nat) (q0 : Nat)
-    (bs : List (BitVec 8)) (entries : List PrevEntry) (k : Nat) (c : RAMCfg numRegs) : Prop :=
-  let N := entries.length
-  ∃ s, JoinSt w fp hp m0 s q0 (bs ++ (entries.take (N - k)).flatMap (fun e => be4 e.1 ++ le32 e.2)) c ∧
-    KeepScr 9 s0 s ∧ k ≤ N ∧ s slotEntRem = k ∧
-    s slotEntCell = cellPtr m0 (m0 (pEnt + 1)) (N - k) ∧ c.data.regs xS = k ∧ c.data.regs xE = 0
-
-private theorem emitPrevEntries_det (o hb0 pEnt : Nat) (hb : BlockAt p o (emitPrevEntries o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s0 : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (entries : List PrevEntry) (hw : 64 ≤ w)
-    (hent : ListAt (PrevEntryAt w hb0 hp m0) w hp m0 pEnt entries)
-    (hr : JoinRoom w hp (bs.length + 36 * entries.length)) :
-    ∃ g, DetB (spec := spec) w M p o 195
-      (fun c => JoinSt w fp hp m0 s0 q0 bs c ∧ c.data.regs u1 = pEnt) g
-      (fun _ c' => ∃ s', KeepScr 9 s0 s' ∧
-        JoinSt w fp hp m0 s' q0 (bs ++ entries.flatMap (fun e => be4 e.1 ++ le32 e.2)) c')
-      (1600 * entries.length + 20) := by
-  obtain ⟨hpEnt, hmEnt, hfN, hcells⟩ := hent; have hfh := joinRoom_hfh hr; let N := entries.length
-  obtain ⟨hbI, hbW⟩ := blkSplit (oB := o + 11) hb (by simp)
-  have hInit : ∃ g, DetB (spec := spec) w M p o 11
-      (fun c => JoinSt w fp hp m0 s0 q0 bs c ∧ c.data.regs u1 = pEnt) g
-      (fun _ c' => PrevEntInv w fp hp pEnt m0 s0 q0 bs entries N c') 11 :=
-    detMonoEx (listInit_det slotEntRem slotEntCell o pEnt N
-      (by unfold entInit at hbI; simpa only [List.append_assoc] using hbI) fp hp m0 s0 q0 bs hw hpEnt hmEnt hfh)
-      (fun _ h => h) (fun _ _ _ ⟨hj, hS, hE⟩ =>
-        ⟨_, by simpa [N] using hj, keepScr_trans (keepScr_update _ slotEntRem _ (by decide))
-          (keepScr_update _ slotEntCell _ (by decide)), le_rfl,
-         by simp [N, slotEntCell, slotEntRem], by simp [N, cellPtr, slotEntCell], hS, hE⟩)
-  let oL := o + 11; obtain ⟨hbr, hbody, hjmp⟩ := loopParts 182 hbW
-  have hBody : ∀ k, ∃ fn, DetB (spec := spec) w M p (oL + 1) 182
-      (PrevEntInv w fp hp pEnt m0 s0 q0 bs entries (k + 1)) fn
-      (fun _ c' => PrevEntInv w fp hp pEnt m0 s0 q0 bs entries k c') 1580 := fun k => by
-    by_cases hk : k < N
-    swap
-    · exact detVacEx fun _ ⟨_, _, _, hk', _⟩ => by omega
-    let d := N - (k + 1)
-    have hd_lt : d < entries.length := by omega
-    have hd1 : d + 1 = N - k := by omega
-    obtain ⟨hcell_lt, hpE, huIdx, hKey⟩ := hcells d hd_lt
-    let bs_d := bs ++ (entries.take d).flatMap (fun e => be4 e.1 ++ le32 e.2)
-    have hbs_d_len : bs_d.length = bs.length + 36 * d := by simp only [bs_d, List.length_append, prevEntries_flat_len, List.length_take]; omega
-    have hbs_next : bs ++ (entries.take (N - k)).flatMap (fun e => be4 e.1 ++ le32 e.2) =
-        (bs_d ++ be4 entries[d].1) ++ le32 entries[d].2 := by
-      rw [← hd1, prevEntries_take_succ entries hd_lt]; simp only [bs_d, List.append_assoc]
-    refine jLift (fp := fp) (hp := hp) (m0 := m0) (q0 := q0) (bs := bs_d)
-      (P := fun s c => KeepScr 9 s0 s ∧ k + 1 ≤ N ∧ s slotEntRem = k + 1 ∧
-        s slotEntCell = cellPtr m0 (m0 (pEnt + 1)) d ∧ c.data.regs xS = k + 1 ∧ c.data.regs xE = 0)
-      (Post := PrevEntInv w fp hp pEnt m0 s0 q0 bs entries k) fun s => by
-      by_cases hPs : KeepScr 9 s0 s ∧ s slotEntRem = k + 1 ∧ s slotEntCell = cellPtr m0 (m0 (pEnt + 1)) d
-      swap
-      · exact detVacEx fun _ ⟨_, hk0, _, h1, h2, _⟩ => hPs ⟨hk0, h1, h2⟩
-      obtain ⟨hk0, hs_rem, hs_cell⟩ := hPs; let oB := oL + 1
-      have hbB : BlockAt p oB (entStepPre ++ (emitBe4 ++ (rdScr slotTmp u1 ++ (step1 ++
-          (emitKey32 (oB + 128) ++ (rdScr slotEntRem xS ++ [.const xE 0])))))) := by
-        unfold entBody at hbody; simpa only [List.append_assoc] using hbody
-      obtain ⟨hb1, hbR1⟩ := blkSplit (oB := oB + 30) hbB (by simp)
-      obtain ⟨hb2, hbR2⟩ := blkSplit (oB := oB + 122) hbR1 (by simp)
-      let cell := cellPtr m0 (m0 (pEnt + 1)) d
-      let s' := Function.update (Function.update (Function.update s slotEntCell (m0 (cell + 1))) slotEntRem k) slotTmp (m0 cell)
-      have hk' : KeepScr 9 s0 s' := keepScr_trans hk0 (keepScr_trans (keepScr_update _ slotEntCell _ (by decide))
-        (keepScr_trans (keepScr_update _ slotEntRem _ (by decide)) (keepScr_update _ slotTmp _ (by decide))))
-      have hs'_rem : s' slotEntRem = k := by dsimp only [s']; rw [Function.update_of_ne (by decide), Function.update_self]
-      have hs'_cell : s' slotEntCell = cellPtr m0 (m0 (pEnt + 1)) (N - k) := by
-        dsimp only [s']; rw [Function.update_of_ne (by decide), Function.update_of_ne (by decide),
-          Function.update_self, ← hd1, cellPtr_succ_right]
-      have d1 := detMonoEx (spec := spec) (M := M)
-        (Pre' := fun c => JoinSt w fp hp m0 s q0 bs_d c ∧ KeepScr 9 s0 s ∧ k + 1 ≤ N ∧ s slotEntRem = k + 1 ∧
-          s slotEntCell = cellPtr m0 (m0 (pEnt + 1)) d ∧ c.data.regs xS = k + 1 ∧ c.data.regs xE = 0)
-        (entStepPre_det oB hb0 cell k hb1 fp hp m0 s q0 bs_d entries[d] hw hcell_lt
-          ⟨hpE, huIdx, hKey⟩ hfh (fits_mono hfN (by omega)) hs_cell hs_rem) (fun _ h => h.1) (fun _ _ _ h => h)
-      have d2 := emitBe4_det (spec := spec) (M := M) (oB + 30) entries[d].1 hb2 fp hp m0 s' q0 bs_d hw
-        (fits_64 hw (lt_trans huIdx.2.1 (by decide))) (joinRoom_mono hr (by omega))
-      exact jSeq (detSeqEx d1 d2) (jPreRd slotTmp hbR2 hw hfh (by simp [s', cell]) fun hb =>
-        jPreS1 hb hw hpE hfh rfl fun hb => by
-          obtain ⟨hbK, hbRel⟩ := blkSplit (oB := oB + 178) hb (by simp; omega)
-          exact detSeqEx (emitKey32_det (oB + 128) hb0 (m0 (m0 cell + 1)) hbK fp hp m0 s' q0
-            (bs_d ++ be4 entries[d].1) entries[d].2 hw hKey (joinRoom_mono hr (by simp; omega)))
-            (detMonoEx (jReloadRem slotEntRem hbRel hw hfh hs'_rem) (fun _ h => h)
-              (fun _ _ _ ⟨hj, hS, hE⟩ => ⟨s', by rw [hbs_next]; exact hj, hk', by omega, hs'_rem, hs'_cell, hS, hE⟩))
-            rfl rfl (by omega))
-  have hLoop := det_loopK (spec := spec) (w := w) (M := M) (p := p) (fun _ => 1580) (.eq xS xE)
-    (PrevEntInv w fp hp pEnt m0 s0 q0 bs entries) (fun c => c.data.regs xS) hbr hjmp
-    (fun _ c pc' ⟨s, hj, h1, h2, h3, h4, hS, hE⟩ => ⟨s, joinSt_goto c pc' hj, h1, h2, h3, h4, hS, hE⟩)
-    (fun _ _ ⟨_, _, _, _, _, _, hS, hE⟩ => by simp [condHolds, hS, hE])
-    (fun _ _ _ ⟨_, _, _, _, _, _, hS, hE⟩ => by simp [condHolds, hS, hE])
-    (fun _ _ ⟨_, _, _, _, _, _, hS, _⟩ => hS) hBody N
-  exact detSeqEx hInit (detMonoEx hLoop (fun _ h => h)
-    (fun _ _ _ ⟨s', hj', hk0, _⟩ => ⟨s', hk0, by simpa [N, Nat.sub_zero, List.take_length] using hj'⟩))
-    rfl rfl (by rw [loopT_const]; omega)
-
-private theorem emitPrevField_det (o pDir p1 p2 hb0 : Nat) (hb : BlockAt p o (emitPrevField o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat)
-    (bs tail : List (BitVec 8)) (entries : List PrevEntry)
-    (hw : 64 ≤ w) (hp0 : pDir + 1 < hp) (hp1 : p1 + 1 < hp) (hp2 : p2 + 1 < hp)
-    (hm1 : m0 (pDir + 1) = p1) (hm2 : m0 (p1 + 1) = p2) (hs_dir : s slotDirPtr = pDir)
-    (hent : ListAt (PrevEntryAt w hb0 hp m0) w hp m0 (m0 p2) entries)
-    (htail : BytesAt w hb0 hp m0 (m0 (p2 + 1)) tail)
-    (hfPv : Fits w (36 * entries.length + 35))
-    (hr : JoinRoom w hp (bs.length + (encBytesField 0x1a#8 (encPrev entries tail)).length)) :
-    ∃ g, DetB (spec := spec) w M p o 353
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = p2) g
-      (fun _ c' => ∃ s', KeepScr 9 s s' ∧
-        JoinSt w fp hp m0 s' q0 (bs ++ encBytesField 0x1a#8 (encPrev entries tail)) c')
-      (1600 * entries.length + 1800) := by
-  have hfh := joinRoom_hfh hr
-  obtain ⟨hb1, hb2⟩ := blkSplit (oB := o + 16) hb (by simp)
-  obtain ⟨_, h1r⟩ := calcPrevLen_det (spec := spec) (M := M) o p2 hb0 hb1 fp hp m0 s q0 bs tail entries hw hp2 hent htail hfh hfPv
-  have d1 := detLiftEx (spec := spec) (M := M)
-    (Post := fun c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xA = (encPrev entries tail).length ∧ True)
-    h1r (fun _ h => h) (fun _ _ _ ⟨hj, hA, _⟩ => ⟨hj, hA, trivial⟩)
-  refine detSeqEx d1 (jWhenZero (lb := 334) (t := 1600 * entries.length + 1784) xA xE _ hb2 (v := (encPrev entries tail).length) (P := fun _ => True) hw
-    (by decide) (by decide) (fun _ _ => trivial) (fun _ _ _ => trivial)
-    (fun c pc' ⟨s', hk, hj⟩ => ⟨s', hk, joinSt_goto c pc' hj⟩) (by simp) rfl
-    (fun h0 => ⟨by omega, fun _ hj _ => by
-      have hn : encPrev entries tail = [] := List.eq_nil_of_length_eq_zero h0
-      exact ⟨s, keepScr_refl 9 s, by simpa [hn, encBytesField] using hj⟩⟩)
-    (fun hne hbB => ⟨?_, by omega⟩)) rfl rfl (by omega)
+private theorem emitPrevField_at {o pDir p1 p2 : Nat} {tail : List (BitVec 8)} {entries : List PrevEntry}
+    (hb : BlockAt p o (emitPrevField o)) (hp0 : pDir + 1 < E.hp) (hp1 : p1 + 1 < E.hp) (hp2 : p2 + 1 < E.hp)
+    (hm1 : E.m0 (pDir + 1) = p1) (hm2 : E.m0 (p1 + 1) = p2) (hs_dir : s slotDirPtr = pDir)
+    (hent : ListAt (PrevEntryAt w E.hb0 E.hp E.m0) w E.hp E.m0 (E.m0 p2) entries)
+    (htail : BytesAt w E.hb0 E.hp E.m0 (E.m0 (p2 + 1)) tail) (hfPv : Fits w (36 * entries.length + 35))
+    (hr : JRoom E (bs.length + (encBytesField 0x1a#8 (encPrev entries tail)).length))
+    (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = p2) :
+    JDT E o 353 c (JSO E 9 s bs (encBytesField 0x1a#8 (encPrev entries tail))) (1600 * entries.length + 1800) := by
+  jsb hb, (fun hb1 => calcPrevLen_at hb1 hp2 hent htail hfPv hJ hu1) => hb2 ⟨hJ1, hA1, _⟩
+  refine jAt_whenZero xA xE _ hb2 (by decide) (by decide) hJ1 hA1 (by simp)
+    (fun h0 _ hJ' _ => ⟨s, fun _ _ => rfl, by simpa [List.eq_nil_of_length_eq_zero h0, encBytesField] using hJ'⟩)
+    (fun hne hbB _ hJ' hA' _ => ?_) (fun _ _ ⟨s', hk, hj⟩ => ⟨s', hk, outSt_goto _ _ hj⟩)
   have hne' : (encPrev entries tail).isEmpty = false := Bool.eq_false_iff.mpr fun h => hne (by simp [List.isEmpty_iff.mp h])
-  let pvL := (encPrev entries tail).length
   have hpv_eq : encBytesField 0x1a#8 (encPrev entries tail) =
-      ([0x1a#8] ++ leb (pvL % 2 ^ 64)) ++ (entries.flatMap fun e => be4 e.1 ++ le32 e.2) ++ tail.take 35 := by
-    simp only [encBytesField, hne', Bool.false_eq_true, ↓reduceIte, encBytesUncond, pvL]; unfold encPrev; simp only [List.append_assoc]
+      ([0x1a#8] ++ leb ((encPrev entries tail).length % 2 ^ 64)) ++ (entries.flatMap fun e => be4 e.1 ++ le32 e.2) ++ tail.take 35 := by
+    simp only [encBytesField, hne', Bool.false_eq_true, ↓reduceIte, encBytesUncond]; unfold encPrev; simp only [List.append_assoc]
   have hpv_len : (encBytesField 0x1a#8 (encPrev entries tail)).length =
-      1 + (leb (pvL % 2 ^ 64)).length + 36 * entries.length + (tail.take 35).length := by
+      1 + (leb ((encPrev entries tail).length % 2 ^ 64)).length + 36 * entries.length + (tail.take 35).length := by
     rw [hpv_eq]; simp only [List.length_append, List.length_singleton, prevEntries_flat_len]
-  have hbB' : BlockAt p (o + 18) ([.copy xF xA] ++ (emitSubHdr 0x1a#8 (o + 19) ++
-      (rdScr slotDirPtr u1 ++ (step1 ++ (step1 ++ (step0 ++ (emitPrevEntries (o + 93) ++
-        (rdScr slotDirPtr u1 ++ (step1 ++ (step1 ++ (step1 ++ copyTake35 (o + 300)))))))))))) := by
-    unfold emitPrevBody at hbB; simpa only [List.append_assoc, Nat.add_assoc] using hbB
-  obtain ⟨hbCp, hbR1⟩ := blkSplit (oB := o + 19) hbB' (by simp)
-  obtain ⟨hbHdr, hbR2⟩ := blkSplit (oB := o + 83) hbR1 (by simp)
-  have d0 : ∃ g, DetB (spec := spec) w M p (o + 18) 1
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs xA = pvL ∧ True) g
-      (fun _ c' => JoinSt w fp hp m0 s q0 bs c' ∧ c'.data.regs xF = pvL) 1 :=
-    ⟨execs [.copy xF xA], (det_straight [.copy xF xA] (o + 18) hbCp).mono' (fun _ _ => ⟨trivial, trivial⟩)
-      (fun c _ ⟨hc, hA, _⟩ _ => ⟨joinSt_regOnly hc (by rfl), by det_simp [hA]⟩) le_rfl⟩
-  let bs1 := bs ++ ([0x1a#8] ++ leb (pvL % 2 ^ 64))
-  let bs2 := bs1 ++ entries.flatMap (fun e => be4 e.1 ++ le32 e.2)
-  refine jSeq (detSeqEx d0 (emitSubHdr_det 0x1a#8 (o + 19) pvL hbHdr fp hp m0 s q0 bs hw (joinRoom_mono hr (by omega))))
-    (jPreRd slotDirPtr hbR2 hw hfh hs_dir fun hb =>
-      jPreS1 hb hw hp0 hfh hm1 fun hb =>
-        jPreS1 hb hw hp1 hfh hm2 fun hb =>
-          jPreS0 hb (by omega) fun hb => by
-            obtain ⟨hbEnt, hbTail⟩ := blkSplit (oB := o + 288) hb (by simp)
-            refine jSeqKeep1 (emitPrevEntries_det (o + 93) hb0 (m0 p2) hbEnt fp hp m0 s q0 bs1 entries hw hent
-              (joinRoom_mono hr (by simp only [bs1, List.length_append, List.length_singleton]; omega)))
-              (fun s1 hk1 => ?_)
-            have hs1 : s1 slotDirPtr = pDir := by rw [hk1 slotDirPtr (by decide), hs_dir]
-            exact jPreRd slotDirPtr hbTail hw hfh hs1 fun hb =>
-              jPreS1 hb hw hp0 hfh hm1 fun hb =>
-                jPreS1 hb hw hp1 hfh hm2 fun hb =>
-                  jPreS1 hb hw hp2 hfh rfl fun hb =>
-                    detMonoEx (copyTake35_det (o + 300) hb0 (m0 (p2 + 1)) hb fp hp m0 s1 q0 bs2 tail hw htail
-                      (joinRoom_mono hr (by simp only [bs2, bs1, List.length_append, List.length_singleton, prevEntries_flat_len]; omega)))
-                      (fun _ h => h) (fun _ _ _ hj => ⟨s1, hk1, by rw [hpv_eq]; simpa [bs2, bs1, List.append_assoc] using hj⟩))
+  unfold emitPrevBody at hbB; simp only [List.append_assoc, Nat.add_assoc] at hbB
+  obtain ⟨hbCp, hbR1⟩ := blkSplit (oB := o + 19) hbB (by simp)
+  refine jAt_sym 1 hbCp hJ' (by csym_run) (by trivial) (by trivial) fun _ hJ1' hr1' => ?_
+  jsb hbR1, (fun hbHdr => emitSubHdr_at 0x1a#8 (L := (encPrev entries tail).length) hbHdr (by jr) hJ1' (by csym_reg hr1' [hA'])) => hbR2 hJ2
+  jnb slotDirPtr, 2, 1, (o + 93), hbR2, hs_dir, [hm1, hm2], hJ2 : (fun hbEnt _ hJ hu1 _ => emitPrevEntries_at hbEnt hent (by jr) hJ hu1) => hbTail ⟨s1, hk1, hJ7⟩
+  have hs1 : s1 slotDirPtr = pDir := by rw [hk1 slotDirPtr (by decide), hs_dir]
+  jne slotDirPtr, 3, 0, (o + 300), hbTail, hs1, [hm1, hm2], hJ7 => hb hJ11 hu1_11 _
+  exact jMono (copyTake35_at hb htail (jRoom_mono hr (by simp only [List.length_append, List.length_singleton, prevEntries_flat_len]; omega)) hJ11 hu1_11)
+    (fun _ hj => ⟨s1, hk1, by rw [hpv_eq]; simpa [List.append_assoc] using hj⟩) rfl (by omega)
 
-private theorem emitOptDir_det (tag : BitVec 8) (o pOpt hb0 : Nat)
-    (hb : BlockAt p o (emitOptDir tag o)) (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat)
-    (q0 : Nat) (bs : List (BitVec 8)) (d? : Option DirData)
-    (hw : 64 ≤ w) (hd : OptAt (DirAt w hb0 hp m0) hp m0 pOpt d?)
-    (hfD : Fits w (optDirExtra d?))
-    (hr : JoinRoom w hp (bs.length + (encOptDir tag d?).length)) :
-    ∃ g, DetB (spec := spec) w M p o 738
-      (fun c => JoinSt w fp hp m0 s q0 bs c ∧ c.data.regs u1 = pOpt) g
-      (fun _ c' => ∃ s', KeepScr 8 s s' ∧ JoinSt w fp hp m0 s' q0 (bs ++ encOptDir tag d?) c')
-      (optDirExtra d?) := by
-  refine detMonoEx (jWhenZero (lb := 735) (t := optDirExtra d?) u1 u4 _ hb (v := pOpt) (P := fun _ => True) hw (by decide) (by decide)
-    (fun _ _ => trivial) (fun _ _ _ => trivial)
-    (fun c pc' ⟨s', hk, hj⟩ => ⟨s', hk, joinSt_goto c pc' hj⟩)
-    (by simp only [List.length_append, step0_length, step1_length, wrScr_length, rdScr_length,
-          dirRawLen_length, emitSubHdr_length, emitU32Field_length, emitBytesField_length, emitPrevField_length]) rfl
-    (fun hp0 => ⟨by cases d? <;> simp [optDirExtra, dirExtra], fun _ hj _ => by
-      cases d? with
-      | none => exact ⟨s, keepScr_refl 8 s, by simpa [encOptDir] using hj⟩
-      | some _ => exact absurd hp0 (by have := hd.1; omega)⟩)
-    (fun hpne hbB => ⟨?_, by cases d? with | none => exact absurd hd hpne | some _ => simp [optDirExtra, dirExtra]⟩))
-    (fun _ ⟨hj, hu1⟩ => ⟨hj, hu1, trivial⟩) (fun _ _ _ h => h)
-  cases d? with
-  | none => exact absurd hd hpne
-  | some d =>
-    obtain ⟨_, hp_lt, hDir⟩ := hd; have hfh := joinRoom_hfh hr
-    have hfDir : Fits w (dirExtra d) := by simpa [optDirExtra] using hfD
-    let pDir := m0 pOpt; obtain ⟨p1, p2, hp0, hp1, hp2, hm1, hm2, huCtr, hNext, hEnt, hTailD⟩ := hDir
-    let rawL := (encDirRaw d).length
-    have hdir_eq : encOptDir tag (some d) = ([tag] ++ leb (rawL % 2 ^ 64)) ++ encU32Field 0x08#8 d.1 ++
-        encBytesField 0x12#8 d.2.1 ++ encBytesField 0x1a#8 (encPrev d.2.2.1 d.2.2.2) := by
-      simp [encOptDir, encSubMsg, encDirRaw, rawL, List.append_assoc]
-    have hdir_len : (encOptDir tag (some d)).length = 1 + (leb (rawL % 2 ^ 64)).length +
-        (encU32Field 0x08#8 d.1).length + (encBytesField 0x12#8 d.2.1).length +
-        (encBytesField 0x1a#8 (encPrev d.2.2.1 d.2.2.2)).length := by
-      rw [hdir_eq]; simp only [List.length_append, List.length_singleton]
-    simp only [List.append_assoc] at hbB
-    let s1 := Function.update s slotDirPtr pDir
-    have hk1 : KeepScr 8 s s1 := keepScr_update s slotDirPtr pDir (by decide)
-    have hs1_id : Function.update s1 slotDirPtr pDir = s1 := by
-      funext j; dsimp only [s1]; by_cases hj : j = slotDirPtr <;> simp [hj]
-    let bs1 := bs ++ ([tag] ++ leb (rawL % 2 ^ 64))
-    let bs2 := bs1 ++ encU32Field 0x08#8 d.1
-    let bs3 := bs2 ++ encBytesField 0x12#8 d.2.1
-    refine detMonoEx (t := optDirExtra (some d) - 3) (jPreS0 hbB hp_lt (ht := by simp only [optDirExtra, dirExtra]; omega) fun hb =>
-      jPreWr slotDirPtr hb hw hfh (ht := by simp only [optDirExtra, dirExtra]; omega) fun hb => by
-        obtain ⟨hbLen, hbR1⟩ := blkSplit (oB := o + 113) hb (by simp)
-        obtain ⟨hbHdr, hbR2⟩ := blkSplit (oB := o + 177) hbR1 (by simp)
-        have dLen := detMonoEx (spec := spec) (M := M)
-          (Post' := fun c' => JoinSt w fp hp m0 s1 q0 bs c' ∧ c'.data.regs xF = rawL)
-          (dirRawLen_det (o + 6) pDir hb0 hbLen fp hp m0 s1 q0 bs d hw
-            ⟨p1, p2, hp0, hp1, hp2, hm1, hm2, huCtr, hNext, hEnt, hTailD⟩ hfh hfDir)
-          (fun _ h => h) (fun _ _ _ ⟨hj, hF⟩ => ⟨by simpa [hs1_id] using hj, hF⟩)
-        refine jSeq (detSeqEx dLen (emitSubHdr_det tag (o + 113) rawL hbHdr fp hp m0 s1 q0 bs hw (joinRoom_mono hr (by omega))))
-          (jPreRd slotDirPtr hbR2 hw hfh (Function.update_self slotDirPtr pDir s) (ht := by simp only [optDirExtra, dirExtra]; omega) fun hb =>
-            jPreS0 hb (by omega) (ht := by simp only [optDirExtra, dirExtra]; omega) fun hb => by
-              obtain ⟨hbU, hbR3⟩ := blkSplit (oB := o + 247) hb (by simp)
-              exact jSeq (emitU32Field_det 0x08#8 (o + 181) (m0 pDir) d.1 hbU fp hp m0 s1 q0 bs1 hw huCtr
-                (joinRoom_mono hr (by simp only [bs1, List.length_append, List.length_singleton]; omega)))
-                (jPreRd slotDirPtr hbR3 hw hfh (Function.update_self slotDirPtr pDir s) (ht := by simp only [optDirExtra, dirExtra]; omega) fun hb =>
-                  jPreS1 hb hw hp0 hfh hm1 (ht := by simp only [optDirExtra, dirExtra]; omega) fun hb =>
-                    jPreS0 hb (by omega) (ht := by simp only [optDirExtra, dirExtra]; omega) fun hb => by
-                      obtain ⟨hbB2, hbR4⟩ := blkSplit (oB := o + 375) hb (by simp)
-                      refine jSeqKeep1 (emitBytesField_det 0x12#8 (o + 254) (m0 p1) hb0 hbB2 fp hp m0 s1 q0 bs2 d.2.1 hw hNext
-                        (joinRoom_mono hr (by simp only [bs2, bs1, List.length_append, List.length_singleton]; omega)))
-                        (fun s2 hk2 => ?_) (ht := by simp only [optDirExtra, dirExtra]; omega)
-                      have hs2 : s2 slotDirPtr = pDir := by rw [hk2 slotDirPtr (by decide)]; simp [s1]
-                      exact jPreRd slotDirPtr hbR4 hw hfh hs2 (ht := by simp only [optDirExtra, dirExtra]; omega) fun hb =>
-                        jPreS1 hb hw hp0 hfh hm1 (ht := by simp only [optDirExtra, dirExtra]; omega) fun hb =>
-                          jPreS1 hb hw hp1 hfh hm2 (ht := by simp only [optDirExtra, dirExtra]; omega) fun hb =>
-                            detMonoEx (emitPrevField_det (o + 384) pDir p1 p2 hb0 hb fp hp m0 s2 q0 bs3 d.2.2.2 d.2.2.1
-                              hw hp0 hp1 hp2 hm1 hm2 hs2 hEnt hTailD (fits_mono hfDir (by simp only [dirExtra]; omega))
-                              (joinRoom_mono hr (by simp only [bs3, bs2, bs1, List.length_append, List.length_singleton]; omega)))
-                              (fun _ h => h) (fun _ _ _ ⟨s3, hk3, hj⟩ =>
-                                ⟨s3, keepScr_trans hk1 (keepScr_trans (keepScr_mono (by decide) hk2) (keepScr_mono (by decide) hk3)),
-                                 by rw [hdir_eq]; simpa [bs3, bs2, bs1, List.append_assoc] using hj⟩)
-                              (by simp only [optDirExtra, dirExtra]; omega))
-                (ht := by simp only [optDirExtra, dirExtra]; omega))
-          (ht := by simp only [optDirExtra, dirExtra]; omega))
-      (fun _ h => ⟨h.1, h.2.1⟩) (fun _ _ _ h => h)
+private theorem emitOptDir_at (tag : BitVec 8) {o pOpt : Nat} {d? : Option DirData}
+    (hb : BlockAt p o (emitOptDir tag o)) (hd : OptAt (DirAt w E.hb0 E.hp E.m0) E.hp E.m0 pOpt d?)
+    (hfD : Fits w (optDirExtra d?)) (hr : JRoom E (bs.length + (encOptDir tag d?).length))
+    (hJ : JSt E s bs c) (hu1 : c.data.regs u1 = pOpt) : JDT E o 738 c (JSO E 8 s bs (encOptDir tag d?)) (optDirExtra d?) := by
+  unfold emitOptDir at hb; simp only [List.append_assoc] at hb
+  refine jAt_optStep0 _ hb hd hJ hu1 (by simp) (fun h _ hJ' => ⟨s, fun _ _ => rfl, by simpa [h, encOptDir] using hJ'⟩)
+    (fun d hd_eq hDir hb _ hJ1 hu1_1 => ?_) (fun _ _ ⟨s', hk, hj⟩ => ⟨s', hk, outSt_goto _ _ hj⟩) (by omega) (by cases d? <;> simp [optDirExtra, dirExtra])
+  have hfDir : Fits w (dirExtra d) := by simpa [hd_eq, optDirExtra] using hfD
+  let pDir := E.m0 pOpt; obtain ⟨p1, p2, hp0, hp1, hp2, hm1, hm2, huCtr, hNext, hEnt, hTailD⟩ := hDir
+  have hdir_eq : encOptDir tag d? = ([tag] ++ leb ((encDirRaw d).length % 2 ^ 64)) ++ encU32Field 0x08#8 d.1 ++
+      encBytesField 0x12#8 d.2.1 ++ encBytesField 0x1a#8 (encPrev d.2.2.1 d.2.2.2) := by simp [hd_eq, encOptDir, encSubMsg, encDirRaw, List.append_assoc]
+  have hdir_len : (encOptDir tag d?).length = 1 + (leb ((encDirRaw d).length % 2 ^ 64)).length +
+      (encU32Field 0x08#8 d.1).length + (encBytesField 0x12#8 d.2.1).length + (encBytesField 0x1a#8 (encPrev d.2.2.1 d.2.2.2)).length := by
+    rw [hdir_eq]; simp only [List.length_append, List.length_singleton]
+  have hTd : 40 * d.2.1.length + 2000 * d.2.2.1.length + 4000 = optDirExtra d? := by simp [hd_eq, optDirExtra, dirExtra]
+  refine jAt_wrScr slotDirPtr u1 hb (by decide) hJ1 (fun hb _ hJ2 hr2 => ?_) (by omega) (by omega); rw [hu1_1] at hJ2
+  jsb hb, (fun hbLen => dirRawLen_at hbLen ⟨p1, p2, hp0, hp1, hp2, hm1, hm2, huCtr, hNext, hEnt, hTailD⟩ hfDir hJ2 ((hr2 u1 (by decide)).trans hu1_1)) => hbR1 ⟨hJ3, hF3⟩
+  have hs1_id : Function.update (Function.update s slotDirPtr pDir) slotDirPtr pDir = Function.update s slotDirPtr pDir := by
+    funext j; by_cases hj : j = slotDirPtr <;> simp [hj]
+  jsb hbR1, (fun hbHdr => emitSubHdr_at tag (bs := bs) hbHdr (by jr) (by rwa [hs1_id] at hJ3) hF3) => hbR2 hJ4
+  jnb slotDirPtr, 0, 1, (o + 181), hbR2, (Function.update_self ..), [], hJ4 : (fun hbU _ hJ hu1 _ => emitU32Field_at 0x08#8 hbU huCtr (by jr) hJ hu1) => hbR3 hJ7
+  jnb slotDirPtr, 1, 1, (o + 254), hbR3, (Function.update_self ..), [pDir, hm1], hJ7 : (fun hbB2 _ hJ hu1 _ => emitBytesField_at 0x12#8 hbB2 hNext (by jr) hJ hu1) => hbR4 ⟨s2, hk2, hJ11⟩
+  have hs2 : s2 slotDirPtr = pDir := by rw [hk2 slotDirPtr (by decide)]; simp
+  jne slotDirPtr, 2, 0, (o + 384), hbR4, hs2, [pDir, hm1, hm2], hJ11 => hb hJ14 hu1_14 _
+  exact jMono (emitPrevField_at hb hp0 hp1 hp2 hm1 hm2 hs2 hEnt hTailD (fits_mono hfDir (by simp only [dirExtra]; omega)) (by jr) hJ14 hu1_14)
+    (fun _ ⟨s3, hk3, hj⟩ => ⟨s3, jk_step (jk_step (jk_u s slotDirPtr pDir) hk2) hk3, by rw [hdir_eq]; simpa [List.append_assoc] using hj⟩) rfl (by omega)
 
-private theorem loopT_rev_eq {α : Type} (f : α → Nat) :
-    ∀ xs : List α,
-      loopT (fun k => if h : xs.length - (k + 1) < xs.length then f (xs[xs.length - (k + 1)]'h) else 0)
-        xs.length = (xs.map f).sum + 2 * xs.length + 1
-  | [] => by simp [loopT]
-  | x :: tl => by
-    simp only [List.length_cons]; rw [loopT_succ]
-    have htop : (if h : (tl.length + 1) - (tl.length + 1) < tl.length + 1
-        then f ((x :: tl)[(tl.length + 1) - (tl.length + 1)]'h) else 0) = f x := by simp
-    have hcongr : loopT (fun k => if h : (tl.length + 1) - (k + 1) < tl.length + 1
-          then f ((x :: tl)[(tl.length + 1) - (k + 1)]'h) else 0) tl.length =
-        loopT (fun k => if h : tl.length - (k + 1) < tl.length
-          then f (tl[tl.length - (k + 1)]'h) else 0) tl.length := by
-      unfold loopT; congr 2; apply List.map_congr_left; intro k hk
-      have hk_lt : k < tl.length := List.mem_range.mp hk
-      have hidx : (tl.length + 1) - (k + 1) = (tl.length - (k + 1)) + 1 := by omega
-      simp only [show (tl.length + 1) - (k + 1) < tl.length + 1 by omega,
-        show tl.length - (k + 1) < tl.length by omega, ↓reduceDIte]
-      congr 1; simp only [hidx, List.getElem_cons_succ]
-    rw [htop, hcongr, loopT_rev_eq f tl, List.map_cons, List.sum_cons]; omega
+private theorem emitLinksLoop_at {o pLks : Nat} {s0 : Fin 12 → Nat} {lks : List LinkData}
+    (hb : BlockAt p o (emitLinksLoop o)) (hlks : ListAt (LinkAt w E.hb0 E.hp E.m0) w E.hp E.m0 pLks lks)
+    (hfLks : ∀ j (hj : j < lks.length), Fits w (linkExtra lks[j])) (hr : JRoom E (bs.length + (encLinks lks).length))
+    (hJ : JSt E s0 bs c) (hu1 : c.data.regs u1 = pLks) :
+    JDT E o 1871 c (JSO E 5 s0 bs (encLinks lks)) ((lks.map linkExtra).sum + 2 * lks.length + 20) := by
+  let oB := o + 11 + 1
+  let mid : RIs := [.copy u1 u2] ++ (linkRawLen (oB + 19) ++ (emitSubHdr 0x1a#8 (oB + 304) ++
+    (rdScr slotLinkPtr u1 ++ (step0 ++ (emitOptDir 0x0a#8 (oB + 372) ++ (rdScr slotLinkPtr u1 ++ (step1 ++ emitOptDir 0x12#8 (oB + 1116))))))))
+  have hb' : BlockAt p o (([.load xS u1] ++ (wrScr slotLinkRem xS ++ (step1 ++ (wrScr slotLinkCell u1 ++ [.const xE 0])))) ++
+      (.branch (.eq xS xE) (o + 11 + 1858 + 2) :: (emitLinksBody oB ++ [.jump (o + 11)]))) := by
+    unfold emitLinksLoop emitLinksInit emitLinksWhile at hb; dsimp only [oB]; simpa only [List.append_assoc] using hb
+  refine jMono (jAt_listWhile (o := o) (bodyLen := 1858) (T := (lks.map linkExtra).sum + 2 * lks.length + 20)
+    slotLinkCell slotLinkRem (by decide) 5 (fun d => bs ++ encLinks (lks.take d)) (fun _ _ => True)
+    (fun k => ((lks.drop (lks.length - k)).map linkExtra).sum + 2 * k + 1)
+    (fun d => if h : d < lks.length then linkExtra lks[d] else 0) (emitLinksBody oB) mid hb'
+    (by unfold emitLinksBody linksLenStepPre listPopCode; dsimp only [mid, oB]; simp only [List.append_assoc])
+    hlks (fun _ _ => rfl) trivial (by simpa [encLinks] using hJ) hu1 (by omega)
+    (fun k hk hkN => by
+      have hd : lks.length - k < lks.length := (by omega)
+      simp only [hd, ↓reduceDIte]
+      have hdrop : lks.drop (lks.length - k) = lks[lks.length - k] :: lks.drop (lks.length - (k - 1)) := by
+        rw [show lks.length - (k - 1) = (lks.length - k) + 1 by omega]; exact List.drop_eq_getElem_cons hd
+      rw [hdrop, List.map_cons, List.sum_cons]; omega) (by simp; omega)
+    (fun d hd ⟨hpLk, hs1_opt, hs2_opt⟩ _ _ _ _ _ hk1 hs1_rem hs1_cell hbMid _ hJ2 hu2_2 => by
+      simp only [hd, ↓reduceDIte]; have hf_lk := hfLks d hd; let cell := cellPtr E.m0 (E.m0 (pLks + 1)) d; let bs_d := bs ++ encLinks (lks.take d)
+      have hsub_le := take_flatMap_len_le (fun lk => encSubMsg 0x1a#8 (encLinkRaw lk)) lks (d + 1)
+      have hbs_next : bs ++ encLinks (lks.take (d + 1)) = ((bs_d ++ ([0x1a#8] ++ leb ((encLinkRaw lks[d]).length % 2 ^ 64))) ++ encOptDir 0x0a#8 lks[d].1) ++ encOptDir 0x12#8 lks[d].2 := by
+        rw [show encLinks (lks.take (d + 1)) = encLinks (lks.take d) ++ encSubMsg 0x1a#8 (encLinkRaw lks[d]) from take_succ_flatMap _ lks hd]
+        simp only [bs_d, encSubMsg, encLinkRaw, List.append_assoc]
+      have hlen_next : bs.length + (encLinks (lks.take (d + 1))).length = bs_d.length + 1 + (leb ((encLinkRaw lks[d]).length % 2 ^ 64)).length +
+          (encOptDir 0x0a#8 lks[d].1).length + (encOptDir 0x12#8 lks[d].2).length := by
+        have := congrArg List.length hbs_next; simp only [List.length_append, List.length_singleton] at this; omega
+      have hTlk : 1800 + optDirExtra lks[d].1 + optDirExtra lks[d].2 = linkExtra lks[d] := rfl
+      obtain ⟨hbCp, hbR1⟩ := blkSplit (oB := oB + 19) hbMid (by simp [oB])
+      refine jAt_sym 1 hbCp hJ2 (by csym_run) (by trivial) (by trivial) fun _ hJ2' hr2' => ?_
+      jsb hbR1, (fun hbLen => detTAt_reidx (linkRawLen_at hbLen ⟨hpLk, hs1_opt, hs2_opt⟩ hf_lk hJ2' (by csym_reg hr2' [hu2_2])) (by omega) rfl le_rfl) => hbR2 ⟨s2, hk2, hs2, hJ3, hF3⟩
+      jsb hbR2, (fun hbH => detTAt_reidx (emitSubHdr_at 0x1a#8 (bs := bs_d) (by simpa only [show oB + 19 + 285 = oB + 304 by omega] using hbH) (by unfold encLinks at hr hlen_next; jr) hJ3 hF3) (by omega) rfl le_rfl) => hbR3 hJ4
+      jnb slotLinkPtr, 0, 1, (oB + 372), hbR3, hs2, [], hJ4 : (fun hbD1 _ hJ hu1 _ => emitOptDir_at 0x0a#8 hbD1 hs1_opt (fits_mono hf_lk (by omega)) (by unfold encLinks at hr hlen_next; jr) hJ hu1) => hbR4 ⟨s3, hk3, hJ7⟩
+      have hs3 : s3 slotLinkPtr = E.m0 cell := by rw [hk3 slotLinkPtr (by decide), hs2]
+      jne slotLinkPtr, 1, 0, (oB + 1116), hbR4, hs3, [], hJ7 => hbD2 hJ9 hu1_9 _
+      exact jMono (emitOptDir_at 0x12#8 hbD2 hs2_opt (fits_mono hf_lk (by omega)) (by unfold encLinks at hr hlen_next; jr) hJ9 hu1_9)
+        (fun _ ⟨s4, hk4, hj⟩ => ⟨s4, jk_step (jk_step (jk_step hk1 hk2) hk3) hk4,
+          by rw [hk4 slotLinkRem (by decide), hk3 slotLinkRem (by decide), hk2 slotLinkRem (by decide), hs1_rem],
+          by rw [hk4 slotLinkCell (by decide), hk3 slotLinkCell (by decide), hk2 slotLinkCell (by decide), hs1_cell],
+          trivial, by rw [hbs_next]; exact hj⟩) rfl (by omega))
+    (hmlen := by dsimp only [mid]; simp) (hStepT := fun d hd => by simp only [hd, ↓reduceDIte, linkExtra]; omega))
+    (fun _ ⟨s', hk, _, hj⟩ => ⟨s', hk, by simpa using hj⟩) rfl le_rfl
 
-@[expose] def EmitLinksInv (w fp hp pLks : Nat) (m0 : Nat → Nat) (s0 : Fin 12 → Nat) (q0 : Nat)
-    (bs : List (BitVec 8)) (lks : List LinkData) (k : Nat) (c : RAMCfg numRegs) : Prop :=
-  let N := lks.length
-  ∃ s, JoinSt w fp hp m0 s q0 (bs ++ encLinks (lks.take (N - k))) c ∧
-    KeepScr 5 s0 s ∧ k ≤ N ∧ s slotLinkRem = k ∧
-    s slotLinkCell = cellPtr m0 (m0 (pLks + 1)) (N - k) ∧ c.data.regs xS = k ∧ c.data.regs xE = 0
+/-! ## 6. Top-level segments (`segVn`, `segCh`, `segV1`) and `spqrJoin_detTB` -/
 
-private theorem emitLinksLoop_det (o hb0 pLks : Nat) (hb : BlockAt p o (emitLinksLoop o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s0 : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (lks : List LinkData) (hw : 64 ≤ w)
-    (hlks : ListAt (LinkAt w hb0 hp m0) w hp m0 pLks lks)
-    (hfLks : ∀ j (hj : j < lks.length), Fits w (linkExtra lks[j]))
-    (hr : JoinRoom w hp (bs.length + (encLinks lks).length)) :
-    ∃ g, DetB (spec := spec) w M p o 1871
-      (fun c => JoinSt w fp hp m0 s0 q0 bs c ∧ c.data.regs u1 = pLks) g
-      (fun _ c' => ∃ s', KeepScr 5 s0 s' ∧ JoinSt w fp hp m0 s' q0 (bs ++ encLinks lks) c')
-      ((lks.map linkExtra).sum + 2 * lks.length + 20) := by
-  obtain ⟨hpLks, hmLks, hfN, hcells⟩ := hlks; have hfh := joinRoom_hfh hr; let N := lks.length
-  obtain ⟨hbI, hbW⟩ := blkSplit (oB := o + 11) hb (by simp)
-  have hInit : ∃ g, DetB (spec := spec) w M p o 11
-      (fun c => JoinSt w fp hp m0 s0 q0 bs c ∧ c.data.regs u1 = pLks) g
-      (fun _ c' => EmitLinksInv w fp hp pLks m0 s0 q0 bs lks N c') 11 :=
-    detMonoEx (listInit_det slotLinkRem slotLinkCell o pLks N
-      (by unfold emitLinksInit at hbI; simpa only [List.append_assoc] using hbI) fp hp m0 s0 q0 bs hw hpLks hmLks hfh)
-      (fun _ h => h) (fun _ _ _ ⟨hj, hS, hE⟩ =>
-        ⟨_, by simpa [N, encLinks] using hj, keepScr_trans (keepScr_update _ slotLinkRem _ (by decide))
-          (keepScr_update _ slotLinkCell _ (by decide)), le_rfl,
-         by simp [slotLinkCell, slotLinkRem, N], by simp [N, cellPtr, slotLinkCell], hS, hE⟩)
-  let oL := o + 11
-  let tB : Nat → Nat := fun k => if h : lks.length - (k + 1) < lks.length then linkExtra (lks[lks.length - (k + 1)]'h) else 0
-  obtain ⟨hbr, hbody, hjmp⟩ := loopParts 1858 hbW
-  have hBody : ∀ k, ∃ fn, DetB (spec := spec) w M p (oL + 1) 1858
-      (EmitLinksInv w fp hp pLks m0 s0 q0 bs lks (k + 1)) fn
-      (fun _ c' => EmitLinksInv w fp hp pLks m0 s0 q0 bs lks k c') (tB k) := fun k => by
-    by_cases hk : k < N
-    swap
-    · exact detVacEx fun _ ⟨_, _, _, hk', _⟩ => by omega
-    let d := N - (k + 1)
-    have hd_lt : d < lks.length := by omega
-    have hd1 : d + 1 = N - k := by omega
-    rw [show tB k = linkExtra lks[d] by dsimp only [tB, d, N]; rw [dite_eq_left hd_lt]]
-    obtain ⟨hcell_lt, hpLk, hs1_opt, hs2_opt⟩ := hcells d hd_lt; have hf_lk := hfLks d hd_lt
-    let bs_d := bs ++ encLinks (lks.take d); let rawL := (encLinkRaw lks[d]).length
-    have hsub_le : (encLinks (lks.take (N - k))).length ≤ (encLinks lks).length := by
-      have hs : lks = lks.take (N - k) ++ lks.drop (N - k) := (List.take_append_drop _ _).symm
-      conv_rhs => rw [hs]
-      simp only [encLinks, List.flatMap_append, List.length_append]
-      exact Nat.le_add_right _ _
-    have hbs_next : bs ++ encLinks (lks.take (N - k)) =
-        ((bs_d ++ ([0x1a#8] ++ leb (rawL % 2 ^ 64))) ++ encOptDir 0x0a#8 lks[d].1) ++ encOptDir 0x12#8 lks[d].2 := by
-      rw [← hd1, encLinks_take_succ lks hd_lt]; simp only [bs_d, rawL, encSubMsg, encLinkRaw, List.append_assoc]
-    have hlen_next : bs.length + (encLinks (lks.take (N - k))).length =
-        bs_d.length + 1 + (leb (rawL % 2 ^ 64)).length + (encOptDir 0x0a#8 lks[d].1).length + (encOptDir 0x12#8 lks[d].2).length := by
-      have := congrArg List.length hbs_next; simp only [List.length_append, List.length_singleton] at this; omega
-    refine jLift (fp := fp) (hp := hp) (m0 := m0) (q0 := q0) (bs := bs_d)
-      (P := fun s c => KeepScr 5 s0 s ∧ k + 1 ≤ N ∧ s slotLinkRem = k + 1 ∧
-        s slotLinkCell = cellPtr m0 (m0 (pLks + 1)) d ∧ c.data.regs xS = k + 1 ∧ c.data.regs xE = 0)
-      (Post := EmitLinksInv w fp hp pLks m0 s0 q0 bs lks k) fun s => by
-      by_cases hPs : KeepScr 5 s0 s ∧ s slotLinkRem = k + 1 ∧ s slotLinkCell = cellPtr m0 (m0 (pLks + 1)) d
-      swap
-      · exact detVacEx fun _ ⟨_, hk0, _, h1, h2, _⟩ => hPs ⟨hk0, h1, h2⟩
-      obtain ⟨hk0, hs_rem, hs_cell⟩ := hPs; let oB := oL + 1
-      have hbB : BlockAt p oB (linksLenStepPre ++ (linkRawLen (oB + 19) ++ (emitSubHdr 0x1a#8 (oB + 304) ++
-          (rdScr slotLinkPtr u1 ++ (step0 ++ (emitOptDir 0x0a#8 (oB + 372) ++
-            (rdScr slotLinkPtr u1 ++ (step1 ++ (emitOptDir 0x12#8 (oB + 1116) ++
-              (rdScr slotLinkRem xS ++ [.const xE 0])))))))))) := by
-        unfold emitLinksBody at hbody; simpa only [List.append_assoc] using hbody
-      obtain ⟨hb1, hbR1⟩ := blkSplit (oB := oB + 19) hbB (by simp)
-      obtain ⟨hb2, hbR2⟩ := blkSplit (oB := oB + 304) hbR1 (by simp)
-      let cell := cellPtr m0 (m0 (pLks + 1)) d
-      let s1 := Function.update (Function.update s slotLinkCell (m0 (cell + 1))) slotLinkRem k
-      have hk1 : KeepScr 5 s0 s1 := keepScr_trans hk0 (keepScr_trans
-        (keepScr_update _ slotLinkCell _ (by decide)) (keepScr_update _ slotLinkRem _ (by decide)))
-      have hs1_rem : s1 slotLinkRem = k := by simp [s1]
-      have hs1_cell : s1 slotLinkCell = cellPtr m0 (m0 (pLks + 1)) (N - k) := by
-        dsimp only [s1]; rw [Function.update_of_ne (by decide), Function.update_self, ← hd1, cellPtr_succ_right]
-      have dPre := detMonoEx (spec := spec) (M := M)
-        (Pre' := fun c => JoinSt w fp hp m0 s q0 bs_d c ∧ KeepScr 5 s0 s ∧ k + 1 ≤ N ∧ s slotLinkRem = k + 1 ∧
-          s slotLinkCell = cellPtr m0 (m0 (pLks + 1)) d ∧ c.data.regs xS = k + 1 ∧ c.data.regs xE = 0)
-        (linksLenStepPre_det oB cell k hb1 fp hp m0 s q0 bs_d hw hcell_lt hfh
-          (fits_mono hfN (by omega)) hs_cell hs_rem) (fun _ h => h.1) (fun _ _ _ h => h)
-      have d12 := detSeqEx dPre (linkRawLen_det (oB + 19) (m0 cell) hb0 hb2 fp hp m0 s1 q0 bs_d lks[d]
-        hw ⟨hpLk, hs1_opt, hs2_opt⟩ hfh hf_lk) rfl rfl le_rfl
-      refine jSeqKeepP (P1 := fun s2 => s2 slotLinkPtr = m0 cell) d12 (fun s2 hk2 hs2 => ?_)
-        (ht := by simp only [linkExtra]; omega)
-      obtain ⟨hbH, hbR3⟩ := blkSplit (oB := oB + 368) hbR2 (by simp)
-      let bs1 := bs_d ++ ([0x1a#8] ++ leb (rawL % 2 ^ 64))
-      let bs2 := bs1 ++ encOptDir 0x0a#8 lks[d].1
-      let bs3 := bs2 ++ encOptDir 0x12#8 lks[d].2
-      refine jSeq (emitSubHdr_det 0x1a#8 (oB + 304) rawL hbH fp hp m0 s2 q0 bs_d hw (joinRoom_mono hr (by omega)))
-        (jPreRd slotLinkPtr hbR3 hw hfh hs2 (ht := by simp only [linkExtra]; omega) fun hb =>
-          jPreS0 hb (by dsimp only [cell]; omega) (ht := by simp only [linkExtra]; omega) fun hb => by
-            obtain ⟨hbD1, hbR4⟩ := blkSplit (oB := oB + 1110) hb (by simp; omega)
-            refine jSeqKeep1 (emitOptDir_det 0x0a#8 (oB + 372) (m0 (m0 cell)) hb0 hbD1 fp hp m0 s2 q0 bs1 lks[d].1
-              hw hs1_opt (fits_mono hf_lk (by simp only [linkExtra]; omega))
-              (joinRoom_mono hr (by simp only [bs1, List.length_append, List.length_singleton]; omega)))
-              (fun s3 hk3 => ?_) (ht := by simp only [linkExtra]; omega)
-            have hs3 : s3 slotLinkPtr = m0 cell := by rw [hk3 slotLinkPtr (by decide), hs2]
-            exact jPreRd slotLinkPtr hbR4 hw hfh hs3 (ht := by simp only [linkExtra]; omega) fun hb =>
-              jPreS1 hb hw hpLk hfh rfl (ht := by simp only [linkExtra]; omega) fun hb => by
-                obtain ⟨hbD2, hbRel⟩ := blkSplit (oB := oB + 1854) hb (by simp; omega)
-                refine jSeqKeep1 (emitOptDir_det 0x12#8 (oB + 1116) (m0 (m0 cell + 1)) hb0 hbD2 fp hp m0 s3 q0 bs2 lks[d].2
-                  hw hs2_opt (fits_mono hf_lk (by simp only [linkExtra]; omega))
-                  (joinRoom_mono hr (by simp only [bs2, bs1, List.length_append, List.length_singleton]; omega)))
-                  (fun s4 hk4 => ?_) (ht := by simp only [linkExtra]; omega)
-                have hs4_rem : s4 slotLinkRem = k := by
-                  rw [hk4 slotLinkRem (by decide), hk3 slotLinkRem (by decide), hk2 slotLinkRem (by decide), hs1_rem]
-                have hs4_cell : s4 slotLinkCell = cellPtr m0 (m0 (pLks + 1)) (N - k) := by
-                  rw [hk4 slotLinkCell (by decide), hk3 slotLinkCell (by decide), hk2 slotLinkCell (by decide), hs1_cell]
-                exact detMonoEx (jReloadRem slotLinkRem hbRel hw hfh hs4_rem) (fun _ h => h)
-                  (fun _ _ _ ⟨hj, hS, hE⟩ => ⟨s4, by rw [hbs_next]; exact hj,
-                    keepScr_trans hk1 (keepScr_trans (keepScr_mono (by decide) hk2)
-                      (keepScr_trans (keepScr_mono (by decide) hk3) (keepScr_mono (by decide) hk4))),
-                    by omega, hs4_rem, hs4_cell, hS, hE⟩) (by simp only [linkExtra]; omega))
-        (ht := by simp only [linkExtra]; omega)
-  have hLoop := det_loopK (spec := spec) (w := w) (M := M) (p := p) tB (.eq xS xE)
-    (EmitLinksInv w fp hp pLks m0 s0 q0 bs lks) (fun c => c.data.regs xS) hbr hjmp
-    (fun _ c pc' ⟨s, hj, h1, h2, h3, h4, hS, hE⟩ => ⟨s, joinSt_goto c pc' hj, h1, h2, h3, h4, hS, hE⟩)
-    (fun _ _ ⟨_, _, _, _, _, _, hS, hE⟩ => by simp [condHolds, hS, hE])
-    (fun _ _ _ ⟨_, _, _, _, _, _, hS, hE⟩ => by simp [condHolds, hS, hE])
-    (fun _ _ ⟨_, _, _, _, _, _, hS, _⟩ => hS) hBody N
-  exact detSeqEx hInit (detMonoEx hLoop (fun _ h => h) (fun _ _ _ ⟨s', hj', hk0, _⟩ =>
-    ⟨s', hk0, by simpa [N, Nat.sub_zero, List.take_length] using hj'⟩))
-    rfl rfl (by have := loopT_rev_eq linkExtra lks; dsimp only [tB, N]; omega)
+private theorem segVn_at {o : Nat} {vn? : Option VnData} (hb : BlockAt p o (segVn o))
+    (hvn : OptAt (VnAt w E.hb0 E.hp E.m0) E.hp E.m0 (s slotVnOpt) vn?) (hfVn : Fits w (vnExtra vn?))
+    (hr : JRoom E (bs.length + (encOptVn vn?).length)) (hJ : JSt E s bs c) : JDT E o 832 c (JSO E 3 s bs (encOptVn vn?)) (vnExtra vn?) := by
+  unfold segVn at hb; simp only [List.append_assoc] at hb
+  refine jAt_rdOptStep0 slotVnOpt _ hb hvn hJ (by simp) (fun h _ hJ' => ⟨s, fun _ _ => rfl, by simpa [h, encOptVn] using hJ'⟩)
+    (fun vn hvn_eq ⟨p1, p2, hp0, hp1, hp2, hm1, hm2, hAuth, hDir, hMin, hCp⟩ hb _ hJ2 hu1_2 => ?_)
+    (fun _ _ ⟨s', hk, hj⟩ => ⟨s', hk, outSt_goto _ _ hj⟩) (by omega) (by cases vn? <;> simp [vnExtra])
+  let pVn := E.m0 (s slotVnOpt)
+  have hvn_eq' : encOptVn vn? = ([0x0a#8] ++ leb ((encVnRaw vn).length % 2 ^ 64)) ++ encBytesField 0x0a#8 vn.1 ++
+      encI32Field 0x10#8 vn.2.1 ++ encI32Field 0x18#8 vn.2.2.1 ++ encOptParams 0x22#8 vn.2.2.2 := by simp [hvn_eq, encOptVn, encSubMsg, encVnRaw, List.append_assoc]
+  have hvn_len : (encOptVn vn?).length = 1 + (leb ((encVnRaw vn).length % 2 ^ 64)).length + (encBytesField 0x0a#8 vn.1).length +
+      (encI32Field 0x10#8 vn.2.1).length + (encI32Field 0x18#8 vn.2.2.1).length + (encOptParams 0x22#8 vn.2.2.2).length := by
+    rw [hvn_eq']; simp only [List.length_append, List.length_singleton]
+  have hTv : 40 * vn.1.length + 3000 = vnExtra vn? := by simp [hvn_eq, vnExtra]
+  jsb hb, (fun hbLen => vnRawLen_at hbLen ⟨p1, p2, hp0, hp1, hp2, hm1, hm2, hAuth, hDir, hMin, hCp⟩ (by simpa [hvn_eq] using hfVn) hJ2 hu1_2) => hbR1 ⟨s1, hk1, hs1, hJ3, hF3⟩
+  jsb hbR1, (fun hbHdr => emitSubHdr_at 0x0a#8 hbHdr (by jr) hJ3 hF3) => hbR2 hJ4
+  jnb slotCur, 0, 1, (o + 263), hbR2, hs1, [], hJ4 : (fun hbB1 _ hJ hu1 _ => emitBytesField_at 0x0a#8 hbB1 hAuth (by jr) hJ hu1) => hbR3 ⟨s2, hk2, hJ7⟩
+  have hs2 : s2 slotCur = pVn := by rw [hk2 slotCur (by decide), hs1]
+  jnb slotCur, 1, 1, (o + 391), hbR3, hs2, [pVn, hm1], hJ7 : (fun hbI1 _ hJ hu1 _ => emitI32Field_at 0x10#8 hbI1 hDir (by jr) hJ hu1) => hbR4 hJ11
+  jnb slotCur, 2, 1, (o + 477), hbR4, hs2, [pVn, hm1, hm2], hJ11 : (fun hbI2 _ hJ hu1 _ => emitI32Field_at 0x18#8 hbI2 hMin (by jr) hJ hu1) => hbR5 hJ16
+  jne slotCur, 3, 0, (o + 565), hbR5, hs2, [pVn, hm1, hm2], hJ16 => hb hJ20 hu1_20 _
+  exact jMono (emitOptParams_at 0x22#8 hb hCp (by jr) hJ20 hu1_20)
+    (fun _ ⟨s3, hk3, hj⟩ => ⟨s3, jk_step (jk_step hk1 hk2) hk3, by rw [hvn_eq']; simpa [List.append_assoc] using hj⟩) rfl (by omega)
 
-/-! ## 6. Top-level segments (`segVn`, `segCh`, `segV1`) and `spqrJoin_det` -/
+private theorem segCh_at {o : Nat} {ch? : Option ChainData} (hb : BlockAt p o (segCh o))
+    (hch : OptAt (ChainAt w E.hb0 E.hp E.m0) E.hp E.m0 (s slotChOpt) ch?) (hfCh : Fits w (chExtra ch?))
+    (hr : JRoom E (bs.length + (encOptChain ch?).length)) (hJ : JSt E s bs c) : JDT E o 3205 c (JSO E 3 s bs (encOptChain ch?)) (chExtra ch?) := by
+  unfold segCh at hb; simp only [List.append_assoc] at hb
+  refine jAt_rdOptStep0 slotChOpt _ hb hch hJ (by simp) (fun h _ hJ' => ⟨s, fun _ _ => rfl, by simpa [h, encOptChain] using hJ'⟩)
+    (fun ch hch_eq ⟨p1, p2, p3, p4, hp0, hp1, hp2, hp3, hp4, hm1, hm2, hm3, hm4, hDir, hCe, hLks, hNr, hSe, hCp⟩ hb _ hJ2 hu1_2 => ?_)
+    (fun _ _ ⟨s', hk, hj⟩ => ⟨s', hk, outSt_goto _ _ hj⟩) (by omega) (by cases ch? <;> simp [chExtra])
+  let pCh := E.m0 (s slotChOpt)
+  have hf_lks : ∀ j (hj : j < ch.2.2.1.length), Fits w (linkExtra ch.2.2.1[j]) := fun j hj =>
+    fits_mono hfCh (by have := List.le_sum_of_mem (List.mem_map_of_mem (f := linkExtra) (List.getElem_mem hj)); simp only [hch_eq, chExtra]; omega)
+  have hch_eq' : encOptChain ch? = ([0x12#8] ++ leb ((encChainRaw ch).length % 2 ^ 64)) ++ encI32Field 0x08#8 ch.1 ++
+      encU64Field 0x10#8 ch.2.1 ++ encLinks ch.2.2.1 ++ encBytesField 0x22#8 ch.2.2.2.1 ++
+      encU64Field 0x28#8 ch.2.2.2.2.1 ++ encOptParams 0x32#8 ch.2.2.2.2.2 := by simp [hch_eq, encOptChain, encSubMsg, encChainRaw, List.append_assoc]
+  have hch_len : (encOptChain ch?).length = 1 + (leb ((encChainRaw ch).length % 2 ^ 64)).length + (encI32Field 0x08#8 ch.1).length +
+      (encU64Field 0x10#8 ch.2.1).length + (encLinks ch.2.2.1).length + (encBytesField 0x22#8 ch.2.2.2.1).length +
+      (encU64Field 0x28#8 ch.2.2.2.2.1).length + (encOptParams 0x32#8 ch.2.2.2.2.2).length := by rw [hch_eq']; simp only [List.length_append, List.length_singleton]
+  have hTc : 40 * ch.2.2.2.1.length + 1200 * ch.2.2.1.length + (ch.2.2.1.map linkExtra).sum + 5000 = chExtra ch? := by simp [hch_eq, chExtra]
+  jsb hb, (fun hbLen => chRawLen_at hbLen ⟨p1, p2, p3, p4, hp0, hp1, hp2, hp3, hp4, hm1, hm2, hm3, hm4, hDir, hCe, hLks, hNr, hSe, hCp⟩ (by simpa [hch_eq] using hfCh) hJ2 hu1_2) => hbR1 ⟨s1, hk1, hs1, hJ3, hF3⟩
+  jsb hbR1, (fun hbHdr => emitSubHdr_at 0x12#8 hbHdr (by jr) hJ3 hF3) => hbR2 hJ4
+  jnb slotCur, 0, 1, (o + 668), hbR2, hs1, [], hJ4 : (fun hbF1 _ hJ hu1 _ => emitI32Field_at 0x08#8 hbF1 hDir (by jr) hJ hu1) => hbR3 hJ7
+  jnb slotCur, 1, 1, (o + 751), hbR3, hs1, [hm1], hJ7 : (fun hbF2 _ hJ hu1 _ => emitU64Field_at 0x10#8 hbF2 hCe (by jr) hJ hu1) => hbR4 hJ11
+  jnb slotCur, 2, 1, (o + 830), hbR4, hs1, [hm1, hm2], hJ11 : (fun hbLk _ hJ hu1 _ => emitLinksLoop_at hbLk hLks hf_lks (by jr) hJ hu1) => hbR5 ⟨s2, hk2, hJ16⟩
+  have hs2 : s2 slotCur = pCh := by rw [hk2 slotCur (by decide), hs1]
+  jnb slotCur, 3, 1, (o + 2714), hbR5, hs2, [pCh, hm1, hm2, hm3], hJ16 : (fun hbNr _ hJ hu1 _ => emitBytesField_at 0x22#8 hbNr hNr (by jr) hJ hu1) => hbR6 ⟨s3, hk3, hJ22⟩
+  have hs3 : s3 slotCur = pCh := by rw [hk3 slotCur (by decide), hs2]
+  jnb slotCur, 4, 1, (o + 2851), hbR6, hs3, [pCh, hm1, hm2, hm3, hm4], hJ22 : (fun hbSe _ hJ hu1 _ => emitU64Field_at 0x28#8 hbSe hSe (by jr) hJ hu1) => hbR7 hJ29
+  jne slotCur, 5, 0, (o + 2938), hbR7, hs3, [pCh, hm1, hm2, hm3, hm4], hJ29 => hb hJ35 hu1_35 _
+  exact jMono (emitOptParams_at 0x32#8 hb hCp (by jr) hJ35 hu1_35)
+    (fun _ ⟨s4, hk4, hj⟩ => ⟨s4, jk_step (jk_step (jk_step hk1 hk2) hk3) hk4, by rw [hch_eq']; simpa [List.append_assoc] using hj⟩) rfl (by omega)
 
-private theorem segVn_det (o hb0 : Nat) (hb : BlockAt p o (segVn o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (vn? : Option VnData) (hw : 64 ≤ w)
-    (hvn : OptAt (VnAt w hb0 hp m0) hp m0 (s slotVnOpt) vn?)
-    (hfVn : Fits w (vnExtra vn?))
-    (hr : JoinRoom w hp (bs.length + (encOptVn vn?).length)) :
-    ∃ g, DetB (spec := spec) w M p o 832 (JoinSt w fp hp m0 s q0 bs) g
-      (fun _ c' => ∃ s', KeepScr 3 s s' ∧ JoinSt w fp hp m0 s' q0 (bs ++ encOptVn vn?) c')
-      (vnExtra vn?) := by
-  have hfh := joinRoom_hfh hr
-  have hb' : BlockAt p o (rdScr slotVnOpt u1 ++ ([.const u4 0] ++ whenNeZero u1 u4
-      (step0 ++ vnRawLen (o + 6) ++ emitSubHdr 0x0a#8 (o + 195) ++
-        rdScr slotCur u1 ++ step0 ++ emitBytesField 0x0a#8 (o + 263) ++
-        rdScr slotCur u1 ++ step1 ++ step0 ++ emitI32Field 0x10#8 (o + 391) ++
-        rdScr slotCur u1 ++ step1 ++ step1 ++ step0 ++ emitI32Field 0x18#8 (o + 477) ++
-        rdScr slotCur u1 ++ step1 ++ step1 ++ step1 ++ emitOptParams 0x22#8 (o + 565)) (o + 4))) := by
-    unfold segVn at hb; simpa only [List.append_assoc] using hb
-  refine jPreRd slotVnOpt hb' hw hfh rfl (fun hb =>
-    detMonoEx (jWhenZero (lb := 826) (t := vnExtra vn? - 3) u1 u4 _ hb (v := s slotVnOpt) (P := fun _ => True) hw (by decide) (by decide)
-      (fun _ _ => trivial) (fun _ _ _ => trivial) (fun c pc' ⟨s', hk, hj⟩ => ⟨s', hk, joinSt_goto c pc' hj⟩)
-      (by simp only [List.length_append, step0_length, step1_length, rdScr_length, vnRawLen_length,
-            emitSubHdr_length, emitBytesField_length, emitI32Field_length, emitOptParams_length]) rfl
-      (fun hs0 => ⟨by cases vn? <;> simp [vnExtra], fun _ hj _ => by
-        cases vn? with
-        | none => exact ⟨s, keepScr_refl 3 s, by simpa [encOptVn] using hj⟩
-        | some _ => exact absurd hs0 (by have := hvn.1; omega)⟩)
-      (fun hsne hbB => ⟨?_, by cases vn? with | none => exact absurd hvn hsne | some _ => simp [vnExtra]⟩))
-      (fun _ ⟨hj, hu1⟩ => ⟨hj, hu1, trivial⟩) (fun _ _ _ h => h) (by omega)) (ht := by cases vn? <;> simp [vnExtra])
-  cases vn? with
-  | none => exact absurd hvn hsne
-  | some vn =>
-    obtain ⟨_, hp_lt, hVn⟩ := hvn; let pVn := m0 (s slotVnOpt)
-    obtain ⟨p1, p2, hp0, hp1, hp2, hm1, hm2, hAuth, hDir, hMin, hCp⟩ := hVn
-    let rawL := (encVnRaw vn).length
-    have hvn_eq : encOptVn (some vn) = ([0x0a#8] ++ leb (rawL % 2 ^ 64)) ++ encBytesField 0x0a#8 vn.1 ++
-        encI32Field 0x10#8 vn.2.1 ++ encI32Field 0x18#8 vn.2.2.1 ++ encOptParams 0x22#8 vn.2.2.2 := by
-      simp [encOptVn, encSubMsg, encVnRaw, rawL, List.append_assoc]
-    have hvn_len : (encOptVn (some vn)).length = 1 + (leb (rawL % 2 ^ 64)).length + (encBytesField 0x0a#8 vn.1).length +
-        (encI32Field 0x10#8 vn.2.1).length + (encI32Field 0x18#8 vn.2.2.1).length + (encOptParams 0x22#8 vn.2.2.2).length := by
-      rw [hvn_eq]; simp only [List.length_append, List.length_singleton]
-    simp only [List.append_assoc] at hbB
-    let bs1 := bs ++ ([0x0a#8] ++ leb (rawL % 2 ^ 64)); let bs2 := bs1 ++ encBytesField 0x0a#8 vn.1
-    let bs3 := bs2 ++ encI32Field 0x10#8 vn.2.1; let bs4 := bs3 ++ encI32Field 0x18#8 vn.2.2.1
-    refine detMonoEx (t := vnExtra (some vn) - 6) (jPreS0 hbB hp_lt (ht := by simp only [vnExtra]; omega) fun hb => by
-      obtain ⟨hbLen, hbR1⟩ := blkSplit (oB := o + 195) hb (by simp)
-      refine jSeqKeepP (P1 := fun s1 => s1 slotCur = pVn)
-        (vnRawLen_det (o + 6) pVn hb0 hbLen fp hp m0 s q0 bs vn hw
-          ⟨p1, p2, hp0, hp1, hp2, hm1, hm2, hAuth, hDir, hMin, hCp⟩ hfh hfVn)
-        (fun s1 hk1 hs1 => ?_) (ht := by simp only [vnExtra]; omega)
-      obtain ⟨hbHdr, hbR2⟩ := blkSplit (oB := o + 259) hbR1 (by simp)
-      refine jSeq (emitSubHdr_det 0x0a#8 (o + 195) rawL hbHdr fp hp m0 s1 q0 bs hw (joinRoom_mono hr (by omega)))
-        (jPreRd slotCur hbR2 hw hfh hs1 (ht := by simp only [vnExtra]; omega) fun hb =>
-          jPreS0 hb (by dsimp only [pVn]; omega) (ht := by simp only [vnExtra]; omega) fun hb => by
-            obtain ⟨hbB1, hbR3⟩ := blkSplit (oB := o + 384) hb (by simp)
-            refine jSeqKeep1 (emitBytesField_det 0x0a#8 (o + 263) (m0 pVn) hb0 hbB1 fp hp m0 s1 q0 bs1 vn.1 hw hAuth
-              (joinRoom_mono hr (by simp only [bs1, List.length_append, List.length_singleton]; omega)))
-              (fun s2 hk2 => ?_) (ht := by simp only [vnExtra]; omega)
-            have hs2 : s2 slotCur = pVn := by rw [hk2 slotCur (by decide), hs1]
-            exact jPreRd slotCur hbR3 hw hfh hs2 (ht := by simp only [vnExtra]; omega) fun hb =>
-              jPreS1 hb hw hp0 hfh hm1 (ht := by simp only [vnExtra]; omega) fun hb =>
-                jPreS0 hb (by omega) (ht := by simp only [vnExtra]; omega) fun hb => by
-                  obtain ⟨hbI1, hbR4⟩ := blkSplit (oB := o + 467) hb (by simp)
-                  exact jSeq (emitI32Field_det 0x10#8 (o + 391) (m0 p1) vn.2.1 hbI1 fp hp m0 s2 q0 bs2 hw hDir
-                    (joinRoom_mono hr (by simp only [bs2, bs1, List.length_append, List.length_singleton]; omega)))
-                    (jPreRd slotCur hbR4 hw hfh hs2 (ht := by simp only [vnExtra]; omega) fun hb =>
-                      jPreS1 hb hw hp0 hfh hm1 (ht := by simp only [vnExtra]; omega) fun hb =>
-                        jPreS1 hb hw hp1 hfh hm2 (ht := by simp only [vnExtra]; omega) fun hb =>
-                          jPreS0 hb (by omega) (ht := by simp only [vnExtra]; omega) fun hb => by
-                            obtain ⟨hbI2, hbR5⟩ := blkSplit (oB := o + 553) hb (by simp)
-                            exact jSeq (emitI32Field_det 0x18#8 (o + 477) (m0 p2) vn.2.2.1 hbI2 fp hp m0 s2 q0 bs3 hw hMin
-                              (joinRoom_mono hr (by simp only [bs3, bs2, bs1, List.length_append, List.length_singleton]; omega)))
-                              (jPreRd slotCur hbR5 hw hfh hs2 (ht := by simp only [vnExtra]; omega) fun hb =>
-                                jPreS1 hb hw hp0 hfh hm1 (ht := by simp only [vnExtra]; omega) fun hb =>
-                                  jPreS1 hb hw hp1 hfh hm2 (ht := by simp only [vnExtra]; omega) fun hb =>
-                                    jPreS1 hb hw hp2 hfh rfl (ht := by simp only [vnExtra]; omega) fun hb =>
-                                      detMonoEx (emitOptParams_det 0x22#8 (o + 565) (m0 (p2 + 1)) hb fp hp m0 s2 q0 bs4 vn.2.2.2 hw hCp
-                                        (joinRoom_mono hr (by simp only [bs4, bs3, bs2, bs1, List.length_append, List.length_singleton]; omega)))
-                                        (fun _ h => h) (fun _ _ _ ⟨s3, hk3, hj⟩ =>
-                                          ⟨s3, keepScr_trans hk1 (keepScr_trans (keepScr_mono (by decide) hk2) (keepScr_mono (by decide) hk3)),
-                                           by rw [hvn_eq]; simpa [bs4, bs3, bs2, bs1, List.append_assoc] using hj⟩)
-                                        (by simp only [vnExtra]; omega))
-                              (ht := by simp only [vnExtra]; omega))
-                    (ht := by simp only [vnExtra]; omega))
-        (ht := by simp only [vnExtra]; omega))
-      (fun _ h => ⟨h.1, h.2.1⟩) (fun _ _ _ h => h)
+private theorem segV1_at {o : Nat} {v1? : Option (List (BitVec 8))} (hb : BlockAt p o (segV1 o))
+    (hv1 : OptAt (BytesAt w E.hb0 E.hp E.m0) E.hp E.m0 (s slotV1Opt) v1?)
+    (hr : JRoom E (bs.length + (encOptV1 v1?).length)) (hJ : JSt E s bs c) : JDT E o 125 c (JSO E 11 s bs (encOptV1 v1?)) (v1Extra v1?) := by
+  unfold segV1 at hb; simp only [List.append_assoc] at hb
+  exact jAt_rdOptStep0 slotV1Opt _ hb hv1 hJ (by simp) (fun h _ hJ' => ⟨s, fun _ _ => rfl, by simpa [h, encOptV1] using hJ'⟩)
+    (fun v1 hv1_eq hBytes hb _ hJ2 hu1_2 =>
+      jMono (emitBytesUncond_at 0x1a#8 hb hBytes (by simpa [hv1_eq, encOptV1] using hr) hJ2 hu1_2)
+        (fun _ h => by simpa [hv1_eq, encOptV1] using h) rfl (by simp only [hv1_eq, v1Extra]; omega))
+    (fun _ _ ⟨s', hk, hj⟩ => ⟨s', hk, outSt_goto _ _ hj⟩) (by omega) (by cases v1? <;> simp [v1Extra])
 
-private theorem segCh_det (o hb0 : Nat) (hb : BlockAt p o (segCh o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (ch? : Option ChainData) (hw : 64 ≤ w)
-    (hch : OptAt (ChainAt w hb0 hp m0) hp m0 (s slotChOpt) ch?)
-    (hfCh : Fits w (chExtra ch?))
-    (hr : JoinRoom w hp (bs.length + (encOptChain ch?).length)) :
-    ∃ g, DetB (spec := spec) w M p o 3205 (JoinSt w fp hp m0 s q0 bs) g
-      (fun _ c' => ∃ s', KeepScr 3 s s' ∧ JoinSt w fp hp m0 s' q0 (bs ++ encOptChain ch?) c')
-      (chExtra ch?) := by
-  have hfh := joinRoom_hfh hr
-  have hb' : BlockAt p o (rdScr slotChOpt u1 ++ ([.const u4 0] ++ whenNeZero u1 u4
-      (step0 ++ chRawLen (o + 6) ++ emitSubHdr 0x12#8 (o + 600) ++
-        rdScr slotCur u1 ++ step0 ++ emitI32Field 0x08#8 (o + 668) ++
-        rdScr slotCur u1 ++ step1 ++ step0 ++ emitU64Field 0x10#8 (o + 751) ++
-        rdScr slotCur u1 ++ step1 ++ step1 ++ step0 ++ emitLinksLoop (o + 830) ++
-        rdScr slotCur u1 ++ step1 ++ step1 ++ step1 ++ step0 ++ emitBytesField 0x22#8 (o + 2714) ++
-        rdScr slotCur u1 ++ step1 ++ step1 ++ step1 ++ step1 ++ step0 ++ emitU64Field 0x28#8 (o + 2851) ++
-        rdScr slotCur u1 ++ step1 ++ step1 ++ step1 ++ step1 ++ step1 ++ emitOptParams 0x32#8 (o + 2938)) (o + 4))) := by
-    unfold segCh at hb; simpa only [List.append_assoc] using hb
-  refine jPreRd slotChOpt hb' hw hfh rfl (fun hb =>
-    detMonoEx (jWhenZero (lb := 3199) (t := chExtra ch? - 3) u1 u4 _ hb (v := s slotChOpt) (P := fun _ => True) hw (by decide) (by decide)
-      (fun _ _ => trivial) (fun _ _ _ => trivial) (fun c pc' ⟨s', hk, hj⟩ => ⟨s', hk, joinSt_goto c pc' hj⟩)
-      (by simp only [List.length_append, step0_length, step1_length, rdScr_length, chRawLen_length,
-            emitSubHdr_length, emitI32Field_length, emitU64Field_length, emitLinksLoop_length,
-            emitBytesField_length, emitOptParams_length]) rfl
-      (fun hs0 => ⟨by cases ch? <;> simp [chExtra], fun _ hj _ => by
-        cases ch? with
-        | none => exact ⟨s, keepScr_refl 3 s, by simpa [encOptChain] using hj⟩
-        | some _ => exact absurd hs0 (by have := hch.1; omega)⟩)
-      (fun hsne hbB => ⟨?_, by cases ch? with | none => exact absurd hch hsne | some _ => simp [chExtra]⟩))
-      (fun _ ⟨hj, hu1⟩ => ⟨hj, hu1, trivial⟩) (fun _ _ _ h => h) (by omega)) (ht := by cases ch? <;> simp [chExtra])
-  cases ch? with
-  | none => exact absurd hch hsne
-  | some ch =>
-    obtain ⟨_, hp_lt, hCh⟩ := hch; let pCh := m0 (s slotChOpt)
-    obtain ⟨p1, p2, p3, p4, hp0, hp1, hp2, hp3, hp4, hm1, hm2, hm3, hm4, hDir, hCe, hLks, hNr, hSe, hCp⟩ := hCh
-    have hf_lks : ∀ j (hj : j < ch.2.2.1.length), Fits w (linkExtra ch.2.2.1[j]) := fun j hj =>
-      fits_mono hfCh (by have := List.le_sum_of_mem (List.mem_map_of_mem (f := linkExtra) (List.getElem_mem hj)); simp only [chExtra]; omega)
-    let rawL := (encChainRaw ch).length
-    have hch_eq : encOptChain (some ch) = ([0x12#8] ++ leb (rawL % 2 ^ 64)) ++ encI32Field 0x08#8 ch.1 ++
-        encU64Field 0x10#8 ch.2.1 ++ encLinks ch.2.2.1 ++ encBytesField 0x22#8 ch.2.2.2.1 ++
-        encU64Field 0x28#8 ch.2.2.2.2.1 ++ encOptParams 0x32#8 ch.2.2.2.2.2 := by
-      simp [encOptChain, encSubMsg, encChainRaw, rawL, List.append_assoc]
-    have hch_len : (encOptChain (some ch)).length = 1 + (leb (rawL % 2 ^ 64)).length + (encI32Field 0x08#8 ch.1).length +
-        (encU64Field 0x10#8 ch.2.1).length + (encLinks ch.2.2.1).length + (encBytesField 0x22#8 ch.2.2.2.1).length +
-        (encU64Field 0x28#8 ch.2.2.2.2.1).length + (encOptParams 0x32#8 ch.2.2.2.2.2).length := by
-      rw [hch_eq]; simp only [List.length_append, List.length_singleton]
-    simp only [List.append_assoc] at hbB
-    let bs1 := bs ++ ([0x12#8] ++ leb (rawL % 2 ^ 64)); let bs2 := bs1 ++ encI32Field 0x08#8 ch.1
-    let bs3 := bs2 ++ encU64Field 0x10#8 ch.2.1; let bs4 := bs3 ++ encLinks ch.2.2.1
-    let bs5 := bs4 ++ encBytesField 0x22#8 ch.2.2.2.1; let bs6 := bs5 ++ encU64Field 0x28#8 ch.2.2.2.2.1
-    refine detMonoEx (t := chExtra (some ch) - 6) (jPreS0 hbB hp_lt (ht := by simp only [chExtra]; omega) fun hb => by
-      obtain ⟨hbLen, hbR1⟩ := blkSplit (oB := o + 600) hb (by simp)
-      refine jSeqKeepP (P1 := fun s1 => s1 slotCur = pCh)
-        (chRawLen_det (o + 6) pCh hb0 hbLen fp hp m0 s q0 bs ch hw
-          ⟨p1, p2, p3, p4, hp0, hp1, hp2, hp3, hp4, hm1, hm2, hm3, hm4, hDir, hCe, hLks, hNr, hSe, hCp⟩ hfh hfCh)
-        (fun s1 hk1 hs1 => ?_) (ht := by simp only [chExtra]; omega)
-      obtain ⟨hbHdr, hbR2⟩ := blkSplit (oB := o + 664) hbR1 (by simp)
-      refine jSeq (emitSubHdr_det 0x12#8 (o + 600) rawL hbHdr fp hp m0 s1 q0 bs hw (joinRoom_mono hr (by omega)))
-        (jPreRd slotCur hbR2 hw hfh hs1 (ht := by simp only [chExtra]; omega) fun hb =>
-          jPreS0 hb (by dsimp only [pCh]; omega) (ht := by simp only [chExtra]; omega) fun hb => by
-            obtain ⟨hbF1, hbR3⟩ := blkSplit (oB := o + 744) hb (by simp)
-            exact jSeq (emitI32Field_det 0x08#8 (o + 668) (m0 pCh) ch.1 hbF1 fp hp m0 s1 q0 bs1 hw hDir
-              (joinRoom_mono hr (by simp only [bs1, List.length_append, List.length_singleton]; omega)))
-              (jPreRd slotCur hbR3 hw hfh hs1 (ht := by simp only [chExtra]; omega) fun hb =>
-                jPreS1 hb hw hp0 hfh hm1 (ht := by simp only [chExtra]; omega) fun hb =>
-                  jPreS0 hb (by omega) (ht := by simp only [chExtra]; omega) fun hb => by
-                    obtain ⟨hbF2, hbR4⟩ := blkSplit (oB := o + 820) hb (by simp)
-                    exact jSeq (emitU64Field_det 0x10#8 (o + 751) (m0 p1) ch.2.1 hbF2 fp hp m0 s1 q0 bs2 hw hCe
-                      (joinRoom_mono hr (by simp only [bs2, bs1, List.length_append, List.length_singleton]; omega)))
-                      (jPreRd slotCur hbR4 hw hfh hs1 (ht := by simp only [chExtra]; omega) fun hb =>
-                        jPreS1 hb hw hp0 hfh hm1 (ht := by simp only [chExtra]; omega) fun hb =>
-                          jPreS1 hb hw hp1 hfh hm2 (ht := by simp only [chExtra]; omega) fun hb =>
-                            jPreS0 hb (by omega) (ht := by simp only [chExtra]; omega) fun hb => by
-                              obtain ⟨hbLk, hbR5⟩ := blkSplit (oB := o + 2701) hb (by simp)
-                              refine jSeqKeep1 (emitLinksLoop_det (o + 830) hb0 (m0 p2) hbLk fp hp m0 s1 q0 bs3 ch.2.2.1
-                                hw hLks hf_lks (joinRoom_mono hr (by simp only [bs3, bs2, bs1, List.length_append, List.length_singleton]; omega)))
-                                (fun s2 hk2 => ?_) (ht := by simp only [chExtra]; omega)
-                              have hs2 : s2 slotCur = pCh := by rw [hk2 slotCur (by decide), hs1]
-                              exact jPreRd slotCur hbR5 hw hfh hs2 (ht := by simp only [chExtra]; omega) fun hb =>
-                                jPreS1 hb hw hp0 hfh hm1 (ht := by simp only [chExtra]; omega) fun hb =>
-                                  jPreS1 hb hw hp1 hfh hm2 (ht := by simp only [chExtra]; omega) fun hb =>
-                                    jPreS1 hb hw hp2 hfh hm3 (ht := by simp only [chExtra]; omega) fun hb =>
-                                      jPreS0 hb (by omega) (ht := by simp only [chExtra]; omega) fun hb => by
-                                        obtain ⟨hbNr, hbR6⟩ := blkSplit (oB := o + 2835) hb (by simp)
-                                        refine jSeqKeep1 (emitBytesField_det 0x22#8 (o + 2714) (m0 p3) hb0 hbNr fp hp m0 s2 q0 bs4
-                                          ch.2.2.2.1 hw hNr (joinRoom_mono hr (by simp only [bs4, bs3, bs2, bs1, List.length_append, List.length_singleton]; omega)))
-                                          (fun s3 hk3 => ?_) (ht := by simp only [chExtra]; omega)
-                                        have hs3 : s3 slotCur = pCh := by rw [hk3 slotCur (by decide), hs2]
-                                        exact jPreRd slotCur hbR6 hw hfh hs3 (ht := by simp only [chExtra]; omega) fun hb =>
-                                          jPreS1 hb hw hp0 hfh hm1 (ht := by simp only [chExtra]; omega) fun hb =>
-                                            jPreS1 hb hw hp1 hfh hm2 (ht := by simp only [chExtra]; omega) fun hb =>
-                                              jPreS1 hb hw hp2 hfh hm3 (ht := by simp only [chExtra]; omega) fun hb =>
-                                                jPreS1 hb hw hp3 hfh hm4 (ht := by simp only [chExtra]; omega) fun hb =>
-                                                  jPreS0 hb (by omega) (ht := by simp only [chExtra]; omega) fun hb => by
-                                                    obtain ⟨hbSe, hbR7⟩ := blkSplit (oB := o + 2920) hb (by simp)
-                                                    exact jSeq (emitU64Field_det 0x28#8 (o + 2851) (m0 p4) ch.2.2.2.2.1 hbSe fp hp m0 s3 q0 bs5 hw hSe
-                                                      (joinRoom_mono hr (by simp only [bs5, bs4, bs3, bs2, bs1, List.length_append, List.length_singleton]; omega)))
-                                                      (jPreRd slotCur hbR7 hw hfh hs3 (ht := by simp only [chExtra]; omega) fun hb =>
-                                                        jPreS1 hb hw hp0 hfh hm1 (ht := by simp only [chExtra]; omega) fun hb =>
-                                                          jPreS1 hb hw hp1 hfh hm2 (ht := by simp only [chExtra]; omega) fun hb =>
-                                                            jPreS1 hb hw hp2 hfh hm3 (ht := by simp only [chExtra]; omega) fun hb =>
-                                                              jPreS1 hb hw hp3 hfh hm4 (ht := by simp only [chExtra]; omega) fun hb =>
-                                                                jPreS1 hb hw hp4 hfh rfl (ht := by simp only [chExtra]; omega) fun hb =>
-                                                                  detMonoEx (emitOptParams_det 0x32#8 (o + 2938) (m0 (p4 + 1)) hb fp hp m0 s3 q0 bs6 ch.2.2.2.2.2 hw hCp
-                                                                    (joinRoom_mono hr (by simp only [bs6, bs5, bs4, bs3, bs2, bs1, List.length_append, List.length_singleton]; omega)))
-                                                                    (fun _ h => h) (fun _ _ _ ⟨s4, hk4, hj⟩ =>
-                                                                      ⟨s4, keepScr_trans hk1 (keepScr_trans (keepScr_mono (by decide) hk2)
-                                                                        (keepScr_trans (keepScr_mono (by decide) hk3) (keepScr_mono (by decide) hk4))),
-                                                                       by rw [hch_eq]; simpa [bs6, bs5, bs4, bs3, bs2, bs1, List.append_assoc] using hj⟩)
-                                                                    (by simp only [chExtra]; omega))
-                                                      (ht := by simp only [chExtra]; omega))
-                      (ht := by simp only [chExtra]; omega))
-              (ht := by simp only [chExtra]; omega))
-        (ht := by simp only [chExtra]; omega))
-      (fun _ h => ⟨h.1, h.2.1⟩) (fun _ _ _ h => h)
-
-private theorem segV1_det (o hb0 : Nat) (hb : BlockAt p o (segV1 o))
-    (fp hp : Nat) (m0 : Nat → Nat) (s : Fin 12 → Nat) (q0 : Nat) (bs : List (BitVec 8))
-    (v1? : Option (List (BitVec 8))) (hw : 64 ≤ w)
-    (hv1 : OptAt (BytesAt w hb0 hp m0) hp m0 (s slotV1Opt) v1?)
-    (hr : JoinRoom w hp (bs.length + (encOptV1 v1?).length)) :
-    ∃ g, DetB (spec := spec) w M p o 125 (JoinSt w fp hp m0 s q0 bs) g
-      (fun _ c' => ∃ s', KeepScr 11 s s' ∧ JoinSt w fp hp m0 s' q0 (bs ++ encOptV1 v1?) c')
-      (v1Extra v1?) := by
-  have hfh := joinRoom_hfh hr
-  have hb' : BlockAt p o (rdScr slotV1Opt u1 ++ ([.const u4 0] ++ whenNeZero u1 u4
-      (step0 ++ emitBytesUncond 0x1a#8 (o + 6)) (o + 4))) := by
-    unfold segV1 at hb; simpa only [List.append_assoc] using hb
-  refine jPreRd slotV1Opt hb' hw hfh rfl (fun hb =>
-    detMonoEx (jWhenZero (lb := 119) (t := v1Extra v1? - 3) u1 u4 _ hb (v := s slotV1Opt) (P := fun _ => True) hw (by decide) (by decide)
-      (fun _ _ => trivial) (fun _ _ _ => trivial) (fun c pc' ⟨s', hk, hj⟩ => ⟨s', hk, joinSt_goto c pc' hj⟩)
-      (by simp) rfl
-      (fun hs0 => ⟨by cases v1? <;> simp [v1Extra], fun _ hj _ => by
-        cases v1? with
-        | none => exact ⟨s, keepScr_refl 11 s, by simpa [encOptV1] using hj⟩
-        | some _ => exact absurd hs0 (by have := hv1.1; omega)⟩)
-      (fun hsne hbB => ⟨?_, by cases v1? with | none => exact absurd hv1 hsne | some _ => simp [v1Extra]⟩))
-      (fun _ ⟨hj, hu1⟩ => ⟨hj, hu1, trivial⟩) (fun _ _ _ h => h) (by omega)) (ht := by cases v1? <;> simp [v1Extra])
-  cases v1? with
-  | none => exact absurd hv1 hsne
-  | some v1 =>
-    obtain ⟨_, hp_lt, hBytes⟩ := hv1
-    exact detMonoEx (t := v1Extra (some v1) - 6) (jPreS0 (by simpa only [Nat.add_assoc] using hbB) hp_lt (ht := by simp only [v1Extra]; omega) fun hb =>
-      detMonoEx (emitBytesUncond_det 0x1a#8 (o + 6) (m0 (s slotV1Opt)) hb0 hb fp hp m0 s q0 bs v1 hw hBytes hr)
-        (fun _ h => h) (fun _ _ _ h => h) (by simp only [v1Extra]; omega))
-      (fun _ h => ⟨h.1, h.2.1⟩) (fun _ _ _ h => h)
-
-/-- **Deterministic block spec of `spqrJoinFin`.** -/
-theorem spqrJoin_det (dst o : Nat) (hb : BlockAt p o (spqrJoinFin w dst o))
+/-- **Deterministic block + touched-address spec of `spqrJoinFin`.** -/
+public theorem spqrJoin_detTB (dst o : Nat) (hb : BlockAt p o (spqrJoinFin w dst o))
     (fp hp hb0 : Nat) (m0 : Nat → Nat) (q0 f0 : Nat) (parts : PartsData)
-    (L : PartsAt w fp hp hb0 dst m0 parts)
-    (hw : 64 ≤ w) (hdst : fp + dst < hb0)
+    (L : PartsAt w fp hp hb0 dst m0 parts) (hw : 64 ≤ w) (hdst : fp + dst < hb0)
     (hfit : Fits w (hp + spqrJoinExtra parts)) :
-    ∃ g, DetB (spec := spec) w M p o 4221 (ProPre fp hp m0 q0 f0) g
+    DetTB (spec := spec) w M p o 4221 (ProPre fp hp m0 q0 f0)
       (fun _ c' =>
         c'.queries = q0 ∧ c'.data.regs regFp = fp ∧
-        c'.data.regs regHp = (hp + 12) + 1 +
-          wordsFor w (9 * ((encJoinRaw parts).take spqrJoinCap).length + 1) ∧
-        (∀ x, x < hp → x ≠ fp + dst → c'.data.mem x = m0 x) ∧
-        c'.data.mem (fp + dst) = hp + 12 ∧
-        BlobAt w c'.data.mem hb0 (c'.data.regs regHp) (hp + 12)
-          (BitCodec.encode ((encJoinRaw parts).take spqrJoinCap)))
-      (spqrJoinExtra parts) := by
-  have hlen_bnd := encJoinRaw_len_bound L; have hhb : hb0 ≤ hp := L.2.1
-  have hr_all : JoinRoom w hp (encJoinRaw parts).length := fits_mono hfit (by omega)
-  have hraw_len : (encJoinRaw parts).length =
-      (encOptVn parts.2.1).length + (encOptChain parts.2.2).length + (encOptV1 parts.1).length := by
+        c'.data.regs regHp = (hp + 12) + 1 + wordsFor w (9 * ((encJoinRaw parts).take spqrJoinCap).length + 1) ∧
+        (∀ x, x < hp → x ≠ fp + dst → c'.data.mem x = m0 x) ∧ c'.data.mem (fp + dst) = hp + 12 ∧
+        BlobAt w c'.data.mem hb0 (c'.data.regs regHp) (hp + 12) (BitCodec.encode ((encJoinRaw parts).take spqrJoinCap)))
+      (spqrJoinExtra parts) (fun _ => hp + spqrJoinExtra parts) := detTAt_intro fun c hPre => by
+  have hlen_bnd := encJoinRaw_len_bound L; have hhb : hb0 ≤ hp := L.2.1; let Bnd := hp + spqrJoinExtra parts
+  have hTs : 5000 + v1Extra parts.1 + vnExtra parts.2.1 + chExtra parts.2.2 = spqrJoinExtra parts := rfl
+  let E : JC w := ⟨fp, hp, hb0, q0, Bnd, m0, hw, ⟨fits_mono hfit (by omega), by dsimp only [Bnd]; omega⟩⟩
+  have hr_all : JRoom E (encJoinRaw parts).length := ⟨fits_mono hfit (by dsimp only [E]; omega), by dsimp only [E, Bnd]; omega⟩
+  have hraw_len : (encJoinRaw parts).length = (encOptVn parts.2.1).length + (encOptChain parts.2.2).length + (encOptV1 parts.1).length := by
     simp [encJoinRaw]; omega
   unfold spqrJoinFin at hb; simp only [List.append_assoc] at hb
   obtain ⟨hb0', hbR1⟩ := blkSplit (oB := o + 32) hb (by simp)
-  obtain ⟨hb1', hbR2⟩ := blkSplit (oB := o + 864) hbR1 (by simp)
-  obtain ⟨hb2', hbR3⟩ := blkSplit (oB := o + 4069) hbR2 (by simp)
-  obtain ⟨hb3', hb4'⟩ := blkSplit (oB := o + 4194) hbR3 (by simp)
-  obtain ⟨s0, _, hV1, hVn, hCh, d0⟩ := openJoin_det (spec := spec) (M := M) dst o hb0' fp hp hb0 m0 q0 f0 parts L hw
-    (fits_mono hfit (by simp only [spqrJoinExtra]; omega))
-  let bs1 := ([] : List (BitVec 8)) ++ encOptVn parts.2.1
-  let bs2 := bs1 ++ encOptChain parts.2.2
-  have d01 := detSeqEx ⟨_, d0⟩ (segVn_det (o + 32) hb0 hb1' fp hp m0 s0 q0 [] parts.2.1 hw hVn
-    (fits_mono hfit (by simp only [spqrJoinExtra]; omega)) (joinRoom_mono hr_all (by simp; omega)))
-  refine jSeqKeep1 d01 (fun s1 hk1 => ?_) (ht := by simp only [spqrJoinExtra]; omega)
-  refine jSeqKeep1 (segCh_det (o + 864) hb0 hb2' fp hp m0 s1 q0 bs1 parts.2.2 hw
-    (by rw [hk1 slotChOpt (by decide)]; exact hCh) (fits_mono hfit (by simp only [spqrJoinExtra]; omega))
-    (joinRoom_mono hr_all (by simp only [bs1, List.nil_append]; omega))) (fun s2 hk2 => ?_)
-    (ht := by simp only [spqrJoinExtra]; omega)
-  refine jSeqKeep1 (detMonoEx (segV1_det (o + 4069) hb0 hb3' fp hp m0 s2 q0 bs2 parts.1 hw
-    (by rw [hk2 slotV1Opt (by decide), hk1 slotV1Opt (by decide)]; exact hV1)
-    (joinRoom_mono hr_all (by simp only [bs2, bs1, List.nil_append, List.length_append]; omega)))
-    (fun _ h => h) (fun _ _ _ ⟨s3, hk3, hj⟩ => ⟨s3, hk3, by simpa [bs2, bs1, encJoinRaw, List.append_assoc] using hj⟩))
-    (fun s3 _ => detMonoEx (closeJoin_det dst (o + 4194) hb4' fp hp hb0 m0 s3 q0 (encJoinRaw parts) hw hdst hhb
-      (fits_mono hfit (by omega)) (fits_mono hfit (by have := Nat.div_le_self (9 * (encJoinRaw parts).length) w; omega)))
-      (fun _ h => h) (fun _ _ _ h => h) (by simp only [spqrJoinExtra]; omega))
-    (ht := by simp only [spqrJoinExtra]; omega)
+  obtain ⟨s0, hV1, hVn, hCh, d0⟩ := openJoin_at (spec := spec) (E := E) dst o f0 hb0' parts L (fits_mono hfit (by dsimp only [E]; omega)) (by dsimp only [E, Bnd]; omega) hPre
+  refine jBind d0 (fun _ hJ1 => ?_) (by omega) (by omega)
+  jsb hbR1, (fun hb1 => segVn_at hb1 hVn (fits_mono hfit (by omega)) (jRoom_mono hr_all (by simp; omega)) hJ1) => hbR2 ⟨s1, hk1, hJ2⟩
+  jsb hbR2, (fun hb2 => segCh_at (ch? := parts.2.2) hb2 (by rw [hk1 slotChOpt (by decide)]; exact hCh) (fits_mono hfit (by omega)) (jRoom_mono hr_all (by simp only [List.nil_append]; omega)) hJ2) => hbR3 ⟨s2, hk2, hJ3⟩
+  jsb hbR3, (fun hb3 => segV1_at (v1? := parts.1) hb3 (by rw [hk2 slotV1Opt (by decide), hk1 slotV1Opt (by decide)]; exact hV1) (jRoom_mono hr_all (by simp only [List.nil_append, List.length_append]; omega)) hJ3) => hb4 ⟨s3, _, hJ4⟩
+  exact jMono (closeJoin_at (E := E) dst (o + 4194) (by simpa only [Nat.add_assoc] using hb4) hdst hhb
+    (fits_mono hfit (by omega)) (fits_mono hfit (by have := Nat.div_le_self (9 * (encJoinRaw parts).length) w; dsimp only [E]; omega))
+    (by have := Nat.div_le_self (9 * (encJoinRaw parts).length) w; dsimp only [E, Bnd]; omega)
+    (by simpa [encJoinRaw, List.append_assoc] using hJ4)) (fun _ h => h) rfl (by omega)
+
+end Primitives
 
 end JoinState
 

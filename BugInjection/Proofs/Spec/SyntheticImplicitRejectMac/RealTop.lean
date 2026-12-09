@@ -450,18 +450,12 @@ private theorem xorByteFast_eq (x c : BitVec 8) : xorByteFast x c = x ^^^ c := b
 
 private theorem byteSpecs_hmacWith_eq (F : ShaCompress) (k m : HwBytes) :
     CryptoGames.HMAC.hmacWith F k m = ByteSpecs.hmacWith F k m := by
-  unfold CryptoGames.HMAC.hmacWith ByteSpecs.hmacWith
-    CryptoGames.HMAC.sha256With ByteSpecs.sha256With
-    CryptoGames.HMAC.sha256Pad ByteSpecs.sha256Pad
-    CryptoGames.HMAC.chunks64 ByteSpecs.chunks64
-    CryptoGames.HMAC.sha256IV ByteSpecs.sha256IV
-    CryptoGames.HMAC.toBEBytes ByteSpecs.toBEBytes
   rfl
 
 private theorem hmacPureFast_eq (k m : HwBytes) :
     hmacPureFast k m = hmacSha256Fast k m := by
   unfold hmacPureFast hmacSha256Fast
-  simp only [forceListBV8_eq, id_eq, ← byteSpecs_hmacWith_eq]
+  simp only [forceListBV8_eq, id_eq]
   unfold CryptoGames.HMAC.hmacWith
   simp only [sha256PureFast_eq]
   have hxor36 : (fun b => xorByteFast b 0x36#8) = (· ^^^ 0x36#8) := by
@@ -482,7 +476,7 @@ private theorem hkdfBlock2PureFast_eq (prk info : HwBytes) :
   unfold hkdfBlock2PureFast
   simp only [forceListBV8_eq, hmacPureFast_eq]
   unfold hmacSha256Fast
-  simp only [forceListBV8_eq, id_eq, byteSpecs_hmacWith_eq]
+  simp only [forceListBV8_eq, id_eq]
 
 private theorem spqrIdxOfBytes?_spqrLeBytes4 (idx : BitVec 32) :
     spqrIdxOfBytes? (spqrLeBytes4 idx) = some idx := by
@@ -1017,7 +1011,7 @@ private theorem spqrChainKeyFast_a2b_one_eq (k : HwBytes) :
   rw [hcs, hcn]
   simp only [hkdfBlock2PureFast_eq, hmacPureFast_eq]
   unfold hmacSha256Fast
-  simp only [forceListBV8_eq, id_eq, byteSpecs_hmacWith_eq]
+  simp only [forceListBV8_eq, id_eq]
 
 private theorem realSpqrSendMsg_init_a2b_of_lt64 {k c : HwBytes}
     (hk : k.length = 32) (hc : c.length < 64) :

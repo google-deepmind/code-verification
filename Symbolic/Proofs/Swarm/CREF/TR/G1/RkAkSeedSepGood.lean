@@ -63,27 +63,21 @@ theorem createChain_fst_eq (rk pk sk : DY.Bytes) : (createChain rk pk sk).1 =
 theorem createChain_snd_eq (rk pk sk : DY.Bytes) : (createChain rk pk sk).2 =
     hkdfBlock2 (hmac rk (DiffieHellman.dh (X25519.normalizeX25519Key pk) sk)) (lit "WhisperRatchet") := rfl
 
-theorem pqxdhKdf_rk_eq (ikm : DY.Bytes) :
-    (pqxdhKdf ikm).rk = hkdfBlock1 (hmac zeroSalt ikm) pqxdhLabel := rfl
+theorem pqxdhKdf_rk_eq (ikm : DY.Bytes) : (pqxdhKdf ikm).rk = hkdfBlock1 (hmac zeroSalt ikm) pqxdhLabel := rfl
 
-theorem pqxdhKdf_ck_eq (ikm : DY.Bytes) :
-    (pqxdhKdf ikm).ck = hkdfBlock2 (hmac zeroSalt ikm) pqxdhLabel := rfl
+theorem pqxdhKdf_ck_eq (ikm : DY.Bytes) : (pqxdhKdf ikm).ck = hkdfBlock2 (hmac zeroSalt ikm) pqxdhLabel := rfl
 
-theorem hmac_inj {k₁ m₁ k₂ m₂ : DY.Bytes} (h : hmac k₁ m₁ = hmac k₂ m₂) : k₁ = k₂ ∧ m₁ = m₂ :=
-  kdfExtract_inj_rk h
+theorem hmac_inj {k₁ m₁ k₂ m₂ : DY.Bytes} (h : hmac k₁ m₁ = hmac k₂ m₂) : k₁ = k₂ ∧ m₁ = m₂ := kdfExtract_inj_rk h
 
-theorem hkdfBlock1_inj {p₁ l₁ p₂ l₂ : DY.Bytes} (h : hkdfBlock1 p₁ l₁ = hkdfBlock1 p₂ l₂) :
-    p₁ = p₂ ∧ l₁ = l₂ := by
+theorem hkdfBlock1_inj {p₁ l₁ p₂ l₂ : DY.Bytes} (h : hkdfBlock1 p₁ l₁ = hkdfBlock1 p₂ l₂) : p₁ = p₂ ∧ l₁ = l₂ := by
   have h' : KdfExtract.kdfExtract p₁ (Concat.concat l₁ (litByte 1)) =
       KdfExtract.kdfExtract p₂ (Concat.concat l₂ (litByte 1)) := h
   exact ⟨(kdfExtract_inj_rk h').1, (concat_inj_rk (kdfExtract_inj_rk h').2).1⟩
 
-theorem hkdfBlock2_inj {p₁ l₁ p₂ l₂ : DY.Bytes} (h : hkdfBlock2 p₁ l₁ = hkdfBlock2 p₂ l₂) :
-    p₁ = p₂ ∧ l₁ = l₂ := by
+theorem hkdfBlock2_inj {p₁ l₁ p₂ l₂ : DY.Bytes} (h : hkdfBlock2 p₁ l₁ = hkdfBlock2 p₂ l₂) : p₁ = p₂ ∧ l₁ = l₂ := by
   have h' : KdfExtract.kdfExtract p₁ (Concat.concat (hkdfBlock1 p₁ l₁) (Concat.concat l₁ (litByte 2))) =
       KdfExtract.kdfExtract p₂ (Concat.concat (hkdfBlock1 p₂ l₂) (Concat.concat l₂ (litByte 2))) := h
-  exact ⟨(kdfExtract_inj_rk h').1,
-    (concat_inj_rk (concat_inj_rk (kdfExtract_inj_rk h').2).2).1⟩
+  exact ⟨(kdfExtract_inj_rk h').1, (concat_inj_rk (concat_inj_rk (kdfExtract_inj_rk h').2).2).1⟩
 
 theorem litByte_two_ne_one : litByte 2 ≠ litByte 1 := by
   intro h
@@ -99,14 +93,12 @@ theorem hkdfBlock2_ne_hkdfBlock1 (p₁ l₁ p₂ l₂ : DY.Bytes) : hkdfBlock2 p
 
 theorem kdfCk_fst_ne_hkdfBlock1 (ck p l : DY.Bytes) : (kdfCk ck).1 ≠ hkdfBlock1 p l := by
   intro h
-  have h' : KdfExtract.kdfExtract ck (litByte 2) =
-      KdfExtract.kdfExtract p (Concat.concat l (litByte 1)) := h
+  have h' : KdfExtract.kdfExtract ck (litByte 2) = KdfExtract.kdfExtract p (Concat.concat l (litByte 1)) := h
   exact concat_ne_literal_rk _ _ _ (kdfExtract_inj_rk h').2.symm
 
 theorem kdfCk_snd_ne_hkdfBlock1 (ck p l : DY.Bytes) : (kdfCk ck).2 ≠ hkdfBlock1 p l := by
   intro h
-  have h' : KdfExtract.kdfExtract ck (litByte 1) =
-      KdfExtract.kdfExtract p (Concat.concat l (litByte 1)) := h
+  have h' : KdfExtract.kdfExtract ck (litByte 1) = KdfExtract.kdfExtract p (Concat.concat l (litByte 1)) := h
   exact concat_ne_literal_rk _ _ _ (kdfExtract_inj_rk h').2.symm
 
 theorem kdfCk_fst_ne_hkdfBlock2 (ck p l : DY.Bytes) : (kdfCk ck).1 ≠ hkdfBlock2 p l := by
@@ -127,12 +119,10 @@ theorem kdfCk_fst_ne_snd (a b : DY.Bytes) : (kdfCk a).1 ≠ (kdfCk b).2 := by
   exact litByte_two_ne_one (kdfExtract_inj_rk h').2
 
 theorem kdfCk_fst_inj {a b : DY.Bytes} (h : (kdfCk a).1 = (kdfCk b).1) : a = b :=
-  (kdfExtract_inj_rk (show KdfExtract.kdfExtract a (litByte 2) =
-    KdfExtract.kdfExtract b (litByte 2) from h)).1
+  (kdfExtract_inj_rk (show KdfExtract.kdfExtract a (litByte 2) = KdfExtract.kdfExtract b (litByte 2) from h)).1
 
 theorem kdfCk_snd_inj {a b : DY.Bytes} (h : (kdfCk a).2 = (kdfCk b).2) : a = b :=
-  (kdfExtract_inj_rk (show KdfExtract.kdfExtract a (litByte 1) =
-    KdfExtract.kdfExtract b (litByte 1) from h)).1
+  (kdfExtract_inj_rk (show KdfExtract.kdfExtract a (litByte 1) = KdfExtract.kdfExtract b (litByte 1) from h)).1
 
 /-- A chain-key output over an `hkdfBlock2` root is never an `hkdfBlock1` (root-key) node. -/
 theorem ckOut_ne_hkdfBlock1 (b : Bool) (p l p' l' : DY.Bytes) :
@@ -177,14 +167,11 @@ section Shapes
 
 variable (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
 
-theorem shape_litByte (b : UInt8) : (gamma' i S g (litByte b)).shape = litByte b :=
-  shape_literalToBytes i S g _
+theorem shape_litByte (b : UInt8) : (gamma' i S g (litByte b)).shape = litByte b := shape_literalToBytes i S g _
 
-theorem shape_lit (s : String) : (gamma' i S g (lit s)).shape = lit s :=
-  shape_literalToBytes i S g _
+theorem shape_lit (s : String) : (gamma' i S g (lit s)).shape = lit s := shape_literalToBytes i S g _
 
-theorem shape_pqxdhLabel : (gamma' i S g pqxdhLabel).shape = pqxdhLabel :=
-  shape_literalToBytes i S g _
+theorem shape_pqxdhLabel : (gamma' i S g pqxdhLabel).shape = pqxdhLabel := shape_literalToBytes i S g _
 
 theorem shape_hkdfBlock1 (p l : DY.Bytes) :
     (gamma' i S g (hkdfBlock1 p l)).shape = hkdfBlock1 (gamma' i S g p).shape (gamma' i S g l).shape := by
@@ -194,21 +181,18 @@ theorem shape_hkdfBlock1 (p l : DY.Bytes) :
 
 theorem shape_hkdfBlock2 (p l : DY.Bytes) :
     (gamma' i S g (hkdfBlock2 p l)).shape = hkdfBlock2 (gamma' i S g p).shape (gamma' i S g l).shape := by
-  show (gamma' i S g (KdfExtract.kdfExtract p
-      (Concat.concat (hkdfBlock1 p l) (Concat.concat l (litByte 2))))).shape =
+  show (gamma' i S g (KdfExtract.kdfExtract p (Concat.concat (hkdfBlock1 p l) (Concat.concat l (litByte 2))))).shape =
     KdfExtract.kdfExtract (gamma' i S g p).shape
       (Concat.concat (hkdfBlock1 (gamma' i S g p).shape (gamma' i S g l).shape)
         (Concat.concat (gamma' i S g l).shape (litByte 2)))
   rw [shape_kdfExtract_tr, shape_concat_tr, shape_hkdfBlock1, shape_concat_tr, shape_litByte]
 
-theorem shape_kdfCk_fst (ck : DY.Bytes) :
-    (gamma' i S g (kdfCk ck).1).shape = (kdfCk (gamma' i S g ck).shape).1 := by
+theorem shape_kdfCk_fst (ck : DY.Bytes) : (gamma' i S g (kdfCk ck).1).shape = (kdfCk (gamma' i S g ck).shape).1 := by
   show (gamma' i S g (KdfExtract.kdfExtract ck (litByte 2))).shape =
     KdfExtract.kdfExtract (gamma' i S g ck).shape (litByte 2)
   rw [shape_kdfExtract_tr, shape_litByte]
 
-theorem shape_kdfCk_snd (ck : DY.Bytes) :
-    (gamma' i S g (kdfCk ck).2).shape = (kdfCk (gamma' i S g ck).shape).2 := by
+theorem shape_kdfCk_snd (ck : DY.Bytes) : (gamma' i S g (kdfCk ck).2).shape = (kdfCk (gamma' i S g ck).shape).2 := by
   show (gamma' i S g (KdfExtract.kdfExtract ck (litByte 1))).shape =
     KdfExtract.kdfExtract (gamma' i S g ck).shape (litByte 1)
   rw [shape_kdfExtract_tr, shape_litByte]
@@ -217,8 +201,7 @@ theorem shape_chainKeyAt (ck : DY.Bytes) :
     ∀ j, (gamma' i S g (chainKeyAt ck j)).shape = chainKeyAt (gamma' i S g ck).shape j
   | 0 => rfl
   | j + 1 => by
-    rw [chainKeyAt_succ_eq_kdfCk_fst, chainKeyAt_succ_eq_kdfCk_fst, shape_kdfCk_fst,
-      shape_chainKeyAt ck j]
+    rw [chainKeyAt_succ_eq_kdfCk_fst, chainKeyAt_succ_eq_kdfCk_fst, shape_kdfCk_fst, shape_chainKeyAt ck j]
 
 theorem shape_ckOut (b : Bool) (x : DY.Bytes) :
     (gamma' i S g (ckOut b x)).shape = ckOut b (gamma' i S g x).shape := by
@@ -309,8 +292,7 @@ theorem goodRk_form {T : ExecTrace} (hT : ReachableTrace T) {x : DY.Bytes} (h : 
 
 /-- Every receive root is an `hkdfBlock2` node, labelled `"WhisperRatchet"` (cases (a), (b)) or
 `pqxdhLabel` (case (c)). -/
-theorem recvRoot_form {T : ExecTrace} (hT : ReachableTrace T) {pk R : DY.Bytes}
-    (h : RecvRoot T pk R) :
+theorem recvRoot_form {T : ExecTrace} (hT : ReachableTrace T) {pk R : DY.Bytes} (h : RecvRoot T pk R) :
     ∃ prk, R = hkdfBlock2 prk (lit "WhisperRatchet") ∨ R = hkdfBlock2 prk pqxdhLabel := by
   rcases h with ⟨-, -, -, -, rfl⟩ | ⟨-, -, -, -, -, -, rfl⟩ | ⟨keys, hk, rfl⟩
   · exact ⟨_, .inl (createChain_snd_eq _ _ _)⟩

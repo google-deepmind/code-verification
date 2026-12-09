@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 attribute [local simp]
@@ -122,19 +122,7 @@ def defaultReadToEndStdinSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlace
       stdinStream [] ∗
       m.Heap physFinal slotsFinal
 
-theorem defaultReadToEndStdinSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (vecPtr oldPtr : BitVec 64) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) :
-    (defaultReadToEndStdinSpec pl m vecPtr oldPtr origStdin
-      physAvail slotsAvail allocStackNeed reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem defaultReadToEndStdinSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (vecPtr oldPtr : BitVec 64) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) :
-    (defaultReadToEndStdinSpec pl m vecPtr oldPtr origStdin
-      physAvail slotsAvail allocStackNeed reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames defaultReadToEndStdinSpec
 
 private theorem take32_nonempty_bounds {xs : List (BitVec 8)} (hne : xs ≠ []) :
     1 ≤ (xs.take 32).length ∧ (xs.take 32).length ≤ 32 := by

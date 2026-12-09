@@ -51,11 +51,9 @@ open Symbolic.Swarm.CREF.TR.RecvDecStep
 
 /-- Valid preimages of an attacker-known `Trunc.trunc8 inp` on a reachable trace `T`: either `inp`
 is attacker-known or `inp` is an honest send's `hmac`. -/
-@[expose] def TruncInputValidC (T : ExecTrace) (inp : DY.Bytes) : Prop :=
-  inp.AttackerKnows T ∨
+@[expose] def TruncInputValidC (T : ExecTrace) (inp : DY.Bytes) : Prop := inp.AttackerKnows T ∨
   ∃ (pqSalt seed myIk peerIk a : DY.Bytes) (ns pn : UInt32) (m pqMsg : DY.Bytes),
-    inp = hmac (trMsgKeys pqSalt seed).macKey
-      (Concat.concat myIk (Concat.concat peerIk
+    inp = hmac (trMsgKeys pqSalt seed).macKey (Concat.concat myIk (Concat.concat peerIk
         (trHonestWireMsg (dhPk a) ns pn
           (SymEnc.symEnc (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv m) pqMsg)))
 
@@ -69,65 +67,50 @@ theorem macKdfSafe_c_trunc8_inv (r₀ : ProtocolSetup) (ms : List Move) (inp₀ 
 
 /-- Existence of an honest salt `salt₁ ∈ honestSalts r₀ ms` whose `(cipherKey, macKey, iv)` triple
 on `mkSeed` agrees with `k_own` under `gamma` and at which `AuthenticDecryptRep` holds. -/
-@[expose] def AuthenticDecryptRepB3_g1
-    (interpretation : ExternInterpretation)
+@[expose] def AuthenticDecryptRepB3_g1 (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
     (b ptext : HwBytes) (msg₀ : TRSignalMsg) (st₀ : TRState) (mkSeed k_own : DY.Bytes) : Prop :=
-  ∃ salt₁ ∈ honestSalts r₀ ms,
-    ((gamma interpretation S g (trMsgKeys salt₁ mkSeed).cipherKey =
+  ∃ salt₁ ∈ honestSalts r₀ ms, ((gamma interpretation S g (trMsgKeys salt₁ mkSeed).cipherKey =
       gamma interpretation S g (trMsgKeys k_own mkSeed).cipherKey) ∧
      (gamma interpretation S g (trMsgKeys salt₁ mkSeed).macKey =
       gamma interpretation S g (trMsgKeys k_own mkSeed).macKey) ∧
-     (gamma interpretation S g (trMsgKeys salt₁ mkSeed).iv =
-      gamma interpretation S g (trMsgKeys k_own mkSeed).iv)) ∧
+     (gamma interpretation S g (trMsgKeys salt₁ mkSeed).iv = gamma interpretation S g (trMsgKeys k_own mkSeed).iv)) ∧
     AuthenticDecryptRep interpretation r₀ S g ms b ptext msg₀ st₀ mkSeed salt₁
 
 /-- Honest-send MAC branch: `msg₀.mac = Trunc.trunc8 inp₀` where `inp₀` is an honest `hmac` over
 `trHonestWireMsg` whose shape matches the receiver's `hmac` under an honest salt matching `k_own`
 on `mkSeed`. -/
-@[expose] def G1bHonestSendCaseB3
-    (interpretation : ExternInterpretation)
+@[expose] def G1bHonestSendCaseB3 (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
     (msg₀ : TRSignalMsg) (st₀ : TRState) (mkSeed k_own : DY.Bytes) : Prop :=
-  ∃ (salt₁ : DY.Bytes),
-    salt₁ ∈ honestSalts r₀ ms ∧
-    ((gamma interpretation S g (trMsgKeys salt₁ mkSeed).cipherKey =
+  ∃ (salt₁ : DY.Bytes), salt₁ ∈ honestSalts r₀ ms ∧ ((gamma interpretation S g (trMsgKeys salt₁ mkSeed).cipherKey =
       gamma interpretation S g (trMsgKeys k_own mkSeed).cipherKey) ∧
      (gamma interpretation S g (trMsgKeys salt₁ mkSeed).macKey =
       gamma interpretation S g (trMsgKeys k_own mkSeed).macKey) ∧
-     (gamma interpretation S g (trMsgKeys salt₁ mkSeed).iv =
-      gamma interpretation S g (trMsgKeys k_own mkSeed).iv)) ∧
+     (gamma interpretation S g (trMsgKeys salt₁ mkSeed).iv = gamma interpretation S g (trMsgKeys k_own mkSeed).iv)) ∧
     ∃ (pqSalt_s seed_s myIk_s peerIk_s a_s m_s pqMsg_s : DY.Bytes) (ns_s pn_s : UInt32),
       let wire_s := trHonestWireMsg (dhPk a_s) ns_s pn_s
         (SymEnc.symEnc (trMsgKeys pqSalt_s seed_s).cipherKey (trMsgKeys pqSalt_s seed_s).iv m_s) pqMsg_s
-      let inp₀ := hmac (trMsgKeys pqSalt_s seed_s).macKey
-        (Concat.concat myIk_s (Concat.concat peerIk_s wire_s))
+      let inp₀ := hmac (trMsgKeys pqSalt_s seed_s).macKey (Concat.concat myIk_s (Concat.concat peerIk_s wire_s))
       msg₀.mac = Trunc.trunc8 inp₀ ∧
       (Trunc.trunc8 inp₀).AttackerKnows (runTraceMoves r₀ ms) ∧
-      (gamma' interpretation S g inp₀).shape =
-        (gamma' interpretation S g
-          (hmac (trMsgKeys salt₁ mkSeed).macKey
+      (gamma' interpretation S g inp₀).shape = (gamma' interpretation S g (hmac (trMsgKeys salt₁ mkSeed).macKey
             (Concat.concat st₀.peerIk (Concat.concat st₀.myIk msg₀.wire)))).shape
 
 /-- Attacker-known MAC-input branch: `msg₀.mac = Trunc.trunc8 inp₀` with `inp₀` attacker-known and
 shape-matching the receiver's `hmac` under an honest salt matching `k_own` on `mkSeed`. -/
-@[expose] def G1cOwnKeyCaseB3
-    (interpretation : ExternInterpretation)
+@[expose] def G1cOwnKeyCaseB3 (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
     (msg₀ : TRSignalMsg) (st₀ : TRState) (mkSeed k_own : DY.Bytes) : Prop :=
-  ∃ (salt₁ inp₀ : DY.Bytes),
-    salt₁ ∈ honestSalts r₀ ms ∧
+  ∃ (salt₁ inp₀ : DY.Bytes), salt₁ ∈ honestSalts r₀ ms ∧
     ((gamma interpretation S g (trMsgKeys salt₁ mkSeed).cipherKey =
       gamma interpretation S g (trMsgKeys k_own mkSeed).cipherKey) ∧
      (gamma interpretation S g (trMsgKeys salt₁ mkSeed).macKey =
       gamma interpretation S g (trMsgKeys k_own mkSeed).macKey) ∧
-     (gamma interpretation S g (trMsgKeys salt₁ mkSeed).iv =
-      gamma interpretation S g (trMsgKeys k_own mkSeed).iv)) ∧
+     (gamma interpretation S g (trMsgKeys salt₁ mkSeed).iv = gamma interpretation S g (trMsgKeys k_own mkSeed).iv)) ∧
     msg₀.mac = Trunc.trunc8 inp₀ ∧
     inp₀.AttackerKnows (runTraceMoves r₀ ms) ∧
-    (gamma' interpretation S g inp₀).shape =
-      (gamma' interpretation S g
-        (hmac (trMsgKeys salt₁ mkSeed).macKey
+    (gamma' interpretation S g inp₀).shape = (gamma' interpretation S g (hmac (trMsgKeys salt₁ mkSeed).macKey
           (Concat.concat st₀.peerIk (Concat.concat st₀.myIk msg₀.wire)))).shape
 
 /-! ## Helper lemmas for `parseTrSignalMsg`, `recvSeed`, and `trMsgKeys` -/
@@ -154,15 +137,13 @@ private theorem gamma_trunc8_cs (interpretation : ExternInterpretation) (S : Opa
 
 private theorem gamma_kdfExtract_cs (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (salt ikm : DY.Bytes) :
-    gamma interpretation S g (KdfExtract.kdfExtract salt ikm) =
-      CryptoGames.HMAC.hmacWith
+    gamma interpretation S g (KdfExtract.kdfExtract salt ikm) = CryptoGames.HMAC.hmacWith
         (DY.Libsignal.Refinement.sha256CompressFunction interpretation)
         (gamma interpretation S g salt) (gamma interpretation S g ikm) :=
   _root_.Symbolic.Swarm.CREF.TR.G1.gamma_kdfExtract_tr interpretation S g salt ikm
 
 theorem attackerKnows_mac_of_parseTrSignalMsg
-    {tr : ExecTrace} {t : DY.Bytes} {msg : TRSignalMsg}
-    (ht : t.AttackerKnows tr)
+    {tr : ExecTrace} {t : DY.Bytes} {msg : TRSignalMsg} (ht : t.AttackerKnows tr)
     (hparse : parseTrSignalMsg t = some msg) :
     msg.mac.AttackerKnows tr := by
   unfold parseTrSignalMsg at hparse
@@ -173,10 +154,8 @@ theorem attackerKnows_mac_of_parseTrSignalMsg
   rw [hsp] at hkn
   exact hkn.2
 
-theorem gamma_computeMac_congr_macKey
-    (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (mk₁ mk₂ peerIk myIk wire : DY.Bytes)
-    (hmk : gamma interpretation S g mk₁ = gamma interpretation S g mk₂) :
+theorem gamma_computeMac_congr_macKey (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (mk₁ mk₂ peerIk myIk wire : DY.Bytes) (hmk : gamma interpretation S g mk₁ = gamma interpretation S g mk₂) :
     gamma interpretation S g (computeMac mk₁ peerIk myIk wire) =
       gamma interpretation S g (computeMac mk₂ peerIk myIk wire) := by
   unfold computeMac hmac
@@ -186,8 +165,7 @@ theorem gamma_computeMac_congr_macKey
 
 theorem not_memoCollisionOn_of_not_recvCollision
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (ms : List Move) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
+    (ms : List Move) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
     (hNotCol : ¬RecvCollision interpretation r₀ S g ms t₀) :
     ¬MemoCollisionOn interpretation r₀ S g
       (fun u => u.AttackerKnows (runTraceMoves r₀ ms)) (runTraceMoves r₀ ms) (runVis r₀ ms)
@@ -201,8 +179,7 @@ theorem not_memoCollisionOn_of_not_recvCollision
 
 theorem not_ownSaltMacCollision_of_not_recvCollision
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (ms : List Move) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
+    (ms : List Move) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
     (hNotCol : ¬RecvCollision interpretation r₀ S g ms t₀) :
     ¬MacTagForgeryOrCollision interpretation S g
       (fun u => u.AttackerKnows (runTraceMoves r₀ ms)) (honestSalts r₀ ms) msg₀
@@ -215,11 +192,9 @@ theorem not_ownSaltMacCollision_of_not_recvCollision
 
 private theorem exists_trialCtx_of_recvSeed
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (tr : ExecTrace) {st₀ : TRState} {msg₀ : TRSignalMsg} {mkSeed : DY.Bytes}
-    (hst₀ : st₀ ∈ availableStates r₀ tr)
+    (tr : ExecTrace) {st₀ : TRState} {msg₀ : TRSignalMsg} {mkSeed : DY.Bytes} (hst₀ : st₀ ∈ availableStates r₀ tr)
     (hseed : recvSeed st₀ msg₀ = some mkSeed) :
-    ∃ ctx ∈ whisperTrials interpretation r₀ S g tr msg₀,
-      ctx.peerIk = st₀.peerIk ∧ ctx.myIk = st₀.myIk ∧
+    ∃ ctx ∈ whisperTrials interpretation r₀ S g tr msg₀, ctx.peerIk = st₀.peerIk ∧ ctx.myIk = st₀.myIk ∧
       ctx.ownSalts = ownKeys r₀ tr st₀ msg₀ ∧ ctx.seed? = some mkSeed := by
   unfold recvSeed at hseed
   split at hseed
@@ -239,35 +214,27 @@ private theorem exists_trialCtx_of_recvSeed
 `msg₀.mac` is the `trunc8` of an honest send's `hmac` or of an attacker-known term, in each case
 shape-matching the receiver's `hmac` under an honest salt whose key triple on `mkSeed` matches
 `k_own`. -/
-theorem g1a_case_split
-    (interpretation : ExternInterpretation)
+theorem g1a_case_split (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
-    (b : HwBytes) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
-    (hreach : (runTraceMoves r₀ ms).Reachable reachability)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
+    (b : HwBytes) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (hreach : (runTraceMoves r₀ ms).Reachable reachability)
+    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
     (hNotCol : ¬RecvCollision interpretation r₀ S g ms t₀)
     (st₀ : TRState) (hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms))
     (mkSeed : DY.Bytes) (hseed : recvSeed st₀ msg₀ = some mkSeed)
     (k_own : DY.Bytes) (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀)
-    (hMacBytes : b.drop (b.length - 8) =
-      gamma interpretation S g
+    (hMacBytes : b.drop (b.length - 8) = gamma interpretation S g
         (computeMac (trMsgKeys k_own mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire)) :
     mkSeed.AttackerKnows (runTraceMoves r₀ ms) ∨
     G1bHonestSendCaseB3 interpretation r₀ S g ms msg₀ st₀ mkSeed k_own ∨
     G1cOwnKeyCaseB3 interpretation r₀ S g ms msg₀ st₀ mkSeed k_own := by
   have hno : notOpaqueHeaded msg₀.mac := notOpaqueHeaded_mac_of_parseTrSignalMsg hparse₀
-  have hNotMemo := not_memoCollisionOn_of_not_recvCollision interpretation r₀ S g ms t₀ msg₀
-    hparse₀ hNotCol
-  have hNotOwn := not_ownSaltMacCollision_of_not_recvCollision interpretation r₀ S g ms t₀ msg₀
-    hparse₀ hNotCol
-  obtain ⟨hns_mac, hpt_mac⟩ :=
-    g1_rep_of_recvRepresentations interpretation r₀ S g ms b t₀ msg₀ ht₀ hparse₀
+  have hNotMemo := not_memoCollisionOn_of_not_recvCollision interpretation r₀ S g ms t₀ msg₀ hparse₀ hNotCol
+  have hNotOwn := not_ownSaltMacCollision_of_not_recvCollision interpretation r₀ S g ms t₀ msg₀ hparse₀ hNotCol
+  obtain ⟨hns_mac, hpt_mac⟩ := g1_rep_of_recvRepresentations interpretation r₀ S g ms b t₀ msg₀ ht₀ hparse₀
   by_cases hSeedKnows : mkSeed.AttackerKnows (runTraceMoves r₀ ms)
   · exact Or.inl hSeedKnows
   · have ht₀_knows : t₀.AttackerKnows (runTraceMoves r₀ ms) := ht₀.1
-    have hmac₀_gamma : gamma interpretation S g msg₀.mac = b.drop (b.length - 8) :=
-      (ht₀.2.2.2 msg₀ hparse₀).2.1
+    have hmac₀_gamma : gamma interpretation S g msg₀.mac = b.drop (b.length - 8) := (ht₀.2.2.2 msg₀ hparse₀).2.1
     have hmac₀_knows : msg₀.mac.AttackerKnows (runTraceMoves r₀ ms) :=
       attackerKnows_mac_of_parseTrSignalMsg ht₀_knows hparse₀
     obtain ⟨ctx, hctx, hpeer, hmy, hsalts, hctx_seed⟩ :=
@@ -284,20 +251,16 @@ theorem g1a_case_split
         gamma interpretation S g (trMsgKeys k_own mkSeed).macKey := hTripleEq.2.1
     have hcmac_eq : gamma interpretation S g
         (computeMac (trMsgKeys salt₁ mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire) =
-        gamma interpretation S g
-          (computeMac (trMsgKeys k_own mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire) :=
+        gamma interpretation S g (computeMac (trMsgKeys k_own mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire) :=
       gamma_computeMac_congr_macKey interpretation S g _ _ _ _ _ hmk_eq
-    have hMacEq : gamma interpretation S g msg₀.mac =
-        gamma interpretation S g
+    have hMacEq : gamma interpretation S g msg₀.mac = gamma interpretation S g
           (computeMac (trMsgKeys salt₁ mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire) :=
       hmac₀_gamma.trans (hMacBytes.trans hcmac_eq.symm)
-    have hShMac : (gamma' interpretation S g msg₀.mac).shape =
-        (gamma' interpretation S g
+    have hShMac : (gamma' interpretation S g msg₀.mac).shape = (gamma' interpretation S g
           (computeMac (trMsgKeys salt₁ mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire)).shape :=
       g1_noSelfMemo_len8_of_notSpqrHeaded interpretation r₀ S g ms b t₀ msg₀
         ht₀ hparse₀ hns_mac hno hNotMemo st₀ hst₀ salt₁ hsalt₁ mkSeed hseed (Or.inl hpt_mac) hMacEq
-    let rhsHmac := hmac (trMsgKeys salt₁ mkSeed).macKey
-      (Concat.concat st₀.peerIk (Concat.concat st₀.myIk msg₀.wire))
+    let rhsHmac := hmac (trMsgKeys salt₁ mkSeed).macKey (Concat.concat st₀.peerIk (Concat.concat st₀.myIk msg₀.wire))
     have hview : DY.Bytes.view? (gamma' interpretation S g msg₀.mac).shape DY.Trunc.Trunc8.SubF =
         some { input := (gamma' interpretation S g rhsHmac).shape } := by
       rw [hShMac]
@@ -305,8 +268,7 @@ theorem g1a_case_split
       rw [shape_trunc8_tr]
       exact DY.BytesView.view_pack (SubF := DY.Trunc.Trunc8.SubF) _
     obtain ⟨inp₀, hmac_eq, hshape_eq⟩ :=
-      (view?_trunc8_shape_eq_some_iff interpretation S g msg₀.mac
-        (gamma' interpretation S g rhsHmac).shape).mp hview
+      (view?_trunc8_shape_eq_some_iff interpretation S g msg₀.mac (gamma' interpretation S g rhsHmac).shape).mp hview
     have hmac_knows : (Trunc.trunc8 inp₀).AttackerKnows (runTraceMoves r₀ ms) := by
       rwa [hmac_eq] at hmac₀_knows
     rcases macKdfSafe_c_trunc8_inv r₀ ms inp₀ hreach hmac_knows with

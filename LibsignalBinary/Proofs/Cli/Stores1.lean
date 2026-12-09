@@ -51,11 +51,11 @@ namespace LibsignalBinary.Proofs.Cli.Stores1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk Reaches CodeAtomLoaded
   ptsTo sepConj_mono_right
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MMAP_THRESHOLD MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost
@@ -100,7 +100,8 @@ open LibsignalBinary.Proofs.Cli.StoresDefs (
   dirGetHitSpec dirGetSpec dirPutStringSpec dirPutStrSpec
 )
 open LibsignalBinary.Proofs.Cli.StoresSpecs (
-  CliStoresPlacement CliStoresCodeCtxPart1 CliStoresLoadedCtx CliStoresExtDeps CliStoresIntraDeps
+  CliStoresPlacement CliStoresCodeCtxPart1 CliStoresDirPutCtx CliStoresLoadedCtx
+  CliStoresExtDeps CliStoresIntraDeps
 )
 open LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout (
   noopRetSpec
@@ -364,26 +365,26 @@ theorem dir_put_string_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
     {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
-    (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
+    (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hdirPut : ctx ⊢ CliStoresDirPutCtx pl)
     (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) :
     ∀ dirPtr pathPtr kPtr vPtr pl_len ch nm v pa sa,
       AbiCallOk onExit
         (pl.atomAddr rINvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_3Dir3putNtNtCshlmZ2E5RoO1_5alloc6string6StringEB7Atom.id)
         ctx (dirPutStringSpec m dirPtr pathPtr kPtr vPtr pl_len ch nm v pa sa) :=
-  StoresDir.dir_put_string_ok hpl hctx hext
+  StoresDir.dir_put_string_ok hpl hctx hdirPut hext
 
 theorem dir_put_str_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
     {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
-    (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
+    (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hdirPut : ctx ⊢ CliStoresDirPutCtx pl)
     (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) :
     ∀ dirPtr pathPtr kPtr vPtr pl_len dqK ch nm v pa sa,
       AbiCallOk onExit
         (pl.atomAddr rINvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_3Dir3putReEB7Atom.id)
         ctx (dirPutStrSpec m dirPtr pathPtr kPtr vPtr pl_len dqK ch nm v pa sa) :=
-  StoresDir.dir_put_str_ok hpl hctx hext
+  StoresDir.dir_put_str_ok hpl hctx hdirPut hext
 
 theorem dir_get_hit_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
@@ -568,8 +569,9 @@ theorem cliMainRunLeafDeps_mk {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   kem_pub_deserialize_ok := fun sr sp dq bs pa sa =>
     Parse.kem_public_key_deserialize_ok m sr sp dq bs pa sa hplP hctxP hextP
 
-theorem cliStoresIntraDeps_mk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+theorem cliStoresIntraDeps_mk_with_put {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    {allowDirPut : Prop}
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
     {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
@@ -581,9 +583,37 @@ theorem cliStoresIntraDeps_mk {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (hkpk : ∀ s sP dq bs pa sa, bs ≠ [] →
       AbiCallOk onExit
         (pl.atomAddr rNvNtCs1I412x8Eqqt_13libsignal_cli6stores20decode_kyber_pre_keyAtom.id) ctx
+        (decodeKyberPreKeySpec m s sP dq bs pa sa))
+    (hputString : allowDirPut → ∀ dirPtr pathPtr kPtr vPtr pl_len ch nm v pa sa,
+      AbiCallOk onExit
+        (pl.atomAddr rINvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_3Dir3putNtNtCshlmZ2E5RoO1_5alloc6string6StringEB7Atom.id)
+        ctx (dirPutStringSpec m dirPtr pathPtr kPtr vPtr pl_len ch nm v pa sa))
+    (hputStr : allowDirPut → ∀ dirPtr pathPtr kPtr vPtr pl_len dqK ch nm v pa sa,
+      AbiCallOk onExit
+        (pl.atomAddr rINvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_3Dir3putReEB7Atom.id)
+        ctx (dirPutStrSpec m dirPtr pathPtr kPtr vPtr pl_len dqK ch nm v pa sa)) :
+    CliStoresIntraDeps onExit pl ctx m allowDirPut :=
+  ⟨decimal_stores_ok m hpl hctx hext.runtimeCtx hext.mallocCtx,
+    hpath, address_text_stores_ok m hpl hctx hext.runtimeCtx hext.mallocCtx,
+    hkpk, StoresDir.dir_get_ok hpl hctx hext hpath, hputString, hputStr⟩
+
+theorem cliStoresIntraDeps_mk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
+    {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
+    {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
+    (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
+    (hdirPut : ctx ⊢ CliStoresDirPutCtx pl)
+    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
+    (hpath : ∀ s dP nP dqD dqN d n pa sa,
+      AbiCallOk onExit (pl.atomAddr rNvNtCs1I412x8Eqqt_13libsignal_cli6stores4pathAtom.id) ctx
+        (pathSpec m s dP nP dqD dqN d n pa sa))
+    (hkpk : ∀ s sP dq bs pa sa, bs ≠ [] →
+      AbiCallOk onExit
+        (pl.atomAddr rNvNtCs1I412x8Eqqt_13libsignal_cli6stores20decode_kyber_pre_keyAtom.id) ctx
         (decodeKyberPreKeySpec m s sP dq bs pa sa)) :
     CliStoresIntraDeps onExit pl ctx m :=
-  StoresDir.cliStoresIntraDeps_of_parse hpl hctx hext
+  StoresDir.cliStoresIntraDeps_of_parse hpl hctx hdirPut hext
     (decimal_stores_ok m hpl hctx hext.runtimeCtx hext.mallocCtx)
     hpath
     (address_text_stores_ok m hpl hctx hext.runtimeCtx hext.mallocCtx)

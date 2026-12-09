@@ -35,7 +35,7 @@ matching `cliElfBytes`) with this bug's patch applied and pinned by SHA-256 via 
 Elaborated under `CV_BUG_INJECTION=synthetic-recv-chain-priv-retained`; the `#guard`s reject any other image or ELF. Nothing
 imports this file; it is in no default target or audit.
 
-**Proof.** Delegates to the bug's carrier theorem `Symbolic.BugInjection.Disproofs.Impl.RecvChainPrivRetainedCli.disproof` (`BugInjection/Proofs/Binary/RecvChainPrivRetainedCli.lean`), proved from this witness via the split lemma in `BugInjection/Framework/KeygenShape.lean` by combining the machine-free specification refutation `(S)` (proved at CliSetupMatchesRealPinned rcprSetup (BugInjection.Proofs.Spec.SyntheticRecvChainPrivRetained.Top)), the direct-ELF execution proof `(I)` across the recorded CLI runs (`BugInjection/Proofs/Binary/RecvChainPrivRetained/`), and `CoinsFresh`.
+**Proof.** Delegates to the bug's carrier theorem `Symbolic.BugInjection.Disproofs.Impl.RecvChainPrivRetainedCli.disproof` (`BugInjection/Proofs/Binary/RecvChainPrivRetainedCli.lean`), proved from this witness via the split lemma in `BugInjection/Framework/KeygenShape.lean` by combining the machine-free specification refutation `(S)` (proved at CliSetupMatchesRealPinned rcprSetup (BugInjection.Proofs.Spec.SyntheticRecvChainPrivRetained.Top)), the direct-ELF execution proof `(I)` across the recorded CLI runs (`BugInjection/Proofs/Binary/RecvChainPrivRetained/`), and `CoinsFreshKeygen`.
 
 **Witness and refutation summary:**
 Across a full DH ratchet round (`init`, Alice `send` m0, Bob `recv` m0, Bob `send` m1, Alice `recv` m1),

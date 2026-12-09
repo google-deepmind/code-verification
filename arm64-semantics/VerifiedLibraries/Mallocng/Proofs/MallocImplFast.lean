@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Consolidation Invariants (`hsc0_act`, `hlast0_sc`), Frame & `packMetaFlags` Helpers -/
 
@@ -449,7 +449,7 @@ theorem step_stride_32c_to_344 {onExit : ProcessOutcome → Prop}
     have : USER_VA_LIMIT < 2 ^ 64 := by decide
     have := _hm_bnd
     bv_omega
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx22]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx22]
   rw [mi_ptsToU64_eq_u16_rest (g.metaAddr + 32#64)]
   sym_steps 4
   have hx1_eq :
@@ -578,7 +578,7 @@ private theorem step_sizeToClass_large_4c {onExit : ProcessOutcome → Prop}
   let uNeed := q + 1
   have hb3_lt : base + 3 < 48 := by omega
   have hcur_lt : cur < 48 := by rw [hcur]; split <;> omega
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx20, hx19]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx20, hx19]
   sym_steps 16
   refine reaches_bind_regs fun rb1 hrb1 => ?_
   have hf1 : MallocImplFrame rb0 rb1 := by
@@ -608,7 +608,7 @@ private theorem step_sizeToClass_large_4c {onExit : ProcessOutcome → Prop}
     simp only [BitVec.zero_add, sw32_64, sw32_or, sw32_and, sw32_not, sw32_shr64]
     exact hze32 _
   rw [← hx0_idx]
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb1, hx3_1, hx2_1, hx1_1, hx20_1]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb1, hx3_1, hx2_1, hx1_1, hx20_1]
   sym_steps 5
   refine reaches_bind_regs fun rb2 hrb2 => ?_
   have hf2 : MallocImplFrame rb0 rb2 := by
@@ -632,7 +632,7 @@ private theorem step_sizeToClass_large_4c {onExit : ProcessOutcome → Prop}
     simp only [decide_true, ↓reduceIte, sw32_64, sw32_shl64]; apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_sub, hb8_32]; omega
   rw [← sxtw32_lsl1_ofNat (show base + 1 < 48 by omega)]
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb2, hx3_b1, hx0_b2, hbase_19, hx2_2, hx1_2, hx20_2]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb2, hx3_b1, hx0_b2, hbase_19, hx2_2, hx1_2, hx20_2]
   sym_steps 4
   refine reaches_bind_regs fun rb3 hrb3 => ?_
   have hf3 : MallocImplFrame rb0 rb3 := by
@@ -657,7 +657,7 @@ private theorem step_sizeToClass_large_4c {onExit : ProcessOutcome → Prop}
     have : rb3.x21 = sbfmSxtw64 rb3.x19 := by subst hrb3; rfl
     rw [this, hx19_cur, sbfmSxtw64_ofNat_lt48 hcur_lt]
   rw [← sxtw32_lsl1_ofNat hcur_lt]
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb3, hx19_cur, hx21_cur, hx2_3, hx1_3, hx20_3]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb3, hx19_cur, hx21_cur, hx2_3, hx1_3, hx20_3]
   sym_steps 2
   have hls_cur : (BitVec.ofNat 64 uNeed ≤ uCur.zeroExtend 64) ↔ uNeed ≤ uCur.toNat := by
     rw [BitVec.le_def]
@@ -714,7 +714,7 @@ theorem step_sizeToClass_3c_to_c4 {onExit : ProcessOutcome → Prop}
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_ushiftRight, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : req < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : req + 3 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : q < 2 ^ 64)]; omega
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx20]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx20]
   sym_steps 4
   sym_branch hls
   · have hq_le9 : q ≤ 9 := by

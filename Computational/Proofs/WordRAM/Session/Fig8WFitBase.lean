@@ -14,44 +14,9 @@ public import Computational.Proofs.SessionCostedHalt  -- proof-setup: allow-publ
 public import Computational.Proofs.WordRAM.Session.ClassesInst  -- proof-setup: allow-public-import v1SessionRedsHaltedClamped appears in exported theorems
 public import Computational.Proofs.WordRAM.Session.LinkSlices  -- proof-setup: allow-public-import sharedWF_f8, sharedWF_fs, sessionClassesAbs, and Fig8Slice types appear in exported theorems
 public import Computational.Proofs.WordRAM.Session.OuterDFCongrW  -- proof-setup: allow-public-import DslRedWFit and compileFig8Adv_congrW_at appear in exported theorems
-import Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs
-import Computational.Proofs.LibsignalCli.HeadlineSession
-import Computational.Proofs.ReductionDsl.FSAEAD.HybridCosted
-import Computational.Proofs.ReductionDsl.FSAEAD.SaltWireCosted
-import Computational.Proofs.ReductionDsl.Fig8Atomic
-import Computational.Proofs.ReductionDsl.FsAtomicBundles
-import Computational.Proofs.ReductionDsl.FsAtomicMacros
-import Computational.Proofs.ReductionDsl.FsAtomicOps
-import Computational.Proofs.ReductionDsl.MacroLift
-import Computational.Proofs.ReductionDsl.PureAuxMacroLift
-import Computational.Proofs.ReductionDsl.SM.RedCKA
-import Computational.Proofs.ReductionDsl.SM.RedFS
-import Computational.Proofs.ReductionDsl.SM.RedPRNG
-import Computational.Proofs.ReductionDsl.SM.Theorem1
-import Computational.Proofs.SessionCostedFig8.BucketCKAEval
-import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeBase
-import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeShallow
-import Computational.Proofs.SessionCostedFig8.BucketFSAuthEvalHooks
-import Computational.Proofs.SessionCostedFig8.BucketFSAuthEvalHooksB
-import Computational.Proofs.SessionCostedFig8.BucketFSAuthShallowBase
-import Computational.Proofs.SessionCostedFig8.BundlesAdapters
-import Computational.Proofs.SessionCostedFig8.BundlesCompilers
-import Computational.Proofs.SessionCostedFig8.BundlesEval
-import Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase
-import Computational.Proofs.SessionCostedFig8.BundlesMultiFsEval
-import Computational.Proofs.SessionCostedFig8.QuerySubsumes
-import Computational.Proofs.SessionCostedFig8.RedCKAPrivUBridge
-import Computational.Proofs.SessionCostedFig8.RedFSUniEval
 import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
-import Computational.Proofs.WordRAM.Compile.CompileSim
-import Computational.Proofs.WordRAM.Compile.Interface
 import Computational.Proofs.WordRAM.Session.Fig8ChallCodecs
-import Computational.Proofs.WordRAM.Session.Fig8Compile
-import Computational.Proofs.WordRAM.Session.Fig8LiftCosts
-import Computational.Proofs.WordRAM.Session.Fig8LiftCostsClamped
 import Computational.Proofs.WordRAM.Session.Fig8ProtoLen
-import Computational.Proofs.WordRAM.Session.Fig8WireBij
-import Computational.Proofs.WordRAM.Session.NatFieldsFit
 import Computational.Proofs.WordRAM.Session.SessPresNatFitProofs
 import LibsignalBinary.Specifications.LibsignalSignalMessage
 
@@ -68,137 +33,51 @@ public section
 set_option autoImplicit false
 
 open OracleComp OracleSpec
-open MainSecurity (BitCodec LawfulBitCodec AllGameQueriesFit RAMWidthOK RAMWordWindow
-  OracleRangeCodec Fits natToBits)
-open CryptoGames (Party CKAScheme PRFPRNG FSAEADScheme)
-open CryptoGames.CKA (DHFun CKASort CKAOp CKASamp ckaSig ckaOps ckaSchemeOps ckaIface
-  ckaHdrTy ckaHdrCtTy ckaPsTy ckaPsDec ckaRrTy ckaSMQ ckaSMR ckaSMCodec)
-open CryptoGames.PRFPRNG (FSHdrTag fsHdrRrEnc prngIface prngSMCodec fsaeadHeaderAdIface)
-open CryptoGames.FSAEAD (fromAEADPRG skipKeys)
-open CryptoGames.SM (isSomeE letE_eval pair_eval ite_eval not_eval some_eval orE pGet pSet
-  maxN leN boolEq otherE sendsInE posSender posEpoch posIdx posEq maxAccGet maxAccSet)
-open CryptoGames.SM.Engine (RSReach vpTy vpTblTy vpId vpRoot vpVS vpVR vpΓ vpTcur vpTcurNat
-  vpMk vpSetVS vpSetVR vpSetΓ cRecPos cRecMsg cRecCt cGsTy cGsSt cGsB cGsWin cGsEpoch cGsIdx
-  cGsTL cGsTrans cGsChall cGsComp cGsMaxAcc cGsLeaks cGsCorrs cGsMk cGsSetWin cGsSetStP
-  cGsInitE esTy esG esH esAbort esMk esSetG esSetH esSetAbort mkPartiesE realPartyE
-  HooksC ConfigEC Policy modeCfgEC vSendStep1C vSendC vRecvStep1C vRecvC commitEC
-  transmitEC challEC deliverEC injectEC corrEC implEC cEpMgmtE cRecordE cInTransitE
-  cDeleteE cAcceptE cChallContainsE cMustBeCorrectE cTrivialE cCorrAllowedE cAfterCorrE
-  leakDoomE corrDoomE optNatLit eval_bind eval_ret eval_ite eval_caseOpt eval_bind_ret
-  tset_eval_eq_update)
-open CryptoGames.SM.Construction (Mode ckaHsTy ckaVpTy ckaEsTy ckaUHsTy ckaUEsTy ckaBucketEsTy
-  ckaStartSendC ckaStartRecvC ckaStartRecvAnsE ckaFsSendC ckaFsRecvC ckaCommitC ckaRevealC
-  hooksCKAC ckaStartSendUC ckaStartRecvUAnsE hooksCKAUC ckaStartRecvBucketAnsE hooksCKABucketC
-  bucketAuthCfgEC initCKAEStateC redCKAPrivProg redCKAPrivUProg redCKAAuthBucketProg
-  prngHsTy prngVpTy prngEsTy prngStartSendC prngStartRecvC prngFsSendC prngFsRecvC
-  prngCommitC prngRevealC hooksPRNGC abortedPartiesE initPRNGEStateC redPRNGPrivProg
-  fsHsTy fsVpTy fsEsTy fsHsCache fsHsTable fsHsSessions fsHsTrans fsHsCount fsHsSCorr
-  fsHsExt fsHsMk fsHsSetCache fsHsSetTable fsHsSetSessions fsHsSetTrans fsHsSetCountTrans
-  fsHsSetSCorr fsHsSetExt fsHsEmptyE lookupFC extOfE rootFSC fsStartSendC fsStartRecvC
-  fsFsSendC fsFsRecvC fsCommitC rangeListC unliftEntryE unliftVRE fsRevealC hooksFSC
-  initFSEStateC implUniEC redFSPrivUniProg redFSPrivUniCoinProg fsClamp
-  fsaeadMultiHeaderAdIface)
-open Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs (
-  prngBucketAuthStartSendC prngBucketAuthStartRecvC prngBucketAuthMainStartRecvC
-  prngBucketAuthFsSendC prngBucketAuthFsRecvC prngBucketAuthCommitC prngBucketAuthRevealC
-  prngBucketAuthForgedHdrRevealC hooksPRNGBucketAuthC hooksPRNGBucketAuthMainC
-  hooksPRNGBucketAuthForgedHdrC initPRNGBucketAuthEStateC redPRNGAuthBucketHybridProg
-  fsMultiBucketHsTy fsMultiBucketVpTy fsMultiBucketRedEsTy mbHsCache mbHsTableTbl
-  mbHsSessionsTbl mbHsBook mbHsLfWin mbHsMk mbHsSetCache mbHsSetTableAt mbHsSetSessionsAt
-  mbHsSetBookAt mbHsGetBookAt mbHsSetLfWin mbHsEmptyE lookupMultiBucketFC
-  regSessMultiBucketE regSessOptMultiBucketE rootFSMultiBucketAuthC
-  fsMultiBucketAuthStartSendC fsMultiBucketAuthStartRecvC fsMultiBucketAuthFsSendC
-  fsMultiBucketAuthFsRecvC fsMultiBucketAuthCommitC rangeListBucketC
-  anyExtMultiBucketVRE unliftMultiBucketEntryE unliftMultiBucketVRE
-  fsMultiBucketAuthRevealC hooksFSMultiBucketAuthC initFSMultiBucketAuthEStateC
-  redFSAuthMultiBucketProg)
-open Computational.Proofs.ReductionDsl.Fig8Atomic (aeadAtomic aeadAtomicEnc fsAtomic)
-open Computational.Proofs.SessionCostedFig8.Bundles (fig8CkaOpsShallow
-  ckaPureAuxBundle_query_eval prngPureAuxBundle_query_eval)
-open Computational.Proofs.SessionCostedFig8.BundlesEval (fsAtomicB_receive_rsReach)
-open Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase (substQueryComp
-  substQueryRed substQueryComp_eval hybSessStTy saltSlotStAtomTy slotSessStTy routerStTy
-  initRouterStExpr ensureSessInit initRealSessComp initSlotSessComp mapRrWithPubExpr
-  runLazyPubSess toFsTag routerQueryMacro fsaeadMultiAtomicIface fsMultiPureAuxBundle
-  compileFsMultiAtomic realTrStep realChStep realCsStep realCrStep realDlStep realIjStep
-  slotTrStep slotChStep slotCsStep slotCrStep slotDlStep slotIjStep slotOtccaImpl
-  liftSlotHybStep)
-open Computational.Proofs.SessionCostedFig8.BundlesMultiFsEval (dslRouterImpl)
+open MainSecurity (AllGameQueriesFit BitCodec Fits OracleRangeCodec RAMWidthOK RAMWordWindow
+  natToBits)
+open CryptoGames (Party)
+open CryptoGames.CKA (DHFun)
 open CryptoGames.CBC (Plain)
-open CryptoGames.FSAEAD (RatchetSenderState RatchetReceiverState ReceiveResult)
-open CryptoGames.LibsignalSession (Crypto PublicKey IdentityKey SignalMessageProtoCodec
-  SignalMessage SignalHeader maxForwardJumps macLength signalWireCodec ProtoSignalMessage)
+open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey SignalMessage
+  SignalMessageProtoCodec macLength maxForwardJumps signalWireCodec)
 open CryptoGames.LibsignalSM (Fig8Adv lBlank)
-open CryptoGames.Ratchet.LibsignalInst (Salt32 LibsignalCiphertextWithSalt32 LibsignalMsgPublicPart
-  lPubOf lChainPRG)
-open CryptoGames.Ratchet (rootPRNG)
-open CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C)
-open CryptoGames.SM (RecvResult admissibleLastLeakGuesses deliverQuery injectQuery
-  challSimProg privRedBProg simInitC_eval MirrorBoundInv mirrorEnc mirrorDec mirrorDec_mirrorEnc
-  mirrorEnc_mirrorDec mirrorBoundInv_record mirrorBoundInv_accept_take mirrorBoundInv_afterCorr
-  handlerImpl_simHandleC_tr handlerImpl_simHandleC_ch_none handlerImpl_simHandleC_ch_some
-  handlerImpl_simHandleC_dl_trunc handlerImpl_simHandleC_ij_trunc handlerImpl_simHandleC_cr)
-open CryptoGames.SM.Construction (Header PartyState healEpoch)
-open CryptoVerification.LibsignalProtoCodec (WireType emptyProtoSignalMessage
-  protoSignalCodec decodeVarintAux decodeVarint decodeKey skipBytes skipScalar skipField skipGroup
-  mergeBytes mergeUint32 mergeField decodeLoop recursionLimit)
-open CryptoVerification.LibsignalSession (Fig8CostedReds fig8CostedBounds LCt)
-open CryptoVerification.LibsignalSpqrV1 (MlKem Bytes)
-open CryptoVerification.E2E (SessionCostedReductions sessionCostedReductionsBounded
-  ratchetCostBudgetN v1SessionRedsHaltedClamped v1SessionRedsHaltedRaw_eq
-  v1SessionRedsHaltedClamped_eq v1SessionRedsHaltedClamped_bounded)
-open CryptoVerification.E2E.RAM (SessPrimArgs CkaG PrngG FsG Fig8G gameOf runAdv
-  sessionRAMTimeMax sessionWireMin fsQ)
-open ReductionDsl (Sig Ty Var Expr Comp Env Ops Iface GameCodec CostedReduction handlerImpl
-  atomicSig atomicFig8Ops ckaStT ckaStV fig8HdrT fig8CtT fig8CtV fig8StT fig8StV
-  lpubT lpubV lpubOfV wireSaltCtT wireSaltCtV slotAdT lctT lctV lctOfV
-  fsSendStT fsSendStV fsSendStOfV fsRecvStT fsRecvStV fsRecvStOfV
-  fsRrT fsRrEnc fsRrDec smRrT smRrEnc PlainT FSAEADTag SMTag ckaTargetIface prngTargetIface
-  fsaeadHeaderIface fig8SmIface fig8SmCodec fsaeadPubCodec)
-open Computational.Proofs.ReductionDsl.Fig8Atomic (dhSchemeFb fsAtomicB boolToParty_partyToBool
-  lpubOfV_lpubV fig8CtOfV_fig8CtV)
-open Computational.Proofs.ReductionDsl.MacroLift (mapTy toVal mapEnvAux guardRed guardRed_pos)
-open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxBundle PureAuxAdapters
-  callAdaptR_eval compilePureAuxExpr compilePureAuxComp compilePureAuxRed)
+open CryptoGames.Ratchet.LibsignalInst (LibsignalCiphertextWithSalt32 LibsignalMsgPublicPart lPubOf)
+open CryptoGames.Ratchet.LibsignalSim (Fig8C Fig8St)
+open CryptoGames.SM (MirrorBoundInv RecvResult handlerImpl_simHandleC_ch_some
+  handlerImpl_simHandleC_cr handlerImpl_simHandleC_dl_trunc handlerImpl_simHandleC_ij_trunc
+  handlerImpl_simHandleC_tr mirrorBoundInv_accept_take mirrorBoundInv_afterCorr
+  mirrorBoundInv_record mirrorDec mirrorEnc mirrorEnc_mirrorDec privRedBProg simInitC_eval)
+open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
+open CryptoVerification.LibsignalSpqrV1 (Bytes)
+open CryptoVerification.E2E (ratchetCostBudgetN)
+open CryptoVerification.E2E.RAM (Fig8G sessionRAMTimeMax)
+open ReductionDsl (Comp CostedReduction Env Expr GameCodec Iface Ops PlainT SMTag Sig Ty atomicSig
+  ckaStV fig8CtV fig8SmCodec fig8SmIface fig8StV fsRecvStV fsSendStV handlerImpl lctV lpubT lpubV
+  smRrEnc wireSaltCtV)
+open Computational.Proofs.ReductionDsl.Fig8Atomic (boolToParty_partyToBool fig8CtOfV_fig8CtV
+  lpubOfV_lpubV)
+open Computational.Proofs.ReductionDsl.MacroLift (guardRed guardRed_pos mapEnvAux mapTy toVal)
+open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxAdapters PureAuxBundle
+  callAdaptR_eval compilePureAuxComp compilePureAuxRed)
 open Computational.Proofs.SessionCostedFig8.QuerySubsumes (QuerySubsumes)
-open Computational.Proofs.SessionCostedFig8.Bundles (fig8RedsInst compileSmAtomic
-  compileCkaAtomic compilePrngAtomic compileFsAtomic smPureAuxBundle ckaPureAuxBundle
-  prngPureAuxBundle fsPureAuxBundle smToFig8Adapters ckaToFig8Adapters fSortSM toDenSM
-  fSortCKA toDenCKA fig8SplitIn_eval smOpMacro_eval ckaOpMacro_eval fig8AdaptQ_eval_sm
-  fig8AdaptR_eval_sm fig8AdaptQ_eval_cka fig8AdaptR_eval_cka smPureAuxBundle_samp_eval
-  smPureAuxBundle_query_eval fsPureAuxBundle_samp_querySubsumes
-  fsPureAuxBundle_query_eval querySubsumes_liftP_of_support_subset)
-open Computational.Proofs.SessionCostedFig8.BundlesEval (compileSmAtomic_eval)
-open Computational.Proofs.SessionCostedHalt (qepClamp clampFig8CostedReds clampSessionCostedReductions
-  clampSessionCostedReductionFamily dummyFig8CostedReds dummyFig8SmRed)
-open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_unit_len encode_bool_len
-  encode_bitvec_len encode_party_len encode_option_none_len encode_option_some_len
-  encode_option_len_le encode_prod_len encode_sum_inl_len encode_sum_inr_len
-  encode_list_len_eq encode_list_len_le encode_bv8_list_len encode_plain_len encode_salt32_len)
+open Computational.Proofs.SessionCostedFig8.Bundles (compileSmAtomic fig8AdaptQ_eval_sm
+  fig8AdaptR_eval_sm fig8RedsInst fig8SplitIn_eval smOpMacro_eval smPureAuxBundle
+  smPureAuxBundle_query_eval smPureAuxBundle_samp_eval smToFig8Adapters toDenSM)
+open Computational.Proofs.SessionCostedHalt (dummyFig8SmRed)
+open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_bitvec_len encode_bv8_list_len
+  encode_option_none_len encode_option_some_len encode_plain_len encode_prod_len encode_salt32_len
+  encode_sum_inl_len encode_sum_inr_len)
 open Computational.Proofs.WordRAM.Compile.CompileSim (AllGameQueries)
 open Computational.Proofs.WordRAM.Compile.Interface (ValFitsW)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
-open Computational.Proofs.WordRAM.Session.ClassesInst (qbClasses)
-open Computational.Proofs.WordRAM.Session.DslMaps (dslMaps)
-open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (encode_nat_length_eq
-  encode_nat_length_mono)
-open Computational.Proofs.WordRAM.Session.Fig8Compile (withAtomicSmp fig8ToSessOps
-  Fig8RedParams compileFig8Reds)
-open Computational.Proofs.WordRAM.Session.Fig8LiftCosts (fig8QOutBounds_of_bounded)
-open Computational.Proofs.WordRAM.Session.Fig8LiftCostsClamped (Fig8UnliftSimHoles)
-open Computational.Proofs.WordRAM.Session.Fig8WireBij (fig8SmWireBij ckaWireBij prngWireBij
-  fsaeadHeaderWireBij fig8OfQ fig8ToQ fig8AnsBack fig8AnsFwd fsHdrOfQ fsHdrToQ fsHdrAnsBack
-  fsHdrAnsFwd ckaTarget_fwdU prngTarget_fwdU fsaeadHeader_fwdU fig8Sm_fwdU)
-open Computational.Proofs.WordRAM.Session.LinkInst (natFitClasses sessionClasses pos_of_ramWordWindow)
-open Computational.Proofs.WordRAM.Session.LinkSlices (sessSendMaxF8 sessQueryMaxF8 sessQueryMaxFs
-  sessQueryMaxSlot sessQueryMaxSlot_fits_headroom sessQueryMaxSlot_fits_headroom48
-  fig8QueryFit fig8QueryFit_imp_allGameQueriesFit fig8EqualPubChall queryFitClasses
-  sessionClassesAbs fsAnsCap fig8AnsCap NatLeavesLt sharedWF_fs sharedWF_f8 sharedWF_f8_dflt)
-open Computational.Proofs.WordRAM.Session.MapsCongr (Classes WFits AdvEq AdvEqW advEqW_true_iff
-  ImplWFit Fig8CongrW)
+open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (encode_nat_length_eq)
+open Computational.Proofs.WordRAM.Session.Fig8WireBij (fig8AnsBack fig8OfQ fig8ToQ)
+open Computational.Proofs.WordRAM.Session.LinkSlices (NatLeavesLt fig8AnsCap fig8EqualPubChall
+  fig8QueryFit_imp_allGameQueriesFit sessQueryMaxF8 sessQueryMaxSlot
+  sessQueryMaxSlot_fits_headroom48 sessionClassesAbs sharedWF_f8 sharedWF_f8_dflt)
+open Computational.Proofs.WordRAM.Session.MapsCongr (ImplWFit)
 open Computational.Proofs.WordRAM.Session.NatFieldsFit (Ty.NatLeavesFit natFieldsFit)
-open Computational.Proofs.WordRAM.Session.OuterDFCongrW (DslRedWFit dsl_congrW
-  compileFig8Adv_congrW_at allGameQueries_and allGameQueries_mono)
+open Computational.Proofs.WordRAM.Session.OuterDFCongrW (DslRedWFit allGameQueries_and)
 open Computational.Proofs.WordRAM.Session.SessPresNatFitProofs (lt_two_pow_of_ramWidthOK)
 
 namespace Computational.Proofs.WordRAM.Session.Fig8WFitBase
@@ -265,30 +144,14 @@ theorem fig8AnsCap_lt_two_pow {ℓ w n qep q : ℕ}
     (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) (g : SMTag) :
     fig8AnsCap ℓ q n g < 2 ^ w := by
+  have hSlot := sessQueryMaxSlot_fits_headroom48 hWin hℓ hW
+  have hw1 : 1 ≤ 1024 * w := by have := hWin.1; omega
   cases g with
-  | cr =>
-      dsimp only [fig8AnsCap]
-      exact fig8AnsCap_cr_lt_two_pow hW
+  | cr => exact fig8AnsCap_cr_lt_two_pow hW
   | tr | ch =>
-      have hSlot := sessQueryMaxSlot_fits_headroom48 hWin hℓ hW
-      have hw64 : 64 ≤ w := hWin.1
-      have hle : 48 * ℓ + 2 ^ 25 + 2 ^ 16 ≤
-          1024 * w * (sessQueryMaxSlot ℓ n + 48 * ℓ + 2 ^ 25 + 2 ^ 16) := by
-        unfold sessQueryMaxSlot
-        have hw1 : 1 ≤ 1024 * w := by omega
-        nlinarith
-      dsimp only [fig8AnsCap]
-      exact lt_of_le_of_lt hle hSlot
+      exact lt_of_le_of_lt (by unfold fig8AnsCap sessQueryMaxSlot; nlinarith) hSlot
   | dl | ij =>
-      have hSlot := sessQueryMaxSlot_fits_headroom48 hWin hℓ hW
-      have hw64 : 64 ≤ w := hWin.1
-      have hle : 2 * n + 48 * ℓ + 2 ^ 25 + 2 ^ 16 ≤
-          1024 * w * (sessQueryMaxSlot ℓ n + 48 * ℓ + 2 ^ 25 + 2 ^ 16) := by
-        unfold sessQueryMaxSlot
-        have hw1 : 1 ≤ 1024 * w := by omega
-        nlinarith
-      dsimp only [fig8AnsCap]
-      exact lt_of_le_of_lt hle hSlot
+      exact lt_of_le_of_lt (by unfold fig8AnsCap sessQueryMaxSlot; nlinarith) hSlot
 
 theorem natToBits_length_le : ∀ (k m : ℕ), m < 2 ^ k → (natToBits m).length ≤ k
   | 0, 0, _ => by simp [natToBits]
@@ -306,7 +169,6 @@ theorem encode_nat_len_le_124_of_lt_two_pow_60 {x : ℕ} (hx : x < 2 ^ 60) :
   rw [encode_nat_length_eq]
   have := natToBits_length_le 60 x hx
   omega
-
 
 /-- Byte conservation for `lPubOf protoSignalCodec`: any parsed `LibsignalMsgPublicPart` has
 `pub.pqmsg.length + (pub.addrs.getD []).length ≤ ct.1.1.length`, so its `BitCodec` encoding is at
@@ -329,45 +191,45 @@ theorem lPubOf_protoSignalCodec_encode_le {ct : LibsignalCiphertextWithSalt32}
     rcases hdec : protoSignalCodec.decode
         (((ct.1.1 ++ List.replicate macLength 0).take
           ((ct.1.1 ++ List.replicate macLength 0).length - macLength)).drop 1) with
-        _ | pm <;> rw [hdec] at htf
-    · simp at htf
-    · dsimp only at htf
-      rcases hrk : pm.ratchetKey with _ | rk <;> rw [hrk] at htf
-      · simp at htf
-      · dsimp only at htf
-        rcases hpk : PublicKey.deserialize rk with _ | srk <;> rw [hpk] at htf
-        · simp at htf
-        · dsimp only at htf
-          rcases hctr : pm.counter with _ | ctr <;> rw [hctr] at htf
-          · simp at htf
-          · dsimp only at htf
-            rcases hct : pm.ciphertext with _ | ctext <;> rw [hct] at htf
-            · simp at htf
-            · simp only [pure, Except.pure, Except.ok.injEq] at htf
-              subst htf
-              have hcons := Computational.Proofs.WordRAM.Session.Fig8ProtoLen.protoSignal_decode_sum_le
-                _ hdec
-              have hslice : (((ct.1.1 ++ List.replicate macLength 0).take
-                  ((ct.1.1 ++ List.replicate macLength 0).length - macLength)).drop 1).length ≤
-                  ct.1.1.length := by
-                simp [macLength]
-              dsimp only [Computational.Proofs.WordRAM.Session.Fig8ProtoLen.protoPayloadSum] at hcons
-              dsimp only [SignalMessage.header]
-              change (BitCodec.encode
-                (pm.previousCounter.getD 0, pm.pqRatchet.getD [], ct.2, pm.addresses)).length ≤ _
-              rw [encode_prod_len, encode_prod_len, encode_prod_len]
-              dsimp only
-              rw [encode_bitvec_len, encode_bv8_list_len, encode_salt32_len]
-              have hpq : (pm.pqRatchet.getD []).length =
-                  Computational.Proofs.WordRAM.Session.Fig8ProtoLen.optBytesLen pm.pqRatchet := by
-                cases pm.pqRatchet <;> rfl
-              have haddr : (BitCodec.encode pm.addresses).length ≤
-                  2 + 9 * Computational.Proofs.WordRAM.Session.Fig8ProtoLen.optBytesLen pm.addresses := by
-                rcases pm.addresses with _ | ad
-                · simp [BitCodec.encode, Computational.Proofs.WordRAM.Session.Fig8ProtoLen.optBytesLen]
-                · simp [encode_option_some_len, encode_bv8_list_len,
-                    Computational.Proofs.WordRAM.Session.Fig8ProtoLen.optBytesLen]; omega
-              omega
+        _ | pm <;> rw [hdec] at htf; · simp at htf
+    dsimp only at htf
+    rcases hrk : pm.ratchetKey with _ | rk <;> rw [hrk] at htf; · simp at htf
+    dsimp only at htf
+    rcases hpk : PublicKey.deserialize rk with _ | srk <;> rw [hpk] at htf; · simp at htf
+    dsimp only at htf
+    rcases hctr : pm.counter with _ | ctr <;> rw [hctr] at htf; · simp at htf
+    dsimp only at htf
+    rcases hct : pm.ciphertext with _ | ctext <;> rw [hct] at htf; · simp at htf
+    simp only [pure, Except.pure, Except.ok.injEq] at htf
+    subst htf
+    have hcons := Computational.Proofs.WordRAM.Session.Fig8ProtoLen.protoSignal_decode_sum_le _ hdec
+    have hslice : (((ct.1.1 ++ List.replicate macLength 0).take
+        ((ct.1.1 ++ List.replicate macLength 0).length - macLength)).drop 1).length ≤
+        ct.1.1.length := by simp [macLength]
+    dsimp only [Computational.Proofs.WordRAM.Session.Fig8ProtoLen.protoPayloadSum] at hcons
+    dsimp only [SignalMessage.header]
+    change (BitCodec.encode (pm.previousCounter.getD 0, pm.pqRatchet.getD [], ct.2, pm.addresses)).length ≤ _
+    rw [encode_prod_len, encode_prod_len, encode_prod_len]
+    dsimp only
+    rw [encode_bitvec_len, encode_bv8_list_len, encode_salt32_len]
+    have hpq : (pm.pqRatchet.getD []).length =
+        Computational.Proofs.WordRAM.Session.Fig8ProtoLen.optBytesLen pm.pqRatchet := by
+      cases pm.pqRatchet <;> rfl
+    have haddr : (BitCodec.encode pm.addresses).length ≤
+        2 + 9 * Computational.Proofs.WordRAM.Session.Fig8ProtoLen.optBytesLen pm.addresses := by
+      rcases pm.addresses with _ | ad
+      · simp [BitCodec.encode, Computational.Proofs.WordRAM.Session.Fig8ProtoLen.optBytesLen]
+      · simp [encode_option_some_len, encode_bv8_list_len,
+          Computational.Proofs.WordRAM.Session.Fig8ProtoLen.optBytesLen]; omega
+    omega
+
+private theorem fig8C_ser_len_le {Pt : Type} [BitCodec Pt] (P : Party) (c : Fig8C Pt) :
+    9 * c.2.2.1.1.length ≤ (BitCodec.encode (P, c)).length := by
+  rw [encode_prod_len, encode_prod_len, encode_prod_len, encode_prod_len, encode_prod_len,
+    encode_prod_len]
+  dsimp only
+  rw [encode_bv8_list_len]
+  omega
 
 /-- Extracting the `Fig8C` wire byte bound and `.nat` bounds from `fig8QIn` on `.dl`. -/
 theorem fig8QIn_dl_bounds {Pt : Type} [BitCodec Pt] [Zero Pt] {ℓ w n : ℕ}
@@ -375,17 +237,10 @@ theorem fig8QIn_dl_bounds {Pt : Type} [BitCodec Pt] [Zero Pt] {ℓ w n : ℕ}
     (hq : fig8QIn Pt ℓ w n (.inl (.inl (.inr (P, c))))) :
     c.1.1 < 2 ^ 60 ∧ c.2.1 < 2 ^ 60 ∧ 9 * c.2.2.1.1.length ≤ sessQueryMaxF8 ℓ n := by
   obtain ⟨hlen, _, _, h60⟩ := hq
-  have hn60 : c.1.1 < 2 ^ 60 ∧ c.2.1 < 2 ^ 60 := by
-    dsimp only [natFieldsFit, fig8SmCodec, fig8CtV, lctV, Ty.NatLeavesFit] at h60
-    exact ⟨h60.2.1.1, h60.2.2.1⟩
-  have hser : 9 * c.2.2.1.1.length ≤ (BitCodec.encode (.inl (.inl (.inr (P, c))) :
-      (Fig8G Pt ℓ).Domain)).length := by
-    rw [encode_sum_inl_len, encode_sum_inl_len, encode_sum_inr_len, encode_prod_len,
-      encode_prod_len, encode_prod_len, encode_prod_len, encode_prod_len, encode_prod_len]
-    dsimp only
-    rw [encode_bv8_list_len]
-    omega
-  exact ⟨hn60.1, hn60.2, hser.trans hlen⟩
+  dsimp only [natFieldsFit, fig8SmCodec, fig8CtV, lctV, Ty.NatLeavesFit] at h60
+  have hser := fig8C_ser_len_le P c
+  rw [encode_sum_inl_len, encode_sum_inl_len, encode_sum_inr_len] at hlen
+  exact ⟨h60.2.1.1, h60.2.2.1, by omega⟩
 
 /-- Extracting the `Fig8C` wire byte bound and `.nat` bounds from `fig8QIn` on `.ij`. -/
 theorem fig8QIn_ij_bounds {Pt : Type} [BitCodec Pt] [Zero Pt] {ℓ w n : ℕ}
@@ -393,17 +248,10 @@ theorem fig8QIn_ij_bounds {Pt : Type} [BitCodec Pt] [Zero Pt] {ℓ w n : ℕ}
     (hq : fig8QIn Pt ℓ w n (.inl (.inr (P, c)))) :
     c.1.1 < 2 ^ 60 ∧ c.2.1 < 2 ^ 60 ∧ 9 * c.2.2.1.1.length ≤ sessQueryMaxF8 ℓ n := by
   obtain ⟨hlen, _, _, h60⟩ := hq
-  have hn60 : c.1.1 < 2 ^ 60 ∧ c.2.1 < 2 ^ 60 := by
-    dsimp only [natFieldsFit, fig8SmCodec, fig8CtV, lctV, Ty.NatLeavesFit] at h60
-    exact ⟨h60.2.1.1, h60.2.2.1⟩
-  have hser : 9 * c.2.2.1.1.length ≤ (BitCodec.encode (.inl (.inr (P, c)) :
-      (Fig8G Pt ℓ).Domain)).length := by
-    rw [encode_sum_inl_len, encode_sum_inr_len, encode_prod_len,
-      encode_prod_len, encode_prod_len, encode_prod_len, encode_prod_len, encode_prod_len]
-    dsimp only
-    rw [encode_bv8_list_len]
-    omega
-  exact ⟨hn60.1, hn60.2, hser.trans hlen⟩
+  dsimp only [natFieldsFit, fig8SmCodec, fig8CtV, lctV, Ty.NatLeavesFit] at h60
+  have hser := fig8C_ser_len_le P c
+  rw [encode_sum_inl_len, encode_sum_inr_len] at hlen
+  exact ⟨h60.2.1.1, h60.2.2.1, by omega⟩
 
 /-- Extracting the message encoding bound `(BitCodec.encode pm).length ≤ sessQueryMaxF8 ℓ n` from
 `fig8QIn` on `.tr`. -/
@@ -412,13 +260,9 @@ theorem fig8QIn_tr_msg_len {Pt : Type} [BitCodec Pt] [Zero Pt] {ℓ w n : ℕ}
     (hq : fig8QIn Pt ℓ w n (.inl (.inl (.inl (.inl (P, pm, r)))))) :
     (BitCodec.encode pm).length ≤ sessQueryMaxF8 ℓ n := by
   have hlen := hq.1
-  have hpm : (BitCodec.encode pm).length ≤
-      (BitCodec.encode (.inl (.inl (.inl (.inl (P, pm, r)))) : (Fig8G Pt ℓ).Domain)).length := by
-    rw [encode_sum_inl_len, encode_sum_inl_len, encode_sum_inl_len, encode_sum_inl_len,
-      encode_prod_len (p := (P, pm, r)), encode_prod_len (p := (pm, r))]
-    dsimp only
-    omega
-  exact hpm.trans hlen
+  rw [encode_sum_inl_len, encode_sum_inl_len, encode_sum_inl_len, encode_sum_inl_len,
+    encode_prod_len (p := (P, pm, r)), encode_prod_len (p := (pm, r))] at hlen
+  dsimp only at hlen; omega
 
 /-- Extracting the message encoding bounds and `m₀.1 = m₁.1` from `fig8QIn` on `.ch`. -/
 theorem fig8QIn_ch_msg_len {Pt : Type} [BitCodec Pt] [Zero Pt] {ℓ w n : ℕ}
@@ -428,15 +272,10 @@ theorem fig8QIn_ch_msg_len {Pt : Type} [BitCodec Pt] [Zero Pt] {ℓ w n : ℕ}
       (BitCodec.encode m₁).length ≤ sessQueryMaxF8 ℓ n ∧
       m₀.1 = m₁.1 := by
   obtain ⟨hlen, heq, _, _⟩ := hq
-  have hm : (BitCodec.encode m₀).length + (BitCodec.encode m₁).length ≤
-      (BitCodec.encode (.inl (.inl (.inl (.inr (P, m₀, m₁, r)))) :
-        (Fig8G Pt ℓ).Domain)).length := by
-    rw [encode_sum_inl_len, encode_sum_inl_len, encode_sum_inl_len, encode_sum_inr_len,
-      encode_prod_len (p := (P, m₀, m₁, r)), encode_prod_len (p := (m₀, m₁, r)),
-      encode_prod_len (p := (m₁, r))]
-    dsimp only
-    omega
-  exact ⟨by omega, by omega, heq⟩
+  rw [encode_sum_inl_len, encode_sum_inl_len, encode_sum_inl_len, encode_sum_inr_len,
+    encode_prod_len (p := (P, m₀, m₁, r)), encode_prod_len (p := (m₀, m₁, r)),
+    encode_prod_len (p := (m₁, r))] at hlen
+  dsimp only at hlen; exact ⟨by omega, by omega, heq⟩
 
 /-- `lBlank ℓ pm` has the exact same `BitCodec.encode` bit-length as `pm`. -/
 theorem encode_lBlank_len {ℓ : ℕ} (pm : LibsignalMsgPublicPart × Plain ℓ) :
@@ -452,14 +291,12 @@ theorem elem_encode_le_list_encode {α : Type} [BitCodec α] :
     ∀ {xs : List α} {x : α}, x ∈ xs → (BitCodec.encode x).length ≤ (BitCodec.encode xs).length
   | _ :: _, _, .head _ => by
       change _ ≤ (true :: (BitCodec.encode _ ++ _)).length
-      simp only [List.length_cons, List.length_append]
-      omega
+      simp only [List.length_cons, List.length_append]; omega
   | y :: rest, x, .tail _ hmem => by
       have ih := elem_encode_le_list_encode hmem
       change _ ≤ (BitCodec.encode rest).length at ih
       change _ ≤ (true :: (BitCodec.encode y ++ BitCodec.encode rest)).length
-      simp only [List.length_cons, List.length_append]
-      omega
+      simp only [List.length_cons, List.length_append]; omega
 
 theorem skippedKeys_len_le_encode (sk : List (ℕ × BitVec 256)) :
     sk.length ≤ (BitCodec.encode sk).length := by
@@ -467,8 +304,7 @@ theorem skippedKeys_len_le_encode (sk : List (ℕ × BitVec 256)) :
   | nil => simp [BitCodec.encode]
   | cons kv rest ih =>
       change (rest.length + 1) ≤ (true :: (BitCodec.encode kv ++ BitCodec.encode rest)).length
-      simp only [List.length_cons, List.length_append]
-      omega
+      simp only [List.length_cons, List.length_append]; omega
 
 theorem mk_hcr {Pt : Type} {ℓ : ℕ} (t : (Fig8G Pt ℓ).Domain) (y : (Fig8G Pt ℓ).Range t)
     (h : ∀ P s (ht : t = .inr P), ht ▸ y = some s → ∀ k > s.tcur, s.vR k = none) :
@@ -509,7 +345,7 @@ theorem sharedWF_f8_of_len_and_nats {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Sa
   have hnl_g := hnl g x h
   subst h
   cases g with
-  | tr =>
+  | tr | ch =>
       rcases y with _ | ⟨⟨ep, T?⟩, idx, ⟨ser, tag⟩, salt⟩
       · trivial
       · dsimp only [fig8SmIface, fig8AnsBack, fig8CtV, lctV, wireSaltCtV, NatLeavesLt,
@@ -519,10 +355,8 @@ theorem sharedWF_f8_of_len_and_nats {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Sa
           change (BitCodec.encode (some ((ep, T?), (idx, ((ser, tag), salt))))).length < 2 ^ w at hCapLt
           rw [encode_option_some_len, encode_prod_len, encode_prod_len, encode_prod_len,
             encode_prod_len, encode_prod_len] at hCapLt
-          dsimp only at hCapLt
-          omega
-        refine ⟨⟨lt_trans hnl_g.1.1 h2_60, ?_⟩, lt_trans hnl_g.2.1 h2_60,
-          ⟨hSerFit, ?_⟩, ?_⟩
+          dsimp only at hCapLt; omega
+        refine ⟨⟨lt_trans hnl_g.1.1 h2_60, ?_⟩, lt_trans hnl_g.2.1 h2_60, ⟨hSerFit, ?_⟩, ?_⟩
         · rcases T? with _ | pt
           · trivial
           · change (BitCodec.encode pt).length < 2 ^ w
@@ -531,29 +365,7 @@ theorem sharedWF_f8_of_len_and_nats {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Sa
           rw [encode_bitvec_len]; exact hSmallFits 64 (by omega)
         · change (BitCodec.encode _).length < 2 ^ w
           rw [encode_bitvec_len]; exact hSmallFits 256 (by omega)
-  | ch =>
-      rcases y with _ | ⟨⟨ep, T?⟩, idx, ⟨ser, tag⟩, salt⟩
-      · trivial
-      · dsimp only [fig8SmIface, fig8AnsBack, fig8CtV, lctV, wireSaltCtV, NatLeavesLt,
-          ValFitsW, aEnc] at hnl_g ⊢
-        have hSerFit : Fits w (BitCodec.encode ser).length := by
-          change (BitCodec.encode ser).length < 2 ^ w
-          change (BitCodec.encode (some ((ep, T?), (idx, ((ser, tag), salt))))).length < 2 ^ w at hCapLt
-          rw [encode_option_some_len, encode_prod_len, encode_prod_len, encode_prod_len,
-            encode_prod_len, encode_prod_len] at hCapLt
-          dsimp only at hCapLt
-          omega
-        refine ⟨⟨lt_trans hnl_g.1.1 h2_60, ?_⟩, lt_trans hnl_g.2.1 h2_60,
-          ⟨hSerFit, ?_⟩, ?_⟩
-        · rcases T? with _ | pt
-          · trivial
-          · change (BitCodec.encode pt).length < 2 ^ w
-            rw [hkPt pt]; exact hSmallFits kPt (by omega)
-        · change (BitCodec.encode tag).length < 2 ^ w
-          rw [encode_bitvec_len]; exact hSmallFits 64 (by omega)
-        · change (BitCodec.encode _).length < 2 ^ w
-          rw [encode_bitvec_len]; exact hSmallFits 256 (by omega)
-  | dl =>
+  | dl | ij =>
       rcases y with _ | (_ | ⟨t', i', m?⟩)
       · trivial
       · trivial
@@ -575,48 +387,7 @@ theorem sharedWF_f8_of_len_and_nats {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Sa
               32 + (BitCodec.encode pqmsg).length + 256 + (BitCodec.encode addrs).length := by
             change (BitCodec.encode (pn, pqmsg, salt, addrs)).length = _
             rw [encode_prod_len, encode_prod_len, encode_prod_len]
-            dsimp only
-            rw [encode_bitvec_len, encode_salt32_len]
-            omega
-          rw [hpubeq] at hCapLt
-          dsimp only [pub0, lpubV, ValFitsW, aEnc]
-          refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩
-          · change (BitCodec.encode pn).length < 2 ^ w
-            rw [encode_bitvec_len]; exact hSmallFits 32 (by omega)
-          · change (BitCodec.encode pqmsg).length < 2 ^ w; omega
-          · change (BitCodec.encode _).length < 2 ^ w
-            rw [encode_bitvec_len]; exact hSmallFits 256 (by omega)
-          · rcases addrs with _ | ad
-            · trivial
-            · rw [encode_option_some_len] at hCapLt
-              change (BitCodec.encode ad).length < 2 ^ w; omega
-          · change (BitCodec.encode plain).length < 2 ^ w
-            rw [encode_plain_len]; exact hSmallFits (8 * ℓ) (by omega)
-  | ij =>
-      rcases y with _ | (_ | ⟨t', i', m?⟩)
-      · trivial
-      · trivial
-      · dsimp only [fig8SmIface, fig8AnsBack, smRrEnc, NatLeavesLt, ValFitsW, aEnc] at hnl_g ⊢
-        refine ⟨lt_trans hnl_g.1 h2_60, lt_trans hnl_g.2.1 h2_60, ?_⟩
-        rcases m? with _ | ⟨⟨pn, pqmsg, salt, addrs⟩, plain⟩
-        · trivial
-        · let pub0 : LibsignalMsgPublicPart :=
-            { pn := pn, pqmsg := pqmsg, salt := salt, addrs := addrs }
-          change (BitCodec.encode (some (RecvResult.accepted t' i'
-            (some (pub0, plain))))).length < 2 ^ w at hCapLt
-          rw [encode_option_some_len] at hCapLt
-          have hrr : BitCodec.encode (RecvResult.accepted t' i' (some (pub0, plain))) =
-              BitCodec.encode (some (t', i', some (pub0, plain))) := rfl
-          rw [hrr, encode_option_some_len, encode_prod_len, encode_prod_len,
-            encode_option_some_len, encode_prod_len] at hCapLt
-          dsimp only at hCapLt
-          have hpubeq : (BitCodec.encode pub0).length =
-              32 + (BitCodec.encode pqmsg).length + 256 + (BitCodec.encode addrs).length := by
-            change (BitCodec.encode (pn, pqmsg, salt, addrs)).length = _
-            rw [encode_prod_len, encode_prod_len, encode_prod_len]
-            dsimp only
-            rw [encode_bitvec_len, encode_salt32_len]
-            omega
+            dsimp only; rw [encode_bitvec_len, encode_salt32_len]; omega
           rw [hpubeq] at hCapLt
           dsimp only [pub0, lpubV, ValFitsW, aEnc]
           refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩
@@ -656,8 +427,7 @@ theorem sharedWF_f8_of_len_and_nats {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Sa
             · rw [hri] at hvr_i
               dsimp only [Option.map, fsRecvStV, NatLeavesLt, ValFitsW, aEnc] at hvr_i ⊢
               have hmem : some rs ∈ (List.range (s.tcur + 1)).map s.vR := by
-                rw [List.mem_map]
-                exact ⟨idx, List.mem_range.mpr (by omega), hri⟩
+                rw [List.mem_map]; exact ⟨idx, List.mem_range.mpr (by omega), hri⟩
               have helen := elem_encode_le_list_encode hmem
               change (BitCodec.encode (some s)).length < 2 ^ w at hCapLt
               rw [encode_option_some_len] at hCapLt
@@ -687,8 +457,7 @@ theorem sharedWF_f8_of_len_and_nats {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Sa
           · dsimp only [ckaStV, ValFitsW, aEnc]
             change (BitCodec.encode pt).length < 2 ^ w
             rw [hkPt pt]; exact hSmallFits kPt (by omega)
-          · dsimp only [ckaStV, ValFitsW, aEnc]
-            exact hbv256 bv
+          · dsimp only [ckaStV, ValFitsW, aEnc]; exact hbv256 bv
         · rcases hcur : s.curCkaMsg with _ | pt
           · trivial
           · dsimp only [ValFitsW, aEnc]
@@ -711,16 +480,16 @@ theorem fig8AnsBack_tr_eq {Pt : Type} [SampleableType Pt] {ℓ : ℕ}
     {x : ((fig8SmIface ℓ Pt).dom .tr).denote}
     (h : ((.inl (.inl (.inl (.inl (P, pm, r))))) : (Fig8G Pt ℓ).Domain) = fig8ToQ ℓ Pt .tr x)
     (res : (Fig8G Pt ℓ).Range (.inl (.inl (.inl (.inl (P, pm, r)))))) :
-    fig8AnsBack ℓ Pt .tr x (h ▸ res) = Option.map fig8CtV res := by
-  exact congrArg (Option.map fig8CtV) (eq_of_heq (fig8Range_eqRec_eq h res))
+    fig8AnsBack ℓ Pt .tr x (h ▸ res) = Option.map fig8CtV res :=
+  congrArg (Option.map fig8CtV) (eq_of_heq (fig8Range_eqRec_eq h res))
 
 theorem fig8AnsBack_ch_eq {Pt : Type} [SampleableType Pt] {ℓ : ℕ}
     {P : Party} {m₀ m₁ : LibsignalMsgPublicPart × Plain ℓ} {r : Option (BitVec 256)}
     {x : ((fig8SmIface ℓ Pt).dom .ch).denote}
     (h : ((.inl (.inl (.inl (.inr (P, m₀, m₁, r))))) : (Fig8G Pt ℓ).Domain) = fig8ToQ ℓ Pt .ch x)
     (res : (Fig8G Pt ℓ).Range (.inl (.inl (.inl (.inr (P, m₀, m₁, r)))))) :
-    fig8AnsBack ℓ Pt .ch x (h ▸ res) = Option.map fig8CtV res := by
-  exact congrArg (Option.map fig8CtV) (eq_of_heq (fig8Range_eqRec_eq h res))
+    fig8AnsBack ℓ Pt .ch x (h ▸ res) = Option.map fig8CtV res :=
+  congrArg (Option.map fig8CtV) (eq_of_heq (fig8Range_eqRec_eq h res))
 
 theorem fig8AnsBack_dl_eq {Pt : Type} [SampleableType Pt] {ℓ : ℕ}
     {P : Party} {c : Fig8C Pt}
@@ -728,10 +497,20 @@ theorem fig8AnsBack_dl_eq {Pt : Type} [SampleableType Pt] {ℓ : ℕ}
     (h : ((.inl (.inl (.inr (P, c)))) : (Fig8G Pt ℓ).Domain) = fig8ToQ ℓ Pt .dl x)
     (res : (Fig8G Pt ℓ).Range (.inl (.inl (.inr (P, c))))) :
     fig8AnsBack ℓ Pt .dl x (h ▸ res) =
-      Option.map (smRrEnc (msgT := .prod lpubT ReductionDsl.PlainT) fun (pub, m) => (lpubV pub, m)) res := by
-  exact congrArg
-    (Option.map (smRrEnc (msgT := .prod lpubT ReductionDsl.PlainT) fun (pub, m) => (lpubV pub, m)))
+      Option.map (smRrEnc (msgT := .prod lpubT PlainT) fun (pub, m) => (lpubV pub, m)) res := by
+  exact congrArg (Option.map (smRrEnc (msgT := .prod lpubT PlainT) fun (pub, m) => (lpubV pub, m)))
     (eq_of_heq (fig8Range_eqRec_eq h res))
+
+private theorem sharedWF_f8_ch_of_optCt {Pt : Type} [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
+    {ℓ w n q : ℕ} {P₂ : Party} {m₀ m₁ : LibsignalMsgPublicPart × Plain ℓ} {r₂ : Option (BitVec 256)}
+    {res : Option (Fig8C Pt)}
+    (hvf : ValFitsW w (aEnc ℓ Pt) ((fig8SmIface ℓ Pt).cod .ch) (Option.map fig8CtV res))
+    (hlen : (BitCodec.encode res).length ≤ fig8AnsCap ℓ q n .ch)
+    (hnl : NatLeavesLt (2 ^ 60) ((fig8SmIface ℓ Pt).cod .ch) (Option.map fig8CtV res)) :
+    sharedWF_f8 Pt ℓ w n q (.inl (.inl (.inl (.inr (P₂, m₀, m₁, r₂))))) res :=
+  ⟨fun g x hEq => (by cases g with | ch => rwa [fig8AnsBack_ch_eq hEq res] | _ => cases hEq),
+   hlen, trivial,
+   fun g x hEq => (by cases g with | ch => rwa [fig8AnsBack_ch_eq hEq res] | _ => cases hEq)⟩
 
 /-- Transfer `sharedWF_f8` from a `.tr` query to a `.ch` query with the exact same answer `res`. -/
 theorem sharedWF_f8_ch_of_tr {Pt : Type} [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
@@ -743,22 +522,11 @@ theorem sharedWF_f8_ch_of_tr {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Sampleabl
   obtain ⟨hvf, hlen, _, hnl⟩ := h
   have hxEq : (.inl (.inl (.inl (.inl (P₁, pm, r₁)))) : (Fig8G Pt ℓ).Domain) =
       fig8ToQ ℓ Pt .tr (ReductionDsl.partyToBool P₁, ((lpubV pm.1, pm.2), r₁)) := by
-    dsimp only [fig8ToQ, fig8SmIface]
-    rw [boolToParty_partyToBool, lpubOfV_lpubV]
-  refine ⟨fun g x hEq => ?_, ?_, trivial, fun g x hEq => ?_⟩
-  · cases g with
-    | ch =>
-        have hvf0 := hvf .tr _ hxEq
-        rw [fig8AnsBack_tr_eq hxEq res] at hvf0
-        rwa [fig8AnsBack_ch_eq hEq res]
-    | _ => cases hEq
-  · simpa [fig8OfQ, fig8AnsCap, OracleRangeCodec.codec] using hlen
-  · cases g with
-    | ch =>
-        have hnl0 := hnl .tr _ hxEq
-        rw [fig8AnsBack_tr_eq hxEq res] at hnl0
-        rwa [fig8AnsBack_ch_eq hEq res]
-    | _ => cases hEq
+    dsimp only [fig8ToQ, fig8SmIface]; rw [boolToParty_partyToBool, lpubOfV_lpubV]
+  exact sharedWF_f8_ch_of_optCt
+    (by have h0 := hvf .tr _ hxEq; rwa [fig8AnsBack_tr_eq hxEq res] at h0)
+    (by simpa [fig8OfQ, fig8AnsCap, OracleRangeCodec.codec] using hlen)
+    (by have h0 := hnl .tr _ hxEq; rwa [fig8AnsBack_tr_eq hxEq res] at h0)
 
 /-- Transfer `sharedWF_f8` between two `.ch` queries with the exact same answer `res`. -/
 theorem sharedWF_f8_ch_of_ch {Pt : Type} [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
@@ -771,22 +539,11 @@ theorem sharedWF_f8_ch_of_ch {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Sampleabl
   have hxEq : (.inl (.inl (.inl (.inr (P₁, m₀, m₁, r₁)))) : (Fig8G Pt ℓ).Domain) =
       fig8ToQ ℓ Pt .ch (ReductionDsl.partyToBool P₁,
         (lpubV m₀.1, m₀.2), (lpubV m₁.1, m₁.2), r₁) := by
-    dsimp only [fig8ToQ, fig8SmIface]
-    rw [boolToParty_partyToBool, lpubOfV_lpubV, lpubOfV_lpubV]
-  refine ⟨fun g x hEq => ?_, ?_, trivial, fun g x hEq => ?_⟩
-  · cases g with
-    | ch =>
-        have hvf0 := hvf .ch _ hxEq
-        rw [fig8AnsBack_ch_eq hxEq res] at hvf0
-        rwa [fig8AnsBack_ch_eq hEq res]
-    | _ => cases hEq
-  · simpa [fig8OfQ, fig8AnsCap, OracleRangeCodec.codec] using hlen
-  · cases g with
-    | ch =>
-        have hnl0 := hnl .ch _ hxEq
-        rw [fig8AnsBack_ch_eq hxEq res] at hnl0
-        rwa [fig8AnsBack_ch_eq hEq res]
-    | _ => cases hEq
+    dsimp only [fig8ToQ, fig8SmIface]; rw [boolToParty_partyToBool, lpubOfV_lpubV, lpubOfV_lpubV]
+  exact sharedWF_f8_ch_of_optCt
+    (by have h0 := hvf .ch _ hxEq; rwa [fig8AnsBack_ch_eq hxEq res] at h0)
+    (by simpa [fig8OfQ, fig8AnsCap, OracleRangeCodec.codec] using hlen)
+    (by have h0 := hnl .ch _ hxEq; rwa [fig8AnsBack_ch_eq hxEq res] at h0)
 
 /-- Erasing the message payload (`some m' ↦ none`) in an accepted `.dl` answer preserves `sharedWF_f8`. -/
 theorem sharedWF_f8_dl_erase_msg {Pt : Type} [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
@@ -820,9 +577,7 @@ theorem sharedWF_f8_dl_erase_msg {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Sampl
     · omega
     · rw [encode_option_none_len, encode_option_some_len]; omega
   · cases g with
-    | dl =>
-        rw [fig8AnsBack_dl_eq hEq _]
-        exact ⟨hnl0.1, hnl0.2.1, trivial⟩
+    | dl => rw [fig8AnsBack_dl_eq hEq _]; exact ⟨hnl0.1, hnl0.2.1, trivial⟩
     | _ => cases hEq
 
 end SharedWFHelpers
@@ -855,15 +610,11 @@ theorem AllWFPaths.mono {ιW α : Type} {W : OracleSpec ιW}
     (h : AllWFPaths WF_W P oa) :
     AllWFPaths WF_W Q oa := by
   induction oa using OracleComp.inductionOn with
-  | pure a =>
-      simp only [AllWFPaths, construct_pure] at h ⊢
-      exact hPQ a h
+  | pure a => simp only [AllWFPaths, construct_pure] at h ⊢; exact hPQ a h
   | query_bind q _ ih =>
       rcases q with u | t
-      · simp only [AllWFPaths, construct_query_bind] at h ⊢
-        exact fun v => ih v (h v)
-      · simp only [AllWFPaths, construct_query_bind] at h ⊢
-        exact fun y hy => ih y (h y hy)
+      · simp only [AllWFPaths, construct_query_bind] at h ⊢; exact fun v => ih v (h v)
+      · simp only [AllWFPaths, construct_query_bind] at h ⊢; exact fun y hy => ih y (h y hy)
 
 theorem AllWFPaths.bind {ιW α β : Type} {W : OracleSpec ιW}
     {WF_W : ∀ t : W.Domain, W.Range t → Prop} {P : α → Prop} {Q : β → Prop}
@@ -872,9 +623,7 @@ theorem AllWFPaths.bind {ιW α β : Type} {W : OracleSpec ιW}
     (hf : ∀ a, P a → AllWFPaths WF_W Q (f a)) :
     AllWFPaths WF_W Q (oa >>= f) := by
   induction oa using OracleComp.inductionOn with
-  | pure a =>
-      simp only [AllWFPaths, construct_pure, pure_bind] at hoa ⊢
-      exact hf a hoa
+  | pure a => simp only [AllWFPaths, construct_pure, pure_bind] at hoa ⊢; exact hf a hoa
   | query_bind q _ ih =>
       rcases q with u | t
       · simp only [AllWFPaths, bind_assoc, construct_query_bind] at hoa ⊢
@@ -895,9 +644,7 @@ theorem AllWFPaths.liftM_probComp {ιW α : Type} {W : OracleSpec ιW}
     (p : ProbComp α) (hp : ∀ a ∈ support p, Post a) :
     AllWFPaths WF_W Post (liftM p : OracleComp (unifSpec + W) α) := by
   induction p using OracleComp.inductionOn with
-  | pure a =>
-      simp only [liftM_pure]
-      exact AllWFPaths.pure (hp a (by simp))
+  | pure a => simp only [liftM_pure]; exact AllWFPaths.pure (hp a (by simp))
   | query_bind n mx ih =>
       simp only [liftM_bind]
       change AllWFPaths WF_W Post
@@ -928,15 +675,10 @@ theorem AllWFPaths.of_querySubsumes {ιW α : Type} {W : OracleSpec ιW}
     AllWFPaths WF_W Post oa₁ := by
   induction hsub with
   | ret a => exact h₂
-  | coin_l n k₁ oa₂ _ ih =>
-      rw [AllWFPaths, construct_query_bind]
-      exact fun u => ih u h₂
-  | coin_r oa₁ n k₂ u _ ih =>
-      rw [AllWFPaths, construct_query_bind] at h₂
-      exact ih (h₂ u)
+  | coin_l n k₁ oa₂ _ ih => rw [AllWFPaths, construct_query_bind]; exact fun u => ih u h₂
+  | coin_r oa₁ n k₂ u _ ih => rw [AllWFPaths, construct_query_bind] at h₂; exact ih (h₂ u)
   | game q k₁ k₂ _ ih =>
-      rw [AllWFPaths, construct_query_bind] at h₂ ⊢
-      exact fun r hr => ih r (h₂ r hr)
+      rw [AllWFPaths, construct_query_bind] at h₂ ⊢; exact fun r hr => ih r (h₂ r hr)
 
 /-- Evaluating an `AllWFPaths WF_W Post` computation under any `ImplWFit WF_W impl Inv` preserves
 `Inv` and establishes `Post` on all reachable support elements. -/
@@ -952,16 +694,14 @@ theorem AllWFPaths.support_simulateQ {ιW α σ : Type} {W : OracleSpec ιW}
       simp only [AllWFPaths, construct_pure] at hoa
       intro q hq
       simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hq
-      subst hq
-      exact ⟨hoa, hs⟩
+      subst hq; exact ⟨hoa, hs⟩
   | query_bind qy mx ih =>
       rcases qy with u | t
       · simp only [AllWFPaths, construct_query_bind] at hoa
         intro q hq
         rw [run_simulateQ_query_bind, mem_support_bind_iff] at hq
         obtain ⟨⟨v, s₁⟩, hv, hq⟩ := hq
-        have hs₁ := hFit.coin_inv u s hs (v, s₁) hv
-        exact ih v (hoa v) hs₁ q hq
+        exact ih v (hoa v) (hFit.coin_inv u s hs (v, s₁) hv) q hq
       · simp only [AllWFPaths, construct_query_bind] at hoa
         intro q hq
         rw [run_simulateQ_query_bind, mem_support_bind_iff] at hq
@@ -1014,13 +754,11 @@ theorem dslRedWFit_dummyFig8SmRed {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Deci
     (Q_in : (Fig8G Pt ℓ).Domain → Prop) :
     DslRedWFit WF_W (sharedWF_f8 Pt ℓ w n q) Q_in qF
       (dummyFig8SmRed ℓ C Dh encPt encT lam I) := by
-  refine DslRedWFit.of_allWFPaths (sharedWF_f8_default ℓ w n q) (fun _ _ => True) ?_ ?_
-  · exact AllWFPaths.pure trivial
-  · intro _ _ t _ _ _
-    change AllWFPaths WF_W _ (Pure.pure (((fig8SmCodec ℓ Pt).rdec t (.inl none)), ()))
-    refine AllWFPaths.pure ⟨?_, trivial⟩
-    rcases t with (((_ | _) | _) | _) | _ <;> exact sharedWF_f8_dflt ℓ w n q _
-
+  refine DslRedWFit.of_allWFPaths (sharedWF_f8_default ℓ w n q) (fun _ _ => True)
+    (AllWFPaths.pure trivial) (fun _ _ t _ _ _ => ?_)
+  change AllWFPaths WF_W _ (Pure.pure (((fig8SmCodec ℓ Pt).rdec t (.inl none)), ()))
+  refine AllWFPaths.pure ⟨?_, trivial⟩
+  rcases t with (((_ | _) | _) | _) | _ <;> exact sharedWF_f8_dflt ℓ w n q _
 
 /-- Step-level `DslRedWFit` transfer across `compilePureAuxRed M Ad R` via `QuerySubsumes`. -/
 theorem dslRedWFit_compilePureAuxRed {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
@@ -1065,29 +803,22 @@ theorem dslRedWFit_compilePureAuxRed {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ :
   refine DslRedWFit.of_allWFPaths hdflt
     (fun k s₂ => ∃ s₁ : R.σ.denote, s₂ = mkSt s₁ ∧ InvR k s₁) ?_ ?_
   · have hInitSub :
-        QuerySubsumes
-          (R₂.init.eval (.cons () .nil))
-          ((fun (p : (Ty.unit.prod R.σ).denote) =>
-            ((), mkSt p.2)) <$> R.init.eval (.cons () .nil)) := by
+        QuerySubsumes (R₂.init.eval (.cons () .nil))
+          ((fun (p : (Ty.unit.prod R.σ).denote) => ((), mkSt p.2)) <$> R.init.eval (.cons () .nil)) := by
       simp only [R₂, compilePureAuxRed, Comp.eval, pure_bind, Expr.eval, Env.get, hSplitIn]
       rw [Comp.wkTop2_eval]
       change QuerySubsumes
-        (do
-          let x ← (compilePureAuxComp M R.init).eval (mapEnvAux M.fSort toDen aux₀ (.cons () .nil))
-          _)
-        _
+        (do let x ← (compilePureAuxComp M R.init).eval (mapEnvAux M.fSort toDen aux₀ (.cons () .nil)); _) _
       rw [map_eq_bind_pure_comp, Function.comp_def]
       refine ((QuerySubsumes.compilePureAuxComp_querySubsumes M toDen aux₀ hOp hSamp hQuery R.init
         (.cons () .nil)).bind fun _ => .refl _).trans ?_
       rw [bind_map_left]
       exact QuerySubsumes.of_eq (bind_congr fun _ => rfl)
-    exact AllWFPaths.of_querySubsumes hInitSub
-      (hInit.map fun p hp => ⟨p.2, rfl, hp⟩)
+    exact AllWFPaths.of_querySubsumes hInitSub (hInit.map fun p hp => ⟨p.2, rfl, hp⟩)
   · intro k hk t ht s₂ ⟨s₁, hs₂, hs₁⟩
     subst hs₂
     have hStepSub :
-        QuerySubsumes
-          ((R₂.impl (.inr t)).run (mkSt s₁))
+        QuerySubsumes ((R₂.impl (.inr t)).run (mkSt s₁))
           (Prod.map id mkSt <$> (R.impl (.inr t)).run s₁) := by
       simp only [R₂, CostedReduction.impl, handlerImpl, StateT.run_mk,
         compilePureAuxRed, Comp.eval, pure_bind, Expr.eval, Env.get, mkSt]
@@ -1112,8 +843,7 @@ theorem dslRedWFit_compilePureAuxRed {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ :
       refine QuerySubsumes.of_eq (bind_congr fun p => ?_)
       simp only [pure_bind, map_pure, Prod.map, id_eq, toVal]
       congr 1; congr 1
-      rw [callAdaptR_eval]
-      exact hAdaptR t p.1
+      rw [callAdaptR_eval]; exact hAdaptR t p.1
     exact AllWFPaths.of_querySubsumes hStepSub
       ((hStep k hk t ht s₁ hs₁).map fun p ⟨hwf, hinv⟩ => ⟨hwf, p.2, rfl, hinv⟩)
 
@@ -1125,7 +855,6 @@ section GroupA
 
 variable {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
   {ℓ w n qep q : ℕ}
-
 
 /-- Semantic `DslRedWFit` for `(fig8RedsInst ...).privRedB i` at `fig8QIn Pt ℓ w n`. -/
 theorem fig8RedsInst_privRedB_dslRedWFit
@@ -1156,16 +885,12 @@ theorem fig8RedsInst_privRedB_dslRedWFit
   · dsimp only [privRedBProg]
     rw [simInitC_eval]
     refine (AllWFPaths.liftM_probComp (sharedWF_f8 Pt ℓ w n q) ($ᵗ Bool)
-      (fun _ _ => trivial)).bind fun b _ => ?_
-    refine AllWFPaths.pure ?_
-    simp [MirrorBoundInv]
+      (fun _ _ => trivial)).bind fun b _ => AllWFPaths.pure (by simp [MirrorBoundInv])
   · intro k hk t _ v hInv
     set st := mirrorDec v
     have hv : v = mirrorEnc st := (mirrorEnc_mirrorDec v).symm
-    have hTrans : st.trans.length ≤ q := by
-      have : st.trans.length + (k + 1) ≤ q := hInv.1; omega
-    have hChall : st.chall.length ≤ q := by
-      have : st.chall.length + (k + 1) ≤ q := hInv.2; omega
+    have hTrans : st.trans.length ≤ q := by have : st.trans.length + (k + 1) ≤ q := hInv.1; omega
+    have hChall : st.chall.length ≤ q := by have : st.chall.length + (k + 1) ≤ q := hInv.2; omega
     have hInv0 : MirrorBoundInv (Key := Unit) (St := Fig8St Pt) (St₂ := Unit)
         (Coins := BitVec 256) (RCoins := Unit) q k (mirrorEnc st) := by
       rw [← hv]; exact hInv.mono (Nat.le_succ k)
@@ -1178,11 +903,9 @@ theorem fig8RedsInst_privRedB_dslRedWFit
       refine (AllWFPaths.query_inr (sharedWF_f8 Pt ℓ w n q)
         (.inl (.inl (.inl (.inl (P, msg, r)))))).bind fun res hres => ?_
       rcases res with _ | ct
-      · simp only [StateT.run_pure, map_pure, Prod.map]
-        exact AllWFPaths.pure ⟨hres, hInv0⟩
+      · simp only [StateT.run_pure, map_pure, Prod.map]; exact AllWFPaths.pure ⟨hres, hInv0⟩
       · rcases hep : st.epMgmt (2 + 1) qep_c P r.isSome with _ | s₁
-        · simp only [StateT.run_pure, map_pure, Prod.map]
-          exact AllWFPaths.pure ⟨hres, hInv0⟩
+        · simp only [StateT.run_pure, map_pure, Prod.map]; exact AllWFPaths.pure ⟨hres, hInv0⟩
         · exact AllWFPaths.pure ⟨hres, mirrorBoundInv_record _ hInv hep⟩
     · rw [show (((privRedBProg _ _ _ _).impl (.inr (.inl (.inl (.inl (.inr (P, m₀, m₁, r))))))).run (mirrorEnc st)) = _ from
         handlerImpl_simHandleC_ch_some q (2 + 1) qep_c i st P m₀ m₁ r]
@@ -1204,13 +927,7 @@ theorem fig8RedsInst_privRedB_dslRedWFit
             · simp only [StateT.run_pure, map_pure, Prod.map]
               exact AllWFPaths.pure ⟨sharedWF_f8_dflt ℓ w n q _, hInv0⟩
             · exact AllWFPaths.pure ⟨sharedWF_f8_ch_of_ch hres, mirrorBoundInv_record _ hInv hep⟩
-          · by_cases hlt : s₁.epoch P < i
-            · simp only [hti, hlt, ↓reduceIte]
-              refine (AllWFPaths.query_inr (sharedWF_f8 Pt ℓ w n q) _).bind fun res hres => ?_
-              rcases res with _ | ct
-              · simp only [StateT.run_pure, map_pure, Prod.map]
-                exact AllWFPaths.pure ⟨sharedWF_f8_dflt ℓ w n q _, hInv0⟩
-              · exact AllWFPaths.pure ⟨sharedWF_f8_ch_of_tr hres, mirrorBoundInv_record _ hInv hep⟩
+          · by_cases hlt : s₁.epoch P < i <;>
             · simp only [hti, hlt, ↓reduceIte]
               refine (AllWFPaths.query_inr (sharedWF_f8 Pt ℓ w n q) _).bind fun res hres => ?_
               rcases res with _ | ct

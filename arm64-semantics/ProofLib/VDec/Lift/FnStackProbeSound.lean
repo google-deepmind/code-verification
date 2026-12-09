@@ -27,7 +27,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## 1. Flags-Irrelevance & Step-Metadata Helpers -/
 
@@ -585,7 +585,7 @@ private theorem cmp_sp_lim_z_flag {lay : FrameLayout} {rb0 : MachineRegs}
   have hfs_le : lay.frameSize ≤ 1048576 := by
     unfold FrameLayout.checkValid at hvalid
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hvalid
-    exact hvalid.1.2
+    omega
   have hsub : (rb0.sp + BitVec.ofInt 64 probeOff) - (rb0.sp + BitVec.ofInt 64 limOff) =
       BitVec.ofNat 64 (m * stepBytes) := by
     have h1 : (rb0.sp + BitVec.ofInt 64 probeOff) - (rb0.sp + BitVec.ofInt 64 limOff) =

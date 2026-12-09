@@ -45,10 +45,10 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAllocRatchet2a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac GName MachineRegs StackBelow SepProp SepPersistent Entails
+open AtomSep (AbiSpec AbiCallOk Dfrac GName MachineRegs StackBelow SepProp SepPersistent Entails
   Reaches ReachesAt regsOwn emp ptsTo ptsToU32 ptsToUninit sepExists_mono sepExists_sepConj_left
   sepConj_assoc sepConj_mono_left sepConj_mono_right)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt memmoveInBufSpec)
 open VerifiedLibraries.Mallocng (MallocngIface MallocngPlacement MallocngBlock mkMallocngIfaceGib2
   mallocNonOomSpec reallocNullNonOomSpec reallocGrowSpec freeBudgetSpec)
@@ -413,8 +413,8 @@ theorem pooled_advance_chain_loop_at_360 {onExit : ProcessOutcome → Prop}
     intro _
     refine sepConj_mono_right _ (sepExists_mono fun r50c => sepExists_mono fun mkCapF =>
       sepExists_mono fun pa1 => sepExists_mono fun sa1 => ?_)
-    refine Carbon.pure_sepConj_elim_left fun ⟨hregsF, _⟩ => ?_
-    refine Carbon.pure_sepConj_intro_left ⟨hregsF, trivial⟩ ?_
+    refine AtomSep.pure_sepConj_elim_left fun ⟨hregsF, _⟩ => ?_
+    refine AtomSep.pure_sepConj_intro_left ⟨hregsF, trivial⟩ ?_
     dsimp only [StepIterStateGen, heapAt]
     have hexit : (RatchetPoolHeap γ pl gid0 paFloor saFloor 0 pa1 sa1 ∗ heapFrame) ⊢ m.Heap paFloor saFloor :=
       sepConj_mono_left heapFrame

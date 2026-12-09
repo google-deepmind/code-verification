@@ -47,9 +47,9 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsCbdR
 
 open Arm64 (leBytes128 word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac Entails MachineRegs Reaches SepProp StackBelow ptsTo ptsTo_append
+open AtomSep (Dfrac Entails MachineRegs Reaches SepProp StackBelow ptsTo ptsTo_append
   ptsToUninit regsOwn sepConj_mono_left subPState)
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement RODataAtomLoaded relocSiteAt step_atom_pure_noReloc)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement RODataAtomLoaded relocSiteAt step_atom_pure_noReloc)
 open CryptoGames.MLKEM (bytesToPoly16 polyNtt)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
@@ -311,9 +311,9 @@ theorem step_encaps_cbd_r {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   dsimp only [Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
   have hcz : Kyber1024LoadedCtx pl ⊢
       CodeAtomLoaded kyberEncapsNeonAtom pl ∗ RODataAtomLoaded zetaAtom pl ∗ Kyber1024LoadedCtx pl := by
-    have h1 := Carbon.extract_pers (ctx_encNeon pl)
-    have h2 := Carbon.extract_pers (ctx_zeta pl)
-    refine Entails.trans h1 (Entails.trans (Carbon.sepConj_mono_right _ h2) ?_); sep_perm
+    have h1 := AtomSep.extract_pers (ctx_encNeon pl)
+    have h2 := AtomSep.extract_pers (ctx_zeta pl)
+    refine Entails.trans h1 (Entails.trans (AtomSep.sepConj_mono_right _ h2) ?_); sep_perm
   refine Reaches.mono_pre
     (Entails.trans (sepConj_mono_left _ hcz) (by sep_cancel; exact Entails.refl _))
     (step_enc_rhat_iter 0 (by decide) rb2 hsp_al hcst2 hsp2 hx1_2 hx8_2 hx17_2 hx19_2 hx20_2 hx29_2 hp0_l
@@ -331,8 +331,8 @@ theorem step_encaps_cbd_r {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (step_enc_rhat_iter 3 (by decide) rb5 hsp_al hcst5 hsp5 hx1_5 hx8_5 hx17_5 hx19_5 hx20_5 hx29_5 hp3_l
       fun rb6 rHatBs3 _ hsp6 _ _ _ _ hx20_6 hx29_6 hl3 hb3 hr3 => ?_)
   simp only [show ¬(3 < 3) by decide, ↓reduceIte, Nat.reduceMul, Nat.reduceAdd]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right (CodeAtomLoaded kyberEncapsNeonAtom pl) _) ?_
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right (RODataAtomLoaded zetaAtom pl) _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right (CodeAtomLoaded kyberEncapsNeonAtom pl) _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right (RODataAtomLoaded zetaAtom pl) _) ?_
   refine forget_ptsTo_at (addr := spF + 0x6a0#64)
     (bs := leBytes128 0x07060706030203020504050401000100#128) ?_
   refine forget_ptsTo_at (addr := spF + 0x6b0#64)
@@ -341,7 +341,7 @@ theorem step_encaps_cbd_r {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   refine forget_ptsTo_at (addr := spF + 0x7160#64) (bs := prf1) ?_
   refine forget_ptsTo_at (addr := spF + 0x71e0#64) (bs := prf2) ?_
   refine forget_ptsTo_at (addr := spF + 0x7260#64) (bs := prf3) ?_
-  rw [Carbon.length_leBytes128, Carbon.length_leBytes128, hp0_l, hp1_l, hp2_l, hp3_l]
+  rw [AtomSep.length_leBytes128, AtomSep.length_leBytes128, hp0_l, hp1_l, hp2_l, hp3_l]
   refine merge_uninit_sp spF 0x6b0 16 0x190 0x6c0 0x1a0 rfl rfl (by decide) ?_
   refine merge_uninit_sp spF 0x6a0 16 0x1a0 0x6b0 0x1b0 rfl rfl (by decide) ?_
   refine merge_uninit_sp spF 0x5d0 0xd0 0x1b0 0x6a0 0x280 rfl rfl (by decide) ?_

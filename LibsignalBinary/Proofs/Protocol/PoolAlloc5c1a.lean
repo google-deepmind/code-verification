@@ -18,6 +18,7 @@ public import LibsignalBinary.Proofs.Protocol.PoolAlloc5c1 -- proof-setup: allow
 import LibsignalBinary.Proofs.Protocol.PoolAlloc1
 import LibsignalBinary.Proofs.Protocol.PoolAlloc4d
 import GeneratedLean.RuntimeAtoms
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Pooled `malloc` / `rust_alloc` & `realloc` / `rust_realloc` Contracts (`Protocol.PoolAlloc5c1a`)
@@ -37,10 +38,10 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAlloc5c1a
 
 open Arm64 (USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails GName AbiSpec AbiCallOk Reaches
+open AtomSep (SepProp SepPersistent Entails GName AbiSpec AbiCallOk Reaches
   StackBelow VaGranularity ptsTo ptsToUninit regsOwn pure_elim pure_intro sepConj_elim_left
   pure_sepConj_elim_left pure_sepConj_intro_left sepConj_mono_right)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngDepsIfaceAt MallocngBlock MallocngHeapPAt
   Gib2IfacePred maxMallocReqAt maxMallocReqAt_gib2 maxMmapSlotReqAt_gib2
@@ -105,6 +106,7 @@ theorem malloc_deserHeap0_req_sym_ok {onExit : ProcessOutcome → Prop} {pl : Li
     (reqCond := (· = req)) (γ := γ) hplM
     (MallocngDepsIfaceAt.ofMuslAllocVmaDeps muslDeps) hm ?_ ?_ ?_
     (hmeta_guard := fun _ _ _ _ _ _ _ _ _ _ => trivial)
+    (hva_guard := by intros; trivial)
   · intro st pe se r hr1 _ hreq_eq _ hP
     subst hreq_eq
     obtain ⟨hpe, hse⟩ := deserPoolPred_pe_se_floor hP
@@ -145,15 +147,7 @@ theorem malloc_deserHeap0_req_sym_ok {onExit : ProcessOutcome → Prop} {pl : Li
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys req) (remSlots6400 - poolAllocSlots6400 req)
 
-@[simp] theorem rdlAllocDeserReqSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (gid0 ma0 m0 paFloor saFloor req remPhys remSlots6400 : Nat) :
-    (rdlAllocDeserReqSpec γ pl gid0 ma0 m0 paFloor saFloor req remPhys remSlots6400).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rdlAllocDeserReqSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (gid0 ma0 m0 paFloor saFloor req remPhys remSlots6400 : Nat) :
-    (rdlAllocDeserReqSpec γ pl gid0 ma0 m0 paFloor saFloor req remPhys remSlots6400).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlAllocDeserReqSpec
 
 theorem rdl_alloc_deserHeap0_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -225,17 +219,7 @@ theorem rust_alloc_deserHeap0_sym_ok {onExit : ProcessOutcome → Prop} {pl : Li
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys newReq) (remSlots6400 - poolAllocSlots6400 newReq)
 
-@[simp] theorem reallocDeserReqSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paFloor saFloor oldReq newReq remPhys remSlots6400 : Nat) :
-    (reallocDeserReqSpec γ pl ptr bs gid0 ma0 m0 paFloor saFloor oldReq newReq
-      remPhys remSlots6400).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem reallocDeserReqSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paFloor saFloor oldReq newReq remPhys remSlots6400 : Nat) :
-    (reallocDeserReqSpec γ pl ptr bs gid0 ma0 m0 paFloor saFloor oldReq newReq
-      remPhys remSlots6400).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames reallocDeserReqSpec
 
 theorem realloc_deserHeap0_req_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -264,7 +248,7 @@ theorem realloc_deserHeap0_req_sym_ok {onExit : ProcessOutcome → Prop} {pl : L
       (mallocReqStepSpec (MallocngHeapPAt .gib2 P γ pl) (MallocngHeapPAt .gib2 Q γ pl)
         (MallocngBlock γ) newReq pa0 sa0 4880) := by
     refine libc_malloc_impl_req_pq_sym_ok_at (vg := .gib2) (P := P) (Q := Q) (γ := γ)
-      hplM deps hm newReq pa0 sa0 ?_ ?_ ?_ (hmeta_guard := fun _ _ _ _ _ _ => trivial)
+      hplM deps hm newReq pa0 sa0 ?_ ?_ ?_ (hmeta_guard := fun _ _ _ _ _ _ => trivial) (hva_guard := by intros; trivial)
     · intro st st'' pe se physRem slotsRem hr1 hlt _ _ hinv _ ⟨_, _, hP⟩ hstep
       have h1 := deserPoolPred_alloc_slotted hr1 hlt
         (show poolAllocPhys newReq ≤ totP by omega)
@@ -298,10 +282,11 @@ theorem realloc_deserHeap0_req_sym_ok {onExit : ProcessOutcome → Prop} {pl : L
       hplM deps (Entails.trans hm hc_lf) (Entails.trans hm hc_nf) (Entails.trans hm hsc)
       (Entails.trans hm hnl0) (Entails.trans hm hd) ptr oldReq
       (pa0 - mallocPhysCost newReq) (sa0 - mallocSlotsCost newReq) ?_
-    intro st st2 _ _ pe se _ _ _ hgPos hidx hinv _ hQ hsl _ hpost
+    intro st st2 _ _ pe se _ _ unmapPages hgPos hidx hinv _ hQ hsl _ hpost
     have h1 := deserPoolPred_free_floor gid0 ma0 m0 totP' totS' hgPos hidx hinv hQ hsl hpost
+    have hvma : AtomSep.vmaTokenSlotCost .gib2 (unmapPages * 4096) = 2 := rfl
     unfold Q DeserReallocPost
-    exact deserPoolPred_mono (Nat.le_refl _) (Nat.le_refl _) (by omega) (by omega) h1
+    exact deserPoolPred_mono (Nat.le_refl _) (Nat.le_refl _) (by omega) (by rw [hvma]; omega) h1
   have hmremap : VerifiedLibraries.Mallocng.ReallocMremapReqStepAt .gib2 P Q ptr oldReq newReq pa0 sa0 := by
     have htot_eq : totP - poolAllocPhys newReq = totP' ∧ totS - poolAllocSlots6400 newReq = totS' :=
       ⟨by omega, by omega⟩
@@ -316,6 +301,7 @@ theorem realloc_deserHeap0_req_sym_ok {onExit : ProcessOutcome → Prop} {pl : L
     (deserPoolPred_inplace_req gid0 ma0 m0 totP totP' totS totS' ptr oldReq newReq
       (by omega) (by omega))
     hmremap
+    (hva_guard := by intros; trivial)
   refine abiCallOk_conseq_with_pre (φ := fun rb => rb.x1.toNat = newReq)
     hcore (Nat.le_refl _)
     (fun _ => Entails.trans (sepConj_elim_left _ _) (pure_elim fun h => pure_intro h.2.1))
@@ -325,7 +311,7 @@ theorem realloc_deserHeap0_req_sym_ok {onExit : ProcessOutcome → Prop} {pl : L
     have hmax_r : newReq ≤ MAX_MALLOC_REQ := by unfold MAX_MALLOC_REQ; omega
     have hsl_b : VerifiedLibraries.Mallocng.Pure.mmapAllocPageBytes newReq 4080 ≤
         VaGranularity.slotBytes .gib2 :=
-      mmapAllocPageBytes_le_maxVmaBytes_of_maxMallocReqAt (vg := .gib2)
+      mmapAllocPageBytes_le_maxVmaBytes_of_maxMallocReqAt (vg := .gib2) (by decide)
         (by rw [maxMallocReqAt_gib2]; exact en1g)
     refine pure_sepConj_intro_left
       ⟨e0, e1, ep, eb, eo, en1, hmax_r, hsl_b, Nat.le_refl _, Nat.le_refl _⟩ ?_
@@ -364,17 +350,7 @@ theorem realloc_deserHeap0_req_sym_ok {onExit : ProcessOutcome → Prop} {pl : L
   post := (reallocDeserReqSpec γ pl ptr bs gid0 ma0 m0 paFloor saFloor oldReq newReq
     remPhys remSlots6400).post
 
-@[simp] theorem rdlReallocDeserReqSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paFloor saFloor oldReq newReq remPhys remSlots6400 : Nat) :
-    (rdlReallocDeserReqSpec γ pl ptr bs gid0 ma0 m0 paFloor saFloor oldReq newReq
-      remPhys remSlots6400).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rdlReallocDeserReqSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paFloor saFloor oldReq newReq remPhys remSlots6400 : Nat) :
-    (rdlReallocDeserReqSpec γ pl ptr bs gid0 ma0 m0 paFloor saFloor oldReq newReq
-      remPhys remSlots6400).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlReallocDeserReqSpec
 
 theorem rdl_realloc_deserHeap0_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

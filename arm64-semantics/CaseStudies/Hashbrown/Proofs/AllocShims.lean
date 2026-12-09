@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries VerifiedLibraries.Mallocng VerifiedLibraries.RustStd
 open CaseStudies.Hashbrown.Pure
 

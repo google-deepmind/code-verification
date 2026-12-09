@@ -225,10 +225,21 @@ fn entry_allocates_frame(
 
 /// Partition `bytes` into reachable `(start_off, end_off, is_cold)` spans at the raw-opcode level,
 /// seeded from `entry_off`.
+fn is_effective_noreturn(
+    target: &TargetRef,
+    extra_noreturn: &BTreeSet<TargetRef>,
+    override_returning: &BTreeSet<TargetRef>,
+) -> bool {
+    (!override_returning.contains(target) && is_noreturn_target(target))
+        || extra_noreturn.contains(target)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn scan_raw_blocks(
     bytes: &[u8],
     reloc_map: &BTreeMap<usize, &ParsedReloc>,
     extra_noreturn: &BTreeSet<TargetRef>,
+    override_returning: &BTreeSet<TargetRef>,
     recovered_jt: &RecoveredJumpTables,
     stack_probes: &BTreeMap<usize, (Instr, u8, u16, bool)>,
     entry_off: usize,
@@ -257,7 +268,7 @@ fn scan_raw_blocks(
                 .target
                 .as_ref()
                 .and_then(|t| effective_call_target(t, r.addend))
-                .is_some_and(|t| is_noreturn_target(&t) || extra_noreturn.contains(&t));
+                .is_some_and(|t| is_effective_noreturn(&t, extra_noreturn, override_returning));
             match r.kind {
                 RelocKind::Call26
                     if (w & 0xfc00_0000) == 0x9400_0000 && (is_noret || off + 4 == n) =>
@@ -347,19 +358,53 @@ fn scan_raw_blocks(
             }
         }
     }
-    while (0..rcnt).fold(false, |changed, rid| {
-        if rid != entry_rid
-            && !is_cold[rid]
-            && complete[rid]
-            && !succs[rid].is_empty()
-            && succs[rid].iter().all(|&s| is_cold[s])
-        {
-            is_cold[rid] = true;
-            true
-        } else {
-            changed
+    // Full co-reachability backward cold propagation: any non-entry block that cannot reach a
+    // returning/normal exit AND can reach a cold terminator becomes `is_cold = true`. This catches
+    // cyclic drop-loop -> panic cold paths (common in shrink-wrapped Rust frames) while preserving
+    // intentional infinite loops that have no path to any cold terminator.
+    let mut preds: Vec<Vec<usize>> = vec![Vec::new(); rcnt];
+    for u in 0..rcnt {
+        for &s in &succs[u] {
+            preds[s].push(u);
         }
-    }) {}
+    }
+    let mut can_reach_exit = vec![false; rcnt];
+    let mut exit_q = VecDeque::new();
+    for rid in 0..rcnt {
+        if !is_cold[rid] && (!complete[rid] || succs[rid].is_empty()) {
+            can_reach_exit[rid] = true;
+            exit_q.push_back(rid);
+        }
+    }
+    while let Some(v) = exit_q.pop_front() {
+        for &p in &preds[v] {
+            if !is_cold[p] && !can_reach_exit[p] {
+                can_reach_exit[p] = true;
+                exit_q.push_back(p);
+            }
+        }
+    }
+    let mut can_reach_cold = vec![false; rcnt];
+    let mut cold_q = VecDeque::new();
+    for rid in 0..rcnt {
+        if is_cold[rid] {
+            can_reach_cold[rid] = true;
+            cold_q.push_back(rid);
+        }
+    }
+    while let Some(v) = cold_q.pop_front() {
+        for &p in &preds[v] {
+            if !can_reach_cold[p] {
+                can_reach_cold[p] = true;
+                cold_q.push_back(p);
+            }
+        }
+    }
+    for rid in 0..rcnt {
+        if rid != entry_rid && !can_reach_exit[rid] && can_reach_cold[rid] {
+            is_cold[rid] = true;
+        }
+    }
     let mut reachable = vec![false; rcnt];
     let mut q = VecDeque::from([entry_rid]);
     reachable[entry_rid] = true;
@@ -440,6 +485,8 @@ fn intern_data_sym(
             target: target.clone(),
             arg_count: 0,
             ret_count: 0,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         });
@@ -582,6 +629,40 @@ pub fn build_fn_mach_cfg_ex(
     entry_off: usize,
     unreachable_blocks: &BTreeSet<usize>,
 ) -> Result<FnMachCfg> {
+    build_fn_mach_cfg_with_overrides(
+        bytes,
+        relocs,
+        call_sigs,
+        indirect_sigs,
+        max_block_insns,
+        extra_noreturn,
+        &BTreeSet::new(),
+        rodata,
+        self_sig,
+        entry_off,
+        unreachable_blocks,
+    )
+}
+
+/// Like `build_fn_mach_cfg_ex`, additionally accepting `override_returning`: targets with explicit
+/// user `--call-sig` overrides that suppress the `is_noreturn_target` substring heuristic
+/// (e.g. returning functions whose mangled names contain `"abort"` or `"panic"` such as
+/// `WriteTransaction::abort` or `core::panic::location::Location`). Explicit entries in
+/// `extra_noreturn` still take precedence.
+#[allow(clippy::too_many_arguments)]
+pub fn build_fn_mach_cfg_with_overrides(
+    bytes: &[u8],
+    relocs: &[ParsedReloc],
+    call_sigs: &[CallSig],
+    indirect_sigs: &IndirectSigs,
+    max_block_insns: usize,
+    extra_noreturn: &BTreeSet<TargetRef>,
+    override_returning: &BTreeSet<TargetRef>,
+    rodata: &RodataStore,
+    self_sig: Option<&CallSig>,
+    entry_off: usize,
+    unreachable_blocks: &BTreeSet<usize>,
+) -> Result<FnMachCfg> {
     if bytes.is_empty() || bytes.len() % 4 != 0 {
         bail!(
             "atom byte length {} is not a positive multiple of 4",
@@ -613,7 +694,11 @@ pub fn build_fn_mach_cfg_ex(
         if sig_map.insert(entry.target.clone(), idx).is_some() {
             bail!("duplicate --call-sig for target `{}`", entry.target);
         }
-        if entry.arg_count == 0 && entry.ret_count == 0 {
+        if entry.arg_count == 0
+            && entry.ret_count == 0
+            && entry.varg_count == 0
+            && entry.vret_count == 0
+        {
             data_sym_map.insert(entry.target.clone(), idx);
         }
         sym_sigs.push(entry);
@@ -627,6 +712,7 @@ pub fn build_fn_mach_cfg_ex(
         bytes,
         &reloc_map,
         extra_noreturn,
+        override_returning,
         &recovered_jt,
         &stack_probes,
         entry_off,
@@ -698,6 +784,8 @@ pub fn build_fn_mach_cfg_ex(
                                 ret_count: sig.ret_count,
                                 preserve_d_mask: 0,
                                 addend: r.addend,
+                                varg_count: sig.varg_count,
+                                vret_count: sig.vret_count,
                             }
                         } else {
                             RelocExpect::Call26 {
@@ -707,6 +795,8 @@ pub fn build_fn_mach_cfg_ex(
                                 ret_count: sig.ret_count,
                                 preserve_d_mask: 0,
                                 addend: r.addend,
+                                varg_count: sig.varg_count,
+                                vret_count: sig.vret_count,
                             }
                         }
                     } else if !unreachable_blocks.is_empty() {
@@ -724,6 +814,8 @@ pub fn build_fn_mach_cfg_ex(
                             ret_count: 0,
                             preserve_d_mask: 0,
                             addend: r.addend,
+                            varg_count: 0,
+                            vret_count: 0,
                         }
                     } else {
                         bail!(
@@ -754,13 +846,15 @@ pub fn build_fn_mach_cfg_ex(
                     let inst = decode_leaf_word(w, off)?;
                     let reloc = if let Some(&sig_idx) = sig_map.get(&eff_target) {
                         let sig = &sym_sigs[sig_idx];
-                        if sig.arg_count > 8 || sig.ret_count > 2 {
+                        if sig.arg_count > 8 || sig.ret_count > 2 || sig.varg_count > 8 || sig.vret_count > 8 {
                             bail!(
-                                "jump26 reloc for `{}` at +{:#x} out of AAPCS64 range (args={}, rets={})",
+                                "jump26 reloc for `{}` at +{:#x} out of AAPCS64 range (args={}, rets={}, vargs={}, vrets={})",
                                 eff_target,
                                 off,
                                 sig.arg_count,
-                                sig.ret_count
+                                sig.ret_count,
+                                sig.varg_count,
+                                sig.vret_count
                             );
                         }
                         if sig.uses_sret {
@@ -769,6 +863,7 @@ pub fn build_fn_mach_cfg_ex(
                                 target: target.clone(),
                                 arg_count: sig.arg_count,
                                 addend: r.addend,
+                                varg_count: sig.varg_count,
                             }
                         } else {
                             RelocExpect::Jump26 {
@@ -776,6 +871,7 @@ pub fn build_fn_mach_cfg_ex(
                                 target: target.clone(),
                                 arg_count: sig.arg_count,
                                 addend: r.addend,
+                                varg_count: sig.varg_count,
                             }
                         }
                     } else if !unreachable_blocks.is_empty() {
@@ -791,6 +887,7 @@ pub fn build_fn_mach_cfg_ex(
                             target: target.clone(),
                             arg_count: 0,
                             addend: r.addend,
+                            varg_count: 0,
                         }
                     } else {
                         bail!(
@@ -1156,7 +1253,14 @@ pub fn build_fn_mach_cfg_ex(
                 ),
             }
         } else {
-            let inst = decode_leaf_word(w, off)?;
+            let inst = match decode_leaf_word(w, off) {
+                Ok(inst) => inst,
+                Err(e) if !unreachable_blocks.is_empty() => {
+                    deferred_missing_sigs.insert(off, e.to_string());
+                    Instr::Nop
+                }
+                Err(e) => return Err(e),
+            };
             let reloc = match inst {
                 Instr::Blr(_) => {
                     let Some((arg_count, ret_count)) = indirect_sigs.lookup_blr(off) else {
@@ -1166,18 +1270,24 @@ pub fn build_fn_mach_cfg_ex(
                             off
                         );
                     };
-                    if arg_count > 8 || ret_count > 2 {
+                    let (varg_count, vret_count) = indirect_sigs.lookup_blr_v(off);
+                    if arg_count > 8 || ret_count > 2 || varg_count > 8 || vret_count > 8 {
                         bail!(
-                            "indirect blr sig at +{:#x} out of AAPCS64 range (args={}, rets={})",
+                            "indirect blr sig at +{:#x} out of AAPCS64 range (args={}, rets={}, vargs={}, vrets={})",
                             off,
                             arg_count,
-                            ret_count
+                            ret_count,
+                            varg_count,
+                            vret_count
                         );
                     }
                     RelocExpect::Blr {
                         arg_count,
                         ret_count,
                         preserve_d_mask: 0,
+                        is_sret: indirect_sigs.lookup_blr_sret(off).unwrap_or(false),
+                        varg_count,
+                        vret_count,
                     }
                 }
                 Instr::Br(_) => {
@@ -1193,14 +1303,19 @@ pub fn build_fn_mach_cfg_ex(
                                 off
                             );
                         };
-                        if arg_count > 8 {
+                        let varg_count = indirect_sigs.lookup_tail_br_v(off);
+                        if arg_count > 8 || varg_count > 8 {
                             bail!(
-                                "indirect tail br sig at +{:#x} out of AAPCS64 range (args={})",
+                                "indirect tail br sig at +{:#x} out of AAPCS64 range (args={}, vargs={})",
                                 off,
-                                arg_count
+                                arg_count,
+                                varg_count
                             );
                         }
-                        RelocExpect::TailBr { arg_count }
+                        RelocExpect::TailBr {
+                            arg_count,
+                            varg_count,
+                        }
                     }
                 }
                 Instr::Adr { is_page: false, .. } => {
@@ -1217,12 +1332,14 @@ pub fn build_fn_mach_cfg_ex(
                             off
                         );
                     };
-                    if ss.arg_count > 8 || ss.ret_count > 2 {
+                    if ss.arg_count > 8 || ss.ret_count > 2 || ss.varg_count > 8 || ss.vret_count > 8 {
                         bail!(
-                            "selfCall sig at +{:#x} out of AAPCS64 range (args={}, rets={})",
+                            "selfCall sig at +{:#x} out of AAPCS64 range (args={}, rets={}, vargs={}, vrets={})",
                             off,
                             ss.arg_count,
-                            ss.ret_count
+                            ss.ret_count,
+                            ss.varg_count,
+                            ss.vret_count
                         );
                     }
                     let sym_id = if let Some(&existing) = sig_map.get(&ss.target) {
@@ -1242,6 +1359,8 @@ pub fn build_fn_mach_cfg_ex(
                         ret_count: sig.ret_count,
                         is_sret: sig.uses_sret,
                         preserve_d_mask: 0,
+                        varg_count: sig.varg_count,
+                        vret_count: sig.vret_count,
                     }
                 }
                 Instr::B(imm)
@@ -1253,12 +1372,14 @@ pub fn build_fn_mach_cfg_ex(
                             off
                         );
                     };
-                    if ss.arg_count > 8 || ss.ret_count > 2 {
+                    if ss.arg_count > 8 || ss.ret_count > 2 || ss.varg_count > 8 || ss.vret_count > 8 {
                         bail!(
-                            "selfTailCall sig at +{:#x} out of AAPCS64 range (args={}, rets={})",
+                            "selfTailCall sig at +{:#x} out of AAPCS64 range (args={}, rets={}, vargs={}, vrets={})",
                             off,
                             ss.arg_count,
-                            ss.ret_count
+                            ss.ret_count,
+                            ss.varg_count,
+                            ss.vret_count
                         );
                     }
                     let sym_id = if let Some(&existing) = sig_map.get(&ss.target) {
@@ -1276,6 +1397,7 @@ pub fn build_fn_mach_cfg_ex(
                         sym_id: sig.sym_id,
                         arg_count: sig.arg_count,
                         is_sret: sig.uses_sret,
+                        varg_count: sig.varg_count,
                     }
                 }
                 _ => RelocExpect::None,
@@ -1422,6 +1544,9 @@ pub fn build_fn_mach_cfg_ex(
                         | Instr::SimdLdSt1Single {
                             is_load: false, rn, ..
                         }
+                        | Instr::SimdLdStSingle {
+                            is_load: false, rn, ..
+                        }
                         | Instr::Stxr { rn, .. } => {
                             if rn != Reg::Sp {
                                 store_ops += 1;
@@ -1470,8 +1595,9 @@ pub fn build_fn_mach_cfg_ex(
                 && match &last.reloc {
                     RelocExpect::Call26 { target, addend, .. }
                     | RelocExpect::Call26Sret { target, addend, .. } => {
-                        effective_call_target(target, *addend)
-                            .is_some_and(|t| is_noreturn_target(&t) || extra_noreturn.contains(&t))
+                        effective_call_target(target, *addend).is_some_and(|t| {
+                            is_effective_noreturn(&t, extra_noreturn, override_returning)
+                        })
                     }
                     _ => false,
                 };
@@ -1605,13 +1731,15 @@ pub fn build_fn_mach_cfg_ex(
         }
     }
 
-    Ok(FnMachCfg {
+    let mut cfg = FnMachCfg {
         entry,
         entry_off,
         sym_sigs,
         sret_syms: sret_set.into_iter().collect(),
         blocks,
-    })
+    };
+    super::liveness::split_undef_vreg_rmw_blocks(&mut cfg);
+    Ok(cfg)
 }
 
 pub(crate) fn build_succs(cfg: &FnMachCfg) -> Result<Vec<Vec<usize>>> {
@@ -1801,6 +1929,8 @@ mod tests {
             target: weak_hook.clone(),
             arg_count: 1,
             ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -1868,6 +1998,8 @@ mod tests {
             },
             arg_count: 1,
             ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         };
@@ -1988,6 +2120,8 @@ mod tests {
             },
             arg_count: 1,
             ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -2040,5 +2174,419 @@ mod tests {
         assert_eq!(cfg.blocks.len(), 3);
         assert!(cfg.blocks[2].is_unreachable);
         assert!(cfg.blocks[2].insts.is_empty());
+    }
+
+    #[test]
+    fn unreachable_blocks_prunes_unsupported_cold_insn() {
+        let words = [
+            0xb400_0040u32, // +0x00: cbz x0, +8 -> +0x08
+            0xd65f_03c0,    // +0x04: ret
+            0xd920_0908,    // +0x08: stg x8, [x8] (unsupported MTE leaf insn in cold block)
+            0xd65f_03c0,    // +0x0c: ret
+        ];
+        let bytes = words_to_bytes(&words);
+        // Without marking block 2 unreachable, lifting fails with unsupported leaf instruction.
+        assert!(build_fn_mach_cfg_ex(
+            &bytes,
+            &[],
+            &[],
+            &IndirectSigs::default(),
+            64,
+            &BTreeSet::new(),
+            &RodataStore::default(),
+            None,
+            0,
+            &BTreeSet::new(),
+        )
+        .is_err());
+        // Marking block 2 unreachable prunes it cleanly.
+        let ub = BTreeSet::from([2usize]);
+        let cfg = build_fn_mach_cfg_ex(
+            &bytes,
+            &[],
+            &[],
+            &IndirectSigs::default(),
+            64,
+            &BTreeSet::new(),
+            &RodataStore::default(),
+            None,
+            0,
+            &ub,
+        )
+        .unwrap();
+        assert_eq!(cfg.blocks.len(), 3);
+        assert!(cfg.blocks[2].is_unreachable);
+        assert!(cfg.blocks[2].insts.is_empty());
+    }
+
+    #[test]
+    fn override_returning_suppresses_noreturn_heuristic_for_explicit_call_sigs() {
+        let abort_sym = TargetRef::Sym {
+            name: "_ZN4redb16WriteTransaction5abort17h0123456789abcdefE".to_string(),
+            weak: false,
+        };
+        let loc_sym = TargetRef::Sym {
+            name: "_ZN4core6option15Option$LT$T$GT$14unwrap_or_else17h5panic8location8LocationE"
+                .to_string(),
+            weak: false,
+        };
+        let real_panic = TargetRef::Sym {
+            name: "rust_begin_unwind".to_string(),
+            weak: false,
+        };
+        assert!(is_noreturn_target(&abort_sym));
+        assert!(is_noreturn_target(&loc_sym));
+        assert!(is_noreturn_target(&real_panic));
+
+        // +0x00: stp x29, x30, [sp, #-16]!
+        // +0x04: cbz x0, +0x14 (-> +0x18, real panic cold block)
+        // +0x08: bl WriteTransaction::abort
+        // +0x0c: bl ...5panic8location8Location...
+        // +0x10: ldp x29, x30, [sp], #16
+        // +0x14: ret
+        // +0x18: bl rust_begin_unwind
+        let words = [
+            0xa9bf_7bfdu32,
+            0xb400_00a0,
+            0x9400_0000,
+            0x9400_0000,
+            0xa8c1_7bfd,
+            0xd65f_03c0,
+            0x9400_0000,
+        ];
+        let bytes = words_to_bytes(&words);
+        let relocs = vec![
+            ParsedReloc {
+                offset: 0x08,
+                kind: RelocKind::Call26,
+                target: Some(abort_sym.clone()),
+                addend: 0,
+            },
+            ParsedReloc {
+                offset: 0x0c,
+                kind: RelocKind::Call26,
+                target: Some(loc_sym.clone()),
+                addend: 0,
+            },
+            ParsedReloc {
+                offset: 0x18,
+                kind: RelocKind::Call26,
+                target: Some(real_panic.clone()),
+                addend: 0,
+            },
+        ];
+        let sigs = vec![
+            CallSig {
+                sym_id: 0,
+                target: abort_sym.clone(),
+                arg_count: 1,
+                ret_count: 1,
+                varg_count: 0,
+                vret_count: 0,
+                uses_sret: false,
+                sret_override: None,
+            },
+            CallSig {
+                sym_id: 1,
+                target: loc_sym.clone(),
+                arg_count: 1,
+                ret_count: 1,
+                varg_count: 0,
+                vret_count: 0,
+                uses_sret: false,
+                sret_override: None,
+            },
+        ];
+
+        // Without override_returning, the block starting at +0x08 is classified cold/unreachable
+        // by the `"abort"` substring heuristic.
+        let cfg_default = build_fn_mach_cfg_ex(
+            &bytes,
+            &relocs,
+            &sigs,
+            &IndirectSigs::default(),
+            64,
+            &BTreeSet::new(),
+            &RodataStore::default(),
+            None,
+            0,
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let blk08_default = cfg_default
+            .blocks
+            .iter()
+            .find(|b| b.start_off == 0x08)
+            .unwrap();
+        assert!(blk08_default.is_unreachable);
+
+        // With override_returning containing both explicit --call-sig targets, both calls remain
+        // ordinary returning Call26 instructions while un-overridden rust_begin_unwind stays cold.
+        let overrides = BTreeSet::from([abort_sym.clone(), loc_sym.clone()]);
+        let cfg_over = build_fn_mach_cfg_with_overrides(
+            &bytes,
+            &relocs,
+            &sigs,
+            &IndirectSigs::default(),
+            64,
+            &BTreeSet::new(),
+            &overrides,
+            &RodataStore::default(),
+            None,
+            0,
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let blk08_over = cfg_over
+            .blocks
+            .iter()
+            .find(|b| b.start_off == 0x08)
+            .unwrap();
+        assert!(!blk08_over.is_unreachable);
+        assert!(matches!(
+            &blk08_over.insts[0].reloc,
+            RelocExpect::Call26 { target, .. } if target == &abort_sym
+        ));
+        assert!(matches!(
+            &blk08_over.insts[1].reloc,
+            RelocExpect::Call26 { target, .. } if target == &loc_sym
+        ));
+        assert!(matches!(
+            blk08_over.term.as_ref().map(|m| &m.inst),
+            Some(Instr::Ret { .. })
+        ));
+        let blk18_over = cfg_over
+            .blocks
+            .iter()
+            .find(|b| b.start_off == 0x18)
+            .unwrap();
+        assert!(blk18_over.is_unreachable);
+
+        // Explicit extra_noreturn (e.g. user --noreturn) still takes precedence over override_returning.
+        let extra = BTreeSet::from([abort_sym.clone()]);
+        let cfg_extra = build_fn_mach_cfg_with_overrides(
+            &bytes,
+            &relocs,
+            &sigs,
+            &IndirectSigs::default(),
+            64,
+            &extra,
+            &overrides,
+            &RodataStore::default(),
+            None,
+            0,
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let blk08_extra = cfg_extra
+            .blocks
+            .iter()
+            .find(|b| b.start_off == 0x08)
+            .unwrap();
+        assert!(blk08_extra.is_unreachable);
+
+        // Tail-call Jump26 to an overridden `"abort"` target stays reachable as a tail call.
+        let tail_words = [
+            0xb400_0040u32, // +0x00: cbz x0, +8 -> +0x08
+            0xd65f_03c0,    // +0x04: ret
+            0x1400_0000,    // +0x08: b WriteTransaction::abort
+        ];
+        let tail_bytes = words_to_bytes(&tail_words);
+        let tail_relocs = vec![ParsedReloc {
+            offset: 0x08,
+            kind: RelocKind::Jump26,
+            target: Some(abort_sym.clone()),
+            addend: 0,
+        }];
+        let tail_cfg = build_fn_mach_cfg_with_overrides(
+            &tail_bytes,
+            &tail_relocs,
+            &sigs[..1],
+            &IndirectSigs::default(),
+            64,
+            &BTreeSet::new(),
+            &overrides,
+            &RodataStore::default(),
+            None,
+            0,
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let tail_blk = tail_cfg
+            .blocks
+            .iter()
+            .find(|b| b.start_off == 0x08)
+            .unwrap();
+        assert!(!tail_blk.is_unreachable);
+        assert!(matches!(
+            tail_blk.term.as_ref().map(|m| &m.reloc),
+            Some(RelocExpect::Jump26 { target, .. }) if target == &abort_sym
+        ));
+    }
+
+    #[test]
+    fn cyclic_cold_drop_loop_shrink_wrap_pruned_and_infinite_loop_preserved() {
+        // 1. Expanded `is_noreturn_symbol` coverage.
+        for sym in [
+            "abort_with_zero_code",
+            "std::rt::begin_panic",
+            "core::result::unwrap",
+            "core::panicking::panic_bounds_check",
+            "__stack_chk_fail",
+            "llvm.trap",
+        ] {
+            assert!(
+                is_noreturn_symbol(sym),
+                "expected `{sym}` to be recognized as noreturn"
+            );
+        }
+
+        // 2. Shrink-wrapped cold path with a cyclic drop loop ending in `abort_with_zero_code`:
+        //   +0x00: cbz x0, +0x08        (fast path falls through to ret; cold path enters +0x08)
+        //   +0x04: ret
+        //   +0x08: sub sp, sp, #32      (shrink-wrapped cold prologue)
+        //   +0x0c: subs x1, x1, #1      (cyclic drop-loop header)
+        //   +0x10: b.ne -0x04 (-> +0x0c)
+        //   +0x14: bl abort_with_zero_code
+        let cold_loop_words = [
+            0xb400_0040u32, // +0x00: cbz x0, +8 -> +0x08
+            0xd65f_03c0,    // +0x04: ret
+            0xd100_83ff,    // +0x08: sub sp, sp, #32
+            0xf100_0421,    // +0x0c: subs x1, x1, #1
+            0x54ff_ffe1,    // +0x10: b.ne -4 -> +0x0c
+            0x9400_0000,    // +0x14: bl abort_with_zero_code
+        ];
+        let cold_loop_bytes = words_to_bytes(&cold_loop_words);
+        let abort_sym = TargetRef::Sym {
+            name: "abort_with_zero_code".into(),
+            weak: false,
+        };
+        let relocs = vec![ParsedReloc {
+            offset: 0x14,
+            kind: RelocKind::Call26,
+            target: Some(abort_sym.clone()),
+            addend: 0,
+        }];
+        let cfg = build_fn_mach_cfg_with_overrides(
+            &cold_loop_bytes,
+            &relocs,
+            &[],
+            &IndirectSigs::default(),
+            64,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &RodataStore::default(),
+            None,
+            0,
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let cold_blk = cfg.blocks.iter().find(|b| b.start_off == 0x08).unwrap();
+        assert!(
+            cold_blk.is_unreachable,
+            "shrink-wrapped cyclic drop-loop entry at +0x08 should be marked cold/unreachable"
+        );
+        // Inner drop-loop header (+0x0c) and panic call (+0x14) must be pruned behind +0x08.
+        assert!(cfg.blocks.iter().all(|b| b.start_off != 0x0c && b.start_off != 0x14));
+
+        // Frame inference succeeds cleanly (no conflicting spOff from the cold `sub sp, sp, #32`).
+        let layout =
+            crate::fn_lift::frame::infer_frame_layout(&cfg, 0, &[]).expect("frame layout should succeed");
+        assert_eq!(layout.frame_size, 0);
+
+        // Respecting `override_returning`: if `abort_with_zero_code` is overridden as returning
+        // and followed by `ret`, it must NOT be treated as cold.
+        let mut over_words = cold_loop_words.to_vec();
+        over_words.push(0x9100_83ff); // +0x18: add sp, sp, #32
+        over_words.push(0xd65f_03c0); // +0x1c: ret
+        let over_bytes = words_to_bytes(&over_words);
+        let overrides = BTreeSet::from([abort_sym.clone()]);
+        let sigs = vec![CallSig {
+            sym_id: 0,
+            target: abort_sym,
+            arg_count: 0,
+            ret_count: 0,
+            varg_count: 0,
+            vret_count: 0,
+            uses_sret: false,
+            sret_override: None,
+        }];
+        let cfg_over = build_fn_mach_cfg_with_overrides(
+            &over_bytes,
+            &relocs,
+            &sigs,
+            &IndirectSigs::default(),
+            64,
+            &BTreeSet::new(),
+            &overrides,
+            &RodataStore::default(),
+            None,
+            0,
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let over_blk = cfg_over.blocks.iter().find(|b| b.start_off == 0x08).unwrap();
+        assert!(
+            !over_blk.is_unreachable,
+            "override_returning must preserve block when target is overridden"
+        );
+
+        // 3. Intentional infinite loop (no path to any cold terminator) must be preserved.
+        let inf_words = [
+            0xb400_0040u32, // +0x00: cbz x0, +8 -> +0x08
+            0xd65f_03c0,    // +0x04: ret
+            0xd503_201f,    // +0x08: nop
+            0x17ff_ffff,    // +0x0c: b -4 -> +0x08
+        ];
+        let inf_bytes = words_to_bytes(&inf_words);
+        let inf_cfg = build_fn_mach_cfg_with_overrides(
+            &inf_bytes,
+            &[],
+            &[],
+            &IndirectSigs::default(),
+            64,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &RodataStore::default(),
+            None,
+            0,
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let inf_blk = inf_cfg.blocks.iter().find(|b| b.start_off == 0x08).unwrap();
+        assert!(
+            !inf_blk.is_unreachable,
+            "intentional infinite loop with no cold terminator must be preserved"
+        );
+
+        // 4. Genuine `conflicting spOff` error includes `--unreachable-block <bid>` hint.
+        let conflict_words = [
+            0xb400_0060u32, // +0x00: cbz x0, +12 -> +0x0c (sp_off = 0)
+            0xd100_43ff,    // +0x04: sub sp, sp, #16    (sp_off = -16)
+            0x1400_0001,    // +0x08: b +4 -> +0x0c
+            0xd65f_03c0,    // +0x0c: ret                (conflicting sp_off: 0 vs -16)
+        ];
+        let conflict_bytes = words_to_bytes(&conflict_words);
+        let conflict_cfg = build_fn_mach_cfg_with_overrides(
+            &conflict_bytes,
+            &[],
+            &[],
+            &IndirectSigs::default(),
+            64,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &RodataStore::default(),
+            None,
+            0,
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let err = crate::fn_lift::frame::infer_frame_layout(&conflict_cfg, 0, &[])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("conflicting spOff at block") && err.contains("--unreachable-block "),
+            "expected --unreachable-block hint in conflicting spOff error, got: {err}"
+        );
     }
 }

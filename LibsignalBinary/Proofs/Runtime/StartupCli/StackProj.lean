@@ -29,10 +29,10 @@ namespace LibsignalBinary.Proofs.Runtime.StartupCli.StackProj
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessInputs alignUp16 TASK_SIZE)
-open Carbon (Dfrac Entails ptsTo ptsToU64 ptsToU32 ptsTo_append ptsToU64_split32
+open AtomSep (Dfrac Entails ptsTo ptsToU64 ptsToU32 ptsTo_append ptsToU64_split32
   affine_elim pure_intro pure_sepConj_intro_left pure_sepConj_elim_left assert_pure_left
   sepConj_elim_left sepConj_elim_right sepAnd_intro pers_and_eq_sepConj sepExists_intro)
-open Carbon.Process (platformCStringBytes execveArgvPtr execveEnvpPtr execveAuxvPtr
+open AtomSep.Process (platformCStringBytes execveArgvPtr execveEnvpPtr execveAuxvPtr
   argv_envp_count_bounds argv_no_nul)
 open LibsignalBinary.Proofs.Runtime.StartupCli.Defs (
   cstrFlatBytes cstrAddrsFrom
@@ -63,7 +63,7 @@ private theorem ptsTo_flatMap_word {base : BitVec 64} {dq : Dfrac}
         (ws.drop (idx + 1)).flatMap (Obj.bytesLE 8) := by
     conv => lhs; rw [← List.take_append_drop idx ws]
     rw [List.drop_eq_getElem_cons hidx, List.flatMap_append, List.flatMap_cons,
-      Carbon.Pure.leBytes64_eq_bytesLE, List.append_assoc]
+      AtomSep.Pure.leBytes64_eq_bytesLE, List.append_assoc]
   have hpre_len : ((ws.take idx).flatMap (Obj.bytesLE 8)).length = 8 * idx := by
     rw [length_flatMap_bytesLE8, List.length_take_of_le (Nat.le_of_lt hidx)]
   have htot_len : (ws.flatMap (Obj.bytesLE 8)).length ≤ 2 ^ 64 := by

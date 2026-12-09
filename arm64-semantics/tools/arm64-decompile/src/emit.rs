@@ -7,6 +7,7 @@
 
 //! Lean 4 pretty-printer emitting `MachCFG`, `LeafHints`, `IRFn`, and `decide +kernel` certificates.
 
+use crate::atoms::TargetRef;
 use crate::cfg::{IrTy, LeafHints, MachCfg};
 use crate::decode::{
     AddrMode, AddSubOp, AtomicOp, BitfieldOp, CondCode, CondSelectOp, DataProc1Op, DataProc2Op,
@@ -528,6 +529,30 @@ fn fmt_instr(inst: Instr) -> String {
             fmt_reg(rn),
             vt
         ),
+        Instr::SimdLdStSingle {
+            is_load,
+            q,
+            post_idx,
+            selem,
+            rm,
+            scale,
+            s_bit,
+            size,
+            rn,
+            vt,
+        } => format!(
+            ".simdLdStSingle {} {} {} {} {}#5 {}#2 {} {}#2 ({}) {}#5",
+            is_load,
+            q,
+            post_idx,
+            selem,
+            rm,
+            scale,
+            s_bit,
+            size,
+            fmt_reg(rn),
+            vt
+        ),
         Instr::SimdLdSt1Multi {
             is_load,
             q,
@@ -1040,6 +1065,12 @@ pub(crate) fn fmt_pure_op(op: &PureOp) -> String {
         PureOp::SimdLd4rLane { q, size, s } => {
             format!("(.simdLd4rLane {} {}#2 {})", q, size, s)
         }
+        PureOp::SimdPackSingle { w, idx } => {
+            format!("(.simdPackSingle {} {})", fmt_mem_width(w), idx)
+        }
+        PureOp::SimdSetLaneFromChunk { w, idx, s } => {
+            format!("(.simdSetLaneFromChunk {} {} {})", fmt_mem_width(w), idx, s)
+        }
     }
 }
 
@@ -1114,17 +1145,54 @@ fn fmt_op(op: &Op) -> String {
             sym,
             args,
             ret_count,
-        } => format!(".call {} {} {}", sym, fmt_nat_list(args), ret_count),
+            vret_count,
+        } => {
+            if *vret_count > 0 {
+                format!(
+                    ".call {} {} {} {}",
+                    sym,
+                    fmt_nat_list(args),
+                    ret_count,
+                    vret_count
+                )
+            } else {
+                format!(".call {} {} {}", sym, fmt_nat_list(args), ret_count)
+            }
+        }
         Op::CallIndirect {
             target,
             args,
             ret_count,
-        } => format!(
-            ".callIndirect {} {} {}",
-            target,
-            fmt_nat_list(args),
-            ret_count
-        ),
+            is_sret,
+            varg_count,
+            vret_count,
+        } => {
+            if *varg_count > 0 || *vret_count > 0 {
+                format!(
+                    ".callIndirect {} {} {} {} {} {}",
+                    target,
+                    fmt_nat_list(args),
+                    ret_count,
+                    is_sret,
+                    varg_count,
+                    vret_count
+                )
+            } else if *is_sret {
+                format!(
+                    ".callIndirect {} {} {} true",
+                    target,
+                    fmt_nat_list(args),
+                    ret_count
+                )
+            } else {
+                format!(
+                    ".callIndirect {} {} {}",
+                    target,
+                    fmt_nat_list(args),
+                    ret_count
+                )
+            }
+        }
     }
 }
 
@@ -1160,8 +1228,30 @@ fn fmt_term(t: &Term) -> String {
         Term::Ret(vals) => format!(".ret {}", fmt_nat_list(vals)),
         Term::TailCall { sym_id, args } => format!(".tailCall {} {}", sym_id, fmt_nat_list(args)),
         Term::CallNoRet { sym, args } => format!(".callNoRet {} {}", sym, fmt_nat_list(args)),
-        Term::TailCallIndirect { target, args } => {
-            format!(".tailCallIndirect {} {}", target, fmt_nat_list(args))
+        Term::TailCallIndirect {
+            target,
+            args,
+            varg_count,
+            vret_count,
+        } => {
+            if *vret_count > 0 {
+                format!(
+                    ".tailCallIndirect {} {} {} {}",
+                    target,
+                    fmt_nat_list(args),
+                    varg_count,
+                    vret_count
+                )
+            } else if *varg_count > 0 {
+                format!(
+                    ".tailCallIndirect {} {} {}",
+                    target,
+                    fmt_nat_list(args),
+                    varg_count
+                )
+            } else {
+                format!(".tailCallIndirect {} {}", target, fmt_nat_list(args))
+            }
         }
         Term::Switch { scrut, cases } => {
             let arms: Vec<String> = cases
@@ -1205,7 +1295,7 @@ pub fn emit_lean_module(
             writeln!(extra_imp_block, "public import {}", trimmed).unwrap();
         }
     }
-    let mut opens: Vec<&str> = vec!["Arm64", "Carbon", "Carbon.ObjLink", "VDec.IR", "VDec.Lift"];
+    let mut opens: Vec<&str> = vec!["Arm64", "AtomSep", "AtomSep.ObjLink", "VDec.IR", "VDec.Lift"];
     for ns in cfg_emit.extra_opens {
         let trimmed = ns.trim();
         if !trimmed.is_empty() && !opens.contains(&trimmed) {
@@ -1419,6 +1509,7 @@ fn fmt_loc(loc: Loc) -> String {
         Loc::Gpr(i) => format!(".gpr {}#5", i),
         Loc::Vreg(i) => format!(".vreg {}#5", i),
         Loc::Slot(id) => format!(".slot {}", id),
+        Loc::StackArg(idx) => format!(".stackArg {}", idx),
     }
 }
 
@@ -1458,8 +1549,22 @@ fn fmt_reloc(r: &RelocExpect) -> String {
             ret_count,
             preserve_d_mask,
             addend,
+            varg_count,
+            vret_count,
         } => {
-            if *addend != 0 {
+            if *varg_count > 0 || *vret_count > 0 {
+                format!(
+                    ".call26 {} ({}) {} {} {:#x}#8 {} {} {}",
+                    sym_id,
+                    target.to_lean(),
+                    arg_count,
+                    ret_count,
+                    preserve_d_mask,
+                    fmt_int(*addend),
+                    varg_count,
+                    vret_count
+                )
+            } else if *addend != 0 {
                 format!(
                     ".call26 {} ({}) {} {} {:#x}#8 {}",
                     sym_id,
@@ -1495,8 +1600,22 @@ fn fmt_reloc(r: &RelocExpect) -> String {
             ret_count,
             preserve_d_mask,
             addend,
+            varg_count,
+            vret_count,
         } => {
-            if *addend != 0 {
+            if *varg_count > 0 || *vret_count > 0 {
+                format!(
+                    ".call26Sret {} ({}) {} {} {:#x}#8 {} {} {}",
+                    sym_id,
+                    target.to_lean(),
+                    arg_count,
+                    ret_count,
+                    preserve_d_mask,
+                    fmt_int(*addend),
+                    varg_count,
+                    vret_count
+                )
+            } else if *addend != 0 {
                 format!(
                     ".call26Sret {} ({}) {} {} {:#x}#8 {}",
                     sym_id,
@@ -1530,8 +1649,18 @@ fn fmt_reloc(r: &RelocExpect) -> String {
             target,
             arg_count,
             addend,
+            varg_count,
         } => {
-            if *addend != 0 {
+            if *varg_count > 0 {
+                format!(
+                    ".jump26 {} ({}) {} {} {}",
+                    sym_id,
+                    target.to_lean(),
+                    arg_count,
+                    fmt_int(*addend),
+                    varg_count
+                )
+            } else if *addend != 0 {
                 format!(
                     ".jump26 {} ({}) {} {}",
                     sym_id,
@@ -1548,8 +1677,18 @@ fn fmt_reloc(r: &RelocExpect) -> String {
             target,
             arg_count,
             addend,
+            varg_count,
         } => {
-            if *addend != 0 {
+            if *varg_count > 0 {
+                format!(
+                    ".jump26Sret {} ({}) {} {} {}",
+                    sym_id,
+                    target.to_lean(),
+                    arg_count,
+                    fmt_int(*addend),
+                    varg_count
+                )
+            } else if *addend != 0 {
                 format!(
                     ".jump26Sret {} ({}) {} {}",
                     sym_id,
@@ -1644,14 +1783,36 @@ fn fmt_reloc(r: &RelocExpect) -> String {
             arg_count,
             ret_count,
             preserve_d_mask,
+            is_sret,
+            varg_count,
+            vret_count,
         } => {
-            if *preserve_d_mask != 0 {
+            if *varg_count > 0 || *vret_count > 0 {
+                format!(
+                    ".blr {} {} {:#x}#8 {} {} {}",
+                    arg_count, ret_count, preserve_d_mask, is_sret, varg_count, vret_count
+                )
+            } else if *is_sret {
+                format!(
+                    ".blr {} {} {:#x}#8 true",
+                    arg_count, ret_count, preserve_d_mask
+                )
+            } else if *preserve_d_mask != 0 {
                 format!(".blr {} {} {:#x}#8", arg_count, ret_count, preserve_d_mask)
             } else {
                 format!(".blr {} {}", arg_count, ret_count)
             }
         }
-        RelocExpect::TailBr { arg_count } => format!(".tailBr {}", arg_count),
+        RelocExpect::TailBr {
+            arg_count,
+            varg_count,
+        } => {
+            if *varg_count > 0 {
+                format!(".tailBr {} {}", arg_count, varg_count)
+            } else {
+                format!(".tailBr {}", arg_count)
+            }
+        }
         RelocExpect::AdrAnchor { anchor_off } => format!(".adrAnchor {}", anchor_off),
         RelocExpect::JumpTable { cases } => {
             let entries: Vec<String> = cases
@@ -1666,8 +1827,15 @@ fn fmt_reloc(r: &RelocExpect) -> String {
             ret_count,
             is_sret,
             preserve_d_mask,
+            varg_count,
+            vret_count,
         } => {
-            if *preserve_d_mask != 0 {
+            if *varg_count > 0 || *vret_count > 0 {
+                format!(
+                    ".selfCall {} {} {} {} {:#x}#8 {} {}",
+                    sym_id, arg_count, ret_count, is_sret, preserve_d_mask, varg_count, vret_count
+                )
+            } else if *preserve_d_mask != 0 {
                 format!(
                     ".selfCall {} {} {} {} {:#x}#8",
                     sym_id, arg_count, ret_count, is_sret, preserve_d_mask
@@ -1682,8 +1850,14 @@ fn fmt_reloc(r: &RelocExpect) -> String {
             sym_id,
             arg_count,
             is_sret,
+            varg_count,
         } => {
-            if *is_sret {
+            if *varg_count > 0 {
+                format!(
+                    ".selfTailCall {} {} {} {}",
+                    sym_id, arg_count, is_sret, varg_count
+                )
+            } else if *is_sret {
                 format!(".selfTailCall {} {} true", sym_id, arg_count)
             } else {
                 format!(".selfTailCall {} {}", sym_id, arg_count)
@@ -1742,6 +1916,7 @@ pub struct FnEmitOptions<'a> {
     pub dwarf_hints: Option<&'a crate::dwarf_hints::DwarfHints>,
     pub rodata: Option<&'a crate::atoms::RodataStore>,
     pub atom_relocs: Option<&'a [crate::atoms::ParsedReloc]>,
+    pub atom_namespace: Option<&'a str>,
 }
 
 fn fmt_parsed_reloc_list(relocs: &[crate::atoms::ParsedReloc]) -> Option<String> {
@@ -1764,6 +1939,197 @@ fn fmt_parsed_reloc_list(relocs: &[crate::atoms::ParsedReloc]) -> Option<String>
         ));
     }
     Some(format!("[{}]", parts.join(", ")))
+}
+
+const BALANCED_LEAF_SIZE: usize = 16;
+
+/// Format a list of Lean expressions as a balanced binary `List.append` tree over
+/// `<= leaf`-element list literals so large `>= 250`-block functions have `O(log N)`
+/// AST & elaboration depth with zero `HAppend` typeclass synthesis.
+fn fmt_balanced_list(items: &[String], leaf: usize) -> String {
+    if items.len() <= leaf {
+        format!("[{}]", items.join(", "))
+    } else {
+        let mid = items.len() / 2;
+        format!(
+            "(List.append {} {})",
+            fmt_balanced_list(&items[..mid], leaf),
+            fmt_balanced_list(&items[mid..], leaf)
+        )
+    }
+}
+
+/// Fold a slice of already-named list expressions into a balanced binary `List.append` tree.
+fn fold_list_append(items: &[String]) -> String {
+    match items.len() {
+        0 => "[]".to_string(),
+        1 => items[0].clone(),
+        n => {
+            let mid = n / 2;
+            format!(
+                "(List.append {} {})",
+                fold_list_append(&items[..mid]),
+                fold_list_append(&items[mid..])
+            )
+        }
+    }
+}
+
+/// Fold a slice of `ListForall2` proof terms into a balanced binary `ListForall2.append` tree.
+fn fold_forall2_append(items: &[String]) -> String {
+    match items.len() {
+        0 => ".nil".to_string(),
+        1 => items[0].clone(),
+        n => {
+            let mid = n / 2;
+            format!(
+                "(ListForall2.append {} {})",
+                fold_forall2_append(&items[..mid]),
+                fold_forall2_append(&items[mid..])
+            )
+        }
+    }
+}
+
+/// Build a balanced `ListForall2.append` tree over `<= leaf`-block `.cons` leaves for
+/// per-block certificates `<fn>_blk{bi}_{suffix}`.
+fn fold_forall2_cons_balanced(
+    fn_name: &str,
+    suffix: &str,
+    indices: &[usize],
+    leaf: usize,
+) -> String {
+    if indices.len() <= leaf {
+        let mut chain = ".nil".to_string();
+        for &bi in indices.iter().rev() {
+            chain = format!("(.cons {}_blk{}_{} {})", fn_name, bi, suffix, chain);
+        }
+        chain
+    } else {
+        let mid = indices.len() / 2;
+        format!(
+            "(ListForall2.append {} {})",
+            fold_forall2_cons_balanced(fn_name, suffix, &indices[..mid], leaf),
+            fold_forall2_cons_balanced(fn_name, suffix, &indices[mid..], leaf)
+        )
+    }
+}
+
+/// Build a balanced `ListForall2.append_zipIdx` tree over `<= leaf`-block `.cons` leaves for
+/// contiguous block indices `indices` (e.g. `start..start+len`).
+fn fold_forall2_zipidx_cons_balanced(
+    fn_name: &str,
+    suffix: &str,
+    indices: &[usize],
+    leaf: usize,
+) -> String {
+    if indices.len() <= leaf {
+        let mut chain = ".nil".to_string();
+        for &bi in indices.iter().rev() {
+            chain = format!("(.cons {}_blk{}_{} {})", fn_name, bi, suffix, chain);
+        }
+        chain
+    } else {
+        let mid = indices.len() / 2;
+        let k2 = indices[mid];
+        format!(
+            "(ListForall2.append_zipIdx {} {} {})",
+            k2,
+            fold_forall2_zipidx_cons_balanced(fn_name, suffix, &indices[..mid], leaf),
+            fold_forall2_zipidx_cons_balanced(fn_name, suffix, &indices[mid..], leaf)
+        )
+    }
+}
+
+/// Fold per-shard `(start_block_idx, shard_lift_thm)` pairs into a balanced
+/// `ListForall2.append_zipIdx` tree so `Top` never unfolds `O(N)` `m.blocks.zipIdx 0`.
+fn fold_forall2_zipidx_shards(items: &[(usize, String)]) -> String {
+    match items.len() {
+        0 => ".nil".to_string(),
+        1 => items[0].1.clone(),
+        n => {
+            let mid = n / 2;
+            let k2 = items[mid].0;
+            format!(
+                "(ListForall2.append_zipIdx {} {} {})",
+                k2,
+                fold_forall2_zipidx_shards(&items[..mid]),
+                fold_forall2_zipidx_shards(&items[mid..])
+            )
+        }
+    }
+}
+
+/// Auto-emit module-level `set_option maxRecDepth` when a function exceeds 256 blocks.
+fn auto_max_rec_depth_line(block_count: usize) -> String {
+    if block_count > 256 {
+        let depth = (block_count * 16).max(4096);
+        format!("set_option maxRecDepth {}\n", depth)
+    } else {
+        String::new()
+    }
+}
+
+/// Emit compact, zero-extra-import `<fn>_noVen` and `<fn>_noVen_at` veneer-absence helper
+/// theorems whenever `relocs` contains `.call26` / `.jump26` relocations.
+fn emit_no_ven_theorems(
+    s: &mut String,
+    fn_name: &str,
+    atom_expr: &str,
+    relocs: &[crate::atoms::ParsedReloc],
+) {
+    let mut call_offs: Vec<usize> = Vec::new();
+    let mut by_target: std::collections::BTreeMap<String, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for r in relocs {
+        if matches!(
+            r.kind,
+            crate::atoms::RelocKind::Call26 | crate::atoms::RelocKind::Jump26
+        ) {
+            if !call_offs.contains(&r.offset) {
+                call_offs.push(r.offset);
+            }
+            if let Some(tgt) = &r.target {
+                let key = tgt.to_lean();
+                let entry = by_target.entry(key).or_default();
+                if !entry.contains(&r.offset) {
+                    entry.push(r.offset);
+                }
+            }
+        }
+    }
+    if call_offs.is_empty() {
+        return;
+    }
+    let offs_lean = format!(
+        "[{}]",
+        call_offs
+            .iter()
+            .map(|o| format!("{:#x}", o))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    if by_target.len() > 1 {
+        writeln!(s, "-- Call/tail-call relocation offsets by target:").unwrap();
+        for (tgt, offs) in &by_target {
+            let t_offs = offs
+                .iter()
+                .map(|o| format!("{:#x}", o))
+                .collect::<Vec<_>>()
+                .join(", ");
+            writeln!(s, "--   {} => [{}]", tgt, t_offs).unwrap();
+        }
+    }
+    writeln!(
+        s,
+        "theorem {fn_name}_noVen (pl : LinkPlacement) {{sym : TargetRef}}\n    (hven : ∀ off ∈ {offs_lean}, pl.veneerAt {atom_expr}.id off = none) :\n    ∀ r ∈ {atom_expr}.relocs, (r.kind = .call26 ∨ r.kind = .jump26) →\n      r.target = sym → pl.veneerAt {atom_expr}.id r.offset = none := by\n  intro r hr hkind _\n  refine hven r.offset (List.contains_iff_mem.mp ?_)\n  have hall : ({atom_expr}.relocs.all fun r =>\n      !(r.kind == .call26 || r.kind == .jump26) || ({offs_lean}.contains r.offset)) = true := by\n    decide +kernel\n  have hmem := List.all_eq_true.mp hall r hr\n  rcases Bool.or_eq_true _ _ |>.mp hmem with hnot | hcon\n  · rcases hkind with h | h <;> simp [h] at hnot\n  · exact hcon\n"
+    )
+    .unwrap();
+    writeln!(
+        s,
+        "theorem {fn_name}_noVen_at (pl : LinkPlacement) {{sym : TargetRef}} (offs : List Nat)\n    (hven : ∀ off ∈ offs, pl.veneerAt {atom_expr}.id off = none)\n    (hoffs : ({atom_expr}.relocs.all fun r =>\n      !((r.kind == .call26 || r.kind == .jump26) && (r.target == sym)) || offs.contains r.offset) = true := by decide +kernel) :\n    ∀ r ∈ {atom_expr}.relocs, (r.kind = .call26 ∨ r.kind = .jump26) →\n      r.target = sym → pl.veneerAt {atom_expr}.id r.offset = none := by\n  intro r hr hkind hsym\n  refine hven r.offset (List.contains_iff_mem.mp ?_)\n  have hmem := List.all_eq_true.mp hoffs r hr\n  rcases Bool.or_eq_true _ _ |>.mp hmem with hnot | hcon\n  · rcases hkind with h | h <;> simp [h, hsym] at hnot\n  · exact hcon\n"
+    )
+    .unwrap();
 }
 
 /// Emit a complete standalone Lean 4 module for `--mode fn`.
@@ -1829,6 +2195,7 @@ pub fn emit_fn_lean_module_with_options(
             hints: dwarf_hints,
             emit_lenses: opts.emit_lenses,
             rodata: opts.rodata.map(|r| (r, mach.sym_sigs.as_slice())),
+            typed_calls: false,
         };
         crate::high_emit::emit_high_section(cfg_emit.fn_name, ir, &high_opts)?
     } else {
@@ -1887,7 +2254,7 @@ pub fn emit_fn_lean_module_with_options(
         Some(po) => format!("public import {}\n", po.import_module),
         None => String::new(),
     };
-    let mut opens: Vec<&str> = vec!["Arm64", "Carbon", "Carbon.ObjLink", "VDec.IR", "VDec.Lift"];
+    let mut opens: Vec<&str> = vec!["Arm64", "AtomSep", "AtomSep.ObjLink", "VDec.IR", "VDec.Lift"];
     if emit_pure || opts.emit_monadic {
         opens.push("VDec.Extract");
     }
@@ -1901,6 +2268,7 @@ pub fn emit_fn_lean_module_with_options(
         }
     }
     let open_line = opens.join(" ");
+    let rec_depth_line = auto_max_rec_depth_line(mach.blocks.len());
 
     writeln!(
         s,
@@ -1931,7 +2299,7 @@ public section
 
 set_option autoImplicit false
 set_option linter.unusedVariables false
-
+{rec_depth_line}
 namespace {ns}
 
 open {open_line}
@@ -1941,6 +2309,7 @@ open {open_line}
         extra_imp_block = extra_imp_block,
         fn_name = cfg_emit.fn_name,
         debug_name = cfg_emit.debug_name,
+        rec_depth_line = rec_depth_line,
         ns = cfg_emit.namespace,
         open_line = open_line,
     )
@@ -2018,6 +2387,15 @@ open {open_line}
         .map(|cs| format!("({}, {}, {})", cs.target.to_lean(), cs.arg_count, cs.ret_count))
         .collect();
     writeln!(s, "    symSigs := [{}],", sig_strs.join(", ")).unwrap();
+    let simd_sig_strs: Vec<String> = mach
+        .sym_sigs
+        .iter()
+        .filter(|cs| cs.varg_count > 0 || cs.vret_count > 0)
+        .map(|cs| format!("({}, {}, {})", cs.sym_id, cs.varg_count, cs.vret_count))
+        .collect();
+    if !simd_sig_strs.is_empty() {
+        writeln!(s, "    symSimdSigs := [{}],", simd_sig_strs.join(", ")).unwrap();
+    }
     if !mach.sret_syms.is_empty() {
         let sret_strs: Vec<String> = mach.sret_syms.iter().map(|id| id.to_string()).collect();
         writeln!(s, "    sretSyms := [{}],", sret_strs.join(", ")).unwrap();
@@ -2025,55 +2403,15 @@ open {open_line}
     let blk_names: Vec<String> = (0..mach.blocks.len())
         .map(|bi| format!("{}_blk_{}", cfg_emit.fn_name, bi))
         .collect();
-    writeln!(s, "    blocks := [{}] }}\n", blk_names.join(", ")).unwrap();
+    writeln!(
+        s,
+        "    blocks := {} }}\n",
+        fmt_balanced_list(&blk_names, BALANCED_LEAF_SIZE)
+    )
+    .unwrap();
 
     // 2. FnHints
-    writeln!(s, "@[expose] def {}Hints : FnHints :=", cfg_emit.fn_name).unwrap();
-    writeln!(s, "  {{ layout := {{").unwrap();
-    writeln!(s, "      frameSize := {},", hints.layout.frame_size).unwrap();
-    writeln!(s, "      maxCalleeStack := {},", hints.layout.max_callee_stack).unwrap();
-    let reg_strs: Vec<String> = hints.layout.regions.iter().map(fmt_frame_region).collect();
-    writeln!(s, "      regions := [{}] }},", reg_strs.join(", ")).unwrap();
-    writeln!(s, "    blockIns := [").unwrap();
-    for (bi, bin) in hints.block_ins.iter().enumerate() {
-        let sym_str = bin
-            .sym_locs
-            .iter()
-            .map(|(l, sv)| format!("({}, {})", fmt_loc(*l), fmt_sym_val(sv)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let ssa_str = bin
-            .ssa_locs
-            .iter()
-            .map(|(l, ty)| format!("({}, {})", fmt_loc(*l), fmt_ir_ty(*ty)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let comma = if bi + 1 < hints.block_ins.len() { "," } else { "" };
-        let d_saved_str = if bin.d_saved == 0xff {
-            String::new()
-        } else {
-            format!(", dSaved := 0x{:02x}#8", bin.d_saved)
-        };
-        writeln!(
-            s,
-            "      {{ spOff := {}, symLocs := [{}], ssaLocs := [{}], hasFlags := {}{} }}{}",
-            fmt_int(bin.sp_off),
-            sym_str,
-            ssa_str,
-            bin.has_flags,
-            d_saved_str,
-            comma
-        )
-        .unwrap();
-    }
-    let ret_str = hints
-        .ret_regs
-        .iter()
-        .map(|(r, ty)| format!("({}, {})", fmt_reg(*r), fmt_ir_ty(*ty)))
-        .collect::<Vec<_>>()
-        .join(", ");
-    writeln!(s, "    ],").unwrap();
-    writeln!(s, "    retRegs := [{}] }}\n", ret_str).unwrap();
+    emit_fn_hints_def(&mut s, cfg_emit.fn_name, hints);
 
     // 4. Per-block BasicBlock definitions & IRFn
     for (bi, blk) in ir.blocks.iter().enumerate() {
@@ -2086,6 +2424,7 @@ open {open_line}
                 Loc::Gpr(g) => format!("%{}=x{}", idx, g),
                 Loc::Vreg(v) => format!("%{}=v{}", idx, v),
                 Loc::Slot(sid) => format!("%{}=slot{}", idx, sid),
+                Loc::StackArg(sidx) => format!("%{}=sarg{}", idx, sidx),
             })
             .collect();
         if bin.has_flags {
@@ -2134,16 +2473,26 @@ open {open_line}
                     ssa_id += 2;
                     format!("-- %{}..%{}", lo, ssa_id - 1)
                 }
-                Op::Call { ret_count, .. } | Op::CallIndirect { ret_count, .. } => {
-                    if *ret_count == 0 {
+                Op::Call {
+                    ret_count,
+                    vret_count,
+                    ..
+                }
+                | Op::CallIndirect {
+                    ret_count,
+                    vret_count,
+                    ..
+                } => {
+                    let total_rets = *ret_count + *vret_count;
+                    if total_rets == 0 {
                         "-- call (void)".to_string()
-                    } else if *ret_count == 1 {
+                    } else if total_rets == 1 {
                         let cur = ssa_id;
                         ssa_id += 1;
                         format!("-- %{}", cur)
                     } else {
                         let lo = ssa_id;
-                        ssa_id += *ret_count;
+                        ssa_id += total_rets;
                         format!("-- %{}..%{}", lo, ssa_id - 1)
                     }
                 }
@@ -2186,19 +2535,20 @@ open {open_line}
     let ir_names: Vec<String> = (0..ir.blocks.len())
         .map(|bi| format!("{}_ir_{}", cfg_emit.fn_name, bi))
         .collect();
-    writeln!(s, "    blocks := [{}] }}\n", ir_names.join(", ")).unwrap();
-
-    // 5. Compact certificate metadata + per-block decide +kernel certificates
-    let offs_str = mach
-        .blocks
-        .iter()
-        .map(|b| b.start_off.to_string())
-        .collect::<Vec<_>>()
-        .join(", ");
     writeln!(
         s,
-        "private def {}BlockOffs : List Nat := [{}]\n",
-        cfg_emit.fn_name, offs_str
+        "    blocks := {} }}\n",
+        fmt_balanced_list(&ir_names, BALANCED_LEAF_SIZE)
+    )
+    .unwrap();
+
+    // 5. Compact certificate metadata + per-block decide +kernel certificates
+    let offs_strs: Vec<String> = mach.blocks.iter().map(|b| b.start_off.to_string()).collect();
+    writeln!(
+        s,
+        "private def {}BlockOffs : List Nat := {}\n",
+        cfg_emit.fn_name,
+        fmt_balanced_list(&offs_strs, BALANCED_LEAF_SIZE)
     )
     .unwrap();
     let chunk_strs: Vec<String> = chunk_entries
@@ -2207,9 +2557,9 @@ open {open_line}
         .collect();
     writeln!(
         s,
-        "private def {}Chunks : List (List (BitVec 8) × List (BitVec 8)) :=\n  [{}]\n",
+        "private def {}Chunks : List (List (BitVec 8) × List (BitVec 8)) :=\n  {}\n",
         cfg_emit.fn_name,
-        chunk_strs.join(", ")
+        fmt_balanced_list(&chunk_strs, BALANCED_LEAF_SIZE)
     )
     .unwrap();
     writeln!(
@@ -2262,18 +2612,24 @@ open {open_line}
     }
     writeln!(s).unwrap();
 
-    let mut mach_chain = ".nil".to_string();
-    let mut lift_chain = ".nil".to_string();
-    for bi in (0..mach.blocks.len()).rev() {
-        mach_chain = format!("(.cons {}_blk{}_mach {})", cfg_emit.fn_name, bi, mach_chain);
-        lift_chain = format!("(.cons {}_blk{}_lift {})", cfg_emit.fn_name, bi, lift_chain);
-    }
+    let all_indices: Vec<usize> = (0..mach.blocks.len()).collect();
+    let mach_chain =
+        fold_forall2_cons_balanced(cfg_emit.fn_name, "mach", &all_indices, BALANCED_LEAF_SIZE);
+    let lift_chain = fold_forall2_zipidx_cons_balanced(
+        cfg_emit.fn_name,
+        "lift",
+        &all_indices,
+        BALANCED_LEAF_SIZE,
+    );
     let (chk_fn, chk_pb) = match (mach.has_got_relocs(), mach.entry_off != 0) {
         (true, false) => ("checkFnDecompiledGot", "checkFnDecompiledGot_of_perBlock"),
         (false, false) => ("checkFnDecompiled", "checkFnDecompiled_of_perBlock"),
         (true, true) => ("checkFnDecompiledGotAt", "checkFnDecompiledGotAtFor_of_perBlock .sysv"),
         (false, true) => ("checkFnDecompiledAt", "checkFnDecompiledAt_of_perBlock"),
     };
+    if mach.blocks.len() > 128 && mach.blocks.len() <= 256 {
+        writeln!(s, "set_option maxRecDepth 4096 in").unwrap();
+    }
     writeln!(
         s,
         "theorem {}_decompiled :\n    {} {} {}MachCFG {}Hints {}IR = true :=\n  {} {}Chunks {}Tail {}BlockOffs {}_meta_ok\n    {}\n    {}\n",
@@ -2307,6 +2663,7 @@ open {open_line}
             )
             .unwrap();
         }
+        emit_no_ven_theorems(&mut s, cfg_emit.fn_name, cfg_emit.atom_expr, relocs);
     }
     if let Some(po) = pure_output {
         s.push_str(&po.code);
@@ -2375,44 +2732,102 @@ fn partition_blocks_balanced(mach: &FnMachCfg, num_shards: usize) -> Vec<Vec<usi
     shards
 }
 
+fn sym_val_uses_atom_ref(sv: &SymVal) -> bool {
+    match sv {
+        SymVal::SymPage { target, .. } | SymVal::GotPage { target, .. } => {
+            matches!(target, TargetRef::Atom { .. })
+        }
+        SymVal::Ssa(..)
+        | SymVal::EntrySp(_)
+        | SymVal::SavedCallee(_)
+        | SymVal::SavedD(_)
+        | SymVal::CodeAnchor { .. }
+        | SymVal::CodeTarget { .. } => false,
+    }
+}
+
+fn fn_hints_uses_atom_ref(hints: &FnHints) -> bool {
+    hints
+        .block_ins
+        .iter()
+        .any(|bin| bin.sym_locs.iter().any(|(_, sv)| sym_val_uses_atom_ref(sv)))
+}
+
 fn emit_fn_hints_def(s: &mut String, fn_name: &str, hints: &FnHints) {
+    let bin_strs: Vec<String> = hints
+        .block_ins
+        .iter()
+        .map(|bin| {
+            let sym_str = bin
+                .sym_locs
+                .iter()
+                .map(|(l, sv)| format!("({}, {})", fmt_loc(*l), fmt_sym_val(sv)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let ssa_str = bin
+                .ssa_locs
+                .iter()
+                .map(|(l, ty)| format!("({}, {})", fmt_loc(*l), fmt_ir_ty(*ty)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let d_saved_str = if bin.d_saved == 0xff {
+                String::new()
+            } else {
+                format!(", dSaved := 0x{:02x}#8", bin.d_saved)
+            };
+            format!(
+                "{{ spOff := {}, symLocs := [{}], ssaLocs := [{}], hasFlags := {}{} }}",
+                fmt_int(bin.sp_off),
+                sym_str,
+                ssa_str,
+                bin.has_flags,
+                d_saved_str
+            )
+        })
+        .collect();
+    let chunk_names: Vec<String> = if bin_strs.len() > BALANCED_LEAF_SIZE {
+        bin_strs
+            .chunks(BALANCED_LEAF_SIZE)
+            .enumerate()
+            .map(|(ci, chunk)| {
+                let def_name = format!("{}_blockIns_c{}", fn_name, ci);
+                writeln!(s, "@[expose] def {} : List FnBlockInHint := [", def_name).unwrap();
+                for (j, entry) in chunk.iter().enumerate() {
+                    let comma = if j + 1 < chunk.len() { "," } else { "" };
+                    writeln!(s, "  {}{}", entry, comma).unwrap();
+                }
+                writeln!(s, "]\n").unwrap();
+                def_name
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     writeln!(s, "@[expose] def {}Hints : FnHints :=", fn_name).unwrap();
     writeln!(s, "  {{ layout := {{").unwrap();
     writeln!(s, "      frameSize := {},", hints.layout.frame_size).unwrap();
     writeln!(s, "      maxCalleeStack := {},", hints.layout.max_callee_stack).unwrap();
     let reg_strs: Vec<String> = hints.layout.regions.iter().map(fmt_frame_region).collect();
-    writeln!(s, "      regions := [{}] }},", reg_strs.join(", ")).unwrap();
-    writeln!(s, "    blockIns := [").unwrap();
-    for (bi, bin) in hints.block_ins.iter().enumerate() {
-        let sym_str = bin
-            .sym_locs
-            .iter()
-            .map(|(l, sv)| format!("({}, {})", fmt_loc(*l), fmt_sym_val(sv)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let ssa_str = bin
-            .ssa_locs
-            .iter()
-            .map(|(l, ty)| format!("({}, {})", fmt_loc(*l), fmt_ir_ty(*ty)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let comma = if bi + 1 < hints.block_ins.len() { "," } else { "" };
-        let d_saved_str = if bin.d_saved == 0xff {
-            String::new()
-        } else {
-            format!(", dSaved := 0x{:02x}#8", bin.d_saved)
-        };
+    if hints.layout.stack_args_bytes > 0 {
+        writeln!(s, "      regions := [{}],", reg_strs.join(", ")).unwrap();
         writeln!(
             s,
-            "      {{ spOff := {}, symLocs := [{}], ssaLocs := [{}], hasFlags := {}{} }}{}",
-            fmt_int(bin.sp_off),
-            sym_str,
-            ssa_str,
-            bin.has_flags,
-            d_saved_str,
-            comma
+            "      stackArgsBytes := {} }},",
+            hints.layout.stack_args_bytes
         )
         .unwrap();
+    } else {
+        writeln!(s, "      regions := [{}] }},", reg_strs.join(", ")).unwrap();
+    }
+    if chunk_names.is_empty() {
+        writeln!(s, "    blockIns := [").unwrap();
+        for (bi, entry) in bin_strs.iter().enumerate() {
+            let comma = if bi + 1 < bin_strs.len() { "," } else { "" };
+            writeln!(s, "      {}{}", entry, comma).unwrap();
+        }
+        writeln!(s, "    ],").unwrap();
+    } else {
+        writeln!(s, "    blockIns := {},", fold_list_append(&chunk_names)).unwrap();
     }
     let ret_str = hints
         .ret_regs
@@ -2420,8 +2835,18 @@ fn emit_fn_hints_def(s: &mut String, fn_name: &str, hints: &FnHints) {
         .map(|(r, ty)| format!("({}, {})", fmt_reg(*r), fmt_ir_ty(*ty)))
         .collect::<Vec<_>>()
         .join(", ");
-    writeln!(s, "    ],").unwrap();
-    writeln!(s, "    retRegs := [{}] }}\n", ret_str).unwrap();
+    if hints.ret_vregs.is_empty() {
+        writeln!(s, "    retRegs := [{}] }}\n", ret_str).unwrap();
+    } else {
+        let ret_vstr = hints
+            .ret_vregs
+            .iter()
+            .map(|v| format!("{}#5", v))
+            .collect::<Vec<_>>()
+            .join(", ");
+        writeln!(s, "    retRegs := [{}],", ret_str).unwrap();
+        writeln!(s, "    retVRegs := [{}] }}\n", ret_vstr).unwrap();
+    }
 }
 
 fn emit_fn_block_ir_def(
@@ -2439,6 +2864,7 @@ fn emit_fn_block_ir_def(
             Loc::Gpr(g) => format!("%{}=x{}", idx, g),
             Loc::Vreg(v) => format!("%{}=v{}", idx, v),
             Loc::Slot(sid) => format!("%{}=slot{}", idx, sid),
+            Loc::StackArg(sidx) => format!("%{}=sarg{}", idx, sidx),
         })
         .collect();
     if bin.has_flags {
@@ -2482,16 +2908,26 @@ fn emit_fn_block_ir_def(
                 ssa_id += 2;
                 format!("-- %{}..%{}", lo, ssa_id - 1)
             }
-            Op::Call { ret_count, .. } | Op::CallIndirect { ret_count, .. } => {
-                if *ret_count == 0 {
+            Op::Call {
+                ret_count,
+                vret_count,
+                ..
+            }
+            | Op::CallIndirect {
+                ret_count,
+                vret_count,
+                ..
+            } => {
+                let total_rets = *ret_count + *vret_count;
+                if total_rets == 0 {
                     "-- call (void)".to_string()
-                } else if *ret_count == 1 {
+                } else if total_rets == 1 {
                     let cur = ssa_id;
                     ssa_id += 1;
                     format!("-- %{}", cur)
                 } else {
                     let lo = ssa_id;
-                    ssa_id += *ret_count;
+                    ssa_id += total_rets;
                     format!("-- %{}..%{}", lo, ssa_id - 1)
                 }
             }
@@ -2603,6 +3039,7 @@ pub fn emit_fn_lean_sharded_with_module(
             hints: dwarf_hints,
             emit_lenses: opts.emit_lenses,
             rodata: opts.rodata.map(|r| (r, mach.sym_sigs.as_slice())),
+            typed_calls: false,
         };
         crate::high_emit::emit_high_section(cfg_emit.fn_name, ir, &high_opts)?
     } else {
@@ -2618,7 +3055,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 limitations under the License.
 -/"#;
 
-    let mut opens: Vec<&str> = vec!["Arm64", "Carbon", "Carbon.ObjLink", "VDec.IR", "VDec.Lift"];
+    let mut opens: Vec<&str> = vec!["Arm64", "AtomSep", "AtomSep.ObjLink", "VDec.IR", "VDec.Lift"];
     if emit_pure || opts.emit_monadic {
         opens.push("VDec.Extract");
     }
@@ -2706,42 +3143,90 @@ limitations under the License.
         &[]
     };
 
-    // 1. Meta module (`<ns>.Meta`): offsets and lifting hints only.
+    let shard_ranges = partition_blocks_balanced(mach, num_shards);
+    let rec_depth_line = auto_max_rec_depth_line(mach.blocks.len());
+
+    // 1. Meta module (`<ns>.Meta`): per-shard offsets, balanced `BlockOffs`, and lifting hints.
+    // Only import the atoms module (and open its namespace) when `hints` carries a cross-block
+    // `.atom <id> <off>` reference so `Meta.lean` keeps minimal `.olean` cones otherwise.
+    let meta_needs_atoms = fn_hints_uses_atom_ref(hints);
+    let atom_imp_trimmed = cfg_emit.atom_import.trim();
+    let meta_atom_imp_line = if meta_needs_atoms
+        && !atom_imp_trimmed.is_empty()
+        && atom_imp_trimmed != "ProofLib.VDec.Lift.FnCert"
+    {
+        format!("public import {}\n", atom_imp_trimmed)
+    } else {
+        String::new()
+    };
+    let mut meta_opens: Vec<&str> =
+        vec!["Arm64", "AtomSep", "AtomSep.ObjLink", "VDec.IR", "VDec.Lift"];
+    if meta_needs_atoms {
+        let atom_ns = opts
+            .atom_namespace
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                cfg_emit
+                    .extra_opens
+                    .iter()
+                    .map(|s| s.trim())
+                    .find(|&ns| !ns.is_empty() && ns == atom_imp_trimmed)
+            });
+        if let Some(ns) = atom_ns {
+            if ns != cfg_emit.namespace.trim() && !meta_opens.contains(&ns) {
+                meta_opens.push(ns);
+            }
+        }
+    }
+    let meta_open_line = meta_opens.join(" ");
     let mut meta = String::new();
     writeln!(
         meta,
-        "{}\n\nmodule\n\npublic import ProofLib.VDec.Lift.FnCert\n\npublic section\n\nset_option autoImplicit false\nset_option linter.unusedVariables false\n\nnamespace {}\n\nopen Arm64 Carbon Carbon.ObjLink VDec.IR VDec.Lift\n",
-        license, cfg_emit.namespace
+        "{}\n\nmodule\n\npublic import ProofLib.VDec.Lift.FnCert\n{}\npublic section\n\nset_option autoImplicit false\nset_option linter.unusedVariables false\n{}\nnamespace {}\n\nopen {}\n",
+        license, meta_atom_imp_line, rec_depth_line, cfg_emit.namespace, meta_open_line
     )
     .unwrap();
-    let offs_str = mach
-        .blocks
-        .iter()
-        .map(|b| b.start_off.to_string())
-        .collect::<Vec<_>>()
-        .join(", ");
+    let mut shard_off_names: Vec<String> = Vec::with_capacity(shard_ranges.len());
+    for (si, block_ids) in shard_ranges.iter().enumerate() {
+        let sh_offs: Vec<String> = block_ids
+            .iter()
+            .map(|&bi| mach.blocks[bi].start_off.to_string())
+            .collect();
+        let def_name = format!("{}_shard{}_offs", cfg_emit.fn_name, si);
+        writeln!(
+            meta,
+            "@[expose] def {} : List Nat := {}\n",
+            def_name,
+            fmt_balanced_list(&sh_offs, BALANCED_LEAF_SIZE)
+        )
+        .unwrap();
+        shard_off_names.push(def_name);
+    }
     writeln!(
         meta,
-        "@[expose] def {}BlockOffs : List Nat := [{}]\n",
-        cfg_emit.fn_name, offs_str
+        "@[expose] def {}BlockOffs : List Nat := {}\n",
+        cfg_emit.fn_name,
+        fold_list_append(&shard_off_names)
     )
     .unwrap();
     emit_fn_hints_def(&mut meta, cfg_emit.fn_name, hints);
     writeln!(meta, "end {}", cfg_emit.namespace).unwrap();
 
     // 2. Parallel shard modules (`<ns>.Shard0` .. `<ns>.Shard{K-1}`).
-    let shard_ranges = partition_blocks_balanced(mach, num_shards);
     let mut shards: Vec<String> = Vec::with_capacity(shard_ranges.len());
     for (si, block_ids) in shard_ranges.iter().enumerate() {
+        let sh_rec_depth_line = auto_max_rec_depth_line(block_ids.len());
         let mut sh = String::new();
         writeln!(
             sh,
-            "{}\n\nmodule\n\npublic import ProofLib.VDec.Lift.FnCert\n{}public import {}\n{}public import {}.Meta\n\npublic section\n\nset_option autoImplicit false\nset_option linter.unusedVariables false\n\nnamespace {}\n\nopen {}\n",
+            "{}\n\nmodule\n\npublic import ProofLib.VDec.Lift.FnCert\n{}public import {}\n{}public import {}.Meta\n\npublic section\n\nset_option autoImplicit false\nset_option linter.unusedVariables false\n{}\nnamespace {}\n\nopen {}\n",
             license,
             pure_imp_line,
             cfg_emit.atom_import,
             extra_imp_block,
             shard_mod_prefix,
+            sh_rec_depth_line,
             cfg_emit.namespace,
             open_line
         )
@@ -2811,9 +3296,8 @@ limitations under the License.
                 sh.push_str(mstep_code);
             }
         }
-        // Per-shard `ListForall2` slices so the top-level umbrella composes them via balanced
-        // `ListForall2.append` (`O(log shards)` depth instead of `O(blocks)` nested `.cons` that
-        // overflows Lean's default `maxRecDepth` on 300+ block functions).
+        // Per-shard list defs and balanced `ListForall2` slices so neither shards nor `Top`
+        // unfold `O(N)` `.cons` chains or `m.blocks.zipIdx 0` on 250+ block functions.
         let sh_chunks: Vec<String> = block_ids
             .iter()
             .map(|&bi| {
@@ -2825,40 +3309,68 @@ limitations under the License.
             .iter()
             .map(|&bi| format!("{}_blk_{}", cfg_emit.fn_name, bi))
             .collect();
-        let sh_zip_blks: Vec<String> = block_ids
-            .iter()
-            .map(|&bi| format!("({}_blk_{}, {})", cfg_emit.fn_name, bi, bi))
-            .collect();
         let sh_irs: Vec<String> = block_ids
             .iter()
             .map(|&bi| format!("{}_ir_{}", cfg_emit.fn_name, bi))
             .collect();
-        let mut sh_mach_chain = ".nil".to_string();
-        let mut sh_lift_chain = ".nil".to_string();
-        for &bi in block_ids.iter().rev() {
-            sh_mach_chain = format!("(.cons {}_blk{}_mach {})", cfg_emit.fn_name, bi, sh_mach_chain);
-            sh_lift_chain = format!("(.cons {}_blk{}_lift {})", cfg_emit.fn_name, bi, sh_lift_chain);
-        }
+        let start_bi = block_ids.first().copied().unwrap_or(0);
         writeln!(
             sh,
-            "theorem {}_shard{}_mach :\n    ListForall2 (fun (p : List (BitVec 8) × List (BitVec 8)) (b : FnMachBlock) => checkFnMachBlockBytes {}.relocs p.2 b = true)\n      [{}] [{}] :=\n  {}\n",
+            "@[expose] def {}_shard{}_chunks : List (List (BitVec 8) × List (BitVec 8)) :=\n  {}\n",
+            cfg_emit.fn_name,
+            si,
+            fmt_balanced_list(&sh_chunks, BALANCED_LEAF_SIZE)
+        )
+        .unwrap();
+        writeln!(
+            sh,
+            "@[expose] def {}_shard{}_blks : List FnMachBlock :=\n  {}\n",
+            cfg_emit.fn_name,
+            si,
+            fmt_balanced_list(&sh_blks, BALANCED_LEAF_SIZE)
+        )
+        .unwrap();
+        writeln!(
+            sh,
+            "@[expose] def {}_shard{}_irs : List BasicBlock :=\n  {}\n",
+            cfg_emit.fn_name,
+            si,
+            fmt_balanced_list(&sh_irs, BALANCED_LEAF_SIZE)
+        )
+        .unwrap();
+        let sh_mach_chain =
+            fold_forall2_cons_balanced(cfg_emit.fn_name, "mach", block_ids, BALANCED_LEAF_SIZE);
+        let sh_lift_chain = fold_forall2_zipidx_cons_balanced(
+            cfg_emit.fn_name,
+            "lift",
+            block_ids,
+            BALANCED_LEAF_SIZE,
+        );
+        writeln!(
+            sh,
+            "theorem {}_shard{}_mach :\n    ListForall2 (fun (p : List (BitVec 8) × List (BitVec 8)) (b : FnMachBlock) => checkFnMachBlockBytes {}.relocs p.2 b = true)\n      {}_shard{}_chunks {}_shard{}_blks :=\n  {}\n",
             cfg_emit.fn_name,
             si,
             cfg_emit.atom_expr,
-            sh_chunks.join(", "),
-            sh_blks.join(", "),
+            cfg_emit.fn_name,
+            si,
+            cfg_emit.fn_name,
+            si,
             sh_mach_chain
         )
         .unwrap();
         writeln!(
             sh,
-            "theorem {}_shard{}_lift :\n    ListForall2 (fun (p : FnMachBlock × Nat) (ir : BasicBlock) => (liftFnBlockFast {}BlockOffs {}Hints p.2 p.1 .sysv == some ir) = true)\n      [{}] [{}] :=\n  {}\n",
+            "theorem {}_shard{}_lift :\n    ListForall2 (fun (p : FnMachBlock × Nat) (ir : BasicBlock) => (liftFnBlockFast {}BlockOffs {}Hints p.2 p.1 .sysv == some ir) = true)\n      ({}_shard{}_blks.zipIdx {}) {}_shard{}_irs :=\n  {}\n",
             cfg_emit.fn_name,
             si,
             cfg_emit.fn_name,
             cfg_emit.fn_name,
-            sh_zip_blks.join(", "),
-            sh_irs.join(", "),
+            cfg_emit.fn_name,
+            si,
+            start_bi,
+            cfg_emit.fn_name,
+            si,
             sh_lift_chain
         )
         .unwrap();
@@ -2874,7 +3386,7 @@ limitations under the License.
     let mut top = String::new();
     writeln!(
         top,
-        "{}\n\nmodule\n\npublic import ProofLib.VDec.Lift.FnSound\npublic import ProofLib.VDec.Lift.FnCert\n{}public import {}\n{}{}\n/-!\n# Decompiled `LowIR` + Translation Certificate for `{}` (`{}`)\n\nAuto-generated deterministically by `tools/arm64-decompile --mode fn --shards {}`.\nTranslation soundness is certified by the Lean kernel via `decide +kernel`\nagainst `VDec.Lift.checkFnDecompiled` and composes with `VDec.Lift.liftFnAtom_sound`.\n-/\n\npublic section\n\nset_option autoImplicit false\nset_option linter.unusedVariables false\n\nnamespace {}\n\nopen {}\n",
+        "{}\n\nmodule\n\npublic import ProofLib.VDec.Lift.FnSound\npublic import ProofLib.VDec.Lift.FnCert\n{}public import {}\n{}{}\n/-!\n# Decompiled `LowIR` + Translation Certificate for `{}` (`{}`)\n\nAuto-generated deterministically by `tools/arm64-decompile --mode fn --shards {}`.\nTranslation soundness is certified by the Lean kernel via `decide +kernel`\nagainst `VDec.Lift.checkFnDecompiled` and composes with `VDec.Lift.liftFnAtom_sound`.\n-/\n\npublic section\n\nset_option autoImplicit false\nset_option linter.unusedVariables false\n{}\nnamespace {}\n\nopen {}\n",
         license,
         pure_imp_line,
         cfg_emit.atom_import,
@@ -2883,6 +3395,7 @@ limitations under the License.
         cfg_emit.fn_name,
         cfg_emit.debug_name,
         shards.len(),
+        rec_depth_line,
         cfg_emit.namespace,
         open_line
     )
@@ -2900,6 +3413,16 @@ limitations under the License.
         writeln!(top).unwrap();
     }
 
+    let shard_blk_names: Vec<String> = (0..shards.len())
+        .map(|si| format!("{}_shard{}_blks", cfg_emit.fn_name, si))
+        .collect();
+    let shard_ir_names: Vec<String> = (0..shards.len())
+        .map(|si| format!("{}_shard{}_irs", cfg_emit.fn_name, si))
+        .collect();
+    let shard_chunk_names: Vec<String> = (0..shards.len())
+        .map(|si| format!("{}_shard{}_chunks", cfg_emit.fn_name, si))
+        .collect();
+
     writeln!(top, "@[expose] def {}MachCFG : FnMachCFG :=", cfg_emit.fn_name).unwrap();
     writeln!(top, "  {{ entry := {},", mach.entry).unwrap();
     if mach.entry_off != 0 {
@@ -2911,14 +3434,20 @@ limitations under the License.
         .map(|cs| format!("({}, {}, {})", cs.target.to_lean(), cs.arg_count, cs.ret_count))
         .collect();
     writeln!(top, "    symSigs := [{}],", sig_strs.join(", ")).unwrap();
+    let simd_sig_strs: Vec<String> = mach
+        .sym_sigs
+        .iter()
+        .filter(|cs| cs.varg_count > 0 || cs.vret_count > 0)
+        .map(|cs| format!("({}, {}, {})", cs.sym_id, cs.varg_count, cs.vret_count))
+        .collect();
+    if !simd_sig_strs.is_empty() {
+        writeln!(top, "    symSimdSigs := [{}],", simd_sig_strs.join(", ")).unwrap();
+    }
     if !mach.sret_syms.is_empty() {
         let sret_strs: Vec<String> = mach.sret_syms.iter().map(|id| id.to_string()).collect();
         writeln!(top, "    sretSyms := [{}],", sret_strs.join(", ")).unwrap();
     }
-    let blk_names: Vec<String> = (0..mach.blocks.len())
-        .map(|bi| format!("{}_blk_{}", cfg_emit.fn_name, bi))
-        .collect();
-    writeln!(top, "    blocks := [{}] }}\n", blk_names.join(", ")).unwrap();
+    writeln!(top, "    blocks := {} }}\n", fold_list_append(&shard_blk_names)).unwrap();
 
     writeln!(top, "@[expose] def {}IR : IRFn :=", cfg_emit.fn_name).unwrap();
     writeln!(top, "  {{ name := \"\",").unwrap();
@@ -2944,20 +3473,13 @@ limitations under the License.
     )
     .unwrap();
     writeln!(top, "    allocas := {},", fmt_nat_list(&ir.allocas)).unwrap();
-    let ir_names: Vec<String> = (0..ir.blocks.len())
-        .map(|bi| format!("{}_ir_{}", cfg_emit.fn_name, bi))
-        .collect();
-    writeln!(top, "    blocks := [{}] }}\n", ir_names.join(", ")).unwrap();
+    writeln!(top, "    blocks := {} }}\n", fold_list_append(&shard_ir_names)).unwrap();
 
-    let chunk_strs: Vec<String> = chunk_entries
-        .iter()
-        .map(|(gap, bi)| format!("({}, {}_blkBytes_{})", fmt_byte_list(gap), cfg_emit.fn_name, bi))
-        .collect();
     writeln!(
         top,
-        "private def {}Chunks : List (List (BitVec 8) × List (BitVec 8)) :=\n  [{}]\n",
+        "private def {}Chunks : List (List (BitVec 8) × List (BitVec 8)) :=\n  {}\n",
         cfg_emit.fn_name,
-        chunk_strs.join(", ")
+        fold_list_append(&shard_chunk_names)
     )
     .unwrap();
     writeln!(
@@ -2981,35 +3503,28 @@ limitations under the License.
     )
     .unwrap();
 
-    fn fold_forall2_append(items: &[String]) -> String {
-        match items.len() {
-            0 => ".nil".to_string(),
-            1 => items[0].clone(),
-            n => {
-                let mid = n / 2;
-                format!(
-                    "(ListForall2.append {} {})",
-                    fold_forall2_append(&items[..mid]),
-                    fold_forall2_append(&items[mid..])
-                )
-            }
-        }
-    }
     let shard_mach_names: Vec<String> = (0..shards.len())
         .map(|si| format!("{}_shard{}_mach", cfg_emit.fn_name, si))
         .collect();
-    let shard_lift_names: Vec<String> = (0..shards.len())
-        .map(|si| format!("{}_shard{}_lift", cfg_emit.fn_name, si))
+    let shard_lift_entries: Vec<(usize, String)> = shard_ranges
+        .iter()
+        .enumerate()
+        .map(|(si, blks)| {
+            (
+                blks.first().copied().unwrap_or(0),
+                format!("{}_shard{}_lift", cfg_emit.fn_name, si),
+            )
+        })
         .collect();
     let mach_chain = fold_forall2_append(&shard_mach_names);
-    let lift_chain = fold_forall2_append(&shard_lift_names);
+    let lift_chain = fold_forall2_zipidx_shards(&shard_lift_entries);
     let (chk_fn, chk_pb) = match (mach.has_got_relocs(), mach.entry_off != 0) {
         (true, false) => ("checkFnDecompiledGot", "checkFnDecompiledGot_of_perBlock"),
         (false, false) => ("checkFnDecompiled", "checkFnDecompiled_of_perBlock"),
         (true, true) => ("checkFnDecompiledGotAt", "checkFnDecompiledGotAtFor_of_perBlock .sysv"),
         (false, true) => ("checkFnDecompiledAt", "checkFnDecompiledAt_of_perBlock"),
     };
-    if mach.blocks.len() > 128 {
+    if mach.blocks.len() > 128 && mach.blocks.len() <= 256 {
         writeln!(top, "set_option maxRecDepth 4096 in").unwrap();
     }
     writeln!(
@@ -3045,6 +3560,7 @@ limitations under the License.
             )
             .unwrap();
         }
+        emit_no_ven_theorems(&mut top, cfg_emit.fn_name, cfg_emit.atom_expr, relocs);
     }
     if let Some(po) = pure_output {
         top.push_str(&po.code);
@@ -3102,6 +3618,7 @@ mod tests {
                 frame_size: 16,
                 max_callee_stack: 0,
                 regions: vec![],
+                stack_args_bytes: 0,
             },
             block_ins: vec![
                 FnBlockInHint {
@@ -3120,6 +3637,7 @@ mod tests {
                 },
             ],
             ret_regs: vec![(Reg::Gpr(0), IrTy::I64)],
+            ret_vregs: Vec::new(),
         };
         let ir = IrFn {
             entry: 0,
@@ -3180,6 +3698,7 @@ mod tests {
                 dwarf_hints: None,
                 rodata: None,
                 atom_relocs: None,
+                ..Default::default()
             },
             2,
         )
@@ -3223,6 +3742,8 @@ mod tests {
                 },
                 arg_count: 0,
                 ret_count: 0,
+                varg_count: 0,
+                vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
             }],
@@ -3233,6 +3754,7 @@ mod tests {
                 frame_size: 16,
                 max_callee_stack: 0,
                 regions: vec![],
+                stack_args_bytes: 0,
             },
             block_ins: vec![FnBlockInHint {
                 sp_off: 0,
@@ -3242,6 +3764,7 @@ mod tests {
                 d_saved: 0xff,
             }],
             ret_regs: vec![(Reg::Gpr(0), IrTy::I64)],
+            ret_vregs: Vec::new(),
         };
         let ir = IrFn {
             entry: 0,
@@ -3293,6 +3816,7 @@ mod tests {
                 dwarf_hints: None,
                 rodata: Some(&store),
                 atom_relocs: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -3317,6 +3841,7 @@ mod tests {
                 dwarf_hints: None,
                 rodata: Some(&store),
                 atom_relocs: None,
+                ..Default::default()
             },
             1,
         )
@@ -3340,6 +3865,7 @@ mod tests {
                 dwarf_hints: None,
                 rodata: None,
                 atom_relocs: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -3393,6 +3919,8 @@ mod tests {
                 target: weak_sym,
                 arg_count: 0,
                 ret_count: 0,
+                varg_count: 0,
+                vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
             }],
@@ -3410,9 +3938,11 @@ mod tests {
                 frame_size: 0,
                 max_callee_stack: 0,
                 regions: vec![],
+                stack_args_bytes: 0,
             },
             block_ins: vec![empty_hint.clone()],
             ret_regs: vec![],
+            ret_vregs: Vec::new(),
         };
         let ir = IrFn {
             entry: 0,
@@ -3450,6 +3980,7 @@ mod tests {
                 dwarf_hints: None,
                 rodata: None,
                 atom_relocs: Some(&relocs),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -3484,9 +4015,11 @@ mod tests {
                 frame_size: 0,
                 max_callee_stack: 0,
                 regions: vec![],
+                stack_args_bytes: 0,
             },
             block_ins: vec![empty_hint; n_blocks],
             ret_regs: vec![],
+            ret_vregs: Vec::new(),
         };
         let big_ir = IrFn {
             entry: 0,
@@ -3517,6 +4050,7 @@ mod tests {
                 dwarf_hints: None,
                 rodata: None,
                 atom_relocs: Some(&[]),
+                ..Default::default()
             },
             4,
         )
@@ -3527,5 +4061,555 @@ mod tests {
         assert!(sharded.top.contains("ListForall2.append"));
         assert!(sharded.top.contains("set_option maxRecDepth 4096 in"));
         assert!(sharded.top.contains("theorem gotFn_relocs_eq : gotAtom.relocs = [] := rfl"));
+    }
+
+    #[test]
+    fn balanced_certs_400_blocks_unsharded_and_sharded() {
+        let n_blocks = 400usize;
+        let empty_hint = FnBlockInHint {
+            sp_off: 0,
+            sym_locs: vec![],
+            ssa_locs: vec![],
+            has_flags: false,
+            d_saved: 0xff,
+        };
+        let mach = FnMachCfg {
+            entry: 0,
+            entry_off: 0,
+            blocks: (0..n_blocks)
+                .map(|i| FnMachBlock {
+                    start_off: i * 4,
+                    insts: vec![FnMachInst {
+                        inst: Instr::Nop,
+                        reloc: RelocExpect::None,
+                    }],
+                    term: None,
+                    is_unreachable: false,
+                })
+                .collect(),
+            sym_sigs: vec![],
+            sret_syms: vec![],
+        };
+        let hints = FnHints {
+            layout: FrameLayout {
+                frame_size: 0,
+                max_callee_stack: 0,
+                regions: vec![],
+                stack_args_bytes: 0,
+            },
+            block_ins: vec![empty_hint; n_blocks],
+            ret_regs: vec![],
+            ret_vregs: Vec::new(),
+        };
+        let ir = IrFn {
+            entry: 0,
+            params: vec![],
+            ret_tys: vec![],
+            allocas: vec![],
+            blocks: (0..n_blocks)
+                .map(|i| BasicBlock {
+                    id: i,
+                    params: vec![],
+                    ops: vec![],
+                    term: Term::Ret(vec![]),
+                })
+                .collect(),
+        };
+        let bytes = vec![0u8; n_blocks * 4];
+        let cfg_emit = EmitConfig {
+            namespace: "BigDispatch.Decomp",
+            atom_import: "BigDispatch.Atoms",
+            atom_expr: "dispatchAtom",
+            fn_name: "dispatchFn",
+            debug_name: "dispatch_fn",
+            extra_imports: &[],
+            extra_opens: &[],
+        };
+        let opts = FnEmitOptions {
+            emit_pure: false,
+            emit_monadic: false,
+            emit_high: false,
+            emit_lenses: false,
+            dwarf_hints: None,
+            rodata: None,
+            atom_relocs: None,
+            ..Default::default()
+        };
+
+        // Helper: ensure no contiguous `(.cons ... (.cons ...))` chain exceeds `BALANCED_LEAF_SIZE`.
+        let max_cons_run = |src: &str| -> usize {
+            let mut best = 0usize;
+            for line in src.lines() {
+                if !line.contains(".cons") {
+                    continue;
+                }
+                for seg in line.split(".nil") {
+                    let count = seg.matches("(.cons ").count();
+                    best = best.max(count);
+                }
+            }
+            best
+        };
+
+        // 1. Unsharded 400-block module
+        let unsharded =
+            emit_fn_lean_module_with_options(&cfg_emit, &bytes, &mach, &hints, &ir, &opts).unwrap();
+        assert!(unsharded.contains("set_option maxRecDepth 6400"));
+        assert!(unsharded.contains("theorem dispatchFn_decompiled :\n    checkFnDecompiled dispatchAtom dispatchFnMachCFG dispatchFnHints dispatchFnIR = true :="));
+        assert!(unsharded.contains("ListForall2.append "));
+        assert!(unsharded.contains("ListForall2.append_zipIdx "));
+        assert!(unsharded.contains("def dispatchFn_blockIns_c0 : List FnBlockInHint := ["));
+        assert!(unsharded.contains("def dispatchFn_blockIns_c24 : List FnBlockInHint := ["));
+        assert!(unsharded.contains("blockIns := (List.append "));
+        assert!(
+            !unsharded.contains(" ++ "),
+            "unsharded 400-block output must use monomorphic List.append instead of polymorphic ++"
+        );
+        assert!(
+            max_cons_run(&unsharded) <= BALANCED_LEAF_SIZE,
+            "unsharded .cons leaf depth {} exceeded {}",
+            max_cons_run(&unsharded),
+            BALANCED_LEAF_SIZE
+        );
+
+        // 2. Sharded 400-block module (8 shards of 50 blocks each)
+        let sharded =
+            emit_fn_lean_sharded_with_options(&cfg_emit, &bytes, &mach, &hints, &ir, &opts, 8)
+                .unwrap();
+        assert_eq!(sharded.shards.len(), 8);
+        assert!(sharded.meta.contains("set_option maxRecDepth 6400"));
+        assert!(sharded.meta.contains("def dispatchFn_shard0_offs : List Nat"));
+        assert!(sharded.meta.contains("def dispatchFnBlockOffs : List Nat := (List.append (List.append "));
+        assert!(sharded.meta.contains("def dispatchFn_blockIns_c0 : List FnBlockInHint := ["));
+        assert!(sharded.meta.contains("def dispatchFn_blockIns_c24 : List FnBlockInHint := ["));
+        assert!(sharded.meta.contains("blockIns := (List.append "));
+        assert!(
+            !sharded.meta.contains(" ++ "),
+            "sharded Meta must use monomorphic List.append instead of polymorphic ++"
+        );
+        assert!(sharded.top.contains("set_option maxRecDepth 6400"));
+        assert!(sharded.top.contains("theorem dispatchFn_decompiled :\n    checkFnDecompiled dispatchAtom dispatchFnMachCFG dispatchFnHints dispatchFnIR = true :="));
+        assert!(sharded.top.contains("blocks := (List.append (List.append (List.append dispatchFn_shard0_blks dispatchFn_shard1_blks)"));
+        assert!(sharded.top.contains("blocks := (List.append (List.append (List.append dispatchFn_shard0_irs dispatchFn_shard1_irs)"));
+        assert!(
+            !sharded.top.contains(" ++ "),
+            "sharded Top must use monomorphic List.append instead of polymorphic ++"
+        );
+        assert!(sharded.top.contains("ListForall2.append "));
+        assert!(sharded.top.contains("ListForall2.append_zipIdx "));
+        for (si, sh) in sharded.shards.iter().enumerate() {
+            assert!(sh.contains(&format!("def dispatchFn_shard{}_blks", si)));
+            assert!(sh.contains(&format!("def dispatchFn_shard{}_irs", si)));
+            assert!(sh.contains(&format!("def dispatchFn_shard{}_chunks", si)));
+            assert!(sh.contains(&format!("dispatchFn_shard{}_blks.zipIdx", si)));
+            assert!(sh.contains("ListForall2.append "));
+            assert!(sh.contains("ListForall2.append_zipIdx "));
+            assert!(
+                !sh.contains(" ++ "),
+                "shard {} must use monomorphic List.append instead of polymorphic ++",
+                si
+            );
+            assert!(
+                max_cons_run(sh) <= BALANCED_LEAF_SIZE,
+                "shard {} .cons leaf depth {} exceeded {}",
+                si,
+                max_cons_run(sh),
+                BALANCED_LEAF_SIZE
+            );
+        }
+    }
+
+    #[test]
+    fn emits_no_ven_helpers_for_call26_and_jump26_relocs() {
+        let blk0 = FnMachBlock {
+            start_off: 0,
+            insts: vec![FnMachInst {
+                inst: Instr::Nop,
+                reloc: RelocExpect::None,
+            }],
+            term: None,
+            is_unreachable: false,
+        };
+        let mach = FnMachCfg {
+            entry: 0,
+            entry_off: 0,
+            blocks: vec![blk0],
+            sym_sigs: vec![],
+            sret_syms: vec![],
+        };
+        let hints = FnHints {
+            layout: FrameLayout {
+                frame_size: 0,
+                max_callee_stack: 0,
+                regions: vec![],
+                stack_args_bytes: 0,
+            },
+            block_ins: vec![FnBlockInHint {
+                sp_off: 0,
+                sym_locs: vec![],
+                ssa_locs: vec![],
+                has_flags: false,
+                d_saved: 0xff,
+            }],
+            ret_regs: vec![],
+            ret_vregs: Vec::new(),
+        };
+        let ir = IrFn {
+            entry: 0,
+            params: vec![],
+            ret_tys: vec![],
+            allocas: vec![],
+            blocks: vec![BasicBlock {
+                id: 0,
+                params: vec![],
+                ops: vec![],
+                term: Term::Ret(vec![]),
+            }],
+        };
+        let relocs = vec![
+            crate::atoms::ParsedReloc {
+                offset: 0x10,
+                kind: crate::atoms::RelocKind::Call26,
+                target: Some(crate::atoms::TargetRef::Sym {
+                    name: "helper_a".to_string(),
+                    weak: false,
+                }),
+                addend: 0,
+            },
+            crate::atoms::ParsedReloc {
+                offset: 0x18,
+                kind: crate::atoms::RelocKind::AdrpHi21,
+                target: Some(crate::atoms::TargetRef::Sym {
+                    name: "rodata_tbl".to_string(),
+                    weak: false,
+                }),
+                addend: 0,
+            },
+            crate::atoms::ParsedReloc {
+                offset: 0x24,
+                kind: crate::atoms::RelocKind::Jump26,
+                target: Some(crate::atoms::TargetRef::Sym {
+                    name: "helper_b".to_string(),
+                    weak: false,
+                }),
+                addend: 0,
+            },
+        ];
+        let cfg_emit = EmitConfig {
+            namespace: "Caller.Decomp",
+            atom_import: "Caller.Atoms",
+            atom_expr: "callerAtom",
+            fn_name: "callerFn",
+            debug_name: "caller_fn",
+            extra_imports: &[],
+            extra_opens: &[],
+        };
+        let opts = FnEmitOptions {
+            emit_pure: false,
+            emit_monadic: false,
+            emit_high: false,
+            emit_lenses: false,
+            dwarf_hints: None,
+            rodata: None,
+            atom_relocs: Some(&relocs),
+            ..Default::default()
+        };
+        let out = emit_fn_lean_module_with_options(&cfg_emit, &[0u8; 4], &mach, &hints, &ir, &opts)
+            .unwrap();
+        assert!(out.contains("theorem callerFn_noVen (pl : LinkPlacement) {sym : TargetRef}"));
+        assert!(out.contains("hven : ∀ off ∈ [0x10, 0x24], pl.veneerAt callerAtom.id off = none"));
+        assert!(out.contains("theorem callerFn_noVen_at (pl : LinkPlacement) {sym : TargetRef}"));
+        assert!(!out.contains("0x18, pl.veneerAt"));
+    }
+
+    #[test]
+    fn sharded_meta_imports_atoms_only_when_hints_reference_atom_id() {
+        use crate::fn_lift::{FnBlockInHint, FnMachBlock, FrameLayout};
+
+        let mk_blk = |off: usize| FnMachBlock {
+            start_off: off,
+            insts: vec![FnMachInst {
+                inst: Instr::Nop,
+                reloc: RelocExpect::None,
+            }],
+            term: None,
+            is_unreachable: false,
+        };
+        let mach = FnMachCfg {
+            entry: 0,
+            entry_off: 0,
+            blocks: vec![mk_blk(0), mk_blk(4)],
+            sym_sigs: vec![],
+            sret_syms: vec![],
+        };
+        let ir = IrFn {
+            entry: 0,
+            params: vec![],
+            ret_tys: vec![],
+            allocas: vec![],
+            blocks: vec![
+                BasicBlock {
+                    id: 0,
+                    params: vec![],
+                    ops: vec![],
+                    term: Term::Jump {
+                        target: 1,
+                        args: vec![],
+                    },
+                },
+                BasicBlock {
+                    id: 1,
+                    params: vec![],
+                    ops: vec![],
+                    term: Term::Ret(vec![]),
+                },
+            ],
+        };
+        let bytes = vec![0x1f, 0x20, 0x03, 0xd5, 0x1f, 0x20, 0x03, 0xd5];
+        let mk_hints = |sym_locs: Vec<(Loc, SymVal)>| FnHints {
+            layout: FrameLayout {
+                frame_size: 0,
+                max_callee_stack: 0,
+                regions: vec![],
+                stack_args_bytes: 0,
+            },
+            block_ins: vec![
+                FnBlockInHint {
+                    sp_off: 0,
+                    sym_locs: vec![],
+                    ssa_locs: vec![],
+                    has_flags: false,
+                    d_saved: 0xff,
+                },
+                FnBlockInHint {
+                    sp_off: 0,
+                    sym_locs,
+                    ssa_locs: vec![],
+                    has_flags: false,
+                    d_saved: 0xff,
+                },
+            ],
+            ret_regs: vec![],
+            ret_vregs: Vec::new(),
+        };
+
+        let extra_opens = vec![
+            "GeneratedLean.WidgetAtoms".to_string(),
+            "TestPkg.SharedLenses".to_string(),
+            "VDec.High".to_string(),
+        ];
+        let cfg_emit = EmitConfig {
+            namespace: "TestPkg.ShardedMeta",
+            atom_import: "GeneratedLean.WidgetAtoms",
+            atom_expr: "widgetAtom",
+            fn_name: "widgetFn",
+            debug_name: ".text.widgetFn",
+            extra_imports: &[],
+            extra_opens: &extra_opens,
+        };
+
+        // 1. Cross-block `.symPage ... (.atom cst16_offcc0AtomId 0)` emits `public import` +
+        //    opens `atom_namespace`, without pulling unrelated `extra_opens` into `Meta.lean`.
+        let atom_sym_page_hints = mk_hints(vec![(
+            Loc::Gpr(13),
+            SymVal::SymPage {
+                sym_id: 13,
+                target: TargetRef::Atom {
+                    id_expr: "cst16_offcc0AtomId".to_string(),
+                    sec_off: 0,
+                },
+                addend: 0,
+            },
+        )]);
+        let sharded_atom = emit_fn_lean_sharded_with_options(
+            &cfg_emit,
+            &bytes,
+            &mach,
+            &atom_sym_page_hints,
+            &ir,
+            &FnEmitOptions {
+                atom_namespace: Some("GeneratedLean.WidgetAtoms"),
+                ..Default::default()
+            },
+            2,
+        )
+        .unwrap();
+        assert!(
+            sharded_atom
+                .meta
+                .contains("public import ProofLib.VDec.Lift.FnCert\npublic import GeneratedLean.WidgetAtoms\n\npublic section"),
+            "Meta.lean missing atom_import:\n{}",
+            sharded_atom.meta
+        );
+        assert!(
+            sharded_atom
+                .meta
+                .contains("open Arm64 AtomSep AtomSep.ObjLink VDec.IR VDec.Lift GeneratedLean.WidgetAtoms\n"),
+            "Meta.lean missing atom namespace open:\n{}",
+            sharded_atom.meta
+        );
+        assert!(
+            !sharded_atom.meta.contains("VDec.High")
+                && !sharded_atom.meta.contains("TestPkg.SharedLenses"),
+            "Meta.lean must not open unrelated namespaces:\n{}",
+            sharded_atom.meta
+        );
+        assert!(
+            sharded_atom
+                .meta
+                .contains(".symPage 13 (.atom cst16_offcc0AtomId 0) (0)"),
+            "Meta.lean missing expected symPage entry:\n{}",
+            sharded_atom.meta
+        );
+
+        // 2. Distinct `atom_namespace` (e.g. `WidgetNs` inside module `GeneratedLean.WidgetAtoms`)
+        //    opens `WidgetNs`, not the module path.
+        let sharded_distinct_ns = emit_fn_lean_sharded_with_options(
+            &cfg_emit,
+            &bytes,
+            &mach,
+            &atom_sym_page_hints,
+            &ir,
+            &FnEmitOptions {
+                atom_namespace: Some("WidgetNs"),
+                ..Default::default()
+            },
+            2,
+        )
+        .unwrap();
+        assert!(sharded_distinct_ns
+            .meta
+            .contains("public import GeneratedLean.WidgetAtoms\n"));
+        assert!(sharded_distinct_ns
+            .meta
+            .contains("open Arm64 AtomSep AtomSep.ObjLink VDec.IR VDec.Lift WidgetNs\n"));
+
+        // 3. Same `atom_namespace` as `cfg_emit.namespace` avoids redundant self-open.
+        let sharded_same_ns = emit_fn_lean_sharded_with_options(
+            &cfg_emit,
+            &bytes,
+            &mach,
+            &atom_sym_page_hints,
+            &ir,
+            &FnEmitOptions {
+                atom_namespace: Some("TestPkg.ShardedMeta"),
+                ..Default::default()
+            },
+            2,
+        )
+        .unwrap();
+        assert!(sharded_same_ns
+            .meta
+            .contains("public import GeneratedLean.WidgetAtoms\n"));
+        assert!(sharded_same_ns
+            .meta
+            .contains("open Arm64 AtomSep AtomSep.ObjLink VDec.IR VDec.Lift\n"));
+
+        // 4. Fallback when `atom_namespace` is `None` and `extra_opens` explicitly opens `atom_import`.
+        let sharded_fallback = emit_fn_lean_sharded_with_options(
+            &cfg_emit,
+            &bytes,
+            &mach,
+            &atom_sym_page_hints,
+            &ir,
+            &FnEmitOptions::default(),
+            2,
+        )
+        .unwrap();
+        assert!(sharded_fallback
+            .meta
+            .contains("public import GeneratedLean.WidgetAtoms\n"));
+        assert!(sharded_fallback
+            .meta
+            .contains("open Arm64 AtomSep AtomSep.ObjLink VDec.IR VDec.Lift GeneratedLean.WidgetAtoms\n"));
+
+        // 5. Root-level atoms (`atom_namespace: None`, no `atom_import` in `extra_opens`): imports
+        //    `atom_import` without emitting an invalid `open`.
+        let root_opens = vec!["VDec.High".to_string()];
+        let cfg_root_atoms = EmitConfig {
+            extra_opens: &root_opens,
+            ..cfg_emit
+        };
+        let sharded_root = emit_fn_lean_sharded_with_options(
+            &cfg_root_atoms,
+            &bytes,
+            &mach,
+            &atom_sym_page_hints,
+            &ir,
+            &FnEmitOptions::default(),
+            2,
+        )
+        .unwrap();
+        assert!(sharded_root
+            .meta
+            .contains("public import GeneratedLean.WidgetAtoms\n"));
+        assert!(sharded_root
+            .meta
+            .contains("open Arm64 AtomSep AtomSep.ObjLink VDec.IR VDec.Lift\n"));
+
+        // 6. Cross-block `.gotPage ... (.atom ...)` also triggers `atom_import` + `open`.
+        let atom_got_page_hints = mk_hints(vec![(
+            Loc::Gpr(9),
+            SymVal::GotPage {
+                sym_id: 2,
+                target: TargetRef::Atom {
+                    id_expr: "globalSlotAtomId".to_string(),
+                    sec_off: 0,
+                },
+            },
+        )]);
+        let sharded_got = emit_fn_lean_sharded_with_options(
+            &cfg_emit,
+            &bytes,
+            &mach,
+            &atom_got_page_hints,
+            &ir,
+            &FnEmitOptions {
+                atom_namespace: Some("GeneratedLean.WidgetAtoms"),
+                ..Default::default()
+            },
+            2,
+        )
+        .unwrap();
+        assert!(sharded_got
+            .meta
+            .contains("public import GeneratedLean.WidgetAtoms\n"));
+        assert!(sharded_got
+            .meta
+            .contains("open Arm64 AtomSep AtomSep.ObjLink VDec.IR VDec.Lift GeneratedLean.WidgetAtoms\n"));
+
+        // 7. No `.atom` refs (only `.sym` in `.symPage`) keeps `Meta.lean` free of `atom_import`.
+        let sym_only_hints = mk_hints(vec![(
+            Loc::Gpr(13),
+            SymVal::SymPage {
+                sym_id: 0,
+                target: TargetRef::Sym {
+                    name: "g_val".to_string(),
+                    weak: false,
+                },
+                addend: 0,
+            },
+        )]);
+        let sharded_sym_only = emit_fn_lean_sharded_with_options(
+            &cfg_emit,
+            &bytes,
+            &mach,
+            &sym_only_hints,
+            &ir,
+            &FnEmitOptions {
+                atom_namespace: Some("GeneratedLean.WidgetAtoms"),
+                ..Default::default()
+            },
+            2,
+        )
+        .unwrap();
+        assert!(
+            !sharded_sym_only.meta.contains("GeneratedLean.WidgetAtoms"),
+            "Meta.lean without .atom refs must not import/open atom_import:\n{}",
+            sharded_sym_only.meta
+        );
+        assert!(sharded_sym_only
+            .meta
+            .contains("public import ProofLib.VDec.Lift.FnCert\n\npublic section"));
     }
 }

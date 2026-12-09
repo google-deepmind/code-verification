@@ -18,7 +18,7 @@ public import BugInjection.Proofs.Binary.Cv2fstar26WrongSenderUksCli
 public meta import GeneratedLean.BugInjectionMutant
 
 /-!
-# Disproof obligation of witness `cv2fstar26-wrong-sender-uks-cli` (generated; open carrier)
+# Disproof obligation of witness `cv2fstar26-wrong-sender-uks-cli` (generated; proved)
 
 Bug `cv2fstar26-wrong-sender-uks`: PreKeySignalMessage binds only the recipient ProtocolAddress and omits the sender ProtocolAddress from the inner SignalMessage MAC (wrong-sender Unknown Key-Share). See `BugInjection/Historical/WrongSenderUks/README.md` for a plain-language overview and links to the Rust
 patch, witness JSON, and specification/binary proofs.
@@ -35,13 +35,13 @@ matching `cliElfBytes`) with this bug's patch applied and pinned by SHA-256 via 
 Elaborated under `CV_BUG_INJECTION=cv2fstar26-wrong-sender-uks`; the `#guard`s reject any other image or ELF. Nothing
 imports this file; it is in no default target or audit.
 
-**Open carrier.** Delegates to the bug's carrier theorem `Symbolic.BugInjection.Disproofs.Impl.Cv2fstar26WrongSenderUksCli.disproof` (`BugInjection/Proofs/Binary/Cv2fstar26WrongSenderUksCli.lean`), assembling this witness via the split lemma in `BugInjection/Framework/KeygenShape.lean` from the real-primitive specification statement `(S)` (open (statement at CliSetupMatchesReal in BugInjection/Proofs/Binary/WrongSenderUks/Nodes.lean; proof left as sorry)), the 0-hook direct-ELF implementation statement `(I)` (`BugInjection/Proofs/Binary/WrongSenderUks/NodesPlaced.lean`, left as `sorry`), and kernel-checked `CoinsFresh`.
+**Proof.** Delegates to the bug's carrier theorem `Symbolic.BugInjection.Disproofs.Impl.Cv2fstar26WrongSenderUksCli.disproof` (`BugInjection/Proofs/Binary/Cv2fstar26WrongSenderUksCli.lean`), proved from this witness via the split lemma in `BugInjection/Framework/KeygenShape.lean` by combining the machine-free specification refutation `(S)` (proved at `KeygenFitsPinned` in `BugInjection/Proofs/Spec/Cv2fstar26WrongSenderUks/Top.lean`), the direct-ELF execution proof `(I)` across the recorded CLI runs (`BugInjection/Proofs/Binary/WrongSenderUks/`), and `CoinsFreshKeygen`.
 
 **Witness and refutation summary:**
 2-call CLI witness (`[alice init, alice send]`) for `cv2fstar26-wrong-sender-uks` (reversing
 `81afdfe2`, CV2F* Section 5.4.2). Although the full malicious-server UKS attack in CV2F* Section
 5.4.2 involves a third party, 2-party `SignalSessionSecure` explicitly enforces the wire-level
-defense that blocks it: on every `preKeySend`, `GhostWF` (`TraceExplanation.lean`) pins protobuf
+defense that blocks it: on every `preKeySend`, `GhostWFKeygen` (`Statement.lean`) pins protobuf
 field 6 (`addresses`) of the inner `SignalMessage` to the 36-byte
 `Cli.serializeAddresses ⟨aliceUuid, 1⟩ ⟨bobUuid, 1⟩` (`sender [18B] || recipient [18B]`, covered
 by the inner MAC). The mutant restores post-`98794de7` / pre-`81afdfe2` behavior (serializing and
@@ -49,7 +49,7 @@ verifying only the 18-byte recipient address), so Alice's Call 1 `PreKeySignalMe
 18-byte field 6 (`bobUuid || 1`, omitting `aliceUuid || 1`; 1778 bytes) whereas clean `libsignal
 v0.105.4` emits all 36 bytes (1796 bytes), and `cv2fstar26-wrong-receiver-uks` omits field 6
 entirely (1758 bytes).
-(1) No model run satisfies `Explains`: Call 1's `RunMatches` + `GhostWF` + `SendMatches` +
+(1) No model run satisfies `Explains`: Call 1's `RunMatches` + `GhostWFKeygen` + `SendMatches` +
 `trWireBytes` force the 38 bytes before the 8-byte MAC of the inner `SignalMessage` to equal
 `encodeField 6 0 0 (.bytes (serializeAddresses alice bob))`, contradicting the mutant's 18-byte
 recipient-only field 6.
@@ -78,7 +78,7 @@ open CryptoVerification.BugInjection (mutantCliElfBytes)
   CryptoVerification.BugInjection.cleanCliElfSha256
 
 /-- **The disproof**: the protocol is not secure on every run of the mutant's `libsignal-cli`
-ELF. Delegates to the bug's open carrier theorem (`(S)` and `(I)` proofs left as `sorry`). -/
+ELF. Proved by the bug's carrier theorem. -/
 theorem disproof : ¬ DY.Libsignal.Composed.Security.SignalSessionSecure mutantCliElfBytes :=
   Symbolic.BugInjection.Disproofs.Impl.Cv2fstar26WrongSenderUksCli.disproof
 

@@ -114,36 +114,30 @@ open Proofs.libsignal.RngG Proofs.libsignal.RngG.R3 Proofs.libsignal.RngG.CliPur
 open Swarm.Phase0WholeFunctionBridge (sessionToRecordRec sessionToSessionRec)
 
 private theorem promRawCtx_at_clean
-    {interpretation : ExternInterpretation}
-    (hext : ExternContractsHoldCli interpretation)
+    {interpretation : ExternInterpretation} (hext : ExternContractsHoldCli interpretation)
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
     {j : Nat} {e' : PromTurn} {mid acc : List MachineEvent}
     {rec b : HwBytes} {sm : StateAndMessage} {pf : PreKeyFields}
     {sess sess' : Session (List (BitVec 8))}
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
-    (hC : PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec b sm pf
-      sess sess' coins expected pt)
+    (hC : PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt)
     {g : Ghost} {ms : List Move} (hc : CleanBy interpretation r S who ok g ms acc) :
     PromRawCtx interpretation r S g ms acc := by
   have hch := prom_cHist_at_clean hC hc
   have hreach : (runTraceMoves r ms).Reachable Composed.reachability := hc.matched.2.1.2.2.1.1
   exact
-    { atF := prom_recvAtFacts_at_clean hC hc
-        (trRecvFreshAll_of_matchedPrefix interpretation hc.matched)
-      pkNR := rcv_hPkDNR_of_cleanBy hext hwf hc
-        (rcv_honestSkelUniq_of_matchedPrefix hc.matched)
+    { atF := prom_recvAtFacts_at_clean hC hc (trRecvFreshAll_of_matchedPrefix interpretation hc.matched)
+      pkNR := rcv_hPkDNR_of_cleanBy hext hwf hc (rcv_honestSkelUniq_of_matchedPrefix hc.matched)
         (rcv_abs_of_matchedPrefix hc.matched)
-      pkSk := skipped_pk_dispatch_atK' hext hwf hc
-        (rcv_skippedNotJunkSeedProvAt_of_notLowAll hreach hch.2.1)
+      pkSk := skipped_pk_dispatch_atK' hext hwf hc (rcv_skippedNotJunkSeedProvAt_of_notLowAll hreach hch.2.1)
         (rcv_byteChainReselectAt_of_c16 interpretation r S g ms acc)
         hch.2.2.1
         (skippedFreshAliasExclB_of_reach interpretation hreach)
       abs' := prom_g1cAttackerBuiltSeedExcl'_of_matchedPrefix hc.matched }
 
 theorem prom_tag_ne_wireWhisperTag_of_parsePreKeyWire
-    {tag : BitVec 8} {body : HwBytes} {pf : PreKeyFields}
-    (hpf : parsePreKeyWire (tag :: body) = some pf) :
+    {tag : BitVec 8} {body : HwBytes} {pf : PreKeyFields} (hpf : parsePreKeyWire (tag :: body) = some pf) :
     tag ≠ wireWhisperTag := by
   rintro rfl
   unfold parsePreKeyWire wireWhisperTag _root_.DY.Libsignal.PQXDH.Refinement.wirePrekeyTag at hpf
@@ -181,14 +175,12 @@ private theorem prom_two_attackerSend_setup
   have htr_a1 : runTraceMoves r₀ ms_a1 = tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT) := by
     rw [TR.runTrace_snoc]
     dsimp only [Move.next, Move.act, tr₀]
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1,
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
       _root_.DY.Traceful.run_bind, _root_.DY.Traceful.run_mk, _root_.DY.Traceful.run_pure]
   have htr_a2 : runTraceMoves r₀ ms_a2 = (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).append (⟨t⟩ : Network.ExecEntryT) := by
     rw [TR.runTrace_snoc, htr_a1]
     dsimp only [Move.next, Move.act]
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1,
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
       _root_.DY.Traceful.run_bind, _root_.DY.Traceful.run_mk, _root_.DY.Traceful.run_pure]
   have hmp2 := RecvDec.matchedPrefix_attackerSend (RecvDec.matchedPrefix_attackerSend hmp hpq_kn)
     (by rw [htr_a1]; exact attackerKnows_append_g1 ht_kn)
@@ -196,8 +188,7 @@ private theorem prom_two_attackerSend_setup
   · rw [htr_a2, RecvDec.isCurrentSnapshot_append_non_st _ _ rfl, RecvDec.isCurrentSnapshot_append_non_st _ _ rfl]; exact hcur
   · rw [TR.runTrace_snoc, getLocalState_attackerSend, TR.runTrace_snoc, getLocalState_attackerSend]; exact hst
   · rw [TR.runTrace_snoc, htr_a1]
-    have hlen1 : (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).length =
-        (runTraceMoves r₀ ms₁).length + 1 := by
+    have hlen1 : (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).length = (runTraceMoves r₀ ms₁).length + 1 := by
       simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]
     rw [← hlen1]
     exact RecvDec.getMessageSentAt_attackerSend _ t
@@ -261,6 +252,25 @@ private theorem prom_dec_mac_gamma {interpretation : ExternInterpretation} {S : 
       remIk sess.state.localIdentity ((mkGen.generateKeys (cryptoOf' interpretation).F pqrKey).macKey)
       (by rw [hmkGen_eq]; exact hmk_mk) hpeer_ser hmy_ser (pf.message.take (pf.message.length - 8)) hwire₀_take.symm
 
+private theorem prom_pqSalt_at_append1 {E : Type} [ExecTraceTypes.Has E] {tr₀ : ExecTrace}
+    {pqSalt t_m : DY.Bytes} {e : E} :
+    ((((tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).append (⟨t_m⟩ : Network.ExecEntryT)).append
+      e).at? tr₀.length : Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
+  rw [RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
+      RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
+  exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
+
+private theorem prom_pqSalt_at_append2 {tr₀ : ExecTrace} {pqSalt t_m key : DY.Bytes} :
+    (((((tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).append (⟨t_m⟩ : Network.ExecEntryT)).append
+      (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length :
+      Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
+  rw [RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
+  exact prom_pqSalt_at_append1
+
+private abbrev promGhostOf (rec : HwBytes) (sess : Session HwBytes) (pf : PreKeyFields) : RecvWireGhost :=
+  { who := 1, aPtr := 0, meBytes := [], stateBytes := rec, sess := sess,
+    wirePtr := 0, wireBytes := wireWhisperTag :: pf.message, cur := 0, rest := [], tlsInit := none }
+
 private theorem prom_st_ik_knows {r : ProtocolSetup} (hwf : ProtocolSetupWF r) (ms : List Move) {st₀ : TRState}
     (hrci : TrStateRkCkIk r st₀) :
     st₀.peerIk.AttackerKnows (runTraceMoves r ms) ∧ st₀.myIk.AttackerKnows (runTraceMoves r ms) := by
@@ -299,9 +309,7 @@ private theorem prom_rawKn_skipped
   obtain ⟨hrsi, hnodup_rc⟩ := prom_bob_session_extract hwf hC hc
   obtain ⟨hp_mem, rec₀, st₀, stateIdx₀, hrecBytes₀, hst₀, hcur₀, hrel₀, hsk_pre₀, _, hks₀, _⟩ :=
     hrsi r.bob rec (by simp only [↓reduceIte])
-  let g_rw : RecvWireGhost :=
-    { who := 1, aPtr := 0, meBytes := [], stateBytes := rec, sess := sess,
-      wirePtr := 0, wireBytes := wireWhisperTag :: pf.message, cur := 0, rest := [], tlsInit := none }
+  let g_rw := promGhostOf rec sess pf
   obtain ⟨hnorm_eq, hrel₀_sess, hpq_sess, _, _, _, _⟩ :=
     pqRatchetState_eq_gamma_pending interpretation S g rec rec₀ st₀ st₀ g_rw hrecBytes₀ hrel₀ hC.out.hcan_in rfl
   have hrc_rec₀ : rec₀.current.receiverChains = (sessionToRecordRec g_rw.sess).current.receiverChains :=
@@ -335,8 +343,7 @@ private theorem prom_rawKn_skipped
       k_own ∈ ownKeys r (runTraceMoves r ms) st_prov msg₀ ∧
       st_prov.peerIk.AttackerKnows (runTraceMoves r ms) ∧ st_prov.myIk.AttackerKnows (runTraceMoves r ms) ∧
       ((∀ msg, msg.version = messageVersion → msg.ratchetKey = pk → msg.counter = msg₀.counter → recvSeed st_prov msg = some seed) ∨
-       (∃ (p_src : Participant) (c₀ : RecvChain),
-         TR.G1.TRStateStoredAt p_src st_prov srcIdx (runTraceMoves r ms) ∧
+       (∃ (p_src : Participant) (c₀ : RecvChain), TR.G1.TRStateStoredAt p_src st_prov srcIdx (runTraceMoves r ms) ∧
          st_prov.sessionInfo p_src = st₀.sessionInfo r.bob ∧ st_prov.initiator = false ∧
          c₀ ∈ st_prov.recv ∧ c₀.ratchetKey = pk ∧ c₀.rIdx = rIdx ∧ msg₀.counter < c₀.index)) := by
     rcases provEvTR_st_prov_or_bobStart r hwf ms r.bob st₀ stateIdx₀ pf.inner msg₀ pk seed rIdx srcIdx skIdx hmp.2.1 hst₀ hlog hctr₀ with
@@ -386,13 +393,8 @@ private theorem prom_rawKn_skipped
     rw [htr₂, RecvDec.at?_append_non_entry _ _ rfl, RecvDec.at?_append_non_entry _ _ rfl]; exact hsk_at'
   have hunused₂ : skippedKeyUsedB (runTraceMoves r ms₂) skIdx = false := by
     rw [htr₂, skippedKeyUsedB_append_non_tr_a2 _ _ rfl, skippedKeyUsedB_append_non_tr_a2 _ _ rfl]; exact hunused
-  have hpqSalt₂ : (((runTraceMoves r ms₂).append (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length : Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
-    rw [htr₂,
-        RecvDec.at?_append_of_lt _ _
-          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]; omega),
-        RecvDec.at?_append_of_lt _ _
-          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]; omega)]
-    exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
+  have hpqSalt₂ : (((runTraceMoves r ms₂).append (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length : Option Network.ExecEntryT) = some ⟨pqSalt⟩ :=
+    htr₂ ▸ prom_pqSalt_at_append1
   have hnext := decryptSkipped_next_eq (wrapped := true) hst₂ hmsg₂ hparse' hver' hsk₂ hunused₂ hspqr_step hpqSalt₂ hmac' hdec' (by rw [hrk']; exact hfind_pk)
   refine ⟨g, stateIdx₀, spqrMsgIdx, pqSalt, t_m,
     Move.decryptSkipped r.bob stateIdx₀ (tr₀.length + 1) skIdx tr₀.length spqrMsgIdx (decide (tag ≠ wireWhisperTag)),
@@ -433,9 +435,7 @@ private theorem prom_rawKn_noRatchet
   have htry : SignalMessage.tryFrom protoSignalCodec pf.message = .ok pf.inner := parsePreKeyWire_inner_tryFrom hC.out.hpf
   obtain ⟨hrsi, hnodup_rc⟩ := prom_bob_session_extract hwf hC hc
   obtain ⟨_, rec₀, st₀, stateIdx₀, hrecBytes₀, hst₀, hcur₀, hrel₀, _, _, hks₀, hnd₀⟩ := hrsi r.bob rec (by simp only [↓reduceIte])
-  let g_rw : RecvWireGhost :=
-    { who := 1, aPtr := 0, meBytes := [], stateBytes := rec, sess := sess,
-      wirePtr := 0, wireBytes := wireWhisperTag :: pf.message, cur := 0, rest := [], tlsInit := none }
+  let g_rw := promGhostOf rec sess pf
   obtain ⟨hnorm_eq, hrel₀_sess, hpq_sess, _, _, _, _⟩ :=
     pqRatchetState_eq_gamma_pending interpretation S g rec rec₀ st₀ st₀ g_rw hrecBytes₀ hrel₀ hC.out.hcan_in rfl
   have hrc_rec₀ : rec₀.current.receiverChains = (sessionToRecordRec g_rw.sess).current.receiverChains :=
@@ -486,8 +486,7 @@ private theorem prom_rawKn_noRatchet
   obtain ⟨t_m, msg', pqSalt, ptTerm, spqr', key, spqrMsgIdx,
       ht_m_rep, hpqSalt_kn, ht_m_kn, hparse', hver', hrk', hctr',
       hspqr_step, _, hmac', hdec', ht_m_gam, hpt_gam⟩ :=
-    noRatchet_decryptWitness_of_g1_disj_at interpretation hext.1
-      r S hSeq g r.bob stateIdx₀ ms (acc ++ []) e'.sent
+    noRatchet_decryptWitness_of_g1_disj_at interpretation hext.1 r S hSeq g r.bob stateIdx₀ ms (acc ++ []) e'.sent
       rec pf.message pt rec₀ st₀ g_rw t₁ msg₁ pf.inner c.ratchetKey seed k_own newPqrState pqrKey
       hmp_nil hfit_nil hsent_nil hrecBytes₀ hrel₀ hst₀ hC.out.hcan_in hpq htry ht₁_rep hparse₁ hver₁ hrk₁
       hMacBytes₁ hPeerK hMyK hDecOk hrecv_spqr hDisj
@@ -497,13 +496,8 @@ private theorem prom_rawKn_noRatchet
   let tr₀ := runTraceMoves r ms
   let ms₂ := ms ++ [Move.attackerSend pqSalt, Move.attackerSend t_m]
   obtain ⟨htr₂, _, hmp₂, hcur₂, hst₂, hmsg₂⟩ := prom_two_attackerSend_setup hmp hpqSalt_kn ht_m_kn hcur₀ hst₀
-  have hpqSalt₂ : (((runTraceMoves r ms₂).append (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length : Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
-    rw [htr₂,
-        RecvDec.at?_append_of_lt _ _
-          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]; omega),
-        RecvDec.at?_append_of_lt _ _
-          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]; omega)]
-    exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
+  have hpqSalt₂ : (((runTraceMoves r ms₂).append (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length : Option Network.ExecEntryT) = some ⟨pqSalt⟩ :=
+    htr₂ ▸ prom_pqSalt_at_append1
   have hnext := decrypt_next_noRatchet_eq (wrapped := true) hst₂ hmsg₂ hparse' hver' (hrk' ▸ hfind₀) ((hctr'.trans hctr₁) ▸ hcons₀) hspqr_step hpqSalt₂ hmac' hdec'
   have hpre_pt : receivedPlaintext (runTraceMoves r ms₂) ((runTraceMoves r ms₂).append (⟨key⟩ : Network.ExecEntryT)) = none := by
     rw [receivedPlaintext_append_of_proj (Nat.le_refl _) _ rfl, receivedPlaintext_self]
@@ -514,8 +508,7 @@ private theorem prom_rawKn_noRatchet
       show ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [.decrypt r.bob stateIdx₀ (tr₀.length + 1) tr₀.length spqrMsgIdx true]) =
         ms₂ ++ [.decrypt r.bob stateIdx₀ (tr₀.length + 1) tr₀.length spqrMsgIdx true] by simp [ms₂, List.append_assoc]]
   refine ⟨hmp₂.1, RecvDec.modelRun_snoc_decrypt r.bob stateIdx₀ (tr₀.length + 1) tr₀.length spqrMsgIdx true hmp₂.2.1 hcur₂, ?_⟩
-  rw [TR.runVis_snoc, vis_decrypt hnext, decVis_true, hmsg₂, newRandoms_decNoRatchet,
-      receivedPlaintext_decTailTr
+  rw [TR.runVis_snoc, vis_decrypt hnext, decVis_true, hmsg₂, newRandoms_decNoRatchet, receivedPlaintext_decTailTr
         (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)
         hpre_pt, exposures_decNoRatchet]
   refine RecvDec.forall₂_append hmp₂.2.2.2.2.2 (List.Forall₂.cons ?_ (List.Forall₂.cons ?_ List.Forall₂.nil))
@@ -546,9 +539,7 @@ private theorem prom_rawKn_ratchetDH
   have htry : SignalMessage.tryFrom protoSignalCodec pf.message = .ok pf.inner := parsePreKeyWire_inner_tryFrom hC.out.hpf
   obtain ⟨hrsi, _⟩ := prom_bob_session_extract hwf hC hc
   obtain ⟨_, rec₀, st₀, stateIdx₀, hrecBytes₀, hst₀, hcur₀, hrel₀, _, _, hks₀, _⟩ := hrsi r.bob rec (by simp)
-  let g_rw : RecvWireGhost :=
-    { who := 1, aPtr := 0, meBytes := [], stateBytes := rec, sess := sess,
-      wirePtr := 0, wireBytes := wireWhisperTag :: pf.message, cur := 0, rest := [], tlsInit := none }
+  let g_rw := promGhostOf rec sess pf
   obtain ⟨_, hrel₀_sess, _, _, _, _, _⟩ :=
     pqRatchetState_eq_gamma_pending interpretation S g rec rec₀ st₀ st₀ g_rw hrecBytes₀ hrel₀ hC.out.hcan_in rfl
   obtain ⟨rngBytes, remIk, ck, ck_adv, ck_next, r1, r_adv, r2, mkGen, newPqrState, pqrKey, _,
@@ -636,8 +627,7 @@ private theorem prom_rawKn_ratchetDH
   obtain ⟨rk_c, seed_c, c'_c, t_m, msg', pqSalt, ptTerm, spqr', key, spqrMsgIdx,
       _, hγ_rk_c₁, _, hcons_c, ht_m_rep, hpqSalt_kn, ht_m_kn,
       hparse', hver', hrk', _, hspqr_step, _, hmac', hdec', ht_m_gam₁, hpt_gam₁, _, _, _, _, _⟩ :=
-    hDisjRks.elim
-      (fun hRkSwap => spqrRecv_step_bridge_ratchetDH_rkSwap_nw
+    hDisjRks.elim (fun hRkSwap => spqrRecv_step_bridge_ratchetDH_rkSwap_nw
         interpretation hext.1 r S hSeq g r.bob stateIdx₀ ms (acc ++ []) rec pf.message pt
         rec₀ st₀ g_rw t' msg₀ pf.inner seed k_own c' newPqrState pqrKey
         hmp_nil hfit_nil hrecBytes₀ hrel₀ hst₀ hC.out.hcan_in hHon htry ht' hparse₀ hver₀ hctr₀ hcons₀
@@ -671,15 +661,8 @@ private theorem prom_rawKn_ratchetDH
   obtain ⟨htr₂, hlen₂, hmp₂, hcur₂, hst₂, hmsg₂⟩ := prom_two_attackerSend_setup
     (by simpa only [List.append_nil] using hmp') hpqSalt_kn ht_m_kn hcur₀ hst₀
   have hpqSalt₂ : ((((runTraceMoves r ms₂).append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length :
-      Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
-    rw [htr₂,
-        RecvDec.at?_append_of_lt _ _
-          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]; omega),
-        RecvDec.at?_append_of_lt _ _
-          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]; omega),
-        RecvDec.at?_append_of_lt _ _
-          (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, tr₀]; omega)]
-    exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
+      Option Network.ExecEntryT) = some ⟨pqSalt⟩ :=
+    htr₂ ▸ prom_pqSalt_at_append2
   have hcons₂ : consumeMessageKey (trDhRatchetState st₀ msg'.ratchetKey (runTraceMoves r ms₂).length).2 msg'.counter = some (seed_c, c'_c) := by rw [hlen₂]; exact hrk' ▸ hcons_c
   have hspqr₂ : Spqr.spqrRecv (trDhRatchetState st₀ msg'.ratchetKey (runTraceMoves r ms₂).length).1.spqr msg'.pqRatchet spqrMsgIdx = some (spqr', key) := by rw [hlen₂]; exact hrk' ▸ hspqr_step
   have hmac₂ : msg'.mac = computeMac (trMsgKeys pqSalt seed_c).macKey
@@ -696,8 +679,7 @@ private theorem prom_rawKn_ratchetDH
       show ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [.decrypt r.bob stateIdx₀ (tr₀.length + 1) tr₀.length spqrMsgIdx true]) =
         ms₂ ++ [.decrypt r.bob stateIdx₀ (tr₀.length + 1) tr₀.length spqrMsgIdx true] by simp [ms₂, List.append_assoc]]
   refine ⟨hmp₂.1, RecvDec.modelRun_snoc_decrypt r.bob stateIdx₀ (tr₀.length + 1) tr₀.length spqrMsgIdx true hmp₂.2.1 hcur₂, ?_⟩
-  rw [TR.runVis_snoc, vis_decrypt hnext, decVis_true, hmsg₂, newRandoms_decRatchet,
-      receivedPlaintext_decTailTr
+  rw [TR.runVis_snoc, vis_decrypt hnext, decVis_true, hmsg₂, newRandoms_decRatchet, receivedPlaintext_decTailTr
         (by unfold decRatchetPreTr; simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)
         (receivedPlaintext_decRatchetPreTr ..),
       exposures_decRatchet]
@@ -714,8 +696,7 @@ theorem prom_rawKnWitness_at_clean
     {rec : HwBytes} {tag : BitVec 8} {body : HwBytes} {sm : StateAndMessage} {pf : PreKeyFields}
     {sess sess' : Session (List (BitVec 8))} {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
     (hC : PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec (tag :: body) sm pf sess sess' coins expected pt)
-    {g : Ghost} {ms : List Move} {t' : DY.Bytes}
-    (hc : CleanBy interpretation r S who ok g ms acc)
+    {g : Ghost} {ms : List Move} {t' : DY.Bytes} (hc : CleanBy interpretation r S who ok g ms acc)
     (ht' : t' ∈ recvRepresentations interpretation r S g ms pf.message)
     (hncol : ¬ RecvCollision interpretation r S g ms t')
     (hnors : RecvExcuseFree interpretation r S who ok g ms acc (.recv (tag :: body)) (mid ++ [.accept pt]) pf.message t') :

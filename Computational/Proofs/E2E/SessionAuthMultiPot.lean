@@ -30,18 +30,21 @@ open OracleSpec OracleComp
 open _root_.CryptoGames (Party CKAScheme PRFPRNG FSAEADScheme)
 open _root_.CryptoGames.FSAEAD (
   transmitQuery challengeQuery corruptSenderQuery deliverQuery injectQuery)
+open _root_.CryptoGames.SM (specDF)
 open _root_.CryptoGames.SM.Engine (EState VP authOut TComp coinsE)
 open _root_.CryptoGames.SM.Construction (PartyState Header Mode sampleT mkParties
   FSMultiSpec FSMultiState FSMultiBook hooksFSMulti rootFSMulti initFSMultiRaw
   liftFSMulti lookupMultiF regSessMulti regSessOptMulti
-  FSMultiDFBucketState hooksFSMultiDFBucketPaper rootFSMultiDFBucketPaper
-  initFSMultiDFBucketPaper liftFSMultiDFBucket lookupMultiDFBucketF
-  regSessMultiDFBucket regSessOptMultiDFBucket
+  FSMultiDFBucketState hooksFSMultiDFBucketPaper hooksFSMultiDFBucketPaperMode
+  rootFSMultiDFBucketPaper initFSMultiDFBucketPaper liftFSMultiDFBucket lookupMultiDFBucketF
+  regSessMultiDFBucket regSessOptMultiDFBucket isHonestHdrFSMultiDFBucket
   bucketAuthCfgGen runFSMultiDFPaper
-  redFSAuthDFPaperMulti redFSAuthDFPaperMultiBucket redFSAuthDFPaperMultiBucketGen)
+  redFSAuthDFPaperMulti redFSAuthDFPaperMultiBucket redFSAuthDFPaperMultiBucketGen
+  redFSAuthDFPaperMultiBucketMode redFSAuthDFPaperMultiBucketModeGen)
 open _root_.CryptoGames.SM.Construction.DeliverForge (SchemeAdversaryDF
-  MakesAtMostQueriesDF implEDFPaper implEDFShiftedPaperGen engRunDFPaperBucket authOutBucket
-  implEDFPaperBucket implEDFPaperBucketRaw withWinEpDF)
+  MakesAtMostQueriesDF implEDFPaper implEDFShiftedPaperGen engRunDFPaperBucket
+  engRunDFPaperBucketMode authOutBucket implEDFPaperBucket implEDFPaperBucketMode
+  implEDFPaperBucketRaw withWinEpDF withWinEpDFMode)
 open Computational.Proofs.HeadlineV1.DeliverForgePaperShiftedStage2 (
   runFSMultiDFShiftedPaper redFSAuthDFShiftedPaperMultiGen)
 open Computational.Proofs.E2E.SessionAuthHooksPot (
@@ -1218,6 +1221,108 @@ theorem redFSAuthDFPaperMultiBucket_sess_isQueryBoundP
       (2 * q) :=
   (redFSAuthDFPaperMultiBucket_sess_isQueryBoundP_min L cka prng fs lam q Δcka Δbucket qep
     tL par la A hq s).mono (Nat.min_le_left _ _)
+
+private theorem hooksFSMultiDFBucketPaperMode_shallowHooksPot
+    {KC Γ CCoins T I KR RSt K SS RS M E : Type}
+    [DecidableEq T] [DecidableEq I] [DecidableEq E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (L : ℕ) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka Δbucket qep : ℕ)
+    (gMain : Bool) (tL : Option ℕ) (par la : Bool) (s : ℕ) :
+    ShallowHooksPot (sessPred s) (potBucket s)
+      (hooksFSMultiDFBucketPaperMode L cka prng fs Δcka Δbucket qep gMain tL par la) where
+  inl_false _ := rfl
+  startSend_pot := (hooksFSMultiDFBucketPaper_shallowHooksPot L cka prng fs Δcka Δbucket qep tL par la s).startSend_pot
+  startRecv_pot ctx P t0 γ0 σ0 tn0 h rem := by
+    dsimp only [hooksFSMultiDFBucketPaperMode]
+    cases gMain
+    · exact (hooksFSMultiDFBucketPaper_shallowHooksPot L cka prng fs Δcka Δbucket qep tL par la s).startRecv_pot
+        ctx P t0 γ0 σ0 tn0 h rem
+    · simp only [↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind]
+      split
+      · simp only [StateT.run_pure]; exact PotBound.pure le_rfl
+      · split <;> simp only [StateT.run_pure] <;> exact PotBound.pure le_rfl
+  fsSend_pot := (hooksFSMultiDFBucketPaper_shallowHooksPot L cka prng fs Δcka Δbucket qep tL par la s).fsSend_pot
+  fsRecv_pot := (hooksFSMultiDFBucketPaper_shallowHooksPot L cka prng fs Δcka Δbucket qep tL par la s).fsRecv_pot
+  commit_pot := (hooksFSMultiDFBucketPaper_shallowHooksPot L cka prng fs Δcka Δbucket qep tL par la s).commit_pot
+  reveal_pot ctx P vp h rem := by
+    dsimp only [hooksFSMultiDFBucketPaperMode]
+    cases gMain
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      split_ifs
+      · simp only [StateT.run_pure]; exact PotBound.pure (by dsimp only; omega)
+      · exact (hooksFSMultiDFBucketPaper_shallowHooksPot L cka prng fs Δcka Δbucket qep tL par la s).reveal_pot
+          ctx P vp h rem
+    · exact (hooksFSMultiDFBucketPaper_shallowHooksPot L cka prng fs Δcka Δbucket qep tL par la s).reveal_pot
+        ctx P vp h rem
+
+private theorem withWinEpDFMode_pot {St Msg Coins T' E' VPt HS : Type}
+    {ι : Type} {tspec : OracleSpec.{0, 0} ι}
+    {P : (unifSpec + tspec).Domain → Bool} {pot : HS → ℕ}
+    (gMain : Bool) (isHonestHdr : HS → Header T' → Bool) (epOf : VPt → ℕ)
+    (impl : QueryImpl (unifSpec + specDF St Msg Coins (Header T' × E'))
+      (StateT (EState VPt Msg (Header T' × E') HS) (TComp tspec)))
+    (t : (unifSpec + specDF St Msg Coins (Header T' × E')).Domain)
+    (st : EState VPt Msg (Header T' × E') HS × Option ℕ) {rem b : ℕ}
+    (h : PotBound P (fun z => rem + pot z.2.h) ((impl t).run st.1) b) :
+    PotBound P (fun z => rem + pot z.2.1.h)
+      ((withWinEpDFMode gMain isHonestHdr epOf impl t).run st) b := by
+  cases gMain
+  · unfold withWinEpDFMode; simp only [Bool.false_eq_true, ↓reduceIte]; dsimp only [StateT.run_mk]
+    exact h.bind fun ⟨_, _⟩ _ hk => PotBound.pure (by dsimp only at hk ⊢; exact hk)
+  · unfold withWinEpDFMode; simp only [↓reduceIte]
+    exact withWinEpDF_pot (pot := fun es => pot es.h) (rem := rem) _ _ impl t st h
+
+/-- Per-session `min (2 * q) (q + 2)` query bound on `redFSAuthDFPaperMultiBucketMode`. -/
+theorem redFSAuthDFPaperMultiBucketMode_sess_isQueryBoundP_min_core
+    {KC Γ CCoins T I KR RSt K SS RS M E : Type}
+    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
+    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
+    [SampleableType I] [SampleableType K]
+    (L : ℕ) (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I)
+    (q Δcka Δbucket qep : ℕ) (gMain : Bool) (tL : Option ℕ) (par la : Bool)
+    (A : SchemeAdversaryDF Γ T RSt SS RS M CCoins E)
+    (hq : MakesAtMostQueriesDF A q) (s : ℕ) :
+    (redFSAuthDFPaperMultiBucketMode L cka prng fs lam Δcka Δbucket qep gMain la tL par A).IsQueryBoundP
+      (fun x => (match x with | .inl _ => false | .inr ⟨s', _⟩ => decide (s' = s)) = true)
+      (min (2 * q) (q + 2)) := by
+  suffices h : (redFSAuthDFPaperMultiBucketMode L cka prng fs lam Δcka Δbucket qep gMain la tL par A).IsQueryBoundP
+      (fun x => sessPred s x = true) (min (2 * q) (q + 2)) by
+    convert h using 1; funext x; rcases x with _ | ⟨_, _⟩ <;> rfl
+  have hq' := hq_to_isInrQuery hq
+  unfold redFSAuthDFPaperMultiBucketMode redFSAuthDFPaperMultiBucketModeGen engRunDFPaperBucketMode implEDFPaperBucketMode
+  rw [bind_assoc]
+  let hk := hooksFSMultiDFBucketPaperMode L cka prng fs Δcka Δbucket qep gMain tL par la
+  let rawImpl := implEDFPaperBucketRaw hk (2 + Δcka) qep fs.maxSkip (bucketAuthCfgGen Δbucket tL par)
+  let impl := withWinEpDFMode gMain isHonestHdrFSMultiDFBucket (fun vp => vp.tcur) rawImpl
+  have hkPot := hooksFSMultiDFBucketPaperMode_shallowHooksPot L cka prng fs Δcka Δbucket qep gMain tL par la s
+  rcases q with _ | q'
+  · refine (isQueryBoundP_bind (m := 0)
+      (initFSMultiDFBucketPaper_pot L cka prng fs lam Δbucket qep tL par s 0).to_isQueryBoundP
+      fun ⟨vs, h⟩ _ => ?_).mono (by omega)
+    rcases vs with _ | ⟨vA, vB⟩
+    · simp only [pure_bind]; exact isQueryBoundP_pure _ _ 0
+    · simp only [bind_assoc]
+      exact isQueryBoundP_bind
+        (isQueryBoundP_simulateQ_run_of_zero_inr (sessPred s) impl
+          (fun u st => (withWinEpDFMode_pot (pot := fun _ => 0) (rem := 0) gMain _ _ rawImpl (.inl u) st
+            (coinsE_pot (pot := fun _ => 0) (fun _ => rfl) u st.1 0)).to_isQueryBoundP) A hq' _)
+        fun _ _ => isQueryBoundP_pure _ _ 0
+  · have hInit := (initFSMultiDFBucketPaper_pot L cka prng fs lam Δbucket qep tL par s (q' + 2)).mono
+      (fun z => show (q' + 1) + potBucket s z.2 ≤ q' + 2 by dsimp [potBucket]; split <;> omega) le_rfl
+    refine (hInit.bind (post := fun _ => 0) fun ⟨vs, h⟩ m hm => ?_).to_isQueryBoundP.mono (by omega)
+    rcases vs with _ | ⟨vA, vB⟩
+    · simp only [pure_bind]; exact PotBound.pure (Nat.zero_le m)
+    · simp only [bind_assoc]
+      let es₀ : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiDFBucketState T RSt K I E) :=
+        { g := { st := fun P => match P with | .A => vA | .B => vB, b := false }, h := h }
+      exact ((potBound_simulateQ_run (sessPred s) (fun st => potBucket s st.1.h) impl
+        (fun u st rem => withWinEpDFMode_pot (pot := potBucket s) (rem := rem) gMain _ _ rawImpl (.inl u) st
+          (coinsE_pot (fun _ => rfl) u st.1 rem))
+        (fun qr st rem => withWinEpDFMode_pot (pot := potBucket s) (rem := rem) gMain _ _ rawImpl (.inr qr) st
+          (implEDFPaperBucketRaw_inr_pot hkPot (2 + Δcka) qep fs.maxSkip _ qr st.1 rem))
+        (q' + 1) A hq' (es₀, none)).mono (fun _ => Nat.zero_le _) hm).bind fun _ m2 _ => PotBound.pure (Nat.zero_le m2)
 
 end
 

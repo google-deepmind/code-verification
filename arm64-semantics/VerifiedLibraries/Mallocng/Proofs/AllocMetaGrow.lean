@@ -31,7 +31,7 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Atom-Level `SYS_brk` Steppers & Page-Alignment Helpers -/
 
@@ -140,7 +140,7 @@ private theorem pull_brk_after_pts (C Regs M Brk Phys Slots Rest : SepProp) :
     to `4096`, growing `brk` by `8192`, turning `[aligned, aligned + 4096)` into a `PROT_NONE`
     guard page via `mmap(MAP_FIXED)`, and entering `0x1fc` (or `0x130` on `SYS_brk` failure). -/
 theorem allocMeta_brk_init {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {deps : MallocngDepsIfaceAt vg onExit pl}
+    {pl : LinkPlacement} {deps : MallocngCoreDepsIfaceAt vg onExit pl}
     {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
     {randPtr : BitVec 64} {rand16 : List (BitVec 8)}
     {secureByte : BitVec 8}
@@ -167,7 +167,7 @@ theorem allocMeta_brk_init {vg : VaGranularity} {onExit : ProcessOutcome → Pro
     let sp' := rb0.sp - 0x50#64
     let ctxAddr := pl.atomAddr malloc_contextAtom.id
     Reaches onExit (pl.atomAddr malloc_alloc_metaAtom.id + 0x1a8#64)
-      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
         regsOwn rb ∗
         allocMetaSlowStackSep sp' rb0 ∗
         StackBelow sp' (144 - 80) ∗
@@ -222,9 +222,9 @@ theorem allocMeta_brk_init {vg : VaGranularity} {onExit : ProcessOutcome → Pro
       rfl
     omega
   have hsubCtx :
-      MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ⊢
+      MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ⊢
         (CodeAtomLoaded malloc_alloc_metaAtom pl ∗ deps.Ctx) := by
-    unfold MallocngCodeRodataCtx; sep_frame
+    unfold MallocngCoreCodeRodataCtx; sep_frame
   refine Reaches.mono_pre (sepConj_mono_left _ hsubCtx) ?_
   have hcode : (CodeAtomLoaded malloc_alloc_metaAtom pl ∗ deps.Ctx) ⊢
       CodeAtomLoaded malloc_alloc_metaAtom pl := sepConj_elim_left _ _
@@ -235,7 +235,7 @@ theorem allocMeta_brk_init {vg : VaGranularity} {onExit : ProcessOutcome → Pro
                                     x20 := Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId),
                                     x24 := 0x1000#64 } := by
     dsimp only [etaRegs, sp']
-    rw [← hs25.sp_eq, ← hx20', ← hx1', ← hx24, ← Carbon.SimdRegs.eta_eq rb.simd]
+    rw [← hs25.sp_eq, ← hx20', ← hx1', ← hx24, ← AtomSep.SimdRegs.eta_eq rb.simd]
   have hgrow_eq : Arm64.pageAlignUp newBrk.toNat - Arm64.pageAlignUp st.brkStart.toNat = 8192 := by
     rw [hnew_pg]; change (aligned + 8192) - aligned = 8192; omega
   have hphys_split8192 :
@@ -255,7 +255,7 @@ theorem allocMeta_brk_init {vg : VaGranularity} {onExit : ProcessOutcome → Pro
   rw [hcur_eq_start, hmca, hphys_split8192, hslots_split2, hrb]
   have hperm_init :
       ((CodeAtomLoaded malloc_alloc_metaAtom pl ∗ deps.Ctx) ∗
-        MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+        MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
         regsOwn { etaRegs rb with sp := sp', x1 := pl.atomAddr malloc_contextAtomId,
                                   x20 := Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId),
                                   x24 := 0x1000#64 } ∗
@@ -283,7 +283,7 @@ theorem allocMeta_brk_init {vg : VaGranularity} {onExit : ProcessOutcome → Pro
         vaSlotsAt vg 2 ∗
         ptsToU64 (pl.atomAddr malloc_contextAtomId + 0x398#64) .full 0#64 ∗
         deps.Ctx ∗
-        MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+        MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
         allocMetaSlowStackSep sp' rb0 ∗
         StackBelow sp' (144 - 80) ∗
         allocMetaSlowFrameSep (pl.atomAddr malloc_contextAtomId) st ∗
@@ -434,7 +434,7 @@ theorem allocMeta_brk_init {vg : VaGranularity} {onExit : ProcessOutcome → Pro
     have hbv0 : BitVec.ofNat 64 0 = 0#64 := rfl
     rw [hmca, hbv0, ← hphys_refund]
     refine entails_drop_left
-      (deps.Ctx ∗ MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+      (deps.Ctx ∗ MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
         ⌜rb_ret.x0 = alBv⌝ ∗ protNoneRange alBv 4096 ∗ anonRange alBv 4096 ∗
         anonRange (BitVec.ofNat 64 (Arm64.pageAlignUp st.brkStart.toNat)) 8192) _ _ (by ac_rfl)
   · -- `SYS_brk` FAILED (`x0 = st.brkStart ≠ newBrk`): branches `b.ne 0x130`!
@@ -467,7 +467,7 @@ theorem allocMeta_brk_init {vg : VaGranularity} {onExit : ProcessOutcome → Pro
         rw [← physMem_add 8192 (physBudget - 8192), ← heq]
       dsimp only [rb_130, etaRegs, sp', ctxAddr]
       unfold allocMetaSlowCtxMutSep
-      rw [hcur_eq_start, hmca, ← hphys_recomb, hslots_split2, ← Carbon.SimdRegs.eta_eq rb.simd]
+      rw [hcur_eq_start, hmca, ← hphys_recomb, hslots_split2, ← AtomSep.SimdRegs.eta_eq rb.simd]
       refine entails_drop_left (CodeAtomLoaded malloc_alloc_metaAtom pl ∗ deps.Ctx) _ _ (by ac_rfl)
     · exfalso
       have hne_start : newBrk ≠ st.brkStart := by
@@ -481,7 +481,7 @@ theorem allocMeta_brk_init {vg : VaGranularity} {onExit : ProcessOutcome → Pro
 /-- Steps `__malloc_alloc_meta+0x118 .. 0x12c` (`ctx.brk = st.brkCur`, page-aligned), attempting
     `brk(st.brkCur + 4096)` and either jumping to `0x1fc` on success or falling through to `0x130`. -/
 theorem allocMeta_brk_extend {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {deps : MallocngDepsIfaceAt vg onExit pl}
+    {pl : LinkPlacement} {deps : MallocngCoreDepsIfaceAt vg onExit pl}
     {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
     {randPtr : BitVec 64} {rand16 : List (BitVec 8)}
     {secureByte : BitVec 8}
@@ -510,7 +510,7 @@ theorem allocMeta_brk_extend {vg : VaGranularity} {onExit : ProcessOutcome → P
     let sp' := rb0.sp - 0x50#64
     let ctxAddr := pl.atomAddr malloc_contextAtom.id
     Reaches onExit (pl.atomAddr malloc_alloc_metaAtom.id + 0x118#64)
-      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
         regsOwn rb ∗
         allocMetaSlowStackSep sp' rb0 ∗
         StackBelow sp' (144 - 80) ∗
@@ -572,9 +572,9 @@ theorem allocMeta_brk_extend {vg : VaGranularity} {onExit : ProcessOutcome → P
     conv => lhs; rw [heq]
     exact vaSlotsAt_add vg 2 (slotsBudget - 2)
   have hcode :
-      MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ⊢
+      MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ⊢
         CodeAtomLoaded malloc_alloc_metaAtom pl := by
-    unfold MallocngCodeRodataCtx; sep_frame
+    unfold MallocngCoreCodeRodataCtx; sep_frame
   refine Reaches.mono_pre (sepConj_mono_left _ hcode) ?_
   have hx20' : rb.x20 = Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId) := by
     rw [← hmca]; exact hx20
@@ -583,11 +583,11 @@ theorem allocMeta_brk_extend {vg : VaGranularity} {onExit : ProcessOutcome → P
                                     x20 := Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId),
                                     x21 := st.brkCur, x24 := 0x1000#64 } := by
     dsimp only [etaRegs, sp']
-    rw [← hs25.sp_eq, ← hx20', ← hx21', ← hx24, ← Carbon.SimdRegs.eta_eq rb.simd]
+    rw [← hs25.sp_eq, ← hx20', ← hx21', ← hx24, ← AtomSep.SimdRegs.eta_eq rb.simd]
   rw [hphys_split, hslots_split, hrb]
   have hperm_ext :
       (CodeAtomLoaded malloc_alloc_metaAtom pl ∗
-        MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+        MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
         regsOwn { etaRegs rb with sp := sp',
                                   x20 := Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId),
                                   x21 := st.brkCur, x24 := 0x1000#64 } ∗
@@ -608,7 +608,7 @@ theorem allocMeta_brk_extend {vg : VaGranularity} {onExit : ProcessOutcome → P
         brkOwn st.brkStart st.brkCur ∗
         physMem (Arm64.pageAlignUp newBrk.toNat - Arm64.pageAlignUp st.brkCur.toNat) ∗
         vaSlotsAt vg 2 ∗
-        MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+        MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
         allocMetaSlowStackSep sp' rb0 ∗
         StackBelow sp' (144 - 80) ∗
         allocMetaSlowFrameSep ctxAddr st ∗
@@ -681,10 +681,10 @@ theorem allocMeta_brk_extend {vg : VaGranularity} {onExit : ProcessOutcome → P
         hnew_ne0 (by omega) (Nat.le_refl _) hslots_hi_ext
         hphys_cap_ext)
     dsimp only [rb_1fc, etaRegs, sp', newBrk, ctxAddr]
-    rw [hmca, ← Carbon.SimdRegs.eta_eq rb.simd]
+    rw [hmca, ← AtomSep.SimdRegs.eta_eq rb.simd]
     refine entails_drop_left
       (anonRange st.brkCur 4096 ∗
-        MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte) _ _ (by ac_rfl)
+        MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte) _ _ (by ac_rfl)
   · -- `SYS_brk` FAILED (`x0 = st.brkCur ≠ newBrk`): falls through to `0x130`!
     dsimp only
     rw [hgrow_eq]
@@ -715,7 +715,7 @@ theorem allocMeta_brk_extend {vg : VaGranularity} {onExit : ProcessOutcome → P
           hpl hsp0 hsp_bound hs25_130 (by rw [hmca]) rfl
           hinv hinit hring havc0 hav0 hphys_ge hslots_ge hphys_cap hmguard)
       dsimp only [rb_130, etaRegs, sp', newBrk, ctxAddr]
-      rw [hmca, ← hphys_recomb, hslots_split, ← Carbon.SimdRegs.eta_eq rb.simd]
+      rw [hmca, ← hphys_recomb, hslots_split, ← AtomSep.SimdRegs.eta_eq rb.simd]
       refine entails_drop_left (CodeAtomLoaded malloc_alloc_metaAtom pl) _ _ (by ac_rfl)
 
 /-! ## 4. Cut-Point G6 (`0xe4 .. 0x114`): Slow-Path Entry & Dispatcher -/
@@ -725,7 +725,7 @@ set_option maxHeartbeats 400000 in
     reads `__libc.page_size = 4096`, and dispatches across `avail_meta_areas != 0` (`0x28c`),
     `ctx.brk == -1` (`0x144`), `ctx.brk == 0` (`0x1a8`), or `ctx.brk > 0` (`0x118`). -/
 theorem allocMeta_slow {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {deps : MallocngDepsIfaceAt vg onExit pl}
+    {pl : LinkPlacement} {deps : MallocngCoreDepsIfaceAt vg onExit pl}
     {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
     {randPtr : BitVec 64} {rand16 : List (BitVec 8)}
     {secureByte : BitVec 8}
@@ -749,7 +749,7 @@ theorem allocMeta_slow {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     (hmguard : metaShiftGuardAt vg st 0) :
     let sp' := rb0.sp - 0x50#64
     Reaches onExit (pl.atomAddr malloc_alloc_metaAtom.id + 0xe4#64)
-      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
         regsOwn rb ∗
         ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
         ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
@@ -811,10 +811,10 @@ theorem allocMeta_slow {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
           ptsToUninit (sp' + 0x30#64) 16 ∗
           ptsToUninit (sp' + 0x40#64) 16) := slow_stack48_split sp'
   have hsubCtx :
-      MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ⊢
+      MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ⊢
         (CodeAtomLoaded malloc_alloc_metaAtom pl ∗
           ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64) := by
-    unfold MallocngCodeRodataCtx MallocngLibcAuxvCtx LibcPostInitCtx
+    unfold MallocngCoreCodeRodataCtx MallocngLibcAuxvCtx LibcPostInitCtx
     sep_frame
   refine Reaches.mono_pre (sepConj_mono_left _ hsubCtx) ?_
   have hx1' : rb.x1 = pl.atomAddr malloc_contextAtomId := by rw [← hmca]; exact hx1
@@ -826,7 +826,7 @@ theorem allocMeta_slow {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
                                     x23 := rb0.x23, x24 := rb0.x24 } := by
     dsimp only [etaRegs, sp']
     rw [← hf.sp_eq, ← hx20', ← hx1', ← hf.x21_eq, ← hf.x22_eq, ← hf.x23_eq, ← hf.x24_eq,
-      ← Carbon.SimdRegs.eta_eq rb.simd]
+      ← AtomSep.SimdRegs.eta_eq rb.simd]
   rw [hstack_split, allocMetaStateSep_eq_slowFrame]
   unfold allocMetaSlowCtxMutSep
   rw [hmca, h28_split, hrb]

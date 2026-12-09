@@ -36,8 +36,9 @@ import DyLeanLemmas.DY.Actions.Random
 /-!
 # Satisfiability of `CliSetupMatches` for Plausible Witness Setups
 
-Proves `cliSetupMatches_satisfiable`: every `PQXDHSpqrSetup` satisfying the decidable byte-shape
-predicate `Plausible` admits an interpretation, CLI hooks, and `ProtocolSetup` records
+**Checked by Lean.** Bug-injection harness infrastructure outside every promoted headline's trusted
+base. Proves `cliSetupMatches_satisfiable`: every `PQXDHSpqrSetup` satisfying the decidable
+byte-shape predicate `Plausible` admits an interpretation, CLI hooks, and `ProtocolSetup` records
 (`cliWitnessInterp`, `cliWitnessHooks`, `w.compRecords`) satisfying `CliSetupMatches`.
 -/
 

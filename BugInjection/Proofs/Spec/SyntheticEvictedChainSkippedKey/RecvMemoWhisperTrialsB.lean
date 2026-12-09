@@ -12,11 +12,10 @@ module
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvMemoDagWalk2
 
 /-!
-# Fresh-Chain `whisperTrials` Safety
+# Fresh-Chain `whisperTrials` Lookup Table and Checker
 
-Proves `safeMemo_new_chain_trials`: for every `k ∈ whisperOrReplayIndices` and every prefix state
-`i < k`, all `trialTerms` from a newly created receiver chain (`recvChainFor` returning
-`some (c, true)`) satisfy `SafeMemo`.
+Defines `newChainRows`, `lookupNewChain`, and `newChainCheck` used by `RecvMemoRealCheck` and
+`EvictedChainSkippedKey.NodesMemoCol`.
 -/
 
 @[expose] public section
@@ -25,50 +24,13 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoWhisperTrialsB
 
-open scoped DY.Libsignal.Composed
-attribute [local instance]
-  DY.Libsignal.Composed.instBytesFunctor_symbolic
-  DY.Libsignal.Composed.instBytesLength_symbolic
-  DY.Libsignal.Composed.instAttackerKnowledge_symbolic
-  DY.Libsignal.Composed.instExecTraceTypes_symbolic
-  DY.Libsignal.Composed.instBaseAttackerKnowledge_symbolic
-  DY.Libsignal.Composed.instHasExecBytes
-  DY.Libsignal.Composed.instHasExecEntryT
-  DY.Libsignal.Composed.instHasExecEntryTBaseAttackerKnowledge
-  DY.Libsignal.Composed.instHasExecTrace
-  DY.Libsignal.Composed.instHasSubF
-  DY.Libsignal.Composed.instHasSubFAttackerKnowledge
-  DY.Libsignal.Composed.instHasSubFLength
-
-open DY (Bytes)
-open DY.DiffieHellman (dhPk)
-open DY.Libsignal.TripleRatchet
-  (TRState RecvChain lit litByte createChain kdfCk consumeMessageKey
-   skippedSeeds findRecvChain recvChainFor maxForwardJumps u32Max)
-open DY.Libsignal.Composed.Refinement
-  (OpaqueSymbolSemantics Ghost VisEntry TrialCtx trialTerms
-   runTrace honestSaltsOf ownKeys plaintextTerms)
-open Symbolic.Proofs.Tests.Shared.Composed.Runs (rnd encSig)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSetup (r0)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDefs
-  (whisperOrReplayIndices ssClean)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagData
-  (dagSize dagOp dagBytes)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoCombinators
-  (SafeMemo TermAt)
+open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagData (dagSize dagOp)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoTrials
-  (isKdfOp isConcatOp termAt_strLit allSeedTuples safeMemo_of_seedTrialOk)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoTrace (pqKeyOf)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoPinsEv0 (sendPtTs)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoDagWalk0
-  (checkDhRand termAt_lit_b termAt_concat_b termAt_dh_b termAt_dh_symm_b
-   termAt_kdf_b createChain_dhPk)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoDagWalkSend
-  (getSendRow SendStepOut)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoDagWalk1
-  (meta0 stateMetas ChainRel StateWitness)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoDagWalk2
-  (whisperMsgMeta WhisperPrefixBundle)
+  (isKdfOp isConcatOp allSeedTuples)
+open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoDagWalk0 (checkDhRand)
+open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoDagWalkSend (getSendRow)
+open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoDagWalk1 (meta0 stateMetas)
+open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoDagWalk2 (whisperMsgMeta)
 
 abbrev NewChainRow := Nat × Nat × Nat × Bool × Nat × Nat × Nat × Nat × Nat × Nat × Nat
 
@@ -141,168 +103,5 @@ def newChainCheck (k i : Nat) : Bool :=
   (decide (seed_id < dagSize) && isKdfOp (dagOp seed_id) cks_id 2) &&
   (decide (nck_id < dagSize) && isKdfOp (dagOp nck_id) cks_id 3) &&
   decide ((nSalts, seed_id, pIk_id, mIk_id, wire_id) ∈ allSeedTuples)
-
-private theorem all_new_chains_ok :
-    whisperOrReplayIndices.all (fun k =>
-      (List.range k).all (fun i => newChainCheck k i)) = true := by
-  decide +kernel
-
-private theorem forall₂_mem_right {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List β}
-    (h : List.Forall₂ R xs ys) {y : β} (hy : y ∈ ys) : ∃ x ∈ xs, R x y := by
-  induction h with
-  | nil => cases hy
-  | cons hr _ ih =>
-    rcases List.mem_cons.mp hy with rfl | hy'
-    · exact ⟨_, List.mem_cons_self, hr⟩
-    · obtain ⟨x, hx, hrx⟩ := ih hy'
-      exact ⟨x, List.mem_cons_of_mem _ hx, hrx⟩
-
-private theorem consumeMessageKey_zero_zero {c : RecvChain} (h0 : c.index = 0) :
-    consumeMessageKey c 0 =
-      some ((kdfCk c.chainKey).2, { c with chainKey := (kdfCk c.chainKey).1, index := 1 }) := by
-  unfold consumeMessageKey
-  rw [h0]
-  have h1 : ¬ ((0 : UInt32) < 0) := by decide
-  have h3 : ¬ ((0 : UInt32) = u32Max) := by decide
-  simp only [h1, h3, ↓reduceIte, Nat.sub_self]
-  rfl
-
-private theorem skippedSeeds_zero_zero {c : RecvChain} (h0 : c.index = 0) :
-    skippedSeeds c 0 = [] := by
-  unfold skippedSeeds
-  rw [h0]
-  rfl
-
-theorem safeMemo_new_chain_trials
-    {cls : Nat → Nat} {spqrIdxs : Nat → UInt32} {k i : Nat}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {vis : List VisEntry}
-    {ls ls₀ : DY.PersistentLocalState.LocalState TRState}
-    {sSt : TRState}
-    (hk : k ∈ whisperOrReplayIndices)
-    (wb : WhisperPrefixBundle cls spqrIdxs k S g vis)
-    (hi : i < k)
-    (sw : StateWitness S g (plaintextTerms vis) ls ls₀ (stateMetas.getD i meta0))
-    (hsSt_dhs : sSt.dhs = rnd (whisperMsgMeta k).1 32)
-    (hsSt_ns : sSt.ns = 0)
-    (hout : SendStepOut (cls := cls) S g (plaintextTerms vis) sSt
-      (if k = 24 then 0 else (k - 5) / 2 + 2)) :
-    let j := if k = 24 then 0 else (k - 5) / 2 + 2
-    let msg := encSig sSt (rnd (sendPtTs j + 1) (cls j))
-      (pqKeyOf sSt (cls j) (sendPtTs j)) (rnd (sendPtTs j) 32)
-    let st := ls.state
-    let tr := runTrace r0 (ssClean cls spqrIdxs k)
-    let salts := honestSaltsOf r0 (ssClean cls spqrIdxs k)
-    let own := ownKeys r0 tr st msg
-    let newCtxs :=
-      (match recvChainFor st.toDRState msg.ratchetKey with
-       | some (c, true) => [c]
-       | _ => []).map fun c =>
-        match consumeMessageKey c msg.counter with
-        | none =>
-          ({ peerIk := st.peerIk, myIk := st.myIk, extra := [c.chainKey],
-             ownSalts := [], seed? := none } : TrialCtx)
-        | some (seed, c') =>
-          { peerIk := st.peerIk, myIk := st.myIk,
-            extra := [c.chainKey, c'.chainKey] ++ skippedSeeds c msg.counter,
-            ownSalts := own, seed? := some seed }
-    ∀ ctx ∈ newCtxs,
-      ∀ t ∈ trialTerms salts msg ctx,
-        SafeMemo dagSize dagOp dagBytes S g (plaintextTerms vis) t := by
-  intro j msg st tr salts own newCtxs ctx hctx t ht
-  set pts := plaintextTerms vis
-  set m := stateMetas.getD i meta0
-  set msg_ts := (whisperMsgMeta k).1
-  set msg_sk := (whisperMsgMeta k).2
-  obtain ⟨c, hc_mem, hctx_eq⟩ := List.mem_map.mp hctx
-  have hmsg_rk : msg.ratchetKey = dhPk (rnd msg_ts 32) := by
-    change dhPk sSt.dhs = dhPk (rnd msg_ts 32)
-    rw [hsSt_dhs]
-  have hmsg_ctr : msg.counter = 0 := hsSt_ns
-  rw [sw.hdr, hmsg_rk] at hc_mem
-  unfold recvChainFor at hc_mem
-  have ⟨hfind_none, hc_def⟩ :
-      findRecvChain ls₀.state.recv (dhPk (rnd msg_ts 32)) = none ∧
-      c = { ratchetKey := dhPk (rnd msg_ts 32),
-            chainKey := (createChain ls₀.state.rk (dhPk (rnd msg_ts 32)) ls₀.state.dhs).2,
-            index := 0, rIdx := ls₀.state.rIdx + 2 } := by
-    cases hfind : findRecvChain ls₀.state.recv (dhPk (rnd msg_ts 32)) with
-    | some _ => rw [hfind] at hc_mem; cases hc_mem
-    | none =>
-      rw [hfind] at hc_mem
-      dsimp only at hc_mem
-      cases hlo : DY.Libsignal.TripleRatchet.x25519LowOrder (dhPk (rnd msg_ts 32)) with
-      | true => rw [hlo] at hc_mem; cases hc_mem
-      | false =>
-        rw [hlo] at hc_mem
-        simp only [Bool.false_eq_true, ↓reduceIte] at hc_mem
-        rw [List.mem_singleton] at hc_mem
-        exact ⟨rfl, hc_mem⟩
-  have hany_false : m.chains.any (fun cm => decide (cm.ts = msg_ts)) = false := by
-    rw [Bool.eq_false_iff]
-    intro hany
-    obtain ⟨cm, hcm_mem, hts_dec⟩ := List.any_eq_true.mp hany
-    have hts_eq : cm.ts = msg_ts := of_decide_eq_true hts_dec
-    obtain ⟨c₀, hc₀_mem, hcr⟩ := forall₂_mem_right sw.hchains hcm_mem
-    have hrk_eq : c₀.ratchetKey = dhPk (rnd msg_ts 32) := hts_eq ▸ hcr.1
-    unfold findRecvChain at hfind_none
-    have hneq := List.find?_eq_none.mp hfind_none c₀ hc₀_mem
-    rw [hrk_eq, beq_self_eq_true] at hneq
-    exact hneq rfl
-  have hchk := List.all_eq_true.mp
-    (List.all_eq_true.mp all_new_chains_ok k hk) i (List.mem_range.mpr hi)
-  unfold newChainCheck at hchk
-  change (m.chains.any (fun cm => decide (cm.ts = msg_ts)) || _) = true at hchk
-  rw [hany_false, Bool.false_or] at hchk
-  rcases hlk : lookupNewChain m.rk_id m.sk_id msg_sk with
-    ⟨sym, dh_id, prk_id, rk2_id, c2_id, cks_id, nck_id, seed_id⟩
-  rw [hlk] at hchk
-  dsimp only at hchk
-  simp only [Bool.and_eq_true] at hchk
-  obtain ⟨⟨⟨⟨⟨⟨⟨hdh_chk, hprk_lt, hprk_op⟩, hrk2_lt, hrk2_op⟩, hc2_lt, hc2_op⟩,
-    hcks_lt, hcks_op⟩, hseed_lt, hseed_op⟩, hnck_lt, hnck_op⟩, htup_dec⟩ := hchk
-  have htup := of_decide_eq_true htup_dec
-  have tsk_st : TermAt dagSize dagOp dagBytes S g pts (rnd m.dhs_ts 32) m.sk_id :=
-    sw.hdhs_eq ▸ sw.t_dhs
-  have tpk_st : TermAt dagSize dagOp dagBytes S g pts (dhPk (rnd m.dhs_ts 32)) m.pk_id :=
-    sw.hdhs_eq ▸ sw.t_pk
-  have tdh : TermAt dagSize dagOp dagBytes S g pts
-      (DY.DiffieHellman.dh (dhPk (rnd msg_ts 32)) (rnd m.dhs_ts 32)) dh_id := by
-    cases sym
-    · exact termAt_dh_b hdh_chk wb.t_msg_sk wb.t_msg_pk tsk_st tpk_st
-    · exact termAt_dh_symm_b hdh_chk tsk_st tpk_st wb.t_msg_sk wb.t_msg_pk
-  have tb01 : TermAt dagSize dagOp dagBytes S g pts (litByte 1) 2 :=
-    termAt_lit_b (id := 2) (by decide +kernel)
-  have tb02 : TermAt dagSize dagOp dagBytes S g pts (litByte 2) 3 :=
-    termAt_lit_b (id := 3) (by decide +kernel)
-  have twrlbl : TermAt dagSize dagOp dagBytes S g pts (lit "WhisperRatchet") 10 :=
-    termAt_strLit (by decide) (by decide +kernel)
-  have twri1 := termAt_concat_b (id := 16) (by decide +kernel) twrlbl tb01
-  have twri2 := termAt_concat_b (id := 17) (by decide +kernel) twrlbl tb02
-  have tprk := termAt_kdf_b (Bool.and_eq_true_iff.mpr ⟨hprk_lt, hprk_op⟩) sw.t_rk tdh
-  have trk2 := termAt_kdf_b (Bool.and_eq_true_iff.mpr ⟨hrk2_lt, hrk2_op⟩) tprk twri1
-  have tc2 := termAt_concat_b (Bool.and_eq_true_iff.mpr ⟨hc2_lt, hc2_op⟩) trk2 twri2
-  have tcks := termAt_kdf_b (Bool.and_eq_true_iff.mpr ⟨hcks_lt, hcks_op⟩) tprk tc2
-  have t_cck : TermAt dagSize dagOp dagBytes S g pts c.chainKey cks_id := by
-    rw [hc_def]; dsimp only
-    rw [sw.hdhs_eq, createChain_dhPk ls₀.state.rk (rnd msg_ts 32) (rnd m.dhs_ts 32)]
-    exact tcks
-  have t_seed : TermAt dagSize dagOp dagBytes S g pts (kdfCk c.chainKey).2 seed_id :=
-    termAt_kdf_b (Bool.and_eq_true_iff.mpr ⟨hseed_lt, hseed_op⟩) t_cck tb01
-  have t_nck : TermAt dagSize dagOp dagBytes S g pts (kdfCk c.chainKey).1 nck_id :=
-    termAt_kdf_b (Bool.and_eq_true_iff.mpr ⟨hnck_lt, hnck_op⟩) t_cck tb02
-  have hc_idx : c.index = 0 := by rw [hc_def]
-  rw [hmsg_ctr, consumeMessageKey_zero_zero hc_idx, skippedSeeds_zero_zero hc_idx] at hctx_eq
-  dsimp only at hctx_eq
-  subst hctx_eq
-  refine safeMemo_of_seedTrialOk htup wb.hsalts ?_ hout.ct.safeMemo ?_ ?_ hout.wire ?_ t ht
-  · intro u hu
-    rcases List.mem_cons.mp hu with rfl | hu'
-    · exact t_cck.safeMemo
-    · rcases List.mem_cons.mp hu' with rfl | hnil
-      · exact t_nck.safeMemo
-      · cases hnil
-  · rw [congrArg (·.peerIk) sw.hdr]; exact sw.t_peerIk
-  · rw [congrArg (·.myIk) sw.hdr]; exact sw.t_myIk
-  · intro _ hseed; cases hseed; exact t_seed
 
 end Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoWhisperTrialsB

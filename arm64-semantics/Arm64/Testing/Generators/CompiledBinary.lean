@@ -41,14 +41,31 @@ open Lean
 open Arm64
 open Testing.Harness
 
-/-- Extract the 32-bit little-endian instruction words of a `Program`, up to its first extern
+/-- Read the 32-bit little-endian instruction word at byte offset `off` inside a `FixtureImage`. -/
+def FixtureImage.readWordOff (img : FixtureImage) (off : Nat) : Option (BitVec 32) :=
+  if off + 4 ≤ img.code.length then
+    some (Obj.wordOfBytesLE img.code off)
+  else
+    none
+
+/-- Resolve a function symbol's virtual address inside a `FixtureImage`. -/
+def FixtureImage.fnAddr (img : FixtureImage) (sym : String) : BitVec 64 :=
+  match Obj.lookup sym img.symbols with
+  | some off => img.base + BitVec.ofNat 64 off
+  | none => img.base
+
+/-- Convert a `FixtureImage` into a `TestCodeImage` for execution. -/
+def FixtureImage.toTestCodeImage (img : FixtureImage) : TestCodeImage :=
+  { base := img.base, code := img.code }
+
+/-- Extract the 32-bit little-endian instruction words of a `FixtureImage`, up to its first extern
     stub (the stubs follow the defined code and are hooks, not instructions). -/
-def programWords (prog : Program) : Array (BitVec 32) := Id.run do
-  let codeEnd := prog.stubs.foldl (fun m (_, off) => min m off) prog.code.length
+def programWords (img : FixtureImage) : Array (BitVec 32) := Id.run do
+  let codeEnd := img.stubs.foldl (fun m (_, off) => min m off) img.code.length
   let numWords := codeEnd / 4
   let mut out : Array (BitVec 32) := Array.mkEmpty numWords
   for i in [0:numWords] do
-    if let some w := prog.readWordOff (i * 4) then
+    if let some w := img.readWordOff (i * 4) then
       out := out.push w
   return out
 
@@ -86,8 +103,8 @@ def fixturePlacement : FixturePlacement :=
       | none => codeBase + BitVec.ofNat 64 fixturePlacedLib.text.code.length }
 
 /-- The compiled Rust fixture placed at `codeBase`. -/
-def fixtureProg : Program :=
-  fixturePlacedLib.program fixturePlacement
+def fixtureProg : FixtureImage :=
+  fixturePlacedLib.image fixturePlacement
 
 /-- All 558 instruction words extracted from `fixtureProg`. -/
 def fixtureWords : List (BitVec 32) := (programWords fixtureProg).toList
@@ -100,9 +117,9 @@ def codecMismatches (words : List (BitVec 32)) : List (BitVec 32) :=
     | none => true
     | some inst => encode inst != some w
 
-/-- Execute an exported `Program` image from `entry` until it returns to `0xdead0000`. -/
-def runExportedProg (prog : Program) (entry : BitVec 64) (s0 : State) (fuel : Nat := 200) : State :=
-  runProgram prog entry s0 fuel
+/-- Execute an exported `FixtureImage` from `entry` until it returns to `0xdead0000`. -/
+def runExportedProg (img : FixtureImage) (entry : BitVec 64) (s0 : State) (fuel : Nat := 200) : State :=
+  runCodeImage img.toTestCodeImage entry s0 fuel
 
 /-- Report the size of the compiled Rust fixture image and every word that fails the
     decode / re-encode round trip (there should be none). -/
@@ -115,10 +132,10 @@ def reportRustExportCodec : IO Unit := do
   for w in bad do
     IO.eprintln s!"[FAIL] exported Rust word does not round-trip: {w}"
 
-/-- Create a differential test case directly from a compiled Rust `Program`. -/
+/-- Create a differential test case directly from a compiled Rust `FixtureImage`. -/
 def makeProgTestCase
     (name : String)
-    (prog : Program)
+    (img : FixtureImage)
     (fnSymbol : String)
     (regs : List (Nat × BitVec 64) := [])
     (sp : BitVec 64 := defaultSP)
@@ -128,11 +145,11 @@ def makeProgTestCase
     (maxSteps : Nat := 500) : IsaTestCase :=
   { name := name
     asm := none
-    basePC := prog.base
-    startPC := prog.fnAddr fnSymbol
+    basePC := img.base
+    startPC := img.fnAddr fnSymbol
     exitPC := exitPC
     maxSteps := maxSteps
-    words := programWords prog
+    words := programWords img
     regs := initRegArray regs
     sp := sp
     nzcv := nzcv

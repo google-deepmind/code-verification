@@ -39,11 +39,11 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoDropInner
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Entails MachineRegs Dfrac CalleeSavedPreserved emp
+open AtomSep (AbiCallOk SepProp SepPersistent Entails MachineRegs Dfrac CalleeSavedPreserved emp
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches ReachesAt emp_sepConj
   sepConj_assoc sepConj_mono_left pure_sepConj_intro_left sepExists_intro sepExists_sepConj_left
   bupd_frame_r pers_dup)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.LibsignalSpqrV1 (ProtoAuthenticator PolynomialEncoder V1State
   pbToProtoPolyEncoder pbToProtoPolyDecoder)
@@ -84,7 +84,7 @@ theorem emp_right_elim (A : SepProp) : A ∗ emp ⊢ A :=
   Entails.trans (by sep_perm : A ∗ emp ⊢ emp ∗ A) (Entails.of_eq (emp_sepConj A))
 theorem discard_ptsTo_elim (roAddr : BitVec 64) (roBytes : List (BitVec 8)) :
     ptsTo roAddr .discarded roBytes ⊢ emp :=
-  Entails.trans (Entails.of_eq (emp_sepConj _).symm) (Carbon.sepConj_elim_left emp _)
+  Entails.trans (Entails.of_eq (emp_sepConj _).symm) (AtomSep.sepConj_elim_left emp _)
 
 syntax "kill_ro_entails " term ", " term : tactic
 macro_rules
@@ -93,7 +93,7 @@ macro_rules
       | exact discard_ptsTo_elim $a $b
       | refine Entails.trans (sepConj_mono_left _ (by kill_ro_entails $a, $b))
           (by first | exact Entails.of_eq (emp_sepConj _) | exact Entails.rfl)
-      | refine Entails.trans (Carbon.sepConj_mono_right _ (by kill_ro_entails $a, $b))
+      | refine Entails.trans (AtomSep.sepConj_mono_right _ (by kill_ro_entails $a, $b))
           (by first | exact emp_right_elim _ | exact Entails.rfl))
 theorem reaches_join_x0 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     (joinPc sp0 x0 : BitVec 64) (rb0 : MachineRegs) {P Q : SepProp} {post : BitVec 64 → SepProp}

@@ -27,7 +27,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Slot Spatial & `activeHeadMetaAddr` Helpers -/
 
@@ -230,7 +230,7 @@ theorem step_child_slot_canaries_8a0 {onExit : ProcessOutcome → Prop}
       change (ptsToUninit cur 1 ∗ (ptsToUninit (cur + 1#64) 3 ∗ _)) ∗ _ = _
       rw [bv64_add_ofNat_nb cur 1 3]; ac_rfl
     rw [hsplit]
-    conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx1, hx2, hx3, hx24]
+    conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx1, hx2, hx3, hx24]
     sym_steps 4
     sym_branch hbr
     · refine reaches_bind_regs_nested fun rb1 hrb1 => ?_
@@ -272,7 +272,7 @@ theorem step_8a4_to_4a4 {onExit : ProcessOutcome → Prop}
       Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x4a4#64) (ctx ∗ regsOwn rb' ∗ F) post) :
     Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x8a4#64) (ctx ∗ regsOwn rb ∗ F) post := by
   have hx20_rb : rb.x20 = BitVec.ofNat 64 cnt := hf.x20_eq.trans hx20
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx2, hx3, hx20_rb]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx2, hx3, hx20_rb]
   sym_steps 3
   sym_branch hbr
   · exfalso
@@ -399,7 +399,7 @@ theorem step_parent_lookup_6ec_to_77c {vg : VaGranularity} {onExit : ProcessOutc
       ptsToU64 (pg.metaAddr + 32#64) .full flags ∗ F)
     (Entails.trans (sepConj_mono_left _ hroP) (Entails.of_eq (by ac_rfl))) ?_)
   have _hubfm : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx22, hx25, hx26]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx22, hx25, hx26]
   sym_steps 1
   sym_branch htb
   · exfalso
@@ -541,7 +541,7 @@ theorem step_parent_stride_77c_to_7b8 {onExit : ProcessOutcome → Prop}
     (Entails.trans (sepConj_mono_left _ hroP) (Entails.of_eq (by ac_rfl))) ?_)
   have _hubfm : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
   rw [ptsToU64_eq_u16_rest (pg.metaAddr + 32#64) .full flags, ← hlsl1]
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx1, hx2, hx3, hx5, hx7, hx26]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx1, hx2, hx3, hx5, hx7, hx26]
   sym_steps 3
   rw [add_pageOf_lo12Of,
     show BitVec.ofNat 64 (Nat.shiftLeft 1 6 - 1) = (0x3f#64 : BitVec 64) from rfl,

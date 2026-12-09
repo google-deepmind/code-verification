@@ -40,7 +40,7 @@ set_option autoImplicit false
 
 namespace VDec.High
 
-open Arm64 Carbon VDec.Extract
+open Arm64 AtomSep VDec.Extract
 
 /-! ## 1. `RustSlice` (`&[u8]`), `RustMutSlice` (`&mut [u8]`), & Bounds-Check Auto-Collapse -/
 
@@ -99,8 +99,8 @@ private theorem add_sub_self_toNat (base : BitVec 64) {i : Nat} (hi : i < 2 ^ 64
   rw [hsub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi]
 
 private theorem readSlice_one (bs : List (BitVec 8)) {i : Nat} (hi : i < bs.length) :
-    Carbon.Pure.readSlice bs i 1 = [bs[i]'hi] := by
-  unfold Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice bs i 1 = [bs[i]'hi] := by
+  unfold AtomSep.Pure.readSlice
   have h1 : bs.drop i = bs[i]'hi :: bs.drop (i + 1) := List.drop_eq_getElem_cons hi
   rw [h1]
   rfl
@@ -380,9 +380,9 @@ theorem encodeResult24_length (r : RustResult (BitVec 64 × BitVec 64) (BitVec 6
   cases r with
   | ok p =>
     rcases p with ⟨a, b⟩
-    simp [encodeResult24, Carbon.Pure.leBytes64_length]
+    simp [encodeResult24, AtomSep.Pure.leBytes64_length]
   | err e =>
-    simp [encodeResult24, Carbon.Pure.leBytes64_length]
+    simp [encodeResult24, AtomSep.Pure.leBytes64_length]
 
 /-- Verified `StructCodec` for 24-byte `x8` `sret` `Result<(u64, u64), u64>`. -/
 @[expose] def rustResult24Codec :
@@ -397,38 +397,38 @@ theorem encodeResult24_length (r : RustResult (BitVec 64 × BitVec 64) (BitVec 6
       rcases p with ⟨a, b⟩
       unfold decodeResult24 encodeResult24
       have hlen : (Arm64.leBytes64 0#64 ++ Arm64.leBytes64 a ++ Arm64.leBytes64 b).length = 24 := by
-        simp [Carbon.Pure.leBytes64_length]
+        simp [AtomSep.Pure.leBytes64_length]
       have h0 : readOptField (FieldLens.u64 0)
           ((Arm64.leBytes64 0#64 ++ Arm64.leBytes64 a ++ Arm64.leBytes64 b).map some) = some 0#64 := by
         rw [readOptField_map_some _ _ (by dsimp [FieldLens.u64, Arm64.MemWidth.bytes]; omega)]
-        dsimp [FieldLens.u64, Arm64.MemWidth.bytes, Carbon.Pure.readSlice]
+        dsimp [FieldLens.u64, Arm64.MemWidth.bytes, AtomSep.Pure.readSlice]
         rw [List.drop_zero, List.append_assoc,
-          List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-          List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length]),
-          Carbon.Pure.word64OfBytesLE_leBytes64]
+          List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+          List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length]),
+          AtomSep.Pure.word64OfBytesLE_leBytes64]
       have h8 : readOptField (FieldLens.u64 8)
           ((Arm64.leBytes64 0#64 ++ Arm64.leBytes64 a ++ Arm64.leBytes64 b).map some) = some a := by
         rw [readOptField_map_some _ _ (by dsimp [FieldLens.u64, Arm64.MemWidth.bytes]; omega)]
-        dsimp [FieldLens.u64, Arm64.MemWidth.bytes, Carbon.Pure.readSlice]
-        rw [List.append_assoc, List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length])]
+        dsimp [FieldLens.u64, Arm64.MemWidth.bytes, AtomSep.Pure.readSlice]
+        rw [List.append_assoc, List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length])]
         have hdrop : (Arm64.leBytes64 0#64).drop 8 = [] :=
-          List.drop_eq_nil_of_le (by simp [Carbon.Pure.leBytes64_length])
+          List.drop_eq_nil_of_le (by simp [AtomSep.Pure.leBytes64_length])
         rw [hdrop, List.nil_append,
-          List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-          List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length]),
-          Carbon.Pure.word64OfBytesLE_leBytes64]
+          List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+          List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length]),
+          AtomSep.Pure.word64OfBytesLE_leBytes64]
       have h16 : readOptField (FieldLens.u64 16)
           ((Arm64.leBytes64 0#64 ++ Arm64.leBytes64 a ++ Arm64.leBytes64 b).map some) = some b := by
         rw [readOptField_map_some _ _ (by dsimp [FieldLens.u64, Arm64.MemWidth.bytes]; omega)]
-        dsimp [FieldLens.u64, Arm64.MemWidth.bytes, Carbon.Pure.readSlice]
+        dsimp [FieldLens.u64, Arm64.MemWidth.bytes, AtomSep.Pure.readSlice]
         have hd : (Arm64.leBytes64 0#64 ++ Arm64.leBytes64 a ++ Arm64.leBytes64 b).drop 16 =
             Arm64.leBytes64 b := by
-          rw [List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length])]
+          rw [List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length])]
           have h16e : (Arm64.leBytes64 0#64 ++ Arm64.leBytes64 a).drop 16 = [] :=
-            List.drop_eq_nil_of_le (by simp [Carbon.Pure.leBytes64_length])
+            List.drop_eq_nil_of_le (by simp [AtomSep.Pure.leBytes64_length])
           rw [h16e, List.nil_append]
-        rw [hd, List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length]),
-          Carbon.Pure.word64OfBytesLE_leBytes64]
+        rw [hd, List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length]),
+          AtomSep.Pure.word64OfBytesLE_leBytes64]
       dsimp only [Bind.bind, Option.bind]
       rw [h0]; dsimp only [Option.bind]
       rw [h8]; dsimp only [Option.bind]
@@ -437,19 +437,19 @@ theorem encodeResult24_length (r : RustResult (BitVec 64 × BitVec 64) (BitVec 6
     | err e =>
       unfold decodeResult24 encodeResult24
       have hlen16 : ((Arm64.leBytes64 1#64 ++ Arm64.leBytes64 e).map some).length = 16 := by
-        simp [Carbon.Pure.leBytes64_length]
+        simp [AtomSep.Pure.leBytes64_length]
       have hlen24 :
           ((Arm64.leBytes64 1#64 ++ Arm64.leBytes64 e).map some ++ List.replicate 8 none).length = 24 := by
-        simp [Carbon.Pure.leBytes64_length]
+        simp [AtomSep.Pure.leBytes64_length]
       have h0 : readOptField (FieldLens.u64 0)
           ((Arm64.leBytes64 1#64 ++ Arm64.leBytes64 e).map some ++ List.replicate 8 none) = some 1#64 := by
         rw [readOptField_of_le _ _ (by rw [hlen24]; decide)]
         dsimp [readOptSlice, FieldLens.u64, Arm64.MemWidth.bytes]
         rw [List.drop_zero, List.take_append_of_le_length (by omega), ← List.map_take,
-          List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-          List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length]),
+          List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+          List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length]),
           readOptBytes_map_some]
-        simp [Carbon.Pure.word64OfBytesLE_leBytes64]
+        simp [AtomSep.Pure.word64OfBytesLE_leBytes64]
       have h8 : readOptField (FieldLens.u64 8)
           ((Arm64.leBytes64 1#64 ++ Arm64.leBytes64 e).map some ++ List.replicate 8 none) = some e := by
         rw [readOptField_of_le _ _ (by rw [hlen24]; decide)]
@@ -457,14 +457,14 @@ theorem encodeResult24_length (r : RustResult (BitVec 64 × BitVec 64) (BitVec 6
         rw [List.drop_append_of_le_length (by omega)]
         have hd8 : ((Arm64.leBytes64 1#64 ++ Arm64.leBytes64 e).map some).drop 8 =
             (Arm64.leBytes64 e).map some := by
-          rw [← List.map_drop, List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length])]
+          rw [← List.map_drop, List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length])]
           have h8e : (Arm64.leBytes64 1#64).drop 8 = [] :=
-            List.drop_eq_nil_of_le (by simp [Carbon.Pure.leBytes64_length])
+            List.drop_eq_nil_of_le (by simp [AtomSep.Pure.leBytes64_length])
           rw [h8e, List.nil_append]
-        rw [hd8, List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-          List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length]),
+        rw [hd8, List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+          List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length]),
           readOptBytes_map_some]
-        simp [Carbon.Pure.word64OfBytesLE_leBytes64]
+        simp [AtomSep.Pure.word64OfBytesLE_leBytes64]
       dsimp only [Bind.bind, Option.bind]
       rw [h0]; dsimp only [Option.bind]
       rw [h8]; rfl
@@ -478,7 +478,7 @@ theorem sret24_writeOk_collapse (sret : BitVec 64) (rest : List RWRegion) (a b :
   unfold writeRWRegions RWRegion.uninit writeOptSlice rustResult24Codec encodeResult24
   have h16 : (sret + 0x10#64 - sret).toNat = 16 := by bv_omega
   have h0 : (sret - sret).toNat = 0 := by bv_omega
-  simp only [h16, Carbon.Pure.leBytes64_length, List.length_replicate,
+  simp only [h16, AtomSep.Pure.leBytes64_length, List.length_replicate,
     show decide (16 + 8 ≤ 24) = true from rfl, ↓reduceIte, Bind.bind, Option.bind,
     List.length_append, List.length_take, List.length_drop, List.length_map]
   simp only [h0, List.take_zero, List.nil_append, List.take_replicate, List.drop_replicate,
@@ -497,7 +497,7 @@ theorem sret24_writeErr_collapse (sret : BitVec 64) (rest : List RWRegion) (e : 
     some ((sret, rustResult24Codec.encode (.err e)) :: rest) := by
   unfold writeRWRegions RWRegion.uninit writeOptSlice rustResult24Codec encodeResult24
   have h0 : (sret - sret).toNat = 0 := by bv_omega
-  simp only [h0, List.length_append, List.length_map, Carbon.Pure.leBytes64_length,
+  simp only [h0, List.length_append, List.length_map, AtomSep.Pure.leBytes64_length,
     List.length_replicate, show decide (0 + (8 + 8) ≤ 24) = true from rfl, ↓reduceIte,
     List.take_zero, List.nil_append, List.drop_replicate,
     show 24 - (0 + (8 + 8)) = 8 from rfl]

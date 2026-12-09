@@ -38,7 +38,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 attribute [local simp]
@@ -217,13 +217,7 @@ def stdoutCleanupInitializeCompleteSpec (pl : LinkPlacement) (dqOnce : Dfrac) : 
   post := fun _ _ =>
     ptsToU32 (stdoutGlobalAddr pl + 56#64) dqOnce 0#32
 
-theorem stdoutCleanupInitializeCompleteSpec_frameX16 (pl : LinkPlacement) (dqOnce : Dfrac) :
-    (stdoutCleanupInitializeCompleteSpec pl dqOnce).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdoutCleanupInitializeCompleteSpec_frameX30 (pl : LinkPlacement) (dqOnce : Dfrac) :
-    (stdoutCleanupInitializeCompleteSpec pl dqOnce).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdoutCleanupInitializeCompleteSpec
 
 theorem stdout_cleanup_initialize_complete_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (dqOnce : Dfrac)

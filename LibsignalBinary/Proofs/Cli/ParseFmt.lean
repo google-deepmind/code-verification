@@ -44,10 +44,10 @@ namespace LibsignalBinary.Proofs.Cli.ParseFmt
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
   Entails Reaches regsOwn ptsTo ptsToU8 ptsToU64 ptsToUninit ptsTo_nil ptsTo_append
   ptsToUninit_zero ptsToUninit_add bupd_intro sepExists_intro pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyAtom memcpyUninitSpec memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30 memcpy_uninit_sym_ok)
@@ -107,13 +107,7 @@ export LibsignalBinary.Proofs.Cli.ParseFmtAddrText (stores_address_text_code_ok
     ptsTo strPtr dqStr bs ∗
     m.Heap (physAvail - optAllocPhysCost allocLen) (slotsAvail - optAllocSlotsCost allocLen)
 
-theorem cliAddressSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr strPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa : Nat) :
-    (cliAddressSpec m sretPtr strPtr dq bs pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem cliAddressSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr strPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa : Nat) :
-    (cliAddressSpec m sretPtr strPtr dq bs pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliAddressSpec
 
 private theorem serviceIdParse_some_len {s : List (BitVec 8)} {sid : Bool × List.Vector (BitVec 8) 16}
     (h : serviceIdParse uuidTryParse s = some sid) : s.length = 36 ∨ s.length = 40 := by

@@ -13,6 +13,7 @@ public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuarded
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPhaseSem  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedPrefixDynXCoreBase
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSOKD  -- proof-setup: allow-public-import
+public meta import Lean  -- required by exported `dynx_arith` / `cost_lb_walk` tactics
 import Computational.Proofs.E2E.Dsl.CompositionHaltedReds
 import Computational.Proofs.E2E.Dsl.CompositionHaltedRedsCost
 import Computational.Proofs.E2E.Dsl.CompositionHaltedWitness
@@ -110,9 +111,9 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixDynXBounds
 
-open Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedPrefixDynXCoreBase (dynX_compUnInl
-  dynX_inlR dynX_renameM dynX_wk1 exprCalls_true_all exprWork_renameM liftE_of_qFree
-  sitesOK_true_all wireEval_renameM wireEval_wk1)
+open Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedPrefixDynXCoreBase (OpFreeExpr
+  dynX_compUnInl dynX_inlR dynX_renameM dynX_wk1 exprCalls_true_all exprWork_eq_zero_of_opFree
+  exprWork_renameM liftE_of_qFree qFree_of_opFree sitesOK_true_all wireEval_renameM wireEval_wk1)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixReachSOKDBase (liftC_renameM
   reSampC_renameM renComp_eq_renameM)
 
@@ -141,7 +142,7 @@ open Computational.Proofs.E2E.Dsl.PqxdhSimTypes (beRev beSpkPk e2eInitiatorEntry
 open Computational.Proofs.E2E.Dsl.FreshnessSim (boolEqE boolXorE drvWonE finishPrefixClampedC gsB
   gsWin isHonestUncorruptedPeerSomeE isKeyIndInitStillFreshE isSpkRevealedE keyIndInitCorrClauseE
   keyIndPartnerE optPow8EqE testedInitSessionsFreshE)
-open Computational.Proofs.E2E.Dsl.TablesHonest (e2eCryptoOp e2ePureOp)
+open Computational.Proofs.E2E.Dsl.TablesHonest (cost_e2eCryptoOp cost_e2ePureOp e2eCryptoOp e2ePureOp)
 open Computational.Proofs.E2E.Dsl.E2EStateRepr (drvInsts drvSt e2eDrvStateTy miGs)
 open Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind (onlineClampedBudget)
 open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (liftCtx liftTy liftVar
@@ -1324,69 +1325,379 @@ theorem cspec_anyM
         (Env.cons x ρ).get w0 := by intro _ w0; cases w0 <;> rfl
     exact (wspec_renameM (liftC I E tbl stbl p) hren (hp xs hxs x hx)).2
 
-/-! ## §4A. Guarded `exactX` Bound for `Rp.finish` / `Rp'.finish` (`prefix_XF_le`, `prefix_XF_trackAInv_le`) -/
+/-! ### Fast Op-Free, `max`, & Cast `ESpec` / `CSpec` Combinators -/
 
-@[simp] private theorem castExpr_eq_self {S₀ : Sig} {O₀ : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
-    (h : t = t) (e : Expr O₀ Γ t) :
-    castExpr h e = e := by
+theorem espec_opFree
+    {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) (ρ : Env Γ)
+    {Q : t.denote → Prop} (hof : OpFreeExpr e = true) (hQ : Q (e.eval ρ)) :
+    ESpec I E tbl stbl A W e ρ Q 0 :=
+  espec_qFree e ρ (qFree_of_opFree tbl e hof) hQ (exprWork_eq_zero_of_opFree W.f e ρ hof).le
+
+theorem espec_opFree_true
+    {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) (ρ : Env Γ)
+    (hof : OpFreeExpr e = true) :
+    ESpec I E tbl stbl A W e ρ (fun _ => True) 0 :=
+  espec_opFree e ρ hof trivial
+
+theorem espec_castExpr
+    {Γ : List (Ty S₀)} {t₁ t₂ : Ty S₀} (h : t₁ = t₂)
+    (a : Expr O Γ t₁) (ρ : Env Γ) {Q : t₁.denote → Prop} {B : ℕ}
+    (ha : ESpec I E tbl stbl A W a ρ Q B) :
+    ESpec I E tbl stbl A W (castExpr h a) ρ
+      (fun x => Q (Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.castDen h.symm x)) B := by
+  cases h; exact ha
+
+theorem espec_cast_op_gen
+    {Γ : List (Ty S₀)} {tD tC : Ty S₀} (o : O.Op) (hd : tD = O.dom o) (hc : O.cod o = tC)
+    (a : Expr O Γ tD) (ρ : Env Γ) {Q : tC.denote → Prop} {B : ℕ}
+    (h : ESpec I E tbl stbl A W (.op o (castExpr hd a)) ρ
+      (fun y => Q (Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.castDen hc y)) B) :
+    ESpec I E tbl stbl A W (castExpr hc (.op o (castExpr hd a))) ρ Q B := by
+  cases hc; exact h
+
+theorem espec_cast_op
+    {Γ : List (Ty S₀)} (o : O.Op) (hd : O.dom o = O.dom o) (hc : O.cod o = O.cod o)
+    (a : Expr O Γ (O.dom o)) (ρ : Env Γ) {Q : (O.cod o).denote → Prop} {B : ℕ}
+    (h : ESpec I E tbl stbl A W (.op o a) ρ Q B) :
+    ESpec I E tbl stbl A W (castExpr hc (.op o (castExpr hd a))) ρ Q B := by
+  cases Subsingleton.elim hc rfl; cases Subsingleton.elim hd rfl; exact h
+
+theorem espec_letE_opFree
+    {Γ : List (Ty S₀)} {a t : Ty S₀} {x : Expr O Γ a} {b : Expr O (a :: Γ) t}
+    {ρ : Env Γ} {Q : t.denote → Prop} {Bb : ℕ}
+    (hof : OpFreeExpr x = true)
+    (hb : ESpec I E tbl stbl A W b (.cons (x.eval ρ) ρ) Q Bb) :
+    ESpec I E tbl stbl A W (.letE x b) ρ Q Bb :=
+  WSpec.mono
+    (espec_letE (espec_opFree x ρ hof (Q := fun v => v = x.eval ρ) rfl)
+      (fun v hv => by subst hv; exact hb))
+    (fun _ hy => hy) (Nat.zero_add Bb).le
+
+theorem espec_caseOpt_max
+    {Γ : List (Ty S₀)} {a t : Ty S₀} {e : Expr O Γ (.opt a)} {n : Expr O Γ t}
+    {s : Expr O (a :: Γ) t} {ρ : Env Γ}
+    {Qe : Option a.denote → Prop} {Q : t.denote → Prop} {Be Bn Bs : ℕ}
+    (he : ESpec I E tbl stbl A W e ρ Qe Be)
+    (hn : Qe none → ESpec I E tbl stbl A W n ρ Q Bn)
+    (hs : ∀ v, Qe (some v) → ESpec I E tbl stbl A W s (.cons v ρ) Q Bs) :
+    ESpec I E tbl stbl A W (.caseOpt e n s) ρ Q (Be + max Bn Bs) :=
+  espec_caseOpt he
+    (fun h => WSpec.mono (hn h) (fun _ hy => hy) (Nat.le_max_left Bn Bs))
+    (fun v h => WSpec.mono (hs v h) (fun _ hy => hy) (Nat.le_max_right Bn Bs))
+
+theorem espec_caseOpt_opFree
+    {Γ : List (Ty S₀)} {a t : Ty S₀} {e : Expr O Γ (.opt a)} {n : Expr O Γ t}
+    {s : Expr O (a :: Γ) t} {ρ : Env Γ} {Q : t.denote → Prop} {Bn Bs : ℕ}
+    (hof : OpFreeExpr e = true)
+    (hn : e.eval ρ = none → ESpec I E tbl stbl A W n ρ Q Bn)
+    (hs : ∀ v, e.eval ρ = some v → ESpec I E tbl stbl A W s (.cons v ρ) Q Bs) :
+    ESpec I E tbl stbl A W (.caseOpt e n s) ρ Q (max Bn Bs) :=
+  WSpec.mono
+    (espec_caseOpt_max (espec_opFree e ρ hof (Q := fun o => o = e.eval ρ) rfl)
+      (fun h => hn h.symm) (fun v h => hs v h.symm))
+    (fun _ hy => hy) (Nat.zero_add _).le
+
+theorem espec_caseSum_max
+    {Γ : List (Ty S₀)} {t₁ t₂ t : Ty S₀} {e : Expr O Γ (.sum t₁ t₂)}
+    {l : Expr O (t₁ :: Γ) t} {r : Expr O (t₂ :: Γ) t} {ρ : Env Γ}
+    {Qe : (t₁.denote ⊕ t₂.denote) → Prop} {Q : t.denote → Prop} {Be Bl Br : ℕ}
+    (he : ESpec I E tbl stbl A W e ρ Qe Be)
+    (hl : ∀ u, Qe (.inl u) → ESpec I E tbl stbl A W l (.cons u ρ) Q Bl)
+    (hr : ∀ v, Qe (.inr v) → ESpec I E tbl stbl A W r (.cons v ρ) Q Br) :
+    ESpec I E tbl stbl A W (.caseSum e l r) ρ Q (Be + max Bl Br) :=
+  espec_caseSum he
+    (fun u h => WSpec.mono (hl u h) (fun _ hy => hy) (Nat.le_max_left Bl Br))
+    (fun v h => WSpec.mono (hr v h) (fun _ hy => hy) (Nat.le_max_right Bl Br))
+
+theorem espec_caseSum_opFree
+    {Γ : List (Ty S₀)} {t₁ t₂ t : Ty S₀} {e : Expr O Γ (.sum t₁ t₂)}
+    {l : Expr O (t₁ :: Γ) t} {r : Expr O (t₂ :: Γ) t} {ρ : Env Γ}
+    {Q : t.denote → Prop} {Bl Br : ℕ}
+    (hof : OpFreeExpr e = true)
+    (hl : ∀ u, e.eval ρ = .inl u → ESpec I E tbl stbl A W l (.cons u ρ) Q Bl)
+    (hr : ∀ v, e.eval ρ = .inr v → ESpec I E tbl stbl A W r (.cons v ρ) Q Br) :
+    ESpec I E tbl stbl A W (.caseSum e l r) ρ Q (max Bl Br) :=
+  WSpec.mono
+    (espec_caseSum_max (espec_opFree e ρ hof (Q := fun s => s = e.eval ρ) rfl)
+      (fun u h => hl u h.symm) (fun v h => hr v h.symm))
+    (fun _ hy => hy) (Nat.zero_add _).le
+
+theorem espec_ite_opFree
+    {Γ : List (Ty S₀)} {t : Ty S₀} {c : Expr O Γ .bool} {a b : Expr O Γ t}
+    {ρ : Env Γ} {Q : t.denote → Prop} {Ba Bb : ℕ}
+    (hof : OpFreeExpr c = true)
+    (ha : ESpec I E tbl stbl A W a ρ Q Ba)
+    (hb : ESpec I E tbl stbl A W b ρ Q Bb) :
+    ESpec I E tbl stbl A W (.ite c a b) ρ Q (max Ba Bb) :=
+  WSpec.mono
+    (espec_ite (espec_opFree c ρ hof (Q := fun _ => True) trivial) ha hb
+      (fun _ _ h => h) (fun _ _ h => h))
+    (fun _ hy => hy) (Nat.zero_add _).le
+
+theorem espec_findB_opFree
+    {Γ : List (Ty S₀)} {a : Ty S₀} (K : ℕ) {l : Expr O Γ (.list a)} {p : Expr O (a :: Γ) .bool}
+    {ρ : Env Γ} {Bp : ℕ}
+    (hof : OpFreeExpr l = true)
+    (hp : ∀ x ∈ (l.eval ρ).take K, ESpec I E tbl stbl A W p (.cons x ρ) (fun _ => True) Bp) :
+    ESpec I E tbl stbl A W (.findB K l p) ρ
+      (fun o => ∀ v ∈ o, v ∈ (l.eval ρ).take K) (K * Bp) :=
+  WSpec.mono
+    (espec_findB K (espec_opFree l ρ hof (Q := fun xs => xs = l.eval ρ) rfl)
+      (fun xs hxs x hx => by subst hxs; exact hp x hx)
+      (fun xs hxs => by
+        subst hxs
+        exact ⟨(fun _ h => nomatch h), fun v hv _ h => by injection h with h'; exact h' ▸ hv⟩))
+    (fun _ hy => hy) (Nat.zero_add _).le
+
+theorem espec_anyB_opFree
+    {Γ : List (Ty S₀)} {a : Ty S₀} (K : ℕ) {l : Expr O Γ (.list a)} {p : Expr O (a :: Γ) .bool}
+    {ρ : Env Γ} {Bp : ℕ}
+    (hof : OpFreeExpr l = true)
+    (hp : ∀ x ∈ (l.eval ρ).take K, ESpec I E tbl stbl A W p (.cons x ρ) (fun _ => True) Bp) :
+    ESpec I E tbl stbl A W (.anyB K l p) ρ (fun _ => True) (K * Bp) :=
+  WSpec.mono
+    (espec_anyB K (espec_opFree l ρ hof (Q := fun xs => xs = l.eval ρ) rfl)
+      (fun xs hxs x hx => by subst hxs; exact hp x hx))
+    (fun _ hy => hy) (Nat.zero_add _).le
+
+theorem espec_mapB_opFree
+    {Γ : List (Ty S₀)} {a b : Ty S₀} (K : ℕ) {l : Expr O Γ (.list a)} {f : Expr O (a :: Γ) b}
+    {ρ : Env Γ} {Qf : b.denote → Prop} {Bf : ℕ}
+    (hof : OpFreeExpr l = true)
+    (hf : ∀ x ∈ (l.eval ρ).take K, ESpec I E tbl stbl A W f (.cons x ρ) Qf Bf) :
+    ESpec I E tbl stbl A W (.mapB K l f) ρ
+      (fun ys => ys.length ≤ K ∧ ∀ y ∈ ys, Qf y) (K * Bf) :=
+  WSpec.mono
+    (espec_mapB K (espec_opFree l ρ hof (Q := fun xs => xs = l.eval ρ) rfl)
+      (fun xs hxs x hx => by subst hxs; exact hf x hx))
+    (fun _ hy => hy) (Nat.zero_add _).le
+
+theorem cspec_let_opFree
+    {Γ : List (Ty S₀)} {a b : Ty S₀} {x : Expr O Γ a} {k : Comp O I (a :: Γ) b}
+    {ρ : Env Γ} {Q : b.denote → Prop} {Bk : ℕ}
+    (hof : OpFreeExpr x = true)
+    (hk : CSpec I E tbl stbl A W k (.cons (x.eval ρ) ρ) Q Bk) :
+    CSpec I E tbl stbl A W (.bind (.ret x) k) ρ Q Bk :=
+  WSpec.mono
+    (cspec_bind (cspec_ret (espec_opFree x ρ hof (Q := fun v => v = x.eval ρ) rfl))
+      (fun v hv => by subst hv; exact hk))
+    (fun _ hy => hy) (Nat.zero_add Bk).le
+
+theorem cspec_ite_max
+    {Γ : List (Ty S₀)} {t : Ty S₀} {b : Expr O Γ .bool} {c d : Comp O I Γ t}
+    {ρ : Env Γ} {Qb : Bool → Prop} {Q : t.denote → Prop} {Bb Bc Bd : ℕ}
+    (hb : ESpec I E tbl stbl A W b ρ Qb Bb)
+    (hc : Qb true → CSpec I E tbl stbl A W c ρ Q Bc)
+    (hd : Qb false → CSpec I E tbl stbl A W d ρ Q Bd) :
+    CSpec I E tbl stbl A W (.ite b c d) ρ Q (Bb + max Bc Bd) :=
+  cspec_ite hb
+    (fun h => WSpec.mono (hc h) (fun _ hy => hy) (Nat.le_max_left Bc Bd))
+    (fun h => WSpec.mono (hd h) (fun _ hy => hy) (Nat.le_max_right Bc Bd))
+
+theorem cspec_ite_opFree
+    {Γ : List (Ty S₀)} {t : Ty S₀} {b : Expr O Γ .bool} {c d : Comp O I Γ t}
+    {ρ : Env Γ} {Q : t.denote → Prop} {Bc Bd : ℕ}
+    (hof : OpFreeExpr b = true)
+    (hc : b.eval ρ = true → CSpec I E tbl stbl A W c ρ Q Bc)
+    (hd : b.eval ρ = false → CSpec I E tbl stbl A W d ρ Q Bd) :
+    CSpec I E tbl stbl A W (.ite b c d) ρ Q (max Bc Bd) :=
+  WSpec.mono
+    (cspec_ite_max (espec_opFree b ρ hof (Q := fun v => v = b.eval ρ) rfl)
+      (fun h => hc h.symm) (fun h => hd h.symm))
+    (fun _ hy => hy) (Nat.zero_add _).le
+
+theorem cspec_caseOpt_max
+    {Γ : List (Ty S₀)} {a t : Ty S₀} {e : Expr O Γ (.opt a)} {n : Comp O I Γ t}
+    {s : Comp O I (a :: Γ) t} {ρ : Env Γ}
+    {Qe : Option a.denote → Prop} {Q : t.denote → Prop} {Be Bn Bs : ℕ}
+    (he : ESpec I E tbl stbl A W e ρ Qe Be)
+    (hn : Qe none → CSpec I E tbl stbl A W n ρ Q Bn)
+    (hs : ∀ v, Qe (some v) → CSpec I E tbl stbl A W s (.cons v ρ) Q Bs) :
+    CSpec I E tbl stbl A W (.caseOpt e n s) ρ Q (Be + max Bn Bs) :=
+  cspec_caseOpt he
+    (fun h => WSpec.mono (hn h) (fun _ hy => hy) (Nat.le_max_left Bn Bs))
+    (fun v h => WSpec.mono (hs v h) (fun _ hy => hy) (Nat.le_max_right Bn Bs))
+
+theorem cspec_caseOpt_opFree
+    {Γ : List (Ty S₀)} {a t : Ty S₀} {e : Expr O Γ (.opt a)} {n : Comp O I Γ t}
+    {s : Comp O I (a :: Γ) t} {ρ : Env Γ} {Q : t.denote → Prop} {Bn Bs : ℕ}
+    (hof : OpFreeExpr e = true)
+    (hn : e.eval ρ = none → CSpec I E tbl stbl A W n ρ Q Bn)
+    (hs : ∀ v, e.eval ρ = some v → CSpec I E tbl stbl A W s (.cons v ρ) Q Bs) :
+    CSpec I E tbl stbl A W (.caseOpt e n s) ρ Q (max Bn Bs) :=
+  WSpec.mono
+    (cspec_caseOpt_max (espec_opFree e ρ hof (Q := fun o => o = e.eval ρ) rfl)
+      (fun h => hn h.symm) (fun v h => hs v h.symm))
+    (fun _ hy => hy) (Nat.zero_add _).le
+
+theorem cspec_caseSum_max
+    {Γ : List (Ty S₀)} {t₁ t₂ t : Ty S₀} {e : Expr O Γ (.sum t₁ t₂)}
+    {l : Comp O I (t₁ :: Γ) t} {r : Comp O I (t₂ :: Γ) t} {ρ : Env Γ}
+    {Qe : (t₁.denote ⊕ t₂.denote) → Prop} {Q : t.denote → Prop} {Be Bl Br : ℕ}
+    (he : ESpec I E tbl stbl A W e ρ Qe Be)
+    (hl : ∀ u, Qe (.inl u) → CSpec I E tbl stbl A W l (.cons u ρ) Q Bl)
+    (hr : ∀ v, Qe (.inr v) → CSpec I E tbl stbl A W r (.cons v ρ) Q Br) :
+    CSpec I E tbl stbl A W (.caseSum e l r) ρ Q (Be + max Bl Br) :=
+  cspec_caseSum he
+    (fun u h => WSpec.mono (hl u h) (fun _ hy => hy) (Nat.le_max_left Bl Br))
+    (fun v h => WSpec.mono (hr v h) (fun _ hy => hy) (Nat.le_max_right Bl Br))
+
+theorem cspec_caseSum_opFree
+    {Γ : List (Ty S₀)} {t₁ t₂ t : Ty S₀} {e : Expr O Γ (.sum t₁ t₂)}
+    {l : Comp O I (t₁ :: Γ) t} {r : Comp O I (t₂ :: Γ) t} {ρ : Env Γ}
+    {Q : t.denote → Prop} {Bl Br : ℕ}
+    (hof : OpFreeExpr e = true)
+    (hl : ∀ u, e.eval ρ = .inl u → CSpec I E tbl stbl A W l (.cons u ρ) Q Bl)
+    (hr : ∀ v, e.eval ρ = .inr v → CSpec I E tbl stbl A W r (.cons v ρ) Q Br) :
+    CSpec I E tbl stbl A W (.caseSum e l r) ρ Q (max Bl Br) :=
+  WSpec.mono
+    (cspec_caseSum_max (espec_opFree e ρ hof (Q := fun s => s = e.eval ρ) rfl)
+      (fun u h => hl u h.symm) (fun v h => hr v h.symm))
+    (fun _ hy => hy) (Nat.zero_add _).le
+
+theorem cspec_findM_opFree
+    {Γ : List (Ty S₀)} {a : Ty S₀} (K : ℕ) {l : Expr O Γ (.list a)} {p : Comp O I (a :: Γ) .bool}
+    {ρ : Env Γ} {Bp : ℕ}
+    (hof : OpFreeExpr l = true)
+    (hp : ∀ x ∈ (l.eval ρ).take K, CSpec I E tbl stbl A W p (.cons x ρ) (fun _ => True) Bp) :
+    CSpec I E tbl stbl A W (.findM K l p) ρ
+      (fun o => ∀ v ∈ o, v ∈ (l.eval ρ).take K) (K * Bp) :=
+  WSpec.mono
+    (cspec_findM K (espec_opFree l ρ hof (Q := fun xs => xs = l.eval ρ) rfl)
+      (fun xs hxs x hx => by subst hxs; exact hp x hx)
+      (fun xs hxs => by
+        subst hxs
+        exact ⟨(fun _ h => nomatch h), fun v hv _ h => by injection h with h'; exact h' ▸ hv⟩))
+    (fun _ hy => hy) (Nat.zero_add _).le
+
+theorem cspec_anyM_opFree
+    {Γ : List (Ty S₀)} {a : Ty S₀} (K : ℕ) {l : Expr O Γ (.list a)} {p : Comp O I (a :: Γ) .bool}
+    {ρ : Env Γ} {Bp : ℕ}
+    (hof : OpFreeExpr l = true)
+    (hp : ∀ x ∈ (l.eval ρ).take K, CSpec I E tbl stbl A W p (.cons x ρ) (fun _ => True) Bp) :
+    CSpec I E tbl stbl A W (.anyM K l p) ρ (fun _ => True) (K * Bp) :=
+  WSpec.mono
+    (cspec_anyM K (espec_opFree l ρ hof (Q := fun xs => xs = l.eval ρ) rfl)
+      (fun xs hxs x hx => by subst hxs; exact hp x hx))
+    (fun _ hy => hy) (Nat.zero_add _).le
+
+theorem castExpr_eq_self {S₀ : Sig} {O₀ : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
+    (h : t = t) (e : Expr O₀ Γ t) : castExpr h e = e := by
   cases Subsingleton.elim h rfl; rfl
 
-@[simp] private theorem castExpr_pow8_cod {ℓ : ℕ} {Pt : Type}
-    {P : Primitives} {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (atomicSig ℓ Pt))}
-    (e : Expr (atomicE2EOps ℓ P C K decT encT) Γ
-      ((atomicE2EOps ℓ P C K decT encT).cod
-        (liftE2EOp
-          (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-          (.inr (.inr .pow8))))) :
-    castExpr
-      (liftE2EOp_cod
-        (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-        (.inr (.inr .pow8))).symm e = e :=
-  castExpr_eq_self _ e
+theorem castComp_eq_self {S₀ : Sig} {O₀ : Ops S₀} {ι : Type} {T : OracleSpec ι}
+    {I₀ : Iface S₀ T} {Γ : List (Ty S₀)} {t : Ty S₀} (h : t = t) (c : Comp O₀ I₀ Γ t) :
+    castComp h c = c := by
+  cases Subsingleton.elim h rfl; rfl
 
-@[simp] private theorem castExpr_pow8_dom {ℓ : ℕ} {Pt : Type}
-    {P : Primitives} {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (atomicSig ℓ Pt))}
-    (e : Expr (atomicE2EOps ℓ P C K decT encT) Γ
-      (liftTy (Pt := Pt)
-        ((e2eOps ℓ P C K decT encT).dom (.inr (.inr .pow8))))) :
-    castExpr
-      (liftE2EOp_dom
-        (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-        (.inr (.inr .pow8))) e = e :=
-  castExpr_eq_self _ e
+theorem castDen_eq_self {S₀ : Sig} {t : Ty S₀} (h : t = t) (x : t.denote) :
+    Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.castDen h x = x := by
+  cases Subsingleton.elim h rfl; rfl
 
-@[simp] private theorem castExpr_pbytesEq_cod {ℓ : ℕ} {Pt : Type}
-    {P : Primitives} {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    (m₁ m₂ : ℕ+) {Γ : List (Ty (atomicSig ℓ Pt))}
-    (e : Expr (atomicE2EOps ℓ P C K decT encT) Γ
-      ((atomicE2EOps ℓ P C K decT encT).cod
-        (liftE2EOp
-          (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-          (.inl (.pbytesEq m₁ m₂))))) :
-    castExpr
-      (liftE2EOp_cod
-        (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-        (.inl (.pbytesEq m₁ m₂))).symm e = e :=
-  castExpr_eq_self _ e
+theorem qFree_castExpr {S₀ : Sig} {O₀ : Ops S₀} {ι' : Type} {T' : OracleSpec ι'}
+    (tbl : OpQTbl O₀ T') {Γ : List (Ty S₀)} {t₁ t₂ : Ty S₀} (h : t₁ = t₂) (e : Expr O₀ Γ t₁) :
+    qFree tbl (castExpr h e) = qFree tbl e := by
+  cases h; rfl
 
-@[simp] private theorem castExpr_pbytesEq_dom {ℓ : ℕ} {Pt : Type}
-    {P : Primitives} {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    (m₁ m₂ : ℕ+) {Γ : List (Ty (atomicSig ℓ Pt))}
-    (e : Expr (atomicE2EOps ℓ P C K decT encT) Γ
-      (liftTy (Pt := Pt)
-        ((e2eOps ℓ P C K decT encT).dom (.inl (.pbytesEq m₁ m₂))))) :
-    castExpr
-      (liftE2EOp_dom
-        (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-        (.inl (.pbytesEq m₁ m₂))) e = e :=
-  castExpr_eq_self _ e
+theorem exprWork_castExpr {S₀ : Sig} {O₀ : Ops S₀}
+    (opX : (o : O₀.Op) → (O₀.dom o).denote → ℕ)
+    {Γ : List (Ty S₀)} {t₁ t₂ : Ty S₀} (h : t₁ = t₂) (e : Expr O₀ Γ t₁) (ρ : Env Γ) :
+    exprWork opX (castExpr h e) ρ = exprWork opX e ρ := by
+  cases h; rfl
+
+theorem eval_castExpr {S₀ : Sig} {O₀ : Ops S₀}
+    {Γ : List (Ty S₀)} {t₁ t₂ : Ty S₀} (h : t₁ = t₂) (e : Expr O₀ Γ t₁) (ρ : Env Γ) :
+    (castExpr h e).eval ρ =
+      Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.castDen h (e.eval ρ) := by
+  cases h; rfl
+
+theorem env_get_zero {S₀ : Sig} {Γ : List (Ty S₀)} {t : Ty S₀}
+    (x : t.denote) (ρ : Env Γ) : (Env.cons x ρ).get .zero = x := rfl
+
+theorem env_get_succ {S₀ : Sig} {Γ : List (Ty S₀)} {a t : Ty S₀}
+    (x : a.denote) (ρ : Env Γ) (v : Var Γ t) : (Env.cons x ρ).get (.succ v) = ρ.get v := rfl
+
+theorem liftVar_zero {ℓ : ℕ} {Pt : Type} {t : Ty (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))} :
+    liftVar (ℓ := ℓ) (Pt := Pt) (Var.zero : Var (t :: Γ) t) = Var.zero := rfl
+
+theorem liftVar_succ {ℓ : ℕ} {Pt : Type} {s0 t : Ty (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
+    (v : Var Γ t) :
+    liftVar (ℓ := ℓ) (Pt := Pt) (v.succ : Var (s0 :: Γ) t) =
+      (liftVar (ℓ := ℓ) (Pt := Pt) v).succ := rfl
+
+theorem lift_eval_v_refl {ℓ : ℕ} {Pt : Type}
+    {P : Primitives} {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt}
+    {encT : Pt → PublicKey} {Γ : List (Ty (e2eSig ℓ))} {τ : Ty (e2eSig ℓ)} (x : Var Γ τ)
+    (ρ : Env (liftCtx (Pt := Pt) Γ)) :
+    (liftE2EExpr (Pt := Pt)
+      (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v (O := e2eOps ℓ P C K decT encT) (Δ := Γ) x)).eval ρ =
+      ρ.get (liftVar x) := rfl
+
+theorem lift_eval_v_cons {ℓ : ℕ} {Pt : Type}
+    {P : Primitives} {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt}
+    {encT : Pt → PublicKey} {Γ Δ : List (Ty (e2eSig ℓ))} {σ τ : Ty (e2eSig ℓ)}
+    [Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext Γ Δ] (x : Var Γ τ)
+    (a : (liftTy (Pt := Pt) σ).denote) (ρ : Env (liftCtx (Pt := Pt) Δ)) :
+    (liftE2EExpr (Pt := Pt)
+      (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v (O := e2eOps ℓ P C K decT encT) (Δ := σ :: Δ) x)).eval
+        (.cons a ρ) =
+      (liftE2EExpr (Pt := Pt)
+        (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v (O := e2eOps ℓ P C K decT encT) (Δ := Δ) x)).eval ρ := rfl
+
+theorem cspec_reSamp_cast_sample {S₀ : Sig} {O₀ : Ops S₀} {ι ι' : Type}
+    {T : OracleSpec ι} {T' : OracleSpec ι'} {I₀ : Iface S₀ T}
+    (fn : SampFn I₀) {E : TEmbed T T'} {tbl : OpQTbl O₀ T'}
+    {A : AnsPred (withOpQ (reSampI I₀ fn) E tbl (noStbl _))}
+    {W : SiteD O₀ (withOpQ (reSampI I₀ fn) E tbl (noStbl _))}
+    {Γ : List (Ty S₀)} (s : I₀.smp.Samp)
+    (hd : I₀.smp.sDom s = I₀.smp.sDom s) (hc : I₀.smp.sTy s = I₀.smp.sTy s)
+    (e : Expr O₀ Γ (I₀.smp.sDom s)) (ρ : Env Γ) {Q : (I₀.smp.sTy s).denote → Prop} {B : ℕ}
+    (h : CSpec (reSampI I₀ fn) E tbl (noStbl _) A W (reSampC fn (.sample s e)) ρ Q B) :
+    CSpec (reSampI I₀ fn) E tbl (noStbl _) A W
+      (reSampC fn (castComp hc (.sample s (castExpr hd e)))) ρ Q B := by
+  rw [castComp_eq_self hc, castExpr_eq_self hd]; exact h
+
+theorem bits_le_self_add_one (m : ℕ) : bits m ≤ m + 1 := by
+  unfold bits
+  by_cases hm : m = 0
+  · subst hm; decide
+  · have hpow : 2 ^ Nat.log 2 m ≤ m := Nat.pow_log_le_self 2 hm
+    have hlt : ∀ k : ℕ, k < 2 ^ k := fun k => by
+      induction k with
+      | zero => decide
+      | succ k ih => omega
+    have := hlt (Nat.log 2 m)
+    omega
+
+theorem bits_div_256_eq_zero_of_lt64 {n : ℕ} (hn : n < 2 ^ 64) : bits n / 256 = 0 := by
+  by_cases h0 : n = 0
+  · subst h0; decide
+  · have hlt : n < 2 ^ 250 := lt_trans hn (by decide)
+    have hlog : Nat.log 2 n < 250 := (Nat.log_lt_iff_lt_pow (by decide) h0).2 hlt
+    have hb : bits n = Nat.log 2 n + 1 := rfl
+    omega
+
+theorem bits_div_256_eq_zero_of_lt32 {n : ℕ} (hn : n < 2 ^ 32) : bits n / 256 = 0 :=
+  bits_div_256_eq_zero_of_lt64 (lt_trans hn (by decide))
+
+/-! ## §4A. Guarded `exactX` Bound for `Rp.finish` / `Rp'.finish` (`prefix_XF_le`, `prefix_XF_trackAInv_le`) -/
 
 theorem foldrX_zero {α β : Type} (step : α → β → β) :
     ∀ (xs : List α) (z : β), foldrX step (fun _ _ => 0) xs z = 0
   | [], _ => rfl
   | x :: xs, z => by dsimp only [foldrX]; rw [Nat.zero_add, foldrX_zero step xs z]
+
+theorem foldrX_le_const {α β : Type} (step : α → β → β) (wStep : α → β → ℕ) (B : ℕ)
+    (hw : ∀ x acc, wStep x acc ≤ B) :
+    ∀ (xs : List α) (z : β), foldrX step wStep xs z ≤ xs.length * B
+  | [], _ => by simp [foldrX]
+  | x :: xs, z => by
+      dsimp only [foldrX, List.length_cons]
+      have h1 := hw x (xs.foldr step z)
+      have h2 := foldrX_le_const step wStep B hw xs z
+      calc wStep x (xs.foldr step z) + foldrX step wStep xs z
+          ≤ B + xs.length * B := Nat.add_le_add h1 h2
+        _ = (xs.length + 1) * B := by ring
 
 private theorem pow8_wire_len_le_32 (ℓ w : ℕ) (Pt : Type) [BitCodec Pt]
     (MP : ModelPrimArgs ℓ Pt) (hw0 : 0 < w)
@@ -1460,6 +1771,54 @@ theorem pow8CodecOK_inst {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
   dsimp only [prefixLiftQueryCodecSpecInst] at hXQ ⊢
   omega
 
+theorem espec_pow8_32_tight {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] [Inhabited Pt]
+    (ℓ w : ℕ) (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w) {capS : ℕ}
+    (qcs : PrefixLiftQueryCodecSpec ℓ MP w (hwPos hWin) capS)
+    (hPow8 : Pow8CodecOK MP hWin qcs)
+    {Γ : List (Ty (atomicSig ℓ Pt))}
+    (pkE : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (PB 32))
+    (ρ : Env Γ) {Ba : ℕ}
+    (hpk : ESpec (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
+      (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _)
+      (fun g x y => qcs.A (.inl g) x y) (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs)
+      pkE ρ (fun pk => pk.length ≤ 32) Ba) :
+    ESpec (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
+      (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _)
+      (fun g x y => qcs.A (.inl g) x y) (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs)
+      (Expr.op (O := atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
+        (Sum.inr (Sum.inr (Sum.inr (Sum.inr _root_.ReductionDsl.AtomicPqxdhOp.pow8)))) pkE) ρ
+      (fun out => out.length ≤ 32) (Ba + 1300000) := by
+  refine WSpec.mono
+    (espec_op_some (O := atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
+      (Sum.inr (Sum.inr (Sum.inr (Sum.inr _root_.ReductionDsl.AtomicPqxdhOp.pow8)))) rfl hpk
+      (Bq := 460000) (Bp := 840000) hPow8.1 ?_)
+    (fun y hy => hy) (by omega)
+  intro pk rawOut _ hAns
+  have hraw : (rawOut : SignalPqxdh.Bytes).length ≤ 14564 := hPow8.2 pk rawOut hAns
+  refine ⟨List.length_take_le 32 _, ?_⟩
+  let rawB : SignalPqxdh.Bytes := rawOut
+  have hEqWork : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
+      (((modelRawTbl ℓ Pt (SessG ℓ) MP
+          (Sum.inr (Sum.inr (Sum.inr (Sum.inr _root_.ReductionDsl.AtomicPqxdhOp.pow8))))).get rfl).post)
+      (.cons rawOut (.cons pk .nil)) =
+      tightPureOpW ℓ Pt w (.pbytesTakeK 32 32) rawB := by
+    change exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
+      (pqxdhRawPost ℓ Pt MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT .pow8)
+      (.cons rawOut (.cons pk .nil)) = _
+    dsimp only [pqxdhRawPost, Computational.Proofs.ReductionDsl.OpQueryE2EBij.e2ePbTake, exprWork,
+      Expr.eval, Env.get, tightLiftSiteD0, siteDPureE2E, siteDInlR, siteDInl, tightSiteD, rawB]
+    exact Nat.zero_add _
+  rw [hEqWork]
+  unfold tightPureOpW
+  dsimp only [compSz, atomicPureOps, AtomicPureOp.cost, AtomicPureOp.dom, AtomicPureOp.cod,
+    AtomicPureOp.eval, Ops.ioW, Ty.io, Sig.io, atomicSig, AtomicSort.io, PB]
+  have h32 : (32 : ℕ+).val = 32 := rfl
+  simp only [h32]
+  have htake : (rawB.take 32).length ≤ 32 := List.length_take_le 32 rawB
+  have hraw' : rawB.length ≤ 14564 := hraw
+  omega
+
 theorem espec_pow8_32 {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [Inhabited Pt]
     (ℓ w : ℕ) (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w) {capS : ℕ}
@@ -1477,38 +1836,8 @@ theorem espec_pow8_32 {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
       (fun g x y => qcs.A (.inl g) x y) (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs)
       (Expr.op (O := atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
         (Sum.inr (Sum.inr (Sum.inr (Sum.inr _root_.ReductionDsl.AtomicPqxdhOp.pow8)))) pkE) ρ
-      (fun out => out.length ≤ 32) (Ba + 2000000) := by
-  refine WSpec.mono
-    (espec_op_some (O := atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
-      (Sum.inr (Sum.inr (Sum.inr (Sum.inr _root_.ReductionDsl.AtomicPqxdhOp.pow8)))) rfl hpk
-      (Bq := 460000) (Bp := 1540000) hPow8.1 ?_)
-    (fun y hy => hy) (by omega)
-  intro pk rawOut _ hAns
-  have hraw : (rawOut : SignalPqxdh.Bytes).length ≤ 14564 := hPow8.2 pk rawOut hAns
-  refine ⟨?_, ?_⟩
-  · change ((rawOut : SignalPqxdh.Bytes).take 32).length ≤ 32
-    exact List.length_take_le 32 _
-  · let rawB : SignalPqxdh.Bytes := rawOut
-    have hEqWork : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-        (((modelRawTbl ℓ Pt (SessG ℓ) MP
-            (Sum.inr (Sum.inr (Sum.inr (Sum.inr _root_.ReductionDsl.AtomicPqxdhOp.pow8))))).get rfl).post)
-        (.cons rawOut (.cons pk .nil)) =
-        tightPureOpW ℓ Pt w (.pbytesTakeK 32 32) rawB := by
-      change exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-        (pqxdhRawPost ℓ Pt MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT .pow8)
-        (.cons rawOut (.cons pk .nil)) = _
-      dsimp only [pqxdhRawPost, Computational.Proofs.ReductionDsl.OpQueryE2EBij.e2ePbTake, exprWork,
-        Expr.eval, Env.get, tightLiftSiteD0, siteDPureE2E, siteDInlR, siteDInl, tightSiteD, rawB]
-      exact Nat.zero_add _
-    rw [hEqWork]
-    unfold tightPureOpW
-    dsimp only [compSz, atomicPureOps, AtomicPureOp.cost, AtomicPureOp.dom, AtomicPureOp.cod,
-      AtomicPureOp.eval, Ops.ioW, Ty.io, Sig.io, atomicSig, AtomicSort.io, PB]
-    have h32 : (32 : ℕ+).val = 32 := rfl
-    simp only [h32]
-    have htake : (rawB.take 32).length ≤ 32 := List.length_take_le 32 rawB
-    have hraw' : rawB.length ≤ 14564 := hraw
-    omega
+      (fun out => out.length ≤ 32) (Ba + 2000000) :=
+  WSpec.mono (espec_pow8_32_tight ℓ w MP hWin qcs hPow8 pkE ρ hpk) (fun _ h => h) (by omega)
 
 theorem espec_pbytesEq_short {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [Inhabited Pt]
@@ -1554,19 +1883,1718 @@ theorem espec_orE {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
       (fun _ _ _ _ => trivial))
     (fun _ _ => trivial)
 
-private abbrev ESpecE2E {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] [Inhabited Pt] (ℓ w : ℕ) (MP : ModelPrimArgs ℓ Pt)
-    (hWin : RAMWordWindow w) {capS : ℕ}
+/-! ## §3B. Shared `ESpecE2E` / `CSpecE2E`, `tightPureOpW` Leaves, & Pure-Op `ESpecE2E` Library -/
+
+abbrev E2EExpr (ℓ : ℕ) {Pt : Type} (MP : ModelPrimArgs ℓ Pt) :=
+  Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
+
+abbrev E2EComp (ℓ : ℕ) {Pt : Type} (MP : ModelPrimArgs ℓ Pt) :=
+  Comp (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
+    (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ)
+
+/-- Lifted `ESpec` over `e2eSig ℓ` expressions via `liftE2EExpr`. Kept as `@[expose] def` so
+goals remain compact without eagerly unfolding `tightLiftSiteD0`. -/
+@[expose] def ESpecE2E {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] [Inhabited Pt]
+    (ℓ w : ℕ) (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w) {capS : ℕ}
     (qcs : PrefixLiftQueryCodecSpec ℓ MP w (hwPos hWin) capS)
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (e : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ t)
-    (ρ : Env Γ) (Q : t.denote → Prop) (B : ℕ) : Prop :=
+    {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+    (e : E2EExpr ℓ MP Γ t) (ρ : Env (liftCtx (Pt := Pt) Γ))
+    (Q : (liftTy (Pt := Pt) t).denote → Prop) (B : ℕ) : Prop :=
   ESpec (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
     (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _)
-    (fun g x y => qcs.A (.inl g) x y) (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs) e ρ Q B
+    (fun g x y => qcs.A (.inl g) x y) (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs)
+    (liftE2EExpr (Pt := Pt) e) ρ Q B
 
-private abbrev E2EExprB (ℓ : ℕ) {Pt : Type} (MP : ModelPrimArgs ℓ Pt) :=
-  Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
+/-- Lifted `CSpec` over `e2eSig ℓ` computations via `reSampC ∘ liftSessionComp`. -/
+@[expose] def CSpecE2E {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] [Inhabited Pt]
+    (ℓ w : ℕ) (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w) {capS : ℕ}
+    (qcs : PrefixLiftQueryCodecSpec ℓ MP w (hwPos hWin) capS)
+    {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+    (c : E2EComp ℓ MP Γ t) (ρ : Env (liftCtx (Pt := Pt) Γ))
+    (Q : (liftTy (Pt := Pt) t).denote → Prop) (B : ℕ) : Prop :=
+  CSpec (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
+    (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _)
+    (fun g x y => qcs.A (.inl g) x y) (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs)
+    (reSampC (e2eSessionReSampFn ℓ Pt w (hwPos hWin)) (liftSessionComp (Pt := Pt) c)) ρ Q B
+
+section ESpecE2EComb
+
+variable {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt]
+  {ℓ w : ℕ} {MP : ModelPrimArgs ℓ Pt} {hWin : RAMWordWindow w} {capS : ℕ}
+  {qcs : PrefixLiftQueryCodecSpec ℓ MP w (hwPos hWin) capS}
+  {Γ : List (Ty (e2eSig ℓ))} {ρ : Env (liftCtx (Pt := Pt) Γ)}
+
+theorem especE2E_mono {t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ t}
+    {Q Q' : (liftTy (Pt := Pt) t).denote → Prop} {B B' : ℕ}
+    (h : ESpecE2E ℓ w MP hWin qcs e ρ Q B) (hQ : ∀ y, Q y → Q' y) (hB : B ≤ B') :
+    ESpecE2E ℓ w MP hWin qcs e ρ Q' B' := WSpec.mono h hQ hB
+
+theorem cspecE2E_mono {t : Ty (e2eSig ℓ)} {c : E2EComp ℓ MP Γ t}
+    {Q Q' : (liftTy (Pt := Pt) t).denote → Prop} {B B' : ℕ}
+    (h : CSpecE2E ℓ w MP hWin qcs c ρ Q B) (hQ : ∀ y, Q y → Q' y) (hB : B ≤ B') :
+    CSpecE2E ℓ w MP hWin qcs c ρ Q' B' := WSpec.mono h hQ hB
+
+theorem especE2E_le {t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ t}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {B B' : ℕ}
+    (h : ESpecE2E ℓ w MP hWin qcs e ρ Q B) (hB : B ≤ B') :
+    ESpecE2E ℓ w MP hWin qcs e ρ Q B' := WSpec.mono h (fun _ hy => hy) hB
+
+theorem cspecE2E_le {t : Ty (e2eSig ℓ)} {c : E2EComp ℓ MP Γ t}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {B B' : ℕ}
+    (h : CSpecE2E ℓ w MP hWin qcs c ρ Q B) (hB : B ≤ B') :
+    CSpecE2E ℓ w MP hWin qcs c ρ Q B' := WSpec.mono h (fun _ hy => hy) hB
+
+theorem especE2E_leT {t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ t}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {B B' : ℕ}
+    (h : ESpecE2E ℓ w MP hWin qcs e ρ Q B) (hB : B ≤ B') :
+    ESpecE2E ℓ w MP hWin qcs e ρ (fun _ => True) B' := WSpec.mono h (fun _ _ => trivial) hB
+
+theorem cspecE2E_leT {t : Ty (e2eSig ℓ)} {c : E2EComp ℓ MP Γ t}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {B B' : ℕ}
+    (h : CSpecE2E ℓ w MP hWin qcs c ρ Q B) (hB : B ≤ B') :
+    CSpecE2E ℓ w MP hWin qcs c ρ (fun _ => True) B' := WSpec.mono h (fun _ _ => trivial) hB
+
+theorem cspecE2E_elim {t : Ty (e2eSig ℓ)} {c : E2EComp ℓ MP Γ t}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {B : ℕ}
+    (h : CSpecE2E ℓ w MP hWin qcs c ρ Q B) :
+    CSpec (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
+      (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _)
+      (fun g x y => qcs.A (.inl g) x y) (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs)
+      (reSampC (e2eSessionReSampFn ℓ Pt w (hwPos hWin)) (liftSessionComp (Pt := Pt) c)) ρ Q B := h
+
+theorem especE2E_opFree {t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ t}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) e) = true)
+    (hQ : Q ((liftE2EExpr (Pt := Pt) e).eval ρ)) :
+    ESpecE2E ℓ w MP hWin qcs e ρ Q 0 :=
+  espec_opFree (liftE2EExpr (Pt := Pt) e) ρ hof hQ
+
+theorem especE2E_opFree_true {t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ t}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) e) = true := by rfl) :
+    ESpecE2E ℓ w MP hWin qcs e ρ (fun _ => True) 0 :=
+  espec_opFree_true (liftE2EExpr (Pt := Pt) e) ρ hof
+
+theorem especE2E_opFree_mem {a : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ (.opt a)}
+    {P : (liftTy (Pt := Pt) a).denote → Prop}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) e) = true)
+    (hQ : ∀ u ∈ (liftE2EExpr (Pt := Pt) e).eval ρ, P u) :
+    ESpecE2E ℓ w MP hWin qcs e ρ (fun opt => ∀ u ∈ opt, P u) 0 :=
+  espec_opFree (liftE2EExpr (Pt := Pt) e) ρ hof hQ
+
+theorem especE2E_opFree_list {a : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ (.list a)}
+    {P : (liftTy (Pt := Pt) a).denote → Prop}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) e) = true)
+    (hQ : ∀ x ∈ (liftE2EExpr (Pt := Pt) e).eval ρ, P x) :
+    ESpecE2E ℓ w MP hWin qcs e ρ (fun xs => ∀ x ∈ xs, P x) 0 :=
+  espec_opFree (liftE2EExpr (Pt := Pt) e) ρ hof hQ
+
+theorem especE2E_pair {t₁ t₂ : Ty (e2eSig ℓ)} {a : E2EExpr ℓ MP Γ t₁} {b : E2EExpr ℓ MP Γ t₂}
+    {Q₁ : (liftTy (Pt := Pt) t₁).denote → Prop} {Q₂ : (liftTy (Pt := Pt) t₂).denote → Prop}
+    {Q : (liftTy (Pt := Pt) (.prod t₁ t₂)).denote → Prop} {B₁ B₂ : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Q₁ B₁) (hb : ESpecE2E ℓ w MP hWin qcs b ρ Q₂ B₂)
+    (hQ : ∀ x y, Q₁ x → Q₂ y → Q (x, y)) :
+    ESpecE2E ℓ w MP hWin qcs (.pair a b) ρ Q (B₁ + B₂) := espec_pair ha hb hQ
+
+theorem especE2E_pairConj {t₁ t₂ : Ty (e2eSig ℓ)} {a : E2EExpr ℓ MP Γ t₁} {b : E2EExpr ℓ MP Γ t₂}
+    {Q₁ : (liftTy (Pt := Pt) t₁).denote → Prop} {Q₂ : (liftTy (Pt := Pt) t₂).denote → Prop} {B₁ B₂ : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Q₁ B₁) (hb : ESpecE2E ℓ w MP hWin qcs b ρ Q₂ B₂) :
+    ESpecE2E ℓ w MP hWin qcs (.pair a b) ρ (fun p => Q₁ p.1 ∧ Q₂ p.2) (B₁ + B₂) :=
+  espec_pair ha hb (fun _ _ h1 h2 => ⟨h1, h2⟩)
+
+theorem especE2E_pairT {t₁ t₂ : Ty (e2eSig ℓ)} {a : E2EExpr ℓ MP Γ t₁} {b : E2EExpr ℓ MP Γ t₂}
+    {Q₁ : (liftTy (Pt := Pt) t₁).denote → Prop} {Q₂ : (liftTy (Pt := Pt) t₂).denote → Prop} {B₁ B₂ : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Q₁ B₁) (hb : ESpecE2E ℓ w MP hWin qcs b ρ Q₂ B₂) :
+    ESpecE2E ℓ w MP hWin qcs (.pair a b) ρ (fun _ => True) (B₁ + B₂) :=
+  espec_pair ha hb (fun _ _ _ _ => trivial)
+
+theorem especE2E_fst {t₁ t₂ : Ty (e2eSig ℓ)} {a : E2EExpr ℓ MP Γ (.prod t₁ t₂)}
+    {Qa : (liftTy (Pt := Pt) (.prod t₁ t₂)).denote → Prop}
+    {Q : (liftTy (Pt := Pt) t₁).denote → Prop} {B : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Qa B) (hQ : ∀ x, Qa x → Q x.1) :
+    ESpecE2E ℓ w MP hWin qcs (.fst a) ρ Q B := espec_fst ha hQ
+
+theorem especE2E_snd {t₁ t₂ : Ty (e2eSig ℓ)} {a : E2EExpr ℓ MP Γ (.prod t₁ t₂)}
+    {Qa : (liftTy (Pt := Pt) (.prod t₁ t₂)).denote → Prop}
+    {Q : (liftTy (Pt := Pt) t₂).denote → Prop} {B : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Qa B) (hQ : ∀ x, Qa x → Q x.2) :
+    ESpecE2E ℓ w MP hWin qcs (.snd a) ρ Q B := espec_snd ha hQ
+
+theorem especE2E_and {a b : E2EExpr ℓ MP Γ .bool} {Q₁ Q₂ Q : Bool → Prop} {B₁ B₂ : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Q₁ B₁) (hb : ESpecE2E ℓ w MP hWin qcs b ρ Q₂ B₂)
+    (hQ : ∀ x y, Q₁ x → Q₂ y → Q (x && y)) :
+    ESpecE2E ℓ w MP hWin qcs (.and a b) ρ Q (B₁ + B₂) := espec_and ha hb hQ
+
+theorem especE2E_andT {a b : E2EExpr ℓ MP Γ .bool} {Q₁ Q₂ : Bool → Prop} {B₁ B₂ : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Q₁ B₁) (hb : ESpecE2E ℓ w MP hWin qcs b ρ Q₂ B₂) :
+    ESpecE2E ℓ w MP hWin qcs (.and a b) ρ (fun _ => True) (B₁ + B₂) :=
+  espec_and ha hb (fun _ _ _ _ => trivial)
+
+theorem especE2E_not {a : E2EExpr ℓ MP Γ .bool} {Qa Q : Bool → Prop} {B : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Qa B) (hQ : ∀ x, Qa x → Q (!x)) :
+    ESpecE2E ℓ w MP hWin qcs (.not a) ρ Q B := espec_not ha hQ
+
+theorem especE2E_notT {a : E2EExpr ℓ MP Γ .bool} {Qa : Bool → Prop} {B : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Qa B) :
+    ESpecE2E ℓ w MP hWin qcs (.not a) ρ (fun _ => True) B := espec_not ha (fun _ _ => trivial)
+
+theorem especE2E_orE {a b : E2EExpr ℓ MP Γ .bool} {Ba Bb : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ (fun _ => True) Ba)
+    (hb : ESpecE2E ℓ w MP hWin qcs b ρ (fun _ => True) Bb) :
+    ESpecE2E ℓ w MP hWin qcs (orE a b) ρ (fun _ => True) (Ba + Bb) := espec_orE ha hb
+
+theorem especE2E_eqN {a b : E2EExpr ℓ MP Γ .nat} {Q₁ Q₂ : ℕ → Prop} {Q : Bool → Prop} {B₁ B₂ : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Q₁ B₁) (hb : ESpecE2E ℓ w MP hWin qcs b ρ Q₂ B₂)
+    (hQ : ∀ x y, Q₁ x → Q₂ y → Q (decide (x = y))) :
+    ESpecE2E ℓ w MP hWin qcs (.eqN a b) ρ Q (B₁ + B₂) := espec_eqN ha hb hQ
+
+theorem especE2E_eqNT {a b : E2EExpr ℓ MP Γ .nat} {Q₁ Q₂ : ℕ → Prop} {B₁ B₂ : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Q₁ B₁) (hb : ESpecE2E ℓ w MP hWin qcs b ρ Q₂ B₂) :
+    ESpecE2E ℓ w MP hWin qcs (.eqN a b) ρ (fun _ => True) (B₁ + B₂) :=
+  espec_eqN ha hb (fun _ _ _ _ => trivial)
+
+theorem especE2E_some {t : Ty (e2eSig ℓ)} {a : E2EExpr ℓ MP Γ t}
+    {Qa : (liftTy (Pt := Pt) t).denote → Prop} {Q : Option (liftTy (Pt := Pt) t).denote → Prop} {B : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Qa B) (hQ : ∀ x, Qa x → Q (some x)) :
+    ESpecE2E ℓ w MP hWin qcs (.some a) ρ Q B := espec_some ha hQ
+
+theorem especE2E_someT {t : Ty (e2eSig ℓ)} {a : E2EExpr ℓ MP Γ t}
+    {Qa : (liftTy (Pt := Pt) t).denote → Prop} {B : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Qa B) :
+    ESpecE2E ℓ w MP hWin qcs (.some a) ρ (fun _ => True) B := espec_some ha (fun _ _ => trivial)
+
+theorem especE2E_cons {t : Ty (e2eSig ℓ)} {a : E2EExpr ℓ MP Γ t} {b : E2EExpr ℓ MP Γ (.list t)}
+    {Q₁ : (liftTy (Pt := Pt) t).denote → Prop} {Q₂ Q : List (liftTy (Pt := Pt) t).denote → Prop}
+    {B₁ B₂ : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Q₁ B₁) (hb : ESpecE2E ℓ w MP hWin qcs b ρ Q₂ B₂)
+    (hQ : ∀ x xs, Q₁ x → Q₂ xs → Q (x :: xs)) :
+    ESpecE2E ℓ w MP hWin qcs (.cons a b) ρ Q (B₁ + B₂) := espec_cons ha hb hQ
+
+theorem especE2E_consT {t : Ty (e2eSig ℓ)} {a : E2EExpr ℓ MP Γ t} {b : E2EExpr ℓ MP Γ (.list t)}
+    {Q₁ : (liftTy (Pt := Pt) t).denote → Prop} {Q₂ : List (liftTy (Pt := Pt) t).denote → Prop}
+    {B₁ B₂ : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Q₁ B₁) (hb : ESpecE2E ℓ w MP hWin qcs b ρ Q₂ B₂) :
+    ESpecE2E ℓ w MP hWin qcs (.cons a b) ρ (fun _ => True) (B₁ + B₂) :=
+  espec_cons ha hb (fun _ _ _ _ => trivial)
+
+theorem especE2E_inlT {t₁ t₂ : Ty (e2eSig ℓ)} {a : E2EExpr ℓ MP Γ t₁}
+    {Qa : (liftTy (Pt := Pt) t₁).denote → Prop} {B : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Qa B) :
+    ESpecE2E ℓ w MP hWin qcs (Expr.inl (u := t₂) a) ρ (fun _ => True) B :=
+  espec_inl ha (fun _ _ => trivial)
+
+theorem especE2E_inrT {t₁ t₂ : Ty (e2eSig ℓ)} {a : E2EExpr ℓ MP Γ t₂}
+    {Qa : (liftTy (Pt := Pt) t₂).denote → Prop} {B : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Qa B) :
+    ESpecE2E ℓ w MP hWin qcs (Expr.inr (t := t₁) a) ρ (fun _ => True) B :=
+  espec_inr ha (fun _ _ => trivial)
+
+theorem especE2E_iteT {t : Ty (e2eSig ℓ)} {c : E2EExpr ℓ MP Γ .bool} {a b : E2EExpr ℓ MP Γ t}
+    {Qc : Bool → Prop} {Qa Qb : (liftTy (Pt := Pt) t).denote → Prop} {Bc Ba Bb : ℕ}
+    (hc : ESpecE2E ℓ w MP hWin qcs c ρ Qc Bc) (ha : ESpecE2E ℓ w MP hWin qcs a ρ Qa Ba)
+    (hb : ESpecE2E ℓ w MP hWin qcs b ρ Qb Bb) :
+    ESpecE2E ℓ w MP hWin qcs (.ite c a b) ρ (fun _ => True) (Bc + max Ba Bb) :=
+  espec_ite hc ha hb (fun _ _ _ => trivial) (fun _ _ _ => trivial)
+
+theorem especE2E_ite_opFree {t : Ty (e2eSig ℓ)} {c : E2EExpr ℓ MP Γ .bool} {a b : E2EExpr ℓ MP Γ t}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {Ba Bb : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) c) = true)
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Q Ba) (hb : ESpecE2E ℓ w MP hWin qcs b ρ Q Bb) :
+    ESpecE2E ℓ w MP hWin qcs (.ite c a b) ρ Q (max Ba Bb) := espec_ite_opFree hof ha hb
+
+theorem especE2E_letE {a t : Ty (e2eSig ℓ)} {x : E2EExpr ℓ MP Γ a} {b : E2EExpr ℓ MP (a :: Γ) t}
+    {Qx : (liftTy (Pt := Pt) a).denote → Prop} {Q : (liftTy (Pt := Pt) t).denote → Prop} {Bx Bb : ℕ}
+    (hx : ESpecE2E ℓ w MP hWin qcs x ρ Qx Bx)
+    (hb : ∀ v0, Qx v0 → ESpecE2E ℓ w MP hWin qcs b (.cons v0 ρ) Q Bb) :
+    ESpecE2E ℓ w MP hWin qcs (.letE x b) ρ Q (Bx + Bb) := espec_letE hx hb
+
+theorem especE2E_letE_opFree {a t : Ty (e2eSig ℓ)} {x : E2EExpr ℓ MP Γ a}
+    {b : E2EExpr ℓ MP (a :: Γ) t} {Q : (liftTy (Pt := Pt) t).denote → Prop} {Bb : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) x) = true)
+    (hb : ESpecE2E ℓ w MP hWin qcs b (.cons ((liftE2EExpr (Pt := Pt) x).eval ρ) ρ) Q Bb) :
+    ESpecE2E ℓ w MP hWin qcs (.letE x b) ρ Q Bb := espec_letE_opFree hof hb
+
+theorem especE2E_eLet {a t : Ty (e2eSig ℓ)} {x : E2EExpr ℓ MP Γ a}
+    {k : Var (a :: Γ) a → E2EExpr ℓ MP (a :: Γ) t}
+    {Qx : (liftTy (Pt := Pt) a).denote → Prop} {Q : (liftTy (Pt := Pt) t).denote → Prop} {Bx Bb : ℕ}
+    (hx : ESpecE2E ℓ w MP hWin qcs x ρ Qx Bx)
+    (hk : ∀ v0, Qx v0 → ESpecE2E ℓ w MP hWin qcs (k .zero) (.cons v0 ρ) Q Bb) :
+    ESpecE2E ℓ w MP hWin qcs (eLet x k) ρ Q (Bx + Bb) := espec_letE hx hk
+
+theorem especE2E_eLet_opFree {a t : Ty (e2eSig ℓ)} {x : E2EExpr ℓ MP Γ a}
+    {k : Var (a :: Γ) a → E2EExpr ℓ MP (a :: Γ) t}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {Bb : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) x) = true)
+    (hk : ESpecE2E ℓ w MP hWin qcs (k .zero) (.cons ((liftE2EExpr (Pt := Pt) x).eval ρ) ρ) Q Bb) :
+    ESpecE2E ℓ w MP hWin qcs (eLet x k) ρ Q Bb := espec_letE_opFree hof hk
+
+theorem especE2E_eCaseOpt {a t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ (.opt a)}
+    {n : E2EExpr ℓ MP Γ t} {s : Var (a :: Γ) a → E2EExpr ℓ MP (a :: Γ) t}
+    {Qe : Option (liftTy (Pt := Pt) a).denote → Prop} {Q : (liftTy (Pt := Pt) t).denote → Prop}
+    {Be B : ℕ}
+    (he : ESpecE2E ℓ w MP hWin qcs e ρ Qe Be) (hn : Qe none → ESpecE2E ℓ w MP hWin qcs n ρ Q B)
+    (hs : ∀ v0, Qe (some v0) → ESpecE2E ℓ w MP hWin qcs (s .zero) (.cons v0 ρ) Q B) :
+    ESpecE2E ℓ w MP hWin qcs (eCaseOpt e n s) ρ Q (Be + B) := espec_caseOpt he hn hs
+
+theorem especE2E_eCaseOpt_max {a t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ (.opt a)}
+    {n : E2EExpr ℓ MP Γ t} {s : Var (a :: Γ) a → E2EExpr ℓ MP (a :: Γ) t}
+    {Qe : Option (liftTy (Pt := Pt) a).denote → Prop} {Q : (liftTy (Pt := Pt) t).denote → Prop}
+    {Be Bn Bs : ℕ}
+    (he : ESpecE2E ℓ w MP hWin qcs e ρ Qe Be) (hn : Qe none → ESpecE2E ℓ w MP hWin qcs n ρ Q Bn)
+    (hs : ∀ v0, Qe (some v0) → ESpecE2E ℓ w MP hWin qcs (s .zero) (.cons v0 ρ) Q Bs) :
+    ESpecE2E ℓ w MP hWin qcs (eCaseOpt e n s) ρ Q (Be + max Bn Bs) := espec_caseOpt_max he hn hs
+
+theorem especE2E_eCaseOpt_opFree {a t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ (.opt a)}
+    {n : E2EExpr ℓ MP Γ t} {s : Var (a :: Γ) a → E2EExpr ℓ MP (a :: Γ) t}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {Bn Bs : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) e) = true)
+    (hn : (liftE2EExpr (Pt := Pt) e).eval ρ = none → ESpecE2E ℓ w MP hWin qcs n ρ Q Bn)
+    (hs : ∀ v0, (liftE2EExpr (Pt := Pt) e).eval ρ = some v0 →
+      ESpecE2E ℓ w MP hWin qcs (s .zero) (.cons v0 ρ) Q Bs) :
+    ESpecE2E ℓ w MP hWin qcs (eCaseOpt e n s) ρ Q (max Bn Bs) := espec_caseOpt_opFree hof hn hs
+
+theorem especE2E_eCaseSum {t₁ t₂ t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ (.sum t₁ t₂)}
+    {l : Var (t₁ :: Γ) t₁ → E2EExpr ℓ MP (t₁ :: Γ) t}
+    {r : Var (t₂ :: Γ) t₂ → E2EExpr ℓ MP (t₂ :: Γ) t}
+    {Qe : ((liftTy (Pt := Pt) t₁).denote ⊕ (liftTy (Pt := Pt) t₂).denote) → Prop}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {Be B : ℕ}
+    (he : ESpecE2E ℓ w MP hWin qcs e ρ Qe Be)
+    (hl : ∀ u, Qe (.inl u) → ESpecE2E ℓ w MP hWin qcs (l .zero) (.cons u ρ) Q B)
+    (hr : ∀ v0, Qe (.inr v0) → ESpecE2E ℓ w MP hWin qcs (r .zero) (.cons v0 ρ) Q B) :
+    ESpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.eCaseSum e l r) ρ Q (Be + B) :=
+  espec_caseSum he hl hr
+
+theorem especE2E_eCaseSum_max {t₁ t₂ t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ (.sum t₁ t₂)}
+    {l : Var (t₁ :: Γ) t₁ → E2EExpr ℓ MP (t₁ :: Γ) t}
+    {r : Var (t₂ :: Γ) t₂ → E2EExpr ℓ MP (t₂ :: Γ) t}
+    {Qe : ((liftTy (Pt := Pt) t₁).denote ⊕ (liftTy (Pt := Pt) t₂).denote) → Prop}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {Be Bl Br : ℕ}
+    (he : ESpecE2E ℓ w MP hWin qcs e ρ Qe Be)
+    (hl : ∀ u, Qe (.inl u) → ESpecE2E ℓ w MP hWin qcs (l .zero) (.cons u ρ) Q Bl)
+    (hr : ∀ v0, Qe (.inr v0) → ESpecE2E ℓ w MP hWin qcs (r .zero) (.cons v0 ρ) Q Br) :
+    ESpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.eCaseSum e l r) ρ Q
+      (Be + max Bl Br) := espec_caseSum_max he hl hr
+
+theorem especE2E_eCaseSum_opFree {t₁ t₂ t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ (.sum t₁ t₂)}
+    {l : Var (t₁ :: Γ) t₁ → E2EExpr ℓ MP (t₁ :: Γ) t}
+    {r : Var (t₂ :: Γ) t₂ → E2EExpr ℓ MP (t₂ :: Γ) t}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {Bl Br : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) e) = true)
+    (hl : ∀ u, (liftE2EExpr (Pt := Pt) e).eval ρ = .inl u →
+      ESpecE2E ℓ w MP hWin qcs (l .zero) (.cons u ρ) Q Bl)
+    (hr : ∀ v0, (liftE2EExpr (Pt := Pt) e).eval ρ = .inr v0 →
+      ESpecE2E ℓ w MP hWin qcs (r .zero) (.cons v0 ρ) Q Br) :
+    ESpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.eCaseSum e l r) ρ Q
+      (max Bl Br) := espec_caseSum_opFree hof hl hr
+
+theorem especE2E_eFind {a : Ty (e2eSig ℓ)} (K : ℕ) {l : E2EExpr ℓ MP Γ (.list a)}
+    {p : Var (a :: Γ) a → E2EExpr ℓ MP (a :: Γ) .bool}
+    {Ql : List (liftTy (Pt := Pt) a).denote → Prop}
+    {Q : Option (liftTy (Pt := Pt) a).denote → Prop} {Bl Bp : ℕ}
+    (hl : ESpecE2E ℓ w MP hWin qcs l ρ Ql Bl)
+    (hp : ∀ xs, Ql xs → ∀ x ∈ xs.take K,
+      ESpecE2E ℓ w MP hWin qcs (p .zero) (.cons x ρ) (fun _ => True) Bp)
+    (hQ : ∀ xs, Ql xs → Q none ∧ ∀ v0 ∈ xs.take K, Q (some v0)) :
+    ESpecE2E ℓ w MP hWin qcs (eFind K l p) ρ Q (Bl + K * Bp) := espec_findB K hl hp hQ
+
+theorem especE2E_eFind_opFree {a : Ty (e2eSig ℓ)} (K : ℕ) {l : E2EExpr ℓ MP Γ (.list a)}
+    {p : Var (a :: Γ) a → E2EExpr ℓ MP (a :: Γ) .bool} {Bp : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) l) = true)
+    (hp : ∀ x ∈ ((liftE2EExpr (Pt := Pt) l).eval ρ).take K,
+      ESpecE2E ℓ w MP hWin qcs (p .zero) (.cons x ρ) (fun _ => True) Bp) :
+    ESpecE2E ℓ w MP hWin qcs (eFind K l p) ρ
+      (fun o => ∀ v0 ∈ o, v0 ∈ ((liftE2EExpr (Pt := Pt) l).eval ρ).take K) (K * Bp) :=
+  espec_findB_opFree K hof hp
+
+theorem especE2E_eAny {a : Ty (e2eSig ℓ)} (K : ℕ) {l : E2EExpr ℓ MP Γ (.list a)}
+    {p : Var (a :: Γ) a → E2EExpr ℓ MP (a :: Γ) .bool}
+    {Ql : List (liftTy (Pt := Pt) a).denote → Prop} {Bl Bp : ℕ}
+    (hl : ESpecE2E ℓ w MP hWin qcs l ρ Ql Bl)
+    (hp : ∀ xs, Ql xs → ∀ x ∈ xs.take K,
+      ESpecE2E ℓ w MP hWin qcs (p .zero) (.cons x ρ) (fun _ => True) Bp) :
+    ESpecE2E ℓ w MP hWin qcs (eAny K l p) ρ (fun _ => True) (Bl + K * Bp) := espec_anyB K hl hp
+
+theorem especE2E_eAny_opFree {a : Ty (e2eSig ℓ)} (K : ℕ) {l : E2EExpr ℓ MP Γ (.list a)}
+    {p : Var (a :: Γ) a → E2EExpr ℓ MP (a :: Γ) .bool} {Bp : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) l) = true)
+    (hp : ∀ x ∈ ((liftE2EExpr (Pt := Pt) l).eval ρ).take K,
+      ESpecE2E ℓ w MP hWin qcs (p .zero) (.cons x ρ) (fun _ => True) Bp) :
+    ESpecE2E ℓ w MP hWin qcs (eAny K l p) ρ (fun _ => True) (K * Bp) :=
+  espec_anyB_opFree K hof hp
+
+theorem especE2E_eMap {a b : Ty (e2eSig ℓ)} (K : ℕ) {l : E2EExpr ℓ MP Γ (.list a)}
+    {f : Var (a :: Γ) a → E2EExpr ℓ MP (a :: Γ) b}
+    {Ql : List (liftTy (Pt := Pt) a).denote → Prop}
+    {Qf : (liftTy (Pt := Pt) b).denote → Prop} {Bl Bf : ℕ}
+    (hl : ESpecE2E ℓ w MP hWin qcs l ρ Ql Bl)
+    (hf : ∀ xs, Ql xs → ∀ x ∈ xs.take K, ESpecE2E ℓ w MP hWin qcs (f .zero) (.cons x ρ) Qf Bf) :
+    ESpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.eMap K l f) ρ
+      (fun ys => ys.length ≤ K ∧ ∀ y ∈ ys, Qf y) (Bl + K * Bf) := espec_mapB K hl hf
+
+theorem especE2E_eMap_opFree {a b : Ty (e2eSig ℓ)} (K : ℕ) {l : E2EExpr ℓ MP Γ (.list a)}
+    {f : Var (a :: Γ) a → E2EExpr ℓ MP (a :: Γ) b}
+    {Qf : (liftTy (Pt := Pt) b).denote → Prop} {Bf : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) l) = true)
+    (hf : ∀ x ∈ ((liftE2EExpr (Pt := Pt) l).eval ρ).take K,
+      ESpecE2E ℓ w MP hWin qcs (f .zero) (.cons x ρ) Qf Bf) :
+    ESpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.eMap K l f) ρ
+      (fun ys => ys.length ≤ K ∧ ∀ y ∈ ys, Qf y) (K * Bf) := espec_mapB_opFree K hof hf
+
+theorem cspecE2E_ret {t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ t}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {B : ℕ}
+    (he : ESpecE2E ℓ w MP hWin qcs e ρ Q B) :
+    CSpecE2E ℓ w MP hWin qcs (.ret e) ρ Q B := cspec_ret he
+
+theorem cspecE2E_ret_opFree {t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ t}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) e) = true := by rfl) :
+    CSpecE2E ℓ w MP hWin qcs (.ret e) ρ (fun _ => True) 0 :=
+  cspec_ret (especE2E_opFree_true (hWin := hWin) (qcs := qcs) hof)
+
+theorem cspecE2E_ret_opFree_le {t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ t} {B : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) e) = true := by rfl) :
+    CSpecE2E ℓ w MP hWin qcs (.ret e) ρ (fun _ => True) B :=
+  cspecE2E_le (cspecE2E_ret_opFree (hWin := hWin) (qcs := qcs) hof) (Nat.zero_le B)
+
+theorem cspecE2E_bind {a b : Ty (e2eSig ℓ)} {c : E2EComp ℓ MP Γ a} {k : E2EComp ℓ MP (a :: Γ) b}
+    {Qa : (liftTy (Pt := Pt) a).denote → Prop} {Q : (liftTy (Pt := Pt) b).denote → Prop} {Bc Bk : ℕ}
+    (hc : CSpecE2E ℓ w MP hWin qcs c ρ Qa Bc)
+    (hk : ∀ x, Qa x → CSpecE2E ℓ w MP hWin qcs k (.cons x ρ) Q Bk) :
+    CSpecE2E ℓ w MP hWin qcs (.bind c k) ρ Q (Bc + Bk) := cspec_bind hc hk
+
+theorem cspecE2E_bindV {a b : Ty (e2eSig ℓ)} {c : E2EComp ℓ MP Γ a}
+    {k : Var (a :: Γ) a → E2EComp ℓ MP (a :: Γ) b}
+    {Qa : (liftTy (Pt := Pt) a).denote → Prop} {Q : (liftTy (Pt := Pt) b).denote → Prop} {Bc Bk : ℕ}
+    (hc : CSpecE2E ℓ w MP hWin qcs c ρ Qa Bc)
+    (hk : ∀ x, Qa x → CSpecE2E ℓ w MP hWin qcs (k .zero) (.cons x ρ) Q Bk) :
+    CSpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.bindV c k) ρ Q (Bc + Bk) :=
+  cspec_bind hc hk
+
+theorem cspecE2E_letV {a b : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ a}
+    {k : Var (a :: Γ) a → E2EComp ℓ MP (a :: Γ) b}
+    {Qa : (liftTy (Pt := Pt) a).denote → Prop} {Q : (liftTy (Pt := Pt) b).denote → Prop} {Be Bk : ℕ}
+    (he : ESpecE2E ℓ w MP hWin qcs e ρ Qa Be)
+    (hk : ∀ x, Qa x → CSpecE2E ℓ w MP hWin qcs (k .zero) (.cons x ρ) Q Bk) :
+    CSpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.letV e k) ρ Q (Be + Bk) :=
+  cspec_bind (cspec_ret he) hk
+
+theorem cspecE2E_let_opFree {a b : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ a}
+    {k : E2EComp ℓ MP (a :: Γ) b} {Q : (liftTy (Pt := Pt) b).denote → Prop} {Bk : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) e) = true)
+    (hk : CSpecE2E ℓ w MP hWin qcs k (.cons ((liftE2EExpr (Pt := Pt) e).eval ρ) ρ) Q Bk) :
+    CSpecE2E ℓ w MP hWin qcs (.bind (.ret e) k) ρ Q Bk :=
+  cspec_let_opFree hof hk
+
+theorem cspecE2E_letV_opFree {a b : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ a}
+    {k : Var (a :: Γ) a → E2EComp ℓ MP (a :: Γ) b}
+    {Q : (liftTy (Pt := Pt) b).denote → Prop} {Bk : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) e) = true)
+    (hk : CSpecE2E ℓ w MP hWin qcs (k .zero) (.cons ((liftE2EExpr (Pt := Pt) e).eval ρ) ρ) Q Bk) :
+    CSpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.letV e k) ρ Q Bk :=
+  cspec_let_opFree hof hk
+
+theorem cspecE2E_ite {t : Ty (e2eSig ℓ)} {b : E2EExpr ℓ MP Γ .bool} {c d : E2EComp ℓ MP Γ t}
+    {Qb : Bool → Prop} {Q : (liftTy (Pt := Pt) t).denote → Prop} {Bb B : ℕ}
+    (hb : ESpecE2E ℓ w MP hWin qcs b ρ Qb Bb) (hc : Qb true → CSpecE2E ℓ w MP hWin qcs c ρ Q B)
+    (hd : Qb false → CSpecE2E ℓ w MP hWin qcs d ρ Q B) :
+    CSpecE2E ℓ w MP hWin qcs (.ite b c d) ρ Q (Bb + B) := cspec_ite hb hc hd
+
+theorem cspecE2E_ite_max {t : Ty (e2eSig ℓ)} {b : E2EExpr ℓ MP Γ .bool} {c d : E2EComp ℓ MP Γ t}
+    {Qb : Bool → Prop} {Q : (liftTy (Pt := Pt) t).denote → Prop} {Bb Bc Bd : ℕ}
+    (hb : ESpecE2E ℓ w MP hWin qcs b ρ Qb Bb) (hc : Qb true → CSpecE2E ℓ w MP hWin qcs c ρ Q Bc)
+    (hd : Qb false → CSpecE2E ℓ w MP hWin qcs d ρ Q Bd) :
+    CSpecE2E ℓ w MP hWin qcs (.ite b c d) ρ Q (Bb + max Bc Bd) := cspec_ite_max hb hc hd
+
+theorem cspecE2E_ite_opFree {t : Ty (e2eSig ℓ)} {b : E2EExpr ℓ MP Γ .bool} {c d : E2EComp ℓ MP Γ t}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {Bc Bd : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) b) = true)
+    (hc : (liftE2EExpr (Pt := Pt) b).eval ρ = true → CSpecE2E ℓ w MP hWin qcs c ρ Q Bc)
+    (hd : (liftE2EExpr (Pt := Pt) b).eval ρ = false → CSpecE2E ℓ w MP hWin qcs d ρ Q Bd) :
+    CSpecE2E ℓ w MP hWin qcs (.ite b c d) ρ Q (max Bc Bd) := cspec_ite_opFree hof hc hd
+
+theorem cspecE2E_caseOptV {a t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ (.opt a)}
+    {n : E2EComp ℓ MP Γ t} {s : Var (a :: Γ) a → E2EComp ℓ MP (a :: Γ) t}
+    {Qe : Option (liftTy (Pt := Pt) a).denote → Prop} {Q : (liftTy (Pt := Pt) t).denote → Prop}
+    {Be B : ℕ}
+    (he : ESpecE2E ℓ w MP hWin qcs e ρ Qe Be) (hn : Qe none → CSpecE2E ℓ w MP hWin qcs n ρ Q B)
+    (hs : ∀ v0, Qe (some v0) → CSpecE2E ℓ w MP hWin qcs (s .zero) (.cons v0 ρ) Q B) :
+    CSpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.caseOptV e n s) ρ Q
+      (Be + B) := cspec_caseOpt he hn hs
+
+theorem cspecE2E_caseOptV_max {a t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ (.opt a)}
+    {n : E2EComp ℓ MP Γ t} {s : Var (a :: Γ) a → E2EComp ℓ MP (a :: Γ) t}
+    {Qe : Option (liftTy (Pt := Pt) a).denote → Prop} {Q : (liftTy (Pt := Pt) t).denote → Prop}
+    {Be Bn Bs : ℕ}
+    (he : ESpecE2E ℓ w MP hWin qcs e ρ Qe Be) (hn : Qe none → CSpecE2E ℓ w MP hWin qcs n ρ Q Bn)
+    (hs : ∀ v0, Qe (some v0) → CSpecE2E ℓ w MP hWin qcs (s .zero) (.cons v0 ρ) Q Bs) :
+    CSpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.caseOptV e n s) ρ Q
+      (Be + max Bn Bs) := cspec_caseOpt_max he hn hs
+
+theorem cspecE2E_caseOptV_opFree {a t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ (.opt a)}
+    {n : E2EComp ℓ MP Γ t} {s : Var (a :: Γ) a → E2EComp ℓ MP (a :: Γ) t}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {Bn Bs : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) e) = true)
+    (hn : (liftE2EExpr (Pt := Pt) e).eval ρ = none → CSpecE2E ℓ w MP hWin qcs n ρ Q Bn)
+    (hs : ∀ v0, (liftE2EExpr (Pt := Pt) e).eval ρ = some v0 →
+      CSpecE2E ℓ w MP hWin qcs (s .zero) (.cons v0 ρ) Q Bs) :
+    CSpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.caseOptV e n s) ρ Q
+      (max Bn Bs) := cspec_caseOpt_opFree hof hn hs
+
+theorem cspecE2E_caseSumV_max {t₁ t₂ t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ (.sum t₁ t₂)}
+    {l : Var (t₁ :: Γ) t₁ → E2EComp ℓ MP (t₁ :: Γ) t}
+    {r : Var (t₂ :: Γ) t₂ → E2EComp ℓ MP (t₂ :: Γ) t}
+    {Qe : ((liftTy (Pt := Pt) t₁).denote ⊕ (liftTy (Pt := Pt) t₂).denote) → Prop}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {Be Bl Br : ℕ}
+    (he : ESpecE2E ℓ w MP hWin qcs e ρ Qe Be)
+    (hl : ∀ u, Qe (.inl u) → CSpecE2E ℓ w MP hWin qcs (l .zero) (.cons u ρ) Q Bl)
+    (hr : ∀ v0, Qe (.inr v0) → CSpecE2E ℓ w MP hWin qcs (r .zero) (.cons v0 ρ) Q Br) :
+    CSpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.caseSumV e l r) ρ Q
+      (Be + max Bl Br) := cspec_caseSum_max he hl hr
+
+theorem cspecE2E_caseSumV_opFree {t₁ t₂ t : Ty (e2eSig ℓ)} {e : E2EExpr ℓ MP Γ (.sum t₁ t₂)}
+    {l : Var (t₁ :: Γ) t₁ → E2EComp ℓ MP (t₁ :: Γ) t}
+    {r : Var (t₂ :: Γ) t₂ → E2EComp ℓ MP (t₂ :: Γ) t}
+    {Q : (liftTy (Pt := Pt) t).denote → Prop} {Bl Br : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) e) = true)
+    (hl : ∀ u, (liftE2EExpr (Pt := Pt) e).eval ρ = .inl u →
+      CSpecE2E ℓ w MP hWin qcs (l .zero) (.cons u ρ) Q Bl)
+    (hr : ∀ v0, (liftE2EExpr (Pt := Pt) e).eval ρ = .inr v0 →
+      CSpecE2E ℓ w MP hWin qcs (r .zero) (.cons v0 ρ) Q Br) :
+    CSpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.caseSumV e l r) ρ Q
+      (max Bl Br) := cspec_caseSum_opFree hof hl hr
+
+theorem cspecE2E_findMV {a : Ty (e2eSig ℓ)} (K : ℕ) {l : E2EExpr ℓ MP Γ (.list a)}
+    {p : Var (a :: Γ) a → E2EComp ℓ MP (a :: Γ) .bool}
+    {Ql : List (liftTy (Pt := Pt) a).denote → Prop}
+    {Q : Option (liftTy (Pt := Pt) a).denote → Prop} {Bl Bp : ℕ}
+    (hl : ESpecE2E ℓ w MP hWin qcs l ρ Ql Bl)
+    (hp : ∀ xs, Ql xs → ∀ x ∈ xs.take K,
+      CSpecE2E ℓ w MP hWin qcs (p .zero) (.cons x ρ) (fun _ => True) Bp)
+    (hQ : ∀ xs, Ql xs → Q none ∧ ∀ v0 ∈ xs.take K, Q (some v0)) :
+    CSpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.findMV K l p) ρ Q
+      (Bl + K * Bp) := cspec_findM K hl hp hQ
+
+theorem cspecE2E_findMV_opFree {a : Ty (e2eSig ℓ)} (K : ℕ) {l : E2EExpr ℓ MP Γ (.list a)}
+    {p : Var (a :: Γ) a → E2EComp ℓ MP (a :: Γ) .bool} {Bp : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) l) = true)
+    (hp : ∀ x ∈ ((liftE2EExpr (Pt := Pt) l).eval ρ).take K,
+      CSpecE2E ℓ w MP hWin qcs (p .zero) (.cons x ρ) (fun _ => True) Bp) :
+    CSpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.findMV K l p) ρ
+      (fun o => ∀ v0 ∈ o, v0 ∈ ((liftE2EExpr (Pt := Pt) l).eval ρ).take K) (K * Bp) :=
+  cspec_findM_opFree K hof hp
+
+theorem cspecE2E_anyMV {a : Ty (e2eSig ℓ)} (K : ℕ) {l : E2EExpr ℓ MP Γ (.list a)}
+    {p : Var (a :: Γ) a → E2EComp ℓ MP (a :: Γ) .bool}
+    {Ql : List (liftTy (Pt := Pt) a).denote → Prop} {Bl Bp : ℕ}
+    (hl : ESpecE2E ℓ w MP hWin qcs l ρ Ql Bl)
+    (hp : ∀ xs, Ql xs → ∀ x ∈ xs.take K,
+      CSpecE2E ℓ w MP hWin qcs (p .zero) (.cons x ρ) (fun _ => True) Bp) :
+    CSpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.anyMV K l p) ρ
+      (fun _ => True) (Bl + K * Bp) := cspec_anyM K hl hp
+
+theorem cspecE2E_anyMV_opFree {a : Ty (e2eSig ℓ)} (K : ℕ) {l : E2EExpr ℓ MP Γ (.list a)}
+    {p : Var (a :: Γ) a → E2EComp ℓ MP (a :: Γ) .bool} {Bp : ℕ}
+    (hof : OpFreeExpr (liftE2EExpr (Pt := Pt) l) = true)
+    (hp : ∀ x ∈ ((liftE2EExpr (Pt := Pt) l).eval ρ).take K,
+      CSpecE2E ℓ w MP hWin qcs (p .zero) (.cons x ρ) (fun _ => True) Bp) :
+    CSpecE2E ℓ w MP hWin qcs (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.anyMV K l p) ρ
+      (fun _ => True) (K * Bp) := cspec_anyM_opFree K hof hp
+
+private theorem espec_cast_op_none {S₀ : Sig} {O₀ : Ops S₀} {ι ι' : Type}
+    {T : OracleSpec ι} {T' : OracleSpec ι'}
+    {I : Iface S₀ T} {E : TEmbed T T'} {tbl : OpQTbl O₀ T'} {stbl : SampQTbl I T'}
+    {A : AnsPred (withOpQ I E tbl stbl)} {W : SiteD O₀ (withOpQ I E tbl stbl)}
+    {Γ : List (Ty S₀)} {tD tC : Ty S₀} (o : O₀.Op) (ho : (tbl o).isSome = false)
+    (hd : tD = O₀.dom o) (hc : O₀.cod o = tC)
+    (a : Expr O₀ Γ tD) (ρ : Env Γ) {Qa : tD.denote → Prop} {Q : tC.denote → Prop} {Ba Bo : ℕ}
+    (ha : ESpec I E tbl stbl A W a ρ Qa Ba)
+    (hop : ∀ x, Qa x →
+      Q (Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.castDen hc
+          (O₀.eval o (Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.castDen hd x))) ∧
+      W.f o (Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.castDen hd x) ≤ Bo) :
+    ESpec I E tbl stbl A W (castExpr hc (.op o (castExpr hd a))) ρ Q (Ba + Bo) := by
+  cases hd; cases hc; exact espec_op_none o ho ha hop
+
+/-- Generic `ESpecE2E` combinator for any `e2ePureOp op aE` (handles `castExpr` / `castDen` once
+for all pure ops). -/
+theorem especE2E_pureOp
+    (op : CryptoVerification.E2E.Costed.E2EPureOp)
+    {aE : E2EExpr ℓ MP Γ ((CryptoVerification.E2E.Costed.e2ePureOps ℓ).dom op)}
+    {Qa : (liftTy (Pt := Pt) ((CryptoVerification.E2E.Costed.e2ePureOps ℓ).dom op)).denote → Prop}
+    {Q : (liftTy (Pt := Pt) ((CryptoVerification.E2E.Costed.e2ePureOps ℓ).cod op)).denote → Prop}
+    {Ba Bo : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ Qa Ba)
+    (hop : ∀ x, Qa x →
+      Q (Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.castDen
+          (liftE2EOp_cod (Pt := Pt) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
+            (decT := MP.sp.decT) (encT := MP.sp.encT) (.inl op)).symm
+        ((atomicPureOps ℓ Pt).eval (liftPureOp op)
+          (Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.castDen
+            (liftE2EOp_dom (Pt := Pt) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
+              (decT := MP.sp.decT) (encT := MP.sp.encT) (.inl op)) x))) ∧
+      tightPureOpW ℓ Pt w (liftPureOp op)
+        (Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.castDen
+          (liftE2EOp_dom (Pt := Pt) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
+            (decT := MP.sp.decT) (encT := MP.sp.encT) (.inl op)) x) ≤ Bo) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp op aE) ρ Q (Ba + Bo) := by
+  unfold ESpecE2E
+  dsimp only [e2ePureOp, liftE2EExpr]
+  exact espec_cast_op_none
+    (O₀ := atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
+    (liftE2EOp (Pt := Pt) (.inl op)) rfl
+    (liftE2EOp_dom (Pt := Pt) (.inl op))
+    (liftE2EOp_cod (Pt := Pt) (.inl op)).symm _ ρ ha hop
+
+theorem especE2E_pow8_tight (hPow8 : Pow8CodecOK MP hWin qcs)
+    {pkE : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.PB 32)} {Ba : ℕ}
+    (hpk : ESpecE2E ℓ w MP hWin qcs pkE ρ (fun pk => pk.length ≤ 32) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2eCryptoOp .pow8 pkE) ρ (fun out => out.length ≤ 32)
+      (Ba + 1300000) := by
+  unfold ESpecE2E; dsimp only [e2eCryptoOp, liftE2EExpr, liftE2EOp]
+  exact espec_cast_op _ _ _ _ ρ (espec_pow8_32_tight ℓ w MP hWin qcs hPow8 _ ρ hpk)
+
+end ESpecE2EComb
+
+/-! ### Shared `tightPureOpW` & `ESpecE2E` Pure-Op Leaf Bounds -/
+
+section TightPureOpLeaves
+
+variable {Pt : Type} [BitCodec Pt]
+
+private theorem p32_val_eq : (32 : ℕ+).val = 32 := rfl
+
+local macro "unfold_tpow" : tactic => `(tactic| (
+  unfold tightPureOpW
+  dsimp only [compSz, atomicPureOps, AtomicPureOp.cost, AtomicPureOp.dom, AtomicPureOp.cod,
+    AtomicPureOp.eval, Ops.ioW, Ty.io, Sig.io, atomicSig, AtomicSort.io, PB,
+    _root_.ReductionDsl.FinT, _root_.ReductionDsl.PU32, _root_.ReductionDsl.U32,
+    _root_.ReductionDsl.BV256, _root_.ReductionDsl.IdKey, p32_val_eq]))
+
+theorem tightPureOpW_finVal_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    {N : ℕ} (hN : N ≤ 2 ^ 32) (k : Fin N) :
+    tightPureOpW ℓ Pt w (.finVal N) k ≤ 5000 := by
+  have hd := bits_div_256_eq_zero_of_lt32 (lt_of_lt_of_le k.isLt hN)
+  unfold_tpow; rw [hd]; omega
+
+theorem tightPureOpW_finEq_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    {N : ℕ} (hN : N ≤ 2 ^ 32) (ab : Fin N × Fin N) :
+    tightPureOpW ℓ Pt w (.finEq N) ab ≤ 10000 := by
+  have hda := bits_div_256_eq_zero_of_lt32 (lt_of_lt_of_le ab.1.isLt hN)
+  have hdb := bits_div_256_eq_zero_of_lt32 (lt_of_lt_of_le ab.2.isLt hN)
+  unfold_tpow; rw [hda, hdb]; omega
+
+theorem tightPureOpW_pu32Eq_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    (ab : UInt32 × UInt32) :
+    tightPureOpW ℓ Pt w .pu32Eq ab ≤ 8000 := by
+  unfold_tpow; omega
+
+theorem tightPureOpW_pu32OfNat_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    {n : ℕ} (hn : n < 2 ^ 64) :
+    tightPureOpW ℓ Pt w .pu32OfNat n ≤ 5000 := by
+  have hd := bits_div_256_eq_zero_of_lt64 hn
+  unfold_tpow; rw [hd]; omega
+
+theorem tightPureOpW_u32OfNat_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    {n : ℕ} (hn : n < 2 ^ 64) :
+    tightPureOpW ℓ Pt w .u32OfNat n ≤ 5000 := by
+  have hd := bits_div_256_eq_zero_of_lt64 hn
+  unfold_tpow; rw [hd]; omega
+
+theorem tightPureOpW_pu32ToNat_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    (u : UInt32) :
+    tightPureOpW ℓ Pt w .pu32ToNat u ≤ 55000 := by
+  have hd := bits_div_256_eq_zero_of_lt32 u.toNat_lt
+  unfold_tpow; rw [hd]; omega
+
+theorem tightPureOpW_u32Lit_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ) (u : BitVec 32) :
+    tightPureOpW ℓ Pt w (.u32Lit u) () ≤ 5000 := by
+  unfold_tpow; omega
+
+theorem tightPureOpW_bv256ToPbytes32_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    (bv : BitVec 256) :
+    tightPureOpW ℓ Pt w .bv256ToPbytes32 bv ≤ 60000 := by
+  have hlen : (SignalPqxdh.word256ToBytes bv).length = 32 := by simp [SignalPqxdh.word256ToBytes]
+  unfold_tpow; rw [hlen]; omega
+
+theorem tightPureOpW_pbytesEq_short_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt]
+    {w : ℕ} (hWin : RAMWordWindow w) (m₁ m₂ : ℕ+)
+    (ab : SignalPqxdh.Bytes × SignalPqxdh.Bytes) (hmin : min ab.1.length ab.2.length ≤ 1568) :
+    tightPureOpW ℓ Pt w (.pbytesEq m₁ m₂) ab ≤ 3500 := by
+  rcases ab with ⟨a, b⟩
+  change blobEqExtra w (BitCodec.encode a).length (BitCodec.encode b).length ≤ 3500
+  have hw64 : 64 ≤ w := hWin.1
+  have hB := blobEqExtra_pbytes_le w a b
+  have hd : min a.length b.length / w ≤ 1568 / 64 :=
+    (Nat.div_le_div_left hw64 (by decide)).trans (Nat.div_le_div_right hmin)
+  omega
+
+theorem tightPureOpW_pbytesLit32_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    (val : SignalPqxdh.Bytes) (hv : val.length ≤ 32) :
+    tightPureOpW ℓ Pt w (.pbytesLit 32 val) () ≤ 110000 := by
+  unfold_tpow; omega
+
+theorem tightPureOpW_pbytesLen32_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    (bs : SignalPqxdh.Bytes) (hbs : bs.length ≤ 32) :
+    tightPureOpW ℓ Pt w (.pbytesLen 32) bs ≤ 20000 := by
+  have hd := bits_div_256_eq_zero_of_lt64 (lt_of_le_of_lt hbs (by decide))
+  have hb : bits 32 = 6 := by decide
+  unfold_tpow; rw [hd, hb]; omega
+
+theorem tightPureOpW_pbytesToBv256_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    (bs : SignalPqxdh.Bytes) (hbs : bs.length ≤ 32) :
+    tightPureOpW ℓ Pt w .pbytesToBv256 bs ≤ 70000 := by
+  unfold_tpow; omega
+
+theorem tightPureOpW_idKeyOfPbytes_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    (bs : SignalPqxdh.Bytes) (hbs : bs.length ≤ 32) :
+    tightPureOpW ℓ Pt w .idKeyOfPbytes bs ≤ 70000 := by
+  unfold_tpow; omega
+
+theorem tightPureOpW_pbytesTakeK_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    (k : ℕ+) (bs : SignalPqxdh.Bytes) :
+    tightPureOpW ℓ Pt w (.pbytesTakeK k k) bs ≤ 50 * bs.length + 3250 * (k : ℕ) + 6400 := by
+  unfold_tpow
+  have htake : (bs.take k.val).length ≤ k.val := List.length_take_le k.val bs
+  omega
+
+theorem tightPureOpW_pbytesCat_short_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    (m n : ℕ+) (hm : m.val ≤ 160) (hn : n.val ≤ 32)
+    (xy : SignalPqxdh.Bytes × SignalPqxdh.Bytes) (hx : xy.1.length ≤ m.val) (hy : xy.2.length ≤ n.val) :
+    tightPureOpW ℓ Pt w (.pbytesCat m n) xy ≤ 350000 := by
+  have hcat : (xy.1 ++ xy.2).length = xy.1.length + xy.2.length := List.length_append
+  unfold_tpow; rw [hcat]; omega
+
+theorem tightPureOpW_pbytesCons_short_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    (b0 : UInt8) (w₀ : ℕ+) (hw₀ : w₀.val ≤ 1568) (x : SignalPqxdh.Bytes) (hx : x.length ≤ w₀.val) :
+    tightPureOpW ℓ Pt w (.pbytesCons b0 w₀) x ≤ 2700000 := by
+  unfold_tpow; simp only [List.length_cons]; omega
+
+theorem tightPureOpW_pbytesWiden_short_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
+    (w₀ d : ℕ+) (hw₀ : w₀.val ≤ 160) (hd : d.val ≤ 1536) (x : SignalPqxdh.Bytes) (hx : x.length ≤ 160) :
+    tightPureOpW ℓ Pt w (.pbytesWiden w₀ d) x ≤ 2800000 := by
+  unfold_tpow; omega
+
+section E2EPureOpSpecs
+
+variable [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt]
+  {ℓ w : ℕ} {MP : ModelPrimArgs ℓ Pt} {hWin : RAMWordWindow w} {capS : ℕ}
+  {qcs : PrefixLiftQueryCodecSpec ℓ MP w (hwPos hWin) capS}
+  {Γ : List (Ty (e2eSig ℓ))} {ρ : Env (liftCtx (Pt := Pt) Γ)}
+
+theorem especE2E_pbytesEq_short (m₁ m₂ : ℕ+)
+    {aE : E2EExpr ℓ MP Γ (.prod (CryptoVerification.E2E.Costed.PB m₁) (CryptoVerification.E2E.Costed.PB m₂))}
+    {Ba cap : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun p => min p.1.length p.2.length ≤ cap) Ba)
+    (hcap : cap ≤ 1568) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp (.pbytesEq m₁ m₂) aE) ρ (fun _ => True) (Ba + 3500) :=
+  especE2E_pureOp (.pbytesEq m₁ m₂) ha fun p hp =>
+    ⟨trivial, tightPureOpW_pbytesEq_short_le ℓ Pt hWin m₁ m₂ p (hp.trans hcap)⟩
+
+theorem especE2E_pbytesEq_pair_left (m₁ m₂ : ℕ+) {cap : ℕ} (hcap : cap ≤ 1568)
+    {a : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.PB m₁)}
+    {b : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.PB m₂)} {Qb : SignalPqxdh.Bytes → Prop}
+    {Ba Bb : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ (fun x => x.length ≤ cap) Ba)
+    (hb : ESpecE2E ℓ w MP hWin qcs b ρ Qb Bb) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp (.pbytesEq m₁ m₂) (.pair a b)) ρ (fun _ => True)
+      (Ba + Bb + 3500) :=
+  especE2E_pbytesEq_short m₁ m₂
+    (especE2E_pair ha hb fun _ _ h1 _ => (Nat.min_le_left _ _).trans h1) hcap
+
+theorem especE2E_pbytesEq_pair_right (m₁ m₂ : ℕ+) {cap : ℕ} (hcap : cap ≤ 1568)
+    {a : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.PB m₁)}
+    {b : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.PB m₂)} {Qa : SignalPqxdh.Bytes → Prop}
+    {Ba Bb : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs a ρ Qa Ba)
+    (hb : ESpecE2E ℓ w MP hWin qcs b ρ (fun y => y.length ≤ cap) Bb) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp (.pbytesEq m₁ m₂) (.pair a b)) ρ (fun _ => True)
+      (Ba + Bb + 3500) :=
+  especE2E_pbytesEq_short m₁ m₂
+    (especE2E_pair ha hb fun _ _ _ h2 => (Nat.min_le_right _ _).trans h2) hcap
+
+theorem especE2E_finVal {N : ℕ} (hN : N ≤ 2 ^ 32)
+    {aE : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.FinT N)} {Ba : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun _ => True) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp (.finVal N) aE) ρ (fun y => y < 2 ^ 32) (Ba + 5000) :=
+  especE2E_pureOp (.finVal N) ha fun k _ =>
+    ⟨lt_of_lt_of_le k.isLt hN, tightPureOpW_finVal_le ℓ Pt w hN k⟩
+
+theorem especE2E_finEq {N : ℕ} (hN : N ≤ 2 ^ 32)
+    {aE : E2EExpr ℓ MP Γ (.prod (CryptoVerification.E2E.Costed.FinT N) (CryptoVerification.E2E.Costed.FinT N))}
+    {Ba : ℕ} (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun _ => True) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp (.finEq N) aE) ρ (fun _ => True) (Ba + 10000) :=
+  especE2E_pureOp (.finEq N) ha fun ab _ => ⟨trivial, tightPureOpW_finEq_le ℓ Pt w hN ab⟩
+
+theorem especE2E_pu32OfNat {aE : E2EExpr ℓ MP Γ .nat} {Ba : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun n => n < 2 ^ 64) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp .pu32OfNat aE) ρ (fun _ => True) (Ba + 5000) :=
+  especE2E_pureOp .pu32OfNat ha fun _ hn => ⟨trivial, tightPureOpW_pu32OfNat_le ℓ Pt w hn⟩
+
+theorem especE2E_pu32OfNat32 {aE : E2EExpr ℓ MP Γ .nat} {Ba : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun n => n < 2 ^ 32) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp .pu32OfNat aE) ρ (fun _ => True) (Ba + 5000) :=
+  especE2E_pu32OfNat (especE2E_mono ha (fun _ h => lt_trans h (by decide : 2 ^ 32 < 2 ^ 64)) le_rfl)
+
+theorem especE2E_u32OfNat {aE : E2EExpr ℓ MP Γ .nat} {Ba : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun n => n < 2 ^ 64) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp .u32OfNat aE) ρ (fun _ => True) (Ba + 5000) :=
+  especE2E_pureOp .u32OfNat ha fun _ hn => ⟨trivial, tightPureOpW_u32OfNat_le ℓ Pt w hn⟩
+
+theorem especE2E_pu32Eq
+    {aE : E2EExpr ℓ MP Γ (.prod CryptoVerification.E2E.Costed.PU32 CryptoVerification.E2E.Costed.PU32)}
+    {Ba : ℕ} (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun _ => True) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp .pu32Eq aE) ρ (fun _ => True) (Ba + 8000) :=
+  especE2E_pureOp .pu32Eq ha fun p _ => ⟨trivial, tightPureOpW_pu32Eq_le ℓ Pt w p⟩
+
+theorem especE2E_pu32ToNat {aE : E2EExpr ℓ MP Γ CryptoVerification.E2E.Costed.PU32} {Ba : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun _ => True) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp .pu32ToNat aE) ρ (fun y => y < 2 ^ 32) (Ba + 55000) :=
+  especE2E_pureOp .pu32ToNat ha fun u _ => ⟨u.toNat_lt, tightPureOpW_pu32ToNat_le ℓ Pt w u⟩
+
+theorem especE2E_u32Lit (u : BitVec 32) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp (.u32Lit u) .unit) ρ (fun _ => True) 5000 :=
+  especE2E_le
+    (especE2E_pureOp (.u32Lit u) (especE2E_opFree_true (e := .unit) rfl) fun _ _ =>
+      ⟨trivial, tightPureOpW_u32Lit_le ℓ Pt w u⟩)
+    (Nat.zero_add _).le
+
+theorem especE2E_bv256ToPbytes32 {aE : E2EExpr ℓ MP Γ CryptoVerification.E2E.Costed.BV256} {Ba : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun _ => True) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp .bv256ToPbytes32 aE) ρ (fun out => out.length ≤ 32) (Ba + 60000) :=
+  especE2E_pureOp .bv256ToPbytes32 ha fun bv _ =>
+    ⟨by change (SignalPqxdh.word256ToBytes bv).length ≤ 32; simp [SignalPqxdh.word256ToBytes],
+     tightPureOpW_bv256ToPbytes32_le ℓ Pt w bv⟩
+
+theorem especE2E_pbytesLit32 (val : SignalPqxdh.Bytes) (hv : val.length ≤ 32) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp (.pbytesLit 32 val) .unit) ρ (fun out => out.length ≤ 32) 110000 :=
+  especE2E_le
+    (especE2E_pureOp (.pbytesLit 32 val) (especE2E_opFree_true (e := .unit) rfl) fun _ _ =>
+      ⟨hv, tightPureOpW_pbytesLit32_le ℓ Pt w val hv⟩)
+    (Nat.zero_add _).le
+
+theorem especE2E_pbytesLen32 {aE : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.PB 32)} {Ba : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun x => x.length ≤ 32) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp (.pbytesLen 32) aE) ρ (fun y => y ≤ 32) (Ba + 20000) :=
+  especE2E_pureOp (.pbytesLen 32) ha fun bs hbs =>
+    ⟨hbs, tightPureOpW_pbytesLen32_le ℓ Pt w bs hbs⟩
+
+theorem especE2E_pbytesToBv256 {aE : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.PB 32)} {Ba : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun x => x.length ≤ 32) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp .pbytesToBv256 aE) ρ (fun _ => True) (Ba + 70000) :=
+  especE2E_pureOp .pbytesToBv256 ha fun bs hbs =>
+    ⟨trivial, tightPureOpW_pbytesToBv256_le ℓ Pt w bs hbs⟩
+
+theorem especE2E_idKeyOfPbytes {aE : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.PB 32)} {Ba : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun x => x.length ≤ 32) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp .idKeyOfPbytes aE) ρ (fun _ => True) (Ba + 70000) :=
+  especE2E_pureOp .idKeyOfPbytes ha fun bs hbs =>
+    ⟨trivial, tightPureOpW_idKeyOfPbytes_le ℓ Pt w bs hbs⟩
+
+theorem especE2E_pbytesCat_short (m n : ℕ+) (hm : m.val ≤ 160) (hn : n.val ≤ 32)
+    {aE : E2EExpr ℓ MP Γ (.prod (CryptoVerification.E2E.Costed.PB m) (CryptoVerification.E2E.Costed.PB n))}
+    {Ba : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun p => p.1.length ≤ m.val ∧ p.2.length ≤ n.val) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp (.pbytesCat m n) aE) ρ (fun out => out.length ≤ m.val + n.val)
+      (Ba + 350000) :=
+  especE2E_pureOp (.pbytesCat m n) ha fun xy ⟨h1, h2⟩ =>
+    ⟨by change (xy.1 ++ xy.2).length ≤ _; rw [List.length_append]; omega,
+     tightPureOpW_pbytesCat_short_le ℓ Pt w m n hm hn xy h1 h2⟩
+
+theorem especE2E_pbytesCons_short (b0 : UInt8) (w₀ : ℕ+) (hw₀ : w₀.val ≤ 1568)
+    {aE : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.PB w₀)} {Ba : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun x => x.length ≤ w₀.val) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp (.pbytesCons b0 w₀) aE) ρ (fun out => out.length ≤ w₀.val + 1)
+      (Ba + 2700000) :=
+  especE2E_pureOp (.pbytesCons b0 w₀) ha fun x hx =>
+    ⟨by change (b0 :: x).length ≤ _; simp only [List.length_cons]; omega,
+     tightPureOpW_pbytesCons_short_le ℓ Pt w b0 w₀ hw₀ x hx⟩
+
+theorem especE2E_pbytesCons1568_wire (b0 : UInt8)
+    {aE : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.PB 1568)} {Ba L : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun x => 9 * x.length ≤ L) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp (.pbytesCons b0 1568) aE) ρ
+      (fun out => 9 * out.length ≤ L + 9) (Ba + 12 * L + 2600000) := by
+  refine especE2E_le
+    (especE2E_pureOp (.pbytesCons b0 1568) (Bo := 12 * L + 2600000) ha fun x hx => ?_)
+    (by omega)
+  change SignalPqxdh.Bytes at x; change 9 * x.length ≤ L at hx
+  refine ⟨by change 9 * (b0 :: x).length ≤ _; simp only [List.length_cons]; omega, ?_⟩
+  change tightPureOpW ℓ Pt w (.pbytesCons b0 1568) x ≤ 12 * L + 2600000
+  unfold_tpow; have h1568 : (1568 : ℕ+).val = 1568 := rfl; simp only [h1568, List.length_cons]; omega
+
+theorem especE2E_pbytesWiden_short (w₀ d : ℕ+) (hw₀ : w₀.val ≤ 160) (hd : d.val ≤ 1536)
+    {aE : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.PB w₀)} {Ba cap : ℕ}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun x => x.length ≤ cap) Ba) (hcap : cap ≤ 160) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp (.pbytesWiden w₀ d) aE) ρ (fun out => out.length ≤ cap)
+      (Ba + 2800000) :=
+  especE2E_pureOp (.pbytesWiden w₀ d) ha fun x hx =>
+    ⟨hx, tightPureOpW_pbytesWiden_short_le ℓ Pt w w₀ d hw₀ hd x (hx.trans hcap)⟩
+
+theorem especE2E_pbytesLen_wire (w₀ : ℕ+) (hw₀ : w₀.val ≤ 1568)
+    {aE : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.PB w₀)} {Ba L : ℕ}
+    {P0 : SignalPqxdh.Bytes → Prop}
+    (ha : ESpecE2E ℓ w MP hWin qcs aE ρ (fun x => 9 * x.length ≤ L ∧ P0 x) Ba) :
+    ESpecE2E ℓ w MP hWin qcs (e2ePureOp (.pbytesLen w₀) aE) ρ
+      (fun y => ∃ x, P0 x ∧ y = x.length) (Ba + 12 * L + 120000) := by
+  refine especE2E_le
+    (especE2E_pureOp (.pbytesLen w₀) (Bo := 12 * L + 120000) ha fun x ⟨hxL, hxP⟩ => ?_)
+    (by omega)
+  have hbw : bits w₀.val ≤ 12 := by
+    unfold bits; have := Nat.log_mono_right (b := 2) hw₀; have : Nat.log 2 1568 = 10 := by decide
+    omega
+  have hbx := bits_le_self_add_one x.length
+  exact ⟨⟨x, hxP, rfl⟩, by
+    change tightPureOpW ℓ Pt w (.pbytesLen w₀) x ≤ 12 * L + 120000
+    unfold_tpow; omega⟩
+
+end E2EPureOpSpecs
+
+end TightPureOpLeaves
+
+/-! ## §3C. Generic Static Cost Lower-Bound Combinators & `cost_lb_walk` `MetaM` Tactic -/
+
+section StaticCostLB
+
+variable {S₀ : Sig} {O₀ : Ops S₀} {ι : Type} {T₀ : OracleSpec ι} {I₀ : Iface S₀ T₀}
+  {Γ : List (Ty S₀)}
+
+theorem costLB_e_op_of {o : O₀.Op} {a : Expr O₀ Γ (O₀.dom o)} {k : ℕ} (h : k ≤ O₀.cost o) :
+    k ≤ (Expr.op o a).cost := h.trans (Nat.le_add_left _ _)
+theorem costLB_e_op_add {o : O₀.Op} {a : Expr O₀ Γ (O₀.dom o)} {m k : ℕ}
+    (ha : m ≤ a.cost) (h : k ≤ O₀.cost o) : m + k ≤ (Expr.op o a).cost := Nat.add_le_add ha h
+theorem costLB_e_op_arg {o : O₀.Op} {a : Expr O₀ Γ (O₀.dom o)} {m : ℕ} (ha : m ≤ a.cost) :
+    m ≤ (Expr.op o a).cost := ha.trans (Nat.le_add_right _ _)
+theorem costLB_e_not {a : Expr O₀ Γ .bool} {m : ℕ} (h : m ≤ a.cost) : m ≤ (Expr.not a).cost :=
+  h.trans (Nat.le_succ _)
+theorem costLB_e_fst {t₁ t₂ : Ty S₀} {a : Expr O₀ Γ (.prod t₁ t₂)} {m : ℕ} (h : m ≤ a.cost) :
+    m ≤ (Expr.fst a).cost := h.trans (Nat.le_succ _)
+theorem costLB_e_snd {t₁ t₂ : Ty S₀} {a : Expr O₀ Γ (.prod t₁ t₂)} {m : ℕ} (h : m ≤ a.cost) :
+    m ≤ (Expr.snd a).cost := h.trans (Nat.le_succ _)
+theorem costLB_e_inl {t₁ t₂ : Ty S₀} {a : Expr O₀ Γ t₁} {m : ℕ} (h : m ≤ a.cost) :
+    m ≤ (Expr.inl (u := t₂) a).cost := h.trans (Nat.le_succ _)
+theorem costLB_e_inr {t₁ t₂ : Ty S₀} {a : Expr O₀ Γ t₂} {m : ℕ} (h : m ≤ a.cost) :
+    m ≤ (Expr.inr (t := t₁) a).cost := h.trans (Nat.le_succ _)
+theorem costLB_e_some {t : Ty S₀} {a : Expr O₀ Γ t} {m : ℕ} (h : m ≤ a.cost) :
+    m ≤ (Expr.some a).cost := h.trans (Nat.le_succ _)
+theorem costLB_e_len {t : Ty S₀} {a : Expr O₀ Γ (.list t)} {m : ℕ} (h : m ≤ a.cost) :
+    m ≤ (Expr.len a).cost := h.trans (Nat.le_succ _)
+theorem costLB_e_pair_l {t₁ t₂ : Ty S₀} {a : Expr O₀ Γ t₁} {b : Expr O₀ Γ t₂} {m : ℕ}
+    (h : m ≤ a.cost) : m ≤ (Expr.pair a b).cost := (h.trans (Nat.le_add_right _ _)).trans (Nat.le_succ _)
+theorem costLB_e_pair_r {t₁ t₂ : Ty S₀} {a : Expr O₀ Γ t₁} {b : Expr O₀ Γ t₂} {m : ℕ}
+    (h : m ≤ b.cost) : m ≤ (Expr.pair a b).cost := (h.trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+theorem costLB_e_pair {t₁ t₂ : Ty S₀} {a : Expr O₀ Γ t₁} {b : Expr O₀ Γ t₂} {m₁ m₂ : ℕ}
+    (h₁ : m₁ ≤ a.cost) (h₂ : m₂ ≤ b.cost) : m₁ + m₂ ≤ (Expr.pair a b).cost :=
+  (Nat.add_le_add h₁ h₂).trans (Nat.le_succ _)
+theorem costLB_e_and_l {a b : Expr O₀ Γ .bool} {m : ℕ} (h : m ≤ a.cost) :
+    m ≤ (Expr.and a b).cost := (h.trans (Nat.le_add_right _ _)).trans (Nat.le_succ _)
+theorem costLB_e_and_r {a b : Expr O₀ Γ .bool} {m : ℕ} (h : m ≤ b.cost) :
+    m ≤ (Expr.and a b).cost := (h.trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+theorem costLB_e_and {a b : Expr O₀ Γ .bool} {m₁ m₂ : ℕ}
+    (h₁ : m₁ ≤ a.cost) (h₂ : m₂ ≤ b.cost) : m₁ + m₂ ≤ (Expr.and a b).cost :=
+  (Nat.add_le_add h₁ h₂).trans (Nat.le_succ _)
+theorem costLB_e_eqN_l {a b : Expr O₀ Γ .nat} {m : ℕ} (h : m ≤ a.cost) :
+    m ≤ (Expr.eqN a b).cost := (h.trans (Nat.le_add_right _ _)).trans (Nat.le_succ _)
+theorem costLB_e_eqN_r {a b : Expr O₀ Γ .nat} {m : ℕ} (h : m ≤ b.cost) :
+    m ≤ (Expr.eqN a b).cost := (h.trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+theorem costLB_e_eqN {a b : Expr O₀ Γ .nat} {m₁ m₂ : ℕ}
+    (h₁ : m₁ ≤ a.cost) (h₂ : m₂ ≤ b.cost) : m₁ + m₂ ≤ (Expr.eqN a b).cost :=
+  (Nat.add_le_add h₁ h₂).trans (Nat.le_succ _)
+theorem costLB_e_cons_l {t : Ty S₀} {a : Expr O₀ Γ t} {b : Expr O₀ Γ (.list t)} {m : ℕ}
+    (h : m ≤ a.cost) : m ≤ (Expr.cons a b).cost := (h.trans (Nat.le_add_right _ _)).trans (Nat.le_succ _)
+theorem costLB_e_cons_r {t : Ty S₀} {a : Expr O₀ Γ t} {b : Expr O₀ Γ (.list t)} {m : ℕ}
+    (h : m ≤ b.cost) : m ≤ (Expr.cons a b).cost := (h.trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+theorem costLB_e_cons {t : Ty S₀} {a : Expr O₀ Γ t} {b : Expr O₀ Γ (.list t)} {m₁ m₂ : ℕ}
+    (h₁ : m₁ ≤ a.cost) (h₂ : m₂ ≤ b.cost) : m₁ + m₂ ≤ (Expr.cons a b).cost :=
+  (Nat.add_le_add h₁ h₂).trans (Nat.le_succ _)
+theorem costLB_e_letE_l {a t : Ty S₀} {x : Expr O₀ Γ a} {b : Expr O₀ (a :: Γ) t} {m : ℕ}
+    (h : m ≤ x.cost) : m ≤ (Expr.letE x b).cost := (h.trans (Nat.le_add_right _ _)).trans (Nat.le_succ _)
+theorem costLB_e_letE_r {a t : Ty S₀} {x : Expr O₀ Γ a} {b : Expr O₀ (a :: Γ) t} {m : ℕ}
+    (h : m ≤ b.cost) : m ≤ (Expr.letE x b).cost := (h.trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+theorem costLB_e_letE {a t : Ty S₀} {x : Expr O₀ Γ a} {b : Expr O₀ (a :: Γ) t} {m₁ m₂ : ℕ}
+    (h₁ : m₁ ≤ x.cost) (h₂ : m₂ ≤ b.cost) : m₁ + m₂ ≤ (Expr.letE x b).cost :=
+  (Nat.add_le_add h₁ h₂).trans (Nat.le_succ _)
+theorem costLB_e_ite_c {t : Ty S₀} {c : Expr O₀ Γ .bool} {a b : Expr O₀ Γ t} {m : ℕ}
+    (h : m ≤ c.cost) : m ≤ (Expr.ite c a b).cost := (h.trans (Nat.le_add_right _ _)).trans (Nat.le_succ _)
+theorem costLB_e_ite_l {t : Ty S₀} {c : Expr O₀ Γ .bool} {a b : Expr O₀ Γ t} {m : ℕ}
+    (h : m ≤ a.cost) : m ≤ (Expr.ite c a b).cost :=
+  ((h.trans (Nat.le_max_left _ _)).trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+theorem costLB_e_ite_r {t : Ty S₀} {c : Expr O₀ Γ .bool} {a b : Expr O₀ Γ t} {m : ℕ}
+    (h : m ≤ b.cost) : m ≤ (Expr.ite c a b).cost :=
+  ((h.trans (Nat.le_max_right _ _)).trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+theorem costLB_e_ite_max {t : Ty S₀} {c : Expr O₀ Γ .bool} {a b : Expr O₀ Γ t} {mc ma mb : ℕ}
+    (hc : mc ≤ c.cost) (ha : ma ≤ a.cost) (hb : mb ≤ b.cost) :
+    mc + max ma mb ≤ (Expr.ite c a b).cost :=
+  (Nat.add_le_add hc (max_le_max ha hb)).trans (Nat.le_succ _)
+theorem costLB_e_caseOpt_e {a t : Ty S₀} {e : Expr O₀ Γ (.opt a)} {n : Expr O₀ Γ t}
+    {s : Expr O₀ (a :: Γ) t} {m : ℕ} (h : m ≤ e.cost) : m ≤ (Expr.caseOpt e n s).cost :=
+  (h.trans (Nat.le_add_right _ _)).trans (Nat.le_succ _)
+theorem costLB_e_caseOpt_n {a t : Ty S₀} {e : Expr O₀ Γ (.opt a)} {n : Expr O₀ Γ t}
+    {s : Expr O₀ (a :: Γ) t} {m : ℕ} (h : m ≤ n.cost) : m ≤ (Expr.caseOpt e n s).cost :=
+  ((h.trans (Nat.le_max_left _ _)).trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+theorem costLB_e_caseOpt_s {a t : Ty S₀} {e : Expr O₀ Γ (.opt a)} {n : Expr O₀ Γ t}
+    {s : Expr O₀ (a :: Γ) t} {m : ℕ} (h : m ≤ s.cost) : m ≤ (Expr.caseOpt e n s).cost :=
+  ((h.trans (Nat.le_max_right _ _)).trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+theorem costLB_e_caseOpt_max {a t : Ty S₀} {e : Expr O₀ Γ (.opt a)} {n : Expr O₀ Γ t}
+    {s : Expr O₀ (a :: Γ) t} {me mn ms : ℕ} (he : me ≤ e.cost) (hn : mn ≤ n.cost) (hs : ms ≤ s.cost) :
+    me + max mn ms ≤ (Expr.caseOpt e n s).cost :=
+  (Nat.add_le_add he (max_le_max hn hs)).trans (Nat.le_succ _)
+theorem costLB_e_caseSum_e {t₁ t₂ t : Ty S₀} {e : Expr O₀ Γ (.sum t₁ t₂)} {l : Expr O₀ (t₁ :: Γ) t}
+    {r : Expr O₀ (t₂ :: Γ) t} {m : ℕ} (h : m ≤ e.cost) : m ≤ (Expr.caseSum e l r).cost :=
+  (h.trans (Nat.le_add_right _ _)).trans (Nat.le_succ _)
+theorem costLB_e_caseSum_l {t₁ t₂ t : Ty S₀} {e : Expr O₀ Γ (.sum t₁ t₂)} {l : Expr O₀ (t₁ :: Γ) t}
+    {r : Expr O₀ (t₂ :: Γ) t} {m : ℕ} (h : m ≤ l.cost) : m ≤ (Expr.caseSum e l r).cost :=
+  ((h.trans (Nat.le_max_left _ _)).trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+theorem costLB_e_caseSum_r {t₁ t₂ t : Ty S₀} {e : Expr O₀ Γ (.sum t₁ t₂)} {l : Expr O₀ (t₁ :: Γ) t}
+    {r : Expr O₀ (t₂ :: Γ) t} {m : ℕ} (h : m ≤ r.cost) : m ≤ (Expr.caseSum e l r).cost :=
+  ((h.trans (Nat.le_max_right _ _)).trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+theorem costLB_e_caseSum_max {t₁ t₂ t : Ty S₀} {e : Expr O₀ Γ (.sum t₁ t₂)} {l : Expr O₀ (t₁ :: Γ) t}
+    {r : Expr O₀ (t₂ :: Γ) t} {me ml mr : ℕ} (he : me ≤ e.cost) (hl : ml ≤ l.cost) (hr : mr ≤ r.cost) :
+    me + max ml mr ≤ (Expr.caseSum e l r).cost :=
+  (Nat.add_le_add he (max_le_max hl hr)).trans (Nat.le_succ _)
+theorem costLB_e_findB {a : Ty S₀} {K : ℕ} {l : Expr O₀ Γ (.list a)} {p : Expr O₀ (a :: Γ) .bool}
+    {ml mp : ℕ} (hl : ml ≤ l.cost) (hp : mp ≤ p.cost) :
+    ml + K * (mp + 1) ≤ (Expr.findB K l p).cost :=
+  (Nat.add_le_add hl (Nat.mul_le_mul_left K (Nat.add_le_add_right hp 1))).trans (Nat.le_succ _)
+theorem costLB_e_findB_p {a : Ty S₀} {K : ℕ} {l : Expr O₀ Γ (.list a)} {p : Expr O₀ (a :: Γ) .bool}
+    {mp : ℕ} (hp : mp ≤ p.cost) : K * (mp + 1) ≤ (Expr.findB K l p).cost :=
+  ((Nat.mul_le_mul_left K (Nat.add_le_add_right hp 1)).trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+theorem costLB_e_anyB {a : Ty S₀} {K : ℕ} {l : Expr O₀ Γ (.list a)} {p : Expr O₀ (a :: Γ) .bool}
+    {ml mp : ℕ} (hl : ml ≤ l.cost) (hp : mp ≤ p.cost) :
+    ml + K * (mp + 1) ≤ (Expr.anyB K l p).cost :=
+  (Nat.add_le_add hl (Nat.mul_le_mul_left K (Nat.add_le_add_right hp 1))).trans (Nat.le_succ _)
+theorem costLB_e_anyB_p {a : Ty S₀} {K : ℕ} {l : Expr O₀ Γ (.list a)} {p : Expr O₀ (a :: Γ) .bool}
+    {mp : ℕ} (hp : mp ≤ p.cost) : K * (mp + 1) ≤ (Expr.anyB K l p).cost :=
+  ((Nat.mul_le_mul_left K (Nat.add_le_add_right hp 1)).trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+theorem costLB_e_mapB_f {a b : Ty S₀} {K : ℕ} {l : Expr O₀ Γ (.list a)} {f : Expr O₀ (a :: Γ) b}
+    {mf : ℕ} (hf : mf ≤ f.cost) : K * (mf + 1) ≤ (Expr.mapB K l f).cost :=
+  ((Nat.mul_le_mul_left K (Nat.add_le_add_right hf 1)).trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+theorem costLB_e_foldrB_f {a b : Ty S₀} {K : ℕ} {l : Expr O₀ Γ (.list a)} {z : Expr O₀ Γ b}
+    {f : Expr O₀ (a :: b :: Γ) b} {mf : ℕ} (hf : mf ≤ f.cost) :
+    K * (mf + 1) ≤ (Expr.foldrB K l z f).cost :=
+  ((Nat.mul_le_mul_left K (Nat.add_le_add_right hf 1)).trans (Nat.le_add_left _ _)).trans (Nat.le_succ _)
+
+theorem costLB_c_ret {t : Ty S₀} {e : Expr O₀ Γ t} {m : ℕ} (h : m ≤ e.cost) :
+    m + 1 ≤ (Comp.ret (I := I₀) e).cost := Nat.add_le_add_right h 1
+theorem costLB_c_bind_l {a b : Ty S₀} {c : Comp O₀ I₀ Γ a} {k : Comp O₀ I₀ (a :: Γ) b} {m : ℕ}
+    (h : m ≤ c.cost) : m + 1 ≤ (Comp.bind c k).cost :=
+  Nat.add_le_add_right (h.trans (Nat.le_add_right _ _)) 1
+theorem costLB_c_bind_r {a b : Ty S₀} {c : Comp O₀ I₀ Γ a} {k : Comp O₀ I₀ (a :: Γ) b} {m : ℕ}
+    (h : m ≤ k.cost) : m + 1 ≤ (Comp.bind c k).cost :=
+  Nat.add_le_add_right (h.trans (Nat.le_add_left _ _)) 1
+theorem costLB_c_bind {a b : Ty S₀} {c : Comp O₀ I₀ Γ a} {k : Comp O₀ I₀ (a :: Γ) b} {m₁ m₂ : ℕ}
+    (h₁ : m₁ ≤ c.cost) (h₂ : m₂ ≤ k.cost) : m₁ + m₂ + 1 ≤ (Comp.bind c k).cost :=
+  Nat.add_le_add_right (Nat.add_le_add h₁ h₂) 1
+theorem costLB_c_ite_b {t : Ty S₀} {b : Expr O₀ Γ .bool} {c d : Comp O₀ I₀ Γ t} {m : ℕ}
+    (h : m ≤ b.cost) : m + 1 ≤ (Comp.ite b c d).cost :=
+  Nat.add_le_add_right (h.trans (Nat.le_add_right _ _)) 1
+theorem costLB_c_ite_c {t : Ty S₀} {b : Expr O₀ Γ .bool} {c d : Comp O₀ I₀ Γ t} {m : ℕ}
+    (h : m ≤ c.cost) : m + 1 ≤ (Comp.ite b c d).cost :=
+  Nat.add_le_add_right ((h.trans (Nat.le_max_left _ _)).trans (Nat.le_add_left _ _)) 1
+theorem costLB_c_ite_d {t : Ty S₀} {b : Expr O₀ Γ .bool} {c d : Comp O₀ I₀ Γ t} {m : ℕ}
+    (h : m ≤ d.cost) : m + 1 ≤ (Comp.ite b c d).cost :=
+  Nat.add_le_add_right ((h.trans (Nat.le_max_right _ _)).trans (Nat.le_add_left _ _)) 1
+theorem costLB_c_ite_b_c {t : Ty S₀} {b : Expr O₀ Γ .bool} {c d : Comp O₀ I₀ Γ t} {mb mc : ℕ}
+    (hb : mb ≤ b.cost) (hc : mc ≤ c.cost) : mb + mc + 1 ≤ (Comp.ite b c d).cost :=
+  Nat.add_le_add_right (Nat.add_le_add hb (hc.trans (Nat.le_max_left _ _))) 1
+theorem costLB_c_ite_b_d {t : Ty S₀} {b : Expr O₀ Γ .bool} {c d : Comp O₀ I₀ Γ t} {mb md : ℕ}
+    (hb : mb ≤ b.cost) (hd : md ≤ d.cost) : mb + md + 1 ≤ (Comp.ite b c d).cost :=
+  Nat.add_le_add_right (Nat.add_le_add hb (hd.trans (Nat.le_max_right _ _))) 1
+theorem costLB_c_ite_max {t : Ty S₀} {b : Expr O₀ Γ .bool} {c d : Comp O₀ I₀ Γ t} {mb mc md : ℕ}
+    (hb : mb ≤ b.cost) (hc : mc ≤ c.cost) (hd : md ≤ d.cost) :
+    mb + max mc md + 1 ≤ (Comp.ite b c d).cost :=
+  Nat.add_le_add_right (Nat.add_le_add hb (max_le_max hc hd)) 1
+theorem costLB_c_caseOpt_e {a t : Ty S₀} {e : Expr O₀ Γ (.opt a)} {n : Comp O₀ I₀ Γ t}
+    {s : Comp O₀ I₀ (a :: Γ) t} {m : ℕ} (h : m ≤ e.cost) :
+    m + 1 ≤ (Comp.caseOpt e n s).cost :=
+  Nat.add_le_add_right (h.trans (Nat.le_add_right _ _)) 1
+theorem costLB_c_caseOpt_n {a t : Ty S₀} {e : Expr O₀ Γ (.opt a)} {n : Comp O₀ I₀ Γ t}
+    {s : Comp O₀ I₀ (a :: Γ) t} {m : ℕ} (h : m ≤ n.cost) :
+    m + 1 ≤ (Comp.caseOpt e n s).cost :=
+  Nat.add_le_add_right ((h.trans (Nat.le_max_left _ _)).trans (Nat.le_add_left _ _)) 1
+theorem costLB_c_caseOpt_s {a t : Ty S₀} {e : Expr O₀ Γ (.opt a)} {n : Comp O₀ I₀ Γ t}
+    {s : Comp O₀ I₀ (a :: Γ) t} {m : ℕ} (h : m ≤ s.cost) :
+    m + 1 ≤ (Comp.caseOpt e n s).cost :=
+  Nat.add_le_add_right ((h.trans (Nat.le_max_right _ _)).trans (Nat.le_add_left _ _)) 1
+theorem costLB_c_caseOpt_e_n {a t : Ty S₀} {e : Expr O₀ Γ (.opt a)} {n : Comp O₀ I₀ Γ t}
+    {s : Comp O₀ I₀ (a :: Γ) t} {me mn : ℕ} (he : me ≤ e.cost) (hn : mn ≤ n.cost) :
+    me + mn + 1 ≤ (Comp.caseOpt e n s).cost :=
+  Nat.add_le_add_right (Nat.add_le_add he (hn.trans (Nat.le_max_left _ _))) 1
+theorem costLB_c_caseOpt_e_s {a t : Ty S₀} {e : Expr O₀ Γ (.opt a)} {n : Comp O₀ I₀ Γ t}
+    {s : Comp O₀ I₀ (a :: Γ) t} {me ms : ℕ} (he : me ≤ e.cost) (hs : ms ≤ s.cost) :
+    me + ms + 1 ≤ (Comp.caseOpt e n s).cost :=
+  Nat.add_le_add_right (Nat.add_le_add he (hs.trans (Nat.le_max_right _ _))) 1
+theorem costLB_c_caseOpt_max {a t : Ty S₀} {e : Expr O₀ Γ (.opt a)} {n : Comp O₀ I₀ Γ t}
+    {s : Comp O₀ I₀ (a :: Γ) t} {me mn ms : ℕ} (he : me ≤ e.cost) (hn : mn ≤ n.cost) (hs : ms ≤ s.cost) :
+    me + max mn ms + 1 ≤ (Comp.caseOpt e n s).cost :=
+  Nat.add_le_add_right (Nat.add_le_add he (max_le_max hn hs)) 1
+theorem costLB_c_caseSum_e {t₁ t₂ t : Ty S₀} {e : Expr O₀ Γ (.sum t₁ t₂)}
+    {l : Comp O₀ I₀ (t₁ :: Γ) t} {r : Comp O₀ I₀ (t₂ :: Γ) t} {m : ℕ} (h : m ≤ e.cost) :
+    m + 1 ≤ (Comp.caseSum e l r).cost :=
+  Nat.add_le_add_right (h.trans (Nat.le_add_right _ _)) 1
+theorem costLB_c_caseSum_l {t₁ t₂ t : Ty S₀} {e : Expr O₀ Γ (.sum t₁ t₂)}
+    {l : Comp O₀ I₀ (t₁ :: Γ) t} {r : Comp O₀ I₀ (t₂ :: Γ) t} {m : ℕ} (h : m ≤ l.cost) :
+    m + 1 ≤ (Comp.caseSum e l r).cost :=
+  Nat.add_le_add_right ((h.trans (Nat.le_max_left _ _)).trans (Nat.le_add_left _ _)) 1
+theorem costLB_c_caseSum_r {t₁ t₂ t : Ty S₀} {e : Expr O₀ Γ (.sum t₁ t₂)}
+    {l : Comp O₀ I₀ (t₁ :: Γ) t} {r : Comp O₀ I₀ (t₂ :: Γ) t} {m : ℕ} (h : m ≤ r.cost) :
+    m + 1 ≤ (Comp.caseSum e l r).cost :=
+  Nat.add_le_add_right ((h.trans (Nat.le_max_right _ _)).trans (Nat.le_add_left _ _)) 1
+theorem costLB_c_caseSum_e_l {t₁ t₂ t : Ty S₀} {e : Expr O₀ Γ (.sum t₁ t₂)}
+    {l : Comp O₀ I₀ (t₁ :: Γ) t} {r : Comp O₀ I₀ (t₂ :: Γ) t} {me ml : ℕ}
+    (he : me ≤ e.cost) (hl : ml ≤ l.cost) :
+    me + ml + 1 ≤ (Comp.caseSum e l r).cost :=
+  Nat.add_le_add_right (Nat.add_le_add he (hl.trans (Nat.le_max_left _ _))) 1
+theorem costLB_c_caseSum_e_r {t₁ t₂ t : Ty S₀} {e : Expr O₀ Γ (.sum t₁ t₂)}
+    {l : Comp O₀ I₀ (t₁ :: Γ) t} {r : Comp O₀ I₀ (t₂ :: Γ) t} {me mr : ℕ}
+    (he : me ≤ e.cost) (hr : mr ≤ r.cost) :
+    me + mr + 1 ≤ (Comp.caseSum e l r).cost :=
+  Nat.add_le_add_right (Nat.add_le_add he (hr.trans (Nat.le_max_right _ _))) 1
+theorem costLB_c_caseSum_max {t₁ t₂ t : Ty S₀} {e : Expr O₀ Γ (.sum t₁ t₂)}
+    {l : Comp O₀ I₀ (t₁ :: Γ) t} {r : Comp O₀ I₀ (t₂ :: Γ) t} {me ml mr : ℕ}
+    (he : me ≤ e.cost) (hl : ml ≤ l.cost) (hr : mr ≤ r.cost) :
+    me + max ml mr + 1 ≤ (Comp.caseSum e l r).cost :=
+  Nat.add_le_add_right (Nat.add_le_add he (max_le_max hl hr)) 1
+theorem costLB_c_sample_e {s : I₀.smp.Samp} {e : Expr O₀ Γ (I₀.smp.sDom s)} {m : ℕ}
+    (h : m ≤ e.cost) : m ≤ (Comp.sample s e).cost := h.trans (Nat.le_add_right _ _)
+theorem costLB_c_query_e {g : I₀.Tag} {e : Expr O₀ Γ (I₀.dom g)} {m : ℕ}
+    (h : m ≤ e.cost) : m ≤ (Comp.query g e).cost := h.trans (Nat.le_add_right _ _)
+theorem costLB_c_findM_p {a : Ty S₀} {K : ℕ} {l : Expr O₀ Γ (.list a)}
+    {p : Comp O₀ I₀ (a :: Γ) .bool} {mp : ℕ} (hp : mp ≤ p.cost) :
+    K * (mp + 1) + 1 ≤ (Comp.findM K l p).cost :=
+  Nat.add_le_add_right ((Nat.mul_le_mul_left K (Nat.add_le_add_right hp 1)).trans (Nat.le_add_left _ _)) 1
+theorem costLB_c_anyM_p {a : Ty S₀} {K : ℕ} {l : Expr O₀ Γ (.list a)}
+    {p : Comp O₀ I₀ (a :: Γ) .bool} {mp : ℕ} (hp : mp ≤ p.cost) :
+    K * (mp + 1) + 1 ≤ (Comp.anyM K l p).cost :=
+  Nat.add_le_add_right ((Nat.mul_le_mul_left K (Nat.add_le_add_right hp 1)).trans (Nat.le_add_left _ _)) 1
+theorem costLB_c_mapM_f {a b : Ty S₀} {K : ℕ} {l : Expr O₀ Γ (.list a)}
+    {f : Comp O₀ I₀ (a :: Γ) b} {mf : ℕ} (hf : mf ≤ f.cost) :
+    K * (mf + 1) + 1 ≤ (Comp.mapM K l f).cost :=
+  Nat.add_le_add_right ((Nat.mul_le_mul_left K (Nat.add_le_add_right hf 1)).trans (Nat.le_add_left _ _)) 1
+theorem costLB_c_castComp {t₁ t₂ : Ty S₀} {h : t₁ = t₂} {c : Comp O₀ I₀ Γ t₁} {m : ℕ}
+    (hm : m ≤ c.cost) : m ≤ (castComp h c).cost := by
+  rw [Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.castComp_cost]; exact hm
+theorem costLB_e_castExpr {t₁ t₂ : Ty S₀} {h : t₁ = t₂} {e : Expr O₀ Γ t₁} {m : ℕ}
+    (hm : m ≤ e.cost) : m ≤ (castExpr h e).cost := by
+  rw [Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.castExpr_cost]; exact hm
+theorem costLB_c_wk1Comp {a b : Ty S₀} {c : Comp O₀ I₀ [a] b} {m : ℕ} (hm : m ≤ c.cost) :
+    m ≤ (wk1Comp (Γ := Γ) c).cost := by
+  rw [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.wk1Comp_cost]; exact hm
+theorem costLB_c_renComp {Γ₁ Γ₂ : List (Ty S₀)} {t : Ty S₀}
+    {ξ : ∀ {u}, Var Γ₁ u → Var Γ₂ u} {c : Comp O₀ I₀ Γ₁ t} {m : ℕ} (hm : m ≤ c.cost) :
+    m ≤ (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp ξ c).cost := by
+  rw [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp_cost]; exact hm
+theorem costLB_e_renExpr {Γ₁ Γ₂ : List (Ty S₀)} {t : Ty S₀}
+    {ξ : ∀ {u}, Var Γ₁ u → Var Γ₂ u} {e : Expr O₀ Γ₁ t} {m : ℕ} (hm : m ≤ e.cost) :
+    m ≤ (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renExpr ξ e).cost := by
+  rw [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renExpr_cost]; exact hm
+theorem costLB_c_liftSessionComp {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γe : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+    {c : Comp (e2eOps ℓ P C K decT encT) (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) Γe t}
+    {m : ℕ} (hm : m ≤ c.cost) :
+    m ≤ (liftSessionComp (Pt := Pt) c).cost := by
+  rw [Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp_cost]; exact hm
+theorem costLB_e_liftE2EExpr {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γe : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+    {e : Expr (e2eOps ℓ P C K decT encT) Γe t} {m : ℕ} (hm : m ≤ e.cost) :
+    m ≤ (liftE2EExpr (Pt := Pt) e).cost := by
+  rw [Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr_cost]; exact hm
+theorem costLB_c_lift1Comp_b {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {a b : Ty (e2eSig ℓ)} {Γa : List (Ty (atomicSig ℓ Pt))}
+    {argE : Expr (atomicE2EOps ℓ P C K decT encT) Γa (liftTy (Pt := Pt) a)}
+    {body : Comp (e2eOps ℓ P C K decT encT) (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) [a] b}
+    {m : ℕ} (hm : m ≤ body.cost) :
+    m + 2 ≤ (lift1Comp argE body).cost := by
+  dsimp only [lift1Comp]
+  simp only [Comp.cost, Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.wk1Comp_cost,
+    Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp_cost]
+  omega
+theorem costLB_c_lift1Comp_both {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {a b : Ty (e2eSig ℓ)} {Γa : List (Ty (atomicSig ℓ Pt))}
+    {argE : Expr (atomicE2EOps ℓ P C K decT encT) Γa (liftTy (Pt := Pt) a)}
+    {body : Comp (e2eOps ℓ P C K decT encT) (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) [a] b}
+    {me mb : ℕ} (he : me ≤ argE.cost) (hb : mb ≤ body.cost) :
+    me + mb + 2 ≤ (lift1Comp argE body).cost := by
+  dsimp only [lift1Comp]
+  simp only [Comp.cost, Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.wk1Comp_cost,
+    Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp_cost]
+  omega
+theorem costLB_c_liftE2ECoinComp {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
+    {hsmp : I.smp = _root_.ReductionDsl.atomicBaseSamplers ℓ Pt}
+    {Γe : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+    {c : Comp (e2eOps ℓ P C K decT encT)
+      (Computational.Proofs.E2E.Dsl.PqxdhSimTypes.stepAIface ℓ
+        (Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter.emptyTargetE2EIface ℓ)) Γe t}
+    {m : ℕ} (hm : m ≤ c.cost) :
+    m ≤ (Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter.liftE2ECoinComp (Pt := Pt) I hsmp c).cost := by
+  rw [Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter.liftE2ECoinComp_cost]; exact hm
+theorem costLB_e_liftE2EExprDr {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γe : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+    {e : Expr (e2eOps ℓ P C K decT encT) Γe t} {m : ℕ} (hm : m ≤ e.cost) :
+    m ≤ (Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter.liftE2EExpr (Pt := Pt) e).cost := by
+  rw [Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter.liftE2EExpr_cost]; exact hm
+theorem costLB_e_castExprTy {t₁ t₂ : Ty S₀} {h : t₁ = t₂} {e : Expr O₀ Γ t₁} {m : ℕ}
+    (hm : m ≤ e.cost) :
+    m ≤ (Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter.castExprTy h e).cost := by
+  rw [Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter.castExprTy_cost]; exact hm
+theorem costLB_e_appLiftE {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {a b : Ty (e2eSig ℓ)} {Γa : List (Ty (atomicSig ℓ Pt))}
+    {f : Expr (e2eOps ℓ P C K decT encT) [a] b}
+    {argE : Expr (atomicE2EOps ℓ P C K decT encT) Γa (liftTy (Pt := Pt) a)} {m : ℕ} (hm : m ≤ f.cost) :
+    m ≤ (Computational.Proofs.E2E.Dsl.HaltedDrSessionSimAux.appLiftE f argE).cost := by
+  rw [Computational.Proofs.E2E.Dsl.HaltedDrSessionSimAux.appLiftE_cost]; omega
+
+end StaticCostLB
+
+section MetaAutomation
+
+open Lean.Meta Lean.Elab.Tactic
+
+/-- Large-constant-safe linear arithmetic tactic: simplifies trivial `0 +`/`+ 0`/`max 0` noise,
+uses `linarith` when the goal contains any Nat literal `≥ 10^8` (avoiding `omega` blowups on
+`10^10`-scale constants), and `omega` (with `linarith` fallback) otherwise. -/
+private meta def hasLargeNatLit (e : Lean.Expr) : Bool :=
+  (e.find? fun sub =>
+    match sub with
+    | .lit (.natVal n) => n ≥ 100000000
+    | _ => false).isSome
+
+syntax (name := dynxArithTac) "dynx_arith" : tactic
+
+elab_rules : tactic
+  | `(tactic| dynx_arith) => do
+      try evalTactic (← `(tactic|
+        simp only [Nat.zero_add, Nat.add_zero, Nat.mul_zero, Nat.zero_mul, max_self]))
+      catch _ => pure ()
+      let g ← getMainGoal
+      let ty ← g.withContext do Lean.instantiateMVars (← g.getType)
+      if hasLargeNatLit ty then
+        try evalTactic (← `(tactic| linarith))
+        catch _ => evalTactic (← `(tactic| omega))
+      else
+        try evalTactic (← `(tactic| omega))
+        catch _ => evalTactic (← `(tactic| linarith))
+
+/-- Candidate `cost` lower-bound hint extracted from local hypotheses or user `[h1, ...]`. -/
+private meta structure CostHint where
+  target : Lean.Expr
+  lb : Lean.Expr
+  proof : Lean.Expr
+  isComp : Bool
+
+private meta def extractCostHint? (hProof : Lean.Expr) : Lean.Meta.MetaM (Option CostHint) := do
+  let ty ← Lean.instantiateMVars (← inferType hProof)
+  let ty := ty.cleanupAnnotations
+  if ty.isAppOfArity ``LE.le 4 then
+    let args := ty.getAppArgs
+    let lb := args[2]!
+    let rhs := args[3]!.cleanupAnnotations
+    if rhs.isAppOf ``Comp.cost then
+      let c := rhs.getAppArgs.back!
+      return some { target := c, lb, proof := hProof, isComp := true }
+    else if rhs.isAppOf ``Expr.cost then
+      let e := rhs.getAppArgs.back!
+      return some { target := e, lb, proof := hProof, isComp := false }
+  return none
+
+private meta def costDefaultUnfolds : Array Lean.Name := #[
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.eLet,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.eCaseOpt,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.eCaseSum,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.eFind,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.eAny,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.eMap,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.orE,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.isSomeE,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.isNoneE,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.optMapE,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimBranches.natEqE,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.bindV,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.letV,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.caseOptV,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.caseSumV,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.findMV,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.anyMV,
+  ``Computational.Proofs.E2E.Dsl.PqxdhSimTypes.mapMV,
+  ``Computational.Proofs.E2E.Dsl.TablesHonest.e2ePureOp,
+  ``Computational.Proofs.E2E.Dsl.TablesHonest.e2eCryptoOp
+]
+
+private meta partial def evalNatVal? (e : Lean.Expr) : Lean.Meta.MetaM (Option Nat) := do
+  let e ← withTransparency .default <| whnf e
+  match e.cleanupAnnotations with
+  | .lit (.natVal n) => return some n
+  | _ =>
+      if e.isAppOfArity ``Nat.zero 0 then return some 0
+      if e.isAppOfArity ``Nat.succ 1 then
+        return (← evalNatVal? e.appArg!).map (· + 1)
+      if e.isAppOfArity ``Nat.add 2 then
+        let some a ← evalNatVal? e.appFn!.appArg! | return none
+        let some b ← evalNatVal? e.appArg! | return none
+        return some (a + b)
+      if e.isAppOfArity ``Nat.mul 2 then
+        let some a ← evalNatVal? e.appFn!.appArg! | return none
+        let some b ← evalNatVal? e.appArg! | return none
+        return some (a * b)
+      return none
+
+private meta def evalOpCostLit? (opsExpr opExpr : Lean.Expr) : Lean.Meta.MetaM (Option Nat) := do
+  let costApp ← mkAppM ``Ops.cost #[opsExpr, opExpr]
+  match ← evalNatVal? costApp with
+  | some n => return if n > 0 then some n else none
+  | none => return none
+
+private meta def natLitVal? (e : Lean.Expr) : Option Nat :=
+  match e.cleanupAnnotations with
+  | .lit (.natVal n) => some n
+  | _ => none
+
+private meta def matchCostHint? (hints : Array CostHint) (isComp : Bool) (t : Lean.Expr) :
+    Lean.Meta.MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let tHead? := t.getAppFn.constName?
+  for h in hints do
+    if h.isComp == isComp then
+      if h.target.getAppFn.constName? != tHead? then continue
+      let st ← Lean.saveState
+      if (← withTransparency .default <| isDefEq h.target t) then
+        return some (← Lean.instantiateMVars h.lb, ← Lean.instantiateMVars h.proof)
+      Lean.restoreState st
+  return none
+
+private meta def tryUnfoldHead? (unfolds : Array Lean.Name) (t : Lean.Expr) :
+    Lean.Meta.MetaM (Option Lean.Expr) := do
+  let fn := t.getAppFn
+  if let .const nm _ := fn then
+    if unfolds.contains nm || costDefaultUnfolds.contains nm then
+      if let some u ← unfoldDefinition? t then
+        return some (Lean.Expr.headBeta u)
+  return none
+
+private meta def applyCostLem (lem : Lean.Name) (target : Lean.Expr) (isComp : Bool)
+    (subProofs : Array Lean.Expr) : Lean.Meta.MetaM (Lean.Expr × Lean.Expr) := do
+  let costFn := if isComp then ``Comp.cost else ``Expr.cost
+  let lbM ← mkFreshExprMVar (Lean.mkConst ``Nat)
+  let expectedTy ← mkAppM ``LE.le #[lbM, ← mkAppM costFn #[target]]
+  let m ← mkFreshExprMVar expectedTy
+  let subGoals ← m.mvarId!.applyConst lem
+  let proofGoals ← subGoals.filterM fun g => do isProp (← g.getType)
+  if proofGoals.length != subProofs.size then
+    throwError "cost_lb_walk: lemma {lem} expected {proofGoals.length} proof subgoals, got {subProofs.size}"
+  for (sg, sp) in proofGoals.zip subProofs.toList do
+    let sgTy ← sg.getType
+    let spTy ← inferType sp
+    if !(← isDefEq sgTy spTy) then
+      throwError "cost_lb_walk: lemma {lem} subgoal type mismatch:\n  {sgTy}\nvs\n  {spTy}"
+    sg.assign sp
+  return (← Lean.instantiateMVars lbM, ← Lean.instantiateMVars m)
+
+private meta partial def normCostHead (unfolds : Array Lean.Name) (unfoldSelf : Bool) (t : Lean.Expr) :
+    Lean.Meta.MetaM Lean.Expr := do
+  let cur := t.headBeta.cleanupAnnotations
+  if let .letE _ _ v b _ := cur then
+    return ← normCostHead unfolds unfoldSelf (b.instantiate1 v)
+  if cur.isApp && cur.getAppFn.isLet then
+    let .letE _ _ v b _ := cur.getAppFn | return cur
+    let rebuilt := Lean.mkAppN (b.instantiate1 v) cur.getAppArgs
+    return ← normCostHead unfolds unfoldSelf rebuilt
+  if cur.isProj then
+    if let some r ← Lean.Meta.reduceProj? cur then
+      return ← normCostHead unfolds unfoldSelf r
+    let .proj sName idx s := cur | return cur
+    let s' ← normCostHead unfolds true s
+    if s' != s then
+      let rebuilt := Lean.Expr.proj sName idx s'
+      if let some r ← Lean.Meta.reduceProj? rebuilt then
+        return ← normCostHead unfolds unfoldSelf r
+      return rebuilt
+    return cur
+  if cur.isApp && cur.getAppFn.isProj then
+    if let some r ← Lean.Meta.reduceProj? cur.getAppFn then
+      return ← normCostHead unfolds unfoldSelf (Lean.mkAppN r cur.getAppArgs)
+    let .proj sName idx s := cur.getAppFn | return cur
+    let s' ← normCostHead unfolds true s
+    if s' != s then
+      let rebuiltProj := Lean.Expr.proj sName idx s'
+      if let some r ← Lean.Meta.reduceProj? rebuiltProj then
+        return ← normCostHead unfolds unfoldSelf (Lean.mkAppN r cur.getAppArgs)
+      return Lean.mkAppN rebuiltProj cur.getAppArgs
+    return cur
+  let mut cur := cur
+  if let .const nm _ := cur.getAppFn then
+    if let some info ← Lean.getProjectionFnInfo? nm then
+      let args := cur.getAppArgs
+      if info.numParams < args.size then
+        let s := args[info.numParams]!
+        let s' ← normCostHead unfolds true s
+        let rebuilt := if s' != s then Lean.mkAppN cur.getAppFn (args.set! info.numParams s') else cur
+        if let some u ← unfoldDefinition? rebuilt then
+          let u := u.headBeta.cleanupAnnotations
+          if u.isProj then
+            if let some r ← Lean.Meta.reduceProj? u then
+              return ← normCostHead unfolds unfoldSelf r
+          else if u.isApp && u.getAppFn.isProj then
+            if let some r ← Lean.Meta.reduceProj? u.getAppFn then
+              return ← normCostHead unfolds unfoldSelf (Lean.mkAppN r u.getAppArgs)
+          else if u != cur && u != rebuilt then
+            return ← normCostHead unfolds unfoldSelf u
+        cur := rebuilt
+    if unfoldSelf then
+      if let some u ← tryUnfoldHead? unfolds cur then
+        let u := u.cleanupAnnotations
+        if u != cur then
+          return ← normCostHead unfolds true u
+      else if (← Lean.isReducible nm) then
+        if let some u ← unfoldDefinition? cur then
+          let u := u.headBeta.cleanupAnnotations
+          if u != cur then
+            return ← normCostHead unfolds true u
+  return cur
+
+mutual
+
+private meta partial def synthExprCostLB (hints : Array CostHint) (unfolds : Array Lean.Name)
+    (e : Lean.Expr) : Lean.Meta.MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let e ← normCostHead unfolds false e
+  if let some res ← matchCostHint? hints false e then return some res
+  if let some u ← tryUnfoldHead? unfolds e then
+    return ← synthExprCostLB hints unfolds u
+  let fn := e.getAppFn
+  let args := e.getAppArgs
+  let .const nm _ := fn | return none
+  if nm == ``Expr.op && args.size == 5 then
+    let opsE := args[1]!
+    let opE := args[3]!
+    let argE := args[4]!
+    let rArg ← synthExprCostLB hints unfolds argE
+    let k? ← evalOpCostLit? opsE opE
+    match rArg, k? with
+    | none, none => return none
+    | none, some k =>
+        let kE := Lean.mkNatLit k
+        let costApp ← mkAppM ``Ops.cost #[opsE, opE]
+        let hLe ← Lean.Meta.mkExpectedTypeHint (← mkAppM ``Nat.le_refl #[kE])
+          (← mkAppM ``LE.le #[kE, costApp])
+        return some (← applyCostLem ``costLB_e_op_of e false #[hLe])
+    | some (_, pa), none =>
+        return some (← applyCostLem ``costLB_e_op_arg e false #[pa])
+    | some (_, pa), some k =>
+        let kE := Lean.mkNatLit k
+        let costApp ← mkAppM ``Ops.cost #[opsE, opE]
+        let hLe ← Lean.Meta.mkExpectedTypeHint (← mkAppM ``Nat.le_refl #[kE])
+          (← mkAppM ``LE.le #[kE, costApp])
+        return some (← applyCostLem ``costLB_e_op_add e false #[pa, hLe])
+  else if nm == ``castExpr && args.size >= 1 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_e_castExpr e false #[p])
+    return none
+  else if nm == ``liftE2EExpr && args.size >= 1 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_e_liftE2EExpr e false #[p])
+    return none
+  else if nm == ``Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter.liftE2EExpr && args.size >= 1 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_e_liftE2EExprDr e false #[p])
+    return none
+  else if nm == ``Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter.castExprTy && args.size >= 1 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_e_castExprTy e false #[p])
+    return none
+  else if nm == ``Computational.Proofs.E2E.Dsl.HaltedDrSessionSimAux.appLiftE && args.size >= 2 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args[args.size - 2]! then
+      return some (← applyCostLem ``costLB_e_appLiftE e false #[p])
+    return none
+  else if nm == ``Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renExpr && args.size >= 1 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_e_renExpr e false #[p])
+    return none
+  else if nm == ``Expr.not && args.size >= 1 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_e_not e false #[p])
+    return none
+  else if nm == ``Expr.fst && args.size >= 1 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_e_fst e false #[p])
+    return none
+  else if nm == ``Expr.snd && args.size >= 1 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_e_snd e false #[p])
+    return none
+  else if nm == ``Expr.inl && args.size >= 1 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_e_inl e false #[p])
+    return none
+  else if nm == ``Expr.inr && args.size >= 1 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_e_inr e false #[p])
+    return none
+  else if nm == ``Expr.some && args.size >= 1 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_e_some e false #[p])
+    return none
+  else if nm == ``Expr.len && args.size >= 1 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_e_len e false #[p])
+    return none
+  else if (nm == ``Expr.pair || nm == ``Expr.and || nm == ``Expr.eqN || nm == ``Expr.cons || nm == ``Expr.letE) then
+    let n := args.size
+    if n < 2 then return none
+    let r1 ← synthExprCostLB hints unfolds args[n - 2]!
+    let r2 ← synthExprCostLB hints unfolds args[n - 1]!
+    let (lNm, rNm, bNm) :=
+      if nm == ``Expr.pair then (``costLB_e_pair_l, ``costLB_e_pair_r, ``costLB_e_pair)
+      else if nm == ``Expr.and then (``costLB_e_and_l, ``costLB_e_and_r, ``costLB_e_and)
+      else if nm == ``Expr.eqN then (``costLB_e_eqN_l, ``costLB_e_eqN_r, ``costLB_e_eqN)
+      else if nm == ``Expr.cons then (``costLB_e_cons_l, ``costLB_e_cons_r, ``costLB_e_cons)
+      else (``costLB_e_letE_l, ``costLB_e_letE_r, ``costLB_e_letE)
+    match r1, r2 with
+    | none, none => return none
+    | some (_, p), none => return some (← applyCostLem lNm e false #[p])
+    | none, some (_, p) => return some (← applyCostLem rNm e false #[p])
+    | some (_, p1), some (_, p2) => return some (← applyCostLem bNm e false #[p1, p2])
+  else if (nm == ``Expr.ite || nm == ``Expr.caseOpt || nm == ``Expr.caseSum) then
+    let n := args.size
+    if n < 3 then return none
+    let rc ← synthExprCostLB hints unfolds args[n - 3]!
+    let r1 ← synthExprCostLB hints unfolds args[n - 2]!
+    let r2 ← synthExprCostLB hints unfolds args[n - 1]!
+    let (eNm, lNm, rNm, maxNm) :=
+      if nm == ``Expr.ite then (``costLB_e_ite_c, ``costLB_e_ite_l, ``costLB_e_ite_r, ``costLB_e_ite_max)
+      else if nm == ``Expr.caseOpt then (``costLB_e_caseOpt_e, ``costLB_e_caseOpt_n, ``costLB_e_caseOpt_s, ``costLB_e_caseOpt_max)
+      else (``costLB_e_caseSum_e, ``costLB_e_caseSum_l, ``costLB_e_caseSum_r, ``costLB_e_caseSum_max)
+    match rc, r1, r2 with
+    | none, none, none => return none
+    | some (_, pe), none, none => return some (← applyCostLem eNm e false #[pe])
+    | none, some (_, p1), none => return some (← applyCostLem lNm e false #[p1])
+    | none, none, some (_, p2) => return some (← applyCostLem rNm e false #[p2])
+    | none, some (m1, p1), some (m2, p2) =>
+        match natLitVal? m1, natLitVal? m2 with
+        | some n1, some n2 =>
+            if n1 ≥ n2 then return some (← applyCostLem lNm e false #[p1])
+            else return some (← applyCostLem rNm e false #[p2])
+        | _, _ =>
+            let p0 ← mkAppM ``Nat.zero_le #[← mkAppM ``Expr.cost #[args[n - 3]!]]
+            return some (← applyCostLem maxNm e false #[p0, p1, p2])
+    | some (_, pe), b1, b2 =>
+        let p1 ← match b1 with
+          | some (_, p) => pure p
+          | none => mkAppM ``Nat.zero_le #[← mkAppM ``Expr.cost #[args[n - 2]!]]
+        let p2 ← match b2 with
+          | some (_, p) => pure p
+          | none => mkAppM ``Nat.zero_le #[← mkAppM ``Expr.cost #[args[n - 1]!]]
+        return some (← applyCostLem maxNm e false #[pe, p1, p2])
+  else if (nm == ``Expr.findB || nm == ``Expr.anyB || nm == ``Expr.mapB) then
+    let n := args.size
+    if n < 3 then return none
+    let rL ← synthExprCostLB hints unfolds args[n - 2]!
+    let rP ← synthExprCostLB hints unfolds args[n - 1]!
+    match rL, rP with
+    | none, none => return none
+    | _, some (_, pp) =>
+        if nm == ``Expr.mapB then
+          return some (← applyCostLem ``costLB_e_mapB_f e false #[pp])
+        else
+          match rL with
+          | none =>
+              let lem := if nm == ``Expr.findB then ``costLB_e_findB_p else ``costLB_e_anyB_p
+              return some (← applyCostLem lem e false #[pp])
+          | some (_, pl) =>
+              let lem := if nm == ``Expr.findB then ``costLB_e_findB else ``costLB_e_anyB
+              return some (← applyCostLem lem e false #[pl, pp])
+    | some _, none => return none
+  else if nm == ``Expr.foldrB && args.size >= 4 then
+    let n := args.size
+    if let some (_, pf) ← synthExprCostLB hints unfolds args[n - 1]! then
+      return some (← applyCostLem ``costLB_e_foldrB_f e false #[pf])
+    return none
+  return none
+
+private meta partial def synthCompCostLB (hints : Array CostHint) (unfolds : Array Lean.Name)
+    (c : Lean.Expr) : Lean.Meta.MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let c ← normCostHead unfolds false c
+  if let some res ← matchCostHint? hints true c then return some res
+  if let some u ← tryUnfoldHead? unfolds c then
+    return ← synthCompCostLB hints unfolds u
+  let fn := c.getAppFn
+  let args := c.getAppArgs
+  let .const nm _ := fn | return none
+  if nm == ``Comp.ret && args.size >= 1 then
+    if let some (_, pe) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_c_ret c true #[pe])
+    return none
+  else if nm == ``Comp.bind && args.size >= 2 then
+    let n := args.size
+    let r1 ← synthCompCostLB hints unfolds args[n - 2]!
+    let r2 ← synthCompCostLB hints unfolds args[n - 1]!
+    match r1, r2 with
+    | none, none => return none
+    | some (_, p), none => return some (← applyCostLem ``costLB_c_bind_l c true #[p])
+    | none, some (_, p) => return some (← applyCostLem ``costLB_c_bind_r c true #[p])
+    | some (_, p1), some (_, p2) => return some (← applyCostLem ``costLB_c_bind c true #[p1, p2])
+  else if (nm == ``Comp.ite || nm == ``Comp.caseOpt || nm == ``Comp.caseSum) && args.size >= 3 then
+    let n := args.size
+    let re ← synthExprCostLB hints unfolds args[n - 3]!
+    let r1 ← synthCompCostLB hints unfolds args[n - 2]!
+    let r2 ← synthCompCostLB hints unfolds args[n - 1]!
+    let (eNm, lNm, rNm, elNm, erNm, maxNm) :=
+      if nm == ``Comp.ite then
+        (``costLB_c_ite_b, ``costLB_c_ite_c, ``costLB_c_ite_d, ``costLB_c_ite_b_c, ``costLB_c_ite_b_d, ``costLB_c_ite_max)
+      else if nm == ``Comp.caseOpt then
+        (``costLB_c_caseOpt_e, ``costLB_c_caseOpt_n, ``costLB_c_caseOpt_s, ``costLB_c_caseOpt_e_n, ``costLB_c_caseOpt_e_s, ``costLB_c_caseOpt_max)
+      else
+        (``costLB_c_caseSum_e, ``costLB_c_caseSum_l, ``costLB_c_caseSum_r, ``costLB_c_caseSum_e_l, ``costLB_c_caseSum_e_r, ``costLB_c_caseSum_max)
+    match re, r1, r2 with
+    | none, none, none => return none
+    | some (_, pe), none, none => return some (← applyCostLem eNm c true #[pe])
+    | none, some (_, p1), none => return some (← applyCostLem lNm c true #[p1])
+    | none, none, some (_, p2) => return some (← applyCostLem rNm c true #[p2])
+    | some (_, pe), some (_, p1), none => return some (← applyCostLem elNm c true #[pe, p1])
+    | some (_, pe), none, some (_, p2) => return some (← applyCostLem erNm c true #[pe, p2])
+    | none, some (m1, p1), some (m2, p2) =>
+        match natLitVal? m1, natLitVal? m2 with
+        | some n1, some n2 =>
+            if n1 ≥ n2 then return some (← applyCostLem lNm c true #[p1])
+            else return some (← applyCostLem rNm c true #[p2])
+        | _, _ =>
+            let p0 ← mkAppM ``Nat.zero_le #[← mkAppM ``Expr.cost #[args[n - 3]!]]
+            return some (← applyCostLem maxNm c true #[p0, p1, p2])
+    | some (_, pe), some (_, p1), some (_, p2) =>
+        return some (← applyCostLem maxNm c true #[pe, p1, p2])
+  else if nm == ``Comp.sample && args.size >= 1 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_c_sample_e c true #[p])
+    return none
+  else if nm == ``Comp.query && args.size >= 1 then
+    if let some (_, p) ← synthExprCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_c_query_e c true #[p])
+    return none
+  else if (nm == ``Comp.findM || nm == ``Comp.anyM || nm == ``Comp.mapM) && args.size >= 3 then
+    let n := args.size
+    if let some (_, pp) ← synthCompCostLB hints unfolds args[n - 1]! then
+      let lem := if nm == ``Comp.findM then ``costLB_c_findM_p
+                 else if nm == ``Comp.anyM then ``costLB_c_anyM_p
+                 else ``costLB_c_mapM_f
+      return some (← applyCostLem lem c true #[pp])
+    return none
+  else if nm == ``castComp && args.size >= 1 then
+    if let some (_, p) ← synthCompCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_c_castComp c true #[p])
+    return none
+  else if nm == ``wk1Comp && args.size >= 1 then
+    if let some (_, p) ← synthCompCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_c_wk1Comp c true #[p])
+    return none
+  else if nm == ``Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp && args.size >= 1 then
+    if let some (_, p) ← synthCompCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_c_renComp c true #[p])
+    return none
+  else if nm == ``liftSessionComp && args.size >= 1 then
+    if let some (_, p) ← synthCompCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_c_liftSessionComp c true #[p])
+    return none
+  else if nm == ``Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter.liftE2ECoinComp && args.size >= 1 then
+    if let some (_, p) ← synthCompCostLB hints unfolds args.back! then
+      return some (← applyCostLem ``costLB_c_liftE2ECoinComp c true #[p])
+    return none
+  else if nm == ``lift1Comp && args.size >= 2 then
+    let n := args.size
+    let re ← synthExprCostLB hints unfolds args[n - 2]!
+    let rb ← synthCompCostLB hints unfolds args[n - 1]!
+    match re, rb with
+    | _, none => return none
+    | none, some (_, pb) => return some (← applyCostLem ``costLB_c_lift1Comp_b c true #[pb])
+    | some (_, pe), some (_, pb) => return some (← applyCostLem ``costLB_c_lift1Comp_both c true #[pe, pb])
+  return none
+
+end
+
+private meta partial def runCostLbWalkOne (g : Lean.MVarId) (extraHints : Array Lean.Expr)
+    (unfolds : Array Lean.Name) : TacticM Unit := do
+  let ty ← g.withContext do Lean.instantiateMVars (← g.getType)
+  let ty := ty.cleanupAnnotations
+  if !ty.isAppOfArity ``LE.le 4 then
+    throwError "cost_lb_walk: expected `L ≤ _.cost`, got {ty}"
+  let rhs := ty.getAppArgs[3]!.cleanupAnnotations
+  if rhs.isAppOfArity ``Min.min 4 then
+    let [g1, g2] ← g.applyConst ``le_min | throwError "cost_lb_walk: `le_min` failed"
+    runCostLbWalkOne g1 extraHints unfolds
+    runCostLbWalkOne g2 extraHints unfolds
+    return
+  let synthRes ← g.withContext do
+    let normHint (ch : CostHint) : Lean.Meta.MetaM CostHint := do
+      return { ch with target := ← normCostHead unfolds false ch.target }
+    let mut hints : Array CostHint := #[]
+    for hE in extraHints do
+      if let some ch ← extractCostHint? hE then hints := hints.push (← normHint ch)
+    for ldecl in ← Lean.MonadLCtx.getLCtx do
+      if !ldecl.isImplementationDetail then
+        if let some ch ← extractCostHint? (Lean.Expr.fvar ldecl.fvarId) then
+          hints := hints.push (← normHint ch)
+    if rhs.isAppOf ``Comp.cost then
+      synthCompCostLB hints unfolds rhs.getAppArgs.back!
+    else if rhs.isAppOf ``Expr.cost then
+      synthExprCostLB hints unfolds rhs.getAppArgs.back!
+    else
+      throwError "cost_lb_walk: expected `Comp.cost` or `Expr.cost` on RHS, got {rhs}"
+  let some (lb, prf) := synthRes
+    | throwError "cost_lb_walk: could not synthesize positive cost lower bound for {rhs}"
+  let gArith ← g.withContext do
+    let lhs := ty.getAppArgs[2]!
+    let arithTy ← mkAppM ``LE.le #[lhs, lb]
+    let m ← mkFreshExprMVar arithTy
+    let full ← mkAppM ``le_trans #[m, prf]
+    g.assign full
+    pure m.mvarId!
+  setGoals [gArith]
+  evalTactic (← `(tactic| dynx_arith))
+  let rem ← getGoals
+  if !rem.isEmpty then
+    throwError "cost_lb_walk: arithmetic closer left {rem.length} unsolved goal(s)"
+
+private meta def runCostLbWalkArgs (us? : Option (Array Lean.Ident))
+    (hs? : Option (Array Lean.Term)) : TacticM Unit := do
+  let g :: rest ← getGoals | throwNoGoalsToBeSolved
+  let unfolds ← g.withContext do
+    match us? with
+    | none => pure #[]
+    | some arr =>
+        let mut out : Array Lean.Name := #[]
+        for id in arr do
+          out := out.push (← Lean.realizeGlobalConstNoOverload id)
+        pure out
+  let extraHints ← g.withContext do
+    match hs? with
+    | none => pure #[]
+    | some arr =>
+        let mut out : Array Lean.Expr := #[]
+        for t in arr do
+          out := out.push (← elabTerm t none)
+        pure out
+  runCostLbWalkOne g extraHints unfolds
+  setGoals rest
+
+/-- Structural bottom-up `Comp.cost` / `Expr.cost` lower-bound synthesizer. Supports `min`
+splitting, selective head unfolding (`unfold [d1, ...]`), and user/local hints (`[h1, ...]`). -/
+syntax (name := costLbWalkTac) "cost_lb_walk"
+  (ppSpace "unfold" "[" ident,* "]")?
+  (ppSpace "[" term,* "]")? : tactic
+
+elab_rules : tactic
+  | `(tactic| cost_lb_walk) => runCostLbWalkArgs none none
+  | `(tactic| cost_lb_walk [$hs,*]) => runCostLbWalkArgs none (some hs.getElems)
+  | `(tactic| cost_lb_walk unfold [$us,*]) => runCostLbWalkArgs (some us.getElems) none
+  | `(tactic| cost_lb_walk unfold [$us,*] [$hs,*]) =>
+      runCostLbWalkArgs (some us.getElems) (some hs.getElems)
+
+end MetaAutomation
+
+/-! ## §4A. Guarded `exactX` Bound for `Rp.finish` / `Rp'.finish` (`prefix_XF_le`, `prefix_XF_trackAInv_le`) -/
 
 section FreshnessPt
 variable {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt]
@@ -1576,367 +3604,126 @@ private theorem espec_isHonestUncorruptedPeerSomeE
     (qcs : PrefixLiftQueryCodecSpec ℓ MP w (hwPos hWin) capS)
     (hPow8 : Pow8CodecOK MP hWin qcs)
     {Γ : List (Ty (e2eSig ℓ))}
-    (principalsE : E2EExprB ℓ MP Γ
-      (.list (.prod .nat e2ePrincipalEntryTy)))
-    (pkE : E2EExprB ℓ MP Γ
-      (CryptoVerification.E2E.Costed.PB 32))
+    (principalsE : E2EExpr ℓ MP Γ (.list (.prod .nat e2ePrincipalEntryTy)))
+    (pkE : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.PB 32))
     (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hqf_p : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) principalsE) = true)
-    (hwk_p : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) principalsE) ρ = 0)
-    (hprin : ∀ e ∈ (liftE2EExpr (Pt := Pt)
-        principalsE).eval ρ, e.2.2.1.length ≤ 32)
-    (hqf_pk : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) pkE) = true)
-    (hwk_pk : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) pkE) ρ = 0)
+    (hof_p : OpFreeExpr (liftE2EExpr (Pt := Pt) principalsE) = true)
+    (hprin : ∀ e ∈ (liftE2EExpr (Pt := Pt) principalsE).eval ρ, e.2.2.1.length ≤ 32)
+    (hof_pk : OpFreeExpr (liftE2EExpr (Pt := Pt) pkE) = true)
     (hpk : ((liftE2EExpr (Pt := Pt) pkE).eval ρ).length ≤ 32) :
-    ESpecE2E ℓ w MP hWin qcs
-      (liftE2EExpr (Pt := Pt)
-        (isHonestUncorruptedPeerSomeE nId principalsE pkE))
+    ESpecE2E ℓ w MP hWin qcs (isHonestUncorruptedPeerSomeE nId principalsE pkE)
       ρ (fun _ => True) (2010000 * nId + 2010000) := by
-  let tPE := liftTy (ℓ := ℓ) (Pt := Pt)
-    (.prod .nat e2ePrincipalEntryTy)
-  dsimp only [isHonestUncorruptedPeerSomeE, eLet, eCaseOpt, eFind, peIkPk, peCorr,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v, Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.wk,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.refl,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.step, e2eCryptoOp, e2ePureOp]
-  simp only [liftE2EExpr, castExpr_pow8_cod, castExpr_pow8_dom, castExpr_pbytesEq_cod]
-  dsimp only [liftE2EOp, liftPureOp]
-  refine WSpec.mono
-    (espec_letE
-      (Qx := fun (pp : List tPE.denote × SignalPqxdh.Bytes) =>
-        (∀ e ∈ pp.1, e.2.2.1.length ≤ 32) ∧ pp.2.length ≤ 32)
-      (Bx := 2000000) (Bb := 2003500 * nId)
-      (WSpec.mono
-        (espec_pair
-          (espec_qFree (Q := fun (xs : List tPE.denote) => ∀ e ∈ xs, e.2.2.1.length ≤ 32)
-            (B := 0) _ ρ hqf_p hprin hwk_p.le)
-          (espec_pow8_32 ℓ w MP hWin qcs hPow8 _ ρ (Ba := 0)
-            (espec_qFree (Q := fun (v : SignalPqxdh.Bytes) => v.length ≤ 32)
-              (B := 0) _ ρ hqf_pk hpk hwk_pk.le))
-          (fun _ _ h1 h2 => ⟨h1, h2⟩))
-        (fun x hx => hx) (by omega))
-      (fun pp hpp =>
-        WSpec.mono
-          (espec_caseOpt
-            (Qe := fun _ => True) (Q := fun _ => True) (Be := 2003500 * nId) (B := 0)
-            (WSpec.mono
-              (espec_findB nId (Ql := fun (xs : List tPE.denote) => ∀ e ∈ xs, e.2.2.1.length ≤ 32)
-                (Q := fun _ => True) (Bl := 0) (Bp := 2003500)
-                (espec_qFree (B := 0) (.fst (.var .zero)) (.cons pp ρ) rfl hpp.1 le_rfl)
-                (fun xs hxs pe hpe =>
-                  WSpec.mono
-                    (espec_pbytesEq_short ℓ w MP hWin qcs 32 32 _ (.cons pe (.cons pp ρ))
-                      (Ba := 0 + (0 + 2000000)) (cap := 32)
-                      (espec_pair
-                        (espec_qFree (Q := fun (v : SignalPqxdh.Bytes) => v.length ≤ 32)
-                          (B := 0) (.snd (.var (.succ .zero))) (.cons pe (.cons pp ρ)) rfl hpp.2 le_rfl)
-                        (espec_pow8_32 ℓ w MP hWin qcs hPow8 _ (.cons pe (.cons pp ρ)) (Ba := 0)
-                          (espec_qFree (Q := fun (v : SignalPqxdh.Bytes) => v.length ≤ 32)
-                            (B := 0) (.fst (.snd (.snd (.var .zero)))) (.cons pe (.cons pp ρ)) rfl
-                            (hxs pe (List.mem_of_mem_take hpe)) le_rfl))
-                        (fun u _ hu _ => (Nat.min_le_left _ _).trans hu))
-                      (by decide))
-                    (fun _ _ => trivial) (by omega))
-                (fun _ _ => ⟨trivial, fun _ _ => trivial⟩))
-              (fun _ _ => trivial) (by omega))
-            (fun _ => espec_qFree (B := 0) (.bool false) (.cons pp ρ) rfl trivial le_rfl)
-            (fun pe _ => espec_qFree (B := 0) (.not (.snd (.snd (.snd (.snd (.snd (.var .zero)))))))
-              (.cons pe (.cons pp ρ)) rfl trivial le_rfl))
-          (fun _ _ => trivial) (by omega)))
-    (fun _ _ => trivial) (by omega)
+  unfold isHonestUncorruptedPeerSomeE
+  apply especE2E_le
+  · apply especE2E_eLet
+    · exact especE2E_pairConj
+        (especE2E_opFree_list hof_p hprin)
+        (especE2E_pow8_tight hPow8 (especE2E_opFree hof_pk hpk))
+    · rintro pp ⟨h1, h2⟩
+      apply especE2E_eCaseOpt_max
+      · apply especE2E_eFind_opFree nId rfl
+        intro pe hpe
+        exact especE2E_pbytesEq_pair_left 32 32 (cap := 32) (by decide)
+          (especE2E_opFree rfl h2)
+          (especE2E_pow8_tight hPow8 (especE2E_opFree rfl (h1 pe (List.mem_of_mem_take hpe))))
+      · exact fun _ => especE2E_opFree_true
+      · exact fun _ _ => especE2E_opFree_true
+  · dynx_arith
 
 private theorem espec_isSpkRevealedE
     (ℓ w nSpk : ℕ) (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w) {capS : ℕ}
     (qcs : PrefixLiftQueryCodecSpec ℓ MP w (hwPos hWin) capS)
     (hPow8 : Pow8CodecOK MP hWin qcs)
     {Γ : List (Ty (e2eSig ℓ))}
-    (spkBundlesE : E2EExprB ℓ MP Γ
-      (.list (.prod (.prod .nat .nat)
-        e2eSpkBundleEntryTy)))
-    (pkE : E2EExprB ℓ MP Γ
-      (CryptoVerification.E2E.Costed.PB 32))
+    (spkBundlesE : E2EExpr ℓ MP Γ (.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)))
+    (pkE : E2EExpr ℓ MP Γ (CryptoVerification.E2E.Costed.PB 32))
     (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hqf_b : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) spkBundlesE) = true)
-    (hwk_b : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) spkBundlesE) ρ = 0)
-    (hspk : ∀ e ∈ (liftE2EExpr (Pt := Pt)
-        spkBundlesE).eval ρ, e.2.2.1.length ≤ 32)
-    (hqf_pk : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) pkE) = true)
-    (hwk_pk : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) pkE) ρ = 0)
+    (hof_b : OpFreeExpr (liftE2EExpr (Pt := Pt) spkBundlesE) = true)
+    (hspk : ∀ e ∈ (liftE2EExpr (Pt := Pt) spkBundlesE).eval ρ, e.2.2.1.length ≤ 32)
+    (hof_pk : OpFreeExpr (liftE2EExpr (Pt := Pt) pkE) = true)
     (hpk : ((liftE2EExpr (Pt := Pt) pkE).eval ρ).length ≤ 32) :
-    ESpecE2E ℓ w MP hWin qcs
-      (liftE2EExpr (Pt := Pt)
-        (isSpkRevealedE nSpk spkBundlesE pkE))
+    ESpecE2E ℓ w MP hWin qcs (isSpkRevealedE nSpk spkBundlesE pkE)
       ρ (fun _ => True) (2010000 * nSpk + 2010000) := by
-  let tBE := liftTy (ℓ := ℓ) (Pt := Pt)
-    (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)
-  dsimp only [isSpkRevealedE, eLet, eAny, beRev, beSpkPk,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v, Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.wk,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.refl,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.step, e2eCryptoOp, e2ePureOp]
-  simp only [liftE2EExpr, castExpr_pow8_cod, castExpr_pow8_dom, castExpr_pbytesEq_cod]
-  dsimp only [liftE2EOp, liftPureOp]
-  refine WSpec.mono
-    (espec_letE
-      (Qx := fun (bp : List tBE.denote × SignalPqxdh.Bytes) =>
-        (∀ e ∈ bp.1, e.2.2.1.length ≤ 32) ∧ bp.2.length ≤ 32)
-      (Bx := 2000000) (Bb := 2003500 * nSpk)
-      (WSpec.mono
-        (espec_pair
-          (espec_qFree (Q := fun (xs : List tBE.denote) => ∀ e ∈ xs, e.2.2.1.length ≤ 32)
-            (B := 0) _ ρ hqf_b hspk hwk_b.le)
-          (espec_pow8_32 ℓ w MP hWin qcs hPow8 _ ρ
-            (espec_qFree (Q := fun (v : SignalPqxdh.Bytes) => v.length ≤ 32)
-              (B := 0) _ ρ hqf_pk hpk hwk_pk.le))
-          (fun _ _ h1 h2 => ⟨h1, h2⟩))
-        (fun x hx => hx) (by omega))
-      (fun bp hbp =>
-        WSpec.mono
-          (espec_anyB nSpk (Ql := fun (xs : List tBE.denote) => ∀ e ∈ xs, e.2.2.1.length ≤ 32)
-            (Bl := 0) (Bp := 2003500)
-            (espec_qFree (B := 0) (.fst (.var .zero)) (.cons bp ρ) rfl hbp.1 le_rfl)
-            (fun xs hxs be hbe =>
-              WSpec.mono
-                (espec_and (Q := fun _ => True)
-                  (espec_qFree (Q := fun _ => True) (B := 0)
-                    (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.var .zero))))))))
-                    (.cons be (.cons bp ρ)) rfl trivial le_rfl)
-                  (espec_pbytesEq_short ℓ w MP hWin qcs 32 32 _ (.cons be (.cons bp ρ)) (cap := 32)
-                    (espec_pair
-                      (espec_pow8_32 ℓ w MP hWin qcs hPow8 _ (.cons be (.cons bp ρ))
-                        (espec_qFree (Q := fun (v : SignalPqxdh.Bytes) => v.length ≤ 32)
-                          (B := 0) (.fst (.snd (.snd (.var .zero)))) (.cons be (.cons bp ρ)) rfl
-                          (hxs be (List.mem_of_mem_take hbe)) le_rfl))
-                      (espec_qFree (Q := fun (v : SignalPqxdh.Bytes) => v.length ≤ 32) (B := 0)
-                        (.snd (.var (.succ .zero))) (.cons be (.cons bp ρ)) rfl hbp.2 le_rfl)
-                      (fun u _ hu _ => (Nat.min_le_left _ _).trans hu))
-                    (by decide))
-                  (fun _ _ _ _ => trivial))
-                (fun _ _ => trivial) (by omega)))
-          (fun _ _ => trivial) (by omega)))
-    (fun _ _ => trivial) (by omega)
+  unfold isSpkRevealedE
+  apply especE2E_le
+  · apply especE2E_eLet
+    · exact especE2E_pairConj
+        (especE2E_opFree_list hof_b hspk)
+        (especE2E_pow8_tight hPow8 (especE2E_opFree hof_pk hpk))
+    · rintro bp ⟨h1, h2⟩
+      apply especE2E_eAny_opFree nSpk rfl
+      intro be hbe
+      exact especE2E_andT especE2E_opFree_true
+        (especE2E_pbytesEq_pair_left 32 32 (cap := 32) (by decide)
+          (especE2E_pow8_tight hPow8 (especE2E_opFree rfl (h1 be (List.mem_of_mem_take hbe))))
+          especE2E_opFree_true)
+  · dynx_arith
 
 private theorem espec_optPow8EqE
     (ℓ w : ℕ) (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w) {capS : ℕ}
     (qcs : PrefixLiftQueryCodecSpec ℓ MP w (hwPos hWin) capS)
     (hPow8 : Pow8CodecOK MP hWin qcs)
     {Γ : List (Ty (e2eSig ℓ))}
-    (aE bE : E2EExprB ℓ MP Γ
-      (.opt (CryptoVerification.E2E.Costed.PB 32)))
+    (aE bE : E2EExpr ℓ MP Γ (.opt (CryptoVerification.E2E.Costed.PB 32)))
     (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hqf_a : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) aE) = true)
-    (hwk_a : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) aE) ρ = 0)
-    (ha : ∀ pk ∈ (liftE2EExpr (Pt := Pt) aE).eval ρ,
-      pk.length ≤ 32)
-    (hqf_b : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) bE) = true)
-    (hwk_b : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) bE) ρ = 0)
-    (hb : ∀ pk ∈ (liftE2EExpr (Pt := Pt) bE).eval ρ,
-      pk.length ≤ 32) :
-    ESpecE2E ℓ w MP hWin qcs
-      (liftE2EExpr (Pt := Pt)
-        (optPow8EqE aE bE))
-      ρ (fun _ => True) 4005000 := by
-  dsimp only [optPow8EqE, isNoneE, eLet, eCaseOpt, Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.wk,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.refl,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.step, e2eCryptoOp, e2ePureOp]
-  simp only [liftE2EExpr, castExpr_pow8_cod, castExpr_pow8_dom, castExpr_pbytesEq_cod]
-  dsimp only [liftE2EOp, liftPureOp]
-  refine WSpec.mono
-    (espec_letE
-      (Qx := fun (ab : Option SignalPqxdh.Bytes × Option SignalPqxdh.Bytes) =>
-        (∀ pk ∈ ab.1, pk.length ≤ 32) ∧ (∀ pk ∈ ab.2, pk.length ≤ 32))
-      (Bx := 0) (Bb := 4003500)
-      (WSpec.mono
-        (espec_pair
-          (espec_qFree (Q := fun (o : Option SignalPqxdh.Bytes) => ∀ pk ∈ o, pk.length ≤ 32) (B := 0)
-            _ ρ hqf_a ha hwk_a.le)
-          (espec_qFree (Q := fun (o : Option SignalPqxdh.Bytes) => ∀ pk ∈ o, pk.length ≤ 32) (B := 0)
-            _ ρ hqf_b hb hwk_b.le)
-          (fun _ _ h1 h2 => ⟨h1, h2⟩))
-        (fun x hx => hx) (by omega))
-      (fun ab hab =>
-        WSpec.mono
-          (espec_caseOpt (Qe := fun (o : Option SignalPqxdh.Bytes) => ∀ pk ∈ o, pk.length ≤ 32)
-            (Be := 0) (B := 4003500)
-            (espec_qFree (B := 0) (.fst (.var .zero)) (.cons ab ρ) rfl hab.1 le_rfl)
-            (fun _ => WSpec.mono
-              (espec_qFree (Q := fun _ => True) (B := 0) _ (.cons ab ρ) rfl trivial (by
-                rcases ab with ⟨_, _ | _⟩ <;> exact le_rfl))
-              (fun _ _ => trivial) (by omega))
-            (fun va hva =>
-              WSpec.mono
-                (espec_caseOpt (Qe := fun (o : Option SignalPqxdh.Bytes) => ∀ pk ∈ o, pk.length ≤ 32)
-                  (Be := 0) (B := 4003500)
-                  (espec_qFree (B := 0) (.snd (.var (.succ .zero))) (.cons va (.cons ab ρ)) rfl hab.2 le_rfl)
-                  (fun _ => WSpec.mono
-                    (espec_qFree (Q := fun _ => True) (B := 0) (.bool false) (.cons va (.cons ab ρ)) rfl trivial le_rfl)
-                    (fun _ _ => trivial) (by omega))
-                  (fun vb hvb =>
-                    WSpec.mono
-                      (espec_pbytesEq_short ℓ w MP hWin qcs 32 32 _
-                        (.cons vb (.cons va (.cons ab ρ))) (cap := 32)
-                        (espec_pair
-                          (espec_pow8_32 ℓ w MP hWin qcs hPow8 _
-                            (.cons vb (.cons va (.cons ab ρ)))
-                            (espec_qFree (Q := fun (v : SignalPqxdh.Bytes) => v.length ≤ 32)
-                              (B := 0) (.var (.succ .zero)) (.cons vb (.cons va (.cons ab ρ))) rfl
-                              (hva va (by simp)) le_rfl))
-                          (espec_pow8_32 ℓ w MP hWin qcs hPow8 _
-                            (.cons vb (.cons va (.cons ab ρ)))
-                            (espec_qFree (Q := fun (v : SignalPqxdh.Bytes) => v.length ≤ 32)
-                              (B := 0) (.var .zero) (.cons vb (.cons va (.cons ab ρ))) rfl
-                              (hvb vb (by simp)) le_rfl))
-                          (fun u _ hu _ => (Nat.min_le_left _ _).trans hu))
-                        (by decide))
-                      (fun _ _ => trivial) (by omega)))
-                (fun _ _ => trivial) (by omega)))
-          (fun _ _ => trivial) (by omega)))
-    (fun _ _ => trivial) (by omega)
+    (hof_a : OpFreeExpr (liftE2EExpr (Pt := Pt) aE) = true)
+    (ha : ∀ pk ∈ (liftE2EExpr (Pt := Pt) aE).eval ρ, pk.length ≤ 32)
+    (hof_b : OpFreeExpr (liftE2EExpr (Pt := Pt) bE) = true)
+    (hb : ∀ pk ∈ (liftE2EExpr (Pt := Pt) bE).eval ρ, pk.length ≤ 32) :
+    ESpecE2E ℓ w MP hWin qcs (optPow8EqE aE bE) ρ (fun _ => True) 4005000 := by
+  unfold optPow8EqE
+  apply especE2E_le
+  · apply especE2E_eLet_opFree (by simp [liftE2EExpr, OpFreeExpr, hof_a, hof_b])
+    apply especE2E_eCaseOpt_opFree rfl (fun _ => especE2E_opFree_true)
+    intro va hva
+    apply especE2E_eCaseOpt_opFree rfl (fun _ => especE2E_opFree_true)
+    intro vb hvb
+    exact especE2E_pbytesEq_pair_left 32 32 (cap := 32) (by decide)
+      (especE2E_pow8_tight hPow8 (especE2E_opFree rfl (ha va hva)))
+      (especE2E_pow8_tight hPow8 (especE2E_opFree rfl (hb vb hvb)))
+  · dynx_arith
 
 private theorem espec_keyIndPartnerE
     (S : Setup) (ℓ w : ℕ) (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w) {capS : ℕ}
     (qcs : PrefixLiftQueryCodecSpec ℓ MP w (hwPos hWin) capS)
     (hPow8 : Pow8CodecOK MP hWin qcs)
     {Γ : List (Ty (e2eSig ℓ))}
-    (sE : E2EExprB ℓ MP Γ
-      (e2eInitiatorEntryTy ℓ S))
-    (rE : E2EExprB ℓ MP Γ
-      (e2eRespEntryTy ℓ S))
+    (sE : E2EExpr ℓ MP Γ (e2eInitiatorEntryTy ℓ S))
+    (rE : E2EExpr ℓ MP Γ (e2eRespEntryTy ℓ S))
     (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hqf_s : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) sE) = true)
-    (hwk_s : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) sE) ρ = 0)
-    (hs : InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt)
-      ((liftE2EExpr (Pt := Pt) sE).eval ρ))
-    (hqf_r : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) rE) = true)
-    (hwk_r : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) rE) ρ = 0)
-    (hr : RespEntryShort (S := S) (ℓ := ℓ) (Pt := Pt)
-      ((liftE2EExpr (Pt := Pt) rE).eval ρ)) :
-    ESpecE2E ℓ w MP hWin qcs
-      (liftE2EExpr (Pt := Pt)
-        (keyIndPartnerE sE rE))
-      ρ (fun _ => True) 16050000 := by
-  let tIE := liftTy (ℓ := ℓ) (Pt := Pt) (e2eInitiatorEntryTy ℓ S)
-  let tRE := liftTy (ℓ := ℓ) (Pt := Pt) (e2eRespEntryTy ℓ S)
-  dsimp only [keyIndPartnerE, eLet, ieHdr, iePeerIk, iePeerSpk, iePeerOpk, iePeerPq, reHdr, reIk,
-    reSpk, reOpk, rePq, hdrIkA, hdrEkA, hdrKemCt, Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.wk,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.refl, e2eCryptoOp, e2ePureOp]
-  simp only [liftE2EExpr, castExpr_pow8_cod, castExpr_pow8_dom, castExpr_pbytesEq_cod]
-  dsimp only [liftE2EOp, liftPureOp]
-  refine WSpec.mono
-    (espec_letE
-      (Qx := fun (sr : tIE.denote × tRE.denote) =>
-        InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) sr.1 ∧
-        RespEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) sr.2)
-      (Bx := 0) (Bb := 16040000)
-      (WSpec.mono
-        (espec_pair
-          (espec_qFree (Q := fun v => InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) v) (B := 0) _ ρ hqf_s hs hwk_s.le)
-          (espec_qFree (Q := fun v => RespEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) v) (B := 0) _ ρ hqf_r hr hwk_r.le)
-          (fun _ _ h1 h2 => ⟨h1, h2⟩))
-        (fun x hx => hx) (by omega))
-      (fun sr ⟨hsr1, hsr2⟩ =>
-        let qf32 : ∀ (e : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
-            (tIE.prod tRE ::
-              liftCtx (Pt := Pt) Γ)
-            (PB 32)),
-            qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) e = true →
-            (e.eval (.cons sr ρ)).length ≤ 32 →
-            exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f e (.cons sr ρ) ≤ 0 →
-            ESpecE2E ℓ w MP hWin qcs
-              e (.cons sr ρ) (fun (v : SignalPqxdh.Bytes) => v.length ≤ 32) 0 :=
-          fun e h1 h2 h3 => espec_qFree (B := 0) e (.cons sr ρ) h1 h2 h3
-        let qfPair : ∀ {k : ℕ+}
-            (e : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
-              (tIE.prod tRE ::
-                liftCtx (Pt := Pt) Γ)
-              ((PB k).prod (PB k))) (cap : ℕ),
-            qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) e = true →
-            min (e.eval (.cons sr ρ)).1.length (e.eval (.cons sr ρ)).2.length ≤ cap →
-            exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f e (.cons sr ρ) ≤ 0 →
-            ESpecE2E ℓ w MP hWin qcs
-              e (.cons sr ρ)
-              (fun (p : SignalPqxdh.Bytes × SignalPqxdh.Bytes) => min p.1.length p.2.length ≤ cap) 0 :=
-          fun e _ h1 h2 h3 => espec_qFree (B := 0) e (.cons sr ρ) h1 h2 h3
-        WSpec.mono
-          (espec_and (Q := fun _ => True)
-            (espec_and (Q := fun _ => True)
-              (espec_and (Q := fun _ => True)
-                (espec_and (Q := fun _ => True)
-                  (espec_and (Q := fun _ => True)
-                    (espec_and (Q := fun _ => True)
-                      (espec_pbytesEq_short ℓ w MP hWin qcs 32 32 _ (.cons sr ρ)
-                        (Ba := (0 + 2000000) + (0 + 2000000)) (cap := 32)
-                        (espec_pair
-                          (espec_pow8_32 ℓ w MP hWin qcs hPow8 _ (.cons sr ρ) (Ba := 0)
-                            (qf32 _ rfl hsr1.2.2.2.2.2.2.1 le_rfl))
-                          (espec_pow8_32 ℓ w MP hWin qcs hPow8 _ (.cons sr ρ) (Ba := 0)
-                            (qf32 _ rfl hsr2.2.2.2.2.1.1 le_rfl))
-                          (fun u _ hu _ => (Nat.min_le_left _ _).trans hu))
-                        (by decide))
-                      (espec_pbytesEq_short ℓ w MP hWin qcs 32 32 _ (.cons sr ρ)
-                        (Ba := (0 + 2000000) + (0 + 2000000)) (cap := 32)
-                        (espec_pair
-                          (espec_pow8_32 ℓ w MP hWin qcs hPow8 _ (.cons sr ρ) (Ba := 0)
-                            (qf32 _ rfl hsr1.1 le_rfl))
-                          (espec_pow8_32 ℓ w MP hWin qcs hPow8 _ (.cons sr ρ) (Ba := 0)
-                            (qf32 _ rfl hsr2.1 le_rfl))
-                          (fun u _ hu _ => (Nat.min_le_left _ _).trans hu))
-                        (by decide))
-                      (fun _ _ _ _ => trivial))
-                    (espec_pbytesEq_short ℓ w MP hWin qcs 32 32 _ (.cons sr ρ)
-                      (Ba := (0 + 2000000) + (0 + 2000000)) (cap := 32)
-                      (espec_pair
-                        (espec_pow8_32 ℓ w MP hWin qcs hPow8 _ (.cons sr ρ) (Ba := 0)
-                          (qf32 _ rfl hsr1.2.1 le_rfl))
-                        (espec_pow8_32 ℓ w MP hWin qcs hPow8 _ (.cons sr ρ) (Ba := 0)
-                          (qf32 _ rfl hsr2.2.1 le_rfl))
-                        (fun u _ hu _ => (Nat.min_le_left _ _).trans hu))
-                      (by decide))
-                    (fun _ _ _ _ => trivial))
-                  (espec_optPow8EqE ℓ w MP hWin qcs hPow8
-                    (iePeerOpk (.fst (.var .zero)))
-                    (reOpk (.snd (.var .zero)))
-                    (Γ := (e2eInitiatorEntryTy ℓ S).prod
-                      (e2eRespEntryTy ℓ S) :: Γ)
-                    (.cons sr ρ) rfl rfl hsr1.2.2.1 rfl rfl hsr2.2.2.1)
-                  (fun _ _ _ _ => trivial))
-                (espec_pbytesEq_short ℓ w MP hWin qcs 32 32 _ (.cons sr ρ) (Ba := 0) (cap := 32)
-                  (qfPair _ 32 rfl ((Nat.min_le_left _ _).trans hsr1.2.2.2.2.2.2.2.1) le_rfl)
-                  (by decide))
-                (fun _ _ _ _ => trivial))
-              (espec_pbytesEq_short ℓ w MP hWin qcs 1568 1568 _ (.cons sr ρ) (Ba := 0) (cap := 1568)
-                (qfPair _ 1568 rfl ((Nat.min_le_right _ _).trans hsr2.2.2.2.1) le_rfl)
-                le_rfl)
-              (fun _ _ _ _ => trivial))
-            (espec_pbytesEq_short ℓ w MP hWin qcs 1568 1568 _ (.cons sr ρ) (Ba := 0) (cap := 1568)
-              (qfPair _ 1568 rfl ((Nat.min_le_left _ _).trans hsr1.2.2.2.2.2.2.2.2) le_rfl)
-              le_rfl)
-            (fun _ _ _ _ => trivial))
-          (fun _ _ => trivial) (by omega)))
-    (fun _ _ => trivial) (by omega)
+    (hof_s : OpFreeExpr (liftE2EExpr (Pt := Pt) sE) = true)
+    (hs : InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) ((liftE2EExpr (Pt := Pt) sE).eval ρ))
+    (hof_r : OpFreeExpr (liftE2EExpr (Pt := Pt) rE) = true)
+    (hr : RespEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) ((liftE2EExpr (Pt := Pt) rE).eval ρ)) :
+    ESpecE2E ℓ w MP hWin qcs (keyIndPartnerE sE rE) ρ (fun _ => True) 16050000 := by
+  unfold keyIndPartnerE
+  apply especE2E_le
+  · apply especE2E_eLet_opFree (by simp [liftE2EExpr, OpFreeExpr, hof_s, hof_r])
+    apply especE2E_andT; apply especE2E_andT; apply especE2E_andT; apply especE2E_andT
+    apply especE2E_andT; apply especE2E_andT
+    · exact especE2E_pbytesEq_pair_left 32 32 (cap := 32) (by decide)
+        (especE2E_pow8_tight hPow8 (especE2E_opFree rfl hs.2.2.2.2.2.2.1))
+        (especE2E_pow8_tight hPow8 (especE2E_opFree rfl hr.2.2.2.2.1.1))
+    · exact especE2E_pbytesEq_pair_left 32 32 (cap := 32) (by decide)
+        (especE2E_pow8_tight hPow8 (especE2E_opFree rfl hs.1))
+        (especE2E_pow8_tight hPow8 (especE2E_opFree rfl hr.1))
+    · exact especE2E_pbytesEq_pair_left 32 32 (cap := 32) (by decide)
+        (especE2E_pow8_tight hPow8 (especE2E_opFree rfl hs.2.1))
+        (especE2E_pow8_tight hPow8 (especE2E_opFree rfl hr.2.1))
+    · exact espec_optPow8EqE ℓ w MP hWin qcs hPow8 _ _ _ rfl hs.2.2.1 rfl hr.2.2.1
+    · exact especE2E_pbytesEq_short 32 32 (cap := 32)
+        (especE2E_opFree rfl ((Nat.min_le_left _ _).trans hs.2.2.2.2.2.2.2.1)) (by decide)
+    · exact especE2E_pbytesEq_short 1568 1568 (cap := 1568)
+        (especE2E_opFree rfl ((Nat.min_le_right _ _).trans hr.2.2.2.1)) le_rfl
+    · exact especE2E_pbytesEq_short 1568 1568 (cap := 1568)
+        (especE2E_opFree rfl ((Nat.min_le_left _ _).trans hs.2.2.2.2.2.2.2.2)) le_rfl
+  · dynx_arith
 
 end FreshnessPt
 
 private theorem foldr_ieTested_mem {S : Setup} {ℓ : ℕ} {Pt : Type}
     {O : Ops (atomicSig ℓ Pt)} {Γ : List (Ty (atomicSig ℓ Pt))}
-    (ρ0 : Env (liftTy (Pt := Pt)
-      (e2eKeyIndStateTy ℓ S) :: Γ))
+    (ρ0 : Env (liftTy (Pt := Pt) (e2eKeyIndStateTy ℓ S) :: Γ))
     (fStep : Expr O
       (liftTy (Pt := Pt) (e2eInitiatorEntryTy ℓ S) ::
         .list (liftTy (Pt := Pt) (e2eInitiatorEntryTy ℓ S)) ::
@@ -1944,9 +3731,7 @@ private theorem foldr_ieTested_mem {S : Setup} {ℓ : ℕ} {Pt : Type}
       (.list (liftTy (Pt := Pt) (e2eInitiatorEntryTy ℓ S))))
     (hf : ∀ x acc, fStep.eval (.cons x (.cons acc ρ0)) = x :: acc ∨
       fStep.eval (.cons x (.cons acc ρ0)) = acc) :
-    ∀ (xs : List (liftTy (Pt := Pt)
-        (e2eInitiatorEntryTy ℓ S)).denote)
-      (P : _ → Prop),
+    ∀ (xs : List (liftTy (Pt := Pt) (e2eInitiatorEntryTy ℓ S)).denote) (P : _ → Prop),
       (∀ z ∈ xs, P z) →
       ∀ y ∈ xs.foldr (fun x acc => fStep.eval (.cons x (.cons acc ρ0))) [], P y := by
   intro xs
@@ -1967,218 +3752,73 @@ section FreshnessPt
 variable {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt]
 
 private theorem espec_keyIndInitCorrClauseE
-    (S : Setup) (ℓ w nId nSpk : ℕ)
-    (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w) {capS : ℕ}
+    (S : Setup) (ℓ w nId nSpk : ℕ) (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w) {capS : ℕ}
     (qcs : PrefixLiftQueryCodecSpec ℓ MP w (hwPos hWin) capS)
     (hPow8 : Pow8CodecOK MP hWin qcs)
     {Γ : List (Ty (e2eSig ℓ))}
-    (principalsE : E2EExprB ℓ MP Γ
-      (.list (.prod .nat e2ePrincipalEntryTy)))
-    (spkBundlesE : E2EExprB ℓ MP Γ
-      (.list (.prod (.prod .nat .nat)
-        e2eSpkBundleEntryTy)))
-    (sE : E2EExprB ℓ MP Γ
-      (e2eInitiatorEntryTy ℓ S))
+    (principalsE : E2EExpr ℓ MP Γ (.list (.prod .nat e2ePrincipalEntryTy)))
+    (spkBundlesE : E2EExpr ℓ MP Γ (.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)))
+    (sE : E2EExpr ℓ MP Γ (e2eInitiatorEntryTy ℓ S))
     (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hqf_p : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) principalsE) = true)
-    (hwk_p : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) principalsE) ρ = 0)
-    (hprin : ∀ e ∈ (liftE2EExpr (Pt := Pt)
-        principalsE).eval ρ, e.2.2.1.length ≤ 32)
-    (hqf_b : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) spkBundlesE) = true)
-    (hwk_b : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) spkBundlesE) ρ = 0)
-    (hspk : ∀ e ∈ (liftE2EExpr (Pt := Pt)
-        spkBundlesE).eval ρ, e.2.2.1.length ≤ 32)
-    (hqf_s : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) sE) = true)
-    (hwk_s : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) sE) ρ = 0)
-    (hs : InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt)
-      ((liftE2EExpr (Pt := Pt) sE).eval ρ)) :
-    ESpecE2E ℓ w MP hWin qcs
-      (liftE2EExpr (Pt := Pt)
-        (keyIndInitCorrClauseE nId nSpk
-          principalsE spkBundlesE sE))
+    (hof_p : OpFreeExpr (liftE2EExpr (Pt := Pt) principalsE) = true)
+    (hprin : ∀ e ∈ (liftE2EExpr (Pt := Pt) principalsE).eval ρ, e.2.2.1.length ≤ 32)
+    (hof_b : OpFreeExpr (liftE2EExpr (Pt := Pt) spkBundlesE) = true)
+    (hspk : ∀ e ∈ (liftE2EExpr (Pt := Pt) spkBundlesE).eval ρ, e.2.2.1.length ≤ 32)
+    (hof_s : OpFreeExpr (liftE2EExpr (Pt := Pt) sE) = true)
+    (hs : InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) ((liftE2EExpr (Pt := Pt) sE).eval ρ)) :
+    ESpecE2E ℓ w MP hWin qcs (keyIndInitCorrClauseE nId nSpk principalsE spkBundlesE sE)
       ρ (fun _ => True) (2010000 * nId + 2010000 * nSpk + 4020000) := by
-  let τq : Ty (e2eSig ℓ) :=
-    (Ty.list (.prod .nat e2ePrincipalEntryTy)).prod
-      ((Ty.list (.prod (.prod .nat .nat)
-        e2eSpkBundleEntryTy)).prod
-        (e2eInitiatorEntryTy ℓ S))
-  let tPE := liftTy (ℓ := ℓ) (Pt := Pt)
-    (.prod .nat e2ePrincipalEntryTy)
-  let tBE := liftTy (ℓ := ℓ) (Pt := Pt)
-    (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)
-  let tIE := liftTy (ℓ := ℓ) (Pt := Pt)
-    (e2eInitiatorEntryTy ℓ S)
-  dsimp only [keyIndInitCorrClauseE, orE, eLet, Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.wk,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.refl]
-  change ESpec _ _ _ _ _ _
-    (.letE (.pair (liftE2EExpr principalsE)
-      (.pair (liftE2EExpr spkBundlesE)
-        (liftE2EExpr sE))) _) ρ _ _
-  refine WSpec.mono
-    (espec_letE
-      (Qx := fun (q : List tPE.denote × List tBE.denote × tIE.denote) =>
-        (∀ e ∈ q.1, e.2.2.1.length ≤ 32) ∧
-        (∀ e ∈ q.2.1, e.2.2.1.length ≤ 32) ∧
-        InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) q.2.2)
-      (Q := fun _ => True)
-      (Bx := 0) (Bb := 2010000 * nId + 2010000 * nSpk + 4020000)
-      (espec_qFree (B := 0) _ ρ
-        (by simp [qFree, hqf_p, hqf_b, hqf_s])
-        ⟨hprin, hspk, hs⟩
-        (by simp [exprWork, hwk_p, hwk_b, hwk_s]))
-      (fun q ⟨hq1, hq2, hq3⟩ =>
-        WSpec.mono
-          (espec_and (Q₁ := fun _ => True) (Q₂ := fun _ => True) (Q := fun _ => True)
-            (espec_qFree (B := 0) _ (.cons q ρ) rfl trivial le_rfl)
-            (espec_orE
-              (espec_orE
-                (espec_isHonestUncorruptedPeerSomeE ℓ w nId MP hWin qcs hPow8
-                  (.fst (.var .zero))
-                  (iePeerIk (.snd (.snd (.var .zero))))
-                  (Γ := τq :: Γ) (.cons q ρ) rfl rfl hq1 rfl rfl hq3.1)
-                (WSpec.mono (B' := 2010000 * nSpk + 2010000)
-                  (espec_and (Q₁ := fun _ => True) (Q₂ := fun _ => True) (Q := fun _ => True)
-                    (espec_qFree (B := 0) _ (.cons q ρ) rfl trivial le_rfl)
-                    (espec_not (Qa := fun _ => True) (Q := fun _ => True)
-                      (espec_isSpkRevealedE ℓ w nSpk MP hWin qcs hPow8
-                        (.fst (.snd (.var .zero)))
-                        (iePeerSpk
-                          (.snd (.snd (.var .zero))))
-                        (Γ := τq :: Γ) (.cons q ρ) rfl rfl hq2 rfl rfl hq3.2.1)
-                      (fun _ _ => trivial))
-                    (fun _ _ _ _ => trivial))
-                  (fun _ _ => trivial) (by omega)))
-              (espec_qFree (B := 0) _ (.cons q ρ) rfl trivial le_rfl))
-            (fun _ _ _ _ => trivial))
-          (fun _ _ => trivial) (by omega)))
-    (fun _ _ => trivial) (by omega)
+  unfold keyIndInitCorrClauseE
+  refine especE2E_le
+    (especE2E_eLet_opFree (by simp [liftE2EExpr, OpFreeExpr, hof_p, hof_b, hof_s])
+      (especE2E_andT especE2E_opFree_true
+        (especE2E_orE
+          (especE2E_orE
+            (espec_isHonestUncorruptedPeerSomeE ℓ w nId MP hWin qcs hPow8 _ _ _ rfl hprin rfl hs.1)
+            (especE2E_andT especE2E_opFree_true
+              (especE2E_notT (espec_isSpkRevealedE ℓ w nSpk MP hWin qcs hPow8 _ _ _ rfl hspk rfl hs.2.1))))
+          especE2E_opFree_true)))
+    (by omega)
 
 private theorem espec_isKeyIndInitStillFreshE
-    (S : Setup) (ℓ w nId nSpk nRecv : ℕ)
-    (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w) {capS : ℕ}
+    (S : Setup) (ℓ w nId nSpk nRecv : ℕ) (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w) {capS : ℕ}
     (qcs : PrefixLiftQueryCodecSpec ℓ MP w (hwPos hWin) capS)
     (hPow8 : Pow8CodecOK MP hWin qcs)
     {Γ : List (Ty (e2eSig ℓ))}
-    (principalsE : E2EExprB ℓ MP Γ
-      (.list (.prod .nat e2ePrincipalEntryTy)))
-    (spkBundlesE : E2EExprB ℓ MP Γ
-      (.list (.prod (.prod .nat .nat)
-        e2eSpkBundleEntryTy)))
-    (respSessionsE : E2EExprB ℓ MP Γ
-      (.list (e2eRespEntryTy ℓ S)))
-    (sE : E2EExprB ℓ MP Γ
-      (e2eInitiatorEntryTy ℓ S))
+    (principalsE : E2EExpr ℓ MP Γ (.list (.prod .nat e2ePrincipalEntryTy)))
+    (spkBundlesE : E2EExpr ℓ MP Γ (.list (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)))
+    (respSessionsE : E2EExpr ℓ MP Γ (.list (e2eRespEntryTy ℓ S)))
+    (sE : E2EExpr ℓ MP Γ (e2eInitiatorEntryTy ℓ S))
     (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hqf_p : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) principalsE) = true)
-    (hwk_p : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) principalsE) ρ = 0)
-    (hprin : ∀ e ∈ (liftE2EExpr (Pt := Pt)
-        principalsE).eval ρ, e.2.2.1.length ≤ 32)
-    (hqf_b : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) spkBundlesE) = true)
-    (hwk_b : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) spkBundlesE) ρ = 0)
-    (hspk : ∀ e ∈ (liftE2EExpr (Pt := Pt)
-        spkBundlesE).eval ρ, e.2.2.1.length ≤ 32)
-    (hqf_r : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) respSessionsE) = true)
-    (hwk_r : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) respSessionsE) ρ = 0)
-    (hresp : ∀ re ∈ (liftE2EExpr (Pt := Pt)
-        respSessionsE).eval ρ, RespEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) re)
-    (hqf_s : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) sE) = true)
-    (hwk_s : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) sE) ρ = 0)
-    (hs : InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt)
-      ((liftE2EExpr (Pt := Pt) sE).eval ρ)) :
+    (hof_p : OpFreeExpr (liftE2EExpr (Pt := Pt) principalsE) = true)
+    (hprin : ∀ e ∈ (liftE2EExpr (Pt := Pt) principalsE).eval ρ, e.2.2.1.length ≤ 32)
+    (hof_b : OpFreeExpr (liftE2EExpr (Pt := Pt) spkBundlesE) = true)
+    (hspk : ∀ e ∈ (liftE2EExpr (Pt := Pt) spkBundlesE).eval ρ, e.2.2.1.length ≤ 32)
+    (hof_r : OpFreeExpr (liftE2EExpr (Pt := Pt) respSessionsE) = true)
+    (hresp : ∀ re ∈ (liftE2EExpr (Pt := Pt) respSessionsE).eval ρ,
+      RespEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) re)
+    (hof_s : OpFreeExpr (liftE2EExpr (Pt := Pt) sE) = true)
+    (hs : InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) ((liftE2EExpr (Pt := Pt) sE).eval ρ)) :
     ESpecE2E ℓ w MP hWin qcs
-      (liftE2EExpr (Pt := Pt)
-        (isKeyIndInitStillFreshE nId nSpk nRecv
-          principalsE spkBundlesE respSessionsE sE))
+      (isKeyIndInitStillFreshE nId nSpk nRecv principalsE spkBundlesE respSessionsE sE)
       ρ (fun _ => True) (2010000 * nId + 2010000 * nSpk + 16050000 * nRecv + 4020000) := by
-  let τp : Ty (e2eSig ℓ) :=
-    (Ty.list (.prod .nat e2ePrincipalEntryTy)).prod
-      ((Ty.list (.prod (.prod .nat .nat)
-        e2eSpkBundleEntryTy)).prod
-        ((Ty.list (e2eRespEntryTy ℓ S)).prod
-          (e2eInitiatorEntryTy ℓ S)))
-  let tPE := liftTy (ℓ := ℓ) (Pt := Pt)
-    (.prod .nat e2ePrincipalEntryTy)
-  let tBE := liftTy (ℓ := ℓ) (Pt := Pt)
-    (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)
-  let tIE := liftTy (ℓ := ℓ) (Pt := Pt)
-    (e2eInitiatorEntryTy ℓ S)
-  let tRE := liftTy (ℓ := ℓ) (Pt := Pt)
-    (e2eRespEntryTy ℓ S)
-  dsimp only [isKeyIndInitStillFreshE, orE, eLet, eAny, Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.wk,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.refl,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.step]
-  change ESpec _ _ _ _ _ _
-    (.letE (.pair (liftE2EExpr principalsE)
-      (.pair (liftE2EExpr spkBundlesE)
-        (.pair (liftE2EExpr respSessionsE)
-          (liftE2EExpr sE)))) _) ρ _ _
-  refine WSpec.mono
-    (espec_letE
-      (Qx := fun (p : List tPE.denote × List tBE.denote × List tRE.denote × tIE.denote) =>
-        (∀ e ∈ p.1, e.2.2.1.length ≤ 32) ∧
-        (∀ e ∈ p.2.1, e.2.2.1.length ≤ 32) ∧
-        (∀ re ∈ p.2.2.1, RespEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) re) ∧
-        InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) p.2.2.2)
-      (Q := fun _ => True)
-      (Bx := 0)
-      (Bb := 2010000 * nId + 2010000 * nSpk + 16050000 * nRecv + 4020000)
-      (espec_qFree (B := 0) _ ρ
-        (by simp [qFree, hqf_p, hqf_b, hqf_r, hqf_s])
-        ⟨hprin, hspk, hresp, hs⟩
-        (by simp [exprWork, hwk_p, hwk_b, hwk_r, hwk_s])) ?_)
-    (fun _ _ => trivial) (by omega)
-  intro p ⟨hp1, hb1, hr1, hie1⟩
-  refine WSpec.mono
-    (espec_and (Q₁ := fun _ => True) (Q₂ := fun _ => True) (Q := fun _ => True)
-      (B₁ := 2010000 * nId + 2010000 * nSpk + 4020000)
-      (B₂ := 16050000 * nRecv) ?_ ?_ (fun _ _ _ _ => trivial))
-    (fun _ _ => trivial) (by omega)
-  · refine WSpec.mono
-      (espec_and (Q₁ := fun _ => True) (Q₂ := fun _ => True) (Q := fun _ => True)
-        (espec_keyIndInitCorrClauseE S ℓ w nId nSpk MP hWin qcs hPow8
-          (.fst (.var .zero)) (.fst (.snd (.var .zero))) (.snd (.snd (.snd (.var .zero))))
-          (Γ := τp :: Γ) (.cons p ρ) rfl rfl hp1 rfl rfl hb1 rfl rfl hie1)
-        (espec_qFree (B := 0) _ (.cons p ρ) rfl trivial le_rfl)
-        (fun _ _ _ _ => trivial))
-      (fun _ _ => trivial) (by omega)
-  · exact espec_not (Qa := fun _ => True) (Q := fun _ => True)
-      (WSpec.mono
-        (espec_anyB nRecv (Ql := fun (rxs : List tRE.denote) =>
-            ∀ re ∈ rxs, RespEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) re)
-          (Bl := 0) (Bp := 16050000)
-          (espec_qFree (B := 0) (.fst (.snd (.snd (.var .zero)))) (.cons p ρ) rfl hr1 le_rfl)
-          (fun rxs hrxs re hre =>
-            espec_not (Qa := fun _ => True) (Q := fun _ => True)
-              (WSpec.mono
-                (espec_orE
-                  (espec_not (Qa := fun _ => True) (Q := fun _ => True)
-                    (espec_keyIndPartnerE S ℓ w MP hWin qcs hPow8
-                      (.snd (.snd (.snd (.var (.succ .zero))))) (.var .zero)
-                      (Γ := e2eRespEntryTy ℓ S :: τp :: Γ)
-                      (.cons re (.cons p ρ))
-                      rfl rfl hie1 rfl rfl (hrxs re (List.mem_of_mem_take hre)))
-                    (fun _ _ => trivial))
-                  (espec_qFree (B := 0) _ (.cons re (.cons p ρ)) rfl trivial le_rfl))
-                (fun _ _ => trivial) (by omega))
-              (fun _ _ => trivial)))
-        (fun _ _ => trivial) (by omega))
-      (fun _ _ => trivial)
+  unfold isKeyIndInitStillFreshE
+  refine especE2E_le
+    (especE2E_eLet_opFree (by simp [liftE2EExpr, OpFreeExpr, hof_p, hof_b, hof_r, hof_s])
+      (especE2E_andT
+        (especE2E_andT
+          (espec_keyIndInitCorrClauseE S ℓ w nId nSpk MP hWin qcs hPow8 _ _ _ _
+            rfl hprin rfl hspk rfl hs)
+          especE2E_opFree_true)
+        (especE2E_notT
+          (especE2E_eAny_opFree nRecv (by rfl) fun re hre =>
+            especE2E_notT
+              (especE2E_orE
+                (especE2E_notT
+                  (espec_keyIndPartnerE S ℓ w MP hWin qcs hPow8 _ _ _
+                    rfl hs rfl (hresp re (List.mem_of_mem_take hre))))
+                especE2E_opFree_true)))))
+    (by omega)
 
 private theorem espec_testedInitSessionsFreshE
     (S : Setup) (ℓ w nInst nSend nId nSpk nRecv : ℕ)
@@ -2186,121 +3826,33 @@ private theorem espec_testedInitSessionsFreshE
     (qcs : PrefixLiftQueryCodecSpec ℓ MP w (hwPos hWin) capS)
     (hPow8 : Pow8CodecOK MP hWin qcs)
     {Γ : List (Ty (e2eSig ℓ))}
-    (stE : E2EExprB ℓ MP Γ
-      (e2eKeyIndStateTy ℓ S))
+    (stE : E2EExpr ℓ MP Γ (e2eKeyIndStateTy ℓ S))
     (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hqf_st : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP)
-      (liftE2EExpr (Pt := Pt) stE) = true)
-    (hwk_st : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
-      (liftE2EExpr (Pt := Pt) stE) ρ = 0)
-    (hprin : ∀ e ∈ ((liftE2EExpr (Pt := Pt)
-        stE).eval ρ).2.1, e.2.2.1.length ≤ 32)
-    (hspk : ∀ e ∈ ((liftE2EExpr (Pt := Pt)
-        stE).eval ρ).2.2.1, e.2.2.1.length ≤ 32)
-    (hsess : ∀ ie ∈ ((liftE2EExpr (Pt := Pt)
-        stE).eval ρ).2.2.2.2.1, InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) ie)
-    (hresp : ∀ re ∈ ((liftE2EExpr (Pt := Pt)
-        stE).eval ρ).2.2.2.2.2.1, RespEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) re) :
-    ESpecE2E ℓ w MP hWin qcs
-      (liftE2EExpr (Pt := Pt)
-        (testedInitSessionsFreshE
-          nInst nSend nId nSpk nRecv stE))
+    (hof_st : OpFreeExpr (liftE2EExpr (Pt := Pt) stE) = true)
+    (hprin : ∀ e ∈ ((liftE2EExpr (Pt := Pt) stE).eval ρ).2.1, e.2.2.1.length ≤ 32)
+    (hspk : ∀ e ∈ ((liftE2EExpr (Pt := Pt) stE).eval ρ).2.2.1, e.2.2.1.length ≤ 32)
+    (hsess : ∀ ie ∈ ((liftE2EExpr (Pt := Pt) stE).eval ρ).2.2.2.2.1,
+      InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) ie)
+    (hresp : ∀ re ∈ ((liftE2EExpr (Pt := Pt) stE).eval ρ).2.2.2.2.2.1,
+      RespEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) re) :
+    ESpecE2E ℓ w MP hWin qcs (testedInitSessionsFreshE nInst nSend nId nSpk nRecv stE)
       ρ (fun _ => True)
       (nInst * (2010000 * nId + 2010000 * nSpk + 16050000 * nRecv + 4020000)) := by
-  let τST := e2eKeyIndStateTy ℓ S
-  let τIE := e2eInitiatorEntryTy ℓ S
-  let tST := liftTy (ℓ := ℓ) (Pt := Pt) τST
-  let tIE := liftTy (ℓ := ℓ) (Pt := Pt) τIE
-  dsimp only [testedInitSessionsFreshE, eLet, eAny, Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.wk,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.refl,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.step]
-  change ESpec _ _ _ _ _ _
-    (.letE (liftE2EExpr stE) _) ρ _ _
-  refine WSpec.mono
-    (espec_letE
-      (Qx := fun (st : tST.denote) =>
-        (∀ e ∈ st.2.1, e.2.2.1.length ≤ 32) ∧
-        (∀ e ∈ st.2.2.1, e.2.2.1.length ≤ 32) ∧
-        (∀ ie ∈ st.2.2.2.2.1, InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) ie) ∧
-        (∀ re ∈ st.2.2.2.2.2.1, RespEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) re))
-      (Q := fun _ => True)
-      (Bx := 0) (Bb := nInst * (2010000 * nId + 2010000 * nSpk + 16050000 * nRecv + 4020000))
-      (espec_qFree (B := 0) _ ρ hqf_st ⟨hprin, hspk, hsess, hresp⟩ hwk_st.le)
-      (fun st ⟨hp, hb, hs, hr⟩ => by
-        refine espec_not (Qa := fun _ => True) (Q := fun _ => True) ?_ (fun _ _ => trivial)
-        refine WSpec.mono
-          (espec_anyB nInst (Ql := fun (xs : List tIE.denote) =>
-              ∀ ie ∈ xs, InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) ie)
-            (Bl := 0)
-            (Bp := 2010000 * nId + 2010000 * nSpk + 16050000 * nRecv + 4020000) ?_ ?_)
-          (fun _ _ => trivial) (by omega)
-        · refine espec_qFree (B := 0) _ (.cons st ρ) rfl ?_ ?_
-          · intro ie hie
-            refine foldr_ieTested_mem (.cons st ρ) _ (fun x acc => ?_)
-              (st.2.2.2.2.1.take nSend) (InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt))
-              (fun z hz => hs z (List.mem_of_mem_take hz)) ie hie
-            simp only [ieTested, liftE2EExpr, Expr.v0, Expr.v1, Expr.eval, Env.get, liftVar]
-            split_ifs <;> [exact Or.inl rfl; exact Or.inr rfl]
-          · simp only [stSess,
-              ieTested,
-              liftE2EExpr,
-              Expr.v0, Expr.v1, exprWork, Nat.zero_add, Nat.add_zero, max_self]
-            exact (foldrX_zero _ _ _).le
-        · intro xs hxs ie hie
-          exact espec_not (Qa := fun _ => True) (Q := fun _ => True)
-            (espec_isKeyIndInitStillFreshE S ℓ w nId nSpk nRecv MP hWin qcs hPow8
-              (stPrin (.var (.succ .zero)))
-              (stSpk (.var (.succ .zero)))
-              (stResp (.var (.succ .zero)))
-              (.var .zero)
-              (Γ := τIE :: τST :: Γ)
-              (.cons ie (.cons st ρ))
-              rfl rfl hp rfl rfl hb rfl rfl hr rfl rfl
-              (hxs ie (List.mem_of_mem_take hie)))
-            (fun _ _ => trivial)))
-    (fun _ _ => trivial) (by omega)
+  unfold testedInitSessionsFreshE
+  refine especE2E_eLet_opFree hof_st
+    (especE2E_notT
+      (especE2E_eAny_opFree nInst (by rfl) fun ie hie =>
+        especE2E_notT
+          (espec_isKeyIndInitStillFreshE S ℓ w nId nSpk nRecv MP hWin qcs hPow8 _ _ _ _ _
+            rfl hprin rfl hspk rfl hresp rfl ?_)))
+  refine foldr_ieTested_mem (.cons ((liftE2EExpr (Pt := Pt) stE).eval ρ) ρ) _ (fun x acc => ?_)
+    (((liftE2EExpr (Pt := Pt) stE).eval ρ).2.2.2.2.1.take nSend)
+    (InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt))
+    (fun z hz => hsess z (List.mem_of_mem_take hz)) ie (List.mem_of_mem_take hie)
+  simp only [ieTested, liftE2EExpr, Expr.v0, Expr.v1, Expr.eval, Env.get, liftVar]
+  split_ifs <;> [exact Or.inl rfl; exact Or.inr rfl]
 
 end FreshnessPt
-
-private theorem exprWork_drvWonE_eq_zero {S : Setup} {ℓ : ℕ} {Pt : Type}
-    {P : Primitives} {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt}
-    {encT : Pt → PublicKey}
-    (opX : (o : (atomicE2EOps ℓ P C K decT encT).Op) →
-      ((atomicE2EOps ℓ P C K decT encT).dom o).denote → ℕ)
-    (nInst : ℕ) {Γ : List (Ty (e2eSig ℓ))}
-    (σE : Expr (e2eOps ℓ P C K decT encT) Γ
-      (e2eDrvStateTy S ℓ))
-    (bE : Expr (e2eOps ℓ P C K decT encT) Γ .bool)
-    (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hσ : exprWork opX (liftE2EExpr (Pt := Pt) σE) ρ = 0)
-    (hb : exprWork opX (liftE2EExpr (Pt := Pt) bE) ρ = 0) :
-    exprWork opX
-      (liftE2EExpr (Pt := Pt)
-        (drvWonE nInst σE bE)) ρ = 0 := by
-  dsimp only [drvWonE, boolEqE, gsB, gsWin, drvInsts, miGs, eLet, eAny, eCaseOpt,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v, Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.wk,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.refl,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.step, liftE2EExpr, exprWork]
-  rw [hσ, hb, Nat.zero_add, Nat.zero_add, Nat.zero_add]
-  refine Nat.eq_zero_of_le_zero ((loopX_le_mul_of_mem nInst _ _ 0 fun d _ => ?_).trans (by simp))
-  rcases d with ⟨_, _, _, _, _, _ | _⟩ <;> exact le_rfl
-
-private theorem qFree_drvWonE {S : Setup} {ℓ : ℕ} {Pt : Type}
-    {P : Primitives} {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt}
-    {encT : Pt → PublicKey} {ι' : Type} {T' : OracleSpec ι'}
-    (tbl : OpQTbl (atomicE2EOps ℓ (Pt := Pt) P C K decT encT) T')
-    (nInst : ℕ) {Γ : List (Ty (e2eSig ℓ))}
-    (σE : Expr (e2eOps ℓ P C K decT encT) Γ
-      (e2eDrvStateTy S ℓ))
-    (bE : Expr (e2eOps ℓ P C K decT encT) Γ .bool)
-    (hσ : qFree tbl (liftE2EExpr (Pt := Pt) σE) = true)
-    (hb : qFree tbl (liftE2EExpr (Pt := Pt) bE) = true) :
-    qFree tbl
-      (liftE2EExpr (Pt := Pt)
-        (drvWonE nInst σE bE)) = true := by
-  simp [drvWonE, boolEqE, gsB, gsWin, drvInsts, miGs, eLet, eAny, eCaseOpt,
-    Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v, liftE2EExpr, qFree, hσ, hb]
 
 private theorem xf_budget_arith (nInst nId nSpk nRecv W : ℕ) (hW : 1024 ≤ W) :
     nInst * (2010000 * nId + 2010000 * nSpk + 16050000 * nRecv + 4020000) + 6 ≤
@@ -2391,79 +3943,50 @@ theorem prefix_XF_of_tables_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero 
         (.fst (.var .zero)) (.fst (.snd (.var .zero))) (.snd (.snd (.var .zero))))
       (.cons s (.cons bOut (.cons y .nil)))
       (Qa := fun v0 => v0 = (s.1, (bOut, y))) (Q := fun _ => True) (Ba := 0) (Bb := B_fresh + 6)
-      (espec_qFree (B := 0) _ _ rfl rfl (Nat.zero_le _))
+      (espec_opFree _ _ rfl rfl)
       fun v0 hv0 => ?_)
-    (fun _ _ => trivial) (by omega)
+    (fun _ _ => trivial) (Nat.zero_add _).le
   subst hv0
-  let τarg : Ty (e2eSig ℓ) :=
-    .prod (e2eDrvStateTy S ℓ) (.prod .bool .bool)
-  let ρf0 : Env (liftCtx
-      (Pt := Pt) [τarg]) :=
-    .cons (s.1, (bOut, y)) .nil
-  let ρf : Env (liftCtx
-      (Pt := Pt) [τarg, τarg]) :=
-    .cons (s.1, (bOut, y)) ρf0
-  dsimp only [finishPrefixClampedC, liftSessionComp, castComp, liftSamp, reSampC]
-  refine WSpec.mono
-    (cspec_bind (Qa := fun v1 => v1 = (s.1, (bOut, y))) (Q := fun _ => True) (Bc := 0) (Bk := B_fresh + 6)
-      (cspec_ret (espec_qFree (B := 0) _ ρf0 rfl rfl (Nat.zero_le _))) fun v1 hv1 => ?_)
-    (fun _ _ => trivial) (by omega)
-  subst hv1
-  refine WSpec.mono
-    (cspec_ite (Qb := fun _ => True) (Q := fun _ => True) (Bb := 0) (B := B_fresh + 6)
-      (espec_qFree (B := 0) _ ρf rfl trivial (Nat.zero_le _))
-      (fun _ => WSpec.mono
-        (cspec_ret (espec_qFree (Q := fun _ => True) (B := 0) _ ρf rfl trivial (Nat.zero_le _)))
-        (fun _ _ => trivial) (by omega))
-      (fun _ =>
-        cspec_ite (Qb := fun _ => True) (Q := fun _ => True) (Bb := B_fresh) (B := 6)
-          (espec_not (Qa := fun _ => True) (Q := fun _ => True)
-            (espec_testedInitSessionsFreshE S ℓ w nInst nSend nId nSpk nRecv MP hWin
-              qcs hPow8
-              (drvSt (.fst .v0))
-              (Γ := [τarg, τarg]) ρf rfl rfl
-              hPrin hSpk hSess hResp)
-            (fun _ _ => trivial))
-          (fun _ => WSpec.mono
-            (cspec_bind (Qa := fun _ => True) (Q := fun _ => True) (Bc := 6) (Bk := 0)
-              (WSpec.mono
-                (cspec_sample_noStbl
-                  (I := e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin))
-                  (E := modelE ℓ Pt (SessG ℓ))
-                  (tbl := modelRawTbl ℓ Pt (SessG ℓ) MP)
-                  (A := fun g x y => qcs.A (.inl g) x y)
-                  (W := tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs)
-                  _root_.ReductionDsl.UniformSamplerTag.bool
-                  (Qe := fun _ => True) (Q := fun _ => True) (Be := 0) (Bs := 6)
-                  (espec_qFree (B := 0) _ ρf
-                    (by rw [castExpr_eq_self]; rfl) trivial
-                    (Nat.zero_le _))
-                  (fun _ _ => ⟨by dsimp only [tightLiftSiteD0, siteDPureE2E, siteDInlR, siteDInl, tightSiteD]; exact le_rfl, fun _ _ => trivial⟩))
-                (fun _ _ => trivial) (by omega))
-              (fun bRnd _ => cspec_ret (espec_qFree (Q := fun _ => True) (B := 0) _ (.cons bRnd ρf) rfl trivial (Nat.zero_le _))))
-            (fun _ _ => trivial) (by omega))
-          (fun _ =>
-            have hqfT := qFree_drvWonE (Pt := Pt) (modelRawTbl ℓ Pt (SessG ℓ) MP) nInst
-              (Γ := [τarg, τarg]) (.fst (.var .zero)) (.bool true) rfl rfl
-            have hqfF := qFree_drvWonE (Pt := Pt) (modelRawTbl ℓ Pt (SessG ℓ) MP) nInst
-              (Γ := [τarg, τarg]) (.fst (.var .zero)) (.bool false) rfl rfl
-            have hwkT := exprWork_drvWonE_eq_zero (Pt := Pt)
-              (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f nInst
-              (Γ := [τarg, τarg]) (.fst (.var .zero)) (.bool true) ρf rfl rfl
-            have hwkF := exprWork_drvWonE_eq_zero (Pt := Pt)
-              (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f nInst
-              (Γ := [τarg, τarg]) (.fst (.var .zero)) (.bool false) ρf rfl rfl
-            WSpec.mono
-              (cspec_ret (espec_qFree (Q := fun _ => True) (B := 0) _ ρf
-                (by
-                  dsimp only [boolXorE, liftE2EExpr, Expr.v0, qFree]
-                  exact Bool.and_eq_true_iff.2 ⟨hqfT, hqfF⟩)
-                trivial
-                (by
-                  dsimp only [boolXorE, liftE2EExpr, Expr.v0, exprWork]
-                  rw [hwkT, hwkF]; exact le_rfl)))
-              (fun _ _ => trivial) (by omega))))
-    (fun _ _ => trivial) (by omega)
+  let τarg : Ty (e2eSig ℓ) := .prod (e2eDrvStateTy S ℓ) (.prod .bool .bool)
+  let ρf0 : Env (liftCtx (Pt := Pt) [τarg]) := .cons (s.1, (bOut, y)) .nil
+  change CSpecE2E ℓ w MP hWin qcs
+    (finishPrefixClampedC (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) qStart b_on.q_total
+      (.fst (.var .zero)) (.fst (.snd (.var .zero))) (.snd (.snd (.var .zero))))
+    ρf0 (fun _ => True) (B_fresh + 6)
+  unfold finishPrefixClampedC
+  apply cspecE2E_le
+  · apply cspecE2E_let_opFree rfl
+    apply cspecE2E_ite_opFree rfl (fun _ => cspecE2E_ret_opFree)
+    intro _
+    apply cspecE2E_ite_max
+    · exact especE2E_notT
+        (espec_testedInitSessionsFreshE S ℓ w nInst nSend nId nSpk nRecv MP hWin qcs hPow8
+          (drvSt (.fst .v0)) _ rfl hPrin hSpk hSess hResp)
+    · intro _
+      apply cspecE2E_bind
+      · unfold CSpecE2E
+        dsimp only [liftSessionComp, liftSamp, reSampC]
+        refine cspec_reSamp_cast_sample _ _ _ _ _ _
+          (WSpec.mono
+            (cspec_sample_noStbl
+              (I := e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin))
+              (E := modelE ℓ Pt (SessG ℓ))
+              (tbl := modelRawTbl ℓ Pt (SessG ℓ) MP)
+              (A := fun g x y => qcs.A (.inl g) x y)
+              (W := tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs)
+              _root_.ReductionDsl.UniformSamplerTag.bool
+              (espec_opFree_true _ _ rfl)
+              (fun _ _ => ⟨by
+                dsimp only [tightLiftSiteD0, siteDPureE2E, siteDInlR, siteDInl, tightSiteD]
+                exact le_rfl, fun _ _ => trivial⟩))
+            (fun _ _ => trivial) (Nat.zero_add _).le)
+      · exact fun _ _ => cspecE2E_ret_opFree
+    · intro _
+      exact cspecE2E_ret_opFree (by
+        simp only [boolXorE, drvWonE, boolEqE, gsB, gsWin, drvInsts, miGs, eLet, eAny,
+          eCaseOpt, Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v, Expr.v0, liftE2EExpr,
+          OpFreeExpr, Bool.and_self])
+  · dynx_arith
 
 /-- **Guarded `exactX` bound (`cXF = 2000`) on `Rp.finish` and `Rp'.finish`** directly under
 `PrefixTrackAInv S ℓ b qStart s` (supplying `PrefixTrackAObligations.hxF_fin`). -/

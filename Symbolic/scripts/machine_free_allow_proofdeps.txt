@@ -3,7 +3,7 @@
 # Used ONLY by the proof-dependency run (`--criterion`, `--emit-proofdeps`, `--check-proofdeps`, `--root-report`),
 # NEVER by the frozen CLI statement run (`Symbolic/scripts/machine_free_allow.txt`).
 # If any pinned source file changes blob, `machine_free_check.py` fails closed (exit 1) until re-signed.
-# blob-pin: LibsignalBinary/Specifications/LibsignalTripleRatchetRepr.lean = 05c603bfc1ad088c1be61bdb51d045c19f14cdf4
+# blob-pin: LibsignalBinary/Specifications/LibsignalTripleRatchetRepr.lean = 559bcd760a801eb09cb77f945569912e7ea4fcd8
 # blob-pin: LibsignalBinary/Specifications/LibsignalAesCbc.lean = 2208be43fa68c84d420f91389f8e3d8a9de9fa84
 # blob-pin: LibsignalBinary/Specifications/LibsignalTripleRatchet.lean = 8b7ba8baa79d64264e9de3cda636e2098dbd1853
 # Re-pinned after dead-declaration removal; no pinned constant changed.

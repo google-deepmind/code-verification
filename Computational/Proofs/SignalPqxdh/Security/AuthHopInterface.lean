@@ -128,6 +128,7 @@ open SignalPqxdh
       pure ((r, c), st.rootRoCache)
     else
       liftM (evalRootKdfOrRo useRo P st.rootRoCache drKey.rootKey dhRatchet)
+  set { hst with base := { st with roCache := roCache', rootRoCache := rootRoCache' } }
   let (mkSeed, ck1_1) ←
     if isIdealSend && stage.idealCk then do
       let ms ← liftM sampleBytes32
@@ -281,9 +282,11 @@ open SignalPqxdh
     let dh3 := P.x25519 bEntry.spkSk msg.hdr.ekAPk
     let dh4 := P.x25519 oEntry.opkSk msg.hdr.ekAPk
     let secrets := buildSecrets dh1 dh2 dh3 (some dh4) ss
-    let some (drKey, rk1, ck1_1, pt, roCache', rootRoCache') ←
+    let (res?, roCache', rootRoCache') ←
       liftM (evalAuthHybridRecvSchedule stage useRo P hstDec kEntry bEntry
         (some oEntry.opkPk) secrets msg)
+    set { hstDec with base := { st with roCache := roCache', rootRoCache := rootRoCache' } }
+    let some (drKey, rk1, ck1_1, pt) := res?
       | return .noneResp
     let opkEntries' := st.opkEntries.map (fun (idx, e) =>
       if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))
@@ -354,8 +357,10 @@ open SignalPqxdh
     let dh2 := P.x25519 kEntry.secIKA0 msg.hdr.ekAPk
     let dh3 := P.x25519 bEntry.spkSk msg.hdr.ekAPk
     let secrets := buildSecrets dh1 dh2 dh3 none ss
-    let some (drKey, rk1, ck1_1, pt, roCache', rootRoCache') ←
+    let (res?, roCache', rootRoCache') ←
       liftM (evalAuthHybridRecvSchedule stage useRo P hstDec kEntry bEntry none secrets msg)
+    set { hstDec with base := { st with roCache := roCache', rootRoCache := rootRoCache' } }
+    let some (drKey, rk1, ck1_1, pt) := res?
       | return .noneResp
     match findHonestPrincipal P st.principals msg.hdr.ikAPk with
     | some (_, senderEntry) =>
@@ -1084,6 +1089,107 @@ theorem authFixedAdvG5_eq_zero (S : Setup) (P : Primitives) (A : AuthAdversary S
   match res? with
   | none => (.noneResp, hstDec)
   | some (drKey, rk1, ck1_1, pt, roCache', rootRoCache') =>
+    match findHonestPrincipal P st.principals msg.hdr.ikAPk with
+    | some (_, senderEntry) =>
+      if !senderEntry.corrupted then
+        let recvEv : RecvdNoOPKEvent := {
+          bCorr := kEntry.corrupted, a0 := msg.hdr.ikAPk, b0 := kEntry.ikAPk,
+          sb := bEntry.spkPk, a1 := msg.hdr.ekAPk,
+          pk1 := bEntry.pqspkPk, ct := msg.hdr.kemCt, m := pt
+        }
+        let (matchedOk, sentNoOPK') := consumeMatchingSentNoOPK P recvEv st.sentNoOPKEvents
+        let wonAuth' := st.hasWonAuth || (checkAuth && !matchedOk)
+        (.recvHonestResp, { hstDec with
+          base := { st with
+            hasWonAuth       := wonAuth'
+            usedRecvNoOPK    := (k.val, j.val, l.val) :: st.usedRecvNoOPK
+            seenKyberBaseKeys := usedTriples'
+            sentNoOPKEvents  := sentNoOPK'
+            recvdNoOPKEvents := recvEv :: st.recvdNoOPKEvents
+            roCache          := roCache'
+            rootRoCache      := rootRoCache' } })
+      else
+        (.recvHonestResp, { hstDec with
+          base := { st with
+            usedRecvNoOPK    := (k.val, j.val, l.val) :: st.usedRecvNoOPK
+            seenKyberBaseKeys := usedTriples'
+            roCache          := roCache'
+            rootRoCache      := rootRoCache' } })
+    | none =>
+      (.recvUnfreshResp drKey rk1 ck1_1 pt, { hstDec with
+        base := { st with
+          usedRecvNoOPK    := (k.val, j.val, l.val) :: st.usedRecvNoOPK
+          seenKyberBaseKeys := usedTriples'
+          roCache          := roCache'
+          rootRoCache      := rootRoCache' } })
+
+/-- M5 RO-persisting `finishAuthHybridRecvOPK` accepting `AuthRecvScheduleRes`. -/
+@[expose] def finishAuthHybridRecvOPKM5 {S : Setup} (checkAuth : Bool) (P : Primitives)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk)
+    (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry) (oEntry : OpkEntry)
+    (usedTriples' : List (Nat × KeyId × KeyId × Bytes)) (msg : PreKeyMsg)
+    (hstDec : AuthHybridState S)
+    (res : AuthRecvScheduleRes) :
+    AuthResponse × AuthHybridState S :=
+  let st := hstDec.base
+  let (res?, roCache', rootRoCache') := res
+  match res? with
+  | none =>
+    (.noneResp, { hstDec with base := { st with roCache := roCache', rootRoCache := rootRoCache' } })
+  | some (drKey, rk1, ck1_1, pt) =>
+    let opkEntries' := st.opkEntries.map (fun (idx, e) =>
+      if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))
+    match findHonestPrincipal P st.principals msg.hdr.ikAPk with
+    | some (_, senderEntry) =>
+      if !senderEntry.corrupted then
+        let recvEv : RecvdOPKEvent := {
+          bCorr := kEntry.corrupted, a0 := msg.hdr.ikAPk, b0 := kEntry.ikAPk,
+          sb := bEntry.spkPk, ob := oEntry.opkPk, a1 := msg.hdr.ekAPk,
+          pk1 := bEntry.pqspkPk, ct := msg.hdr.kemCt, m := pt
+        }
+        let (matchedOk, sentOPK') := consumeMatchingSentOPK P recvEv st.sentOPKEvents
+        let wonAuth' := st.hasWonAuth || (checkAuth && !matchedOk)
+        (.recvHonestResp, { hstDec with
+          base := { st with
+            hasWonAuth       := wonAuth'
+            opkEntries       := opkEntries'
+            usedRecvOPK      := (k.val, j.val, o.val) :: st.usedRecvOPK
+            seenKyberBaseKeys := usedTriples'
+            sentOPKEvents    := sentOPK'
+            recvdOPKEvents   := recvEv :: st.recvdOPKEvents
+            roCache          := roCache'
+            rootRoCache      := rootRoCache' } })
+      else
+        (.recvHonestResp, { hstDec with
+          base := { st with
+            opkEntries       := opkEntries'
+            usedRecvOPK      := (k.val, j.val, o.val) :: st.usedRecvOPK
+            seenKyberBaseKeys := usedTriples'
+            roCache          := roCache'
+            rootRoCache      := rootRoCache' } })
+    | none =>
+      (.recvUnfreshResp drKey rk1 ck1_1 pt, { hstDec with
+        base := { st with
+          opkEntries       := opkEntries'
+          usedRecvOPK      := (k.val, j.val, o.val) :: st.usedRecvOPK
+          seenKyberBaseKeys := usedTriples'
+          roCache          := roCache'
+          rootRoCache      := rootRoCache' } })
+
+/-- M5 RO-persisting `finishAuthHybridRecvNoOPK` accepting `AuthRecvScheduleRes`. -/
+@[expose] def finishAuthHybridRecvNoOPKM5 {S : Setup} (checkAuth : Bool) (P : Primitives)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk)
+    (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry)
+    (usedTriples' : List (Nat × KeyId × KeyId × Bytes)) (msg : PreKeyMsg)
+    (hstDec : AuthHybridState S)
+    (res : AuthRecvScheduleRes) :
+    AuthResponse × AuthHybridState S :=
+  let st := hstDec.base
+  let (res?, roCache', rootRoCache') := res
+  match res? with
+  | none =>
+    (.noneResp, { hstDec with base := { st with roCache := roCache', rootRoCache := rootRoCache' } })
+  | some (drKey, rk1, ck1_1, pt) =>
     match findHonestPrincipal P st.principals msg.hdr.ikAPk with
     | some (_, senderEntry) =>
       if !senderEntry.corrupted then

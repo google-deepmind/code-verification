@@ -34,11 +34,11 @@ namespace Symbolic.BugInjection.Proofs.CliExec.FastElfSymtab
 
 open Arm64.Process (ElfImage findSymtabShdr parseSymtab parseSymtabEntries readStrtabCString
   listGetByte listReadU16LE listReadU32LE listReadU64LE)
-open Carbon.Process (withNat withList withNat_eq withList_eq
+open AtomSep.Process (withNat withList withNat_eq withList_eq
   drop4B drop4B_eq_drop drop8B drop8B_eq_drop drop24B drop24B_eq_drop d64B_eq
   fastDropBytes fastDropBytes_eq_drop fastLenAndDropBytes fastLenAndDropBytes_eq
   fastTake fastTake_eq_take fastFindSymtabShdr headU32B headU16NonZeroB)
-open Carbon.Pure (listReadU16LE_take listReadU64LE_take)
+open AtomSep.Pure (listReadU16LE_take listReadU64LE_take)
 open CryptoVerification.SignalSession (CliElfAddrs cliElfAddrsOfElf resolveCliElfAddrs)
 
 /-! ## 1. Target Symbol Names & `SymTrie` -/
@@ -198,27 +198,29 @@ def fastCheckCliElfAddrsSymtab (elfBytes : List (BitVec 8)) (addrs : CliElfAddrs
             if strType != 3 || strOffset + strSize > fileSize then
               false
             else
-              withNat (shOffset + shInfo * 24) fun symStart =>
               withNat (totalEntries - shInfo) fun nGlob =>
-              withNat (symStart + nGlob * 24) fun symEnd =>
-              withList (fastDropBytes symStart elfBytes) fun atSym =>
+              withNat (shOffset + totalEntries * 24) fun symEnd =>
+              withList (fastDropBytes shOffset elfBytes) fun atSym =>
               let depth := if strSize ≤ 1048576 then 20 else 32
-              match collectFuncSymsTrie strSize depth nGlob atSym .empty with
+              match collectFuncSymsTrie strSize depth shInfo atSym .empty with
               | none => false
-              | some (tr, afterSym) =>
-                let atStr :=
-                  if symEnd ≤ strOffset then
-                    fastDropBytes (strOffset - symEnd) afterSym
-                  else
-                    fastDropBytes strOffset elfBytes
-                withList atStr fun strBytes =>
-                let targets : List (List (BitVec 8) × BitVec 64) :=
-                  [(asciiNulBytes kyberEncapsSym, addrs.kyberEncapsVa),
-                   (asciiNulBytes kyberDecapsSym, addrs.kyberDecapsVa),
-                   (asciiNulBytes mlkemFromSeedSym, addrs.mlkemFromSeedVa),
-                   (asciiNulBytes mlkemEncaps1Sym, addrs.mlkemEncaps1Va),
-                   (asciiNulBytes mlkemDecapsSym, addrs.mlkemDecapsVa)]
-                walkSortedStrtab strSize targets 0 strBytes (tr.toListAux []) [0, 0, 0, 0, 0]
+              | some (tr1, atGlob) =>
+                match collectFuncSymsTrie strSize depth nGlob atGlob tr1 with
+                | none => false
+                | some (tr, afterSym) =>
+                  let atStr :=
+                    if symEnd ≤ strOffset then
+                      fastDropBytes (strOffset - symEnd) afterSym
+                    else
+                      fastDropBytes strOffset elfBytes
+                  withList atStr fun strBytes =>
+                  let targets : List (List (BitVec 8) × BitVec 64) :=
+                    [(asciiNulBytes kyberEncapsSym, addrs.kyberEncapsVa),
+                     (asciiNulBytes kyberDecapsSym, addrs.kyberDecapsVa),
+                     (asciiNulBytes mlkemFromSeedSym, addrs.mlkemFromSeedVa),
+                     (asciiNulBytes mlkemEncaps1Sym, addrs.mlkemEncaps1Va),
+                     (asciiNulBytes mlkemDecapsSym, addrs.mlkemDecapsVa)]
+                  walkSortedStrtab strSize targets 0 strBytes (tr.toListAux []) [0, 0, 0, 0, 0]
 
 /-- Single-pass variant of `fastCheckCliElfAddrsSymtab` taking precomputed `(fileSize, symStart)`
 (with `symStart ≤ eShoff`) so `elfBytes` is dropped once via `fastLenAndDropBytes symStart`. -/
@@ -247,7 +249,7 @@ def fastCheckCliElfAddrsSymtabAt (elfBytes : List (BitVec 8))
             false
           else
             withNat (shSize / 24) fun totalEntries =>
-            if shInfo > totalEntries || shOffset + shInfo * 24 != symStart || shLink ≥ eShnum then
+            if shInfo > totalEntries || shOffset != symStart || shLink ≥ eShnum then
               false
             else
               withList (fastDropBytes (shLink * 64) shTable) fun strSh =>
@@ -258,24 +260,27 @@ def fastCheckCliElfAddrsSymtabAt (elfBytes : List (BitVec 8))
                 false
               else
                 withNat (totalEntries - shInfo) fun nGlob =>
-                withNat (symStart + nGlob * 24) fun symEnd =>
+                withNat (symStart + totalEntries * 24) fun symEnd =>
                 let depth := if strSize ≤ 1048576 then 20 else 32
-                match collectFuncSymsTrie strSize depth nGlob atSym .empty with
+                match collectFuncSymsTrie strSize depth shInfo atSym .empty with
                 | none => false
-                | some (tr, afterSym) =>
-                  let atStr :=
-                    if symEnd ≤ strOffset then
-                      fastDropBytes (strOffset - symEnd) afterSym
-                    else
-                      fastDropBytes strOffset elfBytes
-                  withList atStr fun strBytes =>
-                  let targets : List (List (BitVec 8) × BitVec 64) :=
-                    [(asciiNulBytes kyberEncapsSym, addrs.kyberEncapsVa),
-                     (asciiNulBytes kyberDecapsSym, addrs.kyberDecapsVa),
-                     (asciiNulBytes mlkemFromSeedSym, addrs.mlkemFromSeedVa),
-                     (asciiNulBytes mlkemEncaps1Sym, addrs.mlkemEncaps1Va),
-                     (asciiNulBytes mlkemDecapsSym, addrs.mlkemDecapsVa)]
-                  walkSortedStrtab strSize targets 0 strBytes (tr.toListAux []) [0, 0, 0, 0, 0]
+                | some (tr1, atGlob) =>
+                  match collectFuncSymsTrie strSize depth nGlob atGlob tr1 with
+                  | none => false
+                  | some (tr, afterSym) =>
+                    let atStr :=
+                      if symEnd ≤ strOffset then
+                        fastDropBytes (strOffset - symEnd) afterSym
+                      else
+                        fastDropBytes strOffset elfBytes
+                    withList atStr fun strBytes =>
+                    let targets : List (List (BitVec 8) × BitVec 64) :=
+                      [(asciiNulBytes kyberEncapsSym, addrs.kyberEncapsVa),
+                       (asciiNulBytes kyberDecapsSym, addrs.kyberDecapsVa),
+                       (asciiNulBytes mlkemFromSeedSym, addrs.mlkemFromSeedVa),
+                       (asciiNulBytes mlkemEncaps1Sym, addrs.mlkemEncaps1Va),
+                       (asciiNulBytes mlkemDecapsSym, addrs.mlkemDecapsVa)]
+                    walkSortedStrtab strSize targets 0 strBytes (tr.toListAux []) [0, 0, 0, 0, 0]
 
 /-! ## 2. Little-Endian Read & Header Equivalences -/
 
@@ -931,22 +936,109 @@ private theorem validAscii_mlkemEncaps1 : ValidAsciiSym mlkemEncaps1Sym :=
 private theorem validAscii_mlkemDecaps : ValidAsciiSym mlkemDecapsSym :=
   validAsciiSym_of_bool (by decide)
 
-private theorem oneTarget_lookupUnique {strtab cur afterSym : List (BitVec 8)}
-    {strSize depth nGlob i : Nat} {tr : SymTrie} {syms : List (String × BitVec 64)}
+private theorem parseSymtabEntries_append {strtab : List (BitVec 8)} {strSize : Nat} :
+    ∀ (n : Nat) (cur : List (BitVec 8)) (acc0 acc1 syms : List (String × BitVec 64)),
+      parseSymtabEntries strtab strSize n cur acc0 = .ok syms →
+      parseSymtabEntries strtab strSize n cur (acc0 ++ acc1) = .ok (acc1.reverse ++ syms)
+  | 0, _, acc0, acc1, syms, h => by
+    simp only [parseSymtabEntries, Except.ok.injEq] at h ⊢
+    subst h
+    exact List.reverse_append
+  | n + 1, cur, acc0, acc1, syms, h => by
+    simp only [parseSymtabEntries] at h ⊢
+    by_cases hc : ((listGetByte cur 4 &&& 0xf) == 2 && listReadU16LE cur 6 != 0) = true
+    · simp only [hc, ↓reduceIte] at h ⊢
+      by_cases h0 : (listReadU32LE cur 0 == 0) = true
+      · simp only [h0, ↓reduceIte] at h ⊢
+        exact parseSymtabEntries_append n _ acc0 acc1 syms h
+      · simp only [h0, Bool.false_eq_true, ↓reduceIte] at h ⊢
+        by_cases hge : listReadU32LE cur 0 ≥ strSize
+        · simp [hge] at h
+        · simp only [hge, ↓reduceIte] at h ⊢
+          cases hread : readStrtabCString (strSize - listReadU32LE cur 0)
+              (strtab.drop (listReadU32LE cur 0)) [] with
+          | none => simp [hread] at h
+          | some name =>
+            simp only [hread] at h ⊢
+            exact parseSymtabEntries_append n _
+              ((name, BitVec.ofNat 64 (listReadU64LE cur 8)) :: acc0) acc1 syms h
+    · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h ⊢
+      exact parseSymtabEntries_append n _ acc0 acc1 syms h
+
+private theorem filter_filter_comm {α : Type} (p q : α → Bool) :
+    ∀ (xs : List α), (xs.filter p).filter q = (xs.filter q).filter p
+  | [] => rfl
+  | x :: xs => by
+    cases hp : p x <;> cases hq : q x <;> simp [hp, hq, filter_filter_comm p q xs]
+
+private theorem lookupUnique_append_filterUnambiguous {s : String} {expAddr : BitVec 64}
+    {globalSyms localSyms : List (String × BitVec 64)}
+    (h : ((localSyms ++ globalSyms).filter (·.1 == s)).map Prod.snd = [expAddr]) :
+    Arm64.Obj.lookupUnique s (globalSyms ++ Arm64.Process.filterUnambiguousSymbols localSyms) =
+      some expAddr := by
+  apply lookupUnique_of_filter_map_snd
+  rw [List.filter_append, List.map_append] at h ⊢
+  unfold Arm64.Process.filterUnambiguousSymbols
+  rw [filter_filter_comm]
+  cases hl : localSyms.filter (·.1 == s) with
+  | nil =>
+    rw [hl] at h
+    simpa using h
+  | cons p rest =>
+    rw [hl] at h
+    rcases rest with _ | ⟨_, _⟩
+    · simp only [List.map_cons, List.map_nil, List.cons_append, List.nil_append, List.cons.injEq,
+        List.map_eq_nil_iff] at h
+      rcases h with ⟨hp2, hg⟩
+      have hmem : p ∈ localSyms.filter (·.1 == s) := by rw [hl]; exact List.mem_cons_self
+      have hp1 : (p.1 == s) = true := (List.mem_filter.mp hmem).2
+      have hkeep : (localSyms.all fun q => q.1 != p.1 || q.2 == p.2) = true := by
+        rw [List.all_eq_true]
+        intro q hq
+        by_cases hqp : (q.1 == p.1) = true
+        · have hqs : (q.1 == s) = true := by
+            rw [beq_iff_eq] at hqp hp1 ⊢; exact hqp.trans hp1
+          have hqmem : q ∈ localSyms.filter (·.1 == s) := List.mem_filter.mpr ⟨hq, hqs⟩
+          rw [hl, List.mem_singleton] at hqmem
+          subst hqmem
+          simp
+        · simp [bne, hqp]
+      rw [hg, List.map_nil, List.nil_append, List.filter_cons, hkeep]
+      simp [hp2]
+    · simp at h
+
+private theorem oneTarget_lookupUnique {strtab cur atGlob afterSym : List (BitVec 8)}
+    {strSize depth shInfo nGlob i : Nat} {tr1 tr : SymTrie}
+    {globalSyms localSyms : List (String × BitVec 64)}
     {targets : List (List (BitVec 8) × BitVec 64)} {counts : List Nat}
     {s : String} {expAddr : BitVec 64}
     (hs : ValidAsciiSym s)
     (ht : targets[i]? = some (asciiNulBytes s, expAddr))
     (hc : counts[i]? = some 0)
-    (hcol : collectFuncSymsTrie strSize depth nGlob cur .empty = some (tr, afterSym))
-    (hsym : parseSymtabEntries strtab strSize nGlob cur [] = .ok syms)
+    (hcol1 : collectFuncSymsTrie strSize depth shInfo cur .empty = some (tr1, atGlob))
+    (hcol2 : collectFuncSymsTrie strSize depth nGlob atGlob tr1 = some (tr, afterSym))
+    (hlocal : parseSymtabEntries strtab strSize shInfo cur [] = .ok localSyms)
+    (hglobal : parseSymtabEntries strtab strSize nGlob (cur.drop (shInfo * 24)) [] = .ok globalSyms)
     (hwalk : walkSortedStrtab strSize targets 0 (strtab.drop 0) (tr.toListAux []) counts = true) :
-    Arm64.Obj.lookupUnique s syms = some expAddr := by
-  have hperm := (collectFuncSymsTrie_cursor_and_perm hs nGlob cur .empty tr afterSym [] syms
-    hcol hsym List.Perm.nil).2
+    Arm64.Obj.lookupUnique s (globalSyms ++ Arm64.Process.filterUnambiguousSymbols localSyms) =
+      some expAddr := by
+  have h1 := collectFuncSymsTrie_cursor_and_perm hs shInfo cur .empty tr1 atGlob [] localSyms
+    hcol1 hlocal List.Perm.nil
+  have hglob' : parseSymtabEntries strtab strSize nGlob atGlob localSyms.reverse =
+      .ok (localSyms ++ globalSyms) := by
+    rw [h1.1]
+    have hp := parseSymtabEntries_append nGlob (cur.drop (shInfo * 24)) [] localSyms.reverse
+      globalSyms hglobal
+    simpa using hp
+  have hp1_rev : List.Perm (collectMatchingVals (matchesAtOff strtab strSize (asciiNulBytes s))
+      (tr1.toListAux [])) ((localSyms.reverse.filter (·.1 == s)).map Prod.snd) := by
+    rw [List.filter_reverse, List.map_reverse]
+    exact h1.2.trans (List.reverse_perm _).symm
+  have hperm := (collectFuncSymsTrie_cursor_and_perm hs nGlob atGlob tr1 tr afterSym
+    localSyms.reverse (localSyms ++ globalSyms) hcol2 hglob' hp1_rev).2
   have hvals := (walkSortedStrtab_one_sound ht (tr.toListAux []) 0 counts 0 hc hwalk).2 rfl
   rw [hvals] at hperm
-  exact lookupUnique_of_filter_map_snd (List.perm_singleton.mp hperm.symm)
+  exact lookupUnique_append_filterUnambiguous (List.perm_singleton.mp hperm.symm)
 
 /-- Soundness of `fastCheckCliElfAddrsSymtab`: proves `resolveCliElfAddrs elfBytes elf = .ok addrs`
 without materializing `elf.symbols` in kernel WHNF. -/
@@ -1017,35 +1109,83 @@ theorem resolveCliElfAddrs_of_fastCheck
             have hsend_b : ¬ (strOffset + strSize > elfBytes.length) := by omega
             simp only [hent_b, hsz_b, hmod_b, hinfo_b, hlink_b, hstype_b, hsend_b,
               Bool.false_eq_true, ↓reduceIte] at hsym
-            set depth := if strSize ≤ 1048576 then 20 else 32
-            cases hcol : collectFuncSymsTrie strSize depth (shSize / 24 - shInfo)
-                (elfBytes.drop (shOffset + shInfo * 24)) .empty with
-            | none => simp [hcol] at hfast
-            | some res =>
-              rcases res with ⟨tr, afterSym⟩
-              simp only [hcol] at hfast
-              have hafter := (collectFuncSymsTrie_cursor_and_perm validAscii_kyberEncaps
-                (shSize / 24 - shInfo) (elfBytes.drop (shOffset + shInfo * 24)) .empty tr afterSym
-                [] elf.symbols hcol hsym List.Perm.nil).1
-              have hatStr :
-                  (if shOffset + shInfo * 24 + (shSize / 24 - shInfo) * 24 ≤ strOffset then
-                    afterSym.drop (strOffset - (shOffset + shInfo * 24 + (shSize / 24 - shInfo) * 24))
-                  else
-                    elfBytes.drop strOffset) = (elfBytes.drop strOffset).drop 0 := by
-                by_cases hle : shOffset + shInfo * 24 + (shSize / 24 - shInfo) * 24 ≤ strOffset
-                · simp only [hle, ↓reduceIte, hafter, List.drop_drop]
-                  congr 1; omega
-                · simp only [hle, ↓reduceIte, List.drop_zero]
-              rw [hatStr] at hfast
-              have h1 := oneTarget_lookupUnique (i := 0) validAscii_kyberEncaps rfl rfl hcol hsym hfast
-              have h2 := oneTarget_lookupUnique (i := 1) validAscii_kyberDecaps rfl rfl hcol hsym hfast
-              have h3 := oneTarget_lookupUnique (i := 2) validAscii_mlkemFromSeed rfl rfl hcol hsym hfast
-              have h4 := oneTarget_lookupUnique (i := 3) validAscii_mlkemEncaps1 rfl rfl hcol hsym hfast
-              have h5 := oneTarget_lookupUnique (i := 4) validAscii_mlkemDecaps rfl rfl hcol hsym hfast
-              cases addrs
-              simp only [resolveCliElfAddrs, cliElfAddrsOfElf, kyberEncapsSym, kyberDecapsSym,
-                mlkemFromSeedSym, mlkemEncaps1Sym, mlkemDecapsSym] at h1 h2 h3 h4 h5 ⊢
-              simp [h1, h2, h3, h4, h5]
+            cases hglob : parseSymtabEntries (elfBytes.drop strOffset) strSize
+                (shSize / 24 - shInfo) (elfBytes.drop (shOffset + shInfo * 24)) [] with
+            | error _ => simp [hglob] at hsym
+            | ok globalSyms =>
+              simp only [hglob] at hsym
+              cases hloc : parseSymtabEntries (elfBytes.drop strOffset) strSize
+                  shInfo (elfBytes.drop shOffset) [] with
+              | error _ => simp [hloc] at hsym
+              | ok localSyms =>
+                simp only [hloc, Except.ok.injEq] at hsym
+                have hglob_drop : parseSymtabEntries (elfBytes.drop strOffset) strSize
+                    (shSize / 24 - shInfo) ((elfBytes.drop shOffset).drop (shInfo * 24)) [] =
+                    .ok globalSyms := by
+                  rw [List.drop_drop]; exact hglob
+                set depth := if strSize ≤ 1048576 then 20 else 32
+                cases hcol1 : collectFuncSymsTrie strSize depth shInfo
+                    (elfBytes.drop shOffset) .empty with
+                | none => simp [hcol1] at hfast
+                | some res1 =>
+                  rcases res1 with ⟨tr1, atGlob⟩
+                  simp only [hcol1] at hfast
+                  cases hcol2 : collectFuncSymsTrie strSize depth (shSize / 24 - shInfo)
+                      atGlob tr1 with
+                  | none => simp [hcol2] at hfast
+                  | some res =>
+                    rcases res with ⟨tr, afterSym⟩
+                    simp only [hcol2] at hfast
+                    have hatGlob := (collectFuncSymsTrie_cursor_and_perm validAscii_kyberEncaps
+                      shInfo (elfBytes.drop shOffset) .empty tr1 atGlob [] localSyms
+                      hcol1 hloc List.Perm.nil).1
+                    have hglob' : parseSymtabEntries (elfBytes.drop strOffset) strSize
+                        (shSize / 24 - shInfo) atGlob localSyms.reverse =
+                        .ok (localSyms ++ globalSyms) := by
+                      rw [hatGlob]
+                      simpa using parseSymtabEntries_append (shSize / 24 - shInfo)
+                        ((elfBytes.drop shOffset).drop (shInfo * 24)) [] localSyms.reverse
+                        globalSyms hglob_drop
+                    have hp1_rev : List.Perm
+                        (collectMatchingVals (matchesAtOff (elfBytes.drop strOffset) strSize
+                          (asciiNulBytes kyberEncapsSym)) (tr1.toListAux []))
+                        ((localSyms.reverse.filter (·.1 == kyberEncapsSym)).map Prod.snd) := by
+                      rw [List.filter_reverse, List.map_reverse]
+                      exact (collectFuncSymsTrie_cursor_and_perm validAscii_kyberEncaps
+                        shInfo (elfBytes.drop shOffset) .empty tr1 atGlob [] localSyms
+                        hcol1 hloc List.Perm.nil).2.trans (List.reverse_perm _).symm
+                    have hafter := (collectFuncSymsTrie_cursor_and_perm validAscii_kyberEncaps
+                      (shSize / 24 - shInfo) atGlob tr1 tr afterSym localSyms.reverse
+                      (localSyms ++ globalSyms) hcol2 hglob' hp1_rev).1
+                    have hatStr :
+                        (if shOffset + shSize / 24 * 24 ≤ strOffset then
+                          afterSym.drop (strOffset - (shOffset + shSize / 24 * 24))
+                        else
+                          elfBytes.drop strOffset) = (elfBytes.drop strOffset).drop 0 := by
+                      by_cases hle : shOffset + shSize / 24 * 24 ≤ strOffset
+                      · simp only [hle, ↓reduceIte, hafter, hatGlob, List.drop_drop]
+                        congr 1
+                        have hsplit : shInfo * 24 + (shSize / 24 - shInfo) * 24 =
+                            shSize / 24 * 24 := by
+                          rw [← Nat.add_mul, Nat.add_sub_of_le (by omega)]
+                        omega
+                      · simp only [hle, ↓reduceIte, List.drop_zero]
+                    rw [hatStr] at hfast
+                    have h1 := oneTarget_lookupUnique (i := 0) validAscii_kyberEncaps rfl rfl
+                      hcol1 hcol2 hloc hglob_drop hfast
+                    have h2 := oneTarget_lookupUnique (i := 1) validAscii_kyberDecaps rfl rfl
+                      hcol1 hcol2 hloc hglob_drop hfast
+                    have h3 := oneTarget_lookupUnique (i := 2) validAscii_mlkemFromSeed rfl rfl
+                      hcol1 hcol2 hloc hglob_drop hfast
+                    have h4 := oneTarget_lookupUnique (i := 3) validAscii_mlkemEncaps1 rfl rfl
+                      hcol1 hcol2 hloc hglob_drop hfast
+                    have h5 := oneTarget_lookupUnique (i := 4) validAscii_mlkemDecaps rfl rfl
+                      hcol1 hcol2 hloc hglob_drop hfast
+                    rw [hsym] at h1 h2 h3 h4 h5
+                    cases addrs
+                    simp only [resolveCliElfAddrs, cliElfAddrsOfElf, kyberEncapsSym, kyberDecapsSym,
+                      mlkemFromSeedSym, mlkemEncaps1Sym, mlkemDecapsSym] at h1 h2 h3 h4 h5 ⊢
+                    simp [h1, h2, h3, h4, h5]
 
 /-- Soundness of single-pass `fastCheckCliElfAddrsSymtabAt`. -/
 theorem resolveCliElfAddrs_of_fastCheckAt
@@ -1101,7 +1241,7 @@ theorem resolveCliElfAddrs_of_fastCheckAt
           simp only [Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, not_or,
             Classical.not_not] at hg2
           rcases hg2 with ⟨⟨hent_eq, hsh_sz_le⟩, hmod_eq⟩
-          by_cases hg3 : (decide (shInfo > shSize / 24) || shOffset + shInfo * 24 != symStart ||
+          by_cases hg3 : (decide (shInfo > shSize / 24) || shOffset != symStart ||
               decide (shLink ≥ eShnum)) = true
           · simp [hg3] at hfast
           · simp only [hg3, Bool.false_eq_true, ↓reduceIte] at hfast
@@ -1119,42 +1259,92 @@ theorem resolveCliElfAddrs_of_fastCheckAt
                 Classical.not_not] at hg4
               rcases hg4 with ⟨hstrType_eq, hstrEnd_le⟩
               have hent_b : (shEntsize != 24) = false := by simp [hent_eq]
-              have hsz_b : ¬ (shOffset + shSize > fileSize) := by omega
+              have hsz_b : ¬ (symStart + shSize > fileSize) := by omega
               have hmod_b : (shSize % 24 != 0) = false := by simp [hmod_eq]
               have hinfo_b : ¬ (shInfo > shSize / 24) := by omega
               have hlink_b : ¬ (shLink ≥ eShnum) := by omega
               have hstype_b : (strType != 3) = false := by simp [hstrType_eq]
               have hsend_b : ¬ (strOffset + strSize > fileSize) := by omega
+              rw [hsymStart_eq] at hsym
               simp only [hent_b, hsz_b, hmod_b, hinfo_b, hlink_b, hstype_b, hsend_b,
-                Bool.false_eq_true, ↓reduceIte, hsymStart_eq] at hsym
-              set depth := if strSize ≤ 1048576 then 20 else 32
-              cases hcol : collectFuncSymsTrie strSize depth (shSize / 24 - shInfo)
-                  (elfBytes.drop symStart) .empty with
-              | none => simp [hcol] at hfast
-              | some res =>
-                rcases res with ⟨tr, afterSym⟩
-                simp only [hcol] at hfast
-                have hafter := (collectFuncSymsTrie_cursor_and_perm validAscii_kyberEncaps
-                  (shSize / 24 - shInfo) (elfBytes.drop symStart) .empty tr afterSym
-                  [] elf.symbols hcol hsym List.Perm.nil).1
-                have hatStr :
-                    (if symStart + (shSize / 24 - shInfo) * 24 ≤ strOffset then
-                      afterSym.drop (strOffset - (symStart + (shSize / 24 - shInfo) * 24))
-                    else
-                      elfBytes.drop strOffset) = (elfBytes.drop strOffset).drop 0 := by
-                  by_cases hle : symStart + (shSize / 24 - shInfo) * 24 ≤ strOffset
-                  · simp only [hle, ↓reduceIte, hafter, List.drop_drop]
-                    congr 1; omega
-                  · simp only [hle, ↓reduceIte, List.drop_zero]
-                rw [hatStr] at hfast
-                have h1 := oneTarget_lookupUnique (i := 0) validAscii_kyberEncaps rfl rfl hcol hsym hfast
-                have h2 := oneTarget_lookupUnique (i := 1) validAscii_kyberDecaps rfl rfl hcol hsym hfast
-                have h3 := oneTarget_lookupUnique (i := 2) validAscii_mlkemFromSeed rfl rfl hcol hsym hfast
-                have h4 := oneTarget_lookupUnique (i := 3) validAscii_mlkemEncaps1 rfl rfl hcol hsym hfast
-                have h5 := oneTarget_lookupUnique (i := 4) validAscii_mlkemDecaps rfl rfl hcol hsym hfast
-                cases addrs
-                simp only [resolveCliElfAddrs, cliElfAddrsOfElf, kyberEncapsSym, kyberDecapsSym,
-                  mlkemFromSeedSym, mlkemEncaps1Sym, mlkemDecapsSym] at h1 h2 h3 h4 h5 ⊢
-                simp [h1, h2, h3, h4, h5]
+                Bool.false_eq_true, ↓reduceIte] at hsym
+              cases hglob : parseSymtabEntries (elfBytes.drop strOffset) strSize
+                  (shSize / 24 - shInfo) (elfBytes.drop (symStart + shInfo * 24)) [] with
+              | error _ => simp [hglob] at hsym
+              | ok globalSyms =>
+                simp only [hglob] at hsym
+                cases hloc : parseSymtabEntries (elfBytes.drop strOffset) strSize
+                    shInfo (elfBytes.drop symStart) [] with
+                | error _ => simp [hloc] at hsym
+                | ok localSyms =>
+                  simp only [hloc, Except.ok.injEq] at hsym
+                  have hglob_drop : parseSymtabEntries (elfBytes.drop strOffset) strSize
+                      (shSize / 24 - shInfo) ((elfBytes.drop symStart).drop (shInfo * 24)) [] =
+                      .ok globalSyms := by
+                    rw [List.drop_drop]; exact hglob
+                  set depth := if strSize ≤ 1048576 then 20 else 32
+                  cases hcol1 : collectFuncSymsTrie strSize depth shInfo
+                      (elfBytes.drop symStart) .empty with
+                  | none => simp [hcol1] at hfast
+                  | some res1 =>
+                    rcases res1 with ⟨tr1, atGlob⟩
+                    simp only [hcol1] at hfast
+                    cases hcol2 : collectFuncSymsTrie strSize depth (shSize / 24 - shInfo)
+                        atGlob tr1 with
+                    | none => simp [hcol2] at hfast
+                    | some res =>
+                      rcases res with ⟨tr, afterSym⟩
+                      simp only [hcol2] at hfast
+                      have hatGlob := (collectFuncSymsTrie_cursor_and_perm validAscii_kyberEncaps
+                        shInfo (elfBytes.drop symStart) .empty tr1 atGlob [] localSyms
+                        hcol1 hloc List.Perm.nil).1
+                      have hglob' : parseSymtabEntries (elfBytes.drop strOffset) strSize
+                          (shSize / 24 - shInfo) atGlob localSyms.reverse =
+                          .ok (localSyms ++ globalSyms) := by
+                        rw [hatGlob]
+                        simpa using parseSymtabEntries_append (shSize / 24 - shInfo)
+                          ((elfBytes.drop symStart).drop (shInfo * 24)) [] localSyms.reverse
+                          globalSyms hglob_drop
+                      have hp1_rev : List.Perm
+                          (collectMatchingVals (matchesAtOff (elfBytes.drop strOffset) strSize
+                            (asciiNulBytes kyberEncapsSym)) (tr1.toListAux []))
+                          ((localSyms.reverse.filter (·.1 == kyberEncapsSym)).map Prod.snd) := by
+                        rw [List.filter_reverse, List.map_reverse]
+                        exact (collectFuncSymsTrie_cursor_and_perm validAscii_kyberEncaps
+                          shInfo (elfBytes.drop symStart) .empty tr1 atGlob [] localSyms
+                          hcol1 hloc List.Perm.nil).2.trans (List.reverse_perm _).symm
+                      have hafter := (collectFuncSymsTrie_cursor_and_perm validAscii_kyberEncaps
+                        (shSize / 24 - shInfo) atGlob tr1 tr afterSym localSyms.reverse
+                        (localSyms ++ globalSyms) hcol2 hglob' hp1_rev).1
+                      have hatStr :
+                          (if symStart + shSize / 24 * 24 ≤ strOffset then
+                            afterSym.drop (strOffset - (symStart + shSize / 24 * 24))
+                          else
+                            elfBytes.drop strOffset) = (elfBytes.drop strOffset).drop 0 := by
+                        by_cases hle : symStart + shSize / 24 * 24 ≤ strOffset
+                        · simp only [hle, ↓reduceIte, hafter, hatGlob, List.drop_drop]
+                          congr 1
+                          have hsplit : shInfo * 24 + (shSize / 24 - shInfo) * 24 =
+                              shSize / 24 * 24 := by
+                            rw [← Nat.add_mul, Nat.add_sub_of_le (by omega)]
+                          omega
+                        · simp only [hle, ↓reduceIte, List.drop_zero]
+                      rw [hatStr] at hfast
+                      have h1 := oneTarget_lookupUnique (i := 0) validAscii_kyberEncaps rfl rfl
+                        hcol1 hcol2 hloc hglob_drop hfast
+                      have h2 := oneTarget_lookupUnique (i := 1) validAscii_kyberDecaps rfl rfl
+                        hcol1 hcol2 hloc hglob_drop hfast
+                      have h3 := oneTarget_lookupUnique (i := 2) validAscii_mlkemFromSeed rfl rfl
+                        hcol1 hcol2 hloc hglob_drop hfast
+                      have h4 := oneTarget_lookupUnique (i := 3) validAscii_mlkemEncaps1 rfl rfl
+                        hcol1 hcol2 hloc hglob_drop hfast
+                      have h5 := oneTarget_lookupUnique (i := 4) validAscii_mlkemDecaps rfl rfl
+                        hcol1 hcol2 hloc hglob_drop hfast
+                      rw [hsym] at h1 h2 h3 h4 h5
+                      cases addrs
+                      simp only [resolveCliElfAddrs, cliElfAddrsOfElf, kyberEncapsSym,
+                        kyberDecapsSym, mlkemFromSeedSym, mlkemEncaps1Sym, mlkemDecapsSym]
+                        at h1 h2 h3 h4 h5 ⊢
+                      simp [h1, h2, h3, h4, h5]
 
 end Symbolic.BugInjection.Proofs.CliExec.FastElfSymtab

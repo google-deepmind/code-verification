@@ -18,7 +18,7 @@ public import BugInjection.Proofs.Spec.CliExec.FastEvalSimd
 /-!
 # Closure-Free LSE Atomics, Hardware AES/SHA, and Extended NEON Evaluators
 
-Implements `FastState` evaluators and `Arm64.execInstWithSvc` soundness proofs for:
+Implements `FastState` evaluators and `Arm64.execInstPure` soundness proofs for:
 - LSE atomics (`cas`, `atomicRmw`) and `ldapr` / literal loads;
 - Hardware AES (`aes`: `AESE`, `AESD`, `AESMC`, `AESIMC`);
 - Hardware SHA-1/SHA-256/SHA-512/SHA-3 (`cryptoSha2Reg`, `cryptoSha3Reg`, `cryptoSha512Reg2`,
@@ -65,12 +65,12 @@ def fastExecCas (sz : MemWidth) (rs rn rt : Reg) (fs : FastState) : Option FastS
       some (fs1.writeReg w rs old).advancePC
 
 theorem fastExecCas_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sz : MemWidth} {acq rel : Bool} {rs rn rt : Reg}
+    {sz : MemWidth} {acq rel : Bool} {rs rn rt : Reg}
     (heval : fastExecCas sz rs rn rt fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.cas sz acq rel rs rn rt) s) := by
+    fs'.Agrees (execInstPure (.cas sz acq rel rs rn rt) s) := by
   unfold fastExecCas at heval
   rw [fastCheckRegSPAligned_eq h, FastState.readReg64_eq h rn] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkRegSPAligned s rn
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -110,12 +110,12 @@ def fastExecAtomicRmw (op : AtomicOp) (sz : MemWidth) (rs rn rt : Reg) (fs : Fas
       some (((fs.setMem (fs.mem.writeSized sz ea new)).writeReg w rt old).advancePC)
 
 theorem fastExecAtomicRmw_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {op : AtomicOp} {sz : MemWidth} {acq rel : Bool} {rs rn rt : Reg}
+    {op : AtomicOp} {sz : MemWidth} {acq rel : Bool} {rs rn rt : Reg}
     (heval : fastExecAtomicRmw op sz rs rn rt fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.atomicRmw op sz acq rel rs rn rt) s) := by
+    fs'.Agrees (execInstPure (.atomicRmw op sz acq rel rs rn rt) s) := by
   unfold fastExecAtomicRmw at heval
   rw [fastCheckRegSPAligned_eq h, FastState.readReg64_eq h rn] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkRegSPAligned s rn
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -147,12 +147,12 @@ def fastExecLdapr (sz : MemWidth) (rn rt : Reg) (fs : FastState) : Option FastSt
       some (fs.writeReg w rt (fs.mem.readSized sz false ea)).advancePC
 
 theorem fastExecLdapr_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sz : MemWidth} {rn rt : Reg}
+    {sz : MemWidth} {rn rt : Reg}
     (heval : fastExecLdapr sz rn rt fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.ldapr sz rn rt) s) := by
+    fs'.Agrees (execInstPure (.ldapr sz rn rt) s) := by
   unfold fastExecLdapr at heval
   rw [fastCheckRegSPAligned_eq h, FastState.readReg64_eq h rn] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkRegSPAligned s rn
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -179,13 +179,13 @@ def fastExecLdrLit (w : Width) (signed : Bool) (rt : Reg) (offset : BitVec 64)
     some (fs.writeReg w rt val).advancePC
 
 theorem fastExecLdrLit_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {w : Width} {signed : Bool} {rt : Reg} {offset : BitVec 64}
+    {w : Width} {signed : Bool} {rt : Reg} {offset : BitVec 64}
     (heval : fastExecLdrLit w signed rt offset fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.ldrLit w signed rt offset) s) := by
+    fs'.Agrees (execInstPure (.ldrLit w signed rt offset) s) := by
   unfold fastExecLdrLit at heval
   dsimp only at heval
   rw [h.pc, FastMem.canRead_eq h.mem] at heval
-  simp only [execInstWithSvc, execLdrLit]
+  simp only [execInstPure, execLdrLit]
   cases hcr : s.mem.canRead (s.pc + offset) (if signed then MemWidth.W32 else (w : MemWidth)).bytes
   · simp [hcr] at heval
   · simp only [hcr, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at heval ⊢
@@ -202,13 +202,13 @@ def fastExecLdrSimdLit (sz : SimdMemSize) (vt : BitVec 5) (offset : BitVec 64)
     some (fs.writeVReg128 vt (fs.mem.readSimdSized sz ea)).advancePC
 
 theorem fastExecLdrSimdLit_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sz : SimdMemSize} {vt : BitVec 5} {offset : BitVec 64}
+    {sz : SimdMemSize} {vt : BitVec 5} {offset : BitVec 64}
     (heval : fastExecLdrSimdLit sz vt offset fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.ldrSimdLit sz vt offset) s) := by
+    fs'.Agrees (execInstPure (.ldrSimdLit sz vt offset) s) := by
   unfold fastExecLdrSimdLit at heval
   dsimp only at heval
   rw [h.pc, FastMem.canRead_eq h.mem] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hcr : s.mem.canRead (s.pc + offset) sz.bytes
   · simp [hcr] at heval
   · simp only [hcr, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at heval ⊢
@@ -222,12 +222,12 @@ def fastExecAes (op : AesOp) (vd vn : BitVec 5) (fs : FastState) : Option FastSt
   some (fs.writeVReg128 vd (fastEvalAesOp op (fs.readVReg128 vd) (fs.readVReg128 vn))).advancePC
 
 theorem fastExecAes_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {op : AesOp} {vd vn : BitVec 5}
+    {op : AesOp} {vd vn : BitVec 5}
     (heval : fastExecAes op vd vn fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.aes op vd vn) s) := by
+    fs'.Agrees (execInstPure (.aes op vd vn) s) := by
   simp only [fastExecAes, Option.some.injEq] at heval
   subst heval
-  simp only [execInstWithSvc, FastState.readVReg128_eq h vd, FastState.readVReg128_eq h vn,
+  simp only [execInstPure, FastState.readVReg128_eq h vd, FastState.readVReg128_eq h vn,
     fastEvalAesOp_eq]
   exact FastState.advancePC_agrees (FastState.writeVReg128_agrees h vd _)
 
@@ -236,12 +236,12 @@ def fastExecCryptoSha2Reg (opcode : BitVec 5) (rn rd : BitVec 5) (fs : FastState
   fastApplySimdResult fs rd (evalCryptoSha2Reg opcode (fs.readVReg128 rd) (fs.readVReg128 rn))
 
 theorem fastExecCryptoSha2Reg_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {opcode : BitVec 5} {rn rd : BitVec 5}
+    {opcode : BitVec 5} {rn rd : BitVec 5}
     (heval : fastExecCryptoSha2Reg opcode rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.cryptoSha2Reg opcode rn rd) s) := by
+    fs'.Agrees (execInstPure (.cryptoSha2Reg opcode rn rd) s) := by
   unfold fastExecCryptoSha2Reg at heval
   rw [FastState.readVReg128_eq h rd, FastState.readVReg128_eq h rn] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   exact fastApplySimdResult_sound h rd _ heval
 
 def fastExecCryptoSha3Reg (opcode : BitVec 3) (rm rn rd : BitVec 5) (fs : FastState) :
@@ -250,13 +250,13 @@ def fastExecCryptoSha3Reg (opcode : BitVec 3) (rm rn rd : BitVec 5) (fs : FastSt
     (evalCryptoSha3Reg opcode (fs.readVReg128 rd) (fs.readVReg128 rn) (fs.readVReg128 rm))
 
 theorem fastExecCryptoSha3Reg_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {opcode : BitVec 3} {rm rn rd : BitVec 5}
+    {opcode : BitVec 3} {rm rn rd : BitVec 5}
     (heval : fastExecCryptoSha3Reg opcode rm rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.cryptoSha3Reg opcode rm rn rd) s) := by
+    fs'.Agrees (execInstPure (.cryptoSha3Reg opcode rm rn rd) s) := by
   unfold fastExecCryptoSha3Reg at heval
   rw [FastState.readVReg128_eq h rd, FastState.readVReg128_eq h rn,
     FastState.readVReg128_eq h rm] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   exact fastApplySimdResult_sound h rd _ heval
 
 def fastExecCryptoSha512Reg2 (rn rd : BitVec 5) (fs : FastState) : Option FastState :=
@@ -264,12 +264,12 @@ def fastExecCryptoSha512Reg2 (rn rd : BitVec 5) (fs : FastState) : Option FastSt
     (evalCryptoSha512Reg2 (fs.readVReg128 rd) (fs.readVReg128 rn))).advancePC
 
 theorem fastExecCryptoSha512Reg2_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {rn rd : BitVec 5}
+    {rn rd : BitVec 5}
     (heval : fastExecCryptoSha512Reg2 rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.cryptoSha512Reg2 rn rd) s) := by
+    fs'.Agrees (execInstPure (.cryptoSha512Reg2 rn rd) s) := by
   simp only [fastExecCryptoSha512Reg2, Option.some.injEq] at heval
   subst heval
-  simp only [execInstWithSvc, FastState.readVReg128_eq h rd, FastState.readVReg128_eq h rn]
+  simp only [execInstPure, FastState.readVReg128_eq h rd, FastState.readVReg128_eq h rn]
   exact FastState.advancePC_agrees (FastState.writeVReg128_agrees h rd _)
 
 def fastExecCryptoSha512Reg3 (opcode : BitVec 2) (rm rn rd : BitVec 5) (fs : FastState) :
@@ -278,12 +278,12 @@ def fastExecCryptoSha512Reg3 (opcode : BitVec 2) (rm rn rd : BitVec 5) (fs : Fas
     (evalCryptoSha512Reg3 opcode (fs.readVReg128 rd) (fs.readVReg128 rn) (fs.readVReg128 rm))).advancePC
 
 theorem fastExecCryptoSha512Reg3_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {opcode : BitVec 2} {rm rn rd : BitVec 5}
+    {opcode : BitVec 2} {rm rn rd : BitVec 5}
     (heval : fastExecCryptoSha512Reg3 opcode rm rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.cryptoSha512Reg3 opcode rm rn rd) s) := by
+    fs'.Agrees (execInstPure (.cryptoSha512Reg3 opcode rm rn rd) s) := by
   simp only [fastExecCryptoSha512Reg3, Option.some.injEq] at heval
   subst heval
-  simp only [execInstWithSvc, FastState.readVReg128_eq h rd, FastState.readVReg128_eq h rn,
+  simp only [execInstPure, FastState.readVReg128_eq h rd, FastState.readVReg128_eq h rn,
     FastState.readVReg128_eq h rm]
   exact FastState.advancePC_agrees (FastState.writeVReg128_agrees h rd _)
 
@@ -293,12 +293,12 @@ def fastExecCryptoSha3FourReg (isBcax : Bool) (rm ra rn rd : BitVec 5) (fs : Fas
     (evalCryptoSha3FourReg isBcax (fs.readVReg128 rn) (fs.readVReg128 rm) (fs.readVReg128 ra))).advancePC
 
 theorem fastExecCryptoSha3FourReg_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {isBcax : Bool} {rm ra rn rd : BitVec 5}
+    {isBcax : Bool} {rm ra rn rd : BitVec 5}
     (heval : fastExecCryptoSha3FourReg isBcax rm ra rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.cryptoSha3FourReg isBcax rm ra rn rd) s) := by
+    fs'.Agrees (execInstPure (.cryptoSha3FourReg isBcax rm ra rn rd) s) := by
   simp only [fastExecCryptoSha3FourReg, Option.some.injEq] at heval
   subst heval
-  simp only [execInstWithSvc, FastState.readVReg128_eq h rn, FastState.readVReg128_eq h rm,
+  simp only [execInstPure, FastState.readVReg128_eq h rn, FastState.readVReg128_eq h rm,
     FastState.readVReg128_eq h ra]
   exact FastState.advancePC_agrees (FastState.writeVReg128_agrees h rd _)
 
@@ -308,12 +308,12 @@ def fastExecCryptoXar (rm : BitVec 5) (imm6 : BitVec 6) (rn rd : BitVec 5) (fs :
     (evalCryptoXar imm6 (fs.readVReg128 rn) (fs.readVReg128 rm))).advancePC
 
 theorem fastExecCryptoXar_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {rm : BitVec 5} {imm6 : BitVec 6} {rn rd : BitVec 5}
+    {rm : BitVec 5} {imm6 : BitVec 6} {rn rd : BitVec 5}
     (heval : fastExecCryptoXar rm imm6 rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.cryptoXar rm imm6 rn rd) s) := by
+    fs'.Agrees (execInstPure (.cryptoXar rm imm6 rn rd) s) := by
   simp only [fastExecCryptoXar, Option.some.injEq] at heval
   subst heval
-  simp only [execInstWithSvc, FastState.readVReg128_eq h rn, FastState.readVReg128_eq h rm]
+  simp only [execInstPure, FastState.readVReg128_eq h rn, FastState.readVReg128_eq h rm]
   exact FastState.advancePC_agrees (FastState.writeVReg128_agrees h rd _)
 
 /-! ## NEON `EXT`, `TBL`/`TBX`, `Permute`, `ThreeDiff`, and Scalar SIMD -/
@@ -336,12 +336,12 @@ def fastExecSimdExt (q : Bool) (rm : BitVec 5) (imm4 : BitVec 4) (rn rd : BitVec
       some (fs.writeVReg64 rd res64).advancePC
 
 theorem fastExecSimdExt_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {q : Bool} {rm : BitVec 5} {imm4 : BitVec 4} {rn rd : BitVec 5}
+    {q : Bool} {rm : BitVec 5} {imm4 : BitVec 4} {rn rd : BitVec 5}
     (heval : fastExecSimdExt q rm imm4 rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.simdExt q rm imm4 rn rd) s) := by
+    fs'.Agrees (execInstPure (.simdExt q rm imm4 rn rd) s) := by
   unfold fastExecSimdExt at heval
   rw [FastState.readVReg128_eq h rn, FastState.readVReg128_eq h rm] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   by_cases hbad : (!q && imm4.getLsbD 3) = true
   · simp only [hbad, ↓reduceIte] at heval; cases heval
   · simp only [hbad, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -371,14 +371,14 @@ def fastExecSimdTbl (q : Bool) (rm : BitVec 5) (len : BitVec 2) (isTbx : Bool)
   some (fs.writeVReg128 rd res).advancePC
 
 theorem fastExecSimdTbl_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {q : Bool} {rm : BitVec 5} {len : BitVec 2} {isTbx : Bool}
+    {q : Bool} {rm : BitVec 5} {len : BitVec 2} {isTbx : Bool}
     {rn rd : BitVec 5}
     (heval : fastExecSimdTbl q rm len isTbx rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.simdTbl q rm len isTbx rn rd) s) := by
+    fs'.Agrees (execInstPure (.simdTbl q rm len isTbx rn rd) s) := by
   unfold fastExecSimdTbl at heval
   simp only [fastRangeLoop_eq_forIn, Option.some.injEq] at heval
   subst heval
-  simp only [execInstWithSvc, FastState.readVReg128_eq h]
+  simp only [execInstPure, FastState.readVReg128_eq h]
   exact FastState.advancePC_agrees (FastState.writeVReg128_agrees h rd _)
 
 def fastExecSimdPermute (q : Bool) (size : BitVec 2) (rm : BitVec 5) (opcode : BitVec 3)
@@ -427,14 +427,14 @@ def fastExecSimdPermute (q : Bool) (size : BitVec 2) (rm : BitVec 5) (opcode : B
     none
 
 theorem fastExecSimdPermute_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {q : Bool} {size : BitVec 2} {rm : BitVec 5} {opcode : BitVec 3}
+    {q : Bool} {size : BitVec 2} {rm : BitVec 5} {opcode : BitVec 3}
     {rn rd : BitVec 5}
     (heval : fastExecSimdPermute q size rm opcode rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.simdPermute q size rm opcode rn rd) s) := by
+    fs'.Agrees (execInstPure (.simdPermute q size rm opcode rn rd) s) := by
   unfold fastExecSimdPermute at heval
   simp only [fastRangeLoop_eq_forIn] at heval
   rw [FastState.readVReg128_eq h rn, FastState.readVReg128_eq h rm] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   by_cases h1 : (((opcode == 0b001#3 || opcode == 0b101#3 || opcode == 0b011#3 ||
       opcode == 0b111#3) && !(size == 0b11#2 && !q))) = true
   · simp only [h1, ↓reduceIte, Option.some.injEq] at heval ⊢
@@ -469,14 +469,14 @@ def fastExecSimdThreeDiff (q u : Bool) (size : BitVec 2) (rm : BitVec 5) (opcode
         (fs.readVReg128 rd) (fs.readVReg128 rn) (fs.readVReg128 rm))).advancePC
 
 theorem fastExecSimdThreeDiff_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {q u : Bool} {size : BitVec 2} {rm : BitVec 5} {opcode : BitVec 4}
+    {q u : Bool} {size : BitVec 2} {rm : BitVec 5} {opcode : BitVec 4}
     {rn rd : BitVec 5}
     (heval : fastExecSimdThreeDiff q u size rm opcode rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.simdThreeDiff q u size rm opcode rn rd) s) := by
+    fs'.Agrees (execInstPure (.simdThreeDiff q u size rm opcode rn rd) s) := by
   unfold fastExecSimdThreeDiff at heval
   rw [FastState.readVReg128_eq h rd, FastState.readVReg128_eq h rn,
     FastState.readVReg128_eq h rm] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hv : validSimdThreeDiff size opcode
   · simp [hv] at heval
   · simp only [hv, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at heval ⊢
@@ -488,12 +488,12 @@ def fastExecSimdAddpScalar (rn rd : BitVec 5) (fs : FastState) : Option FastStat
   some (fs.writeVReg64 rd (vn.extractLsb' 0 64 + vn.extractLsb' 64 64)).advancePC
 
 theorem fastExecSimdAddpScalar_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {rn rd : BitVec 5}
+    {rn rd : BitVec 5}
     (heval : fastExecSimdAddpScalar rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.simdAddpScalar rn rd) s) := by
+    fs'.Agrees (execInstPure (.simdAddpScalar rn rd) s) := by
   simp only [fastExecSimdAddpScalar, Option.some.injEq] at heval
   subst heval
-  simp only [execInstWithSvc, FastState.readVReg128_eq h rn]
+  simp only [execInstPure, FastState.readVReg128_eq h rn]
   exact FastState.advancePC_agrees (writeVReg64_agrees h rd _)
 
 def fastExecSimdDupScalar (imm5 : BitVec 5) (rn rd : BitVec 5) (fs : FastState) :
@@ -504,12 +504,12 @@ def fastExecSimdDupScalar (imm5 : BitVec 5) (rn rd : BitVec 5) (fs : FastState) 
     some (fs.writeVReg128 rd (evalSimdDupScalar imm5 (fs.readVReg128 rn))).advancePC
 
 theorem fastExecSimdDupScalar_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {imm5 : BitVec 5} {rn rd : BitVec 5}
+    {imm5 : BitVec 5} {rn rd : BitVec 5}
     (heval : fastExecSimdDupScalar imm5 rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.simdDupScalar imm5 rn rd) s) := by
+    fs'.Agrees (execInstPure (.simdDupScalar imm5 rn rd) s) := by
   unfold fastExecSimdDupScalar at heval
   rw [FastState.readVReg128_eq h rn] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   by_cases h0 : (imm5.extractLsb' 0 4 == 0#4) = true
   · simp [h0] at heval
   · simp only [h0, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at heval ⊢
@@ -521,12 +521,12 @@ def fastExecSimdShlScalar (shift : BitVec 6) (rn rd : BitVec 5) (fs : FastState)
   some (fs.writeVReg64 rd (fs.readVReg64 rn <<< shift.toNat)).advancePC
 
 theorem fastExecSimdShlScalar_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {shift : BitVec 6} {rn rd : BitVec 5}
+    {shift : BitVec 6} {rn rd : BitVec 5}
     (heval : fastExecSimdShlScalar shift rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.simdShlScalar shift rn rd) s) := by
+    fs'.Agrees (execInstPure (.simdShlScalar shift rn rd) s) := by
   simp only [fastExecSimdShlScalar, Option.some.injEq] at heval
   subst heval
-  simp only [execInstWithSvc, readVReg64_eq h rn]
+  simp only [execInstPure, readVReg64_eq h rn]
   exact FastState.advancePC_agrees (writeVReg64_agrees h rd _)
 
 /-! ## NEON Structure Loads and Stores (`LD1`/`ST1`, `LD2`–`LD4`/`ST2`–`ST4`, `LD1R`) -/
@@ -601,15 +601,15 @@ def fastExecSimdLdSt1Single (isLoad q postIdx : Bool) (rm : BitVec 5) (opcode : 
         some (if postIdx then (fs1.writeReg64 rn (ea + inc)).advancePC else fs1.advancePC)
 
 theorem fastExecSimdLdSt1Single_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {isLoad q postIdx : Bool} {rm : BitVec 5} {opcode : BitVec 3}
+    {isLoad q postIdx : Bool} {rm : BitVec 5} {opcode : BitVec 3}
     {sBit : Bool} {size : BitVec 2} {rn : Reg} {vt : BitVec 5}
     (heval : fastExecSimdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc
+    fs'.Agrees (execInstPure
       (.simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt) s) := by
   unfold fastExecSimdLdSt1Single at heval
   rw [fastCheckRegSPAligned_eq h, FastState.readReg64_eq h rn,
     FastState.readReg64_eq h (Reg.fromZRBits rm), FastState.readVReg128_eq h vt] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hv : validSimdLdSt1Single opcode sBit size
   · simp [hv] at heval
   · simp only [hv, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -676,15 +676,15 @@ def fastExecSimdLdSt1Multi (isLoad q : Bool) (nregs : Nat) (rn : Reg) (postIdx :
         finish (fs.setMem (fastSimdStoreRegs sz fs.readVReg128 nregs vt ea fs.mem))
 
 theorem fastExecSimdLdSt1Multi_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {isLoad q : Bool} {size : BitVec 2} {nregs : Nat} {rn : Reg}
+    {isLoad q : Bool} {size : BitVec 2} {nregs : Nat} {rn : Reg}
     {postIdx : Bool} {rm vt : BitVec 5}
     (heval : fastExecSimdLdSt1Multi isLoad q nregs rn postIdx rm vt fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc
+    fs'.Agrees (execInstPure
       (.simdLdSt1Multi isLoad q size nregs rn postIdx rm vt) s) := by
   unfold fastExecSimdLdSt1Multi at heval
   rw [fastCheckRegSPAligned_eq h, FastState.readReg64_eq h rn,
     FastState.readReg64_eq h (Reg.fromZRBits rm)] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkRegSPAligned s rn
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -763,15 +763,15 @@ def fastExecSimdLdStMulti (isLoad q : Bool) (size : BitVec 2) (selem : Nat) (rn 
             selem vt ea fs.mem))
 
 theorem fastExecSimdLdStMulti_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {isLoad q : Bool} {size : BitVec 2} {selem : Nat} {rn : Reg}
+    {isLoad q : Bool} {size : BitVec 2} {selem : Nat} {rn : Reg}
     {postIdx : Bool} {rm vt : BitVec 5}
     (heval : fastExecSimdLdStMulti isLoad q size selem rn postIdx rm vt fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc
+    fs'.Agrees (execInstPure
       (.simdLdStMulti isLoad q size selem rn postIdx rm vt) s) := by
   unfold fastExecSimdLdStMulti at heval
   rw [fastCheckRegSPAligned_eq h, FastState.readReg64_eq h rn,
     FastState.readReg64_eq h (Reg.fromZRBits rm)] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   by_cases hbad : ((size == 3#2 && !q) || !(selem == 2 || selem == 3 || selem == 4)) = true
   · simp only [hbad, ↓reduceIte] at heval; cases heval
   · simp only [hbad, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -857,15 +857,15 @@ def fastExecSimdLd1r (q : Bool) (size : BitVec 2) (rn : Reg) (postIdx : Bool)
         some fs1.advancePC
 
 theorem fastExecSimdLd1r_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {q : Bool} {size : BitVec 2} {rn : Reg} {postIdx : Bool}
+    {q : Bool} {size : BitVec 2} {rn : Reg} {postIdx : Bool}
     {rm vt : BitVec 5}
     (heval : fastExecSimdLd1r q size rn postIdx rm vt fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.simdLd1r q size rn postIdx rm vt) s) := by
+    fs'.Agrees (execInstPure (.simdLd1r q size rn postIdx rm vt) s) := by
   unfold fastExecSimdLd1r at heval
   simp only [fastMapSimdLanes_eq] at heval
   rw [fastCheckRegSPAligned_eq h, FastState.readReg64_eq h rn,
     FastState.readReg64_eq h (Reg.fromZRBits rm)] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkRegSPAligned s rn
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢

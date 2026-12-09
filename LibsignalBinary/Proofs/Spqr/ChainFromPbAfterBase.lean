@@ -19,7 +19,7 @@ public import LibsignalBinary.Proofs.Spqr.KeyHistoryDrop -- proof-setup: allow-p
 public import LibsignalBinary.Proofs.Spqr.KeyHistoryGrow -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ChainFromPbPure -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ChainFromPbExitsBase -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Common.CarbonHoareBase
+import LibsignalBinary.Proofs.Common.AtomSepHoareBase
 
 /-!
 # SPQR v1.6.0 `Chain::from_pb` Post-Loop Helpers (`LibsignalBinary.Proofs.Spqr.ChainFromPbAfterBase`)
@@ -36,11 +36,11 @@ namespace LibsignalBinary.Proofs.Spqr.ChainFromPbAfterBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Entails Reaches
   emp ptsTo ptsToU64 ptsToUninit regsOwn sepConj_mono_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoVerification.LibsignalSpqrV1 (ChainPB Chain)
@@ -54,7 +54,7 @@ open LibsignalBinary.Proofs.Spqr.KeyHistoryDrop (
   dealloc_no_refund_ok reaches_forget_ptsTo reaches_merge_uninit ofNat64_eq_zero_iff
   decide_ofNat64_lt_iff
 )
-open LibsignalBinary.Proofs.Common.CarbonHoareBase (
+open LibsignalBinary.Proofs.Common.AtomSepHoareBase (
   UninitSegments listNatSum ptsToUninit_eq_segments
 )
 open LibsignalBinary.Proofs.Spqr.KeyHistoryGrow (
@@ -70,11 +70,11 @@ open LibsignalBinary.Proofs.Spqr.ChainFromPbExitsBase (
 /-! ## 1. `chainFromPbSpec` & Stack / Envelope Helpers -/
 
 /-- Exact postcondition predicate matching `AbiCallOk.of_exact_stack`. -/
-abbrev exactAbiPost (rb : Carbon.MachineRegs) (spec : AbiSpec) (pc' : BitVec 64) :
+abbrev exactAbiPost (rb : AtomSep.MachineRegs) (spec : AbiSpec) (pc' : BitVec 64) :
     SepProp :=
   ⌜pc' = rb.x30⌝ ∗
-    ∃ₛ rb', ⌜Carbon.CalleeSavedPreserved rb rb'⌝ ∗
-      Carbon.regsOwn rb' ∗ Carbon.StackBelow rb.sp spec.stackNeed ∗ spec.post rb rb'
+    ∃ₛ rb', ⌜AtomSep.CalleeSavedPreserved rb rb'⌝ ∗
+      AtomSep.regsOwn rb' ∗ AtomSep.StackBelow rb.sp spec.stackNeed ∗ spec.post rb rb'
 
 /-- AAPCS64 contract for `spqrChainFromPbSym` (`Chain::from_pb(pb @ x0, sret @ x8)`). -/
 @[expose] def chainFromPbSpec (heap : Nat → Nat → SepProp)
@@ -92,20 +92,10 @@ abbrev exactAbiPost (rb : Carbon.MachineRegs) (spec : AbiSpec) (pc' : BitVec 64)
     ChainResultOwn block sretPtr .full (Chain.fromPb pb) ∗
     heap physAvail slotsAvail
 
-theorem chainFromPbSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pbPtr sretPtr : BitVec 64) (pb : ChainPB)
-    (physAvail slotsAvail freeStackNeed : Nat) :
-    (chainFromPbSpec heap block pbPtr sretPtr pb physAvail slotsAvail freeStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem chainFromPbSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pbPtr sretPtr : BitVec 64) (pb : ChainPB)
-    (physAvail slotsAvail freeStackNeed : Nat) :
-    (chainFromPbSpec heap block pbPtr sretPtr pb physAvail slotsAvail freeStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainFromPbSpec
 
 /-- Saved callee-saved GPR pairs `[spF + 0x60 .. spF + 0xc0)` of `Chain::from_pb`'s `192`-byte frame. -/
-@[expose] def CalleeSavedSlots192 (rb0 : Carbon.MachineRegs) : SepProp :=
+@[expose] def CalleeSavedSlots192 (rb0 : AtomSep.MachineRegs) : SepProp :=
   let spF := rb0.sp - 192#64
   ptsTo (spF + 0x60#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
   ptsTo (spF + 0x70#64) .full (leBytes64 rb0.x28 ++ leBytes64 rb0.x27) ∗
@@ -273,8 +263,8 @@ theorem linksFromPb_err_eq_stateDecode {links : List CryptoVerification.Libsigna
 
 private theorem readSlice_append_mid (a b c : List (BitVec 8)) (off n : Nat)
     (ha : a.length = off) (hb : b.length = n) :
-    Carbon.Pure.readSlice (a ++ (b ++ c)) off n = b := by
-  unfold Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice (a ++ (b ++ c)) off n = b := by
+  unfold AtomSep.Pure.readSlice
   rw [List.drop_append, ← ha, Nat.sub_self, List.drop_zero,
     List.drop_eq_nil_of_le (Nat.le_refl _), List.nil_append,
     List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
@@ -282,7 +272,7 @@ private theorem readSlice_append_mid (a b c : List (BitVec 8)) (off n : Nat)
 theorem chainPBHdr80_read64 {cap : Nat} {bufPtr : BitVec 64} {linksLen nrCap : Nat}
     {nrBufPtr : BitVec 64} {nrLen : Nat} {curEp sendEp : BitVec 64}
     {pTag : BitVec 32} {pTail8 : List (BitVec 8)} {dir : BitVec 32} :
-    Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice
       (chainPBHdr80 cap bufPtr linksLen nrCap nrBufPtr nrLen curEp sendEp pTag pTail8 dir)
       64 4 = leBytes32 pTag := by
   unfold chainPBHdr80
@@ -300,7 +290,7 @@ theorem chainPBHdr80_read68 {cap : Nat} {bufPtr : BitVec 64} {linksLen nrCap : N
     {nrBufPtr : BitVec 64} {nrLen : Nat} {curEp sendEp : BitVec 64}
     {pTag : BitVec 32} {pTail8 : List (BitVec 8)} {dir : BitVec 32}
     (hpTail : pTail8.length = 8) :
-    Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice
       (chainPBHdr80 cap bufPtr linksLen nrCap nrBufPtr nrLen curEp sendEp pTag pTail8 dir)
       68 8 = pTail8 := by
   unfold chainPBHdr80
@@ -314,7 +304,7 @@ theorem chainPBHdr80_read68 {cap : Nat} {bufPtr : BitVec 64} {linksLen nrCap : N
       simp [List.append_assoc]]
   exact readSlice_append_mid _ _ _ 68 8 (by simp) hpTail
 
-private theorem machineRegs_eq_sp_x21_x22 (r : Carbon.MachineRegs) (sp x21 x22 : BitVec 64)
+private theorem machineRegs_eq_sp_x21_x22 (r : AtomSep.MachineRegs) (sp x21 x22 : BitVec 64)
     (hsp : r.sp = sp) (hx21 : r.x21 = x21) (hx22 : r.x22 = x22) :
     r = { r with sp := sp, x21 := x21, x22 := x22 } := by
   cases r; subst hsp hx21 hx22; rfl
@@ -325,7 +315,7 @@ local macro "fromPb_finish_err_body" m:ident hpl:ident hdealloc:ident
   `(tactic| (
     intro spF
     unfold exactAbiPost
-    have hsimd_cs : Carbon.CalleeSavedPreserved $rb0 { $rb0 with simd := ($rb).simd } := $hsimd
+    have hsimd_cs : AtomSep.CalleeSavedPreserved $rb0 { $rb0 with simd := ($rb).simd } := $hsimd
     have hven_410 := ($hpl).ven_from_pb_dealloc_410
     have hrb := machineRegs_eq_sp_x21_x22 $rb (($rb0).sp - 192#64) (BitVec.ofNat 64 $nrCap) $nrBufPtr $hsp $hx21 $hx22
     dsimp only [spF, CalleeSavedSlots192]
@@ -346,7 +336,7 @@ theorem fromPb_finish_err_3e4 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (m : MallocngIface onExit pl)
     (pbPtr sretPtr nrBufPtr : BitVec 64) (pb : ChainPB)
     (nrCap physAvail slotsAvail freeStackNeed : Nat)
-    (rb0 rb : Carbon.MachineRegs)
+    (rb0 rb : AtomSep.MachineRegs)
     (hpl : SpqrChainPlacement pl)
     (hcode : ctx ⊢ CodeAtomLoaded chainFromPbAtom pl)
     (hdealloc : ∀ (ptr : BitVec 64) (req pa sa : Nat),
@@ -362,7 +352,7 @@ theorem fromPb_finish_err_3e4 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     let spF := rb0.sp - 192#64
     Reaches onExit (pl.atomAddr chainFromPbAtom.id + 0x3e4#64)
       (ctx ∗ regsOwn rb ∗
-        Carbon.StackBelow spF (256 + freeStackNeed - 192) ∗
+        AtomSep.StackBelow spF (256 + freeStackNeed - 192) ∗
         ptsToUninit spF 96 ∗
         CalleeSavedSlots192 rb0 ∗
         ptsToUninit pbPtr 80 ∗
@@ -383,7 +373,7 @@ theorem fromPb_finish_err_470 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (m : MallocngIface onExit pl)
     (pbPtr sretPtr nrBufPtr : BitVec 64)
     (pb : ChainPB) (nrCap physAvail slotsAvail freeStackNeed : Nat)
-    (rb0 rb : Carbon.MachineRegs)
+    (rb0 rb : AtomSep.MachineRegs)
     (hpl : SpqrChainPlacement pl)
     (hcode : ctx ⊢ CodeAtomLoaded chainFromPbAtom pl)
     (hdealloc : ∀ (ptr : BitVec 64) (req pa sa : Nat),
@@ -399,7 +389,7 @@ theorem fromPb_finish_err_470 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     let spF := rb0.sp - 192#64
     Reaches onExit (pl.atomAddr chainFromPbAtom.id + 0x470#64)
       (ctx ∗ regsOwn rb ∗
-        Carbon.StackBelow spF (256 + freeStackNeed - 192) ∗
+        AtomSep.StackBelow spF (256 + freeStackNeed - 192) ∗
         ptsToUninit spF 96 ∗
         CalleeSavedSlots192 rb0 ∗
         ptsToUninit pbPtr 80 ∗

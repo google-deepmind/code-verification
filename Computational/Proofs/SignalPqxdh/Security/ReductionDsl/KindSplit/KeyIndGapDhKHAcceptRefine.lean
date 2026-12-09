@@ -213,6 +213,50 @@ set_option hygiene false in
 /-- A `rNone` early return on both sides (accept legs). -/
 local macro "rnc" : tactic => `(tactic| (refine ref_ret _ _ _ _ _ _ ?_; evc))
 
+set_option hygiene false in
+local macro "acc_prefix" : tactic => `(tactic| (
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
+    (koskSenderOkPows_refine P S f.kOn _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc))) fun _ => ?_
+  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) fun _ => ?_
+  refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) fun _ _ => ?_
+  refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) fun _ _ => ?_))
+
+set_option hygiene false in
+local macro "acc_kyb_checks" : tactic => `(tactic| (
+  refine ref_letG_eq _ _ _ _ _ _ _ _ (kyberCheck_congr _ _ _ _ _ _ _ (by evc) (by evc)) fun _ => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _ (congrArg _ (qIsCanonical_eval_congr _ _ _ _
+      (by evc)))) fun _ => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _ (congrArg _ (qX25519_eval_congr _ _ _ _
+      (by evc)))) fun _ => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _ (congrArg _ (qX25519_eval_congr _ _ _ _
+      (by evc)))) fun _ => ?_))
+
+set_option hygiene false in
+local macro "acc_decaps_pos3" : tactic => `(tactic| (
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _ (congrArg _ (qKemDecaps_eval_congr _ _ _ _
+      (by evc)))) fun _ => ?_
+  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) fun _ => ?_
+  refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) fun _ _ => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _ (computePos_congr _ _ _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc)
+      (by evc))) fun _ => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _ (computePos_congr _ _ _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc)
+      (by evc))) fun _ => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _ (computePos_congr _ _ _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc)
+      (by evc))) fun _ => ?_))
+
+set_option hygiene false in
+local macro "acc_finish" : tactic => `(tactic| (
+  refine ref_letG_eq _ _ _ _ _ _ _ _ (by evc) fun _ => ?_
+  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
+    (fgPatchShadow_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc))) fun _ => ?_
+  refine ref_letG_eq _ _ _ _ _ _ _ _ (by evc) fun _ => ?_
+  refine ref_bind _ _ (fun r : (Ty.prod keyIndRespTy simTy).denote => (r.1, liftSm P r.2)) _ _ _ _ _ _
+    (finishAcceptGdh_refine P S f.kOn _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc)
+      (by evc) (by evc) (by evc)) fun _ => ?_
+  exact ref_ret _ _ _ _ _ _ (by evc)))
+
 theorem acceptOpkGdhCore_refine (f : KeyIndKFuels) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ]
     (ob : Var Γ₁ .bool) (sm : Var Γ₂ simTy) (bSt : Var Γ₃ keyIndStateTy)
@@ -227,81 +271,24 @@ theorem acceptOpkGdhCore_refine (f : KeyIndKFuels) {Γ₁ Γ₂ Γ₃ Γ₄ Γ�
       simulateQ (primElimL gapDhOracleSpec P)
         ((acceptOpkGdhCoreShadowBH S f ob sm bSt fgSh x).eval env') := by
   simp only [acceptOpkGdhCoreShadowB, acceptOpkGdhCoreShadowBH, letV, bindV, caseOptV]
-  -- header guard, used-OPK guard
-  refine ref_ite _ _ _ _ _ _ _ _ _ _ (accGuard_congr true (v x) (v x) env env' hx)
-    (fun _ => by rnc) (fun _ => ?_)
-  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ => ?_)
-  -- hoisted `pow8 ik` (right only)
+  refine ref_ite _ _ _ _ _ _ _ _ _ _ (accGuard_congr true (v x) (v x) env env' hx) (fun _ => by rnc) fun _ => ?_
+  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) fun _ => ?_
   refine ref_pureR (u := .prod keyIndRespTy (.prod simTy fgSessCtrTy)) _ _ _ _ _ _ ?a ?hp8 ?_
   case hp8 => rw [gPrim_eval, simulateQ_primElimL_embedPrim, qPow8_eval_elim, embedPrim_pure']
-  -- KOSK sender check
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (koskSenderOkPows_refine P S f.kOn _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc))) fun _ => ?_
-  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ => ?_)
-  -- principal, signed-prekey and one-time-prekey lookups
-  refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ _ => ?_)
-  refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ _ => ?_)
-  refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ _ => ?_)
-  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ => ?_)
-  -- Kyber replay check, canonicity, zero checks
-  refine ref_letG_eq _ _ _ _ _ _ _ _ (kyberCheck_congr _ _ _ _ _ _ _ (by evc) (by evc)) fun _ => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (congrArg _ (qIsCanonical_eval_congr _ _ _ _ (by evc)))) fun _ => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (congrArg _ (qX25519_eval_congr _ _ _ _ (by evc)))) fun _ => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (congrArg _ (qX25519_eval_congr _ _ _ _ (by evc)))) fun _ => ?_
+  acc_prefix
+  refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) fun _ _ => ?_
+  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) fun _ => ?_
+  acc_kyb_checks
   refine ref_ite _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => ?_) (fun _ => ?_)
-  · -- OPK-mode branch
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-      (congrArg _ (qKemDecaps_eval_congr _ _ _ _ (by evc)))) fun _ => ?_
-    refine ref_ite _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ => ?_)
-    refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ _ => ?_)
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (computePos_congr _ _ _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc) (by evc))) fun _ => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (computePos_congr _ _ _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc) (by evc))) fun _ => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (computePos_congr _ _ _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc) (by evc))) fun _ => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (computePos_congr _ _ _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc) (by evc))) fun _ => ?_
-    refine ref_letG_eq _ _ _ _ _ _ _ _ (by evc) fun _ => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (fgPatchShadow_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-        (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc))) fun _ => ?_
-    refine ref_letG_eq _ _ _ _ _ _ _ _ (by evc) fun _ => ?_
-    refine ref_bind _ _ (fun r : (Ty.prod keyIndRespTy simTy).denote => (r.1, liftSm P r.2))
-      _ _ _ _ _ _
-      (finishAcceptGdh_refine P S f.kOn _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-        (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc)
-        (by evc) (by evc) (by evc)) fun _ => ?_
-    exact ref_ret _ _ _ _ _ _ (by evc)
-  · -- secret-position branch
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-      (congrArg _ (qX25519_eval_congr _ _ _ _ (by evc)))) fun _ => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-      (congrArg _ (qKemDecaps_eval_congr _ _ _ _ (by evc)))) fun _ => ?_
-    refine ref_ite _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ => ?_)
-    refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ _ => ?_)
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (computePos_congr _ _ _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc) (by evc))) fun _ => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (computePos_congr _ _ _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc) (by evc))) fun _ => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (computePos_congr _ _ _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc) (by evc))) fun _ => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (mkSecretPos_congr _ _ _ _ (by evc))) fun _ => ?_
-    refine ref_letG_eq _ _ _ _ _ _ _ _ (by evc) fun _ => ?_
-    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-      (fgPatchShadow_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-        (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc))) fun _ => ?_
-    refine ref_letG_eq _ _ _ _ _ _ _ _ (by evc) fun _ => ?_
-    refine ref_bind _ _ (fun r : (Ty.prod keyIndRespTy simTy).denote => (r.1, liftSm P r.2))
-      _ _ _ _ _ _
-      (finishAcceptGdh_refine P S f.kOn _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-        (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc)
-        (by evc) (by evc) (by evc)) fun _ => ?_
-    exact ref_ret _ _ _ _ _ _ (by evc)
+  · acc_decaps_pos3
+    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _ (computePos_congr _ _ _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc)
+        (by evc))) fun _ => ?_
+    acc_finish
+  · refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _ (congrArg _ (qX25519_eval_congr _ _ _ _
+        (by evc)))) fun _ => ?_
+    acc_decaps_pos3
+    refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _ (mkSecretPos_congr _ _ _ _ (by evc))) fun _ => ?_
+    acc_finish
 
 theorem acceptOpkGdh2_refine (f : KeyIndKFuels) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ]
@@ -336,49 +323,11 @@ theorem acceptNoOpkGdh_refine (f : KeyIndKFuels) {Γ₂ Γ₃ Γ₄ Γ₅ Δ : L
         ((acceptNoOpkGdhShadowBH S f sm bSt fgSh x).eval env') := by
   have hob : True := trivial
   simp only [acceptNoOpkGdhShadowB, acceptNoOpkGdhShadowBH, letV, bindV, caseOptV]
-  -- header guard, used-nonce guard
-  refine ref_ite _ _ _ _ _ _ _ _ _ _ (accGuard_congr false (v x) (v x) env env' hx)
-    (fun _ => by rnc) (fun _ => ?_)
-  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ => ?_)
-  -- hoisted `pow8 ik` (right only)
+  refine ref_ite _ _ _ _ _ _ _ _ _ _ (accGuard_congr false (v x) (v x) env env' hx) (fun _ => by rnc) fun _ => ?_
+  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) fun _ => ?_
   refine ref_pureR (u := .prod keyIndRespTy (.prod simTy fgSessCtrTy)) _ _ _ _ _ _ ?a ?hp8 ?_
   case hp8 => rw [gPrim_eval, simulateQ_primElimL_embedPrim, qPow8_eval_elim, embedPrim_pure']
-  -- KOSK sender check
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (koskSenderOkPows_refine P S f.kOn _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc))) fun _ => ?_
-  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ => ?_)
-  -- principal and signed-prekey lookups
-  refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ _ => ?_)
-  refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ _ => ?_)
-  -- Kyber replay check, canonicity, zero checks, decapsulation
-  refine ref_letG_eq _ _ _ _ _ _ _ _ (kyberCheck_congr _ _ _ _ _ _ _ (by evc) (by evc)) fun _ => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (congrArg _ (qIsCanonical_eval_congr _ _ _ _ (by evc)))) fun _ => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (congrArg _ (qX25519_eval_congr _ _ _ _ (by evc)))) fun _ => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (congrArg _ (qX25519_eval_congr _ _ _ _ (by evc)))) fun _ => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (gPrim_refine P _ _ _ _
-    (congrArg _ (qKemDecaps_eval_congr _ _ _ _ (by evc)))) fun _ => ?_
-  refine ref_ite _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ => ?_)
-  refine ref_caseOpt_eq _ _ _ _ _ _ _ _ _ _ (by evc) (fun _ => by rnc) (fun _ _ => ?_)
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-    (computePos_congr _ _ _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc) (by evc))) fun _ => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-    (computePos_congr _ _ _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc) (by evc))) fun _ => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-    (computePos_congr _ _ _ _ _ _ _ _ _ _ (by evc) (by evc) (by evc) (by evc))) fun _ => ?_
-  refine ref_letG_eq _ _ _ _ _ _ _ _ (by evc) fun _ => ?_
-  refine ref_bind_eq _ _ _ _ _ _ _ _ (congrArg _
-    (fgPatchShadow_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc))) fun _ => ?_
-  refine ref_letG_eq _ _ _ _ _ _ _ _ (by evc) fun _ => ?_
-  refine ref_bind _ _ (fun r : (Ty.prod keyIndRespTy simTy).denote => (r.1, liftSm P r.2))
-    _ _ _ _ _ _
-    (finishAcceptGdh_refine P S f.kOn _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc) (by evc)
-      (by evc) (by evc) (by evc)) fun _ => ?_
-  exact ref_ret _ _ _ _ _ _ (by evc)
+  acc_prefix; acc_kyb_checks; acc_decaps_pos3; acc_finish
 
 end Legs
 

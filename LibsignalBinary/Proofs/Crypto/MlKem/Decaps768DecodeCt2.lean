@@ -58,9 +58,9 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768DecodeCt2
 
 open Arm64 (leBytes16 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk Dfrac Entails MachineRegs Reaches SepProp StackBelow
+open AtomSep (AbiCallOk Dfrac Entails MachineRegs Reaches SepProp StackBelow
   emp ptsTo ptsToUninit ptsTo_append regsOwn)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement step_atom_call26_frameX30)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement step_atom_call26_frameX30)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec
   (Poly16 byteDecodeRaw bytesToPoly16 decodeAndDecompress decompressCoeff)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul (PolyBounded16 PolyRepresents)
@@ -191,7 +191,7 @@ private theorem deserializeChunk16Bytes_eq_leBytes128_pair (d : Nat) (chunk : Li
   unfold deserializeChunk16Bytes; rw [hr, leBytes128_pack8x16, leBytes128_pack8x16]; simp [List.append_assoc]
 
 private def decompPairAt (d : Nat) (bs : List (BitVec 8)) (c : Nat) : BitVec 128 × BitVec 128 :=
-  let chunk := Carbon.Pure.readSlice bs (2 * d * c) (2 * d)
+  let chunk := AtomSep.Pure.readSlice bs (2 * d * c) (2 * d)
   (pack8x16 (fun i => neonDecompressLane16 d (decodeCoeff16 d chunk i.val)),
    pack8x16 (fun i => neonDecompressLane16 d (decodeCoeff16 d chunk (8 + i.val))))
 
@@ -200,11 +200,11 @@ private theorem ptsTo_focus_slice {srcPtr : BitVec 64} {dq : Dfrac} {bs : List (
     (hbnd : total ≤ 2 ^ 64 := by decide) :
     ptsTo srcPtr dq bs =
       (ptsTo srcPtr dq (bs.take (step * c)) ∗
-       ptsTo (srcPtr + BitVec.ofNat 64 (step * c)) dq (Carbon.Pure.readSlice bs (step * c) step) ∗
+       ptsTo (srcPtr + BitVec.ofNat 64 (step * c)) dq (AtomSep.Pure.readSlice bs (step * c) step) ∗
        ptsTo (srcPtr + BitVec.ofNat 64 (step * (c + 1))) dq (bs.drop (step * (c + 1)))) := by
   have hmul : step * (c + 1) = step * c + step := Nat.mul_succ step c
-  have hbs_eq : bs = (bs.take (step * c) ++ Carbon.Pure.readSlice bs (step * c) step) ++ bs.drop (step * (c + 1)) := by
-    dsimp only [Carbon.Pure.readSlice]
+  have hbs_eq : bs = (bs.take (step * c) ++ AtomSep.Pure.readSlice bs (step * c) step) ++ bs.drop (step * (c + 1)) := by
+    dsimp only [AtomSep.Pure.readSlice]
     have h1 : (bs.take (step * (c + 1))).take (step * c) = bs.take (step * c) := by
       rw [List.take_take, Nat.min_eq_left (by omega)]
     have h2 : (bs.take (step * (c + 1))).drop (step * c) = (bs.drop (step * c)).take step := by
@@ -215,15 +215,15 @@ private theorem ptsTo_focus_slice {srcPtr : BitVec 64} {dq : Dfrac} {bs : List (
             rw [List.take_append_drop (step * c)]
       _ = (bs.take (step * c) ++ (bs.drop (step * c)).take step) ++ bs.drop (step * (c + 1)) := by rw [h1, h2]
   have hl1 : (bs.take (step * c)).length = step * c := by rw [List.length_take, hbs]; omega
-  have hl2 : (Carbon.Pure.readSlice bs (step * c) step).length = step := Carbon.Pure.readSlice_length (by rw [hbs]; omega)
+  have hl2 : (AtomSep.Pure.readSlice bs (step * c) step).length = step := AtomSep.Pure.readSlice_length (by rw [hbs]; omega)
   have hl3 : (bs.drop (step * (c + 1))).length = total - step * (c + 1) := by rw [List.length_drop, hbs]
   nth_rw 1 [hbs_eq]
   rw [ptsTo_append (by rw [List.length_append, hl1, hl2, hl3]; omega), ptsTo_append (by rw [hl1, hl2]; omega)]
   simp only [List.length_append, hl1, hl2, ← hmul]; sep_perm
 
-private theorem carbon_umlal4s_eq (vd vn vm : BitVec 128) :
+private theorem atomsep_umlal4s_eq (vd vn vm : BitVec 128) :
     Arm64.evalSimdThreeDiff false true 1#2 8#4 vd vn vm = simdUmlal4s false vd vn vm := by
-  let s0 : Carbon.SimdRegs := ⟨vn, vm, vd, 0#128, 0#128, 0#128, 0#128, 0#128,
+  let s0 : AtomSep.SimdRegs := ⟨vn, vm, vd, 0#128, 0#128, 0#128, 0#128, 0#128,
     0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128,
     0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128,
     0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128⟩
@@ -233,7 +233,7 @@ private theorem carbon_umlal4s_eq (vd vn vm : BitVec 128) :
     0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64,
     ⟨false, false, false, false⟩, 0#32, s0⟩
   have h := Ntt1024SimdExt.evalPure_simdUmlal4s 0#64 false 1#5 0#5 2#5 rb
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdThreeDiffPure?] at h
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdThreeDiffPure?] at h
   simp (config := { decide := true }) only [↓reduceIte] at h
   exact congrArg (fun x => x.2.simd.v2) (Option.some.inj h)
 
@@ -280,14 +280,14 @@ private theorem decomp4Poly_spec {bs : List (BitVec 8)} (hbs : bs.length = 128) 
     rw [hget, getD_vec128ToPoly16 fv idx hidx, hrhs]
     dsimp only [fv]; set c := (idx / 8) / 2
     by_cases hev : (idx / 8) % 2 = 0
-    · simp only [hev, ↓reduceIte, decompPairAt, Carbon.Pure.readSlice, lane16_pack8x16]
+    · simp only [hev, ↓reduceIte, decompPairAt, AtomSep.Pure.readSlice, lane16_pack8x16]
       have hchunk := decodeCoeff16_chunk_toNat_eq_byteDecodeRaw 4 bs c (idx % 8) (by decide)
         (by omega) (by omega) (by rw [hbs]; dsimp [c]; omega)
       rw [show 16 * c + idx % 8 = idx by dsimp [c]; omega] at hchunk
       have hlt_y : (decodeCoeff16 4 ((bs.drop (2 * 4 * c)).take (2 * 4)) (idx % 8)).toNat < 2 ^ 4 := by
         rw [hchunk]; exact hraw_lt idx hidx
       rw [(neonDecompressLane16_spec (Or.inl rfl) hlt_y).1, hchunk]
-    · simp only [hev, ↓reduceIte, decompPairAt, Carbon.Pure.readSlice, lane16_pack8x16]
+    · simp only [hev, ↓reduceIte, decompPairAt, AtomSep.Pure.readSlice, lane16_pack8x16]
       have hchunk := decodeCoeff16_chunk_toNat_eq_byteDecodeRaw 4 bs c (8 + idx % 8) (by decide)
         (by omega) (by omega) (by rw [hbs]; dsimp [c]; omega)
       rw [show 16 * c + (8 + idx % 8) = idx by dsimp [c]; omega] at hchunk
@@ -355,8 +355,8 @@ private theorem step_ct2_post {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   have hraw_split : ptsTo (sp + 0x2ed0#64) .full (deserializeChunk16Bytes 4 chunk) =
       (ptsTo (sp + 0x2ed0#64) .full (leBytes128 raw0) ∗ ptsTo (sp + 0x2ee0#64) .full (leBytes128 raw1)) := by
     rw [deserializeChunk16Bytes_eq_leBytes128_pair,
-        ptsTo_append (by rw [Carbon.length_leBytes128, Carbon.length_leBytes128]; decide),
-        Carbon.length_leBytes128, BitVec.add_assoc]; rfl
+        ptsTo_append (by rw [AtomSep.length_leBytes128, AtomSep.length_leBytes128]; decide),
+        AtomSep.length_leBytes128, BitVec.add_assoc]; rfl
   have hout_al : ((sp + 0x4b60#64) + BitVec.ofNat 64 (32 * c)).toNat % 16 = 0 := by
     have h264 : (2 : Nat) ^ 64 = 18446744073709551616 := rfl
     rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_ofNat]
@@ -396,26 +396,26 @@ private theorem step_ct2_post {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       pack8x16 (fun i => neonDecompressLane16 4 (decodeCoeff16 4 chunk (8 + i.val))) := by
     rw [hwDecompVec_eq 4 8#32 raw1 qMul4 rfl hqMul4]; apply ext_lane16; intro i; simp [raw1]
   unfold hwDecompVec at hdec0 hdec1
-  have carbon_simdXtn16_eq (v : BitVec 128) : Carbon.Pure.simdXtn16 v = simdXtn4h v := by
+  have atomsep_simdXtn16_eq (v : BitVec 128) : AtomSep.Pure.simdXtn16 v = simdXtn4h v := by
     apply ext_lane16; intro i
-    have hl16 : lane16 (Carbon.Pure.simdXtn16 v) i = Carbon.Pure.lane16 (Carbon.Pure.simdXtn16 v) i.val := by
-      apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [lane16, Carbon.Pure.lane16, Nat.mul_comm 16, hk]
-    rw [hl16, Carbon.Pure.lane16_simdXtn16 v i.isLt, lane16_simdXtn4h]
+    have hl16 : lane16 (AtomSep.Pure.simdXtn16 v) i = AtomSep.Pure.lane16 (AtomSep.Pure.simdXtn16 v) i.val := by
+      apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [lane16, AtomSep.Pure.lane16, Nat.mul_comm 16, hk]
+    rw [hl16, AtomSep.Pure.lane16_simdXtn16 v i.isLt, lane16_simdXtn4h]
     split_ifs with h4
-    · congr 1; apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [Carbon.Pure.lane32, lane32, Nat.mul_comm 32, hk]
+    · congr 1; apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [AtomSep.Pure.lane32, lane32, Nat.mul_comm 32, hk]
     · rfl
-  have carbon_simdShrn16_eq (v : BitVec 128) : Carbon.Pure.simdShrn16 v 16 = simdShrn4h16 v := by
+  have atomsep_simdShrn16_eq (v : BitVec 128) : AtomSep.Pure.simdShrn16 v 16 = simdShrn4h16 v := by
     apply ext_lane16; intro i
-    have hl16 : lane16 (Carbon.Pure.simdShrn16 v 16) i = Carbon.Pure.lane16 (Carbon.Pure.simdShrn16 v 16) i.val := by
-      apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [lane16, Carbon.Pure.lane16, Nat.mul_comm 16, hk]
-    rw [hl16, Carbon.Pure.lane16_simdShrn16 v 16 i.isLt, lane16_simdShrn4h16]
+    have hl16 : lane16 (AtomSep.Pure.simdShrn16 v 16) i = AtomSep.Pure.lane16 (AtomSep.Pure.simdShrn16 v 16) i.val := by
+      apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [lane16, AtomSep.Pure.lane16, Nat.mul_comm 16, hk]
+    rw [hl16, AtomSep.Pure.lane16_simdShrn16 v 16 i.isLt, lane16_simdShrn4h16]
     split_ifs with h4
-    · congr 2; apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [Carbon.Pure.lane32, lane32, Nat.mul_comm 32, hk]
+    · congr 2; apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [AtomSep.Pure.lane32, lane32, Nat.mul_comm 32, hk]
     · rfl
   have hm2ed0 : (ptsTo (rsp + 0x2ed0#64) .full (leBytes128 raw0) ∗ ptsTo (rsp + 0x2ee0#64) .full (leBytes128 raw1)) =
       ptsTo (rsp + 0x2ed0#64) .full (leBytes128 raw0 ++ leBytes128 raw1) := by
-    rw [ptsTo_append (by rw [Carbon.length_leBytes128, Carbon.length_leBytes128]; decide),
-        Carbon.length_leBytes128, BitVec.add_assoc]; rfl
+    rw [ptsTo_append (by rw [AtomSep.length_leBytes128, AtomSep.length_leBytes128]; decide),
+        AtomSep.length_leBytes128, BitVec.add_assoc]; rfl
   sym_branch hbr
   · have hc15 : c < 15 := by
       by_contra hge; have h15 : c = 15 := by omega
@@ -423,13 +423,13 @@ private theorem step_ct2_post {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     rw [show plSub.atomAddr segCt2Post.id - 20#64 = pl.atomAddr decapsulateNeonAtom.id + 0x18c4#64 by
       dsimp [plSub, shiftPl]; rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
     conv in ptsTo outPtr .full _ =>
-      simp only [Ntt1024SerBase.carbon_trn1_8h_eq, Ntt1024SerBase.carbon_ushr4s_eq _ 4 (by decide),
-        carbon_umlal4s_eq, dup4x32_8_eq, carbon_simdXtn16_eq, carbon_simdShrn16_eq]
+      simp only [Ntt1024SerBase.atomsep_trn1_8h_eq, Ntt1024SerBase.atomsep_ushr4s_eq _ 4 (by decide),
+        atomsep_umlal4s_eq, dup4x32_8_eq, atomsep_simdXtn16_eq, atomsep_simdShrn16_eq]
       rw [hdec0, hdec1]
     refine reaches_forget_ptsTo (addr := rsp + 0x2ed0#64) (bs := leBytes128 raw0 ++ leBytes128 raw1)
       (by sep_rw [hm2ed0]; sep_frame; exact Entails.rfl) ?_
     rw [show (leBytes128 raw0 ++ leBytes128 raw1).length = 32 by
-      rw [List.length_append, Carbon.length_leBytes128, Carbon.length_leBytes128]]
+      rw [List.length_append, AtomSep.length_leBytes128, AtomSep.length_leBytes128]]
     let_goal_rb rbNext
     exact reaches_frame
       (htaken hc15 rbNext rfl hx19_next hx20_next rfl rfl ⟨rfl, rfl, rfl, rfl⟩)
@@ -439,13 +439,13 @@ private theorem step_ct2_post {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     rw [show plSub.atomAddr segCt2Post.id + 0x0068#64 = pl.atomAddr decapsulateNeonAtom.id + 0x1940#64 by
       dsimp [plSub, shiftPl]; rw [BitVec.add_assoc]; rfl]
     conv in ptsTo outPtr .full _ =>
-      simp only [Ntt1024SerBase.carbon_trn1_8h_eq, Ntt1024SerBase.carbon_ushr4s_eq _ 4 (by decide),
-        carbon_umlal4s_eq, dup4x32_8_eq, carbon_simdXtn16_eq, carbon_simdShrn16_eq]
+      simp only [Ntt1024SerBase.atomsep_trn1_8h_eq, Ntt1024SerBase.atomsep_ushr4s_eq _ 4 (by decide),
+        atomsep_umlal4s_eq, dup4x32_8_eq, atomsep_simdXtn16_eq, atomsep_simdShrn16_eq]
       rw [hdec0, hdec1]
     refine reaches_forget_ptsTo (addr := rsp + 0x2ed0#64) (bs := leBytes128 raw0 ++ leBytes128 raw1)
       (by sep_rw [hm2ed0]; sep_frame; exact Entails.rfl) ?_
     rw [show (leBytes128 raw0 ++ leBytes128 raw1).length = 32 by
-      rw [List.length_append, Carbon.length_leBytes128, Carbon.length_leBytes128]]
+      rw [List.length_append, AtomSep.length_leBytes128, AtomSep.length_leBytes128]]
     let_goal_rb rbNext
     exact reaches_frame (hdone hc15 rbNext rfl ⟨rfl, rfl, rfl, rfl⟩) (by sep_cancel)
 
@@ -477,9 +477,9 @@ private theorem step_ct2_iter_from (m : Nat) :
     let plP := shiftPlSub pl (subRelId 548) decapsulateNeonAtom.id 0x18c4
     have hSubP : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded segCt2Pre plP := subslice_rel_ok 548 0x18c4 0x0014 rfl rfl
     have hfocus := ptsTo_focus_slice (srcPtr := sp + 0x1150#64) (dq := .full) 8 128 hct2 15 (by decide)
-    set chunk := Carbon.Pure.readSlice ct2Bs (8 * 15) 8
+    set chunk := AtomSep.Pure.readSlice ct2Bs (8 * 15) 8
     have hclen : chunk.length = 8 := by
-      dsimp [chunk, Carbon.Pure.readSlice]; rw [List.length_take, List.length_drop, hct2]; decide
+      dsimp [chunk, AtomSep.Pure.readSlice]; rw [List.length_take, List.length_drop, hct2]; decide
     obtain ⟨b0, b1, b2, b3, b4, b5, b6, b7, hcb⟩ := exists_8_bytes hclen
     have hun := uninitSlots_step32 (sp + 0x4b60#64) 15 (by decide)
     refine reaches_with_subCtx hSubP ?_
@@ -504,18 +504,18 @@ private theorem step_ct2_iter_from (m : Nat) :
         dsimp only [deserialize4Spec]
         rw [show rbCP.sp = rsp from rfl, hx0_eq, hx8_eq,
             eq_true (show (8 : Nat) ≤ rbCP.x1.toNat by dsimp [rbCP]; decide),
-            Carbon.pure_true, Carbon.emp_sepConj, hfocus, hun, ← hcb,
+            AtomSep.pure_true, AtomSep.emp_sepConj, hfocus, hun, ← hcb,
             show uninitSlots (rsp + 0x4b60#64) (32 * 16) 32 0 = emp from rfl]
         sep_cancel) ?_
     refine step_atom_call26_frameX30 (atom := segCt2Pre) (pl := plP) (off := 0x0010)
       (r := { offset := 0x0010, kind := .call26, target := .sym deserialize4Sym false, addend := 0 })
       (cap := subCap) (deserialize4Spec_frameX30 .full b0 b1 b2 b3 b4 b5 b6 b7)
-      (Carbon.sepConj_elim_left _ _) (by decide) (by decide) (by decide) rfl (by decide) (by decide)
+      (AtomSep.sepConj_elim_left _ _) (by decide) (by decide) (by decide) rfl (by decide) (by decide)
       hsp_align hsubCap
       (by
         have hv : plP.veneerAt segCt2Pre.id 0x0010 = none := hpl.veneer_neon 0x18d4
         rw [LinkPlacement.callTarget_of_veneerAt_none _ _ _ _ hv]
-        exact AbiCallOk.mono_ctx (Carbon.sepConj_elim_right (CodeAtomLoaded segCt2Pre plP) (Decaps768LoadedCtx pl))
+        exact AbiCallOk.mono_ctx (AtomSep.sepConj_elim_right (CodeAtomLoaded segCt2Pre plP) (Decaps768LoadedCtx pl))
           (decapsCtx_deserialize4_ok hpl .full b0 b1 b2 b3 b4 b5 b6 b7))
       fun rbD hcsD => ?_
     dsimp only [deserialize4Spec]
@@ -543,9 +543,9 @@ private theorem step_ct2_iter_from (m : Nat) :
     let plP := shiftPlSub pl (subRelId 548) decapsulateNeonAtom.id 0x18c4
     have hSubP : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded segCt2Pre plP := subslice_rel_ok 548 0x18c4 0x0014 rfl rfl
     have hfocus := ptsTo_focus_slice (srcPtr := sp + 0x1150#64) (dq := .full) 8 128 hct2 c (by omega)
-    set chunk := Carbon.Pure.readSlice ct2Bs (8 * c) 8
+    set chunk := AtomSep.Pure.readSlice ct2Bs (8 * c) 8
     have hclen : chunk.length = 8 := by
-      dsimp [chunk, Carbon.Pure.readSlice]; rw [List.length_take, List.length_drop, hct2]; omega
+      dsimp [chunk, AtomSep.Pure.readSlice]; rw [List.length_take, List.length_drop, hct2]; omega
     obtain ⟨b0, b1, b2, b3, b4, b5, b6, b7, hcb⟩ := exists_8_bytes hclen
     have hun := uninitSlots_step32 (sp + 0x4b60#64) c (by omega)
     refine reaches_with_subCtx hSubP ?_
@@ -573,17 +573,17 @@ private theorem step_ct2_iter_from (m : Nat) :
         dsimp only [deserialize4Spec]
         rw [show rbCP.sp = rsp from rfl, hx0_eq, hx8_eq,
             eq_true (show (8 : Nat) ≤ rbCP.x1.toNat by dsimp [rbCP]; decide),
-            Carbon.pure_true, Carbon.emp_sepConj, hfocus, hun, ← hcb]
+            AtomSep.pure_true, AtomSep.emp_sepConj, hfocus, hun, ← hcb]
         sep_cancel) ?_
     refine step_atom_call26_frameX30 (atom := segCt2Pre) (pl := plP) (off := 0x0010)
       (r := { offset := 0x0010, kind := .call26, target := .sym deserialize4Sym false, addend := 0 })
       (cap := subCap) (deserialize4Spec_frameX30 .full b0 b1 b2 b3 b4 b5 b6 b7)
-      (Carbon.sepConj_elim_left _ _) (by decide) (by decide) (by decide) rfl (by decide) (by decide)
+      (AtomSep.sepConj_elim_left _ _) (by decide) (by decide) (by decide) rfl (by decide) (by decide)
       hsp_align hsubCap
       (by
         have hv : plP.veneerAt segCt2Pre.id 0x0010 = none := hpl.veneer_neon 0x18d4
         rw [LinkPlacement.callTarget_of_veneerAt_none _ _ _ _ hv]
-        exact AbiCallOk.mono_ctx (Carbon.sepConj_elim_right (CodeAtomLoaded segCt2Pre plP) (Decaps768LoadedCtx pl))
+        exact AbiCallOk.mono_ctx (AtomSep.sepConj_elim_right (CodeAtomLoaded segCt2Pre plP) (Decaps768LoadedCtx pl))
           (decapsCtx_deserialize4_ok hpl .full b0 b1 b2 b3 b4 b5 b6 b7))
       fun rbD hcsD => ?_
     dsimp only [deserialize4Spec]
@@ -654,7 +654,7 @@ theorem step_decode_ct2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   refine reaches_with_subCtx hSubZ ?_
   rw [show pl.atomAddr decapsulateNeonAtom.id + 0x1844#64 = plZ.atomAddr segZero4b60.id from rfl,
       ptsToUninit_eq_uninitSlots rsp 0x4b60 16 32 (by decide)]
-  dsimp only [uninitSlots]; simp only [Nat.reduceAdd, Carbon.sepConj_emp]
+  dsimp only [uninitSlots]; simp only [Nat.reduceAdd, AtomSep.sepConj_emp]
   sym_kyber_seg segZero4b60 segZero4b60_len segZero4b60_norel segZero4b60_al to 0x0080
   rw [show plZ.atomAddr segZero4b60.id + 0x0080#64 = pl.atomAddr decapsulateNeonAtom.id + 0x18c4#64 by
     dsimp [plZ, shiftPl]; rw [BitVec.add_assoc]; rfl]
@@ -662,7 +662,7 @@ theorem step_decode_ct2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (P' := slots16 rsp 0x4b60 (List.replicate 32 0#128) ∗
       (Decaps768LoadedCtx pl ∗ regsOwn rbZ ∗ StackBelow rsp subCap ∗
         ptsTo (rsp + 0x1150#64) .full ct2Bs ∗ ptsToUninit (rsp + 0x2ed0#64) 32 ∗ R))
-    (by dsimp only [List.replicate, slots16]; simp only [Nat.reduceAdd, Carbon.sepConj_emp]; sep_cancel) ?_
+    (by dsimp only [List.replicate, slots16]; simp only [Nat.reduceAdd, AtomSep.sepConj_emp]; sep_cancel) ?_
   refine reaches_restore_slots16 0x4b60 (List.replicate 32 0#128) (by decide) ?_
   sep_rw [ptsToUninit512_init_pairs (rsp + 0x4b60#64) (decompPairAt 4 ct2Bs)]
   refine reaches_frame

@@ -37,7 +37,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon
+open Arm64 Arm64.Process AtomSep
 
 /-! ## 1. Element & Struct Layout Descriptors -/
 
@@ -228,7 +228,7 @@ theorem RustVecBufOwn.of_alloc (block : BitVec 64 → Nat → SepProp) {elemSize
     (ptsToUninit ptr (elemSize * cap) ∗ block ptr (elemSize * cap)) ⊢
       RustVecBufOwn block elemSize cap ptr [] maxReq := by
   rw [RustVecBufOwn.pos_eq hcap]
-  have hlt63 : ptr.toNat < 2 ^ 63 := Carbon.ABI.Rust.user_va_lt_two_pow_63 hva
+  have hlt63 : ptr.toNat < 2 ^ 63 := AtomSep.ABI.Rust.user_va_lt_two_pow_63 hva
   have hbnd64 : ptr.toNat + elemSize * cap ≤ 2 ^ 64 :=
     Nat.le_trans hva (by decide)
   refine pure_sepConj_intro_left ⟨Nat.zero_le _, hreq, hne, hlt63, fun _ => ⟨hal, hva, hbnd64⟩⟩ ?_
@@ -264,13 +264,13 @@ theorem RustVecBufOwn.pure_facts {block : BitVec 64 → Nat → SepProp}
           ptr.toNat + elemSize * cap ≤ 2 ^ 64)⌝ := by
   unfold RustVecBufOwn
   refine pure_sepConj_elim_left fun ⟨hlen, hreq, hne, hlt, hpos⟩ => ?_
-  exact pure_intro ⟨hlen, hreq, hne, Carbon.ABI.Rust.ptr_pos_of_ne_zero hne, hlt, hpos⟩
+  exact pure_intro ⟨hlen, hreq, hne, AtomSep.ABI.Rust.ptr_pos_of_ne_zero hne, hlt, hpos⟩
 
-/-- Bridge `RustVecU8BufOwn` (`elemSize = 1`) into `Carbon.ABI.Rust.RustVecBufOwn`. -/
-theorem RustVecBufOwn.toCarbon {block : BitVec 64 → Nat → SepProp}
+/-- Bridge `RustVecU8BufOwn` (`elemSize = 1`) into `AtomSep.ABI.Rust.RustVecBufOwn`. -/
+theorem RustVecBufOwn.toAtomSep {block : BitVec 64 → Nat → SepProp}
     {cap : Nat} {ptr : BitVec 64} {bs : List (BitVec 8)} {maxReq : Nat} :
-    RustVecU8BufOwn block cap ptr bs maxReq ⊢ Carbon.ABI.Rust.RustVecBufOwn block cap ptr bs := by
-  unfold RustVecU8BufOwn RustVecBufOwn Carbon.ABI.Rust.RustVecBufOwn
+    RustVecU8BufOwn block cap ptr bs maxReq ⊢ AtomSep.ABI.Rust.RustVecBufOwn block cap ptr bs := by
+  unfold RustVecU8BufOwn RustVecBufOwn AtomSep.ABI.Rust.RustVecBufOwn
   refine pure_sepConj_elim_left fun ⟨hlen, _, hne, hlt, hpos⟩ => ?_
   by_cases hc0 : cap = 0
   · subst hc0
@@ -280,9 +280,9 @@ theorem RustVecBufOwn.toCarbon {block : BitVec 64 → Nat → SepProp}
   · have hpos' : 0 < cap := Nat.pos_of_ne_zero hc0
     obtain ⟨_, hva, _⟩ := hpos hpos'
     simp only [hc0, hpos', ↓reduceIte, Nat.one_mul] at hlen hva ⊢
-    have hcap63 : cap < 2 ^ 63 := Carbon.ABI.Rust.len_of_user_va_lt_two_pow_63 hva
+    have hcap63 : cap < 2 ^ 63 := AtomSep.ABI.Rust.len_of_user_va_lt_two_pow_63 hva
     exact pure_sepConj_intro_left
-      ⟨hlen, Carbon.ABI.Rust.ptr_pos_of_ne_zero hne, hva, hlt, hcap63⟩ Entails.rfl
+      ⟨hlen, AtomSep.ABI.Rust.ptr_pos_of_ne_zero hne, hva, hlt, hcap63⟩ Entails.rfl
 
 /-- Reclaim a live `RustVecBufOwn` (`0 < cap`) back into `ptsToUninit ptr (elemSize * cap) ∗
     block ptr (elemSize * cap)` via basic update `|==>` prior to `__rust_dealloc` / `free`. -/
@@ -429,16 +429,16 @@ theorem RustVecBufOwn.borrow_bytes {block : BitVec 64 → Nat → SepProp}
     rw [ptsTo_nil, RustVecBufOwn.zero_eq]
     exact pure_sepConj_intro_left hp (pure_intro rfl)
 
-/-- Borrow `&mut [u8]` (`Carbon.ABI.Rust.RustSliceOwn .full`) from `RustVecBufOwn` with a magic
+/-- Borrow `&mut [u8]` (`AtomSep.ABI.Rust.RustSliceOwn .full`) from `RustVecBufOwn` with a magic
     wand restoring `RustVecBufOwn` after in-place byte mutation. -/
 theorem RustVecBufOwn.borrow_slice_mut {block : BitVec 64 → Nat → SepProp}
     {elemSize cap : Nat} {ptr : BitVec 64} {bs : List (BitVec 8)} {maxReq : Nat}
     (hva0 : cap = 0 → ptr.toNat ≤ USER_VA_LIMIT) :
     RustVecBufOwn block elemSize cap ptr bs maxReq ⊢
-      (Carbon.ABI.Rust.RustSliceOwn .full ptr (BitVec.ofNat 64 bs.length) bs ∗
+      (AtomSep.ABI.Rust.RustSliceOwn .full ptr (BitVec.ofNat 64 bs.length) bs ∗
         ∀ₛ bs',
           (⌜bs'.length = bs.length⌝ ∗
-            Carbon.ABI.Rust.RustSliceOwn .full ptr (BitVec.ofNat 64 bs.length) bs') -∗
+            AtomSep.ABI.Rust.RustSliceOwn .full ptr (BitVec.ofNat 64 bs.length) bs') -∗
           RustVecBufOwn block elemSize cap ptr bs' maxReq) := by
   by_cases hpos : 0 < cap
   · rw [RustVecBufOwn.pos_eq hpos]
@@ -451,7 +451,7 @@ theorem RustVecBufOwn.borrow_slice_mut {block : BitVec 64 → Nat → SepProp}
     refine sepConj_mono
       (pure_sepConj_intro_left ⟨hne, by omega, hlen_toNat.symm⟩ Entails.rfl) ?_
     refine sepForall_intro fun bs' => sepImp_intro ?_
-    unfold Carbon.ABI.Rust.RustSliceOwn
+    unfold AtomSep.ABI.Rust.RustSliceOwn
     refine Entails.trans
       (by sep_perm :
         (ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (elemSize * cap - bs.length) ∗
@@ -476,13 +476,13 @@ theorem RustVecBufOwn.borrow_slice_mut {block : BitVec 64 → Nat → SepProp}
     have hva : ptr.toNat ≤ USER_VA_LIMIT := hva0 rfl
     have hne : ptr ≠ 0#64 := hp.2.2.1
     refine Entails.trans (Entails.of_eq (emp_sepConj _).symm) ?_
-    refine sepConj_mono (Carbon.ABI.Rust.RustSliceOwn.empty_intro .full hne hva) ?_
+    refine sepConj_mono (AtomSep.ABI.Rust.RustSliceOwn.empty_intro .full hne hva) ?_
     refine sepForall_intro fun bs' => sepImp_intro ?_
     rw [emp_sepConj]
     refine pure_sepConj_elim_left fun hlen' => ?_
     have hbs' : bs' = [] := List.eq_nil_of_length_eq_zero hlen'
     subst hbs'
-    unfold Carbon.ABI.Rust.RustSliceOwn
+    unfold AtomSep.ABI.Rust.RustSliceOwn
     refine pure_sepConj_elim_left fun _ => ?_
     rw [ptsTo_nil, RustVecBufOwn.zero_eq]
     exact pure_sepConj_intro_left hp (pure_intro rfl)
@@ -565,7 +565,7 @@ theorem RustVecBufOwn.extend_bytes {block : BitVec 64 → Nat → SepProp}
         (elemSize * cap - (bs.length + extra.length)) ∗
       block ptr (elemSize * cap)) ⊢
       RustVecBufOwn block elemSize cap ptr (bs ++ extra) maxReq := by
-  have hlt63 : ptr.toNat < 2 ^ 63 := Carbon.ABI.Rust.user_va_lt_two_pow_63 hva
+  have hlt63 : ptr.toNat < 2 ^ 63 := AtomSep.ABI.Rust.user_va_lt_two_pow_63 hva
   have hbnd64 : ptr.toNat + elemSize * cap ≤ 2 ^ 64 := Nat.le_trans hva (by decide)
   have happ_le : bs.length + extra.length ≤ 2 ^ 64 := by omega
   rw [RustVecBufOwn.pos_eq hcap]
@@ -595,7 +595,7 @@ theorem rustRawVec_ptsToU64_pair_eq (addr a b : BitVec 64) :
       ptsTo addr .full (leBytes64 a ++ leBytes64 b) := by
   unfold ptsToU64
   rw [ptsTo_append (by simp)]
-  simp only [Carbon.Pure.leBytes64_length]
+  simp only [AtomSep.Pure.leBytes64_length]
 
 theorem ptsToU64_pair_reclaim_uninit (addr a b : BitVec 64) :
     (ptsToU64 addr .full a ∗ ptsToU64 (addr + 8#64) .full b) ⊢ |==> ptsToUninit addr 16 := by
@@ -610,7 +610,7 @@ theorem ptsToU64_triple_reclaim_uninit (addr a b c : BitVec 64) :
       (ptsToU64 addr .full a ∗ ptsToU64 (addr + 8#64) .full b ∗
         ptsToU64 (addr + 16#64) .full c) := by
     rw [ptsTo_append (by simp), ptsTo_append (by simp)]
-    simp only [List.length_append, Carbon.Pure.leBytes64_length]
+    simp only [List.length_append, AtomSep.Pure.leBytes64_length]
     unfold ptsToU64
     rw [sepConj_assoc]
   rw [← h1]
@@ -831,7 +831,7 @@ theorem RustElemArrayOwn.restore_bupd {α W : Type} (elemSize elemAlign : Nat)
             (flatElemBytes elemBytes (x2 :: rest2) ws').length ≤ 2 ^ 64 := by
           omega
         have helem_lt64 : elemSize < 2 ^ 64 := by
-          have hbase_pos : 0 < base.toNat := Carbon.ABI.Rust.ptr_pos_of_ne_zero hnz
+          have hbase_pos : 0 < base.toNat := AtomSep.ABI.Rust.ptr_pos_of_ne_zero hnz
           omega
         have hadd_toNat : (base + BitVec.ofNat 64 elemSize).toNat = base.toNat + elemSize := by
           rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt helem_lt64]
@@ -841,7 +841,7 @@ theorem RustElemArrayOwn.restore_bupd {α W : Type} (elemSize elemAlign : Nat)
           exact Nat.mod_eq_of_lt (by omega)
         have hnz_next : base + BitVec.ofNat 64 elemSize ≠ 0#64 := fun heq => by
           have hz : (base + BitVec.ofNat 64 elemSize).toNat = 0 := by rw [heq]; rfl
-          have hbase_pos : 0 < base.toNat := Carbon.ABI.Rust.ptr_pos_of_ne_zero hnz
+          have hbase_pos : 0 < base.toNat := AtomSep.ABI.Rust.ptr_pos_of_ne_zero hnz
           omega
         have hal_next : (base + BitVec.ofNat 64 elemSize).toNat % elemAlign = 0 := by
           rw [hadd_toNat, Nat.add_mod, hal, hal_dvd]; simp
@@ -963,7 +963,7 @@ theorem RustTypedVecBufOwn.push_elem {α : Type} {block : BitVec 64 → Nat → 
       block ptr (elemSize * cap)) ⊢
       RustTypedVecBufOwn block elemSize elemOwn cap ptr (xs ++ [x]) maxReq := by
   have hpos : 0 < cap := by omega
-  have hlt63 : ptr.toNat < 2 ^ 63 := Carbon.ABI.Rust.user_va_lt_two_pow_63 hva
+  have hlt63 : ptr.toNat < 2 ^ 63 := AtomSep.ABI.Rust.user_va_lt_two_pow_63 hva
   have hbnd64 : ptr.toNat + elemSize * cap ≤ 2 ^ 64 := Nat.le_trans hva (by decide)
   rw [RustTypedVecBufOwn.pos_eq hpos]
   refine pure_sepConj_intro_left ⟨by simp; omega, hreq, hne, hlt63, fun _ => ⟨hal, hva, hbnd64⟩⟩ ?_

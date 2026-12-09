@@ -45,11 +45,11 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.KeygenCodecsDefs
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac GName AbiSpec AbiCallOk
   CodeAtomLoaded ptsToUninit
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngBlock)
 open CryptoGames.LibsignalSession (PublicKey PrivateKey IdentityKey KeyPair)
 open CryptoVerification.RecordCodecs (
@@ -200,19 +200,7 @@ refund). -/
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - ID_KP_SER_POOL_PHYS) (remSlots6400 - ID_KP_SER_POOL_SLOTS6400)
 
-@[simp] theorem identityKeyPairSerializeDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (selfPtr : BitVec 64) (dq : Dfrac) (ik : IdentityKey) (sk : PrivateKey)
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (identityKeyPairSerializeDeserSpec γ pl selfPtr dq ik sk
-      gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem identityKeyPairSerializeDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (selfPtr : BitVec 64) (dq : Dfrac) (ik : IdentityKey) (sk : PrivateKey)
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (identityKeyPairSerializeDeserSpec γ pl selfPtr dq ik sk
-      gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames identityKeyPairSerializeDeserSpec
 
 /-- `PreKeyRecord::serialize(&self @ x0) -> Result<Vec<u8>, SignalProtocolError>` (`P041`, `48` B
 via `x8`) on `DeserHeap0` (`C04`). -/
@@ -237,19 +225,7 @@ via `x8`) on `DeserHeap0` (`C04`). -/
       (remPhys - preKeySerPoolPhys pubBytes.length privBytes.length)
       (remSlots6400 - preKeySerPoolSlots6400 pubBytes.length privBytes.length)
 
-@[simp] theorem preKeyRecordSerializeDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (pubB privB : List (BitVec 8)) (id : BitVec 32)
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (preKeyRecordSerializeDeserSpec γ pl sretPtr selfPtr dq pubB privB id
-      gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem preKeyRecordSerializeDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (pubB privB : List (BitVec 8)) (id : BitVec 32)
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (preKeyRecordSerializeDeserSpec γ pl sretPtr selfPtr dq pubB privB id
-      gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames preKeyRecordSerializeDeserSpec
 
 /-- `PreKeyRecord::new(id @ w0, kpPtr @ x1) -> PreKeyRecord` (`56` B via `x8`) on `DeserHeap0`
 (`C05`). -/
@@ -270,19 +246,7 @@ via `x8`) on `DeserHeap0` (`C04`). -/
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - PREKEY_NEW_POOL_PHYS) (remSlots6400 - PREKEY_NEW_POOL_SLOTS6400)
 
-@[simp] theorem preKeyRecordNewDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr kpPtr : BitVec 64) (dq : Dfrac) (id : BitVec 32) (kp : KeyPair)
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (preKeyRecordNewDeserSpec γ pl sretPtr kpPtr dq id kp
-      gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem preKeyRecordNewDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr kpPtr : BitVec 64) (dq : Dfrac) (id : BitVec 32) (kp : KeyPair)
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (preKeyRecordNewDeserSpec γ pl sretPtr kpPtr dq id kp
-      gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames preKeyRecordNewDeserSpec
 
 /-- `PreKeyRecord::public_key(&self @ x0) -> Result<PublicKey, SignalProtocolError>` (`48` B via
 `x8`, zero heap allocations) (`C05`). -/
@@ -299,15 +263,7 @@ via `x8`) on `DeserHeap0` (`C04`). -/
     ResultNeg2Own block 32 PublicKeyAt sretPtr .full (PublicKey.deserialize pubBytes) ∗
     PreKeyRecordOwn block selfPtr dqSelf pubBytes privBytes preKeyId
 
-@[simp] theorem preKeyRecordPublicKeySpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (pubB privB : List (BitVec 8)) (id : BitVec 32) :
-    (preKeyRecordPublicKeySpec block sretPtr selfPtr dq pubB privB id).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem preKeyRecordPublicKeySpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (pubB privB : List (BitVec 8)) (id : BitVec 32) :
-    (preKeyRecordPublicKeySpec block sretPtr selfPtr dq pubB privB id).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames preKeyRecordPublicKeySpec
 
 /-- Pooled `curve::PublicKey::serialize(&self @ x0) -> Box<[u8]>` in `(x0, x1)` on `DeserHeap0`
 (`C06`). -/
@@ -326,15 +282,7 @@ via `x8`) on `DeserHeap0` (`C04`). -/
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys 33) (remSlots6400 - poolAllocSlots6400 33)
 
-@[simp] theorem publicKeySerializeDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (pkPtr : BitVec 64) (dq : Dfrac) (pk : PublicKey) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (publicKeySerializeDeserSpec γ pl pkPtr dq pk gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem publicKeySerializeDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (pkPtr : BitVec 64) (dq : Dfrac) (pk : PublicKey) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (publicKeySerializeDeserSpec γ pl pkPtr dq pk gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames publicKeySerializeDeserSpec
 
 /-- Pooled `curve::PrivateKey::serialize(&self @ x0) -> Vec<u8>` (`24` B via `x8`) on `DeserHeap0`
 (`C06`, also discharges `Xs2`). -/
@@ -353,15 +301,7 @@ via `x8`) on `DeserHeap0` (`C04`). -/
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys 32) (remSlots6400 - poolAllocSlots6400 32)
 
-@[simp] theorem privateKeySerializeDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr skPtr : BitVec 64) (dq : Dfrac) (sk : PrivateKey) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (privateKeySerializeDeserSpec γ pl sretPtr skPtr dq sk gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem privateKeySerializeDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr skPtr : BitVec 64) (dq : Dfrac) (sk : PrivateKey) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (privateKeySerializeDeserSpec γ pl sretPtr skPtr dq sk gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames privateKeySerializeDeserSpec
 
 /-- `<curve::PublicKey as KeySerde>::serialize(&self @ x0) -> Vec<u8>` (`Xs1`, `24` B via `x8`)
 on `DeserHeap0` (`C06`). -/
@@ -380,15 +320,7 @@ on `DeserHeap0` (`C06`). -/
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - 2 * poolAllocPhys 33) (remSlots6400 - 2 * poolAllocSlots6400 33)
 
-@[simp] theorem curvePubKeySerdeDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr pkPtr : BitVec 64) (dq : Dfrac) (pk : PublicKey) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (curvePubKeySerdeDeserSpec γ pl sretPtr pkPtr dq pk gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem curvePubKeySerdeDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr pkPtr : BitVec 64) (dq : Dfrac) (pk : PublicKey) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (curvePubKeySerdeDeserSpec γ pl sretPtr pkPtr dq pk gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames curvePubKeySerdeDeserSpec
 
 /-- `<kem::Key<Public/Secret> as KeySerde>::serialize(&self @ x0) -> Vec<u8>` (`Xs3` and
 ICF-aliased `Xs4`, `24` B via `x8`, prepends `0x08`) on `DeserHeap0` (`C06`). -/
@@ -410,17 +342,7 @@ ICF-aliased `Xs4`, `24` B via `x8`, prepends `0x08`) on `DeserHeap0` (`C06`). -/
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - 2 * poolAllocPhys outLen) (remSlots6400 - 2 * poolAllocSlots6400 outLen)
 
-@[simp] theorem kemKeySerdeDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr keyPtr : BitVec 64) (dq : Dfrac) (kb : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (kemKeySerdeDeserSpec γ pl sretPtr keyPtr dq kb gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kemKeySerdeDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr keyPtr : BitVec 64) (dq : Dfrac) (kb : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (kemKeySerdeDeserSpec γ pl sretPtr keyPtr dq kb gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kemKeySerdeDeserSpec
 
 /-- Named-field contract bundle for all `ProtocolAtoms` record constructors and serializers
 invoked by `keygen` (`C03`–`C06`, including the `Xs4` ICF alias and pooled curve key serializers). -/

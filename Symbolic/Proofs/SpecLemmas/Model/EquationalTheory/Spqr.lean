@@ -27,8 +27,7 @@ section Literals
 variable [BytesFunctor] [BytesFunctor.Has Literal.SubF]
 
 @[simp]
-theorem spqrParamsDir?_spqrParams (d: Direction) :
-    spqrParamsDir? (encodeSpqrDirectionParams d: Bytes) = some d := by
+theorem spqrParamsDir?_spqrParams (d: Direction) : spqrParamsDir? (encodeSpqrDirectionParams d: Bytes) = some d := by
   cases d <;>
     simp [spqrParamsDir?, encodeSpqrDirectionParams, Direction.toByte, Literal.bytesToLiteral_literalToBytes]
 
@@ -39,8 +38,7 @@ section Functions
 variable [BytesFunctor] [BytesFunctor.Has SubF] [BytesFunctor.Has Literal.SubF]
 
 /-- Every accepting `spqrRecv` transition produces `RecvState{st, msg}` as its updated state. -/
-theorem spqrRecv_state (st msg: Bytes) (idx: UInt32) (r: Bytes × Bytes)
-    (h: spqrRecv st msg idx = some r) :
+theorem spqrRecv_state (st msg: Bytes) (idx: UInt32) (r: Bytes × Bytes) (h: spqrRecv st msg idx = some r) :
     r.1 = ({st, msg}: RecvState.SubF Bytes).pack := by
   unfold spqrRecv at h
   split at h

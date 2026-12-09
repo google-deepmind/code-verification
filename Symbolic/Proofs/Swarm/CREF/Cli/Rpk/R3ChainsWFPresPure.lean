@@ -38,8 +38,7 @@ open CryptoVerification.SessionModel.AdvanceAndFrame
 open Swarm.Phase0WholeFunctionBridge (sessionToRecordRec sessionToSessionRec receiverChainToChainRec)
 
 /-- Per-chain well-formedness: cached counters `Nodup`, each below the chain-key index. -/
-@[expose] def ChainKeysWF (ch : ReceiverChain) : Prop :=
-  (ch.messageKeys.map MessageKeyGenerator.counter).Nodup ∧
+@[expose] def ChainKeysWF (ch : ReceiverChain) : Prop := (ch.messageKeys.map MessageKeyGenerator.counter).Nodup ∧
   ∀ k ∈ ch.messageKeys, ∃ ck, ch.chainKey = some ck ∧ k.counter < ck.index
 
 /-- Model-level receiver-chain well-formedness: sender ratchet keys `Nodup`, every chain
@@ -62,8 +61,7 @@ theorem nodup_map_set_of_eq' {α β : Type} (f : α → β) (xs : List α) (i : 
   rw [map_set_of_eq f xs i x h]
   exact hnd
 
-theorem bv32_toNat_lt_of_ne_allOnes {c : BitVec 32} (hc : c ≠ BitVec.allOnes 32) :
-    c.toNat < 2 ^ 32 - 1 := by
+theorem bv32_toNat_lt_of_ne_allOnes {c : BitVec 32} (hc : c ≠ BitVec.allOnes 32) : c.toNat < 2 ^ 32 - 1 := by
   have h1 : c.toNat < 2 ^ 32 := c.isLt
   have h2 : c.toNat ≠ 2 ^ 32 - 1 := by
     intro h
@@ -72,8 +70,7 @@ theorem bv32_toNat_lt_of_ne_allOnes {c : BitVec 32} (hc : c ≠ BitVec.allOnes 3
     rw [h, BitVec.toNat_allOnes]
   omega
 
-theorem bv32_lt_add_one_of_lt {a c : BitVec 32} (hc : c ≠ BitVec.allOnes 32) (h : a < c) :
-    a < c + 1 := by
+theorem bv32_lt_add_one_of_lt {a c : BitVec 32} (hc : c ≠ BitVec.allOnes 32) (h : a < c) : a < c + 1 := by
   have := bv32_toNat_lt_of_ne_allOnes hc
   bv_omega
 
@@ -81,14 +78,10 @@ theorem bv32_lt_add_one_of_lt {a c : BitVec 32} (hc : c ≠ BitVec.allOnes 32) (
 bounds all cached counters strictly below `c`. -/
 theorem advanceChain_keysWF (F : ShaCompress) (their : PublicKey)
     (c : BitVec 32) (n : Nat) (ck : ChainKey) (st : RatchetState) (ci : Nat) (ch : ReceiverChain)
-    (hn : ck.index.toNat + n = c.toNat)
-    (hci : st.findReceiverChainIndex their = some ci)
-    (hch : st.receiverChains[ci]? = some ch)
-    (hnd : (ch.messageKeys.map MessageKeyGenerator.counter).Nodup)
+    (hn : ck.index.toNat + n = c.toNat) (hci : st.findReceiverChainIndex their = some ci)
+    (hch : st.receiverChains[ci]? = some ch) (hnd : (ch.messageKeys.map MessageKeyGenerator.counter).Nodup)
     (hlt : ∀ k ∈ ch.messageKeys, k.counter < ck.index) :
-    ∃ mks' : List MessageKeyGenerator,
-      (RatchetState.advanceChain F their c n ck).exec st =
-        (.ok (chainStepN F n ck),
+    ∃ mks' : List MessageKeyGenerator, (RatchetState.advanceChain F their c n ck).exec st = (.ok (chainStepN F n ck),
           { st with receiverChains := st.receiverChains.set ci { ch with messageKeys := mks' } }) ∧
       (mks'.map MessageKeyGenerator.counter).Nodup ∧
       (∀ k ∈ mks', k.counter < c) := by
@@ -114,10 +107,8 @@ theorem advanceChain_keysWF (F : ShaCompress) (their : PublicKey)
       storeSkippedKey_exec_some their (ck.messageKeys F) st ci ch hci hch
     have hci₁ : st₁.findReceiverChainIndex their = some ci := by
       rw [findReceiverChainIndex_set_thm st their ci ch₁ ⟨ch, hch, rfl⟩, hci]
-    have hch₁ : st₁.receiverChains[ci]? = some ch₁ :=
-      getElem?_set_eq_of_some st.receiverChains ci ch ch₁ hch
-    have hn₁ : (step1 F ck).index.toNat + m = c.toNat :=
-      step1_index_toNat_add F ck c m hn
+    have hch₁ : st₁.receiverChains[ci]? = some ch₁ := getElem?_set_eq_of_some st.receiverChains ci ch ch₁ hch
+    have hn₁ : (step1 F ck).index.toNat + m = c.toNat := step1_index_toNat_add F ck c m hn
     have hcnt : (ck.messageKeys F).counter = ck.index := rfl
     have hsub : keys.Sublist (ck.messageKeys F :: ch.messageKeys) := by
       dsimp only [keys]
@@ -132,8 +123,7 @@ theorem advanceChain_keysWF (F : ShaCompress) (their : PublicKey)
       have := hlt k hk
       rw [hkc, hcnt] at this
       exact absurd this (BitVec.lt_irrefl _)
-    have hnd₁ : (ch₁.messageKeys.map MessageKeyGenerator.counter).Nodup :=
-      nodup_map_of_sublist hsub hndFull
+    have hnd₁ : (ch₁.messageKeys.map MessageKeyGenerator.counter).Nodup := nodup_map_of_sublist hsub hndFull
     have hstepIdx : (step1 F ck).index.toNat = ck.index.toNat + 1 := by omega
     have hlt₁ : ∀ k ∈ ch₁.messageKeys, k.counter < (step1 F ck).index := by
       intro k hk
@@ -154,21 +144,16 @@ theorem advanceChain_keysWF (F : ShaCompress) (their : PublicKey)
 
 theorem chainsWFm_advance_set
     {F : ShaCompress} {their : PublicKey} {counter : BitVec 32}
-    {ck ck_adv ck_next : ChainKey} {r1 r_adv r2 : RatchetState}
-    (hNotLt : ¬ (counter < ck.index))
-    (hAdv :
-      Mut.exec (RatchetState.advanceChain F their counter (counter - ck.index).toNat ck) r1 =
-        (.ok ck_adv, r_adv))
+    {ck ck_adv ck_next : ChainKey} {r1 r_adv r2 : RatchetState} (hNotLt : ¬ (counter < ck.index)) (hAdv :
+      Mut.exec (RatchetState.advanceChain F their counter (counter - ck.index).toNat ck) r1 = (.ok ck_adv, r_adv))
     (hNext : ck_adv.nextChainKey F = .ok ck_next)
     (hSet : Mut.exec (RatchetState.setReceiverChainKey their ck_next) r_adv = (.ok (), r2))
-    (hwf : ChainsWFm r1.receiverChains)
-    (hbound : ∀ ch ∈ r1.receiverChains, ch.senderRatchetKey = their →
+    (hwf : ChainsWFm r1.receiverChains) (hbound : ∀ ch ∈ r1.receiverChains, ch.senderRatchetKey = their →
       ∀ k ∈ ch.messageKeys, k.counter < ck.index) :
     ChainsWFm r2.receiverChains := by
   obtain ⟨hLe, hNeAll, _hCkAdv, _hIdx, _hNextEq, hNextIdx, ci, ch, _mks, hci, hch, hsrk, _hR2,
     _hMem⟩ := advanceChain_setReceiverChainKey_ok_inv hNotLt hAdv hNext hSet
-  have hn : ck.index.toNat + (counter - ck.index).toNat = counter.toNat :=
-    index_toNat_add_sub_eq ck counter hLe
+  have hn : ck.index.toNat + (counter - ck.index).toNat = counter.toNat := index_toNat_add_sub_eq ck counter hLe
   have hchMem : ch ∈ r1.receiverChains := mem_of_getElem?_some r1.receiverChains ci ch hch
   have hchWF := hwf.2 ch hchMem
   obtain ⟨mks', hExec, hnd', hlt'⟩ :=
@@ -189,8 +174,7 @@ theorem chainsWFm_advance_set
     rw [← hR2, ← hRadv]
     simp only [ch_mid, set_set_eq]
   rw [hrcs]
-  refine ⟨nodup_map_set_of_eq' ReceiverChain.senderRatchetKey r1.receiverChains ci _
-    ⟨ch, hch, rfl⟩ hwf.1, ?_⟩
+  refine ⟨nodup_map_set_of_eq' ReceiverChain.senderRatchetKey r1.receiverChains ci _ ⟨ch, hch, rfl⟩ hwf.1, ?_⟩
   intro rc hrc
   rcases mem_set_or r1.receiverChains ci _ rc hrc with rfl | hold
   · refine ⟨hnd', ?_⟩
@@ -203,11 +187,8 @@ theorem chainsWFm_advance_set
 theorem chainsWFm_existing
     {F : ShaCompress} {their : PublicKey} {counter : BitVec 32}
     {ck ck_adv ck_next : ChainKey} {r0 r_adv r2 : RatchetState}
-    (hFind : r0.findReceiverChainKey their = .ok (some ck))
-    (hNotLt : ¬ (counter < ck.index))
-    (hAdv :
-      Mut.exec (RatchetState.advanceChain F their counter (counter - ck.index).toNat ck) r0 =
-        (.ok ck_adv, r_adv))
+    (hFind : r0.findReceiverChainKey their = .ok (some ck)) (hNotLt : ¬ (counter < ck.index)) (hAdv :
+      Mut.exec (RatchetState.advanceChain F their counter (counter - ck.index).toNat ck) r0 = (.ok ck_adv, r_adv))
     (hNext : ck_adv.nextChainKey F = .ok ck_next)
     (hSet : Mut.exec (RatchetState.setReceiverChainKey their ck_next) r_adv = (.ok (), r2))
     (hwf : ChainsWFm r0.receiverChains) :
@@ -228,12 +209,9 @@ theorem chainsWFm_existing
 
 theorem chainsWFm_ratchet
     {C : Crypto} {their : PublicKey} {coins : BitVec 256} {counter : BitVec 32}
-    {ck ck_adv ck_next : ChainKey} {r0 r1 r_adv r2 : RatchetState}
-    (hFind : r0.findReceiverChainKey their = .ok none)
-    (hDh : Mut.exec (RatchetState.dhRatchetStep C their coins) r0 = (.ok ck, r1))
-    (hNotLt : ¬ (counter < ck.index))
-    (hAdv :
-      Mut.exec (RatchetState.advanceChain C.F their counter (counter - ck.index).toNat ck) r1 =
+    {ck ck_adv ck_next : ChainKey} {r0 r1 r_adv r2 : RatchetState} (hFind : r0.findReceiverChainKey their = .ok none)
+    (hDh : Mut.exec (RatchetState.dhRatchetStep C their coins) r0 = (.ok ck, r1)) (hNotLt : ¬ (counter < ck.index))
+    (hAdv : Mut.exec (RatchetState.advanceChain C.F their counter (counter - ck.index).toNat ck) r1 =
         (.ok ck_adv, r_adv))
     (hNext : ck_adv.nextChainKey C.F = .ok ck_next)
     (hSet : Mut.exec (RatchetState.setReceiverChainKey their ck_next) r_adv = (.ok (), r2))
@@ -280,14 +258,12 @@ theorem publicKey_serialize_inj' : Function.Injective PublicKey.serialize := by
   exact publicKey_ext_bytes_toList h
 
 theorem chainsWFm_of_recordChainsWF3
-    {s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))}
-    (hwf : RecordChainsWF3 (sessionToRecordRec s)) :
+    {s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))} (hwf : RecordChainsWF3 (sessionToRecordRec s)) :
     ChainsWFm s.state.receiverChains := by
   obtain ⟨h1, h2, h3⟩ := hwf
   simp only [sessionToRecordRec, sessionToSessionRec, List.map_map, List.forall_mem_map] at h1 h2 h3
   refine ⟨?_, ?_⟩
-  · have h1' : ((s.state.receiverChains.map ReceiverChain.senderRatchetKey).map
-        PublicKey.serialize).Nodup := by
+  · have h1' : ((s.state.receiverChains.map ReceiverChain.senderRatchetKey).map PublicKey.serialize).Nodup := by
       simpa [receiverChainToChainRec, List.map_map, Function.comp_def] using h1
     exact h1'.of_map PublicKey.serialize
   · intro ch hch
@@ -303,12 +279,10 @@ theorem chainsWFm_of_recordChainsWF3
       exact ⟨ck, hck, hlt⟩
 
 theorem recordChainsWF3_of_chainsWFm
-    {s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))}
-    (hwf : ChainsWFm s.state.receiverChains) :
+    {s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))} (hwf : ChainsWFm s.state.receiverChains) :
     RecordChainsWF3 (sessionToRecordRec s) := by
   obtain ⟨h1, h2⟩ := hwf
-  simp only [RecordChainsWF3, sessionToRecordRec, sessionToSessionRec, List.map_map,
-    List.forall_mem_map]
+  simp only [RecordChainsWF3, sessionToRecordRec, sessionToSessionRec, List.map_map, List.forall_mem_map]
   refine ⟨?_, ?_, ?_⟩
   · have := h1.map publicKey_serialize_inj'
     simpa [receiverChainToChainRec, List.map_map, Function.comp_def] using this
@@ -318,7 +292,6 @@ theorem recordChainsWF3_of_chainsWFm
     simp only [receiverChainToChainRec, List.mem_map] at hkr
     obtain ⟨k, hk, rfl⟩ := hkr
     obtain ⟨ck, hck, hlt⟩ := (h2 ch hch).2 k hk
-    exact ⟨(ck.index, CryptoGames.HMAC.keyToBytes32 ck.key),
-      by simp [receiverChainToChainRec, hck], hlt⟩
+    exact ⟨(ck.index, CryptoGames.HMAC.keyToBytes32 ck.key), by simp [receiverChainToChainRec, hck], hlt⟩
 
 end Proofs.libsignal.RngG.CliPure.R3

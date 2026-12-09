@@ -53,13 +53,13 @@ namespace LibsignalBinary.Proofs.Spqr.AutoArm64W1S3Base
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches ReachesAt
   sepConj_emp emp_sepConj sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_intro sepExists_elim sepExists_sepConj_left sepExists_sepConj_right
   pure_sepConj_elim_left pure_sepConj_intro_left ptsTo_append ptsTo_uninit_of_full
   bupd_frame_l bupd_frame_r length_leBytes64)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost
   reallocPhysCost reallocSlotsCost freePhysRefund)
@@ -940,17 +940,7 @@ theorem ucCt1SentFlexOwn_to_own (fr : Bool × Bool × Bool) (block : BitVec 64 �
     ptsToUninit bufPtr cap ∗ block bufPtr cap ∗ heap physAvail slotsAvail
   post := fun _ _ => heap (physAvail + freeRefund cap) slotsAvail
 
-@[simp] theorem spqrBytesDropEvenUnifiedSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (fr : Nat → Nat) (bufPtr : BitVec 64)
-    (cap pa sa sn : Nat) :
-    (spqrBytesDropEvenUnifiedSpec heap block fr bufPtr cap pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem spqrBytesDropEvenUnifiedSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (fr : Nat → Nat) (bufPtr : BitVec 64)
-    (cap pa sa sn : Nat) :
-    (spqrBytesDropEvenUnifiedSpec heap block fr bufPtr cap pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrBytesDropEvenUnifiedSpec
 
 /-- Parametric `Bytes::from<Vec<u8>>` + vtable-drop bundle (`freeRefund = freePhysRefund` recovers
 `SpqrBytesFromVecDeps`). -/
@@ -1011,17 +1001,7 @@ theorem SpqrBytesFromVecDeps.toU {onExit : ProcessOutcome → Prop} {pl : LinkPl
       ptsToUninit newPtr newCap ∗ block newPtr newCap ∗
       heap pa' sa'
 
-@[simp] theorem spqrVecU8ReserveUnifiedSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (vecPtr oldPtr : BitVec 64)
-    (oldCap addLen pa sa rp rs sn : Nat) :
-    (spqrVecU8ReserveUnifiedSpec heap block vecPtr oldPtr oldCap addLen pa sa rp rs sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem spqrVecU8ReserveUnifiedSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (vecPtr oldPtr : BitVec 64)
-    (oldCap addLen pa sa rp rs sn : Nat) :
-    (spqrVecU8ReserveUnifiedSpec heap block vecPtr oldPtr oldCap addLen pa sa rp rs sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrVecU8ReserveUnifiedSpec
 
 /-- Canonical `bytes::merge` physical-byte cost (`bytesFreshPoolPhys newBs.length` on `.ok`). -/
 @[expose] def bytesMergeCanonPhys (wt : WireType) (bs : List (BitVec 8)) : Nat :=
@@ -1065,21 +1045,7 @@ theorem SpqrBytesFromVecDeps.toU {onExit : ProcessOutcome → Prop} {pl : LinkPl
         ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗
         ptsTo dataPtr dq bs ∗ ProstDecodeErrOwn block rb'.x0 0 ∗ heap physAfter slotsAfter
 
-@[simp] theorem prostBytesMergeUnifiedSpec_frameX16 (fresh : Bool) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (oldBs bs : List (BitVec 8))
-    (pa sa pn sn stk : Nat) :
-    (prostBytesMergeUnifiedSpec fresh heap block wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs
-      pa sa pn sn stk).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem prostBytesMergeUnifiedSpec_frameX30 (fresh : Bool) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (oldBs bs : List (BitVec 8))
-    (pa sa pn sn stk : Nat) :
-    (prostBytesMergeUnifiedSpec fresh heap block wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs
-      pa sa pn sn stk).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostBytesMergeUnifiedSpec
 
 theorem prostBytesMergeUnifiedSpec_false (heap : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp)
@@ -1111,17 +1077,7 @@ theorem prostBytesMergeUnifiedSpec_false (heap : Nat → Nat → SepProp)
       ptsToUninit (newPtr + BitVec.ofNat 64 (vecs.length * 24)) ((newCap - vecs.length) * 24) ∗
       block newPtr (newCap * 24) ∗ heap pa' sa'
 
-@[simp] theorem nestedByteVecGrowOneSpecU_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (hdrPtr bufPtr : BitVec 64)
-    (vecs : List (List (BitVec 8))) (pa sa gp gs sn : Nat) :
-    (nestedByteVecGrowOneSpecU heap block hdrPtr bufPtr vecs pa sa gp gs sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem nestedByteVecGrowOneSpecU_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (hdrPtr bufPtr : BitVec 64)
-    (vecs : List (List (BitVec 8))) (pa sa gp gs sn : Nat) :
-    (nestedByteVecGrowOneSpecU heap block hdrPtr bufPtr vecs pa sa gp gs sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames nestedByteVecGrowOneSpecU
 
 /-- Unified `prost::encoding::message::merge` contract supporting distinct input ownership
 (`msgOwnIn`) and standard output ownership (`msgOwnOut`). Definitionally (`rfl`) equal to
@@ -1157,25 +1113,7 @@ theorem prostBytesMergeUnifiedSpec_false (heap : Nat → Nat → SepProp)
         ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗
         ptsTo dataPtr dq bs ∗ ProstDecodeErrOwn block rb'.x0 maxStack ∗ heap physAfter slotsAfter
 
-@[simp] theorem prostMessageMergeUnifiedSpec_frameX16 {M : Type}
-    (msgOwnIn msgOwnOut : (BitVec 64 → Nat → SepProp) → BitVec 64 → Dfrac → M → SepProp)
-    (mf : M → BitVec 32 → WireType → List (BitVec 8) → Nat → Except DecodeErr (M × List (BitVec 8)))
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (wt : WireType) (depth maxStack : Nat) (msgPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (msg : M) (bs : List (BitVec 8)) (pa sa pn sn stk : Nat) :
-    (prostMessageMergeUnifiedSpec msgOwnIn msgOwnOut mf heap block wt depth maxStack msgPtr bufPtrPtr
-      slicePtr dataPtr dq msg bs pa sa pn sn stk).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem prostMessageMergeUnifiedSpec_frameX30 {M : Type}
-    (msgOwnIn msgOwnOut : (BitVec 64 → Nat → SepProp) → BitVec 64 → Dfrac → M → SepProp)
-    (mf : M → BitVec 32 → WireType → List (BitVec 8) → Nat → Except DecodeErr (M × List (BitVec 8)))
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (wt : WireType) (depth maxStack : Nat) (msgPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (msg : M) (bs : List (BitVec 8)) (pa sa pn sn stk : Nat) :
-    (prostMessageMergeUnifiedSpec msgOwnIn msgOwnOut mf heap block wt depth maxStack msgPtr bufPtrPtr
-      slicePtr dataPtr dq msg bs pa sa pn sn stk).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostMessageMergeUnifiedSpec
 
 theorem prostMessageMergeUnifiedSpec_same {M : Type}
     (msgOwn : (BitVec 64 → Nat → SepProp) → BitVec 64 → Dfrac → M → SepProp)
@@ -1574,21 +1512,7 @@ theorem sub_skip_field_u_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo basePtr dq baseBs ∗
         ProstDecodeErrOwn block rb'.x0 0 ∗ heap pa' sa'
 
-@[simp] theorem subBytesMergeUnifiedSpec_frameX16 (fresh : Bool) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr basePtr : BitVec 64) (dq : Dfrac)
-    (oldBs baseBs cur : List (BitVec 8)) (pa sa pn sn stk : Nat) :
-    (subBytesMergeUnifiedSpec fresh heap block wt vecPtr bufPtrPtr slicePtr basePtr dq oldBs baseBs cur
-      pa sa pn sn stk).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem subBytesMergeUnifiedSpec_frameX30 (fresh : Bool) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr basePtr : BitVec 64) (dq : Dfrac)
-    (oldBs baseBs cur : List (BitVec 8)) (pa sa pn sn stk : Nat) :
-    (subBytesMergeUnifiedSpec fresh heap block wt vecPtr bufPtrPtr slicePtr basePtr dq oldBs baseBs cur
-      pa sa pn sn stk).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames subBytesMergeUnifiedSpec
 
 theorem sub_bytes_merge_u_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} {mode : BudgetMode}
@@ -1676,25 +1600,7 @@ theorem sub_bytes_merge_u_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo basePtr dq baseBs ∗
         ProstDecodeErrOwn block rb'.x0 maxStack ∗ heap pa' sa'
 
-@[simp] theorem subMessageMergeUnifiedSpec_frameX16 {M : Type}
-    (msgOwnIn msgOwnOut : (BitVec 64 → Nat → SepProp) → BitVec 64 → Dfrac → M → SepProp)
-    (mf : M → BitVec 32 → WireType → List (BitVec 8) → Nat → Except DecodeErr (M × List (BitVec 8)))
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (wt : WireType) (depth maxStack : Nat) (msgPtr bufPtrPtr slicePtr basePtr : BitVec 64)
-    (dq : Dfrac) (msg : M) (baseBs cur : List (BitVec 8)) (pa sa pn sn stk : Nat) :
-    (subMessageMergeUnifiedSpec msgOwnIn msgOwnOut mf heap block wt depth maxStack msgPtr bufPtrPtr
-      slicePtr basePtr dq msg baseBs cur pa sa pn sn stk).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem subMessageMergeUnifiedSpec_frameX30 {M : Type}
-    (msgOwnIn msgOwnOut : (BitVec 64 → Nat → SepProp) → BitVec 64 → Dfrac → M → SepProp)
-    (mf : M → BitVec 32 → WireType → List (BitVec 8) → Nat → Except DecodeErr (M × List (BitVec 8)))
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (wt : WireType) (depth maxStack : Nat) (msgPtr bufPtrPtr slicePtr basePtr : BitVec 64)
-    (dq : Dfrac) (msg : M) (baseBs cur : List (BitVec 8)) (pa sa pn sn stk : Nat) :
-    (subMessageMergeUnifiedSpec msgOwnIn msgOwnOut mf heap block wt depth maxStack msgPtr bufPtrPtr
-      slicePtr basePtr dq msg baseBs cur pa sa pn sn stk).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames subMessageMergeUnifiedSpec
 
 theorem sub_message_merge_u_ok {M : Type} {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx : SepProp} {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}

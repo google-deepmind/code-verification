@@ -88,8 +88,7 @@ theorem runAt2_mapComp_eval {A B R : PT}
     (hc : c.queries tlPrimKeyInd.unsupportedW (fun _ => 0) = 0) (ρ : Env Γ) :
     (runAt2 aE bE (mapComp tlPrimKeyInd c)).eval ρ =
       embedVal R <$> c.eval (.cons (projVal A (aE.eval ρ)) (.cons (projVal B (bE.eval ρ)) .nil)) := by
-  rw [runAt2_eval, ← mapComp_eval tlPrimKeyInd c hc]
-  simp only [embedEnv, embedVal_projVal]
+  rw [runAt2_eval, ← mapComp_eval tlPrimKeyInd c hc]; simp only [embedEnv, embedVal_projVal]
 
 theorem runAt3_mapComp_eval {A B C R : PT}
     (aE : Expr pqAtomicOps Γ (embedTy A)) (bE : Expr pqAtomicOps Γ (embedTy B))
@@ -99,8 +98,7 @@ theorem runAt3_mapComp_eval {A B C R : PT}
     (runAt3 aE bE cE (mapComp tlPrimKeyInd c)).eval ρ =
       embedVal R <$> c.eval (.cons (projVal A (aE.eval ρ)) (.cons (projVal B (bE.eval ρ))
         (.cons (projVal C (cE.eval ρ)) .nil))) := by
-  rw [runAt3_eval, ← mapComp_eval tlPrimKeyInd c hc]
-  simp only [embedEnv, embedVal_projVal]
+  rw [runAt3_eval, ← mapComp_eval tlPrimKeyInd c hc]; simp only [embedEnv, embedVal_projVal]
 
 theorem runAt4_mapComp_eval {A B C D R : PT}
     (aE : Expr pqAtomicOps Γ (embedTy A)) (bE : Expr pqAtomicOps Γ (embedTy B))
@@ -110,8 +108,7 @@ theorem runAt4_mapComp_eval {A B C D R : PT}
     (runAt4 aE bE cE dE (mapComp tlPrimKeyInd c)).eval ρ =
       embedVal R <$> c.eval (.cons (projVal A (aE.eval ρ)) (.cons (projVal B (bE.eval ρ))
         (.cons (projVal C (cE.eval ρ)) (.cons (projVal D (dE.eval ρ)) .nil)))) := by
-  rw [runAt4_eval, ← mapComp_eval tlPrimKeyInd c hc]
-  simp only [embedEnv, embedVal_projVal]
+  rw [runAt4_eval, ← mapComp_eval tlPrimKeyInd c hc]; simp only [embedEnv, embedVal_projVal]
 
 theorem runAt5_mapComp_eval {A B C D E R : PT}
     (aE : Expr pqAtomicOps Γ (embedTy A)) (bE : Expr pqAtomicOps Γ (embedTy B))
@@ -123,8 +120,7 @@ theorem runAt5_mapComp_eval {A B C D E R : PT}
       embedVal R <$> c.eval (.cons (projVal A (aE.eval ρ)) (.cons (projVal B (bE.eval ρ))
         (.cons (projVal C (cE.eval ρ)) (.cons (projVal D (dE.eval ρ))
           (.cons (projVal E (eE.eval ρ)) .nil))))) := by
-  rw [runAt5_eval, ← mapComp_eval tlPrimKeyInd c hc]
-  simp only [embedEnv, embedVal_projVal]
+  rw [runAt5_eval, ← mapComp_eval tlPrimKeyInd c hc]; simp only [embedEnv, embedVal_projVal]
 
 theorem runAt6_mapComp_eval {A B C D E F R : PT}
     (aE : Expr pqAtomicOps Γ (embedTy A)) (bE : Expr pqAtomicOps Γ (embedTy B))
@@ -136,8 +132,7 @@ theorem runAt6_mapComp_eval {A B C D E F R : PT}
       embedVal R <$> c.eval (.cons (projVal A (aE.eval ρ)) (.cons (projVal B (bE.eval ρ))
         (.cons (projVal C (cE.eval ρ)) (.cons (projVal D (dE.eval ρ))
           (.cons (projVal E (eE.eval ρ)) (.cons (projVal F (fE.eval ρ)) .nil)))))) := by
-  rw [runAt6_eval, ← mapComp_eval tlPrimKeyInd c hc]
-  simp only [embedEnv, embedVal_projVal]
+  rw [runAt6_eval, ← mapComp_eval tlPrimKeyInd c hc]; simp only [embedEnv, embedVal_projVal]
 
 end RunAt
 
@@ -196,14 +191,11 @@ theorem legArm_lift {A : Ty pqAtomicSig} {Pt : PT}
     (embedVal_projVal _ _).symm
   rw [shcrLiftLegArmK_eval_eq S payE leg hUnsup a (liftK P sK) q _ ((hPay a sK q).trans hp),
     shcrLiftLegArmK_eval_eq S payE leg hUnsup a sK q _ hp, projVal_liftK,
-    hLeg (.cons (projVal shcrStTy sK.1)
-        (.cons (projVal Pt (payE.eval (.cons a (.cons sK (.cons q .nil))))) .nil))
-      (.cons (liftSc P (projVal shcrStTy sK.1))
-        (.cons (projVal Pt (payE.eval (.cons a (.cons sK (.cons q .nil))))) .nil))
-      ⟨by rfl, by rfl⟩, Functor.map_map,
-    Functor.map_map]
-  congr 1
-  funext rs
+    hLeg (.cons (projVal shcrStTy sK.1) (.cons (projVal Pt (payE.eval (.cons a (.cons sK (.cons q .nil))))) .nil))
+      (.cons (liftSc P (projVal shcrStTy sK.1)) (.cons (projVal Pt (payE.eval (.cons a (.cons sK
+          (.cons q .nil))))) .nil))
+      ⟨rfl, rfl⟩, Functor.map_map, Functor.map_map]
+  congr 1; funext rs
   simp only [liftKR, liftScs, Prod.map, id, liftK, projVal_embedVal]
 
 theorem legArm_ref {A : Ty pqAtomicSig} {Pt : PT}
@@ -214,9 +206,8 @@ theorem legArm_ref {A : Ty pqAtomicSig} {Pt : PT}
       leg.eval env' = liftScs P <$> leg.eval env)
     (hPay : ∀ a sK q, payE.eval (.cons a (.cons (liftK P sK) (.cons q .nil))) =
       payE.eval (.cons a (.cons sK (.cons q .nil)))) :
-    ArmRef P S (liftKR P S) (shcrLiftLegArmK S payE leg) (shcrLiftLegArmK S payE leg) := by
-  intro a sK q
-  rw [legArm_lift P S payE leg hUnsup hLeg hPay, simulateQ_map]
+    ArmRef P S (liftKR P S) (shcrLiftLegArmK S payE leg) (shcrLiftLegArmK S payE leg) :=
+  fun a sK q => by rw [legArm_lift P S payE leg hUnsup hLeg hPay, simulateQ_map]
 
 /-! ### RO arm -/
 
@@ -224,8 +215,7 @@ theorem roListE_liftK {Γ : List (Ty pqAtomicSig)}
     (sE : Expr pqAtomicOps Γ (embedTy shcrStTy)) (ρ ρ' : Env Γ)
     (h : projVal shcrStTy (sE.eval ρ') = liftSc P (projVal shcrStTy (sE.eval ρ))) :
     (shcrRoListAtomicE sE).eval ρ' = (shcrRoListAtomicE sE).eval ρ := by
-  rw [shcrRoListAtomicE_eval, shcrRoListAtomicE_eval, h]
-  rfl
+  rw [shcrRoListAtomicE_eval, shcrRoListAtomicE_eval, h]; rfl
 
 theorem roQ_liftK {Γ : List (Ty pqAtomicSig)} (cap : ℕ)
     (sE : Expr pqAtomicOps Γ (embedTy shcrStTy)) (tblE : Expr pqAtomicOps Γ roAvlTy)
@@ -240,8 +230,7 @@ theorem shcrSetRoResp_lift (d : (_root_.SignalPqxdh.LegacyCosted.drKeyT).denote)
     (r : roListLegacyTy.denote) (s : shcrStTy.denote) :
     shcrSetRoRespC.eval (.cons d (.cons r (.cons (liftSc P s) .nil))) =
       liftScs P <$> shcrSetRoRespC.eval (.cons d (.cons r (.cons s .nil))) := by
-  simp only [shcrSetRoRespC, Comp.eval, map_pure]
-  rfl
+  simp only [shcrSetRoRespC, Comp.eval, map_pure]; rfl
 
 theorem roArm_ref (capRo : ℕ) :
     ArmRef P S (liftKR P S) (shcrRoArmK S capRo) (shcrRoArmK S capRo) := by
@@ -250,19 +239,12 @@ theorem roArm_ref (capRo : ℕ) :
   rw [roQ_liftK P capRo (.fst .v1) (.snd .v1) .v0 (.cons a (.cons sK (.cons q .nil)))
     (.cons a (.cons (liftK P sK) (.cons q .nil))) (projVal_liftK P sK) rfl rfl]
   refine simQ_bind_ref P _ _ _ _ id _ (by rw [id_map]) (fun out => ?_)
-  rw [runAt3_mapComp_eval _ _ _ _ shcrSetRoRespC_unsup, runAt3_mapComp_eval _ _ _ _
-    shcrSetRoRespC_unsup]
-  simp only [id, Expr.eval, Env.get, Expr.v0, Expr.v2]
-  rw [projVal_liftK, shcrSetRoResp_lift]
-  simp only [simulateQ_bind, simulateQ_pure, bind_map_left, map_bind, map_pure,
-    Functor.map_map, Expr.eval, Env.get, Expr.v1]
-  congr 1
-  funext rs
-  simp only [liftKR, liftScs, Prod.map, id]
-  rcases rs with ⟨r1, r2⟩
+  rw [runAt3_mapComp_eval _ _ _ _ shcrSetRoRespC_unsup, runAt3_mapComp_eval _ _ _ _ shcrSetRoRespC_unsup]
+  simp only [id, Expr.eval, Env.get, Expr.v0, Expr.v2, projVal_liftK, shcrSetRoResp_lift,
+    simulateQ_bind, simulateQ_pure, bind_map_left, map_bind, map_pure, Functor.map_map, Expr.v1]
+  refine bind_congr fun ⟨r1, r2⟩ => ?_
   show _ = pure (_, (embedVal shcrStTy (liftSc P (projVal shcrStTy (embedVal shcrStTy r2))), _))
-  rw [projVal_embedVal]
-  rfl
+  rw [projVal_embedVal]; rfl
 
 /-! ### Step refinements in explicit-environment form -/
 
@@ -309,8 +291,15 @@ theorem liftKR_embedSCS (r : SCS.denote) (t : roAvlTy.denote) :
       liftKR P S ((embedVal SCS r).1, ((embedVal SCS r).2, t)) := by
   rcases r with ⟨r1, r2⟩
   show _ = (_, (embedVal shcrStTy (liftSc P (projVal shcrStTy (embedVal shcrStTy r2))), t))
-  rw [projVal_embedVal]
-  rfl
+  rw [projVal_embedVal]; rfl
+
+private theorem liftKR_post_tail {m m' : OracleComp _root_.SignalPqxdh.PrimBaseSpec SCS.denote}
+    (t : roAvlTy.denote) (h : simulateQ (primElim0 P) m' = liftScs P <$> simulateQ (primElim0 P) m) :
+    simulateQ (primElim0 P) (embedVal SCS <$> m' >>= fun x => pure (x.1, (x.2, t))) =
+      liftKR P S <$> simulateQ (primElim0 P) (embedVal SCS <$> m >>= fun x => pure (x.1, (x.2, t))) := by
+  rw [simulateQ_bind, simulateQ_bind, simulateQ_map, simulateQ_map, h]
+  simp only [Functor.map_map, bind_map_left, map_bind, simulateQ_pure, map_pure]
+  exact bind_congr fun rs => congrArg pure (liftKR_embedSCS P S rs t)
 
 theorem initArmPost_ref (K_on capRo N_s : ℕ) (opk : Bool) :
     ArmRef P S (liftKR P S) (shcrInitArmPostK S K_on capRo N_s opk)
@@ -326,31 +315,27 @@ theorem initArmPost_ref (K_on capRo N_s : ℕ) (opk : Bool) :
   refine bind_congr fun x => ?_
   rcases x with rs | mid
   · rw [caseSum_v0_inl _ _ (embedVal (.sum SCS shcrInitMidTy) (Sum.map (liftScs P) id (.inl rs)))
-      (embedVal SCS (liftScs P rs)) rfl,
+        (embedVal SCS (liftScs P rs)) rfl,
       caseSum_v0_inl _ _ (embedVal (.sum SCS shcrInitMidTy) (.inl rs)) (embedVal SCS rs) rfl]
     simp only [Comp.eval, simulateQ_pure, map_pure, Expr.eval, Env.get, Expr.v0, Expr.v3]
     exact congrArg pure (liftKR_embedSCS P S rs sK.2)
   · rw [caseSum_v0_inr _ _ (embedVal (.sum SCS shcrInitMidTy) (Sum.map (liftScs P) id (.inr mid)))
-      (embedVal shcrInitMidTy mid) rfl,
-      caseSum_v0_inr _ _ (embedVal (.sum SCS shcrInitMidTy) (.inr mid))
-      (embedVal shcrInitMidTy mid) rfl, comp_bind_eval, comp_bind_eval,
+        (embedVal shcrInitMidTy mid) rfl,
+      caseSum_v0_inr _ _ (embedVal (.sum SCS shcrInitMidTy) (.inr mid)) (embedVal shcrInitMidTy mid) rfl,
+      comp_bind_eval, comp_bind_eval,
       roQ_liftK P capRo (.fst .v3) (.snd .v3) (.fst .v0)
-        (.cons (embedVal shcrInitMidTy mid) (.cons (embedVal (.sum SCS shcrInitMidTy) (.inr mid))
-          (.cons a (.cons sK (.cons q .nil)))))
-        (.cons (embedVal shcrInitMidTy mid)
-          (.cons (embedVal (.sum SCS shcrInitMidTy) (Sum.map (liftScs P) id (.inr mid)))
-          (.cons a (.cons (liftK P sK) (.cons q .nil))))) (projVal_liftK P sK) rfl rfl]
+        (.cons (embedVal shcrInitMidTy mid) (.cons (embedVal (.sum SCS shcrInitMidTy) (.inr mid)) (.cons a (.cons sK
+            (.cons q .nil)))))
+        (.cons (embedVal shcrInitMidTy mid) (.cons (embedVal (.sum SCS shcrInitMidTy) (Sum.map (liftScs P) id
+            (.inr mid))) (.cons a (.cons (liftK P sK) (.cons q .nil)))))
+        (projVal_liftK P sK) rfl rfl]
     simp only [simulateQ_bind, map_bind]
     refine bind_congr fun out => ?_
     rw [comp_bind_eval, comp_bind_eval,
       runAt4_mapComp_eval _ _ _ _ _ (shcrInitiatePostRoCH_unsup S K_on),
       runAt4_mapComp_eval _ _ _ _ _ (shcrInitiatePostRoC_unsup S K_on)]
-    simp only [Expr.eval, Env.get, Expr.v0, Expr.v4, projVal_liftK]
-    rw [simulateQ_bind, simulateQ_bind, simulateQ_map, simulateQ_map, postRo_ref']
-    simp only [Functor.map_map, bind_map_left, map_bind]
-    refine bind_congr fun rs => ?_
-    simp only [Comp.eval, simulateQ_pure, map_pure, Expr.eval, Env.get]
-    exact congrArg pure (liftKR_embedSCS P S rs out.2.2)
+    simp only [Comp.eval, Expr.eval, Env.get, Expr.v0, Expr.v4, projVal_liftK]
+    exact liftKR_post_tail P S out.2.2 (postRo_ref' P S K_on _ _ _ _)
 
 /-- `tryPause` is invariant under `liftSc` (explicit-environment form). -/
 theorem tryPause_ref' (K : ℕ) (opk : Bool) (sL : shcrStTy.denote) (p : initQTy.denote) :
@@ -395,34 +380,15 @@ theorem initArmPre_ref (K_on capRo N_s : ℕ) (opk : Bool) :
   refine bind_congr fun x => ?_
   rcases x with _ | d
   · rw [caseOpt_embed_none, caseOpt_embed_none, comp_bind_eval, comp_bind_eval,
-      compRename_eval _ _ (.cons a (.cons (liftK P sK) (.cons q .nil))) _ ?hρ',
-      compRename_eval _ _ (.cons a (.cons sK (.cons q .nil))) _ ?hρ,
+      compRename_eval _ _ (.cons a (.cons (liftK P sK) (.cons q .nil))) _
+        (fun {_} v => by rcases v with _ | _ | _ | v <;> first | rfl | nomatch v),
+      compRename_eval _ _ (.cons a (.cons sK (.cons q .nil))) _
+        (fun {_} v => by rcases v with _ | _ | _ | v <;> first | rfl | nomatch v),
       simulateQ_bind, simulateQ_bind, initArmPost_ref P S K_on capRo N_s opk a sK q,
       bind_map_left, map_bind]
-    · refine bind_congr fun y => ?_
-      simp only [Comp.eval, simulateQ_pure, map_pure, Expr.eval]
-      rfl
-    case hρ' =>
-      intro _ v
-      cases v with
-      | zero => rfl
-      | succ v => cases v with
-        | zero => rfl
-        | succ v => cases v with
-          | zero => rfl
-          | succ v => cases v
-    case hρ =>
-      intro _ v
-      cases v with
-      | zero => rfl
-      | succ v => cases v with
-        | zero => rfl
-        | succ v => cases v with
-          | zero => rfl
-          | succ v => cases v
+    exact bind_congr fun _ => by simp only [Comp.eval, simulateQ_pure, map_pure, Expr.eval]; rfl
   · rw [caseOpt_embed_some, caseOpt_embed_some]
-    simp only [Comp.eval, simulateQ_pure, map_pure, Expr.eval]
-    rfl
+    simp only [Comp.eval, simulateQ_pure, map_pure, Expr.eval]; rfl
 
 /-! ### Accept arm -/
 
@@ -459,26 +425,21 @@ theorem accArmPost_ref (K_on capRo N_o : ℕ) (opk : Bool) :
   refine bind_congr fun x => ?_
   rcases x with _ | mid
   · rw [Option.map_none, caseOpt_embed_none, caseOpt_embed_none]
-    simp only [Comp.eval, simulateQ_pure, map_pure, Expr.eval]
-    rfl
+    simp only [Comp.eval, simulateQ_pure, map_pure, Expr.eval]; rfl
   · rw [Option.map_some, caseOpt_embed_some, caseOpt_embed_some, comp_bind_eval, comp_bind_eval,
       roQ_liftK P capRo (.fst .v3) (.snd .v3) (.fst .v0)
-        (.cons (embedVal shcrAccMidTy mid) (.cons (embedVal (.opt shcrAccMidTy) (some mid))
-          (.cons a (.cons sK (.cons q .nil)))))
-        (.cons (embedVal shcrAccMidTy (liftMid P mid))
-          (.cons (embedVal (.opt shcrAccMidTy) (some (liftMid P mid)))
-          (.cons a (.cons (liftK P sK) (.cons q .nil))))) (projVal_liftK P sK) rfl rfl]
+        (.cons (embedVal shcrAccMidTy mid) (.cons (embedVal (.opt shcrAccMidTy) (some mid)) (.cons a (.cons sK
+            (.cons q .nil)))))
+        (.cons (embedVal shcrAccMidTy (liftMid P mid)) (.cons (embedVal (.opt shcrAccMidTy) (some (liftMid P mid)))
+            (.cons a (.cons (liftK P sK) (.cons q .nil)))))
+        (projVal_liftK P sK) rfl rfl]
     simp only [simulateQ_bind, map_bind]
     refine bind_congr fun out => ?_
     rw [comp_bind_eval, comp_bind_eval,
       runAt5_mapComp_eval _ _ _ _ _ _ (shcrAcceptPostRoCH_unsup S K_on opk),
       runAt5_mapComp_eval _ _ _ _ _ _ (shcrAcceptPostRoC_unsup S K_on opk)]
-    simp only [Expr.eval, Env.get, Expr.v0, Expr.v4, projVal_liftK, projVal_embedVal]
-    rw [simulateQ_bind, simulateQ_bind, simulateQ_map, simulateQ_map, accPost_ref']
-    simp only [Functor.map_map, bind_map_left, map_bind]
-    refine bind_congr fun rs => ?_
-    simp only [Comp.eval, simulateQ_pure, map_pure, Expr.eval, Env.get]
-    exact congrArg pure (liftKR_embedSCS P S rs out.2.2)
+    simp only [Comp.eval, Expr.eval, Env.get, Expr.v0, Expr.v4, projVal_liftK, projVal_embedVal]
+    exact liftKR_post_tail P S out.2.2 (accPost_ref' P S K_on opk _ _ _ _ _)
 
 /-! ### Resume handler -/
 
@@ -533,28 +494,23 @@ theorem resume_ref (K_on capRo : ℕ) (sK : shcrKindStTy.denote) (d : (embedTy p
   rw [comp_bind_eval, comp_bind_eval,
     roQ_liftK P capRo (.fst .v1) (.snd .v1) (.fst (.var .zero))
       (.cons y (.cons sK (.cons d (.cons sc .nil))))
-      (.cons y (.cons (liftK P sK) (.cons d (.cons sc .nil)))) (projVal_liftK P sK) rfl rfl]
+      (.cons y (.cons (liftK P sK) (.cons d (.cons sc .nil))))
+      (projVal_liftK P sK) rfl rfl]
   simp only [simulateQ_bind, map_bind]
   refine bind_congr fun out => ?_
   rw [comp_bind_eval, comp_bind_eval,
     runAt6_mapComp_eval _ _ _ _ _ _ _ (shcrResumePostRoCH_unsup S K_on),
     runAt6_mapComp_eval _ _ _ _ _ _ _ (shcrResumePostRoC_unsup S K_on)]
-  simp only [Expr.eval, Env.get, Expr.v2, projVal_liftK]
-  rw [simulateQ_bind, simulateQ_bind, simulateQ_map, simulateQ_map, resumePost_ref']
-  simp only [Functor.map_map, bind_map_left, map_bind]
-  refine bind_congr fun rs => ?_
-  simp only [Comp.eval, simulateQ_pure, map_pure, Expr.eval, Env.get]
-  exact congrArg pure (liftKR_embedSCS P S rs out.2.2)
+  simp only [Comp.eval, Expr.eval, Env.get, Expr.v2, projVal_liftK]
+  exact liftKR_post_tail P S out.2.2 (resumePost_ref' P S K_on _ _ _ _ _ _)
 
 /-! ### Handler-level lift -/
 
 theorem shcrInitPrin2KeyLeg_unsup (K : ℕ) :
-    (shcrInitPrin2KeyLeg K).queries tlPrimKeyInd.unsupportedW (fun _ => 0) = 0 := by
-  rfl
+    (shcrInitPrin2KeyLeg K).queries tlPrimKeyInd.unsupportedW (fun _ => 0) = 0 := rfl
 
 theorem shcrGenSpkLeg_unsup (K : ℕ) :
-    (shcrGenSpkLeg S K).queries tlPrimKeyInd.unsupportedW (fun _ => 0) = 0 := by
-  rfl
+    (shcrGenSpkLeg S K).queries tlPrimKeyInd.unsupportedW (fun _ => 0) = 0 := rfl
 
 /-- Wrapping a refining arm in `inl` refines up to `liftKPre`. -/
 theorem wrapInl_ref {A : Ty pqAtomicSig}
@@ -566,13 +522,9 @@ theorem wrapInl_ref {A : Ty pqAtomicSig}
         [A, shcrKindStTy, (pqKeyIndCodec S).Q]
         (.sum (.prod ((pqKeyIndCodec S).R) shcrKindStTy)
           (.prod (PB 1568) (.prod (embedTy pauseTy) shcrKindStTy))))
-      (.bind c' (.ret (.inl .v0))) := by
-  intro a sK q
-  rw [comp_bind_eval, comp_bind_eval, simulateQ_bind, simulateQ_bind, h a sK q, bind_map_left,
-    map_bind]
-  refine bind_congr fun x => ?_
-  simp only [Comp.eval, simulateQ_pure, map_pure]
-  rfl
+      (.bind c' (.ret (.inl .v0))) := fun a sK q => by
+  rw [comp_bind_eval, comp_bind_eval, simulateQ_bind, simulateQ_bind, h a sK q, bind_map_left, map_bind]
+  exact bind_congr fun _ => by simp only [Comp.eval, simulateQ_pure, map_pure]; rfl
 
 /-- 14-way dispatch preserves arm refinement. -/
 theorem dispatch_ref {R : Ty pqAtomicSig} (f : R.denote → R.denote)
@@ -652,20 +604,14 @@ theorem revSpkArm_ref (K_on : ℕ) :
 theorem initLegArm_ref (oneKey : Bool) (K_on : ℕ) :
     ArmRef P S (liftKR P S) (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0) (if oneKey then shcrInitPrin1KeyLeg K_on else shcrInitPrin2KeyLeg K_on))
       (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0) (if oneKey then shcrInitPrin1KeyLeg K_on else shcrInitPrin2KeyLeg K_on)) := by
-  cases oneKey
-  · exact legArm_ref P S _ _ (shcrInitPrin2KeyLeg_unsup K_on) (shcrInitPrin2KeyLeg_lift P K_on)
-      (fun _ _ _ => rfl)
-  · exact legArm_ref P S _ _ (shcrInitPrin1KeyLeg_unsup K_on) (shcrInitPrin1KeyLeg_lift P K_on)
-      (fun _ _ _ => rfl)
+  cases oneKey <;> [exact legArm_ref P S _ _ (shcrInitPrin2KeyLeg_unsup K_on) (shcrInitPrin2KeyLeg_lift P K_on) (fun _ _ _ => rfl);
+    exact legArm_ref P S _ _ (shcrInitPrin1KeyLeg_unsup K_on) (shcrInitPrin1KeyLeg_lift P K_on) (fun _ _ _ => rfl)]
 
 theorem genSpkLegArm_ref (oneKey : Bool) (K_on : ℕ) :
     ArmRef P S (liftKR P S) (shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0) (if oneKey then shcrActiveGenSpkLeg S K_on else shcrGenSpkLeg S K_on))
       (shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0) (if oneKey then shcrActiveGenSpkLeg S K_on else shcrGenSpkLeg S K_on)) := by
-  cases oneKey
-  · exact legArm_ref P S _ _ (shcrGenSpkLeg_unsup S K_on) (shcrGenSpkLeg_lift P K_on S)
-      (fun _ _ _ => rfl)
-  · exact legArm_ref P S _ _ (shcrActiveGenSpkLeg_unsup S K_on) (shcrActiveGenSpkLeg_lift P K_on S)
-      (fun _ _ _ => rfl)
+  cases oneKey <;> [exact legArm_ref P S _ _ (shcrGenSpkLeg_unsup S K_on) (shcrGenSpkLeg_lift P K_on S) (fun _ _ _ => rfl);
+    exact legArm_ref P S _ _ (shcrActiveGenSpkLeg_unsup S K_on) (shcrActiveGenSpkLeg_lift P K_on S) (fun _ _ _ => rfl)]
 
 /-- Handler-level refinement of the hoisted post-pause handler. -/
 theorem handlePost_ref (oneKey : Bool) (K_on capRo : ℕ) (sK : shcrKindStTy.denote)

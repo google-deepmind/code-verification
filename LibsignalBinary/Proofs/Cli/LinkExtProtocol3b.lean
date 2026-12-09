@@ -47,7 +47,7 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtProtocol3b
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk CodeAtomLoaded Dfrac Entails MachineRegs RODataAtomLoaded Reaches
   SepPersistent SepProp StackBelow affine_elim bupd_intro emp emp_sepConj
   pers_dup ptsTo ptsToU8 ptsToU32 ptsToU64
@@ -56,7 +56,7 @@ open Carbon (
   sepConj_mono_left sepConj_mono_right
   sepExists_intro sepExists_sepConj_left sepExists_sepConj_right
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement ObjDataAtom)
+open AtomSep.ObjLink (CodeAtom LinkPlacement ObjDataAtom)
 open VerifiedLibraries.RustStd (defaultFmtFlags formatterBytes)
 open CryptoVerification.LibsignalSpqrV1 (Error)
 open LibsignalBinary.Proofs.Runtime.PanicHookSpec (PanicHookLoadedCtx PanicHookPlacement)

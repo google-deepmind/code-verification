@@ -50,13 +50,13 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   sepConj_comm sepConj_assoc sepConj_emp sepConj_mono_right
   sepExists_intro sepExists_sepConj_left pure_sepConj_intro_left ptsTo_append bupd_intro
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (rustAllocSym)
@@ -181,19 +181,7 @@ both call sites in `messageDecryptPrekeyClosureAtom` (`+0x2210..+0x2228` and `+0
       ptsTo dataPtr dq bs ∗
       m.Heap pa sa
 
-@[simp] theorem handshakeChainMergeFreshSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (pops : CliProtocolModelOps)
-    (chainPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (ch : ProtoChainData) (rest : List (BitVec 8)) (pa sa : Nat) :
-    (handshakeChainMergeFreshSpec m pops chainPtr bufPtrPtr slicePtr dataPtr dq ch rest pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem handshakeChainMergeFreshSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (pops : CliProtocolModelOps)
-    (chainPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (ch : ProtoChainData) (rest : List (BitVec 8)) (pa sa : Nat) :
-    (handshakeChainMergeFreshSpec m pops chainPtr bufPtrPtr slicePtr dataPtr dq ch rest pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames handshakeChainMergeFreshSpec
 
 /-! ## 2. `MessageKey` List Induction & Top-Level `handshake_chain_merge_fresh_ok` -/
 
@@ -636,7 +624,7 @@ theorem handshake_chain_merge_fresh_ok {onExit : ProcessOutcome → Prop} {pl : 
               (dataPtr + BitVec.ofNat 64 (vBs.length + body.length)) rest := by
           unfold CliProstBufCursorOwn; dsimp only [ptsToU64]
           exact pure_sepConj_intro_left ⟨hbpp, hsl, hrest_bd⟩ Entails.rfl
-        refine Carbon.Reaches.ret (rb0 := rb) rfl (chainMergeSavedRegs_csp (rEnd := rRet) hs4) ?_
+        refine AtomSep.Reaches.ret (rb0 := rb) rfl (chainMergeSavedRegs_csp (rEnd := rRet) hs4) ?_
         refine Entails.trans ?_ (bupd_intro _)
         have hpa_end : physAvail - chainDecodePhys pops ch ≤ pa4 := by
           dsimp only [chainDecodePhys, chainInnerDecodePhys,

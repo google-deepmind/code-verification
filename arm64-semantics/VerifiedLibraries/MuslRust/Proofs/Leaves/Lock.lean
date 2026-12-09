@@ -27,8 +27,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- `lockAtom` satisfies `lockNoopSpec (pl.symAddr "__libc") dqLibc`. -/
 theorem lock_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -42,7 +42,7 @@ theorem lock_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
   have hpage :
       Add.add (Obj.pageOf (pl.symAddr "__libc")) (Obj.lo12Of (pl.symAddr "__libc")) =
       pl.symAddr "__libc" :=
-    Carbon.Pure.pageOf_add_lo12Of _
+    AtomSep.Pure.pageOf_add_lo12Of _
   rw [hpage]
   sym_steps
   sym_ret

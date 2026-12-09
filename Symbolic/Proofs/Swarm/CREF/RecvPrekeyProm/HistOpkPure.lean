@@ -93,11 +93,8 @@ theorem prom_recRecvRkOk_of_acceptOut
     {rec b : HwBytes} {mid : List MachineEvent} {sm : StateAndMessage}
     {pf : PreKeyFields} {sess sess' : Session (List (BitVec 8))}
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
-    {rr₀ : RecordRec}
-    (hEq : ExternCryptoLawsHold interpretation)
-    (hrec : rec = recordBytes rr₀)
-    (hok₀ : RecRecvRkOk rr₀)
-    (hOut : PromBinAcceptOut interpretation r rec b mid sm pf sess sess' coins expected pt) :
+    {rr₀ : RecordRec} (hEq : ExternCryptoLawsHold interpretation) (hrec : rec = recordBytes rr₀)
+    (hok₀ : RecRecvRkOk rr₀) (hOut : PromBinAcceptOut interpretation r rec b mid sm pf sess sess' coins expected pt) :
     ∀ rec' : RecordRec, sm.state = recordBytes rec' → RecRecvRkOk rec' := by
   intro rec' hrec'
   have hnorm_in : normPending rr₀ = normPending (sessionToRecordRecPending sess) :=
@@ -106,8 +103,7 @@ theorem prom_recRecvRkOk_of_acceptOut
     change (normPending rr₀).current.receiverChains =
       (normPending (sessionToRecordRecPending sess)).current.receiverChains
     exact congrArg (fun r : RecordRec => r.current.receiverChains) hnorm_in
-  have hbytes_out : recordBytes (sessionToRecordRecPending sess') = sm.state :=
-    recordBytes_of_promAcceptOut hOut
+  have hbytes_out : recordBytes (sessionToRecordRecPending sess') = sm.state := recordBytes_of_promAcceptOut hOut
   have hnorm_out : normPending rec' = normPending (sessionToRecordRecPending sess') := by
     apply TR.recordBytes_injective
     rw [← hrec', hbytes_out]
@@ -126,8 +122,7 @@ theorem prom_recRecvRkOk_of_acceptOut
       rw [hrc_in]
       simp only [sessionToRecordRec, sessionToSessionRec, List.mem_map]
       exact ⟨rc₀, hrc₀, rfl⟩
-    have hkey : (receiverChainToChainRec rc').senderRatchetKey =
-        (receiverChainToChainRec rc₀).senderRatchetKey := by
+    have hkey : (receiverChainToChainRec rc').senderRatchetKey = (receiverChainToChainRec rc₀).senderRatchetKey := by
       simp [receiverChainToChainRec, heq]
     rw [hkey]
     exact hok₀ (receiverChainToChainRec rc₀) hmem_in
@@ -147,8 +142,7 @@ theorem prom_recRecvRkOk_of_acceptOut
 
 /-! ## `SkippedInstallByteFresh` preservation -/
 
-private theorem prom_accBlk_nil_no_rng (b pt : HwBytes) :
-    ∀ e ∈ promAccBlk b [] pt, eventKind e ≠ .rng := by
+private theorem prom_accBlk_nil_no_rng (b pt : HwBytes) : ∀ e ∈ promAccBlk b [] pt, eventKind e ≠ .rng := by
   intro e he
   simp only [promAccBlk, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl <;> simp [eventKind]
@@ -157,14 +151,11 @@ theorem prom_skippedInstallByteFresh_decrypt_noRatchet
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant}
     {g : Ghost} {ms₀ pre post : List Move} {acc : List MachineEvent} {p : Participant}
     {stateIdx msgIdx pqIdx : Nat} {spqrMsgIdx : UInt32} {wrapped : Bool}
-    {b pt : HwBytes}
-    (hB : XplBlock interpretation r₀ S who g ms₀
+    {b pt : HwBytes} (hB : XplBlock interpretation r₀ S who g ms₀
       (pre ++ .decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped :: post) acc
       (promAccBlk b [] pt))
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
-      ((Move.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next
-        (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
+      ((Move.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
     (hBF : TR.SkippedInstallByteFresh interpretation S g r₀ (ms₀ ++ pre)) :
     TR.SkippedInstallByteFresh interpretation S g r₀
       (ms₀ ++ pre ++ [.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped]) := by
@@ -175,8 +166,7 @@ theorem prom_skippedInstallByteFresh_decrypt_noRatchet
     noRatchet_of_matched hmatch (prom_accBlk_nil_no_rng b pt) (prom_accBlk_has_accept b [] pt)
   let tr₀ := runTraceMoves r₀ ms
   let tr_k := tr₀.append (⟨key⟩ : Network.ExecEntryT)
-  have htr_post :
-      runTraceMoves r₀ (ms ++ [.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped]) =
+  have htr_post : runTraceMoves r₀ (ms ++ [.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped]) =
       TR.RecvDec.decTailTr tr_k p stateIdx st c c' msg.ratchetKey seed pqSalt ptTerm spqr' msg.counter := by
     rw [TR.runTrace_snoc]
     exact TR.RecvDec.decrypt_next_noRatchet_eq hst hmsg hparse hver hfind hcons hspqr hpqSalt hmac_eq hdec
@@ -189,9 +179,7 @@ theorem prom_skippedInstallByteFresh_decrypt_noRatchet
     dsimp only [tr_k] at hlog
     rw [TR.RecvDec.at?_append_non_entry _ _ rfl] at hlog
     exact hlog
-  have hst_pre : ∀ {p₀ : Participant} {st₀ : TRState} {src : Nat},
-      src < tr₀.length →
-      TR.TRStateStoredAt p₀ st₀ src
+  have hst_pre : ∀ {p₀ : Participant} {st₀ : TRState} {src : Nat}, src < tr₀.length → TR.TRStateStoredAt p₀ st₀ src
         (TR.RecvDec.decTailTr tr_k p stateIdx st c c' msg.ratchetKey seed pqSalt ptTerm spqr' msg.counter) →
       TR.TRStateStoredAt p₀ st₀ src tr₀ := by
     intro p₀ st₀ src hlt hst_tail
@@ -201,8 +189,7 @@ theorem prom_skippedInstallByteFresh_decrypt_noRatchet
       exact TR.le_runMoves_fst [.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped] tr₀
     exact TR.trStateStoredAt_of_le_of_lt hle_tail hlt hst_tail
   have hstH : TR.TRStateStoredAt p st stateIdx tr_k := by
-    have hat0 : TR.TRStateStoredAt p st stateIdx tr₀ :=
-      TR.FreshSigma.at?_eq_some_of_getLocalState_some hst
+    have hat0 : TR.TRStateStoredAt p st stateIdx tr₀ := TR.FreshSigma.at?_eq_some_of_getLocalState_some hst
     change (tr_k.at? stateIdx : Option ho_PromStEntry) = some ⟨⟨p, st⟩⟩
     dsimp only [tr_k]
     rw [TR.RecvDec.at?_append_non_entry _ _ rfl]
@@ -298,8 +285,7 @@ private theorem eventLoggedAt_decRatchetPreTr_skippedKeyStored_prom₂ {tr : Exe
 
 private theorem le_logSkippedKeysTr_prom₂ (s : SessionInfo) (pk : DY.Bytes) (rIdx srcIdx : Nat)
     (ck : DY.Bytes) (idx : UInt32) :
-    ∀ (cnt : Nat) (tr : ExecTrace),
-      tr ≤ TR.RecvDec.logSkippedKeysTr s pk rIdx srcIdx ck idx cnt tr
+    ∀ (cnt : Nat) (tr : ExecTrace), tr ≤ TR.RecvDec.logSkippedKeysTr s pk rIdx srcIdx ck idx cnt tr
   | 0, tr => DY.Trace.le_refl tr
   | cnt + 1, _tr =>
     DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _)
@@ -309,17 +295,14 @@ private theorem le_decTailTr_prom₂ (tr : ExecTrace) (q : Participant) (stateId
     (st : TRState) (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) :
     tr ≤ TR.RecvDec.decTailTr tr q stateIdx st c c' pk seed pqSalt ptTerm spqr' n := by
   unfold TR.RecvDec.decTailTr
-  exact DY.Trace.le_trans _ _ _ (le_logSkippedKeysTr_prom₂ _ _ _ _ _ _ _ _)
-    (DY.Trace.le_trans _ _ _
+  exact DY.Trace.le_trans _ _ _ (le_logSkippedKeysTr_prom₂ _ _ _ _ _ _ _ _) (DY.Trace.le_trans _ _ _
       (DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _) (DY.Trace.append_le _ _))
       (DY.Trace.append_le _ _))
 
-private theorem le_decRatchetPreTr_prom₂ (tr : ExecTrace) (q : Participant) (st1 : TRState)
-    (pk key : DY.Bytes) :
+private theorem le_decRatchetPreTr_prom₂ (tr : ExecTrace) (q : Participant) (st1 : TRState) (pk key : DY.Bytes) :
     tr ≤ TR.RecvDec.decRatchetPreTr tr q st1 pk key := by
   unfold TR.RecvDec.decRatchetPreTr
-  exact DY.Trace.le_trans _ _ _
-    (DY.Trace.le_trans _ _ _
+  exact DY.Trace.le_trans _ _ _ (DY.Trace.le_trans _ _ _
       (DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _) (DY.Trace.append_le _ _))
       (DY.Trace.append_le _ _))
     (DY.Trace.append_le _ _)
@@ -332,14 +315,12 @@ theorem prom_skippedInstallByteFresh_decrypt_ratchet₂
     {pf : PreKeyFields} {sess sess' : Session (List (BitVec 8))}
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
     {g : Ghost} {ms₀ pre post : List Move}
-    {stateIdx msgIdx pqIdx : Nat} {spqrMsgIdx : UInt32} {wrapped : Bool}
-    (hwf : ProtocolSetupWF r₀)
+    {stateIdx msgIdx pqIdx : Nat} {spqrMsgIdx : UInt32} {wrapped : Bool} (hwf : ProtocolSetupWF r₀)
     (hC : PromAcceptCallBy₂ interpretation r₀ S who ok j e' [.rng rngBytes] acc rec b sm pf sess sess' coins expected pt)
     (hB : XplBlock interpretation r₀ S who g ms₀
       (pre ++ .decrypt r₀.bob stateIdx msgIdx pqIdx spqrMsgIdx wrapped :: post) acc
       (promAccBlk b [.rng rngBytes] pt))
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
       ((Move.decrypt r₀.bob stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next
         (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
     (hcurR : PromCurrentRead interpretation r₀ S g (ms₀ ++ pre) pf.message
@@ -385,19 +366,16 @@ theorem prom_skippedInstallByteFresh_decrypt_ratchet₂
     simp [hEq] at hFalse
   have htry : SignalMessage.tryFrom protoSignalCodec pf.message = .ok pf.inner :=
     parsePreKeyWire_inner_tryFrom hC.out.hpf
-  have hrr_inv : ∃ rec₀ st₀ stateIdx₀,
-      rec = recordBytes rec₀ ∧
+  have hrr_inv : ∃ rec₀ st₀ stateIdx₀, rec = recordBytes rec₀ ∧
       ((PersistentLocalState.getLocalState r₀.bob stateIdx₀ : Traceful TRState).run (runTraceMoves r₀ ms)).1 = some st₀ ∧
       isCurrentSnapshot (runTraceMoves r₀ ms) stateIdx₀ = true ∧
       StateRel interpretation S g st₀ rec₀ := by
     rcases hrr with hrsi | ⟨hab, _⟩
-    · obtain ⟨_, rec₀, st₀, stateIdx₀, hrecBytes₀, hst₀, hcur₀, hrel₀, _, _, _, _⟩ :=
-        hrsi r₀.bob rec (by simp)
+    · obtain ⟨_, rec₀, st₀, stateIdx₀, hrecBytes₀, hst₀, hcur₀, hrel₀, _, _, _, _⟩ := hrsi r₀.bob rec (by simp)
       exact ⟨rec₀, st₀, stateIdx₀, hrecBytes₀, hst₀, hcur₀, hrel₀⟩
     · exact False.elim (hwf.1 hab.symm)
   obtain ⟨rec₀, st₀, stateIdx₀, hrecBytes₀, hst₀, hcur₀, hrel₀⟩ := hrr_inv
-  have hidx : stateIdx = stateIdx₀ :=
-    prom_currentSnapshot_unique_of_role hrole hst hst₀ hcurR.1 hcur₀
+  have hidx : stateIdx = stateIdx₀ := prom_currentSnapshot_unique_of_role hrole hst hst₀ hcurR.1 hcur₀
   cases hidx.symm
   have hst_eq : st = st₀ := Option.some.inj (hst.symm.trans hst₀)
   cases hst_eq.symm
@@ -410,15 +388,13 @@ theorem prom_skippedInstallByteFresh_decrypt_ratchet₂
   have hrep : t ∈ recvRepresentations interpretation r₀ S g ms pf.message := hcurR.2 t hmsg
   obtain ⟨_hwire_t, _hmac_t, _hhd_t, hfld⟩ := hrep.2.2.2 msg hparse
   obtain ⟨_hct_m, hrk_m, _hpq_m, _hctr_m, _hver_m⟩ := hfld pf.inner htry
-  have hTheir' : pf.inner.senderRatchetKey.bytes.toList = gamma interpretation S g msg.ratchetKey :=
-    hrk_m.symm
+  have hTheir' : pf.inner.senderRatchetKey.bytes.toList = gamma interpretation S g msg.ratchetKey := hrk_m.symm
   have hTheir : pf.inner.senderRatchetKey = ⟨vec32 (gamma interpretation S g msg.ratchetKey)⟩ :=
     (Proofs.libsignal.RngG.CliPure.R3.publicKey_eq_vec32_of_toList_eq hTheir').1
   have hByteFresh_new : ∀ c_m ∈ st.recv,
       gamma interpretation S g c_m.ratchetKey ≠ gamma interpretation S g msg.ratchetKey := by
     intro c_m hc_m hγ_eq
-    obtain ⟨rc, hrcMem, hSrk⟩ :=
-      senderRatchetKey_of_mem_recv_of_stateRel_tr interpretation S g hrel_sess hc_m
+    obtain ⟨rc, hrcMem, hSrk⟩ := senderRatchetKey_of_mem_recv_of_stateRel_tr interpretation S g hrel_sess hc_m
     exact hrc_none rc hrcMem (by rw [hSrk, hγ_eq, hTheir])
   let tr₀ := runTraceMoves r₀ ms
   let st1 := (TR.RecvDec.trDhRatchetState st msg.ratchetKey tr₀.length).1
@@ -428,8 +404,7 @@ theorem prom_skippedInstallByteFresh_decrypt_ratchet₂
     msg.counter
   have htr : runTraceMoves r₀ (ms ++ [.decrypt r₀.bob stateIdx msgIdx pqIdx spqrMsgIdx wrapped]) = T := by
     rw [TR.runTrace_snoc]
-    exact TR.RecvDec.decrypt_next_ratchet_eq
-      hst hmsg hparse hver hfind hlow hcons hspqr hpqSalt hmac_eq hdec
+    exact TR.RecvDec.decrypt_next_ratchet_eq hst hmsg hparse hver hfind hlow hcons hspqr hpqSalt hmac_eq hdec
   have hle : tr₀ ≤ T :=
     DY.Trace.le_trans _ _ _ (le_decRatchetPreTr_prom₂ _ _ _ _ _) (le_decTailTr_prom₂ _ _ _ _ _ _ _ _ _ _ _ _)
   intro s pk n' seed' rIdx src i p₀ st_src c₀ hev hsrc hrcf
@@ -439,20 +414,16 @@ theorem prom_skippedInstallByteFresh_decrypt_ratchet₂
       eventLoggedAt_decRatchetPreTr_skippedKeyStored_prom₂ hev_pre
     have hlt_src : src < tr₀.length :=
       Symbolic.Swarm.CREF.CliPure.RpkCli.Skr.skippedKeySrcLt_runTrace r₀ ms s pk n' seed' rIdx src i hev₀
-    have hst_src₀ : TR.TRStateStoredAt p₀ st_src src tr₀ :=
-      TR.trStateStoredAt_of_le_of_lt hle hlt_src hsrc
+    have hst_src₀ : TR.TRStateStoredAt p₀ st_src src tr₀ := TR.trStateStoredAt_of_le_of_lt hle hlt_src hsrc
     exact hBF s pk n' seed' rIdx src i p₀ st_src c₀ hev₀ hst_src₀ hrcf
   · cases hpk_eq; cases hsrc_eq.symm
-    have hat₀ : TR.TRStateStoredAt r₀.bob st stateIdx tr₀ :=
-      TR.FreshSigma.at?_eq_some_of_getLocalState_some hst
+    have hat₀ : TR.TRStateStoredAt r₀.bob st stateIdx tr₀ := TR.FreshSigma.at?_eq_some_of_getLocalState_some hst
     have hlt_idx : stateIdx < tr₀.length := by
       have hlen := Trace.at?_eq_some_implies_length_le (EntryT := ho_PromStEntry) tr₀ stateIdx
       change (tr₀.at? stateIdx : Option ho_PromStEntry) = some _ at hat₀
       rwa [hat₀] at hlen
-    have hsrc₀ : TR.TRStateStoredAt p₀ st_src stateIdx tr₀ :=
-      TR.trStateStoredAt_of_le_of_lt hle hlt_idx hsrc
-    have heq : (some ⟨⟨r₀.bob, st⟩⟩ : Option ho_PromStEntry) = some ⟨⟨p₀, st_src⟩⟩ :=
-      hat₀.symm.trans hsrc₀
+    have hsrc₀ : TR.TRStateStoredAt p₀ st_src stateIdx tr₀ := TR.trStateStoredAt_of_le_of_lt hle hlt_idx hsrc
+    have heq : (some ⟨⟨r₀.bob, st⟩⟩ : Option ho_PromStEntry) = some ⟨⟨p₀, st_src⟩⟩ := hat₀.symm.trans hsrc₀
     injection heq with h1
     injection h1 with h2
     injection h2 with _ hst_eq
@@ -466,12 +437,10 @@ theorem prom_skippedInstallByteFresh_step₂
     {rec b : HwBytes} {sm : StateAndMessage} {pf : PreKeyFields}
     {sess sess' : Session (List (BitVec 8))}
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
-    {g : Ghost} {ms₀ pre post : List Move} {m : Move}
-    (hwf : ProtocolSetupWF r₀)
+    {g : Ghost} {ms₀ pre post : List Move} {m : Move} (hwf : ProtocolSetupWF r₀)
     (hC : PromAcceptCallBy₂ interpretation r₀ S who ok j e' mid acc rec b sm pf sess sess' coins expected pt)
     (hB : XplBlock interpretation r₀ S who g ms₀ (pre ++ m :: post) acc (promAccBlk b mid pt))
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
-    (hm : DecryptBy r₀.bob m)
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre) (hm : DecryptBy r₀.bob m)
     (hpost : MovesFrom InvisibleNoEffect (m.next (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
     (hcurR : PromCurrentRead interpretation r₀ S g (ms₀ ++ pre) pf.message m)
     (hrr : PureCRecRel interpretation r₀ S g (ms₀ ++ pre) r₀.bob rec)
@@ -499,8 +468,7 @@ theorem prom_cHist_step
     {rec b : HwBytes} {sm : StateAndMessage} {pf : PreKeyFields}
     {sess sess' : Session (List (BitVec 8))}
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
-    (hext : DY.Libsignal.Composed.Refinement.Cli.ExternContractsHoldCli interpretation)
-    (hwf : ProtocolSetupWF r)
+    (hext : DY.Libsignal.Composed.Refinement.Cli.ExternContractsHoldCli interpretation) (hwf : ProtocolSetupWF r)
     (hC : PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt) :
     PromHistStep interpretation r S who ok r.bob rec sm.state acc (promAccBlk b mid pt) := by
   intro g ms₀ δ hc hB h1 ⟨hch₀, hrole₀⟩ hrec hrec'
@@ -519,8 +487,7 @@ theorem prom_cHist_step
   have hrsi := prom_inv_of_cRecRel_post hwf hpost' hrec'
   have hrole_pair := prom_role_pair_of_roleSnapshots hwf hrole₀ hpre hm
   obtain ⟨rr₀, hrec_rr₀, _, hok₀⟩ := prom_recRecvRkOk_entry_of_cRecRel hch₀ hrec
-  have hok_rk := prom_recRecvRkOk_of_acceptOut (hext.1)
-    hrec_rr₀ hok₀ hC.out
+  have hok_rk := prom_recRecvRkOk_of_acceptOut (hext.1) hrec_rr₀ hok₀ hC.out
   have hstore := prom_hist_store_of_inv hrsi hrole_pair hok_rk
   have hch_pre : CHist interpretation r S g (ms₀ ++ pre) :=
     Symbolic.Swarm.CREF.CliPure.RpkCli.XplQuiet.quiet_cHist hq_pre hch₀

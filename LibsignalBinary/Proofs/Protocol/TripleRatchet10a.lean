@@ -39,9 +39,9 @@ namespace LibsignalBinary.Proofs.Protocol.TripleRatchet10a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec MachineRegs SepProp Entails emp ptsTo ptsToU64 ptsToUninit
+open AtomSep (AbiSpec MachineRegs SepProp Entails emp ptsTo ptsToU64 ptsToUninit
   sepExists_intro emp_sepConj)
-open Carbon.ObjLink (LinkPlacement RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement RODataAtomLoaded)
 open CryptoGames.HMAC (keyToBytes32)
 open CryptoGames.HKDF (bytesToKey32)
 open CryptoGames.LibsignalSession (maxForwardJumps maxMessageKeys PublicKey IdentityKey
@@ -386,23 +386,7 @@ theorem trSessionAfter_ofSession (s : Session (List (BitVec 8)))
       TripleRatchetResultOwn block sretPtr .full (trExtract sd selfSession) ∗
       SessionStructureOwn block statePtr .full (trSessionAfter sd) ∗ heap pa sa
 
-@[simp] theorem trFromSessionStateSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (fExt : ProtoSessionData → Bool → Except SignalProtocolError (TripleRatchet (List (BitVec 8))))
-    (fAfter : ProtoSessionData → ProtoSessionData)
-    (sretPtr statePtr : BitVec 64) (sd : ProtoSessionData) (selfSession : Bool)
-    (pa sa pn sln sn : Nat) :
-    (trFromSessionStateSpec heap block fExt fAfter sretPtr statePtr sd selfSession pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem trFromSessionStateSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (fExt : ProtoSessionData → Bool → Except SignalProtocolError (TripleRatchet (List (BitVec 8))))
-    (fAfter : ProtoSessionData → ProtoSessionData)
-    (sretPtr statePtr : BitVec 64) (sd : ProtoSessionData) (selfSession : Bool)
-    (pa sa pn sln sn : Nat) :
-    (trFromSessionStateSpec heap block fExt fAfter sretPtr statePtr sd selfSession pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames trFromSessionStateSpec
 
 /-! ## 3. `.rodata` Alias, `sret` Error Packing, & `TrFromSavedStack` -/
 
@@ -431,7 +415,7 @@ theorem pack_tr_err20 {block : BitVec 64 → Nat → SepProp} {sretPtr : BitVec 
   refine Entails.trans ?_ (sepExists_intro _ tail208)
   rw [pure_eq_emp ⟨hsret264, htail208⟩, emp_sepConj]
   refine Entails.trans ?_
-    (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_left _ (sepExists_intro _ (.copy 20 payload40))))
+    (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_left _ (sepExists_intro _ (.copy 20 payload40))))
   dsimp only
   rw [pure_eq_emp hmatch, emp_sepConj, pure_eq_emp ⟨hsret48, hcopy20, hpl40⟩, emp_sepConj]
   simp only [BitVec.ofNat, OfNat.ofNat, BitVec.add_assoc]

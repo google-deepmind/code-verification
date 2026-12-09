@@ -37,8 +37,7 @@ theorem PqModelRel.of_post {interp : ExternInterpretation} {P : PEParams} {i : I
 @[simp]
 theorem PqModelRel.exited_iff {interp : ExternInterpretation} {P : PEParams} {i : Inputs}
     {code : Nat} {out : HwBytes} {files : DirectorySnapshot} :
-    PqModelRel interp P i (some (.exited code out files)) ↔
-      PqModelPost interp P i (.exited code out files) := by
+    PqModelRel interp P i (some (.exited code out files)) ↔ PqModelPost interp P i (.exited code out files) := by
   constructor
   · rintro (h | ⟨o', ho, hp⟩)
     · cases h
@@ -75,8 +74,7 @@ theorem observedExcept_exited_iff {P : PEParams} {i₀ : Inputs} {path : String}
     {res : Option (Option (PqParty × HwBytes))} {code : Nat} {out : HwBytes} {files : DirectorySnapshot} :
     OutcomeMatchesModelExceptPath P i₀ path res (.exited code out files) ↔
       (res = some none ∧ code = 1 ∧ out = [] ∧ files = filesOf i₀.files) ∨
-      (∃ st' out', res = some (some (st', out')) ∧
-        code = 0 ∧ out = out' ∧
+      (∃ st' out', res = some (some (st', out')) ∧ code = 0 ∧ out = out' ∧
         ∀ q, Arm64.normalizePath q ≠ Arm64.normalizePath path →
           files q = filesOf (i₀.files ++ encodeDir P st') q) := by
   rcases res with _ | (_ | ⟨st', out'⟩)

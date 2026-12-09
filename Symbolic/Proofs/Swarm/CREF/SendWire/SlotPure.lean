@@ -49,29 +49,22 @@ open Symbolic.Swarm.COMPOSED
 /-- Returning pending-prekey `send_wire` step over `PureCRel` and `COpkRelC`. -/
 theorem sndP_ret_pure_step (interpretation : ExternInterpretation)
     (hext : ExternContractsHoldCli interpretation) (r : ProtocolSetup) (hwf : ProtocolSetupWF r)
-    (S : OpaqueSymbolSemantics) (hSeq : S = compSemOf interpretation r)
-    (who : List Participant) (ok : Nat → Bool)
+    (S : OpaqueSymbolSemantics) (hSeq : S = compSemOf interpretation r) (who : List Participant) (ok : Nat → Bool)
     (records : Participant → Option HwBytes) (sent accepted : List HwBytes) (opkUsed : Bool)
-    (acc mid : List MachineEvent)
-    (p : Participant) (rec pt coins_cli retState retMessage : HwBytes)
+    (acc mid : List MachineEvent) (p : Participant) (rec pt coins_cli retState retMessage : HwBytes)
     (hclean₀ : ∃ g₀ ms₀, Clean interpretation r S who ok g₀ ms₀ acc)
     (hrel : PureCRel interpretation r S who ok records sent accepted acc)
-    (hopk : COpkRelC interpretation r S who ok opkUsed acc)
-    (hwho : who[(callStarts acc).length]? = some p)
-    (hrec : records p = some rec)
-    (hpend_rec : PureRecPending rec)
-    (hreclen : rec.length < 2 ^ 32 - 2 ^ 20)
+    (hopk : COpkRelC interpretation r S who ok opkUsed acc) (hwho : who[(callStarts acc).length]? = some p)
+    (hrec : records p = some rec) (hpend_rec : PureRecPending rec) (hreclen : rec.length < 2 ^ 32 - 2 ^ 20)
     (hsent_lt : sent.length < 2 ^ 32 - 1)
     (hout : (p = r.alice → SndPendingRetOut interpretation r rec pt coins_cli mid retState retMessage)) :
     let blk := (MachineEvent.pt pt :: mid) ++ [MachineEvent.send retMessage]
     let records' := fun q => if q = p then some retState else records q
     let sent' := sent ++ (sentBody retMessage).toList
     (callStarts blk).length = 1 ∧
-    (∃ coins : HwBytes, ((coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) ∧
-      coins <+: coins_cli) ∧
+    (∃ coins : HwBytes, ((coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) ∧ coins <+: coins_cli) ∧
     (∃ g ms, MatchedPrefix interpretation r S who g ms (acc ++ blk)) ∧
-    (ok (callStarts acc).length = true →
-      (∃ g ms, Clean interpretation r S who ok g ms (acc ++ blk)) ∧
+    (ok (callStarts acc).length = true → (∃ g ms, Clean interpretation r S who ok g ms (acc ++ blk)) ∧
       PureCRel interpretation r S who ok records' sent' accepted (acc ++ blk) ∧
       COpkRelC interpretation r S who ok opkUsed (acc ++ blk)) := by
   intro blk records' sent'
@@ -96,12 +89,10 @@ theorem sndP_ret_pure_step (interpretation : ExternInterpretation)
       (ms₀ ++ [Move.encrypt r.alice stateIdx₀ coins.length ((runTraceMoves r ms₀).length + 2) (some (ekIdx₀, ctIdx₀))]) :=
     Stage1Wire.outcomeFaithful_snoc hc₀.1.2 (fun _ h => by cases h)
       (fun _ => by rw [hcc_ms₀]; exact hok_j)
-  have hc_ext : Clean interpretation r S who ok
-      (sendPendingGhost g₀ (runTraceMoves r ms₀).length pt coins)
+  have hc_ext : Clean interpretation r S who ok (sendPendingGhost g₀ (runTraceMoves r ms₀).length pt coins)
       (ms₀ ++ [Move.encrypt r.alice stateIdx₀ coins.length ((runTraceMoves r ms₀).length + 2) (some (ekIdx₀, ctIdx₀))])
       (acc ++ blk) := by
-    refine ⟨⟨hm_ext, hok_ext⟩,
-      not_readCollision_append_noAccept hc_sg.not_readCollision
+    refine ⟨⟨hm_ext, hok_ext⟩, not_readCollision_append_noAccept hc_sg.not_readCollision
         (fun e he q heq => snd_ret_noAccept pt retMessage mid ⟨coins, hmid⟩ e he (by subst heq; rfl)) ?_⟩
     intro m' hm' pre e
     simp only [List.mem_singleton] at hm'
@@ -112,14 +103,12 @@ theorem sndP_ret_pure_step (interpretation : ExternInterpretation)
     dsimp only [records'] at hrr
     simp only [hwf.1.symm, ↓reduceIte] at hrr
     exact hrel.bkn rr hrr
-  have hbks_rec : ∀ rr', records' r.bob = some (recordBytes rr') →
-      ∃ rr, records r.bob = some (recordBytes rr) ∧
+  have hbks_rec : ∀ rr', records' r.bob = some (recordBytes rr') → ∃ rr, records r.bob = some (recordBytes rr) ∧
         rr'.current.aliceBaseKey = rr.current.aliceBaseKey := by
     refine bks_rec_of_eq ?_
     dsimp only [records']
     simp only [hwf.1.symm, ↓reduceIte]
-  exact ⟨⟨_, _, hc_ext⟩,
-    sndW_ret_pureCRel hrel hwho hout'.msg_lt ⟨coins, hmid⟩
+  exact ⟨⟨_, _, hc_ext⟩, sndW_ret_pureCRel hrel hwho hout'.msg_lt ⟨coins, hmid⟩
       (sndP_ret_cOooAll hrel.oooAll hcanon hrc_sw hwc hev)
       (snd_bka_ret_alice hwf retState hrel.bka) hbkn' hbks_rec
       (fun g ms_pre δ hB hdf hrel_pre =>
@@ -129,8 +118,7 @@ theorem sndP_ret_pure_step (interpretation : ExternInterpretation)
       (snd_ret_blockHead pt retMessage mid) (fun _ _ h => matchedPrefix_prefix_reachable h)
       (snd_ret_noAccept pt retMessage mid ⟨coins, hmid⟩)⟩
 
-theorem coinSplit_append_snd {τ₁ τhw₁ τ₂ τhw₂ : List MachineEvent}
-    (h1 : CoinSplit τ₁ τhw₁) (h2 : CoinSplit τ₂ τhw₂) :
+theorem coinSplit_append_snd {τ₁ τhw₁ τ₂ τhw₂ : List MachineEvent} (h1 : CoinSplit τ₁ τhw₁) (h2 : CoinSplit τ₂ τhw₂) :
     CoinSplit (τ₁ ++ τ₂) (τhw₁ ++ τhw₂) := by
   induction h1 with
   | nil => simpa using h2
@@ -150,10 +138,8 @@ theorem coinSplit_send_fail_step (pt coins_cli : HwBytes) {mid : List MachineEve
     simpa using (CoinSplit.split (pieces := [coins]) (by simp [hne]) hpre' CoinSplit.nil)
 
 theorem coinSplit_send_ret_step (pt coins_cli retMessage : HwBytes) {mid : List MachineEvent}
-    (hmid : ∃ coins : HwBytes, ((coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) ∧
-      coins <+: coins_cli) :
-    CoinSplit [.pt pt, .rng coins_cli, .send retMessage]
-      ((.pt pt :: mid) ++ [.send retMessage]) := by
+    (hmid : ∃ coins : HwBytes, ((coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) ∧ coins <+: coins_cli) :
+    CoinSplit [.pt pt, .rng coins_cli, .send retMessage] ((.pt pt :: mid) ++ [.send retMessage]) := by
   rw [List.cons_append]
   refine .keep (fun _ h => by cases h) ?_
   have htail : CoinSplit [.send retMessage] [.send retMessage] :=

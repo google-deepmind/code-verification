@@ -14,6 +14,7 @@ import Computational.Proofs.ReductionDsl.Fig8Atomic
 import Computational.Proofs.SpqrV1Sync.TopStateTight
 public import Computational.Proofs.ReductionDsl.MacroLift -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.SM.GameCosted -- proof-setup: allow-public-import
+import Computational.Proofs.Tactics.RdslBoundTactic
 
 /-!
 # Base Combinators, Mirror Bookkeeping, and `GhostChain` Helpers for `simFig8`
@@ -1086,169 +1087,92 @@ omit [DecidableEq Pt] [Zero Pt] in
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mSetWin {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) (w : Expr O' Γ .bool) :
-    (mSetWin s w).cost ≤ s.cost + w.cost + 200 := by
-  simp only [mSetWin, cost_eLet, mMk, mB, mEpoch, mIdx, mTL, mTrans, mChall, mComp,
-    mMaxAcc, mLeaks, mCorrs, Expr.cost, Expr.v0]
-  omega
+    (mSetWin s w).cost ≤ s.cost + w.cost + 200 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mSafeChE {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
-    (mSafeChE s p).cost ≤ 3 * s.cost + p.cost + 40 := by
-  have hb3 : bits 3 = 2 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  simp only [mSafeChE, healedByE, CryptoGames.SM.leN, mTL, mEpoch, pGet,
-    Expr.cost, Expr.v0, Expr.v1, hb3]
-  omega
+    (mSafeChE s p).cost ≤ 3 * s.cost + p.cost + 40 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mSafeInjE {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) :
-    (mSafeInjE s).cost ≤ s.cost + 50 := by
-  have hb3 : bits 3 = 2 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  simp only [mSafeInjE, cost_eLet, healedByE, CryptoGames.SM.leN, minN, mTL, mEpoch,
-    Expr.cost, Expr.v0, Expr.v1, hb3]
-  omega
+    (mSafeInjE s).cost ≤ s.cost + 50 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mLeakE {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) (l : Expr O' Γ .nat) :
-    (mLeakE s l).cost ≤ s.cost + l.cost + 400 := by
-  simp only [mLeakE, cost_eLet, mMk, maxOptE, maxN, CryptoGames.SM.leN, mB, mWin, mEpoch, mIdx,
-    mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs, Expr.cost, Expr.v0, Expr.v1]
-  omega
+    (mLeakE s l).cost ≤ s.cost + l.cost + 400 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mEpMgmtE {O' : Ops ASig} {Γ} (qep : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
     (p bad : Expr O' Γ .bool) :
-    (mEpMgmtE qep s p bad).cost ≤ s.cost + p.cost + bad.cost + 2 * bits qep + 900 := by
-  have hb0 : bits 0 = 1 := bits_zero
-  have hb1 : bits 1 = 1 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  have hb2 : bits 2 = 2 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  have hb3 : bits 3 = 2 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  simp only [mEpMgmtE, cost_eLet, mSafeChE, mLeakE, mMk, maxOptE, maxN, healedByE,
-    CryptoGames.SM.leN, sendsInE, pGet, pSet, mB, mWin, mEpoch, mIdx, mTL, mTrans,
-    mChall, mComp, mMaxAcc, mLeaks, mCorrs, Expr.cost, Expr.v0, Expr.v1,
-    hb0, hb1, hb2, hb3]
-  omega
+    (mEpMgmtE qep s p bad).cost ≤ s.cost + p.cost + bad.cost + 2 * bits qep + 900 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mRecordE {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool)
     (r : Expr O' Γ (simRecT ℓ Pt)) (isChall : Expr O' Γ .bool) :
-    (mRecordE s p r isChall).cost ≤ s.cost + p.cost + r.cost + isChall.cost + 260 := by
-  have hb3 : bits 3 = 2 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  simp only [mRecordE, cost_eLet, mSafeChE, healedByE, CryptoGames.SM.leN, mMk, pGet, pSet,
-    posIdx, srecPos, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks,
-    mCorrs, Expr.cost, Expr.v0, Expr.v1, hb3]
-  omega
+    (mRecordE s p r isChall).cost ≤ s.cost + p.cost + r.cost + isChall.cost + 260 := by rdsl_ub!
 
 theorem cost_mInTransitE {Γ} (Lq : ℕ) (s : Expr AOps Γ (simMirT ℓ Pt))
     (qParty : Expr AOps Γ .bool) (w : Expr AOps Γ (B 32)) :
     (mInTransitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) Lq s qParty w).cost ≤
       s.cost + qParty.cost + w.cost + 200 * Lq + 100 := by
-  have h32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  simp only [mInTransitE, cost_eLet, mTrans, boolEq, posSender, srecPos, srecCt,
-    Expr.cost, cost_sOpPure, AtomicPureOp.cost,
-    Expr.v0, Expr.v1, h32, Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
+  rdsl_ub! using [cost_sOpPure]
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mAcceptE {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
     (p : Expr O' Γ .bool) (pos : Expr O' Γ posTy) :
-    (mAcceptE Lq s p pos).cost ≤ s.cost + p.cost + 2 * pos.cost + 350 * Lq + 1500 := by
-  simp only [mAcceptE, mDeleteE, cost_eLet, mMk, posEq, boolEq, posSender, posEpoch, posIdx,
-    srecPos, pGet, pSet, maxAccGet, maxAccSet, maxN, CryptoGames.SM.leN, mB, mWin, mEpoch, mIdx,
-    mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs, Expr.cost, Expr.v0, Expr.v1, Expr.v2,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
+    (mAcceptE Lq s p pos).cost ≤ s.cost + p.cost + 2 * pos.cost + 350 * Lq + 1500 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mCompContainsE {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
     (pos : Expr O' Γ posTy) :
-    (mCompContainsE Lq s pos).cost ≤ s.cost + pos.cost + 100 * Lq + 80 := by
-  simp only [mCompContainsE, cost_eLet, mComp, posEq, boolEq, posSender, posEpoch, posIdx,
-    Expr.cost, Expr.v0, Expr.v1, Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
+    (mCompContainsE Lq s pos).cost ≤ s.cost + pos.cost + 100 * Lq + 80 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mChallContainsE {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
     (pos : Expr O' Γ posTy) :
-    (mChallContainsE Lq s pos).cost ≤ s.cost + pos.cost + 100 * Lq + 80 := by
-  simp only [mChallContainsE, cost_eLet, mChall, posEq, boolEq, posSender, posEpoch, posIdx,
-    Expr.cost, Expr.v0, Expr.v1, Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
+    (mChallContainsE Lq s pos).cost ≤ s.cost + pos.cost + 100 * Lq + 80 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mTrivialE {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
     (pos : Expr O' Γ posTy) :
-    (mTrivialE Lq s pos).cost ≤ s.cost + pos.cost + 200 * Lq + 200 := by
-  have hb3 : bits 3 = 2 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  simp only [mTrivialE, mCompContainsE, cost_eLet, orE, healedByE, CryptoGames.SM.leN,
-    posEq, boolEq, posSender, posEpoch, posIdx, srecPos, mComp, mTrans, mTL,
-    Expr.cost, Expr.v0, Expr.v1, hb3, Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
+    (mTrivialE Lq s pos).cost ≤ s.cost + pos.cost + 200 * Lq + 200 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mCorrAllowedE {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
     (p : Expr O' Γ .bool) :
     (mCorrAllowedE Lq s p).cost ≤ s.cost + p.cost + 300 * Lq + 150 * (Lq * Lq) + 300 := by
-  simp only [mCorrAllowedE, mCompContainsE, cost_eLet, boolEq, otherE, posEq, posSender,
-    posEpoch, posIdx, srecPos, mChall, mTrans, mComp, Expr.cost, Expr.v0, Expr.v1,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd, Nat.mul_add]
-  nlinarith
+  rdsl_ub_step!; nlinarith
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mAfterCorrE {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
     (p : Expr O' Γ .bool) :
     (mAfterCorrE Lq s p).cost ≤ s.cost + p.cost + 1500 * Lq + 1000 * (Lq * Lq) + 10000 := by
-  simp only [mAfterCorrE, mLeakE, cost_eLet, mMk, maxOptE, maxN, CryptoGames.SM.leN, boolEq,
-    otherE, posEq, posSender, posEpoch, posIdx, srecPos, pGet, mB, mWin, mEpoch, mIdx, mTL,
-    mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs, Expr.cost, Expr.v0, Expr.v1, Expr.v2,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd, Nat.mul_add]
-  nlinarith
+  rdsl_ub_step!; nlinarith
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mCorrAllowedFastE {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
     (p : Expr O' Γ .bool) :
-    (mCorrAllowedFastE Lq s p).cost ≤ s.cost + p.cost + 600 * Lq + 300 := by
-  simp only [mCorrAllowedFastE, compTblOfListE, compTblEmptyE, compTblInsertE, compTblGetE,
-    cost_eLet, boolEq, otherE, posSender, posEpoch, posIdx, srecPos, pGet, pSet,
-    mChall, mTrans, mComp, Expr.cost, Expr.v0, Expr.v1, Expr.v2,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
+    (mCorrAllowedFastE Lq s p).cost ≤ s.cost + p.cost + 600 * Lq + 300 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mAfterCorrFastE {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
     (p : Expr O' Γ .bool) :
-    (mAfterCorrFastE Lq s p).cost ≤ s.cost + p.cost + 1500 * Lq + 10000 := by
-  simp only [mAfterCorrFastE, compTblOfListE, compTblEmptyE, compTblInsertE, compTblGetE,
-    mLeakE, cost_eLet, mMk, maxOptE, maxN, CryptoGames.SM.leN, boolEq, otherE,
-    posSender, posEpoch, posIdx, srecPos, pGet, pSet, mB, mWin, mEpoch, mIdx, mTL,
-    mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs, Expr.cost, Expr.v0, Expr.v1, Expr.v2,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
+    (mAfterCorrFastE Lq s p).cost ≤ s.cost + p.cost + 1500 * Lq + 10000 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mInWinE {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
-    (mInWinE s p).cost ≤ s.cost + p.cost + 50 := by
-  have hb0 : bits 0 = 1 := bits_zero
-  have hb1 : bits 1 = 1 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  have hb2 : bits 2 = 2 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  simp only [mInWinE, cost_eLet, sendsInE, pGet, mEpoch, Expr.cost, Expr.v0, hb0, hb1, hb2]
-  omega
+    (mInWinE s p).cost ≤ s.cost + p.cost + 50 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mNoBobEpoch0E {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt))
     (p : Expr O' Γ .bool) :
-    (mNoBobEpoch0E s p).cost ≤ s.cost + p.cost + 20 := by
-  have hb0 : bits 0 = 1 := bits_zero
-  simp only [mNoBobEpoch0E, cost_eLet, mEpoch, Expr.cost, Expr.v0, hb0]
-  omega
+    (mNoBobEpoch0E s p).cost ≤ s.cost + p.cost + 20 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mNoSpkCorrE {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt))
     (p : Expr O' Γ .bool) :
-    (mNoSpkCorrE s p).cost ≤ s.cost + p.cost + 25 := by
-  have hb10 : bits 10 = 4 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  simp only [mNoSpkCorrE, cost_eLet, mEpoch, Expr.cost, Expr.v0, hb10]
-  omega
+    (mNoSpkCorrE s p).cost ≤ s.cost + p.cost + 25 := by rdsl_ub!
 
 end MirrorBookkeeping
 
@@ -2553,396 +2477,93 @@ local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 
 @[simp] theorem liftFig8Expr_cost :
     ∀ {Γ : List (Ty ASig)} {a : Ty ASig} (e : Expr FOps Γ a),
-      (liftFig8Expr (K := K) (decT := decT) e).cost = e.cost
-  | _, _, .var _ => rfl
-  | _, _, .letE e body => by
-      dsimp only [liftFig8Expr, Expr.cost]
-      rw [liftFig8Expr_cost e, liftFig8Expr_cost body]
-  | _, _, .unit => rfl
-  | _, _, .bool _ => rfl
-  | _, _, .not e => by dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e]
-  | _, _, .and e₁ e₂ => by
-      dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e₁, liftFig8Expr_cost e₂]
-  | _, _, .ite c t e => by
-      dsimp only [liftFig8Expr, Expr.cost]
-      rw [liftFig8Expr_cost c, liftFig8Expr_cost t, liftFig8Expr_cost e]
-  | _, _, .nat _ => rfl
-  | _, _, .add e₁ e₂ => by
-      dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e₁, liftFig8Expr_cost e₂]
-  | _, _, .sub e₁ e₂ => by
-      dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e₁, liftFig8Expr_cost e₂]
-  | _, _, .mulK _ e => by dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e]
-  | _, _, .divK _ e => by dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e]
-  | _, _, .modK _ e => by dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e]
-  | _, _, .eqN e₁ e₂ => by
-      dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e₁, liftFig8Expr_cost e₂]
-  | _, _, .lt e₁ e₂ => by
-      dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e₁, liftFig8Expr_cost e₂]
-  | _, _, .pair e₁ e₂ => by
-      dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e₁, liftFig8Expr_cost e₂]
-  | _, _, .fst e => by dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e]
-  | _, _, .snd e => by dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e]
-  | _, _, .inl e => by dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e]
-  | _, _, .inr e => by dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e]
-  | _, _, .caseSum s l r => by
-      dsimp only [liftFig8Expr, Expr.cost]
-      rw [liftFig8Expr_cost s, liftFig8Expr_cost l, liftFig8Expr_cost r]
-  | _, _, .none => by dsimp only [liftFig8Expr, Expr.cost]
-  | _, _, .some e => by dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost e]
-  | _, _, .caseOpt o n s => by
-      dsimp only [liftFig8Expr, Expr.cost]
-      rw [liftFig8Expr_cost o, liftFig8Expr_cost n, liftFig8Expr_cost s]
-  | _, _, .nil => by dsimp only [liftFig8Expr, Expr.cost]
-  | _, _, .cons h t => by
-      dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost h, liftFig8Expr_cost t]
-  | _, _, .len xs => by dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost xs]
-  | _, _, .appendL _ xs ys => by
-      dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost xs, liftFig8Expr_cost ys]
-  | _, _, .take n xs => by
-      dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost n, liftFig8Expr_cost xs]
-  | _, _, .mapB _ xs f => by
-      dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost xs, liftFig8Expr_cost f]
-  | _, _, .findB _ xs p => by
-      dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost xs, liftFig8Expr_cost p]
-  | _, _, .anyB _ xs p => by
-      dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost xs, liftFig8Expr_cost p]
-  | _, _, .foldrB _ xs init step => by
-      dsimp only [liftFig8Expr, Expr.cost]
-      rw [liftFig8Expr_cost xs, liftFig8Expr_cost init, liftFig8Expr_cost step]
-  | _, _, .tconst d => by dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost d]
-  | _, _, .tget tbl k => by
-      dsimp only [liftFig8Expr, Expr.cost]; rw [liftFig8Expr_cost tbl, liftFig8Expr_cost k]
-  | _, _, .tset tbl k v => by
-      dsimp only [liftFig8Expr, Expr.cost]
-      rw [liftFig8Expr_cost tbl, liftFig8Expr_cost k, liftFig8Expr_cost v]
-  | _, _, .op o a => by
-      change (liftFig8Expr a).cost +
-          (atomicFig8Ops ℓ Pt C Dh encPt encT lam).cost o =
-        a.cost + (atomicFig8Ops ℓ Pt C Dh encPt encT lam).cost o
-      rw [liftFig8Expr_cost a]
+      (liftFig8Expr (K := K) (decT := decT) e).cost = e.cost := by
+  intro Γ a e
+  induction e with
+  | op o a ih =>
+    change (liftFig8Expr a).cost + (atomicFig8Ops ℓ Pt C Dh encPt encT lam).cost o =
+      a.cost + (atomicFig8Ops ℓ Pt C Dh encPt encT lam).cost o
+    rw [ih]
+  | _ => simp [liftFig8Expr, Expr.cost, *]
 
 @[simp] theorem liftFig8Expr_eval :
     ∀ {Γ : List (Ty ASig)} {a : Ty ASig} (e : Expr FOps Γ a) (ρ : Env Γ),
-      (liftFig8Expr (K := K) (decT := decT) e).eval ρ = e.eval ρ
-  | _, _, .var _, _ => rfl
-  | _, _, .letE e body, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval e ρ, liftFig8Expr_eval body]
-  | _, _, .unit, _ => rfl
-  | _, _, .bool _, _ => rfl
-  | _, _, .not e, ρ => by dsimp only [liftFig8Expr, Expr.eval]; rw [liftFig8Expr_eval e ρ]
-  | _, _, .and e₁ e₂, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval e₁ ρ, liftFig8Expr_eval e₂ ρ]
-  | _, _, .ite c t e, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval c ρ, liftFig8Expr_eval t ρ, liftFig8Expr_eval e ρ]
-  | _, _, .nat _, _ => rfl
-  | _, _, .add e₁ e₂, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval e₁ ρ, liftFig8Expr_eval e₂ ρ]
-  | _, _, .sub e₁ e₂, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval e₁ ρ, liftFig8Expr_eval e₂ ρ]
-  | _, _, .mulK _ e, ρ => by dsimp only [liftFig8Expr, Expr.eval]; rw [liftFig8Expr_eval e ρ]
-  | _, _, .divK _ e, ρ => by dsimp only [liftFig8Expr, Expr.eval]; rw [liftFig8Expr_eval e ρ]
-  | _, _, .modK _ e, ρ => by dsimp only [liftFig8Expr, Expr.eval]; rw [liftFig8Expr_eval e ρ]
-  | _, _, .eqN e₁ e₂, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval e₁ ρ, liftFig8Expr_eval e₂ ρ]
-  | _, _, .lt e₁ e₂, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval e₁ ρ, liftFig8Expr_eval e₂ ρ]
-  | _, _, .pair e₁ e₂, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval e₁ ρ, liftFig8Expr_eval e₂ ρ]
-  | _, _, .fst e, ρ => by dsimp only [liftFig8Expr, Expr.eval]; rw [liftFig8Expr_eval e ρ]
-  | _, _, .snd e, ρ => by dsimp only [liftFig8Expr, Expr.eval]; rw [liftFig8Expr_eval e ρ]
-  | _, _, .inl e, ρ => by dsimp only [liftFig8Expr, Expr.eval]; rw [liftFig8Expr_eval e ρ]
-  | _, _, .inr e, ρ => by dsimp only [liftFig8Expr, Expr.eval]; rw [liftFig8Expr_eval e ρ]
-  | _, _, .caseSum s l r, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval s ρ]
-      cases s.eval ρ with
-      | inl x => exact liftFig8Expr_eval l (.cons x ρ)
-      | inr y => exact liftFig8Expr_eval r (.cons y ρ)
-  | _, _, .none, _ => by dsimp only [liftFig8Expr, Expr.eval]
-  | _, _, .some e, ρ => by dsimp only [liftFig8Expr, Expr.eval]; rw [liftFig8Expr_eval e ρ]
-  | _, _, .caseOpt o n s, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval o ρ]
-      cases o.eval ρ with
-      | none => exact liftFig8Expr_eval n ρ
-      | some x => exact liftFig8Expr_eval s (.cons x ρ)
-  | _, _, .nil, _ => by dsimp only [liftFig8Expr, Expr.eval]
-  | _, _, .cons h t, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval h ρ, liftFig8Expr_eval t ρ]
-  | _, _, .len xs, ρ => by dsimp only [liftFig8Expr, Expr.eval]; rw [liftFig8Expr_eval xs ρ]
-  | _, _, .appendL _ xs ys, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval xs ρ, liftFig8Expr_eval ys ρ]
-  | _, _, .take n xs, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval n ρ, liftFig8Expr_eval xs ρ]
-  | _, _, .mapB _ xs f, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval xs ρ]
-      congr 1; funext x; exact liftFig8Expr_eval f (.cons x ρ)
-  | _, _, .findB _ xs p, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval xs ρ]
-      congr 1; funext x; exact liftFig8Expr_eval p (.cons x ρ)
-  | _, _, .anyB _ xs p, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval xs ρ]
-      congr 1; funext x; exact liftFig8Expr_eval p (.cons x ρ)
-  | _, _, .foldrB _ xs init step, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval xs ρ, liftFig8Expr_eval init ρ]
-      congr 1; funext x acc; exact liftFig8Expr_eval step (.cons x (.cons acc ρ))
-  | _, _, .tconst d, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      funext k; exact liftFig8Expr_eval d ρ
-  | _, _, .tget tbl k, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval tbl ρ, liftFig8Expr_eval k ρ]
-  | _, _, .tset tbl k v, ρ => by
-      dsimp only [liftFig8Expr, Expr.eval]
-      rw [liftFig8Expr_eval tbl ρ, liftFig8Expr_eval k ρ, liftFig8Expr_eval v ρ]
-  | _, _, .op o a, ρ => by
-      change (atomicFig8Ops ℓ Pt C Dh encPt encT lam).eval o
-          ((liftFig8Expr a).eval ρ) =
-        (atomicFig8Ops ℓ Pt C Dh encPt encT lam).eval o (a.eval ρ)
-      rw [liftFig8Expr_eval a ρ]
+      (liftFig8Expr (K := K) (decT := decT) e).eval ρ = e.eval ρ := by
+  intro Γ a e ρ
+  induction e with
+  | caseSum s l r ihs ihl ihr =>
+    dsimp only [liftFig8Expr, Expr.eval]; rw [ihs ρ]; cases s.eval ρ <;> simp [ihl, ihr]
+  | caseOpt o n s iho ihn ihs =>
+    dsimp only [liftFig8Expr, Expr.eval]; rw [iho ρ]; cases o.eval ρ <;> simp [ihn, ihs]
+  | mapB _ xs f ihx ihf =>
+    dsimp only [liftFig8Expr, Expr.eval]; rw [ihx ρ]; congr 1; funext x; exact ihf (.cons x ρ)
+  | findB _ xs p ihx ihp =>
+    dsimp only [liftFig8Expr, Expr.eval]; rw [ihx ρ]; congr 1; funext x; exact ihp (.cons x ρ)
+  | anyB _ xs p ihx ihp =>
+    dsimp only [liftFig8Expr, Expr.eval]; rw [ihx ρ]; congr 1; funext x; exact ihp (.cons x ρ)
+  | foldrB _ xs init step ihx ihi ihs =>
+    dsimp only [liftFig8Expr, Expr.eval]; rw [ihx ρ, ihi ρ]
+    congr 1; funext x acc; exact ihs (.cons x (.cons acc ρ))
+  | tconst d ihd =>
+    dsimp only [liftFig8Expr, Expr.eval]; funext k; exact ihd ρ
+  | op o a iha =>
+    change (atomicFig8Ops ℓ Pt C Dh encPt encT lam).eval o ((liftFig8Expr a).eval ρ) =
+      (atomicFig8Ops ℓ Pt C Dh encPt encT lam).eval o (a.eval ρ)
+    rw [iha ρ]
+  | _ => simp [liftFig8Expr, Expr.eval, *]
 
 @[simp] theorem liftFig8Expr_descBits :
     ∀ {Γ : List (Ty ASig)} {a : Ty ASig} (e : Expr FOps Γ a),
       atomicExprDescBits atomicSessionOpDescBits (liftFig8Expr (K := K) (decT := decT) e) =
-        atomicExprDescBits atomicFig8OpDescBits e
-  | _, _, .var _ => rfl
-  | _, _, .letE e body => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits e, liftFig8Expr_descBits body]
-  | _, _, .unit => rfl
-  | _, _, .bool _ => rfl
-  | _, _, .not e => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]; rw [liftFig8Expr_descBits e]
-  | _, _, .and e₁ e₂ => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits e₁, liftFig8Expr_descBits e₂]
-  | _, _, .ite c t e => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits c, liftFig8Expr_descBits t, liftFig8Expr_descBits e]
-  | _, _, .nat _ => rfl
-  | _, _, .add e₁ e₂ => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits e₁, liftFig8Expr_descBits e₂]
-  | _, _, .sub e₁ e₂ => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits e₁, liftFig8Expr_descBits e₂]
-  | _, _, .mulK _ e => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]; rw [liftFig8Expr_descBits e]
-  | _, _, .divK _ e => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]; rw [liftFig8Expr_descBits e]
-  | _, _, .modK _ e => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]; rw [liftFig8Expr_descBits e]
-  | _, _, .eqN e₁ e₂ => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits e₁, liftFig8Expr_descBits e₂]
-  | _, _, .lt e₁ e₂ => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits e₁, liftFig8Expr_descBits e₂]
-  | _, _, .pair e₁ e₂ => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits e₁, liftFig8Expr_descBits e₂]
-  | _, _, .fst e => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]; rw [liftFig8Expr_descBits e]
-  | _, _, .snd e => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]; rw [liftFig8Expr_descBits e]
-  | _, .sum _ _, .inl e => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]; rw [liftFig8Expr_descBits e]
-  | _, .sum _ _, .inr e => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]; rw [liftFig8Expr_descBits e]
-  | _, _, .caseSum s l r => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits s, liftFig8Expr_descBits l, liftFig8Expr_descBits r]
-  | _, .opt _, .none => rfl
-  | _, _, .some e => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]; rw [liftFig8Expr_descBits e]
-  | _, _, .caseOpt o n s => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits o, liftFig8Expr_descBits n, liftFig8Expr_descBits s]
-  | _, .list _, .nil => rfl
-  | _, _, .cons h t => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits h, liftFig8Expr_descBits t]
-  | _, _, .len xs => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]; rw [liftFig8Expr_descBits xs]
-  | _, _, .appendL _ xs ys => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits xs, liftFig8Expr_descBits ys]
-  | _, _, .take n xs => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits n, liftFig8Expr_descBits xs]
-  | _, _, .mapB _ xs f => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits xs, liftFig8Expr_descBits f]
-  | _, _, .findB _ xs p => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits xs, liftFig8Expr_descBits p]
-  | _, _, .anyB _ xs p => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits xs, liftFig8Expr_descBits p]
-  | _, _, .foldrB _ xs init step => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits xs, liftFig8Expr_descBits init, liftFig8Expr_descBits step]
-  | _, _, .tconst d => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]; rw [liftFig8Expr_descBits d]
-  | _, _, .tget tbl k => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits tbl, liftFig8Expr_descBits k]
-  | _, _, .tset tbl k v => by
-      dsimp only [liftFig8Expr, atomicExprDescBits]
-      rw [liftFig8Expr_descBits tbl, liftFig8Expr_descBits k, liftFig8Expr_descBits v]
-  | _, _, .op o a => by
-      have ih := liftFig8Expr_descBits a
-      have hop : atomicSessionOpDescBits (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-          (show (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op from Sum.inl (Sum.inl o)) =
-          atomicFig8OpDescBits o := by
-        rcases o with ((o | (o | o)) | o) <;> rfl
-      change atomicSessionOpDescBits
-          (show (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op from Sum.inl (Sum.inl o)) +
-          atomicExprDescBits atomicSessionOpDescBits (liftFig8Expr a) + 6 =
-        atomicFig8OpDescBits o + atomicExprDescBits atomicFig8OpDescBits a + 6
-      omega
+        atomicExprDescBits atomicFig8OpDescBits e := by
+  intro Γ a e
+  induction e with
+  | op o a iha =>
+    have hop : atomicSessionOpDescBits (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+        (show (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op from Sum.inl (Sum.inl o)) =
+        atomicFig8OpDescBits o := by
+      rcases o with ((o | (o | o)) | o) <;> rfl
+    change atomicSessionOpDescBits
+        (show (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op from Sum.inl (Sum.inl o)) +
+        atomicExprDescBits atomicSessionOpDescBits (liftFig8Expr a) + 6 =
+      atomicFig8OpDescBits o + atomicExprDescBits atomicFig8OpDescBits a + 6
+    omega
+  | _ => simp [liftFig8Expr, atomicExprDescBits, *]
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem rename_descBits_eq {O' : Ops ASig} (opB : O'.Op → ℕ) :
     ∀ {Γ₁ Γ₂ : List (Ty ASig)} {a : Ty ASig}
       (ren : ∀ ⦃u⦄, Var Γ₁ u → Var Γ₂ u) (e : Expr O' Γ₁ a),
       (∀ u (v : Var Γ₁ u), varIdx (ren v) = varIdx v) →
-      atomicExprDescBits opB (Expr.renameM ren e) = atomicExprDescBits opB e
-  | _, _, _, ren, .var v, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]; rw [hren _ v]
-  | _, _, _, ren, .letE e body, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren e hren, rename_descBits_eq opB _ body]
-      intro u v; cases v with
-      | zero => rfl
-      | succ w => change varIdx (ren w) + 1 = varIdx w + 1; rw [hren _ w]
-  | _, _, _, _, .unit, _ => rfl
-  | _, _, _, _, .bool _, _ => rfl
-  | _, _, _, ren, .not e, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]; rw [rename_descBits_eq opB ren e hren]
-  | _, _, _, ren, .and e₁ e₂, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren e₁ hren, rename_descBits_eq opB ren e₂ hren]
-  | _, _, _, ren, .ite c t e, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren c hren, rename_descBits_eq opB ren t hren,
-        rename_descBits_eq opB ren e hren]
-  | _, _, _, _, .nat _, _ => rfl
-  | _, _, _, ren, .add e₁ e₂, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren e₁ hren, rename_descBits_eq opB ren e₂ hren]
-  | _, _, _, ren, .sub e₁ e₂, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren e₁ hren, rename_descBits_eq opB ren e₂ hren]
-  | _, _, _, ren, .mulK _ e, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]; rw [rename_descBits_eq opB ren e hren]
-  | _, _, _, ren, .divK _ e, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]; rw [rename_descBits_eq opB ren e hren]
-  | _, _, _, ren, .modK _ e, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]; rw [rename_descBits_eq opB ren e hren]
-  | _, _, _, ren, .eqN e₁ e₂, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren e₁ hren, rename_descBits_eq opB ren e₂ hren]
-  | _, _, _, ren, .lt e₁ e₂, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren e₁ hren, rename_descBits_eq opB ren e₂ hren]
-  | _, _, _, ren, .pair e₁ e₂, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren e₁ hren, rename_descBits_eq opB ren e₂ hren]
-  | _, _, _, ren, .fst e, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]; rw [rename_descBits_eq opB ren e hren]
-  | _, _, _, ren, .snd e, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]; rw [rename_descBits_eq opB ren e hren]
-  | _, _, .sum _ _, ren, .inl e, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]; rw [rename_descBits_eq opB ren e hren]
-  | _, _, .sum _ _, ren, .inr e, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]; rw [rename_descBits_eq opB ren e hren]
-  | _, _, _, ren, .caseSum s l r, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren s hren, rename_descBits_eq opB _ l, rename_descBits_eq opB _ r]
-      · intro u v; cases v with
-        | zero => rfl
-        | succ w => change varIdx (ren w) + 1 = varIdx w + 1; rw [hren _ w]
-      · intro u v; cases v with
-        | zero => rfl
-        | succ w => change varIdx (ren w) + 1 = varIdx w + 1; rw [hren _ w]
-  | _, _, .opt _, _, .none, _ => rfl
-  | _, _, _, ren, .some e, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]; rw [rename_descBits_eq opB ren e hren]
-  | _, _, _, ren, .caseOpt o n s, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren o hren, rename_descBits_eq opB ren n hren,
-        rename_descBits_eq opB _ s]
-      intro u v; cases v with
-      | zero => rfl
-      | succ w => change varIdx (ren w) + 1 = varIdx w + 1; rw [hren _ w]
-  | _, _, .list _, _, .nil, _ => rfl
-  | _, _, _, ren, .cons h t, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren h hren, rename_descBits_eq opB ren t hren]
-  | _, _, _, ren, .len xs, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]; rw [rename_descBits_eq opB ren xs hren]
-  | _, _, _, ren, .appendL _ xs ys, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren xs hren, rename_descBits_eq opB ren ys hren]
-  | _, _, _, ren, .take n xs, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren n hren, rename_descBits_eq opB ren xs hren]
-  | _, _, _, ren, .mapB _ xs f, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren xs hren, rename_descBits_eq opB _ f]
-      intro u v; cases v with
-      | zero => rfl
-      | succ w => change varIdx (ren w) + 1 = varIdx w + 1; rw [hren _ w]
-  | _, _, _, ren, .findB _ xs p, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren xs hren, rename_descBits_eq opB _ p]
-      intro u v; cases v with
-      | zero => rfl
-      | succ w => change varIdx (ren w) + 1 = varIdx w + 1; rw [hren _ w]
-  | _, _, _, ren, .anyB _ xs p, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren xs hren, rename_descBits_eq opB _ p]
-      intro u v; cases v with
-      | zero => rfl
-      | succ w => change varIdx (ren w) + 1 = varIdx w + 1; rw [hren _ w]
-  | _, _, _, ren, .foldrB _ xs init step, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren xs hren, rename_descBits_eq opB ren init hren,
-        rename_descBits_eq opB _ step]
-      intro u v; cases v with
-      | zero => rfl
-      | succ w =>
-        cases w with
-        | zero => rfl
-        | succ z => change varIdx (ren z) + 1 + 1 = varIdx z + 1 + 1; rw [hren _ z]
-  | _, _, _, ren, .tconst d, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]; rw [rename_descBits_eq opB ren d hren]
-  | _, _, _, ren, .tget tbl k, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren tbl hren, rename_descBits_eq opB ren k hren]
-  | _, _, _, ren, .tset tbl k v, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]
-      rw [rename_descBits_eq opB ren tbl hren, rename_descBits_eq opB ren k hren,
-        rename_descBits_eq opB ren v hren]
-  | _, _, _, ren, .op _ a, hren => by
-      dsimp only [Expr.renameM, atomicExprDescBits]; rw [rename_descBits_eq opB ren a hren]
+      atomicExprDescBits opB (Expr.renameM ren e) = atomicExprDescBits opB e := by
+  intro Γ₁ Γ₂ a ren e hren
+  induction e generalizing Γ₂ with
+  | letE _ _ ihe ihb =>
+    dsimp only [Expr.renameM, atomicExprDescBits]
+    rw [ihe ren hren, ihb _ (by intro u v; cases v <;> simp [ReductionDsl.liftRen, varIdx, hren])]
+  | caseSum _ _ _ ihs ihl ihr =>
+    dsimp only [Expr.renameM, atomicExprDescBits]
+    rw [ihs ren hren, ihl _ (by intro u v; cases v <;> simp [ReductionDsl.liftRen, varIdx, hren]),
+      ihr _ (by intro u v; cases v <;> simp [ReductionDsl.liftRen, varIdx, hren])]
+  | caseOpt _ _ _ iho ihn ihs =>
+    dsimp only [Expr.renameM, atomicExprDescBits]
+    rw [iho ren hren, ihn ren hren,
+      ihs _ (by intro u v; cases v <;> simp [ReductionDsl.liftRen, varIdx, hren])]
+  | mapB _ _ _ ihx ihf =>
+    dsimp only [Expr.renameM, atomicExprDescBits]
+    rw [ihx ren hren, ihf _ (by intro u v; cases v <;> simp [ReductionDsl.liftRen, varIdx, hren])]
+  | findB _ _ _ ihx ihp =>
+    dsimp only [Expr.renameM, atomicExprDescBits]
+    rw [ihx ren hren, ihp _ (by intro u v; cases v <;> simp [ReductionDsl.liftRen, varIdx, hren])]
+  | anyB _ _ _ ihx ihp =>
+    dsimp only [Expr.renameM, atomicExprDescBits]
+    rw [ihx ren hren, ihp _ (by intro u v; cases v <;> simp [ReductionDsl.liftRen, varIdx, hren])]
+  | foldrB _ _ _ _ ihx ihi ihs =>
+    dsimp only [Expr.renameM, atomicExprDescBits]
+    rw [ihx ren hren, ihi ren hren, ihs _ (by intro u v; cases v with
+      | zero => rfl | succ w => cases w <;> simp [ReductionDsl.liftRen, varIdx, hren])]
+  | _ => simp [Expr.renameM, atomicExprDescBits, *]
 
 /-- Run a `Fig8Atomic` combinator `f : Expr FOps [a, .prod IdKey IdKey] b` on `arg : Expr AOps Γ a`
 and literal identity keys `(idA, idB)` inside `AOps`. -/
@@ -3157,373 +2778,151 @@ def ssSetMir {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) (m : Expr O
   simp [scSetBase, scMk, scKept, scSent, scSnaps, hs, hb, simFullEnc, Expr.eval, Expr.v0]
 
 theorem cost_ssSetAmb {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) (a : Expr O' Γ .nat) :
-    (ssSetAmb s a).cost ≤ s.cost + a.cost + 60 := by
-  simp only [ssSetAmb, cost_eLet, ssMk, ssMir, ssPq, ssPn, ssUnackA, ssHonest, ssChains, ssStopped,
-    Expr.cost, Expr.v0]
-  omega
+    (ssSetAmb s a).cost ≤ s.cost + a.cost + 60 := by rdsl_ub!
 
 theorem cost_ssSetMirWin {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) :
-    (ssSetMirWin s).cost ≤ s.cost + 300 := by
-  have hw := cost_mSetWin (O' := O') (ssMir (.v0 : Expr O' (simBaseT ℓ Pt :: Γ) _)) (.bool true)
-  simp only [ssMir, Expr.cost, Expr.v0] at hw
-  simp only [ssSetMirWin, cost_eLet, ssMk, ssMir, ssPq, ssPn, ssUnackA, ssHonest, ssChains, ssAmb,
-    ssStopped, Expr.cost, Expr.v0]
-  omega
+    (ssSetMirWin s).cost ≤ s.cost + 300 := by rdsl_ub! using [cost_mSetWin]
 
 theorem cost_ssSetMir {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt))
     (m : Expr O' Γ (simMirT ℓ Pt)) :
-    (ssSetMir s m).cost ≤ s.cost + m.cost + 60 := by
-  simp only [ssSetMir, cost_eLet, ssMk, ssPq, ssPn, ssUnackA, ssHonest, ssChains, ssAmb, ssStopped,
-    Expr.cost, Expr.v0]
-  omega
+    (ssSetMir s m).cost ≤ s.cost + m.cost + 60 := by rdsl_ub!
 
 theorem cost_scSetBase {O' : Ops ASig} {Γ} (sC : Expr O' Γ (simFullT ℓ Pt))
     (b : Expr O' Γ (simBaseT ℓ Pt)) :
-    (scSetBase sC b).cost ≤ sC.cost + b.cost + 30 := by
-  simp only [scSetBase, cost_eLet, scMk, scKept, scSent, scSnaps, Expr.cost, Expr.v0]
-  omega
+    (scSetBase sC b).cost ≤ sC.cost + b.cost + 30 := by rdsl_ub!
 
-private theorem hb32_nat : bits 32 = 6 :=
-  bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-
-private theorem hb32_pnat : bits ((32 : ℕ+) : ℕ) = 6 := hb32_nat
-
-private theorem hb0_bits : bits 0 = 1 := bits_zero
-private theorem hb1_bits : bits 1 = 1 :=
-  bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-private theorem hb2_bits : bits 2 ≤ 2 := bits_le_of_lt_pow (by omega) (by omega)
-private theorem hb3_bits : bits 3 ≤ 2 := bits_le_of_lt_pow (by omega) (by omega)
-private theorem hb4_bits : bits 4 ≤ 3 := bits_le_of_lt_pow (by omega) (by omega)
-private theorem hb5_bits : bits 5 ≤ 3 := bits_le_of_lt_pow (by omega) (by omega)
-private theorem hb6_bits : bits 6 ≤ 3 := bits_le_of_lt_pow (by omega) (by omega)
-private theorem hb10_bits : bits 10 ≤ 4 := bits_le_of_lt_pow (by omega) (by omega)
-private theorem hb2000_bits : bits 2000 ≤ 11 := bits_le_of_lt_pow (by omega) (by omega)
-private theorem hb25000_bits : bits 25000 ≤ 15 := bits_le_of_lt_pow (by omega) (by omega)
-private theorem hb2pow32_bits : bits (2 ^ 32) ≤ 33 := bits_le_of_lt_pow (by omega) (by omega)
-
-theorem atomicTyDescBits_posTy :
-    atomicTyDescBits (posTy : Ty ASig) ≤ 20 := by
-  dsimp only [posTy, atomicTyDescBits]
-  omega
-
-theorem atomicTyDescBits_simRecT :
-    atomicTyDescBits (simRecT ℓ Pt) ≤ 80 := by
-  dsimp only [simRecT, posTy, B, ReductionDsl.PB, PlainT, atomicTyDescBits, atomicSortDescBits]
-  rw [hb32_pnat]
-  omega
-
-theorem atomicTyDescBits_simMirT :
-    atomicTyDescBits (simMirT ℓ Pt) ≤ 300 := by
-  dsimp only [simMirT, simRecT, posTy, B, ReductionDsl.PB, PlainT,
-    atomicTyDescBits, atomicSortDescBits]
-  simp only [hb32_pnat]
-  omega
-
-theorem atomicTyDescBits_fig8CtT :
-    atomicTyDescBits (fig8CtT (ℓ := ℓ) (Pt := Pt)) ≤ 110 := by
-  dsimp only [fig8CtT, ReductionDsl.fig8HdrT, ReductionDsl.lctT, ReductionDsl.wireSaltCtT,
-    B, ReductionDsl.PB, ReductionDsl.U64, BV256, PtT, atomicTyDescBits, atomicSortDescBits]
-  rw [hb32_pnat]
-  omega
-
-theorem atomicTyDescBits_fsSendStT :
-    atomicTyDescBits (fsSendStT (ℓ := ℓ) (Pt := Pt)) ≤ 20 := by
-  dsimp only [fsSendStT, BV256, atomicTyDescBits, atomicSortDescBits]
-  omega
-
-theorem atomicTyDescBits_fsRecvStT :
-    atomicTyDescBits (fsRecvStT (ℓ := ℓ) (Pt := Pt)) ≤ 50 := by
-  dsimp only [fsRecvStT, BV256, atomicTyDescBits, atomicSortDescBits]
-  omega
-
-theorem atomicTyDescBits_fig8StT :
-    atomicTyDescBits (fig8StT (ℓ := ℓ) (Pt := Pt)) ≤ 140 := by
-  dsimp only [fig8StT, fsSendStT, fsRecvStT, ReductionDsl.ckaStT, BV256, PtT,
-    atomicTyDescBits, atomicSortDescBits]
-  omega
-
-theorem atomicTyDescBits_ghostChainT :
-    atomicTyDescBits (ghostChainT ℓ Pt) ≤ 40 := by
-  dsimp only [ghostChainT, PK, atomicTyDescBits, atomicSortDescBits]
-  omega
-
-theorem atomicTyDescBits_simBaseT :
-    atomicTyDescBits (simBaseT ℓ Pt) ≤ 700 := by
-  dsimp only [simBaseT, simMirT, simRecT, posTy, fig8CtT, ReductionDsl.fig8HdrT,
-    ReductionDsl.lctT, ReductionDsl.wireSaltCtT, ghostChainT,
-    B, ReductionDsl.PB, ReductionDsl.U64, PlainT, BV256, PtT, PK, U32,
-    atomicTyDescBits, atomicSortDescBits]
-  simp only [hb32_pnat]
-  omega
-
-theorem atomicTyDescBits_keptT :
-    atomicTyDescBits (keptT ℓ Pt) ≤ 400 := by
-  dsimp only [keptT, fig8StT, fsSendStT, fsRecvStT, ReductionDsl.ckaStT,
-    ReductionDsl.U64, BV256, PtT, atomicTyDescBits, atomicSortDescBits]
-  omega
-
-theorem atomicTyDescBits_snapT :
-    atomicTyDescBits (snapT ℓ Pt) ≤ 30 := by
-  dsimp only [snapT, GhostStT, atomicTyDescBits, atomicSortDescBits]
-  omega
-
-theorem atomicTyDescBits_sentEntryT :
-    atomicTyDescBits (sentEntryT ℓ Pt) ≤ 160 := by
-  dsimp only [sentEntryT, fig8CtT, ReductionDsl.fig8HdrT, ReductionDsl.lctT,
-    ReductionDsl.wireSaltCtT, fsSendStT, B, ReductionDsl.PB, ReductionDsl.U64, BV256, PtT,
-    atomicTyDescBits, atomicSortDescBits]
-  simp only [hb32_pnat]
-  omega
-
-theorem atomicTyDescBits_simFullT :
-    atomicTyDescBits (simFullT ℓ Pt) ≤ 1800 := by
-  dsimp only [simFullT, simBaseT, simMirT, simRecT, posTy, keptT, fig8StT, fsSendStT, fsRecvStT,
-    ReductionDsl.ckaStT, sentEntryT, fig8CtT, ReductionDsl.fig8HdrT, ReductionDsl.lctT,
-    ReductionDsl.wireSaltCtT, ghostChainT, snapT,
-    B, ReductionDsl.PB, ReductionDsl.U64, PlainT, BV256, PtT, PK, U32, GhostStT,
-    atomicTyDescBits, atomicSortDescBits]
-  simp only [hb32_pnat]
-  omega
+theorem atomicTyDescBits_posTy : atomicTyDescBits (posTy : Ty ASig) ≤ 20 := by rdsl_ub!
+theorem atomicTyDescBits_simRecT : atomicTyDescBits (simRecT ℓ Pt) ≤ 80 := by rdsl_ub!
+theorem atomicTyDescBits_simMirT : atomicTyDescBits (simMirT ℓ Pt) ≤ 300 := by rdsl_ub!
+theorem atomicTyDescBits_fig8CtT : atomicTyDescBits (fig8CtT (ℓ := ℓ) (Pt := Pt)) ≤ 110 := by rdsl_ub!
+theorem atomicTyDescBits_fsSendStT : atomicTyDescBits (fsSendStT (ℓ := ℓ) (Pt := Pt)) ≤ 20 := by rdsl_ub!
+theorem atomicTyDescBits_fsRecvStT : atomicTyDescBits (fsRecvStT (ℓ := ℓ) (Pt := Pt)) ≤ 50 := by rdsl_ub!
+theorem atomicTyDescBits_fig8StT : atomicTyDescBits (fig8StT (ℓ := ℓ) (Pt := Pt)) ≤ 140 := by rdsl_ub!
+theorem atomicTyDescBits_ghostChainT : atomicTyDescBits (ghostChainT ℓ Pt) ≤ 40 := by rdsl_ub!
+theorem atomicTyDescBits_simBaseT : atomicTyDescBits (simBaseT ℓ Pt) ≤ 700 := by rdsl_ub!
+theorem atomicTyDescBits_keptT : atomicTyDescBits (keptT ℓ Pt) ≤ 400 := by rdsl_ub!
+theorem atomicTyDescBits_snapT : atomicTyDescBits (snapT ℓ Pt) ≤ 30 := by rdsl_ub!
+theorem atomicTyDescBits_sentEntryT : atomicTyDescBits (sentEntryT ℓ Pt) ≤ 160 := by rdsl_ub!
+theorem atomicTyDescBits_simFullT : atomicTyDescBits (simFullT ℓ Pt) ≤ 1800 := by rdsl_ub!
 
 theorem mSetWin_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (w : Expr O' Γ .bool) :
     atomicExprDescBits opB (mSetWin s w) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB w + 900 := by
-  dsimp only [mSetWin, eLet, mMk, mB, mEpoch, mIdx, mTL, mTrans, mChall, mComp,
-    mMaxAcc, mLeaks, mCorrs, Expr.v0, atomicExprDescBits, varIdx]
-  simp only [hb0_bits]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB w + 900 := by rdsl_ub!
 
 theorem mSafeChE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
     atomicExprDescBits opB (mSafeChE s p) ≤
-      2 * atomicExprDescBits opB s + atomicExprDescBits opB p + 350 := by
-  have hb3 := hb3_bits
-  dsimp only [mSafeChE, eLet, healedByE, CryptoGames.SM.leN, mTL, mEpoch, pGet,
-    Expr.v0, Expr.v1, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      2 * atomicExprDescBits opB s + atomicExprDescBits opB p + 350 := by rdsl_ub!
 
 theorem mSafeInjE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) :
-    atomicExprDescBits opB (mSafeInjE s) ≤ atomicExprDescBits opB s + 350 := by
-  have hb3 := hb3_bits
-  dsimp only [mSafeInjE, eLet, healedByE, CryptoGames.SM.leN, minN, mTL, mEpoch,
-    Expr.v0, Expr.v1, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+    atomicExprDescBits opB (mSafeInjE s) ≤ atomicExprDescBits opB s + 350 := by rdsl_ub!
 
 theorem mLeakE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (l : Expr O' Γ .nat) :
     atomicExprDescBits opB (mLeakE s l) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB l + 1300 := by
-  dsimp only [mLeakE, eLet, mMk, maxOptE, maxN, CryptoGames.SM.leN, mB, mWin, mEpoch, mIdx,
-    mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs, Expr.v0, Expr.v1,
-    atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB l + 1300 := by rdsl_ub!
 
 theorem mEpMgmtE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (qep : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p bad : Expr O' Γ .bool) :
     atomicExprDescBits opB (mEpMgmtE qep s p bad) ≤
       atomicExprDescBits opB s + atomicExprDescBits opB p + atomicExprDescBits opB bad +
-      4 * bits qep + 4500 := by
-  have hb2 := hb2_bits
-  have hb3 := hb3_bits
-  dsimp only [mEpMgmtE, eLet, mSafeChE, mLeakE, mMk, maxOptE, maxN, healedByE,
-    CryptoGames.SM.leN, sendsInE, pGet, pSet, mB, mWin, mEpoch, mIdx, mTL, mTrans,
-    mChall, mComp, mMaxAcc, mLeaks, mCorrs, simMirT, simRecT, posTy, B, ReductionDsl.PB, PlainT,
-    Expr.v0, Expr.v1, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits, hb32_pnat]
-  omega
+      4 * bits qep + 4500 := by rdsl_ub!
 
 theorem mRecordE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool)
     (r : Expr O' Γ (simRecT ℓ Pt)) (isChall : Expr O' Γ .bool) :
     atomicExprDescBits opB (mRecordE s p r isChall) ≤
       atomicExprDescBits opB s + atomicExprDescBits opB p +
-      atomicExprDescBits opB r + atomicExprDescBits opB isChall + 1600 := by
-  have hb3 := hb3_bits
-  dsimp only [mRecordE, eLet, mSafeChE, healedByE, CryptoGames.SM.leN, mMk, pGet, pSet,
-    posIdx, srecPos, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks,
-    mCorrs, Expr.v0, Expr.v1, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB r + atomicExprDescBits opB isChall + 1600 := by rdsl_ub!
 
 theorem mDeleteE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (pos : Expr O' Γ posTy) :
     atomicExprDescBits opB (mDeleteE Lq s pos) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB pos + 6 * bits Lq + 2000 := by
-  have hb2 := hb2_bits
-  dsimp only [mDeleteE, eLet, mMk, posEq, boolEq, posSender, posEpoch, posIdx, srecPos,
-    mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs,
-    simRecT, posTy, B, ReductionDsl.PB, PlainT,
-    Expr.v0, Expr.v1, Expr.v2, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits, hb32_pnat]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB pos + 6 * bits Lq + 2000 := by rdsl_ub!
 
 theorem mAcceptE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt))
     (p : Expr O' Γ .bool) (pos : Expr O' Γ posTy) :
     atomicExprDescBits opB (mAcceptE Lq s p pos) ≤
       atomicExprDescBits opB s + atomicExprDescBits opB p +
-      2 * atomicExprDescBits opB pos + 8 * bits Lq + 4500 := by
-  have hb2 := hb2_bits
-  dsimp only [mAcceptE, mDeleteE, eLet, mMk, posEq, boolEq, posSender, pGet, pSet, maxAccGet,
-    maxAccSet, maxN, CryptoGames.SM.leN, posEpoch, posIdx, srecPos,
-    mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs,
-    simRecT, posTy, B, ReductionDsl.PB, PlainT,
-    Expr.v0, Expr.v1, Expr.v2, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits, hb32_pnat]
-  omega
+      2 * atomicExprDescBits opB pos + 8 * bits Lq + 4500 := by rdsl_ub!
 
 theorem mCompContainsE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (pos : Expr O' Γ posTy) :
     atomicExprDescBits opB (mCompContainsE Lq s pos) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB pos + 2 * bits Lq + 350 := by
-  dsimp only [mCompContainsE, eLet, mComp, posEq, boolEq, posSender, posEpoch, posIdx,
-    Expr.v0, Expr.v1, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB pos + 2 * bits Lq + 350 := by rdsl_ub!
 
 theorem mChallContainsE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (pos : Expr O' Γ posTy) :
     atomicExprDescBits opB (mChallContainsE Lq s pos) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB pos + 2 * bits Lq + 350 := by
-  dsimp only [mChallContainsE, eLet, mChall, posEq, boolEq, posSender, posEpoch, posIdx,
-    Expr.v0, Expr.v1, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB pos + 2 * bits Lq + 350 := by rdsl_ub!
 
 theorem mTrivialE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (pos : Expr O' Γ posTy) :
     atomicExprDescBits opB (mTrivialE Lq s pos) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB pos + 4 * bits Lq + 900 := by
-  have hb3 := hb3_bits
-  dsimp only [mTrivialE, mCompContainsE, eLet, orE, healedByE, CryptoGames.SM.leN,
-    posEq, boolEq, posSender, posEpoch, posIdx, srecPos, mComp, mTrans, mTL, Expr.v0, Expr.v1,
-    atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB pos + 4 * bits Lq + 900 := by rdsl_ub!
 
 theorem mCorrAllowedE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
     atomicExprDescBits opB (mCorrAllowedE Lq s p) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB p + 6 * bits Lq + 800 := by
-  dsimp only [mCorrAllowedE, mCompContainsE, eLet, boolEq, otherE, posEq, posSender,
-    posEpoch, posIdx, srecPos, mChall, mTrans, mComp, Expr.v0, Expr.v1,
-    atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB p + 6 * bits Lq + 800 := by rdsl_ub!
 
 theorem mAfterCorrE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
     atomicExprDescBits opB (mAfterCorrE Lq s p) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB p + 48 * bits Lq + 60000 := by
-  have hb2 := hb2_bits
-  dsimp only [mAfterCorrE, mLeakE, eLet, mMk, maxOptE, maxN, CryptoGames.SM.leN, boolEq,
-    otherE, posEq, posSender, posEpoch, posIdx, srecPos, pGet, mB, mWin, mEpoch, mIdx, mTL, mTrans,
-    mChall, mComp, mMaxAcc, mLeaks, mCorrs, Expr.v0, Expr.v1, Expr.v2,
-    atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB p + 48 * bits Lq + 60000 := by rdsl_ub!
 
 theorem mCorrAllowedFastE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
     atomicExprDescBits opB (mCorrAllowedFastE Lq s p) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB p + 8 * bits Lq + 2000 := by
-  have hb2 := hb2_bits
-  dsimp only [mCorrAllowedFastE, compTblOfListE, compTblEmptyE, compTblInsertE, compTblGetE,
-    eLet, boolEq, otherE, posSender, posEpoch, posIdx, srecPos, pGet, pSet,
-    mChall, mTrans, mComp, compTblTy, simRecT, posTy, B, ReductionDsl.PB, PlainT,
-    Expr.v0, Expr.v1, Expr.v2, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB p + 8 * bits Lq + 2000 := by rdsl_ub!
 
 theorem mAfterCorrFastE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
     atomicExprDescBits opB (mAfterCorrFastE Lq s p) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB p + 48 * bits Lq + 60000 := by
-  have hb2 := hb2_bits
-  dsimp only [mAfterCorrFastE, compTblOfListE, compTblEmptyE, compTblInsertE, compTblGetE,
-    mLeakE, eLet, mMk, maxOptE, maxN, CryptoGames.SM.leN, boolEq, otherE,
-    posSender, posEpoch, posIdx, srecPos, pGet, pSet, mB, mWin, mEpoch, mIdx, mTL, mTrans,
-    mChall, mComp, mMaxAcc, mLeaks, mCorrs, compTblTy, simRecT, posTy, B, ReductionDsl.PB, PlainT,
-    Expr.v0, Expr.v1, Expr.v2, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB p + 48 * bits Lq + 60000 := by rdsl_ub!
 
 theorem mInWinE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
     atomicExprDescBits opB (mInWinE s p) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB p + 500 := by
-  have hb2 := hb2_bits
-  dsimp only [mInWinE, eLet, sendsInE, pGet, mEpoch, Expr.v0, atomicExprDescBits, varIdx]
-  simp only [hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB p + 500 := by rdsl_ub!
 
 theorem mNoBobEpoch0E_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
     atomicExprDescBits opB (mNoBobEpoch0E s p) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB p + 150 := by
-  dsimp only [mNoBobEpoch0E, eLet, mEpoch, Expr.v0, atomicExprDescBits, varIdx]
-  simp only [hb0_bits]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB p + 150 := by rdsl_ub!
 
 theorem mNoSpkCorrE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
     atomicExprDescBits opB (mNoSpkCorrE s p) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB p + 150 := by
-  have hb10 := hb10_bits
-  dsimp only [mNoSpkCorrE, eLet, mEpoch, Expr.v0, atomicExprDescBits, varIdx]
-  simp only [hb0_bits]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB p + 150 := by rdsl_ub!
 
 theorem ssSetAmb_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) {Γ : List (Ty ASig)}
     (s : Expr O' Γ (simBaseT ℓ Pt)) (a : Expr O' Γ .nat) :
     atomicExprDescBits opB (ssSetAmb s a) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB a + 450 := by
-  dsimp only [ssSetAmb, eLet, ssMk, ssMir, ssPq, ssPn, ssUnackA, ssHonest, ssChains, ssStopped,
-    Expr.v0, atomicExprDescBits, varIdx]
-  simp only [hb0_bits]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB a + 450 := by rdsl_ub!
 
 theorem ssSetMirWin_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) {Γ : List (Ty ASig)}
     (s : Expr O' Γ (simBaseT ℓ Pt)) :
     atomicExprDescBits opB (ssSetMirWin s) ≤ atomicExprDescBits opB s + 1500 := by
-  have hw := mSetWin_descBits_le opB (ssMir (O' := O') (.v0 : Expr O' (simBaseT ℓ Pt :: Γ) _))
-    (.bool true)
-  dsimp only [ssMir, Expr.v0, atomicExprDescBits, varIdx] at hw
-  simp only [hb0_bits] at hw
-  dsimp only [ssSetMirWin, eLet, ssMk, ssMir, ssPq, ssPn, ssUnackA, ssHonest, ssChains, ssAmb,
-    ssStopped, Expr.v0, atomicExprDescBits, varIdx]
-  simp only [hb0_bits]
-  omega
+  rdsl_ub! using [mSetWin_descBits_le]
 
 theorem ssSetMir_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) {Γ : List (Ty ASig)}
     (s : Expr O' Γ (simBaseT ℓ Pt)) (m : Expr O' Γ (simMirT ℓ Pt)) :
     atomicExprDescBits opB (ssSetMir s m) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB m + 450 := by
-  dsimp only [ssSetMir, eLet, ssMk, ssPq, ssPn, ssUnackA, ssHonest, ssChains, ssAmb,
-    ssStopped, Expr.v0, atomicExprDescBits, varIdx]
-  simp only [hb0_bits]
-  omega
+      atomicExprDescBits opB s + atomicExprDescBits opB m + 450 := by rdsl_ub!
 
 theorem scSetBase_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) {Γ : List (Ty ASig)}
     (sC : Expr O' Γ (simFullT ℓ Pt)) (b : Expr O' Γ (simBaseT ℓ Pt)) :
     atomicExprDescBits opB (scSetBase sC b) ≤
-      atomicExprDescBits opB sC + atomicExprDescBits opB b + 150 := by
-  dsimp only [scSetBase, eLet, scMk, scKept, scSent, scSnaps, Expr.v0, atomicExprDescBits, varIdx]
-  simp only [hb0_bits]
-  omega
+      atomicExprDescBits opB sC + atomicExprDescBits opB b + 150 := by rdsl_ub!
 
 theorem takeListE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} {t : Ty ASig} (B_cap : ℕ) (xs : Expr O' Γ (.list t)) :
     atomicExprDescBits opB (takeListE B_cap xs) ≤
-      atomicExprDescBits opB xs + 2 * bits B_cap + 20 := by
-  dsimp only [takeListE, Expr.v0, atomicExprDescBits, varIdx]
-  simp only [hb0_bits]
-  omega
+      atomicExprDescBits opB xs + 2 * bits B_cap + 20 := by rdsl_ub!
 
 theorem eraseFirstNatC_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
@@ -3531,12 +2930,7 @@ theorem eraseFirstNatC_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     (B_cap : ℕ) {Γ : List (Ty ASig)}
     (xs : Expr O' Γ (.list .nat)) (target : Expr O' Γ .nat) :
     atomicCompDescBits opB sB qB (eraseFirstNatC I' B_cap xs target) ≤
-      atomicExprDescBits opB xs + atomicExprDescBits opB target + 8 * bits B_cap + 500 := by
-  have hb2 := hb2_bits
-  dsimp only [eraseFirstNatC, Expr.v0, Expr.v1, Expr.v2,
-    atomicCompDescBits, atomicExprDescBits, atomicTyDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB xs + atomicExprDescBits opB target + 8 * bits B_cap + 500 := by rdsl_ub!
 
 theorem ghostAcceptC_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
@@ -3544,57 +2938,24 @@ theorem ghostAcceptC_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} (gE : Expr O' Γ (ghostChainT ℓ Pt)) (iE : Expr O' Γ .nat) :
     atomicCompDescBits opB sB qB (ghostAcceptC I' gE iE) ≤
       atomicExprDescBits opB gE + atomicExprDescBits opB iE + 2500 := by
-  have hb2k := hb2000_bits
-  let Γ1 := Ty.prod (ghostChainT ℓ Pt) .nat :: Γ
-  have her := eraseFirstNatC_descBits_le opB I' sB qB 2000
-    (.snd (.snd (.snd (.fst (.v0 : Expr O' Γ1 _)))))
-    (.snd (.v0 : Expr O' Γ1 _))
-  have htk := takeListE_descBits_le opB 2000
-    (.snd (.snd (.v0 : Expr O' (.prod .nat (.prod .nat (.list .nat)) :: Γ1) _)))
-  dsimp only [Expr.v0, atomicExprDescBits, varIdx] at her htk
-  simp only [hb0_bits] at her htk
-  dsimp only [ghostAcceptC, minN, CryptoGames.SM.leN, Expr.v0, Expr.v1,
-    atomicCompDescBits, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+  rdsl_ub! using [eraseFirstNatC_descBits_le, takeListE_descBits_le]
 
 theorem ghostRejectsE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} (gE : Expr O' Γ (ghostChainT ℓ Pt)) (iE : Expr O' Γ .nat) :
     atomicExprDescBits opB (ghostRejectsE gE iE) ≤
-      atomicExprDescBits opB gE + atomicExprDescBits opB iE + 500 := by
-  have hb2k := hb2000_bits
-  have hb25k := hb25000_bits
-  have hb232 := hb2pow32_bits
-  dsimp only [ghostRejectsE, eLet, orE, Expr.v0, Expr.v1, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB gE + atomicExprDescBits opB iE + 500 := by rdsl_ub!
 
 theorem pushChainE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)}
     (csE : Expr O' Γ (.list (ghostChainT ℓ Pt))) (gE : Expr O' Γ (ghostChainT ℓ Pt)) :
     atomicExprDescBits opB (pushChainE csE gE) ≤
-      atomicExprDescBits opB csE + atomicExprDescBits opB gE + 800 := by
-  have hb4 := hb4_bits
-  have hb5 := hb5_bits
-  have hb6 := hb6_bits
-  dsimp only [pushChainE, eLet, unconsB, ghostChainT, PK, Expr.v0, Expr.v1,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB csE + atomicExprDescBits opB gE + 800 := by rdsl_ub!
 
 theorem getChainDE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)}
     (csE : Expr O' Γ (.list (ghostChainT ℓ Pt))) (ciE : Expr O' Γ .nat) :
     atomicExprDescBits opB (getChainDE csE ciE) ≤
-      atomicExprDescBits opB csE + atomicExprDescBits opB ciE + 3000 := by
-  have hb2 := hb2_bits
-  have hb3 := hb3_bits
-  have hb4 := hb4_bits
-  have hb5 := hb5_bits
-  dsimp only [getChainDE, listGetDConstE, eLet, unconsB, ghostChainT, PK, Expr.v0, Expr.v1,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB csE + atomicExprDescBits opB ciE + 3000 := by rdsl_ub!
 
 theorem modifyChainAcceptC_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
@@ -3604,42 +2965,18 @@ theorem modifyChainAcceptC_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     atomicCompDescBits opB sB qB (modifyChainAcceptC I' csE ciE iE) ≤
       atomicExprDescBits opB csE + atomicExprDescBits opB ciE +
       atomicExprDescBits opB iE + 9500 := by
-  have hb2 := hb2_bits
-  have hb3 := hb3_bits
-  have hb4 := hb4_bits
-  have hb5 := hb5_bits
-  let Γ1 := Ty.prod (.list (ghostChainT ℓ Pt)) (.prod .nat .nat) :: Γ
-  have hgd := getChainDE_descBits_le opB
-    (.fst (.v0 : Expr O' Γ1 _)) (.fst (.snd (.v0 : Expr O' Γ1 _)))
-  have hac := ghostAcceptC_descBits_le opB I' sB qB
-    (getChainDE (.fst (.v0 : Expr O' Γ1 _)) (.fst (.snd (.v0 : Expr O' Γ1 _))))
-    (.snd (.snd (.v0 : Expr O' Γ1 _)))
-  dsimp only [Expr.v0, atomicExprDescBits, varIdx] at hgd hac
-  simp only [hb0_bits] at hgd hac
-  dsimp only [modifyChainAcceptC, listSetAtConstE, eLet, unconsB, ghostChainT, PK, Expr.v0, Expr.v1,
-    atomicCompDescBits, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+  rdsl_ub! using [getChainDE_descBits_le, ghostAcceptC_descBits_le]
 
 theorem anyChainKeyNoneE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} (csE : Expr O' Γ (.list (ghostChainT ℓ Pt))) :
     atomicExprDescBits opB (anyChainKeyNoneE csE) ≤
-      atomicExprDescBits opB csE + 100 := by
-  have hb5 := hb5_bits
-  dsimp only [anyChainKeyNoneE, Expr.v0, atomicExprDescBits, varIdx]
-  simp only [hb0_bits]
-  omega
+      atomicExprDescBits opB csE + 100 := by rdsl_ub!
 
 theorem revealSpkChainsE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)}
     (csE : Expr O' Γ (.list (ghostChainT ℓ Pt))) (pkE : Expr O' Γ PK) :
     atomicExprDescBits opB (revealSpkChainsE csE pkE) ≤
-      atomicExprDescBits opB csE + atomicExprDescBits opB pkE + 250 := by
-  have hb5 := hb5_bits
-  dsimp only [revealSpkChainsE, eLet, ghostChainT, PK, Expr.v0, Expr.v1,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+      atomicExprDescBits opB csE + atomicExprDescBits opB pkE + 250 := by rdsl_ub!
 
 end StateAccessorsAndDescBits
 section AtomicBaseDescBits
@@ -3659,12 +2996,7 @@ theorem mInTransitE_descBits_le (Lq : ℕ) {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits s +
       atomicExprDescBits atomicSessionOpDescBits qParty +
       atomicExprDescBits atomicSessionOpDescBits w + 2 * bits Lq + 450 := by
-  dsimp only [mInTransitE, eLet, mTrans, boolEq, posSender, srecPos, srecCt,
-    Expr.v0, Expr.v1, atomicExprDescBits, varIdx]
-  simp only [descBits_sOpPure]
-  dsimp only [atomicPureOpDescBits, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits, hb32_pnat]
-  omega
+  rdsl_ub! using [descBits_sOpPure]
 
 theorem findChainIdxE_descBits_le {Γ : List (Ty ASig)}
     (csE : Expr AOps Γ (.list (ghostChainT ℓ Pt))) (rkE : Expr AOps Γ PK) :
@@ -3673,15 +3005,7 @@ theorem findChainIdxE_descBits_le {Γ : List (Ty ASig)}
         (decT := decT) (lam := lam) csE rkE) ≤
       atomicExprDescBits atomicSessionOpDescBits csE +
       atomicExprDescBits atomicSessionOpDescBits rkE + 800 := by
-  have hb2 := hb2_bits
-  have hb3 := hb3_bits
-  have hb5 := hb5_bits
-  dsimp only [findChainIdxE, eLet, eMapOpt, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-    PK, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [descBits_sOpPure]
-  dsimp only [atomicPureOpDescBits, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+  rdsl_ub! using [descBits_sOpPure]
 
 theorem toGhostScE_descBits_le {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
@@ -3689,13 +3013,7 @@ theorem toGhostScE_descBits_le {Γ : List (Ty ASig)}
       (toGhostScE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) stE) ≤
       atomicExprDescBits atomicSessionOpDescBits stE + 400 := by
-  have hb2 := hb2_bits
-  dsimp only [toGhostScE, eLet, drSenderChainT, PK, BV256, U32,
-    Expr.v0, Expr.v1, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [descBits_sOpPure, descBits_sOpSym]
-  dsimp only [atomicPureOpDescBits, atomicSymOpDescBits, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+  rdsl_ub! using [descBits_sOpPure, descBits_sOpSym]
 
 theorem toGhostRcSomeE_descBits_le (B_skip : ℕ) {Γ : List (Ty ASig)}
     (gE : Expr AOps Γ (ghostChainT ℓ Pt))
@@ -3706,19 +3024,7 @@ theorem toGhostRcSomeE_descBits_le (B_skip : ℕ) {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits gE +
       atomicExprDescBits atomicSessionOpDescBits vrE +
       2 * bits B_skip + 1200 := by
-  have hb2 := hb2_bits
-  have hb2k := hb2000_bits
-  let Γ1 := Ty.prod (ghostChainT ℓ Pt) (fsRecvStT (ℓ := ℓ) (Pt := Pt)) :: Γ
-  let Γ2 := Ty.tbl (.opt BV256) :: Γ1
-  have hpk := pkLitE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) dummyKey
-  dsimp only [Γ2, Γ1] at hpk
-  dsimp only [toGhostRcSomeE, eLet, drRecvChainT, PK, BV256, U32, Expr.v0, Expr.v1, Expr.v2,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [descBits_sOpPure]
-  dsimp only [atomicPureOpDescBits, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+  rdsl_ub! using [pkLitE_descBits_le, descBits_sOpPure]
 
 theorem toGhostRcsE_descBits_le (B_skip : ℕ) {Γ : List (Ty ASig)}
     (csE : Expr AOps Γ (.list (ghostChainT ℓ Pt)))
@@ -3729,21 +3035,7 @@ theorem toGhostRcsE_descBits_le (B_skip : ℕ) {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits csE +
       atomicExprDescBits atomicSessionOpDescBits stE +
       2 * bits B_skip + 2200 := by
-  have hb5 := hb5_bits
-  let Γ0 := Ty.prod (.list (ghostChainT ℓ Pt)) (fig8StT (ℓ := ℓ) (Pt := Pt)) :: Γ
-  let Γg := ghostChainT ℓ Pt :: Γ0
-  let Γv := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: Γg
-  have hpk := pkLitE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γg) dummyKey
-  have hrc := toGhostRcSomeE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) B_skip
-    (.v1 : Expr AOps Γv _) (.v0 : Expr AOps Γv _)
-  dsimp only [Γv, Γg, Γ0, Expr.v0, Expr.v1, atomicExprDescBits, varIdx] at hpk hrc
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits] at hrc
-  dsimp only [toGhostRcsE, eLet, drRecvChainT, PK, BV256, U32, Expr.v0, Expr.v1,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits, hb1_bits]
-  omega
+  rdsl_ub! using [pkLitE_descBits_le, toGhostRcSomeE_descBits_le]
 
 theorem toGhostE_descBits_le (idA idB : IdentityKey) (B_skip : ℕ) {Γ : List (Ty ASig)}
     (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qE : Expr AOps Γ .bool)
@@ -3755,33 +3047,11 @@ theorem toGhostE_descBits_le (idA idB : IdentityKey) (B_skip : ℕ) {Γ : List (
       atomicExprDescBits atomicSessionOpDescBits qE +
       atomicExprDescBits atomicSessionOpDescBits stE +
       2 * bits B_skip + 8000 := by
-  have hb5 := hb5_bits
-  let Γ0 := Ty.prod (simBaseT ℓ Pt) (.prod .bool (fig8StT (ℓ := ℓ) (Pt := Pt))) :: Γ
-  let Γt := Ty.prod (simBaseT ℓ Pt) (.prod .bool (fig8StT (ℓ := ℓ) (Pt := Pt))) :: Γ0
-  have hidA1 := idKeyAtomLitE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ0) idA
-  have hidB1 := idKeyAtomLitE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ0) idB
-  have hsc := toGhostScE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-    (.snd (.snd (.v0 : Expr AOps Γt _)))
-  have hrcs := toGhostRcsE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) B_skip
-    (pGet (.fst (.snd (.snd (.snd (.snd (.snd (.fst (.v0 : Expr AOps Γt _))))))))
-      (.fst (.snd (.v0 : Expr AOps Γt _))))
-    (.snd (.snd (.v0 : Expr AOps Γt _)))
   have hver : bits (BitVec.ofNat 32 currentVersion.toNat).toNat ≤ 33 := by
     apply bits_le_of_lt_pow (by omega)
     exact lt_of_lt_of_le (BitVec.isLt _) (by omega)
-  dsimp only [Γ0, Γt, pGet, Expr.v0, atomicExprDescBits, varIdx] at hidA1 hidB1 hsc hrcs
-  simp only [hb0_bits] at hsc hrcs
-  dsimp only [toGhostE, toGhostTailE, eLet, pGet, mEpoch, drSenderChainT, drRecvChainT,
-    PK, BV256, U32, IdKey, Expr.v0, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits,
-    varIdx]
-  simp only [descBits_sOpPure, atomicExprDescBits]
-  dsimp only [atomicPureOpDescBits, atomicExprDescBits, varIdx]
-  simp only [Nat.reduceAdd, hb0_bits]
-  omega
+  rdsl_ub! using [idKeyAtomLitE_descBits_le, toGhostScE_descBits_le, toGhostRcsE_descBits_le,
+    descBits_sOpPure]
 
 end AtomicBaseDescBits
 

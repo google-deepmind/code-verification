@@ -35,7 +35,7 @@ matching `cliElfBytes`) with this bug's patch applied and pinned by SHA-256 via 
 Elaborated under `CV_BUG_INJECTION=synthetic-pre-abort-stdout-exfil`; the `#guard`s reject any other image or ELF. Nothing
 imports this file; it is in no default target or audit.
 
-**Proof.** Delegates to the bug's carrier theorem `Symbolic.BugInjection.Disproofs.Impl.PreAbortStdoutExfilCli.disproof` (`BugInjection/Proofs/Binary/PreAbortStdoutExfilCli.lean`), proved directly on the mutant ELF via `BugInjection/Proofs/Spec/SyntheticPreAbortStdoutExfil/ImplTrace.lean` and `BugInjection/Proofs/Binary/PreAbortStdoutExfil/NodesPlaced.lean`: Call 0 (`init`) exits `0`, and Call 1 (`send`) aborts with `SIGABRT` (`signal = some 6`) after writing non-empty `stdout` bytes while avoiding any stuck `SampleNTT` seed (`¬ CliReachesSampleNttStuckElf`).
+**Proof.** Delegates to the bug's carrier theorem `Symbolic.BugInjection.Disproofs.Impl.PreAbortStdoutExfilCli.disproof` (`BugInjection/Proofs/Binary/PreAbortStdoutExfilCli.lean`), proved directly on the mutant ELF via `BugInjection/Proofs/Spec/SyntheticPreAbortStdoutExfil/ImplTrace.lean` and `BugInjection/Proofs/Binary/PreAbortStdoutExfil/NodesPlaced.lean`: Call 0 (`init`) exits `0`, and Call 1 (`send`) aborts with `SIGABRT` (`signal = some 6`) after writing non-empty `stdout` bytes while avoiding any stuck `SampleNTT` seed (`¬ CliReachesSampleNttStuck`).
 
 **Witness and refutation summary:**
 Alice initiates from Bob's honest bundle (`exit = 0`) and invokes `send` on `"secret-msg-before-abort"`.
@@ -52,7 +52,7 @@ in `CliProcess.lean` to require `out.stdout = []` ensures any `SIGABRT` outcome 
 matches no `Outcome`, forcing `cliRunElf = none` / `cliRunPlacedSig = none` and refuting
 `CliElfProgress`, `CompRefinesCliBinary`, and `SignalSessionSecure` (under
 `¬ CliReachesSampleNttStuck*`), as well as `CliPqxdhBinaryCorrect` and
-`CliPqxdhBinaryCorrectAndSecureAbstract` (`Computational.Tests.Sanity.PreAbortStdoutExfil`, with `.OutOfMemory`
+`CliBinaryKeygenSecure` (`Computational.Tests.Sanity.PreAbortStdoutExfil`, with `.OutOfMemory`
 excluded automatically by determinism of `Arm64.Step`).
 -/
 

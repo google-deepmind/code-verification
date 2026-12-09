@@ -46,10 +46,8 @@ theorem encodeVarintAux_length_le (fuel : Nat) (v : BitVec 64) :
     split
     · simp
     · simp only [List.length_cons]; have h := ih (v >>> 7); omega
-theorem encodeVarint_length_le (v : BitVec 64) : (Proto.encodeVarint v).length ≤ 11 :=
-  encodeVarintAux_length_le 10 v
-theorem encodeKey_length_le (tag : BitVec 32) (wt : Proto.WireType) :
-    (Proto.encodeKey tag wt).length ≤ 11 :=
+theorem encodeVarint_length_le (v : BitVec 64) : (Proto.encodeVarint v).length ≤ 11 := encodeVarintAux_length_le 10 v
+theorem encodeKey_length_le (tag : BitVec 32) (wt : Proto.WireType) : (Proto.encodeKey tag wt).length ≤ 11 :=
   encodeVarint_length_le _
 theorem encodeUint32Field_length_le (tag : BitVec 32) (v : BitVec 32) :
     (Proto.encodeUint32Field tag v).length ≤ 22 := by
@@ -78,8 +76,7 @@ theorem encodeInt32Field_length_le (tag : BitVec 32) (v : BitVec 32) :
     have h1 := encodeKey_length_le tag .varint
     have h2 := encodeVarint_length_le (v.signExtend 64)
     omega
-theorem encodeBoolField_length_le (tag : BitVec 32) (v : Bool) :
-    (Proto.encodeBoolField tag v).length ≤ 12 := by
+theorem encodeBoolField_length_le (tag : BitVec 32) (v : Bool) : (Proto.encodeBoolField tag v).length ≤ 12 := by
   unfold Proto.encodeBoolField
   split
   · rw [List.length_append]; have h1 := encodeKey_length_le tag .varint; simp; omega
@@ -98,13 +95,11 @@ theorem encodeBytesField_length_le (tag : BitVec 32) (v : Bytes) :
   · simp
   · exact encodeBytesUncond_length_le tag v
 theorem encodeRepeatedBytes_length_le (tag : BitVec 32) (vs : List Bytes) :
-    (Proto.encodeRepeatedBytes tag vs).length ≤
-      (vs.map (fun v => v.length + 22)).sum := by
+    (Proto.encodeRepeatedBytes tag vs).length ≤ (vs.map (fun v => v.length + 22)).sum := by
   induction vs with
   | nil => simp [Proto.encodeRepeatedBytes]
   | cons v rest ih =>
-    simp only [Proto.encodeRepeatedBytes, List.foldr_cons, List.length_append, List.map_cons,
-      List.sum_cons]
+    simp only [Proto.encodeRepeatedBytes, List.foldr_cons, List.length_append, List.map_cons, List.sum_cons]
     have h1 := encodeBytesUncond_length_le tag v
     have h2 : (List.foldr (fun v acc => Proto.encodeBytesUncond tag v ++ acc) [] rest).length ≤
         (rest.map (fun v => v.length + 22)).sum := ih
@@ -133,13 +128,11 @@ theorem encodeOptMessage_length_le {M : Type} (encodeRaw : M → Bytes) (f : M �
     omega
 theorem encodeRepeatedMessage_length_le {M : Type} (encodeRaw : M → Bytes) (f : M → Nat) (C : Nat)
     (hle : ∀ m, (encodeRaw m).length + 22 ≤ f m + C) (tag : BitVec 32) (ms : List M) :
-    (Proto.encodeRepeatedMessage encodeRaw tag ms).length ≤
-      (ms.map (fun m => f m + C)).sum := by
+    (Proto.encodeRepeatedMessage encodeRaw tag ms).length ≤ (ms.map (fun m => f m + C)).sum := by
   induction ms with
   | nil => simp [Proto.encodeRepeatedMessage]
   | cons m rest ih =>
-    simp only [Proto.encodeRepeatedMessage, List.foldr_cons, List.length_append, List.map_cons,
-      List.sum_cons]
+    simp only [Proto.encodeRepeatedMessage, List.foldr_cons, List.length_append, List.map_cons, List.sum_cons]
     have h1 := encodeMessage_length_le encodeRaw tag m
     have h2 := hle m
     have h3 : (List.foldr (fun m acc => Proto.encodeMessage encodeRaw tag m ++ acc) [] rest).length ≤
@@ -160,8 +153,7 @@ def rawChainEpoch (ep : ChainEpochPB) : Nat := optRaw rawEpochDir ep.send + optR
 @[expose] def rawUcEkSentCt1Received (m : V1State.Unchunked.EkSentCt1Received) : Nat :=
   optRaw rawAuth m.auth + m.dk.length + m.ct1.length
 @[expose] def rawUcNoHeaderReceived (m : V1State.Unchunked.NoHeaderReceived) : Nat := optRaw rawAuth m.auth
-@[expose] def rawUcHeaderReceived (m : V1State.Unchunked.HeaderReceived) : Nat :=
-  optRaw rawAuth m.auth + m.hdr.length
+@[expose] def rawUcHeaderReceived (m : V1State.Unchunked.HeaderReceived) : Nat := optRaw rawAuth m.auth + m.hdr.length
 @[expose] def rawUcCt1Sent (m : V1State.Unchunked.Ct1Sent) : Nat :=
   optRaw rawAuth m.auth + m.hdr.length + m.es.length + m.ct1.length
 @[expose] def rawUcCt1SentEkReceived (m : V1State.Unchunked.Ct1SentEkReceived) : Nat :=
@@ -205,8 +197,7 @@ def rawChainEpoch (ep : ChainEpochPB) : Nat := optRaw rawEpochDir ep.send + optR
 @[expose] def rawVN (m : VersionNegotiationPB) : Nat := m.authKey.length
 @[expose] def rawPqState (m : PqRatchetState) : Nat :=
   optRaw rawVN m.versionNegotiation + optRaw rawChain m.chain + optRaw rawPqInner m.inner
-theorem chainParamsPB_encodeRaw_length_le (m : ChainParamsPB) :
-    (ChainParamsPB.encodeRaw m).length ≤ 44 := by
+theorem chainParamsPB_encodeRaw_length_le (m : ChainParamsPB) : (ChainParamsPB.encodeRaw m).length ≤ 44 := by
   unfold ChainParamsPB.encodeRaw; rw [List.length_append]
   have h1 := encodeUint32Field_length_le 1#32 m.maxJump
   have h2 := encodeUint32Field_length_le 2#32 m.maxOooKeys; omega
@@ -231,8 +222,7 @@ theorem chainEpochPB_encodeRaw_length_le (m : ChainEpochPB) :
     epochDirectionPB_encodeRaw_length_le 1#32 m.send
   have h2 := encodeOptMessage_length_le EpochDirectionPB.encodeRaw rawEpochDir 66
     epochDirectionPB_encodeRaw_length_le 2#32 m.recv; omega
-theorem chainPB_encodeRaw_length_le (m : ChainPB) :
-    (ChainPB.encodeRaw m).length ≤ rawChain m + 154 := by
+theorem chainPB_encodeRaw_length_le (m : ChainPB) : (ChainPB.encodeRaw m).length ≤ rawChain m + 154 := by
   unfold ChainPB.encodeRaw rawChain; simp only [List.length_append]
   have h1 := encodeInt32Field_length_le 1#32 m.direction
   have h2 := encodeUint64Field_length_le 2#32 m.currentEpoch
@@ -426,8 +416,7 @@ theorem innerState_encode_length_le (is : V1State.InnerState) :
   | ct2Sampled v =>
     have h0 := encodeMessage_length_le V1State.Chunked.Ct2Sampled.encodeRaw 11#32 v
     have h1 := chCt2Sampled_encodeRaw_length_le v; dsimp only [V1State.InnerState.encode, rawInnerState]; omega
-theorem v1State_encodeRaw_length_le (m : V1State) :
-    (V1State.encodeRaw m).length ≤ rawV1State m + 400 := by
+theorem v1State_encodeRaw_length_le (m : V1State) : (V1State.encodeRaw m).length ≤ rawV1State m + 400 := by
   unfold V1State.encodeRaw rawV1State
   cases m.innerState with
   | none => simp
@@ -444,8 +433,7 @@ theorem encodeState_length_le_rawPqState (m : PqRatchetState) :
   unfold PqRatchetState.encodeRaw rawPqState; simp only [List.length_append]
   have h1 := encodeOptMessage_length_le VersionNegotiationPB.encodeRaw rawVN 132
     versionNegotiationPB_encodeRaw_length_le 1#32 m.versionNegotiation
-  have h2 := encodeOptMessage_length_le ChainPB.encodeRaw rawChain 154
-    chainPB_encodeRaw_length_le 2#32 m.chain
+  have h2 := encodeOptMessage_length_le ChainPB.encodeRaw rawChain 154 chainPB_encodeRaw_length_le 2#32 m.chain
   cases minner : m.inner with
   | none => simp only [optRaw_none, List.length_nil]; omega
   | some i => simp only [optRaw_some]; have h3 := pqInner_encode_length_le i; omega
@@ -512,42 +500,29 @@ abbrev hwLit (bs : HwBytes) : DY.Bytes := compHwLit bs
 
 @[expose] def aliceLitAgreement (r : ProtocolSetup) (bundle : HwBytes) (ds : List HwBytes) :
     DY.Bytes × HandshakeKeys :=
-  aliceAgreement
-    (hwLit (secretBytes r 0))
-    (hwLit (ds.getD 0 []))
-    (DY.DiffieHellman.dhPk (hwLit (secretBytes r 1)))
-    (DY.DiffieHellman.dhPk (hwLit (secretBytes r 2)))
-    (hwLit (r.opaqueBytes (setupPublic r 6)))
-    (if bundle[4]? = some 1#8 then some (hwLit (slice bundle 10 32)) else none)
-    (hwLit (entropyBytes ds))
+  aliceAgreement (hwLit (secretBytes r 0)) (hwLit (ds.getD 0 [])) (DY.DiffieHellman.dhPk (hwLit (secretBytes r 1)))
+    (DY.DiffieHellman.dhPk (hwLit (secretBytes r 2))) (hwLit (r.opaqueBytes (setupPublic r 6)))
+    (if bundle[4]? = some 1#8 then some (hwLit (slice bundle 10 32)) else none) (hwLit (entropyBytes ds))
 
-abbrev createChainRootBytes (interpretation : ExternInterpretation)
-    (rk theirPk ourSk : HwBytes) : HwBytes :=
+abbrev createChainRootBytes (interpretation : ExternInterpretation) (rk theirPk ourSk : HwBytes) : HwBytes :=
   let F := sha256CompressFunction interpretation
-  TR.hkdfBlock1Bytes F
-    (ByteSpecs.hmacWith F rk (TR.dhAgreeBytes interpretation ourSk theirPk))
-    TR.whisperRatchetBytes
+  TR.hkdfBlock1Bytes F (ByteSpecs.hmacWith F rk (TR.dhAgreeBytes interpretation ourSk theirPk)) TR.whisperRatchetBytes
 
-theorem gamma_createChain_fst (interpretation : ExternInterpretation)
-    (hEq : ExternCryptoLawsHold interpretation)
+theorem gamma_createChain_fst (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (S : OpaqueSymbolSemantics) (g : Ghost) (rk theirPk ourSk : DY.Bytes) :
-    gamma interpretation S g (createChain rk theirPk ourSk).1 =
-      createChainRootBytes interpretation
+    gamma interpretation S g (createChain rk theirPk ourSk).1 = createChainRootBytes interpretation
         (gamma interpretation S g rk)
         (gamma interpretation S g theirPk)
         (gamma interpretation S g ourSk) := by
-  have hcc : (createChain rk theirPk ourSk).1 =
-      hkdfBlock1 (DY.Libsignal.PQXDH.hmac rk (agree theirPk ourSk))
+  have hcc : (createChain rk theirPk ourSk).1 = hkdfBlock1 (DY.Libsignal.PQXDH.hmac rk (agree theirPk ourSk))
         (DY.Libsignal.PQXDH.lit "WhisperRatchet") := rfl
-  rw [hcc, TR.gamma_hkdfBlock1, TR.gamma_hmac,
-      TR.gamma_agree interpretation hEq, TR.gamma_whisperRatchet]
+  rw [hcc, TR.gamma_hkdfBlock1, TR.gamma_hmac, TR.gamma_agree interpretation hEq, TR.gamma_whisperRatchet]
   rfl
 
 theorem gamma_pqxdh_createChain_snd (interpretation : ExternInterpretation)
     (hEq : ExternCryptoLawsHold interpretation)
     (S : OpaqueSymbolSemantics) (g : Ghost) (rk theirPk ourSk : DY.Bytes) :
-    gamma interpretation S g (createChain rk theirPk ourSk).2 =
-      TR.createChainKeyBytes interpretation
+    gamma interpretation S g (createChain rk theirPk ourSk).2 = TR.createChainKeyBytes interpretation
         (gamma interpretation S g rk)
         (gamma interpretation S g theirPk)
         (gamma interpretation S g ourSk) :=
@@ -558,16 +533,14 @@ section RootCreateChainBridge
 open CryptoVerification
 open Proofs.libsignal.Hooks2 (cryptoOf' vec32_toList_of_length_32')
 
-private theorem clampByte_idem_ph (b : BitVec 8) :
-    (b &&& 248#8) &&& 248#8 = b &&& 248#8 := by
+private theorem clampByte_idem_ph (b : BitVec 8) : (b &&& 248#8) &&& 248#8 = b &&& 248#8 := by
   revert b; decide
 
 private theorem clampByte_hi_idem_ph (b : BitVec 8) :
     (((b &&& 127#8) ||| 64#8) &&& 127#8) ||| 64#8 = (b &&& 127#8) ||| 64#8 := by
   revert b; decide
 
-private theorem clampByte_idem_at_ph (i : Nat) (b : BitVec 8) :
-    clampByte i (clampByte i b) = clampByte i b := by
+private theorem clampByte_idem_at_ph (i : Nat) (b : BitVec 8) : clampByte i (clampByte i b) = clampByte i b := by
   unfold clampByte
   split_ifs
   · exact clampByte_idem_ph b
@@ -582,8 +555,7 @@ theorem clamp_clamp (bs : HwBytes) : clamp (clamp bs) = clamp bs := by
     simp only [List.getElem_mapIdx, clampByte_idem_at_ph]
   · simp only [hlen, ↓reduceIte]
 
-private theorem toBEBytes_length_apr (n : Nat) (w : BitVec (8 * n)) :
-    (ByteSpecs.toBEBytes n w).length = n := by
+private theorem toBEBytes_length_apr (n : Nat) (w : BitVec (8 * n)) : (ByteSpecs.toBEBytes n w).length = n := by
   simp [ByteSpecs.toBEBytes]
 
 private theorem shaState_flatMap_length_apr (h : ByteSpecs.ShaState) :
@@ -592,8 +564,7 @@ private theorem shaState_flatMap_length_apr (h : ByteSpecs.ShaState) :
   have h4 : ∀ x : BitVec 32, (ByteSpecs.toBEBytes 4 x).length = 4 := toBEBytes_length_apr 4
   simp [List.length_flatMap, h4, hl]
 
-private theorem nck_length_hmacWith_apr
-    (F : ByteSpecs.ShaState → List (BitVec 8) → ByteSpecs.ShaState)
+private theorem nck_length_hmacWith_apr (F : ByteSpecs.ShaState → List (BitVec 8) → ByteSpecs.ShaState)
     (key msg : List (BitVec 8)) :
     (CryptoGames.HMAC.hmacWith F key msg).length = 32 := by
   unfold CryptoGames.HMAC.hmacWith CryptoGames.HMAC.sha256With
@@ -607,24 +578,19 @@ private theorem extractLsb'_zero_bytesToKey32_cons_ph (b : BitVec 8) (acc : BitV
   have h256 : i < 256 := by omega
   simp [hi, h256]
 
-private theorem extractLsb'_succ_bytesToKey32_cons_ph (b : BitVec 8) (acc : BitVec 256) (j : Nat)
-    (hj : j + 1 < 32) :
-    ((acc <<< 8) ||| b.zeroExtend 256).extractLsb' (8 * (j + 1)) 8 =
-      acc.extractLsb' (8 * j) 8 := by
+private theorem extractLsb'_succ_bytesToKey32_cons_ph (b : BitVec 8) (acc : BitVec 256) (j : Nat) (hj : j + 1 < 32) :
+    ((acc <<< 8) ||| b.zeroExtend 256).extractLsb' (8 * (j + 1)) 8 = acc.extractLsb' (8 * j) 8 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and,
-    BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
+  simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
   have h1 : ¬ (8 * (j + 1) + i < 8) := by omega
   have h2 : 8 * (j + 1) + i < 256 := by omega
   have h3 : 8 * (j + 1) + i - 8 = 8 * j + i := by omega
   have hb : b.getLsbD (8 * (j + 1) + i) = false := by
     unfold BitVec.getLsbD
-    exact Nat.testBit_lt_two_pow
-      (lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
+    exact Nat.testBit_lt_two_pow (lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
   simp [h1, h2, h3, hb]
 
-private theorem extractLsb'_bytesToKey32_ph (bs : List (BitVec 8)) (j : Nat)
-    (hj : j < bs.length) (h32 : j < 32) :
+private theorem extractLsb'_bytesToKey32_ph (bs : List (BitVec 8)) (j : Nat) (hj : j < bs.length) (h32 : j < 32) :
     (bytesToKey32 bs).extractLsb' (8 * j) 8 = bs[j] := by
   induction bs generalizing j with
   | nil => simp at hj
@@ -662,8 +628,7 @@ private theorem hkdf_64_whisperRatchet_ph (F : ShaCompress) (salt : Salt) (ikm :
   · rw [h64, List.take_left' ht1_len]
   · rw [h64, List.drop_left' ht1_len, List.take_of_length_le (by omega)]
 
-private theorem clampScalar_toList_cons32_ph
-    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15
+private theorem clampScalar_toList_cons32_ph (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15
      b16 b17 b18 b19 b20 b21 b22 b23 b24 b25 b26 b27 b28 b29 b30 b31 : BitVec 8)
     (hl : [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15,
            b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31].length = 32) :
@@ -673,8 +638,7 @@ private theorem clampScalar_toList_cons32_ph
        b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30,
        (b31 &&& 0x7f#8) ||| 0x40#8] := rfl
 
-private theorem clamp_cons32_ph
-    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15
+private theorem clamp_cons32_ph (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15
      b16 b17 b18 b19 b20 b21 b22 b23 b24 b25 b26 b27 b28 b29 b30 b31 : BitVec 8) :
     clamp [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15,
            b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31] =
@@ -703,15 +667,11 @@ private theorem clampScalar_idem_ph (v : List.Vector (BitVec 8) 32) :
   change (Ratchet.clampScalar (Ratchet.clampScalar v)).toList = (Ratchet.clampScalar v).toList
   rw [clampScalar_toList_eq_clamp_toList_ph, clampScalar_toList_eq_clamp_toList_ph, clamp_clamp]
 
-theorem rootCreateChain_eq_gamma_createChain_aliceLit
-    (interpretation : ExternInterpretation)
-    (hEq : ExternCryptoLawsHold interpretation)
-    (r : ProtocolSetup) (bundle : HwBytes) (ds : List HwBytes)
+theorem rootCreateChain_eq_gamma_createChain_aliceLit (interpretation : ExternInterpretation)
+    (hEq : ExternCryptoLawsHold interpretation) (r : ProtocolSetup) (bundle : HwBytes) (ds : List HwBytes)
     {E D : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block}
-    (rkBytes : HwBytes) (theirRatchetKey : PublicKey)
-    (ephACoins : List.Vector (BitVec 8) 32)
-    (rk1 : RootKey) (ck1 : ChainKey)
-    (hrk : rkBytes = gamma interpretation (compSemOf interpretation r)
+    (rkBytes : HwBytes) (theirRatchetKey : PublicKey) (ephACoins : List.Vector (BitVec 8) 32)
+    (rk1 : RootKey) (ck1 : ChainKey) (hrk : rkBytes = gamma interpretation (compSemOf interpretation r)
       { σ := fun _ _ => [], addr := fun _ => [] }
       (aliceLitAgreement r bundle ds).2.rk)
     (hrk_len : rkBytes.length = 32)
@@ -722,9 +682,7 @@ theorem rootCreateChain_eq_gamma_createChain_aliceLit
     let S := compSemOf interpretation r
     let g0 : Ghost := { σ := fun _ _ => [], addr := fun _ => [] }
     let agr0 := aliceLitAgreement r bundle ds
-    let ccSym := createChain agr0.2.rk
-      (DY.DiffieHellman.dhPk (hwLit (secretBytes r 2)))
-      (hwLit (ds.getD 33 []))
+    let ccSym := createChain agr0.2.rk (DY.DiffieHellman.dhPk (hwLit (secretBytes r 2))) (hwLit (ds.getD 33 []))
     ck1.index = 0#32 ∧
     keyToBytes32 rk1 = gamma interpretation S g0 ccSym.1 ∧
     keyToBytes32 ck1.key = gamma interpretation S g0 ccSym.2 := by
@@ -740,39 +698,31 @@ theorem rootCreateChain_eq_gamma_createChain_aliceLit
   let dhBytes := ((cryptoOf' interpretation E D).X
     (Ratchet.clampScalar (⟨Ratchet.clampScalar ephACoins⟩ : PrivateKey).bytes)
     theirRatchetKey.bytes).toList
-  obtain ⟨_, htake1, htake2⟩ :=
-    hkdf_64_whisperRatchet_ph F (Ratchet.rootSalt (bytesToKey32 rkBytes)) dhBytes
-  have hdh_eq : dhBytes =
-      TR.dhAgreeBytes interpretation (ds.getD 33 [])
+  obtain ⟨_, htake1, htake2⟩ := hkdf_64_whisperRatchet_ph F (Ratchet.rootSalt (bytesToKey32 rkBytes)) dhBytes
+  have hdh_eq : dhBytes = TR.dhAgreeBytes interpretation (ds.getD 33 [])
         (pubBytes interpretation (secretBytes r 2)) := by
     dsimp only [dhBytes, cryptoOf', TR.dhAgreeBytes]
-    have hlen := hEq.x25519_agreement_length
-      (Ratchet.clampScalar (Ratchet.clampScalar ephACoins)).toList
+    have hlen := hEq.x25519_agreement_length (Ratchet.clampScalar (Ratchet.clampScalar ephACoins)).toList
       theirRatchetKey.bytes.toList
     rw [vec32_toList_of_length_32' _ hlen, clampScalar_idem_ph, heph, htheir]
-  have hprk_eq :
-      hkdfExtract F (Ratchet.rootSalt (bytesToKey32 rkBytes)) dhBytes =
+  have hprk_eq : hkdfExtract F (Ratchet.rootSalt (bytesToKey32 rkBytes)) dhBytes =
         ByteSpecs.hmacWith F rkBytes dhBytes := by
     dsimp only [hkdfExtract, Ratchet.rootSalt, Option.getD]
     change CryptoGames.HMAC.hmacWith F (keyToBytes32 (bytesToKey32 rkBytes)) dhBytes = _
     rw [keyToBytes32_bytesToKey32_ph rkBytes hrk_len]
-    rfl
   have hwr : Ratchet.whisperRatchetInfo = TR.whisperRatchetBytes := by decide
   refine ⟨rfl, ?_, ?_⟩
-  · have hrk_bytes :
-        keyToBytes32 (Ratchet.rootKdf F (bytesToKey32 rkBytes) dhBytes).1 =
+  · have hrk_bytes : keyToBytes32 (Ratchet.rootKdf F (bytesToKey32 rkBytes) dhBytes).1 =
           CryptoGames.HMAC.hmacWith F (hkdfExtract F (Ratchet.rootSalt (bytesToKey32 rkBytes)) dhBytes)
             ([] ++ Ratchet.whisperRatchetInfo ++ [1#8]) := by
       dsimp only [Ratchet.rootKdf]
       rw [htake1, keyToBytes32_bytesToKey32_ph _ (nck_length_hmacWith_apr F _ _)]
     change keyToBytes32 (Ratchet.rootKdf F (bytesToKey32 rkBytes) dhBytes).1 = _
     dsimp only [ccSym]
-    rw [hrk_bytes, hprk_eq, hdh_eq, List.nil_append, hwr,
-        gamma_createChain_fst interpretation hEq S g0,
+    rw [hrk_bytes, hprk_eq, hdh_eq, List.nil_append, hwr, gamma_createChain_fst interpretation hEq S g0,
         ← hrk, TR.gamma_dhPk, gamma_hwLit, gamma_hwLit]
     rfl
-  · have hck_bytes :
-        keyToBytes32 (Ratchet.rootKdf F (bytesToKey32 rkBytes) dhBytes).2 =
+  · have hck_bytes : keyToBytes32 (Ratchet.rootKdf F (bytesToKey32 rkBytes) dhBytes).2 =
           CryptoGames.HMAC.hmacWith F (hkdfExtract F (Ratchet.rootSalt (bytesToKey32 rkBytes)) dhBytes)
             (CryptoGames.HMAC.hmacWith F (hkdfExtract F (Ratchet.rootSalt (bytesToKey32 rkBytes)) dhBytes)
               ([] ++ Ratchet.whisperRatchetInfo ++ [1#8]) ++ Ratchet.whisperRatchetInfo ++ [2#8]) := by

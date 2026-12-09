@@ -35,7 +35,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 abbrev stdioPrintAtom : CodeAtom := rNvNtNtCsiKaSbYLw9fL_3std2io5stdio6_printAtom
@@ -210,17 +210,7 @@ def stdioPrintReadySpec (pl : LinkPlacement) (templatePtr argsPtr tp tid : BitVe
     ptsToU32 (stdoutGlobalAddr pl + 8#64) .full 0#32 ∗
     ptsToU32 (stdoutGlobalAddr pl + 12#64) .full 0#32 ∗ fmtPost
 
-theorem stdioPrintReadySpec_frameX16 (pl : LinkPlacement) (templatePtr argsPtr tp tid : BitVec 64)
-    (dqCap dqOnce dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (fmtNeed : Nat) (fmtPre fmtPost : SepProp) :
-    (stdioPrintReadySpec pl templatePtr argsPtr tp tid dqCap dqOnce dqTp dqTid dqLse lseFlag
-      fmtNeed fmtPre fmtPost).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdioPrintReadySpec_frameX30 (pl : LinkPlacement) (templatePtr argsPtr tp tid : BitVec 64)
-    (dqCap dqOnce dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (fmtNeed : Nat) (fmtPre fmtPost : SepProp) :
-    (stdioPrintReadySpec pl templatePtr argsPtr tp tid dqCap dqOnce dqTp dqTid dqLse lseFlag
-      fmtNeed fmtPre fmtPost).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdioPrintReadySpec
 
 private theorem reaches_bind_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {rc : MachineRegs} {P R : SepProp} {post : BitVec 64 → SepProp}
@@ -399,23 +389,7 @@ def stdioPrintFirstSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
     tpidrOwn dqTp tp ∗ ptsToU64 (tp + currentThreadIdTlsOff pl) dqTid tid ∗
     ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗ fmtPost
 
-theorem stdioPrintFirstSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (templatePtr argsPtr tp tid : BitVec 64)
-    (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (physAvail slotsAvail allocStackNeed fmtNeed : Nat)
-    (outBuf : List (BitVec 8)) (fmtPre fmtPost : SepProp) :
-    (stdioPrintFirstSpec pl m templatePtr argsPtr tp tid dqCap dqTp dqTid dqLse lseFlag
-      physAvail slotsAvail allocStackNeed fmtNeed outBuf fmtPre fmtPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdioPrintFirstSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (templatePtr argsPtr tp tid : BitVec 64)
-    (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (physAvail slotsAvail allocStackNeed fmtNeed : Nat)
-    (outBuf : List (BitVec 8)) (fmtPre fmtPost : SepProp) :
-    (stdioPrintFirstSpec pl m templatePtr argsPtr tp tid dqCap dqTp dqTid dqLse lseFlag
-      physAvail slotsAvail allocStackNeed fmtNeed outBuf fmtPre fmtPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdioPrintFirstSpec
 
 private theorem reaches_split_stdoutGlobal_rwInit {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {pc : BitVec 64} {P R : SepProp} {post : BitVec 64 → SepProp}

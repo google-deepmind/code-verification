@@ -18,7 +18,7 @@ public import LibsignalBinary.Proofs.Spqr.PoolAlloc1 -- proof-setup: allow-publi
 public import LibsignalBinary.Proofs.Spqr.PoolAlloc3a1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.PolyCodecIntoPbBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.PolyCodecEncIntoPbBase -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Common.CarbonHoareBase
+import LibsignalBinary.Proofs.Common.AtomSepHoareBase
 import LibsignalBinary.Proofs.Spqr.Defs
 import LibsignalBinary.Proofs.Spqr.PolyBase
 import LibsignalBinary.Proofs.Spqr.PolyDropBase
@@ -50,16 +50,16 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.PoolAlloc3d
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Entails GName
   ptsToUninit sepConj_mono sepConj_mono_right sepExists_intro sepExists_elim
   pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngBlock)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open CryptoVerification.LibsignalSpqrV1 (PolyDecoder PolyEncoder)
-open LibsignalBinary.Proofs.Common.CarbonHoareBase (keep_pure)
+open LibsignalBinary.Proofs.Common.AtomSepHoareBase (keep_pure)
 open LibsignalBinary.Proofs.Spqr.Defs (
   PolyDecoderOwn PolyEncoderOwn
 )
@@ -280,8 +280,8 @@ private theorem polyEncoderOwn_reqs_len16 (block : BitVec 64 → Nat → SepProp
   | points pts =>
     dsimp only
     refine Entails.trans (by sep_perm : _ ⊢ ⌜pts.length = 16⌝ ∗
-      (Carbon.ptsTo (selfPtr + 4#64) .full pad0 ∗ Carbon.ptsToU32 (selfPtr + 392#64) .full enc.idx ∗
-        Carbon.ptsTo (selfPtr + 396#64) .full pad1 ∗ Carbon.ptsToU32 selfPtr .full 0#32 ∗
+      (AtomSep.ptsTo (selfPtr + 4#64) .full pad0 ∗ AtomSep.ptsToU32 (selfPtr + 392#64) .full enc.idx ∗
+        AtomSep.ptsTo (selfPtr + 396#64) .full pad1 ∗ AtomSep.ptsToU32 selfPtr .full 0#32 ∗
         Defs.PointSliceOwn block (selfPtr + 8#64) .full pts))
       (pure_sepConj_elim_left fun hl => ?_)
     refine pure_sepConj_intro_left (by simp [hl]) ?_
@@ -292,8 +292,8 @@ private theorem polyEncoderOwn_reqs_len16 (block : BitVec 64 → Nat → SepProp
   | polys polys =>
     dsimp only
     refine Entails.trans (by sep_perm : _ ⊢ ⌜polys.length = 16⌝ ∗
-      (Carbon.ptsTo (selfPtr + 4#64) .full pad0 ∗ Carbon.ptsToU32 (selfPtr + 392#64) .full enc.idx ∗
-        Carbon.ptsTo (selfPtr + 396#64) .full pad1 ∗ Carbon.ptsToU32 selfPtr .full 1#32 ∗
+      (AtomSep.ptsTo (selfPtr + 4#64) .full pad0 ∗ AtomSep.ptsToU32 (selfPtr + 392#64) .full enc.idx ∗
+        AtomSep.ptsTo (selfPtr + 396#64) .full pad1 ∗ AtomSep.ptsToU32 selfPtr .full 1#32 ∗
         Defs.PolySliceOwn block (selfPtr + 8#64) .full polys))
       (pure_sepConj_elim_left fun hl => ?_)
     refine pure_sepConj_intro_left (by simp [hl]) ?_

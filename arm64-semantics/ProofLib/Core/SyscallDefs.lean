@@ -31,7 +31,7 @@ abbrev SIGABRT_BIT : BitVec 64 := SIGABRT_MASK
 
 end Arm64
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 
@@ -366,6 +366,61 @@ theorem maxVmaBytes_pos (g : VaGranularity) : 0 < g.maxVmaBytes := by
 theorem maxVmaBytes_le_2_36 (g : VaGranularity) : g.maxVmaBytes ≤ 2 ^ 36 := by
   cases g <;> decide
 
+/-- Maximum page-aligned virtual-address mapping size supported by a `.mib64` multi-slot
+    (`6`-slot) anonymous `mmap` / `mremap` (`256 MiB + 128 KiB`). -/
+def mib64LargeMaxVmaBytes : Nat := 2 ^ 28 + 2 ^ 17
+
+/-- Minimum free `.mib64` VA-slot reserve guaranteeing an unmapped `mib64LargeMaxVmaBytes`
+    (`256 MiB + 128 KiB`) window in `[2 ^ 38, 2 ^ 48)`. Leaves up to `1,675,400` live VA slots
+    (`837,700` standard `2`-slot VMAs) available alongside simultaneous `256 MiB + 128 KiB`
+    mappings. -/
+def mib64LargeVaReserve : Nat := 2514600
+
+/-- Maximum page-aligned virtual-address mapping size supported at granularity `g`, including
+    multi-slot large `mmap` / `mremap` mappings up to `256 MiB + 128 KiB` on `.mib64`. -/
+abbrev maxLargeVmaBytes : VaGranularity → Nat
+  | .mib64 => mib64LargeMaxVmaBytes
+  | g      => g.maxVmaBytes
+
+/-- Minimum free VA-slot reserve required before mapping `size` bytes at granularity `g` (`0` for
+    standard `≤ g.maxVmaBytes` mappings, `mib64LargeVaReserve` for `.mib64` multi-slot mappings
+    with `g.maxVmaBytes < size ≤ mib64LargeMaxVmaBytes`). -/
+abbrev largeMmapReserve (g : VaGranularity) (size : Nat) : Nat :=
+  match g with
+  | .mib64 => if size ≤ g.maxVmaBytes then 0 else mib64LargeVaReserve
+  | _      => 0
+
+theorem maxVmaBytes_le_maxLargeVmaBytes (g : VaGranularity) :
+    g.maxVmaBytes ≤ g.maxLargeVmaBytes := by
+  cases g <;> decide
+
+theorem slotBytes_le_maxLargeVmaBytes (g : VaGranularity) :
+    g.slotBytes ≤ g.maxLargeVmaBytes := by
+  cases g <;> decide
+
+theorem maxLargeVmaBytes_le_2_36 (g : VaGranularity) :
+    g.maxLargeVmaBytes ≤ 2 ^ 36 := by
+  cases g <;> decide
+
 end VaGranularity
 
-end Carbon
+/-- Redeemable `vmaTokenAt g` VA-slot weight (`2` everywhere except `.mib64` multi-slot mappings
+    exceeding `64 MiB`, where it is `6`). Definitionally `2` for every `g ≠ .mib64`. -/
+abbrev vmaTokenSlotCost (g : VaGranularity) (sz : Nat) : Nat :=
+  match g with
+  | .mib64 => if sz ≤ 2 ^ 26 then 2 else 6
+  | _      => 2
+
+theorem vmaTokenSlotCost_ge_two (g : VaGranularity) (sz : Nat) :
+    2 ≤ vmaTokenSlotCost g sz := by
+  cases g with
+  | mib64 => dsimp only [vmaTokenSlotCost]; split <;> omega
+  | gib64 | gib2 | gib1 | mib512 | mib256 => exact Nat.le_refl 2
+
+theorem vmaTokenSlotCost_mono (g : VaGranularity) {a b : Nat} (hab : a ≤ b) :
+    vmaTokenSlotCost g a ≤ vmaTokenSlotCost g b := by
+  cases g with
+  | mib64 => dsimp only [vmaTokenSlotCost]; split <;> split <;> omega
+  | gib64 | gib2 | gib1 | mib512 | mib256 => exact Nat.le_refl 2
+
+end AtomSep

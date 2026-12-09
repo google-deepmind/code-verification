@@ -27,59 +27,59 @@ namespace Arm64.Testing.Regression.SyscallFamilies
 
 open Arm64
 
-/-- Reference 32-syscall `if`/`else if` dispatch corresponding to `Syscall.standard`. -/
-def legacyExecSyscall (s : State) : State :=
+/-- Reference 32-syscall relational `if`/`else if` dispatch corresponding to `Syscall.standard`. -/
+def legacySyscallRel (s s' : State) : Prop :=
   let nr := s.readReg64 Reg.x8
-  if nr == SYS_IOCTL then execIoctl s
-  else if nr == SYS_OPENAT then execOpenat s
-  else if nr == SYS_CLOSE then execClose s
-  else if nr == SYS_LSEEK then execLseek s
-  else if nr == SYS_READ then execReadCommon s false
-  else if nr == SYS_WRITE then execWrite s
-  else if nr == SYS_READV then execReadv s
-  else if nr == SYS_WRITEV then execWritev s
-  else if nr == SYS_PREAD64 then execReadCommon s true
-  else if nr == SYS_PPOLL then execPpoll s
-  else if nr == SYS_FSTAT then execFstat s
-  else if nr == SYS_CLOCK_GETTIME then execClockGettime s
-  else if nr == SYS_BRK then execBrk s
-  else if nr == SYS_MUNMAP then execMunmap s
-  else if nr == SYS_MREMAP then execMremap s
-  else if nr == SYS_MMAP then execMmap s
-  else if nr == SYS_MPROTECT then execMprotect s
-  else if nr == SYS_MADVISE then execMadvise s
-  else if nr == SYS_GETRANDOM then execGetrandom s
+  if nr == SYS_IOCTL then SvcRel.ofFn execIoctl s s'
+  else if nr == SYS_OPENAT then SvcRel.ofFn execOpenat s s'
+  else if nr == SYS_CLOSE then SvcRel.ofFn execClose s s'
+  else if nr == SYS_LSEEK then SvcRel.ofFn execLseek s s'
+  else if nr == SYS_READ then SvcRel.ofFn (fun s => execReadCommon s false) s s'
+  else if nr == SYS_WRITE then SvcRel.ofFn execWrite s s'
+  else if nr == SYS_READV then SvcRel.ofFn execReadv s s'
+  else if nr == SYS_WRITEV then SvcRel.ofFn execWritev s s'
+  else if nr == SYS_PREAD64 then SvcRel.ofFn (fun s => execReadCommon s true) s s'
+  else if nr == SYS_PPOLL then SvcRel.ofFn execPpoll s s'
+  else if nr == SYS_FSTAT then SvcRel.ofFn execFstat s s'
+  else if nr == SYS_CLOCK_GETTIME then execClockGettimeRel s s'
+  else if nr == SYS_BRK then SvcRel.ofFn execBrk s s'
+  else if nr == SYS_MUNMAP then SvcRel.ofFn execMunmap s s'
+  else if nr == SYS_MREMAP then execMremapRel s s'
+  else if nr == SYS_MMAP then execMmapRel s s'
+  else if nr == SYS_MPROTECT then SvcRel.ofFn execMprotect s s'
+  else if nr == SYS_MADVISE then SvcRel.ofFn execMadvise s s'
+  else if nr == SYS_GETRANDOM then execGetrandomRel s s'
   else if nr == SYS_EXIT || nr == SYS_EXIT_GROUP then
-    s.setStatus (.Exited (s.readReg64 Reg.x0))
-  else if nr == SYS_SET_TID_ADDRESS then execSetTidAddress s
-  else if nr == SYS_FUTEX then execFutex s
-  else if nr == SYS_SCHED_GETAFFINITY then execSchedGetaffinity s
-  else if nr == SYS_FCNTL then execFcntl s
-  else if nr == SYS_GETPID || nr == SYS_GETTID then execGetpid s
-  else if nr == SYS_SIGALTSTACK then execSigaltstack s
-  else if nr == SYS_RT_SIGPROCMASK then execRtSigprocmask s
-  else if nr == SYS_RT_SIGACTION then execRtSigaction s
-  else if nr == SYS_TKILL then execTkill s
-  else if nr == SYS_TGKILL then execTgkill s
+    SvcRel.ofFn execExit s s'
+  else if nr == SYS_SET_TID_ADDRESS then SvcRel.ofFn execSetTidAddress s s'
+  else if nr == SYS_FUTEX then SvcRel.ofFn execFutex s s'
+  else if nr == SYS_SCHED_GETAFFINITY then execSchedGetaffinityRel s s'
+  else if nr == SYS_FCNTL then SvcRel.ofFn execFcntl s s'
+  else if nr == SYS_GETPID || nr == SYS_GETTID then SvcRel.ofFn execGetpid s s'
+  else if nr == SYS_SIGALTSTACK then SvcRel.ofFn execSigaltstack s s'
+  else if nr == SYS_RT_SIGPROCMASK then SvcRel.ofFn execRtSigprocmask s s'
+  else if nr == SYS_RT_SIGACTION then SvcRel.ofFn execRtSigaction s s'
+  else if nr == SYS_TKILL then SvcRel.ofFn execTkill s s'
+  else if nr == SYS_TGKILL then SvcRel.ofFn execTgkill s s'
   else
-    s.setStatus (.Exception "unmodeled syscall (svc)")
+    s' = s.setStatus (.Exception "unmodeled syscall (svc)")
 
 private theorem ne_beq_false {a b : BitVec 64} (h : a ≠ b) :
     (a == b) = false ∧ (b == a) = false :=
   ⟨beq_eq_false_iff_ne.mpr h, beq_eq_false_iff_ne.mpr h.symm⟩
 
-private theorem dispatch_standard_eq_ite (s : State) (nr : BitVec 64)
-    (f_readCommon : State → Bool → State)
+private theorem dispatch_standard_eq_ite (s s' : State) (nr : BitVec 64)
+    (f_readCommon : Bool → Syscall.SyscallRel)
     (f_write f_readv f_writev f_exit f_fcntl f_ioctl f_openat f_close f_lseek f_fstat f_ppoll
      f_brk f_munmap f_mremap f_mmap f_mprotect f_madvise f_tkill f_tgkill f_sigaltstack
      f_rtSigaction f_rtSigprocmask f_clockGettime f_getrandom
-     f_setTidAddress f_futex f_schedGetaffinity f_getpid f_unmodeled : State → State) :
+     f_setTidAddress f_futex f_schedGetaffinity f_getpid f_unmodeled : Syscall.SyscallRel) :
     (match
-      ([(SYS_READ, fun s => f_readCommon s false), (SYS_WRITE, f_write),
+      ([(SYS_READ, f_readCommon false), (SYS_WRITE, f_write),
         (SYS_READV, f_readv), (SYS_WRITEV, f_writev),
         (SYS_EXIT, f_exit), (SYS_EXIT_GROUP, f_exit)] ++
        [(SYS_FCNTL, f_fcntl), (SYS_IOCTL, f_ioctl), (SYS_OPENAT, f_openat), (SYS_CLOSE, f_close),
-        (SYS_LSEEK, f_lseek), (SYS_PREAD64, fun s => f_readCommon s true), (SYS_FSTAT, f_fstat)] ++
+        (SYS_LSEEK, f_lseek), (SYS_PREAD64, f_readCommon true), (SYS_FSTAT, f_fstat)] ++
        [(SYS_PPOLL, f_ppoll)] ++
        [(SYS_BRK, f_brk), (SYS_MUNMAP, f_munmap), (SYS_MREMAP, f_mremap), (SYS_MMAP, f_mmap),
         (SYS_MPROTECT, f_mprotect), (SYS_MADVISE, f_madvise)] ++
@@ -90,39 +90,39 @@ private theorem dispatch_standard_eq_ite (s : State) (nr : BitVec 64)
        [(SYS_SET_TID_ADDRESS, f_setTidAddress), (SYS_FUTEX, f_futex),
         (SYS_SCHED_GETAFFINITY, f_schedGetaffinity),
         (SYS_GETPID, f_getpid), (SYS_GETTID, f_getpid)]).find? (·.1 == nr) with
-     | some (_, h) => h s
-     | none        => f_unmodeled s) =
-    (if nr == SYS_IOCTL then f_ioctl s
-     else if nr == SYS_OPENAT then f_openat s
-     else if nr == SYS_CLOSE then f_close s
-     else if nr == SYS_LSEEK then f_lseek s
-     else if nr == SYS_READ then f_readCommon s false
-     else if nr == SYS_WRITE then f_write s
-     else if nr == SYS_READV then f_readv s
-     else if nr == SYS_WRITEV then f_writev s
-     else if nr == SYS_PREAD64 then f_readCommon s true
-     else if nr == SYS_PPOLL then f_ppoll s
-     else if nr == SYS_FSTAT then f_fstat s
-     else if nr == SYS_CLOCK_GETTIME then f_clockGettime s
-     else if nr == SYS_BRK then f_brk s
-     else if nr == SYS_MUNMAP then f_munmap s
-     else if nr == SYS_MREMAP then f_mremap s
-     else if nr == SYS_MMAP then f_mmap s
-     else if nr == SYS_MPROTECT then f_mprotect s
-     else if nr == SYS_MADVISE then f_madvise s
-     else if nr == SYS_GETRANDOM then f_getrandom s
-     else if nr == SYS_EXIT || nr == SYS_EXIT_GROUP then f_exit s
-     else if nr == SYS_SET_TID_ADDRESS then f_setTidAddress s
-     else if nr == SYS_FUTEX then f_futex s
-     else if nr == SYS_SCHED_GETAFFINITY then f_schedGetaffinity s
-     else if nr == SYS_FCNTL then f_fcntl s
-     else if nr == SYS_GETPID || nr == SYS_GETTID then f_getpid s
-     else if nr == SYS_SIGALTSTACK then f_sigaltstack s
-     else if nr == SYS_RT_SIGPROCMASK then f_rtSigprocmask s
-     else if nr == SYS_RT_SIGACTION then f_rtSigaction s
-     else if nr == SYS_TKILL then f_tkill s
-     else if nr == SYS_TGKILL then f_tgkill s
-     else f_unmodeled s) := by
+     | some (_, h) => h s s'
+     | none        => f_unmodeled s s') =
+    (if nr == SYS_IOCTL then f_ioctl s s'
+     else if nr == SYS_OPENAT then f_openat s s'
+     else if nr == SYS_CLOSE then f_close s s'
+     else if nr == SYS_LSEEK then f_lseek s s'
+     else if nr == SYS_READ then f_readCommon false s s'
+     else if nr == SYS_WRITE then f_write s s'
+     else if nr == SYS_READV then f_readv s s'
+     else if nr == SYS_WRITEV then f_writev s s'
+     else if nr == SYS_PREAD64 then f_readCommon true s s'
+     else if nr == SYS_PPOLL then f_ppoll s s'
+     else if nr == SYS_FSTAT then f_fstat s s'
+     else if nr == SYS_CLOCK_GETTIME then f_clockGettime s s'
+     else if nr == SYS_BRK then f_brk s s'
+     else if nr == SYS_MUNMAP then f_munmap s s'
+     else if nr == SYS_MREMAP then f_mremap s s'
+     else if nr == SYS_MMAP then f_mmap s s'
+     else if nr == SYS_MPROTECT then f_mprotect s s'
+     else if nr == SYS_MADVISE then f_madvise s s'
+     else if nr == SYS_GETRANDOM then f_getrandom s s'
+     else if nr == SYS_EXIT || nr == SYS_EXIT_GROUP then f_exit s s'
+     else if nr == SYS_SET_TID_ADDRESS then f_setTidAddress s s'
+     else if nr == SYS_FUTEX then f_futex s s'
+     else if nr == SYS_SCHED_GETAFFINITY then f_schedGetaffinity s s'
+     else if nr == SYS_FCNTL then f_fcntl s s'
+     else if nr == SYS_GETPID || nr == SYS_GETTID then f_getpid s s'
+     else if nr == SYS_SIGALTSTACK then f_sigaltstack s s'
+     else if nr == SYS_RT_SIGPROCMASK then f_rtSigprocmask s s'
+     else if nr == SYS_RT_SIGACTION then f_rtSigaction s s'
+     else if nr == SYS_TKILL then f_tkill s s'
+     else if nr == SYS_TGKILL then f_tgkill s s'
+     else f_unmodeled s s') := by
   by_cases h1 : nr = SYS_IOCTL
   · subst h1; rfl
   · by_cases h2 : nr = SYS_OPENAT
@@ -224,21 +224,28 @@ private theorem dispatch_standard_eq_ite (s : State) (nr : BitVec 64)
                                                                     (ne_beq_false h27).1, (ne_beq_false h27).2]
                                                                 rfl
 
-/-- `Syscall.standard` agrees on every `State` with the 32-way `legacyExecSyscall` dispatch. -/
-theorem standard_eq_legacyExecSyscall (s : State) :
-    Syscall.standard s = legacyExecSyscall s :=
-  dispatch_standard_eq_ite s (s.readReg64 Reg.x8) execReadCommon execWrite execReadv execWritev execExit execFcntl
-    execIoctl execOpenat execClose execLseek execFstat execPpoll execBrk execMunmap execMremap
-    execMmap execMprotect execMadvise execTkill execTgkill execSigaltstack execRtSigaction
-    execRtSigprocmask execClockGettime execGetrandom execSetTidAddress execFutex execSchedGetaffinity
-    execGetpid (fun s => s.setStatus (.Exception "unmodeled syscall (svc)"))
+/-- `Syscall.standard` agrees on every `(s, s')` with the 32-way `legacySyscallRel` dispatch. -/
+theorem standard_eq_legacySyscallRel (s s' : State) :
+    Syscall.standard s s' = legacySyscallRel s s' :=
+  dispatch_standard_eq_ite s s' (s.readReg64 Reg.x8)
+    (fun b => SvcRel.ofFn (fun s => execReadCommon s b))
+    (SvcRel.ofFn execWrite) (SvcRel.ofFn execReadv)
+    (SvcRel.ofFn execWritev) (SvcRel.ofFn execExit)
+    (SvcRel.ofFn execFcntl) (SvcRel.ofFn execIoctl)
+    (SvcRel.ofFn execOpenat) (SvcRel.ofFn execClose)
+    (SvcRel.ofFn execLseek) (SvcRel.ofFn execFstat)
+    (SvcRel.ofFn execPpoll) (SvcRel.ofFn execBrk)
+    (SvcRel.ofFn execMunmap) execMremapRel execMmapRel
+    (SvcRel.ofFn execMprotect) (SvcRel.ofFn execMadvise)
+    (SvcRel.ofFn execTkill) (SvcRel.ofFn execTgkill)
+    (SvcRel.ofFn execSigaltstack) (SvcRel.ofFn execRtSigaction)
+    (SvcRel.ofFn execRtSigprocmask) execClockGettimeRel execGetrandomRel
+    (SvcRel.ofFn execSetTidAddress) (SvcRel.ofFn execFutex)
+    execSchedGetaffinityRel (SvcRel.ofFn execGetpid)
+    (SvcRel.ofFn (fun s => s.setStatus (.Exception "unmodeled syscall (svc)")))
 
-theorem standard_eq_legacyExecSyscall_fun : Syscall.standard = legacyExecSyscall :=
-  funext standard_eq_legacyExecSyscall
-
-theorem execSyscall_eq_legacyExecSyscall (s : State) :
-    execSyscall s = legacyExecSyscall s :=
-  standard_eq_legacyExecSyscall s
+theorem standard_eq_legacySyscallRel_fun : Syscall.standard = legacySyscallRel :=
+  funext fun s => funext fun s' => standard_eq_legacySyscallRel s s'
 
 /-- Linux AArch64 syscall numbers for `ppoll` (`73`), `brk` (`214`), `mremap` (`216`), and
     `mmap` (`222`). -/
@@ -247,56 +254,56 @@ theorem allocator_and_poll_nr_values :
   ⟨rfl, rfl, rfl, rfl⟩
 
 /-- `Syscall.stdioCli` traps fail-closed on `__NR_mmap` (`222#64`). -/
-theorem stdioCli_traps_mmap (s : State) (h : s.readReg64 Reg.x8 = 222#64) :
-    Syscall.stdioCli s = s.setStatus (.Exception "unmodeled syscall (svc)") := by
-  rw [show Syscall.stdioCli s = Syscall.dispatch Syscall.stdioTable s from rfl]
+theorem stdioCli_traps_mmap (s s' : State) (h : s.readReg64 Reg.x8 = 222#64) :
+    Syscall.stdioCli s s' = (s' = s.setStatus (.Exception "unmodeled syscall (svc)")) := by
+  rw [show Syscall.stdioCli s s' = Syscall.dispatch Syscall.stdioTable s s' from rfl]
   simp [Syscall.stdioTable, Syscall.dispatch, List.find?, h,
     SYS_READ, SYS_WRITE, SYS_READV, SYS_WRITEV, SYS_EXIT, SYS_EXIT_GROUP]
 
 /-- `Syscall.fileIo` traps fail-closed on `__NR_mmap` (`222#64`). -/
-theorem fileIo_traps_mmap (s : State) (h : s.readReg64 Reg.x8 = 222#64) :
-    Syscall.fileIo s = s.setStatus (.Exception "unmodeled syscall (svc)") := by
-  rw [show Syscall.fileIo s = Syscall.dispatch Syscall.fileIoTable s from rfl]
+theorem fileIo_traps_mmap (s s' : State) (h : s.readReg64 Reg.x8 = 222#64) :
+    Syscall.fileIo s s' = (s' = s.setStatus (.Exception "unmodeled syscall (svc)")) := by
+  rw [show Syscall.fileIo s s' = Syscall.dispatch Syscall.fileIoTable s s' from rfl]
   simp [Syscall.fileIoTable, Syscall.stdioTable, Syscall.fileIoOnlyTable,
     Syscall.dispatch, List.find?, h, SYS_READ, SYS_WRITE, SYS_READV, SYS_WRITEV, SYS_EXIT, SYS_EXIT_GROUP,
     SYS_OPENAT, SYS_CLOSE, SYS_LSEEK, SYS_PREAD64,
     SYS_FSTAT, SYS_FCNTL, SYS_IOCTL]
 
-theorem fileIo_traps_brk (s : State) (h : s.readReg64 Reg.x8 = 214#64) :
-    Syscall.fileIo s = s.setStatus (.Exception "unmodeled syscall (svc)") := by
-  rw [show Syscall.fileIo s = Syscall.dispatch Syscall.fileIoTable s from rfl]
+theorem fileIo_traps_brk (s s' : State) (h : s.readReg64 Reg.x8 = 214#64) :
+    Syscall.fileIo s s' = (s' = s.setStatus (.Exception "unmodeled syscall (svc)")) := by
+  rw [show Syscall.fileIo s s' = Syscall.dispatch Syscall.fileIoTable s s' from rfl]
   simp [Syscall.fileIoTable, Syscall.stdioTable, Syscall.fileIoOnlyTable,
     Syscall.dispatch, List.find?, h, SYS_READ, SYS_WRITE, SYS_READV, SYS_WRITEV, SYS_EXIT, SYS_EXIT_GROUP,
     SYS_OPENAT, SYS_CLOSE, SYS_LSEEK, SYS_PREAD64,
     SYS_FSTAT, SYS_FCNTL, SYS_IOCTL]
 
 /-- `Syscall.poll` dispatches `SYS_PPOLL` (`73#64`) to `execPpoll`. -/
-theorem poll_dispatches_ppoll (s : State) (h : s.readReg64 Reg.x8 = SYS_PPOLL) :
-    Syscall.poll s = execPpoll s := by
-  rw [show Syscall.poll s = Syscall.dispatch Syscall.pollTable s from rfl]
-  simp [Syscall.pollTable, Syscall.dispatch, h]
+theorem poll_dispatches_ppoll (s s' : State) (h : s.readReg64 Reg.x8 = SYS_PPOLL) :
+    Syscall.poll s s' = (s' = execPpoll s) := by
+  rw [show Syscall.poll s s' = Syscall.dispatch Syscall.pollTable s s' from rfl]
+  simp [Syscall.pollTable, Syscall.dispatch, SvcRel.ofFn, h]
 
-theorem poll_traps_mmap (s : State) (h : s.readReg64 Reg.x8 = 222#64) :
-    Syscall.poll s = s.setStatus (.Exception "unmodeled syscall (svc)") := by
-  rw [show Syscall.poll s = Syscall.dispatch Syscall.pollTable s from rfl]
+theorem poll_traps_mmap (s s' : State) (h : s.readReg64 Reg.x8 = 222#64) :
+    Syscall.poll s s' = (s' = s.setStatus (.Exception "unmodeled syscall (svc)")) := by
+  rw [show Syscall.poll s s' = Syscall.dispatch Syscall.pollTable s s' from rfl]
   simp [Syscall.pollTable, Syscall.dispatch, List.find?, h, SYS_PPOLL]
 
-/-- `Syscall.alloc` dispatches `SYS_MREMAP` (`216#64`) to `execMremap`. -/
-theorem alloc_dispatches_mremap (s : State) (h : s.readReg64 Reg.x8 = SYS_MREMAP) :
-    Syscall.alloc s = execMremap s := by
-  rw [show Syscall.alloc s = Syscall.dispatch Syscall.allocTable s from rfl]
+/-- `Syscall.alloc` dispatches `SYS_MREMAP` (`216#64`) to `execMremapRel`. -/
+theorem alloc_dispatches_mremap (s s' : State) (h : s.readReg64 Reg.x8 = SYS_MREMAP) :
+    Syscall.alloc s s' = execMremapRel s s' := by
+  rw [show Syscall.alloc s s' = Syscall.dispatch Syscall.allocTable s s' from rfl]
   simp [Syscall.allocTable, Syscall.dispatch, List.find?, h,
     SYS_BRK, SYS_MUNMAP, SYS_MREMAP]
 
-theorem alloc_traps_openat (s : State) (h : s.readReg64 Reg.x8 = SYS_OPENAT) :
-    Syscall.alloc s = s.setStatus (.Exception "unmodeled syscall (svc)") := by
-  rw [show Syscall.alloc s = Syscall.dispatch Syscall.allocTable s from rfl]
+theorem alloc_traps_openat (s s' : State) (h : s.readReg64 Reg.x8 = SYS_OPENAT) :
+    Syscall.alloc s s' = (s' = s.setStatus (.Exception "unmodeled syscall (svc)")) := by
+  rw [show Syscall.alloc s s' = Syscall.dispatch Syscall.allocTable s s' from rfl]
   simp [Syscall.allocTable, Syscall.dispatch, List.find?, h,
     SYS_OPENAT, SYS_MMAP, SYS_MUNMAP, SYS_MREMAP, SYS_MPROTECT, SYS_MADVISE, SYS_BRK]
 
-theorem alloc_traps_ppoll (s : State) (h : s.readReg64 Reg.x8 = SYS_PPOLL) :
-    Syscall.alloc s = s.setStatus (.Exception "unmodeled syscall (svc)") := by
-  rw [show Syscall.alloc s = Syscall.dispatch Syscall.allocTable s from rfl]
+theorem alloc_traps_ppoll (s s' : State) (h : s.readReg64 Reg.x8 = SYS_PPOLL) :
+    Syscall.alloc s s' = (s' = s.setStatus (.Exception "unmodeled syscall (svc)")) := by
+  rw [show Syscall.alloc s s' = Syscall.dispatch Syscall.allocTable s s' from rfl]
   simp [Syscall.allocTable, Syscall.dispatch, List.find?, h,
     SYS_PPOLL, SYS_MMAP, SYS_MUNMAP, SYS_MREMAP, SYS_MPROTECT, SYS_MADVISE, SYS_BRK]
 

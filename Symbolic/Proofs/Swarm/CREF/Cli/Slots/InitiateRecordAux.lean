@@ -77,11 +77,9 @@ theorem keyVec_bytesToKey32_of_len32 {bs : HwBytes} (hbs : bs.length = 32) :
     Ratchet.keyToBytesVec32 (HKDF.bytesToKey32 bs) = vec32 bs := by
   apply List.Vector.eq
   change HMAC.keyToBytes32 (HKDF.bytesToKey32 bs) = (vec32 bs).toList
-  rw [keyToBytes32_bytesToKey32_of_length_eq_32 bs hbs,
-      Proofs.libsignal.Hooks2.vec32_toList_of_length_32' bs hbs]
+  rw [keyToBytes32_bytesToKey32_of_length_eq_32 bs hbs, Proofs.libsignal.Hooks2.vec32_toList_of_length_32' bs hbs]
 
-theorem keyPair_generate_bytesToKey32_eq_keyPairOf (C : Crypto) {bs : HwBytes}
-    (hbs : bs.length = 32) :
+theorem keyPair_generate_bytesToKey32_eq_keyPairOf (C : Crypto) {bs : HwBytes} (hbs : bs.length = 32) :
     KeyPair.generate C (HKDF.bytesToKey32 bs) = keyPairOf C (vec32 bs) := by
   unfold KeyPair.generate keyPairOf
   rw [keyVec_bytesToKey32_of_len32 hbs]
@@ -90,8 +88,7 @@ theorem keyPairOf_vec32_priv_pub {interp : ExternInterpretation} {P : PEParams}
     (hagree : ModelAgree interp P) {bs : HwBytes} (hbs : bs.length = 32) :
     (keyPairOf P.C (vec32 bs)).privateKey.bytes.toList = clamp bs ∧
     (keyPairOf P.C (vec32 bs)).publicKey.bytes.toList = pubBytes interp bs := by
-  have hvec : (vec32 bs).toList = bs :=
-    Proofs.libsignal.Hooks2.vec32_toList_of_length_32' bs hbs
+  have hvec : (vec32 bs).toList = bs := Proofs.libsignal.Hooks2.vec32_toList_of_length_32' bs hbs
   have hcl : (Ratchet.clampScalar (vec32 bs)).toList = clamp bs := by
     rw [clampScalar_toList_eq_composedClamp, hvec]
   refine ⟨?_, ?_⟩
@@ -109,8 +106,7 @@ section SpqrInitA2B
 
 open CryptoVerification.LibsignalSpqrV1
 
-private theorem isEmpty_false_of_len32 {xs : List (BitVec 8)} (h : xs.length = 32) :
-    xs.isEmpty = false := by
+private theorem isEmpty_false_of_len32 {xs : List (BitVec 8)} (h : xs.length = 32) : xs.isEmpty = false := by
   cases xs with
   | nil => cases h
   | cons _ _ => rfl
@@ -125,8 +121,7 @@ private theorem spqr_encodeBytesField_2_len32 {xs : List (BitVec 8)} (h : xs.len
   simp only [Proto.encodeBytesField, isEmpty_false_of_len32 h, Bool.false_eq_true,
     ↓reduceIte, Proto.encodeBytesUncond, h]; rfl
 
-private theorem map_toBEBytes_4_length :
-    ∀ l : List (BitVec 32),
+private theorem map_toBEBytes_4_length : ∀ l : List (BitVec 32),
       l.map (fun w => (CryptoGames.HMAC.toBEBytes 4 w).length) = List.replicate l.length 4
   | [] => rfl
   | hd :: tl => by
@@ -138,8 +133,7 @@ private theorem map_toBEBytes_4_length :
 private theorem sha256With_length (F : ShaCompress) (m : List (BitVec 8)) :
     (CryptoGames.HMAC.sha256With F m).length = 32 := by
   unfold CryptoGames.HMAC.sha256With
-  generalize (CryptoGames.HMAC.chunks64 (CryptoGames.HMAC.sha256Pad m)).foldl F
-    CryptoGames.HMAC.sha256IV = st
+  generalize (CryptoGames.HMAC.chunks64 (CryptoGames.HMAC.sha256Pad m)).foldl F CryptoGames.HMAC.sha256IV = st
   rcases st with ⟨l, hl⟩
   dsimp only [List.Vector.toList]
   rw [List.length_flatMap, map_toBEBytes_4_length l, List.sum_replicate, hl]
@@ -157,8 +151,7 @@ private theorem hkdfExpand_64_length (F : ShaCompress) (prk info : List (BitVec 
     List.length_take, List.length_append, hmacWith_length]
   rfl
 
-private theorem authenticator_new_rk_mk_len32 (F : ShaCompress) (k : List (BitVec 8))
-    (ep : BitVec 64) :
+private theorem authenticator_new_rk_mk_len32 (F : ShaCompress) (k : List (BitVec 8)) (ep : BitVec 64) :
     (Authenticator.new F k ep).rootKey.length = 32 ∧
     (Authenticator.new F k ep).macKey.length = 32 := by
   unfold Authenticator.new Authenticator.update hkdfToVecUnchecked hkdfToSliceUnchecked
@@ -167,8 +160,7 @@ private theorem authenticator_new_rk_mk_len32 (F : ShaCompress) (k : List (BitVe
   · rw [List.length_take, hkdfExpand_64_length]; rfl
   · rw [List.length_drop, hkdfExpand_64_length]
 
-theorem spqrPq_init_a2b_length (P : PEParams) (k : BitVec 256) :
-    ((pqxdhSpqrSession P).init .a2b k).length = 118 := by
+theorem spqrPq_init_a2b_length (P : PEParams) (k : BitVec 256) : ((pqxdhSpqrSession P).init .a2b k).length = 118 := by
   have hak : (CryptoGames.HMAC.keyToBytes32 k).length = 32 := by
     simp [CryptoGames.HMAC.keyToBytes32]
   obtain ⟨hrk, hmk⟩ := authenticator_new_rk_mk_len32 P.C.F (CryptoGames.HMAC.keyToBytes32 k) 1#64
@@ -209,8 +201,7 @@ theorem spqrPq_init_a2b_length (P : PEParams) (k : BitVec 256) :
     unfold V1State.encodeRaw V1State.InnerState.encode Proto.encodeMessage
     dsimp only
     rw [hck_len]
-    change ([0x0a#8, 0x4a#8] ++
-      V1State.Chunked.KeysUnsampled.encodeRaw
+    change ([0x0a#8, 0x4a#8] ++ V1State.Chunked.KeysUnsampled.encodeRaw
         { uc := some { epoch := 1#64, auth := some auth.intoPb } }).length = 76
     simp [hck_len]
   have hvn_len : (VersionNegotiationPB.encodeRaw
@@ -233,8 +224,7 @@ theorem spqrPq_init_a2b_length (P : PEParams) (k : BitVec 256) :
 
 theorem spqrPq_init_a2b_eq_compSemOf {interp : ExternInterpretation} {P : PEParams}
     (hagree : ModelAgree interp P) (r : ProtocolSetup) {pqr0 : HwBytes} (hpqr : pqr0.length = 32) :
-    (pqxdhSpqrSession P).init .a2b (HKDF.bytesToKey32 pqr0) =
-      (compSemOf interp r).init pqr0 [0#8] := by
+    (pqxdhSpqrSession P).init .a2b (HKDF.bytesToKey32 pqr0) = (compSemOf interp r).init pqr0 [0#8] := by
   unfold pqxdhSpqrSession spqrV1Session CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqrWith
     spqrV1Init spqrV1InitialStateFor libsignalSpqrParams
   dsimp only
@@ -270,8 +260,7 @@ private theorem state_uint32Field_length_le (tag : Nat) (v : BitVec 32) :
     have h2 := encodeVarint_length_le (v.setWidth 64)
     omega
 
-private theorem state_uint64FieldX_length_le (tag : Nat) (v : BitVec 64) :
-    (uint64FieldX tag v).length ≤ 22 := by
+private theorem state_uint64FieldX_length_le (tag : Nat) (v : BitVec 64) : (uint64FieldX tag v).length ≤ 22 := by
   unfold uint64FieldX
   split
   · simp
@@ -280,8 +269,7 @@ private theorem state_uint64FieldX_length_le (tag : Nat) (v : BitVec 64) :
     have h2 := encodeVarint_length_le v
     omega
 
-private theorem state_int32FieldX_length_le (tag : Nat) (v : BitVec 32) :
-    (int32FieldX tag v).length ≤ 22 := by
+private theorem state_int32FieldX_length_le (tag : Nat) (v : BitVec 32) : (int32FieldX tag v).length ≤ 22 := by
   unfold int32FieldX
   split
   · simp
@@ -305,8 +293,7 @@ private theorem state_msgField_some_length_le (tag : Nat) (body : HwBytes) :
     (CryptoVerification.E2E.msgField tag (some body)).length ≤ body.length + 22 :=
     state_lenField_length_le tag body
 
-private theorem encChainKey_length_le (ck : ChainKey) :
-    (encChainKey ck).length ≤ 76 := by
+private theorem encChainKey_length_le (ck : ChainKey) : (encChainKey ck).length ≤ 76 := by
   unfold encChainKey
   simp only [List.length_append]
   have h1 := state_uint32Field_length_le 1 ck.index
@@ -314,8 +301,7 @@ private theorem encChainKey_length_le (ck : ChainKey) :
   have hk : (HMAC.keyToBytes32 ck.key).length = 32 := by simp [HMAC.keyToBytes32]
   omega
 
-private theorem encSenderChain_length_le (c : SenderChain) :
-    (encSenderChain c).length ≤ 207 := by
+private theorem encSenderChain_length_le (c : SenderChain) : (encSenderChain c).length ≤ 207 := by
   unfold encSenderChain
   simp only [List.length_append]
   have h1 := state_bytesField_length_le 1 c.ratchetKey.publicKey.serialize
@@ -336,8 +322,7 @@ private theorem encReceiverChain_nil_length_le (pk : PublicKey) (ck : ChainKey) 
   have hp : pk.serialize.length = 33 := by simp [PublicKey.serialize]
   omega
 
-private theorem encPendingPreKeyX_length_le (p : PendingPreKey) :
-    (encPendingPreKeyX p).length ≤ 121 := by
+private theorem encPendingPreKeyX_length_le (p : PendingPreKey) : (encPendingPreKeyX p).length ≤ 121 := by
   unfold encPendingPreKeyX
   simp only [List.length_append]
   have h1 := state_optUint32FieldX_length_le 1 p.preKeyId
@@ -347,8 +332,7 @@ private theorem encPendingPreKeyX_length_le (p : PendingPreKey) :
   have hp : p.baseKey.serialize.length = 33 := by simp [PublicKey.serialize]
   omega
 
-private theorem encPendingKyberX_length_le (p : PendingKyberPreKey)
-    (hct : p.ciphertext.length = 1569) :
+private theorem encPendingKyberX_length_le (p : PendingKyberPreKey) (hct : p.ciphertext.length = 1569) :
     (encPendingKyberX p).length ≤ 1613 := by
   unfold encPendingKyberX
   simp only [List.length_append]
@@ -356,11 +340,9 @@ private theorem encPendingKyberX_length_le (p : PendingKyberPreKey)
   have h2 := state_bytesField_length_le 2 p.ciphertext
   omega
 
-private theorem encodeRecordX_initShape_lt_2pow31
-    (pty : Party) (me : LocalIdentity) (bE : PreKeyBundleFields)
+private theorem encodeRecordX_initShape_lt_2pow31 (pty : Party) (me : LocalIdentity) (bE : PreKeyBundleFields)
     (localPub : PublicKey) (baseKey : PublicKey) (kemCt : List.Vector (BitVec 8) 1568)
-    (rk1 : RootKey) (ck0 : BitVec 256) (scKp : KeyPair) (ck1 : ChainKey)
-    (pqr : HwBytes) (hpqr : pqr.length = 118) :
+    (rk1 : RootKey) (ck0 : BitVec 256) (scKp : KeyPair) (ck1 : ChainKey) (pqr : HwBytes) (hpqr : pqr.length = 118) :
     (encodeRecordUnderExtras (fun _ => initiatorRecordExtras me bE baseKey kemCt)
       { party := pty
         session := ((((SessionState.new currentVersion ⟨localPub⟩ ⟨⟨bE.idPub⟩⟩
@@ -386,14 +368,12 @@ private theorem encodeRecordX_initShape_lt_2pow31
   have hsc := encSenderChain_length_le ⟨scKp, ck1⟩
   have hf7 := state_lenField_length_le 7 (encReceiverChain ⟨⟨bE.spkPub⟩, some ⟨ck0, 0⟩, []⟩)
   have hrc_len := encReceiverChain_nil_length_le ⟨bE.spkPub⟩ ⟨ck0, 0⟩
-  have hf9 := state_msgField_some_length_le 9
-    (encPendingPreKeyX ⟨bE.opk.map Prod.fst, bE.spkId, baseKey, 0#64⟩)
+  have hf9 := state_msgField_some_length_le 9 (encPendingPreKeyX ⟨bE.opk.map Prod.fst, bE.spkId, baseKey, 0#64⟩)
   have hppk := encPendingPreKeyX_length_le ⟨bE.opk.map Prod.fst, bE.spkId, baseKey, 0#64⟩
   have hf10 := state_uint32Field_length_le 10 bE.regId
   have hf11 := state_uint32Field_length_le 11 me.regId
   have hf13 := state_bytesField_length_le 13 baseKey.serialize
-  have hf14 := state_msgField_some_length_le 14
-    (encPendingKyberX ⟨bE.kpkId, CryptoVerification.E2E.kyberKey kemCt⟩)
+  have hf14 := state_msgField_some_length_le 14 (encPendingKyberX ⟨bE.kpkId, CryptoVerification.E2E.kyberKey kemCt⟩)
   have hpky := encPendingKyberX_length_le ⟨bE.kpkId, CryptoVerification.E2E.kyberKey kemCt⟩
     (by simp [CryptoVerification.E2E.kyberKey])
   have hf15 := state_bytesField_length_le 15 pqr
@@ -408,8 +388,7 @@ private theorem encodeRecordX_initShape_lt_2pow31
 
 theorem encodeRecordX_initiateState_lt_2pow31 {X : UnreachedPqxdhPrimitives} {P : PEParams}
     {pty : Party} {me : LocalIdentity} {bE : PreKeyBundleFields} {tVec : List.Vector (BitVec 8) initiateTapeLen}
-    {x : RecordExtras} {g : GhostState HwBytes}
-    (hinit : initiateState X P pty me bE tVec = some (x, g)) :
+    {x : RecordExtras} {g : GhostState HwBytes} (hinit : initiateState X P pty me bE tVec = some (x, g)) :
     (encodeRecordUnderExtras (fun _ => x) g).length < 2 ^ 31 := by
   unfold initiateState at hinit
   rcases hik : SignalPqxdh.Model.initiateKeys (modelPrims X P) (initiateInput P me bE tVec) with
@@ -438,8 +417,7 @@ theorem wfPq_after_initiateState {interp : ExternInterpretation} {P : PEParams}
     {st : PqParty} (hal : AlicePqParty interp r st) (hwf_st : PqxdhPartyInSpecDomain P st)
     {X : UnreachedPqxdhPrimitives} {bE : PreKeyBundleFields} {tVec : List.Vector (BitVec 8) initiateTapeLen}
     (htrust : st.trusts ⟨⟨bE.idPub⟩⟩ = true)
-    {x : RecordExtras} {g : GhostState HwBytes}
-    (hinit : initiateState X P st.party st.me bE tVec = some (x, g)) :
+    {x : RecordExtras} {g : GhostState HwBytes} (hinit : initiateState X P st.party st.me bE tVec = some (x, g)) :
     let st' : PqParty := { st with peerId := some ⟨⟨bE.idPub⟩⟩, session := some (x, g) }
     AlicePqParty interp r st' ∧
     ReachablePqxdhSession P st'.me x g ∧
@@ -458,8 +436,7 @@ theorem wfPq_after_initiateState {interp : ExternInterpretation} {P : PEParams}
     ReachablePqxdhSession.initiate X st.party st.me bE tVec x g hinit
   have hg_party : g.party = st'.party := by
     unfold initiateState at hinit
-    rcases hik : SignalPqxdh.Model.initiateKeys (modelPrims X P)
-        (initiateInput P st.me bE tVec) with _ | ⟨dk, hdr⟩
+    rcases hik : SignalPqxdh.Model.initiateKeys (modelPrims X P) (initiateInput P st.me bE tVec) with _ | ⟨dk, hdr⟩
     · simp [hik] at hinit
     · rw [hik] at hinit; dsimp only at hinit
       rcases hii : initializeInitiatorSession P.C (pqxdhSpqrSession P)

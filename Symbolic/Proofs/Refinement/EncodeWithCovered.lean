@@ -54,8 +54,7 @@ theorem mergeBytes_inv {wt : WireType} {bs v rest : HwBytes} (h : mergeBytes wt 
         simp only [PbValue.body, hv, List.append_assoc, List.take_append_drop]
         exact hbs
 
-theorem mergeUint32_inv {wt : WireType} {bs rest : HwBytes} {v : BitVec 32}
-    (h : mergeUint32 wt bs = some (v, rest)) :
+theorem mergeUint32_inv {wt : WireType} {bs rest : HwBytes} {v : BitVec 32} (h : mergeUint32 wt bs = some (v, rest)) :
     wt = .varint ∧ ∃ n vp, bs = (PbValue.varint n).body vp ++ rest ∧ v = BitVec.ofNat 32 n ∧
       n < 2 ^ 64 ∧ (paddedVarint n vp).length ≤ 10 := by
   unfold mergeUint32 at h
@@ -160,8 +159,7 @@ theorem lastWithTag_cons (t : ℕ) (it : FieldItem) (l : List FieldItem) :
   · simp only [show (it.tag == t) = false by simpa using h, h, ↓reduceIte, Bool.false_eq_true]
     cases (l.filter (·.tag == t)).getLast? <;> rfl
 
-theorem lastWithTag_eq_none_iff {t : ℕ} :
-    ∀ {l : List FieldItem}, lastWithTag t l = none ↔ l.all (·.tag != t) = true
+theorem lastWithTag_eq_none_iff {t : ℕ} : ∀ {l : List FieldItem}, lastWithTag t l = none ↔ l.all (·.tag != t) = true
   | [] => by simp [lastWithTag]
   | it :: l => by
     rw [lastWithTag_cons, List.all_cons, Bool.and_eq_true, ← lastWithTag_eq_none_iff]
@@ -203,11 +201,9 @@ theorem LastKnown.tail {v : EncodingVariation} {f : WireFields} {it : FieldItem}
 theorem LastKnown.head {v : EncodingVariation} {f : WireFields} {t : ℕ} {x : PbValue}
     {kp vp : ℕ} {l : List FieldItem} (h : LastKnown v f (.extra t x kp vp :: l))
     (hc : 1 ≤ t ∧ t ≤ 4 ∧ l.all (·.tag != t) = true) : knownValue? v f t = some x :=
-  h t x kp vp (by rw [lastWithTag_cons, lastWithTag_eq_none_iff.mpr hc.2.2]; simp [FieldItem.tag])
-    hc.1 hc.2.1
+  h t x kp vp (by rw [lastWithTag_cons, lastWithTag_eq_none_iff.mpr hc.2.2]; simp [FieldItem.tag]) hc.1 hc.2.1
 
-theorem flatMap_markLast (v : EncodingVariation) (f : WireFields) :
-    ∀ l : List FieldItem, LastKnown v f l →
+theorem flatMap_markLast (v : EncodingVariation) (f : WireFields) : ∀ l : List FieldItem, LastKnown v f l →
       (markLast l).flatMap (FieldItem.encode v f) = l.flatMap (FieldItem.encode v f)
   | [] => fun _ => rfl
   | it :: l => fun hk => by
@@ -222,8 +218,7 @@ theorem flatMap_markLast (v : EncodingVariation) (f : WireFields) :
       · rfl
 
 theorem itemWF_markLast (v : EncodingVariation) (f : WireFields) :
-    ∀ l : List FieldItem, (∀ it ∈ l, RawItem it) → LastKnown v f l →
-      ∀ it ∈ markLast l, ItemWF v f it
+    ∀ l : List FieldItem, (∀ it ∈ l, RawItem it) → LastKnown v f l → ∀ it ∈ markLast l, ItemWF v f it
   | [] => fun _ _ _ h => by simp [markLast] at h
   | it :: l => fun hraw hk it' hit' => by
     rcases List.mem_cons.mp hit' with rfl | hit'
@@ -237,8 +232,7 @@ theorem itemWF_markLast (v : EncodingVariation) (f : WireFields) :
 /-! ## Decoded field projections -/
 
 theorem raw_proj {β : Type} (items : List FieldItem) (hraw : ∀ it ∈ items, RawItem it)
-    (proj : ProtoSignalMessage → β) (t : ℕ)
-    (hkeep : ∀ m u x, u ≠ t → proj (setField m u x) = proj m)
+    (proj : ProtoSignalMessage → β) (t : ℕ) (hkeep : ∀ m u x, u ≠ t → proj (setField m u x) = proj m)
     (hset : ∀ m x, WireTypeOk t x → proj (setField m t x) = proj (setField emptyProtoSignalMessage t x))
     (v : EncodingVariation) (f : WireFields) :
     proj (items.foldl (stepItem v f) emptyProtoSignalMessage) =
@@ -246,8 +240,7 @@ theorem raw_proj {β : Type} (items : List FieldItem) (hraw : ∀ it ∈ items, 
   proj_foldl_stepItem v f proj t (stepItem_keep v f proj t hkeep) items emptyProtoSignalMessage
     fun it hit ht m => stepItem_set v f proj t hset it ((hraw it hit).itemWF v f) ht m
 
-theorem raw_last (items : List FieldItem) (hraw : ∀ it ∈ items, RawItem it) (t : ℕ) :
-    lastWithTag t items = none ∨
+theorem raw_last (items : List FieldItem) (hraw : ∀ it ∈ items, RawItem it) (t : ℕ) : lastWithTag t items = none ∨
       ∃ x kp vp, lastWithTag t items = some (.extra t x kp vp) ∧ FieldWF t kp vp x := by
   cases hl : lastWithTag t items with
   | none => exact Or.inl rfl
@@ -259,8 +252,7 @@ theorem raw_last (items : List FieldItem) (hraw : ∀ it ∈ items, RawItem it) 
 
 /-! ## `tryFrom` -/
 
-theorem tryFrom_ok_inv {b : HwBytes} {m : SignalMessage}
-    (h : SignalMessage.tryFrom protoSignalCodec b = .ok m) :
+theorem tryFrom_ok_inv {b : HwBytes} {m : SignalMessage} (h : SignalMessage.tryFrom protoSignalCodec b = .ok m) :
     macLength + 1 ≤ b.length ∧ m.messageVersion = b.headD 0 >>> 4 ∧
       preKyberVersion ≤ m.messageVersion ∧ m.messageVersion ≤ currentVersion ∧
       ∃ p rk, decode ((b.take (b.length - macLength)).drop 1) = some p ∧ p.ratchetKey = some rk ∧
@@ -294,8 +286,7 @@ theorem tryFrom_ok_inv {b : HwBytes} {m : SignalMessage}
           | some ct =>
             simp [hrk, hk, hc, hct] at h
             subst h
-            exact ⟨by omega, rfl, BitVec.not_lt.mp h2, BitVec.not_lt.mp h3, p, rk, hd, hrk, hk,
-              hc, hct, rfl⟩
+            exact ⟨by omega, rfl, BitVec.not_lt.mp h2, BitVec.not_lt.mp h3, p, rk, hd, hrk, hk, hc, hct, rfl⟩
 
 theorem deserialize_inv {rk : HwBytes} {k : PublicKey} (h : PublicKey.deserialize rk = .ok k) :
     ∃ rest, rk = 0x05#8 :: rest ∧ 32 ≤ rest.length ∧ k.bytes.toList = rest.take 32 := by
@@ -315,8 +306,7 @@ theorem deserialize_inv {rk : HwBytes} {k : PublicKey} (h : PublicKey.deserializ
 
 /-- Every byte string accepted by `SignalMessage.tryFrom protoSignalCodec` decomposes as
 `encodeWith v f ++ mac` with `mac.length = macLength`, `HonestWF v f`, and decoded fields `f`. -/
-theorem tryFrom_covered (b : HwBytes) (m : SignalMessage)
-    (h : SignalMessage.tryFrom protoSignalCodec b = .ok m) :
+theorem tryFrom_covered (b : HwBytes) (m : SignalMessage) (h : SignalMessage.tryFrom protoSignalCodec b = .ok m) :
     ∃ v f mac, b = encodeWith v f ++ mac ∧ mac.length = macLength ∧ HonestWF v f ∧
       m.messageVersion.toNat = f.version ∧ m.senderRatchetKey.bytes.toList = f.ratchetKey ∧
       m.counter.toNat = f.counter ∧ m.previousCounter.toNat = f.previousCounter ∧
@@ -371,8 +361,7 @@ theorem tryFrom_covered (b : HwBytes) (m : SignalMessage)
       | varint n => exact ⟨n, Or.inr ⟨kp, vp, hl, e⟩⟩
       | bytes => simp only [WireTypeOk] at hw; omega
       | unknown => simp only [WireTypeOk] at hw; omega
-  obtain ⟨kp4, vp4, hl4⟩ : ∃ kp vp,
-      lastWithTag 4 items = some (.extra 4 (.bytes m.ciphertext) kp vp) := by
+  obtain ⟨kp4, vp4, hl4⟩ : ∃ kp vp, lastWithTag 4 items = some (.extra 4 (.bytes m.ciphertext) kp vp) := by
     have e := raw_proj items hraw (·.ciphertext) 4
       (by intro m u x hu; rcases u with _|_|_|_|_|_|_|u <;> cases x <;> first | omega | rfl)
       (by intro m x hx; cases x <;> simp only [WireTypeOk] at hx <;> first | omega | rfl)
@@ -423,8 +412,7 @@ theorem tryFrom_covered (b : HwBytes) (m : SignalMessage)
   refine ⟨v, f, bt.drop (bt.length - macLength), ?_, ?_, ?_, ?_, hkb, ?_, ?_, rfl⟩
   ·
     have hbody := (hitems v f).1
-    simp only [List.length_cons, hbl, List.take_succ_cons, List.drop_succ_cons,
-      List.drop_zero] at hbody
+    simp only [List.length_cons, hbl, List.take_succ_cons, List.drop_succ_cons, List.drop_zero] at hbody
     simp only [encodeWith, List.cons_append, flatMap_markLast v f items hknown, v, ← hbody,
       List.take_append_drop, List.cons.injEq, and_true]
     apply BitVec.eq_of_toNat_eq
@@ -476,8 +464,7 @@ theorem readVarint_paddedVarint (n : ℕ) (rest : HwBytes) :
       omega
 
 def u32Bytes (n : ℕ) : HwBytes :=
-  [BitVec.ofNat 8 n, BitVec.ofNat 8 (n / 2 ^ 8), BitVec.ofNat 8 (n / 2 ^ 16),
-    BitVec.ofNat 8 (n / 2 ^ 24)]
+  [BitVec.ofNat 8 n, BitVec.ofNat 8 (n / 2 ^ 8), BitVec.ofNat 8 (n / 2 ^ 16), BitVec.ofNat 8 (n / 2 ^ 24)]
 
 theorem leNat_u32Bytes {n : ℕ} (h : n < 2 ^ 32) : decodeLittleEndianNat (u32Bytes n) = n := by
   simp only [decodeLittleEndianNat, u32Bytes, List.foldr_cons, List.foldr_nil, BitVec.toNat_ofNat]

@@ -19,7 +19,7 @@ import ProofLib.Fulminate
 - **Layer / Role**: Untrusted regression test suite (`ProofLib:Testing`, `0` TCB LOC).
 - **Purpose**: Exercises positive and negative (`#guard_msgs`) compilation of:
   1. Pure ADTs, bitvector/nat helpers, named clause splitting, and linear slack folding.
-  2. Module-sealed `Carbon.SepProp` lowering across all 4 core memory primitives (`ptsTo`,
+  2. Module-sealed `AtomSep.SepProp` lowering across all 4 core memory primitives (`ptsTo`,
      `ptsToUninit`, `ptsToLazyFree`, `protNoneRange`), `@[expose]` wrappers (`ptsToU8..U64`,
      `StackBelow`), and automatic `Dfrac` → `CellPerm::Ro` (`RoSnapshot`) vs `.full` → `Rw`.
   3. Whole-machine OS/VMA/budget atoms (`regsOwn`, `tpidrOwn`, `brkOwn`, `anonRange`, `physMem`,
@@ -28,7 +28,7 @@ import ProofLib.Fulminate
   4. Iris ghost allocator bridge (`GName`, `ghostNatMapAuth`, `ghostNatMapFrag`) and Iris
      modalities (`|==>`, `□`, `∨ₛ` checkpoint/rollback, `@[fulminate_extern]`, and negative
      rejection of bare `-∗`).
-  5. Curried `Carbon.AbiSpec` extraction (`stackNeed` + `arm_stack_guard_*`) and opt-in
+  5. Curried `AtomSep.AbiSpec` extraction (`stackNeed` + `arm_stack_guard_*`) and opt-in
      `@[fulminate_loop "sym" byteOff]` cutpoints.
 -/
 
@@ -36,7 +36,7 @@ set_option autoImplicit false
 
 namespace ProofLib.Testing.FulminateTests
 
-open Carbon Carbon.ObjLink
+open AtomSep AtomSep.ObjLink
 
 /-! ## 1. Pure ADTs & Named Clause Splitting -/
 
@@ -56,7 +56,7 @@ def widgetGlobalAtom : ObjDataAtom :=
 def widgetCodeAtom : CodeAtom :=
   { id := { unit := "widget.o", idx := 1 }, debugName := "widget_step", bytes := [] }
 
-/-! ## 2. Spatial `Carbon.SepProp` Fixtures -/
+/-! ## 2. Spatial `AtomSep.SepProp` Fixtures -/
 
 /-- Symbolic `dq : Dfrac` must lower to `CellPerm::Ro`, while `.full` lowers to `CellPerm::Rw`. -/
 def WidgetBorrowOwn (dq : Dfrac) (inPtr outPtr : BitVec 64) (inWord : BitVec 64) : SepProp :=
@@ -178,7 +178,7 @@ def widgetLoopInv (pl : LinkPlacement) (rb : MachineRegs) : SepProp :=
   "pub fn check_loop_widget_loop_inv"
 ]
 
-/-- error: Fulminate: bare magic wand (`-∗` / `Carbon.sepImp`) is not dynamically checkable; annotate the enclosing definition with `@[fulminate_extern "..."]` to supply a custom Rust checker. -/
+/-- error: Fulminate: bare magic wand (`-∗` / `AtomSep.sepImp`) is not dynamically checkable; annotate the enclosing definition with `@[fulminate_extern "..."]` to supply a custom Rust checker. -/
 #guard_msgs in
 #fulminate_check WidgetBadWandOwn
 

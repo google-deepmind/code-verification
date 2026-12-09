@@ -30,8 +30,7 @@ open CryptoVerification.LibsignalProtoCodec CryptoVerification.E2E.Record
 
 /-! ## Field-Length Lemmas -/
 
-theorem encodeVarintAux_length_le (n : Nat) (v : BitVec 64) :
-    (encodeVarintAux n v).length ≤ n := by
+theorem encodeVarintAux_length_le (n : Nat) (v : BitVec 64) : (encodeVarintAux n v).length ≤ n := by
   induction n generalizing v with
   | zero => simp [encodeVarintAux]
   | succ n ih =>
@@ -42,28 +41,23 @@ theorem encodeVarintAux_length_le (n : Nat) (v : BitVec 64) :
       have := ih (v >>> 7)
       omega
 
-theorem encodeVarint_length_le (v : BitVec 64) : (encodeVarint v).length ≤ 10 :=
-  encodeVarintAux_length_le 10 v
+theorem encodeVarint_length_le (v : BitVec 64) : (encodeVarint v).length ≤ 10 := encodeVarintAux_length_le 10 v
 
-theorem encodeKey_length_le (tag : Nat) (wt : WireType) : (encodeKey tag wt).length ≤ 10 :=
-  encodeVarint_length_le _
+theorem encodeKey_length_le (tag : Nat) (wt : WireType) : (encodeKey tag wt).length ≤ 10 := encodeVarint_length_le _
 
-theorem lenField_length_le' (tag : Nat) (b : List (BitVec 8)) :
-    (lenField tag b).length ≤ b.length + 20 := by
+theorem lenField_length_le' (tag : Nat) (b : List (BitVec 8)) : (lenField tag b).length ≤ b.length + 20 := by
   unfold lenField
   have h1 := encodeKey_length_le tag .lengthDelimited
   have h2 := encodeVarint_length_le (BitVec.ofNat 64 b.length)
   simp only [List.length_append]
   omega
 
-theorem lenField_length_ge' (tag : Nat) (b : List (BitVec 8)) :
-    b.length ≤ (lenField tag b).length := by
+theorem lenField_length_ge' (tag : Nat) (b : List (BitVec 8)) : b.length ≤ (lenField tag b).length := by
   unfold lenField
   simp only [List.length_append]
   omega
 
-theorem bytesField_length_le' (tag : Nat) (b : List (BitVec 8)) :
-    (bytesField tag b).length ≤ b.length + 20 := by
+theorem bytesField_length_le' (tag : Nat) (b : List (BitVec 8)) : (bytesField tag b).length ≤ b.length + 20 := by
   unfold bytesField
   split_ifs
   · simp
@@ -81,14 +75,12 @@ theorem uint32Field_length_le' (tag : Nat) (v : BitVec 32) : (uint32Field tag v)
 theorem serialize_pk_length' (pk : PublicKey) : pk.serialize.length = 33 := by
   simp [PublicKey.serialize]
 
-theorem encodeVarint_length_of_lt (v : BitVec 64) (hv : v.toNat < 0x80) :
-    (encodeVarint v).length = 1 := by
+theorem encodeVarint_length_of_lt (v : BitVec 64) (hv : v.toNat < 0x80) : (encodeVarint v).length = 1 := by
   unfold encodeVarint
   rw [encodeVarintAux]
   simp [hv]
 
-theorem encodeKey_length_of_lt (tag : Nat) (wt : WireType) (htag : tag < 16) :
-    (encodeKey tag wt).length = 1 := by
+theorem encodeKey_length_of_lt (tag : Nat) (wt : WireType) (htag : tag < 16) : (encodeKey tag wt).length = 1 := by
   unfold encodeKey
   apply encodeVarint_length_of_lt
   have hwt : wt.toNat ≤ 5 := by cases wt <;> simp [WireType.toNat]
@@ -201,8 +193,7 @@ theorem encSenderChain_length_le (c : SenderChain) : (encSenderChain c).length �
   omega
 
 /-- Byte length of fields 1 to 7 of `encSession` (the double-ratchet state). -/
-@[expose] def drLen (s : Session (List (BitVec 8))) : Nat :=
-  (uint32Field 1 s.state.sessionVersion).length +
+@[expose] def drLen (s : Session (List (BitVec 8))) : Nat := (uint32Field 1 s.state.sessionVersion).length +
   (bytesField 2 s.state.localIdentity.serialize).length +
   (bytesField 3 ((s.state.remoteIdentity.map IdentityKey.serialize).getD [])).length +
   (bytesField 4 (HMAC.keyToBytes32 s.state.rootKey)).length +
@@ -219,8 +210,7 @@ pre-keys). -/
   (bytesField 13 s.aliceBaseKey).length +
   (msgField 14 (s.pendingKyberPreKey.map encPendingKyber)).length
 
-theorem encSession_length (s : Session (List (BitVec 8))) :
-    (encSession s).length =
+theorem encSession_length (s : Session (List (BitVec 8))) : (encSession s).length =
       drLen s + extLen s + (bytesField 15 s.state.pqRatchetState).length := by
   simp only [encSession, drLen, extLen, List.length_append]
   omega
@@ -246,8 +236,7 @@ theorem bytesField_length_ge (tag : Nat) (b : List (BitVec 8)) : b.length ≤ (b
 /-- Double-ratchet caps bounding `drLen`: at most `maxReceiverChains` (5) receiver chains, at most
 `maxMessageKeys` (2000) skipped keys per chain, and 32-byte seeds. -/
 @[expose] def DRCaps (s : Session (List (BitVec 8))) : Prop :=
-  s.state.receiverChains.length ≤ maxReceiverChains ∧
-    ∀ c ∈ s.state.receiverChains,
+  s.state.receiverChains.length ≤ maxReceiverChains ∧ ∀ c ∈ s.state.receiverChains,
       c.messageKeys.length ≤ maxMessageKeys ∧ ∀ mk ∈ c.messageKeys, mk.seed.length = 32
 
 abbrev DRMAX : Nat := 600000
@@ -258,8 +247,7 @@ theorem drLen_le_DRMAX (s : Session (List (BitVec 8))) (h : DRCaps s) : drLen s 
   have h1 := uint32Field_length_le' 1 s.state.sessionVersion
   have h2 := bytesField_length_le' 2 s.state.localIdentity.serialize
   rw [IdentityKey.serialize, serialize_pk_length'] at h2
-  have h3 : (bytesField 3 ((s.state.remoteIdentity.map IdentityKey.serialize).getD [])).length
-      ≤ 53 := by
+  have h3 : (bytesField 3 ((s.state.remoteIdentity.map IdentityKey.serialize).getD [])).length ≤ 53 := by
     rcases s.state.remoteIdentity with _ | ik
     · simp [bytesField]
     · have h := bytesField_length_le' 3 ik.serialize
@@ -276,15 +264,13 @@ theorem drLen_le_DRMAX (s : Session (List (BitVec 8))) (h : DRCaps s) : drLen s 
     · simp only [hs, Option.map_some, Option.some.injEq] at hb
       subst hb
       exact encSenderChain_length_le sc)
-  have h7 := flatten_map_length_le s.state.receiverChains
-    (fun c => lenField 7 (encReceiverChain c)) 112147 (by
+  have h7 := flatten_map_length_le s.state.receiverChains (fun c => lenField 7 (encReceiverChain c)) 112147 (by
       intro c hcm
       obtain ⟨hk, hs⟩ := hc c hcm
       have := lenField_length_le' 7 (encReceiverChain c)
       have := encReceiverChain_length_le c hk hs
       omega)
-  have h7' : s.state.receiverChains.length * 112147 ≤ 5 * 112147 :=
-    Nat.mul_le_mul_right _ hn'
+  have h7' : s.state.receiverChains.length * 112147 ≤ 5 * 112147 := Nat.mul_le_mul_right _ hn'
   have hsum := Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
     (Nat.add_le_add (Nat.add_le_add h1 h2) h3) h4) h5) h6) (h7.trans h7')
   refine le_trans hsum ?_
@@ -307,8 +293,7 @@ theorem extLen_add_pq_le_encodeRecord (s : Session (List (BitVec 8))) :
 
 /-- If `extLen s' ≤ extLen s` and the PQ ratchet state grows by at most `2^17` bytes under
 `DRCaps s'`, the encoded session record grows by at most `2^20 - 1` bytes. -/
-theorem encodeRecord_growth_le (s s' : Session (List (BitVec 8))) (hcaps : DRCaps s')
-    (hext : extLen s' ≤ extLen s)
+theorem encodeRecord_growth_le (s s' : Session (List (BitVec 8))) (hcaps : DRCaps s') (hext : extLen s' ≤ extLen s)
     (hpq : s'.state.pqRatchetState.length ≤ s.state.pqRatchetState.length + 2 ^ 17) :
     (encodeRecord ⟨some s'⟩).length ≤ (encodeRecord ⟨some s⟩).length + (2 ^ 20 - 1) := by
   have h1 := encodeRecord_le_of_caps s' hcaps
@@ -320,8 +305,7 @@ theorem encodeRecord_growth_le (s s' : Session (List (BitVec 8))) (hcaps : DRCap
   rw [h20]
   omega
 
-theorem encodeRecord_lt_of_growth (s s' : Session (List (BitVec 8))) (hcaps : DRCaps s')
-    (hext : extLen s' ≤ extLen s)
+theorem encodeRecord_lt_of_growth (s s' : Session (List (BitVec 8))) (hcaps : DRCaps s') (hext : extLen s' ≤ extLen s)
     (hpq : s'.state.pqRatchetState.length ≤ s.state.pqRatchetState.length + 2 ^ 17)
     (hrec : (encodeRecord ⟨some s⟩).length < 2 ^ 32 - 2 ^ 20) :
     (encodeRecord ⟨some s'⟩).length < 2 ^ 32 := by
@@ -338,8 +322,7 @@ theorem extLen_applyState_eq (s : Session (List (BitVec 8))) (st : SessionState 
     extLen { s with state := st } = extLen s := rfl
 
 theorem extLen_decrypt_le (s : Session (List (BitVec 8))) (st : SessionState (List (BitVec 8))) :
-    extLen { s with state := st, pendingPreKey := none, pendingKyberPreKey := none } ≤
-      extLen s := by
+    extLen { s with state := st, pendingPreKey := none, pendingKyberPreKey := none } ≤ extLen s := by
   simp only [extLen, Option.map_none, msgField, List.length_nil]
   omega
 

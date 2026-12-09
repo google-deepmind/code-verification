@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SignalPqxdh.Security.AuthPrfHmacA -- proof-setup: allow-public-import
-import Computational.Proofs.SignalPqxdh.Security.AuthSubHops4to5M1
+import Computational.Proofs.SignalPqxdh.Security.AuthMuBounded
 import VCVio.EvalDist.Monad.Basic
 
 /-!

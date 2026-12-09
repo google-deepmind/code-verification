@@ -11,19 +11,9 @@ module
 
 public import Computational.Proofs.WordRAM.Compile.MacroExtDet  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.MacroWord.Words  -- proof-setup: allow-public-import
+import Computational.Proofs.WordRAM.Compile.RamSymExec.SymExec
 
-/-!
-# Registers, path navigation and the word-copy loop (op-call templates, H7)
-
-**Not trusted.**
-
-* Registers of the (de)serializers: `rR` (root), `rX` (cursor into the value), `rC` (output
-  cursor), `rT`, `rI` (scratch / counter), `rONE`, `rZ`, `rWR` (constants `1`, `0`, `w`), `rN`
-  (node cursor), `rSB` (stack base).
-* `navCode π`: `rX := rR`, then follow the path `π` (`false`: `rX := mem rX`, `true`:
-  `rX := mem (rX + 1)`); `navCode_data` / `navCode_safe`, with `navFrom` / `NavIn`.
-* `copyLoop`: copy `rI` words from `mem[rX ..]` to `mem[rC ..]`; `copy_det`.
--/
+/-! # Registers, path navigation and the word-copy loop (op-call templates, H7). **Not trusted.** -/
 
 public section
 
@@ -39,9 +29,9 @@ open Computational.Proofs.WordRAM.RamLib.Instr (goto condHolds)
 open Computational.Proofs.WordRAM.Compile.Interface (numRegs regHp regFp)
 open Computational.Proofs.WordRAM.Compile.Prims (exec execs SafeAll Safe safeAll_append
   execs_append execs_cons execs_nil)
-open Computational.Proofs.WordRAM.Compile.MacroExtDet (DetB det_straight det_loop
-  det_seq)
+open Computational.Proofs.WordRAM.Compile.MacroExtDet (DetB det_straight det_loop det_seq)
 open Computational.Proofs.WordRAM.Compile.MacroWord.Words (writeWords_out writeWords_in)
+open Computational.Proofs.WordRAM.Compile.RamSymExec.SymExec (execs_onlyWrites)
 open OracleComp OracleSpec
 
 /-! ## 1. Registers -/
@@ -58,18 +48,18 @@ abbrev rN : Fin numRegs := ⟨10, by decide⟩
 abbrev rSB : Fin numRegs := ⟨11, by decide⟩
 abbrev rD : Fin numRegs := ⟨12, by decide⟩
 
-theorem regHp_eq : regHp = (⟨0, by decide⟩ : Fin numRegs) := rfl
-theorem regFp_eq : regFp = (⟨1, by decide⟩ : Fin numRegs) := rfl
+theorem fne_of {a b : Fin numRegs} (h : (a == b) = false) : a ≠ b :=
+  beq_eq_false_iff_ne.mp h
 
-theorem fits_mono {w a b : Nat} (h : Fits w b) (hab : a ≤ b) : Fits w a := by
-  unfold Fits at *; omega
+theorem fits_mono {w a b : Nat} (h : Fits w b) (hab : a ≤ b) : Fits w a :=
+  Nat.lt_of_le_of_lt hab h
 
-theorem set_self {r : Nat} (d : RAMData r) (i : Fin r) : d.set i (d.regs i) = d := by
-  cases d; simp [RAMData.set]
+private theorem set_self {r : Nat} (d : RAMData r) (i : Fin r) : d.set i (d.regs i) = d := by
+  cases d; simp only [RAMData.set, Function.update_eq_self]
 
 theorem set_set {r : Nat} (d : RAMData r) (i : Fin r) (a b : Nat) :
     (d.set i a).set i b = d.set i b := by
-  cases d; simp [RAMData.set]
+  cases d; simp only [RAMData.set, Function.update_idem]
 
 @[simp] theorem set_regs {r : Nat} (d : RAMData r) (i : Fin r) (a : Nat) :
     (d.set i a).regs = Function.update d.regs i a := rfl
@@ -105,10 +95,8 @@ theorem nav_stable {mem mem' : Nat → Nat} {hp : Nat} (hm : ∀ a, a < hp → m
       navFrom mem' x π = navFrom mem x π ∧ NavIn mem' hp x π
   | _, [], _ => ⟨rfl, trivial⟩
   | x, b :: π, h => by
-      have e := hm _ h.1
-      have ih := nav_stable hm (mem (x + if b then 1 else 0)) π h.2
-      simp only [navFrom, NavIn, e]
-      exact ⟨ih.1, h.1, ih.2⟩
+      have e := hm _ h.1; have ih := nav_stable hm (mem (x + if b then 1 else 0)) π h.2
+      simp only [navFrom, NavIn, e]; exact ⟨ih.1, h.1, ih.2⟩
 
 /-! ## 3. Navigation code -/
 
@@ -122,60 +110,55 @@ theorem nav_stable {mem mem' : Nat → Nat} {hp : Nat} (hm : ∀ a, a < hp → m
 @[expose] def navCode (π : List Bool) : List (RAMInstr numRegs) := .copy rX rR :: navSteps π
 
 theorem navSteps_length_le : ∀ π : List Bool, (navSteps π).length ≤ 2 * π.length
-  | [] => by simp [navSteps]
+  | [] => Nat.zero_le _
   | b :: π => by
-      have := navSteps_length_le π
-      cases b <;> simp_all [navSteps, navStep] <;> omega
+      have ih := navSteps_length_le π
+      have he : (navSteps (b :: π)).length = (navStep b).length + (navSteps π).length := List.length_append
+      cases b <;> simp only [navStep, List.length_cons, List.length_nil] at he ⊢ <;> omega
 
 theorem navCode_length_le (π : List Bool) : (navCode π).length ≤ 2 * π.length + 1 := by
-  have := navSteps_length_le π
-  simp [navCode]; omega
+  have := navSteps_length_le π; simp only [navCode, List.length_cons]; omega
 
-theorem navSteps_data (π : List Bool) : ∀ (c : RAMCfg numRegs), c.data.regs rONE = 1 →
-    (execs (navSteps π) c).data = c.data.set rX (navFrom c.data.mem (c.data.regs rX) π) := by
-  induction π with
-  | nil => intro c _; simp [navSteps, navFrom, set_self]
-  | cons b π ih =>
-      intro c h1
-      have hs : navSteps (b :: π) = navStep b ++ navSteps π := rfl
-      rw [hs, execs_append]
-      cases b with
-      | false =>
-          rw [ih _ (by simp [navStep, exec, h1])]
-          simp [exec, navStep, navFrom, set_set]
-      | true =>
-          rw [ih _ (by simp [navStep, exec, h1])]
-          simp [exec, navStep, navFrom, set_set, h1, RAMBinOp.eval]
+private theorem navStep_data (b : Bool) (c : RAMCfg numRegs) (h1 : c.data.regs rONE = 1) :
+    (execs (navStep b) c).data = c.data.set rX (c.data.mem (c.data.regs rX + if b then 1 else 0)) := by
+  cases b <;> simp only [navStep, execs_cons, execs_nil, exec, RAMBinOp.eval, set_regs, set_mem,
+    Function.update_self, h1, set_set, Bool.false_eq_true, ite_false, ite_true, Nat.add_zero]
 
-theorem navSteps_safe (w hp : Nat) (hfit : Fits w hp) (π : List Bool) :
-    ∀ (c : RAMCfg numRegs), c.data.regs rONE = 1 → NavIn c.data.mem hp (c.data.regs rX) π →
-      SafeAll w (navSteps π) c := by
-  induction π with
-  | nil => intro c _ _; simp [navSteps, SafeAll]
-  | cons b π ih =>
-      intro c h1 hn
-      have hs : navSteps (b :: π) = navStep b ++ navSteps π := rfl
-      rw [hs, safeAll_append]
+private theorem navSteps_data : ∀ (π : List Bool) (c : RAMCfg numRegs), c.data.regs rONE = 1 →
+    (execs (navSteps π) c).data = c.data.set rX (navFrom c.data.mem (c.data.regs rX) π)
+  | [], c, _ => (set_self c.data rX).symm
+  | b :: π, c, h1 => by
+      have hd := navStep_data b c h1
+      rw [show navSteps (b :: π) = navStep b ++ navSteps π from rfl, execs_append,
+        navSteps_data π _ (by rw [hd, set_regs, Function.update_of_ne (fne_of rfl), h1]),
+        hd, set_mem, set_regs, Function.update_self, set_set]; rfl
+
+private theorem navSteps_safe (w hp : Nat) (hfit : Fits w hp) :
+    ∀ (π : List Bool) (c : RAMCfg numRegs), c.data.regs rONE = 1 →
+      NavIn c.data.mem hp (c.data.regs rX) π → SafeAll w (navSteps π) c
+  | [], _, _, _ => trivial
+  | b :: π, c, h1, hn => by
+      have hd := navStep_data b c h1
+      rw [show navSteps (b :: π) = navStep b ++ navSteps π from rfl, safeAll_append]
+      refine ⟨?_, navSteps_safe w hp hfit π _
+        (by rw [hd, set_regs, Function.update_of_ne (fne_of rfl), h1])
+        (by rw [hd, set_mem, set_regs, Function.update_self]; exact hn.2)⟩
       cases b with
-      | false =>
-          refine ⟨by simp [navStep, SafeAll, Safe], ih _ (by simp [exec, navStep, h1]) ?_⟩
-          simpa [exec, navStep, NavIn] using hn.2
-      | true =>
-          refine ⟨?_, ih _ (by simp [exec, navStep, h1]) ?_⟩
-          · simp only [navStep, SafeAll, Safe, RAMBinOp.eval, h1, and_true]
-            exact fits_mono hfit (by simpa [NavIn] using hn.1.le)
-          · simpa [exec, navStep, NavIn, h1, RAMBinOp.eval] using hn.2
+      | false => exact ⟨trivial, trivial⟩
+      | true => exact ⟨by simp only [Safe, RAMBinOp.eval, h1]; exact fits_mono hfit (by simpa only [ite_true] using hn.1.le),
+          trivial, trivial⟩
 
 theorem navCode_data (π : List Bool) (c : RAMCfg numRegs) (h1 : c.data.regs rONE = 1) :
     (execs (navCode π) c).data = c.data.set rX (navFrom c.data.mem (c.data.regs rR) π) := by
-  rw [navCode, execs_cons, navSteps_data π _ (by simp [exec, h1])]
-  simp [exec, set_set]
+  rw [navCode, execs_cons, navSteps_data π _ (by rw [exec, set_regs, Function.update_of_ne (fne_of rfl), h1])]
+  simp only [exec, set_regs, set_mem, Function.update_self, set_set]
 
 theorem navCode_safe (w hp : Nat) (hfit : Fits w hp) (π : List Bool) (c : RAMCfg numRegs)
     (h1 : c.data.regs rONE = 1) (hn : NavIn c.data.mem hp (c.data.regs rR) π) :
-    SafeAll w (navCode π) c := by
-  refine ⟨by simp [Safe], navSteps_safe w hp hfit π _ (by simp [exec, h1]) ?_⟩
-  simpa [exec] using hn
+    SafeAll w (navCode π) c :=
+  ⟨trivial, navSteps_safe w hp hfit π _
+    (by rw [exec, set_regs, Function.update_of_ne (fne_of rfl), h1])
+    (by simpa only [exec, set_regs, set_mem, Function.update_self] using hn)⟩
 
 /-! ## 4. Word-copy loop -/
 
@@ -183,19 +166,21 @@ theorem writeWords_snoc (m : Nat → Nat) (a : Nat) (L : List Nat) (v : Nat) :
     Function.update (writeWords m a L) (a + L.length) v = writeWords m a (L ++ [v]) := by
   funext i
   by_cases h1 : i = a + L.length
-  · subst h1; simp [writeWords]
-  · rw [Function.update_of_ne h1]
-    unfold writeWords
+  · subst h1
+    simp only [Function.update_self, writeWords, List.length_append, List.length_singleton,
+      show a ≤ a + L.length ∧ a + L.length < a + (L.length + 1) by omega, and_self, ite_true,
+      Nat.add_sub_cancel_left, List.getD_eq_getElem?_getD, List.getElem?_append_right le_rfl,
+      Nat.sub_self, List.getElem?_cons_zero, Option.getD_some]
+  · rw [Function.update_of_ne h1]; unfold writeWords
     by_cases h2 : a ≤ i ∧ i < a + L.length
     · simp only [h2, and_self, ite_true, List.length_append, List.length_singleton,
-        show i < a + (L.length + 1) by omega]
-      simp only [List.getD_eq_getElem?_getD]
-      rw [List.getElem?_append_left (by omega)]
-    · simp only [h2, ite_false, List.length_append, List.length_singleton]
-      rw [ite_eq_right_iff.2 (fun h => absurd ⟨h.1, by omega⟩ h2)]
+        show i < a + (L.length + 1) by omega, List.getD_eq_getElem?_getD,
+        List.getElem?_append_left (show i - a < L.length by omega)]
+    · simp only [h2, ite_false, List.length_append, List.length_singleton,
+        show ¬ (a ≤ i ∧ i < a + (L.length + 1)) by omega]
 
 theorem writeWords_nil (m : Nat → Nat) (a : Nat) : writeWords m a [] = m := by
-  funext i; simp [writeWords]
+  funext i; unfold writeWords; simp only [List.length_nil, Nat.add_zero, show ¬ (a ≤ i ∧ i < a) by omega, ite_false]
 
 /-- Loop body: `mem[rC] := mem[rX]`, `rX++`, `rC++`, `rI--`. -/
 @[expose] def copyBody : List (RAMInstr numRegs) :=
@@ -215,8 +200,7 @@ theorem writeWords_nil (m : Nat → Nat) (a : Nat) : writeWords m a [] = m := by
   c.data.mem = writeWords m0 C0 ((List.range (K - k)).map fun j => m0 (x + j))
 
 variable {ι : Type} {spec : OracleSpec ι} [BitCodec spec.Domain]
-  [BitCodec (Σ q : spec.Domain, spec.Range q)] {w : Nat} {M : RAMMacros}
-  {p : RAMProgram numRegs}
+  [BitCodec (Σ q : spec.Domain, spec.Range q)] {w : Nat} {M : RAMMacros} {p : RAMProgram numRegs}
 
 /-- **The copy loop** moves `K` words from `x` to `C0` (`x + K ≤ C0`, `Fits w (C0 + K)`). -/
 theorem copy_det (o : Nat) (hb : BlockAt p o (copyLoop o)) (x C0 K : Nat) (m0 : Nat → Nat)
@@ -224,53 +208,33 @@ theorem copy_det (o : Nat) (hb : BlockAt p o (copyLoop o)) (x C0 K : Nat) (m0 : 
     (hfit : Fits w (C0 + K)) :
     ∃ g, DetB (spec := spec) w M p o 7 (CopyInv x C0 K m0 r0 K) g
       (fun _ c' => CopyInv x C0 K m0 r0 0 c') (K * 7 + 1) := by
-  have hbr : p[o]? = some (.branch (.eq rI rZ) (o + copyBody.length + 2)) :=
-    (hb.left (b₁ := [_]) (b₂ := copyBody ++ [.jump o])).singleton
-  have hj : p[o + 1 + copyBody.length]? = some (.jump o) := by
-    have := hb.get (i := 1 + copyBody.length) (by simp [copyLoop, copyBody])
-    rw [← Nat.add_assoc] at this; simpa [copyLoop, copyBody] using this
-  have hbody : BlockAt p (o + 1) copyBody := by
-    have h' : BlockAt p o ([RAMInstr.branch (.eq rI rZ) (o + copyBody.length + 2)] ++
-        (copyBody ++ [.jump o])) := by simpa [copyLoop] using hb
-    exact h'.right.left
-  refine ⟨_, det_loop (spec := spec) (w := w) (M := M) (p := p) (.eq rI rZ)
-    (CopyInv x C0 K m0 r0) (gB := execs copyBody) hbr hj ?_ ?_ ?_ ?_ K⟩
-  · intro k c pc' h; simpa [CopyInv, goto] using h
-  · intro c _ h; simp [condHolds, h.2.1, h.2.2.2.2.1 rZ (by decide) (by decide) (by decide)
-      (by decide), hz]
-  · intro k c _ h; simp [condHolds, h.2.1, h.2.2.2.2.1 rZ (by decide) (by decide) (by decide)
-      (by decide), hz]
-  · intro k
-    have hs := det_straight (spec := spec) (w := w) (M := M) (p := p) copyBody (o + 1) hbody
-    refine hs.mono' (fun c h => ?_) (fun c _ h _ => ?_) le_rfl
-    · obtain ⟨hk, hI, hX, hC, hr, -⟩ := h
-      have hone := hr rONE (by decide) (by decide) (by decide) (by decide)
-      simp only [copyBody, SafeAll, Safe, exec, RAMBinOp.eval, set_regs, Function.update_apply,
-        hone, h1, hX, hC, hI, and_true, true_and]
-      simp only [show (rX = rT) = False by decide, show (rC = rT) = False by decide,
-        show (rC = rX) = False by decide, show (rI = rC) = False by decide,
-        show (rI = rX) = False by decide, show (rI = rT) = False by decide, ite_false,
-        show (rONE = rT) = False by decide, show (rONE = rX) = False by decide,
-        show (rONE = rC) = False by decide]
-      refine ⟨fits_mono hfit (by omega), fits_mono hfit (by omega), ?_⟩
-      simp [Fits] at hfit ⊢; omega
-    · obtain ⟨hk, hI, hX, hC, hr, hm⟩ := h
-      have hone := hr rONE (by decide) (by decide) (by decide) (by decide)
-      have hK : K - k = K - (k + 1) + 1 := by omega
-      refine ⟨by omega, ?_, ?_, ?_, ?_, ?_⟩
-      · simp [copyBody, exec, hI, hone, h1, RAMBinOp.eval]
-      · simp [copyBody, exec, hX, hone, h1, RAMBinOp.eval]; omega
-      · simp [copyBody, exec, hC, hone, h1, RAMBinOp.eval]; omega
-      · intro i a b c' d
-        simp [copyBody, exec, a, b, c', d, hr i a b c' d]
-      · have hlen : ((List.range (K - (k + 1))).map fun j => m0 (x + j)).length = K - (k + 1) := by
-          simp
+  have hb' : BlockAt p o ([RAMInstr.branch (.eq rI rZ) (o + copyBody.length + 2)] ++ (copyBody ++ [.jump o])) := hb
+  refine ⟨_, det_loop (spec := spec) (w := w) (M := M) (p := p) (.eq rI rZ) (CopyInv x C0 K m0 r0)
+    (gB := execs copyBody) hb'.left.singleton hb'.right.right.singleton (fun _ _ _ h => h)
+    (fun _ _ h => by simp only [condHolds, h.2.1, h.2.2.2.2.1 rZ (fne_of rfl) (fne_of rfl) (fne_of rfl) (fne_of rfl), hz, decide_true])
+    (fun _ _ _ h => by simp only [condHolds, h.2.1, h.2.2.2.2.1 rZ (fne_of rfl) (fne_of rfl) (fne_of rfl) (fne_of rfl), hz, Nat.succ_ne_zero, decide_false])
+    (fun k => (det_straight (spec := spec) (w := w) (M := M) (p := p) copyBody (o + 1) hb'.right.left).mono'
+      (fun c ⟨hk, hI, hX, hC, hr, _⟩ => by
+        have hone := (hr rONE (fne_of rfl) (fne_of rfl) (fne_of rfl) (fne_of rfl)).trans h1
+        simp only [copyBody, SafeAll, Safe, exec, RAMBinOp.eval, set_regs, Function.update_apply,
+          Fin.mk.injEq, Nat.reduceEqDiff, ite_false, ite_true, hone, hX, hC, hI, true_and, and_true]
+        exact ⟨fits_mono hfit (by omega), fits_mono hfit (by omega), fits_mono hfit (by omega)⟩)
+      (fun c _ ⟨hk, hI, hX, hC, hr, hm⟩ _ => by
+        have hone := (hr rONE (fne_of rfl) (fne_of rfl) (fne_of rfl) (fne_of rfl)).trans h1
         have hxr : c.data.mem (x + (K - (k + 1))) = m0 (x + (K - (k + 1))) := by
           rw [hm, writeWords_out]; left; omega
+        refine ⟨by omega,
+          by simp only [copyBody, execs_cons, execs_nil, exec, RAMBinOp.eval, set_regs,
+            Function.update_apply, Fin.mk.injEq, Nat.reduceEqDiff, ite_false, ite_true, hI, hone]; omega,
+          by simp only [copyBody, execs_cons, execs_nil, exec, RAMBinOp.eval, set_regs,
+            Function.update_apply, Fin.mk.injEq, Nat.reduceEqDiff, ite_false, ite_true, hX, hone]; omega,
+          by simp only [copyBody, execs_cons, execs_nil, exec, RAMBinOp.eval, set_regs,
+            Function.update_apply, Fin.mk.injEq, Nat.reduceEqDiff, ite_false, ite_true, hC, hone]; omega,
+          fun i a b t ii => (execs_onlyWrites [rX, rC, rT, rI] copyBody c rfl i
+            (by simp only [List.mem_cons, List.not_mem_nil, or_false]; tauto)).trans (hr i a b t ii), ?_⟩
         simp only [copyBody, execs_cons, execs_nil, exec, set_regs, set_mem,
-          Function.update_apply, hX, hC]
-        simp only [show (rC = rT) = False by decide, ite_true, ite_false]
-        rw [hxr, hm, hK, List.range_succ, List.map_append, List.map_singleton, ← writeWords_snoc,
-          hlen]
+          Function.update_apply, Fin.mk.injEq, Nat.reduceEqDiff, ite_false, ite_true, hX, hC]
+        rw [hxr, hm, show K - k = K - (k + 1) + 1 by omega, List.range_succ,
+          List.map_append, List.map_singleton, ← writeWords_snoc, List.length_map, List.length_range]) le_rfl) K⟩
 
 end Computational.Proofs.WordRAM.Compile.MacroWord.Nav

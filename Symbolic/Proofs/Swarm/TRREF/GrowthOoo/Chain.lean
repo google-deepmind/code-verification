@@ -43,8 +43,7 @@ private theorem toNat_and7F_8 (x : BitVec 8) : (x &&& 0x7f#8).toNat = x.toNat % 
   rw [BitVec.toNat_and, show (0x7f#8).toNat = 127 from rfl]
   exact Nat.and_two_pow_sub_one_eq_mod x.toNat 7
 
-private theorem toNat_contByte (w : BitVec 64) :
-    (w.truncate 8 ||| 0x80#8).toNat = w.toNat % 128 + 128 := by
+private theorem toNat_contByte (w : BitVec 64) : (w.truncate 8 ||| 0x80#8).toNat = w.toNat % 128 + 128 := by
   have hor := Nat.two_pow_add_eq_or_of_lt (i := 7) (b := w.toNat % 128) (by omega) 1
   simp only [Nat.reducePow, Nat.reduceMul] at hor
   have hmod : (w.truncate 8).toNat % 128 = w.toNat % 128 := by rw [BitVec.toNat_setWidth]; omega
@@ -70,8 +69,7 @@ private theorem varint_split (w : BitVec 64) (idx : Nat) :
   have h : (idx + 1) * 7 = 7 + idx * 7 := by omega
   rw [h, BitVec.shiftLeft_add, ← BitVec.shiftLeft_or_distrib, low_or_high]
 
-private theorem decodeVarintAux_encodeVarintAux (k : Nat) :
-    ∀ (idx : Nat) (acc w : BitVec 64) (rest : Bytes),
+private theorem decodeVarintAux_encodeVarintAux (k : Nat) : ∀ (idx : Nat) (acc w : BitVec 64) (rest : Bytes),
       idx + k = 10 → 0 < k → w.toNat < 2 ^ (7 * k - 6) →
       Proto.decodeVarintAux k idx acc (Proto.encodeVarintAux k w ++ rest) =
         .ok (acc ||| (w <<< (idx * 7)), rest) := by
@@ -155,8 +153,7 @@ private theorem decodeKey_encodeKey_append (tag : BitVec 32) (wt : Proto.WireTyp
 
 private theorem chainParamsPB_step_tag1 (m : ChainParamsPB) (v : BitVec 32) (rest : Bytes)
     (depth' : Nat) (hm : m.maxJump = 0#32) :
-    Proto.mergeFieldsLoop ChainParamsPB.mergeField
-      (Proto.encodeUint32Field 1#32 v ++ rest).length m
+    Proto.mergeFieldsLoop ChainParamsPB.mergeField (Proto.encodeUint32Field 1#32 v ++ rest).length m
       (Proto.encodeUint32Field 1#32 v ++ rest) depth' =
     Proto.mergeFieldsLoop ChainParamsPB.mergeField rest.length { m with maxJump := v } rest depth' := by
   unfold Proto.encodeUint32Field
@@ -174,8 +171,7 @@ private theorem chainParamsPB_step_tag1 (m : ChainParamsPB) (v : BitVec 32) (res
 
 private theorem chainParamsPB_step_tag2 (m : ChainParamsPB) (v : BitVec 32) (rest : Bytes)
     (depth' : Nat) (hm : m.maxOooKeys = 0#32) :
-    Proto.mergeFieldsLoop ChainParamsPB.mergeField
-      (Proto.encodeUint32Field 2#32 v ++ rest).length m
+    Proto.mergeFieldsLoop ChainParamsPB.mergeField (Proto.encodeUint32Field 2#32 v ++ rest).length m
       (Proto.encodeUint32Field 2#32 v ++ rest) depth' =
     Proto.mergeFieldsLoop ChainParamsPB.mergeField rest.length { m with maxOooKeys := v } rest depth' := by
   unfold Proto.encodeUint32Field
@@ -192,8 +188,7 @@ private theorem chainParamsPB_step_tag2 (m : ChainParamsPB) (v : BitVec 32) (res
       m { m with maxOooKeys := v } depth' hdk hmf).2
 
 /-- `Proto.mergeFieldsLoop` on `ChainParamsPB.encodeRaw p` from `default` returns `.ok p`. -/
-theorem chainParamsPB_mergeFieldsLoop_encodeRaw
-    (p : ChainParamsPB) (depth' : Nat) :
+theorem chainParamsPB_mergeFieldsLoop_encodeRaw (p : ChainParamsPB) (depth' : Nat) :
     Proto.mergeFieldsLoop ChainParamsPB.mergeField
       (ChainParamsPB.encodeRaw p).length default (ChainParamsPB.encodeRaw p) depth' = .ok p := by
   unfold ChainParamsPB.encodeRaw
@@ -205,8 +200,7 @@ theorem chainParamsPB_mergeFieldsLoop_encodeRaw
 /-! ## `ChainPB` `params` Roundtrip -/
 
 private theorem chainPB_step_tag1 (m : ChainPB) (v : BitVec 32) (rest : Bytes) (depth' : Nat) :
-    ∃ m' : ChainPB, m'.params = m.params ∧
-      Proto.mergeFieldsLoop ChainPB.mergeField
+    ∃ m' : ChainPB, m'.params = m.params ∧ Proto.mergeFieldsLoop ChainPB.mergeField
         (Proto.encodeInt32Field 1#32 v ++ rest).length m
         (Proto.encodeInt32Field 1#32 v ++ rest) depth' =
       Proto.mergeFieldsLoop ChainPB.mergeField rest.length m' rest depth' := by
@@ -219,12 +213,10 @@ private theorem chainPB_step_tag1 (m : ChainPB) (v : BitVec 32) (rest : Bytes) (
     have hmf : ChainPB.mergeField m 1#32 .varint
         (Proto.encodeVarint (v.signExtend 64) ++ rest) depth' = .ok ({ m with direction := v }, rest) := by
       simp [ChainPB.mergeField, mergeInt32_encodeVarint_append, Bind.bind, Except.bind]
-    exact (mergeFieldsLoop_step_of_ok protoPrefixStep_chainPB_mergeField
-      m { m with direction := v } depth' hdk hmf).2
+    exact (mergeFieldsLoop_step_of_ok protoPrefixStep_chainPB_mergeField m { m with direction := v } depth' hdk hmf).2
 
 private theorem chainPB_step_tag2 (m : ChainPB) (v : BitVec 64) (rest : Bytes) (depth' : Nat) :
-    ∃ m' : ChainPB, m'.params = m.params ∧
-      Proto.mergeFieldsLoop ChainPB.mergeField
+    ∃ m' : ChainPB, m'.params = m.params ∧ Proto.mergeFieldsLoop ChainPB.mergeField
         (Proto.encodeUint64Field 2#32 v ++ rest).length m
         (Proto.encodeUint64Field 2#32 v ++ rest) depth' =
       Proto.mergeFieldsLoop ChainPB.mergeField rest.length m' rest depth' := by
@@ -241,8 +233,7 @@ private theorem chainPB_step_tag2 (m : ChainPB) (v : BitVec 64) (rest : Bytes) (
       m { m with currentEpoch := v } depth' hdk hmf).2
 
 private theorem chainPB_step_tag5 (m : ChainPB) (v : BitVec 64) (rest : Bytes) (depth' : Nat) :
-    ∃ m' : ChainPB, m'.params = m.params ∧
-      Proto.mergeFieldsLoop ChainPB.mergeField
+    ∃ m' : ChainPB, m'.params = m.params ∧ Proto.mergeFieldsLoop ChainPB.mergeField
         (Proto.encodeUint64Field 5#32 v ++ rest).length m
         (Proto.encodeUint64Field 5#32 v ++ rest) depth' =
       Proto.mergeFieldsLoop ChainPB.mergeField rest.length m' rest depth' := by
@@ -255,13 +246,11 @@ private theorem chainPB_step_tag5 (m : ChainPB) (v : BitVec 64) (rest : Bytes) (
     have hmf : ChainPB.mergeField m 5#32 .varint (Proto.encodeVarint v ++ rest) depth' =
         .ok ({ m with sendEpoch := v }, rest) := by
       simp [ChainPB.mergeField, mergeUint64_encodeVarint_append, Bind.bind, Except.bind]
-    exact (mergeFieldsLoop_step_of_ok protoPrefixStep_chainPB_mergeField
-      m { m with sendEpoch := v } depth' hdk hmf).2
+    exact (mergeFieldsLoop_step_of_ok protoPrefixStep_chainPB_mergeField m { m with sendEpoch := v } depth' hdk hmf).2
 
 private theorem chainPB_step_tag4 (m : ChainPB) (v rest : Bytes) (depth' : Nat)
     (hlen : (Proto.encodeBytesField 4#32 v ++ rest).length < 2 ^ 64) :
-    ∃ m' : ChainPB, m'.params = m.params ∧
-      Proto.mergeFieldsLoop ChainPB.mergeField
+    ∃ m' : ChainPB, m'.params = m.params ∧ Proto.mergeFieldsLoop ChainPB.mergeField
         (Proto.encodeBytesField 4#32 v ++ rest).length m
         (Proto.encodeBytesField 4#32 v ++ rest) depth' =
       Proto.mergeFieldsLoop ChainPB.mergeField rest.length m' rest depth' := by
@@ -277,13 +266,10 @@ private theorem chainPB_step_tag4 (m : ChainPB) (v rest : Bytes) (depth' : Nat)
         (Proto.encodeVarint (BitVec.ofNat 64 v.length) ++ (v ++ rest)) depth' =
         .ok ({ m with nextRoot := v }, rest) := by
       simp [ChainPB.mergeField, mergeBytes_encodeVarint_append v rest hv_len, Bind.bind, Except.bind]
-    exact (mergeFieldsLoop_step_of_ok protoPrefixStep_chainPB_mergeField
-      m { m with nextRoot := v } depth' hdk hmf).2
+    exact (mergeFieldsLoop_step_of_ok protoPrefixStep_chainPB_mergeField m { m with nextRoot := v } depth' hdk hmf).2
 
-private theorem chainPB_step_tag3_one (m ch' : ChainPB) (ep : ChainEpochPB) (rest : Bytes)
-    (depth' : Nat)
-    (hlen : (Proto.encodeMessage ChainEpochPB.encodeRaw 3#32 ep ++ rest).length < 2 ^ 64)
-    (hdepth : 1 ≤ depth')
+private theorem chainPB_step_tag3_one (m ch' : ChainPB) (ep : ChainEpochPB) (rest : Bytes) (depth' : Nat)
+    (hlen : (Proto.encodeMessage ChainEpochPB.encodeRaw 3#32 ep ++ rest).length < 2 ^ 64) (hdepth : 1 ≤ depth')
     (hloop : Proto.mergeFieldsLoop ChainPB.mergeField
       (Proto.encodeMessage ChainEpochPB.encodeRaw 3#32 ep ++ rest).length m
       (Proto.encodeMessage ChainEpochPB.encodeRaw 3#32 ep ++ rest) depth' = .ok ch') :
@@ -295,8 +281,7 @@ private theorem chainPB_step_tag3_one (m ch' : ChainPB) (ep : ChainEpochPB) (res
   have hl : (BitVec.ofNat 64 (ChainEpochPB.encodeRaw ep).length).toNat = (ChainEpochPB.encodeRaw ep).length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hraw_len]
   have hdk : Proto.decodeKey (Proto.encodeMessage ChainEpochPB.encodeRaw 3#32 ep ++ rest) =
-      .ok ((3#32, .lengthDelimited),
-        Proto.encodeVarint (BitVec.ofNat 64 (ChainEpochPB.encodeRaw ep).length) ++
+      .ok ((3#32, .lengthDelimited), Proto.encodeVarint (BitVec.ofNat 64 (ChainEpochPB.encodeRaw ep).length) ++
           (ChainEpochPB.encodeRaw ep ++ rest)) := by
     simp only [Proto.encodeMessage, List.append_assoc]
     exact decodeKey_encodeKey_append 3#32 .lengthDelimited _ rfl
@@ -345,12 +330,9 @@ private theorem chainPB_step_tag3_list :
     obtain ⟨m2, hm2, hloop2⟩ := chainPB_step_tag3_list eps m1 ch' rest depth' hlen' hdepth hloop1
     exact ⟨m2, hm2.trans hm1, hloop2⟩
 
-private theorem chainPB_step_tag6 (m : ChainPB) (opt : Option ChainParamsPB) (depth' : Nat)
-    (hm : m.params = none)
-    (hlen : (Proto.encodeOptMessage ChainParamsPB.encodeRaw 6#32 opt).length < 2 ^ 64)
-    (hdepth : 1 ≤ depth') :
-    Proto.mergeFieldsLoop ChainPB.mergeField
-      (Proto.encodeOptMessage ChainParamsPB.encodeRaw 6#32 opt).length m
+private theorem chainPB_step_tag6 (m : ChainPB) (opt : Option ChainParamsPB) (depth' : Nat) (hm : m.params = none)
+    (hlen : (Proto.encodeOptMessage ChainParamsPB.encodeRaw 6#32 opt).length < 2 ^ 64) (hdepth : 1 ≤ depth') :
+    Proto.mergeFieldsLoop ChainPB.mergeField (Proto.encodeOptMessage ChainParamsPB.encodeRaw 6#32 opt).length m
       (Proto.encodeOptMessage ChainParamsPB.encodeRaw 6#32 opt) depth' =
     .ok { m with params := opt } := by
   cases opt with
@@ -364,8 +346,7 @@ private theorem chainPB_step_tag6 (m : ChainPB) (opt : Option ChainParamsPB) (de
     have hl : (BitVec.ofNat 64 (ChainParamsPB.encodeRaw p).length).toNat = (ChainParamsPB.encodeRaw p).length := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hraw_len]
     have hdk : Proto.decodeKey (Proto.encodeOptMessage ChainParamsPB.encodeRaw 6#32 (some p)) =
-        .ok ((6#32, .lengthDelimited),
-          Proto.encodeVarint (BitVec.ofNat 64 (ChainParamsPB.encodeRaw p).length) ++
+        .ok ((6#32, .lengthDelimited), Proto.encodeVarint (BitVec.ofNat 64 (ChainParamsPB.encodeRaw p).length) ++
             ChainParamsPB.encodeRaw p) := by
       simp only [Proto.encodeOptMessage, Proto.encodeMessage, List.append_assoc]
       exact decodeKey_encodeKey_append 6#32 .lengthDelimited _ rfl
@@ -385,9 +366,7 @@ private theorem chainPB_step_tag6 (m : ChainPB) (opt : Option ChainParamsPB) (de
 /-- If `Proto.mergeFieldsLoop` on `ChainPB.encodeRaw ch` (with byte length `< 2 ^ 64` and
 `1 ≤ depth'`) from `default` returns `.ok ch'`, then `ch'.params = ch.params`. -/
 theorem chainPB_mergeFieldsLoop_encodeRaw_params
-    {ch ch' : ChainPB} {depth' : Nat}
-    (hlen : (ChainPB.encodeRaw ch).length < 2 ^ 64)
-    (hdepth : 1 ≤ depth')
+    {ch ch' : ChainPB} {depth' : Nat} (hlen : (ChainPB.encodeRaw ch).length < 2 ^ 64) (hdepth : 1 ≤ depth')
     (hloop : Proto.mergeFieldsLoop ChainPB.mergeField
       (ChainPB.encodeRaw ch).length default (ChainPB.encodeRaw ch) depth' = .ok ch') :
     ch'.params = ch.params := by

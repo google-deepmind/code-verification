@@ -97,7 +97,7 @@ open Computational.Proofs.WordRAM.Session.AbstractBoundCollapse (SessLeafPreds S
 open Computational.Proofs.WordRAM.Session.AbstractBridge (allGameQueriesFit_of_gameAdvRAMWithinAt
   ramWidthOK_sessionRAMTimeMax_of_timeH sessAbstractLeafPredsEqOn
   sessLeafPredsBounded_evalSessInSecs_eqOn sessionBoundScalar_eq_sessionAbstractBound
-  session_bias_le_GMW_of_agreeW slotMultiWireAnsFit toScalarVals)
+  session_bias_le_GMW_of_agreeW session_bias_le_GMW_of_agreeW_honestCoins slotMultiWireAnsFit toScalarVals)
 open Computational.Proofs.WordRAM.Session.BankedSessionChain (PrimCapGuard SessEntryPhaseSpecsAt
   SessionChainEnv sessGameAnsBudget_le_gameAnsBound sessGameAnsBudget_pos
   sessMapsPurePreds_of_phaseSpecs sessMapsPurePreds_of_phaseSpecs_at_budget
@@ -267,23 +267,101 @@ end AnsSessMonotonicity
 
 section TightL2Chain
 
+/-- Parameter-family signature for `hop2PrgF` in tight dynamic session chains. -/
+@[expose, reducible] def Hop2PrgParamFn (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt] :=
+  (w n : ℕ) → RAMWordWindow w →
+    (C : Crypto) → (K : MlKem) → (Dh : DHFun (BitVec 256) Pt) →
+    (encPt : Pt → Bytes) → (encT : Pt → PublicKey) → (decT : PublicKey → Option Pt) →
+    (lam : Pt) → (qep q : ℕ) → ℕ → SessCoinBaseRedParams ℓ Pt C K Dh encPt encT decT lam
+
+/-- Parameter-family signature for `hop2PrfF` in tight dynamic session chains. -/
+@[expose, reducible] def Hop2PrfParamFn (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt] :=
+  (w n : ℕ) → RAMWordWindow w →
+    (C : Crypto) → (K : MlKem) → (Dh : DHFun (BitVec 256) Pt) →
+    (encPt : Pt → Bytes) → (encT : Pt → PublicKey) → (decT : PublicKey → Option Pt) →
+    (lam : Pt) → (qep q : ℕ) → ℕ → SessBaseRedParams ℓ Pt (PtPrfG Pt) C K Dh encPt encT decT lam
+      (extractPtPrfBaseIface ℓ Pt)
+
+/-- Default tight `hop2PrgF` parameter family. -/
+@[expose, reducible] def defaultHop2PrgF (ℓ : ℕ) (Pt : Type)
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] :
+    Hop2PrgParamFn ℓ Pt :=
+  fun w n hWin C K Dh encPt encT decT lam qep q =>
+    dynHop2CoinParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n qep q
+
+/-- Default tight `hop2PrfF` parameter family. -/
+@[expose, reducible] def defaultHop2PrfF (ℓ : ℕ) (Pt : Type)
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] :
+    Hop2PrfParamFn ℓ Pt :=
+  fun w n hWin C K Dh encPt encT decT lam qep q =>
+    dynHop2PtPrfParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n qep q
+
+/-- Shared `PrimCapGuard` hypothesis shape for tight `#61` chain closers. -/
+@[expose, reducible] def TightPrimCapGuardHyp (ℓ : ℕ) (Pt : Type)
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] : Prop :=
+  LawfulBitCodec Pt →
+  (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
+  ∀ (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (δ_dh : ℝ≥0∞),
+    SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
+  ∀ (w : ℕ), RAMWordWindow w →
+    PrimCapGuard ℓ Pt ⟨C, K, Dh, encPt, encT, decT, 0⟩ w
+
+/-- Shared `SessionRedsPhaseSpecs` hypothesis shape parameterized by answer-bound schedule `nAnsFn`. -/
+@[expose, reducible] def TightPhaseSpecsAtHyp (ℓ : ℕ) (Pt : Type)
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
+    (hop2PrgF : Hop2PrgParamFn ℓ Pt) (hop2PrfF : Hop2PrfParamFn ℓ Pt)
+    (xSFig8 : ℕ → ℕ → ℕ) (nAnsFn : ℕ → ℕ → ℕ) : Prop :=
+  LawfulBitCodec Pt →
+  (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
+  ∀ (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (δ_dh : ℝ≥0∞),
+    SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
+  ∀ (qep q : ℕ), 2 * (q + 1) + 25002 < 2 ^ 32 →
+  ∀ (w n T_A : ℕ) (hWin : RAMWordWindow w),
+    sessionWireMin ≤ n →
+    RAMWidthOK w (16 * sessionTimeH ℓ qep q T_A n) (sessionIOBound ℓ qep n) →
+    SessionRedsPhaseSpecs ℓ Pt w n qep q
+      (SessPrimArgs.mk C K Dh encPt encT decT 0).impl
+      (dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin)
+        n qep q
+        (hop2PrgF w n hWin C K Dh encPt encT decT 0 qep q)
+        (hop2PrfF w n hWin C K Dh encPt encT decT 0 qep q)
+        (xSFig8 n q))
+      (nAnsFn qep n)
+
+/-- Shared `SessEntryPhaseSpecsAt` hypothesis shape for tight `#61` chain closers. -/
+@[expose, reducible] def TightEntrySpecsHyp (ℓ : ℕ) (Pt : Type)
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
+    (hop2PrgF : Hop2PrgParamFn ℓ Pt) (hop2PrfF : Hop2PrfParamFn ℓ Pt)
+    (xSFig8 : ℕ → ℕ → ℕ) : Prop :=
+  LawfulBitCodec Pt →
+  (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
+  ∀ (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (δ_dh : ℝ≥0∞),
+    SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
+  ∀ (qep q : ℕ), 2 * (q + 1) + 25002 < 2 ^ 32 →
+  ∀ (w n T_A : ℕ) (hWin : RAMWordWindow w),
+    sessionWireMin ≤ n →
+    RAMWidthOK w (16 * sessionTimeH ℓ qep q T_A n) (sessionIOBound ℓ qep n) →
+    SessEntryPhaseSpecsAt ℓ Pt w n qep q
+      (SessPrimArgs.mk C K Dh encPt encT decT 0).impl
+      (dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin)
+        n qep q
+        (hop2PrgF w n hWin C K Dh encPt encT decT 0 qep q)
+        (hop2PrfF w n hWin C K Dh encPt encT decT 0 qep q)
+        (xSFig8 n q))
+      (sessGameAnsBudget ℓ qep)
+
 /-- **Tight counterpart of `DynSessionChainInLeafClasses`** (`DynSessionSlices.lean:331`), stating
 L2 `SessMapsPurePreds` directly on `dynSessionMapsAt … (dynSessionRAMRedsTight …)`. -/
 @[expose] def DynSessionChainTightInLeafClasses {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] (D_sess ℓ : ℕ)
-    (hop2PrgF : (w n : ℕ) → RAMWordWindow w →
-      (C : Crypto) → (K : MlKem) → (Dh : DHFun (BitVec 256) Pt) →
-      (encPt : Pt → Bytes) → (encT : Pt → PublicKey) → (decT : PublicKey → Option Pt) →
-      (lam : Pt) → (qep q : ℕ) → ℕ → SessCoinBaseRedParams ℓ Pt C K Dh encPt encT decT lam :=
-      fun w n hWin C K Dh encPt encT decT lam qep q =>
-        dynHop2CoinParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n qep q)
-    (hop2PrfF : (w n : ℕ) → RAMWordWindow w →
-      (C : Crypto) → (K : MlKem) → (Dh : DHFun (BitVec 256) Pt) →
-      (encPt : Pt → Bytes) → (encT : Pt → PublicKey) → (decT : PublicKey → Option Pt) →
-      (lam : Pt) → (qep q : ℕ) → ℕ → SessBaseRedParams ℓ Pt (PtPrfG Pt) C K Dh encPt encT decT lam
-        (extractPtPrfBaseIface ℓ Pt) :=
-      fun w n hWin C K Dh encPt encT decT lam qep q =>
-        dynHop2PtPrfParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n qep q)
+    (hop2PrgF : Hop2PrgParamFn ℓ Pt := defaultHop2PrgF ℓ Pt)
+    (hop2PrfF : Hop2PrfParamFn ℓ Pt := defaultHop2PrfF ℓ Pt)
     (xSFig8 : ℕ → ℕ → ℕ := dynFig8XS ℓ) : Prop :=
   LawfulBitCodec Pt →
   (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
@@ -321,66 +399,12 @@ proves `DynSessionChainTightInLeafClasses sessionAdviceBudget ℓ hop2PrgF hop2P
 `SessionRedsPhaseSpecs` on `dynSessionRAMRedsTight` + `PrimCapGuard`. -/
 theorem dynSessionChainTight_of_phaseSpecs {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] {ℓ : ℕ}
-    (hop2PrgF : (w n : ℕ) → RAMWordWindow w →
-      (C : Crypto) → (K : MlKem) → (Dh : DHFun (BitVec 256) Pt) →
-      (encPt : Pt → Bytes) → (encT : Pt → PublicKey) → (decT : PublicKey → Option Pt) →
-      (lam : Pt) → (qep q : ℕ) → ℕ → SessCoinBaseRedParams ℓ Pt C K Dh encPt encT decT lam :=
-      fun w n hWin C K Dh encPt encT decT lam qep q =>
-        dynHop2CoinParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n qep q)
-    (hop2PrfF : (w n : ℕ) → RAMWordWindow w →
-      (C : Crypto) → (K : MlKem) → (Dh : DHFun (BitVec 256) Pt) →
-      (encPt : Pt → Bytes) → (encT : Pt → PublicKey) → (decT : PublicKey → Option Pt) →
-      (lam : Pt) → (qep q : ℕ) → ℕ → SessBaseRedParams ℓ Pt (PtPrfG Pt) C K Dh encPt encT decT lam
-        (extractPtPrfBaseIface ℓ Pt) :=
-      fun w n hWin C K Dh encPt encT decT lam qep q =>
-        dynHop2PtPrfParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n qep q)
+    (hop2PrgF : Hop2PrgParamFn ℓ Pt := defaultHop2PrgF ℓ Pt)
+    (hop2PrfF : Hop2PrfParamFn ℓ Pt := defaultHop2PrfF ℓ Pt)
     (xSFig8 : ℕ → ℕ → ℕ := dynFig8XS ℓ)
-    (hGuard :
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∀ (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-        (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-        (δ_dh : ℝ≥0∞),
-        SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
-      ∀ (w : ℕ), RAMWordWindow w →
-        PrimCapGuard ℓ Pt ⟨C, K, Dh, encPt, encT, decT, 0⟩ w)
-    (hPhaseSpecs :
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∀ (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-        (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-        (δ_dh : ℝ≥0∞),
-        SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
-      ∀ (qep q : ℕ), 2 * (q + 1) + 25002 < 2 ^ 32 →
-      ∀ (w n T_A : ℕ) (hWin : RAMWordWindow w),
-        sessionWireMin ≤ n →
-        RAMWidthOK w (16 * sessionTimeH ℓ qep q T_A n) (sessionIOBound ℓ qep n) →
-        SessionRedsPhaseSpecs ℓ Pt w n qep q
-          (SessPrimArgs.mk C K Dh encPt encT decT 0).impl
-          (dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin)
-            n qep q
-            (hop2PrgF w n hWin C K Dh encPt encT decT 0 qep q)
-            (hop2PrfF w n hWin C K Dh encPt encT decT 0 qep q)
-            (xSFig8 n q)))
-    (hEntrySpecs :
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∀ (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-        (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-        (δ_dh : ℝ≥0∞),
-        SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
-      ∀ (qep q : ℕ), 2 * (q + 1) + 25002 < 2 ^ 32 →
-      ∀ (w n T_A : ℕ) (hWin : RAMWordWindow w),
-        sessionWireMin ≤ n →
-        RAMWidthOK w (16 * sessionTimeH ℓ qep q T_A n) (sessionIOBound ℓ qep n) →
-        SessEntryPhaseSpecsAt ℓ Pt w n qep q
-          (SessPrimArgs.mk C K Dh encPt encT decT 0).impl
-          (dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin)
-            n qep q
-            (hop2PrgF w n hWin C K Dh encPt encT decT 0 qep q)
-            (hop2PrfF w n hWin C K Dh encPt encT decT 0 qep q)
-            (xSFig8 n q))
-          (sessGameAnsBudget ℓ qep)) :
+    (hGuard : TightPrimCapGuardHyp ℓ Pt)
+    (hPhaseSpecs : TightPhaseSpecsAtHyp ℓ Pt hop2PrgF hop2PrfF xSFig8 (sessionGameAnsBound ℓ))
+    (hEntrySpecs : TightEntrySpecsHyp ℓ Pt hop2PrgF hop2PrfF xSFig8) :
     DynSessionChainTightInLeafClasses (2 ^ 60) ℓ hop2PrgF hop2PrfF xSFig8 := by
   intro hLawPt hPtFixed C K Dh encPt encT decT idA idB s δ_dh hOK qep q hq32
     w n T_A D_A _nIO hWin hnMin hW hFitsDA A hAq hARAM
@@ -404,67 +428,13 @@ theorem dynSessionChainTight_of_phaseSpecs {Pt : Type} [DecidableEq Pt] [Zero Pt
 `nAns_sess := sessionGameAnsBound ℓ qep 0` (`= sessionAnsSlack ℓ qep`). -/
 theorem dynSessionChainTight_of_phaseSpecs_zero {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] {ℓ : ℕ}
-    (hop2PrgF : (w n : ℕ) → RAMWordWindow w →
-      (C : Crypto) → (K : MlKem) → (Dh : DHFun (BitVec 256) Pt) →
-      (encPt : Pt → Bytes) → (encT : Pt → PublicKey) → (decT : PublicKey → Option Pt) →
-      (lam : Pt) → (qep q : ℕ) → ℕ → SessCoinBaseRedParams ℓ Pt C K Dh encPt encT decT lam :=
-      fun w n hWin C K Dh encPt encT decT lam qep q =>
-        dynHop2CoinParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n qep q)
-    (hop2PrfF : (w n : ℕ) → RAMWordWindow w →
-      (C : Crypto) → (K : MlKem) → (Dh : DHFun (BitVec 256) Pt) →
-      (encPt : Pt → Bytes) → (encT : Pt → PublicKey) → (decT : PublicKey → Option Pt) →
-      (lam : Pt) → (qep q : ℕ) → ℕ → SessBaseRedParams ℓ Pt (PtPrfG Pt) C K Dh encPt encT decT lam
-        (extractPtPrfBaseIface ℓ Pt) :=
-      fun w n hWin C K Dh encPt encT decT lam qep q =>
-        dynHop2PtPrfParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n qep q)
+    (hop2PrgF : Hop2PrgParamFn ℓ Pt := defaultHop2PrgF ℓ Pt)
+    (hop2PrfF : Hop2PrfParamFn ℓ Pt := defaultHop2PrfF ℓ Pt)
     (xSFig8 : ℕ → ℕ → ℕ := dynFig8XS ℓ)
-    (hGuard :
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∀ (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-        (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-        (δ_dh : ℝ≥0∞),
-        SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
-      ∀ (w : ℕ), RAMWordWindow w →
-        PrimCapGuard ℓ Pt ⟨C, K, Dh, encPt, encT, decT, 0⟩ w)
+    (hGuard : TightPrimCapGuardHyp ℓ Pt)
     (hPhaseSpecsZero :
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∀ (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-        (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-        (δ_dh : ℝ≥0∞),
-        SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
-      ∀ (qep q : ℕ), 2 * (q + 1) + 25002 < 2 ^ 32 →
-      ∀ (w n T_A : ℕ) (hWin : RAMWordWindow w),
-        sessionWireMin ≤ n →
-        RAMWidthOK w (16 * sessionTimeH ℓ qep q T_A n) (sessionIOBound ℓ qep n) →
-        SessionRedsPhaseSpecs ℓ Pt w n qep q
-          (SessPrimArgs.mk C K Dh encPt encT decT 0).impl
-          (dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin)
-            n qep q
-            (hop2PrgF w n hWin C K Dh encPt encT decT 0 qep q)
-            (hop2PrfF w n hWin C K Dh encPt encT decT 0 qep q)
-            (xSFig8 n q))
-          (sessionGameAnsBound ℓ qep 0))
-    (hEntrySpecs :
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∀ (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-        (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-        (δ_dh : ℝ≥0∞),
-        SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
-      ∀ (qep q : ℕ), 2 * (q + 1) + 25002 < 2 ^ 32 →
-      ∀ (w n T_A : ℕ) (hWin : RAMWordWindow w),
-        sessionWireMin ≤ n →
-        RAMWidthOK w (16 * sessionTimeH ℓ qep q T_A n) (sessionIOBound ℓ qep n) →
-        SessEntryPhaseSpecsAt ℓ Pt w n qep q
-          (SessPrimArgs.mk C K Dh encPt encT decT 0).impl
-          (dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin)
-            n qep q
-            (hop2PrgF w n hWin C K Dh encPt encT decT 0 qep q)
-            (hop2PrfF w n hWin C K Dh encPt encT decT 0 qep q)
-            (xSFig8 n q))
-          (sessGameAnsBudget ℓ qep)) :
+      TightPhaseSpecsAtHyp ℓ Pt hop2PrgF hop2PrfF xSFig8 (fun qep _ => sessionGameAnsBound ℓ qep 0))
+    (hEntrySpecs : TightEntrySpecsHyp ℓ Pt hop2PrgF hop2PrfF xSFig8) :
     DynSessionChainTightInLeafClasses (2 ^ 60) ℓ hop2PrgF hop2PrfF xSFig8 :=
   dynSessionChainTight_of_phaseSpecs hop2PrgF hop2PrfF xSFig8 hGuard
     (fun hLawPt hPtF C K Dh encPt encT decT δ_dh hOK qep q hq32 w n T_A hWin hnMin hW =>
@@ -482,19 +452,8 @@ theorem sessionSecureAbstract_of_tightLink_and_dynChain {Pt : Type} [DecidableEq
     [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] {ℓ : ℕ}
     (WF : ℕ → ℕ → Crypto → ℕ → ℕ → WFits Pt ℓ)
     (Kc : ℕ → ℕ → Crypto → ℕ → ℕ → Classes Pt ℓ)
-    (hop2PrgF : (w n : ℕ) → RAMWordWindow w →
-      (C : Crypto) → (K : MlKem) → (Dh : DHFun (BitVec 256) Pt) →
-      (encPt : Pt → Bytes) → (encT : Pt → PublicKey) → (decT : PublicKey → Option Pt) →
-      (lam : Pt) → (qep q : ℕ) → ℕ → SessCoinBaseRedParams ℓ Pt C K Dh encPt encT decT lam :=
-      fun w n hWin C K Dh encPt encT decT lam qep q =>
-        dynHop2CoinParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n qep q)
-    (hop2PrfF : (w n : ℕ) → RAMWordWindow w →
-      (C : Crypto) → (K : MlKem) → (Dh : DHFun (BitVec 256) Pt) →
-      (encPt : Pt → Bytes) → (encT : Pt → PublicKey) → (decT : PublicKey → Option Pt) →
-      (lam : Pt) → (qep q : ℕ) → ℕ → SessBaseRedParams ℓ Pt (PtPrfG Pt) C K Dh encPt encT decT lam
-        (extractPtPrfBaseIface ℓ Pt) :=
-      fun w n hWin C K Dh encPt encT decT lam qep q =>
-        dynHop2PtPrfParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n qep q)
+    (hop2PrgF : Hop2PrgParamFn ℓ Pt := defaultHop2PrgF ℓ Pt)
+    (hop2PrfF : Hop2PrfParamFn ℓ Pt := defaultHop2PrfF ℓ Pt)
     (xSFig8 : ℕ → ℕ → ℕ := dynFig8XS ℓ)
     (hLink :
       ℓ < 10 ^ 6 → LawfulBitCodec Pt →
@@ -512,8 +471,8 @@ theorem sessionSecureAbstract_of_tightLink_and_dynChain {Pt : Type} [DecidableEq
       ℓ < 10 ^ 6 →
       DynSessionChainTightInLeafClasses (2 ^ 60) ℓ hop2PrgF hop2PrfF xSFig8) :
     SessionSecureAbstractAt (Pt := Pt) (2 ^ 60) ℓ := by
-  intro hLaw hPtFixed C K Dh encPt encT decT idA idB s δ_dh hOK qep q hq32
-    w n T_A D_A _nIO hWin hnMin hW hFitsDA A hAq hARAM
+  intro hLaw hPtFixed C K Dh encPt encT decT idA idB s δ_dh δ_spqr hOK hSpqr qep q hq32
+    w n T_A D_A _nIO hWin hnMin hW hFitsDA A hAq hHC hARAM
   have hℓ : ℓ < 10 ^ 6 := hOK.plain_bound
   have hPtLe : ∀ p : Pt, (BitCodec.encode p).length ≤ 512 := by
     obtain ⟨k, hk512, hk⟩ := hPtFixed
@@ -528,10 +487,12 @@ theorem sessionSecureAbstract_of_tightLink_and_dynChain {Pt : Type} [DecidableEq
     C K idA idB Dh encPt encT decT 0 qep q
   have hInjEncT : Function.Injective encT := fun a b hab =>
     Option.some.inj ((hOK.dec_enc a).symm.trans (hab ▸ hOK.dec_enc b))
-  have hBias := session_bias_le_GMW_of_agreeW ℓ n C K Dh encPt encT decT
+  have hBias := session_bias_le_GMW_of_agreeW_honestCoins ℓ n C K Dh encPt encT decT
     hOK.encaps1_total hOK.sym_roundtrip hOK.plain_bound hOK.dh_commutes hOK.x25519_realizes
-    hOK.dec_enc hOK.enc_ne_dummy hOK.dh_zero hOK.dh_ker_uniform qep q hq32 δ_dh hOK.dh_base_coll
+    hOK.dec_enc hOK.enc_ne_dummy hOK.dh_zero hOK.dh_ker_uniform qep q hq32 δ_dh δ_spqr
+    hOK.dh_base_coll hSpqr
     (pure ()) (fun _ => idA) (fun _ => idB) (fun _ => s) (fun _ => A) (fun _ _ => hAq)
+    (fun _ _ => hHC)
     (WF w n C qep q) (hSlotWF C qep q) (Kc w n C qep q) (hKcSlot C qep q)
     (fun _ => R₀.toMaps P_args w q qep)
     (fun _ _ => hL.congr C K idA idB Dh encPt encT decT qep q hℓ hq32 hWRAM)
@@ -576,65 +537,92 @@ end TightL2Chain
 
 section TightPrefixChain
 
+/-- Shared prefix-within predicate signature unifying `PrefixSessMPrimRAMWithin` and
+`PrefixSessMPrimRAMWithinSlack`. -/
+@[expose, reducible] def PrefixWithinPred (Pt : Type) [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] (ℓ : ℕ) :=
+  ModelPrimBundle ℓ Pt → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ →
+    {St : Type} → ProbComp (PrefixCtx × St) → (PrefixCtx × St → SessAdv ℓ) → Prop
+
+/-- Shared `hDyn` hypothesis shape for tight `#67` prefix chain closers (both standard and Slack). -/
+@[expose, reducible] def PrefixDynMapsTightHyp {Pt : Type} [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] (D_sess ℓ : ℕ)
+    (PrefWithin : PrefixWithinPred Pt ℓ)
+    (hop2PrgF : Hop2PrgParamFn ℓ Pt) (hop2PrfF : Hop2PrfParamFn ℓ Pt)
+    (xSFig8 : ℕ → ℕ → ℕ) : Prop :=
+  LawfulBitCodec Pt →
+  (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
+  ∀ (P : Primitives) (C : Crypto) (K : MlKem)
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (δ_dh : ℝ≥0∞),
+    CryptoWellFormedPrimitivesδ P →
+    SpqrOutBounded P →
+    SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
+  ∀ (qep q qInst : ℕ), q ≤ qInst → 2 * (q + 1) + 25002 < 2 ^ 32 →
+  ∀ (w n T_ki D_B c_pref : ℕ),
+    let nAns := sessionGameAnsBound ℓ qep n
+    let nIO := sessionIOBound ℓ qep n
+    ∀ (hWin : RAMWordWindow w), sessionWireMin ≤ n →
+    RAMWidthOK w (16 * sessionTimeH ℓ qep qInst T_ki n) nIO →
+    Fits w D_B →
+    ∀ {St : Type} (oa_ram : ProbComp (PrefixCtx × St)) (A_sm_ram : PrefixCtx × St → SessAdv ℓ),
+      PrefWithin ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
+        w nIO nAns T_ki D_B q c_pref oa_ram A_sm_ram →
+      let MP : ModelPrimBundle ℓ Pt := ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
+      let P_args : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, 0⟩
+      let T_H := sessionTimeH ℓ qep qInst T_ki n
+      let D_H := sessionDescH D_sess D_B
+      let c_H := c_pref + sessionPrimCap ℓ qep qInst
+      let R_dyn := dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w
+        (pos_of_ramWordWindow hWin) nIO qep q
+        (hop2PrgF w nIO hWin C K Dh encPt encT decT 0 qep q)
+        (hop2PrfF w nIO hWin C K Dh encPt encT decT 0 qep q)
+        (xSFig8 nIO q)
+      SessMixMapsPurePreds oa_ram (fun o => o.1.1) (fun o => o.1.2.1) qep q (fun o => o.1.2.2)
+        (sessMPrimLeafPredsEqOn ℓ Pt MP w T_H D_H q c_H)
+        (fun o => dynSessionMapsAt P_args w q qep o.1.1 o.1.2.1 R_dyn)
+        A_sm_ram ∧
+      ∃ (WF : Crypto → ℕ → ℕ → WFits Pt ℓ) (Kc : Crypto → ℕ → ℕ → Classes Pt ℓ),
+        SessionRAMLinkWAbs ℓ w nIO WF
+          (dynSessionRAMFamilyTight ℓ Pt w (pos_of_ramWordWindow hWin) nIO
+            (hop2PrgF w nIO hWin) (hop2PrfF w nIO hWin) (xSFig8 nIO)) Kc ∧
+        slotMultiWireAnsFit ℓ (WF C qep q).slot ∧
+        ∀ X, (Kc C qep q).slot X →
+          ∃ X₀, AdvEqW (WF C qep q).slot X X₀ ∧ AllGameQueries (slotQueryFit ℓ nIO) X₀
+
+private theorem dynSessionRAMFamilyTight_toMaps_fun_eq {Pt : Type} [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] {ℓ w nIO qep q : ℕ}
+    (hWin : RAMWordWindow w)
+    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (hop2PrgF : Hop2PrgParamFn ℓ Pt) (hop2PrfF : Hop2PrfParamFn ℓ Pt) (xSFig8 : ℕ → ℕ → ℕ)
+    {St : Type} :
+    let P_args : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, 0⟩
+    (fun o : PrefixCtx × St =>
+      ((dynSessionRAMFamilyTight ℓ Pt w (pos_of_ramWordWindow hWin) nIO
+          (hop2PrgF w nIO hWin) (hop2PrfF w nIO hWin) (xSFig8 nIO))
+        C K o.1.1 o.1.2.1 Dh encPt encT decT 0 qep q).toMaps P_args w q qep) =
+    (fun o : PrefixCtx × St =>
+      dynSessionMapsAt P_args w q qep o.1.1 o.1.2.1
+        (dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin)
+          nIO qep q
+          (hop2PrgF w nIO hWin C K Dh encPt encT decT 0 qep q)
+          (hop2PrfF w nIO hWin C K Dh encPt encT decT 0 qep q)
+          (xSFig8 nIO q))) := by
+  funext o
+  exact dynSessionRAMFamilyTight_toMaps_eq_dynSessionMapsAt hWin.1 nIO
+    C K o.1.1 o.1.2.1 Dh encPt encT decT 0 qep q
+    (hop2PrgF w nIO hWin) (hop2PrfF w nIO hWin) (xSFig8 nIO)
+
 /-- **Tight counterpart of `DynSessionBounded.sessionPrefixChainInLeafClasses_of_dynMaps`**
 (`DynSessionBounded.lean:968`): reduces `SessionPrefixChainInLeafClasses` on
 `dynSessionRAMFamilyTight` to `dynSessionMapsAt … (dynSessionRAMRedsTight …)` at `n_red = nIO`. -/
 theorem sessionPrefixChainInLeafClasses_tight_of_dynMaps {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] (D_sess ℓ : ℕ)
-    (hop2PrgF : (w n : ℕ) → RAMWordWindow w →
-      (C : Crypto) → (K : MlKem) → (Dh : DHFun (BitVec 256) Pt) →
-      (encPt : Pt → Bytes) → (encT : Pt → PublicKey) → (decT : PublicKey → Option Pt) →
-      (lam : Pt) → (qep q : ℕ) → ℕ → SessCoinBaseRedParams ℓ Pt C K Dh encPt encT decT lam :=
-      fun w n hWin C K Dh encPt encT decT lam qep q =>
-        dynHop2CoinParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n qep q)
-    (hop2PrfF : (w n : ℕ) → RAMWordWindow w →
-      (C : Crypto) → (K : MlKem) → (Dh : DHFun (BitVec 256) Pt) →
-      (encPt : Pt → Bytes) → (encT : Pt → PublicKey) → (decT : PublicKey → Option Pt) →
-      (lam : Pt) → (qep q : ℕ) → ℕ → SessBaseRedParams ℓ Pt (PtPrfG Pt) C K Dh encPt encT decT lam
-        (extractPtPrfBaseIface ℓ Pt) :=
-      fun w n hWin C K Dh encPt encT decT lam qep q =>
-        dynHop2PtPrfParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n qep q)
+    (hop2PrgF : Hop2PrgParamFn ℓ Pt := defaultHop2PrgF ℓ Pt)
+    (hop2PrfF : Hop2PrfParamFn ℓ Pt := defaultHop2PrfF ℓ Pt)
     (xSFig8 : ℕ → ℕ → ℕ := dynFig8XS ℓ)
-    (hDyn :
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∀ (P : Primitives) (C : Crypto) (K : MlKem)
-        (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-        (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (δ_dh : ℝ≥0∞),
-        CryptoWellFormedPrimitivesδ P →
-        SpqrOutBounded P →
-        SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
-      ∀ (qep q qInst : ℕ), q ≤ qInst → 2 * (q + 1) + 25002 < 2 ^ 32 →
-      ∀ (w n T_ki D_B c_pref : ℕ),
-        let nAns := sessionGameAnsBound ℓ qep n
-        let nIO := sessionIOBound ℓ qep n
-        ∀ (hWin : RAMWordWindow w), sessionWireMin ≤ n →
-        RAMWidthOK w (16 * sessionTimeH ℓ qep qInst T_ki n) nIO →
-        Fits w D_B →
-        ∀ {St : Type} (oa_ram : ProbComp (PrefixCtx × St)) (A_sm_ram : PrefixCtx × St → SessAdv ℓ),
-          PrefixSessMPrimRAMWithin ℓ ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
-            w nIO nAns T_ki D_B q c_pref oa_ram A_sm_ram →
-          let MP : ModelPrimBundle ℓ Pt := ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
-          let P_args : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, 0⟩
-          let T_H := sessionTimeH ℓ qep qInst T_ki n
-          let D_H := sessionDescH D_sess D_B
-          let c_H := c_pref + sessionPrimCap ℓ qep qInst
-          let R_dyn := dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w
-            (pos_of_ramWordWindow hWin) nIO qep q
-            (hop2PrgF w nIO hWin C K Dh encPt encT decT 0 qep q)
-            (hop2PrfF w nIO hWin C K Dh encPt encT decT 0 qep q)
-            (xSFig8 nIO q)
-          SessMixMapsPurePreds oa_ram (fun o => o.1.1) (fun o => o.1.2.1) qep q (fun o => o.1.2.2)
-            (sessMPrimLeafPredsEqOn ℓ Pt MP w T_H D_H q c_H)
-            (fun o => dynSessionMapsAt P_args w q qep o.1.1 o.1.2.1 R_dyn)
-            A_sm_ram ∧
-          ∃ (WF : Crypto → ℕ → ℕ → WFits Pt ℓ) (Kc : Crypto → ℕ → ℕ → Classes Pt ℓ),
-            SessionRAMLinkWAbs ℓ w nIO WF
-              (dynSessionRAMFamilyTight ℓ Pt w (pos_of_ramWordWindow hWin) nIO
-                (hop2PrgF w nIO hWin) (hop2PrfF w nIO hWin) (xSFig8 nIO)) Kc ∧
-            slotMultiWireAnsFit ℓ (WF C qep q).slot ∧
-            ∀ X, (Kc C qep q).slot X →
-              ∃ X₀, AdvEqW (WF C qep q).slot X X₀ ∧ AllGameQueries (slotQueryFit ℓ nIO) X₀) :
+    (hDyn : PrefixDynMapsTightHyp D_sess ℓ (PrefixSessMPrimRAMWithin ℓ) hop2PrgF hop2PrfF xSFig8) :
     SessionPrefixChainInLeafClasses D_sess ℓ
       (fun w n hWin =>
         dynSessionRAMFamilyTight ℓ Pt w (pos_of_ramWordWindow hWin) n
@@ -642,23 +630,7 @@ theorem sessionPrefixChainInLeafClasses_tight_of_dynMaps {Pt : Type} [DecidableE
   intro hLaw hPtFixed P C K Dh encPt encT decT δ_dh hP hSpqr hOK qep q qInst hqInst hq32
     w n T_ki D_B c_pref nAns nIO hWin hnMin hW hFitD St oa_ram A_sm_ram hPref
     MP P_args T_H D_H c_H
-  have hEq :
-      (fun o : PrefixCtx × St =>
-        ((dynSessionRAMFamilyTight ℓ Pt w (pos_of_ramWordWindow hWin) nIO
-            (hop2PrgF w nIO hWin) (hop2PrfF w nIO hWin) (xSFig8 nIO))
-          C K o.1.1 o.1.2.1 Dh encPt encT decT 0 qep q).toMaps P_args w q qep) =
-      (fun o : PrefixCtx × St =>
-        dynSessionMapsAt P_args w q qep o.1.1 o.1.2.1
-          (dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin)
-            nIO qep q
-            (hop2PrgF w nIO hWin C K Dh encPt encT decT 0 qep q)
-            (hop2PrfF w nIO hWin C K Dh encPt encT decT 0 qep q)
-            (xSFig8 nIO q))) := by
-    funext o
-    exact dynSessionRAMFamilyTight_toMaps_eq_dynSessionMapsAt hWin.1 nIO
-      C K o.1.1 o.1.2.1 Dh encPt encT decT 0 qep q
-      (hop2PrgF w nIO hWin) (hop2PrfF w nIO hWin) (xSFig8 nIO)
-  rw [hEq]
+  rw [dynSessionRAMFamilyTight_toMaps_fun_eq hWin C K Dh encPt encT decT hop2PrgF hop2PrfF xSFig8]
   exact hDyn hLaw hPtFixed P C K Dh encPt encT decT δ_dh hP hSpqr hOK qep q qInst hqInst hq32
     w n T_ki D_B c_pref hWin hnMin hW hFitD oa_ram A_sm_ram hPref
 
@@ -666,60 +638,11 @@ theorem sessionPrefixChainInLeafClasses_tight_of_dynMaps {Pt : Type} [DecidableE
 `BankedPrefixLink.SessionPrefixChainInLeafClassesSlack`. -/
 theorem sessionPrefixChainInLeafClassesSlack_tight_of_dynMaps {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] (D_sess ℓ : ℕ)
-    (hop2PrgF : (w n : ℕ) → RAMWordWindow w →
-      (C : Crypto) → (K : MlKem) → (Dh : DHFun (BitVec 256) Pt) →
-      (encPt : Pt → Bytes) → (encT : Pt → PublicKey) → (decT : PublicKey → Option Pt) →
-      (lam : Pt) → (qep q : ℕ) → ℕ → SessCoinBaseRedParams ℓ Pt C K Dh encPt encT decT lam :=
-      fun w n hWin C K Dh encPt encT decT lam qep q =>
-        dynHop2CoinParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n qep q)
-    (hop2PrfF : (w n : ℕ) → RAMWordWindow w →
-      (C : Crypto) → (K : MlKem) → (Dh : DHFun (BitVec 256) Pt) →
-      (encPt : Pt → Bytes) → (encT : Pt → PublicKey) → (decT : PublicKey → Option Pt) →
-      (lam : Pt) → (qep q : ℕ) → ℕ → SessBaseRedParams ℓ Pt (PtPrfG Pt) C K Dh encPt encT decT lam
-        (extractPtPrfBaseIface ℓ Pt) :=
-      fun w n hWin C K Dh encPt encT decT lam qep q =>
-        dynHop2PtPrfParamsTight ℓ Pt C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n qep q)
+    (hop2PrgF : Hop2PrgParamFn ℓ Pt := defaultHop2PrgF ℓ Pt)
+    (hop2PrfF : Hop2PrfParamFn ℓ Pt := defaultHop2PrfF ℓ Pt)
     (xSFig8 : ℕ → ℕ → ℕ := dynFig8XS ℓ)
     (hDyn :
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∀ (P : Primitives) (C : Crypto) (K : MlKem)
-        (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-        (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (δ_dh : ℝ≥0∞),
-        CryptoWellFormedPrimitivesδ P →
-        SpqrOutBounded P →
-        SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
-      ∀ (qep q qInst : ℕ), q ≤ qInst → 2 * (q + 1) + 25002 < 2 ^ 32 →
-      ∀ (w n T_ki D_B c_pref : ℕ),
-        let nAns := sessionGameAnsBound ℓ qep n
-        let nIO := sessionIOBound ℓ qep n
-        ∀ (hWin : RAMWordWindow w), sessionWireMin ≤ n →
-        RAMWidthOK w (16 * sessionTimeH ℓ qep qInst T_ki n) nIO →
-        Fits w D_B →
-        ∀ {St : Type} (oa_ram : ProbComp (PrefixCtx × St)) (A_sm_ram : PrefixCtx × St → SessAdv ℓ),
-          PrefixSessMPrimRAMWithinSlack ℓ ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
-            w nIO nAns T_ki D_B q c_pref oa_ram A_sm_ram →
-          let MP : ModelPrimBundle ℓ Pt := ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
-          let P_args : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, 0⟩
-          let T_H := sessionTimeH ℓ qep qInst T_ki n
-          let D_H := sessionDescH D_sess D_B
-          let c_H := c_pref + sessionPrimCap ℓ qep qInst
-          let R_dyn := dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w
-            (pos_of_ramWordWindow hWin) nIO qep q
-            (hop2PrgF w nIO hWin C K Dh encPt encT decT 0 qep q)
-            (hop2PrfF w nIO hWin C K Dh encPt encT decT 0 qep q)
-            (xSFig8 nIO q)
-          SessMixMapsPurePreds oa_ram (fun o => o.1.1) (fun o => o.1.2.1) qep q (fun o => o.1.2.2)
-            (sessMPrimLeafPredsEqOn ℓ Pt MP w T_H D_H q c_H)
-            (fun o => dynSessionMapsAt P_args w q qep o.1.1 o.1.2.1 R_dyn)
-            A_sm_ram ∧
-          ∃ (WF : Crypto → ℕ → ℕ → WFits Pt ℓ) (Kc : Crypto → ℕ → ℕ → Classes Pt ℓ),
-            SessionRAMLinkWAbs ℓ w nIO WF
-              (dynSessionRAMFamilyTight ℓ Pt w (pos_of_ramWordWindow hWin) nIO
-                (hop2PrgF w nIO hWin) (hop2PrfF w nIO hWin) (xSFig8 nIO)) Kc ∧
-            slotMultiWireAnsFit ℓ (WF C qep q).slot ∧
-            ∀ X, (Kc C qep q).slot X →
-              ∃ X₀, AdvEqW (WF C qep q).slot X X₀ ∧ AllGameQueries (slotQueryFit ℓ nIO) X₀) :
+      PrefixDynMapsTightHyp D_sess ℓ (PrefixSessMPrimRAMWithinSlack ℓ) hop2PrgF hop2PrfF xSFig8) :
     SessionPrefixChainInLeafClassesSlack D_sess ℓ
       (fun w n hWin =>
         dynSessionRAMFamilyTight ℓ Pt w (pos_of_ramWordWindow hWin) n
@@ -727,23 +650,7 @@ theorem sessionPrefixChainInLeafClassesSlack_tight_of_dynMaps {Pt : Type} [Decid
   intro hLaw hPtFixed P C K Dh encPt encT decT δ_dh hP hSpqr hOK qep q qInst hqInst hq32
     w n T_ki D_B c_pref nAns nIO hWin hnMin hW hFitD St oa_ram A_sm_ram hPref
     MP P_args T_H D_H c_H
-  have hEq :
-      (fun o : PrefixCtx × St =>
-        ((dynSessionRAMFamilyTight ℓ Pt w (pos_of_ramWordWindow hWin) nIO
-            (hop2PrgF w nIO hWin) (hop2PrfF w nIO hWin) (xSFig8 nIO))
-          C K o.1.1 o.1.2.1 Dh encPt encT decT 0 qep q).toMaps P_args w q qep) =
-      (fun o : PrefixCtx × St =>
-        dynSessionMapsAt P_args w q qep o.1.1 o.1.2.1
-          (dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin)
-            nIO qep q
-            (hop2PrgF w nIO hWin C K Dh encPt encT decT 0 qep q)
-            (hop2PrfF w nIO hWin C K Dh encPt encT decT 0 qep q)
-            (xSFig8 nIO q))) := by
-    funext o
-    exact dynSessionRAMFamilyTight_toMaps_eq_dynSessionMapsAt hWin.1 nIO
-      C K o.1.1 o.1.2.1 Dh encPt encT decT 0 qep q
-      (hop2PrgF w nIO hWin) (hop2PrfF w nIO hWin) (xSFig8 nIO)
-  rw [hEq]
+  rw [dynSessionRAMFamilyTight_toMaps_fun_eq hWin C K Dh encPt encT decT hop2PrgF hop2PrfF xSFig8]
   exact hDyn hLaw hPtFixed P C K Dh encPt encT decT δ_dh hP hSpqr hOK qep q qInst hqInst hq32
     w n T_ki D_B c_pref hWin hnMin hW hFitD oa_ram A_sm_ram hPref
 
@@ -775,70 +682,75 @@ structure PrefixSessionChainEnvPkg
       oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim
   hAnsEq : env.ansSess = fun _ => nAns_sess
 
-/-- **Master `#67` `SessionPrefixChainInLeafClasses` Closer on `dynSessionRAMFamilyTight`
-(`sessionPrefixChainInLeafClasses_tight_of_env_and_phaseSpecs`):**
-combines any `PrefixSessMPrimRAMWithin → SessionChainEnv` builder (at
-`n_red = sessionIOBound ℓ qep n`, `nAns_sess = sessionGameAnsBound ℓ qep n`) with
-`SessionRedsPhaseSpecs` on `dynSessionRAMRedsTight` at `n_red = sessionIOBound ℓ qep n` and
-`nAns_sess = sessionGameAnsBound ℓ qep 0` (`= sessionAnsSlack ℓ qep`). -/
-theorem sessionPrefixChainInLeafClasses_tight_of_env_and_phaseSpecs
-    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
-    {ℓ : ℕ}
-    (bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ := fun pq => sessAllPrimCap ℓ pq.1)
-    (hEnv :
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∀ (P : Primitives) (C : Crypto) (K : MlKem)
-        (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-        (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (δ_dh : ℝ≥0∞),
-        CryptoWellFormedPrimitivesδ P →
-        SpqrOutBounded P →
-        SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
-      ∀ (qep q qInst : ℕ), q ≤ qInst → 2 * (q + 1) + 25002 < 2 ^ 32 →
-      ∀ (w n T_ki D_B c_pref : ℕ),
-        let nAns := sessionGameAnsBound ℓ qep n
-        let nIO := sessionIOBound ℓ qep n
-        RAMWordWindow w → sessionWireMin ≤ n →
-        RAMWidthOK w (16 * sessionTimeH ℓ qep qInst T_ki n) nIO →
-        Fits w D_B →
-        ∀ {St : Type} (oa_ram : ProbComp (PrefixCtx × St)) (A_sm_ram : PrefixCtx × St → SessAdv ℓ),
-          PrefixSessMPrimRAMWithin ℓ ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
-            w nIO nAns T_ki D_B q c_pref oa_ram A_sm_ram →
-          let MP : ModelPrimBundle ℓ Pt := ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
-          let P_args : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, 0⟩
-          let T_H := sessionTimeH ℓ qep qInst T_ki n
-          let D_H := sessionDescH (2 ^ 60) D_B
-          let c_H := c_pref + sessionPrimCap ℓ qep qInst
-          Nonempty (PrefixSessionChainEnvPkg P_args w n qep q qInst T_ki D_B c_pref nIO nAns
-            oa_ram (fun o => o.1.1) (fun o => o.1.2.1) (fun o => o.1.2.2) A_sm_ram
-            (sessMPrimLeafPredsEqOn ℓ Pt MP w T_H D_H q c_H) bPrim))
-    (hPhaseSpecsZero :
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∀ (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-        (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-        (δ_dh : ℝ≥0∞),
-        SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
-      ∀ (qep q qInst : ℕ), q ≤ qInst → 2 * (q + 1) + 25002 < 2 ^ 32 →
-      ∀ (w n T_ki : ℕ) (hWin : RAMWordWindow w),
-        let nIO := sessionIOBound ℓ qep n
-        sessionWireMin ≤ n →
-        RAMWidthOK w (16 * sessionTimeH ℓ qep qInst T_ki n) nIO →
-        SessionRedsPhaseSpecs ℓ Pt w nIO qep q
-          (SessPrimArgs.mk C K Dh encPt encT decT 0).impl
-          (dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin)
-            nIO qep q)
-          (sessionGameAnsBound ℓ qep 0) bPrim) :
-    SessionPrefixChainInLeafClasses (2 ^ 60) ℓ
-      (fun w n hWin => dynSessionRAMFamilyTight ℓ Pt w (pos_of_ramWordWindow hWin) n) := by
-  refine sessionPrefixChainInLeafClasses_tight_of_dynMaps (2 ^ 60) ℓ (hDyn := ?_)
+/-- Shared `hEnv` hypothesis shape for tight `#67` prefix chain closers (both standard and Slack). -/
+@[expose, reducible] def PrefixEnvTightHyp {Pt : Type} [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] (ℓ : ℕ)
+    (PrefWithin : PrefixWithinPred Pt ℓ)
+    (bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ) : Prop :=
+  LawfulBitCodec Pt →
+  (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
+  ∀ (P : Primitives) (C : Crypto) (K : MlKem)
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (δ_dh : ℝ≥0∞),
+    CryptoWellFormedPrimitivesδ P →
+    SpqrOutBounded P →
+    SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
+  ∀ (qep q qInst : ℕ), q ≤ qInst → 2 * (q + 1) + 25002 < 2 ^ 32 →
+  ∀ (w n T_ki D_B c_pref : ℕ),
+    let nAns := sessionGameAnsBound ℓ qep n
+    let nIO := sessionIOBound ℓ qep n
+    RAMWordWindow w → sessionWireMin ≤ n →
+    RAMWidthOK w (16 * sessionTimeH ℓ qep qInst T_ki n) nIO →
+    Fits w D_B →
+    ∀ {St : Type} (oa_ram : ProbComp (PrefixCtx × St)) (A_sm_ram : PrefixCtx × St → SessAdv ℓ),
+      PrefWithin ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
+        w nIO nAns T_ki D_B q c_pref oa_ram A_sm_ram →
+      let MP : ModelPrimBundle ℓ Pt := ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
+      let P_args : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, 0⟩
+      let T_H := sessionTimeH ℓ qep qInst T_ki n
+      let D_H := sessionDescH (2 ^ 60) D_B
+      let c_H := c_pref + sessionPrimCap ℓ qep qInst
+      Nonempty (PrefixSessionChainEnvPkg P_args w n qep q qInst T_ki D_B c_pref nIO nAns
+        oa_ram (fun o => o.1.1) (fun o => o.1.2.1) (fun o => o.1.2.2) A_sm_ram
+        (sessMPrimLeafPredsEqOn ℓ Pt MP w T_H D_H q c_H) bPrim)
+
+/-- Shared `hPhaseSpecsZero` hypothesis shape for tight `#67` prefix chain closers. -/
+@[expose, reducible] def PrefixPhaseSpecsZeroTightHyp {Pt : Type} [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] (ℓ : ℕ)
+    (bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ) : Prop :=
+  LawfulBitCodec Pt →
+  (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
+  ∀ (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (δ_dh : ℝ≥0∞),
+    SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
+  ∀ (qep q qInst : ℕ), q ≤ qInst → 2 * (q + 1) + 25002 < 2 ^ 32 →
+  ∀ (w n T_ki : ℕ) (hWin : RAMWordWindow w),
+    let nIO := sessionIOBound ℓ qep n
+    sessionWireMin ≤ n →
+    RAMWidthOK w (16 * sessionTimeH ℓ qep qInst T_ki n) nIO →
+    SessionRedsPhaseSpecs ℓ Pt w nIO qep q
+      (SessPrimArgs.mk C K Dh encPt encT decT 0).impl
+      (dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin)
+        nIO qep q)
+      (sessionGameAnsBound ℓ qep 0) bPrim
+
+private theorem prefixDynMapsTightHyp_of_env_and_phaseSpecs {Pt : Type} [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] {ℓ : ℕ}
+    (PrefWithin : PrefixWithinPred Pt ℓ)
+    (bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ)
+    (hEnv : PrefixEnvTightHyp ℓ PrefWithin bPrim)
+    (hPhaseSpecsZero : PrefixPhaseSpecsZeroTightHyp ℓ bPrim) :
+    PrefixDynMapsTightHyp (2 ^ 60) ℓ PrefWithin
+      (defaultHop2PrgF ℓ Pt) (defaultHop2PrfF ℓ Pt) (dynFig8XS ℓ) := by
   intro hLaw hPtF P C K Dh encPt encT decT δ_dh hP hSpqr hOK qep q qInst hqInst hq32
     w n T_ki D_B c_pref nAns nIO hWin hnMin hW hFitD St oa_ram A_sm_ram hPref
     MP P_args T_H D_H c_H R_dyn
   obtain ⟨pkg⟩ := hEnv hLaw hPtF P C K Dh encPt encT decT δ_dh hP hSpqr hOK qep q qInst hqInst hq32
     w n T_ki D_B c_pref hWin hnMin hW hFitD oa_ram A_sm_ram hPref
-  have hSpecs : SessionRedsPhaseSpecs ℓ Pt w nIO qep q P_args.impl R_dyn nAns bPrim :=
-    sessionRedsPhaseSpecs_of_gameAnsBound_zero n
+  have hSpecs : SessionRedsPhaseSpecs ℓ Pt w nIO qep q P_args.impl R_dyn nAns bPrim := by
+    dsimp only [nAns, nIO, P_args, R_dyn]
+    exact sessionRedsPhaseSpecs_of_gameAnsBound_zero n
       (hPhaseSpecsZero hLaw hPtF C K Dh encPt encT decT δ_dh hOK qep q qInst hqInst hq32
         w n T_ki hWin hnMin hW)
   refine ⟨@sessMixMapsPurePreds_of_phaseSpecs ℓ Pt _ _ _ _ _ pkg.ι₀ pkg.Ctx (PrefixCtx × St)
@@ -852,78 +764,37 @@ theorem sessionPrefixChainInLeafClasses_tight_of_env_and_phaseSpecs
     exists_tightSessionRAMLinkWAbs_slotProps hOK.plain_bound hLaw hPtF hWin hnMinIO
   exact ⟨WF, Kc, hL, hSlotWF C qep q, hKcSlot C qep q⟩
 
+/-- **Master `#67` `SessionPrefixChainInLeafClasses` Closer on `dynSessionRAMFamilyTight`
+(`sessionPrefixChainInLeafClasses_tight_of_env_and_phaseSpecs`):**
+combines any `PrefixSessMPrimRAMWithin → SessionChainEnv` builder (at
+`n_red = sessionIOBound ℓ qep n`, `nAns_sess = sessionGameAnsBound ℓ qep n`) with
+`SessionRedsPhaseSpecs` on `dynSessionRAMRedsTight` at `n_red = sessionIOBound ℓ qep n` and
+`nAns_sess = sessionGameAnsBound ℓ qep 0` (`= sessionAnsSlack ℓ qep`). -/
+theorem sessionPrefixChainInLeafClasses_tight_of_env_and_phaseSpecs
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
+    {ℓ : ℕ}
+    (bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ := fun pq => sessAllPrimCap ℓ pq.1)
+    (hEnv : PrefixEnvTightHyp ℓ (PrefixSessMPrimRAMWithin ℓ) bPrim)
+    (hPhaseSpecsZero : PrefixPhaseSpecsZeroTightHyp ℓ bPrim) :
+    SessionPrefixChainInLeafClasses (2 ^ 60) ℓ
+      (fun w n hWin => dynSessionRAMFamilyTight ℓ Pt w (pos_of_ramWordWindow hWin) n) :=
+  sessionPrefixChainInLeafClasses_tight_of_dynMaps (2 ^ 60) ℓ
+    (hDyn := prefixDynMapsTightHyp_of_env_and_phaseSpecs
+      (PrefixSessMPrimRAMWithin ℓ) bPrim hEnv hPhaseSpecsZero)
+
 /-- Slack-aware variant of `sessionPrefixChainInLeafClasses_tight_of_env_and_phaseSpecs` for
 `BankedPrefixLink.SessionPrefixChainInLeafClassesSlack`. -/
 theorem sessionPrefixChainInLeafClassesSlack_tight_of_env_and_phaseSpecs
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
     {ℓ : ℕ}
     (bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ := fun pq => sessAllPrimCap ℓ pq.1)
-    (hEnv :
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∀ (P : Primitives) (C : Crypto) (K : MlKem)
-        (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-        (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (δ_dh : ℝ≥0∞),
-        CryptoWellFormedPrimitivesδ P →
-        SpqrOutBounded P →
-        SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
-      ∀ (qep q qInst : ℕ), q ≤ qInst → 2 * (q + 1) + 25002 < 2 ^ 32 →
-      ∀ (w n T_ki D_B c_pref : ℕ),
-        let nAns := sessionGameAnsBound ℓ qep n
-        let nIO := sessionIOBound ℓ qep n
-        RAMWordWindow w → sessionWireMin ≤ n →
-        RAMWidthOK w (16 * sessionTimeH ℓ qep qInst T_ki n) nIO →
-        Fits w D_B →
-        ∀ {St : Type} (oa_ram : ProbComp (PrefixCtx × St)) (A_sm_ram : PrefixCtx × St → SessAdv ℓ),
-          PrefixSessMPrimRAMWithinSlack ℓ ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
-            w nIO nAns T_ki D_B q c_pref oa_ram A_sm_ram →
-          let MP : ModelPrimBundle ℓ Pt := ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
-          let P_args : SessPrimArgs ℓ Pt := ⟨C, K, Dh, encPt, encT, decT, 0⟩
-          let T_H := sessionTimeH ℓ qep qInst T_ki n
-          let D_H := sessionDescH (2 ^ 60) D_B
-          let c_H := c_pref + sessionPrimCap ℓ qep qInst
-          Nonempty (PrefixSessionChainEnvPkg P_args w n qep q qInst T_ki D_B c_pref nIO nAns
-            oa_ram (fun o => o.1.1) (fun o => o.1.2.1) (fun o => o.1.2.2) A_sm_ram
-            (sessMPrimLeafPredsEqOn ℓ Pt MP w T_H D_H q c_H) bPrim))
-    (hPhaseSpecsZero :
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∀ (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-        (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-        (δ_dh : ℝ≥0∞),
-        SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
-      ∀ (qep q qInst : ℕ), q ≤ qInst → 2 * (q + 1) + 25002 < 2 ^ 32 →
-      ∀ (w n T_ki : ℕ) (hWin : RAMWordWindow w),
-        let nIO := sessionIOBound ℓ qep n
-        sessionWireMin ≤ n →
-        RAMWidthOK w (16 * sessionTimeH ℓ qep qInst T_ki n) nIO →
-        SessionRedsPhaseSpecs ℓ Pt w nIO qep q
-          (SessPrimArgs.mk C K Dh encPt encT decT 0).impl
-          (dynSessionRAMRedsTight ℓ Pt C K Dh encPt encT decT 0 w (pos_of_ramWordWindow hWin)
-            nIO qep q)
-          (sessionGameAnsBound ℓ qep 0) bPrim) :
+    (hEnv : PrefixEnvTightHyp ℓ (PrefixSessMPrimRAMWithinSlack ℓ) bPrim)
+    (hPhaseSpecsZero : PrefixPhaseSpecsZeroTightHyp ℓ bPrim) :
     SessionPrefixChainInLeafClassesSlack (2 ^ 60) ℓ
-      (fun w n hWin => dynSessionRAMFamilyTight ℓ Pt w (pos_of_ramWordWindow hWin) n) := by
-  refine sessionPrefixChainInLeafClassesSlack_tight_of_dynMaps (2 ^ 60) ℓ (hDyn := ?_)
-  intro hLaw hPtF P C K Dh encPt encT decT δ_dh hP hSpqr hOK qep q qInst hqInst hq32
-    w n T_ki D_B c_pref nAns nIO hWin hnMin hW hFitD St oa_ram A_sm_ram hPref
-    MP P_args T_H D_H c_H R_dyn
-  obtain ⟨pkg⟩ := hEnv hLaw hPtF P C K Dh encPt encT decT δ_dh hP hSpqr hOK qep q qInst hqInst hq32
-    w n T_ki D_B c_pref hWin hnMin hW hFitD oa_ram A_sm_ram hPref
-  have hSpecs : SessionRedsPhaseSpecs ℓ Pt w nIO qep q P_args.impl R_dyn nAns bPrim :=
-    sessionRedsPhaseSpecs_of_gameAnsBound_zero n
-      (hPhaseSpecsZero hLaw hPtF C K Dh encPt encT decT δ_dh hOK qep q qInst hqInst hq32
-        w n T_ki hWin hnMin hW)
-  refine ⟨@sessMixMapsPurePreds_of_phaseSpecs ℓ Pt _ _ _ _ _ pkg.ι₀ pkg.Ctx (PrefixCtx × St)
-    pkg.S₀ pkg.domCodec pkg.pairCodec pkg.bS₀ P_args pkg.ambImpl
-    w n qep q qInst T_ki D_B pkg.c_exec c_pref nIO nAns pkg.r_A
-    oa_ram (fun o => o.1.1) (fun o => o.1.2.1) (fun o => o.1.2.2) A_sm_ram
-    (sessMPrimLeafPredsEqOn ℓ Pt MP w T_H D_H q c_H) bPrim pkg.env R_dyn hSpecs pkg.hAnsEq, ?_⟩
-  have hnMinIO : sessionWireMin ≤ nIO :=
-    hnMin.trans (by dsimp only [nIO]; unfold sessionIOBound sessionGameAnsBound; omega)
-  obtain ⟨WF, Kc, hL, hSlotWF, hKcSlot⟩ :=
-    exists_tightSessionRAMLinkWAbs_slotProps hOK.plain_bound hLaw hPtF hWin hnMinIO
-  exact ⟨WF, Kc, hL, hSlotWF C qep q, hKcSlot C qep q⟩
+      (fun w n hWin => dynSessionRAMFamilyTight ℓ Pt w (pos_of_ramWordWindow hWin) n) :=
+  sessionPrefixChainInLeafClassesSlack_tight_of_dynMaps (2 ^ 60) ℓ
+    (hDyn := prefixDynMapsTightHyp_of_env_and_phaseSpecs
+      (PrefixSessMPrimRAMWithinSlack ℓ) bPrim hEnv hPhaseSpecsZero)
 
 end TightPrefixChain
 

@@ -29,13 +29,13 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.Gf16Reduce
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails
   ptsTo ptsToU16
   sepExists_elim sepExists_intro sepConj_mono_left sepConj_mono_right
   pure_sepConj_elim_left pure_sepConj_intro_left pers_dup
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement ObjDataAtom RODataAtomLoaded
   dataAtomRealizesBytes dataAtomRealizesSlice roDataAtomLoaded_extract_slice
 )

@@ -1557,7 +1557,9 @@ fn eval_pure_op(op: &PureOp, args: &[usize], env: &[Val], mem: &FlatMem) -> Resu
         | PureOp::SimdGetLane { .. }
         | PureOp::SimdDeinterleave { .. }
         | PureOp::SimdInterleave { .. }
-        | PureOp::SimdLd4rLane { .. } => bail!("unsupported SIMD pure op in concrete interpreter"),
+        | PureOp::SimdLd4rLane { .. }
+        | PureOp::SimdPackSingle { .. }
+        | PureOp::SimdSetLaneFromChunk { .. } => bail!("unsupported SIMD pure op in concrete interpreter"),
     }
 }
 
@@ -5438,6 +5440,7 @@ void accum_with_hdr(const struct Header *hdr, uint64_t *arr, uint64_t n) {
                             sym: 0,
                             args: vec![0],
                             ret_count: 1,
+                            vret_count: 0,
                         },
                         Op::Pure(PureOp::Const64(1), vec![]),
                         Op::Pure(PureOp::Sub64, vec![2, 0]),

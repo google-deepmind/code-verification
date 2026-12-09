@@ -19,7 +19,12 @@ public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvClean
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.NfeParse -- proof-setup: allow-public-import
 import DyLeanLemmas.DY.Actions.Network
 import DyLeanLemmas.DY.Bytes.Basic
+import Symbolic.Proofs.Refinement.Composed.Cli.ParD3ProtoCodec
+import LibsignalBinary.Proofs.ProtoCodecRoundTrip
+import Symbolic.Proofs.Refinement.EncodeWithCovered
+import Symbolic.Proofs.Refinement.TripleRatchet.WireCovered
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
+import Symbolic.Proofs.Swarm.CREF.TR.G1.G1Rep
 import Symbolic.Proofs.Tests.CliNonvacuity.RecvNoCollisionAux
 import BugInjection.Proofs.Spec.Common443.CompRPreKeyWire
 import BugInjection.Proofs.Spec.Common443.CompRPreMemoSound
@@ -31,8 +36,7 @@ import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvCleanRunPars
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvCleanRunTraceBase
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvCleanRunTrace
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvCleanRunPrefix
-import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvCleanRunRep
-import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvCleanRunStepInvC
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvCleanRunGamma
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvCleanRunVisB
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvCleanRunVisC
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvMemoPinsEv0
@@ -76,8 +80,8 @@ open DY.Libsignal.Composed.Refinement
    VisEntry availableStates clamp ecKey gamma getMessageSentAt_attackerKnows honestSaltsOf
    inputKind kyberCoinEntries nextBundleIds parsePreKeyWire preKeyRepresentationsOn preKeyWire
    pubBytes randTerm recvRepresentationsOn rngEntry runSteps runTrace runWrapped secretBytes
-   setupPublic setupRandoms setupRandomsAt setupTrace stepView storedRatchetKeys storedStates
-   trWireBytes)
+   setupPublic setupRandoms setupRandomsAt setupTrace spqrHeaded stepView storedRatchetKeys
+   storedStates trWireBytes)
 open DY.Libsignal.Composed.Refinement.Cli
   (ExternContractsHoldCli ModelAcceptsTermAfterAttackerSends ReadCollisionCli RealPrimsMatch
    RealSpqrMatch)
@@ -131,10 +135,6 @@ open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunTr
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunPrefix
   (ccs_get_recv ccs_get_send evictedPubOfIdx_len hrReceiver hrSender hrStHRecv hrStHSend
    hr_mem_whisper hr_recv_party_cmd hr_send_party_cmd hr_whisper_spec sendCallOf_whisper)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunRep
-  (spqrHeaded_computeMac_false)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunStepInvC
-  (ev3_input_len_lt ev24_input_len_lt)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunVis
   (stepView_s0 stepView_s1 stepView_s2 visClean visClean_succ visOfSteps)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunVisB
@@ -372,6 +372,33 @@ private theorem recvIn_eq_fast {k : Nat}
   · prove_hex_fast (ev 21).input
   · prove_hex_fast (ev 23).input
   · prove_hex_fast (ev 24).input
+
+private theorem ev3_input_len_lt : (ev 3).input.length < 2 ^ 63 := by
+  rw [recvIn_eq_fast (by decide)]; decide
+
+private theorem ev24_input_len_lt : (ev 24).input.length < 2 ^ 63 := by
+  rw [recvIn_eq_fast (by decide)]; decide
+
+private theorem spqrHeaded_computeMac_false (mk ik1 ik2 w : Bytes) :
+    spqrHeaded (computeMac mk ik1 ik2 w) = false := by
+  rcases Symbolic.Swarm.CREF.TR.G1.notSpqrHeaded_computeMac mk ik1 ik2 w with
+    ⟨h1, h2, h3, h4, h5, h6, h7⟩
+  unfold spqrHeaded
+  rcases hv1 : (computeMac mk ik1 ik2 w).view? DY.Spqr.InitState.SubF with _ | _
+  · rcases hv2 : (computeMac mk ik1 ik2 w).view? DY.Spqr.SendState.SubF with _ | _
+    · rcases hv3 : (computeMac mk ik1 ik2 w).view? DY.Spqr.SendKey.SubF with _ | _
+      · rcases hv4 : (computeMac mk ik1 ik2 w).view? DY.Spqr.SendMsg.SubF with _ | _
+        · rcases hv5 : (computeMac mk ik1 ik2 w).view? DY.Spqr.RecvState.SubF with _ | _
+          · rcases hv6 : (computeMac mk ik1 ik2 w).view? DY.Spqr.RecvKey.SubF with _ | _
+            · rcases hv7 : (computeMac mk ik1 ik2 w).view? DY.Spqr.ChainKey.SubF with _ | _
+              · rfl
+              · rw [hv7] at h7; cases h7
+            · rw [hv6] at h6; cases h6
+          · rw [hv5] at h5; cases h5
+        · rw [hv4] at h4; cases h4
+      · rw [hv3] at h3; cases h3
+    · rw [hv2] at h2; cases h2
+  · rw [hv1] at h1; cases h1
 
 attribute [local irreducible] Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.NfeParse.ev
 

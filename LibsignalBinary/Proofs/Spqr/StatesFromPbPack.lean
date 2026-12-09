@@ -33,7 +33,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.StatesFromPbPack
 
 open Arm64 (leBytes32 leBytes64 leBytes128)
-open Carbon (
+open AtomSep (
   SepProp Entails MachineRegs
   ptsTo ptsToU8 ptsToU32 ptsToU64
   sepConj_assoc
@@ -41,7 +41,7 @@ open Carbon (
   pure_sepConj_elim_left pure_sepConj_intro_left
   ptsTo_append
 )
-open Carbon.Pure (readSlice readSlice_length)
+open AtomSep.Pure (readSlice readSlice_length)
 open CryptoVerification.LibsignalSpqrV1 (PolyEncoder PolyDecoder)
 open LibsignalBinary.Proofs.Spqr.Defs (PolyEncoderOwn PolyDecoderOwn)
 open LibsignalBinary.Proofs.Spqr.StatesDefs (PolyEncoderTag64Own)

@@ -15,14 +15,14 @@ public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Defs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Prologue -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Deser
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Simd
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Step
 meta import GeneratedLean.CryptoAtoms
-meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Step
 
 /-!
@@ -41,10 +41,10 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps2P4
 
 open Arm64 (leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon.Pure (leBytes128_length word128OfBytesLE_leBytes128)
-open Carbon (Dfrac SepProp SepPersistent Entails MachineRegs Reaches
+open AtomSep.Pure (leBytes128_length word128OfBytesLE_leBytes128)
+open AtomSep (Dfrac SepProp SepPersistent Entails MachineRegs Reaches
   emp ptsTo ptsTo_append ptsToUninit ptsToUninit_add regsOwn StackBelow sepConj_mono_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyAtom)
 open CryptoGames.MLKEM (Poly16 byteDecodeRaw decodeAndDecompress)
 open LibsignalBinary.Generated.Crypto (
@@ -54,7 +54,7 @@ open LibsignalBinary.Generated.Crypto (
 )
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (PolyVec128 dup8x16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps (simdSshl8h simdCmeqZero8h)
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase (
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (
   subAtom shiftPl codeAtomLoaded_subslice_noRelocs
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Defs (
@@ -70,8 +70,8 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Deser (step_encaps2_p0_p3)
 
 /-! ## 1. Sub-Atom Slices (`P4a`, `P4b`) & `vecSlots16` Combinator -/
 
-@[expose] def segP4a : Carbon.ObjLink.CodeAtom := subAtom 7 (slice_sub_atom% encaps2Atom 0x0720 0x02e0)
-@[expose] def segP4b : Carbon.ObjLink.CodeAtom := subAtom 8 (slice_sub_atom% encaps2Atom 0x0a08 0x01d4)
+@[expose] def segP4a : AtomSep.ObjLink.CodeAtom := subAtom 7 (slice_sub_atom% encaps2Atom 0x0720 0x02e0)
+@[expose] def segP4b : AtomSep.ObjLink.CodeAtom := subAtom 8 (slice_sub_atom% encaps2Atom 0x0a08 0x01d4)
 
 set_option maxRecDepth 4096 in
 private theorem segP4a_len : segP4a.bytes.length = 0x02e0 := rfl
@@ -110,7 +110,7 @@ theorem vecSlots16_append (base : BitVec 64) (startOff startIdx m n : Nat) (f : 
   | zero => simp [vecSlots16]
   | succ k ih =>
     dsimp only [vecSlots16]
-    rw [Carbon.sepConj_assoc,
+    rw [AtomSep.sepConj_assoc,
         show startOff + 16 * (k + 1) = (startOff + 16) + 16 * k by omega,
         show startIdx + (k + 1) = (startIdx + 1) + k by omega,
         ih (startOff + 16) (startIdx + 1),
@@ -140,8 +140,8 @@ theorem vecSlots16_eq_pairSlots (base : BitVec 64) (startOff startIdx n : Nat)
     rw [hfn]
 
 private theorem readSlice1_getD0 (msg : List (BitVec 8)) (k : Nat) :
-    (Carbon.Pure.readSlice msg k 1).getD 0 0#8 = msg.getD k 0#8 := by
-  simp [Carbon.Pure.readSlice, List.getD_eq_getElem?_getD]
+    (AtomSep.Pure.readSlice msg k 1).getD 0 0#8 = msg.getD k 0#8 := by
+  simp [AtomSep.Pure.readSlice, List.getD_eq_getElem?_getD]
 
 private theorem zext64_trunc32_zext64 (b : BitVec 8) :
     ((b.zeroExtend 64).truncate 32).zeroExtend 64 = b.zeroExtend 64 := by
@@ -153,9 +153,9 @@ private theorem zext64_trunc32_trunc16 (b : BitVec 8) :
   rw [zext64_trunc32_zext64]
 
 private theorem word128_readSlice_leBytes128 (v : BitVec 128) :
-    word128OfBytesLE (Carbon.Pure.readSlice (leBytes128 v) 0 16) 0 = v := by
-  have h : Carbon.Pure.readSlice (leBytes128 v) 0 16 = leBytes128 v := by
-    unfold Carbon.Pure.readSlice; rw [List.drop_zero]; exact List.take_of_length_le (by simp)
+    word128OfBytesLE (AtomSep.Pure.readSlice (leBytes128 v) 0 16) 0 = v := by
+  have h : AtomSep.Pure.readSlice (leBytes128 v) 0 16 = leBytes128 v := by
+    unfold AtomSep.Pure.readSlice; rw [List.drop_zero]; exact List.take_of_length_le (by simp)
   rw [h]; exact word128OfBytesLE_leBytes128 v
 
 private theorem with_codeAtom {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -210,7 +210,7 @@ private theorem step_p4a {onExit : ProcessOutcome → Prop}
         ptsTo (sp + 0x8d0#64) .full msg ∗
         uninitSlots sp 0x970 16 22 ∗ R) post := by
   subst hsp
-  simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp, Carbon.sepConj_assoc]
+  simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp, AtomSep.sepConj_assoc]
   sym_encaps2_seg segP4a segP4a_len segP4a_norel segP4a_al to 0x02e0
   apply bind_regs2; intro rb1 hrb1
   refine Reaches.mono_pre ?_
@@ -232,7 +232,7 @@ private theorem step_p4a {onExit : ProcessOutcome → Prop}
       (by subst hrb1; simp only [readSlice1_getD0]))
   simp +zetaDelta only [hx9, hx10, hv2,
     readSlice1_getD0,
-    vecSlots16, decompress1ByteVec, Nat.reduceAdd, Carbon.sepConj_emp]
+    vecSlots16, decompress1ByteVec, Nat.reduceAdd, AtomSep.sepConj_emp]
   sep_frame
 
 set_option maxHeartbeats 400000 in
@@ -280,7 +280,7 @@ private theorem step_p4b {onExit : ProcessOutcome → Prop}
         uninitSlots sp 0xb70 16 32 ∗ R) post := by
   subst hsp
   simp only [uninitSlots, uninitSlots32, BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd,
-    Carbon.sepConj_emp, Carbon.sepConj_assoc]
+    AtomSep.sepConj_emp, AtomSep.sepConj_assoc]
   sym_encaps2_seg segP4b segP4b_len segP4b_norel segP4b_al to 0x01d4
   apply bind_regs2; intro rb1 hrb1
   refine Reaches.mono_pre ?_
@@ -295,7 +295,7 @@ private theorem step_p4b {onExit : ProcessOutcome → Prop}
       (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩))
   simp +zetaDelta only [hv0, hv1, hv2, hv3, hv4, hv5, hv6, hv7, hv16, hv17, hv18, hv19, hv20,
     pairSlots32, vecSlots16, zeroSlots16, decompress1ByteVec,
-    BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd, Carbon.sepConj_emp]
+    BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd, AtomSep.sepConj_emp]
   sep_frame
 
 /-! ## 3. Combined Prologue + `P0..P4` (`+0x0000 .. +0x0bdc`) -/
@@ -356,7 +356,7 @@ private theorem step_a00_a08 {onExit : ProcessOutcome → Prop}
       subst hrb1
       cases rb with | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ simd =>
       cases simd
-      dsimp only [Carbon.ObjLink.LinkPlacement.resolveTarget, Carbon.ObjLink.LinkPlacement.targetBase]
+      dsimp only [AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase]
       simp only [BitVec.add_zero]
       rfl))
 

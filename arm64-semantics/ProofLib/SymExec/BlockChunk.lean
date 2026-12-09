@@ -34,11 +34,11 @@ public meta import ProofLib.BV.SimdEval
      term is typechecked independently by the Lean kernel without accumulating deep nested `Reaches`
      application spines or exponential butterfly expression trees across multi-thousand-instruction
      unrolled kernels.
-  2. **Evaluator-to-`Carbon.Pure` (`SimdLanes`) Bridge Theorems**:
+  2. **Evaluator-to-`AtomSep.Pure` (`SimdLanes`) Bridge Theorems**:
      Connects `evalSimdPermuteVal` (`UZP1`, `TRN1`, `ZIP1`, `UZP2`, `TRN2`, `ZIP2` across `16B`,
      `8H`, `4S`, `2D` and 64-bit `D`-register forms), `evalSimdTblVal` (`TBL` and `TBX` over 1–4
      table registers), and `evalSimdThreeSameExt` / `evalSimdThreeSamePure?` (`SQDMULH` and
-     `SQRDMULH` across `8H`/`4H`/`4S`/`2S`) directly to `Carbon.Pure` lane combinators (`lane8`,
+     `SQRDMULH` across `8H`/`4H`/`4S`/`2S`) directly to `AtomSep.Pure` lane combinators (`lane8`,
      `lane16`, `lane32`, `lane64`, `sLane16`, `sLane32`, `simdZip1_*`, `simdZip2_*`, `simdUzp1_*`,
      `simdUzp2_*`, `simdTrn1_*`, `simdTrn2_*`, `simdTbl1..4`, `simdTbx1..4`, `sqdmulh16`,
      `sqrdmulh16`, `simdSqdmulh16`, `simdSqrdmulh16`).
@@ -48,7 +48,7 @@ set_option autoImplicit false
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64 Arm64.Obj Arm64.Process
 
@@ -144,7 +144,7 @@ theorem Reaches.cut_pure_regs {onExit : ProcessOutcome → Prop} {pc midPc : Bit
     exact hpost ▸ h0
   exact Reaches.bind_at hfr hcont'
 
-/-! ## 2. AdvSIMD Evaluator-to-`Carbon.Pure` (`SimdLanes`) Bridge Theorems -/
+/-! ## 2. AdvSIMD Evaluator-to-`AtomSep.Pure` (`SimdLanes`) Bridge Theorems -/
 
 /-! ### 2.1 Internal Bit-Mask, Shift-OR, and `List.range` Fold Helpers -/
 
@@ -520,7 +520,7 @@ private theorem lane8_foldl_range_masked (n : Nat) (g : Nat → BitVec 128)
       · have hlt' : ¬ (i < m + 1) := by omega
         simp [him, hlt, hlt']
 
-/-! ### 2.2 Vector Permute (`evalSimdPermuteVal` ↔ `Carbon.Pure.simd{Uzp,Trn,Zip}*`) -/
+/-! ### 2.2 Vector Permute (`evalSimdPermuteVal` ↔ `AtomSep.Pure.simd{Uzp,Trn,Zip}*`) -/
 
 local macro "prove_permute_16b" : tactic =>
   `(tactic| (
@@ -683,7 +683,7 @@ local macro "prove_permute_2d" : tactic =>
   rcases i with _ | _ | _ | _ | _ | _ | _ | _ | i
   all_goals first | omega | simp (config := { decide := true })
 
-/-! ### 2.3 Byte Table Lookup (`evalSimdTblVal` ↔ `Carbon.Pure.simdTbl{1..4}` / `simdTbx{1..4}`) -/
+/-! ### 2.3 Byte Table Lookup (`evalSimdTblVal` ↔ `AtomSep.Pure.simdTbl{1..4}` / `simdTbx{1..4}`) -/
 
 private theorem toNat_shr_and_ff_eq_lane8 (v : BitVec 128) (i : Nat) :
     (((v >>> (i * 8)) &&& 0xff#128)).toNat = (Pure.lane8 v i).toNat := by
@@ -1018,7 +1018,7 @@ theorem sLane32_simdSqrdmulh32_of_abs_lt_either (vn vm : BitVec 128) {i : Nat} (
   · simp only [Pure.sLane32] at ha; omega
   · simp only [Pure.sLane32] at hb; omega
 
-end Carbon
+end AtomSep
 
 end
 
@@ -1026,7 +1026,7 @@ end
 
 @[expose] public meta section
 
-namespace Carbon
+namespace AtomSep
 
 open Lean Meta Elab Tactic
 open Arm64 Arm64.Obj Arm64.Process
@@ -1193,9 +1193,8 @@ def tryStepExtSimdPure? (mvarId : MVarId) : MetaM (Option MVarId) := do
     let some wBv ← SymExecImpl.evalClosedBitVecNat? 32 w0
       | return none
     let wLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat)
-    let decW ← whnf (mkApp (mkConst ``Arm64.decode) wLit)
-    unless decW.isAppOfArity ``Option.some 2 do return none
-    let instExpr ← SymExecImpl.preReduceConcreteRegs (decW.getArg! 1)
+    let some instExpr ← SymExecImpl.decodeWordFast? (some wBv) wLit
+      | return none
     let instC := instExpr.cleanupAnnotations
     unless instC.isAppOfArity ``Arm64.Instr.simdThreeSame 7 do return none
     let hDec ← mkExpectedTypeHint
@@ -1281,7 +1280,7 @@ def runIsolatedChunkCut (mvarId0 : MVarId) (initBaseExpr : Expr)
     let mPNext ← mkFreshExprMVar (mkConst ``SepProp)
     let midPost := Expr.lam `pc' SymExecImpl.bv64Type
       (mkApp2 (mkConst ``sepConj)
-        (mkApp (mkConst ``Carbon.pure)
+        (mkApp (mkConst ``AtomSep.pure)
           (mkApp3 (mkConst ``Eq [Level.one]) SymExecImpl.bv64Type (.bvar 0) mPcNext))
         mPNext)
       .default
@@ -1639,6 +1638,6 @@ def evalSymBlockChunks : Tactic := fun stx => withRef stx <| withMainContext do
   let g' ← BlockChunkImpl.symCutsCore "sym_block_chunks" g (offs.map (·.getNat)) latchMode
   replaceMainGoal [g']
 
-end Carbon
+end AtomSep
 
 end

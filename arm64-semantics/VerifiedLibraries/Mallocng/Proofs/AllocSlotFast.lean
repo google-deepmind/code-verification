@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Uninit-Read Helper (`step_noReloc_read_uninit`) & `allocSlotSpec` -/
 
@@ -44,6 +44,44 @@ def groupSepPoppedAt (vg : VaGranularity) (g : Pure.GroupDesc) : SepProp :=
 
 abbrev groupSepPopped (g : Pure.GroupDesc) : SepProp := groupSepPoppedAt .gib64 g
 
+/-- True when `g` is a trimmed single-slot root-`mmap` group (`sc < 48`, `lastIdx = 0`,
+    `0 < mapPages`, `mapPages * 4096 - 16 < sizeClassStride sc`), i.e., the exact slotted case
+    where strong `__malloc_allzerop` returns `1` and `calloc` skips `mal0_clear`. -/
+def isTrimmedSingleMmapGroup (g : Pure.GroupDesc) : Bool :=
+  decide (g.sc < 48 ∧ g.lastIdx = 0 ∧ 0 < g.mapPages ∧
+    g.mapPages * 4096 - 16 < Pure.sizeClassStride g.sc)
+
+/-- Spatial representation of head group `g` right after `alloc_slot` pops the lowest set bit of
+    `g.availMask` in RAM (`[m + 0x18] = popLowestBit32 g.availMask`). For trimmed single-slot
+    root-`mmap` groups (`isTrimmedSingleMmapGroup g = true`), slot 0 is preserved as freshly
+    `mmap`-ed zero bytes `[g + 12 .. g + mapPages * 4096 - 4)` instead of `slotSep` uninitialized
+    bytes so `enframe` preserves zero-initialization for `calloc`. -/
+def groupSepPoppedForSlotAt (vg : VaGranularity) (g : Pure.GroupDesc) : SepProp :=
+  if isTrimmedSingleMmapGroup g then
+    let gPop := { g with availMask := Pure.popLowestBit32 g.availMask }
+    let cnt := gPop.lastIdx + 1
+    let endAll := gPop.groupAddr + BitVec.ofNat 64 (12 + cnt * gPop.stride)
+    ptsToU64 gPop.metaAddr .full gPop.prevMeta ∗
+    ptsToU64 (gPop.metaAddr + 8#64) .full gPop.nextMeta ∗
+    ptsToU64 (gPop.metaAddr + 16#64) .full gPop.groupAddr ∗
+    ptsToU32 (gPop.metaAddr + 24#64) .full gPop.availMask ∗
+    ptsToU32 (gPop.metaAddr + 28#64) .full gPop.freedMask ∗
+    ptsToU64 (gPop.metaAddr + 32#64) .full
+      (Pure.packMetaFlags gPop.lastIdx gPop.freeable gPop.sc gPop.mapPages) ∗
+    ptsToU64 gPop.groupAddr .full gPop.metaAddr ∗
+    (∃ₛ activeByte : BitVec 8,
+      ⌜activeByte &&& 0x1f#8 = BitVec.ofNat 8 (gPop.activeIdx % 32)⌝ ∗
+      ptsTo (gPop.groupAddr + 8#64) .full [activeByte]) ∗
+    ptsToUninit (gPop.groupAddr + 9#64) 3 ∗
+    ptsTo (gPop.groupAddr + 12#64) .full ([0#8, 0#8] ++ leBytes16 0#16) ∗
+    ptsTo (gPop.groupAddr + 16#64) .full (List.replicate (gPop.mapPages * 4096 - 20) 0#8) ∗
+    (ptsTo endAll .full [0#8] ∗
+     ptsToUninit (endAll + 1#64) (gPop.mapPages * 4096 - (13 + cnt * gPop.stride)) ∗
+     anonRange gPop.groupAddr (gPop.mapPages * 4096) ∗
+     vmaTokenAt vg gPop.groupAddr (gPop.mapPages * 4096))
+  else
+    groupSepPoppedAt vg g
+
 theorem slotSep_with_availMask (g : Pure.GroupDesc) (m : BitVec 32) :
     slotSep { g with availMask := m } = slotSep g := by
   funext pair
@@ -51,9 +89,9 @@ theorem slotSep_with_availMask (g : Pure.GroupDesc) (m : BitVec 32) :
 
 /-- Steps a pure load instruction at non-relocated offset `off` inside `atom` reading an
     uninitialized `width`-byte slice `ptsToUninit addr width` via `deps.read_uninit_in_ctx`
-    and `Carbon.BV.evalMemRead_sound`. -/
+    and `AtomSep.BV.evalMemRead_sound`. -/
 theorem step_evalMemRead_uninit_in_ctx {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {pc nextPc : BitVec 64} {ctx R : SepProp} [SepPersistent ctx]
     {word : BitVec 32} {inst : Instr} {rb : MachineRegs}
     {addr : BitVec 64} {width : Nat}
@@ -61,22 +99,23 @@ theorem step_evalMemRead_uninit_in_ctx {vg : VaGranularity} {onExit : ProcessOut
     (hcode : ctx ⊢ codeAt pc (leBytes32 word))
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some inst)
-    (hsp : Carbon.checkMemSPAligned inst rb = true)
-    (had : Carbon.evalMemReadAddr? pc inst rb = some (addr, width))
+    (hsp : AtomSep.checkMemSPAligned inst rb = true)
+    (had : AtomSep.evalMemReadAddr? pc inst rb = some (addr, width))
     (hcont : ∀ bs : List (BitVec 8), bs.length = width →
       ∃ rb' : MachineRegs,
-        Carbon.evalMemReadFinish? pc inst rb bs = some (nextPc, rb') ∧
+        AtomSep.evalMemReadFinish? pc inst rb bs = some (nextPc, rb') ∧
         Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsToUninit addr width ∗ R) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr width ∗ R) post := by
-  refine deps.read_uninit_in_ctx (nextPc := nextPc) width hcode halign hdec fun bs hlen => ?_
+  refine deps.read_uninit_in_ctx (nextPc := nextPc) width hcode halign hdec (fun bs hlen => ?_)
+    (by intro h; subst h; simp [AtomSep.evalMemReadAddr?] at had)
   obtain ⟨rb', hfin, hnext⟩ := hcont bs hlen
   refine ⟨rb', fun s hrun hpc hrb hcan hbytes hread8 => ?_, hnext⟩
-  exact Carbon.evalMemRead_sound (prog := Program.pureMem) hsp had hlen hfin s
+  exact AtomSep.evalMemRead_sound hsp had hlen hfin s
     hrun hpc hrb (by simpa [hlen] using hcan) (by simpa [hlen] using hbytes) hread8
 
 /-- Atom-offset wrapper around `step_evalMemRead_uninit_in_ctx` for non-relocated loads. -/
 theorem step_noReloc_read_uninit {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {ctx R : SepProp} [SepPersistent ctx]
     {atom : CodeAtom} {off : Nat} {inst : Instr} {rb : MachineRegs}
     {addr : BitVec 64} {width : Nat}
@@ -87,12 +126,12 @@ theorem step_noReloc_read_uninit {vg : VaGranularity} {onExit : ProcessOutcome �
     (hnone : relocSiteAt atom.relocs off = none)
     (halign_atom : Nat.max atom.align 4 % 4 = 0)
     (hdec : Arm64.decode (word32OfBytesLE atom.bytes off) = some inst)
-    (hsp : Carbon.checkMemSPAligned inst rb = true)
-    (had : Carbon.evalMemReadAddr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
+    (hsp : AtomSep.checkMemSPAligned inst rb = true)
+    (had : AtomSep.evalMemReadAddr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
       some (addr, width))
     (hcont : ∀ bs : List (BitVec 8), bs.length = width →
       ∃ rb' : MachineRegs,
-        Carbon.evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb bs =
+        AtomSep.evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb bs =
           some (pl.atomAddr atom.id + BitVec.ofNat 64 off + 4#64, rb') ∧
         Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off + 4#64)
           (ctx ∗ regsOwn rb' ∗ ptsToUninit addr width ∗ R) post) :
@@ -130,16 +169,56 @@ abbrev allocSlotStateSep (pl : LinkPlacement) (st : Pure.MallocngState)
   allocSlotStateSepAt .gib64 pl st physBudget slotsBudget
 
 /-- Post-`alloc_slot` group list spatial ownership at granularity `vg`: identical to
-    `sepList (groupSepAt vg) st'.groups` except that `st'.groups[gPos]` has
-    `[m + 0x18] = popLowestBit32 g.availMask` in RAM. -/
+    `sepList (groupSepAt vg) st'.groups` except that `st'.groups[gPos]` is owned via
+    `groupSepPoppedForSlotAt vg g` (`[m + 0x18] = popLowestBit32 g.availMask` in RAM, and
+    slot 0 kept zero-filled when `isTrimmedSingleMmapGroup g = true`). -/
 def allocSlotGroupsPostSepAt (vg : VaGranularity) (st' : Pure.MallocngState) (gPos : Nat) : SepProp :=
-  sepList (groupSepAt vg)
-    (match st'.groups[gPos]? with
-     | some g => st'.groups.set gPos { g with availMask := Pure.popLowestBit32 g.availMask }
-     | none => st'.groups)
+  match st'.groups[gPos]? with
+  | some g =>
+      sepList (groupSepAt vg) (st'.groups.take gPos) ∗
+      groupSepPoppedForSlotAt vg g ∗
+      sepList (groupSepAt vg) (st'.groups.drop (gPos + 1))
+  | none =>
+      sepList (groupSepAt vg) st'.groups
 
 abbrev allocSlotGroupsPostSep (st' : Pure.MallocngState) (gPos : Nat) : SepProp :=
   allocSlotGroupsPostSepAt .gib64 st' gPos
+
+theorem allocSlotGroupsPostSepAt_eq_extract_popped (vg : VaGranularity)
+    (st' : Pure.MallocngState) {gPos : Nat} (hgPos : gPos < st'.groups.length) :
+    allocSlotGroupsPostSepAt vg st' gPos =
+      (groupSepPoppedForSlotAt vg (st'.groups[gPos]'hgPos) ∗
+        sepList (groupSepAt vg) (st'.groups.take gPos ++ st'.groups.drop (gPos + 1))) := by
+  unfold allocSlotGroupsPostSepAt
+  rw [List.getElem?_eq_getElem hgPos, sepList_append]
+  dsimp only
+  sep_perm
+
+theorem allocSlotGroupsPostSepAt_eq_of_not_trimmed (vg : VaGranularity)
+    (st' : Pure.MallocngState) {gPos : Nat} (hgPos : gPos < st'.groups.length)
+    (hnt : isTrimmedSingleMmapGroup (st'.groups[gPos]'hgPos) = false) :
+    allocSlotGroupsPostSepAt vg st' gPos =
+      sepList (groupSepAt vg)
+        (st'.groups.set gPos { st'.groups[gPos]'hgPos with
+          availMask := Pure.popLowestBit32 (st'.groups[gPos]'hgPos).availMask }) := by
+  rw [allocSlotGroupsPostSepAt_eq_extract_popped vg st' hgPos,
+      ← sepList_set (groupSepAt vg) st'.groups gPos hgPos]
+  unfold groupSepPoppedForSlotAt groupSepPoppedAt
+  simp [hnt]
+
+theorem allocSlotGroupsPostSepAt_eq_append_singleton (vg : VaGranularity)
+    (st' : Pure.MallocngState) (prevGroups : List Pure.GroupDesc) (newG : Pure.GroupDesc)
+    (hgrps : st'.groups = prevGroups ++ [newG]) :
+    allocSlotGroupsPostSepAt vg st' prevGroups.length =
+      (sepList (groupSepAt vg) prevGroups ∗ groupSepPoppedForSlotAt vg newG) := by
+  have hgPos : prevGroups.length < st'.groups.length := by rw [hgrps, List.length_append]; simp
+  rw [allocSlotGroupsPostSepAt_eq_extract_popped vg st' hgPos]
+  have hget : st'.groups[prevGroups.length]'hgPos = newG := by simp [hgrps]
+  have htake : st'.groups.take prevGroups.length = prevGroups := by
+    rw [hgrps, List.take_left]
+  have hdrop : st'.groups.drop (prevGroups.length + 1) = [] := by
+    rw [hgrps, List.drop_eq_nil_iff]; simp
+  rw [hget, htake, hdrop, List.append_nil, sepConj_comm]
 
 /-- Fast-pool precondition for `alloc_slot(sc, req)` when `fastSmall = true`:
     bounded all-non-free class usage (`< 8`), sufficient pre-carved `meta` slots
@@ -389,25 +468,9 @@ theorem allocSlotMetaMono_of_metaAreas_eq {st0 st1 st2 : Pure.MallocngState}
     Pure.AllocSlotMetaMono st0 st2 :=
   fun ma0 hma0 => by rw [heq]; exact hmono ma0 hma0
 
-theorem allocSlotSpecAt_frameX16 (vg : VaGranularity) (pl : LinkPlacement) (sc req : Nat)
-    (st : Pure.MallocngState) (physBudget slotsBudget : Nat) (fastSmall : Bool := false) :
-    (allocSlotSpecAt vg pl sc req st physBudget slotsBudget fastSmall).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames allocSlotSpecAt
 
-theorem allocSlotSpecAt_frameX30 (vg : VaGranularity) (pl : LinkPlacement) (sc req : Nat)
-    (st : Pure.MallocngState) (physBudget slotsBudget : Nat) (fastSmall : Bool := false) :
-    (allocSlotSpecAt vg pl sc req st physBudget slotsBudget fastSmall).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem allocSlotSpec_frameX16 (pl : LinkPlacement) (sc req : Nat) (st : Pure.MallocngState)
-    (physBudget slotsBudget : Nat) (fastSmall : Bool := false) :
-    (allocSlotSpec pl sc req st physBudget slotsBudget fastSmall).FrameX16 :=
-  allocSlotSpecAt_frameX16 .gib64 pl sc req st physBudget slotsBudget fastSmall
-
-theorem allocSlotSpec_frameX30 (pl : LinkPlacement) (sc req : Nat) (st : Pure.MallocngState)
-    (physBudget slotsBudget : Nat) (fastSmall : Bool := false) :
-    (allocSlotSpec pl sc req st physBudget slotsBudget fastSmall).FrameX30 :=
-  allocSlotSpecAt_frameX30 .gib64 pl sc req st physBudget slotsBudget fastSmall
+#derive_abi_frames allocSlotSpec
 
 /-- Return postcondition of `alloc_slot` under `AbiCallOk.of_exact_stack` at granularity `vg`. -/
 def allocSlotRetPostAt (vg : VaGranularity) (pl : LinkPlacement) (rb0 : MachineRegs) (sc req : Nat)
@@ -774,6 +837,20 @@ theorem metaAddr_align_bound_of_postOk {sc req gPos : Nat} {st : Pure.MallocngSt
     rw [hg_eq]
     exact metaAddr_align_bound (inv_metaAreas_wf hinv₁) hw.2.2.2.2.2.2.1
 
+theorem isTrimmedSingleMmapGroup_false_of_inv {st : Pure.MallocngState} {gPos : Nat}
+    (hinv : Pure.MallocngStateInv st) (hgPos : gPos < st.groups.length)
+    (hmask : (st.groups[gPos]'hgPos).availMask ≠ 0#32) :
+    isTrimmedSingleMmapGroup (st.groups[gPos]'hgPos) = false := by
+  unfold isTrimmedSingleMmapGroup
+  rw [decide_eq_false_iff_not]
+  rintro ⟨hsc48, hl0, hmp, hlt⟩
+  have hgw := inv_groups_wf hinv (st.groups[gPos]'hgPos) (List.getElem_mem hgPos)
+  have hstr_ge := hgw.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hsc48 (Or.inl hmask)
+  have hstr_mp : (st.groups[gPos]'hgPos).stride = (st.groups[gPos]'hgPos).mapPages * 4096 - 16 := by
+    unfold Pure.GroupDesc.stride Pure.groupStride
+    simp [hl0, hmp]
+  omega
+
 theorem sp_sub96_aligned16 {sp0 : BitVec 64}
     (h16 : sp0.toNat % 16 = 0) (hbound : 0x60 ≤ sp0.toNat) :
     (sp0 - 0x60#64).toNat % 16 = 0 := by
@@ -879,7 +956,7 @@ theorem allocSlot_epilogue_240 {vg : VaGranularity} {onExit : ProcessOutcome →
   have hsp_al : sp'.toNat % 16 = 0 := sp_sub96_aligned16 hsp0 (by omega)
   have hrb : rb = { rb with sp := sp',
                             x0 := BitVec.ofNat 64 (Pure.ctz32Pure (st'.groups[gPos]'hgPos).availMask) } := by
-    rw [Carbon.MachineRegs.eta_eq rb, hf.sp_eq, hx0]
+    rw [AtomSep.MachineRegs.eta_eq rb, hf.sp_eq, hx0]
   rcases hf with ⟨_, hx19, hx20, hx27, hx28, hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩
   have hstep :
       Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x240#64)

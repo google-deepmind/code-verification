@@ -13,18 +13,12 @@ public import Computational.Specifications.LibsignalCli.ConcreteProfiles
 public import Computational.Specifications.LibsignalCli.HeadlineClean
 
 /-!
-# Pre-`keygen` Concrete Assumption Helpers (`PqxdhMPrimConcreteAssumptions`, `SessionMPrimConcreteAssumptions`)
+# Pre-`keygen` Concrete Assumption Helpers
 
-**Checked by Lean.** Companion module holding the pre-`keygen` (`CliScenario` / `CliOverhead` /
-`realPEParams`) methods on `PqxdhMPrimConcreteAssumptions` and `SessionMPrimConcreteAssumptions`,
-used by `BugInjection/Framework/ComputationalDisproof.lean` and pre-`keygen` proof showcases in
-`Computational/Proofs/WordRAM/Abstract/`.
-
-Kept outside `Computational/Specifications/LibsignalCli/ConcreteProfiles.lean` (and outside
-`Computational/Theorems/Main.lean` and `comparator/ComparatorChallenge/`) so that
-`ConcreteProfiles.lean` stays strictly module-level and constant-closure decoupled from
-`HeadlineClean.lean`, `CliBudgets.lean`, `ElfNative.lean`, and `L4` (`CliBinaryPq.lean`,
-`PqDir.lean`, `SmDir.lean`, `RecordCodecs/Proto.lean`).
+**Checked by Lean.** Companion module defining the pre-`keygen` (`CliScenario` / `CliOverhead` /
+`realPEParams`) methods on `PqxdhMPrimConcreteAssumptions` and `SessionMPrimConcreteAssumptions`.
+Kept separate from `ConcreteProfiles.lean` so pre-`keygen` dependencies stay outside the
+`keygen`-backed specification closure.
 -/
 
 @[expose] public section
@@ -44,6 +38,7 @@ open CryptoVerification.E2E.Abstract (CliOverhead CliScenario KemChoice MultiSes
 
 namespace PqxdhMPrimConcreteAssumptions
 
+/-- Concrete `GapSigEufCma` (`MPrim`) hardness claim instantiated at pre-`keygen` CLI budgets. -/
 noncomputable def sigClaim {kem : KemChoice} {S : Setup} {ℓ : ℕ}
     (a : PqxdhMPrimConcreteAssumptions) (qp : MultiSessionQueryProfile)
     (w : ℕ) (ov : CliOverhead) : HardnessClaim.{0} :=
@@ -52,6 +47,7 @@ noncomputable def sigClaim {kem : KemChoice} {S : Setup} {ℓ : ℕ}
     (2 * min S.N_spk_tot S.N_recv) (gdhQueryBudget S b_ki)
     (gdhPrimQueryBudget S b_ki + ov.cAdvK) ov.cAdvK a.epsSig
 
+/-- Concrete `KemShCr` (`MPrim`) hardness claim instantiated at pre-`keygen` CLI budgets. -/
 noncomputable def kemClaim {kem : KemChoice} {S : Setup} {ℓ : ℕ}
     (a : PqxdhMPrimConcreteAssumptions) (qp : MultiSessionQueryProfile)
     (w : ℕ) (ov : CliOverhead) : HardnessClaim.{1} :=
@@ -59,6 +55,7 @@ noncomputable def kemClaim {kem : KemChoice} {S : Setup} {ℓ : ℕ}
   kemShCrMPrimClaim ℓ X25519Pt (kem.modelPrimsBundle ℓ) w (2 * ov.T_prim) ov.D_prim
     (primQueryBudget S b_ki + ov.cAdvK) ov.cAdvK a.epsKemShCr
 
+/-- Concrete `GapDhWithSign` (`MPrim`) hardness claim instantiated at pre-`keygen` CLI budgets. -/
 noncomputable def dhClaim {kem : KemChoice} {S : Setup} {ℓ : ℕ}
     (a : PqxdhMPrimConcreteAssumptions) (qp : MultiSessionQueryProfile)
     (w : ℕ) (ov : CliOverhead) : HardnessClaim.{0} :=

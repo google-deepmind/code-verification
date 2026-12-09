@@ -52,6 +52,8 @@ set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF.TR.FreshSigma
 
+open DY.Libsignal.PQXDH (guardTrace registerIdentity)
+
 cref_open
 open Symbolic.Swarm.CREF.TR
 open CryptoProofLib.Refinement (ExternInterpretation)
@@ -170,8 +172,7 @@ theorem visOf_visStampsLt {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
     VisStampsLt i S g ts v := by
   have hlen' : (m.next tr).length ≤ ts := Nat.le_trans (DY.Trace.length_le _ _ hle) hlen
   have hvk : VisKnown T v := (move_known m hs hv).mono hle
-  have hobsT : (v.kind = .send ∨ v.kind = .recv ∨ v.kind = .leak) →
-      ∀ t ∈ v.terms, StampsLt i S g ts t :=
+  have hobsT : (v.kind = .send ∨ v.kind = .recv ∨ v.kind = .leak) → ∀ t ∈ v.terms, StampsLt i S g ts t :=
     fun hk t ht => traceEntriesLt_knows htr (hvk hk t ht)
   have hobs : (v.kind = .send ∨ v.kind = .recv ∨ v.kind = .leak) → layoutKeys v.layout = [] →
       VisStampsLt i S g ts v :=
@@ -279,9 +280,7 @@ theorem visOf_visStampsLt {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
       split at hj <;> (try cases hj) <;> exact hobs (.inr (.inr rfl)) rfl
 
 theorem runMoves_visStampsLt {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat} :
-    ∀ (L : List Move) (tr : ExecTrace),
-      OpkNetOK tr →
-      (runMoves L tr).1.length ≤ ts →
+    ∀ (L : List Move) (tr : ExecTrace), OpkNetOK tr → (runMoves L tr).1.length ≤ ts →
       TraceEntriesLt i S g ts (runMoves L tr).1 →
       ∀ v ∈ (runMoves L tr).2, VisStampsLt i S g ts v
   | [], _, _, _, _, _, hv => by cases hv
@@ -295,8 +294,7 @@ theorem fst_lt_of_mem_setupRandomsAt {r : ProtocolSetup} (_hNe : r.alice ≠ r.b
     (hp : p ∈ setupRandomsAt r) : p.1 < (setupTrace r).length := by
   unfold setupRandomsAt newIndices at hp
   obtain ⟨i, hi, hp_eq⟩ := List.mem_filterMap.mp hp
-  simp only [DY.Trace.length_eq_1, Nat.sub_zero, List.mem_range'_1,
-    Nat.zero_add, Option.map_eq_some_iff] at hi hp_eq
+  simp only [DY.Trace.length_eq_1, Nat.sub_zero, List.mem_range'_1, Nat.zero_add, Option.map_eq_some_iff] at hi hp_eq
   obtain ⟨_, _, rfl⟩ := hp_eq
   exact hi.2
 
@@ -304,16 +302,15 @@ theorem setupTrace_length_pos (r : ProtocolSetup) : 0 < (setupTrace r).length :=
   change 0 < ((setupAct r.alice r.bob r.withOpk).run DY.Trace.nil).2.val.length
   unfold setupAct; rw [Traceful.run_bind]
   have hrun_a := Symbolic.Swarm.CREF.TR.runs_registerIdentity_a r.alice
-  have h1 : ((DY.Libsignal.PQXDH.registerIdentity r.alice).run DY.Trace.nil).1 = some 4 ∧
-      ((DY.Libsignal.PQXDH.registerIdentity r.alice).run DY.Trace.nil).2.val.length = 5 := by
+  have h1 : ((registerIdentity r.alice).run DY.Trace.nil).1 = some 4 ∧
+      ((registerIdentity r.alice).run DY.Trace.nil).2.val.length = 5 := by
     refine ⟨hrun_a.1, ?_⟩
     rw [hrun_a.2]
-    simp only [Symbolic.Swarm.CREF.TR.setupTr1, DY.Trace.append_eq_1,
-      DY.Trace.length_eq_1, DY.Trace.length_eq_2]
-  rcases hrun1 : (DY.Libsignal.PQXDH.registerIdentity r.alice).run DY.Trace.nil with ⟨o1, tr1, _⟩
+    simp only [Symbolic.Swarm.CREF.TR.setupTr1, DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2]
+  rcases hrun1 : (registerIdentity r.alice).run DY.Trace.nil with ⟨o1, tr1, _⟩
   rw [hrun1] at h1; dsimp only at h1; rcases h1 with ⟨rfl, hlen1⟩; dsimp only
   have hle := DY.Trace.length_le _ _ ((do
-    let hB ← DY.Libsignal.PQXDH.registerIdentity r.bob
+    let hB ← registerIdentity r.bob
     let _ ← DY.Libsignal.PQXDH.genSignedPrekey r.bob hB
     let _ ← DY.Libsignal.PQXDH.genPQPrekey r.bob hB
     if r.withOpk then do let _ ← DY.Libsignal.PQXDH.genOneTimePrekey r.bob; pure ()
@@ -321,8 +318,7 @@ theorem setupTrace_length_pos (r : ProtocolSetup) : 0 < (setupTrace r).length :=
   exact Nat.lt_of_lt_of_le (by omega) hle
 
 theorem stampsLt_setupPublic {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {r₀ : ProtocolSetup} {ms : List Move} {ts : Nat}
-    (hts : (runTraceMoves r₀ ms).length ≤ ts)
+    {r₀ : ProtocolSetup} {ms : List Move} {ts : Nat} (hts : (runTraceMoves r₀ ms).length ≤ ts)
     (htr : TraceEntriesLt i S g ts (runTraceMoves r₀ ms)) (k : Nat) :
     StampsLt i S g ts (setupPublic r₀ k) := by
   have hsetup_le : (setupTrace r₀).length ≤ ts :=
@@ -335,10 +331,8 @@ theorem stampsLt_setupPublic {i : ExternInterpretation} {S : OpaqueSymbolSemanti
 
 theorem compat_updateFreshAt {interpretation : ExternInterpretation}
     (r₀ : ProtocolSetup) (hNe : r₀.alice ≠ r₀.bob) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move) {ts : Nat}
-    (hts : (runTraceMoves r₀ ms).length ≤ ts)
-    (htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms))
-    (n : Nat) (m : DY.Libsignal.HwBytes)
-    (hc : GhostAndSemMatchSetup interpretation r₀ S g) :
+    (hts : (runTraceMoves r₀ ms).length ≤ ts) (htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms))
+    (n : Nat) (m : DY.Libsignal.HwBytes) (hc : GhostAndSemMatchSetup interpretation r₀ S g) :
     GhostAndSemMatchSetup interpretation r₀ S { g with σ := updateFreshAt g.σ ts n m } := by
   have hsetup_le : (setupTrace r₀).length ≤ ts :=
     Nat.le_trans (DY.Trace.length_le _ _ (setupTrace_le_runTrace r₀ ms)) hts
@@ -366,18 +360,15 @@ private theorem isRegisteredB_setupTr1_self (a : Participant) :
     (!DY.Libsignal.PQXDH.isRegisteredB (setupTr1 a) a) = false := by
   have hbeq : (a == a) = true := beq_self_eq_true a
   have hlen : (setupTr1 a).length = 5 := by
-    simp only [Symbolic.Swarm.CREF.TR.setupTr1, DY.Trace.append_eq_1,
-      DY.Trace.length_eq_1, DY.Trace.length_eq_2]
+    simp only [Symbolic.Swarm.CREF.TR.setupTr1, DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2]
   have hrng : List.range 5 = [0, 1, 2, 3, 4] := rfl
   unfold DY.Libsignal.PQXDH.isRegisteredB; rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
   rw [hlen, hrng]
-  simp only [List.any_cons, List.any_nil, Bool.or_false,
-    setupTr1_at?_ev_0, setupTr1_at?_ev_1, setupTr1_at?_ev_2,
+  simp only [List.any_cons, List.any_nil, Bool.or_false, setupTr1_at?_ev_0, setupTr1_at?_ev_1, setupTr1_at?_ev_2,
     setupTr1_at?_ev_3, setupTr1_at?_ev_4, hbeq]
   rfl
 
-private theorem setupTrace_eq_self (r : ProtocolSetup) (hEq : r.alice = r.bob) :
-    setupTrace r = setupTr1 r.alice := by
+private theorem setupTrace_eq_self (r : ProtocolSetup) (hEq : r.alice = r.bob) : setupTrace r = setupTr1 r.alice := by
   change ((setupAct r.alice r.bob r.withOpk).run DY.Trace.nil).2.val = setupTr1 r.alice
   rw [← hEq]
   unfold setupAct
@@ -386,17 +377,16 @@ private theorem setupTrace_eq_self (r : ProtocolSetup) (hEq : r.alice = r.bob) :
   rw [ha.1, ha.2]
   dsimp only
   rw [run_bind_snd]
-  have hb : ((DY.Libsignal.PQXDH.registerIdentity r.alice).run (setupTr1 r.alice)).1 = none ∧
-      ((DY.Libsignal.PQXDH.registerIdentity r.alice).run (setupTr1 r.alice)).2.val =
-        setupTr1 r.alice := by
-    unfold DY.Libsignal.PQXDH.registerIdentity
+  have hb : ((registerIdentity r.alice).run (setupTr1 r.alice)).1 = none ∧
+      ((registerIdentity r.alice).run (setupTr1 r.alice)).2.val = setupTr1 r.alice := by
+    unfold registerIdentity
     rw [run_bind_fst, run_bind_snd]
-    have hg : ((DY.Libsignal.PQXDH.guardTrace fun tr =>
+    have hg : ((guardTrace fun tr =>
         !DY.Libsignal.PQXDH.isRegisteredB tr r.alice).run (setupTr1 r.alice)).1 = none ∧
-      ((DY.Libsignal.PQXDH.guardTrace fun tr =>
+      ((guardTrace fun tr =>
         !DY.Libsignal.PQXDH.isRegisteredB tr r.alice).run (setupTr1 r.alice)).2.val =
         setupTr1 r.alice := by
-      unfold DY.Libsignal.PQXDH.guardTrace
+      unfold guardTrace
       simp only [Traceful.run_mk, isRegisteredB_setupTr1_self, Bool.false_eq_true, ↓reduceIte]
       exact ⟨trivial, trivial⟩
     rw [hg.1, hg.2]
@@ -414,8 +404,7 @@ private theorem alice_ne_bob_of_modelRun {r : ProtocolSetup} {ms : List Move}
   rw [h1] at hlen
   cases hOpk : r.withOpk <;> rw [hOpk] at hlen <;> exact absurd hlen (by decide)
 
-private theorem runMoves_append_fst :
-    ∀ (L₁ L₂ : List Move) (tr : ExecTrace),
+private theorem runMoves_append_fst : ∀ (L₁ L₂ : List Move) (tr : ExecTrace),
       (runMoves (L₁ ++ L₂) tr).1 = (runMoves L₂ (runMoves L₁ tr).1).1
   | [], L₂, tr => rfl
   | m :: L₁, L₂, tr => by
@@ -434,8 +423,7 @@ private theorem runTrace_take_le (r₀ : ProtocolSetup) (ms : List Move) (idx : 
 theorem pathFaithful_updateFreshAt_of_traceEntriesLt {interpretation : ExternInterpretation}
     {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move} {τ : List MachineEvent}
     (hpf : PathFaithful interpretation r₀ S g ms τ) {ts : Nat}
-    (htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms))
-    (n : Nat) (m : DY.Libsignal.HwBytes) :
+    (htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms)) (n : Nat) (m : DY.Libsignal.HwBytes) :
     PathFaithful interpretation r₀ S { g with σ := updateFreshAt g.σ ts n m } ms τ := by
   intro idx mv promote b p hmi hpp hcs hpw
   rw [hpf idx mv promote b p hmi hpp hcs hpw]
@@ -447,8 +435,7 @@ theorem pathFaithful_updateFreshAt_of_traceEntriesLt {interpretation : ExternInt
 theorem recvRepresentations_updateFreshAt_of_traceEntriesLt {interpretation : ExternInterpretation}
     {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move} {b : DY.Libsignal.HwBytes} {t : DY.Bytes}
     (ht : t ∈ recvRepresentations interpretation r₀ S g ms b) {ts : Nat}
-    (htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms))
-    (n : Nat) (m : DY.Libsignal.HwBytes) :
+    (htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms)) (n : Nat) (m : DY.Libsignal.HwBytes) :
     t ∈ recvRepresentations interpretation r₀ S { g with σ := updateFreshAt g.σ ts n m } ms b := by
   have ht_lt : StampsLt interpretation S g ts t := traceEntriesLt_knows htr ht.1
   refine ⟨ht.1, ?_, ht.2.2.1, fun msg hparse => ?_⟩
@@ -473,16 +460,14 @@ theorem recvRepresentations_updateFreshAt_of_traceEntriesLt {interpretation : Ex
 theorem preKeyRepresentations_updateFreshAt_of_traceEntriesLt {interpretation : ExternInterpretation}
     {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move} {b : DY.Libsignal.HwBytes} {x : PreKeyRep}
     (hx : x ∈ preKeyRepresentations interpretation r₀ S g ms b) {ts : Nat}
-    (htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms))
-    (n : Nat) (m : DY.Libsignal.HwBytes) :
+    (htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms)) (n : Nat) (m : DY.Libsignal.HwBytes) :
     x ∈ preKeyRepresentations interpretation r₀ S { g with σ := updateFreshAt g.σ ts n m } ms b := by
   have hek_lt : StampsLt interpretation S g ts x.ek := traceEntriesLt_knows htr hx.1
   have hct_lt : StampsLt interpretation S g ts x.ct := traceEntriesLt_knows htr hx.2.1
   have hmsg_lt : StampsLt interpretation S g ts x.msg := traceEntriesLt_knows htr hx.2.2.1
   have hv_list : ∀ u ∈ [x.ek, x.ct, x.msg], StampsLt interpretation S g ts u := by
     intro u hu; simp at hu; rcases hu with rfl | rfl | rfl <;> assumption
-  refine ⟨hx.1, hx.2.1, hx.2.2.1,
-    (preKeyRecvMatches_updateFreshAt_of_visStampsLt interpretation r₀ S g ts n m b
+  refine ⟨hx.1, hx.2.1, hx.2.2.1, (preKeyRecvMatches_updateFreshAt_of_visStampsLt interpretation r₀ S g ts n m b
       [x.ek, x.ct, x.msg] hv_list).mpr hx.2.2.2.1, ?_⟩
   obtain ⟨p, hpw, msg, hparse, hw, hmac, hspqr, hct, hrk, hpq, hcnt, hver⟩ := hx.2.2.2.2
   obtain ⟨hw_lt, hm_lt, hrk_lt, hct_lt', hpq_lt⟩ := stampsLt_parseTrSignalMsg hmsg_lt hparse
@@ -496,8 +481,7 @@ theorem preKeyRepresentations_updateFreshAt_of_traceEntriesLt {interpretation : 
 theorem readFaithful_updateFreshAt_of_traceEntriesLt {interpretation : ExternInterpretation}
     {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move} {τ : List MachineEvent}
     (hrf : ReadFaithful interpretation r₀ S g ms τ) {ts : Nat}
-    (htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms))
-    (n : Nat) (m : DY.Libsignal.HwBytes) :
+    (htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms)) (n : Nat) (m : DY.Libsignal.HwBytes) :
     ReadFaithful interpretation r₀ S { g with σ := updateFreshAt g.σ ts n m } ms τ := by
   intro ev hev hkind
   have h := hrf ev hev hkind
@@ -511,14 +495,11 @@ theorem readFaithful_updateFreshAt_of_traceEntriesLt {interpretation : ExternInt
 
 theorem matchedPrefix_updateFreshAt_of_traceEntriesLt {interpretation : ExternInterpretation}
     {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move}
-    {τ : List MachineEvent}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms τ) {ts : Nat}
-    (hts : (runTraceMoves r₀ ms).length ≤ ts)
-    (htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms))
+    {τ : List MachineEvent} (hmp : MatchedPrefix interpretation r₀ S who g ms τ) {ts : Nat}
+    (hts : (runTraceMoves r₀ ms).length ≤ ts) (htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms))
     (n : Nat) (m : DY.Libsignal.HwBytes) :
     MatchedPrefix interpretation r₀ S who { g with σ := updateFreshAt g.σ ts n m } ms τ := by
-  refine ⟨compat_updateFreshAt r₀ (alice_ne_bob_of_modelRun hmp.2.1) S g ms hts htr n m hmp.1,
-    hmp.2.1, hmp.2.2.1,
+  refine ⟨compat_updateFreshAt r₀ (alice_ne_bob_of_modelRun hmp.2.1) S g ms hts htr n m hmp.1, hmp.2.1, hmp.2.2.1,
     pathFaithful_updateFreshAt_of_traceEntriesLt hmp.2.2.2.1 htr n m,
     readFaithful_updateFreshAt_of_traceEntriesLt hmp.2.2.2.2.1 htr n m, ?_⟩
   have hfor := hmp.2.2.2.2.2

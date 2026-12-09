@@ -52,11 +52,11 @@ namespace LibsignalBinary.Proofs.Cli.KeygenCryptoDefs
 
 open Arm64 (leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk Dfrac Entails GName SepProp SepPersistent emp
   ptsTo ptsToU8 ptsToU64 ptsToUninit
 )
-open Carbon.ObjLink (CodeAtom ObjDataAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (CodeAtom ObjDataAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Common (edOrderL leBytesToNat natToLeBytes)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngBlock)
@@ -261,15 +261,7 @@ Draws `32` bytes from `CoinsState`, clamps them into `sk`, derives `pk = x25519(
     ptsTo nextPtr dqTape (tape.take nowLen) ∗
     CoinsState pl dqTape (nextPtr + BitVec.ofNat 64 nowLen) (tape.drop nowLen)
 
-@[simp] theorem keyPairGenerateCoinsSpec_frameX16 (pl : LinkPlacement) (dqTape : Dfrac)
-    (outPtr coinsPtr nextPtr : BitVec 64) (tape : List (BitVec 8)) (sn : Nat) :
-    (keyPairGenerateCoinsSpec pl dqTape outPtr coinsPtr nextPtr tape sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem keyPairGenerateCoinsSpec_frameX30 (pl : LinkPlacement) (dqTape : Dfrac)
-    (outPtr coinsPtr nextPtr : BitVec 64) (tape : List (BitVec 8)) (sn : Nat) :
-    (keyPairGenerateCoinsSpec pl dqTape outPtr coinsPtr nextPtr tape sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames keyPairGenerateCoinsSpec
 
 /-- AAPCS64 contract for `Scalar::from_hash::<sha2::Sha512>(out @ x0, hasher @ x1)`.
 Consumes the `208`-byte `Sha512HasherAt` at `x1` (leaving it uninitialized), preserves
@@ -288,15 +280,7 @@ blockLen` to `x0`. Peak stack `≤ 4608` B. -/
     ptsToUninit hasherPtr 208 ∗
     Sha512HwStorageInv pl
 
-@[simp] theorem scalarFromHashSha512Spec_frameX16 (pl : LinkPlacement) (outPtr hasherPtr : BitVec 64)
-    (rem : List (BitVec 8)) (st : List.Vector (BitVec 64) 8) (bl sn : Nat) :
-    (scalarFromHashSha512Spec pl outPtr hasherPtr rem st bl sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem scalarFromHashSha512Spec_frameX30 (pl : LinkPlacement) (outPtr hasherPtr : BitVec 64)
-    (rem : List (BitVec 8)) (st : List.Vector (BitVec 64) 8) (bl sn : Nat) :
-    (scalarFromHashSha512Spec pl outPtr hasherPtr rem st bl sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames scalarFromHashSha512Spec
 
 /-- AAPCS64 contract for
 `PrivateKey::calculate_signature_for_multipart_message::<Coins>(out @ x0, priv @ x1, msgPtr @ x2, msgLen @ x3, coins @ x4)`.
@@ -335,23 +319,7 @@ Peak stack `≤ 8192` B. -/
     Sha512HwStorageInv pl ∗
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor remPhys remSlots6400
 
-@[simp] theorem xeddsaSignMultipartSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat)
-    (dqSk dqMsg dqTape : Dfrac)
-    (outResultPtr privKeyPtr msgPtr coinsPtr nextPtr : BitVec 64)
-    (sk : PrivateKey) (msg tape : List (BitVec 8)) (sn : Nat) :
-    (xeddsaSignMultipartSpec γ pl gid0 ma0 m0 paFloor saFloor remPhys remSlots6400
-      dqSk dqMsg dqTape outResultPtr privKeyPtr msgPtr coinsPtr nextPtr sk msg tape sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem xeddsaSignMultipartSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat)
-    (dqSk dqMsg dqTape : Dfrac)
-    (outResultPtr privKeyPtr msgPtr coinsPtr nextPtr : BitVec 64)
-    (sk : PrivateKey) (msg tape : List (BitVec 8)) (sn : Nat) :
-    (xeddsaSignMultipartSpec γ pl gid0 ma0 m0 paFloor saFloor remPhys remSlots6400
-      dqSk dqMsg dqTape outResultPtr privKeyPtr msgPtr coinsPtr nextPtr sk msg tape sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames xeddsaSignMultipartSpec
 
 /-! ## 5. Bundled CLI Keygen Crypto Contracts (`KeygenCryptoContracts`) -/
 

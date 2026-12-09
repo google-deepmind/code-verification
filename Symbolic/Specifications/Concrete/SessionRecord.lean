@@ -14,6 +14,8 @@ public import Symbolic.Specifications.Refinement.WireFormat
 /-!
 # Persisted Session Record Mirrors and Protobuf Codecs
 
+**Trusted: definitions used by the statement.**
+
 Plain-data mirrors and proto3 serializers for `libsignal` persisted session records
 (`SessionRecord`, `SessionStructure`, `Chain`), together with stored-secret membership
 (`KeyInRecord`) and single-session promotion eligibility (`EligibleForSessionPromotion`).

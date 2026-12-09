@@ -35,6 +35,33 @@ namespace CryptoVerification.SignalSession
 
 open Arm64 Arm64.Process
 
+/-- Linux `arch/arm64/include/uapi/asm/hwcap.h` `HWCAP_FP` (bit 0): floating-point unit. -/
+abbrev hwcapFp : BitVec 64 := 1#64 <<< 0
+/-- Linux `HWCAP_ASIMD` (bit 1): Advanced SIMD (NEON). -/
+abbrev hwcapAsimd : BitVec 64 := 1#64 <<< 1
+/-- Linux `HWCAP_AES` (bit 3): ARMv8 AES crypto instructions. -/
+abbrev hwcapAes : BitVec 64 := 1#64 <<< 3
+/-- Linux `HWCAP_PMULL` (bit 4): 64×64 polynomial multiply long (`PMULL`/`PMULL2`). -/
+abbrev hwcapPmull : BitVec 64 := 1#64 <<< 4
+/-- Linux `HWCAP_SHA1` (bit 5): ARMv8 SHA-1 instructions. -/
+abbrev hwcapSha1 : BitVec 64 := 1#64 <<< 5
+/-- Linux `HWCAP_SHA2` (bit 6): ARMv8 SHA-256 instructions. -/
+abbrev hwcapSha2 : BitVec 64 := 1#64 <<< 6
+/-- Linux `HWCAP_CRC32` (bit 7): CRC32 instructions. -/
+abbrev hwcapCrc32 : BitVec 64 := 1#64 <<< 7
+/-- Linux `HWCAP_ATOMICS` (bit 8): ARMv8.1 LSE outline atomics. -/
+abbrev hwcapAtomics : BitVec 64 := 1#64 <<< 8
+/-- Linux `HWCAP_CPUID` (bit 11): EL0 `MRS` access to CPU ID registers. -/
+abbrev hwcapCpuid : BitVec 64 := 1#64 <<< 11
+/-- Linux `HWCAP_ASIMDRDM` (bit 12): rounding doubling multiply accumulate. -/
+abbrev hwcapAsimdrdm : BitVec 64 := 1#64 <<< 12
+/-- Linux `HWCAP_DCPOP` (bit 16): data cache clean to point of persistence. -/
+abbrev hwcapDcpop : BitVec 64 := 1#64 <<< 16
+/-- Linux `HWCAP_SHA3` (bit 17): ARMv8.2 SHA-3 instructions. -/
+abbrev hwcapSha3 : BitVec 64 := 1#64 <<< 17
+/-- Linux `HWCAP_SHA512` (bit 21): ARMv8.2 SHA-512 instructions. -/
+abbrev hwcapSha512 : BitVec 64 := 1#64 <<< 21
+
 /-- The inputs of one run: the argument vector `argv` (`argv[0]` included, ASCII), the bytes
     `stdin` on file descriptor 0, the regular files `files` and the directories `dirs` that exist
     at the start, with paths relative to the process's working directory (the party's). The
@@ -59,9 +86,9 @@ def processInputs (argv : List String) (stdin : List (BitVec 8))
       { stackSize := 8388608
         auxv :=
           { hwcap :=
-              (1#64 <<< 0) ||| (1#64 <<< 1) ||| (1#64 <<< 3) ||| (1#64 <<< 4) |||
-              (1#64 <<< 5) ||| (1#64 <<< 6) ||| (1#64 <<< 7) ||| (1#64 <<< 8) |||
-              (1#64 <<< 11) ||| (1#64 <<< 12) ||| (1#64 <<< 16) ||| (1#64 <<< 17) |||
-              (1#64 <<< 21) } } }
+              hwcapFp ||| hwcapAsimd ||| hwcapAes ||| hwcapPmull |||
+              hwcapSha1 ||| hwcapSha2 ||| hwcapCrc32 ||| hwcapAtomics |||
+              hwcapCpuid ||| hwcapAsimdrdm ||| hwcapDcpop ||| hwcapSha3 |||
+              hwcapSha512 } } }
 
 end CryptoVerification.SignalSession

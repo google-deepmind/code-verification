@@ -39,10 +39,10 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon.Testing.ProstCodec
+namespace AtomSep.Testing.ProstCodec
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink
-open Carbon.Pure.Protobuf Carbon.Codec.Prost
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink
+open AtomSep.Pure.Protobuf AtomSep.Codec.Prost
 
 @[expose] def wordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
   ws.flatMap Arm64.leBytes32
@@ -1715,6 +1715,6 @@ example (curPtr endPtr : BitVec 64) (dq : Dfrac) :
         SliceCursorOwn (curPtr + 1#64) endPtr dq []) := by
   exact SliceCursorOwn.peek_byte (by decide)
 
-end Carbon.Testing.ProstCodec
+end AtomSep.Testing.ProstCodec
 
 end

@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 namespace ProofLib.Testing.VDec.MonoReuseTests
 
-open Arm64 Carbon VDec.IR VDec.Extract VDec.High VDec.Transfer
+open Arm64 AtomSep VDec.IR VDec.Extract VDec.High VDec.Transfer
 
 /-! ## 1. Parametric Family Config & Functional Model -/
 

@@ -36,11 +36,9 @@ open Symbolic.Swarm.SHARED
 
 /-! ## Authenticator MAC Operations -/
 
-theorem macHdrWithMac_spqrSemOf_eq_hookAuth {mac : HookAuth.HmacFn}
-    (hlen : ∀ k d t, mac k d = some t → t.length = 32)
+theorem macHdrWithMac_spqrSemOf_eq_hookAuth {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32)
     (self : Authenticator) (ep : Epoch) (hdr : Bytes) :
-    SpqrSemOf.macHdrWithMac mac self ep hdr =
-      HookAuth.macHdrWithMac mac self ep hdr := by
+    SpqrSemOf.macHdrWithMac mac self ep hdr = HookAuth.macHdrWithMac mac self ep hdr := by
   unfold SpqrSemOf.macHdrWithMac HookAuth.macHdrWithMac
   dsimp only
   split
@@ -56,11 +54,9 @@ theorem macHdrWithMac_fun_spqrSemOf_eq_hookAuth {mac : HookAuth.HmacFn}
   funext self ep hdr
   exact macHdrWithMac_spqrSemOf_eq_hookAuth hlen self ep hdr
 
-theorem macCtWithMac_spqrSemOf_eq_hookAuth {mac : HookAuth.HmacFn}
-    (hlen : ∀ k d t, mac k d = some t → t.length = 32)
+theorem macCtWithMac_spqrSemOf_eq_hookAuth {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32)
     (self : Authenticator) (ep : Epoch) (ct : Bytes) :
-    SpqrSemOf.macCtWithMac mac self ep ct =
-      HookAuth.macCtWithMac mac self ep ct := by
+    SpqrSemOf.macCtWithMac mac self ep ct = HookAuth.macCtWithMac mac self ep ct := by
   unfold SpqrSemOf.macCtWithMac HookAuth.macCtWithMac
   dsimp only
   split
@@ -77,8 +73,7 @@ theorem macCtWithMac_fun_spqrSemOf_eq_hookAuth {mac : HookAuth.HmacFn}
   exact macCtWithMac_spqrSemOf_eq_hookAuth hlen self ep ct
 
 theorem verifyHdrErrorWithMac_spqrSemOf_eq_hookAuth {mac : HookAuth.HmacFn}
-    (hlen : ∀ k d t, mac k d = some t → t.length = 32)
-    (self : Authenticator) (ep : Epoch) (hdr expectedMac : Bytes) :
+    (hlen : ∀ k d t, mac k d = some t → t.length = 32) (self : Authenticator) (ep : Epoch) (hdr expectedMac : Bytes) :
     SpqrSemOf.verifyHdrErrorWithMac mac self ep hdr expectedMac =
       HookAuth.verifyHdrErrorWithMac mac self ep hdr expectedMac := by
   unfold SpqrSemOf.verifyHdrErrorWithMac HookAuth.verifyHdrErrorWithMac
@@ -91,8 +86,7 @@ theorem verifyHdrErrorWithMac_fun_spqrSemOf_eq_hookAuth {mac : HookAuth.HmacFn}
   exact verifyHdrErrorWithMac_spqrSemOf_eq_hookAuth hlen self ep hdr expectedMac
 
 theorem verifyCtErrorWithMac_spqrSemOf_eq_hookAuth {mac : HookAuth.HmacFn}
-    (hlen : ∀ k d t, mac k d = some t → t.length = 32)
-    (self : Authenticator) (ep : Epoch) (ct expectedMac : Bytes) :
+    (hlen : ∀ k d t, mac k d = some t → t.length = 32) (self : Authenticator) (ep : Epoch) (ct expectedMac : Bytes) :
     SpqrSemOf.verifyCtErrorWithMac mac self ep ct expectedMac =
       HookAuth.verifyCtErrorWithMac mac self ep ct expectedMac := by
   unfold SpqrSemOf.verifyCtErrorWithMac HookAuth.verifyCtErrorWithMac
@@ -110,27 +104,22 @@ theorem spqrAuthApiWithMac_spqrSemOf_eq_hookAuth (F : ShaCompress) {mac : HookAu
     (hlen : ∀ k d t, mac k d = some t → t.length = 32) :
     SpqrSemOf.spqrAuthApiWithMac F mac = HookAuth.spqrAuthApiWithMac F mac := by
   unfold SpqrSemOf.spqrAuthApiWithMac HookAuth.spqrAuthApiWithMac
-  rw [macHdrWithMac_fun_spqrSemOf_eq_hookAuth hlen,
-    macCtWithMac_fun_spqrSemOf_eq_hookAuth hlen,
+  rw [macHdrWithMac_fun_spqrSemOf_eq_hookAuth hlen, macCtWithMac_fun_spqrSemOf_eq_hookAuth hlen,
     verifyHdrErrorWithMac_fun_spqrSemOf_eq_hookAuth hlen,
     verifyCtErrorWithMac_fun_spqrSemOf_eq_hookAuth hlen]
 
 private abbrev spqrDepsOfAuth (auth : AuthApi) (K : MlKem) : SpqrApiDeps :=
   _root_.Symbolic.Swarm.SHARED.HookAuth.spqrDepsOfAuth auth K
 
-private theorem spqrDepsWithMac_spqrSemOf_eq_ofAuth (F : ShaCompress) (K : MlKem)
-    (mac : HookAuth.HmacFn) :
-    SpqrSemOf.spqrDepsWithMac F K mac =
-      spqrDepsOfAuth (SpqrSemOf.spqrAuthApiWithMac F mac) K := by
+private theorem spqrDepsWithMac_spqrSemOf_eq_ofAuth (F : ShaCompress) (K : MlKem) (mac : HookAuth.HmacFn) :
+    SpqrSemOf.spqrDepsWithMac F K mac = spqrDepsOfAuth (SpqrSemOf.spqrAuthApiWithMac F mac) K := by
   unfold SpqrSemOf.spqrDepsWithMac spqrDepsOfAuth
   congr 1
   · funext st tape; rcases st.send K tape with (_ | _) | ⟨_, _⟩ <;> rfl
   · funext st msg; rcases st.recv K msg with (_ | _) | _ <;> rfl
 
-private theorem spqrDepsWithMac_hookAuth_eq_ofAuth (F : ShaCompress) (K : MlKem)
-    (mac : HookAuth.HmacFn) :
-    HookAuth.spqrDepsWithMac F K mac =
-      spqrDepsOfAuth (HookAuth.spqrAuthApiWithMac F mac) K := by
+private theorem spqrDepsWithMac_hookAuth_eq_ofAuth (F : ShaCompress) (K : MlKem) (mac : HookAuth.HmacFn) :
+    HookAuth.spqrDepsWithMac F K mac = spqrDepsOfAuth (HookAuth.spqrAuthApiWithMac F mac) K := by
   unfold HookAuth.spqrDepsWithMac spqrDepsOfAuth
   congr 1
   · funext st tape; rcases st.send K tape with (_ | _) | ⟨_, _⟩ <;> rfl
@@ -157,56 +146,49 @@ theorem spqrV1RecvWithMac_spqrSemOf_eq_hookAuth (F : ShaCompress) (K : MlKem)
 /-! ## Byte-Level Send and Receive Projections -/
 
 theorem spqrSendB_spqrSemOf_eq_spqrBytes (F : ShaCompress) (K : MlKem)
-    {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32)
-    (st coins : Bytes) :
+    {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32) (st coins : Bytes) :
     SpqrSemOf.spqrSendB F K mac st coins = SpqrBytes.spqrSendB F K mac st coins := by
   unfold SpqrSemOf.spqrSendB SpqrBytes.spqrSendB
   rw [spqrV1WithMac_spqrSemOf_eq_hookAuth F K hlen]
   rcases (HookAuth.spqrV1WithMac F K mac).send st coins with _ | ⟨_, _ | _, _⟩ <;> rfl
 
 theorem spqrSendStateB_spqrSemOf_eq_spqrBytes (F : ShaCompress) (K : MlKem)
-    {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32)
-    (st coins : Bytes) :
+    {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32) (st coins : Bytes) :
     SpqrSemOf.spqrSendStateB F K mac st coins = SpqrBytes.spqrSendStateB F K mac st coins := by
   unfold SpqrSemOf.spqrSendStateB SpqrBytes.spqrSendStateB
   rw [spqrSendB_spqrSemOf_eq_spqrBytes F K hlen]
   rcases SpqrBytes.spqrSendB F K mac st coins with _ | ⟨_, _, _⟩ <;> rfl
 
 theorem spqrSendKeyB_spqrSemOf_eq_spqrBytes (F : ShaCompress) (K : MlKem)
-    {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32)
-    (st coins : Bytes) :
+    {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32) (st coins : Bytes) :
     SpqrSemOf.spqrSendKeyB F K mac st coins = SpqrBytes.spqrSendKeyB F K mac st coins := by
   unfold SpqrSemOf.spqrSendKeyB SpqrBytes.spqrSendKeyB
   rw [spqrSendB_spqrSemOf_eq_spqrBytes F K hlen]
   rcases SpqrBytes.spqrSendB F K mac st coins with _ | ⟨_, _, _⟩ <;> rfl
 
 theorem spqrSendMsgB_spqrSemOf_eq_spqrBytes (F : ShaCompress) (K : MlKem)
-    {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32)
-    (st coins : Bytes) :
+    {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32) (st coins : Bytes) :
     SpqrSemOf.spqrSendMsgB F K mac st coins = SpqrBytes.spqrSendMsgB F K mac st coins := by
   unfold SpqrSemOf.spqrSendMsgB SpqrBytes.spqrSendMsgB
   rw [spqrSendB_spqrSemOf_eq_spqrBytes F K hlen]
   rcases SpqrBytes.spqrSendB F K mac st coins with _ | ⟨_, _, _⟩ <;> rfl
 
 theorem spqrRecvB_spqrSemOf_eq_spqrBytes (F : ShaCompress) (K : MlKem)
-    {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32)
-    (st msg : Bytes) :
+    {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32) (st msg : Bytes) :
     SpqrSemOf.spqrRecvB F K mac st msg = SpqrBytes.spqrRecvB F K mac st msg := by
   unfold SpqrSemOf.spqrRecvB SpqrBytes.spqrRecvB
   rw [spqrV1RecvWithMac_spqrSemOf_eq_hookAuth F K hlen]
   rcases (HookAuth.spqrV1RecvWithMac F K mac).recv st msg with _ | ⟨_, _⟩ <;> rfl
 
 theorem spqrRecvStateB_spqrSemOf_eq_spqrBytes (F : ShaCompress) (K : MlKem)
-    {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32)
-    (st msg : Bytes) :
+    {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32) (st msg : Bytes) :
     SpqrSemOf.spqrRecvStateB F K mac st msg = SpqrBytes.spqrRecvStateB F K mac st msg := by
   unfold SpqrSemOf.spqrRecvStateB SpqrBytes.spqrRecvStateB
   rw [spqrRecvB_spqrSemOf_eq_spqrBytes F K hlen]
   rcases SpqrBytes.spqrRecvB F K mac st msg with _ | ⟨_, _⟩ <;> rfl
 
 theorem spqrRecvKeyB_spqrSemOf_eq_spqrBytes (F : ShaCompress) (K : MlKem)
-    {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32)
-    (st msg : Bytes) :
+    {mac : HookAuth.HmacFn} (hlen : ∀ k d t, mac k d = some t → t.length = 32) (st msg : Bytes) :
     SpqrSemOf.spqrRecvKeyB F K mac st msg = SpqrBytes.spqrRecvKeyB F K mac st msg := by
   unfold SpqrSemOf.spqrRecvKeyB SpqrBytes.spqrRecvKeyB
   rw [spqrRecvB_spqrSemOf_eq_spqrBytes F K hlen]

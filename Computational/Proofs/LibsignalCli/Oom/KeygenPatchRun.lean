@@ -47,14 +47,14 @@ open CryptoGames.CBC (Plain)
 open CryptoGames.LibsignalSession (PublicKey)
 open CryptoGames.SM (ConfigR GameState)
 open CryptoVerification.E2E (
-  BHDrvMode CliGameAdversary CliKemFailProbWithKeygen CliKeygenExcusedAbort
+  BHDrvMode CliGameAdversary CliKeygenExcusedAbort
   CliPqxdhWithKeygenAdvantage CliPqxdhWithKeygenFlagProb KeygenCliDriverState KeygenCliDrvM
   KeygenCliDrvMT KeygenCliInst KeygenCliPartyState MathPqxdhOracles ModelDriverInstanceMeta
   PEParams PEParamsWithKeygen PreKeyBundleFields PreKeyMessageFields SMSchemeRM
   UnreachedPqxdhPrimitives allTestedSessionsFresh bhDecodePreKeyMsgE bhDrCtlSpec bhNoExtWithSpqr
   challRM cliDrvCtlKeygenM cliDrvImplKeygenM cliDrvKeygenAcceptNoOpkM cliDrvKeygenAcceptOpkM
   cliDrvKeygenInitiateM cliDrvKeygenKiM cliDrvKeygenStartM cliDrvSMKeygenM cliGameDrSpec
-  cliGameSmSpec cliGameSpec cliKeygenAfter cliKeygenCoinsTape? cliKeygenIface cliKeygenInitM
+  cliGameSmSpec cliGameSpec cliKeygenAfter cliKeygenIface cliKeygenInitM
   cliKeygenInputs cliKeygenLenOk cliKeygenReceiveM cliKeygenRecvM cliKeygenRunLogged
   cliKeygenRunPure cliKeygenSchemeM cliKeygenSendM cliKeygenTapeLen cliOracleImplRM
   cliPqExpWithKeygen cliPqxdhExpFlaggedWithKeygen cliRunStdSMKeygenM cliStepLocalSMKeygenM
@@ -65,7 +65,7 @@ open CryptoVerification.E2E (
 open CryptoVerification.SignalSession (
   Address CliRun CliSpecDirReadEquiv CliSpecPqxdh CliSpecPqxdhKeygen
   CliSpecPqxdhKeygenOrExcusedAbort CliSpecPqxdhOrExcusedAbort Cmd DirReadEquiv FsReadEquiv Inputs
-  InputsFsValid Outcome OutcomeDirReadEquiv OutcomeOrExcusedAbort PqParty PqSessionMatches
+  InputsFsValid Outcome OutcomeDirReadEquiv OutcomeOrExcusedAbort PksmRejectedAt PqParty PqSessionMatches
   PqxdhPartyInSpecDomain PublicBundle addressFile baseKeysBytes baseKeysFile bundleDir
   cliProcessInputs cliSpecPq_pqModelRun coinsFile encodeDir filesOf fsView identityFile
   identityKeyPairFile isBaseKeysPath isPublicPath keygenTapeLen lastResortKyberPreKeyFile
@@ -84,7 +84,7 @@ open Computational.Proofs.LibsignalCli.Oom.Faithful (
   forgetS2_liftQueryImplStateT2 forgetS2_map forgetS2_pure forgetS2_run forgetS2_set
   forgetS2_simulateQ forgetW forgetW_bind forgetW_ite forgetW_liftM forgetW_map forgetW_pure
 )
-open Computational.Proofs.LibsignalCli.Oom.Transfer (boolDist_fst_le_add_prEvent_of_agree)
+open Computational.Proofs.LibsignalCli.Oom.Transfer (boolDist_fst_le_prEvent_of_agree)
 
 /-! ## 1. Total `keygen`-extended patched runner -/
 
@@ -96,8 +96,8 @@ code, stdout, and all non-`public/*` files verbatim. -/
   | .exited c out fs₁ =>
       .exited c out (fun p => if isPublicPath p then f₂ p else fs₁ p)
 
-/-- Inputs in the exact 5-clause domain of `CliSpecPqxdh` (`init`, `send`, whisper `recv`,
-matching-session pre-key `recv`, and other `recv`). -/
+/-- Inputs in the exact 6-clause domain of `CliSpecPqxdh` (`init`, `send`, whisper `recv`,
+matching-session pre-key `recv`, other `recv`, and rejected malformed/untyped pre-key `recv`). -/
 @[expose] def CliPqxdhSpecInputs (W : PEParams) (i : Inputs) : Prop :=
   ∃ st : PqParty, PqxdhPartyInSpecDomain W st ∧
     ((st.session = none ∧
@@ -113,7 +113,10 @@ matching-session pre-key `recv`, and other `recv`). -/
         i = pqRecvInputs W st (wirePrekey :: m.bytes) rc) ∨
       (∃ (c : List (BitVec 8)) (rc : BitVec 256),
         c.length < 2 ^ 32 ∧ c.head? ≠ some wireWhisper ∧ c.head? ≠ some wirePrekey ∧
-        i = pqRecvInputs W st c rc))
+        i = pqRecvInputs W st c rc) ∨
+      (∃ (body : List (BitVec 8)) (rc : BitVec 256),
+        body.length < 2 ^ 32 ∧ PksmRejectedAt st body ∧
+        i = pqRecvInputs W st (wirePrekey :: body) rc))
 
 /-- Strict ascending `.toNat` order on all four pre-key lists of a `PqParty`. -/
 @[expose] def PqPartySorted (st : PqParty) : Prop :=
@@ -139,7 +142,10 @@ matching-session pre-key `recv`, and other `recv`). -/
         i = pqRecvInputs W st (wirePrekey :: m.bytes) rc) ∨
       (∃ (c : List (BitVec 8)) (rc : BitVec 256),
         c.length < 2 ^ 32 ∧ c.head? ≠ some wireWhisper ∧ c.head? ≠ some wirePrekey ∧
-        i = pqRecvInputs W st c rc))
+        i = pqRecvInputs W st c rc) ∨
+      (∃ (body : List (BitVec 8)) (rc : BitVec 256),
+        body.length < 2 ^ 32 ∧ PksmRejectedAt st body ∧
+        i = pqRecvInputs W st (wirePrekey :: body) rc))
 
 open Classical in
 /-- Total pure model runner covering `keygen <P> <n>` (`n ≤ 100`), canonical `CliSpecPqxdh`
@@ -277,9 +283,9 @@ theorem cliSpecPq_patchRunWithKeygen {exc5 exc : Inputs → Prop} {run : CliRun}
     (hSpec : CliSpecPqxdhOrExcusedAbort exc5 run X W) :
     CliSpecPqxdh (patchRunWithKeygen exc run X W) X W := by
   intro st hwf
-  obtain ⟨hInit, hSend, hWhisper, hPrekey, hOther⟩ := hSpec st hwf
-  obtain ⟨mInit, mSend, mWhisper, mPrekey, mOther⟩ := cliSpecPq_pqModelRun X W st hwf
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  obtain ⟨hInit, hSend, hWhisper, hPrekey, hOther, hPksmReject⟩ := hSpec st hwf
+  obtain ⟨mInit, mSend, mWhisper, mPrekey, mOther, mPksmReject⟩ := cliSpecPq_pqModelRun X W st hwf
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro b t hsess
     exact patchRunWithKeygen_apply_of_outcomeUpTo hImp (by simp [pqInitInputs, pqInputs, Cmd.argv])
       (hInit b t hsess) (mInit b t hsess)
@@ -302,6 +308,11 @@ theorem cliSpecPq_patchRunWithKeygen {exc5 exc : Inputs → Prop} {run : CliRun}
     have hp := patchRunWithKeygen_apply_of_outcomeUpTo hImp
       (by simp [pqRecvInputs, pqInputs, Cmd.argv])
       (hOther c rc hc hnw hnp) (by rw [mOther c rc hc hnw hnp]; split_ifs <;> rfl)
+    rw [hp]; split_ifs <;> rfl
+  · intro body rc hbody hrej
+    have hp := patchRunWithKeygen_apply_of_outcomeUpTo hImp
+      (by simp [pqRecvInputs, pqInputs, Cmd.argv])
+      (hPksmReject body rc hbody hrej) (by rw [mPksmReject body rc hbody hrej]; split_ifs <;> rfl)
     rw [hp]; split_ifs <;> rfl
 
 /-! ### Helpers for `FsReadEquiv` preservation (`cliSpecDirReadEquiv_patchRunWithKeygen`) -/
@@ -1725,7 +1736,7 @@ private theorem exists_sorted_of_cliPqxdhSpecInputs (X : UnreachedPqxdhPrimitive
   have hMod := cliSpecPq_pqModelRun X W st hwf
   have hModS := cliSpecPq_pqModelRun X W (sortParty st) hwfS
   rcases hcase with ⟨hsess, b, t, rfl⟩ | ⟨m, r, hm, rfl⟩ | ⟨c, rc, hc, rfl⟩ |
-      ⟨m, rc, hm, hmatch, rfl⟩ | ⟨c, rc, hc, hnw, hnp, rfl⟩
+      ⟨m, rc, hm, hmatch, rfl⟩ | ⟨c, rc, hc, hnw, hnp, rfl⟩ | ⟨body, rc, hbody, hrej, rfl⟩
   · -- init
     have hpf : (pqInitInputs W (sortParty st) b t).files.Perm (pqInitInputs W st b t).files :=
       (hpermDir.append_right _).append_right _
@@ -1864,9 +1875,22 @@ private theorem exists_sorted_of_cliPqxdhSpecInputs (X : UnreachedPqxdhPrimitive
     have hdf : DisjointFiles (pqRecvInputs W st c rc).files :=
       (disjointFiles_pqInputs_files W st hwf [] (Or.inl rfl) _).1
     refine ⟨pqRecvInputs W (sortParty st) c rc,
-      ⟨sortParty st, hwfS, hsortS, Or.inr (Or.inr (Or.inr (Or.inr ⟨c, rc, hc, hnw, hnp, rfl⟩)))⟩,
+      ⟨sortParty st, hwfS, hsortS, Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨c, rc, hc, hnw, hnp, rfl⟩))))⟩,
       rfl, rfl, initFsState_entries_perm_eq rfl hpf hdf, filesOf_perm_eq hpf hdf, ?_⟩
-    rw [hMod.2.2.2.2 c rc hc hnw hnp, hModS.2.2.2.2 c rc hc hnw hnp]
+    rw [hMod.2.2.2.2.1 c rc hc hnw hnp, hModS.2.2.2.2.1 c rc hc hnw hnp]
+    split_ifs <;> rw [filesOf_perm_eq hpf hdf]
+  · -- recv prekey reject
+    have hpf : (pqRecvInputs W (sortParty st) (wirePrekey :: body) rc).files.Perm
+        (pqRecvInputs W st (wirePrekey :: body) rc).files :=
+      (hpermDir.append_right _).append_right _
+    have hdf : DisjointFiles (pqRecvInputs W st (wirePrekey :: body) rc).files :=
+      (disjointFiles_pqInputs_files W st hwf [] (Or.inl rfl) _).1
+    have hrejS : PksmRejectedAt (sortParty st) body := hrej
+    refine ⟨pqRecvInputs W (sortParty st) (wirePrekey :: body) rc,
+      ⟨sortParty st, hwfS, hsortS,
+        Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨body, rc, hbody, hrejS, rfl⟩))))⟩,
+      rfl, rfl, initFsState_entries_perm_eq rfl hpf hdf, filesOf_perm_eq hpf hdf, ?_⟩
+    rw [hMod.2.2.2.2.2 body rc hbody hrej, hModS.2.2.2.2.2 body rc hbody hrejS]
     split_ifs <;> rw [filesOf_perm_eq hpf hdf]
 
 private theorem fsReadEquiv_symm {fs₁ fs₂ : Arm64.FsState} (h : FsReadEquiv fs₁ fs₂) :
@@ -2701,7 +2725,10 @@ private theorem cliPqxdhSpecInputsSorted_eq_of_fsReadEquiv (W : PEParams) {i₁ 
           i = pqRecvInputs W st (wirePrekey :: m.bytes) rc) ∨
         (∃ (c : List (BitVec 8)) (rc : BitVec 256),
           c.length < 2 ^ 32 ∧ c.head? ≠ some wireWhisper ∧ c.head? ≠ some wirePrekey ∧
-          i = pqRecvInputs W st c rc)) →
+          i = pqRecvInputs W st c rc) ∨
+        (∃ (body : List (BitVec 8)) (rc : BitVec 256),
+          body.length < 2 ^ 32 ∧ PksmRejectedAt st body ∧
+          i = pqRecvInputs W st (wirePrekey :: body) rc)) →
       ∃ (cmd : Cmd) (extra : List (String × List (BitVec 8))) (coins stdin : List (BitVec 8)),
         i = pqInputs W st cmd extra coins stdin ∧
         i.argv[1]? = some (partyAddress st.party.other).text ∧
@@ -2710,9 +2737,10 @@ private theorem cliPqxdhSpecInputsSorted_eq_of_fsReadEquiv (W : PEParams) {i₁ 
          (i.argv.head? ≠ some "init" ∧ i.dirs = CryptoVerification.SignalSession.partyDirs ∧ extra = [])) := by
     intro st i hc
     rcases hc with ⟨_, b, t, rfl⟩ | ⟨m, r, _, rfl⟩ | ⟨c, rc, _, rfl⟩ |
-        ⟨m, rc, _, _, rfl⟩ | ⟨c, rc, _, _, _, rfl⟩
+        ⟨m, rc, _, _, rfl⟩ | ⟨c, rc, _, _, _, rfl⟩ | ⟨body, rc, _, _, rfl⟩
     · exact ⟨_, _, _, _, rfl, rfl, Or.inl ⟨rfl, rfl, publicBundleOf b, rfl⟩⟩
     · exact ⟨_, _, _, _, rfl, rfl, Or.inr ⟨by simp [pqSendInputs, pqInputs, Cmd.argv], rfl, rfl⟩⟩
+    · exact ⟨_, _, _, _, rfl, rfl, Or.inr ⟨by simp [pqRecvInputs, pqInputs, Cmd.argv], rfl, rfl⟩⟩
     · exact ⟨_, _, _, _, rfl, rfl, Or.inr ⟨by simp [pqRecvInputs, pqInputs, Cmd.argv], rfl, rfl⟩⟩
     · exact ⟨_, _, _, _, rfl, rfl, Or.inr ⟨by simp [pqRecvInputs, pqInputs, Cmd.argv], rfl, rfl⟩⟩
     · exact ⟨_, _, _, _, rfl, rfl, Or.inr ⟨by simp [pqRecvInputs, pqInputs, Cmd.argv], rfl, rfl⟩⟩
@@ -2780,9 +2808,12 @@ private theorem cliPqxdhSpecInputs_of_pqModelRun_isSome (X : UnreachedPqxdhPrimi
           exact ⟨st, hwf, Or.inr (Or.inr (Or.inr (Or.inl ⟨m, rc, hm, hmatch, rfl⟩)))⟩
         · by_cases h5 : ∃ p, CryptoVerification.SignalSession.RecvOtherWitness W i p
           · rcases h5 with ⟨⟨st, c, rc⟩, hwf, hc, hnw, hnp, rfl⟩
-            exact ⟨st, hwf, Or.inr (Or.inr (Or.inr (Or.inr ⟨c, rc, hc, hnw, hnp, rfl⟩)))⟩
-          · simp only [h1, h2, h3, h4, h5, ↓reduceDIte] at h
-            cases h
+            exact ⟨st, hwf, Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨c, rc, hc, hnw, hnp, rfl⟩))))⟩
+          · by_cases h6 : ∃ p, CryptoVerification.SignalSession.RecvPrekeyRejectWitness W i p
+            · rcases h6 with ⟨⟨st, body, rc⟩, hwf, hbody, hrej, rfl⟩
+              exact ⟨st, hwf, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨body, rc, hbody, hrej, rfl⟩))))⟩
+            · simp only [h1, h2, h3, h4, h5, h6, ↓reduceDIte] at h
+              cases h
 
 private theorem pqxdhExpectedOutcome_public_unchanged (W : PEParams) (i : Inputs)
     (hp : ∀ e ∈ i.files, IsPqPath e.1)
@@ -2822,7 +2853,7 @@ private theorem outcome_info_of_cliPqxdhSpecInputs (X : UnreachedPqxdhPrimitives
   rcases hi with ⟨st, hwf, hcase⟩
   have hMod := cliSpecPq_pqModelRun X W st hwf
   rcases hcase with ⟨hsess, b, t, rfl⟩ | ⟨m, r, hm, rfl⟩ | ⟨c, rc, hc, rfl⟩ |
-      ⟨m, rc, hm, hmatch, rfl⟩ | ⟨c, rc, hc, hnw, hnp, rfl⟩
+      ⟨m, rc, hm, hmatch, rfl⟩ | ⟨c, rc, hc, hnw, hnp, rfl⟩ | ⟨body, rc, hbody, hrej, rfl⟩
   · have hp : ∀ e ∈ (pqInitInputs W st b t).files, IsPqPath e.1 :=
       (disjointFiles_pqInputs_files W st hwf ((publicBundleOf b).files bundleDir)
         (Or.inr ⟨publicBundleOf b, rfl⟩) t.toList).2
@@ -2854,7 +2885,13 @@ private theorem outcome_info_of_cliPqxdhSpecInputs (X : UnreachedPqxdhPrimitives
         by simp [pqRecvInputs, pqInputs, Cmd.argv]⟩
     · exact ⟨_, hM, pqxdhExpectedOutcome_public_unchanged W _ hp _,
         by simp [pqRecvInputs, pqInputs, Cmd.argv]⟩
-  · have hM := hMod.2.2.2.2 c rc hc hnw hnp
+  · have hM := hMod.2.2.2.2.1 c rc hc hnw hnp
+    split_ifs at hM
+    · exact ⟨_, hM, fun _ _ _ hEq _ _ => by injection hEq with _ _ hfs; rw [← hfs],
+        by simp [pqRecvInputs, pqInputs, Cmd.argv]⟩
+    · exact ⟨_, hM, fun _ _ _ hEq _ _ => by injection hEq with _ _ hfs; rw [← hfs],
+        by simp [pqRecvInputs, pqInputs, Cmd.argv]⟩
+  · have hM := hMod.2.2.2.2.2 body rc hbody hrej
     split_ifs at hM
     · exact ⟨_, hM, fun _ _ _ hEq _ _ => by injection hEq with _ _ hfs; rw [← hfs],
         by simp [pqRecvInputs, pqInputs, Cmd.argv]⟩
@@ -2962,7 +2999,7 @@ private theorem outcomeUpTo_of_cliPqxdhSpecInputs {exc5 : Inputs → Prop} {run 
   have hS := hSpec st hwf
   have hM := cliSpecPq_pqModelRun X W st hwf
   rcases hcase with ⟨hsess, b, t, rfl⟩ | ⟨m, r, hm, rfl⟩ | ⟨c, rc, hc, rfl⟩ |
-      ⟨m, rc, hm, hmatch, rfl⟩ | ⟨c, rc, hc, hnw, hnp, rfl⟩
+      ⟨m, rc, hm, hmatch, rfl⟩ | ⟨c, rc, hc, hnw, hnp, rfl⟩ | ⟨body, rc, hbody, hrej, rfl⟩
   · have hEq := Option.some.inj ((hM.1 b t hsess).symm.trans hMod)
     rw [← hEq]; exact hS.1 b t hsess
   · have hS2 := hS.2.1 m r hm
@@ -2981,11 +3018,16 @@ private theorem outcomeUpTo_of_cliPqxdhSpecInputs {exc5 : Inputs → Prop} {run 
     split_ifs at hS4 hM4
     · rw [← Option.some.inj (hM4.symm.trans hMod)]; exact hS4
     · rw [← Option.some.inj (hM4.symm.trans hMod)]; exact hS4
-  · have hS5 := hS.2.2.2.2 c rc hc hnw hnp
-    have hM5 := hM.2.2.2.2 c rc hc hnw hnp
+  · have hS5 := hS.2.2.2.2.1 c rc hc hnw hnp
+    have hM5 := hM.2.2.2.2.1 c rc hc hnw hnp
     split_ifs at hS5 hM5
     · rw [← Option.some.inj (hM5.symm.trans hMod)]; exact hS5
     · rw [← Option.some.inj (hM5.symm.trans hMod)]; exact hS5
+  · have hS6 := hS.2.2.2.2.2 body rc hbody hrej
+    have hM6 := hM.2.2.2.2.2 body rc hbody hrej
+    split_ifs at hS6 hM6
+    · rw [← Option.some.inj (hM6.symm.trans hMod)]; exact hS6
+    · rw [← Option.some.inj (hM6.symm.trans hMod)]; exact hS6
 
 private theorem outcomeDirUpTo_of_cliPqxdhSpecInputs {exc5 : Inputs → Prop} {run : CliRun}
     {X : UnreachedPqxdhPrimitives} {W : PEParams}
@@ -3002,7 +3044,7 @@ private theorem outcomeDirUpTo_of_cliPqxdhSpecInputs {exc5 : Inputs → Prop} {r
   have hD := hDir st hwf
   have hM := cliSpecPq_pqModelRun X W st hwf
   rcases hcase with ⟨hsess, b, t, rfl⟩ | ⟨m, r, hm, rfl⟩ | ⟨c, rc, hc, rfl⟩ |
-      ⟨m, rc, hm, hmatch, rfl⟩ | ⟨c, rc, hc, hnw, hnp, rfl⟩
+      ⟨m, rc, hm, hmatch, rfl⟩ | ⟨c, rc, hc, hnw, hnp, rfl⟩ | ⟨body, rc, hbody, hrej, rfl⟩
   · have hEq := Option.some.inj ((hM.1 b t hsess).symm.trans hMod₁)
     rw [← hEq]; exact hD.1 b t i₂ hsess hValid₂ hArgv hStdin hFs
   · have hD2 := hD.2.1 m r i₂ hm hValid₂ hArgv hStdin hFs
@@ -3022,10 +3064,15 @@ private theorem outcomeDirUpTo_of_cliPqxdhSpecInputs {exc5 : Inputs → Prop} {r
     · rw [← Option.some.inj (hM4.symm.trans hMod₁)]; exact hD4
     · rw [← Option.some.inj (hM4.symm.trans hMod₁)]; exact hD4
   · have hD5 := hD.2.2.2.2.1 c rc i₂ hc hnw hnp hValid₂ hArgv hStdin hFs
-    have hM5 := hM.2.2.2.2 c rc hc hnw hnp
+    have hM5 := hM.2.2.2.2.1 c rc hc hnw hnp
     split_ifs at hD5 hM5
     · rw [← Option.some.inj (hM5.symm.trans hMod₁)]; exact hD5
     · rw [← Option.some.inj (hM5.symm.trans hMod₁)]; exact hD5
+  · have hD6 := hD.2.2.2.2.2.1 body rc i₂ hbody hrej hValid₂ hArgv hStdin hFs
+    have hM6 := hM.2.2.2.2.2 body rc hbody hrej
+    split_ifs at hD6 hM6
+    · rw [← Option.some.inj (hM6.symm.trans hMod₁)]; exact hD6
+    · rw [← Option.some.inj (hM6.symm.trans hMod₁)]; exact hD6
 
 /-- `patchRunWithKeygen` preserves `OutcomeDirReadEquiv` on every `InputsFsValid`, `FsReadEquiv`
 partner `i₂` of any canonical `CliPqxdhSpecInputs W i₁` (with totality: `some o₁` and `some o₂`),
@@ -3260,9 +3307,14 @@ private theorem forgetS2_cliStepLocalSMKeygenM (S : SignalPqxdh.Setup) (l : Nat)
   · cases p <;> dsimp only [cliStepLocalSMKeygenM] <;> split_ifs <;>
       first | exact forgetS2_pure _
             | exact forgetS2_cliRunStdSMKeygenM S l run qep decT encT ds i bi im gs _
-  · cases p <;> dsimp only [cliStepLocalSMKeygenM] <;> split_ifs <;>
-      first | exact forgetS2_pure _
-            | exact forgetS2_cliRunStdSMKeygenM S l run qep decT encT ds i bi im gs _
+  · cases p <;> dsimp only [cliStepLocalSMKeygenM] <;> split_ifs
+    · exact forgetS2_pure _
+    · exact forgetS2_cliRunStdSMKeygenM S l run qep decT encT ds i bi im gs _
+    · rw [forgetS2_bind, forgetS2_cliRunStdSMKeygenM S l run qep decT encT ds i bi im gs _]
+      simp only [forgetS2_pure]
+    · exact forgetS2_pure _
+    · exact forgetS2_pure _
+    · exact forgetS2_cliRunStdSMKeygenM S l run qep decT encT ds i bi im gs _
   · exact forgetS2_cliRunStdSMKeygenM S l run qep decT encT ds i bi im gs _
 
 private theorem forgetS2_cliDrvSMKeygenM (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}
@@ -3885,6 +3937,7 @@ private theorem agreeW_cliKeygenReceiveM {bad : Inputs → Prop} {run run₀ : C
       | none =>
         dsimp only
         split_ifs
+        · exact AgreeW.map _ (AgreeW.map _ (AgreeW.cliKeygenRunLogged hrun _))
         · exact AgreeW.refl _
         · exact AgreeW.map _ (AgreeW.map _ (AgreeW.cliKeygenRunLogged hrun _))
         · exact AgreeW.refl _
@@ -4001,9 +4054,12 @@ private theorem agreeS2_cliStepLocalSMKeygenM {bad : Inputs → Prop} {run run�
   · cases p
     · exact AgreeS2.ite (AgreeS2.pure _)
         (agreeS2_cliRunStdSMKeygenM hrun S l qep decT encT ds i bi im gs _)
-    · exact AgreeS2.ite (AgreeS2.pure _)
+    · exact AgreeS2.ite
+        (AgreeS2.bind (agreeS2_cliRunStdSMKeygenM hrun S l qep decT encT ds i bi im gs _) fun _ =>
+          AgreeS2.pure _)
         (AgreeS2.ite (AgreeS2.pure _)
-          (agreeS2_cliRunStdSMKeygenM hrun S l qep decT encT ds i bi im gs _))
+          (AgreeS2.ite (AgreeS2.pure _)
+            (agreeS2_cliRunStdSMKeygenM hrun S l qep decT encT ds i bi im gs _)))
   · exact agreeS2_cliRunStdSMKeygenM hrun S l qep decT encT ds i bi im gs _
 
 private theorem agreeS2_cliDrvKeygenStartM {bad : Inputs → Prop} {run run₀ : CliRun}
@@ -4152,55 +4208,29 @@ theorem cliPqxdhExpFlaggedWithKeygen_agree (S : SignalPqxdh.Setup) {run run₀ :
       A.run {} (SignalPqxdh.KeyIndState.empty S true))
     (fun _ => AgreeW.refl _)
 
-/-- Advantage transfer for `cliPqExpWithKeygen`: bounds `CliPqxdhWithKeygenAdvantage` at `run` via
-a `KemFailBad`-halted experiment `exp_H` at patched `run₀` with a single union bound over
-`CliKemFailProbWithKeygen` and `CliPqxdhWithKeygenFlagProb`. -/
-theorem cliPqWithKeygenAdvantage_le_add_kemFail_and_badProb (S : SignalPqxdh.Setup)
+/-- Clean advantage transfer for `cliPqExpWithKeygen` off `bad` without any `KemFailBad` side event:
+if `run` and `run₀` agree on all inputs with `¬ bad i`, then
+`CliPqxdhWithKeygenAdvantage run A ≤ CliPqxdhWithKeygenAdvantage run₀ A + 2 * CliPqxdhWithKeygenFlagProb run A bad`. -/
+theorem cliPqWithKeygenAdvantage_le_add_badProb (S : SignalPqxdh.Setup)
     {run run₀ : CliRun} (M : MathPqxdhOracles) (W : PEParamsWithKeygen) (l qep : Nat) {Pt : Type}
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
     (A : CliGameAdversary S l (BitVec 512))
-    (exp_H : ProbComp Bool) (δ_extra : ℝ≥0∞)
-    {bad : Inputs → Prop} (hrun : ∀ i, ¬ bad i → run i = run₀ i)
-    (hH : ∀ b : Bool,
-      Pr{let z ← cliPqxdhExpFlaggedWithKeygen S run₀ M W l qep decT encT A}[
-        z.1 = b ∧ ¬ (W.base.Q.K.KemFailBad (z.2.filterMap cliKeygenCoinsTape?) = true)] ≤
-          𝒟[exp_H] {b} + δ_extra) :
+    {bad : Inputs → Prop} (hrun : ∀ i, ¬ bad i → run i = run₀ i) :
     CliPqxdhWithKeygenAdvantage S run M W l qep decT encT A ≤
-      𝒟[exp_H].boolBias + 2 * δ_extra +
-        2 * CliKemFailProbWithKeygen S run M W l qep decT encT A +
+      CliPqxdhWithKeygenAdvantage S run₀ M W l qep decT encT A +
         2 * CliPqxdhWithKeygenFlagProb S run M W l qep decT encT A bad := by
-  unfold CliPqxdhWithKeygenAdvantage CliKemFailProbWithKeygen CliPqxdhWithKeygenFlagProb
-  rw [← cliPqxdhExpFlaggedWithKeygen_faithful S run M W l qep decT encT A]
+  unfold CliPqxdhWithKeygenAdvantage CliPqxdhWithKeygenFlagProb
+  rw [← cliPqxdhExpFlaggedWithKeygen_faithful S run M W l qep decT encT A,
+    ← cliPqxdhExpFlaggedWithKeygen_faithful S run₀ M W l qep decT encT A]
   have hdist :
-      (𝒟[Prod.fst <$> cliPqxdhExpFlaggedWithKeygen S run M W l qep decT encT A]).boolDist 𝒟[exp_H] ≤
-        δ_extra +
-          Pr{let z ← cliPqxdhExpFlaggedWithKeygen S run M W l qep decT encT A}[
-            W.base.Q.K.KemFailBad (z.2.filterMap cliKeygenCoinsTape?) = true] +
-          Pr{let z ← cliPqxdhExpFlaggedWithKeygen S run M W l qep decT encT A}[∃ i ∈ z.2, bad i] :=
-    boolDist_fst_le_add_prEvent_of_agree
+      (𝒟[Prod.fst <$> cliPqxdhExpFlaggedWithKeygen S run M W l qep decT encT A]).boolDist
+          (𝒟[Prod.fst <$> cliPqxdhExpFlaggedWithKeygen S run₀ M W l qep decT encT A]) ≤
+        Pr{let z ← cliPqxdhExpFlaggedWithKeygen S run M W l qep decT encT A}[∃ i ∈ z.2, bad i] :=
+    boolDist_fst_le_prEvent_of_agree
       (cliPqxdhExpFlaggedWithKeygen S run M W l qep decT encT A)
       (cliPqxdhExpFlaggedWithKeygen S run₀ M W l qep decT encT A)
-      exp_H
-      (fun z => W.base.Q.K.KemFailBad (z.2.filterMap cliKeygenCoinsTape?) = true)
       (fun z => ∃ i ∈ z.2, bad i)
-      δ_extra
       (fun p => cliPqxdhExpFlaggedWithKeygen_agree S M W l qep decT encT A hrun p)
-      hH
-  refine (boolBias_le_add_two_mul_of_boolDist_le _ _ _ hdist).trans ?_
-  simp only [mul_add]
-  exact le_of_eq (by ac_rfl)
-
-/-- Every `keygen` coin tape has length `452 + 352 * n ≥ 452 ≠ 64`, so `MlKem.KemFailBad`
-(which filters exclusively for 64-byte `send` tapes) ignores all logged `keygen` inputs. -/
-theorem cliKeygenCoinsTape_keygen_length_ne_64 (addr : Address) (n : Nat)
-    (t : List.Vector (BitVec 8) (cliKeygenTapeLen n)) :
-    ∀ bs, cliKeygenCoinsTape? (cliKeygenInputs addr n t) = some bs → bs.length ≠ 64 := by
-  intro bs hbs
-  simp only [cliKeygenCoinsTape?, cliKeygenInputs, List.reverse_cons, List.reverse_nil,
-    List.nil_append, List.find?_cons, beq_self_eq_true, Option.map_some, Option.some.injEq] at hbs
-  subst hbs
-  rw [t.toList_length]
-  unfold cliKeygenTapeLen
-  omega
+  exact boolBias_le_add_two_mul_of_boolDist_le _ _ _ hdist
 
 end Computational.Proofs.LibsignalCli.Oom.KeygenPatchRun

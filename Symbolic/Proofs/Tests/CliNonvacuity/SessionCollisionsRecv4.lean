@@ -90,18 +90,15 @@ open Symbolic.Proofs.Tests.Refinement.Cli.NonVacuityHelpers
    decide_nvEk1152_nvDk2400 decide_nvDk2400_nvEk1152)
 open Symbolic.Proofs.Tests.CliNonvacuity.Witness (myInterp)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionDag
-  (trStateProxyRoots macTerms
-   r0Comp r0_eq_comp S0Comp S0_eq_comp myGhostComp myGhost_eq_comp)
+  (trStateProxyRoots macTerms r0Comp r0_eq_comp S0Comp S0_eq_comp myGhostComp myGhost_eq_comp)
 open Symbolic.Proofs.Tests.CliNonvacuity.RecvNoCollision
   (extractMacSeed? noRecvCollisionBool)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionDefs
   (r0 S0 myGhost)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux
-  (msPre4 trAt visAt saltsAt
-   runTrace_take_eq honestSalts_take_eq)
+  (msPre4 trAt visAt saltsAt runTrace_take_eq honestSalts_take_eq)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionSteps
-  (msg1Term msg1Sig parse_msg1Term
-   kemDecap_eq_fast symDec_eq_fast
+  (msg1Term msg1Sig parse_msg1Term kemDecap_eq_fast symDec_eq_fast
    ite_sessionInfo_eq_fast ite_bytes_composed_eq_fast ite_bytes_tr_eq_fast)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux
   (decide_bytes_composed_eq_fast decide_bytes_tr_eq_fast decide_bytes_pq_eq_fast
@@ -109,8 +106,7 @@ open Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux
    pqSecretsList storedStates_trAt_4 storedSecrets_trAt_4
    whisperTrialsNoSkipped whisperTrials_trAt_4)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.Checkers
-  (noMemoCollisionHsTableBool noMemoCollisionTableBool noMacForgeryTableBool
-   noRecvCollisionBool_of_table)
+  (noMemoCollisionHsTableBool noMemoCollisionTableBool noMacForgeryTableBool noRecvCollisionBool_of_table)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.Cli
   (cliTable cliTable_sound cliGamma gamma_comp_eq_cliGamma)
 
@@ -140,28 +136,22 @@ local macro "close_eval_table" : tactic =>
       decide_nvVec3168_self, decide_nvEk1152_self, decide_nvDk2400_self,
       decide_nvEk1152_nvDk2400, decide_nvDk2400_nvEk1152]))
 
-private theorem noRecvMemo_call4 :
-    noMemoCollisionTableBool cliTable cliGamma r0Comp (trAt 4) (visAt 4)
-      (msg1Term ::
+private theorem noRecvMemo_call4 : noMemoCollisionTableBool cliTable cliGamma r0Comp (trAt 4) (visAt 4) (msg1Term ::
         (whisperTrials myInterp r0Comp S0Comp myGhostComp (trAt 4) msg1Sig).flatMap
           (trialTerms (saltsAt 4) msg1Sig)) [] = true := by
   dsimp (config := { zeta := false }) only [noMemoCollisionTableBool]
-  simp (config := { zeta := false }) only [
-    whisperTrials_trAt_4, whisperTrialsNoSkipped, ownKeys, availableStates,
+  simp (config := { zeta := false }) only [ whisperTrials_trAt_4, whisperTrialsNoSkipped, ownKeys, availableStates,
     storedStates_trAt_4, storedSecrets_trAt_4,
     sendTerms_visAt_4, plaintextTerms_visAt_4, saltsAt_4_eq]
   close_eval_table; decide +kernel
 
-private theorem noRecvMac_call4 :
-    noMacForgeryTableBool cliGamma (saltsAt 4) msg1Sig
+private theorem noRecvMac_call4 : noMacForgeryTableBool cliGamma (saltsAt 4) msg1Sig
       (whisperTrials myInterp r0Comp S0Comp myGhostComp (trAt 4) msg1Sig) = true := by
-  simp (config := { zeta := false }) only [
-    whisperTrials_trAt_4, whisperTrialsNoSkipped, ownKeys, availableStates,
+  simp (config := { zeta := false }) only [ whisperTrials_trAt_4, whisperTrialsNoSkipped, ownKeys, availableStates,
     storedStates_trAt_4, saltsAt_4_eq]
   close_eval_table; decide +kernel
 
-theorem noRecvCollision_call4 :
-    noRecvCollisionBool myInterp r0 S0 myGhost
+theorem noRecvCollision_call4 : noRecvCollisionBool myInterp r0 S0 myGhost
       (runTrace r0 msPre4) (visAt 4) (honestSaltsOf r0 msPre4) msg1Term = true := by
   have htr : runTrace r0 msPre4 = trAt 4 := runTrace_take_eq 4
   have hs : honestSaltsOf r0 msPre4 = saltsAt 4 := honestSalts_take_eq 4

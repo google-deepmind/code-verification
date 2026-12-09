@@ -40,8 +40,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleDefs
 
 open Arm64 (leBytes64 leBytes128)
-open Carbon (MachineRegs SimdRegs SepProp Entails Reaches emp regsOwn ptsTo ptsToUninit ptsTo_append ptsToUninit_add)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (MachineRegs SimdRegs SepProp Entails Reaches emp regsOwn ptsTo ptsToUninit ptsTo_append ptsToUninit_add)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleBase (sAbs scratchSlot_to_uninit sep_assoc_entails sep_unassoc_entails sep_swap_head sep_swap_pair)
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs (keccakRcAtom dualLane lane64_dualLane leBytes64_eq_unpackLane64)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (simdZip1_2d simdZip2_2d)
@@ -134,7 +134,7 @@ theorem split_uninit_cons {sp addr : BitVec 64} {off mid sz1 sz2 sumSz : Nat} {R
     ptsToUninit (sp + BitVec.ofNat 64 off) sumSz ⊢ ptsToUninit addr sz1 ∗ Rest := by
   subst hsum hmid haddr
   rw [ptsToUninit_add hbnd, BitVec.add_assoc, ← BitVec.ofNat_add]
-  exact Carbon.sepConj_mono_right _ hrest
+  exact AtomSep.sepConj_mono_right _ hrest
 
 theorem split_uninit_last {sp addr : BitVec 64} {off sz : Nat}
     (haddr : sp + BitVec.ofNat 64 off = addr) :
@@ -147,7 +147,7 @@ theorem split_stp128_gen {sp addr : BitVec 64} {off off16 : Nat} (a b : BitVec 1
       ptsTo (sp + BitVec.ofNat 64 off) .full (leBytes128 a) ∗
         ptsTo (sp + BitVec.ofNat 64 off16) .full (leBytes128 b) := by
   subst ha h16
-  rw [ptsTo_append (by simp), Carbon.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
+  rw [ptsTo_append (by simp), AtomSep.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
   exact Entails.refl _
 
 theorem unpackLane64_len (w : BitVec 64) : (unpackLane64 w).length = 8 := by simp [unpackLane64]
@@ -249,7 +249,7 @@ theorem fold_3blocks_entails {sp : BitVec 64} {o0 o1 o2 : Nat} {seed : List (Bit
       (ptsTo (sp + BitVec.ofNat 64 o1) .full (keccakExtractRate 21 s2) ∗
        (ptsTo (sp + BitVec.ofNat 64 o2) .full (keccakExtractRate 21 s3) ∗ R)) ⊢
       ptsTo (sp + BitVec.ofNat 64 o0) .full (shake128FirstBlocks (seed ++ [BitVec.ofNat 8 r, BitVec.ofNat 8 c]) 3) ∗ R := by
-  rw [← Carbon.sepConj_assoc (ptsTo (sp + BitVec.ofNat 64 o1) _ _), ← Carbon.sepConj_assoc,
+  rw [← AtomSep.sepConj_assoc (ptsTo (sp + BitVec.ofNat 64 o1) _ _), ← AtomSep.sepConj_assoc,
       fold_3blocks_504 hs1 hs2 hs3 ho1 ho2]
   exact Entails.refl _
 
@@ -266,35 +266,35 @@ theorem fold_const_slots_entails (sp : BitVec 64) (seed : List (BitVec 8)) (R : 
   unfold Encaps1Prologue.sampleNttConstSlots; sep_perm
 theorem free_leBytes128 (addr : BitVec 64) (v : BitVec 128) :
     ptsTo addr .full (leBytes128 v) ⊢ |==> ptsToUninit addr 16 :=
-  Carbon.stackFrame_ptsTo_to_uninit_len (Carbon.length_leBytes128 v)
+  AtomSep.stackFrame_ptsTo_to_uninit_len (AtomSep.length_leBytes128 v)
 theorem free_leBytes64 (addr : BitVec 64) (v : BitVec 64) :
     ptsTo addr .full (leBytes64 v) ⊢ |==> ptsToUninit addr 8 :=
-  Carbon.stackFrame_ptsTo_to_uninit_len (Carbon.Pure.leBytes64_length v)
+  AtomSep.stackFrame_ptsTo_to_uninit_len (AtomSep.Pure.leBytes64_length v)
 theorem free_packHalfwords272 (addr : BitVec 64) (hws : List (BitVec 16)) (hhws : hws.length = 272) :
     ptsTo addr .full (packHalfwordsLE hws) ⊢ |==> ptsToUninit addr 544 :=
-  Carbon.stackFrame_ptsTo_to_uninit_len (by simp [hhws])
+  AtomSep.stackFrame_ptsTo_to_uninit_len (by simp [hhws])
 theorem free_shake128_3 (addr : BitVec 64) (seed34 : List (BitVec 8)) :
     ptsTo addr .full (shake128FirstBlocks seed34 3) ⊢ |==> ptsToUninit addr 504 :=
-  Carbon.stackFrame_ptsTo_to_uninit_len (by rw [shake128FirstBlocks_length])
+  AtomSep.stackFrame_ptsTo_to_uninit_len (by rw [shake128FirstBlocks_length])
 theorem free_shake128_1 (addr : BitVec 64) (seed34 : List (BitVec 8)) (blk : Nat) :
     ptsTo addr .full (shake128BlockAt seed34 blk) ⊢ |==> ptsToUninit addr 168 :=
-  Carbon.stackFrame_ptsTo_to_uninit_len (shake128BlockAt_length seed34 blk)
+  AtomSep.stackFrame_ptsTo_to_uninit_len (shake128BlockAt_length seed34 blk)
 
 theorem merge_free_last {sp : BitVec 64} {off sz : Nat} {A R : SepProp}
     (h1 : A ⊢ |==> ptsToUninit (sp + BitVec.ofNat 64 off) sz) :
     A ∗ R ⊢ |==> (ptsToUninit (sp + BitVec.ofNat 64 off) sz ∗ R) :=
-  Entails.trans (Carbon.sepConj_mono h1 (Carbon.bupd_intro R)) (Carbon.bupd_sepConj _ _)
+  Entails.trans (AtomSep.sepConj_mono h1 (AtomSep.bupd_intro R)) (AtomSep.bupd_sepConj _ _)
 
 theorem merge_free_cons {sp : BitVec 64} {off mid sz1 sz2 sumSz : Nat} {A Rest R : SepProp}
     (h1 : A ⊢ |==> ptsToUninit (sp + BitVec.ofNat 64 off) sz1)
     (hrest : Rest ⊢ |==> (ptsToUninit (sp + BitVec.ofNat 64 mid) sz2 ∗ R))
     (hmid : off + sz1 = mid) (hsum : sz1 + sz2 = sumSz) (hbnd : sumSz ≤ 2 ^ 64) :
     A ∗ Rest ⊢ |==> (ptsToUninit (sp + BitVec.ofNat 64 off) sumSz ∗ R) := by
-  refine Carbon.goal_bupd_trans _ _ _
-    (Entails.trans (Carbon.sepConj_mono h1 hrest) (Carbon.bupd_sepConj _ _))
-    (Entails.trans ?_ (Carbon.bupd_intro _))
-  rw [← Carbon.sepConj_assoc]
-  refine Carbon.sepConj_mono_left _ ?_
+  refine AtomSep.goal_bupd_trans _ _ _
+    (Entails.trans (AtomSep.sepConj_mono h1 hrest) (AtomSep.bupd_sepConj _ _))
+    (Entails.trans ?_ (AtomSep.bupd_intro _))
+  rw [← AtomSep.sepConj_assoc]
+  refine AtomSep.sepConj_mono_left _ ?_
   subst hmid hsum
   rw [show sp + BitVec.ofNat 64 (off + sz1) =
         (sp + BitVec.ofNat 64 off) + BitVec.ofNat 64 sz1 by

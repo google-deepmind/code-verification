@@ -41,7 +41,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleMeta
 
-open Carbon.ObjLink (CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtomLoaded)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleBase (
   sAbs scratchSlot_to_uninit sep_assoc_entails sep_unassoc_entails sep_swap_head sep_swap_pair
 )
@@ -64,73 +64,73 @@ section InitMeta
 open Lean Meta Elab Tactic
 meta partial def collectAtomsI (e : Expr) : Array Expr :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     collectAtomsI (ec.getArg! 0) ++ collectAtomsI (ec.getArg! 1)
   else #[ec]
 meta def mkSepChainI (atoms : Array Expr) : Expr := Id.run do
-  if atoms.isEmpty then return mkConst ``Carbon.emp
+  if atoms.isEmpty then return mkConst ``AtomSep.emp
   let mut acc := atoms[atoms.size - 1]!; let mut i := atoms.size - 1
-  while i > 0 do i := i - 1; acc := mkApp2 (mkConst ``Carbon.sepConj) atoms[i]! acc
+  while i > 0 do i := i - 1; acc := mkApp2 (mkConst ``AtomSep.sepConj) atoms[i]! acc
   return acc
 private meta partial def appendRightFwdI (xs : Array Expr) (py : Expr) : Expr × Expr :=
   if xs.size <= 1 then
-    let out := mkApp2 (mkConst ``Carbon.sepConj) xs[0]! py; (out, mkApp (mkConst ``Carbon.Entails.refl) out)
+    let out := mkApp2 (mkConst ``AtomSep.sepConj) xs[0]! py; (out, mkApp (mkConst ``AtomSep.Entails.refl) out)
   else
     let a := xs[0]!; let xsTail := xs.extract 1 xs.size; let pxTail := mkSepChainI xsTail
-    let (tailOut, hRec) := appendRightFwdI xsTail py; let out := mkApp2 (mkConst ``Carbon.sepConj) a tailOut
+    let (tailOut, hRec) := appendRightFwdI xsTail py; let out := mkApp2 (mkConst ``AtomSep.sepConj) a tailOut
     let h1 := mkApp3 (mkConst ``sep_assoc_entails) a pxTail py
-    let h2 := mkAppN (mkConst ``Carbon.sepConj_mono_right) #[a, mkApp2 (mkConst ``Carbon.sepConj) pxTail py, tailOut, hRec]
-    (out, mkAppN (mkConst ``Carbon.Entails.trans) #[mkApp2 (mkConst ``Carbon.sepConj) (mkApp2 (mkConst ``Carbon.sepConj) a pxTail) py,
-      mkApp2 (mkConst ``Carbon.sepConj) a (mkApp2 (mkConst ``Carbon.sepConj) pxTail py), out, h1, h2])
+    let h2 := mkAppN (mkConst ``AtomSep.sepConj_mono_right) #[a, mkApp2 (mkConst ``AtomSep.sepConj) pxTail py, tailOut, hRec]
+    (out, mkAppN (mkConst ``AtomSep.Entails.trans) #[mkApp2 (mkConst ``AtomSep.sepConj) (mkApp2 (mkConst ``AtomSep.sepConj) a pxTail) py,
+      mkApp2 (mkConst ``AtomSep.sepConj) a (mkApp2 (mkConst ``AtomSep.sepConj) pxTail py), out, h1, h2])
 private meta partial def appendRightBwdI (xs : Array Expr) (py : Expr) : Expr × Expr :=
   if xs.size <= 1 then
-    let out := mkApp2 (mkConst ``Carbon.sepConj) xs[0]! py; (out, mkApp (mkConst ``Carbon.Entails.refl) out)
+    let out := mkApp2 (mkConst ``AtomSep.sepConj) xs[0]! py; (out, mkApp (mkConst ``AtomSep.Entails.refl) out)
   else
     let a := xs[0]!; let xsTail := xs.extract 1 xs.size; let pxTail := mkSepChainI xsTail
-    let (tailIn, hRec) := appendRightBwdI xsTail py; let inE := mkApp2 (mkConst ``Carbon.sepConj) a tailIn
-    let out := mkApp2 (mkConst ``Carbon.sepConj) (mkApp2 (mkConst ``Carbon.sepConj) a pxTail) py
-    let h1 := mkAppN (mkConst ``Carbon.sepConj_mono_right) #[a, tailIn, mkApp2 (mkConst ``Carbon.sepConj) pxTail py, hRec]
+    let (tailIn, hRec) := appendRightBwdI xsTail py; let inE := mkApp2 (mkConst ``AtomSep.sepConj) a tailIn
+    let out := mkApp2 (mkConst ``AtomSep.sepConj) (mkApp2 (mkConst ``AtomSep.sepConj) a pxTail) py
+    let h1 := mkAppN (mkConst ``AtomSep.sepConj_mono_right) #[a, tailIn, mkApp2 (mkConst ``AtomSep.sepConj) pxTail py, hRec]
     let h2 := mkApp3 (mkConst ``sep_unassoc_entails) a pxTail py
-    (inE, mkAppN (mkConst ``Carbon.Entails.trans) #[inE, mkApp2 (mkConst ``Carbon.sepConj) a (mkApp2 (mkConst ``Carbon.sepConj) pxTail py), out, h1, h2])
+    (inE, mkAppN (mkConst ``AtomSep.Entails.trans) #[inE, mkApp2 (mkConst ``AtomSep.sepConj) a (mkApp2 (mkConst ``AtomSep.sepConj) pxTail py), out, h1, h2])
 private meta partial def reassocToRightI (e : Expr) : Array Expr × Expr :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     let p := ec.getArg! 0; let q := ec.getArg! 1
     let (xs, hp) := reassocToRightI p; let (ys, hq) := reassocToRightI q
     let px := mkSepChainI xs; let py := mkSepChainI ys
-    let hMono := mkAppN (mkConst ``Carbon.sepConj_mono) #[p, px, q, py, hp, hq]
+    let hMono := mkAppN (mkConst ``AtomSep.sepConj_mono) #[p, px, q, py, hp, hq]
     let (out, hApp) := appendRightFwdI xs py
-    (xs ++ ys, mkAppN (mkConst ``Carbon.Entails.trans) #[e, mkApp2 (mkConst ``Carbon.sepConj) px py, out, hMono, hApp])
-  else (#[ec], mkApp (mkConst ``Carbon.Entails.refl) e)
+    (xs ++ ys, mkAppN (mkConst ``AtomSep.Entails.trans) #[e, mkApp2 (mkConst ``AtomSep.sepConj) px py, out, hMono, hApp])
+  else (#[ec], mkApp (mkConst ``AtomSep.Entails.refl) e)
 private meta partial def reassocFromRightI (e : Expr) : Array Expr × Expr :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     let p := ec.getArg! 0; let q := ec.getArg! 1
     let (xs, hp) := reassocFromRightI p; let (ys, hq) := reassocFromRightI q
     let px := mkSepChainI xs; let py := mkSepChainI ys
     let (inE, hApp) := appendRightBwdI xs py
-    let hMono := mkAppN (mkConst ``Carbon.sepConj_mono) #[px, p, py, q, hp, hq]
-    (xs ++ ys, mkAppN (mkConst ``Carbon.Entails.trans) #[inE, mkApp2 (mkConst ``Carbon.sepConj) px py, e, hApp, hMono])
-  else (#[ec], mkApp (mkConst ``Carbon.Entails.refl) e)
+    let hMono := mkAppN (mkConst ``AtomSep.sepConj_mono) #[px, p, py, q, hp, hq]
+    (xs ++ ys, mkAppN (mkConst ``AtomSep.Entails.trans) #[inE, mkApp2 (mkConst ``AtomSep.sepConj) px py, e, hApp, hMono])
+  else (#[ec], mkApp (mkConst ``AtomSep.Entails.refl) e)
 private meta partial def pullIdxFrontI (xs : Array Expr) (idx : Nat) : Array Expr × Expr :=
-  if idx == 0 || xs.size <= 1 then (xs, mkApp (mkConst ``Carbon.Entails.refl) (mkSepChainI xs))
+  if idx == 0 || xs.size <= 1 then (xs, mkApp (mkConst ``AtomSep.Entails.refl) (mkSepChainI xs))
   else
     let head := xs[0]!; let tail := xs.extract 1 xs.size
     let (pulledTail, hTail) := pullIdxFrontI tail (idx - 1)
     let pulled := pulledTail[0]!; let rest := pulledTail.extract 1 pulledTail.size
     let tailOrig := mkSepChainI tail; let tailNew := mkSepChainI pulledTail
-    let hMono := mkAppN (mkConst ``Carbon.sepConj_mono_right) #[head, tailOrig, tailNew, hTail]
+    let hMono := mkAppN (mkConst ``AtomSep.sepConj_mono_right) #[head, tailOrig, tailNew, hTail]
     if rest.isEmpty then
-      (#[pulled, head], mkAppN (mkConst ``Carbon.Entails.trans)
-        #[mkApp2 (mkConst ``Carbon.sepConj) head tailOrig, mkApp2 (mkConst ``Carbon.sepConj) head pulled,
-          mkApp2 (mkConst ``Carbon.sepConj) pulled head, hMono, mkApp2 (mkConst ``sep_swap_pair) head pulled])
+      (#[pulled, head], mkAppN (mkConst ``AtomSep.Entails.trans)
+        #[mkApp2 (mkConst ``AtomSep.sepConj) head tailOrig, mkApp2 (mkConst ``AtomSep.sepConj) head pulled,
+          mkApp2 (mkConst ``AtomSep.sepConj) pulled head, hMono, mkApp2 (mkConst ``sep_swap_pair) head pulled])
     else
       let restChain := mkSepChainI rest; let outArr := #[pulled, head] ++ rest
-      (outArr, mkAppN (mkConst ``Carbon.Entails.trans)
-        #[mkApp2 (mkConst ``Carbon.sepConj) head tailOrig, mkApp2 (mkConst ``Carbon.sepConj) head tailNew,
+      (outArr, mkAppN (mkConst ``AtomSep.Entails.trans)
+        #[mkApp2 (mkConst ``AtomSep.sepConj) head tailOrig, mkApp2 (mkConst ``AtomSep.sepConj) head tailNew,
           mkSepChainI outArr, hMono, mkApp3 (mkConst ``sep_swap_head) head pulled restChain])
 private meta partial def permRightChainsI (src tgt : Array Expr) : MetaM Expr := do
-  if tgt.size <= 1 then return mkApp (mkConst ``Carbon.Entails.refl) (mkSepChainI src)
+  if tgt.size <= 1 then return mkApp (mkConst ``AtomSep.Entails.refl) (mkSepChainI src)
   let t0 := tgt[0]!; let mut foundIdx? : Option Nat := none
   for i in [:src.size] do if src[i]! == t0 then foundIdx? := some i; break
   if foundIdx?.isNone then
@@ -140,16 +140,16 @@ private meta partial def permRightChainsI (src tgt : Array Expr) : MetaM Expr :=
   let (pulledArr, hPull) := pullIdxFrontI src idx
   let srcRest := pulledArr.extract 1 pulledArr.size; let tgtRest := tgt.extract 1 tgt.size
   let hRest ← permRightChainsI srcRest tgtRest
-  let hMono := mkAppN (mkConst ``Carbon.sepConj_mono_right) #[pulledArr[0]!, mkSepChainI srcRest, mkSepChainI tgtRest, hRest]
-  return mkAppN (mkConst ``Carbon.Entails.trans) #[mkSepChainI src, mkSepChainI pulledArr, mkSepChainI tgt, hPull, hMono]
+  let hMono := mkAppN (mkConst ``AtomSep.sepConj_mono_right) #[pulledArr[0]!, mkSepChainI srcRest, mkSepChainI tgtRest, hRest]
+  return mkAppN (mkConst ``AtomSep.Entails.trans) #[mkSepChainI src, mkSepChainI pulledArr, mkSepChainI tgt, hPull, hMono]
 meta def proveDirectPermI (preNorm targetUnfolded : Expr) : MetaM Expr := do
   let (srcAtoms, hTo) := reassocToRightI preNorm; let (tgtAtoms, hFrom) := reassocFromRightI targetUnfolded
   let hPerm ← permRightChainsI srcAtoms tgtAtoms
   let srcChain := mkSepChainI srcAtoms; let tgtChain := mkSepChainI tgtAtoms
-  return mkAppN (mkConst ``Carbon.Entails.trans) #[preNorm, srcChain, targetUnfolded, hTo,
-    mkAppN (mkConst ``Carbon.Entails.trans) #[srcChain, tgtChain, targetUnfolded, hPerm, hFrom]]
+  return mkAppN (mkConst ``AtomSep.Entails.trans) #[preNorm, srcChain, targetUnfolded, hTo,
+    mkAppN (mkConst ``AtomSep.Entails.trans) #[srcChain, tgtChain, targetUnfolded, hPerm, hFrom]]
 meta def evalClosedBv64Off? (e : Expr) : MetaM (Option Nat) := do
-  return (← Carbon.SymExecImpl.evalClosedBitVecNat? 64 e.cleanupAnnotations).map BitVec.toNat
+  return (← AtomSep.SymExecImpl.evalClosedBitVecNat? 64 e.cleanupAnnotations).map BitVec.toNat
 meta def parseSpAddOffExt? (sp addr : Expr) : MetaM (Option Nat) := do
   let ac := addr.cleanupAnnotations
   if ac.isAppOfArity ``HAdd.hAdd 6 then
@@ -180,13 +180,13 @@ elab "sponge_with_sub" ppSpace hCalStx:term:max : tactic => withMainContext do
       others := others.push a
     let some cAtom := ctxAtom? | throwError "sponge_with_sub: missing Encaps1LoadedCtx"
     let restChain := mkSepChainI others
-    let pulled := mkApp2 (mkConst ``Carbon.sepConj) cAtom restChain; let hPerm ← proveDirectPermI preActual pulled
-    let dupPair := mkApp2 (mkConst ``Carbon.sepConj) cAtom subLoaded
-    let hDup ← mkAppM ``Encaps1Defs.dup_ctx_roData #[hCal]; let midPre := mkApp2 (mkConst ``Carbon.sepConj) dupPair restChain
-    let hMono := mkAppN (mkConst ``Carbon.sepConj_mono_left) #[ctxExpr, dupPair, restChain, hDup]
-    let hFull := mkAppN (mkConst ``Carbon.Entails.trans) #[preActual, pulled, midPre, hPerm, hMono]
-    let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pc midPre post)
-    g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, pc, preActual, midPre, post, hFull, mCont])
+    let pulled := mkApp2 (mkConst ``AtomSep.sepConj) cAtom restChain; let hPerm ← proveDirectPermI preActual pulled
+    let dupPair := mkApp2 (mkConst ``AtomSep.sepConj) cAtom subLoaded
+    let hDup ← mkAppM ``Encaps1Defs.dup_ctx_roData #[hCal]; let midPre := mkApp2 (mkConst ``AtomSep.sepConj) dupPair restChain
+    let hMono := mkAppN (mkConst ``AtomSep.sepConj_mono_left) #[ctxExpr, dupPair, restChain, hDup]
+    let hFull := mkAppN (mkConst ``AtomSep.Entails.trans) #[preActual, pulled, midPre, hPerm, hMono]
+    let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc midPre post)
+    g.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, pc, preActual, midPre, post, hFull, mCont])
     replaceMainGoal [mCont.mvarId!]
 meta def mkSpOffEqAddr (sp addr : Expr) (off : Nat) : MetaM Expr := do
   let canon ← mkCanonSpOff sp off; let ac := addr.cleanupAnnotations
@@ -223,14 +223,14 @@ meta partial def splitUninitSpecsAux (sp : Expr) (specs : Array (Nat × Nat × N
   let targetAddr ←
     if b == 0 then mkCanonSpOff sp imm
     else mkAppM ``HAdd.hAdd #[← mkCanonSpOff sp b, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit imm)]
-  let atomE := mkApp2 (mkConst ``Carbon.ptsToUninit) targetAddr (mkNatLit sz)
+  let atomE := mkApp2 (mkConst ``AtomSep.ptsToUninit) targetAddr (mkNatLit sz)
   let hAddr ← mkSpOffEqAddr sp targetAddr curOff
   if idx + 1 == specs.size then
     return (atomE, mkAppN (mkConst ``split_uninit_last) #[sp, targetAddr, mkNatLit curOff, mkNatLit sz, hAddr])
   else
     let mid := curOff + sz; let sz2 := remSz - sz
     let (restE, hRest) ← splitUninitSpecsAux sp specs (idx + 1) mid sz2
-    let resE := mkApp2 (mkConst ``Carbon.sepConj) atomE restE
+    let resE := mkApp2 (mkConst ``AtomSep.sepConj) atomE restE
     let hMid := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit mid)
     let hSum := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit remSz)
     return (resE, mkAppN (mkConst ``split_uninit_cons)
@@ -245,18 +245,18 @@ meta def runSplitRateUninit (sp : Expr) (startOff totalSz : Nat) (specs : Array 
     let mut targetAtom? : Option Expr := none; let mut others : Array Expr := #[]
     for a in atoms do
       let ac := a.cleanupAnnotations
-      if targetAtom?.isNone && ac.isAppOfArity ``Carbon.ptsToUninit 2 then
+      if targetAtom?.isNone && ac.isAppOfArity ``AtomSep.ptsToUninit 2 then
         if let some offN ← parseSpAddOffExt? sp (ac.getArg! 0) then
           if offN == startOff then targetAtom? := some a; continue
       others := others.push a
     let some uAtom := targetAtom? | throwError m!"split_rate_uninit: missing ptsToUninit at {startOff}"
     let pulled := mkSepChainI (#[uAtom] ++ others); let hPerm ← proveDirectPermI preActual pulled
     let (splitChain, hSplit) ← splitUninitSpecsAux sp specs 0 startOff totalSz
-    let restChain := mkSepChainI others; let finalPre := mkApp2 (mkConst ``Carbon.sepConj) splitChain restChain
-    let hMono := mkAppN (mkConst ``Carbon.sepConj_mono_left) #[uAtom, splitChain, restChain, hSplit]
-    let hFull := mkAppN (mkConst ``Carbon.Entails.trans) #[preActual, pulled, finalPre, hPerm, hMono]
-    let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pc finalPre post)
-    g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, pc, preActual, finalPre, post, hFull, mCont])
+    let restChain := mkSepChainI others; let finalPre := mkApp2 (mkConst ``AtomSep.sepConj) splitChain restChain
+    let hMono := mkAppN (mkConst ``AtomSep.sepConj_mono_left) #[uAtom, splitChain, restChain, hSplit]
+    let hFull := mkAppN (mkConst ``AtomSep.Entails.trans) #[preActual, pulled, finalPre, hPerm, hMono]
+    let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc finalPre post)
+    g.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, pc, preActual, finalPre, post, hFull, mCont])
     replaceMainGoal [mCont.mvarId!]
 
 elab "init_split_uninit_8b0" ppSpace spStx:term:max : tactic => withMainContext do
@@ -278,8 +278,8 @@ elab "sponge_focus_offs_ext" ppSpace spStx:term:max ppSpace "[" offsStx:num,* "]
         let ac := a.cleanupAnnotations
         let keep ←
           if (ac.isAppOfArity ``CodeAtomLoaded 2 && (ac.getArg! 0).cleanupAnnotations.isAppOfArity ``Ntt768SimdBase.subAtom 2) ||
-             ac.isAppOfArity ``Carbon.regsOwn 1 then pure true
-          else if ac.isAppOfArity ``Carbon.ptsTo 3 || ac.isAppOfArity ``Carbon.ptsToUninit 2 then
+             ac.isAppOfArity ``AtomSep.regsOwn 1 then pure true
+          else if ac.isAppOfArity ``AtomSep.ptsTo 3 || ac.isAppOfArity ``AtomSep.ptsToUninit 2 then
             match ← parseSpAddOffExt? sp (ac.getArg! 0) with
             | some offN => pure (keepOffs.contains offN)
             | none => pure true
@@ -287,24 +287,24 @@ elab "sponge_focus_offs_ext" ppSpace spStx:term:max ppSpace "[" offsStx:num,* "]
         if keep then keepAtoms := keepAtoms.push a else frameAtoms := frameAtoms.push a
       let rChain := mkSepChainI frameAtoms; let targetPre := mkSepChainI (keepAtoms.push rChain)
       let hPerm ← proveDirectPermI preActual targetPre
-      let subTy ← withLocalDeclD `R_bg (mkConst ``Carbon.SepProp) fun rVar => do
+      let subTy ← withLocalDeclD `R_bg (mkConst ``AtomSep.SepProp) fun rVar => do
         withLocalDeclD `hR_bg (← mkEq rVar rChain) fun hEqVar =>
-          mkForallFVars #[rVar, hEqVar] (mkApp4 (mkConst ``Carbon.Reaches) onExit pc (mkSepChainI (keepAtoms.push rVar)) post)
+          mkForallFVars #[rVar, hEqVar] (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc (mkSepChainI (keepAtoms.push rVar)) post)
       let mSub ← mkFreshExprSyntheticOpaqueMVar subTy
-      g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre)
+      g.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre)
         #[onExit, pc, preActual, targetPre, post, hPerm, mkApp2 mSub rChain (← mkEqRefl rChain)])
       replaceMainGoal [mSub.mvarId!]
 meta partial def normRateInTree (sp : Expr) (lo hi : Nat) (e : Expr) : MetaM (Option (Expr × Expr)) := do
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     let l := ec.getArg! 0; let r := ec.getArg! 1
     let rl ← normRateInTree sp lo hi l; let rr ← normRateInTree sp lo hi r
     match rl, rr with
     | none, none => return none
-    | some (l', hl), none => return some (mkApp2 (mkConst ``Carbon.sepConj) l' r, mkAppN (mkConst ``Carbon.sepConj_mono_left) #[r, l, l', hl])
-    | none, some (r', hr) => return some (mkApp2 (mkConst ``Carbon.sepConj) l r', mkAppN (mkConst ``Carbon.sepConj_mono_right) #[l, r, r', hr])
-    | some (l', hl), some (r', hr) => return some (mkApp2 (mkConst ``Carbon.sepConj) l' r', mkAppN (mkConst ``Carbon.sepConj_mono) #[l, l', r, r', hl, hr])
-  if ec.isAppOfArity ``Carbon.ptsTo 3 then
+    | some (l', hl), none => return some (mkApp2 (mkConst ``AtomSep.sepConj) l' r, mkAppN (mkConst ``AtomSep.sepConj_mono_left) #[r, l, l', hl])
+    | none, some (r', hr) => return some (mkApp2 (mkConst ``AtomSep.sepConj) l r', mkAppN (mkConst ``AtomSep.sepConj_mono_right) #[l, r, r', hr])
+    | some (l', hl), some (r', hr) => return some (mkApp2 (mkConst ``AtomSep.sepConj) l' r', mkAppN (mkConst ``AtomSep.sepConj_mono) #[l, l', r, r', hl, hr])
+  if ec.isAppOfArity ``AtomSep.ptsTo 3 then
     let addr := ec.getArg! 0; let bs := (ec.getArg! 2).cleanupAnnotations
     let some off ← parseSpAddOffExt? sp addr | return none
     if off < lo || hi <= off then return none
@@ -314,11 +314,11 @@ meta partial def normRateInTree (sp : Expr) (lo hi : Nat) (e : Expr) : MetaM (Op
         let off16 := off + 16; let c0 ← mkCanonSpOff sp off; let c16 ← mkCanonSpOff sp off16
         let hSplit := mkAppN (mkConst ``split_stp128_gen) #[sp, addr, mkNatLit off, mkNatLit off16,
           b0.appArg!, b1.appArg!, ← mkSpOffEqAddr sp addr off, mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit off16)]
-        let mid := mkApp2 (mkConst ``Carbon.sepConj)
-          (mkApp3 (mkConst ``Carbon.ptsTo) c0 (mkConst ``Carbon.Dfrac.full) b0)
-          (mkApp3 (mkConst ``Carbon.ptsTo) c16 (mkConst ``Carbon.Dfrac.full) b1)
+        let mid := mkApp2 (mkConst ``AtomSep.sepConj)
+          (mkApp3 (mkConst ``AtomSep.ptsTo) c0 (mkConst ``AtomSep.Dfrac.full) b0)
+          (mkApp3 (mkConst ``AtomSep.ptsTo) c16 (mkConst ``AtomSep.Dfrac.full) b1)
         if let some (fin, hFin) ← normRateInTree sp lo hi mid then
-          return some (fin, mkAppN (mkConst ``Carbon.Entails.trans) #[e, mid, fin, hSplit, hFin])
+          return some (fin, mkAppN (mkConst ``AtomSep.Entails.trans) #[e, mid, fin, hSplit, hFin])
         return some (mid, hSplit)
     if bs.isAppOfArity ``Arm64.leBytes128 1 then
       let v := bs.appArg!.cleanupAnnotations
@@ -332,9 +332,9 @@ meta partial def normRateInTree (sp : Expr) (lo hi : Nat) (e : Expr) : MetaM (Op
           let z64 := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit 0)
           let u0 ← mkAppM ``unpackLane64 #[mkAppN (mkConst ``List.getD [Level.zero]) #[mkApp (mkConst ``BitVec) (mkNatLit 64), st, k0, z64]]
           let u1 ← mkAppM ``unpackLane64 #[mkAppN (mkConst ``List.getD [Level.zero]) #[mkApp (mkConst ``BitVec) (mkNatLit 64), st, k1, z64]]
-          let out := mkApp2 (mkConst ``Carbon.sepConj)
-            (mkApp3 (mkConst ``Carbon.ptsTo) (← mkCanonSpOff sp off) (mkConst ``Carbon.Dfrac.full) u0)
-            (mkApp3 (mkConst ``Carbon.ptsTo) (← mkCanonSpOff sp off8) (mkConst ``Carbon.Dfrac.full) u1)
+          let out := mkApp2 (mkConst ``AtomSep.sepConj)
+            (mkApp3 (mkConst ``AtomSep.ptsTo) (← mkCanonSpOff sp off) (mkConst ``AtomSep.Dfrac.full) u0)
+            (mkApp3 (mkConst ``AtomSep.ptsTo) (← mkCanonSpOff sp off8) (mkConst ``AtomSep.Dfrac.full) u1)
           let thm := if isZ1 then ``norm_zip1_store else ``norm_zip2_store
           return some (out, mkAppN (mkConst thm) #[sp, addr, mkNatLit off, mkNatLit off8, s0, s1, k0, k1,
             ← mkSpOffEqAddr sp addr off, mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit off8)])
@@ -346,7 +346,7 @@ meta partial def normRateInTree (sp : Expr) (lo hi : Nat) (e : Expr) : MetaM (Op
         if arg.isAppOfArity ``KeccakNeonDefs.dualLane 3 then
           let s0 := arg.getArg! 0; let s1 := arg.getArg! 1; let k := arg.getArg! 2
           let u ← mkAppM ``unpackLane64 #[mkAppN (mkConst ``List.getD [Level.zero]) #[mkApp (mkConst ``BitVec) (mkNatLit 64), s0, k, z64]]
-          return some (mkApp3 (mkConst ``Carbon.ptsTo) c0 (mkConst ``Carbon.Dfrac.full) u,
+          return some (mkApp3 (mkConst ``AtomSep.ptsTo) c0 (mkConst ``AtomSep.Dfrac.full) u,
             mkAppN (mkConst ``norm_lo_trunc_store) #[sp, addr, mkNatLit off, s0, s1, k, ha])
         if arg.isAppOfArity ``BitVec.zeroExtend 3 then
           let inner := (arg.getArg! 2).cleanupAnnotations
@@ -355,7 +355,7 @@ meta partial def normRateInTree (sp : Expr) (lo hi : Nat) (e : Expr) : MetaM (Op
             if dl.isAppOfArity ``KeccakNeonDefs.dualLane 3 then
               let s0 := dl.getArg! 0; let s1 := dl.getArg! 1; let k := dl.getArg! 2
               let u ← mkAppM ``unpackLane64 #[mkAppN (mkConst ``List.getD [Level.zero]) #[mkApp (mkConst ``BitVec) (mkNatLit 64), s1, k, z64]]
-              return some (mkApp3 (mkConst ``Carbon.ptsTo) c0 (mkConst ``Carbon.Dfrac.full) u,
+              return some (mkApp3 (mkConst ``AtomSep.ptsTo) c0 (mkConst ``AtomSep.Dfrac.full) u,
                 mkAppN (mkConst ``norm_zext_lane1_store) #[sp, addr, mkNatLit off, s0, s1, k, ha])
       if w.isAppOfArity ``LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64 2 then
         let dl := (w.getArg! 0).cleanupAnnotations
@@ -366,7 +366,7 @@ meta partial def normRateInTree (sp : Expr) (lo hi : Nat) (e : Expr) : MetaM (Op
           let st := if isZero then s0 else s1
           let thm := if isZero then ``norm_lane0_store else ``norm_lane1_store
           let u ← mkAppM ``unpackLane64 #[mkAppN (mkConst ``List.getD [Level.zero]) #[mkApp (mkConst ``BitVec) (mkNatLit 64), st, k, z64]]
-          return some (mkApp3 (mkConst ``Carbon.ptsTo) c0 (mkConst ``Carbon.Dfrac.full) u,
+          return some (mkApp3 (mkConst ``AtomSep.ptsTo) c0 (mkConst ``AtomSep.Dfrac.full) u,
             mkAppN (mkConst thm) #[sp, addr, mkNatLit off, s0, s1, k, ha])
     return none
   return none
@@ -380,33 +380,33 @@ elab "sponge_norm_rate_stores" ppSpace spStx:term:max ppSpace loStx:num ppSpace 
       let onExit := tgt.getArg! 0; let pc := tgt.getArg! 1; let pre := tgt.getArg! 2; let post := tgt.getArg! 3
       let some (pre', hEnt) ← normRateInTree sp loStx.getNat hiStx.getNat pre
         | throwError "sponge_norm_rate_stores: no stores matched"
-      let mNext ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pc pre' post)
-      g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, pc, pre, pre', post, hEnt, mNext])
+      let mNext ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc pre' post)
+      g.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, pc, pre, pre', post, hEnt, mNext])
       replaceMainGoal [mNext.mvarId!]
 meta partial def fold21Aux (sp st : Expr) (blkOff k : Nat) : MetaM (Expr × Expr × Nat × Expr × Expr) := do
   let curOff := blkOff + 8 * k
   let z64 := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit 0)
   let wE := mkAppN (mkConst ``List.getD [Level.zero]) #[mkApp (mkConst ``BitVec) (mkNatLit 64), st, mkNatLit k, z64]
   let bsE ← mkAppM ``unpackLane64 #[wE]; let cOff ← mkCanonSpOff sp curOff
-  let atomE := mkApp3 (mkConst ``Carbon.ptsTo) cOff (mkConst ``Carbon.Dfrac.full) bsE
+  let atomE := mkApp3 (mkConst ``AtomSep.ptsTo) cOff (mkConst ``AtomSep.Dfrac.full) bsE
   if k == 20 then
-    return (atomE, bsE, 8, mkApp (mkConst ``unpackLane64_len) wE, mkApp (mkConst ``Carbon.Entails.refl) atomE)
+    return (atomE, bsE, 8, mkApp (mkConst ``unpackLane64_len) wE, mkApp (mkConst ``AtomSep.Entails.refl) atomE)
   else
     let nextOff := curOff + 8
     let (restChain, restBs, restLen, hRestLen, hRest) ← fold21Aux sp st blkOff (k + 1)
-    let inChain := mkApp2 (mkConst ``Carbon.sepConj) atomE restChain
-    let midChain := mkApp2 (mkConst ``Carbon.sepConj) atomE
-      (mkApp3 (mkConst ``Carbon.ptsTo) (← mkCanonSpOff sp nextOff) (mkConst ``Carbon.Dfrac.full) restBs)
-    let hMono := mkAppN (mkConst ``Carbon.sepConj_mono_right) #[atomE, restChain, midChain.appArg!, hRest]
+    let inChain := mkApp2 (mkConst ``AtomSep.sepConj) atomE restChain
+    let midChain := mkApp2 (mkConst ``AtomSep.sepConj) atomE
+      (mkApp3 (mkConst ``AtomSep.ptsTo) (← mkCanonSpOff sp nextOff) (mkConst ``AtomSep.Dfrac.full) restBs)
+    let hMono := mkAppN (mkConst ``AtomSep.sepConj_mono_right) #[atomE, restChain, midChain.appArg!, hRest]
     let fullBs ← mkAppM ``HAppend.hAppend #[bsE, restBs]; let newLen := 8 + restLen
-    let outPts := mkApp3 (mkConst ``Carbon.ptsTo) cOff (mkConst ``Carbon.Dfrac.full) fullBs
+    let outPts := mkApp3 (mkConst ``AtomSep.ptsTo) cOff (mkConst ``AtomSep.Dfrac.full) fullBs
     let h8 := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit nextOff)
     let hMerge := mkAppN (mkConst ``merge_ptsTo8_cons)
       #[sp, mkNatLit curOff, mkNatLit nextOff, mkNatLit restLen, wE, restBs, hRestLen, ← mkDecideBnd64 newLen, h8]
     let hNewLen := mkAppN (mkConst ``len_append_unpack8)
       #[wE, restBs, mkNatLit restLen, mkNatLit newLen, hRestLen,
         mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit newLen)]
-    return (inChain, fullBs, newLen, hNewLen, mkAppN (mkConst ``Carbon.Entails.trans) #[inChain, midChain, outPts, hMono, hMerge])
+    return (inChain, fullBs, newLen, hNewLen, mkAppN (mkConst ``AtomSep.Entails.trans) #[inChain, midChain, outPts, hMono, hMerge])
 
 elab "sponge_fold_rate168" ppSpace spStx:term:max ppSpace offStx:num ppSpace stStx:term:max : tactic =>
   withMainContext do
@@ -419,7 +419,7 @@ elab "sponge_fold_rate168" ppSpace spStx:term:max ppSpace offStx:num ppSpace stS
       let mut laneMap : Std.HashMap Nat Expr := {}; let mut others : Array Expr := #[]
       for a in collectAtomsI preActual do
         let ac := a.cleanupAnnotations
-        if ac.isAppOfArity ``Carbon.ptsTo 3 then
+        if ac.isAppOfArity ``AtomSep.ptsTo 3 then
           if let some offN ← parseSpAddOffExt? sp (ac.getArg! 0) then
             if blkOff ≤ offN && offN < blkOff + 168 && (offN - blkOff) % 8 == 0 then
               laneMap := laneMap.insert ((offN - blkOff) / 8) a; continue
@@ -429,34 +429,34 @@ elab "sponge_fold_rate168" ppSpace spStx:term:max ppSpace offStx:num ppSpace stS
       for k in [0:21] do laneAtoms := laneAtoms.push (laneMap.getD k default)
       let (_, fullBs, _, _, hFold21) ← fold21Aux sp st blkOff 0
       let restChain := mkSepChainI others
-      let pulledPre := mkApp2 (mkConst ``Carbon.sepConj) (mkSepChainI laneAtoms) restChain
+      let pulledPre := mkApp2 (mkConst ``AtomSep.sepConj) (mkSepChainI laneAtoms) restChain
       let hPerm ← proveDirectPermI preActual pulledPre
       let cOff ← mkCanonSpOff sp blkOff
-      let midPts := mkApp3 (mkConst ``Carbon.ptsTo) cOff (mkConst ``Carbon.Dfrac.full) fullBs
-      let ratePts := mkApp3 (mkConst ``Carbon.ptsTo) cOff (mkConst ``Carbon.Dfrac.full) (mkApp2 (mkConst ``keccakExtractRate) (mkNatLit 21) st)
+      let midPts := mkApp3 (mkConst ``AtomSep.ptsTo) cOff (mkConst ``AtomSep.Dfrac.full) fullBs
+      let ratePts := mkApp3 (mkConst ``AtomSep.ptsTo) cOff (mkConst ``AtomSep.Dfrac.full) (mkApp2 (mkConst ``keccakExtractRate) (mkNatLit 21) st)
       let hFin := mkAppN (mkConst ``finish_rate168) #[sp, mkNatLit blkOff, st, fullBs, mkApp (mkConst ``keccakExtractRate_21_right) st]
-      let hBlk := mkAppN (mkConst ``Carbon.Entails.trans) #[mkSepChainI laneAtoms, midPts, ratePts, hFold21, hFin]
-      let finalPre := mkApp2 (mkConst ``Carbon.sepConj) ratePts restChain
-      let hMono := mkAppN (mkConst ``Carbon.sepConj_mono_left) #[mkSepChainI laneAtoms, ratePts, restChain, hBlk]
-      let hFull := mkAppN (mkConst ``Carbon.Entails.trans) #[preActual, pulledPre, finalPre, hPerm, hMono]
-      let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pc finalPre post)
-      g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, pc, preActual, finalPre, post, hFull, mCont])
+      let hBlk := mkAppN (mkConst ``AtomSep.Entails.trans) #[mkSepChainI laneAtoms, midPts, ratePts, hFold21, hFin]
+      let finalPre := mkApp2 (mkConst ``AtomSep.sepConj) ratePts restChain
+      let hMono := mkAppN (mkConst ``AtomSep.sepConj_mono_left) #[mkSepChainI laneAtoms, ratePts, restChain, hBlk]
+      let hFull := mkAppN (mkConst ``AtomSep.Entails.trans) #[preActual, pulledPre, finalPre, hPerm, hMono]
+      let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc finalPre post)
+      g.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, pc, preActual, finalPre, post, hFull, mCont])
       replaceMainGoal [mCont.mvarId!]
 meta def mkCanonRangeAtom (sp : Expr) (off sz : Nat) (atom : Expr) : MetaM Expr := do
   let cAddr ← mkCanonSpOff sp off; let ac := atom.cleanupAnnotations
   if ac.isAppOfArity ``SampleNttLoopKeccakBase.scratchSlot 1 then
     return mkApp (mkConst ``SampleNttLoopKeccakBase.scratchSlot) cAddr
-  if ac.isAppOfArity ``Carbon.ptsToUninit 2 then
-    return mkApp2 (mkConst ``Carbon.ptsToUninit) cAddr (mkNatLit sz)
-  return mkApp3 (mkConst ``Carbon.ptsTo) cAddr (mkConst ``Carbon.Dfrac.full) (ac.getArg! 2)
+  if ac.isAppOfArity ``AtomSep.ptsToUninit 2 then
+    return mkApp2 (mkConst ``AtomSep.ptsToUninit) cAddr (mkNatLit sz)
+  return mkApp3 (mkConst ``AtomSep.ptsTo) cAddr (mkConst ``AtomSep.Dfrac.full) (ac.getArg! 2)
 meta def mkAtomFreeBupd (sp atom : Expr) (off : Nat) : TacticM (Nat × Expr) := do
   let ac := atom.cleanupAnnotations; let cAddr ← mkCanonSpOff sp off
   if ac.isAppOfArity ``SampleNttLoopKeccakBase.scratchSlot 1 then
     return (16, mkApp (mkConst ``scratchSlot_to_uninit) cAddr)
-  if ac.isAppOfArity ``Carbon.ptsToUninit 2 then
+  if ac.isAppOfArity ``AtomSep.ptsToUninit 2 then
     let some sz := (ac.getArg! 1).rawNatLit? | throwError m!"non-lit ptsToUninit size {ac}"
-    return (sz, mkApp (mkConst ``Carbon.bupd_intro) (mkApp2 (mkConst ``Carbon.ptsToUninit) cAddr (mkNatLit sz)))
-  if ac.isAppOfArity ``Carbon.ptsTo 3 then
+    return (sz, mkApp (mkConst ``AtomSep.bupd_intro) (mkApp2 (mkConst ``AtomSep.ptsToUninit) cAddr (mkNatLit sz)))
+  if ac.isAppOfArity ``AtomSep.ptsTo 3 then
     let bs := (ac.getArg! 2).cleanupAnnotations
     if bs.isAppOfArity ``Arm64.leBytes128 1 then return (16, mkApp2 (mkConst ``free_leBytes128) cAddr bs.appArg!)
     if bs.isAppOfArity ``Arm64.leBytes64 1 then return (8, mkApp2 (mkConst ``free_leBytes64) cAddr bs.appArg!)
@@ -479,7 +479,7 @@ meta partial def buildFreeChainAux (sp rRest : Expr) (items : Array (Nat × Nat 
     let mut restChain := rRest; let mut j := items.size
     while j > idx + 1 do
       j := j - 1; let (oj, sj, aj, _) := items[j]!
-      restChain := mkApp2 (mkConst ``Carbon.sepConj) (← mkCanonRangeAtom sp oj sj aj) restChain
+      restChain := mkApp2 (mkConst ``AtomSep.sepConj) (← mkCanonRangeAtom sp oj sj aj) restChain
     let hMid := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit mid)
     let hSum := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit remSz)
     return mkAppN (mkConst ``merge_free_cons)
@@ -499,7 +499,7 @@ elab "sponge_free_range" ppSpace spStx:term:max ppSpace loStx:num ppSpace hiStx:
         let ac := a.cleanupAnnotations
         let addr? :=
           if ac.isAppOfArity ``SampleNttLoopKeccakBase.scratchSlot 1 ||
-             ac.isAppOfArity ``Carbon.ptsToUninit 2 || ac.isAppOfArity ``Carbon.ptsTo 3 then some (ac.getArg! 0)
+             ac.isAppOfArity ``AtomSep.ptsToUninit 2 || ac.isAppOfArity ``AtomSep.ptsTo 3 then some (ac.getArg! 0)
           else none
         if let some ad := addr? then
           if let some offN ← parseSpAddOffExt? sp ad then
@@ -516,15 +516,15 @@ elab "sponge_free_range" ppSpace spStx:term:max ppSpace loStx:num ppSpace hiStx:
       let keepChain := mkSepChainI keep; let mut canonChain := keepChain; let mut k := sorted.size
       while k > 0 do
         k := k - 1; let (ok, sk, ak, _) := sorted[k]!
-        canonChain := mkApp2 (mkConst ``Carbon.sepConj) (← mkCanonRangeAtom sp ok sk ak) canonChain
+        canonChain := mkApp2 (mkConst ``AtomSep.sepConj) (← mkCanonRangeAtom sp ok sk ak) canonChain
       let hPerm ← proveDirectPermI preActual canonChain; let totalSz := hi - lo
       let hBupd ← buildFreeChainAux sp keepChain sorted 0 totalSz
-      let finalUninit := mkApp2 (mkConst ``Carbon.ptsToUninit) (← mkCanonSpOff sp lo) (mkNatLit totalSz)
-      let finalPre := mkApp2 (mkConst ``Carbon.sepConj) finalUninit keepChain
-      let hUpdFull := mkAppN (mkConst ``Carbon.Entails.trans)
-        #[preActual, canonChain, mkApp (mkConst ``Carbon.bupd) finalPre, hPerm, hBupd]
-      let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pc finalPre post)
-      g.assign (mkAppN (mkConst ``Carbon.Reaches.bupd_left) #[onExit, pc, preActual, finalPre, post, hUpdFull, mCont])
+      let finalUninit := mkApp2 (mkConst ``AtomSep.ptsToUninit) (← mkCanonSpOff sp lo) (mkNatLit totalSz)
+      let finalPre := mkApp2 (mkConst ``AtomSep.sepConj) finalUninit keepChain
+      let hUpdFull := mkAppN (mkConst ``AtomSep.Entails.trans)
+        #[preActual, canonChain, mkApp (mkConst ``AtomSep.bupd) finalPre, hPerm, hBupd]
+      let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc finalPre post)
+      g.assign (mkAppN (mkConst ``AtomSep.Reaches.bupd_left) #[onExit, pc, preActual, finalPre, post, hUpdFull, mCont])
       replaceMainGoal [mCont.mvarId!]
 
 elab "sponge_fold_3blocks" ppSpace spStx:term:max ppSpace o0Stx:num ppSpace seedStx:term:max ppSpace rStx:term:max ppSpace cStx:num : tactic =>
@@ -540,7 +540,7 @@ elab "sponge_fold_3blocks" ppSpace spStx:term:max ppSpace o0Stx:num ppSpace seed
       let mut others : Array Expr := #[]
       for a in collectAtomsI preActual do
         let ac := a.cleanupAnnotations
-        if ac.isAppOfArity ``Carbon.ptsTo 3 then
+        if ac.isAppOfArity ``AtomSep.ptsTo 3 then
           if let some offN ← parseSpAddOffExt? sp (ac.getArg! 0) then
             if offN == o0 && m0?.isNone then m0? := some a; continue
             if offN == o1 && m1?.isNone then m1? := some a; continue
@@ -559,9 +559,9 @@ elab "sponge_fold_3blocks" ppSpace spStx:term:max ppSpace o0Stx:num ppSpace seed
           mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit o2)]
       let hEntTy ← inferType hStep
       let finalPre := hEntTy.appArg!
-      let hFull := mkAppN (mkConst ``Carbon.Entails.trans) #[preActual, pulled, finalPre, hPerm, hStep]
-      let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pc finalPre post)
-      g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, pc, preActual, finalPre, post, hFull, mCont])
+      let hFull := mkAppN (mkConst ``AtomSep.Entails.trans) #[preActual, pulled, finalPre, hPerm, hStep]
+      let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc finalPre post)
+      g.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, pc, preActual, finalPre, post, hFull, mCont])
       replaceMainGoal [mCont.mvarId!]
 
 elab "sponge_fold_const_slots" ppSpace spStx:term:max ppSpace seedStx:term:max : tactic =>
@@ -577,7 +577,7 @@ elab "sponge_fold_const_slots" ppSpace spStx:term:max ppSpace seedStx:term:max :
       for a in collectAtomsI preActual do
         let ac := a.cleanupAnnotations
         if ac.isAppOfArity ``Encaps1Prologue.seedDupSlots 2 && dupAtom?.isNone then dupAtom? := some a; continue
-        if ac.isAppOfArity ``Carbon.ptsTo 3 || ac.isAppOfArity ``Carbon.ptsToUninit 2 then
+        if ac.isAppOfArity ``AtomSep.ptsTo 3 || ac.isAppOfArity ``AtomSep.ptsToUninit 2 then
           if let some offN ← parseSpAddOffExt? sp (ac.getArg! 0) then
             if wantOffs.contains offN && !slotMap.contains offN then slotMap := slotMap.insert offN a; continue
         others := others.push a
@@ -589,9 +589,9 @@ elab "sponge_fold_const_slots" ppSpace spStx:term:max ppSpace seedStx:term:max :
       let hPerm ← proveDirectPermI preActual pulled
       let hStep := mkApp3 (mkConst ``fold_const_slots_entails) sp seed restChain
       let finalPre := (← inferType hStep).appArg!
-      let hFull := mkAppN (mkConst ``Carbon.Entails.trans) #[preActual, pulled, finalPre, hPerm, hStep]
-      let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pc finalPre post)
-      g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, pc, preActual, finalPre, post, hFull, mCont])
+      let hFull := mkAppN (mkConst ``AtomSep.Entails.trans) #[preActual, pulled, finalPre, hPerm, hStep]
+      let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc finalPre post)
+      g.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, pc, preActual, finalPre, post, hFull, mCont])
       replaceMainGoal [mCont.mvarId!]
 
 elab "sponge_focus_with_ctx" ppSpace spStx:term:max ppSpace "[" offsStx:num,* "]" : tactic =>
@@ -606,8 +606,8 @@ elab "sponge_focus_with_ctx" ppSpace spStx:term:max ppSpace "[" offsStx:num,* "]
       for a in collectAtomsI preActual do
         let ac := a.cleanupAnnotations
         let keep ←
-          if ac.isAppOfArity ``Encaps1Defs.Encaps1LoadedCtx 1 || ac.isAppOfArity ``CodeAtomLoaded 2 || ac.isAppOfArity ``Carbon.regsOwn 1 then pure true
-          else if ac.isAppOfArity ``Carbon.ptsTo 3 || ac.isAppOfArity ``Carbon.ptsToUninit 2 then
+          if ac.isAppOfArity ``Encaps1Defs.Encaps1LoadedCtx 1 || ac.isAppOfArity ``CodeAtomLoaded 2 || ac.isAppOfArity ``AtomSep.regsOwn 1 then pure true
+          else if ac.isAppOfArity ``AtomSep.ptsTo 3 || ac.isAppOfArity ``AtomSep.ptsToUninit 2 then
             match ← parseSpAddOffExt? sp (ac.getArg! 0) with
             | some offN => pure (keepOffs.contains offN)
             | none => pure true
@@ -615,11 +615,11 @@ elab "sponge_focus_with_ctx" ppSpace spStx:term:max ppSpace "[" offsStx:num,* "]
         if keep then keepAtoms := keepAtoms.push a else frameAtoms := frameAtoms.push a
       let rChain := mkSepChainI frameAtoms; let targetPre := mkSepChainI (keepAtoms.push rChain)
       let hPerm ← proveDirectPermI preActual targetPre
-      let subTy ← withLocalDeclD `R_bg (mkConst ``Carbon.SepProp) fun rVar => do
+      let subTy ← withLocalDeclD `R_bg (mkConst ``AtomSep.SepProp) fun rVar => do
         withLocalDeclD `hR_bg (← mkEq rVar rChain) fun hEqVar =>
-          mkForallFVars #[rVar, hEqVar] (mkApp4 (mkConst ``Carbon.Reaches) onExit pc (mkSepChainI (keepAtoms.push rVar)) post)
+          mkForallFVars #[rVar, hEqVar] (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc (mkSepChainI (keepAtoms.push rVar)) post)
       let mSub ← mkFreshExprSyntheticOpaqueMVar subTy
-      g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre)
+      g.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre)
         #[onExit, pc, preActual, targetPre, post, hPerm, mkApp2 mSub rChain (← mkEqRefl rChain)])
       replaceMainGoal [mSub.mvarId!]
 

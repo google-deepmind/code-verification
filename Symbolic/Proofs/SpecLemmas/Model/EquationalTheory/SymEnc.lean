@@ -28,16 +28,12 @@ section Constructors
 
 variable [BytesFunctor] [BytesFunctor.Has SubF]
 
-theorem symDec_symEnc
-  (key iv msg: Bytes)
-  : symDec key iv (symEnc key iv msg) = some msg
+theorem symDec_symEnc (key iv msg: Bytes) : symDec key iv (symEnc key iv msg) = some msg
 := by
   simp only [symEnc, symDec]
   grind
 
-theorem symDec_eq_some
-  (key iv ct msg: Bytes)
-  : symDec key iv ct = some msg → ct = symEnc key iv msg
+theorem symDec_eq_some (key iv ct msg: Bytes) : symDec key iv ct = some msg → ct = symEnc key iv msg
 := by
   simp only [symEnc, symDec]
   split
@@ -55,10 +51,7 @@ variable [BytesFunctor] [BytesFunctor.Has SubF]
 variable [ExecTraceTypes] [BaseAttackerKnowledge]
 variable [AttackerKnowledge] [AttackerKnowledge.Has attackerKnowledge]
 
-theorem attacker_knows_symEnc
-  (key iv msg: Bytes) (tr: ExecTrace)
-  : key.AttackerKnows tr →
-    iv.AttackerKnows tr →
+theorem attacker_knows_symEnc (key iv msg: Bytes) (tr: ExecTrace) : key.AttackerKnows tr → iv.AttackerKnows tr →
     msg.AttackerKnows tr →
     (symEnc key iv msg).AttackerKnows tr
 := by
@@ -67,10 +60,7 @@ theorem attacker_knows_symEnc
   simp only [symEnc.attackerKnowledge]
   grind
 
-theorem attacker_knows_symDec
-  (key iv ct msg: Bytes) (tr: ExecTrace)
-  : key.AttackerKnows tr →
-    iv.AttackerKnows tr →
+theorem attacker_knows_symDec (key iv ct msg: Bytes) (tr: ExecTrace) : key.AttackerKnows tr → iv.AttackerKnows tr →
     ct.AttackerKnows tr →
     symDec key iv ct = some msg →
     msg.AttackerKnows tr
@@ -94,9 +84,7 @@ class SymEncPred where
   pred: [BytesWellFormed] → [GetUsage] → [GetLabel] → Usage → Bytes → Bytes → ProofTrace → Prop
 
 class SymEncPredProof [BytesInvariants] [SymEncPred] where
-  pred_later:
-    [BytesWellFormedLater] → [GetUsageLater] → [GetLabelLater] →
-    ∀ keyUsg key msg tr1 tr2,
+  pred_later: [BytesWellFormedLater] → [GetUsageLater] → [GetLabelLater] → ∀ keyUsg key msg tr1 tr2,
       key.WellFormed tr1 →
       msg.WellFormed tr1 →
       tr1 ≤ tr2 →
@@ -145,11 +133,8 @@ theorem Enc.invariantsProofs [BytesInvariants] [SymEncPred] [SymEncPredProof]: B
 
 end Definition
 
-#combine [SymEncPred] into
-  BytesInvariants,
-  BytesInvariantsProofs [SymEncPredProof]
-from
-  Enc,
+#combine [SymEncPred] into BytesInvariants, BytesInvariantsProofs [SymEncPredProof]
+from Enc,
 
 variable [ExecTraceTypes] [ProofTraceTypes]
 variable [BytesFunctor] [BytesFunctor.Has SubF]
@@ -157,15 +142,11 @@ variable [SymEncPred]
 variable [BytesInvariants] [BytesInvariants.Has invariants]
 
 @[simp]
-theorem symEnc.label
-  (key iv msg: Bytes) (tr: ProofTrace)
-  : (symEnc key iv msg).label tr = Label.pub
+theorem symEnc.label (key iv msg: Bytes) (tr: ProofTrace) : (symEnc key iv msg).label tr = Label.pub
 := by
   simp [symEnc, Bytes.label.eq, Enc.invariants]
 
-theorem symEnc.Invariant
-  (key iv msg: Bytes) (keyUsg: Usage) (tr: ProofTrace)
-  : (
+theorem symEnc.Invariant (key iv msg: Bytes) (keyUsg: Usage) (tr: ProofTrace) : (
       key.Invariant tr ∧
       iv.Invariant tr ∧
       msg.Invariant tr ∧
@@ -186,10 +167,7 @@ theorem symEnc.Invariant
   simp [symEnc, Bytes.Invariant.eq, Enc.invariants]
   grind
 
-theorem symDec.Invariant
-  (key iv ct msg: Bytes) (tr: ProofTrace)
-  : ct.Invariant tr →
-    symDec key iv ct = some msg →
+theorem symDec.Invariant (key iv ct msg: Bytes) (tr: ProofTrace) : ct.Invariant tr → symDec key iv ct = some msg →
     msg.Invariant tr ∧ (
       (
         ∃ keyUsg,
@@ -217,17 +195,11 @@ variable [ExecTraceTypes] [ProofTraceTypes]
 variable [SymEncPred]
 variable [BytesInvariants] [BytesInvariants.Has invariants]
 
-instance
-  (key iv msg: Bytes)
-  : HasGhostArgumentType (symEnc key iv msg) Usage
+instance (key iv msg: Bytes) : HasGhostArgumentType (symEnc key iv msg) Usage
 where
   dummy := ()
 
-instance symEnc_hoareTriple
-  (key iv msg: Bytes) (keyUsg: Usage)
-  : HoareTriplePureGhost
-    (symEnc key iv msg)
-    (keyUsg)
+instance symEnc_hoareTriple (key iv msg: Bytes) (keyUsg: Usage) : HoareTriplePureGhost (symEnc key iv msg) (keyUsg)
     (fun tr =>
       key.Invariant tr ∧
       iv.Invariant tr ∧
@@ -253,12 +225,7 @@ where
     intro tr h
     exact ⟨symEnc.Invariant key iv msg keyUsg tr h, symEnc.label key iv msg tr⟩
 
-instance symDec_hoareTriple
-  [TraceInvariant]
-  (key iv ct: Bytes)
-  : HoareTriple
-    (symDec key iv ct)
-    (fun tr =>
+instance symDec_hoareTriple [TraceInvariant] (key iv ct: Bytes) : HoareTriple (symDec key iv ct) (fun tr =>
       ct.Invariant tr
     )
     (fun msg tr =>

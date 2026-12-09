@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Syscalls.Common
+public import Arm64.Trusted.Syscalls.Include.Uapi
 
 /-!
 # Linux VFS Path Resolution, `openat`, & `close` Syscalls (`Arm64.Trusted.Syscalls.Fs.Open`)
@@ -298,17 +298,9 @@ def execOpenat (s : State) : State :=
     - `[INTENTIONAL_SCOPE]`: Closes open `.localFile` and `.localDir` descriptors (`fd >= 3`); fails
       closed with `.Exception` on `.stdio` descriptors (`fd < 3`). -/
 def execClose (s : State) : State :=
-  let rawFd := s.readReg32 Reg.x0
-  if rawFd.slt 0#32 then (s.writeReg64 Reg.x0 (-EBADF)).advancePC
-  else
-    let fd := rawFd.zeroExtend 64
-    match s.fs.fds fd with
-    | none =>
-      if fd < 3#64 then s.setStatus (.Exception "unmodeled stdio fd")
-      else (s.writeReg64 Reg.x0 (-EBADF)).advancePC
-    | some desc =>
-      if desc.kind != .localFile && desc.kind != .localDir then
-        s.setStatus (.Exception "unmodeled non-file fd")
-      else ((s.setFs (s.fs.setFd fd none)).writeReg64 Reg.x0 0#64).advancePC
+  withOpenFd s (s.readReg32 Reg.x0) fun fd desc =>
+    if desc.kind != .localFile && desc.kind != .localDir then
+      s.setStatus (.Exception "unmodeled non-file fd")
+    else ((s.setFs (s.fs.setFd fd none)).writeReg64 Reg.x0 0#64).advancePC
 
 end Arm64

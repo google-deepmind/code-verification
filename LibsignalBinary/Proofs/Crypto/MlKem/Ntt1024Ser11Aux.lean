@@ -43,9 +43,9 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Ser11Aux
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Reaches regsOwn MachineRegs
+open AtomSep (SepProp Reaches regsOwn MachineRegs
   ptsTo ptsTo_append ptsToUninit ptsToUninit_add)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.MLKEM (bytesToPoly16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
   lane16 lane32 pack4x32 dup8x16 PolyVec128
@@ -81,7 +81,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024SerBase (
 
 /-! ## 1. Sub-Atoms `2101`, `2103` & Pure `compress_11` Algebra -/
 
-@[expose] def ser11LoopAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def ser11LoopAtom : AtomSep.ObjLink.CodeAtom :=
   subAtom 2101 (kyber_slice_bytes% kyberEncapsNeonAtom 0x8460 0x1dc)
 theorem ser11LoopAtom_len : ser11LoopAtom.bytes.length = 0x1dc := by decide +kernel
 theorem ser11LoopAtom_norel : ser11LoopAtom.relocs = [] := rfl
@@ -91,7 +91,7 @@ theorem ser11LoopAtom_dec_bytes_eq :
     ser11LoopAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xbdc4).take 0x1dc := by
   decide +kernel
 
-private def ser11PackAtom : Carbon.ObjLink.CodeAtom :=
+private def ser11PackAtom : AtomSep.ObjLink.CodeAtom :=
   subAtom 2103 (kyber_slice_bytes% kyberEncapsNeonAtom 0x84f4 0x144)
 private theorem ser11PackAtom_len : ser11PackAtom.bytes.length = 0x144 := by decide +kernel
 private theorem ser11PackAtom_norel : ser11PackAtom.relocs = [] := rfl
@@ -201,8 +201,8 @@ private theorem ptsTo_ser11_merge22 (dstPtr : BitVec 64) (c : Nat) (hc : c < 16)
     ptsTo (dstPtr + BitVec.ofNat 64 (22 * c)) .full
       (Arm64.leBytes64 d0 ++ [b8, b9, b10] ++ Arm64.leBytes64 d1 ++ [b19, b20, b21]) := by
   have _ := hc
-  have hd0 : (Arm64.leBytes64 d0).length = 8 := Carbon.Pure.leBytes64_length d0
-  have hd1 : (Arm64.leBytes64 d1).length = 8 := Carbon.Pure.leBytes64_length d1
+  have hd0 : (Arm64.leBytes64 d0).length = 8 := AtomSep.Pure.leBytes64_length d0
+  have hd1 : (Arm64.leBytes64 d1).length = 8 := AtomSep.Pure.leBytes64_length d1
   have hrhs : (Arm64.leBytes64 d0 ++ [b8, b9, b10] ++ Arm64.leBytes64 d1 ++ [b19, b20, b21]) =
       Arm64.leBytes64 d0 ++ ([b8] ++ ([b9] ++ ([b10] ++ (Arm64.leBytes64 d1 ++ ([b19] ++ ([b20] ++ [b21])))))) := by simp
   rw [hrhs, ptsTo_append (bs1 := Arm64.leBytes64 d0) (by simp [hd0, hd1]),
@@ -319,12 +319,12 @@ private theorem zipSimdLanes_ushl8b_v12 (src : BitVec 128) :
     BitVec.zero_or, BitVec.and_assoc, BitVec.and_self, hs0, hs1, hs2, hs3, hs4, hs5, hs6, hs7]
 
 private theorem permute_zip1_4h (vn vm : BitVec 128) :
-    Carbon.evalSimdPermuteVal false 1#2 3#3 vn vm =
+    AtomSep.evalSimdPermuteVal false 1#2 3#3 vn vm =
       ((vn &&& 0xffff#128) |||
        ((vm &&& 0xffff#128) <<< 16) |||
        (((vn >>> 16) &&& 0xffff#128) <<< 32) |||
        (((vm >>> 16) &&& 0xffff#128) <<< 48)) := by
-  dsimp only [Carbon.evalSimdPermuteVal, getSimdLane]
+  dsimp only [AtomSep.evalSimdPermuteVal, getSimdLane]
   simp (config := { decide := true }) only [↓reduceIte]
   rw [show List.range (64 / (8 <<< (1#2).toNat) / 2) = [0, 1] from rfl]
   simp only [List.foldl_cons, List.foldl_nil, Nat.mul_zero, Nat.zero_mul,
@@ -332,9 +332,9 @@ private theorem permute_zip1_4h (vn vm : BitVec 128) :
   rfl
 
 private theorem permute_zip1_2s (vn vm : BitVec 128) :
-    Carbon.evalSimdPermuteVal false 2#2 3#3 vn vm =
+    AtomSep.evalSimdPermuteVal false 2#2 3#3 vn vm =
       ((vn &&& 0xffffffff#128) ||| ((vm &&& 0xffffffff#128) <<< 32)) := by
-  dsimp only [Carbon.evalSimdPermuteVal, getSimdLane]
+  dsimp only [AtomSep.evalSimdPermuteVal, getSimdLane]
   simp (config := { decide := true }) only [↓reduceIte]
   rw [show List.range (64 / (8 <<< (2#2).toNat) / 2) = [0] from rfl]
   simp only [List.foldl_cons, List.foldl_nil, Nat.mul_zero, Nat.zero_mul,
@@ -342,7 +342,7 @@ private theorem permute_zip1_2s (vn vm : BitVec 128) :
   rfl
 
 private theorem permute_uzp1_8b (vn vm : BitVec 128) :
-    Carbon.evalSimdPermuteVal false 0#2 1#3 vn vm =
+    AtomSep.evalSimdPermuteVal false 0#2 1#3 vn vm =
       (((((((vn &&& 0xff#128) ||| (((vm &&& 0xff#128) <<< 32))) |||
            (((vn >>> 16) &&& 0xff#128) <<< 8)) |||
           (((vm >>> 16) &&& 0xff#128) <<< 40)) |||
@@ -350,7 +350,7 @@ private theorem permute_uzp1_8b (vn vm : BitVec 128) :
         (((vm >>> 32) &&& 0xff#128) <<< 48)) |||
        (((vn >>> 48) &&& 0xff#128) <<< 24) |||
        (((vm >>> 48) &&& 0xff#128) <<< 56)) := by
-  dsimp only [Carbon.evalSimdPermuteVal, getSimdLane]
+  dsimp only [AtomSep.evalSimdPermuteVal, getSimdLane]
   simp (config := { decide := true }) only [↓reduceIte]
   rw [show List.range (64 / (8 <<< (0#2).toNat) / 2) = [0, 1, 2, 3] from rfl]
   simp only [List.foldl_cons, List.foldl_nil, Nat.mul_zero, Nat.zero_mul,
@@ -448,7 +448,7 @@ private theorem getLsbD_ushl8b_v12 (src : BitVec 128) (k : Nat) :
   rw [zipSimdLanes_ushl8b_v12]; prove_getLsbD_64 k
 
 private theorem getLsbD_uzp1_8b (vn vm : BitVec 128) (k : Nat) :
-    (Carbon.evalSimdPermuteVal false 0#2 1#3 vn vm).getLsbD k =
+    (AtomSep.evalSimdPermuteVal false 0#2 1#3 vn vm).getLsbD k =
       if k < 8 then vn.getLsbD k else if k < 16 then vn.getLsbD (k + 8)
       else if k < 24 then vn.getLsbD (k + 16) else if k < 32 then vn.getLsbD (k + 24)
       else if k < 40 then vm.getLsbD (k - 32) else if k < 48 then vm.getLsbD (k - 24)
@@ -577,6 +577,6 @@ theorem ser11Pack_obj {onExit : ProcessOutcome → Prop} {plSub : LinkPlacement}
      rbNext.simd.v4, rbNext.simd.v5, rbNext.simd.v6, rbNext.simd.v7,
      rbNext.simd.v16, rbNext.simd.v17, rbNext.simd.v18, rbNext.simd.v19, by
        dsimp +zetaDelta only [rbNext]; rw [hv8, hv9, hv10, hv11, hv12]⟩ rfl
-  refine Carbon.Reaches.mono_pre ?_ hnext; sep_perm
+  refine AtomSep.Reaches.mono_pre ?_ hnext; sep_perm
 
 end LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Ser11Aux

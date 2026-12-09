@@ -28,7 +28,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.Scalar52Base
 
-open Carbon (SepProp Dfrac ptsTo ptsToU64)
+open AtomSep (SepProp Dfrac ptsTo ptsToU64)
 open VerifiedLibraries.Common (leBytesToNat natToLeBytes edOrderL)
 open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec (
   edOrderL_pos leBytesToNat_lt
@@ -79,8 +79,8 @@ theorem ptsTo_scalar52Bytes_eq (ptr : BitVec 64) (dq : Dfrac) (s : Scalar52) :
     ptsTo ptr dq (scalar52Bytes s) = scalar52PtsTo ptr dq s := by
   have hlen8 : ∀ v : BitVec 64, (Arm64.leBytes64 v).length = 8 := fun _ => by simp [Arm64.leBytes64]
   dsimp only [scalar52Bytes, scalar52PtsTo, ptsToU64]; simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp [hlen8]), hlen8, Carbon.ptsTo_append (by simp [hlen8]), hlen8,
-      Carbon.ptsTo_append (by simp [hlen8]), hlen8, Carbon.ptsTo_append (by simp [hlen8]), hlen8]
+  rw [AtomSep.ptsTo_append (by simp [hlen8]), hlen8, AtomSep.ptsTo_append (by simp [hlen8]), hlen8,
+      AtomSep.ptsTo_append (by simp [hlen8]), hlen8, AtomSep.ptsTo_append (by simp [hlen8]), hlen8]
   simp only [BitVec.add_assoc]; rfl
 
 /-- All 5 limbs `< 2^52` (up to 260-bit value, e.g. low 260-bit half of `from_bytes_mod_order_wide`). -/
@@ -355,19 +355,19 @@ theorem pair128_mul_umulh (x y : BitVec 64) :
 
 theorem pair128_adds_adc (hi1 lo1 hi2 lo2 : BitVec 64)
     (hbnd : pair128 hi1 lo1 + pair128 hi2 lo2 < 2 ^ 128) :
-    pair128 (Arm64.AddWithCarry64 hi1 hi2 (Carbon.addPState lo1 lo2).c).1 (lo1 + lo2) =
+    pair128 (Arm64.AddWithCarry64 hi1 hi2 (AtomSep.addPState lo1 lo2).c).1 (lo1 + lo2) =
       pair128 hi1 lo1 + pair128 hi2 lo2 := by
   unfold pair128 at hbnd ⊢
   have hlo1 := lo1.isLt; have hlo2 := lo2.isLt; have hhi1 := hi1.isLt; have hhi2 := hi2.isLt
-  have hc : (Carbon.addPState lo1 lo2).c = decide (2 ^ 64 ≤ lo1.toNat + lo2.toNat) :=
-    Carbon.conditionHolds_CS_addPState lo1 lo2
-  have hawc : (Arm64.AddWithCarry64 hi1 hi2 (Carbon.addPState lo1 lo2).c).1.toNat =
-      ((if (Carbon.addPState lo1 lo2).c then 1 else 0) + (hi2.toNat + hi1.toNat)) % 2 ^ 64 := by
-    rw [Carbon.AddWithCarry64_eq]; unfold Carbon.AddWithCarry; dsimp only
+  have hc : (AtomSep.addPState lo1 lo2).c = decide (2 ^ 64 ≤ lo1.toNat + lo2.toNat) :=
+    AtomSep.conditionHolds_CS_addPState lo1 lo2
+  have hawc : (Arm64.AddWithCarry64 hi1 hi2 (AtomSep.addPState lo1 lo2).c).1.toNat =
+      ((if (AtomSep.addPState lo1 lo2).c then 1 else 0) + (hi2.toNat + hi1.toNat)) % 2 ^ 64 := by
+    rw [AtomSep.AddWithCarry64_eq]; unfold AtomSep.AddWithCarry; dsimp only
     rw [BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth]
     have h64 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
     have h65 : (2 ^ (64 + 1) : Nat) = 36893488147419103232 := by decide
-    cases (Carbon.addPState lo1 lo2).c
+    cases (AtomSep.addPState lo1 lo2).c
     · simp only [Bool.false_eq_true, ↓reduceIte, BitVec.toNat_add, BitVec.toNat_setWidth,
         BitVec.toNat_ofNat, h64, h65]; omega
     · simp only [↓reduceIte, BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_ofNat, h64, h65]; omega
@@ -381,7 +381,7 @@ theorem pair128_adds_adc (hi1 lo1 hi2 lo2 : BitVec 64)
 /-- Cross-paired `adds lo1, lo2` + `adc hi1, hi2` where `(hi2, lo1)` and `(hi1, lo2)` are the pairs (e.g. `S43`). -/
 theorem pair128_adds_adc_cross (hi1 lo1 hi2 lo2 : BitVec 64)
     (hbnd : pair128 hi2 lo1 + pair128 hi1 lo2 < 2 ^ 128) :
-    pair128 (Arm64.AddWithCarry64 hi1 hi2 (Carbon.addPState lo1 lo2).c).1 (lo1 + lo2) =
+    pair128 (Arm64.AddWithCarry64 hi1 hi2 (AtomSep.addPState lo1 lo2).c).1 (lo1 + lo2) =
       pair128 hi2 lo1 + pair128 hi1 lo2 := by
   have hswap : pair128 hi1 lo1 + pair128 hi2 lo2 = pair128 hi2 lo1 + pair128 hi1 lo2 := by
     unfold pair128; omega
@@ -389,11 +389,11 @@ theorem pair128_adds_adc_cross (hi1 lo1 hi2 lo2 : BitVec 64)
 
 theorem pair128_adds_cinc (hi1 lo1 c : BitVec 64)
     (hbnd : pair128 hi1 lo1 + c.toNat < 2 ^ 128) :
-    pair128 (if Arm64.ConditionHolds .CC (Carbon.addPState lo1 c) then hi1 else hi1 + 1#64)
+    pair128 (if Arm64.ConditionHolds .CC (AtomSep.addPState lo1 c) then hi1 else hi1 + 1#64)
       (lo1 + c) = pair128 hi1 lo1 + c.toNat := by
   unfold pair128 at hbnd ⊢
   have hlo1 := lo1.isLt; have hc_lt := c.isLt; have hhi1 := hi1.isLt
-  rw [Carbon.conditionHolds_CC_addPState, BitVec.toNat_add]
+  rw [AtomSep.conditionHolds_CC_addPState, BitVec.toNat_add]
   have h64 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
   have h128 : (2 ^ 128 : Nat) = 340282366920938463463374607431768211456 := by decide
   by_cases hlt : lo1.toNat + c.toNat < 2 ^ 64

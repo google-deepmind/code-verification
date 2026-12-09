@@ -45,11 +45,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedThat
 
 open Arm64 (leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp MachineRegs Reaches regsOwn ptsTo ptsTo_append ptsToUninit sepConj_elim_right
   bv64_aligned16_iff_mod16
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedDefs (
   generateKeypairAtom zetaAtom FromSeedLoadedCtx ctx_genKp ctx_zeta dup_ctx_roData
   polyBounded16_mono
@@ -168,10 +168,10 @@ private theorem split_zero_1536 (base : BitVec 64) :
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
 
 private theorem dup_trackC_ctx (pl : LinkPlacement) :
-    Carbon.Entails (FromSeedLoadedCtx pl)
+    AtomSep.Entails (FromSeedLoadedCtx pl)
       (CodeAtomLoaded generateKeypairAtom pl ∗ RODataAtomLoaded zetaAtom pl ∗ FromSeedLoadedCtx pl) := by
   refine (dup_ctx_roData (ctx_genKp pl)).trans ?_
-  refine (Carbon.sepConj_mono_left _ (dup_ctx_roData (ctx_zeta pl))).trans ?_
+  refine (AtomSep.sepConj_mono_left _ (dup_ctx_roData (ctx_zeta pl))).trans ?_
   sep_perm
 
 private theorem dot_size_256 (a0 a1 a2 s0 s1 s2 : Poly16) :
@@ -272,13 +272,13 @@ private theorem step_row_iter {onExit : ProcessOutcome → Prop}
     refine step_zero_acc hc hx1 hx8 hx9 hx10 hacc_ptr
       fun rbZ hcZ h1Z h2Z h3Z h4Z h8Z h9Z h10Z => ?_
     -- Column j = 0
-    refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+    refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
       (step_col_iter (accPtr := accPtr) (aCur := a0Ptr) (bCur := sp + 0x2110#64)
         (a := a0) (b := s0) (acc := zeroPoly16) (sInit := sInit) hsp16
         hcZ h1Z h2Z h3Z h4Z h8Z h9Z h10Z ha0 hs_ptr0
         (Or.inl ⟨Or.inl rfl, fun rbJ1 hcJ1 h1_1 h2_1 h3_1 h4_1 h8_1 h9_1 h10_1 _ => ?_⟩))
     -- Column j = 1
-    refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+    refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
       (step_col_iter (accPtr := accPtr) (aCur := a1Ptr) (bCur := sp + 0x2310#64)
         (a := a1) (b := s1)
         (acc := polyAdd16 (neonPolyNttMul16 a0 s0) zeroPoly16)
@@ -289,7 +289,7 @@ private theorem step_row_iter {onExit : ProcessOutcome → Prop}
     have hx4_2 : x9v + 0x200#64 + 0x200#64 = x9v + 0x400#64 := by
       simp only [BitVec.add_assoc, BitVec.reduceAdd]
     rw [hx4_2] at h4_2
-    refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+    refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
       (step_col_iter (accPtr := accPtr) (aCur := a2Ptr) (bCur := sp + 0x2510#64)
         (a := a2) (b := s2)
         (acc := polyAdd16 (neonPolyNttMul16 a1 s1) (polyAdd16 (neonPolyNttMul16 a0 s0) zeroPoly16))
@@ -322,11 +322,11 @@ private theorem step_row_iter {onExit : ProcessOutcome → Prop}
       subst hx13P hx14P hx15P hx16P hx17P hx18P hv0P hv1P hv2P hv3_P
       ntt768_chunk_steps (latch := false) to 0x3b8
       refine with_goal_regs ?_; intro rbPrePost
-      refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+      refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
         (reaches_enter_named_subAtom (atom := thatBodySubAtom) (pl := pl') (rb := rbPrePost)
           postDotSubAtom rfl thatBodySubAtom_len
           (start := 0x3b8) (len := 0x084) (by decide +kernel) fun plPost hlinkPost => ?_)
-      refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+      refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
         (step_post_dot_all (pl' := plPost) (sp := sp) (zetaBase := zetaBase)
           (accPtr := accPtr) (ePtr := ePtr) (x1v := x1v + 1#64) (x8v := x8v)
           (x9v := x9v + 0x600#64) (x10v := ePtr + 0x10#64) (rb := rbPrePost) (e := e) hdot_sz
@@ -402,7 +402,7 @@ private theorem step_row_iter {onExit : ProcessOutcome → Prop}
 theorem step_trackC : TrackCContract := by
   intro onExit pl _hpl sp aMat sHat eHat aMat16 sHat16 eHat16 rb2 R post
     hsp16 _hsp_bnd hrb_sp hrb_fp haMat hsHat heHat hcont
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_trackC_ctx pl)) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_trackC_ctx pl)) ?_
   have hsetup : Reaches onExit (pl.atomAddr generateKeypairAtom.id + 0x65d0#64)
       (CodeAtomLoaded generateKeypairAtom pl ∗ regsOwn rb2 ∗
        (RODataAtomLoaded zetaAtom pl ∗ FromSeedLoadedCtx pl ∗
@@ -415,9 +415,9 @@ theorem step_trackC : TrackCContract := by
     dsimp only at hrb_sp hrb_fp ⊢
     cases hrb_sp.symm; subst hrb_fp
     kp_steps 19
-    simp only [bv64_add_eq, Carbon.ObjLink.LinkPlacement.resolveTarget,
-      Carbon.ObjLink.LinkPlacement.targetBase, BitVec.add_zero, BitVec.add_assoc, BitVec.reduceAdd]
-    refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+    simp only [bv64_add_eq, AtomSep.ObjLink.LinkPlacement.resolveTarget,
+      AtomSep.ObjLink.LinkPlacement.targetBase, BitVec.add_zero, BitVec.add_assoc, BitVec.reduceAdd]
+    refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
       (reaches_with_scratch512 (scratchPtr := sp + 0x2730#64) fun sInit => ?_)
     refine with_goal_regs ?_; intro rbSetup
     refine Reaches.mono_pre (by sep_cancel)
@@ -450,7 +450,7 @@ theorem step_trackC : TrackCContract := by
       | ⟨2, hj⟩ => exact congrArg sHat16 (Fin.ext rfl)
     rw [ht1_off, ht2_off, he1_off, he2_off]
     -- Row i = 0
-    refine Reaches.mono_pre (by unfold polyVec3Sep; rw [hsHat_fn]; sep_cancel; exact Carbon.Entails.refl _)
+    refine Reaches.mono_pre (by unfold polyVec3Sep; rw [hsHat_fn]; sep_cancel; exact AtomSep.Entails.refl _)
       (step_row_iter (pl' := pl') (sp := sp) (zetaBase := pl.atomAddr zetaAtom.id)
         (x1v := 0#64) (x8v := 0x10#64) (x9v := 0x600#64) (rb := rbSetup)
         (accPtr := sp + 0x08d0#64) (a0Ptr := sp + 0x0ed0#64)
@@ -467,7 +467,7 @@ theorem step_trackC : TrackCContract := by
         (by simp only [BitVec.add_assoc, BitVec.reduceAdd])
         (Or.inl ⟨Or.inl rfl, fun rbR1 hcR1 h1_r1 h8_r1 h9_r1 h10_r1 => ?_⟩))
     -- Row i = 1
-    refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+    refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
       (step_row_iter (pl' := pl')
         (accPtr := sp + 0x0ad0#64) (a0Ptr := sp + 0x14d0#64)
         (a1Ptr := sp + 0x16d0#64) (a2Ptr := sp + 0x18d0#64) (ePtr := sp + 0x4610#64)
@@ -484,7 +484,7 @@ theorem step_trackC : TrackCContract := by
         (by simp only [BitVec.add_assoc, BitVec.reduceAdd])
         (Or.inl ⟨Or.inr rfl, fun rbR2 hcR2 h1_r2 h8_r2 h9_r2 h10_r2 => ?_⟩))
     -- Row i = 2
-    refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+    refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
       (step_row_iter (pl' := pl')
         (accPtr := sp + 0x0cd0#64) (a0Ptr := sp + 0x1ad0#64)
         (a1Ptr := sp + 0x1cd0#64) (a2Ptr := sp + 0x1ed0#64) (ePtr := sp + 0x4810#64)
@@ -544,7 +544,7 @@ theorem step_trackC : TrackCContract := by
            polyVec3Sep (sp + 0x2110#64) .full sHat16 ∗
            polyVec3Sep (sp + 0x4410#64) .full eHat16 ∗ R)) ?_)
     refine Reaches.mono_pre
-      (Carbon.sepConj_mono_right _ (sepConj_elim_right _ _)) ?_
+      (AtomSep.sepConj_mono_right _ (sepConj_elim_right _ _)) ?_
     refine Reaches.mono_pre (by sep_perm) (hcont rbDone tHat16 hspD hfpD ?_)
     intro ⟨i, hi⟩
     have hs0_b := polyBounded16_mono (by decide : (1664 : Int) ≤ 4095) (hsHat 0).1

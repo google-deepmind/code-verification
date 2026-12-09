@@ -154,18 +154,12 @@ theorem liftGdhAtomic_gdhLift1Key_cost_eq {Γ : List PT} {τ : PT}
   simp only [liftGdhAtomic, gdhLift1Key, gdhLift2Key]
   induction c with
   | ret _ => rfl
-  | bind _ _ ih1 ih2 => simp only [liftGdhComp, mapComp, Comp.cost, ih1, ih2]
-  | ite _ _ _ ih1 ih2 => simp only [liftGdhComp, mapComp, Comp.cost, ih1, ih2]
-  | caseOpt _ _ _ ih1 ih2 => simp only [liftGdhComp, mapComp, Comp.cost, ih1, ih2]
-  | caseSum _ _ _ ih1 ih2 => simp only [liftGdhComp, mapComp, Comp.cost, ih1, ih2]
   | sample s _ => change (mapSamp aiSigDdh s).cost = (mapSamp aiGapDh s).cost; cases s <;> rfl
   | query g _ => cases g with | inl t => cases t <;> rfl | inr u => cases u; rfl
-  | iter _ _ _ ih => simp only [liftGdhComp, mapComp, Comp.cost, ih]
-  | findM _ _ _ ih => simp only [liftGdhComp, mapComp, Comp.cost, ih]
-  | anyM _ _ _ ih => simp only [liftGdhComp, mapComp, Comp.cost, ih]
-  | mapM _ _ _ ih => simp only [liftGdhComp, mapComp, Comp.cost, ih]
-  | consumeFirstM _ _ _ _ ih => simp only [liftGdhComp, mapComp, Comp.cost, ih]
-  | foldM _ _ _ _ ih => simp only [liftGdhComp, mapComp, Comp.cost, ih]
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    simp only [liftGdhComp, mapComp, Comp.cost, ih1, ih2]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+    simp only [liftGdhComp, mapComp, Comp.cost, ih]
 
 /-- Typeclass witnessing that `gl : GdhAtomicLift A` has the same syntactic `Comp.cost` as `gdhLift2Key`. -/
 class StdGdhLift {ι : Type} {T : OracleSpec ι} {A : AtomicIface T} (gl : GdhAtomicLift A) : Prop where
@@ -329,32 +323,36 @@ theorem sampleDrKey96LiftC_cost_le {ι : Type} {T : OracleSpec ι} {A : AtomicIf
   rw [sampleDrKey96LiftC, compRename_cost, StdGdhLift.cost_eq_twoKey]
   decide
 
+private theorem liftGdhAtomic_cost_le_eleven_costUB {ι : Type} {T : OracleSpec ι}
+    {A : AtomicIface T} (gl : GdhAtomicLift A) [StdGdhLift gl] {Γ : List PT} {τ : PT}
+    (c : Comp pqxdhOps pqGapDhIface Γ τ) :
+    11 * (liftGdhAtomic gl c).cost ≤ 23 * c.costUB := by
+  rw [StdGdhLift.cost_eq_twoKey]
+  have h11 := mapComp_cost_eleven_mul_le tlGapDhKeyInd c
+  have hUB := c.cost_le_costUB; simp only [liftGdhAtomic, gdhLift2Key]; omega
+
+private theorem liftGdhAtomic_cost_le_three_costUB {ι : Type} {T : OracleSpec ι}
+    {A : AtomicIface T} (gl : GdhAtomicLift A) [StdGdhLift gl] {Γ : List PT} {τ : PT}
+    (c : Comp pqxdhOps pqGapDhIface Γ τ) :
+    (liftGdhAtomic gl c).cost ≤ 3 * c.costUB := by
+  have := liftGdhAtomic_cost_le_eleven_costUB gl c; omega
+
 theorem roParsedPrePos160C_atomic_cost_le {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
     (gl : GdhAtomicLift A) [StdGdhLift gl] :
     (liftGdhAtomic gl (roParsedPrePos160C (Γ := [B 192]) (Δ := [B 192]) .zero)).cost ≤ 5000 := by
-  rw [StdGdhLift.cost_eq_twoKey]
-  have h11 := mapComp_cost_eleven_mul_le tlGapDhKeyInd
-    (roParsedPrePos160C (Γ := [B 192]) (Δ := [B 192]) .zero)
-  have hUB := (roParsedPrePos160C (Γ := [B 192]) (Δ := [B 192]) .zero).cost_le_costUB
+  have h11 := liftGdhAtomic_cost_le_eleven_costUB gl (roParsedPrePos160C (Γ := [B 192]) (Δ := [B 192]) .zero)
   have hCalc : (roParsedPrePos160C (Γ := [B 192]) (Δ := [B 192]) .zero).costUB ≤ 2350 := by
     simp only [roParsedPrePos160C, bindV_costUB, letV_costUB, mkSecretPosC_costUB, slice32_costUB,
-      v_costUB, Comp.costUB, Expr.costUB, bits_32, bits_64, bits_96, bits_128]
-    omega
-  simp only [liftGdhAtomic, gdhLift2Key]
+      v_costUB, Comp.costUB, Expr.costUB, bits_32, bits_64, bits_96, bits_128]; omega
   omega
 
 theorem roParsedPrePos192C_atomic_cost_le {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
     (gl : GdhAtomicLift A) [StdGdhLift gl] :
     (liftGdhAtomic gl (roParsedPrePos192C (Γ := [B 192]) (Δ := [B 192]) .zero)).cost ≤ 6000 := by
-  rw [StdGdhLift.cost_eq_twoKey]
-  have h11 := mapComp_cost_eleven_mul_le tlGapDhKeyInd
-    (roParsedPrePos192C (Γ := [B 192]) (Δ := [B 192]) .zero)
-  have hUB := (roParsedPrePos192C (Γ := [B 192]) (Δ := [B 192]) .zero).cost_le_costUB
+  have h11 := liftGdhAtomic_cost_le_eleven_costUB gl (roParsedPrePos192C (Γ := [B 192]) (Δ := [B 192]) .zero)
   have hCalc : (roParsedPrePos192C (Γ := [B 192]) (Δ := [B 192]) .zero).costUB ≤ 2800 := by
     simp only [roParsedPrePos192C, bindV_costUB, letV_costUB, mkSecretPosC_costUB, slice32_costUB,
-      v_costUB, Comp.costUB, Expr.costUB, bits_32, bits_64, bits_96, bits_128, bits_160]
-    omega
-  simp only [liftGdhAtomic, gdhLift2Key]
+      v_costUB, Comp.costUB, Expr.costUB, bits_32, bits_64, bits_96, bits_128, bits_160]; omega
   omega
 
 theorem roRawFallbackShadowAtomicC_cost_le {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
@@ -433,27 +431,11 @@ theorem roParsedShadowAtomicC_cost_le_budget {ι : Type} {T : OracleSpec ι} {A 
   simp only [roTableStepCost, roTableKappa]
   omega
 
-private theorem expr_cost_le_costUB {Γ : List PT} {τ : PT} (e : Expr pqxdhOps Γ τ) :
-    e.cost ≤ e.costUB := by
-  have h := (Comp.ret (I := pqGapDhIface) e).cost_le_costUB
-  simp only [Comp.cost, Comp.costUB] at h
-  omega
-
 private theorem mapExpr_cost_le_two_costUB {Γ : List PT} {τ : PT} (e : Expr pqxdhOps Γ τ) :
     (mapExpr e).cost ≤ 2 * e.costUB := by
   have h2 := expr_cost_two_mul_le e
-  have hUB := expr_cost_le_costUB e
-  omega
-
-private theorem liftGdhAtomic_cost_le_three_costUB {ι : Type} {T : OracleSpec ι}
-    {A : AtomicIface T} (gl : GdhAtomicLift A) [StdGdhLift gl] {Γ : List PT} {τ : PT}
-    (c : Comp pqxdhOps pqGapDhIface Γ τ) :
-    (liftGdhAtomic gl c).cost ≤ 3 * c.costUB := by
-  rw [StdGdhLift.cost_eq_twoKey]
-  have h11 := mapComp_cost_eleven_mul_le tlGapDhKeyInd c
-  have hUB := c.cost_le_costUB
-  simp only [liftGdhAtomic, gdhLift2Key]
-  omega
+  have hUB := (Comp.ret (I := pqGapDhIface) e).cost_le_costUB
+  simp only [Comp.cost, Comp.costUB] at hUB; omega
 
 theorem fgPatchShadowC_atomic_cost_le {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
     (gl : GdhAtomicLift A) [StdGdhLift gl] (kFg : ℕ) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
@@ -575,6 +557,27 @@ theorem genSpkGdhActiveKB_atomic_cost_le {ι : Type} {T : OracleSpec ι} {A : At
     v_costUB, Comp.costUB, Expr.costUB, List.length_nil, PNat.val_ofNat]
   omega
 
+local macro "init_costUB_simp" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
+  simp only [$extra,*, initSidE, sidEq, eLet2, nat3Eq, nat2Eq, natEq, isSomeE, optFst, optSnd,
+    buIkB, buSpkB, buSpkSig, buOpkB, buPqspkB, buPqspkSig, peSecIKA0, peIkAPk, seSid, stSess, stPrin,
+    seMk, seUpd, stUpd, stMk, smUpd, smMk, eLet_costUB, eCaseOpt_costUB, eCaseSum_costUB, eAny_costUB,
+    eFind_costUB, gPrim_costUB, sBytes32_costUB, qX25519Base_costUB, qSigVerify_costUB, qKemEncaps_costUB,
+    koskBundleOkPowsC_costUB, resolveSigPkC_costUB, lookupSpkSkC_costUB, computePosC_costUB,
+    computeOptPosInitC_costUB, honestPeerC_costUB, checkProvC_costUB, chooseInitRandC_costUB,
+    findHonestC_costUB, encEC_costUB, encKEM_costUB, litB_costUB, rNone_costUB, rHdr_costUB,
+    rInitUnfresh_costUB, smFgL_costUB, smRaw_costUB, smLog_costUB, smPows_costUB,
+    v_costUB, Comp.costUB, Expr.costUB, List.length_nil, PNat.val_ofNat, ↓reduceIte, Bool.false_eq_true])
+
+local macro "acc_costUB_simp" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
+  simp only [$extra,*, kyberCheckE, kyberEq, qKJO, optU32Eq, nonZero32, eLet2, nat3Eq, nat2Eq, natEq,
+    hdIkAPk, hdEkAPk, hdSpkId, hdOpkId, hdPqspkId, hdKemCt, peSecIKA0, peIkAPk, sbSpkSk, sbSpkPk, sbPqspkSk,
+    stUsedO, stUsedN, stPrin, stSpks, stOpks, stKyb, qK_costUB, qJ_costUB, qO_costUB, qHdr_costUB,
+    eLet_costUB, eCaseOpt_costUB, eAny_costUB, eFind_costUB, gPrim_costUB, qIsCanonical_costUB,
+    qX25519_costUB, qKemDecaps_costUB, koskSenderOkPowsC_costUB, computePosC_costUB, finishAcceptGdhC_costUB,
+    litB_costUB, lenB_costUB, eqB_costUB, u32OfNat_costUB, eqU32_costUB, smFgL_costUB,
+    smPows_costUB, v_costUB, Comp.costUB, Expr.costUB, List.length_nil, List.length_replicate,
+    PNat.val_ofNat, bits_32])
+
 theorem initiateGdh2ShadowB_atomic_cost_le {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
     (gl : GdhAtomicLift A) [StdGdhLift gl] (S : Setup) (f : KeyIndKFuels)
     {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
@@ -584,25 +587,13 @@ theorem initiateGdh2ShadowB_atomic_cost_le {ι : Type} {T : OracleSpec ι} {A : 
     (liftGdhAtomic gl (initiateGdh2ShadowB S f (Δ := Δ) pa sm bSt fgSh hasOpk x)).cost ≤
       1336 * f.kFg + 12000 * f.kOn + 7000 * min f.kOn S.N_dh +
         23000 * min f.kOn S.N_sess_tot + 55000 := by
-  cases hasOpk <;> (
-    apply Nat.le_trans
+  cases hasOpk
+  · apply Nat.le_trans
     · dsimp only [initiateGdh2ShadowB]; peel_atomic_cost
-    · simp only [ephSidMatchesE, pa2U, pa2DhFlag, pa2EphTarget, initSidE,
-        sidEq, eLet2, nat3Eq, nat2Eq, natEq, isSomeE, optFst, optSnd,
-        buIkB, buSpkB, buSpkSig, buOpkB, buPqspkB, buPqspkSig,
-        peSecIKA0, peIkAPk, seSid, stSess, stPrin,
-        seMk, seUpd, stUpd, stMk, smUpd, smMk,
-        eLet_costUB, eCaseOpt_costUB, eCaseSum_costUB, eAny_costUB, eFind_costUB,
-        gPrim_costUB, sBytes32_costUB, qX25519Base_costUB, qSigVerify_costUB, qKemEncaps_costUB,
-        koskBundleOkPowsC_costUB, resolveSigPkC_costUB, lookupSpkSkC_costUB,
-        computePosC_costUB, computeOptPosInitC_costUB,
-        honestPeerC_costUB, checkProvC_costUB, chooseInitRandC_costUB, findHonestC_costUB,
-        encEC_costUB, encKEM_costUB, litB_costUB,
-        rNone_costUB, rHdr_costUB, rInitUnfresh_costUB,
-        smFgL_costUB, smRaw_costUB, smLog_costUB, smPows_costUB,
-        v_costUB, Comp.costUB, Expr.costUB, List.length_nil, PNat.val_ofNat,
-        ↓reduceIte, Bool.false_eq_true]
-      omega)
+    · init_costUB_simp [ephSidMatchesE, pa2U, pa2DhFlag, pa2EphTarget]; omega
+  · apply Nat.le_trans
+    · dsimp only [initiateGdh2ShadowB]; peel_atomic_cost
+    · init_costUB_simp [ephSidMatchesE, pa2U, pa2DhFlag, pa2EphTarget]; omega
 
 theorem initiateGdhShadowB_atomic_cost_le {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
     (gl : GdhAtomicLift A) [StdGdhLift gl] (S : Setup) (f : KeyIndKFuels)
@@ -615,32 +606,20 @@ theorem initiateGdhShadowB_atomic_cost_le {ι : Type} {T : OracleSpec ι} {A : A
         27000 * min f.kOn S.N_sess_tot + 10 * bits S.N_dh + 55000 := by
   have hd : S.N_dh = S.N_id + S.N_spk_tot + S.N_opk_tot + S.N_send_tot := rfl
   have hs : S.N_send_tot = S.N_send_opk_tot + S.N_send_no_opk_tot := rfl
-  have c3 := bits_mono (show S.N_send_opk.min S.N_send_opk_tot ≤ S.N_dh from
-    le_trans (Nat.min_le_right _ _) (by omega))
+  have c3 := bits_mono (show S.N_send_opk.min S.N_send_opk_tot ≤ S.N_dh from le_trans (Nat.min_le_right _ _) (by omega))
   have c4 := bits_mono (show S.N_send_opk_tot ≤ S.N_dh by omega)
-  have c5 := bits_mono (show S.N_send_no_opk.min S.N_send_no_opk_tot ≤ S.N_dh from
-    le_trans (Nat.min_le_right _ _) (by omega))
+  have c5 := bits_mono (show S.N_send_no_opk.min S.N_send_no_opk_tot ≤ S.N_dh from le_trans (Nat.min_le_right _ _)
+      (by omega))
   have c6 := bits_mono (show S.N_send_tot ≤ S.N_dh by omega)
-  cases hasOpk <;> (
-    apply Nat.le_trans
+  cases hasOpk
+  · apply Nat.le_trans
     · dsimp only [initiateGdhShadowB]; peel_atomic_cost
-    · simp only [initSlotIdxE, initSidE, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.mulRight,
-        sidEq, eLet2, nat3Eq, nat2Eq, natEq, isSomeE, optFst, optSnd,
-        buIkB, buSpkB, buSpkSig, buOpkB, buPqspkB, buPqspkSig,
-        peSecIKA0, peIkAPk, seSid, stSess, stPrin,
-        seMk, seUpd, stUpd, stMk, smUpd, smMk,
-        eLet_costUB, eCaseOpt_costUB, eCaseSum_costUB, eAny_costUB, eFind_costUB,
-        gPrim_costUB, sBytes32_costUB, qX25519Base_costUB, qSigVerify_costUB, qKemEncaps_costUB,
-        koskBundleOkPowsC_costUB, resolveSigPkC_costUB, lookupSpkSkC_costUB,
-        computePosC_costUB, computeOptPosInitC_costUB,
-        honestPeerC_costUB, checkProvC_costUB, chooseInitRandC_costUB, findHonestC_costUB,
-        encEC_costUB, encKEM_costUB, litB_costUB,
-        rNone_costUB, rHdr_costUB, rInitUnfresh_costUB,
-        paU_costUB, paDhFlag_costUB, paEphIdx_costUB,
-        smFgL_costUB, smRaw_costUB, smLog_costUB, smPows_costUB,
-        v_costUB, Comp.costUB, Expr.costUB, List.length_nil, PNat.val_ofNat,
-        ↓reduceIte, Bool.false_eq_true]
-      omega)
+    · init_costUB_simp [initSlotIdxE, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.mulRight,
+        paU_costUB, paDhFlag_costUB, paEphIdx_costUB]; omega
+  · apply Nat.le_trans
+    · dsimp only [initiateGdhShadowB]; peel_atomic_cost
+    · init_costUB_simp [initSlotIdxE, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.mulRight,
+        paU_costUB, paDhFlag_costUB, paEphIdx_costUB]; omega
 
 theorem initiateGdhActiveShadowInnerB_atomic_cost_le {ι : Type} {T : OracleSpec ι}
     {A : AtomicIface T} (gl : GdhAtomicLift A) [StdGdhLift gl] (S : Setup) (f : KeyIndKFuels)
@@ -653,25 +632,13 @@ theorem initiateGdhActiveShadowInnerB_atomic_cost_le {ι : Type} {T : OracleSpec
         pa sm bSt fgSh sendOpkCnt hasOpk x)).cost ≤
       1336 * f.kFg + 12000 * f.kOn + 7000 * min f.kOn S.N_dh +
         23000 * min f.kOn S.N_sess_tot + 55000 := by
-  cases hasOpk <;> (
-    apply Nat.le_trans
+  cases hasOpk
+  · apply Nat.le_trans
     · dsimp only [initiateGdhActiveShadowInnerB]; peel_atomic_cost
-    · simp only [initSidE, sidEq, eLet2, nat3Eq, nat2Eq, natEq, isSomeE, optFst, optSnd,
-        buIkB, buSpkB, buSpkSig, buOpkB, buPqspkB, buPqspkSig,
-        peSecIKA0, peIkAPk, seSid, stSess, stPrin,
-        seMk, seUpd, stUpd, stMk, smUpd, smMk,
-        eLet_costUB, eCaseOpt_costUB, eCaseSum_costUB, eAny_costUB, eFind_costUB,
-        gPrim_costUB, sBytes32_costUB, qX25519Base_costUB, qSigVerify_costUB, qKemEncaps_costUB,
-        koskBundleOkPowsC_costUB, resolveSigPkC_costUB, lookupSpkSkC_costUB,
-        computePosC_costUB, computeOptPosInitC_costUB,
-        honestPeerC_costUB, checkProvC_costUB, chooseInitRandC_costUB, findHonestC_costUB,
-        encEC_costUB, encKEM_costUB, litB_costUB,
-        rNone_costUB, rHdr_costUB, rInitUnfresh_costUB,
-        paU_costUB, paDhFlag_costUB, paEphIdx_costUB, paOpkMode_costUB,
-        smFgL_costUB, smRaw_costUB, smLog_costUB, smPows_costUB,
-        v_costUB, Comp.costUB, Expr.costUB, List.length_nil, PNat.val_ofNat, bits_1,
-        ↓reduceIte, Bool.false_eq_true]
-      omega)
+    · init_costUB_simp [paU_costUB, paDhFlag_costUB, paEphIdx_costUB, paOpkMode_costUB, bits_1]; omega
+  · apply Nat.le_trans
+    · dsimp only [initiateGdhActiveShadowInnerB]; peel_atomic_cost
+    · init_costUB_simp [paU_costUB, paDhFlag_costUB, paEphIdx_costUB, paOpkMode_costUB, bits_1]; omega
 
 theorem acceptOpkGdhCoreShadowB_atomic_cost_le {ι : Type} {T : OracleSpec ι}
     {A : AtomicIface T} (gl : GdhAtomicLift A) [StdGdhLift gl] (S : Setup) (f : KeyIndKFuels)
@@ -683,20 +650,7 @@ theorem acceptOpkGdhCoreShadowB_atomic_cost_le {ι : Type} {T : OracleSpec ι}
       1336 * f.kFg + 3000 * f.kOn + 25000 * min f.kOn S.N_dh + 35000 := by
   apply Nat.le_trans
   · dsimp only [acceptOpkGdhCoreShadowB]; peel_atomic_cost
-  · simp only [kyberCheckE, kyberEq, qKJO, optU32Eq, nonZero32, eLet2,
-      nat3Eq, nat2Eq, natEq,
-      hdIkAPk, hdEkAPk, hdSpkId, hdOpkId, hdPqspkId, hdKemCt,
-      peSecIKA0, peIkAPk, sbSpkSk, sbSpkPk, sbPqspkSk, oeOpkSk, oeOpkPk, oeUpd, oeMk,
-      stUsedO, stUsedN, stPrin, stSpks, stOpks, stKyb,
-      qK_costUB, qJ_costUB, qO_costUB, qHdr_costUB,
-      eLet_costUB, eCaseOpt_costUB, eAny_costUB, eFind_costUB, eMap_costUB,
-      gPrim_costUB, qIsCanonical_costUB, qX25519_costUB, qKemDecaps_costUB,
-      koskSenderOkPowsC_costUB, computePosC_costUB, mkSecretPosC_costUB, finishAcceptGdhC_costUB,
-      litB_costUB, lenB_costUB, eqB_costUB, u32OfNat_costUB, eqU32_costUB,
-      rNone_costUB, smFgL_costUB, smPows_costUB,
-      v_costUB, Comp.costUB, Expr.costUB, List.length_nil, List.length_replicate,
-      PNat.val_ofNat, bits_32]
-    omega
+  · acc_costUB_simp [rNone_costUB, oeOpkSk, oeOpkPk, oeUpd, oeMk, eMap_costUB, mkSecretPosC_costUB]; omega
 
 theorem acceptOpkGdhShadowB_atomic_cost_le {ι : Type} {T : OracleSpec ι}
     {A : AtomicIface T} (gl : GdhAtomicLift A) [StdGdhLift gl] (S : Setup) (f : KeyIndKFuels)
@@ -732,20 +686,7 @@ theorem acceptNoOpkGdhShadowB_atomic_cost_le {ι : Type} {T : OracleSpec ι}
       1336 * f.kFg + 3000 * f.kOn + 25000 * min f.kOn S.N_dh + 35000 := by
   apply Nat.le_trans
   · dsimp only [acceptNoOpkGdhShadowB]; peel_atomic_cost
-  · simp only [kyberCheckE, kyberEq, qKJO, optU32Eq, nonZero32, eLet2,
-      nat3Eq, nat2Eq, natEq,
-      hdIkAPk, hdEkAPk, hdSpkId, hdOpkId, hdPqspkId, hdKemCt,
-      peSecIKA0, peIkAPk, sbSpkSk, sbSpkPk, sbPqspkSk,
-      stUsedO, stUsedN, stPrin, stSpks, stOpks, stKyb,
-      qK_costUB, qJ_costUB, qO_costUB, qHdr_costUB,
-      eLet_costUB, eCaseOpt_costUB, eAny_costUB, eFind_costUB,
-      gPrim_costUB, qIsCanonical_costUB, qX25519_costUB, qKemDecaps_costUB,
-      koskSenderOkPowsC_costUB, computePosC_costUB, finishAcceptGdhC_costUB,
-      litB_costUB, lenB_costUB, eqB_costUB, u32OfNat_costUB, eqU32_costUB,
-      rNone_costUB, smFgL_costUB, smPows_costUB,
-      v_costUB, Comp.costUB, Expr.costUB, List.length_nil, List.length_replicate,
-      PNat.val_ofNat, bits_32]
-    omega
+  · acc_costUB_simp [rNone_costUB]; omega
 
 private theorem wrapBase2_costUB' {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (pa : Var Γ₁ params2Ty) (sm : Var Γ₂ simTy)
@@ -889,6 +830,13 @@ private theorem sharedNoFgArms_costUB_le {paTy : PT} (K : ℕ) :
       caseOptV_costUB, eFind_costUB, eMap_costUB, nat2Eq, natEq, v_costUB, Comp.costUB, Expr.costUB]
     omega
 
+local macro "nofg_costUB_simp" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
+  simp only [$extra,*, wrapNoFgArm, stUpd, stMk, smUpd, smMk,
+    smBase_costUB, smFgL_costUB, smRaw_costUB, smLog_costUB, smPows_costUB,
+    rNone_costUB, letV_costUB, bindV_costUB, eAny_costUB, gPrim_costUB,
+    sBytes32_costUB, qX25519Base_costUB, litB_costUB, natEq, v_costUB,
+    Comp.costUB, Expr.costUB, List.length_nil, PNat.val_ofNat])
+
 /-- Online-query `costAt` bound for tuple-keyed `gdhShadowHandle2Atomic`. -/
 theorem gdhShadowHandle2Atomic_costAt_online_le {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
     (gl : GdhAtomicLift A) [StdGdhLift gl] (S : Setup) (f : KeyIndKFuels)
@@ -901,10 +849,9 @@ theorem gdhShadowHandle2Atomic_costAt_online_le {ι : Type} {T : OracleSpec ι} 
         23500 * min f.kOn S.N_sess_tot + 56000 := by
   have hCodec : (pqKeyIndCodec S).codecCost = 64 := rfl
   rcases sharedNoFgArms_costUB_le (paTy := params2Ty) f.kOn with ⟨hCor, hTst, hRev, hReg, hRSpk⟩
-  rcases payExprs_cost_le S (A := gdhShadowState2AtomicTy) S.N_send_opk S.N_opk with
-    ⟨hP1, hPP, hPT, hPS, hPI1, hPA1, hPV0⟩
-  rcases payExprs_cost_le S (A := gdhShadowState2AtomicTy) S.N_send_no_opk S.N_no_opk with
-    ⟨_, _, _, _, hPI2, hPA2, _⟩
+  rcases payExprs_cost_le S (A := gdhShadowState2AtomicTy) S.N_send_opk S.N_opk with ⟨hP1, hPP, hPT, hPS, hPI1, hPA1,
+      hPV0⟩
+  rcases payExprs_cost_le S (A := gdhShadowState2AtomicTy) S.N_send_no_opk S.N_no_opk with ⟨_, _, _, _, hPI2, hPA2, _⟩
   have hS5 := liftKind0SessArm_wrap_cost_le gl S (initPayToNatE S.N_send_opk S .v0)
     (fun pa sm bSt fgSh x => initiateGdh2ShadowB S f pa sm bSt fgSh true x)
     (initiateGdh2ShadowB_atomic_cost_le gl S f .zero .zero .zero .zero true (.succ .zero))
@@ -917,44 +864,21 @@ theorem gdhShadowHandle2Atomic_costAt_online_le {ι : Type} {T : OracleSpec ι} 
   have hS8 := liftKind0SessArm_wrap_cost_le gl S (paTy := params2Ty) (accPayToNatE S.N_no_opk S .v0)
     (fun _ sm bSt fgSh x => acceptNoOpkGdhShadowB S f sm bSt fgSh x)
     (acceptNoOpkGdhShadowB_atomic_cost_le gl S f .zero .zero .zero (.succ .zero))
-  let B := 1336 * f.kFg + 12500 * f.kOn + 25500 * min f.kOn S.N_dh +
-    23500 * min f.kOn S.N_sess_tot + 55900
+  let B := 1336 * f.kFg + 12500 * f.kOn + 25500 * min f.kOn S.N_dh + 23500 * min f.kOn S.N_sess_tot + 55900
   have hNoFg : ∀ {qPayTy : PT} {PayAtomic : Ty pqAtomicSig}
-      (payE : Expr pqAtomicOps (PayAtomic :: [gdhShadowState2AtomicTy, (pqKeyIndCodec S).Q])
-        (embedTy qPayTy))
+      (payE : Expr pqAtomicOps (PayAtomic :: [gdhShadowState2AtomicTy, (pqKeyIndCodec S).Q]) (embedTy qPayTy))
       (arm : Comp pqxdhOps pqGapDhIface [gdhState2Ty, qPayTy] (.prod keyIndRespTy gdhState2Ty)),
-      payE.cost ≤ 60 → arm.costUB ≤ 4000 * f.kOn + 18000 →
-      (liftKind0NoFgArm gl S payE arm).cost ≤ B := by
-    intro _ _ payE arm hp ha; have hL := liftKind0NoFgArm_cost_le gl S payE arm; dsimp only [B]; omega
+      payE.cost ≤ 60 → arm.costUB ≤ 4000 * f.kOn + 18000 → (liftKind0NoFgArm gl S payE arm).cost ≤ B :=
+        fun payE arm hp ha => by
+    have hL := liftKind0NoFgArm_cost_le gl S payE arm; dsimp only [B]; omega
   dsimp only [gdhShadowHandle2Atomic]
-  refine Nat.le_trans (Nat.add_le_add_right (dispatchKeyIndQ_online_costAt_le S B st q hq
-    _ _ _ _ _ _ _ _ _ _ _ _ _ _
-    (hNoFg _ _ hP1 (by
-      simp only [wrapNoFgArm, wrapSim2_costUB', initPrinGdh2B, peMk, stUpd, stMk, smUpd, smMk,
-        pa2PrinTarget, pa2Up, smBase_costUB, smFgL_costUB, smRaw_costUB, smLog_costUB, smPows_costUB,
-        rNone_costUB, rInitPrin_costUB, letV_costUB, bindV_costUB, eCaseOpt_costUB, eAny_costUB,
-        gPrim_costUB, sBytes32_costUB, qX25519Base_costUB, qSigPkGen_costUB, litB_costUB,
-        natEq, v_costUB, Comp.costUB, Expr.costUB, List.length_nil, PNat.val_ofNat]; omega))
+  refine Nat.le_trans (Nat.add_le_add_right (dispatchKeyIndQ_online_costAt_le S B st q hq _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    (hNoFg _ _ hP1 (by nofg_costUB_simp [wrapSim2_costUB', initPrinGdh2B, peMk, pa2PrinTarget, pa2Up, rInitPrin_costUB, eCaseOpt_costUB, qSigPkGen_costUB]; omega))
     (hNoFg _ _ hP1 (by simp only [wrapNoFgArm, wrapBase2_costUB', smBase_costUB, letV_costUB, v_costUB, Expr.costUB]; omega))
-    (hNoFg _ _ hPP (by
-      simp only [wrapNoFgArm, wrapSim2_costUB', genSpkGdh2B, sbMk, buMk, stUpd, stMk, smUpd, smMk,
-        pa2SpkTarget, pa2V, smBase_costUB, smFgL_costUB, smRaw_costUB, smLog_costUB, smPows_costUB,
-        rNone_costUB, rBundle_costUB, letV_costUB, bindV_costUB, caseOptV_costUB,
-        eCaseOpt_costUB, eAny_costUB, eFind_costUB, gPrim_costUB,
-        sBytes32_costUB, sRandom64_costUB, qX25519Base_costUB, qSigSign_costUB, qKemKeyGen_costUB,
-        encEC_costUB, encKEM_costUB, u32OfNat_costUB, litB_costUB,
-        nat2Eq, natEq, v_costUB, Comp.costUB, Expr.costUB, List.length_nil, PNat.val_ofNat]; omega))
-    (hNoFg _ _ hPT (by
-      simp only [wrapNoFgArm, wrapSim2_costUB', genOpkGdh2B, oeMk, stUpd, stMk, smUpd, smMk,
-        pa2OpkMode, pa2OpkTarget, pa2V, smBase_costUB, smFgL_costUB, smRaw_costUB, smLog_costUB,
-        smPows_costUB, rNone_costUB, rPk_costUB, letV_costUB, bindV_costUB,
-        eCaseOpt_costUB, eAny_costUB, gPrim_costUB, sBytes32_costUB, qX25519Base_costUB, litB_costUB,
-        nat3Eq, nat2Eq, natEq, v_costUB, Comp.costUB, Expr.costUB, List.length_nil, PNat.val_ofNat]
-      omega))
-    (Nat.le_trans hS5 (by dsimp only [B]; omega))
-    (Nat.le_trans hS6 (by dsimp only [B]; omega))
-    (Nat.le_trans hS7 (by dsimp only [B]; omega))
-    (Nat.le_trans hS8 (by dsimp only [B]; omega))
+    (hNoFg _ _ hPP (by nofg_costUB_simp [wrapSim2_costUB', genSpkGdh2B, sbMk, buMk, pa2SpkTarget, pa2V, rBundle_costUB, caseOptV_costUB, eCaseOpt_costUB, eFind_costUB, sRandom64_costUB, qSigSign_costUB, qKemKeyGen_costUB, encEC_costUB, encKEM_costUB, u32OfNat_costUB, nat2Eq]; omega))
+    (hNoFg _ _ hPT (by nofg_costUB_simp [wrapSim2_costUB', genOpkGdh2B, oeMk, pa2OpkMode, pa2OpkTarget, pa2V, rPk_costUB, eCaseOpt_costUB, nat3Eq, nat2Eq]; omega))
+    (hS5.trans (by dsimp only [B]; omega)) (hS6.trans (by dsimp only [B]; omega))
+    (hS7.trans (by dsimp only [B]; omega)) (hS8.trans (by dsimp only [B]; omega))
     (hNoFg _ _ hPS (by simp only [wrapNoFgArm, wrapBase2_costUB', smBase_costUB, letV_costUB, v_costUB, Expr.costUB]; omega))
     (by simp only [atomicRNoneE, Comp.cost, Expr.cost, Expr.v1, B]; omega)
     (hNoFg _ _ hPS (by simp only [wrapNoFgArm, wrapBase2_costUB', smBase_costUB, letV_costUB, v_costUB, Expr.costUB]; omega))
@@ -974,15 +898,12 @@ theorem gdhShadowHandleAtomic_costAt_online_le {ι : Type} {T : OracleSpec ι} {
         27500 * min f.kOn S.N_sess_tot + 10 * bits S.N_dh + 56000 := by
   have hCodec : (pqKeyIndCodec S).codecCost = 64 := rfl
   have hd : S.N_dh = S.N_id + S.N_spk_tot + S.N_opk_tot + S.N_send_tot := rfl
-  have cSpk := bits_mono (show S.N_recv.min S.N_spk_tot ≤ S.N_dh from
-    le_trans (Nat.min_le_right _ _) (by omega))
-  have cOpk := bits_mono (show S.N_opk.min S.N_opk_tot ≤ S.N_dh from
-    le_trans (Nat.min_le_right _ _) (by omega))
+  have cSpk := bits_mono (show S.N_recv.min S.N_spk_tot ≤ S.N_dh from le_trans (Nat.min_le_right _ _) (by omega))
+  have cOpk := bits_mono (show S.N_opk.min S.N_opk_tot ≤ S.N_dh from le_trans (Nat.min_le_right _ _) (by omega))
   rcases sharedNoFgArms_costUB_le (paTy := paramsTy) f.kOn with ⟨hCor, hTst, hRev, hReg, hRSpk⟩
-  rcases payExprs_cost_le S (A := gdhShadowStateAtomicTy) S.N_send_opk S.N_opk with
-    ⟨hP1, hPP, hPT, hPS, hPI1, hPA1, hPV0⟩
-  rcases payExprs_cost_le S (A := gdhShadowStateAtomicTy) S.N_send_no_opk S.N_no_opk with
-    ⟨_, _, _, _, hPI2, hPA2, _⟩
+  rcases payExprs_cost_le S (A := gdhShadowStateAtomicTy) S.N_send_opk S.N_opk with ⟨hP1, hPP, hPT, hPS, hPI1, hPA1,
+      hPV0⟩
+  rcases payExprs_cost_le S (A := gdhShadowStateAtomicTy) S.N_send_no_opk S.N_no_opk with ⟨_, _, _, _, hPI2, hPA2, _⟩
   have hS5 := liftKind0SessArm_wrap_cost_le gl S (initPayToNatE S.N_send_opk S .v0)
     (fun pa sm bSt fgSh x => initiateGdhShadowB S f pa sm bSt fgSh true x)
     (initiateGdhShadowB_atomic_cost_le gl S f .zero .zero .zero .zero true (.succ .zero))
@@ -998,44 +919,19 @@ theorem gdhShadowHandleAtomic_costAt_online_le {ι : Type} {T : OracleSpec ι} {
   let B := 1336 * f.kFg + 12500 * f.kOn + 25500 * min f.kOn S.N_dh +
     27500 * min f.kOn S.N_sess_tot + 10 * bits S.N_dh + 55900
   have hNoFg : ∀ {qPayTy : PT} {PayAtomic : Ty pqAtomicSig}
-      (payE : Expr pqAtomicOps (PayAtomic :: [gdhShadowStateAtomicTy, (pqKeyIndCodec S).Q])
-        (embedTy qPayTy))
+      (payE : Expr pqAtomicOps (PayAtomic :: [gdhShadowStateAtomicTy, (pqKeyIndCodec S).Q]) (embedTy qPayTy))
       (arm : Comp pqxdhOps pqGapDhIface [gdhStateTy, qPayTy] (.prod keyIndRespTy gdhStateTy)),
       payE.cost ≤ 60 → arm.costUB ≤ 4000 * f.kOn + 3 * bits S.N_dh + 18000 →
-      (liftKind0NoFgArm gl S payE arm).cost ≤ B := by
-    intro _ _ payE arm hp ha; have hL := liftKind0NoFgArm_cost_le gl S payE arm; dsimp only [B]; omega
+        (liftKind0NoFgArm gl S payE arm).cost ≤ B :=
+    fun payE arm hp ha => by have hL := liftKind0NoFgArm_cost_le gl S payE arm; dsimp only [B]; omega
   dsimp only [gdhShadowHandleAtomic]
-  refine Nat.le_trans (Nat.add_le_add_right (dispatchKeyIndQ_online_costAt_le S B st q hq
-    _ _ _ _ _ _ _ _ _ _ _ _ _ _
-    (hNoFg _ _ hP1 (by
-      simp only [wrapNoFgArm, wrapSim_costUB, initPrinGdhB, peMk, stUpd, stMk, smUpd, smMk,
-        paPrinFlag_costUB, paPrinIdx_costUB, paUp_costUB,
-        smBase_costUB, smFgL_costUB, smRaw_costUB, smLog_costUB, smPows_costUB,
-        rNone_costUB, rInitPrin_costUB, letV_costUB, bindV_costUB, eAny_costUB,
-        gPrim_costUB, sBytes32_costUB, qX25519Base_costUB, qSigPkGen_costUB, litB_costUB,
-        natEq, v_costUB, Comp.costUB, Expr.costUB, List.length_nil, PNat.val_ofNat]; omega))
+  refine Nat.le_trans (Nat.add_le_add_right (dispatchKeyIndQ_online_costAt_le S B st q hq _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    (hNoFg _ _ hP1 (by nofg_costUB_simp [wrapSim_costUB, initPrinGdhB, peMk, paPrinFlag_costUB, paPrinIdx_costUB, paUp_costUB, rInitPrin_costUB, qSigPkGen_costUB]; omega))
     (hNoFg _ _ hP1 (by simp only [wrapNoFgArm, wrapBase_costUB, smBase_costUB, letV_costUB, v_costUB, Expr.costUB]; omega))
-    (hNoFg _ _ hPP (by
-      simp only [wrapNoFgArm, wrapSim_costUB, genSpkGdhB, spkFlatIdxE, mulRight,
-        sbMk, buMk, stUpd, stMk, smUpd, smMk, paSpkIdx_costUB, paV_costUB,
-        smBase_costUB, smFgL_costUB, smRaw_costUB, smLog_costUB, smPows_costUB,
-        rNone_costUB, rBundle_costUB, letV_costUB, bindV_costUB, caseOptV_costUB,
-        eAny_costUB, eFind_costUB, gPrim_costUB,
-        sBytes32_costUB, sRandom64_costUB, qX25519Base_costUB, qSigSign_costUB, qKemKeyGen_costUB,
-        encEC_costUB, encKEM_costUB, u32OfNat_costUB, litB_costUB,
-        nat2Eq, natEq, v_costUB, Comp.costUB, Expr.costUB, List.length_nil, PNat.val_ofNat]; omega))
-    (hNoFg _ _ hPT (by
-      simp only [wrapNoFgArm, wrapSim_costUB, genOpkGdhB, opkFlatIdxE, spkFlatIdxE, mulRight,
-        oeMk, stUpd, stMk, smUpd, smMk, paOpkMode_costUB, paOpkIdx_costUB, paV_costUB,
-        smBase_costUB, smFgL_costUB, smRaw_costUB, smLog_costUB,
-        smPows_costUB, rNone_costUB, rPk_costUB, letV_costUB, bindV_costUB,
-        eAny_costUB, gPrim_costUB, sBytes32_costUB, qX25519Base_costUB, litB_costUB,
-        nat3Eq, nat2Eq, natEq, v_costUB, Comp.costUB, Expr.costUB, List.length_nil, PNat.val_ofNat]
-      omega))
-    (Nat.le_trans hS5 (by dsimp only [B]; omega))
-    (Nat.le_trans hS6 (by dsimp only [B]; omega))
-    (Nat.le_trans hS7 (by dsimp only [B]; omega))
-    (Nat.le_trans hS8 (by dsimp only [B]; omega))
+    (hNoFg _ _ hPP (by nofg_costUB_simp [wrapSim_costUB, genSpkGdhB, spkFlatIdxE, mulRight, sbMk, buMk, paSpkIdx_costUB, paV_costUB, rBundle_costUB, caseOptV_costUB, eFind_costUB, sRandom64_costUB, qSigSign_costUB, qKemKeyGen_costUB, encEC_costUB, encKEM_costUB, u32OfNat_costUB, nat2Eq]; omega))
+    (hNoFg _ _ hPT (by nofg_costUB_simp [wrapSim_costUB, genOpkGdhB, opkFlatIdxE, spkFlatIdxE, mulRight, oeMk, paOpkMode_costUB, paOpkIdx_costUB, paV_costUB, rPk_costUB, nat3Eq, nat2Eq]; omega))
+    (hS5.trans (by dsimp only [B]; omega)) (hS6.trans (by dsimp only [B]; omega))
+    (hS7.trans (by dsimp only [B]; omega)) (hS8.trans (by dsimp only [B]; omega))
     (hNoFg _ _ hPS (by simp only [wrapNoFgArm, wrapBase_costUB, smBase_costUB, letV_costUB, v_costUB, Expr.costUB]; omega))
     (by simp only [atomicRNoneE, Comp.cost, Expr.cost, Expr.v1, B]; omega)
     (hNoFg _ _ hPS (by simp only [wrapNoFgArm, wrapBase_costUB, smBase_costUB, letV_costUB, v_costUB, Expr.costUB]; omega))

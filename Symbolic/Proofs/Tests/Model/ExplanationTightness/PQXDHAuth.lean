@@ -49,11 +49,8 @@ open DY.Libsignal.Composed.Security
 /-! ## Parameterized authentication predicates -/
 
 /-- `ResponderSessionAgreement` parameterized by the signed-prekey and one-time-prekey relations. -/
-def Thm8AgreementWith
-    (spkRel : Bytes → Bytes → Prop)
-    (opkRel : Option Bytes → Option Bytes → Prop)
-    (a : Participant) (spk pqpk : Bytes) (opk : Option Bytes)
-    (i : Nat) (tr : ExecTrace) : Prop :=
+def Thm8AgreementWith (spkRel : Bytes → Bytes → Prop) (opkRel : Option Bytes → Option Bytes → Prop)
+    (a : Participant) (spk pqpk : Bytes) (opk : Option Bytes) (i : Nat) (tr : ExecTrace) : Prop :=
   ∃ b' ikA' ikB' spk' opk' ek' ct' keys' j,
     tr.EventLoggedAt (PQXDHEvent.AliceDone a b' ikA' ikB' spk' pqpk opk' ek' ct' keys') j ∧
     j < i ∧
@@ -62,22 +59,17 @@ def Thm8AgreementWith
 
 def AuthenticationQueryWith
     (Agreement : Participant → Participant → Bytes → Bytes → Option Bytes → Nat → ExecTrace → Prop)
-    (Excuse : Participant → Participant → Bytes → Bytes → Nat → ExecTrace → Prop)
-    (tr : ExecTrace) : Prop :=
+    (Excuse : Participant → Participant → Bytes → Bytes → Nat → ExecTrace → Prop) (tr : ExecTrace) : Prop :=
   ∀ b a ikB ikA spk pqpk opk ek ct keys i,
     tr.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) i →
     Agreement b a spk pqpk opk i tr ∨
     Excuse b a ikA spk i tr
 
-def AuthenticationWith
-    (Agreement : Participant → Participant → Bytes → Bytes → Option Bytes → Nat → ExecTrace → Prop)
+def AuthenticationWith (Agreement : Participant → Participant → Bytes → Bytes → Option Bytes → Nat → ExecTrace → Prop)
     (Excuse : Participant → Participant → Bytes → Bytes → Nat → ExecTrace → Prop) : Prop :=
-  ∀ tr : ExecTrace, tr.Reachable reachability →
-    AuthenticationQueryWith Agreement Excuse tr
+  ∀ tr : ExecTrace, tr.Reachable reachability → AuthenticationQueryWith Agreement Excuse tr
 
-theorem thm8AgreementWith_real
-    (a : Participant) (spk pqpk : Bytes) (opk : Option Bytes)
-    (i : Nat) (tr : ExecTrace) :
+theorem thm8AgreementWith_real (a : Participant) (spk pqpk : Bytes) (opk : Option Bytes) (i : Nat) (tr : ExecTrace) :
     Thm8AgreementWith PQXDH.SameDHKey PQXDH.SameOPK a spk pqpk opk i tr ↔
       PQXDH.ResponderSessionAgreement a spk pqpk opk i tr :=
   Iff.rfl
@@ -92,8 +84,7 @@ theorem authenticationWith_real :
       Authentication :=
   Iff.rfl
 
-theorem authenticationWith_exists_thm8Case_iff :
-    AuthenticationWith (fun _ => PQXDH.ResponderSessionAgreement)
+theorem authenticationWith_exists_thm8Case_iff : AuthenticationWith (fun _ => PQXDH.ResponderSessionAgreement)
       (fun b a ikA spk i tr => ∃ k : Fin 3, Thm8Case b a ikA spk i tr k) ↔
       Authentication := by
   constructor
@@ -107,9 +98,7 @@ theorem authenticationWith_exists_thm8Case_iff :
 /-! ## Compromise-disjunct omissions -/
 
 /-- `HandshakeAuthWasCompromised` omitting branch `omitted` of `Thm8Case`. -/
-def Thm8ExcuseWithout
-    (omitted : Fin 3) (b a : Participant) (ikA spk : Bytes)
-    (i : Nat) (tr : ExecTrace) : Prop :=
+def Thm8ExcuseWithout (omitted : Fin 3) (b a : Participant) (ikA spk : Bytes) (i : Nat) (tr : ExecTrace) : Prop :=
   ∃ k : Fin 3, k ≠ omitted ∧ Thm8Case b a ikA spk i tr k
 
 def Authentication_withoutCase (omitted : Fin 3) : Prop :=
@@ -118,8 +107,7 @@ def Authentication_withoutCase (omitted : Fin 3) : Prop :=
 theorem not_Authentication_withoutCase_of_witness
     {omitted : Fin 3} {tr : ExecTrace}
     {b a : Participant} {ikB ikA spk pqpk : Bytes} {opk : Option Bytes}
-    {ek ct : Bytes} {keys : HandshakeKeys} {i : Nat}
-    (hReach : tr.Reachable reachability)
+    {ek ct : Bytes} {keys : HandshakeKeys} {i : Nat} (hReach : tr.Reachable reachability)
     (hBob : tr.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) i)
     (hNoAgree : ¬ PQXDH.ResponderSessionAgreement a spk pqpk opk i tr)
     (hNoOther : ∀ k : Fin 3, k ≠ omitted → ¬ Thm8Case b a ikA spk i tr k) :
@@ -148,8 +136,7 @@ theorem not_Authentication_withoutCase2 : ¬ Authentication_withoutCase 2 :=
 /-! ## Strict intended-peer agreement -/
 
 /-- `ResponderSessionAgreement` strengthened to require Alice's intended peer `b'` to equal `b`. -/
-def Thm8Agreement_strictPeer
-    (b a : Participant) (spk pqpk : Bytes) (opk : Option Bytes)
+def Thm8Agreement_strictPeer (b a : Participant) (spk pqpk : Bytes) (opk : Option Bytes)
     (i : Nat) (tr : ExecTrace) : Prop :=
   ∃ ikA' ikB' spk' opk' ek' ct' keys' j,
     tr.EventLoggedAt (PQXDHEvent.AliceDone a b ikA' ikB' spk' pqpk opk' ek' ct' keys') j ∧
@@ -157,8 +144,7 @@ def Thm8Agreement_strictPeer
     PQXDH.SameDHKey spk spk' ∧
     PQXDH.SameOPK opk opk'
 
-def Authentication_strictPeer : Prop :=
-  AuthenticationWith Thm8Agreement_strictPeer PQXDH.HandshakeAuthWasCompromised
+def Authentication_strictPeer : Prop := AuthenticationWith Thm8Agreement_strictPeer PQXDH.HandshakeAuthWasCompromised
 
 /-- Requiring strict intended-peer agreement `b' = b` falsifies `Authentication` via identity-key
 re-registration (`trAlias`). -/
@@ -173,8 +159,7 @@ theorem not_Authentication_strictPeer : ¬ Authentication_strictPeer := by
 /-! ## Exact byte equality on prekeys -/
 
 /-- `ResponderSessionAgreement` with `SameDHKey spk spk'` strengthened to `spk' = spk`. -/
-def Thm8Agreement_exactSPK
-    (a : Participant) (spk pqpk : Bytes) (opk : Option Bytes)
+def Thm8Agreement_exactSPK (a : Participant) (spk pqpk : Bytes) (opk : Option Bytes)
     (i : Nat) (tr : ExecTrace) : Prop :=
   ∃ b' ikA' ikB' spk' opk' ek' ct' keys' j,
     tr.EventLoggedAt (PQXDHEvent.AliceDone a b' ikA' ikB' spk' pqpk opk' ek' ct' keys') j ∧
@@ -182,8 +167,7 @@ def Thm8Agreement_exactSPK
     spk' = spk ∧
     PQXDH.SameOPK opk opk'
 
-theorem thm8Agreement_exactSPK_iff
-    (a : Participant) (spk pqpk : Bytes) (opk : Option Bytes)
+theorem thm8Agreement_exactSPK_iff (a : Participant) (spk pqpk : Bytes) (opk : Option Bytes)
     (i : Nat) (tr : ExecTrace) :
     Thm8Agreement_exactSPK a spk pqpk opk i tr ↔
       Thm8AgreementWith (fun s s' => s' = s) PQXDH.SameOPK a spk pqpk opk i tr :=
@@ -205,8 +189,7 @@ theorem not_Authentication_exactSPK : ¬ Authentication_exactSPK := by
   · exact r3aTrace_no_thm8Excuse hExc
 
 /-- `ResponderSessionAgreement` with `SameOPK opk opk'` strengthened to `opk' = opk`. -/
-def Thm8Agreement_exactOPK
-    (a : Participant) (spk pqpk : Bytes) (opk : Option Bytes)
+def Thm8Agreement_exactOPK (a : Participant) (spk pqpk : Bytes) (opk : Option Bytes)
     (i : Nat) (tr : ExecTrace) : Prop :=
   ∃ b' ikA' ikB' spk' opk' ek' ct' keys' j,
     tr.EventLoggedAt (PQXDHEvent.AliceDone a b' ikA' ikB' spk' pqpk opk' ek' ct' keys') j ∧
@@ -214,8 +197,7 @@ def Thm8Agreement_exactOPK
     PQXDH.SameDHKey spk spk' ∧
     opk' = opk
 
-theorem thm8Agreement_exactOPK_iff
-    (a : Participant) (spk pqpk : Bytes) (opk : Option Bytes)
+theorem thm8Agreement_exactOPK_iff (a : Participant) (spk pqpk : Bytes) (opk : Option Bytes)
     (i : Nat) (tr : ExecTrace) :
     Thm8Agreement_exactOPK a spk pqpk opk i tr ↔
       Thm8AgreementWith PQXDH.SameDHKey (fun o o' => o' = o) a spk pqpk opk i tr :=

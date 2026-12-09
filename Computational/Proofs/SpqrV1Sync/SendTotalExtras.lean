@@ -96,7 +96,9 @@ theorem topStateW_length_lt (F : ShaCompress) (K : MlKem) {bytes : Bytes} {w : T
     rcases hw.htop.hch with h | ⟨h, -, -⟩
     · rw [h]
       dsimp only [Option.map, optRaw]
-      have hroot : w.chE.nextRoot.length = 32 := by rw [hw.htop.hok.hroot]; simp
+      have hroot : w.chE.nextRoot.length = 32 := by
+        rw [hw.htop.hok.hroot]
+        simp
       have hlen := hw.htop.hok.hlen
       have hcur := hw.htop.hcur
       have hsendEp := hw.htop.hsendEp
@@ -122,7 +124,8 @@ theorem topStateW_length_lt (F : ShaCompress) (K : MlKem) {bytes : Bytes} {w : T
         rfl
       rw [heq, hroot]
       omega
-    · rw [h]; exact Nat.zero_le _
+    · rw [h]
+      exact Nat.zero_le _
   have hbraid : rawV1State w.st.into_pb ≤ 2 ^ 40 := st_bSize F w.st hw.hbok
   have hauth := hw.hauth
   omega
@@ -249,6 +252,129 @@ theorem sendAfterStates_err_of_sendKey_err (F : ShaCompress) (K : MlKem) (authKe
         hslt, hvnE, hadd, he_ne0, hsk, SpqrApiResult.ofError, SpqrApiResult.ofChainPanic,
         SpqrApiResult.ofChainResult, SpqrApiError.ofChainError, bind, Except.bind, pure, Except.pure]
 
+theorem topStateW_send_step (F : ShaCompress) (K : MlKem) {bytes tape bytes' : Bytes}
+    {salt : Salt} {msg : Bytes} {w : TopWitness F} (hw : TopStateW F K bytes w)
+    (hsend : (spqrV1 F K).send bytes tape = some (bytes', salt, msg)) :
+    ∃ (m : Msg) (key : Option EpochSecret) (st' : St F) (tape' : Bytes)
+      (secret' : ℕ → Bytes) (chain1 chain2 : Chain),
+      w.st.send K tape = .ok (⟨m, key, st'⟩, tape') ∧
+      (match key with
+       | some es => w.chE.addEpoch (spqrHkdfWith F) es
+       | none => .ok w.chE) = .ok chain1 ∧
+      chain1.sendKey (spqrHkdfWith F) (m.epoch - 1#64) =
+        .ok (chain2, BitVec.ofNat 32 (w.sendCtr (w.st.epoch.toNat - 1) + 1),
+          keyAt F (seedAt F w.authKey secret' w.dir (w.st.epoch.toNat - 1))
+            (w.sendCtr (w.st.epoch.toNat - 1))) ∧
+      let w' : TopWitness F :=
+        ⟨w.authKey, w.dir, secret', st', w.st.epoch.toNat - 1,
+          Function.update w.sendCtr (w.st.epoch.toNat - 1) (w.sendCtr (w.st.epoch.toNat - 1) + 1),
+          w.recvSet, w.vn?, some chain2, chain2⟩
+      TopStateW F K bytes' w' ∧
+      w.chE.currentEpoch.toNat ≤ w'.chE.currentEpoch.toNat ∧
+      (∀ e ≤ w.chE.currentEpoch.toNat,
+        seedAt F w'.authKey w'.secret w'.dir.switch e =
+          seedAt F w.authKey w.secret w.dir.switch e) := by
+  have hsize' : (topBytes F K w.st w.vn? w.ch?).length < 2 ^ 64 :=
+    hw.htop.hbytes ▸ topStateW_length_lt F K hw
+  have hcodec : States.from_pb spqrPolyApi (spqrAuthApi F) w.st.into_pb = .ok w.st :=
+    st_bCodec F w.st hw.hbok
+  rcases hsendB : w.st.send K tape with err | ⟨⟨m, key, st'⟩, tape'⟩
+  · exfalso
+    rw [spqrV1_eq, toSpqrModel] at hsend
+    dsimp only at hsend
+    rw [hw.htop.hbytes] at hsend
+    unfold LibsignalSpqrV1.send at hsend
+    rw [decodeState_topBytes F K w.st w.vn? w.ch? hsize'] at hsend
+    rcases err with e | p <;> simp [topPb, spqrDeps, hcodec, liftStatesResult, hsendB] at hsend
+  · have hep_pos : 1 ≤ w.st.epoch.toNat := by
+      have := hw.htop.hsendLe
+      omega
+    obtain ⟨hm_ep, hst'_ep, -, -⟩ := send_facts F K w.st st' tape tape' m key hsendB
+    have htop := send_topBytes F K w.st st' w.vn? w.ch? tape tape' m key hsize' hcodec hsendB
+    let secret' : ℕ → Bytes := match key with
+      | none => w.secret
+      | some es => Function.update w.secret (chainCur w.st + 1) es.secret
+    have hsec_eq : ∀ e, 1 ≤ e → e ≤ w.chE.currentEpoch.toNat → secret' e = w.secret e := by
+      intro e _ he
+      have hcur := hw.htop.hcur
+      cases key with | none => rfl | some _ => exact Function.update_of_ne (by omega) _ _
+    have hok' := chainOk_congr F w.authKey w.dir w.secret secret' w.sendCtr w.recvSet w.chE hw.htop.hok hsec_eq
+    have hsec : ∀ es, key = some es → es.secret = secret' es.epoch.toNat := by
+      rintro es rfl
+      obtain ⟨hes_ep, -⟩ := chainCur_send_key F K w.st st' tape tape' m es hep_pos hsendB
+      change es.secret = Function.update w.secret (chainCur w.st + 1) es.secret es.epoch.toNat
+      rw [hes_ep, Function.update_self]
+    obtain ⟨chain1, hadd, hok1, hcur1, hsend1, hle1⟩ :=
+      tsnd_send_addEpoch F K w.authKey w.dir secret' w.st st' w.sendCtr w.recvSet w.chE hok'
+        hw.htop.hcur hep_pos tape tape' m key hsendB hsec
+    have he_ne0 : (m.epoch == 0#64) = false := by
+      rw [beq_eq_false_iff_ne]
+      intro h0
+      have : m.epoch.toNat = 0 :=
+        congrArg BitVec.toNat h0; rw [hm_ep] at this; omega
+    have hebv_nat : (m.epoch - 1#64).toNat = w.st.epoch.toNat - 1 := by
+      rw [hm_ep, BitVec.toNat_sub_of_le hep_pos]
+      rfl
+    have hlo : chain1.sendEpoch.toNat ≤ (m.epoch - 1#64).toNat := by
+      rw [hsend1, hw.htop.hsendEp, hebv_nat]; have := hw.htop.hsendLe; omega
+    have hhi : (m.epoch - 1#64).toNat ≤ chain1.currentEpoch.toNat := by
+      rw [hebv_nat]
+      exact (epoch_sub_one_le_chainCur w.st).trans hle1
+    have hctr_lt : w.sendCtr (m.epoch - 1#64).toNat + 1 < 2 ^ 32 := by
+      by_contra hge
+      have herr :=
+        sendKey_err_of_ge F w.authKey w.dir secret' w.sendCtr w.recvSet chain1 hok1 (m.epoch - 1#64) hlo hhi hge
+      have hafter := sendAfterStates_err_of_sendKey_err F K w.authKey w.dir secret' w.st st'
+        w.sendCtr w.recvSet w.vn? w.ch? w.chE chain1 hw.htop.hch hok' m key hadd he_ne0 herr
+      rw [spqrV1_eq, toSpqrModel] at hsend
+      dsimp only at hsend
+      rw [hw.htop.hbytes, htop, hafter] at hsend
+      nomatch hsend
+    obtain ⟨chain2, hsk, hcur2, hsend2, hok2⟩ :=
+      sendKey_ok F w.authKey w.dir secret' w.sendCtr w.recvSet chain1 hok1 (m.epoch - 1#64) hlo hhi hctr_lt
+    rw [hebv_nat] at hsk hok2
+    have hafter := tsnd_sendAfterStates_ok F K w.authKey w.dir secret' w.st st' w.sendCtr w.recvSet
+      w.vn? w.ch? w.chE chain1 chain2 hw.htop.hch hok' m key hadd he_ne0
+      (BitVec.ofNat 32 (w.sendCtr (w.st.epoch.toNat - 1) + 1))
+      (w.sendCtr (w.st.epoch.toNat - 1)) (seedAt F w.authKey secret' w.dir (w.st.epoch.toNat - 1)) hsk
+    rw [spqrV1_eq, toSpqrModel] at hsend
+    dsimp only at hsend
+    rw [hw.htop.hbytes, htop, hafter] at hsend
+    dsimp only at hsend
+    rw [tsnd_messageKeyToSalt_keyAt] at hsend
+    simp only [Option.some.injEq, Prod.mk.injEq] at hsend
+    obtain ⟨hbytes', -, -⟩ := hsend
+    have hsp1 := tsnd_addEpoch_opt (spqrHkdfWith F) w.chE chain1 key hw.htop.hsendPrev hadd
+    have hsmall1 : RecvSmall chain1 := by
+      cases key with
+      | none =>
+        cases hadd
+        exact hw.hsmall
+      | some es => exact st_recvSmallAdd (spqrHkdfWith F) w.chE chain1 es hw.hsmall hadd
+    refine ⟨m, key, st', tape', secret', chain1, chain2, rfl, hadd, hsk, ?_, ?_, ?_⟩
+    · exact
+        { htop :=
+            { hbytes := hbytes'.symm, hvn := hw.htop.hvn, hch := .inl rfl, hok := hok2
+              hcur := by rw [hcur2, hcur1]
+              hsendEp := by rw [hsend2, hebv_nat]
+              hsendLe := by
+                dsimp only
+                rw [hst'_ep]
+                omega
+              hsendPrev := sendKey_sendPrevNil (spqrHkdfWith F) chain1 chain2 _ _ hsp1 hsk }
+          hauth := hw.hauth
+          hbok := st_bSendClosed F K st_encNew st_encNext w.st st' tape tape' m key hw.hbok hsendB
+          hphi := by
+            dsimp only [phiB]
+            rw [hst'_ep]
+            split <;> omega
+          hsmall := st_recvSmallSend (spqrHkdfWith F) chain1 chain2 _ _ hsmall1 hsk }
+    · dsimp only
+      rw [hcur2, hw.htop.hcur]
+      exact hle1
+    · intro e he
+      exact seedAt_congr F w.authKey w.secret secret' w.dir.switch e (fun i h1 hi => hsec_eq i h1 (hi.trans he))
+
 theorem topStateW_send (F : ShaCompress) (K : MlKem) {bytes bytes' : Bytes} {r : BitVec 512}
     {salt : Salt} {msg : Bytes} {w : TopWitness F} (hw : TopStateW F K bytes w)
     (hsend : (spqrV1SessionUniformCoins F K).send bytes r = some (bytes', salt, msg)) :
@@ -260,122 +386,8 @@ theorem topStateW_send (F : ShaCompress) (K : MlKem) {bytes bytes' : Bytes} {r :
       (∀ e ≤ w.chE.currentEpoch.toNat,
         seedAt F w'.authKey w'.secret w'.dir.switch e =
           seedAt F w.authKey w.secret w.dir.switch e) := by
-  have hsize : bytes.length < 2 ^ 64 := topStateW_length_lt F K hw
-  have hsize' : (topBytes F K w.st w.vn? w.ch?).length < 2 ^ 64 := hw.htop.hbytes ▸ hsize
-  have hcodec : States.from_pb spqrPolyApi (spqrAuthApi F) w.st.into_pb = .ok w.st :=
-    st_bCodec F w.st hw.hbok
-  let tape := coinBytes r
-  rcases hsendB : w.st.send K tape with err | ⟨⟨m, key, st'⟩, tape'⟩
-  · exfalso
-    change (spqrV1 F K).send bytes tape = some (bytes', salt, msg) at hsend
-    rw [spqrV1_eq, toSpqrModel] at hsend
-    dsimp only at hsend
-    rw [hw.htop.hbytes] at hsend
-    unfold LibsignalSpqrV1.send at hsend
-    rw [decodeState_topBytes F K w.st w.vn? w.ch? hsize'] at hsend
-    rcases err with e | p <;> simp [topPb, spqrDeps, hcodec, liftStatesResult, hsendB] at hsend
-  · have hep_pos : 1 ≤ w.st.epoch.toNat := by have := hw.htop.hsendLe; omega
-    obtain ⟨hm_ep, hst'_ep, -, -⟩ := send_facts F K w.st st' tape tape' m key hsendB
-    have htop := send_topBytes F K w.st st' w.vn? w.ch? tape tape' m key hsize' hcodec hsendB
-    let secret' : ℕ → Bytes :=
-      match key with
-      | none => w.secret
-      | some es => Function.update w.secret (chainCur w.st + 1) es.secret
-    have hsec_eq : ∀ e, 1 ≤ e → e ≤ w.chE.currentEpoch.toNat → secret' e = w.secret e := by
-      intro e _ he
-      have hcur := hw.htop.hcur
-      cases key with
-      | none => rfl
-      | some es => exact Function.update_of_ne (by omega) _ _
-    have hok' : ChainOk F w.authKey w.dir secret' w.sendCtr w.recvSet w.chE :=
-      chainOk_congr F w.authKey w.dir w.secret secret' w.sendCtr w.recvSet w.chE hw.htop.hok hsec_eq
-    have hsec : ∀ es, key = some es → es.secret = secret' es.epoch.toNat := by
-      intro es hk
-      subst hk
-      obtain ⟨hes_ep, -⟩ := chainCur_send_key F K w.st st' tape tape' m es hep_pos hsendB
-      change es.secret = Function.update w.secret (chainCur w.st + 1) es.secret es.epoch.toNat
-      rw [hes_ep, Function.update_self]
-    obtain ⟨chain1, hadd, hok1, hcur1, hsend1, hle1⟩ :=
-      tsnd_send_addEpoch F K w.authKey w.dir secret' w.st st' w.sendCtr w.recvSet w.chE hok'
-        hw.htop.hcur hep_pos tape tape' m key hsendB hsec
-    have he_ne0 : (m.epoch == 0#64) = false := by
-      rw [beq_eq_false_iff_ne]
-      intro h0
-      have : m.epoch.toNat = 0 := congrArg BitVec.toNat h0
-      rw [hm_ep] at this
-      omega
-    have hebv_nat : (m.epoch - 1#64).toNat = w.st.epoch.toNat - 1 := by
-      rw [hm_ep, BitVec.toNat_sub_of_le]
-      · rfl
-      · show 1 ≤ w.st.epoch.toNat
-        exact hep_pos
-    have hlo : chain1.sendEpoch.toNat ≤ (m.epoch - 1#64).toNat := by
-      rw [hsend1, hw.htop.hsendEp, hebv_nat]
-      have := hw.htop.hsendLe
-      omega
-    have hhi : (m.epoch - 1#64).toNat ≤ chain1.currentEpoch.toNat := by
-      rw [hebv_nat]
-      exact (epoch_sub_one_le_chainCur w.st).trans hle1
-    have hctr_lt : w.sendCtr (m.epoch - 1#64).toNat + 1 < 2 ^ 32 := by
-      by_contra hge
-      have herr := sendKey_err_of_ge F w.authKey w.dir secret' w.sendCtr w.recvSet chain1 hok1
-        (m.epoch - 1#64) hlo hhi hge
-      have hafter := sendAfterStates_err_of_sendKey_err F K w.authKey w.dir secret' w.st st'
-        w.sendCtr w.recvSet w.vn? w.ch? w.chE chain1 hw.htop.hch hok' m key hadd he_ne0 herr
-      change (spqrV1 F K).send bytes tape = some (bytes', salt, msg) at hsend
-      rw [spqrV1_eq, toSpqrModel] at hsend
-      dsimp only at hsend
-      rw [hw.htop.hbytes, htop, hafter] at hsend
-      nomatch hsend
-    obtain ⟨chain2, hsk, hcur2, hsend2, hok2⟩ :=
-      sendKey_ok F w.authKey w.dir secret' w.sendCtr w.recvSet chain1 hok1 (m.epoch - 1#64)
-        hlo hhi hctr_lt
-    rw [hebv_nat] at hsk hok2
-    have hafter := tsnd_sendAfterStates_ok F K w.authKey w.dir secret' w.st st' w.sendCtr w.recvSet
-      w.vn? w.ch? w.chE chain1 chain2 hw.htop.hch hok' m key hadd he_ne0
-      (BitVec.ofNat 32 (w.sendCtr (w.st.epoch.toNat - 1) + 1))
-      (w.sendCtr (w.st.epoch.toNat - 1))
-      (seedAt F w.authKey secret' w.dir (w.st.epoch.toNat - 1)) hsk
-    change (spqrV1 F K).send bytes tape = some (bytes', salt, msg) at hsend
-    rw [spqrV1_eq, toSpqrModel] at hsend
-    dsimp only at hsend
-    rw [hw.htop.hbytes, htop, hafter] at hsend
-    dsimp only at hsend
-    rw [tsnd_messageKeyToSalt_keyAt] at hsend
-    simp only [Option.some.injEq, Prod.mk.injEq] at hsend
-    obtain ⟨hbytes', -, -⟩ := hsend
-    have hsp1 := tsnd_addEpoch_opt (spqrHkdfWith F) w.chE chain1 key hw.htop.hsendPrev hadd
-    have hsmall1 : RecvSmall chain1 := by
-      cases key with
-      | none => cases hadd; exact hw.hsmall
-      | some es => exact st_recvSmallAdd (spqrHkdfWith F) w.chE chain1 es hw.hsmall hadd
-    have hSC := st_bSendClosed F K st_encNew st_encNext
-    refine ⟨⟨w.authKey, w.dir, secret', st', w.st.epoch.toNat - 1,
-      Function.update w.sendCtr (w.st.epoch.toNat - 1) (w.sendCtr (w.st.epoch.toNat - 1) + 1),
-      w.recvSet, w.vn?, some chain2, chain2⟩, ?_, rfl, rfl, ?_, ?_⟩
-    · refine
-        { htop :=
-            { hbytes := hbytes'.symm
-              hvn := hw.htop.hvn
-              hch := .inl rfl
-              hok := hok2
-              hcur := by rw [hcur2, hcur1]
-              hsendEp := by rw [hsend2, hebv_nat]
-              hsendLe := by dsimp only; rw [hst'_ep]; omega
-              hsendPrev := sendKey_sendPrevNil (spqrHkdfWith F) chain1 chain2 _ _ hsp1 hsk }
-          hauth := hw.hauth
-          hbok := hSC w.st st' tape tape' m key hw.hbok hsendB
-          hphi := by
-            dsimp only [phiB]
-            rw [hst'_ep]
-            split <;> omega
-          hsmall := st_recvSmallSend (spqrHkdfWith F) chain1 chain2 _ _ hsmall1 hsk }
-    · dsimp only
-      rw [hcur2, hw.htop.hcur]
-      exact hle1
-    · intro e he
-      exact seedAt_congr F w.authKey w.secret secret' w.dir.switch e
-        (fun i h1 hi => hsec_eq i h1 (hi.trans he))
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, hw', hcur, hseed⟩ := topStateW_send_step F K hw hsend
+  exact ⟨_, hw', rfl, rfl, hcur, hseed⟩
 
 /-! ## Receive-salt evaluation and `SpqrReachFrom` preservation -/
 
@@ -396,7 +408,9 @@ private theorem message_deserialize_epoch (P : PolyApi) (ep : Epoch) (rem : Byte
   · cases h
   · dsimp only [Message.deserialize] at h
     cases hmt : MessageType.tryFromU8 b0 with
-    | none => rw [hmt] at h; cases h
+    | none =>
+      rw [hmt] at h
+      cases h
     | some mt =>
       rw [hmt] at h
       dsimp only [bind, Except.bind, pure, Except.pure] at h
@@ -441,14 +455,18 @@ private theorem recvKey_eval (F : ShaCompress) (authKey : Bytes) (dir : Directio
   · simp only [Bool.not_eq_true] at hzero
     simp only [hzero, Bool.false_eq_true, ↓reduceIte] at hrecv
     cases hep : ch.epochIdx e with
-    | error _ => rw [hep] at hrecv; nomatch hrecv
+    | error _ =>
+      rw [hep] at hrecv
+      nomatch hrecv
     | ok epochIndex =>
       obtain ⟨hlo, hhi, rfl⟩ := crcv_epochIdx_eq h.hsend_le h.hlen hep
       obtain ⟨link, hlink, hrecvD⟩ := h.hrecvDir e.toNat hlo hhi
       rw [hep] at hrecv
       simp only [ChainResult.ofError, bind, Except.bind, hlink] at hrecv
       cases hkey : link.recv.key (spqrHkdfWith F) idx ch.params with
-      | error _ => rw [hkey] at hrecv; nomatch hrecv
+      | error _ =>
+        rw [hkey] at hrecv
+        nomatch hrecv
       | ok p =>
         rcases p with ⟨recv', out'⟩
         rw [hkey] at hrecv
@@ -485,8 +503,8 @@ private theorem recv_addEpoch_explicit (F : ShaCompress) (K : MlKem) (authKey : 
     (hrecvB : st.recv K m = .ok { key := key, state := st' }) :
     ∃ chain1 : Chain,
       (match key with
-       | some es => SpqrApiResult.ofChainPanic (chE.addEpoch (spqrHkdfWith F) es)
-       | none => pure chE) = .ok chain1 ∧
+       | some es => chE.addEpoch (spqrHkdfWith F) es
+       | none => .ok chE) = .ok chain1 ∧
       ChainOk F authKey dir (addEpochSecret secret chE.currentEpoch.toNat key)
         sendCtr recvSet chain1 ∧
       chain1.currentEpoch.toNat = chainCur st' ∧
@@ -501,21 +519,273 @@ private theorem recv_addEpoch_explicit (F : ShaCompress) (K : MlKem) (authKey : 
   | some es =>
     obtain ⟨hes_ep, hc'⟩ := chainCur_recv_key F K st st' m es hep_pos hrecvB
     have hep : es.epoch.toNat = chE.currentEpoch.toNat + 1 := by omega
-    have hok1 : ChainOk F authKey dir
-        (addEpochSecret secret chE.currentEpoch.toNat (some es)) sendCtr recvSet chE :=
-      chainOk_congr F authKey dir secret _ sendCtr recvSet chE hok
-        (fun _ _ he => Function.update_of_ne (by omega) _ _)
-    have hsec1 : es.secret =
-        addEpochSecret secret chE.currentEpoch.toNat (some es) (chE.currentEpoch.toNat + 1) :=
+    have hok1 := chainOk_congr F authKey dir secret
+      (addEpochSecret secret chE.currentEpoch.toNat (some es)) sendCtr recvSet chE hok
+      (fun _ _ he => Function.update_of_ne (by omega) _ _)
+    have hsec1 : es.secret = addEpochSecret secret chE.currentEpoch.toNat (some es) (chE.currentEpoch.toNat + 1) :=
       (Function.update_self (chE.currentEpoch.toNat + 1) es.secret secret).symm
-    obtain ⟨ch1, hadd, hcur1, hsend1, hok'⟩ :=
-      addEpoch_ok F authKey dir _ sendCtr recvSet chE hok1 es hep hsec1
-    refine ⟨ch1, ?_, hok', ?_, hsend1, ?_,
+    obtain ⟨ch1, hadd, hcur1, hsend1, hok'⟩ := addEpoch_ok F authKey dir _ sendCtr recvSet chE hok1 es hep hsec1
+    exact ⟨ch1, hadd, hok', by rw [hcur1, hes_ep, hc'], hsend1, by rw [hcur1, hes_ep]; omega,
       st_recvSmallAdd (spqrHkdfWith F) chE ch1 es hsmall hadd,
       addEpoch_sendPrevNil (spqrHkdfWith F) chE ch1 es hsp hadd⟩
-    · simp [hadd, SpqrApiResult.ofChainPanic]
-    · rw [hcur1, hes_ep, hc']
-    · rw [hcur1, hes_ep]; omega
+
+theorem topStateW_recv_step (F : ShaCompress) (K : MlKem) {bytes msg bytes' : Bytes} {salt : Salt}
+    {w : TopWitness F} (hw : TopStateW F K bytes w)
+    (hrecv : (spqrV1 F K).recv bytes msg = .ok (bytes', salt)) :
+    ∃ (pre : MsgPreamble) (w' : TopWitness F),
+      msgPreamble msg = .ok pre ∧
+      msgChainEpoch pre ≤ w.chE.currentEpoch.toNat ∧
+      salt = evalSaltFromSeed F pre
+        (seedAt F w.authKey w.secret w.dir.switch (msgChainEpoch pre)) ∧
+      TopStateW F K bytes' w' ∧
+      w'.authKey = w.authKey ∧
+      w'.dir = w.dir ∧
+      w.chE.currentEpoch.toNat ≤ w'.chE.currentEpoch.toNat ∧
+      (∀ e ≤ w.chE.currentEpoch.toNat,
+        seedAt F w'.authKey w'.secret w'.dir.switch e =
+          seedAt F w.authKey w.secret w.dir.switch e) ∧
+      ((∃ (m : Msg) (key : Option EpochSecret) (chain1 : Chain) (msgKey : Bytes),
+          w.st.recv K m = .ok { key := key, state := w'.st } ∧
+          (match key with
+           | some es => w.chE.addEpoch (spqrHkdfWith F) es
+           | none => .ok w.chE) = .ok chain1 ∧
+          ChainOk F w.authKey w.dir w'.secret w.sendCtr w.recvSet chain1 ∧
+          chain1.recvKey (spqrHkdfWith F) (pre.epoch - 1#64) pre.index = .ok (w'.chE, msgKey)) ∨
+       (∃ (rawKey : Bytes),
+          w'.st = w.st ∧ w'.secret = w.secret ∧
+          w.chE.recvKey (spqrHkdfWith F) 0#64 pre.index = .ok (w'.chE, rawKey))) := by
+  have hsize := topStateW_length_lt F K hw
+  have htop := hw.htop
+  have hCR : ChainRecvStmt F := st_chainRecv F (st_recvDir F) (st_recvPrev F)
+  have hBC : BCodecStmt F := st_bCodec F
+  have hPhi : BPhiStmt F K := st_bPhi F K
+  have hEk : BRecvEkStmt F K := st_bRecvEk F K st_decFresh st_decAdd st_decMsg st_encNew
+  have hCt : BRecvCtStmt F K := st_bRecvCt F K st_decFresh st_decAdd st_decMsg st_encNew
+  rw [spqrV1_eq] at hrecv
+  dsimp only [toSpqrModel] at hrecv
+  cases hr : LibsignalSpqrV1.recv (spqrDeps F K) (spqrHkdfWith F) bytes msg with
+  | error e =>
+    rw [hr] at hrecv
+    cases e <;> contradiction
+  | ok r =>
+    rw [hr] at hrecv; dsimp only at hrecv
+    cases hs : recvKeyToSalt? r.key with
+    | none =>
+      rw [hs] at hrecv
+      contradiction
+    | some s =>
+      rw [hs] at hrecv; cases hrecv
+      have hsize' : (topBytes F K w.st w.vn? w.ch?).length < 2 ^ 64 := htop.hbytes ▸ hsize
+      rw [htop.hbytes] at hr
+      cases hpre : msgPreamble msg with
+      | error _ =>
+        unfold LibsignalSpqrV1.recv at hr
+        simp [hpre, SpqrApiResult.ofError, bind, Except.bind] at hr
+      | ok pre =>
+        by_cases hver : pre.version = 1#8
+        · rw [recv_topBytes F K w.authKey w.dir w.st w.vn? w.ch? msg pre hsize' htop.hvn hpre hver] at hr
+          have hep_pos : 1 ≤ w.st.epoch.toNat := partyTop_epoch_pos ⟨w.vn?, w.ch?, w.chE, htop⟩
+          unfold recvEqual at hr
+          cases hdes : (spqrDeps F K).msgDeserialize pre.epoch pre.remaining with
+          | error _ =>
+            rw [hdes] at hr
+            contradiction
+          | ok m =>
+            rw [hdes, treq_spqrDeps_statesFromPb F K w.st (hBC w.st hw.hbok)] at hr
+            dsimp [bind, Except.bind] at hr
+            cases hsr : (spqrDeps F K).statesRecv w.st m with
+            | error _ =>
+              rw [hsr] at hr
+              contradiction
+            | ok ks =>
+              rcases ks with ⟨key, st'⟩
+              rw [hsr] at hr
+              dsimp [bind, Except.bind] at hr
+              have hrecvB := treq_statesRecv_ok F K w.st st' m key hsr
+              split_ifs at hr with hep0
+              have hcf := st_chainFrom_ok F w.authKey w.dir w.secret w.sendCtr w.recvSet
+                w.vn? w.ch? w.chE htop.hch htop.hok
+              let secret1 : ℕ → Bytes := addEpochSecret w.secret w.chE.currentEpoch.toNat key
+              have hsec_eq : ∀ e, 1 ≤ e → e ≤ w.chE.currentEpoch.toNat → secret1 e = w.secret e := by
+                intro e _ he; cases key with | none => rfl | some _ => exact Function.update_of_ne (by omega) _ _
+              obtain ⟨chain1, hadd, hok1, hcur1, hsend1, hle_cur1, hsmall1, hsp1⟩ :=
+                recv_addEpoch_explicit F K w.authKey w.dir w.secret w.st st'
+                  w.sendCtr w.recvSet w.chE htop.hok htop.hcur hep_pos hw.hsmall htop.hsendPrev m key hrecvB
+              rw [hcf] at hr
+              obtain ⟨chain2, msgKey, hrk, rfl⟩ :
+                  ∃ chain2 msgKey,
+                    chain1.recvKey (spqrHkdfWith F) (pre.epoch - 1#64) pre.index = .ok (chain2, msgKey) ∧
+                    r = { state := (spqrDeps F K).encodeState
+                            { inner := some ((spqrDeps F K).statesIntoPb st'),
+                              versionNegotiation := none, chain := some chain2.intoPb },
+                          key := if msgKey.isEmpty then none else some msgKey } := by
+                cases key with
+                | none =>
+                  cases hadd
+                  dsimp [SpqrApiResult.ofError, SpqrApiResult.ofChainResult, pure, Except.pure, bind, Except.bind] at hr
+                  cases hrk : w.chE.recvKey (spqrHkdfWith F) (pre.epoch - 1#64) pre.index with
+                  | error _ =>
+                    rw [hrk] at hr
+                    contradiction
+                  | ok cm =>
+                    rw [hrk] at hr
+                    cases hr
+                    exact ⟨cm.1, cm.2, rfl, rfl⟩
+                | some _ =>
+                  dsimp [SpqrApiResult.ofError, SpqrApiResult.ofChainPanic, SpqrApiResult.ofChainResult,
+                    bind, Except.bind] at hr
+                  dsimp only at hadd
+                  rw [hadd] at hr
+                  dsimp at hr
+                  cases hrk : chain1.recvKey (spqrHkdfWith F) (pre.epoch - 1#64) pre.index with
+                  | error _ =>
+                    rw [hrk] at hr
+                    contradiction
+                  | ok cm =>
+                    rw [hrk] at hr
+                    cases hr
+                    exact ⟨cm.1, cm.2, rfl, rfl⟩
+              obtain ⟨recvSet', hok2, hsmall2, hcur2, hsend2⟩ :=
+                hCR w.authKey w.dir secret1 w.sendCtr w.recvSet chain1 chain2
+                  (pre.epoch - 1#64) pre.index msgKey hok1 hsmall1 hrk
+              obtain ⟨hle_ch1, hkey_eval⟩ :=
+                recvKey_eval F w.authKey w.dir secret1 w.sendCtr w.recvSet chain1 chain2
+                  (pre.epoch - 1#64) pre.index msgKey hok1 hrk
+              have hmce : msgChainEpoch pre = (pre.epoch - 1#64).toNat := by simp [msgChainEpoch, hver]
+              have hmce_le : msgChainEpoch pre ≤ w.chE.currentEpoch.toNat := by
+                rw [hmce]
+                cases key with
+                | none =>
+                  cases hadd
+                  exact hle_ch1
+                | some es =>
+                  obtain ⟨-, hk⟩ := recv_facts F K w.st st' m (some es) hrecvB
+                  rcases hk with ⟨h1, -⟩ | ⟨_, _, _, _, hk_false, _⟩
+                  · exact absurd h1 (by simp)
+                  · have hm_le := recv_epoch_le_of_keyedB_false F K w.st m _ hk_false hrecvB
+                    have hm_eq := msgDeserialize_epoch F K pre.epoch pre.remaining m hdes
+                    have hep_pos' : 1 ≤ pre.epoch.toNat := by
+                      simp only [beq_iff_eq] at hep0
+                      have : pre.epoch.toNat ≠ 0 := fun h => hep0 (BitVec.eq_of_toNat_eq h)
+                      omega
+                    have hsub : (pre.epoch - 1#64).toNat = pre.epoch.toNat - 1 := BitVec.toNat_sub_of_le hep_pos'
+                    have hcur_eq : chainCur w.st = w.st.epoch.toNat - 1 := by simp [chainCur, hk_false]
+                    rw [hsub, ← hm_eq, htop.hcur, hcur_eq]
+                    omega
+              have hseed_eq :
+                  seedAt F w.authKey secret1 w.dir.switch (pre.epoch - 1#64).toNat =
+                    seedAt F w.authKey w.secret w.dir.switch (msgChainEpoch pre) := by
+                rw [← hmce]
+                exact seedAt_congr F w.authKey w.secret secret1 w.dir.switch (msgChainEpoch pre)
+                  (fun i h1 hi => hsec_eq i h1 (hi.trans hmce_le))
+              have hsalt : salt =
+                evalSaltFromSeed F pre (seedAt F w.authKey w.secret w.dir.switch (msgChainEpoch pre)) := by
+                dsimp only at hs
+                unfold evalSaltFromSeed
+                rcases hkey_eval with ⟨he0, hidx0, rfl⟩ | ⟨hidx1, rfl⟩
+                · have hcond : msgChainEpoch pre = 0 ∧ pre.index = 0#32 := ⟨hmce.trans he0, hidx0⟩
+                  simp only [hcond, and_self, ↓reduceIte]
+                  exact (Option.some.inj hs).symm
+                · have hcond : ¬ (msgChainEpoch pre = 0 ∧ pre.index = 0#32) := by rintro ⟨_, h0⟩; simp [h0] at hidx1
+                  simp only [tsnd_keyAt_isEmpty, Bool.false_eq_true, ↓reduceIte, hseed_eq,
+                    recvKeyToSalt_keyAt, Option.some.injEq] at hs
+                  simp only [hcond, ↓reduceIte, hs.symm]
+              refine ⟨pre, ⟨w.authKey, w.dir, secret1, st', w.sendEp, w.sendCtr, recvSet',
+                none, some chain2, chain2⟩, rfl, hmce_le, hsalt, ?_, rfl, rfl,
+                  by dsimp only; rw [hcur2]; exact hle_cur1,
+                fun e he =>
+                  seedAt_congr F w.authKey w.secret secret1 w.dir.switch e (fun i h1 hi => hsec_eq i h1 (hi.trans he)),
+                Or.inl ⟨m, key, chain1, msgKey, hrecvB, hadd, hok1, hrk⟩⟩
+              exact
+                { htop :=
+                    { hbytes := rfl, hvn := .inl rfl, hch := .inl rfl, hok := hok2
+                      hcur := by rw [hcur2, hcur1]
+                      hsendEp := by rw [hsend2, hsend1, htop.hsendEp]
+                      hsendLe := htop.hsendLe.trans (treq_recv_epoch_le F K w.st st' m key hrecvB)
+                      hsendPrev := recvKey_sendPrevNil (spqrHkdfWith F) chain1 chain2 _ _ _ hsp1 hrk }
+                  hauth := hw.hauth
+                  hbok := by
+                    cases hek : isEkSide w.st
+                    · exact hCt w.st st' m key hek hw.hbok hrecvB
+                    · exact hEk w.st st' m key hek hw.hbok hrecvB
+                  hphi := (hPhi.2 w.st st' m key hrecvB).trans hw.hphi
+                  hsmall := hsmall2 }
+        · have hcf := st_chainFrom_ok F w.authKey w.dir w.secret w.sendCtr w.recvSet
+            w.vn? w.ch? w.chE htop.hch htop.hok
+          rcases htop.hvn with hvn | hvn
+          · rw [hvn] at hsize' hr hcf
+            unfold LibsignalSpqrV1.recv at hr
+            rw [hpre, decodeState_topBytes F K w.st none w.ch? hsize'] at hr
+            dsimp only [spqrDeps, SpqrApiResult.ofError, bind, Except.bind, topPb, stateVersion, Version.toU8] at hr
+            have hbne : (pre.version != 1#8) = true := bne_iff_ne.mpr hver
+            by_cases hlt : pre.version < 1#8 <;> simp [hlt, hbne] at hr
+          · rw [hvn] at hsize' hr hcf
+            unfold LibsignalSpqrV1.recv at hr
+            rw [hpre, decodeState_topBytes F K w.st (some (vnOf w.dir w.authKey)) w.ch? hsize'] at hr
+            by_cases hlt : pre.version < 1#8
+            · change (if pre.version < 1#8 then Except.error (SpqrApiError.err Error.minimumVersion) else _) =
+                Except.ok r at hr
+              simp only [hlt, ↓reduceIte] at hr
+              contradiction
+            · have hgt : pre.version > 1#8 := by
+                simp only [gt_iff_lt, BitVec.lt_def, BitVec.toNat_ofNat] at hlt ⊢
+                have hne : pre.version.toNat ≠ 1 := fun h => hver (BitVec.eq_of_toNat_eq h)
+                omega
+              change (if pre.version < 1#8 then _
+                else if (pre.version != 1#8 && !true) = true then _
+                else if (1#8 == 0#8) = true then _
+                else if pre.version > 1#8 then
+                  do
+                    let chain0 ← SpqrApiResult.ofError
+                      (chainFrom (spqrHkdfWith F) (w.ch?.map Chain.intoPb) (some (vnOf w.dir w.authKey)))
+                    let __x ← SpqrApiResult.ofChainResult (chain0.recvKey (spqrHkdfWith F) 0#64 pre.index)
+                    Except.ok
+                      { key := some __x.2, state := topBytes F K w.st (some (vnOf w.dir w.authKey)) (some __x.1) }
+                else _) = Except.ok r at hr
+              simp only [hlt, hgt, Bool.not_true, Bool.and_false, ↓reduceIte] at hr
+              rw [hcf] at hr
+              dsimp only [SpqrApiResult.ofError, SpqrApiResult.ofChainResult, bind, Except.bind] at hr
+              cases hrk : w.chE.recvKey (spqrHkdfWith F) 0#64 pre.index with
+              | error _ =>
+                rw [hrk] at hr
+                contradiction
+              | ok cm =>
+                rcases cm with ⟨chain1, rawKey⟩; rw [hrk] at hr; cases hr
+                obtain ⟨recvSet', hok', hsmall', hcur', hsendEp'⟩ :=
+                  hCR w.authKey w.dir w.secret w.sendCtr w.recvSet w.chE chain1 0#64 pre.index rawKey htop.hok
+                    hw.hsmall hrk
+                obtain ⟨_, hkey_eval⟩ :=
+                  recvKey_eval F w.authKey w.dir w.secret w.sendCtr w.recvSet w.chE chain1 0#64 pre.index rawKey
+                    htop.hok hrk
+                have hmce : msgChainEpoch pre = 0 := by simp [msgChainEpoch, hgt]
+                have hsalt : salt =
+                  evalSaltFromSeed F pre (seedAt F w.authKey w.secret w.dir.switch (msgChainEpoch pre)) := by
+                  dsimp only at hs
+                  unfold evalSaltFromSeed
+                  rw [hmce]
+                  rcases hkey_eval with ⟨_, hidx0, rfl⟩ | ⟨hidx1, rfl⟩
+                  · have hcond : (0 : ℕ) = 0 ∧ pre.index = 0#32 := ⟨rfl, hidx0⟩
+                    simp only [recvKeyToSalt?_some_nil, Option.some.injEq] at hs
+                    simp only [hcond, and_self, ↓reduceIte, hs.symm]
+                  · have hcond : pre.index ≠ 0#32 := fun h0 => by simp [h0] at hidx1
+                    change recvKeyToSalt?
+                      (some (keyAt F (seedAt F w.authKey w.secret w.dir.switch 0) (pre.index.toNat - 1))) =
+                        some salt at hs
+                    rw [recvKeyToSalt_keyAt, Option.some.injEq] at hs
+                    simp only [true_and, hcond, ↓reduceIte, hs.symm]
+                refine ⟨pre, ⟨w.authKey, w.dir, w.secret, w.st, w.sendEp, w.sendCtr, recvSet',
+                  some (vnOf w.dir w.authKey), some chain1, chain1⟩,
+                  rfl, by rw [hmce]; exact Nat.zero_le _, hsalt, ?_, rfl, rfl, by dsimp only; rw [hcur'],
+                  fun _ _ => rfl, Or.inr ⟨rawKey, rfl, rfl, hrk⟩⟩
+                exact
+                  { htop :=
+                      { hbytes := rfl, hvn := Or.inr rfl, hch := Or.inl rfl, hok := hok'
+                        hcur := by rw [hcur', htop.hcur]
+                        hsendEp := by rw [hsendEp', htop.hsendEp]
+                        hsendLe := htop.hsendLe
+                        hsendPrev :=
+                          recvKey_sendPrevNil (spqrHkdfWith F) w.chE chain1 0#64 pre.index rawKey htop.hsendPrev hrk }
+                    hauth := hw.hauth, hbok := hw.hbok, hphi := hw.hphi, hsmall := hsmall' }
 
 theorem topStateW_recv (F : ShaCompress) (K : MlKem) {bytes msg bytes' : Bytes} {salt : Salt}
     {w : TopWitness F} (hw : TopStateW F K bytes w)
@@ -532,263 +802,8 @@ theorem topStateW_recv (F : ShaCompress) (K : MlKem) {bytes msg bytes' : Bytes} 
       (∀ e ≤ w.chE.currentEpoch.toNat,
         seedAt F w'.authKey w'.secret w'.dir.switch e =
           seedAt F w.authKey w.secret w.dir.switch e) := by
-  have hsize : bytes.length < 2 ^ 64 := topStateW_length_lt F K hw
-  have htop := hw.htop
-  have hCR : ChainRecvStmt F := st_chainRecv F (st_recvDir F) (st_recvPrev F)
-  have hBC : BCodecStmt F := st_bCodec F
-  have hPhi : BPhiStmt F K := st_bPhi F K
-  have hEk : BRecvEkStmt F K := st_bRecvEk F K st_decFresh st_decAdd st_decMsg st_encNew
-  have hCt : BRecvCtStmt F K := st_bRecvCt F K st_decFresh st_decAdd st_decMsg st_encNew
-  change (spqrV1 F K).recv bytes msg = .ok (bytes', salt) at hrecv
-  rw [spqrV1_eq] at hrecv
-  dsimp only [toSpqrModel] at hrecv
-  cases hr : LibsignalSpqrV1.recv (spqrDeps F K) (spqrHkdfWith F) bytes msg with
-  | error e =>
-    rw [hr] at hrecv
-    cases e <;> contradiction
-  | ok r =>
-    rw [hr] at hrecv
-    dsimp only at hrecv
-    cases hs : recvKeyToSalt? r.key with
-    | none => rw [hs] at hrecv; contradiction
-    | some s =>
-      rw [hs] at hrecv
-      cases hrecv
-      have hsize' : (topBytes F K w.st w.vn? w.ch?).length < 2 ^ 64 := htop.hbytes ▸ hsize
-      rw [htop.hbytes] at hr
-      cases hpre : msgPreamble msg with
-      | error e =>
-        unfold LibsignalSpqrV1.recv at hr
-        simp [hpre, SpqrApiResult.ofError, bind, Except.bind] at hr
-      | ok pre =>
-        by_cases hver : pre.version = 1#8
-        · rw [recv_topBytes F K w.authKey w.dir w.st w.vn? w.ch? msg pre hsize' htop.hvn
-            hpre hver] at hr
-          have hep_pos : 1 ≤ w.st.epoch.toNat := partyTop_epoch_pos ⟨w.vn?, w.ch?, w.chE, htop⟩
-          unfold recvEqual at hr
-          cases hdes : (spqrDeps F K).msgDeserialize pre.epoch pre.remaining with
-          | error _ => rw [hdes] at hr; contradiction
-          | ok m =>
-            rw [hdes, treq_spqrDeps_statesFromPb F K w.st (hBC w.st hw.hbok)] at hr
-            dsimp [bind, Except.bind] at hr
-            cases hsr : (spqrDeps F K).statesRecv w.st m with
-            | error _ => rw [hsr] at hr; contradiction
-            | ok ks =>
-              rcases ks with ⟨key, st'⟩
-              rw [hsr] at hr
-              dsimp [bind, Except.bind] at hr
-              have hrecvB := treq_statesRecv_ok F K w.st st' m key hsr
-              split_ifs at hr with hep0
-              have hcf := st_chainFrom_ok F w.authKey w.dir w.secret w.sendCtr w.recvSet
-                w.vn? w.ch? w.chE htop.hch htop.hok
-              let secret1 : ℕ → Bytes := addEpochSecret w.secret w.chE.currentEpoch.toNat key
-              have hsec_eq : ∀ e, 1 ≤ e → e ≤ w.chE.currentEpoch.toNat →
-                  secret1 e = w.secret e := by
-                intro e _ he
-                cases key with
-                | none => rfl
-                | some es => exact Function.update_of_ne (by omega) _ _
-              obtain ⟨chain1, hadd, hok1, hcur1, hsend1, hle_cur1, hsmall1, hsp1⟩ :=
-                recv_addEpoch_explicit F K w.authKey w.dir w.secret w.st st'
-                  w.sendCtr w.recvSet w.chE htop.hok htop.hcur hep_pos hw.hsmall
-                  htop.hsendPrev m key hrecvB
-              rw [hcf] at hr
-              obtain ⟨chain2, msgKey, hrk, rfl⟩ :
-                  ∃ chain2 msgKey,
-                    chain1.recvKey (spqrHkdfWith F) (pre.epoch - 1#64) pre.index =
-                      .ok (chain2, msgKey) ∧
-                    r = { state := (spqrDeps F K).encodeState
-                            { inner := some ((spqrDeps F K).statesIntoPb st'),
-                              versionNegotiation := none,
-                              chain := some chain2.intoPb },
-                          key := if msgKey.isEmpty then none else some msgKey } := by
-                cases key with
-                | none =>
-                  cases hadd
-                  dsimp [SpqrApiResult.ofError, SpqrApiResult.ofChainResult, pure, Except.pure,
-                    bind, Except.bind] at hr
-                  cases hrk : w.chE.recvKey (spqrHkdfWith F) (pre.epoch - 1#64) pre.index with
-                  | error _ => rw [hrk] at hr; contradiction
-                  | ok cm => rw [hrk] at hr; cases hr; exact ⟨cm.1, cm.2, rfl, rfl⟩
-                | some es =>
-                  dsimp [SpqrApiResult.ofError, SpqrApiResult.ofChainResult, bind, Except.bind] at hadd hr
-                  rw [hadd] at hr
-                  dsimp at hr
-                  cases hrk : chain1.recvKey (spqrHkdfWith F) (pre.epoch - 1#64) pre.index with
-                  | error _ => rw [hrk] at hr; contradiction
-                  | ok cm => rw [hrk] at hr; cases hr; exact ⟨cm.1, cm.2, rfl, rfl⟩
-              obtain ⟨recvSet', hok2, hsmall2, hcur2, hsend2⟩ :=
-                hCR w.authKey w.dir secret1 w.sendCtr w.recvSet chain1 chain2
-                  (pre.epoch - 1#64) pre.index msgKey hok1 hsmall1 hrk
-              obtain ⟨hle_ch1, hkey_eval⟩ :=
-                recvKey_eval F w.authKey w.dir secret1 w.sendCtr w.recvSet chain1 chain2
-                  (pre.epoch - 1#64) pre.index msgKey hok1 hrk
-              have hmce : msgChainEpoch pre = (pre.epoch - 1#64).toNat := by
-                simp [msgChainEpoch, hver]
-              have hmce_le : msgChainEpoch pre ≤ w.chE.currentEpoch.toNat := by
-                rw [hmce]
-                cases key with
-                | none =>
-                  cases hadd
-                  exact hle_ch1
-                | some es =>
-                  obtain ⟨-, hk⟩ := recv_facts F K w.st st' m (some es) hrecvB
-                  rcases hk with ⟨h1, -⟩ | ⟨es', _, _, _, hk_false, _⟩
-                  · exact absurd h1 (by simp)
-                  · have hm_le :=
-                      recv_epoch_le_of_keyedB_false F K w.st m _ hk_false hrecvB
-                    have hm_eq := msgDeserialize_epoch F K pre.epoch pre.remaining m hdes
-                    have hep_pos' : 1 ≤ pre.epoch.toNat := by
-                      simp only [beq_iff_eq] at hep0
-                      have : pre.epoch.toNat ≠ 0 := fun h => hep0 (BitVec.eq_of_toNat_eq h)
-                      omega
-                    have hsub : (pre.epoch - 1#64).toNat = pre.epoch.toNat - 1 := by
-                      apply BitVec.toNat_sub_of_le
-                      show 1 ≤ pre.epoch.toNat
-                      exact hep_pos'
-                    have hcur_eq : chainCur w.st = w.st.epoch.toNat - 1 := by
-                      simp [chainCur, hk_false]
-                    rw [hsub, ← hm_eq, htop.hcur, hcur_eq]
-                    omega
-              have hseed_eq :
-                  seedAt F w.authKey secret1 w.dir.switch (pre.epoch - 1#64).toNat =
-                    seedAt F w.authKey w.secret w.dir.switch (msgChainEpoch pre) := by
-                rw [← hmce]
-                exact seedAt_congr F w.authKey w.secret secret1 w.dir.switch (msgChainEpoch pre)
-                  (fun i h1 hi => hsec_eq i h1 (hi.trans hmce_le))
-              have hsalt : salt = evalSaltFromSeed F pre
-                  (seedAt F w.authKey w.secret w.dir.switch (msgChainEpoch pre)) := by
-                dsimp only at hs
-                unfold evalSaltFromSeed
-                rcases hkey_eval with ⟨he0, hidx0, rfl⟩ | ⟨hidx1, rfl⟩
-                · have hcond : msgChainEpoch pre = 0 ∧ pre.index = 0#32 :=
-                    ⟨hmce.trans he0, hidx0⟩
-                  simp only [hcond, and_self, ↓reduceIte]
-                  exact (Option.some.inj hs).symm
-                · have hcond : ¬ (msgChainEpoch pre = 0 ∧ pre.index = 0#32) := by
-                    rintro ⟨_, h0⟩
-                    simp [h0] at hidx1
-                  simp only [tsnd_keyAt_isEmpty, Bool.false_eq_true, ↓reduceIte, hseed_eq,
-                    recvKeyToSalt_keyAt, Option.some.injEq] at hs
-                  simp only [hcond, ↓reduceIte, hs.symm]
-              refine ⟨pre, ⟨w.authKey, w.dir, secret1, st', w.sendEp, w.sendCtr, recvSet',
-                none, some chain2, chain2⟩, rfl, hmce_le, hsalt, ?_, rfl, rfl, ?_, ?_⟩
-              · refine
-                  { htop :=
-                      { hbytes := rfl
-                        hvn := .inl rfl
-                        hch := .inl rfl
-                        hok := hok2
-                        hcur := by rw [hcur2, hcur1]
-                        hsendEp := by rw [hsend2, hsend1, htop.hsendEp]
-                        hsendLe := htop.hsendLe.trans (treq_recv_epoch_le F K w.st st' m key hrecvB)
-                        hsendPrev :=
-                          recvKey_sendPrevNil (spqrHkdfWith F) chain1 chain2 _ _ _ hsp1 hrk }
-                    hauth := hw.hauth
-                    hbok := by
-                      cases hek : isEkSide w.st
-                      · exact hCt w.st st' m key hek hw.hbok hrecvB
-                      · exact hEk w.st st' m key hek hw.hbok hrecvB
-                    hphi := (hPhi.2 w.st st' m key hrecvB).trans hw.hphi
-                    hsmall := hsmall2 }
-              · dsimp only
-                rw [hcur2]
-                exact hle_cur1
-              · intro e he
-                exact seedAt_congr F w.authKey w.secret secret1 w.dir.switch e
-                  (fun i h1 hi => hsec_eq i h1 (hi.trans he))
-        · have hcf := st_chainFrom_ok F w.authKey w.dir w.secret w.sendCtr w.recvSet
-            w.vn? w.ch? w.chE htop.hch htop.hok
-          rcases htop.hvn with hvn | hvn
-          · rw [hvn] at hsize' hr hcf
-            unfold LibsignalSpqrV1.recv at hr
-            rw [hpre, decodeState_topBytes F K w.st none w.ch? hsize'] at hr
-            dsimp only [spqrDeps, SpqrApiResult.ofError, bind, Except.bind, topPb, stateVersion,
-              Version.toU8] at hr
-            have hbne : (pre.version != 1#8) = true := bne_iff_ne.mpr hver
-            by_cases hlt : pre.version < 1#8 <;> simp [hlt, hbne] at hr
-          · rw [hvn] at hsize' hr hcf
-            unfold LibsignalSpqrV1.recv at hr
-            rw [hpre, decodeState_topBytes F K w.st (some (vnOf w.dir w.authKey)) w.ch? hsize']
-              at hr
-            by_cases hlt : pre.version < 1#8
-            · change (if pre.version < 1#8 then
-                Except.error (SpqrApiError.err Error.minimumVersion) else _) = Except.ok r at hr
-              simp only [hlt, ↓reduceIte] at hr
-              contradiction
-            · have hgt : pre.version > 1#8 := by
-                simp only [gt_iff_lt, BitVec.lt_def, BitVec.toNat_ofNat] at hlt ⊢
-                have hne : pre.version.toNat ≠ 1 := fun h => hver (BitVec.eq_of_toNat_eq h)
-                omega
-              change (if pre.version < 1#8 then _
-                else if (pre.version != 1#8 && !true) = true then _
-                else if (1#8 == 0#8) = true then _
-                else if pre.version > 1#8 then
-                  do
-                    let chain0 ← SpqrApiResult.ofError
-                      (chainFrom (spqrHkdfWith F) (w.ch?.map Chain.intoPb)
-                        (some (vnOf w.dir w.authKey)))
-                    let __x ← SpqrApiResult.ofChainResult
-                      (chain0.recvKey (spqrHkdfWith F) 0#64 pre.index)
-                    Except.ok {
-                      key := some __x.2
-                      state := topBytes F K w.st (some (vnOf w.dir w.authKey)) (some __x.1)
-                    }
-                else _) = Except.ok r at hr
-              simp only [hlt, hgt, Bool.not_true, Bool.and_false, ↓reduceIte] at hr
-              rw [hcf] at hr
-              dsimp only [SpqrApiResult.ofError, SpqrApiResult.ofChainResult, bind, Except.bind] at hr
-              cases hrk : w.chE.recvKey (spqrHkdfWith F) 0#64 pre.index with
-              | error _ => rw [hrk] at hr; contradiction
-              | ok cm =>
-                rcases cm with ⟨chain1, rawKey⟩
-                rw [hrk] at hr
-                cases hr
-                obtain ⟨recvSet', hok', hsmall', hcur', hsendEp'⟩ :=
-                  hCR w.authKey w.dir w.secret w.sendCtr w.recvSet w.chE chain1 0#64 pre.index
-                    rawKey htop.hok hw.hsmall hrk
-                obtain ⟨_, hkey_eval⟩ :=
-                  recvKey_eval F w.authKey w.dir w.secret w.sendCtr w.recvSet w.chE chain1
-                    0#64 pre.index rawKey htop.hok hrk
-                have hmce : msgChainEpoch pre = 0 := by simp [msgChainEpoch, hgt]
-                have hsalt : salt = evalSaltFromSeed F pre
-                    (seedAt F w.authKey w.secret w.dir.switch (msgChainEpoch pre)) := by
-                  dsimp only at hs
-                  unfold evalSaltFromSeed
-                  rw [hmce]
-                  rcases hkey_eval with ⟨_, hidx0, rfl⟩ | ⟨hidx1, rfl⟩
-                  · have hcond : (0 : ℕ) = 0 ∧ pre.index = 0#32 := ⟨rfl, hidx0⟩
-                    simp only [recvKeyToSalt?_some_nil, Option.some.injEq] at hs
-                    simp only [hcond, and_self, ↓reduceIte, hs.symm]
-                  · have hcond : pre.index ≠ 0#32 := by
-                      intro h0
-                      simp [h0] at hidx1
-                    change recvKeyToSalt?
-                      (some (keyAt F (seedAt F w.authKey w.secret w.dir.switch 0)
-                        (pre.index.toNat - 1))) = some salt at hs
-                    rw [recvKeyToSalt_keyAt, Option.some.injEq] at hs
-                    simp only [true_and, hcond, ↓reduceIte, hs.symm]
-                refine ⟨pre, ⟨w.authKey, w.dir, w.secret, w.st, w.sendEp, w.sendCtr, recvSet',
-                  some (vnOf w.dir w.authKey), some chain1, chain1⟩,
-                  rfl, by rw [hmce]; exact Nat.zero_le _, hsalt, ?_, rfl, rfl, ?_,
-                  fun _ _ => rfl⟩
-                · refine
-                    { htop :=
-                        { hbytes := rfl
-                          hvn := Or.inr rfl
-                          hch := Or.inl rfl
-                          hok := hok'
-                          hcur := by rw [hcur', htop.hcur]
-                          hsendEp := by rw [hsendEp', htop.hsendEp]
-                          hsendLe := htop.hsendLe
-                          hsendPrev := recvKey_sendPrevNil (spqrHkdfWith F) w.chE chain1 0#64
-                            pre.index rawKey htop.hsendPrev hrk }
-                      hauth := hw.hauth
-                      hbok := hw.hbok
-                      hphi := hw.hphi
-                      hsmall := hsmall' }
-                · dsimp only
-                  rw [hcur']
+  obtain ⟨pre, w', h1, h2, h3, h4, h5, h6, h7, h8, -⟩ := topStateW_recv_step F K hw hrecv
+  exact ⟨pre, w', h1, h2, h3, h4, h5, h6, h7, h8⟩
 
 theorem spqrReachFrom_topStateW (F : ShaCompress) (K : MlKem) {bytes bytes' : Bytes}
     {w₀ : TopWitness F} (hw₀ : TopStateW F K bytes w₀)
@@ -991,10 +1006,13 @@ theorem spqrV1Send_msg_len_le (F : ShaCompress) (K : MlKem) (st : Bytes) (r : Bi
   rw [spqrV1_eq] at h
   dsimp only [toSpqrModel] at h
   rcases hs : (LibsignalSpqrV1.send (spqrDeps F K) (spqrHkdfWith F) st (coinBytes r)).1 with e | s
-  · rw [hs] at h; cases h
-  · rw [hs] at h; dsimp only at h
+  · rw [hs] at h
+    cases h
+  · rw [hs] at h
+    dsimp only at h
     rcases hk : messageKeyToSalt? s.key with _ | salt'
-    · rw [hk] at h; cases h
+    · rw [hk] at h
+      cases h
     · rw [hk] at h
       simp only [Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨_, _, rfl⟩ := h
@@ -1002,7 +1020,9 @@ theorem spqrV1Send_msg_len_le (F : ShaCompress) (K : MlKem) (st : Bytes) (r : Bi
       split at hs
       · cases hs
       · split at hs
-        · simp only [Except.ok.injEq] at hs; subst hs; simp
+        · simp only [Except.ok.injEq] at hs
+          subst hs
+          simp
         · split at hs
           · cases hs
           · split at hs

@@ -52,6 +52,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR
 
+open DY.Libsignal.Composed.Refinement (bobDoneBaseKeys)
+
 cref_open
 open DY DY.Comparse DY.DiffieHellman
 open DY.Libsignal.PQXDH (PQXDHEvent HandshakeKeys pqxdhKdf pqxdhIkm agree isCanonicalKey)
@@ -153,8 +155,7 @@ theorem bobHandshake_run_keys {T : ExecTrace} {b a : Participant} {kh : PQXDH.Bo
     · exact Or.inl (by rw [DY.Traceful.run_eq_1]; rfl)
   have htr_eq : (((Random.genRand 32 >>= fun _ => pure () : Traceful Unit).run T).2.val) =
       T.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32) := by
-    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
     rfl
   rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd, ho] at hstep
   dsimp only at hstep
@@ -170,8 +171,7 @@ theorem bobHandshake_run_keys {T : ExecTrace} {b a : Participant} {kh : PQXDH.Bo
 equal base keys. -/
 theorem bobDone_ek_eq_of_rk_eq_out {T : ExecTrace} {b a₁ : Participant}
     {ikB₁ ikA₁ spk₁ pq₁ ek₁ ct₁ ek₂ sB₂ sS₂ dh1₂ ss₂ : Bytes} {opk₁ dh4₂ : Option Bytes}
-    {keys₁ keys₂ : HandshakeKeys} {i₁ : Nat}
-    (h₁ : BobDoneFacts T b a₁ ikB₁ ikA₁ spk₁ pq₁ opk₁ ek₁ ct₁ keys₁ i₁)
+    {keys₁ keys₂ : HandshakeKeys} {i₁ : Nat} (h₁ : BobDoneFacts T b a₁ ikB₁ ikA₁ spk₁ pq₁ opk₁ ek₁ ct₁ keys₁ i₁)
     (hc₂ : isCanonicalKey ek₂ = true)
     (hk₂ : keys₂ = pqxdhKdf (pqxdhIkm dh1₂ (agree ek₂ sB₂) (agree ek₂ sS₂) dh4₂ ss₂))
     (hrk : keys₁.rk = keys₂.rk) : ek₁ = ek₂ := by
@@ -194,10 +194,8 @@ whose root key `keys.rk` is the second component of `s.sid`. -/
 theorem concat_inj_parts {a₁ b₁ a₂ b₂ : Bytes}
     (h : DY.Concat.concat a₁ b₁ = DY.Concat.concat a₂ b₂) : a₁ = a₂ ∧ b₁ = b₂ := by
   have h1 := congrArg (fun x => x.view? DY.Concat.Concat.SubF) h
-  change Bytes.view? (({ lhs := a₁, rhs := b₁ } : DY.Concat.Concat.SubF DY.Bytes).pack)
-      DY.Concat.Concat.SubF =
-    Bytes.view? (({ lhs := a₂, rhs := b₂ } : DY.Concat.Concat.SubF DY.Bytes).pack)
-      DY.Concat.Concat.SubF at h1
+  change Bytes.view? (({ lhs := a₁, rhs := b₁ } : DY.Concat.Concat.SubF DY.Bytes).pack) DY.Concat.Concat.SubF =
+    Bytes.view? (({ lhs := a₂, rhs := b₂ } : DY.Concat.Concat.SubF DY.Bytes).pack) DY.Concat.Concat.SubF at h1
   rw [BytesView.view_pack, BytesView.view_pack, Option.some.injEq] at h1
   cases h1
   exact ⟨rfl, rfl⟩
@@ -205,17 +203,15 @@ theorem concat_inj_parts {a₁ b₁ a₂ b₂ : Bytes}
 theorem mem_bobDoneBaseKeys_of {T : ExecTrace} {b a : Participant}
     {ikB ikA spk pqpk ek ct : Bytes} {opk : Option Bytes} {keys : HandshakeKeys} {d : Nat}
     (h : T.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) d) :
-    ek ∈ DY.Libsignal.Composed.Refinement.bobDoneBaseKeys T := by
-  simp only [DY.Libsignal.Composed.Refinement.bobDoneBaseKeys, List.mem_filterMap,
-    List.mem_range]
+    ek ∈ bobDoneBaseKeys T := by
+  simp only [bobDoneBaseKeys, List.mem_filterMap, List.mem_range]
   have hlt : d < T.length := by
     have h' := h
     simp only [DY.Trace.EventLoggedAt_eq_1] at h'
     rw [Trace.at?_eq_some] at h'
     exact h'.1
   refine ⟨d, hlt, ?_⟩
-  have hget : T.getEventAt PQXDHEvent d =
-      some (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) := by
+  have hget : T.getEventAt PQXDHEvent d = some (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) := by
     simp only [DY.Trace.getEventAt_eq_1]
     simp only [DY.Trace.EventLoggedAt_eq_1] at h
     rw [h]
@@ -224,18 +220,15 @@ theorem mem_bobDoneBaseKeys_of {T : ExecTrace} {b a : Participant}
 theorem bobStart_no_handshakeSession {T : ExecTrace}
     (hreach : T.Reachable DY.Libsignal.Composed.reachability) (hlink : BobSidLink T)
     {b a : Participant} {kh : PQXDH.BobKeyHandles} {regIdxA ekIdx ctIdx : Nat}
-    {o : PQXDH.BobHandshakeOut}
-    (ho : ((PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx).run T).1 = some o)
-    (hek : o.ek ∉ DY.Libsignal.Composed.Refinement.bobDoneBaseKeys T)
-    (rkey : Bytes) (d : Nat) :
+    {o : PQXDH.BobHandshakeOut} (ho : ((PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx).run T).1 = some o)
+    (hek : o.ek ∉ bobDoneBaseKeys T) (rkey : Bytes) (d : Nat) :
     ¬ T.EventLogged (ComposedEvent.HandshakeSession
       ⟨DY.Concat.concat (X25519.normalizeX25519Key rkey) o.keys.rk, false, b, a⟩ d) := by
   intro hhs
   obtain ⟨pk, a', ikB, ikA, spk, pqpk, ek, ct, opk, keys, hbd, hsid⟩ := hlink _ d hhs rfl
   have hrk : o.keys.rk = keys.rk := (concat_inj_parts hsid).2
   obtain ⟨hcan, sB, sS, dh1, ss, dh4, hk⟩ := bobHandshake_run_keys ho
-  have hfacts := (Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable _ hreach).bobDone
-    _ _ _ _ _ _ _ _ _ _ _ hbd
+  have hfacts := (Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable _ hreach).bobDone _ _ _ _ _ _ _ _ _ _ _ hbd
   have hek' : ek = o.ek := bobDone_ek_eq_of_rk_eq_out hfacts hcan hk hrk.symm
   exact hek (hek' ▸ mem_bobDoneBaseKeys_of hbd)
 
@@ -243,21 +236,17 @@ theorem bobStart_no_handshakeSession {T : ExecTrace}
 theorem bobStart_sid_fresh_of_link {T : ExecTrace}
     (hreach : T.Reachable DY.Libsignal.Composed.reachability) (hlink : BobSidLink T)
     {b a : Participant} {kh : PQXDH.BobKeyHandles} {regIdxA ekIdx ctIdx : Nat}
-    {o : PQXDH.BobHandshakeOut}
-    (ho : ((PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx).run T).1 = some o)
-    (hek : o.ek ∉ DY.Libsignal.Composed.Refinement.bobDoneBaseKeys T)
-    (rkey : Bytes) :
+    {o : PQXDH.BobHandshakeOut} (ho : ((PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx).run T).1 = some o)
+    (hek : o.ek ∉ bobDoneBaseKeys T) (rkey : Bytes) :
     let s : SessionInfo := ⟨DY.Concat.concat (X25519.normalizeX25519Key rkey) o.keys.rk, false, b, a⟩
-    ((∀ seed pqSalt n r pIdx i, ¬ T.EventLoggedAt
-        (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i) ∧
+    ((∀ seed pqSalt n r pIdx i, ¬ T.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i) ∧
       (∀ pk n seed r srcIdx i, ¬ T.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed r srcIdx) i)) ∧
     (∀ q j st, ((PersistentLocalState.getLocalState q j : Traceful TRState).run T).1 = some st →
       st.sessionInfo q ≠ s) := by
   intro s
   have hno := bobStart_no_handshakeSession hreach hlink ho hek rkey
   have horig := Symbolic.Swarm.COMPOSED.CompRatchet.compSessionOriginInv_reachable hreach
-  refine ⟨⟨fun seed pqSalt n r pIdx i hev => ?_,
-    fun pk n seed r srcIdx i hev => ?_⟩, fun q j st hst hs => ?_⟩
+  refine ⟨⟨fun seed pqSalt n r pIdx i hev => ?_, fun pk n seed r srcIdx i hev => ?_⟩, fun q j st hst hs => ?_⟩
   · obtain ⟨d, keys, hhs, -⟩ := horig.mkSession _ _ _ _ _ _ _ ⟨i, hev⟩
     exact hno d hhs
   · obtain ⟨-, d, keys, hhs, -⟩ := horig.skippedOK _ _ _ _ _ _ ⟨i, hev⟩

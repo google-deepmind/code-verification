@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Syscalls.Common
+public import Arm64.Trusted.Syscalls.Include.Uapi
 
 /-!
 # Entropy Syscalls
@@ -35,7 +35,7 @@ def GRND_KNOWN_MASK : BitVec 32 := GRND_NONBLOCK ||| GRND_RANDOM ||| GRND_INSECU
     - `flags` is `unsigned int` (`W2`): rejects bits outside `GRND_KNOWN_MASK` (`0x7`) and the
       mutually exclusive combination `GRND_INSECURE | GRND_RANDOM` (`0x6`) with `-EINVAL`.
     - Assumes an initialized kernel CRNG, so `GRND_NONBLOCK` never returns `-EAGAIN` and valid
-      requests fill `count` bytes from `s.oracle.getrandom s.oracleIdx`.
+      requests non-deterministically fill `count` arbitrary bytes.
     - Checks `flags` before `import_ubuf` (`lib/iov_iter.c:1445`: `access_ok(buf, min(count, MAX_RW_COUNT))`,
       so `count == 0` with `buf > USER_VA_LIMIT` returns `-EFAULT` before `get_random_bytes_user`
       returns `0`) and before checking `s.mem.canWrite buf count.toNat` (`copy_to_iter`).
@@ -46,26 +46,37 @@ def GRND_KNOWN_MASK : BitVec 32 := GRND_NONBLOCK ||| GRND_RANDOM ||| GRND_INSECU
     - `[INTENTIONAL_SCOPE]`: Fails closed with `.Exception` when `count > MAX_RW_COUNT`
       (`0x7ffff000`; Linux `import_ubuf` clamps to a short `MAX_RW_COUNT` read) and when `buf` is
       writable for a nonempty prefix but faults later (Linux returns the short copied count). -/
-def execGetrandom (s : State) : State :=
+def execGetrandomRel (s s' : State) : Prop :=
   let buf := s.readReg64 Reg.x0
   let count := s.readReg64 Reg.x1
   let flags := s.readReg32 Reg.x2
   if (flags &&& ~~~GRND_KNOWN_MASK) != 0#32 ||
       (flags &&& (GRND_RANDOM ||| GRND_INSECURE)) == (GRND_RANDOM ||| GRND_INSECURE) then
-    (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+    s' = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
   else if count.toNat > MAX_RW_COUNT then
-    s.setStatus (.Exception "unmodeled getrandom count > MAX_RW_COUNT (short read)")
+    s' = s.setStatus (.Exception "unmodeled getrandom count > MAX_RW_COUNT (short read)")
   else if count == 0#64 then
     if !decide (buf.toNat ≤ USER_VA_LIMIT) then
-      (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+      s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
     else
-      (s.writeReg64 Reg.x0 0#64).advancePC
+      s' = (s.writeReg64 Reg.x0 0#64).advancePC
   else if !s.mem.canWrite buf count.toNat then
     if !s.mem.canWrite buf 1 then
-      (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
-    else s.setStatus (.Exception "unmodeled getrandom partial-fault short read")
+      s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+    else s' = s.setStatus (.Exception "unmodeled getrandom partial-fault short read")
   else
-    let bytes := (List.range count.toNat).map (s.oracle.getrandom s.oracleIdx)
-    (((s.setMem (s.mem.writeBytes buf bytes)).nextOracle).writeReg64 Reg.x0 count).advancePC
+    ∃ bytes : List (BitVec 8), bytes.length = count.toNat ∧
+      s' = ((s.setMem (s.mem.writeBytes buf bytes)).writeReg64 Reg.x0 count).advancePC
+
+namespace Syscall
+
+/-- Dispatch table for kernel randomness (`getrandom`). -/
+def randomTable : List (BitVec 64 × SyscallRel) :=
+  [(SYS_GETRANDOM, execGetrandomRel)]
+
+/-- Syscall bundle permitting `getrandom`. -/
+def random : SyscallRel := dispatch randomTable
+
+end Syscall
 
 end Arm64

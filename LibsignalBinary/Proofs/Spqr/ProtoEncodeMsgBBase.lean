@@ -36,13 +36,13 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgBBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   sepConj_mono_left sepExists_intro sepExists_elim
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
 open CryptoVerification.LibsignalSpqrV1 (PolynomialDecoder pbToProtoPolyDecoder)
 open CryptoVerification.LibsignalSpqrV1.Proto (
@@ -172,7 +172,7 @@ theorem store_byte_cap_close (vecPtr bufPtr : BitVec 64) (cap : Nat)
       ptsToU8 (bufPtr + BitVec.ofNat 64 curBs.length) .full b =
       ptsTo bufPtr .full (curBs ++ [b]) := by
     have hb_len : [b].length = 1 := rfl
-    simpa [Carbon.ptsToU8] using (ptsTo_append_at bufPtr curBs [b] (by rw [hb_len]; omega))
+    simpa [AtomSep.ptsToU8] using (ptsTo_append_at bufPtr curBs [b] (by rw [hb_len]; omega))
   refine Entails.trans ?_
     (pack_byteVecCapOwn vecPtr bufPtr cap (curBs ++ [b])
       (by omega) hvec24 (by rw [hlen1]; exact hfit) h63 hne hbd)
@@ -573,7 +573,7 @@ theorem prost_msg_encode_poly_decoder_cap_with_len_ok {onExit : ProcessOutcome â
     have hcs_fields := hs_rep.2; cases hcs_fields
     sym_stack_free
     sym_ret
-    refine Entails.trans ?_ (Carbon.bupd_intro _)
+    refine Entails.trans ?_ (AtomSep.bupd_intro _)
     have hpb_close :
         (SpqrNestedByteVecOwn block msgPtr dq pb.pts âˆ—
           ptsToU32 (msgPtr + 0x18#64) dq pb.ptsNeeded âˆ—
@@ -615,12 +615,12 @@ theorem prost_msg_encode_poly_decoder_cap_with_len_ok {onExit : ProcessOutcome â
         have hcs_fields := hs_rep.2; cases hcs_fields
         sym_stack_free
         sym_ret
-        refine Entails.trans ?_ (Carbon.bupd_intro _)
+        refine Entails.trans ?_ (AtomSep.bupd_intro _)
         have hpts1 : ptsTo bufPtr .full b3Atom âˆ—
             ptsToU8 (bufPtr + BitVec.ofNat 64 b3Atom.length) .full 32#8 =
             ptsTo bufPtr .full (b3Atom ++ [32#8]) := by
           have hb_len : [(32#8 : BitVec 8)].length = 1 := rfl
-          simpa [Carbon.ptsToU8] using (ptsTo_append_at bufPtr b3Atom [32#8] (by rw [hb_len]; omega))
+          simpa [AtomSep.ptsToU8] using (ptsTo_append_at bufPtr b3Atom [32#8] (by rw [hb_len]; omega))
         sep_rw [Entails.of_eq hpts1]
         have hpts2 : ptsTo bufPtr .full (b3Atom ++ [32#8]) âˆ—
             ptsToU8 (bufPtr + BitVec.ofNat 64 (b3Atom.length + 1)) .full 1#8 =
@@ -628,7 +628,7 @@ theorem prost_msg_encode_poly_decoder_cap_with_len_ok {onExit : ProcessOutcome â
           have hl : b3Atom.length + 1 = (b3Atom ++ [32#8]).length := by simp
           have hb_len : [(1#8 : BitVec 8)].length = 1 := rfl
           rw [hl]
-          simpa [Carbon.ptsToU8] using (ptsTo_append_at bufPtr (b3Atom ++ [32#8]) [1#8] (by rw [hb_len]; omega))
+          simpa [AtomSep.ptsToU8] using (ptsTo_append_at bufPtr (b3Atom ++ [32#8]) [1#8] (by rw [hb_len]; omega))
         sep_rw [Entails.of_eq hpts2]
         have hb_final : (b3Atom ++ [32#8]) ++ [1#8] =
             bs ++ encodeMessage PolynomialDecoder.encodeRaw tag pb := by

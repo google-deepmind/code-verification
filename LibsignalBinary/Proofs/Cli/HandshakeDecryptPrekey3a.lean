@@ -52,11 +52,11 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved AbiCallOk
+open AtomSep (Dfrac SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved AbiCallOk
   Reaches StackBelow regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit
   emp_sepConj sepConj_emp sepConj_comm sepConj_assoc sepConj_mono_left sepConj_mono_right
   pure_sepConj_intro_left sepExists_intro sepImp_intro)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
@@ -113,7 +113,7 @@ private theorem split_vec24_4_16_4 (p : BitVec 64) {bs : List (BitVec 8)} (h : b
   rw [split_ptsTo_word32 p (n := 20) h, split_ptsTo_word128 (p + 4#64) (n := 4) (by simp [h]),
       split_ptsTo_word32 ((p + 4#64) + 16#64) (n := 0) (by simp [h])]
   have hnil : List.drop 4 (List.drop 16 (List.drop 4 bs)) = [] := by simp [h]
-  rw [hnil, Carbon.ptsTo_nil, sepConj_emp]
+  rw [hnil, AtomSep.ptsTo_nil, sepConj_emp]
   simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
 
 set_option maxHeartbeats 400000 in
@@ -138,6 +138,8 @@ theorem mdp_try_decrypt_at_1c68 {onExit : ProcessOutcome → Prop} {pl : LinkPla
       m.mallocStackNeed + m.freeStackNeed ≤ rem)
     (hsm_addrs : innerAddrs = pm.message.addresses)
     (htry_bnd : TryDecryptWithStateBounded F K pops sd pm.message rName lName tape)
+    (htd_pred : pops.tryDecryptPred sd pm.message .preKey rName rDev lName lDev tape)
+    (hset : pops.allowSetSessionState)
     (hpa : tryDecryptPhysCost pops pm.message.ciphertext.length + pops.callPhys + mallocPhysCost 17 ≤ pa)
     (hsa : tryDecryptSlotsCost pops pm.message.ciphertext.length + pops.callSlots + mallocSlotsCost 17 ≤ sa)
     (hpko : pko20.length = 20)
@@ -257,10 +259,13 @@ theorem mdp_try_decrypt_at_1c68 {onExit : ProcessOutcome → Prop} {pl : LinkPla
       a.ctPtr ≠ 0#64 ∧ a.ctPtr.toNat % 8 = 0 ∧
       innerAddrs = pm.message.addresses ∧
       TryDecryptWithStateBounded F K pops sd pm.message rName lName tape ∧
+      pops.tryDecryptPred sd pm.message .preKey rName (rDev32.truncate 8) lName (lDev32.truncate 8) tape ∧
       tryDecryptPhysCost pops pm.message.ciphertext.length ≤ pa ∧
       tryDecryptSlotsCost pops pm.message.ciphertext.length ≤ sa :=
     ⟨h280_nz, h280_al, h280_48, haa0_nz, haa0_al, hrem_nz, hrem_al, hloc_nz, hloc_al,
-     hct_nz, hct_al, hsm_addrs, htry_bnd, by omega, by omega⟩
+     hct_nz, hct_al, hsm_addrs, htry_bnd, by rw [hr32, hl32]; exact htd_pred, by omega, by omega⟩
+  have _ : pops.tryDecryptPred sd pm.message .preKey rName (rDev32.truncate 8) lName (lDev32.truncate 8) tape := by
+    rw [hr32, hl32]; exact htd_pred
   have hcall_try := htry ((rb0.sp - 0xcf0#64) + 0x280#64) ((rb0.sp - 0xcf0#64) + 0xaa0#64)
     a.remoteAddrPtr a.localAddrPtr a.ctPtr nextPtr dqR dqL dqCt dqTape sd pm.message innerAddrs
     .preKey 0#64 rName rDev32 lName lDev32 tape pa sa
@@ -310,7 +315,7 @@ theorem mdp_try_decrypt_at_1c68 {onExit : ProcessOutcome → Prop} {pl : LinkPla
         exact pure_sepConj_intro_left ⟨hct_248, hpad7Pm⟩ (by sep_perm)
       exact Entails.trans (by sep_perm)
         (Entails.trans (sepConj_mono_left _ hpm)
-          (sepConj_mono_right _ (Carbon.sepConj_mono hrA hlA)))
+          (sepConj_mono_right _ (AtomSep.sepConj_mono hrA hlA)))
     refine reaches_apply_sub hrepack_env (by sep_frame; exact Entails.rfl) ?_
     dsimp only [PollReadyVecResultOwn, SignalProtocolErrorAnyOwn]
     sym_open_inv as ⟨rv⟩
@@ -406,7 +411,7 @@ theorem mdp_try_decrypt_at_1c68 {onExit : ProcessOutcome → Prop} {pl : LinkPla
         exact pure_sepConj_intro_left ⟨hct_248, hpad7Pm⟩ (by sep_perm)
       exact Entails.trans (by sep_perm)
         (Entails.trans (sepConj_mono_left _ hpm)
-          (sepConj_mono_right _ (Carbon.sepConj_mono hrA hlA)))
+          (sepConj_mono_right _ (AtomSep.sepConj_mono hrA hlA)))
     refine reaches_apply_sub hrepack_env (by sep_frame; exact Entails.rfl) ?_
     dsimp only [PollReadyVecResultOwn, resultOkNeg2Word]
     rw [show ((rb0.sp - 0xcf0#64) + 0x280#64) + 8#64 = (rb0.sp - 0xcf0#64) + 0x288#64 by bv_omega,
@@ -435,7 +440,7 @@ theorem mdp_try_decrypt_at_1c68 {onExit : ProcessOutcome → Prop} {pl : LinkPla
     refine reaches_apply_sub hpack_ss (by sep_frame; exact Entails.rfl) ?_
     sym_steps 2
     sym_call (liftMdpSymOk mdpWin1d90Atom 0x1d90
-      (hp.session_record_set_state_ok (a.futPtr + 0xe0#64) ((rb0.sp - 0xcf0#64) + 0x3f0#64)
+      (hp.session_record_set_state_ok hset (a.futPtr + 0xe0#64) ((rb0.sp - 0xcf0#64) + 0x3f0#64)
         prev (some sd) sd'' pa1 sa1))
     have hcs3 := ‹CalleeSavedPreserved _ _›; sym_steps 2; sym_bind_regs r34ac
     refine reaches_exit_sub pl ctx 0x34ac#64 ?_

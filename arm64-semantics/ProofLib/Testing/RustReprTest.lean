@@ -16,7 +16,7 @@ public import ProofLib.ABI.RustRepr
 # Rust ABI Layouts, Niche Discrimination, Drop Framing, & Jump-Table Regression Suite (`ProofLib.Testing.RustReprTest`)
 
 - **Layer / Role**: Positive and negative (`#guard_msgs`) regression test suite (`ProofLib:Testing`).
-- **Purpose**: Exercises all 6 surfaces of `ProofLib.ABI.RustRepr` (`Carbon.ABI.Rust`):
+- **Purpose**: Exercises all 6 surfaces of `ProofLib.ABI.RustRepr` (`AtomSep.ABI.Rust`):
   1. **`RustSliceOwn` & `RustStringBufOwn`**: empty/dangling (`1#64`), split/join/subslice, and
      UTF-8 string refinement.
   2. **`RustVecOwn` Signed `sgt 0` Guard & `drop_in_place<Option<Vec<u8>>>`**: end-to-end
@@ -41,9 +41,9 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon.Testing.RustRepr
+namespace AtomSep.Testing.RustRepr
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink Carbon.ABI.Rust
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.Rust
 
 @[expose] def wordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
   ws.flatMap Arm64.leBytes32
@@ -107,14 +107,6 @@ def mockRustDeallocSpec (heapInv : SepProp) (block : BitVec 64 → Nat → SepPr
     ⌜0 < rb.x1.toNat ∧ rb.x2 = 1#64⌝ ∗
     ptsToUninit rb.x0 rb.x1.toNat ∗ block rb.x0 rb.x1.toNat ∗ heapInv
   post := fun _ _ => heapInv
-
-theorem mockRustDeallocSpec_frameX16 (heapInv : SepProp) (block : BitVec 64 → Nat → SepProp) :
-    (mockRustDeallocSpec heapInv block).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mockRustDeallocSpec_frameX30 (heapInv : SepProp) (block : BitVec 64 → Nat → SepProp) :
-    (mockRustDeallocSpec heapInv block).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Reclaim three adjacent 8-byte `Vec` header words `[cap, ptr, len]` into `ptsToUninit addr 24`. -/
 private theorem reclaim_vec_hdr_24 (addr : BitVec 64) (cap : Nat) (ptr : BitVec 64) (len : Nat) :
@@ -520,6 +512,6 @@ example (x : BitVec 64) (heq : x = 0#64) : True := by
 example (x : BitVec 64) (n : Nat) (hlt : x.toNat < n) : True := by
   case_br_table x hlt
 
-end Carbon.Testing.RustRepr
+end AtomSep.Testing.RustRepr
 
 end

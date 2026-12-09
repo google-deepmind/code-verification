@@ -250,37 +250,6 @@ private theorem shadowBind2C_lift {ι : Type} {T : OracleSpec.{0, 0} ι} {I : If
     rw [hPost tv u (r, s) hu hq]
   rw [hBind, simulateQ_map]
 
-set_option linter.constructorNameAsVariable false in
-private theorem syncFixedShadowRespC_fst_eq {ι : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T} (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
-    (rsfE : Expr pqAtomicOps Γ (.prod authRespAtomicTy authFixedAtomicTy))
-    (roBothE : Expr pqAtomicOps Γ roBothAvlTy) (ρ : Env Γ)
-    (u : (Ty.prod authRespAtomicTy authFixedShadowStTy).denote)
-    (hu : u ∈ support ((syncFixedShadowRespC (I := I) cap rsfE roBothE).eval ρ)) :
-    u.2.1 = (rsfE.eval ρ).2 := by
-  dsimp only [syncFixedShadowRespC, Comp.eval] at hu
-  rw [pure_bind, mem_support_bind_iff] at hu
-  obtain ⟨roTbl, _, hu2⟩ := hu
-  simp only [Expr.eval, Env.get, Expr.v0, Expr.v1, mem_support_pure_iff] at hu2
-  subst hu2
-  rfl
-
-set_option linter.constructorNameAsVariable false in
-private theorem syncFixedShadowRespC_v0_fst_eq {ι : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T} (cap : ℕ) {a σ Q : Ty pqAtomicSig}
-    (tv : (embedTy RSF).denote) (xv : a.denote)
-    (sR : (Ty.prod σ roBothAvlTy).denote) (qv : Q.denote)
-    (u : (Ty.prod authRespAtomicTy authFixedShadowStTy).denote)
-    (hu : u ∈ support ((syncFixedShadowRespC (I := I) cap .v0 (.snd .v2)).eval
-      (.cons tv (.cons xv (.cons sR (.cons qv .nil)))))) :
-    u.2.1 = tv.2 := by
-  dsimp only [syncFixedShadowRespC, Comp.eval] at hu
-  rw [pure_bind, mem_support_bind_iff] at hu
-  obtain ⟨roTbl, _, hu2⟩ := hu
-  simp only [Expr.eval, Env.get, Expr.v0, Expr.v1, mem_support_pure_iff] at hu2
-  subst hu2
-  rfl
-
 private theorem comp_bind_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
     (c : Comp pqAtomicOps I Γ a) (k : Comp pqAtomicOps I (a :: Γ) b) (ρ : Env Γ) :
@@ -995,86 +964,65 @@ private theorem hl_ret_some_localPrep {Γ : List PT} (I0 : IdealList)
       ((Comp.ret (I := pqPrimIface) (.some e)).eval ρ) :=
   HoldsOnLeaves.pure fun _ hp => by cases hp; exact h
 
+local macro "hl_walk" hAb:term : tactic => `(tactic|
+  repeat' first
+  | (refine hl_letV' fun _ => ?_)
+  | (refine hl_bindV' fun _ => ?_)
+  | (refine hl_ite' $hAb ?_)
+  | (refine hl_caseOptV' $hAb fun _ => ?_)
+  | (refine hl_caseSumV' (fun _ => $hAb) fun _ => ?_))
+
 private theorem prepareAuthHybridRecvC_localIdealS (S : Setup) (K : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List PT} (hst : Var Γ₁ authHybridStateTy) (x : Var Γ₂ recvQTy)
     [h₁ : Ext Γ₁ Δ] [Ext Γ₂ Δ] (ρ : Env Δ) :
-    HoldsOnLeaves (fun prep? => ∀ prep, prep? = some prep →
-        LocalPrepIdealEq (ρ.get (h₁.wk hst)).2.2.2 prep)
+    HoldsOnLeaves (fun prep? => ∀ prep, prep? = some prep → LocalPrepIdealEq (ρ.get (h₁.wk hst)).2.2.2 prep)
       ((prepareAuthHybridRecvC S K opk hst x).eval ρ) := by
   let I0 := (ρ.get (h₁.wk hst)).2.2.2
   have hNone : ∀ {Γ' : List PT} (ρ' : Env Γ'),
-      HoldsOnLeaves (fun prep? : (Ty.opt preparedAuthRecvTy).denote =>
-          ∀ prep, prep? = some prep → LocalPrepIdealEq I0 prep)
-        ((Comp.ret (I := pqPrimIface)
-          (Expr.none : Expr pqxdhOps Γ' (.opt preparedAuthRecvTy))).eval ρ') :=
+      HoldsOnLeaves (fun prep? : (Ty.opt preparedAuthRecvTy).denote => ∀ prep, prep? = some prep →
+        LocalPrepIdealEq I0 prep)
+        ((Comp.ret (I := pqPrimIface) (Expr.none : Expr pqxdhOps Γ' (.opt preparedAuthRecvTy))).eval ρ') :=
     fun _ => HoldsOnLeaves.pure fun _ h => by cases h
-  change HoldsOnLeaves (fun prep? : (Ty.opt preparedAuthRecvTy).denote =>
-      ∀ prep, prep? = some prep → LocalPrepIdealEq I0 prep) _
+  change HoldsOnLeaves (fun prep? : (Ty.opt preparedAuthRecvTy).denote => ∀ prep, prep? = some prep →
+    LocalPrepIdealEq I0 prep) _
   unfold prepareAuthHybridRecvC
-  refine hl_letV' fun _ => ?_
-  refine hl_ite' (hNone _) ?_
-  iterate 3 refine hl_letV' fun _ => ?_
-  refine hl_ite' (hNone _) ?_
-  refine hl_ite' (hNone _) ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_ite' (hNone _) ?_
-  refine hl_caseOptV' (hNone _) fun _ => ?_
-  refine hl_caseOptV' (hNone _) fun _ => ?_
-  iterate 3 refine hl_letV' fun _ => ?_
+  hl_walk (hNone _)
   cases opk
   · rw [ite_eq_right Bool.false_ne_true]
     iterate 2 refine hl_bindV' fun _ => ?_
-    refine hl_ite' (hNone _) ?_
-    refine hl_bindV' fun _ => ?_
-    refine hl_caseOptV' (hNone _) fun _ => ?_
-    refine hl_letV' fun _ => ?_
-    refine hl_letV_eq' fun hstDec hhst => ?_
+    refine hl_ite' (hNone _) (hl_bindV' fun _ => hl_caseOptV'
+        (hNone _) fun _ => hl_letV' fun _ => hl_letV_eq' fun hstDec hhst => ?_)
     have hhstI : hstDec.2.2.2 = I0 := by
-      simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval, I0] using
-        congrArg (fun q => q.2.2.2) hhst
+      simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval, I0] using congrArg (fun q => q.2.2.2) hhst
     iterate 3 refine hl_bindV' fun _ => ?_
     refine hl_letV' fun _ => ?_
     iterate 2 refine hl_bindV' fun _ => ?_
     iterate 5 refine hl_letV' fun _ => ?_
     iterate 2 refine hl_bindV' fun _ => ?_
     refine hl_letV_eq' fun fTag hfTag => ?_
-    have hTagI : LocalTagIdealEq I0 fTag := by
-      subst hfTag
-      simpa [LocalTagIdealEq, v, Expr.eval] using hhstI
-    exact hl_ret_some_localPrep I0 _ _
-      ⟨by simpa [v, Expr.eval] using hhstI, by simpa [v, Expr.eval] using hTagI⟩
+    have hTagI : LocalTagIdealEq I0 fTag := by subst hfTag; simpa [LocalTagIdealEq, v, Expr.eval] using hhstI
+    exact hl_ret_some_localPrep I0 _ _ ⟨by simpa [v, Expr.eval] using hhstI, by simpa [v, Expr.eval] using hTagI⟩
   · rw [ite_eq_left rfl]
-    refine hl_caseOptV' (hNone _) fun _ => ?_
-    refine hl_letV' fun _ => ?_
-    refine hl_ite' (hNone _) ?_
+    refine hl_caseOptV' (hNone _) fun _ => hl_letV' fun _ => hl_ite' (hNone _) ?_
     iterate 2 refine hl_bindV' fun _ => ?_
-    refine hl_ite' (hNone _) ?_
-    refine hl_bindV' fun _ => ?_
-    refine hl_caseOptV' (hNone _) fun _ => ?_
-    refine hl_letV' fun _ => ?_
-    refine hl_letV_eq' fun hstDec hhst => ?_
+    refine hl_ite' (hNone _) (hl_bindV' fun _ => hl_caseOptV'
+        (hNone _) fun _ => hl_letV' fun _ => hl_letV_eq' fun hstDec hhst => ?_)
     have hhstI : hstDec.2.2.2 = I0 := by
-      simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval, I0] using
-        congrArg (fun q => q.2.2.2) hhst
+      simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval, I0] using congrArg (fun q => q.2.2.2) hhst
     iterate 4 refine hl_bindV' fun _ => ?_
     refine hl_letV' fun _ => ?_
     iterate 2 refine hl_bindV' fun _ => ?_
     iterate 5 refine hl_letV' fun _ => ?_
     iterate 2 refine hl_bindV' fun _ => ?_
     refine hl_letV_eq' fun fTag hfTag => ?_
-    have hTagI : LocalTagIdealEq I0 fTag := by
-      subst hfTag
-      simpa [LocalTagIdealEq, v, Expr.eval] using hhstI
-    exact hl_ret_some_localPrep I0 _ _
-      ⟨by simpa [v, Expr.eval] using hhstI, by simpa [v, Expr.eval] using hTagI⟩
+    have hTagI : LocalTagIdealEq I0 fTag := by subst hfTag; simpa [LocalTagIdealEq, v, Expr.eval] using hhstI
+    exact hl_ret_some_localPrep I0 _ _ ⟨by simpa [v, Expr.eval] using hhstI, by simpa [v, Expr.eval] using hTagI⟩
 
 private theorem finishAuthRecvCkC_idealS (S : Setup) (K : ℕ) {I0 : IdealList}
-    {Γ₁ Γ₂ Δ : List PT}
-    (msg : Var Γ₁ preKeyMsgTy) (prep : Var Γ₂ preparedAuthRecvTy)
+    {Γ₁ Γ₂ Δ : List PT} (msg : Var Γ₁ preKeyMsgTy) (prep : Var Γ₂ preparedAuthRecvTy)
     (drKey : Expr pqxdhOps Δ drKeyTy) (rk1 : Expr pqxdhOps Δ (B 32))
     (spqrSalt? : Expr pqxdhOps Δ (.opt (B 32))) (rc' : Expr pqxdhOps Δ .nat)
-    (p : Expr pqxdhOps Δ (.prod (B 32) (B 32)))
-    [Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ] (ρ : Env Δ)
+    (p : Expr pqxdhOps Δ (.prod (B 32) (B 32))) [Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ] (ρ : Env Δ)
     (hPrep : LocalPrepIdealEq I0 (ρ.get (h₂.wk prep))) :
     HoldsOnLeaves (fun rsf => rsf.2.1.2.2.2 = I0)
       ((finishAuthRecvCkC S K msg prep drKey rk1 spqrSalt? rc' p).eval ρ) := by
@@ -1082,129 +1030,77 @@ private theorem finishAuthRecvCkC_idealS (S : Setup) (K : ℕ) {I0 : IdealList}
   iterate 8 refine hl_letV' fun _ => ?_
   refine hl_letV_eq' fun fTag hfTag => ?_
   have hTag : LocalTagIdealEq I0 fTag := by
-    have : fTag = (ρ.get (h₂.wk prep)).2.2.2.2.2.2.2.2.2 := by
-      simpa [parFinishTag, v, Expr.eval] using hfTag
+    have : fTag = (ρ.get (h₂.wk prep)).2.2.2.2.2.2.2.2.2 := by simpa [parFinishTag, v, Expr.eval] using hfTag
     rw [this]; exact hPrep.2
-  refine hl_bindV' fun _ => ?_
-  refine hl_letV' fun _ => ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_letV' fun _ => ?_
-  refine hl_bindV_leaves (recvFinishTagRunC_localIdealS S K _ _ _ hTag) fun out hout => ?_
-  exact HoldsOnLeaves.pure hout
+  refine hl_bindV' fun _ => hl_letV' fun _ => hl_bindV' fun _ => hl_letV' fun _ =>
+    hl_bindV_leaves (recvFinishTagRunC_localIdealS S K _ _ _ hTag) fun _ hout => HoldsOnLeaves.pure hout
 
 private theorem authCkRecvKB_idealS (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
-    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List PT}
-    (idx : Var Γ₁ .nat) (chalP : Var Γ₂ (.prod (B 32) (B 32)))
+    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List PT} (idx : Var Γ₁ .nat) (chalP : Var Γ₂ (.prod (B 32) (B 32)))
     (fhst : Var Γ₃ authHybridStateFixedTy) (x : Var Γ₄ recvQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [h₃ : Ext Γ₃ Δ] [Ext Γ₄ Δ] (ρ : Env Δ) :
     HoldsOnLeaves (fun rsf => rsf.2.1.2.2.2 = (ρ.get (h₃.wk fhst)).1.2.2.2)
       ((AuthCoreKArmsBase.authCkRecvKB S K_on K_ro opk idx chalP fhst x).eval ρ) := by
   let I0 := (ρ.get (h₃.wk fhst)).1.2.2.2
-  change HoldsOnLeaves (fun rsf : (Ty.prod authRespTy authHybridStateFixedTy).denote =>
-    rsf.2.1.2.2.2 = I0) _
+  change HoldsOnLeaves (fun rsf : (Ty.prod authRespTy authHybridStateFixedTy).denote => rsf.2.1.2.2.2 = I0) _
   unfold AuthCoreKArmsBase.authCkRecvKB
   refine hl_letV_eq' fun hst hhst => ?_
   have hhstI : hst.2.2.2 = I0 := by
     have : hst = (ρ.get (h₃.wk fhst)).1 := by simpa [ahsfHybrid, v, Expr.eval] using hhst
     rw [this]
   iterate 4 refine hl_letV' fun _ => ?_
-  refine hl_bindV_leaves (prepareAuthHybridRecvC_localIdealS S K_on opk _ _ _) fun prep? hprep? => ?_
-  refine hl_caseOptV_eq
-    (fun _ => hl_ret' (by dsimp only [ahsfUpd, ahsfMkSlots, ahsfHybrid, v, Expr.eval,
-      ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, I0]))
-    fun prep hp => ?_
-  have hp' : prep? = some prep := by simpa [v, Expr.eval] using hp
-  have hPrep : LocalPrepIdealEq I0 prep := by
-    have h0 := hprep? prep hp'
-    simpa [hhstI] using h0
-  refine hl_letV' fun _ => ?_
-  refine hl_letV_eq' fun fTag hfTag => ?_
+  refine hl_bindV_leaves (prepareAuthHybridRecvC_localIdealS S K_on opk _ _ _) fun prep? hprep? =>
+    hl_caseOptV_eq (fun _ => hl_ret'
+        (by dsimp only [ahsfUpd, ahsfMkSlots, ahsfHybrid, v, Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, I0])) fun prep hp => ?_
+  have hPrep : LocalPrepIdealEq I0 prep := by simpa [hhstI] using hprep? prep (by simpa [v, Expr.eval] using hp)
+  refine hl_letV' fun _ => hl_letV_eq' fun fTag hfTag => ?_
   have hTag : LocalTagIdealEq I0 fTag := by
     have : fTag = prep.2.2.2.2.2.2.2.2.2 := by simpa [parFinishTag, v, Expr.eval] using hfTag
     rw [this]; exact hPrep.2
-  refine hl_letV' fun _ => ?_
-  refine hl_ite' ?_ ?_
+  refine hl_letV' fun _ => hl_ite' ?_ ?_
   · refine hl_caseOptV' ?_ fun _ => ?_
     · iterate 3 refine hl_bindV' fun _ => ?_
-      refine hl_caseOptV' ?_ fun _ => ?_
-      · refine hl_bindV_leaves (recvFinishTagRunC_localIdealS S K_on _ _ _ hTag) fun out hout => ?_
-        exact HoldsOnLeaves.pure hout
-      · refine hl_letV' fun _ => ?_
-        refine hl_bindV' fun _ => ?_
-        refine hl_bindV_leaves (finishAuthRecvCkC_idealS S K_on _ _ _ _ _ _ _ _ hPrep)
-          fun res hres => ?_
-        exact HoldsOnLeaves.pure hres
-    · refine hl_ite' ?_ ?_
-      · refine hl_bindV' fun _ => ?_
-        refine hl_caseOptV' ?_ fun _ => ?_
-        · refine hl_bindV_leaves (recvFinishTagRunC_localIdealS S K_on _ _ _ hTag) fun out hout => ?_
-          exact HoldsOnLeaves.pure hout
-        · refine hl_bindV_leaves (finishAuthRecvCkC_idealS S K_on _ _ _ _ _ _ _ _ hPrep)
-            fun res hres => ?_
-          exact HoldsOnLeaves.pure hres
-      · iterate 2 refine hl_bindV' fun _ => ?_
-        refine hl_caseOptV' ?_ fun _ => ?_
-        · refine hl_bindV_leaves (recvFinishTagRunC_localIdealS S K_on _ _ _ hTag) fun out hout => ?_
-          exact HoldsOnLeaves.pure hout
-        · refine hl_letV' fun _ => ?_
-          refine hl_bindV' fun _ => ?_
-          refine hl_bindV_leaves (finishAuthRecvCkC_idealS S K_on _ _ _ _ _ _ _ _ hPrep)
-            fun res hres => ?_
-          exact HoldsOnLeaves.pure hres
-  · refine hl_bindV' fun _ => ?_
-    iterate 2 refine hl_letV' fun _ => ?_
-    refine hl_bindV' fun _ => ?_
-    iterate 3 refine hl_letV' fun _ => ?_
-    iterate 3 refine hl_bindV' fun _ => ?_
-    refine hl_caseOptV' ?_ fun _ => ?_
-    · refine hl_bindV_leaves (recvFinishTagRunC_localIdealS S K_on _ _ _ hTag) fun out hout => ?_
-      exact HoldsOnLeaves.pure hout
-    · refine hl_bindV' fun _ => ?_
-      refine hl_letV' fun _ => ?_
-      refine hl_bindV' fun _ => ?_
-      refine hl_letV' fun _ => ?_
-      refine hl_bindV_leaves (recvFinishTagRunC_localIdealS S K_on _ _ _ hTag) fun out hout => ?_
-      exact HoldsOnLeaves.pure hout
+      refine hl_caseOptV' (hl_bindV_leaves
+          (recvFinishTagRunC_localIdealS S K_on _ _ _ hTag) fun _ h => HoldsOnLeaves.pure h)
+        fun _ => hl_letV' fun _ => hl_bindV' fun _ => hl_bindV_leaves (finishAuthRecvCkC_idealS S K_on _ _ _ _ _ _ _ _ hPrep) fun _ h => HoldsOnLeaves.pure h
+    · refine hl_ite'
+        (hl_bindV' fun _ => hl_caseOptV' (hl_bindV_leaves
+            (recvFinishTagRunC_localIdealS S K_on _ _ _ hTag) fun _ h => HoldsOnLeaves.pure h)
+          fun _ => hl_bindV_leaves (finishAuthRecvCkC_idealS S K_on _ _ _ _ _ _ _ _ hPrep) fun _ h => HoldsOnLeaves.pure h)
+        (hl_bindV' fun _ => hl_bindV' fun _ => hl_caseOptV' (hl_bindV_leaves
+            (recvFinishTagRunC_localIdealS S K_on _ _ _ hTag) fun _ h => HoldsOnLeaves.pure h)
+          fun _ => hl_letV' fun _ => hl_bindV' fun _ => hl_bindV_leaves (finishAuthRecvCkC_idealS S K_on _ _ _ _ _ _ _ _ hPrep) fun _ h => HoldsOnLeaves.pure h)
+  · refine hl_bindV' fun _ => hl_letV' fun _ => hl_letV' fun _ => hl_bindV' fun _ =>
+      hl_letV' fun _ => hl_letV' fun _ => hl_letV' fun _ => hl_bindV' fun _ => hl_bindV' fun _ => hl_bindV' fun _ =>
+      hl_caseOptV' (hl_bindV_leaves (recvFinishTagRunC_localIdealS S K_on _ _ _ hTag) fun _ h => HoldsOnLeaves.pure h)
+        fun _ => hl_bindV' fun _ => hl_letV' fun _ => hl_bindV' fun _ => hl_letV' fun _ =>
+          hl_bindV_leaves (recvFinishTagRunC_localIdealS S K_on _ _ _ hTag) fun _ h => HoldsOnLeaves.pure h
 
 private theorem cpaRecvKC_idealS (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
-    {Γ₁ Γ₂ Δ : List PT}
-    (fhst : Var Γ₁ authHybridStateFixedTy) (x : Var Γ₂ recvQTy)
+    {Γ₁ Γ₂ Δ : List PT} (fhst : Var Γ₁ authHybridStateFixedTy) (x : Var Γ₂ recvQTy)
     [h₁ : Ext Γ₁ Δ] [Ext Γ₂ Δ] (ρ : Env Δ) :
     HoldsOnLeaves (fun rsf => rsf.2.1.2.2.2 = (ρ.get (h₁.wk fhst)).1.2.2.2)
       ((AuthCoreKArmsBase.cpaRecvKC S K_on K_ro opk fhst x).eval ρ) := by
   let I0 := (ρ.get (h₁.wk fhst)).1.2.2.2
-  change HoldsOnLeaves (fun rsf : (Ty.prod authRespTy authHybridStateFixedTy).denote =>
-    rsf.2.1.2.2.2 = I0) _
+  change HoldsOnLeaves (fun rsf : (Ty.prod authRespTy authHybridStateFixedTy).denote => rsf.2.1.2.2.2 = I0) _
   unfold AuthCoreKArmsBase.cpaRecvKC
   refine hl_letV_eq' fun hst hhst => ?_
   have hhstI : hst.2.2.2 = I0 := by
     have : hst = (ρ.get (h₁.wk fhst)).1 := by simpa [ahsfHybrid, v, Expr.eval] using hhst
     rw [this]
-  iterate 2 refine hl_letV' fun _ => ?_
-  refine hl_letV_eq' fun noneRc hnoneRc => ?_
+  refine hl_letV' fun _ => hl_letV' fun _ => hl_letV_eq' fun noneRc hnoneRc => ?_
   have hNoneI : noneRc.2.1.2.2.2 = I0 := by
     simpa [ahsfUpd, ahsfMkSlots, ahsfHybrid, v, Expr.eval, I0] using
       congrArg (fun q : (Ty.prod authRespTy authHybridStateFixedTy).denote => q.2.1.2.2.2) hnoneRc
   iterate 3 refine hl_letV' fun _ => ?_
-  refine hl_ite' (hl_ret' hNoneI) ?_
-  refine hl_ite' (hl_ret' hNoneI) ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_ite' (hl_ret' hNoneI) ?_
-  refine hl_caseOptV' (hl_ret' hNoneI) fun _ => ?_
-  refine hl_caseOptV' (hl_ret' hNoneI) fun _ => ?_
-  iterate 2 refine hl_letV' fun _ => ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_caseSumV' (fun _ => hl_ret' hNoneI) fun _ => ?_
-  refine hl_letV' fun _ => ?_
-  iterate 2 refine hl_bindV' fun _ => ?_
-  refine hl_ite' (hl_ret' hNoneI) ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_caseOptV' (hl_ret' hNoneI) fun _ => ?_
-  refine hl_letV' fun _ => ?_
-  refine hl_letV_eq' fun hstDec hhstDec => ?_
+  refine hl_ite' (hl_ret' hNoneI) (hl_ite' (hl_ret' hNoneI) (hl_bindV' fun _ => hl_ite' (hl_ret' hNoneI)
+    (hl_caseOptV' (hl_ret' hNoneI) fun _ => hl_caseOptV' (hl_ret' hNoneI) fun _ => hl_letV' fun _ => hl_letV' fun _ =>
+    hl_bindV' fun _ => hl_caseSumV' (fun _ => hl_ret' hNoneI) fun _ => hl_letV' fun _ => hl_bindV' fun _ => hl_bindV' fun _ =>
+    hl_ite' (hl_ret' hNoneI) (hl_bindV' fun _ => hl_caseOptV' (hl_ret' hNoneI) fun _ => hl_letV' fun _ =>
+    hl_letV_eq' fun hstDec hhstDec => ?_))))
   have hhstDecI : hstDec.2.2.2 = I0 := by
-    simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval] using
-      (congrArg (fun q : authHybridStateTy.denote => q.2.2.2) hhstDec).trans hhstI
+    simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval] using (congrArg
+        (fun q : authHybridStateTy.denote => q.2.2.2) hhstDec).trans hhstI
   iterate 4 refine hl_bindV' fun _ => ?_
   iterate 4 refine hl_letV' fun _ => ?_
   refine hl_bindV' fun _ => ?_
@@ -1213,28 +1109,19 @@ private theorem cpaRecvKC_idealS (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
   iterate 2 refine hl_letV' fun _ => ?_
   iterate 3 refine hl_bindV' fun _ => ?_
   iterate 3 refine hl_letV' fun _ => ?_
-  refine hl_bindV' fun _ => ?_
-  iterate 2 refine hl_letV' fun _ => ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_letV_eq' fun hstDecV hhstDecV => ?_
+  refine hl_bindV' fun _ => hl_letV' fun _ => hl_letV' fun _ => hl_bindV' fun _ => hl_letV_eq' fun hstDecV hhstDecV => ?_
   have hhstDecVI : hstDecV.2.2.2 = I0 := by
-    simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval] using
-      (congrArg (fun q : authHybridStateTy.denote => q.2.2.2) hhstDecV).trans hhstDecI
-  refine hl_caseOptV'
-    (hl_ret' (by simpa [ahsfMk, ahsfMkSlots, v, Expr.eval] using hhstDecVI)) fun _ => ?_
-  iterate 2 refine hl_letV' fun _ => ?_
-  refine hl_bindV' fun _ => ?_
-  iterate 3 refine hl_letV' fun _ => ?_
-  refine hl_letV_eq' fun noneDec hnoneDec => ?_
+    simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval] using (congrArg
+        (fun q : authHybridStateTy.denote => q.2.2.2) hhstDecV).trans hhstDecI
+  refine hl_caseOptV' (hl_ret' (by simpa [ahsfMk, ahsfMkSlots, v, Expr.eval] using hhstDecVI)) fun _ =>
+    hl_letV' fun _ => hl_letV' fun _ => hl_bindV' fun _ => hl_letV' fun _ => hl_letV' fun _ => hl_letV' fun _ =>
+    hl_letV_eq' fun noneDec hnoneDec => ?_
   have hNoneDecI : noneDec.2.1.2.2.2 = I0 := by
-    simpa [ahsfMk, ahsfMkSlots, v, Expr.eval] using
-      (congrArg (fun q : RSF.denote => q.2.1.2.2.2) hnoneDec).trans hhstDecVI
-  refine hl_bindV' fun _ => ?_
-  refine hl_caseOptV' (hl_ret' hNoneDecI) fun _ => ?_
-  refine hl_bindV' fun _ => ?_
-  iterate 3 refine hl_letV' fun _ => ?_
-  exact hl_ret' (by simpa [ahsfMk, ahsfMkSlots, ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval]
-    using hhstDecI)
+    simpa [ahsfMk, ahsfMkSlots, v, Expr.eval] using (congrArg
+        (fun q : RSF.denote => q.2.1.2.2.2) hnoneDec).trans hhstDecVI
+  refine hl_bindV' fun _ => hl_caseOptV' (hl_ret' hNoneDecI) fun _ => hl_bindV' fun _ =>
+    hl_letV' fun _ => hl_letV' fun _ => hl_letV' fun _ =>
+    hl_ret' (by simpa [ahsfMk, ahsfMkSlots, ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval] using hhstDecI)
 
 /-- Leaf predicate for `cpaSendSlotKB`: paused `.inr` leaves preserve `fhst`'s ideal sessions `I0`
 (finished `.inl` leaves recompute their own shadow via `withShC`). -/
@@ -1243,8 +1130,7 @@ private def CpaSendLeafOk (I0 : IdealList) : cpaSlotSendResTy.denote → Prop
   | .inr p => p.2.2.2.1.2.2.2 = I0
 
 private theorem cpaSendSlotKB_pause_idealS (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
-    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List PT}
-    (idx : Var Γ₁ .nat) (ns : Var Γ₂ .nat)
+    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List PT} (idx : Var Γ₁ .nat) (ns : Var Γ₂ .nat)
     (fhst : Var Γ₃ authHybridStateFixedTy) (x : Var Γ₄ sendQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [h₃ : Ext Γ₃ Δ] [Ext Γ₄ Δ] (ρ : Env Δ) :
     HoldsOnLeaves (CpaSendLeafOk (ρ.get (h₃.wk fhst)).1.2.2.2)
@@ -1253,48 +1139,12 @@ private theorem cpaSendSlotKB_pause_idealS (S : Setup) (K_on K_ro : ℕ) (opk : 
   change HoldsOnLeaves (CpaSendLeafOk I0) _
   unfold AuthCoreKArmsBase.cpaSendSlotKB
   refine hl_letV_eq' fun noneDone hnoneDone => ?_
-  have hNoneOk : CpaSendLeafOk I0 noneDone := by
-    subst hnoneDone; trivial
-  refine hl_ite' (hl_ret' hNoneOk) ?_
-  iterate 6 refine hl_letV' fun _ => ?_
-  refine hl_ite' (hl_ret' hNoneOk) ?_
-  refine hl_ite' (hl_ret' hNoneOk) ?_
-  refine hl_caseOptV' (hl_ret' hNoneOk) fun _ => ?_
-  refine hl_letV' fun _ => ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_letV' fun _ => ?_
-  refine hl_ite' (hl_ret' hNoneOk) ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_ite' (hl_ret' hNoneOk) ?_
-  iterate 4 refine hl_bindV' fun _ => ?_
-  refine hl_letV' fun _ => ?_
-  iterate 2 refine hl_bindV' fun _ => ?_
-  refine hl_ite' (hl_ret' hNoneOk) ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_caseOptV' (hl_ret' hNoneOk) fun _ => ?_
-  iterate 2 refine hl_letV' fun _ => ?_
-  iterate 3 refine hl_bindV' fun _ => ?_
-  refine hl_letV' fun _ => ?_
-  iterate 4 refine hl_bindV' fun _ => ?_
-  iterate 2 refine hl_letV' fun _ => ?_
-  iterate 3 refine hl_bindV' fun _ => ?_
-  iterate 2 refine hl_letV' fun _ => ?_
-  refine hl_bindV' fun _ => ?_
-  iterate 3 refine hl_letV' fun _ => ?_
-  refine hl_bindV' fun _ => ?_
-  iterate 2 refine hl_letV' fun _ => ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_caseOptV' (hl_ret' hNoneOk) fun _ => ?_
-  iterate 4 refine hl_letV' fun _ => ?_
-  refine hl_ite' ?_ ?_
-  · refine hl_letV' fun _ => ?_
-    refine hl_ite' ?_ ?_
-    · exact hl_ret' (by dsimp only [CpaSendLeafOk, v, Expr.eval, ext_step_wk, ext_refl_wk,
-        env_get_succ, env_get_zero, I0])
-    · iterate 3 refine hl_bindV' fun _ => ?_
-      exact hl_ret' trivial
-  · iterate 3 refine hl_bindV' fun _ => ?_
-    exact hl_ret' trivial
+  have hNoneOk : CpaSendLeafOk I0 noneDone := by subst hnoneDone; trivial
+  hl_walk (hl_ret' hNoneOk)
+  refine hl_ite' (hl_letV' fun _ => hl_ite'
+      (hl_ret' (by dsimp only [CpaSendLeafOk, v, Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, I0]))
+      (hl_bindV' fun _ => hl_bindV' fun _ => hl_bindV' fun _ => hl_ret' trivial))
+    (hl_bindV' fun _ => hl_bindV' fun _ => hl_bindV' fun _ => hl_ret' trivial)
 
 end CrossCtxAndLeaves
 
@@ -1568,44 +1418,31 @@ private theorem prfCkRecvArm_lift (S : Setup) (F : AuthKindFuels) (P : Primitive
 private theorem prfCkKindHandle_lift (S : Setup) (b : QueryBudget) (P : Primitives)
     (sR : (Ty.prod (embedTy prfCkStTy) roBothAvlTy).denote) (t : AuthQuery S) :
     let F := AuthKindFuels.ofBudget S b
-    simulateQ (primElim0 P)
-        (Prod.map id (liftCk P) <$>
-          (AuthCoreKArms.prfCkKindHandleC S F).eval (.cons sR (.cons ((authCodec S).qenc t) .nil))) =
-      simulateQ (primElim0 P)
-        ((AuthCoreKArmsH.prfCkKindHandleC S F).eval
-          (.cons (liftCk P sR) (.cons ((authCodec S).qenc t) .nil))) := by
-  intro F
-  dsimp only [AuthCoreKArms.prfCkKindHandleC, AuthCoreKArmsH.prfCkKindHandleC]
-  refine dispatchAuthQ_lift_eq
-    (outR := .prod (authCodec S).R (.prod (embedTy prfCkStTy) roBothAvlTy))
+    simulateQ (primElim0 P) (Prod.map id (liftCk P) <$> (AuthCoreKArms.prfCkKindHandleC S F).eval (.cons sR (.cons
+        ((authCodec S).qenc t) .nil))) =
+      simulateQ (primElim0 P) ((AuthCoreKArmsH.prfCkKindHandleC S F).eval (.cons (liftCk P sR) (.cons
+          ((authCodec S).qenc t) .nil))) := by
+  intro F; dsimp only [AuthCoreKArms.prfCkKindHandleC, AuthCoreKArmsH.prfCkKindHandleC]
+  refine dispatchAuthQ_lift_eq (outR := .prod (authCodec S).R (.prod (embedTy prfCkStTy) roBothAvlTy))
     (outH := .prod (authCodec S).R (.prod (.prod (embedTy prfCkStTy) roBothAvlTy) shA))
-    (primElim0 P) (Prod.map id (liftCk P)) sR (liftCk P sR) t
-    _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
+    (primElim0 P) (Prod.map id (liftCk P)) sR (liftCk P sR) t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
   cases t with
   | initPrin u =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_initPrin (S := S) u
-    rw [hD, hD, ckBaseArmC_H_eq]
-    exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _
-      (ckBaseArmC_idealS S (fun fhst u => initPrin1KeyFixedKB F fhst u)
-        (fun _ _ _ _ h => initPrin1KeyFixedKB_idealS F _ _ _ _ h) xv sR _)
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_initPrin (S := S) u; rw [hD, hD,
+        ckBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ (ckBaseArmC_idealS S
+            (fun fhst u => initPrin1KeyFixedKB F fhst u) (fun _ _ _ _ h => initPrin1KeyFixedKB_idealS F _ _ _ _ h) xv sR _)
   | corruptIK u =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_corruptIK (S := S) u
-    rw [hD, hD, ckBaseArmC_H_eq]
-    exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _
-      (ckBaseArmC_idealS S (fun fhst u => corruptFixedKB F fhst u)
-        (fun _ _ _ _ h => corruptFixedKB_idealS F _ _ _ _ h) xv sR _)
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_corruptIK (S := S) u; rw [hD, hD,
+        ckBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ (ckBaseArmC_idealS S
+            (fun fhst u => corruptFixedKB F fhst u) (fun _ _ _ _ h => corruptFixedKB_idealS F _ _ _ _ h) xv sR _)
   | genSPK u j =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genSPK (S := S) u j
-    rw [hD, hD, ckBaseArmC_H_eq]
-    exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _
-      (ckBaseArmC_idealS S (fun fhst x => genSpkFixedKB F fhst x)
-        (fun _ _ _ _ h => genSpkFixedKB_idealS F _ _ _ _ h) xv sR _)
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genSPK (S := S) u j; rw [hD, hD,
+        ckBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ (ckBaseArmC_idealS S
+            (fun fhst x => genSpkFixedKB F fhst x) (fun _ _ _ _ h => genSpkFixedKB_idealS F _ _ _ _ h) xv sR _)
   | genOPK k j o =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genOPK (S := S) k j o
-    rw [hD, hD, ckBaseArmC_H_eq]
-    exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _
-      (ckBaseArmC_idealS S (fun fhst x => genOpkFixedKB F fhst x)
-        (fun _ _ _ _ h => genOpkFixedKB_idealS F _ _ _ _ h) xv sR _)
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genOPK (S := S) k j o; rw [hD, hD,
+        ckBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ (ckBaseArmC_idealS S
+            (fun fhst x => genOpkFixedKB F fhst x) (fun _ _ _ _ h => genOpkFixedKB_idealS F _ _ _ _ h) xv sR _)
   | sendOPK u i bu m0 m1 =>
     obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendOPK (S := S) u i bu m0 m1
     rw [hD, hD]
@@ -1623,33 +1460,18 @@ private theorem prfCkKindHandle_lift (S : Setup) (b : QueryBudget) (P : Primitiv
     rw [hD, hD]
     exact prfCkRecvArm_lift S F P false xv sR _
   | roQuery sec =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roQuery (S := S) sec
-    rw [hD, hD, ckRebuildE_H_eq]
-    refine shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ ?_
-    intro p hp
-    obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
-    exact roFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roQuery (S := S) sec; rw [hD, hD,
+        ckRebuildE_H_eq]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ fun p hp => by obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp; exact roFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
   | roRootQuery rk dh =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roRootQuery (S := S) rk dh
-    rw [hD, hD, ckRebuildE_H_eq]
-    refine shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ ?_
-    intro p hp
-    obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
-    exact roRootFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roRootQuery (S := S) rk dh; rw [hD, hD,
+        ckRebuildE_H_eq]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ fun p hp => by obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp; exact roRootFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
   | revealDhSecrets =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_revealDhSecrets (S := S)
-    rw [hD, hD]
-    refine shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ ?_
-    intro p hp
-    change p ∈ support (pure _) at hp
-    rw [mem_support_pure_iff] at hp
-    subst hp; rfl
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_revealDhSecrets (S := S); rw [hD,
+        hD]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ fun p hp => by change p ∈ support (pure _) at hp; rw [mem_support_pure_iff] at hp; subst hp; rfl
   | registerKey sk =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_registerKey (S := S) sk
-    rw [hD, hD, ckBaseArmC_H_eq]
-    exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _
-      (ckBaseArmC_idealS S (fun fhst sk => registerFixedKB fhst sk)
-        (fun _ _ _ _ h => registerFixedKB_idealS _ _ _ _ h) xv sR _)
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_registerKey (S := S) sk; rw [hD, hD,
+        ckBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P ckIdealS _ xv sR _ (ckBaseArmC_idealS S
+            (fun fhst sk => registerFixedKB fhst sk) (fun _ _ _ _ h => registerFixedKB_idealS _ _ _ _ h) xv sR _)
 
 /-- One-stage `ForgetSimUnder (primElim0 P)` witness from `prfCk1KeyKindProg S b` to
 `prfCk1KeyKindProgH S b` via `liftCk P`. -/
@@ -2053,122 +1875,9 @@ private theorem wrapInl_lift (S : Setup) (P : Primitives) {a : Ty pqAtomicSig}
     bind_map_left, map_bind, map_pure]
   rfl
 
-private theorem cpaSendPre_postN_inl (S : Setup) (F : AuthKindFuels)
-    (u : (embedTy (.prod authRespTy cpaStTy)).denote)
-    (xv : authSendQAtomicTy.denote)
-    (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote)
-    (qv : ((authCodec S).Q).denote) :
-    ((Comp.caseSum .v0
-        (.bind (syncRoBothC F.K_cap
-            (fixedRoCacheE (.snd (.snd (.snd .v0))))
-            (fixedRootRoCacheE (.snd (.snd (.snd .v0))))
-            (.snd .v3))
-          (.ret (.inl (.pair (.fst .v1) (.pair (.snd .v1) .v0)))))
-        (.ret (.inr (.pair (.fst .v0)
-          (.pair (.fst (.snd .v0)) (.pair (.snd (.snd .v0)) (.snd .v3))))))) :
-      Comp pqAtomicOps pqAuthPrimIface
-        [embedTy cpaPreTy, authSendQAtomicTy, .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
-        (.sum (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))
-          (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
-            (.prod (embedTy cpaPayloadTy) (.prod (embedTy cpaStTy) roBothAvlTy))))).eval
-      (.cons (t := embedTy cpaPreTy) (Sum.inl u) (.cons xv (.cons sR (.cons qv .nil)))) =
-    ((syncRoBothC (I := pqAuthPrimIface) F.K_cap
-        (fixedRoCacheE (.snd (.snd (.snd .v0))))
-        (fixedRootRoCacheE (.snd (.snd (.snd .v0))))
-        (.snd .v3)).eval
-      (.cons u (.cons (t := embedTy cpaPreTy) (Sum.inl u)
-        (.cons xv (.cons sR (.cons qv .nil))))) >>= fun avl' =>
-      pure (Sum.inl (u.1, (u.2, avl')))) := rfl
-
-private theorem cpaSendPre_postH_inl (S : Setup) (F : AuthKindFuels)
-    (u : (embedTy (.prod authRespTy cpaStTy)).denote)
-    (sh1 sh0 : shA.denote)
-    (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote)
-    (xv : authSendQAtomicTy.denote)
-    (sH : (Ty.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA).denote)
-    (qv : ((authCodec S).Q).denote) :
-    ((Comp.caseSum (.fst .v0)
-        (.bind (syncRoBothC F.K_cap
-            (fixedRoCacheE (.snd (.snd (.snd .v0))))
-            (fixedRootRoCacheE (.snd (.snd (.snd .v0))))
-            (.snd .v3))
-          (.ret (.inl (.pair (.fst .v1) (.pair (.pair (.snd .v1) .v0) (.snd .v2))))))
-        (.ret (.inr (.pair (.fst .v0)
-          (.pair (.fst (.snd .v0))
-            (.pair (.pair (.snd (.snd .v0)) (.snd .v3)) (.snd .v1))))))) :
-      Comp pqAtomicOps pqAuthPrimIface
-        [.prod (embedTy cpaPreTy) shA, shA, .prod (embedTy cpaStTy) roBothAvlTy,
-          authSendQAtomicTy, .prod (.prod (embedTy cpaStTy) roBothAvlTy) shA, (authCodec S).Q]
-        (.sum (.prod (authCodec S).R (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA))
-          (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
-            (.prod (embedTy cpaPayloadTy)
-              (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA))))).eval
-      (.cons (t := .prod (embedTy cpaPreTy) shA) (Sum.inl u, sh1)
-        (.cons sh0 (.cons sR (.cons xv (.cons sH (.cons qv .nil)))))) =
-    ((syncRoBothC (I := pqAuthPrimIface) F.K_cap
-        (fixedRoCacheE (.snd (.snd (.snd .v0))))
-        (fixedRootRoCacheE (.snd (.snd (.snd .v0))))
-        (.snd .v3)).eval
-      (.cons u (.cons (t := .prod (embedTy cpaPreTy) shA) (Sum.inl u, sh1)
-        (.cons sh0 (.cons sR (.cons xv (.cons sH (.cons qv .nil))))))) >>= fun avl' =>
-      pure (Sum.inl (u.1, ((u.2, avl'), sh1)))) := rfl
-
-private theorem cpaSendPre_postN_inr (S : Setup) (F : AuthKindFuels)
-    (w : (embedTy (.prod _root_.SignalPqxdh.Security.ReductionDsl.AuthAead.cpaChOutTy
-      (.prod cpaPayloadTy cpaStTy))).denote)
-    (xv : authSendQAtomicTy.denote)
-    (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote)
-    (qv : ((authCodec S).Q).denote) :
-    ((Comp.caseSum .v0
-        (.bind (syncRoBothC F.K_cap
-            (fixedRoCacheE (.snd (.snd (.snd .v0))))
-            (fixedRootRoCacheE (.snd (.snd (.snd .v0))))
-            (.snd .v3))
-          (.ret (.inl (.pair (.fst .v1) (.pair (.snd .v1) .v0)))))
-        (.ret (.inr (.pair (.fst .v0)
-          (.pair (.fst (.snd .v0)) (.pair (.snd (.snd .v0)) (.snd .v3))))))) :
-      Comp pqAtomicOps pqAuthPrimIface
-        [embedTy cpaPreTy, authSendQAtomicTy, .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
-        (.sum (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))
-          (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
-            (.prod (embedTy cpaPayloadTy) (.prod (embedTy cpaStTy) roBothAvlTy))))).eval
-      (.cons (t := embedTy cpaPreTy) (Sum.inr w) (.cons xv (.cons sR (.cons qv .nil)))) =
-    pure (Sum.inr (w.1, (w.2.1, (w.2.2, sR.2)))) := rfl
-
-private theorem cpaSendPre_postH_inr (S : Setup) (F : AuthKindFuels)
-    (w : (embedTy (.prod _root_.SignalPqxdh.Security.ReductionDsl.AuthAead.cpaChOutTy
-      (.prod cpaPayloadTy cpaStTy))).denote)
-    (sh1 sh0 : shA.denote)
-    (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote)
-    (xv : authSendQAtomicTy.denote)
-    (sH : (Ty.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA).denote)
-    (qv : ((authCodec S).Q).denote) :
-    ((Comp.caseSum (.fst .v0)
-        (.bind (syncRoBothC F.K_cap
-            (fixedRoCacheE (.snd (.snd (.snd .v0))))
-            (fixedRootRoCacheE (.snd (.snd (.snd .v0))))
-            (.snd .v3))
-          (.ret (.inl (.pair (.fst .v1) (.pair (.pair (.snd .v1) .v0) (.snd .v2))))))
-        (.ret (.inr (.pair (.fst .v0)
-          (.pair (.fst (.snd .v0))
-            (.pair (.pair (.snd (.snd .v0)) (.snd .v3)) (.snd .v1))))))) :
-      Comp pqAtomicOps pqAuthPrimIface
-        [.prod (embedTy cpaPreTy) shA, shA, .prod (embedTy cpaStTy) roBothAvlTy,
-          authSendQAtomicTy, .prod (.prod (embedTy cpaStTy) roBothAvlTy) shA, (authCodec S).Q]
-        (.sum (.prod (authCodec S).R (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA))
-          (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
-            (.prod (embedTy cpaPayloadTy)
-              (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA))))).eval
-      (.cons (t := .prod (embedTy cpaPreTy) shA) (Sum.inr w, sh1)
-        (.cons sh0 (.cons sR (.cons xv (.cons sH (.cons qv .nil)))))) =
-    pure (Sum.inr (w.1, (w.2.1, ((w.2.2, sR.2), sh1)))) := rfl
-
 private theorem forgetPreOut_sim_bind_inl {ι : Type} {T : OracleSpec.{0, 0} ι}
-    (φ : QueryImpl T (OracleComp T))
-    {α R C P₀ S₀ Sh : Type}
-    (lift : S₀ → S₀ × Sh)
-    (m₁ m₂ : OracleComp T α) (hm : m₁ = m₂)
-    (r : R) (mkS : α → S₀) (sh : Sh)
+    (φ : QueryImpl T (OracleComp T)) {α R C P₀ S₀ Sh : Type} (lift : S₀ → S₀ × Sh)
+    (m₁ m₂ : OracleComp T α) (hm : m₁ = m₂) (r : R) (mkS : α → S₀) (sh : Sh)
     (hlift : ∀ a, lift (mkS a) = (mkS a, sh)) :
     (forgetPreOut (ch_den := C) (id : P₀ → P₀) lift <$>
         simulateQ φ (m₁ >>= fun a => pure (Sum.inl (r, mkS a)))) =
@@ -2180,171 +1889,118 @@ private theorem forgetPreOut_sim_bind_inl {ι : Type} {T : OracleSpec.{0, 0} ι}
   rw [hlift a]
 
 private theorem forgetPreOut_sim_pure_inr {ι : Type} {T : OracleSpec.{0, 0} ι}
-    (φ : QueryImpl T (OracleComp T))
-    {R C P₀ S₀ Sh : Type}
-    (lift : S₀ → S₀ × Sh)
-    (c : C) (p : P₀) (s : S₀) (sh : Sh)
-    (hlift : lift s = (s, sh)) :
-    (forgetPreOut (R_den := R) id lift <$>
-        simulateQ φ (pure (Sum.inr (c, (p, s))))) =
+    (φ : QueryImpl T (OracleComp T)) {R C P₀ S₀ Sh : Type} (lift : S₀ → S₀ × Sh)
+    (c : C) (p : P₀) (s : S₀) (sh : Sh) (hlift : lift s = (s, sh)) :
+    (forgetPreOut (R_den := R) id lift <$> simulateQ φ (pure (Sum.inr (c, (p, s))))) =
       simulateQ φ (pure (Sum.inr (c, (p, (s, sh))))) := by
   rw [simulateQ_pure, simulateQ_pure, map_pure]
   change pure (Sum.inr (c, p, lift s)) = pure (Sum.inr (c, p, s, sh))
   rw [hlift]
 
 private theorem cpaSendPreArm_lift (S : Setup) (F : AuthKindFuels) (P : Primitives) (opk : Bool)
-    (xv : authSendQAtomicTy.denote)
-    (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote)
-    (qv : ((authCodec S).Q).denote) :
-    forgetPreOut id (liftCpa P) <$>
-      simulateQ (primElim0 P)
-        ((Comp.bind
-          (AuthCoreKArms.liftAuthPrim1
-            (letV (.fst (.var .zero)) fun s =>
-             letV (.snd (.var (.succ .zero))) fun x =>
-             letV (.fst (v s)) fun idx =>
-             letV (.fst (.snd (v s))) fun ns =>
-             letV (.snd (.snd (v s))) fun fhst =>
+    (xv : authSendQAtomicTy.denote) (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote) (qv :
+        ((authCodec S).Q).denote) :
+    forgetPreOut id (liftCpa P) <$> simulateQ (primElim0 P)
+        ((Comp.bind (AuthCoreKArms.liftAuthPrim1
+            (letV (.fst (.var .zero)) fun s => letV (.snd (.var (.succ .zero))) fun x =>
+             letV (.fst (v s)) fun idx => letV (.fst (.snd (v s))) fun ns => letV (.snd (.snd (v s))) fun fhst =>
              bindV (AuthCoreKArms.cpaSendSlotKB S F.K_on F.K_ro opk true idx ns fhst x) fun r =>
-             caseSumV (v r)
-               (fun d => .ret (.inl (.pair (.fst (v d)) (.pair (v idx) (.snd (v d))))))
-               (fun p => .ret (.inr (.pair (.fst (v p))
-                 (.pair (.fst (.snd (v p))) (.pair (v idx) (.snd (.snd (v p)))))))))
+             caseSumV (v r) (fun d => .ret (.inl (.pair (.fst (v d)) (.pair (v idx) (.snd (v d))))))
+               (fun p => .ret (.inr (.pair (.fst (v p)) (.pair (.fst (.snd (v p))) (.pair (v idx) (.snd (.snd
+                   (v p)))))))))
             (.pair (.fst .v1) .v0))
           (.caseSum .v0
-            (.bind (syncRoBothC F.K_cap
-                (fixedRoCacheE (.snd (.snd (.snd .v0))))
-                (fixedRootRoCacheE (.snd (.snd (.snd .v0))))
-                (.snd .v3))
+            (.bind (syncRoBothC F.K_cap (fixedRoCacheE (.snd (.snd (.snd .v0)))) (fixedRootRoCacheE (.snd (.snd
+                (.snd .v0)))) (.snd .v3))
               (.ret (.inl (.pair (.fst .v1) (.pair (.snd .v1) .v0)))))
-            (.ret (.inr (.pair (.fst .v0)
-              (.pair (.fst (.snd .v0)) (.pair (.snd (.snd .v0)) (.snd .v3))))))) :
+            (.ret (.inr (.pair (.fst .v0) (.pair (.fst (.snd .v0)) (.pair (.snd (.snd .v0)) (.snd .v3))))))) :
           Comp pqAtomicOps pqAuthPrimIface _
             (.sum (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))
               (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
-                (.prod (embedTy cpaPayloadTy) (.prod (embedTy cpaStTy) roBothAvlTy))))).eval
-          (.cons xv (.cons sR (.cons qv .nil)))) =
+                (.prod (embedTy cpaPayloadTy) (.prod (embedTy cpaStTy) roBothAvlTy))))).eval (.cons xv (.cons sR
+                    (.cons qv .nil)))) =
     simulateQ (primElim0 P)
-      ((Comp.bind (.ret (.fst .v1))
-        (.bind (.ret (.snd .v2))
+      ((Comp.bind (.ret (.fst .v1)) (.bind (.ret (.snd .v2))
           (.bind (AuthCoreKArmsH.liftAuthPrim1
-              (letV (.fst (.fst (.var .zero))) fun s =>
-               letV (.snd (.fst (.var (.succ .zero)))) fun x =>
+              (letV (.fst (.fst (.var .zero))) fun s => letV (.snd (.fst (.var (.succ .zero)))) fun x =>
                letV (.snd (.var (.succ (.succ .zero)))) fun sh =>
-               letV (.fst (v s)) fun idx =>
-               letV (.fst (.snd (v s))) fun ns =>
-               letV (.snd (.snd (v s))) fun fhst =>
+               letV (.fst (v s)) fun idx => letV (.fst (.snd (v s))) fun ns => letV (.snd (.snd (v s))) fun fhst =>
                bindV (AuthCoreKArmsH.cpaSendSlotKB S F.K_on F.K_ro opk true idx ns fhst x sh) fun rs =>
                letV (.fst (v rs)) fun r =>
-               caseSumV (v r)
-                 (fun d => .ret (.pair (.inl (.pair (.fst (v d)) (.pair (v idx) (.snd (v d)))))
-                   (.snd (v rs))))
-                 (fun p => .ret (.pair (.inr (.pair (.fst (v p))
-                   (.pair (.fst (.snd (v p))) (.pair (v idx) (.snd (.snd (v p)))))))
-                   (.snd (v rs)))))
+               caseSumV (v r) (fun d => .ret (.pair (.inl (.pair (.fst (v d)) (.pair (v idx) (.snd (v d))))) (.snd
+                   (v rs))))
+                 (fun p => .ret (.pair (.inr (.pair (.fst (v p)) (.pair (.fst (.snd (v p))) (.pair (v idx) (.snd (.snd
+                     (v p))))))) (.snd (v rs)))))
               (.pair (.pair (.fst .v1) .v2) .v0))
             (.caseSum (.fst .v0)
-              (.bind (syncRoBothC F.K_cap
-                  (fixedRoCacheE (.snd (.snd (.snd .v0))))
-                  (fixedRootRoCacheE (.snd (.snd (.snd .v0))))
-                  (.snd .v3))
+              (.bind (syncRoBothC F.K_cap (fixedRoCacheE (.snd (.snd (.snd .v0)))) (fixedRootRoCacheE (.snd (.snd
+                  (.snd .v0)))) (.snd .v3))
                 (.ret (.inl (.pair (.fst .v1) (.pair (.pair (.snd .v1) .v0) (.snd .v2))))))
-              (.ret (.inr (.pair (.fst .v0)
-                (.pair (.fst (.snd .v0))
-                  (.pair (.pair (.snd (.snd .v0)) (.snd .v3)) (.snd .v1))))))))) :
+              (.ret (.inr (.pair (.fst .v0) (.pair (.fst (.snd .v0)) (.pair (.pair (.snd (.snd .v0)) (.snd .v3))
+                  (.snd .v1))))))))) :
         Comp pqAtomicOps pqAuthPrimIface _
           (.sum (.prod (authCodec S).R (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA))
             (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
-              (.prod (embedTy cpaPayloadTy)
-                (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA))))).eval
+              (.prod (embedTy cpaPayloadTy) (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA))))).eval
         (.cons xv (.cons (liftCpa P sR) (.cons qv .nil)))) := by
-  rw [comp_bind_eval, comp_bind_eval, comp_ret_atomic_eval, pure_bind, comp_bind_eval,
-    comp_ret_atomic_eval, pure_bind, comp_bind_eval]
-  have h1 : (Expr.fst .v1 : Expr pqAtomicOps _ _).eval
-      (.cons xv (.cons (liftCpa P sR) (.cons qv .nil))) = sR := rfl
-  have h2 : (Expr.snd .v2 : Expr pqAtomicOps _ _).eval
-      (.cons sR (.cons xv (.cons (liftCpa P sR) (.cons qv .nil)))) =
-        embedVal idealShadowTy (shOf P (cpaIdealS sR)) := rfl
-  rw [h1, h2, simulateQ_bind, simulateQ_bind,
-    cpaSendPre_pre_elim S F P opk xv sR _ _, bind_map_left, map_bind]
+  rw [comp_bind_eval, comp_bind_eval, comp_ret_atomic_eval, pure_bind, comp_bind_eval, comp_ret_atomic_eval,
+      pure_bind, comp_bind_eval]
+  rw [show (Expr.fst .v1 : Expr pqAtomicOps _ _).eval (.cons xv (.cons (liftCpa P sR) (.cons qv .nil))) = sR from rfl,
+    show (Expr.snd .v2 : Expr pqAtomicOps _ _).eval (.cons sR (.cons xv (.cons (liftCpa P sR)
+        (.cons qv .nil)))) = embedVal idealShadowTy (shOf P (cpaIdealS sR)) from rfl,
+    simulateQ_bind, simulateQ_bind, cpaSendPre_pre_elim S F P opk xv sR _ _, bind_map_left, map_bind]
   refine bind_congr fun preVal => ?_
   rcases preVal with u | w
   · let sh0 : shA.denote := embedVal idealShadowTy (shOf P (cpaIdealS sR))
-    let sh1 : shA.denote := embedVal idealShadowTy
-      (shOf P (projVal authHybridStateFixedTy u.2.2.2).1.2.2.2)
-    have hSync := syncRoBothC_fixed_eval_eq (I := pqAuthPrimIface) F.K_cap
-      (.snd (.snd (.snd .v0))) (.snd .v3) (.snd (.snd (.snd .v0))) (.snd .v3)
+    let sh1 : shA.denote := embedVal idealShadowTy (shOf P (projVal authHybridStateFixedTy u.2.2.2).1.2.2.2)
+    have hSync := syncRoBothC_fixed_eval_eq (I := pqAuthPrimIface) F.K_cap (.snd (.snd (.snd .v0))) (.snd .v3) (.snd
+        (.snd (.snd .v0))) (.snd .v3)
       (.cons u (.cons (t := embedTy cpaPreTy) (Sum.inl u) (.cons xv (.cons sR (.cons qv .nil)))))
-      (.cons u (.cons (t := .prod (embedTy cpaPreTy) shA) (Sum.inl u, sh1)
-        (.cons sh0 (.cons sR (.cons xv (.cons (liftCpa P sR) (.cons qv .nil)))))))
-      rfl rfl
-    exact (congrArg (fun m => forgetPreOut id (liftCpa P) <$> simulateQ (primElim0 P) m)
-        (cpaSendPre_postN_inl S F u xv sR qv)).trans
-      ((forgetPreOut_sim_bind_inl (primElim0 P)
-          (C := (Ty.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen))).denote)
-          (P₀ := (embedTy cpaPayloadTy).denote)
-          (liftCpa P) _ _ hSync u.1 (fun avl' => (u.2, avl')) sh1 (fun _ => rfl)).trans
-        (congrArg (simulateQ (primElim0 P))
-          (cpaSendPre_postH_inl S F u sh1 sh0 sR xv (liftCpa P sR) qv).symm))
-  · let sh0 : shA.denote := embedVal idealShadowTy (shOf P (cpaIdealS sR))
-    let sh1 : shA.denote := embedVal idealShadowTy
-      (shOf P (projVal authHybridStateFixedTy w.2.2.2.2).1.2.2.2)
-    exact (congrArg (fun m => forgetPreOut id (liftCpa P) <$> simulateQ (primElim0 P) m)
-        (cpaSendPre_postN_inr S F w xv sR qv)).trans
-      ((forgetPreOut_sim_pure_inr (primElim0 P) (R := (authCodec S).R.denote)
-          (liftCpa P) w.1 w.2.1 (w.2.2, sR.2) sh1 rfl).trans
-        (congrArg (simulateQ (primElim0 P))
-          (cpaSendPre_postH_inr S F w sh1 sh0 sR xv (liftCpa P sR) qv).symm))
+      (.cons u (.cons (t := .prod (embedTy cpaPreTy) shA) (Sum.inl u, sh1) (.cons sh0 (.cons sR (.cons xv (.cons
+          (liftCpa P sR) (.cons qv .nil))))))) rfl rfl
+    exact forgetPreOut_sim_bind_inl (primElim0 P) (C := (Ty.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen)
+        (PB authMaxMsgLen))).denote)
+      (P₀ := (embedTy cpaPayloadTy).denote) (liftCpa P) _ _ hSync u.1 (fun avl' => (u.2, avl')) sh1 (fun _ => rfl)
+  · let sh1 : shA.denote := embedVal idealShadowTy (shOf P (projVal authHybridStateFixedTy w.2.2.2.2).1.2.2.2)
+    exact forgetPreOut_sim_pure_inr (primElim0 P) (R := (authCodec S).R.denote) (liftCpa P) w.1 w.2.1 (w.2.2,
+        sR.2) sh1 rfl
 
 private theorem cpaKindHandlePre_lift (S : Setup) (b : QueryBudget) (P : Primitives)
     (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote) (t : AuthQuery S) :
     let F := AuthKindFuels.ofBudget S b
-    simulateQ (primElim0 P)
-        (forgetPreOut id (liftCpa P) <$>
-          (AuthCoreKArms.cpaKindHandlePreC S F).eval (.cons sR (.cons ((authCodec S).qenc t) .nil))) =
-      simulateQ (primElim0 P)
-        ((AuthCoreKArmsH.cpaKindHandlePreC S F).eval
-          (.cons (liftCpa P sR) (.cons ((authCodec S).qenc t) .nil))) := by
-  intro F
-  dsimp only [AuthCoreKArms.cpaKindHandlePreC, AuthCoreKArmsH.cpaKindHandlePreC]
+    simulateQ (primElim0 P) (forgetPreOut id (liftCpa P) <$> (AuthCoreKArms.cpaKindHandlePreC S F).eval (.cons sR
+        (.cons ((authCodec S).qenc t) .nil))) =
+      simulateQ (primElim0 P) ((AuthCoreKArmsH.cpaKindHandlePreC S F).eval (.cons (liftCpa P sR) (.cons
+          ((authCodec S).qenc t) .nil))) := by
+  intro F; dsimp only [AuthCoreKArms.cpaKindHandlePreC, AuthCoreKArmsH.cpaKindHandlePreC]
   refine dispatchAuthQ_lift_eq
-    (outR := .sum (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))
-      (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
-        (.prod (embedTy cpaPayloadTy) (.prod (embedTy cpaStTy) roBothAvlTy))))
-    (outH := .sum (.prod (authCodec S).R (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA))
-      (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
-        (.prod (embedTy cpaPayloadTy) (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA))))
-    (primElim0 P) (forgetPreOut id (liftCpa P)) sR (liftCpa P sR) t
-    _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
+    (outR := .sum (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy)) (.prod (.prod (PB authMaxAdLen) (.prod
+        (PB authMaxMsgLen) (PB authMaxMsgLen))) (.prod (embedTy cpaPayloadTy) (.prod (embedTy cpaStTy) roBothAvlTy))))
+    (outH := .sum (.prod (authCodec S).R (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA)) (.prod (.prod
+        (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen))) (.prod (embedTy cpaPayloadTy) (.prod (.prod
+            (embedTy cpaStTy) roBothAvlTy) shA))))
+    (primElim0 P) (forgetPreOut id (liftCpa P)) sR (liftCpa P sR) t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
   cases t with
   | initPrin u =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_initPrin (S := S) u
-    rw [hD, hD, cpaBaseArmC_H_eq]
-    exact wrapInl_lift S P _ _ xv sR _
-      (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-        (cpaBaseArmC_idealS S (fun fhst u => initPrin1KeyFixedKB F fhst u)
-          (fun _ _ _ _ h => initPrin1KeyFixedKB_idealS F _ _ _ _ h) xv sR _))
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_initPrin (S := S) u; rw [hD, hD,
+        cpaBaseArmC_H_eq]; exact wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
+            (cpaBaseArmC_idealS S (fun fhst u => initPrin1KeyFixedKB F fhst u)
+                (fun _ _ _ _ h => initPrin1KeyFixedKB_idealS F _ _ _ _ h) xv sR _))
   | corruptIK u =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_corruptIK (S := S) u
-    rw [hD, hD, cpaBaseArmC_H_eq]
-    exact wrapInl_lift S P _ _ xv sR _
-      (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-        (cpaBaseArmC_idealS S (fun fhst u => corruptFixedKB F fhst u)
-          (fun _ _ _ _ h => corruptFixedKB_idealS F _ _ _ _ h) xv sR _))
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_corruptIK (S := S) u; rw [hD, hD,
+        cpaBaseArmC_H_eq]; exact wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
+            (cpaBaseArmC_idealS S (fun fhst u => corruptFixedKB F fhst u)
+                (fun _ _ _ _ h => corruptFixedKB_idealS F _ _ _ _ h) xv sR _))
   | genSPK u j =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genSPK (S := S) u j
-    rw [hD, hD, cpaBaseArmC_H_eq]
-    exact wrapInl_lift S P _ _ xv sR _
-      (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-        (cpaBaseArmC_idealS S (fun fhst x => genSpkFixedKB F fhst x)
-          (fun _ _ _ _ h => genSpkFixedKB_idealS F _ _ _ _ h) xv sR _))
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genSPK (S := S) u j; rw [hD, hD,
+        cpaBaseArmC_H_eq]; exact wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
+            (cpaBaseArmC_idealS S (fun fhst x => genSpkFixedKB F fhst x)
+                (fun _ _ _ _ h => genSpkFixedKB_idealS F _ _ _ _ h) xv sR _))
   | genOPK k j o =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genOPK (S := S) k j o
-    rw [hD, hD, cpaBaseArmC_H_eq]
-    exact wrapInl_lift S P _ _ xv sR _
-      (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-        (cpaBaseArmC_idealS S (fun fhst x => genOpkFixedKB F fhst x)
-          (fun _ _ _ _ h => genOpkFixedKB_idealS F _ _ _ _ h) xv sR _))
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genOPK (S := S) k j o; rw [hD, hD,
+        cpaBaseArmC_H_eq]; exact wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
+            (cpaBaseArmC_idealS S (fun fhst x => genOpkFixedKB F fhst x)
+                (fun _ _ _ _ h => genOpkFixedKB_idealS F _ _ _ _ h) xv sR _))
   | sendOPK u i bu m0 m1 =>
     obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendOPK (S := S) u i bu m0 m1
     rw [hD, hD]
@@ -2362,26 +2018,18 @@ private theorem cpaKindHandlePre_lift (S : Setup) (b : QueryBudget) (P : Primiti
     rw [hD, hD]
     exact wrapInl_lift S P _ _ xv sR _ (cpaRecvArm_lift S F P false xv sR _)
   | roQuery sec =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roQuery (S := S) sec
-    rw [hD, hD, cpaRebuildE_H_eq]
-    refine wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ ?_)
-    intro p hp
-    obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
-    exact roFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roQuery (S := S) sec; rw [hD, hD,
+        cpaRebuildE_H_eq]; exact wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift
+            (primElim0 P) P cpaIdealS _ xv sR _ fun p hp => by obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp; exact roFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro)
   | roRootQuery rk dh =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roRootQuery (S := S) rk dh
-    rw [hD, hD, cpaRebuildE_H_eq]
-    refine wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ ?_)
-    intro p hp
-    obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
-    exact roRootFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roRootQuery (S := S) rk dh; rw [hD, hD,
+        cpaRebuildE_H_eq]; exact wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift
+            (primElim0 P) P cpaIdealS _ xv sR _ fun p hp => by obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp; exact roRootFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro)
   | revealDhSecrets =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_revealDhSecrets (S := S)
-    rw [hD, hD]
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_revealDhSecrets (S := S); rw [hD, hD]
     have hRev :
         (Comp.ret (.inl (.pair aNoneAtomicE .v1)) :
-          Comp pqAtomicOps pqAuthPrimIface
-            [.unit, .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
+          Comp pqAtomicOps pqAuthPrimIface [.unit, .prod (embedTy cpaStTy) roBothAvlTy, (authCodec S).Q]
             (.sum (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))
               (.prod (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
                 (.prod (embedTy cpaPayloadTy) (.prod (embedTy cpaStTy) roBothAvlTy))))).eval
@@ -2390,112 +2038,77 @@ private theorem cpaKindHandlePre_lift (S : Setup) (b : QueryBudget) (P : Primiti
           Comp pqAtomicOps pqAuthPrimIface _ _).eval
           (.cons xv (.cons sR (.cons ((authCodec S).qenc .revealDhSecrets) .nil))) := rfl
     rw [hRev]
-    refine wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ ?_)
-    intro p hp
-    change p ∈ support (pure _) at hp
-    rw [mem_support_pure_iff] at hp
-    subst hp; rfl
-  | registerKey sk =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_registerKey (S := S) sk
-    rw [hD, hD, cpaBaseArmC_H_eq]
     exact wrapInl_lift S P _ _ xv sR _
-      (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-        (cpaBaseArmC_idealS S (fun fhst sk => registerFixedKB fhst sk)
-          (fun _ _ _ _ h => registerFixedKB_idealS _ _ _ _ h) xv sR _))
+      (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ fun p hp => by change p ∈ support (pure _) at hp; rw [mem_support_pure_iff] at hp; subst hp; rfl)
+  | registerKey sk =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_registerKey (S := S) sk; rw [hD, hD,
+        cpaBaseArmC_H_eq]; exact wrapInl_lift S P _ _ xv sR _ (shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
+            (cpaBaseArmC_idealS S (fun fhst sk => registerFixedKB fhst sk)
+                (fun _ _ _ _ h => registerFixedKB_idealS _ _ _ _ h) xv sR _))
 
 private theorem cpaSendPostArm_lift (S : Setup) (F : AuthKindFuels) (P : Primitives) (opk : Bool)
-    (xv : authSendQAtomicTy.denote)
-    (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote)
-    (qv : ((authCodec S).Q).denote) :
-    Prod.map id (liftCpa P) <$>
-      simulateQ (primElim0 P)
+    (xv : authSendQAtomicTy.denote) (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote) (qv :
+        ((authCodec S).Q).denote) :
+    Prod.map id (liftCpa P) <$> simulateQ (primElim0 P)
         ((Comp.bind (AuthCoreKArms.liftAuthPrim1
-            (letV (.fst (.var .zero)) fun s =>
-             letV (.snd (.var (.succ .zero))) fun x =>
-             letV (.fst (v s)) fun idx =>
-             letV (.fst (.snd (v s))) fun ns =>
-             letV (.snd (.snd (v s))) fun fhst =>
+            (letV (.fst (.var .zero)) fun s => letV (.snd (.var (.succ .zero))) fun x =>
+             letV (.fst (v s)) fun idx => letV (.fst (.snd (v s))) fun ns => letV (.snd (.snd (v s))) fun fhst =>
              bindV (AuthCoreKArms.cpaSendSlotKB S F.K_on F.K_ro opk false idx ns fhst x) fun r =>
-             caseSumV (v r)
-               (fun d => .ret (.pair (.fst (v d)) (.pair (v idx) (.snd (v d)))))
+             caseSumV (v r) (fun d => .ret (.pair (.fst (v d)) (.pair (v idx) (.snd (v d)))))
                (fun _ => .ret (.pair aNone (.pair (v idx) (.pair (v ns) (v fhst))))))
             (.pair (.fst .v1) .v0))
-          (.bind (syncRoBothC F.K_cap
-              (fixedRoCacheE (.snd (.snd (.snd .v0))))
-              (fixedRootRoCacheE (.snd (.snd (.snd .v0))))
-              (.snd .v2))
+          (.bind (syncRoBothC F.K_cap (fixedRoCacheE (.snd (.snd (.snd .v0)))) (fixedRootRoCacheE (.snd (.snd
+              (.snd .v0)))) (.snd .v2))
             (.ret (.pair (.fst .v1) (.pair (.snd .v1) .v0)))) :
-          Comp pqAtomicOps pqAuthPrimIface _
-            (.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))).eval
-          (.cons xv (.cons sR (.cons qv .nil)))) =
+          Comp pqAtomicOps pqAuthPrimIface _ (.prod (authCodec S).R (.prod
+              (embedTy cpaStTy) roBothAvlTy))).eval (.cons xv (.cons sR (.cons qv .nil)))) =
     simulateQ (primElim0 P)
       ((shadowBindC (t := embedTy (.prod authRespTy cpaStTy))
         (AuthCoreKArmsH.liftAuthPrim1
-          (letV (.fst (.fst (.var .zero))) fun s =>
-           letV (.snd (.fst (.var (.succ .zero)))) fun x =>
+          (letV (.fst (.fst (.var .zero))) fun s => letV (.snd (.fst (.var (.succ .zero)))) fun x =>
            letV (.snd (.var (.succ (.succ .zero)))) fun sh =>
-           letV (.fst (v s)) fun idx =>
-           letV (.fst (.snd (v s))) fun ns =>
-           letV (.snd (.snd (v s))) fun fhst =>
+           letV (.fst (v s)) fun idx => letV (.fst (.snd (v s))) fun ns => letV (.snd (.snd (v s))) fun fhst =>
            bindV (AuthCoreKArmsH.cpaSendSlotKB S F.K_on F.K_ro opk false idx ns fhst x sh) fun rs =>
            letV (.fst (v rs)) fun r =>
-           caseSumV (v r)
-             (fun d => .ret (.pair (.pair (.fst (v d)) (.pair (v idx) (.snd (v d)))) (.snd (v rs))))
+           caseSumV (v r) (fun d => .ret (.pair (.pair (.fst (v d)) (.pair (v idx) (.snd (v d)))) (.snd (v rs))))
              (fun _ => .ret (.pair (.pair aNone (.pair (v idx) (.pair (v ns) (v fhst)))) (.snd (v rs)))))
           (.pair (.pair (.fst .v1) .v0) .v2))
-        (.bind (syncRoBothC F.K_cap
-            (fixedRoCacheE (.snd (.snd (.snd .v0))))
-            (fixedRootRoCacheE (.snd (.snd (.snd .v0))))
-            (.snd .v2))
+        (.bind (syncRoBothC F.K_cap (fixedRoCacheE (.snd (.snd (.snd .v0)))) (fixedRootRoCacheE (.snd (.snd
+            (.snd .v0)))) (.snd .v2))
           (.ret (.pair (.fst .v1) (.pair (.snd .v1) .v0)))) :
-        Comp pqAtomicOps pqAuthPrimIface _
-          (.prod (authCodec S).R (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA))).eval
-        (.cons xv (.cons (liftCpa P sR) (.cons qv .nil)))) :=
-  shadowBindC_sync_lift S (primElim0 P) P
-    (fun s : (embedTy cpaStTy).denote => (projVal authHybridStateFixedTy s.2.2).1.2.2.2)
-    _ _ _ xv sR qv (cpaSendPost_pre_elim S F P opk xv sR qv)
+        Comp pqAtomicOps pqAuthPrimIface _ (.prod (authCodec S).R (.prod (.prod
+            (embedTy cpaStTy) roBothAvlTy) shA))).eval (.cons xv (.cons (liftCpa P sR) (.cons qv .nil)))) :=
+  shadowBindC_sync_lift S (primElim0 P) P (fun s : (embedTy cpaStTy).denote =>
+      (projVal authHybridStateFixedTy s.2.2).1.2.2.2) _ _ _ xv sR qv (cpaSendPost_pre_elim S F P opk xv sR qv)
 
 private theorem cpaKindHandlePost_lift (S : Setup) (b : QueryBudget) (P : Primitives)
     (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote) (t : AuthQuery S) :
     let F := AuthKindFuels.ofBudget S b
-    simulateQ (primElim0 P)
-        (Prod.map id (liftCpa P) <$>
-          (AuthCoreKArms.cpaKindHandlePostC S F).eval (.cons sR (.cons ((authCodec S).qenc t) .nil))) =
-      simulateQ (primElim0 P)
-        ((AuthCoreKArmsH.cpaKindHandlePostC S F).eval
-          (.cons (liftCpa P sR) (.cons ((authCodec S).qenc t) .nil))) := by
-  intro F
-  dsimp only [AuthCoreKArms.cpaKindHandlePostC, AuthCoreKArmsH.cpaKindHandlePostC]
-  refine dispatchAuthQ_lift_eq
-    (outR := .prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))
+    simulateQ (primElim0 P) (Prod.map id (liftCpa P) <$> (AuthCoreKArms.cpaKindHandlePostC S F).eval (.cons sR (.cons
+        ((authCodec S).qenc t) .nil))) =
+      simulateQ (primElim0 P) ((AuthCoreKArmsH.cpaKindHandlePostC S F).eval (.cons (liftCpa P sR) (.cons
+          ((authCodec S).qenc t) .nil))) := by
+  intro F; dsimp only [AuthCoreKArms.cpaKindHandlePostC, AuthCoreKArmsH.cpaKindHandlePostC]
+  refine dispatchAuthQ_lift_eq (outR := .prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy))
     (outH := .prod (authCodec S).R (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA))
-    (primElim0 P) (Prod.map id (liftCpa P)) sR (liftCpa P sR) t
-    _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
+    (primElim0 P) (Prod.map id (liftCpa P)) sR (liftCpa P sR) t _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
   cases t with
   | initPrin u =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_initPrin (S := S) u
-    rw [hD, hD, cpaBaseArmC_H_eq]
-    exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-      (cpaBaseArmC_idealS S (fun fhst u => initPrin1KeyFixedKB F fhst u)
-        (fun _ _ _ _ h => initPrin1KeyFixedKB_idealS F _ _ _ _ h) xv sR _)
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_initPrin (S := S) u; rw [hD, hD,
+        cpaBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ (cpaBaseArmC_idealS S
+            (fun fhst u => initPrin1KeyFixedKB F fhst u) (fun _ _ _ _ h => initPrin1KeyFixedKB_idealS F _ _ _ _ h) xv sR _)
   | corruptIK u =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_corruptIK (S := S) u
-    rw [hD, hD, cpaBaseArmC_H_eq]
-    exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-      (cpaBaseArmC_idealS S (fun fhst u => corruptFixedKB F fhst u)
-        (fun _ _ _ _ h => corruptFixedKB_idealS F _ _ _ _ h) xv sR _)
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_corruptIK (S := S) u; rw [hD, hD,
+        cpaBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ (cpaBaseArmC_idealS S
+            (fun fhst u => corruptFixedKB F fhst u) (fun _ _ _ _ h => corruptFixedKB_idealS F _ _ _ _ h) xv sR _)
   | genSPK u j =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genSPK (S := S) u j
-    rw [hD, hD, cpaBaseArmC_H_eq]
-    exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-      (cpaBaseArmC_idealS S (fun fhst x => genSpkFixedKB F fhst x)
-        (fun _ _ _ _ h => genSpkFixedKB_idealS F _ _ _ _ h) xv sR _)
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genSPK (S := S) u j; rw [hD, hD,
+        cpaBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ (cpaBaseArmC_idealS S
+            (fun fhst x => genSpkFixedKB F fhst x) (fun _ _ _ _ h => genSpkFixedKB_idealS F _ _ _ _ h) xv sR _)
   | genOPK k j o =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genOPK (S := S) k j o
-    rw [hD, hD, cpaBaseArmC_H_eq]
-    exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-      (cpaBaseArmC_idealS S (fun fhst x => genOpkFixedKB F fhst x)
-        (fun _ _ _ _ h => genOpkFixedKB_idealS F _ _ _ _ h) xv sR _)
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genOPK (S := S) k j o; rw [hD, hD,
+        cpaBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ (cpaBaseArmC_idealS S
+            (fun fhst x => genOpkFixedKB F fhst x) (fun _ _ _ _ h => genOpkFixedKB_idealS F _ _ _ _ h) xv sR _)
   | sendOPK u i bu m0 m1 =>
     obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendOPK (S := S) u i bu m0 m1
     rw [hD, hD]
@@ -2513,132 +2126,85 @@ private theorem cpaKindHandlePost_lift (S : Setup) (b : QueryBudget) (P : Primit
     rw [hD, hD]
     exact cpaRecvArm_lift S F P false xv sR _
   | roQuery sec =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roQuery (S := S) sec
-    rw [hD, hD, cpaRebuildE_H_eq]
-    refine shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ ?_
-    intro p hp
-    obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
-    exact roFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roQuery (S := S) sec; rw [hD, hD,
+        cpaRebuildE_H_eq]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ fun p hp => by obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp; exact roFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
   | roRootQuery rk dh =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roRootQuery (S := S) rk dh
-    rw [hD, hD, cpaRebuildE_H_eq]
-    refine shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ ?_
-    intro p hp
-    obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
-    exact roRootFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roRootQuery (S := S) rk dh; rw [hD, hD,
+        cpaRebuildE_H_eq]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ fun p hp => by obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp; exact roRootFixedShadowArmC_idealS aiAuthPrim F.K_cap _ _ _ roOut hro
   | revealDhSecrets =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_revealDhSecrets (S := S)
-    rw [hD, hD]
-    refine shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ ?_
-    intro p hp
-    change p ∈ support (pure _) at hp
-    rw [mem_support_pure_iff] at hp
-    subst hp; rfl
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_revealDhSecrets (S := S); rw [hD,
+        hD]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ fun p hp => by change p ∈ support (pure _) at hp; rw [mem_support_pure_iff] at hp; subst hp; rfl
   | registerKey sk =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_registerKey (S := S) sk
-    rw [hD, hD, cpaBaseArmC_H_eq]
-    exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _
-      (cpaBaseArmC_idealS S (fun fhst sk => registerFixedKB fhst sk)
-        (fun _ _ _ _ h => registerFixedKB_idealS _ _ _ _ h) xv sR _)
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_registerKey (S := S) sk; rw [hD, hD,
+        cpaBaseArmC_H_eq]; exact shadowArmC_lift (primElim0 P) P cpaIdealS _ xv sR _ (cpaBaseArmC_idealS S
+            (fun fhst sk => registerFixedKB fhst sk) (fun _ _ _ _ h => registerFixedKB_idealS _ _ _ _ h) xv sR _)
 
 private theorem cpaKindResume_lift (S : Setup) (P : Primitives)
-    (plA : (embedTy cpaPayloadTy).denote)
-    (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote)
-    (ctA : (Ty.opt (PB authMaxWireLen)).denote) :
-    simulateQ (primElim0 P)
-        (Prod.map id (liftCpa P) <$>
-          (AuthCoreKArms.cpaKindResumeC S).eval (.cons sR (.cons plA (.cons ctA .nil)))) =
-      simulateQ (primElim0 P)
-        ((AuthCoreKArmsH.cpaKindResumeC S).eval
-          (.cons (liftCpa P sR) (.cons plA (.cons ctA .nil)))) := by
-  have hRenN :
-      (compRename AuthCoreKArms.dropShadow1 (mapComp tlAuthPrim cpaResumeC)).eval
-        (.cons sR.1 (.cons sR (.cons plA (.cons ctA .nil)))) =
-      embedVal (.prod authRespTy cpaStTy) <$>
-        cpaResumeC.eval (.cons (projVal cpaStTy sR.1)
-          (.cons (projVal cpaPayloadTy plA)
-            (.cons (projVal (.opt (B authMaxWireLen)) ctA) .nil))) := by
+    (plA : (embedTy cpaPayloadTy).denote) (sR : (Ty.prod (embedTy cpaStTy) roBothAvlTy).denote) (ctA : (Ty.opt
+        (PB authMaxWireLen)).denote) :
+    simulateQ (primElim0 P) (Prod.map id (liftCpa P) <$> (AuthCoreKArms.cpaKindResumeC S).eval (.cons sR (.cons plA
+        (.cons ctA .nil)))) =
+      simulateQ (primElim0 P) ((AuthCoreKArmsH.cpaKindResumeC S).eval (.cons (liftCpa P sR) (.cons plA
+          (.cons ctA .nil)))) := by
+  have hRenN : (compRename AuthCoreKArms.dropShadow1 (mapComp tlAuthPrim cpaResumeC)).eval (.cons sR.1 (.cons sR
+      (.cons plA (.cons ctA .nil)))) =
+      embedVal (.prod authRespTy cpaStTy) <$> cpaResumeC.eval (.cons (projVal cpaStTy sR.1) (.cons
+          (projVal cpaPayloadTy plA) (.cons (projVal (.opt (B authMaxWireLen)) ctA) .nil))) := by
     refine (compRename_eval (mapComp tlAuthPrim cpaResumeC) AuthCoreKArms.dropShadow1
-      (embedEnv (.cons (projVal cpaStTy sR.1)
-        (.cons (projVal cpaPayloadTy plA)
-          (.cons (projVal (.opt (B authMaxWireLen)) ctA) .nil))))
-      (.cons sR.1 (.cons sR (.cons plA (.cons ctA .nil)))) ?_).trans ?_
-    · intro _ vr
-      cases vr with
-      | zero => exact (embedVal_projVal cpaStTy sR.1).symm
+      (embedEnv (.cons (projVal cpaStTy sR.1) (.cons (projVal cpaPayloadTy plA) (.cons (projVal (.opt
+          (B authMaxWireLen)) ctA) .nil))))
+      (.cons sR.1 (.cons sR (.cons plA (.cons ctA .nil)))) ?_).trans
+      (mapComp_eval tlAuthPrim cpaResumeC (comp_queries_zero_of_zero (fun _ => rfl) _) _)
+    intro _ vr; cases vr with
+    | zero => exact (embedVal_projVal cpaStTy sR.1).symm
+    | succ vr => cases vr with
+      | zero => exact (embedVal_projVal cpaPayloadTy plA).symm
       | succ vr => cases vr with
-        | zero => exact (embedVal_projVal cpaPayloadTy plA).symm
-        | succ vr => cases vr with
-          | zero => exact (embedVal_projVal (.opt (B authMaxWireLen)) ctA).symm
-          | succ vr => nomatch vr
-    · exact mapComp_eval tlAuthPrim cpaResumeC (comp_queries_zero_of_zero (fun _ => rfl) _) _
-  have hRenH :
-      (compRename skipShadowRen (mapComp tlAuthPrim cpaResumeHC)).eval
-        (.cons ((liftCpa P sR).1.1, (liftCpa P sR).2)
-          (.cons (liftCpa P sR) (.cons plA (.cons ctA .nil)))) =
-      embedVal (.prod authRespTy (.prod cpaStTy idealShadowTy)) <$>
-        cpaResumeHC.eval (.cons (projVal cpaStTy sR.1, shOf P (cpaIdealS sR))
-          (.cons (projVal cpaPayloadTy plA)
-            (.cons (projVal (.opt (B authMaxWireLen)) ctA) .nil))) := by
+        | zero => exact (embedVal_projVal (.opt (B authMaxWireLen)) ctA).symm
+        | succ vr => nomatch vr
+  have hRenH : (compRename skipShadowRen (mapComp tlAuthPrim cpaResumeHC)).eval (.cons ((liftCpa P sR).1.1,
+      (liftCpa P sR).2) (.cons (liftCpa P sR) (.cons plA (.cons ctA .nil)))) =
+      embedVal (.prod authRespTy (.prod cpaStTy idealShadowTy)) <$> cpaResumeHC.eval (.cons (projVal cpaStTy sR.1,
+          shOf P (cpaIdealS sR)) (.cons (projVal cpaPayloadTy plA) (.cons (projVal (.opt
+              (B authMaxWireLen)) ctA) .nil))) := by
     refine (compRename_eval (mapComp tlAuthPrim cpaResumeHC) skipShadowRen
-      (embedEnv (.cons (projVal cpaStTy sR.1, shOf P (cpaIdealS sR))
-        (.cons (projVal cpaPayloadTy plA)
-          (.cons (projVal (.opt (B authMaxWireLen)) ctA) .nil))))
-      (.cons ((liftCpa P sR).1.1, (liftCpa P sR).2)
-        (.cons (liftCpa P sR) (.cons plA (.cons ctA .nil)))) ?_).trans ?_
-    · intro _ vr
-      cases vr with
-      | zero =>
-        dsimp only [embedEnv, Env.get, liftCpa]
-        exact Prod.ext (embedVal_projVal cpaStTy sR.1).symm rfl
+      (embedEnv (.cons (projVal cpaStTy sR.1, shOf P (cpaIdealS sR)) (.cons (projVal cpaPayloadTy plA) (.cons (projVal
+          (.opt (B authMaxWireLen)) ctA) .nil))))
+      (.cons ((liftCpa P sR).1.1, (liftCpa P sR).2) (.cons (liftCpa P sR) (.cons plA (.cons ctA .nil)))) ?_).trans
+      (mapComp_eval tlAuthPrim cpaResumeHC (comp_queries_zero_of_zero (fun _ => rfl) _) _)
+    intro _ vr; cases vr with
+    | zero => exact Prod.ext (embedVal_projVal cpaStTy sR.1).symm rfl
+    | succ vr => cases vr with
+      | zero => exact (embedVal_projVal cpaPayloadTy plA).symm
       | succ vr => cases vr with
-        | zero => exact (embedVal_projVal cpaPayloadTy plA).symm
-        | succ vr => cases vr with
-          | zero => exact (embedVal_projVal (.opt (B authMaxWireLen)) ctA).symm
-          | succ vr => nomatch vr
-    · exact mapComp_eval tlAuthPrim cpaResumeHC (comp_queries_zero_of_zero (fun _ => rfl) _) _
-  have hEvalN :
-      (AuthCoreKArms.cpaKindResumeC S).eval (.cons sR (.cons plA (.cons ctA .nil))) =
-        (fun r : (Ty.prod authRespTy cpaStTy).denote =>
-          ((embedVal authRespTy r.1, (embedVal cpaStTy r.2, sR.2)) :
-            (Ty.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy)).denote)) <$>
-        cpaResumeC.eval (.cons (projVal cpaStTy sR.1)
-          (.cons (projVal cpaPayloadTy plA)
-            (.cons (projVal (.opt (B authMaxWireLen)) ctA) .nil))) := by
-    rw [AuthCoreKArms.cpaKindResumeC, comp_bind_ret_eval, comp_bind_eval, comp_ret_atomic_eval,
-      pure_bind]
-    have hs1 : (Expr.fst .v0 : Expr pqAtomicOps _ _).eval
-        (.cons sR (.cons plA (.cons ctA .nil))) = sR.1 := rfl
-    rw [hs1, hRenN, Functor.map_map]
-    refine congrArg (· <$> _) (funext fun ⟨_, _⟩ => rfl)
-  have hEvalH :
-      (AuthCoreKArmsH.cpaKindResumeC S).eval
-          (.cons (liftCpa P sR) (.cons plA (.cons ctA .nil))) =
-        (fun r : (Ty.prod authRespTy (.prod cpaStTy idealShadowTy)).denote =>
-          ((embedVal authRespTy r.1,
-            ((embedVal cpaStTy r.2.1, sR.2), embedVal idealShadowTy r.2.2)) :
-            (Ty.prod (authCodec S).R
-              (.prod (.prod (embedTy cpaStTy) roBothAvlTy) shA)).denote)) <$>
-        cpaResumeHC.eval (.cons (projVal cpaStTy sR.1, shOf P (cpaIdealS sR))
-          (.cons (projVal cpaPayloadTy plA)
-            (.cons (projVal (.opt (B authMaxWireLen)) ctA) .nil))) := by
-    rw [AuthCoreKArmsH.cpaKindResumeC, comp_bind_ret_eval, comp_bind_eval, comp_ret_atomic_eval,
-      pure_bind]
-    have hsH : (Expr.pair (.fst (.fst .v0)) (.snd .v0) : Expr pqAtomicOps _ _).eval
-        (.cons (liftCpa P sR) (.cons plA (.cons ctA .nil))) =
-          ((liftCpa P sR).1.1, (liftCpa P sR).2) := rfl
-    rw [hsH, hRenH, Functor.map_map]
-    refine congrArg (· <$> _) (funext fun ⟨_, _, _⟩ => rfl)
+        | zero => exact (embedVal_projVal (.opt (B authMaxWireLen)) ctA).symm
+        | succ vr => nomatch vr
+  have hEvalN : (AuthCoreKArms.cpaKindResumeC S).eval (.cons sR (.cons plA (.cons ctA .nil))) =
+      (fun r : (Ty.prod authRespTy cpaStTy).denote => ((embedVal authRespTy r.1, (embedVal cpaStTy r.2, sR.2)) :
+          (Ty.prod (authCodec S).R (.prod (embedTy cpaStTy) roBothAvlTy)).denote)) <$>
+        cpaResumeC.eval (.cons (projVal cpaStTy sR.1) (.cons (projVal cpaPayloadTy plA) (.cons (projVal (.opt
+            (B authMaxWireLen)) ctA) .nil))) := by
+    rw [AuthCoreKArms.cpaKindResumeC, comp_bind_ret_eval, comp_bind_eval, comp_ret_atomic_eval, pure_bind,
+      show (Expr.fst .v0 : Expr pqAtomicOps _ _).eval (.cons sR (.cons plA
+          (.cons ctA .nil))) = sR.1 from rfl, hRenN, Functor.map_map]
+    exact congrArg (· <$> _) (funext fun ⟨_, _⟩ => rfl)
+  have hEvalH : (AuthCoreKArmsH.cpaKindResumeC S).eval (.cons (liftCpa P sR) (.cons plA (.cons ctA .nil))) =
+      (fun r : (Ty.prod authRespTy (.prod cpaStTy idealShadowTy)).denote => ((embedVal authRespTy r.1,
+          ((embedVal cpaStTy r.2.1, sR.2), embedVal idealShadowTy r.2.2)) : (Ty.prod (authCodec S).R (.prod (.prod
+              (embedTy cpaStTy) roBothAvlTy) shA)).denote)) <$>
+        cpaResumeHC.eval (.cons (projVal cpaStTy sR.1, shOf P (cpaIdealS sR)) (.cons (projVal cpaPayloadTy plA) (.cons
+            (projVal (.opt (B authMaxWireLen)) ctA) .nil))) := by
+    rw [AuthCoreKArmsH.cpaKindResumeC, comp_bind_ret_eval, comp_bind_eval, comp_ret_atomic_eval, pure_bind,
+      show (Expr.pair (.fst (.fst .v0)) (.snd .v0) : Expr pqAtomicOps _ _).eval (.cons (liftCpa P sR) (.cons plA
+          (.cons ctA .nil))) = ((liftCpa P sR).1.1, (liftCpa P sR).2) from rfl, hRenH, Functor.map_map]
+    exact congrArg (· <$> _) (funext fun ⟨_, _, _⟩ => rfl)
   rw [hEvalN, hEvalH, Functor.map_map, simulateQ_map, simulateQ_map,
-    cpaResume_elim P (projVal cpaStTy sR.1) (shOf P (cpaIdealS sR)) _ _
-      (by rw [cpaIdealS_eq_projVal]; rfl),
-    Functor.map_map]
-  refine congrArg (fun f : (Ty.prod authRespTy cpaStTy).denote → _ => f <$> _)
-    (funext fun ⟨_, _, _, fhst⟩ => ?_)
-  refine Prod.ext rfl (Prod.ext rfl ?_)
-  change embedVal idealShadowTy
-      (shOf P (projVal authHybridStateFixedTy (embedVal authHybridStateFixedTy fhst)).1.2.2.2) =
-    embedVal idealShadowTy (shOf P fhst.1.2.2.2)
+    cpaResume_elim P (projVal cpaStTy sR.1) (shOf P
+        (cpaIdealS sR)) _ _ (by rw [cpaIdealS_eq_projVal]; rfl), Functor.map_map]
+  refine congrArg (fun f : (Ty.prod authRespTy cpaStTy).denote → _ => f <$> _) (funext fun ⟨_, _, _,
+      fhst⟩ => Prod.ext rfl (Prod.ext rfl ?_))
+  change embedVal idealShadowTy (shOf P (projVal authHybridStateFixedTy
+      (embedVal authHybridStateFixedTy fhst)).1.2.2.2) = embedVal idealShadowTy (shOf P fhst.1.2.2.2)
   rw [projVal_embedVal]
 
 /-- Unhoisted stage-1 outcome (`Mid`) type of `AuthCoreKArms.aeadCpa1KeyKindProg S b`. -/

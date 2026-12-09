@@ -42,7 +42,7 @@ public section
 
 namespace VerifiedLibraries.Libcxx
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.CxxAbi VerifiedLibraries.MuslRust
 
 /-! ## 1. Public Budget Guard & Internal Helpers -/
@@ -175,7 +175,7 @@ private theorem u8_to_uninit1 (addr : BitVec 64) (b : BitVec 8) :
 
 private theorem u64_to_uninit8 (addr : BitVec 64) (v : BitVec 64) :
     ptsToU64 addr .full v ⊢ |==> ptsToUninit addr 8 := by
-  simpa [ptsToU64, Carbon.Pure.leBytes64_length] using
+  simpa [ptsToU64, AtomSep.Pure.leBytes64_length] using
     ptsTo_uninit_of_full addr (Arm64.leBytes64 v)
 
 private theorem u64_pair_to_uninit16 (addr w0 w1 : BitVec 64) :
@@ -231,7 +231,7 @@ private theorem ssoBytes24_word0_byte0 {bs slack : List (BitVec 8)}
     BitVec.extractLsb' 0 8 (Arm64.word64OfBytesLE (ssoBytes24 bs slack) 0) =
       BitVec.ofNat 8 (bs.length * 2) := by
   have hlen24 : (ssoBytes24 bs slack).length = 24 := ssoBytes24_length hlen hslack
-  have h := Carbon.Pure.leBytes64_word64OfBytesLE (xs := ssoBytes24 bs slack) (off := 0) (by omega)
+  have h := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := ssoBytes24 bs slack) (off := 0) (by omega)
   have h0 : (Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoBytes24 bs slack) 0))[0]? =
       some (BitVec.ofNat 8 (bs.length * 2)) := by
     rw [h]; simp [ssoBytes24]
@@ -283,9 +283,9 @@ private theorem ssoBytes24_split_words (strPtr : BitVec 64) {bs slack : List (Bi
       exact this
     exact h1.trans (congrArg (xs.take 8 ++ ·) h2)
   have hw0 : Arm64.leBytes64 (Arm64.word64OfBytesLE xs 0) = xs.take 8 := by
-    simpa using Carbon.Pure.leBytes64_word64OfBytesLE (xs := xs) (off := 0) (by omega)
+    simpa using AtomSep.Pure.leBytes64_word64OfBytesLE (xs := xs) (off := 0) (by omega)
   have hw2 : Arm64.leBytes64 (Arm64.word64OfBytesLE xs 16) = xs.drop 16 := by
-    have h := Carbon.Pure.leBytes64_word64OfBytesLE (xs := xs) (off := 16) (by omega)
+    have h := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := xs) (off := 16) (by omega)
     have hlen_d : (xs.drop 16).length = 8 := by simp [hlen24]
     rw [List.take_of_length_le (by omega)] at h
     exact h
@@ -311,7 +311,7 @@ private theorem sso_tail23_to_uninit (strPtr : BitVec 64) {bs slack : List (BitV
       |==> ptsToUninit (strPtr + 1#64) 23 := by
   have hlen24 : (ssoBytes24 bs slack).length = 24 := ssoBytes24_length hlen hslack
   have hl1 : (Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoBytes24 bs slack) 0)).tail.length = 7 := by
-    simp [Carbon.Pure.leBytes64_length]
+    simp [AtomSep.Pure.leBytes64_length]
   have hl2 : (((ssoBytes24 bs slack).drop 8).take 8).length = 8 := by simp [hlen24]
   have h1 : ptsTo (strPtr + 1#64) .full
         (Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoBytes24 bs slack) 0)).tail ⊢
@@ -348,7 +348,7 @@ private theorem sso_hdr24_to_uninit16_8 (strPtr : BitVec 64) {bs slack : List (B
       |==> (ptsToUninit strPtr 16 ∗ ptsToUninit (strPtr + 16#64) 8) := by
   have hlen24 : (ssoBytes24 bs slack).length = 24 := ssoBytes24_length hlen hslack
   have hl1 : (Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoBytes24 bs slack) 0)).tail.length = 7 := by
-    simp [Carbon.Pure.leBytes64_length]
+    simp [AtomSep.Pure.leBytes64_length]
   have hl2 : (((ssoBytes24 bs slack).drop 8).take 8).length = 8 := by simp [hlen24]
   have h0 : ptsToU8 strPtr .full (BitVec.ofNat 8 (bs.length * 2)) ⊢ |==> ptsToUninit strPtr 1 :=
     u8_to_uninit1 _ _
@@ -377,8 +377,8 @@ private theorem sso_hdr24_to_uninit16_8 (strPtr : BitVec 64) {bs slack : List (B
 private theorem stp_u64_pair_split (addr w0 w1 : BitVec 64) :
     ptsTo addr .full (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) =
       (ptsToU64 addr .full w0 ∗ ptsToU64 (addr + 8#64) .full w1) := by
-  rw [ptsTo_append (by simp [Carbon.Pure.leBytes64_length])]
-  simp [ptsToU64, Carbon.Pure.leBytes64_length]
+  rw [ptsTo_append (by simp [AtomSep.Pure.leBytes64_length])]
+  simp [ptsToU64, AtomSep.Pure.leBytes64_length]
 
 private theorem assign_ext_grow_cap_bv {oldCap newLen : Nat}
     (hold : 22 ≤ oldCap) (hold_va : oldCap < USER_VA_LIMIT)

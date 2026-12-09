@@ -24,7 +24,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. IB Slack & Canary Verification (`+0x158 .. +0x1cc`) -/
 
@@ -291,7 +291,7 @@ theorem step_realloc_slack_158_to_1cc_at {vg : VaGranularity} {onExit : ProcessO
         x2 := BitVec.ofNat 64 remSlack, x4 := BitVec.ofNat 64 idx, x5 := slotEnd,
         x6 := BitVec.ofNat 64 g.sc, x7 := rb1.x7, x8 := BitVec.ofNat 64 (g.stride - 4),
         x19 := ptr, x20 := slotAddr, x21 := BitVec.ofNat 64 newReq, x22 := g.metaAddr } := by
-      congr 1; rw [Carbon.MachineRegs.eta_eq rb1, hx0_1, hx2_1, hx4_1, hx5_1, hx6_1, hx8_1,
+      congr 1; rw [AtomSep.MachineRegs.eta_eq rb1, hx0_1, hx2_1, hx4_1, hx5_1, hx6_1, hx8_1,
         hx19_1, hx20_1, hx21_1, hx22_1]
     rw [hregs1]; sym_steps 2
     rw [hsub_max]
@@ -332,7 +332,7 @@ theorem step_realloc_slack_158_to_1cc_at {vg : VaGranularity} {onExit : ProcessO
             rb2 with
             x3 := BitVec.ofNat 64 maxReq,
             x21 := BitVec.ofNat 64 newReq } := by
-          congr 1; rw [Carbon.MachineRegs.eta_eq rb2, hx3_2, hx21_2]
+          congr 1; rw [AtomSep.MachineRegs.eta_eq rb2, hx3_2, hx21_2]
         rw [hregs2]; sym_steps 5
         have hle_max : (BitVec.ofNat 64 maxReq ≤ 131051#64) ↔ maxReq ≤ 131051 := by
           rw [BitVec.le_def]; simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : maxReq < 2 ^ 64)]
@@ -468,7 +468,7 @@ theorem step_realloc_slack_158_to_1cc_at {vg : VaGranularity} {onExit : ProcessO
       x2 := (Pure.ibHdrByte idx remSlack).zeroExtend 64, x3 := BitVec.ofNat 64 g.stride,
       x4 := BitVec.ofNat 64 idx, x6 := BitVec.ofNat 64 g.sc, x19 := ptr,
       x21 := BitVec.ofNat 64 newReq, x22 := g.metaAddr } := by
-    congr 1; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx2, hx3, hx4, hx6, hx19, hx21, hx22]
+    congr 1; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx2, hx3, hx4, hx6, hx19, hx21, hx22]
   rw [hregs0]; sym_steps 8
   rw [hand_idx, hstr_sub4, hmadd_slot, ← hslotEnd_eq,
     ibHdrByte_ubfx5_3 hidx_lt32, ibHdrByte_lsr5_32 hidx_lt32]

@@ -62,6 +62,9 @@ open DY.Libsignal.TripleRatchet (TRState TREvent x25519LowOrder)
 open DY.Libsignal.Refinement (x25519PublicKeySymbol)
 open CryptoProofLib.Refinement (ExternInterpretation)
 
+open DY.Bytes.PartialFunction (combine_eq)
+open DY.ProtocolEvent (logEvent_eq_1)
+
 /-! ## Bundle OPK acceptance and Kyber entropy reconstruction -/
 
 /-- Which X25519 DH leg returned all-zero shared secret during `session_initiate`. -/
@@ -69,8 +72,7 @@ inductive InitiateDhLeg where
   | dh1 | dh2 | dh3 | dh4
   deriving DecidableEq, Repr
 
-theorem initiateFullDrawLengths_getD_succ {j : Nat} (hj : j < 32) :
-    initiateFullDrawLengths.getD (j + 1) 0 = 4 := by
+theorem initiateFullDrawLengths_getD_succ {j : Nat} (hj : j < 32) : initiateFullDrawLengths.getD (j + 1) 0 = 4 := by
   unfold initiateFullDrawLengths
   revert j hj; decide
 
@@ -80,8 +82,7 @@ abbrev compHwLit (bs : HwBytes) : DY.Bytes := litOf bs
 either no OPK is present (`bundle[4]? = some 0`), or `bundle[4]? = some 1` with `0x05` Curve25519
 tag at byte 9 and non-low-order 32-byte u-coordinate at bytes `10..42`. -/
 @[expose] def BundleOpkAccepted (bundle : HwBytes) : Prop :=
-  bundle[4]? = some 0#8 ∨
-    (bundle[4]? = some 1#8 ∧ bundle[9]? = some 5#8 ∧
+  bundle[4]? = some 0#8 ∨ (bundle[4]? = some 1#8 ∧ bundle[9]? = some 5#8 ∧
       x25519LowOrder (litOf (slice bundle 10 32)) = false)
 
 /-- Reconstructs the 32-byte Kyber encapsulation `entropy` from the 34 hardware draws `ds` of an ok
@@ -89,12 +90,10 @@ tag at byte 9 and non-low-order 32-byte u-coordinate at bytes `10..42`. -/
 @[expose] def entropyBytes (ds : List HwBytes) : HwBytes :=
   (List.range 32).map fun j => (ds.getD (j + 1) []).getD 0 0#8
 
-@[simp] theorem length_entropyBytes (ds : List HwBytes) :
-    (entropyBytes ds).length = 32 := by
+@[simp] theorem length_entropyBytes (ds : List HwBytes) : (entropyBytes ds).length = 32 := by
   simp [entropyBytes]
 
-theorem getElem?_entropyBytes (ds : List HwBytes) {j : Nat} (hj : j < 32)
-    (hd : (ds.getD (j + 1) []).length = 4) :
+theorem getElem?_entropyBytes (ds : List HwBytes) {j : Nat} (hj : j < 32) (hd : (ds.getD (j + 1) []).length = 4) :
     (entropyBytes ds)[j]? = (ds.getD (j + 1) [])[0]? := by
   unfold entropyBytes
   rw [List.getElem?_map, List.getElem?_range hj, Option.map_some]
@@ -102,15 +101,13 @@ theorem getElem?_entropyBytes (ds : List HwBytes) {j : Nat} (hj : j < 32)
   · rw [h] at hd; simp at hd
   · simp [List.getD]
 
-theorem length_getD_of_map_length {ds : List HwBytes} {ns : List Nat}
-    (h : ds.map List.length = ns) (i : Nat) :
+theorem length_getD_of_map_length {ds : List HwBytes} {ns : List Nat} (h : ds.map List.length = ns) (i : Nat) :
     (ds.getD i []).length = ns.getD i 0 := by
   subst h
   simp only [List.getD_eq_getElem?_getD, List.getElem?_map]
   cases ds[i]? <;> rfl
 
-theorem forall₂_of_getElem? {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List β}
-    (hlen : xs.length = ys.length)
+theorem forall₂_of_getElem? {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List β} (hlen : xs.length = ys.length)
     (h : ∀ (i : Nat) x y, xs[i]? = some x → ys[i]? = some y → R x y) :
     List.Forall₂ R xs ys := by
   induction xs generalizing ys with
@@ -131,21 +128,18 @@ theorem runTrace_eq_setup (r : ProtocolSetup) (ms : List Move) :
     runTraceMoves r ms = (runMoves ms (setupTrace r)).1 := by
   simp [runTraceMoves, setupMove_next_nil, runMoves]
 
-theorem setupTrace_le_runTrace (r : ProtocolSetup) (ms : List Move) :
-    setupTrace r ≤ runTraceMoves r ms := by
+theorem setupTrace_le_runTrace (r : ProtocolSetup) (ms : List Move) : setupTrace r ≤ runTraceMoves r ms := by
   rw [runTrace_eq_setup]
   exact runMoves_le ms (setupTrace r)
 
-@[simp] theorem next_reject (draws : List Nat) (tr : ExecTrace) :
-    (Move.reject draws).next tr = tr := by
+@[simp] theorem next_reject (draws : List Nat) (tr : ExecTrace) : (Move.reject draws).next tr = tr := by
   unfold Move.next Move.act
   simp only [DY.Traceful.run_pure]
 
 @[simp] theorem anchored_reject (draws : List Nat) (tr : ExecTrace) :
     (Move.reject draws).LogsSessionCompletion tr = True := rfl
 
-@[simp] theorem vis_reject (draws : List Nat) (tr : ExecTrace) :
-    (Move.reject draws).vis tr =
+@[simp] theorem vis_reject (draws : List Nat) (tr : ExecTrace) : (Move.reject draws).vis tr =
       (⟨.recv, [], .unconstrained, none⟩ : VisEntry) ::
         draws.map fun n => (⟨.rng, [], .fresh n, none⟩ : VisEntry) := by
   simp [Move.vis, next_reject]
@@ -155,9 +149,7 @@ theorem setupTrace_le_runTrace (r : ProtocolSetup) (ms : List Move) :
   rw [runTrace_snoc, next_reject]
 
 theorem runVis_snoc_reject (r : ProtocolSetup) (ms : List Move) (draws : List Nat) :
-    runVis r (ms ++ [.reject draws]) =
-      runVis r ms ++
-        ((⟨.recv, [], .unconstrained, none⟩ : VisEntry) ::
+    runVis r (ms ++ [.reject draws]) = runVis r ms ++ ((⟨.recv, [], .unconstrained, none⟩ : VisEntry) ::
           draws.map fun n => (⟨.rng, [], .fresh n, none⟩ : VisEntry)) := by
   rw [runVis_snoc, vis_reject]
 
@@ -181,8 +173,7 @@ theorem ini_forall₂_rng_fresh (interpretation : ExternInterpretation) (r : Pro
 
 /-! ## Faithfulness combinators and `matchedPrefix_append_reject` -/
 
-theorem callStarts_rng_map (ds : List HwBytes) :
-    callStarts (ds.map MachineEvent.rng) = [] := by
+theorem callStarts_rng_map (ds : List HwBytes) : callStarts (ds.map MachineEvent.rng) = [] := by
   induction ds with
   | nil => rfl
   | cons _ _ ih => exact ih
@@ -196,8 +187,7 @@ theorem callStarts_rng_map (ds : List HwBytes) :
 /-- Every move in `ms` carrying `prekeyPath? = some promote` sits at a call index strictly below
 `(callStarts acc).length` (holds after `Sanitize.clearStuckWrap` and on all non-stuck runs). -/
 @[expose] def PrekeyPathsInBounds (r : ProtocolSetup) (ms : List Move) (acc : List MachineEvent) : Prop :=
-  ∀ (i : Nat) (m : Move) (promote : Bool),
-    ms[i]? = some m → m.prekeyPath? = some promote →
+  ∀ (i : Nat) (m : Move) (promote : Bool), ms[i]? = some m → m.prekeyPath? = some promote →
     callCount (runVis r (ms.take i)) < (callStarts acc).length
 
 theorem roleFaithful_snoc_of_party_none {r : ProtocolSetup} {who : List Participant}
@@ -216,9 +206,7 @@ theorem roleFaithful_snoc_of_party_none {r : ProtocolSetup} {who : List Particip
 
 theorem pathFaithful_snoc_initiate_of_prekeyPath_none {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move} {acc : List MachineEvent}
-    {m₀ : Move} (b : HwBytes) (ds : List HwBytes)
-    (hm₀ : m₀.prekeyPath? = none)
-    (hb : PrekeyPathsInBounds r ms acc)
+    {m₀ : Move} (b : HwBytes) (ds : List HwBytes) (hm₀ : m₀.prekeyPath? = none) (hb : PrekeyPathsInBounds r ms acc)
     (hpf : PathFaithful interpretation r S g ms acc) :
     PathFaithful interpretation r S g (ms ++ [m₀]) (acc ++ (.recv b :: ds.map MachineEvent.rng)) := by
   intro i m promote b' p hi hpath hcall hparse
@@ -234,9 +222,7 @@ theorem pathFaithful_snoc_initiate_of_prekeyPath_none {interpretation : ExternIn
       subst hi; simp [hm₀] at hpath
     · rw [List.getElem?_eq_none (by simp; omega)] at hi; cases hi
 
-theorem zip_append_of_eq_length {α β : Type} :
-    ∀ {xs₁ xs₂ : List α} {ys₁ ys₂ : List β},
-      xs₁.length = ys₁.length →
+theorem zip_append_of_eq_length {α β : Type} : ∀ {xs₁ xs₂ : List α} {ys₁ ys₂ : List β}, xs₁.length = ys₁.length →
       (xs₁ ++ xs₂).zip (ys₁ ++ ys₂) = xs₁.zip ys₁ ++ xs₂.zip ys₂
   | [], _, [], _, _ => rfl
   | _ :: _, _, [], _, h => by simp at h
@@ -245,10 +231,8 @@ theorem zip_append_of_eq_length {α β : Type} :
     simp only [List.length_cons, Nat.add_right_cancel_iff] at h
     simp [zip_append_of_eq_length h]
 
-private theorem not_recv_mem_zip_rng :
-    ∀ (ds : List HwBytes) (ev : MachineEvent × VisEntry),
-      ev ∈ (ds.map MachineEvent.rng).zip
-        ((ds.map List.length).map fun n => (⟨.rng, [], .fresh n, none⟩ : VisEntry)) →
+private theorem not_recv_mem_zip_rng : ∀ (ds : List HwBytes) (ev : MachineEvent × VisEntry),
+      ev ∈ (ds.map MachineEvent.rng).zip ((ds.map List.length).map fun n => (⟨.rng, [], .fresh n, none⟩ : VisEntry)) →
       ev.2.kind ≠ .recv
   | [], _, h => by simp at h
   | _ :: ds, ev, h => by
@@ -259,8 +243,7 @@ private theorem not_recv_mem_zip_rng :
 
 theorem readFaithful_snoc_reject {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ms : List Move} {acc : List MachineEvent} (b : HwBytes) (ds : List HwBytes)
-    (hlen : acc.length = (runVis r ms).length)
-    (hrf : ReadFaithful interpretation r S g ms acc) :
+    (hlen : acc.length = (runVis r ms).length) (hrf : ReadFaithful interpretation r S g ms acc) :
     ReadFaithful interpretation r S g (ms ++ [.reject (ds.map List.length)])
       (acc ++ (.recv b :: ds.map MachineEvent.rng)) := by
   intro ev hev hkind
@@ -278,21 +261,17 @@ theorem readFaithful_snoc_reject {interpretation : ExternInterpretation} {r : Pr
 `.recv bundle :: ds.map .rng`. -/
 theorem matchedPrefix_append_reject {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {g : Ghost} {ms : List Move} {τ : List MachineEvent}
-    (hM : MatchedPrefix interpretation r S who g ms τ)
-    (hb : PrekeyPathsInBounds r ms τ)
+    (hM : MatchedPrefix interpretation r S who g ms τ) (hb : PrekeyPathsInBounds r ms τ)
     (bundle : HwBytes) (ds : List HwBytes) :
     MatchedPrefix interpretation r S who g (ms ++ [Move.reject (ds.map List.length)])
       (τ ++ (.recv bundle :: ds.map MachineEvent.rng)) := by
   obtain ⟨hcompat, hrun, hrole, hpath, hread, hvis⟩ := hM
-  refine ⟨hcompat,
-    modelRun_snoc_reject hrun (ds.map List.length),
-    roleFaithful_snoc_of_party_none rfl hrole,
+  refine ⟨hcompat, modelRun_snoc_reject hrun (ds.map List.length), roleFaithful_snoc_of_party_none rfl hrole,
     pathFaithful_snoc_initiate_of_prekeyPath_none bundle ds rfl hb hpath,
     readFaithful_snoc_reject bundle ds hvis.length_eq hread,
     ?_⟩
   rw [runVis_snoc_reject]
-  exact List.rel_append hvis (.cons
-    (eventMatchesEntry_recv_unconstrained interpretation r S g bundle)
+  exact List.rel_append hvis (.cons (eventMatchesEntry_recv_unconstrained interpretation r S g bundle)
     (ini_forall₂_rng_fresh interpretation r S g ds))
 
 /-! ## `Runs` monad evaluators and `attackerSend` -/
@@ -302,8 +281,7 @@ theorem matchedPrefix_append_reject {interpretation : ExternInterpretation} {r :
   (x.run tr).1 = some a ∧ (x.run tr).2.val = tr'
 
 theorem Runs.bind {α β : Type} {x : Traceful α} {f : α → Traceful β}
-    {tr tr₁ tr₂ : ExecTrace} {a : α} {b : β}
-    (hx : Runs x tr a tr₁) (hf : Runs (f a) tr₁ b tr₂) :
+    {tr tr₁ tr₂ : ExecTrace} {a : α} {b : β} (hx : Runs x tr a tr₁) (hf : Runs (f a) tr₁ b tr₂) :
     Runs (x >>= f) tr b tr₂ := by
   obtain ⟨hx1, hx2⟩ := hx
   obtain ⟨hf1, hf2⟩ := hf
@@ -325,12 +303,10 @@ theorem Runs.appendEntry {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e :
     Runs (DY.appendEntry e) tr tr.length (tr.append e) := by
   simp [Runs, DY.appendEntry_eq_1, DY.Traceful.run_mk]
 
-theorem Runs.guard {p : Prop} [Decidable p] (tr : ExecTrace) (h : p) :
-    Runs (_root_.guard p) tr () tr := by
+theorem Runs.guard {p : Prop} [Decidable p] (tr : ExecTrace) (h : p) : Runs (_root_.guard p) tr () tr := by
   simp [Runs, _root_.guard, h, DY.Traceful.run_pure]
 
-theorem Runs.ini_traceLength (tr : ExecTrace) :
-    Runs DY.Libsignal.TripleRatchet.traceLength tr tr.length tr := by
+theorem Runs.ini_traceLength (tr : ExecTrace) : Runs DY.Libsignal.TripleRatchet.traceLength tr tr.length tr := by
   unfold Runs DY.Libsignal.TripleRatchet.traceLength
   simp [DY.Traceful.run_mk]
 
@@ -348,17 +324,17 @@ abbrev ini_TRStE (me : DY.Participant) (st : TRState) :
 
 theorem Runs.logPQEvent (tr : ExecTrace) (ev : PQXDHEvent) :
     Runs (DY.ProtocolEvent.logEvent ev) tr () (tr.append (ini_EvE ev)) := by
-  rw [DY.ProtocolEvent.logEvent_eq_1]
+  rw [logEvent_eq_1]
   exact Runs.bind (Runs.appendEntry tr _) (Runs.pure _ _)
 
 theorem Runs.logTREvent (tr : ExecTrace) (ev : TREvent) :
     Runs (DY.ProtocolEvent.logEvent ev) tr () (tr.append (ini_TREvE ev)) := by
-  rw [DY.ProtocolEvent.logEvent_eq_1]
+  rw [logEvent_eq_1]
   exact Runs.bind (Runs.appendEntry tr _) (Runs.pure _ _)
 
 theorem Runs.logCEvent (tr : ExecTrace) (ev : ComposedEvent) :
     Runs (DY.ProtocolEvent.logEvent ev) tr () (tr.append (ini_CEvE ev)) := by
-  rw [DY.ProtocolEvent.logEvent_eq_1]
+  rw [logEvent_eq_1]
   exact Runs.bind (Runs.appendEntry tr _) (Runs.pure _ _)
 
 theorem Runs.genRand (tr : ExecTrace) (n : Nat) :
@@ -378,24 +354,20 @@ theorem Runs.ini_receiveMessage {tr : ExecTrace} {i : Nat} {b : DY.Bytes}
 
 theorem Runs.storeTRState (tr : ExecTrace) (me : DY.Participant) (st : TRState) :
     Runs (DY.PersistentLocalState.storeLocalState me st) tr tr.length (tr.append (ini_TRStE me st)) := by
-  rw [DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1]
   exact Runs.appendEntry _ _
 
 theorem Runs.getKey {tr : ExecTrace} {me : DY.Participant} {h : Nat}
-    {kind : KeyKind} {sk : DY.Bytes}
-    (hst : tr.at? h = some (ini_StE me { kind, sk })) :
+    {kind : KeyKind} {sk : DY.Bytes} (hst : tr.at? h = some (ini_StE me { kind, sk })) :
     Runs (DY.Libsignal.PQXDH.getKey me h kind) tr sk tr := by
   unfold DY.Libsignal.PQXDH.getKey
-  simp only [DY.PersistentLocalState.getLocalState_eq_1,
-    DY.PersistentGlobalState.getGlobalState_eq_1]
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   refine Runs.bind (Runs.bind (Runs.bind (Runs.getEntry hst) (Runs.pure _ _))
     (Runs.bind (Runs.guard (p := me = me) _ rfl) (Runs.pure _ _))) ?_
   exact Runs.bind (Runs.guard (p := kind = kind) _ rfl) (Runs.pure _ _)
 
 theorem Runs.ini_lookupIdentity {tr : ExecTrace} {p : DY.Participant} {i : Nat}
-    {ikPk vkPk : DY.Bytes} {honest : Bool}
-    (h : tr.at? i = some (ini_EvE (.IdentityRegistered p ikPk vkPk honest))) :
+    {ikPk vkPk : DY.Bytes} {honest : Bool} (h : tr.at? i = some (ini_EvE (.IdentityRegistered p ikPk vkPk honest))) :
     Runs (DY.Libsignal.PQXDH.lookupIdentity p i) tr (ikPk, vkPk) tr :=
   Runs.bind (Runs.getEntry h) (Runs.bind (Runs.guard (p := p = p) _ rfl) (Runs.pure _ _))
 
@@ -439,8 +411,7 @@ theorem getMessageSentAt_attackerSend (tr : ExecTrace) (msg : DY.Bytes) :
     ((Move.attackerSend msg).next tr).getMessageSentAt tr.length = some msg := by
   have hn : (Move.attackerSend msg).next tr = tr.append (ini_NetE msg) := by
     unfold Move.next Move.act
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1, DY.Traceful.run_bind,
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind,
       DY.Traceful.run_mk, DY.Traceful.run_pure]
   rw [hn]
   exact getMessageSentAt_of_at? (at?_append_self tr (ini_NetE msg))
@@ -458,42 +429,40 @@ unseal DY.Bytes in
 local instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 local instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, litFuns, combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 local instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDhPk interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 local instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKemEncap interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kemFuns, combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 local instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKemSS interpretation S) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kemFuns, combine_eq]; rfl⟩
 
-theorem gamma_randTerm (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (i n : Nat) :
+theorem gamma_randTerm (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (i n : Nat) :
     gamma interpretation S g (randTerm i n) = if n = 0 then [] else g.σ i n := by
   unfold gamma gamma' randTerm
   rw [DY.Bytes.rec_eq (concretizeRandom g) (concretizeAll interpretation S g)]
   unfold concretizeRandom node
   split <;> rfl
 
-theorem gamma_litOf (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (bs : HwBytes) :
+theorem gamma_litOf (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (bs : HwBytes) :
     gamma interpretation S g (litOf bs) = bs := by
   unfold gamma gamma' litOf
   rw [DY.Bytes.rec_eq concretizeLit (concretizeAll interpretation S g)]

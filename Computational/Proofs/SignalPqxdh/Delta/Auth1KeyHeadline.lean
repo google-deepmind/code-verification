@@ -12,19 +12,25 @@ module
 import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyAssembly
 import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyStatements
 public import Computational.Proofs.SignalPqxdh.Security.AuthSigHop1KeyB -- proof-setup: allow-public-import
-import Computational.Proofs.SignalPqxdh.Security.Auth1KeyGapDhIdComb
+public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyGapDhIdComb -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Auth1KeyStatements -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyGapDhIdSim -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyM5CkSend -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyM5MkSend -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyM5G4ToG5 -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyM5GapDhRecv -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyM5SlotPrf -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyM5ForgeryInt -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyShallowSims -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionsAuth1KeySig -- proof-setup: allow-public-import
 import Computational.Proofs.SpecLemmas.Pqxdh.Security.HeadlineDelta
 
 /-!
-# Conditional one-key `Auth` headline closure
+# Conditional one-key `Auth` headline closure (Audit M5 persisted-RO chain)
 
-Defines `Auth1KeyDslFamily` and derives `PqxdhAuth1KeySecureδ` and
-`PqxdhCorrectAndSecureWithAuthδ` from costed one-key reductions, the signature hop, and the Gap-DH
-bad-event bound.
+Defines `Auth1KeyDslFamily` (ten reduction arms) and derives `PqxdhAuth1KeySecureδ` and
+`PqxdhCorrectAndSecureWithAuthδ` from costed one-key reductions, the signature hop, and the
+Case-C (`DH3`) Gap-DH bad-event bound.
 -/
 
 public section
@@ -38,7 +44,7 @@ open SignalPqxdh.Security.AuthSubHops1to3
 namespace Proofs.SignalPqxdh.Security.PqxdhDelta
 
 /-- Costed one-key `Auth` reduction family bundled with its syntactic/semantic bounds and advantage
-transfers from the shallow simulators. -/
+transfers from the ten Audit M5 shallow simulators. -/
 structure Auth1KeyDslFamily (S : Setup) where
   R : Auth1KeyCostedReductionFamily S
   bounds : Auth1KeyCostedReductionBounds S R
@@ -46,19 +52,26 @@ structure Auth1KeyDslFamily (S : Setup) where
   sig_le : ∀ (P : Primitives) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
     GapSigEufCma P P.isValidDhTriple (sigReductionAuth1Key S b A) ≤
       GapSigEufCma P P.isValidDhTriple (R.eval.sig b A)
-  gdh_le : ∀ (P : Primitives) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
-    GapDhWithSign P P.isValidDhTriple P.pow8 (fgAuth1KeyGapDhAdv4 S b A) ≤
-      GapDhWithSign P P.isValidDhTriple P.pow8 (R.eval.gdh b A)
+  gdhSend_le : ∀ (P : Primitives) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
+    GapDhWithSign P P.isValidDhTriple P.pow8 (fgAuth1KeyGapDhSendAdv S b A) ≤
+      GapDhWithSign P P.isValidDhTriple P.pow8 (R.eval.gdhSend b A)
+  gdhRecv_le : ∀ (P : Primitives) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
+    GapDhWithSign P P.isValidDhTriple P.pow8 (fgAuth1KeyGapDhRecvAdv S b A) ≤
+      GapDhWithSign P P.isValidDhTriple P.pow8 (R.eval.gdhRecv b A)
   shcr_le : ∀ (P : Primitives) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
     KemShCr P (shcrReductionAuth1Key S b A) ≤ KemShCr P (R.eval.shcr b A)
-  ck_le : ∀ (P : Primitives) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
-    PrfChainKey P (prfCkReductionAuthFixed1Key S b A) ≤ PrfChainKey P (R.eval.ck b A)
-  mk_le : ∀ (P : Primitives) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
-    PrfMsgKeys P (prfMsgKeysReductionAuthFixed1Key S b A) ≤ PrfMsgKeys P (R.eval.mk b A)
+  ckSend_le : ∀ (P : Primitives) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
+    PrfChainKey P (prfCkSendReductionAuth1Key S b A) ≤ PrfChainKey P (R.eval.ckSend b A)
+  ckRecv_le : ∀ (P : Primitives) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
+    PrfChainKey P (prfCkRecvReductionAuth1Key S b A) ≤ PrfChainKey P (R.eval.ckRecv b A)
+  mkSend_le : ∀ (P : Primitives) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
+    PrfMsgKeys P (prfMkSendReductionAuth1Key S b A) ≤ PrfMsgKeys P (R.eval.mkSend b A)
+  mkRecv_le : ∀ (P : Primitives) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
+    PrfMsgKeys P (prfMkRecvReductionAuth1Key S b A) ≤ PrfMsgKeys P (R.eval.mkRecv b A)
   cpa_le : ∀ (P : Primitives) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
-    AeadIndCpa P (aeadCpaReductionAuthFixed1Key S b A) ≤ AeadIndCpa P (R.eval.cpa b A)
+    AeadIndCpa P (aeadCpaReductionAuthM5_1Key S b A) ≤ AeadIndCpa P (R.eval.cpa b A)
   int_le : ∀ (P : Primitives) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
-    PrfHmac P (prfHmacReductionAuth1Key S b A) ≤ PrfHmac P (R.eval.int b A)
+    PrfHmac P (prfHmacReductionAuthM5 S b A) ≤ PrfHmac P (R.eval.int b A)
 
 /-- One-key signature hop bound against `sigReductionAuth1Key`. -/
 def Auth1KeySigHopStmt (S : Setup) : Prop :=
@@ -78,16 +91,15 @@ theorem auth1KeySigHopStmt_of_perK (S : Setup) (h : Auth1KeySigPerKStmt S) :
     Auth1KeySigHopStmt S := fun P hP b A =>
   auth1Key_hop_sigEufCma_frozen_le_of_perK S P b A (h P hP b A)
 
-/-- Gap-DH bad-event bound for the one-key latched simulator `runAuthFgLatchedSim1Key`. -/
+/-- Case-C (`DH3`) Gap-DH bad-event bound for the one-key latched simulator
+`runAuthFgLatchedSim1Key`. -/
 def Auth1KeyGapDhAnyStmt (S : Setup) : Prop :=
   ∀ (P : Primitives), CryptoWellFormedPrimitivesδ P →
     ∀ (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
       (𝒟[runAuthFgLatchedSim1Key S P A.1 >>= fun x =>
-        pure (badAuthFgAnyLatched P b.q_ro x.2.2)] {true}).toReal ≤
-      ((S.N_spk_tot : ℝ) * ((S.N_id : ℝ) + (S.N_send_tot : ℝ)) +
-        (S.N_id : ℝ) * (S.N_send_tot : ℝ) +
-        (S.N_opk_tot : ℝ) * (S.N_send_opk_tot : ℝ)) *
-        GapDhWithSignReal P P.isValidDhTriple P.pow8 (fgAuth1KeyGapDhAdv4 S b A)
+        pure (badAuthFgDh3Any P b.q_ro x.2.2)] {true}).toReal ≤
+      (S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ) *
+        GapDhWithSignReal P P.isValidDhTriple P.pow8 (fgAuth1KeyGapDhSendAdv S b A)
 
 /-- The advantage-bound component of `pqxdhAuth1KeySecureδ_of`, stated for the family `F.R`. It
 keeps the witness family visible, which the form-2 linking corollaries need. -/
@@ -97,7 +109,9 @@ theorem pqxdhAuth1KeyReductionBoundδ_of (S : Setup) (F : Auth1KeyDslFamily S)
   pqxdh_auth1Key_bound_of_sig_h3_costed S F.R
     (fun P hP b A => (hSig P hP b A).trans
       (mul_le_mul_of_nonneg_left (ENNReal.toReal_mono (GapSigEufCma_ne_top _ _ _) (F.sig_le P b A))
-        (Nat.cast_nonneg _))) hAny F.gdh_le F.shcr_le F.ck_le F.mk_le F.cpa_le F.int_le
+        (Nat.cast_nonneg _)))
+    hAny F.gdhSend_le F.gdhRecv_le F.shcr_le F.ckSend_le F.ckRecv_le
+    F.mkSend_le F.mkRecv_le F.cpa_le F.int_le
 
 /-- Derives `PqxdhAuth1KeySecureδ S` from an `Auth1KeyDslFamily`, `Auth1KeySigHopStmt`, and
 `Auth1KeyGapDhAnyStmt`. -/
@@ -105,10 +119,7 @@ theorem pqxdhAuth1KeySecureδ_of (S : Setup) (F : Auth1KeyDslFamily S)
     (hSig : Auth1KeySigHopStmt S) (hAny : Auth1KeyGapDhAnyStmt S) :
     PqxdhAuth1KeySecureδ S :=
   ⟨F.R, F.bounds, F.queryBounds,
-    pqxdh_auth1Key_bound_of_sig_h3_costed S F.R
-      (fun P hP b A => (hSig P hP b A).trans
-        (mul_le_mul_of_nonneg_left (ENNReal.toReal_mono (GapSigEufCma_ne_top _ _ _) (F.sig_le P b A)) (Nat.cast_nonneg _))) hAny F.gdh_le F.shcr_le F.ck_le F.mk_le
-      F.cpa_le F.int_le⟩
+    pqxdhAuth1KeyReductionBoundδ_of S F hSig hAny⟩
 
 /-- Derives `PqxdhCorrectAndSecureWithAuthδ` from costed one-key `Auth` families and the signature
 and Gap-DH hop bounds. -/
@@ -127,7 +138,7 @@ theorem pqxdhCorrectAndSecureWithAuthδ_of_perK (F : ∀ S : Setup, Auth1KeyDslF
   pqxdhCorrectAndSecureWithAuthδ_of F (fun S => auth1KeySigHopStmt_of_perK S (hPerK S)) hAny
 
 theorem auth1KeyGapDhAnyStmt_holds (S : Setup) : Auth1KeyGapDhAnyStmt S := fun P hP b A =>
-  prob_badAuthFgAnyLatched_runAuthFgLatchedSim1Key_le_gapDhWithSign S b P hP A
+  prob_badAuthFgDh3Any_runAuthFgLatchedSim1Key_le_gapDhWithSign S b P hP A
 
 theorem pqxdhCorrectAndSecureWithAuthδ_of_perK' (F : ∀ S : Setup, Auth1KeyDslFamily S)
     (hPerK : ∀ S : Setup, Auth1KeySigPerKStmt S) :

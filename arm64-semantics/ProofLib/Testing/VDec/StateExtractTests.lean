@@ -40,7 +40,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 private def stateCalleeSymLocs : List (Loc × SymVal) :=
   CalleeReg.all.map (fun c => (.gpr c.toIdx, .savedCallee c))
@@ -159,7 +159,7 @@ private theorem condStoreH16_eval_eq (symAddr : SymId → BitVec 64)
     unfold readStateMem readRWRegions RWRegion.uninit
     simp only [MemWidth.bytes, List.length_replicate]
     rw [ite_eq_right (fun hc => hdisj (of_decide_eq_true hc))]
-    simp [readRWRegions, readMemRegions, Carbon.Pure.readSlice]
+    simp [readRWRegions, readMemRegions, AtomSep.Pure.readSlice]
   have hwrite :
       writeRWRegions [RWRegion.uninit dst 2] dst
         (leBytes16 (((((b.zeroExtend 32).zeroExtend 64).truncate 32).truncate 16))) =
@@ -366,7 +366,7 @@ private theorem multiRwVoid_eval_eq (symAddr : SymId → BitVec 64)
     unfold readRWRegions
     simp only [MemWidth.bytes, List.length_replicate]
     rw [ite_eq_right (fun hc => hro2 (of_decide_eq_true hc))]
-    simp [readRWRegions, readMemRegions, Carbon.Pure.readSlice]
+    simp [readRWRegions, readMemRegions, AtomSep.Pure.readSlice]
   have htr16 : (b.zeroExtend 32).truncate 16 = b.zeroExtend 16 := by
     apply BitVec.eq_of_toNat_eq
     simp [Nat.mod_eq_of_lt (Nat.lt_trans b.isLt (by decide : 2 ^ 8 < 2 ^ 16))]
@@ -383,7 +383,7 @@ private theorem multiRwVoid_eval_eq (symAddr : SymId → BitVec 64)
         out2 [b] =
       some [RWRegion.init out1 (leBytes16 (b.zeroExtend 16)), RWRegion.init out2 [b]] := by
     unfold writeRWRegions RWRegion.init RWRegion.uninit
-    simp only [List.length_singleton, List.length_map, Carbon.Pure.leBytes16_length]
+    simp only [List.length_singleton, List.length_map, AtomSep.Pure.leBytes16_length]
     rw [ite_eq_right (fun hc => h12 (of_decide_eq_true hc))]
     simp [writeRWRegions, writeOptSlice]
   dsimp only [multiRwVoidProg, multiRwVoidIR]
@@ -615,7 +615,7 @@ private theorem incBufLoop_body_eval (symAddr : SymId → BitVec 64)
       0 < rem → off + rem = bs.length →
       evalStateFuel incBufLoopIR symAddr [] (rem + 1) 1
         [.i64 (base + BitVec.ofNat 64 off), .i64 (BitVec.ofNat 64 rem)]
-        [RWRegion.init base (Carbon.Pure.mapPrefix (· + 1#8) off bs)] =
+        [RWRegion.init base (AtomSep.Pure.mapPrefix (· + 1#8) off bs)] =
         some ([], [RWRegion.init base (bs.map (· + 1#8))]) := by
   intro rem
   induction rem with
@@ -627,12 +627,12 @@ private theorem incBufLoop_body_eval (symAddr : SymId → BitVec 64)
       have hsub : (base + BitVec.ofNat 64 off - base).toNat = off := by
         rw [BitVec.add_comm, BitVec.add_sub_cancel]
         simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hoff64]
-      let cur := Carbon.Pure.mapPrefix (· + 1#8) off bs
-      have hcurLen : cur.length = bs.length := Carbon.Pure.mapPrefix_length _ _ _
+      let cur := AtomSep.Pure.mapPrefix (· + 1#8) off bs
+      have hcurLen : cur.length = bs.length := AtomSep.Pure.mapPrefix_length _ _ _
       have hcurGet : cur[off]'(by omega) = bs[off] :=
-        Carbon.Pure.mapPrefix_getElem_of_ge (· + 1#8) (Nat.le_refl off) hoffLt
-      have hslice : Carbon.Pure.readSlice cur off 1 = [bs[off]] := by
-        rw [Carbon.Pure.readSlice, List.drop_eq_getElem_cons (by omega), hcurGet]
+        AtomSep.Pure.mapPrefix_getElem_of_ge (· + 1#8) (Nat.le_refl off) hoffLt
+      have hslice : AtomSep.Pure.readSlice cur off 1 = [bs[off]] := by
+        rw [AtomSep.Pure.readSlice, List.drop_eq_getElem_cons (by omega), hcurGet]
         rfl
       have hread :
           readStateMem [] [RWRegion.init base cur] (base + BitVec.ofNat 64 off) .B8 =
@@ -646,9 +646,9 @@ private theorem incBufLoop_body_eval (symAddr : SymId → BitVec 64)
       have hwrite :
           writeRWRegions [RWRegion.init base cur] (base + BitVec.ofNat 64 off)
             [bs[off] + 1#8] =
-          some [RWRegion.init base (Carbon.Pure.mapPrefix (· + 1#8) (off + 1) bs)] := by
+          some [RWRegion.init base (AtomSep.Pure.mapPrefix (· + 1#8) (off + 1) bs)] := by
         have hbnd : off + 1 ≤ cur.length := by omega
-        have hstep := Carbon.Pure.mapPrefix_writeSlice_step (· + 1#8) hoffLt
+        have hstep := AtomSep.Pure.mapPrefix_writeSlice_step (· + 1#8) hoffLt
         simp only [writeRWRegions, RWRegion.init, List.length_singleton, List.length_map,
           hsub, hbnd, decide_true, ↓reduceIte, Option.some.injEq, List.cons.injEq,
           Prod.mk.injEq, true_and, and_true]
@@ -680,7 +680,7 @@ private theorem incBufLoop_body_eval (symAddr : SymId → BitVec 64)
           simp only [Nat.zero_add, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
           rw [evalStateFuel_succ, incBufLoop_blk2]
           ir_state_extract_step
-          have hdone := Carbon.Pure.mapPrefix_of_ge (· + 1#8) (show bs.length ≤ off + 1 by omega)
+          have hdone := AtomSep.Pure.mapPrefix_of_ge (· + 1#8) (show bs.length ≤ off + 1 by omega)
           rw [hdone]
       | succ k' =>
           have hnotOne : (BitVec.ofNat 64 (k' + 1 + 1) == 1#64) = false := by
@@ -721,7 +721,7 @@ private theorem incBufLoop_eval (symAddr : SymId → BitVec 64)
       apply BitVec.eq_of_toNat_eq
       simp
     rw [hbase0, hlenOf]
-    simpa [Carbon.Pure.mapPrefix_zero] using
+    simpa [AtomSep.Pure.mapPrefix_zero] using
       incBufLoop_body_eval symAddr base bs hlt len.toNat 0 hpos (by omega)
 
 def incBufCustomSpec (bs : List (BitVec 8)) : AbiSpec where

@@ -39,12 +39,12 @@ namespace LibsignalBinary.Proofs.Crypto.Sha2.Compress256
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk
   ptsTo ptsToU8 emp Entails sepExists_intro pure_sepConj_intro_right
   rwDataAtomInit_realizes_bytes realizeRODataBytes
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded RWDataAtomInit)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded RWDataAtomInit)
 open CryptoGames.HMAC (ShaState chunks64)
 open LibsignalBinary.Generated.Crypto (
   rNvNtCsdxtPBhYKizk_4sha26sha25611compress256Atom
@@ -165,18 +165,6 @@ instance instSepPersistentCompress256Ctx (pl : LinkPlacement) :
     sha256StateAt statePtr .full ((chunks64 blocksBytes).foldl sha256CompressState initState) ∗
     ptsTo blocksPtr dqBlk blocksBytes
 
-theorem compress256HwSpec_frameX16 (pl : LinkPlacement) (hwcapSN : Nat) (hwcapInv : SepProp)
-    (statePtr blocksPtr : BitVec 64) (dqBlk : Dfrac)
-    (initState : ShaState) (blocksBytes : List (BitVec 8)) (nBlocks : Nat) :
-    (compress256HwSpec pl hwcapSN hwcapInv statePtr blocksPtr dqBlk initState blocksBytes nBlocks).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem compress256HwSpec_frameX30 (pl : LinkPlacement) (hwcapSN : Nat) (hwcapInv : SepProp)
-    (statePtr blocksPtr : BitVec 64) (dqBlk : Dfrac)
-    (initState : ShaState) (blocksBytes : List (BitVec 8)) (nBlocks : Nat) :
-    (compress256HwSpec pl hwcapSN hwcapInv statePtr blocksPtr dqBlk initState blocksBytes nBlocks).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Standard hardware `AbiSpec` for `sha2::sha256::compress256` (`208` B stack, `emp` `hwcap` invariant). -/
 @[expose] def compress256Spec (pl : LinkPlacement)
     (statePtr blocksPtr : BitVec 64) (dqBlk : Dfrac)
@@ -191,18 +179,6 @@ theorem compress256HwSpec_frameX30 (pl : LinkPlacement) (hwcapSN : Nat) (hwcapIn
     Sha256HwStorageInv pl ∗
     sha256StateAt statePtr .full ((chunks64 blocksBytes).foldl sha256CompressState initState) ∗
     ptsTo blocksPtr dqBlk blocksBytes
-
-theorem compress256Spec_frameX16 (pl : LinkPlacement)
-    (statePtr blocksPtr : BitVec 64) (dqBlk : Dfrac)
-    (initState : ShaState) (blocksBytes : List (BitVec 8)) (nBlocks : Nat) :
-    (compress256Spec pl statePtr blocksPtr dqBlk initState blocksBytes nBlocks).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem compress256Spec_frameX30 (pl : LinkPlacement)
-    (statePtr blocksPtr : BitVec 64) (dqBlk : Dfrac)
-    (initState : ShaState) (blocksBytes : List (BitVec 8)) (nBlocks : Nat) :
-    (compress256Spec pl statePtr blocksPtr dqBlk initState blocksBytes nBlocks).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-! ## 3. VDec `LowIR` Proof & Top-Level `AbiCallOk` Contracts -/
 
@@ -264,9 +240,9 @@ theorem compress256_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   apply irFnOk_abi3; intro ab a0 a1 a2
   rw [show compress256IR.allocas = [60] from rfl]
   dsimp only [compress256HwSpec, Sha256HwStorageInv]
-  conv => arg 7; rw [Carbon.sepConj_assoc]
+  conv => arg 7; rw [AtomSep.sepConj_assoc]
   apply IRReaches.pure_left; rintro ⟨rfl, rfl, rfl, hblk_len⟩
-  conv => arg 7; rw [Carbon.sepConj_assoc, Carbon.sepExists_sepConj_left]
+  conv => arg 7; rw [AtomSep.sepConj_assoc, AtomSep.sepExists_sepConj_left]
   refine IRReaches.exists_left fun b => ?_
   refine IRReaches.conseq (by sep_perm) (IRReaches.pure_left fun hb : b = 0xff#8 ∨ b = 1#8 => ?_)
   have htail {P}
@@ -282,10 +258,10 @@ theorem compress256_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     ir_enter
     refine ⟨abiCallSpec 3 0 (aarch64Sha2CompressSpec a0 a1 dqBlk initState blocksBytes nBlocks),
       Sha256HwStorageInv pl ∗ hwcapInv, rfl, ?_, fun rv => ?_⟩
-    · ir_abi_simp; refine Entails.trans (Entails.trans hP (Carbon.sepConj_mono_left _ (Sha256HwStorageInv_of_one pl))) ?_
+    · ir_abi_simp; refine Entails.trans (Entails.trans hP (AtomSep.sepConj_mono_left _ (Sha256HwStorageInv_of_one pl))) ?_
       dsimp only [aarch64Sha2CompressSpec, sha256StateAt, sha256StateBytes,
         LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Armv8.Defs.shaStateBytes]
-      exact Entails.trans (Carbon.pure_sepConj_intro_left
+      exact Entails.trans (AtomSep.pure_sepConj_intro_left
         (And.intro (rfl : a0 = a0) (And.intro (rfl : a1 = a1)
           (And.intro (rfl : BitVec.ofNat 64 nBlocks = BitVec.ofNat 64 nBlocks) hblk_len)))
         Entails.rfl) (by sep_perm)
@@ -294,7 +270,7 @@ theorem compress256_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         ir_abi_simp; dsimp only [compress256HwSpec, aarch64Sha2CompressSpec, sha256StateAt, sha256StateBytes,
           LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Armv8.Defs.shaStateBytes]
         sep_frame
-      | cons _ _ => dsimp only [abiCallSpec, abiCallPost]; exact Carbon.pure_sepConj_elim_left False.elim
+      | cons _ _ => dsimp only [abiCallSpec, abiCallPost]; exact AtomSep.pure_sepConj_elim_left False.elim
   have hsym2 : callees.symAddr 2 = pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha25610sha2_hwcap7STORAGE_0Atom.id := by
     simp [callees, compress256Callees, calleeEnvOfList, symAddrOfSigs, compress256MachCFG]; rfl
   ir_enter; rw [hsym2]; ir_steps

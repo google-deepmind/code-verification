@@ -63,14 +63,21 @@ noncomputable def sigAuth1KeySimVal {S : Setup} {α : Type} (P : Primitives) (sk
 
 private theorem evalDist_pure_true_mono {b1 b2 : Bool} (h : b1 = true → b2 = true) :
     𝒟[(pure b1 : ProbComp Bool)] {true} ≤ 𝒟[(pure b2 : ProbComp Bool)] {true} := by
-  cases b1 with
-  | false => simp
-  | true => rw [h rfl]
+  cases b1 <;> [simp; rw [h rfl]]
 
 theorem sigAuth1KeyStep_of_forgery {S : Setup} (maxLen : ℕ) (q : AuthQuery S)
     (st : SigAuth1KeySimState S) (h : st.forgery.isSome = true) :
     sigAuth1KeyStep S maxLen q st = pure (.noneResp, st) := by
   unfold sigAuth1KeyStep; simp [h]
+
+private theorem simulateQ_gapSigEufCma_unif_run {α : Type} (P : Primitives) (sk : Bytes)
+    (n : ℕ) (k : Fin (n + 1) → OracleComp GdhSignSimSpec α) (msgs : List Bytes) :
+    (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
+      (liftM (OracleSpec.query (spec := GdhSignSimSpec) (Sum.inl (Sum.inl n))) >>= k)).run msgs =
+    (liftM (unifSpec.query n) >>= fun u =>
+      (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk) (k u)).run msgs) := by
+  simp [gapSigEufCmaFullImpl, primBaseImpl, QueryImpl.liftTarget,
+    simulateQ_bind, StateT.run_bind, StateT.run_monadLift]
 
 theorem one_le_sigAuth1KeySimVal_of_won {S : Setup} {α : Type} (P : Primitives) (sk : Bytes)
     (maxLen : ℕ) (oa : OracleComp (unifSpec + authSpec S) α) (st : SigAuth1KeySimState S)
@@ -78,32 +85,19 @@ theorem one_le_sigAuth1KeySimVal_of_won {S : Setup} {α : Type} (P : Primitives)
     1 ≤ sigAuth1KeySimVal P sk maxLen oa st msgs := by
   unfold sigAuth1KeySimVal
   induction oa using OracleComp.inductionOn generalizing st msgs with
-  | pure x =>
-    rcases hWon with ⟨mStar, sigStar, hfg, hver, hnotmem⟩
+  | pure _ =>
+    rcases hWon with ⟨_, _, hfg, hver, hnotmem⟩
     simp [StateT.run_pure, sigAuth1KeyWinBool, hfg, hver, hnotmem]
   | query_bind q k ih =>
     cases q with
     | inl n =>
-      rw [runWithGdhSignStep_query_inl]
-      have hq :
-          (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
-            (liftM (OracleSpec.query (spec := GdhSignSimSpec) (Sum.inl (Sum.inl n))) >>=
-              fun u => runWithGdhSignStep (sigAuth1KeyStep S maxLen) (k u) st)).run msgs =
-          (liftM (unifSpec.query n) >>= fun u =>
-            (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
-              (runWithGdhSignStep (sigAuth1KeyStep S maxLen) (k u) st)).run msgs) := by
-        simp [gapSigEufCmaFullImpl, primBaseImpl, QueryImpl.liftTarget,
-          simulateQ_bind, StateT.run_bind, StateT.run_monadLift]
-      rw [hq, bind_assoc]
-      calc (1 : ENNReal)
-          = 𝒟[liftM (unifSpec.query n) >>= fun _ => pure true] {true} := by
+      rw [runWithGdhSignStep_query_inl, simulateQ_gapSigEufCma_unif_run, bind_assoc]
+      calc (1 : ENNReal) = 𝒟[liftM (unifSpec.query n) >>= fun _ => pure true] {true} := by
               rw [OracleComp.evalDist_bind_const]; simp
-        _ ≤ _ := evalDist_bind_true_mono_of_support _ _ _ (fun u _ => by
-              simpa using ih u st msgs hWon)
+        _ ≤ _ := evalDist_bind_true_mono_of_support _ _ _ fun u _ => by simpa using ih u st msgs hWon
     | inr gq =>
       rcases hWon with ⟨mStar, sigStar, hfg, hver, hnotmem⟩
-      rw [runWithGdhSignStep_query_inr,
-        sigAuth1KeyStep_of_forgery maxLen gq st (by simp [hfg]), pure_bind]
+      rw [runWithGdhSignStep_query_inr, sigAuth1KeyStep_of_forgery maxLen gq st (by simp [hfg]), pure_bind]
       exact ih .noneResp st msgs ⟨mStar, sigStar, hfg, hver, hnotmem⟩
 
 theorem sigAuth1KeySimVal_anti {S : Setup} {α : Type} (P : Primitives) (sk : Bytes)
@@ -185,9 +179,7 @@ structure Auth1KeySigCoupling (S : Setup) (P : Primitives) (b : QueryBudget) (k 
           (P.sigPkGen sk) (P.sigPkGen sk) q).run st >>= k2] {true}
 
 private def decValidPrincipals (S : Setup) (ps : List (Nat × PrincipalEntry)) :
-    Decidable (ValidPrincipals S ps) := by
-  unfold ValidPrincipals
-  infer_instance
+    Decidable (ValidPrincipals S ps) := by unfold ValidPrincipals; infer_instance
 
 private def decCleanPeers (S : Setup) (P : Primitives) (k : ℕ)
     (ps : List (Nat × PrincipalEntry)) (peers : List Bytes) :
@@ -206,12 +198,8 @@ private def decAuthSigGood1Key (S : Setup) (P : Primitives) (k : ℕ) (sk : Byte
       (∀ p ∈ st.principals, p.1 = k →
         p.2.secIKAsign = sk ∧ p.2.ikSignPk = P.sigPkGen sk ∧ p.2.corrupted = false) ∧
       CleanPeers S P k st.principals (badPeersAuth st))
-    (by
-      refine ⟨fun ⟨h1, h2, h3⟩ => ⟨h1, fun e he => h2 (k, e) he rfl, h3⟩, ?_⟩
-      rintro ⟨h1, h2, h3⟩
-      refine ⟨h1, ?_, h3⟩
-      rintro ⟨u, e⟩ hp rfl
-      exact h2 e hp)
+    ⟨fun ⟨h1, h2, h3⟩ => ⟨h1, fun e he => h2 (k, e) he rfl, h3⟩,
+     fun ⟨h1, h2, h3⟩ => ⟨h1, fun ⟨_, e⟩ hp h => by subst h; exact h2 e hp, h3⟩⟩
 
 private def decAuthSigSafe (S : Setup) (P : Primitives) (k : ℕ)
     (st : AuthState S) : Decidable ((authSigLens S).Safe P k st) :=
@@ -222,14 +210,8 @@ private def decAuthSigSafe (S : Setup) (P : Primitives) (k : ℕ)
       (∃ p ∈ st.principals, p.1 = k) ∧
       (∀ p ∈ st.principals, p.1 = k → p.2.corrupted = true) ∧
       CleanPeers S P k st.principals (badPeersAuth st))
-    (by
-      refine ⟨?_, ?_⟩
-      · rintro ⟨h1, ⟨⟨u, e⟩, hp, rfl⟩, h3, h4⟩
-        exact ⟨h1, ⟨e, hp⟩, fun e' he' => h3 (u, e') he' rfl, h4⟩
-      · rintro ⟨h1, ⟨e, he⟩, h3, h4⟩
-        refine ⟨h1, ⟨(k, e), he, rfl⟩, ?_, h4⟩
-        rintro ⟨u, e'⟩ hp rfl
-        exact h3 e' hp)
+    ⟨fun ⟨h1, ⟨⟨_, e⟩, hp, h⟩, h3, h4⟩ => ⟨h1, ⟨e, h ▸ hp⟩, fun e' he' => h3 (k, e') he' rfl, h4⟩,
+     fun ⟨h1, ⟨e, he⟩, h3, h4⟩ => ⟨h1, ⟨(k, e), he, rfl⟩, fun ⟨_, e'⟩ hp h => h3 e' (h ▸ hp), h4⟩⟩
 
 def authSigGuardK {S : Setup} (P : Primitives) (k : ℕ) (sk : Bytes) (l : List Bytes)
     (Kr : AuthResponse × AuthState S → ProbComp Bool) (x : AuthResponse × AuthState S) :
@@ -501,19 +483,9 @@ theorem evalDist_authSigPre1Key_le_sigAuth1KeySimVal (S : Setup) (P : Primitives
     | inl n =>
       rcases hQb with ⟨_, h_cont⟩
       simp only [isGameQuery, Bool.false_eq_true, ↓reduceIte] at h_cont
-      rw [runWithGdhSignStep_query_inl]
-      have hqR :
-          (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
-            (liftM (OracleSpec.query (spec := GdhSignSimSpec) (Sum.inl (Sum.inl n))) >>=
-              fun u => runWithGdhSignStep (sigAuth1KeyStep S b.q_total) (kont u) st)).run l =
-          (liftM (unifSpec.query n) >>= fun u =>
-            (simulateQ (gapSigEufCmaFullImpl P P.isValidDhTriple sk)
-              (runWithGdhSignStep (sigAuth1KeyStep S b.q_total) (kont u) st)).run l) := by
-        simp [gapSigEufCmaFullImpl, primBaseImpl, QueryImpl.liftTarget,
-          simulateQ_bind, StateT.run_bind, StateT.run_monadLift]
-      simp only [FgGapDh.simulateQ_run_query_inl, hqR, bind_assoc]
-      exact evalDist_bind_true_mono_of_support _ _ _ (fun u _ =>
-        ih u rem (h_cont u) s st l hRel)
+      rw [runWithGdhSignStep_query_inl, simulateQ_gapSigEufCma_unif_run]
+      simp only [FgGapDh.simulateQ_run_query_inl, bind_assoc]
+      exact evalDist_bind_true_mono_of_support _ _ _ fun u _ => ih u rem (h_cont u) s st l hRel
     | inr gq =>
       rcases hRel with hS | ⟨hFg, hParty, hPk, hG, hWon, ⟨hst, hBase, hInv⟩, hl⟩
       · rw [evalDist_authSigPre1Key_safe_eq_zero S P k (some sk) _ s hS]; exact zero_le

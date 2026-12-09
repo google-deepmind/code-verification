@@ -30,8 +30,8 @@ namespace VerifiedLibraries.Mallocng
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 /-! ## 1. Compositional Slice Materialization & Relocation via `MaterializeUninit` -/
@@ -70,7 +70,7 @@ theorem relocatable_ptsTo {onExit : ProcessOutcome → Prop} (bs0 : List (BitVec
 theorem relocatable_uninit {onExit : ProcessOutcome → Prop} (n : Nat) :
     RelocatableSlice onExit (fun b => ptsToUninit b n) n := by
   constructor; intro pc R post base _ hk
-  exact Carbon.Reaches.materialize_uninit base n fun bs hbs =>
+  exact AtomSep.Reaches.materialize_uninit base n fun bs hbs =>
     hk bs hbs fun b' _ => hbs ▸ ptsTo_uninit_of_full b' bs
 
 theorem relocatable_congr {onExit : ProcessOutcome → Prop}
@@ -435,13 +435,22 @@ theorem mmapAllocPageBytes_mono_off {req off : Nat} (hoff : off ≤ 255) :
     Pure.mmapAllocPageBytes req (16 * off) ≤ Pure.mmapAllocPageBytes req 4080 := by
   unfold Pure.mmapAllocPageBytes Arm64.Process.pageAlignUp Arm64.Obj.pageSize; omega
 
-theorem mmapAllocPageBytes_le_maxVmaBytes_of_maxMallocReqAt {vg : VaGranularity} {req : Nat}
+theorem mmapAllocPageBytes_le_maxLargeVmaBytes_of_maxMallocReqAt {vg : VaGranularity} {req : Nat}
     (h : req ≤ maxMallocReqAt vg) :
-    Pure.mmapAllocPageBytes req 4080 ≤ vg.maxVmaBytes := by
+    Pure.mmapAllocPageBytes req 4080 ≤ vg.maxLargeVmaBytes := by
   cases vg <;>
-    (unfold maxMallocReqAt VaGranularity.maxVmaBytes Pure.MAX_MALLOC_REQ
+    (unfold maxMallocReqAt VaGranularity.maxLargeVmaBytes VaGranularity.maxVmaBytes
+      VaGranularity.mib64LargeMaxVmaBytes Pure.MAX_MALLOC_REQ
       Pure.mmapAllocPageBytes Arm64.Process.pageAlignUp Arm64.Obj.pageSize at *;
      dsimp only at *; omega)
+
+theorem mmapAllocPageBytes_le_maxVmaBytes_of_maxMallocReqAt {vg : VaGranularity} {req : Nat}
+    (hvg : vg ≠ .mib64) (h : req ≤ maxMallocReqAt vg) :
+    Pure.mmapAllocPageBytes req 4080 ≤ vg.maxVmaBytes := by
+  cases vg with
+  | mib64 => exact absurd rfl hvg
+  | gib64 | gib2 | gib1 | mib512 | mib256 =>
+    exact mmapAllocPageBytes_le_maxLargeVmaBytes_of_maxMallocReqAt h
 
 def mremapJoinG12At (vg : VaGranularity) (g : Pure.GroupDesc) (newBase newPtr newEndAll : BitVec 64)
     (activeByte : BitVec 8) (off newLen : Nat) : SepProp :=
@@ -631,7 +640,7 @@ theorem step_realloc_mremap_join_3b8_p_at {vg : VaGranularity} {onExit : Process
     omega
   unfold mremapCommitRestAt; dsimp only; rw [show rb0.sp - 0x50#64 = sp' from rfl]; unfold reallocStackFullSep
   have hregs2 : regsOwn rb2 = regsOwn { rb2 with sp := sp', x20 := newPtr } := by
-    congr 1; rw [Carbon.MachineRegs.eta_eq rb2, hf2.sp_eq, hx20_2]
+    congr 1; rw [AtomSep.MachineRegs.eta_eq rb2, hf2.sp_eq, hx20_2]
   rw [hregs2]; sym_steps 7; rw [ibHdrByte0_and1f_w32 remSlack, hw24]
   refine reaches_bind_regs_realloc fun rb3 hrb3 => ?_
   have hf3 : ReallocFrame rb0 rb3 :=

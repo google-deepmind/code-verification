@@ -65,8 +65,7 @@ private theorem truncate8_lt_80 {w : BitVec 64} (hw : w < 0x80#64) : w.truncate 
 private theorem truncate8_not_ge_2 {w : BitVec 64} (hw : w.toNat < 2) : ¬ (w.truncate 8 ≥ 0x02#8) := by
   change ¬ (2 ≤ (w.setWidth 8).toNat); rw [BitVec.toNat_setWidth]; omega
 
-private theorem low_or_high (w : BitVec 64) :
-    (w &&& 0x7f#64) ||| (w >>> 7) <<< 7 = w := by
+private theorem low_or_high (w : BitVec 64) : (w &&& 0x7f#64) ||| (w >>> 7) <<< 7 = w := by
   apply BitVec.eq_of_toNat_eq
   have hor := Nat.two_pow_add_eq_or_of_lt (i := 7) (b := w.toNat % 128) (by omega) (w.toNat / 128)
   have hlt := w.isLt
@@ -82,11 +81,9 @@ private theorem varint_split (w : BitVec 64) (i : Nat) :
   have h : (i + 1) * 7 = 7 + i * 7 := by omega
   rw [h, BitVec.shiftLeft_add, ← BitVec.shiftLeft_or_distrib, low_or_high]
 
-theorem decodeVarintAux_encodeVarintAux (k : Nat) :
-    ∀ (i : Nat) (acc w : BitVec 64) (rest : Bytes),
+theorem decodeVarintAux_encodeVarintAux (k : Nat) : ∀ (i : Nat) (acc w : BitVec 64) (rest : Bytes),
       i + k = 10 → 0 < k → w.toNat < 2 ^ (7 * k - 6) →
-      Proto.decodeVarintAux k i acc (Proto.encodeVarintAux k w ++ rest) =
-        .ok (acc ||| (w <<< (i * 7)), rest) := by
+      Proto.decodeVarintAux k i acc (Proto.encodeVarintAux k w ++ rest) = .ok (acc ||| (w <<< (i * 7)), rest) := by
   induction k with
   | zero => intro _ _ _ _ _ hk; omega
   | succ k ih =>
@@ -162,8 +159,7 @@ theorem decodeKey_encodeKey_append (tag : BitVec 32) (wt : Proto.WireType) (rest
 
 /-! ## Scalar, Bytes, and Submessage Mergers -/
 
-theorem takeExact_append (v rest : Bytes) :
-    Proto.takeExact v.length (v ++ rest) = .ok (v, rest) := by
+theorem takeExact_append (v rest : Bytes) : Proto.takeExact v.length (v ++ rest) = .ok (v, rest) := by
   rw [takeExact_eq_take_drop]; simp
 
 theorem mergeUint64_encodeVarint_append (v : BitVec 64) (rest : Bytes) :
@@ -178,8 +174,7 @@ theorem mergeInt32_encodeVarint_append (v : BitVec 32) (rest : Bytes) :
     decodeVarint_encodeVarint_append, Except.ok.injEq, Prod.mk.injEq, and_true]
   ext i hi; simp [BitVec.getLsbD_signExtend, hi]; omega
 
-theorem mergeBytes_encode_append (v rest : Bytes) (hv : v.length < 2 ^ 64) :
-    Proto.mergeBytes .lengthDelimited
+theorem mergeBytes_encode_append (v rest : Bytes) (hv : v.length < 2 ^ 64) : Proto.mergeBytes .lengthDelimited
       (Proto.encodeVarint (BitVec.ofNat 64 v.length) ++ (v ++ rest)) = .ok (v, rest) := by
   unfold Proto.mergeBytes Proto.checkWireType
   have hl : (BitVec.ofNat 64 v.length).toNat = v.length := by rw [BitVec.toNat_ofNat]; omega
@@ -187,8 +182,7 @@ theorem mergeBytes_encode_append (v rest : Bytes) (hv : v.length < 2 ^ 64) :
 
 theorem mergeMessage_encodeMessage_append {M : Type}
     (mergeField : M → BitVec 32 → Proto.WireType → Bytes → Nat → Except Proto.DecodeErr (M × Bytes))
-    (encodeRaw : M → Bytes) (m0 sub : M) (rest : Bytes) (depth' : Nat)
-    (hsub : (encodeRaw sub).length < 2 ^ 64) :
+    (encodeRaw : M → Bytes) (m0 sub : M) (rest : Bytes) (depth' : Nat) (hsub : (encodeRaw sub).length < 2 ^ 64) :
     Proto.mergeMessage mergeField .lengthDelimited m0
       (Proto.encodeVarint (BitVec.ofNat 64 (encodeRaw sub).length) ++ (encodeRaw sub ++ rest))
       (depth' + 1) =

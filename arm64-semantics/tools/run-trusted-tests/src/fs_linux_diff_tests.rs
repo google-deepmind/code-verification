@@ -7,7 +7,8 @@
 
 //! Differential validation of cooperative POSIX file-system `SVC #0` syscalls in
 //! Unicorn (`UC_ARCH_ARM64`) backed by real Linux kernel VFS syscalls and cross-checked
-//! step-by-step against Lean's `execSyscall` evaluator (`[TEST ONLY]`).
+//! step-by-step against Lean's `execSyscallDefault` evaluator and kernel-sound relational
+//! checker `checkNondetSyscallRel` (`[TEST ONLY]`).
 //!
 //! # Purpose & Trust Role
 //! - **Trust Role:** `[TEST ONLY]` (validates the Linux AArch64 syscall numbers, flag masks,
@@ -226,8 +227,22 @@ fn dispatch_linux_fs_syscall(
             }
         }
         SYS_CLOCK_GETTIME => {
-            uc.mem_write(a1, &[0u8; 16]).unwrap();
-            0
+            #[cfg(target_arch = "x86_64")]
+            const HOST_NR_CLOCK_GETTIME: i64 = 228;
+            #[cfg(target_arch = "aarch64")]
+            const HOST_NR_CLOCK_GETTIME: i64 = 113;
+            let mut ts = [0i64; 2];
+            // SAFETY: Invokes host Linux `clock_gettime(2)` directly into a stack `timespec`.
+            let rc = unsafe { syscall(HOST_NR_CLOCK_GETTIME, a0 as i64, ts.as_mut_ptr()) };
+            if rc < 0 {
+                -(std::io::Error::last_os_error().raw_os_error().unwrap_or(22) as i64)
+            } else {
+                let mut bytes = [0u8; 16];
+                bytes[..8].copy_from_slice(&ts[0].to_le_bytes());
+                bytes[8..].copy_from_slice(&ts[1].to_le_bytes());
+                uc.mem_write(a1, &bytes).unwrap();
+                0
+            }
         }
         SYS_OPENAT => match read_guest_c_string(uc, a1) {
             Err(e) => e,
@@ -538,8 +553,8 @@ fn c_read_file_loop_matches_linux_kernel() {
 
 /// Validates every modeled FS syscall (`ioctl`, `clock_gettime`, `openat`, `fstat`, `pread64`,
 /// `read`, `lseek` across `SEEK_END`/`SEEK_CUR`/`SEEK_SET`, `close`, `write`, `fcntl` across
-/// `F_GETFD`/`F_SETFD`) directly between real host Linux kernel syscalls and Lean's `execSyscall`
-/// evaluator (`diff_eval --fs-diff-trace`).
+/// `F_GETFD`/`F_SETFD`) directly between real host Linux kernel syscalls and Lean's
+/// `execSyscallDefault` evaluator (`diff_eval --fs-diff-trace`).
 #[test]
 fn fs_syscall_trace_matches_linux_kernel() {
     // Prefer `/dev/shm` (`tmpfs`, where `sb->s_maxbytes == MAX_LFS_FILESIZE == LLONG_MAX`) over
@@ -833,7 +848,7 @@ fn fs_syscall_trace_matches_linux_kernel() {
 
     assert_eq!(
         kernel_vals, lean_vals,
-        "host Linux kernel FS syscall trace diverged from Lean execSyscall"
+        "host Linux kernel FS syscall trace diverged from Lean execSyscallDefault"
     );
 }
 
@@ -880,7 +895,7 @@ fn host_errno() -> i128 {
 /// Validates the musl mallocng guard-page memory syscalls (`mmap(PROT_NONE, MAP_FIXED)` over a
 /// read/write mapping, `write` from a `PROT_NONE` page, `mprotect`, `mmap` with `len = 0`,
 /// `munmap`) between the host Linux kernel, called natively from this test process, and Lean's
-/// `execSyscall` evaluator (`diff_eval --mmap-diff-trace`, `dumpMmapDiffTrace`). The `mmap` flag
+/// `execSyscallDefault` evaluator (`diff_eval --mmap-diff-trace`, `dumpMmapDiffTrace`). The `mmap` flag
 /// and protection values (`MAP_PRIVATE | MAP_ANONYMOUS = 0x22`, `MAP_FIXED = 0x10`, `PROT_NONE = 0`,
 /// `PROT_READ | PROT_WRITE = 3`) and the checked behaviour are the same on x86-64 and AArch64
 /// Linux; the test is skipped on hosts whose page size is not 4 KiB. Addresses are compared
@@ -975,7 +990,7 @@ fn mmap_guard_trace_matches_linux_kernel() {
     assert_eq!(
         kernel_vals,
         lean_trace("--mmap-diff-trace"),
-        "host Linux kernel guard-page memory syscall trace diverged from Lean execSyscall"
+        "host Linux kernel guard-page memory syscall trace diverged from Lean execSyscallDefault"
     );
 }
 
@@ -993,7 +1008,7 @@ struct HostStackT {
 /// padding and zeroing `+12` in `uoss`, `SS_AUTODISARM`, `SS_DISABLE` with non-zero `ss_size` and
 /// `SS_AUTODISARM | SS_DISABLE` preserving `SS_AUTODISARM`, invalid flags `-EINVAL`, `PROT_NONE` `uss`
 /// `-EFAULT`, and post-commit `uoss` `-EFAULT` ordering) between the live host Linux kernel and
-/// Lean's `execSyscall` (`diff_eval --sigaltstack-diff-trace`).
+/// Lean's `execSyscallDefault` (`diff_eval --sigaltstack-diff-trace`).
 #[test]
 #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn sigaltstack_and_map_stack_trace_matches_linux_kernel() {
@@ -1231,7 +1246,7 @@ fn sigaltstack_and_map_stack_trace_matches_linux_kernel() {
     assert_eq!(
         kernel_vals,
         lean_trace("--sigaltstack-diff-trace"),
-        "host Linux kernel sigaltstack + MAP_STACK trace diverged from Lean execSyscall"
+        "host Linux kernel sigaltstack + MAP_STACK trace diverged from Lean execSyscallDefault"
     );
 }
 
@@ -1286,7 +1301,7 @@ static FRESH_SIGNAL_PROBE_CTOR: extern "C" fn() = {
 /// Validates `do_sigaltstack`'s unchanged-settings early return (`kernel/signal.c:4486-4493`) and
 /// `do_sigaction`'s `sa_flags &= UAPI_SA_FLAGS` (`kernel/signal.c:4401-4404`) in freshly
 /// `execve`d copies of this test binary. Expected values are the ones pinned for Lean's
-/// `execSyscall` by `sigaltstack_and_map_stack_ok` / `rt_sigaction_and_tkill_ok` in
+/// `execSyscallDefault` by `sigaltstack_and_map_stack_ok` / `rt_sigaction_and_tkill_ok` in
 /// `Arm64/Testing/Regression/StdSyscalls.lean`:
 /// - raw inherited `sas_ss_flags = 0` (the model's initial `sigAltStack = {}`): `sigaltstack(&{0,
 ///   0, 0})` returns `0` although `ss_size = 0 < MINSIGSTKSZ`;
@@ -1358,7 +1373,7 @@ fn fresh_process_sigaltstack_early_return_and_sa_flags_mask_match_linux_kernel()
 /// 32-bit `W2` truncation), `MADV_WIPEONFORK` (`18`, `0` on anonymous `MAP_PRIVATE` pages and
 /// `-EINVAL` on file-backed or mixed file+anon ranges), and `MADV_KEEPONFORK` (`19`, `0` on both
 /// anonymous and file-backed `MAP_PRIVATE` pages) between the live host Linux kernel and Lean's
-/// `execSyscall` (`diff_eval --madvise-diff-trace`).
+/// `execSyscallDefault` (`diff_eval --madvise-diff-trace`).
 #[test]
 #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn madvise_wipeonfork_and_einval_trace_matches_linux_kernel() {
@@ -1472,6 +1487,508 @@ fn madvise_wipeonfork_and_einval_trace_matches_linux_kernel() {
     assert_eq!(
         kernel_vals,
         lean_trace("--madvise-diff-trace"),
-        "host Linux kernel madvise (invalid advice -EINVAL order + MADV_WIPEONFORK/KEEPONFORK) trace diverged from Lean execSyscall"
+        "host Linux kernel madvise (invalid advice -EINVAL order + MADV_WIPEONFORK/KEEPONFORK) trace diverged from Lean execSyscallDefault"
+    );
+}
+
+fn bytes_to_hex(bytes: &[u8]) -> String {
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        use std::fmt::Write;
+        let _ = write!(&mut s, "{b:02x}");
+    }
+    s
+}
+
+/// Validates all 5 relational Linux syscalls (`clock_gettime`, `getrandom`, `sched_getaffinity`,
+/// non-fixed `mmap`, and `mremap`) by invoking the **real host Linux kernel** directly and
+/// feeding every observed `(ret, out_bytes)` outcome into Lean's kernel-sound relational checker
+/// (`diff_eval --check-nondet-syscalls`, backed by `checkNondetSyscallRel_sound`). Also asserts
+/// that synthetic invalid outcomes (overflowing `tv_nsec`, wrong `getrandom` length/ret, all-zero
+/// `cpumask`, misaligned/overlapping `mmap`/`mremap`, wrong `EINVAL`-vs-`-ENOMEM` ordering) are
+/// strictly rejected.
+#[test]
+fn nondet_syscalls_real_linux_relational_diff_test() {
+    #[cfg(target_arch = "x86_64")]
+    const HOST_NR_MMAP: i64 = 9;
+    #[cfg(target_arch = "x86_64")]
+    const HOST_NR_MREMAP: i64 = 25;
+    #[cfg(target_arch = "x86_64")]
+    const HOST_NR_SCHED_GETAFFINITY: i64 = 204;
+    #[cfg(target_arch = "x86_64")]
+    const HOST_NR_CLOCK_GETTIME: i64 = 228;
+    #[cfg(target_arch = "x86_64")]
+    const HOST_NR_GETRANDOM: i64 = 318;
+
+    #[cfg(target_arch = "aarch64")]
+    const HOST_NR_MMAP: i64 = 222;
+    #[cfg(target_arch = "aarch64")]
+    const HOST_NR_MREMAP: i64 = 216;
+    #[cfg(target_arch = "aarch64")]
+    const HOST_NR_SCHED_GETAFFINITY: i64 = 123;
+    #[cfg(target_arch = "aarch64")]
+    const HOST_NR_CLOCK_GETTIME: i64 = 113;
+    #[cfg(target_arch = "aarch64")]
+    const HOST_NR_GETRANDOM: i64 = 278;
+
+    const PAGE: usize = 4096;
+    const BUF_ADDR: u64 = 0x20000;
+
+    let raw_ret = |r: i64| -> i64 {
+        if r < 0 { -(host_errno() as i64) } else { r }
+    };
+
+    let mut cases: Vec<serde_json::Value> = Vec::new();
+
+    // 1. Real host `clock_gettime(2)` across CLOCK_REALTIME (0), CLOCK_MONOTONIC (1),
+    //    CLOCK_BOOTTIME (7), plus NULL-pointer -EFAULT.
+    for &(clk_id, label) in &[(0u64, "realtime"), (1u64, "monotonic"), (7u64, "boottime")] {
+        let mut ts = [0i64; 2];
+        // SAFETY: Invokes host `clock_gettime(2)` directly into a stack 16-byte `timespec`.
+        let rc = raw_ret(unsafe { syscall(HOST_NR_CLOCK_GETTIME, clk_id as i64, ts.as_mut_ptr()) });
+        assert_eq!(rc, 0, "host clock_gettime({label}) failed with {rc}");
+        let mut out = [0u8; 16];
+        out[..8].copy_from_slice(&ts[0].to_le_bytes());
+        out[8..].copy_from_slice(&ts[1].to_le_bytes());
+        cases.push(serde_json::json!({
+            "name": format!("host_clock_gettime_{label}"),
+            "syscall": "clock_gettime",
+            "x0": clk_id,
+            "x1": BUF_ADDR,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": rc.to_string(),
+            "out_bytes": bytes_to_hex(&out),
+            "expect_valid": true
+        }));
+    }
+    {
+        // SAFETY: Passing NULL to the raw `clock_gettime` syscall returns -EFAULT without faulting.
+        let rc = raw_ret(unsafe { syscall(HOST_NR_CLOCK_GETTIME, 0i64, null_mut::<c_void>()) });
+        assert_eq!(rc, -14, "host clock_gettime(NULL) expected -EFAULT");
+        cases.push(serde_json::json!({
+            "name": "host_clock_gettime_efault",
+            "syscall": "clock_gettime",
+            "x0": 0,
+            "x1": 0,
+            "mapped_rw": [],
+            "ret": rc.to_string(),
+            "out_bytes": "",
+            "expect_valid": true
+        }));
+    }
+
+    // 2. Real host `getrandom(2)`: len=1, len=32 (GRND_NONBLOCK), len=0, bad flags, mutex flags, EFAULT.
+    for &(len, flags, label) in &[
+        (1usize, 0u64, "len1"),
+        (32usize, 1u64, "len32_nonblock"),
+    ] {
+        let mut buf = vec![0u8; len];
+        // SAFETY: Invokes host `getrandom(2)` into an owned buffer of `len` bytes.
+        let rc = raw_ret(unsafe { syscall(HOST_NR_GETRANDOM, buf.as_mut_ptr(), len, flags) });
+        assert_eq!(rc, len as i64, "host getrandom({label}) returned {rc}");
+        cases.push(serde_json::json!({
+            "name": format!("host_getrandom_{label}"),
+            "syscall": "getrandom",
+            "x0": BUF_ADDR,
+            "x1": len as u64,
+            "x2": flags,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": rc.to_string(),
+            "out_bytes": bytes_to_hex(&buf),
+            "expect_valid": true
+        }));
+    }
+    {
+        let mut dummy = [0u8; 1];
+        let rc0 = raw_ret(unsafe { syscall(HOST_NR_GETRANDOM, dummy.as_mut_ptr(), 0usize, 0u64) });
+        assert_eq!(rc0, 0);
+        cases.push(serde_json::json!({
+            "name": "host_getrandom_len0",
+            "syscall": "getrandom",
+            "x0": BUF_ADDR,
+            "x1": 0,
+            "x2": 0,
+            "mapped_rw": [],
+            "ret": rc0.to_string(),
+            "out_bytes": "",
+            "expect_valid": true
+        }));
+
+        let rc_bad_flag = raw_ret(unsafe { syscall(HOST_NR_GETRANDOM, dummy.as_mut_ptr(), 1usize, 0x8u64) });
+        assert_eq!(rc_bad_flag, -22);
+        cases.push(serde_json::json!({
+            "name": "host_getrandom_bad_flags",
+            "syscall": "getrandom",
+            "x0": BUF_ADDR,
+            "x1": 1,
+            "x2": 0x8,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": rc_bad_flag.to_string(),
+            "out_bytes": "",
+            "expect_valid": true
+        }));
+
+        let rc_mutex_flag = raw_ret(unsafe { syscall(HOST_NR_GETRANDOM, dummy.as_mut_ptr(), 1usize, 0x6u64) });
+        assert_eq!(rc_mutex_flag, -22);
+        cases.push(serde_json::json!({
+            "name": "host_getrandom_mutex_flags",
+            "syscall": "getrandom",
+            "x0": BUF_ADDR,
+            "x1": 1,
+            "x2": 0x6,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": rc_mutex_flag.to_string(),
+            "out_bytes": "",
+            "expect_valid": true
+        }));
+
+        let rc_efault = raw_ret(unsafe { syscall(HOST_NR_GETRANDOM, null_mut::<c_void>(), 8usize, 0u64) });
+        assert_eq!(rc_efault, -14);
+        cases.push(serde_json::json!({
+            "name": "host_getrandom_efault",
+            "syscall": "getrandom",
+            "x0": 0,
+            "x1": 8,
+            "x2": 0,
+            "mapped_rw": [],
+            "ret": rc_efault.to_string(),
+            "out_bytes": "",
+            "expect_valid": true
+        }));
+    }
+
+    // 3. Real host `sched_getaffinity(2)`: real host mask, misaligned len (-EINVAL), bad pid (-ESRCH), EFAULT.
+    {
+        let mut mask = [0u8; 128];
+        let rc = raw_ret(unsafe {
+            syscall(HOST_NR_SCHED_GETAFFINITY, 0i64, mask.len(), mask.as_mut_ptr())
+        });
+        assert!(rc > 0 && (rc as usize) <= mask.len(), "host sched_getaffinity returned {rc}");
+        cases.push(serde_json::json!({
+            "name": "host_sched_getaffinity_ok",
+            "syscall": "sched_getaffinity",
+            "x0": 0,
+            "x1": mask.len() as u64,
+            "x2": BUF_ADDR,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": rc.to_string(),
+            "out_bytes": bytes_to_hex(&mask[..rc as usize]),
+            "expect_valid": true
+        }));
+
+        let rc_small = raw_ret(unsafe {
+            syscall(HOST_NR_SCHED_GETAFFINITY, 0i64, 4usize, mask.as_mut_ptr())
+        });
+        assert_eq!(rc_small, -22);
+        cases.push(serde_json::json!({
+            "name": "host_sched_getaffinity_misaligned_einval",
+            "syscall": "sched_getaffinity",
+            "x0": 0,
+            "x1": 4,
+            "x2": BUF_ADDR,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": rc_small.to_string(),
+            "out_bytes": "",
+            "expect_valid": true
+        }));
+
+        let rc_esrch = raw_ret(unsafe {
+            syscall(HOST_NR_SCHED_GETAFFINITY, -1i64, mask.len(), mask.as_mut_ptr())
+        });
+        assert_eq!(rc_esrch, -3);
+        cases.push(serde_json::json!({
+            "name": "host_sched_getaffinity_esrch",
+            "syscall": "sched_getaffinity",
+            "x0": (-1i64 as u64).to_string(),
+            "x1": mask.len() as u64,
+            "x2": BUF_ADDR,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": rc_esrch.to_string(),
+            "out_bytes": "",
+            "expect_valid": true
+        }));
+
+        let rc_efault = raw_ret(unsafe {
+            syscall(HOST_NR_SCHED_GETAFFINITY, 0i64, mask.len(), null_mut::<c_void>())
+        });
+        assert_eq!(rc_efault, -14);
+        cases.push(serde_json::json!({
+            "name": "host_sched_getaffinity_efault",
+            "syscall": "sched_getaffinity",
+            "x0": 0,
+            "x1": mask.len() as u64,
+            "x2": 0,
+            "mapped_rw": [],
+            "ret": rc_efault.to_string(),
+            "out_bytes": "",
+            "expect_valid": true
+        }));
+    }
+
+    // 4. Real host non-fixed `mmap(2)`: PROT_RW, PROT_NONE, MAP_STACK, and len=0 (-EINVAL).
+    for &(prot, flags, label) in &[
+        (3u64, 0x22u64, "prot_rw"),
+        (0u64, 0x22u64, "prot_none"),
+        (3u64, 0x20022u64, "map_stack"),
+    ] {
+        // SAFETY: Standard anonymous private `mmap` of 1 page, unmapped immediately below.
+        let r = unsafe { syscall(HOST_NR_MMAP, 0u64, PAGE, prot, flags, -1i64, 0i64) };
+        let rc = raw_ret(r);
+        assert!(rc > 0, "host mmap({label}) failed with {rc}");
+        let addr = rc as u64;
+        unsafe { let _ = munmap(addr as *mut c_void, PAGE); }
+        cases.push(serde_json::json!({
+            "name": format!("host_mmap_{label}"),
+            "syscall": "mmap",
+            "x0": 0,
+            "x1": PAGE as u64,
+            "x2": prot,
+            "x3": flags,
+            "x4": (-1i64 as u64).to_string(),
+            "x5": 0,
+            "mapped_rw": [],
+            "ret": format!("0x{addr:x}"),
+            "expect_valid": true
+        }));
+    }
+    {
+        let rc = raw_ret(unsafe { syscall(HOST_NR_MMAP, 0u64, 0usize, 3u64, 0x22u64, -1i64, 0i64) });
+        assert_eq!(rc, -22);
+        cases.push(serde_json::json!({
+            "name": "host_mmap_len0_einval",
+            "syscall": "mmap",
+            "x0": 0,
+            "x1": 0,
+            "x2": 3,
+            "x3": 0x22,
+            "x4": (-1i64 as u64).to_string(),
+            "x5": 0,
+            "mapped_rw": [],
+            "ret": rc.to_string(),
+            "expect_valid": true
+        }));
+    }
+
+    // 5. Real host `mremap(2)`: in-place shrink, in-place grow, MREMAP_MAYMOVE, invalid args.
+    {
+        let p0 = unsafe { mmap(null_mut(), 2 * PAGE, 3, 0x22, -1, 0) };
+        assert_ne!(p0 as isize, -1, "setup mmap for mremap failed");
+        let a0 = p0 as u64;
+
+        // Shrink 2 pages -> 1 page in-place (flags = 0)
+        let r_shrink = raw_ret(unsafe { syscall(HOST_NR_MREMAP, a0, 2 * PAGE, PAGE, 0u64) });
+        assert_eq!(r_shrink as u64, a0);
+        cases.push(serde_json::json!({
+            "name": "host_mremap_inplace_shrink",
+            "syscall": "mremap",
+            "x0": format!("0x{a0:x}"),
+            "x1": (2 * PAGE) as u64,
+            "x2": PAGE as u64,
+            "x3": 0,
+            "mapped_rw": [[format!("0x{a0:x}"), 2 * PAGE]],
+            "ret": format!("0x{:x}", r_shrink as u64),
+            "expect_valid": true
+        }));
+
+        // Grow 1 page -> 2 pages in-place (flags = 0; second page was just unmapped)
+        let r_grow = raw_ret(unsafe { syscall(HOST_NR_MREMAP, a0, PAGE, 2 * PAGE, 0u64) });
+        let cur_len = if r_grow >= 0 { 2 * PAGE } else { PAGE };
+        cases.push(serde_json::json!({
+            "name": "host_mremap_inplace_grow",
+            "syscall": "mremap",
+            "x0": format!("0x{a0:x}"),
+            "x1": PAGE as u64,
+            "x2": (2 * PAGE) as u64,
+            "x3": 0,
+            "mapped_rw": [[format!("0x{a0:x}"), PAGE]],
+            "ret": if r_grow < 0 { r_grow.to_string() } else { format!("0x{:x}", r_grow as u64) },
+            "expect_valid": true
+        }));
+
+        // MREMAP_MAYMOVE (flags = 1) to 4 pages
+        let r_move = raw_ret(unsafe { syscall(HOST_NR_MREMAP, a0, cur_len, 4 * PAGE, 1u64) });
+        assert!(r_move > 0, "host mremap(MREMAP_MAYMOVE) failed with {r_move}");
+        let a_final = r_move as u64;
+        unsafe { let _ = munmap(a_final as *mut c_void, 4 * PAGE); }
+        cases.push(serde_json::json!({
+            "name": "host_mremap_maymove",
+            "syscall": "mremap",
+            "x0": format!("0x{a0:x}"),
+            "x1": cur_len as u64,
+            "x2": (4 * PAGE) as u64,
+            "x3": 1,
+            "mapped_rw": [[format!("0x{a0:x}"), cur_len]],
+            "ret": format!("0x{a_final:x}"),
+            "expect_valid": true
+        }));
+
+        // Invalid args: unaligned old_addr and new_len = 0 -> -EINVAL
+        let r_unalign = raw_ret(unsafe { syscall(HOST_NR_MREMAP, BUF_ADDR + 1, PAGE, PAGE, 0u64) });
+        assert_eq!(r_unalign, -22);
+        cases.push(serde_json::json!({
+            "name": "host_mremap_unaligned_einval",
+            "syscall": "mremap",
+            "x0": format!("0x{:x}", BUF_ADDR + 1),
+            "x1": PAGE as u64,
+            "x2": PAGE as u64,
+            "x3": 0,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": r_unalign.to_string(),
+            "expect_valid": true
+        }));
+
+        let r_new0 = raw_ret(unsafe { syscall(HOST_NR_MREMAP, BUF_ADDR, PAGE, 0usize, 0u64) });
+        assert_eq!(r_new0, -22);
+        cases.push(serde_json::json!({
+            "name": "host_mremap_newlen0_einval",
+            "syscall": "mremap",
+            "x0": BUF_ADDR,
+            "x1": PAGE as u64,
+            "x2": 0,
+            "x3": 0,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": r_new0.to_string(),
+            "expect_valid": true
+        }));
+    }
+
+    // 6. Synthetic bogus outcomes — every one MUST be rejected (`expect_valid: false`).
+    let mut bad_ts = [0u8; 16];
+    bad_ts[..8].copy_from_slice(&123u64.to_le_bytes());
+    bad_ts[8..].copy_from_slice(&1_000_000_000u64.to_le_bytes());
+    cases.extend([
+        serde_json::json!({
+            "name": "bogus_clock_gettime_nsec_overflow",
+            "syscall": "clock_gettime",
+            "x0": 0, "x1": BUF_ADDR,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": "0",
+            "out_bytes": bytes_to_hex(&bad_ts),
+            "expect_valid": false
+        }),
+        serde_json::json!({
+            "name": "bogus_clock_gettime_nonzero_ret",
+            "syscall": "clock_gettime",
+            "x0": 0, "x1": BUF_ADDR,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": "1",
+            "out_bytes": bytes_to_hex(&[0u8; 16]),
+            "expect_valid": false
+        }),
+        serde_json::json!({
+            "name": "bogus_getrandom_wrong_ret",
+            "syscall": "getrandom",
+            "x0": BUF_ADDR, "x1": 4, "x2": 0,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": "3",
+            "out_bytes": "01020304",
+            "expect_valid": false
+        }),
+        serde_json::json!({
+            "name": "bogus_getrandom_wrong_len",
+            "syscall": "getrandom",
+            "x0": BUF_ADDR, "x1": 4, "x2": 0,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": "4",
+            "out_bytes": "010203",
+            "expect_valid": false
+        }),
+        serde_json::json!({
+            "name": "bogus_sched_getaffinity_zero_mask",
+            "syscall": "sched_getaffinity",
+            "x0": 0, "x1": 8, "x2": BUF_ADDR,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": "8",
+            "out_bytes": "0000000000000000",
+            "expect_valid": false
+        }),
+        serde_json::json!({
+            "name": "bogus_sched_getaffinity_misaligned_zero_ret",
+            "syscall": "sched_getaffinity",
+            "x0": 0, "x1": 4, "x2": BUF_ADDR,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": "0",
+            "out_bytes": "",
+            "expect_valid": false
+        }),
+        serde_json::json!({
+            "name": "bogus_mmap_misaligned",
+            "syscall": "mmap",
+            "x0": 0, "x1": PAGE, "x2": 3, "x3": 0x22, "x5": 0,
+            "mapped_rw": [],
+            "ret": "0x20001",
+            "expect_valid": false
+        }),
+        serde_json::json!({
+            "name": "bogus_mmap_overlapping",
+            "syscall": "mmap",
+            "x0": 0, "x1": PAGE, "x2": 3, "x3": 0x22, "x5": 0,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": format!("0x{BUF_ADDR:x}"),
+            "expect_valid": false
+        }),
+        serde_json::json!({
+            "name": "bogus_mmap_below_min_addr",
+            "syscall": "mmap",
+            "x0": 0, "x1": PAGE, "x2": 3, "x3": 0x22, "x5": 0,
+            "mapped_rw": [],
+            "ret": "0x1000",
+            "expect_valid": false
+        }),
+        serde_json::json!({
+            "name": "bogus_mremap_flags0_relocated",
+            "syscall": "mremap",
+            "x0": BUF_ADDR, "x1": PAGE, "x2": 2 * PAGE, "x3": 0,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": "0x40000",
+            "expect_valid": false
+        }),
+        serde_json::json!({
+            "name": "bogus_mremap_maymove_misaligned",
+            "syscall": "mremap",
+            "x0": BUF_ADDR, "x1": PAGE, "x2": 2 * PAGE, "x3": 1,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": "0x40001",
+            "expect_valid": false
+        }),
+        serde_json::json!({
+            "name": "bogus_mremap_unaligned_enomem",
+            "syscall": "mremap",
+            "x0": BUF_ADDR + 1, "x1": PAGE, "x2": PAGE, "x3": 0,
+            "mapped_rw": [[BUF_ADDR, PAGE]],
+            "ret": "-12",
+            "expect_valid": false
+        }),
+    ]);
+
+    let payload = serde_json::to_string(&cases).expect("serialize relational syscall cases");
+    let mut child = Command::new(lean_diff_eval_bin())
+        .arg("--check-nondet-syscalls")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn `diff_eval --check-nondet-syscalls`");
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .as_mut()
+            .expect("stdin pipe")
+            .write_all(payload.as_bytes())
+            .expect("write payload to diff_eval");
+    }
+    let out = child
+        .wait_with_output()
+        .expect("wait on `diff_eval --check-nondet-syscalls`");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "diff_eval --check-nondet-syscalls failed:\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    assert!(
+        stdout.contains("OK ("),
+        "expected OK summary from diff_eval --check-nondet-syscalls, got:\n{stdout}"
     );
 }

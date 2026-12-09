@@ -52,6 +52,8 @@ open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep hiding SpqrSem StEntry TREntry
 open Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure
 open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStepAt
 
+open Symbolic.Swarm.TRREF.SpqrSemOf (spqrModelOf)
+
 cref_open
 cref_open_tr
 
@@ -94,18 +96,15 @@ theorem a2b_modelRun_pre {interpretation : ExternInterpretation} {r₀ : Protoco
 /-- Three-way evaluation branch disjunction for `pureEvalRecvWireWithCoinsW`. -/
 @[expose] def A2bBranches (g_rw : RecvWireGhost) (m : SignalMessage) (mid : List MachineEvent)
     (coins : BitVec 256) : Prop :=
-  (∃ (ci : Nat) (rc : ReceiverChain) (ck : ChainKey),
-    mid = [] ∧ coins = 0#256 ∧
+  (∃ (ci : Nat) (rc : ReceiverChain) (ck : ChainKey), mid = [] ∧ coins = 0#256 ∧
     g_rw.sess.state.receiverChains[ci]? = some rc ∧
     rc.senderRatchetKey = m.senderRatchetKey ∧
     rc.chainKey = some ck ∧ m.counter < ck.index) ∨
-  (∃ (ci : Nat) (rc : ReceiverChain) (ck : ChainKey),
-    mid = [] ∧ coins = 0#256 ∧
+  (∃ (ci : Nat) (rc : ReceiverChain) (ck : ChainKey), mid = [] ∧ coins = 0#256 ∧
     g_rw.sess.state.receiverChains[ci]? = some rc ∧
     rc.senderRatchetKey = m.senderRatchetKey ∧
     rc.chainKey = some ck ∧ ck.index ≤ m.counter) ∨
-  (∃ rngBytes : HwBytes,
-    mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧
+  (∃ rngBytes : HwBytes, mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧
     coins = Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.purePinCoins (some rngBytes) ∧
     (∀ rc ∈ g_rw.sess.state.receiverChains, rc.senderRatchetKey ≠ m.senderRatchetKey))
 
@@ -126,43 +125,35 @@ theorem a2b_rcvAccBlk_rng (body rngBytes : HwBytes) (r : StateAndMessage) :
   ⟨.rng rngBytes, by simp [rcvAccBlk], rfl⟩
 
 /-- Preserves `PureTRRecordStateInv` and `TRNsBound` across `Move.decrypt` in an accepting block. -/
-theorem a2b_tie_decrypt
-    (interpretation : ExternInterpretation) (hceh : ExternCryptoLawsHold interpretation)
+theorem a2b_tie_decrypt (interpretation : ExternInterpretation) (hceh : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (hwf : ProtocolSetupWF r₀) (hik : IkShape interpretation r₀)
     (S : OpaqueSymbolSemantics) (hS : S = compSemOf interpretation r₀)
     {who : List Participant}
     (g : Ghost) (ms₀ pre post : List Move) (acc mid : List MachineEvent) (sent : List HwBytes)
     (p : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool)
-    (rec body : HwBytes) (r : StateAndMessage)
-    (hB : XplBlock interpretation r₀ S who g ms₀
+    (rec body : HwBytes) (r : StateAndMessage) (hB : XplBlock interpretation r₀ S who g ms₀
       (pre ++ .decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped :: post) acc
       (rcvAccBlk body mid r))
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
-      ((Move.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next
-        (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
+      ((Move.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
     (hnocol : ∀ t, rcvMoveTerm (runTraceMoves r₀ (ms₀ ++ pre))
         (.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped) = some t →
       ¬ RecvCollision interpretation r₀ S g (ms₀ ++ pre) t)
     (hcurR : RcvCurrentRead interpretation r₀ S g (ms₀ ++ pre) body
       (.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped))
-    (hrel : PureCRecRel interpretation r₀ S g (ms₀ ++ pre) p rec)
-    (hns : TRNsBound r₀ (ms₀ ++ pre) sent)
+    (hrel : PureCRecRel interpretation r₀ S g (ms₀ ++ pre) p rec) (hns : TRNsBound r₀ (ms₀ ++ pre) sent)
     (hF : A2bRunFacts interpretation r₀ S g (ms₀ ++ pre) acc)
-    (g_rw : RecvWireGhost) (coins : BitVec 256) (m : SignalMessage)
-    (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
+    (g_rw : RecvWireGhost) (coins : BitVec 256) (m : SignalMessage) (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
     (hstate_lt : r.state.length < 2 ^ 64)
     (hcanon' : r.state.length < 2 ^ 32 - 2 ^ 20 → (pureTrSlots r₀).canon p r.state)
-    (hwho : g_rw.who = if p = r₀.alice then 0 else 1)
-    (hwire : g_rw.wireBytes = wireWhisperTag :: body)
+    (hwho : g_rw.who = if p = r₀.alice then 0 else 1) (hwire : g_rw.wireBytes = wireWhisperTag :: body)
     (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q rec g_rw.sess)
     (hcoins_ok : ∀ msg, SignalMessage.tryFrom protoSignalCodec body = .ok msg →
         TR.PureRecvEval.PureDecryptCoinsOk (cryptoOf' interpretation) g_rw.sess.state msg.senderRatchetKey coins)
     (heval : TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
-        (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation) g_rw coins =
+        (spqrModelOf interpretation) g_rw coins =
         some (r.state, r.message))
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (hrecv_spqr : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) (hrecv_spqr : (spqrModelOf interpretation).recv
         g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
     (hbr : A2bBranches g_rw m mid coins) :
     PureTRRecordStateInv interpretation r₀ S (pureTrSlots r₀) g
@@ -198,7 +189,7 @@ theorem a2b_tie_decrypt
     subst hmid hcoins
     have hcok := hcoins_ok m htry
     rcases hrel with hrr | ⟨hp, hpend⟩
-    · exact a2b_tieB_ratchet_of_block interpretation hceh r₀ hwf hik S hS g ms₀ pre post acc
+    · exact a2b_tieB_ratchet_of_block_gen interpretation hceh r₀ hwf hik S hS g ms₀ pre post acc
         sent p stateIdx msgIdx pqIdx spqrMsgIdx wrapped rec body rngBytes r hB hpre hpost hnocol hcurR
         hrr hns hF.role hF.atF hF.abs' g_rw m newPqrState pqrKey hstate_lt hcanon' hwho hwire hcanon_q
         hrng_len htry hrc_none hcok hrecv_spqr heval
@@ -208,18 +199,15 @@ theorem a2b_tie_decrypt
         hwho hwire hcanon_q hrng_len htry hrc_none hcok hrecv_spqr heval
 
 /-- Preserves `PureTRRecordStateInv` and `TRNsBound` across `Move.decryptSkipped` in an accepting block. -/
-theorem a2b_tie_decryptSkipped
-    (interpretation : ExternInterpretation) (hceh : ExternCryptoLawsHold interpretation)
+theorem a2b_tie_decryptSkipped (interpretation : ExternInterpretation) (hceh : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (hS : S = compSemOf interpretation r₀)
     {who : List Participant}
     (g : Ghost) (ms₀ pre post : List Move) (acc mid : List MachineEvent) (sent : List HwBytes)
     (p : Participant) (stateIdx msgIdx skIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool)
-    (rec body : HwBytes) (r : StateAndMessage)
-    (hB : XplBlock interpretation r₀ S who g ms₀
+    (rec body : HwBytes) (r : StateAndMessage) (hB : XplBlock interpretation r₀ S who g ms₀
       (pre ++ .decryptSkipped p stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped :: post) acc
       (rcvAccBlk body mid r))
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
       ((Move.decryptSkipped p stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped).next
         (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
     (hnocol : ∀ t, rcvMoveTerm (runTraceMoves r₀ (ms₀ ++ pre))
@@ -227,20 +215,17 @@ theorem a2b_tie_decryptSkipped
       ¬ RecvCollision interpretation r₀ S g (ms₀ ++ pre) t)
     (hcurR : RcvCurrentRead interpretation r₀ S g (ms₀ ++ pre) body
       (.decryptSkipped p stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped))
-    (hrel : PureCRecRel interpretation r₀ S g (ms₀ ++ pre) p rec)
-    (hns : TRNsBound r₀ (ms₀ ++ pre) sent)
+    (hrel : PureCRecRel interpretation r₀ S g (ms₀ ++ pre) p rec) (hns : TRNsBound r₀ (ms₀ ++ pre) sent)
     (hF : A2bRunFacts interpretation r₀ S g (ms₀ ++ pre) acc)
-    (g_rw : RecvWireGhost) (coins : BitVec 256) (m : SignalMessage)
-    (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
+    (g_rw : RecvWireGhost) (coins : BitVec 256) (m : SignalMessage) (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
     (hstate_lt : r.state.length < 2 ^ 64)
     (hcanon' : r.state.length < 2 ^ 32 - 2 ^ 20 → (pureTrSlots r₀).canon p r.state)
     (hwire : g_rw.wireBytes = wireWhisperTag :: body)
     (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q rec g_rw.sess)
     (heval : TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
-        (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation) g_rw coins =
+        (spqrModelOf interpretation) g_rw coins =
         some (r.state, r.message))
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (hrecv_spqr : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) (hrecv_spqr : (spqrModelOf interpretation).recv
         g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
     (hbr : A2bBranches g_rw m mid coins) :
     PureTRRecordStateInv interpretation r₀ S (pureTrSlots r₀) g
@@ -265,8 +250,7 @@ theorem a2b_tie_decryptSkipped
   ·
     subst hmid hcoins
     exfalso
-    have hsklin : SkippedSeedNeChainSeed r₀ (ms₀ ++ pre) :=
-      skippedSeed_ne_chainSeed (a2b_modelRun_pre hB)
+    have hsklin : SkippedSeedNeChainSeed r₀ (ms₀ ++ pre) := skippedSeed_ne_chainSeed (a2b_modelRun_pre hB)
     rcases hrel with hrr | ⟨hp, hpend⟩
     · exact a2b_not_decryptSkipped_of_binStep interpretation r₀ S g ms₀ pre post acc _ p stateIdx
         msgIdx skIdx pqIdx spqrMsgIdx wrapped rec body hB hpre hpost hacc hnocol hcurR _ hrr hF.role
@@ -288,17 +272,14 @@ theorem a2b_trRecvFreshAll_of_quietExt {r₀ : ProtocolSetup} {ms ms' : List Mov
   rw [PureXplQuiet.quiet_getLocalState hq] at hget
   rw [PureXplQuiet.quiet_isCurrentSnapshot hq] at hcur
   obtain ⟨hc, hs⟩ := h q stateIdx st hqab hget hcur
-  exact ⟨trRecvCountersFresh_of_imp
-      (fun _ _ _ _ _ _ hl => (PureXplQuiet.quiet_eventLoggedAt hq _ _).mp hl)
+  exact ⟨trRecvCountersFresh_of_imp (fun _ _ _ _ _ _ hl => (PureXplQuiet.quiet_eventLoggedAt hq _ _).mp hl)
       (fun _ _ _ _ _ _ hl => (PureXplQuiet.quiet_eventLoggedAt hq _ _).mp hl) hc,
-    trSkippedRIdxChainRel_of_imp
-      (fun _ _ _ _ _ _ hl => (PureXplQuiet.quiet_eventLoggedAt hq _ _).mp hl) hs⟩
+    trSkippedRIdxChainRel_of_imp (fun _ _ _ _ _ _ hl => (PureXplQuiet.quiet_eventLoggedAt hq _ _).mp hl) hs⟩
 
 theorem a2b_recvAtFacts_of_quietPre {interpretation : ExternInterpretation} {r₀ : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms₀ pre : List Move}
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
-    (hhist : TR.CHistStep.CHist interpretation r₀ S g ms₀)
-    (hfresh : TRRecvFreshAll r₀ ms₀) :
+    (hhist : TR.CHistStep.CHist interpretation r₀ S g ms₀) (hfresh : TRRecvFreshAll r₀ ms₀) :
     RecvDecStepAt.RecvAtFacts interpretation r₀ S g (ms₀ ++ pre) := by
   have hq := a2b_quietPre hpre
   obtain ⟨hlen, hlow, hbf, hh⟩ := PureXplQuiet.quiet_cHist hq hhist
@@ -309,27 +290,21 @@ theorem a2b_roleSnapshots_of_quietPre {r₀ : ProtocolSetup} {ms₀ pre : List M
     (hrole : RoleSnapshots r₀ (runTraceMoves r₀ ms₀)) :
     RoleSnapshots r₀ (runTraceMoves r₀ (ms₀ ++ pre)) := by
   rw [runTrace_append]
-  exact roleSnapshots_of_movesFrom_noSessionEffect
-    (movesFrom_mono (fun _ _ h => h.2) _ _ hpre) hrole
+  exact roleSnapshots_of_movesFrom_noSessionEffect (movesFrom_mono (fun _ _ h => h.2) _ _ hpre) hrole
 
 theorem a2b_runFacts_of_quietPre {interpretation : ExternInterpretation} {r₀ : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms₀ pre : List Move} {acc : List MachineEvent}
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
-    (hrole : RoleSnapshots r₀ (runTraceMoves r₀ ms₀))
-    (hhist : TR.CHistStep.CHist interpretation r₀ S g ms₀)
-    (hfresh : TRRecvFreshAll r₀ ms₀)
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre) (hrole : RoleSnapshots r₀ (runTraceMoves r₀ ms₀))
+    (hhist : TR.CHistStep.CHist interpretation r₀ S g ms₀) (hfresh : TRRecvFreshAll r₀ ms₀)
     (habs : G1.G1cAttackerBuiltSeedExcl' interpretation r₀ S g (ms₀ ++ pre))
     (hseed : A2bSkStepSeedEq interpretation r₀ S g (ms₀ ++ pre) acc) :
     A2bRunFacts interpretation r₀ S g (ms₀ ++ pre) acc :=
-  ⟨a2b_roleSnapshots_of_quietPre hpre hrole, a2b_recvAtFacts_of_quietPre hpre hhist hfresh,
-    habs, hseed⟩
+  ⟨a2b_roleSnapshots_of_quietPre hpre hrole, a2b_recvAtFacts_of_quietPre hpre hhist hfresh, habs, hseed⟩
 
 theorem a2b_runFacts_of_cHistBy {interpretation : ExternInterpretation} {r₀ : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms₀ pre : List Move} {acc : List MachineEvent}
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
-    (hch : CHistBy interpretation r₀ S g ms₀)
-    (hfresh : TRRecvFreshAll r₀ ms₀)
-    (habs : G1.G1cAttackerBuiltSeedExcl' interpretation r₀ S g (ms₀ ++ pre))
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre) (hch : CHistBy interpretation r₀ S g ms₀)
+    (hfresh : TRRecvFreshAll r₀ ms₀) (habs : G1.G1cAttackerBuiltSeedExcl' interpretation r₀ S g (ms₀ ++ pre))
     (hseed : A2bSkStepSeedEq interpretation r₀ S g (ms₀ ++ pre) acc) :
     A2bRunFacts interpretation r₀ S g (ms₀ ++ pre) acc :=
   a2b_runFacts_of_quietPre hpre hch.2 hch.1 hfresh habs hseed

@@ -10,9 +10,8 @@ limitations under the License.
 module
 public import Lean
 public import BugInjection.Proofs.Spec.SyntheticPrekeyStartV3Accept.Memo
-public import BugInjection.Proofs.Spec.SyntheticPrekeyStartV3Accept.ImplTraceReal
+public import BugInjection.Proofs.Spec.Common.RealPrimsImplHalf
 import BugInjection.Proofs.Spec.Common.CoinsFresh
-import BugInjection.Proofs.Spec.Common.RealPrimsImplHalf
 import BugInjection.Proofs.Spec.Common.RealPrimsMemoInjGt
 import BugInjection.Proofs.Spec.Cheval26SmallSubgroupHighBitComp443.CliBridge
 import BugInjection.Proofs.Spec.Common443.CliCoinSplitClose
@@ -55,7 +54,7 @@ open Symbolic.BugInjection.Proofs.Common.CompFitsSatisfiable (CliSetupMatchesPin
 open Symbolic.BugInjection.Proofs.Common443.CompI0Laws
 open Symbolic.Swarm.COMPOSED.CompTrace
 open Symbolic.BugInjection.Proofs.SyntheticPrekeyStartV3Accept
-open Symbolic.BugInjection.Proofs.SyntheticPrekeyStartV3Accept.ImplTraceReal
+open Symbolic.BugInjection.Proofs.Common.RealPrimsImplHalf
   (CliSetupMatchesRealPinned)
 
 @[expose] public section
@@ -69,7 +68,7 @@ theorem coinsFresh_real :
 /-- **Non-vacuity** of `CliSetupMatchesRealPinned setup`. -/
 theorem cliSetupMatchesRealPinned_satisfiable :
     ∃ iw r, CliSetupMatchesRealPinned setup iw r :=
-  Symbolic.BugInjection.Proofs.SyntheticPrekeyStartV3Accept.ImplTraceReal.cliSetupMatchesRealPinned_satisfiable
+  Symbolic.BugInjection.Proofs.Common.RealPrimsImplHalf.cliSetupMatchesRealPinned_satisfiable
     setup (by decide +kernel)
 
 /-- **Non-vacuity** of `CliSetupMatchesReal setup`. -/
@@ -344,35 +343,6 @@ theorem at?_pqSt_localAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
     at?_append_other_eq _ _ rfl, at?_append_other_eq _ _ rfl, at?_append_other_eq _ _ rfl,
     at?_append_other_eq _ _ rfl, at?_append_other_eq _ _ rfl, at?_append_other_eq _ _ rfl]
 
-theorem memoInjGt9_of_setupRandAt
-    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    (hwf : ProtocolSetupWF r) (hcompat : GhostAndSemMatchSetup compI0 r S g)
-    {idx sz : Nat} (hsz : sz = 32 ∨ sz = 64)
-    (hrand : Symbolic.Swarm.COMPOSED.CompInv.RandAt (setupTrace r) idx sz) :
-    MemoInjGt9 S g (randTerm idx sz) := by
-  have hlt : idx < (setupTrace r).length :=
-    Nat.lt_of_not_ge fun hge => by
-      unfold Symbolic.Swarm.COMPOSED.CompInv.RandAt at hrand
-      rw [Symbolic.Swarm.CREF.at?_ge_length (setupTrace r) hge] at hrand
-      cases hrand
-  have hni : idx ∈ newIndices DY.Trace.nil (setupTrace r) := by
-    unfold newIndices
-    have h0 : (DY.Trace.nil : ExecTrace).length = 0 := by
-      simp [DY.Trace.length_eq_1]
-    rw [h0, Nat.sub_zero]
-    exact List.mem_range'.mpr ⟨idx, hlt, by omega⟩
-  have hmem_sr : (idx, sz) ∈ setupRandomsAt r := by
-    unfold setupRandomsAt
-    refine List.mem_filterMap.mpr ⟨idx, hni, ?_⟩
-    unfold Symbolic.Swarm.COMPOSED.CompInv.RandAt at hrand
-    simp [hrand]
-  have hσ_eq := hcompat.1 (idx, sz) hmem_sr
-  have hfr_len := hwf.2.1 (idx, sz) hmem_sr
-  have hgt9 : 9 < (g.σ idx sz).length := by
-    rw [hσ_eq, hfr_len]
-    rcases hsz with rfl | rfl <;> omega
-  exact memoInjGt9_randTerm (.inr hgt9)
-
 theorem pqEv_before_localAliceStartTr
     {tr₀ tr₁ : ExecTrace} {pre : List Step}
     (hpre_inv : ∀ x ∈ pre, x.cls = .invisible)
@@ -449,306 +419,6 @@ theorem randAt_before_localAliceStartTr
   rw [htr₁, at?_runSteps_invisible (fun _ => rfl) tr₀ hpre_inv idx] at hr
   exact hr
 
-theorem matchesEvents_singleton_run
-    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {tr₀ : ExecTrace} {ss : List Step} {vis : List VisEntry}
-    (hme : MatchesEvents compI0 r S g tr₀ ss [.run ev0] vis) :
-    ∃ pre s post,
-      ss = pre ++ s :: post ∧
-      (∀ x ∈ pre, x.cls = .invisible) ∧
-      (∀ x ∈ post, x.cls = .invisible) ∧
-      RunMatches compI0 r S g (runSteps pre tr₀) s ev0 vis none := by
-  cases hme with
-  | run0 _ hRej _ => exact False.elim (no_runRejected_ev0 hRej)
-  | run1 hpre_inv hRun hRest =>
-    cases hRest with
-    | nil hpost_inv =>
-      rw [List.append_nil]
-      exact ⟨_, _, _, rfl, hpre_inv, hpost_inv, hRun⟩
-
-theorem prefixTerms_memoInjGt9_ev0
-    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ss : List Step} {vis : List VisEntry}
-    (hwf : ProtocolSetupWF r)
-    (hex : Explains compI0 r S g ss vis [.run ev0]) :
-    ∀ t ∈ prefixTerms r (runTrace r ss) vis, MemoInjGt9 S g t := by
-  obtain ⟨hcompat, hgwf, ⟨_, hreach₀, hswf, _⟩, hme⟩ := hex
-  set tr₀ := setupTrace r
-  obtain ⟨pre, s, post, rfl, hpre_inv, hpost_inv, hRun⟩ := matchesEvents_singleton_run hme
-  set v := vis
-  ·
-    ·
-      set tr₁ := runSteps pre tr₀ with htr₁_def
-      obtain ⟨hswf_pre, hs_pre, _, _⟩ := stepsWF_split pre (s :: post) tr₀ hswf
-      have hreach₁ : tr₁.Reachable reachability := reachable_of_stepsWF pre hreach₀ hswf_pre
-      have hreach₂ : (s.next tr₁).Reachable reachability :=
-        DY.Trace.Reachable.Step s.toInput hs_pre hreach₁
-      obtain ⟨_, _, hfits, hpeer, hok, _, hv_eq, inp, drs, outs, hv_split, hinp, _⟩ := hRun
-      have ⟨addr₀, pth₀, hcmd₀⟩ : ∃ addr pth, ev0.cmd = .init addr pth := ⟨_, _, rfl⟩
-      rw [hcmd₀] at hfits
-      cases hs_eq : s with
-      | aliceStart a b idS regB hb =>
-        rw [hs_eq] at hpeer hok hv_eq hreach₂
-        have hb_eq : b = r.bob := hpeer
-        subst hb_eq
-        obtain ⟨ikA, ikB, spk, spkSig, pqpk, pqpkSig, opk,
-          hspk, hspkSig, hpq, hpqSig, hopk, hnext⟩ := aliceStart_ok_eq_localAliceStartTr hok
-        set o₀ := aliceOut tr₁ ikA ikB spk pqpk opk
-        have hreach_la : (localAliceStartTr tr₁ a r.bob o₀).Reachable reachability := by
-          rwa [← hnext]
-        dsimp only [stepView] at hv_eq
-        rw [ite_eq_left_iff.mpr (fun h => absurd hok h), hnext,
-          exposures_localAliceStartTr, List.append_nil] at hv_eq
-        have hopk_none : opk = none := by
-          rcases hopk with ⟨_, hopk_n⟩ | ⟨idx, u, hhb_s, _, hu⟩
-          · exact hopk_n
-          · exfalso
-            have hv_al := hv_eq.trans (aliceVis_localAliceStartTr tr₁ a r.bob o₀ hb)
-            rw [hv_split] at hv_al
-            injection hv_al with hinp_eq _
-            have hkind₀ : inputKind ev0 = .recv := rfl
-            rw [hkind₀, hinp_eq] at hinp
-            have hrec5 : received tr₁ ([hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] ++ hb.opk.toList) =
-                [spk, spkSig, pqpk, pqpkSig, u] := by
-              rw [hhb_s]
-              change received tr₁ [hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig, idx] = [spk, spkSig, pqpk, pqpkSig, u]
-              simp only [received, List.filterMap_cons, List.filterMap_nil,
-                getMessageSentAt_of_netMsgAt hspk, getMessageSentAt_of_netMsgAt hspkSig,
-                getMessageSentAt_of_netMsgAt hpq, getMessageSentAt_of_netMsgAt hpqSig,
-                getMessageSentAt_of_netMsgAt hu]
-            have hbm := hinp.2
-            dsimp only at hbm
-            rw [hrec5] at hbm
-            exact ev0_input_getElem4_ne_one hbm.2.1
-        subst hopk_none
-        set o := aliceOut tr₁ ikA ikB spk pqpk none
-        have hv_al : v =
-            { kind := .recv, terms := received tr₁ ([hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] ++ hb.opk.toList),
-              layout := .bundle, anchor := none } ::
-            rngEntry (randTerm tr₁.length 32) ::
-            (kyberCoinEntries (randTerm (tr₁.length + 1) 32) ++
-              [{ rngEntry (randTerm (tr₁.length + 2) 32) with anchor := some (tr₁.length + 5) }]) :=
-          hv_eq.trans (aliceVis_localAliceStartTr tr₁ a r.bob o hb)
-        -- Fresh draws of `aliceStart` have length 32 > 9 via `GhostWF`
-        have hmem_ek : rngEntry (randTerm tr₁.length 32) ∈ v := by
-          rw [hv_al]; exact List.mem_cons_of_mem _ List.mem_cons_self
-        have hek_gt9 : MemoInjGt9 S g (randTerm tr₁.length 32) := by
-          have hlen := hgwf.1 _ hmem_ek rfl tr₁.length 32 (by decide) (List.mem_singleton.mpr rfl)
-          exact memoInjGt9_randTerm (.inr (by omega))
-        have hmem_ent : (⟨.rng, [randTerm (tr₁.length + 1) 32], .kyberCoin 0, none⟩ : VisEntry) ∈ v := by
-          rw [hv_al]
-          refine List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_left _ ?_))
-          unfold kyberCoinEntries
-          exact List.mem_map.mpr ⟨0, by decide, rfl⟩
-        have hent_gt9 : MemoInjGt9 S g (randTerm (tr₁.length + 1) 32) := by
-          have hlen := hgwf.1 _ hmem_ent rfl (tr₁.length + 1) 32 (by decide) (List.mem_singleton.mpr rfl)
-          exact memoInjGt9_randTerm (.inr (by omega))
-        have hmem_dhs : ({ rngEntry (randTerm (tr₁.length + 2) 32) with anchor := some (tr₁.length + 5) } : VisEntry) ∈ v := by
-          rw [hv_al]
-          exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_singleton.mpr rfl)))
-        have hdhs_gt9 : MemoInjGt9 S g (randTerm (tr₁.length + 2) 32) := by
-          have hlen := hgwf.1 _ hmem_dhs rfl (tr₁.length + 2) 32 (by decide) (List.mem_singleton.mpr rfl)
-          exact memoInjGt9_randTerm (.inr (by omega))
-        -- `NoCompOrBreak` on `localAliceStartTr tr₁ a r.bob o`
-        have hncb₁ : NoCompOrBreak tr₁ := by
-          intro j ev hat
-          rw [htr₁_def, at?_runSteps_invisible (fun _ => rfl) tr₀ hpre_inv j] at hat
-          exact noCompOrBreak_setupTrace r j ev hat
-        have hncb₂ : NoCompOrBreak (localAliceStartTr tr₁ a r.bob o) := by
-          dsimp only [localAliceStartTr]
-          refine noCompOrBreak_append_other ?_ _ rfl
-          refine noCompOrBreak_append_other ?_ _ rfl
-          refine noCompOrBreak_append_other ?_ _ rfl
-          refine noCompOrBreak_append_pqEv ?_ _ ⟨(fun _ _ h => nomatch h), (fun h => nomatch h)⟩
-          refine noCompOrBreak_append_other ?_ _ rfl
-          refine noCompOrBreak_append_other ?_ _ rfl
-          refine noCompOrBreak_append_other ?_ _ rfl
-          refine noCompOrBreak_append_other ?_ _ rfl
-          exact noCompOrBreak_append_other hncb₁ _ rfl
-        -- Positional secrets on `localAliceStartTr` come from `setupTrace r`
-        have hik_gt9 : ∀ p s_ik,
-            Symbolic.Swarm.COMPOSED.CompInv.IKAt (localAliceStartTr tr₁ a r.bob o) p s_ik →
-            MemoInjGt9 S g s_ik := by
-          rintro p _ ⟨idx, rfl, hr, hev⟩
-          have ⟨_, hk₁⟩ := pqEv_before_localAliceStartTr hpre_inv htr₁_def a r.bob o hev
-            (fun _ _ _ _ _ _ _ _ _ _ h => nomatch h)
-          exact memoInjGt9_of_setupRandAt hwf hcompat (.inl rfl)
-            (randAt_before_localAliceStartTr hpre_inv htr₁_def a r.bob o (by omega) hr)
-        have hspk_gt9 : ∀ p s_spk,
-            Symbolic.Swarm.COMPOSED.CompInv.SPKAt (localAliceStartTr tr₁ a r.bob o) p s_spk →
-            MemoInjGt9 S g s_spk := by
-          rintro p _ ⟨idx, rfl, hr, _, hev⟩
-          have ⟨_, hk₁⟩ := pqEv_before_localAliceStartTr hpre_inv htr₁_def a r.bob o hev
-            (fun _ _ _ _ _ _ _ _ _ _ h => nomatch h)
-          exact memoInjGt9_of_setupRandAt hwf hcompat (.inl rfl)
-            (randAt_before_localAliceStartTr hpre_inv htr₁_def a r.bob o (by omega) hr)
-        have hpq_gt9 : ∀ p s_pq,
-            Symbolic.Swarm.COMPOSED.CompInv.PQAt (localAliceStartTr tr₁ a r.bob o) p s_pq →
-            MemoInjGt9 S g s_pq := by
-          rintro p _ ⟨idx, rfl, hr, _, hev⟩
-          have ⟨_, hk₁⟩ := pqEv_before_localAliceStartTr hpre_inv htr₁_def a r.bob o hev
-            (fun _ _ _ _ _ _ _ _ _ _ h => nomatch h)
-          exact memoInjGt9_of_setupRandAt hwf hcompat (.inr rfl)
-            (randAt_before_localAliceStartTr hpre_inv htr₁_def a r.bob o (by omega) hr)
-        -- `SpqrInv.aliceDone` at `tr₁.length + 5`
-        have had_ev : (localAliceStartTr tr₁ a r.bob o).EventLoggedAt
-            (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a r.bob o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys) (tr₁.length + 5) := by
-          have hp5 := (getEventAt_pq_localAliceStartTr tr₁ a r.bob o).2.2.2.2.2.1
-          rw [DY.Trace.getEventAt_eq_1] at hp5
-          rw [DY.Trace.EventLoggedAt_eq_1]
-          cases hp : ((localAliceStartTr tr₁ a r.bob o).at? (tr₁.length + 5) : Option PQXDHEntry) with
-          | none => rw [hp] at hp5; cases hp5
-          | some e =>
-            rcases e with ⟨ev'⟩
-            rw [hp] at hp5; injection hp5 with hev'; subst hev'; rfl
-        obtain ⟨_, sA, _, _, hsA_at, hikA_eq, _, _, hbun_ok⟩ :=
-          (Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable _ hreach_la).aliceDone
-            a r.bob o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys (tr₁.length + 5) had_ev
-        have hsA_gt9 : MemoInjGt9 S g sA := hik_gt9 a sA hsA_at
-        have ho_ikA_gt9 : MemoInjGt9 S g o.ikA := hikA_eq ▸ memoInjGt9_dhPk hsA_gt9
-        have hikA_sk_gt9 : MemoInjGt9 S g ikA := memoInjGt9_of_dhPk ho_ikA_gt9
-        have ⟨ho_ikB_gt9, ho_spk_gt9, ho_pqpk_gt9⟩ :
-            MemoInjGt9 S g o.ikB ∧ MemoInjGt9 S g o.spk ∧ MemoInjGt9 S g o.pqpk := by
-          rcases hbun_ok with ⟨sB, sS, sQ, hsB, hikB_eq, hsS, hspk_eq, hsQ, hpq_eq⟩ |
-              ⟨j, hj, _⟩ | ⟨j, hj, _⟩
-          · exact ⟨hikB_eq ▸ memoInjGt9_dhPk (hik_gt9 r.bob sB hsB),
-              hspk_eq ▸ memoInjGt9_dhPk (hspk_gt9 r.bob sS hsS),
-              hpq_eq ▸ memoInjGt9_kemPk (hpq_gt9 r.bob sQ hsQ)⟩
-          · rw [DY.Trace.EventLoggedAt_eq_1] at hj
-            exact False.elim ((hncb₂ j _ hj).1 r.bob o.ikB rfl)
-          · rw [DY.Trace.EventLoggedAt_eq_1] at hj
-            exact False.elim ((hncb₂ j _ hj).2 rfl)
-        have hkeys_gt9 : MemoInjGt9 S g o.keys.rk ∧ MemoInjGt9 S g o.keys.ck ∧ MemoInjGt9 S g o.keys.pqr :=
-          memoInjGt9_pqxdhKdf_none
-            (memoInjGt9_agree ho_spk_gt9 hikA_sk_gt9)
-            (memoInjGt9_agree ho_ikB_gt9 hek_gt9)
-            (memoInjGt9_agree ho_spk_gt9 hek_gt9)
-            (memoInjGt9_kemEncap_snd ho_pqpk_gt9 hent_gt9)
-        -- Evaluate `runTrace r (pre ++ .aliceStart ... :: post)`
-        have htr₃_eq : runTrace r (pre ++ Step.aliceStart a r.bob idS regB hb :: post) =
-            runSteps post (localAliceStartTr tr₁ a r.bob o) := by
-          unfold runTrace
-          rw [DY.Libsignal.Composed.Refinement.runSteps_append]
-          change runSteps (Step.aliceStart a r.bob idS regB hb :: post) tr₁ = _
-          dsimp only [runSteps]
-          rw [hnext]
-        rw [htr₃_eq]
-        set tr₃ := runSteps post (localAliceStartTr tr₁ a r.bob o) with htr₃_def
-        -- Prove all 4 branches of `prefixTerms`
-        have hv_not_send_pt : ∀ w ∈ v, w.kind ≠ .send ∧ w.kind ≠ .pt := by
-          intro w hw
-          rw [hv_al] at hw
-          rcases List.mem_cons.mp hw with rfl | hw1
-          · exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
-          · rcases List.mem_cons.mp hw1 with rfl | hw2
-            · exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
-            · rcases List.mem_append.mp hw2 with hkc | hdhs_w
-              · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hkc
-                exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
-              · rw [List.mem_singleton] at hdhs_w; subst hdhs_w
-                exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
-        intro t ht
-        unfold prefixTerms principalTerms at ht
-        rcases List.mem_append.mp ht with hprin | hpt
-        · rcases List.mem_append.mp hprin with h12 | hsec
-          · rcases List.mem_append.mp h12 with hsend | hst
-            · obtain ⟨w, hw_f, _⟩ := List.mem_flatMap.mp hsend
-              obtain ⟨hw_v, hw_k⟩ := List.mem_filter.mp hw_f
-              simp only [beq_iff_eq] at hw_k
-              exact False.elim ((hv_not_send_pt w hw_v).1 hw_k)
-            · obtain ⟨ls, hls_mem, rfl⟩ := List.mem_map.mp hst
-              unfold storedStates at hls_mem
-              obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp hls_mem
-              unfold ExecTrace.getLocalStateAt at hj
-              have hnoTR₁ : NoTRState tr₁ := fun k => by
-                rw [htr₁_def, at?_runSteps_invisible (fun _ => rfl) tr₀ hpre_inv k]
-                exact noTRState_setupTrace r k
-              have hat_tr : (tr₃.at? j : Option TRStEntry) =
-                  if j = tr₁.length + 8 then some (TRStE a (localAliceStartState tr₁ r.bob o)) else none := by
-                rw [htr₃_def, at?_runSteps_invisible (fun _ => rfl) _ hpost_inv j,
-                  at?_trSt_localAliceStartTr_of_noTRState hnoTR₁ a r.bob o j]
-              change ((tr₃.at? j : Option TRStEntry).map (·.st)) = some ls at hj
-              rw [hat_tr] at hj
-              by_cases hj8 : j = tr₁.length + 8
-              · simp only [hj8, ↓reduceIte, Option.map_some, Option.some.injEq] at hj
-                subst hj
-                exact memoInjGt9_iniAliceStartState tr₁ a r.bob o
-                  ho_ikA_gt9 ho_ikB_gt9 ho_spk_gt9 hkeys_gt9.1 hkeys_gt9.2.1 hkeys_gt9.2.2 hdhs_gt9
-              · simp only [hj8, ↓reduceIte, Option.map_none] at hj; cases hj
-          · unfold storedSecrets at hsec
-            obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp hsec
-            unfold ExecTrace.getLocalStateAt at hi
-            have hat_pq : (tr₃.at? i : Option PQXDHStEntry) = (tr₀.at? i : Option PQXDHStEntry) := by
-              rw [htr₃_def, at?_runSteps_invisible (fun _ => rfl) _ hpost_inv i,
-                at?_pqSt_localAliceStartTr tr₁ a r.bob o i,
-                htr₁_def, at?_runSteps_invisible (fun _ => rfl) tr₀ hpre_inv i]
-            change (((tr₃.at? i : Option PQXDHStEntry).map (·.st)).map DY.Comparse.serialize) = some t at hi
-            rw [hat_pq] at hi
-            rcases hat₀ : (tr₀.at? i : Option PQXDHStEntry) with _ | ⟨⟨p, st⟩⟩
-            · simp [hat₀] at hi
-            · simp only [hat₀, Option.map_some, Option.some.injEq] at hi
-              subst hi
-              have hkind := (Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable tr₀ hreach₀).stOK
-                p st i hat₀
-              apply memoInjGt9_serialize_local_pqxdh
-              rcases st with ⟨kind, sk⟩
-              cases kind
-              · obtain ⟨idx, rfl, hr, _⟩ := hkind
-                exact memoInjGt9_of_setupRandAt hwf hcompat (.inl rfl) hr
-              · obtain ⟨idx, rfl, hr, _⟩ := hkind
-                exact memoInjGt9_of_setupRandAt hwf hcompat (.inl rfl) hr
-              · obtain ⟨idx, rfl, hr, _⟩ := hkind
-                exact memoInjGt9_of_setupRandAt hwf hcompat (.inr rfl) hr
-              · obtain ⟨idx, rfl, hr, _⟩ := hkind
-                exact memoInjGt9_of_setupRandAt hwf hcompat (.inl rfl) hr
-        · unfold plaintextTerms at hpt
-          obtain ⟨w, hw_f, _⟩ := List.mem_flatMap.mp hpt
-          obtain ⟨hw_v, hw_k⟩ := List.mem_filter.mp hw_f
-          simp only [beq_iff_eq] at hw_k
-          exact False.elim ((hv_not_send_pt w hw_v).2 hw_k)
-      | _ => rw [hs_eq] at hfits; cases hfits
-
-/-- **No collision excuse applies to Call 1 (`ev1`, 9-byte `"hello bob"` `.send`)**. -/
-theorem not_nextEventCollides_ev1
-    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ss : List Step} {vis : List VisEntry}
-    (hwf : ProtocolSetupWF r)
-    (hex : Explains compI0 r S g ss vis [.run ev0]) :
-    ¬ NextEventCollides compI0 r S g ss vis [.run ev0] ev1 := by
-  intro hcol
-  have hcmd : ev1.cmd = .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ := rfl
-  unfold NextEventCollides at hcol
-  rw [hcmd] at hcol
-  dsimp only at hcol
-  set tr := runTrace r ss
-  have hrand : gamma' compI0 S g (randTerm tr.length 32) =
-      { bytes := g.σ tr.length 32, shape := randTerm tr.length 32,
-        memo := [(randTerm tr.length 32, randTerm tr.length 32, g.σ tr.length 32)] } :=
-    gamma'_randTerm compI0 S g tr.length 32 (by decide)
-  have hσ_ev1 : g.σ tr.length 32 = ev1.input := by
-    have hbme := hcol.1.2
-    dsimp only [ptEntryAt, List.map_cons, List.map_nil] at hbme
-    change [ (gamma' compI0 S g (randTerm tr.length 32)).bytes ] = [ev1.input] at hbme
-    rw [hrand] at hbme
-    injection hbme with hhead _
-  have hmc := hcol.2 g ⟨rfl, vis, hex⟩
-  dsimp only [ptEntryAt] at hmc
-  obtain ⟨x₁, hx₁, x₂, hx₂, hsh_ne, _, hpts₁, _, hbytes_eq⟩ := hmc
-  simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, hrand, List.mem_singleton] at hx₁
-  subst hx₁
-  have hx₁_pts : randTerm tr.length 32 ∈ plaintextTerms vis ++ [randTerm tr.length 32] :=
-    List.mem_append_right _ (List.mem_singleton.mpr rfl)
-  obtain ⟨_, hinj₂, _⟩ := hpts₁ hx₁_pts
-  rcases List.mem_append.mp hx₂ with hx₂_pfx | hx₂_new
-  · obtain ⟨t, ht_mem, hx₂_mem⟩ := List.mem_flatMap.mp hx₂_pfx
-    have hgt : 9 < x₂.2.2.length := prefixTerms_memoInjGt9_ev0 hwf hex t ht_mem x₂ hx₂_mem hinj₂
-    have hlen9 : x₂.2.2.length = 9 := by
-      rw [← hbytes_eq, hσ_ev1, ev1_input_len]
-    omega
-  · simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, hrand, List.mem_singleton] at hx₂_new
-    subst hx₂_new
-    exact hsh_ne rfl
-
 /-- **No collision excuse applies to Call 2 (`ev2`, `wireMut`)**:
 - The whisper branch contradicts `wireMut.head? = some 0x03#8`.
 - The promoted-session branch (`KnownBaseKeyOn`) requires `p.version = 4`.
@@ -774,33 +444,6 @@ theorem not_nextEventCollides_ev2
       exact wireMut_version_ne_four hp hver
     · rw [← hmsg] at hx
       exact not_preKeyRecvMatches_wireMut hx.2.2.2.1
-
-/-- **SpecHalf disproof** for `synthetic-prekey-start-v3-accept`: every setup and
-interpretation fitting `cliCompFitsPinned setup` satisfies `cliCompShape.SpecHalf`. -/
-theorem spec_half_pinned :
-    cliCompShape.SpecHalf (CliSetupMatchesPinned setup) trace := by
-  intro (iw : cliCompShape.Interp) (r : ProtocolSetup) hfits
-  have hwf : ProtocolSetupWF r := hfits.1.1.1
-  have hiw : iw.1 = compI0 := hfits.1.2.1
-  refine ⟨hwf, fun (S : OpaqueSymbolSemantics) _ hdisj => ?_⟩
-  change (∃ g ss vis, Explains iw.1 r S g ss vis trace) ∨
-    CollisionAfterExplainedPrefix iw.1 r S trace at hdisj
-  rw [hiw] at hdisj
-  rcases hdisj with ⟨g, ss, vis, hex⟩ | ⟨evs₁, ev, evs₂, g, ss, vis, hevs, hex, hcol⟩
-  · exact not_explains_trace hex
-  · rw [trace_eq_evs] at hevs
-    rcases list_eq_three_splits hevs with ⟨rfl, hev, _⟩ | ⟨rfl, hev, _⟩ | ⟨rfl, hev, _⟩
-    · injection hev with hev'; subst hev'
-      exact hcol
-    · injection hev with hev'; subst hev'
-      exact not_nextEventCollides_ev1 hwf hex hcol
-    · injection hev with hev'; subst hev'
-      exact not_nextEventCollides_ev2 hcol
-
-/-- **Non-vacuity** of `CliSetupMatchesPinned setup`. -/
-theorem cliCompFitsPinned_satisfiable :
-    ∃ iw r, CliSetupMatchesPinned setup iw r :=
-  Symbolic.BugInjection.Proofs.SyntheticPrekeyStartV3Accept.cliCompFitsPinned_satisfiable
 
 private theorem ev0_eq_evInit :
     ev0 = Symbolic.BugInjection.Proofs.Cheval26SmallSubgroupHighBitComp443.CliBridge.evInit := by

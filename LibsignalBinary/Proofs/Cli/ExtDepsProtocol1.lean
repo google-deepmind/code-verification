@@ -37,13 +37,13 @@ namespace LibsignalBinary.Proofs.Cli.ExtDepsProtocol1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails AbiSpec
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append pure_sepConj_elim_left pure_sepConj_intro_left
   sepExists_elim sepExists_intro
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost freePhysRefund)
 open CryptoGames.HMAC (keyToBytes32)
@@ -94,7 +94,7 @@ theorem cliAddressOwn_to_protocolAddressOwn (block : BitVec 64 → Nat → SepPr
   have hlen4 : pad4.length = 4 := by simp at hlen7; omega
   let dev32 : BitVec 32 := word32OfBytesLE [devId, b1, b2, b3] 0
   have hle : leBytes32 dev32 = [devId, b1, b2, b3] :=
-    Carbon.Pure.leBytes32_word32OfBytesLE (xs := [devId, b1, b2, b3]) (off := 0) (by simp)
+    AtomSep.Pure.leBytes32_word32OfBytesLE (xs := [devId, b1, b2, b3]) (off := 0) (by simp)
   have htr : dev32.truncate 8 = devId :=
     (List.cons.inj ((leBytes32_head_tail dev32).symm.trans hle)).1
   have hjoin :
@@ -139,7 +139,7 @@ theorem protocolAddressOwn_to_cliAddressOwn (block : BitVec 64 → Nat → SepPr
       (bs2 := pad4) (by simp [hi3, hlen4])
     simp only [hi3, List.length_cons, List.length_nil, Nat.reduceAdd,
       BitVec.add_assoc, BitVec.reduceAdd] at h1 h2
-    rw [h1, Carbon.sepConj_assoc, ← h2]
+    rw [h1, AtomSep.sepConj_assoc, ← h2]
   rw [hsplit]
   exact Entails.rfl
 
@@ -155,13 +155,7 @@ theorem protocolAddressOwn_to_cliAddressOwn (block : BitVec 64 → Nat → SepPr
       ⌜rb'.x0 = if pkA == pkB then 1#64 else 0#64⌝ ∗
       PublicKeyAt ptrA dqA pkA ∗ PublicKeyAt ptrB dqB pkB }
 
-@[simp] theorem publicKeyEqSpec_frameX16 (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac)
-    (pkA pkB : PublicKey) : (publicKeyEqSpec ptrA ptrB dqA dqB pkA pkB).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem publicKeyEqSpec_frameX30 (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac)
-    (pkA pkB : PublicKey) : (publicKeyEqSpec ptrA ptrB dqA dqB pkA pkB).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames publicKeyEqSpec
 
 /-- `PublicKey::deserialize` (`rfl`-aligned with `Protocol.CoreCurve.publicKeyDeserializeSpec`). -/
 @[expose] def publicKeyDeserializeSpec (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac)
@@ -174,13 +168,7 @@ theorem protocolAddressOwn_to_cliAddressOwn (block : BitVec 64 → Nat → SepPr
     post := fun _ _ =>
       ptsTo slicePtr dqSlice bs ∗ CurvePubKeyResultOwn sretPtr .full (PublicKey.deserialize bs) }
 
-@[simp] theorem publicKeyDeserializeSpec_frameX16 (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) : (publicKeyDeserializeSpec sretPtr slicePtr dq bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem publicKeyDeserializeSpec_frameX30 (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) : (publicKeyDeserializeSpec sretPtr slicePtr dq bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames publicKeyDeserializeSpec
 
 /-- `PublicKey::serialize` (`rfl`-aligned with `Protocol.CoreCurve.publicKeySerializeSpec`). -/
 @[expose] def publicKeySerializeSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -195,15 +183,7 @@ theorem protocolAddressOwn_to_cliAddressOwn (block : BitVec 64 → Nat → SepPr
       BoxSliceRegsOwn m.Block rb'.x0 rb'.x1 pk.serialize ∗
       m.Heap (physAvail - mallocPhysCost 33) (slotsAvail - mallocSlotsCost 33) }
 
-@[simp] theorem publicKeySerializeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (pkPtr : BitVec 64) (dqPk : Dfrac) (pk : PublicKey) (pa sa : Nat) :
-    (publicKeySerializeSpec m pkPtr dqPk pk pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem publicKeySerializeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (pkPtr : BitVec 64) (dqPk : Dfrac) (pk : PublicKey) (pa sa : Nat) :
-    (publicKeySerializeSpec m pkPtr dqPk pk pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames publicKeySerializeSpec
 
 /-- `PublicKey::verify_signature(pk @ x0, msg @ x1/x2, sig @ x3/x4) -> bool`. -/
 @[expose] def publicKeyVerifySigSpec
@@ -225,21 +205,7 @@ theorem protocolAddressOwn_to_cliAddressOwn (block : BitVec 64 → Nat → SepPr
     PublicKeyAt pkPtr dqPk pk ∗ ptsTo msgPtr dqMsg msgBs ∗ ptsTo sigPtr dqSig sigBs ∗
     heap pa sa
 
-@[simp] theorem publicKeyVerifySigSpec_frameX16
-    (sigVerify : PublicKey → List (BitVec 8) → List (BitVec 8) → Bool)
-    (heap : Nat → Nat → SepProp)
-    (pkPtr msgPtr sigPtr : BitVec 64) (dqPk dqMsg dqSig : Dfrac)
-    (pk : PublicKey) (msgBs sigBs : List (BitVec 8)) (pa sa sn : Nat) :
-    (publicKeyVerifySigSpec sigVerify heap pkPtr msgPtr sigPtr dqPk dqMsg dqSig pk msgBs sigBs pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem publicKeyVerifySigSpec_frameX30
-    (sigVerify : PublicKey → List (BitVec 8) → List (BitVec 8) → Bool)
-    (heap : Nat → Nat → SepProp)
-    (pkPtr msgPtr sigPtr : BitVec 64) (dqPk dqMsg dqSig : Dfrac)
-    (pk : PublicKey) (msgBs sigBs : List (BitVec 8)) (pa sa sn : Nat) :
-    (publicKeyVerifySigSpec sigVerify heap pkPtr msgPtr sigPtr dqPk dqMsg dqSig pk msgBs sigBs pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames publicKeyVerifySigSpec
 
 /-- `curve25519::PrivateKey::derive_public_key_bytes(skPtr @ x0, sretPtr @ x8 : 32 B)`. -/
 @[expose] def privateKeyDerivePubBytesSpec (sretPtr skPtr : BitVec 64) (dqSk : Dfrac)
@@ -252,15 +218,7 @@ theorem protocolAddressOwn_to_cliAddressOwn (block : BitVec 64 → Nat → SepPr
   post := fun _ _ =>
     ptsTo sretPtr .full (x25519Pubkey skBs) ∗ ptsTo skPtr dqSk skBs
 
-@[simp] theorem privateKeyDerivePubBytesSpec_frameX16 (sretPtr skPtr : BitVec 64) (dqSk : Dfrac)
-    (skBs : List (BitVec 8)) (sn : Nat) :
-    (privateKeyDerivePubBytesSpec sretPtr skPtr dqSk skBs sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem privateKeyDerivePubBytesSpec_frameX30 (sretPtr skPtr : BitVec 64) (dqSk : Dfrac)
-    (skBs : List (BitVec 8)) (sn : Nat) :
-    (privateKeyDerivePubBytesSpec sretPtr skPtr dqSk skBs sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames privateKeyDerivePubBytesSpec
 
 /-- `PrivateKey::calculate_agreement` (`rfl`-aligned with `Protocol.CoreCurve.privateKeyCalculateAgreementSpec`). -/
 @[expose] def privateKeyCalculateAgreementSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -276,17 +234,7 @@ theorem protocolAddressOwn_to_cliAddressOwn (block : BitVec 64 → Nat → SepPr
       PrivateKeyAt skPtr dqSk sk ∗ PublicKeyAt pkPtr dqPk pk ∗
       CurveAgreementResultOwn m.Heap m.Block physAvail slotsAvail sretPtr sk pk }
 
-@[simp] theorem privateKeyCalculateAgreementSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (sretPtr skPtr pkPtr : BitVec 64)
-    (dqSk dqPk : Dfrac) (sk : PrivateKey) (pk : PublicKey) (pa sa : Nat) :
-    (privateKeyCalculateAgreementSpec m sretPtr skPtr pkPtr dqSk dqPk sk pk pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem privateKeyCalculateAgreementSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (sretPtr skPtr pkPtr : BitVec 64)
-    (dqSk dqPk : Dfrac) (sk : PrivateKey) (pk : PublicKey) (pa sa : Nat) :
-    (privateKeyCalculateAgreementSpec m sretPtr skPtr pkPtr dqSk dqPk sk pk pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames privateKeyCalculateAgreementSpec
 
 /-- `<curve::KeyPair as KeyPairSerde>::from_public_and_private`
 (`rfl`-aligned with `Protocol.CoreCurve.curveKeyPairSerdeFromPubPrivSpec`). -/
@@ -305,15 +253,7 @@ theorem protocolAddressOwn_to_cliAddressOwn (block : BitVec 64 → Nat → SepPr
       CurveKeyPairSerdeResultOwn block sretPtr .full (curveKeyPairDecode pubBs privBs) ∗
       ptsTo pubPtr dqPub pubBs ∗ ptsTo privPtr dqPriv privBs }
 
-@[simp] theorem curveKeyPairSerdeFromPubPrivSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr pubPtr privPtr : BitVec 64) (dqPub dqPriv : Dfrac) (pubBs privBs : List (BitVec 8)) :
-    (curveKeyPairSerdeFromPubPrivSpec block sretPtr pubPtr privPtr dqPub dqPriv pubBs privBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem curveKeyPairSerdeFromPubPrivSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr pubPtr privPtr : BitVec 64) (dqPub dqPriv : Dfrac) (pubBs privBs : List (BitVec 8)) :
-    (curveKeyPairSerdeFromPubPrivSpec block sretPtr pubPtr privPtr dqPub dqPriv pubBs privBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames curveKeyPairSerdeFromPubPrivSpec
 
 /-- Option form of `kem::KeyPair::from_public_and_private` (`rfl`-aligned with `Protocol.CoreKeysAddr`). -/
 @[expose] def kemKeyPairOpt (pubBs privBs : List (BitVec 8)) :
@@ -359,17 +299,7 @@ theorem protocolAddressOwn_to_cliAddressOwn (block : BitVec 64 → Nat → SepPr
     ptsTo pubPtr dqPub pubBs ∗ ptsTo privPtr dqPriv privBs ∗
     kemKeyPairHeapAfter m pubBs privBs physAvail slotsAvail
 
-@[simp] theorem kemKeyPairFromPubPrivSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (sretPtr pubPtr privPtr : BitVec 64)
-    (dqPub dqPriv : Dfrac) (pubBs privBs : List (BitVec 8)) (pa sa : Nat) :
-    (kemKeyPairFromPubPrivSpec m sretPtr pubPtr privPtr dqPub dqPriv pubBs privBs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kemKeyPairFromPubPrivSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (sretPtr pubPtr privPtr : BitVec 64)
-    (dqPub dqPriv : Dfrac) (pubBs privBs : List (BitVec 8)) (pa sa : Nat) :
-    (kemKeyPairFromPubPrivSpec m sretPtr pubPtr privPtr dqPub dqPriv pubBs privBs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kemKeyPairFromPubPrivSpec
 
 /-- `kem::Ciphertext::serialize` (`rfl`-aligned with `Protocol.CoreKeysAddr.kemCiphertextSerializeSpec`). -/
 @[expose] def kemCiphertextSerializeSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -385,17 +315,7 @@ theorem protocolAddressOwn_to_cliAddressOwn (block : BitVec 64 → Nat → SepPr
       BoxSliceRegsOwn m.Block rb'.x0 rb'.x1 (8#8 :: ct) ∗
       m.Heap (physAvail - mallocPhysCost 1569) (slotsAvail - mallocSlotsCost 1569) }
 
-@[simp] theorem kemCiphertextSerializeSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (dq : Dfrac)
-    (ct : List (BitVec 8)) (pa sa : Nat) :
-    (kemCiphertextSerializeSpec m selfPtr dq ct pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kemCiphertextSerializeSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (dq : Dfrac)
-    (ct : List (BitVec 8)) (pa sa : Nat) :
-    (kemCiphertextSerializeSpec m selfPtr dq ct pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kemCiphertextSerializeSpec
 
 /-- `IdentityKey::decode` (`rfl`-aligned with `Protocol.CoreKeysAddr.identityKeyDecodeSpec`). -/
 @[expose] def identityKeyDecodeSpec (block : BitVec 64 → Nat → SepProp)
@@ -409,15 +329,7 @@ theorem protocolAddressOwn_to_cliAddressOwn (block : BitVec 64 → Nat → SepPr
     ptsTo slicePtr dqSlice bs ∗
     ResultNeg2Own block 32 IdentityKeyAt sretPtr .full (decodeIdentityKey bs)
 
-@[simp] theorem identityKeyDecodeSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
-    (identityKeyDecodeSpec block sretPtr slicePtr dq bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem identityKeyDecodeSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
-    (identityKeyDecodeSpec block sretPtr slicePtr dq bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames identityKeyDecodeSpec
 
 /-- Pure `IdentityKey::is_same_account` (`rfl`-aligned with `Protocol.CoreKeysAddr.isSameAccountBool`). -/
 @[expose] def isSameAccountBool (ikA : IdentityKey) (nameA : List (BitVec 8))
@@ -442,21 +354,7 @@ theorem protocolAddressOwn_to_cliAddressOwn (block : BitVec 64 → Nat → SepPr
     IdentityKeyAt ikAPtr dqIkA ikA ∗ ProtocolAddressOwn block addrAPtr dqAddrA nameA devA ∗
     IdentityKeyAt ikBPtr dqIkB ikB ∗ ProtocolAddressOwn block addrBPtr dqAddrB nameB devB
 
-@[simp] theorem identityKeyIsSameAccountSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (ikAPtr addrAPtr ikBPtr addrBPtr : BitVec 64) (dqIkA dqAddrA dqIkB dqAddrB : Dfrac)
-    (ikA : IdentityKey) (nameA : List (BitVec 8)) (devA : BitVec 32)
-    (ikB : IdentityKey) (nameB : List (BitVec 8)) (devB : BitVec 32) :
-    (identityKeyIsSameAccountSpec block ikAPtr addrAPtr ikBPtr addrBPtr
-      dqIkA dqAddrA dqIkB dqAddrB ikA nameA devA ikB nameB devB).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem identityKeyIsSameAccountSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (ikAPtr addrAPtr ikBPtr addrBPtr : BitVec 64) (dqIkA dqAddrA dqIkB dqAddrB : Dfrac)
-    (ikA : IdentityKey) (nameA : List (BitVec 8)) (devA : BitVec 32)
-    (ikB : IdentityKey) (nameB : List (BitVec 8)) (devB : BitVec 32) :
-    (identityKeyIsSameAccountSpec block ikAPtr addrAPtr ikBPtr addrBPtr
-      dqIkA dqAddrA dqIkB dqAddrB ikA nameA devA ikB nameB devB).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames identityKeyIsSameAccountSpec
 
 /-- `PreKeyRecord::key_pair(recPtr @ x0, sretPtr @ x8 : 72 B)`. -/
 @[expose] def preKeyRecordKeyPairSpec (block : BitVec 64 → Nat → SepProp)
@@ -470,24 +368,16 @@ theorem protocolAddressOwn_to_cliAddressOwn (block : BitVec 64 → Nat → SepPr
     CurveKeyPairSerdeResultOwn block sretPtr .full (curveKeyPairDecode pubBs privBs) ∗
     PreKeyRecordOwn block recPtr dqRec pubBs privBs preKeyId
 
-@[simp] theorem preKeyRecordKeyPairSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr recPtr : BitVec 64) (dq : Dfrac) (pubBs privBs : List (BitVec 8))
-    (id : BitVec 32) (sn : Nat) :
-    (preKeyRecordKeyPairSpec block sretPtr recPtr dq pubBs privBs id sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem preKeyRecordKeyPairSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr recPtr : BitVec 64) (dq : Dfrac) (pubBs privBs : List (BitVec 8))
-    (id : BitVec 32) (sn : Nat) :
-    (preKeyRecordKeyPairSpec block sretPtr recPtr dq pubBs privBs id sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames preKeyRecordKeyPairSpec
 
 /-! ## 3. Wire Message (`SignalMessage` & `PreKeySignalMessage`) `AbiSpec`s -/
 
 /-- `SignalMessage::try_from(slice @ x0/x1, sret @ x8 : 120 B)`. -/
 @[expose] def signalMessageTryFromSpec (heap : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp) (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac)
-    (bs : List (BitVec 8)) (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
+    (bs : List (BitVec 8)) (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
+    (tryFromEval : List (BitVec 8) → Except SignalProtocolError SignalMessage :=
+      SignalMessage.tryFrom protoSignalCodec) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     ⌜rb.x8 = sretPtr ∧ rb.x0 = slicePtr ∧ rb.x1 = BitVec.ofNat 64 bs.length ∧
@@ -498,22 +388,34 @@ theorem protocolAddressOwn_to_cliAddressOwn (block : BitVec 64 → Nat → SepPr
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
-      (match SignalMessage.tryFrom protoSignalCodec bs with
+      (match tryFromEval bs with
        | .ok sm => SignalMessageOwn block sretPtr .full sm sm.addresses
        | .error err => SignalMessageResultOwn block sretPtr .full (.error err)) ∗
       ptsTo slicePtr dqSlice bs ∗ heap pa sa
 
-@[simp] theorem signalMessageTryFromSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (signalMessageTryFromSpec heap block sretPtr slicePtr dq bs pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames signalMessageTryFromSpec
 
-@[simp] theorem signalMessageTryFromSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (signalMessageTryFromSpec heap block sretPtr slicePtr dq bs pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+/-- Clean `SignalMessage.tryFrom` preserves the wire byte length. -/
+theorem signalMessageTryFrom_ser_len {bs : List (BitVec 8)} {sm : SignalMessage}
+    (h : SignalMessage.tryFrom protoSignalCodec bs = .ok sm) :
+    sm.serialized.length = bs.length := by
+  unfold SignalMessage.tryFrom at h
+  dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure,
+    throw, throwThe, MonadExceptOf.throw] at h
+  split at h; · cases h
+  split at h; · cases h
+  split at h; · cases h
+  split at h
+  · split at h
+    · split at h
+      · cases h
+      · split at h
+        · split at h
+          · injection h with h; subst h; rfl
+          · cases h
+        · cases h
+    · cases h
+  · cases h
 
 /-- `SignalMessage::verify_mac_with_addresses(sm @ x0, senderAddr @ x1, recipientAddr @ x2,
 senderIk @ x3, receiverIk @ x4, macKey @ x5/x6, sret @ x8 : 48 B)`. -/
@@ -524,7 +426,10 @@ senderIk @ x3, receiverIk @ x4, macKey @ x5/x6, sret @ x8 : 48 B)`. -/
     (sm : SignalMessage) (smAddrs : Option (List (BitVec 8)))
     (addrOwn : SepProp) (serializedAddrs : Option (List (BitVec 8)))
     (senderIk receiverIk : IdentityKey) (macKey : BitVec 256)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
+    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
+    (verifyMacEval : ShaCompress → SignalMessage → Option (List (BitVec 8)) →
+      IdentityKey → IdentityKey → BitVec 256 → Bool :=
+      fun F sm ser sIk rIk mk => sm.verifyMacWithAddresses F ser sIk rIk mk) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     ⌜rb.x8 = sretPtr ∧ rb.x0 = smPtr ∧
@@ -545,7 +450,7 @@ senderIk @ x3, receiverIk @ x4, macKey @ x5/x6, sret @ x8 : 48 B)`. -/
     ptsTo macKeyPtr dqMac (keyToBytes32 macKey) ∗
     heap physAvail slotsAvail
   post := fun _ _ =>
-    let ok := sm.verifyMacWithAddresses F serializedAddrs senderIk receiverIk macKey
+    let ok := verifyMacEval F sm serializedAddrs senderIk receiverIk macKey
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
       ResultNeg2AnyErrOwn block 1 (fun p d (b : Bool) => ptsToU8 p d (if b then 1#8 else 0#8))
@@ -557,25 +462,7 @@ senderIk @ x3, receiverIk @ x4, macKey @ x5/x6, sret @ x8 : 48 B)`. -/
       ptsTo macKeyPtr dqMac (keyToBytes32 macKey) ∗
       heap pa sa
 
-@[simp] theorem signalMessageVerifyMacSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr smPtr sAddr rAddr sIk rIk mPtr : BitVec 64) (dqSm dqS dqR dqM : Dfrac)
-    (sm : SignalMessage) (smA : Option (List (BitVec 8))) (addrOwn : SepProp)
-    (serA : Option (List (BitVec 8))) (sik rik : IdentityKey) (mk : BitVec 256)
-    (pa sa pn sln sn : Nat) :
-    (signalMessageVerifyMacSpec F heap block sretPtr smPtr sAddr rAddr sIk rIk mPtr
-      dqSm dqS dqR dqM sm smA addrOwn serA sik rik mk pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem signalMessageVerifyMacSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr smPtr sAddr rAddr sIk rIk mPtr : BitVec 64) (dqSm dqS dqR dqM : Dfrac)
-    (sm : SignalMessage) (smA : Option (List (BitVec 8))) (addrOwn : SepProp)
-    (serA : Option (List (BitVec 8))) (sik rik : IdentityKey) (mk : BitVec 256)
-    (pa sa pn sln sn : Nat) :
-    (signalMessageVerifyMacSpec F heap block sretPtr smPtr sAddr rAddr sIk rIk mPtr
-      dqSm dqS dqR dqM sm smA addrOwn serA sik rik mk pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames signalMessageVerifyMacSpec
 
 /-- `PreKeySignalMessage::try_from(slice @ x0/x1, sret @ x8 : 248 B)`. -/
 @[expose] def pksmTryFromSpec (heap : Nat → Nat → SepProp)
@@ -594,17 +481,7 @@ senderIk @ x3, receiverIk @ x4, macKey @ x5/x6, sret @ x8 : 48 B)`. -/
       PreKeySignalMessageOptOwn block sretPtr (pksmParse bs) ∗
       ptsTo slicePtr dqSlice bs ∗ heap pa sa
 
-@[simp] theorem pksmTryFromSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (pksmTryFromSpec heap block sretPtr slicePtr dq bs pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem pksmTryFromSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (pksmTryFromSpec heap block sretPtr slicePtr dq bs pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames pksmTryFromSpec
 
 @[expose] def optKyberLen : Option KyberPayload → Nat
   | none => 0
@@ -657,32 +534,6 @@ kyberOptPtr @ x5, baseKeyPtr @ x6, ikPtr @ x7, [sp] = smPtr, sret @ x8 : 248 B)`
       ptsToUninit smPtr 120 ∗
       heap pa sa
 
-@[simp] theorem pksmNewSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (pksmBuild : BitVec 8 → BitVec 32 → Option (BitVec 32) → BitVec 32 →
-      Option KyberPayload → PublicKey → IdentityKey → SignalMessage →
-      Except SignalProtocolError PreKeySignalMessage)
-    (sretPtr kyberOptPtr baseKeyPtr ikPtr smPtr : BitVec 64) (dqBk dqIk : Dfrac)
-    (ver : BitVec 8) (regId : BitVec 32) (opkId : Option (BitVec 32)) (spkId : BitVec 32)
-    (kyberOpt : Option KyberPayload) (baseKey : PublicKey) (ik : IdentityKey)
-    (sm : SignalMessage) (innerAddrs : Option (List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (pksmNewSpec heap block pksmBuild sretPtr kyberOptPtr baseKeyPtr ikPtr smPtr dqBk dqIk
-      ver regId opkId spkId kyberOpt baseKey ik sm innerAddrs pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem pksmNewSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (pksmBuild : BitVec 8 → BitVec 32 → Option (BitVec 32) → BitVec 32 →
-      Option KyberPayload → PublicKey → IdentityKey → SignalMessage →
-      Except SignalProtocolError PreKeySignalMessage)
-    (sretPtr kyberOptPtr baseKeyPtr ikPtr smPtr : BitVec 64) (dqBk dqIk : Dfrac)
-    (ver : BitVec 8) (regId : BitVec 32) (opkId : Option (BitVec 32)) (spkId : BitVec 32)
-    (kyberOpt : Option KyberPayload) (baseKey : PublicKey) (ik : IdentityKey)
-    (sm : SignalMessage) (innerAddrs : Option (List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (pksmNewSpec heap block pksmBuild sretPtr kyberOptPtr baseKeyPtr ikPtr smPtr dqBk dqIk
-      ver regId opkId spkId kyberOpt baseKey ik sm innerAddrs pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames pksmNewSpec
 
 end LibsignalBinary.Proofs.Cli.ExtDepsProtocol1

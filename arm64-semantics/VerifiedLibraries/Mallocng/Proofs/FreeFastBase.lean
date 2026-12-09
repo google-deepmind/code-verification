@@ -34,8 +34,8 @@ namespace VerifiedLibraries.Mallocng
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 /-! ## 1. 48-Byte Stack Frame (`FreeFrame`), Epilogue (`+0x280`), & `p == NULL` (`+0x00 -> +0x358`) -/
@@ -171,7 +171,7 @@ theorem step_free_epilogue_280 {onExit : ProcessOutcome → Prop}
   have hsp'_al : sp'.toNat % 16 = 0 := sp_sub48_aligned16 hsp0 hsp48
   have hsp_back : sp' + 48#64 = rb0.sp := by dsimp only [sp']; bv_omega
   have hrb : rb = { rb with sp := sp' } := by
-    rw [Carbon.MachineRegs.eta_eq rb, hf.sp_eq]
+    rw [AtomSep.MachineRegs.eta_eq rb, hf.sp_eq]
   rcases hf with ⟨_, hx22, hx23, hx24, hx25, hx26, hx27, hx28,
     hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩
   have hpre_eq :

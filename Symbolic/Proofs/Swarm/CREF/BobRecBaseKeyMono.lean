@@ -92,8 +92,7 @@ theorem bks_stored_of_getLocalState {p : Participant} {st : TRState} {i : Nat} {
 theorem sessionBaseKeys_eq_sbkOf {tr : ExecTrace} {i : Nat} {p : Participant} {st : TRState}
     (h : (tr.at? i : Option TRStEntry) = some ⟨⟨p, st⟩⟩) :
     sessionBaseKeys tr i = sbkOf tr (st.sessionInfo p) := by
-  unfold sessionBaseKeys DY.ExecTrace.getLocalStateAt
-    DY.Libsignal.Composed.Refinement.sessionHandshakeEvents sbkOf
+  unfold sessionBaseKeys DY.ExecTrace.getLocalStateAt DY.Libsignal.Composed.Refinement.sessionHandshakeEvents sbkOf
   rw [h, Option.map_some]
   dsimp only
   rw [List.filterMap_filterMap]
@@ -117,14 +116,12 @@ theorem sessionBaseKeys_eq_sbkOf {tr : ExecTrace} {i : Nat} {p : Participant} {s
         | some ev' => cases ev' <;> rfl
       · simp only [hs, ↓reduceIte]; rfl
 
-theorem sbkOf_mono {tr tr' : ExecTrace} (hle : tr ≤ tr') (s : SessionInfo) :
-    sbkOf tr s ⊆ sbkOf tr' s := by
+theorem sbkOf_mono {tr tr' : ExecTrace} (hle : tr ≤ tr') (s : SessionInfo) : sbkOf tr s ⊆ sbkOf tr' s := by
   intro ek hek
   unfold sbkOf at hek ⊢
   obtain ⟨i, hi, hfind⟩ := List.mem_filterMap.mp hek
   have hi' : i < tr.length := List.mem_range.mp hi
-  refine List.mem_filterMap.mpr
-    ⟨i, List.mem_range.mpr (Nat.lt_of_lt_of_le hi' (Trace.length_le tr tr' hle)), ?_⟩
+  refine List.mem_filterMap.mpr ⟨i, List.mem_range.mpr (Nat.lt_of_lt_of_le hi' (Trace.length_le tr tr' hle)), ?_⟩
   rw [bks_getEventAt_of_le ComposedEvent hle hi']
   rcases hev : tr.getEventAt ComposedEvent i with _ | ⟨s', d⟩ <;> rw [hev] at hfind
   · cases hfind
@@ -133,8 +130,7 @@ theorem sbkOf_mono {tr tr' : ExecTrace} (hle : tr ≤ tr') (s : SessionInfo) :
     · simp only [hs, ↓reduceIte] at hfind ⊢
       rcases hpq : tr.getEventAt PQXDH.PQXDHEvent d with _ | ev <;> rw [hpq] at hfind
       · cases hfind
-      · rw [bks_getEventAt_of_le PQXDH.PQXDHEvent hle
-          (bks_lt_length_of_getEventAt PQXDH.PQXDHEvent hpq), hpq]
+      · rw [bks_getEventAt_of_le PQXDH.PQXDHEvent hle (bks_lt_length_of_getEventAt PQXDH.PQXDHEvent hpq), hpq]
         exact hfind
     · simp only [hs, ↓reduceIte] at hfind
       cases hfind
@@ -164,8 +160,7 @@ theorem isCurrentSnapshot_of_le_of_lt {tr tr' : ExecTrace} (hle : tr ≤ tr') {i
     intro j hj
     have hj' := List.mem_range'_1.mp hj
     have hjlt : j < tr.length := by omega
-    have := h j (List.mem_range'_1.mpr
-      ⟨hj'.1, by have := Trace.length_le tr tr' hle; omega⟩)
+    have := h j (List.mem_range'_1.mpr ⟨hj'.1, by have := Trace.length_le tr tr' hle; omega⟩)
     rw [bks_at?_of_le hle hjlt] at this
     exact this
 
@@ -187,8 +182,7 @@ theorem isCurrentSnapshot_false_of_later {tr : ExecTrace} {i j : Nat} {p : Parti
 /-- Every Bob snapshot stored at index `≥ tr.length` in `tr'` shares `sessionInfo` with some
 current Bob snapshot in `tr`. -/
 @[expose] def NewBobSinfo (bob : Participant) (tr tr' : ExecTrace) : Prop :=
-  ∀ (j : Nat) (st : TRState), tr.length ≤ j →
-    (tr'.at? j : Option TRStEntry) = some ⟨⟨bob, st⟩⟩ →
+  ∀ (j : Nat) (st : TRState), tr.length ≤ j → (tr'.at? j : Option TRStEntry) = some ⟨⟨bob, st⟩⟩ →
     ∃ (k₀ : Nat) (st₀ : TRState), (tr.at? k₀ : Option TRStEntry) = some ⟨⟨bob, st₀⟩⟩ ∧
       isCurrentSnapshot tr k₀ = true ∧ st₀.sessionInfo bob = st.sessionInfo bob
 
@@ -207,8 +201,7 @@ theorem bobBaseKeyOn_ext {interpretation : ExternInterpretation} {S : OpaqueSymb
   have hat := bks_stored_of_getLocalState hst
   by_cases hk : k < tr.length
   · rw [bks_at?_of_le hle hk] at hat
-    obtain ⟨ek, hek, heq⟩ := h k st (bks_getLocalState_of_stored hat)
-      (isCurrentSnapshot_of_le_of_lt hle hk hcur)
+    obtain ⟨ek, hek, heq⟩ := h k st (bks_getLocalState_of_stored hat) (isCurrentSnapshot_of_le_of_lt hle hk hcur)
     exact ⟨ek, sessionBaseKeys_mono hle k hek, heq⟩
   · obtain ⟨k₀, st₀, hat₀, hcur₀, hs⟩ := hnew k st (Nat.le_of_not_lt hk) hat
     obtain ⟨ek, hek, heq⟩ := h k₀ st₀ (bks_getLocalState_of_stored hat₀) hcur₀
@@ -219,10 +212,8 @@ snapshot is a responder snapshot, at least one new Bob snapshot is stored at ind
 and every new Bob snapshot contains `ek` in `sessionBaseKeys`. -/
 theorem bobBaseKeyOn_start {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {bob : Participant} {tr tr' : ExecTrace} {ek : DY.Bytes}
-    (hrole : ∀ (i : Nat) (st : TRState), (tr'.at? i : Option TRStEntry) = some ⟨⟨bob, st⟩⟩ →
-      st.initiator = false)
-    (hex : ∃ (j : Nat) (st : TRState), tr.length ≤ j ∧
-      (tr'.at? j : Option TRStEntry) = some ⟨⟨bob, st⟩⟩)
+    (hrole : ∀ (i : Nat) (st : TRState), (tr'.at? i : Option TRStEntry) = some ⟨⟨bob, st⟩⟩ → st.initiator = false)
+    (hex : ∃ (j : Nat) (st : TRState), tr.length ≤ j ∧ (tr'.at? j : Option TRStEntry) = some ⟨⟨bob, st⟩⟩)
     (hnew : ∀ (j : Nat) (st : TRState), tr.length ≤ j →
       (tr'.at? j : Option TRStEntry) = some ⟨⟨bob, st⟩⟩ → ek ∈ sessionBaseKeys tr' j) :
     BobBaseKeyOn interpretation S g bob tr' (ecKey (gamma interpretation S g ek)) := by

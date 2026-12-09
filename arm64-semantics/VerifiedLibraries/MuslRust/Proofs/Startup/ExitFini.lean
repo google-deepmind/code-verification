@@ -35,8 +35,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- Persistent code, GOT, and read-only `.fini_array` table context for `libc_exit_finiAtom`. -/
 def libcExitFiniRustCtx (pl : LinkPlacement) (finiArrStart fnFini0 : BitVec 64) : SepProp :=
@@ -60,13 +60,7 @@ def libcExitFiniRustSpec (sFini : Nat) (QFini0 QFini1 : SepProp) : AbiSpec where
   pre := fun _ => QFini0
   post := fun _ _ => QFini1
 
-theorem libcExitFiniRustSpec_frameX16 (sFini : Nat) (QFini0 QFini1 : SepProp) :
-    (libcExitFiniRustSpec sFini QFini0 QFini1).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem libcExitFiniRustSpec_frameX30 (sFini : Nat) (QFini0 QFini1 : SepProp) :
-    (libcExitFiniRustSpec sFini QFini0 QFini1).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcExitFiniRustSpec
 
 private theorem sp_sub32_aligned_fini {sp : BitVec 64} (hsp : sp.toNat % 16 = 0)
     (hbound : 32 ≤ sp.toNat) :

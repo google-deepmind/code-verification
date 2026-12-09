@@ -39,13 +39,13 @@ public section
 namespace LibsignalBinary.Proofs.Cli.KeygenKeyPairGen
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk Dfrac Entails SepProp SepPersistent
   ptsTo ptsToU8 ptsToU128 ptsToUninit
   ptsTo_append ptsToUninit_add ptsTo_uninit_of_full
   pure_sepConj_intro_left sepConj_mono
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.Ratchet (clampScalar)
 open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder (
   x25519Pubkey_eq_edBasepoint
@@ -89,8 +89,8 @@ private theorem ptsTo_32_split_u128 (ptr : BitVec 64) (dq : Dfrac) {bs : List (B
   have hbs : bs = (bs.drop 0).take 16 ++ (bs.drop 16).take 16 := by
     simp only [List.drop_zero]
     rw [List.take_of_length_le hdrop_len, List.take_append_drop]
-  have h0 := Carbon.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega)
-  have h16 := Carbon.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 16) (by omega)
+  have h0 := AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega)
+  have h16 := AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 16) (by omega)
   have hlen0 : ((bs.drop 0).take 16).length = 16 := by simp [hlen]
   have happ := ptsTo_append (addr := ptr) (dq := dq)
     (bs1 := (bs.drop 0).take 16) (bs2 := (bs.drop 16).take 16) (by simp [hlen])
@@ -100,8 +100,8 @@ private theorem ptsTo_32_split_u128 (ptr : BitVec 64) (dq : Dfrac) {bs : List (B
 private theorem leBytes128_pair_of_len32 {bs : List (BitVec 8)} (hlen : bs.length = 32) :
     Arm64.leBytes128 (Arm64.word128OfBytesLE bs 0) ++
       Arm64.leBytes128 (Arm64.word128OfBytesLE bs 16) = bs := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by omega)]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]
   simp only [List.drop_zero]
   have hd : (bs.drop 16).length ≤ 16 := by simp [hlen]
   rw [List.take_of_length_le hd, List.take_append_drop]

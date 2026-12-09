@@ -1816,7 +1816,7 @@ private theorem queryTailN_clamp_exitsHT {S : Sig} {ι₀ : Type} {T : OracleSpe
 open Classical in
 /-- Clamped-answer `codeQueryN` touched bound: guards `A₀` (`sessWireAnsA`) while deserializing
 `clamp y` under `A₀ g x y` (`compFitsW` remains against `A`). -/
-private theorem codeQueryN_clamp_haltTouched_cap {S : Sig} {O : Ops S} {ι : Type}
+theorem codeQueryN_clamp_haltTouched_cap {S : Sig} {O : Ops S} {ι : Type}
     {T : OracleSpec ι} {I : Iface S T}
     [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
     [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
@@ -1836,8 +1836,8 @@ private theorem codeQueryN_clamp_haltTouched_cap {S : Sig} {O : Ops S} {ι : Typ
     (hSer : SerFOKT (spec := wireSpec I) w M enc p (o + 4) lS hb regX regC regQ KeepS
       (I.dom g) tS OutS)
     (hOutX : ∀ n ws, OutS n ws x →
-      ws.length = (packBits w (Computational.Proofs.WordRAM.Compile.QueryG.qEnc I g x)).length ∧
-      n = (Computational.Proofs.WordRAM.Compile.QueryG.qEnc I g x).length ∧
+      ws.length = (packBits w (BitCodec.encode (⟨g, x⟩ : Σ g' : I.Tag, (I.dom g').denote))).length ∧
+      n = (BitCodec.encode (⟨g, x⟩ : Σ g' : I.Tag, (I.dom g').denote)).length ∧
       ∃ rest, BitCodec.decode (α := Σ g' : I.Tag, (I.dom g').denote)
         ((ws.flatMap (wordBits w)).take n) = some (⟨g, x⟩, rest))
     (hG : AGuardTagHT P w M A₀ g p (o + (4 + lS) + 1) lG regQ regC regT tG)
@@ -1845,10 +1845,12 @@ private theorem codeQueryN_clamp_haltTouched_cap {S : Sig} {O : Ops S} {ι : Typ
     (hD : DesFOKNT (spec := wireSpec I) w M enc p (o + (4 + lS) + 1 + (lG + 4)) lD hb
       regC regQ regT regX KeepD (I.cod g) tD In)
     (hsplitN : ∀ y, A₀ g x y → ∃ bs, In bs (clamp x y) ∧ bs.length ≤ cap ∧
-      Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x y =
-        Computational.Proofs.WordRAM.Compile.QueryG.qEnc I g x ++ bs)
+      BitCodec.encode
+          (⟨⟨g, x⟩, y⟩ : Σ q : (Σ g' : I.Tag, (I.dom g').denote), (wireSpec I).Range q) =
+        BitCodec.encode (⟨g, x⟩ : Σ g' : I.Tag, (I.dom g').denote) ++ bs)
     (hL : ∀ y, A₀ g x y →
-      (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x y).length ≤ L x)
+      (BitCodec.encode
+        (⟨⟨g, x⟩, y⟩ : Σ q : (Σ g' : I.Tag, (I.dom g').denote), (wireSpec I).Range q)).length ≤ L x)
     (hmD : Monotone tD)
     (hY : 2 * tS x + L x + tG (L x) + tD cap + 12 ≤ Y) :
     BlockHaltTouchedWhere (spec := wireSpec I) P w M p o (lS + lG + lD + 12)
@@ -1958,19 +1960,23 @@ private theorem codeQueryN_clamp_haltTouched_cap {S : Sig} {O : Ops S} {ι : Typ
     (fun c a _ ⟨_, hQ, hC, hle, _⟩ _ ha0 => by
       have h1 := hL a ha0
       have h2 := packBits_length_le hw (aE a)
-      dsimp only [aE, qE] at h1 h2 hQ hC ⊢
+      dsimp only [aE, qE, Computational.Proofs.WordRAM.Compile.QueryG.aEnc,
+        Computational.Proofs.WordRAM.Compile.QueryG.qEnc] at h1 h2 hQ hC ⊢
       rw [hQ, ← packBits_length hw, hC]
       exact ⟨by omega, by omega⟩)
     (fun c a _ ⟨_, hQ, hC, hle, h0, hbhp, hfd, hF⟩ _ ha0 => by
       have h1 := hL a ha0
       have h2 := packBits_length_le hw (aE a)
       have h3 := hmD (hbsf a ha0).2.1
-      dsimp only [aE, qE] at h1 h2 hQ hC hle ⊢
+      dsimp only [aE, qE, Computational.Proofs.WordRAM.Compile.QueryG.aEnc,
+        Computational.Proofs.WordRAM.Compile.QueryG.qEnc] at h1 h2 hQ hC hle ⊢
       refine ⟨⟨⟨queryCfg_regs_outLen, ?_, ?_⟩, ?_, ?_, h0, ?_, ?_, ?_⟩, ?_⟩
       · rw [hne c a regC (by decide)]; exact wordsAt_writeWords _ _ _
       · rw [hne c a regC (by decide)]
         exact Computational.Proofs.WordRAM.Compile.Phase.fits_mono
-          (show c.data.regs regC + (packBits w (aE a)).length ≤ _ by dsimp only [aE, qE]; omega) hF
+          (show c.data.regs regC + (packBits w (aE a)).length ≤ _ by
+            dsimp only [aE, qE, Computational.Proofs.WordRAM.Compile.QueryG.aEnc,
+              Computational.Proofs.WordRAM.Compile.QueryG.qEnc]; omega) hF
       · rw [hne c a regQ (by decide)]; exact hQ
       · rw [hne c a regC (by decide), hne c a regHp (by decide)]; exact hC
       · rw [hne c a regHp (by decide)]; exact hbhp
@@ -1978,7 +1984,8 @@ private theorem codeQueryN_clamp_haltTouched_cap {S : Sig} {O : Ops S} {ι : Typ
       · rw [hne c a regC (by decide)]
         exact Computational.Proofs.WordRAM.Compile.Phase.fits_mono
           (show c.data.regs regC + (aE a).length + tD (bsf a).length ≤ _ by
-            dsimp only [aE, qE]; omega) hF
+            dsimp only [aE, qE, Computational.Proofs.WordRAM.Compile.QueryG.aEnc,
+              Computational.Proofs.WordRAM.Compile.QueryG.qEnc]; omega) hF
       · rw [hne c a regC (by decide)]; omega)
   let PreAll : RAMCfg numRegs → Prop := fun c =>
     FramePre w enc (.cons x ρ') offs hb dst room Y c ∧
@@ -2226,6 +2233,30 @@ theorem sessTag_primOKC_capNat65_HT {ℓ w cap capNat : ℕ} {Pt : Type} [BitCod
         (BitCodec.encode (⟨(g : J_re.Tag), x⟩ : Σ g' : J_re.Tag, (J_re.dom g').denote)) =
       some (⟨(g : J_re.Tag), x⟩, []) :=
     fun x => by simpa using lawful_wireBij_domCodec BR hLawful ⟨(g : J_re.Tag), x⟩ []
+  let tDesFn : ℕ → ℕ :=
+    if tyNoList (J_base.cod g) = true then
+      ndesTD65 (sLayPt ℓ Pt (J_base.cod g) hnt) w
+    else
+      ndesTD (sLayPt ℓ Pt (J_base.cod g) hnt) w
+  have htDesEq : tDesFn cap = tDes := by
+    dsimp only [tDesFn, tDes]; split_ifs <;> rfl
+  have htDesMono : Monotone tDesFn := by
+    dsimp only [tDesFn]; split_ifs
+    · exact ndesTD65_mono (sLayPt ℓ Pt (J_base.cod g) hnt) w
+    · exact ndesTD_mono (sLayPt ℓ Pt (J_base.cod g) hnt) w
+  have hDesAll : ∀ p o hb, BlockAt p o (sLayPtDesCodeCap w hw0 capNat (J_base.cod g) hnt o) →
+      DesFOKNT (spec := wireSpec J_re) w M (aEnc ℓ Pt) p o
+        (sLayPtDesLenCap w hw0 capNat (J_base.cod g) hnt) hb
+        regC regQ regT regX (· = regFp) (J_base.cod g) tDesFn
+        (fun bs v => ∃ y, bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (J_base.cod g) hnt) y ∧
+          Fits w bs.length ∧ v = clampNat capNat (J_base.cod g) hnt y) := by
+    intro p o hb hblk
+    dsimp only [tDesFn]
+    split_ifs with hnl
+    · exact sLayPt_desFOKNT_clamp65 (spec := wireSpec J_re) hw0 hcapNat hPt (J_base.cod g) ha hnl
+        M p o hb hblk
+    · exact sLayPt_desFOKNT_clamp (spec := wireSpec J_re) hw0 hcapNat hPt (J_base.cod g) ha
+        M p o hb hblk
   have hPrim : PrimOKC (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (I := J_re)
       w M (aEnc ℓ Pt) A
       (codeQueryN (nwSerCode S0 regX) (pqLenGuardBlk cap)
@@ -2236,99 +2267,52 @@ theorem sessTag_primOKC_capNat65_HT {ℓ w cap capNat : ℕ} {Pt : Type} [BitCod
       (fun x =>
         let Lx := (BitCodec.encode (B.toQ g x)).length + cap
         2 * (5 + S0.time x + 5) + Lx + 4 + tDes + 12) := by
-    by_cases hnl : tyNoList (J_base.cod g) = true
-    · dsimp only [tDes]; simp only [hnl, ↓reduceIte]
-      exact queryPrimOKN_clamp_cap
-        (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (I := J_re)
-        (A := A) (A₀ := sessWireAnsA hI cap) (capAns := fun _ => cap)
-        (KeepS := SerKeepN regQ) (KeepD := (· = regFp))
-        (OutS := fun n ws x => ws = packBits w (S0.bits x) ∧ n = (S0.bits x).length)
-        (In := fun bs v => ∃ y,
-          bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (J_base.cod g) hnt) y ∧
-          Fits w bs.length ∧ v = clampNat capNat (J_base.cod g) hnt y)
-        hw0 (g : J_re.Tag) (fun _ y => clampNat capNat (J_base.cod g) hnt y)
-        (fun x y hy =>
-          let ⟨hy0, _, hnl'⟩ := (hAg x y).mp hy
-          ⟨hy0, clampNat_eq_self (J_base.cod g) hnt y hnl'⟩)
-        (fun x y hy0 => by
-          refine (hAg x (clampNat capNat (J_base.cod g) hnt y)).mpr ⟨?_, ?_, ?_⟩
-          · dsimp only [sessWireAnsA] at hy0 ⊢
-            rw [hlayPt x (clampNat capNat (J_base.cod g) hnt y)]
-            rw [hlayPt x y] at hy0
-            exact le_trans (layEnc_clampNat_length_le (J_base.cod g) hnt y) hy0
-          · have hfit : Fits w (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (J_base.cod g) hnt) y).length := by
-              dsimp only [sessWireAnsA] at hy0; rw [hlayPt x y] at hy0; exact fits_mono hcap hy0
-            exact valFitsW_clampNat hcapNat (J_base.cod g) hnt y hfit
-          · exact natLeavesLt_clampNat capNat (J_base.cod g) hnt y)
-        (nwSerCode_length S0 regX) (pqLenGuardBlk_length cap)
-        (sLayPtDesCodeCap_length w hw0 capNat (J_base.cod g) hnt)
-        serKeepN_regFp_regQ rfl
-        (fun p o hb hblk => nwSer_serFOK hw0 regQ_ge13 S0 M p o hb regX hblk)
-        (fun n ws x ⟨hws, hn⟩ => by
-          change ws = packBits w (BitCodec.encode (B.toQ g x)) ∧
-            n = (BitCodec.encode (B.toQ g x)).length
-          rw [← hbits x]; exact ⟨hws, hn⟩)
-        hdec
-        (fun p o hblk => pqLenGuardBlk_sessWireAnsA_ok hw0 hcap hSplitW hI M p o hblk)
-        (fun p o hb hblk =>
-          (sLayPt_desFOKNT_clamp65 (spec := wireSpec J_re) hw0 hcapNat hPt (J_base.cod g) ha hnl
-            M p o hb hblk).1)
-        (fun x y hy0 =>
-          ⟨primAddAnsBits (B.toQ g x) (B.ansFwd g x y),
-            ⟨y, hlayPt x y, fits_mono hcap hy0, rfl⟩, hy0, sessWire_pair_split hSplitW hI g x y⟩)
-        (fun x y hy0 => by
-          have hsp := sessWire_pair_split hSplitW hI g x y
-          change (B.pairCodec.encode ⟨⟨g, x⟩, y⟩).length ≤
-            (BitCodec.encode (B.toQ g x)).length + cap
-          rw [hsp, List.length_append]; exact Nat.add_le_add_left hy0 _)
-        (fun _ _ _ => le_rfl)
-        (ndesTD65_mono (sLayPt ℓ Pt (J_base.cod g) hnt) w)
-    · dsimp only [tDes]; simp only [hnl, Bool.false_eq_true, ↓reduceIte]
-      exact queryPrimOKN_clamp_cap
-        (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (I := J_re)
-        (A := A) (A₀ := sessWireAnsA hI cap) (capAns := fun _ => cap)
-        (KeepS := SerKeepN regQ) (KeepD := (· = regFp))
-        (OutS := fun n ws x => ws = packBits w (S0.bits x) ∧ n = (S0.bits x).length)
-        (In := fun bs v => ∃ y,
-          bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (J_base.cod g) hnt) y ∧
-          Fits w bs.length ∧ v = clampNat capNat (J_base.cod g) hnt y)
-        hw0 (g : J_re.Tag) (fun _ y => clampNat capNat (J_base.cod g) hnt y)
-        (fun x y hy =>
-          let ⟨hy0, _, hnl'⟩ := (hAg x y).mp hy
-          ⟨hy0, clampNat_eq_self (J_base.cod g) hnt y hnl'⟩)
-        (fun x y hy0 => by
-          refine (hAg x (clampNat capNat (J_base.cod g) hnt y)).mpr ⟨?_, ?_, ?_⟩
-          · dsimp only [sessWireAnsA] at hy0 ⊢
-            rw [hlayPt x (clampNat capNat (J_base.cod g) hnt y)]
-            rw [hlayPt x y] at hy0
-            exact le_trans (layEnc_clampNat_length_le (J_base.cod g) hnt y) hy0
-          · have hfit : Fits w (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (J_base.cod g) hnt) y).length := by
-              dsimp only [sessWireAnsA] at hy0; rw [hlayPt x y] at hy0; exact fits_mono hcap hy0
-            exact valFitsW_clampNat hcapNat (J_base.cod g) hnt y hfit
-          · exact natLeavesLt_clampNat capNat (J_base.cod g) hnt y)
-        (nwSerCode_length S0 regX) (pqLenGuardBlk_length cap)
-        (sLayPtDesCodeCap_length w hw0 capNat (J_base.cod g) hnt)
-        serKeepN_regFp_regQ rfl
-        (fun p o hb hblk => nwSer_serFOK hw0 regQ_ge13 S0 M p o hb regX hblk)
-        (fun n ws x ⟨hws, hn⟩ => by
-          change ws = packBits w (BitCodec.encode (B.toQ g x)) ∧
-            n = (BitCodec.encode (B.toQ g x)).length
-          rw [← hbits x]; exact ⟨hws, hn⟩)
-        hdec
-        (fun p o hblk => pqLenGuardBlk_sessWireAnsA_ok hw0 hcap hSplitW hI M p o hblk)
-        (fun p o hb hblk =>
-          (sLayPt_desFOKNT_clamp (spec := wireSpec J_re) hw0 hcapNat hPt (J_base.cod g) ha
-            M p o hb hblk).1)
-        (fun x y hy0 =>
-          ⟨primAddAnsBits (B.toQ g x) (B.ansFwd g x y),
-            ⟨y, hlayPt x y, fits_mono hcap hy0, rfl⟩, hy0, sessWire_pair_split hSplitW hI g x y⟩)
-        (fun x y hy0 => by
-          have hsp := sessWire_pair_split hSplitW hI g x y
-          change (B.pairCodec.encode ⟨⟨g, x⟩, y⟩).length ≤
-            (BitCodec.encode (B.toQ g x)).length + cap
-          rw [hsp, List.length_append]; exact Nat.add_le_add_left hy0 _)
-        (fun _ _ _ => le_rfl)
-        (ndesTD_mono (sLayPt ℓ Pt (J_base.cod g) hnt) w)
+    rw [← htDesEq]
+    exact queryPrimOKN_clamp_cap
+      (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (I := J_re)
+      (A := A) (A₀ := sessWireAnsA hI cap) (capAns := fun _ => cap)
+      (KeepS := SerKeepN regQ) (KeepD := (· = regFp))
+      (OutS := fun n ws x => ws = packBits w (S0.bits x) ∧ n = (S0.bits x).length)
+      (In := fun bs v => ∃ y,
+        bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (J_base.cod g) hnt) y ∧
+        Fits w bs.length ∧ v = clampNat capNat (J_base.cod g) hnt y)
+      hw0 (g : J_re.Tag) (fun _ y => clampNat capNat (J_base.cod g) hnt y)
+      (fun x y hy =>
+        let ⟨hy0, _, hnl'⟩ := (hAg x y).mp hy
+        ⟨hy0, clampNat_eq_self (J_base.cod g) hnt y hnl'⟩)
+      (fun x y hy0 => by
+        refine (hAg x (clampNat capNat (J_base.cod g) hnt y)).mpr ⟨?_, ?_, ?_⟩
+        · change (primAddAnsBits (B.toQ g x) (B.ansFwd g x y)).length ≤ cap at hy0
+          change (primAddAnsBits (B.toQ g x) (B.ansFwd g x (clampNat capNat (J_base.cod g) hnt y))).length ≤ cap
+          erw [hlayPt x (clampNat capNat (J_base.cod g) hnt y)]
+          erw [hlayPt x y] at hy0
+          exact le_trans (layEnc_clampNat_length_le (J_base.cod g) hnt y) hy0
+        · have hfit : Fits w (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (J_base.cod g) hnt) y).length := by
+            change (primAddAnsBits (B.toQ g x) (B.ansFwd g x y)).length ≤ cap at hy0
+            erw [hlayPt x y] at hy0; exact fits_mono hcap hy0
+          exact valFitsW_clampNat hcapNat (J_base.cod g) hnt y hfit
+        · exact natLeavesLt_clampNat capNat (J_base.cod g) hnt y)
+      (nwSerCode_length S0 regX) (pqLenGuardBlk_length cap)
+      (sLayPtDesCodeCap_length w hw0 capNat (J_base.cod g) hnt)
+      serKeepN_regFp_regQ rfl
+      (fun p o hb hblk => nwSer_serFOK hw0 regQ_ge13 S0 M p o hb regX hblk)
+      (fun n ws x ⟨hws, hn⟩ => by
+        change ws = packBits w (BitCodec.encode (B.toQ g x)) ∧
+          n = (BitCodec.encode (B.toQ g x)).length
+        rw [← hbits x]; exact ⟨hws, hn⟩)
+      hdec
+      (fun p o hblk => pqLenGuardBlk_sessWireAnsA_ok hw0 hcap hSplitW hI M p o hblk)
+      (fun p o hb hblk => (hDesAll p o hb hblk).1)
+      (fun x y hy0 =>
+        ⟨primAddAnsBits (B.toQ g x) (B.ansFwd g x y),
+          ⟨y, hlayPt x y, fits_mono hcap hy0, rfl⟩, hy0, sessWire_pair_split hSplitW hI g x y⟩)
+      (fun x y hy0 => by
+        have hsp := sessWire_pair_split hSplitW hI g x y
+        change (B.pairCodec.encode ⟨⟨g, x⟩, y⟩).length ≤
+          (BitCodec.encode (B.toQ g x)).length + cap
+        rw [hsp, List.length_append]; exact Nat.add_le_add_left hy0 _)
+      (fun _ _ _ => le_rfl)
+      htDesMono
   refine PrimOKCHT.of_primOKC hPrim
     (fun Δ => ⟨fun ρ =>
       let Lx := (BitCodec.encode (B.toQ g (envHead ρ))).length + cap
@@ -2370,89 +2354,46 @@ theorem sessTag_primOKC_capNat65_HT {ℓ w cap capNat : ℕ} {Pt : Type} [BitCod
             hsp, List.length_append])
         hcap hBG (by decide) ⟨by decide, by decide⟩ ⟨by decide, by decide⟩
         ⟨by decide, by decide⟩ ⟨by decide, by decide⟩ ⟨by decide, by decide⟩ hPA
-    by_cases hnl : tyNoList (J_base.cod g) = true
-    · dsimp only [tDes]
-      simp only [hnl, ↓reduceIte]
-      exact codeQueryN_clamp_haltTouched_cap (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-        (I := J_re) (A := A) (A₀ := sessWireAnsA hI cap) (cap := cap) (KeepD := (· = regFp))
-        (L := fun z => (BitCodec.encode (B.toQ g z)).length + cap) (tG := fun _ => 4)
-        P hw0 (g : J_re.Tag) (fun _ y => clampNat capNat (J_base.cod g) hnt y)
-        (nwSerCode_length S0 regX) (pqLenGuardBlk_length cap)
-        (sLayPtDesCodeCap_length w hw0 capNat (J_base.cod g) hnt)
-        serKeepN_regFp_regQ rfl hroom hblk x ρ' _
-        (nwSer_serFOKT hw0 regQ_ge13 S0 hS0 M p (o + 4) hb regX hBS)
-        (fun n ws ⟨hws, hn⟩ => by
-          change ws = packBits w (S0.bits x) at hws
-          change n = (S0.bits x).length at hn
-          rw [hbits x] at hws hn
-          obtain ⟨_, -, he⟩ := packBits_spec hw0
-            (Computational.Proofs.WordRAM.Compile.QueryG.qEnc J_re (g : J_re.Tag) x)
-          refine ⟨congrArg List.length hws, hn, [], ?_⟩
-          rw [hws, hn]
-          change BitCodec.decode (α := Σ g' : J_re.Tag, (J_re.dom g').denote)
-              (((packBits w (Computational.Proofs.WordRAM.Compile.QueryG.qEnc J_re (g : J_re.Tag) x)).flatMap
-                (wordBits w)).take
-                (Computational.Proofs.WordRAM.Compile.QueryG.qEnc J_re (g : J_re.Tag) x).length) = _
-          rw [he]
-          simpa using hdec x)
-        hGuard₀
-        (sLayPt_desFOKNT_clamp65 hw0 hcapNat hPt (J_base.cod g) ha hnl M p _ hb hBD)
-        (fun y hy0 =>
-          ⟨primAddAnsBits (B.toQ g x) (B.ansFwd g x y),
-           ⟨y, hlayPt x y, fits_mono hcap hy0, rfl⟩,
-           hy0,
-           sessWire_pair_split (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-             (decT := decT) (lam := lam) hSplitW hI g x y⟩)
-        (fun y hy0 => by
-          have hsp := sessWire_pair_split (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) hSplitW hI g x y
-          change (B.pairCodec.encode ⟨⟨g, x⟩, y⟩).length ≤
-            (BitCodec.encode (B.toQ g x)).length + cap
-          rw [hsp, List.length_append]
-          exact Nat.add_le_add_left hy0 _)
-        (ndesTD65_mono (sLayPt ℓ Pt (J_base.cod g) hnt) w)
-        le_rfl
-    · dsimp only [tDes]
-      simp only [hnl, Bool.false_eq_true, ↓reduceIte]
-      exact codeQueryN_clamp_haltTouched_cap (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-        (I := J_re) (A := A) (A₀ := sessWireAnsA hI cap) (cap := cap) (KeepD := (· = regFp))
-        (L := fun z => (BitCodec.encode (B.toQ g z)).length + cap) (tG := fun _ => 4)
-        P hw0 (g : J_re.Tag) (fun _ y => clampNat capNat (J_base.cod g) hnt y)
-        (nwSerCode_length S0 regX) (pqLenGuardBlk_length cap)
-        (sLayPtDesCodeCap_length w hw0 capNat (J_base.cod g) hnt)
-        serKeepN_regFp_regQ rfl hroom hblk x ρ' _
-        (nwSer_serFOKT hw0 regQ_ge13 S0 hS0 M p (o + 4) hb regX hBS)
-        (fun n ws ⟨hws, hn⟩ => by
-          change ws = packBits w (S0.bits x) at hws
-          change n = (S0.bits x).length at hn
-          rw [hbits x] at hws hn
-          obtain ⟨_, -, he⟩ := packBits_spec hw0
-            (Computational.Proofs.WordRAM.Compile.QueryG.qEnc J_re (g : J_re.Tag) x)
-          refine ⟨congrArg List.length hws, hn, [], ?_⟩
-          rw [hws, hn]
-          change BitCodec.decode (α := Σ g' : J_re.Tag, (J_re.dom g').denote)
-              (((packBits w (Computational.Proofs.WordRAM.Compile.QueryG.qEnc J_re (g : J_re.Tag) x)).flatMap
-                (wordBits w)).take
-                (Computational.Proofs.WordRAM.Compile.QueryG.qEnc J_re (g : J_re.Tag) x).length) = _
-          rw [he]
-          simpa using hdec x)
-        hGuard₀
-        (sLayPt_desFOKNT_clamp hw0 hcapNat hPt (J_base.cod g) ha M p _ hb hBD)
-        (fun y hy0 =>
-          ⟨primAddAnsBits (B.toQ g x) (B.ansFwd g x y),
-           ⟨y, hlayPt x y, fits_mono hcap hy0, rfl⟩,
-           hy0,
-           sessWire_pair_split (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-             (decT := decT) (lam := lam) hSplitW hI g x y⟩)
-        (fun y hy0 => by
-          have hsp := sessWire_pair_split (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) hSplitW hI g x y
-          change (B.pairCodec.encode ⟨⟨g, x⟩, y⟩).length ≤
-            (BitCodec.encode (B.toQ g x)).length + cap
-          rw [hsp, List.length_append]
-          exact Nat.add_le_add_left hy0 _)
-        (ndesTD_mono (sLayPt ℓ Pt (J_base.cod g) hnt) w)
-        le_rfl
+    exact codeQueryN_clamp_haltTouched_cap (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      (I := J_re) (A := A) (A₀ := sessWireAnsA hI cap) (cap := cap) (KeepD := (· = regFp))
+      (L := fun z => (BitCodec.encode (B.toQ g z)).length + cap) (tG := fun _ => 4)
+      P hw0 (g : J_re.Tag) (fun _ y => clampNat capNat (J_base.cod g) hnt y)
+      (nwSerCode_length S0 regX) (pqLenGuardBlk_length cap)
+      (sLayPtDesCodeCap_length w hw0 capNat (J_base.cod g) hnt)
+      serKeepN_regFp_regQ rfl hroom hblk x ρ' _
+      (nwSer_serFOKT hw0 regQ_ge13 S0 hS0 M p (o + 4) hb regX hBS)
+      (fun n ws ⟨hws, hn⟩ => by
+        change ws = packBits w (S0.bits x) at hws
+        change n = (S0.bits x).length at hn
+        rw [hbits x] at hws hn
+        obtain ⟨_, -, he⟩ := packBits_spec hw0
+          (BitCodec.encode (⟨(g : J_re.Tag), x⟩ : Σ g' : J_re.Tag, (J_re.dom g').denote))
+        refine ⟨congrArg List.length hws, hn, [], ?_⟩
+        rw [hws, hn]
+        change BitCodec.decode (α := Σ g' : J_re.Tag, (J_re.dom g').denote)
+            (((packBits w (BitCodec.encode (⟨(g : J_re.Tag), x⟩ :
+              Σ g' : J_re.Tag, (J_re.dom g').denote))).flatMap (wordBits w)).take
+              (BitCodec.encode (⟨(g : J_re.Tag), x⟩ :
+                Σ g' : J_re.Tag, (J_re.dom g').denote)).length) = _
+        rw [he]
+        simpa using hdec x)
+      hGuard₀
+      (hDesAll p _ hb hBD)
+      (fun y hy0 =>
+        ⟨primAddAnsBits (B.toQ g x) (B.ansFwd g x y),
+         ⟨y, hlayPt x y, fits_mono hcap hy0, rfl⟩,
+         hy0,
+         sessWire_pair_split (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+           (decT := decT) (lam := lam) hSplitW hI g x y⟩)
+      (fun y hy0 => by
+        have hsp := sessWire_pair_split (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+          (decT := decT) (lam := lam) hSplitW hI g x y
+        change (B.pairCodec.encode ⟨⟨g, x⟩, y⟩).length ≤
+          (BitCodec.encode (B.toQ g x)).length + cap
+        rw [hsp, List.length_append]
+        exact Nat.add_le_add_left hy0 _)
+      htDesMono
+      (by rw [htDesEq]; exact le_rfl)
 
 private theorem exprOps_empty {S : Sig} {Γ : List (Ty S)} {t : Ty S}
     (e : Expr (emptyOps S) Γ t) : ExprOps (fun _ => False) e := by
@@ -2980,32 +2921,29 @@ theorem mkSessQueryCodeOfChal_opCap_okOnHT {ℓ w B : ℕ} {Pt : Type} [BitCodec
         (ptDecDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
         (fun _ y => (sLay_layEnc (.opt PtT) _ y).symm))
       (fun _ => Nat.le_add_left _ _)
-  · cases o with
-    | decEncCheck =>
-        exact PrimOKCHT.mono_time
-          (sessTag_primOKC_at_cap_HT (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) hw0 (hcapOp (.curve .decEncCheck)) hPt hLawful hSplitW hI M
-            (.inl ⟨.inl (.inr (.inr .decEncCheck)), h⟩) P
-            (fun x y => hAprim _ x y (.curve .decEncCheck) rfl)
-            (fun x y => hPAprim _ x y (.curve .decEncCheck) rfl) rfl rfl
-            (curveOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .decEncCheck)
-            (curveOpDomSer_t w regQ_ge13 [false] .decEncCheck)
-            (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .decEncCheck)
-            (fun _ y => (sLay_layEnc .bool _ y).symm))
-          (fun _ => Nat.le_add_left _ _)
-    | checkRatchetKeyOnCurve =>
-        exact PrimOKCHT.mono_time
-          (sessTag_primOKC_at_cap_HT (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) hw0 (hcapOp (.curve .checkRatchetKeyOnCurve)) hPt hLawful
-            hSplitW hI M
-            (.inl ⟨.inl (.inr (.inr .checkRatchetKeyOnCurve)), h⟩) P
-            (fun x y => hAprim _ x y (.curve .checkRatchetKeyOnCurve) rfl)
-            (fun x y => hPAprim _ x y (.curve .checkRatchetKeyOnCurve) rfl) rfl rfl
-            (curveOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
-            (curveOpDomSer_t w regQ_ge13 [false] .checkRatchetKeyOnCurve)
-            (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
-            (fun _ y => (sLay_layEnc .bool _ y).symm))
-          (fun _ => Nat.le_add_left _ _)
+  · rcases o with ⟨⟩ | ⟨⟩
+    · exact PrimOKCHT.mono_time
+        (sessTag_primOKC_at_cap_HT (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+          (decT := decT) (lam := lam) hw0 (hcapOp (.curve .decEncCheck)) hPt hLawful hSplitW hI M
+          (.inl ⟨.inl (.inr (.inr .decEncCheck)), h⟩) P
+          (fun x y => hAprim _ x y (.curve .decEncCheck) rfl)
+          (fun x y => hPAprim _ x y (.curve .decEncCheck) rfl) rfl rfl
+          (curveOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .decEncCheck)
+          (curveOpDomSer_t w regQ_ge13 [false] .decEncCheck)
+          (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .decEncCheck)
+          (fun _ y => (sLay_layEnc .bool _ y).symm))
+        (fun _ => Nat.le_add_left _ _)
+    · exact PrimOKCHT.mono_time
+        (sessTag_primOKC_at_cap_HT (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+          (decT := decT) (lam := lam) hw0 (hcapOp (.curve .checkRatchetKeyOnCurve)) hPt hLawful hSplitW hI M
+          (.inl ⟨.inl (.inr (.inr .checkRatchetKeyOnCurve)), h⟩) P
+          (fun x y => hAprim _ x y (.curve .checkRatchetKeyOnCurve) rfl)
+          (fun x y => hPAprim _ x y (.curve .checkRatchetKeyOnCurve) rfl) rfl rfl
+          (curveOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
+          (curveOpDomSer_t w regQ_ge13 [false] .checkRatchetKeyOnCurve)
+          (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
+          (fun _ y => (sLay_layEnc .bool _ y).symm))
+        (fun _ => Nat.le_add_left _ _)
   · have ho : spqrOpFlat o = true := hU
     dsimp only [reSampQC, mkSessQueryCodeOfChal_opCap, mkSessQueryCodeOfChal_cap,
       mkSessQueryCodeOfChal, sessOpOfBaseTag]
@@ -3095,78 +3033,41 @@ theorem mkSessQueryCodeAll_opCap_okOnHT {ℓ w B : ℕ} {Pt : Type} [BitCodec Pt
   intro f J_re BR
   let _ := BR.domCodec
   let _ := BR.pairCodec
-  rintro (⟨(((p | (⟨⟩ | o)) | o) | (⟨⟩ | o)) | o, h⟩ | (⟨s, h⟩ | g₀)) _
-  · exact nomatch h
-  · exact PrimOKCHT.mono_time
-      (sessTag_primOKC_at_cap_HT (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw0 (hcapOp .ptEnc) hPt hLawful hSplitW hI M
-        (.inl ⟨.inl (.inl (.inl (.inr (.inl .ptEncPk)))), h⟩) P
-        (fun x y => hAprim _ x y .ptEnc rfl) (fun x y => hPAprim _ x y .ptEnc rfl) rfl rfl
-        (ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-        (ptEncDomSer_t w regQ_ge13 [false])
-        (ptEncDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-        (fun _ y => (sLay_layEnc ReductionDsl.PK _ y).symm))
-      (fun _ => Nat.le_add_left _ _)
-  · exact PrimOKCHT.mono_time
-      (sessTag_primOKC_at_cap_HT (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw0 (hcapOp (.sym o)) hPt hLawful hSplitW hI M
-        (.inl ⟨.inl (.inl (.inl (.inr (.inr o)))), h⟩) P
-        (fun x y => hAprim _ x y (.sym o) rfl) (fun x y => hPAprim _ x y (.sym o) rfl)
-        (symCod_adm o) (by cases o <;> rfl)
-        (symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
-        (symOpDomSer_t w regQ_ge13 [false] o)
-        (symOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
-        (fun _ y => (symCod_layEnc o _ y).symm))
-      (fun _ => Nat.le_add_left _ _)
-  · exact PrimOKCHT.mono_time
-      (sessTag_primOKC_at_cap_HT (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw0 (hcapOp (.grp o)) hPt hLawful hSplitW hI M
-        (.inl ⟨.inl (.inl (.inr o)), h⟩) P
-        (fun x y => hAprim _ x y (.grp o) rfl) (fun x y => hPAprim _ x y (.grp o) rfl)
-        (grpCod_adm o) (by cases o <;> rfl)
-        (grpOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
-        (grpOpDomSer_t w regQ_ge13 [false] o)
-        (grpOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
-        (fun _ y => (grpCod_layEnc o _ y).symm))
-      (fun _ => Nat.le_add_left _ _)
-  · exact PrimOKCHT.mono_time
-      (sessTag_primOKC_at_cap_HT (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw0 (hcapOp .ptDec) hPt hLawful hSplitW hI M
-        (.inl ⟨.inl (.inr (.inl .ptDecPk)), h⟩) P
-        (fun x y => hAprim _ x y .ptDec rfl) (fun x y => hPAprim _ x y .ptDec rfl) rfl rfl
-        (ptDecDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-        (ptDecDomSer_t w regQ_ge13 [false])
-        (ptDecDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-        (fun _ y => (sLay_layEnc (.opt PtT) _ y).symm))
-      (fun _ => Nat.le_add_left _ _)
-  · cases o with
-    | decEncCheck =>
-        exact PrimOKCHT.mono_time
-          (sessTag_primOKC_at_cap_HT (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) hw0 (hcapOp (.curve .decEncCheck)) hPt hLawful hSplitW hI M
-            (.inl ⟨.inl (.inr (.inr .decEncCheck)), h⟩) P
-            (fun x y => hAprim _ x y (.curve .decEncCheck) rfl)
-            (fun x y => hPAprim _ x y (.curve .decEncCheck) rfl) rfl rfl
-            (curveOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .decEncCheck)
-            (curveOpDomSer_t w regQ_ge13 [false] .decEncCheck)
-            (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .decEncCheck)
-            (fun _ y => (sLay_layEnc .bool _ y).symm))
-          (fun _ => Nat.le_add_left _ _)
-    | checkRatchetKeyOnCurve =>
-        exact PrimOKCHT.mono_time
-          (sessTag_primOKC_at_cap_HT (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) hw0 (hcapOp (.curve .checkRatchetKeyOnCurve)) hPt hLawful
-            hSplitW hI M
-            (.inl ⟨.inl (.inr (.inr .checkRatchetKeyOnCurve)), h⟩) P
-            (fun x y => hAprim _ x y (.curve .checkRatchetKeyOnCurve) rfl)
-            (fun x y => hPAprim _ x y (.curve .checkRatchetKeyOnCurve) rfl) rfl rfl
-            (curveOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
-            (curveOpDomSer_t w regQ_ge13 [false] .checkRatchetKeyOnCurve)
-            (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
-            (fun _ y => (sLay_layEnc .bool _ y).symm))
-          (fun _ => Nat.le_add_left _ _)
-  · by_cases ho : spqrOpFlat o = true
+  have hFlat := mkSessQueryCodeOfChal_opCap_okOnHT (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (encT := encT) (decT := decT) (lam := lam) hw0 hcapOp hPt hLawful hSplitW hI P hAprim hPAprim
+    chalQC M hChal
+  have hFromFlat : ∀ g, sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) (I := I) g = true →
+      PrimOKCHT (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (I := J_re) P
+        w M (aEnc ℓ Pt) A
+        ((reSampQC f (mkSessQueryCodeAll_opCap hI w hw0 capOp chalQC)).gQ g)
+        ((reSampQC f (mkSessQueryCodeAll_opCap hI w hw0 capOp chalQC)).lQ g)
+        ((reSampQC f (mkSessQueryCodeAll_opCap hI w hw0 capOp chalQC)).rQ g)
+        (d := J_re.dom g) (u := J_re.cod g)
+        (fun _ => Comp.query (I := J_re) g (.var .zero))
+        (fun x => B * J_re.qCost g + (reSampQC f (mkSessQueryCodeAll_opCap hI w hw0 capOp chalQC)).XQ g x) := by
+    intro g hg
+    have hEq := hFlat g hg
+    rcases g with ⟨(((p | (⟨⟩ | o)) | o) | (⟨⟩ | o)) | o, h⟩ | (⟨s, h⟩ | g₀)
+    · exact nomatch h
     · dsimp only [reSampQC, mkSessQueryCodeAll_opCap, mkSessQueryCodeAll_cap, mkSessQueryCodeAll,
+        mkSessQueryCodeOfChal_opCap, mkSessQueryCodeOfChal_cap, mkSessQueryCodeOfChal] at hEq ⊢
+      exact hEq
+    · dsimp only [reSampQC, mkSessQueryCodeAll_opCap, mkSessQueryCodeAll_cap, mkSessQueryCodeAll,
+        mkSessQueryCodeOfChal_opCap, mkSessQueryCodeOfChal_cap, mkSessQueryCodeOfChal] at hEq ⊢
+      exact hEq
+    · dsimp only [reSampQC, mkSessQueryCodeAll_opCap, mkSessQueryCodeAll_cap, mkSessQueryCodeAll,
+        mkSessQueryCodeOfChal_opCap, mkSessQueryCodeOfChal_cap, mkSessQueryCodeOfChal] at hEq ⊢
+      exact hEq
+    · dsimp only [reSampQC, mkSessQueryCodeAll_opCap, mkSessQueryCodeAll_cap, mkSessQueryCodeAll,
+        mkSessQueryCodeOfChal_opCap, mkSessQueryCodeOfChal_cap, mkSessQueryCodeOfChal] at hEq ⊢
+      exact hEq
+    · rcases o with ⟨⟩ | ⟨⟩ <;> (
+        dsimp only [reSampQC, mkSessQueryCodeAll_opCap, mkSessQueryCodeAll_cap, mkSessQueryCodeAll,
+          mkSessQueryCodeOfChal_opCap, mkSessQueryCodeOfChal_cap, mkSessQueryCodeOfChal] at hEq ⊢
+        exact hEq)
+    · have ho : spqrOpFlat o = true := hg
+      dsimp only [reSampQC, mkSessQueryCodeAll_opCap, mkSessQueryCodeAll_cap, mkSessQueryCodeAll,
         sessOpOfBaseTag]
       simp only [ho, ↓reduceDIte]
       exact PrimOKCHT.mono_time
@@ -3180,8 +3081,31 @@ theorem mkSessQueryCodeAll_opCap_okOnHT {ℓ w B : ℕ} {Pt : Type} [BitCodec Pt
           (spqrFlatOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
           (fun _ y => (spqrCod_layEnc o _ y).symm))
         (fun _ => Nat.le_add_left _ _)
+    · rcases s with _ | _ | (_ | _ | _ | _)
+      · exact nomatch h
+      · exact nomatch h
+      · exact nomatch h
+      · exact nomatch h
+      · exact nomatch h
+      · dsimp only [reSampQC, mkSessQueryCodeAll_opCap, mkSessQueryCodeAll_cap, mkSessQueryCodeAll,
+          mkSessQueryCodeOfChal_opCap, mkSessQueryCodeOfChal_cap, mkSessQueryCodeOfChal] at hEq ⊢
+        exact hEq
+    · dsimp only [reSampQC, mkSessQueryCodeAll_opCap, mkSessQueryCodeAll_cap, mkSessQueryCodeAll,
+        mkSessQueryCodeOfChal_opCap, mkSessQueryCodeOfChal_cap, mkSessQueryCodeOfChal] at hEq ⊢
+      exact hEq
+  rintro g _
+  by_cases hg : sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) (I := I) g = true
+  · exact hFromFlat g hg
+  · rcases g with ⟨(((p | (⟨⟩ | o)) | o) | (⟨⟩ | o)) | o, h⟩ | (⟨s, h⟩ | g₀)
+    · exact nomatch h
+    · exact absurd rfl hg
+    · exact absurd rfl hg
+    · exact absurd rfl hg
+    · exact absurd rfl hg
+    · exact absurd rfl hg
     · have ho' : o = .spqrChainAddEpoch := by
-        cases o <;> first | rfl | exact absurd rfl ho
+        cases o <;> first | rfl | exact absurd rfl hg
       subst ho'
       exact PrimOKCHT.mono_time
         (sessTag_primOKC_at_cap_HT (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
@@ -3195,23 +3119,14 @@ theorem mkSessQueryCodeAll_opCap_okOnHT {ℓ w B : ℕ} {Pt : Type} [BitCodec Pt
           (spqrChainAddEpochDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
           (fun _ y => (spqrCod_layEnc .spqrChainAddEpoch _ y).symm))
         (fun _ => Nat.le_add_left _ _)
-  · rcases s with _ | _ | (_ | _ | _ | _)
-    · exact nomatch h
-    · exact nomatch h
-    · exact nomatch h
-    · exact nomatch h
-    · exact nomatch h
-    · exact PrimOKCHT.mono_time
-        (sessTag_primOKC_at_cap_HT (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) hw0 (hcapOp .samplePt) hPt hLawful hSplitW hI M
-          (.inr (.inl ⟨.base .pt, h⟩)) P
-          (fun x y => hAprim _ x y .samplePt rfl) (fun x y => hPAprim _ x y .samplePt rfl) rfl rfl
-          (samplePtDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-          (samplePtDomSer_t w regQ_ge13 [false])
-          (fun x => by cases x; exact samplePtDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] ())
-          (fun _ y => (sLay_layEnc PtT _ y).symm))
-        (fun _ => Nat.le_add_left _ _)
-  · exact hChal g₀
+    · rcases s with _ | _ | (_ | _ | _ | _)
+      · exact nomatch h
+      · exact nomatch h
+      · exact nomatch h
+      · exact nomatch h
+      · exact nomatch h
+      · exact absurd rfl hg
+    · exact absurd rfl hg
 
 end ClampedAndTightQueries
 

@@ -18,6 +18,7 @@ public import BugInjection.Proofs.Spec.SyntheticDhRatchetNoSendStep.RecvCleanExp
 public import BugInjection.Proofs.Spec.SyntheticDhRatchetNoSendStep.RecvMemoBobStart
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKeccak
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKyberLits
+import BugInjection.Proofs.Binary.NodesCommon
 import BugInjection.Proofs.Spec.Common.RealPrimsMemoInjGt
 import BugInjection.Proofs.Spec.Common443.CompRPreMemoSound
 import BugInjection.Proofs.Spec.RealPrims.CryptoEval
@@ -134,171 +135,14 @@ open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftNoOrd
 
 /-! ## 1. Single-Ghost `¬ MemoCollisionOn` for Call 3 (`dhEv3`) -/
 
-private theorem length_flatMap_cbc_block :
-    ∀ (cs : List CryptoGames.CBC.Block),
-      (cs.flatMap CryptoGames.CBC.blockToBytesLE).length = 16 * cs.length
-  | [] => rfl
-  | _ :: cs => by
-    have h16 : ∀ b, (CryptoGames.CBC.blockToBytesLE b).length = 16 := fun _ => by
-      simp [CryptoGames.CBC.blockToBytesLE]
-    simp only [List.flatMap_cons, List.length_append, h16,
-      length_flatMap_cbc_block cs, List.length_cons]
-    omega
+open BugInjection.Proofs.Binary.NodesCommon
+  (hasInfix hasInfix_of_isInfix nonRandom_assumedInjective_of_bounds
+   not_memoCollisionOn_send_of_rand)
 
-private theorem aesCbcEncrypt_length_mod16
-    (E : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
-    (k : CryptoGames.CBC.AesKey) (iv : CryptoGames.CBC.Block) (p : List (BitVec 8)) :
-    (CryptoGames.LibsignalSession.aesCbcEncrypt E k iv p).length % 16 = 0 := by
-  let vp : List.Vector (BitVec 8) p.length := ⟨p, rfl⟩
-  change ((CryptoGames.CBC.cbcEncrypt (E k) iv
-    (CryptoGames.CBC.pkcs7Blocks vp)).toList.flatMap
-    CryptoGames.CBC.blockToBytesLE).length % 16 = 0
-  rw [length_flatMap_cbc_block]
-  omega
-
-private theorem nonRandom_assumedInjective_real
-    {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {T : ExecTrace} {u sh : DY.Bytes} {v : HwBytes}
-    (hc : ExternContractsHoldCli i) (hReal : RealPrimsMatch i)
-    (hinj : assumedInjective u = true)
-    (hnot_known : ¬ u.AttackerKnows T)
-    (hrow : SymKemRowOK i S g T (u, sh, v))
-    (hss32 : ∀ x : DY.PQKem.SharedSecret.SubF DY.Bytes,
-      u = x.pack → (gamma i S g x.entropy).length = 32)
-    (hlen : GoodSendLen (gamma i S g u).length) :
-    ∃ rnd : DY.Random.Random DY.Bytes, u.view? DY.Random.Random = some rnd ∧ rnd.size ≠ 0 := by
-  obtain ⟨hgt8, hmod16, hne32, _, hne1568⟩ := hlen
-  rcases (assumedInjective_eq_true_iff u).mp hinj with
-    hrnd | hdhPk | hdh | hkdf | hsym | htrunc | hencap | hss
-  · exact hrnd
-  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hdhPk
-    rcases pack_of_view_eq_some hx with rfl
-    have hg : (gamma i S g x.pack).length = 32 := by
-      unfold gamma; rw [ms_pack_dhPk i S g x]
-      dsimp only [gDhPk, concretizeDhPk, node]; exact hc.1.x25519_public_key_length _
-    exact False.elim (hne32 hg)
-  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hdh
-    rcases pack_of_view_eq_some hx with rfl
-    have hg : (gamma i S g x.pack).length = 32 := by
-      unfold gamma; rw [ms_pack_dh i S g x]
-      dsimp only [gDh, concretizeDh, node]; exact hc.1.x25519_agreement_length _ _
-    exact False.elim (hne32 hg)
-  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hkdf
-    rcases pack_of_view_eq_some hx with rfl
-    have hg : (gamma i S g x.pack).length = 32 := by
-      unfold gamma; rw [ms_pack_kdf i S g x]
-      exact length_hmacWith_32 (sha256CompressFunction i) _ _
-    exact False.elim (hne32 hg)
-  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hsym
-    rcases pack_of_view_eq_some hx with rfl
-    have ⟨hk32, hiv16_le⟩ :
-        (gamma i S g x.key).length = 32 ∧ 16 ≤ (gamma i S g x.iv).length := by
-      rcases hrow.1 x rfl with hak | hlen_kv
-      · exact False.elim (hnot_known hak)
-      · exact hlen_kv
-    have hiv16 : ((gamma' i S g x.iv).bytes.take 16).length = 16 := by
-      change ((gamma i S g x.iv).take 16).length = 16
-      simp [Nat.min_eq_left hiv16_le]
-    have henc := hReal.2.1 (gamma' i S g x.msg).bytes (gamma' i S g x.key).bytes
-      ((gamma' i S g x.iv).bytes.take 16) hk32 hiv16
-    have hg : (gamma i S g x.pack).length % 16 = 0 := by
-      unfold gamma; rw [ms_pack_sym i S g x]
-      dsimp only [gSym0, concretizeSym, node]; rw [henc, Option.getD_some]
-      exact aesCbcEncrypt_length_mod16 _ _ _ _
-    exact False.elim (hmod16 hg)
-  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp htrunc
-    rcases pack_of_view_eq_some hx with rfl
-    have hg : (gamma i S g x.pack).length ≤ 8 := by
-      have htake : gamma i S g x.pack = (gamma i S g x.input).take 8 := by
-        unfold gamma; rw [ms_pack_trunc i S g x]; rfl
-      rw [htake]; exact List.length_take_le 8 _
-    omega
-  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hencap
-    rcases pack_of_view_eq_some hx with rfl
-    have hpk1568 : (gamma i S g x.pk).length = 1568 := by
-      rcases hrow.2.1 x rfl with hak | hpk
-      · exact False.elim (hnot_known hak)
-      · exact hpk
-    unfold gamma at hgt8 hne1568
-    rw [ms_pack_kemEncap i S g x] at hgt8 hne1568
-    dsimp only [gKemEncap, concretizeKemEncap] at hgt8 hne1568
-    split at hgt8
-    · rename_i h32
-      let pkV : List.Vector (BitVec 8) 1568 := ⟨(gamma' i S g x.pk).bytes, hpk1568⟩
-      let eV : List.Vector (BitVec 8) 32 := ⟨(gamma' i S g x.entropy).bytes, h32⟩
-      have henc := hReal.2.2.2.2.2.1 pkV eV
-      change i kyberEncapsSymbol
-        [(gamma' i S g x.pk).bytes, (gamma' i S g x.entropy).bytes] = some _ at henc
-      simp only [h32, ↓reduceIte, node, henc, Option.getD_some,
-        List.length_take, List.length_append, List.Vector.toList_length] at hne1568
-      exact False.elim (hne1568 (by decide))
-    · dsimp only [opaqueNode] at hgt8; cases hgt8
-  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hss
-    rcases pack_of_view_eq_some hx with rfl
-    have hpk1568 : (gamma i S g x.pk).length = 1568 := by
-      rcases hrow.2.2 x rfl with hak | hpk
-      · exact False.elim (hnot_known hak)
-      · exact hpk
-    have he32 : (gamma' i S g x.entropy).bytes.length = 32 := hss32 x rfl
-    let pkV : List.Vector (BitVec 8) 1568 := ⟨(gamma' i S g x.pk).bytes, hpk1568⟩
-    let eV : List.Vector (BitVec 8) 32 := ⟨(gamma' i S g x.entropy).bytes, he32⟩
-    have henc := hReal.2.2.2.2.2.1 pkV eV
-    change i kyberEncapsSymbol
-      [(gamma' i S g x.pk).bytes, (gamma' i S g x.entropy).bytes] = some _ at henc
-    have hg : (gamma i S g x.pack).length = 32 := by
-      unfold gamma; rw [ms_pack_kemSS i S g x]
-      dsimp only [gKemSS, concretizeKemSS]
-      simp only [he32, ↓reduceIte, node, henc, Option.getD_some,
-        Symbolic.BugInjection.Proofs.Common.RealPrimsMemoInjGt.realCliHooks_encaps_drop_length]
-    exact False.elim (hne32 hg)
-
-private def hasInfixDh (needle : HwBytes) : HwBytes → Bool
-  | [] => needle.isEmpty
-  | x :: xs => needle.isPrefixOf (x :: xs) || hasInfixDh needle xs
-
-private theorem isPrefixOf_of_isPrefix_dh :
-    ∀ {a b : HwBytes}, a <+: b → a.isPrefixOf b = true
-  | [], _, _ => rfl
-  | x :: xs, _, ⟨t, rfl⟩ => by
-    simp only [List.cons_append, List.isPrefixOf, beq_self_eq_true, Bool.true_and]
-    exact isPrefixOf_of_isPrefix_dh ⟨t, rfl⟩
-
-private theorem hasInfixDh_append_left {a : HwBytes} :
-    ∀ (s b : HwBytes), hasInfixDh a b = true → hasInfixDh a (s ++ b) = true
-  | [], _, h => h
-  | _ :: xs, b, h => by
-    simp only [List.cons_append, hasInfixDh, Bool.or_eq_true]
-    exact Or.inr (hasInfixDh_append_left xs b h)
-
-private theorem hasInfixDh_of_isInfix {a c : HwBytes} (h : a <:+: c) :
-    hasInfixDh a c = true := by
-  rcases h with ⟨s, t, rfl⟩
-  have hpre : hasInfixDh a (a ++ t) = true := by
-    cases a with
-    | nil => cases t <;> rfl
-    | cons x xs =>
-      simp only [List.cons_append, hasInfixDh, Bool.or_eq_true]
-      exact Or.inl (isPrefixOf_of_isPrefix_dh ⟨t, rfl⟩)
-  rw [List.append_assoc]
-  exact hasInfixDh_append_left s _ hpre
-
-private theorem dhEv3_good_len : GoodSendLen dhEv3.input.length := by decide +kernel
-
-private theorem dhEv3_no_infix_0 : hasInfixDh dhEv3.input dhEv0.coins = false := by decide +kernel
-private theorem dhEv3_no_infix_1 : hasInfixDh dhEv3.input dhEv1.coins = false := by decide +kernel
-private theorem dhEv3_no_infix_2 : hasInfixDh dhEv3.input dhEv2.coins = false := by decide +kernel
-
-private theorem setupRandomsAt_size_32_or_64_dh {r : ProtocolSetup} {p : Nat × Nat}
-    (hne : r.alice ≠ r.bob) (hp : p ∈ setupRandomsAt r) : p.2 = 32 ∨ p.2 = 64 := by
-  rw [Symbolic.Swarm.CREF.b1_setupRandomsAt_eq r hne] at hp
-  rcases List.mem_append.mp hp with hfixed | hopk
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hfixed
-    rcases hfixed with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  · split at hopk
-    · simp only [List.mem_singleton] at hopk
-      rcases hopk with rfl
-      exact Or.inl rfl
-    · cases hopk
+private theorem dhEv3_len_eq : dhEv3.input.length = 21 := by decide +kernel
+private theorem dhEv3_no_infix_0 : hasInfix dhEv3.input dhEv0.coins = false := by decide +kernel
+private theorem dhEv3_no_infix_1 : hasInfix dhEv3.input dhEv1.coins = false := by decide +kernel
+private theorem dhEv3_no_infix_2 : hasInfix dhEv3.input dhEv2.coins = false := by decide +kernel
 
 theorem not_memoCollisionOn_dhEv3_real
     (interp' : ExternInterpretation) (r0 : ProtocolSetup)
@@ -310,82 +154,21 @@ theorem not_memoCollisionOn_dhEv3_real
     ¬ MemoCollisionOn interp' r0 S g0 (fun u => u.AttackerKnows (runTrace r0 ss0))
         (runTrace r0 ss0) vis0 [randTerm (runTrace r0 ss0).length 32]
         [randTerm (runTrace r0 ss0).length 32] := by
-  have hlen_good : GoodSendLen dhEv3.input.length := dhEv3_good_len
-  have hno_infix : ∀ rEv, CliEvent.run rEv ∈ [.run dhEv0, .run dhEv1, .run dhEv2] →
-      ¬ (dhEv3.input <:+: rEv.coins) := by
-    intro rEv hrEv hinf
-    simp only [List.mem_cons, List.not_mem_nil, or_false, CliEvent.run.injEq] at hrEv
-    have ht := hasInfixDh_of_isInfix hinf
+  obtain ⟨⟨hcf, hc, hReal⟩, _, _⟩ := hfit
+  have hlen21 := dhEv3_len_eq
+  refine not_memoCollisionOn_send_of_rand hcf.1 hex (by omega) (fun rEv hrEv hinf => ?_) hpt
+    fun _ ht₀ u sh hmemo hinj hnk hgam hss32 => ?_
+  · simp only [List.mem_cons, List.not_mem_nil, or_false, CliEvent.run.injEq] at hrEv
+    have ht := hasInfix_of_isInfix hinf
     rcases hrEv with rfl | rfl | rfl
     · rw [dhEv3_no_infix_0] at ht; cases ht
     · rw [dhEv3_no_infix_1] at ht; cases ht
     · rw [dhEv3_no_infix_2] at ht; cases ht
-  obtain ⟨⟨hcf, hc, hReal⟩, _, _⟩ := hfit
-  have hwf := hcf.1
-  intro hmcol
-  let tr := runTrace r0 ss0
-  unfold MemoCollisionOn at hmcol
-  simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at hmcol
-  obtain ⟨x₁, hx₁_new, x₂, hx₂_terms, hsh_ne, _, hx₁_pts_imp, _, hbytes_eq⟩ := hmcol
-  have ⟨hmemo_pt, _⟩ := gamma'_randTerm_32 interp' S g0 tr.length
-  rw [hmemo_pt] at hx₁_new
-  rcases List.mem_singleton.mp hx₁_new with rfl
-  have hx₁_in_pts : randTerm tr.length 32 ∈ plaintextTerms vis0 ++ [randTerm tr.length 32] :=
-    List.mem_append_right _ (List.mem_singleton.mpr rfl)
-  obtain ⟨hx₂_not_pts, hx₂_inj, hx₂_not_known⟩ := hx₁_pts_imp hx₁_in_pts
-  have hx₂_bytes : x₂.2.2 = dhEv3.input := hbytes_eq.symm.trans hpt
-  have hx₂_in_pre :
-      x₂ ∈ (prefixTerms r0 tr vis0).flatMap (fun t => (gamma' interp' S g0 t).memo) := by
-    rcases List.mem_append.mp hx₂_terms with hpre | hnew
-    · exact hpre
-    · rw [hmemo_pt] at hnew
-      rcases List.mem_singleton.mp hnew with rfl
-      exact absurd rfl hsh_ne
-  obtain ⟨t₀, ht₀, hx₂_memo⟩ := List.mem_flatMap.mp hx₂_in_pre
-  rcases x₂ with ⟨u, sh, v⟩
-  dsimp only at hx₂_not_pts hx₂_inj hx₂_not_known hx₂_bytes
-  cases hx₂_bytes
-  have hrow := prefixTerms_symKemOK hwf hex ht₀ (u, sh, dhEv3.input) hx₂_memo
-  obtain ⟨hgam_u, hss32⟩ := memo_entry_inv interp' S g0 t₀ u sh dhEv3.input hx₂_memo
-  have hlen_u : GoodSendLen (gamma interp' S g0 u).length := hgam_u ▸ hlen_good
-  obtain ⟨rnd, hview, hsz_ne⟩ :=
-    nonRandom_assumedInjective_real hc hReal hx₂_inj hx₂_not_known hrow hss32 hlen_u
-  have hpack_u : u = rnd.pack := pack_of_view_eq_some hview
-  obtain ⟨hgam_rnd, hrnd_eq⟩ := gamma_randTerm_of_ne_zero interp' S g0 rnd hsz_ne
-  have hb_eq_σ : dhEv3.input = g0.σ rnd.timestamp rnd.size := by
-    rw [hgam_u, hpack_u, hgam_rnd]
-  have hu_eq_rand : u = randTerm rnd.timestamp rnd.size := hpack_u.trans hrnd_eq
-  have hNe : r0.alice ≠ r0.bob := hwf.1
-  have hrnd : RandAt tr rnd.timestamp rnd.size :=
-    prefixTerms_termRandAt hex ht₀ u sh dhEv3.input rnd hx₂_memo hview
-  by_cases hsetup : rnd.timestamp < (setupTrace r0).length
-  · have hrnd_s : RandAt (setupTrace r0) rnd.timestamp rnd.size :=
-      randAt_of_le_of_lt (runSteps_le ss0 _) hsetup hrnd
-    have hsetup_mem := randAt_setupTrace_mem_setupRandomsAt hNe hrnd_s
-    have hfresh_eq : g0.σ rnd.timestamp rnd.size = r0.fresh rnd.timestamp rnd.size :=
-      hex.1.1 (rnd.timestamp, rnd.size) hsetup_mem
-    have hfresh_b : dhEv3.input = r0.fresh rnd.timestamp rnd.size := hb_eq_σ.trans hfresh_eq
-    have hfresh_len : (r0.fresh rnd.timestamp rnd.size).length = rnd.size :=
-      hwf.2.1 (rnd.timestamp, rnd.size) hsetup_mem
-    have hlen_eq : dhEv3.input.length = rnd.size := by rw [hfresh_b, hfresh_len]
-    rcases setupRandomsAt_size_32_or_64_dh hNe hsetup_mem with h32 | h64
-    · exact hlen_good.2.2.1 (hlen_eq.trans h32)
-    · exact hlen_good.2.2.2.1 (hlen_eq.trans h64)
-  · rcases matchesEvents_coinDrawn_infix hsz_ne hex.2.2.2 (Nat.not_lt.mp hsetup) hrnd with
-      hpt_mem | ⟨v_rng, hv_mem, hv_kind, hsz32, hv_term⟩ |
-        ⟨rEv, hrEv_mem, p, hp_infix, v_rng, _, _, hv_lay, hv_terms, hbme⟩
-    · exact hx₂_not_pts (List.mem_append_left _ (hu_eq_rand ▸ hpt_mem))
-    · have hlen32 : (g0.σ rnd.timestamp rnd.size).length = rnd.size :=
-        hex.2.1.1 v_rng hv_mem hv_kind rnd.timestamp rnd.size hsz_ne hv_term
-      have hlen_eq : dhEv3.input.length = 32 := by rw [hb_eq_σ, hlen32, hsz32]
-      exact hlen_good.2.2.1 hlen_eq
-    · unfold BytesMatchEntry at hbme
-      rw [hv_lay, hv_terms] at hbme
-      dsimp only [List.map] at hbme
-      have hp_eq : gamma interp' S g0 (randTerm rnd.timestamp rnd.size) = p :=
-        List.head_eq_of_cons_eq hbme.2
-      have hb_eq_p : dhEv3.input = p := by rw [hgam_u, hu_eq_rand, hp_eq]
-      exact hno_infix rEv hrEv_mem (hb_eq_p ▸ hp_infix)
+  · have hrow := prefixTerms_symKemOK hcf.1 hex ht₀ (u, sh, dhEv3.input) hmemo
+    exact nonRandom_assumedInjective_of_bounds hc.1 hReal S g0 (runTrace r0 ss0) u hinj hnk hss32
+      hrow.1 hrow.2.1 hrow.2.2 (fun _ h_eq hle => by dsimp only at hle; rw [← h_eq, hgam] at hle; omega)
+      (by rw [hgam]; omega) (by rw [hgam]; omega) (by rw [hgam]; omega)
+      (fun ⟨_, hm⟩ => by rw [hgam, hlen21] at hm; omega)
 
 private theorem interp_kyberEncaps_row0_real {interp : ExternInterpretation}
     (hReal : RealPrimsMatch interp) :
@@ -654,7 +437,6 @@ private theorem dba_rand {interp : ExternInterpretation} {S : OpaqueSymbolSemant
   rcases hx with rfl
   refine ⟨hg ▸ mem_allBytesDh_of_id hid,
     fun _ => hg ▸ mem_injBytesDh_of_id hid (by rw [hop]; rfl) hne92, ?_⟩
-  change DhPkMatchOk (tRnd ts sz, tRnd ts sz, g.σ ts sz)
   rw [hg]
   exact dhPkMatchOk_of_id_ne hid (by rintro rfl; cases hop) (by rintro rfl; cases hop)
     (by rintro rfl; cases hop) (by rintro rfl; cases hop) (by rintro rfl; cases hop) _ _
@@ -679,7 +461,7 @@ private theorem dba_concat {interp : ExternInterpretation} {S : OpaqueSymbolSema
     · dsimp only [tCat] at hai
       change assumedInjective (DY.Concat.concat tl tr) = true at hai
       rw [ai_concat_eq] at hai; cases hai
-    · change DhPkMatchOk (_, _, (gamma' interp S g tl).bytes ++ (gamma' interp S g tr).bytes)
+    ·
       rw [hl.2.1, hr.2.1, hok.2]
       exact dhPkMatchOk_of_id_ne hid (by rintro rfl; cases hop) (by rintro rfl; cases hop)
         (by rintro rfl; cases hop) (by rintro rfl; cases hop) (by rintro rfl; cases hop) _ _
@@ -716,7 +498,6 @@ private theorem dba_dhPk {interp : ExternInterpretation} {S : OpaqueSymbolSemant
   · refine ⟨by dsimp only; rw [hsk.2.1, hi]; exact mem_allBytesDh_of_id hid,
       fun _ => by dsimp only; rw [hsk.2.1, hi]; exact mem_injBytesDh_of_id hid (by rw [hop]; rfl) hne92,
       ?_⟩
-    change DhPkMatchOk (tDhPk tsk, tDhPk (gamma' interp S g tsk).shape, _)
     rw [hsh, hsk.2.1, hi]
     exact dhPkMatchOk_dhPk_self hid tsk hself
   · exact hsk.2.2 x hxs
@@ -763,7 +544,6 @@ private theorem dba_dh_dhPk {interp : ExternInterpretation} {S : OpaqueSymbolSem
     · refine ⟨by dsimp only; rw [hsk2.2.1, hpk1.2.1, hi]; exact mem_allBytesDh_of_id hid,
         fun _ => by dsimp only; rw [hsk2.2.1, hpk1.2.1, hi]; exact mem_injBytesDh_of_id hid (by rw [hop]; rfl) hne92,
         ?_⟩
-      change DhPkMatchOk (_, _, _)
       rw [hsk2.2.1, hpk1.2.1, hi]
       exact dhPkMatchOk_of_id_ne hid (by rintro rfl; cases hop) (by rintro rfl; cases hop)
         (by rintro rfl; cases hop) (by rintro rfl; cases hop) (by rintro rfl; cases hop) _ _
@@ -786,7 +566,6 @@ private theorem dba_dh_dhPk {interp : ExternInterpretation} {S : OpaqueSymbolSem
     · refine ⟨by dsimp only; rw [hsk1.2.1, hpk2.2.1, hi]; exact mem_allBytesDh_of_id hid,
         fun _ => by dsimp only; rw [hsk1.2.1, hpk2.2.1, hi]; exact mem_injBytesDh_of_id hid (by rw [hop]; rfl) hne92,
         ?_⟩
-      change DhPkMatchOk (_, _, _)
       rw [hsk1.2.1, hpk2.2.1, hi]
       exact dhPkMatchOk_of_id_ne hid (by rintro rfl; cases hop) (by rintro rfl; cases hop)
         (by rintro rfl; cases hop) (by rintro rfl; cases hop) (by rintro rfl; cases hop) _ _
@@ -819,7 +598,6 @@ private theorem dba_kdf {interp : ExternInterpretation} {S : OpaqueSymbolSemanti
   · refine ⟨by dsimp only; rw [hsalt.2.1, hikm.2.1, hi]; exact mem_allBytesDh_of_id hid,
       fun _ => by dsimp only; rw [hsalt.2.1, hikm.2.1, hi]; exact mem_injBytesDh_of_id hid (by rw [hop]; rfl) hne92,
       ?_⟩
-    change DhPkMatchOk (_, _, _)
     rw [hsalt.2.1, hikm.2.1, hi]
     exact dhPkMatchOk_of_id_ne hid (by rintro rfl; cases hop) (by rintro rfl; cases hop)
       (by rintro rfl; cases hop) (by rintro rfl; cases hop) (by rintro rfl; cases hop) _ _
@@ -846,7 +624,6 @@ private theorem dba_trunc8 {interp : ExternInterpretation} {S : OpaqueSymbolSema
   · refine ⟨by dsimp only; rw [hinp.2.1, hok.2]; exact mem_allBytesDh_of_id hid,
       fun _ => by dsimp only; rw [hinp.2.1, hok.2]; exact mem_injBytesDh_of_id hid (by rw [hop]; rfl) hne92,
       ?_⟩
-    change DhPkMatchOk (_, _, _)
     rw [hinp.2.1, hok.2]
     exact dhPkMatchOk_of_id_ne hid (by rintro rfl; cases hop) (by rintro rfl; cases hop)
       (by rintro rfl; cases hop) (by rintro rfl; cases hop) (by rintro rfl; cases hop) _ _
@@ -898,7 +675,6 @@ private theorem dba_symEncPt {interp : ExternInterpretation} {S : OpaqueSymbolSe
   · refine ⟨by dsimp only; rw [hpt_b, hkey.2.1, hiv.2.1, hi]; exact mem_allBytesDh_of_id hid,
       fun _ => by dsimp only; rw [hpt_b, hkey.2.1, hiv.2.1, hi]; exact mem_injBytesDh_of_id hid (by rw [hop]; rfl) hne92,
       ?_⟩
-    change DhPkMatchOk (_, _, _)
     rw [hpt_b, hkey.2.1, hiv.2.1, hi]
     exact dhPkMatchOk_of_id_ne hid (by rintro rfl; cases hop) (by rintro rfl; cases hop)
       (by rintro rfl; cases hop) (by rintro rfl; cases hop) (by rintro rfl; cases hop) _ _
@@ -997,7 +773,6 @@ private theorem dba_kemEncap {interp : ExternInterpretation} {S : OpaqueSymbolSe
     · refine ⟨by dsimp only; rw [hi]; exact mem_allBytesDh_of_id hid,
         fun _ => by dsimp only; rw [hi]; exact mem_injBytesDh_of_id hid (by rw [hop]; rfl) hne92,
         ?_⟩
-      change DhPkMatchOk (_, _, _)
       rw [hi]
       exact dhPkMatchOk_of_id_ne hid (by rintro rfl; cases hop) (by rintro rfl; cases hop)
         (by rintro rfl; cases hop) (by rintro rfl; cases hop) (by rintro rfl; cases hop) _ _
@@ -1039,7 +814,6 @@ private theorem dba_kemSS {interp : ExternInterpretation} {S : OpaqueSymbolSeman
     · refine ⟨by dsimp only; rw [hi]; exact mem_allBytesDh_of_id hid,
         fun _ => by dsimp only; rw [hi]; exact mem_injBytesDh_of_id hid (by rw [hop]; rfl) hne92,
         ?_⟩
-      change DhPkMatchOk (_, _, _)
       rw [hi]
       exact dhPkMatchOk_of_id_ne hid (by rintro rfl; cases hop) (by rintro rfl; cases hop)
         (by rintro rfl; cases hop) (by rintro rfl; cases hop) (by rintro rfl; cases hop) _ _
@@ -1847,16 +1621,101 @@ private theorem memoInDag_proj {interp : ExternInterpretation} {S : OpaqueSymbol
       y.2.2 ∈ allBytesDh ∧ (assumedInjective y.1 = true → y.2.2 ∈ injBytesDh) :=
   fun y hy => ⟨(h y hy).1, (h y hy).2.1⟩
 
+private theorem dhEv2_cov_bundle
+    {interp' : ExternInterpretation} {r0 : ProtocolSetup} {S0 : OpaqueSymbolSemantics}
+    (hReal : RealPrimsMatch interp')
+    (ha : r0.alice = "alice") (hb : r0.bob = "bob") (hopk : r0.withOpk = false)
+    (hpqpk : S0.kemPk (bytesOf pqskBId) = bytesOf pqpkId)
+    (hck : spqrKeyBytes (S0.chainKey (bytesOf pqrInitId) [0#8] [1#8, 0#8, 0#8, 0#8]) = bytesOf pqKey0Id)
+    (hpqm : S0.sendMsg (S0.init (bytesOf pqrInitId) [0#8]) (dhEv1CoinsFast.take 64) = bytesOf pqMsg0Id) :
+    (∀ y ∈ ([(xClean 64).ek, (xClean 64).ct, (xClean 64).msg] ++ bobTrialTermsClean 64).flatMap
+        (fun t => (gamma' interp' S0 (gClean 64) t).memo),
+      y.2.2 ∈ allBytesDh ∧ (assumedInjective y.1 = true → y.2.2 ∈ injBytesDh) ∧ DhPkMatchOk y) ∧
+    (∀ t ∈ ((visClean2 64).filter (·.kind == .send)).flatMap (·.terms), MemoInDag interp' S0 (gClean 64) t) ∧
+    (∀ ls ∈ storedStates r0 (t6Clean 64),
+      (∀ p ∈ trStateProxyRoots ls,
+        ∀ y ∈ (gamma' interp' S0 (gClean 64) p).memo, y.2.2 ∈ allBytesDh ∧ DhPkMatchOk y) ∧
+      (gamma interp' S0 (gClean 64) (stateAnchorPair ls).1 ++
+       gamma interp' S0 (gClean 64) (stateAnchorPair ls).2) ∈ anchorSfxsDh) ∧
+    (∀ t ∈ storedSecrets (t6Clean 64),
+      ∀ y ∈ (gamma' interp' S0 (gClean 64) t).memo,
+        (y.2.2 ∈ allBytesDh ∨ ∃ sfx ∈ anchorSfxsDh, sfx <:+ y.2.2) ∧ DhPkMatchOk y) ∧
+    (∀ t ∈ plaintextTerms (visClean2 64), MemoInDag interp' S0 (gClean 64) t) := by
+  obtain ⟨hckey, hmkey, hiv, hmac, hout, hzckey, hzmkey, hziv, hzmac⟩ :=
+    dba_mk1_and_out hReal (S := S0) hpqpk hck hpqm
+  have hspqr0 : MemoInDag interp' S0 (gClean 64) stA0Pure.spqr :=
+    memoInDag_spqrInit (dba_keys_pqr hReal hpqpk).2.2 (dba_b00 interp' S0).2.2
+  have hpt31 := (memoInDag_plaintext (interp := interp') (S := S0) (g := gClean 64) (ts := 31) rfl).1
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro y hy; obtain ⟨t, ht, hmy⟩ := List.mem_flatMap.mp hy
+    dsimp only [bobTrialTermsClean, xClean,
+      Symbolic.BugInjection.Proofs.Common443.CompRFaithfulInner.encParsedMsg] at ht
+    rw [encWire_clean_eq, encOut_clean_eq, o1_eq, keys1_eq, stA0_eq, key0_eq] at ht
+    simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl
+    · exact (dba_ek hReal S0).2.2 y hmy
+    · exact (dba_ctKem hReal hpqpk).2.2 y hmy
+    · exact hout.2.2 y hmy
+    · exact (dba_keys_rk hReal hpqpk).2.2 y hmy
+    · exact (dba_keys_ck hReal hpqpk).2.2 y hmy
+    · exact (dba_keys_pqr hReal hpqpk).2.2 y hmy
+    · exact (dba_stA0_cks hReal hpqpk).2.2 y hmy
+    · exact (dba_nck0 hReal hpqpk).2.2 y hmy
+    · exact hzckey.2.2 y hmy
+    · exact hzmkey.2.2 y hmy
+    · exact hziv.2.2 y hmy
+    · exact hzmac.2.2 y hmy
+    · exact hckey.2.2 y hmy
+    · exact hmkey.2.2 y hmy
+    · exact hiv.2.2 y hmy
+    · exact hmac.2.2 y hmy
+    · exact hpt31 y hmy
+  · intro t ht; rw [sendTerms_visClean2, o1_eq] at ht
+    simp only [xClean, encOut_clean_eq, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl
+    · exact (dba_ek hReal S0).2.2
+    · exact (dba_ctKem hReal hpqpk).2.2
+    · exact hout.2.2
+  · intro ls hls; rw [storedStates_t6Clean ha hb hopk] at hls
+    dsimp only [storedStatesClean] at hls; simp only [List.mem_cons, List.not_mem_nil, or_false] at hls
+    rcases hls with rfl | rfl
+    · rw [stA0_eq]; exact trState_cov_clean hReal hpqpk rfl rfl rfl rfl rfl
+        (dba_stA0_cks hReal hpqpk).2.2 (Or.inl rfl) rfl rfl hspqr0 rfl
+    · unfold Symbolic.BugInjection.Proofs.Common443.Census443Defs.encSt
+      rw [HonestSession.t5_length, stA0_eq]
+      exact trState_cov_clean hReal hpqpk rfl rfl rfl rfl rfl (dba_nck0 hReal hpqpk).2.2 (Or.inr (Or.inl rfl)) rfl rfl
+        (memoInDag_spqrSendState hspqr0 (dba_coins32 interp' S0).2.2) rfl
+  · intro t ht; rw [storedSecrets_t6Clean] at ht
+    dsimp only [storedSecretsClean, Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux.pqSecretsList] at ht
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
+    have halice : ofByteArray "alice".toUTF8 ∈ allBytesDh := by
+      rw [ofByteArray_alice, ← bytesOfReal_eq_bytesOf (id := aliceLitId) (by decide)]
+      exact mem_allBytesDh_of_id (id := aliceLitId) (by decide)
+    have halice_ne32 : (ofByteArray "alice".toUTF8).length ≠ 32 := by rw [ofByteArray_alice]; decide
+    have hbob : ofByteArray "bob".toUTF8 ∈ allBytesDh := by
+      rw [ofByteArray_bob, ← bytesOfReal_eq_bytesOf (id := bobLitId) (by decide)]
+      exact mem_allBytesDh_of_id (id := bobLitId) (by decide)
+    have hbob_ne32 : (ofByteArray "bob".toUTF8).length ≠ 32 := by rw [ofByteArray_bob]; decide
+    rcases ht with rfl | rfl | rfl | rfl
+    · exact memo_serialize_pqxdh_cov _ halice halice_ne32 (dba_ikA interp' S0)
+        (by simp [anchorSfxsDh, anchorSfxsDhWith]) (by simp [anchorSfxsDh, anchorSfxsDhWith])
+    · exact memo_serialize_pqxdh_cov _ hbob hbob_ne32 (dba_ikB interp' S0)
+        (by simp [anchorSfxsDh, anchorSfxsDhWith]) (by simp [anchorSfxsDh, anchorSfxsDhWith])
+    · exact memo_serialize_pqxdh_cov _ hbob hbob_ne32 (dba_spkB interp' S0)
+        (by simp [anchorSfxsDh, anchorSfxsDhWith]) (by simp [anchorSfxsDh, anchorSfxsDhWith])
+    · exact memo_serialize_pqxdh_cov _ hbob hbob_ne32 (dba_pqskB interp' S0)
+        (by simp [anchorSfxsDh, anchorSfxsDhWith]) (by simp [anchorSfxsDh, anchorSfxsDhWith])
+  · intro t ht; rw [plaintextTerms_visClean2] at ht; rcases List.mem_singleton.mp ht with rfl; exact hpt31
+
 /-- Kernel-certified `ExtraLeavesDisjoint` for `DhRatchetNoSendStepCli` Call 2 (`dhEv2`). -/
 theorem extraLeavesDisjoint_dhEv2
     {interp' : ExternInterpretation} {r0 : ProtocolSetup} {S0 : OpaqueSymbolSemantics}
     (hReal : RealPrimsMatch interp')
     (ha : r0.alice = "alice") (hb : r0.bob = "bob") (hopk : r0.withOpk = false)
     (hpqpk : S0.kemPk (bytesOf pqskBId) = bytesOf pqpkId)
-    (hck : spqrKeyBytes (S0.chainKey (bytesOf pqrInitId) [0#8] [1#8, 0#8, 0#8, 0#8]) =
-      bytesOf pqKey0Id)
-    (hpqm : S0.sendMsg (S0.init (bytesOf pqrInitId) [0#8]) (dhEv1CoinsFast.take 64) =
-      bytesOf pqMsg0Id) :
+    (hck : spqrKeyBytes (S0.chainKey (bytesOf pqrInitId) [0#8] [1#8, 0#8, 0#8, 0#8]) = bytesOf pqKey0Id)
+    (hpqm : S0.sendMsg (S0.init (bytesOf pqrInitId) [0#8]) (dhEv1CoinsFast.take 64) = bytesOf pqMsg0Id) :
     ExtraLeavesDisjoint interp' r0 S0 (gClean 64)
       (runTrace r0 (ssClean2 64)) (visClean2 64)
       ([(xClean 64).ek, (xClean 64).ct, (xClean 64).msg] ++
@@ -1869,91 +1728,15 @@ theorem extraLeavesDisjoint_dhEv2
       (shiftExtraLeavesKg keygenSetup false) := by
   rw [runTrace_ssClean2 ha hb hopk, bobTrials_clean2 ha hb hopk (t6Clean 64),
       honestSaltsOf_ssClean2 ha hb hopk, bobTrialTerms_clean2]
-  obtain ⟨hckey, hmkey, hiv, hmac, hout, hzckey, hzmkey, hziv, hzmac⟩ :=
-    dba_mk1_and_out hReal (S := S0) hpqpk hck hpqm
-  refine extraLeavesDisjoint_of_bytesBool (allBytes := allBytesDh) (injBytes := injBytesDh)
-    (anchorSfxs := anchorSfxsDh) ?_ ?_ ?_ ?_ ?_ dh_extra_disjoint_bool
-  · intro y hy
-    obtain ⟨t, ht, hmy⟩ := List.mem_flatMap.mp hy
-    dsimp only [bobTrialTermsClean, xClean,
-      Symbolic.BugInjection.Proofs.Common443.CompRFaithfulInner.encParsedMsg] at ht
-    rw [encWire_clean_eq, encOut_clean_eq, o1_eq, keys1_eq, stA0_eq, key0_eq] at ht
-    simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl
-    · exact memoInDag_proj (dba_ek hReal S0).2.2 y hmy
-    · exact memoInDag_proj (dba_ctKem hReal hpqpk).2.2 y hmy
-    · exact memoInDag_proj hout.2.2 y hmy
-    · exact memoInDag_proj (dba_keys_rk hReal hpqpk).2.2 y hmy
-    · exact memoInDag_proj (dba_keys_ck hReal hpqpk).2.2 y hmy
-    · exact memoInDag_proj (dba_keys_pqr hReal hpqpk).2.2 y hmy
-    · exact memoInDag_proj (dba_stA0_cks hReal hpqpk).2.2 y hmy
-    · exact memoInDag_proj (dba_nck0 hReal hpqpk).2.2 y hmy
-    · exact memoInDag_proj hzckey.2.2 y hmy
-    · exact memoInDag_proj hzmkey.2.2 y hmy
-    · exact memoInDag_proj hziv.2.2 y hmy
-    · exact memoInDag_proj hzmac.2.2 y hmy
-    · exact memoInDag_proj hckey.2.2 y hmy
-    · exact memoInDag_proj hmkey.2.2 y hmy
-    · exact memoInDag_proj hiv.2.2 y hmy
-    · exact memoInDag_proj hmac.2.2 y hmy
-    · exact memoInDag_proj (memoInDag_plaintext (interp := interp') (S := S0) (g := gClean 64) (ts := 31) rfl).1 y hmy
-  · intro t ht y hmy
-    rw [sendTerms_visClean2, o1_eq] at ht
-    simp only [xClean, encOut_clean_eq, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl
-    · exact ((dba_ek hReal S0).2.2 y hmy).1
-    · exact ((dba_ctKem hReal hpqpk).2.2 y hmy).1
-    · exact (hout.2.2 y hmy).1
-  · intro ls hls
-    rw [storedStates_t6Clean ha hb hopk] at hls
-    dsimp only [storedStatesClean] at hls
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hls
-    have hspqr0 : MemoInDag interp' S0 (gClean 64) stA0Pure.spqr :=
-      memoInDag_spqrInit (dba_keys_pqr hReal hpqpk).2.2 (dba_b00 interp' S0).2.2
-    rcases hls with rfl | rfl
-    · rw [stA0_eq]
-      exact (fun h => ⟨fun p hp y hy => (h.1 p hp y hy).1, h.2⟩)
-        (trState_cov_clean hReal hpqpk rfl rfl rfl rfl rfl
-          (dba_stA0_cks hReal hpqpk).2.2 (Or.inl rfl) rfl rfl hspqr0 rfl)
-    · unfold Symbolic.BugInjection.Proofs.Common443.Census443Defs.encSt
-      rw [HonestSession.t5_length, stA0_eq]
-      exact (fun h => ⟨fun p hp y hy => (h.1 p hp y hy).1, h.2⟩)
-        (trState_cov_clean
-          (st := { stA0Pure with
-            cks := (kdfCk stA0Pure.cks).1, ns := stA0Pure.ns + 1,
-            spqr := (DY.Spqr.spqrSend stA0Pure.spqr (randTerm (31 + 1) 64)).1 })
-          hReal hpqpk rfl rfl rfl rfl rfl
-          (dba_nck0 hReal hpqpk).2.2 (Or.inr (Or.inl rfl)) rfl rfl
-          (memoInDag_spqrSendState hspqr0 (dba_coins32 interp' S0).2.2) rfl)
-  · intro t ht
-    rw [storedSecrets_t6Clean] at ht
-    dsimp only [storedSecretsClean,
-      Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux.pqSecretsList] at ht
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-    have halice : ofByteArray "alice".toUTF8 ∈ allBytesDh := by
-      rw [ofByteArray_alice, ← bytesOfReal_eq_bytesOf (id := aliceLitId) (by decide)]
-      exact mem_allBytesDh_of_id (id := aliceLitId) (by decide)
-    have halice_ne32 : (ofByteArray "alice".toUTF8).length ≠ 32 := by
-      rw [ofByteArray_alice]; decide
-    have hbob : ofByteArray "bob".toUTF8 ∈ allBytesDh := by
-      rw [ofByteArray_bob, ← bytesOfReal_eq_bytesOf (id := bobLitId) (by decide)]
-      exact mem_allBytesDh_of_id (id := bobLitId) (by decide)
-    have hbob_ne32 : (ofByteArray "bob".toUTF8).length ≠ 32 := by
-      rw [ofByteArray_bob]; decide
-    rcases ht with rfl | rfl | rfl | rfl
-    · exact fun y hy => (memo_serialize_pqxdh_cov _ halice halice_ne32 (dba_ikA interp' S0)
-        (by simp [anchorSfxsDh, anchorSfxsDhWith]) (by simp [anchorSfxsDh, anchorSfxsDhWith]) y hy).1
-    · exact fun y hy => (memo_serialize_pqxdh_cov _ hbob hbob_ne32 (dba_ikB interp' S0)
-        (by simp [anchorSfxsDh, anchorSfxsDhWith]) (by simp [anchorSfxsDh, anchorSfxsDhWith]) y hy).1
-    · exact fun y hy => (memo_serialize_pqxdh_cov _ hbob hbob_ne32 (dba_spkB interp' S0)
-        (by simp [anchorSfxsDh, anchorSfxsDhWith]) (by simp [anchorSfxsDh, anchorSfxsDhWith]) y hy).1
-    · exact fun y hy => (memo_serialize_pqxdh_cov _ hbob hbob_ne32 (dba_pqskB interp' S0)
-        (by simp [anchorSfxsDh, anchorSfxsDhWith]) (by simp [anchorSfxsDh, anchorSfxsDhWith]) y hy).1
-  · intro t ht y hmy
-    rw [plaintextTerms_visClean2] at ht
-    rcases List.mem_singleton.mp ht with rfl
-    exact ((memoInDag_plaintext (interp := interp') (S := S0) (g := gClean 64) (ts := 31) rfl).1 y hmy).1
+  obtain ⟨hNew, hSend, hSts, hSecs, hPts⟩ := dhEv2_cov_bundle hReal ha hb hopk hpqpk hck hpqm
+  exact extraLeavesDisjoint_of_bytesBool (allBytes := allBytesDh) (injBytes := injBytesDh)
+    (anchorSfxs := anchorSfxsDh)
+    (fun y hy => ⟨(hNew y hy).1, (hNew y hy).2.1⟩)
+    (fun t ht y hy => (hSend t ht y hy).1)
+    (fun ls hls => ⟨fun p hp y hy => ((hSts ls hls).1 p hp y hy).1, (hSts ls hls).2⟩)
+    (fun t ht y hy => (hSecs t ht y hy).1)
+    (fun t ht y hy => (hPts t ht y hy).1)
+    dh_extra_disjoint_bool
 
 /-- Kernel-certified `DhKeysDisjoint` for `DhRatchetNoSendStepCli` Call 2 (`dhEv2`), reusing
 `dh_extra_disjoint_bool` and `dagRealPairwiseNoCollide` with zero additional certificates. -/
@@ -1962,10 +1745,8 @@ theorem dhKeysDisjoint_dhEv2
     (hReal : RealPrimsMatch interp')
     (ha : r0.alice = "alice") (hb : r0.bob = "bob") (hopk : r0.withOpk = false)
     (hpqpk : S0.kemPk (bytesOf pqskBId) = bytesOf pqpkId)
-    (hck : spqrKeyBytes (S0.chainKey (bytesOf pqrInitId) [0#8] [1#8, 0#8, 0#8, 0#8]) =
-      bytesOf pqKey0Id)
-    (hpqm : S0.sendMsg (S0.init (bytesOf pqrInitId) [0#8]) (dhEv1CoinsFast.take 64) =
-      bytesOf pqMsg0Id) :
+    (hck : spqrKeyBytes (S0.chainKey (bytesOf pqrInitId) [0#8] [1#8, 0#8, 0#8, 0#8]) = bytesOf pqKey0Id)
+    (hpqm : S0.sendMsg (S0.init (bytesOf pqrInitId) [0#8]) (dhEv1CoinsFast.take 64) = bytesOf pqMsg0Id) :
     DhKeysDisjoint interp' r0 S0 (gClean 64)
       (runTrace r0 (ssClean2 64)) (visClean2 64)
       ([(xClean 64).ek, (xClean 64).ct, (xClean 64).msg] ++
@@ -1978,107 +1759,31 @@ theorem dhKeysDisjoint_dhEv2
       (shiftExtraLeavesKg keygenSetup false) dhKeysDh := by
   rw [runTrace_ssClean2 ha hb hopk, bobTrials_clean2 ha hb hopk (t6Clean 64),
       honestSaltsOf_ssClean2 ha hb hopk, bobTrialTerms_clean2]
-  obtain ⟨hckey, hmkey, hiv, hmac, hout, hzckey, hzmkey, hziv, hzmac⟩ :=
-    dba_mk1_and_out hReal (S := S0) hpqpk hck hpqm
+  obtain ⟨hNew, hSend, hSts, hSecs, hPts⟩ := dhEv2_cov_bundle hReal ha hb hopk hpqpk hck hpqm
   have hpk0 := (dba_pk0 hReal S0).2.1
   have hpk1 := (dba_pk1 hReal S0).2.1
   have hpk2 := (dba_pk2 hReal S0).2.1
   have hek := (dba_ek hReal S0).2.1
   have hpk4 := (dba_pk4 hReal S0).2.1
-  have hspqr0 : MemoInDag interp' S0 (gClean 64) stA0Pure.spqr :=
-    memoInDag_spqrInit (dba_keys_pqr hReal hpqpk).2.2 (dba_b00 interp' S0).2.2
-  have hStsCov : ∀ ls ∈ storedStates r0 (t6Clean 64),
-      (∀ p ∈ trStateProxyRoots ls,
-        ∀ y ∈ (gamma' interp' S0 (gClean 64) p).memo, y.2.2 ∈ allBytesDh ∧ DhPkMatchOk y) ∧
-      (gamma interp' S0 (gClean 64) (stateAnchorPair ls).1 ++
-       gamma interp' S0 (gClean 64) (stateAnchorPair ls).2) ∈ anchorSfxsDh := by
-    intro ls hls
-    rw [storedStates_t6Clean ha hb hopk] at hls
-    dsimp only [storedStatesClean] at hls
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hls
-    rcases hls with rfl | rfl
-    · rw [stA0_eq]
-      exact trState_cov_clean hReal hpqpk rfl rfl rfl rfl rfl
-        (dba_stA0_cks hReal hpqpk).2.2 (Or.inl rfl) rfl rfl hspqr0 rfl
-    · unfold Symbolic.BugInjection.Proofs.Common443.Census443Defs.encSt
-      rw [HonestSession.t5_length, stA0_eq]
-      exact trState_cov_clean hReal hpqpk rfl rfl rfl rfl rfl
-        (dba_nck0 hReal hpqpk).2.2 (Or.inr (Or.inl rfl)) rfl rfl
-        (memoInDag_spqrSendState hspqr0 (dba_coins32 interp' S0).2.2) rfl
   have hAllMatch : ∀ y ∈ (prefixTerms r0 (t6Clean 64) (visClean2 64) ++
       ([(xClean 64).ek, (xClean 64).ct, (xClean 64).msg] ++ bobTrialTermsClean 64)).flatMap
         (fun t => (gamma' interp' S0 (gClean 64) t).memo),
       DhPkMatchOk y := by
-    intro y hy
-    rw [List.flatMap_append] at hy
+    intro y hy; rw [List.flatMap_append] at hy
     rcases List.mem_append.mp hy with hy_pref | hy_new
     · obtain ⟨t, ht, hmy⟩ := List.mem_flatMap.mp hy_pref
-      dsimp only [prefixTerms, principalTerms] at ht
-      simp only [List.mem_append, List.mem_map] at ht
+      dsimp only [prefixTerms, principalTerms] at ht; simp only [List.mem_append, List.mem_map] at ht
       rcases ht with ((hsend | ⟨ls, hls, rfl⟩) | hsec) | hpt
-      · rw [sendTerms_visClean2, o1_eq] at hsend
-        simp only [xClean, encOut_clean_eq, List.mem_cons, List.not_mem_nil, or_false] at hsend
-        rcases hsend with rfl | rfl | rfl
-        · exact ((dba_ek hReal S0).2.2 y hmy).2.2
-        · exact ((dba_ctKem hReal hpqpk).2.2 y hmy).2.2
-        · exact (hout.2.2 y hmy).2.2
+      · exact (hSend t hsend y hmy).2.2
       · rcases serialize_localTR_memo interp' S0 (gClean 64) ls hmy with ⟨p, hp, hmp⟩ | ⟨_, hsfx⟩
-        · exact ((hStsCov ls hls).1 p hp y hmp).2
-        · exact dhPkMatchOk_of_anchor_sfx (hStsCov ls hls).2 hsfx
-      · rw [storedSecrets_t6Clean] at hsec
-        dsimp only [storedSecretsClean,
-          Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux.pqSecretsList] at hsec
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hsec
-        have halice : ofByteArray "alice".toUTF8 ∈ allBytesDh := by
-          rw [ofByteArray_alice, ← bytesOfReal_eq_bytesOf (id := aliceLitId) (by decide)]
-          exact mem_allBytesDh_of_id (id := aliceLitId) (by decide)
-        have halice_ne32 : (ofByteArray "alice".toUTF8).length ≠ 32 := by
-          rw [ofByteArray_alice]; decide
-        have hbob : ofByteArray "bob".toUTF8 ∈ allBytesDh := by
-          rw [ofByteArray_bob, ← bytesOfReal_eq_bytesOf (id := bobLitId) (by decide)]
-          exact mem_allBytesDh_of_id (id := bobLitId) (by decide)
-        have hbob_ne32 : (ofByteArray "bob".toUTF8).length ≠ 32 := by
-          rw [ofByteArray_bob]; decide
-        rcases hsec with rfl | rfl | rfl | rfl
-        · exact (memo_serialize_pqxdh_cov _ halice halice_ne32 (dba_ikA interp' S0)
-            (by simp [anchorSfxsDh, anchorSfxsDhWith]) (by simp [anchorSfxsDh, anchorSfxsDhWith]) y hmy).2
-        · exact (memo_serialize_pqxdh_cov _ hbob hbob_ne32 (dba_ikB interp' S0)
-            (by simp [anchorSfxsDh, anchorSfxsDhWith]) (by simp [anchorSfxsDh, anchorSfxsDhWith]) y hmy).2
-        · exact (memo_serialize_pqxdh_cov _ hbob hbob_ne32 (dba_spkB interp' S0)
-            (by simp [anchorSfxsDh, anchorSfxsDhWith]) (by simp [anchorSfxsDh, anchorSfxsDhWith]) y hmy).2
-        · exact (memo_serialize_pqxdh_cov _ hbob hbob_ne32 (dba_pqskB interp' S0)
-            (by simp [anchorSfxsDh, anchorSfxsDhWith]) (by simp [anchorSfxsDh, anchorSfxsDhWith]) y hmy).2
-      · rw [plaintextTerms_visClean2] at hpt
-        rcases List.mem_singleton.mp hpt with rfl
-        exact ((memoInDag_plaintext (interp := interp') (S := S0) (g := gClean 64) (ts := 31) rfl).1 y hmy).2.2
-    · obtain ⟨t, ht, hmy⟩ := List.mem_flatMap.mp hy_new
-      dsimp only [bobTrialTermsClean, xClean,
-        Symbolic.BugInjection.Proofs.Common443.CompRFaithfulInner.encParsedMsg] at ht
-      rw [encWire_clean_eq, encOut_clean_eq, o1_eq, keys1_eq, stA0_eq, key0_eq] at ht
-      simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at ht
-      rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-        rfl | rfl | rfl | rfl | rfl
-      · exact ((dba_ek hReal S0).2.2 y hmy).2.2
-      · exact ((dba_ctKem hReal hpqpk).2.2 y hmy).2.2
-      · exact (hout.2.2 y hmy).2.2
-      · exact ((dba_keys_rk hReal hpqpk).2.2 y hmy).2.2
-      · exact ((dba_keys_ck hReal hpqpk).2.2 y hmy).2.2
-      · exact ((dba_keys_pqr hReal hpqpk).2.2 y hmy).2.2
-      · exact ((dba_stA0_cks hReal hpqpk).2.2 y hmy).2.2
-      · exact ((dba_nck0 hReal hpqpk).2.2 y hmy).2.2
-      · exact (hzckey.2.2 y hmy).2.2
-      · exact (hzmkey.2.2 y hmy).2.2
-      · exact (hziv.2.2 y hmy).2.2
-      · exact (hzmac.2.2 y hmy).2.2
-      · exact (hckey.2.2 y hmy).2.2
-      · exact (hmkey.2.2 y hmy).2.2
-      · exact (hiv.2.2 y hmy).2.2
-      · exact (hmac.2.2 y hmy).2.2
-      · exact ((memoInDag_plaintext (interp := interp') (S := S0) (g := gClean 64) (ts := 31) rfl).1 y hmy).2.2
+        · exact ((hSts ls hls).1 p hp y hmp).2
+        · exact dhPkMatchOk_of_anchor_sfx (hSts ls hls).2 hsfx
+      · exact (hSecs t hsec y hmy).2
+      · exact (hPts t hpt y hmy).2.2
+    · exact (hNew y hy_new).2.2
   refine dhKeysDisjoint_of_bytesBool (allBytes := allBytesDh) (injBytes := injBytesDh)
-    (anchorSfxs := anchorSfxsDh) ?_ ?_ ?_ (fun ls hls => (hStsCov ls hls).2) dh_extra_disjoint_bool
-  · intro s hs
-    simp only [dhKeysDh, List.mem_cons, List.not_mem_nil, or_false] at hs
+    (anchorSfxs := anchorSfxsDh) ?_ ?_ ?_ (fun ls hls => (hSts ls hls).2) dh_extra_disjoint_bool
+  · intro s hs; simp only [dhKeysDh, List.mem_cons, List.not_mem_nil, or_false] at hs
     rcases hs with rfl | rfl | rfl | rfl | rfl
     · change (gamma' interp' S0 (gClean 64) (DY.DiffieHellman.dhPk HonestSession.ikA)).bytes ∈ _
       rw [hpk0]; exact mem_injBytesDh_of_id (id := pk0Id) (by decide) (by decide) (by decide)
@@ -2090,36 +1795,26 @@ theorem dhKeysDisjoint_dhEv2
       rw [hek]; exact mem_injBytesDh_of_id (id := ekId) (by decide) (by decide) (by decide)
     · change (gamma' interp' S0 (gClean 64) (DY.DiffieHellman.dhPk HonestSession.dhsA)).bytes ∈ _
       rw [hpk4]; exact mem_injBytesDh_of_id (id := pk4Id) (by decide) (by decide) (by decide)
-  · intro s hs y hy hbytes
-    have hm := hAllMatch y hy
+  · intro s hs y hy hbytes; have hm := hAllMatch y hy
     simp only [dhKeysDh, List.mem_cons, List.not_mem_nil, or_false] at hs
     rcases hs with rfl | rfl | rfl | rfl | rfl
-    · exact (gamma'_shape_dhPk_rand32 interp' S0 (gClean 64) _).trans
-        (hm.1 (hbytes.symm.trans hpk0)).symm
-    · exact (gamma'_shape_dhPk_rand32 interp' S0 (gClean 64) _).trans
-        (hm.2.1 (hbytes.symm.trans hpk1)).symm
-    · exact (gamma'_shape_dhPk_rand32 interp' S0 (gClean 64) _).trans
-        (hm.2.2.1 (hbytes.symm.trans hpk2)).symm
-    · exact (gamma'_shape_dhPk_rand32 interp' S0 (gClean 64) _).trans
-        (hm.2.2.2.1 (hbytes.symm.trans hek)).symm
-    · exact (gamma'_shape_dhPk_rand32 interp' S0 (gClean 64) _).trans
-        (hm.2.2.2.2 (hbytes.symm.trans hpk4)).symm
-  · intro s₁ hs₁ s₂ hs₂ hbytes
-    simp only [dhKeysDh, List.mem_cons, List.not_mem_nil, or_false] at hs₁ hs₂
+    · exact (gamma'_shape_dhPk_rand32 interp' S0 (gClean 64) _).trans (hm.1 (hbytes.symm.trans hpk0)).symm
+    · exact (gamma'_shape_dhPk_rand32 interp' S0 (gClean 64) _).trans (hm.2.1 (hbytes.symm.trans hpk1)).symm
+    · exact (gamma'_shape_dhPk_rand32 interp' S0 (gClean 64) _).trans (hm.2.2.1 (hbytes.symm.trans hpk2)).symm
+    · exact (gamma'_shape_dhPk_rand32 interp' S0 (gClean 64) _).trans (hm.2.2.2.1 (hbytes.symm.trans hek)).symm
+    · exact (gamma'_shape_dhPk_rand32 interp' S0 (gClean 64) _).trans (hm.2.2.2.2 (hbytes.symm.trans hpk4)).symm
+  · intro s₁ hs₁ s₂ hs₂ hbytes; simp only [dhKeysDh, List.mem_cons, List.not_mem_nil, or_false] at hs₁ hs₂
     have hneq : ∀ {i j : Nat}, i < dagSize → j < dagSize → (opOf i).isAI = true → i ≠ j →
         bytesOfReal i ≠ bytesOfReal j := fun hi hj hai hne h =>
       hne (dagPairwiseOk_eq_of_ai_for true hi hj (Or.inl hai) h)
-    rcases hs₁ with rfl | rfl | rfl | rfl | rfl <;>
-    rcases hs₂ with rfl | rfl | rfl | rfl | rfl
+    rcases hs₁ with rfl | rfl | rfl | rfl | rfl <;> rcases hs₂ with rfl | rfl | rfl | rfl | rfl
     all_goals first
       | rfl
       | (change (gamma' interp' S0 (gClean 64) _).bytes = (gamma' interp' S0 (gClean 64) _).bytes at hbytes
-         try rw [hpk0] at hbytes
-         try rw [hpk1] at hbytes
-         try rw [hpk2] at hbytes
-         try (change (gamma' interp' S0 (gClean 64) o1Pure.ek).bytes = _ at hbytes; rw [hek] at hbytes)
-         try (change _ = (gamma' interp' S0 (gClean 64) o1Pure.ek).bytes at hbytes; rw [hek] at hbytes)
-         try rw [hpk4] at hbytes
+         (try rw [hpk0] at hbytes); (try rw [hpk1] at hbytes); (try rw [hpk2] at hbytes)
+         (try (change (gamma' interp' S0 (gClean 64) o1Pure.ek).bytes = _ at hbytes; rw [hek] at hbytes))
+         (try (change _ = (gamma' interp' S0 (gClean 64) o1Pure.ek).bytes at hbytes; rw [hek] at hbytes))
+         (try rw [hpk4] at hbytes)
          exact absurd hbytes (hneq (by decide) (by decide) (by decide) (by decide)))
 
 end Unsealed

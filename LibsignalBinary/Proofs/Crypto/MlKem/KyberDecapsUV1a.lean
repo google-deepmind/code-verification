@@ -60,10 +60,10 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsUV1a
 
 open Arm64 (leBytes32 leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac Entails MachineRegs Reaches SepProp StackBelow bupd_frame_r bupd_intro bupd_mono
+open AtomSep (Dfrac Entails MachineRegs Reaches SepProp StackBelow bupd_frame_r bupd_intro bupd_mono
   bupd_sepConj pers_dup ptsTo ptsTo_append ptsTo_nil ptsTo_uninit_of_full ptsToU128 ptsToUninit
   ptsToUninit_add ptsToUninit_zero regsOwn sepConj_assoc sepConj_elim_right sepConj_emp sepConj_mono)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded)
 open CryptoGames.MLKEM (Poly16 byteDecodeRaw decompressCoeff decodeAndDecompress)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memcpyUninitSpec_frameX30)
 open LibsignalBinary.Generated.Crypto (
@@ -87,7 +87,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsGlueInit0 (msgByteWord32)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge1 (shiftAtomPl shiftAtomPl_atomAddr_self shiftAtomPl_atomAddr_ne
   roDataAtomLoaded_shiftAtomPl_eq checkSubCodeAtom codeAtomLoaded_subAtom)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej0 (bind_regs_code)
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsCbdE0 (fin32 kyberE2Spill30Slots kyberE2SpillRegion)
+open LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsCbdE0 (fin32 kyberE2Spill30Slots kyberE2Spill30Slots_eq_vec32SlotsFrom kyberE2SpillRegion)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsDecrypt0a (decMsgSpillIdx decMsgSpillBytes)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsUV0b (ctx_decNeon spF_off_bnd bind_regs_head enter_dec_subAtom
   exit_dec_subAtom merge_uninit_sp ptsTo_merge4_512)
@@ -98,7 +98,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsUV0b (ctx_decNeon spF_off_bn
   (m'.getD i 0#8).zeroExtend 32
 
 private def spillChunksSep (sp : BitVec 64) : Nat → List (List (BitVec 8)) → SepProp
-  | _, [] => Carbon.emp
+  | _, [] => AtomSep.emp
   | off, c :: cs =>
     ptsTo (sp + BitVec.ofNat 64 off) .full c ∗ spillChunksSep sp (off + c.length) cs
 
@@ -152,7 +152,7 @@ private theorem ptsTo_decMsgSpillBytes_split (sp : BitVec 64) (m' : List (BitVec
   conv_lhs => rw [show sp = sp + BitVec.ofNat 64 0 from (BitVec.add_zero sp).symm, ← hflat]
   rw [ptsTo_flatten_eq_spillChunksSep sp 0 _ (by rw [hflat]; simp)]
   dsimp only [mSpillChunksA, mSpillChunksB, List.cons_append, List.nil_append, spillChunksSep]
-  simp only [Carbon.Pure.leBytes32_length, List.length_append, Nat.reduceAdd, BitVec.add_zero, sepConj_emp]
+  simp only [AtomSep.Pure.leBytes32_length, List.length_append, Nat.reduceAdd, BitVec.add_zero, sepConj_emp]
   dsimp only [mSpillSlotsA, mSpillSlotsB]; sep_perm
 
 private theorem zext_mWord_trunc16 (m' : List (BitVec 8)) (i : Nat) :
@@ -209,9 +209,8 @@ private theorem vec32SlotsFrom_eq_polyVecSlots (base : BitVec 64) (dq : Dfrac) (
     Nat.reduceMul, Nat.reduceAdd, Nat.reduceMod]
 
 private theorem kyberE2Spill30Slots_eq (sp : BitVec 64) (vecs : Fin 32 → BitVec 128) :
-    kyberE2Spill30Slots sp vecs = vec32SlotsFrom (sp + 0x640#64) .full vecs 0 30 := by
-  dsimp only [kyberE2Spill30Slots, fin32, vec32SlotsFrom, Nat.reduceMul, Nat.reduceAdd, Nat.reduceMod]
-  simp only [sepConj_emp, BitVec.add_zero, BitVec.add_assoc, ← BitVec.ofNat_add]
+    kyberE2Spill30Slots sp vecs = vec32SlotsFrom (sp + 0x640#64) .full vecs 0 30 :=
+  kyberE2Spill30Slots_eq_vec32SlotsFrom sp vecs
 
 private theorem vec32SlotsFrom_bupd_uninit (base : BitVec 64) (vecs : Fin 32 → BitVec 128) :
     ∀ (s k : Nat), 16 * k ≤ 4096 →
@@ -254,7 +253,7 @@ private theorem kyberE2SpillRegion_demote {onExit : ProcessOutcome → Prop} {pc
   dsimp only [tail4]
   refine forget_ptsTo_at (addr := sp + 0x830#64) (bs := leBytes128 (vecs (fin32 30 1 rfl))) ?_
   refine forget_ptsTo_at (addr := sp + 0x850#64) (bs := leBytes128 (vecs (fin32 31 0 rfl))) ?_
-  simp only [Carbon.Pure.leBytes128_length]
+  simp only [AtomSep.Pure.leBytes128_length]
   refine merge_uninit_sp sp 0x840 16 16 0x850 32 rfl rfl (by decide) ?_
   refine merge_uninit_sp sp 0x830 16 32 0x840 48 rfl rfl (by decide) ?_
   refine merge_uninit_sp sp 0x820 16 48 0x830 64 rfl rfl (by decide) ?_
@@ -262,7 +261,7 @@ private theorem kyberE2SpillRegion_demote {onExit : ProcessOutcome → Prop} {pc
   exact Reaches.mono_pre (Entails.of_eq (by sep_perm)) hcont
 
 private def zeroSlots16 (sp : BitVec 64) (off : Nat) : Nat → SepProp
-  | 0 => Carbon.emp
+  | 0 => AtomSep.emp
   | n + 1 => ptsTo (sp + BitVec.ofNat 64 off) .full (leBytes128 0#128) ∗
               zeroSlots16 sp (off + 16) n
 
@@ -371,7 +370,7 @@ private theorem step_v_prep_partA {onExit : ProcessOutcome → Prop} {pl : LinkP
       ptsToUninit_eq_uninitSlots spF 0x8170 16 31 (by decide),
       show rb0 = { rb0 with sp := spF } by cases rb0; dsimp only at hrsp; subst hrsp; rfl]
   refine Reaches.mono_pre
-    (Carbon.extract_pers ((by sep_cancel : _ ⊢ Kyber1024LoadedCtx pl).trans (ctx_vPrepA pl))) ?_
+    (AtomSep.extract_pers ((by sep_cancel : _ ⊢ Kyber1024LoadedCtx pl).trans (ctx_vPrepA pl))) ?_
   dsimp only [mSpillSlotsA, vec32SlotsFrom, uninitSlots, Nat.reduceAdd, Nat.reduceMul,
     Nat.reduceMod, BitVec.ofNat_eq_ofNat]
   simp only [sepConj_emp, BitVec.add_zero, sepConj_assoc]
@@ -461,7 +460,7 @@ private theorem step_v_prep_partB {onExit : ProcessOutcome → Prop} {pl : LinkP
         rcases rbM with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rsp, _, _, sr⟩
         cases sr; dsimp only at *; subst hrsp hv0 hv1 hv2 hv4 hv6 hv7 hv16 hv18 hv19; rfl]
   refine Reaches.mono_pre
-    (Carbon.extract_pers ((by sep_cancel : _ ⊢ Kyber1024LoadedCtx pl).trans
+    (AtomSep.extract_pers ((by sep_cancel : _ ⊢ Kyber1024LoadedCtx pl).trans
       ((ctx_decNeon pl).trans (codeAtomLoaded_subAtom vPrepBAtom_ok)))) ?_
   dsimp only [mSpillSlotsB, uninitSlots, Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
   simp only [sepConj_emp, sepConj_assoc]
@@ -773,7 +772,7 @@ theorem step_decaps_v_prep {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       exact Entails.of_eq (by sep_perm)) ?_
   refine forget_ptsTo_at (addr := spF) (bs := decMsgSpillBytes m') ?_
   refine forget_ptsTo_at (addr := spF + 0x88#64) (bs := leBytes64 ctPtr) ?_
-  rw [KyberDecapsDecrypt0a.decMsgSpillBytes_length, Carbon.Pure.leBytes64_length]
+  rw [KyberDecapsDecrypt0a.decMsgSpillBytes_length, AtomSep.Pure.leBytes64_length]
   refine Reaches.mono_pre
     (P' := kyberE2SpillRegion spF (PolyVec128 e2Poly) ∗
       (ptsToUninit spF 0x80 ∗ ptsToUninit (spF + 0x88#64) 8 ∗

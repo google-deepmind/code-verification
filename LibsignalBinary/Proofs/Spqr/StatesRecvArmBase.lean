@@ -46,15 +46,15 @@ namespace LibsignalBinary.Proofs.Spqr.StatesRecvArmBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU64 ptsToUninit regsOwn StackBelow Reaches
   pers_dup ptsTo_append stackBelow_free_uninit
   sepConj_elim_left sepConj_mono sepConj_mono_right
   bupd_intro bupd_mono bupd_frame_l
 )
-open Carbon.Pure (readSlice)
-open Carbon.ObjLink (
+open AtomSep.Pure (readSlice)
+open AtomSep.ObjLink (
   LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice
 )
@@ -278,7 +278,7 @@ private theorem prologue_save_0x34 {onExit : ProcessOutcome → Prop} {pl : Link
   have hspF_s0 : rb.sp - 160#64 = (rb.sp - 0x10a0#64) + 0x1000#64 := by simp [BitVec.sub_eq_add_neg, BitVec.add_assoc]
   rw [hspF_sp, hspF_x29]
   try rw [hspF_s0]
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd, ← Carbon.SimdRegs.eta_eq rb.simd]
+  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd, ← AtomSep.SimdRegs.eta_eq rb.simd]
   refine Reaches.mono_pre ?_ (hk hsp_bound)
   unfold FrameSavedOwn SavedRegsOwn; sep_perm
 
@@ -308,7 +308,7 @@ private theorem prologue_to_0x70 {onExit : ProcessOutcome → Prop} {pl : LinkPl
                x22 := spF + 0x710#64, x24 := spF + 0xee0#64, x25 := spF + 0x3a0#64,
                x26 := spF + 0x818#64, x27 := spF + 0xa90#64,
                x28 := rb.x1 + 0x108#64, x29 := spF + 0x1040#64, sp := spF,
-               pstate := Carbon.subPState tagWord 1#64 } ∗
+               pstate := AtomSep.subPState tagWord 1#64 } ∗
            ptsTo spF .full (leBytes64 0#64 ++ spill424) ∗
            EpilogueStageOwn spF w1b0 w1b8 w1c0 w1c8 b1d0 b1e0 w200 b210 b390 ∗
            ptsToUninit (spF + 0x3a0#64) 0x370 ∗
@@ -351,7 +351,7 @@ private theorem prologue_to_0x70 {onExit : ProcessOutcome → Prop} {pl : LinkPl
   refine reaches_mat_uninit_focus (spF + 912#64) 16 fun b390 hb390 => ?_
   sym_steps 15
   have hz7 : BitVec.zeroExtend 64 (BitVec.truncate 32 7#64) = 7#64 := rfl
-  simp only [hz7, ← Carbon.SimdRegs.eta_eq rb.simd]
+  simp only [hz7, ← AtomSep.SimdRegs.eta_eq rb.simd]
   refine Reaches.mono_pre ?_
     (hk spill424 w1b0 w1b8 w1c0 w1c8 b1d0 b1e0 w200 b210 b390
       hsp424 hb1d0 hb1e0 hb210 hb390 hsp_bound hjtBd)
@@ -406,7 +406,7 @@ theorem prologue_dispatch_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     sym_steps
     simp only [BitVec.add_assoc,
       jt_off_0, jt_off_1, jt_off_2, jt_off_3, jt_off_4, jt_off_5,
-      jt_off_6, jt_off_7, jt_off_8, jt_off_9, jt_off_10, ← Carbon.SimdRegs.eta_eq rb.simd]
+      jt_off_6, jt_off_7, jt_off_8, jt_off_9, jt_off_10, ← AtomSep.SimdRegs.eta_eq rb.simd]
     exact Reaches.mono_pre (by sep_cancel)
       (hk _ _ _ _ _ spill424 w1b0 w1b8 w1c0 w1c8 b1d0 b1e0 w200 b210 b390
         hsp424 hb1d0 hb1e0 hb210 hb390 hsp_bound)
@@ -414,7 +414,7 @@ theorem prologue_dispatch_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
 /-! ## 3. Shared `ret`, `Err`, & `Ok` Epilogues (`0x2d84..0x2db0`, `0x1788..0x1798`, `0x2ccc..0x2db0`) -/
 
 /-- `232`-byte (`58`-instruction) sub-atom covering `0x2ccc..0x2db4` of `statesRecvAtom`. -/
-@[expose] def statesRecvEpilogueSubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def statesRecvEpilogueSubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x2ccc }, align := 4
     bytes := [
       0xe9#8, 0x23#8, 0x5c#8, 0xa9#8, 0x60#8, 0x02#8, 0x08#8, 0x91#8, 0xe0#8, 0xe7#8, 0xc0#8, 0x3d#8, 0x62#8, 0xfe#8, 0x00#8, 0xf9#8, 0xe1#8, 0x43#8, 0x08#8, 0x91#8, 0x68#8, 0x3a#8, 0x01#8, 0xa9#8,

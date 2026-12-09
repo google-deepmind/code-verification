@@ -11,6 +11,7 @@ module
 
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhInputs
 public import LibsignalBinary.Specifications.SignalPqxdh.Model
+public import LibsignalBinary.Specifications.CryptoGames.Hash.Sha512
 
 /-!
 # Bridge from End-to-End Primitives to `SignalPqxdh.Primitives` (`modelPrims`)
@@ -42,10 +43,7 @@ def u8Vec (n : Nat) (bs : List UInt8) : List.Vector (BitVec 8) n := fitVec n (of
 /-- A machine vector as a model byte string. -/
 def vecU8 {n : Nat} (v : List.Vector (BitVec 8) n) : List UInt8 := toU8 v.toList
 
-/-- The `k`-th big-endian `w`-bit word of `bs` (bytes `k·(w/8) .. (k+1)·(w/8) − 1`, missing bytes
-zero). -/
-def beWord (w : Nat) (bs : List (BitVec 8)) (k : Nat) : BitVec w :=
-  ((bs.drop (k * (w / 8))).take (w / 8)).foldl (fun acc b => (acc <<< 8) ||| b.zeroExtend w) 0
+export CryptoGames.SHA512 (beWord)
 
 /-- A 32-byte SHA-256 chaining state (FIPS 180-4's `H` as big-endian bytes) as eight words. -/
 def sha256StateOf (bs : List UInt8) : HMAC.ShaState :=

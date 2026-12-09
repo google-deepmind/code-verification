@@ -65,8 +65,7 @@ theorem a2b_quietPre {r : ProtocolSetup} {ms₀ pre : List Move}
 
 theorem a2b_quietPost {r : ProtocolSetup} {ms₀ pre post : List Move} {m : Move}
     (hpost : MovesFrom InvisibleNoEffect (m.next (runMoves pre (runTraceMoves r ms₀)).1) post) :
-    PureXplQuiet.QuietExt (runTraceMoves r (ms₀ ++ pre ++ [m]))
-      (runTraceMoves r (ms₀ ++ (pre ++ m :: post))) := by
+    PureXplQuiet.QuietExt (runTraceMoves r (ms₀ ++ pre ++ [m])) (runTraceMoves r (ms₀ ++ (pre ++ m :: post))) := by
   rw [show ms₀ ++ (pre ++ m :: post) = ms₀ ++ pre ++ [m] ++ post by simp,
     TR.runTrace_append (ms₁ := ms₀ ++ pre ++ [m]), TR.runTrace_snoc, TR.runTrace_append]
   exact PureXplQuiet.quietExt_of_movesFrom _ post (movesFrom_mono (fun _ _ h => h.2) _ _ hpost)
@@ -95,8 +94,7 @@ open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPure
 open Symbolic.Swarm.CREF.CliPure.TR Symbolic.Swarm.CREF.CliPureRcv.TR
 
 private theorem a2b_not_lt_of_current {tr : ExecTrace} {p : Participant} {a b : Nat}
-    {sa sb : TRState}
-    (ha : (tr.at? a : Option (PersistentGlobalState.State.ExecEntryT
+    {sa sb : TRState} (ha : (tr.at? a : Option (PersistentGlobalState.State.ExecEntryT
       (PersistentLocalState.LocalState TRState))) = some ⟨⟨p, sa⟩⟩)
     (hb : (tr.at? b : Option (PersistentGlobalState.State.ExecEntryT
       (PersistentLocalState.LocalState TRState))) = some ⟨⟨p, sb⟩⟩)
@@ -118,8 +116,7 @@ private theorem a2b_not_lt_of_current {tr : ExecTrace} {p : Participant} {a b : 
 
 /-- Two current snapshots of `p` with the same role have the same trace index. -/
 theorem a2b_currentSnapshot_unique {tr : ExecTrace} {p : Participant} {i j : Nat}
-    {st₁ st₂ : TRState}
-    (h₁ : ((PersistentLocalState.getLocalState p i : Traceful TRState).run tr).1 = some st₁)
+    {st₁ st₂ : TRState} (h₁ : ((PersistentLocalState.getLocalState p i : Traceful TRState).run tr).1 = some st₁)
     (h₂ : ((PersistentLocalState.getLocalState p j : Traceful TRState).run tr).1 = some st₂)
     (hc₁ : isCurrentSnapshot tr i = true) (hc₂ : isCurrentSnapshot tr j = true)
     (hinit : st₁.initiator = st₂.initiator) : i = j := by
@@ -135,16 +132,14 @@ theorem a2b_currentSnapshot_unique_of_role {r : ProtocolSetup} {tr : ExecTrace} 
     (h₁ : ((PersistentLocalState.getLocalState p i : Traceful TRState).run tr).1 = some st₁)
     (h₂ : ((PersistentLocalState.getLocalState p j : Traceful TRState).run tr).1 = some st₂)
     (hc₁ : isCurrentSnapshot tr i = true) (hc₂ : isCurrentSnapshot tr j = true) : i = j :=
-  a2b_currentSnapshot_unique h₁ h₂ hc₁ hc₂
-    ((hrole p st₁ i (FreshSigma.at?_eq_some_of_getLocalState_some h₁)).trans
+  a2b_currentSnapshot_unique h₁ h₂ hc₁ hc₂ ((hrole p st₁ i (FreshSigma.at?_eq_some_of_getLocalState_some h₁)).trans
       (hrole p st₂ j (FreshSigma.at?_eq_some_of_getLocalState_some h₂)).symm)
 
 theorem a2b_invisible_vis_nil :
     ∀ (δ : List Move) (tr : ExecTrace), MovesFrom InvisibleNoEffect tr δ → (runMoves δ tr).2 = []
   | [], _, _ => rfl
   | m :: δ, tr, ⟨⟨hv, _⟩, hδ⟩ => by
-    rw [runMoves_cons_snd, hv, a2b_invisible_vis_nil δ (m.next tr) hδ,
-      List.nil_append]
+    rw [runMoves_cons_snd, hv, a2b_invisible_vis_nil δ (m.next tr) hδ, List.nil_append]
 
 /-- The active move `m` between invisible no-effect `pre` and `post` matches the whole block `blk`. -/
 theorem a2b_block_vis {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
@@ -163,10 +158,8 @@ theorem a2b_block_vis {interpretation : ExternInterpretation} {r : ProtocolSetup
 /-- Under `StateRel` with duplicate-free receiver ratchet keys, two receiver chains with the same
 concretized ratchet key are equal. -/
 theorem a2b_recvChain_eq_of_gamma {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {st : TRState} {rec : RecordRec}
-    (hrel : StateRel interpretation S g st rec)
-    (hnd : (rec.current.receiverChains.map
-      ChainRec.senderRatchetKey).Nodup)
+    {st : TRState} {rec : RecordRec} (hrel : StateRel interpretation S g st rec)
+    (hnd : (rec.current.receiverChains.map ChainRec.senderRatchetKey).Nodup)
     {c₁ c₂ : RecvChain} (h₁ : c₁ ∈ st.recv) (h₂ : c₂ ∈ st.recv)
     (hγ : gamma interpretation S g c₁.ratchetKey = gamma interpretation S g c₂.ratchetKey) :
     c₁ = c₂ :=

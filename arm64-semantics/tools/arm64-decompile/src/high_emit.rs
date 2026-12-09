@@ -44,6 +44,10 @@ pub struct HighEmitOptions<'a> {
     pub hints: &'a DwarfHints,
     pub emit_lenses: bool,
     pub rodata: Option<(&'a RodataStore, &'a [CallSig])>,
+    /// When true, emit clean typed `VDec.Extract.doCall{0,1,2}` calls without `ops.drop`
+    /// fallback arms on all `MonadicHigh` blocks and prove `<fn>MonadicHigh_eval_refines`
+    /// (`VDec.Extract.MProgTypedRefines`) instead of `<fn>MonadicHigh_eval_eq`.
+    pub typed_calls: bool,
 }
 
 /// Return any optional `ProofLib.VDec.High.*` modules required by the features that actually
@@ -933,7 +937,7 @@ fn analyze_block_with_mode(blk: &BasicBlock, monadic_mode: bool) -> BlockAnalysi
                 mark_term_var(db, &mut live, &mut non_fusable_use);
             }
         }
-        Term::TailCallIndirect { target, args } => {
+        Term::TailCallIndirect { target, args, .. } => {
             mark_term_var(*target, &mut live, &mut non_fusable_use);
             for &db in args {
                 mark_term_var(db, &mut live, &mut non_fusable_use);
@@ -4030,6 +4034,59 @@ fn eval_high_pure_op(op: &PureOp, args: &[usize], env: &[HighVal]) -> Result<Pur
                 format!(
                     "evalSimdLd4rLaneVal {} {}#2 {} {} {}",
                     q, size, s, raw0, raw1
+                ),
+                false,
+                ValOrigin::Other,
+                None,
+            )
+        }
+        PureOp::SimdPackSingle { w, idx } => {
+            let w_str = match w {
+                MemWidth::B8 => ".B8",
+                MemWidth::H16 => ".H16",
+                MemWidth::W32 => ".W32",
+                MemWidth::X64 => ".X64",
+            };
+            let elems: Vec<String> = args.iter().map(|&db| g128(db)).collect::<Result<_>>()?;
+            let bits = format!(
+                "VDec.IR.evalSimdPackSingleBits {} {} [{}]",
+                w_str,
+                idx,
+                elems.join(", ")
+            );
+            let total = args.len() * w.bytes();
+            let (ty, expr) = if total <= 4 {
+                (ParamTy::I32, format!("({}).truncate 32", bits))
+            } else if total <= 8 {
+                (ParamTy::I64, format!("({}).truncate 64", bits))
+            } else {
+                (ParamTy::V128, bits)
+            };
+            (ty, expr, false, ValOrigin::Other, None)
+        }
+        PureOp::SimdSetLaneFromChunk { w, idx, s } => {
+            let a = expect_args(op, args, 2)?;
+            let w_str = match w {
+                MemWidth::B8 => ".B8",
+                MemWidth::H16 => ".H16",
+                MemWidth::W32 => ".W32",
+                MemWidth::X64 => ".X64",
+            };
+            let rv = get(a[1])?;
+            let raw128 = match rv.ty {
+                ParamTy::I32 | ParamTy::I64 => format!("({}.zeroExtend 128)", dot_recv(&rv.as_arg())),
+                ParamTy::V128 => rv.as_arg(),
+                ParamTy::Flags => "0#128".to_string(),
+            };
+            (
+                ParamTy::V128,
+                format!(
+                    "VDec.IR.evalSimdSetLaneFromChunkVal {} {} {} {} {}",
+                    w_str,
+                    idx,
+                    s,
+                    g128(a[0])?,
+                    raw128
                 ),
                 false,
                 ValOrigin::Other,
@@ -10099,7 +10156,7 @@ fn fmt_monadic_fallback_term_cont(
                 idxs.join(", ")
             )
         }
-        Term::TailCallIndirect { target, args } => {
+        Term::TailCallIndirect { target, args, .. } => {
             let idxs: Vec<String> = args.iter().map(|i| i.to_string()).collect();
             format!(
                 "fun env => .tailCallIndirect (envGet env {}).as64 (envGetList env [{}])",
@@ -10341,6 +10398,262 @@ fn emit_monadic_high_eq_tactics(
         }
     }
     emit_tail(s, &cur_indent);
+}
+
+/// Emit the tactic proof body showing `VDec.Extract.MProgTypedRefines` between a `MonadicHigh*`
+/// block (using clean `VDec.Extract.doCall{0,1,2}` without `ops.drop` fallback arms) and its
+/// `Monadic*` counterpart.
+fn emit_monadic_high_refines_tactics(
+    s: &mut String,
+    base_indent: &str,
+    blk: &BasicBlock,
+    succ_refines: &BTreeMap<usize, String>,
+    diamond_join: Option<usize>,
+) {
+    let norm_eq_line = "(try vdec_fuse); (try vdec_norm); (try vdec_fuse); (try simp only [decide_eq_true_eq]); (try simp only [BitVec.reduceAdd]); try rfl";
+    let norm_cond_line = "(try vdec_fuse); (try vdec_norm); (try vdec_fuse); (try simp only [decide_eq_true_eq]); (try simp only [BitVec.reduceAdd])";
+
+    let emit_succ_branch = |out: &mut String, ind: &str, tgt: usize| {
+        if let Some(ref_expr) = succ_refines.get(&tgt) {
+            writeln!(
+                out,
+                "{}refine (VDec.Extract.MProgTypedRefines.of_eq ?_).trans ({})",
+                ind, ref_expr
+            )
+            .unwrap();
+            writeln!(out, "{}{}", ind, norm_eq_line).unwrap();
+        } else {
+            writeln!(out, "{}refine VDec.Extract.MProgTypedRefines.of_eq ?_", ind).unwrap();
+            writeln!(out, "{}{}", ind, norm_eq_line).unwrap();
+        }
+    };
+
+    let emit_term = |out: &mut String, ind: &str| match &blk.term {
+        Term::Ret(_)
+        | Term::TailCall { .. }
+        | Term::CallNoRet { .. }
+        | Term::TailCallIndirect { .. } => {
+            writeln!(out, "{}refine VDec.Extract.MProgTypedRefines.of_eq ?_", ind).unwrap();
+            writeln!(out, "{}{}", ind, norm_eq_line).unwrap();
+        }
+        Term::Unreachable => {
+            writeln!(out, "{}exact VDec.Extract.MProgTypedRefines.refl _", ind).unwrap();
+        }
+        Term::Jump { target, .. } => {
+            emit_succ_branch(out, ind, *target);
+        }
+        Term::CondBr { t_bid, f_bid, .. } => {
+            writeln!(out, "{}{}", ind, norm_cond_line).unwrap();
+            if let Some(join_bid) = diamond_join {
+                writeln!(out, "{}split", ind).unwrap();
+                let sub = format!("{}  ", ind);
+                for _ in 0..2 {
+                    writeln!(out, "{}· simp only [*, Bool.false_eq_true, ↓reduceIte]", ind).unwrap();
+                    emit_succ_branch(out, &sub, join_bid);
+                }
+            } else {
+                writeln!(
+                    out,
+                    "{}refine VDec.Extract.MProgTypedRefines.ite_congr (fun _ => ?_) (fun _ => ?_)",
+                    ind
+                )
+                .unwrap();
+                let sub = format!("{}  ", ind);
+                writeln!(out, "{}·", ind).unwrap();
+                emit_succ_branch(out, &sub, *t_bid);
+                writeln!(out, "{}·", ind).unwrap();
+                emit_succ_branch(out, &sub, *f_bid);
+            }
+        }
+        Term::Switch { cases, .. } => {
+            writeln!(out, "{}{}", ind, norm_cond_line).unwrap();
+            writeln!(out, "{}split", ind).unwrap();
+            let sub = format!("{}  ", ind);
+            for &(_, tgt, _) in cases {
+                writeln!(out, "{}·", ind).unwrap();
+                emit_succ_branch(out, &sub, tgt);
+            }
+            writeln!(out, "{}· exact VDec.Extract.MProgTypedRefines.refl _", ind).unwrap();
+        }
+    };
+
+    let close_fallback = |out: &mut String, ind: &str, has_rem_ops: bool| {
+        writeln!(out, "{}all_goals refine VDec.Extract.MProgTypedRefines.of_eq ?_", ind).unwrap();
+        writeln!(out, "{}all_goals try dsimp (config := {{ zeta := false }}) only", ind).unwrap();
+        if has_rem_ops {
+            writeln!(
+                out,
+                "{}all_goals try (refine congrArg (fun _e => (evalMonadicOps _ _ _ _e).bind _) ?_)",
+                ind
+            )
+            .unwrap();
+        }
+        writeln!(out, "{}all_goals try vdec_fuse", ind).unwrap();
+        writeln!(out, "{}all_goals try vdec_norm", ind).unwrap();
+        writeln!(out, "{}all_goals try vdec_fuse", ind).unwrap();
+        writeln!(out, "{}all_goals try simp only [decide_eq_true_eq]", ind).unwrap();
+        writeln!(out, "{}all_goals try simp only [BitVec.reduceAdd]", ind).unwrap();
+        writeln!(out, "{}all_goals try rfl", ind).unwrap();
+    };
+
+    writeln!(
+        s,
+        "{}try dsimp (config := {{ zeta := false }}) only [Bind.bind, SeqRight.seqRight]",
+        base_indent
+    )
+    .unwrap();
+
+    let mut cur_indent = base_indent.to_string();
+    for (op_idx, op) in blk.ops.iter().enumerate() {
+        match op {
+            Op::Pure(_, _) => {}
+            Op::Call { ret_count, .. } if *ret_count <= 2 => {
+                let (ctor, match_thm, lam) = match *ret_count {
+                    0 => ("doCall0", "call0_match", "?_"),
+                    1 => ("doCall1", "call1_match", "fun _ => ?_"),
+                    2 => ("doCall2", "call2_match", "fun _ _ => ?_"),
+                    _ => unreachable!(),
+                };
+                writeln!(s, "{}rw [MProg.doCall_bind]", cur_indent).unwrap();
+                writeln!(
+                    s,
+                    "{}refine (VDec.Extract.MProgTypedRefines.of_eq (congrArg (fun _a => (VDec.Extract.{} _ _a).bind _) ?_)).trans (VDec.Extract.MProgTypedRefines.{} {})",
+                    cur_indent, ctor, match_thm, lam
+                )
+                .unwrap();
+                writeln!(s, "{}· {}", cur_indent, norm_eq_line).unwrap();
+                if *ret_count == 2 {
+                    writeln!(s, "{}try dsimp only", cur_indent).unwrap();
+                }
+                writeln!(
+                    s,
+                    "{}try dsimp (config := {{ zeta := false }}) only [Bind.bind, SeqRight.seqRight]",
+                    cur_indent
+                )
+                .unwrap();
+            }
+            Op::Call { ret_count, .. } | Op::CallIndirect { ret_count, .. } => {
+                let rv = format!("_rv{}", op_idx);
+                let has_rem = op_idx + 1 < blk.ops.len();
+                writeln!(
+                    s,
+                    "{}refine VDec.Extract.MProgTypedRefines.bind_congr (VDec.Extract.MProgTypedRefines.of_eq ?_) fun {} => ?_",
+                    cur_indent, rv
+                )
+                .unwrap();
+                writeln!(s, "{}· {}", cur_indent, norm_eq_line).unwrap();
+                let mut tail_var = rv;
+                let mut val_vars = Vec::with_capacity(*ret_count);
+                for k in 0..*ret_count {
+                    let vk = format!("_v{}_{}", op_idx, k);
+                    let tk = format!("_t{}_{}", op_idx, k);
+                    let fb_ind = format!("{}  ", cur_indent);
+                    writeln!(s, "{}cases {} with", cur_indent, tail_var).unwrap();
+                    writeln!(s, "{}| nil =>", cur_indent).unwrap();
+                    close_fallback(s, &fb_ind, has_rem);
+                    writeln!(s, "{}| cons {} {} =>", cur_indent, vk, tk).unwrap();
+                    cur_indent.push_str("  ");
+                    val_vars.push(vk);
+                    tail_var = tk;
+                }
+                let fb_ind = format!("{}  ", cur_indent);
+                writeln!(s, "{}cases {} with", cur_indent, tail_var).unwrap();
+                writeln!(s, "{}| cons _ _ =>", cur_indent).unwrap();
+                close_fallback(s, &fb_ind, has_rem);
+                writeln!(s, "{}| nil =>", cur_indent).unwrap();
+                cur_indent.push_str("  ");
+                for vk in val_vars {
+                    let vfb_ind = format!("{}  ", cur_indent);
+                    writeln!(s, "{}cases {} with", cur_indent, vk).unwrap();
+                    writeln!(s, "{}| i32 _ =>", cur_indent).unwrap();
+                    close_fallback(s, &vfb_ind, has_rem);
+                    writeln!(s, "{}| v128 _ =>", cur_indent).unwrap();
+                    close_fallback(s, &vfb_ind, has_rem);
+                    writeln!(s, "{}| flags _ =>", cur_indent).unwrap();
+                    close_fallback(s, &vfb_ind, has_rem);
+                    writeln!(s, "{}| i64 _ =>", cur_indent).unwrap();
+                    cur_indent.push_str("  ");
+                }
+                writeln!(
+                    s,
+                    "{}all_goals try dsimp (config := {{ zeta := false }}) only",
+                    cur_indent
+                )
+                .unwrap();
+                writeln!(
+                    s,
+                    "{}all_goals try dsimp (config := {{ zeta := false }}) only [Bind.bind, SeqRight.seqRight]",
+                    cur_indent
+                )
+                .unwrap();
+                writeln!(s, "{}all_goals", cur_indent).unwrap();
+                cur_indent.push_str("  ");
+            }
+            _ => {
+                writeln!(
+                    s,
+                    "{}refine VDec.Extract.MProgTypedRefines.bind_congr (VDec.Extract.MProgTypedRefines.of_eq ?_) fun _ => ?_",
+                    cur_indent
+                )
+                .unwrap();
+                writeln!(s, "{}· {}", cur_indent, norm_eq_line).unwrap();
+            }
+        }
+    }
+    emit_term(s, &cur_indent);
+}
+
+/// Emit a structural `MProgTypedRefines` monotonicity proof comparing the same `MonadicHigh*`
+/// block body against itself with monotone continuation hypotheses `succ_mono`.
+fn emit_monadic_high_mono_tactics(
+    s: &mut String,
+    base_indent: &str,
+    blk: &BasicBlock,
+    succ_mono: &BTreeMap<usize, String>,
+) {
+    writeln!(
+        s,
+        "{}try dsimp (config := {{ zeta := false }}) only [Bind.bind, SeqRight.seqRight]",
+        base_indent
+    )
+    .unwrap();
+    for op in &blk.ops {
+        if !matches!(op, Op::Pure(_, _)) {
+            writeln!(
+                s,
+                "{}refine VDec.Extract.MProgTypedRefines.bind_congr (.refl _) fun _ => ?_",
+                base_indent
+            )
+            .unwrap();
+        }
+    }
+    match &blk.term {
+        Term::Ret(_)
+        | Term::TailCall { .. }
+        | Term::CallNoRet { .. }
+        | Term::TailCallIndirect { .. }
+        | Term::Unreachable => {
+            writeln!(s, "{}exact VDec.Extract.MProgTypedRefines.refl _", base_indent).unwrap();
+        }
+        Term::Jump { target, .. } => {
+            writeln!(s, "{}exact {}", base_indent, succ_mono[target]).unwrap();
+        }
+        Term::CondBr { t_bid, f_bid, .. } => {
+            writeln!(
+                s,
+                "{}refine VDec.Extract.MProgTypedRefines.ite_congr (fun _ => {}) (fun _ => {})",
+                base_indent, succ_mono[t_bid], succ_mono[f_bid]
+            )
+            .unwrap();
+        }
+        Term::Switch { cases, .. } => {
+            writeln!(s, "{}split", base_indent).unwrap();
+            for &(_, tgt, _) in cases {
+                writeln!(s, "{}· exact {}", base_indent, succ_mono[&tgt]).unwrap();
+            }
+            writeln!(s, "{}· exact VDec.Extract.MProgTypedRefines.refl _", base_indent).unwrap();
+        }
+    }
 }
 
 /// Emit fused `do`-notation `MProg` ops and terminator for a block starting at `start_op`,
@@ -11166,7 +11479,8 @@ where
                 sym,
                 args,
                 ret_count,
-            } if typed_calls => {
+                vret_count: 0,
+            } if typed_calls && *ret_count <= 2 => {
                 let arg_vals = fmt_high_val_args(args, env)?;
                 match *ret_count {
                     0 => {
@@ -11274,30 +11588,20 @@ where
                             scaled_index: None,
                         });
                     }
-                    rc => {
-                        bail!(
-                            "--emit-high (monadic): unsupported ret_count {} in typed whileStepM call (block {})",
-                            rc,
-                            bi
-                        );
-                    }
+                    _ => unreachable!(),
                 }
-            }
-            Op::CallIndirect { .. } if typed_calls => {
-                bail!(
-                    "--emit-high (monadic): indirect call in structured whileStepM loop block {} is unsupported",
-                    bi
-                );
             }
             Op::Call {
                 sym: _,
                 args,
                 ret_count,
+                ..
             }
             | Op::CallIndirect {
                 target: _,
                 args,
                 ret_count,
+                ..
             } => {
                 let rv_name = format!("rv{}", op_idx);
                 let arg_vals = fmt_high_val_args(args, env)?;
@@ -11311,12 +11615,19 @@ where
                         )
                         .unwrap();
                     }
-                    Op::CallIndirect { target, .. } => {
+                    Op::CallIndirect {
+                        target, is_sret, ..
+                    } => {
                         let tgt_expr = coerce_as64(lookup_high(env, *target)?);
+                        let call_fn = if *is_sret {
+                            "MProg.doCallIndirectSret"
+                        } else {
+                            "MProg.doCallIndirect"
+                        };
                         writeln!(
                             rest_buf,
-                            "{}let {} ← MProg.doCallIndirect {} {} {}",
-                            indent, rv_name, tgt_expr, arg_vals, ret_count
+                            "{}let {} ← {} {} {} {}",
+                            indent, rv_name, call_fn, tgt_expr, arg_vals, ret_count
                         )
                         .unwrap();
                     }
@@ -11360,7 +11671,7 @@ where
                     opts,
                     blk_param_structs,
                     used_lenses,
-                    false,
+                    typed_calls,
                     emit_term,
                 )?;
                 let rem_k = op_idx + 1;
@@ -11851,7 +12162,7 @@ fn emit_eval_monadic_fuel_mono(s: &mut String, fn_name: &str) {
                   | none => exact .refl _
                   | some _ => exact ih hle'
               | tailCall _ _ => exact .refl _
-              | tailCallIndirect _ _ => exact .refl _
+              | tailCallIndirect _ _ vc vr => cases vc <;> cases vr <;> exact .refl _
               | callNoRet _ _ => exact .refl _
               | unreachable => exact .refl _
 "#,
@@ -11966,6 +12277,7 @@ fn emit_monadic_high_loop_refines(
     ir: &IrFn,
     plan: &crate::monadic_emit::MonadicPlan,
     blk_scc_idx: &[Option<usize>],
+    rhs_typed_calls: bool,
 ) -> Result<()> {
     let h = mb.header;
     let hblk = &ir.blocks[h];
@@ -12253,12 +12565,12 @@ fn emit_monadic_high_loop_refines(
             writeln!(s, "  simp only [MProg.bind_eq]").unwrap();
             for op in effect_ops {
                 match op {
-                    Op::Call { ret_count: 0, .. } => {
+                    Op::Call { ret_count: 0, .. } if !rhs_typed_calls => {
                         writeln!(s, "  rw [MProg.bind_assoc, MProg.doCall_bind]").unwrap();
                         writeln!(s, "  refine VDec.Extract.MProgTypedRefines.call0_match ?_")
                             .unwrap();
                     }
-                    Op::Call { ret_count: 1, .. } => {
+                    Op::Call { ret_count: 1, .. } if !rhs_typed_calls => {
                         writeln!(s, "  rw [MProg.bind_assoc, MProg.doCall_bind]").unwrap();
                         writeln!(
                             s,
@@ -12266,14 +12578,14 @@ fn emit_monadic_high_loop_refines(
                         )
                         .unwrap();
                     }
-                    Op::Call { ret_count: 2, .. } => {
+                    Op::Call { ret_count: 2, .. } if !rhs_typed_calls => {
                         writeln!(s, "  rw [MProg.bind_assoc, MProg.doCall_bind]").unwrap();
                         writeln!(
                             s,
                             "  refine VDec.Extract.MProgTypedRefines.call2_match fun _ _ => ?_"
                         )
                         .unwrap();
-                        writeln!(s, "  dsimp only").unwrap();
+                        writeln!(s, "  try dsimp only").unwrap();
                     }
                     _ => {
                         writeln!(s, "  rw [MProg.bind_assoc]").unwrap();
@@ -12770,7 +13082,7 @@ fn emit_monadic_high_acyclic(
             opts,
             &per_blk_structs[bi],
             &mut used_lenses,
-            false,
+            opts.typed_calls,
             &mut |out, indent, env| match &blk.term {
                 Term::Ret(vals) => {
                     let arg_vals = fmt_high_val_args(vals, env)?;
@@ -12908,7 +13220,7 @@ fn emit_monadic_high_acyclic(
                     writeln!(out, "{}MProg.callNoRet {} {}", indent, sym, arg_vals).unwrap();
                     Ok(())
                 }
-                Term::TailCallIndirect { target, args } => {
+                Term::TailCallIndirect { target, args, .. } => {
                     let tgt = coerce_as64(lookup_high(env, *target)?);
                     let arg_vals = fmt_high_val_args(args, env)?;
                     writeln!(out, "{}MProg.tailCallIndirect {} {}", indent, tgt, arg_vals).unwrap();
@@ -12960,7 +13272,14 @@ fn emit_monadic_high_acyclic(
     )
     .unwrap();
 
-    // Per-block equivalence theorems `<fn>MonadicHighBlk<bi>_eq` bridging to `<fn>MonadicBlk<bi>`.
+    // Per-block equivalence/refinement theorems bridging `<fn>MonadicHighBlk<bi>` to `<fn>MonadicBlk<bi>`.
+    let mut ctx_args_acyc = Vec::new();
+    if plan.pass_sym {
+        ctx_args_acyc.push("symAddr".to_string());
+    }
+    if plan.pass_alloca {
+        ctx_args_acyc.push("allocaBase".to_string());
+    }
     for &bi in &plan.rev_topo {
         let blk = &ir.blocks[bi];
         let mut binders = Vec::new();
@@ -12980,19 +13299,30 @@ fn emit_monadic_high_acyclic(
         }
         let lhs = fmt_app(&format!("{}MonadicHighBlk{}", fn_name, bi), &call_args);
         let rhs = fmt_app(&format!("{}MonadicBlk{}", fn_name, bi), &call_args);
+        let thm_suffix = if opts.typed_calls { "refines" } else { "eq" };
         if binders.is_empty() {
-            writeln!(s, "private theorem {}MonadicHighBlk{}_eq :", fn_name, bi).unwrap();
+            writeln!(s, "private theorem {}MonadicHighBlk{}_{} :", fn_name, bi, thm_suffix).unwrap();
         } else {
             writeln!(
                 s,
-                "private theorem {}MonadicHighBlk{}_eq {} :",
+                "private theorem {}MonadicHighBlk{}_{} {} :",
                 fn_name,
                 bi,
+                thm_suffix,
                 binders.join(" ")
             )
             .unwrap();
         }
-        writeln!(s, "    {} = {} := by", lhs, rhs).unwrap();
+        if opts.typed_calls {
+            writeln!(
+                s,
+                "    VDec.Extract.MProgTypedRefines ({}) ({}) := by",
+                lhs, rhs
+            )
+            .unwrap();
+        } else {
+            writeln!(s, "    {} = {} := by", lhs, rhs).unwrap();
+        }
         if let Some((tb, fb)) = blk_diamond[bi] {
             if sharded {
                 writeln!(
@@ -13025,45 +13355,92 @@ fn emit_monadic_high_acyclic(
             .unwrap();
         }
         fmt_monadic_lens_unfold_tactic(&mut s, "  ", &blk_used_lenses[bi]);
-        let succ_lemmas: Vec<String> = blk_succs[bi]
-            .iter()
-            .map(|&succ| format!("{}MonadicHighBlk{}_eq", fn_name, succ))
-            .collect();
-        emit_monadic_high_eq_tactics(
-            &mut s,
-            "  ",
-            &ir.blocks[bi],
-            &succ_lemmas,
-            blk_diamond[bi].is_some(),
-        );
+        if opts.typed_calls {
+            let mut succ_refines: BTreeMap<usize, String> = BTreeMap::new();
+            for &succ in &blk_succs[bi] {
+                let mut parts = ctx_args_acyc.clone();
+                for _ in 0..ir.blocks[succ].params.len() {
+                    parts.push("_".to_string());
+                }
+                succ_refines.insert(
+                    succ,
+                    fmt_app(&format!("{}MonadicHighBlk{}_refines", fn_name, succ), &parts),
+                );
+            }
+            let diamond_join = blk_diamond[bi].and_then(|_| blk_succs[bi].first().copied());
+            emit_monadic_high_refines_tactics(
+                &mut s,
+                "  ",
+                &ir.blocks[bi],
+                &succ_refines,
+                diamond_join,
+            );
+        } else {
+            let succ_lemmas: Vec<String> = blk_succs[bi]
+                .iter()
+                .map(|&succ| format!("{}MonadicHighBlk{}_eq", fn_name, succ))
+                .collect();
+            emit_monadic_high_eq_tactics(
+                &mut s,
+                "  ",
+                &ir.blocks[bi],
+                &succ_lemmas,
+                blk_diamond[bi].is_some(),
+            );
+        }
         writeln!(s).unwrap();
     }
 
-    // Top-level `<fn>MonadicHigh_eq`.
+    // Top-level `<fn>MonadicHigh_eq` (or `<fn>MonadicHigh_refines` when `typed_calls = true`).
     let top_lhs = fmt_app(&format!("{}MonadicHigh", fn_name), &top_args);
     let top_rhs = fmt_app(&format!("{}Monadic", fn_name), &top_args);
-    if top_binders.is_empty() {
-        writeln!(s, "theorem {}MonadicHigh_eq :", fn_name).unwrap();
-    } else {
+    if opts.typed_calls {
+        if top_binders.is_empty() {
+            writeln!(s, "theorem {}MonadicHigh_refines :", fn_name).unwrap();
+        } else {
+            writeln!(
+                s,
+                "theorem {}MonadicHigh_refines {} :",
+                fn_name,
+                top_binders.join(" ")
+            )
+            .unwrap();
+        }
         writeln!(
             s,
-            "theorem {}MonadicHigh_eq {} :",
-            fn_name,
-            top_binders.join(" ")
+            "    VDec.Extract.MProgTypedRefines ({}) ({}) :=",
+            top_lhs, top_rhs
+        )
+        .unwrap();
+        writeln!(
+            s,
+            "  {}\n",
+            fmt_app(&format!("{}MonadicHighBlk{}_refines", fn_name, ir.entry), &top_args)
+        )
+        .unwrap();
+    } else {
+        if top_binders.is_empty() {
+            writeln!(s, "theorem {}MonadicHigh_eq :", fn_name).unwrap();
+        } else {
+            writeln!(
+                s,
+                "theorem {}MonadicHigh_eq {} :",
+                fn_name,
+                top_binders.join(" ")
+            )
+            .unwrap();
+        }
+        writeln!(s, "    {} = {} :=", top_lhs, top_rhs).unwrap();
+        writeln!(
+            s,
+            "  {}\n",
+            fmt_app(&format!("{}MonadicHighBlk{}_eq", fn_name, ir.entry), &top_args)
         )
         .unwrap();
     }
-    writeln!(s, "    {} = {} :=", top_lhs, top_rhs).unwrap();
-    writeln!(
-        s,
-        "  {}\n",
-        fmt_app(&format!("{}MonadicHighBlk{}_eq", fn_name, ir.entry), &top_args)
-    )
-    .unwrap();
 
-    // Direct `<fn>MonadicHigh_eval_eq` equating `evalMonadicFuel <fn>IR ... <fn>IR.entry [...]`
-    // directly to `<fn>MonadicHigh` (eliminating `fn.entry`/`0` + `Monadic_eq` + `MonadicHigh_eq`
-    // boilerplate in downstream proofs).
+    // Direct `<fn>MonadicHigh_eval_eq` (or `<fn>MonadicHigh_eval_refines`) bridging directly to
+    // `evalMonadicFuel <fn>IR ... <fn>IR.entry [...]`.
     let mut height = vec![1usize; ir.blocks.len()];
     for &bi in &plan.rev_topo {
         height[bi] = match &ir.blocks[bi].term {
@@ -13097,31 +13474,60 @@ fn emit_monadic_high_acyclic(
         mon_eq_args.push(aname.clone());
         entry_vals.push(fmt_val_ctor_high(ty, aname));
     }
-    writeln!(
-        s,
-        "theorem {}MonadicHigh_eval_eq {} :",
-        fn_name,
-        eval_binders.join(" ")
-    )
-    .unwrap();
-    writeln!(
-        s,
-        "    evalMonadicFuel {}IR symAddr allocaBase (fuel + {}) {}IR.entry [{}] =",
-        fn_name,
-        entry_height,
-        fn_name,
-        entry_vals.join(", ")
-    )
-    .unwrap();
-    writeln!(s, "      {} :=", top_lhs).unwrap();
-    writeln!(
-        s,
-        "  ({}Monadic_eq {}).trans ({}).symm\n",
-        fn_name,
-        mon_eq_args.join(" "),
-        fmt_app(&format!("{}MonadicHigh_eq", fn_name), &top_args)
-    )
-    .unwrap();
+    if opts.typed_calls {
+        writeln!(
+            s,
+            "theorem {}MonadicHigh_eval_refines {} :",
+            fn_name,
+            eval_binders.join(" ")
+        )
+        .unwrap();
+        writeln!(s, "    VDec.Extract.MProgTypedRefines").unwrap();
+        writeln!(s, "      ({})", top_lhs).unwrap();
+        writeln!(
+            s,
+            "      (evalMonadicFuel {}IR symAddr allocaBase (fuel + {}) {}IR.entry [{}]) :=",
+            fn_name,
+            entry_height,
+            fn_name,
+            entry_vals.join(", ")
+        )
+        .unwrap();
+        writeln!(
+            s,
+            "  ({}).trans (VDec.Extract.MProgTypedRefines.of_eq ({}Monadic_eq {}).symm)\n",
+            fmt_app(&format!("{}MonadicHigh_refines", fn_name), &top_args),
+            fn_name,
+            mon_eq_args.join(" ")
+        )
+        .unwrap();
+    } else {
+        writeln!(
+            s,
+            "theorem {}MonadicHigh_eval_eq {} :",
+            fn_name,
+            eval_binders.join(" ")
+        )
+        .unwrap();
+        writeln!(
+            s,
+            "    evalMonadicFuel {}IR symAddr allocaBase (fuel + {}) {}IR.entry [{}] =",
+            fn_name,
+            entry_height,
+            fn_name,
+            entry_vals.join(", ")
+        )
+        .unwrap();
+        writeln!(s, "      {} :=", top_lhs).unwrap();
+        writeln!(
+            s,
+            "  ({}Monadic_eq {}).trans ({}).symm\n",
+            fn_name,
+            mon_eq_args.join(" "),
+            fmt_app(&format!("{}MonadicHigh_eq", fn_name), &top_args)
+        )
+        .unwrap();
+    }
 
     Ok(s)
 }
@@ -13337,7 +13743,7 @@ fn emit_monadic_high_fuel(
                 opts,
                 &per_blk_structs[bi],
                 &mut used_lenses,
-                false,
+                opts.typed_calls,
                 &mut |out, indent, env| match &blk.term {
                     Term::Ret(vals) => {
                         let arg_vals = fmt_high_val_args(vals, env)?;
@@ -13405,7 +13811,7 @@ fn emit_monadic_high_fuel(
                         writeln!(out, "{}MProg.callNoRet {} {}", indent, sym, arg_vals).unwrap();
                         Ok(())
                     }
-                    Term::TailCallIndirect { target, args } => {
+                    Term::TailCallIndirect { target, args, .. } => {
                         let tgt = coerce_as64(lookup_high(env, *target)?);
                         let arg_vals = fmt_high_val_args(args, env)?;
                         writeln!(out, "{}MProg.tailCallIndirect {} {}", indent, tgt, arg_vals)
@@ -13420,7 +13826,7 @@ fn emit_monadic_high_fuel(
             )?;
             writeln!(s).unwrap();
 
-            // Per-block equivalence `<fn>MonadicHighFuelBlk<bi>_eq`.
+            // Per-block equivalence/refinement `<fn>MonadicHighFuelBlk<bi>_{eq,refines}`.
             let mut thm_binders = ctx_binders_full.clone();
             thm_binders.push("(fuel : Nat)".to_string());
             let mut call_args = ctx_args_full.clone();
@@ -13430,50 +13836,167 @@ fn emit_monadic_high_fuel(
                 thm_binders.push(format!("({} : {})", nm, lean_ty(ty)));
                 call_args.push(nm);
             }
-            writeln!(
-                s,
-                "private theorem {}MonadicHighFuelBlk{}_eq {} :",
-                fn_name,
-                bi,
-                thm_binders.join(" ")
-            )
-            .unwrap();
-            writeln!(
-                s,
-                "    {}MonadicHighFuelBlk{} {} = {}MonadicFuelBlk{} {} := by",
-                fn_name,
-                bi,
-                call_args.join(" "),
-                fn_name,
-                bi,
-                call_args.join(" ")
-            )
-            .unwrap();
-            writeln!(s, "  cases fuel with").unwrap();
-            writeln!(s, "  | zero => rfl").unwrap();
-            writeln!(s, "  | succ fuel =>").unwrap();
-            if sharded {
+            if opts.typed_calls {
                 writeln!(
                     s,
-                    "    dsimp only [{}MonadicHighFuelBlk{}, {}MonadicFuelBlk{}, {}MonadicBlk{}Step]",
-                    fn_name, bi, fn_name, bi, fn_name, bi
+                    "private theorem {}MonadicHighFuelBlk{}_refines {} :",
+                    fn_name,
+                    bi,
+                    thm_binders.join(" ")
                 )
                 .unwrap();
+                writeln!(
+                    s,
+                    "    VDec.Extract.MProgTypedRefines ({}MonadicHighFuelBlk{} {}) ({}MonadicFuelBlk{} {}) := by",
+                    fn_name,
+                    bi,
+                    call_args.join(" "),
+                    fn_name,
+                    bi,
+                    call_args.join(" ")
+                )
+                .unwrap();
+                writeln!(s, "  cases fuel with").unwrap();
+                writeln!(s, "  | zero => exact VDec.Extract.MProgTypedRefines.refl _").unwrap();
+                writeln!(s, "  | succ fuel =>").unwrap();
+                if sharded {
+                    writeln!(
+                        s,
+                        "    dsimp only [{}MonadicHighFuelBlk{}, {}MonadicFuelBlk{}, {}MonadicBlk{}Step]",
+                        fn_name, bi, fn_name, bi, fn_name, bi
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(
+                        s,
+                        "    dsimp only [{}MonadicHighFuelBlk{}, {}MonadicFuelBlk{}]",
+                        fn_name, bi, fn_name, bi
+                    )
+                    .unwrap();
+                }
+                fmt_monadic_lens_unfold_tactic(&mut s, "    ", &used_lenses);
+                let mut succ_refines: BTreeMap<usize, String> = BTreeMap::new();
+                for &tgt in &succs {
+                    let mut parts = ctx_args_full.clone();
+                    parts.push("fuel".to_string());
+                    for _ in 0..ir.blocks[tgt].params.len() {
+                        parts.push("_".to_string());
+                    }
+                    succ_refines.insert(
+                        tgt,
+                        fmt_app(&format!("{}MonadicHighFuelBlk{}_refines", fn_name, tgt), &parts),
+                    );
+                }
+                emit_monadic_high_refines_tactics(&mut s, "    ", blk, &succ_refines, None);
+                writeln!(s).unwrap();
+
+                if !emitted_loops.is_empty() {
+                    let mut m_binders = Vec::new();
+                    let mut m_ctx = Vec::new();
+                    if plan.pass_sym {
+                        m_binders.push("{symAddr : SymId → BitVec 64}".to_string());
+                        m_ctx.push("symAddr".to_string());
+                    }
+                    if plan.pass_alloca {
+                        m_binders.push("{allocaBase : AllocaId → BitVec 64}".to_string());
+                        m_ctx.push("allocaBase".to_string());
+                    }
+                    m_binders.push("{f1 f2 : Nat}".to_string());
+                    let mut pargs = Vec::with_capacity(blk.params.len());
+                    for (pi, &ty) in blk.params.iter().enumerate() {
+                        let nm = format!("p{}", pi);
+                        m_binders.push(format!("{{{} : {}}}", nm, lean_ty(ty)));
+                        pargs.push(nm);
+                    }
+                    m_binders.push("(hle : f1 ≤ f2)".to_string());
+                    let mut lhs_m = m_ctx.clone();
+                    lhs_m.push("f1".to_string());
+                    lhs_m.extend(pargs.iter().cloned());
+                    let mut rhs_m = m_ctx;
+                    rhs_m.push("f2".to_string());
+                    rhs_m.extend(pargs);
+                    writeln!(
+                        s,
+                        "private theorem {}MonadicHighFuelBlk{}_mono {} :",
+                        fn_name,
+                        bi,
+                        m_binders.join(" ")
+                    )
+                    .unwrap();
+                    writeln!(
+                        s,
+                        "    VDec.Extract.MProgTypedRefines ({}MonadicHighFuelBlk{} {}) ({}MonadicHighFuelBlk{} {}) := by",
+                        fn_name,
+                        bi,
+                        lhs_m.join(" "),
+                        fn_name,
+                        bi,
+                        rhs_m.join(" ")
+                    )
+                    .unwrap();
+                    writeln!(s, "  cases f1 with").unwrap();
+                    writeln!(s, "  | zero => exact .fail_left _").unwrap();
+                    writeln!(s, "  | succ f1 =>").unwrap();
+                    writeln!(s, "    cases f2 with").unwrap();
+                    writeln!(s, "    | zero => omega").unwrap();
+                    writeln!(s, "    | succ f2 =>").unwrap();
+                    writeln!(s, "      dsimp only [{}MonadicHighFuelBlk{}]", fn_name, bi).unwrap();
+                    let mut succ_mono: BTreeMap<usize, String> = BTreeMap::new();
+                    for &tgt in &succs {
+                        succ_mono.insert(
+                            tgt,
+                            format!("{}MonadicHighFuelBlk{}_mono (by omega)", fn_name, tgt),
+                        );
+                    }
+                    emit_monadic_high_mono_tactics(&mut s, "      ", blk, &succ_mono);
+                    writeln!(s).unwrap();
+                }
             } else {
                 writeln!(
                     s,
-                    "    dsimp only [{}MonadicHighFuelBlk{}, {}MonadicFuelBlk{}]",
-                    fn_name, bi, fn_name, bi
+                    "private theorem {}MonadicHighFuelBlk{}_eq {} :",
+                    fn_name,
+                    bi,
+                    thm_binders.join(" ")
                 )
                 .unwrap();
+                writeln!(
+                    s,
+                    "    {}MonadicHighFuelBlk{} {} = {}MonadicFuelBlk{} {} := by",
+                    fn_name,
+                    bi,
+                    call_args.join(" "),
+                    fn_name,
+                    bi,
+                    call_args.join(" ")
+                )
+                .unwrap();
+                writeln!(s, "  cases fuel with").unwrap();
+                writeln!(s, "  | zero => rfl").unwrap();
+                writeln!(s, "  | succ fuel =>").unwrap();
+                if sharded {
+                    writeln!(
+                        s,
+                        "    dsimp only [{}MonadicHighFuelBlk{}, {}MonadicFuelBlk{}, {}MonadicBlk{}Step]",
+                        fn_name, bi, fn_name, bi, fn_name, bi
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(
+                        s,
+                        "    dsimp only [{}MonadicHighFuelBlk{}, {}MonadicFuelBlk{}]",
+                        fn_name, bi, fn_name, bi
+                    )
+                    .unwrap();
+                }
+                fmt_monadic_lens_unfold_tactic(&mut s, "    ", &used_lenses);
+                let succ_lemmas: Vec<String> = succs
+                    .iter()
+                    .map(|&tgt| format!("{}MonadicHighFuelBlk{}_eq", fn_name, tgt))
+                    .collect();
+                emit_monadic_high_eq_tactics(&mut s, "    ", blk, &succ_lemmas, false);
+                writeln!(s).unwrap();
             }
-            fmt_monadic_lens_unfold_tactic(&mut s, "    ", &used_lenses);
-            let succ_lemmas: Vec<String> = succs
-                .iter()
-                .map(|&tgt| format!("{}MonadicHighFuelBlk{}_eq", fn_name, tgt))
-                .collect();
-            emit_monadic_high_eq_tactics(&mut s, "    ", blk, &succ_lemmas, false);
-            writeln!(s).unwrap();
             continue;
         }
 
@@ -13601,7 +14124,7 @@ fn emit_monadic_high_fuel(
                 opts,
                 &per_blk_structs[bi],
                 &mut used_lenses,
-                false,
+                opts.typed_calls,
                 &mut |out, indent, env| match &blk.term {
                     Term::Jump { target, args } => {
                         writeln!(out, "{}{}", indent, fmt_cps("k", *target, args, env)?).unwrap();
@@ -13648,8 +14171,8 @@ fn emit_monadic_high_fuel(
             )?;
             writeln!(s).unwrap();
 
-            // Per-block step-equivalence lemma `<fn>MonadicHighBlk<bi>Step_eq`.
-            let fmt_k_eq_ty = |k1: &str, k2: &str, target: usize| -> String {
+            // Per-block step-equivalence/refinement lemma `<fn>MonadicHighBlk<bi>Step_{eq,refines}`.
+            let fmt_k_rel_ty = |k1: &str, k2: &str, target: usize, use_refines: bool| -> String {
                 let tparams = &ir.blocks[target].params;
                 let mut qbinders = Vec::new();
                 let mut qargs = Vec::new();
@@ -13660,10 +14183,15 @@ fn emit_monadic_high_fuel(
                 }
                 let lhs = fmt_app(k1, &qargs);
                 let rhs = fmt_app(k2, &qargs);
-                if qbinders.is_empty() {
-                    format!("{} = {}", lhs, rhs)
+                let rel = if use_refines {
+                    format!("VDec.Extract.MProgTypedRefines ({}) ({})", lhs, rhs)
                 } else {
-                    format!("∀ {}, {} = {}", qbinders.join(" "), lhs, rhs)
+                    format!("{} = {}", lhs, rhs)
+                };
+                if qbinders.is_empty() {
+                    rel
+                } else {
+                    format!("∀ {}, {}", qbinders.join(" "), rel)
                 }
             };
 
@@ -13684,28 +14212,44 @@ fn emit_monadic_high_fuel(
             }
             rhs_args.extend(step_ctx_args.iter().cloned());
             let mut hk_names = Vec::new();
+            let mut succ_refines_map: BTreeMap<usize, String> = BTreeMap::new();
             match &blk.term {
                 Term::Jump { target, .. } => {
                     let kty = fmt_monadic_cont_ty(&ir.blocks[*target].params);
                     eq_binders.push(format!("(k1 k2 : {})", kty));
-                    eq_binders.push(format!("(hk : {})", fmt_k_eq_ty("k1", "k2", *target)));
+                    eq_binders.push(format!(
+                        "(hk : {})",
+                        fmt_k_rel_ty("k1", "k2", *target, opts.typed_calls)
+                    ));
                     lhs_args.push("k1".to_string());
                     rhs_args.push("k2".to_string());
                     hk_names.push("hk".to_string());
+                    let wilds = vec!["_".to_string(); ir.blocks[*target].params.len()];
+                    succ_refines_map.insert(*target, fmt_app("hk", &wilds));
                 }
                 Term::CondBr { t_bid, f_bid, .. } => {
                     let kt_ty = fmt_monadic_cont_ty(&ir.blocks[*t_bid].params);
                     let kf_ty = fmt_monadic_cont_ty(&ir.blocks[*f_bid].params);
                     eq_binders.push(format!("(kt1 kt2 : {})", kt_ty));
-                    eq_binders.push(format!("(hkt : {})", fmt_k_eq_ty("kt1", "kt2", *t_bid)));
+                    eq_binders.push(format!(
+                        "(hkt : {})",
+                        fmt_k_rel_ty("kt1", "kt2", *t_bid, opts.typed_calls)
+                    ));
                     eq_binders.push(format!("(kf1 kf2 : {})", kf_ty));
-                    eq_binders.push(format!("(hkf : {})", fmt_k_eq_ty("kf1", "kf2", *f_bid)));
+                    eq_binders.push(format!(
+                        "(hkf : {})",
+                        fmt_k_rel_ty("kf1", "kf2", *f_bid, opts.typed_calls)
+                    ));
                     lhs_args.push("kt1".to_string());
                     lhs_args.push("kf1".to_string());
                     rhs_args.push("kt2".to_string());
                     rhs_args.push("kf2".to_string());
                     hk_names.push("hkt".to_string());
                     hk_names.push("hkf".to_string());
+                    let twilds = vec!["_".to_string(); ir.blocks[*t_bid].params.len()];
+                    let fwilds = vec!["_".to_string(); ir.blocks[*f_bid].params.len()];
+                    succ_refines_map.insert(*t_bid, fmt_app("hkt", &twilds));
+                    succ_refines_map.insert(*f_bid, fmt_app("hkf", &fwilds));
                 }
                 Term::Switch { cases, .. } => {
                     for tgt in switch_unique_targets(cases) {
@@ -13714,9 +14258,15 @@ fn emit_monadic_high_fuel(
                         let hk = format!("hk_b{}", tgt);
                         let kty = fmt_monadic_cont_ty(&ir.blocks[tgt].params);
                         eq_binders.push(format!("({} {} : {})", k1, k2, kty));
-                        eq_binders.push(format!("({} : {})", hk, fmt_k_eq_ty(&k1, &k2, tgt)));
+                        eq_binders.push(format!(
+                            "({} : {})",
+                            hk,
+                            fmt_k_rel_ty(&k1, &k2, tgt, opts.typed_calls)
+                        ));
                         lhs_args.push(k1);
                         rhs_args.push(k2);
+                        let wilds = vec!["_".to_string(); ir.blocks[tgt].params.len()];
+                        succ_refines_map.insert(tgt, fmt_app(&hk, &wilds));
                         hk_names.push(hk);
                     }
                 }
@@ -13729,34 +14279,162 @@ fn emit_monadic_high_fuel(
                 rhs_args.push(nm);
             }
 
-            writeln!(
-                s,
-                "private theorem {}MonadicHighBlk{}Step_eq {} :",
-                fn_name,
-                bi,
-                eq_binders.join(" ")
-            )
-            .unwrap();
-            writeln!(
-                s,
-                "    {}MonadicHighBlk{}Step {} = {}MonadicBlk{}Step {} := by",
-                fn_name,
-                bi,
-                lhs_args.join(" "),
-                fn_name,
-                bi,
-                rhs_args.join(" ")
-            )
-            .unwrap();
-            writeln!(
-                s,
-                "  dsimp only [{}MonadicHighBlk{}Step, {}MonadicBlk{}Step]",
-                fn_name, bi, fn_name, bi
-            )
-            .unwrap();
-            fmt_monadic_lens_unfold_tactic(&mut s, "  ", &used_lenses);
-            emit_monadic_high_eq_tactics(&mut s, "  ", blk, &hk_names, false);
-            writeln!(s).unwrap();
+            if opts.typed_calls {
+                writeln!(
+                    s,
+                    "private theorem {}MonadicHighBlk{}Step_refines {} :",
+                    fn_name,
+                    bi,
+                    eq_binders.join(" ")
+                )
+                .unwrap();
+                writeln!(
+                    s,
+                    "    VDec.Extract.MProgTypedRefines ({}MonadicHighBlk{}Step {}) ({}MonadicBlk{}Step {}) := by",
+                    fn_name,
+                    bi,
+                    lhs_args.join(" "),
+                    fn_name,
+                    bi,
+                    rhs_args.join(" ")
+                )
+                .unwrap();
+                writeln!(
+                    s,
+                    "  dsimp only [{}MonadicHighBlk{}Step, {}MonadicBlk{}Step]",
+                    fn_name, bi, fn_name, bi
+                )
+                .unwrap();
+                fmt_monadic_lens_unfold_tactic(&mut s, "  ", &used_lenses);
+                emit_monadic_high_refines_tactics(&mut s, "  ", blk, &succ_refines_map, None);
+                writeln!(s).unwrap();
+
+                if !emitted_loops.is_empty() {
+                    // Self-monotonicity of `<fn>MonadicHighBlk<bi>Step` for direct loop monotonicity.
+                    let mut m_binders = Vec::new();
+                    let mut m_lhs = Vec::new();
+                    let mut m_rhs = Vec::new();
+                    if step_needs_sym {
+                        m_binders.push("(symAddr : SymId → BitVec 64)".to_string());
+                        m_lhs.push("symAddr".to_string());
+                        m_rhs.push("symAddr".to_string());
+                    }
+                    if step_needs_alloca {
+                        m_binders.push("(allocaBase : AllocaId → BitVec 64)".to_string());
+                        m_lhs.push("allocaBase".to_string());
+                        m_rhs.push("allocaBase".to_string());
+                    }
+                    if step_needs_fuel {
+                        m_binders.push("(f1 f2 : Nat)".to_string());
+                        m_lhs.push("f1".to_string());
+                        m_rhs.push("f2".to_string());
+                    }
+                    match &blk.term {
+                        Term::Jump { target, .. } => {
+                            let kty = fmt_monadic_cont_ty(&ir.blocks[*target].params);
+                            m_binders.push(format!("(k1 k2 : {})", kty));
+                            m_binders.push(format!(
+                                "(hk : {})",
+                                fmt_k_rel_ty("k1", "k2", *target, true)
+                            ));
+                            m_lhs.push("k1".to_string());
+                            m_rhs.push("k2".to_string());
+                        }
+                        Term::CondBr { t_bid, f_bid, .. } => {
+                            let kt_ty = fmt_monadic_cont_ty(&ir.blocks[*t_bid].params);
+                            let kf_ty = fmt_monadic_cont_ty(&ir.blocks[*f_bid].params);
+                            m_binders.push(format!("(kt1 kt2 : {})", kt_ty));
+                            m_binders.push(format!(
+                                "(hkt : {})",
+                                fmt_k_rel_ty("kt1", "kt2", *t_bid, true)
+                            ));
+                            m_binders.push(format!("(kf1 kf2 : {})", kf_ty));
+                            m_binders.push(format!(
+                                "(hkf : {})",
+                                fmt_k_rel_ty("kf1", "kf2", *f_bid, true)
+                            ));
+                            m_lhs.push("kt1".to_string());
+                            m_lhs.push("kf1".to_string());
+                            m_rhs.push("kt2".to_string());
+                            m_rhs.push("kf2".to_string());
+                        }
+                        Term::Switch { cases, .. } => {
+                            for tgt in switch_unique_targets(cases) {
+                                let k1 = format!("k_b{}_1", tgt);
+                                let k2 = format!("k_b{}_2", tgt);
+                                let hk = format!("hk_b{}", tgt);
+                                let kty = fmt_monadic_cont_ty(&ir.blocks[tgt].params);
+                                m_binders.push(format!("({} {} : {})", k1, k2, kty));
+                                m_binders.push(format!(
+                                    "({} : {})",
+                                    hk,
+                                    fmt_k_rel_ty(&k1, &k2, tgt, true)
+                                ));
+                                m_lhs.push(k1);
+                                m_rhs.push(k2);
+                            }
+                        }
+                        _ => unreachable!(),
+                    }
+                    for (pi, &ty) in blk.params.iter().enumerate() {
+                        let nm = format!("p{}", pi);
+                        m_binders.push(format!("({} : {})", nm, lean_ty(ty)));
+                        m_lhs.push(nm.clone());
+                        m_rhs.push(nm);
+                    }
+                    writeln!(
+                        s,
+                        "private theorem {}MonadicHighBlk{}Step_mono {} :",
+                        fn_name,
+                        bi,
+                        m_binders.join(" ")
+                    )
+                    .unwrap();
+                    writeln!(
+                        s,
+                        "    VDec.Extract.MProgTypedRefines ({}MonadicHighBlk{}Step {}) ({}MonadicHighBlk{}Step {}) := by",
+                        fn_name,
+                        bi,
+                        m_lhs.join(" "),
+                        fn_name,
+                        bi,
+                        m_rhs.join(" ")
+                    )
+                    .unwrap();
+                    writeln!(s, "  dsimp only [{}MonadicHighBlk{}Step]", fn_name, bi).unwrap();
+                    emit_monadic_high_mono_tactics(&mut s, "  ", blk, &succ_refines_map);
+                    writeln!(s).unwrap();
+                }
+            } else {
+                writeln!(
+                    s,
+                    "private theorem {}MonadicHighBlk{}Step_eq {} :",
+                    fn_name,
+                    bi,
+                    eq_binders.join(" ")
+                )
+                .unwrap();
+                writeln!(
+                    s,
+                    "    {}MonadicHighBlk{}Step {} = {}MonadicBlk{}Step {} := by",
+                    fn_name,
+                    bi,
+                    lhs_args.join(" "),
+                    fn_name,
+                    bi,
+                    rhs_args.join(" ")
+                )
+                .unwrap();
+                writeln!(
+                    s,
+                    "  dsimp only [{}MonadicHighBlk{}Step, {}MonadicBlk{}Step]",
+                    fn_name, bi, fn_name, bi
+                )
+                .unwrap();
+                fmt_monadic_lens_unfold_tactic(&mut s, "  ", &used_lenses);
+                emit_monadic_high_eq_tactics(&mut s, "  ", blk, &hk_names, false);
+                writeln!(s).unwrap();
+            }
         }
 
         // Flat `Nat.rec` SCC record dispatcher (used uniformly for all cyclic SCCs, matching `monadic_emit`).
@@ -13764,7 +14442,6 @@ fn emit_monadic_high_fuel(
         let scc_run_name = format!("{}MonadicHighScc{}Run", fn_name, cyclic_scc_idx);
         let mon_scc_run_name = format!("{}MonadicScc{}Run", fn_name, cyclic_scc_idx);
         let scc_inv_name = format!("{}MonadicHighScc{}Inv", fn_name, cyclic_scc_idx);
-        let scc_thm_name = format!("{}MonadicHighScc{}_eq", fn_name, cyclic_scc_idx);
 
         writeln!(s, "structure {} where", scc_fns_name).unwrap();
         for &bi in scc {
@@ -13947,6 +14624,11 @@ fn emit_monadic_high_fuel(
         }
 
         // Flat `Prop` structure + 1-line-per-block `induction fuel` theorem for this SCC.
+        let scc_rel_suffix = if opts.typed_calls { "refines" } else { "eq" };
+        let scc_thm_name = format!(
+            "{}MonadicHighScc{}_{}",
+            fn_name, cyclic_scc_idx, scc_rel_suffix
+        );
         writeln!(
             s,
             "private structure {} {}(fuel : Nat) : Prop where",
@@ -13970,10 +14652,15 @@ fn emit_monadic_high_fuel(
                 &format!("({} {}fuel).blk{}", mon_scc_run_name, ctx_arg_prefix, bi),
                 &pargs,
             );
-            if pbinders.is_empty() {
-                writeln!(s, "  h{} : {} = {}", bi, lhs, rhs).unwrap();
+            let rel = if opts.typed_calls {
+                format!("VDec.Extract.MProgTypedRefines ({}) ({})", lhs, rhs)
             } else {
-                writeln!(s, "  h{} : ∀ {}, {} = {}", bi, pbinders.join(" "), lhs, rhs).unwrap();
+                format!("{} = {}", lhs, rhs)
+            };
+            if pbinders.is_empty() {
+                writeln!(s, "  h{} : {}", bi, rel).unwrap();
+            } else {
+                writeln!(s, "  h{} : ∀ {}, {}", bi, pbinders.join(" "), rel).unwrap();
             }
         }
         writeln!(s).unwrap();
@@ -13988,12 +14675,24 @@ fn emit_monadic_high_fuel(
         writeln!(s, "  induction fuel with").unwrap();
         writeln!(s, "  | zero =>").unwrap();
         writeln!(s, "    exact {{").unwrap();
+        let zero_pf = if opts.typed_calls {
+            "VDec.Extract.MProgTypedRefines.refl _"
+        } else {
+            "rfl"
+        };
         for &bi in scc {
             let p = ir.blocks[bi].params.len();
             if p == 0 {
-                writeln!(s, "      h{} := rfl", bi).unwrap();
+                writeln!(s, "      h{} := {}", bi, zero_pf).unwrap();
             } else {
-                writeln!(s, "      h{} := fun {} => rfl", bi, vec!["_"; p].join(" ")).unwrap();
+                writeln!(
+                    s,
+                    "      h{} := fun {} => {}",
+                    bi,
+                    vec!["_"; p].join(" "),
+                    zero_pf
+                )
+                .unwrap();
             }
         }
         writeln!(s, "    }}").unwrap();
@@ -14025,8 +14724,8 @@ fn emit_monadic_high_fuel(
                 format!("ih.h{}", tgt)
             } else {
                 format!(
-                    "({}MonadicHighFuelBlk{}_eq {}fuel)",
-                    fn_name, tgt, ctx_arg_prefix
+                    "({}MonadicHighFuelBlk{}_{} {}fuel)",
+                    fn_name, tgt, scc_rel_suffix, ctx_arg_prefix
                 )
             }
         };
@@ -14075,9 +14774,10 @@ fn emit_monadic_high_fuel(
             }
             eq_args.extend(pargs.iter().cloned());
             let body = format!(
-                "{}MonadicHighBlk{}Step_eq {}",
+                "{}MonadicHighBlk{}Step_{} {}",
                 fn_name,
                 bi,
+                scc_rel_suffix,
                 eq_args.join(" ")
             );
             if pargs.is_empty() {
@@ -14103,31 +14803,250 @@ fn emit_monadic_high_fuel(
             }
             writeln!(
                 s,
-                "private theorem {}MonadicHighFuelBlk{}_eq {} :",
+                "private theorem {}MonadicHighFuelBlk{}_{} {} :",
                 fn_name,
                 bi,
+                scc_rel_suffix,
                 blk_binders.join(" ")
             )
             .unwrap();
-            writeln!(
-                s,
-                "    {}MonadicHighFuelBlk{} {} = {}MonadicFuelBlk{} {} :=",
-                fn_name,
-                bi,
-                call_args.join(" "),
-                fn_name,
-                bi,
-                call_args.join(" ")
-            )
-            .unwrap();
+            if opts.typed_calls {
+                writeln!(
+                    s,
+                    "    VDec.Extract.MProgTypedRefines ({}MonadicHighFuelBlk{} {}) ({}MonadicFuelBlk{} {}) :=",
+                    fn_name,
+                    bi,
+                    call_args.join(" "),
+                    fn_name,
+                    bi,
+                    call_args.join(" ")
+                )
+                .unwrap();
+            } else {
+                writeln!(
+                    s,
+                    "    {}MonadicHighFuelBlk{} {} = {}MonadicFuelBlk{} {} :=",
+                    fn_name,
+                    bi,
+                    call_args.join(" "),
+                    fn_name,
+                    bi,
+                    call_args.join(" ")
+                )
+                .unwrap();
+            }
             let proj = format!("({} {}fuel).h{}", scc_thm_name, ctx_arg_prefix, bi);
             writeln!(s, "  {}\n", fmt_app(&proj, &pargs)).unwrap();
+        }
+
+        if opts.typed_calls && !emitted_loops.is_empty() {
+            let scc_mono_inv = format!("{}MonadicHighScc{}MonoInv", fn_name, cyclic_scc_idx);
+            let scc_mono_thm = format!("{}MonadicHighScc{}_mono", fn_name, cyclic_scc_idx);
+            writeln!(
+                s,
+                "private structure {} {}(f1 f2 : Nat) : Prop where",
+                scc_mono_inv, ctx_bind_prefix
+            )
+            .unwrap();
+            for &bi in scc {
+                let blk = &ir.blocks[bi];
+                let mut pbinders = Vec::new();
+                let mut pargs = Vec::new();
+                for (pi, &ty) in blk.params.iter().enumerate() {
+                    let nm = format!("p{}", pi);
+                    pbinders.push(format!("({} : {})", nm, lean_ty(ty)));
+                    pargs.push(nm);
+                }
+                let lhs = fmt_app(
+                    &format!("({} {}f1).blk{}", scc_run_name, ctx_arg_prefix, bi),
+                    &pargs,
+                );
+                let rhs = fmt_app(
+                    &format!("({} {}f2).blk{}", scc_run_name, ctx_arg_prefix, bi),
+                    &pargs,
+                );
+                let rel = format!("VDec.Extract.MProgTypedRefines ({}) ({})", lhs, rhs);
+                if pbinders.is_empty() {
+                    writeln!(s, "  h{} : {}", bi, rel).unwrap();
+                } else {
+                    writeln!(s, "  h{} : ∀ {}, {}", bi, pbinders.join(" "), rel).unwrap();
+                }
+            }
+            writeln!(s).unwrap();
+
+            writeln!(
+                s,
+                "private theorem {} {}(f1 f2 : Nat) (hle : f1 ≤ f2) :",
+                scc_mono_thm, ctx_bind_prefix
+            )
+            .unwrap();
+            writeln!(s, "    {} {}f1 f2 := by", scc_mono_inv, ctx_arg_prefix).unwrap();
+            writeln!(s, "  induction f1 generalizing f2 with").unwrap();
+            writeln!(s, "  | zero =>").unwrap();
+            writeln!(s, "    exact {{").unwrap();
+            for &bi in scc {
+                let p = ir.blocks[bi].params.len();
+                if p == 0 {
+                    writeln!(s, "      h{} := .fail_left _", bi).unwrap();
+                } else {
+                    writeln!(
+                        s,
+                        "      h{} := fun {} => .fail_left _",
+                        bi,
+                        vec!["_"; p].join(" ")
+                    )
+                    .unwrap();
+                }
+            }
+            writeln!(s, "    }}").unwrap();
+            writeln!(s, "  | succ f1 ih =>").unwrap();
+            writeln!(s, "    cases f2 with").unwrap();
+            writeln!(s, "    | zero => omega").unwrap();
+            writeln!(s, "    | succ f2 =>").unwrap();
+            writeln!(s, "      have ih' := ih f2 (by omega)").unwrap();
+            writeln!(s, "      exact {{").unwrap();
+
+            let fmt_high_cont_at = |tgt: usize, fv: &str| -> String {
+                if scc_set.contains(&tgt) {
+                    format!("({} {}{}).blk{}", scc_run_name, ctx_arg_prefix, fv, tgt)
+                } else {
+                    let mut parts = vec![format!("{}MonadicHighFuelBlk{}", fn_name, tgt)];
+                    parts.extend(ctx_args_full.iter().cloned());
+                    parts.push(fv.to_string());
+                    format!("({})", parts.join(" "))
+                }
+            };
+            let fmt_mono_ih = |tgt: usize| -> String {
+                if scc_set.contains(&tgt) {
+                    format!("ih'.h{}", tgt)
+                } else {
+                    let p = ir.blocks[tgt].params.len();
+                    if p == 0 {
+                        format!("({}MonadicHighFuelBlk{}_mono (by omega))", fn_name, tgt)
+                    } else {
+                        let xs: Vec<String> = (0..p).map(|i| format!("_q{}", i)).collect();
+                        format!(
+                            "(fun {} => {}MonadicHighFuelBlk{}_mono (by omega))",
+                            xs.join(" "),
+                            fn_name,
+                            tgt
+                        )
+                    }
+                }
+            };
+
+            for &bi in scc {
+                let blk = &ir.blocks[bi];
+                let analysis = analyze_block_with_mode(blk, true);
+                let blk_has_call = monadic_block_has_call(blk);
+                let step_needs_sym = monadic_block_uses_sym_directly(blk, &analysis.live)
+                    || (blk_has_call && plan.pass_sym);
+                let step_needs_alloca = monadic_block_uses_alloca_directly(blk, &analysis.live)
+                    || (blk_has_call && plan.pass_alloca);
+                let pargs: Vec<String> = (0..blk.params.len()).map(|pi| format!("p{}", pi)).collect();
+                let mut m_args = Vec::new();
+                if step_needs_sym {
+                    m_args.push("symAddr".to_string());
+                }
+                if step_needs_alloca {
+                    m_args.push("allocaBase".to_string());
+                }
+                if blk_has_call {
+                    m_args.push("f1".to_string());
+                    m_args.push("f2".to_string());
+                }
+                match &blk.term {
+                    Term::Jump { target, .. } => {
+                        m_args.push(fmt_high_cont_at(*target, "f1"));
+                        m_args.push(fmt_high_cont_at(*target, "f2"));
+                        m_args.push(fmt_mono_ih(*target));
+                    }
+                    Term::CondBr { t_bid, f_bid, .. } => {
+                        m_args.push(fmt_high_cont_at(*t_bid, "f1"));
+                        m_args.push(fmt_high_cont_at(*t_bid, "f2"));
+                        m_args.push(fmt_mono_ih(*t_bid));
+                        m_args.push(fmt_high_cont_at(*f_bid, "f1"));
+                        m_args.push(fmt_high_cont_at(*f_bid, "f2"));
+                        m_args.push(fmt_mono_ih(*f_bid));
+                    }
+                    Term::Switch { cases, .. } => {
+                        for tgt in switch_unique_targets(cases) {
+                            m_args.push(fmt_high_cont_at(tgt, "f1"));
+                            m_args.push(fmt_high_cont_at(tgt, "f2"));
+                            m_args.push(fmt_mono_ih(tgt));
+                        }
+                    }
+                    _ => unreachable!(),
+                }
+                m_args.extend(pargs.iter().cloned());
+                let body = format!(
+                    "{}MonadicHighBlk{}Step_mono {}",
+                    fn_name,
+                    bi,
+                    m_args.join(" ")
+                );
+                if pargs.is_empty() {
+                    writeln!(s, "        h{} := {}", bi, body).unwrap();
+                } else {
+                    writeln!(s, "        h{} := fun {} => {}", bi, pargs.join(" "), body).unwrap();
+                }
+            }
+            writeln!(s, "      }}\n").unwrap();
+
+            for &bi in scc {
+                let blk = &ir.blocks[bi];
+                let mut m_binders = Vec::new();
+                let mut m_ctx = Vec::new();
+                if plan.pass_sym {
+                    m_binders.push("{symAddr : SymId → BitVec 64}".to_string());
+                    m_ctx.push("symAddr".to_string());
+                }
+                if plan.pass_alloca {
+                    m_binders.push("{allocaBase : AllocaId → BitVec 64}".to_string());
+                    m_ctx.push("allocaBase".to_string());
+                }
+                m_binders.push("{f1 f2 : Nat}".to_string());
+                let mut pargs = Vec::with_capacity(blk.params.len());
+                for (pi, &ty) in blk.params.iter().enumerate() {
+                    let nm = format!("p{}", pi);
+                    m_binders.push(format!("{{{} : {}}}", nm, lean_ty(ty)));
+                    pargs.push(nm);
+                }
+                m_binders.push("(hle : f1 ≤ f2)".to_string());
+                let mut lhs_m = m_ctx.clone();
+                lhs_m.push("f1".to_string());
+                lhs_m.extend(pargs.iter().cloned());
+                let mut rhs_m = m_ctx;
+                rhs_m.push("f2".to_string());
+                rhs_m.extend(pargs.iter().cloned());
+                writeln!(
+                    s,
+                    "private theorem {}MonadicHighFuelBlk{}_mono {} :",
+                    fn_name,
+                    bi,
+                    m_binders.join(" ")
+                )
+                .unwrap();
+                writeln!(
+                    s,
+                    "    VDec.Extract.MProgTypedRefines ({}MonadicHighFuelBlk{} {}) ({}MonadicHighFuelBlk{} {}) :=",
+                    fn_name,
+                    bi,
+                    lhs_m.join(" "),
+                    fn_name,
+                    bi,
+                    rhs_m.join(" ")
+                )
+                .unwrap();
+                let proj = format!("({} {}f1 f2 hle).h{}", scc_mono_thm, ctx_arg_prefix, bi);
+                writeln!(s, "  {}\n", fmt_app(&proj, &pargs)).unwrap();
+            }
         }
 
         cyclic_scc_idx += 1;
     }
 
-    // 3. Top-level `<fn>MonadicHighFuel` and `<fn>MonadicHigh_eq` with DWARF parameter names.
+    // 3. Top-level `<fn>MonadicHighFuel` and `<fn>MonadicHigh_{eq,refines}` with DWARF parameter names.
     let mut top_binders = ctx_binders_full.clone();
     let mut top_args = ctx_args_full.clone();
     top_binders.push("(fuel : Nat)".to_string());
@@ -14153,34 +15072,60 @@ fn emit_monadic_high_fuel(
     )
     .unwrap();
 
-    writeln!(
-        s,
-        "theorem {}MonadicHigh_eq {} :",
-        fn_name,
-        top_binders.join(" ")
-    )
-    .unwrap();
-    writeln!(
-        s,
-        "    {}MonadicHighFuel {} = {}MonadicFuel {} :=",
-        fn_name,
-        top_args.join(" "),
-        fn_name,
-        top_args.join(" ")
-    )
-    .unwrap();
-    writeln!(
-        s,
-        "  {}MonadicHighFuelBlk{}_eq {}\n",
-        fn_name,
-        ir.entry,
-        top_args.join(" ")
-    )
-    .unwrap();
+    if opts.typed_calls {
+        writeln!(
+            s,
+            "theorem {}MonadicHigh_refines {} :",
+            fn_name,
+            top_binders.join(" ")
+        )
+        .unwrap();
+        writeln!(
+            s,
+            "    VDec.Extract.MProgTypedRefines ({}MonadicHighFuel {}) ({}MonadicFuel {}) :=",
+            fn_name,
+            top_args.join(" "),
+            fn_name,
+            top_args.join(" ")
+        )
+        .unwrap();
+        writeln!(
+            s,
+            "  {}MonadicHighFuelBlk{}_refines {}\n",
+            fn_name,
+            ir.entry,
+            top_args.join(" ")
+        )
+        .unwrap();
+    } else {
+        writeln!(
+            s,
+            "theorem {}MonadicHigh_eq {} :",
+            fn_name,
+            top_binders.join(" ")
+        )
+        .unwrap();
+        writeln!(
+            s,
+            "    {}MonadicHighFuel {} = {}MonadicFuel {} :=",
+            fn_name,
+            top_args.join(" "),
+            fn_name,
+            top_args.join(" ")
+        )
+        .unwrap();
+        writeln!(
+            s,
+            "  {}MonadicHighFuelBlk{}_eq {}\n",
+            fn_name,
+            ir.entry,
+            top_args.join(" ")
+        )
+        .unwrap();
+    }
 
-    // Direct `<fn>MonadicHigh_eval_eq` equating `evalMonadicFuel <fn>IR ... <fn>IR.entry [...]`
-    // directly to `<fn>MonadicHighFuel` (eliminating `fn.entry`/`0` + `MonadicFuel_eq` +
-    // `MonadicHigh_eq` boilerplate in downstream proofs).
+    // Direct `<fn>MonadicHigh_eval_{eq,refines}` bridging directly to
+    // `evalMonadicFuel <fn>IR ... <fn>IR.entry [...]`.
     let mut eval_binders = vec![
         "(symAddr : SymId → BitVec 64)".to_string(),
         "(allocaBase : AllocaId → BitVec 64)".to_string(),
@@ -14198,61 +15143,107 @@ fn emit_monadic_high_fuel(
         fuel_eq_args.push(aname.clone());
         entry_vals.push(fmt_val_ctor_high(ty, aname));
     }
-    writeln!(
-        s,
-        "theorem {}MonadicHigh_eval_eq {} :",
-        fn_name,
-        eval_binders.join(" ")
-    )
-    .unwrap();
-    writeln!(
-        s,
-        "    evalMonadicFuel {}IR symAddr allocaBase fuel {}IR.entry [{}] =",
-        fn_name,
-        fn_name,
-        entry_vals.join(", ")
-    )
-    .unwrap();
-    writeln!(
-        s,
-        "      {}MonadicHighFuel {} :=",
-        fn_name,
-        top_args.join(" ")
-    )
-    .unwrap();
-    writeln!(
-        s,
-        "  ({}MonadicFuel_eq {}).trans ({}MonadicHigh_eq {}).symm\n",
-        fn_name,
-        fuel_eq_args.join(" "),
-        fn_name,
-        top_args.join(" ")
-    )
-    .unwrap();
+    if opts.typed_calls {
+        writeln!(
+            s,
+            "theorem {}MonadicHigh_eval_refines {} :",
+            fn_name,
+            eval_binders.join(" ")
+        )
+        .unwrap();
+        writeln!(s, "    VDec.Extract.MProgTypedRefines").unwrap();
+        writeln!(
+            s,
+            "      ({}MonadicHighFuel {})",
+            fn_name,
+            top_args.join(" ")
+        )
+        .unwrap();
+        writeln!(
+            s,
+            "      (evalMonadicFuel {}IR symAddr allocaBase fuel {}IR.entry [{}]) :=",
+            fn_name,
+            fn_name,
+            entry_vals.join(", ")
+        )
+        .unwrap();
+        writeln!(
+            s,
+            "  ({}MonadicHigh_refines {}).trans (VDec.Extract.MProgTypedRefines.of_eq ({}MonadicFuel_eq {}).symm)\n",
+            fn_name,
+            top_args.join(" "),
+            fn_name,
+            fuel_eq_args.join(" ")
+        )
+        .unwrap();
+    } else {
+        writeln!(
+            s,
+            "theorem {}MonadicHigh_eval_eq {} :",
+            fn_name,
+            eval_binders.join(" ")
+        )
+        .unwrap();
+        writeln!(
+            s,
+            "    evalMonadicFuel {}IR symAddr allocaBase fuel {}IR.entry [{}] =",
+            fn_name,
+            fn_name,
+            entry_vals.join(", ")
+        )
+        .unwrap();
+        writeln!(
+            s,
+            "      {}MonadicHighFuel {} :=",
+            fn_name,
+            top_args.join(" ")
+        )
+        .unwrap();
+        writeln!(
+            s,
+            "  ({}MonadicFuel_eq {}).trans ({}MonadicHigh_eq {}).symm\n",
+            fn_name,
+            fuel_eq_args.join(" "),
+            fn_name,
+            top_args.join(" ")
+        )
+        .unwrap();
+    }
 
     // 4. Kernel-checked `MProgTypedRefines` bridge theorems for every emitted `whileStepM` loop.
     if !emitted_loops.is_empty() {
-        emit_eval_monadic_fuel_mono(&mut s, fn_name);
-        let mut mono_blks: BTreeSet<usize> = BTreeSet::new();
-        for (_, mb) in &emitted_loops {
-            mono_blks.insert(mb.header);
-            match &mb.exit_kind {
-                LoopExitKind::RetDirect { .. } => {}
-                LoopExitKind::SingleExitBlock(e) => {
-                    mono_blks.insert(*e);
-                }
-                LoopExitKind::MultiExit { exit_blocks, .. } => {
-                    for &e in exit_blocks {
-                        mono_blks.insert(e);
+        if !opts.typed_calls {
+            emit_eval_monadic_fuel_mono(&mut s, fn_name);
+            let mut mono_blks: BTreeSet<usize> = BTreeSet::new();
+            for (_, mb) in &emitted_loops {
+                mono_blks.insert(mb.header);
+                match &mb.exit_kind {
+                    LoopExitKind::RetDirect { .. } => {}
+                    LoopExitKind::SingleExitBlock(e) => {
+                        mono_blks.insert(*e);
+                    }
+                    LoopExitKind::MultiExit { exit_blocks, .. } => {
+                        for &e in exit_blocks {
+                            mono_blks.insert(e);
+                        }
                     }
                 }
             }
-        }
-        for bi in mono_blks {
-            emit_monadic_high_fuel_blk_mono(&mut s, fn_name, bi, ir, plan);
+            for bi in mono_blks {
+                emit_monadic_high_fuel_blk_mono(&mut s, fn_name, bi, ir, plan);
+            }
         }
         for (suffix, mb) in &emitted_loops {
-            emit_monadic_high_loop_refines(&mut s, fn_name, suffix, mb, ir, plan, &blk_scc_idx)?;
+            emit_monadic_high_loop_refines(
+                &mut s,
+                fn_name,
+                suffix,
+                mb,
+                ir,
+                plan,
+                &blk_scc_idx,
+                opts.typed_calls,
+            )?;
         }
     }
 
@@ -14343,6 +15334,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let code = emit_high_section("demo", &ir, &opts).unwrap();
         assert!(code.contains("def demoHigh (ch : BitVec 64) (acc : BitVec 64) : BitVec 64"));
@@ -14394,6 +15386,7 @@ mod tests {
             hints: &hints,
             emit_lenses: true,
             rodata: None,
+            typed_calls: false,
         };
         let code = emit_high_section("bump", &ir, &opts).unwrap();
         assert!(code.contains("VDec.High.readFieldRW Counter.totalLens ro rw ctr"));
@@ -14455,6 +15448,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let code = emit_high_section("countdown", &ir, &opts).unwrap();
         assert!(code.contains("VDec.High.whileFuel"));
@@ -14550,6 +15544,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let code = emit_high_section("loop_bc", &ir, &opts).unwrap();
         assert!(code.contains("VDec.High.whileStepFuel"), "expected whileStepFuel:\n{}", code);
@@ -14675,6 +15670,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let code = emit_high_section("nested", &ir, &opts).unwrap();
         assert!(code.contains("def nestedHighLoop"), "inner loop should be structured:\n{}", code);
@@ -14748,6 +15744,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
 
         let high_code = emit_high_section("big_cfg", &ir, &opts).unwrap();
@@ -14836,6 +15833,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let code = emit_high_section("diamond", &ir, &opts).unwrap();
         assert!(
@@ -14892,6 +15890,7 @@ mod tests {
                             sym: 0,
                             args: vec![4, 1],                             // alloca, total
                             ret_count: 1,
+                vret_count: 0,
                         }, // id 11: rv0
                         Op::Pure(PureOp::Add64, vec![0, 10]),             // id 12: rv0 + delta
                         Op::Store {
@@ -14941,6 +15940,7 @@ mod tests {
             hints: &hints,
             emit_lenses: true,
             rodata: None,
+            typed_calls: false,
         };
 
         // Pure `--emit-high` rejects allocas/call/undef64, while unified Monadic HighIR accepts it.
@@ -15047,6 +16047,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let code = emit_monadic_high_section("tc_loop", &ir, &opts).unwrap();
         assert!(code.contains("def tc_loopMonadicHighScc0Run"));
@@ -15107,6 +16108,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let code = emit_monadic_high_section("self_loop", &ir, &opts).unwrap();
         assert!(code.contains("def self_loopMonadicHighLoop "));
@@ -15126,6 +16128,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
 
         // 1. Acyclic sharded with a folded diamond + terminal `Undef64` block.
@@ -15217,6 +16220,7 @@ mod tests {
                         sym: 0,
                         args: vec![0],
                         ret_count: 1,
+                vret_count: 0,
                     }],
                     term: Term::CondBr {
                         cond: Cond::EqZero64(0),
@@ -15300,6 +16304,7 @@ mod tests {
             hints: &dwarf,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let code = emit_high_section("lit_unreach", &ir, &opts).unwrap();
         assert!(
@@ -15326,6 +16331,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
 
         // 1. cmn equality: (p0 + 5) == 0 -> p0 == -5, algebraic identities (x + 0, x ||| 0, zext/trunc),
@@ -15516,6 +16522,8 @@ mod tests {
                 },
                 arg_count: 0,
                 ret_count: 0,
+                varg_count: 0,
+                vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
             },
@@ -15527,6 +16535,8 @@ mod tests {
                 },
                 arg_count: 0,
                 ret_count: 0,
+                varg_count: 0,
+                vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
             },
@@ -15579,6 +16589,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: Some((&store, &sigs)),
+            typed_calls: false,
         };
         let code_ro = emit_high_section("ro_demo", &ir, &opts_ro).unwrap();
         assert!(
@@ -15624,6 +16635,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let code_none = emit_high_section("ro_demo", &ir, &opts_none).unwrap();
         assert!(
@@ -15644,6 +16656,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
 
         // 1. Two adjacent StorePair64(0, 0) at offsets 0 and 16 -> single 32-byte zero write.
@@ -15764,6 +16777,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
 
         // 1. ZeroBasedUnit counted HeaderBody loop with preheader initializing `i := 0`:
@@ -15911,6 +16925,7 @@ mod tests {
             hints: &dwarf,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
 
         // 1. `LoadPair64` emits a single `readMemRegions16` bind (+ `.take 8` / `.drop 8`),
@@ -16151,6 +17166,7 @@ mod tests {
                             sym: 0,
                             args: vec![0],
                             ret_count: 1,
+                vret_count: 0,
                         },
                         Op::Pure(PureOp::Const64(1), vec![]),
                         Op::Pure(PureOp::Sub64, vec![1, 3]),
@@ -16178,6 +17194,7 @@ mod tests {
             hints: &dwarf,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let code = emit_monadic_high_section("callLoop", &call_loop_ir, &opts)
             .expect("call-containing natural loop should emit MonadicHigh");
@@ -16284,6 +17301,7 @@ mod tests {
             hints: &DwarfHints::default(),
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let pure_code = emit_high_section("licmDemo", &pure_ir, &opts).unwrap();
         assert!(
@@ -16319,6 +17337,7 @@ mod tests {
             sym: 0,
             args: vec![4], // pass invariant p2 (env_len=7 -> db=4)
             ret_count: 0,
+                vret_count: 0,
         });
         let mon_code =
             emit_monadic_high_section_with_sharding("licmMon", &mon_ir, &opts, false).unwrap();
@@ -16373,6 +17392,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let code = emit_high_section("stpRw", &ir, &opts).unwrap();
         assert!(
@@ -16408,6 +17428,7 @@ mod tests {
                             sym: 0,
                             args: vec![0],
                             ret_count: 0,
+                vret_count: 0,
                         },
                     ],
                     term: Term::CondBr {
@@ -16431,6 +17452,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let code = emit_monadic_high_section_with_sharding("cselLoop", &ir, &opts, false).unwrap();
         assert!(
@@ -16463,6 +17485,7 @@ mod tests {
                             sym: 0,
                             args: vec![0],
                             ret_count: 0,
+                vret_count: 0,
                         },
                         Op::Pure(PureOp::Const64(1), vec![]),
                         Op::Pure(PureOp::Sub64, vec![1, 0]),
@@ -16488,6 +17511,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let code = emit_monadic_high_section_with_sharding("callDrop", &ir, &opts, false).unwrap();
         let eq_start = code
@@ -16553,6 +17577,7 @@ mod tests {
             hints: &hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let code = emit_monadic_high_section_with_sharding("foldTest", &ir, &opts, false).unwrap();
         assert!(
@@ -16579,6 +17604,285 @@ mod tests {
             code.contains("theorem foldTestMonadicHigh_eval_eq"),
             "expected acyclic MonadicHigh_eval_eq helper:\n{}",
             code
+        );
+    }
+
+    #[test]
+    fn monadic_high_loop_call2_match_uses_try_dsimp_only() {
+        // Loop with a 2-return Op::Call whose return values are both dead (no `_r.1`/`_r.2`
+        // projection `let`s) and a second loop where a return value is live.
+        let make_ir = |use_rets: bool| IrFn {
+            entry: 0,
+            params: vec![ParamTy::I64, ParamTy::I64],
+            ret_tys: vec![ParamTy::I64],
+            allocas: vec![],
+            blocks: vec![
+                BasicBlock {
+                    id: 0,
+                    params: vec![ParamTy::I64, ParamTy::I64],
+                    ops: vec![],
+                    term: Term::Jump {
+                        target: 1,
+                        args: vec![0, 1],
+                    },
+                },
+                BasicBlock {
+                    id: 1,
+                    params: vec![ParamTy::I64, ParamTy::I64],
+                    ops: vec![],
+                    term: Term::CondBr {
+                        cond: Cond::EqZero64(0),
+                        t_bid: 3,
+                        t_args: vec![1],
+                        f_bid: 2,
+                        f_args: vec![1, 0],
+                    },
+                },
+                BasicBlock {
+                    id: 2,
+                    params: vec![ParamTy::I64, ParamTy::I64],
+                    ops: vec![
+                        Op::Call {
+                            sym: 0,
+                            args: vec![1],
+                            ret_count: 2,
+                vret_count: 0,
+                        },
+                        Op::Pure(PureOp::Const64(1), vec![]),
+                        // env = [p0, p1, r0, r1, 1] -> p1 is db=3, const 1 is db=0
+                        Op::Pure(PureOp::Sub64, vec![3, 0]),
+                    ],
+                    term: Term::Jump {
+                        target: 1,
+                        // env = [p0, p1, r0, r1, 1, p1-1]:
+                        // db: 0=p1-1, 1=1, 2=r1, 3=r0, 4=p1, 5=p0
+                        args: if use_rets { vec![3, 0] } else { vec![5, 0] },
+                    },
+                },
+                BasicBlock {
+                    id: 3,
+                    params: vec![ParamTy::I64],
+                    ops: vec![],
+                    term: Term::Ret(vec![0]),
+                },
+            ],
+        };
+
+        let dwarf = DwarfHints::default();
+        let opts = HighEmitOptions {
+            hints: &dwarf,
+            emit_lenses: false,
+            rodata: None,
+            typed_calls: false,
+        };
+
+        for (name, use_rets) in [("call2DeadLoop", false), ("call2LiveLoop", true)] {
+            let ir = make_ir(use_rets);
+            let code = emit_monadic_high_section(name, &ir, &opts)
+                .expect("2-return call loop should emit MonadicHigh");
+            if use_rets {
+                assert!(
+                    code.contains("let _r0 ← VDec.Extract.doCall2 0"),
+                    "expected live-return `_r0` binding for {name}:\n{code}"
+                );
+            } else {
+                assert!(
+                    code.contains("let _ ← VDec.Extract.doCall2 0"),
+                    "expected dead-return `_` binding for {name}:\n{code}"
+                );
+            }
+            let step_refines_start = code
+                .find(&format!("{name}MonadicHighLoopBlk2_step_refines"))
+                .expect("expected Blk2_step_refines lemma");
+            let step_refines = &code[step_refines_start..];
+            assert!(
+                step_refines.contains(
+                    "  refine VDec.Extract.MProgTypedRefines.call2_match fun _ _ => ?_\n  try dsimp only\n"
+                ),
+                "expected `try dsimp only` after `call2_match` ({name}):\n{step_refines}"
+            );
+            assert!(
+                !step_refines.contains("\n  dsimp only\n"),
+                "must not emit bare `dsimp only` in _step_refines ({name}):\n{step_refines}"
+            );
+        }
+    }
+
+    #[test]
+    fn typed_calls_opt_in_emits_clean_do_call_and_refines_without_ops_drop() {
+        let dwarf = DwarfHints::default();
+        // 1. Acyclic 2-block CFG calling 0-ret, 1-ret, and 2-ret callees.
+        let acyclic_ir = IrFn {
+            entry: 0,
+            params: vec![ParamTy::I64],
+            ret_tys: vec![ParamTy::I64],
+            allocas: vec![],
+            blocks: vec![
+                BasicBlock {
+                    id: 0,
+                    params: vec![ParamTy::I64],
+                    ops: vec![
+                        Op::Call {
+                            sym: 0,
+                            args: vec![0],
+                            ret_count: 0,
+                vret_count: 0,
+                        },
+                        Op::Call {
+                            sym: 1,
+                            args: vec![0],
+                            ret_count: 1,
+                vret_count: 0,
+                        },
+                    ],
+                    term: Term::Jump {
+                        target: 1,
+                        args: vec![0],
+                    },
+                },
+                BasicBlock {
+                    id: 1,
+                    params: vec![ParamTy::I64],
+                    ops: vec![
+                        Op::Call {
+                            sym: 2,
+                            args: vec![0],
+                            ret_count: 2,
+                vret_count: 0,
+                        },
+                        Op::Pure(PureOp::Add64, vec![0, 1]),
+                    ],
+                    term: Term::Ret(vec![0]),
+                },
+            ],
+        };
+
+        let opts_default = HighEmitOptions {
+            hints: &dwarf,
+            emit_lenses: false,
+            rodata: None,
+            typed_calls: false,
+        };
+        let code_default = emit_monadic_high_section("acCalls", &acyclic_ir, &opts_default).unwrap();
+        assert!(code_default.contains("theorem acCallsMonadicHigh_eval_eq"));
+        assert!(code_default.contains("MProg.doCall "));
+
+        let opts_typed = HighEmitOptions {
+            hints: &dwarf,
+            emit_lenses: false,
+            rodata: None,
+            typed_calls: true,
+        };
+        let code_typed = emit_monadic_high_section("acCalls", &acyclic_ir, &opts_typed).unwrap();
+        assert!(
+            !code_typed.contains("ops.drop"),
+            "typed_calls must not emit ops.drop fallbacks:\n{code_typed}"
+        );
+        assert!(
+            !code_typed.contains("MProg.doCall "),
+            "typed_calls must not emit untyped MProg.doCall:\n{code_typed}"
+        );
+        assert!(code_typed.contains("VDec.Extract.doCall0 0"));
+        assert!(code_typed.contains("VDec.Extract.doCall1 1"));
+        assert!(code_typed.contains("VDec.Extract.doCall2 2"));
+        assert!(code_typed.contains("VDec.Extract.MProgTypedRefines.call0_match"));
+        assert!(code_typed.contains("VDec.Extract.MProgTypedRefines.call1_match"));
+        assert!(code_typed.contains("VDec.Extract.MProgTypedRefines.call2_match"));
+        assert!(code_typed.contains("theorem acCallsMonadicHigh_refines"));
+        assert!(code_typed.contains("theorem acCallsMonadicHigh_eval_refines"));
+        assert!(required_high_imports(&code_typed).contains(&"ProofLib.VDec.Extract.MonadicRefines"));
+
+        // 2. Cyclic CFG with calls in both a non-SCC entry block and inside the loop SCC.
+        let cyclic_ir = IrFn {
+            entry: 0,
+            params: vec![ParamTy::I64],
+            ret_tys: vec![ParamTy::I64],
+            allocas: vec![],
+            blocks: vec![
+                BasicBlock {
+                    id: 0,
+                    params: vec![ParamTy::I64],
+                    ops: vec![Op::Call {
+                        sym: 0,
+                        args: vec![0],
+                        ret_count: 1,
+                vret_count: 0,
+                    }],
+                    term: Term::Jump {
+                        target: 1,
+                        args: vec![0],
+                    },
+                },
+                BasicBlock {
+                    id: 1,
+                    params: vec![ParamTy::I64],
+                    ops: vec![
+                        Op::Pure(PureOp::Const64(0), vec![]),
+                        Op::Pure(PureOp::SubFlags64, vec![1, 0]),
+                    ],
+                    term: Term::CondBr {
+                        cond: Cond::Flags(crate::decode::CondCode::EQ, 0),
+                        t_bid: 3,
+                        t_args: vec![2],
+                        f_bid: 2,
+                        f_args: vec![2],
+                    },
+                },
+                BasicBlock {
+                    id: 2,
+                    params: vec![ParamTy::I64],
+                    ops: vec![Op::Call {
+                        sym: 1,
+                        args: vec![0],
+                        ret_count: 1,
+                vret_count: 0,
+                    }],
+                    term: Term::Jump {
+                        target: 1,
+                        args: vec![0],
+                    },
+                },
+                BasicBlock {
+                    id: 3,
+                    params: vec![ParamTy::I64],
+                    ops: vec![],
+                    term: Term::Ret(vec![0]),
+                },
+            ],
+        };
+        let cyc_typed = emit_monadic_high_section("cyCalls", &cyclic_ir, &opts_typed).unwrap();
+        assert!(
+            !cyc_typed.contains("ops.drop"),
+            "cyclic typed_calls must not emit ops.drop fallbacks:\n{cyc_typed}"
+        );
+        assert!(
+            !cyc_typed.contains("MProg.doCall "),
+            "cyclic typed_calls must not emit untyped MProg.doCall:\n{cyc_typed}"
+        );
+        assert!(cyc_typed.contains("VDec.Extract.doCall1 0"));
+        assert!(cyc_typed.contains("VDec.Extract.doCall1 1"));
+        assert!(cyc_typed.contains("theorem cyCallsMonadicHigh_refines"));
+        assert!(cyc_typed.contains("theorem cyCallsMonadicHigh_eval_refines"));
+        assert!(cyc_typed.contains("cyCallsMonadicHighScc0_refines"));
+        assert!(cyc_typed.contains("cyCallsMonadicHighScc0_mono"));
+
+        // 3. Default cyclic monadic-high (`typed_calls: false`) emits `*EvalMonadicFuel_mono`,
+        //    which must split `tailCallIndirect` varg/vret counts to match `evalMonadicFuel`.
+        let opts_default = HighEmitOptions {
+            typed_calls: false,
+            ..opts_typed
+        };
+        let cyc_default =
+            emit_monadic_high_section("cyCalls", &cyclic_ir, &opts_default).unwrap();
+        assert!(
+            cyc_default.contains(
+                "| tailCallIndirect _ _ vc vr => cases vc <;> cases vr <;> exact .refl _"
+            ),
+            "cyclic EvalMonadicFuel_mono must split tailCallIndirect varg/vret counts:\n{cyc_default}"
+        );
+        assert!(
+            !cyc_default.contains("| tailCallIndirect _ _ _ _ => exact .refl _"),
+            "cyclic EvalMonadicFuel_mono must not emit unsplit tailCallIndirect wildcard:\n{cyc_default}"
         );
     }
 }

@@ -29,10 +29,10 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoVarintSkipBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU64 ptsToUninit regsOwn StackBelow Reaches sepExists sepExists_intro sepExists_mono
   sepConj_mono_left sepConj_mono_right sepConj_assoc ptsTo_append)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1.Proto (WireType DecodeErr MIN_TAG decodeVarint decodeKey
   dropExact skipGroupLoop skipFieldNonGroup skipFieldAux skipField)
 open LibsignalBinary.Proofs.Spqr.ProtoCodecDefs (ProstBufCursorOwn ProstKindNonOwning
@@ -236,12 +236,12 @@ theorem merge_sp16_pad32 (spBase w0 w1 : BitVec 64) (pad32 : List (BitVec 8))
 theorem prostDecodeErrOwn_peek_nz (block : BitVec 64 → Nat → SepProp) (errPtr : BitVec 64) :
     ProstDecodeErrOwn block errPtr 0 ⊢ ⌜errPtr ≠ 0#64⌝ ∗ ProstDecodeErrOwn block errPtr 0 := by
   unfold ProstDecodeErrOwn
-  refine Carbon.sepExists_elim fun kb => Carbon.sepExists_elim fun sc => Carbon.sepExists_elim fun es => ?_
-  refine Carbon.pure_sepConj_elim_left fun hp => Carbon.pure_sepConj_intro_left hp.1 ?_
+  refine AtomSep.sepExists_elim fun kb => AtomSep.sepExists_elim fun sc => AtomSep.sepExists_elim fun es => ?_
+  refine AtomSep.pure_sepConj_elim_left fun hp => AtomSep.pure_sepConj_intro_left hp.1 ?_
   let G : List (BitVec 8) → Nat → List _ → SepProp := fun kb' sc' es' =>
     ⌜errPtr ≠ 0#64 ∧ ProstKindNonOwning kb' ∧ es'.length ≤ 0 ∧ sc' ≤ 4 * es'.length⌝ ∗
     ProstDecodeErrorInnerOwn block errPtr kb' sc' es'
-  exact Entails.trans (Carbon.pure_sepConj_intro_left hp Entails.rfl)
+  exact Entails.trans (AtomSep.pure_sepConj_intro_left hp Entails.rfl)
     (Entails.trans (sepExists_intro (G kb sc) es)
       (Entails.trans (sepExists_intro (fun sc' => sepExists (G kb sc')) sc)
         (sepExists_intro (fun kb' => sepExists fun sc' => sepExists (G kb' sc')) kb)))
@@ -381,7 +381,7 @@ theorem reaches_skip_err_witness {onExit : ProcessOutcome → Prop} {pc : BitVec
     ⌜pa - mallocPhysCost 72 ≤ p ∧ sa - mallocSlotsCost 72 ≤ s⌝ ∗
     ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗
     ProstDecodeErrOwn block rb'.x0 0 ∗ heap p s
-  exact Entails.trans (Carbon.pure_sepConj_intro_left ⟨hpa', hsa'⟩ Entails.rfl)
+  exact Entails.trans (AtomSep.pure_sepConj_intro_left ⟨hpa', hsa'⟩ Entails.rfl)
     (Entails.trans (sepExists_intro (F pa') sa') (sepExists_intro (fun p => sepExists (F p)) pa'))
 
 private theorem reaches_forget_slice_at_10th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}

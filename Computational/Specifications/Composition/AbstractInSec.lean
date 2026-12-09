@@ -12,7 +12,6 @@ module
 public import Computational.Specifications.Game.ModelIface
 public import Computational.Specifications.Composition.ModelBoundsNative
 public import Computational.Specifications.Assumptions.KeyInd1KeyReal
-public import Computational.Specifications.Composition.CoinLoggedSemantics
 public import Computational.Specifications.Pqxdh.Security.AbstractInSec
 public import Computational.Specifications.Session.AbstractInSec
 
@@ -24,9 +23,8 @@ public import Computational.Specifications.Session.AbstractInSec
 
 Contains the DSL-free multi-session game codecs, `MPrim`-oracle primitive `InSec*` suprema,
 `InSecKeyInd1KeyRealMPrim`, shared lazy-RO soundness `KeyIndRoSoundMPrimAt`,
-`pqxdhKeyIndMPrimInSecBoundδ`, and split-aware composition time/advice budgets. Re-exports
-`Composition/CoinLoggedSemantics.lean`. The retired monolithic `ModelSecureAbstract*` statements
-have been relocated out of `Computational/Specifications/`.
+`pqxdhKeyIndMPrimInSecBoundδ`, and split-aware composition time/advice budgets for
+`Composition/HeadlineClean.lean`.
 -/
 
 @[expose] public section
@@ -52,6 +50,9 @@ open CryptoGames CryptoGames.LibsignalSM Ratchet LibsignalInst LibsignalSession
 
 /-- Multi-session target game spec (`KeyInd`, `startDR`, indexed `SM`). -/
 abbrev BhGA (S : Setup) (ℓ : ℕ) := bhTargetGameSpec S ℓ (BitVec 512)
+
+/-- Descriptive alias for `BhGA`: multi-session target game spec (`KeyInd`, `startDR`, indexed `SM`). -/
+abbrev MultiSessionGameSpec (S : Setup) (ℓ : ℕ) := BhGA S ℓ
 
 /-- Combined handshake + session primitive oracle (`primSpec + sessPrimSpec ℓ Pt`). -/
 abbrev MPrimGA (ℓ : ℕ) (Pt : Type) := primSpec + sessPrimSpec ℓ Pt
@@ -585,8 +586,8 @@ def modelTimeSess (S : Setup) (ℓ qep : ℕ) (b : QueryBudget) (qStart : ℕ) (
   let qInst := Finset.sup (Finset.range qStart) qs
   sessionTimeH ℓ qep qInst (modelTimeKi S ℓ qep b qStart qs T_A n) n
 
-/-- Single split-aware data-memory addressability step ceiling dominating `ModelSecureRAM`,
-`SessionSecureAbstract`, and `PqxdhKeyIndAbstractδ` at `b_ki` (`nIO_ki = n + 2 ^ 18`). -/
+/-- Single split-aware data-memory addressability step ceiling dominating Lemma 3 (`ModelSecure`),
+Lemma 2 (`SessionSecure`), and Lemma 1 (`PqxdhKeyIndSecure`) at `b_ki` (`nIO_ki = n + 2 ^ 18`). -/
 def modelAddrBudget (S : Setup) (ℓ qep : ℕ) (b : QueryBudget)
     (qStart : ℕ) (qs : ℕ → ℕ) (T_A n : ℕ) : ℕ :=
   let qDR := ∑ k ∈ Finset.range qStart, qs k
@@ -619,5 +620,34 @@ def modelAdviceBudget : ℕ := 2 ^ 28
 exponent `1` on `ramLinkFactor` via `FlatCliModelInst.flatLink_model_clause2_keyInd`), kept
 separate from standalone `keyIndAdviceBudget = 2 ^ 27` (`16 MiB`). -/
 def modelKeyIndPrimAdviceBudget : ℕ := 2 ^ 31
+
+/-- Derived reduction budgets and Clause-1 / Clause-2 security terms shared across the multi-session
+composition (`CompositionOverhead`), pre-`keygen` CLI (`CliOverhead`), and `keygen`-backed Main
+CLI (`KeygenCliOverhead`) statements. -/
+structure MultiSessionOverhead where
+  /-- Intermediate `KeyInd` reduction step budget (`T_A + [adapter +] kindRed`). -/
+  T_ki : ℕ
+  /-- Clause-2 PQXDH primitive reduction step budget (`3 * pqxdhTimeH`). -/
+  T_prim : ℕ
+  /-- Session primitive reduction step budget (`T_A + [adapter +] prefixRed + Session hops`). -/
+  T_sess : ℕ
+  /-- Flat-linked Clause-1 advice budget (`ramLinkFactor * D_A + advice.{comp,cli}`). -/
+  D_B : ℕ
+  /-- Flat-linked Clause-2 PQXDH primitive advice budget (`ramLinkFactor * D_A + advice.keyIndPrim`). -/
+  D_prim : ℕ
+  /-- Flat-linked Session reduction advice budget (`ramLinkFactor * D_A + advice.session`). -/
+  D_sessH : ℕ
+  /-- `MPrimGA` oracle call cap for `[adapter +] kindRed`. -/
+  cAdvK : ℕ
+  /-- `MPrimGA` oracle call cap for `[adapter +] prefixRed + Session hops`. -/
+  cSess : ℕ
+  /-- Sum of `sessionAbstractBound` across all `qStart` promoted sessions. -/
+  sessionBoundSum : ℝ≥0∞
+  /-- Clause-1 (standard model) protocol-level real-HKDF `KeyInd` insecurity over `MPrimGA`. -/
+  inSecKeyIndReal : ℝ≥0∞
+  /-- Clause-2 (shared lazy RO) 3-primitive PQXDH insecurity bound over `MPrimGA`. -/
+  pqxdhPrimBound : ℝ≥0∞
+  /-- Clause-2 shared-lazy-RO soundness predicate `KeyIndRoSoundMPrimAt` (`DEV-CLI16`). -/
+  sharedRoSound : ℝ≥0∞ → Prop
 
 end CryptoVerification.E2E.Abstract

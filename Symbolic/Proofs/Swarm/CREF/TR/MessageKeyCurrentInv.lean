@@ -57,6 +57,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR
 
+open DY.Libsignal.TripleRatchet (isCurrentSnapshot_eq_at?)
+
 cref_open
 
 open DY DY.Comparse DY.DiffieHellman
@@ -78,19 +80,15 @@ open Symbolic.Swarm.COMPOSED.CompRatchet (InertOnPQXDH)
 /-- Snapshot `parent` is stored on `tr` before `j` and no index `k` with `parent < k < j` stores a
 `TRState` with the same `(participant, initiator)`. -/
 @[expose] def IsCurrentSnapshotBefore (tr : ExecTrace) (parent j : Nat) : Prop :=
-  ∃ e : TRStEntry,
-    (tr.at? parent : Option TRStEntry) = some e ∧
-    parent < j ∧
-    ∀ k (e' : TRStEntry), parent < k → k < j →
-      (tr.at? k : Option TRStEntry) = some e' →
+  ∃ e : TRStEntry, (tr.at? parent : Option TRStEntry) = some e ∧ parent < j ∧
+    ∀ k (e' : TRStEntry), parent < k → k < j → (tr.at? k : Option TRStEntry) = some e' →
       (e'.st.participant != e.st.participant ||
         e'.st.state.initiator != e.st.state.initiator) = true
 
 /-- Every `TREvent.MessageKey` logged at index `j` with `parent ≠ j + 1`
 reads a snapshot `parent` that was current up to `j`. -/
 @[expose] def MessageKeyCurrentInv (tr : ExecTrace) : Prop :=
-  ∀ s dir seed salt n rIdx parent j,
-    tr.EventLoggedAt (TREvent.MessageKey s dir seed salt n rIdx parent) j →
+  ∀ s dir seed salt n rIdx parent j, tr.EventLoggedAt (TREvent.MessageKey s dir seed salt n rIdx parent) j →
     parent ≠ j + 1 →
     IsCurrentSnapshotBefore tr parent j
 
@@ -110,20 +108,17 @@ private theorem at?_eq_none_of_le_local {E : Type} [ExecTraceTypes.Has E]
   have h : ¬ i < tr.length := by omega
   simp only [Trace.at?, h, ↓reduceDIte]
 
-private theorem at?_append_non_entry_local {E1 E2 : Type}
-    [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
+private theorem at?_append_non_entry_local {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E1)
-    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = none)
-    (i : Nat) :
+    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = none) (i : Nat) :
     ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) :=
   _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.at?_append_non_entry tr e hnone i
 
-private theorem isCurrentSnapshot_append_non_st_local {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E)
+private theorem isCurrentSnapshot_append_non_st_local {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option TRStEntry) = none)
     (stateIdx : Nat) :
     isCurrentSnapshot (tr.append e) stateIdx = isCurrentSnapshot tr stateIdx := by
-  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
+  sym_zeta_simp [isCurrentSnapshot_eq_at?]
   rw [at?_append_non_entry_local tr e hnone]
   rcases h : (tr.at? stateIdx : Option TRStEntry) with _ | s
   · rfl
@@ -134,8 +129,7 @@ private theorem isCurrentSnapshot_append_non_st_local {E : Type} [ExecTraceTypes
     have hlen : (tr.append e).length - (stateIdx + 1) = (tr.length - (stateIdx + 1)) + 1 := by
       rw [mkInv_append_length]; omega
     have hsum : (stateIdx + 1) + 1 * (tr.length - (stateIdx + 1)) = tr.length := by omega
-    have hlast : (tr.at? tr.length : Option TRStEntry) = none :=
-      at?_eq_none_of_le_local tr (Nat.le_refl _)
+    have hlast : (tr.at? tr.length : Option TRStEntry) = none := at?_eq_none_of_le_local tr (Nat.le_refl _)
     rw [hlen, List.range'_concat, hsum]
     simp only [List.all_append, List.all_cons, List.all_nil,
       at?_append_non_entry_local tr e hnone, hlast, Bool.and_true]
@@ -151,7 +145,7 @@ theorem IsCurrentSnapshotBefore.mono {tr tr' : ExecTrace} (hle : tr ≤ tr')
 theorem isCurrentSnapshotBefore_of_isCurrentSnapshot {tr : ExecTrace} {parent : Nat}
     (hc : isCurrentSnapshot tr parent = true) :
     IsCurrentSnapshotBefore tr parent tr.length := by
-  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hc
+  sym_zeta_simp [isCurrentSnapshot_eq_at?] at hc
   rcases he : (tr.at? parent : Option TRStEntry) with _ | e
   · rw [he] at hc; cases hc
   · rw [he] at hc
@@ -172,7 +166,7 @@ theorem isCurrentSnapshot_of_isCurrentSnapshotBefore {tr₀ tr : ExecTrace}
   obtain ⟨e, he, _, hno⟩ := h
   have he₀ : (tr₀.at? parent : Option TRStEntry) = some e := by
     rw [← at?_eq_of_le_of_lt hle hplt]; exact he
-  sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
+  sym_zeta_simp [isCurrentSnapshot_eq_at?]
   rw [he₀]; dsimp only
   rw [List.all_eq_true]
   intro k hk
@@ -185,8 +179,7 @@ theorem isCurrentSnapshot_of_isCurrentSnapshotBefore {tr₀ tr : ExecTrace}
 
 private theorem messageKeyCurrentInv_nil : MessageKeyCurrentInv Trace.nil := by
   intro _ _ _ _ _ _ _ _ h _
-  simp only [DY.Trace.EventLoggedAt_eq_1, Trace.at?,
-    DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
+  simp only [DY.Trace.EventLoggedAt_eq_1, Trace.at?, DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
 
 private theorem messageKeyCurrentInv_append_other {E : Type} [ExecTraceTypes.Has E]
     {tr : ExecTrace} {x : E}
@@ -198,39 +191,31 @@ private theorem messageKeyCurrentInv_append_other {E : Type} [ExecTraceTypes.Has
   exact (h s dir seed salt n rIdx parent j hlog0 hne).mono (Trace.append_le tr x) hj
 
 private theorem messageKeyCurrentInv_append_tr_nonMK {tr : ExecTrace} {ev : TREvent}
-    (hev : ∀ s dir seed salt n rIdx parent,
-      ev ≠ TREvent.MessageKey s dir seed salt n rIdx parent)
+    (hev : ∀ s dir seed salt n rIdx parent, ev ≠ TREvent.MessageKey s dir seed salt n rIdx parent)
     (h : MessageKeyCurrentInv tr) : MessageKeyCurrentInv (tr.append (TREvE ev)) := by
   intro s dir seed salt n rIdx parent j hlog hne
   rcases eventLoggedAt_append_same hlog with ⟨hj, hlog0⟩ | ⟨_, heq⟩
-  · exact (h s dir seed salt n rIdx parent j hlog0 hne).mono
-      (Trace.append_le tr _) (Nat.le_of_lt hj)
+  · exact (h s dir seed salt n rIdx parent j hlog0 hne).mono (Trace.append_le tr _) (Nat.le_of_lt hj)
   · exact absurd heq (hev s dir seed salt n rIdx parent)
 
 private theorem messageKeyCurrentInv_append_mk_eq {tr : ExecTrace}
     {s : SessionInfo} {dir : KeyDir} {seed salt : Bytes} {n : UInt32}
     {rIdx : Nat} (h : MessageKeyCurrentInv tr) :
-    MessageKeyCurrentInv
-      (tr.append (TREvE (TREvent.MessageKey s dir seed salt n rIdx (tr.length + 1)))) := by
+    MessageKeyCurrentInv (tr.append (TREvE (TREvent.MessageKey s dir seed salt n rIdx (tr.length + 1)))) := by
   intro s' dir' seed' salt' n' rIdx' parent' j hlog hne
   rcases eventLoggedAt_append_same hlog with ⟨hj, hlog0⟩ | ⟨rfl, heq⟩
-  · exact (h s' dir' seed' salt' n' rIdx' parent' j hlog0 hne).mono
-      (Trace.append_le tr _) (Nat.le_of_lt hj)
+  · exact (h s' dir' seed' salt' n' rIdx' parent' j hlog0 hne).mono (Trace.append_le tr _) (Nat.le_of_lt hj)
   · cases heq; exact absurd rfl hne
 
 private theorem messageKeyCurrentInv_append_mk_current {tr : ExecTrace}
     {s : SessionInfo} {dir : KeyDir} {seed salt : Bytes} {n : UInt32}
-    {rIdx parent : Nat}
-    (hc : isCurrentSnapshot tr parent = true) (h : MessageKeyCurrentInv tr) :
-    MessageKeyCurrentInv
-      (tr.append (TREvE (TREvent.MessageKey s dir seed salt n rIdx parent))) := by
+    {rIdx parent : Nat} (hc : isCurrentSnapshot tr parent = true) (h : MessageKeyCurrentInv tr) :
+    MessageKeyCurrentInv (tr.append (TREvE (TREvent.MessageKey s dir seed salt n rIdx parent))) := by
   intro s' dir' seed' salt' n' rIdx' parent' j hlog hne
   rcases eventLoggedAt_append_same hlog with ⟨hj, hlog0⟩ | ⟨rfl, heq⟩
-  · exact (h s' dir' seed' salt' n' rIdx' parent' j hlog0 hne).mono
-      (Trace.append_le tr _) (Nat.le_of_lt hj)
+  · exact (h s' dir' seed' salt' n' rIdx' parent' j hlog0 hne).mono (Trace.append_le tr _) (Nat.le_of_lt hj)
   · cases heq
-    exact (isCurrentSnapshotBefore_of_isCurrentSnapshot hc).mono
-      (Trace.append_le tr _) (Nat.le_refl tr.length)
+    exact (isCurrentSnapshotBefore_of_isCurrentSnapshot hc).mono (Trace.append_le tr _) (Nat.le_refl tr.length)
 
 private theorem messageKeyCurrentInv_inertOnPQXDH : InertOnPQXDH MessageKeyCurrentInv where
   append_net _ _ h := messageKeyCurrentInv_append_other rfl h
@@ -250,26 +235,22 @@ private theorem invAndCurrent_append_other {E : Type} [ExecTraceTypes.Has E]
    by rw [isCurrentSnapshot_append_non_st_local tr x hnone_st]; exact h.2⟩
 
 private theorem invAndCurrent_append_tr_nonMK {stateIdx : Nat} {tr : ExecTrace} {ev : TREvent}
-    (hev : ∀ s dir seed salt n rIdx parent,
-      ev ≠ TREvent.MessageKey s dir seed salt n rIdx parent)
+    (hev : ∀ s dir seed salt n rIdx parent, ev ≠ TREvent.MessageKey s dir seed salt n rIdx parent)
     (h : InvAndCurrent stateIdx tr) : InvAndCurrent stateIdx (tr.append (TREvE ev)) :=
   ⟨messageKeyCurrentInv_append_tr_nonMK hev h.1,
    by rw [isCurrentSnapshot_append_non_st_local tr (TREvE ev) rfl]; exact h.2⟩
 
 private theorem mkInv_sendMessage_snd (msg : Bytes) (tr : ExecTrace) :
     ((Network.sendMessage msg).run tr).2.val = tr.append (NetE msg) := by
-  simp only [DY.Network.sendMessage_eq_1,
-    DY.appendEntry_eq_1, Traceful.run_mk]
+  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
 
 private theorem mkInv_genRand_snd (k : Nat) (tr : ExecTrace) :
     ((Random.genRand k).run tr).2.val = tr.append (RndE k) := by
-  simp only [DY.Random.genRand_eq_1,
-    DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
 
 private theorem mkInv_logEvent_run {E : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT E)]
     (ev : E) (tr : ExecTrace) :
-    ((ProtocolEvent.logEvent ev).run tr).1 = some () ∧
-      ((ProtocolEvent.logEvent ev).run tr).2.val =
+    ((ProtocolEvent.logEvent ev).run tr).1 = some () ∧ ((ProtocolEvent.logEvent ev).run tr).2.val =
         tr.append ({ ev := ev } : ProtocolEvent.ExecEntryT E) := by
   simp only [DY.ProtocolEvent.logEvent_eq_1,
     DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure,
@@ -277,16 +258,14 @@ private theorem mkInv_logEvent_run {E : Type} [ExecTraceTypes.Has (ProtocolEvent
 
 private theorem mkInv_storeLocalState_tr_snd (p : Participant) (st : TRState) (tr : ExecTrace) :
     ((PersistentLocalState.storeLocalState p st).run tr).2.val = tr.append (TRStE p st) := by
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, Traceful.run_mk]
 
 private theorem mkInv_logMessageKeyAndStore_snd
     (me : Participant) (s : SessionInfo) (dir : KeyDir) (seed pqSalt : Bytes)
     (n : UInt32) (rIdx parent : Nat) (st : TRState) (tr : ExecTrace) :
     ((logMessageKeyAndStore me s dir seed pqSalt n rIdx parent st).run tr).2.val =
-      (tr.append (TREvE (TREvent.MessageKey s dir seed pqSalt n rIdx parent))).append
-        (TRStE me st) := by
+      (tr.append (TREvE (TREvent.MessageKey s dir seed pqSalt n rIdx parent))).append (TRStE me st) := by
   unfold DY.Libsignal.TripleRatchet.logMessageKeyAndStore
   rw [run_bind_snd, (mkInv_logEvent_run _ _).1, (mkInv_logEvent_run _ _).2]; dsimp only
   exact mkInv_storeLocalState_tr_snd me st _
@@ -295,21 +274,17 @@ private theorem mkInv_preserves_sendMessage (msg : Bytes) :
     Preserves MessageKeyCurrentInv (Network.sendMessage msg) := by
   intro tr h; rw [mkInv_sendMessage_snd]; exact messageKeyCurrentInv_append_other rfl h
 
-private theorem mkInv_preserves_genRand (k : Nat) :
-    Preserves MessageKeyCurrentInv (Random.genRand k) := by
+private theorem mkInv_preserves_genRand (k : Nat) : Preserves MessageKeyCurrentInv (Random.genRand k) := by
   intro tr h; rw [mkInv_genRand_snd]; exact messageKeyCurrentInv_append_other rfl h
 
-private theorem mkInv_preserves_logEvent_other {E : Type}
-    [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT E)] (ev : E)
-    (hnone : (TraceEntryHas.proj
-      (TraceEntryHas.inj ({ ev := ev } : ProtocolEvent.ExecEntryT E) : ExecTrace.Entry) :
+private theorem mkInv_preserves_logEvent_other {E : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT E)] (ev : E)
+    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj ({ ev := ev } : ProtocolEvent.ExecEntryT E) : ExecTrace.Entry) :
       Option (ProtocolEvent.ExecEntryT TREvent)) = none) :
     Preserves MessageKeyCurrentInv (ProtocolEvent.logEvent ev) := by
   intro tr h; rw [(mkInv_logEvent_run ev tr).2]
   exact messageKeyCurrentInv_append_other hnone h
 
-private theorem mkInv_preserves_logEvent_tr (ev : TREvent)
-    (hev : ∀ s dir seed salt n rIdx parent,
+private theorem mkInv_preserves_logEvent_tr (ev : TREvent) (hev : ∀ s dir seed salt n rIdx parent,
       ev ≠ TREvent.MessageKey s dir seed salt n rIdx parent) :
     Preserves MessageKeyCurrentInv (ProtocolEvent.logEvent ev) := by
   intro tr h; rw [(mkInv_logEvent_run ev tr).2]
@@ -327,8 +302,7 @@ private theorem invCur_preserves_genRand (stateIdx : Nat) (k : Nat) :
     Preserves (InvAndCurrent stateIdx) (Random.genRand k) := by
   intro tr h; rw [mkInv_genRand_snd]; exact invAndCurrent_append_other rfl rfl h
 
-private theorem invCur_preserves_logEvent_tr (stateIdx : Nat) (ev : TREvent)
-    (hev : ∀ s dir seed salt n rIdx parent,
+private theorem invCur_preserves_logEvent_tr (stateIdx : Nat) (ev : TREvent) (hev : ∀ s dir seed salt n rIdx parent,
       ev ≠ TREvent.MessageKey s dir seed salt n rIdx parent) :
     Preserves (InvAndCurrent stateIdx) (ProtocolEvent.logEvent ev) := by
   intro tr h; rw [(mkInv_logEvent_run ev tr).2]
@@ -336,16 +310,14 @@ private theorem invCur_preserves_logEvent_tr (stateIdx : Nat) (ev : TREvent)
 
 private theorem preserves_invAndCurrent_logSkippedKeys (stateIdx : Nat)
     (s : SessionInfo) (pk : Bytes) (rIdx src : Nat) :
-    ∀ (ck : Bytes) (n : UInt32) (k : Nat),
-      Preserves (InvAndCurrent stateIdx) (logSkippedKeys s pk rIdx src ck n k)
+    ∀ (ck : Bytes) (n : UInt32) (k : Nat), Preserves (InvAndCurrent stateIdx) (logSkippedKeys s pk rIdx src ck n k)
   | _, _, 0 => Preserves.pure _
   | ck, n, k + 1 =>
     Preserves.bind (invCur_preserves_logEvent_tr stateIdx _ (by rintro _ _ _ _ _ _ _ ⟨⟩))
       fun _ => preserves_invAndCurrent_logSkippedKeys stateIdx s pk rIdx src (kdfCk ck).1 (n + 1) k
 
 private theorem preserves_mkInv_logSkippedKeys (s : SessionInfo) (pk : Bytes) (rIdx src : Nat) :
-    ∀ (ck : Bytes) (n : UInt32) (k : Nat),
-      Preserves MessageKeyCurrentInv (logSkippedKeys s pk rIdx src ck n k)
+    ∀ (ck : Bytes) (n : UInt32) (k : Nat), Preserves MessageKeyCurrentInv (logSkippedKeys s pk rIdx src ck n k)
   | _, _, 0 => Preserves.pure _
   | ck, n, k + 1 =>
     Preserves.bind (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩))
@@ -369,14 +341,12 @@ private theorem logSkippedKeys_run_total (s : SessionInfo) (pk : Bytes) (rIdx sr
     rw [h2, mkInv_append_length]
     omega
 
-private theorem preserves_invAndCurrent_ensureReceiverChain (stateIdx : Nat)
-    (st : TRState) (pk : Bytes) :
+private theorem preserves_invAndCurrent_ensureReceiverChain (stateIdx : Nat) (st : TRState) (pk : Bytes) :
     Preserves (InvAndCurrent stateIdx) (ensureReceiverChain st pk) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   split
   · exact Preserves.pure _
-  · exact Preserves.bind
-      (Preserves.bind (Preserves.guardP _) fun _ =>
+  · exact Preserves.bind (Preserves.bind (Preserves.guardP _) fun _ =>
         Preserves.bind (invCur_preserves_genRand stateIdx 32) fun _ => Preserves.pure _)
       fun _ => Preserves.pure _
   · exact Preserves.failure
@@ -386,15 +356,13 @@ private theorem preserves_mkInv_ensureReceiverChain (st : TRState) (pk : Bytes) 
   sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   split
   · exact Preserves.pure _
-  · exact Preserves.bind
-      (Preserves.bind (Preserves.guardP _) fun _ =>
+  · exact Preserves.bind (Preserves.bind (Preserves.guardP _) fun _ =>
         Preserves.bind (mkInv_preserves_genRand 32) fun _ => Preserves.pure _)
       fun _ => Preserves.pure _
   · exact Preserves.failure
 
 private theorem preserves_of_invAndCurrent {stateIdx : Nat} {α β : Type}
-    {x : Traceful α} {f : α → Traceful β}
-    (hx : Preserves (InvAndCurrent stateIdx) x)
+    {x : Traceful α} {f : α → Traceful β} (hx : Preserves (InvAndCurrent stateIdx) x)
     (hf : ∀ a tr, InvAndCurrent stateIdx tr → MessageKeyCurrentInv ((f a).run tr).2.val)
     (tr : ExecTrace) (h : InvAndCurrent stateIdx tr) :
     MessageKeyCurrentInv (((x >>= f).run tr).2.val) := by
@@ -406,21 +374,17 @@ private theorem preserves_of_invAndCurrent {stateIdx : Nat} {α β : Type}
 
 private theorem mkInv_logMessageKeyAndStore_of_invAndCurrent
     (me : Participant) (s : SessionInfo) (dir : KeyDir) (mk pqSalt : Bytes)
-    (n : UInt32) (rIdx stateIdx : Nat) (st : TRState)
-    (tr : ExecTrace) (h : InvAndCurrent stateIdx tr) :
-    MessageKeyCurrentInv
-      ((logMessageKeyAndStore me s dir mk pqSalt n rIdx stateIdx st).run tr).2.val := by
+    (n : UInt32) (rIdx stateIdx : Nat) (st : TRState) (tr : ExecTrace) (h : InvAndCurrent stateIdx tr) :
+    MessageKeyCurrentInv ((logMessageKeyAndStore me s dir mk pqSalt n rIdx stateIdx st).run tr).2.val := by
   rw [mkInv_logMessageKeyAndStore_snd]
   exact messageKeyCurrentInv_append_other rfl (messageKeyCurrentInv_append_mk_current h.2 h.1)
 
 /-! ## Transition Preservation Proofs for `MessageKeyCurrentInv` -/
 
-private theorem mkInv_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
-    (bh : BundleHandles) :
+private theorem mkInv_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat) (bh : BundleHandles) :
     Preserves MessageKeyCurrentInv (aliceStart a b idStateIdx regIdxB bh) := by
   intro tr₀ hInv₀; sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
-  refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr₀ hInv₀
-    (messageKeyCurrentInv_append_other rfl hInv₀)
+  refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr₀ hInv₀ (messageKeyCurrentInv_append_other rfl hInv₀)
     fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_
   have hInv₂ : MessageKeyCurrentInv ((tr₀.append (RndE 32)).append (RndE 32)) :=
     messageKeyCurrentInv_append_other rfl (messageKeyCurrentInv_append_other rfl hInv₀)
@@ -435,19 +399,16 @@ private theorem mkInv_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
   exact mkInv_preserves_store_tr a _
 
 private theorem mkInv_bobStart_tail (b : Participant) (st : TRState) (c : RecvChain)
-    (pk seed pqSalt m : Bytes) (n : UInt32) (st' : TRState)
-    (t0 : ExecTrace) (hInv0 : MessageKeyCurrentInv t0) :
+    (pk seed pqSalt m : Bytes) (n : UInt32) (st' : TRState) (t0 : ExecTrace) (hInv0 : MessageKeyCurrentInv t0) :
     MessageKeyCurrentInv ((do
       let skipped := n.toNat - c.index.toNat
       let childIdx := (← traceLength) + skipped + 2
       logSkippedKeys (st.sessionInfo b) pk c.rIdx childIdx c.chainKey c.index skipped
       ProtocolEvent.logEvent (TREvent.Received b st.peer pk n m)
-      logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt n c.rIdx childIdx
-        st').run t0).2.val := by
+      logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt n c.rIdx childIdx st').run t0).2.val := by
   let skipped := n.toNat - c.index.toNat
   let childIdx := t0.length + skipped + 2
-  obtain ⟨hsk1, hsk2⟩ :=
-    logSkippedKeys_run_total (st.sessionInfo b) pk c.rIdx childIdx c.chainKey c.index skipped t0
+  obtain ⟨hsk1, hsk2⟩ := logSkippedKeys_run_total (st.sessionInfo b) pk c.rIdx childIdx c.chainKey c.index skipped t0
   have hInvSk : MessageKeyCurrentInv
       ((logSkippedKeys (st.sessionInfo b) pk c.rIdx childIdx c.chainKey c.index skipped).run t0).2.val :=
     preserves_mkInv_logSkippedKeys (st.sessionInfo b) pk c.rIdx childIdx c.chainKey c.index skipped t0 hInv0
@@ -458,8 +419,7 @@ private theorem mkInv_bobStart_tail (b : Participant) (st : TRState) (c : RecvCh
   let t1 := ((logSkippedKeys (st.sessionInfo b) pk c.rIdx childIdx c.chainKey c.index skipped).run t0).2.val
   have ht1 : t1.length = t0.length + skipped := hsk2
   let t2 := t1.append (TREvE (TREvent.Received b st.peer pk n m))
-  have hInv2 : MessageKeyCurrentInv t2 :=
-    messageKeyCurrentInv_append_tr_nonMK (by rintro _ _ _ _ _ _ _ ⟨⟩) hInvSk
+  have hInv2 : MessageKeyCurrentInv t2 := messageKeyCurrentInv_append_tr_nonMK (by rintro _ _ _ _ _ _ _ ⟨⟩) hInvSk
   have hlen : t2.length + 1 = t0.length + (n.toNat - c.index.toNat) + 2 := by
     dsimp only [t2]
     rw [mkInv_append_length, ht1]
@@ -472,8 +432,7 @@ private theorem mkInv_bobStart (b a : Participant) (kh : BobKeyHandles)
     Preserves MessageKeyCurrentInv (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   intro tr₀ hInv₀
   sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
-  refine bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr₀ hInv₀
-    fun _ _ _ opkB _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_
+  refine bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr₀ hInv₀ fun _ _ _ opkB _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => ?_
   refine (Preserves.bind (Preserves.receiveSignalMsg _) fun msg => ?_) tr₀ hInv₀
   refine Preserves.bind (preserves_mkInv_ensureReceiverChain _ _) fun ⟨st, c, ratcheted⟩ => ?_
   dsimp only
@@ -496,12 +455,8 @@ private theorem mkInv_bobStart (b a : Participant) (kh : BobKeyHandles)
           exact mkInv_bobStart_tail b st c msg.ratchetKey seed pqSalt m msg.counter
             { st with recv := setRecvChain st.recv c', spqr := spqr' }
         · simp only [↓reduceIte]
-          refine Preserves.bind
-            (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩))
-            fun _ => ?_
-          refine Preserves.bind
-            (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩))
-            fun _ => ?_
+          refine Preserves.bind (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩)) fun _ => ?_
+          refine Preserves.bind (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩)) fun _ => ?_
           refine Preserves.bind (mkInv_preserves_logEvent_other _ rfl) fun _ => ?_
           exact mkInv_bobStart_tail b st c msg.ratchetKey seed pqSalt m msg.counter
             { st with recv := setRecvChain st.recv c', spqr := spqr' }
@@ -517,12 +472,8 @@ private theorem mkInv_bobStart (b a : Participant) (kh : BobKeyHandles)
           exact mkInv_bobStart_tail b st c msg.ratchetKey seed pqSalt m msg.counter
             { st with recv := setRecvChain st.recv c', spqr := spqr' }
         · simp only [↓reduceIte]
-          refine Preserves.bind
-            (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩))
-            fun _ => ?_
-          refine Preserves.bind
-            (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩))
-            fun _ => ?_
+          refine Preserves.bind (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩)) fun _ => ?_
+          refine Preserves.bind (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩)) fun _ => ?_
           refine Preserves.bind (mkInv_preserves_logEvent_other _ rfl) fun _ => ?_
           exact mkInv_bobStart_tail b st c msg.ratchetKey seed pqSalt m msg.counter
             { st with recv := setRecvChain st.recv c', spqr := spqr' }
@@ -542,14 +493,12 @@ private theorem mkInv_messageEncrypt (me : Participant) (stH coinsLen pqIdx : Na
   rcases kdfCk st.cks with ⟨ck', seed⟩
   dsimp only
   refine preserves_of_invAndCurrent (Preserves.receiveMessage pqIdx) (fun pqSalt => ?_)
-  refine preserves_of_invAndCurrent
-    (invCur_preserves_logEvent_tr stH _ (by rintro _ _ _ _ _ _ _ ⟨⟩)) (fun _ => ?_)
+  refine preserves_of_invAndCurrent (invCur_preserves_logEvent_tr stH _ (by rintro _ _ _ _ _ _ _ ⟨⟩)) (fun _ => ?_)
   intro tr' h'
   rw [run_bind_snd]
   have h1 : MessageKeyCurrentInv ((logMessageKeyAndStore me (st.sessionInfo me) .sender seed pqSalt st.ns st.rIdx stH
       { st with cks := ck', ns := st.ns + 1, spqr := spqr' }).run tr').2.val :=
-    mkInv_logMessageKeyAndStore_of_invAndCurrent me (st.sessionInfo me) .sender
-      seed pqSalt st.ns st.rIdx stH
+    mkInv_logMessageKeyAndStore_of_invAndCurrent me (st.sessionInfo me) .sender seed pqSalt st.ns st.rIdx stH
       { st with cks := ck', ns := st.ns + 1, spqr := spqr' } tr' h'
   cases ((logMessageKeyAndStore me (st.sessionInfo me) .sender seed pqSalt
       st.ns st.rIdx stH { st with cks := ck', ns := st.ns + 1, spqr := spqr' }).run tr').1 with
@@ -563,8 +512,7 @@ private theorem mkInv_messageEncryptAbort (me : Participant) (stH : Nat) :
     Preserves.bind (mkInv_preserves_genRand 32) fun _ => Preserves.failure
 
 private theorem mkInv_messageDecrypt (me : Participant) (stH msgH pqIdx : Nat)
-    (spqrMsgIdx : UInt32) (tr : ExecTrace) (hPre : isCurrentSnapshot tr stH = true)
-    (hInv : MessageKeyCurrentInv tr) :
+    (spqrMsgIdx : UInt32) (tr : ExecTrace) (hPre : isCurrentSnapshot tr stH = true) (hInv : MessageKeyCurrentInv tr) :
     MessageKeyCurrentInv ((messageDecrypt me stH msgH pqIdx spqrMsgIdx).run tr).2.val := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine preserves_of_invAndCurrent (Preserves.getLocalState_tr me stH) (fun st₀ => ?_) tr ⟨hInv, hPre⟩
@@ -578,8 +526,7 @@ private theorem mkInv_messageDecrypt (me : Participant) (stH msgH pqIdx : Nat)
     rcases Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx with _ | ⟨spqr', key⟩
     · dsimp only; intro tr' h'; rw [Traceful.run_failure]; exact h'.1
     · dsimp only
-      refine preserves_of_invAndCurrent
-        (invCur_preserves_sendMessage stH key) (fun _ => ?_)
+      refine preserves_of_invAndCurrent (invCur_preserves_sendMessage stH key) (fun _ => ?_)
       refine preserves_of_invAndCurrent (Preserves.receiveMessage pqIdx) (fun pqSalt => ?_)
       refine preserves_of_invAndCurrent (Preserves.verifyMacAndDecrypt _ _ _ _) (fun m => ?_)
       cases ratcheted
@@ -607,8 +554,7 @@ private theorem mkInv_messageDecrypt (me : Participant) (stH msgH pqIdx : Nat)
 private theorem mkInv_messageDecryptSkipped (me : Participant)
     (stH msgH evH pqIdx : Nat) (spqrMsgIdx : UInt32) (tr : ExecTrace)
     (hPre : isCurrentSnapshot tr stH = true) (hInv : MessageKeyCurrentInv tr) :
-    MessageKeyCurrentInv
-      ((messageDecryptSkipped me stH msgH evH pqIdx spqrMsgIdx).run tr).2.val := by
+    MessageKeyCurrentInv ((messageDecryptSkipped me stH msgH evH pqIdx spqrMsgIdx).run tr).2.val := by
   unfold DY.Libsignal.TripleRatchet.messageDecryptSkipped
   refine preserves_of_invAndCurrent (Preserves.getLocalState_tr me stH) (fun st => ?_) tr ⟨hInv, hPre⟩
   refine preserves_of_invAndCurrent (Preserves.receiveSignalMsg msgH) (fun msg => ?_)
@@ -621,8 +567,7 @@ private theorem mkInv_messageDecryptSkipped (me : Participant)
     rcases Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx with _ | ⟨spqr', key⟩
     · dsimp only; intro tr' h'; rw [Traceful.run_failure]; exact h'.1
     · dsimp only
-      refine preserves_of_invAndCurrent
-        (invCur_preserves_sendMessage stH key) (fun _ => ?_)
+      refine preserves_of_invAndCurrent (invCur_preserves_sendMessage stH key) (fun _ => ?_)
       refine preserves_of_invAndCurrent (Preserves.receiveMessage pqIdx) (fun pqSalt => ?_)
       refine preserves_of_invAndCurrent (Preserves.verifyMacAndDecrypt _ _ _ _) (fun m => ?_)
       refine preserves_of_invAndCurrent
@@ -639,34 +584,28 @@ private theorem mkInv_exposeKey (me : Participant) (stH : Nat) (k : KeyComponent
   refine Preserves.bind (Preserves.getLocalState_tr me stH) fun st => ?_
   cases k with
   | rk | dhs | cks =>
-    exact Preserves.bind
-      (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩))
+    exact Preserves.bind (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩))
       fun _ => mkInv_preserves_sendMessage _
   | ckr pk =>
     dsimp only
     rcases findRecvChain st.recv pk with _ | c
     · exact Preserves.failure
-    · exact Preserves.bind
-        (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩))
+    · exact Preserves.bind (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩))
         fun _ => mkInv_preserves_sendMessage _
 
 private theorem mkInv_exposeSpqr (me : Participant) (stH : Nat) :
     Preserves MessageKeyCurrentInv (exposeSpqr me stH) := by
   unfold DY.Libsignal.TripleRatchet.exposeSpqr
   exact Preserves.bind (Preserves.getLocalState_tr me stH) fun _ =>
-    Preserves.bind
-      (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩))
-      fun _ => mkInv_preserves_sendMessage _
+    Preserves.bind (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩)) fun _ => mkInv_preserves_sendMessage _
 
-private theorem mkInv_exposeSkipped (evH : Nat) :
-    Preserves MessageKeyCurrentInv (exposeSkipped evH) := by
+private theorem mkInv_exposeSkipped (evH : Nat) : Preserves MessageKeyCurrentInv (exposeSkipped evH) := by
   unfold DY.Libsignal.TripleRatchet.exposeSkipped
   refine Preserves.bind (Preserves.getEntry (E := TREntry) evH) fun ⟨ev⟩ => ?_
   cases ev with
   | SkippedKeyStored _ _ _ _ _ _ =>
     exact Preserves.bind (Preserves.guardTrace _) fun _ =>
-      Preserves.bind
-        (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩))
+      Preserves.bind (mkInv_preserves_logEvent_tr _ (by rintro _ _ _ _ _ _ _ ⟨⟩))
         fun _ => mkInv_preserves_sendMessage _
   | _ => exact Preserves.failure
 
@@ -714,17 +653,13 @@ theorem messageKeyCurrentInv_reachable {tr : ExecTrace}
 
 /-! ## Extraction Corollaries for `decrypt` and `decryptSkipped` Moves -/
 
-private def NoNewTREvent (tr t : ExecTrace) : Prop :=
-  ∀ i, tr.length ≤ i → (t.at? i : Option TREntry) = none
+private def NoNewTREvent (tr t : ExecTrace) : Prop := ∀ i, tr.length ≤ i → (t.at? i : Option TREntry) = none
 
-private def HasLoggedMessageKeyFrom (tr t : ExecTrace) (stateIdx : Nat) : Prop :=
-  stateIdx < tr.length ∧
-  ∃ s dir seed pqSalt n rIdx j,
-    tr.length ≤ j ∧
+private def HasLoggedMessageKeyFrom (tr t : ExecTrace) (stateIdx : Nat) : Prop := stateIdx < tr.length ∧
+  ∃ s dir seed pqSalt n rIdx j, tr.length ≤ j ∧
     t.EventLoggedAt (TREvent.MessageKey s dir seed pqSalt n rIdx stateIdx) j
 
-private theorem noNewTREvent_refl (tr : ExecTrace) : NoNewTREvent tr tr :=
-  fun _ hi => at?_eq_none_of_le_local tr hi
+private theorem noNewTREvent_refl (tr : ExecTrace) : NoNewTREvent tr tr := fun _ hi => at?_eq_none_of_le_local tr hi
 
 private theorem noNewTREvent_trans {tr t₁ t₂ : ExecTrace} (hle : t₁ ≤ t₂)
     (h1 : NoNewTREvent tr t₁) (h2 : NoNewTREvent t₁ t₂) : NoNewTREvent tr t₂ := by
@@ -733,16 +668,14 @@ private theorem noNewTREvent_trans {tr t₁ t₂ : ExecTrace} (hle : t₁ ≤ t�
   · rw [at?_eq_of_le_of_lt hle hlt]; exact h1 i hi
   · exact h2 i (by omega)
 
-private theorem noNewTREvent_append_other {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E)
+private theorem noNewTREvent_append_other {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none) :
     NoNewTREvent tr (tr.append e) := by
   intro i hi
   rw [at?_append_non_entry_local tr e hnone]
   exact at?_eq_none_of_le_local tr hi
 
-private theorem noNewTREvent_of_xquiet {α : Type} {x : Traceful α}
-    (hx : XplSteps.XQuiet x) (tr : ExecTrace) :
+private theorem noNewTREvent_of_xquiet {α : Type} {x : Traceful α} (hx : XplSteps.XQuiet x) (tr : ExecTrace) :
     NoNewTREvent tr (x.run tr).2.val :=
   fun i hi => (hx tr i hi).2.2.1
 
@@ -751,12 +684,10 @@ private theorem receiveSignalMsg_trace_eq (msgH : Nat) (tr : ExecTrace) :
   Preserves.receiveSignalMsg (Inv := fun t => t = tr) msgH tr rfl
 
 private theorem bind_noNewTREvent_or {α β : Type} {x : Traceful α} {f : α → Traceful β}
-    {tr₀ tr : ExecTrace} {stateIdx : Nat}
-    (hx : NoNewTREvent tr (x.run tr).2.val)
+    {tr₀ tr : ExecTrace} {stateIdx : Nat} (hx : NoNewTREvent tr (x.run tr).2.val)
     (hf : ∀ a, NoNewTREvent (x.run tr).2.val ((f a).run (x.run tr).2.val).2.val ∨
       HasLoggedMessageKeyFrom tr₀ ((f a).run (x.run tr).2.val).2.val stateIdx) :
-    NoNewTREvent tr ((x >>= f).run tr).2.val ∨
-      HasLoggedMessageKeyFrom tr₀ ((x >>= f).run tr).2.val stateIdx := by
+    NoNewTREvent tr ((x >>= f).run tr).2.val ∨ HasLoggedMessageKeyFrom tr₀ ((x >>= f).run tr).2.val stateIdx := by
   rw [run_bind_snd]
   cases (x.run tr).1 with
   | none => exact .inl hx
@@ -769,8 +700,7 @@ private theorem hasLoggedMessageKeyFrom_logMessageKeyAndStore
     {tr₀ tr : ExecTrace} (hle : tr₀ ≤ tr) {stateIdx : Nat} (hst : stateIdx < tr₀.length)
     (me : Participant) (s : SessionInfo) (dir : KeyDir) (seed pqSalt : Bytes)
     (n : UInt32) (rIdx : Nat) (st : TRState) :
-    HasLoggedMessageKeyFrom tr₀
-      ((logMessageKeyAndStore me s dir seed pqSalt n rIdx stateIdx st).run tr).2.val
+    HasLoggedMessageKeyFrom tr₀ ((logMessageKeyAndStore me s dir seed pqSalt n rIdx stateIdx st).run tr).2.val
       stateIdx := by
   refine ⟨hst, s, dir, seed, pqSalt, n, rIdx, tr.length, Trace.length_le _ _ hle, ?_⟩
   rw [mkInv_logMessageKeyAndStore_snd]
@@ -778,8 +708,7 @@ private theorem hasLoggedMessageKeyFrom_logMessageKeyAndStore
 
 private theorem messageDecrypt_dichotomy (me : Participant) (stateIdx msgIdx pqIdx : Nat)
     (spqrMsgIdx : UInt32) (tr : ExecTrace) :
-    NoNewTREvent tr ((messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr).2.val ∨
-      HasLoggedMessageKeyFrom tr
+    NoNewTREvent tr ((messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr).2.val ∨ HasLoggedMessageKeyFrom tr
         ((messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr).2.val stateIdx := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   rw [run_bind_snd, getLocalState_tr_fst, getLocalState_tr_snd]
@@ -791,11 +720,9 @@ private theorem messageDecrypt_dichotomy (me : Participant) (stateIdx msgIdx pqI
       have hst_lt : stateIdx < tr.length := by
         have := Trace.at?_eq_some_implies_length_le (EntryT := TRStEntry) tr stateIdx
         rw [he] at this; exact this
-      refine bind_noNewTREvent_or (noNewTREvent_of_xquiet (XplSteps.xquiet_receiveSignalMsg msgIdx) tr)
-        fun msg => ?_
+      refine bind_noNewTREvent_or (noNewTREvent_of_xquiet (XplSteps.xquiet_receiveSignalMsg msgIdx) tr) fun msg => ?_
       rw [receiveSignalMsg_trace_eq]
-      refine bind_noNewTREvent_or
-        (noNewTREvent_of_xquiet (XplSteps.xquiet_ensureReceiverChain st₀ msg.ratchetKey) tr)
+      refine bind_noNewTREvent_or (noNewTREvent_of_xquiet (XplSteps.xquiet_ensureReceiverChain st₀ msg.ratchetKey) tr)
         fun ⟨st, c, ratcheted⟩ => ?_
       dsimp only
       let tr₁ := ((ensureReceiverChain st₀ msg.ratchetKey).run tr).2.val
@@ -837,8 +764,7 @@ private theorem messageDecrypt_dichotomy (me : Participant) (stateIdx msgIdx pqI
             change HasLoggedMessageKeyFrom tr (((logSkippedKeys (st.sessionInfo me) msg.ratchetKey c.rIdx
               stateIdx c.chainKey c.index skipped >>= fun _ => do
                 let _ ← ProtocolEvent.logEvent (TREvent.Received me st.peer msg.ratchetKey msg.counter m)
-                logMessageKeyAndStore me (st.sessionInfo me) .receiver seed pqSalt
-                  msg.counter c.rIdx stateIdx
+                logMessageKeyAndStore me (st.sessionInfo me) .receiver seed pqSalt msg.counter c.rIdx stateIdx
                   { st with recv := setRecvChain st.recv c', spqr := spqr' }).run t₃).2.val) stateIdx
             rw [run_bind_snd, hsk1]; dsimp only
             rw [run_bind_snd, (mkInv_logEvent_run _ _).1, (mkInv_logEvent_run _ _).2]; dsimp only
@@ -855,8 +781,7 @@ private theorem messageDecrypt_dichotomy (me : Participant) (stateIdx msgIdx pqI
           · simp only [↓reduceIte]
             rw [run_bind_snd, (mkInv_logEvent_run _ tr₂).1, (mkInv_logEvent_run _ tr₂).2]; dsimp only
             rw [run_bind_snd, (mkInv_logEvent_run _ _).1, (mkInv_logEvent_run _ _).2]; dsimp only
-            exact .inr (hTail _
-              (Trace.le_trans _ _ _ hle₂
+            exact .inr (hTail _ (Trace.le_trans _ _ _ hle₂
                 (Trace.le_trans _ _ _ (Trace.append_le tr₂ _) (Trace.append_le _ _))))
     · simp only [hp, ↓reduceIte]; exact .inl (noNewTREvent_refl tr)
 
@@ -875,11 +800,9 @@ private theorem messageDecryptSkipped_dichotomy (me : Participant)
       have hst_lt : stateIdx < tr.length := by
         have := Trace.at?_eq_some_implies_length_le (EntryT := TRStEntry) tr stateIdx
         rw [he] at this; exact this
-      refine bind_noNewTREvent_or (noNewTREvent_of_xquiet (XplSteps.xquiet_receiveSignalMsg msgIdx) tr)
-        fun msg => ?_
+      refine bind_noNewTREvent_or (noNewTREvent_of_xquiet (XplSteps.xquiet_receiveSignalMsg msgIdx) tr) fun msg => ?_
       rw [receiveSignalMsg_trace_eq]
-      refine bind_noNewTREvent_or
-        (noNewTREvent_of_xquiet (XplSteps.xquiet_of_fix (XplSteps.xfix_getEntry evIdx)) tr)
+      refine bind_noNewTREvent_or (noNewTREvent_of_xquiet (XplSteps.xquiet_of_fix (XplSteps.xfix_getEntry evIdx)) tr)
         fun ⟨ev⟩ => ?_
       rw [XplSteps.xfix_getEntry (E := ProtocolEvent.ExecEntryT TREvent) evIdx tr]
       cases ev with
@@ -910,8 +833,7 @@ private theorem messageDecryptSkipped_dichotomy (me : Participant)
           rw [run_bind_snd, (mkInv_logEvent_run _ _).1, (mkInv_logEvent_run _ _).2]; dsimp only
           have hle₃ : tr ≤ (tr₁.append (TREvE (TREvent.SkippedKeyUsed s evIdx))).append
               (TREvE (TREvent.Received me st.peer pk n m)) :=
-            Trace.le_trans _ _ _ hle₁
-              (Trace.le_trans _ _ _ (Trace.append_le tr₁ _) (Trace.append_le _ _))
+            Trace.le_trans _ _ _ hle₁ (Trace.le_trans _ _ _ (Trace.append_le tr₁ _) (Trace.append_le _ _))
           exact .inr (hasLoggedMessageKeyFrom_logMessageKeyAndStore hle₃ hst_lt me s .receiver
             seed pqSalt n rIdx { st with spqr := spqr' })
       | _ => dsimp only; rw [Traceful.run_failure]; exact .inl (noNewTREvent_refl tr)
@@ -933,8 +855,7 @@ private theorem not_accept_of_noNewTREvent {tr t : ExecTrace} (stateIdx msgIdx :
   rcases List.mem_append.mp hv with hv | hv
   · unfold decVis at hv
     rw [receivedPlaintext_eq_none_of_noNewTREvent h] at hv
-    simp only [Option.map_none, Option.toList_none, List.append_nil, List.mem_append,
-      List.mem_map] at hv
+    simp only [Option.map_none, Option.toList_none, List.append_nil, List.mem_append, List.mem_map] at hv
     rcases hv with hv | ⟨_, _, rfl⟩
     · rcases hm : tr.getMessageSentAt msgIdx with _ | b
       · simp [hm] at hv
@@ -949,17 +870,14 @@ private theorem isCurrentSnapshot_of_hasLoggedMessageKeyFrom {tr t : ExecTrace} 
     isCurrentSnapshot tr stateIdx = true := by
   obtain ⟨hst, s, dir, seed, pqSalt, n, rIdx, j, hj, hlog⟩ := hmk
   have hne : stateIdx ≠ j + 1 := by omega
-  exact isCurrentSnapshot_of_isCurrentSnapshotBefore hle hj hst
-    (hInv s dir seed pqSalt n rIdx stateIdx j hlog hne)
+  exact isCurrentSnapshot_of_isCurrentSnapshotBefore hle hj hst (hInv s dir seed pqSalt n rIdx stateIdx j hlog hne)
 
 /-- If a `Move.decrypt` from `tr` reaches a reachable trace and emits an `.accept` visible entry,
 the snapshot `stateIdx` it reads is current on `tr`. -/
 theorem isCurrentSnapshot_of_decrypt_accept {tr : ExecTrace} {me : Participant}
     {stateIdx msgIdx pqIdx : Nat} {spqrMsgIdx : UInt32} {wrapped : Bool}
-    (hreach : ((Move.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next tr).Reachable
-      reachability)
-    (hacc : ∃ v ∈ (Move.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped).vis tr,
-      v.kind = .accept) :
+    (hreach : ((Move.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next tr).Reachable reachability)
+    (hacc : ∃ v ∈ (Move.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped).vis tr, v.kind = .accept) :
     isCurrentSnapshot tr stateIdx = true := by
   let m := Move.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped
   have hnext : m.next tr = ((messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr).2.val :=
@@ -968,8 +886,7 @@ theorem isCurrentSnapshot_of_decrypt_accept {tr : ExecTrace} {me : Participant}
   · rw [← hnext] at hno
     exact False.elim (not_accept_of_noNewTREvent stateIdx msgIdx wrapped hno hacc)
   · rw [← hnext] at hmk
-    exact isCurrentSnapshot_of_hasLoggedMessageKeyFrom (m.le_next tr)
-      (messageKeyCurrentInv_reachable hreach) hmk
+    exact isCurrentSnapshot_of_hasLoggedMessageKeyFrom (m.le_next tr) (messageKeyCurrentInv_reachable hreach) hmk
 
 /-- If a `Move.decryptSkipped` from `tr` reaches a reachable trace and emits an `.accept` visible
 entry, the snapshot `stateIdx` it reads is current on `tr`. -/
@@ -977,31 +894,25 @@ theorem isCurrentSnapshot_of_decryptSkipped_accept {tr : ExecTrace} {me : Partic
     {stateIdx msgIdx evIdx pqIdx : Nat} {spqrMsgIdx : UInt32} {wrapped : Bool}
     (hreach : ((Move.decryptSkipped me stateIdx msgIdx evIdx pqIdx spqrMsgIdx wrapped).next
       tr).Reachable reachability)
-    (hacc : ∃ v ∈ (Move.decryptSkipped me stateIdx msgIdx evIdx pqIdx spqrMsgIdx wrapped).vis tr,
-      v.kind = .accept) :
+    (hacc : ∃ v ∈ (Move.decryptSkipped me stateIdx msgIdx evIdx pqIdx spqrMsgIdx wrapped).vis tr, v.kind = .accept) :
     isCurrentSnapshot tr stateIdx = true := by
   let m := Move.decryptSkipped me stateIdx msgIdx evIdx pqIdx spqrMsgIdx wrapped
-  have hnext : m.next tr =
-      ((messageDecryptSkipped me stateIdx msgIdx evIdx pqIdx spqrMsgIdx).run tr).2.val :=
+  have hnext : m.next tr = ((messageDecryptSkipped me stateIdx msgIdx evIdx pqIdx spqrMsgIdx).run tr).2.val :=
     XplSteps.xrun_bind_unit _ tr
   rcases messageDecryptSkipped_dichotomy me stateIdx msgIdx evIdx pqIdx spqrMsgIdx tr with hno | hmk
   · rw [← hnext] at hno
     exact False.elim (not_accept_of_noNewTREvent stateIdx msgIdx wrapped hno hacc)
   · rw [← hnext] at hmk
-    exact isCurrentSnapshot_of_hasLoggedMessageKeyFrom (m.le_next tr)
-      (messageKeyCurrentInv_reachable hreach) hmk
+    exact isCurrentSnapshot_of_hasLoggedMessageKeyFrom (m.le_next tr) (messageKeyCurrentInv_reachable hreach) hmk
 
-private theorem runMoves_vis_eq_nil_of_invisible :
-    ∀ (tr : ExecTrace) (δ : List Move),
+private theorem runMoves_vis_eq_nil_of_invisible : ∀ (tr : ExecTrace) (δ : List Move),
       MovesFrom InvisibleNoEffect tr δ → (runMoves δ tr).2 = []
   | _, [], _ => rfl
   | tr, m :: δ, ⟨⟨hv, _⟩, hδ⟩ => by
     rw [runMoves_cons_snd, hv, List.nil_append]
     exact runMoves_vis_eq_nil_of_invisible (m.next tr) δ hδ
 
-private theorem runMoves_append_snd :
-    ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace),
-      (runMoves (ms₁ ++ ms₂) tr).2 =
+private theorem runMoves_append_snd : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace), (runMoves (ms₁ ++ ms₂) tr).2 =
         (runMoves ms₁ tr).2 ++ (runMoves ms₂ (runMoves ms₁ tr).1).2
   | [], _, _ => rfl
   | m :: ms₁, ms₂, tr => by
@@ -1013,8 +924,7 @@ private theorem runMoves_append_snd :
 `runTraceMoves r (ms₀ ++ pre)`. -/
 theorem rcvCurrentSnapshot_of_xplBlock {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms₀ pre post : List Move} {m : Move}
-    {acc blk : List MachineEvent}
-    (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc blk)
+    {acc blk : List MachineEvent} (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc blk)
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
     (hpost : MovesFrom InvisibleNoEffect (m.next (runMoves pre (runTraceMoves r ms₀)).1) post)
     (hacc : ∃ e ∈ blk, eventKind e = .accept) :
@@ -1024,8 +934,7 @@ theorem rcvCurrentSnapshot_of_xplBlock {interpretation : ExternInterpretation} {
     | _ => True := by
   have htr_pre : (runMoves pre (runTraceMoves r ms₀)).1 = runTraceMoves r (ms₀ ++ pre) :=
     (runTrace_append r ms₀ pre).symm
-  have hvis_eq : (runMoves (pre ++ m :: post) (runTraceMoves r ms₀)).2 =
-      m.vis (runTraceMoves r (ms₀ ++ pre)) := by
+  have hvis_eq : (runMoves (pre ++ m :: post) (runTraceMoves r ms₀)).2 = m.vis (runTraceMoves r (ms₀ ++ pre)) := by
     rw [runMoves_append_snd, runMoves_vis_eq_nil_of_invisible _ _ hpre, List.nil_append,
       runMoves_cons_snd, runMoves_vis_eq_nil_of_invisible _ _ hpost, List.append_nil, htr_pre]
   obtain ⟨e, he, hek⟩ := hacc

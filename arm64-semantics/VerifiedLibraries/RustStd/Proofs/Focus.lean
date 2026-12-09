@@ -33,7 +33,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon
+open Arm64 Arm64.Process AtomSep
 
 /-! ## 1. Core Definitions -/
 

@@ -163,8 +163,11 @@ theorem latchRespEkCollSendStep_finishAuthHybridSendPure_imp {S : Setup} (P : Pr
   cases hSpqr : P.spqrInitSend drKey.pqrKey spqrCoins with
   | none =>
     rw [hSpqr] at hTrue; dsimp only at hTrue
-    rw [withLatchedHyb_self, latchRespEkCollSendStep_self] at hTrue
-    nomatch hTrue
+    unfold latchRespEkCollSendStep at hTrue
+    dsimp only [withLatchedHyb, AuthAdvLatchedState.hyb] at hTrue
+    cases hSess : s.adv.hyb.base.sessions with
+    | nil => simp [hSess] at hTrue
+    | cons _ tl => simp [hSess] at hTrue
   | some pqr =>
     rcases pqr with ⟨_pqrStA, spqrSalt?, pqRatchetMsg⟩
     rw [hSpqr] at hTrue; unfold latchRespEkCollSendStep mkSendSessEntry at hTrue
@@ -712,6 +715,7 @@ private theorem runAuthHybridSendKosk_prinPres {S : Setup} (stage : AuthHybridSt
       rcases ssCt with ⟨ss, kemCt⟩; dsimp only
       apply SatisfiesAt.ite_bind1_c6c4; intro ⟨drKey, roCache'⟩
       apply SatisfiesAt.ite_bind2_c6c4; intro ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+      apply SatisfiesAt.set_bind_c6c4
       apply SatisfiesAt.ite_bind3_c6c4; intro ⟨mkSeed, ck1_1⟩
       cases P.spqrInitSend drKey.pqrKey _ with
       | none => exact SatisfiesAt.pure _ _ _ h0
@@ -752,10 +756,12 @@ private theorem pqxdhAuthHybridKoskImpl_prinPres {S : Setup} (stage : AuthHybrid
           | none => exact SatisfiesAt.pure _ _ _ h0
           | some _ =>
             dsimp only; apply SatisfiesAt.set_bind_c6c4; apply SatisfiesAt.liftM_bind; intro sO
-            cases sO with
+            rcases sO with ⟨res?, roCache', rootRoCache'⟩; dsimp only
+            apply SatisfiesAt.set_bind_c6c4
+            cases res? with
             | none => exact SatisfiesAt.pure _ _ _ h0
             | some tup =>
-              rcases tup with ⟨_, _, _, _, _, _⟩; dsimp only
+              rcases tup with ⟨_, _, _, _⟩; dsimp only
               cases findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
               | none => exact SatisfiesAt.pure _ _ _ h0
               | some sp =>
@@ -775,10 +781,12 @@ private theorem pqxdhAuthHybridKoskImpl_prinPres {S : Setup} (stage : AuthHybrid
         | none => exact SatisfiesAt.pure _ _ _ h0
         | some _ =>
           dsimp only; apply SatisfiesAt.set_bind_c6c4; apply SatisfiesAt.liftM_bind; intro sO
-          cases sO with
+          rcases sO with ⟨res?, roCache', rootRoCache'⟩; dsimp only
+          apply SatisfiesAt.set_bind_c6c4
+          cases res? with
           | none => exact SatisfiesAt.pure _ _ _ h0
           | some tup =>
-            rcases tup with ⟨_, _, _, _, _, _⟩; dsimp only
+            rcases tup with ⟨_, _, _, _⟩; dsimp only
             cases findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
             | none => exact SatisfiesAt.pure _ _ _ h0
             | some sp =>
@@ -962,4 +970,57 @@ theorem badAuthFgAnyLatchedMono_mono_advLatched_g3
     badAuthFgAnyLatchedMono P maxRo y.2.toFg = true :=
   badAuthFgAnyLatchedMono_mono_pqxdhAuthAdvLatchedStageImpl .g3 P hP maxRo q s3
     hRunInv.1 hRo hRecv hBad y hy
+
+theorem badAuthFgDh3AnyMono_mono_pqxdhAuthAdvLatchedStageImpl
+    {S : Setup} (stage : AuthHybridStage) (P : Primitives)
+    (maxRo : ℕ) (q : AuthQuery S) (s3 : AuthAdvLatchedState S)
+    (hKS : ValidAuthKeyStoresFull S P s3.hyb.base)
+    (hRo : s3.adv.advRoLog.length + authRoStepInc q ≤ maxRo)
+    (hRecv : s3.adv.respRecs.length + authRecvStepInc q ≤ S.N_recv_tot)
+    (hBad : badAuthFgDh3AnyMono P maxRo s3.toFg = true)
+    (y : AuthResponse × AuthAdvLatchedState S)
+    (hy : y ∈ support ((pqxdhAuthAdvLatchedStageImpl stage S P q).run s3)) :
+    badAuthFgDh3AnyMono P maxRo y.2.toFg = true := by
+  have hh := mem_support_hyb_of_mem_support_pqxdhAuthAdvLatchedStageImpl stage P q s3 hy
+  have hyAdv := mem_support_adv_of_mem_support_pqxdhAuthAdvLatchedStageImpl stage P q s3 y hy
+  have hKS' : ValidAuthKeyStoresFull S P y.2.toFg.base :=
+    validAuthKeyStoresFull_pqxdhAuthHybridKoskImpl stage true true P q s3.hyb hKS hh
+  have hSub : AuthBaseTraceSub s3.toFg.base y.2.toFg.base :=
+    (authHybridTraceSub_pqxdhAuthHybridKoskImpl stage true true P q s3.hyb hh).base_sub
+  have hRoLen : y.2.toFg.advRoLog.length ≤ maxRo := by
+    change y.2.adv.advRoLog.length ≤ maxRo
+    rwa [advRoLog_length_pqxdhAuthAdvLatchedStageImpl stage P q s3 y hy]
+  have hRecvLen : y.2.toFg.respRecs.length ≤ S.N_sess_tot := by
+    change y.2.adv.respRecs.length ≤ S.N_sess_tot
+    rw [respRecs_length_pqxdhAuthAdvLatchedStageImpl stage P q s3 y hy]
+    unfold Setup.N_sess_tot; omega
+  have hSubLists :
+      s3.toFg.advRoLog.Sublist y.2.toFg.advRoLog ∧
+      s3.toFg.respRecs.Sublist y.2.toFg.respRecs := by
+    change s3.adv.advRoLog.Sublist y.2.adv.advRoLog ∧ s3.adv.respRecs.Sublist y.2.adv.respRecs
+    unfold pqxdhAuthAdvStageImpl at hyAdv
+    cases q <;> (
+      simp only [StateT.run_mk, MonadAttach.mem_support_bind, support_pure,
+        Set.mem_singleton_iff] at hyAdv
+      rcases hyAdv with ⟨⟨_, _⟩, _, hEq⟩
+      rw [(Prod.mk.inj hEq).2]; exact ⟨by simp, by (try split_ifs) <;> simp⟩)
+  unfold badAuthFgDh3AnyMono at hBad ⊢
+  rcases List.any_eq_true.mp hBad with ⟨sIdx, hsRange, hB⟩
+  rcases List.any_eq_true.mp hB with ⟨bIdx, hbRange, hAt⟩
+  refine List.any_eq_true.mpr ⟨sIdx, hsRange, List.any_eq_true.mpr ⟨bIdx, hbRange, ?_⟩⟩
+  exact badAuthFgDh3AtMono_of_traceSub P maxRo sIdx bIdx hKS hKS' hSub
+    hSubLists.1 hRoLen hSubLists.2 hRecvLen hAt
+
+theorem badAuthFgDh3AnyMono_mono_advLatched_g3
+    {S : Setup} (P : Primitives) (maxRo : ℕ)
+    (q : AuthQuery S) (s3 : AuthAdvLatchedState S) (hRunInv : ValidAuthHybridRunInv S P s3.hyb)
+    (hRo : s3.adv.advRoLog.length + authRoStepInc q ≤ maxRo)
+    (hRecv : s3.adv.respRecs.length + authRecvStepInc q ≤ S.N_recv_tot)
+    (hBad : badAuthFgDh3AnyMono P maxRo s3.toFg = true)
+    (y : AuthResponse × AuthAdvLatchedState S)
+    (hy : y ∈ support ((pqxdhAuthAdvLatchedStageImpl .g3 S P q).run s3)) :
+    badAuthFgDh3AnyMono P maxRo y.2.toFg = true :=
+  badAuthFgDh3AnyMono_mono_pqxdhAuthAdvLatchedStageImpl .g3 P maxRo q s3
+    hRunInv.1 hRo hRecv hBad y hy
+
 end Proofs.SignalPqxdh.Security

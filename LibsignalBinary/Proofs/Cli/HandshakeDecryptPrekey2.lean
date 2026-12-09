@@ -46,10 +46,10 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac SepProp SepPersistent Entails MachineRegs
+open AtomSep (Dfrac SepProp SepPersistent Entails MachineRegs
   Reaches StackBelow regsOwn ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit
   emp_sepConj pure_sepConj_elim_left)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSessionApi (PreKeySignalMessage)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
@@ -317,7 +317,7 @@ theorem mdp_clone_stage2_assemble {onExit : ProcessOutcome → Prop} {pl : LinkP
   rw [hd8]; sym_branch hbr_ver
   · refine reaches_exit_sub pl ctx 0x1db4#64 ?_; sym_bind_regs rbOut; sep_rw [← hp28]
     have hne : (sessVer == msgVer32) = false := by
-      apply beq_eq_false_iff_ne.mpr; simpa [Carbon.conditionHolds_NE_subPState] using hbr_ver
+      apply beq_eq_false_iff_ne.mpr; simpa [AtomSep.conditionHolds_NE_subPState] using hbr_ver
     exact Reaches.mono_pre
       (by dsimp only [Stage2DstRaw, Words96At, ptsToU32, ptsToU64, ptsToU128]; simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_cancel)
       (mdp_clone_stage2_fin m a rb0 rbOut spF o1 o2 o3 oAlice oPq scW0 rcOut ppkWCap ppkWBuf ppkWTs pkpWCap pkpWBuf 0x1db4#64 r.x29
@@ -327,7 +327,7 @@ theorem mdp_clone_stage2_assemble {onExit : ProcessOutcome → Prop} {pl : LinkP
         rfl rfl rfl rfl rfl rfl (simdV10To15Eq_upd hs_rc1) hk)
   · refine reaches_exit_sub pl ctx 0x1c68#64 ?_; sym_bind_regs rbOut; sep_rw [← hp28]
     have heq : (sessVer == msgVer32) = true := by
-      apply beq_iff_eq.mpr; simpa [Carbon.conditionHolds_NE_subPState] using hbr_ver
+      apply beq_iff_eq.mpr; simpa [AtomSep.conditionHolds_NE_subPState] using hbr_ver
     exact Reaches.mono_pre
       (by dsimp only [Stage2DstRaw, Words96At, ptsToU32, ptsToU64, ptsToU128]; simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_cancel)
       (mdp_clone_stage2_fin m a rb0 rbOut spF o1 o2 o3 oAlice oPq scW0 rcOut ppkWCap ppkWBuf ppkWTs pkpWCap pkpWBuf 0x1c68#64 r.x29

@@ -154,9 +154,15 @@ private theorem forgetCoinS2_cliStepLocalSMCoinLogged (S : SignalPqxdh.Setup) (�
   · cases p <;> dsimp only [cliStepLocalSMCoinLogged, cliStepLocalSM] <;> split_ifs <;>
       first | exact forgetCoinS2_pure _ |
         exact forgetCoinS2_cliRunStdSMCoinLogged S ℓ run W qep decT encT ds i bi im gs _
-  · cases p <;> dsimp only [cliStepLocalSMCoinLogged, cliStepLocalSM] <;> split_ifs <;>
-      first | exact forgetCoinS2_pure _ |
-        exact forgetCoinS2_cliRunStdSMCoinLogged S ℓ run W qep decT encT ds i bi im gs _
+  · cases p <;> dsimp only [cliStepLocalSMCoinLogged, cliStepLocalSM] <;> split_ifs
+    · exact forgetCoinS2_pure _
+    · exact forgetCoinS2_cliRunStdSMCoinLogged S ℓ run W qep decT encT ds i bi im gs _
+    · rw [forgetCoinS2_bind, forgetCoinS2_cliRunStdSMCoinLogged S ℓ run W qep decT encT ds i bi im gs _]
+      simp only [forgetCoinS2_pure]
+      rfl
+    · exact forgetCoinS2_pure _
+    · exact forgetCoinS2_pure _
+    · exact forgetCoinS2_cliRunStdSMCoinLogged S ℓ run W qep decT encT ds i bi im gs _
   · exact forgetCoinS2_cliRunStdSMCoinLogged S ℓ run W qep decT encT ds i bi im gs _
 
 private theorem forgetCoinS2_cliDrvSMCoinLogged (S : SignalPqxdh.Setup) (ℓ : ℕ) {Pt : Type}
@@ -426,6 +432,26 @@ theorem cliDrvImplCoinLogged_nonSend_eq_liftCoinS2
       · cases p <;> dsimp only [cliStepLocalSMCoinLogged, cliStepLocalSM] <;> split_ifs
         · ext ds0 kst0; exact (liftM_prob_pure _).symm
         · exact hStd ds bi im gs _ rfl
+        · ext ds0 kst0
+          change WriterT.run (((cliRunStdSMCoinLogged S ℓ run W qep decT encT ds i bi im gs
+              (.inl (.inr (.B, c))) >>= fun r =>
+              return match r with | some .rejected => none | _ => r).run ds0).run kst0) =
+            WriterT.run (liftM (((cliRunStdSM S ℓ run W qep decT encT ds i bi im gs
+              (.inl (.inr (.B, c))) >>= fun r =>
+              return match r with | some .rejected => none | _ => r).run ds0).run kst0) : CoinLogM _)
+          have hStep := congrArg (fun m => WriterT.run ((m.run ds0).run kst0))
+            (hStd ds bi im gs (.inl (.inr (.B, c))) rfl)
+          simp only [StateT.run_bind, StateT.run_pure, liftM_prob_bind, liftM_prob_pure]
+          change WriterT.run ((((cliRunStdSMCoinLogged S ℓ run W qep decT encT ds i bi im gs
+              (.inl (.inr (.B, c)))).run ds0).run kst0) >>= fun x =>
+              pure ((match x.1.1 with | some .rejected => none | _ => x.1.1, x.1.2), x.2)) = _
+          have hEq :
+              (((cliRunStdSMCoinLogged S ℓ run W qep decT encT ds i bi im gs
+                (.inl (.inr (.B, c)))).run ds0).run kst0) =
+              liftM (((cliRunStdSM S ℓ run W qep decT encT ds i bi im gs
+                (.inl (.inr (.B, c)))).run ds0).run kst0) := by
+            ext; exact hStep
+          rw [hEq]
         · ext ds0 kst0; exact (liftM_prob_pure _).symm
         · ext ds0 kst0; exact (liftM_prob_pure _).symm
         · exact hStd ds bi im gs _ rfl

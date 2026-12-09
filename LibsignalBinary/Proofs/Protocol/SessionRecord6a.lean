@@ -45,7 +45,7 @@ namespace LibsignalBinary.Proofs.Protocol.SessionRecord6a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow
   SepProp SepPersistent Entails Reaches
   regsOwn emp ptsTo ptsToU64 ptsToUninit
@@ -55,7 +55,7 @@ open Carbon (
   pure_sepConj_intro_left pure_sepConj_elim_left
   sepConj_assoc emp_sepConj
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost
@@ -128,19 +128,7 @@ open LibsignalBinary.Generated.Protocol (
       ptsTo slicePtr dqSlice bs ∗
       m.Heap pa sa
 
-@[simp] theorem sessionRecordDeserializeSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl)
-    (dec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData))
-    (sretPtr slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa cp cs : Nat) :
-    (sessionRecordDeserializeSpec m dec sretPtr slicePtr dq bs pa sa cp cs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionRecordDeserializeSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl)
-    (dec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData))
-    (sretPtr slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa cp cs : Nat) :
-    (sessionRecordDeserializeSpec m dec sretPtr slicePtr dq bs pa sa cp cs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionRecordDeserializeSpec
 
 @[expose] def sessDeserSubStack {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) : Nat :=
@@ -239,23 +227,7 @@ attribute [local irreducible] chainMergeSubStack sessDeserSubStack
         ProstDecodeErrLeOwn m.Block 3 rb'.x0 ∗
         m.Heap pa sa
 
-@[simp] theorem sessionStructureMergeFieldGenSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl)
-    (ssPhys ssSlots : ProtoSessionData → Nat → WireType → List (BitVec 8) → Nat)
-    (tag : Nat) (wt : WireType) (selfPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (sd : ProtoSessionData) (bs : List (BitVec 8)) (pa sa : Nat) :
-    (sessionStructureMergeFieldGenSpec m ssPhys ssSlots tag wt
-      selfPtr bufPtrPtr slicePtr dataPtr dq sd bs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeSessionStructureField 99 sd tag wt bs <;> rfl⟩
-
-@[simp] theorem sessionStructureMergeFieldGenSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl)
-    (ssPhys ssSlots : ProtoSessionData → Nat → WireType → List (BitVec 8) → Nat)
-    (tag : Nat) (wt : WireType) (selfPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (sd : ProtoSessionData) (bs : List (BitVec 8)) (pa sa : Nat) :
-    (sessionStructureMergeFieldGenSpec m ssPhys ssSlots tag wt
-      selfPtr bufPtrPtr slicePtr dataPtr dq sd bs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeSessionStructureField 99 sd tag wt bs <;> rfl⟩
+#derive_abi_frames sessionStructureMergeFieldGenSpec
 
 /-- `subBytesMergeVecSpec` parameterized by custom `(bPhys, bSlots)`. -/
 @[expose] def subBytesMergeGenSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -291,19 +263,7 @@ attribute [local irreducible] chainMergeSubStack sessDeserSubStack
         ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗
         ProstDecodeErr0Own m.Block rb'.x0 ∗ m.Heap pa sa
 
-@[simp] theorem subBytesMergeGenSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (bPhys : Nat → Nat) (bSlots : Nat) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (oldBs bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (subBytesMergeGenSpec m bPhys bSlots wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs cur pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeBytes wt cur <;> rfl⟩
-
-@[simp] theorem subBytesMergeGenSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (bPhys : Nat → Nat) (bSlots : Nat) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (oldBs bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (subBytesMergeGenSpec m bPhys bSlots wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs cur pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeBytes wt cur <;> rfl⟩
+#derive_abi_frames subBytesMergeGenSpec
 
 /-- `RawVec<Vec<u8>>::grow_one` fresh (`cap = 0`) spec parameterized by `(gPhys0, gSlots0)`. -/
 @[expose] def growVec24FreshGenSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -322,15 +282,7 @@ attribute [local irreducible] chainMergeSubStack sessDeserSubStack
       ptsToU64 selfPtr .full 4#64 ∗ ptsToU64 (selfPtr + 8#64) .full newPtr ∗
       ptsToUninit newPtr 96 ∗ m.Block newPtr 96 ∗ m.Heap pa sa
 
-@[simp] theorem growVec24FreshGenSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (gp gs : Nat) (selfPtr oldPtr : BitVec 64) (pa sa : Nat) :
-    (growVec24FreshGenSpec m gp gs selfPtr oldPtr pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem growVec24FreshGenSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (gp gs : Nat) (selfPtr oldPtr : BitVec 64) (pa sa : Nat) :
-    (growVec24FreshGenSpec m gp gs selfPtr oldPtr pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames growVec24FreshGenSpec
 
 /-- `RawVec<Vec<u8>>::grow_one` realloc (`0 < oldCap`) spec parameterized by `(gPhys, gSlots)`. -/
 @[expose] def growVec24ReallocGenSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -356,17 +308,7 @@ attribute [local irreducible] chainMergeSubStack sessDeserSubStack
       ptsTo newPtr .full bs ∗ ptsToUninit (newPtr + BitVec.ofNat 64 bs.length) (newReq - bs.length) ∗
       m.Block newPtr newReq ∗ m.Heap pa sa
 
-@[simp] theorem growVec24ReallocGenSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (gp gs : Nat) (selfPtr oldPtr : BitVec 64)
-    (oldCap : Nat) (bs : List (BitVec 8)) (pa sa : Nat) :
-    (growVec24ReallocGenSpec m gp gs selfPtr oldPtr oldCap bs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem growVec24ReallocGenSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (gp gs : Nat) (selfPtr oldPtr : BitVec 64)
-    (oldCap : Nat) (bs : List (BitVec 8)) (pa sa : Nat) :
-    (growVec24ReallocGenSpec m gp gs selfPtr oldPtr oldCap bs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames growVec24ReallocGenSpec
 
 /-- Generalized codec/growth bundle for `SessionRecord::deserialize` (`P055`), allowing custom
 `(ssPhys, ssSlots, bPhys, bSlots, gPhys, gSlots)` cost functions. -/
@@ -499,7 +441,7 @@ theorem cst16_off250_extract {pl : LinkPlacement} (hpl : ProtocolPlacementCore p
     ProtocolMergedRoCtx pl ⊢
       ptsTo (pl.atomAddr cst16_off250AtomId) .discarded cst16_off250Atom.bytes :=
   Entails.trans (Entails.trans (by unfold ProtocolMergedRoCtx; sep_cancel) (ro_alias_cst16_off250 hpl))
-    (Carbon.ObjLink.roDataAtomLoaded_noRelocs (by decide) (by decide))
+    (AtomSep.ObjLink.roDataAtomLoaded_noRelocs (by decide) (by decide))
 
 theorem cst16_off250_le128 :
     leBytes128 (word128OfBytesLE cst16_off250Atom.bytes 0) =
@@ -516,7 +458,7 @@ theorem cst16_off260_extract {pl : LinkPlacement} (hpl : ProtocolPlacementCore p
     ProtocolMergedRoCtx pl ⊢
       ptsTo (pl.atomAddr cst16_off260AtomId) .discarded cst16_off260Atom.bytes :=
   Entails.trans (Entails.trans (by unfold ProtocolMergedRoCtx; sep_cancel) (ro_alias_cst16_off260 hpl))
-    (Carbon.ObjLink.roDataAtomLoaded_noRelocs (by decide) (by decide))
+    (AtomSep.ObjLink.roDataAtomLoaded_noRelocs (by decide) (by decide))
 
 theorem cst16_off260_le128 :
     leBytes128 (word128OfBytesLE cst16_off260Atom.bytes 0) =
@@ -554,7 +496,7 @@ theorem pack_deser_err_result (block : BitVec 64 → Nat → SepProp)
       ptsTo (sretPtr + 32#64) .full u24) = ptsTo ((sretPtr + 8#64) + 8#64) .full payload40 := by
     have ha := (ptsTo_append (addr := sretPtr + 16#64) (dq := .full)
       (bs1 := leBytes64 ptr181 ++ leBytes64 40#64) (bs2 := u24) (by simp [hu24])).symm
-    simp only [List.length_append, Carbon.length_leBytes64, Nat.reduceAdd,
+    simp only [List.length_append, AtomSep.length_leBytes64, Nat.reduceAdd,
       BitVec.add_assoc, BitVec.reduceAdd] at ha ⊢
     exact ha
   rw [hs0]; sep_rw [Entails.of_eq hjoin40]

@@ -37,7 +37,10 @@ def rustPanicBanner (loc msg : String) : List (BitVec 8) :=
       "\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n")
 
 /-- Exact finite set of secret-independent `stderr` panic banners reachable from `libsignal-cli`'s
-`SIGABRT` panic sites (`double_ratchet.rs`, `ratchet/keys.rs`, and SPQR `chain.rs` / `send_ek.rs`). -/
+`SIGABRT` panic sites (`double_ratchet.rs`, `ratchet/keys.rs`, and SPQR `chain.rs` / `send_ek.rs`).
+The `/cargo-git/sparsepostquantumratchet-b58d7f56e3645ccd/06959b4/` prefix is the deterministic
+Cargo `--remap-path-prefix` checkout path embedded in the pinned `libsignal-cli` ELF
+(`CliElf.lean`). -/
 def cliAbortStderrBanners : List (List (BitVec 8)) :=
   [ rustPanicBanner "vendor/libsignal/rust/protocol/src/double_ratchet.rs:349:14"
       "store_skipped_key called for non-existent chain",

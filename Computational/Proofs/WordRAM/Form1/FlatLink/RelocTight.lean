@@ -61,22 +61,22 @@ open Computational.Proofs.WordRAM.Link.TransducerLink2 (advDispFuel advDispLeave
   compileHaltStubs compileHaltStubs_length compileQueryStub compileQueryStubsAux
   compileQueryStubsAux_length mapCond)
 open Computational.Proofs.WordRAM.Link.TransducerCompose (compileCallHStub compileCallHStubsAux
-  compileCallQStub compileCallQStubsAux)
+  compileCallQStub compileCallQStubsAux extractBoolBitCode extractBoolBitCode_length)
 open Computational.Proofs.WordRAM.Link.BankedChainLink (RegSmall regSmall_sys)
 open Computational.Proofs.WordRAM.Link.BankedChainExec (BankGeom InstrSmallC ProgSmallC bankSz
   embStage extractBoolBitCode_progSmallC immCapC progSmallC_append rChain
   ramInstrBits_sum_le_of_progSmallC regSmall_fR_chain sBit sFuel1 sFuel2 sMode stageBank)
 open Computational.Proofs.WordRAM.Link.BankedChainStep (AmbEnv PassAInMode StageInMode
-  passAInCode_progSmallC stageInCode_progSmallC)
+  passAInCode passAInCode_progSmallC stageInCode stageInCode_progSmallC)
 open Computational.Proofs.WordRAM.Link.RelocCallUnit2 (callDispLeaves2 callInstrLen2 callOff2
   callOff2_le_sum compileCallBodyAux2 compileCallBodyAux2_length compileCallInstr2 relocCallUnit2)
 open Computational.Proofs.WordRAM.Link.BankedChainStages (AdvSubWhere PhaseQSpec
-  StageInSmall Step1Spec loadBoolForStageCode_length loadBoolForStageCode_progSmallC
-  loadEmptyAtStageBankCode_length loadEmptyAtStageBankCode_progSmallC
-  loadGQWordsAtStageBankCode_length loadGQWordsAtStageBankCode_progSmallC passAInCode_length
-  passAInCodeLen preExitCode_length preExitCode_progSmallC relocCallUnit2_stage_length
-  sBank stageInCode_length stageInCodeLen stagePhaseRouterCode_length
-  stagePhaseRouterCode_progSmallC stageRawQBridgeAndRetCode_length
+  StageInSmall Step1Spec loadBoolForStageCode loadBoolForStageCode_length
+  loadBoolForStageCode_progSmallC loadEmptyAtStageBankCode_length loadEmptyAtStageBankCode_progSmallC
+  loadGQWordsAtStageBankCode loadGQWordsAtStageBankCode_length loadGQWordsAtStageBankCode_progSmallC
+  passAInCode_length passAInCodeLen preExitCode_length preExitCode_progSmallC
+  relocCallUnit2_stage_length sBank stageInCode_length stageInCodeLen stagePhaseRouterCode
+  stagePhaseRouterCode_length stagePhaseRouterCode_progSmallC stageRawQBridgeAndRetCode_length
   stageRawQBridgeAndRetCode_progSmallC stageUnitLen2 step1AdvSub step1CodeLen step1MkCode
   step1PhaseDispPCs step1PhaseDispPCs_bounds step1PhaseDispPCs_length step1RawBridgeOff
   step2CodeLen step2MkCode step2MkCodeG step2PhaseDispPCs step2PhaseDispPCs_bounds
@@ -195,30 +195,28 @@ theorem compileCallHStubsAux_instrSum_le {r₀ r_R r_A : ℕ}
         Nat.mul_succ]
       omega
 
-private theorem binTreeAux_instrSum_nonempty_le {r : ℕ}
-    (regRet regTmp regVal : Fin r)
-    (hRet : RegSmall regRet = true) (hTmp : RegSmall regTmp = true) (hVal : RegSmall regVal = true)
-    (pcB endPC : ℕ) (hPC : ∀ t < endPC, natFieldBits t ≤ pcB) :
+private theorem binTreeAux_instrSum_weighted {r : ℕ}
+    (regRet regTmp regVal : Fin r) (endPC headC : ℕ)
+    (P : Fin r × ℕ → Prop) (wLeaf : Fin r × ℕ → ℕ)
+    (hHeadB : ∀ mid leftPC, mid < endPC → leftPC < endPC →
+      (([RAMInstr.const regTmp mid, .branch (.lt regRet regTmp) leftPC]).map ramInstrBits).sum ≤ headC)
+    (hLeaf1 : ∀ l, P l →
+      (([RAMInstr.copy l.1 regVal, .jump l.2]).map ramInstrBits).sum + headC ≤ wLeaf l)
+    (hFuel0 : ∀ l₁ l₂,
+      (([RAMInstr.const regTmp 0, .«macro» 0 regTmp regTmp regTmp regTmp]).map ramInstrBits).sum +
+        headC ≤ wLeaf l₁ + wLeaf l₂) :
     ∀ (fuel idxBase basePC : ℕ) (leaves : List (Fin r × ℕ)),
       leaves ≠ [] → idxBase + leaves.length ≤ endPC →
       basePC + (binTreeAux regRet regTmp regVal fuel idxBase basePC leaves).length ≤ endPC →
-      (∀ l ∈ leaves, RegSmall l.1 = true ∧ natFieldBits l.2 ≤ pcB) →
-      ((binTreeAux regRet regTmp regVal fuel idxBase basePC leaves).map ramInstrBits).sum +
-          (87 + 2 * pcB) ≤ (147 + 3 * pcB) * leaves.length
+      (∀ l ∈ leaves, P l) →
+      ((binTreeAux regRet regTmp regVal fuel idxBase basePC leaves).map ramInstrBits).sum + headC ≤
+        (leaves.map wLeaf).sum
   | _, _, _, [], hne, _, _, _ => absurd rfl hne
   | _, _, _, [(outR, retPC)], _, _, _, hL => by
-      obtain ⟨hOR, hRP⟩ := hL (outR, retPC) (List.mem_singleton_self _)
-      dsimp only at hOR hRP
-      have h1 := natFieldBits_of_regSmall hOR; have h2 := natFieldBits_of_regSmall hVal
-      simp only [binTreeAux, List.map, List.sum_cons, List.sum_nil, List.length_singleton,
-        Nat.mul_one, ramInstrBits]
-      omega
-  | 0, _, _, _ :: _ :: rest, _, _, _, _ => by
-      have hT := natFieldBits_of_regSmall hTmp
-      have h0 : natFieldBits 0 ≤ 2 := natFieldBits_le_of_lt_pow (k := 0) Nat.one_pos
-      have hMul : (147 + 3 * pcB) * 2 ≤ (147 + 3 * pcB) * (rest.length + 1 + 1) :=
-        Nat.mul_le_mul_left _ (by omega)
-      simp only [binTreeAux, List.map, List.sum_cons, List.sum_nil, List.length_cons, ramInstrBits]
+      simpa [binTreeAux] using hLeaf1 (outR, retPC) (hL (outR, retPC) (List.mem_singleton_self _))
+  | 0, _, _, l₁ :: l₂ :: rest, _, _, _, _ => by
+      have h0 := hFuel0 l₁ l₂
+      simp only [binTreeAux, List.map_cons, List.sum_cons] at h0 ⊢
       omega
   | fuel + 1, idxBase, basePC, l₁ :: l₂ :: rest, _, hIdx, hEnd, hL => by
       let leaves := l₁ :: l₂ :: rest
@@ -246,31 +244,24 @@ private theorem binTreeAux_instrSum_nonempty_le {r : ℕ}
             | cons y ys => cases fuel <;> simp [codeL, hCL, binTreeAux]
       have hEnd' : basePC + (2 + codeR.length + codeL.length) ≤ endPC := by rw [← hLenUnf]; exact hEnd
       have hIdx' : idxBase + leaves.length ≤ endPC := hIdx
-      have hBR := binTreeAux_instrSum_nonempty_le regRet regTmp regVal hRet hTmp hVal pcB endPC hPC
+      have hBR := binTreeAux_instrSum_weighted regRet regTmp regVal endPC headC P wLeaf hHeadB hLeaf1 hFuel0
         fuel (idxBase + m) (basePC + 2) (leaves.drop m) hneR (by rw [List.length_drop]; omega)
         (by change basePC + 2 + codeR.length ≤ endPC; omega)
         (fun l hl => hL l (List.mem_of_mem_drop hl))
-      have hBL := binTreeAux_instrSum_nonempty_le regRet regTmp regVal hRet hTmp hVal pcB endPC hPC
+      have hBL := binTreeAux_instrSum_weighted regRet regTmp regVal endPC headC P wLeaf hHeadB hLeaf1 hFuel0
         fuel idxBase leftPC (leaves.take m) hneL
         (by rw [List.length_take_of_le (Nat.le_of_lt hm_lt)]; omega)
         (by change leftPC + codeL.length ≤ endPC; dsimp only [leftPC]; omega)
         (fun l hl => hL l (List.mem_of_mem_take hl))
-      rw [List.length_drop] at hBR
-      rw [List.length_take_of_le (Nat.le_of_lt hm_lt)] at hBL
-      have hRt := natFieldBits_of_regSmall hRet; have hTm := natFieldBits_of_regSmall hTmp
-      have hMidB := hPC _ (show idxBase + m < endPC by omega)
-      have hLeftB := hPC _ (show leftPC < endPC by dsimp only [leftPC]; omega)
-      have hHead : (([.const regTmp (idxBase + m), .branch (.lt regRet regTmp) leftPC] :
-          List (RAMInstr r)).map ramInstrBits).sum ≤ 87 + 2 * pcB := by
-        simp only [List.map, List.sum_cons, List.sum_nil, ramInstrBits]; omega
+      have hHead := hHeadB (idxBase + m) leftPC (by omega) (by dsimp only [leftPC]; omega)
+      have hSumSplit : (leaves.map wLeaf).sum =
+          ((leaves.take m).map wLeaf).sum + ((leaves.drop m).map wLeaf).sum := by
+        conv_lhs => rw [← List.take_append_drop m leaves, List.map_append, List.sum_append]
       change ((binTreeAux regRet regTmp regVal (fuel + 1) idxBase basePC leaves).map
-          ramInstrBits).sum + (87 + 2 * pcB) ≤ (147 + 3 * pcB) * leaves.length
-      rw [hUnf]; simp only [List.map_append, List.sum_append]
-      have hMulSplit : (147 + 3 * pcB) * (leaves.length - m) + (147 + 3 * pcB) * m =
-          (147 + 3 * pcB) * leaves.length := by
-        rw [← Nat.mul_add, Nat.sub_add_cancel (Nat.le_of_lt hm_lt)]
-      change (codeR.map ramInstrBits).sum + (87 + 2 * pcB) ≤ (147 + 3 * pcB) * (leaves.length - m) at hBR
-      change (codeL.map ramInstrBits).sum + (87 + 2 * pcB) ≤ (147 + 3 * pcB) * m at hBL
+          ramInstrBits).sum + headC ≤ (leaves.map wLeaf).sum
+      rw [hUnf, hSumSplit]; simp only [List.map_append, List.sum_append]
+      change (codeR.map ramInstrBits).sum + headC ≤ ((leaves.drop m).map wLeaf).sum at hBR
+      change (codeL.map ramInstrBits).sum + headC ≤ ((leaves.take m).map wLeaf).sum at hBL
       omega
 
 theorem binTreeAux_instrSum_le_param {r : ℕ}
@@ -283,17 +274,29 @@ theorem binTreeAux_instrSum_le_param {r : ℕ}
     (hL : ∀ l ∈ leaves, RegSmall l.1 = true ∧ natFieldBits l.2 ≤ pcB) :
     ((binTreeAux regRet regTmp regVal fuel idxBase basePC leaves).map ramInstrBits).sum ≤
       (147 + 3 * pcB) * leaves.length + 110 := by
+  have hRt := natFieldBits_of_regSmall hRet
+  have hTm := natFieldBits_of_regSmall hTmp
+  have hVl := natFieldBits_of_regSmall hVal
+  have h0 : natFieldBits 0 ≤ 2 := natFieldBits_le_of_lt_pow (k := 0) Nat.one_pos
   cases leaves with
   | nil =>
-      have hT := natFieldBits_of_regSmall hTmp
-      have h0 : natFieldBits 0 ≤ 2 := natFieldBits_le_of_lt_pow (k := 0) Nat.one_pos
       simp only [binTreeAux, List.map, List.sum_cons, List.sum_nil, List.length_nil,
-        Nat.mul_zero, Nat.zero_add, ramInstrBits]
-      omega
+        Nat.mul_zero, Nat.zero_add, ramInstrBits]; omega
   | cons hd tl =>
-      have h := binTreeAux_instrSum_nonempty_le regRet regTmp regVal hRet hTmp hVal pcB endPC hPC
+      have h := binTreeAux_instrSum_weighted regRet regTmp regVal endPC (87 + 2 * pcB)
+        (fun l => RegSmall l.1 = true ∧ natFieldBits l.2 ≤ pcB) (fun _ => 147 + 3 * pcB)
+        (fun mid lpc hm hl => by
+          have := hPC mid hm; have := hPC lpc hl
+          simp only [List.map, List.sum_cons, List.sum_nil, ramInstrBits]; omega)
+        (fun l ⟨hOR, hRP⟩ => by
+          have := natFieldBits_of_regSmall hOR
+          simp only [List.map, List.sum_cons, List.sum_nil, ramInstrBits]; omega)
+        (fun _ _ => by simp only [List.map, List.sum_cons, List.sum_nil, ramInstrBits]; omega)
         fuel idxBase basePC (hd :: tl) (List.cons_ne_nil _ _) hIdx hEnd hL
-      omega
+      have hMapSum : ((hd :: tl).map (fun _ => 147 + 3 * pcB)).sum =
+          (147 + 3 * pcB) * (hd :: tl).length := by
+        rw [List.map_const', List.sum_replicate, smul_eq_mul, Nat.mul_comm]
+      rw [hMapSum] at h; omega
 
 /-- **Parametric site-aware description-bit bound for `relocCallUnit2`:**
 bounds every instruction of `compileCallBodyAux2`, `compileCallQStubsAux`, `compileCallHStubsAux`,
@@ -468,6 +471,81 @@ theorem instrBits_append_le {r : ℕ} {p₁ p₂ : RAMProgram r} {b₁ b₂ : �
   rw [List.map_append, List.sum_append]
   exact Nat.add_le_add h₁ h₂
 
+private theorem stageUnit2_bits_le {r₀ r_A w slotWords basePC qCallPC exitPC faultPC : ℕ}
+    (j : Fin 8) (hr₀ : r₀ ≤ 256) (G_geom : BankGeom w slotWords) (p : RAMProgram r₀)
+    (hEnd : basePC + stageUnitLen2 r_A j hr₀ p < immCapC)
+    (hQC : qCallPC < immCapC) (hEx : exitPC < immCapC) (hFl : faultPC < immCapC) :
+    ((relocCallUnit2 (r_A := r_A) (embStage j hr₀) (sBank j) (stageBank w j) (bankSz w)
+      basePC qCallPC exitPC faultPC p).map ramInstrBits).sum ≤ relocPhaseBitsTight p := by
+  have hj8 := j.isLt
+  exact relocCallUnit2_instrSum_le_sites_immCapC (r_A := r_A) (embStage j hr₀) (sBank j)
+    (stageBank w j) (bankSz w) basePC qCallPC exitPC faultPC p (fun _ => regSmall_fR_chain _)
+    (regSmall_fR_chain _) (G_geom.bank_lt_immCap (by omega))
+    (by simpa using G_geom.bank_lt_immCap (k := 1) (by decide))
+    (by rwa [relocCallUnit2_stage_length]) hQC hEx hFl
+
+private theorem stageIn_hdr_bits_le {r_A w slotWords basePC : ℕ}
+    (j : Fin 8) (G_geom : BankGeom w slotWords) (inMode : StageInMode)
+    (hdr : RAMProgram (linkRegs rChain r_A)) (hHdr : ProgSmallC hdr)
+    (hEnd : basePC + stageInCodeLen w inMode + 10 < immCapC)
+    (hInSmall : StageInSmall w slotWords inMode) :
+    ((hdr ++ stageInCode (r_A := r_A) w slotWords j.val (stageBank w j) basePC inMode).map
+      ramInstrBits).sum ≤ 500 * (hdr.length + stageInCodeLen w inMode) := by
+  have hj8 := j.isLt
+  have hBankEnd : stageBank w j + bankSz w < immCapC := by
+    have h12 := G_geom.bank_lt_immCap (k := 12) (by decide); unfold stageBank
+    have : (4 + j.val + 1) * bankSz w ≤ 12 * bankSz w := Nat.mul_le_mul_right _ (by omega)
+    rw [Nat.add_mul, Nat.one_mul] at this; omega
+  simpa only [List.length_append, stageInCode_length] using
+    ramInstrBits_sum_le_of_progSmallC (progSmallC_append hHdr
+      (stageInCode_progSmallC (r_A := r_A) (depth := j.val) (bankBase := stageBank w j)
+        (basePC := basePC) G_geom (by omega) inMode hBankEnd
+        (by rw [stageInCode_length]; omega) (by cases inMode <;> exact hInSmall)))
+
+private theorem passAIn_jmp_bits_le {r_A w slotWords passPC tgtPC : ℕ}
+    (j : Fin 8) (G_geom : BankGeom w slotWords) (paMode : PassAInMode)
+    (hEnd : passPC + 30 < immCapC) (hTgt : tgtPC < immCapC) :
+    ((passAInCode (r_A := r_A) w slotWords j.val passPC paMode ++ [RAMInstr.jump tgtPC]).map
+      ramInstrBits).sum ≤ 500 * (passAInCodeLen paMode + 1) := by
+  simpa [passAInCode_length] using
+    ramInstrBits_sum_le_of_progSmallC (progSmallC_append (p₂ := [RAMInstr.jump tgtPC])
+      (passAInCode_progSmallC (r_A := r_A) G_geom (d_sub := j.val) (by have := j.isLt; omega) paMode
+        (basePC := passPC) hEnd)
+      (by simp [ProgSmallC, InstrSmallC, hTgt]))
+
+private theorem loadGQWords_hdr_bits_le {r_A w slotWords basePC : ℕ}
+    (j : Fin 8) (G_geom : BankGeom w slotWords)
+    (hdr : RAMProgram (linkRegs rChain r_A)) (hHdr : ProgSmallC hdr)
+    (hEnd : basePC + 41 < immCapC) :
+    ((hdr ++ loadGQWordsAtStageBankCode (r_A := r_A) w j basePC).map ramInstrBits).sum ≤
+      500 * (hdr.length + 39) := by
+  simpa only [List.length_append, loadGQWordsAtStageBankCode_length] using
+    ramInstrBits_sum_le_of_progSmallC (progSmallC_append hHdr
+      (loadGQWordsAtStageBankCode_progSmallC j basePC G_geom hEnd))
+
+private theorem extractBool_loadBool_bits_le {r_A w slotWords basePC : ℕ}
+    (j : Fin 8) (G_geom : BankGeom w slotWords)
+    (tail : RAMProgram (linkRegs rChain r_A)) (hTail : ProgSmallC tail)
+    (hEnd : basePC + 6 < immCapC) :
+    ((extractBoolBitCode (r_R := rChain) (r_A := r_A) (sBit j) basePC ++ tail ++
+        loadBoolForStageCode w j).map ramInstrBits).sum ≤ 500 * (5 + tail.length + 4) := by
+  have h := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
+    (progSmallC_append (extractBoolBitCode_progSmallC (r_A := r_A) (sBit j) basePC (regSmall_fR_chain _) (by omega)) hTail)
+    (loadBoolForStageCode_progSmallC j G_geom))
+  simpa only [List.length_append, loadBoolForStageCode_length, extractBoolBitCode_length] using h
+
+private theorem stageRouters3_progSmallC {r_A ph0 ph1 ph2 c0 c1 c2 midPrimPC rawBridgePC : ℕ} (j : Fin 8)
+    (hPh0 : ph0 < immCapC) (hPh1 : ph1 < immCapC) (hPh2 : ph2 < immCapC)
+    (hC0 : c0 < immCapC) (hC1 : c1 < immCapC) (hC2 : c2 < immCapC)
+    (hMid : midPrimPC < immCapC) (hRaw : rawBridgePC < immCapC) :
+    ProgSmallC (stagePhaseRouterCode (r_A := r_A) j ph0 c0 midPrimPC rawBridgePC ++
+      stagePhaseRouterCode j ph1 c1 midPrimPC rawBridgePC ++
+      stagePhaseRouterCode j ph2 c2 midPrimPC rawBridgePC) :=
+  progSmallC_append (progSmallC_append
+    (stagePhaseRouterCode_progSmallC j ph0 c0 midPrimPC rawBridgePC hPh0 hC0 hMid hRaw)
+    (stagePhaseRouterCode_progSmallC j ph1 c1 midPrimPC rawBridgePC hPh1 hC1 hMid hRaw))
+    (stagePhaseRouterCode_progSmallC j ph2 c2 midPrimPC rawBridgePC hPh2 hC2 hMid hRaw)
+
 set_option maxHeartbeats 800000 in
 /-- Tight site-aware instruction-bit bound for `BankedChainStages.step1MkCode`, replacing
 `11500 * len` with `relocTransducer1BitsTight R`. -/
@@ -495,118 +573,60 @@ theorem step1MkCode_instrBits_tight {r_A w slotWords : ℕ} (j : Fin 8)
       subBitsBound + relocTransducer1BitsTight R +
         500 * stageInCodeLen w inMode + 500 * passAInCodeLen paMode + 125000 := by
   have hj8 := j.isLt
-  have hBankEnd : stageBank w j + bankSz w < immCapC := by
-    have h12 := G_geom.bank_lt_immCap (k := 12) (by decide)
-    unfold stageBank
-    have : (4 + j.val + 1) * bankSz w ≤ 12 * bankSz w := Nat.mul_le_mul_right _ (by omega)
-    rw [Nat.add_mul, Nat.one_mul] at this
-    omega
-  have hBank : stageBank w j < immCapC := by omega
-  have hBankSz : bankSz w < immCapC := by
-    simpa using G_geom.bank_lt_immCap (k := 1) (by decide)
+  have hBank : stageBank w j < immCapC := G_geom.bank_lt_immCap (by omega)
   have c0 : (0 : ℕ) < immCapC := by unfold immCapC; decide
-  have c1 : (1 : ℕ) < immCapC := by unfold immCapC; decide
-  have c2 : (2 : ℕ) < immCapC := by unfold immCapC; decide
   have c3 : (3 : ℕ) < immCapC := by unfold immCapC; decide
-  have rsF1  : RegSmall (sFuel1 (r_A := r_A) j) = true := regSmall_fR_chain _
-  have rsBk  : RegSmall (sBank  (r_A := r_A) j) = true := regSmall_fR_chain _
-  have rsBit : RegSmall (sBit   (r_A := r_A) j) = true := regSmall_fR_chain _
-  have hRegEmb : ∀ i : Fin R.r, RegSmall (fR (r_A := r_A) (embStage j hr₀ i)) = true :=
-    fun i => regSmall_fR_chain _
-  let entryOff := subCodeLen
-  let initUnitOff := entryOff + 2 + stageInCodeLen w inMode
-  let uInit := stageUnitLen2 r_A j hr₀ R.initP
-  let passAOff := initUnitOff + uInit
-  let handleEntryOff := passAOff + passAInCodeLen paMode + 1
-  let handleUnitOff := handleEntryOff + 41
-  let uHandle := stageUnitLen2 r_A j hr₀ R.handleP
-  let childHaltOff := handleUnitOff + uHandle
-  let fuelZeroOff := childHaltOff + 6
-  let loadFinOff := fuelZeroOff + 1
-  let finUnitOff := loadFinOff + 4
-  let uFin := stageUnitLen2 r_A j hr₀ R.finishP
-  let initRouterOff := finUnitOff + uFin
-  let handleRouterOff := initRouterOff + 6
-  let finRouterOff := handleRouterOff + 6
-  let rawBridgeOff := finRouterOff + 6
+  have rsF1 : RegSmall (sFuel1 (r_A := r_A) j) = true := regSmall_fR_chain _
+  have rsBk : RegSmall (sBank (r_A := r_A) j) = true := regSmall_fR_chain _
+  have rsBit : RegSmall (sBit (r_A := r_A) j) = true := regSmall_fR_chain _
+  let entryOff := subCodeLen; let initUnitOff := entryOff + 2 + stageInCodeLen w inMode
+  let uInit := stageUnitLen2 r_A j hr₀ R.initP; let passAOff := initUnitOff + uInit
+  let handleEntryOff := passAOff + passAInCodeLen paMode + 1; let handleUnitOff := handleEntryOff + 41
+  let uHandle := stageUnitLen2 r_A j hr₀ R.handleP; let childHaltOff := handleUnitOff + uHandle
+  let fuelZeroOff := childHaltOff + 6; let loadFinOff := fuelZeroOff + 1
+  let finUnitOff := loadFinOff + 4; let uFin := stageUnitLen2 r_A j hr₀ R.finishP
+  let initRouterOff := finUnitOff + uFin; let handleRouterOff := initRouterOff + 6
+  let finRouterOff := handleRouterOff + 6; let rawBridgeOff := finRouterOff + 6
   dsimp only [step1CodeLen, step1RawBridgeOff] at hEnd
   have hSub := hSubBits basePC (basePC + handleEntryOff) (basePC + childHaltOff) midPrimPC faultPC
     (by omega) (by omega) (by omega) hMid hFlt
-  have hG1 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (p₁ := [ .const (sFuel1 (r_A := r_A) j) qFuel,
-             .const (sBank j) (stageBank w j) ])
-    (by simp [ProgSmallC, InstrSmallC, rsF1, rsBk, hQFSmall, hBank])
-    (stageInCode_progSmallC (r_A := r_A) (depth := j.val) (bankBase := stageBank w j)
-      (basePC := basePC + entryOff + 2) G_geom (by omega) inMode hBankEnd
-      (by rw [stageInCode_length]; omega) (by cases inMode <;> exact hInSmall)))
-  rw [List.length_append, stageInCode_length] at hG1
-  simp only [List.length_cons, List.length_nil] at hG1
-  have hUInit := relocCallUnit2_instrSum_le_sites_immCapC (r_A := r_A) (embStage j hr₀) (sBank j)
-    (stageBank w j) (bankSz w) (basePC + initUnitOff) (basePC + initRouterOff) (basePC + passAOff)
-    faultPC R.initP hRegEmb rsBk hBank hBankSz
-    (by rw [relocCallUnit2_stage_length]; omega) (by omega) (by omega) hFlt
-  have hG2 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (passAInCode_progSmallC (r_A := r_A) G_geom (d_sub := j.val) (by omega) paMode
-      (basePC := basePC + passAOff) (by omega))
-    (p₂ := [.jump (basePC + subEntryOff)])
-    (by have hJ : basePC + subEntryOff < immCapC := by omega
-        simp [ProgSmallC, InstrSmallC, hJ]))
-  rw [List.length_append, passAInCode_length, List.length_singleton] at hG2
-  have hG3 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (p₁ := [ .branch (.eq (sFuel1 (r_A := r_A) j) regZero) (basePC + fuelZeroOff),
-             .bin .sub (sFuel1 j) (sFuel1 j) regOne ])
-    (by have hBr : basePC + fuelZeroOff < immCapC := by omega
-        simp [ProgSmallC, InstrSmallC, rsF1, regSmall_sys, hBr])
-    (loadGQWordsAtStageBankCode_progSmallC j (basePC + handleEntryOff + 2) G_geom (by omega)))
-  rw [List.length_append, loadGQWordsAtStageBankCode_length] at hG3
-  have hUHandle := relocCallUnit2_instrSum_le_sites_immCapC (r_A := r_A) (embStage j hr₀) (sBank j)
-    (stageBank w j) (bankSz w) (basePC + handleUnitOff) (basePC + handleRouterOff)
-    (basePC + subQRetOff) faultPC R.handleP hRegEmb rsBk hBank hBankSz
-    (by rw [relocCallUnit2_stage_length]; omega) (by omega) (by omega) hFlt
-  have hG4 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (progSmallC_append
-      (extractBoolBitCode_progSmallC (r_A := r_A) (sBit j) (basePC + childHaltOff) rsBit (by omega))
-      (p₂ := [ .jump (basePC + loadFinOff), .const (sBit j) 0 ])
-      (by have hJ : basePC + loadFinOff < immCapC := by omega
-          simp [ProgSmallC, InstrSmallC, rsBit, c0, hJ]))
-    (loadBoolForStageCode_progSmallC j G_geom))
-  rw [List.length_append, List.length_append, loadBoolForStageCode_length] at hG4
-  have hUFin := relocCallUnit2_instrSum_le_sites_immCapC (r_A := r_A) (embStage j hr₀) (sBank j)
-    (stageBank w j) (bankSz w) (basePC + finUnitOff) (basePC + finRouterOff) hDonePC
-    faultPC R.finishP hRegEmb rsBk hBank hBankSz
-    (by rw [relocCallUnit2_stage_length]; omega) (by omega) hHD hFlt
-  have hG5 := ramInstrBits_sum_le_of_progSmallC (r := linkRegs rChain r_A) (progSmallC_append
-    (progSmallC_append
-      (stagePhaseRouterCode_progSmallC j 0 (subNumCallers + 0) midPrimPC (basePC + rawBridgeOff)
-        c0 (by omega) hMid (by omega))
-      (stagePhaseRouterCode_progSmallC j 1 (subNumCallers + 1) midPrimPC (basePC + rawBridgeOff)
-        c1 (by omega) hMid (by omega)))
-    (stagePhaseRouterCode_progSmallC j 2 (subNumCallers + 2) midPrimPC (basePC + rawBridgeOff)
-      c2 (by omega) hMid (by omega)))
-  simp only [List.length_append, stagePhaseRouterCode_length] at hG5
-  have hbPhDisp : ∀ t ∈ step1PhaseDispPCs (r_A := r_A) j R hr₀ subCodeLen w inMode paMode basePC,
-      t < immCapC := fun t ht => by
+  have hG1 := stageIn_hdr_bits_le (r_A := r_A) (basePC := basePC + entryOff + 2) j G_geom inMode
+    [ .const (sFuel1 j) qFuel, .const (sBank j) (stageBank w j) ]
+    (by simp [ProgSmallC, InstrSmallC, rsF1, rsBk, hQFSmall, hBank]) (by omega) hInSmall
+  have hUInit := stageUnit2_bits_le (r_A := r_A) j hr₀ G_geom R.initP
+    (basePC := basePC + initUnitOff) (qCallPC := basePC + initRouterOff) (exitPC := basePC + passAOff) (faultPC := faultPC)
+    (by omega) (by omega) (by omega) hFlt
+  have hG2 := passAIn_jmp_bits_le (r_A := r_A) (passPC := basePC + passAOff) (tgtPC := basePC + subEntryOff) j G_geom paMode (by omega) (by omega)
+  have hG3 := loadGQWords_hdr_bits_le (r_A := r_A) (basePC := basePC + handleEntryOff + 2) j G_geom
+    [ .branch (.eq (sFuel1 j) regZero) (basePC + fuelZeroOff), .bin .sub (sFuel1 j) (sFuel1 j) regOne ]
+    (by simp [ProgSmallC, InstrSmallC, rsF1, regSmall_sys, show basePC + fuelZeroOff < immCapC by omega]) (by omega)
+  have hUHandle := stageUnit2_bits_le (r_A := r_A) j hr₀ G_geom R.handleP
+    (basePC := basePC + handleUnitOff) (qCallPC := basePC + handleRouterOff) (exitPC := basePC + subQRetOff) (faultPC := faultPC)
+    (by omega) (by omega) (by omega) hFlt
+  have hG4 := extractBool_loadBool_bits_le (r_A := r_A) (basePC := basePC + childHaltOff) j G_geom
+    [ .jump (basePC + loadFinOff), .const (sBit j) 0 ]
+    (by simp [ProgSmallC, InstrSmallC, rsBit, c0, show basePC + loadFinOff < immCapC by omega]) (by omega)
+  have hUFin := stageUnit2_bits_le (r_A := r_A) j hr₀ G_geom R.finishP
+    (basePC := basePC + finUnitOff) (qCallPC := basePC + finRouterOff) (exitPC := hDonePC) (faultPC := faultPC)
+    (by omega) (by omega) hHD hFlt
+  have hG5 := ramInstrBits_sum_le_of_progSmallC (stageRouters3_progSmallC (r_A := r_A)
+    (ph0 := 0) (ph1 := 1) (ph2 := 2) (c0 := subNumCallers + 0) (c1 := subNumCallers + 1) (c2 := subNumCallers + 2)
+    (rawBridgePC := basePC + rawBridgeOff) j
+    (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) hMid (by omega))
+  have hbPhDisp : ∀ t ∈ step1PhaseDispPCs (r_A := r_A) j R hr₀ subCodeLen w inMode paMode basePC, t < immCapC := fun t ht => by
     have hLe := (step1PhaseDispPCs_bounds j R hr₀ subCodeLen w inMode paMode basePC t ht).2
-    dsimp only [step1CodeLen, step1RawBridgeOff] at hLe
-    omega
+    dsimp only [step1CodeLen, step1RawBridgeOff] at hLe; omega
   have hG6 := ramInstrBits_sum_le_of_progSmallC (r := linkRegs rChain r_A)
     (stageRawQBridgeAndRetCode_progSmallC j (basePC + rawBridgeOff) qUpPC
       (step1PhaseDispPCs (r_A := r_A) j R hr₀ subCodeLen w inMode paMode basePC) faultPC G_geom
-      (by rw [step1PhaseDispPCs_length]; omega) hQUp hFlt
-      (by rw [step1PhaseDispPCs_length]; exact c3) hbPhDisp)
-  rw [stageRawQBridgeAndRetCode_length, step1PhaseDispPCs_length] at hG6
-  simp only [List.length_cons, List.length_nil] at hG3 hG4
-  have hExtLen : (Computational.Proofs.WordRAM.Link.TransducerCompose.extractBoolBitCode
-      (r_R := rChain) (r_A := r_A) (sBit j) (basePC + childHaltOff)).length = 5 :=
-    Computational.Proofs.WordRAM.Link.TransducerCompose.extractBoolBitCode_length _ _
-  rw [hExtLen] at hG4
+      (by rw [step1PhaseDispPCs_length]; omega) hQUp hFlt (by rw [step1PhaseDispPCs_length]; exact c3) hbPhDisp)
+  simp only [List.length_append, List.length_cons, List.length_nil, stagePhaseRouterCode_length,
+    stageRawQBridgeAndRetCode_length, step1PhaseDispPCs_length] at hG1 hG3 hG4 hG5 hG6
   unfold step1MkCode; dsimp only
-  refine le_trans (instrBits_append_le (instrBits_append_le (instrBits_append_le
-    (instrBits_append_le (instrBits_append_le (instrBits_append_le (instrBits_append_le
-      (instrBits_append_le (instrBits_append_le hSub hG1) hUInit) hG2) hG3) hUHandle) hG4) hUFin)
-    hG5) hG6) ?_
-  dsimp only [relocTransducer1BitsTight]
-  clear hSub hG1 hUInit hG2 hG3 hUHandle hG4 hUFin hG5 hG6; omega
+  dsimp only [rawBridgeOff, finRouterOff, handleRouterOff, initRouterOff, uFin, finUnitOff, loadFinOff,
+    fuelZeroOff, childHaltOff, uHandle, handleUnitOff, handleEntryOff, passAOff, uInit, initUnitOff, entryOff] at hSub hG1 hUInit hG2 hG3 hUHandle hG4 hUFin hG5 hG6
+  simp only [List.map_append, List.sum_append] at hG1 hG2 hG3 hG4 hG5 ⊢
+  dsimp only [relocTransducer1BitsTight]; omega
 
 set_option maxHeartbeats 1200000 in
 /-- Tight site-aware instruction-bit bound for `BankedChainStages.step2MkCodeG`, replacing
@@ -636,211 +656,110 @@ theorem step2MkCodeG_instrBits_tight (sharedFuel : Bool) {r_A w slotWords : ℕ}
       subBitsBound + relocTransducer2BitsTight R +
         500 * stageInCodeLen w inMode + 500 * passAInCodeLen paMode + 200000 := by
   have hj8 := j.isLt
-  have hBankEnd : stageBank w j + bankSz w < immCapC := by
-    have h12 := G_geom.bank_lt_immCap (k := 12) (by decide)
-    unfold stageBank
-    have : (4 + j.val + 1) * bankSz w ≤ 12 * bankSz w := Nat.mul_le_mul_right _ (by omega)
-    rw [Nat.add_mul, Nat.one_mul] at this
-    omega
-  have hBank : stageBank w j < immCapC := by omega
-  have hBankSz : bankSz w < immCapC := by
-    simpa using G_geom.bank_lt_immCap (k := 1) (by decide)
+  have hBank : stageBank w j < immCapC := G_geom.bank_lt_immCap (by omega)
   have c0 : (0 : ℕ) < immCapC := by unfold immCapC; decide
   have c1 : (1 : ℕ) < immCapC := by unfold immCapC; decide
-  have c2 : (2 : ℕ) < immCapC := by unfold immCapC; decide
-  have c3 : (3 : ℕ) < immCapC := by unfold immCapC; decide
-  have c4 : (4 : ℕ) < immCapC := by unfold immCapC; decide
-  have c5 : (5 : ℕ) < immCapC := by unfold immCapC; decide
   have c6 : (6 : ℕ) < immCapC := by unfold immCapC; decide
-  have rsF1  : RegSmall (sFuel1 (r_A := r_A) j) = true := regSmall_fR_chain _
-  have rsF2  : RegSmall (sFuel2 (r_A := r_A) j) = true := regSmall_fR_chain _
-  have rsMd  : RegSmall (sMode  (r_A := r_A) j) = true := regSmall_fR_chain _
-  have rsBk  : RegSmall (sBank  (r_A := r_A) j) = true := regSmall_fR_chain _
-  have rsBit : RegSmall (sBit   (r_A := r_A) j) = true := regSmall_fR_chain _
-  have rsPF  : RegSmall (if sharedFuel then sFuel1 (r_A := r_A) j else sFuel2 j) = true := by
+  have rsF1 : RegSmall (sFuel1 (r_A := r_A) j) = true := regSmall_fR_chain _
+  have rsF2 : RegSmall (sFuel2 (r_A := r_A) j) = true := regSmall_fR_chain _
+  have rsMd : RegSmall (sMode (r_A := r_A) j) = true := regSmall_fR_chain _
+  have rsBk : RegSmall (sBank (r_A := r_A) j) = true := regSmall_fR_chain _
+  have rsBit : RegSmall (sBit (r_A := r_A) j) = true := regSmall_fR_chain _
+  have rsPF : RegSmall (if sharedFuel then sFuel1 (r_A := r_A) j else sFuel2 j) = true := by
     cases sharedFuel <;> simp [rsF1, rsF2]
-  have hRegEmb : ∀ i : Fin R.r, RegSmall (fR (r_A := r_A) (embStage j hr₀ i)) = true :=
-    fun i => regSmall_fR_chain _
-  let entryOff := subCodeLen
-  let initUnitOff := entryOff + 4 + stageInCodeLen w inMode
-  let uInit := stageUnitLen2 r_A j hr₀ R.initP
-  let passAOff := initUnitOff + uInit
-  let handleEntryOff := passAOff + passAInCodeLen paMode + 1
-  let preUnitOff := handleEntryOff + 42
-  let uPre := stageUnitLen2 r_A j hr₀ R.handlePreP
-  let preExitOff := preUnitOff + uPre
-  let resEntryOff := preExitOff + 34
-  let resUnitOff := resEntryOff + 3
-  let uRes := stageUnitLen2 r_A j hr₀ R.resumeP
-  let postEntryOff := resUnitOff + uRes
-  let postUnitOff := postEntryOff + 41
-  let uPost := stageUnitLen2 r_A j hr₀ R.handlePostP
-  let childHaltOff := postUnitOff + uPost
-  let fuelZeroPreOff := childHaltOff + 7
-  let fuelZeroPostOff := childHaltOff + 9
-  let loadCDOff := childHaltOff + 11
-  let cdUnitOff := loadCDOff + 4
-  let uCD := stageUnitLen2 r_A j hr₀ R.chDoneP
-  let loadFinOff := cdUnitOff + uCD
-  let finUnitOff := loadFinOff + 4
-  let uFin := stageUnitLen2 r_A j hr₀ R.finishP
-  let initRouterOff := finUnitOff + uFin
-  let preRouterOff := initRouterOff + 6
-  let resRouterOff := preRouterOff + 6
-  let postRouterOff := resRouterOff + 6
-  let cdRouterOff := postRouterOff + 6
-  let finRouterOff := cdRouterOff + 6
-  let rawBridgeOff := finRouterOff + 6
+  let entryOff := subCodeLen; let initUnitOff := entryOff + 4 + stageInCodeLen w inMode
+  let uInit := stageUnitLen2 r_A j hr₀ R.initP; let passAOff := initUnitOff + uInit
+  let handleEntryOff := passAOff + passAInCodeLen paMode + 1; let preUnitOff := handleEntryOff + 42
+  let uPre := stageUnitLen2 r_A j hr₀ R.handlePreP; let preExitOff := preUnitOff + uPre
+  let resEntryOff := preExitOff + 34; let resUnitOff := resEntryOff + 3
+  let uRes := stageUnitLen2 r_A j hr₀ R.resumeP; let postEntryOff := resUnitOff + uRes
+  let postUnitOff := postEntryOff + 41; let uPost := stageUnitLen2 r_A j hr₀ R.handlePostP
+  let childHaltOff := postUnitOff + uPost; let fuelZeroPreOff := childHaltOff + 7
+  let fuelZeroPostOff := childHaltOff + 9; let loadCDOff := childHaltOff + 11
+  let cdUnitOff := loadCDOff + 4; let uCD := stageUnitLen2 r_A j hr₀ R.chDoneP
+  let loadFinOff := cdUnitOff + uCD; let finUnitOff := loadFinOff + 4
+  let uFin := stageUnitLen2 r_A j hr₀ R.finishP; let initRouterOff := finUnitOff + uFin
+  let preRouterOff := initRouterOff + 6; let resRouterOff := preRouterOff + 6
+  let postRouterOff := resRouterOff + 6; let cdRouterOff := postRouterOff + 6
+  let finRouterOff := cdRouterOff + 6; let rawBridgeOff := finRouterOff + 6
   have hEnd' : basePC + rawBridgeOff + 164 + 10 < immCapC := by
     dsimp only [step2CodeLen, step2RawBridgeOff, rawBridgeOff, finRouterOff, cdRouterOff,
       postRouterOff, resRouterOff, preRouterOff, initRouterOff, uFin, finUnitOff, loadFinOff,
       uCD, cdUnitOff, loadCDOff, fuelZeroPostOff, fuelZeroPreOff, childHaltOff, uPost,
       postUnitOff, postEntryOff, uRes, resUnitOff, resEntryOff, preExitOff, uPre, preUnitOff,
-      handleEntryOff, passAOff, uInit, initUnitOff, entryOff] at hEnd ⊢
-    omega
-  have bLt : ∀ x, x ≤ basePC + rawBridgeOff + 164 + 10 → x < immCapC :=
-    fun x hx => lt_of_le_of_lt hx hEnd'
-  have hbJ8 : j.val ≤ 8 := by omega
-  have hbPhDisp : ∀ t ∈ step2PhaseDispPCs (r_A := r_A) j R hr₀ subCodeLen w inMode paMode basePC,
-      t < immCapC := fun t ht =>
-    lt_of_le_of_lt
-      (step2PhaseDispPCs_bounds j R hr₀ subCodeLen w inMode paMode basePC t ht).2
+      handleEntryOff, passAOff, uInit, initUnitOff, entryOff] at hEnd ⊢; omega
+  have bLt : ∀ x, x ≤ basePC + rawBridgeOff + 164 + 10 → x < immCapC := fun x hx => lt_of_le_of_lt hx hEnd'
+  have hbPhDisp : ∀ t ∈ step2PhaseDispPCs (r_A := r_A) j R hr₀ subCodeLen w inMode paMode basePC, t < immCapC := fun t ht =>
+    lt_of_le_of_lt (step2PhaseDispPCs_bounds j R hr₀ subCodeLen w inMode paMode basePC t ht).2
       (lt_trans (Nat.lt_add_of_pos_right (by decide)) hEnd)
   have hSub := hSubBits basePC (basePC + handleEntryOff) (basePC + childHaltOff) midPrimPC faultPC
     (bLt _ (by omega)) (bLt _ (by omega)) (bLt _ (by omega)) hMid hFlt
-  have hG1 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (p₁ := [ .const (sFuel1 (r_A := r_A) j) qFuel₁,
-             .const (sFuel2 j) qFuel₂,
-             .const (sMode j) 0,
-             .const (sBank j) (stageBank w j) ])
-    (by simp [ProgSmallC, InstrSmallC, rsF1, rsF2, rsMd, rsBk, hQF1Small, hQF2Small, c0, hBank])
-    (stageInCode_progSmallC (r_A := r_A) (depth := j.val) (bankBase := stageBank w j)
-      (basePC := basePC + entryOff + 4) G_geom hbJ8 inMode hBankEnd
-      (by rw [stageInCode_length]; exact bLt _ (by omega)) (by cases inMode <;> exact hInSmall)))
-  rw [List.length_append, stageInCode_length] at hG1
-  have hUInit := relocCallUnit2_instrSum_le_sites_immCapC (r_A := r_A) (embStage j hr₀) (sBank j)
-    (stageBank w j) (bankSz w) (basePC + initUnitOff) (basePC + initRouterOff) (basePC + passAOff)
-    faultPC R.initP hRegEmb rsBk hBank hBankSz
-    (by rw [relocCallUnit2_stage_length]; exact bLt _ (by omega))
-    (bLt _ (by omega)) (bLt _ (by omega)) hFlt
-  have hbSubE   : basePC + subEntryOff < immCapC := bLt _ (by omega)
-  have hbPE     : basePC + postEntryOff < immCapC := bLt _ (by omega)
-  have hbFZP    : basePC + fuelZeroPreOff < immCapC := bLt _ (by omega)
-  have hbFZ2    : basePC + fuelZeroPostOff < immCapC := bLt _ (by omega)
-  have hbLF     : basePC + loadFinOff < immCapC := bLt _ (by omega)
-  have hbLCD    : basePC + loadCDOff < immCapC := bLt _ (by omega)
-  have hbPA30   : basePC + passAOff + 30 < immCapC := bLt _ (by omega)
-  have hbLGQ1   : basePC + handleEntryOff + 3 + 41 < immCapC := bLt _ (by omega)
-  have hbLGQ2   : basePC + postEntryOff + 2 + 41 < immCapC := bLt _ (by omega)
-  have hbCH6    : basePC + childHaltOff + 6 < immCapC := bLt _ (by omega)
-  have hG2 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (passAInCode_progSmallC (r_A := r_A) G_geom (d_sub := j.val) hbJ8 paMode
-      (basePC := basePC + passAOff) hbPA30)
-    (p₂ := [.jump (basePC + subEntryOff)])
-    (by simp [ProgSmallC, InstrSmallC, hbSubE]))
-  rw [List.length_append, passAInCode_length, List.length_singleton] at hG2
-  have hG3 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (p₁ := [ .branch (.eq (sMode (r_A := r_A) j) regOne) (basePC + postEntryOff),
-             .branch (.eq (sFuel1 j) regZero) (basePC + fuelZeroPreOff),
-             .bin .sub (sFuel1 j) (sFuel1 j) regOne ])
-    (by simp [ProgSmallC, InstrSmallC, rsMd, rsF1, regSmall_sys, hbPE, hbFZP])
-    (loadGQWordsAtStageBankCode_progSmallC j (basePC + handleEntryOff + 3) G_geom hbLGQ1))
-  rw [List.length_append, loadGQWordsAtStageBankCode_length] at hG3
-  have hUPre := relocCallUnit2_instrSum_le_sites_immCapC (r_A := r_A) (embStage j hr₀) (sBank j)
-    (stageBank w j) (bankSz w) (basePC + preUnitOff) (basePC + preRouterOff) (basePC + preExitOff)
-    faultPC R.handlePreP hRegEmb rsBk hBank hBankSz
-    (by rw [relocCallUnit2_stage_length]; exact bLt _ (by omega))
-    (bLt _ (by omega)) (bLt _ (by omega)) hFlt
+  have hG1 := stageIn_hdr_bits_le (r_A := r_A) (basePC := basePC + entryOff + 4) j G_geom inMode
+    [ .const (sFuel1 j) qFuel₁, .const (sFuel2 j) qFuel₂, .const (sMode j) 0, .const (sBank j) (stageBank w j) ]
+    (by simp [ProgSmallC, InstrSmallC, rsF1, rsF2, rsMd, rsBk, hQF1Small, hQF2Small, c0, hBank]) (bLt _ (by omega)) hInSmall
+  have hUInit := stageUnit2_bits_le (r_A := r_A) j hr₀ G_geom R.initP
+    (basePC := basePC + initUnitOff) (qCallPC := basePC + initRouterOff) (exitPC := basePC + passAOff) (faultPC := faultPC)
+    (bLt _ (by omega)) (bLt _ (by omega)) (bLt _ (by omega)) hFlt
+  have hG2 := passAIn_jmp_bits_le (r_A := r_A) (passPC := basePC + passAOff) (tgtPC := basePC + subEntryOff) j G_geom paMode
+    (bLt _ (by omega)) (bLt _ (by omega))
+  have hG3 := loadGQWords_hdr_bits_le (r_A := r_A) (basePC := basePC + handleEntryOff + 3) j G_geom
+    [ .branch (.eq (sMode j) regOne) (basePC + postEntryOff), .branch (.eq (sFuel1 j) regZero) (basePC + fuelZeroPreOff),
+      .bin .sub (sFuel1 j) (sFuel1 j) regOne ]
+    (by simp [ProgSmallC, InstrSmallC, rsMd, rsF1, regSmall_sys, bLt _ (by omega : basePC + postEntryOff ≤ _),
+        bLt _ (by omega : basePC + fuelZeroPreOff ≤ _)]) (bLt _ (by omega))
+  have hUPre := stageUnit2_bits_le (r_A := r_A) j hr₀ G_geom R.handlePreP
+    (basePC := basePC + preUnitOff) (qCallPC := basePC + preRouterOff) (exitPC := basePC + preExitOff) (faultPC := faultPC)
+    (bLt _ (by omega)) (bLt _ (by omega)) (bLt _ (by omega)) hFlt
   have hG4 := ramInstrBits_sum_le_of_progSmallC (r := linkRegs rChain r_A)
     (preExitCode_progSmallC j (basePC + preExitOff) (basePC + subQRetOff) (basePC + resEntryOff)
       G_geom (bLt _ (by omega)) (bLt _ (by omega)) (bLt _ (by omega)))
-  rw [preExitCode_length] at hG4
   have hG5 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (p₁ := [.const (sMode (r_A := r_A) j) 1])
-    (by simp [ProgSmallC, InstrSmallC, rsMd, c1])
+    (p₁ := [.const (sMode (r_A := r_A) j) 1]) (by simp [ProgSmallC, InstrSmallC, rsMd, c1])
     (loadEmptyAtStageBankCode_progSmallC j G_geom))
-  rw [List.length_append, loadEmptyAtStageBankCode_length] at hG5
-  have hURes := relocCallUnit2_instrSum_le_sites_immCapC (r_A := r_A) (embStage j hr₀) (sBank j)
-    (stageBank w j) (bankSz w) (basePC + resUnitOff) (basePC + resRouterOff) (basePC + subQRetOff)
-    faultPC R.resumeP hRegEmb rsBk hBank hBankSz
-    (by rw [relocCallUnit2_stage_length]; exact bLt _ (by omega))
-    (bLt _ (by omega)) (bLt _ (by omega)) hFlt
-  have hG6 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (p₁ := [ .branch (.eq (if sharedFuel then sFuel1 (r_A := r_A) j else sFuel2 j) regZero)
-               (basePC + fuelZeroPostOff),
-             .bin .sub (if sharedFuel then sFuel1 j else sFuel2 j)
-               (if sharedFuel then sFuel1 j else sFuel2 j) regOne ])
-    (by simp [ProgSmallC, InstrSmallC, rsPF, regSmall_sys, hbFZ2])
-    (loadGQWordsAtStageBankCode_progSmallC j (basePC + postEntryOff + 2) G_geom hbLGQ2))
-  rw [List.length_append, loadGQWordsAtStageBankCode_length] at hG6
-  have hUPost := relocCallUnit2_instrSum_le_sites_immCapC (r_A := r_A) (embStage j hr₀) (sBank j)
-    (stageBank w j) (bankSz w) (basePC + postUnitOff) (basePC + postRouterOff)
-    (basePC + subQRetOff) faultPC R.handlePostP hRegEmb rsBk hBank hBankSz
-    (by rw [relocCallUnit2_stage_length]; exact bLt _ (by omega))
-    (bLt _ (by omega)) (bLt _ (by omega)) hFlt
-  have hG7 := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (progSmallC_append
-      (extractBoolBitCode_progSmallC (r_A := r_A) (sBit j) (basePC + childHaltOff) rsBit hbCH6)
-      (p₂ := [ .branch (.eq (sMode j) regOne) (basePC + loadFinOff),
-               .jump (basePC + loadCDOff),
-               .const (sBit j) 0,
-               .jump (basePC + loadCDOff),
-               .const (sBit j) 0,
-               .jump (basePC + loadFinOff) ])
-      (by simp [ProgSmallC, InstrSmallC, rsMd, rsBit, regSmall_sys, c0, hbLF, hbLCD]))
-    (loadBoolForStageCode_progSmallC j G_geom))
-  rw [List.length_append, List.length_append, loadBoolForStageCode_length] at hG7
-  have hUCD := relocCallUnit2_instrSum_le_sites_immCapC (r_A := r_A) (embStage j hr₀) (sBank j)
-    (stageBank w j) (bankSz w) (basePC + cdUnitOff) (basePC + cdRouterOff) (basePC + loadFinOff)
-    faultPC R.chDoneP hRegEmb rsBk hBank hBankSz
-    (by rw [relocCallUnit2_stage_length]; exact bLt _ (by omega))
-    (bLt _ (by omega)) (bLt _ (by omega)) hFlt
-  have hG8 := ramInstrBits_sum_le_of_progSmallC (r := linkRegs rChain r_A)
-    (loadBoolForStageCode_progSmallC j G_geom)
-  rw [loadBoolForStageCode_length] at hG8
-  have hUFin := relocCallUnit2_instrSum_le_sites_immCapC (r_A := r_A) (embStage j hr₀) (sBank j)
-    (stageBank w j) (bankSz w) (basePC + finUnitOff) (basePC + finRouterOff) hDonePC
-    faultPC R.finishP hRegEmb rsBk hBank hBankSz
-    (by rw [relocCallUnit2_stage_length]; exact bLt _ (by omega))
-    (bLt _ (by omega)) hHD hFlt
-  have hG9 := ramInstrBits_sum_le_of_progSmallC (r := linkRegs rChain r_A) (progSmallC_append
-    (progSmallC_append
-      (progSmallC_append
-        (progSmallC_append
-          (progSmallC_append
-            (stagePhaseRouterCode_progSmallC j 0 (subNumCallers + 0) midPrimPC
-              (basePC + rawBridgeOff) c0 (by omega) hMid (bLt _ (by omega)))
-            (stagePhaseRouterCode_progSmallC j 1 (subNumCallers + 1) midPrimPC
-              (basePC + rawBridgeOff) c1 (by omega) hMid (bLt _ (by omega))))
-          (stagePhaseRouterCode_progSmallC j 2 (subNumCallers + 2) midPrimPC
-            (basePC + rawBridgeOff) c2 (by omega) hMid (bLt _ (by omega))))
-        (stagePhaseRouterCode_progSmallC j 3 (subNumCallers + 3) midPrimPC
-          (basePC + rawBridgeOff) c3 (by omega) hMid (bLt _ (by omega))))
-      (stagePhaseRouterCode_progSmallC j 4 (subNumCallers + 4) midPrimPC
-        (basePC + rawBridgeOff) c4 (by omega) hMid (bLt _ (by omega))))
-    (stagePhaseRouterCode_progSmallC j 5 (subNumCallers + 5) midPrimPC
-      (basePC + rawBridgeOff) c5 (by omega) hMid (bLt _ (by omega))))
-  simp only [List.length_append, stagePhaseRouterCode_length] at hG9
+  have hURes := stageUnit2_bits_le (r_A := r_A) j hr₀ G_geom R.resumeP
+    (basePC := basePC + resUnitOff) (qCallPC := basePC + resRouterOff) (exitPC := basePC + subQRetOff) (faultPC := faultPC)
+    (bLt _ (by omega)) (bLt _ (by omega)) (bLt _ (by omega)) hFlt
+  have hG6 := loadGQWords_hdr_bits_le (r_A := r_A) (basePC := basePC + postEntryOff + 2) j G_geom
+    [ .branch (.eq (if sharedFuel then sFuel1 j else sFuel2 j) regZero) (basePC + fuelZeroPostOff),
+      .bin .sub (if sharedFuel then sFuel1 j else sFuel2 j) (if sharedFuel then sFuel1 j else sFuel2 j) regOne ]
+    (by simp [ProgSmallC, InstrSmallC, rsPF, regSmall_sys, bLt _ (by omega : basePC + fuelZeroPostOff ≤ _)]) (bLt _ (by omega))
+  have hUPost := stageUnit2_bits_le (r_A := r_A) j hr₀ G_geom R.handlePostP
+    (basePC := basePC + postUnitOff) (qCallPC := basePC + postRouterOff) (exitPC := basePC + subQRetOff) (faultPC := faultPC)
+    (bLt _ (by omega)) (bLt _ (by omega)) (bLt _ (by omega)) hFlt
+  have hG7 := extractBool_loadBool_bits_le (r_A := r_A) (basePC := basePC + childHaltOff) j G_geom
+    [ .branch (.eq (sMode j) regOne) (basePC + loadFinOff), .jump (basePC + loadCDOff), .const (sBit j) 0,
+      .jump (basePC + loadCDOff), .const (sBit j) 0, .jump (basePC + loadFinOff) ]
+    (by simp [ProgSmallC, InstrSmallC, rsMd, rsBit, regSmall_sys, c0, bLt _ (by omega : basePC + loadFinOff ≤ _),
+        bLt _ (by omega : basePC + loadCDOff ≤ _)]) (bLt _ (by omega))
+  have hUCD := stageUnit2_bits_le (r_A := r_A) j hr₀ G_geom R.chDoneP
+    (basePC := basePC + cdUnitOff) (qCallPC := basePC + cdRouterOff) (exitPC := basePC + loadFinOff) (faultPC := faultPC)
+    (bLt _ (by omega)) (bLt _ (by omega)) (bLt _ (by omega)) hFlt
+  have hG8 := ramInstrBits_sum_le_of_progSmallC (r := linkRegs rChain r_A) (loadBoolForStageCode_progSmallC j G_geom)
+  have hUFin := stageUnit2_bits_le (r_A := r_A) j hr₀ G_geom R.finishP
+    (basePC := basePC + finUnitOff) (qCallPC := basePC + finRouterOff) (exitPC := hDonePC) (faultPC := faultPC)
+    (bLt _ (by omega)) (bLt _ (by omega)) hHD hFlt
+  have hG9a := ramInstrBits_sum_le_of_progSmallC (stageRouters3_progSmallC (r_A := r_A)
+    (ph0 := 0) (ph1 := 1) (ph2 := 2) (c0 := subNumCallers + 0) (c1 := subNumCallers + 1) (c2 := subNumCallers + 2)
+    (rawBridgePC := basePC + rawBridgeOff) j
+    (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) hMid (bLt _ (by omega)))
+  have hG9b := ramInstrBits_sum_le_of_progSmallC (stageRouters3_progSmallC (r_A := r_A)
+    (ph0 := 3) (ph1 := 4) (ph2 := 5) (c0 := subNumCallers + 3) (c1 := subNumCallers + 4) (c2 := subNumCallers + 5)
+    (rawBridgePC := basePC + rawBridgeOff) j
+    (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) hMid (bLt _ (by omega)))
   have hG10 := ramInstrBits_sum_le_of_progSmallC (r := linkRegs rChain r_A)
     (stageRawQBridgeAndRetCode_progSmallC j (basePC + rawBridgeOff) qUpPC
       (step2PhaseDispPCs (r_A := r_A) j R hr₀ subCodeLen w inMode paMode basePC) faultPC G_geom
-      (by rw [step2PhaseDispPCs_length]; exact bLt _ (by omega))
-      hQUp hFlt (by rw [step2PhaseDispPCs_length]; exact c6) hbPhDisp)
-  rw [stageRawQBridgeAndRetCode_length, step2PhaseDispPCs_length] at hG10
-  simp only [List.length_cons, List.length_nil] at hG1 hG3 hG5 hG6 hG7
-  have hExtLen : (Computational.Proofs.WordRAM.Link.TransducerCompose.extractBoolBitCode
-      (r_R := rChain) (r_A := r_A) (sBit j) (basePC + childHaltOff)).length = 5 :=
-    Computational.Proofs.WordRAM.Link.TransducerCompose.extractBoolBitCode_length _ _
-  rw [hExtLen] at hG7
+      (by rw [step2PhaseDispPCs_length]; exact bLt _ (by omega)) hQUp hFlt (by rw [step2PhaseDispPCs_length]; exact c6) hbPhDisp)
+  simp only [List.length_append, List.length_cons, List.length_nil, preExitCode_length,
+    loadEmptyAtStageBankCode_length, loadBoolForStageCode_length, stagePhaseRouterCode_length,
+    stageRawQBridgeAndRetCode_length, step2PhaseDispPCs_length] at hG1 hG3 hG4 hG5 hG6 hG7 hG8 hG9a hG9b hG10
   unfold step2MkCodeG; dsimp only
-  refine le_trans (instrBits_append_le (instrBits_append_le (instrBits_append_le
-    (instrBits_append_le (instrBits_append_le (instrBits_append_le (instrBits_append_le
-      (instrBits_append_le (instrBits_append_le (instrBits_append_le (instrBits_append_le
-        (instrBits_append_le (instrBits_append_le (instrBits_append_le (instrBits_append_le
-          (instrBits_append_le hSub hG1) hUInit) hG2) hG3) hUPre) hG4) hG5) hURes) hG6)
-      hUPost) hG7) hUCD) hG8) hUFin) hG9) hG10) ?_
-  dsimp only [relocTransducer2BitsTight]
-  clear hSub hG1 hUInit hG2 hG3 hUPre hG4 hG5 hURes hG6 hUPost hG7 hUCD hG8 hUFin hG9 hG10; omega
+  dsimp only [rawBridgeOff, finRouterOff, cdRouterOff, postRouterOff, resRouterOff, preRouterOff,
+    initRouterOff, uFin, finUnitOff, loadFinOff, uCD, cdUnitOff, loadCDOff, fuelZeroPostOff,
+    fuelZeroPreOff, childHaltOff, uPost, postUnitOff, postEntryOff, uRes, resUnitOff, resEntryOff,
+    preExitOff, uPre, preUnitOff, handleEntryOff, passAOff, uInit, initUnitOff, entryOff] at hSub hG1 hUInit hG2 hG3 hUPre hG4 hG5 hURes hG6 hUPost hG7 hUCD hG8 hUFin hG9a hG9b hG10
+  simp only [List.map_append, List.sum_append] at hG1 hG2 hG3 hG5 hG6 hG7 hG9a hG9b ⊢
+  dsimp only [relocTransducer2BitsTight]; omega
 
 /-- Replace `AdvSubWhere.instrBitsBound` with any tighter certified bound, preserving every other
 field (`comp`, `mkCode`, `exec`, `timeBudget`, `queryBudget`) definitionally. -/
@@ -977,78 +896,28 @@ private theorem sysReg_lt_32 {r_R r_A : ℕ} (k : ℕ) (hk : k < 22) :
 
 private theorem binTreeAux_instrSum_shift {r : ℕ}
     (regRet regTmp regVal : Fin r)
-    (hRet : regRet.val < 2 ^ 5) (hTmp : regTmp.val < 2 ^ 5) (hVal : regVal.val < 2 ^ 5) :
-    ∀ (fuel idxBase basePC : ℕ) (leaves : List (Fin r × ℕ)),
-      leaves ≠ [] →
-      idxBase + leaves.length < 2 ^ 198 →
-      basePC + (binTreeAux regRet regTmp regVal fuel idxBase basePC leaves).length < 2 ^ 198 →
-      (∀ l ∈ leaves, l.2 < 2 ^ 198) →
-      ((binTreeAux regRet regTmp regVal fuel idxBase basePC leaves).map ramInstrBits).sum + 841 ≤
-        (leaves.map (fun l => 1259 + natFieldBits l.1.val)).sum
-  | _, _, _, [], hne, _, _, _ => absurd rfl hne
-  | _, _, _, [(outR, retPC)], _, _, _, hL => by
-      have hRetPC : retPC < 2 ^ 198 := hL (outR, retPC) (List.mem_singleton_self _)
-      have hR := natFieldBits_le_of_lt_pow hRetPC
-      have hV := natFieldBits_le_of_lt_pow hVal
-      simp only [binTreeAux, List.map, List.sum_cons, List.sum_nil, ramInstrBits]
-      omega
-  | 0, _, _, _ :: _ :: rest, _, _, _, _ => by
-      have hT := natFieldBits_le_of_lt_pow hTmp
-      have h0 : natFieldBits 0 ≤ 2 := natFieldBits_le_of_lt_pow (k := 0) Nat.one_pos
-      simp only [binTreeAux, List.map, List.sum_cons, List.sum_nil, ramInstrBits]
-      omega
-  | fuel + 1, idxBase, basePC, l₁ :: l₂ :: rest, _, hIdx, hEnd, hL => by
-      let leaves := l₁ :: l₂ :: rest
-      let m := leaves.length / 2
-      have hm_pos : 1 ≤ m := by simp [m, leaves]; omega
-      have hm_lt : m < leaves.length := by simp [m, leaves]; omega
-      have hneR : leaves.drop m ≠ [] := by
-        intro h; have := congrArg List.length h; simp [List.length_drop] at this; omega
-      have hneL : leaves.take m ≠ [] := by
-        intro h; have := congrArg List.length h
-        rw [List.length_take_of_le (Nat.le_of_lt hm_lt)] at this; simp at this; omega
-      let codeR := binTreeAux regRet regTmp regVal fuel (idxBase + m) (basePC + 2) (leaves.drop m)
-      let leftPC := basePC + 2 + codeR.length
-      let codeL := binTreeAux regRet regTmp regVal fuel idxBase leftPC (leaves.take m)
-      have hUnf : binTreeAux regRet regTmp regVal (fuel + 1) idxBase basePC leaves =
-          [.const regTmp (idxBase + m), .branch (.lt regRet regTmp) leftPC] ++ codeR ++ codeL := rfl
-      have hLenUnf : (binTreeAux regRet regTmp regVal (fuel + 1) idxBase basePC leaves).length =
-          2 + codeR.length + codeL.length := by
-        rw [hUnf]; simp [List.length_append]; omega
-      have hEnd' : basePC + (2 + codeR.length + codeL.length) < 2 ^ 198 := by
-        rw [← hLenUnf]; exact hEnd
-      have hIdx' : idxBase + leaves.length < 2 ^ 198 := hIdx
-      have hBR := binTreeAux_instrSum_shift regRet regTmp regVal hRet hTmp hVal fuel (idxBase + m)
-        (basePC + 2) (leaves.drop m) hneR (by rw [List.length_drop]; omega)
-        (by change basePC + 2 + codeR.length < 2 ^ 198; omega)
-        (fun l hl => hL l (List.mem_of_mem_drop hl))
-      have hBL := binTreeAux_instrSum_shift regRet regTmp regVal hRet hTmp hVal fuel idxBase leftPC
-        (leaves.take m) hneL (by rw [List.length_take_of_le (Nat.le_of_lt hm_lt)]; omega)
-        (by change leftPC + codeL.length < 2 ^ 198; dsimp only [leftPC]; omega)
-        (fun l hl => hL l (List.mem_of_mem_take hl))
-      have hMidB := natFieldBits_le_of_lt_pow (show idxBase + m < 2 ^ 198 by omega)
-      have hLeftB := natFieldBits_le_of_lt_pow (show leftPC < 2 ^ 198 by
-        dsimp only [leftPC]; omega)
-      have hRt := natFieldBits_le_of_lt_pow hRet
-      have hTm := natFieldBits_le_of_lt_pow hTmp
-      have hHead : (([.const regTmp (idxBase + m), .branch (.lt regRet regTmp) leftPC] :
-          List (RAMInstr r)).map ramInstrBits).sum ≤ 841 := by
-        simp only [List.map, List.sum_cons, List.sum_nil, ramInstrBits]
-        omega
-      have hSumSplit : (leaves.map (fun l => 1259 + natFieldBits l.1.val)).sum =
-          ((leaves.take m).map (fun l => 1259 + natFieldBits l.1.val)).sum +
-          ((leaves.drop m).map (fun l => 1259 + natFieldBits l.1.val)).sum := by
-        conv_lhs => rw [← List.take_append_drop m leaves, List.map_append, List.sum_append]
-      change ((binTreeAux regRet regTmp regVal (fuel + 1) idxBase basePC leaves).map
-          ramInstrBits).sum + 841 ≤
-        (leaves.map (fun l => 1259 + natFieldBits l.1.val)).sum
-      rw [hUnf, hSumSplit]
-      simp only [List.map_append, List.sum_append]
-      change (codeR.map ramInstrBits).sum + 841 ≤
-        ((leaves.drop m).map (fun l => 1259 + natFieldBits l.1.val)).sum at hBR
-      change (codeL.map ramInstrBits).sum + 841 ≤
-        ((leaves.take m).map (fun l => 1259 + natFieldBits l.1.val)).sum at hBL
-      omega
+    (hRet : regRet.val < 2 ^ 5) (hTmp : regTmp.val < 2 ^ 5) (hVal : regVal.val < 2 ^ 5)
+    (fuel idxBase basePC : ℕ) (leaves : List (Fin r × ℕ))
+    (hne : leaves ≠ [])
+    (hIdx : idxBase + leaves.length < 2 ^ 198)
+    (hEnd : basePC + (binTreeAux regRet regTmp regVal fuel idxBase basePC leaves).length < 2 ^ 198)
+    (hL : ∀ l ∈ leaves, l.2 < 2 ^ 198) :
+    ((binTreeAux regRet regTmp regVal fuel idxBase basePC leaves).map ramInstrBits).sum + 841 ≤
+      (leaves.map (fun l => 1259 + natFieldBits l.1.val)).sum :=
+  have hRt := natFieldBits_le_of_lt_pow hRet
+  have hTm := natFieldBits_le_of_lt_pow hTmp
+  have hVl := natFieldBits_le_of_lt_pow hVal
+  have h0 : natFieldBits 0 ≤ 2 := natFieldBits_le_of_lt_pow (k := 0) Nat.one_pos
+  binTreeAux_instrSum_weighted regRet regTmp regVal (2 ^ 198) 841 (fun l => l.2 < 2 ^ 198)
+    (fun l => 1259 + natFieldBits l.1.val)
+    (fun mid lpc hm hl => by
+      have := natFieldBits_le_of_lt_pow hm; have := natFieldBits_le_of_lt_pow hl
+      simp only [List.map, List.sum_cons, List.sum_nil, ramInstrBits]; omega)
+    (fun l hl => by
+      have := natFieldBits_le_of_lt_pow hl
+      simp only [List.map, List.sum_cons, List.sum_nil, ramInstrBits]; omega)
+    (fun _ _ => by simp only [List.map, List.sum_cons, List.sum_nil, ramInstrBits]; omega)
+    fuel idxBase basePC leaves hne (by omega) (by omega) hL
 
 /-- **Shifted-`fA` `compileAdvUnit` description-bit bound:**
 for any `r_R` and `shift` with `22 + r_R + shift < 2 ^ 12` (covering `r_R = rChain = 2176` with
@@ -1085,214 +954,144 @@ theorem compileAdvUnit_instrSum_le_shifted {r_R shift r_A : ℕ}
   have hFltB := natFieldBits_le_of_lt_pow hFl
   have hQHB := natFieldBits_le_of_lt_pow hQH
   have hHHB := natFieldBits_le_of_lt_pow hHH
-  have hAP : natFieldBits (regAPtr (r_R := r_R) (r_A := shift + r_A)).val ≤ 12 :=
-    natFieldBits_le_of_lt_pow (sysReg_lt_32 10 (by decide))
-  have hAL : natFieldBits (regALen (r_R := r_R) (r_A := shift + r_A)).val ≤ 12 :=
-    natFieldBits_le_of_lt_pow (sysReg_lt_32 11 (by decide))
-  have hAO : natFieldBits (regAOut (r_R := r_R) (r_A := shift + r_A)).val ≤ 12 :=
-    natFieldBits_le_of_lt_pow (sysReg_lt_32 12 (by decide))
-  have hRT : natFieldBits (regRetIdx (r_R := r_R) (r_A := shift + r_A)).val ≤ 12 :=
-    natFieldBits_le_of_lt_pow (sysReg_lt_32 13 (by decide))
-  have hT1 : natFieldBits (regTmp1 (r_R := r_R) (r_A := shift + r_A)).val ≤ 12 :=
-    natFieldBits_le_of_lt_pow (sysReg_lt_32 16 (by decide))
-  have hSB : natFieldBits (regSrcB (r_R := r_R) (r_A := shift + r_A)).val ≤ 12 :=
-    natFieldBits_le_of_lt_pow (sysReg_lt_32 20 (by decide))
+  have hSys12 : ∀ (k : ℕ) (hk : k < 22), natFieldBits (sysReg (r_R := r_R) (r_A := shift + r_A) k hk).val ≤ 12 :=
+    fun k hk => natFieldBits_le_of_lt_pow (sysReg_lt_32 k hk)
+  have hAP : natFieldBits (regAPtr (r_R := r_R) (r_A := shift + r_A)).val ≤ 12 := hSys12 10 (by decide)
+  have hAL : natFieldBits (regALen (r_R := r_R) (r_A := shift + r_A)).val ≤ 12 := hSys12 11 (by decide)
+  have hAO : natFieldBits (regAOut (r_R := r_R) (r_A := shift + r_A)).val ≤ 12 := hSys12 12 (by decide)
+  have hRT : natFieldBits (regRetIdx (r_R := r_R) (r_A := shift + r_A)).val ≤ 12 := hSys12 13 (by decide)
+  have hT1 : natFieldBits (regTmp1 (r_R := r_R) (r_A := shift + r_A)).val ≤ 12 := hSys12 16 (by decide)
+  have hSB : natFieldBits (regSrcB (r_R := r_R) (r_A := shift + r_A)).val ≤ 12 := hSys12 20 (by decide)
   have hEmb : ∀ k : Fin r_A, natFieldBits (embA k).val ≤ natFieldBits k.val + 26 :=
     natFieldBits_fAShift_le (r_R := r_R) (shift := shift) (r_A := r_A) hOff
-  -- 1. Body + per-site accounting
+  have hQMapShift : ∀ (pc₁ pc₂ : ℕ) (ys : List (RAMInstr r_A)),
+      ((advQuerySitesAux pc₁ ys).map (fun s => 2551 + natFieldBits s.2.1.val + natFieldBits s.2.2.1.val +
+        natFieldBits s.2.2.2.1.val + natFieldBits s.2.2.2.2.val)).sum =
+      ((advQuerySitesAux pc₂ ys).map (fun s => 2551 + natFieldBits s.2.1.val + natFieldBits s.2.2.1.val +
+        natFieldBits s.2.2.2.1.val + natFieldBits s.2.2.2.2.val)).sum := fun pc₁ pc₂ ys => by
+    induction ys generalizing pc₁ pc₂ with
+    | nil => rfl
+    | cons y rest ih => cases y <;> simp [advQuerySitesAux, ih (pc₁ + 1) (pc₂ + 1)]
+  have hHMapShift : ∀ (pc₁ pc₂ : ℕ) (ys : List (RAMInstr r_A)),
+      ((advHaltSitesAux pc₁ ys).map (fun s => 486 + natFieldBits s.2.1.val + natFieldBits s.2.2.val)).sum =
+      ((advHaltSitesAux pc₂ ys).map (fun s => 486 + natFieldBits s.2.1.val + natFieldBits s.2.2.val)).sum := fun pc₁ pc₂ ys => by
+    induction ys generalizing pc₁ pc₂ with
+    | nil => rfl
+    | cons y rest ih => cases y <;> simp [advHaltSitesAux, ih (pc₁ + 1) (pc₂ + 1)]
   have hBodyQ : ∀ (qOrd hOrd : ℕ) (xs : List (RAMInstr r_A)),
       qStubsBase + 5 * (qOrd + (advQuerySitesAux 0 xs).length) ≤ hStubsBase →
       hStubsBase + 3 * (hOrd + (advHaltSitesAux 0 xs).length) ≤ dispBase →
-      ((compileAdvBodyAux embA advBasePC qStubsBase hStubsBase faultPC p_A.length qOrd hOrd xs).map
-          ramInstrBits).sum +
-        ((advQuerySitesAux 0 xs).map (fun s =>
-          2551 + natFieldBits s.2.1.val + natFieldBits s.2.2.1.val +
-            natFieldBits s.2.2.2.1.val + natFieldBits s.2.2.2.2.val)).sum +
-        ((advHaltSitesAux 0 xs).map (fun s =>
-          486 + natFieldBits s.2.1.val + natFieldBits s.2.2.val)).sum ≤
+      ((compileAdvBodyAux embA advBasePC qStubsBase hStubsBase faultPC p_A.length qOrd hOrd xs).map ramInstrBits).sum +
+        ((advQuerySitesAux 0 xs).map (fun s => 2551 + natFieldBits s.2.1.val + natFieldBits s.2.2.1.val +
+          natFieldBits s.2.2.2.1.val + natFieldBits s.2.2.2.2.val)).sum +
+        ((advHaltSitesAux 0 xs).map (fun s => 486 + natFieldBits s.2.1.val + natFieldBits s.2.2.val)).sum ≤
         512 * (xs.map ramInstrBits).sum + 402 := by
-    have hQMapShift : ∀ (pc₁ pc₂ : ℕ) (ys : List (RAMInstr r_A)),
-        ((advQuerySitesAux pc₁ ys).map (fun s =>
-          2551 + natFieldBits s.2.1.val + natFieldBits s.2.2.1.val +
-            natFieldBits s.2.2.2.1.val + natFieldBits s.2.2.2.2.val)).sum =
-        ((advQuerySitesAux pc₂ ys).map (fun s =>
-          2551 + natFieldBits s.2.1.val + natFieldBits s.2.2.1.val +
-            natFieldBits s.2.2.2.1.val + natFieldBits s.2.2.2.2.val)).sum := by
-      intro pc₁ pc₂ ys
-      induction ys generalizing pc₁ pc₂ with
-      | nil => rfl
-      | cons y rest ih =>
-          have hSub := ih (pc₁ + 1) (pc₂ + 1)
-          cases y <;> simp [advQuerySitesAux, hSub]
-    have hHMapShift : ∀ (pc₁ pc₂ : ℕ) (ys : List (RAMInstr r_A)),
-        ((advHaltSitesAux pc₁ ys).map (fun s =>
-          486 + natFieldBits s.2.1.val + natFieldBits s.2.2.val)).sum =
-        ((advHaltSitesAux pc₂ ys).map (fun s =>
-          486 + natFieldBits s.2.1.val + natFieldBits s.2.2.val)).sum := by
-      intro pc₁ pc₂ ys
-      induction ys generalizing pc₁ pc₂ with
-      | nil => rfl
-      | cons y rest ih =>
-          have hSub := ih (pc₁ + 1) (pc₂ + 1)
-          cases y <;> simp [advHaltSitesAux, hSub]
     intro qOrd hOrd xs
     induction xs generalizing qOrd hOrd with
-    | nil =>
-        intro _ _
-        simp only [compileAdvBodyAux, advQuerySitesAux, advHaltSitesAux, List.map, List.sum_cons,
-          List.sum_nil, ramInstrBits]
-        omega
+    | nil => intro _ _; simp only [compileAdvBodyAux, advQuerySitesAux, advHaltSitesAux, List.map, List.sum_cons, List.sum_nil, ramInstrBits]; omega
     | cons instr rest ih =>
         intro hQB hHB
-        have hSafeT : ∀ t, natFieldBits (if t < p_A.length then advBasePC + t else faultPC) ≤ 398 := by
-          intro t
-          split_ifs with ht
-          · exact natFieldBits_le_of_lt_pow (show advBasePC + t < 2 ^ 198 by omega)
-          · exact hFltB
+        have hSafeT : ∀ t, natFieldBits (if t < p_A.length then advBasePC + t else faultPC) ≤ 398 := fun t => by
+          split_ifs with ht; exact natFieldBits_le_of_lt_pow (show advBasePC + t < 2 ^ 198 by omega); exact hFltB
         let qOrd' := match instr with | .query _ _ _ _ => qOrd + 1 | _ => qOrd
         let hOrd' := match instr with | .halt _ _ => hOrd + 1 | _ => hOrd
         have ih' := ih qOrd' hOrd'
-          (by have := advQuerySitesAux_len_shift (0 + 1) 0 rest
-              cases instr <;> simp only [qOrd', advQuerySitesAux, List.length_cons] at hQB ⊢ <;> omega)
-          (by have := advHaltSitesAux_len_shift (0 + 1) 0 rest
-              cases instr <;> simp only [hOrd', advHaltSitesAux, List.length_cons] at hHB ⊢ <;> omega)
+          (by have := advQuerySitesAux_len_shift 1 0 rest; cases instr <;> simp only [qOrd', advQuerySitesAux, Nat.zero_add, List.length_cons] at hQB ⊢ <;> omega)
+          (by have := advHaltSitesAux_len_shift 1 0 rest; cases instr <;> simp only [hOrd', advHaltSitesAux, Nat.zero_add, List.length_cons] at hHB ⊢ <;> omega)
+        have h6 := ramInstrBits_ge_six instr
         cases instr with
         | const d _ =>
             have := hEmb d
             simp only [compileAdvBodyAux, advQuerySitesAux, advHaltSitesAux, hQMapShift 1 0 rest,
-              hHMapShift 1 0 rest, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' ⊢; omega
+              hHMapShift 1 0 rest, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' h6 ⊢; omega
         | copy d s | load d s | store d s | rand d s =>
             have := hEmb d; have := hEmb s
             simp only [compileAdvBodyAux, advQuerySitesAux, advHaltSitesAux, hQMapShift 1 0 rest,
-              hHMapShift 1 0 rest, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' ⊢; omega
+              hHMapShift 1 0 rest, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' h6 ⊢; omega
         | bin _ d j₁ j₂ =>
             have := hEmb d; have := hEmb j₁; have := hEmb j₂
             simp only [compileAdvBodyAux, advQuerySitesAux, advHaltSitesAux, hQMapShift 1 0 rest,
-              hHMapShift 1 0 rest, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' ⊢; omega
+              hHMapShift 1 0 rest, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' h6 ⊢; omega
         | jump t =>
             have := hSafeT t
             simp only [compileAdvBodyAux, advQuerySitesAux, advHaltSitesAux, hQMapShift 1 0 rest,
-              hHMapShift 1 0 rest, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' ⊢; omega
+              hHMapShift 1 0 rest, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' h6 ⊢; omega
         | branch cnd t =>
             have := hSafeT t
             cases cnd with
             | eq i j | lt i j =>
                 have := hEmb i; have := hEmb j
-                simp only [compileAdvBodyAux, mapCond, advQuerySitesAux, advHaltSitesAux,
-                  hQMapShift 1 0 rest, hHMapShift 1 0 rest, List.map_cons, List.sum_cons,
-                  ramInstrBits, qOrd', hOrd'] at ih' ⊢; omega
+                simp only [compileAdvBodyAux, mapCond, advQuerySitesAux, advHaltSitesAux, hQMapShift 1 0 rest,
+                  hHMapShift 1 0 rest, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' h6 ⊢; omega
         | «macro» _ _ _ _ _ =>
             simp only [compileAdvBodyAux, advQuerySitesAux, advHaltSitesAux, hQMapShift 1 0 rest,
-              hHMapShift 1 0 rest, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' ⊢; omega
-        | query ptr len outR outLen =>
-            simp only [advQuerySitesAux, advQuerySitesAux_len_shift 1 0 rest, List.length_cons] at hQB
+              hHMapShift 1 0 rest, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' h6 ⊢; omega
+        | query _ _ _ _ =>
+            simp only [advQuerySitesAux, advQuerySitesAux_len_shift 1 0 rest, Nat.zero_add, List.length_cons] at hQB
             have := natFieldBits_le_of_lt_pow (show qStubsBase + 5 * qOrd < 2 ^ 198 by omega)
-            have h6 := ramInstrBits_ge_six (RAMInstr.query ptr len outR outLen)
             simp only [compileAdvBodyAux, advQuerySitesAux, advHaltSitesAux, hQMapShift 1 0 rest,
-              hHMapShift 1 0 rest, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' h6 ⊢; omega
-        | halt ptr len =>
-            simp only [advHaltSitesAux, advHaltSitesAux_len_shift 1 0 rest, List.length_cons] at hHB
+              hHMapShift 1 0 rest, Nat.zero_add, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' h6 ⊢; omega
+        | halt _ _ =>
+            simp only [advHaltSitesAux, advHaltSitesAux_len_shift 1 0 rest, Nat.zero_add, List.length_cons] at hHB
             have := natFieldBits_le_of_lt_pow (show hStubsBase + 3 * hOrd < 2 ^ 198 by omega)
-            have h6 := ramInstrBits_ge_six (RAMInstr.halt ptr len)
             simp only [compileAdvBodyAux, advQuerySitesAux, advHaltSitesAux, hQMapShift 1 0 rest,
-              hHMapShift 1 0 rest, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' h6 ⊢; omega
-  -- 2. Query stubs
+              hHMapShift 1 0 rest, Nat.zero_add, List.map_cons, List.sum_cons, ramInstrBits, qOrd', hOrd'] at ih' h6 ⊢; omega
   have hQStubs : ∀ (k₀ : ℕ) (sites : List (ℕ × Fin r_A × Fin r_A × Fin r_A × Fin r_A)),
       k₀ + sites.length < 2 ^ 198 →
-      ((compileQueryStubsAux embA regAPtr regALen regAOut regRetIdx qHandlerPC k₀ sites).map
-          ramInstrBits).sum ≤
-        (sites.map (fun s =>
-          946 + natFieldBits s.2.1.val + natFieldBits s.2.2.1.val +
-            natFieldBits s.2.2.2.1.val)).sum := by
-    intro k₀ sites
-    induction sites generalizing k₀ with
+      ((compileQueryStubsAux embA regAPtr regALen regAOut regRetIdx qHandlerPC k₀ sites).map ramInstrBits).sum ≤
+        (sites.map (fun s => 946 + natFieldBits s.2.1.val + natFieldBits s.2.2.1.val + natFieldBits s.2.2.2.1.val)).sum := by
+    intro k₀ sites; induction sites generalizing k₀ with
     | nil => intro _; simp [compileQueryStubsAux]
-    | cons site rest ih =>
-        intro hK
-        rcases site with ⟨_, ptr, len, outR, outLen⟩
-        simp only [List.length_cons] at hK
-        have hK0 := natFieldBits_le_of_lt_pow (show k₀ < 2 ^ 198 by omega)
-        have hp1 := hEmb ptr; have hp2 := hEmb len; have hp3 := hEmb outR
-        have ih' := ih (k₀ + 1) (by omega)
+    | cons s rest ih =>
+        rcases s with ⟨pc, ptr, len, out, outLen⟩
+        intro hK; simp only [List.length_cons] at hK
+        have := natFieldBits_le_of_lt_pow (show k₀ < 2 ^ 198 by omega)
+        have := hEmb ptr; have := hEmb len; have := hEmb out; have ih' := ih (k₀ + 1) (by omega)
         simp only [compileQueryStubsAux, compileQueryStub, List.map_append, List.sum_append,
-          List.map, List.sum_cons, List.sum_nil, ramInstrBits] at ih' ⊢
-        omega
-  -- 3. Halt stubs
+          List.map, List.sum_cons, List.sum_nil, ramInstrBits] at ih' ⊢; omega
   have hHStubs : ∀ (sites : List (ℕ × Fin r_A × Fin r_A)),
       ((compileHaltStubs embA regAPtr regALen hHandlerPC sites).map ramInstrBits).sum ≤
-        (sites.map (fun s => 486 + natFieldBits s.2.1.val + natFieldBits s.2.2.val)).sum := by
-    intro sites
+        (sites.map (fun s => 486 + natFieldBits s.2.1.val + natFieldBits s.2.2.val)).sum := fun sites => by
     induction sites with
     | nil => simp [compileHaltStubs]
-    | cons site rest ih =>
-        rcases site with ⟨_, ptr, len⟩
-        have hp1 := hEmb ptr; have hp2 := hEmb len
+    | cons s rest ih =>
+        rcases s with ⟨pc, ptr, len⟩
+        have := hEmb ptr; have := hEmb len
         simp only [compileHaltStubs, compileHaltStub, List.map_append, List.sum_append,
-          List.map, List.sum_cons, List.sum_nil, ramInstrBits] at ih ⊢
-        omega
-  -- 4. BinTree
-  have hSitePCLt : ∀ (pc₀ : ℕ) (xs : List (RAMInstr r_A)),
-      ∀ s ∈ advQuerySitesAux pc₀ xs, s.1 < pc₀ + xs.length := by
-    intro pc₀ xs
-    induction xs generalizing pc₀ with
+          List.map, List.sum_cons, List.sum_nil, ramInstrBits] at ih ⊢; omega
+  have hSitePCLt : ∀ (pc₀ : ℕ) (xs : List (RAMInstr r_A)), ∀ s ∈ advQuerySitesAux pc₀ xs, s.1 < pc₀ + xs.length := by
+    intro pc₀ xs; induction xs generalizing pc₀ with
     | nil => intro s hs; simp [advQuerySitesAux] at hs
     | cons x rest ih =>
-        intro s hs
-        cases x with
-        | query ptr len outR outLen =>
-            simp only [advQuerySitesAux, List.mem_cons] at hs
-            rcases hs with rfl | hs'
-            · simp
-            · have := ih (pc₀ + 1) s hs'; simp only [List.length_cons]; omega
-        | _ =>
-            simp only [advQuerySitesAux] at hs
-            have := ih (pc₀ + 1) s hs; simp only [List.length_cons]; omega
-  have hTree : ((binTreeAux regRetIdx regTmp1 regSrcB (advDispFuel qSites.length) 0 dispBase
-        leaves).map ramInstrBits).sum ≤
+        intro s hs; cases x with
+        | query _ _ _ _ =>
+            rcases List.mem_cons.1 hs with rfl | hs'; simp; have := ih (pc₀ + 1) s hs'; simp only [List.length_cons]; omega
+        | _ => have := ih (pc₀ + 1) s hs; simp only [List.length_cons]; omega
+  have hTree : ((binTreeAux regRetIdx regTmp1 regSrcB (advDispFuel qSites.length) 0 dispBase leaves).map ramInstrBits).sum ≤
       (qSites.map (fun s => 1285 + natFieldBits s.2.2.2.2.val)).sum + 54 := by
     by_cases hne : leaves = []
-    · rw [hne]
-      have h0 : natFieldBits 0 ≤ 2 := natFieldBits_le_of_lt_pow (k := 0) Nat.one_pos
-      simp only [binTreeAux, List.map, List.sum_cons, List.sum_nil, ramInstrBits]
-      omega
-    · have hLeavesLt : ∀ l ∈ leaves, l.2 < 2 ^ 198 := by
-        intro l hl
-        simp only [leaves, advDispLeaves, List.mem_map] at hl
-        obtain ⟨⟨pc, p1, p2, p3, p4⟩, hs, rfl⟩ := hl
-        have hpc := hSitePCLt 0 p_A _ hs
-        dsimp only at hpc ⊢
-        omega
-      have hBT := binTreeAux_instrSum_shift regRetIdx regTmp1 regSrcB
+    · rw [hne]; have : natFieldBits 0 ≤ 2 := natFieldBits_le_of_lt_pow (k := 0) Nat.one_pos
+      simp only [binTreeAux, List.map, List.sum_cons, List.sum_nil, ramInstrBits]; omega
+    · have hBT := binTreeAux_instrSum_shift regRetIdx regTmp1 regSrcB
         (sysReg_lt_32 13 (by decide)) (sysReg_lt_32 16 (by decide)) (sysReg_lt_32 20 (by decide))
-        (advDispFuel qSites.length) 0 dispBase leaves hne
-        (by simp [leaves, advDispLeaves]; omega)
-        (by omega) hLeavesLt
+        (advDispFuel qSites.length) 0 dispBase leaves hne (by simp [leaves, advDispLeaves]; omega) (by omega)
+        (fun l hl => by obtain ⟨⟨pc, _⟩, hs, rfl⟩ := List.mem_map.1 hl; have := hSitePCLt 0 p_A _ hs; dsimp only at this ⊢; omega)
       have hMapLe : (leaves.map (fun l => 1259 + natFieldBits l.1.val)).sum ≤
           (qSites.map (fun s => 1285 + natFieldBits s.2.2.2.2.val)).sum := by
-        dsimp only [leaves, advDispLeaves]
-        rw [List.map_map]
-        clear hBT hLeavesLt hne hBodyQ hQStubs hHStubs
+        dsimp only [leaves, advDispLeaves]; rw [List.map_map]; clear hBT hne hBodyQ hQStubs hHStubs
         induction qSites with
         | nil => simp
         | cons s rest ih =>
-            have hE : 1259 + natFieldBits (embA s.2.2.2.2).val ≤
-                1285 + natFieldBits s.2.2.2.2.val := by
-              have h0 := hEmb s.2.2.2.2
-              omega
-            simp only [List.map_cons, Function.comp_apply, List.sum_cons]
-            exact Nat.add_le_add hE ih
+            rcases s with ⟨pc, ptr, len, out, outLen⟩
+            have := hEmb outLen
+            simp only [List.map_cons, Function.comp_apply, List.sum_cons]; omega
       omega
-  have hQComb : (qSites.map (fun s => 946 + natFieldBits s.2.1.val + natFieldBits s.2.2.1.val +
-        natFieldBits s.2.2.2.1.val)).sum +
+  have hQComb : (qSites.map (fun s => 946 + natFieldBits s.2.1.val + natFieldBits s.2.2.1.val + natFieldBits s.2.2.2.1.val)).sum +
       (qSites.map (fun s => 1285 + natFieldBits s.2.2.2.2.val)).sum ≤
       (qSites.map (fun s => 2551 + natFieldBits s.2.1.val + natFieldBits s.2.2.1.val +
         natFieldBits s.2.2.2.1.val + natFieldBits s.2.2.2.2.val)).sum := by
     clear hBodyQ hQStubs hHStubs hTree
-    induction qSites with
-    | nil => simp
-    | cons s rest ih =>
-        simp only [List.map_cons, List.sum_cons]
-        omega
+    induction qSites with | nil => simp | cons _ _ ih => simp only [List.map_cons, List.sum_cons]; omega
   have hB0 := hBodyQ 0 0 p_A (by simp [qStubsBase, hStubsBase, qSites])
     (by simp [hStubsBase, dispBase, hSites])
   have hQS0 := hQStubs 0 qSites (by omega)

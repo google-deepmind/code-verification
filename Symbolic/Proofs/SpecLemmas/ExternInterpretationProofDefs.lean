@@ -46,8 +46,7 @@ and HMAC externs. -/
   (∀ st b : ByteString, st.length = 64 → b.length = 128 →
     ReturnsLength interpretation sha512CompressSymbol [st, b] 64) ∧
   -- ML-KEM-768 incremental
-  (∀ seed : ByteString, seed.length = 64 →
-    ReturnsLength interpretation mlkem768FromSeedSymbol [seed] 2400) ∧
+  (∀ seed : ByteString, seed.length = 64 → ReturnsLength interpretation mlkem768FromSeedSymbol [seed] 2400) ∧
   (∀ pk1 rand : ByteString, rand.length = 32 →
     ReturnsLength interpretation mlkem768Encaps1Symbol [pk1, rand] (960 + 2080 + 32)) ∧
   (∀ st pk2 : ByteString, st.length = 2080 → pk2.length = 1152 →

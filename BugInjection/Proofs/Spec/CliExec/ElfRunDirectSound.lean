@@ -15,6 +15,7 @@ public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import BugInjection.Framework.DirectElfCompat
 public import BugInjection.Proofs.Spec.CliExec.FastState
 public import BugInjection.Proofs.Spec.CliExec.PlacedExecCore
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Spec.CliExec.PlacedExecSound
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
@@ -36,12 +37,13 @@ set_option autoImplicit false
 namespace Symbolic.BugInjection.Proofs.CliExec.ElfRunDirectSound
 
 open Arm64 (Memory State)
-open Arm64.Process (ElfImage)
+open Arm64.Process (ElfImage ProcessInputs)
 open CryptoVerification.SignalSession (
   CliElfAddrs Inputs cliProcessInputs cliRunElf filesOf
 )
 open Symbolic.BugInjection.Proofs.CliExec.FastState (FastState)
-open Symbolic.BugInjection.Proofs.CliExec.PlacedExecCore (FastProgPlaced initFastStateFromBasePlaced)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecCore (FastProgPlaced)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (initFastStateFromBasePlaced)
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSound (FastProgSoundPlaced)
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (
   ElfCkptReachablePlaced ElfFullSpecPlaced MkCkpt
@@ -70,11 +72,11 @@ theorem initFastStateFromBaseElf_sound_of_valid
 
 theorem cliRunElf_of_elfFinalChunk_exited
     {elf : ElfImage} {addrs : CliElfAddrs}
-    {fs : ElfFullSpecPlaced} {realInp fastInp : Inputs} {k : Nat} {src : MkCkpt}
+    {fs : ElfFullSpecPlaced} {realInp : Inputs} {fastInp : ProcessInputs} {k : Nat} {src : MkCkpt}
     {code : BitVec 64} {realStdout fastStdout : List (BitVec 8)}
     {outFiles : List (String × List (BitVec 8))}
     (hv : ElfFullValidElf addrs elf fs)
-    (hinp : realInp = fastInp)
+    (hinp : cliProcessInputs realInp = fastInp)
     (hstd : realStdout = fastStdout)
     (hreach : ElfCkptReachablePlaced fs fastInp src)
     (hok : checkElfFinalChunkPlacedExited fs fastInp k src code fastStdout outFiles = true) :
@@ -84,10 +86,10 @@ theorem cliRunElf_of_elfFinalChunk_exited
 
 theorem cliRunElf_of_elfFinalChunk
     {elf : ElfImage} {addrs : CliElfAddrs}
-    {fs : ElfFullSpecPlaced} {realInp fastInp : Inputs} {k : Nat} {src : MkCkpt}
+    {fs : ElfFullSpecPlaced} {realInp : Inputs} {fastInp : ProcessInputs} {k : Nat} {src : MkCkpt}
     {realStdout fastStdout : List (BitVec 8)} {outFiles : List (String × List (BitVec 8))}
     (hv : ElfFullValidElf addrs elf fs)
-    (hinp : realInp = fastInp)
+    (hinp : cliProcessInputs realInp = fastInp)
     (hstd : realStdout = fastStdout)
     (hreach : ElfCkptReachablePlaced fs fastInp src)
     (hok : checkElfFinalChunkPlacedExited0 fs fastInp k src fastStdout outFiles = true) :
@@ -97,9 +99,9 @@ theorem cliRunElf_of_elfFinalChunk
 
 theorem cliRunElf_of_elfFinalChunk_aborted
     {elf : ElfImage} {addrs : CliElfAddrs}
-    {fs : ElfFullSpecPlaced} {realInp fastInp : Inputs} {k : Nat} {src : MkCkpt}
+    {fs : ElfFullSpecPlaced} {realInp : Inputs} {fastInp : ProcessInputs} {k : Nat} {src : MkCkpt}
     (hv : ElfFullValidElf addrs elf fs)
-    (hinp : realInp = fastInp)
+    (hinp : cliProcessInputs realInp = fastInp)
     (hreach : ElfCkptReachablePlaced fs fastInp src)
     (hok : checkElfFinalChunkPlacedAborted fs fastInp k src = true) :
     cliRunElf elf addrs realInp = some .aborted :=

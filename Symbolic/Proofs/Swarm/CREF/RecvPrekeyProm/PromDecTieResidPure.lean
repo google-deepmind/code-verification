@@ -102,15 +102,13 @@ end DoneOpkEkAkProof
 
 private theorem g1cAttackerBuiltSeedExcl'_of_seedSepAK_and_kem32_pdtrp3b3
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (g : Ghost) (ms : List Move) {Q : DY.Bytes → Prop}
-    (hQ : TR.G1.Spine.SeedSepAKRun interpretation r₀ S g ms Q)
+    (g : Ghost) (ms : List Move) {Q : DY.Bytes → Prop} (hQ : TR.G1.Spine.SeedSepAKRun interpretation r₀ S g ms Q)
     (hKem32 : TR.G1.Spine.AliceKemLen32 interpretation S g (runTraceMoves r₀ ms)) :
     TR.G1.G1cAttackerBuiltSeedExcl' interpretation r₀ S g ms :=
   _root_.Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.g1cAttackerBuiltSeedExcl'_of_seedSepAK_and_kem32 interpretation r₀ S g ms hQ hKem32
 
 /-- `G1cAttackerBuiltSeedExcl'` holds on `ms₀ ++ pre` for any `XplBlock` under a `MatchedPrefix`. -/
-theorem prom_abs_of_xplBlock
-    (interpretation : ExternInterpretation)
+theorem prom_abs_of_xplBlock (interpretation : ExternInterpretation)
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant}
     {g : Ghost} {ms₀ pre post : List Move} {m : Move}
     {acc blk : List MachineEvent}
@@ -118,8 +116,7 @@ theorem prom_abs_of_xplBlock
     (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc blk) :
     TR.G1.G1cAttackerBuiltSeedExcl' interpretation r S g (ms₀ ++ pre) := by
   have hrun_pre : ModelRun r (ms₀ ++ pre) := pdtr_prom_resid_modelRun_pre hB
-  have hT : (runTraceMoves r (ms₀ ++ pre)).Reachable
-      DY.Libsignal.Composed.reachability := hrun_pre.2.2.1.1
+  have hT : (runTraceMoves r (ms₀ ++ pre)).Reachable DY.Libsignal.Composed.reachability := hrun_pre.2.2.1.1
   have hKem32_full := TR.G1.Spine.aliceKemLen32_of_matchedPrefix hmp
   have hKem32 : TR.G1.Spine.AliceKemLen32 interpretation S g (runTraceMoves r (ms₀ ++ pre)) := by
     intro t a b ikA ikB spk pqpk opk ek ct keys hev
@@ -128,23 +125,19 @@ theorem prom_abs_of_xplBlock
       exact TR.le_runMoves_fst (m :: post) (runTraceMoves r (ms₀ ++ pre))
     exact hKem32_full t a b ikA ikB spk pqpk opk ek ct keys
       (Symbolic.Swarm.COMPOSED.CompTrace.eventLoggedAt_mono hle hev)
-  have hLink : TR.G1.Spine.RecvLinkStored (runTraceMoves r (ms₀ ++ pre)) :=
-    TR.G1.Spine.recvLinkStored_of_reachable hT
+  have hLink : TR.G1.Spine.RecvLinkStored (runTraceMoves r (ms₀ ++ pre)) := TR.G1.Spine.recvLinkStored_of_reachable hT
   have hRkTwin : TR.G1.Spine.RkTwinStmt interpretation S g (runTraceMoves r (ms₀ ++ pre)) :=
-    TR.G1.Spine.rkTwin interpretation S g hT
-      (TR.G1.Spine.aliceBobTwin_of_reachable interpretation S g hT hKem32)
+    TR.G1.Spine.rkTwin interpretation S g hT (TR.G1.Spine.aliceBobTwin_of_reachable interpretation S g hT hKem32)
   have hRkTwinStored : TR.G1.Spine.RkTwinStoredStmt interpretation S g (runTraceMoves r (ms₀ ++ pre)) :=
     TR.G1.Spine.rkTwinStored interpretation S g hT
   have hRootTwin : TR.G1.Spine.RootTwinStmt interpretation S g (runTraceMoves r (ms₀ ++ pre)) :=
     TR.G1.Spine.rootTwin interpretation S g hT hKem32 hRkTwin
-  have hQ := TR.G1.Spine.seedSepAKRun_of interpretation r S g (ms₀ ++ pre)
-    hT hLink hRkTwin hRkTwinStored hRootTwin
+  have hQ := TR.G1.Spine.seedSepAKRun_of interpretation r S g (ms₀ ++ pre) hT hLink hRkTwin hRkTwinStored hRootTwin
   exact g1cAttackerBuiltSeedExcl'_of_seedSepAK_and_kem32_pdtrp3b3 interpretation r S g (ms₀ ++ pre) hQ hKem32
 
 /-- Assembles the five residual seed facts consumed by `prom_rcvDecTie_at` from `MatchedPrefix`,
 `XplBlock`, and `A2bSeedRkAliasRes`. -/
-theorem prom_tieResid_at_clean
-    (interpretation : ExternInterpretation)
+theorem prom_tieResid_at_clean (interpretation : ExternInterpretation)
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant}
     {g : Ghost} {ms₀ pre post : List Move} {m : Move}
     {acc blk : List MachineEvent}
@@ -152,16 +145,13 @@ theorem prom_tieResid_at_clean
     (hmp₀ : MatchedPrefix interpretation r S who g ms₀ acc)
     (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc blk)
     (hrkAlias : TR.RecvDecStep.A2bSeedRkAliasRes interpretation r S g (ms₀ ++ pre) acc) :
-    TR.TRRecvFreshAll r ms₀ ∧
-      TR.G1.G1cAttackerBuiltSeedExcl' interpretation r S g (ms₀ ++ pre) ∧
+    TR.TRRecvFreshAll r ms₀ ∧ TR.G1.G1cAttackerBuiltSeedExcl' interpretation r S g (ms₀ ++ pre) ∧
       TR.RecvDecStep.A2bCrossSeedExcl interpretation r S g (ms₀ ++ pre) acc ∧
       TR.RecvDecStep.A2bSeedShapeEqRes interpretation r S g (ms₀ ++ pre) acc ∧
       TR.RecvDecStep.A2bSeedRkAliasRes interpretation r S g (ms₀ ++ pre) acc :=
-  ⟨prom_fresh_of_matchedPrefix interpretation hmp₀,
-   prom_abs_of_xplBlock interpretation hmp hB,
+  ⟨prom_fresh_of_matchedPrefix interpretation hmp₀, prom_abs_of_xplBlock interpretation hmp hB,
    prom_crossSeedExcl interpretation,
-   prom_seedShapeEqRes_of_modelRun interpretation r S g (ms₀ ++ pre) acc
-     (pdtr_prom_resid_modelRun_pre hB),
+   prom_seedShapeEqRes_of_modelRun interpretation r S g (ms₀ ++ pre) acc (pdtr_prom_resid_modelRun_pre hB),
    hrkAlias⟩
 
 end Symbolic.Swarm.CREF.CliPure

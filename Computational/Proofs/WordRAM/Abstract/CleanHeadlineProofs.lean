@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Composition.HeadlineClean
+public import Computational.Specifications.Composition.ReadableHeadline
 import Computational.Proofs.IntermediateSpecs.LegacyHeadlines.HeadlineEquiv
 public import Computational.Specifications.LibsignalCli.ConcreteProfiles
 public import Computational.Specifications.LibsignalCli.ConcreteProfilesPreKeygen
@@ -17,9 +18,12 @@ public import Computational.Proofs.WordRAM.Abstract.ConcreteProfileProofs -- pro
 public import Computational.Specifications.LibsignalCli.HeadlineClean
 public import Computational.Specifications.LibsignalCli.HeadlineKeygenClean
 public import Computational.Specifications.Pqxdh.Security.HeadlineClean
+public import Computational.Specifications.Pqxdh.Security.ReadableHeadline
 public import Computational.Specifications.Session.HeadlineClean
+public import Computational.Specifications.Session.ReadableHeadline
 import Computational.Proofs.LibsignalCli.Keygen.AbstractBridgeKeygen
 import Computational.Proofs.LibsignalCli.Keygen.Hop1FlatBound
+import Computational.Proofs.WordRAM.Abstract.ReadableHeadlineProofs
 import Computational.Proofs.WordRAM.Form1.Cli.CliHeadlineClosed
 import Computational.Proofs.WordRAM.Form1.Composition.ModelHeadlineClosed
 import Computational.Proofs.WordRAM.Form1.Pqxdh.PqxdhHeadlineClosed
@@ -76,19 +80,23 @@ open _root_.MainSecurity.Complexity (AdmissibleBudget CliAdvice PqxdhAdvice ramW
 open _root_.SignalPqxdh (BoundedAdv KeyIndAdversary QueryBudget Setup activeDhCount activeIdCount
   activeOpkCount activeSendCount activeSendOpkCount activeSpkCount authMaxWireLen keyIndSpec
   pqxdhKeyIndBoundActive)
-open _root_.SignalPqxdh.Security (kemDecapsFailureTerm pqxdhKeyIndAdvantageBoundActiveδ
+open _root_.SignalPqxdh.Security (kemDecapsFailureTermActive pqxdhKeyIndAdvantageBoundActiveδ
   stepCostBudgetRAM)
 open _root_.SignalPqxdh.Security.Abstract (PqxdhAuth1KeySecure PqxdhCorrectAndSecure
   PqxdhKeyIndSecure PqxdhScenario pqxdhAddrBudget pqxdhAuth1KeySecure_iff_abstract
   pqxdhCorrectAndSecure_iff_abstract pqxdhKeyIndMachineReq pqxdhKeyIndOverhead
   pqxdhKeyIndSecure_iff_abstract)
+open _root_.SignalPqxdh.Security.Readable (PqxdhAuthReadable PqxdhCorrectReadable
+  PqxdhKeyIndReadable)
 open CryptoGames.RFC7748 (X25519Pt)
 open CryptoVerification.SignalSession (CliPqxdhBinaryCorrect CliPqxdhElfCorrect
   CliReachesSampleNttStuck CliReachesSampleNttStuckKeygen cliRun)
-open CryptoVerification.E2E (CliGameAdversary cliGameAdversaryReassoc)
+open CryptoVerification.E2E (CliGameAdversary CliHonestSendCoins cliGameAdversaryReassoc)
 open CryptoVerification.E2E.Abstract (BhCliGA BhKeygenCliGA CliScenario KemChoice
   KeygenCliScenario ModelSecure MultiSessionQueryProfile SessionSecure keygenModelPrimsBundle
   modelSecure_iff_abstract sessionSecure_iff_abstract)
+open CryptoVerification.E2E.Readable (ModelSecureRandomOracleReadable
+  ModelSecureStandardModelReadable SessionSecureReadable)
 open CryptoVerification.LibsignalCli.Abstract (CliBinaryCorrectAndSecure
   CliBinaryCorrectAndSecureAnyKem CliBinaryKeygenSecure
   cliBinaryCorrectAndSecureAnyKem_iff_abstract cliBinaryCorrectAndSecure_iff_abstract
@@ -224,6 +232,7 @@ theorem cli_binary_concrete_secure_clause1_proved {bytes : List (BitVec 8)}
         (res : AdmissibleBudget (sc.machineReq CliAdvice.default qp))
         (A : CliGameAdversary S ℓ (BitVec 512)),
         qp.BoundsCli A →
+        CliHonestSendCoins A →
         res.RealizesBudget (BhCliGA S ℓ) sc.gameAnsBudget qp.qTot (cliGameAdversaryReassoc A) →
         ∀ (epsKeyIndReal epsTarget : ℝ≥0∞) (sessAssump : SessionMPrimConcreteAssumptions),
           let ov := sc.overhead CliAdvice.default qp res
@@ -231,14 +240,14 @@ theorem cli_binary_concrete_secure_clause1_proved {bytes : List (BitVec 8)}
             ov.T_ki ov.D_B (qp.b_ki S) ov.cAdvK epsKeyIndReal).Holds →
           sessAssump.Holds sc qp res.w ov →
           2 * epsKeyIndReal +
-            (sessAssump.boundSum sc qp + sc.kemFailureTerms (cliRun elf) A +
+            (sessAssump.boundSum sc qp + sc.kemFailureTerms qp +
               sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuck elf)) A) ≤
             epsTarget →
           sc.advantage (cliRun elf) A ≤ epsTarget := by
   rcases cli_binary_correct_and_secure_clean hL4 with ⟨elf, hParse, hCorr, hSec⟩
   refine ⟨elf, hParse, hCorr,
-    fun S ℓ sc qp res A hBnd hRAM epsKi epsT sessA hKi hS hBud =>
-      cli_concrete_secure_clause1 (hSec S ℓ) sc qp res A hBnd hRAM sessA hKi hS hBud⟩
+    fun S ℓ sc qp res A hBnd hHC hRAM epsKi epsT sessA hKi hS hBud =>
+      cli_concrete_secure_clause1 (hSec S ℓ) sc qp res A hBnd hHC hRAM sessA hKi hS hBud⟩
 
 /-- **Unconditional Main CLI Clause 1 (standard model) contrapositive refutation theorem** for any
 ELF binary satisfying `CliPqxdhBinaryCorrect bytes` (zero ROM caveat). -/
@@ -251,11 +260,12 @@ theorem cli_binary_attack_breaks_clause1_proved {bytes : List (BitVec 8)}
         (res : AdmissibleBudget (sc.machineReq CliAdvice.default qp))
         (A : CliGameAdversary S ℓ (BitVec 512)),
         qp.BoundsCli A →
+        CliHonestSendCoins A →
         res.RealizesBudget (BhCliGA S ℓ) sc.gameAnsBudget qp.qTot (cliGameAdversaryReassoc A) →
         ∀ (epsKeyIndReal epsTarget : ℝ≥0∞) (sessAssump : SessionMPrimConcreteAssumptions),
           let ov := sc.overhead CliAdvice.default qp res
           2 * epsKeyIndReal +
-            (sessAssump.boundSum sc qp + sc.kemFailureTerms (cliRun elf) A +
+            (sessAssump.boundSum sc qp + sc.kemFailureTerms qp +
               sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuck elf)) A) ≤
             epsTarget →
           epsTarget < sc.advantage (cliRun elf) A →
@@ -264,8 +274,8 @@ theorem cli_binary_attack_breaks_clause1_proved {bytes : List (BitVec 8)}
           sessAssump.AnyBroken sc qp res.w ov := by
   rcases cli_binary_correct_and_secure_clean hL4 with ⟨elf, hParse, hCorr, hSec⟩
   refine ⟨elf, hParse, hCorr,
-    fun S ℓ sc qp res A hBnd hRAM epsKi epsT sessA hBud hAtk =>
-      cli_attack_breaks_clause1 (hSec S ℓ) sc qp res A hBnd hRAM sessA hBud hAtk⟩
+    fun S ℓ sc qp res A hBnd hHC hRAM epsKi epsT sessA hBud hAtk =>
+      cli_attack_breaks_clause1 (hSec S ℓ) sc qp res A hBnd hHC hRAM sessA hBud hAtk⟩
 
 /-- **Unconditional Main CLI Clause 2 (shared lazy RO, `DEV-CLI16`) forward concrete
 `(t, ε) → (t', ε')` theorem** for any ELF binary satisfying `CliPqxdhBinaryCorrect bytes`. -/
@@ -279,6 +289,7 @@ theorem cli_binary_concrete_secure_clause2_proved {bytes : List (BitVec 8)}
         (_hWire : res.n ≤ ramWireMax)
         (A : CliGameAdversary S ℓ (BitVec 512)),
         qp.BoundsCli A →
+        CliHonestSendCoins A →
         res.RealizesBudget (BhCliGA S ℓ) sc.gameAnsBudget qp.qTot (cliGameAdversaryReassoc A) →
         ∀ (ε_ro epsTarget : ℝ≥0∞)
           (pqAssump : PqxdhMPrimConcreteAssumptions)
@@ -288,14 +299,14 @@ theorem cli_binary_concrete_secure_clause2_proved {bytes : List (BitVec 8)}
           pqAssump.Holds (kem := .kyber1024) (S := S) (ℓ := ℓ) qp res.w ov →
           sessAssump.Holds sc qp res.w ov →
           2 * (pqAssump.totalBound sc qp + ε_ro) +
-            (sessAssump.boundSum sc qp + sc.kemFailureTerms (cliRun elf) A +
+            (sessAssump.boundSum sc qp + sc.kemFailureTerms qp +
               sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuck elf)) A) ≤
             epsTarget →
           sc.advantage (cliRun elf) A ≤ epsTarget := by
   rcases cli_binary_correct_and_secure_clean hL4 with ⟨elf, hParse, hCorr, hSec⟩
   refine ⟨elf, hParse, hCorr,
-    fun S ℓ sc qp res hWire A hBnd hRAM ε_ro epsT pqA sessA hRo hPq hS hBud =>
-      cli_concrete_secure_clause2 (hSec S ℓ) sc qp res hWire A hBnd hRAM pqA sessA hRo hPq hS
+    fun S ℓ sc qp res hWire A hBnd hHC hRAM ε_ro epsT pqA sessA hRo hPq hS hBud =>
+      cli_concrete_secure_clause2 (hSec S ℓ) sc qp res hWire A hBnd hHC hRAM pqA sessA hRo hPq hS
         hBud⟩
 
 /-- **Unconditional Main CLI Clause 2 contrapositive refutation theorem (given `sharedRoSound`)**
@@ -310,6 +321,7 @@ theorem cli_binary_attack_breaks_clause2_proved {bytes : List (BitVec 8)}
         (_hWire : res.n ≤ ramWireMax)
         (A : CliGameAdversary S ℓ (BitVec 512)),
         qp.BoundsCli A →
+        CliHonestSendCoins A →
         res.RealizesBudget (BhCliGA S ℓ) sc.gameAnsBudget qp.qTot (cliGameAdversaryReassoc A) →
         ∀ (ε_ro epsTarget : ℝ≥0∞)
           (pqAssump : PqxdhMPrimConcreteAssumptions)
@@ -317,7 +329,7 @@ theorem cli_binary_attack_breaks_clause2_proved {bytes : List (BitVec 8)}
           let ov := sc.overhead CliAdvice.default qp res
           ov.sharedRoSound ε_ro →
           2 * (pqAssump.totalBound sc qp + ε_ro) +
-            (sessAssump.boundSum sc qp + sc.kemFailureTerms (cliRun elf) A +
+            (sessAssump.boundSum sc qp + sc.kemFailureTerms qp +
               sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuck elf)) A) ≤
             epsTarget →
           epsTarget < sc.advantage (cliRun elf) A →
@@ -325,8 +337,8 @@ theorem cli_binary_attack_breaks_clause2_proved {bytes : List (BitVec 8)}
             sessAssump.AnyBroken sc qp res.w ov := by
   rcases cli_binary_correct_and_secure_clean hL4 with ⟨elf, hParse, hCorr, hSec⟩
   refine ⟨elf, hParse, hCorr,
-    fun S ℓ sc qp res hWire A hBnd hRAM ε_ro epsT pqA sessA hRo hBud hAtk =>
-      cli_attack_breaks_clause2 (hSec S ℓ) sc qp res hWire A hBnd hRAM pqA sessA hRo hBud hAtk⟩
+    fun S ℓ sc qp res hWire A hBnd hHC hRAM ε_ro epsT pqA sessA hRo hBud hAtk =>
+      cli_attack_breaks_clause2 (hSec S ℓ) sc qp res hWire A hBnd hHC hRAM pqA sessA hRo hBud hAtk⟩
 
 /-- **Unconditional Main CLI Clause 2 contrapositive refutation theorem (with explicit
 `¬ ov.sharedRoSound ε_ro` disjunct)** for any ELF binary satisfying `CliPqxdhBinaryCorrect bytes`:
@@ -343,13 +355,14 @@ theorem cli_binary_attack_breaks_clause2_or_roSound_proved {bytes : List (BitVec
         (_hWire : res.n ≤ ramWireMax)
         (A : CliGameAdversary S ℓ (BitVec 512)),
         qp.BoundsCli A →
+        CliHonestSendCoins A →
         res.RealizesBudget (BhCliGA S ℓ) sc.gameAnsBudget qp.qTot (cliGameAdversaryReassoc A) →
         ∀ (ε_ro epsTarget : ℝ≥0∞)
           (pqAssump : PqxdhMPrimConcreteAssumptions)
           (sessAssump : SessionMPrimConcreteAssumptions),
           let ov := sc.overhead CliAdvice.default qp res
           2 * (pqAssump.totalBound sc qp + ε_ro) +
-            (sessAssump.boundSum sc qp + sc.kemFailureTerms (cliRun elf) A +
+            (sessAssump.boundSum sc qp + sc.kemFailureTerms qp +
               sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuck elf)) A) ≤
             epsTarget →
           epsTarget < sc.advantage (cliRun elf) A →
@@ -358,8 +371,8 @@ theorem cli_binary_attack_breaks_clause2_or_roSound_proved {bytes : List (BitVec
             sessAssump.AnyBroken sc qp res.w ov := by
   rcases cli_binary_correct_and_secure_clean hL4 with ⟨elf, hParse, hCorr, hSec⟩
   refine ⟨elf, hParse, hCorr,
-    fun S ℓ sc qp res hWire A hBnd hRAM ε_ro epsT pqA sessA hBud hAtk =>
-      cli_attack_breaks_clause2_or_roSound (hSec S ℓ) sc qp res hWire A hBnd hRAM pqA sessA
+    fun S ℓ sc qp res hWire A hBnd hHC hRAM ε_ro epsT pqA sessA hBud hAtk =>
+      cli_attack_breaks_clause2_or_roSound (hSec S ℓ) sc qp res hWire A hBnd hHC hRAM pqA sessA
         hBud hAtk⟩
 
 /-- **Unconditional `keygen`-backed Main CLI Clause 1 (standard model) forward concrete
@@ -402,6 +415,7 @@ theorem cli_binary_keygen_attack_breaks_clause2_or_roSound_proved {bytes : List 
         (_hWire : res.n ≤ ramWireMax)
         (A : CliGameAdversary S ℓ (BitVec 512)),
         qp.BoundsKeygenCli A →
+        CliHonestSendCoins A →
         res.RealizesBudget (BhKeygenCliGA S ℓ) sc.gameAnsBudget qp.qTot
           (cliGameAdversaryReassoc A) →
         ∀ (ε_ro epsTarget : ℝ≥0∞)
@@ -409,7 +423,7 @@ theorem cli_binary_keygen_attack_breaks_clause2_or_roSound_proved {bytes : List 
           (sessAssump : SessionMPrimConcreteAssumptions),
           let ov := sc.overhead CliAdvice.default qp res
           2 * (pqAssump.totalBoundKeygen sc qp + ε_ro) +
-            (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms (cliRun elf) A +
+            (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms qp +
               sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuckKeygen elf)) A) ≤
             epsTarget →
           epsTarget < sc.advantage (cliRun elf) A →
@@ -418,9 +432,9 @@ theorem cli_binary_keygen_attack_breaks_clause2_or_roSound_proved {bytes : List 
             sessAssump.AnyBrokenKeygen sc qp res.w ov := by
   rcases cli_binary_keygen_secure_clean hL4 with ⟨elf, hParse, hSec⟩
   refine ⟨elf, hParse,
-    fun S ℓ sc qp res hWire A hBnd hRAM ε_ro epsT pqA sessA hBud hAtk =>
-      cliKeygen_attack_breaks_clause2_or_roSound (hSec S ℓ) sc qp res hWire A hBnd hRAM pqA sessA
-        hBud hAtk⟩
+    fun S ℓ sc qp res hWire A hBnd hHC hRAM ε_ro epsT pqA sessA hBud hAtk =>
+      cliKeygen_attack_breaks_clause2_or_roSound (hSec S ℓ) sc qp res hWire A hBnd hHC hRAM pqA
+        sessA hBud hAtk⟩
 
 /-! ## §3. Concrete Numerical Showcase Corollaries (Zero Symbolic Budget Plumbing) -/
 
@@ -522,11 +536,9 @@ private theorem smallPqxdh_totalBound_le {sc : PqxdhScenario smallSetup}
   have hSend : activeSendCount smallSetup smallQueryProfile.b.q_on = 1 := by decide
   have hSendOpk : activeSendOpkCount smallSetup smallQueryProfile.b.q_on = 1 := by decide
   have hDh : activeDhCount smallSetup smallQueryProfile.b.q_on = 1 := by decide
-  have hSendTot : smallSetup.N_send_tot = 8 := by decide
-  have hSpkTot : smallSetup.N_spk_tot = 4 := by decide
   dsimp only [PqxdhConcreteAssumptions.totalBound, smallPqxdhAssumptions64,
-    pqxdhKeyIndAdvantageBoundActiveδ, pqxdhKeyIndBoundActive, kemDecapsFailureTerm]
-  rw [hId, hSpk, hOpk, hSend, hSendOpk, hDh, hSendTot, hSpkTot]
+    pqxdhKeyIndAdvantageBoundActiveδ, pqxdhKeyIndBoundActive, kemDecapsFailureTermActive]
+  rw [hId, hSpk, hOpk, hSend, hSendOpk, hDh]
   have hZero : 1 * (1 - 1) + 1 * (1 - 1) = 0 := by decide
   have hZero2 : 1 * (1 - 1) = 0 := by decide
   rw [hZero, hZero2]
@@ -534,8 +546,6 @@ private theorem smallPqxdh_totalBound_le {sc : PqxdhScenario smallSetup}
       (2 : ℝ≥0∞) * (((1 : ℕ) : ℝ≥0∞) * (((1 : ℕ) : ℝ≥0∞) + ((1 : ℕ) : ℝ≥0∞)) +
         ((1 : ℕ) : ℝ≥0∞) * ((1 : ℕ) : ℝ≥0∞) + ((1 : ℕ) : ℝ≥0∞) * ((1 : ℕ) : ℝ≥0∞)) =
         (8 : ℝ≥0∞) := by norm_num
-  have hKemCoef :
-      (2 : ℝ≥0∞) * ((8 : ℕ) : ℝ≥0∞) * ((4 : ℕ) : ℝ≥0∞) = (64 : ℝ≥0∞) := by norm_num
   have h10 :
       (1 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 64 + (1 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 64 +
         (8 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 64) =
@@ -543,17 +553,18 @@ private theorem smallPqxdh_totalBound_le {sc : PqxdhScenario smallSetup}
     have h10eq : (10 : ℝ≥0∞) = 1 + 1 + 8 := by norm_num
     rw [h10eq]
     simp only [add_mul, one_mul]
-  have hKem64 : (64 : ℝ≥0∞) * sc.δ_kem ≤ (1 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 64) := by
+  have hKem1 : sc.δ_kem ≤ (1 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 64) := by
     rw [one_mul]
     calc
-      (64 : ℝ≥0∞) * sc.δ_kem ≤ (64 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 110) := by gcongr
-      _ ≤ 1 / (2 : ℝ≥0∞) ^ 64 :=
-        ennreal_nat_mul_one_div_pow_le (c := 64) (k := 110) (m := 64) (by omega) (by norm_num)
-  rw [hDhCoef, hKemCoef]
+      sc.δ_kem ≤ 1 / (2 : ℝ≥0∞) ^ 110 := hδ
+      _ ≤ 1 / (2 : ℝ≥0∞) ^ 64 := by
+        simpa using ennreal_nat_mul_one_div_pow_le (c := 1) (k := 110) (m := 64) (by omega)
+          (by norm_num)
+  rw [hDhCoef]
   simp only [Nat.cast_one, Nat.cast_zero, one_mul, ENNReal.zero_div, add_zero]
   calc
-    1 / (2 : ℝ≥0∞) ^ 64 + 1 / (2 : ℝ≥0∞) ^ 64 + 8 * (1 / (2 : ℝ≥0∞) ^ 64) + 64 * sc.δ_kem
-        = (10 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 64) + 64 * sc.δ_kem := by rw [h10]
+    1 / (2 : ℝ≥0∞) ^ 64 + 1 / (2 : ℝ≥0∞) ^ 64 + 8 * (1 / (2 : ℝ≥0∞) ^ 64) + sc.δ_kem
+        = (10 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 64) + sc.δ_kem := by rw [h10]
     _ ≤ (10 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 64) + (1 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 64) := by gcongr
     _ = (11 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 64) := by
       rw [← add_mul]
@@ -649,7 +660,7 @@ private theorem moderateTeamPqxdh_totalBound_le {sc : PqxdhScenario moderateTeam
     moderateTeamPqxdhAssumptions96.totalBound sc moderateTeamQueryProfile.b ≤
       1 / (2 : ℝ≥0∞) ^ 64 := by
   dsimp only [PqxdhConcreteAssumptions.totalBound, moderateTeamPqxdhAssumptions96,
-    pqxdhKeyIndAdvantageBoundActiveδ, pqxdhKeyIndBoundActive, kemDecapsFailureTerm,
+    pqxdhKeyIndAdvantageBoundActiveδ, pqxdhKeyIndBoundActive, kemDecapsFailureTermActive,
     activeIdCount, activeSpkCount, activeOpkCount, activeSendCount, activeSendOpkCount,
     activeDhCount, moderateTeamSetup, moderateTeamQueryProfile, Setup.N_spk_tot, Setup.N_opk_tot,
     Setup.N_no_opk_tot, Setup.N_recv_tot, Setup.N_send_opk_tot, Setup.N_send_no_opk_tot,
@@ -688,14 +699,16 @@ private theorem moderateTeamPqxdh_totalBound_le {sc : PqxdhScenario moderateTeam
           ((524288 : ℕ) : ℝ≥0∞) := by norm_num
     rw [hcoef]
     exact ennreal_nat_mul_one_div_pow_le (c := 524288) (k := 96) (m := 67) (by omega) (by norm_num)
-  · have hcoef :
-        (2 : ℝ≥0∞) * ((2 ^ 10 * 16 + 2 ^ 10 * 4 : ℕ) : ℝ≥0∞) * ((2 ^ 10 * 4 : ℕ) : ℝ≥0∞) =
-          (167772160 : ℝ≥0∞) := by norm_num
+  · have h1 : min (2 ^ 8) (2 ^ 10 * 16 + 2 ^ 10 * 4) = 256 := by decide
+    have h2 : min (2 ^ 8) (2 ^ 10 * 4) = 256 := by decide
+    rw [h1, h2]
+    have hcoef :
+        ((256 : ℕ) : ℝ≥0∞) * ((256 : ℕ) : ℝ≥0∞) = (65536 : ℝ≥0∞) := by norm_num
     rw [hcoef]
     calc
-      (167772160 : ℝ≥0∞) * sc.δ_kem ≤ (167772160 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 110) := by gcongr
+      (65536 : ℝ≥0∞) * sc.δ_kem ≤ (65536 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 110) := by gcongr
       _ ≤ 1 / (2 : ℝ≥0∞) ^ 67 :=
-        ennreal_nat_mul_one_div_pow_le (c := 167772160) (k := 110) (m := 67)
+        ennreal_nat_mul_one_div_pow_le (c := 65536) (k := 110) (m := 67)
           (by omega) (by norm_num)
 
 /-- **Concrete `w = 96` moderate-team PQXDH `KeyInd` numerical security theorem:**
@@ -792,6 +805,7 @@ theorem cli_small64_clause1_concrete_secure_proved {bytes : List (BitVec 8)}
         let res := smallCliBudget64For sc hqep
         let ov := sc.overhead CliAdvice.default smallQueryProfile res
         smallQueryProfile.BoundsCli A →
+        CliHonestSendCoins A →
         res.RealizesBudget (BhCliGA smallSetup 64) sc.gameAnsBudget smallQueryProfile.qTot
           (cliGameAdversaryReassoc A) →
         ∀ (sessAssump : SessionMPrimConcreteAssumptions),
@@ -800,14 +814,14 @@ theorem cli_small64_clause1_concrete_secure_proved {bytes : List (BitVec 8)}
             (1 / (2 : ℝ≥0∞) ^ 43)).Holds →
           sessAssump.Holds sc smallQueryProfile res.w ov →
           sessAssump.boundSum sc smallQueryProfile ≤ 1 / (2 : ℝ≥0∞) ^ 43 →
-          sc.kemFailureTerms (cliRun elf) A ≤ 1 / (2 : ℝ≥0∞) ^ 43 →
+          sc.kemFailureTerms smallQueryProfile ≤ 1 / (2 : ℝ≥0∞) ^ 43 →
           sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuck elf)) A ≤
             1 / (2 : ℝ≥0∞) ^ 43 →
           sc.advantage (cliRun elf) A ≤ 1 / (2 : ℝ≥0∞) ^ 40 := by
   rcases cli_binary_concrete_secure_clause1_proved hL4 with ⟨elf, hParse, hCorr, hSec⟩
   refine ⟨elf, hParse, hCorr,
-    fun sc hqep A hBnd hRAM sessAssump hKi hSess hSessBud hKem hExc =>
-      hSec smallSetup 64 sc smallQueryProfile (smallCliBudget64For sc hqep) A hBnd hRAM
+    fun sc hqep A hBnd hHC hRAM sessAssump hKi hSess hSessBud hKem hExc =>
+      hSec smallSetup 64 sc smallQueryProfile (smallCliBudget64For sc hqep) A hBnd hHC hRAM
         (1 / (2 : ℝ≥0∞) ^ 43) (1 / (2 : ℝ≥0∞) ^ 40) sessAssump hKi hSess
         (cli_small64_clause1_budget_le hSessBud hKem hExc)⟩
 
@@ -825,11 +839,12 @@ theorem cli_small64_clause1_attack_refutes_hardness {bytes : List (BitVec 8)}
         let res := smallCliBudget64For sc hqep
         let ov := sc.overhead CliAdvice.default smallQueryProfile res
         smallQueryProfile.BoundsCli A →
+        CliHonestSendCoins A →
         res.RealizesBudget (BhCliGA smallSetup 64) sc.gameAnsBudget smallQueryProfile.qTot
           (cliGameAdversaryReassoc A) →
         ∀ (sessAssump : SessionMPrimConcreteAssumptions),
           sessAssump.boundSum sc smallQueryProfile ≤ 1 / (2 : ℝ≥0∞) ^ 43 →
-          sc.kemFailureTerms (cliRun elf) A ≤ 1 / (2 : ℝ≥0∞) ^ 43 →
+          sc.kemFailureTerms smallQueryProfile ≤ 1 / (2 : ℝ≥0∞) ^ 43 →
           sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuck elf)) A ≤
             1 / (2 : ℝ≥0∞) ^ 43 →
           1 / (2 : ℝ≥0∞) ^ 40 < sc.advantage (cliRun elf) A →
@@ -839,8 +854,8 @@ theorem cli_small64_clause1_attack_refutes_hardness {bytes : List (BitVec 8)}
           sessAssump.AnyBroken sc smallQueryProfile res.w ov := by
   rcases cli_binary_attack_breaks_clause1_proved hL4 with ⟨elf, hParse, hCorr, hAtk⟩
   refine ⟨elf, hParse, hCorr,
-    fun sc hqep A hBnd hRAM sessAssump hSessBud hKem hExc hBreak =>
-      hAtk smallSetup 64 sc smallQueryProfile (smallCliBudget64For sc hqep) A hBnd hRAM
+    fun sc hqep A hBnd hHC hRAM sessAssump hSessBud hKem hExc hBreak =>
+      hAtk smallSetup 64 sc smallQueryProfile (smallCliBudget64For sc hqep) A hBnd hHC hRAM
         (1 / (2 : ℝ≥0∞) ^ 43) (1 / (2 : ℝ≥0∞) ^ 40) sessAssump
         (cli_small64_clause1_budget_le hSessBud hKem hExc) hBreak⟩
 
@@ -879,6 +894,7 @@ theorem cli_keygen_small64_clause1_concrete_secure_proved {bytes : List (BitVec 
         let res := keygenSmallCliBudget64For sc hqep
         let ov := sc.overhead CliAdvice.default smallQueryProfile res
         smallQueryProfile.BoundsKeygenCli A →
+        CliHonestSendCoins A →
         res.RealizesBudget (BhKeygenCliGA keygenSmallSetup 64) sc.gameAnsBudget
           smallQueryProfile.qTot (cliGameAdversaryReassoc A) →
         ∀ (sessAssump : SessionMPrimConcreteAssumptions),
@@ -887,15 +903,15 @@ theorem cli_keygen_small64_clause1_concrete_secure_proved {bytes : List (BitVec 
             (1 / (2 : ℝ≥0∞) ^ 43)).Holds →
           sessAssump.HoldsKeygen sc smallQueryProfile res.w ov →
           sessAssump.boundSumKeygen sc smallQueryProfile ≤ 1 / (2 : ℝ≥0∞) ^ 43 →
-          sc.kemFailureTerms (cliRun elf) A ≤ 1 / (2 : ℝ≥0∞) ^ 43 →
+          sc.kemFailureTerms smallQueryProfile ≤ 1 / (2 : ℝ≥0∞) ^ 43 →
           sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuckKeygen elf)) A ≤
             1 / (2 : ℝ≥0∞) ^ 43 →
           sc.advantage (cliRun elf) A ≤ 1 / (2 : ℝ≥0∞) ^ 40 := by
   rcases cli_binary_keygen_concrete_secure_clause1_proved hL4 with ⟨elf, hParse, hSec⟩
   refine ⟨elf, hParse,
-    fun sc hqep A hBnd hRAM sessAssump hKi hSess hSessBud hKem hExc =>
-      hSec keygenSmallSetup 64 sc smallQueryProfile (keygenSmallCliBudget64For sc hqep) A hBnd hRAM
-        (1 / (2 : ℝ≥0∞) ^ 43) (1 / (2 : ℝ≥0∞) ^ 40) sessAssump hKi hSess
+    fun sc hqep A hBnd hHC hRAM sessAssump hKi hSess hSessBud hKem hExc =>
+      hSec keygenSmallSetup 64 sc smallQueryProfile (keygenSmallCliBudget64For sc hqep) A hBnd hHC
+        hRAM (1 / (2 : ℝ≥0∞) ^ 43) (1 / (2 : ℝ≥0∞) ^ 40) sessAssump hKi hSess
         (cli_small64_clause1_budget_le hSessBud hKem hExc)⟩
 
 /-- **Concrete `w = 64` `keygen`-Backed Binary CLI Clause 1 contrapositive disproof corollary:**
@@ -911,11 +927,12 @@ theorem cli_keygen_small64_clause1_attack_refutes_hardness {bytes : List (BitVec
         let res := keygenSmallCliBudget64For sc hqep
         let ov := sc.overhead CliAdvice.default smallQueryProfile res
         smallQueryProfile.BoundsKeygenCli A →
+        CliHonestSendCoins A →
         res.RealizesBudget (BhKeygenCliGA keygenSmallSetup 64) sc.gameAnsBudget
           smallQueryProfile.qTot (cliGameAdversaryReassoc A) →
         ∀ (sessAssump : SessionMPrimConcreteAssumptions),
           sessAssump.boundSumKeygen sc smallQueryProfile ≤ 1 / (2 : ℝ≥0∞) ^ 43 →
-          sc.kemFailureTerms (cliRun elf) A ≤ 1 / (2 : ℝ≥0∞) ^ 43 →
+          sc.kemFailureTerms smallQueryProfile ≤ 1 / (2 : ℝ≥0∞) ^ 43 →
           sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuckKeygen elf)) A ≤
             1 / (2 : ℝ≥0∞) ^ 43 →
           1 / (2 : ℝ≥0∞) ^ 40 < sc.advantage (cliRun elf) A →
@@ -925,26 +942,31 @@ theorem cli_keygen_small64_clause1_attack_refutes_hardness {bytes : List (BitVec
           sessAssump.AnyBrokenKeygen sc smallQueryProfile res.w ov := by
   rcases cli_binary_keygen_attack_breaks_clause1_proved hL4 with ⟨elf, hParse, hAtk⟩
   refine ⟨elf, hParse,
-    fun sc hqep A hBnd hRAM sessAssump hSessBud hKem hExc hBreak =>
-      hAtk keygenSmallSetup 64 sc smallQueryProfile (keygenSmallCliBudget64For sc hqep) A hBnd hRAM
-        (1 / (2 : ℝ≥0∞) ^ 43) (1 / (2 : ℝ≥0∞) ^ 40) sessAssump
+    fun sc hqep A hBnd hHC hRAM sessAssump hSessBud hKem hExc hBreak =>
+      hAtk keygenSmallSetup 64 sc smallQueryProfile (keygenSmallCliBudget64For sc hqep) A hBnd hHC
+        hRAM (1 / (2 : ℝ≥0∞) ^ 43) (1 / (2 : ℝ≥0∞) ^ 40) sessAssump
         (cli_small64_clause1_budget_le hSessBud hKem hExc) hBreak⟩
 
 
 /-- Rule-3 proof wrapper for promoted `SignalPqxdh.Security.headlineδ`. -/
-theorem headlineδ_proof : PqxdhCorrectAndSecure :=
-  pqxdh_correct_and_secure_clean
+theorem headlineδ_proof :
+    PqxdhCorrectReadable ∧ PqxdhKeyIndReadable ∧ PqxdhAuthReadable :=
+  Computational.Proofs.WordRAM.Abstract.ReadableHeadlineProofs.pqxdh_readable_iff_clean.mpr
+    pqxdh_correct_and_secure_clean
 
 /-- Rule-3 proof wrapper for promoted `CryptoVerification.E2E.session_secure`. -/
 theorem session_secure_proof {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] (ℓ : ℕ) :
-    SessionSecure (Pt := Pt) ℓ :=
-  session_secure_clean (Pt := Pt) ℓ
+    SessionSecureReadable (Pt := Pt) ℓ :=
+  (Computational.Proofs.WordRAM.Abstract.ReadableHeadlineProofs.session_readable_iff_clean
+    (Pt := Pt) ℓ).mpr (session_secure_clean (Pt := Pt) ℓ)
 
 /-- Rule-3 proof wrapper for promoted `CryptoVerification.E2E.model_secure_abstract`. -/
 theorem model_secure_abstract_proof {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] (S : Setup) (ℓ : ℕ) :
-    ModelSecure (Pt := Pt) S ℓ :=
-  model_secure_clean (Pt := Pt) S ℓ
+    ModelSecureStandardModelReadable (Pt := Pt) S ℓ ∧
+      ModelSecureRandomOracleReadable (Pt := Pt) S ℓ :=
+  (Computational.Proofs.WordRAM.Abstract.ReadableHeadlineProofs.model_readable_iff_clean
+    (Pt := Pt) S ℓ).mpr (model_secure_clean (Pt := Pt) S ℓ)
 
 end Computational.Proofs.WordRAM.Abstract.CleanHeadlineProofs

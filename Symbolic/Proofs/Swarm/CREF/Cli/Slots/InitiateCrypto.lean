@@ -43,13 +43,11 @@ open Symbolic.Swarm.CREF.TR (dhAgreeBytes pqxdhIkmBytes pqxdhKdfBytes)
 
 /-! ## `HonestBundle` slice extraction on `PreKeyBundleFields` -/
 
-private theorem slice_mid {pre mid suf : HwBytes} {off n : Nat}
-    (hpre : pre.length = off) (hmid : mid.length = n) :
+private theorem slice_mid {pre mid suf : HwBytes} {off n : Nat} (hpre : pre.length = off) (hmid : mid.length = n) :
     slice (pre ++ (mid ++ suf)) off n = mid := by
   unfold slice
   subst hpre hmid
-  rw [List.drop_left, List.take_append_of_le_length (Nat.le_refl _),
-      List.take_of_length_le (Nat.le_refl _)]
+  rw [List.drop_left, List.take_append_of_le_length (Nat.le_refl _), List.take_of_length_le (Nat.le_refl _)]
 
 private theorem bE_opk_bytes_len (bE : PreKeyBundleFields) :
     (match bE.opk with
@@ -153,11 +151,9 @@ theorem honestBundle_publicBundleOf_fields {interp : ExternInterpretation} {r : 
       cases bE.opk <;> simp only [List.cons_append, List.append_assoc, List.append_nil]
     rw [heq]
     exact slice_mid
-      (by simp [pre, hopk_len, djbKey, CryptoVerification.E2E.kyberKey,
-            CryptoVerification.LibsignalAesCbc.toLEBytes])
+      (by simp [pre, hopk_len, djbKey, CryptoVerification.E2E.kyberKey, CryptoVerification.LibsignalAesCbc.toLEBytes])
       (by simp [djbKey])
-  dsimp only [DY.Libsignal.PQXDH.Refinement.BundleBlob.spkPub,
-    DY.Libsignal.PQXDH.Refinement.BundleBlob.kpkPub,
+  dsimp only [DY.Libsignal.PQXDH.Refinement.BundleBlob.spkPub, DY.Libsignal.PQXDH.Refinement.BundleBlob.kpkPub,
     DY.Libsignal.PQXDH.Refinement.BundleBlob.ikPub] at hspk hkpk hid
   rw [hspk_sl] at hspk
   rw [hkpk_sl] at hkpk
@@ -190,15 +186,13 @@ theorem initiateKeys_ok_bridge {interp : ExternInterpretation} {P : PEParams}
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {st : PqParty} (hal : AlicePqParty interp r st)
     {bE : PreKeyBundleFields} (hhon : HonestBundle interp r (bundleBlob (publicBundleOf bE)))
     (X : UnreachedPqxdhPrimitives) (tVec : List.Vector (BitVec 8) initiateTapeLen)
-    {dk : SignalPqxdh.DRKey} {hdr : SignalPqxdh.HandshakeHdr}
-    (hinit : SignalPqxdh.Model.initiateKeys (modelPrims X P)
+    {dk : SignalPqxdh.DRKey} {hdr : SignalPqxdh.HandshakeHdr} (hinit : SignalPqxdh.Model.initiateKeys (modelPrims X P)
       (initiateInput P st.me bE tVec) = some (dk, hdr)) :
     let bundle := bundleBlob (publicBundleOf bE)
     let ds := initiateDrawsOfCoins tVec.toList
     IniOkBin bundle ds ∧
     (u8Vec 32 hdr.ekAPk).toList = pubBytes interp (ds.getD 0 []) ∧
-    (u8Vec 1568 hdr.kemCt).toList =
-      kemEncapCtBytes interp (r.opaqueBytes (setupPublic r 6)) (entropyBytes ds) ∧
+    (u8Vec 1568 hdr.kemCt).toList = kemEncapCtBytes interp (r.opaqueBytes (setupPublic r 6)) (entropyBytes ds) ∧
     (ofU8 dk.rootKey, ofU8 dk.chainKey, ofU8 dk.pqrKey) =
       pqxdhKdfBytes (sha256CompressFunction interp) (aliceLitIkmBytes interp r bundle ds) ∧
     (ofU8 dk.rootKey).length = 32 ∧
@@ -225,8 +219,7 @@ theorem initiateKeys_ok_bridge {interp : ExternInterpretation} {P : PEParams}
   injection hkem' with hss_ct
   injection hss_ct with hss_eq hct_eq
   have henc_ag := hagree.2.2.2.2.2.1 bE.kpkPub (initiateKemCoins tVec)
-  have hent_eq : entropyBytes ds = (initiateKemCoins tVec).toList :=
-    entropyBytes_initiateDrawsOfCoins tVec
+  have hent_eq : entropyBytes ds = (initiateKemCoins tVec).toList := entropyBytes_initiateDrawsOfCoins tVec
   have hent_len : (entropyBytes ds).length = 32 := by simp [entropyBytes]
   have hct_sym : kemEncapCtBytes interp (r.opaqueBytes (setupPublic r 6)) (entropyBytes ds) =
       (P.Q.encaps bE.kpkPub (initiateKemCoins tVec)).1.toList := by
@@ -246,13 +239,11 @@ theorem initiateKeys_ok_bridge {interp : ExternInterpretation} {P : PEParams}
     rw [← hct_eq, u8Vec_vecU8, hct_sym]
   have hek_out : (u8Vec 32 hdr.ekAPk).toList = pubBytes interp (ds.getD 0 []) := by
     rw [← hhdr_eq]; dsimp only
-    change (u8Vec 32 (vecU8 (P.C.pubKey
-      (Ratchet.clampScalar (u8Vec 32 (toU8 (tVec.toList.take 32))))))).toList = _
+    change (u8Vec 32 (vecU8 (P.C.pubKey (Ratchet.clampScalar (u8Vec 32 (toU8 (tVec.toList.take 32))))))).toList = _
     rw [u8Vec_vecU8]
     have hu8_ek : (u8Vec 32 (toU8 (tVec.toList.take 32))).toList = ds.getD 0 [] := by
       rw [u8Vec_toList_of_len (by simp [ht_len]), ofU8_toU8]; rfl
-    have hcl_ek : (Ratchet.clampScalar (u8Vec 32 (toU8 (tVec.toList.take 32)))).toList =
-        clamp (ds.getD 0 []) := by
+    have hcl_ek : (Ratchet.clampScalar (u8Vec 32 (toU8 (tVec.toList.take 32)))).toList = clamp (ds.getD 0 []) := by
       rw [clampScalar_toList_eq_composedClamp, hu8_ek]
     have hpub := hagree.2.2.2.2.1 (Ratchet.clampScalar (u8Vec 32 (toU8 (tVec.toList.take 32))))
     rw [hcl_ek] at hpub
@@ -262,8 +253,7 @@ theorem initiateKeys_ok_bridge {interp : ExternInterpretation} {P : PEParams}
       dhAgreeBytes interp (secretBytes r 0) (pubBytes interp (secretBytes r 2)) := by
     dsimp only [inp, initiateInput]
     rw [hal.me_eq]
-    rw [ofU8_modelPrims_x25519 hagree X (by simp [vecU8]) (by simp [vecU8]),
-        ofU8_vecU8, ofU8_vecU8, hspk_eq]
+    rw [ofU8_modelPrims_x25519 hagree X (by simp [vecU8]) (by simp [vecU8]), ofU8_vecU8, ofU8_vecU8, hspk_eq]
     unfold keyPairOf dhAgreeBytes
     dsimp only
     have hvec0 : (vec32 (secretBytes r 0)).toList = secretBytes r 0 :=
@@ -272,19 +262,16 @@ theorem initiateKeys_ok_bridge {interp : ExternInterpretation} {P : PEParams}
   have hdh2 : ofU8 (M.x25519 inp.ekASk inp.bundle.ikB) =
       dhAgreeBytes interp (ds.getD 0 []) (pubBytes interp (secretBytes r 1)) := by
     dsimp only [inp, initiateInput]
-    rw [ofU8_modelPrims_x25519 hagree X (by simp [ht_len]) (by simp [vecU8]),
-        ofU8_toU8, ofU8_vecU8, hid_eq]
+    rw [ofU8_modelPrims_x25519 hagree X (by simp [ht_len]) (by simp [vecU8]), ofU8_toU8, ofU8_vecU8, hid_eq]
     rfl
   have hdh3 : ofU8 (M.x25519 inp.ekASk inp.bundle.spkB) =
       dhAgreeBytes interp (ds.getD 0 []) (pubBytes interp (secretBytes r 2)) := by
     dsimp only [inp, initiateInput]
-    rw [ofU8_modelPrims_x25519 hagree X (by simp [ht_len]) (by simp [vecU8]),
-        ofU8_toU8, ofU8_vecU8, hspk_eq]
+    rw [ofU8_modelPrims_x25519 hagree X (by simp [ht_len]) (by simp [vecU8]), ofU8_toU8, ofU8_vecU8, hspk_eq]
     rfl
   have hopk_sl := bE_bytes_opk_slices bE
   have hopkB : inp.bundle.opkB? = bE.opk.map fun (i, k) => (u32 i, vecU8 k) := rfl
-  have ⟨hopk_acc, hsec_eq⟩ : BundleOpkAccepted bundle ∧
-      ofU8 (SignalPqxdh.buildSecrets
+  have ⟨hopk_acc, hsec_eq⟩ : BundleOpkAccepted bundle ∧ ofU8 (SignalPqxdh.buildSecrets
         (M.x25519 inp.ikASk inp.bundle.spkB)
         (M.x25519 inp.ekASk inp.bundle.ikB)
         (M.x25519 inp.ekASk inp.bundle.spkB)
@@ -303,11 +290,9 @@ theorem initiateKeys_ok_bridge {interp : ExternInterpretation} {P : PEParams}
       rcases ik with ⟨oid, okVec⟩
       rw [hopk] at hopk_sl hopkB
       obtain ⟨hb4, hb9, hsl10⟩ := hopk_sl
-      have hdh4 : ofU8 (M.x25519 inp.ekASk (vecU8 okVec)) =
-          dhAgreeBytes interp (ds.getD 0 []) okVec.toList := by
+      have hdh4 : ofU8 (M.x25519 inp.ekASk (vecU8 okVec)) = dhAgreeBytes interp (ds.getD 0 []) okVec.toList := by
         dsimp only [inp, initiateInput]
-        rw [ofU8_modelPrims_x25519 hagree X (by simp [ht_len]) (by simp [vecU8]),
-            ofU8_toU8, ofU8_vecU8]
+        rw [ofU8_modelPrims_x25519 hagree X (by simp [ht_len]) (by simp [vecU8]), ofU8_toU8, ofU8_vecU8]
         rfl
       have hopt4' : SignalPqxdh.dhOptNonZero
           (inp.bundle.opkB?.map fun (_, opkPk) => M.x25519 inp.ekASk opkPk) = true := hopt4
@@ -328,15 +313,12 @@ theorem initiateKeys_ok_bridge {interp : ExternInterpretation} {P : PEParams}
         cases hlow : DY.X25519.isLowOrderKey (okVec.toList.map BitVec.toNat)
         · rfl
         · exfalso
-          exact hdh4_nz ((hEq.x25519_agreement_zero_iff_low_order _ _ hcl_len
-            okVec.toList_length).mpr hlow)
+          exact hdh4_nz ((hEq.x25519_agreement_zero_iff_low_order _ _ hcl_len okVec.toList_length).mpr hlow)
       let S0 := compSemOf interp r
       let g0 : DY.Libsignal.Composed.Refinement.Ghost := ⟨fun _ _ => [], fun _ => []⟩
-      have hγ_lit : gamma interp S0 g0 (DY.Libsignal.Composed.Refinement.litOf okVec.toList) =
-          okVec.toList :=
+      have hγ_lit : gamma interp S0 g0 (DY.Libsignal.Composed.Refinement.litOf okVec.toList) = okVec.toList :=
         Symbolic.Swarm.CREF.gamma_compHwLit interp S0 g0 okVec.toList
-      have hnot_low : x25519LowOrder
-          (DY.Libsignal.Composed.Refinement.litOf (slice bundle 10 32)) = false := by
+      have hnot_low : x25519LowOrder (DY.Libsignal.Composed.Refinement.litOf (slice bundle 10 32)) = false := by
         rw [hsl10]
         exact Symbolic.Swarm.CREF.TR.RecvDecStep.SkippedVarLit.x25519LowOrder_false_of_gamma_eq_notLow
           interp S0 g0 hEq rfl (by rw [hγ_lit]; exact hnot_low_key)
@@ -349,9 +331,7 @@ theorem initiateKeys_ok_bridge {interp : ExternInterpretation} {P : PEParams}
   have hbin : IniOkBin bundle ds :=
     ⟨initiateDrawsOfCoins_lengths ht_len, bundleBlob_publicBundleOf_length bE, hopk_acc⟩
   obtain ⟨hkdf_eq, hrk_l, hck_l, hpqr_l⟩ :=
-    ofU8_hkdfDerive96_modelPrims X P
-      (SignalPqxdh.buildSecrets
-        (M.x25519 inp.ikASk inp.bundle.spkB)
+    ofU8_hkdfDerive96_modelPrims X P (SignalPqxdh.buildSecrets (M.x25519 inp.ikASk inp.bundle.spkB)
         (M.x25519 inp.ekASk inp.bundle.ikB)
         (M.x25519 inp.ekASk inp.bundle.spkB)
         (inp.bundle.opkB?.map fun (_, opkPk) => M.x25519 inp.ekASk opkPk) ss)

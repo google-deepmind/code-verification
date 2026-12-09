@@ -57,13 +57,13 @@ namespace LibsignalBinary.Proofs.Cli.MainRun1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches ReachesAt
   MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU64 ptsToU128 ptsToUninit
   ptsToUninit_add stackBelow_free_uninit fdCredit fsEntries emp_sepConj
   sepConj_mono sepConj_mono_left sepExists_intro pure_sepConj_intro_left
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.RustStd (rustNoAllocShimSym rustAllocSym rustDeallocSym)
 open CryptoGames.LibsignalSession (ShaCompress)
@@ -362,7 +362,7 @@ private theorem abiRetPost_mono {rb0 : MachineRegs} {stk : Nat} {Q1 Q2 : SepProp
     (h : Q1 ⊢ Q2) (pc' : BitVec 64) :
     AbiRetPost rb0 stk Q1 pc' ⊢ AbiRetPost rb0 stk Q2 pc' := by
   dsimp only [AbiRetPost]; sep_cancel
-  apply Carbon.sepExists_elim; intro rb'
+  apply AtomSep.sepExists_elim; intro rb'
   refine Entails.trans ?_ (sepExists_intro _ rb')
   sep_cancel; exact h
 

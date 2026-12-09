@@ -17,6 +17,7 @@ import LibsignalBinary.Proofs.Cli.RatchetClone0
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Outer `libsignal_cli_handshake::decrypt_prekey` Wrapper (`Cli.HandshakeDecryptPrekeyOuter`)
@@ -34,12 +35,12 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyOuter
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk
   CodeAtomLoaded StackBelow stackBelow_free_uninit Reaches regsOwn emp ptsTo ptsToU8 ptsToU64 ptsToU128
   ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_comm sepConj_assoc sepConj_mono_left
   sepConj_mono_right sepExists_intro sepExists_elim sepExists_mono sepExists_sepConj_right
   pure_sepConj_intro_left pure_sepConj_elim_left sepImp_intro sepImp_mp ptsTo_append ptsToUninit_add)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoGames.LibsignalSessionApi (PreKeySignalMessage)
@@ -192,25 +193,7 @@ polling `message_decrypt_prekey<Coins>` once from initial state `0` to `Poll::Re
           spkPtr kpkPtr wakerVt np' dqCt dqR dqL dqSpk dqFs dqTape entries pm innerAddrs (some pt)
           rName rDev lName lDev c1 c2 chSpk c4 c5 c6 c7 tp' pa sa
 
-@[simp] theorem messageDecryptPrekeyClosureSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (F : ShaCompress) (K : MlKem) (pops : CliProtocolModelOps)
-    (sops : CliStoresSpqrOps) (ae : SepProp) (psr fp cxp cp rp lp sp ip op spkp kp csp wvt np : BitVec 64)
-    (dc dr dl dspk df dt : Dfrac) (ent : FsPath → Option FsEntry) (pm : PreKeySignalMessage)
-    (ia : Option (List (BitVec 8))) (rn : List (BitVec 8)) (rd : BitVec 8) (ln : List (BitVec 8)) (ld : BitVec 8)
-    (c1 c2 c3 c4 c5 c6 c7 : DirChanges) (tp : List (BitVec 8)) (pa sa : Nat) :
-    (messageDecryptPrekeyClosureSpec m F K pops sops ae psr fp cxp cp rp lp sp ip op spkp kp csp wvt np
-      dc dr dl dspk df dt ent pm ia rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem messageDecryptPrekeyClosureSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (F : ShaCompress) (K : MlKem) (pops : CliProtocolModelOps)
-    (sops : CliStoresSpqrOps) (ae : SepProp) (psr fp cxp cp rp lp sp ip op spkp kp csp wvt np : BitVec 64)
-    (dc dr dl dspk df dt : Dfrac) (ent : FsPath → Option FsEntry) (pm : PreKeySignalMessage)
-    (ia : Option (List (BitVec 8))) (rn : List (BitVec 8)) (rd : BitVec 8) (ln : List (BitVec 8)) (ld : BitVec 8)
-    (c1 c2 c3 c4 c5 c6 c7 : DirChanges) (tp : List (BitVec 8)) (pa sa : Nat) :
-    (messageDecryptPrekeyClosureSpec m F K pops sops ae psr fp cxp cp rp lp sp ip op spkp kp csp wvt np
-      dc dr dl dspk df dt ent pm ia rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames messageDecryptPrekeyClosureSpec
 
 /-! ## 2. Relocation, Byte-Slice, & Stack-Frame Helpers -/
 
@@ -287,7 +270,7 @@ private theorem ptsTo_u64_tail40_eq_u128x3 (p w0 : BitVec 64) {bs40 : List (BitV
   rw [happ, split_ptsTo_word128 p (n := 32) hl48, split_ptsTo_word128 (p + 16#64) (n := 16) (by simp [hl48]),
       split_ptsTo_word128 ((p + 16#64) + 16#64) (n := 0) (by simp [hl48]),
       show List.drop 16 (List.drop 16 (List.drop 16 (leBytes64 w0 ++ bs40))) = [] by simp [hl48],
-      Carbon.ptsTo_nil, sepConj_emp]
+      AtomSep.ptsTo_nil, sepConj_emp]
   simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
 
 /-- Saved callee-saved registers (`x29, x30, x28, x21, x20, x19`, `48` B) at `fpBase = rb0.sp - 48`. -/
@@ -297,7 +280,7 @@ private theorem ptsTo_u64_tail40_eq_u128x3 (p w0 : BitVec 64) {bs40 : List (BitV
   ptsTo (fpBase + 32#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)
 
 @[local simp] private theorem readSlice_zero_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
 @[local simp] private theorem word64OfBytesLE_leBytes64_pair_0 (a b : BitVec 64) :
     word64OfBytesLE (leBytes64 a ++ leBytes64 b) 0 = a := by simp
 @[local simp] private theorem word64OfBytesLE_leBytes64_pair_8 (a b : BitVec 64) :
@@ -431,7 +414,7 @@ private theorem fold_mdpFutureInit_stk (pl : LinkPlacement) (rb0 : MachineRegs)
       MdpWakerCtxOwn (spF + 0x7d8#64) wakerVt ∗ DecryptOuterSavedRegs (spF + 0x830#64) rb0) := by
   have hq0 (a b : BitVec 64) : leBytes128 (b ++ a) = leBytes64 a ++ leBytes64 b := by
     rw [← (by simp : word128OfBytesLE (leBytes64 a ++ leBytes64 b) 0 = b ++ a),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by simp), List.drop_zero, List.take_of_length_le (by simp)]
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by simp), List.drop_zero, List.take_of_length_le (by simp)]
   have hq1 (a b c d : BitVec 64) :
       leBytes128 (word128OfBytesLE (leBytes64 a ++ (leBytes64 b ++ (leBytes64 c ++ leBytes64 d))) 16) =
         leBytes64 c ++ leBytes64 d := by

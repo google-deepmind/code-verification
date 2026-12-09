@@ -72,11 +72,11 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.Top
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk Dfrac Entails GName Reaches SepPersistent SepProp VaGranularity emp
   sepAnd_intro sepExists_elim pure_intro pers_and_eq_sepConj
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.Mallocng (
   Gib2IfacePred MallocngHeapPAt MallocngIface MallocngPlacement mkMallocngIfaceGib2
 )
@@ -207,7 +207,7 @@ theorem spqr_satisfies {pl : LinkPlacement} (hpl : SpqrPlacement pl) :
 
 private theorem dup_ctx {ctx A B : SepProp} [SepPersistent ctx]
     (ha : ctx ⊢ A) (hb : ctx ⊢ B) : ctx ⊢ A ∗ B :=
-  Entails.trans (Entails.of_eq (Carbon.pers_dup ctx)) (Carbon.sepConj_mono ha hb)
+  Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (AtomSep.sepConj_mono ha hb)
 
 private theorem to_poly {pl : LinkPlacement} {ctx : SepProp}
     (h : ctx ⊢ SpqrFullLoadedCtx pl) : ctx ⊢ PolyLoadedCtx pl :=
@@ -551,7 +551,7 @@ theorem mkMallocngIfaceGib2_heap_le_max {onExit : ProcessOutcome → Prop} {pl :
   unfold MallocngHeapPAt
   refine sepExists_elim fun _ => sepExists_elim fun _ => sepExists_elim fun _ =>
     sepExists_elim fun _ => ?_
-  refine Carbon.pure_sepConj_elim_left fun ⟨_, _, hgib⟩ => ?_
+  refine AtomSep.pure_sepConj_elim_left fun ⟨_, _, hgib⟩ => ?_
   unfold Gib2IfacePred VaGranularity.slotBytes at hgib
   dsimp only at hgib
   unfold MAX_MALLOC_REQ

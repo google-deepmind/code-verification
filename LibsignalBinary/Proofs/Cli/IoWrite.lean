@@ -22,10 +22,10 @@ namespace LibsignalBinary.Proofs.Cli.IoWrite
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails AbiCallOk CodeAtomLoaded MachineRegs StackBelow
+open AtomSep (SepProp SepPersistent Dfrac Entails AbiCallOk CodeAtomLoaded MachineRegs StackBelow
   CalleeSavedPreserved regsOwn ptsTo ptsToUninit fdOwn fdCredit fsEntries ValidRelFilePath
   cStringOfBytes updateFsEntries spliceFileWrite Reaches)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.FileIo (musl_close_in_runtime_ctx
   musl_open_wronly_creat_trunc_in_runtime_ctx)
@@ -97,7 +97,7 @@ private theorem write_file_copy_ok_loop {onExit : ProcessOutcome → Prop} {pl :
     simp only [List.length_cons] at htot hx11
     have hb_ne : b ≠ 0#8 := fun h => hnnul (List.mem_cons.mpr (.inl h.symm))
     have hnnul_tail : 0#8 ∉ tail := fun h => hnnul (List.mem_cons_of_mem b h)
-    have hsplit_src := Carbon.ptsTo_append (addr := pathPtr + BitVec.ofNat 64 pre.length)
+    have hsplit_src := AtomSep.ptsTo_append (addr := pathPtr + BitVec.ofNat 64 pre.length)
       (dq := dqPath) (bs1 := [b]) (bs2 := tail) (by simp; omega)
     simp only [List.length_singleton] at hsplit_src
     rw [show b :: tail = [b] ++ tail from rfl, hsplit_src]
@@ -119,20 +119,20 @@ private theorem write_file_copy_ok_loop {onExit : ProcessOutcome → Prop} {pl :
       have hlt64 : b.toNat < 2 ^ 64 := Nat.lt_trans b.isLt (by decide)
       exact hb_ne (BitVec.eq_of_toNat_eq (by simpa [Nat.mod_eq_of_lt hlt64] using hz))
     · rw [show 4096 - pre.length = 1 + (4095 - pre.length) from by omega,
-          Carbon.ptsToUninit_add (by omega)]
+          AtomSep.ptsToUninit_add (by omega)]
       sym_steps 2
       have hb_trunc : BitVec.truncate 8 (BitVec.zeroExtend 64 b) = b := by
         apply BitVec.eq_of_toNat_eq; simp
-      have hmerge_src := Carbon.ptsTo_append (addr := pathPtr) (dq := dqPath)
+      have hmerge_src := AtomSep.ptsTo_append (addr := pathPtr) (dq := dqPath)
         (bs1 := pre) (bs2 := [b]) (by simp; omega)
-      have hmerge_dst := Carbon.ptsTo_append (addr := (rb.sp - 4192#64) + 12#64) (dq := .full)
+      have hmerge_dst := AtomSep.ptsTo_append (addr := (rb.sp - 4192#64) + 12#64) (dq := .full)
         (bs1 := pre) (bs2 := [b]) (by simp; omega)
       have h12_eq : (rb.sp - 4192#64) + 12#64 + BitVec.ofNat 64 pre.length =
           (rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pre.length) := by bv_omega
       rw [h12_eq] at hmerge_dst
       have h4_split : ptsToUninit (rb.sp - 84#64) 4 =
           (ptsToUninit (rb.sp - 84#64) 1 ∗ ptsToUninit ((rb.sp - 84#64) + 1#64) 3) :=
-        Carbon.ptsToUninit_add (m := 1) (n := 3) (by decide)
+        AtomSep.ptsToUninit_add (m := 1) (n := 3) (by decide)
       have hadd_src : pathPtr + BitVec.ofNat 64 pre.length + 1#64 =
           pathPtr + BitVec.ofNat 64 (pre.length + 1) := by bv_omega
       have hadd_dst : (rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pre.length) + 1#64 =
@@ -175,7 +175,7 @@ private theorem write_file_copy_ok_loop {onExit : ProcessOutcome → Prop} {pl :
               ptsToUninit ((rb.sp - 4192#64) + BitVec.ofNat 64 (12 + (pre.length + 1)))
                 (4096 - (pre.length + 1)) ∗ ptsToUninit (rb.sp - 84#64) 4 ∗ writeFileSavedFrame rb ∗
               ptsTo pathPtr dqPath (pre ++ [b]) ∗ rest)
-            (by simp only [hb_trunc, Carbon.ptsTo_nil,
+            (by simp only [hb_trunc, AtomSep.ptsTo_nil,
                   show 4096 - (pre.length + 1) = 4095 - pre.length from by omega]
                 rw [hmerge_src, hmerge_dst, h4_split, ← hadd_dst]
                 dsimp only [writeFileSavedFrame]; sep_frame) ?_
@@ -203,7 +203,7 @@ private theorem write_file_loop {onExit : ProcessOutcome → Prop} {pl : LinkPla
               cloexec := cloexec, offset := written } ∗
           fsEntries .full (updateFsEntries entries normP (some (.file (bytes.take written)))) ∗
           ptsTo pathPtr dqPath pathBytes ∗ ptsTo bytesPtr dqBytes bytes)
-        (fun pc' => ⌜pc' = rb.x30⌝ ∗ Carbon.sepExists fun rb' =>
+        (fun pc' => ⌜pc' = rb.x30⌝ ∗ AtomSep.sepExists fun rb' =>
           ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp 4304 ∗ (⌜rb'.x0 = 0#64⌝ ∗ fdCredit 1 ∗
              fsEntries .full (updateFsEntries entries normP (some (.file bytes))) ∗
              ptsTo pathPtr dqPath pathBytes ∗ ptsTo bytesPtr dqBytes bytes)) := by
@@ -293,10 +293,10 @@ private theorem write_file_loop {onExit : ProcessOutcome → Prop} {pl : LinkPla
           dsimp only [chunk]; rw [List.length_take, List.length_drop]; omega
         have hbytes_eq : bytes = bytes.take written ++ (chunk ++ bytes.drop (written + want)) := by
           dsimp only [chunk]; rw [← List.drop_drop, List.take_append_drop, List.take_append_drop]
-        have hsplit1 := Carbon.ptsTo_append (addr := bytesPtr) (dq := dqBytes)
+        have hsplit1 := AtomSep.ptsTo_append (addr := bytesPtr) (dq := dqBytes)
           (bs1 := bytes.take written) (bs2 := chunk ++ bytes.drop (written + want))
           (by rw [htl_w, List.length_append, hchunk_len, List.length_drop]; omega)
-        have hsplit2 := Carbon.ptsTo_append (addr := bytesPtr + BitVec.ofNat 64 written)
+        have hsplit2 := AtomSep.ptsTo_append (addr := bytesPtr + BitVec.ofNat 64 written)
           (dq := dqBytes) (bs1 := chunk) (bs2 := bytes.drop (written + want))
           (by rw [hchunk_len, List.length_drop]; omega)
         rw [htl_w] at hsplit1; rw [hchunk_len] at hsplit2
@@ -320,7 +320,7 @@ private theorem write_file_loop {onExit : ProcessOutcome → Prop} {pl : LinkPla
         have _hp4 : (BitVec.ofNat 64 fd).toNat < FsState.maxOpenFds := by rw [hfd_nat]; exact hfd_lt
         have _hp5 : (normalizePath (cStringOfBytes pathBytes)).isEmpty = false := hvalid.2.2.2.2
         have _hp6 : curEntries (normalizePath (cStringOfBytes pathBytes)) =
-            some (.file (bytes.take written)) := Carbon.updateFsEntries_self _ _ _
+            some (.file (bytes.take written)) := AtomSep.updateFsEntries_self _ _ _
         have _hp7 : chunk.length = (BitVec.ofNat 64 want).toNat := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwant64, hchunk_len]
         have _hp8 : written + chunk.length ≤ FS_SAFE_MAX_FILESIZE := by
@@ -349,7 +349,7 @@ private theorem write_file_loop {onExit : ProcessOutcome → Prop} {pl : LinkPla
             ptsTo pathPtr dqPath pathBytes ∗ ptsTo bytesPtr dqBytes bytes)
           (by
             dsimp only [curEntries, normP, writeFileSavedFrame]
-            simp only [hchunk_len, hsplice, Carbon.updateFsEntries_idem]
+            simp only [hchunk_len, hsplice, AtomSep.updateFsEntries_idem]
             rw [hpts_split]; sep_frame) ?_
         have hx0_a : rbAfter.x0 = BitVec.ofNat 64 want := by rw [hrbAfter]; exact hx0_wr
         have hx19_a : rbAfter.x19 = BitVec.ofNat 64 bytes.length := by rw [hrbAfter]
@@ -432,12 +432,12 @@ theorem write_file_ok_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       refine reaches_inspect_regs fun rb0 hrb0 => ?_
       have hs16 : ptsToUninit (rb.sp - 4192#64) 16 =
           (ptsToUninit (rb.sp - 4192#64) 12 ∗ ptsToUninit ((rb.sp - 4192#64) + 12#64) 4) :=
-        Carbon.ptsToUninit_add (m := 12) (n := 4) (by decide)
+        AtomSep.ptsToUninit_add (m := 12) (n := 4) (by decide)
       have hs4088 : ptsToUninit ((rb.sp - 4192#64) + 24#64) 4088 =
           (ptsToUninit (rb.sp - 4168#64) 4084 ∗ ptsToUninit (rb.sp - 84#64) 4) := by
         have h0 : (rb.sp - 4192#64) + 24#64 = rb.sp - 4168#64 := by bv_omega
         have h1 : (rb.sp - 4168#64) + BitVec.ofNat 64 4084 = rb.sp - 84#64 := by bv_omega
-        rw [h0]; simpa [h1] using Carbon.ptsToUninit_add (addr := rb.sp - 4168#64)
+        rw [h0]; simpa [h1] using AtomSep.ptsToUninit_add (addr := rb.sp - 4168#64)
           (m := 4084) (n := 4) (by decide)
       have hs4096 : ptsToUninit ((rb.sp - 4192#64) + 12#64) 4096 =
           (ptsToUninit ((rb.sp - 4192#64) + 12#64) 4 ∗
@@ -445,8 +445,8 @@ theorem write_file_ok_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         have h1 : ((rb.sp - 4192#64) + 12#64) + BitVec.ofNat 64 4 = rb.sp - 80#64 - 4096#64 := by
           bv_omega
         have h2 : (rb.sp - 80#64 - 4096#64) + BitVec.ofNat 64 8 = rb.sp - 4168#64 := by bv_omega
-        rw [Carbon.ptsToUninit_add (m := 4) (n := 4092) (by decide), h1,
-            Carbon.ptsToUninit_add (m := 8) (n := 4084) (by decide), h2, ← Carbon.sepConj_assoc]
+        rw [AtomSep.ptsToUninit_add (m := 4) (n := 4092) (by decide), h1,
+            AtomSep.ptsToUninit_add (m := 8) (n := 4084) (by decide), h2, ← AtomSep.sepConj_assoc]
       have hf1 : (rb.sp - 4192#64) + 4128#64 = (rb.sp - 80#64) + 16#64 := by bv_omega
       have hf2 : (rb.sp - 80#64) + 16#64 + 16#64 = (rb.sp - 80#64) + 32#64 := by bv_omega
       have hf3 : (rb.sp - 80#64) + 32#64 + 16#64 = (rb.sp - 80#64) + 48#64 := by bv_omega
@@ -461,7 +461,7 @@ theorem write_file_ok_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           (fdCredit 1 ∗ fsEntries .full entries ∗ ptsTo bytesPtr dqBytes bytes))
         (by
           dsimp only [writeFileSavedFrame]; simp only [List.length_nil, Nat.add_zero, Nat.sub_zero,
-            BitVec.add_zero, Carbon.ptsTo_nil, hf1, hf2, hf3, hf4]
+            BitVec.add_zero, AtomSep.ptsTo_nil, hf1, hf2, hf3, hf4]
           rw [hs16, hs4088, hs4096]; sep_frame) ?_
       refine write_file_copy_ok_loop hcode pathPtr bytesPtr dqPath bytes pathBytes.length 112
         rb hsp hsp_bound pathBytes [] rb0 hne_path hnnul (by simp) hlen hpbnd
@@ -477,14 +477,14 @@ theorem write_file_ok_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       have h12_addr : (rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pathBytes.length) =
           ((rb.sp - 4192#64) + 12#64) + BitVec.ofNat 64 pathBytes.length := by bv_omega
       rw [h12_addr, show 4096 - pathBytes.length = 1 + (4095 - pathBytes.length) from by omega,
-          Carbon.ptsToUninit_add (by omega)]
+          AtomSep.ptsToUninit_add (by omega)]
       have hrEnd_eq : rEnd = { rEnd with
           sp := rb.sp - 4192#64, x1 := BitVec.ofNat 64 pathBytes.length,
           x19 := BitVec.ofNat 64 bytes.length, x20 := bytesPtr } := by
         cases rEnd; dsimp only at hr_sp hr_x1 hr_x19 hr_x20; subst hr_sp hr_x1 hr_x19 hr_x20; rfl
       rw [show regsOwn rEnd = regsOwn _ from congrArg regsOwn hrEnd_eq]; clear hrEnd_eq
       dsimp only [writeFileSavedFrame]; sym_steps 6
-      have hcpath_nul := Carbon.ptsTo_append (addr := (rb.sp - 4192#64) + 12#64) (dq := .full)
+      have hcpath_nul := AtomSep.ptsTo_append (addr := (rb.sp - 4192#64) + 12#64) (dq := .full)
         (bs1 := pathBytes) (bs2 := [0#8]) (by simp; omega)
       refine reaches_inspect_regs fun rbOpen hrbOpen => ?_
       refine Reaches.mono_pre
@@ -500,8 +500,8 @@ theorem write_file_ok_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       have hpure_open : ((rb.sp - 4192#64) + 12#64) = ((rb.sp - 4192#64) + 12#64) ∧
           (BitVec.truncate 32
             (BitVec.zeroExtend 64 (BitVec.truncate 32 577#64) &&& 0xffffffff0000ffff#64 |||
-             BitVec.shiftLeft 8#64 16 &&& 0xffff0000#64)) &&& ~~~Carbon.OPEN_AUX_MASK =
-            Carbon.OPEN_WRONLY_CREAT_TRUNC_BASE ∧
+             BitVec.shiftLeft 8#64 16 &&& 0xffff0000#64)) &&& ~~~AtomSep.OPEN_AUX_MASK =
+            AtomSep.OPEN_WRONLY_CREAT_TRUNC_BASE ∧
           (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 438#64))) &&&
             O_CREAT_OWNER_RW_MASK = O_CREAT_OWNER_RW_MASK ∧
           0#8 ∉ pathBytes ∧ pathBytes.length < PATH_MAX ∧
@@ -529,7 +529,7 @@ theorem write_file_ok_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           have ha : ((rb.sp - 4192#64) + 12#64) + BitVec.ofNat 64 (pathBytes.length + 1) =
               ((rb.sp - 4192#64) + 12#64) + BitVec.ofNat 64 pathBytes.length + 1#64 := by bv_omega
           rw [show (4096 : Nat) = (pathBytes.length + 1) + (4095 - pathBytes.length) from by omega,
-              Carbon.ptsToUninit_add (by omega), ha]
+              AtomSep.ptsToUninit_add (by omega), ha]
         refine Reaches.bupd_left
           (Q := ctx ∗ regsOwn rbLoop0 ∗ StackBelow (rb.sp - 4192#64) 112 ∗
             ptsToUninit (rb.sp - 4192#64) 12 ∗ ptsToUninit ((rb.sp - 4192#64) + 12#64) 4096 ∗
@@ -599,7 +599,7 @@ private theorem write_file_nul_loop {onExit : ProcessOutcome → Prop} {pl : Lin
           ptsToUninit ((rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pre.length)) (4096 - pre.length) ∗
           ptsToUninit (rb.sp - 84#64) 4 ∗ writeFileSavedFrame rb ∗
           ptsTo pathPtr dqPath pre ∗ ptsTo (pathPtr + BitVec.ofNat 64 pre.length) dqPath rem)
-        (fun pc' => ⌜pc' = rb.x30⌝ ∗ Carbon.sepExists fun rb' =>
+        (fun pc' => ⌜pc' = rb.x30⌝ ∗ AtomSep.sepExists fun rb' =>
           ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp 4192 ∗
             (⌜rb'.x0 = 1#64⌝ ∗ ptsTo pathPtr dqPath (pre ++ rem))) := by
   have hsp_sub_al : (rb.sp - 4192#64).toNat % 16 = 0 := by
@@ -611,7 +611,7 @@ private theorem write_file_nul_loop {onExit : ProcessOutcome → Prop} {pl : Lin
   | cons b tail ih =>
     intro pre rbL hmem hlen hbnd hspL hx0 hx8 hx9 hx11 hcsL
     simp only [List.length_cons] at hlen hbnd hx11
-    have hsplit_src := Carbon.ptsTo_append (addr := pathPtr + BitVec.ofNat 64 pre.length)
+    have hsplit_src := AtomSep.ptsTo_append (addr := pathPtr + BitVec.ofNat 64 pre.length)
       (dq := dqPath) (bs1 := [b]) (bs2 := tail) (by simp; omega)
     simp only [List.length_singleton] at hsplit_src
     rw [show b :: tail = [b] ++ tail from rfl, hsplit_src]
@@ -631,12 +631,12 @@ private theorem write_file_nul_loop {onExit : ProcessOutcome → Prop} {pl : Lin
           (ptsToUninit ((rb.sp - 4192#64) + 12#64) pre.length ∗
            ptsToUninit ((rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pre.length))
              (4096 - pre.length)) := by
-        rw [← h12, ← Carbon.ptsToUninit_add (by omega)]; congr 1; omega
+        rw [← h12, ← AtomSep.ptsToUninit_add (by omega)]; congr 1; omega
       have hb_trunc : BitVec.truncate 8 (BitVec.zeroExtend 64 b) = b := by
         apply BitVec.eq_of_toNat_eq; simp
       have h4_split : ptsToUninit (rb.sp - 84#64) 4 =
           (ptsToUninit (rb.sp - 84#64) 1 ∗ ptsToUninit ((rb.sp - 84#64) + 1#64) 3) :=
-        Carbon.ptsToUninit_add (m := 1) (n := 3) (by decide)
+        AtomSep.ptsToUninit_add (m := 1) (n := 3) (by decide)
       refine reaches_inspect_regs fun rbMid hrbMid => ?_
       refine Reaches.bupd_left
         (Q := ctx ∗ regsOwn rbMid ∗ StackBelow (rb.sp - 4192#64) 0 ∗
@@ -646,10 +646,10 @@ private theorem write_file_nul_loop {onExit : ProcessOutcome → Prop} {pl : Lin
           ptsTo (pathPtr + BitVec.ofNat 64 pre.length + 1#64) dqPath tail)
         (by simp only [hb_trunc]; rw [hcpath_split, h4_split]; dsimp only [writeFileSavedFrame]; sep_frame) ?_
       rw [hrbMid]; dsimp only [writeFileSavedFrame]; sym_steps 9; sym_stack_free
-      have hmerge1 := Carbon.ptsTo_append (addr := pathPtr + BitVec.ofNat 64 pre.length)
+      have hmerge1 := AtomSep.ptsTo_append (addr := pathPtr + BitVec.ofNat 64 pre.length)
         (dq := dqPath) (bs1 := [b]) (bs2 := tail) (by simp; omega)
       simp only [List.length_singleton] at hmerge1
-      have hmerge0 := Carbon.ptsTo_append (addr := pathPtr) (dq := dqPath)
+      have hmerge0 := AtomSep.ptsTo_append (addr := pathPtr) (dq := dqPath)
         (bs1 := pre) (bs2 := [b] ++ tail) (by simp; omega)
       rw [← hmerge1, ← hmerge0]
       rcases hcsL with ⟨hx26, hx27, hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩
@@ -659,16 +659,16 @@ private theorem write_file_nul_loop {onExit : ProcessOutcome → Prop} {pl : Lin
       have htail_pos : 1 ≤ tail.length := by
         cases tail with | nil => exact nomatch hmem_tail | cons _ _ => simp
       rw [show 4096 - pre.length = 1 + (4095 - pre.length) from by omega,
-          Carbon.ptsToUninit_add (by omega)]
+          AtomSep.ptsToUninit_add (by omega)]
       sym_steps 2; sym_branch hbr_more
       · have hsub1 : BitVec.ofNat 64 (tail.length + 1) - 1#64 = BitVec.ofNat 64 tail.length := by
           rw [show (1#64 : BitVec 64) = BitVec.ofNat 64 1 from rfl,
               bv_sub_of_le64 (by omega) (by omega), Nat.add_sub_cancel]
         have hb_trunc : BitVec.truncate 8 (BitVec.zeroExtend 64 b) = b := by
           apply BitVec.eq_of_toNat_eq; simp
-        have hmerge_src := Carbon.ptsTo_append (addr := pathPtr) (dq := dqPath)
+        have hmerge_src := AtomSep.ptsTo_append (addr := pathPtr) (dq := dqPath)
           (bs1 := pre) (bs2 := [b]) (by simp; omega)
-        have hmerge_dst := Carbon.ptsTo_append (addr := (rb.sp - 4192#64) + 12#64) (dq := .full)
+        have hmerge_dst := AtomSep.ptsTo_append (addr := (rb.sp - 4192#64) + 12#64) (dq := .full)
           (bs1 := pre) (bs2 := [b]) (by simp; omega)
         have h12_eq : (rb.sp - 4192#64) + 12#64 + BitVec.ofNat 64 pre.length =
             (rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pre.length) := by
@@ -679,7 +679,7 @@ private theorem write_file_nul_loop {onExit : ProcessOutcome → Prop} {pl : Lin
         rw [show pre ++ ([b] ++ tail) = (pre ++ [b]) ++ tail from by simp]
         have h4_split : ptsToUninit (rb.sp - 84#64) 4 =
             (ptsToUninit (rb.sp - 84#64) 1 ∗ ptsToUninit ((rb.sp - 84#64) + 1#64) 3) :=
-          Carbon.ptsToUninit_add (m := 1) (n := 3) (by decide)
+          AtomSep.ptsToUninit_add (m := 1) (n := 3) (by decide)
         have hadd_src : pathPtr + BitVec.ofNat 64 pre.length + 1#64 =
             pathPtr + BitVec.ofNat 64 (pre.length + 1) := by bv_omega
         have hadd_dst : (rb.sp - 4192#64) + BitVec.ofNat 64 (12 + pre.length) + 1#64 =
@@ -736,12 +736,12 @@ theorem write_file_nul_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       refine reaches_inspect_regs fun rb0 hrb0 => ?_
       have hs16 : ptsToUninit (rb.sp - 4192#64) 16 =
           (ptsToUninit (rb.sp - 4192#64) 12 ∗ ptsToUninit ((rb.sp - 4192#64) + 12#64) 4) :=
-        Carbon.ptsToUninit_add (m := 12) (n := 4) (by decide)
+        AtomSep.ptsToUninit_add (m := 12) (n := 4) (by decide)
       have hs4088 : ptsToUninit ((rb.sp - 4192#64) + 24#64) 4088 =
           (ptsToUninit (rb.sp - 4168#64) 4084 ∗ ptsToUninit (rb.sp - 84#64) 4) := by
         have h0 : (rb.sp - 4192#64) + 24#64 = rb.sp - 4168#64 := by bv_omega
         have h1 : (rb.sp - 4168#64) + BitVec.ofNat 64 4084 = rb.sp - 84#64 := by bv_omega
-        rw [h0]; simpa [h1] using Carbon.ptsToUninit_add (addr := rb.sp - 4168#64)
+        rw [h0]; simpa [h1] using AtomSep.ptsToUninit_add (addr := rb.sp - 4168#64)
           (m := 4084) (n := 4) (by decide)
       have hs4096 : ptsToUninit ((rb.sp - 4192#64) + 12#64) 4096 =
           (ptsToUninit ((rb.sp - 4192#64) + 12#64) 4 ∗
@@ -749,8 +749,8 @@ theorem write_file_nul_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         have h1 : ((rb.sp - 4192#64) + 12#64) + BitVec.ofNat 64 4 = rb.sp - 80#64 - 4096#64 := by
           bv_omega
         have h2 : (rb.sp - 80#64 - 4096#64) + BitVec.ofNat 64 8 = rb.sp - 4168#64 := by bv_omega
-        rw [Carbon.ptsToUninit_add (m := 4) (n := 4092) (by decide), h1,
-            Carbon.ptsToUninit_add (m := 8) (n := 4084) (by decide), h2, ← Carbon.sepConj_assoc]
+        rw [AtomSep.ptsToUninit_add (m := 4) (n := 4092) (by decide), h1,
+            AtomSep.ptsToUninit_add (m := 8) (n := 4084) (by decide), h2, ← AtomSep.sepConj_assoc]
       have hf1 : (rb.sp - 4192#64) + 4128#64 = (rb.sp - 80#64) + 16#64 := by bv_omega
       have hf2 : (rb.sp - 80#64) + 16#64 + 16#64 = (rb.sp - 80#64) + 32#64 := by bv_omega
       have hf3 : (rb.sp - 80#64) + 32#64 + 16#64 = (rb.sp - 80#64) + 48#64 := by bv_omega
@@ -765,7 +765,7 @@ theorem write_file_nul_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         (by
           dsimp only [writeFileSavedFrame]
           simp only [List.length_nil, Nat.add_zero, Nat.sub_zero,
-            BitVec.add_zero, Carbon.ptsTo_nil, hf1, hf2, hf3, hf4]
+            BitVec.add_zero, AtomSep.ptsTo_nil, hf1, hf2, hf3, hf4]
           rw [hs16, hs4088, hs4096]; sep_frame) ?_
       simpa using write_file_nul_loop hcode pathPtr dqPath rb hsp hsp_bound pathBytes [] rb0
         hnul (by simpa using hlen) (by simpa using hbnd)

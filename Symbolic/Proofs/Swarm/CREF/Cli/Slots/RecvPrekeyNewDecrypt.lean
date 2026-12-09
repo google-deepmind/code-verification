@@ -39,6 +39,8 @@ cref_hide_foreign_instances
 namespace Symbolic.Swarm.CREF.Cli.Slots
 open Symbolic.Swarm.CREF.CliPure
 
+open CryptoVerification.LibsignalSpqrV1 (spqrPolyApi)
+
 cref_open
 open Symbolic.Swarm.CREF.CliPure
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
@@ -56,11 +58,9 @@ open LibsignalBinary.Proofs.Cli.AddressParamDefs
   (pqxdhSessionParamsFor recvPrekeyStateFor ReachablePqxdhSessionFor PqxdhPartyInSpecDomainFor
    reachablePqxdhSessionFor_partyAddress_iff pqxdhPartyInSpecDomainFor_partyAddress_iff)
 
-theorem coinsOf_eq_bytesToKey32 {d : HwBytes} (hd : d.length = 32) :
-    RpkCli.pureCoinsOf d = HKDF.bytesToKey32 d := by
+theorem coinsOf_eq_bytesToKey32 {d : HwBytes} (hd : d.length = 32) : RpkCli.pureCoinsOf d = HKDF.bytesToKey32 d := by
   unfold RpkCli.pureCoinsOf
-  rw [List.take_append_of_le_length (Nat.le_of_eq hd.symm),
-    List.take_of_length_le (Nat.le_of_eq hd)]
+  rw [List.take_append_of_le_length (Nat.le_of_eq hd.symm), List.take_of_length_le (Nat.le_of_eq hd)]
 
 theorem rpkNew_record_facts_of_wfPqFor {W : PEParams} {aA aB : Address} {st' : PqParty}
     {x : RecordExtras} {g : GhostState HwBytes}
@@ -69,12 +69,10 @@ theorem rpkNew_record_facts_of_wfPqFor {W : PEParams} {aA aB : Address} {st' : P
     TR.Pure.slots_RecordInScopeP ⟨some (pqSession x g)⟩ ∧
     TR.Pure.BinSessionInv (pqSession x g) ∧
     (encodeRecordUnderExtras (fun _ => x) g).length < 2 ^ 31 ∧
-    encodeRecordUnderExtras (fun _ => x) g =
-      CryptoVerification.E2E.Record.encodeRecord ⟨some (pqSession x g)⟩ ∧
+    encodeRecordUnderExtras (fun _ => x) g = CryptoVerification.E2E.Record.encodeRecord ⟨some (pqSession x g)⟩ ∧
     encodeRecordUnderExtras (fun _ => x) g =
       recordBytes (Swarm.Phase0WholeFunctionBridge.sessionToRecordRec (pqSession x g)) := by
-  obtain ⟨⟨_, hseeds, hrcLe, _, _, hrep, _, hts, _, habk, hkyb⟩, _, hlen31⟩ :=
-    reachPqInvPure_of_wfPqFor hwf hsess
+  obtain ⟨⟨_, hseeds, hrcLe, _, _, hrep, _, hts, _, habk, hkyb⟩, _, hlen31⟩ := reachPqInvPure_of_wfPqFor hwf hsess
   let sx := pqSession x g
   have hscopeP : TR.Pure.slots_RecordInScopeP ⟨some sx⟩ := by
     intro s hs; injection hs with hs'; subst hs'
@@ -90,8 +88,7 @@ theorem rpkNew_record_facts_of_wfPqFor {W : PEParams} {aA aB : Address} {st' : P
     refine ⟨hrep.1, hrep.2, ?_, by simp only [sx, pqSession_aliceBaseKey]; omega⟩
     dsimp [Session.Wf, sx, pqSession]; cases g.session.pendingPreKey <;> rfl
   have hsessScopeP : TR.Pure.slots_SessionScopeP sx := by
-    refine ⟨hrcLe, fun p hp => ?_, fun k hk => ?_,
-      Or.inr (by simpa only [sx, pqSession_aliceBaseKey] using habk)⟩
+    refine ⟨hrcLe, fun p hp => ?_, fun k hk => ?_, Or.inr (by simpa only [sx, pqSession_aliceBaseKey] using habk)⟩
     · simp only [sx, pqSession_pendingPreKey] at hp
       split at hp
       · injection hp with hp'; subst hp'; exact hts
@@ -109,23 +106,9 @@ theorem rpkNew_record_facts_of_wfPqFor {W : PEParams} {aA aB : Address} {st' : P
   have hrb : encodeRecordUnderExtras (fun _ => x) g =
       recordBytes (Swarm.Phase0WholeFunctionBridge.sessionToRecordRec sx) := by
     rw [henc, ← recordBytes_sessionToRecordRecPending_of_encodeRecord_lt sx hlen63,
-      sessionToRecordRecPending_eq_sessionToRecordRec sx
-        (pqSession_pendingPreKey_of_false x g hppk)
+      sessionToRecordRecPending_eq_sessionToRecordRec sx (pqSession_pendingPreKey_of_false x g hppk)
         (pqSession_pendingKyberPreKey_of_false x g hppk)]
   exact ⟨hscopeP, hbin, hlen31, henc, hrb⟩
-
-theorem rpkNew_record_facts_of_wfPq {W : PEParams} {st' : PqParty}
-    {x : RecordExtras} {g : GhostState HwBytes}
-    (hwf : PqxdhPartyInSpecDomain W st') (hsess : st'.session = some (x, g))
-    (hppk : g.session.pendingPreKey = false) :
-    TR.Pure.slots_RecordInScopeP ⟨some (pqSession x g)⟩ ∧
-    TR.Pure.BinSessionInv (pqSession x g) ∧
-    (encodeRecordUnderExtras (fun _ => x) g).length < 2 ^ 31 ∧
-    encodeRecordUnderExtras (fun _ => x) g =
-      CryptoVerification.E2E.Record.encodeRecord ⟨some (pqSession x g)⟩ ∧
-    encodeRecordUnderExtras (fun _ => x) g =
-      recordBytes (Swarm.Phase0WholeFunctionBridge.sessionToRecordRec (pqSession x g)) :=
-  rpkNew_record_facts_of_wfPqFor (pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr hwf) hsess hppk
 
 /-- Address-parametric unpacking of an accepting `recvPrekeyStateFor` call for `.B` into inner
 message decoding, `SignalPqxdh.Model.acceptKeys`, and `SessionState.tryDecryptFromRecord`. -/
@@ -134,14 +117,12 @@ theorem recvPrekeyStateFor_some_some_inv {X : UnreachedPqxdhPrimitives} {P : PEP
     {rc : BitVec 256} {x : RecordExtras} {g : GhostState HwBytes} {pt : HwBytes}
     (h : recvPrekeyStateFor X P aA aB .B me k m rc = some (some (x, g, pt))) :
     ∃ (inner : SignalMessage) (dk : SignalPqxdh.DRKey) (st' : SessionState HwBytes),
-      SignalMessage.tryFrom CryptoVerification.LibsignalProtoCodec.protoSignalCodec m.inner =
-        .ok inner ∧
+      SignalMessage.tryFrom CryptoVerification.LibsignalProtoCodec.protoSignalCodec m.inner = .ok inner ∧
       m.spkId = k.spkId ∧
       m.kpkId = k.kpkId ∧
       SignalPqxdh.Model.acceptKeys (modelPrims X P) (acceptInput P me k m) = some dk ∧
       (let st0 : SessionState HwBytes :=
-         initializeRecipientSession (pqxdhSpqrSession P)
-           ⟨(keyPairOf P.C me.idPriv).publicKey⟩
+         initializeRecipientSession (pqxdhSpqrSession P) ⟨(keyPairOf P.C me.idPriv).publicKey⟩
            ⟨⟨m.idPub⟩⟩ (keyPairOf P.C k.spkPriv)
            (HKDF.bytesToKey32 (ofU8 dk.rootKey))
            (HKDF.bytesToKey32 (ofU8 dk.chainKey))
@@ -151,8 +132,7 @@ theorem recvPrekeyStateFor_some_some_inv {X : UnreachedPqxdhPrimitives} {P : PEP
       x = responderRecordExtras me m ∧
       g = ⟨.B, st', 1, [1]⟩ ∧
       ReachablePqxdhSessionFor P aA aB me x g := by
-  have hrpq : ReachablePqxdhSessionFor P aA aB me x g :=
-    ReachablePqxdhSessionFor.recvPrekey X .B me k m rc x g pt h
+  have hrpq : ReachablePqxdhSessionFor P aA aB me x g := ReachablePqxdhSessionFor.recvPrekey X .B me k m rc x g pt h
   unfold recvPrekeyStateFor at h
   rcases htf : SignalMessage.tryFrom CryptoVerification.LibsignalProtoCodec.protoSignalCodec m.inner with
     _ | inner
@@ -166,8 +146,7 @@ theorem recvPrekeyStateFor_some_some_inv {X : UnreachedPqxdhPrimitives} {P : PEP
       · simp [hacc] at h
       · rw [hacc] at h; dsimp only at h
         let st0 : SessionState HwBytes :=
-          initializeRecipientSession (pqxdhSpqrSession P)
-            ⟨(keyPairOf P.C me.idPriv).publicKey⟩
+          initializeRecipientSession (pqxdhSpqrSession P) ⟨(keyPairOf P.C me.idPriv).publicKey⟩
             ⟨⟨m.idPub⟩⟩ (keyPairOf P.C k.spkPriv)
             (HKDF.bytesToKey32 (ofU8 dk.rootKey))
             (HKDF.bytesToKey32 (ofU8 dk.chainKey))
@@ -180,48 +159,16 @@ theorem recvPrekeyStateFor_some_some_inv {X : UnreachedPqxdhPrimitives} {P : PEP
           rcases h with ⟨rfl, rfl, rfl⟩
           exact ⟨inner, dk, st', rfl, hids.1, hids.2, rfl, hdec, rfl, rfl, hrpq⟩
 
-/-- Unpacks an accepting `recvPrekeyState` call for `.B` into inner message decoding,
-`SignalPqxdh.Model.acceptKeys`, and `SessionState.tryDecryptFromRecord`. -/
-theorem recvPrekeyState_some_some_inv {X : UnreachedPqxdhPrimitives} {P : PEParams}
-    {me : LocalIdentity} {k : ResponderPreKeySecrets} {m : PreKeyMessageFields} {rc : BitVec 256}
-    {x : RecordExtras} {g : GhostState HwBytes} {pt : HwBytes}
-    (h : recvPrekeyState X P .B me k m rc = some (some (x, g, pt))) :
-    ∃ (inner : SignalMessage) (dk : SignalPqxdh.DRKey) (st' : SessionState HwBytes),
-      SignalMessage.tryFrom CryptoVerification.LibsignalProtoCodec.protoSignalCodec m.inner =
-        .ok inner ∧
-      m.spkId = k.spkId ∧
-      m.kpkId = k.kpkId ∧
-      SignalPqxdh.Model.acceptKeys (modelPrims X P) (acceptInput P me k m) = some dk ∧
-      (let st0 : SessionState HwBytes :=
-         initializeRecipientSession (pqxdhSpqrSession P)
-           ⟨(keyPairOf P.C me.idPriv).publicKey⟩
-           ⟨⟨m.idPub⟩⟩ (keyPairOf P.C k.spkPriv)
-           (HKDF.bytesToKey32 (ofU8 dk.rootKey))
-           (HKDF.bytesToKey32 (ofU8 dk.chainKey))
-           (HKDF.bytesToKey32 (ofU8 dk.pqrKey))
-       SessionState.tryDecryptFromRecord P.C (pqxdhSpqrSession P)
-         ((pqxdhSessionParams P).expectedAddrs .B) inner .preKey rc st0 = (.ok pt, st')) ∧
-      x = responderRecordExtras me m ∧
-      g = ⟨.B, st', 1, [1]⟩ ∧
-      ReachablePqxdhSession P me x g := by
-  obtain ⟨inner, dk, st', h1, h2, h3, h4, h5, h6, h7, h8⟩ :=
-    recvPrekeyStateFor_some_some_inv (aA := partyAddress .A) (aB := partyAddress .B) h
-  exact ⟨inner, dk, st', h1, h2, h3, h4, h5, h6, h7,
-    reachablePqxdhSessionFor_partyAddress_iff.mp h8⟩
-
-private theorem mut_exec_bind_local {σ α β : Type} (m : Mut σ α) (f : α → Mut σ β) (s : σ) :
-    Mut.exec (m >>= f) s =
+private theorem mut_exec_bind_local {σ α β : Type} (m : Mut σ α) (f : α → Mut σ β) (s : σ) : Mut.exec (m >>= f) s =
       match Mut.exec m s with
       | (.error e, s') => (.error e, s')
       | (.ok a, s') => Mut.exec (f a) s' := by
   unfold Mut.exec
-  simp only [ExceptT.run, StateT.run, bind, ExceptT.bind, ExceptT.mk, StateT.bind,
-    ExceptT.bindCont]
+  simp only [ExceptT.run, StateT.run, bind, ExceptT.bind, ExceptT.mk, StateT.bind, ExceptT.bindCont]
   cases m s with
   | mk res s' => cases res <;> rfl
 
-private theorem mut_exec_get_local {σ : Type} (s : σ) :
-    Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
+private theorem mut_exec_get_local {σ : Type} (s : σ) : Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
 
 private theorem mut_exec_throw_local {σ α : Type} (e : SignalProtocolError) (s : σ) :
     Mut.exec (throw e : Mut σ α) s = (.error e, s) := rfl
@@ -242,16 +189,14 @@ theorem tryDecryptWithStateW_emptyAsNone_of_spqrV1WithMac_ok
     (hdec : Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW C W
       S₀ expected msg msgType coins) st0 = (.ok pt, st'))
     (hpan_eq : S'.recvPanics = S₀.recvPanics)
-    (hrecv0 : S₀.recv = (Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac F K H).recv)
-    (hrecv_eq : S'.recv = (fun s m =>
+    (hrecv0 : S₀.recv = (Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac F K H).recv) (hrecv_eq : S'.recv = (fun s m =>
       match (Symbolic.Swarm.SHARED.HookAuth.spqrV1RecvWithMac F K H).recv s m with
       | .ok (st', key?) =>
         .ok (st', match key? with
                   | some k => if hk : k.length = 32 then some ⟨k, hk⟩ else none
                   | none => none)
       | .error b => .error b)) :
-    Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW C W
-      S' expected msg msgType coins) st0 =
+    Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW C W S' expected msg msgType coins) st0 =
       (.ok pt, st') := by
   unfold Proofs.libsignal.SR.SessionState.tryDecryptWithStateW at hdec ⊢
   rw [mut_exec_bind_local] at hdec ⊢
@@ -259,9 +204,7 @@ theorem tryDecryptWithStateW_emptyAsNone_of_spqrV1WithMac_ok
   rcases f_res with ⟨e | sess0, s1⟩
   · cases hdec
   · dsimp only at hdec ⊢
-    suffices htr :
-        ∀ pt1 sess1,
-          Mut.exec (Proofs.libsignal.SR.TripleRatchet.decryptW C W
+    suffices htr : ∀ pt1 sess1, Mut.exec (Proofs.libsignal.SR.TripleRatchet.decryptW C W
             S₀ expected msg msgType coins) sess0 = (.ok pt1, sess1) →
           Mut.exec (Proofs.libsignal.SR.TripleRatchet.decryptW C W
             S' expected msg msgType coins) sess0 = (.ok pt1, sess1) by
@@ -313,14 +256,13 @@ private def spqrDepsOfAuthLocal (auth : CryptoVerification.LibsignalSpqrV1.AuthA
     | .ok st => .ok (CryptoVerification.LibsignalSpqrV1.pqRatchetStateToPb st)
     | .error _ => .error ()
   encodeState := fun st =>
-    CryptoVerification.LibsignalSpqrV1.Proto.encodeState
-      (CryptoVerification.LibsignalSpqrV1.pbToPqRatchetState st)
-  States := CryptoVerification.LibsignalSpqrV1.States CryptoVerification.LibsignalSpqrV1.spqrPolyApi auth
+    CryptoVerification.LibsignalSpqrV1.Proto.encodeState (CryptoVerification.LibsignalSpqrV1.pbToPqRatchetState st)
+  States := CryptoVerification.LibsignalSpqrV1.States spqrPolyApi auth
   statesFromPb := fun pb =>
     CryptoVerification.LibsignalSpqrV1.liftStatesResult
-      (CryptoVerification.LibsignalSpqrV1.States.from_pb CryptoVerification.LibsignalSpqrV1.spqrPolyApi auth pb)
+      (CryptoVerification.LibsignalSpqrV1.States.from_pb spqrPolyApi auth pb)
   statesIntoPb := CryptoVerification.LibsignalSpqrV1.States.into_pb
-  MessageV1 := CryptoVerification.LibsignalSpqrV1.Message CryptoVerification.LibsignalSpqrV1.spqrPolyApi
+  MessageV1 := CryptoVerification.LibsignalSpqrV1.Message spqrPolyApi
   statesSend := fun st tape =>
     match st.send K tape with
     | .ok (sOut, tape') => (.ok (sOut.msg, sOut.key, sOut.state), tape')
@@ -333,26 +275,22 @@ private def spqrDepsOfAuthLocal (auth : CryptoVerification.LibsignalSpqrV1.AuthA
     | .error (.panic _) => .error (.panic .v1)
   msgSerialize := CryptoVerification.LibsignalSpqrV1.Message.serialize
   msgDeserialize := fun ep rem =>
-    match CryptoVerification.LibsignalSpqrV1.Message.deserialize
-        CryptoVerification.LibsignalSpqrV1.spqrPolyApi ep rem with
+    match CryptoVerification.LibsignalSpqrV1.Message.deserialize spqrPolyApi ep rem with
     | .ok m => .ok m
     | .error e => .error (.err e)
   msgEpoch := CryptoVerification.LibsignalSpqrV1.Message.epoch
   initV1Inner := fun dir authKey =>
     match dir with
     | .a2b =>
-      match CryptoVerification.LibsignalSpqrV1.States.init_a
-          CryptoVerification.LibsignalSpqrV1.spqrPolyApi auth authKey with
+      match CryptoVerification.LibsignalSpqrV1.States.init_a spqrPolyApi auth authKey with
       | .ok st => .ok st.into_pb
       | .error _ => .error .v1
     | .b2a =>
-      match CryptoVerification.LibsignalSpqrV1.States.init_b
-          CryptoVerification.LibsignalSpqrV1.spqrPolyApi auth authKey with
+      match CryptoVerification.LibsignalSpqrV1.States.init_b spqrPolyApi auth authKey with
       | .ok st => .ok st.into_pb
       | .error _ => .error .v1
 
-theorem spqrModelOf_eq_hookAuth_of_ext {interp : ExternInterpretation}
-    (hExt : ExternContractsHoldCli interp) :
+theorem spqrModelOf_eq_hookAuth_of_ext {interp : ExternInterpretation} (hExt : ExternContractsHoldCli interp) :
     Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interp =
       Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac (sha256CompressFunction interp)
         (Symbolic.Swarm.SHARED.HookAuth.mlkemOf interp)

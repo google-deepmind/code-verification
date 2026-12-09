@@ -48,13 +48,13 @@ namespace LibsignalBinary.Proofs.Runtime.StartupCli.Top
 
 open Arm64 ProofLib
 open Arm64.Process (ElfImage ProcessInputs ProcessOutcome initFsState STACK_BASE_MIN)
-open Carbon (Dfrac SepProp SepPersistent VaGranularity Entails AbiSpec AbiCallOk Reaches
+open AtomSep (Dfrac SepProp SepPersistent VaGranularity Entails AbiSpec AbiCallOk Reaches
   MachineRegs CalleeSavedPreserved fullStateWorldAt memPool StackBelow
   ptsTo ptsToU32 ptsToU64 regsOwn tpidrOwn brkOwn physMem fdCredit vaSlotsAt
   sigActionsOwn sigAltStackOwn sigMaskOwn sigPendingOwn
   stdinStream fdOwn stdioOutFdEntry stdoutStream stderrStream fsEntries)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded GotSlotFrozen)
-open Carbon.Process (initMachineRegs execveStackBaseNat execveStackBase
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded GotSlotFrozen)
+open AtomSep.Process (initMachineRegs execveStackBaseNat execveStackBase
   execveArgvPtr execveEnvpPtr execveAuxvPtr)
 open VerifiedLibraries.MuslRust (
   init_tpAtom set_thread_areaAtom init_tlsAtom copy_tlsAtom startAtom start_cAtom builtin_tlsAtom

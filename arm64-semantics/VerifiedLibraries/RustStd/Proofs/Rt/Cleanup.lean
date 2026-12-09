@@ -22,7 +22,7 @@ public import VerifiedLibraries.RustStd.Proofs.Builtins.Swp4Rel
 set_option autoImplicit false
 @[expose] public section
 namespace VerifiedLibraries.RustStd
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 attribute [local simp] onceClosureSpec_frameX16 onceClosureSpec_frameX30
   aarch64Cas4AcqSpec_frameX16 aarch64Cas4AcqSpec_frameX30 aarch64Swp4RelSpec_frameX16 aarch64Swp4RelSpec_frameX30
@@ -50,10 +50,7 @@ def onceLockStdoutCleanupInitSpec (pl : LinkPlacement) (initStack : Nat)
   pre := fun rb => ptsToU8 rb.x0 .full 0#8 ∗ ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 3#32 ∗ stdoutInitPre
   post := fun rb _ => ptsToU8 rb.x0 .full 1#8 ∗ ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 0#32 ∗ stdoutInitPost
 
-@[simp] theorem onceLockStdoutCleanupInitSpec_frameX16 (pl : LinkPlacement) (s : Nat) (P Q : SepProp) :
-    (onceLockStdoutCleanupInitSpec pl s P Q).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem onceLockStdoutCleanupInitSpec_frameX30 (pl : LinkPlacement) (s : Nat) (P Q : SepProp) :
-    (onceLockStdoutCleanupInitSpec pl s P Q).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames onceLockStdoutCleanupInitSpec
 
 /-- Contract for `core::ptr::drop_glue<LineWriter<StdoutRaw>>` at `stdoutGlobalAddr pl + 24#64`. -/
 def dropGlueLineWriterStdoutSpec (pl : LinkPlacement) (dropGlueStack : Nat)
@@ -62,10 +59,7 @@ def dropGlueLineWriterStdoutSpec (pl : LinkPlacement) (dropGlueStack : Nat)
   pre := fun rb => ⌜rb.x0 = stdoutGlobalAddr pl + 24#64⌝ ∗ lineWriterPre
   post := fun _ _ => ptsToUninit (stdoutGlobalAddr pl + 24#64) 32 ∗ lineWriterPost
 
-@[simp] theorem dropGlueLineWriterStdoutSpec_frameX16 (pl : LinkPlacement) (s : Nat) (P Q : SepProp) :
-    (dropGlueLineWriterStdoutSpec pl s P Q).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem dropGlueLineWriterStdoutSpec_frameX30 (pl : LinkPlacement) (s : Nat) (P Q : SepProp) :
-    (dropGlueLineWriterStdoutSpec pl s P Q).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueLineWriterStdoutSpec
 
 /-- Stack-pointer-independent call contract for `drop_handler(handlerVal)` at `+0x18c`. -/
 def dropHandlerCallSpec (handlerVal : BitVec 64) (dropStack : Nat) (dropPre dropPost : SepProp) : AbiSpec where
@@ -73,10 +67,7 @@ def dropHandlerCallSpec (handlerVal : BitVec 64) (dropStack : Nat) (dropPre drop
   pre := fun rb => ⌜rb.x0 = handlerVal⌝ ∗ dropPre
   post := fun _ _ => dropPost
 
-@[simp] theorem dropHandlerCallSpec_frameX16 (v : BitVec 64) (s : Nat) (P Q : SepProp) :
-    (dropHandlerCallSpec v s P Q).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem dropHandlerCallSpec_frameX30 (v : BitVec 64) (s : Nat) (P Q : SepProp) :
-    (dropHandlerCallSpec v s P Q).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropHandlerCallSpec
 
 /-- Stack-pointer-independent precondition for `drop_handler(base + 4096)`. -/
 def dropHandlerActiveCallPre (pl : LinkPlacement) (tp libcAddr auxvPtr base : BitVec 64)
@@ -110,10 +101,7 @@ def rtCleanupVtableShimSpec (shimPtr optPtr : BitVec 64) (dqShim : Dfrac)
   pre := fun rb => ⌜rb.x0 = shimPtr ∧ shimPtr.toNat % 8 = 0⌝ ∗ ptsToU64 shimPtr dqShim optPtr ∗ bodyPre
   post := fun _ _ => ptsToU64 shimPtr dqShim optPtr ∗ bodyPost
 
-@[simp] theorem rtCleanupVtableShimSpec_frameX16 (p o : BitVec 64) (d : Dfrac) (s : Nat) (P Q : SepProp) :
-    (rtCleanupVtableShimSpec p o d s P Q).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem rtCleanupVtableShimSpec_frameX30 (p o : BitVec 64) (d : Dfrac) (s : Nat) (P Q : SepProp) :
-    (rtCleanupVtableShimSpec p o d s P Q).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rtCleanupVtableShimSpec
 
 /-- Bridge from `dropHandlerZeroSpec` to `dropHandlerCallSpec 0#64 240`. -/
 theorem drop_handler_zero_call_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -275,12 +263,12 @@ private theorem resolve_stdoutGlobal (pl : LinkPlacement) (off : Int) :
     pl.resolveTarget (.atom rNvNtNtCsiKaSbYLw9fL_3std2io5stdio6STDOUTAtomId 0) off =
     stdoutGlobalAddr pl + BitVec.ofInt 64 off := by simp [LinkPlacement.resolveTarget, stdoutGlobalAddr]
 private theorem readSlice16_word0 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
-  rw [show Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
+  rw [show AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
     List.take_of_length_le (by simp [leBytes64]), word64OfBytesLE_append_leBytes64_zero]
 private theorem readSlice16_word8 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
-  rw [show Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
+  rw [show AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
     List.take_of_length_le (by simp [leBytes64]), word64OfBytesLE_append_leBytes64_eight]
   exact (List.append_nil (leBytes64 b)) ▸ word64OfBytesLE_append_leBytes64_zero b []
 private theorem sp_sub_aligned {sp : BitVec 64} (n : Nat)
@@ -375,18 +363,18 @@ private theorem merge_lw_stack32 (sp0 : BitVec 64) (padBs : List (BitVec 8)) (hp
 
 private theorem merge_lw_global32 (addr : BitVec 64) (padBs : List (BitVec 8)) (hpad : padBs.length = 7) :
     let xs := (leBytes64 0#64 ++ leBytes64 1#64) ++ (leBytes64 0#64 ++ ([0#8] ++ padBs))
-    (ptsTo addr .full (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice xs 0 32) 0)) ∗
-      ptsTo (addr + 16#64) .full (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice xs 0 32) 16))) ⊢
+    (ptsTo addr .full (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice xs 0 32) 0)) ∗
+      ptsTo (addr + 16#64) .full (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice xs 0 32) 16))) ⊢
     (∃ₛ p : List (BitVec 8), ⌜p.length = 7⌝ ∗
       ptsTo addr .full (leBytes64 0#64 ++ leBytes64 1#64 ++ leBytes64 0#64 ++ [0#8] ++ p)) := by
   intro xs; have hxs_len : xs.length = 32 := by simp [xs, leBytes64, hpad]
-  have hslice : Carbon.Pure.readSlice xs 0 32 = xs := by
-    simp [Carbon.Pure.readSlice, List.take_of_length_le (by omega : xs.length ≤ 32)]
+  have hslice : AtomSep.Pure.readSlice xs 0 32 = xs := by
+    simp [AtomSep.Pure.readSlice, List.take_of_length_le (by omega : xs.length ≤ 32)]
   have hq0 : leBytes128 (word128OfBytesLE xs 0) = leBytes64 0#64 ++ leBytes64 1#64 := by
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero]
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero]
     exact List.take_append_of_le_length (by simp [leBytes64])
   have hq1 : leBytes128 (word128OfBytesLE xs 16) = leBytes64 0#64 ++ ([0#8] ++ padBs) := by
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
       show xs.drop 16 = leBytes64 0#64 ++ ([0#8] ++ padBs) by
         dsimp only [xs]; rw [List.drop_append_of_le_length (by simp [leBytes64]),
           List.drop_eq_nil_of_le (by simp [leBytes64]), List.nil_append],

@@ -40,7 +40,7 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtProtocol3b1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk CodeAtomLoaded Dfrac Entails MachineRegs RODataAtomLoaded Reaches
   SepPersistent SepProp affine_elim emp emp_sepConj
   length_leBytes32 length_leBytes64 pers_dup ptsTo ptsToU8 ptsToU32 ptsToU64
@@ -50,7 +50,7 @@ open Carbon (
   sepConj_mono sepConj_mono_right
   sepExists_intro sepExists_sepConj_left sepExists_sepConj_right
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement ObjDataAtom)
+open AtomSep.ObjLink (CodeAtom LinkPlacement ObjDataAtom)
 open VerifiedLibraries.RustStd (defaultFmtFlags formatterBytes)
 open CryptoVerification.LibsignalSpqrV1 (Error)
 open LibsignalBinary.Proofs.Runtime.PanicHookSpec (PanicHookLoadedCtx PanicHookPlacement)
@@ -98,11 +98,11 @@ attribute [local simp] bfmtDisplayU64Spec
   hwrite_str := fun dp sp dq bs rem hbs => AbiCallOk.mono_ctx hsub (vt.hwrite_str dp sp dq bs rem hbs)
 
 theorem formatterBytes_read0 (d v : BitVec 64) (fl : BitVec 32) (w p : BitVec 16) :
-    word64OfBytesLE (Carbon.Pure.readSlice (formatterBytes d v fl w p) 0 16) 0 = d := by
+    word64OfBytesLE (AtomSep.Pure.readSlice (formatterBytes d v fl w p) 0 16) 0 = d := by
   change word64OfBytesLE (leBytes64 d ++ leBytes64 v) 0 = d; simp
 
 theorem formatterBytes_read8 (d v : BitVec 64) (fl : BitVec 32) (w p : BitVec 16) :
-    word64OfBytesLE (Carbon.Pure.readSlice (formatterBytes d v fl w p) 0 16) 8 = v := by
+    word64OfBytesLE (AtomSep.Pure.readSlice (formatterBytes d v fl w p) 0 16) 8 = v := by
   change word64OfBytesLE (leBytes64 d ++ leBytes64 v) 8 = v; simp
 
 attribute [local simp] formatterBytes_read0 formatterBytes_read8

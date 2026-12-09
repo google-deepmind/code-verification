@@ -128,36 +128,12 @@ namespace Computational.Proofs.SessionCostedFig8.BundlesMultiFsRouterCostB
 
 section RouterCostBounds
 
-private theorem one_le_exprSizeW {S : Sig} {O : Ops S} (opS : O.Op → ℕ)
-    {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) : 1 ≤ exprSizeW opS e := by
-  induction e with
-  | nat n => exact ReductionDsl.one_le_bits n
-  | op o a iha => simp only [exprSizeW]; omega
-  | _ => simp only [exprSizeW]; omega
-
 @[local simp] private theorem compListMNodes_renameM {S : Sig} {O : Ops S}
     {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u)
     {t : Ty S} (c : Comp O I Γ t) :
     compListMNodes (c.renameM ξ) = compListMNodes c := by
   induction c generalizing Δ <;> simp [Comp.renameM, compListMNodes, *]
-
-private theorem three_mul_compListMNodes_le_compSizeW {S : Sig} {O : Ops S}
-    {ι : Type} {T : OracleSpec ι} {I : Iface S T}
-    (opS : O.Op → ℕ) (sS : I.smp.Samp → ℕ) (qS : I.Tag → ℕ)
-    {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
-    3 * compListMNodes c ≤ compSizeW opS sS qS c := by
-  induction c with
-  | findM K l p ih | anyM K l p ih | mapM K l p ih =>
-    have hl := one_le_exprSizeW opS l
-    have hk := ReductionDsl.one_le_bits K
-    simp only [compListMNodes, compSizeW]; omega
-  | consumeFirstM K l p mk ih =>
-    have hl := one_le_exprSizeW opS l
-    have hmk := one_le_exprSizeW opS mk
-    have hk := ReductionDsl.one_le_bits K
-    simp only [compListMNodes, compSizeW]; omega
-  | _ => simp only [compListMNodes, compSizeW]; omega
 
 private theorem compListMNodes_compilePureAuxComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -453,364 +429,208 @@ private def optPred {α : Type _} (o : Option α) (P : α → Prop) : Prop :=
   | none => True
   | some f => P f
 
-private lemma genUpToC_tight_ub_le {Pt : Type} [DecidableEq Pt]
+private abbrev HybTight {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    {Γ : List (Ty S)} {t : Ty S} (oC : O.Op → ℕ) (sC sO : I.smp.Samp → ℕ)
+    (qC w : I.Tag → ℕ) (c : Comp O I Γ t) (U Ovh Q QO : ℕ) : Prop :=
+  compCostBoundUB oC sC qC c ≤ U ∧ compHasListMOrFold c = false ∧ compSimpleOvh c ≤ Ovh ∧
+    c.queries w (fun _ => 0) ≤ Q ∧ c.queries (fun _ => 20) sO ≤ QO
+
+private lemma genUpToC_tight {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
     {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T} {Γ}
-    {sC : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ}
-    {qC : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ}
+    {sC sO : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ}
+    {qC w : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ}
     (hsMK : sC (Sum.inr (UniformSamplerTag.base false)) ≤ 10)
     (hsCK : sC (Sum.inr (UniformSamplerTag.base true)) ≤ 10)
+    (hsO : ∀ u, sO (Sum.inr u) ≤ 20)
     {jPos qR : ℕ} (hj : jPos ≤ qR + 25002)
     (i : Expr _ Γ .nat) (s : Expr _ Γ stTy) :
-    compCostBoundUB hybOpCU sC qC
+    HybTight hybOpCU sC sO qC w
       (genUpToC (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps jPos i s) ≤
-      exprCostBoundUB hybOpCU i + exprCostBoundUB hybOpCU s + 23000000 + 2 * qR := by
+        maxForwardJumps jPos i s)
+      (exprCostBoundUB hybOpCU i + exprCostBoundUB hybOpCU s + 23000000 + 2 * qR)
+      600000 0 1000100 := by
   have hbJ := bits_le_qR_add_15 hj
   have hb1 : bits 1 = 1 := rfl
-  have hstep : ∀ {Δ}, compCostBoundUB hybOpCU sC qC
+  have hmfj : maxForwardJumps = 25000 := rfl
+  have hstep : ∀ {Δ}, HybTight hybOpCU sC sO qC w
       (genStepKcBody (I₀ := I₀) (Γ := Δ)
-        (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1) ≤ 900 := by
+        (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1) 900 20 0 40 := by
     intro Δ
+    have h1 := hsO (.base false); have h2 := hsO (.base true)
     dsimp only [genStepKcBody, appendKcE, prgGenE, Ops.sum,
       CryptoGames.PRG.Costed.prgOps, CryptoGames.OTCCA.Costed.otccaOps, Iface.withSamp]
     unfold_hyb_vars
-    dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
+    dsimp only [HybTight, compCostBoundUB, exprCostBoundUB, hybOpCU,
+      compHasListMOrFold, compSimpleOvh, Comp.queries]
     simp only [hb1]
-    omega
-  have hmfj : maxForwardJumps = 25000 := rfl
-  dsimp only [genUpToC, genUpToBody, withKcE, hsNKeys, hsKeysT, callC]
+    exact ⟨by omega, rfl, by omega, by omega, by omega⟩
+  dsimp only [HybTight, genUpToC, genUpToBody, withKcE, hsNKeys, hsKeysT, callC]
   generalize hbs : genStepKcBody (I₀ := I₀)
     (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 (Γ := _) = bs
-  have hstep' : compCostBoundUB hybOpCU sC qC bs ≤ 900 := by rw [← hbs]; exact hstep
+  have ⟨hsU, hsS, hsOvh, hsQ0, hsQO⟩ : HybTight hybOpCU sC sO qC w bs 900 20 0 40 := by
+    rw [← hbs]; exact hstep
   unfold_hyb_vars
-  dsimp only [compCostBoundUB, exprCostBoundUB]
-  simp only [hmfj]
-  omega
+  dsimp only [compCostBoundUB, exprCostBoundUB, compHasListMOrFold, compSimpleOvh, Comp.queries]
+  simp only [hmfj, hsS]
+  generalize compCostBoundUB hybOpCU sC qC bs = ubs at hsU ⊢
+  generalize compSimpleOvh bs = obs at hsOvh ⊢
+  generalize bs.queries w (fun _ => 0) = qbs at hsQ0 ⊢
+  generalize bs.queries (fun _ => 20) sO = qbsO at hsQO ⊢
+  exact ⟨by omega, rfl, by omega, by omega, by omega⟩
 
-private lemma genUpToC_simple_and_ovh {Pt : Type} [DecidableEq Pt]
+private lemma decIdxBody_tight {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
     {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T} {Γ}
-    (jPos : ℕ) (i : Expr _ Γ .nat) (s : Expr _ Γ stTy) :
-    compHasListMOrFold
-      (genUpToC (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps jPos i s) = false ∧
-    compSimpleOvh
-      (genUpToC (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps jPos i s) ≤ 600000 := by
-  have hmfj : maxForwardJumps = 25000 := rfl
-  refine ⟨rfl, ?_⟩
-  dsimp only [genUpToC, genUpToBody, genStepKcBody, callC, compSimpleOvh]
-  simp only [hmfj]
-  omega
-
-private lemma genUpToC_queries_zero {Pt : Type} [DecidableEq Pt]
-    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T} {Γ}
-    (w : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ)
-    {sO : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ}
-    (hsO : ∀ u, sO (Sum.inr u) ≤ 20)
-    (jPos : ℕ) (i : Expr _ Γ .nat) (s : Expr _ Γ stTy) :
-    (genUpToC (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      maxForwardJumps jPos i s).queries w (fun _ => 0) = 0 ∧
-    (genUpToC (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      maxForwardJumps jPos i s).queries (fun _ => 20) sO ≤ 1000100 := by
-  have hmfj : maxForwardJumps = 25000 := rfl
-  have hstep0 : ∀ {Δ},
-      (genStepKcBody (I₀ := I₀) (Γ := Δ)
-        (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1).queries
-        w (fun _ => 0) = 0 := by
-    intro Δ; dsimp only [genStepKcBody, Comp.queries]; omega
-  have hstepO : ∀ {Δ},
-      (genStepKcBody (I₀ := I₀) (Γ := Δ)
-        (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1).queries
-        (fun _ => 20) sO ≤ 40 := by
-    intro Δ
-    have h1 := hsO (.base false)
-    have h2 := hsO (.base true)
-    dsimp only [genStepKcBody, Iface.withSamp, Comp.queries]
-    omega
-  dsimp only [genUpToC, genUpToBody, callC, Comp.queries]
-  generalize hbs : genStepKcBody (I₀ := I₀)
-    (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 (Γ := _) = bs
-  have hs0 : bs.queries w (fun _ => 0) = 0 := by rw [← hbs]; exact hstep0
-  have hs1 : bs.queries (fun _ => 20) sO ≤ 40 := by rw [← hbs]; exact hstepO
-  rw [hs0, hmfj]
-  refine ⟨rfl, ?_⟩
-  generalize bs.queries (fun _ => 20) sO = bq at hs1 ⊢
-  omega
-
-private lemma decIdxBody_tight_ub_le {Pt : Type} [DecidableEq Pt]
-    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T} {Γ}
-    {sC : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ}
-    {qC : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ}
+    {sC sO : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ}
+    {qC w : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ}
     {mSlot qR : ℕ} (hm : mSlot ≤ qR + 25002)
     (specialDec : Option (∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSampR Pt ℓ)) Δ _))
     (hDec : optPred specialDec (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compCostBoundUB hybOpCU sC qC (f x) ≤ exprCostBoundUB hybOpCU x + 70000)) :
-    compCostBoundUB hybOpCU sC qC
+      HybTight hybOpCU sC sO qC w (f x) (exprCostBoundUB hybOpCU x + 70000) 20 1 20)) :
+    HybTight hybOpCU sC sO qC w
       (decIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
         (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot specialDec
-        (Γ := Γ)) ≤ 600000 + 2 * qR := by
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
+        (Γ := Γ)) (600000 + 2 * qR) 60 1 20 := by
+  have hb0 : bits 0 = 1 := rfl; have hb1 : bits 1 = 1 := rfl
   have hbM := bits_le_qR_add_15 hm
-  dsimp only [decIdxBody, hsKeysT, isCompromisedE, isCompromisedBody, hsCorrAt, aeadDecE, callE]
+  dsimp only [HybTight, decIdxBody, hsKeysT, isCompromisedE, isCompromisedBody, hsCorrAt, aeadDecE, callE]
   cases specialDec with
   | none =>
     unfold_hyb_vars
-    dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
-    simp only [hb0, hb1]; omega
+    dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU,
+      compHasListMOrFold, compSimpleOvh, Comp.queries]
+    simp only [hb0, hb1]
+    exact ⟨by omega, rfl, by omega, by omega, by omega⟩
   | some sD =>
-    have hs := hDec (Δ := .prod (.prod (.opt (CryptoGames.FSAEAD.Costed.bt .msg))
+    have ⟨hsU, hsS, hsOvh, hsQ, hsQO⟩ := hDec (Δ := .prod (.prod (.opt (CryptoGames.FSAEAD.Costed.bt .msg))
       (.prod .nat (.prod (CryptoGames.FSAEAD.Costed.bt .ad)
         (CryptoGames.FSAEAD.Costed.bt .ct)))) hsTy :: Γ)
       (.pair (.pair (.fst (.snd (.fst .v0))) (.fst (.snd (.snd (.fst .v0)))))
         (.snd (.snd (.snd (.fst .v0)))))
-    dsimp only [Expr.v0, exprCostBoundUB] at hs
+    dsimp only [Expr.v0, exprCostBoundUB] at hsU hsS hsOvh hsQ hsQO
     unfold_hyb_vars
-    dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
-    simp only [hb0, hb1]
-    generalize hsdx : compCostBoundUB hybOpCU sC qC (sD _) = sdx at hs ⊢
-    omega
+    dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU,
+      compHasListMOrFold, compSimpleOvh, Comp.queries]
+    simp only [hb0, hb1, hsS]
+    generalize compCostBoundUB hybOpCU sC qC (sD _) = sdx at hsU ⊢
+    generalize compSimpleOvh (sD _) = so at hsOvh ⊢
+    generalize (sD _).queries w (fun _ => 0) = sq at hsQ ⊢
+    generalize (sD _).queries (fun _ => 20) sO = sqO at hsQO ⊢
+    exact ⟨by omega, by simp, by omega, by omega, by omega⟩
 
-private lemma encIdxBody_tight_ub_le {Pt : Type} [DecidableEq Pt]
+private lemma encIdxBody_tight {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
     {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T} {Γ}
-    {sC : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ}
-    {qC : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ}
+    {sC sO : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ}
+    {qC w : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ}
     {mSlot qR : ℕ} (hm : mSlot ≤ qR + 25002)
     (sampleIdeal : ∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSampR Pt ℓ)) Δ _)
     (specialEnc : Option (∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSampR Pt ℓ)) Δ _))
     (hId : ∀ {Δ} (ia : Expr _ Δ _),
-      compCostBoundUB hybOpCU sC qC (sampleIdeal ia) ≤ exprCostBoundUB hybOpCU ia + 3000000)
+      HybTight hybOpCU sC sO qC w (sampleIdeal ia) (exprCostBoundUB hybOpCU ia + 3000000) 20 0 500100)
     (hEnc : optPred specialEnc (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compCostBoundUB hybOpCU sC qC (f x) ≤ 2 * exprCostBoundUB hybOpCU x + 3100000)) :
-    compCostBoundUB hybOpCU sC qC
+      HybTight hybOpCU sC sO qC w (f x) (2 * exprCostBoundUB hybOpCU x + 3100000) 30 1 500120)) :
+    HybTight hybOpCU sC sO qC w
       (encIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
         (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot
-        sampleIdeal specialEnc (Γ := Γ)) ≤ 12000000 + 2 * qR := by
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
+        sampleIdeal specialEnc (Γ := Γ)) (12000000 + 2 * qR) 80 1 1000300 := by
+  have hb0 : bits 0 = 1 := rfl; have hb1 : bits 1 = 1 := rfl
   have hbM := bits_le_qR_add_15 hm
   let Δ0 : List (Ty (HSigR Pt ℓ)) :=
     .prod (.prod .nat (.prod (CryptoGames.FSAEAD.Costed.bt .ad)
       (CryptoGames.FSAEAD.Costed.bt .msg))) hsTy :: Γ
-  have hi1 := hId (Δ := Δ0) (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0))))
-  dsimp only [Δ0, encIdxBody, hsKeysT, isCompromisedE, isCompromisedBody, hsCorrAt,
-    aeadEncE, callE, Expr.v0, exprCostBoundUB] at hi1 ⊢
+  have ⟨hiU, hiS, hiO, hiQ, hiQO⟩ := hId (Δ := Δ0) (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0))))
+  dsimp only [Δ0, HybTight, encIdxBody, hsKeysT, isCompromisedE, isCompromisedBody, hsCorrAt,
+    aeadEncE, callE, Expr.v0, exprCostBoundUB] at hiU hiS hiO hiQ hiQO ⊢
   cases specialEnc with
   | none =>
     unfold_hyb_vars
-    dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
-    generalize hidx : compCostBoundUB hybOpCU sC qC (sampleIdeal _) = idx at hi1 ⊢
-    simp only [hb0, hb1]; omega
+    dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU,
+      compHasListMOrFold, compSimpleOvh, Comp.queries]
+    simp only [hb0, hb1, hiS]
+    generalize compCostBoundUB hybOpCU sC qC (sampleIdeal _) = idx at hiU ⊢
+    generalize compSimpleOvh (sampleIdeal _) = io at hiO ⊢
+    generalize (sampleIdeal _).queries w (fun _ => 0) = iq at hiQ ⊢
+    generalize (sampleIdeal _).queries (fun _ => 20) sO = iqO at hiQO ⊢
+    exact ⟨by omega, by simp, by omega, by omega, by omega⟩
   | some sE =>
-    have hs := hEnc (Δ := Δ0) (.pair (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0))))
-      (.snd (.snd (.fst .v0))))
-    dsimp only [Δ0, Expr.v0, exprCostBoundUB] at hs
+    have ⟨hsU, hsS, hsOvh, hsQ, hsQO⟩ := hEnc (Δ := Δ0)
+      (.pair (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0)))) (.snd (.snd (.fst .v0))))
+    dsimp only [Δ0, Expr.v0, exprCostBoundUB] at hsU hsS hsOvh hsQ hsQO
     unfold_hyb_vars
-    dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
-    generalize hidx : compCostBoundUB hybOpCU sC qC (sampleIdeal _) = idx at hi1 ⊢
-    generalize hsex : compCostBoundUB hybOpCU sC qC (sE _) = sex at hs ⊢
-    simp only [hb0, hb1]; omega
+    dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU,
+      compHasListMOrFold, compSimpleOvh, Comp.queries]
+    simp only [hb0, hb1, hiS, hsS]
+    generalize compCostBoundUB hybOpCU sC qC (sampleIdeal _) = idx at hiU ⊢
+    generalize compSimpleOvh (sampleIdeal _) = io at hiO ⊢
+    generalize (sampleIdeal _).queries w (fun _ => 0) = iq at hiQ ⊢
+    generalize (sampleIdeal _).queries (fun _ => 20) sO = iqO at hiQO ⊢
+    generalize compCostBoundUB hybOpCU sC qC (sE _) = sex at hsU ⊢
+    generalize compSimpleOvh (sE _) = so at hsOvh ⊢
+    generalize (sE _).queries w (fun _ => 0) = sq at hsQ ⊢
+    generalize (sE _).queries (fun _ => 20) sO = sqO at hsQO ⊢
+    exact ⟨by omega, by simp, by omega, by omega, by omega⟩
 
-private lemma receiveBody_tight_ub_le {Pt : Type} [DecidableEq Pt]
+private lemma receiveBody_tight {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
     {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T} {Γ}
-    {sC : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ}
-    {qC : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ}
+    {sC sO : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ}
+    {qC w : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ}
     (hsMK : sC (Sum.inr (UniformSamplerTag.base false)) ≤ 10)
     (hsCK : sC (Sum.inr (UniformSamplerTag.base true)) ≤ 10)
+    (hsO : ∀ u, sO (Sum.inr u) ≤ 20)
     {jPos mSlot qR : ℕ} (hj : jPos ≤ qR + 25002) (hm : mSlot ≤ qR + 25002) (la : Bool)
     (specialDec : Option (∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSampR Pt ℓ)) Δ _))
     (hDec : optPred specialDec (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compCostBoundUB hybOpCU sC qC (f x) ≤ exprCostBoundUB hybOpCU x + 70000)) :
-    compCostBoundUB hybOpCU sC qC
+      HybTight hybOpCU sC sO qC w (f x) (exprCostBoundUB hybOpCU x + 70000) 20 1 20)) :
+    HybTight hybOpCU sC sO qC w
       (receiveBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps jPos mSlot la specialDec (Γ := Γ)) ≤ 28000000 + 10 * qR := by
+        maxForwardJumps jPos mSlot la specialDec (Γ := Γ)) (28000000 + 10 * qR) 700000 1 1000200 := by
   have hmfj : maxForwardJumps = 25000 := rfl
   have hb1 : bits 1 = 1 := rfl
   have hbS : bits 25000 ≤ 16 := Computational.Proofs.ReductionDsl.FsAtomicBounds.bits_25000_le
-  dsimp only [receiveBody, skippedContainsE, skippedRemoveE, skippedRemoveBody, withSkippedE,
+  dsimp only [HybTight, receiveBody, skippedContainsE, skippedRemoveE, skippedRemoveBody, withSkippedE,
     isCompromisedE, isCompromisedBody, prependNewSkippedBody,
     orE, hsLastSent, hsCorrAt, hsRecvIdx, hsSkipped, callE, callC]
-  generalize hgc :
-    genUpToC (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      maxForwardJumps jPos _ _ = gc
-  have hg' : compCostBoundUB hybOpCU sC qC gc ≤ 23000050 + 2 * qR := by
-    rw [← hgc]
-    refine (genUpToC_tight_ub_le (I₀ := I₀) (sC := sC) (qC := qC) C ℓ encT idOf hsMK hsCK hj _ _).trans ?_
-    unfold_hyb_vars; dsimp only [Expr.v0, exprCostBoundUB]; omega
-  unfold_hyb_vars
-  dsimp only [Expr.v0, compCostBoundUB, exprCostBoundUB]
-  generalize hd1x : compCostBoundUB hybOpCU sC qC
-    (decIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
-      (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot specialDec
-      (Γ := stTy :: _)) = d1x
-  have hd1 : d1x ≤ 600000 + 2 * qR := by
-    rw [← hd1x]; exact decIdxBody_tight_ub_le C ℓ encT idOf hm specialDec hDec
-  generalize hd2x : compCostBoundUB hybOpCU sC qC
-    (decIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
-      (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot specialDec
-      (Γ := _)) = d2x
-  have hd2 : d2x ≤ 600000 + 2 * qR := by
-    rw [← hd2x]; exact decIdxBody_tight_ub_le C ℓ encT idOf hm specialDec hDec
-  simp only [hmfj, hb1, Nat.reduceAdd]
-  omega
-
-
-private lemma decIdxBody_simple_and_queries {Pt : Type} [DecidableEq Pt]
-    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T} {Γ}
-    (w : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ)
-    (sO : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ) (mSlot : ℕ)
-    (specialDec : Option (∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSampR Pt ℓ)) Δ _))
-    (hDec : optPred specialDec (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compHasListMOrFold (f x) = false ∧ compSimpleOvh (f x) ≤ 20 ∧
-      (f x).queries w (fun _ => 0) ≤ 1 ∧ (f x).queries (fun _ => 20) sO ≤ 20)) :
-    compHasListMOrFold
-      (decIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
-        (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot specialDec
-        (Γ := Γ)) = false ∧
-    compSimpleOvh
-      (decIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
-        (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot specialDec
-        (Γ := Γ)) ≤ 60 ∧
-    (decIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
-      (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot specialDec
-      (Γ := Γ)).queries w (fun _ => 0) ≤ 1 ∧
-    (decIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
-      (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot specialDec
-      (Γ := Γ)).queries (fun _ => 20) sO ≤ 20 := by
-  dsimp only [decIdxBody]
-  cases specialDec with
-  | none => refine ⟨rfl, ?_, ?_, ?_⟩ <;> (dsimp only [compSimpleOvh, Comp.queries]; omega)
-  | some sD =>
-    have ⟨hs1, hs2, hs3, hs4⟩ := hDec (Δ := .prod (.prod (.opt (CryptoGames.FSAEAD.Costed.bt .msg))
-      (.prod .nat (.prod (CryptoGames.FSAEAD.Costed.bt .ad)
-        (CryptoGames.FSAEAD.Costed.bt .ct)))) hsTy :: Γ)
-      (.pair (.pair (.fst (.snd (.fst .v0))) (.fst (.snd (.snd (.fst .v0)))))
-        (.snd (.snd (.snd (.fst .v0)))))
-    dsimp only [compHasListMOrFold, compSimpleOvh, Comp.queries]
-    simp only [hs1]
-    generalize compSimpleOvh (sD _) = so at hs2 ⊢
-    generalize (sD _).queries w (fun _ => 0) = sq at hs3 ⊢
-    generalize (sD _).queries (fun _ => 20) sO = sqO at hs4 ⊢
-    refine ⟨by simp, by omega, by omega, by omega⟩
-
-private lemma encIdxBody_simple_and_queries {Pt : Type} [DecidableEq Pt]
-    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T} {Γ}
-    (w : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ)
-    (sO : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ) (mSlot : ℕ)
-    (sampleIdeal : ∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSampR Pt ℓ)) Δ _)
-    (specialEnc : Option (∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSampR Pt ℓ)) Δ _))
-    (hId : ∀ {Δ} (ia : Expr _ Δ _),
-      compHasListMOrFold (sampleIdeal ia) = false ∧ compSimpleOvh (sampleIdeal ia) ≤ 20 ∧
-      (sampleIdeal ia).queries w (fun _ => 0) = 0 ∧
-      (sampleIdeal ia).queries (fun _ => 20) sO ≤ 500100)
-    (hEnc : optPred specialEnc (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compHasListMOrFold (f x) = false ∧ compSimpleOvh (f x) ≤ 30 ∧
-      (f x).queries w (fun _ => 0) ≤ 1 ∧ (f x).queries (fun _ => 20) sO ≤ 500120)) :
-    compHasListMOrFold
-      (encIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
-        (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot
-        sampleIdeal specialEnc (Γ := Γ)) = false ∧
-    compSimpleOvh
-      (encIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
-        (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot
-        sampleIdeal specialEnc (Γ := Γ)) ≤ 80 ∧
-    (encIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
-      (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot
-      sampleIdeal specialEnc (Γ := Γ)).queries w (fun _ => 0) ≤ 1 ∧
-    (encIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
-      (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot
-      sampleIdeal specialEnc (Γ := Γ)).queries (fun _ => 20) sO ≤ 1000300 := by
-  let Δ0 : List (Ty (HSigR Pt ℓ)) :=
-    .prod (.prod .nat (.prod (CryptoGames.FSAEAD.Costed.bt .ad)
-      (CryptoGames.FSAEAD.Costed.bt .msg))) hsTy :: Γ
-  have ⟨hi1, hi2, hi3, hi4⟩ := hId (Δ := Δ0) (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0))))
-  dsimp only [Δ0, encIdxBody] at hi1 hi2 hi3 hi4 ⊢
-  cases specialEnc with
-  | none =>
-    dsimp only [compHasListMOrFold, compSimpleOvh, Comp.queries]
-    simp only [hi1, hi3]
-    generalize compSimpleOvh (sampleIdeal _) = io at hi2 ⊢
-    generalize (sampleIdeal _).queries (fun _ => 20) sO = iqO at hi4 ⊢
-    refine ⟨by simp, by omega, by omega, by omega⟩
-  | some sE =>
-    have ⟨hs1, hs2, hs3, hs4⟩ := hEnc (Δ := Δ0)
-      (.pair (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0)))) (.snd (.snd (.fst .v0))))
-    dsimp only [Δ0, compHasListMOrFold, compSimpleOvh, Comp.queries] at hs1 hs2 hs3 hs4 ⊢
-    simp only [hi1, hi3, hs1]
-    generalize compSimpleOvh (sampleIdeal _) = io at hi2 ⊢
-    generalize (sampleIdeal _).queries (fun _ => 20) sO = iqO at hi4 ⊢
-    generalize compSimpleOvh (sE _) = so at hs2 ⊢
-    generalize (sE _).queries w (fun _ => 0) = sq at hs3 ⊢
-    generalize (sE _).queries (fun _ => 20) sO = sqO at hs4 ⊢
-    refine ⟨by simp, by omega, by omega, by omega⟩
-
-private lemma receiveBody_simple_and_queries {Pt : Type} [DecidableEq Pt]
-    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T} {Γ}
-    (w : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ)
-    {sO : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ}
-    (hsO : ∀ u, sO (Sum.inr u) ≤ 20)
-    (jPos mSlot : ℕ) (la : Bool)
-    (specialDec : Option (∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSampR Pt ℓ)) Δ _))
-    (hDec : optPred specialDec (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compHasListMOrFold (f x) = false ∧ compSimpleOvh (f x) ≤ 20 ∧
-      (f x).queries w (fun _ => 0) ≤ 1 ∧ (f x).queries (fun _ => 20) sO ≤ 20)) :
-    compHasListMOrFold
-      (receiveBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps jPos mSlot la specialDec (Γ := Γ)) = false ∧
-    compSimpleOvh
-      (receiveBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps jPos mSlot la specialDec (Γ := Γ)) ≤ 700000 ∧
-    (receiveBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      maxForwardJumps jPos mSlot la specialDec (Γ := Γ)).queries w (fun _ => 0) ≤ 1 ∧
-    (receiveBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      maxForwardJumps jPos mSlot la specialDec (Γ := Γ)).queries (fun _ => 20) sO ≤ 1000200 := by
-  have hmfj : maxForwardJumps = 25000 := rfl
-  dsimp only [receiveBody, prependNewSkippedBody, callC]
   generalize hgc : genUpToC (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf)
     (lChainPRG C.F) 1 1 maxForwardJumps jPos _ _ = gc
-  have ⟨hg1, hg2⟩ : compHasListMOrFold gc = false ∧ compSimpleOvh gc ≤ 600000 := by
-    rw [← hgc]; exact genUpToC_simple_and_ovh C ℓ encT idOf jPos _ _
-  have ⟨hg3, hg4⟩ : gc.queries w (fun _ => 0) = 0 ∧ gc.queries (fun _ => 20) sO ≤ 1000100 := by
-    rw [← hgc]; exact genUpToC_queries_zero C ℓ encT idOf w hsO jPos _ _
+  have ⟨hgU, hgS, hgO, hgQ, hgQO⟩ : HybTight hybOpCU sC sO qC w gc (23000050 + 2 * qR) 600000 0 1000100 := by
+    rw [← hgc]
+    refine And.imp_left (fun hU => hU.trans ?_) (genUpToC_tight C ℓ encT idOf hsMK hsCK hsO hj _ _)
+    unfold_hyb_vars; dsimp only [Expr.v0, exprCostBoundUB]; omega
   generalize hd1 : decIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
     (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot specialDec
     (Γ := stTy :: _) = d1
-  have ⟨hd1a, hd1b, hd1c, hd1d⟩ : compHasListMOrFold d1 = false ∧ compSimpleOvh d1 ≤ 60 ∧
-      d1.queries w (fun _ => 0) ≤ 1 ∧ d1.queries (fun _ => 20) sO ≤ 20 := by
-    rw [← hd1]; exact decIdxBody_simple_and_queries C ℓ encT idOf w sO mSlot specialDec hDec
+  have ⟨hd1U, hd1S, hd1O, hd1Q, hd1QO⟩ : HybTight hybOpCU sC sO qC w d1 (600000 + 2 * qR) 60 1 20 := by
+    rw [← hd1]; exact decIdxBody_tight C ℓ encT idOf hm specialDec hDec
   generalize hd2 : decIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
     (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot specialDec
     (Γ := _) = d2
-  have ⟨hd2a, hd2b, hd2c, hd2d⟩ : compHasListMOrFold d2 = false ∧ compSimpleOvh d2 ≤ 60 ∧
-      d2.queries w (fun _ => 0) ≤ 1 ∧ d2.queries (fun _ => 20) sO ≤ 20 := by
-    rw [← hd2]; exact decIdxBody_simple_and_queries C ℓ encT idOf w sO mSlot specialDec hDec
-  dsimp only [compHasListMOrFold, compSimpleOvh, Comp.queries]
-  generalize compSimpleOvh gc = ogc at hg2 ⊢
-  generalize compSimpleOvh d1 = od1 at hd1b ⊢
-  generalize compSimpleOvh d2 = od2 at hd2b ⊢
-  generalize d1.queries w (fun _ => 0) = qd1 at hd1c ⊢
-  generalize d2.queries w (fun _ => 0) = qd2 at hd2c ⊢
-  generalize gc.queries (fun _ => 20) sO = qgcO at hg4 ⊢
-  generalize d1.queries (fun _ => 20) sO = qd1O at hd1d ⊢
-  generalize d2.queries (fun _ => 20) sO = qd2O at hd2d ⊢
-  refine ⟨by simp [hg1, hd1a, hd2a], ?_, ?_, ?_⟩
-  · clear *- hmfj hg2 hd1b hd2b; rw [hmfj]; omega
-  · rw [hg3]; clear *- hd1c hd2c; simp only [Nat.mul_zero]; omega
-  · clear *- hg4 hd1d hd2d; simp only [Nat.mul_zero]; omega
+  have ⟨hd2U, hd2S, hd2O, hd2Q, hd2QO⟩ : HybTight hybOpCU sC sO qC w d2 (600000 + 2 * qR) 60 1 20 := by
+    rw [← hd2]; exact decIdxBody_tight C ℓ encT idOf hm specialDec hDec
+  unfold_hyb_vars
+  dsimp only [Expr.v0, compCostBoundUB, exprCostBoundUB, compHasListMOrFold, compSimpleOvh, Comp.queries]
+  generalize compCostBoundUB hybOpCU sC qC gc = ugc at hgU ⊢
+  generalize compCostBoundUB hybOpCU sC qC d1 = ud1 at hd1U ⊢
+  generalize compCostBoundUB hybOpCU sC qC d2 = ud2 at hd2U ⊢
+  generalize compSimpleOvh gc = ogc at hgO ⊢
+  generalize compSimpleOvh d1 = od1 at hd1O ⊢
+  generalize compSimpleOvh d2 = od2 at hd2O ⊢
+  generalize gc.queries w (fun _ => 0) = qgc at hgQ ⊢
+  generalize d1.queries w (fun _ => 0) = qd1 at hd1Q ⊢
+  generalize d2.queries w (fun _ => 0) = qd2 at hd2Q ⊢
+  generalize gc.queries (fun _ => 20) sO = qgcO at hgQO ⊢
+  generalize d1.queries (fun _ => 20) sO = qd1O at hd1QO ⊢
+  generalize d2.queries (fun _ => 20) sO = qd2O at hd2QO ⊢
+  simp only [hmfj, hb1, hgS, hd1S, hd2S, Nat.reduceAdd]
+  exact ⟨by clear *- hgU hd1U hd2U hbS; omega, by simp,
+    by clear *- hgO hd1O hd2O; omega, by clear *- hgQ hd1Q hd2Q; omega,
+    by clear *- hgQO hd1QO hd2QO; omega⟩
 
-
-private lemma transmitBody_tight {Pt : Type} [DecidableEq Pt]
+private lemma transmitOrChallenge_tight {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T} {Γ}
+    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T}
     {sC sO : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ}
     {qC w : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ}
     (hsMK : sC (Sum.inr (UniformSamplerTag.base false)) ≤ 10)
@@ -820,152 +640,46 @@ private lemma transmitBody_tight {Pt : Type} [DecidableEq Pt]
     (sampleIdeal : ∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSampR Pt ℓ)) Δ _)
     (specialEnc : Option (∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSampR Pt ℓ)) Δ _))
     (hId : ∀ {Δ} (ia : Expr _ Δ _),
-      compCostBoundUB hybOpCU sC qC (sampleIdeal ia) ≤ exprCostBoundUB hybOpCU ia + 3000000 ∧
-      compHasListMOrFold (sampleIdeal ia) = false ∧ compSimpleOvh (sampleIdeal ia) ≤ 20 ∧
-      (sampleIdeal ia).queries w (fun _ => 0) = 0 ∧
-      (sampleIdeal ia).queries (fun _ => 20) sO ≤ 500100)
+      HybTight hybOpCU sC sO qC w (sampleIdeal ia) (exprCostBoundUB hybOpCU ia + 3000000) 20 0 500100)
     (hEnc : optPred specialEnc (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compCostBoundUB hybOpCU sC qC (f x) ≤ 2 * exprCostBoundUB hybOpCU x + 3100000 ∧
-      compHasListMOrFold (f x) = false ∧ compSimpleOvh (f x) ≤ 30 ∧
-      (f x).queries w (fun _ => 0) ≤ 1 ∧ (f x).queries (fun _ => 20) sO ≤ 500120)) :
-    compCostBoundUB hybOpCU sC qC
+      HybTight hybOpCU sC sO qC w (f x) (2 * exprCostBoundUB hybOpCU x + 3100000) 30 1 500120)) :
+    (∀ {Γ}, HybTight hybOpCU sC sO qC w
       (transmitBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps jPos mSlot sampleIdeal specialEnc (Γ := Γ)) ≤ 35500000 + 10 * qR ∧
-    compHasListMOrFold
-      (transmitBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps jPos mSlot sampleIdeal specialEnc (Γ := Γ)) = false ∧
-    compSimpleOvh
-      (transmitBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps jPos mSlot sampleIdeal specialEnc (Γ := Γ)) ≤ 650000 ∧
-    (transmitBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      maxForwardJumps jPos mSlot sampleIdeal specialEnc (Γ := Γ)).queries w (fun _ => 0) ≤ 1 ∧
-    (transmitBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      maxForwardJumps jPos mSlot sampleIdeal specialEnc (Γ := Γ)).queries (fun _ => 20) sO ≤ 2000500 := by
+        maxForwardJumps jPos mSlot sampleIdeal specialEnc (Γ := Γ)) (35500000 + 10 * qR) 650000 1 2000500) ∧
+    (∀ {Γ}, HybTight hybOpCU sC sO qC w
+      (challengeBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
+        maxForwardJumps jPos mSlot sampleIdeal specialEnc (Γ := Γ)) (35500000 + 10 * qR) 650000 1 2000500) := by
   have hb1 : bits 1 = 1 := rfl
-  have hEnc1 : optPred specialEnc (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compCostBoundUB hybOpCU sC qC (f x) ≤ 2 * exprCostBoundUB hybOpCU x + 3100000) := by
-    cases specialEnc with | none => trivial | some f => exact fun x => (hEnc x).1
-  have hEnc2 : optPred specialEnc (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compHasListMOrFold (f x) = false ∧ compSimpleOvh (f x) ≤ 30 ∧
-      (f x).queries w (fun _ => 0) ≤ 1 ∧ (f x).queries (fun _ => 20) sO ≤ 500120) := by
-    cases specialEnc with | none => trivial | some f => exact fun x => (hEnc x).2
-  dsimp only [transmitBody, mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf,
-    hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
-  generalize hgc : genUpToC (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf)
-    (lChainPRG C.F) 1 1 maxForwardJumps jPos _ _ = gc
-  have hgU : compCostBoundUB hybOpCU sC qC gc ≤ 23000050 + 2 * qR := by
-    rw [← hgc]
-    refine (genUpToC_tight_ub_le C ℓ encT idOf hsMK hsCK hj _ _).trans ?_
-    unfold_hyb_vars; dsimp only [Expr.v0, hsLastSent, exprCostBoundUB]; simp only [hb1]; omega
-  have ⟨hgS, hgO⟩ : compHasListMOrFold gc = false ∧ compSimpleOvh gc ≤ 600000 := by
-    rw [← hgc]; exact genUpToC_simple_and_ovh C ℓ encT idOf jPos _ _
-  have ⟨hgQ, hgQO⟩ : gc.queries w (fun _ => 0) = 0 ∧ gc.queries (fun _ => 20) sO ≤ 1000100 := by
-    rw [← hgc]; exact genUpToC_queries_zero C ℓ encT idOf w hsO jPos _ _
-  generalize hex : encIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
-    (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot sampleIdeal
-    specialEnc (Γ := _) = ex
-  have heU : compCostBoundUB hybOpCU sC qC ex ≤ 12000000 + 2 * qR := by
-    rw [← hex]
-    exact encIdxBody_tight_ub_le C ℓ encT idOf hm sampleIdeal specialEnc (fun ia => (hId ia).1) hEnc1
-  have ⟨heS, heO, heQ, heQO⟩ : compHasListMOrFold ex = false ∧ compSimpleOvh ex ≤ 80 ∧
-      ex.queries w (fun _ => 0) ≤ 1 ∧ ex.queries (fun _ => 20) sO ≤ 1000300 := by
-    rw [← hex]
-    exact encIdxBody_simple_and_queries C ℓ encT idOf w sO mSlot sampleIdeal specialEnc
-      (fun ia => (hId ia).2) hEnc2
-  unfold_hyb_vars
-  dsimp only [Expr.v0, hsLastSent, compCostBoundUB, exprCostBoundUB,
-    compHasListMOrFold, compSimpleOvh, Comp.queries]
-  rw [hgQ]
-  simp only [hb1, hgS, heS]
-  generalize compCostBoundUB hybOpCU sC qC gc = ugc at hgU ⊢
-  generalize compCostBoundUB hybOpCU sC qC ex = uex at heU ⊢
-  generalize compSimpleOvh gc = ogc at hgO ⊢
-  generalize compSimpleOvh ex = oex at heO ⊢
-  generalize ex.queries w (fun _ => 0) = qex at heQ ⊢
-  generalize gc.queries (fun _ => 20) sO = qgcO at hgQO ⊢
-  generalize ex.queries (fun _ => 20) sO = qexO at heQO ⊢
-  clear hgc hex hId hEnc hEnc1 hEnc2 hsO
-  refine ⟨by omega, by simp, by omega, by omega, by omega⟩
-
-private lemma challengeBody_tight {Pt : Type} [DecidableEq Pt]
-    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T} {Γ}
-    {sC sO : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ}
-    {qC w : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ}
-    (hsMK : sC (Sum.inr (UniformSamplerTag.base false)) ≤ 10)
-    (hsCK : sC (Sum.inr (UniformSamplerTag.base true)) ≤ 10)
-    (hsO : ∀ u, sO (Sum.inr u) ≤ 20)
-    {jPos mSlot qR : ℕ} (hj : jPos ≤ qR + 25002) (hm : mSlot ≤ qR + 25002)
-    (sampleIdeal : ∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSampR Pt ℓ)) Δ _)
-    (specialEnc : Option (∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSampR Pt ℓ)) Δ _))
-    (hId : ∀ {Δ} (ia : Expr _ Δ _),
-      compCostBoundUB hybOpCU sC qC (sampleIdeal ia) ≤ exprCostBoundUB hybOpCU ia + 3000000 ∧
-      compHasListMOrFold (sampleIdeal ia) = false ∧ compSimpleOvh (sampleIdeal ia) ≤ 20 ∧
-      (sampleIdeal ia).queries w (fun _ => 0) = 0 ∧
-      (sampleIdeal ia).queries (fun _ => 20) sO ≤ 500100)
-    (hEnc : optPred specialEnc (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compCostBoundUB hybOpCU sC qC (f x) ≤ 2 * exprCostBoundUB hybOpCU x + 3100000 ∧
-      compHasListMOrFold (f x) = false ∧ compSimpleOvh (f x) ≤ 30 ∧
-      (f x).queries w (fun _ => 0) ≤ 1 ∧ (f x).queries (fun _ => 20) sO ≤ 500120)) :
-    compCostBoundUB hybOpCU sC qC
-      (challengeBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps jPos mSlot sampleIdeal specialEnc (Γ := Γ)) ≤ 35500000 + 10 * qR ∧
-    compHasListMOrFold
-      (challengeBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps jPos mSlot sampleIdeal specialEnc (Γ := Γ)) = false ∧
-    compSimpleOvh
-      (challengeBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps jPos mSlot sampleIdeal specialEnc (Γ := Γ)) ≤ 650000 ∧
-    (challengeBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      maxForwardJumps jPos mSlot sampleIdeal specialEnc (Γ := Γ)).queries w (fun _ => 0) ≤ 1 ∧
-    (challengeBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      maxForwardJumps jPos mSlot sampleIdeal specialEnc (Γ := Γ)).queries (fun _ => 20) sO ≤ 2000500 := by
-  have hb1 : bits 1 = 1 := rfl
-  have hEnc1 : optPred specialEnc (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compCostBoundUB hybOpCU sC qC (f x) ≤ 2 * exprCostBoundUB hybOpCU x + 3100000) := by
-    cases specialEnc with | none => trivial | some f => exact fun x => (hEnc x).1
-  have hEnc2 : optPred specialEnc (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compHasListMOrFold (f x) = false ∧ compSimpleOvh (f x) ≤ 30 ∧
-      (f x).queries w (fun _ => 0) ≤ 1 ∧ (f x).queries (fun _ => 20) sO ≤ 500120) := by
-    cases specialEnc with | none => trivial | some f => exact fun x => (hEnc x).2
-  dsimp only [challengeBody, isSomeE, orE, mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded,
-    hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
-  generalize hgc : genUpToC (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf)
-    (lChainPRG C.F) 1 1 maxForwardJumps jPos _ _ = gc
-  have hgU : compCostBoundUB hybOpCU sC qC gc ≤ 23000050 + 2 * qR := by
-    rw [← hgc]
-    refine (genUpToC_tight_ub_le C ℓ encT idOf hsMK hsCK hj _ _).trans ?_
-    unfold_hyb_vars; dsimp only [Expr.v0, hsLastSent, exprCostBoundUB]; simp only [hb1]; omega
-  have ⟨hgS, hgO⟩ : compHasListMOrFold gc = false ∧ compSimpleOvh gc ≤ 600000 := by
-    rw [← hgc]; exact genUpToC_simple_and_ovh C ℓ encT idOf jPos _ _
-  have ⟨hgQ, hgQO⟩ : gc.queries w (fun _ => 0) = 0 ∧ gc.queries (fun _ => 20) sO ≤ 1000100 := by
-    rw [← hgc]; exact genUpToC_queries_zero C ℓ encT idOf w hsO jPos _ _
-  generalize hex : encIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
-    (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot sampleIdeal
-    specialEnc (Γ := _) = ex
-  have heU : compCostBoundUB hybOpCU sC qC ex ≤ 12000000 + 2 * qR := by
-    rw [← hex]
-    exact encIdxBody_tight_ub_le C ℓ encT idOf hm sampleIdeal specialEnc (fun ia => (hId ia).1) hEnc1
-  have ⟨heS, heO, heQ, heQO⟩ : compHasListMOrFold ex = false ∧ compSimpleOvh ex ≤ 80 ∧
-      ex.queries w (fun _ => 0) ≤ 1 ∧ ex.queries (fun _ => 20) sO ≤ 1000300 := by
-    rw [← hex]
-    exact encIdxBody_simple_and_queries C ℓ encT idOf w sO mSlot sampleIdeal specialEnc
-      (fun ia => (hId ia).2) hEnc2
-  unfold_hyb_vars
-  dsimp only [Expr.v0, hsLastSent, compCostBoundUB, exprCostBoundUB, hybOpCU,
-    compHasListMOrFold, compSimpleOvh, Comp.queries]
-  rw [hgQ]
-  simp only [hb1, hgS, heS]
-  generalize compCostBoundUB hybOpCU sC qC gc = ugc at hgU ⊢
-  generalize compCostBoundUB hybOpCU sC qC ex = uex at heU ⊢
-  generalize compSimpleOvh gc = ogc at hgO ⊢
-  generalize compSimpleOvh ex = oex at heO ⊢
-  generalize ex.queries w (fun _ => 0) = qex at heQ ⊢
-  generalize gc.queries (fun _ => 20) sO = qgcO at hgQO ⊢
-  generalize ex.queries (fun _ => 20) sO = qexO at heQO ⊢
-  clear hgc hex hId hEnc hEnc1 hEnc2 hsO
-  refine ⟨by omega, by simp, by omega, by omega, by omega⟩
-
+  constructor <;> (
+    intro Γ
+    dsimp only [HybTight, transmitBody, challengeBody, isSomeE, orE, mkHS, hsB, hsLastSent,
+      hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT,
+      hsCorrKey, hsSkipped, callC]
+    generalize hgc : genUpToC (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf)
+      (lChainPRG C.F) 1 1 maxForwardJumps jPos _ _ = gc
+    have ⟨hgU, hgS, hgO, hgQ, hgQO⟩ : HybTight hybOpCU sC sO qC w gc (23000050 + 2 * qR) 600000 0 1000100 := by
+      rw [← hgc]
+      refine And.imp_left (fun hU => hU.trans ?_) (genUpToC_tight C ℓ encT idOf hsMK hsCK hsO hj _ _)
+      unfold_hyb_vars; dsimp only [Expr.v0, hsLastSent, exprCostBoundUB]; simp only [hb1]; omega
+    generalize hex : encIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
+      (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot sampleIdeal
+      specialEnc (Γ := _) = ex
+    have ⟨heU, heS, heO, heQ, heQO⟩ : HybTight hybOpCU sC sO qC w ex (12000000 + 2 * qR) 80 1 1000300 := by
+      rw [← hex]; exact encIdxBody_tight C ℓ encT idOf hm sampleIdeal specialEnc hId hEnc
+    unfold_hyb_vars
+    dsimp only [Expr.v0, hsLastSent, compCostBoundUB, exprCostBoundUB, hybOpCU,
+      compHasListMOrFold, compSimpleOvh, Comp.queries]
+    simp only [hb1, hgS, heS]
+    generalize compCostBoundUB hybOpCU sC qC gc = ugc at hgU ⊢
+    generalize compCostBoundUB hybOpCU sC qC ex = uex at heU ⊢
+    generalize compSimpleOvh gc = ogc at hgO ⊢
+    generalize compSimpleOvh ex = oex at heO ⊢
+    generalize gc.queries w (fun _ => 0) = qgc at hgQ ⊢
+    generalize ex.queries w (fun _ => 0) = qex at heQ ⊢
+    generalize gc.queries (fun _ => 20) sO = qgcO at hgQO ⊢
+    generalize ex.queries (fun _ => 20) sO = qexO at heQO ⊢
+    clear hgc hex hId hEnc hsO
+    exact ⟨by omega, by simp, by omega, by omega, by omega⟩)
 
 private lemma corruptSenderBody_tight {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
@@ -997,9 +711,9 @@ private lemma corruptSenderBody_tight {Pt : Type} [DecidableEq Pt]
   have hs1 : sx ≤ 2000 + 150 * qSim := by rw [← hsx]; exact hsk
   omega
 
-private lemma deliverBody_tight {Pt : Type} [DecidableEq Pt]
+private lemma deliverOrInject_tight {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T} {Γ}
+    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T}
     {sC sO : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ}
     {qC w : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ}
     (hsMK : sC (Sum.inr (UniformSamplerTag.base false)) ≤ 10)
@@ -1009,112 +723,36 @@ private lemma deliverBody_tight {Pt : Type} [DecidableEq Pt]
     (hj : jPos ≤ qR + 25002) (hm : mSlot ≤ qR + 25002) (la : Bool)
     (specialDec : Option (∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSampR Pt ℓ)) Δ _))
     (hDec : optPred specialDec (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compCostBoundUB hybOpCU sC qC (f x) ≤ exprCostBoundUB hybOpCU x + 70000 ∧
-      compHasListMOrFold (f x) = false ∧ compSimpleOvh (f x) ≤ 20 ∧
-      (f x).queries w (fun _ => 0) ≤ 1 ∧ (f x).queries (fun _ => 20) sO ≤ 20)) :
-    compCostBoundUB hybOpCU sC qC
+      HybTight hybOpCU sC sO qC w (f x) (exprCostBoundUB hybOpCU x + 70000) 20 1 20)) :
+    (∀ {Γ}, HybTight hybOpCU sC sO qC w
       (deliverBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps qSim jPos mSlot la specialDec (Γ := Γ)) ≤ 29100000 + 950 * qR ∧
-    compHasListMOrFold
-      (deliverBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps qSim jPos mSlot la specialDec (Γ := Γ)) = false ∧
-    compSimpleOvh
-      (deliverBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps qSim jPos mSlot la specialDec (Γ := Γ)) ≤ 750000 ∧
-    (deliverBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      maxForwardJumps qSim jPos mSlot la specialDec (Γ := Γ)).queries w (fun _ => 0) ≤ 1 ∧
-    (deliverBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      maxForwardJumps qSim jPos mSlot la specialDec (Γ := Γ)).queries (fun _ => 20) sO ≤ 1000300 := by
+        maxForwardJumps qSim jPos mSlot la specialDec (Γ := Γ)) (29100000 + 950 * qR) 750000 1 1000300) ∧
+    (∀ {Γ}, HybTight hybOpCU sC sO qC w
+      (injectBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
+        maxForwardJumps qSim jPos mSlot la specialDec (Γ := Γ)) (29100000 + 950 * qR) 750000 1 1000300) := by
   have hmfj : maxForwardJumps = 25000 := rfl
-  have hb1 : bits 1 = 1 := rfl
-  have hb2 : bits 2 = 2 := rfl
+  have hb1 : bits 1 = 1 := rfl; have hb2 : bits 2 = 2 := rfl
   have hbS : bits 25000 ≤ 16 := Computational.Proofs.ReductionDsl.FsAtomicBounds.bits_25000_le
-  have hDec1 : optPred specialDec (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compCostBoundUB hybOpCU sC qC (f x) ≤ exprCostBoundUB hybOpCU x + 70000) := by
-    cases specialDec with | none => trivial | some f => exact fun x => (hDec x).1
-  have hDec2 : optPred specialDec (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compHasListMOrFold (f x) = false ∧ compSimpleOvh (f x) ≤ 20 ∧
-      (f x).queries w (fun _ => 0) ≤ 1 ∧ (f x).queries (fun _ => 20) sO ≤ 20) := by
-    cases specialDec with | none => trivial | some f => exact fun x => (hDec x).2
-  dsimp only [deliverBody, findInTransitE, findInTransitBody, recMatchesE, challsContainsE,
-    challsContainsBody, removeFromTransitE, removeFromTransitBody, isCompromisedE,
-    isCompromisedBody, eqAdE, eqME, eqCE, orE, maxNatE, mkHS, hsB, hsLastSent, hsCorrAt,
-    hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey,
-    hsSkipped, recIdx, recAd, recMsg, recCt, callE, callC]
-  generalize hrx : receiveBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf)
-    (lChainPRG C.F) 1 1 maxForwardJumps jPos mSlot la specialDec (Γ := _) = rx
-  have hrU : compCostBoundUB hybOpCU sC qC rx ≤ 28000000 + 10 * qR := by
-    rw [← hrx]; exact receiveBody_tight_ub_le C ℓ encT idOf hsMK hsCK hj hm la specialDec hDec1
-  have ⟨hrS, hrO, hrQ, hrQO⟩ : compHasListMOrFold rx = false ∧ compSimpleOvh rx ≤ 700000 ∧
-      rx.queries w (fun _ => 0) ≤ 1 ∧ rx.queries (fun _ => 20) sO ≤ 1000200 := by
-    rw [← hrx]; exact receiveBody_simple_and_queries C ℓ encT idOf w hsO jPos mSlot la specialDec hDec2
-  unfold_hyb_vars
-  dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU,
-    compHasListMOrFold, compSimpleOvh, Comp.queries]
-  generalize compCostBoundUB hybOpCU sC qC rx = urx at hrU ⊢
-  generalize compSimpleOvh rx = orx at hrO ⊢
-  generalize rx.queries w (fun _ => 0) = qrx at hrQ ⊢
-  generalize rx.queries (fun _ => 20) sO = qrxO at hrQO ⊢
-  clear hrx hDec hDec1 hDec2 hsO
-  refine ⟨by simp only [hmfj, hb1, hb2, Nat.reduceAdd]; omega, by simp [hrS], by omega, by omega, by omega⟩
-
-private lemma injectBody_tight {Pt : Type} [DecidableEq Pt]
-    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSigR Pt ℓ) T} {Γ}
-    {sC sO : (I₀.withSamp (HSampR Pt ℓ)).smp.Samp → ℕ}
-    {qC w : (I₀.withSamp (HSampR Pt ℓ)).Tag → ℕ}
-    (hsMK : sC (Sum.inr (UniformSamplerTag.base false)) ≤ 10)
-    (hsCK : sC (Sum.inr (UniformSamplerTag.base true)) ≤ 10)
-    (hsO : ∀ u, sO (Sum.inr u) ≤ 20)
-    {qSim jPos mSlot qR : ℕ} (hqS : qSim ≤ 2 * qR + 4)
-    (hj : jPos ≤ qR + 25002) (hm : mSlot ≤ qR + 25002) (la : Bool)
-    (specialDec : Option (∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSampR Pt ℓ)) Δ _))
-    (hDec : optPred specialDec (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compCostBoundUB hybOpCU sC qC (f x) ≤ exprCostBoundUB hybOpCU x + 70000 ∧
-      compHasListMOrFold (f x) = false ∧ compSimpleOvh (f x) ≤ 20 ∧
-      (f x).queries w (fun _ => 0) ≤ 1 ∧ (f x).queries (fun _ => 20) sO ≤ 20)) :
-    compCostBoundUB hybOpCU sC qC
-      (injectBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps qSim jPos mSlot la specialDec (Γ := Γ)) ≤ 29100000 + 950 * qR ∧
-    compHasListMOrFold
-      (injectBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps qSim jPos mSlot la specialDec (Γ := Γ)) = false ∧
-    compSimpleOvh
-      (injectBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-        maxForwardJumps qSim jPos mSlot la specialDec (Γ := Γ)) ≤ 750000 ∧
-    (injectBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      maxForwardJumps qSim jPos mSlot la specialDec (Γ := Γ)).queries w (fun _ => 0) ≤ 1 ∧
-    (injectBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-      maxForwardJumps qSim jPos mSlot la specialDec (Γ := Γ)).queries (fun _ => 20) sO ≤ 1000300 := by
-  have hb1 : bits 1 = 1 := rfl
-  have hbS : bits 25000 ≤ 16 := Computational.Proofs.ReductionDsl.FsAtomicBounds.bits_25000_le
-  have hDec1 : optPred specialDec (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compCostBoundUB hybOpCU sC qC (f x) ≤ exprCostBoundUB hybOpCU x + 70000) := by
-    cases specialDec with | none => trivial | some f => exact fun x => (hDec x).1
-  have hDec2 : optPred specialDec (fun f => ∀ {Δ} (x : Expr _ Δ _),
-      compHasListMOrFold (f x) = false ∧ compSimpleOvh (f x) ≤ 20 ∧
-      (f x).queries w (fun _ => 0) ≤ 1 ∧ (f x).queries (fun _ => 20) sO ≤ 20) := by
-    cases specialDec with | none => trivial | some f => exact fun x => (hDec x).2
-  dsimp only [injectBody, anyInTransitE, anyInTransitBody, recMatchesE, removeFromTransitE,
-    removeFromTransitBody, isCompromisedE, isCompromisedBody, eqAdE, eqCE, orE, maxNatE,
-    mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls,
-    hsNKeys, hsKeysT, hsCorrKey, hsSkipped, recIdx, recAd, recCt, callE, callC]
-  generalize hrx : receiveBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf)
-    (lChainPRG C.F) 1 1 maxForwardJumps jPos mSlot la specialDec (Γ := _) = rx
-  have hrU : compCostBoundUB hybOpCU sC qC rx ≤ 28000000 + 10 * qR := by
-    rw [← hrx]; exact receiveBody_tight_ub_le C ℓ encT idOf hsMK hsCK hj hm la specialDec hDec1
-  have ⟨hrS, hrO, hrQ, hrQO⟩ : compHasListMOrFold rx = false ∧ compSimpleOvh rx ≤ 700000 ∧
-      rx.queries w (fun _ => 0) ≤ 1 ∧ rx.queries (fun _ => 20) sO ≤ 1000200 := by
-    rw [← hrx]; exact receiveBody_simple_and_queries C ℓ encT idOf w hsO jPos mSlot la specialDec hDec2
-  unfold_hyb_vars
-  dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU,
-    compHasListMOrFold, compSimpleOvh, Comp.queries]
-  generalize compCostBoundUB hybOpCU sC qC rx = urx at hrU ⊢
-  generalize compSimpleOvh rx = orx at hrO ⊢
-  generalize rx.queries w (fun _ => 0) = qrx at hrQ ⊢
-  generalize rx.queries (fun _ => 20) sO = qrxO at hrQO ⊢
-  clear hrx hDec hDec1 hDec2 hsO
-  refine ⟨by simp only [hb1, Nat.reduceAdd]; omega, by simp [hrS], by omega, by omega, by omega⟩
+  constructor <;> (
+    intro Γ
+    dsimp only [HybTight, deliverBody, injectBody, findInTransitE, findInTransitBody, anyInTransitE,
+      anyInTransitBody, recMatchesE, challsContainsE, challsContainsBody, removeFromTransitE,
+      removeFromTransitBody, isCompromisedE, isCompromisedBody, eqAdE, eqME, eqCE, orE, maxNatE,
+      mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls,
+      hsNKeys, hsKeysT, hsCorrKey, hsSkipped, recIdx, recAd, recMsg, recCt, callE, callC]
+    generalize hrx : receiveBody (I₀ := I₀) (lAeadR C clampedProtoSignalCodec ℓ encT idOf)
+      (lChainPRG C.F) 1 1 maxForwardJumps jPos mSlot la specialDec (Γ := _) = rx
+    have ⟨hrU, hrS, hrO, hrQ, hrQO⟩ : HybTight hybOpCU sC sO qC w rx (28000000 + 10 * qR) 700000 1 1000200 := by
+      rw [← hrx]; exact receiveBody_tight C ℓ encT idOf hsMK hsCK hsO hj hm la specialDec hDec
+    unfold_hyb_vars
+    dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU,
+      compHasListMOrFold, compSimpleOvh, Comp.queries]
+    generalize compCostBoundUB hybOpCU sC qC rx = urx at hrU ⊢
+    generalize compSimpleOvh rx = orx at hrO ⊢
+    generalize rx.queries w (fun _ => 0) = qrx at hrQ ⊢
+    generalize rx.queries (fun _ => 20) sO = qrxO at hrQO ⊢
+    clear hrx hDec hsO
+    exact ⟨by simp only [hmfj, hb1, hb2, Nat.reduceAdd]; omega, by simp [hrS], by omega, by omega, by omega⟩)
 
 end HybTightCost
 
@@ -1165,56 +803,34 @@ private theorem slotOtccaImpl_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq 
     (slotOtccaImpl ℓ Pt C Dh encPt encT idOf lam nf qSim g).cost ≤
       (match g with | .enc => 3000300 | .dec => 1000300) + 50 * qSim ∧
     (slotOtccaImpl ℓ Pt C Dh encPt encT idOf lam nf qSim g).queries w (fun _ => 0) = 0 := by
+  have hLift : ∀ {Γ t} (c : Comp _ _ Γ t) (B : ℕ),
+      compCostBound swOpCU slotSwSC slotSwQC c ≤ B →
+      (liftNoQuerySlotComp (Pt := Pt) (Dh := Dh) (encPt := encPt) (lam := lam) .none .none
+        (compilePureComp (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf) c)).cost ≤ B ∧
+      (liftNoQuerySlotComp (Pt := Pt) (Dh := Dh) (encPt := encPt) (lam := lam) .none .none
+        (compilePureComp (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf) c)).queries w (fun _ => 0) = 0 :=
+    fun c B hB =>
+      ⟨(liftNoQuerySlotComp_cost .none .none rfl rfl _).trans
+        ((compilePureComp_cost_le (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf) swOpCU slotSwSC slotSwQC
+          (swOpMacro_cost_le C ℓ encT idOf hℓ) (slotSwSampMacro_cost_le C ℓ encT idOf hℓ)
+          (slotSwQueryMacro_cost_le C ℓ encT idOf hℓ) _).trans hB),
+       liftNoQuerySlotComp_queries (Pt := Pt) (Dh := Dh) (encPt := encPt) (lam := lam) .none .none _ w⟩
   cases g with
   | enc =>
-    let inner := liftNoQuerySlotComp (Pt := Pt) (Dh := Dh) (encPt := encPt) (lam := lam) .none .none
-      (compilePureComp (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
-        (CryptoGames.Ratchet.LibsignalInst.Costed.slotSaltEncC (Γ := [])
-          C clampedProtoSignalCodec ℓ encT idOf 1 1 false qSim))
-    have hc : inner.cost ≤ 3000000 + 50 * qSim :=
-      (liftNoQuerySlotComp_cost .none .none rfl rfl _).trans
-        ((compilePureComp_cost_le (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
-          swOpCU slotSwSC slotSwQC
-          (swOpMacro_cost_le C ℓ encT idOf hℓ)
-          (slotSwSampMacro_cost_le C ℓ encT idOf hℓ)
-          (slotSwQueryMacro_cost_le C ℓ encT idOf hℓ) _).trans
-          (slotSaltEncC_cost_le C ℓ encT idOf false qSim))
-    have hq : inner.queries w (fun _ => 0) = 0 :=
-      liftNoQuerySlotComp_queries (Pt := Pt) (Dh := Dh) (encPt := encPt) (lam := lam) .none .none _ w
-    dsimp +zetaDelta only [inner] at hc hq
+    have ⟨hc, hq⟩ := hLift (c := CryptoGames.Ratchet.LibsignalInst.Costed.slotSaltEncC (Γ := [])
+      C clampedProtoSignalCodec ℓ encT idOf 1 1 false qSim) _ (slotSaltEncC_cost_le C ℓ encT idOf false qSim)
     dsimp only [slotOtccaImpl]
-    generalize (liftNoQuerySlotComp (Pt := Pt) (Dh := Dh) (encPt := encPt) (lam := lam) .none .none
-      (compilePureComp (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
-        (CryptoGames.Ratchet.LibsignalInst.Costed.slotSaltEncC (Γ := [])
-          C clampedProtoSignalCodec ℓ encT idOf 1 1 false qSim))) = innerF at hc hq ⊢
+    generalize liftNoQuerySlotComp (Pt := Pt) (Dh := Dh) (encPt := encPt) (lam := lam) .none .none _ = innerF at hc hq ⊢
     dsimp only [slotSwMacroBundle, ReductionDsl.FsAtomicMacros.mapPureCtx] at hc hq innerF ⊢
-    simp only [Comp.cost, Expr.cost, Comp.queries]
-    rw [comp_renameM_cost, comp_renameM_queries, hq]
+    simp only [Comp.cost, Expr.cost, Comp.queries]; rw [comp_renameM_cost, comp_renameM_queries, hq]
     exact ⟨by omega, by omega⟩
   | dec =>
-    let inner := liftNoQuerySlotComp (Pt := Pt) (Dh := Dh) (encPt := encPt) (lam := lam) .none .none
-      (compilePureComp (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
-        (CryptoGames.Ratchet.LibsignalInst.Costed.slotSaltDecC (Γ := [])
-          C clampedProtoSignalCodec ℓ encT idOf 1 1 nf false qSim))
-    have hc : inner.cost ≤ 1000000 + 50 * qSim :=
-      (liftNoQuerySlotComp_cost .none .none rfl rfl _).trans
-        ((compilePureComp_cost_le (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
-          swOpCU slotSwSC slotSwQC
-          (swOpMacro_cost_le C ℓ encT idOf hℓ)
-          (slotSwSampMacro_cost_le C ℓ encT idOf hℓ)
-          (slotSwQueryMacro_cost_le C ℓ encT idOf hℓ) _).trans
-          (slotSaltDecC_cost_le C ℓ encT idOf nf false qSim))
-    have hq : inner.queries w (fun _ => 0) = 0 :=
-      liftNoQuerySlotComp_queries (Pt := Pt) (Dh := Dh) (encPt := encPt) (lam := lam) .none .none _ w
-    dsimp +zetaDelta only [inner] at hc hq
+    have ⟨hc, hq⟩ := hLift (c := CryptoGames.Ratchet.LibsignalInst.Costed.slotSaltDecC (Γ := [])
+      C clampedProtoSignalCodec ℓ encT idOf 1 1 nf false qSim) _ (slotSaltDecC_cost_le C ℓ encT idOf nf false qSim)
     dsimp only [slotOtccaImpl]
-    generalize (liftNoQuerySlotComp (Pt := Pt) (Dh := Dh) (encPt := encPt) (lam := lam) .none .none
-      (compilePureComp (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
-        (CryptoGames.Ratchet.LibsignalInst.Costed.slotSaltDecC (Γ := [])
-          C clampedProtoSignalCodec ℓ encT idOf 1 1 nf false qSim))) = innerF at hc hq ⊢
+    generalize liftNoQuerySlotComp (Pt := Pt) (Dh := Dh) (encPt := encPt) (lam := lam) .none .none _ = innerF at hc hq ⊢
     dsimp only [slotSwMacroBundle, ReductionDsl.FsAtomicMacros.mapPureCtx] at hc hq innerF ⊢
-    simp only [Comp.cost, Expr.cost, Comp.queries]
-    rw [comp_renameM_cost, comp_renameM_queries, hq]
+    simp only [Comp.cost, Expr.cost, Comp.queries]; rw [comp_renameM_cost, comp_renameM_queries, hq]
     exact ⟨by omega, by omega⟩
 
 private theorem liftSlotHybStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
@@ -1286,69 +902,29 @@ private abbrev I₀PR (Pt : Type) [DecidableEq Pt] (C : Crypto) (ℓ : ℕ) (enc
 private lemma ub_sample_3m {n : ℕ} : n + 2190000 ≤ n + 3000000 := by omega
 private lemma ub_fst_sample_le {n : ℕ} : (n + 1) + 2190000 ≤ 2 * n + 3100000 := by omega
 
-private theorem realTrStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
+private theorem realStep_bind_cq (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
-    (hℓ : ℓ < 10 ^ 6) {jPos mSlot qR : ℕ} (hj : jPos ≤ qR + 25002) (hm : mSlot ≤ qR + 25002)
-    (w : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) :
-    (realTrStep ℓ Pt C Dh encPt encT idOf lam jPos mSlot).cost ≤ 35600000 + 10 * qR ∧
-    (realTrStep ℓ Pt C Dh encPt encT idOf lam jPos mSlot).queries w (fun _ => 0) = 0 := by
-  refine ⟨?_, liftFsCoinComp_queries _ w⟩
-  dsimp only [realTrStep]
-  refine (liftFsCoinComp_cost (Dh := Dh) (encPt := encPt) (lam := lam) _).le.trans
-    ((compilePureComp_cost_le (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf)
-      hybOpCU prgSC Empty.elim
+    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (hℓ : ℓ < 10 ^ 6)
+    (w : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) {τ₁ τ_in τ₂ : Ty (HSigR Pt ℓ)} {B : ℕ}
+    (pre : Expr (HOpsR Pt C ℓ encT idOf) [τ₁, CryptoGames.FSAEAD.Thm5.Costed.stTy] τ_in)
+    (hPre : exprCostBoundUB hybOpCU pre ≤ 5)
+    (body : Comp (HOpsR Pt C ℓ encT idOf) ((I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ))
+      [τ_in, τ₁, CryptoGames.FSAEAD.Thm5.Costed.stTy]
+      (.prod (.opt τ₂) CryptoGames.FSAEAD.Thm5.Costed.stTy))
+    (hU : compCostBoundUB hybOpCU prgSC Empty.elim body ≤ B) :
+    (liftFsCoinComp (Dh := Dh) (encPt := encPt) (lam := lam)
+      (compilePureComp (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf)
+        (.bind (.ret pre) body))).cost ≤ B + 100 ∧
+    (liftFsCoinComp (Dh := Dh) (encPt := encPt) (lam := lam)
+      (compilePureComp (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf)
+        (.bind (.ret pre) body))).queries w (fun _ => 0) = 0 :=
+  ⟨(liftFsCoinComp_cost (Dh := Dh) (encPt := encPt) (lam := lam) _).le.trans
+    ((compilePureComp_cost_le (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf) hybOpCU prgSC Empty.elim
       (hybOpMacro_cost_le C ℓ encT idOf hℓ) (prgSampMacro_cost_le C ℓ encT idOf hℓ)
       (fun e => nomatch e) _).trans
-      ((compCostBound_le_UB _ _ _ _).trans ?_))
-  dsimp only [compCostBoundUB, exprCostBoundUB]
-  refine (Nat.add_le_add_right (Nat.add_le_add_left
-    ((transmitBody_tight C ℓ encT idOf (I₀ := I₀PR Pt C ℓ encT)
-      (sC := prgSC) (sO := fun _ => 0) (qC := Empty.elim) (w := Empty.elim)
-      (by dsimp [prgSC]; omega) (by dsimp [prgSC]; omega) (fun _ => by omega) hj hm
-      (fun a => Comp.sample
-        (I := (I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ)) (Sum.inl (Sum.inr ())) a)
-      (some (fun x => Comp.sample
-        (I := (I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ)) (Sum.inl (Sum.inr ())) (.fst x)))
-      (fun ia => ⟨by exact ub_sample_3m,
-        rfl, by dsimp only [compSimpleOvh]; omega, rfl, by dsimp only [Comp.queries]; omega⟩)
-      (by
-        intro Δ x
-        exact ⟨by exact ub_fst_sample_le,
-          rfl, by dsimp only [compSimpleOvh]; omega, by dsimp only [Comp.queries]; omega,
-          by dsimp only [Comp.queries]; omega⟩)).1) _) _).trans (by omega)
-
-private theorem realChStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
-    (hℓ : ℓ < 10 ^ 6) {jPos mSlot qR : ℕ} (hj : jPos ≤ qR + 25002) (hm : mSlot ≤ qR + 25002)
-    (w : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) :
-    (realChStep ℓ Pt C Dh encPt encT idOf lam jPos mSlot).cost ≤ 35600000 + 10 * qR ∧
-    (realChStep ℓ Pt C Dh encPt encT idOf lam jPos mSlot).queries w (fun _ => 0) = 0 := by
-  refine ⟨?_, liftFsCoinComp_queries _ w⟩
-  dsimp only [realChStep]
-  refine (liftFsCoinComp_cost (Dh := Dh) (encPt := encPt) (lam := lam) _).le.trans
-    ((compilePureComp_cost_le (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf)
-      hybOpCU prgSC Empty.elim
-      (hybOpMacro_cost_le C ℓ encT idOf hℓ) (prgSampMacro_cost_le C ℓ encT idOf hℓ)
-      (fun e => nomatch e) _).trans
-      ((compCostBound_le_UB _ _ _ _).trans ?_))
-  dsimp only [compCostBoundUB, exprCostBoundUB]
-  refine (Nat.add_le_add_right (Nat.add_le_add_left
-    ((challengeBody_tight C ℓ encT idOf (I₀ := I₀PR Pt C ℓ encT)
-      (sC := prgSC) (sO := fun _ => 0) (qC := Empty.elim) (w := Empty.elim)
-      (by dsimp [prgSC]; omega) (by dsimp [prgSC]; omega) (fun _ => by omega) hj hm
-      (fun a => Comp.sample
-        (I := (I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ)) (Sum.inl (Sum.inr ())) a)
-      (some (fun x => Comp.sample
-        (I := (I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ)) (Sum.inl (Sum.inr ())) (.fst x)))
-      (fun ia => ⟨by exact ub_sample_3m,
-        rfl, by dsimp only [compSimpleOvh]; omega, rfl, by dsimp only [Comp.queries]; omega⟩)
-      (by
-        intro Δ x
-        exact ⟨by exact ub_fst_sample_le,
-          rfl, by dsimp only [compSimpleOvh]; omega, by dsimp only [Comp.queries]; omega,
-          by dsimp only [Comp.queries]; omega⟩)).1) _) _).trans (by omega)
+      ((compCostBound_le_UB _ _ _ _).trans
+        (by dsimp only [compCostBoundUB]; omega))),
+   liftFsCoinComp_queries _ w⟩
 
 private theorem realCsStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
@@ -1356,74 +932,11 @@ private theorem realCsStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt]
     (hℓ : ℓ < 10 ^ 6) (qSim : ℕ) (la : Bool) (w : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) :
     (realCsStep ℓ Pt C Dh encPt encT idOf lam qSim la).cost ≤ 5100 + 200 * qSim ∧
     (realCsStep ℓ Pt C Dh encPt encT idOf lam qSim la).queries w (fun _ => 0) = 0 := by
-  refine ⟨?_, liftFsCoinComp_queries _ w⟩
   dsimp only [realCsStep]
-  refine (liftFsCoinComp_cost (Dh := Dh) (encPt := encPt) (lam := lam) _).le.trans
-    ((compilePureComp_cost_le (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf)
-      hybOpCU prgSC Empty.elim
-      (hybOpMacro_cost_le C ℓ encT idOf hℓ) (prgSampMacro_cost_le C ℓ encT idOf hℓ)
-      (fun e => nomatch e) _).trans
-      ((compCostBound_le_UB _ _ _ _).trans ?_))
-  dsimp only [compCostBoundUB, exprCostBoundUB]
-  exact (Nat.add_le_add_right (Nat.add_le_add_left
-    (corruptSenderBody_tight C ℓ encT idOf (I₀ := I₀PR Pt C ℓ encT)
-      (sC := prgSC) (qC := Empty.elim) (by dsimp [prgSC]; omega) qSim la) _) _).trans (by omega)
-
-private theorem realDlStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
-    (hℓ : ℓ < 10 ^ 6) {qSim jPos mSlot qR : ℕ} (hqS : qSim ≤ 2 * qR + 4)
-    (hj : jPos ≤ qR + 25002) (hm : mSlot ≤ qR + 25002) (la : Bool)
-    (w : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) :
-    (realDlStep ℓ Pt C Dh encPt encT idOf lam qSim jPos mSlot la).cost ≤ 29200000 + 950 * qR ∧
-    (realDlStep ℓ Pt C Dh encPt encT idOf lam qSim jPos mSlot la).queries w (fun _ => 0) = 0 := by
-  refine ⟨?_, liftFsCoinComp_queries _ w⟩
-  dsimp only [realDlStep]
-  refine (liftFsCoinComp_cost (Dh := Dh) (encPt := encPt) (lam := lam) _).le.trans
-    ((compilePureComp_cost_le (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf)
-      hybOpCU prgSC Empty.elim
-      (hybOpMacro_cost_le C ℓ encT idOf hℓ) (prgSampMacro_cost_le C ℓ encT idOf hℓ)
-      (fun e => nomatch e) _).trans
-      ((compCostBound_le_UB _ _ _ _).trans ?_))
-  dsimp only [compCostBoundUB, exprCostBoundUB]
-  exact (Nat.add_le_add_right (Nat.add_le_add_left
-    ((deliverBody_tight C ℓ encT idOf (I₀ := I₀PR Pt C ℓ encT)
-      (sC := prgSC) (sO := fun _ => 0) (qC := Empty.elim) (w := Empty.elim)
-      (by dsimp [prgSC]; omega) (by dsimp [prgSC]; omega) (fun _ => by omega) hqS hj hm la
-      (some (fun _ => Comp.ret (O := HOpsR Pt C ℓ encT idOf)
-        (I := (I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ)) .none))
-      (fun {Δ} x =>
-        ⟨by dsimp only [compCostBoundUB, exprCostBoundUB]; omega,
-         rfl, by dsimp only [compSimpleOvh]; omega, by dsimp only [Comp.queries]; omega,
-         by dsimp only [Comp.queries]; omega⟩)).1) _) _).trans (by omega)
-
-private theorem realIjStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
-    (hℓ : ℓ < 10 ^ 6) {qSim jPos mSlot qR : ℕ} (hqS : qSim ≤ 2 * qR + 4)
-    (hj : jPos ≤ qR + 25002) (hm : mSlot ≤ qR + 25002) (la : Bool)
-    (w : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) :
-    (realIjStep ℓ Pt C Dh encPt encT idOf lam qSim jPos mSlot la).cost ≤ 29200000 + 950 * qR ∧
-    (realIjStep ℓ Pt C Dh encPt encT idOf lam qSim jPos mSlot la).queries w (fun _ => 0) = 0 := by
-  refine ⟨?_, liftFsCoinComp_queries _ w⟩
-  dsimp only [realIjStep]
-  refine (liftFsCoinComp_cost (Dh := Dh) (encPt := encPt) (lam := lam) _).le.trans
-    ((compilePureComp_cost_le (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf)
-      hybOpCU prgSC Empty.elim
-      (hybOpMacro_cost_le C ℓ encT idOf hℓ) (prgSampMacro_cost_le C ℓ encT idOf hℓ)
-      (fun e => nomatch e) _).trans
-      ((compCostBound_le_UB _ _ _ _).trans ?_))
-  dsimp only [compCostBoundUB, exprCostBoundUB]
-  exact (Nat.add_le_add_right (Nat.add_le_add_left
-    ((injectBody_tight C ℓ encT idOf (I₀ := I₀PR Pt C ℓ encT)
-      (sC := prgSC) (sO := fun _ => 0) (qC := Empty.elim) (w := Empty.elim)
-      (by dsimp [prgSC]; omega) (by dsimp [prgSC]; omega) (fun _ => by omega) hqS hj hm la
-      (some (fun _ => Comp.ret (O := HOpsR Pt C ℓ encT idOf)
-        (I := (I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ)) .none))
-      (fun {Δ} x =>
-        ⟨by dsimp only [compCostBoundUB, exprCostBoundUB]; omega,
-         rfl, by dsimp only [compSimpleOvh]; omega, by dsimp only [Comp.queries]; omega,
-         by dsimp only [Comp.queries]; omega⟩)).1) _) _).trans (by omega)
+  refine And.imp_left (fun h => h.trans (by omega))
+    (realStep_bind_cq ℓ Pt C Dh encPt encT idOf lam hℓ w (.var (.succ .zero)) (by dsimp [exprCostBoundUB]; omega) _
+      (corruptSenderBody_tight C ℓ encT idOf (I₀ := I₀PR Pt C ℓ encT)
+        (sC := prgSC) (qC := Empty.elim) (by dsimp [prgSC]; omega) qSim la))
 
 
 private theorem runLazyPubSess_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
@@ -1668,172 +1181,52 @@ private lemma ub_slotSEnc_le {a b : ℕ} (h : b = a) :
 private theorem slotSIdeal_tight {Pt : Type} [DecidableEq Pt] {C : Crypto} {ℓ : ℕ}
     {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {Δ}
     (ia : Expr (HOpsR Pt C ℓ encT idOf) Δ (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))) :
-    compCostBoundUB hybOpCU multiSC multiQC (slotSIdeal ia) ≤
-      exprCostBoundUB hybOpCU ia + 3000000 ∧
-    compHasListMOrFold (slotSIdeal ia) = false ∧ compSimpleOvh (slotSIdeal ia) ≤ 20 ∧
-    (slotSIdeal ia).queries (fun _ => 1) (fun _ => 0) = 0 ∧
-    (slotSIdeal ia).queries (fun _ => 20) (multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT)) ≤ 500100 :=
-  ⟨ub_sample_3m,
-    rfl, by dsimp only [slotSIdeal, compSimpleOvh]; omega, rfl,
-    by dsimp only [slotSIdeal, Comp.queries, multiSampOvh]; omega⟩
+    HybTight hybOpCU multiSC (multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT)) multiQC (fun _ => 1)
+      (slotSIdeal ia) (exprCostBoundUB hybOpCU ia + 3000000) 20 0 500100 :=
+  ⟨ub_sample_3m, rfl, by dsimp only [slotSIdeal, compSimpleOvh]; omega,
+   by dsimp only [slotSIdeal, Comp.queries]; omega,
+   by dsimp only [slotSIdeal, Comp.queries, multiSampOvh]; omega⟩
 
 private theorem slotSEnc_tight {Pt : Type} [DecidableEq Pt] {C : Crypto} {ℓ : ℕ}
     {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {Δ}
     (x : Expr (HOpsR Pt C ℓ encT idOf) Δ
       (.prod (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad)) (CryptoGames.FSAEAD.Costed.bt .msg))) :
-    compCostBoundUB hybOpCU multiSC multiQC (slotSEnc x) ≤
-      2 * exprCostBoundUB hybOpCU x + 3100000 ∧
-    compHasListMOrFold (slotSEnc x) = false ∧ compSimpleOvh (slotSEnc x) ≤ 30 ∧
-    (slotSEnc x).queries (fun _ => 1) (fun _ => 0) ≤ 1 ∧
-    (slotSEnc x).queries (fun _ => 20) (multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT)) ≤ 500120 :=
+    HybTight hybOpCU multiSC (multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT)) multiQC (fun _ => 1)
+      (slotSEnc x) (2 * exprCostBoundUB hybOpCU x + 3100000) 30 1 500120 :=
   ⟨ub_slotSEnc_le (hyb_exprCostBoundUB_wk1 (a := .opt (CryptoGames.FSAEAD.Costed.bt .ct)) x),
-    rfl, by dsimp only [slotSEnc, slotSIdeal, compSimpleOvh]; omega,
-    by dsimp only [slotSEnc, slotSIdeal, Comp.queries]; omega,
-    by dsimp only [slotSEnc, slotSIdeal, Comp.queries, multiSampOvh]; omega⟩
+   rfl, by dsimp only [slotSEnc, slotSIdeal, compSimpleOvh]; omega,
+   by dsimp only [slotSEnc, slotSIdeal, Comp.queries]; omega,
+   by dsimp only [slotSEnc, slotSIdeal, Comp.queries, multiSampOvh]; omega⟩
 
 private theorem slotSDec_tight {Pt : Type} [DecidableEq Pt] {C : Crypto} {ℓ : ℕ}
     {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {Δ}
     (x : Expr (HOpsR Pt C ℓ encT idOf) Δ
       (.prod (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad)) (CryptoGames.FSAEAD.Costed.bt .ct))) :
-    compCostBoundUB hybOpCU multiSC multiQC (slotSDec x) ≤
-      exprCostBoundUB hybOpCU x + 70000 ∧
-    compHasListMOrFold (slotSDec x) = false ∧ compSimpleOvh (slotSDec x) ≤ 20 ∧
-    (slotSDec x).queries (fun _ => 1) (fun _ => 0) ≤ 1 ∧
-    (slotSDec x).queries (fun _ => 20) (multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT)) ≤ 20 :=
+    HybTight hybOpCU multiSC (multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT)) multiQC (fun _ => 1)
+      (slotSDec x) (exprCostBoundUB hybOpCU x + 70000) 20 1 20 :=
   ⟨Nat.add_le_add_left (by decide) (exprCostBoundUB hybOpCU x),
-    rfl, by dsimp only [slotSDec, compSimpleOvh]; omega,
-    by dsimp only [slotSDec, Comp.queries]; omega,
-    by dsimp only [slotSDec, Comp.queries]; omega⟩
-
-private theorem slotTrStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
-    (hℓ : ℓ < 10 ^ 6) (stage : Bool) {qSim N qR : ℕ} (hqS : qSim ≤ 2 * qR + 4) (hN : N ≤ qR + 25002)
-    (w : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) :
-    (slotTrStep ℓ Pt C Dh encPt encT idOf lam stage qSim N).cost ≤ 76700000 + 120 * qR ∧
-    (slotTrStep ℓ Pt C Dh encPt encT idOf lam stage qSim N).queries w (fun _ => 0) = 0 := by
-  dsimp only [slotTrStep]
-  refine And.imp_left (fun h => h.trans (by omega))
-    (slotBind_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage qSim w
-      (U_b := 35500000 + 10 * qR) (O_b := 650000) (QO_b := 2000500) _
-      (transmitBody_tight C ℓ encT idOf (I₀ := slotI₀S Pt C ℓ encT) (sC := multiSC)
-        (sO := multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT)) (qC := multiQC) (w := fun _ => 1)
-        (by dsimp [multiSC]; omega) (by dsimp [multiSC]; omega)
-        (fun _ => by dsimp [multiSampOvh]; omega) hN hN
-        (@slotSIdeal Pt _ C ℓ encT idOf) (some (@slotSEnc Pt _ C ℓ encT idOf))
-        (@slotSIdeal_tight Pt _ C ℓ encT idOf) (@slotSEnc_tight Pt _ C ℓ encT idOf)))
-
-private theorem slotChStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
-    (hℓ : ℓ < 10 ^ 6) (stage : Bool) {qSim N qR : ℕ} (hqS : qSim ≤ 2 * qR + 4) (hN : N ≤ qR + 25002)
-    (w : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) :
-    (slotChStep ℓ Pt C Dh encPt encT idOf lam stage qSim N).cost ≤ 76700000 + 120 * qR ∧
-    (slotChStep ℓ Pt C Dh encPt encT idOf lam stage qSim N).queries w (fun _ => 0) = 0 := by
-  dsimp only [slotChStep]
-  refine And.imp_left (fun h => h.trans (by omega))
-    (slotBind_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage qSim w
-      (U_b := 35500000 + 10 * qR) (O_b := 650000) (QO_b := 2000500) _
-      (challengeBody_tight C ℓ encT idOf (I₀ := slotI₀S Pt C ℓ encT) (sC := multiSC)
-        (sO := multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT)) (qC := multiQC) (w := fun _ => 1)
-        (by dsimp [multiSC]; omega) (by dsimp [multiSC]; omega)
-        (fun _ => by dsimp [multiSampOvh]; omega) hN hN
-        (@slotSIdeal Pt _ C ℓ encT idOf) (some (@slotSEnc Pt _ C ℓ encT idOf))
-        (@slotSIdeal_tight Pt _ C ℓ encT idOf) (@slotSEnc_tight Pt _ C ℓ encT idOf)))
-
-private theorem slotCsStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
-    (hℓ : ℓ < 10 ^ 6) {qSim qR : ℕ} (hqS : qSim ≤ 2 * qR + 4) (la : Bool)
-    (w : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) :
-    (slotCsStep ℓ Pt C Dh encPt encT idOf lam qSim la).cost ≤ 6000 + 400 * qR ∧
-    (slotCsStep ℓ Pt C Dh encPt encT idOf lam qSim la).queries w (fun _ => 0) = 0 := by
-  have hRCs := realCsStep_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ qSim la w
-  dsimp only [slotCsStep]
-  simp only [Comp.cost, Expr.cost, Comp.queries]
-  rw [comp_renameM_cost, comp_renameM_queries, hRCs.2]
-  exact ⟨by omega, by omega⟩
-
-private theorem slotDlStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
-    (hℓ : ℓ < 10 ^ 6) (stage la : Bool) {qSim N qR : ℕ} (hqS : qSim ≤ 2 * qR + 4) (hN : N ≤ qR + 25002)
-    (w : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) :
-    (slotDlStep ℓ Pt C Dh encPt encT idOf lam stage qSim N la).cost ≤ 63500000 + 2000 * qR ∧
-    (slotDlStep ℓ Pt C Dh encPt encT idOf lam stage qSim N la).queries w (fun _ => 0) = 0 := by
-  dsimp only [slotDlStep]
-  refine And.imp_left (fun h => h.trans (by omega))
-    (slotBind_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage qSim w
-      (U_b := 29100000 + 950 * qR) (O_b := 750000) (QO_b := 1000300) _
-      (deliverBody_tight C ℓ encT idOf (I₀ := slotI₀S Pt C ℓ encT) (sC := multiSC)
-        (sO := multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT)) (qC := multiQC) (w := fun _ => 1)
-        (by dsimp [multiSC]; omega) (by dsimp [multiSC]; omega)
-        (fun _ => by dsimp [multiSampOvh]; omega) hqS hN hN la
-        (some (@slotSDec Pt _ C ℓ encT idOf)) (@slotSDec_tight Pt _ C ℓ encT idOf)))
-
-private theorem slotIjStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
-    (hℓ : ℓ < 10 ^ 6) (stage la : Bool) {qSim N qR : ℕ} (hqS : qSim ≤ 2 * qR + 4) (hN : N ≤ qR + 25002)
-    (w : (fsaeadHeaderIface ℓ Pt).Tag → ℕ) :
-    (slotIjStep ℓ Pt C Dh encPt encT idOf lam stage qSim N la).cost ≤ 63500000 + 2000 * qR ∧
-    (slotIjStep ℓ Pt C Dh encPt encT idOf lam stage qSim N la).queries w (fun _ => 0) = 0 := by
-  dsimp only [slotIjStep]
-  refine And.imp_left (fun h => h.trans (by omega))
-    (slotBind_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage qSim w
-      (U_b := 29100000 + 950 * qR) (O_b := 750000) (QO_b := 1000300) _
-      (injectBody_tight C ℓ encT idOf (I₀ := slotI₀S Pt C ℓ encT) (sC := multiSC)
-        (sO := multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT)) (qC := multiQC) (w := fun _ => 1)
-        (by dsimp [multiSC]; omega) (by dsimp [multiSC]; omega)
-        (fun _ => by dsimp [multiSampOvh]; omega) hqS hN hN la
-        (some (@slotSDec Pt _ C ℓ encT idOf)) (@slotSDec_tight Pt _ C ℓ encT idOf)))
+   rfl, by dsimp only [slotSDec, compSimpleOvh]; omega,
+   by dsimp only [slotSDec, Comp.queries]; omega, by dsimp only [slotSDec, Comp.queries]; omega⟩
 
 private def routerStepB (qR : ℕ) : FSAEADTag → ℕ
-  | .tr => 76700000 + 120 * qR
-  | .ch => 76700000 + 120 * qR
-  | .cs => 6000 + 400 * qR
-  | .cr => 6000 + 400 * qR
-  | .dl => 63500000 + 2000 * qR
-  | .ij => 63500000 + 2000 * qR
+  | .tr | .ch => 76700000 + 120 * qR
+  | .cs | .cr => 6000 + 400 * qR
+  | .dl | .ij => 63500000 + 2000 * qR
 
 private theorem routerRealLazy_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
     (hℓ : ℓ < 10 ^ 6) (stage la : Bool) (qR : ℕ) (g : FSHdrTag) :
-    (runLazyPubSess ℓ Pt C Dh encPt encT lam
+    let jp := if stage then authHopCutoff maxForwardJumps qR la else 0
+    let c := runLazyPubSess ℓ Pt C Dh encPt encT lam
       (initRealSessComp ℓ Pt C Dh encPt encT idOf lam)
-      (realTrStep ℓ Pt C Dh encPt encT idOf lam
-        (if stage then authHopCutoff maxForwardJumps qR la else 0)
-        (if stage then authHopCutoff maxForwardJumps qR la else 0))
-      (realChStep ℓ Pt C Dh encPt encT idOf lam
-        (if stage then authHopCutoff maxForwardJumps qR la else 0)
-        (if stage then authHopCutoff maxForwardJumps qR la else 0))
+      (realTrStep ℓ Pt C Dh encPt encT idOf lam jp jp)
+      (realChStep ℓ Pt C Dh encPt encT idOf lam jp jp)
       (realCsStep ℓ Pt C Dh encPt encT idOf lam (2 * qR + 4) la)
       (realCrStep ℓ Pt C Dh encPt encT lam)
-      (realDlStep ℓ Pt C Dh encPt encT idOf lam (2 * qR + 4)
-        (if stage then authHopCutoff maxForwardJumps qR la else 0)
-        (if stage then authHopCutoff maxForwardJumps qR la else 0) la)
-      (realIjStep ℓ Pt C Dh encPt encT idOf lam (2 * qR + 4)
-        (if stage then authHopCutoff maxForwardJumps qR la else 0)
-        (if stage then authHopCutoff maxForwardJumps qR la else 0) la)
-      (toFsTag g)).cost ≤ routerStepB qR (toFsTag g) + 32000 ∧
-    (runLazyPubSess ℓ Pt C Dh encPt encT lam
-      (initRealSessComp ℓ Pt C Dh encPt encT idOf lam)
-      (realTrStep ℓ Pt C Dh encPt encT idOf lam
-        (if stage then authHopCutoff maxForwardJumps qR la else 0)
-        (if stage then authHopCutoff maxForwardJumps qR la else 0))
-      (realChStep ℓ Pt C Dh encPt encT idOf lam
-        (if stage then authHopCutoff maxForwardJumps qR la else 0)
-        (if stage then authHopCutoff maxForwardJumps qR la else 0))
-      (realCsStep ℓ Pt C Dh encPt encT idOf lam (2 * qR + 4) la)
-      (realCrStep ℓ Pt C Dh encPt encT lam)
-      (realDlStep ℓ Pt C Dh encPt encT idOf lam (2 * qR + 4)
-        (if stage then authHopCutoff maxForwardJumps qR la else 0)
-        (if stage then authHopCutoff maxForwardJumps qR la else 0) la)
-      (realIjStep ℓ Pt C Dh encPt encT idOf lam (2 * qR + 4)
-        (if stage then authHopCutoff maxForwardJumps qR la else 0)
-        (if stage then authHopCutoff maxForwardJumps qR la else 0) la)
-      (toFsTag g)).queries (fun _ => 1) (fun _ => 0) = 0 := by
+      (realDlStep ℓ Pt C Dh encPt encT idOf lam (2 * qR + 4) jp jp la)
+      (realIjStep ℓ Pt C Dh encPt encT idOf lam (2 * qR + 4) jp jp la) (toFsTag g)
+    c.cost ≤ routerStepB qR (toFsTag g) + 32000 ∧ c.queries (fun _ => 1) (fun _ => 0) = 0 := by
   have hmfj : maxForwardJumps = 25000 := rfl
   have hjPos : (if stage then authHopCutoff maxForwardJumps qR la else 0) ≤ qR + 25002 := by
     dsimp [authHopCutoff]; rw [hmfj]; split_ifs <;> omega
@@ -1842,42 +1235,52 @@ private theorem routerRealLazy_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq
     have := initHybSessStExpr_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ
     dsimp only [initRealSessComp, fsaeadHeaderIface, atomicSamplers, ReductionDsl.unifSamplers]
     simp only [Comp.cost, Expr.cost, Comp.queries]; exact ⟨by omega, trivial⟩
-  have hRTr := realTrStep_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ hjPos hjPos (fun _ => 1)
-  have hRCh := realChStep_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ hjPos hjPos (fun _ => 1)
+  have ⟨hTrB, hChB⟩ := transmitOrChallenge_tight C ℓ encT idOf (I₀ := I₀PR Pt C ℓ encT)
+    (sC := prgSC) (sO := fun _ => 0) (qC := Empty.elim) (w := Empty.elim)
+    (by dsimp [prgSC]; omega) (by dsimp [prgSC]; omega) (fun _ => by omega) hjPos hjPos
+    (fun a => Comp.sample (I := (I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ)) (Sum.inl (Sum.inr ())) a)
+    (some (fun x => Comp.sample (I := (I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ)) (Sum.inl (Sum.inr ())) (.fst x)))
+    (fun ia => ⟨ub_sample_3m, rfl, by dsimp [compSimpleOvh]; omega, by dsimp [Comp.queries]; omega, by dsimp [Comp.queries]; omega⟩)
+    (fun x => ⟨ub_fst_sample_le, rfl, by dsimp [compSimpleOvh]; omega, by dsimp [Comp.queries]; omega, by dsimp [Comp.queries]; omega⟩)
+  have ⟨hDlB, hIjB⟩ := deliverOrInject_tight C ℓ encT idOf (I₀ := I₀PR Pt C ℓ encT)
+    (sC := prgSC) (sO := fun _ => 0) (qC := Empty.elim) (w := Empty.elim)
+    (by dsimp [prgSC]; omega) (by dsimp [prgSC]; omega) (fun _ => by omega) (le_refl (2 * qR + 4)) hjPos hjPos la
+    (some (fun _ => Comp.ret (O := HOpsR Pt C ℓ encT idOf) (I := (I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ)) .none))
+    (fun x => ⟨by dsimp [compCostBoundUB, exprCostBoundUB]; omega, rfl, by dsimp [compSimpleOvh]; omega,
+      by dsimp [Comp.queries]; omega, by dsimp [Comp.queries]; omega⟩)
   have hRCs := realCsStep_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ (2 * qR + 4) la (fun _ => 1)
-  have hRDl := realDlStep_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ (le_refl _) hjPos hjPos la (fun _ => 1)
-  have hRIj := realIjStep_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ (le_refl _) hjPos hjPos la (fun _ => 1)
   exact runLazyPubSess_cost_queries ℓ Pt C Dh encPt encT lam hℓ _ _ _ _ _ _ _
     (routerStepB qR) (fun _ => 1) hInitR
-    ⟨hRTr.1.trans (by dsimp [routerStepB]; omega), hRTr.2⟩
-    ⟨hRCh.1.trans (by dsimp [routerStepB]; omega), hRCh.2⟩
+    (by dsimp only [realTrStep]
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+          (realStep_bind_cq ℓ Pt C Dh encPt encT idOf lam hℓ (fun _ => 1) _ (by dsimp [exprCostBoundUB]; omega) _ hTrB.1))
+    (by dsimp only [realChStep]
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+          (realStep_bind_cq ℓ Pt C Dh encPt encT idOf lam hℓ (fun _ => 1) _ (by dsimp [exprCostBoundUB]; omega) _ hChB.1))
     ⟨hRCs.1.trans (by dsimp [routerStepB]; omega), hRCs.2⟩
     ⟨by dsimp [realCrStep, Comp.cost, Expr.cost, routerStepB]; omega, rfl⟩
-    ⟨hRDl.1.trans (by dsimp [routerStepB]; omega), hRDl.2⟩
-    ⟨hRIj.1.trans (by dsimp [routerStepB]; omega), hRIj.2⟩ (toFsTag g)
+    (by dsimp only [realDlStep]
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+          (realStep_bind_cq ℓ Pt C Dh encPt encT idOf lam hℓ (fun _ => 1) _ (by dsimp [exprCostBoundUB]; omega) _ hDlB.1))
+    (by dsimp only [realIjStep]
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+          (realStep_bind_cq ℓ Pt C Dh encPt encT idOf lam hℓ (fun _ => 1) _ (by dsimp [exprCostBoundUB]; omega) _ hIjB.1))
+    (toFsTag g)
 
 private theorem routerSlotLazy_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
     (hℓ : ℓ < 10 ^ 6) (stage la : Bool) (qR : ℕ) (g : FSHdrTag) :
-    (runLazyPubSess ℓ Pt C Dh encPt encT lam
+    let N := authHopCutoff maxForwardJumps qR la
+    let c := runLazyPubSess ℓ Pt C Dh encPt encT lam
       (initSlotSessComp ℓ Pt C Dh encPt encT idOf lam)
-      (slotTrStep ℓ Pt C Dh encPt encT idOf lam stage (2 * qR + 4) (authHopCutoff maxForwardJumps qR la))
-      (slotChStep ℓ Pt C Dh encPt encT idOf lam stage (2 * qR + 4) (authHopCutoff maxForwardJumps qR la))
+      (slotTrStep ℓ Pt C Dh encPt encT idOf lam stage (2 * qR + 4) N)
+      (slotChStep ℓ Pt C Dh encPt encT idOf lam stage (2 * qR + 4) N)
       (slotCsStep ℓ Pt C Dh encPt encT idOf lam (2 * qR + 4) la)
       (slotCrStep ℓ Pt C Dh encPt encT lam)
-      (slotDlStep ℓ Pt C Dh encPt encT idOf lam stage (2 * qR + 4) (authHopCutoff maxForwardJumps qR la) la)
-      (slotIjStep ℓ Pt C Dh encPt encT idOf lam stage (2 * qR + 4) (authHopCutoff maxForwardJumps qR la) la)
-      (toFsTag g)).cost ≤ routerStepB qR (toFsTag g) + 32000 ∧
-    (runLazyPubSess ℓ Pt C Dh encPt encT lam
-      (initSlotSessComp ℓ Pt C Dh encPt encT idOf lam)
-      (slotTrStep ℓ Pt C Dh encPt encT idOf lam stage (2 * qR + 4) (authHopCutoff maxForwardJumps qR la))
-      (slotChStep ℓ Pt C Dh encPt encT idOf lam stage (2 * qR + 4) (authHopCutoff maxForwardJumps qR la))
-      (slotCsStep ℓ Pt C Dh encPt encT idOf lam (2 * qR + 4) la)
-      (slotCrStep ℓ Pt C Dh encPt encT lam)
-      (slotDlStep ℓ Pt C Dh encPt encT idOf lam stage (2 * qR + 4) (authHopCutoff maxForwardJumps qR la) la)
-      (slotIjStep ℓ Pt C Dh encPt encT idOf lam stage (2 * qR + 4) (authHopCutoff maxForwardJumps qR la) la)
-      (toFsTag g)).queries (fun _ => 1) (fun _ => 0) = 0 := by
+      (slotDlStep ℓ Pt C Dh encPt encT idOf lam stage (2 * qR + 4) N la)
+      (slotIjStep ℓ Pt C Dh encPt encT idOf lam stage (2 * qR + 4) N la) (toFsTag g)
+    c.cost ≤ routerStepB qR (toFsTag g) + 32000 ∧ c.queries (fun _ => 1) (fun _ => 0) = 0 := by
   have hmfj : maxForwardJumps = 25000 := rfl
   have hN : authHopCutoff maxForwardJumps qR la ≤ qR + 25002 := by
     dsimp [authHopCutoff]; rw [hmfj]; split_ifs <;> omega
@@ -1887,14 +1290,36 @@ private theorem routerSlotLazy_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq
     dsimp only [initSlotSessComp, emptySaltSlotAtomExpr, fsaeadHeaderIface, atomicSamplers,
       ReductionDsl.unifSamplers]
     simp only [Comp.cost, Expr.cost, Comp.queries]; exact ⟨by omega, trivial⟩
+  have ⟨hTrB, hChB⟩ := transmitOrChallenge_tight C ℓ encT idOf (I₀ := slotI₀S Pt C ℓ encT)
+    (sC := multiSC) (sO := multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT)) (qC := multiQC) (w := fun _ => 1)
+    (by dsimp [multiSC]; omega) (by dsimp [multiSC]; omega) (fun _ => by dsimp [multiSampOvh]; omega) hN hN
+    (@slotSIdeal Pt _ C ℓ encT idOf) (some (@slotSEnc Pt _ C ℓ encT idOf))
+    (@slotSIdeal_tight Pt _ C ℓ encT idOf) (@slotSEnc_tight Pt _ C ℓ encT idOf)
+  have ⟨hDlB, hIjB⟩ := deliverOrInject_tight C ℓ encT idOf (I₀ := slotI₀S Pt C ℓ encT)
+    (sC := multiSC) (sO := multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT)) (qC := multiQC) (w := fun _ => 1)
+    (by dsimp [multiSC]; omega) (by dsimp [multiSC]; omega) (fun _ => by dsimp [multiSampOvh]; omega)
+    (le_refl (2 * qR + 4)) hN hN la (some (@slotSDec Pt _ C ℓ encT idOf)) (@slotSDec_tight Pt _ C ℓ encT idOf)
+  have hSCs : (slotCsStep ℓ Pt C Dh encPt encT idOf lam (2 * qR + 4) la).cost ≤ 6000 + 400 * qR ∧
+      (slotCsStep ℓ Pt C Dh encPt encT idOf lam (2 * qR + 4) la).queries (fun _ => 1) (fun _ => 0) = 0 := by
+    have hRCs := realCsStep_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ (2 * qR + 4) la (fun _ => 1)
+    dsimp only [slotCsStep]; simp only [Comp.cost, Expr.cost, Comp.queries]
+    rw [comp_renameM_cost, comp_renameM_queries, hRCs.2]; exact ⟨by omega, by omega⟩
   exact runLazyPubSess_cost_queries ℓ Pt C Dh encPt encT lam hℓ _ _ _ _ _ _ _
     (routerStepB qR) (fun _ => 1) hInitS
-    (slotTrStep_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage (le_refl _) hN (fun _ => 1))
-    (slotChStep_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage (le_refl _) hN (fun _ => 1))
-    (slotCsStep_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ (le_refl _) la (fun _ => 1))
+    (by dsimp only [slotTrStep]
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+          (slotBind_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage (2 * qR + 4) (fun _ => 1) _ hTrB))
+    (by dsimp only [slotChStep]
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+          (slotBind_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage (2 * qR + 4) (fun _ => 1) _ hChB))
+    hSCs
     ⟨by dsimp [slotCrStep, Comp.cost, Expr.cost, routerStepB]; omega, rfl⟩
-    (slotDlStep_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage la (le_refl _) hN (fun _ => 1))
-    (slotIjStep_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage la (le_refl _) hN (fun _ => 1))
+    (by dsimp only [slotDlStep]
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+          (slotBind_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage (2 * qR + 4) (fun _ => 1) _ hDlB))
+    (by dsimp only [slotIjStep]
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+          (slotBind_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage (2 * qR + 4) (fun _ => 1) _ hIjB))
     (toFsTag g)
 
 private lemma add_max_eq (a b c : ℕ) : a + max b c = max (a + b) (a + c) := by omega
@@ -2062,6 +1487,141 @@ variable (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
   (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
   (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
 
+private theorem compileFsMulti_gRedBounded_aux (stage la : Bool) (j qep qR B0 : ℕ)
+    {κ : Type} {G : OracleSpec κ} {C₁ : GameCodec _ G} {C₂ : GameCodec (atomicSig ℓ Pt) G}
+    {dfltR_ctx : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) [.unit, C₂.Q] C₂.R}
+    {rTy : Ty (atomicSig ℓ Pt)}
+    (A : Computational.Proofs.ReductionDsl.PureAuxMacroLift.PureAuxAdapters
+      (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))).fSort
+      (atomicFig8Ops ℓ Pt C Dh encPt encT lam) C₁ C₂ (.prod IdKey IdKey)
+      .unit .unit .bool .bool .unit .unit .bool .bool)
+    (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
+      (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
+      G C₁ .unit .unit .bool .bool)
+    (q qOut : ℕ)
+    (hparts : compCostW (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0) R.init +
+        compCostW (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0) R.finish + 100000 ≤
+          fig8AtomicStepBound q qep ∧
+      compCostW (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0) R.handle + 200000 ≤
+        fig8AtomicStepBound q qep)
+    (hQ : R.totalQueries (fun _ => 1) (fun _ => 0) q ≤ qOut) (hqOut : qOut ≤ 2 * q)
+    (hListM : compListMNodes R.init + compListMNodes R.handle + compListMNodes R.finish ≤ 50)
+    (hSplitC : A.splitIn.cost + A.adaptAIn.cost + A.adaptAOut.cost + A.adaptOut.cost + 46 ≤ 100000)
+    (hAdaptC : A.adaptQ.cost + A.adaptR.cost + C₂.codecCost + 28 ≤ 200000)
+    (hcc : C₂.codecCost ≤ 1000)
+    (hSizePos : ℓ < 10 ^ 6 ∧ j ≤ (qep + 2) * B0 + B0 * B0 ∧ qR ≤ B0 →
+      (substQueryRed (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
+        (initRouterStExpr ℓ Pt C Dh encPt encT lam)
+        (fun s {_} e => Comp.sample (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+          (I := fsaeadHeaderIface ℓ Pt) s e)
+        (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR)
+        (compilePureAuxRed (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))) A R)).size ≤
+      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep))
+    (hIo : ReductionDsl.IoHonest (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (fsaeadHeaderIface ℓ Pt) C₂)
+    (hdfltRCost : dfltR_ctx.cost = (@Expr.inl _ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) [] (.opt .unit) C₂.R .none).cost := by rfl)
+    (hdfltRSize : dfltR_ctx.size = (@Expr.inl _ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) [] (.opt .unit) rTy .none).size := by rfl) :
+    GRedBounded
+      (if ℓ < 10 ^ 6 ∧ j ≤ (qep + 2) * B0 + B0 * B0 ∧ qR ≤ B0 then
+        substQueryRed (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
+          (initRouterStExpr ℓ Pt C Dh encPt encT lam)
+          (fun s {_} e => Comp.sample (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+            (I := fsaeadHeaderIface ℓ Pt) s e)
+          (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR)
+          (compilePureAuxRed (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))) A R)
+       else
+        { σ := .unit
+          init := .ret (.pair .unit .unit)
+          handle := .ret (.pair dfltR_ctx .unit)
+          finish := .ret (.bool false) })
+      (fun _ => 1) (fun _ => 0) q qOut (ratchetCostBudget q qep) := by
+  let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))
+  let R' := compilePureAuxRed M A R
+  have hQ' : R'.totalQueries (fun _ => 1) (fun _ => 0) q ≤ qOut :=
+    (compilePureAuxRed_totalQueries_le M A R (fun _ => 1) (fun _ => 0) (fun _ => 1) (fun _ => 0)
+      (fun s => by cases s <;> rfl)
+      (fun g => by cases g <;> (dsimp [M, fsMultiPureAuxBundle, Comp.queries]; omega)) q).trans hQ
+  let R_inner := substQueryRed
+    (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
+    (initRouterStExpr ℓ Pt C Dh encPt encT lam)
+    (fun s {_} e => Comp.sample (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+      (I := fsaeadHeaderIface ℓ Pt) s e)
+    (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR) R'
+  refine ite_fallback_gRedBounded R_inner _ _ _ _ _ _ q qOut _
+    (fun ⟨hℓ, hj, _⟩ => ?_)
+    (compileFsMulti_dflt_cost_le (C_game := C₂) hcc q qep) hSizePos
+    (compileFsMulti_dflt_size_le (rTy := rTy) (uTy := .unit))
+    (fun ⟨hℓ, hj, _⟩ =>
+      (substQueryRed_totalQueries_le
+        (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
+        (initRouterStExpr ℓ Pt C Dh encPt encT lam)
+        (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e)
+        (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR)
+        (fun _ => 1) (fun _ => 1) (fun _ {_} _ => rfl)
+        (fun g => (routerQueryMacro_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage la hj g).2)
+        R' q).trans hQ')
+    (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam) (atomicSamplers_sizeHonest ℓ Pt)
+    (ReductionDsl.atomicSig_ioCapSound ℓ Pt) (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) hIo
+    rfl rfl hdfltRCost hdfltRSize
+  have htc₁ : R'.totalCost q ≤ (q + 1) * fig8AtomicStepBound q qep := by
+    refine (compilePureAuxRed_totalCost_le M A R
+      (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0)
+      (ckaOpMacro_cost_le_local ℓ Pt C Dh encPt encT idOf lam hℓ B0)
+      (fun s => by
+        cases s <;>
+          (dsimp [M, fsMultiPureAuxBundle, fsMultiSampMacro, fsaeadMultiAtomicIface,
+            atomicSamplers, ReductionDsl.unifSamplers, ckaSampC, Comp.cost, Expr.cost,
+            AtomicUnifBase.cost]; omega))
+      (fun g => by
+        cases g <;>
+          (dsimp [M, fsMultiPureAuxBundle, fsaeadMultiAtomicIface]
+           simp only [Comp.cost, Expr.cost, fsMultiQueryC_tr, fsMultiQueryC_ch,
+             fsMultiQueryC_cs, fsMultiQueryC_cr, fsMultiQueryC_dl, fsMultiQueryC_ij]; omega)) q).trans ?_
+    have huC : (fsaeadMultiAtomicIface ℓ Pt qep qR B0).uCost = 1 := rfl
+    have h200k : 200000 ≤ fig8AtomicStepBound q qep := by unfold fig8AtomicStepBound; dsimp only; omega
+    have hmax : max (fsaeadMultiAtomicIface ℓ Pt qep qR B0).uCost
+        (compCostW (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0) R.handle +
+          A.adaptQ.cost + A.adaptR.cost + C₂.codecCost + 28) ≤
+        fig8AtomicStepBound q qep := max_le (by omega) (by omega)
+    refine (Nat.add_le_add_right (Nat.add_le_add_left (Nat.mul_le_mul_left q hmax) _) _).trans ?_
+    have hrng : (q + 1) * fig8AtomicStepBound q qep =
+        fig8AtomicStepBound q qep + q * fig8AtomicStepBound q qep := by ring
+    rw [hrng]; omega
+  have h3N : 3 * (compListMNodes R'.init + compListMNodes R'.handle + compListMNodes R'.finish) ≤
+      524288 + 128 * bits (ratchetCostBudget q qep) := by
+    have hSL : ∀ s, compListMNodes (M.sampMacro s) = 0 := fun s => by cases s <;> rfl
+    have hQL : ∀ g, compListMNodes (M.queryMacro g) = 0 := fun g => by cases g <;> rfl
+    have hLi : compListMNodes R'.init ≤ compListMNodes R.init := by
+      dsimp [R', compilePureAuxRed, Comp.wkTop2]; simp only [compListMNodes_renameM, zero_add]
+      exact compListMNodes_compilePureAuxComp_le M hSL hQL R.init
+    have hLh : compListMNodes R'.handle ≤ compListMNodes R.handle := by
+      dsimp [R', compilePureAuxRed, Comp.wkTop3]; simp only [compListMNodes_renameM, zero_add]
+      exact compListMNodes_compilePureAuxComp_le M hSL hQL R.handle
+    have hLf : compListMNodes R'.finish ≤ compListMNodes R.finish := by
+      dsimp [R', compilePureAuxRed, Comp.wkTop3]; simp only [compListMNodes_renameM, zero_add]
+      exact compListMNodes_compilePureAuxComp_le M hSL hQL R.finish
+    omega
+  have hSub : 2 * R_inner.totalCost q ≤ _ := substQueryRed_totalCost_le
+    (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
+    (initRouterStExpr ℓ Pt C Dh encPt encT lam)
+    (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e)
+    (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR)
+    (fun _ => 76000000) (by dsimp [fsaeadHeaderIface, fsaeadMultiAtomicIface]; omega)
+    (fun s => by
+      rcases s with _ | N | (_ | _) <;>
+        (dsimp [fsaeadMultiAtomicIface, atomicSamplers, ReductionDsl.unifSamplers, AtomicUnifBase.cost]
+         try have := ReductionDsl.one_le_bits N
+         omega))
+    (fun s {_} e => by dsimp [Comp.cost, fsaeadHeaderIface, fsaeadMultiAtomicIface]; omega)
+    (fun g => (routerQueryMacro_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage la hj g).1) R' q
+  have hQM := red_totalQueries_const_mul 76000000 R' q
+  have hrInit : (initRouterStExpr ℓ Pt C Dh encPt encT lam (Γ := [.unit])).cost ≤ 10 := by
+    dsimp [initRouterStExpr, Expr.cost]; omega
+  exact multi_totalCost_arith hqOut hQ' htc₁ h3N (R_inner.totalCost q) (by omega)
+
 /-- `GRedBounded` within `ratchetCostBudget q qep` for `compileFsMultiAtomic`. -/
 theorem compileFsMultiAtomic_gRedBounded_base (stage la : Bool) (j qep qR B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
@@ -2096,114 +1656,26 @@ theorem compileFsMultiAtomic_gRedBounded_base (stage la : Bool) (j qep qR B0 : �
     (hqR : qR ≤ 2 * q + 2 := by omega) :
     GRedBounded (compileFsMultiAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qep qR B0 R)
       (fun _ => 1) (fun _ => 0) q qOut (ratchetCostBudget q qep) := by
-  let _ := hqR
-  unfold compileFsMultiAtomic
-  let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))
+  let _ := hqR; unfold compileFsMultiAtomic
   let A := ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam
-  let R' := compilePureAuxRed M A R
-  have hQ' : R'.totalQueries (fun _ => 1) (fun _ => 0) q ≤ qOut :=
-    (compilePureAuxRed_totalQueries_le M A R (fun _ => 1) (fun _ => 0) (fun _ => 1) (fun _ => 0)
-      (fun s => by cases s <;> rfl)
-      (fun g => by cases g <;> (dsimp [M, fsMultiPureAuxBundle, Comp.queries]; omega)) q).trans hQ
-  let R_inner := substQueryRed
-    (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
-    (initRouterStExpr ℓ Pt C Dh encPt encT lam)
-    (fun s {_} e => Comp.sample (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      (I := fsaeadHeaderIface ℓ Pt) s e)
-    (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR) R'
-  refine ite_fallback_gRedBounded R_inner _ _ _ _ _ _ q qOut _
-    (fun ⟨hℓ, hj, _⟩ => ?_)
-    (compileFsMulti_dflt_cost_le (C_game := fig8SmCodec ℓ Pt)
-      (by dsimp [fig8SmCodec, GameCodec.codecCost, Expr.cost]; omega) q qep)
+  exact compileFsMulti_gRedBounded_aux ℓ Pt C Dh encPt encT idOf lam stage la j qep qR B0
+    (rTy := .unit) A R q qOut hparts hQ hqOut hListM
+    (by have hsp := Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam
+        change A.splitIn.cost ≤ _ at hsp
+        have h1 : A.adaptAIn.cost ≤ 10 := by dsimp [A, ckaToFig8Adapters, Expr.cost]; omega
+        have h2 : A.adaptAOut.cost ≤ 10 := by dsimp [A, ckaToFig8Adapters, Expr.cost]; omega
+        have h3 : A.adaptOut.cost ≤ 10 := by dsimp [A, ckaToFig8Adapters, Expr.cost]; omega
+        omega)
+    (by have hq := Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptQ_cost ℓ Pt C Dh encPt encT lam
+        have hr := Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptR_cost ℓ Pt C Dh encPt encT lam
+        change A.adaptQ.cost ≤ _ at hq; change A.adaptR.cost ≤ _ at hr
+        have hcc : (fig8SmCodec ℓ Pt).codecCost ≤ 1000 := by
+          dsimp [fig8SmCodec, GameCodec.codecCost, Expr.cost]; omega
+        change A.adaptQ.cost + A.adaptR.cost + (fig8SmCodec ℓ Pt).codecCost + 28 ≤ 200000
+        omega)
+    (by dsimp [fig8SmCodec, GameCodec.codecCost, Expr.cost]; omega)
     (fun hP => compileFsMultiAtomic_size_le ℓ Pt C Dh encPt encT idOf lam stage la j qep qR B0 q R hSize hP hListM hqCount)
-    (compileFsMulti_dflt_size_le (rTy := .unit) (uTy := .unit))
-    (fun ⟨hℓ, hj, _⟩ =>
-      (substQueryRed_totalQueries_le
-        (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
-        (initRouterStExpr ℓ Pt C Dh encPt encT lam)
-        (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e)
-        (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR)
-        (fun _ => 1) (fun _ => 1)
-        (fun _ {_} _ => rfl)
-        (fun g => (routerQueryMacro_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage la hj g).2)
-        R' q).trans hQ')
-    (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam)
-    (atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
-  have htc₁ : R'.totalCost q ≤ (q + 1) * fig8AtomicStepBound q qep := by
-    refine (compilePureAuxRed_totalCost_le M A R
-      (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0)
-      (ckaOpMacro_cost_le_local ℓ Pt C Dh encPt encT idOf lam hℓ B0)
-      (fun s => by
-        cases s <;>
-          (dsimp [M, fsMultiPureAuxBundle, fsMultiSampMacro, fsaeadMultiAtomicIface,
-            atomicSamplers, ReductionDsl.unifSamplers, ckaSampC, Comp.cost, Expr.cost,
-            AtomicUnifBase.cost]; omega))
-      (fun g => by
-        cases g <;>
-          (dsimp [M, fsMultiPureAuxBundle, fsaeadMultiAtomicIface]
-           simp only [Comp.cost, Expr.cost, fsMultiQueryC_tr, fsMultiQueryC_ch,
-             fsMultiQueryC_cs, fsMultiQueryC_cr, fsMultiQueryC_dl, fsMultiQueryC_ij]; omega)) q).trans ?_
-    have hsI : A.splitIn.cost ≤ _ :=
-      Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam
-    have haQ : A.adaptQ.cost ≤ _ :=
-      Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptQ_cost ℓ Pt C Dh encPt encT lam
-    have haR : A.adaptR.cost ≤ _ :=
-      Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptR_cost ℓ Pt C Dh encPt encT lam
-    have haAI : A.adaptAIn.cost ≤ 20 := by dsimp [A, ckaToFig8Adapters, Expr.cost]; omega
-    have haAO : A.adaptAOut.cost ≤ 20 := by dsimp [A, ckaToFig8Adapters, Expr.cost]; omega
-    have haO : A.adaptOut.cost ≤ 20 := by dsimp [A, ckaToFig8Adapters, Expr.cost]; omega
-    have huC : (fsaeadMultiAtomicIface ℓ Pt qep qR B0).uCost = 1 := rfl
-    have hcC : (fig8SmCodec ℓ Pt).codecCost ≤ 500 := by
-      dsimp [fig8SmCodec, GameCodec.codecCost, Expr.cost]; omega
-    have h200k : 200000 ≤ fig8AtomicStepBound q qep := by unfold fig8AtomicStepBound; dsimp only; omega
-    have hmax : max (fsaeadMultiAtomicIface ℓ Pt qep qR B0).uCost
-        (compCostW (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0) R.handle +
-          A.adaptQ.cost + A.adaptR.cost + (fig8SmCodec ℓ Pt).codecCost + 28) ≤
-        fig8AtomicStepBound q qep := max_le (by omega) (by omega)
-    refine (Nat.add_le_add_right (Nat.add_le_add_left (Nat.mul_le_mul_left q hmax) _) _).trans ?_
-    have hrng : (q + 1) * fig8AtomicStepBound q qep =
-        fig8AtomicStepBound q qep + q * fig8AtomicStepBound q qep := by ring
-    rw [hrng]; omega
-  have h3N : 3 * (compListMNodes R'.init + compListMNodes R'.handle + compListMNodes R'.finish) ≤
-      524288 + 128 * bits (ratchetCostBudget q qep) := by
-    have hSL : ∀ s, compListMNodes (M.sampMacro s) = 0 := fun s => by cases s <;> rfl
-    have hQL : ∀ g, compListMNodes (M.queryMacro g) = 0 := fun g => by cases g <;> rfl
-    have hLi : compListMNodes R'.init ≤ compListMNodes R.init := by
-      dsimp [R', compilePureAuxRed, Comp.wkTop2]
-      simp only [compListMNodes_renameM, zero_add]
-      exact compListMNodes_compilePureAuxComp_le M hSL hQL R.init
-    have hLh : compListMNodes R'.handle ≤ compListMNodes R.handle := by
-      dsimp [R', compilePureAuxRed, Comp.wkTop3]
-      simp only [compListMNodes_renameM, zero_add]
-      exact compListMNodes_compilePureAuxComp_le M hSL hQL R.handle
-    have hLf : compListMNodes R'.finish ≤ compListMNodes R.finish := by
-      dsimp [R', compilePureAuxRed, Comp.wkTop3]
-      simp only [compListMNodes_renameM, zero_add]
-      exact compListMNodes_compilePureAuxComp_le M hSL hQL R.finish
-    omega
-  have hSub : 2 * R_inner.totalCost q ≤ _ := substQueryRed_totalCost_le
-    (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
-    (initRouterStExpr ℓ Pt C Dh encPt encT lam)
-    (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e)
-    (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR)
-    (fun _ => 76000000)
-    (by dsimp [fsaeadHeaderIface, fsaeadMultiAtomicIface]; omega)
-    (fun s => by
-      rcases s with _ | N | (_ | _) <;>
-        (dsimp [fsaeadMultiAtomicIface, atomicSamplers, ReductionDsl.unifSamplers,
-          AtomicUnifBase.cost]
-         try have := ReductionDsl.one_le_bits N
-         omega))
-    (fun s {_} e => by
-      dsimp [Comp.cost, fsaeadHeaderIface, fsaeadMultiAtomicIface]; omega)
-    (fun g => (routerQueryMacro_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage la hj g).1)
-    R' q
-  have hQM := red_totalQueries_const_mul 76000000 R' q
-  have hrInit : (initRouterStExpr ℓ Pt C Dh encPt encT lam (Γ := [.unit])).cost ≤ 10 := by
-    dsimp [initRouterStExpr, Expr.cost]; omega
-  exact multi_totalCost_arith hqOut hQ' htc₁ h3N (R_inner.totalCost q) (by omega)
+    (by session_io)
 
 /-- `GRedBounded` within `ratchetCostBudget q qep` for `compileFsMultiDFAtomic`. -/
 theorem compileFsMultiDFAtomic_gRedBounded_base (stage la : Bool) (j qep qR B0 : ℕ)
@@ -2239,114 +1711,26 @@ theorem compileFsMultiDFAtomic_gRedBounded_base (stage la : Bool) (j qep qR B0 :
     (hqR : qR ≤ 2 * q + 2 := by omega) :
     GRedBounded (compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qep qR B0 R)
       (fun _ => 1) (fun _ => 0) q qOut (ratchetCostBudget q qep) := by
-  let _ := hqR
-  unfold compileFsMultiDFAtomic
-  let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))
+  let _ := hqR; unfold compileFsMultiDFAtomic
   let A := ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam
-  let R' := compilePureAuxRed M A R
-  have hQ' : R'.totalQueries (fun _ => 1) (fun _ => 0) q ≤ qOut :=
-    (compilePureAuxRed_totalQueries_le M A R (fun _ => 1) (fun _ => 0) (fun _ => 1) (fun _ => 0)
-      (fun s => by cases s <;> rfl)
-      (fun g => by cases g <;> (dsimp [M, fsMultiPureAuxBundle, Comp.queries]; omega)) q).trans hQ
-  let R_inner := substQueryRed
-    (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
-    (initRouterStExpr ℓ Pt C Dh encPt encT lam)
-    (fun s {_} e => Comp.sample (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      (I := fsaeadHeaderIface ℓ Pt) s e)
-    (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR) R'
-  refine ite_fallback_gRedBounded R_inner _ _ _ _ _ _ q qOut _
-    (fun ⟨hℓ, hj, _⟩ => ?_)
-    (compileFsMulti_dflt_cost_le (C_game := fig8SmCodecDF ℓ Pt)
-      (by dsimp [fig8SmCodecDF, GameCodec.codecCost, Expr.cost]; omega) q qep)
+  exact compileFsMulti_gRedBounded_aux ℓ Pt C Dh encPt encT idOf lam stage la j qep qR B0
+    (rTy := .unit) A R q qOut hparts hQ hqOut hListM
+    (by have hsp := Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam
+        change A.splitIn.cost ≤ _ at hsp
+        have h1 : A.adaptAIn.cost ≤ 10 := by dsimp [A, ckaDFToFig8Adapters, Expr.cost]; omega
+        have h2 : A.adaptAOut.cost ≤ 10 := by dsimp [A, ckaDFToFig8Adapters, Expr.cost]; omega
+        have h3 : A.adaptOut.cost ≤ 10 := by dsimp [A, ckaDFToFig8Adapters, Expr.cost]; omega
+        omega)
+    (by have hq := Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptQDF_cost ℓ Pt C Dh encPt encT lam
+        have hr := Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam
+        change A.adaptQ.cost ≤ _ at hq; change A.adaptR.cost ≤ _ at hr
+        have hcc : (fig8SmCodecDF ℓ Pt).codecCost ≤ 1000 := by
+          dsimp [fig8SmCodecDF, GameCodec.codecCost, Expr.cost]; omega
+        change A.adaptQ.cost + A.adaptR.cost + (fig8SmCodecDF ℓ Pt).codecCost + 28 ≤ 200000
+        omega)
+    (by dsimp [fig8SmCodecDF, GameCodec.codecCost, Expr.cost]; omega)
     (fun hP => compileFsMultiDFAtomic_size_le ℓ Pt C Dh encPt encT idOf lam stage la j qep qR B0 q R hSize hP hListM hqCount)
-    (compileFsMulti_dflt_size_le (rTy := .unit) (uTy := .unit))
-    (fun ⟨hℓ, hj, _⟩ =>
-      (substQueryRed_totalQueries_le
-        (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
-        (initRouterStExpr ℓ Pt C Dh encPt encT lam)
-        (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e)
-        (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR)
-        (fun _ => 1) (fun _ => 1)
-        (fun _ {_} _ => rfl)
-        (fun g => (routerQueryMacro_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage la hj g).2)
-        R' q).trans hQ')
-    (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam)
-    (atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
-  have htc₁ : R'.totalCost q ≤ (q + 1) * fig8AtomicStepBound q qep := by
-    refine (compilePureAuxRed_totalCost_le M A R
-      (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0)
-      (ckaOpMacro_cost_le_local ℓ Pt C Dh encPt encT idOf lam hℓ B0)
-      (fun s => by
-        cases s <;>
-          (dsimp [M, fsMultiPureAuxBundle, fsMultiSampMacro, fsaeadMultiAtomicIface,
-            atomicSamplers, ReductionDsl.unifSamplers, ckaSampC, Comp.cost, Expr.cost,
-            AtomicUnifBase.cost]; omega))
-      (fun g => by
-        cases g <;>
-          (dsimp [M, fsMultiPureAuxBundle, fsaeadMultiAtomicIface]
-           simp only [Comp.cost, Expr.cost, fsMultiQueryC_tr, fsMultiQueryC_ch,
-             fsMultiQueryC_cs, fsMultiQueryC_cr, fsMultiQueryC_dl, fsMultiQueryC_ij]; omega)) q).trans ?_
-    have hsI : A.splitIn.cost ≤ _ :=
-      Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam
-    have haQ : A.adaptQ.cost ≤ _ :=
-      Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptQDF_cost ℓ Pt C Dh encPt encT lam
-    have haR : A.adaptR.cost ≤ _ :=
-      Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam
-    have haAI : A.adaptAIn.cost ≤ 20 := by dsimp [A, ckaDFToFig8Adapters, Expr.cost]; omega
-    have haAO : A.adaptAOut.cost ≤ 20 := by dsimp [A, ckaDFToFig8Adapters, Expr.cost]; omega
-    have haO : A.adaptOut.cost ≤ 20 := by dsimp [A, ckaDFToFig8Adapters, Expr.cost]; omega
-    have huC : (fsaeadMultiAtomicIface ℓ Pt qep qR B0).uCost = 1 := rfl
-    have hcC : (fig8SmCodecDF ℓ Pt).codecCost ≤ 500 := by
-      dsimp [fig8SmCodecDF, GameCodec.codecCost, Expr.cost]; omega
-    have h200k : 200000 ≤ fig8AtomicStepBound q qep := by unfold fig8AtomicStepBound; dsimp only; omega
-    have hmax : max (fsaeadMultiAtomicIface ℓ Pt qep qR B0).uCost
-        (compCostW (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0) R.handle +
-          A.adaptQ.cost + A.adaptR.cost + (fig8SmCodecDF ℓ Pt).codecCost + 28) ≤
-        fig8AtomicStepBound q qep := max_le (by omega) (by omega)
-    refine (Nat.add_le_add_right (Nat.add_le_add_left (Nat.mul_le_mul_left q hmax) _) _).trans ?_
-    have hrng : (q + 1) * fig8AtomicStepBound q qep =
-        fig8AtomicStepBound q qep + q * fig8AtomicStepBound q qep := by ring
-    rw [hrng]; omega
-  have h3N : 3 * (compListMNodes R'.init + compListMNodes R'.handle + compListMNodes R'.finish) ≤
-      524288 + 128 * bits (ratchetCostBudget q qep) := by
-    have hSL : ∀ s, compListMNodes (M.sampMacro s) = 0 := fun s => by cases s <;> rfl
-    have hQL : ∀ g, compListMNodes (M.queryMacro g) = 0 := fun g => by cases g <;> rfl
-    have hLi : compListMNodes R'.init ≤ compListMNodes R.init := by
-      dsimp [R', compilePureAuxRed, Comp.wkTop2]
-      simp only [compListMNodes_renameM, zero_add]
-      exact compListMNodes_compilePureAuxComp_le M hSL hQL R.init
-    have hLh : compListMNodes R'.handle ≤ compListMNodes R.handle := by
-      dsimp [R', compilePureAuxRed, Comp.wkTop3]
-      simp only [compListMNodes_renameM, zero_add]
-      exact compListMNodes_compilePureAuxComp_le M hSL hQL R.handle
-    have hLf : compListMNodes R'.finish ≤ compListMNodes R.finish := by
-      dsimp [R', compilePureAuxRed, Comp.wkTop3]
-      simp only [compListMNodes_renameM, zero_add]
-      exact compListMNodes_compilePureAuxComp_le M hSL hQL R.finish
-    omega
-  have hSub : 2 * R_inner.totalCost q ≤ _ := substQueryRed_totalCost_le
-    (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
-    (initRouterStExpr ℓ Pt C Dh encPt encT lam)
-    (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e)
-    (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR)
-    (fun _ => 76000000)
-    (by dsimp [fsaeadHeaderIface, fsaeadMultiAtomicIface]; omega)
-    (fun s => by
-      rcases s with _ | N | (_ | _) <;>
-        (dsimp [fsaeadMultiAtomicIface, atomicSamplers, ReductionDsl.unifSamplers,
-          AtomicUnifBase.cost]
-         try have := ReductionDsl.one_le_bits N
-         omega))
-    (fun s {_} e => by
-      dsimp [Comp.cost, fsaeadHeaderIface, fsaeadMultiAtomicIface]; omega)
-    (fun g => (routerQueryMacro_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage la hj g).1)
-    R' q
-  have hQM := red_totalQueries_const_mul 76000000 R' q
-  have hrInit : (initRouterStExpr ℓ Pt C Dh encPt encT lam (Γ := [.unit])).cost ≤ 10 := by
-    dsimp [initRouterStExpr, Expr.cost]; omega
-  exact multi_totalCost_arith hqOut hQ' htc₁ h3N (R_inner.totalCost q) (by omega)
+    (by session_io)
 
 end RouterPublicTheorems
 

@@ -107,7 +107,14 @@ def subLibExports : Array SubLibExport := #[
           "Implementation/translation.toml",
           "Implementation/build.sh",
           "Implementation/frc_cli.c",
-          "Implementation/frc_cli.h"
+          "Implementation/frc_cli.h",
+          "Implementation/frc_subcmds.c",
+          "Implementation/frc_cmd_helpers.h",
+          "Implementation/frc_cmd_helpers.c",
+          "Implementation/frc_handles.h",
+          "Implementation/frc_handles.c",
+          "Implementation/frc_utf8.h",
+          "Implementation/frc_utf8.c"
         ]
         outputs := #[
           "Generated/FrcCliAtoms.lean",
@@ -168,10 +175,14 @@ target rustExports pkg : Array FilePath := Job.async do
     let (depTrace, outFiles) ←
       ensureRustExports libDir entry.specs entry.stampName #["none"] repoRoot genRelDir entry.genModPrefix buildDir
     addTrace depTrace
-    cleanupStaleGeneratedFiles (libDir / "Generated") genRelDir libOutputs
-    let outTrace ← computeRelativeFilesTrace libDir s!"outputs:{entry.subDir}" libOutputs
+    let (decTrace, decFiles, decRelOutputs) ←
+      ensureDecompiles libDir "Proofs/Build/decompile.toml" depTrace entry.stampName repoRoot genRelDir buildDir
+    addTrace decTrace
+    let knownOutputs := libOutputs ++ decRelOutputs
+    cleanupStaleGeneratedFiles (libDir / "Generated") genRelDir knownOutputs
+    let outTrace ← computeRelativeFilesTrace libDir s!"outputs:{entry.subDir}" knownOutputs
     addTrace outTrace
-    allOutFiles := allOutFiles ++ outFiles
+    allOutFiles := allOutFiles ++ outFiles ++ decFiles
   return allOutFiles
 
 @[«module_facet»] def generatedInputFacet : ModuleFacetDecl :=

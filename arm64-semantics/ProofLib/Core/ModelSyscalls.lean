@@ -20,38 +20,42 @@ import ProofLib.Core.Model
 
 - **Layer / Role**: Internal engine syscall model (`ProofLib:Proof`, imported **privately** by
   `ProofLib.Logic.Core` with zero `Iris` or `Model` leakage into public `ProofLib.Logic`).
-- **Purpose**: Proves `RawStepAt4` transition soundness against `Arm64.Program.pureMem.evalInst`
-  and `MachineRelProp` for the 8 Wave 0 syscall families:
-  `SYS_ppoll`, `SYS_rt_sigaction`, `SYS_sigaltstack`, `SYS_brk`, `SYS_mmap` (anonymous & `MAP_FIXED`),
-  `SYS_mprotect`, `SYS_munmap`, and `SYS_mremap` (`MREMAP_MAYMOVE`).
+- **Purpose**: Proves `RawStepAt4` transition soundness against `Arm64.Step Arm64.Program.pureMem`,
+  `Arm64.Syscall.standard`, and `MachineRelProp` for signal-control syscalls (`SYS_rt_sigaction`,
+  `SYS_sigaltstack`, `SYS_rt_sigprocmask`, blocked `SYS_tkill`/`SYS_tgkill`), and provides shared
+  `rawStepAt4_of_*` constructors for deterministic instructions, deterministic `SVC #0` syscalls,
+  and relational `SVC #0` syscalls.
 -/
 
 set_option autoImplicit false
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64 Arm64.Process
 
 local infixr:65 " ⊙ " => Iris.CMRA.op
 
-/-- Single-instruction `pc -> pc + 4#64` raw transition contract over `WorldUR`, decoupling
-    per-syscall and per-atomic `MachineRelProp` proofs from `ExecAtRaw` and `SepProp`. -/
+/-- Single-instruction `pc -> pc + 4#64` raw relational transition contract over `WorldUR`,
+    decoupling per-syscall (deterministic or non-deterministic) and per-atomic `MachineRelProp`
+    proofs from `ExecAtRaw` and `SepProp`. -/
 def RawStepAt4 (word : BitVec 32) (pc : BitVec 64)
     (P Q : Iris.UPred WorldUR) : Prop :=
   pc.toNat % 4 = 0 ∧
   ∃ inst : Instr, Arm64.decode word = some inst ∧
     ∀ s : State, s.status = .Running → s.pc = pc →
-      iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
-        |==> ∃ nextPc : BitVec 64,
-          iprop(⌜(Program.pureMem.evalInst inst s).status = .Running ∧
-                 (Program.pureMem.evalInst inst s).pc = nextPc⌝ ∗
-                StateInterp (Program.pureMem.evalInst inst s) ∗
-                (⌜nextPc = pc + 4#64⌝ ∗ Q))
+      Program.pureMem.fetchMem s.mem s.pc = some inst →
+      ∀ s' : State, Step Program.pureMem s s' →
+        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
+          |==> ∃ nextPc : BitVec 64,
+            iprop(⌜s'.status = .Running ∧ s'.pc = nextPc⌝ ∗
+                  StateInterp s' ∗
+                  (⌜nextPc = pc + 4#64⌝ ∗ Q))
 
-/-- Prove `RawStepAt4` from a pure `MachineFrag` / `MachineRelProp` frame-preserving update
-    with access to both `UserVaMapped s.mem` and `SigStateInv s`. -/
+/-- Prove `RawStepAt4` for a non-`SVC #0` instruction (`execInstPure`) from a pure
+    `MachineFrag` / `MachineRelProp` frame-preserving update with access to both
+    `UserVaMapped s.mem` and `SigStateInv s`. -/
 theorem rawStepAt4_of_frag_va_sig {word : BitVec 32} {inst : Instr} {pc : BitVec 64}
     {P : Iris.UPred WorldUR} {b : MachineFrag} {Q : Iris.UPred WorldUR}
     (halign : pc.toNat % 4 = 0)
@@ -59,13 +63,15 @@ theorem rawStepAt4_of_frag_va_sig {word : BitVec 32} {inst : Instr} {pc : BitVec
     (hP : P ⊢ ownFrag b)
     (hstep : ∀ s : State, UserVaMapped s.mem → SigStateInv s → s.status = .Running → s.pc = pc →
       MachineRelProp s b →
-      let s' := Program.pureMem.evalInst inst s
+      let s' := execInstPure inst s
       s'.status = .Running ∧ s'.pc = pc + 4#64 ∧
       ∃ b' : MachineFrag,
         (∀ bf, MachineRelProp s (b • bf) → MachineRelProp s' (b' • bf)) ∧
-        (ownFrag b' ⊢ Q)) :
+        (ownFrag b' ⊢ Q))
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
     RawStepAt4 word pc P Q := by
-  refine ⟨halign, inst, hdec, fun s hrun hpc => ?_⟩
+  refine ⟨halign, inst, hdec, fun s hrun hpc hfetch s' hmstep => ?_⟩
+  rw [step_pureMem_non_svc_eq hfetch h_not_svc hmstep]
   have hdrop :
       iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
       iprop(StateInterp s ∗ ownFrag b) :=
@@ -78,15 +84,15 @@ theorem rawStepAt4_of_frag_va_sig {word : BitVec 32} {inst : Instr} {pc : BitVec
   refine hextract.trans ?_
   refine pure_sep_elim_l fun ⟨hva, hsig, hrel_b⟩ => ?_
   obtain ⟨hrun', hpc', b', hupd, hQ⟩ := hstep s hva hsig hrun hpc hrel_b
-  refine (stateInterp_ownFrag_bupd_update hupd (evalInst_pureMem_userVaMapped inst)
-    (evalInst_pureMem_sigStateInv inst hrun')).trans ?_
+  refine (stateInterp_ownFrag_bupd_update hupd (execInstPure_userVaMapped inst)
+    (execInstPure_sigStateInv inst hrun')).trans ?_
   apply Iris.BIUpdate.mono
   refine (Iris.BI.sep_mono .rfl hQ).trans ?_
   refine Iris.BI.exists_intro_trans (pc + 4#64) ?_
   exact pure_sep_intro_l ⟨hrun', hpc'⟩ (Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl))
 
-/-- Prove `RawStepAt4` from a pure `MachineFrag` / `MachineRelProp` frame-preserving update
-    with access to the authoritative `UserVaMapped s.mem` invariant. -/
+/-- Prove `RawStepAt4` for a non-`SVC #0` instruction (`execInstPure`) from a pure
+    `MachineFrag` / `MachineRelProp` frame-preserving update with access to `UserVaMapped s.mem`. -/
 theorem rawStepAt4_of_frag_va {word : BitVec 32} {inst : Instr} {pc : BitVec 64}
     {P : Iris.UPred WorldUR} {b : MachineFrag} {Q : Iris.UPred WorldUR}
     (halign : pc.toNat % 4 = 0)
@@ -94,16 +100,19 @@ theorem rawStepAt4_of_frag_va {word : BitVec 32} {inst : Instr} {pc : BitVec 64}
     (hP : P ⊢ ownFrag b)
     (hstep : ∀ s : State, UserVaMapped s.mem → s.status = .Running → s.pc = pc →
       MachineRelProp s b →
-      let s' := Program.pureMem.evalInst inst s
+      let s' := execInstPure inst s
       s'.status = .Running ∧ s'.pc = pc + 4#64 ∧
       ∃ b' : MachineFrag,
         (∀ bf, MachineRelProp s (b • bf) → MachineRelProp s' (b' • bf)) ∧
-        (ownFrag b' ⊢ Q)) :
+        (ownFrag b' ⊢ Q))
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
     RawStepAt4 word pc P Q :=
-  rawStepAt4_of_frag_va_sig halign hdec hP fun s hva _ hrun hpc hrel => hstep s hva hrun hpc hrel
+  rawStepAt4_of_frag_va_sig halign hdec hP
+    (fun s hva _ hrun hpc hrel => hstep s hva hrun hpc hrel) h_not_svc
 
-/-- Prove `RawStepAt4` from a pure `MachineFrag` / `MachineRelProp` frame-preserving update
-    (supporting deterministic, existential, and disjunctive postconditions `Q`). -/
+/-- Prove `RawStepAt4` for a non-`SVC #0` instruction (`execInstPure`) from a pure
+    `MachineFrag` / `MachineRelProp` frame-preserving update (supporting deterministic,
+    existential, and disjunctive postconditions `Q`). -/
 theorem rawStepAt4_of_frag {word : BitVec 32} {inst : Instr} {pc : BitVec 64}
     {P : Iris.UPred WorldUR} {b : MachineFrag} {Q : Iris.UPred WorldUR}
     (halign : pc.toNat % 4 = 0)
@@ -111,15 +120,181 @@ theorem rawStepAt4_of_frag {word : BitVec 32} {inst : Instr} {pc : BitVec 64}
     (hP : P ⊢ ownFrag b)
     (hstep : ∀ s : State, s.status = .Running → s.pc = pc →
       MachineRelProp s b →
-      let s' := Program.pureMem.evalInst inst s
+      let s' := execInstPure inst s
       s'.status = .Running ∧ s'.pc = pc + 4#64 ∧
       ∃ b' : MachineFrag,
         (∀ bf, MachineRelProp s (b • bf) → MachineRelProp s' (b' • bf)) ∧
-        (ownFrag b' ⊢ Q)) :
+        (ownFrag b' ⊢ Q))
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
     RawStepAt4 word pc P Q :=
-  rawStepAt4_of_frag_va halign hdec hP fun s _ hrun hpc hrel => hstep s hrun hpc hrel
+  rawStepAt4_of_frag_va halign hdec hP
+    (fun s _ hrun hpc hrel => hstep s hrun hpc hrel) h_not_svc
+
+/-- Prove `RawStepAt4` for a relational `SVC #0` syscall over `Syscall.standard` with access to
+    both `UserVaMapped s.mem` and `SigStateInv s`, producing a post-fragment `b'` and proof
+    `ownFrag b' ⊢ Q` for every possible `sRaw` satisfying `Syscall.standard s sRaw`.
+    Totality (`syscall_standard_total`) is handled automatically by `step_exec_rel_raw`. -/
+theorem rawStepAt4_of_rel_svc_va_sig {pc : BitVec 64}
+    {P : Iris.UPred WorldUR} {b : MachineFrag} {Q : Iris.UPred WorldUR}
+    (halign : pc.toNat % 4 = 0)
+    (hP : P ⊢ ownFrag b)
+    (hstep : ∀ s : State, UserVaMapped s.mem → SigStateInv s → s.status = .Running → s.pc = pc →
+      MachineRelProp s b →
+      ∀ sRaw : State, Syscall.standard s sRaw →
+        let s' := wrapSvcState s sRaw
+        s'.status = .Running ∧ s'.pc = pc + 4#64 ∧
+        ∃ b' : MachineFrag,
+          (∀ bf, MachineRelProp s (b • bf) → MachineRelProp s' (b' • bf)) ∧
+          (ownFrag b' ⊢ Q)) :
+    RawStepAt4 0xd4000001#32 pc P Q := by
+  refine ⟨halign, .system false 0#16, decode_svc0Word, fun s hrun hpc hfetch s' hmstep => ?_⟩
+  have hsvc : evalSvcRel Syscall.standard s s' := (step_pureMem_svc_iff hrun hfetch).mp hmstep
+  rcases hsvc with ⟨sRaw, hsRaw, rfl⟩
+  have hsvc' : evalSvcRel Syscall.standard s (wrapSvcState s sRaw) := ⟨sRaw, hsRaw, rfl⟩
+  have hdrop :
+      iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 0xd4000001#32)) ∗ P) ⊢
+      iprop(StateInterp s ∗ ownFrag b) :=
+    Iris.BI.sep_mono .rfl (Iris.BI.sep_elim_right.trans hP)
+  refine hdrop.trans ?_
+  have hextract :
+      iprop(StateInterp s ∗ ownFrag b) ⊢
+      iprop(⌜UserVaMapped s.mem ∧ SigStateInv s ∧ MachineRelProp s b⌝ ∗ (StateInterp s ∗ ownFrag b)) :=
+    assert_pure_l (stateInterp_ownFrag_rel_va_sig s b)
+  refine hextract.trans ?_
+  refine pure_sep_elim_l fun ⟨hva, hsig, hrel_b⟩ => ?_
+  obtain ⟨hrun', hpc', b', hupd, hQ⟩ := hstep s hva hsig hrun hpc hrel_b sRaw hsRaw
+  refine (stateInterp_ownFrag_bupd_update hupd
+    (evalSvcRel_standard_userVaMapped hsvc')
+    (evalSvcRel_standard_sigStateInv hsvc' hrun')).trans ?_
+  apply Iris.BIUpdate.mono
+  refine (Iris.BI.sep_mono .rfl hQ).trans ?_
+  refine Iris.BI.exists_intro_trans (pc + 4#64) ?_
+  exact pure_sep_intro_l ⟨hrun', hpc'⟩ (Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl))
+
+/-- Prove `RawStepAt4` for a relational `SVC #0` syscall over `Syscall.standard` with access to
+    `UserVaMapped s.mem`. -/
+theorem rawStepAt4_of_rel_svc_va {pc : BitVec 64}
+    {P : Iris.UPred WorldUR} {b : MachineFrag} {Q : Iris.UPred WorldUR}
+    (halign : pc.toNat % 4 = 0)
+    (hP : P ⊢ ownFrag b)
+    (hstep : ∀ s : State, UserVaMapped s.mem → s.status = .Running → s.pc = pc →
+      MachineRelProp s b →
+      ∀ sRaw : State, Syscall.standard s sRaw →
+        let s' := wrapSvcState s sRaw
+        s'.status = .Running ∧ s'.pc = pc + 4#64 ∧
+        ∃ b' : MachineFrag,
+          (∀ bf, MachineRelProp s (b • bf) → MachineRelProp s' (b' • bf)) ∧
+          (ownFrag b' ⊢ Q)) :
+    RawStepAt4 0xd4000001#32 pc P Q :=
+  rawStepAt4_of_rel_svc_va_sig halign hP fun s hva _ hrun hpc hrel sRaw hsRaw =>
+    hstep s hva hrun hpc hrel sRaw hsRaw
+
+/-- Prove `RawStepAt4` for a relational `SVC #0` syscall over `Syscall.standard`. -/
+theorem rawStepAt4_of_rel_svc {pc : BitVec 64}
+    {P : Iris.UPred WorldUR} {b : MachineFrag} {Q : Iris.UPred WorldUR}
+    (halign : pc.toNat % 4 = 0)
+    (hP : P ⊢ ownFrag b)
+    (hstep : ∀ s : State, s.status = .Running → s.pc = pc →
+      MachineRelProp s b →
+      ∀ sRaw : State, Syscall.standard s sRaw →
+        let s' := wrapSvcState s sRaw
+        s'.status = .Running ∧ s'.pc = pc + 4#64 ∧
+        ∃ b' : MachineFrag,
+          (∀ bf, MachineRelProp s (b • bf) → MachineRelProp s' (b' • bf)) ∧
+          (ownFrag b' ⊢ Q)) :
+    RawStepAt4 0xd4000001#32 pc P Q :=
+  rawStepAt4_of_rel_svc_va halign hP fun s _ hrun hpc hrel sRaw hsRaw =>
+    hstep s hrun hpc hrel sRaw hsRaw
+
+/-- Prove `RawStepAt4` for a deterministic `SVC #0` syscall over `Syscall.standard` where every
+    relational successor `sRaw` equals `sDet` and `wrapSvcState s sDet = sDet`, with access to
+    both `UserVaMapped s.mem` and `SigStateInv s`. -/
+theorem rawStepAt4_of_det_svc_va_sig {pc : BitVec 64}
+    {P : Iris.UPred WorldUR} {b : MachineFrag} {Q : Iris.UPred WorldUR}
+    (halign : pc.toNat % 4 = 0)
+    (hP : P ⊢ ownFrag b)
+    (hstep : ∀ s : State, UserVaMapped s.mem → SigStateInv s → s.status = .Running → s.pc = pc →
+      MachineRelProp s b →
+      ∃ sDet : State,
+        (∀ sRaw, Syscall.standard s sRaw → sRaw = sDet) ∧
+        wrapSvcState s sDet = sDet ∧
+        sDet.status = .Running ∧ sDet.pc = pc + 4#64 ∧
+        ∃ b' : MachineFrag,
+          (∀ bf, MachineRelProp s (b • bf) → MachineRelProp sDet (b' • bf)) ∧
+          (ownFrag b' ⊢ Q)) :
+    RawStepAt4 0xd4000001#32 pc P Q :=
+  rawStepAt4_of_rel_svc_va_sig halign hP fun s hva hsig hrun hpc hrel sRaw hsRaw => by
+    obtain ⟨sDet, hdet, hwrap, hrun', hpc', b', hupd, hQ⟩ := hstep s hva hsig hrun hpc hrel
+    have hsRaw_eq : sRaw = sDet := hdet sRaw hsRaw
+    dsimp only
+    rw [hsRaw_eq, hwrap]
+    exact ⟨hrun', hpc', b', hupd, hQ⟩
+
+/-- Prove `RawStepAt4` for a deterministic `SVC #0` syscall over `Syscall.standard` with access to
+    `UserVaMapped s.mem`. -/
+theorem rawStepAt4_of_det_svc_va {pc : BitVec 64}
+    {P : Iris.UPred WorldUR} {b : MachineFrag} {Q : Iris.UPred WorldUR}
+    (halign : pc.toNat % 4 = 0)
+    (hP : P ⊢ ownFrag b)
+    (hstep : ∀ s : State, UserVaMapped s.mem → s.status = .Running → s.pc = pc →
+      MachineRelProp s b →
+      ∃ sDet : State,
+        (∀ sRaw, Syscall.standard s sRaw → sRaw = sDet) ∧
+        wrapSvcState s sDet = sDet ∧
+        sDet.status = .Running ∧ sDet.pc = pc + 4#64 ∧
+        ∃ b' : MachineFrag,
+          (∀ bf, MachineRelProp s (b • bf) → MachineRelProp sDet (b' • bf)) ∧
+          (ownFrag b' ⊢ Q)) :
+    RawStepAt4 0xd4000001#32 pc P Q :=
+  rawStepAt4_of_det_svc_va_sig halign hP fun s hva _ hrun hpc hrel => hstep s hva hrun hpc hrel
+
+/-- Prove `RawStepAt4` for a deterministic `SVC #0` syscall over `Syscall.standard`. -/
+theorem rawStepAt4_of_det_svc {pc : BitVec 64}
+    {P : Iris.UPred WorldUR} {b : MachineFrag} {Q : Iris.UPred WorldUR}
+    (halign : pc.toNat % 4 = 0)
+    (hP : P ⊢ ownFrag b)
+    (hstep : ∀ s : State, s.status = .Running → s.pc = pc →
+      MachineRelProp s b →
+      ∃ sDet : State,
+        (∀ sRaw, Syscall.standard s sRaw → sRaw = sDet) ∧
+        wrapSvcState s sDet = sDet ∧
+        sDet.status = .Running ∧ sDet.pc = pc + 4#64 ∧
+        ∃ b' : MachineFrag,
+          (∀ bf, MachineRelProp s (b • bf) → MachineRelProp sDet (b' • bf)) ∧
+          (ownFrag b' ⊢ Q)) :
+    RawStepAt4 0xd4000001#32 pc P Q :=
+  rawStepAt4_of_det_svc_va halign hP fun s _ hrun hpc hrel => hstep s hrun hpc hrel
 
 /-! ## 1. Shared Byte-Offset Readers & `SVC #0` Helpers -/
+
+theorem syscall_standard_of_find {s sRaw : State} {nr : BitVec 64} {rel : Syscall.SyscallRel}
+    (hx8 : s.readReg64 Reg.x8 = nr)
+    (hfind : Syscall.standardTable.find? (·.1 == nr) = some (nr, rel)) :
+    Syscall.standard s sRaw ↔ rel s sRaw := by
+  unfold Syscall.standard Syscall.dispatch
+  rw [hx8, hfind]
+
+theorem syscall_standard_of_det_fn {s sRaw : State} {nr : BitVec 64} {hnd : State → State}
+    (hx8 : s.readReg64 Reg.x8 = nr)
+    (hfind : Syscall.standardTable.find? (·.1 == nr) = some (nr, SvcRel.ofFn hnd))
+    (hsRaw : Syscall.standard s sRaw) :
+    sRaw = hnd s :=
+  (syscall_standard_of_find hx8 hfind).mp hsRaw
+
+theorem wrapSvcState_nomem {s sOut : State}
+    (hmem : sOut.mem = s.mem)
+    (htpidr : sOut.tpidrEl0 = s.tpidrEl0) :
+    wrapSvcState s sOut = sOut :=
+  wrapSvcState_eq_of_preserves_frozen (fun _ _ => by rw [hmem]) htpidr
+
+theorem wrapSvcState_writeBytes {s sOut : State} {ea : BitVec 64} {bs : List (BitVec 8)}
+    (hcw : s.mem.canWrite ea bs.length = true)
+    (hmem : sOut.mem = s.mem.writeBytes ea bs)
+    (htpidr : sOut.tpidrEl0 = s.tpidrEl0) :
+    wrapSvcState s sOut = sOut :=
+  wrapSvcState_eq_of_preserves_frozen
+    (fun a hfr => by rw [hmem]; exact writeBytes_preserves_frozen hcw a hfr)
+    htpidr
 
 theorem bv_add_ofNat_add_local (base : BitVec 64) (m n : Nat) :
     base + BitVec.ofNat 64 m + BitVec.ofNat 64 n = base + BitVec.ofNat 64 (m + n) := by
@@ -243,13 +418,10 @@ theorem upd_regs {s s' : State} {rb rb' : MachineRegs} {bf : MachineFrag}
     (hsa : s'.sigActions = s.sigActions)
     (hsas : s'.sigAltStack = s.sigAltStack)
     (hexcl : s'.exclFails = s.exclFails)
-    (horacle : s'.oracle = s.oracle := by rfl)
-    (horacleIdx : s.oracleIdx ≤ s'.oracleIdx := by first | exact Nat.le_of_eq rfl | exact Nat.le_succ _ | omega)
     (hsm : s'.sigMask = s.sigMask := by rfl)
     (hsp : s'.sigPending = s.sigPending := by rfl) :
     MachineRelProp s' (fragRegs rb' ⊙ bf) :=
-  machineRelProp_update_regs hrb' hmem htpidr hbrk hphys hfs htrace hsa hsas hexcl hrel
-    horacle horacleIdx hsm hsp
+  machineRelProp_update_regs hrb' hmem htpidr hbrk hphys hfs htrace hsa hsas hexcl hrel hsm hsp
 
 /-! ## 2. `SYS_rt_sigaction` (`134`) -/
 
@@ -274,14 +446,12 @@ private theorem machineRelProp_update_sigActions {s s' : State}
     (htrace : s'.trace = s.trace)
     (hsas : s'.sigAltStack = s.sigAltStack)
     (hexcl : s'.exclFails = s.exclFails)
-    (horacle : s'.oracle = s.oracle := by rfl)
-    (horacleIdx : s.oracleIdx ≤ s'.oracleIdx := by first | exact Nat.le_of_eq rfl | exact Nat.le_succ _ | omega)
     (hsm : s'.sigMask = s.sigMask := by rfl)
     (hsp : s'.sigPending = s.sigPending := by rfl) :
     MachineRelProp s' (fragSigActions acts' • bf) := by
   rcases hrel with ⟨hr_regs, hr_tpidr, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
                     hr_fds, hr_fdc, hr_stdin, hr_stdout, hr_stderr, hr_fs,
-                    hr_vas, hr_sa, hr_sas, hr_excl, hr_or, hr_oi, hr_sm, hr_sp⟩
+                    hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
   obtain ⟨hframe_none, _⟩ := exclOptRel_op_some_frame_none hr_sa
   refine ⟨by
             show ExclOptRel (fun rb => MachineRegs.ofState s' = rb)
@@ -307,8 +477,6 @@ private theorem machineRelProp_update_sigActions {s s' : State}
             exact hsa,
           hsas ▸ hr_sas,
           hexcl ▸ hr_excl,
-          horacle ▸ hr_or,
-          exclOptRel_mono (fun _ h => Nat.le_trans h horacleIdx) hr_oi,
           hsm ▸ hr_sm,
           hsp ▸ hr_sp⟩
 
@@ -324,35 +492,22 @@ theorem step_sys_rt_sigaction_query_null_raw {pc : BitVec 64} {rb : MachineRegs}
     RawStepAt4 0xd4000001#32 pc
       (ownFrag (fragRegs rb))
       (ownFrag (fragRegs { rb with x0 := 0#64 })) := by
-  refine rawStepAt4_of_frag halign decode_svc0Word .rfl fun s hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc halign .rfl fun s hrun hpc hrel_b => ?_
   have hrb : MachineRegs.ofState s = rb := hrel_b.1
-  have hstd : Syscall.standard s = (s.writeReg64 Reg.x0 0#64).advancePC := by
-    have hd : Syscall.standard s = execRtSigaction s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execRtSigaction s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]
+  let sOut := (s.writeReg64 Reg.x0 0#64).advancePC
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
     unfold execRtSigaction
     rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hact, hold, hsz]
     dsimp only
     have hnle : ¬ ((rb.x0.truncate 32).toNat > 64) := by omega
     simp only [bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hsig_pos,
-      hnle, decide_false, Bool.or_false, beq_self_eq_true]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s =
-      (s.writeReg64 Reg.x0 0#64).advancePC := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a _; rw [hstd]; rfl
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only
-  rw [heval]
-  refine ⟨hrun, by simp [CpuState.advancePC, CpuState.writeReg64, hpc],
+      hnle, decide_false, Bool.or_false, beq_self_eq_true, sOut]
+  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
+    hrun, by simp [sOut, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 }, fun bf hrel => ?_, .rfl⟩
   exact upd_regs hrel
-    (by rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl)
+    (by dsimp only [sOut]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl)
     rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
 
 private theorem state_setSigPending_self (s : State) : s.setSigPending s.sigPending = s := by
@@ -392,8 +547,8 @@ theorem step_sys_rt_sigaction_set_null_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragSigActions
               (updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs))) ∗
             ownFrag (fragPtsTo rb.x1 dq actBs)) := by
-  refine rawStepAt4_of_frag_va_sig (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragPtsTo rb.x1 dq actBs)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s _ hsig hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc_va_sig (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragPtsTo rb.x1 dq actBs)
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s _ hsig hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs
     (bf := fragSigActions acts ⊙ fragPtsTo rb.x1 dq actBs) hrel_b
   have hacts := acts_of_fragSigActions
@@ -427,13 +582,9 @@ theorem step_sys_rt_sigaction_set_null_raw {pc : BitVec 64} {rb : MachineRegs}
   have hs0_self : s.setSigPending (evalRtSigactionPending (rb.x0.truncate 32) s.sigPending actBs) = s := by
     rw [evalRtSigactionPending_eq_of_no_abrt_ign hsig_pos hsig_le hsig.2 hnoflush]
     exact state_setSigPending_self s
-  have hstd : Syscall.standard s = (s1.writeReg64 Reg.x0 0#64).advancePC := by
-    have hd : Syscall.standard s = execRtSigaction s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execRtSigaction s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]
+  let sOut := (s1.writeReg64 Reg.x0 0#64).advancePC
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
     unfold execRtSigaction
     rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hold, hsz]
     dsimp only
@@ -452,17 +603,8 @@ theorem step_sys_rt_sigaction_set_null_raw {pc : BitVec 64} {rb : MachineRegs}
       decide_true, Bool.not_true, hallR, Bool.or_false, Bool.and_false, hcr32, hsig_pos, hnle,
       decide_false, hkill_f, hstop_f, hact_beq, beq_self_eq_true]
     rw [rtSigaction_s1_eq s (rb.x0.truncate 32) rb.x1 _ actBs hr0, hs0_self]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s =
-      (s1.writeReg64 Reg.x0 0#64).advancePC := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a _; rw [hstd]; rfl
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only
-  rw [heval]
-  refine ⟨hrun, by simp [s1, CpuState.setSigAction, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
+    hrun, by simp [sOut, s1, CpuState.setSigAction, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts' ⊙ fragPtsTo rb.x1 dq actBs,
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
   have hrel' : MachineRelProp s
@@ -504,9 +646,9 @@ theorem step_sys_rt_sigaction_set_old_raw {pc : BitVec 64} {rb : MachineRegs}
               (updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs))) ∗
             ownFrag (fragPtsTo rb.x1 dq actBs) ∗
             ownFrag (fragPtsTo rb.x2 (.own 1) (SigAction.toBytes (acts (rb.x0.truncate 32))))) := by
-  refine rawStepAt4_of_frag_va_sig
+  refine rawStepAt4_of_det_svc_va_sig
     (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragPtsTo rb.x1 dq actBs ⊙ fragPtsToUninit rb.x2 32)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s _ hsig hrun hpc hrel_b => ?_
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s _ hsig hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs
     (bf := fragSigActions acts ⊙ fragPtsTo rb.x1 dq actBs ⊙ fragPtsToUninit rb.x2 32) hrel_b
   have hacts := acts_of_fragSigActions
@@ -552,13 +694,8 @@ theorem step_sys_rt_sigaction_set_old_raw {pc : BitVec 64} {rb : MachineRegs}
     exact state_setSigPending_self s
   let sOut := ((s1.setMem (s.mem.writeBytes rb.x2 (SigAction.toBytes oldSa))).writeReg64
     Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execRtSigaction s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execRtSigaction s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
     unfold execRtSigaction
     rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hsz]
     dsimp only
@@ -581,18 +718,9 @@ theorem step_sys_rt_sigaction_set_old_raw {pc : BitVec 64} {rb : MachineRegs}
     rw [rtSigaction_s1_eq s (rb.x0.truncate 32) rb.x1 _ actBs hr0, hs0_self]
     simp only [CpuState.setSigAction, hcw32, Bool.not_true]
     rfl
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a hfr
-      rw [hstd]
-      exact writeBytes_preserves_frozen (by rw [length_sigAction_toBytes]; exact hcw32) a hfr
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only
-  rw [heval]
-  refine ⟨hrun, by simp [sOut, s1, CpuState.setSigAction, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet,
+    wrapSvcState_writeBytes (by rw [length_sigAction_toBytes]; exact hcw32) rfl rfl,
+    hrun, by simp [sOut, s1, CpuState.setSigAction, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts' ⊙ fragPtsTo rb.x1 dq actBs ⊙
       fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa),
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
@@ -641,21 +769,16 @@ theorem step_sys_rt_sigaction_query_old_raw {pc : BitVec 64} {rb : MachineRegs}
       iprop(∃ oldSa : SigAction,
         ownFrag (fragRegs { rb with x0 := 0#64 }) ∗
         ownFrag (fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa))) := by
-  refine rawStepAt4_of_frag (b := fragRegs rb ⊙ fragPtsToUninit rb.x2 32)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc (b := fragRegs rb ⊙ fragPtsToUninit rb.x2 32)
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := fragPtsToUninit rb.x2 32) hrel_b
   obtain ⟨_, hcw32⟩ :=
     canWrite_of_fragPtsToUninit (bf := fragRegs rb) (rel_perm (by ac_rfl) hrel_b)
   let oldSa := s.getSigAction (rb.x0.truncate 32)
   let sOut := ((s.setMem (s.mem.writeBytes rb.x2 (SigAction.toBytes oldSa))).writeReg64
     Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execRtSigaction s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execRtSigaction s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
     unfold execRtSigaction
     rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hact, hsz]
     dsimp only
@@ -665,18 +788,9 @@ theorem step_sys_rt_sigaction_query_old_raw {pc : BitVec 64} {rb : MachineRegs}
       decide_false, Bool.or_false, beq_self_eq_true, hold_beq, hold_nowrap, decide_true,
       Bool.not_true, hcw32]
     rfl
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a hfr
-      rw [hstd]
-      exact writeBytes_preserves_frozen (by rw [length_sigAction_toBytes]; exact hcw32) a hfr
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only
-  rw [heval]
-  refine ⟨hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet,
+    wrapSvcState_writeBytes (by rw [length_sigAction_toBytes]; exact hcw32) rfl rfl,
+    hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa),
     fun bf hrel => ?_,
     (by simp only [ownFrag_op]; exact Iris.BI.exists_intro_trans oldSa .rfl)⟩
@@ -712,9 +826,9 @@ theorem step_sys_rt_sigaction_query_old_own_raw {pc : BitVec 64} {rb : MachineRe
             ownFrag (fragPtsToUninit rb.x2 32))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragSigActions acts) ∗
             ownFrag (fragPtsTo rb.x2 (.own 1) (SigAction.toBytes (acts (rb.x0.truncate 32))))) := by
-  refine rawStepAt4_of_frag
+  refine rawStepAt4_of_det_svc
     (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragPtsToUninit rb.x2 32)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs
     (bf := fragSigActions acts ⊙ fragPtsToUninit rb.x2 32) hrel_b
   have hacts := acts_of_fragSigActions
@@ -731,13 +845,8 @@ theorem step_sys_rt_sigaction_query_old_own_raw {pc : BitVec 64} {rb : MachineRe
     rw [hacts]
   let sOut := ((s.setMem (s.mem.writeBytes rb.x2 (SigAction.toBytes oldSa))).writeReg64
     Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execRtSigaction s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execRtSigaction s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
     unfold execRtSigaction
     rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hact, hsz]
     dsimp only
@@ -748,18 +857,9 @@ theorem step_sys_rt_sigaction_query_old_own_raw {pc : BitVec 64} {rb : MachineRe
       decide_false, Bool.or_false, beq_self_eq_true, hold_beq, hold_nowrap, decide_true,
       Bool.not_true, hcw32]
     rfl
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a hfr
-      rw [hstd]
-      exact writeBytes_preserves_frozen (by rw [length_sigAction_toBytes]; exact hcw32) a hfr
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only
-  rw [heval]
-  refine ⟨hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet,
+    wrapSvcState_writeBytes (by rw [length_sigAction_toBytes]; exact hcw32) rfl rfl,
+    hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts ⊙
       fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa),
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
@@ -804,14 +904,12 @@ private theorem machineRelProp_update_sigAltStack {s s' : State} {sas sas' : Sig
     (htrace : s'.trace = s.trace)
     (hsa : s'.sigActions = s.sigActions)
     (hexcl : s'.exclFails = s.exclFails)
-    (horacle : s'.oracle = s.oracle := by rfl)
-    (horacleIdx : s.oracleIdx ≤ s'.oracleIdx := by first | exact Nat.le_of_eq rfl | exact Nat.le_succ _ | omega)
     (hsm : s'.sigMask = s.sigMask := by rfl)
     (hsp : s'.sigPending = s.sigPending := by rfl) :
     MachineRelProp s' (fragSigAltStack sas' • bf) := by
   rcases hrel with ⟨hr_regs, hr_tpidr, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
                     hr_fds, hr_fdc, hr_stdin, hr_stdout, hr_stderr, hr_fs,
-                    hr_vas, hr_sa, hr_sas, hr_excl, hr_or, hr_oi, hr_sm, hr_sp⟩
+                    hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
   obtain ⟨hframe_none, _⟩ := exclOptRel_op_some_frame_none hr_sas
   refine ⟨by
             show ExclOptRel (fun rb => MachineRegs.ofState s' = rb)
@@ -837,8 +935,6 @@ private theorem machineRelProp_update_sigAltStack {s s' : State} {sas sas' : Sig
             rw [hframe_none]
             exact hsas,
           hexcl ▸ hr_excl,
-          horacle ▸ hr_or,
-          exclOptRel_mono (fun _ h => Nat.le_trans h horacleIdx) hr_oi,
           hsm ▸ hr_sm,
           hsp ▸ hr_sp⟩
 
@@ -852,37 +948,24 @@ theorem step_sys_sigaltstack_query_null_raw {pc : BitVec 64} {rb : MachineRegs}
     RawStepAt4 0xd4000001#32 pc
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragSigAltStack sas))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragSigAltStack sas)) := by
-  refine rawStepAt4_of_frag (b := fragRegs rb ⊙ fragSigAltStack sas)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc (b := fragRegs rb ⊙ fragSigAltStack sas)
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := fragSigAltStack sas) hrel_b
-  have hstd : Syscall.standard s = (s.writeReg64 Reg.x0 0#64).advancePC := by
-    have hd : Syscall.standard s = execSigaltstack s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execSigaltstack s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]
+  let sOut := (s.writeReg64 Reg.x0 0#64).advancePC
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
     unfold execSigaltstack
     rw [readReg64_x0 hrb, readReg64_x1 hrb, huss, huoss]
     rfl
-  have heval : Program.pureMem.evalInst (.system false 0#16) s =
-      (s.writeReg64 Reg.x0 0#64).advancePC := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a _; rw [hstd]; rfl
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only
-  rw [heval]
-  refine ⟨hrun, by simp [CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
+    hrun, by simp [sOut, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas,
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
   have hrel' : MachineRelProp s (fragRegs rb ⊙ fragSigAltStack sas ⊙ bf) := rel_perm (by ac_rfl) hrel
   rw [show (fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas) ⊙ bf =
       fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas ⊙ bf by ac_rfl]
   exact upd_regs hrel'
-    (by rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl)
+    (by dsimp only [sOut]; rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl)
     rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
 
 /-- `SYS_sigaltstack` (`132`) query with `uss = 0` and writable 24-byte `uoss` (`uoss ≠ 0`). -/
@@ -898,9 +981,9 @@ theorem step_sys_sigaltstack_query_uoss_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragPtsToUninit rb.x1 24))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragSigAltStack sas) ∗
             ownFrag (fragPtsTo rb.x1 (.own 1) (sas.toBytes rb.sp))) := by
-  refine rawStepAt4_of_frag
+  refine rawStepAt4_of_det_svc
     (b := fragRegs rb ⊙ fragSigAltStack sas ⊙ fragPtsToUninit rb.x1 24)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs
     (bf := fragSigAltStack sas ⊙ fragPtsToUninit rb.x1 24) hrel_b
   have hsas := sas_of_fragSigAltStack
@@ -912,13 +995,8 @@ theorem step_sys_sigaltstack_query_uoss_raw {pc : BitVec 64} {rb : MachineRegs}
       (rel_perm (by ac_rfl) hrel_b)
   let sOut := ((s.setMem (s.mem.writeBytes rb.x1 (sas.toBytes rb.sp))).writeReg64
     Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execSigaltstack s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execSigaltstack s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
     unfold execSigaltstack
     rw [readReg64_x0 hrb, readReg64_x1 hrb, sp_of_fragRegs hrb, hsas, huss]
     dsimp only
@@ -926,18 +1004,9 @@ theorem step_sys_sigaltstack_query_uoss_raw {pc : BitVec 64} {rb : MachineRegs}
     simp only [bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
       huoss_beq, huoss_nowrap, decide_true, Bool.not_true, Bool.or_false, hcw24]
     rfl
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a hfr
-      rw [hstd]
-      exact writeBytes_preserves_frozen (by rw [length_sigAltStack_toBytes]; exact hcw24) a hfr
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only
-  rw [heval]
-  refine ⟨hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet,
+    wrapSvcState_writeBytes (by rw [length_sigAltStack_toBytes]; exact hcw24) rfl rfl,
+    hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas ⊙
       fragPtsTo rb.x1 (.own 1) (sas.toBytes rb.sp),
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
@@ -973,9 +1042,9 @@ theorem step_sys_sigaltstack_set_null_raw {pc : BitVec 64} {rb : MachineRegs}
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗
             ownFrag (fragSigAltStack (evalSigAltStackUpdate ussBs)) ∗
             ownFrag (fragPtsTo rb.x0 dq ussBs)) := by
-  refine rawStepAt4_of_frag
+  refine rawStepAt4_of_det_svc
     (b := fragRegs rb ⊙ fragSigAltStack sas ⊙ fragPtsTo rb.x0 dq ussBs)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs
     (bf := fragSigAltStack sas ⊙ fragPtsTo rb.x0 dq ussBs) hrel_b
   have hsas := sas_of_fragSigAltStack
@@ -997,13 +1066,8 @@ theorem step_sys_sigaltstack_set_null_raw {pc : BitVec 64} {rb : MachineRegs}
     simpa using mem_read64_at_local s.mem rb.x0 ussBs hr8 (off := 16) (by omega)
   let sas' := evalSigAltStackUpdate ussBs
   let sOut := ((s.setSigAltStack sas').writeReg64 Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execSigaltstack s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execSigaltstack s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
     unfold execSigaltstack
     rw [readReg64_x0 hrb, readReg64_x1 hrb, sp_of_fragRegs hrb, hsas, huoss]
     dsimp only at hmode_ok ⊢
@@ -1032,16 +1096,8 @@ theorem step_sys_sigaltstack_set_null_raw {pc : BitVec 64} {rb : MachineRegs}
     rw [hbm2, hbs2]
     simp only [Bool.false_eq_true, ↓reduceIte, sOut, sas', evalSigAltStackUpdate]
     by_cases hdis : (ssMode == SS_DISABLE) = true <;> simp [ssMode, ssFlags, hdis]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a _; rw [hstd]; rfl
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only
-  rw [heval]
-  refine ⟨hrun, by simp [sOut, CpuState.setSigAltStack, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
+    hrun, by simp [sOut, CpuState.setSigAltStack, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas' ⊙ fragPtsTo rb.x0 dq ussBs,
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
   have hrel' : MachineRelProp s (fragSigAltStack sas ⊙ fragRegs rb ⊙ fragPtsTo rb.x0 dq ussBs ⊙ bf) := rel_perm (by ac_rfl) hrel
@@ -1077,9 +1133,9 @@ theorem step_sys_sigaltstack_set_uoss_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragSigAltStack (evalSigAltStackUpdate ussBs)) ∗
             ownFrag (fragPtsTo rb.x0 dq ussBs) ∗
             ownFrag (fragPtsTo rb.x1 (.own 1) (sas.toBytes rb.sp))) := by
-  refine rawStepAt4_of_frag
+  refine rawStepAt4_of_det_svc
     (b := fragRegs rb ⊙ fragSigAltStack sas ⊙ fragPtsTo rb.x0 dq ussBs ⊙ fragPtsToUninit rb.x1 24)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs
     (bf := fragSigAltStack sas ⊙ fragPtsTo rb.x0 dq ussBs ⊙ fragPtsToUninit rb.x1 24) hrel_b
   have hsas := sas_of_fragSigAltStack
@@ -1107,13 +1163,8 @@ theorem step_sys_sigaltstack_set_uoss_raw {pc : BitVec 64} {rb : MachineRegs}
   let s1 := s.setSigAltStack sas'
   let sOut := ((s1.setMem (s.mem.writeBytes rb.x1 (sas.toBytes rb.sp))).writeReg64
     Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execSigaltstack s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execSigaltstack s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
     unfold execSigaltstack
     rw [readReg64_x0 hrb, readReg64_x1 hrb, sp_of_fragRegs hrb, hsas]
     dsimp only at hmode_ok ⊢
@@ -1145,18 +1196,9 @@ theorem step_sys_sigaltstack_set_uoss_raw {pc : BitVec 64} {rb : MachineRegs}
     simp only [Bool.false_eq_true, ↓reduceIte, sOut, s1, sas', evalSigAltStackUpdate]
     by_cases hdis : (ssMode == SS_DISABLE) = true <;>
       simp [ssMode, ssFlags, hdis, CpuState.setSigAltStack, hcw24]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a hfr
-      rw [hstd]
-      exact writeBytes_preserves_frozen (by rw [length_sigAltStack_toBytes]; exact hcw24) a hfr
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only
-  rw [heval]
-  refine ⟨hrun, by simp [sOut, s1, CpuState.setSigAltStack, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet,
+    wrapSvcState_writeBytes (by rw [length_sigAltStack_toBytes]; exact hcw24) rfl rfl,
+    hrun, by simp [sOut, s1, CpuState.setSigAltStack, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigAltStack sas' ⊙ fragPtsTo rb.x0 dq ussBs ⊙
       fragPtsTo rb.x1 (.own 1) (sas.toBytes rb.sp),
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
@@ -1201,13 +1243,13 @@ private theorem mask_of_fragSigMask {s : State} {mask : BitVec 64} {bf : Machine
     (hrel : MachineRelProp s (fragSigMask mask • bf)) :
     s.sigMask = mask := by
   have hr : MachineRelProp s (fragSigMask mask) := machineRelProp_mono hrel ⟨bf, rfl⟩
-  exact hr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  exact hr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 
 private theorem pend_of_fragSigPending {s : State} {pend : BitVec 64} {bf : MachineFrag}
     (hrel : MachineRelProp s (fragSigPending pend • bf)) :
     s.sigPending = pend := by
   have hr : MachineRelProp s (fragSigPending pend) := machineRelProp_mono hrel ⟨bf, rfl⟩
-  exact hr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  exact hr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 private theorem machineRelProp_update_sigMask {s s' : State} {mask mask' : BitVec 64}
     {bf : MachineFrag}
@@ -1224,13 +1266,11 @@ private theorem machineRelProp_update_sigMask {s s' : State} {mask mask' : BitVe
     (hsa : s'.sigActions = s.sigActions := by rfl)
     (hsas : s'.sigAltStack = s.sigAltStack := by rfl)
     (hexcl : s'.exclFails = s.exclFails := by rfl)
-    (horacle : s'.oracle = s.oracle := by rfl)
-    (horacleIdx : s.oracleIdx ≤ s'.oracleIdx := by exact Nat.le_of_eq rfl)
     (hsp : s'.sigPending = s.sigPending := by rfl) :
     MachineRelProp s' (fragSigMask mask' • bf) := by
   rcases hrel with ⟨hr_regs, hr_tpidr, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
                     hr_fds, hr_fdc, hr_stdin, hr_stdout, hr_stderr, hr_fs,
-                    hr_vas, hr_sa, hr_sas, hr_excl, hr_or, hr_oi, hr_sm, hr_sp⟩
+                    hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
   obtain ⟨hframe_none, _⟩ := exclOptRel_op_some_frame_none hr_sm
   refine ⟨by show ExclOptRel (fun rb => MachineRegs.ofState s' = rb)
                ((fragSigMask mask').regs ⊙ bf.regs); rw [hregs]; exact hr_regs,
@@ -1239,8 +1279,7 @@ private theorem machineRelProp_update_sigMask {s s' : State} {mask mask' : BitVe
                ((fragSigMask mask').brk ⊙ bf.brk); rw [hbrks, hbrke]; exact hr_brk,
           hphys ▸ hr_phys, hfs ▸ hr_fds, hfs ▸ hr_fdc, hfs ▸ hr_stdin,
           htrace ▸ hr_stdout, htrace ▸ hr_stderr, hfs ▸ hr_fs, hmem ▸ hr_vas,
-          hsa ▸ hr_sa, hsas ▸ hr_sas, hexcl ▸ hr_excl, horacle ▸ hr_or,
-          exclOptRel_mono (fun _ h => Nat.le_trans h horacleIdx) hr_oi,
+          hsa ▸ hr_sa, hsas ▸ hr_sas, hexcl ▸ hr_excl,
           by show ExclOptRel (fun v => s'.sigMask = v)
                ((fragSigMask mask').os.sigMask ⊙ bf.os.sigMask); rw [hframe_none]; exact hsm,
           hsp ▸ hr_sp⟩
@@ -1260,13 +1299,11 @@ private theorem machineRelProp_update_sigPending {s s' : State} {pend pend' : Bi
     (hsa : s'.sigActions = s.sigActions := by rfl)
     (hsas : s'.sigAltStack = s.sigAltStack := by rfl)
     (hexcl : s'.exclFails = s.exclFails := by rfl)
-    (horacle : s'.oracle = s.oracle := by rfl)
-    (horacleIdx : s.oracleIdx ≤ s'.oracleIdx := by exact Nat.le_of_eq rfl)
     (hsm : s'.sigMask = s.sigMask := by rfl) :
     MachineRelProp s' (fragSigPending pend' • bf) := by
   rcases hrel with ⟨hr_regs, hr_tpidr, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
                     hr_fds, hr_fdc, hr_stdin, hr_stdout, hr_stderr, hr_fs,
-                    hr_vas, hr_sa, hr_sas, hr_excl, hr_or, hr_oi, hr_sm, hr_sp⟩
+                    hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
   obtain ⟨hframe_none, _⟩ := exclOptRel_op_some_frame_none hr_sp
   refine ⟨by show ExclOptRel (fun rb => MachineRegs.ofState s' = rb)
                ((fragSigPending pend').regs ⊙ bf.regs); rw [hregs]; exact hr_regs,
@@ -1275,8 +1312,7 @@ private theorem machineRelProp_update_sigPending {s s' : State} {pend pend' : Bi
                ((fragSigPending pend').brk ⊙ bf.brk); rw [hbrks, hbrke]; exact hr_brk,
           hphys ▸ hr_phys, hfs ▸ hr_fds, hfs ▸ hr_fdc, hfs ▸ hr_stdin,
           htrace ▸ hr_stdout, htrace ▸ hr_stderr, hfs ▸ hr_fs, hmem ▸ hr_vas,
-          hsa ▸ hr_sa, hsas ▸ hr_sas, hexcl ▸ hr_excl, horacle ▸ hr_or,
-          exclOptRel_mono (fun _ h => Nat.le_trans h horacleIdx) hr_oi,
+          hsa ▸ hr_sa, hsas ▸ hr_sas, hexcl ▸ hr_excl,
           hsm ▸ hr_sm,
           by show ExclOptRel (fun v => s'.sigPending = v)
                ((fragSigPending pend').os.sigPending ⊙ bf.os.sigPending); rw [hframe_none]; exact hsp⟩
@@ -1300,9 +1336,9 @@ theorem step_sys_rt_sigaction_set_null_pending_raw {pc : BitVec 64} {rb : Machin
               (updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs))) ∗
             ownFrag (fragSigPending (evalRtSigactionPending (rb.x0.truncate 32) pend actBs)) ∗
             ownFrag (fragPtsTo rb.x1 dq actBs)) := by
-  refine rawStepAt4_of_frag
+  refine rawStepAt4_of_det_svc
     (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq actBs)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs
     (bf := fragSigActions acts ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq actBs) hrel_b
   have hacts := acts_of_fragSigActions
@@ -1336,13 +1372,9 @@ theorem step_sys_rt_sigaction_set_null_pending_raw {pc : BitVec 64} {rb : Machin
     dsimp only [s1, s0, acts', CpuState.sigActions, CpuState.setSigAction, CpuState.setSigPending, updateSigActions, evalRtSigactionUpdate]
     dsimp only [CpuState.sigActions] at hacts
     rw [hr0, hr8_8, hr16, hr24, hacts]; rfl
-  have hstd : Syscall.standard s = (s1.writeReg64 Reg.x0 0#64).advancePC := by
-    have hd : Syscall.standard s = execRtSigaction s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execRtSigaction s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]; unfold execRtSigaction
+  let sOut := (s1.writeReg64 Reg.x0 0#64).advancePC
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRtSigaction
     rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hold, hsz]
     dsimp only
     have hnle : ¬ ((rb.x0.truncate 32).toNat > 64) := by omega
@@ -1359,16 +1391,8 @@ theorem step_sys_rt_sigaction_set_null_pending_raw {pc : BitVec 64} {rb : Machin
       decide_true, Bool.not_true, hallR, Bool.or_false, Bool.and_false, hcr32, hsig_pos, hnle,
       decide_false, hkill_f, hstop_f, hact_beq, beq_self_eq_true]
     rw [rtSigaction_s1_eq s (rb.x0.truncate 32) rb.x1 _ actBs hr0, hpend]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s =
-      (s1.writeReg64 Reg.x0 0#64).advancePC := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a _; rw [hstd]; rfl
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only; rw [heval]
-  refine ⟨hrun, by simp [s1, s0, CpuState.setSigAction, CpuState.setSigPending, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
+    hrun, by simp [sOut, s1, s0, CpuState.setSigAction, CpuState.setSigPending, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts' ⊙ fragSigPending pend' ⊙ fragPtsTo rb.x1 dq actBs,
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
   have hs0 := machineRelProp_update_sigPending (s' := s0) (pend' := pend')
@@ -1409,10 +1433,10 @@ theorem step_sys_rt_sigaction_set_old_pending_raw {pc : BitVec 64} {rb : Machine
             ownFrag (fragSigPending (evalRtSigactionPending (rb.x0.truncate 32) pend actBs)) ∗
             ownFrag (fragPtsTo rb.x1 dq actBs) ∗
             ownFrag (fragPtsTo rb.x2 (.own 1) (SigAction.toBytes (acts (rb.x0.truncate 32))))) := by
-  refine rawStepAt4_of_frag
+  refine rawStepAt4_of_det_svc
     (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq actBs ⊙
           fragPtsToUninit rb.x2 32)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs
     (bf := fragSigActions acts ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq actBs ⊙ fragPtsToUninit rb.x2 32) hrel_b
   have hacts := acts_of_fragSigActions
@@ -1460,13 +1484,8 @@ theorem step_sys_rt_sigaction_set_old_pending_raw {pc : BitVec 64} {rb : Machine
     rw [hr0, hr8_8, hr16, hr24, hacts]; rfl
   let sOut := ((s1.setMem (s.mem.writeBytes rb.x2 (SigAction.toBytes oldSa))).writeReg64
     Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execRtSigaction s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execRtSigaction s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]; unfold execRtSigaction
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRtSigaction
     rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hsz]
     dsimp only; rw [holdSa]
     have hnle : ¬ ((rb.x0.truncate 32).toNat > 64) := by omega
@@ -1486,16 +1505,9 @@ theorem step_sys_rt_sigaction_set_old_pending_raw {pc : BitVec 64} {rb : Machine
     rw [rtSigaction_s1_eq s (rb.x0.truncate 32) rb.x1 _ actBs hr0, hpend]
     simp only [CpuState.setSigAction, CpuState.setSigPending, hcw32, Bool.not_true]
     rfl
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a hfr; rw [hstd]
-      exact writeBytes_preserves_frozen (by rw [length_sigAction_toBytes]; exact hcw32) a hfr
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only; rw [heval]
-  refine ⟨hrun, by simp [sOut, s1, s0, CpuState.setSigAction, CpuState.setSigPending, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet,
+    wrapSvcState_writeBytes (by rw [length_sigAction_toBytes]; exact hcw32) rfl rfl,
+    hrun, by simp [sOut, s1, s0, CpuState.setSigAction, CpuState.setSigPending, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts' ⊙ fragSigPending pend' ⊙
       fragPtsTo rb.x1 dq actBs ⊙ fragPtsTo rb.x2 (.own 1) (SigAction.toBytes oldSa),
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
@@ -1538,36 +1550,25 @@ theorem step_sys_rt_sigprocmask_query_old_raw {pc : BitVec 64} {rb : MachineRegs
       iprop(∃ mask : BitVec 64,
         ownFrag (fragRegs { rb with x0 := 0#64 }) ∗
         ownFrag (fragPtsTo rb.x2 (.own 1) (leBytes64 mask))) := by
-  refine rawStepAt4_of_frag_va_sig (b := fragRegs rb ⊙ fragPtsToUninit rb.x2 8)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hva hsig hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc_va_sig (b := fragRegs rb ⊙ fragPtsToUninit rb.x2 8)
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hva hsig hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := fragPtsToUninit rb.x2 8) hrel_b
   obtain ⟨_, hcw8⟩ := canWrite_of_fragPtsToUninit (bf := fragRegs rb) (rel_perm (by ac_rfl) hrel_b)
   have hva_le2 : rb.x2.toNat + 8 ≤ USER_VA_LIMIT := va_bound_of_canWrite hva (by decide) (by decide) hcw8
   have hlim_u64 : USER_VA_LIMIT ≤ 2 ^ 64 := by decide
   have hbound2 : decide (rb.x2.toNat + 8 ≤ 2 ^ 64) = true := decide_eq_true (by omega)
   let sOut := ((s.setMem (s.mem.writeBytes rb.x2 (leBytes64 s.sigMask))).writeReg64 Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execRtSigprocmask s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execRtSigprocmask s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]; unfold execRtSigprocmask
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRtSigprocmask
     rw [readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hset, hsz]
     dsimp only
     have hold_beq : (rb.x2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
     have hpend : sOut.sigPending &&& ~~~sOut.sigMask = 0#64 := hsig.1
     rw [hbound2]
     simp [hold_beq, hcw8, sOut, hpend]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a hfr; rw [hstd]; exact writeBytes_preserves_frozen (by simp [leBytes64]; exact hcw8) a hfr
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only; rw [heval]
-  refine ⟨hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet,
+    wrapSvcState_writeBytes (by simp [leBytes64]; exact hcw8) rfl rfl,
+    hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragPtsTo rb.x2 (.own 1) (leBytes64 s.sigMask),
     fun bf hrel => ?_,
     by simp only [ownFrag_op]; exact Iris.BI.exists_intro_trans s.sigMask .rfl⟩
@@ -1596,9 +1597,9 @@ theorem step_sys_rt_sigprocmask_query_old_own_raw {pc : BitVec 64} {rb : Machine
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragSigMask mask) ∗ ownFrag (fragPtsToUninit rb.x2 8))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragSigMask mask) ∗
             ownFrag (fragPtsTo rb.x2 (.own 1) (leBytes64 mask))) := by
-  refine rawStepAt4_of_frag_va_sig
+  refine rawStepAt4_of_det_svc_va_sig
     (b := fragRegs rb ⊙ fragSigMask mask ⊙ fragPtsToUninit rb.x2 8)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hva hsig hrun hpc hrel_b => ?_
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hva hsig hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := fragSigMask mask ⊙ fragPtsToUninit rb.x2 8) hrel_b
   have hmask := mask_of_fragSigMask (bf := fragRegs rb ⊙ fragPtsToUninit rb.x2 8) (rel_perm (by ac_rfl) hrel_b)
   obtain ⟨_, hcw8⟩ := canWrite_of_fragPtsToUninit (bf := fragRegs rb ⊙ fragSigMask mask) (rel_perm (by ac_rfl) hrel_b)
@@ -1606,28 +1607,17 @@ theorem step_sys_rt_sigprocmask_query_old_own_raw {pc : BitVec 64} {rb : Machine
   have hlim_u64 : USER_VA_LIMIT ≤ 2 ^ 64 := by decide
   have hbound2 : decide (rb.x2.toNat + 8 ≤ 2 ^ 64) = true := decide_eq_true (by omega)
   let sOut := ((s.setMem (s.mem.writeBytes rb.x2 (leBytes64 mask))).writeReg64 Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execRtSigprocmask s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execRtSigprocmask s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]; unfold execRtSigprocmask
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRtSigprocmask
     rw [readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hset, hsz]
     dsimp only
     have hold_beq : (rb.x2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
     have hpend : sOut.sigPending &&& ~~~sOut.sigMask = 0#64 := hsig.1
     rw [hbound2, hmask]
     simp [hold_beq, hcw8, sOut, hpend]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a hfr; rw [hstd]; exact writeBytes_preserves_frozen (by simp [leBytes64]; exact hcw8) a hfr
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only; rw [heval]
-  refine ⟨hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet,
+    wrapSvcState_writeBytes (by simp [leBytes64]; exact hcw8) rfl rfl,
+    hrun, by simp [sOut, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigMask mask ⊙ fragPtsTo rb.x2 (.own 1) (leBytes64 mask),
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
   have hperm_in :
@@ -1663,9 +1653,9 @@ theorem step_sys_rt_sigprocmask_set_mask_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragSigMask (evalRtSigprocmaskUpdate (rb.x0.truncate 32) mask setBs)) ∗
             ownFrag (fragSigPending pend) ∗
             ownFrag (fragPtsTo rb.x1 dq setBs)) := by
-  refine rawStepAt4_of_frag_va
+  refine rawStepAt4_of_det_svc_va
     (b := fragRegs rb ⊙ fragSigMask mask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hva hrun hpc hrel_b => ?_
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hva hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs
     (bf := fragSigMask mask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs) hrel_b
   have hmask := mask_of_fragSigMask
@@ -1684,13 +1674,8 @@ theorem step_sys_rt_sigprocmask_set_mask_raw {pc : BitVec 64} {rb : MachineRegs}
   let newMask := evalRtSigprocmaskUpdate (rb.x0.truncate 32) mask setBs
   let s1 := s.setSigMask newMask
   let sOut := (s1.writeReg64 Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execRtSigprocmask s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execRtSigprocmask s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]; unfold execRtSigprocmask
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRtSigprocmask
     rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hold, hsz]
     dsimp only
     have hset_bne : (rb.x1 != 0#64) = true := bne_iff_ne.mpr hset_ne
@@ -1708,15 +1693,8 @@ theorem step_sys_rt_sigprocmask_set_mask_raw {pc : BitVec 64} {rb : MachineRegs}
     have hsp_eq : sOut.sigPending = pend := hpend
     have hsm_eq : sOut.sigMask = newMask := rfl
     rw [hsp_eq, hsm_eq, hnodeliv]; rfl
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a _; rw [hstd]; rfl
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only; rw [heval]
-  refine ⟨hrun, by simp [sOut, s1, CpuState.setSigMask, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
+    hrun, by simp [sOut, s1, CpuState.setSigMask, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigMask newMask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs,
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
   have hs1 := machineRelProp_update_sigMask (s' := s1) (mask' := newMask)
@@ -1752,10 +1730,10 @@ theorem step_sys_rt_sigprocmask_set_mask_old_raw {pc : BitVec 64} {rb : MachineR
             ownFrag (fragSigPending pend) ∗
             ownFrag (fragPtsTo rb.x1 dq setBs) ∗
             ownFrag (fragPtsTo rb.x2 (.own 1) (leBytes64 mask))) := by
-  refine rawStepAt4_of_frag_va
+  refine rawStepAt4_of_det_svc_va
     (b := fragRegs rb ⊙ fragSigMask mask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs ⊙
           fragPtsToUninit rb.x2 8)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hva hrun hpc hrel_b => ?_
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hva hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs
     (bf := fragSigMask mask ⊙ fragSigPending pend ⊙ fragPtsTo rb.x1 dq setBs ⊙ fragPtsToUninit rb.x2 8) hrel_b
   have hmask := mask_of_fragSigMask
@@ -1782,13 +1760,8 @@ theorem step_sys_rt_sigprocmask_set_mask_old_raw {pc : BitVec 64} {rb : MachineR
   let newMask := evalRtSigprocmaskUpdate (rb.x0.truncate 32) mask setBs
   let s1 := s.setSigMask newMask
   let sOut := ((s1.setMem (s.mem.writeBytes rb.x2 (leBytes64 mask))).writeReg64 Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execRtSigprocmask s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execRtSigprocmask s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]; unfold execRtSigprocmask
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRtSigprocmask
     rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hsz]
     dsimp only
     have hset_bne : (rb.x1 != 0#64) = true := bne_iff_ne.mpr hset_ne
@@ -1809,15 +1782,9 @@ theorem step_sys_rt_sigprocmask_set_mask_old_raw {pc : BitVec 64} {rb : MachineR
     have hsp_eq : sOut.sigPending = pend := hpend
     have hsm_eq : sOut.sigMask = newMask := rfl
     rw [hsp_eq, hsm_eq, hnodeliv]; rfl
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a hfr; rw [hstd]; exact writeBytes_preserves_frozen (by simp [leBytes64]; exact hcw8) a hfr
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only; rw [heval]
-  refine ⟨hrun, by simp [sOut, s1, CpuState.setSigMask, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet,
+    wrapSvcState_writeBytes (by simp [leBytes64]; exact hcw8) rfl rfl,
+    hrun, by simp [sOut, s1, CpuState.setSigMask, CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigMask newMask ⊙ fragSigPending pend ⊙
       fragPtsTo rb.x1 dq setBs ⊙ fragPtsTo rb.x2 (.own 1) (leBytes64 mask),
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
@@ -1865,9 +1832,9 @@ theorem step_sys_rt_sigprocmask_unblock_nonabrt_raw {pc : BitVec 64} {rb : Machi
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗
             ownFrag (fragSigMask ((mask &&& ~~~word64OfBytesLE setBs 0) &&& ~~~SIG_UNBLOCKABLE_MASK)) ∗
             ownFrag (fragPtsTo rb.x1 dq setBs)) := by
-  refine rawStepAt4_of_frag_va_sig
+  refine rawStepAt4_of_det_svc_va_sig
     (b := fragRegs rb ⊙ fragSigMask mask ⊙ fragPtsTo rb.x1 dq setBs)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hva hsig hrun hpc hrel_b => ?_
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hva hsig hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := fragSigMask mask ⊙ fragPtsTo rb.x1 dq setBs) hrel_b
   have hmask := mask_of_fragSigMask (bf := fragRegs rb ⊙ fragPtsTo rb.x1 dq setBs) (rel_perm (by ac_rfl) hrel_b)
   obtain ⟨_, hcanRead, _, hr8⟩ := canRead_and_readBytes_of_fragPtsTo
@@ -1895,13 +1862,8 @@ theorem step_sys_rt_sigprocmask_unblock_nonabrt_raw {pc : BitVec 64} {rb : Machi
       simp [h2]
   let s1 := s.setSigMask newMask
   let sOut := (s1.writeReg64 Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execRtSigprocmask s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execRtSigprocmask s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]; unfold execRtSigprocmask
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRtSigprocmask
     rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, hhow, hold, hsz]
     dsimp only
     have hset_bne : (rb.x1 != 0#64) = true := bne_iff_ne.mpr hset_ne
@@ -1914,15 +1876,8 @@ theorem step_sys_rt_sigprocmask_unblock_nonabrt_raw {pc : BitVec 64} {rb : Machi
     have hsp_eq : sOut.sigPending = s.sigPending := rfl
     have hsm_eq : sOut.sigMask = newMask := rfl
     rw [hsp_eq, hsm_eq, hdeliv0]; rfl
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a _; rw [hstd]; rfl
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only; rw [heval]
-  refine ⟨hrun, by simp [sOut, s1, CpuState.setSigMask, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
+    hrun, by simp [sOut, s1, CpuState.setSigMask, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigMask newMask ⊙ fragPtsTo rb.x1 dq setBs,
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
   have hs1 := machineRelProp_update_sigMask (s' := s1) (mask' := newMask)
@@ -1955,9 +1910,9 @@ theorem step_sys_tkill_sigabrt_blocked_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragSigMask mask) ∗ ownFrag (fragSigPending pend))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragSigActions acts) ∗
             ownFrag (fragSigMask mask) ∗ ownFrag (fragSigPending (pend ||| SIGABRT_BIT))) := by
-  refine rawStepAt4_of_frag
+  refine rawStepAt4_of_det_svc
     (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigMask mask ⊙ fragSigPending pend)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs
     (bf := fragSigActions acts ⊙ fragSigMask mask ⊙ fragSigPending pend) hrel_b
   have hmask := mask_of_fragSigMask
@@ -1966,26 +1921,14 @@ theorem step_sys_tkill_sigabrt_blocked_raw {pc : BitVec 64} {rb : MachineRegs}
     (bf := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigMask mask) (rel_perm (by ac_rfl) hrel_b)
   let s1 := s.setSigPending (pend ||| SIGABRT_BIT)
   let sOut := (s1.writeReg64 Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execTkill s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execTkill s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]; unfold execTkill
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execTkill execSendSpecific
     rw [readReg32_x0 hrb, readReg32_x1 hrb, htid, hsig]
     dsimp only
     have hblk_t : (mask &&& SIGABRT_MASK != 0#64) = true := bne_iff_ne.mpr hblk
     rw [hmask, hpend, hblk_t]; rfl
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a _; rw [hstd]; rfl
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only; rw [heval]
-  refine ⟨hrun, by simp [sOut, s1, CpuState.setSigPending, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
+    hrun, by simp [sOut, s1, CpuState.setSigPending, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts ⊙ fragSigMask mask ⊙
       fragSigPending (pend ||| SIGABRT_BIT),
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
@@ -2017,9 +1960,9 @@ theorem step_sys_tgkill_sigabrt_blocked_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragSigMask mask) ∗ ownFrag (fragSigPending pend))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragSigActions acts) ∗
             ownFrag (fragSigMask mask) ∗ ownFrag (fragSigPending (pend ||| SIGABRT_BIT))) := by
-  refine rawStepAt4_of_frag
+  refine rawStepAt4_of_det_svc
     (b := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigMask mask ⊙ fragSigPending pend)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs
     (bf := fragSigActions acts ⊙ fragSigMask mask ⊙ fragSigPending pend) hrel_b
   have hmask := mask_of_fragSigMask
@@ -2028,26 +1971,14 @@ theorem step_sys_tgkill_sigabrt_blocked_raw {pc : BitVec 64} {rb : MachineRegs}
     (bf := fragRegs rb ⊙ fragSigActions acts ⊙ fragSigMask mask) (rel_perm (by ac_rfl) hrel_b)
   let s1 := s.setSigPending (pend ||| SIGABRT_BIT)
   let sOut := (s1.writeReg64 Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execTgkill s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execTgkill s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]; unfold execTgkill
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execTgkill execSendSpecific
     rw [readReg32_x0 hrb, readReg32_x1 hrb, readReg32_x2_sig hrb, htgid, htid, hsig]
     dsimp only
     have hblk_t : (mask &&& SIGABRT_MASK != 0#64) = true := bne_iff_ne.mpr hblk
     rw [hmask, hpend, hblk_t]; rfl
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a _; rw [hstd]; rfl
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only; rw [heval]
-  refine ⟨hrun, by simp [sOut, s1, CpuState.setSigPending, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl,
+    hrun, by simp [sOut, s1, CpuState.setSigPending, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragSigActions acts ⊙ fragSigMask mask ⊙
       fragSigPending (pend ||| SIGABRT_BIT),
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
@@ -2063,4 +1994,4 @@ theorem step_sys_tgkill_sigabrt_blocked_raw {pc : BitVec 64} {rb : MachineRegs}
             ofState_setSigPending, hrb]; rfl)
     rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
 
-end Carbon
+end AtomSep

@@ -34,13 +34,13 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDrops2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches ReachesAt
   emp_sepConj sepConj_assoc sepConj_mono_left bupd_frame_r
   ptsTo_append ptsTo_uninit_of_full
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
@@ -106,8 +106,8 @@ local macro "prove_cs" : tactic => `(tactic|
    | exact Eq.trans ‹_› (Eq.trans ‹_› ‹_›)
    | exact Eq.trans ‹_› (Eq.trans ‹_› (Eq.trans ‹_› ‹_›))
    | exact Eq.trans ‹_› (Eq.trans ‹_› (Eq.trans ‹_› (Eq.trans ‹_› ‹_›)))
-   | simp only [Carbon.word64OfBytesLE_leBytes64, Carbon.word64OfBytesLE_append_leBytes64_zero,
-       Carbon.word64OfBytesLE_append_leBytes64_eight, BitVec.sub_add_cancel]))
+   | simp only [AtomSep.word64OfBytesLE_leBytes64, AtomSep.word64OfBytesLE_append_leBytes64_zero,
+       AtomSep.word64OfBytesLE_append_leBytes64_eight, BitVec.sub_add_cancel]))
 
 local macro "unpack_cs" h:ident : tactic => `(tactic|
   (dsimp only [CsAboveX22, CsAboveX19] at $h:ident;
@@ -124,7 +124,7 @@ local macro "drop_vec_cbz_step" atom:ident callOff:num nextOff:num vecPtr:term :
   · have hc_ne : cap ≠ 0 := fun h0 => by subst h0; simp at hcbz
     simp only [hc_ne, ↓reduceIte]
     refine reaches_forget_vec_data bufPtr cap _ (by omega) (by omega) (by sep_frame; exact Entails.rfl) ?_
-    have hven := hsd_pl.no_veneers (Carbon.ObjLink.CodeAtom.id $atom) $callOff
+    have hven := hsd_pl.no_veneers (AtomSep.ObjLink.CodeAtom.id $atom) $callOff
     sym_steps; sym_call (dealloc_no_refund_in_runtime_ctx m bufPtr cap pa sa hsd_pl hrt hm)
     try sym_steps to $nextOff
     refine reaches_forget_vecHdr24 $vecPtr _ _ _ (by sep_frame; exact Entails.rfl) ?_
@@ -141,7 +141,7 @@ local macro "drop_vec_slt_step" atom:ident callOff:num nextOff:num vecPtr:term :
   · have hc_ne : cap ≠ 0 := fun h0 => by subst h0; simp [BitVec.slt] at hlt
     simp only [hc_ne, ↓reduceIte]
     refine reaches_forget_vec_data bufPtr cap _ (by omega) (by omega) (by sep_frame; exact Entails.rfl) ?_
-    have hven := hsd_pl.no_veneers (Carbon.ObjLink.CodeAtom.id $atom) $callOff
+    have hven := hsd_pl.no_veneers (AtomSep.ObjLink.CodeAtom.id $atom) $callOff
     sym_steps; sym_call (dealloc_no_refund_in_runtime_ctx m bufPtr cap pa sa hsd_pl hrt hm)
     try sym_steps to $nextOff
     refine reaches_forget_vecHdr24 $vecPtr _ _ _ (by sep_frame; exact Entails.rfl) ?_
@@ -149,7 +149,7 @@ local macro "drop_vec_slt_step" atom:ident callOff:num nextOff:num vecPtr:term :
 
 set_option hygiene false in
 local macro "seq_vec_cbz" "(" atom:ident "," callOff:num "," off2:num "," spE:term "," stCap:term "," vecPtr:term "," bs:term "," inv:term ")" : tactic => `(tactic|
-  refine reaches_bind_framed (nextPc := pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
+  refine reaches_bind_framed (nextPc := pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
     (A := ctx ∗ regsOwn _ ∗ StackBelow $spE $stCap ∗ RustVecU8Own m.Block $vecPtr .full $bs ∗ m.Heap pa sa)
     (Q := ∃ₛ r : MachineRegs, ⌜$inv r⌝ ∗ regsOwn r ∗ StackBelow $spE $stCap ∗ ptsToUninit $vecPtr 24 ∗ m.Heap pa sa)
     (by sep_frame; exact Entails.rfl)
@@ -158,7 +158,7 @@ local macro "seq_vec_cbz" "(" atom:ident "," callOff:num "," off2:num "," spE:te
 
 set_option hygiene false in
 local macro "seq_vec_slt" "(" atom:ident "," callOff:num "," off2:num "," spE:term "," stCap:term "," vecPtr:term "," bs:term "," inv:term ")" : tactic => `(tactic|
-  refine reaches_bind_framed (nextPc := pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
+  refine reaches_bind_framed (nextPc := pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
     (A := ctx ∗ regsOwn _ ∗ StackBelow $spE $stCap ∗ RustVecU8Own m.Block $vecPtr .full $bs ∗ m.Heap pa sa)
     (Q := ∃ₛ r : MachineRegs, ⌜$inv r⌝ ∗ regsOwn r ∗ StackBelow $spE $stCap ∗ ptsToUninit $vecPtr 24 ∗ m.Heap pa sa)
     (by sep_frame; exact Entails.rfl)
@@ -173,15 +173,7 @@ local macro "seq_vec_slt" "(" atom:ident "," callOff:num "," off2:num "," spE:te
   pre := fun rb => ⌜rb.x0 = selfPtr⌝ ∗ ProtoChainOwn block selfPtr .full ch ∗ heap physAvail slotsAvail
   post := fun _ _ => ptsToUninit selfPtr 104 ∗ heap physAvail slotsAvail
 
-@[simp] theorem dropGlueChainSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (ch : ProtoChainData) (pa sa fn : Nat) :
-    (dropGlueChainSpec heap block selfPtr ch pa sa fn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem dropGlueChainSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (ch : ProtoChainData) (pa sa fn : Nat) :
-    (dropGlueChainSpec heap block selfPtr ch pa sa fn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueChainSpec
 
 private theorem hs_drop_mk_elem {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (pa sa : Nat)

@@ -33,11 +33,11 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.TopApiSpecs
 
 open Arm64
-open Carbon (
+open AtomSep (
   AbiSpec SepProp SepPersistent Dfrac MachineRegs
   ptsTo ptsToU8 ptsToUninit StackBelow
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (
@@ -180,19 +180,7 @@ plus `StackBelow spF (stackNeed - 0x1380)` for `spqr::recv`. -/
       ptsTo remPtr dqRem rem ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem messageDeserializeSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (outPtr remPtr : BitVec 64) (dqRem : Dfrac) (epoch : Epoch) (rem : List (BitVec 8))
-    (pa sa pn sn stn : Nat) :
-    (messageDeserializeSpec heap outPtr remPtr dqRem epoch rem pa sa pn sn stn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem messageDeserializeSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (outPtr remPtr : BitVec 64) (dqRem : Dfrac) (epoch : Epoch) (rem : List (BitVec 8))
-    (pa sa pn sn stn : Nat) :
-    (messageDeserializeSpec heap outPtr remPtr dqRem epoch rem pa sa pn sn stn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames messageDeserializeSpec
 
 /-- ABI contract for `Chain::from_pb(pbPtr @ x0, sretPtr @ x8)` (`spqrChainFromPbSym`). -/
 @[expose] def chainFromPbSpec (heap : Nat → Nat → SepProp)
@@ -215,19 +203,7 @@ theorem messageDeserializeSpec_frameX30 (heap : Nat → Nat → SepProp)
       ptsToUninit pbPtr 0x50 ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem chainFromPbSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pbPtr sretPtr : BitVec 64) (pb : ChainPB)
-    (pa sa pn sn stn : Nat) :
-    (chainFromPbSpec heap block pbPtr sretPtr pb pa sa pn sn stn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem chainFromPbSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pbPtr sretPtr : BitVec 64) (pb : ChainPB)
-    (pa sa pn sn stn : Nat) :
-    (chainFromPbSpec heap block pbPtr sretPtr pb pa sa pn sn stn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainFromPbSpec
 
 /-- ABI contract for `Chain::new(sretPtr @ x0, akPtr @ x1, akLen @ x2, dir @ w3, mj @ w4, mo @ w5)`. -/
 @[expose] def chainNewSpec (F : ShaCompress)
@@ -254,23 +230,7 @@ theorem chainFromPbSpec_frameX30 (heap : Nat → Nat → SepProp)
       ptsTo akPtr dqAk ak ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem chainNewSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr akPtr : BitVec 64) (dqAk : Dfrac)
-    (ak : List (BitVec 8)) (dir : Direction) (cp : ChainParamsPB)
-    (pa sa pn sn stn : Nat) :
-    (chainNewSpec F heap block sretPtr akPtr dqAk ak dir cp pa sa pn sn stn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem chainNewSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr akPtr : BitVec 64) (dqAk : Dfrac)
-    (ak : List (BitVec 8)) (dir : Direction) (cp : ChainParamsPB)
-    (pa sa pn sn stn : Nat) :
-    (chainNewSpec F heap block sretPtr akPtr dqAk ak dir cp pa sa pn sn stn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainNewSpec
 
 /-- Optional borrowed `VersionNegotiationPB` reference passed via `optVnPtr @ x2` to `chain_from`. -/
 @[expose] def OptVnRefOwn (block : BitVec 64 → Nat → SepProp)
@@ -305,25 +265,7 @@ theorem chainNewSpec_frameX30 (F : ShaCompress)
       OptVnRefOwn block optVnPtr dqVn optVn ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem chainFromSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr optChainPtr optVnPtr : BitVec 64) (dqVn : Dfrac)
-    (optChain : Option ChainPB) (optVn : Option VersionNegotiationPB)
-    (pa sa pn sn stn : Nat) :
-    (chainFromSpec F heap block sretPtr optChainPtr optVnPtr dqVn optChain optVn
-      pa sa pn sn stn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem chainFromSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr optChainPtr optVnPtr : BitVec 64) (dqVn : Dfrac)
-    (optChain : Option ChainPB) (optVn : Option VersionNegotiationPB)
-    (pa sa pn sn stn : Nat) :
-    (chainFromSpec F heap block sretPtr optChainPtr optVnPtr dqVn optChain optVn
-      pa sa pn sn stn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainFromSpec
 
 /-- ABI contract for `Chain::into_pb(selfPtr @ x0, sretPtr @ x8)` (`spqrChainIntoPbSym`),
 compatible via `AbiCallOk.conseq` with `ChainIntoPbLoop.chainIntoPbSpec`. -/
@@ -348,19 +290,7 @@ compatible via `AbiCallOk.conseq` with `ChainIntoPbLoop.chainIntoPbSpec`. -/
       ptsToUninit selfPtr 0x58 ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem chainIntoPbCallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr sretPtr : BitVec 64) (ch : Chain)
-    (pa sa pn sn stn : Nat) :
-    (chainIntoPbCallSpec heap block selfPtr sretPtr ch pa sa pn sn stn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem chainIntoPbCallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr sretPtr : BitVec 64) (ch : Chain)
-    (pa sa pn sn stn : Nat) :
-    (chainIntoPbCallSpec heap block selfPtr sretPtr ch pa sa pn sn stn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainIntoPbCallSpec
 
 /-- ABI contract for `Chain::add_epoch(selfPtr @ x0, esPtr @ x1)` (`spqrChainAddEpochSym`). -/
 @[expose] def chainAddEpochSpec (F : ShaCompress)
@@ -384,21 +314,7 @@ theorem chainIntoPbCallSpec_frameX30 (heap : Nat → Nat → SepProp)
       ptsToUninit esPtr 0x20 ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem chainAddEpochSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr esPtr : BitVec 64) (ch ch' : Chain) (es : EpochSecret)
-    (pa sa pn sn stn : Nat) :
-    (chainAddEpochSpec F heap block selfPtr esPtr ch ch' es pa sa pn sn stn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem chainAddEpochSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr esPtr : BitVec 64) (ch ch' : Chain) (es : EpochSecret)
-    (pa sa pn sn stn : Nat) :
-    (chainAddEpochSpec F heap block selfPtr esPtr ch ch' es pa sa pn sn stn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainAddEpochSpec
 
 /-- Combined postcondition of `Chain::recv_key(sretPtr @ x0, selfPtr @ x1, epoch @ x2, idx @ w3)`. -/
 @[expose] def ChainRecvKeyPostOwn (block : BitVec 64 → Nat → SepProp)
@@ -438,20 +354,6 @@ theorem chainAddEpochSpec_frameX30 (F : ShaCompress)
         (SpqrApiResult.ofChainResult (ch.recvKey (spqrHkdfWith F) epoch index)) ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem chainRecvKeySpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr : BitVec 64) (ch : Chain) (epoch : Epoch) (index : BitVec 32)
-    (pa sa pn sn stn : Nat) :
-    (chainRecvKeySpec F heap block sretPtr selfPtr ch epoch index pa sa pn sn stn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem chainRecvKeySpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr : BitVec 64) (ch : Chain) (epoch : Epoch) (index : BitVec 32)
-    (pa sa pn sn stn : Nat) :
-    (chainRecvKeySpec F heap block sretPtr selfPtr ch epoch index pa sa pn sn stn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainRecvKeySpec
 
 end LibsignalBinary.Proofs.Spqr.TopApiSpecs

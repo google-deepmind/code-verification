@@ -53,20 +53,7 @@ open VerifiedLibraries.Common (
 @[expose] def u8Vec (n : Nat) (bs : List UInt8) : List.Vector (BitVec 8) n :=
   ⟨(bs.map UInt8.toBitVec ++ List.replicate n 0#8).take n, by simp⟩
 
-/-- The `k`-th big-endian `w`-bit word of `bs` (matching `CryptoVerification.E2E.beWord`
-definitionally). -/
-@[expose] def beWord (w : Nat) (bs : List (BitVec 8)) (k : Nat) : BitVec w :=
-  ((bs.drop (k * (w / 8))).take (w / 8)).foldl (fun acc b => (acc <<< 8) ||| b.zeroExtend w) 0
-
-/-- A 64-byte SHA-512 chaining state as eight 64-bit big-endian words (matching
-`CryptoVerification.E2E.sha512StateOf` definitionally). -/
-@[expose] def sha512StateOf (bs : List UInt8) : List.Vector (BitVec 64) 8 :=
-  List.Vector.ofFn fun i : Fin 8 => beWord 64 (bs.map UInt8.toBitVec) i.val
-
-/-- A SHA-512 chaining state as its 64 big-endian bytes (matching
-`CryptoVerification.E2E.sha512StateBytesBE` definitionally). -/
-@[expose] def sha512StateBytesBE (h : List.Vector (BitVec 64) 8) : List UInt8 :=
-  (h.toList.flatMap (toBEBytes 8)).map UInt8.ofBitVec
+export CryptoGames.SHA512 (beWord sha512StateOf sha512StateBytesBE)
 
 /-- 32-byte little-endian Curve25519 scalar multiplication modulo `edOrderL`. -/
 @[expose] def realScalarMul (a b : List UInt8) : List UInt8 :=

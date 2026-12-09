@@ -38,9 +38,9 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Decode
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac Entails MachineRegs Reaches SepProp StackBelow
+open AtomSep (Dfrac Entails MachineRegs Reaches SepProp StackBelow
   ptsTo ptsToUninit ptsToUninit_add ptsTo_append regsOwn)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Generated.Crypto
   (libcrux_ml_kem_cst16_off3d0Atom libcrux_ml_kem_cst16_off3e0Atom)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec
@@ -121,7 +121,7 @@ theorem step_decode_body {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   refine Reaches.mono_pre (P' := ptsTo ct1Ptr dqCt1 ct1Bs ∗
     (Decaps768LoadedCtx pl ∗ regsOwn rb ∗ StackBelow sp subCap ∗
       ptsTo dkPtr dqDk dkBs ∗ ptsTo ct2Ptr dqCt2 ct2Bs ∗ ptsToUninit sp 0x64c0 ∗ R)) (by sep_perm) ?_
-  refine Carbon.Reaches_ptsTo_va_bound hct1_ne fun hct1_va => ?_
+  refine AtomSep.Reaches_ptsTo_va_bound hct1_ne fun hct1_va => ?_
   have hct1_bnd : ct1Ptr.toNat + 960 ≤ 2 ^ 64 := by
     have : Arm64.USER_VA_LIMIT ≤ 2 ^ 64 := by decide
     omega

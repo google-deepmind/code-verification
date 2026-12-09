@@ -16,7 +16,7 @@ public import VerifiedLibraries.Mallocng.Proofs.ReallocInPlaceB
 @[expose] public section
 set_option autoImplicit false
 namespace VerifiedLibraries.Mallocng
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-- Steps `+0x1d0 .. +0x25c` (`size_to_class(newReq)` + `cmp w6, w2; b.le 0x2cc`), handling
     both the in-place `g.sc ≤ newSc + 1` branch (`+0x2cc`, implying `g.sc < 48`) and the
@@ -65,7 +65,7 @@ theorem step_realloc_sizeToClass_1d0_to_25c {onExit : ProcessOutcome → Prop}
         rb1 with
         x2 := BitVec.ofNat 64 (newSc + 1),
         x6 := BitVec.ofNat 64 sc } := by
-      congr 1; rw [Carbon.MachineRegs.eta_eq rb1, hx2_1, hx6_1]
+      congr 1; rw [AtomSep.MachineRegs.eta_eq rb1, hx2_1, hx6_1]
     rw [hregs1]; sym_step
     sym_branch hble
     · -- `b.le 0x2cc` taken (`sc ≤ newSc + 1` -> `sc < 48`):
@@ -102,7 +102,7 @@ theorem step_realloc_sizeToClass_1d0_to_25c {onExit : ProcessOutcome → Prop}
       Nat.mod_eq_of_lt (by omega : newReq + 3 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : q < 2 ^ 64)]; omega
   have hubfm : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
   have hregs0 : regsOwn rb = regsOwn { rb with x6 := BitVec.ofNat 64 sc, x21 := BitVec.ofNat 64 newReq } := by
-    congr 1; rw [Carbon.MachineRegs.eta_eq rb, hx6, hx21]
+    congr 1; rw [AtomSep.MachineRegs.eta_eq rb, hx6, hx21]
   rw [hregs0]; sym_steps 4; rw [hlsr_q]
   sym_branch hls
   · -- `q ≤ 9`:
@@ -454,7 +454,7 @@ theorem step_realloc_inplace_2cc_p_at {vg : VaGranularity} {onExit : ProcessOutc
         rb with
         x3 := BitVec.ofNat 64 maxReq,
         x4 := BitVec.ofNat 64 idx, x5 := slotEnd, x19 := ptr, x21 := BitVec.ofNat 64 newReq } := by
-      congr 1; rw [Carbon.MachineRegs.eta_eq rb, hx3, hx4, hx5, hx19, hx21]
+      congr 1; rw [AtomSep.MachineRegs.eta_eq rb, hx3, hx4, hx5, hx19, hx21]
     rw [hregs0]; sym_step; rw [hsub_w21]
     sym_branch hbeq0
     · -- `newRemSlack = 0` (`b.eq 0x2fc` taken):

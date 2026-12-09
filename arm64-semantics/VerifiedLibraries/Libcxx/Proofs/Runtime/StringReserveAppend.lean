@@ -45,7 +45,7 @@ public section
 
 namespace VerifiedLibraries.Libcxx
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.CxxAbi VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 /-! ## 1. Internal `SepProp` & Arithmetic Helpers -/
@@ -139,9 +139,9 @@ private theorem sso_to_words {strPtr : BitVec 64} {bs slack : List (BitVec 8)}
       have hl1 : (((ssoAll24 bs slack).drop 8).take 8).length = 8 := by simp [h24]
       rw [hl0, hl1, bv64_add_ofNat_assoc]
       unfold ptsToU64
-      rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega),
-          Carbon.Pure.leBytes64_word64OfBytesLE (by omega),
-          Carbon.Pure.leBytes64_word64OfBytesLE (by omega)]
+      rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega),
+          AtomSep.Pure.leBytes64_word64OfBytesLE (by omega),
+          AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)]
     simpa only [← hsplit] using h3
   exact hL.symm.trans hR
 
@@ -150,7 +150,7 @@ private theorem sso_w0_byte0 {bs slack : List (BitVec 8)}
     (Arm64.word64OfBytesLE (ssoAll24 bs slack) 0).extractLsb' 0 8 =
       BitVec.ofNat 8 (bs.length * 2) := by
   have h24 : (ssoAll24 bs slack).length = 24 := ssoAll24_length hlen hslack
-  have hle := Carbon.Pure.leBytes64_word64OfBytesLE (xs := ssoAll24 bs slack) (off := 0) (by omega)
+  have hle := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := ssoAll24 bs slack) (off := 0) (by omega)
   have h0 := congrArg (fun l => l[0]?) hle
   simp only [List.getElem?_take_of_lt (by omega : 0 < 8), List.drop_zero] at h0
   have hb0 : (Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoAll24 bs slack) 0))[0]? =
@@ -481,17 +481,7 @@ private theorem long_append_pack {block : BitVec 64 → Nat → SepProp}
         slotsAvail - Mallocng.Pure.mallocSlotsCost newCap ≤ slots'⌝ ∗
       heap phys' slots')
 
-@[simp] theorem libcxxStringReserveSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
-    (physAvail slotsAvail newStack deleteStack : Nat) :
-    (libcxxStringReserveSpec heap block bs physAvail slotsAvail newStack deleteStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringReserveSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
-    (physAvail slotsAvail newStack deleteStack : Nat) :
-    (libcxxStringReserveSpec heap block bs physAvail slotsAvail newStack deleteStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringReserveSpec
 
 /-- Forget the post-`reserve` capacity guarantee to obtain a plain `LibcxxStringAt`. -/
 theorem libcxxStringReservePost_to_stringAt {block : BitVec 64 → Nat → SepProp}
@@ -968,17 +958,7 @@ theorem libcxx_string_reserve_sym_ok {onExit : ProcessOutcome → Prop} {pl : Li
     ptsTo rb.x1 dq srcBs ∗
     heapPost
 
-@[simp] theorem libcxxStringAppendSpec_frameX16 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) (bs srcBs : List (BitVec 8))
-    (growGuard : Nat → Prop) (growStack : Nat) :
-    (libcxxStringAppendSpec heapPre heapPost block dq bs srcBs growGuard growStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringAppendSpec_frameX30 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) (bs srcBs : List (BitVec 8))
-    (growGuard : Nat → Prop) (growStack : Nat) :
-    (libcxxStringAppendSpec heapPre heapPost block dq bs srcBs growGuard growStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringAppendSpec
 
 private theorem append_sso_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import Arm64
-public import LibsignalBinary.Specifications.SignalSession.CliProcess
 public import BugInjection.Proofs.Spec.CliExec.TreePatch
 public import BugInjection.Proofs.Spec.CliExec.RadixMemAux
 public import BugInjection.Proofs.Spec.CliExec.RadixMem
@@ -26,11 +25,13 @@ public import BugInjection.Proofs.Spec.CliExec.FastSyscalls
 /-!
 # Hook-Free `Program.pureMem` `FastState` Executor (`PlacedExecCore`)
 
-Executable `FastState` runner for `libsignal-cli` binaries under hook-free `Program.pureMem`.
-Defines `FastProgPlaced` and `PrebuiltElfPlaced` (on-demand cache-line instruction decoding across
-the 64-bit address space), `fastEvalInstPlaced` (combining `FastSyscalls`, exclusives, barriers,
-and `FastEval.fastEvalInst`), fuel-bounded and `2 ^ k`-step cached chunk runners, ELF header/segment
-prebuild validation, and per-call `FastState` initialization and outcome checkers.
+Executable `FastState` runner for `libsignal-cli` binaries under hook-free `Program.pureMem`,
+with zero `LibsignalBinary.Specifications.*` dependencies. Defines `FastProgPlaced` and
+`PrebuiltElfPlaced` (on-demand cache-line instruction decoding across the 64-bit address space),
+`fastEvalInstPlaced` (combining `FastSyscalls`, exclusives, barriers, and `FastEval.fastEvalInst`),
+fuel-bounded and `2 ^ k`-step cached chunk runners, ELF header/segment prebuild validation, and
+pure `ProcessInputs`-based `FastState` initialization and outcome checkers. Spec bridges live in
+`PlacedExecSpec`.
 -/
 
 @[expose] public section
@@ -40,8 +41,6 @@ set_option autoImplicit false
 namespace Symbolic.BugInjection.Proofs.CliExec.PlacedExecCore
 
 open Arm64 Arm64.Mem Arm64.Obj Arm64.Process
-open CryptoVerification.SignalSession (Inputs Outcome OutcomeMatchesProcess
-  cliAbortStderrBanners cliProcessInputs filesOf)
 open Symbolic.BugInjection.Proofs.CliExec.RadixMemAux
 open Symbolic.BugInjection.Proofs.CliExec.RadixMem
 open Symbolic.BugInjection.Proofs.CliExec.RadixMemLine
@@ -52,7 +51,7 @@ open Symbolic.BugInjection.Proofs.CliExec.FastSyscalls
 
 export Symbolic.BugInjection.Proofs.CliExec.FastSyscalls (
   fastSetBrk fastSetBrk_agrees fastSetPhysMemAvail fastSetPhysMemAvail_agrees
-  fastNextOracle fastNextOracle_agrees fastStepExclOracle fastStepExclOracle_agrees
+  fastStepExclOracle fastStepExclOracle_agrees
   fastFileBytes fastFileBytes_eq fastWritePos fastWritePos_eq
   fastFdBytes fastFdBytes_eq fastAllocFd fastAllocFd_eq
   fastAncestorWalkErrno? fastStrictAncestorWalkErrno?
@@ -91,19 +90,19 @@ def fastExecStxr (sz : MemWidth) (rs rn rt : Reg) (fs : FastState) : Option Fast
         some (((fs1.setMem (fs.mem.writeSized sz ea val)).writeReg .W32 rs 0#64).advancePC)
 
 theorem fastExecLdxr_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sz : MemWidth} {acq : Bool} {rn rt : Reg}
+    {sz : MemWidth} {acq : Bool} {rn rt : Reg}
     (heval : FastEvalScalar.fastExecLdarStlr sz true rn rt fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.ldxr sz acq rn rt) s) := by
-  have h1 := FastEvalScalar.fastExecLdarStlr_sound h svc heval
-  simpa only [execInstWithSvc, ↓reduceIte] using h1
+    fs'.Agrees (execInstPure (.ldxr sz acq rn rt) s) := by
+  have h1 := FastEvalScalar.fastExecLdarStlr_sound h heval
+  simpa only [execInstPure, ↓reduceIte] using h1
 
 theorem fastExecStxr_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sz : MemWidth} {rel : Bool} {rs rn rt : Reg}
+    {sz : MemWidth} {rel : Bool} {rs rn rt : Reg}
     (heval : fastExecStxr sz rs rn rt fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.stxr sz rel rs rn rt) s) := by
+    fs'.Agrees (execInstPure (.stxr sz rel rs rn rt) s) := by
   unfold fastExecStxr at heval
   rw [FastEvalScalar.fastCheckRegSPAligned_eq h, FastState.readReg64_eq h rn] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   cases hsp : checkRegSPAligned s rn
   · simp [hsp] at heval
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at heval ⊢
@@ -134,9 +133,9 @@ theorem fastExecStxr_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
             (FastState.writeReg_agrees hstep .W32 rs 1#64)
 
 theorem fastExecBarrier_sound {fs : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) (crm : BitVec 4) (op2 : BitVec 3) :
-    fs.advancePC.Agrees (execInstWithSvc svc (.barrier crm op2) s) := by
-  simp only [execInstWithSvc]
+    (crm : BitVec 4) (op2 : BitVec 3) :
+    fs.advancePC.Agrees (execInstPure (.barrier crm op2) s) := by
+  simp only [execInstPure]
   exact FastState.advancePC_agrees h
 
 def fastEvalInstPlaced (inst : Arm64.Instr) (fs : FastState) : Option FastState :=
@@ -588,19 +587,13 @@ def initFastStateFromBasePlacedProcess (elf : ElfImage) (pb : PrebuiltElfPlaced)
                   brk          := elf.brkStart
                   physMemAvail := pinputs.init.physMemAvail
                   fs           := initFastFs pinputs
-                  oracle       := pinputs.init.oracle
-                  oracleIdx    := 0
-                  exclFails    := pinputs.init.oracle.exclFails
+                  exclFails    := pinputs.init.exclFails
                   trace        := []
                   status       := .Running
                   sigAltStack  := {}
                 }
           else none
         else none
-
-def initFastStateFromBasePlaced (elf : ElfImage) (pb : PrebuiltElfPlaced) (inp : Inputs) :
-    Option FastState :=
-  initFastStateFromBasePlacedProcess elf pb (cliProcessInputs inp)
 
 def isExitedWith (st : ExecStatus) (code : BitVec 64) : Bool :=
   match st with
@@ -630,67 +623,36 @@ abbrev sigAbrt : BitVec 7 := 6#7
 
 abbrev fastSigAbrt : BitVec 7 := sigAbrt
 
+/-- Spec-free mirror of `CryptoVerification.SignalSession.rustPanicBanner`, proved equal in
+`PlacedExecSpec.fastRustPanicBanner_eq`. -/
+def fastRustPanicBanner (loc msg : String) : List (BitVec 8) :=
+  bytesOfString
+    ("\nthread '<unnamed>' (1) panicked at " ++ loc ++ ":\n" ++ msg ++
+      "\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n")
+
+/-- Spec-free mirror of `CryptoVerification.SignalSession.cliAbortStderrBanners`, proved equal in
+`PlacedExecSpec.fastAbortStderrBanners_eq`. -/
+def fastAbortStderrBanners : List (List (BitVec 8)) :=
+  [ fastRustPanicBanner "vendor/libsignal/rust/protocol/src/double_ratchet.rs:349:14"
+      "store_skipped_key called for non-existent chain",
+    fastRustPanicBanner "vendor/libsignal/rust/protocol/src/double_ratchet.rs:366:14"
+      "set_receiver_chain_key called for non-existent chain",
+    fastRustPanicBanner "vendor/libsignal/rust/protocol/src/ratchet/keys.rs:168:20"
+      "attempt to add with overflow",
+    fastRustPanicBanner "/cargo-git/sparsepostquantumratchet-b58d7f56e3645ccd/06959b4/src/chain.rs:192:12"
+      "attempt to add with overflow",
+    fastRustPanicBanner "/cargo-git/sparsepostquantumratchet-b58d7f56e3645ccd/06959b4/src/chain.rs:231:9"
+      "attempt to add with overflow",
+    fastRustPanicBanner "/cargo-git/sparsepostquantumratchet-b58d7f56e3645ccd/06959b4/src/chain.rs:266:17"
+      "attempt to add with overflow",
+    fastRustPanicBanner "/cargo-git/sparsepostquantumratchet-b58d7f56e3645ccd/06959b4/src/chain.rs:280:16"
+      "attempt to add with overflow",
+    fastRustPanicBanner "/cargo-git/sparsepostquantumratchet-b58d7f56e3645ccd/06959b4/src/v1/unchunked/send_ek.rs:164:24"
+      "attempt to add with overflow" ]
+
 def checkFastAborted (fs : FastState) : Bool :=
   isSignaledWith fs.status sigAbrt &&
   ProcessOutcome.traceStreamBytes .stdout fs.trace == [] &&
-  cliAbortStderrBanners.contains (ProcessOutcome.traceStreamBytes .stderr fs.trace)
-
-theorem checkFastExited_sound
-    {fs : FastState} {sf : State} {code : BitVec 64}
-    {expectedStdout : List (BitVec 8)} {expectedFiles : List (String × List (BitVec 8))}
-    (hag : fs.Agrees sf)
-    (hchk : checkFastExited fs code expectedStdout expectedFiles = true) :
-    sf.status = .Exited code ∧
-      OutcomeMatchesProcess
-        (.exited (code.toNat % 256) expectedStdout (filesOf expectedFiles))
-        (ProcessOutcome.ofState code sf) := by
-  unfold checkFastExited at hchk
-  simp only [Bool.and_eq_true] at hchk
-  rcases hchk with ⟨⟨⟨hexit, hstdout⟩, hstderr⟩, hfiles⟩
-  have hst : sf.status = .Exited code := by
-    rw [← hag.status]
-    cases h : fs.status <;> simp [isExitedWith, h] at hexit
-    exact congrArg ExecStatus.Exited hexit
-  have hout_eq : ProcessOutcome.traceStreamBytes .stdout sf.trace = expectedStdout := by
-    rw [← hag.trace]
-    exact eq_of_beq hstdout
-  have herr_eq : ProcessOutcome.traceStreamBytes .stderr sf.trace = [] := by
-    rw [← hag.trace]
-    exact eq_of_beq hstderr
-  have hfs_eq : CryptoVerification.SignalSession.fsView sf.fs = filesOf expectedFiles :=
-    fastFsMatchesFilesOf_sound hag.fs hfiles
-  exact ⟨hst, rfl, rfl, hout_eq, herr_eq, hfs_eq⟩
-
-theorem checkFastExited0_sound
-    {fs : FastState} {sf : State}
-    {expectedStdout : List (BitVec 8)} {expectedFiles : List (String × List (BitVec 8))}
-    (hag : fs.Agrees sf)
-    (hchk : checkFastExited0 fs expectedStdout expectedFiles = true) :
-    sf.status = .Exited 0#64 ∧
-      OutcomeMatchesProcess
-        (.exited 0 expectedStdout (filesOf expectedFiles))
-        (ProcessOutcome.ofState 0#64 sf) :=
-  checkFastExited_sound hag hchk
-
-theorem checkFastAborted_sound
-    {fs : FastState} {sf : State}
-    (hag : fs.Agrees sf)
-    (hchk : checkFastAborted fs = true) :
-    sf.status = .Signaled sigAbrt ∧
-      OutcomeMatchesProcess .aborted (ProcessOutcome.ofSignal sigAbrt sf) := by
-  unfold checkFastAborted at hchk
-  simp only [Bool.and_eq_true] at hchk
-  rcases hchk with ⟨⟨hsig, hstdout⟩, hstderr⟩
-  have hst : sf.status = .Signaled sigAbrt := by
-    rw [← hag.status]
-    cases h : fs.status <;> simp [isSignaledWith, h] at hsig
-    exact congrArg ExecStatus.Signaled hsig
-  have hout_eq : ProcessOutcome.traceStreamBytes .stdout sf.trace = [] := by
-    rw [← hag.trace]
-    exact eq_of_beq hstdout
-  have herr_mem : ProcessOutcome.traceStreamBytes .stderr sf.trace ∈ cliAbortStderrBanners := by
-    rw [← hag.trace]
-    exact List.contains_iff_mem.mp hstderr
-  exact ⟨hst, rfl, rfl, hout_eq, herr_mem⟩
+  fastAbortStderrBanners.contains (ProcessOutcome.traceStreamBytes .stderr fs.trace)
 
 end Symbolic.BugInjection.Proofs.CliExec.PlacedExecCore

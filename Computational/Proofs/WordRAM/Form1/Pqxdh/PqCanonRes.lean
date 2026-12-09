@@ -109,7 +109,7 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly (AdvGameBounded
   pqxdhKeyIndForAbstract_of_hyps pqxdhRAMTimeMin primChalPreds sigChalPreds)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AbstractBridge (AuthTransducerLinks KeyIndTransducerLinks pqxdhAbstractδAt_of_form1 pqxdhAbstractδ_of_form1 pqxdhAuth1KeyAbstractδAt_of_kindHyps pqxdhAuth1KeyAbstractδ_of_kindHyps_38 pqxdhCorrectAndSecureAbstractδAt_of_form1 pqxdhCorrectAndSecureAbstractδ_of_form1 pqxdhKeyIndAbstractδAt_of_form1 pqxdhKeyIndAbstractδ_of_form1)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqQuerySerG (pqECNatAuthSigDdhG)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSimHoles (AuthCanonKernelSimG AuthCompileSimHolesPqMF AuthNatFuels CanonKeyIndKernelSimH KeyIndNatFuels authAdvLinkSpqr_of_canonKernelSim authAnsCap authPqMFRedsOf authPqMFRedsOf_ck_desc_le_38 authPqMFRedsOf_cpa_desc_le_38 authPqMFRedsOf_gdh_desc_le_38 authPqMFRedsOf_int_desc_le_38 authPqMFRedsOf_msgk_desc_le_38 authPqMFRedsOf_r_le authPqMFRedsOf_shcr_desc_le_38 authPqMFRedsOf_sig_desc_le_38 canonKiGdhNatRCG canonKiShcrHNatRC2Of canonKiSigNatRCG keyIndAdvLinkSpqr_of_canonKernelSimH keyIndAnsCap keyIndPqMFRedsOf keyIndPqMFRedsOf_gdh_desc_le_35 keyIndPqMFRedsOf_r_le keyIndPqMFRedsOf_shcr_desc_le_35 keyIndPqMFRedsOf_sig_desc_le_35)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSimHoles (AuthCanonKernelSimG AuthCompileSimHolesPqMF AuthNatFuels CanonKeyIndKernelSimH KeyIndNatFuels authAnsCap authPqMFRedsOf authPqMFRedsOf_ck_desc_le_38 authPqMFRedsOf_cpa_desc_le_38 authPqMFRedsOf_gdh_desc_le_38 authPqMFRedsOf_int_desc_le_38 authPqMFRedsOf_msgk_desc_le_38 authPqMFRedsOf_r_le authPqMFRedsOf_shcr_desc_le_38 authPqMFRedsOf_sig_desc_le_38 canonKiGdhNatRCG canonKiShcrHNatRC2Of canonKiSigNatRCG keyIndAdvLinkSpqr_of_canonKernelSimH keyIndAnsCap keyIndPqMFRedsOf keyIndPqMFRedsOf_gdh_desc_le_35 keyIndPqMFRedsOf_r_le keyIndPqMFRedsOf_shcr_desc_le_35 keyIndPqMFRedsOf_sig_desc_le_35)
 
 /-! ## 1. Total `(w : ℕ)` Canonical Reduction Families (`keyIndPqMFReds` & `authPqMFReds`) -/
 
@@ -690,6 +690,7 @@ theorem pqxdhKeyIndAdvantageBoundActiveδ_mono_q_on {S : Setup} {q₁ q₂ : ℕ
     pqxdhKeyIndAdvantageBoundActiveδ S q₁ δ epsSig epsKemShCr epsGapDh ≤
       pqxdhKeyIndAdvantageBoundActiveδ S q₂ δ epsSig epsKemShCr epsGapDh := by
   unfold pqxdhKeyIndAdvantageBoundActiveδ pqxdhKeyIndBoundActive
+    SignalPqxdh.Security.kemDecapsFailureTermActive
     activeIdCount activeSpkCount activeOpkCount activeSendCount activeSendOpkCount activeDhCount
   have h1 : min q₁ S.N_id ≤ min q₂ S.N_id := le_min (le_trans (Nat.min_le_left _ _) hq) (Nat.min_le_right _ _)
   have h2 : min q₁ S.N_spk_tot ≤ min q₂ S.N_spk_tot := le_min (le_trans (Nat.min_le_left _ _) hq) (Nat.min_le_right _ _)
@@ -903,68 +904,12 @@ def keyIndUnboundedRAMHyps_35_of_canonPhaseHyps {S : Setup} (H : KeyIndCanonPhas
     rw [gdhQueryBudget_clampBudget S b, gdhPrimQueryBudget_clampBudget S b] at hL
     exact hL
 
-/-- **Tight `2 ^ 38` `Auth1KeyUnboundedRAMHyps` instantiation** on `authPqMFReds S H.fuels`. -/
-def authUnboundedRAMHyps_38_of_canonPhaseHyps {S : Setup} (H : AuthCanonPhaseHyps S) :
-    Auth1KeyUnboundedRAMHyps (2 ^ 38) S (auth1KeyKindDslFamily S).R.eval
-      (UnboundedAssembly.AuthAdvOK S) where
-  reds := authPqMFReds S H.fuels
-  sigRes b w n hs := by
-    rw [authPqMFReds_of_ge64 S H.fuels b hs.1.1 n]
-    exact res1ForAbstract_of_canonArm1
-      (authPqMFRedsOf_sig_desc_le_38 hs (H.fuels b w n)).2
-      (authPqMFRedsOf_r_le S b hs.1.1 n (H.fuels b w n)).1
-      (two_pow_18_le_authNIO n) le_rfl le_rfl (H.sig_phase b w n hs)
-  gdhRes b w n hs := by
-    rw [authPqMFReds_of_ge64 S H.fuels b hs.1.1 n]
-    exact res1ForAbstract_of_canonArm1
-      (authPqMFRedsOf_gdh_desc_le_38 hs (H.fuels b w n)).2
-      (authPqMFRedsOf_r_le S b hs.1.1 n (H.fuels b w n)).2.2.1
-      (two_pow_18_le_authNIO n) le_rfl le_rfl (H.gdh_phase b w n hs)
-  shcrRes b w n hs := by
-    rw [authPqMFReds_of_ge64 S H.fuels b hs.1.1 n]
-    exact res2ForAbstract_of_canonArm2
-      (authPqMFRedsOf_shcr_desc_le_38 hs (H.fuels b w n)).2
-      (authPqMFRedsOf_r_le S b hs.1.1 n (H.fuels b w n)).2.1
-      (two_pow_18_le_authNIO n) le_rfl le_rfl (H.shcr_phase b w n hs)
-  ckRes b w n hs := by
-    rw [authPqMFReds_of_ge64 S H.fuels b hs.1.1 n]
-    exact res1ForAbstract_of_canonArm1
-      (authPqMFRedsOf_ck_desc_le_38 hs (H.fuels b w n)).2
-      (authPqMFRedsOf_r_le S b hs.1.1 n (H.fuels b w n)).2.2.2.1
-      (two_pow_18_le_authNIO n) le_rfl le_rfl (H.ck_phase b w n hs)
-  mkRes b w n hs := by
-    rw [authPqMFReds_of_ge64 S H.fuels b hs.1.1 n]
-    exact res1ForAbstract_of_canonArm1
-      (authPqMFRedsOf_msgk_desc_le_38 hs (H.fuels b w n)).2
-      (authPqMFRedsOf_r_le S b hs.1.1 n (H.fuels b w n)).2.2.2.2.1
-      (two_pow_18_le_authNIO n) le_rfl le_rfl (H.mk_phase b w n hs)
-  cpaRes b w n hs := by
-    rw [authPqMFReds_of_ge64 S H.fuels b hs.1.1 n]
-    exact res2ForAbstract_of_canonArm2
-      (authPqMFRedsOf_cpa_desc_le_38 hs (H.fuels b w n)).2
-      (authPqMFRedsOf_r_le S b hs.1.1 n (H.fuels b w n)).2.2.2.2.2.1
-      (two_pow_18_le_authNIO n) le_rfl le_rfl (H.cpa_phase b w n hs)
-  intRes b w n hs := by
-    rw [authPqMFReds_of_ge64 S H.fuels b hs.1.1 n]
-    exact res1ForAbstract_of_canonArm1
-      (authPqMFRedsOf_int_desc_le_38 hs (H.fuels b w n)).2
-      (authPqMFRedsOf_r_le S b hs.1.1 n (H.fuels b w n)).2.2.2.2.2.2
-      (two_pow_18_le_authNIO n) le_rfl le_rfl (H.int_phase b w n hs)
-  link b w n hs A hFit := by
-    rw [authPqMFReds_of_ge64 S H.fuels b hs.1.1 n]
-    exact authAdvLinkSpqr_of_canonKernelSim hs.1 hFit (H.kernel_sim b w n hs A hFit)
-
 /-- Tight `2 ^ 35` `Form1KeyIndForAbstract` from `KeyIndCanonPhaseHyps` (also usable at any
 `D_red ≥ 2 ^ 35` via `form1KeyIndForAbstract_mono_desc`). -/
 theorem form1KeyIndForAbstract_35_of_canonPhaseHyps {S : Setup} (H : KeyIndCanonPhaseHyps S) :
     Form1KeyIndForAbstract (2 ^ 35) S :=
   pqxdhKeyIndForAbstract_of_hyps (keyIndUnboundedRAMHyps_35_of_canonPhaseHyps H)
     (clampKeyIndFamily_securityδ (pqxdhKeyInd1KeyKindCostedSims_securityδ S))
-
-/-- Tight `2 ^ 38` `Form1Auth1KeyForAbstract` from `AuthCanonPhaseHyps`. -/
-theorem form1Auth1KeyForAbstract_38_of_canonPhaseHyps {S : Setup} (H : AuthCanonPhaseHyps S) :
-    Form1Auth1KeyForAbstract (2 ^ 38) S :=
-  pqxdhAuth1KeyForAbstract_of_kindHyps (2 ^ 38) S (authUnboundedRAMHyps_38_of_canonPhaseHyps H)
 
 /-- **Abstract Word-RAM Lemma 1a (`KeyInd`) at `D_red = 2 ^ 35`.** -/
 theorem pqxdhKeyIndAbstractδAt_35_of_canonPhaseHyps {S : Setup}
@@ -977,55 +922,6 @@ theorem pqxdhKeyIndAbstractδ_of_canonPhaseHyps {S : Setup}
     (HK : KeyIndCanonPhaseHyps S) (HTL : KeyIndTransducerLinks S (2 ^ 35)) :
     PqxdhKeyIndAbstractδAt (2 ^ 35) S :=
   pqxdhKeyIndAbstractδAt_35_of_canonPhaseHyps HK HTL
-
-/-- **Abstract Word-RAM Lemma 1b (`Auth`) at `D_red = 2 ^ 38`.** -/
-theorem pqxdhAuth1KeyAbstractδAt_38_of_canonPhaseHyps {S : Setup}
-    (HA : AuthCanonPhaseHyps S) (HTL : AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhAuth1KeyAbstractδAt (2 ^ 38) S :=
-  pqxdhAuth1KeyAbstractδAt_of_kindHyps (by decide) (authUnboundedRAMHyps_38_of_canonPhaseHyps HA)
-    HTL
-
-/-- Legacy Abstract Word-RAM Lemma 1b (`Auth`) at `2 ^ 38`. -/
-theorem pqxdhAuth1KeyAbstractδ_of_canonPhaseHyps {S : Setup}
-    (HA : AuthCanonPhaseHyps S) (HTL : AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhAuth1KeyAbstractδAt (2 ^ 38) S :=
-  pqxdhAuth1KeyAbstractδ_of_kindHyps_38 (authUnboundedRAMHyps_38_of_canonPhaseHyps HA) HTL
-
-/-- **Combined Abstract Word-RAM Lemma 1 at `(2 ^ 35, 2 ^ 38)`.** -/
-theorem pqxdhAbstractδAt_35_38_of_canonPhaseHyps {S : Setup}
-    (HK : KeyIndCanonPhaseHyps S) (HTLKi : KeyIndTransducerLinks S (2 ^ 35))
-    (HA : AuthCanonPhaseHyps S) (HTLAu : AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S :=
-  pqxdhAbstractδAt_of_form1 (by decide) (by decide)
-    (form1KeyIndForAbstract_35_of_canonPhaseHyps HK) HTLKi
-    (form1Auth1KeyForAbstract_38_of_canonPhaseHyps HA) HTLAu
-
-/-- Legacy combined Abstract Word-RAM Lemma 1 at `(2 ^ 35, 2 ^ 38)`. -/
-theorem pqxdhAbstractδ_of_canonPhaseHyps {S : Setup}
-    (HK : KeyIndCanonPhaseHyps S) (HTLKi : KeyIndTransducerLinks S (2 ^ 35))
-    (HA : AuthCanonPhaseHyps S) (HTLAu : AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S :=
-  pqxdhAbstractδAt_35_38_of_canonPhaseHyps HK HTLKi HA HTLAu
-
-/-- **Top-level PQXDH correctness + Abstract Word-RAM Security (Lemma 1) at `(2 ^ 35, 2 ^ 38)`**. -/
-theorem pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonPhaseHyps
-    (HK : ∀ S : Setup, KeyIndCanonPhaseHyps S)
-    (HTLKi : ∀ S : Setup, KeyIndTransducerLinks S (2 ^ 35))
-    (HA : ∀ S : Setup, AuthCanonPhaseHyps S)
-    (HTLAu : ∀ S : Setup, AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδAt_of_form1 (by decide) (by decide)
-    (fun S => form1KeyIndForAbstract_35_of_canonPhaseHyps (HK S)) HTLKi
-    (fun S => form1Auth1KeyForAbstract_38_of_canonPhaseHyps (HA S)) HTLAu
-
-/-- Legacy top-level PQXDH correctness + Abstract Word-RAM Security (Lemma 1) at `(2 ^ 35, 2 ^ 38)`. -/
-theorem pqxdhCorrectAndSecureAbstractδ_of_canonPhaseHyps
-    (HK : ∀ S : Setup, KeyIndCanonPhaseHyps S)
-    (HTLKi : ∀ S : Setup, KeyIndTransducerLinks S (2 ^ 35))
-    (HA : ∀ S : Setup, AuthCanonPhaseHyps S)
-    (HTLAu : ∀ S : Setup, AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonPhaseHyps HK HTLKi HA HTLAu
 
 /-! ## 5. Concrete Satisfiability Witnesses at `w = 64` and at `w = 192, n = 2 ^ 130` -/
 

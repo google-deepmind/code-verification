@@ -69,8 +69,7 @@ theorem coinSplit_rpkProm_reject {c : CliCall} {peer : CryptoVerification.Signal
   exact coinSplit_rpkProm_stop hcmd
 
 theorem coinSplit_rpkProm_accept_nil {c : CliCall}
-    {peer : CryptoVerification.SignalSession.Address}
-    (hcmd : c.cmd = .recv peer) (out : HwBytes) :
+    {peer : CryptoVerification.SignalSession.Address} (hcmd : c.cmd = .recv peer) (out : HwBytes) :
     CoinSplit (cliEntryEvents c ++ cliExitEvents c 0 out) (promAccBlk c.stdin [] out) := by
   have hent := coinSplit_rpkProm_stop hcmd
   have hexit : CoinSplit (cliExitEvents c 0 out) [.accept out] := by
@@ -81,15 +80,13 @@ theorem coinSplit_rpkProm_accept_nil {c : CliCall}
 theorem coinSplit_rpkProm_accept_rng {c : CliCall}
     {peer : CryptoVerification.SignalSession.Address}
     (hcmd : c.cmd = .recv peer) (hlen : c.coins.length = 32) (out : HwBytes) :
-    CoinSplit (cliEntryEvents c ++ cliExitEvents c 0 out)
-      (promAccBlk c.stdin [.rng c.coins] out) := by
+    CoinSplit (cliEntryEvents c ++ cliExitEvents c 0 out) (promAccBlk c.stdin [.rng c.coins] out) := by
   have hne : c.coins ≠ [] := by
     intro hnil
     rw [hnil] at hlen
     cases hlen
   have hent : CoinSplit (cliEntryEvents c) [.recv c.stdin, .rng c.coins] := by
-    simpa [cliInputEvent, hcmd] using
-      coinSplit_cliEntry_one_piece c hne (List.prefix_refl c.coins)
+    simpa [cliInputEvent, hcmd] using coinSplit_cliEntry_one_piece c hne (List.prefix_refl c.coins)
   have hexit : CoinSplit (cliExitEvents c 0 out) [.accept out] := by
     rw [cliExitEvents_of_recv_ok hcmd]
     exact coinSplit_refl_of_no_rng (by simp)
@@ -100,22 +97,19 @@ theorem coinSplit_rpkProm_accept_rng {c : CliCall}
 theorem rpkProm_callStarts_fail_blk (b : HwBytes) (ds : List HwBytes) :
     (MachineEvent.recv b :: ds.map MachineEvent.rng).filter
       (fun e => eventKind e == .recv || eventKind e == .pt) = [.recv b] := by
-  have hnil : (ds.map MachineEvent.rng).filter
-      (fun e => eventKind e == .recv || eventKind e == .pt) = [] := by
+  have hnil : (ds.map MachineEvent.rng).filter (fun e => eventKind e == .recv || eventKind e == .pt) = [] := by
     induction ds with
     | nil => rfl
     | cons _ _ ih => exact ih
   rw [List.filter_cons_of_pos (by simp [eventKind]), hnil]
 
-private theorem movesFrom_noEff_of_invisible :
-    ∀ (tr : ExecTrace) (ms : List Move),
+private theorem movesFrom_noEff_of_invisible : ∀ (tr : ExecTrace) (ms : List Move),
       MovesFrom InvisibleNoEffect tr ms →
       MovesFrom (fun tr m => NoSessionEffect tr m) tr ms
   | _, [], _ => trivial
   | _, _ :: ms, ⟨⟨_, hne⟩, hms⟩ => ⟨hne, movesFrom_noEff_of_invisible _ ms hms⟩
 
-private theorem movesFrom_noEff_append :
-    ∀ (tr : ExecTrace) (ms₁ ms₂ : List Move),
+private theorem movesFrom_noEff_append : ∀ (tr : ExecTrace) (ms₁ ms₂ : List Move),
       MovesFrom (fun tr m => NoSessionEffect tr m) tr ms₁ →
       MovesFrom (fun tr m => NoSessionEffect tr m) (runMoves ms₁ tr).1 ms₂ →
       MovesFrom (fun tr m => NoSessionEffect tr m) tr (ms₁ ++ ms₂)
@@ -127,8 +121,7 @@ private theorem movesFrom_noEff_append :
 for a non-accepting `recv` block can mutate session state or emit sends/accepts. -/
 theorem rpkProm_fail_quiet {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {g : Ghost} {ms₀ δ : List Move}
-    {acc : List MachineEvent} {b : HwBytes} {ds : List HwBytes}
-    (hlen : ds.length < 34)
+    {acc : List MachineEvent} {b : HwBytes} {ds : List HwBytes} (hlen : ds.length < 34)
     (hB : XplBlock interp r S who g ms₀ δ acc (.recv b :: ds.map MachineEvent.rng)) :
     MovesFrom (fun tr m => NoSessionEffect tr m) (runTraceMoves r ms₀) δ := by
   let blk : List MachineEvent := .recv b :: ds.map MachineEvent.rng
@@ -136,14 +129,12 @@ theorem rpkProm_fail_quiet {interp : ExternInterpretation} {r : ProtocolSetup} {
     intro e he
     simp only [blk, List.head?_cons, Option.mem_def, Option.some.injEq] at he
     subst he; exact Or.inl rfl
-  have htail : ∀ e ∈ blk.tail,
-      eventKind e ≠ .recv ∧ eventKind e ≠ .pt ∧ eventKind e ≠ .leak := by
+  have htail : ∀ e ∈ blk.tail, eventKind e ≠ .recv ∧ eventKind e ≠ .pt ∧ eventKind e ≠ .leak := by
     intro e he
     simp only [blk, List.tail_cons] at he
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
     simp [eventKind]
-  obtain ⟨pre, m, post, rfl, hpre, ⟨_, ha, hm⟩, hpost⟩ :=
-    xpl_oneMove hB hhead (by simp) htail
+  obtain ⟨pre, m, post, rfl, hpre, ⟨_, ha, hm⟩, hpost⟩ := xpl_oneMove hB hhead (by simp) htail
   have hm_noEff : NoSessionEffect (runMoves pre (runTraceMoves r ms₀)).1 m := by
     obtain ⟨v, hv, hvk, _⟩ := xpl_head_entry hm (rfl : blk.head? = some (.recv b))
     have hrk : RecvHeadKind m := xpl_recvHeadKind m _ hv (by simpa [eventKind] using hvk)
@@ -166,8 +157,7 @@ theorem rpkProm_fail_quiet {interp : ExternInterpretation} {r : ProtocolSetup} {
     case decryptSkipped => exact noSessionEffect_of_no_accept trivial ha hnoacc_vis
     case reject => exact noSessionEffect_of_no_accept trivial ha hnoacc_vis
     all_goals exact False.elim hrk
-  exact movesFrom_noEff_append (runTraceMoves r ms₀) pre (m :: post)
-    (movesFrom_noEff_of_invisible _ pre hpre)
+  exact movesFrom_noEff_append (runTraceMoves r ms₀) pre (m :: post) (movesFrom_noEff_of_invisible _ pre hpre)
     ⟨hm_noEff, movesFrom_noEff_of_invisible _ post hpost⟩
 
 private theorem clearStuckWrap_prekeyPath?_imp {tr : ExecTrace} {m : Move} {promote : Bool}
@@ -193,8 +183,7 @@ theorem rpkProm_sanitize_clean {interp : ExternInterpretation} {r : ProtocolSetu
       subst hi
       simp only [ms_s, Sanitize.sanitizeMoves_take, Sanitize.runVis_sanitizeMoves,
         Sanitize.runTrace_sanitizeMoves] at hcall ⊢
-      exact hc.matched.2.2.2.1 i m promote b' p hmi
-        (clearStuckWrap_prekeyPath?_imp hpath) hcall hparse
+      exact hc.matched.2.2.2.1 i m promote b' p hmi (clearStuckWrap_prekeyPath?_imp hpath) hcall hparse
   exact ⟨⟨⟨hc.matched.1, Sanitize.modelRun_sanitizeMoves hc.matched.2.1,
     Sanitize.roleFaithful_sanitizeMoves hc.matched.2.2.1, hpath_s,
     Sanitize.readFaithful_sanitizeMoves hc.matched.2.2.2.2.1,
@@ -204,15 +193,13 @@ theorem rpkProm_sanitize_clean {interp : ExternInterpretation} {r : ProtocolSetu
 
 theorem rpkProm_sanitize_path_fail {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms : List Move}
-    {acc : List MachineEvent} (b : HwBytes) (ds : List HwBytes)
-    (hc : Clean interp r S who ok g ms acc) :
+    {acc : List MachineEvent} (b : HwBytes) (ds : List HwBytes) (hc : Clean interp r S who ok g ms acc) :
     PathFaithful interp r S g (Sanitize.sanitizeMoves (setupTrace r) ms)
       (acc ++ (.recv b :: ds.map MachineEvent.rng)) := by
   have hc_s := rpkProm_sanitize_clean hc
   intro i m' promote b' p hi hpath hcall hparse
   have hk := Sanitize.callCount_take_lt_of_sanitizeMoves_prekeyPath? hc.matched hi hpath
-  have hcs_app : callStarts (acc ++ (.recv b :: ds.map MachineEvent.rng)) =
-      callStarts acc ++ [.recv b] := by
+  have hcs_app : callStarts (acc ++ (.recv b :: ds.map MachineEvent.rng)) = callStarts acc ++ [.recv b] := by
     unfold callStarts
     rw [List.filter_append]
     exact congrArg (callStarts acc ++ ·) (rpkProm_callStarts_fail_blk b ds)
@@ -225,8 +212,7 @@ theorem rpkProm_unparseable_path_fail {interp : ExternInterpretation} {r : Proto
     (ds : List HwBytes) (hc : Clean interp r S who ok g ms acc) :
     PathFaithful interp r S g ms (acc ++ (.recv b :: ds.map MachineEvent.rng)) := by
   intro i m' promote b' p hi hpath hcall hparse
-  have hcs_app : callStarts (acc ++ (.recv b :: ds.map MachineEvent.rng)) =
-      callStarts acc ++ [.recv b] := by
+  have hcs_app : callStarts (acc ++ (.recv b :: ds.map MachineEvent.rng)) = callStarts acc ++ [.recv b] := by
     unfold callStarts
     rw [List.filter_append]
     exact congrArg (callStarts acc ++ ·) (rpkProm_callStarts_fail_blk b ds)
@@ -251,12 +237,10 @@ theorem rpkProm_unparseable_path_fail {interp : ExternInterpretation} {r : Proto
 theorem rpkProm_parseable_reject_live {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
     {t : CliTurn} {accepted : List HwBytes} {acc : List MachineEvent}
-    {b : HwBytes} {pw : PreKeyFields}
-    (_hparse : parsePreKeyWire b = some pw)
+    {b : HwBytes} {pw : PreKeyFields} (_hparse : parsePreKeyWire b = some pw)
     (hlive : CliLiveAt interp r S who ok t accepted acc) :
     (∃ g' ms', MatchedPrefix interp r S who g' ms' (acc ++ [.recv b])) ∧
-    (ok (callStarts acc).length = false →
-      (∃ g' ms', Clean interp r S who ok g' ms' (acc ++ [.recv b])) ∧
+    (ok (callStarts acc).length = false → (∃ g' ms', Clean interp r S who ok g' ms' (acc ++ [.recv b])) ∧
       PureCRel interp r S who ok (t.leakRecords r) t.sent accepted (acc ++ [.recv b]) ∧
       COpkRelC interp r S who ok (t.opkUsed r) (acc ++ [.recv b])) := by
   obtain ⟨⟨g, ms, hc⟩, hrel, hopk⟩ := hlive
@@ -275,24 +259,19 @@ theorem rpkProm_parseable_reject_live {interp : ExternInterpretation} {r : Proto
   have hc' := Symbolic.Swarm.Leaves.IC12Stage1MP.clean_snoc_reject b [] ⟨hc_s.1, hc_s.2⟩
     (rpkProm_sanitize_path_fail b [] hc) hok
   refine ⟨⟨g, Sanitize.sanitizeMoves (setupTrace r) ms ++ [.reject []], ⟨hc'.1, hc'.2⟩⟩,
-    pureCRel_transfer_quiet hhead hnosend
-      (fun _ _ _ hB => rpkProm_fail_quiet (ds := []) (by decide) hB) hrel,
+    pureCRel_transfer_quiet hhead hnosend (fun _ _ _ hB => rpkProm_fail_quiet (ds := []) (by decide) hB) hrel,
     cOpkRelC_of_no_accept' hopk id hhead hnoacc⟩
 
 theorem rpkProm_unparseable_reject_live {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
     {t : CliTurn} {accepted : List HwBytes} {acc : List MachineEvent}
-    {b : HwBytes}
-    (hnone : parsePreKeyWire b = none)
-    (hlive : CliLiveAt interp r S who ok t accepted acc) :
+    {b : HwBytes} (hnone : parsePreKeyWire b = none) (hlive : CliLiveAt interp r S who ok t accepted acc) :
     (∃ g' ms', MatchedPrefix interp r S who g' ms' (acc ++ [.recv b])) ∧
-    (ok (callStarts acc).length = false →
-      (∃ g' ms', Clean interp r S who ok g' ms' (acc ++ [.recv b])) ∧
+    (ok (callStarts acc).length = false → (∃ g' ms', Clean interp r S who ok g' ms' (acc ++ [.recv b])) ∧
       PureCRel interp r S who ok (t.leakRecords r) t.sent accepted (acc ++ [.recv b]) ∧
       COpkRelC interp r S who ok (t.opkUsed r) (acc ++ [.recv b])) := by
   obtain ⟨⟨g, ms, hc⟩, hrel, hopk⟩ := hlive
-  refine ⟨⟨g, ms ++ [.reject []],
-      Symbolic.Swarm.Leaves.IC12Stage1MP.matchedPrefix_snoc_reject b [] hc.matched
+  refine ⟨⟨g, ms ++ [.reject []], Symbolic.Swarm.Leaves.IC12Stage1MP.matchedPrefix_snoc_reject b [] hc.matched
         (rpkProm_unparseable_path_fail hnone [] hc)⟩,
     fun hok => ?_⟩
   have hhead : ∀ e ∈ ([MachineEvent.recv b]).head?, eventKind e = .recv ∨ eventKind e = .pt := by
@@ -304,8 +283,7 @@ theorem rpkProm_unparseable_reject_live {interp : ExternInterpretation} {r : Pro
     intro e he; simp only [List.mem_singleton] at he; subst he; simp [eventKind]
   have hc' := Symbolic.Swarm.Leaves.IC12Stage1MP.clean_snoc_reject b [] ⟨hc.1, hc.2⟩
     (rpkProm_unparseable_path_fail hnone [] hc) hok
-  refine ⟨⟨g, ms ++ [.reject []], ⟨hc'.1, hc'.2⟩⟩,
-    pureCRel_transfer_quiet hhead hnosend
+  refine ⟨⟨g, ms ++ [.reject []], ⟨hc'.1, hc'.2⟩⟩, pureCRel_transfer_quiet hhead hnosend
       (fun _ _ _ hB => rpkProm_fail_quiet (ds := []) (by decide) hB) hrel,
     cOpkRelC_of_no_accept' hopk id hhead hnoacc⟩
 
@@ -316,8 +294,7 @@ theorem rpkProm_reject_live {interp : ExternInterpretation} {r : ProtocolSetup} 
     {t : CliTurn} {accepted : List HwBytes} {acc : List MachineEvent} (b : HwBytes)
     (hlive : CliLiveAt interp r S who ok t accepted acc) :
     (∃ g' ms', MatchedPrefix interp r S who g' ms' (acc ++ [.recv b])) ∧
-    (ok (callStarts acc).length = false →
-      (∃ g' ms', Clean interp r S who ok g' ms' (acc ++ [.recv b])) ∧
+    (ok (callStarts acc).length = false → (∃ g' ms', Clean interp r S who ok g' ms' (acc ++ [.recv b])) ∧
       PureCRel interp r S who ok (t.leakRecords r) t.sent accepted (acc ++ [.recv b]) ∧
       COpkRelC interp r S who ok (t.opkUsed r) (acc ++ [.recv b])) := by
   cases hparse : parsePreKeyWire b with
@@ -348,15 +325,12 @@ private theorem prom_splitSlash_go_cons_ne (cur : List Char) {c : Char} (hc : c 
   · next h => exact absurd h hc
   · rfl
 
-private theorem prom_splitSlash_go_append_slash :
-    ∀ (cs1 cur cs2 : List Char), '/' ∉ cs1 →
-      Arm64.splitSlash.go cur (cs1 ++ '/' :: cs2) =
-        String.ofList (cur.reverse ++ cs1) :: Arm64.splitSlash.go [] cs2
+private theorem prom_splitSlash_go_append_slash : ∀ (cs1 cur cs2 : List Char), '/' ∉ cs1 →
+      Arm64.splitSlash.go cur (cs1 ++ '/' :: cs2) = String.ofList (cur.reverse ++ cs1) :: Arm64.splitSlash.go [] cs2
   | [], cur, cs2, _ => by rw [List.nil_append, List.append_nil]; rfl
   | c :: cs1, cur, cs2, h => by
     have hc : c ≠ '/' := fun he => h (he ▸ List.mem_cons_self ..)
-    have ih := prom_splitSlash_go_append_slash cs1 (c :: cur) cs2
-      (fun hm => h (List.mem_cons_of_mem _ hm))
+    have ih := prom_splitSlash_go_append_slash cs1 (c :: cur) cs2 (fun hm => h (List.mem_cons_of_mem _ hm))
     rw [List.cons_append, prom_splitSlash_go_cons_ne cur hc (cs1 ++ '/' :: cs2), ih]
     simp [List.append_assoc]
 
@@ -366,8 +340,7 @@ private theorem prom_normalizePath_head_slash (dir rest : String)
   have hsplit : Arm64.splitSlash ((dir ++ "/") ++ rest) =
       dir :: Arm64.splitSlash.go [] rest.toList := by
     unfold Arm64.splitSlash
-    simpa [String.toList_append] using
-      prom_splitSlash_go_append_slash dir.toList [] rest.toList hno
+    simpa [String.toList_append] using prom_splitSlash_go_append_slash dir.toList [] rest.toList hno
   simp [Arm64.normalizePath, hsplit, hne]
 
 theorem prom_normalizePath_sessionPathOf_head (r : ProtocolSetup) (p : Participant) :
@@ -411,8 +384,7 @@ theorem prom_scrub_oneTimePreKeyFile (d : String → Option HwBytes) (id : BitVe
 theorem after_unchanged_of_recv_reject {r : ProtocolSetup} {t : CliTurn} {c : CliCall}
     {peer : CryptoVerification.SignalSession.Address}
     (hcmd : c.cmd = .recv peer) {code : Nat} (hne : code ≠ 0) (out : HwBytes) (files : DirectorySnapshot)
-    (hsess : files (sessionPathOf r c.party) = t.dirs c.party (sessionPathOf r c.party))
-    (hopk : c.party = r.bob →
+    (hsess : files (sessionPathOf r c.party) = t.dirs c.party (sessionPathOf r c.party)) (hopk : c.party = r.bob →
       files (oneTimePreKeyFile r.opkId) = t.dirs r.bob (oneTimePreKeyFile r.opkId)) :
     (t.after r c code out files).records r = t.records r ∧
     (t.after r c code out files).leakRecords r = t.leakRecords r ∧

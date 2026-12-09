@@ -55,6 +55,7 @@ open scoped DY.Libsignal.Composed
 open DY.Libsignal.Composed.Refinement
   (ProtocolSetup OpaqueSymbolSemantics Ghost GhostAndSemMatchSetup Step stepIn
    pubBytes secretBytes setupPublic setupTrace runSteps runTrace)
+open DY.Libsignal.TripleRatchet (exposeKey messageDecrypt messageEncrypt)
 open CryptoGames.HKDF (bytesToKey32)
 open CryptoVerification.E2E (PreKeyBundleFields initiateTapeLen pqxdhSessionParams)
 open CryptoVerification.SignalSession (PqParty)
@@ -63,8 +64,7 @@ open Symbolic.Proofs.Tests.Nonvacuity (honestSessionTrace_eq exposedSessionTrace
 open Symbolic.Proofs.Tests.CliNonvacuity.Witness
   (myParams myInterp freshBytes pt0 pt1 ptReply0 pt2 mkRecords padSendCoins mySem mySem_compat)
 open Symbolic.Proofs.Tests.Shared.Composed.HonestSession
-  (bh1 kh1 mh1 spkB stA0 coins0 key0 m0 stA1 coins1 key1 m1
-   t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 wTr
+  (bh1 kh1 mh1 spkB stA0 coins0 key0 m0 stA1 coins1 key1 m1 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 wTr
    t5_runs t6_runs t7_runs t8_runs t9_runs t10_runs t11_runs
    t12_runs t13_runs t14_runs t15_runs)
 open Symbolic.Proofs.Tests.Shared.Composed.Runs (Runs encSig)
@@ -90,8 +90,7 @@ abbrev S0 : OpaqueSymbolSemantics := mySem false
   idPub := bytesToVec 32 (pubBytes myInterp (secretBytes r0 1))
   opk := none
 
-@[expose] def tapeInitBytes : HwBytes :=
-  freshBytes 22 32 ++ List.replicate 128 24#8 ++ freshBytes 24 32
+@[expose] def tapeInitBytes : HwBytes := freshBytes 22 32 ++ List.replicate 128 24#8 ++ freshBytes 24 32
 
 @[expose] def tapeInit : List.Vector (BitVec 8) initiateTapeLen :=
   bytesToVec initiateTapeLen tapeInitBytes
@@ -148,8 +147,7 @@ abbrev S0 : OpaqueSymbolSemantics := mySem false
 
 theorem myGhost_compat : GhostAndSemMatchSetup myInterp r0 S0 myGhost := by
   apply mySem_compat
-  rw [Symbolic.Swarm.CREF.b1_setupRandomsAt_eq r0
-    (Symbolic.Proofs.Tests.CliNonvacuity.Witness.mkRecords_wf false).1]
+  rw [Symbolic.Swarm.CREF.b1_setupRandomsAt_eq r0 (Symbolic.Proofs.Tests.CliNonvacuity.Witness.mkRecords_wf false).1]
   decide
 
 /-! ## Concrete `Step` Sequences and `runTrace` Equations -/
@@ -175,89 +173,64 @@ theorem myGhost_compat : GhostAndSemMatchSetup myInterp r0 S0 myGhost := by
 
 @[expose] def msExposed : List Step := msHonest ++ msLeaks ++ msTail
 
-private theorem stepIn_next (c : DY.ReachabilityConfig)
-    [inst : DY.ReachabilityConfig.HasStep c reachability]
+private theorem stepIn_next (c : DY.ReachabilityConfig) [inst : DY.ReachabilityConfig.HasStep c reachability]
     (x : c.Input) (tr : ExecTrace) :
     ((reachability.step (stepIn c x)).2.run tr).2.val = ((c.step x).2.run tr).2.val :=
   congrArg (fun s => (s.2.run tr).2.val) (inst.pf_step x).symm
 
-private theorem stepIn_isSome (c : DY.ReachabilityConfig)
-    [inst : DY.ReachabilityConfig.HasStep c reachability]
+private theorem stepIn_isSome (c : DY.ReachabilityConfig) [inst : DY.ReachabilityConfig.HasStep c reachability]
     (x : c.Input) (tr : ExecTrace) :
     ((reachability.step (stepIn c x)).2.run tr).1.isSome = ((c.step x).2.run tr).1.isSome :=
   congrArg (fun s => ((s.2.run tr).1).isSome) (inst.pf_step x).symm
 
-theorem setupTrace_r0_eq : setupTrace r0 = t4 :=
-  Symbolic.Proofs.Tests.Nonvacuity.keySetupTrace_eq
+theorem setupTrace_r0_eq : setupTrace r0 = t4 := Symbolic.Proofs.Tests.Nonvacuity.keySetupTrace_eq
 theorem move0_next : move0_init.next t4 = t5 :=
   (stepIn_next DY.Libsignal.Composed.aliceStart.reachability _ t4).trans t5_runs.2
-theorem move1_next : move1_enc0.next t5 = t6 :=
-  (stepIn_next DY.Libsignal.TripleRatchet.messageEncrypt.reachability _ t5).trans t6_runs.2
-theorem move2_next : move2_enc1.next t6 = t7 :=
-  (stepIn_next DY.Libsignal.TripleRatchet.messageEncrypt.reachability _ t6).trans t7_runs.2
+theorem move1_next : move1_enc0.next t5 = t6 := (stepIn_next messageEncrypt.reachability _ t5).trans t6_runs.2
+theorem move2_next : move2_enc1.next t6 = t7 := (stepIn_next messageEncrypt.reachability _ t6).trans t7_runs.2
 theorem move3_next : move3_bobStart.next t7 = t8 :=
   (stepIn_next DY.Libsignal.Composed.bobStart.reachability _ t7).trans t8_runs.2
-theorem move4_next : move4_dec1.next t8 = t9 :=
-  (stepIn_next DY.Libsignal.TripleRatchet.messageDecrypt.reachability _ t8).trans t9_runs.2
-theorem move5_next : move5_encReply0.next t9 = t10 :=
-  (stepIn_next DY.Libsignal.TripleRatchet.messageEncrypt.reachability _ t9).trans t10_runs.2
+theorem move4_next : move4_dec1.next t8 = t9 := (stepIn_next messageDecrypt.reachability _ t8).trans t9_runs.2
+theorem move5_next : move5_encReply0.next t9 = t10 := (stepIn_next messageEncrypt.reachability _ t9).trans t10_runs.2
 theorem move6_next : move6_decReply0.next t10 = t11 :=
-  (stepIn_next DY.Libsignal.TripleRatchet.messageDecrypt.reachability _ t10).trans t11_runs.2
-theorem move7_next : move7_leakCkr.next t11 = t12 :=
-  (stepIn_next DY.Libsignal.TripleRatchet.exposeKey.reachability _ t11).trans t12_runs.2
-theorem move8_next : move8_leakCks.next t12 = t13 :=
-  (stepIn_next DY.Libsignal.TripleRatchet.exposeKey.reachability _ t12).trans t13_runs.2
-theorem move9_next : move9_enc2.next t13 = t14 :=
-  (stepIn_next DY.Libsignal.TripleRatchet.messageEncrypt.reachability _ t13).trans t14_runs.2
-theorem move10_next : move10_dec2.next t14 = t15 :=
-  (stepIn_next DY.Libsignal.TripleRatchet.messageDecrypt.reachability _ t14).trans t15_runs.2
+  (stepIn_next messageDecrypt.reachability _ t10).trans t11_runs.2
+theorem move7_next : move7_leakCkr.next t11 = t12 := (stepIn_next exposeKey.reachability _ t11).trans t12_runs.2
+theorem move8_next : move8_leakCks.next t12 = t13 := (stepIn_next exposeKey.reachability _ t12).trans t13_runs.2
+theorem move9_next : move9_enc2.next t13 = t14 := (stepIn_next messageEncrypt.reachability _ t13).trans t14_runs.2
+theorem move10_next : move10_dec2.next t14 = t15 := (stepIn_next messageDecrypt.reachability _ t14).trans t15_runs.2
 
 theorem move0_ok : move0_init.ok t4 = true :=
-  (stepIn_isSome DY.Libsignal.Composed.aliceStart.reachability _ t4).trans
-    (congrArg Option.isSome t5_runs.1)
+  (stepIn_isSome DY.Libsignal.Composed.aliceStart.reachability _ t4).trans (congrArg Option.isSome t5_runs.1)
 theorem move1_ok : move1_enc0.ok t5 = true :=
-  (stepIn_isSome DY.Libsignal.TripleRatchet.messageEncrypt.reachability _ t5).trans
-    (congrArg Option.isSome t6_runs.1)
+  (stepIn_isSome messageEncrypt.reachability _ t5).trans (congrArg Option.isSome t6_runs.1)
 theorem move2_ok : move2_enc1.ok t6 = true :=
-  (stepIn_isSome DY.Libsignal.TripleRatchet.messageEncrypt.reachability _ t6).trans
-    (congrArg Option.isSome t7_runs.1)
+  (stepIn_isSome messageEncrypt.reachability _ t6).trans (congrArg Option.isSome t7_runs.1)
 theorem move3_ok : move3_bobStart.ok t7 = true :=
-  (stepIn_isSome DY.Libsignal.Composed.bobStart.reachability _ t7).trans
-    (congrArg Option.isSome t8_runs.1)
+  (stepIn_isSome DY.Libsignal.Composed.bobStart.reachability _ t7).trans (congrArg Option.isSome t8_runs.1)
 theorem move4_ok : move4_dec1.ok t8 = true :=
-  (stepIn_isSome DY.Libsignal.TripleRatchet.messageDecrypt.reachability _ t8).trans
-    (congrArg Option.isSome t9_runs.1)
+  (stepIn_isSome messageDecrypt.reachability _ t8).trans (congrArg Option.isSome t9_runs.1)
 theorem move5_ok : move5_encReply0.ok t9 = true :=
-  (stepIn_isSome DY.Libsignal.TripleRatchet.messageEncrypt.reachability _ t9).trans
-    (congrArg Option.isSome t10_runs.1)
+  (stepIn_isSome messageEncrypt.reachability _ t9).trans (congrArg Option.isSome t10_runs.1)
 theorem move6_ok : move6_decReply0.ok t10 = true :=
-  (stepIn_isSome DY.Libsignal.TripleRatchet.messageDecrypt.reachability _ t10).trans
-    (congrArg Option.isSome t11_runs.1)
+  (stepIn_isSome messageDecrypt.reachability _ t10).trans (congrArg Option.isSome t11_runs.1)
 theorem move7_ok : move7_leakCkr.ok t11 = true :=
-  (stepIn_isSome DY.Libsignal.TripleRatchet.exposeKey.reachability _ t11).trans
-    (congrArg Option.isSome t12_runs.1)
+  (stepIn_isSome exposeKey.reachability _ t11).trans (congrArg Option.isSome t12_runs.1)
 theorem move8_ok : move8_leakCks.ok t12 = true :=
-  (stepIn_isSome DY.Libsignal.TripleRatchet.exposeKey.reachability _ t12).trans
-    (congrArg Option.isSome t13_runs.1)
+  (stepIn_isSome exposeKey.reachability _ t12).trans (congrArg Option.isSome t13_runs.1)
 theorem move9_ok : move9_enc2.ok t13 = true :=
-  (stepIn_isSome DY.Libsignal.TripleRatchet.messageEncrypt.reachability _ t13).trans
-    (congrArg Option.isSome t14_runs.1)
+  (stepIn_isSome messageEncrypt.reachability _ t13).trans (congrArg Option.isSome t14_runs.1)
 theorem move10_ok : move10_dec2.ok t14 = true :=
-  (stepIn_isSome DY.Libsignal.TripleRatchet.messageDecrypt.reachability _ t14).trans
-    (congrArg Option.isSome t15_runs.1)
+  (stepIn_isSome messageDecrypt.reachability _ t14).trans (congrArg Option.isSome t15_runs.1)
 
 theorem runTrace_msHonest : runTrace r0 msHonest = honestSessionTrace := by
   rw [honestSessionTrace_eq, runTrace, setupTrace_r0_eq]
   dsimp only [msHonest, runSteps]
-  rw [move0_next, move1_next, move2_next,
-    move3_next, move4_next, move5_next, move6_next]
+  rw [move0_next, move1_next, move2_next, move3_next, move4_next, move5_next, move6_next]
 
 theorem runTrace_msExposed : runTrace r0 msExposed = exposedSessionTrace := by
   rw [exposedSessionTrace_eq, wTr, runTrace, setupTrace_r0_eq]
-  dsimp only [msExposed, msHonest, msLeaks, msTail,
-    List.cons_append, List.nil_append, runSteps]
-  rw [move0_next, move1_next, move2_next,
-    move3_next, move4_next, move5_next, move6_next, move7_next, move8_next,
+  dsimp only [msExposed, msHonest, msLeaks, msTail, List.cons_append, List.nil_append, runSteps]
+  rw [move0_next, move1_next, move2_next, move3_next, move4_next, move5_next, move6_next, move7_next, move8_next,
     move9_next, move10_next]
 
 end Symbolic.Proofs.Tests.CliNonvacuity.SessionDefs

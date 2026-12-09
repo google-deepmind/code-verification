@@ -10,7 +10,8 @@ limitations under the License.
 module
 
 public import Arm64.Trusted.Process.Types
-public import Arm64.Trusted.Object.Reloc
+public import Arm64.Trusted.Pure.Align
+public import Arm64.Trusted.Pure.Bytes
 public meta import Arm64.Trusted.Process.Types
 
 /-!
@@ -223,7 +224,17 @@ def findSymtabShdr : Nat → List (BitVec 8) → Option (Nat × Nat × Nat × Na
     else
       findSymtabShdr n (sh.drop 64)
 
-/-- Extract defined `STT_FUNC` symbols from `SHT_SYMTAB` / `SHT_STRTAB` in `bytes : List (BitVec 8)`. -/
+/-- Keep only entries in `syms` whose name maps to a single address across `syms`, dropping any
+    symbol name that occurs at two or more distinct addresses. -/
+def filterUnambiguousSymbols (syms : List (String × BitVec 64)) : List (String × BitVec 64) :=
+  syms.filter fun p => syms.all fun q => q.1 != p.1 || q.2 == p.2
+
+/-- Extract defined `STT_FUNC` symbols from `SHT_SYMTAB` / `SHT_STRTAB` in `bytes : List (BitVec 8)`.
+    Global and weak symbols (`sh_info .. totalEntries - 1`) appear before unambiguous local
+    symbols (`0 .. sh_info - 1`) so global definitions take precedence while unique `STB_LOCAL`
+    functions (e.g. `-fvisibility=hidden` C or internal Rust symbols) remain resolvable. Any
+    `STB_LOCAL` name that occurs at two or more distinct addresses is omitted so lookup fails
+    closed when no global definition exists. -/
 def parseSymtab (bytes : List (BitVec 8)) (fileSize eShoff eShentsize eShnum : Nat) :
     Except String (List (String × BitVec 64)) := do
   if eShnum == 0 then
@@ -257,10 +268,11 @@ def parseSymtab (bytes : List (BitVec 8)) (fileSize eShoff eShentsize eShnum : N
         .error "ElfImage.parse: SHT_SYMTAB sh_link is not SHT_STRTAB (3)"
       if strOffset + strSize > fileSize then
         .error "ElfImage.parse: SHT_STRTAB section exceeds file size"
-      let symStart := shOffset + shInfo * 24
-      let symtab   := bytes.drop symStart
-      let strtab   := bytes.drop strOffset
-      parseSymtabEntries strtab strSize (totalEntries - shInfo) symtab []
+      let globalStart := shOffset + shInfo * 24
+      let strtab      := bytes.drop strOffset
+      let globalSyms  ← parseSymtabEntries strtab strSize (totalEntries - shInfo) (bytes.drop globalStart) []
+      let localSyms   ← parseSymtabEntries strtab strSize shInfo (bytes.drop shOffset) []
+      pure (globalSyms ++ filterUnambiguousSymbols localSyms)
 
 /-- Parse a raw ELF64 `ET_EXEC` AArch64 binary (`List (BitVec 8)`) into an `ElfImage`.
     References:
@@ -457,7 +469,7 @@ def initFsState (inputs : ProcessInputs) : FsState :=
     - `pc = img.entry`, `sp` is the 16-byte-aligned initial stack pointer, `regs` and `vregs`
       are zeroed (`ELF_PLAT_INIT`), `brkStart = brk = img.brkStart`,
       `physMemAvail = inputs.init.physMemAvail`, `fs = initFsState inputs`,
-      `sigMask = 0#64`, `sigPending = 0#64`, and `oracle = inputs.init.oracle`. -/
+      `sigMask = 0#64`, `sigPending = 0#64`, and `exclFails = inputs.init.exclFails`. -/
 def ElfImage.loadState (img : ElfImage) (inputs : ProcessInputs := {}) : Except String State := do
   if !img.WellFormed then
     .error "ElfImage.loadState: image is not WellFormed"
@@ -469,8 +481,6 @@ def ElfImage.loadState (img : ElfImage) (inputs : ProcessInputs := {}) : Except 
   let stackBase := BitVec.ofNat 64 (inputs.init.stackTop.toNat - inputs.init.stackSize)
   let baseMem : Memory := ⟨Snapshot.loadCellAt (img.segments ++ [stackRegion])⟩
   let mem := baseMem.mapZero stackBase inputs.init.stackSize
-  let symtab : String → String → Option (BitVec 64) :=
-    fun _ name => (img.symbols.find? (·.1 == name)).map (·.2)
   pure {
     regs         := RegFile.empty
     vregs        := VRegFile.empty
@@ -479,16 +489,13 @@ def ElfImage.loadState (img : ElfImage) (inputs : ProcessInputs := {}) : Except 
     pstate       := PState.zero
     mem          := mem
     tpidrEl0     := 0#64
-    exclFails    := inputs.init.oracle.exclFails
+    exclFails    := inputs.init.exclFails
     status       := .Running
-    symtab       := symtab
     os           := {
       brkStart     := img.brkStart
       brk          := img.brkStart
       physMemAvail := inputs.init.physMemAvail
       fs           := initFsState inputs
-      oracle       := inputs.init.oracle
-      oracleIdx    := 0
       trace        := []
       sigMask      := 0#64
       sigPending   := 0#64

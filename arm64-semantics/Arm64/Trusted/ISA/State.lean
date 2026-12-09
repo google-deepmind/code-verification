@@ -23,7 +23,7 @@ public import Arm64.Trusted.ISA.Memory
   `writeReg32`, `readReg`/`writeReg`, `readVReg*`/`writeVReg*`, `advancePC`, `setPC`, `setPState`,
   `setFpsr`, `orFpsr`, `setDit`, `setMem`, `setStatus`, `exclWillFail`, `stepExclOracle`,
   `spAligned`).
-- **OS Extension**: Operating-system-specific state (such as Linux `FsState`, `Oracle`, signal
+- **OS Extension**: Operating-system-specific state (such as Linux `FsState`, signal
   dispositions, `brk`, `trace`, and `physMemAvail`) lives outside `Arm64.Trusted.ISA` in an
   OS-extension record supplied as `OsExt` (for Linux, see `Arm64/Trusted/Linux/State.lean`).
 -/
@@ -151,7 +151,7 @@ def fpsrQC : BitVec 32 := 0x08000000#32
     All fields except `os` are strictly architectural AArch64 user-space state:
     general-purpose registers (`regs`), SIMD/FP registers (`vregs`), `sp`, `pc`, `pstate`,
     `fpsr`, `tpidrEl0`, `dit`, finite LL/SC spurious-failure schedule (`exclFails`), byte-granular
-    memory (`mem`), execution status (`status`), and static symbol address table (`symtab`). -/
+    memory (`mem`), and execution status (`status`). -/
 @[ext]
 structure CpuState (OsExt : Type := Unit) (VmExt : Type := Unit) where
   regs      : RegFile := RegFile.empty
@@ -175,10 +175,6 @@ structure CpuState (OsExt : Type := Unit) (VmExt : Type := Unit) where
       or once `exclFails` is empty. -/
   exclFails : List Bool := []
   status    : ExecStatus := .Running
-  /-- Per-object symbol address table: `symtab obj name` is the runtime address of
-      symbol `name` in object `obj` (`none` if absent or non-unique).
-      Execution (`Step`) never modifies `symtab`. -/
-  symtab    : String → String → Option (BitVec 64) := fun _ _ => none
   /-- Operating-system-specific state extension (`Unit` for pure architectural ISA runs). -/
   os        : OsExt
 
@@ -186,10 +182,6 @@ instance {OsExt VmExt : Type} [Inhabited OsExt] : Inhabited (CpuState OsExt VmEx
   ⟨{ os := default }⟩
 
 namespace CpuState
-
-/-- Address of symbol `name` in object `obj` from `s.symtab` (`0` if absent). -/
-def sym {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (obj name : String) : BitVec 64 :=
-  (s.symtab obj name).getD 0#64
 
 /-- Read a 128-bit SIMD/FP register (`V0..V31` / `Q0..Q31`). -/
 def readVReg128 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) : BitVec 128 :=

@@ -49,20 +49,17 @@ structure CliCall where
   stdin : HwBytes
   coins : HwBytes
 
-@[expose] def CliCall.extra (c : CliCall) : List (String × HwBytes) :=
-  c.bundle ++ [(coinsFile, c.coins)]
+@[expose] def CliCall.extra (c : CliCall) : List (String × HwBytes) := c.bundle ++ [(coinsFile, c.coins)]
 
 /-- Loader-admissibility and `filesOf` visibility for input file entries: excludes `.`, standard
 stream names, leading `/`, `..` segments, and files exceeding `Arm64.MAX_LFS_FILESIZE`. -/
 @[expose] def FilesVisible (files : List (String × HwBytes)) : Prop :=
-  ∀ f ∈ files, Arm64.normalizePath f.1 ≠ [] ∧
-    Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath ∧
+  ∀ f ∈ files, Arm64.normalizePath f.1 ≠ [] ∧ Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath ∧
     Arm64.hasLeadingSlash f.1 = false ∧ Arm64.hasDotDot f.1 = false ∧
     f.2.length ≤ Arm64.MAX_LFS_FILESIZE
 
 /-- Process `Inputs` `i` corresponding to CLI call `c` over directory snapshot `d`. -/
-@[expose] def InputsFor (c : CliCall) (d : DirectorySnapshot) (i : Inputs) : Prop :=
-  i.argv = c.cmd.argv ∧
+@[expose] def InputsFor (c : CliCall) (d : DirectorySnapshot) (i : Inputs) : Prop := i.argv = c.cmd.argv ∧
   i.dirs = partyDirs ++ (match c.cmd with | .init _ dir => [dir] | _ => []) ∧
   i.stdin = c.stdin ∧
   (∀ p, p ∉ stdioPaths → filesOf i.files p = (filesOf c.extra p).or (d p)) ∧
@@ -119,8 +116,7 @@ instance instDecidablePreKeyNoMatch (r : ProtocolSetup) (t : CliTurn) (c : CliCa
     | .keygen _ _ => isFalse fun ⟨_, h⟩ => by nomatch h
     | .init _ _ => isFalse fun ⟨_, h⟩ => by nomatch h
     | .send _ => isFalse fun ⟨_, h⟩ => by nomatch h
-  letI : Decidable (∃ rec_, t.records r r.bob = some rec_ ∧
-      ¬ EligibleForSessionPromotion rec_ c.stdin) :=
+  letI : Decidable (∃ rec_, t.records r r.bob = some rec_ ∧ ¬ EligibleForSessionPromotion rec_ c.stdin) :=
     match t.records r r.bob with
     | none => isFalse fun ⟨_, h, _⟩ => by nomatch h
     | some rec_ =>
@@ -197,8 +193,7 @@ for `recv`). -/
       c.stdin = preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg →
       msg.length + 2048 < 2 ^ 32)
 
-@[expose] def FilesBounded (d : DirectorySnapshot) : Prop :=
-  ∀ path b, d path = some b → b.length < 2 ^ 31
+@[expose] def FilesBounded (d : DirectorySnapshot) : Prop := ∀ path b, d path = some b → b.length < 2 ^ 31
 
 /-- Preconditions for a guarded CLI call `c` at turn `t`: coin and file bounds, `BobCallAllowed`,
 role/session state discipline, `HonestBundleFiles` on `init`, send-counter bound `< 2^32 - 1` on
@@ -216,8 +211,7 @@ role/session state discipline, `HonestBundleFiles` on `init`, send-counter bound
     (c.party = r.alice ∨ c.party = r.bob) ∧ peer = peerOf r c.party ∧ c.bundle = [] ∧
       t.sent.length < 2 ^ 32 - 1 ∧ t.records r c.party ≠ none
   | .recv peer =>
-    (c.party = r.alice ∨ c.party = r.bob) ∧ peer = peerOf r c.party ∧ c.bundle = [] ∧
-      ((t.records r c.party ≠ none ∧
+    (c.party = r.alice ∨ c.party = r.bob) ∧ peer = peerOf r c.party ∧ c.bundle = [] ∧ ((t.records r c.party ≠ none ∧
           ∃ body, c.stdin = wireWhisperTag :: body ∧ PqFromHonest t.sent body) ∨
         (c.party = r.bob ∧ (c.stdin.head? ≠ some wireWhisperTag ∨ t.records r r.bob = none) ∧
           ∀ q, parsePreKeyWire c.stdin = some q → PqFromHonest t.sent q.message))
@@ -270,8 +264,7 @@ inductive CliReachable (Rel : Inputs → Option Outcome → Prop) (interp : Exte
 
 /-- Whether `sk` is a setup X25519 secret or a `dhCoinSecrets` slice of an exit-0 run in `evs`. -/
 @[expose] def HonestDHSecret (r : ProtocolSetup) (evs : List CliEvent) (sk : HwBytes) : Prop :=
-  SetupDHSecret r True sk ∨
-    ∃ ev out, .run ev ∈ evs ∧ ev.exit = some (0, out) ∧ sk ∈ dhCoinSecrets ev
+  SetupDHSecret r True sk ∨ ∃ ev out, .run ev ∈ evs ∧ ev.exit = some (0, out) ∧ sk ∈ dhCoinSecrets ev
 
 /-- History guard on `invertDH` and `invertKEM` events: each follows its corresponding `breakDH` /
 `breakKEM` event and inverts an honest setup or coin-drawn public key. -/
@@ -323,8 +316,7 @@ exit-0 runs are collected because non-zero `exitGroup` runs write nothing and `O
     | .run ev => exitedZeroDraws ev
     | .env _ => []).Nodup
 
-instance instDecidableCoinsFresh (r : ProtocolSetup) (evs : List CliEvent) :
-    Decidable (CoinsFresh r evs) :=
+instance instDecidableCoinsFresh (r : ProtocolSetup) (evs : List CliEvent) : Decidable (CoinsFresh r evs) :=
   inferInstanceAs (Decidable (List.Nodup _))
 
 /-- Inner `SignalMessage` body `b` of a received whisper or pre-key wire frame `input`. -/
@@ -339,12 +331,10 @@ instance instDecidableCoinsFresh (r : ProtocolSetup) (evs : List CliEvent) :
     (S : OpaqueSymbolSemantics) (g : Ghost) (tr : ExecTrace) (vis₁ : List VisEntry)
     (salts : List DY.Bytes) (input : HwBytes) : Step → Prop
   | .messageDecrypt _ _ msgIdx .. | .messageDecryptSkipped _ _ msgIdx .. =>
-    ∃ (b : HwBytes) (t : DY.Bytes), RecvBody input b ∧
-      tr.getMessageSentAt msgIdx = some t ∧
+    ∃ (b : HwBytes) (t : DY.Bytes), RecvBody input b ∧ tr.getMessageSentAt msgIdx = some t ∧
       RecvCollisionOn interp r S g tr vis₁ salts t
   | .bobStart _ _ _ _ mh .. =>
-    ∃ (p : PreKeyFields) (ek ct msg : DY.Bytes),
-      parsePreKeyWire input = some p ∧
+    ∃ (p : PreKeyFields) (ek ct msg : DY.Bytes), parsePreKeyWire input = some p ∧
       tr.getMessageSentAt mh.ek = some ek ∧
       tr.getMessageSentAt mh.ct = some ct ∧
       tr.getMessageSentAt mh.msg = some msg ∧
@@ -382,10 +372,8 @@ every accepted representation hits `RecvCollisionOn`. -/
   let salts := honestSaltsOf r ss'
   let reps := recvRepresentationsOn interp S g' tr b
   let accepts := ModelAcceptsTermAfterAttackerSends interp r S g' ss' evs₁ ev
-  (∀ t ∈ reps, RecvCollisionOn interp r S g' tr vis' salts t ∨
-      ReselectCollisionOn interp r S g' tr vis' salts t) ∨
-    ((∃ t ∈ reps, accepts t) ∧
-      ∀ t ∈ reps, accepts t → RecvCollisionOn interp r S g' tr vis' salts t)
+  (∀ t ∈ reps, RecvCollisionOn interp r S g' tr vis' salts t ∨ ReselectCollisionOn interp r S g' tr vis' salts t) ∨
+    ((∃ t ∈ reps, accepts t) ∧ ∀ t ∈ reps, accepts t → RecvCollisionOn interp r S g' tr vis' salts t)
 
 /-- `SignalMessage` body `b` in `ev` has a symbolic representation under `(g, ss)` and hits
 `RepresentationsCollideOrAcceptedCollide` under every collision-free explanation of `evs₁`. -/
@@ -393,8 +381,7 @@ every accepted representation hits `RecvCollisionOn`. -/
     (S : OpaqueSymbolSemantics) (g : Ghost) (ss : List Step) (evs₁ : List CliEvent) (ev : RunEvent)
     (b : HwBytes) : Prop :=
   (∃ t, t ∈ recvRepresentationsOn interp S g (runTrace r ss) b) ∧
-    ∀ g' ss' vis', Explains interp r S g' ss' vis' evs₁ →
-      ¬ ReadCollisionCli interp r S g' ss' evs₁ →
+    ∀ g' ss' vis', Explains interp r S g' ss' vis' evs₁ → ¬ ReadCollisionCli interp r S g' ss' evs₁ →
       RepresentationsCollideOrAcceptedCollide interp r S evs₁ g' ss' vis' ev b
 
 /-- Pre-key message `p` (wire bytes `b`) starts a Bob session only via
@@ -402,8 +389,7 @@ every accepted representation hits `RecvCollisionOn`. -/
 @[expose] def PreKeyStartCollidesOrRejects (interp : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ss : List Step) (evs₁ : List CliEvent) (b : HwBytes) (p : PreKeyFields) : Prop :=
   (∃ x, x ∈ preKeyRepresentationsOn interp r S g (runTrace r ss) b) ∧
-    ∀ g' ss' vis', Explains interp r S g' ss' vis' evs₁ →
-      ¬ ReadCollisionCli interp r S g' ss' evs₁ →
+    ∀ g' ss' vis', Explains interp r S g' ss' vis' evs₁ → ¬ ReadCollisionCli interp r S g' ss' evs₁ →
       ∀ x ∈ preKeyRepresentationsOn interp r S g' (runTrace r ss') b,
         BobSessionStartCollidesOrImplicitRejectsOn interp r S g' (runTrace r ss') vis' (honestSaltsOf r ss') p x
 
@@ -424,17 +410,14 @@ exit-0 `recv` or the plaintext of a `send`. -/
     match ev.input with
     | tag :: body =>
       (tag = wireWhisperTag ∧ SignalMsgAcceptedOnlyViaCollision interp r S g ss evs₁ ev body) ∨
-      (∃ p, parsePreKeyWire (tag :: body) = some p ∧
-        ((KnownBaseKeyOn interp S g tr p ∧ p.version = 4 ∧
+      (∃ p, parsePreKeyWire (tag :: body) = some p ∧ ((KnownBaseKeyOn interp S g tr p ∧ p.version = 4 ∧
             p.identityKey.take 33 = ecKey (pubBytes interp (secretBytes r 0)) ∧
             SignalMsgAcceptedOnlyViaCollision interp r S g ss evs₁ ev p.message) ∨
-         (¬ KnownBaseKeyOn interp S g tr p ∧
-            PreKeyStartCollidesOrRejects interp r S g ss evs₁ (tag :: body) p)))
+         (¬ KnownBaseKeyOn interp S g tr p ∧ PreKeyStartCollidesOrRejects interp r S g ss evs₁ (tag :: body) p)))
     | [] => False
   | .send _ =>
     let v := ptEntryAt tr
-    BytesMatchEntry interp r S g .pt ev.input v ∧
-      ∀ g' ∈ PrefixExplainingGhosts interp r S g ss evs₁,
+    BytesMatchEntry interp r S g .pt ev.input v ∧ ∀ g' ∈ PrefixExplainingGhosts interp r S g ss evs₁,
         MemoCollisionOn interp r S g' (fun u => u.AttackerKnows tr) tr vis v.terms v.terms
   | .init _ _ => False
   | .keygen _ _ => False
@@ -443,8 +426,7 @@ exit-0 `recv` or the plaintext of a `send`. -/
 event forces `NextEventCollides`. -/
 @[expose] def CollisionAfterExplainedPrefix (interp : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (evs : List CliEvent) : Prop :=
-  ∃ (evs₁ : List CliEvent) (ev : RunEvent) (evs₂ : List CliEvent) (g : Ghost) (ss : List Step)
-    (vis : List VisEntry),
+  ∃ (evs₁ : List CliEvent) (ev : RunEvent) (evs₂ : List CliEvent) (g : Ghost) (ss : List Step) (vis : List VisEntry),
     evs = evs₁ ++ .run ev :: evs₂ ∧
     Explains interp r S g ss vis evs₁ ∧
     NextEventCollides interp r S g ss vis evs₁ ev

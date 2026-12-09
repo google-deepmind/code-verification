@@ -42,17 +42,17 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Top
 
 open Arm64 (ConditionHolds leBytes16 leBytes64 leBytes128 word32OfBytesLE word64OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches
   SepProp StackBelow emp pers_dup ptsTo ptsToU8 ptsToUninit ptsTo_append
   ptsTo_uninit_of_full ptsToUninit_add pure_sepConj_intro_left regsOwn
   sepConj_assoc sepConj_comm sepConj_mono sepConj_mono_left sepConj_mono_right
   stackBelow_alloc stackBelow_free_uninit subPState
 )
-open Carbon.Pure (
+open AtomSep.Pure (
   readSlice writeSlice readSlice_length writeSlice_length leBytes128_word128OfBytesLE
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement step_atom_call26_frameX30)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement step_atom_call26_frameX30)
 open CryptoGames.MLKEM (
   Mlkem768Encaps1Terminates Shake128MatrixTerminates sampleNtt
   mlkem768Encaps1With toByteVec mlkem768Incremental
@@ -114,8 +114,8 @@ meta def evalEncaps1WsLen : Lean.Elab.Tactic.Tactic := fun stx =>
     let _ ← Lean.Elab.Tactic.run hwMVar.mvarId! do
       Lean.Elab.Tactic.evalTactic (← `(tactic|
         simp (config := { failIfUnchanged := false }) only [
-          Carbon.Pure.leBytes128_length, Carbon.Pure.leBytes64_length,
-          Carbon.Pure.leBytes32_length, List.length_append, List.length_cons, List.length_nil] <;>
+          AtomSep.Pure.leBytes128_length, AtomSep.Pure.leBytes64_length,
+          AtomSep.Pure.leBytes32_length, List.length_append, List.length_cons, List.length_nil] <;>
         decide))
     let prf := Lean.mkApp6 (Lean.mkConst ``writeSlice_len_of_eq)
       bs patch off nExpr hprev (← Lean.instantiateMVars hwMVar)
@@ -222,10 +222,10 @@ private theorem wrap_shuffle_take64 (hdr64 stk0 : List (BitVec 8)) {b0 : BitVec 
   have hp2a : p2a = readSlice hdr64 32 16 := leBytes128_w128_slice (by omega) (by decide)
   have hp1a : p1a = readSlice hdr64 1 16 := leBytes128_w128_slice (by omega) (by decide)
   have hp0b : p0b = readSlice hdr64 48 16 := leBytes128_w128_slice (by omega) (by decide)
-  have lp0a : p0a.length = 16 := Carbon.Pure.leBytes128_length _
-  have lp2a : p2a.length = 16 := Carbon.Pure.leBytes128_length _
-  have lp1a : p1a.length = 16 := Carbon.Pure.leBytes128_length _
-  have lp0b : p0b.length = 16 := Carbon.Pure.leBytes128_length _
+  have lp0a : p0a.length = 16 := AtomSep.Pure.leBytes128_length _
+  have lp2a : p2a.length = 16 := AtomSep.Pure.leBytes128_length _
+  have lp1a : p1a.length = 16 := AtomSep.Pure.leBytes128_length _
+  have lp0b : p0b.length = 16 := AtomSep.Pure.leBytes128_length _
   have lp01 : (p0b ++ p1a).length = 32 := by rw [List.length_append, lp0b, lp1a]
   have lb0 : ([b0] : List (BitVec 8)).length = 1 := rfl
   set s1 := writeSlice stk0 79 p0a with hs1_def
@@ -240,15 +240,15 @@ private theorem wrap_shuffle_take64 (hdr64 stk0 : List (BitVec 8)) {b0 : BitVec 
   set p1c := leBytes128 (word128OfBytesLE (readSlice s4 80 32) 16)
   have hp0c : p0c = readSlice s4 80 16 := leBytes128_w128_slice (by omega) (by decide)
   have hp1c : p1c = readSlice s4 96 16 := leBytes128_w128_slice (by omega) (by decide)
-  have lp0c : p0c.length = 16 := Carbon.Pure.leBytes128_length _
-  have lp1c : p1c.length = 16 := Carbon.Pure.leBytes128_length _
+  have lp0c : p0c.length = 16 := AtomSep.Pure.leBytes128_length _
+  have lp1c : p1c.length = 16 := AtomSep.Pure.leBytes128_length _
   set s5 := writeSlice s4 0 [b0] with hs5_def
   have hs5 : s5.length = 128 := writeSlice_len_of_eq hs4 (by omega)
   set s6 := writeSlice s5 33 p1c with hs6_def
   have hs6 : s6.length = 128 := writeSlice_len_of_eq hs5 (by omega)
   set p1d := leBytes128 (word128OfBytesLE (readSlice s6 64 16) 0)
   have hp1d : p1d = readSlice s6 64 16 := leBytes128_w128_slice (by omega) (by decide)
-  have lp1d : p1d.length = 16 := Carbon.Pure.leBytes128_length _
+  have lp1d : p1d.length = 16 := AtomSep.Pure.leBytes128_length _
   set s7 := writeSlice s6 17 p0c with hs7_def
   have hs7 : s7.length = 128 := writeSlice_len_of_eq hs6 (by omega)
   set s8 := writeSlice s7 1 p1d with hs8_def
@@ -315,14 +315,14 @@ private theorem wrap_shuffle_take64 (hdr64 stk0 : List (BitVec 8)) {b0 : BitVec 
 
 private theorem cond_hi_of_lt64 {n : Nat} (hlt : n < 64) :
     ConditionHolds .HI (subPState (BitVec.ofNat 64 n) 0x3f#64) = false := by
-  rw [Carbon.conditionHolds_HI_subPState, decide_eq_false_iff_not, BitVec.lt_def,
+  rw [AtomSep.conditionHolds_HI_subPState, decide_eq_false_iff_not, BitVec.lt_def,
       show (0x3f#64 : BitVec 64).toNat = 63 from rfl,
       BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   omega
 
 private theorem cond_hi_of_ge64 {n : Nat} (hge : 64 ≤ n) (hbnd : n < 2 ^ 64) :
     ConditionHolds .HI (subPState (BitVec.ofNat 64 n) 0x3f#64) = true := by
-  rw [Carbon.conditionHolds_HI_subPState, decide_eq_true_iff, BitVec.lt_def,
+  rw [AtomSep.conditionHolds_HI_subPState, decide_eq_true_iff, BitVec.lt_def,
       show (0x3f#64 : BitVec 64).toNat = 63 from rfl,
       BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbnd]
   omega
@@ -378,7 +378,7 @@ noncomputable abbrev mlkemEncaps1Spec
 
 section TopProof
 
-attribute [local irreducible] Carbon.Pure.writeSlice Encaps1LoadedCtx encaps1SerTriple mlkem768Incremental
+attribute [local irreducible] AtomSep.Pure.writeSlice Encaps1LoadedCtx encaps1SerTriple mlkem768Incremental
 
 private theorem intro_regsOwn_eq {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A : SepProp} {rb : MachineRegs} {Rest : SepProp} {post : BitVec 64 → SepProp}
@@ -446,10 +446,10 @@ theorem mlkem_encaps1_ok (onExit : ProcessOutcome → Prop) {pl : LinkPlacement}
             ⌜18336 ≤ rb0.sp.toNat⌝ ∗ StackBelow (rb0.sp - 0x90#64) 18192 ∗
               (ptsToUninit (rb0.sp - 0x90#64) 128 ∗ ptsToUninit ((rb0.sp - 0x90#64) + 0x80#64) 16) := by
           refine Entails.trans (stackBelow_sp_bound rb0.sp 18336) ?_
-          refine Carbon.pure_sepConj_elim_left fun hcap => ?_
+          refine AtomSep.pure_sepConj_elim_left fun hcap => ?_
           refine pure_sepConj_intro_left hcap ?_
           refine Entails.trans (stackBelow_alloc (sp := rb0.sp) (by decide : 144 ≤ 18336))
-            (Carbon.pure_sepConj_elim_left fun _ => ?_)
+            (AtomSep.pure_sepConj_elim_left fun _ => ?_)
           rw [show (144 : Nat) = 128 + 16 from rfl, ptsToUninit_add (by decide)]
           exact Entails.rfl
         refine Entails.trans (by sep_cancel; exact Entails.refl _ : _ ⊢ StackBelow rb0.sp 18336 ∗ _) ?_
@@ -571,7 +571,7 @@ theorem mlkem_encaps1_ok (onExit : ProcessOutcome → Prop) {pl : LinkPlacement}
     have hd12 := hcsS.d12_eq; have hd13 := hcsS.d13_eq
     have hd14 := hcsS.d14_eq; have hd15 := hcsS.d15_eq
     clear hcsS
-    rw [Carbon.atomAddr_add_off_add4]
+    rw [AtomSep.atomAddr_add_off_add4]
     dsimp only [encapsulate1SerializedSpec, spSub] at *
     cases rbS; rename_i simdS; cases simdS
     dsimp only at *
@@ -620,7 +620,7 @@ theorem mlkem_encaps1_ok (onExit : ProcessOutcome → Prop) {pl : LinkPlacement}
       exact stackBelow_free_uninit (by omega : 144 ≤ sp0.toNat)
     have hout_eq := outOwn_of_ge64 sretPtr esPtr ssPtr hdr rand hge
     dsimp only [hdr64] at *
-    refine @Carbon.Reaches.ret _ _ _ _ rbRetG _ _ rfl
+    refine @AtomSep.Reaches.ret _ _ _ _ rbRetG _ _ rfl
       (by
         subst hrbRetG
         exact { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
@@ -669,7 +669,7 @@ theorem mlkem_encaps1_ok (onExit : ProcessOutcome → Prop) {pl : LinkPlacement}
         ptsToUninit (sretPtr + 1#64) 960 := by
       have had2 : (sretPtr + 1#64) + 1#64 = sretPtr + 2#64 := by rw [BitVec.add_assoc]; rfl
       rw [show (960 : Nat) = 1 + 959 from rfl, ptsToUninit_add (by decide), had2]
-    refine @Carbon.Reaches.ret _ _ _ _ rbRet _ _ rfl
+    refine @AtomSep.Reaches.ret _ _ _ _ rbRet _ _ rfl
       (by
         subst hrbRet
         exact { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,

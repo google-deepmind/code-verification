@@ -30,7 +30,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.TopApiRelocBase
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit
   pure_sepConj_intro_left pure_sepConj_elim_left
 )

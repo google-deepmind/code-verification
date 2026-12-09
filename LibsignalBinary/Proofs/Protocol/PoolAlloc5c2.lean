@@ -18,6 +18,7 @@ public import LibsignalBinary.Proofs.Protocol.PoolAlloc5a -- proof-setup: allow-
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc5c1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc5c1a -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Runtime.AllocShims
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Pooled `RawVecInner::finish_grow` & `do_reserve_and_handle` (`Protocol.PoolAlloc5c2`)
@@ -37,10 +38,10 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAlloc5c2
 
 open Arm64 (BitfieldOp USER_VA_LIMIT leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails GName AbiSpec AbiCallOk Reaches
+open AtomSep (SepProp SepPersistent Entails GName AbiSpec AbiCallOk Reaches
   bupd_mono emp ptsTo ptsTo_append ptsToU64 ptsToUninit regsOwn sepExists_intro
   false_elim)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngBlock mkMallocngIfaceGib2)
 open VerifiedLibraries.RustStd (rustNoAllocShimSpec rustNoAllocShimSpec_frameX16
@@ -146,15 +147,7 @@ theorem bv_max_if {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newReq) (remSlots6400 - poolAllocSlots6400 newReq)
 
-@[simp] theorem finishGrowPoolFreshSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (outPtr : BitVec 64) (gid0 ma0 m0 paFloor saFloor newReq remPhys remSlots6400 : Nat) :
-    (finishGrowPoolFreshSpec γ pl outPtr gid0 ma0 m0 paFloor saFloor newReq
-      remPhys remSlots6400).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem finishGrowPoolFreshSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (outPtr : BitVec 64) (gid0 ma0 m0 paFloor saFloor newReq remPhys remSlots6400 : Nat) :
-    (finishGrowPoolFreshSpec γ pl outPtr gid0 ma0 m0 paFloor saFloor newReq
-      remPhys remSlots6400).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames finishGrowPoolFreshSpec
 
 @[expose] def finishGrowPoolReallocSpec (γ : GName) (pl : LinkPlacement)
     (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
@@ -182,17 +175,7 @@ theorem bv_max_if {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newReq) (remSlots6400 - poolAllocSlots6400 newReq)
 
-@[simp] theorem finishGrowPoolReallocSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paFloor saFloor oldReq newReq remPhys remSlots6400 : Nat) :
-    (finishGrowPoolReallocSpec γ pl outPtr oldPtr bs gid0 ma0 m0 paFloor saFloor oldReq newReq
-      remPhys remSlots6400).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem finishGrowPoolReallocSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paFloor saFloor oldReq newReq remPhys remSlots6400 : Nat) :
-    (finishGrowPoolReallocSpec γ pl outPtr oldPtr bs gid0 ma0 m0 paFloor saFloor oldReq newReq
-      remPhys remSlots6400).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames finishGrowPoolReallocSpec
 
 set_option hygiene false in
 local macro "prove_fg_pool_fresh" : tactic => `(tactic| {
@@ -406,15 +389,7 @@ private theorem grow_cap_u8_grow_reg {oldCap : Nat} {x1 x2 : BitVec 64}
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newCap) (remSlots6400 - poolAllocSlots6400 newCap)
 
-@[simp] theorem doReservePoolFreshU8Spec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (gid0 ma0 m0 paFloor saFloor newCap remPhys remSlots6400 : Nat) :
-    (doReservePoolFreshU8Spec γ pl selfPtr oldPtr gid0 ma0 m0 paFloor saFloor newCap
-      remPhys remSlots6400).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem doReservePoolFreshU8Spec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (gid0 ma0 m0 paFloor saFloor newCap remPhys remSlots6400 : Nat) :
-    (doReservePoolFreshU8Spec γ pl selfPtr oldPtr gid0 ma0 m0 paFloor saFloor newCap
-      remPhys remSlots6400).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doReservePoolFreshU8Spec
 
 theorem proto_do_reserve_pool_fresh_u8_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -483,17 +458,7 @@ theorem proto_do_reserve_pool_fresh_u8_atom_ok {onExit : ProcessOutcome → Prop
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newCap) (remSlots6400 - poolAllocSlots6400 newCap)
 
-@[simp] theorem doReservePoolGrowU8Spec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paFloor saFloor oldCap newCap remPhys remSlots6400 : Nat) :
-    (doReservePoolGrowU8Spec γ pl selfPtr oldPtr bs gid0 ma0 m0 paFloor saFloor oldCap newCap
-      remPhys remSlots6400).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem doReservePoolGrowU8Spec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paFloor saFloor oldCap newCap remPhys remSlots6400 : Nat) :
-    (doReservePoolGrowU8Spec γ pl selfPtr oldPtr bs gid0 ma0 m0 paFloor saFloor oldCap newCap
-      remPhys remSlots6400).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doReservePoolGrowU8Spec
 
 theorem proto_do_reserve_pool_grow_u8_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

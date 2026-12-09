@@ -22,7 +22,7 @@ import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma11Aux
 /-!
 # Inject step: ambiguous new chain, resolved chain found
 
-Proves `closeByStateC_inject_newChain_amb_find_some` for `closeByStateC_inject_step` when an ambiguous new-chain injection resolves to an existing chain after accounting for the SPK ratchet.
+Proves `closeByStateCK_inject_newChain_amb_find_some` for `closeByStateCK_inject_step` when an ambiguous new-chain injection resolves to an existing chain after accounting for the SPK ratchet.
 -/
 
 public section
@@ -50,361 +50,8 @@ private theorem iafs_chainSync_with_key {g : GhostChain} {v : RatchetReceiverSta
   rcases h with ⟨h1, h2, h3, h4, h5, h6⟩
   exact ⟨h1, h2, h3, h4, h5, h6⟩
 
-private def iafs_cwin_preserves {α : Type}
-    (m : StateT (LibsignalToModularSchemeSimState PQ Pt ℓ) (ProbeM Pt ℓ) α) : Prop :=
-  ∀ (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
-    (gh : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt) × Bool),
-    gh.1.win = true →
-    ∀ r ∈ support ((m.run sC).run gh), r.2.1.win = true
-
-private theorem iafs_cwin_preserves_pure {α : Type} (a : α) :
-    iafs_cwin_preserves (PQ := PQ) (Pt := Pt) (ℓ := ℓ) (pure a) := by
-  intro sC gh hgh r hr
-  simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr
-  subst hr
-  exact hgh
-
-private theorem iafs_cwin_preserves_bind {α β : Type}
-    {m : StateT (LibsignalToModularSchemeSimState PQ Pt ℓ) (ProbeM Pt ℓ) α}
-    {k : α → StateT (LibsignalToModularSchemeSimState PQ Pt ℓ) (ProbeM Pt ℓ) β}
-    (hm : iafs_cwin_preserves m) (hk : ∀ a, iafs_cwin_preserves (k a)) :
-    iafs_cwin_preserves (m >>= k) := by
-  intro sC gh hgh r hr
-  simp only [StateT.run_bind, MonadAttach.mem_support_bind] at hr
-  rcases hr with ⟨r₁, hr₁, hr⟩
-  exact hk r₁.1.1 r₁.1.2 r₁.2 (hm sC gh hgh r₁ hr₁) r hr
-
-private theorem iafs_cwin_preserves_get :
-    iafs_cwin_preserves (PQ := PQ) (Pt := Pt) (ℓ := ℓ) get := by
-  intro sC gh hgh r hr
-  simp only [StateT.run_get, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr
-  subst hr
-  exact hgh
-
-private theorem iafs_cwin_preserves_set (sC' : LibsignalToModularSchemeSimState PQ Pt ℓ) :
-    iafs_cwin_preserves (PQ := PQ) (Pt := Pt) (ℓ := ℓ) (set sC') := by
-  intro sC gh hgh r hr
-  simp only [StateT.run_set, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr
-  subst hr
-  exact hgh
-
-private theorem iafs_cwin_preserves_modify (f : LibsignalToModularSchemeSimState PQ Pt ℓ → LibsignalToModularSchemeSimState PQ Pt ℓ) :
-    iafs_cwin_preserves (PQ := PQ) (Pt := Pt) (ℓ := ℓ) (modify f) := by
-  intro sC gh hgh r hr
-  simp only [StateT.run_modify, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr
-  subst hr
-  exact hgh
-
-private theorem iafs_cwin_preserves_ite {α : Type} {P_cond : Prop} [Decidable P_cond]
-    {t e : StateT (LibsignalToModularSchemeSimState PQ Pt ℓ) (ProbeM Pt ℓ) α}
-    (ht : iafs_cwin_preserves t) (he : iafs_cwin_preserves e) :
-    iafs_cwin_preserves (if P_cond then t else e) := by
-  by_cases h : P_cond <;> simp only [h, ↓reduceIte]
-  · exact ht
-  · exact he
-
-private theorem iafs_cwin_preserves_zoomB {α : Type}
-    (fig : SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-    (qepF : ℕ) (x : StateT (SimState PQ Pt ℓ) (Fig8Comp Pt ℓ) α) :
-    iafs_cwin_preserves (PQ := PQ) (runOnBaseState (probeHook fig qepF) x) := by
-  intro sC gh hgh r hr
-  rw [zoomB_probe_run] at hr
-  simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hr
-  rcases hr with ⟨w, hw, rfl⟩
-  exact simulateQ_run_preserve (SM.oracleImpl fig 3 qepF SM.Config.h1) (fun s => s.win = true)
-    (fun q' s hs => oracleImpl_run_of_win_true fig 3 qepF SM.Config.h1 q' s hs)
-    (x.run sC.base) gh.1 hgh w hw
-
-private theorem iafs_cwin_preserves_liftC {α : Type}
-    (fig : SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-    (qepF : ℕ) (x : Fig8Comp Pt ℓ α) :
-    iafs_cwin_preserves (PQ := PQ) (LibsignalSimC.liftC (probeHook fig qepF) x) := by
-  intro sC gh hgh r hr
-  rw [liftC_probe_run] at hr
-  simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hr
-  rcases hr with ⟨w, hw, rfl⟩
-  exact simulateQ_run_preserve (SM.oracleImpl fig 3 qepF SM.Config.h1) (fun s => s.win = true)
-    (fun q' s hs => oracleImpl_run_of_win_true fig 3 qepF SM.Config.h1 q' s hs)
-    x gh.1 hgh w hw
-
-private theorem iafs_cwin_preserves_probe
-    (fig : SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-    (qepF : ℕ) (Q : Party) (c' : Fig8C Pt) :
-    iafs_cwin_preserves (PQ := PQ)
-      (StateT.lift ((probeHook fig qepF).probe Q c') :
-        StateT (LibsignalToModularSchemeSimState PQ Pt ℓ) (ProbeM Pt ℓ) Unit) := by
-  intro sC gh hgh r hr
-  change r ∈ support ((((probeHook fig qepF).probe Q c' >>= fun a =>
-    pure (a, sC)) : ProbeM Pt ℓ _).run gh) at hr
-  rw [StateT.run_bind] at hr
-  change r ∈ support ((pure ((), (gh.1, gh.2 || (fig.receive (gh.1.st Q) c').isSome)) :
-    ProbComp _) >>= fun x => (pure (x.1, sC) : ProbeM Pt ℓ _).run x.2) at hr
-  simp only [pure_bind, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr
-  subst hr
-  exact hgh
-
-private theorem iafs_cwin_preserves_guardC {α : Type}
-    {m : StateT (LibsignalToModularSchemeSimState PQ Pt ℓ) (ProbeM Pt ℓ) (Option α)}
-    (hm : iafs_cwin_preserves m) :
-    iafs_cwin_preserves (guardC m) := by
-  unfold guardC
-  refine iafs_cwin_preserves_bind iafs_cwin_preserves_get fun sC => ?_
-  exact iafs_cwin_preserves_ite (iafs_cwin_preserves_pure none) hm
-
-private theorem iafs_cwin_preserves_simSendC (P : Params PQ PQC) (qep : ℕ)
-    (fig : SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-    (qepF : ℕ) (Q : Party) (m₀ : Plain ℓ) (chal : Option (Plain ℓ)) (r : Option PQC) :
-    iafs_cwin_preserves (simSendC P qep fig (probeHook fig qepF) Q m₀ chal r) := by
-  unfold simSendC
-  refine iafs_cwin_preserves_bind (iafs_cwin_preserves_zoomB (PQ := PQ) fig qepF _) fun res => ?_
-  cases res with
-  | none => exact iafs_cwin_preserves_pure none
-  | some w =>
-    refine iafs_cwin_preserves_bind iafs_cwin_preserves_get fun sC => ?_
-    exact iafs_cwin_preserves_bind (iafs_cwin_preserves_set _) fun _ => iafs_cwin_preserves_pure (some w)
-
-private theorem iafs_cwin_preserves_fwdAnswerC (qep : ℕ)
-    (fig : SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-    (fs : FSAEADScheme (BitVec 256) (FSAEAD.RatchetSenderState (BitVec 256))
-      (FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256)) (Header Pt) (LibsignalMsgPublicPart × Plain ℓ)
-      (ℕ × LibsignalCiphertextWithSalt32))
-    (qepF : ℕ) (Q : Party) (w : List (BitVec 8)) (isDel : Bool) (ci? : Option ℕ)
-    (T : PublicKey) (pq' : PQ) (c' : Fig8C Pt) :
-    iafs_cwin_preserves (fwdAnswerC qep fig fs (probeHook fig qepF) Q w isDel ci? T pq' c') := by
-  unfold fwdAnswerC
-  refine iafs_cwin_preserves_bind (iafs_cwin_preserves_zoomB (PQ := PQ) fig qepF _) fun res => ?_
-  cases res with
-  | none => exact iafs_cwin_preserves_zoomB (PQ := PQ) fig qepF _
-  | some r =>
-    cases r <;>
-      first
-      | exact iafs_cwin_preserves_zoomB (PQ := PQ) fig qepF _
-      | exact iafs_cwin_preserves_bind (iafs_cwin_preserves_modify _) fun _ =>
-          iafs_cwin_preserves_zoomB (PQ := PQ) fig qepF _
-
-private theorem iafs_cwin_preserves_resyncC (qep : ℕ)
-    (fig : SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-    (fs : FSAEADScheme (BitVec 256) (FSAEAD.RatchetSenderState (BitVec 256))
-      (FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256)) (Header Pt) (LibsignalMsgPublicPart × Plain ℓ)
-      (ℕ × LibsignalCiphertextWithSalt32))
-    (qepF : ℕ) (Q : Party) (w : List (BitVec 8)) (ci? : Option ℕ) (T : PublicKey) (pq' : PQ)
-    (c : Fig8C Pt) (r : Option (ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ))) :
-    iafs_cwin_preserves (resyncC qep fig fs (probeHook fig qepF) Q w ci? T pq' c r) := by
-  unfold resyncC
-  cases r with
-  | none => exact iafs_cwin_preserves_pure _
-  | some tipm =>
-    rcases tipm with ⟨t, i, pm⟩
-    refine iafs_cwin_preserves_bind (iafs_cwin_preserves_liftC fig qepF _) fun res => ?_
-    cases res with
-    | none => exact iafs_cwin_preserves_pure _
-    | some r' =>
-      cases r' with
-      | accepted _ _ _ =>
-        exact iafs_cwin_preserves_bind (iafs_cwin_preserves_modify _) fun _ =>
-          iafs_cwin_preserves_zoomB (PQ := PQ) fig qepF _
-      | _ => exact iafs_cwin_preserves_pure _
-
-private theorem iafs_cwin_preserves_fwdC (P : Params PQ PQC) (qep : ℕ)
-    (fig : SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-    (fs : FSAEADScheme (BitVec 256) (FSAEAD.RatchetSenderState (BitVec 256))
-      (FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256)) (Header Pt) (LibsignalMsgPublicPart × Plain ℓ)
-      (ℕ × LibsignalCiphertextWithSalt32))
-    (qepF : ℕ) (Q : Party) (w : List (BitVec 8)) (isDel : Bool) (ci? : Option ℕ)
-    (T : PublicKey) (pq' : PQ) (honestC : Option (Fig8C Pt)) (c' : Fig8C Pt) :
-    iafs_cwin_preserves
-      (fwdC P qep fig fs (probeHook fig qepF) Q w isDel ci? T pq' honestC c') := by
-  unfold fwdC
-  refine iafs_cwin_preserves_bind iafs_cwin_preserves_get fun sC => ?_
-  cases honestC with
-  | none => exact iafs_cwin_preserves_fwdAnswerC qep fig fs qepF Q w isDel ci? T pq' c'
-  | some c =>
-    refine iafs_cwin_preserves_ite ?_ (iafs_cwin_preserves_fwdAnswerC qep fig fs qepF Q w isDel ci? T pq' c')
-    cases predictReceiveWithSnapshots (fig := fig) (fs := fs) P sC Q w c c' with
-    | some r => exact iafs_cwin_preserves_resyncC qep fig fs qepF Q w ci? T pq' c r
-    | none =>
-      exact iafs_cwin_preserves_bind (iafs_cwin_preserves_probe fig qepF Q c') fun _ =>
-        iafs_cwin_preserves_pure _
-
-private theorem iafs_cwin_preserves_fwdEvictC (qep : ℕ)
-    (fig : SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-    (fs : FSAEADScheme (BitVec 256) (FSAEAD.RatchetSenderState (BitVec 256))
-      (FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256)) (Header Pt) (LibsignalMsgPublicPart × Plain ℓ)
-      (ℕ × LibsignalCiphertextWithSalt32))
-    (qepF : ℕ) (Q : Party) (w : List (BitVec 8)) (isDel : Bool)
-    (T : PublicKey) (pq' : PQ) (c' : Fig8C Pt) :
-    iafs_cwin_preserves (fwdEvictC qep fig fs (probeHook fig qepF) Q w isDel T pq' c') := by
-  unfold fwdEvictC
-  refine iafs_cwin_preserves_bind iafs_cwin_preserves_get fun sC => ?_
-  refine iafs_cwin_preserves_ite ?_ (iafs_cwin_preserves_fwdAnswerC qep fig fs qepF Q w isDel none T pq' c')
-  exact iafs_cwin_preserves_bind (iafs_cwin_preserves_probe fig qepF Q c') fun _ => iafs_cwin_preserves_pure _
-
-private theorem iafs_cwin_preserves_simRecvC (P : Params PQ PQC) (encT : Pt → PublicKey)
-    (decT : PublicKey → Option Pt) (qep : ℕ)
-    (fig : SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-    (fs : FSAEADScheme (BitVec 256) (FSAEAD.RatchetSenderState (BitVec 256))
-      (FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256)) (Header Pt) (LibsignalMsgPublicPart × Plain ℓ)
-      (ℕ × LibsignalCiphertextWithSalt32))
-    (qepF : ℕ) (Q : Party) (w : List (BitVec 8)) (isDel : Bool) :
-    iafs_cwin_preserves (simRecvC P encT decT qep fig fs (probeHook fig qepF) Q w isDel) := by
-  unfold simRecvC
-  generalize (2 ^ 32 : ℕ) = maxI
-  generalize (25000 : ℕ) = maxSkip
-  refine iafs_cwin_preserves_bind iafs_cwin_preserves_get fun sC => ?_
-  dsimp only
-  refine iafs_cwin_preserves_ite (iafs_cwin_preserves_pure _) ?_
-  refine iafs_cwin_preserves_ite (iafs_cwin_preserves_pure _) ?_
-  refine iafs_cwin_preserves_ite (iafs_cwin_preserves_pure _) ?_
-  refine iafs_cwin_preserves_ite (iafs_cwin_preserves_pure _) ?_
-  cases (signalWireCodec P.codec).parse (w.take (w.length - 8)) with
-  | none => exact iafs_cwin_preserves_pure _
-  | some hb =>
-    rcases hb with ⟨h, _⟩
-    dsimp only
-    refine iafs_cwin_preserves_ite (iafs_cwin_preserves_pure _) ?_
-    refine iafs_cwin_preserves_ite (iafs_cwin_preserves_pure _) ?_
-    cases P.spqr.recv (sC.base.pq Q) h.pqRatchet with
-    | error _ => exact iafs_cwin_preserves_pure _
-    | ok ps =>
-      rcases ps with ⟨pq', salt⟩
-      dsimp only
-      cases List.findIdx? (fun g => g.key == some h.senderRatchetKey) (sC.base.chains Q) with
-      | some ci =>
-        dsimp only
-        refine iafs_cwin_preserves_ite (iafs_cwin_preserves_pure _) ?_
-        exact iafs_cwin_preserves_fwdC P qep fig fs qepF Q w isDel
-          (some ci) h.senderRatchetKey pq' _ _
-      | none =>
-        dsimp only
-        refine iafs_cwin_preserves_ite (iafs_cwin_preserves_pure _) ?_
-        refine iafs_cwin_preserves_ite (iafs_cwin_preserves_pure _) ?_
-        refine iafs_cwin_preserves_ite
-          (iafs_cwin_preserves_bind (iafs_cwin_preserves_modify _) fun _ => ?_) ?_ <;>
-        · refine iafs_cwin_preserves_ite (iafs_cwin_preserves_pure _) ?_
-          cases decT h.senderRatchetKey with
-          | none => exact iafs_cwin_preserves_pure _
-          | some T =>
-            exact iafs_cwin_preserves_ite
-              (iafs_cwin_preserves_fwdEvictC qep fig fs qepF Q w isDel h.senderRatchetKey pq' _)
-              (iafs_cwin_preserves_fwdC P qep fig fs qepF Q w isDel none h.senderRatchetKey pq' _ _)
-
-private theorem iafs_cwin_preserves_simCorrC (P : Params PQ PQC) (encT : Pt → PublicKey)
-    (fig : SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-    (qepF : ℕ) (Dh : DHFun (BitVec 256) Pt) (Q : Party) :
-    iafs_cwin_preserves (simCorrC P encT (probeHook fig qepF) Dh Q) := by
-  unfold simCorrC
-  refine iafs_cwin_preserves_bind iafs_cwin_preserves_get fun sC => ?_
-  refine iafs_cwin_preserves_ite (iafs_cwin_preserves_pure _) ?_
-  refine iafs_cwin_preserves_bind (iafs_cwin_preserves_liftC fig qepF _) fun res => ?_
-  cases res with
-  | none => exact iafs_cwin_preserves_pure _
-  | some st =>
-    exact iafs_cwin_preserves_bind (iafs_cwin_preserves_set _) fun _ => iafs_cwin_preserves_pure _
-
-private theorem iafs_stepSimCNone_preserve_win_true (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep : ℕ)
-    (q : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Domain)
-    (x : JointC PQ Pt ℓ) (hwin : x.2.1.win = true) :
-    ∀ z ∈ support (stepSimCNone P ℓ Dh encPt encT decT idOf lam qep q x), z.2.2.1.win = true := by
-  intro z hz
-  unfold stepSimCNone at hz
-  rw [MonadAttach.mem_support_bind] at hz
-  rcases hz with ⟨r, hr, hz⟩
-  simp only [support_pure, Set.mem_singleton_iff] at hz
-  subst hz
-  have hpres : iafs_cwin_preserves
-      (simImplC P encT decT qep (lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam)
-        (lFS P.C P.codec ℓ encT idOf 25000)
-        (probeHook (lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam) (qep + 1)) Dh (.inr q)) := by
-    rcases q with ((((⟨Q, m₀, r'⟩ | ⟨Q, m₀, m₁, r'⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q)
-    · exact iafs_cwin_preserves_guardC (iafs_cwin_preserves_simSendC P qep _ (qep + 1) Q m₀ none r')
-    · exact iafs_cwin_preserves_guardC (iafs_cwin_preserves_simSendC P qep _ (qep + 1) Q m₀ (some m₁) r')
-    · exact iafs_cwin_preserves_guardC (iafs_cwin_preserves_simRecvC P encT decT qep _ _ (qep + 1) Q w true)
-    · exact iafs_cwin_preserves_guardC (iafs_cwin_preserves_simRecvC P encT decT qep _ _ (qep + 1) Q w false)
-    · exact iafs_cwin_preserves_guardC (iafs_cwin_preserves_simCorrC P encT _ (qep + 1) Dh Q)
-  exact hpres x.1 x.2 hwin r hr
-
-private theorem iafs_stepSimC_preserve_win_true (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep : ℕ)
-    (q : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Domain)
-    (x : JointC PQ Pt ℓ) (hwin : x.2.1.win = true) :
-    ∀ z ∈ support (stepSimC P ℓ Dh encPt encT decT idOf lam qep none q x), z.2.2.1.win = true := by
-  rcases q with ((((⟨Q, m₀, r'⟩ | ⟨Q, m₀, m₁, r'⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q)
-  · exact iafs_stepSimCNone_preserve_win_true P ℓ Dh encPt encT decT idOf lam qep _ x hwin
-  · exact iafs_stepSimCNone_preserve_win_true P ℓ Dh encPt encT decT idOf lam qep _ x hwin
-  · intro z hz
-    simp only [stepSimC] at hz
-    split at hz
-    · simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hz
-      rcases hz with ⟨r, hr, rfl⟩
-      exact stepSim_preserve_win_true P ℓ Dh encPt encT decT idOf lam qep none _ x.sim hwin rfl r hr
-    · exact iafs_stepSimCNone_preserve_win_true P ℓ Dh encPt encT decT idOf lam qep _ x hwin z hz
-  · intro z hz
-    simp only [stepSimC] at hz
-    split at hz
-    · simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hz
-      rcases hz with ⟨r, hr, rfl⟩
-      exact stepSim_preserve_win_true P ℓ Dh encPt encT decT idOf lam qep none _ x.sim hwin rfl r hr
-    · exact iafs_stepSimCNone_preserve_win_true P ℓ Dh encPt encT decT idOf lam qep _ x hwin z hz
-  · exact iafs_stepSimCNone_preserve_win_true P ℓ Dh encPt encT decT idOf lam qep _ x hwin
-
-private theorem iafs_stepSimCEager_preserve_win_true (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep : ℕ)
-    (q : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Domain)
-    (x : JointC PQ Pt ℓ) (ec : Party → BitVec 256) (hwin : x.2.1.win = true) :
-    ∀ z ∈ support (stepSimCEager P ℓ Dh encPt encT decT idOf lam qep none q x ec),
-      z.2.1.2.1.win = true := by
-  intro z hz
-  rcases q with ((((⟨Q, m₀, r'⟩ | ⟨Q, m₀, m₁, r'⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q)
-  · simp only [stepSimCEager, stepSimCEagerTransmit, MonadAttach.mem_support_bind,
-      support_pure, Set.mem_singleton_iff] at hz
-    rcases hz with ⟨res, hres, rfl⟩
-    exact stepSimEager_preserve_win_true P ℓ Dh encPt encT decT idOf lam qep none
-      (.inl (.inl (.inl (.inl (Q, m₀, r'))))) x.sim ec hwin rfl res hres
-  · simp only [stepSimCEager, stepSimCEagerChall, MonadAttach.mem_support_bind,
-      support_pure, Set.mem_singleton_iff] at hz
-    rcases hz with ⟨res, hres, rfl⟩
-    exact stepSimEager_preserve_win_true P ℓ Dh encPt encT decT idOf lam qep none
-      (.inl (.inl (.inl (.inr (Q, m₀, m₁, r'))))) x.sim ec hwin rfl res hres
-  · simp only [stepSimCEager, stepSimCEagerDeliver] at hz
-    rw [simRecvUsesCoin_of_win_true P encT decT none Q w true x.sim hwin, evictStopsC_none] at hz
-    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, MonadAttach.mem_support_bind,
-      support_pure, Set.mem_singleton_iff] at hz
-    rcases hz with ⟨res, hres, _, _, rfl⟩
-    exact iafs_stepSimC_preserve_win_true P ℓ Dh encPt encT decT idOf lam qep _ x hwin res hres
-  · simp only [stepSimCEager, stepSimCEagerInject] at hz
-    rw [simRecvUsesCoin_of_win_true P encT decT none Q w false x.sim hwin, evictStopsC_none] at hz
-    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, MonadAttach.mem_support_bind,
-      support_pure, Set.mem_singleton_iff] at hz
-    rcases hz with ⟨res, hres, _, _, rfl⟩
-    exact iafs_stepSimC_preserve_win_true P ℓ Dh encPt encT decT idOf lam qep _ x hwin res hres
-  · simp only [stepSimCEager, stepSimCEagerCorr, MonadAttach.mem_support_bind,
-      support_pure, Set.mem_singleton_iff] at hz
-    rcases hz with ⟨res, hres, _, _, rfl⟩
-    exact iafs_stepSimC_preserve_win_true P ℓ Dh encPt encT decT idOf lam qep _ x hwin res hres
-
-private theorem iafs_evalDist_runSimCEager_win_true {α : Type} (P : Params PQ PQC) (ℓ : ℕ)
-    (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep : ℕ)
-    (oa : SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
-    (x : JointC PQ Pt ℓ) (ec : Party → BitVec 256) (hwin : x.2.1.win = true)
-    (F : α × (JointC PQ Pt ℓ × (Party → BitVec 256)) → ProbComp Bool)
-    (hF : ∀ z, z.2.1.2.1.win = true → 𝒟[F z] {true} = 1) :
-    𝒟[runSimCEager P ℓ Dh encPt encT decT idOf lam qep none oa x ec >>= F] {true} = 1 := by
-  unfold runSimCEager
-  refine Construction.AuthL11.evalDist_bind_eq_one _ F fun z hz => ?_
-  refine hF z (simulateQ_run_preserve
-    (simEagerImplC P ℓ Dh encPt encT decT idOf lam qep none)
-    (fun s => s.1.2.1.win = true) ?_ oa (x, ec) hwin z hz)
-  intro q s hs
-  exact iafs_stepSimCEager_preserve_win_true P ℓ Dh encPt encT decT idOf lam qep q s.1 s.2 hs
-
 /-- Closes an ambiguous new-chain injection whose resolved SPK chain is found: every acceptance wins in Fig. 8, and rejection increments `amb` while preserving `SimInvCX`. -/
-theorem closeByStateC_inject_newChain_amb_find_some {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_inject_newChain_amb_find_some (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -415,9 +62,8 @@ theorem closeByStateC_inject_newChain_amb_find_some {α : Type} (P : Params PQ P
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -444,11 +90,9 @@ theorem closeByStateC_inject_newChain_amb_find_some {α : Type} (P : Params PQ P
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   letI : DecidableEq PQ := Classical.decEq PQ
   let spkKey := encT (Dh.dh x₀ Dh.base)
@@ -648,8 +292,8 @@ theorem closeByStateC_inject_newChain_amb_find_some {α : Type} (P : Params PQ P
             pure (some .rejected, ((sC₁, s_fig8, false), ec)) :=
           stepSimCEager_inject_of_not_stops P ℓ Dh encPt encT decT idOf lam qep none .A w
             (sC, s_fig8, false) ec hinv.hsim.hec huse_none hstops_none _ hstepC_none rfl
-        exact closeByStateC_inject_amb_reject (hnpW := recvPanicsW_eq_false_of P .A w sC.base hlen hparse hpan) P Inv ℓ Dh encPt encT decT idOf lam qep q r hr δ post x₀
-          .A w cont s_R sC s_fig8 ec winBefore epExp hinv hguard hrcv_R hstop0 hnone_eager
+        exact closeByStateCK_inject_amb_reject (hnpW := recvPanicsW_eq_false_of P .A w sC.base hlen hparse hpan) P Inv ℓ Dh encPt encT decT idOf lam qep q r hr δ x₀
+          .A w E s_R sC s_fig8 ec winBefore epExp hinv hguard hrcv_R hstop0 hnone_eager
           (ih (some .rejected))
       · have hinw_j_f : (inReceiveOnlyEpoch sC.base.mir .A || decide (25000 < i - 1) || decide (2 ^ 32 ≤ i)) = false :=
           Bool.eq_false_iff.mpr hinw_j
@@ -721,8 +365,8 @@ theorem closeByStateC_inject_newChain_amb_find_some {α : Type} (P : Params PQ P
               pure (some .rejected, ((sC₁, s_fig8, false), ec)) :=
             stepSimCEager_inject_of_not_stops P ℓ Dh encPt encT decT idOf lam qep none .A w
               (sC, s_fig8, false) ec hinv.hsim.hec huse_none hstops_none _ hstepC_none rfl
-          exact closeByStateC_inject_amb_reject (hnpW := recvPanicsW_eq_false_of P .A w sC.base hlen hparse hpan) P Inv ℓ Dh encPt encT decT idOf lam qep q r hr δ post x₀
-            .A w cont s_R sC s_fig8 ec winBefore epExp hinv hguard hrcv_R hstop0 hnone_eager
+          exact closeByStateCK_inject_amb_reject (hnpW := recvPanicsW_eq_false_of P .A w sC.base hlen hparse hpan) P Inv ℓ Dh encPt encT decT idOf lam qep q r hr δ x₀
+            .A w E s_R sC s_fig8 ec winBefore epExp hinv hguard hrcv_R hstop0 hnone_eager
             (ih (some .rejected))
         | some val_new =>
           rcases val_new with ⟨st_new, t_new, i_new, ⟨pub_new, m_new⟩⟩
@@ -788,13 +432,9 @@ theorem closeByStateC_inject_newChain_amb_find_some {α : Type} (P : Params PQ P
               pure (some .rejected, ((sC₁, { s_fig8 with win := true }, false), ec)) :=
             stepSimCEager_inject_of_not_stops P ℓ Dh encPt encT decT idOf lam qep none .A w
               (sC, s_fig8, false) ec hinv.hsim.hec huse_none hstops_none _ hstepC_none rfl
-          unfold CloseByStateC
-          refine closeByRefinesH_of_win_eq_one (k₀ := 0) (by simp) ?_
-          unfold runWinAtC
-          rw [runSimCEager_inr_bind, hstepSim, pure_bind]
-          exact iafs_evalDist_runSimCEager_win_true P ℓ Dh encPt encT decT idOf lam qep
-            (cont (some .rejected)) (sC₁, { s_fig8 with win := true }, false) ec rfl _
-            (fun z hz => by simp [hz])
+          exact closeByStateCK_inr_fig8_win P ℓ Dh encPt encT decT idOf lam qep q δ
+            (.inl (.inr (.A, w))) E s_R sC sC₁ s_fig8 { s_fig8 with win := true } false false
+            ec ec winBefore (some .rejected) hstepSim rfl
     · have h2_0 := (hstep_res 0).2 hrej_f
       dsimp only at h2_0
       rw [hfig0_eq, hfig0] at h2_0
@@ -852,8 +492,8 @@ theorem closeByStateC_inject_newChain_amb_find_some {α : Type} (P : Params PQ P
           exact hinv.hsim.hcomp
         have heps0 : eps0Cond s_R' :=
           eps0Cond_of_inject_epoch0' hsafe_R htriv_R0 hcomp_R hcorr_R (by dsimp only [i]; omega)
-        exact closeByStateC_inr_eps0_const_rc P ℓ Dh encPt encT decT idOf lam qep q δ post
-          (.inl (.inr (.A, w))) cont s_R s_R' sC s_fig8 false ec winBefore (some (.accepted 0 i (some m))) hstepD0 heps0
+        exact closeByStateCK_inr_eps0_const_rc P ℓ Dh encPt encT decT idOf lam qep q δ
+          (.inl (.inr (.A, w))) E s_R s_R' sC s_fig8 false ec winBefore (some (.accepted 0 i (some m))) hstepD0 heps0
       · have htriv0_f : sC.base.mir.trivial 3 ⟨.B, 0, i⟩ = false := Bool.eq_false_iff.mpr htriv0
         have htriv_R0 : s_R.trivial 3 ⟨.B, 0, i⟩ = false := by
           rw [hinv.hsim.hmeta.trivial_R, htriv0_f]
@@ -883,7 +523,7 @@ theorem closeByStateC_inject_newChain_amb_find_some {α : Type} (P : Params PQ P
           simp only [hguard_D0, hguard_R, Bool.false_eq_true, ↓reduceIte, hrcv_R, hnot_gt0', htriv_R0]
           rfl
         have heps0 : eps0Cond s_R' := Or.inr ⟨rfl, hcorr_R⟩
-        exact closeByStateC_inr_eps0_const_rc P ℓ Dh encPt encT decT idOf lam qep q δ post
-          (.inl (.inr (.A, w))) cont s_R s_R' sC s_fig8 false ec winBefore (some .rejected) hstepD0 heps0
+        exact closeByStateCK_inr_eps0_const_rc P ℓ Dh encPt encT decT idOf lam qep q δ
+          (.inl (.inr (.A, w))) E s_R s_R' sC s_fig8 false ec winBefore (some .rejected) hstepD0 heps0
 
 end CryptoGames.LibsignalSM.Proofs.Refinement

@@ -42,14 +42,14 @@ namespace LibsignalBinary.Proofs.Cli.StoresIdentity1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent
   Entails Reaches ReachesAt regsOwn StackBelow emp emp_sepConj fdCredit fsEntries
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_nil ptsTo_append ptsToUninit_add ptsToUninit_zero
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right bupd_intro
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoGames.LibsignalSession (IdentityKey PrivateKey)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
@@ -512,7 +512,7 @@ theorem identity_files_get_identity_key_pair_poll_atom_ok {onExit : ProcessOutco
     {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
     (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (sretPtr futPtr selfPtr : BitVec 64) (dqOwn dqPath dqFn dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (chOwn : List (List (BitVec 8) × List (BitVec 8)))
     (physAvail slotsAvail : Nat) :

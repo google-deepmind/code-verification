@@ -30,8 +30,8 @@ public section
 
 namespace LibsignalBinary.Proofs.Runtime.Top
 
-open Carbon (Entails AbiCallOk)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (Entails AbiCallOk)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (
   MuslRustAbortCtx raiseCodeCtx muslRust_raise_sigabrt_ok muslRust_abort_ok
 )

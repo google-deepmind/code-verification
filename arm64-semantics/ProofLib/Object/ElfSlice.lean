@@ -16,7 +16,7 @@ public meta import Arm64.Trusted.Surface.IncludeBytes
 public meta import ProofLib.Object.Types
 
 /-!
-# Soundness Bridges for `Carbon.ObjLink` ELF64 Slice & Relocation Checkers (`ProofLib.Object.ElfSlice`)
+# Soundness Bridges for `AtomSep.ObjLink` ELF64 Slice & Relocation Checkers (`ProofLib.Object.ElfSlice`)
 
 - **Layer / Role**: Untrusted proof infrastructure (`ProofLib.Object`, kernel-checked theorems).
 - **Purpose & Key Exports**: Bridges the fast computable `Bool` checkers in `ProofLib.Object.Types`
@@ -33,7 +33,7 @@ public meta import ProofLib.Object.Types
 
 public section
 
-namespace Carbon.ObjLink
+namespace AtomSep.ObjLink
 
 /-! ## 1. Interval Disjointness & Bounds (`rangesDisjointIn_sound`) -/
 
@@ -4171,14 +4171,14 @@ theorem codeAtomRealizesSlice_sliceSubAtom_noReloc {parent sub : CodeAtom}
         omega
     exact codeAtomRealizesSlice_noReloc hreal (by omega) (by omega) hnone
 
-end Carbon.ObjLink
+end AtomSep.ObjLink
 end
 
 /-! ## 6. Compile-Time Byte-Slice Extractor (`slice_atom_bytes%`) -/
 
 @[expose] public meta section
 
-namespace Carbon.ObjLink
+namespace AtomSep.ObjLink
 
 open Lean Meta Elab Term
 
@@ -4372,6 +4372,6 @@ def elabSliceAtomBytes : TermElab := fun stx _ => do
     return SliceAtomBytesImpl.toChunkedListExpr sliceBa
   | _ => throwUnsupportedSyntax
 
-end Carbon.ObjLink
+end AtomSep.ObjLink
 
 end

@@ -9,20 +9,15 @@ limitations under the License.
 
 module
 
-public import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.Helpers2APure -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.TRREF.GrowthSend.Wire -- proof-setup: allow-public-import
 public import Symbolic.Proofs.SpecLemmas.ProofHubsPure -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Swarm.CREF.Grow.Defs
-public import Symbolic.Proofs.Swarm.TRREF.SpqrSemOf -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.SHARED.StateSizePure
-import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.Helpers1APure
-import Symbolic.Proofs.Swarm.TRREF.GrowthSend.Wire
 
 /-!
-# SPQR V1 Chunked State Weight Bounds and `StatePbOooBounded`
+# SPQR V1 `StatePbOooBounded` and Polynomial Codec Weight Bounds
 
-Proves protobuf field-merge weight bounds for the 11 chunked V1 inner states and `PqRatchetState`,
-lifts `SpqrOooBounded` to `StatePbOooBounded` across `decodeState`, and relates raw polynomial
-encoder/decoder sizes to their decoded weights.
+Lifts `SpqrOooBounded` to `StatePbOooBounded` across `decodeState`, tracks chain params across
+decoding/updates, and relates raw polynomial encoder/decoder sizes to their decoded weights.
 -/
 
 public section
@@ -36,167 +31,34 @@ open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification
 open CryptoVerification.LibsignalSpqrV1
 open CryptoVerification.LibsignalTripleRatchet
+open Symbolic.Swarm.TRREF
 open Symbolic.Swarm.TRREF.SpqrSemOf
+open Symbolic.Swarm.TRREF.GrowthRecv
 open CryptoVerification.SpqrV1.Top.StateSize.SymP3
 open CryptoVerification.SpqrV1.ProtoRepr
-
-theorem ckKeysUnsampled_mergeField_le (d : Nat) (m : V1State.Chunked.KeysUnsampled) (tag : BitVec 32)
-    (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.KeysUnsampled) (rest' : Bytes)
-    (h : V1State.Chunked.KeysUnsampled.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckKeysUnsampledW m' + rest'.length ≤ ckKeysUnsampledW m + rest.length + 1 :=
-  Symbolic.Swarm.TRREF.ckKeysUnsampled_mergeField_le d m tag wt rest m' rest' h
-
-theorem ckKeysSampled_mergeField_le (d : Nat) (m : V1State.Chunked.KeysSampled) (tag : BitVec 32)
-    (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.KeysSampled) (rest' : Bytes)
-    (h : V1State.Chunked.KeysSampled.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckKeysSampledW m' + rest'.length ≤ ckKeysSampledW m + rest.length + 1 :=
-  Symbolic.Swarm.TRREF.ckKeysSampled_mergeField_le d m tag wt rest m' rest' h
-
-theorem ckHeaderSent_mergeField_le (d : Nat) (m : V1State.Chunked.HeaderSent) (tag : BitVec 32)
-    (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.HeaderSent) (rest' : Bytes)
-    (h : V1State.Chunked.HeaderSent.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckHeaderSentW m' + rest'.length ≤ ckHeaderSentW m + rest.length + 1 :=
-  Symbolic.Swarm.TRREF.ckHeaderSent_mergeField_le d m tag wt rest m' rest' h
-
-theorem ckCt1Received_mergeField_le (d : Nat) (m : V1State.Chunked.Ct1Received) (tag : BitVec 32)
-    (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.Ct1Received) (rest' : Bytes)
-    (h : V1State.Chunked.Ct1Received.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckCt1ReceivedW m' + rest'.length ≤ ckCt1ReceivedW m + rest.length + 1 :=
-  Symbolic.Swarm.TRREF.ckCt1Received_mergeField_le d m tag wt rest m' rest' h
-
-theorem ckEkSentCt1Received_mergeField_le (d : Nat) (m : V1State.Chunked.EkSentCt1Received) (tag : BitVec 32)
-    (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.EkSentCt1Received) (rest' : Bytes)
-    (h : V1State.Chunked.EkSentCt1Received.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckEkSentCt1ReceivedW m' + rest'.length ≤ ckEkSentCt1ReceivedW m + rest.length + 1 :=
-  Symbolic.Swarm.TRREF.ckEkSentCt1Received_mergeField_le d m tag wt rest m' rest' h
-
-theorem ckNoHeaderReceived_mergeField_le (d : Nat) (m : V1State.Chunked.NoHeaderReceived) (tag : BitVec 32)
-    (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.NoHeaderReceived) (rest' : Bytes)
-    (h : V1State.Chunked.NoHeaderReceived.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckNoHeaderReceivedW m' + rest'.length ≤ ckNoHeaderReceivedW m + rest.length + 1 :=
-  Symbolic.Swarm.TRREF.ckNoHeaderReceived_mergeField_le d m tag wt rest m' rest' h
-
-theorem ckHeaderReceived_mergeField_le (d : Nat) (m : V1State.Chunked.HeaderReceived) (tag : BitVec 32)
-    (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.HeaderReceived) (rest' : Bytes)
-    (h : V1State.Chunked.HeaderReceived.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckHeaderReceivedW m' + rest'.length ≤ ckHeaderReceivedW m + rest.length + 1 :=
-  Symbolic.Swarm.TRREF.ckHeaderReceived_mergeField_le d m tag wt rest m' rest' h
-
-theorem ckCt1Sampled_mergeField_le (d : Nat) (m : V1State.Chunked.Ct1Sampled) (tag : BitVec 32)
-    (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.Ct1Sampled) (rest' : Bytes)
-    (h : V1State.Chunked.Ct1Sampled.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckCt1SampledW m' + rest'.length ≤ ckCt1SampledW m + rest.length + 1 :=
-  Symbolic.Swarm.TRREF.ckCt1Sampled_mergeField_le d m tag wt rest m' rest' h
-
-theorem ckEkReceivedCt1Sampled_mergeField_le (d : Nat) (m : V1State.Chunked.EkReceivedCt1Sampled) (tag : BitVec 32)
-    (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.EkReceivedCt1Sampled) (rest' : Bytes)
-    (h : V1State.Chunked.EkReceivedCt1Sampled.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckEkReceivedCt1SampledW m' + rest'.length ≤ ckEkReceivedCt1SampledW m + rest.length + 1 :=
-  Symbolic.Swarm.TRREF.ckEkReceivedCt1Sampled_mergeField_le d m tag wt rest m' rest' h
-
-theorem ckCt1Acknowledged_mergeField_le (d : Nat) (m : V1State.Chunked.Ct1Acknowledged) (tag : BitVec 32)
-    (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.Ct1Acknowledged) (rest' : Bytes)
-    (h : V1State.Chunked.Ct1Acknowledged.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckCt1AcknowledgedW m' + rest'.length ≤ ckCt1AcknowledgedW m + rest.length + 1 :=
-  Symbolic.Swarm.TRREF.ckCt1Acknowledged_mergeField_le d m tag wt rest m' rest' h
-
-theorem ckCt2Sampled_mergeField_le (d : Nat) (m : V1State.Chunked.Ct2Sampled) (tag : BitVec 32)
-    (wt : Proto.WireType) (rest : Bytes) (m' : V1State.Chunked.Ct2Sampled) (rest' : Bytes)
-    (h : V1State.Chunked.Ct2Sampled.mergeField m tag wt rest d = .ok (m', rest')) :
-    ckCt2SampledW m' + rest'.length ≤ ckCt2SampledW m + rest.length + 1 :=
-  Symbolic.Swarm.TRREF.ckCt2Sampled_mergeField_le d m tag wt rest m' rest' h
-
-@[expose] def innerStateW : Option V1State.InnerState → Nat
-  | none => 0
-  | some (.keysUnsampled v) => ckKeysUnsampledW v
-  | some (.keysSampled v) => ckKeysSampledW v
-  | some (.headerSent v) => ckHeaderSentW v
-  | some (.ct1Received v) => ckCt1ReceivedW v
-  | some (.ekSentCt1Received v) => ckEkSentCt1ReceivedW v
-  | some (.noHeaderReceived v) => ckNoHeaderReceivedW v
-  | some (.headerReceived v) => ckHeaderReceivedW v
-  | some (.ct1Sampled v) => ckCt1SampledW v
-  | some (.ekReceivedCt1Sampled v) => ckEkReceivedCt1SampledW v
-  | some (.ct1Acknowledged v) => ckCt1AcknowledgedW v
-  | some (.ct2Sampled v) => ckCt2SampledW v
-
-@[expose] def v1Weight (m : V1State) : Nat := innerStateW m.innerState
-
-theorem ite_ok_cases {ε α : Type} {c : Prop} [Decidable c] {t e : Except ε α} {x : α}
-    (h : (if c then t else e) = .ok x) : t = .ok x ∨ e = .ok x :=
-  Symbolic.Swarm.TRREF.ite_ok_cases h
-
-theorem innerState_merge_le (d : Nat) (cur cur' : Option V1State.InnerState) (tag : BitVec 32)
-    (wt : Proto.WireType) (rest rest' : Bytes)
-    (h : V1State.InnerState.merge cur tag wt rest d = .ok (cur', rest')) :
-    innerStateW cur' + rest'.length ≤ innerStateW cur + rest.length :=
-  Symbolic.Swarm.TRREF.innerState_merge_le d cur cur' tag wt rest rest' h
-
-theorem v1State_mergeField_le (d : Nat) (m : V1State) (tag : BitVec 32)
-    (wt : Proto.WireType) (rest : Bytes) (m' : V1State) (rest' : Bytes)
-    (h : V1State.mergeField m tag wt rest d = .ok (m', rest')) :
-    v1Weight m' + rest'.length ≤ v1Weight m + rest.length + 1 :=
-  Symbolic.Swarm.TRREF.v1State_mergeField_le d m tag wt rest m' rest' h
-
-@[expose] def pqInnerW : Option PqRatchetState.Inner → Nat
-  | none => 0
-  | some (.v1 v) => v1Weight v
-
-@[expose] def stateWeight (m : PqRatchetState) : Nat :=
-  optVnWeight m.versionNegotiation + optChainWeight m.chain + pqInnerW m.inner
-
-theorem pqRatchetState_mergeField_le (d : Nat) (m : PqRatchetState) (tag : BitVec 32)
-    (wt : Proto.WireType) (rest : Bytes) (m' : PqRatchetState) (rest' : Bytes)
-    (h : PqRatchetState.mergeField m tag wt rest d = .ok (m', rest')) :
-    stateWeight m' + rest'.length ≤ stateWeight m + rest.length + 1 :=
-  Symbolic.Swarm.TRREF.pqRatchetState_mergeField_le d m tag wt rest m' rest' h
-
-theorem decodeState_weight_le (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (st : Bytes) (statePb : PqRatchetStatePB V1State)
-    (hdec : decodeState (spqrDepsWithMac F K mac) st = .ok statePb) :
-    optVnWeight statePb.versionNegotiation + optChainWeight statePb.chain +
-      (match statePb.inner with | none => 0 | some v => v1Weight v) ≤ st.length :=
-  Symbolic.Swarm.TRREF.decodeState_weight_le F K mac st statePb hdec
-
-/-! ## `StatePbOooBounded` and Polynomial Codec Weight Bounds -/
 
 /-- `SpqrOooBounded` lifted to decoded `PqRatchetStatePB`. -/
 @[expose] def StatePbOooBounded {V1StatePB : Type} (statePb : PqRatchetStatePB V1StatePB) : Prop :=
   (∀ c ∈ statePb.chain, ∀ p ∈ c.params, p.maxOooKeysOrDefault.toNat ≤ 2000) ∧
   (∀ v ∈ statePb.versionNegotiation, ∀ p ∈ v.chainParams, p.maxOooKeysOrDefault.toNat ≤ 2000)
 
-theorem statePbOooBounded_of_decodeState
-    (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (st : Bytes) (statePb : PqRatchetStatePB (spqrDepsWithMac F K mac).V1StatePB)
-    (hb : SpqrOooBounded st)
+theorem statePbOooBounded_of_decodeState (F : ShaCompress) (K : MlKem) (mac : HmacFn)
+    (st : Bytes) (statePb : PqRatchetStatePB (spqrDepsWithMac F K mac).V1StatePB) (hb : SpqrOooBounded st)
     (hdec : decodeState (spqrDepsWithMac F K mac) st = .ok statePb) :
     StatePbOooBounded statePb := by
-  unfold decodeState at hdec
-  split at hdec
-  · injection hdec with hst
-    subst hst
-    exact ⟨(by intro c hc; cases hc), (by intro v hv; cases hv)⟩
+  unfold decodeState at hdec; split at hdec
+  · injection hdec with hst; subst hst; exact ⟨(by intro c hc; cases hc), (by intro v hv; cases hv)⟩
   · dsimp only [spqrDepsWithMac] at hdec
     cases hp : Proto.decodeState st with
     | error _ => simp [hp] at hdec
-    | ok rawSt =>
-      rw [hp] at hdec
-      dsimp only at hdec
-      injection hdec with hst
-      subst hst
-      exact hb rawSt hp
+    | ok rawSt => rw [hp] at hdec; dsimp only at hdec; injection hdec with hst; subst hst; exact hb rawSt hp
 
 theorem chain_new_params (hkdf : HkdfFn) (k : Bytes) (dir : Direction) (params : ChainParamsPB) (c : Chain)
-    (h : Chain.new hkdf k dir params = .ok c) :
-    c.params = params := by
-  unfold Chain.new at h
-  injection h with hc
-  subst hc
-  rfl
+    (h : Chain.new hkdf k dir params = .ok c) : c.params = params := by
+  unfold Chain.new at h; injection h with hc; subst hc; rfl
 
 theorem chainFromVersionNegotiation_params (hkdf : HkdfFn) (vn : VersionNegotiationPB) (c : Chain)
-    (h : chainFromVersionNegotiation hkdf vn = .ok c) :
-    vn.chainParams = some c.params := by
+    (h : chainFromVersionNegotiation hkdf vn = .ok c) : vn.chainParams = some c.params := by
   unfold chainFromVersionNegotiation at h
   cases hd : Direction.fromI32? vn.direction with
   | none => simp [hd, Bind.bind, Except.bind] at h
@@ -205,12 +67,9 @@ theorem chainFromVersionNegotiation_params (hkdf : HkdfFn) (vn : VersionNegotiat
     | none => simp [hd, hp, Bind.bind, Except.bind] at h
     | some params =>
       simp only [hd, hp, Bind.bind, Except.bind] at h
-      have hnew := chain_new_params hkdf vn.authKey dir params c h
-      rw [hnew]
+      rw [chain_new_params hkdf vn.authKey dir params c h]
 
-theorem chain_fromPb_params (pb : ChainPB) (c : Chain)
-    (h : Chain.fromPb pb = .ok c) :
-    pb.params = some c.params := by
+theorem chain_fromPb_params (pb : ChainPB) (c : Chain) (h : Chain.fromPb pb = .ok c) : pb.params = some c.params := by
   unfold Chain.fromPb at h
   cases hd : Direction.fromI32? pb.direction with
   | none => simp [hd, Bind.bind, Except.bind] at h
@@ -220,34 +79,18 @@ theorem chain_fromPb_params (pb : ChainPB) (c : Chain)
     | ok links =>
       cases hp : pb.params with
       | none => simp [hd, hl, hp, Bind.bind, Except.bind] at h
-      | some params =>
-        simp only [hd, hl, hp, Bind.bind, Except.bind] at h
-        injection h with hc
-        subst hc
-        rfl
+      | some params => simp only [hd, hl, hp, Bind.bind, Except.bind] at h; injection h with hc; subst hc; rfl
 
 theorem chain_addEpoch_params (hkdf : HkdfFn) (c0 : Chain) (es : EpochSecret) (c1 : Chain)
-    (h : c0.addEpoch hkdf es = .ok c1) :
-    c1.params = c0.params := by
-  unfold Chain.addEpoch at h
-  split at h
-  · contradiction
-  · split at h
-    · contradiction
-    · injection h with hc
-      subst hc
-      rfl
+    (h : c0.addEpoch hkdf es = .ok c1) : c1.params = c0.params := by
+  unfold Chain.addEpoch at h; split at h; · contradiction
+  · split at h; · contradiction
+    · injection h with hc; subst hc; rfl
 
-@[scoped simp]
-theorem chain_intoPb_params (c : Chain) :
-    c.intoPb.params = some c.params := rfl
+@[scoped simp] theorem chain_intoPb_params (c : Chain) : c.intoPb.params = some c.params := rfl
 
-open CryptoVerification.SpqrV1.Top.StateSize.SymP3
-
-@[scoped simp] theorem pure_bind_except {ε α β : Type} (x : α) (f : α → Except ε β) :
-    (pure x >>= f) = f x := rfl
-@[scoped simp] theorem ok_bind_except {ε α β : Type} (x : α) (f : α → Except ε β) :
-    (Except.ok x >>= f) = f x := rfl
+@[scoped simp] theorem pure_bind_except {ε α β : Type} (x : α) (f : α → Except ε β) : (pure x >>= f) = f x := rfl
+@[scoped simp] theorem ok_bind_except {ε α β : Type} (x : α) (f : α → Except ε β) : (Except.ok x >>= f) = f x := rfl
 @[scoped simp] theorem except_mapError_eq_ok_iff {ε ε' α : Type} {f : ε → ε'}
     {m : Except ε α} {a : α} : m.mapError f = .ok a ↔ m = .ok a := by cases m <;> simp [Except.mapError]
 @[scoped simp] theorem liftSpqrPanic_eq_ok {α : Type} {r : Except SpqrPanic α} {v : α} :
@@ -265,8 +108,7 @@ theorem sum_map_add_const (xs : List Bytes) (c : Nat) :
   induction xs with
   | nil => simp
   | cons x xs ih =>
-    simp only [List.map_cons, List.sum_cons, bytesSum_cons, List.length_cons, Nat.mul_succ, ih]
-    omega
+    simp only [List.map_cons, List.sum_cons, bytesSum_cons, List.length_cons, Nat.mul_succ, ih]; omega
 
 theorem polyEncoder_fromPb_raw_le_weight {pb : PolynomialEncoder} {enc : PolyEncoder}
     (h : PolyEncoder.fromPb (pbToProtoPolyEncoder pb) = .ok (.ok enc)) :
@@ -279,16 +121,12 @@ theorem polyEncoder_fromPb_raw_le_weight {pb : PolynomialEncoder} {enc : PolyEnc
       · rename_i h1 h2 h3
         have hpts : pb.pts.length = 16 := by simpa [pbToProtoPolyEncoder, NUM_POLYS, CHUNK_SIZE, bne_iff_ne] using h3
         have hpolys : pb.polys.length = 0 := by
-          cases hpol : pb.polys with
-          | nil => rfl
-          | cons _ _ => simp [pbToProtoPolyEncoder, hpol] at h2
+          cases hpol : pb.polys with | nil => rfl | cons _ _ => simp [pbToProtoPolyEncoder, hpol] at h2
         simp only [rawPolyEnc, encWeight, sum_map_add_const, hpts, hpolys]; omega
   · split at h
     · rename_i h1 h2
       have hpts : pb.pts.length = 0 := by
-        cases hpt : pb.pts with
-        | nil => rfl
-        | cons _ _ => simp [pbToProtoPolyEncoder, hpt] at h1
+        cases hpt : pb.pts with | nil => rfl | cons _ _ => simp [pbToProtoPolyEncoder, hpt] at h1
       have hpolys : pb.polys.length = 16 := by simpa [pbToProtoPolyEncoder, NUM_POLYS, CHUNK_SIZE, beq_iff_eq] using h2
       simp only [rawPolyEnc, encWeight, sum_map_add_const, hpts, hpolys]; omega
     · simp [pure, Except.pure] at h
@@ -301,16 +139,14 @@ theorem encoderFromPbStateDecode_raw_le_weight {pb? : Option PolynomialEncoder} 
   cases pb? with
   | none => contradiction
   | some pb =>
-    dsimp only [] at h
-    rcases except_bind_eq_ok h with ⟨res, h1, h2⟩
+    dsimp only [] at h; rcases except_bind_eq_ok h with ⟨res, h1, h2⟩
     have h1' := except_mapError_eq_ok_iff.mp (statesResult_ofPanic_eq_ok.mp h1)
     cases res with
     | error _ => contradiction
     | ok enc' =>
       have hinj := Except.ok.inj h2; subst hinj
       have hpb := polyEncoder_fromPb_raw_le_weight h1'
-      simp only [optRaw_some, optEncWeight, optWeight] at hraw ⊢
-      omega
+      simp only [optRaw_some, optEncWeight, optWeight] at hraw ⊢; omega
 
 theorem polyDecoder_fromPb_raw_le_weight {pb : PolynomialDecoder} {dec : PolyDecoder}
     (h : PolyDecoder.fromPb (pbToProtoPolyDecoder pb) = .ok (.ok dec)) :
@@ -329,15 +165,13 @@ theorem decoderFromPbStateDecode_raw_le_weight {pb? : Option PolynomialDecoder} 
   cases pb? with
   | none => contradiction
   | some pb =>
-    dsimp only [] at h
-    rcases except_bind_eq_ok h with ⟨res, h1, h2⟩
+    dsimp only [] at h; rcases except_bind_eq_ok h with ⟨res, h1, h2⟩
     have h1' := except_mapError_eq_ok_iff.mp (statesResult_ofPanic_eq_ok.mp h1)
     cases res with
     | error _ => contradiction
     | ok dec' =>
       have hinj := Except.ok.inj h2; subst hinj
       have hpb := polyDecoder_fromPb_raw_le_weight h1'
-      simp only [optRaw_some, optDecWeight, optWeight] at hraw ⊢
-      omega
+      simp only [optRaw_some, optDecWeight, optWeight] at hraw ⊢; omega
 
 end Symbolic.Swarm.TRREF.GrowthRecvPureB

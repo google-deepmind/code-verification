@@ -46,6 +46,14 @@ open DY.Libsignal.Composed.Refinement.Cli
 open Symbolic.Swarm.CREF
 open Symbolic.Swarm.CREF.Cli
 
+open CryptoGames.CBC (blockToBytesLE)
+open CryptoGames.HKDF (Salt bytesToKey32 deriveMessageKeys hkdf hkdfExtract whisperMessageKeys)
+open CryptoGames.HMAC (keyToBytes32)
+open CryptoGames.Ratchet (chainHmac)
+open CryptoVerification.SessionModel (chainStepN)
+open CryptoVerification.SessionModel.AdvanceAndFrame (step1)
+open DY.Libsignal.TripleRatchet.Refinement (clamp)
+
 theorem ofFn_getD_toList_32 {l : HwBytes} (hl : l.length = 32) :
     (List.Vector.ofFn (n := 32) (fun i => l.getD i.val 0#8)).toList = l := by
   rw [List.Vector.toList_ofFn]
@@ -56,8 +64,7 @@ theorem ofFn_getD_toList_32 {l : HwBytes} (hl : l.length = 32) :
     dsimp only
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj2, Option.getD_some]
 
-theorem vector32_eq_ofFn_getD {v : List.Vector (BitVec 8) 32} {l : HwBytes}
-    (h : v.toList = l) :
+theorem vector32_eq_ofFn_getD {v : List.Vector (BitVec 8) 32} {l : HwBytes} (h : v.toList = l) :
     v = List.Vector.ofFn (fun i => l.getD i.val 0#8) := by
   apply List.Vector.eq
   have hl : l.length = 32 := h ▸ v.2
@@ -72,17 +79,15 @@ theorem clampScalar_idem (v : List.Vector (BitVec 8) 32) :
 
 theorem clampScalar_ofFn_clamp_toList {b : HwBytes} (hb : b.length = 32) :
     (Ratchet.clampScalar (List.Vector.ofFn (n := 32) (fun i =>
-      (DY.Libsignal.TripleRatchet.Refinement.clamp b).getD i.val 0#8))).toList =
-    DY.Libsignal.TripleRatchet.Refinement.clamp b := by
-  have hcl : (DY.Libsignal.TripleRatchet.Refinement.clamp b).length = 32 := by
-    simp [DY.Libsignal.TripleRatchet.Refinement.clamp, hb]
-  rw [Proofs.libsignal.RngG.CliPure.DecCrypto.clampScalar_toList_eq_clamp_toList,
-    ofFn_getD_toList_32 hcl,
+      (clamp b).getD i.val 0#8))).toList =
+    clamp b := by
+  have hcl : (clamp b).length = 32 := by
+    simp [clamp, hb]
+  rw [Proofs.libsignal.RngG.CliPure.DecCrypto.clampScalar_toList_eq_clamp_toList, ofFn_getD_toList_32 hcl,
     DY.Libsignal.TripleRatchet.Refinement.clamp_clamp]
 
 theorem setReceiverChainKey_senderChain {their : PublicKey} {ck : ChainKey}
-    {r_in r_out : RatchetState}
-    (h : Mut.exec (RatchetState.setReceiverChainKey their ck) r_in = (.ok (), r_out)) :
+    {r_in r_out : RatchetState} (h : Mut.exec (RatchetState.setReceiverChainKey their ck) r_in = (.ok (), r_out)) :
     r_out.senderChain = r_in.senderChain := by
   unfold RatchetState.setReceiverChainKey at h
   rw [mut_exec_bind, mut_exec_get] at h
@@ -99,8 +104,7 @@ theorem setReceiverChainKey_senderChain {their : PublicKey} {ck : ChainKey}
       rw [← hr]
 
 theorem storeSkippedKey_senderChain {their : PublicKey} {mkg : MessageKeyGenerator}
-    {r_in r_out : RatchetState}
-    (h : Mut.exec (RatchetState.storeSkippedKey their mkg) r_in = (.ok (), r_out)) :
+    {r_in r_out : RatchetState} (h : Mut.exec (RatchetState.storeSkippedKey their mkg) r_in = (.ok (), r_out)) :
     r_out.senderChain = r_in.senderChain := by
   unfold RatchetState.storeSkippedKey at h
   rw [mut_exec_bind, mut_exec_get] at h
@@ -115,12 +119,10 @@ theorem storeSkippedKey_senderChain {their : PublicKey} {mkg : MessageKeyGenerat
       rw [hrc, mut_exec_set] at h
       injection h with _ hr; rw [← hr]
 
-theorem advanceChain_ok_inv_ck_and_senderChain
-    (F : ShaCompress) (their : PublicKey) (target : BitVec 32) :
-    ∀ (steps : Nat) (ck ck_out : ChainKey) (r_in r_out : RatchetState),
-      ck.index.toNat + steps = target.toNat →
+theorem advanceChain_ok_inv_ck_and_senderChain (F : ShaCompress) (their : PublicKey) (target : BitVec 32) :
+    ∀ (steps : Nat) (ck ck_out : ChainKey) (r_in r_out : RatchetState), ck.index.toNat + steps = target.toNat →
       Mut.exec (RatchetState.advanceChain F their target steps ck) r_in = (.ok ck_out, r_out) →
-      ck_out = CryptoVerification.SessionModel.chainStepN F steps ck ∧
+      ck_out = chainStepN F steps ck ∧
       r_out.senderChain = r_in.senderChain
   | 0, ck, ck_out, r_in, r_out, _, h => by
     unfold RatchetState.advanceChain at h
@@ -143,8 +145,7 @@ theorem advanceChain_ok_inv_ck_and_senderChain
       rcases hn1 : ck.nextChainKey F with e2 | ck1
       · rw [hn1] at h; cases h
       · rw [hn1] at h; dsimp only at h
-        have hstep1 : ck1 = CryptoVerification.SessionModel.AdvanceAndFrame.step1 F ck ∧
-            ck1.index.toNat = ck.index.toNat + 1 := by
+        have hstep1 : ck1 = step1 F ck ∧ ck1.index.toNat = ck.index.toNat + 1 := by
           unfold ChainKey.nextChainKey at hn1
           split at hn1
           · cases hn1
@@ -168,12 +169,10 @@ theorem advanceChain_ok_inv_ck_and_senderChain
 theorem consumeMessageKey_index_zero_ok_inv
     {F : ShaCompress} {their : PublicKey} {ck : ChainKey}
     {counter : BitVec 32} {msgType : MessageType}
-    {r1 r2 : RatchetState} {mkGen : MessageKeyGenerator}
-    (hidx : ck.index = 0)
-    (hok : Mut.exec (RatchetState.consumeMessageKey F their ck counter msgType) r1 =
-      (.ok mkGen, r2)) :
+    {r1 r2 : RatchetState} {mkGen : MessageKeyGenerator} (hidx : ck.index = 0)
+    (hok : Mut.exec (RatchetState.consumeMessageKey F their ck counter msgType) r1 = (.ok mkGen, r2)) :
     counter.toNat ≤ r1.maxForwardJumps ∧
-    mkGen = (CryptoVerification.SessionModel.chainStepN F counter.toNat ck).messageKeys F ∧
+    mkGen = (chainStepN F counter.toNat ck).messageKeys F ∧
     r2.senderChain = r1.senderChain := by
   rcases Proofs.libsignal.RngG.CliPure.DecCrypto.consumeMessageKey_ok_inv hok with
     ⟨hlt, _⟩ | ⟨_, hle, ck_adv, _ck_next, r_adv, hadv, _hnext, hset, hmk⟩
@@ -186,19 +185,16 @@ theorem consumeMessageKey_index_zero_ok_inv
       advanceChain_ok_inv_ck_and_senderChain F their counter counter.toNat ck ck_adv r1 r_adv
         (by simp [hidx]) hadv
     have hsc_set := setReceiverChainKey_senderChain hset
-    exact ⟨hle, hmk.trans (congrArg (fun c => ChainKey.messageKeys F c) hck_adv),
-      hsc_set.trans hsc_adv⟩
+    exact ⟨hle, hmk.trans (congrArg (fun c => ChainKey.messageKeys F c) hck_adv), hsc_set.trans hsc_adv⟩
 
 /-- On a freshly initialized `RatchetState` (`r0.receiverChains = []`), `ensureReceiverChain`
 must execute `dhRatchetStep`, preserving `maxForwardJumps` and replacing `senderChain` with a
 freshly generated clamped key pair. -/
 theorem ensureReceiverChain_nil_ok_inv
     {C : Crypto} {their : PublicKey} {coins : BitVec 256}
-    {r0 r1 : RatchetState} {ck : ChainKey}
-    (hr0 : r0.receiverChains = [])
+    {r0 r1 : RatchetState} {ck : ChainKey} (hr0 : r0.receiverChains = [])
     (hok : Mut.exec (RatchetState.ensureReceiverChain C their coins) r0 = (.ok ck, r1)) :
-    ∃ (sc : SenderChain) (newRootKey : BitVec 256),
-      r0.senderChain = some sc ∧
+    ∃ (sc : SenderChain) (newRootKey : BitVec 256), r0.senderChain = some sc ∧
       rootCreateChain C r0.rootKey their sc.ratchetKey.privateKey = .ok (newRootKey, ck) ∧
       ck.index = 0 ∧
       r1.maxForwardJumps = r0.maxForwardJumps ∧
@@ -227,15 +223,13 @@ theorem ensureReceiverChain_nil_ok_inv
 theorem spqrV1WithMac_recv_spqrInitB_ok_pqRatchet_ne_nil
     {F : ShaCompress} {K : CryptoVerification.LibsignalSpqrV1.MlKem}
     {mac : Symbolic.Swarm.SHARED.HookAuth.HmacFn}
-    {pqr pqRatchet st' : HwBytes} {salt : CryptoGames.HKDF.Salt}
-    (hpqr : pqr.length = 32)
+    {pqr pqRatchet st' : HwBytes} {salt : Salt} (hpqr : pqr.length = 32)
     (hok : (Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac F K mac).recv
       (Symbolic.Swarm.SHARED.SpqrBytes.spqrInitB F K mac pqr [1#8]) pqRatchet =
       .ok (st', salt)) :
     pqRatchet ≠ [] := by
   rintro rfl
-  unfold Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac
-    CryptoVerification.LibsignalSpqrV1.toSpqrModel
+  unfold Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac CryptoVerification.LibsignalSpqrV1.toSpqrModel
     CryptoVerification.LibsignalSpqrV1.recv at hok
   dsimp only at hok
   have hpre : CryptoVerification.LibsignalSpqrV1.msgPreamble [] =
@@ -258,39 +252,30 @@ private theorem nck_length_hmacWith (F : ShaCompress) (k m : HwBytes) :
 private theorem hmacWith_eq_byteSpecs (F : ShaCompress) (k m : HwBytes) :
     CryptoGames.HMAC.hmacWith F k m = ByteSpecs.hmacWith F k m := rfl
 
-theorem generateKeys_salt_eq_bytes
-    (F : ShaCompress) (mkg : MessageKeyGenerator) (pqrKey : CryptoGames.HKDF.Salt) :
-    let prk := CryptoGames.HKDF.hkdfExtract F pqrKey mkg.seed
+theorem generateKeys_salt_eq_bytes (F : ShaCompress) (mkg : MessageKeyGenerator) (pqrKey : Salt) :
+    let prk := hkdfExtract F pqrKey mkg.seed
     let mk := mkg.generateKeys F pqrKey
-    let t1 := CryptoGames.HMAC.hmacWith F prk
-      ([] ++ CryptoGames.HKDF.whisperMessageKeys ++ [1#8])
-    let t2 := CryptoGames.HMAC.hmacWith F prk
-      (t1 ++ CryptoGames.HKDF.whisperMessageKeys ++ [2#8])
-    let t3 := CryptoGames.HMAC.hmacWith F prk
-      (t2 ++ CryptoGames.HKDF.whisperMessageKeys ++ [3#8])
-    CryptoGames.HMAC.keyToBytes32 mk.cipherKey = t1 ∧
-    CryptoGames.HMAC.keyToBytes32 mk.macKey = t2 ∧
-    CryptoGames.CBC.blockToBytesLE mk.iv = t3.take 16 ∧
-    mk.macKey = CryptoGames.HKDF.bytesToKey32 t2 := by
+    let t1 := CryptoGames.HMAC.hmacWith F prk ([] ++ whisperMessageKeys ++ [1#8])
+    let t2 := CryptoGames.HMAC.hmacWith F prk (t1 ++ whisperMessageKeys ++ [2#8])
+    let t3 := CryptoGames.HMAC.hmacWith F prk (t2 ++ whisperMessageKeys ++ [3#8])
+    keyToBytes32 mk.cipherKey = t1 ∧
+    keyToBytes32 mk.macKey = t2 ∧
+    blockToBytesLE mk.iv = t3.take 16 ∧
+    mk.macKey = bytesToKey32 t2 := by
   intro prk mk t1 t2 t3
   have hnck : ∀ k m, (CryptoGames.HMAC.hmacWith F k m).length = 32 := nck_length_hmacWith F
   have ht1 : t1.length = 32 := hnck _ _
   have ht2 : t2.length = 32 := hnck _ _
-  have h80 : CryptoGames.HKDF.hkdfExpand F prk CryptoGames.HKDF.whisperMessageKeys 80 =
-      t1 ++ t2 ++ t3.take 16 := by
+  have h80 : CryptoGames.HKDF.hkdfExpand F prk whisperMessageKeys 80 = t1 ++ t2 ++ t3.take 16 := by
     dsimp only [CryptoGames.HKDF.hkdfExpand]
     have h3 : (80 + 31) / 32 = 3 := rfl
-    have hblocks :
-        (CryptoGames.HKDF.hkdfBlocks F prk CryptoGames.HKDF.whisperMessageKeys 3).flatten =
-          (t1 ++ t2) ++ t3 := by
+    have hblocks : (CryptoGames.HKDF.hkdfBlocks F prk whisperMessageKeys 3).flatten = (t1 ++ t2) ++ t3 := by
       simp [CryptoGames.HKDF.hkdfBlocks, t1, t2, t3, List.append_assoc]
     have hlen12 : (t1 ++ t2).length = 64 := by simp [ht1, ht2]
     rw [h3, hblocks, List.take_append, List.take_of_length_le (by omega), hlen12]
-  have hmk_def : mk = ⟨(CryptoGames.HKDF.deriveMessageKeys F pqrKey mkg.seed).1.1,
-      (CryptoGames.HKDF.deriveMessageKeys F pqrKey mkg.seed).2,
-      (CryptoGames.HKDF.deriveMessageKeys F pqrKey mkg.seed).1.2, mkg.counter⟩ := rfl
-  have hokm : CryptoGames.HKDF.hkdf F pqrKey mkg.seed CryptoGames.HKDF.whisperMessageKeys 80 =
-      t1 ++ t2 ++ t3.take 16 := h80
+  have hmk_def : mk = ⟨(deriveMessageKeys F pqrKey mkg.seed).1.1, (deriveMessageKeys F pqrKey mkg.seed).2,
+      (deriveMessageKeys F pqrKey mkg.seed).1.2, mkg.counter⟩ := rfl
+  have hokm : hkdf F pqrKey mkg.seed whisperMessageKeys 80 = t1 ++ t2 ++ t3.take 16 := h80
   have hc_take : (t1 ++ t2 ++ t3.take 16).take 32 = t1 := by
     rw [List.append_assoc, List.take_left' ht1]
   have hm_take : ((t1 ++ t2 ++ t3.take 16).drop 32).take 32 = t2 := by
@@ -298,12 +283,12 @@ theorem generateKeys_salt_eq_bytes
   have hiv_take : ((t1 ++ t2 ++ t3.take 16).drop 64).take 16 = t3.take 16 := by
     have h12 : (t1 ++ t2).length = 64 := by simp [ht1, ht2]
     rw [← h12, List.drop_left, List.take_take, Nat.min_self]
-  have hc_key : mk.cipherKey = CryptoGames.HKDF.bytesToKey32 t1 := by
-    rw [hmk_def]; dsimp only [CryptoGames.HKDF.deriveMessageKeys]; rw [hokm, hc_take]
-  have hm_key : mk.macKey = CryptoGames.HKDF.bytesToKey32 t2 := by
-    rw [hmk_def]; dsimp only [CryptoGames.HKDF.deriveMessageKeys]; rw [hokm, hm_take]
+  have hc_key : mk.cipherKey = bytesToKey32 t1 := by
+    rw [hmk_def]; dsimp only [deriveMessageKeys]; rw [hokm, hc_take]
+  have hm_key : mk.macKey = bytesToKey32 t2 := by
+    rw [hmk_def]; dsimp only [deriveMessageKeys]; rw [hokm, hm_take]
   have hiv_blk : mk.iv = CryptoGames.CBC.bytesToBlock (t3.take 16) := by
-    rw [hmk_def]; dsimp only [CryptoGames.HKDF.deriveMessageKeys]; rw [hokm, hiv_take]
+    rw [hmk_def]; dsimp only [deriveMessageKeys]; rw [hokm, hiv_take]
   have ht3_len : (t3.take 16).length = 16 := by
     have ht3 : t3.length = 32 := hnck _ _
     simp [ht3]
@@ -312,63 +297,47 @@ theorem generateKeys_salt_eq_bytes
   · rw [hm_key, Proofs.libsignal.RngG.CliPure.DecCrypto.keyToBytes32_bytesToKey32_of_length_eq_32 t2 ht2]
   · rw [hiv_blk, Proofs.libsignal.RngG.CliPure.DecCrypto.blockToBytesLE_bytesToBlock_of_length_eq_16 _ ht3_len]
 
-theorem generateKeys_eq_trMsgKeys_of_prk
-    (F : ShaCompress) (mkg : MessageKeyGenerator) (pqrKey : CryptoGames.HKDF.Salt)
-    (salt seed : HwBytes)
-    (hprk : CryptoGames.HKDF.hkdfExtract F pqrKey mkg.seed =
-      CryptoGames.HMAC.hmacWith F salt seed) :
+theorem generateKeys_eq_trMsgKeys_of_prk (F : ShaCompress) (mkg : MessageKeyGenerator) (pqrKey : Salt)
+    (salt seed : HwBytes) (hprk : hkdfExtract F pqrKey mkg.seed = CryptoGames.HMAC.hmacWith F salt seed) :
     let mk := mkg.generateKeys F pqrKey
-    CryptoGames.HMAC.keyToBytes32 mk.cipherKey = TR.trCipherKeyBytes F salt seed ∧
-    CryptoGames.HMAC.keyToBytes32 mk.macKey = TR.trMacKeyBytes F salt seed ∧
-    CryptoGames.CBC.blockToBytesLE mk.iv = (TR.trIvBytes F salt seed).take 16 ∧
-    mk.macKey = CryptoGames.HKDF.bytesToKey32 (TR.trMacKeyBytes F salt seed) := by
+    keyToBytes32 mk.cipherKey = TR.trCipherKeyBytes F salt seed ∧
+    keyToBytes32 mk.macKey = TR.trMacKeyBytes F salt seed ∧
+    blockToBytesLE mk.iv = (TR.trIvBytes F salt seed).take 16 ∧
+    mk.macKey = bytesToKey32 (TR.trMacKeyBytes F salt seed) := by
   obtain ⟨hc, hm, hiv, hm_key⟩ := generateKeys_salt_eq_bytes F mkg pqrKey
-  have hinfo : CryptoGames.HKDF.whisperMessageKeys = TR.whisperMessageKeysBytes := rfl
+  have hinfo : whisperMessageKeys = TR.whisperMessageKeysBytes := rfl
   dsimp only at hc hm hiv hm_key ⊢
   rw [hprk, hinfo] at hc hm hiv hm_key
-  simp only [hmacWith_eq_byteSpecs, List.nil_append, List.append_assoc] at hc hm hiv hm_key
+  simp only [List.nil_append, List.append_assoc] at hc hm hiv hm_key
   refine ⟨?_, ?_, ?_, ?_⟩
   · simpa [TR.trCipherKeyBytes, TR.hkdfBlock1Bytes, List.append_assoc] using hc
   · simpa [TR.trMacKeyBytes, TR.hkdfBlock2Bytes, TR.hkdfBlock1Bytes, List.append_assoc] using hm
-  · simpa [TR.trIvBytes, TR.hkdfBlock3Bytes, TR.hkdfBlock2Bytes, TR.hkdfBlock1Bytes,
-      List.append_assoc] using hiv
+  · simpa [TR.trIvBytes, TR.hkdfBlock3Bytes, TR.hkdfBlock2Bytes, TR.hkdfBlock1Bytes, List.append_assoc] using hiv
   · simpa [TR.trMacKeyBytes, TR.hkdfBlock2Bytes, TR.hkdfBlock1Bytes, List.append_assoc] using hm_key
 
-theorem chainStepN_key_eq_chainKeyAtBytes
-    (F : ShaCompress) :
-    ∀ (n : Nat) (ck0 : HwBytes) (idx : BitVec 32),
+theorem chainStepN_key_eq_chainKeyAtBytes (F : ShaCompress) : ∀ (n : Nat) (ck0 : HwBytes) (idx : BitVec 32),
       ck0.length = 32 →
-      (CryptoVerification.SessionModel.chainStepN F n
-        ⟨CryptoGames.HKDF.bytesToKey32 ck0, idx⟩).key =
-        CryptoGames.HKDF.bytesToKey32 (TR.chainKeyAtBytes F ck0 n) ∧
+      (chainStepN F n ⟨bytesToKey32 ck0, idx⟩).key = bytesToKey32 (TR.chainKeyAtBytes F ck0 n) ∧
       (TR.chainKeyAtBytes F ck0 n).length = 32
   | 0, ck0, _idx, hlen => ⟨rfl, hlen⟩
   | n + 1, ck0, idx, hlen => by
-    have hstep :
-        CryptoGames.Ratchet.chainHmac F (CryptoGames.HKDF.bytesToKey32 ck0)
-          CryptoGames.Ratchet.chainKeySeed =
+    have hstep : chainHmac F (bytesToKey32 ck0) CryptoGames.Ratchet.chainKeySeed =
           ByteSpecs.hmacWith F ck0 [0x02#8] := by
-      unfold CryptoGames.Ratchet.chainHmac CryptoGames.Ratchet.chainKeySeed
+      unfold chainHmac CryptoGames.Ratchet.chainKeySeed
       rw [Proofs.libsignal.RngG.CliPure.DecCrypto.keyToBytes32_bytesToKey32_of_length_eq_32 ck0 hlen]
       rfl
-    have hlen1 : (ByteSpecs.hmacWith F ck0 [0x02#8]).length = 32 :=
-      TR.length_hmacWith F _ _
-    simp only [CryptoVerification.SessionModel.chainStepN, TR.chainKeyAtBytes]
-    change (CryptoVerification.SessionModel.chainStepN F n
-      (CryptoVerification.SessionModel.AdvanceAndFrame.step1 F
-        ⟨CryptoGames.HKDF.bytesToKey32 ck0, idx⟩)).key = _ ∧ _
-    unfold CryptoVerification.SessionModel.AdvanceAndFrame.step1
+    have hlen1 : (ByteSpecs.hmacWith F ck0 [0x02#8]).length = 32 := TR.length_hmacWith F _ _
+    simp only [chainStepN, TR.chainKeyAtBytes]
+    change (chainStepN F n (step1 F ⟨bytesToKey32 ck0, idx⟩)).key = _ ∧ _
+    unfold step1
     rw [hstep]
     exact chainStepN_key_eq_chainKeyAtBytes F n _ (idx + 1) hlen1
 
 theorem chainStepN_messageKeys_seed_eq_recvSeedBytes
     (F : ShaCompress) (n : Nat) (ck0 : HwBytes) (idx : BitVec 32) (hlen : ck0.length = 32) :
-    ((CryptoVerification.SessionModel.chainStepN F n
-      ⟨CryptoGames.HKDF.bytesToKey32 ck0, idx⟩).messageKeys F).seed =
-      TR.recvSeedBytes F ck0 n := by
+    ((chainStepN F n ⟨bytesToKey32 ck0, idx⟩).messageKeys F).seed = TR.recvSeedBytes F ck0 n := by
   obtain ⟨hkey, hlen_n⟩ := chainStepN_key_eq_chainKeyAtBytes F n ck0 idx hlen
-  unfold ChainKey.messageKeys CryptoGames.Ratchet.chainHmac CryptoGames.Ratchet.messageKeySeed
-    TR.recvSeedBytes
+  unfold ChainKey.messageKeys chainHmac CryptoGames.Ratchet.messageKeySeed TR.recvSeedBytes
   dsimp only
   rw [hkey, Proofs.libsignal.RngG.CliPure.DecCrypto.keyToBytes32_bytesToKey32_of_length_eq_32 _ hlen_n]
   rfl
@@ -376,27 +345,19 @@ theorem chainStepN_messageKeys_seed_eq_recvSeedBytes
 /-- Inverts `rootCreateChain` on 32-byte keys, proving `their.bytes` is not low-order and
 `ck` equals `(bytesToKey32 (TR.createChainKeyBytes interp rk their.bytes.toList ourSk), 0)`. -/
 theorem rootCreateChain_ok_bytes_and_not_lowOrder
-    {interp : ExternInterpretation}
-    (hExt : ExternContractsHoldCli interp)
+    {interp : ExternInterpretation} (hExt : ExternContractsHoldCli interp)
     {rk ourSk : HwBytes} {newRk : BitVec 256}
-    {their : PublicKey} {our : PrivateKey} {ck : ChainKey}
-    (hrk : rk.length = 32) (hourSk : ourSk.length = 32)
-    (hcl : (Ratchet.clampScalar our.bytes).toList =
-      DY.Libsignal.TripleRatchet.Refinement.clamp ourSk)
-    (hok : rootCreateChain (Proofs.libsignal.Hooks2.cryptoOf' interp)
-      (CryptoGames.HKDF.bytesToKey32 rk) their our = .ok (newRk, ck)) :
+    {their : PublicKey} {our : PrivateKey} {ck : ChainKey} (hrk : rk.length = 32) (hourSk : ourSk.length = 32)
+    (hcl : (Ratchet.clampScalar our.bytes).toList = clamp ourSk)
+    (hok : rootCreateChain (Proofs.libsignal.Hooks2.cryptoOf' interp) (bytesToKey32 rk) their our = .ok (newRk, ck)) :
     DY.X25519.isLowOrderKey (their.bytes.toList.map BitVec.toNat) = false ∧
-    ck = ⟨CryptoGames.HKDF.bytesToKey32
-      (TR.createChainKeyBytes interp rk their.bytes.toList ourSk), 0⟩ ∧
+    ck = ⟨bytesToKey32 (TR.createChainKeyBytes interp rk their.bytes.toList ourSk), 0⟩ ∧
     (TR.createChainKeyBytes interp rk their.bytes.toList ourSk).length = 32 := by
-  have hcl_len : (DY.Libsignal.TripleRatchet.Refinement.clamp ourSk).length = 32 := by
-    simp [DY.Libsignal.TripleRatchet.Refinement.clamp, hourSk]
+  have hcl_len : (clamp ourSk).length = 32 := by
+    simp [clamp, hourSk]
   have htheir_len : their.bytes.toList.length = 32 := their.bytes.2
-  have hag_len : (TR.dhAgreeBytes interp ourSk their.bytes.toList).length = 32 :=
-    hExt.1.x25519_agreement_length _ _
-  have hX_toList :
-      ((Proofs.libsignal.Hooks2.cryptoOf' interp).X (Ratchet.clampScalar our.bytes)
-        their.bytes).toList =
+  have hag_len : (TR.dhAgreeBytes interp ourSk their.bytes.toList).length = 32 := hExt.1.x25519_agreement_length _ _
+  have hX_toList : ((Proofs.libsignal.Hooks2.cryptoOf' interp).X (Ratchet.clampScalar our.bytes) their.bytes).toList =
         TR.dhAgreeBytes interp ourSk their.bytes.toList := by
     unfold Proofs.libsignal.Hooks2.cryptoOf' TR.dhAgreeBytes
     dsimp only
@@ -406,8 +367,7 @@ theorem rootCreateChain_ok_bytes_and_not_lowOrder
     cases hl : DY.X25519.isLowOrderKey (their.bytes.toList.map BitVec.toNat)
     · rfl
     · exfalso
-      have hz := (hExt.1.x25519_agreement_zero_iff_low_order
-        (DY.Libsignal.TripleRatchet.Refinement.clamp ourSk) their.bytes.toList
+      have hz := (hExt.1.x25519_agreement_zero_iff_low_order (clamp ourSk) their.bytes.toList
         hcl_len htheir_len).mpr hl
       have hz' : ((Proofs.libsignal.Hooks2.cryptoOf' interp).X (Ratchet.clampScalar our.bytes)
           their.bytes).toList = List.replicate 32 0#8 := by
@@ -416,8 +376,7 @@ theorem rootCreateChain_ok_bytes_and_not_lowOrder
       cases hok
   unfold rootCreateChain Ratchet.createChain Ratchet.rootKdf at hok
   dsimp only at hok
-  by_cases hzero :
-      ((Proofs.libsignal.Hooks2.cryptoOf' interp).X (Ratchet.clampScalar our.bytes)
+  by_cases hzero : ((Proofs.libsignal.Hooks2.cryptoOf' interp).X (Ratchet.clampScalar our.bytes)
         their.bytes).toList = List.replicate 32 0#8
   · simp [hzero] at hok
   · simp only [hzero, ↓reduceIte] at hok
@@ -425,38 +384,29 @@ theorem rootCreateChain_ok_bytes_and_not_lowOrder
     obtain ⟨_, hck⟩ := Prod.mk.inj hpair
     rw [← hck]
     let F := sha256CompressFunction interp
-    have hsalt : CryptoGames.HKDF.hkdfExtract F
-        (Ratchet.rootSalt (CryptoGames.HKDF.bytesToKey32 rk))
-        ((Proofs.libsignal.Hooks2.cryptoOf' interp).X (Ratchet.clampScalar our.bytes)
-          their.bytes).toList =
+    have hsalt : hkdfExtract F (Ratchet.rootSalt (bytesToKey32 rk))
+        ((Proofs.libsignal.Hooks2.cryptoOf' interp).X (Ratchet.clampScalar our.bytes) their.bytes).toList =
         CryptoGames.HMAC.hmacWith F rk (TR.dhAgreeBytes interp ourSk their.bytes.toList) := by
-      have hrs : (Ratchet.rootSalt (CryptoGames.HKDF.bytesToKey32 rk)).map List.Vector.toList =
-          some (CryptoGames.HMAC.keyToBytes32 (CryptoGames.HKDF.bytesToKey32 rk)) := rfl
-      unfold CryptoGames.HKDF.hkdfExtract
+      have hrs : (Ratchet.rootSalt (bytesToKey32 rk)).map List.Vector.toList =
+          some (keyToBytes32 (bytesToKey32 rk)) := rfl
+      unfold hkdfExtract
       rw [hrs, Option.getD_some,
         Proofs.libsignal.RngG.CliPure.DecCrypto.keyToBytes32_bytesToKey32_of_length_eq_32 rk hrk,
         hX_toList]
-    have h64 := Proofs.libsignal.RngG.CliPure.DecCrypto.hkdf_64_whisperRatchet F
-      (Ratchet.rootSalt (CryptoGames.HKDF.bytesToKey32 rk))
-      ((Proofs.libsignal.Hooks2.cryptoOf' interp).X (Ratchet.clampScalar our.bytes)
-        their.bytes).toList
+    have h64 := Proofs.libsignal.RngG.CliPure.DecCrypto.hkdf_64_whisperRatchet F (Ratchet.rootSalt (bytesToKey32 rk))
+      ((Proofs.libsignal.Hooks2.cryptoOf' interp).X (Ratchet.clampScalar our.bytes) their.bytes).toList
     have hwr : Ratchet.whisperRatchetInfo = TR.whisperRatchetBytes := rfl
-    have hck_bytes :
-        ((CryptoGames.HKDF.hkdf F
-          (Ratchet.rootSalt (CryptoGames.HKDF.bytesToKey32 rk))
+    have hck_bytes : ((hkdf F (Ratchet.rootSalt (bytesToKey32 rk))
           ((Proofs.libsignal.Hooks2.cryptoOf' interp).X (Ratchet.clampScalar our.bytes)
             their.bytes).toList Ratchet.whisperRatchetInfo 64).drop 32).take 32 =
         TR.createChainKeyBytes interp rk their.bytes.toList ourSk := by
       rw [h64.2.2]
       unfold TR.createChainKeyBytes TR.hkdfBlock2Bytes TR.hkdfBlock1Bytes
       rw [hsalt, hwr]
-      simp [hmacWith_eq_byteSpecs, List.append_assoc, F]
-    have hcc_len : (TR.createChainKeyBytes interp rk their.bytes.toList ourSk).length = 32 :=
-      TR.length_hmacWith _ _ _
+      simp [List.append_assoc, F]
+    have hcc_len : (TR.createChainKeyBytes interp rk their.bytes.toList ourSk).length = 32 := TR.length_hmacWith _ _ _
     refine ⟨hlow, ?_, hcc_len⟩
-    change ChainKey.mk (CryptoGames.HKDF.bytesToKey32
-        (((CryptoGames.HKDF.hkdf F
-          (Ratchet.rootSalt (CryptoGames.HKDF.bytesToKey32 rk))
+    change ChainKey.mk (bytesToKey32 (((hkdf F (Ratchet.rootSalt (bytesToKey32 rk))
           ((Proofs.libsignal.Hooks2.cryptoOf' interp).X (Ratchet.clampScalar our.bytes)
             their.bytes).toList Ratchet.whisperRatchetInfo 64).drop 32).take 32)) 0 = _
     rw [hck_bytes]
@@ -467,8 +417,7 @@ into its DH-ratchet `rootCreateChain`, `chainStepN` message key generator, SPQR 
 theorem tryDecryptWithStateW_nil_unpack
     {interp : ExternInterpretation}
     {expected : Option HwBytes} {msg : SignalMessage} {msgType : MessageType}
-    {coins : BitVec 256} {st0 st' : SessionState HwBytes} {pt : HwBytes}
-    (hr0 : st0.receiverChains = [])
+    {coins : BitVec 256} {st0 st' : SessionState HwBytes} {pt : HwBytes} (hr0 : st0.receiverChains = [])
     (hok : Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW
       (Proofs.libsignal.Hooks2.cryptoOf' interp) (Proofs.libsignal.SR.interpW interp)
       (Symbolic.Swarm.CREF.Cli.pureSpqrOf interp) expected msg msgType coins) st0 =
@@ -478,7 +427,7 @@ theorem tryDecryptWithStateW_nil_unpack
       Ratchet.clampScalar sc1.ratchetKey.privateKey.bytes = sc1.ratchetKey.privateKey.bytes) ∧
     msg.counter.toNat ≤ DY.Libsignal.TripleRatchet.maxForwardJumps ∧
     ∃ (remIk : IdentityKey) (sc0 : SenderChain) (newRk : BitVec 256) (ck : ChainKey)
-      (newPqrState : HwBytes) (pqrKey : CryptoGames.HKDF.Salt),
+      (newPqrState : HwBytes) (pqrKey : Salt),
       st0.remoteIdentity = some remIk ∧
       st0.senderChain = some sc0 ∧
       rootCreateChain (Proofs.libsignal.Hooks2.cryptoOf' interp) st0.rootKey
@@ -486,18 +435,15 @@ theorem tryDecryptWithStateW_nil_unpack
       (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interp).recv st0.pqRatchetState msg.pqRatchet =
         .ok (newPqrState, pqrKey) ∧
       let F := sha256CompressFunction interp
-      let mkGen := (CryptoVerification.SessionModel.chainStepN F msg.counter.toNat ck).messageKeys F
+      let mkGen := (chainStepN F msg.counter.toNat ck).messageKeys F
       let mks := mkGen.generateKeys F pqrKey
       msg.verifyMac F remIk st0.localIdentity mks.macKey = true ∧
-      interp aesCbcDecryptSymbol
-        [msg.ciphertext, CryptoGames.HMAC.keyToBytes32 mks.cipherKey,
-         CryptoGames.CBC.blockToBytesLE mks.iv] = some pt := by
+      interp aesCbcDecryptSymbol [msg.ciphertext, keyToBytes32 mks.cipherKey, blockToBytesLE mks.iv] = some pt := by
   obtain ⟨remIk, tr_out, hrem, htr, hst'⟩ :=
     Proofs.libsignal.RngG.CliPure.DecCrypto.tryDecryptWithStateW_interpW_ok_inv hok
   obtain ⟨ck, r1, r2, mkGen, newPqrState, pqrKey, hens, hcmk, hspqr, hmac_addr, hdec, htr_out⟩ :=
     Proofs.libsignal.RngG.CliPure.DecCrypto.tripleRatchet_decryptW_interpW_ok_inv htr
-  obtain ⟨sc0, newRk, hsc0, hrc1, hidx0, hmfj, hr1_cl⟩ :=
-    ensureReceiverChain_nil_ok_inv hr0 hens
+  obtain ⟨sc0, newRk, hsc0, hrc1, hidx0, hmfj, hr1_cl⟩ := ensureReceiverChain_nil_ok_inv hr0 hens
   obtain ⟨hctr_le, hmkGen, hr2_sc⟩ := consumeMessageKey_index_zero_ok_inv hidx0 hcmk
   have hF_eq : (Proofs.libsignal.Hooks2.cryptoOf' interp).F = sha256CompressFunction interp := rfl
   rw [hF_eq] at hmkGen hdec

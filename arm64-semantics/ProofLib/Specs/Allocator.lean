@@ -27,7 +27,7 @@ public import ProofLib.Logic
 
 public section
 
-namespace Carbon.Specs
+namespace AtomSep.Specs
 
 /-! ## Standalone AAPCS64 Allocator `AbiSpec` Contracts -/
 
@@ -270,6 +270,6 @@ theorem reclaim_vec_prefix (a : AllocIface) {ptr : BitVec 64} {bs : List (BitVec
 
 end AllocIface
 
-end Carbon.Specs
+end AtomSep.Specs
 
 end

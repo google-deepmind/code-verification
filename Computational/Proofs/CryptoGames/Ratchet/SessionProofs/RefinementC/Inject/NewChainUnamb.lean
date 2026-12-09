@@ -19,7 +19,7 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject
 /-!
 # Unambiguous new-chain inject step
 
-Proves `closeByStateC_inject_newChain_unamb`, closing the inject step when a new ratchet key is
+Proves `closeByStateCK_inject_newChain_unamb`, closing the inject step when a new ratchet key is
 unambiguously outside the prekey collision case.
 -/
 
@@ -43,7 +43,7 @@ variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inha
   [SampleableType PQC] {ℓ : ℕ}
 
 /-- Closes `CloseByStateC` for an unambiguous new-chain injection. -/
-theorem closeByStateC_inject_newChain_unamb {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_inject_newChain_unamb (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -54,9 +54,8 @@ theorem closeByStateC_inject_newChain_unamb {α : Type} (P : Params PQ PQC) (Inv
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -80,11 +79,9 @@ theorem closeByStateC_inject_newChain_unamb {α : Type} (P : Params PQ PQC) (Inv
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   letI : DecidableEq PQ := Classical.decEq PQ
   have hsim := hinv.hsim
@@ -155,8 +152,8 @@ theorem closeByStateC_inject_newChain_unamb {α : Type} (P : Params PQ PQC) (Inv
       have hi_pos : ¬ i ≤ 0 := by dsimp only [i]; omega
       simp only [hi_pos, ↓reduceIte, Nat.sub_zero]
       exact hjump
-    refine closeByStateC_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀
-      Q w cont s_R sC s_fig8 ec winBefore epExp hinv hguard ?_ huse ?_ ?_ ih
+    refine closeByStateCK_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀
+      Q w E s_R sC s_fig8 ec winBefore epExp hinv hguard ?_ huse ?_ ?_ ih
     · intro rc
       rw [hst_R_eq]
       exact (hstep_all rc).1 hrej_init
@@ -222,8 +219,8 @@ theorem closeByStateC_inject_newChain_unamb {α : Type} (P : Params PQ PQC) (Inv
             (w.take (w.length - 8), bytesToWord64LE (w.drop (w.length - 8))), effectiveHkdfSalt32 salt) = none := by
         change sm.receive (s_fig8.st Q) ((t, some T), (i, ((ser, tag), effectiveHkdfSalt32 salt))) = none
         rw [hc_eq, hfig]
-      refine closeByStateC_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀
-        Q w cont s_R sC s_fig8 ec winBefore epExp hinv hguard ?_ huse ?_ ?_ ih
+      refine closeByStateCK_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀
+        Q w E s_R sC s_fig8 ec winBefore epExp hinv hguard ?_ huse ?_ ?_ ih
       · intro rc
         have h2_rc := (hstep_all rc).2 hrej_init_f
         dsimp only at h2_rc
@@ -350,8 +347,8 @@ theorem closeByStateC_inject_newChain_unamb {α : Type} (P : Params PQ PQC) (Inv
         simp only [hguard_R, Bool.false_eq_true, ↓reduceIte, hrcv_R, hnot_gt,
           show s_R.trivial 3 ⟨Q.other, t, i⟩ = false from htriv_R]
         rfl
-      exact closeByStateC_inr_both_win_const_rc P ℓ Dh encPt encT decT idOf lam qep q δ post
-        (.inl (.inr (Q, w))) cont s_R { s_R with win := true } sC sC s_fig8 s_fig8' false false ec ec winBefore
+      exact closeByStateCK_inr_both_win_const_rc P ℓ Dh encPt encT decT idOf lam qep q δ
+        (.inl (.inr (Q, w))) E s_R { s_R with win := true } sC sC s_fig8 s_fig8' false false ec ec winBefore
         (some .rejected) hstepR
         (stepSimCEager_inject_of_not_stops P ℓ Dh encPt encT decT idOf lam qep none Q w
           (sC, s_fig8, false) ec hsim.hec (huse none)

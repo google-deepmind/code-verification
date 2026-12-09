@@ -57,8 +57,7 @@ theorem pqObserve_send_exited_cases {W : PEParams} {i : Inputs} {st : PqParty}
     (heq : Outcome.exited code out files = pqxdhExpectedOutcome W i (pqSendModel W st pt r_coins)) :
     (code = 0 ∧ ∃ st', pqSendModel W st pt r_coins = some (some (st', out)) ∧
         files = filesOf (i.files ++ encodeDir W st')) ∨
-      (code = 1 ∧ out = [] ∧ pqSendModel W st pt r_coins = some none ∧
-        files = filesOf i.files) := by
+      (code = 1 ∧ out = [] ∧ pqSendModel W st pt r_coins = some none ∧ files = filesOf i.files) := by
   unfold pqxdhExpectedOutcome observe at heq
   rcases hmodel : pqSendModel W st pt r_coins with _ | (_ | ⟨st', wire⟩)
   · rw [hmodel] at heq; cases heq

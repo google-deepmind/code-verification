@@ -11,15 +11,14 @@ module
 
 public import LibsignalBinary.Specifications.SignalSession.CliElf
 public import Symbolic.Specifications.Refinement.ElfBinding
+public import Symbolic.Specifications.Security.Readable
 
 /-!
 # Comparator challenge: trace refinement of the binary (`Symbolic/Theorems/Refinement.lean`)
 
-**Trusted: the statements.** Each theorem below (`real_prims_admissible` and `comp_refines_cli`)
-has the same name and the same statement, byte for byte, as the theorem of that name in
-`Symbolic/Theorems/Refinement.lean` (lake library `CliElfLib`), with `sorry` as its proof. It
-imports the specification modules that `Refinement.lean` imports publicly, and no proof module.
-See `comparator/README.md`.
+**Trusted: the statements.** Each theorem below has the same name and statement as in
+`Symbolic/Theorems/Refinement.lean` (lake library `CliElfLib`), with `sorry` as its proof,
+importing only specification modules. See `comparator/README.md`.
 -/
 
 @[expose] public section
@@ -28,15 +27,23 @@ set_option autoImplicit false
 
 namespace Proven.Refinement
 
+open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoVerification.SignalSession (cliElfBytes)
-open DY.Libsignal.Composed.Refinement.Cli (CompRefinesCliBinary RealPrimsAdmissible)
+open DY.Libsignal.Refinement (ExternCryptoLawsHold)
+open DY.Libsignal.PQXDH.Refinement (X25519TorsionShiftsRejected)
+open DY.Libsignal.Composed.Refinement.Keygen (RealPrimsMatchKg X25519PubCanonicalKg)
+open DY.Libsignal.Composed.Security.Readable (CompRefinesCliBinaryReadable)
 
 theorem real_prims_admissible :
-    RealPrimsAdmissible :=
+    ∃ interp : ExternInterpretation,
+      (ExternCryptoLawsHold interp ∧
+        X25519PubCanonicalKg interp ∧
+        X25519TorsionShiftsRejected interp) ∧
+      RealPrimsMatchKg interp :=
   sorry
 
 theorem comp_refines_cli :
-    CompRefinesCliBinary cliElfBytes :=
+    CompRefinesCliBinaryReadable cliElfBytes :=
   sorry
 
 end Proven.Refinement

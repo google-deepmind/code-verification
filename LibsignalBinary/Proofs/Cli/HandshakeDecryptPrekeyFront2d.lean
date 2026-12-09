@@ -45,8 +45,8 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2d
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Qp Entails MachineRegs CalleeSavedPreserved AbiCallOk StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_right sepConj_elim_left sepConj_elim_right sepExists_elim sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left ptsTo_append ptsTo_split_own ptsTo_agree extract_pers word64OfBytesLE_leBytes64)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
+open AtomSep (SepProp SepPersistent Dfrac Qp Entails MachineRegs CalleeSavedPreserved AbiCallOk StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_right sepConj_elim_left sepConj_elim_right sepExists_elim sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left ptsTo_append ptsTo_split_own ptsTo_agree extract_pers word64OfBytesLE_leBytes64)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoGames.LibsignalSession (ShaCompress KeyPair SignalProtocolError)
@@ -143,12 +143,12 @@ private theorem vec_borrow_half (block : BitVec 64 → Nat → SepProp) {hdrPtr 
     cases cap with
     | zero =>
       have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-      subst hnil; simp only [↓reduceIte, Carbon.ptsTo_nil]
+      subst hnil; simp only [↓reduceIte, AtomSep.ptsTo_nil]
     | succ c => simp only [Nat.succ_ne_zero, ↓reduceIte, own_half_ne_full, sepConj_emp]
   have hpack : (ptsTo hdrPtr (.own Qp.half) (leBytes64 (BitVec.ofNat 64 cap)) ∗ ptsTo (hdrPtr + 8#64) (.own Qp.half) (leBytes64 bufPtr) ∗ ptsTo (hdrPtr + 16#64) (.own Qp.half) (leBytes64 (BitVec.ofNat 64 bs.length)) ∗ ptsTo bufPtr (.own Qp.half) bs) ⊢ RustVecU8Own block hdrPtr (.own Qp.half) bs := by
     unfold RustVecU8Own; refine Entails.trans ?_ (sepExists_intro _ cap); refine Entails.trans ?_ (sepExists_intro _ bufPtr)
     rw [pure_eq_emp ⟨hhdr, hle, hc63, hne, hbnd⟩, emp_sepConj, ← hbody]; dsimp only [ptsToU64]; sep_perm
-  exact Entails.trans (by sep_perm) (Carbon.sepConj_mono_left _ hpack)
+  exact Entails.trans (by sep_perm) (AtomSep.sepConj_mono_left _ hpack)
 
 private theorem reaches_vec_unborrow_to_opt {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {P R : SepProp}
     (block : BitVec 64 → Nat → SepProp) (hdrPtr bufPtr : BitVec 64) (cap : Nat) (bs : List (BitVec 8))
@@ -161,7 +161,7 @@ private theorem reaches_vec_unborrow_to_opt {onExit : ProcessOutcome → Prop} {
     cases cap' with
     | zero =>
       have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-      subst hnil; simp only [↓reduceIte, Carbon.ptsTo_nil]
+      subst hnil; simp only [↓reduceIte, AtomSep.ptsTo_nil]
     | succ c => simp only [Nat.succ_ne_zero, ↓reduceIte, own_half_ne_full, sepConj_emp]
   rw [hbody]
   sep_rw [ptsToU64_half_merge_agree (addr := hdrPtr) (w1 := BitVec.ofNat 64 cap') (w2 := BitVec.ofNat 64 cap)]
@@ -197,7 +197,7 @@ private theorem preKeyRecord_borrow_half (block : BitVec 64 → Nat → SepProp)
   have hpack : (RustVecU8Own block recPtr (.own Qp.half) pubBs ∗ RustVecU8Own block (recPtr + 24#64) (.own Qp.half) privBs ∗ ptsTo (recPtr + 48#64) (.own Qp.half) (leBytes32 opkId ++ pad4)) ⊢ PreKeyRecordOwn block recPtr (.own Qp.half) pubBs privBs opkId := by
     rw [hid_sp]; unfold PreKeyRecordOwn; refine Entails.trans ?_ (sepExists_intro _ pad4); rw [pure_eq_emp ⟨hrec, hl4⟩, emp_sepConj]; sep_perm
   unfold PreKeyRecHalfWitness; simp only [BitVec.add_assoc, BitVec.reduceAdd] at hv2 ⊢
-  sep_rw [hv1]; sep_rw [hv2]; exact Entails.trans (by sep_perm) (Carbon.sepConj_mono_left _ hpack)
+  sep_rw [hv1]; sep_rw [hv2]; exact Entails.trans (by sep_perm) (AtomSep.sepConj_mono_left _ hpack)
 
 private theorem reaches_preKeyRecord_unborrow {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {P R : SepProp}
     (block : BitVec 64 → Nat → SepProp) (recPtr : BitVec 64)
@@ -254,7 +254,7 @@ private theorem mdp_copy_opk_14b8 {onExit : ProcessOutcome → Prop} {pl : LinkP
   refine reaches_materialize_uninit (a.futPtr + 0x4b1#64) 7 (by sep_frame; exact Entails.rfl) fun d7 hd7 => ?_; obtain ⟨d0, d1, d2, d3, d4, d5, d6, rfl⟩ := obtain_bytes7 hd7
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
   rw [regs_eq_of_fields r { r with sp := spF, x19 := a.futPtr, x26 := spF + 0x380#64 } (hsp := hr_sp) (h19 := hr_19) (h26 := hr_26)]
-  sym_steps to 0x74; simp only [Carbon.Pure.readSlice, Carbon.Pure.writeSlice, orr_wzr_trunc32, trunc8_zext64, leBytes32_word32_4, List.take, List.drop]
+  sym_steps to 0x74; simp only [AtomSep.Pure.readSlice, AtomSep.Pure.writeSlice, orr_wzr_trunc32, trunc8_zext64, leBytes32_word32_4, List.take, List.drop]
   have hfold_opt : (ptsTo (a.futPtr + 1200#64) .full [BitVec.truncate 8 1#64] ∗ ptsTo (a.futPtr + 1201#64) .full [a0, a1, a2, a3, a4, a5, a6] ∗ ptsToU128 (a.futPtr + 1208#64) .full qMid0 ∗ ptsToU64 (a.futPtr + 1224#64) .full wMid2 ∗ ptsToU64 (a.futPtr + 1232#64) .full wMid3 ∗ ptsToU128 (a.futPtr + 1240#64) .full qMid4 ∗ ptsToU64 (a.futPtr + 1256#64) .full w55 ∗ ptsTo (a.futPtr + 1264#64) .full [a63]) ⊢ OptKeyPairAt (a.futPtr + 0x4b0#64) .full (some ourOpkKp) := by
     dsimp only [OptKeyPairAt]; rw [pure_eq_emp (by bv_omega), emp_sepConj]; dsimp only [ptsToU8, ptsToU64, ptsToU128] at hfold_kp ⊢
     simp only [BitVec.add_assoc, BitVec.reduceAdd] at hfold_kp ⊢
@@ -443,7 +443,7 @@ private theorem mdp_ppi_opk_ok_14b8 {onExit : ProcessOutcome → Prop} {pl : Lin
   sep_rw [Entails.of_eq h490_sp]; sep_rw [Entails.of_eq hd8_sc]
   refine reaches_with_mdpSub mdpWin14b8Atom 0x14b8 0 hpl hctx mdpWin14b8Atom_ok rfl (by sep_frame; exact Entails.rfl) fun [_] hcode hven => ?_
   have _ := hcode; have hv84 := hven mdpWin14b8Atom.id 0x84; have hv98 := hven mdpWin14b8Atom.id 0x98; have _ := hv84; have _ := hv98
-  have hdup_c : CodeAtomLoaded mdpWin14b8Atom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin14b8Atom.id 0x14b8) ∗ ctx ⊢ (CodeAtomLoaded mdpWin14b8Atom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin14b8Atom.id 0x14b8) ∗ ctx) ∗ (CodeAtomLoaded mdpWin14b8Atom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin14b8Atom.id 0x14b8) ∗ ctx) := Entails.of_eq (Carbon.pers_dup _)
+  have hdup_c : CodeAtomLoaded mdpWin14b8Atom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin14b8Atom.id 0x14b8) ∗ ctx ⊢ (CodeAtomLoaded mdpWin14b8Atom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin14b8Atom.id 0x14b8) ∗ ctx) ∗ (CodeAtomLoaded mdpWin14b8Atom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin14b8Atom.id 0x14b8) ∗ ctx) := Entails.of_eq (AtomSep.pers_dup _)
   refine reaches_apply_sub hdup_c (by sep_frame; exact Entails.rfl) ?_
   refine reaches_bind_framed (by sep_frame; exact Entails.rfl)
     (mdp_copy_opk_14b8 ctx m a rb0 r spF ourOpkKp ha hsp_lt hspF_al hr_sp hr_19 hr_26 hsimd) fun pc' => ?_
@@ -660,7 +660,7 @@ theorem mdp_ppi_get_opk_0968 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     let idBs8 := leBytes32 opkRec.preKey.id ++ pad4Opk
     let wId8 := word64OfBytesLE idBs8 0
     have hid8_eq : leBytes64 wId8 = idBs8 := by
-      dsimp only [wId8]; rw [Carbon.Pure.leBytes64_word64OfBytesLE (xs := idBs8) (off := 0) (by simp [idBs8, hl4Opk])]; simp [idBs8, hl4Opk]
+      dsimp only [wId8]; rw [AtomSep.Pure.leBytes64_word64OfBytesLE (xs := idBs8) (off := 0) (by simp [idBs8, hl4Opk])]; simp [idBs8, hl4Opk]
     have hid8_jn : (ptsToU32 ((spF + 0xaa0#64) + 48#64) .full opkRec.preKey.id ∗ ptsTo ((spF + 0xaa0#64) + 52#64) .full pad4Opk) = ptsToU64 (spF + 0xad0#64) .full wId8 := by
       have hp := (ptsTo_append (addr := (spF + 0xaa0#64) + 48#64) (dq := .full) (bs1 := leBytes32 opkRec.preKey.id) (bs2 := pad4Opk) (by simp [hl4Opk])).symm
       dsimp only [ptsToU32, ptsToU64]; rw [hid8_eq]; simpa only [show (leBytes32 opkRec.preKey.id).length = 4 from rfl, BitVec.add_assoc, BitVec.reduceAdd] using hp

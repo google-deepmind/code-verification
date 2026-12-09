@@ -79,8 +79,7 @@ abbrev cwOk : Nat → Bool := Fixture.ok
 section FastHex
 open Lean Meta Elab Command
 
-private theorem traceAt_zero (e : MachineEvent) (tl : List MachineEvent) :
-    traceAt (e :: tl) 0 = evBytes e := rfl
+private theorem traceAt_zero (e : MachineEvent) (tl : List MachineEvent) : traceAt (e :: tl) 0 = evBytes e := rfl
 private theorem traceAt_succ (e : MachineEvent) (tl : List MachineEvent) (n : Nat) :
     traceAt (e :: tl) (n + 1) = traceAt tl n := rfl
 private theorem evBytes_recv (b : HwBytes) : evBytes (.recv b) = b := rfl
@@ -100,8 +99,7 @@ private theorem takeMapEv_succ (b : HwBytes) (tl : List MachineEvent) (n : Nat) 
 private def hexBytesChars (cs : List Char) : HwBytes :=
   Symbolic.BugInjection.hexBytes.go
     (fun c => if c.isDigit then c.toNat - '0'.toNat else c.toLower.toNat - 'a'.toNat + 10) cs
-private theorem hexBytes_eq_hexBytesChars (s : String) :
-    hexBytes s = hexBytesChars s.toList := rfl
+private theorem hexBytes_eq_hexBytesChars (s : String) : hexBytes s = hexBytesChars s.toList := rfl
 private meta def hexDigitVal (c : Char) : Nat :=
   if c.isDigit then c.toNat - '0'.toNat else c.toLower.toNat - 'a'.toNat + 10
 private meta def parseHexStr (s : String) : List UInt8 :=
@@ -116,8 +114,7 @@ private meta partial def zetaAll (e : Expr) : Expr :=
   | .mdata _ b => zetaAll b
   | _ => e
 
-private meta partial def unpackListElems (e : Expr) (acc : Array (Expr × Expr)) :
-    MetaM (Array (Expr × Expr)) := do
+private meta partial def unpackListElems (e : Expr) (acc : Array (Expr × Expr)) : MetaM (Array (Expr × Expr)) := do
   match e with
   | .letE _ _ v b _ => unpackListElems (b.instantiate1 v) acc
   | .mdata _ b => unpackListElems b acc
@@ -188,8 +185,7 @@ elab "def_fast_trace_ev " thmId:ident " : " lhsId:ident " := " idx:num : command
     let ofListCs := mkApp (mkConst ``String.ofList) csExpr
     let strEq := mkApp2 (mkConst ``Eq.refl [1]) strTy strExpr
     let toListFn := mkConst ``String.toList
-    let toListEq1 := mkAppN (mkConst ``congrArg [1, 1])
-      #[strTy, listCharTy, strExpr, ofListCs, toListFn, strEq]
+    let toListEq1 := mkAppN (mkConst ``congrArg [1, 1]) #[strTy, listCharTy, strExpr, ofListCs, toListFn, strEq]
     let toListEq2 := mkApp (mkConst ``String.toList_ofList) csExpr
     let toListEq := mkAppN (mkConst ``Eq.trans [1])
       #[listCharTy, mkApp toListFn strExpr, mkApp toListFn ofListCs, csExpr, toListEq1, toListEq2]
@@ -201,10 +197,8 @@ elab "def_fast_trace_ev " thmId:ident " : " lhsId:ident " := " idx:num : command
     let eqHex1 := mkAppN (mkConst ``Eq.trans [1])
       #[listBv8Ty, hexApp, mkApp hbcFn (mkApp toListFn strExpr), hbcCs, eq1, eq2]
     let eqGo := mkApp2 (mkConst ``Eq.refl [1]) listBv8Ty bsExpr
-    let eqHexGo := mkAppN (mkConst ``Eq.trans [1])
-      #[listBv8Ty, hexApp, hbcCs, bsExpr, eqHex1, eqGo]
-    let fullPrf := mkAppN (mkConst ``Eq.trans [1])
-      #[listBv8Ty, lhsExpr, hexApp, bsExpr, eqEv, eqHexGo]
+    let eqHexGo := mkAppN (mkConst ``Eq.trans [1]) #[listBv8Ty, hexApp, hbcCs, bsExpr, eqHex1, eqGo]
+    let fullPrf := mkAppN (mkConst ``Eq.trans [1]) #[listBv8Ty, lhsExpr, hexApp, bsExpr, eqEv, eqHexGo]
     let fullTy := mkApp3 (mkConst ``Eq [1]) listBv8Ty lhsExpr bsExpr
     addDecl <| .thmDecl {
       name := (← getCurrNamespace) ++ thmId.getId, levelParams := [], type := fullTy, value := fullPrf }
@@ -259,8 +253,7 @@ elab "def_raw_rng_slice " thmId:ident " : " lhsId:ident " := " offStx:num lenStx
       accPrf := mkAppN (mkConst ``Eq.trans [1]) #[listHwTy, newLhs, midTerm, newTerm, step1, step2]
       accLhs := newLhs
       accTerm := newTerm
-    let fullPrf := mkAppN (mkConst ``Eq.trans [1])
-      #[listHwTy, lhsExpr, mkApp tmFn tlAtOff, accTerm, eq01, accPrf]
+    let fullPrf := mkAppN (mkConst ``Eq.trans [1]) #[listHwTy, lhsExpr, mkApp tmFn tlAtOff, accTerm, eq01, accPrf]
     let fullTy := mkApp3 (mkConst ``Eq [1]) listHwTy lhsExpr accTerm
     addDecl <| .thmDecl {
       name := (← getCurrNamespace) ++ thmId.getId, levelParams := [], type := fullTy, value := fullPrf }
@@ -344,8 +337,7 @@ private theorem pkBob_not_lowOrder : isLowOrderKey (pkBob.map BitVec.toNat) = fa
 private theorem chevalPubKey_length (s : HwBytes) : (chevalPubKey s).length = 32 := by
   unfold chevalPubKey; split; { exact pkSpk_length }; split; { exact pkBob_length }; exact toyPubKey_length
 
-private theorem chevalPubKey_lt_p25519 (s : HwBytes) :
-    leValue ((chevalPubKey s).map BitVec.toNat) < p25519 := by
+private theorem chevalPubKey_lt_p25519 (s : HwBytes) : leValue ((chevalPubKey s).map BitVec.toNat) < p25519 := by
   unfold chevalPubKey; split; { exact pkSpk_lt_p25519 }; split; { exact pkBob_lt_p25519 }; exact toyPubKey_lt_p25519
 
 private theorem chevalPubKey_not_lowOrder (s : HwBytes) :
@@ -387,15 +379,12 @@ theorem chevalInterp_cryptoEquationsHold : ExternCryptoLawsHold chevalInterp whe
     · simp only [↓reduceIte]
   x25519_public_key_not_low_order a _ := by simp [chevalInterp_publicKey, chevalPubKey_not_lowOrder]
   aes_cbc_decrypt_inverts_encrypt plaintext key iv := by
-    simp [chevalInterp, x25519PublicKeySymbol, x25519AgreementSymbol,
-      aesCbcEncryptSymbol, aesCbcDecryptSymbol]
+    simp [chevalInterp, x25519PublicKeySymbol, x25519AgreementSymbol, aesCbcEncryptSymbol, aesCbcDecryptSymbol]
   aes_cbc_encrypt_of_decrypt c k iv p _ _ h := by
-    simp [chevalInterp, x25519PublicKeySymbol, x25519AgreementSymbol,
-      aesCbcEncryptSymbol, aesCbcDecryptSymbol] at h ⊢
+    simp [chevalInterp, x25519PublicKeySymbol, x25519AgreementSymbol, aesCbcEncryptSymbol, aesCbcDecryptSymbol] at h ⊢
     exact h.symm
   hmac_tag_length k d t h := by
-    simp [chevalInterp, DY.Libsignal.PQXDH.Refinement.libcruxHmacSymbol,
-      x25519PublicKeySymbol, x25519AgreementSymbol,
+    simp [chevalInterp, DY.Libsignal.PQXDH.Refinement.libcruxHmacSymbol, x25519PublicKeySymbol, x25519AgreementSymbol,
       aesCbcEncryptSymbol, aesCbcDecryptSymbol] at h
 
 theorem chevalInterp_pubCanonical : X25519PubCanonical chevalInterp := fun s => by
@@ -418,13 +407,11 @@ theorem chevalInterp_torsionShiftsRejected : X25519TorsionShiftsRejected chevalI
 theorem chevalInterp_contractsHold : ExternContractsHoldCli chevalInterp :=
   ⟨chevalInterp_cryptoEquationsHold, chevalInterp_pubCanonical, chevalInterp_torsionShiftsRejected⟩
 
-private theorem cwSetup_small :
-    cwSetup.aliceId.length = 32 ∧ cwSetup.bobId.length = 32 ∧ cwSetup.spk.length = 32 ∧
+private theorem cwSetup_small : cwSetup.aliceId.length = 32 ∧ cwSetup.bobId.length = 32 ∧ cwSetup.spk.length = 32 ∧
     [cwSetup.aliceId, cwSetup.bobId, cwSetup.spk, fillFresh 11 64, fillFresh 16 64,
       fillFresh 17 64].Nodup := by decide +kernel
 
-theorem chevalRecords_opaque :
-    chevalRecords.opaqueBytes (setupPublic chevalRecords 5) = cwSetup.spkSig ∧
+theorem chevalRecords_opaque : chevalRecords.opaqueBytes (setupPublic chevalRecords 5) = cwSetup.spkSig ∧
     chevalRecords.opaqueBytes (setupPublic chevalRecords 6) = cwSetup.kyberPk ∧
     chevalRecords.opaqueBytes (setupPublic chevalRecords 7) = cwSetup.kyberPkSig := by
   obtain ⟨h5, h6, h7⟩ := compRecords_public cwSetup
@@ -437,15 +424,13 @@ theorem chevalRecords_opaque :
     rw [comp_gamma_sign, comp_gamma_randTerm_pos cwSetup 17 64 (by decide)]
     simp [PQXDHSpqrSetup.compSem, PQXDHSpqrSetup.compGhost, PQXDHSpqrSetup.fresh, fillFresh_ne_11_17]
 
-theorem chevalRecords_secrets :
-    secretBytes chevalRecords 1 = cwSetup.bobId ∧
+theorem chevalRecords_secrets : secretBytes chevalRecords 1 = cwSetup.bobId ∧
     secretBytes chevalRecords 2 = cwSetup.spk := by
   have hR : DY.Libsignal.Composed.Refinement.setupRandomsAt cwSetup.compRecords =
       [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64)] := by
     have hw : cwSetup.withOpk = false := rfl
     simpa [hw] using compRecords_randomsAt cwSetup
-  constructor <;>
-    (rw [chevalRecords, secretBytes, hR]; simp [PQXDHSpqrSetup.compRecords, PQXDHSpqrSetup.fresh])
+  constructor <;> (rw [chevalRecords, secretBytes, hR]; simp [PQXDHSpqrSetup.compRecords, PQXDHSpqrSetup.fresh])
 
 theorem chevalRecords_wf : ProtocolSetupWF chevalRecords := by
   obtain ⟨_, r, ⟨⟨_, _, _, hss, hk, hks, hsec, hslice⟩, _, _, _, _, _, _, _, _, ho5, ho6, ho7, hksB, _⟩, _⟩ :=
@@ -494,8 +479,7 @@ theorem parse_c3Out_msg : (parsePreKeyWire c3Out).map (·.message) = some s3 := 
 theorem parse_c5Out_msg : (parsePreKeyWire c5Out).map (·.message) = some s5 := by
   unfold s5; rw [c5Out_val]; apply eq_of_beq; decide +kernel
 
-theorem parse_c6In_fields :
-    (parsePreKeyWire c6In).map (fun q => (q.message, q.baseKey.take 33)) =
+theorem parse_c6In_fields : (parsePreKeyWire c6In).map (fun q => (q.message, q.baseKey.take 33)) =
       some (s3, c6BaseKey) := by
   unfold s3 c6BaseKey; rw [c6In_val, c3Out_val]; apply eq_of_beq; decide +kernel
 
@@ -550,9 +534,7 @@ theorem c6In_ne_c1Out : c6In ≠ c1Out := by
 /-- The 19-event CLI-granularity trace of the 7 calls (each run emits a single `.rng` of its
 `coins` file). -/
 @[expose] def chevalCliTrace : List MachineEvent :=
-  [.recv blob0, .rng coins0,
-   .pt pt1, .rng coins1, .send c1Out,
-   .recv c1Out, .rng coins2, .accept pt1,
+  [.recv blob0, .rng coins0, .pt pt1, .rng coins1, .send c1Out, .recv c1Out, .rng coins2, .accept pt1,
    .pt pt3, .rng coins3, .send c3Out,
    .recv blob0, .rng coins4,
    .pt pt5, .rng coins5, .send c5Out,
@@ -565,14 +547,11 @@ theorem c6In_ne_c1Out : c6In ≠ c1Out := by
 section AssembledTrace
 attribute [local irreducible] Symbolic.BugInjection.hexBytes
 
-private theorem assembledHwTrace_eq :
-    [.recv blob0] ++ rngPieces0.map .rng ++
-      [.pt pt1, .rng coins1, .send c1Out,
+private theorem assembledHwTrace_eq : [.recv blob0] ++ rngPieces0.map .rng ++ [.pt pt1, .rng coins1, .send c1Out,
        .recv c1Out, .rng coins2, .accept pt1,
        .pt pt3, .send c3Out,
        .recv blob0] ++ rngPieces4.map .rng ++
-      [.pt pt5, .rng coins5, .send c5Out,
-       .recv c6In, .rng coins6, .accept pt6Out] = cwTrace := by
+      [.pt pt5, .rng coins5, .send c5Out, .recv c6In, .rng coins6, .accept pt6Out] = cwTrace := by
   rw [blob0_raw, rngPieces0_raw, pt1_raw, coins1_raw, c1Out_raw, coins2_raw,
       pt3_raw, c3Out_raw, rngPieces4_raw, pt5_raw, coins5_raw, c5Out_raw,
       c6In_raw, coins6_raw, pt6Out_raw]
@@ -610,6 +589,5 @@ theorem chevalCliTrace_coinSplit : CoinSplit chevalCliTrace cwTrace := by
 theorem chevalCalls_fit : CallsMatchSchedules chevalCalls cwWho cwOk := by
   refine ⟨by decide, fun k p b hk hget => ?_⟩
   have hk6 : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 := by simp [chevalCalls] at hk; omega
-  rcases hk6 with rfl | rfl | rfl | rfl | rfl | rfl <;>
-    (simp [chevalCalls] at hget; obtain ⟨_, rfl⟩ := hget; rfl)
+  rcases hk6 with rfl | rfl | rfl | rfl | rfl | rfl <;> (simp [chevalCalls] at hget; obtain ⟨_, rfl⟩ := hget; rfl)
 end Symbolic.Proofs.Tests.Refinement.Cli.Cheval26

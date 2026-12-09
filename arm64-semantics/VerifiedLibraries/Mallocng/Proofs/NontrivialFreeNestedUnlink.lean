@@ -19,7 +19,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 3. Top-Level All-Free Dispatch (`nontrivialFree_allfree_68`) -/
 
@@ -115,7 +115,7 @@ theorem nontrivialFree_allfree_68 {vg : VaGranularity} {onExit : ProcessOutcome 
       show rb = { etaRegs rb with
         x0 := BitVec.ofNat 64 g.sc, x1 := (1#32 <<< idx).zeroExtend 64,
         x6 := BitVec.ofNat 64 g.lastIdx, x19 := g.metaAddr } by
-      dsimp only [etaRegs, g]; conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx1, hx6, hx19, Carbon.SimdRegs.eta_eq rb.simd]]
+      dsimp only [etaRegs, g]; conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx1, hx6, hx19, AtomSep.SimdRegs.eta_eq rb.simd]]
   sym_steps 4
   rcases hsc_cases with hsc48 | hsc_mmap
   · -- Branch A: `g.sc < 48` (`78: b.gt 0x4a8` NOT taken)
@@ -140,7 +140,7 @@ theorem nontrivialFree_allfree_68 {vg : VaGranularity} {onExit : ProcessOutcome 
         rw [show rb_b8 = { etaRegs rb_b8 with
               x0 := BitVec.ofNat 64 g.sc, x4 := g.nextMeta,
               x6 := BitVec.ofNat 64 g.lastIdx, x8 := BitVec.ofNat 64 g.sc, x19 := g.metaAddr } by
-            dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb_b8, hx0_b8, hx4_b8, hx6_b8, hx8_b8, hx19_b8, Carbon.SimdRegs.eta_eq rb_b8.simd]]
+            dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb_b8, hx0_b8, hx4_b8, hx6_b8, hx8_b8, hx19_b8, AtomSep.SimdRegs.eta_eq rb_b8.simd]]
         sym_branch hnz4
         · -- `b8: cbnz x4, 0x17c` taken (`g.nextMeta ≠ 0#64`):
           have hne0 : g.nextMeta ≠ 0#64 := fun h => by simp [h] at hnz4
@@ -208,7 +208,7 @@ theorem nontrivialFree_allfree_68 {vg : VaGranularity} {onExit : ProcessOutcome 
         rw [show rb_e4 = { etaRegs rb_e4 with
               x0 := BitVec.ofNat 64 g.sc, x1 := (1#32 <<< idx).zeroExtend 64,
               x4 := g.nextMeta, x6 := BitVec.ofNat 64 g.lastIdx, x8 := BitVec.ofNat 64 g.sc, x19 := g.metaAddr } by
-            dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb_e4, hx0_e4, hx1_e4, hx4_e4, hx6_e4, hx8_e4, hx19_e4, Carbon.SimdRegs.eta_eq rb_e4.simd]]
+            dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb_e4, hx0_e4, hx1_e4, hx4_e4, hx6_e4, hx8_e4, hx19_e4, AtomSep.SimdRegs.eta_eq rb_e4.simd]]
         sym_step
         sym_branch heq_self
         · -- `e8: b.eq 0x104` (`g.metaAddr = g.nextMeta`, Singleton heuristic):

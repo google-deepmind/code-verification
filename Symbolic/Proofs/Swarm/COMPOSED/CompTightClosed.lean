@@ -63,9 +63,9 @@ import DyLeanLemmas.DY.EquationalTheory.Sign
 /-!
 # Composed Tight Attacker-Knowledge Closure
 
-Defines the structured key-exposure predicate `CompStructuredExposure` and the inductive term
-closure `CompTightClosed` refining `CompTrClosed` with invertible `dhPk` and `kemPk` witnesses,
-and proves `CompTightClosed.of_attackerKnows` over `DY.Libsignal.Composed`.
+Defines the parametric structured key-exposure predicate `StructuredExposure` and tight inductive
+term closure `TightClosed` (refining `CompTrClosed` with invertible `dhPk` and `kemPk` witnesses),
+together with the `MsgEncRandAt` instantiations `CompStructuredExposure` and `CompTightClosed`.
 -/
 
 public section
@@ -87,79 +87,70 @@ open Symbolic.Swarm.COMPOSED.CompTermAlgebra
 open Symbolic.Swarm.COMPOSED.CompKeyInversion
 
 /-- Syntactic shape of keys exposed by Triple Ratchet `exposeKey` and `exposeSkipped` transitions. -/
-@[expose] def IsScheduleKey (k : Bytes) : Prop :=
-  (∃ r p sk, k = (createChain r p sk).1) ∨
+@[expose] def IsScheduleKey (k : Bytes) : Prop := (∃ r p sk, k = (createChain r p sk).1) ∨
   (∃ r p sk, k = (createChain r p sk).2) ∨
   (∃ ikm, k = (pqxdhKdf ikm).ck) ∨
   (∃ c, k = (kdfCk c).1) ∨
   (∃ c, k = (kdfCk c).2)
 
-theorem IsScheduleKey.exists_kdfExtract {k : Bytes} (h : IsScheduleKey k) :
-    ∃ s m, k = kdfExtract s m := by
-  rcases h with ⟨r, p, sk, rfl⟩ | ⟨r, p, sk, rfl⟩ | ⟨ikm, rfl⟩ | ⟨c, rfl⟩ | ⟨c, rfl⟩ <;>
+theorem IsScheduleKey.exists_kdfExtract {k : Bytes} (h : IsScheduleKey k) : ∃ s m, k = kdfExtract s m := by
+  rcases h with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
     exact ⟨_, _, rfl⟩
-
-/-- Atomic values exposed to the attacker at trace `tr`: attacker-known or message-encryption
-random draws, initial SPQR keys `(pqxdhKdf ikm).pqr`, and logged Triple Ratchet key exposures. -/
-inductive CompStructuredExposure (tr : ExecTrace) : Bytes → Prop
-  | rand {ts sz : Nat} :
-      (mkRand ts sz).AttackerKnows tr ∨
-        Symbolic.Swarm.COMPOSED.CompInv.MsgEncRandAt tr (mkRand ts sz) →
-      CompStructuredExposure tr (mkRand ts sz)
-  | pqr {ikm : Bytes} :
-      CompStructuredExposure tr (pqxdhKdf ikm).pqr
-  | exposedRK {s : SessionInfo} {rk : Bytes} {rIdx : Nat} :
-      (∃ r p sk, rk = (createChain r p sk).1) →
-      tr.EventLogged (TREvent.ExposedRK s rk rIdx) →
-      CompStructuredExposure tr rk
-  | exposedCKs {s : SessionInfo} {cks : Bytes} {n : UInt32} {rIdx : Nat} :
-      IsScheduleKey cks →
-      tr.EventLogged (TREvent.ExposedCKs s cks n rIdx) →
-      CompStructuredExposure tr cks
-  | exposedCKr {s : SessionInfo} {ckr : Bytes} {n : UInt32} {rIdx : Nat} :
-      IsScheduleKey ckr →
-      tr.EventLogged (TREvent.ExposedCKr s ckr n rIdx) →
-      CompStructuredExposure tr ckr
-  | exposedMK {s : SessionInfo} {seed : Bytes} {n : UInt32} {rIdx : Nat} :
-      (∃ c, seed = (kdfCk c).2) →
-      tr.EventLogged (TREvent.ExposedMK s seed n rIdx) →
-      CompStructuredExposure tr seed
-
-theorem isAtomic_compStructuredExposure (tr : ExecTrace) :
-    IsAtomicExposure (CompStructuredExposure tr) := by
-  intro b hb
-  rcases hb with ⟨_⟩ | _ | ⟨⟨r, p, sk, rfl⟩, _⟩ | ⟨hsk, _⟩ | ⟨hsk, _⟩ | ⟨⟨c, rfl⟩, _⟩
-  · exact isAtomic_mkRand _ _
-  · exact isAtomic_kdfExtract _ _
-  · exact isAtomic_kdfExtract _ _
-  · obtain ⟨s, m, rfl⟩ := hsk.exists_kdfExtract; exact isAtomic_kdfExtract s m
-  · obtain ⟨s, m, rfl⟩ := hsk.exists_kdfExtract; exact isAtomic_kdfExtract s m
-  · exact isAtomic_kdfExtract _ _
 
 theorem baseAttackerKnows_mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {b : Bytes}
     (hb : tr.BaseAttackerKnows b) : tr'.BaseAttackerKnows b := by
   induction hle with
   | equal => exact hb
-  | extend _ _ _ ih =>
-    rw [DY.Trace.BaseAttackerKnows_eq_2]
-    exact .inr ih
+  | extend _ _ _ ih => rw [DY.Trace.BaseAttackerKnows_eq_2]; exact .inr ih
 
 theorem attackerKnows_mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {b : Bytes}
     (hk : b.AttackerKnows tr) : b.AttackerKnows tr' := by
   refine Bytes.AttackerKnows.is_least_fixpoint (fun x => x.AttackerKnows tr') b tr
-    (fun x hx => Bytes.AttackerKnows.prove AttackerKnowledge.attackerKnowledge x tr' hx)
-    (fun x hx => ?_) hk
+    (fun x hx => Bytes.AttackerKnows.prove AttackerKnowledge.attackerKnowledge x tr' hx) (fun x hx => ?_) hk
   simp only [DY.Bytes.AttackerKnows.baseKnowledge_eq_1, SubAttackerKnowledge.fromPred] at hx
   exact Bytes.AttackerKnows.prove_from_base x tr' (baseAttackerKnows_mono hle hx)
 
-theorem CompStructuredExposure.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {b : Bytes}
-    (h : CompStructuredExposure tr b) : CompStructuredExposure tr' b := by
+/-- Parametric structured exposure set: attacker-known or `MsgEnc`-marked random draws, initial
+SPQR keys `(pqxdhKdf ikm).pqr`, and logged Triple Ratchet key exposures. -/
+inductive StructuredExposure (MsgEnc : ExecTrace → Bytes → Prop) (tr : ExecTrace) : Bytes → Prop
+  | rand {ts sz : Nat} : (mkRand ts sz).AttackerKnows tr ∨ MsgEnc tr (mkRand ts sz) →
+      StructuredExposure MsgEnc tr (mkRand ts sz)
+  | pqr {ikm : Bytes} : StructuredExposure MsgEnc tr (pqxdhKdf ikm).pqr
+  | exposedRK {s : SessionInfo} {rk : Bytes} {rIdx : Nat} : (∃ r p sk, rk = (createChain r p sk).1) →
+      tr.EventLogged (TREvent.ExposedRK s rk rIdx) →
+      StructuredExposure MsgEnc tr rk
+  | exposedCKs {s : SessionInfo} {cks : Bytes} {n : UInt32} {rIdx : Nat} : IsScheduleKey cks →
+      tr.EventLogged (TREvent.ExposedCKs s cks n rIdx) →
+      StructuredExposure MsgEnc tr cks
+  | exposedCKr {s : SessionInfo} {ckr : Bytes} {n : UInt32} {rIdx : Nat} : IsScheduleKey ckr →
+      tr.EventLogged (TREvent.ExposedCKr s ckr n rIdx) →
+      StructuredExposure MsgEnc tr ckr
+  | exposedMK {s : SessionInfo} {seed : Bytes} {n : UInt32} {rIdx : Nat} : (∃ c, seed = (kdfCk c).2) →
+      tr.EventLogged (TREvent.ExposedMK s seed n rIdx) →
+      StructuredExposure MsgEnc tr seed
+
+theorem StructuredExposure.exists_mkRand_or_kdfExtract {MsgEnc : ExecTrace → Bytes → Prop}
+    {tr : ExecTrace} {b : Bytes} (h : StructuredExposure MsgEnc tr b) :
+    (∃ ts sz, b = mkRand ts sz) ∨ (∃ s m, b = kdfExtract s m) := by
+  rcases h with ⟨_⟩ | _ | ⟨⟨_, _, _, rfl⟩, _⟩ | ⟨hsk, _⟩ | ⟨hsk, _⟩ | ⟨⟨_, rfl⟩, _⟩
+  · exact .inl ⟨_, _, rfl⟩
+  · exact .inr ⟨_, _, rfl⟩
+  · exact .inr ⟨_, _, rfl⟩
+  · exact .inr hsk.exists_kdfExtract
+  · exact .inr hsk.exists_kdfExtract
+  · exact .inr ⟨_, _, rfl⟩
+
+theorem isAtomic_structuredExposure (MsgEnc : ExecTrace → Bytes → Prop) (tr : ExecTrace) :
+    IsAtomicExposure (StructuredExposure MsgEnc tr) := fun _ hb =>
+  hb.exists_mkRand_or_kdfExtract.elim (fun ⟨_, _, h⟩ => h ▸ isAtomic_mkRand _ _)
+    (fun ⟨_, _, h⟩ => h ▸ isAtomic_kdfExtract _ _)
+
+theorem StructuredExposure.mono {MsgEnc : ExecTrace → Bytes → Prop}
+    (hMsgMono : ∀ {tr tr'}, tr ≤ tr' → ∀ {b}, MsgEnc tr b → MsgEnc tr' b)
+    {tr tr' : ExecTrace} (hle : tr ≤ tr') {b : Bytes}
+    (h : StructuredExposure MsgEnc tr b) : StructuredExposure MsgEnc tr' b := by
   cases h with
-  | rand hr =>
-    refine .rand ?_
-    rcases hr with hk | hmsg
-    · exact .inl (attackerKnows_mono hle hk)
-    · exact .inr (Symbolic.Swarm.COMPOSED.CompInv.MsgEncRandAt.mono hle hmsg)
+  | rand hr => exact .rand (hr.imp (attackerKnows_mono hle) (hMsgMono hle))
   | pqr => exact .pqr
   | exposedRK hshape hev => exact .exposedRK hshape (CompTrace.eventLogged_mono hle hev)
   | exposedCKs hsk hev => exact .exposedCKs hsk (CompTrace.eventLogged_mono hle hev)
@@ -174,607 +165,316 @@ theorem isScheduleKey_chainKeyAt_createChain_snd (rk pk sk : Bytes) (n : Nat) :
     exact .inr (.inr (.inr (.inl ⟨chainKeyAt (createChain rk pk sk).2 m,
       chainKeyAt_succ_eq_kdfCk_fst (createChain rk pk sk).2 m⟩)))
 
-theorem isScheduleKey_of_recvChainInv {tr : ExecTrace}
-    (hinv : Symbolic.Swarm.COMPOSED.CompInv.SpqrInv tr)
-    {j : Nat} {keys : HandshakeKeys}
-    (hkeys : HandshakeKeysAt tr j keys)
+theorem isScheduleKey_of_recvChainInv {tr : ExecTrace} (hinv : Symbolic.Swarm.COMPOSED.CompInv.SpqrInv tr)
+    {j : Nat} {keys : HandshakeKeys} (hkeys : HandshakeKeysAt tr j keys)
     {c : RecvChain} (hc : Symbolic.Swarm.COMPOSED.CompPresTRExp.RecvChainInv keys c) :
     IsScheduleKey c.chainKey := by
   rcases hc with ⟨_, _, hck⟩ | ⟨n, _, _, hck⟩ | ⟨rkChain, pk, sk, n, _, hck⟩
-  · obtain ⟨ikm, hikm⟩ :=
-      Symbolic.Swarm.COMPOSED.CompInv.CompPubInv.handshakeKeysAt_eq_pqxdhKdf hinv hkeys
+  · obtain ⟨ikm, hikm⟩ := Symbolic.Swarm.COMPOSED.CompInv.CompPubInv.handshakeKeysAt_eq_pqxdhKdf hinv hkeys
     exact .inr (.inr (.inl ⟨ikm, hck.trans (congrArg HandshakeKeys.ck hikm)⟩))
-  · exact .inr (.inr (.inr (.inl ⟨chainKeyAt keys.ck n,
-      hck.trans (chainKeyAt_succ_eq_kdfCk_fst keys.ck n)⟩)))
-  · rw [hck]
-    exact isScheduleKey_chainKeyAt_createChain_snd rkChain pk sk n
+  · exact .inr (.inr (.inr (.inl ⟨chainKeyAt keys.ck n, hck.trans (chainKeyAt_succ_eq_kdfCk_fst keys.ck n)⟩)))
+  · rw [hck]; exact isScheduleKey_chainKeyAt_createChain_snd rkChain pk sk n
 
-/-! ## Tight Closure and Attacker-Knowledge Induction -/
+/-! ## Parametric Tight Closure -/
 
-/-- Refinement of `CompTrClosed (CompStructuredExposure tr)` recording that the secret key inside
-any `dhPk` or `kemPk` term is either a `mkRand` draw or itself in `CompTightClosed tr`. -/
-inductive CompTightClosed (tr : ExecTrace) : Bytes → Prop where
-  | exposed {b : Bytes} (h : CompStructuredExposure tr b) : CompTightClosed tr b
-  | literal (bs : ByteArray) : CompTightClosed tr (literalToBytes bs)
-  | dhPkRand {sk : Bytes} (h : ∃ ts sz, sk = mkRand ts sz) :
-      CompTightClosed tr (DiffieHellman.dhPk sk)
-  | dhPkClosed {sk : Bytes} (h : CompTightClosed tr sk) :
-      CompTightClosed tr (DiffieHellman.dhPk sk)
-  | dhSk (sk pk : Bytes) (h : CompTightClosed tr sk) :
-      CompTightClosed tr (({ sk := sk, pk := pk } : DiffieHellman.Dh.SubF Bytes).pack)
-  | dhPeer (sk s : Bytes) (h : CompTightClosed tr s) :
-      CompTightClosed tr (({ sk := sk, pk := DiffieHellman.dhPk s } : DiffieHellman.Dh.SubF Bytes).pack)
-  | kemPkRand {sk : Bytes} (h : ∃ ts sz, sk = mkRand ts sz) :
-      CompTightClosed tr (PQKem.kemPk sk)
-  | kemPkClosed {sk : Bytes} (h : CompTightClosed tr sk) :
-      CompTightClosed tr (PQKem.kemPk sk)
-  | kemEncap (pk e : Bytes) : CompTightClosed tr (PQKem.kemEncap pk e).1
-  | kemSs (pk e : Bytes) (hpk : CompTightClosed tr pk) (he : CompTightClosed tr e) :
-      CompTightClosed tr (PQKem.kemEncap pk e).2
-  | kemSsKey (sk e : Bytes) (hsk : CompTightClosed tr sk) :
-      CompTightClosed tr (PQKem.kemEncap (PQKem.kemPk sk) e).2
-  | kemRejKey {sk ct : Bytes} (hsk : CompTightClosed tr sk) (hct : CompTightClosed tr ct) :
-      CompTightClosed tr (({ sk := sk, cipher := ct } : PQKem.RejKey.SubF Bytes).pack)
-  | vk (sk : Bytes) : CompTightClosed tr (Signature.vk sk)
-  | sign (sk nonce msg : Bytes) : CompTightClosed tr (Signature.sign sk nonce msg)
-  | trunc8 (m : Bytes) : CompTightClosed tr (Trunc.trunc8 m)
-  | kdf {salt ikm : Bytes} (hsalt : CompTightClosed tr salt) (hikm : CompTightClosed tr ikm) :
-      CompTightClosed tr (kdfExtract salt ikm)
-  | concat {lhs rhs : Bytes} (hlhs : CompTightClosed tr lhs) (hrhs : CompTightClosed tr rhs) :
-      CompTightClosed tr (Concat.concat lhs rhs)
-  | symEnc {k iv msg : Bytes} (hmsg : CompTightClosed tr msg) :
-      CompTightClosed tr (SymEnc.symEnc k iv msg)
-  | variant {key : Bytes} (v : Fin 4) {t : Fin 8} (hkey : CompTightClosed tr key) :
-      CompTightClosed tr (({ key := key, variation := v, torsion := t } : X25519.Variant.SubF Bytes).pack)
+/-- Parametric refinement of `CompTrClosed E` recording that the secret key inside any `dhPk` or
+`kemPk` term is either a `mkRand` draw or itself in `TightClosed E`. -/
+inductive TightClosed (E : Bytes → Prop) : Bytes → Prop where
+  | exposed {b : Bytes} (h : E b) : TightClosed E b
+  | literal (bs : ByteArray) : TightClosed E (literalToBytes bs)
+  | dhPkRand {sk : Bytes} (h : ∃ ts sz, sk = mkRand ts sz) : TightClosed E (DiffieHellman.dhPk sk)
+  | dhPkClosed {sk : Bytes} (h : TightClosed E sk) : TightClosed E (DiffieHellman.dhPk sk)
+  | dhSk (sk pk : Bytes) (h : TightClosed E sk) :
+      TightClosed E (({ sk := sk, pk := pk } : DiffieHellman.Dh.SubF Bytes).pack)
+  | dhPeer (sk s : Bytes) (h : TightClosed E s) :
+      TightClosed E (({ sk := sk, pk := DiffieHellman.dhPk s } : DiffieHellman.Dh.SubF Bytes).pack)
+  | kemPkRand {sk : Bytes} (h : ∃ ts sz, sk = mkRand ts sz) : TightClosed E (PQKem.kemPk sk)
+  | kemPkClosed {sk : Bytes} (h : TightClosed E sk) : TightClosed E (PQKem.kemPk sk)
+  | kemEncap (pk e : Bytes) : TightClosed E (PQKem.kemEncap pk e).1
+  | kemSs (pk e : Bytes) (hpk : TightClosed E pk) (he : TightClosed E e) : TightClosed E (PQKem.kemEncap pk e).2
+  | kemSsKey (sk e : Bytes) (hsk : TightClosed E sk) : TightClosed E (PQKem.kemEncap (PQKem.kemPk sk) e).2
+  | kemRejKey {sk ct : Bytes} (hsk : TightClosed E sk) (hct : TightClosed E ct) :
+      TightClosed E (({ sk := sk, cipher := ct } : PQKem.RejKey.SubF Bytes).pack)
+  | vk (sk : Bytes) : TightClosed E (Signature.vk sk)
+  | sign (sk nonce msg : Bytes) : TightClosed E (Signature.sign sk nonce msg)
+  | trunc8 (m : Bytes) : TightClosed E (Trunc.trunc8 m)
+  | kdf {salt ikm : Bytes} (hsalt : TightClosed E salt) (hikm : TightClosed E ikm) :
+      TightClosed E (kdfExtract salt ikm)
+  | concat {lhs rhs : Bytes} (hlhs : TightClosed E lhs) (hrhs : TightClosed E rhs) :
+      TightClosed E (Concat.concat lhs rhs)
+  | symEnc {k iv msg : Bytes} (hmsg : TightClosed E msg) : TightClosed E (SymEnc.symEnc k iv msg)
+  | variant {key : Bytes} (v : Fin 4) {t : Fin 8} (hkey : TightClosed E key) :
+      TightClosed E (({ key := key, variation := v, torsion := t } : X25519.Variant.SubF Bytes).pack)
   | trWireMsg {v : UInt8} {rk : Bytes} {c pc : UInt32} {ct pq : Bytes}
       {ev : TrWire.EncodingVariation}
-      (hrk : CompTightClosed tr rk) (hct : CompTightClosed tr ct) (hpq : CompTightClosed tr pq) :
-      CompTightClosed tr (TrWire.trWireMsg v rk c pc ct pq ev)
-  | spqrInit {authKey params : Bytes}
-      (hauth : CompTightClosed tr authKey) (hparams : CompTightClosed tr params) :
-      CompTightClosed tr (Spqr.spqrInit authKey params)
-  | spqrChainKey (authKey params idx : Bytes) :
-      CompTightClosed tr (Spqr.spqrChainKey authKey params idx)
-  | spqrSendState {st coins : Bytes}
-      (hst : CompTightClosed tr st) (hcoins : CompTightClosed tr coins) :
-      CompTightClosed tr (({ st := st, coins := coins } : Spqr.SendState.SubF Bytes).pack)
-  | spqrSendKey (st coins : Bytes) :
-      CompTightClosed tr (({ st := st, coins := coins } : Spqr.SendKey.SubF Bytes).pack)
-  | spqrSendMsg (st coins : Bytes) :
-      CompTightClosed tr (({ st := st, coins := coins } : Spqr.SendMsg.SubF Bytes).pack)
-  | spqrRecvState {st msg : Bytes}
-      (hst : CompTightClosed tr st) (hmsg : CompTightClosed tr msg) :
-      CompTightClosed tr (({ st := st, msg := msg } : Spqr.RecvState.SubF Bytes).pack)
-  | spqrRecvKey (st msg : Bytes) :
-      CompTightClosed tr (({ st := st, msg := msg } : Spqr.RecvKey.SubF Bytes).pack)
+      (hrk : TightClosed E rk) (hct : TightClosed E ct) (hpq : TightClosed E pq) :
+      TightClosed E (TrWire.trWireMsg v rk c pc ct pq ev)
+  | spqrInit {authKey params : Bytes} (hauth : TightClosed E authKey) (hparams : TightClosed E params) :
+      TightClosed E (Spqr.spqrInit authKey params)
+  | spqrChainKey (authKey params idx : Bytes) : TightClosed E (Spqr.spqrChainKey authKey params idx)
+  | spqrSendState {st coins : Bytes} (hst : TightClosed E st) (hcoins : TightClosed E coins) :
+      TightClosed E (({ st := st, coins := coins } : Spqr.SendState.SubF Bytes).pack)
+  | spqrSendKey (st coins : Bytes) : TightClosed E (({ st := st, coins := coins } : Spqr.SendKey.SubF Bytes).pack)
+  | spqrSendMsg (st coins : Bytes) : TightClosed E (({ st := st, coins := coins } : Spqr.SendMsg.SubF Bytes).pack)
+  | spqrRecvState {st msg : Bytes} (hst : TightClosed E st) (hmsg : TightClosed E msg) :
+      TightClosed E (({ st := st, msg := msg } : Spqr.RecvState.SubF Bytes).pack)
+  | spqrRecvKey (st msg : Bytes) : TightClosed E (({ st := st, msg := msg } : Spqr.RecvKey.SubF Bytes).pack)
 
-theorem CompTightClosed.dhPk {tr : ExecTrace} {sk : Bytes}
-    (h : (∃ ts sz, sk = mkRand ts sz) ∨ CompTightClosed tr sk) :
-    CompTightClosed tr (DiffieHellman.dhPk sk) :=
+theorem TightClosed.dhPk {E : Bytes → Prop} {sk : Bytes}
+    (h : (∃ ts sz, sk = mkRand ts sz) ∨ TightClosed E sk) : TightClosed E (DiffieHellman.dhPk sk) :=
   h.elim .dhPkRand .dhPkClosed
 
-theorem CompTightClosed.kemPk {tr : ExecTrace} {sk : Bytes}
-    (h : (∃ ts sz, sk = mkRand ts sz) ∨ CompTightClosed tr sk) :
-    CompTightClosed tr (PQKem.kemPk sk) :=
+theorem TightClosed.kemPk {E : Bytes → Prop} {sk : Bytes}
+    (h : (∃ ts sz, sk = mkRand ts sz) ∨ TightClosed E sk) : TightClosed E (PQKem.kemPk sk) :=
   h.elim .kemPkRand .kemPkClosed
 
-theorem CompTightClosed.to_compTrClosed {tr : ExecTrace} {b : Bytes}
-    (h : CompTightClosed tr b) : CompTrClosed (CompStructuredExposure tr) b := by
+theorem TightClosed.to_compTrClosed {E : Bytes → Prop} {b : Bytes} (h : TightClosed E b) : CompTrClosed E b := by
   induction h with
   | exposed h => exact .exposed h
-  | literal bs => exact .literal bs
-  | @dhPkRand sk _ => exact .dhPk sk
-  | @dhPkClosed sk _ _ => exact .dhPk sk
-  | dhSk sk pk _ ih => exact .dhSk sk pk ih
-  | dhPeer sk s _ ih => exact .dhPeer sk s ih
-  | @kemPkRand sk _ => exact .kemPk sk
-  | @kemPkClosed sk _ _ => exact .kemPk sk
-  | kemEncap pk e => exact .kemEncap pk e
-  | kemSs pk e _ _ ih1 ih2 => exact .kemSs pk e ih1 ih2
-  | kemSsKey sk e _ ih => exact .kemSsKey sk e ih
-  | kemRejKey _ _ ih1 ih2 => exact .kemRejKey ih1 ih2
-  | vk sk => exact .vk sk
-  | sign sk nonce msg => exact .sign sk nonce msg
-  | trunc8 m => exact .trunc8 m
-  | kdf _ _ ih1 ih2 => exact .kdf ih1 ih2
-  | concat _ _ ih1 ih2 => exact .concat ih1 ih2
-  | symEnc _ ih => exact .symEnc ih
-  | variant v _ ih => exact .variant v ih
-  | trWireMsg _ _ _ ih1 ih2 ih3 =>
-    exact .trWireMsg ih1 ih2 ih3
-  | spqrInit _ _ ih1 ih2 => exact .spqrInit ih1 ih2
-  | spqrChainKey authKey params idx => exact .spqrChainKey authKey params idx
-  | spqrSendState _ _ ih1 ih2 => exact .spqrSendState ih1 ih2
-  | spqrSendKey st coins => exact .spqrSendKey st coins
-  | spqrSendMsg st coins => exact .spqrSendMsg st coins
-  | spqrRecvState _ _ ih1 ih2 => exact .spqrRecvState ih1 ih2
-  | spqrRecvKey st msg => exact .spqrRecvKey st msg
+  | dhPkRand _ | dhPkClosed _ _ => exact .dhPk _
+  | kemPkRand _ | kemPkClosed _ _ => exact .kemPk _
+  | _ => first
+    | exact .literal _ | exact .dhSk _ _ ‹_› | exact .dhPeer _ _ ‹_›
+    | exact .kemEncap _ _ | exact .kemSs _ _ ‹_› ‹_› | exact .kemSsKey _ _ ‹_›
+    | exact .kemRejKey ‹_› ‹_› | exact .vk _ | exact .sign _ _ _ | exact .trunc8 _
+    | exact .kdf ‹_› ‹_› | exact .concat ‹_› ‹_› | exact .symEnc ‹_›
+    | exact .variant _ ‹_› | exact .trWireMsg ‹_› ‹_› ‹_›
+    | exact .spqrInit ‹_› ‹_› | exact .spqrChainKey _ _ _
+    | exact .spqrSendState ‹_› ‹_› | exact .spqrSendKey _ _ | exact .spqrSendMsg _ _
+    | exact .spqrRecvState ‹_› ‹_› | exact .spqrRecvKey _ _
 
-theorem CompTightClosed.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {b : Bytes}
-    (h : CompTightClosed tr b) : CompTightClosed tr' b := by
+theorem TightClosed.mono_pred {E E' : Bytes → Prop} (hEE' : ∀ b, E b → E' b)
+    {b : Bytes} (h : TightClosed E b) : TightClosed E' b := by
   induction h with
-  | exposed h => exact .exposed (CompStructuredExposure.mono hle h)
-  | literal bs => exact .literal bs
-  | dhPkRand h => exact .dhPkRand h
-  | dhPkClosed _ ih => exact .dhPkClosed ih
-  | dhSk sk pk _ ih => exact .dhSk sk pk ih
-  | dhPeer sk s _ ih => exact .dhPeer sk s ih
-  | kemPkRand h => exact .kemPkRand h
-  | kemPkClosed _ ih => exact .kemPkClosed ih
-  | kemEncap pk e => exact .kemEncap pk e
-  | kemSs pk e _ _ ih1 ih2 => exact .kemSs pk e ih1 ih2
-  | kemSsKey sk e _ ih => exact .kemSsKey sk e ih
-  | kemRejKey _ _ ih1 ih2 => exact .kemRejKey ih1 ih2
-  | vk sk => exact .vk sk
-  | sign sk nonce msg => exact .sign sk nonce msg
-  | trunc8 m => exact .trunc8 m
-  | kdf _ _ ih1 ih2 => exact .kdf ih1 ih2
-  | concat _ _ ih1 ih2 => exact .concat ih1 ih2
-  | symEnc _ ih => exact .symEnc ih
-  | variant v _ ih => exact .variant v ih
-  | trWireMsg _ _ _ ih1 ih2 ih3 =>
-    exact .trWireMsg ih1 ih2 ih3
-  | spqrInit _ _ ih1 ih2 => exact .spqrInit ih1 ih2
-  | spqrChainKey authKey params idx => exact .spqrChainKey authKey params idx
-  | spqrSendState _ _ ih1 ih2 => exact .spqrSendState ih1 ih2
-  | spqrSendKey st coins => exact .spqrSendKey st coins
-  | spqrSendMsg st coins => exact .spqrSendMsg st coins
-  | spqrRecvState _ _ ih1 ih2 => exact .spqrRecvState ih1 ih2
-  | spqrRecvKey st msg => exact .spqrRecvKey st msg
+  | exposed h => exact .exposed (hEE' _ h)
+  | _ => first
+    | exact .literal _ | exact .dhPkRand ‹_› | exact .dhPkClosed ‹_›
+    | exact .dhSk _ _ ‹_› | exact .dhPeer _ _ ‹_›
+    | exact .kemPkRand ‹_› | exact .kemPkClosed ‹_›
+    | exact .kemEncap _ _ | exact .kemSs _ _ ‹_› ‹_› | exact .kemSsKey _ _ ‹_›
+    | exact .kemRejKey ‹_› ‹_› | exact .vk _ | exact .sign _ _ _ | exact .trunc8 _
+    | exact .kdf ‹_› ‹_› | exact .concat ‹_› ‹_› | exact .symEnc ‹_›
+    | exact .variant _ ‹_› | exact .trWireMsg ‹_› ‹_› ‹_›
+    | exact .spqrInit ‹_› ‹_› | exact .spqrChainKey _ _ _
+    | exact .spqrSendState ‹_› ‹_› | exact .spqrSendKey _ _ | exact .spqrSendMsg _ _
+    | exact .spqrRecvState ‹_› ‹_› | exact .spqrRecvKey _ _
 
-theorem CompTightClosed.dh {tr : ExecTrace} {pk sk : Bytes} (hsk : CompTightClosed tr sk) :
-    CompTightClosed tr (DiffieHellman.dh pk sk) := by
-  dsimp only [DiffieHellman.dh, DiffieHellman.CanDH.dh]
-  split
-  · rename_i sk2 _
-    split
+theorem TightClosed.dh {E : Bytes → Prop} {pk sk : Bytes} (hsk : TightClosed E sk) :
+    TightClosed E (DiffieHellman.dh pk sk) := by
+  dsimp only [DiffieHellman.dh, DiffieHellman.CanDH.dh]; split
+  · rename_i sk2 _; split
     · exact .dhSk sk (DiffieHellman.dhPk sk2) hsk
     · exact .dhPeer sk2 sk hsk
   · exact .dhSk sk pk hsk
 
-theorem CompStructuredExposure.exists_mkRand_or_kdfExtract {tr : ExecTrace} {b : Bytes}
-    (h : CompStructuredExposure tr b) :
-    (∃ ts sz, b = mkRand ts sz) ∨ (∃ s m, b = kdfExtract s m) := by
-  rcases h with ⟨_⟩ | _ | ⟨⟨r, p, sk, rfl⟩, _⟩ | ⟨hsk, _⟩ | ⟨hsk, _⟩ | ⟨⟨c, rfl⟩, _⟩
-  · exact .inl ⟨_, _, rfl⟩
-  · exact .inr ⟨_, _, rfl⟩
-  · exact .inr ⟨_, _, rfl⟩
-  · exact .inr hsk.exists_kdfExtract
-  · exact .inr hsk.exists_kdfExtract
-  · exact .inr ⟨_, _, rfl⟩
-
 section TightInversions
 unseal Bytes
 
-theorem CompTightClosed.inv_dhPk {tr : ExecTrace} {sk : Bytes}
-    (h : CompTightClosed tr (DiffieHellman.dhPk sk)) :
-    (∃ ts sz, sk = mkRand ts sz) ∨ CompTightClosed tr sk := by
+local macro "close_tight_ne" hq:ident : tactic =>
+  `(tactic| (
+    try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
+      Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
+      SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at $hq:ident
+    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none $hq)))
+
+local macro "close_atomic_exposed" hnone:term "," hq:ident : tactic =>
+  `(tactic| (
+    have hnone := $hnone
+    rw [← $hq:ident] at hnone
+    try dsimp [Concat.concat, SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit] at hnone
+    rw [BytesView.view_pack] at hnone; cases hnone))
+
+theorem TightClosed.inv_dhPk {E : Bytes → Prop}
+    (hRK : ∀ b, E b → (∃ ts sz, b = mkRand ts sz) ∨ (∃ s m, b = kdfExtract s m))
+    {sk : Bytes} (h : TightClosed E (DiffieHellman.dhPk sk)) :
+    (∃ ts sz, sk = mkRand ts sz) ∨ TightClosed E sk := by
   generalize hq : DiffieHellman.dhPk sk = q at h
   cases h with
   | exposed hexp =>
-    rcases hexp.exists_mkRand_or_kdfExtract with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;>
-      · dsimp [DiffieHellman.dhPk, mkRand, kdfExtract] at hq
-        exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
-  | dhPkRand hsk =>
-    obtain rfl := dhPk_inj hq
-    exact .inl hsk
-  | dhPkClosed hsk =>
-    obtain rfl := dhPk_inj hq
-    exact .inr hsk
-  | _ =>
-    try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
-      Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
-      SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
+    rcases hRK _ hexp with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;>
+      (dsimp [DiffieHellman.dhPk, mkRand, kdfExtract] at hq; exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq))
+  | dhPkRand hsk => obtain rfl := dhPk_inj hq; exact .inl hsk
+  | dhPkClosed hsk => obtain rfl := dhPk_inj hq; exact .inr hsk
+  | _ => close_tight_ne hq
 
-theorem CompTightClosed.inv_kemPk {tr : ExecTrace} {sk : Bytes}
-    (h : CompTightClosed tr (PQKem.kemPk sk)) :
-    (∃ ts sz, sk = mkRand ts sz) ∨ CompTightClosed tr sk := by
+theorem TightClosed.inv_kemPk {E : Bytes → Prop}
+    (hRK : ∀ b, E b → (∃ ts sz, b = mkRand ts sz) ∨ (∃ s m, b = kdfExtract s m))
+    {sk : Bytes} (h : TightClosed E (PQKem.kemPk sk)) :
+    (∃ ts sz, sk = mkRand ts sz) ∨ TightClosed E sk := by
   generalize hq : PQKem.kemPk sk = q at h
   cases h with
   | exposed hexp =>
-    rcases hexp.exists_mkRand_or_kdfExtract with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;>
-      · dsimp [PQKem.kemPk, mkRand, kdfExtract] at hq
-        exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
-  | kemPkRand hsk =>
-    obtain rfl := kemPk_inj hq
-    exact .inl hsk
-  | kemPkClosed hsk =>
-    obtain rfl := kemPk_inj hq
-    exact .inr hsk
-  | _ =>
-    try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
-      Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
-      SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
+    rcases hRK _ hexp with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;>
+      (dsimp [PQKem.kemPk, mkRand, kdfExtract] at hq; exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq))
+  | kemPkRand hsk => obtain rfl := kemPk_inj hq; exact .inl hsk
+  | kemPkClosed hsk => obtain rfl := kemPk_inj hq; exact .inr hsk
+  | _ => close_tight_ne hq
 
-theorem CompTightClosed.inv_concat {tr : ExecTrace} {lhs rhs : Bytes}
-    (h : CompTightClosed tr (Concat.concat lhs rhs)) :
-    CompTightClosed tr lhs ∧ CompTightClosed tr rhs := by
+theorem TightClosed.inv_concat {E : Bytes → Prop} (hE : IsAtomicExposure E) {lhs rhs : Bytes}
+    (h : TightClosed E (Concat.concat lhs rhs)) : TightClosed E lhs ∧ TightClosed E rhs := by
   generalize hq : Concat.concat lhs rhs = q at h
   cases h with
-  | exposed hexp =>
-    have hnone := (isAtomic_compStructuredExposure tr _ hexp).1
-    rw [← hq] at hnone
-    dsimp [Concat.concat] at hnone
-    rw [BytesView.view_pack] at hnone
-    cases hnone
-  | concat hlhs hrhs =>
-    obtain ⟨rfl, rfl⟩ := concat_inj hq
-    exact ⟨hlhs, hrhs⟩
-  | _ =>
-    try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
-      Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
-      SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
+  | exposed hexp => close_atomic_exposed (hE _ hexp).1, hq
+  | concat hlhs hrhs => obtain ⟨rfl, rfl⟩ := concat_inj hq; exact ⟨hlhs, hrhs⟩
+  | _ => close_tight_ne hq
 
-theorem CompTightClosed.inv_trWireMsg {tr : ExecTrace}
+theorem TightClosed.inv_trWireMsg {E : Bytes → Prop} (hE : IsAtomicExposure E)
     {v : UInt8} {rk : Bytes} {c pc : UInt32} {ct pq : Bytes} {ev : TrWire.EncodingVariation}
-    (h : CompTightClosed tr (TrWire.trWireMsg v rk c pc ct pq ev)) :
-    CompTightClosed tr rk ∧ CompTightClosed tr ct ∧ CompTightClosed tr pq := by
+    (h : TightClosed E (TrWire.trWireMsg v rk c pc ct pq ev)) :
+    TightClosed E rk ∧ TightClosed E ct ∧ TightClosed E pq := by
   generalize hq : TrWire.trWireMsg v rk c pc ct pq ev = q at h
   cases h with
-  | exposed hexp =>
-    have hnone := (isAtomic_compStructuredExposure tr _ hexp).2.2.2.1
-    rw [← hq] at hnone
-    dsimp [TrWire.trWireMsg] at hnone
-    rw [BytesView.view_pack] at hnone
-    cases hnone
+  | exposed hexp => close_atomic_exposed (hE _ hexp).2.2.2.1, hq
   | trWireMsg hrk hct hpq =>
-    have hv := congrArg (fun b : Bytes => b.view? TrWire.TrWireMsg.SubF) hq
-    simp only [TrWire.trWireMsg, TrWire.CanTrWireMsg.trWireMsg, BytesView.view_pack,
-      Option.some.injEq, TrWire.TrWireMsg.SubF.mk.injEq] at hv
-    obtain ⟨_, rfl, _, _, rfl, rfl, _⟩ := hv
-    exact ⟨hrk, hct, hpq⟩
-  | _ =>
-    try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
-      Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
-      SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
+    dsimp [TrWire.trWireMsg, TrWire.CanTrWireMsg.trWireMsg] at hq
+    cases DY.BytesView.pack_inj.mp hq; exact ⟨hrk, hct, hpq⟩
+  | _ => close_tight_ne hq
 
-theorem CompTightClosed.inv_symEnc {tr : ExecTrace} {k iv msg : Bytes}
-    (h : CompTightClosed tr (SymEnc.symEnc k iv msg)) : CompTightClosed tr msg := by
+theorem TightClosed.inv_symEnc {E : Bytes → Prop} (hE : IsAtomicExposure E) {k iv msg : Bytes}
+    (h : TightClosed E (SymEnc.symEnc k iv msg)) : TightClosed E msg := by
   generalize hq : SymEnc.symEnc k iv msg = q at h
   cases h with
-  | exposed hexp =>
-    have hnone := (isAtomic_compStructuredExposure tr _ hexp).2.1
-    rw [← hq] at hnone
-    dsimp [SymEnc.symEnc] at hnone
-    rw [BytesView.view_pack] at hnone
-    cases hnone
+  | exposed hexp => close_atomic_exposed (hE _ hexp).2.1, hq
   | symEnc hmsg =>
-    have hv := congrArg (fun b : Bytes => b.view? SymEnc.Enc.SubF) hq
-    simp only [SymEnc.symEnc, SymEnc.CanSymEnc.symEnc, BytesView.view_pack,
-      Option.some.injEq, SymEnc.Enc.SubF.mk.injEq] at hv
-    obtain ⟨_, _, rfl⟩ := hv
-    exact hmsg
-  | _ =>
-    try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
-      Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
-      SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
+    dsimp [SymEnc.symEnc, SymEnc.CanSymEnc.symEnc] at hq
+    cases DY.BytesView.pack_inj.mp hq; exact hmsg
+  | _ => close_tight_ne hq
 
-theorem CompTightClosed.inv_variant {tr : ExecTrace} {x : X25519.Variant.SubF Bytes}
-    (h : CompTightClosed tr x.pack) : CompTightClosed tr x.key := by
+theorem TightClosed.inv_variant {E : Bytes → Prop} (hE : IsAtomicExposure E)
+    {x : X25519.Variant.SubF Bytes} (h : TightClosed E x.pack) : TightClosed E x.key := by
   generalize hq : x.pack = q at h
   cases h with
-  | exposed hexp =>
-    have hnone := (isAtomic_compStructuredExposure tr _ hexp).2.2.1
-    rw [← hq, BytesView.view_pack] at hnone
-    cases hnone
-  | variant v hkey =>
-    have hv := congrArg (fun b : Bytes => b.view? X25519.Variant.SubF) hq
-    simp only [BytesView.view_pack, Option.some.injEq] at hv
-    cases x; cases hv; exact hkey
-  | _ =>
-    try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
-      Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
-      SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
+  | exposed hexp => close_atomic_exposed (hE _ hexp).2.2.1, hq
+  | variant _ hkey => have hv := DY.BytesView.pack_inj.mp hq; cases x; cases hv; exact hkey
+  | _ => close_tight_ne hq
 
-theorem CompTightClosed.inv_spqrInit {tr : ExecTrace} {x : Spqr.InitState.SubF Bytes}
-    (h : CompTightClosed tr x.pack) :
-    CompTightClosed tr x.authKey ∧ CompTightClosed tr x.params := by
+theorem TightClosed.inv_spqrInit {E : Bytes → Prop} (hE : IsAtomicExposure E)
+    {x : Spqr.InitState.SubF Bytes} (h : TightClosed E x.pack) :
+    TightClosed E x.authKey ∧ TightClosed E x.params := by
   generalize hq : x.pack = q at h
   cases h with
-  | exposed hexp =>
-    have hnone := (isAtomic_compStructuredExposure tr _ hexp).2.2.2.2.1
-    rw [← hq, BytesView.view_pack] at hnone
-    cases hnone
+  | exposed hexp => close_atomic_exposed (hE _ hexp).2.2.2.2.1, hq
   | spqrInit hauth hparams =>
-    have hv := congrArg (fun b : Bytes => b.view? Spqr.InitState.SubF) hq
-    simp only [Spqr.spqrInit, BytesView.view_pack, Option.some.injEq] at hv
-    cases x; cases hv; exact ⟨hauth, hparams⟩
-  | _ =>
-    try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
-      Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
-      SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
+    dsimp [Spqr.spqrInit] at hq; have hv := DY.BytesView.pack_inj.mp hq; cases x; cases hv; exact ⟨hauth, hparams⟩
+  | _ => close_tight_ne hq
 
-theorem CompTightClosed.inv_spqrSendState {tr : ExecTrace} {x : Spqr.SendState.SubF Bytes}
-    (h : CompTightClosed tr x.pack) :
-    CompTightClosed tr x.st ∧ CompTightClosed tr x.coins := by
+theorem TightClosed.inv_spqrSendState {E : Bytes → Prop} (hE : IsAtomicExposure E)
+    {x : Spqr.SendState.SubF Bytes} (h : TightClosed E x.pack) :
+    TightClosed E x.st ∧ TightClosed E x.coins := by
   generalize hq : x.pack = q at h
   cases h with
-  | exposed hexp =>
-    have hnone := (isAtomic_compStructuredExposure tr _ hexp).2.2.2.2.2.1
-    rw [← hq, BytesView.view_pack] at hnone
-    cases hnone
-  | spqrSendState hst hcoins =>
-    have hv := congrArg (fun b : Bytes => b.view? Spqr.SendState.SubF) hq
-    simp only [BytesView.view_pack, Option.some.injEq] at hv
-    cases x; cases hv; exact ⟨hst, hcoins⟩
-  | _ =>
-    try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
-      Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
-      SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
+  | exposed hexp => close_atomic_exposed (hE _ hexp).2.2.2.2.2.1, hq
+  | spqrSendState hst hcoins => have hv := DY.BytesView.pack_inj.mp hq; cases x; cases hv; exact ⟨hst, hcoins⟩
+  | _ => close_tight_ne hq
 
-theorem CompTightClosed.inv_spqrRecvState {tr : ExecTrace} {x : Spqr.RecvState.SubF Bytes}
-    (h : CompTightClosed tr x.pack) :
-    CompTightClosed tr x.st ∧ CompTightClosed tr x.msg := by
+theorem TightClosed.inv_spqrRecvState {E : Bytes → Prop} (hE : IsAtomicExposure E)
+    {x : Spqr.RecvState.SubF Bytes} (h : TightClosed E x.pack) :
+    TightClosed E x.st ∧ TightClosed E x.msg := by
   generalize hq : x.pack = q at h
   cases h with
-  | exposed hexp =>
-    have hnone := (isAtomic_compStructuredExposure tr _ hexp).2.2.2.2.2.2
-    rw [← hq, BytesView.view_pack] at hnone
-    cases hnone
-  | spqrRecvState hst hmsg =>
-    have hv := congrArg (fun b : Bytes => b.view? Spqr.RecvState.SubF) hq
-    simp only [BytesView.view_pack, Option.some.injEq] at hv
-    cases x; cases hv; exact ⟨hst, hmsg⟩
-  | _ =>
-    try dsimp [literalToBytes, DiffieHellman.dhPk, PQKem.kemPk, PQKem.kemEncap,
-      Signature.vk, Signature.sign, Trunc.trunc8, kdfExtract, Concat.concat,
-      SymEnc.symEnc, TrWire.trWireMsg, Spqr.spqrInit, Spqr.spqrChainKey] at hq
-    exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hq)
+  | exposed hexp => close_atomic_exposed (hE _ hexp).2.2.2.2.2.2, hq
+  | spqrRecvState hst hmsg => have hv := DY.BytesView.pack_inj.mp hq; cases x; cases hv; exact ⟨hst, hmsg⟩
+  | _ => close_tight_ne hq
 
 end TightInversions
 
-theorem CompTightClosed.normalizeX25519Key {tr : ExecTrace} {pk : Bytes} (h : CompTightClosed tr pk) :
-    CompTightClosed tr (X25519.normalizeX25519Key pk) := by
-  unfold X25519.normalizeX25519Key
-  have hp := Bytes.pack_view? X25519.Variant.SubF pk
-  cases hv : pk.view? X25519.Variant.SubF with
-  | none => exact h
-  | some x =>
-    rw [hv] at hp; rw [← hp] at h
-    exact CompTightClosed.inv_variant h
+theorem TightClosed.normalizeX25519Key {E : Bytes → Prop} (hE : IsAtomicExposure E)
+    {pk : Bytes} (h : TightClosed E pk) : TightClosed E (X25519.normalizeX25519Key pk) :=
+  composed_normalizeX25519Key (TightClosed.inv_variant hE) h
 
-theorem CompTightClosed.x25519TorsionVariant {tr : ExecTrace} {key : Bytes} (v : Fin 4) (t : Fin 8)
-    (h : CompTightClosed tr key) : CompTightClosed tr (X25519.x25519TorsionVariant key v t) := by
-  dsimp [X25519.x25519TorsionVariant]
-  split
-  · exact CompTightClosed.normalizeX25519Key h
-  · exact .variant v (CompTightClosed.normalizeX25519Key h)
+theorem TightClosed.x25519TorsionVariant {E : Bytes → Prop} (hE : IsAtomicExposure E)
+    {key : Bytes} (v : Fin 4) (t : Fin 8) (h : TightClosed E key) :
+    TightClosed E (X25519.x25519TorsionVariant key v t) :=
+  composed_x25519TorsionVariant (TightClosed.inv_variant hE) (fun {_} v {_} h => .variant v h) v t h
 
-theorem CompTightClosed.spqrSendKey_of {tr : ExecTrace} (st coins : Bytes) :
-    CompTightClosed tr (Spqr.spqrSend st coins).2.1 := by
-  unfold Spqr.spqrSend
-  dsimp only
-  cases st.view? Spqr.InitState.SubF with
-  | none => exact .spqrSendKey st coins
-  | some x => exact .spqrChainKey x.authKey x.params (Spqr.encodeSpqrIndexTerm 1)
+theorem TightClosed.spqrSendKey_of {E : Bytes → Prop} (st coins : Bytes) :
+    TightClosed E (Spqr.spqrSend st coins).2.1 :=
+  composed_spqrSendKey_of .spqrSendKey .spqrChainKey st coins
 
-theorem CompTightClosed.spqrSendMsg_of {tr : ExecTrace} (st coins : Bytes) :
-    CompTightClosed tr (Spqr.spqrSend st coins).2.2 := .spqrSendMsg st coins
+theorem TightClosed.spqrSendMsg_of {E : Bytes → Prop} (st coins : Bytes) :
+    TightClosed E (Spqr.spqrSend st coins).2.2 := .spqrSendMsg st coins
 
-theorem CompTightClosed.spqrRecvState_of {tr : ExecTrace} {st msg : Bytes} {idx : UInt32}
+theorem TightClosed.spqrRecvState_of {E : Bytes → Prop} {st msg : Bytes} {idx : UInt32}
     {r : Bytes × Bytes} (hrecv : Spqr.spqrRecv st msg idx = some r)
-    (hst : CompTightClosed tr st) (hm : CompTightClosed tr msg) : CompTightClosed tr r.1 := by
-  rw [Spqr.spqrRecv_state st msg idx r hrecv]
-  exact .spqrRecvState hst hm
+    (hst : TightClosed E st) (hm : TightClosed E msg) : TightClosed E r.1 :=
+  Spqr.spqrRecv_state st msg idx r hrecv ▸ .spqrRecvState hst hm
 
-theorem CompTightClosed.spqrRecvKey_of {tr : ExecTrace} {st msg : Bytes} {idx : UInt32}
-    {r : Bytes × Bytes} (hrecv : Spqr.spqrRecv st msg idx = some r) : CompTightClosed tr r.2 := by
-  unfold Spqr.spqrRecv at hrecv
-  split at hrecv
-  · cases hrecv
-  · cases hv : st.view? Spqr.InitState.SubF with
-    | none =>
-      rw [hv] at hrecv
-      injection hrecv with hrecv'
-      subst hrecv'
-      exact .spqrRecvKey st msg
-    | some x =>
-      rw [hv] at hrecv
-      rcases x with ⟨authKey, params⟩
-      dsimp only at hrecv
-      cases hd : Spqr.spqrParamsDir? params with
-      | none => rw [hd] at hrecv; cases hrecv
-      | some dir =>
-        rw [hd] at hrecv
-        injection hrecv with hrecv'
-        subst hrecv'
-        dsimp only
-        split
-        · exact .literal _
-        · exact .spqrChainKey authKey _ (Spqr.encodeSpqrIndexTerm idx)
+theorem TightClosed.spqrRecvKey_of {E : Bytes → Prop} {st msg : Bytes} {idx : UInt32}
+    {r : Bytes × Bytes} (hrecv : Spqr.spqrRecv st msg idx = some r) : TightClosed E r.2 :=
+  composed_spqrRecvKey_of .literal .spqrRecvKey .spqrChainKey hrecv
 
-set_option maxHeartbeats 400000 in
-theorem CompTightClosed.attackerKnowledge_implies (tr : ExecTrace) :
-    SubAttackerKnowledge.Implies AttackerKnowledge.attackerKnowledge (CompTightClosed tr) := by
-  change SubAttackerKnowledge.Implies
-    DY.Libsignal.Composed.attackerKnowledge (CompTightClosed tr)
-  dsimp [DY.Libsignal.Composed.attackerKnowledge]
-  apply SubAttackerKnowledge.combine.implies
-  rintro ⟨_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n, hlt⟩
-  · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Random.attackerKnowledge]
-    intro b hb
-    rw [DY.Random.attKnowsRand_pred] at hb
-    exact hb.elim
-  · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
-      Literal.attackerKnowledge]
-    apply SubAttackerKnowledge.combine'.implies
-    rintro ⟨_ | n, hlt'⟩
-    · intro b hb
-      dsimp [Literal.attackerKnowledge.internal] at hb
-      rw [DY.Literal.literalToBytes.attackerKnowledge_pred] at hb
-      rcases hb with ⟨bs, rfl⟩; exact .literal bs
-    · omega
-  · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
-      Concat.attackerKnowledge]
-    apply SubAttackerKnowledge.combine'.implies
-    rintro ⟨_ | _ | _ | n, hlt'⟩
-    · intro b hb
-      dsimp [Concat.attackerKnowledge.internal] at hb
-      rw [DY.Concat.concat.attackerKnowledge_pred] at hb
-      rcases hb with ⟨lhs, rhs, rfl, hlhs, hrhs⟩; exact .concat hlhs hrhs
-    · intro b hb
-      dsimp [Concat.attackerKnowledge.internal] at hb
-      rw [DY.Concat.splitLeft.attackerKnowledge_pred] at hb
-      rcases hb with ⟨inp, rhs, i, hsplit, hinp⟩
-      exact (CompTightClosed.inv_concat (Concat.concat_split inp i b rhs hsplit.symm ▸ hinp)).1
-    · intro b hb
-      dsimp [Concat.attackerKnowledge.internal] at hb
-      rw [DY.Concat.splitRight.attackerKnowledge_pred] at hb
-      rcases hb with ⟨inp, lhs, i, hsplit, hinp⟩
-      exact (CompTightClosed.inv_concat (Concat.concat_split inp i lhs b hsplit.symm ▸ hinp)).2
-    · omega
-  · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
-      DiffieHellman.attackerKnowledge]
-    apply SubAttackerKnowledge.combine'.implies
-    rintro ⟨_ | _ | n, hlt'⟩
-    · intro b hb
-      dsimp [DiffieHellman.attackerKnowledge.internal] at hb
-      rw [DY.DiffieHellman.dhPk.attackerKnowledge_pred] at hb
-      rcases hb with ⟨sk, rfl, hsk⟩; exact .dhPk (.inr hsk)
-    · intro b hb
-      dsimp [DiffieHellman.attackerKnowledge.internal] at hb
-      rw [DY.DiffieHellman.dh.attackerKnowledge_pred] at hb
-      rcases hb with ⟨pk, sk, rfl, _, hsk⟩; exact CompTightClosed.dh hsk
-    · omega
-  · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
-      KdfExtract.attackerKnowledge]
-    apply SubAttackerKnowledge.combine'.implies
-    rintro ⟨_ | n, hlt'⟩
-    · intro b hb
-      dsimp [KdfExtract.attackerKnowledge.internal] at hb
-      rw [DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at hb
-      rcases hb with ⟨salt, ikm, rfl, hsalt, hikm⟩; exact .kdf hsalt hikm
-    · omega
-  · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
-      SymEnc.attackerKnowledge]
-    apply SubAttackerKnowledge.combine'.implies
-    rintro ⟨_ | _ | n, hlt'⟩
-    · rintro b ⟨k', iv, msg, rfl, _, _, hmsg⟩; exact .symEnc hmsg
-    · rintro b ⟨key, iv, ct, hdec, _, _, hct⟩
-      dsimp [SymEnc.symDec, SymEnc.CanSymEnc.symDec] at hdec
-      have hp := Bytes.pack_view? SymEnc.Enc.SubF ct
-      cases hv : ct.view? SymEnc.Enc.SubF with
-      | none => rw [hv] at hdec; cases hdec
-      | some x =>
-        rw [hv] at hdec hp
-        rcases x with ⟨k', iv', msg'⟩
-        dsimp only at hdec hp
-        split at hdec
-        · injection hdec with hdec'
-          subst hdec'
-          rw [← hp] at hct
-          exact CompTightClosed.inv_symEnc hct
-        · cases hdec
-    · omega
-  · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
-      Trunc.attackerKnowledge]
-    apply SubAttackerKnowledge.combine'.implies
-    rintro ⟨_ | n, hlt'⟩
-    · rintro b ⟨m, rfl, _⟩; exact .trunc8 m
-    · omega
-  · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
-      X25519.attackerKnowledge]
-    apply SubAttackerKnowledge.combine'.implies
-    rintro ⟨_ | _ | n, hlt'⟩
-    · rintro b ⟨key, v, t, rfl, hkey⟩; exact CompTightClosed.x25519TorsionVariant v t hkey
-    · rintro b ⟨x, hpack, rfl⟩; exact CompTightClosed.inv_variant hpack
-    · omega
-  · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
-      PQKem.attackerKnowledge]
-    apply SubAttackerKnowledge.combine'.implies
-    rintro ⟨_ | _ | _ | _ | _ | n, hlt'⟩
-    · rintro b ⟨sk, rfl, hsk⟩; exact .kemPk (.inr hsk)
-    · rintro b ⟨pk, e, rhs, heq, _, _⟩
-      have h1 : b = (PQKem.kemEncap pk e).1 := congrArg Prod.fst heq
-      rw [h1]; exact .kemEncap pk e
-    · rintro b ⟨pk, e, lhs, heq, hpk, he⟩
-      have h2 : b = (PQKem.kemEncap pk e).2 := congrArg Prod.snd heq
-      rw [h2]; exact .kemSs pk e hpk he
-    · rintro b ⟨sk, ct, hdec, hsk, _⟩
-      obtain ⟨e, _, rfl⟩ := kemDecap_eq_some_iff.mp hdec.symm
-      exact .kemSsKey sk e hsk
-    · rintro b ⟨sk, ct, rfl, hsk, hct⟩
-      exact .kemRejKey hsk hct
-    · omega
-  · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
-      Signature.attackerKnowledge]
-    apply SubAttackerKnowledge.combine'.implies
-    rintro ⟨_ | _ | n, hlt'⟩
-    · intro b hb
-      dsimp [Signature.attackerKnowledge.internal] at hb
-      rw [DY.Signature.vk.attackerKnowledge_pred] at hb
-      rcases hb with ⟨sk, rfl, _⟩; exact .vk sk
-    · intro b hb
-      dsimp [Signature.attackerKnowledge.internal] at hb
-      rw [DY.Signature.sign.attackerKnowledge_pred] at hb
-      rcases hb with ⟨sk, nonce, msg, rfl, _, _, _⟩; exact .sign sk nonce msg
-    · omega
-  · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
-      Spqr.attackerKnowledge]
-    apply SubAttackerKnowledge.combine'.implies
-    rintro ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hlt'⟩
-    · rintro b ⟨authKey, params, rfl, hauth, hparams⟩; exact .spqrInit hauth hparams
-    · rintro b ⟨authKey, params, idx, rfl, _, _, _⟩; exact .spqrChainKey authKey params idx
-    · rintro b ⟨st, coins, rfl, hst, hcoins⟩; exact .spqrSendState hst hcoins
-    · rintro b ⟨st, coins, rfl, _, _⟩; exact CompTightClosed.spqrSendKey_of st coins
-    · rintro b ⟨st, coins, rfl, _, _⟩; exact .spqrSendMsg st coins
-    · rintro b ⟨st, msg, idx, r, hrecv, rfl, hst, hmsg⟩
-      exact CompTightClosed.spqrRecvState_of hrecv hst hmsg
-    · rintro b ⟨st, msg, idx, r, hrecv, rfl, _, _⟩
-      exact CompTightClosed.spqrRecvKey_of hrecv
-    · rintro b (⟨x, hpack, rfl | rfl⟩ | ⟨x, hpack, rfl | rfl⟩ | ⟨x, hpack, rfl | rfl⟩)
-      · exact (CompTightClosed.inv_spqrInit hpack).1
-      · exact (CompTightClosed.inv_spqrInit hpack).2
-      · exact (CompTightClosed.inv_spqrSendState hpack).1
-      · exact (CompTightClosed.inv_spqrSendState hpack).2
-      · exact (CompTightClosed.inv_spqrRecvState hpack).1
-      · exact (CompTightClosed.inv_spqrRecvState hpack).2
-    · omega
-  · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal,
-      TrWire.attackerKnowledge]
-    apply SubAttackerKnowledge.combine'.implies
-    rintro ⟨_ | _ | n, hlt'⟩
-    · rintro b ⟨⟨v, rk, c, pc, ct, pq, ev⟩, rfl, hrk, hct, hpq⟩
-      exact .trWireMsg hrk hct hpq
-    · rintro b ⟨⟨v, rk, c, pc, ct, pq, ev⟩, hw, hmem⟩
-      obtain ⟨hrk, hct, hpq⟩ := CompTightClosed.inv_trWireMsg hw
-      rcases hmem with rfl | rfl | rfl <;> assumption
-    · omega
-  · omega
+theorem TightClosed.closureOps {E : Bytes → Prop} (hE : IsAtomicExposure E) : ComposedClosureOps (TightClosed E) := {
+  literal := .literal
+  concat := .concat
+  inv_concat := TightClosed.inv_concat hE
+  dhPk := fun hsk => .dhPk (.inr hsk)
+  dh := TightClosed.dh
+  kdf := .kdf
+  symEnc := .symEnc
+  inv_symEnc := TightClosed.inv_symEnc hE
+  trunc8 := .trunc8
+  x25519TorsionVariant := TightClosed.x25519TorsionVariant hE
+  inv_variant := TightClosed.inv_variant hE
+  kemPk := fun hsk => .kemPk (.inr hsk)
+  kemEncap := .kemEncap
+  kemSs := .kemSs
+  kemSsKey := .kemSsKey
+  kemRejKey := .kemRejKey
+  vk := .vk
+  sign := .sign
+  spqrInit := .spqrInit
+  spqrChainKey := .spqrChainKey
+  spqrSendState := .spqrSendState
+  spqrSendKey_of := TightClosed.spqrSendKey_of
+  spqrSendMsg := .spqrSendMsg
+  spqrRecvState_of := TightClosed.spqrRecvState_of
+  spqrRecvKey_of := TightClosed.spqrRecvKey_of
+  inv_spqrInit := TightClosed.inv_spqrInit hE
+  inv_spqrSendState := TightClosed.inv_spqrSendState hE
+  inv_spqrRecvState := TightClosed.inv_spqrRecvState hE
+  trWireMsg := .trWireMsg
+  inv_trWireMsg := TightClosed.inv_trWireMsg hE
+}
 
-theorem CompTightClosed.of_attackerKnows {tr : ExecTrace}
-    (hbase : ∀ b, tr.BaseAttackerKnows b → CompTightClosed tr b)
-    {b : Bytes} (hk : b.AttackerKnows tr) : CompTightClosed tr b := by
-  refine Bytes.AttackerKnows.is_least_fixpoint (CompTightClosed tr) b tr
-    (CompTightClosed.attackerKnowledge_implies tr) (fun x hx => ?_) hk
-  simp only [DY.Bytes.AttackerKnows.baseKnowledge_eq_1, SubAttackerKnowledge.fromPred] at hx
-  exact hbase x hx
+theorem TightClosed.attackerKnowledge_implies {E : Bytes → Prop} (hE : IsAtomicExposure E) :
+    SubAttackerKnowledge.Implies AttackerKnowledge.attackerKnowledge (TightClosed E) :=
+  composed_attackerKnowledge_implies (TightClosed.closureOps hE)
 
-theorem CompTightClosed.parseTrSignalMsg_pqRatchet {tr : ExecTrace}
-    {t : Bytes} {msg : TRSignalMsg} (ht : CompTightClosed tr t)
-    (hp : parseTrSignalMsg t = some msg) :
-    CompTightClosed tr msg.pqRatchet := by
-  unfold parseTrSignalMsg at hp
-  rcases hsplit : Concat.split t (t.length - Trunc.trunc8Length) with _ | ⟨wire, mac⟩
-  · rw [hsplit] at hp; cases hp
-  · rw [hsplit] at hp; dsimp only [bind, Option.bind] at hp
-    rcases hwf : TrWire.trWireMsgFields? wire with _ | x
-    · rw [hwf] at hp; cases hp
-    · rw [hwf] at hp
-      injection hp with hp'
-      subst hp'
-      have hcat : Concat.concat wire mac = t :=
-        Concat.concat_split t (t.length - Trunc.trunc8Length) wire mac hsplit
-      obtain ⟨hwire, _⟩ := CompTightClosed.inv_concat (hcat ▸ ht)
-      have htw := TrWire.trWireMsg_of_fields? hwf
-      exact (CompTightClosed.inv_trWireMsg (htw ▸ hwire)).2.2
+theorem TightClosed.of_attackerKnows {E : Bytes → Prop} (hE : IsAtomicExposure E)
+    {tr : ExecTrace} (hbase : ∀ b, tr.BaseAttackerKnows b → TightClosed E b)
+    {b : Bytes} (hk : b.AttackerKnows tr) : TightClosed E b :=
+  composed_of_attackerKnows (TightClosed.closureOps hE) hbase hk
+
+theorem TightClosed.parseTrSignalMsg_pqRatchet {E : Bytes → Prop} (hE : IsAtomicExposure E)
+    {t : Bytes} {msg : TRSignalMsg} (ht : TightClosed E t) (hp : parseTrSignalMsg t = some msg) :
+    TightClosed E msg.pqRatchet :=
+  (composed_parseTrSignalMsg_fields (TightClosed.inv_concat hE) (TightClosed.inv_trWireMsg hE) ht hp).2.2.2.2
+
+/-! ## `CompStructuredExposure` and `CompTightClosed` Instantiations -/
+
+/-- Atomic values exposed to the attacker at trace `tr`: attacker-known or message-encryption
+random draws, initial SPQR keys `(pqxdhKdf ikm).pqr`, and logged Triple Ratchet key exposures. -/
+abbrev CompStructuredExposure : ExecTrace → Bytes → Prop :=
+  StructuredExposure Symbolic.Swarm.COMPOSED.CompInv.MsgEncRandAt
+
+theorem isAtomic_compStructuredExposure (tr : ExecTrace) : IsAtomicExposure (CompStructuredExposure tr) :=
+  isAtomic_structuredExposure _ tr
+
+theorem CompStructuredExposure.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {b : Bytes}
+    (h : CompStructuredExposure tr b) : CompStructuredExposure tr' b :=
+  StructuredExposure.mono Symbolic.Swarm.COMPOSED.CompInv.MsgEncRandAt.mono hle h
+
+theorem CompStructuredExposure.exists_mkRand_or_kdfExtract {tr : ExecTrace} {b : Bytes}
+    (h : CompStructuredExposure tr b) :
+    (∃ ts sz, b = mkRand ts sz) ∨ (∃ s m, b = kdfExtract s m) :=
+  StructuredExposure.exists_mkRand_or_kdfExtract h
+
+/-- Refinement of `CompTrClosed (CompStructuredExposure tr)` recording that the secret key inside
+any `dhPk` or `kemPk` term is either a `mkRand` draw or itself in `CompTightClosed tr`. -/
+abbrev CompTightClosed (tr : ExecTrace) : Bytes → Prop := TightClosed (CompStructuredExposure tr)
+
+theorem CompTightClosed.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {b : Bytes}
+    (h : CompTightClosed tr b) : CompTightClosed tr' b :=
+  TightClosed.mono_pred (fun _ => CompStructuredExposure.mono hle) h
 
 end Symbolic.Swarm.COMPOSED.CompRatchet

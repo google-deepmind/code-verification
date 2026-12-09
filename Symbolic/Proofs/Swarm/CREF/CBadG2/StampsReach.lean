@@ -56,6 +56,9 @@ set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF
 
+open DY.Libsignal.TripleRatchet (logSkippedKeys)
+open DY.ProtocolEvent (logEvent_eq_1)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open Symbolic.Swarm.CREF.TR.FreshSigma (StampsLt VisStampsLt StateStampsLt TraceEntriesLt)
@@ -84,8 +87,7 @@ theorem g2s_stampsLt_serialize_tr (i : ExternInterpretation) (S : OpaqueSymbolSe
     (ls : PersistentLocalState.LocalState TRState)
     (hst : StateStampsLt i S g n ls.state) (hsid : StampsLt i S g n ls.state.sid) :
     StampsLt i S g n (serialize ls) := by
-  rw [DY.Comparse.serialize_eq_1,
-    ← Comparse.ExtensibleMessageFormat.wf_eq _ (StampsLt i S g n) ls]
+  rw [DY.Comparse.serialize_eq_1, ← Comparse.ExtensibleMessageFormat.wf_eq _ (StampsLt i S g n) ls]
   obtain ⟨hmy, hpeer, hrk, hdhs, hcks, hspqr, hrecv⟩ := hst
   simp [Comparse.ParseableSerializeable.mf, Comparse.ParseableSerializeableNE.mf]
   exact ⟨hmy, hpeer, hrk, hdhs, hcks, hsid, hspqr, hrecv⟩
@@ -93,8 +95,7 @@ theorem g2s_stampsLt_serialize_tr (i : ExternInterpretation) (S : OpaqueSymbolSe
 theorem g2s_stampsLt_serialize_pq (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) {n : Nat}
     (ls : PersistentLocalState.LocalState PQXDHState) (hsk : StampsLt i S g n ls.state.sk) :
     StampsLt i S g n (serialize ls) := by
-  rw [DY.Comparse.serialize_eq_1,
-    ← Comparse.ExtensibleMessageFormat.wf_eq _ (StampsLt i S g n) ls]
+  rw [DY.Comparse.serialize_eq_1, ← Comparse.ExtensibleMessageFormat.wf_eq _ (StampsLt i S g n) ls]
   simp [Comparse.ParseableSerializeable.mf]
   exact hsk
 
@@ -141,42 +142,31 @@ theorem g2s_hsLt_append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace}
     (h : g2s_HSLt i S g ts tr) : g2s_HSLt i S g ts (tr.append e) :=
   fun s d hl => h s d ((eventLogged_append_other_iff hnone).mp hl)
 
-theorem g2s_pres_sendMessage (m : DY.Bytes) :
-    Preserves (g2s_HSLt i S g ts) (Network.sendMessage m) := by
+theorem g2s_pres_sendMessage (m : DY.Bytes) : Preserves (g2s_HSLt i S g ts) (Network.sendMessage m) := by
   intro tr h
-  simp only [DY.Network.sendMessage_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.mk_eq_1]
+  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1]
   erw [DY.Traceful.run_eq_1]
   exact g2s_hsLt_append_other (e := NetE m) rfl h
 
 theorem g2s_pres_genRand (n : Nat) : Preserves (g2s_HSLt i S g ts) (Random.genRand n) := by
   intro tr h
-  simp only [DY.Random.genRand_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_eq_1,
-    DY.Traceful.mk_eq_1]
+  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1]
   exact g2s_hsLt_append_other (e := RndE n) rfl h
 
-theorem g2s_pres_logTR (ev : TREvent) :
-    Preserves (g2s_HSLt i S g ts) (ProtocolEvent.logEvent ev) := by
+theorem g2s_pres_logTR (ev : TREvent) : Preserves (g2s_HSLt i S g ts) (ProtocolEvent.logEvent ev) := by
   intro tr h
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_eq_1,
-    DY.Traceful.mk_eq_1]
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1]
   exact g2s_hsLt_append_other (e := TREvE ev) rfl h
 
-theorem g2s_pres_logPQ (ev : PQXDHEvent) :
-    Preserves (g2s_HSLt i S g ts) (ProtocolEvent.logEvent ev) := by
+theorem g2s_pres_logPQ (ev : PQXDHEvent) : Preserves (g2s_HSLt i S g ts) (ProtocolEvent.logEvent ev) := by
   intro tr h
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_eq_1,
-    DY.Traceful.mk_eq_1]
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1]
   exact g2s_hsLt_append_other (e := PQEvE ev) rfl h
 
 theorem g2s_pres_storeTR (p : Participant) (st : TRState) :
     Preserves (g2s_HSLt i S g ts) (PersistentLocalState.storeLocalState p st) := by
   intro tr h
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, DY.Traceful.mk_eq_1]
   erw [DY.Traceful.run_eq_1]
   exact g2s_hsLt_append_other (e := TRStE p st) rfl h
@@ -184,8 +174,7 @@ theorem g2s_pres_storeTR (p : Participant) (st : TRState) :
 theorem g2s_pres_storePQ (p : Participant) (st : PQXDHState) :
     Preserves (g2s_HSLt i S g ts) (PersistentLocalState.storeLocalState p st) := by
   intro tr h
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, DY.Traceful.mk_eq_1]
   erw [DY.Traceful.run_eq_1]
   exact g2s_hsLt_append_other (e := PQStE p st) rfl h
@@ -193,9 +182,7 @@ theorem g2s_pres_storePQ (p : Participant) (st : PQXDHState) :
 theorem g2s_pres_logHS (s : SessionInfo) (d : Nat) (hs : StampsLt i S g ts s.sid) :
     Preserves (g2s_HSLt i S g ts) (ProtocolEvent.logEvent (ComposedEvent.HandshakeSession s d)) := by
   intro tr h s' d' hl
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_eq_1,
-    DY.Traceful.mk_eq_1] at hl
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1] at hl
   rcases eventLogged_append_same_iff.mp hl with hl | heq
   · exact h s' d' hl
   · cases heq; exact hs
@@ -241,18 +228,16 @@ theorem g2s_pres_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
 
 theorem g2s_pres_logSkippedKeys (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Nat)
     (ck : DY.Bytes) (n : UInt32) (k : Nat) :
-    Preserves (g2s_HSLt i S g ts)
-      (DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src ck n k) := by
+    Preserves (g2s_HSLt i S g ts) (logSkippedKeys s pk rIdx src ck n k) := by
   induction k generalizing ck n with
-  | zero => unfold DY.Libsignal.TripleRatchet.logSkippedKeys; exact Preserves.pure _
+  | zero => unfold logSkippedKeys; exact Preserves.pure _
   | succ k ih =>
-    unfold DY.Libsignal.TripleRatchet.logSkippedKeys
+    unfold logSkippedKeys
     exact Preserves.bind (g2s_pres_logTR _) fun _ => ih _ _
 
 theorem g2s_pres_logMessageKeyAndStore (me : Participant) (s : SessionInfo) (dir : KeyDir)
     (seed pqSalt : DY.Bytes) (n : UInt32) (rIdx par : Nat) (st : TRState) :
-    Preserves (g2s_HSLt i S g ts)
-      (DY.Libsignal.TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n rIdx par
+    Preserves (g2s_HSLt i S g ts) (DY.Libsignal.TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n rIdx par
         st) := by
   unfold DY.Libsignal.TripleRatchet.logMessageKeyAndStore
   exact Preserves.bind (g2s_pres_logTR _) fun _ => g2s_pres_storeTR me st
@@ -280,14 +265,12 @@ local macro "g2s_tac" : tactic => `(tactic| repeat (first
 
 theorem g2s_pres_aliceHandshake (a b : Participant) (idStateIdx regIdxB : Nat)
     (h : DY.Libsignal.PQXDH.BundleHandles) :
-    Preserves (g2s_HSLt i S g ts)
-      (DY.Libsignal.PQXDH.aliceHandshake a b idStateIdx regIdxB h) := by
+    Preserves (g2s_HSLt i S g ts) (DY.Libsignal.PQXDH.aliceHandshake a b idStateIdx regIdxB h) := by
   unfold DY.Libsignal.PQXDH.aliceHandshake; g2s_tac
 
 theorem g2s_pres_bobHandshake (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles)
     (regIdxA ekIdx ctIdx : Nat) :
-    Preserves (g2s_HSLt i S g ts)
-      (DY.Libsignal.PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx) := by
+    Preserves (g2s_HSLt i S g ts) (DY.Libsignal.PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx) := by
   unfold DY.Libsignal.PQXDH.bobHandshake; g2s_tac
 
 def g2s_W (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (ts : Nat) {α : Type} (Q : α → Prop)
@@ -309,8 +292,7 @@ theorem g2s_W.bind {α β : Type} {Q₁ : α → Prop} {Q₂ : β → Prop} {x :
   | some a =>
     intro hlen htel
     have hle2 := ((f a).run (x.run tr).2.val).2.property
-    have h1' := hx tr (Nat.le_trans (DY.Trace.length_le _ _ hle2) hlen)
-      (g2s_tel_of_le hle2 htel) hhs
+    have h1' := hx tr (Nat.le_trans (DY.Trace.length_le _ _ hle2) hlen) (g2s_tel_of_le hle2 htel) hhs
     exact hf a (h1'.2 a h1) (x.run tr).2.val hlen htel h1'.1
 
 theorem g2s_W.of_lt {α : Type} {Q : α → Prop} {x : Traceful α}
@@ -323,15 +305,13 @@ theorem g2s_W.of_pres {α : Type} {x : Traceful α} (hp : Preserves (g2s_HSLt i 
     g2s_W i S g ts (fun _ => True) x :=
   fun tr _ _ hhs => ⟨hp tr hhs, fun _ _ => trivial⟩
 
-theorem g2s_W.pure {α : Type} {Q : α → Prop} {a : α} (ha : Q a) :
-    g2s_W i S g ts Q (Pure.pure a : Traceful α) := by
+theorem g2s_W.pure {α : Type} {Q : α → Prop} {a : α} (ha : Q a) : g2s_W i S g ts Q (Pure.pure a : Traceful α) := by
   intro tr _ _ hhs
   simp only [DY.Traceful.run_pure]
   refine ⟨hhs, fun b hb => ?_⟩
   cases hb; exact ha
 
-theorem g2s_W.failure {α : Type} {Q : α → Prop} :
-    g2s_W i S g ts Q (Alternative.failure : Traceful α) := by
+theorem g2s_W.failure {α : Type} {Q : α → Prop} : g2s_W i S g ts Q (Alternative.failure : Traceful α) := by
   intro tr _ _ hhs
   simp only [DY.Traceful.run_failure]
   exact ⟨hhs, fun _ hb => by cases hb⟩
@@ -346,8 +326,7 @@ theorem g2s_W_dhRatchetStep (st : TRState) (pk : DY.Bytes) :
   split
   exact g2s_W.pure (by rfl)
 
-theorem g2s_W_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
-    g2s_W i S g ts
+theorem g2s_W_ensureReceiverChain (st : TRState) (pk : DY.Bytes) : g2s_W i S g ts
       (fun r : TRState × DY.Libsignal.TripleRatchet.RecvChain × Bool => r.1.sid = st.sid)
       (DY.Libsignal.TripleRatchet.ensureReceiverChain st pk) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
@@ -358,22 +337,19 @@ theorem g2s_W_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
     exact g2s_W.pure hr
   · exact g2s_W.failure
 
-theorem g2s_W_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
-    (h : DY.Libsignal.PQXDH.BundleHandles) :
+theorem g2s_W_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat) (h : DY.Libsignal.PQXDH.BundleHandles) :
     g2s_W i S g ts (fun _ => True) (aliceStart a b idStateIdx regIdxB h) := by
   sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine g2s_W.bind (g2s_W.of_lt (TR.FreshSigma.TracefulLt.aliceHandshake a b idStateIdx regIdxB h)
     (g2s_pres_aliceHandshake a b idStateIdx regIdxB h)) fun o ho => ?_
-  refine g2s_W.bind (g2s_W.of_lt (TR.FreshSigma.TracefulLt.genRand 32) (g2s_pres_genRand 32))
-    fun dhsA hdhsA => ?_
+  refine g2s_W.bind (g2s_W.of_lt (TR.FreshSigma.TracefulLt.genRand 32) (g2s_pres_genRand 32)) fun dhsA hdhsA => ?_
   have hsid : StampsLt i S g ts (DY.Concat.concat (DY.DiffieHellman.dhPk dhsA) o.keys.rk) :=
     TR.FreshSigma.stampsLt_concat (TR.FreshSigma.stampsLt_dhPk hdhsA) ho.2.2.2.2.2.2.2.1
   refine g2s_W.of_pres ?_
   g2s_tac
 
 theorem g2s_W_bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles)
-    (regIdxA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat)
-    (spqrMsgIdx : UInt32) :
+    (regIdxA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     g2s_W i S g ts (fun _ => True) (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine g2s_W.bind (g2s_W.of_lt (TR.FreshSigma.TracefulLt.bobHandshake b a kh regIdxA mh.ek mh.ct)
@@ -396,8 +372,7 @@ theorem g2s_inv_of_W {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g :
     (hx : ∀ ts, g2s_W i S g ts (fun _ => True) x) : Preserves (g2s_Inv i S g) x := by
   intro tr hinv ts hlen htel
   have hle := (x.run tr).2.property
-  exact (hx ts tr hlen htel (hinv ts (Nat.le_trans (DY.Trace.length_le _ _ hle) hlen)
-    (g2s_tel_of_le hle htel))).1
+  exact (hx ts tr hlen htel (hinv ts (Nat.le_trans (DY.Trace.length_le _ _ hle) hlen) (g2s_tel_of_le hle htel))).1
 
 theorem g2s_inv_of_pres {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {α : Type}
     {x : Traceful α} (hx : ∀ ts, Preserves (g2s_HSLt i S g ts) x) :
@@ -406,15 +381,13 @@ theorem g2s_inv_of_pres {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {
 
 theorem g2s_inv_of_reachable (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) {tr : ExecTrace}
     (hreach : tr.Reachable reachability) : g2s_Inv i S g tr := by
-  refine composed_reachable_induction (Inv := g2s_Inv i S g)
-    (by
+  refine composed_reachable_induction (Inv := g2s_Inv i S g) (by
       intro _ _ _ _ _ hl; obtain ⟨_, hev⟩ := hl
       simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
         DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at hev)
     (fun msg tr _ hinv => by
       have h := g2s_inv_of_pres (fun _ => g2s_pres_sendMessage msg) tr hinv
-      simp only [DY.Network.sendMessage_eq_1,
-        DY.appendEntry_eq_1, DY.Traceful.mk_eq_1] at h
+      simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1] at h
       erw [DY.Traceful.run_eq_1] at h
       exact h)
     (fun p => g2s_inv_of_pres fun _ => by
@@ -487,8 +460,7 @@ theorem cbadG2_stampsLt_prefixTerms (interpretation : ExternInterpretation) (S :
   rcases ht with ((⟨v, ⟨hv, _⟩, ht⟩ | ⟨ls, ⟨j, _, e, he, rfl⟩, rfl⟩) | ⟨j, _, e, he, rfl⟩) |
     ⟨v, ⟨hv, _⟩, ht⟩
   · exact (hvis v hv).1 t ht
-  · exact g2s_stampsLt_serialize_tr _ _ _ _ (TR.FreshSigma.traceEntriesLt_at?_st htr he)
-      (hx j e he)
+  · exact g2s_stampsLt_serialize_tr _ _ _ _ (TR.FreshSigma.traceEntriesLt_at?_st htr he) (hx j e he)
   · exact g2s_stampsLt_serialize_pq _ _ _ _ (TR.FreshSigma.traceEntriesLt_at?_pqst htr he)
   · exact (hvis v hv).1 t ht
 

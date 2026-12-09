@@ -43,9 +43,9 @@ public noncomputable section
 
 set_option autoImplicit false
 
-namespace Carbon.Process
+namespace AtomSep.Process
 
-open Arm64 Arm64.Process Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep.ObjLink
 
 /-! ## 1. Call-by-Value WHNF Guards & Bounded-Depth List Primitives -/
 
@@ -1393,29 +1393,59 @@ private theorem fastFindSymtabShdr_eq :
     · simp [h]
     · simp [h, fastFindSymtabShdr_eq n (sh.drop 64)]
 
-/-- Drop directly to `shOffset + shInfo * 24` (skipping all local symbols with zero `List.cons`
-    allocations) and validate both `.strtab`'s trailing NUL byte and all global `STT_FUNC` entries
-    in one linear `O(|global_symtab|)` pass. -/
+private theorem fastCheckSymtabEntries_add (strSize : Nat) :
+    ∀ (a b : Nat) (sym : List (BitVec 8)),
+      fastCheckSymtabEntries strSize (a + b) sym = true →
+      fastCheckSymtabEntries strSize a sym = true ∧
+      fastCheckSymtabEntries strSize b (sym.drop (a * 24)) = true
+  | 0, _, _, h => ⟨rfl, by simpa using h⟩
+  | a + 1, b, sym, h => by
+    have h1 : fastSymStepB strSize (fastCheckSymtabEntries strSize (a + b)) sym = true := by
+      have heq : a + 1 + b = (a + b) + 1 := by omega
+      rw [heq] at h
+      exact h
+    rw [fastSymStepB_eq] at h1
+    change fastSymStepB strSize (fastCheckSymtabEntries strSize a) sym = true ∧ _
+    rw [fastSymStepB_eq]
+    have hdrop : (sym.drop 24).drop (a * 24) = sym.drop ((a + 1) * 24) := by
+      rw [List.drop_drop]; congr 1; omega
+    by_cases hfunc : ((listGetByte sym 4 &&& 0xf) == 2 && listReadU16LE sym 6 != 0) = true
+    · simp only [hfunc, ↓reduceIte] at h1 ⊢
+      by_cases hname0 : (listReadU32LE sym 0 == 0) = true
+      · simp only [hname0, ↓reduceIte] at h1 ⊢
+        have ⟨ha, hb⟩ := fastCheckSymtabEntries_add strSize a b (sym.drop 24) h1
+        exact ⟨ha, hdrop ▸ hb⟩
+      · simp only [hname0, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
+        by_cases hge : listReadU32LE sym 0 ≥ strSize
+        · simp [hge] at h1
+        · simp only [hge, ↓reduceIte] at h1 ⊢
+          have ⟨ha, hb⟩ := fastCheckSymtabEntries_add strSize a b (sym.drop 24) h1
+          exact ⟨ha, hdrop ▸ hb⟩
+    · simp only [hfunc, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
+      have ⟨ha, hb⟩ := fastCheckSymtabEntries_add strSize a b (sym.drop 24) h1
+      exact ⟨ha, hdrop ▸ hb⟩
+
+/-- Drop to `shOffset` and validate both `.strtab`'s trailing NUL byte and all `STT_FUNC`
+    entries (both local and global) in one linear `O(|symtab|)` pass. -/
 @[expose] noncomputable def fastCheckSymAndStrSlice (bytes : List (BitVec 8))
-    (strOffset strSize shOffset _shSize shInfo numGlobal : Nat) : Bool :=
-  withNat (shOffset + shInfo * 24) fun globalStart =>
-  withList (fastDropBytes globalStart bytes) fun globalSyms =>
+    (strOffset strSize shOffset totalEntries : Nat) : Bool :=
+  withList (fastDropBytes shOffset bytes) fun allSyms =>
   if strSize == 0 then
-    fastCheckSymtabEntries 0 numGlobal globalSyms
+    fastCheckSymtabEntries 0 totalEntries allSyms
   else
     withNat (strOffset + (strSize - 1)) fun strLast =>
     let strNullOk :=
-      if globalStart ≤ strLast then
-        (fastDropBytes (strLast - globalStart) globalSyms).head? == some 0#8
+      if shOffset ≤ strLast then
+        (fastDropBytes (strLast - shOffset) allSyms).head? == some 0#8
       else
         (fastDropBytes strLast bytes).head? == some 0#8
-    strNullOk && fastCheckSymtabEntries strSize numGlobal globalSyms
+    strNullOk && fastCheckSymtabEntries strSize totalEntries allSyms
 
 private theorem fastCheckSymAndStrSlice_eq (bytes : List (BitVec 8))
-    (strOffset strSize shOffset shSize shInfo : Nat) :
-    fastCheckSymAndStrSlice bytes strOffset strSize shOffset shSize shInfo (shSize / 24 - shInfo) =
+    (strOffset strSize shOffset totalEntries : Nat) :
+    fastCheckSymAndStrSlice bytes strOffset strSize shOffset totalEntries =
       ((strSize == 0 || (bytes.drop (strOffset + (strSize - 1))).head? == some 0#8) &&
-       fastCheckSymtabEntries strSize (shSize / 24 - shInfo) (bytes.drop (shOffset + shInfo * 24))) := by
+       fastCheckSymtabEntries strSize totalEntries (bytes.drop shOffset)) := by
   unfold fastCheckSymAndStrSlice
   simp only [withNat_eq, withList_eq, fastDropBytes_eq_drop]
   by_cases h0 : strSize = 0
@@ -1423,9 +1453,9 @@ private theorem fastCheckSymAndStrSlice_eq (bytes : List (BitVec 8))
     simp
   · have h0b : (strSize == 0) = false := beq_eq_false_iff_ne.mpr h0
     simp only [h0b, Bool.false_eq_true, ↓reduceIte, Bool.false_or]
-    by_cases hle : shOffset + shInfo * 24 ≤ strOffset + (strSize - 1)
+    by_cases hle : shOffset ≤ strOffset + (strSize - 1)
     · simp only [hle, ↓reduceIte, List.drop_drop,
-        show shOffset + shInfo * 24 + (strOffset + (strSize - 1) - (shOffset + shInfo * 24)) =
+        show shOffset + (strOffset + (strSize - 1) - shOffset) =
           strOffset + (strSize - 1) by omega]
     · simp only [hle, ↓reduceIte]
 
@@ -1459,8 +1489,7 @@ private theorem fastCheckSymAndStrSlice_eq (bytes : List (BitVec 8))
             if strType != 3 then false
             else if strOffset + strSize > fileSize then false
             else
-              withNat (totalEntries - shInfo) fun numGlobal =>
-              fastCheckSymAndStrSlice bytes strOffset strSize shOffset shSize shInfo numGlobal
+              fastCheckSymAndStrSlice bytes strOffset strSize shOffset totalEntries
 
 private theorem fastCheckSymtabWithSh_sound {bytes : List (BitVec 8)}
     {fileSize eShoff eShentsize eShnum : Nat}
@@ -1511,15 +1540,25 @@ private theorem fastCheckSymtabWithSh_sound {bytes : List (BitVec 8)}
                       by_cases hsfile : strOffset + strSize > fileSize
                       · simp [hsfile] at h
                       · simp only [hsfile, ↓reduceIte] at h ⊢
-                        rw [fastCheckSymAndStrSlice_eq bytes strOffset strSize shOffset shSize shInfo,
+                        rw [fastCheckSymAndStrSlice_eq bytes strOffset strSize shOffset (shSize / 24),
                             Bool.and_eq_true] at h
                         rcases h with ⟨hb, hentries⟩
                         have hstr : (strSize == 0 ||
                             ((bytes.drop strOffset).drop (strSize - 1)).head? == some 0#8) = true := by
                           rw [List.drop_drop]
                           exact hb
-                        exact fastCheckSymtabEntries_sound hstr (shSize / 24 - shInfo)
-                          (bytes.drop (shOffset + shInfo * 24)) [] hentries
+                        have htot : shInfo + (shSize / 24 - shInfo) = shSize / 24 := by omega
+                        rw [← htot] at hentries
+                        have ⟨hloc, hglob⟩ :=
+                          fastCheckSymtabEntries_add strSize shInfo (shSize / 24 - shInfo)
+                            (bytes.drop shOffset) hentries
+                        rw [List.drop_drop] at hglob
+                        obtain ⟨gsyms, hg⟩ :=
+                          fastCheckSymtabEntries_sound hstr (shSize / 24 - shInfo)
+                            (bytes.drop (shOffset + shInfo * 24)) [] hglob
+                        obtain ⟨lsyms, hl⟩ :=
+                          fastCheckSymtabEntries_sound hstr shInfo (bytes.drop shOffset) [] hloc
+                        exact ⟨gsyms ++ filterUnambiguousSymbols lsyms, by simp [hg, hl]⟩
 
 /-- Parse and validate `bytes` into a scalar `FastElfDesc` without slicing `PT_LOAD` segment bytes
     or allocating `.symtab` `String`s. -/
@@ -1878,19 +1917,19 @@ theorem hdr_eq_of_fastBytesEq {hdr bytes : List (BitVec 8)} {n : Nat}
 /-! ## 4. Single-Pass `O(|seg|)` Subslice Checkers (`checkSortedSubslices`, `SliceTree`) -/
 
 /-- Right-nested separating conjunction of a list of `SepProp` assertions. -/
-@[expose] def sepList : List Carbon.SepProp → Carbon.SepProp
-  | [] => Carbon.emp
+@[expose] def sepList : List AtomSep.SepProp → AtomSep.SepProp
+  | [] => AtomSep.emp
   | P :: Ps => P ∗ sepList Ps
 
-@[simp] theorem sepList_nil : sepList [] = Carbon.emp := rfl
+@[simp] theorem sepList_nil : sepList [] = AtomSep.emp := rfl
 
-@[simp] theorem sepList_cons (P : Carbon.SepProp) (Ps : List Carbon.SepProp) :
+@[simp] theorem sepList_cons (P : AtomSep.SepProp) (Ps : List AtomSep.SepProp) :
     sepList (P :: Ps) = (P ∗ sepList Ps) := rfl
 
-theorem sepList_append : ∀ (xs ys : List Carbon.SepProp),
+theorem sepList_append : ∀ (xs ys : List AtomSep.SepProp),
     sepList (xs ++ ys) = (sepList xs ∗ sepList ys)
-  | [], ys => by simp [Carbon.emp_sepConj]
-  | P :: Ps, ys => by simp [sepList_append Ps ys, Carbon.sepConj_assoc]
+  | [], ys => by simp [AtomSep.emp_sepConj]
+  | P :: Ps, ys => by simp [sepList_append Ps ys, AtomSep.sepConj_assoc]
 
 /-- Advance `k` bytes in `rem` using `fastDropBytes` + primitive `Nat.rec` / `List.rec`
     (`O(log k)` stack depth, zero `Nat.brecOn`, zero `_sparseCasesOn`), returning `none` if
@@ -2373,10 +2412,10 @@ theorem codeAt_of_checkSortedSubslices_mem {segStart : BitVec 64}
     (hbound : segBytes.length ≤ 2 ^ 64)
     {off : Nat} {slice : List (BitVec 8)}
     (hmem : (off, slice) ∈ items) :
-    Carbon.codeAt segStart segBytes ⊢ Carbon.codeAt (segStart + BitVec.ofNat 64 off) slice := by
+    AtomSep.codeAt segStart segBytes ⊢ AtomSep.codeAt (segStart + BitVec.ofNat 64 off) slice := by
   rcases checkSortedSubslices_mem_sound h hmem with ⟨hbnd, htake⟩
   rw [← htake]
-  exact Carbon.ObjLink.codeAt_subslice hbnd hbound
+  exact AtomSep.ObjLink.codeAt_subslice hbnd hbound
 
 /-- Indexed variant of `codeAt_of_checkSortedSubslices_mem`. -/
 theorem codeAt_of_checkSortedSubslices_get? {segStart : BitVec 64}
@@ -2385,7 +2424,7 @@ theorem codeAt_of_checkSortedSubslices_get? {segStart : BitVec 64}
     (h : checkSortedSubslices segBytes items = true)
     (hbound : segBytes.length ≤ 2 ^ 64)
     (hget : fastGet? items idx = some (off, slice)) :
-    Carbon.codeAt segStart segBytes ⊢ Carbon.codeAt (segStart + BitVec.ofNat 64 off) slice :=
+    AtomSep.codeAt segStart segBytes ⊢ AtomSep.codeAt (segStart + BitVec.ofNat 64 off) slice :=
   codeAt_of_checkSortedSubslices_mem h hbound (fastGet?_mem hget)
 
 /-- Extract a persistent read-only subslice `ptsTo (segStart + off) .discarded slice` from
@@ -2396,11 +2435,11 @@ theorem ptsTo_discarded_of_checkSortedSubslices_mem {segStart : BitVec 64}
     (hbound : segBytes.length ≤ 2 ^ 64)
     {off : Nat} {slice : List (BitVec 8)}
     (hmem : (off, slice) ∈ items) :
-    Carbon.ptsTo segStart .discarded segBytes ⊢
-      Carbon.ptsTo (segStart + BitVec.ofNat 64 off) .discarded slice := by
+    AtomSep.ptsTo segStart .discarded segBytes ⊢
+      AtomSep.ptsTo (segStart + BitVec.ofNat 64 off) .discarded slice := by
   rcases checkSortedSubslices_mem_sound h hmem with ⟨hbnd, htake⟩
   rw [← htake]
-  exact Carbon.ObjLink.ptsTo_discarded_subslice hbnd hbound
+  exact AtomSep.ObjLink.ptsTo_discarded_subslice hbnd hbound
 
 /-- Indexed variant of `ptsTo_discarded_of_checkSortedSubslices_mem`. -/
 theorem ptsTo_discarded_of_checkSortedSubslices_get? {segStart : BitVec 64}
@@ -2409,17 +2448,17 @@ theorem ptsTo_discarded_of_checkSortedSubslices_get? {segStart : BitVec 64}
     (h : checkSortedSubslices segBytes items = true)
     (hbound : segBytes.length ≤ 2 ^ 64)
     (hget : fastGet? items idx = some (off, slice)) :
-    Carbon.ptsTo segStart .discarded segBytes ⊢
-      Carbon.ptsTo (segStart + BitVec.ofNat 64 off) .discarded slice :=
+    AtomSep.ptsTo segStart .discarded segBytes ⊢
+      AtomSep.ptsTo (segStart + BitVec.ofNat 64 off) .discarded slice :=
   ptsTo_discarded_of_checkSortedSubslices_mem h hbound (fastGet?_mem hget)
 
-private theorem scanSubslices_ptsTo_carve_sound (segStart : BitVec 64) (dq : Carbon.Dfrac) :
+private theorem scanSubslices_ptsTo_carve_sound (segStart : BitVec 64) (dq : AtomSep.Dfrac) :
     ∀ (items : List (Nat × List (BitVec 8))) (pos : Nat) (rem : List (BitVec 8)),
       rem.length ≤ 2 ^ 64 →
       scanSubslices pos rem items = true →
-      Carbon.ptsTo (segStart + BitVec.ofNat 64 pos) dq rem ⊢
-        sepList (items.map fun (off, slice) => Carbon.ptsTo (segStart + BitVec.ofNat 64 off) dq slice)
-  | [], _, _, _, _ => Carbon.affine_elim _
+      AtomSep.ptsTo (segStart + BitVec.ofNat 64 pos) dq rem ⊢
+        sepList (items.map fun (off, slice) => AtomSep.ptsTo (segStart + BitVec.ofNat 64 off) dq slice)
+  | [], _, _, _, _ => AtomSep.affine_elim _
   | (off, slice) :: rest, pos, rem, hrem_bnd, hscan => by
     simp only [scanSubslices, withNat_eq] at hscan
     by_cases hle : pos ≤ off
@@ -2441,19 +2480,19 @@ private theorem scanSubslices_ptsTo_carve_sound (segStart : BitVec 64) (dq : Car
             simp only [List.length_append] at hrem_bnd; omega
           have hrem2_bnd : rem2.length ≤ 2 ^ 64 := by omega
           have hstep1 :
-              Carbon.ptsTo (segStart + BitVec.ofNat 64 pos) dq (pfx ++ (slice ++ rem2)) ⊢
-                Carbon.ptsTo (segStart + BitVec.ofNat 64 off) dq (slice ++ rem2) := by
-            rw [Carbon.ptsTo_append hpfx_bnd, hpfx_len, BitVec.add_assoc, ← BitVec.ofNat_add,
+              AtomSep.ptsTo (segStart + BitVec.ofNat 64 pos) dq (pfx ++ (slice ++ rem2)) ⊢
+                AtomSep.ptsTo (segStart + BitVec.ofNat 64 off) dq (slice ++ rem2) := by
+            rw [AtomSep.ptsTo_append hpfx_bnd, hpfx_len, BitVec.add_assoc, ← BitVec.ofNat_add,
               show pos + (off - pos) = off by omega]
-            exact Carbon.sepConj_elim_right _ _
+            exact AtomSep.sepConj_elim_right _ _
           have hstep2 :
-              Carbon.ptsTo (segStart + BitVec.ofNat 64 off) dq (slice ++ rem2) =
-                (Carbon.ptsTo (segStart + BitVec.ofNat 64 off) dq slice ∗
-                 Carbon.ptsTo (segStart + BitVec.ofNat 64 (off + slice.length)) dq rem2) := by
-            rw [Carbon.ptsTo_append hsl_bnd, BitVec.add_assoc, ← BitVec.ofNat_add]
-          refine Carbon.Entails.trans hstep1 ?_
+              AtomSep.ptsTo (segStart + BitVec.ofNat 64 off) dq (slice ++ rem2) =
+                (AtomSep.ptsTo (segStart + BitVec.ofNat 64 off) dq slice ∗
+                 AtomSep.ptsTo (segStart + BitVec.ofNat 64 (off + slice.length)) dq rem2) := by
+            rw [AtomSep.ptsTo_append hsl_bnd, BitVec.add_assoc, ← BitVec.ofNat_add]
+          refine AtomSep.Entails.trans hstep1 ?_
           rw [hstep2]
-          exact Carbon.sepConj_mono_right _
+          exact AtomSep.sepConj_mono_right _
             (scanSubslices_ptsTo_carve_sound segStart dq rest (off + slice.length) rem2 hrem2_bnd hscan)
     · simp [hle] at hscan
 
@@ -2463,9 +2502,9 @@ theorem ptsTo_full_carve_of_checkSortedSubslices {segStart : BitVec 64}
     {segBytes : List (BitVec 8)} {items : List (Nat × List (BitVec 8))}
     (h : checkSortedSubslices segBytes items = true)
     (hbound : segBytes.length ≤ 2 ^ 64) :
-    Carbon.ptsTo segStart .full segBytes ⊢
+    AtomSep.ptsTo segStart .full segBytes ⊢
       sepList (items.map fun (off, slice) =>
-        Carbon.ptsTo (segStart + BitVec.ofNat 64 off) .full slice) := by
+        AtomSep.ptsTo (segStart + BitVec.ofNat 64 off) .full slice) := by
   have h0 := scanSubslices_ptsTo_carve_sound segStart .full items 0 segBytes hbound h
   simpa [BitVec.add_zero] using h0
 
@@ -2864,13 +2903,13 @@ theorem checkSliceTree_sound {bytes : List (BitVec 8)} {t : SliceTree}
   rcases scanSliceTreeCPS_sound t (Nat.zero_le _) (by simpa using h) with ⟨_, _, hm, _⟩
   exact hm
 
-end Carbon.Process
+end AtomSep.Process
 
 /-! ## 5. `AtomId`-Indexed Lookup (`findById`, `forall_of_findById`, `AtomIdTree`) -/
 
-namespace Carbon.ObjLink
+namespace AtomSep.ObjLink
 
-open Carbon.Process (withNat withNat_eq withList withList_eq
+open AtomSep.Process (withNat withNat_eq withList withList_eq
   fastLen fastLen_eq_length fastLenBytes fastLenBytes_eq_length
   fastDrop fastDrop_eq_drop fastDropBytes fastDropBytes_eq_drop
   d64B d64B_eq drop4B drop4B_eq_drop drop8B drop8B_eq_drop
@@ -3565,15 +3604,15 @@ private theorem word32_zero_beq_eq_take4_beq {cs es : List (BitVec 8)}
     (Arm64.word32OfBytesLE es 0 == Arm64.word32OfBytesLE cs 0) =
       (es.take 4 == cs.take 4) := by
   have h1 : Arm64.leBytes32 (Arm64.word32OfBytesLE cs 0) = cs.take 4 := by
-    simpa using Carbon.Pure.leBytes32_word32OfBytesLE (xs := cs) (off := 0) hcs
+    simpa using AtomSep.Pure.leBytes32_word32OfBytesLE (xs := cs) (off := 0) hcs
   have h2 : Arm64.leBytes32 (Arm64.word32OfBytesLE es 0) = es.take 4 := by
-    simpa using Carbon.Pure.leBytes32_word32OfBytesLE (xs := es) (off := 0) hes
+    simpa using AtomSep.Pure.leBytes32_word32OfBytesLE (xs := es) (off := 0) hes
   cases hw : (Arm64.word32OfBytesLE es 0 == Arm64.word32OfBytesLE cs 0)
   · symm; rw [beq_eq_false_iff_ne]; intro ht
     have hweq : Arm64.word32OfBytesLE es 0 = Arm64.word32OfBytesLE cs 0 := by
       have h := congrArg (fun bs => Arm64.word32OfBytesLE bs 0) ht
-      rw [← h2, ← h1, Carbon.Pure.word32OfBytesLE_leBytes32,
-          Carbon.Pure.word32OfBytesLE_leBytes32] at h
+      rw [← h2, ← h1, AtomSep.Pure.word32OfBytesLE_leBytes32,
+          AtomSep.Pure.word32OfBytesLE_leBytes32] at h
       exact h
     rw [beq_eq_false_iff_ne] at hw; exact hw hweq
   · symm; rw [beq_iff_eq]
@@ -5657,6 +5696,6 @@ theorem fastCheckBssAtomWithLoads_sound {hdrBytes : List (BitVec 8)} {ePhnum : N
   rw [hv.phnum_eq, hv.hdr_ok, Bool.and_true, ← parsePtLoads_any_mapsBssRange, hv.loads_eq]
   exact h
 
-end Carbon.ObjLink
+end AtomSep.ObjLink
 
 end

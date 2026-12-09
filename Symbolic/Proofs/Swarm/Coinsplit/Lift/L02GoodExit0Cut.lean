@@ -52,6 +52,10 @@ open _root_.DY.Libsignal.Composed.Refinement
 open _root_.DY.Libsignal.Composed.Refinement.Cli
 open Symbolic.Swarm.Coinsplit.Lift
 
+open Symbolic.Swarm.COMPOSED.CompTrace (RndE)
+open Symbolic.Swarm.CREF (ini_RndE)
+open Symbolic.Swarm.CREF.CliPure.IniPure (vis_length_le_three_of_bob_or_dec)
+
 /-! ## Prefix transport -/
 
 unseal _root_.DY.Bytes in
@@ -81,8 +85,7 @@ private theorem exists_randTerm_lt_of_mem_newRandoms {tr tr' : ExecTrace}
   exact ⟨ts, e.length, by omega, rfl⟩
 
 private theorem single_rng_mem_aliceDraws_randTerm_lt {tr tr' : ExecTrace} {done : Option Nat}
-    {v : VisEntry} {t : _root_.DY.Bytes}
-    (hv : v ∈ aliceDraws done ((newRandoms tr tr').map Prod.fst))
+    {v : VisEntry} {t : _root_.DY.Bytes} (hv : v ∈ aliceDraws done ((newRandoms tr tr').map Prod.fst))
     (hl : v.layout = .single) (ht : v.terms = [t]) :
     ∃ ts sz, ts < tr'.length ∧ t = randTerm ts sz := by
   rcases hnr : (newRandoms tr tr').map Prod.fst with _ | ⟨ek, rest0⟩
@@ -114,8 +117,7 @@ private theorem single_rng_mem_aliceDraws_randTerm_lt {tr tr' : ExecTrace} {done
 
 private theorem single_rng_mem_encVis_randTerm_lt {tr tr' : ExecTrace}
     {wrap : Option (Nat × Nat)} {withSend : Bool} {v : VisEntry} {t : _root_.DY.Bytes}
-    (hv : v ∈ encVis tr tr' wrap withSend)
-    (hk : v.kind = .rng) (ht : v.terms = [t]) :
+    (hv : v ∈ encVis tr tr' wrap withSend) (hk : v.kind = .rng) (ht : v.terms = [t]) :
     ∃ ts sz, ts < tr'.length ∧ t = randTerm ts sz := by
   rcases List.mem_append.mp hv with hd | hs
   · rcases hnr : newRandoms tr tr' with _ | ⟨_, rest⟩
@@ -140,8 +142,7 @@ private theorem single_rng_mem_encVis_randTerm_lt {tr tr' : ExecTrace}
 
 private theorem single_rng_mem_decVis_randTerm_lt {tr tr' : ExecTrace}
     {stateIdx msgIdx : Nat} {wrapped : Bool} {v : VisEntry} {t : _root_.DY.Bytes}
-    (hv : v ∈ decVis tr tr' stateIdx msgIdx wrapped)
-    (hk : v.kind = .rng) (ht : v.terms = [t]) :
+    (hv : v ∈ decVis tr tr' stateIdx msgIdx wrapped) (hk : v.kind = .rng) (ht : v.terms = [t]) :
     ∃ ts sz, ts < tr'.length ∧ t = randTerm ts sz := by
   unfold decVis at hv
   rcases List.mem_append.mp hv with h12 | h3
@@ -211,11 +212,9 @@ private theorem runTrace_next_take_le {r : ProtocolSetup} {ms : List Move} {i : 
   exact _root_.DY.Trace.length_le _ _ (runTrace_take_le r ms (i + 1))
 
 private theorem prefix_move_reduce {r : ProtocolSetup} {ms₀ ms_pre : List Move} {i : Nat} {m' : Move}
-    (hms : ms_pre = ms₀ ∨
-      ms_pre = Symbolic.Swarm.CREF.Sanitize.sanitizeMoves (setupTrace r) ms₀)
+    (hms : ms_pre = ms₀ ∨ ms_pre = Symbolic.Swarm.CREF.Sanitize.sanitizeMoves (setupTrace r) ms₀)
     (hmi : ms_pre[i]? = some m') :
-    ∃ m, ms₀[i]? = some m ∧
-      runTraceMoves r (ms_pre.take i) = runTraceMoves r (ms₀.take i) ∧
+    ∃ m, ms₀[i]? = some m ∧ runTraceMoves r (ms_pre.take i) = runTraceMoves r (ms₀.take i) ∧
       runVis r (ms_pre.take i) = runVis r (ms₀.take i) ∧
       m'.vis (runTraceMoves r (ms₀.take i)) = m.vis (runTraceMoves r (ms₀.take i)) ∧
       m'.next (runTraceMoves r (ms₀.take i)) = m.next (runTraceMoves r (ms₀.take i)) := by
@@ -229,10 +228,8 @@ private theorem prefix_move_reduce {r : ProtocolSetup} {ms₀ ms_pre : List Move
       have htr_eq : (runMoves (ms₀.take i) (setupTrace r)).1 = runTraceMoves r (ms₀.take i) :=
         (Symbolic.Swarm.CREF.xpl_runTrace_eq r (ms₀.take i)).symm
       refine ⟨m, rfl, ?_, ?_, ?_, ?_⟩
-      · rw [Symbolic.Swarm.CREF.Sanitize.sanitizeMoves_take,
-          Symbolic.Swarm.CREF.Sanitize.runTrace_sanitizeMoves]
-      · rw [Symbolic.Swarm.CREF.Sanitize.sanitizeMoves_take,
-          Symbolic.Swarm.CREF.Sanitize.runVis_sanitizeMoves]
+      · rw [Symbolic.Swarm.CREF.Sanitize.sanitizeMoves_take, Symbolic.Swarm.CREF.Sanitize.runTrace_sanitizeMoves]
+      · rw [Symbolic.Swarm.CREF.Sanitize.sanitizeMoves_take, Symbolic.Swarm.CREF.Sanitize.runVis_sanitizeMoves]
       · rw [htr_eq, Symbolic.Swarm.CREF.Sanitize.clearStuckWrap_vis]
       · rw [htr_eq, Symbolic.Swarm.CREF.Sanitize.clearStuckWrap_next]
 
@@ -259,8 +256,7 @@ private theorem forall2_mem_right {α β : Type} {R : α → β → Prop} {xs : 
       exact ⟨x, .tail _ hx, hrx⟩
 
 private theorem forall2_getElem? {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List β}
-    (h : List.Forall₂ R xs ys) : ∀ {k : Nat} {x : α} {y : β},
-      xs[k]? = some x → ys[k]? = some y → R x y := by
+    (h : List.Forall₂ R xs ys) : ∀ {k : Nat} {x : α} {y : β}, xs[k]? = some x → ys[k]? = some y → R x y := by
   induction h with
   | nil => intro k _ _ hx _; simp at hx
   | cons hr _ ih =>
@@ -292,15 +288,13 @@ private theorem forall2_append_split {α β : Type} {R : α → β → Prop}
 
 private theorem callCount_eq_callStarts_length_of_forall2
     {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {evs : List MachineEvent} {vs : List VisEntry}
-    (h : List.Forall₂ (EventMatchesEntry interp r S g) evs vs) :
+    {evs : List MachineEvent} {vs : List VisEntry} (h : List.Forall₂ (EventMatchesEntry interp r S g) evs vs) :
     callCount vs = (callStarts evs).length :=
   _root_.Symbolic.Swarm.CREF.callCount_eq_callStarts_length h
 
 private theorem gamma_length_of_rng_single_match {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {coins : HwBytes} {v : VisEntry} {t : _root_.DY.Bytes}
-    (hme : EventMatchesEntry interp r S g (.rng coins) v)
-    (hl : v.layout = .single) (ht : v.terms = [t]) :
+    (hme : EventMatchesEntry interp r S g (.rng coins) v) (hl : v.layout = .single) (ht : v.terms = [t]) :
     (gamma interp S g t).length = coins.length := by
   have h2 := hme.2
   dsimp only [eventBytes] at h2
@@ -308,11 +302,9 @@ private theorem gamma_length_of_rng_single_match {interp : ExternInterpretation}
   simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at h2
   rw [h2]
 
-private theorem runMoves_decomp_at {δ : List Move} {tr : ExecTrace} {j : Nat} {m : Move}
-    (hj : δ[j]? = some m) :
+private theorem runMoves_decomp_at {δ : List Move} {tr : ExecTrace} {j : Nat} {m : Move} (hj : δ[j]? = some m) :
     let tr_j := (runMoves (δ.take j) tr).1
-    (runMoves δ tr).2 =
-      (runMoves (δ.take j) tr).2 ++ m.vis tr_j ++ (runMoves (δ.drop (j + 1)) (m.next tr_j)).2 := by
+    (runMoves δ tr).2 = (runMoves (δ.take j) tr).2 ++ m.vis tr_j ++ (runMoves (δ.drop (j + 1)) (m.next tr_j)).2 := by
   have hlt : j < δ.length := (List.getElem?_eq_some_iff.mp hj).1
   have hdrop : δ.drop j = m :: δ.drop (j + 1) := by
     rw [← List.cons_getElem_drop_succ (h := hlt)]
@@ -322,10 +314,9 @@ private theorem runMoves_decomp_at {δ : List Move} {tr : ExecTrace} {j : Nat} {
     rw [← hdrop, List.take_append_drop]
   dsimp only
   conv_lhs => rw [hδ]
-  rw [Symbolic.Swarm.CREF.TR.runMoves_append, runMoves_cons_snd, List.append_assoc]
+  rw [runMoves_append, runMoves_cons_snd, List.append_assoc]
 
-private theorem mem_runMoves_iff {δ : List Move} {tr : ExecTrace} {v : VisEntry} :
-    v ∈ (runMoves δ tr).2 ↔
+private theorem mem_runMoves_iff {δ : List Move} {tr : ExecTrace} {v : VisEntry} : v ∈ (runMoves δ tr).2 ↔
       ∃ (j : Nat) (m : Move), δ[j]? = some m ∧ v ∈ m.vis (runMoves (δ.take j) tr).1 := by
   induction δ generalizing tr with
   | nil => simp [runMoves]
@@ -345,10 +336,8 @@ private theorem mem_runMoves_iff {δ : List Move} {tr : ExecTrace} {v : VisEntry
         exact Or.inr (ih.mpr ⟨j', m, hj, hvm⟩)
 
 private theorem callCount_two_lt_le {δ : List Move} (tr : ExecTrace)
-    {j₁ j₂ : Nat} {m₁ m₂ : Move}
-    (hlt : j₁ < j₂) (hj₁ : δ[j₁]? = some m₁) (hj₂ : δ[j₂]? = some m₂) :
-    callCount (m₁.vis (runMoves (δ.take j₁) tr).1) +
-      callCount (m₂.vis (runMoves (δ.take j₂) tr).1) ≤
+    {j₁ j₂ : Nat} {m₁ m₂ : Move} (hlt : j₁ < j₂) (hj₁ : δ[j₁]? = some m₁) (hj₂ : δ[j₂]? = some m₂) :
+    callCount (m₁.vis (runMoves (δ.take j₁) tr).1) + callCount (m₂.vis (runMoves (δ.take j₂) tr).1) ≤
       callCount (runMoves δ tr).2 := by
   rw [runMoves_decomp_at hj₁]
   set tr₁ := (runMoves (δ.take j₁) tr).1
@@ -356,8 +345,7 @@ private theorem callCount_two_lt_le {δ : List Move} (tr : ExecTrace)
   have hd_get : (δ.drop (j₁ + 1))[j₂ - (j₁ + 1)]? = some m₂ := by
     rw [List.getElem?_drop, Nat.add_sub_cancel' (by omega)]
     exact hj₂
-  have htr₂ : (runMoves ((δ.drop (j₁ + 1)).take (j₂ - (j₁ + 1))) (m₁.next tr₁)).1 =
-      (runMoves (δ.take j₂) tr).1 := by
+  have htr₂ : (runMoves ((δ.drop (j₁ + 1)).take (j₂ - (j₁ + 1))) (m₁.next tr₁)).1 = (runMoves (δ.take j₂) tr).1 := by
     have hdrop1 : δ.drop j₁ = m₁ :: δ.drop (j₁ + 1) := by
       rw [← List.cons_getElem_drop_succ (h := hlt₁)]
       rw [List.getElem?_eq_getElem hlt₁, Option.some.injEq] at hj₁
@@ -368,7 +356,7 @@ private theorem callCount_two_lt_le {δ : List Move} (tr : ExecTrace)
       simp only [List.length_take, Nat.min_eq_left (Nat.le_of_lt hlt₁)]
       have hpos : j₂ - j₁ = (j₂ - (j₁ + 1)) + 1 := by omega
       rw [hpos, List.take_succ_cons]
-    rw [htake₂, Symbolic.Swarm.CREF.TR.runMoves_append, runMoves_cons_fst]
+    rw [htake₂, runMoves_append, runMoves_cons_fst]
   have hsub := runMoves_decomp_at hd_get (tr := m₁.next tr₁)
   dsimp only at hsub
   rw [hsub, htr₂]
@@ -382,8 +370,7 @@ private theorem callCount_pos_of_any {vs : List VisEntry}
   unfold callCount
   exact List.length_pos_of_mem (List.mem_filter.mpr ⟨hv, hk⟩)
 
-private theorem callCount_pos_of_any_recv {vs : List VisEntry}
-    (h : vs.any (fun v => v.kind == .recv) = true) :
+private theorem callCount_pos_of_any_recv {vs : List VisEntry} (h : vs.any (fun v => v.kind == .recv) = true) :
     1 ≤ callCount vs := by
   obtain ⟨v, hv, hk⟩ := List.any_eq_true.mp h
   have hk' : (v.kind == .recv || v.kind == .pt) = true := by rw [hk]; rfl
@@ -438,8 +425,7 @@ private theorem suffix_callCount_eq_of_one_call
     {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g₁ : Ghost}
     {τ_pre : List MachineEvent} {ms_pre δ : List Move} {j : Nat} {m : Move}
     (hF_pre : List.Forall₂ (EventMatchesEntry interp r S g₁) τ_pre (runVis r ms_pre))
-    (hcc1 : callCount (runMoves δ (runTraceMoves r ms_pre)).2 = 1)
-    (hj : δ[j]? = some m)
+    (hcc1 : callCount (runMoves δ (runTraceMoves r ms_pre)).2 = 1) (hj : δ[j]? = some m)
     (hpos : 1 ≤ callCount (m.vis (runMoves (δ.take j) (runTraceMoves r ms_pre)).1)) :
     callCount (runVis r (ms_pre ++ δ.take j)) = (callStarts τ_pre).length := by
   have hdecomp := runMoves_decomp_at hj (tr := runTraceMoves r ms_pre)
@@ -455,8 +441,7 @@ private theorem delta_move_anchored {r : ProtocolSetup} {ms_pre δ : List Move}
     m.isSetup = false ∧ m.LogsSessionCompletion (runMoves (δ.take j) (runTraceMoves r ms_pre)).1 := by
   obtain ⟨_, hns, ⟨_, hanc, _⟩, -⟩ := hrun
   have hlt : j < δ.length := (List.getElem?_eq_some_iff.mp hj).1
-  have hm_mem : m ∈ ms_pre ++ δ :=
-    List.mem_append_right _ (List.mem_of_getElem? hj)
+  have hm_mem : m ∈ ms_pre ++ δ := List.mem_append_right _ (List.mem_of_getElem? hj)
   have hdrop : δ.drop j = m :: δ.drop (j + 1) := by
     rw [← List.cons_getElem_drop_succ (h := hlt)]
     rw [List.getElem?_eq_getElem hlt, Option.some.injEq] at hj
@@ -470,8 +455,7 @@ private theorem delta_move_anchored {r : ProtocolSetup} {ms_pre δ : List Move}
   exact ⟨hns m hm_mem, hanc_m⟩
 
 private theorem runMoves_eq_vis_of_one_call_no_leak {r : ProtocolSetup} {ms_pre δ : List Move}
-    (hrun : ModelRun r (ms_pre ++ δ))
-    (hcc1 : callCount (runMoves δ (runTraceMoves r ms_pre)).2 = 1)
+    (hrun : ModelRun r (ms_pre ++ δ)) (hcc1 : callCount (runMoves δ (runTraceMoves r ms_pre)).2 = 1)
     (hnoleak : ∀ v ∈ (runMoves δ (runTraceMoves r ms_pre)).2, v.kind ≠ .leak)
     {j : Nat} {m : Move} (hj : δ[j]? = some m)
     (hpos : 1 ≤ callCount (m.vis (runMoves (δ.take j) (runTraceMoves r ms_pre)).1)) :
@@ -528,7 +512,7 @@ private theorem runMoves_eq_vis_of_one_call_no_leak {r : ProtocolSetup} {ms_pre 
         rw [hsub, List.take_succ_cons]
       have htr_d : (runMoves ((δ.drop (j + 1)).take d) (m.next (runMoves (δ.take j) tr_pre).1)).1 =
           (runMoves (δ.take (j + 1 + d)) tr_pre).1 := by
-        rw [htake_d, Symbolic.Swarm.CREF.TR.runMoves_append, runMoves_cons_fst]
+        rw [htake_d, runMoves_append, runMoves_cons_fst]
       rw [htr_d] at hv'
       have hv_all : v ∈ (runMoves δ tr_pre).2 := by
         rw [hdecomp, h2]; simp
@@ -540,16 +524,11 @@ private theorem runMoves_eq_vis_of_one_call_no_leak {r : ProtocolSetup} {ms_pre 
 
 private theorem init34_aliceStart_shape {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {ok : Nat → Bool} {g₁ : Ghost} {ms_all : List Move} {i : Nat} {m : Move} {tr : ExecTrace}
-    {blob : HwBytes} {ds : List HwBytes}
-    (hi : ms_all[i]? = some m)
-    (htr : tr = runTraceMoves r (ms_all.take i))
-    (hof : OutcomeFaithful r ok ms_all)
-    (hok : ok (callCount (runVis r (ms_all.take i))) = true)
-    (hds_len : ds.length = 34)
-    (hF_m : List.Forall₂ (EventMatchesEntry interp r S g₁)
+    {blob : HwBytes} {ds : List HwBytes} (hi : ms_all[i]? = some m) (htr : tr = runTraceMoves r (ms_all.take i))
+    (hof : OutcomeFaithful r ok ms_all) (hok : ok (callCount (runVis r (ms_all.take i))) = true)
+    (hds_len : ds.length = 34) (hF_m : List.Forall₂ (EventMatchesEntry interp r S g₁)
       (.recv blob :: ds.map MachineEvent.rng) (m.vis tr)) :
-    (eventIdx isAliceDone tr (m.next tr)).isSome = true ∧
-      ∃ (bh : _root_.DY.Libsignal.PQXDH.BundleHandles), m.vis tr =
+    (eventIdx isAliceDone tr (m.next tr)).isSome = true ∧ ∃ (bh : _root_.DY.Libsignal.PQXDH.BundleHandles), m.vis tr =
         (⟨.recv, received tr ([bh.spk, bh.spkSig, bh.pqpk, bh.pqpkSig] ++ bh.opk.toList),
             .bundle, none⟩ : VisEntry) ::
           (rngEntry (randTerm tr.length 32) :: kyberCoinEntries (randTerm (tr.length + 1) 32) ++
@@ -564,15 +543,15 @@ private theorem init34_aliceStart_shape {interp : ExternInterpretation} {r : Pro
     have hfalse := (hof i (.reject draws) hi).1 draws rfl
     rw [hok] at hfalse; cases hfalse
   | bobStart b a kh r' mh pq sp sh =>
-    have := Symbolic.Swarm.CREF.CliPure.IniPure.vis_length_le_three_of_bob_or_dec tr
+    have := vis_length_le_three_of_bob_or_dec tr
       (.bobStart b a kh r' mh pq sp sh) (Or.inl ⟨b, a, kh, r', mh, pq, sp, sh, rfl⟩)
     omega
   | decrypt me si mi pq sp w =>
-    have := Symbolic.Swarm.CREF.CliPure.IniPure.vis_length_le_three_of_bob_or_dec tr
+    have := vis_length_le_three_of_bob_or_dec tr
       (.decrypt me si mi pq sp w) (Or.inr (Or.inl ⟨me, si, mi, pq, sp, w, rfl⟩))
     omega
   | decryptSkipped me si mi k pq sp w =>
-    have := Symbolic.Swarm.CREF.CliPure.IniPure.vis_length_le_three_of_bob_or_dec tr
+    have := vis_length_le_three_of_bob_or_dec tr
       (.decryptSkipped me si mi k pq sp w) (Or.inr (Or.inr ⟨me, si, mi, k, pq, sp, w, rfl⟩))
     omega
   | aliceStart a b idIdx regIdx bh shown =>
@@ -580,8 +559,7 @@ private theorem init34_aliceStart_shape {interp : ExternInterpretation} {r : Pro
     have hexp : exposures tr ((Move.aliceStart a b idIdx regIdx bh shown).next tr) = [] :=
       Symbolic.Swarm.CREF.exposures_nil_of_not_leakKind rfl (fun hc => nomatch hc)
     let Inv : ExecTrace → Prop := fun t =>
-      t = tr ∨ t = tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32) ∨
-        ∃ o, t = Symbolic.Swarm.CREF.iniAliceStartTr tr a b o
+      t = tr ∨ t = tr.append (RndE 32) ∨ ∃ o, t = Symbolic.Swarm.CREF.iniAliceStartTr tr a b o
     have hInv : Inv ((Move.aliceStart a b idIdx regIdx bh shown).next tr) := by
       change Inv (((aliceStart a b idIdx regIdx bh >>= fun _ => Pure.pure ()).run tr).2.val)
       sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
@@ -590,14 +568,12 @@ private theorem init34_aliceStart_shape {interp : ExternInterpretation} {r : Pro
         (Or.inl rfl) (Or.inr (Or.inl rfl))
       intro ikA ikB _ spk _ pqpk _ opk _ _ _ _ _ _ _ _ _ _ _ _
       let o := Symbolic.Swarm.COMPOSED.CompTrace.aliceOut tr ikA ikB spk pqpk opk
-      let tr2 := (tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32)).append
-        (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32)
+      let tr2 := (tr.append (RndE 32)).append (RndE 32)
       have hg := Symbolic.Swarm.CREF.Runs.genRand tr2 32
       have hlen2 : tr2.length = tr.length + 2 := by
         simp only [tr2, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
       rw [hlen2] at hg
-      let tr5 := (((((tr.append (Symbolic.Swarm.CREF.ini_RndE 32)).append
-        (Symbolic.Swarm.CREF.ini_RndE 32)).append (Symbolic.Swarm.CREF.ini_RndE 32)).append
+      let tr5 := (((((tr.append (ini_RndE 32)).append (ini_RndE 32)).append (ini_RndE 32)).append
         (Symbolic.Swarm.CREF.ini_NetE o.ek)).append (Symbolic.Swarm.CREF.ini_NetE o.ct))
       have ht := Symbolic.Swarm.CREF.Runs.ini_traceLength tr5
       have hlen5 : tr5.length = tr.length + 5 := by
@@ -626,39 +602,31 @@ private theorem init34_aliceStart_shape {interp : ExternInterpretation} {r : Pro
       omega
     · dsimp only [Move.vis] at hlen_vis
       rw [hexp, List.append_nil, h1] at hlen_vis
-      have hlen1 : (tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32)).length =
-          tr.length + 1 := by
+      have hlen1 : (tr.append (RndE 32)).length = tr.length + 1 := by
         simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-      have hnr_le : (newRandoms tr
-          (tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32))).length ≤ 1 := by
+      have hnr_le : (newRandoms tr (tr.append (RndE 32))).length ≤ 1 := by
         unfold newRandoms newIndices
         rw [hlen1, Nat.add_sub_cancel_left]
         exact Nat.le_trans (List.length_filterMap_le _ _) (by simp)
-      have had_le : (aliceDraws
-          (eventIdx isAliceDone tr (tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32)))
-          ((newRandoms tr (tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32))).map
-            (·.1))).length ≤ 1 := by
-        rcases hL : (newRandoms tr
-            (tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32))).map (·.1) with
+      have had_le : (aliceDraws (eventIdx isAliceDone tr (tr.append (RndE 32)))
+          ((newRandoms tr (tr.append (RndE 32))).map (·.1))).length ≤ 1 := by
+        rcases hL : (newRandoms tr (tr.append (RndE 32))).map (·.1) with
           _ | ⟨x0, _ | ⟨x1, xs⟩⟩
         · rw [hL]; simp [aliceDraws]
         · rw [hL]; simp [aliceDraws]
         · have hlenL := congrArg List.length hL
           simp only [List.length_map, List.length_cons] at hlenL
           omega
-      have hle2 : ((aliceVis tr
-          (tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32)) bh).take shown).length ≤ 2 := by
-        have htake_le : ((aliceVis tr
-            (tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32)) bh).take shown).length ≤
-            (aliceVis tr (tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32)) bh).length := by
+      have hle2 : ((aliceVis tr (tr.append (RndE 32)) bh).take shown).length ≤ 2 := by
+        have htake_le : ((aliceVis tr (tr.append (RndE 32)) bh).take shown).length ≤
+            (aliceVis tr (tr.append (RndE 32)) bh).length := by
           simp only [List.length_take]; exact Nat.min_le_right _ _
         refine Nat.le_trans htake_le ?_
         unfold aliceVis
         simp only [List.length_cons]
         omega
       omega
-    · have hdone_eq :
-          eventIdx isAliceDone tr ((Move.aliceStart a b idIdx regIdx bh shown).next tr) =
+    · have hdone_eq : eventIdx isAliceDone tr ((Move.aliceStart a b idIdx regIdx bh shown).next tr) =
             some (tr.length + 5) := by
         rw [ho]; exact Symbolic.Swarm.CREF.eventIdx_isAliceDone_iniAliceStartTr tr a b o
       have hshown : 35 ≤ shown := by
@@ -682,11 +650,9 @@ private theorem init34_aliceStart_shape {interp : ExternInterpretation} {r : Pro
 /-- Lifts `Clean` on `τ_pre ++ blk_hw` to `ExplainsCli` on `σ_pre ++ blk_cli` across a single
 `GoodStepCut` block. -/
 theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
-  intro interp r S who ok σ_pre τ_pre blk_cli blk_hw g₀ g₁ ms₀ ms_pre δ
-    hex₀ hsplit_blk hcut hms_pre hg_eq hclean
+  intro interp r S who ok σ_pre τ_pre blk_cli blk_hw g₀ g₁ ms₀ ms_pre δ hex₀ hsplit_blk hcut hms_pre hg_eq hclean
   obtain ⟨hsplit₀, hmp₀, ⟨_, hof_cli₀⟩, hrng₀⟩ := hex₀
-  have hF₀ : List.Forall₂ (EventMatchesEntry interp r S g₀) τ_pre (runVis r ms₀) :=
-    hmp₀.2.2.2.2.2
+  have hF₀ : List.Forall₂ (EventMatchesEntry interp r S g₀) τ_pre (runVis r ms₀) := hmp₀.2.2.2.2.2
   obtain ⟨⟨hmp₁, hof₁⟩, hnrc₁⟩ := hclean
   have hrun₁ : ModelRun r (ms_pre ++ δ) := hmp₁.2.1
   have hF_all : List.Forall₂ (EventMatchesEntry interp r S g₁)
@@ -701,8 +667,7 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
       List.Forall₂ (EventMatchesEntry interp r S g₁) blk_hw (runMoves δ (runTraceMoves r ms_pre)).2 := by
     rw [runVis_append] at hF_all
     exact forall2_append_split hlen_pre hF_all
-  refine ⟨⟨Symbolic.Swarm.CREF.CliPure.coinSplit_append hsplit₀ hsplit_blk, hmp₁,
-    ⟨hof₁, ?_⟩, ?_⟩, hnrc₁⟩
+  refine ⟨⟨Symbolic.Swarm.CREF.CliPure.coinSplit_append hsplit₀ hsplit_blk, hmp₁, ⟨hof₁, ?_⟩, ?_⟩, hnrc₁⟩
   ·
     intro i m hi
     dsimp only
@@ -710,10 +675,8 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
     by_cases hi_lt : i < ms_pre.length
     · have hmi_pre : ms_pre[i]? = some m := by
         rwa [List.getElem?_append_left hi_lt] at hi
-      have htake_eq : (ms_pre ++ δ).take i = ms_pre.take i :=
-        List.take_append_of_le_length (Nat.le_of_lt hi_lt)
-      obtain ⟨m₀, hm₀, htr_eq, hvis_eq, hm_vis, hm_next⟩ :=
-        prefix_move_reduce hms_pre hmi_pre
+      have htake_eq : (ms_pre ++ δ).take i = ms_pre.take i := List.take_append_of_le_length (Nat.le_of_lt hi_lt)
+      obtain ⟨m₀, hm₀, htr_eq, hvis_eq, hm_vis, hm_next⟩ := prefix_move_reduce hms_pre hmi_pre
       rw [htake_eq, htr_eq, hm_vis] at hv_any ⊢
       rw [hm_next]
       rw [htake_eq, hvis_eq] at hok
@@ -724,10 +687,8 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
       have hj : δ[j]? = some m := by
         rwa [List.getElem?_append_right hi_ge] at hi
       have htake_eq : (ms_pre ++ δ).take i = ms_pre ++ δ.take j := by
-        rw [hij, List.take_append, List.take_of_length_le (Nat.le_add_right _ _),
-          Nat.add_sub_cancel_left]
-      have htr_j : runTraceMoves r ((ms_pre ++ δ).take i) =
-          (runMoves (δ.take j) (runTraceMoves r ms_pre)).1 := by
+        rw [hij, List.take_append, List.take_of_length_le (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+      have htr_j : runTraceMoves r ((ms_pre ++ δ).take i) = (runMoves (δ.take j) (runTraceMoves r ms_pre)).1 := by
         rw [htake_eq, runTrace_append]
       rw [htr_j] at hv_any
       have hpos : 1 ≤ callCount (m.vis (runMoves (δ.take j) (runTraceMoves r ms_pre)).1) :=
@@ -736,8 +697,7 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
       | leaks hleaks =>
         exfalso
         obtain ⟨v, hv, hk⟩ := List.any_eq_true.mp hv_any
-        have hv_all : v ∈ (runMoves δ (runTraceMoves r ms_pre)).2 :=
-          mem_runMoves_iff.mpr ⟨j, m, hj, hv⟩
+        have hv_all : v ∈ (runMoves δ (runTraceMoves r ms_pre)).2 := mem_runMoves_iff.mpr ⟨j, m, hj, hv⟩
         obtain ⟨e, he, hme⟩ := forall2_mem_right hF_blk hv_all
         obtain ⟨x, rfl⟩ := hleaks e he
         have hvk : v.kind = .leak := hme.1.symm
@@ -766,8 +726,7 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
         have hcc1 : callCount (runMoves δ (runTraceMoves r ms_pre)).2 = 1 := by
           rw [callCount_eq_callStarts_length_of_forall2 hF_blk]
           exact callStarts_cons_pt_length hmid_out
-        have hout_mem : out_ev ∈ (.pt pt :: mid) ++ [out_ev] :=
-          List.mem_append_right _ (.head _)
+        have hout_mem : out_ev ∈ (.pt pt :: mid) ++ [out_ev] := List.mem_append_right _ (.head _)
         obtain ⟨v_out, hv_out_all, hm_out⟩ := forall2_mem_left hF_blk hout_mem
         have hv_out_kind : v_out.kind = .send := hm_out.1.symm.trans hout
         obtain ⟨j', m', hj', hv_out_m'⟩ := mem_runMoves_iff.mp hv_out_all
@@ -812,15 +771,13 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
         have hF_m : List.Forall₂ (EventMatchesEntry interp r S g₁)
             ((.recv w :: mid) ++ [out_ev]) (m.vis (runMoves (δ.take j) (runTraceMoves r ms_pre)).1) := by
           rwa [← hvis_eq]
-        have hout_mem : out_ev ∈ (.recv w :: mid) ++ [out_ev] :=
-          List.mem_append_right _ (.head _)
+        have hout_mem : out_ev ∈ (.recv w :: mid) ++ [out_ev] := List.mem_append_right _ (.head _)
         obtain ⟨v_out, hv_out, hm_out⟩ := forall2_mem_left hF_m hout_mem
         have hv_out_kind : v_out.kind = .accept := hm_out.1.symm.trans hout
         rw [htr_j]
         exact Or.inl (List.any_eq_true.mpr ⟨v_out, hv_out, by rw [hv_out_kind]; rfl⟩)
       | @callInit34 blob ds hds_len _ _ _ =>
-        have hds_norp : ∀ ev ∈ ds.map MachineEvent.rng,
-            eventKind ev ≠ .recv ∧ eventKind ev ≠ .pt := by
+        have hds_norp : ∀ ev ∈ ds.map MachineEvent.rng, eventKind ev ≠ .recv ∧ eventKind ev ≠ .pt := by
           intro ev hev
           obtain ⟨_, _, rfl⟩ := List.mem_map.mp hev
           exact ⟨nofun, nofun⟩
@@ -835,8 +792,7 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
           · nofun
           · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hd; nofun
         have hvis_eq := runMoves_eq_vis_of_one_call_no_leak hrun₁ hcc1 hnoleak hj hpos
-        have hF_m : List.Forall₂ (EventMatchesEntry interp r S g₁)
-            (.recv blob :: ds.map MachineEvent.rng)
+        have hF_m : List.Forall₂ (EventMatchesEntry interp r S g₁) (.recv blob :: ds.map MachineEvent.rng)
             (m.vis (runMoves (δ.take j) (runTraceMoves r ms_pre)).1) := by
           rwa [← hvis_eq]
         rw [← htr_j] at hF_m
@@ -849,14 +805,12 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
     by_cases hi_lt : i < ms_pre.length
     · have hmi_pre : ms_pre[i]? = some m := by
         rwa [List.getElem?_append_left hi_lt] at hi
-      have htake_eq : (ms_pre ++ δ).take i = ms_pre.take i :=
-        List.take_append_of_le_length (Nat.le_of_lt hi_lt)
+      have htake_eq : (ms_pre ++ δ).take i = ms_pre.take i := List.take_append_of_le_length (Nat.le_of_lt hi_lt)
       obtain ⟨m₀, hm₀, htr_eq, _, hm_vis, _⟩ := prefix_move_reduce hms_pre hmi_pre
       rw [htake_eq, htr_eq, hm_vis] at hv_recv hv
       have hlen₀ := hrng₀ i m₀ hm₀ hv_recv v t hv hk hl ht
       obtain ⟨ts, sz, hts_lt, rfl⟩ := single_rng_mem_vis_randTerm_lt hv hk hl ht
-      have hts_all : ts < (runTraceMoves r ms₀).length :=
-        Nat.lt_of_lt_of_le hts_lt (runTrace_next_take_le hm₀)
+      have hts_all : ts < (runTraceMoves r ms₀).length := Nat.lt_of_lt_of_le hts_lt (runTrace_next_take_le hm₀)
       rw [gamma_randTerm_congr (hg_eq ts hts_all sz)]
       exact hlen₀
     · have hi_ge : ms_pre.length ≤ i := Nat.le_of_not_lt hi_lt
@@ -865,10 +819,8 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
       have hj : δ[j]? = some m := by
         rwa [List.getElem?_append_right hi_ge] at hi
       have htake_eq : (ms_pre ++ δ).take i = ms_pre ++ δ.take j := by
-        rw [hij, List.take_append, List.take_of_length_le (Nat.le_add_right _ _),
-          Nat.add_sub_cancel_left]
-      have htr_j : runTraceMoves r ((ms_pre ++ δ).take i) =
-          (runMoves (δ.take j) (runTraceMoves r ms_pre)).1 := by
+        rw [hij, List.take_append, List.take_of_length_le (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+      have htr_j : runTraceMoves r ((ms_pre ++ δ).take i) = (runMoves (δ.take j) (runTraceMoves r ms_pre)).1 := by
         rw [htake_eq, runTrace_append]
       rw [htr_j] at hv_recv hv
       have hpos : 1 ≤ callCount (m.vis (runMoves (δ.take j) (runTraceMoves r ms_pre)).1) :=
@@ -876,16 +828,14 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
       cases hcut with
       | leaks hleaks =>
         exfalso
-        have hv_all : v ∈ (runMoves δ (runTraceMoves r ms_pre)).2 :=
-          mem_runMoves_iff.mpr ⟨j, m, hj, hv⟩
+        have hv_all : v ∈ (runMoves δ (runTraceMoves r ms_pre)).2 := mem_runMoves_iff.mpr ⟨j, m, hj, hv⟩
         obtain ⟨e, he, hme⟩ := forall2_mem_right hF_blk hv_all
         obtain ⟨x, rfl⟩ := hleaks e he
         have hvk : v.kind = .leak := hme.1.symm
         rw [hk] at hvk; cases hvk
       | callRecvFail _ =>
         exfalso
-        have hv_all : v ∈ (runMoves δ (runTraceMoves r ms_pre)).2 :=
-          mem_runMoves_iff.mpr ⟨j, m, hj, hv⟩
+        have hv_all : v ∈ (runMoves δ (runTraceMoves r ms_pre)).2 := mem_runMoves_iff.mpr ⟨j, m, hj, hv⟩
         obtain ⟨e, he, hme⟩ := forall2_mem_right hF_blk hv_all
         rcases List.mem_singleton.mp he with rfl
         have hvk : v.kind = .recv := hme.1.symm
@@ -893,8 +843,7 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
       | callSendFail hmid _ =>
         exfalso
         obtain ⟨v₀, hv₀, hk₀⟩ := List.any_eq_true.mp hv_recv
-        have hv₀_all : v₀ ∈ (runMoves δ (runTraceMoves r ms_pre)).2 :=
-          mem_runMoves_iff.mpr ⟨j, m, hj, hv₀⟩
+        have hv₀_all : v₀ ∈ (runMoves δ (runTraceMoves r ms_pre)).2 := mem_runMoves_iff.mpr ⟨j, m, hj, hv₀⟩
         obtain ⟨e, he, hme⟩ := forall2_mem_right hF_blk hv₀_all
         have hek : eventKind e = .recv := hme.1.trans (beq_iff_eq.mp hk₀)
         rcases List.mem_cons.mp he with rfl | hm
@@ -903,8 +852,7 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
       | callSendOk hmid hout _ =>
         exfalso
         obtain ⟨v₀, hv₀, hk₀⟩ := List.any_eq_true.mp hv_recv
-        have hv₀_all : v₀ ∈ (runMoves δ (runTraceMoves r ms_pre)).2 :=
-          mem_runMoves_iff.mpr ⟨j, m, hj, hv₀⟩
+        have hv₀_all : v₀ ∈ (runMoves δ (runTraceMoves r ms_pre)).2 := mem_runMoves_iff.mpr ⟨j, m, hj, hv₀⟩
         obtain ⟨e, he, hme⟩ := forall2_mem_right hF_blk hv₀_all
         have hek : eventKind e = .recv := hme.1.trans (beq_iff_eq.mp hk₀)
         rcases List.mem_append.mp he with he1 | he2
@@ -954,8 +902,7 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
         · rcases List.mem_singleton.mp he2 with rfl
           rw [hout] at hek; cases hek
       | @callInit34 blob ds hds_len hds0 hds33 hok_true =>
-        have hds_norp : ∀ ev ∈ ds.map MachineEvent.rng,
-            eventKind ev ≠ .recv ∧ eventKind ev ≠ .pt := by
+        have hds_norp : ∀ ev ∈ ds.map MachineEvent.rng, eventKind ev ≠ .recv ∧ eventKind ev ≠ .pt := by
           intro ev hev
           obtain ⟨_, _, rfl⟩ := List.mem_map.mp hev
           exact ⟨nofun, nofun⟩
@@ -970,15 +917,13 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
           · nofun
           · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hd; nofun
         have hvis_eq := runMoves_eq_vis_of_one_call_no_leak hrun₁ hcc1 hnoleak hj hpos
-        have hF_m : List.Forall₂ (EventMatchesEntry interp r S g₁)
-            (.recv blob :: ds.map MachineEvent.rng)
+        have hF_m : List.Forall₂ (EventMatchesEntry interp r S g₁) (.recv blob :: ds.map MachineEvent.rng)
             (m.vis (runMoves (δ.take j) (runTraceMoves r ms_pre)).1) := by
           rwa [← hvis_eq]
         have hcc_i := suffix_callCount_eq_of_one_call hF_pre hcc1 hj hpos
         have hok_i : ok (callCount (runVis r ((ms_pre ++ δ).take i))) = true := by
           rw [htake_eq, hcc_i]; exact hok_true
-        have hF_m' : List.Forall₂ (EventMatchesEntry interp r S g₁)
-            (.recv blob :: ds.map MachineEvent.rng)
+        have hF_m' : List.Forall₂ (EventMatchesEntry interp r S g₁) (.recv blob :: ds.map MachineEvent.rng)
             (m.vis (runTraceMoves r ((ms_pre ++ δ).take i))) := by
           rwa [htr_j]
         obtain ⟨_, bh, hvis_m⟩ := init34_aliceStart_shape hi rfl hof₁ hok_i hds_len hF_m'
@@ -1006,16 +951,14 @@ theorem outcomeFaithfulCli_of_goodExit0Cut : GoodExit0CutSpec := by
             obtain ⟨d33, hd33, hd33_len⟩ := Option.map_eq_some_iff.mp hds33
             have he34 : (.recv blob :: ds.map MachineEvent.rng)[34]? = some (.rng d33) := by
               simp [hd33]
-            have hv34 : (m.vis tr_j)[34]? =
-                some { rngEntry (randTerm (tr_j.length + 2) 32) with
+            have hv34 : (m.vis tr_j)[34]? = some { rngEntry (randTerm (tr_j.length + 2) 32) with
                   anchor := some (tr_j.length + 5) } := by
               rw [hvis_m]
               change ((_ :: (rngEntry (randTerm tr_j.length 32) ::
                   kyberCoinEntries (randTerm (tr_j.length + 1) 32))) ++
                 [{ rngEntry (randTerm (tr_j.length + 2) 32) with
                     anchor := some (tr_j.length + 5) }])[34]? = _
-              have hlen34 :
-                  ((⟨.recv, received tr_j ([bh.spk, bh.spkSig, bh.pqpk, bh.pqpkSig] ++
+              have hlen34 : ((⟨.recv, received tr_j ([bh.spk, bh.spkSig, bh.pqpk, bh.pqpkSig] ++
                       bh.opk.toList), .bundle, none⟩ : VisEntry) ::
                     rngEntry (randTerm tr_j.length 32) ::
                     kyberCoinEntries (randTerm (tr_j.length + 1) 32)).length = 34 := by

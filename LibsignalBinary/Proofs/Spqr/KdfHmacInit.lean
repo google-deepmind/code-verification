@@ -28,7 +28,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.KdfHmacInit
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec SepProp Dfrac MachineRegs ptsTo ptsToU64 ptsToUninit regsOwn Reaches
 )
 open CryptoGames.HMAC (ShaState sha256IV)
@@ -43,8 +43,8 @@ abbrev hmacNewFromSliceAtom :=
 /-! ## 1. Pure Byte & Bitvector Helpers -/
 
 theorem readSlice_exact32 {bs : List (BitVec 8)} (h : bs.length = 32) :
-    Carbon.Pure.readSlice bs 0 32 = bs := by
-  rw [Carbon.Pure.readSlice, List.drop_zero, List.take_of_length_le (by omega)]
+    AtomSep.Pure.readSlice bs 0 32 = bs := by
+  rw [AtomSep.Pure.readSlice, List.drop_zero, List.take_of_length_le (by omega)]
 
 theorem reaches_bind_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx rest : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
@@ -121,14 +121,6 @@ writes `Result::Ok` (`0#64`) at `sret` and initialized `HmacSha256Own` at `sret 
       (F sha256IV (hmacIpad F key)) 1 (F sha256IV (hmacOpad F key)) ∗
     ptsTo keyPtr dqKey key
 
-theorem hmacNewFromSliceSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (shaInv : SepProp) (sret keyPtr : BitVec 64) (dqKey : Dfrac) (key : List (BitVec 8)) (csn : Nat) :
-    (hmacNewFromSliceSpec F shaInv sret keyPtr dqKey key csn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem hmacNewFromSliceSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (shaInv : SepProp) (sret keyPtr : BitVec 64) (dqKey : Dfrac) (key : List (BitVec 8)) (csn : Nat) :
-    (hmacNewFromSliceSpec F shaInv sret keyPtr dqKey key csn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames hmacNewFromSliceSpec
 
 end LibsignalBinary.Proofs.Spqr.KdfHmacInit

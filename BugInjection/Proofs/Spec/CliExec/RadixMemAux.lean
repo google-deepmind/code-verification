@@ -244,22 +244,31 @@ def btSet {α : Type} : Nat → BinTree α → Nat → α → BinTree α
   | 0, _, k, v => mkTwig k v
   | _ + 1, .empty, k, v => mkTwig k v
   | d + 1, .twig kj u, k, v =>
-    if Nat.beq k kj then .twig kj v
-    else if Nat.beq (Nat.mod kj 2) 0 then
-      if Nat.beq (Nat.mod k 2) 0 then
-        mkBranchL (btSet d (mkTwig (Nat.div kj 2) u) (Nat.div k 2) v) .empty
-      else
-        .branch (mkTwig (Nat.div kj 2) u) (mkTwig (Nat.div k 2) v)
-    else
-      if Nat.beq (Nat.mod k 2) 0 then
-        .branch (mkTwig (Nat.div k 2) v) (mkTwig (Nat.div kj 2) u)
-      else
-        mkBranchR .empty (btSet d (mkTwig (Nat.div kj 2) u) (Nat.div k 2) v)
+    match Nat.beq k kj with
+    | true => .twig kj v
+    | false =>
+      match Nat.mod kj 2 with
+      | 0 =>
+        match Nat.mod k 2 with
+        | 0 => mkBranchL (btSet d (mkTwig (Nat.div kj 2) u) (Nat.div k 2) v) .empty
+        | _ + 1 => .branch (mkTwig (Nat.div kj 2) u) (mkTwig (Nat.div k 2) v)
+      | _ + 1 =>
+        match Nat.mod k 2 with
+        | 0 => .branch (mkTwig (Nat.div k 2) v) (mkTwig (Nat.div kj 2) u)
+        | _ + 1 => mkBranchR .empty (btSet d (mkTwig (Nat.div kj 2) u) (Nat.div k 2) v)
   | d + 1, .branch lo hi, k, v =>
-    if Nat.beq (Nat.mod k 2) 0 then
-      mkBranchL (btSet d lo (Nat.div k 2) v) hi
-    else
-      mkBranchR lo (btSet d hi (Nat.div k 2) v)
+    match Nat.mod k 2 with
+    | 0 => mkBranchL (btSet d lo (Nat.div k 2) v) hi
+    | _ + 1 => mkBranchR lo (btSet d hi (Nat.div k 2) v)
+
+theorem nat_rec_mod2_eq {α : Type} (k : Nat) (a b : α) :
+    (match Nat.mod k 2 with | 0 => a | _ + 1 => b) =
+      if Nat.beq (Nat.mod k 2) 0 then a else b := by
+  cases Nat.mod k 2 <;> rfl
+
+theorem bool_rec_eq {α : Type} (c : Bool) (a b : α) :
+    (match c with | true => a | false => b) = if c = true then a else b := by
+  cases c <;> rfl
 
 @[simp] theorem btGet_empty {α : Type} (d k : Nat) :
     btGet d (.empty : BinTree α) k = none := by
@@ -352,10 +361,10 @@ private theorem btGet_btSet_succ {α : Type} (d : Nat) (tr : BinTree α) (k : Na
     · exact htw (.empty, btSet d .empty (Nat.div k 2) v) (by cases d <;> simp [hk, btSet])
     · exact htw (btSet d .empty (Nat.div k 2) v, .empty) (by cases d <;> simp [hk, btSet])
   | branch lo hi =>
-    simp only [btSet, btChildren, mkBranchL_eq, mkBranchR_eq]
+    simp only [btSet, btChildren, mkBranchL_eq, mkBranchR_eq, nat_rec_mod2_eq]
     cases hk : Nat.beq (Nat.mod k 2) 0 <;> simp [hbr]
   | twig kj u =>
-    simp only [btSet, btChildren]
+    simp only [btSet, btChildren, bool_rec_eq, nat_rec_mod2_eq]
     cases hkkj : Nat.beq k kj
     · simp only [Bool.false_eq_true, ↓reduceIte, mkTwig_eq, mkBranchL_eq, mkBranchR_eq]
       cases hkj : Nat.beq (Nat.mod kj 2) 0 <;> cases hk : Nat.beq (Nat.mod k 2) 0
@@ -910,67 +919,136 @@ theorem memory_writeBytes_cells_noWrap (m : Memory) (base : BitVec 64) (bs : Lis
           rw [dite_eq_right_of_eq_false (eq_false h2)]
           simp only [Mem.write8, heq, ↓reduceIte]
 
-@[inline] def tail1Byte : List (BitVec 8) → List (BitVec 8)
-  | [] => []
-  | _ :: s => s
+/-- Drop 8 bytes in a single flat pattern match (0 intermediate `tail1Byte` calls). -/
+def drop8Raw : List (BitVec 8) → List (BitVec 8)
+  | _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: s8 => s8
+  | _ => []
 
-private theorem tail1Byte_eq (bs : List (BitVec 8)) : tail1Byte bs = bs.drop 1 := by
-  cases bs <;> rfl
+private theorem drop8Raw_eq_drop (bs : List (BitVec 8)) : drop8Raw bs = bs.drop 8 := by
+  rcases bs with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩⟩⟩⟩ <;> rfl
 
-def drop8Bytes (bs : List (BitVec 8)) : List (BitVec 8) :=
-  tail1Byte (tail1Byte (tail1Byte (tail1Byte (tail1Byte (tail1Byte (tail1Byte (tail1Byte bs)))))))
+/-- Drop 7 bytes in a single flat pattern match. -/
+def drop7Raw : List (BitVec 8) → List (BitVec 8)
+  | _ :: _ :: _ :: _ :: _ :: _ :: _ :: s7 => s7
+  | _ => []
 
-private theorem drop8Bytes_eq_drop (bs : List (BitVec 8)) : drop8Bytes bs = bs.drop 8 := by
-  simp [drop8Bytes, tail1Byte_eq, List.drop_drop]
+private theorem drop7Raw_eq_drop (bs : List (BitVec 8)) : drop7Raw bs = bs.drop 7 := by
+  rcases bs with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩⟩⟩ <;> rfl
 
 /-- Closure-free `bs.drop 63`, kept irreducible so `loadUniform64` checks 64-byte availability in WHNF. -/
 def drop63Bytes (bs : List (BitVec 8)) : List (BitVec 8) :=
-  let s56 := drop8Bytes (drop8Bytes (drop8Bytes (drop8Bytes (drop8Bytes (drop8Bytes (drop8Bytes bs))))))
-  tail1Byte (tail1Byte (tail1Byte (tail1Byte (tail1Byte (tail1Byte (tail1Byte s56))))))
+  drop7Raw (drop8Raw (drop8Raw (drop8Raw (drop8Raw (drop8Raw (drop8Raw (drop8Raw bs)))))))
 
 theorem drop63Bytes_eq_drop (bs : List (BitVec 8)) : drop63Bytes bs = bs.drop 63 := by
-  simp [drop63Bytes, drop8Bytes_eq_drop, tail1Byte_eq, List.drop_drop]
+  simp [drop63Bytes, drop8Raw_eq_drop, drop7Raw_eq_drop, List.drop_drop]
 
 attribute [local irreducible] drop63Bytes
 
-/-- Lazily build a 64-byte `Line64` of uniform permission `cp` (reduced only when line `hi` is read). -/
-def buildLazyLineAux (cp : Option (Perm × LinuxVmMeta)) : Nat → Nat → Line64 → List (BitVec 8) → Line64
-  | 0, _, ln, _ => ln
-  | _ + 1, _, ln, [] => ln
-  | k + 1, lo, ln, b :: rest =>
-    buildLazyLineAux cp k (Nat.add lo 1) (btSet6Cell ln lo cp b) rest
+/-- Eight unpacked bytes plus the remaining list tail. -/
+structure ByteChunk8 where
+  b0   : BitVec 8
+  b1   : BitVec 8
+  b2   : BitVec 8
+  b3   : BitVec 8
+  b4   : BitVec 8
+  b5   : BitVec 8
+  b6   : BitVec 8
+  b7   : BitVec 8
+  rest : List (BitVec 8)
 
-private theorem btGet_buildLazyLineAux (cp : Option (Perm × LinuxVmMeta)) :
-    ∀ (k lo : Nat) (ln : Line64) (bs : List (BitVec 8))
-      (_hlo : lo + k ≤ 64) (_hlen : k ≤ bs.length) (j : Nat) (_hj : j < 64),
-        btGet 6 (buildLazyLineAux cp k lo ln bs) j =
-          if h : lo ≤ j ∧ j < lo + k then some (cp, bs[j - lo]'(by omega))
-          else btGet 6 ln j
-  | 0, lo, ln, bs, _, _, j, _ => by
-    simp only [buildLazyLineAux, Nat.add_zero]
-    split
-    · omega
-    · rfl
-  | k + 1, lo, ln, [], _, hlen, _, _ => absurd hlen (Nat.not_succ_le_zero _)
-  | k + 1, lo, ln, b :: rest, hlo, hlen, j, hj => by
-    simp only [List.length_cons] at hlen
-    have hadd : Nat.add lo 1 = lo + 1 := rfl
-    simp only [buildLazyLineAux, btSet6Cell_eq, hadd]
-    rw [btGet_buildLazyLineAux cp k (lo + 1) (btSet 6 ln lo (cp, b)) rest (by omega) (by omega) j hj]
-    by_cases h1 : lo + 1 ≤ j ∧ j < lo + 1 + k
-    · have h2 : lo ≤ j ∧ j < lo + (k + 1) := by omega
-      rw [dite_eq_left_of_eq_true (eq_true h1), dite_eq_left_of_eq_true (eq_true h2)]
-      have hsub : j - lo = (j - (lo + 1)) + 1 := by omega
-      simp only [hsub, List.getElem_cons_succ]
-    · rw [dite_eq_right_of_eq_false (eq_false h1)]
-      by_cases heq : j = lo
-      · subst heq
-        have h2 : j ≤ j ∧ j < j + (k + 1) := by omega
-        rw [dite_eq_left_of_eq_true (eq_true h2)]
-        simp [btGet_btSet_same']
-      · have h2 : ¬ (lo ≤ j ∧ j < lo + (k + 1)) := by omega
-        rw [dite_eq_right_of_eq_false (eq_false h2)]
-        exact btGet_btSet_ne 6 lo j ln (cp, b) (by omega) hj (Ne.symm heq)
+/-- Unpack 8 bytes in a single flat pattern match. -/
+def takeChunk8 : List (BitVec 8) → Option ByteChunk8
+  | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: s8 => some ⟨b0, b1, b2, b3, b4, b5, b6, b7, s8⟩
+  | _ => none
+
+private theorem takeChunk8_of_le (bs : List (BitVec 8)) (h : 8 ≤ bs.length) :
+    takeChunk8 bs = some
+      ⟨bs[0]'(by omega), bs[1]'(by omega), bs[2]'(by omega), bs[3]'(by omega),
+       bs[4]'(by omega), bs[5]'(by omega), bs[6]'(by omega), bs[7]'(by omega),
+       bs.drop 8⟩ := by
+  rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7, s8⟩⟩⟩⟩⟩⟩⟩⟩
+  · simp at h
+  · simp at h
+  · simp at h
+  · simp at h
+  · simp at h
+  · simp at h
+  · simp at h
+  · simp at h
+  · rfl
+
+/-- Construct a complete depth-3 `Line64` subtree for 8 stride-8 bytes `(x0..x7)`. -/
+@[inline] def mkLine8 (cp : Option (Perm × LinuxVmMeta))
+    (x0 x1 x2 x3 x4 x5 x6 x7 : BitVec 8) : Line64 :=
+  .branch
+    (.branch (.branch (.twig 0 (cp, x0)) (.twig 0 (cp, x4)))
+             (.branch (.twig 0 (cp, x2)) (.twig 0 (cp, x6))))
+    (.branch (.branch (.twig 0 (cp, x1)) (.twig 0 (cp, x5)))
+             (.branch (.twig 0 (cp, x3)) (.twig 0 (cp, x7))))
+
+/-- Lazily build a complete depth-6 64-byte `Line64` of uniform permission `cp` directly without
+iterated `btSet 6` calls (identical tree shape to `btSet 6` on offsets `0..63`). -/
+def buildLine64Direct (cp : Option (Perm × LinuxVmMeta)) (bs : List (BitVec 8)) : Line64 :=
+  match takeChunk8 bs with
+  | none => .empty
+  | some c0 => match takeChunk8 c0.rest with
+  | none => .empty
+  | some c1 => match takeChunk8 c1.rest with
+  | none => .empty
+  | some c2 => match takeChunk8 c2.rest with
+  | none => .empty
+  | some c3 => match takeChunk8 c3.rest with
+  | none => .empty
+  | some c4 => match takeChunk8 c4.rest with
+  | none => .empty
+  | some c5 => match takeChunk8 c5.rest with
+  | none => .empty
+  | some c6 => match takeChunk8 c6.rest with
+  | none => .empty
+  | some c7 =>
+    .branch
+      (.branch
+        (.branch (mkLine8 cp c0.b0 c1.b0 c2.b0 c3.b0 c4.b0 c5.b0 c6.b0 c7.b0)
+                 (mkLine8 cp c0.b4 c1.b4 c2.b4 c3.b4 c4.b4 c5.b4 c6.b4 c7.b4))
+        (.branch (mkLine8 cp c0.b2 c1.b2 c2.b2 c3.b2 c4.b2 c5.b2 c6.b2 c7.b2)
+                 (mkLine8 cp c0.b6 c1.b6 c2.b6 c3.b6 c4.b6 c5.b6 c6.b6 c7.b6)))
+      (.branch
+        (.branch (mkLine8 cp c0.b1 c1.b1 c2.b1 c3.b1 c4.b1 c5.b1 c6.b1 c7.b1)
+                 (mkLine8 cp c0.b5 c1.b5 c2.b5 c3.b5 c4.b5 c5.b5 c6.b5 c7.b5))
+        (.branch (mkLine8 cp c0.b3 c1.b3 c2.b3 c3.b3 c4.b3 c5.b3 c6.b3 c7.b3)
+                 (mkLine8 cp c0.b7 c1.b7 c2.b7 c3.b7 c4.b7 c5.b7 c6.b7 c7.b7)))
+
+private theorem btGet_buildLine64Direct (cp : Option (Perm × LinuxVmMeta))
+    (bs : List (BitVec 8)) (hbs : 64 ≤ bs.length) (j : Nat) (hj : j < 64) :
+    btGet 6 (buildLine64Direct cp bs) j = some (cp, bs[j]'(by omega)) := by
+  unfold buildLine64Direct
+  rw [takeChunk8_of_le bs (by omega)]
+  dsimp only
+  rw [takeChunk8_of_le (bs.drop 8) (by simp; omega)]
+  dsimp only
+  rw [List.drop_drop, takeChunk8_of_le (bs.drop 16) (by simp; omega)]
+  dsimp only
+  rw [List.drop_drop, takeChunk8_of_le (bs.drop 24) (by simp; omega)]
+  dsimp only
+  rw [List.drop_drop, takeChunk8_of_le (bs.drop 32) (by simp; omega)]
+  dsimp only
+  rw [List.drop_drop, takeChunk8_of_le (bs.drop 40) (by simp; omega)]
+  dsimp only
+  rw [List.drop_drop, takeChunk8_of_le (bs.drop 48) (by simp; omega)]
+  dsimp only
+  rw [List.drop_drop, takeChunk8_of_le (bs.drop 56) (by simp; omega)]
+  dsimp only
+  simp only [List.getElem_drop]
+  match j, hj with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _
+  | 8, _ | 9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _
+  | 16, _ | 17, _ | 18, _ | 19, _ | 20, _ | 21, _ | 22, _ | 23, _
+  | 24, _ | 25, _ | 26, _ | 27, _ | 28, _ | 29, _ | 30, _ | 31, _
+  | 32, _ | 33, _ | 34, _ | 35, _ | 36, _ | 37, _ | 38, _ | 39, _
+  | 40, _ | 41, _ | 42, _ | 43, _ | 44, _ | 45, _ | 46, _ | 47, _
+  | 48, _ | 49, _ | 50, _ | 51, _ | 52, _ | 53, _ | 54, _ | 55, _
+  | 56, _ | 57, _ | 58, _ | 59, _ | 60, _ | 61, _ | 62, _ | 63, _ => rfl
+  | _ + 64, _ => omega
 
 /-- Output of `loadUniform64`: updated `lines`, number of 64-byte lines `loaded`, and unconsumed `rest`. -/
 structure UniformLoadRes where
@@ -986,7 +1064,7 @@ def loadUniform64 (cp : Option (Perm × LinuxVmMeta)) :
     match drop63Bytes bs with
     | [] => ⟨lines, loaded, bs⟩
     | _ :: rest =>
-      let lazyLn := buildLazyLineAux cp 64 0 .empty bs
+      let lazyLn := buildLine64Direct cp bs
       let hi' := Nat.add hi 1
       match Nat.add loaded 1 with
       | 0 => ⟨lines, 0, rest⟩
@@ -1012,7 +1090,7 @@ theorem foldSetRawCell_append (lines : BinTree Line64) (addr : Nat) (cs1 cs2 : L
 
 private theorem linesEq_btSet_lazyLine64 (cp : Option (Perm × LinuxVmMeta)) (lines : BinTree Line64) (hi : Nat)
     (bs : List (BitVec 8)) (hhi : (hi + 1) * 64 ≤ 2 ^ 64) (hbs : 64 ≤ bs.length) :
-    LinesEq (btSet 58 lines hi (buildLazyLineAux cp 64 0 .empty bs))
+    LinesEq (btSet 58 lines hi (buildLine64Direct cp bs))
       (foldSetRawCell lines (hi * 64) ((bs.take 64).map (fun b => (cp, b)))) := by
   intro a ha
   have hlen : ((bs.take 64).map (fun b => (cp, b))).length = 64 := by
@@ -1024,10 +1102,8 @@ private theorem linesEq_btSet_lazyLine64 (cp : Option (Perm × LinuxVmMeta)) (li
       rw [hlen]; omega
     rw [dite_eq_left_of_eq_true (eq_true hrng), hdiv, btGet_btSet_same']
     dsimp only
-    rw [btGet_buildLazyLineAux cp 64 0 .empty bs (by omega) hbs (a % 64) (mod64_lt_2pow6 a)]
-    have hlo : 0 ≤ a % 64 ∧ a % 64 < 0 + 64 := ⟨Nat.zero_le _, mod64_lt_2pow6 a⟩
-    rw [dite_eq_left_of_eq_true (eq_true hlo)]
-    have hidx : a % 64 - 0 = a - hi * 64 := by omega
+    rw [btGet_buildLine64Direct cp bs hbs (a % 64) (mod64_lt_2pow6 a)]
+    have hidx : a % 64 = a - hi * 64 := by omega
     simp [hidx]
   · have hrng : ¬ (hi * 64 ≤ a ∧ a < hi * 64 + ((bs.take 64).map (fun b => (cp, b))).length) := by
       rw [hlen]; omega
@@ -1075,7 +1151,7 @@ theorem loadUniform64_spec (cp : Option (Perm × LinuxVmMeta)) :
       have hhiq64 : (hi + 1 + q) * 64 ≤ 2 ^ 64 := by
         have : hi + 1 + q = hi + (q + 1) := by omega
         rw [this]; exact hwrap
-      let lines1 := btSet 58 lines hi (buildLazyLineAux cp 64 0 .empty bs)
+      let lines1 := btSet 58 lines hi (buildLine64Direct cp bs)
       have hl1 : LinesEq lines1 (foldSetRawCell lines (hi * 64) ((bs.take 64).map (fun b => (cp, b)))) :=
         linesEq_btSet_lazyLine64 cp lines hi bs hhi64 hbs64
       obtain ⟨m', hm'_le, hm'_len, hld, hrst, hleq⟩ :=

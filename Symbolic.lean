@@ -19,6 +19,7 @@ public import Symbolic.Tests.ExternWitness
 public import Symbolic.Tests.SpecDuplicateGuards
 public import Symbolic.Tests.HwAttackerKnowsNonVacuity
 public import Symbolic.Tests.RejKeyNonDerivability
+public import Symbolic.Tests.ReadableHeadlinesGuard
 -- Composed protocol model and security (`PQXDH ∘ SPQR ∘ Triple Ratchet`)
 public import Symbolic.Theorems.ModelSecurity
 public import Symbolic.Theorems.RefinementPreservation
@@ -47,6 +48,7 @@ public import Symbolic.Proofs.Swarm.UA.BI.G.SlotRpkPromAux
 public import Symbolic.Proofs.Swarm.UA.BI.G.StepsStateFaithful
 public import Symbolic.Proofs.Swarm.WIT.RealX25519Laws
 public import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.MlKemExternWitness
+public import Symbolic.Proofs.SpecLemmas.MathSpec.CryptoPrimitives
 public import Symbolic.Proofs.SpecLemmas.Refinement.Composed.Steps
 -- Parametric CLI refinement (`CliElfLib` builds the `cliElfBytes` instantiations)
 public import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.ElfRefinementBridge

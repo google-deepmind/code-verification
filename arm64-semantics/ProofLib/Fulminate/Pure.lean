@@ -28,7 +28,7 @@ public meta section
 
 set_option autoImplicit false
 
-namespace Carbon.Fulminate
+namespace AtomSep.Fulminate
 
 open Lean Meta
 
@@ -44,8 +44,8 @@ partial def resolveAtomSymbol (e : Expr) : MetaM (Option String) := do
     | .proj _ 0 base => base
     | _ =>
       match e.getAppFn, e.getAppArgs with
-      | .const `Carbon.ObjLink.CodeAtom.id _, #[base] => base
-      | .const `Carbon.ObjLink.ObjDataAtom.id _, #[base] => base
+      | .const `AtomSep.ObjLink.CodeAtom.id _, #[base] => base
+      | .const `AtomSep.ObjLink.ObjDataAtom.id _, #[base] => base
       | _, _ => e
   -- Check if `inner` reduces to `AtomId.mk unit idx` or a `CodeAtom` / `ObjDataAtom` const.
   if let .const cName _ := inner.getAppFn then
@@ -54,11 +54,11 @@ partial def resolveAtomSymbol (e : Expr) : MetaM (Option String) := do
       -- Inspect `debugName` field (field index 1 of `CodeAtom` / `ObjDataAtom`).
       let body := dval.value
       match body.getAppFn, body.getAppArgs with
-      | .const `Carbon.ObjLink.CodeAtom.mk _, args =>
+      | .const `AtomSep.ObjLink.CodeAtom.mk _, args =>
         if h : 1 < args.size then
           if let some s ← evalStringConst? args[1] then
             if !s.isEmpty then return some s
-      | .const `Carbon.ObjLink.ObjDataAtom.mk _, args =>
+      | .const `AtomSep.ObjLink.ObjDataAtom.mk _, args =>
         if h : 1 < args.size then
           if let some s ← evalStringConst? args[1] then
             if !s.isEmpty then return some s
@@ -75,13 +75,13 @@ partial def resolveAtomSymbol (e : Expr) : MetaM (Option String) := do
   -- Try evaluating `AtomId.unit` directly if `e` is `AtomId.mk unit idx`.
   let ew ← whnf e
   match ew.getAppFn, ew.getAppArgs with
-  | .const `Carbon.ObjLink.AtomId.mk _, #[unitExpr, _] =>
+  | .const `AtomSep.ObjLink.AtomId.mk _, #[unitExpr, _] =>
     if let some u ← evalStringConst? unitExpr then
       if !u.isEmpty then return some u
   | _, _ => pure ()
   return none
 
-/-- Map a `Carbon.MachineRegs` field name (`x0`..`x30`, `sp`, `pstate`, `fpsr`, `simd`) to its
+/-- Map a `AtomSep.MachineRegs` field name (`x0`..`x30`, `sp`, `pstate`, `fpsr`, `simd`) to its
     `fulminate_rt::GuestState` Rust expression. -/
 def lowerMachineRegsField (rbRust : String) (field : String) : Option String :=
   if field == "sp" then some s!"{rbRust}.sp"
@@ -235,7 +235,7 @@ partial def lowerPureExpr (e : Expr) (allowTry : Bool := false) : CompileM Strin
   | .proj structName idx base =>
     let baseStr ← lowerPureExpr base allowTry
     let env ← getEnv
-    if structName == `Carbon.MachineRegs then
+    if structName == `AtomSep.MachineRegs then
       let fields := getStructureFields env structName
       if h : idx < fields.size then
         if let some rs := lowerMachineRegsField baseStr fields[idx].getString! then
@@ -310,13 +310,13 @@ partial def lowerPureApp (e : Expr) (allowTry : Bool) : CompileM String := do
     return s!"({inner} as {rty.render})"
 
   -- 2. Symbolic `LinkPlacement` resolution (`pl.atomAddr`, `pl.symAddr`)
-  if cName == `Carbon.ObjLink.LinkPlacement.atomAddr && args.size >= 2 then
+  if cName == `AtomSep.ObjLink.LinkPlacement.atomAddr && args.size >= 2 then
     let plStr ← lowerPureExpr args[0]! allowTry
     let atomIdExpr := args[1]!
     let sym := (← resolveAtomSymbol atomIdExpr).getD "unknown_atom"
     let suffix := if allowTry then "?" else ".expect(\"missing ELF symbol\")"
     return s!"({plStr}).sym(\"{escapeRustStr sym}\"){suffix}"
-  if cName == `Carbon.ObjLink.LinkPlacement.symAddr && args.size >= 2 then
+  if cName == `AtomSep.ObjLink.LinkPlacement.symAddr && args.size >= 2 then
     let plStr ← lowerPureExpr args[0]! allowTry
     let symExpr := args[1]!
     let suffix := if allowTry then "?" else ".expect(\"missing ELF symbol\")"
@@ -325,8 +325,8 @@ partial def lowerPureApp (e : Expr) (allowTry : Bool) : CompileM String := do
     let symStr ← lowerPureExpr symExpr allowTry
     return s!"({plStr}).sym(&{symStr}){suffix}"
 
-  -- 3. `Carbon.MachineRegs` field accessors (`MachineRegs.x0 rb`, `MachineRegs.sp rb`, ...)
-  if cName.getPrefix == `Carbon.MachineRegs && args.size == 1 then
+  -- 3. `AtomSep.MachineRegs` field accessors (`MachineRegs.x0 rb`, `MachineRegs.sp rb`, ...)
+  if cName.getPrefix == `AtomSep.MachineRegs && args.size == 1 then
     if let some rs := lowerMachineRegsField (← lowerPureExpr args[0]! allowTry) cName.getString! then
       return rs
 
@@ -597,7 +597,7 @@ partial def lowerPureApp (e : Expr) (allowTry : Bool) : CompileM String := do
       let base := args[projInfo.numParams]!
       let baseStr ← lowerPureExpr base allowTry
       let structName := cName.getPrefix
-      if structName == `Carbon.MachineRegs then
+      if structName == `AtomSep.MachineRegs then
         if let some rs := lowerMachineRegsField baseStr cName.getString! then
           return rs
       let fname := safeRustIdent cName.getString!
@@ -872,4 +872,4 @@ partial def compilePureDecl (declName : Name) : CompileM String := do
 
 end
 
-end Carbon.Fulminate
+end AtomSep.Fulminate

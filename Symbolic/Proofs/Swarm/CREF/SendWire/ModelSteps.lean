@@ -49,6 +49,8 @@ set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF.SendWire
 
+open DY.Libsignal.TripleRatchet (anyEventOnTrace_eq_at?)
+
 cref_open
 open DY DY.Comparse
 open DY.Libsignal
@@ -74,8 +76,7 @@ theorem at?_append_of_lt {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.
   simp only [Trace.at?, hi, hi', ↓reduceDIte]
   rw [← Trace.at_le tr (tr.append e) i hi (Trace.append_le tr e)]
 
-theorem at?_append_eq_some {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E) {i : Nat} (hi : i = tr.length) :
+theorem at?_append_eq_some {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) {i : Nat} (hi : i = tr.length) :
     ((tr.append e).at? i : Option E) = some e := by
   subst hi; exact Trace.at?_append tr e
 
@@ -89,10 +90,8 @@ theorem at?_eq_none_of_not_lt {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace)
     (h : ¬ i < tr.length) : (tr.at? i : Option E) = none := by
   simp [Trace.at?, h]
 
-theorem at?_append_non_entry {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
-    (tr : ExecTrace) (e : E1)
-    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = none)
-    (i : Nat) :
+theorem at?_append_non_entry {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2] (tr : ExecTrace) (e : E1)
+    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = none) (i : Nat) :
     ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) := by
   by_cases hlt : i < tr.length
   · exact at?_append_of_lt tr e hlt
@@ -127,8 +126,7 @@ theorem getLocalState_fst (me : Participant) (stH : Nat) (tr : ExecTrace) :
       match (tr.at? stH : Option StEntry) with
       | some ⟨⟨p, st⟩⟩ => if p = me then some st else none
       | none => none := by
-  simp only [DY.PersistentLocalState.getLocalState_eq_1,
-    DY.PersistentGlobalState.getGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1,
     DY.getEntry_eq_1]
   rw [run_bind_fst, run_bind_fst, run_bind_snd, Traceful.run_mk]
   rcases (tr.at? stH : Option StEntry) with _ | ⟨⟨p, st⟩⟩
@@ -143,8 +141,7 @@ theorem getLocalState_fst (me : Participant) (stH : Nat) (tr : ExecTrace) :
 
 theorem getLocalState_run_eq_self (me : Participant) (stH : Nat) (tr : ExecTrace) :
     ((PersistentLocalState.getLocalState me stH : Traceful TRState).run tr).2.val = tr := by
-  simp only [DY.PersistentLocalState.getLocalState_eq_1,
-    DY.PersistentGlobalState.getGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1,
     DY.getEntry_eq_1]
   rw [run_bind_snd, run_bind_fst, run_bind_snd, Traceful.run_mk]
   rcases (tr.at? stH : Option StEntry) with _ | ⟨⟨p, st⟩⟩
@@ -190,8 +187,7 @@ private theorem Runs.of_eq {α : Type} {x : Traceful α} {tr tr1 tr2 : ExecTrace
     (h : Runs x tr a1 tr1) (ha : a1 = a2) (ht : tr1 = tr2) : Runs x tr a2 tr2 := by
   subst ha; subst ht; exact h
 
-private theorem Runs.pure {α : Type} (a : α) (tr : ExecTrace) :
-    Runs (pure a : Traceful α) tr a tr := by
+private theorem Runs.pure {α : Type} (a : α) (tr : ExecTrace) : Runs (pure a : Traceful α) tr a tr := by
   unfold Runs; rw [Traceful.run_pure]; exact ⟨rfl, rfl⟩
 
 private theorem Runs.appendEntry {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
@@ -206,8 +202,7 @@ private theorem Fails.guard {p : Prop} [Decidable p] (tr : ExecTrace) (h : ¬ p)
     Fails (_root_.guard p : Traceful Unit) tr tr := by
   unfold Fails; simp only [_root_.guard, h, ↓reduceIte]; rw [Traceful.run_failure]; exact ⟨rfl, rfl⟩
 
-private theorem Runs.traceLength (tr : ExecTrace) :
-    Runs TripleRatchet.traceLength tr tr.length tr := by
+private theorem Runs.traceLength (tr : ExecTrace) : Runs TripleRatchet.traceLength tr tr.length tr := by
   unfold Runs TripleRatchet.traceLength; rw [Traceful.run_mk]; exact ⟨rfl, rfl⟩
 
 private theorem Runs.getLocalState {me : Participant} {stH : Nat} {tr : ExecTrace} {st : TRState}
@@ -227,8 +222,7 @@ private theorem Runs.genRand (n : Nat) (tr : ExecTrace) :
   exact Runs.bind (Runs.appendEntry tr (⟨n⟩ : DY.Random.ExecEntryT)) (Runs.pure _ _)
 
 private theorem Runs.sendMessage (m : DY.Bytes) (tr : ExecTrace) :
-    Runs (Network.sendMessage m : Traceful Nat) tr tr.length
-      (tr.append (⟨m⟩ : Network.ExecEntryT)) := by
+    Runs (Network.sendMessage m : Traceful Nat) tr tr.length (tr.append (⟨m⟩ : Network.ExecEntryT)) := by
   rw [DY.Network.sendMessage_eq_1]
   exact Runs.appendEntry tr (⟨m⟩ : Network.ExecEntryT)
 
@@ -249,23 +243,20 @@ private theorem Fails.receiveMessage {idx : Nat} {tr : ExecTrace}
   · rw [run_bind_snd, Traceful.run_mk, h]
 
 private theorem Runs.logEvent (ev : TREvent) (tr : ExecTrace) :
-    Runs (DY.ProtocolEvent.logEvent ev : Traceful Unit) tr ()
-      (tr.append (⟨ev⟩ : TREntry)) := by
+    Runs (DY.ProtocolEvent.logEvent ev : Traceful Unit) tr () (tr.append (⟨ev⟩ : TREntry)) := by
   rw [DY.ProtocolEvent.logEvent_eq_1]
   exact Runs.bind (Runs.appendEntry tr (⟨ev⟩ : TREntry)) (Runs.pure () _)
 
 private theorem Runs.storeLocalState (me : Participant) (st : TRState) (tr : ExecTrace) :
     Runs (PersistentLocalState.storeLocalState me st : Traceful Nat) tr tr.length
       (tr.append (⟨⟨me, st⟩⟩ : StEntry)) := by
-  rw [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1]
   exact Runs.appendEntry tr (⟨⟨me, st⟩⟩ : StEntry)
 
 private theorem Runs.logMessageKeyAndStore (me : Participant) (s : SessionInfo)
     (dir : TripleRatchet.KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (r parentStateIdx : Nat)
     (st : TRState) (tr : ExecTrace) :
-    Runs (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n r parentStateIdx st)
-      tr (tr.length + 1)
+    Runs (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n r parentStateIdx st) tr (tr.length + 1)
       ((tr.append (⟨TREvent.MessageKey s dir seed pqSalt n r parentStateIdx⟩ : TREntry)).append (⟨⟨me, st⟩⟩ : StEntry)) := by
   unfold TripleRatchet.logMessageKeyAndStore
   refine Runs.bind (Runs.logEvent _ _) ?_
@@ -274,11 +265,9 @@ private theorem Runs.logMessageKeyAndStore (me : Participant) (s : SessionInfo)
 /-! ## Next-trace equations for `encryptAbort`, `encryptFail`, and `encrypt` -/
 
 theorem encryptAbort_next_of_some {me : Participant} {stateIdx : Nat} {tr : ExecTrace}
-    {st : TRState}
-    (hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 = some st) :
+    {st : TRState} (hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 = some st) :
     (Move.encryptAbort me stateIdx).next tr = tr.append (⟨32⟩ : DY.Random.ExecEntryT) := by
-  have h : Fails (Move.encryptAbort me stateIdx).act tr
-      (tr.append (⟨32⟩ : DY.Random.ExecEntryT)) := by
+  have h : Fails (Move.encryptAbort me stateIdx).act tr (tr.append (⟨32⟩ : DY.Random.ExecEntryT)) := by
     show Fails (TripleRatchet.messageEncryptAbort me stateIdx >>= fun _ => pure ()) tr _
     refine Fails.bind_left ?_
     unfold TripleRatchet.messageEncryptAbort
@@ -299,15 +288,12 @@ theorem encryptFail_next_of_none {me : Participant} {stateIdx coinsLen : Nat} {t
   exact h.2
 
 theorem encryptFail_next_of_some {me : Participant} {stateIdx coinsLen : Nat} {tr : ExecTrace}
-    {st : TRState}
-    (hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 = some st)
+    {st : TRState} (hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 = some st)
     (hns : st.ns ≠ TripleRatchet.u32Max) :
-    (Move.encryptFail me stateIdx coinsLen).next tr =
-      ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append
+    (Move.encryptFail me stateIdx coinsLen).next tr = ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append
         (⟨coinsLen⟩ : DY.Random.ExecEntryT)).append
         (⟨(Spqr.spqrSend st.spqr (randTerm (tr.length + 1) coinsLen)).2.1⟩ : Network.ExecEntryT) := by
-  let tr3 := ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append
-    (⟨coinsLen⟩ : DY.Random.ExecEntryT)).append
+  let tr3 := ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨coinsLen⟩ : DY.Random.ExecEntryT)).append
     (⟨(Spqr.spqrSend st.spqr (randTerm (tr.length + 1) coinsLen)).2.1⟩ : Network.ExecEntryT)
   have hlen3 : ¬ tr.length + 3 < tr3.length := by
     simp only [tr3, sw_append_length]; omega
@@ -325,8 +311,7 @@ theorem encryptFail_next_of_some {me : Participant} {stateIdx coinsLen : Nat} {t
   exact h.2
 
 theorem encryptFail_next_of_ns_max {me : Participant} {stateIdx coinsLen : Nat} {tr : ExecTrace}
-    {st : TRState}
-    (hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 = some st)
+    {st : TRState} (hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 = some st)
     (hns : st.ns = TripleRatchet.u32Max) :
     (Move.encryptFail me stateIdx coinsLen).next tr = tr := by
   have h : Fails (Move.encryptFail me stateIdx coinsLen).act tr tr := by
@@ -334,15 +319,12 @@ theorem encryptFail_next_of_ns_max {me : Participant} {stateIdx coinsLen : Nat} 
       (TripleRatchet.messageEncrypt me stateIdx coinsLen (n + 3) >>= fun _ => pure ())) tr _
     refine Fails.bind_right (Runs.traceLength tr) (Fails.bind_left ?_)
     unfold TripleRatchet.messageEncrypt
-    exact Fails.bind_right (Runs.getLocalState hst)
-      (Fails.bind_left (Fails.guard _ (fun h => h hns)))
+    exact Fails.bind_right (Runs.getLocalState hst) (Fails.bind_left (Fails.guard _ (fun h => h hns)))
   exact h.2
 
 theorem encryptFail_next_cases (me : Participant) (stateIdx coinsLen : Nat) (tr : ExecTrace) :
-    (Move.encryptFail me stateIdx coinsLen).next tr = tr ∨
-      ∃ st : TRState,
-        (Move.encryptFail me stateIdx coinsLen).next tr =
-          ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append
+    (Move.encryptFail me stateIdx coinsLen).next tr = tr ∨ ∃ st : TRState,
+        (Move.encryptFail me stateIdx coinsLen).next tr = ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append
             (⟨coinsLen⟩ : DY.Random.ExecEntryT)).append
             (⟨(Spqr.spqrSend st.spqr (randTerm (tr.length + 1) coinsLen)).2.1⟩ : Network.ExecEntryT) := by
   rcases hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 with _ | st
@@ -360,8 +342,7 @@ theorem encryptFail_next_cases (me : Participant) (stateIdx coinsLen : Nat) (tr 
   ((((((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨coinsLen⟩ : DY.Random.ExecEntryT)).append
     (⟨key⟩ : Network.ExecEntryT)).append
     (⟨TREvent.Sent me st.peer (DY.DiffieHellman.dhPk st.dhs) st.ns m⟩ : TREntry)).append
-    (⟨TREvent.MessageKey (st.sessionInfo me) .sender seed key st.ns
-      st.rIdx stateIdx⟩ : TREntry)).append
+    (⟨TREvent.MessageKey (st.sessionInfo me) .sender seed key st.ns st.rIdx stateIdx⟩ : TREntry)).append
     (⟨⟨me, encSt st coinsLen tr.length⟩⟩ : StEntry)).append (⟨encMsg st coinsLen tr.length⟩ : Network.ExecEntryT)
 
 theorem encTr_length (tr : ExecTrace) (me : Participant) (stateIdx coinsLen : Nat) (st : TRState) :
@@ -411,8 +392,7 @@ theorem encrypt_wrap_next_of_some {me : Participant} {stateIdx coinsLen : Nat}
 
 /-! ## `ModelRun` preservation -/
 
-theorem movesAnchored_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace),
-    MovesAnchored (ms₁ ++ ms₂) tr ↔
+theorem movesAnchored_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace), MovesAnchored (ms₁ ++ ms₂) tr ↔
       MovesAnchored ms₁ tr ∧ MovesAnchored ms₂ (runMoves ms₁ tr).1
   | [], _, _ => by simp [MovesAnchored, runMoves]
   | m :: ms₁, ms₂, tr => by
@@ -427,8 +407,7 @@ theorem compromisesCurrentFrom_append : ∀ (ms₁ ms₂ : List Move) (tr : Exec
     simp only [List.cons_append, compromisesCurrentFrom, runMoves_cons_fst,
       compromisesCurrentFrom_append ms₁ ms₂ (m.next tr), Bool.and_assoc]
 
-theorem ownSaltsFrom_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace),
-    ownSaltsFrom tr (ms₁ ++ ms₂) =
+theorem ownSaltsFrom_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace), ownSaltsFrom tr (ms₁ ++ ms₂) =
       (ownSaltsFrom tr ms₁ && ownSaltsFrom (runMoves ms₁ tr).1 ms₂)
   | [], _, _ => by simp [ownSaltsFrom, runMoves]
   | m :: ms₁, ms₂, tr => by
@@ -448,14 +427,11 @@ theorem runTrace_snoc (r : ProtocolSetup) (ms : List Move) (m : Move) :
   rfl
 
 /-- `ModelRun` snoc combinator for non-start wire moves. -/
-theorem modelRun_snoc_wire {r : ProtocolSetup} {ms : List Move} {m : Move}
-    (hrun : ModelRun r ms)
-    (hset : m.isSetup = false)
-    (hreach : (m.next (runTraceMoves r ms)).Reachable reachability)
+theorem modelRun_snoc_wire {r : ProtocolSetup} {ms : List Move} {m : Move} (hrun : ModelRun r ms)
+    (hset : m.isSetup = false) (hreach : (m.next (runTraceMoves r ms)).Reachable reachability)
     (hanch : m.LogsSessionCompletion (runTraceMoves r ms))
     (hcc : compromisesCurrentFrom (runTraceMoves r ms) [m] = true)
-    (hos : ownSaltsFrom (runTraceMoves r ms) [m] = true)
-    (hpeer : m.MatchesSetupPeer r)
+    (hos : ownSaltsFrom (runTraceMoves r ms) [m] = true) (hpeer : m.MatchesSetupPeer r)
     (hcur : ∀ p k b, m.stateLoad? = some (p, k, b) → isCurrentSnapshot (runTraceMoves r ms) k = true) :
     ModelRun r (ms ++ [m]) := by
   obtain ⟨hlen, hns, ⟨_, hanc, hpref⟩, hcomp, hsalt, hpf, hsf⟩ := hrun
@@ -481,11 +457,9 @@ theorem modelRun_snoc_wire {r : ProtocolSetup} {ms : List Move} {m : Move}
   · exact stateFaithful_snoc_of_isCurrentSnapshot hsf hcur
 
 theorem modelRun_snoc_encryptAbort {r₀ : ProtocolSetup} {ms : List Move} {p : Participant}
-    {stateIdx : Nat}
-    (hrun : ModelRun r₀ ms) (hcur : isCurrentSnapshot (runTraceMoves r₀ ms) stateIdx = true) :
+    {stateIdx : Nat} (hrun : ModelRun r₀ ms) (hcur : isCurrentSnapshot (runTraceMoves r₀ ms) stateIdx = true) :
     ModelRun r₀ (ms ++ [Move.encryptAbort p stateIdx]) := by
-  refine modelRun_snoc_wire hrun rfl ?_ trivial rfl rfl
-    (peerOk_of_not_start r₀ (m := Move.encryptAbort p stateIdx)
+  refine modelRun_snoc_wire hrun rfl ?_ trivial rfl rfl (peerOk_of_not_start r₀ (m := Move.encryptAbort p stateIdx)
       (fun _ _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ _ _ h => by cases h))
     (fun q k b h => by
       simp only [Move.stateLoad?, Option.some.injEq, Prod.mk.injEq] at h
@@ -625,8 +599,7 @@ theorem encSend_encTr_some (tr : ExecTrace) (me : Participant) (stateIdx coinsLe
   rw [ite_eq_left_iff.mpr fun h => absurd hlt h, hsub, hm]
   simp [received, hek, hct]
 
-private theorem getEventAt_append_non_ev (EventT : Type)
-    [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT EventT)]
+private theorem getEventAt_append_non_ev (EventT : Type) [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT EventT)]
     {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
       Option (ProtocolEvent.ExecEntryT EventT)) = none) (j : Nat) :
@@ -722,8 +695,7 @@ theorem visOf_encrypt_wrap_zero {me : Participant} {stateIdx ekIdx ctIdx : Nat}
     (hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 = some st)
     (hns : st.ns ≠ TripleRatchet.u32Max)
     (hek : tr.getMessageSentAt ekIdx = some ek) (hct : tr.getMessageSentAt ctIdx = some ct) :
-    (Move.encrypt me stateIdx 0 (tr.length + 2) (some (ekIdx, ctIdx))).vis tr =
-      [trEntry .pt (randTerm tr.length 32),
+    (Move.encrypt me stateIdx 0 (tr.length + 2) (some (ekIdx, ctIdx))).vis tr = [trEntry .pt (randTerm tr.length 32),
        ⟨.send, [ek, ct, encMsg st 0 tr.length], .preKeySend, none⟩] := by
   have hnext := encrypt_wrap_next_of_some (coinsLen := 0) (wrap := some (ekIdx, ctIdx)) hst hns
   show encVis tr _ (some (ekIdx, ctIdx)) true ++ exposures tr _ = _
@@ -736,8 +708,7 @@ theorem visOf_encrypt_wrap_ne_zero {me : Participant} {stateIdx coinsLen ekIdx c
     (hns : st.ns ≠ TripleRatchet.u32Max) (hc : coinsLen ≠ 0)
     (hek : tr.getMessageSentAt ekIdx = some ek) (hct : tr.getMessageSentAt ctIdx = some ct) :
     (Move.encrypt me stateIdx coinsLen (tr.length + 2) (some (ekIdx, ctIdx))).vis tr =
-      [trEntry .pt (randTerm tr.length 32),
-       trEntry .rng (randTerm (tr.length + 1) coinsLen),
+      [trEntry .pt (randTerm tr.length 32), trEntry .rng (randTerm (tr.length + 1) coinsLen),
        ⟨.send, [ek, ct, encMsg st coinsLen tr.length], .preKeySend, none⟩] := by
   have hnext := encrypt_wrap_next_of_some (coinsLen := coinsLen) (wrap := some (ekIdx, ctIdx)) hst hns
   show encVis tr _ (some (ekIdx, ctIdx)) true ++ exposures tr _ = _
@@ -755,18 +726,15 @@ theorem someEventOnTraceB_append_non_tr {E : Type} [ExecTraceTypes.Has E] (tr : 
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
     (p : TREvent → Bool) :
     (DY.Libsignal.TripleRatchet.anyEventOnTrace DY.Libsignal.TripleRatchet.TREvent) (tr.append e) p = (DY.Libsignal.TripleRatchet.anyEventOnTrace DY.Libsignal.TripleRatchet.TREvent) tr p := by
-  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?,
-      DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
+  rw [anyEventOnTrace_eq_at?, anyEventOnTrace_eq_at?]
   have hlen : (tr.append e).length = tr.length + 1 := sw_append_length tr e
   have hlast : (tr.at? tr.length : Option TREntry) = none := by simp [Trace.at?]
   rw [hlen, List.range_succ]
   simp only [List.any_append, List.any_cons, List.any_nil, at?_append_non_entry tr e hnone, hlast, Bool.or_false]
 
-theorem someEventOnTraceB_append_tr_false (tr : ExecTrace) (ev : TREvent) (p : TREvent → Bool)
-    (hp : p ev = false) :
+theorem someEventOnTraceB_append_tr_false (tr : ExecTrace) (ev : TREvent) (p : TREvent → Bool) (hp : p ev = false) :
     (DY.Libsignal.TripleRatchet.anyEventOnTrace DY.Libsignal.TripleRatchet.TREvent) (tr.append (⟨ev⟩ : TREntry)) p = (DY.Libsignal.TripleRatchet.anyEventOnTrace DY.Libsignal.TripleRatchet.TREvent) tr p := by
-  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?,
-      DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
+  rw [anyEventOnTrace_eq_at?, anyEventOnTrace_eq_at?]
   have hlen : (tr.append (⟨ev⟩ : TREntry)).length = tr.length + 1 := sw_append_length tr _
   rw [hlen, List.range_succ, List.any_append, List.any_cons, List.any_nil, at?_append_eq_some _ _ rfl]
   dsimp only; rw [hp, Bool.or_false, Bool.or_false]

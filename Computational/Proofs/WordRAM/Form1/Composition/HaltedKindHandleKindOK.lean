@@ -22,23 +22,7 @@ public import Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind
 -- proof-setup: allow-public-import (`e2eTargetGameCodecSat` in exported signatures)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedInst
 
-/-!
-# `KindOK` certificate for the halted `kindRed` handle (`HaltedKindHandleKindOK`, P3 for `#66`)
-
-Untrusted, proofs only.
-
-This file states the two arm certificates that the handle composition takes as explicit
-hypotheses (owned by P3a / P3b):
-
-* `FinishStartCert`: the `KEOK` for `finishStartSpkHaltedClampedE` at the exact
-  `kindStartStepHaltedC` call site (the clamped `finishStartSpkHaltedC` is `.ret` of it).
-* `HaltedStepCert`: the `KCOK` for `haltedStepLocalSmGenC (haltedDrStepOps …)` at the exact
-  `kindHandleHalted` DR-arm call site.
-
-Both carry `KindReach` pre/post conditions (remaining count `m + 1 ↦ m`).  As in
-`prepStartSpk_kindOK`, `b` is the OUTER budget: the programs run at `onlineClampedBudget b`
-(the `b_on` of `redsHalted`), while `KindReach` is stated at `b`.
--/
+/-! # `KindOK` certificate for the halted `kindRed` handle (`HaltedKindHandleKindOK`) -/
 
 public section
 
@@ -46,10 +30,10 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Composition.HaltedKindHandleKindOK
 
-open _root_.MainSecurity (BitCodec Fits RAMWordWindow)
+open _root_.MainSecurity (BitCodec RAMWordWindow)
 open _root_.SignalPqxdh (QueryBudget Setup)
 open CryptoVerification.E2E.RAM (BhG ModelPrimArgs)
-open _root_.ReductionDsl (Env Expr Ty atomicE2EOps atomicSig e2eKeyIndTargetIface)
+open _root_.ReductionDsl (Ty atomicSig e2eKeyIndTargetIface)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (compKindIface hwPos)
 open Computational.Proofs.E2E.Dsl.HaltedStartSessionSim (drvTy sessHTy drvBitE
@@ -61,8 +45,6 @@ open Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind (onlineClampedBudget)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr (KEOK KCOK KindReach)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedInst (e2eTargetGameCodecSat)
 
-/-- Context of the `finishStartSpkHaltedC` call inside `kindStartStepHaltedC`:
-`ac :: kr2 :: kr1 :: (idx, rcv) :: ((σ, sess), sid) :: Γ'`. -/
 abbrev finishStartCtx (S : Setup) (ℓ : ℕ) (Pt : Type) (Γ' : List (Ty (atomicSig ℓ Pt))) :
     List (Ty (atomicSig ℓ Pt)) :=
   _root_.ReductionDsl.BV256 (ℓ := ℓ) (Pt := Pt) ::
@@ -73,10 +55,6 @@ abbrev finishStartCtx (S : Setup) (ℓ : ℕ) (Pt : Type) (Γ' : List (Ty (atomi
     .prod (.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt)))
       (_root_.ReductionDsl.sidT (ℓ := ℓ) (Pt := Pt) S) :: Γ'
 
-/-- **hFinStart** (P3a): `KEOK` for `finishStartSpkHaltedClampedE` at its handle call site, for every
-remaining count `m` and every context tail `Γ'`.  Pre: `m < qTot`, `KindReach (m + 1)` on the
-driver/sessions state, and the two `keyInd` responses have encodings of `≤ 2^17` bits.
-Post: `KindReach m` on the new driver/sessions state. -/
 @[expose] def FinishStartCert (S : Setup) (ℓ w cap : ℕ) (Pt : Type) [BitCodec Pt]
     (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w)
     (qc : QueryCode (compKindIface S ℓ Pt MP w (hwPos hWin)))
@@ -97,17 +75,10 @@ Post: `KindReach m` on the new driver/sessions state. -/
         (.some (drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0)
       (fun _ y => KindReach S ℓ nIO b qStart qTot m y.2) B
 
-/-- Context of the DR-step call inside `kindHandleHalted` (the `inr` arm of the outer `caseSum`):
-`(idx, sq) :: (σ, sess) :: Γ'`. -/
 abbrev haltedStepCtx (S : Setup) (ℓ : ℕ) (Pt : Type) (Γ' : List (Ty (atomicSig ℓ Pt))) :
     List (Ty (atomicSig ℓ Pt)) :=
   .prod .nat (atomicSmQT ℓ Pt) :: .prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt)) :: Γ'
 
-/-- **hStep** (P3b): `KCOK` for `haltedStepLocalSmGenC (haltedDrStepOps …)` at its handle call
-site, for every remaining count `m` and every context tail `Γ'`.  Pre: `m < qTot`,
-`KindReach (m + 1)` on the driver/sessions state, and the step query `(idx, sq)` is the
-(saturating) wire encoding of a game query `t` with `|encode t| ≤ nIO` (the residual's `Q_in`).
-Post: `KindReach m` on the new state. -/
 @[expose] def HaltedStepCert (S : Setup) (ℓ w cap : ℕ) (Pt : Type) [BitCodec Pt]
     (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w)
     (qc : QueryCode (compKindIface S ℓ Pt MP w (hwPos hWin)))

@@ -35,7 +35,7 @@ set_option autoImplicit false
 
 namespace VDec.High
 
-open Arm64 Carbon
+open Arm64 AtomSep
 
 /-! ## 1. Cast-Tower & Bit-Width Collapse -/
 
@@ -525,7 +525,7 @@ private theorem addPState_ssum_msb {w : Nat} [NeZero w] (a b : BitVec w) :
 
 private theorem addPState_res_eq {w : Nat} (a b : BitVec w) :
     (0#(w + 1) + (b.zeroExtend (w + 1) + a.zeroExtend (w + 1))).truncate w = a + b := by
-  simpa [AddWithCarry] using (Carbon.AddWithCarry_add_fst a b)
+  simpa [AddWithCarry] using (AtomSep.AddWithCarry_add_fst a b)
 
 private theorem toInt_neg_of_ne_intMin {w : Nat} [NeZero w] {b : BitVec w}
     (hb : b ≠ BitVec.intMin w) : (-b).toInt = -b.toInt := by

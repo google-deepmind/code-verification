@@ -43,6 +43,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR.G1.Spine
 
+open Symbolic.Swarm.CREF.TR.G1 (concat_injective eq_dhPk_randTerm32_of_shape_eq kdfExtract_injective)
+
 cref_open
 open DY.DiffieHellman
 open DY.Libsignal (HwBytes)
@@ -55,8 +57,7 @@ open Symbolic.Swarm.CREF (gamma'_pack_concat gamma'_pack_kdf)
 
 theorem memo_mem_of_node_child
     {v : HwBytes} {self sh : DY.Bytes} {cs : List ConcretizedTerm} {c : ConcretizedTerm}
-    {e : DY.Bytes × DY.Bytes × HwBytes}
-    (hc : c ∈ cs) (he : e ∈ c.memo) :
+    {e : DY.Bytes × DY.Bytes × HwBytes} (hc : c ∈ cs) (he : e ∈ c.memo) :
     e ∈ (node v self sh cs).memo := by
   unfold node
   exact List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨c, hc, he⟩)
@@ -156,7 +157,7 @@ theorem eq_randTerm32_of_shape_eq (i : ExternInterpretation) (S : OpaqueSymbolSe
     randTerm t 32 = u := by
   have hdh : (gamma' i S g (dhPk (randTerm t 32))).shape = (gamma' i S g (dhPk u)).shape := by
     rw [Symbolic.Swarm.CREF.TR.G1.shape_dhPk_tr, Symbolic.Swarm.CREF.TR.G1.shape_dhPk_tr, hsh]
-  exact dhPk_injective (Symbolic.Swarm.CREF.TR.G1.eq_dhPk_randTerm32_of_shape_eq i S g t hdh)
+  exact dhPk_injective (eq_dhPk_randTerm32_of_shape_eq i S g t hdh)
 
 theorem shape_dh_pack_inj (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) {p₁ s₁ p₂ s₂ : DY.Bytes}
     (h : (gamma' i S g (({ pk := p₁, sk := s₁ } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack)).shape =
@@ -192,8 +193,7 @@ theorem dh_eq_pack_and_or (pk' sk : DY.Bytes) :
 
 /-- Shape equality of DH terms with distinct 32-byte random secret keys implies term equality. -/
 theorem eq_of_dh_randTerm32_shape_eq_of_ne (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (pk₁' pk₂' : DY.Bytes) (t₁ t₂ : Nat) (hne : t₁ ≠ t₂)
-    (hsh : (gamma' i S g (dh pk₁' (randTerm t₁ 32))).shape =
+    (pk₁' pk₂' : DY.Bytes) (t₁ t₂ : Nat) (hne : t₁ ≠ t₂) (hsh : (gamma' i S g (dh pk₁' (randTerm t₁ 32))).shape =
            (gamma' i S g (dh pk₂' (randTerm t₂ 32))).shape) :
     dh pk₁' (randTerm t₁ 32) = dh pk₂' (randTerm t₂ 32) := by
   obtain ⟨P₁, S₁, hd₁, hor₁⟩ := dh_eq_pack_and_or pk₁' (randTerm t₁ 32)
@@ -204,8 +204,8 @@ theorem eq_of_dh_randTerm32_shape_eq_of_ne (i : ExternInterpretation) (S : Opaqu
   · have hS₂ : randTerm t₁ 32 = S₂ := eq_randTerm32_of_shape_eq i S g t₁ hS
     rcases hor₂ with rfl | rfl
     · exact False.elim (hne (randTerm32_injective hS₂))
-    · rw [Symbolic.Swarm.CREF.TR.G1.eq_dhPk_randTerm32_of_shape_eq i S g t₂ hP.symm, hS₂]
-  · have hP₂ : dhPk (randTerm t₁ 32) = P₂ := Symbolic.Swarm.CREF.TR.G1.eq_dhPk_randTerm32_of_shape_eq i S g t₁ hP
+    · rw [eq_dhPk_randTerm32_of_shape_eq i S g t₂ hP.symm, hS₂]
+  · have hP₂ : dhPk (randTerm t₁ 32) = P₂ := eq_dhPk_randTerm32_of_shape_eq i S g t₁ hP
     rcases hor₂ with rfl | rfl
     · rw [hP₂, eq_randTerm32_of_shape_eq i S g t₂ hS.symm]
     · exact False.elim (hne (randTerm32_injective (dhPk_injective hP₂)))
@@ -219,8 +219,7 @@ theorem dh_pack_inj {p₁ s₁ p₂ s₂ : DY.Bytes}
   rw [DY.BytesView.view_pack, DY.BytesView.view_pack, Option.some.injEq] at hv
   exact ⟨congrArg DY.DiffieHellman.Dh.SubF.pk hv, congrArg DY.DiffieHellman.Dh.SubF.sk hv⟩
 
-theorem dh_pair_cases (pk' sk_a sk_b : DY.Bytes) :
-    (pk'.view? DY.DiffieHellman.DhPk.SubF = none ∧
+theorem dh_pair_cases (pk' sk_a sk_b : DY.Bytes) : (pk'.view? DY.DiffieHellman.DhPk.SubF = none ∧
       dh pk' sk_a = (({ pk := pk', sk := sk_a } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) ∧
       dh pk' sk_b = (({ pk := pk', sk := sk_b } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack)) ∨
     ∃ sk2 : DY.Bytes,
@@ -264,16 +263,13 @@ theorem eq_of_dh_randTerm32_shape_eq_of_prev_eq (i : ExternInterpretation) (S : 
     obtain ⟨P₂, S₂, hd₂, _⟩ := dh_eq_pack_and_or pk₂' (randTerm t₁ 32)
     rw [dh_randTerm32_self_of_dh_eq_of_ne hne₀ hprev, hd₂] at hsh ⊢
     obtain ⟨hP, hS⟩ := shape_dh_pack_inj i S g hsh
-    rw [Symbolic.Swarm.CREF.TR.G1.eq_dhPk_randTerm32_of_shape_eq i S g t₁ hP, eq_randTerm32_of_shape_eq i S g t₁ hS]
+    rw [eq_dhPk_randTerm32_of_shape_eq i S g t₁ hP, eq_randTerm32_of_shape_eq i S g t₁ hS]
 
 open ShapeModKem in
-theorem topDhSecret_shape_eq
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {rk₁ rk₂ pk₁' pk₂' : DY.Bytes} {t₁ t₂ : Nat}
-    (h₁ : TopDhSecret rk₁ pk₁' t₁) (h₂ : TopDhSecret rk₂ pk₂' t₂)
+theorem topDhSecret_shape_eq (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    {rk₁ rk₂ pk₁' pk₂' : DY.Bytes} {t₁ t₂ : Nat} (h₁ : TopDhSecret rk₁ pk₁' t₁) (h₂ : TopDhSecret rk₂ pk₂' t₂)
     (hrk : (gamma' i S g rk₁).shape = (gamma' i S g rk₂).shape) :
-    (gamma' i S g (dh pk₁' (randTerm t₁ 32))).shape =
-      (gamma' i S g (dh pk₂' (randTerm t₂ 32))).shape := by
+    (gamma' i S g (dh pk₁' (randTerm t₁ 32))).shape = (gamma' i S g (dh pk₂' (randTerm t₂ 32))).shape := by
   rcases h₁ with ⟨r₁, rfl⟩ | ⟨b₁, c₁, d₁, ss₁, rfl⟩ <;>
     rcases h₂ with ⟨r₂, rfl⟩ | ⟨b₂, c₂, d₂, ss₂, rfl⟩
   · exact (shape_kdfRk_fst_inj i S g hrk).2
@@ -283,10 +279,8 @@ theorem topDhSecret_shape_eq
     exact (shape_concat_inj i S g (shape_concat_inj i S g hikm).2).1
 
 /-- Shape-equal `RkHole` terms of opposite parities at shape-equal root keys are equal. -/
-theorem eq_of_rkHole_shape_eq_of_rk_shape_eq
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {b b' : Bool} {rk₁ rk₂ d₁ d₂ : DY.Bytes}
-    (h₁ : RkHole b rk₁ d₁) (h₂ : RkHole b' rk₂ d₂) (hp : (b ^^ b') = true)
+theorem eq_of_rkHole_shape_eq_of_rk_shape_eq (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    {b b' : Bool} {rk₁ rk₂ d₁ d₂ : DY.Bytes} (h₁ : RkHole b rk₁ d₁) (h₂ : RkHole b' rk₂ d₂) (hp : (b ^^ b') = true)
     (hrk : (gamma' i S g rk₁).shape = (gamma' i S g rk₂).shape)
     (hsh : (gamma' i S g d₁).shape = (gamma' i S g d₂).shape) :
     d₁ = d₂ := by
@@ -310,17 +304,14 @@ theorem eq_of_rkHole_shape_eq_of_rk_shape_eq
           (topDhSecret_shape_eq i S g htop₂ htop₁ hrk.symm)) hsh.symm).symm
   · cases hp
 
-theorem shape_pqxdhIkm_inj_of_hole
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+theorem shape_pqxdhIkm_inj_of_hole (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {a₁ b₁ c₁ a₂ b₂ c₂ ss₁ ss₂ : DY.Bytes} {d₁ d₂ : Option DY.Bytes}
     (ha : (gamma' i S g a₁).shape = (gamma' i S g a₂).shape → a₁ = a₂)
     (hb : (gamma' i S g b₁).shape = (gamma' i S g b₂).shape → b₁ = b₂)
-    (hc : (gamma' i S g c₁).shape = (gamma' i S g c₂).shape → c₁ = c₂)
-    (hd : ∀ v₁ v₂, d₁ = some v₁ → d₂ = some v₂ →
+    (hc : (gamma' i S g c₁).shape = (gamma' i S g c₂).shape → c₁ = c₂) (hd : ∀ v₁ v₂, d₁ = some v₁ → d₂ = some v₂ →
       (gamma' i S g v₁).shape = (gamma' i S g v₂).shape → v₁ = v₂)
     (hk₁ : ShapeModKem.KemLeaf ss₁) (hk₂ : ShapeModKem.KemLeaf ss₂)
-    (h : (gamma' i S g (pqxdhIkm a₁ b₁ c₁ d₁ ss₁)).shape =
-      (gamma' i S g (pqxdhIkm a₂ b₂ c₂ d₂ ss₂)).shape) :
+    (h : (gamma' i S g (pqxdhIkm a₁ b₁ c₁ d₁ ss₁)).shape = (gamma' i S g (pqxdhIkm a₂ b₂ c₂ d₂ ss₂)).shape) :
     a₁ = a₂ ∧ b₁ = b₂ ∧ c₁ = c₂ ∧ d₁ = d₂ ∧
     (gamma' i S g ss₁).shape = (gamma' i S g ss₂).shape := by
   unfold pqxdhIkm at h
@@ -343,20 +334,14 @@ theorem shape_pqxdhIkm_inj_of_hole
 
 /-- Opposite-role `pqxdhIkm` terms with equal shapes have equal DH tuples and equal-shape KEM
 leaves. -/
-theorem shape_pqxdhIkm_inj_of_roleHoles
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {P_ik P_spk P_opk P_ek : Nat → Prop}
-    (h_ik_spk : ∀ t, P_ik t → P_spk t → False)
-    (h_ek_ik : ∀ t, P_ek t → P_ik t → False)
-    (h_ek_spk : ∀ t, P_ek t → P_spk t → False)
+theorem shape_pqxdhIkm_inj_of_roleHoles (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    {P_ik P_spk P_opk P_ek : Nat → Prop} (h_ik_spk : ∀ t, P_ik t → P_spk t → False)
+    (h_ek_ik : ∀ t, P_ek t → P_ik t → False) (h_ek_spk : ∀ t, P_ek t → P_spk t → False)
     (h_ek_opk : ∀ t, P_ek t → P_opk t → False)
     {c c' : Bool} {a₁ b₁ e₁ a₂ b₂ e₂ ss₁ ss₂ : DY.Bytes} {d₁ d₂ : Option DY.Bytes}
-    (h₁ : IkmRoleHoles P_ik P_spk P_opk P_ek c a₁ b₁ e₁ d₁)
-    (h₂ : IkmRoleHoles P_ik P_spk P_opk P_ek c' a₂ b₂ e₂ d₂)
-    (hp : (c ^^ c') = true)
-    (hk₁ : ShapeModKem.KemLeaf ss₁) (hk₂ : ShapeModKem.KemLeaf ss₂)
-    (h : (gamma' i S g (pqxdhIkm a₁ b₁ e₁ d₁ ss₁)).shape =
-      (gamma' i S g (pqxdhIkm a₂ b₂ e₂ d₂ ss₂)).shape) :
+    (h₁ : IkmRoleHoles P_ik P_spk P_opk P_ek c a₁ b₁ e₁ d₁) (h₂ : IkmRoleHoles P_ik P_spk P_opk P_ek c' a₂ b₂ e₂ d₂)
+    (hp : (c ^^ c') = true) (hk₁ : ShapeModKem.KemLeaf ss₁) (hk₂ : ShapeModKem.KemLeaf ss₂)
+    (h : (gamma' i S g (pqxdhIkm a₁ b₁ e₁ d₁ ss₁)).shape = (gamma' i S g (pqxdhIkm a₂ b₂ e₂ d₂ ss₂)).shape) :
     a₁ = a₂ ∧ b₁ = b₂ ∧ e₁ = e₂ ∧ d₁ = d₂ ∧
     (gamma' i S g ss₁).shape = (gamma' i S g ss₂).shape := by
   cases c <;> cases c'
@@ -383,12 +368,9 @@ theorem shape_pqxdhIkm_inj_of_roleHoles
 
 /-- Given `IkmRoleHoles` on `B` and KEM canonicity on peel-reached pairs, base injectivity holds
 on all opposite-role base pairs reached by `PK`. -/
-theorem hbase_of_roleHoles_and_kemCanon
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {P_ik P_spk P_opk P_ek : Nat → Prop}
-    (h_ik_spk : ∀ t, P_ik t → P_spk t → False)
-    (h_ek_ik : ∀ t, P_ek t → P_ik t → False)
-    (h_ek_spk : ∀ t, P_ek t → P_spk t → False)
+theorem hbase_of_roleHoles_and_kemCanon (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    {P_ik P_spk P_opk P_ek : Nat → Prop} (h_ik_spk : ∀ t, P_ik t → P_spk t → False)
+    (h_ek_ik : ∀ t, P_ek t → P_ik t → False) (h_ek_spk : ∀ t, P_ek t → P_spk t → False)
     (h_ek_opk : ∀ t, P_ek t → P_opk t → False)
     {B : Bool → DY.Bytes → Prop} {PK : DY.Bytes → DY.Bytes → Prop}
     (hB : ∀ c m, B c m → ∃ (a b e : DY.Bytes) (d : Option DY.Bytes) (ss : DY.Bytes),
@@ -398,15 +380,13 @@ theorem hbase_of_roleHoles_and_kemCanon
       PK (pqxdhIkm a b e d ss₁) (pqxdhIkm a b e d ss₂) →
       B c (pqxdhIkm a b e d ss₁) → B c' (pqxdhIkm a b e d ss₂) → (c ^^ c') = true →
       (gamma' i S g ss₁).shape = (gamma' i S g ss₂).shape → ss₁ = ss₂)
-    (c c' : Bool) (m₁ m₂ : DY.Bytes)
-    (hP : PK m₁ m₂) (hm₁ : B c m₁) (hm₂ : B c' m₂) (hp : (c ^^ c') = true)
+    (c c' : Bool) (m₁ m₂ : DY.Bytes) (hP : PK m₁ m₂) (hm₁ : B c m₁) (hm₂ : B c' m₂) (hp : (c ^^ c') = true)
     (hsh : (gamma' i S g m₁).shape = (gamma' i S g m₂).shape) :
     m₁ = m₂ := by
   rcases hB c m₁ hm₁ with ⟨a₁, b₁, e₁, d₁, ss₁, rfl, hr₁, hk₁⟩
   rcases hB c' m₂ hm₂ with ⟨a₂, b₂, e₂, d₂, ss₂, rfl, hr₂, hk₂⟩
   obtain ⟨rfl, rfl, rfl, rfl, hss⟩ :=
-    shape_pqxdhIkm_inj_of_roleHoles i S g h_ik_spk h_ek_ik h_ek_spk h_ek_opk
-      hr₁ hr₂ hp hk₁ hk₂ hsh
+    shape_pqxdhIkm_inj_of_roleHoles i S g h_ik_spk h_ek_ik h_ek_spk h_ek_opk hr₁ hr₂ hp hk₁ hk₂ hsh
   rw [hkem c c' a₁ b₁ e₁ d₁ ss₁ ss₂ hP hm₁ hm₂ hp hss]
 
 private theorem xor_not_not_cl (b b' : Bool) : ((!b) ^^ (!b')) = (b ^^ b') := by
@@ -420,7 +400,7 @@ theorem spineRk_kdfRk_fst_inv (i : ExternInterpretation) (S : OpaqueSymbolSemant
   | hsRk _ => exact False.elim ((shape_pqxdhKdf_ne_kdfRk i S g _ r d).1 (congrArg (fun u => (gamma' i S g u).shape) hx.symm))
   | hsCk _ => exact False.elim ((shape_pqxdhKdf_ne_kdfRk i S g _ r d).2.2.1 (congrArg (fun u => (gamma' i S g u).shape) hx.symm))
   | rkStep1 hr hd =>
-    obtain ⟨rfl, rfl⟩ := Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective (Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective hx).1
+    obtain ⟨rfl, rfl⟩ := kdfExtract_injective (kdfExtract_injective hx).1
     rw [Bool.not_not]; exact ⟨hr, hd⟩
   | rkStep2 _ _ => exact False.elim (shape_kdfRk_fst_ne_snd i S g r d _ _ (congrArg (fun u => (gamma' i S g u).shape) hx))
   | ckStep1 _ => exact False.elim ((shape_kdfRk_ne_kdfCk i S g r d _).1 (congrArg (fun u => (gamma' i S g u).shape) hx))
@@ -435,7 +415,7 @@ theorem spineRk_kdfRk_snd_inv (i : ExternInterpretation) (S : OpaqueSymbolSemant
   | hsCk _ => exact False.elim ((shape_pqxdhKdf_ne_kdfRk i S g _ r d).2.2.2 (congrArg (fun u => (gamma' i S g u).shape) hx.symm))
   | rkStep1 _ _ => exact False.elim (shape_kdfRk_fst_ne_snd i S g _ _ r d (congrArg (fun u => (gamma' i S g u).shape) hx.symm))
   | rkStep2 hr hd =>
-    obtain ⟨rfl, rfl⟩ := Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective (Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective hx).1
+    obtain ⟨rfl, rfl⟩ := kdfExtract_injective (kdfExtract_injective hx).1
     rw [Bool.not_not]; exact ⟨hr, hd⟩
   | ckStep1 _ => exact False.elim ((shape_kdfRk_ne_kdfCk i S g r d _).2.2.1 (congrArg (fun u => (gamma' i S g u).shape) hx))
   | ckStep2 _ => exact False.elim ((shape_kdfRk_ne_kdfCk i S g r d _).2.2.2 (congrArg (fun u => (gamma' i S g u).shape) hx))
@@ -448,7 +428,7 @@ theorem spineRk_kdfCk_fst_inv (i : ExternInterpretation) (S : OpaqueSymbolSemant
   | hsCk _ => exact False.elim ((shape_pqxdhKdf_ne_kdfCk i S g _ c).2.2.1 (congrArg (fun u => (gamma' i S g u).shape) hx.symm))
   | rkStep1 _ _ => exact False.elim ((shape_kdfRk_ne_kdfCk i S g _ _ c).1 (congrArg (fun u => (gamma' i S g u).shape) hx.symm))
   | rkStep2 _ _ => exact False.elim ((shape_kdfRk_ne_kdfCk i S g _ _ c).2.2.1 (congrArg (fun u => (gamma' i S g u).shape) hx.symm))
-  | ckStep1 hc => obtain ⟨rfl, _⟩ := Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective hx; exact hc
+  | ckStep1 hc => obtain ⟨rfl, _⟩ := kdfExtract_injective hx; exact hc
   | ckStep2 _ => exact False.elim (shape_kdfCk_fst_ne_snd i S g c _ (congrArg (fun u => (gamma' i S g u).shape) hx))
 
 open ShapeModKem in
@@ -460,13 +440,13 @@ theorem spineRk_kdfCk_snd_inv (i : ExternInterpretation) (S : OpaqueSymbolSemant
   | rkStep1 _ _ => exact False.elim ((shape_kdfRk_ne_kdfCk i S g _ _ c).2.1 (congrArg (fun u => (gamma' i S g u).shape) hx.symm))
   | rkStep2 _ _ => exact False.elim ((shape_kdfRk_ne_kdfCk i S g _ _ c).2.2.2 (congrArg (fun u => (gamma' i S g u).shape) hx.symm))
   | ckStep1 _ => exact False.elim (shape_kdfCk_fst_ne_snd i S g _ c (congrArg (fun u => (gamma' i S g u).shape) hx.symm))
-  | ckStep2 hc => obtain ⟨rfl, _⟩ := Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective hx; exact hc
+  | ckStep2 hc => obtain ⟨rfl, _⟩ := kdfExtract_injective hx; exact hc
 
 open ShapeModKem in
 theorem spineRk_pqxdhKdf_rk_inv (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {B : Bool → DY.Bytes → Prop} {b : Bool} {m : DY.Bytes} (h : SpineRk B b (pqxdhKdf m).rk) : B b m := by
   generalize hx : (pqxdhKdf m).rk = x at h; cases h with
-  | hsRk hm => obtain ⟨rfl⟩ := (Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective (Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective hx).1).2; exact hm
+  | hsRk hm => obtain ⟨rfl⟩ := (kdfExtract_injective (kdfExtract_injective hx).1).2; exact hm
   | hsCk _ => exact False.elim (shape_pqxdhKdf_rk_ne_ck i S g m _ (congrArg (fun u => (gamma' i S g u).shape) hx))
   | rkStep1 _ _ => exact False.elim ((shape_pqxdhKdf_ne_kdfRk i S g m _ _).1 (congrArg (fun u => (gamma' i S g u).shape) hx))
   | rkStep2 _ _ => exact False.elim ((shape_pqxdhKdf_ne_kdfRk i S g m _ _).2.1 (congrArg (fun u => (gamma' i S g u).shape) hx))
@@ -478,7 +458,7 @@ theorem spineRk_pqxdhKdf_ck_inv (i : ExternInterpretation) (S : OpaqueSymbolSema
     {B : Bool → DY.Bytes → Prop} {b : Bool} {m : DY.Bytes} (h : SpineRk B b (pqxdhKdf m).ck) : B b m := by
   generalize hx : (pqxdhKdf m).ck = x at h; cases h with
   | hsRk _ => exact False.elim (shape_pqxdhKdf_rk_ne_ck i S g _ m (congrArg (fun u => (gamma' i S g u).shape) hx.symm))
-  | hsCk hm => obtain ⟨rfl⟩ := (Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective (Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective hx).1).2; exact hm
+  | hsCk hm => obtain ⟨rfl⟩ := (kdfExtract_injective (kdfExtract_injective hx).1).2; exact hm
   | rkStep1 _ _ => exact False.elim ((shape_pqxdhKdf_ne_kdfRk i S g m _ _).2.2.1 (congrArg (fun u => (gamma' i S g u).shape) hx))
   | rkStep2 _ _ => exact False.elim ((shape_pqxdhKdf_ne_kdfRk i S g m _ _).2.2.2 (congrArg (fun u => (gamma' i S g u).shape) hx))
   | ckStep1 _ => exact False.elim ((shape_pqxdhKdf_ne_kdfCk i S g m _).2.2.1 (congrArg (fun u => (gamma' i S g u).shape) hx))
@@ -515,40 +495,31 @@ private theorem dh_ne_discontinuity_cl (p s : DY.Bytes) : dh p s ≠ DY.Libsigna
   intro h; obtain ⟨P, S_k, hd, _⟩ := dh_eq_pack_and_or p s; rw [hd] at h
   exact DY.BytesView.pack_ne_pack_of_proj_none h
 
-def DeadLeaf (x : DY.Bytes) : Prop :=
-  (∀ k m, x ≠ hmac k m) ∧
+def DeadLeaf (x : DY.Bytes) : Prop := (∀ k m, x ≠ hmac k m) ∧
   (∀ r, x ≠ DY.Concat.concat DY.Libsignal.PQXDH.discontinuity r) ∧
   (∀ p s, x ≠ dh p s)
 
 theorem deadLeaf_of_kemLeaf {x : DY.Bytes} (hk : ShapeModKem.KemLeaf x) : DeadLeaf x :=
-  ⟨fun _ _ h => hmac_ne_kemLeaf_cl hk h.symm,
-   fun _ h => concat_ne_kemLeaf_cl hk h.symm,
+  ⟨fun _ _ h => hmac_ne_kemLeaf_cl hk h.symm, fun _ h => concat_ne_kemLeaf_cl hk h.symm,
    fun _ _ h => dh_ne_kemLeaf_cl hk h.symm⟩
 
-theorem deadLeaf_of_concat_dh (p₀ s₀ r₀ : DY.Bytes) :
-    DeadLeaf (DY.Concat.concat (dh p₀ s₀) r₀) :=
-  ⟨fun k m h => hmac_ne_concat_cl k m _ _ h.symm,
-   fun _ h => dh_ne_discontinuity_cl p₀ s₀ (Symbolic.Swarm.CREF.TR.G1.concat_injective h).1,
+theorem deadLeaf_of_concat_dh (p₀ s₀ r₀ : DY.Bytes) : DeadLeaf (DY.Concat.concat (dh p₀ s₀) r₀) :=
+  ⟨fun k m h => hmac_ne_concat_cl k m _ _ h.symm, fun _ h => dh_ne_discontinuity_cl p₀ s₀ (concat_injective h).1,
    fun p s h => concat_ne_dh_cl _ _ p s h⟩
 
 def PeelInv (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (B : Bool → DY.Bytes → Prop) (x₁ x₂ : DY.Bytes) : Prop :=
-  (∃ b₁ b₂ : Bool, (b₁ ^^ b₂) = true ∧
-    SpineRk B b₁ x₁ ∧ SpineRk B b₂ x₂ ∧
+  (∃ b₁ b₂ : Bool, (b₁ ^^ b₂) = true ∧ SpineRk B b₁ x₁ ∧ SpineRk B b₂ x₂ ∧
     (gamma' i S g x₁).shape = (gamma' i S g x₂).shape) ∨
-  (∃ c₁ c₂ : Bool, (c₁ ^^ c₂) = true ∧
-    B c₁ x₁ ∧ B c₂ x₂ ∧
-    (gamma' i S g x₁).shape = (gamma' i S g x₂).shape) ∨
+  (∃ c₁ c₂ : Bool, (c₁ ^^ c₂) = true ∧ B c₁ x₁ ∧ B c₂ x₂ ∧ (gamma' i S g x₁).shape = (gamma' i S g x₂).shape) ∨
   (∃ p s : DY.Bytes, x₁ = dh p s ∧ x₁ = x₂) ∨
   DeadLeaf x₁
 
 theorem peelInv_of_hmac {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {P_ik P_spk P_opk P_ek : Nat → Prop} {B : Bool → DY.Bytes → Prop}
-    (hB : ∀ c m, B c m → ∃ a b e d ss,
+    {P_ik P_spk P_opk P_ek : Nat → Prop} {B : Bool → DY.Bytes → Prop} (hB : ∀ c m, B c m → ∃ a b e d ss,
       m = pqxdhIkm a b e d ss ∧ IkmRoleHoles P_ik P_spk P_opk P_ek c a b e d ∧ ShapeModKem.KemLeaf ss)
     {k m y : DY.Bytes} (h : PeelInv i S g B (hmac k m) y) :
-    ∃ b₁ b₂ : Bool, (b₁ ^^ b₂) = true ∧
-      SpineRk B b₁ (hmac k m) ∧ SpineRk B b₂ y ∧
+    ∃ b₁ b₂ : Bool, (b₁ ^^ b₂) = true ∧ SpineRk B b₁ (hmac k m) ∧ SpineRk B b₂ y ∧
       (gamma' i S g (hmac k m)).shape = (gamma' i S g y).shape := by
   rcases h with h1 | ⟨c₁, _, _, hB₁, _, _⟩ | ⟨p, s, hd, _⟩ | hk
   · exact h1
@@ -559,8 +530,7 @@ theorem peelInv_of_hmac {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {
 theorem peelInv_of_pqxdhIkm {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {B : Bool → DY.Bytes → Prop} {a b c s y : DY.Bytes} {d : Option DY.Bytes}
     (h : PeelInv i S g B (pqxdhIkm a b c d s) y) :
-    ∃ c₁ c₂ : Bool, (c₁ ^^ c₂) = true ∧
-      B c₁ (pqxdhIkm a b c d s) ∧ B c₂ y ∧
+    ∃ c₁ c₂ : Bool, (c₁ ^^ c₂) = true ∧ B c₁ (pqxdhIkm a b c d s) ∧ B c₂ y ∧
       (gamma' i S g (pqxdhIkm a b c d s)).shape = (gamma' i S g y).shape := by
   rcases h with ⟨b₁, _, _, hsp₁, _, _⟩ | h2 | ⟨p, sk, hd, _⟩ | hk
   · obtain ⟨k, m, heq⟩ := spineRk_is_hmac hsp₁; exact False.elim (hmac_ne_concat_cl k m _ _ heq.symm)
@@ -569,8 +539,7 @@ theorem peelInv_of_pqxdhIkm {i : ExternInterpretation} {S : OpaqueSymbolSemantic
   · exact False.elim (hk.2.1 _ rfl)
 
 theorem peelInv_of_dh {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {P_ik P_spk P_opk P_ek : Nat → Prop} {B : Bool → DY.Bytes → Prop}
-    (hB : ∀ c m, B c m → ∃ a b e d ss,
+    {P_ik P_spk P_opk P_ek : Nat → Prop} {B : Bool → DY.Bytes → Prop} (hB : ∀ c m, B c m → ∃ a b e d ss,
       m = pqxdhIkm a b e d ss ∧ IkmRoleHoles P_ik P_spk P_opk P_ek c a b e d ∧ ShapeModKem.KemLeaf ss)
     {p s y : DY.Bytes} (h : PeelInv i S g B (dh p s) y) :
     dh p s = y := by
@@ -582,15 +551,11 @@ theorem peelInv_of_dh {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g 
 
 open ShapeModKem in
 theorem peelInv_of_peel (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {P_ik P_spk P_opk P_ek : Nat → Prop} {B : Bool → DY.Bytes → Prop}
-    (h_ik_spk : ∀ t, P_ik t → P_spk t → False)
-    (h_ek_ik : ∀ t, P_ek t → P_ik t → False)
-    (h_ek_spk : ∀ t, P_ek t → P_spk t → False)
-    (h_ek_opk : ∀ t, P_ek t → P_opk t → False)
-    (hB : ∀ c m, B c m → ∃ a b e d ss,
+    {P_ik P_spk P_opk P_ek : Nat → Prop} {B : Bool → DY.Bytes → Prop} (h_ik_spk : ∀ t, P_ik t → P_spk t → False)
+    (h_ek_ik : ∀ t, P_ek t → P_ik t → False) (h_ek_spk : ∀ t, P_ek t → P_spk t → False)
+    (h_ek_opk : ∀ t, P_ek t → P_opk t → False) (hB : ∀ c m, B c m → ∃ a b e d ss,
       m = pqxdhIkm a b e d ss ∧ IkmRoleHoles P_ik P_spk P_opk P_ek c a b e d ∧ KemLeaf ss)
-    {b b' : Bool} {u₀ v₀ : DY.Bytes}
-    (hp₀ : (b ^^ b') = true) (hu₀ : SpineRk B b u₀) (hv₀ : SpineRk B b' v₀)
+    {b b' : Bool} {u₀ v₀ : DY.Bytes} (hp₀ : (b ^^ b') = true) (hu₀ : SpineRk B b u₀) (hv₀ : SpineRk B b' v₀)
     (hsh₀ : (gamma' i S g u₀).shape = (gamma' i S g v₀).shape)
     {x₁ x₂ : DY.Bytes} (hP : SpineIkm.Peel u₀ v₀ x₁ x₂) :
     PeelInv i S g B x₁ x₂ := by
@@ -640,8 +605,8 @@ theorem peelInv_of_peel (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (
     obtain ⟨c₁, c₂, hp, hB₁, hB₂, hsh⟩ := peelInv_of_pqxdhIkm ih
     obtain ⟨a₁', b₁', e₁', d₁', ss₁', heq₁, hr₁, hk₁⟩ := hB c₁ _ hB₁
     obtain ⟨a₂', b₂', e₂', d₂', ss₂', heq₂, hr₂, hk₂⟩ := hB c₂ _ hB₂
-    have ha₁ := (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective heq₁).2).1
-    have ha₂ := (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective heq₂).2).1
+    have ha₁ := (concat_injective (concat_injective heq₁).2).1
+    have ha₂ := (concat_injective (concat_injective heq₂).2).1
     rw [heq₁, heq₂] at hsh
     obtain ⟨heq_a, _, _, _, _⟩ := shape_pqxdhIkm_inj_of_roleHoles i S g
       h_ik_spk h_ek_ik h_ek_spk h_ek_opk hr₁ hr₂ hp hk₁ hk₂ hsh
@@ -652,8 +617,8 @@ theorem peelInv_of_peel (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (
     obtain ⟨c₁, c₂, hp, hB₁, hB₂, hsh⟩ := peelInv_of_pqxdhIkm ih
     obtain ⟨a₁', b₁', e₁', d₁', ss₁', heq₁, hr₁, hk₁⟩ := hB c₁ _ hB₁
     obtain ⟨a₂', b₂', e₂', d₂', ss₂', heq₂, hr₂, hk₂⟩ := hB c₂ _ hB₂
-    have hb₁ := (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective heq₁).2).2).1
-    have hb₂ := (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective heq₂).2).2).1
+    have hb₁ := (concat_injective (concat_injective (concat_injective heq₁).2).2).1
+    have hb₂ := (concat_injective (concat_injective (concat_injective heq₂).2).2).1
     rw [heq₁, heq₂] at hsh
     obtain ⟨_, heq_b, _, _, _⟩ := shape_pqxdhIkm_inj_of_roleHoles i S g
       h_ik_spk h_ek_ik h_ek_spk h_ek_opk hr₁ hr₂ hp hk₁ hk₂ hsh
@@ -664,8 +629,8 @@ theorem peelInv_of_peel (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (
     obtain ⟨c₁, c₂, hp, hB₁, hB₂, hsh⟩ := peelInv_of_pqxdhIkm ih
     obtain ⟨a₁', b₁', e₁', d₁', ss₁', heq₁, hr₁, hk₁⟩ := hB c₁ _ hB₁
     obtain ⟨a₂', b₂', e₂', d₂', ss₂', heq₂, hr₂, hk₂⟩ := hB c₂ _ hB₂
-    have he₁ := (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective heq₁).2).2).2).1
-    have he₂ := (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective heq₂).2).2).2).1
+    have he₁ := (concat_injective (concat_injective (concat_injective (concat_injective heq₁).2).2).2).1
+    have he₂ := (concat_injective (concat_injective (concat_injective (concat_injective heq₂).2).2).2).1
     rw [heq₁, heq₂] at hsh
     obtain ⟨_, _, heq_e, _, _⟩ := shape_pqxdhIkm_inj_of_roleHoles i S g
       h_ik_spk h_ek_ik h_ek_spk h_ek_opk hr₁ hr₂ hp hk₁ hk₂ hsh
@@ -676,8 +641,8 @@ theorem peelInv_of_peel (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (
     obtain ⟨c₁, c₂, hp, hB₁, hB₂, hsh⟩ := peelInv_of_pqxdhIkm ih
     obtain ⟨a₁', b₁', e₁', d₁', ss₁', heq₁, hr₁, hk₁⟩ := hB c₁ _ hB₁
     obtain ⟨a₂', b₂', e₂', d₂', ss₂', heq₂, hr₂, hk₂⟩ := hB c₂ _ hB₂
-    have hrest₁ := (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective heq₁).2).2).2).2
-    have hrest₂ := (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective heq₂).2).2).2).2
+    have hrest₁ := (concat_injective (concat_injective (concat_injective (concat_injective heq₁).2).2).2).2
+    have hrest₂ := (concat_injective (concat_injective (concat_injective (concat_injective heq₂).2).2).2).2
     cases hd₁_opt : d₁' with
     | none => rw [hd₁_opt] at hrest₁; exact False.elim (concat_ne_kemLeaf_cl hk₁ hrest₁)
     | some v₁ =>
@@ -686,8 +651,8 @@ theorem peelInv_of_peel (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (
       | none => rw [hd₂_opt] at hrest₂; exact False.elim (concat_ne_kemLeaf_cl hk₂ hrest₂)
       | some v₂ =>
         rw [hd₂_opt] at hrest₂
-        have hv₁ := (Symbolic.Swarm.CREF.TR.G1.concat_injective hrest₁).1
-        have hv₂ := (Symbolic.Swarm.CREF.TR.G1.concat_injective hrest₂).1
+        have hv₁ := (concat_injective hrest₁).1
+        have hv₂ := (concat_injective hrest₂).1
         rw [heq₁, heq₂] at hsh
         obtain ⟨_, _, _, heq_d, _⟩ := shape_pqxdhIkm_inj_of_roleHoles i S g
           h_ik_spk h_ek_ik h_ek_spk h_ek_opk hr₁ hr₂ hp hk₁ hk₂ hsh
@@ -698,7 +663,7 @@ theorem peelInv_of_peel (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (
   | @ikmKem a₁ b₁ c₁ a₂ b₂ c₂ s₁ s₂ d₁_opt d₂_opt _ ih =>
     obtain ⟨role₁, role₂, hp, hB₁, hB₂, hsh⟩ := peelInv_of_pqxdhIkm ih
     obtain ⟨a₁', b₁', e₁', d₁', ss₁', heq₁, hr₁, hk₁⟩ := hB role₁ _ hB₁
-    have hrest₁ := (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective (Symbolic.Swarm.CREF.TR.G1.concat_injective heq₁).2).2).2).2
+    have hrest₁ := (concat_injective (concat_injective (concat_injective (concat_injective heq₁).2).2).2).2
     refine Or.inr (Or.inr (Or.inr ?_))
     cases d₁_opt with
     | none =>
@@ -714,30 +679,24 @@ theorem peelInv_of_peel (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (
       | none => rw [hd₁'] at hrest₁; dsimp only at hrest₁; exact False.elim (concat_ne_kemLeaf_cl hk₁ hrest₁)
       | some v₁ =>
         rw [hd₁'] at hrest₁; dsimp only at hrest₁
-        exact (Symbolic.Swarm.CREF.TR.G1.concat_injective hrest₁).2 ▸ deadLeaf_of_kemLeaf hk₁
+        exact (concat_injective hrest₁).2 ▸ deadLeaf_of_kemLeaf hk₁
 
 theorem hdh_of_spineRk (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {P_ik P_spk P_opk P_ek : Nat → Prop} {B : Bool → DY.Bytes → Prop}
-    (h_ik_spk : ∀ t, P_ik t → P_spk t → False)
-    (h_ek_ik : ∀ t, P_ek t → P_ik t → False)
-    (h_ek_spk : ∀ t, P_ek t → P_spk t → False)
-    (h_ek_opk : ∀ t, P_ek t → P_opk t → False)
-    (hB : ∀ c m, B c m → ∃ a b e d ss,
+    {P_ik P_spk P_opk P_ek : Nat → Prop} {B : Bool → DY.Bytes → Prop} (h_ik_spk : ∀ t, P_ik t → P_spk t → False)
+    (h_ek_ik : ∀ t, P_ek t → P_ik t → False) (h_ek_spk : ∀ t, P_ek t → P_spk t → False)
+    (h_ek_opk : ∀ t, P_ek t → P_opk t → False) (hB : ∀ c m, B c m → ∃ a b e d ss,
       m = pqxdhIkm a b e d ss ∧ IkmRoleHoles P_ik P_spk P_opk P_ek c a b e d ∧
       ShapeModKem.KemLeaf ss)
-    {b b' : Bool} {u₀ v₀ : DY.Bytes}
-    (hp₀ : (b ^^ b') = true) (hu₀ : SpineRk B b u₀) (hv₀ : SpineRk B b' v₀)
+    {b b' : Bool} {u₀ v₀ : DY.Bytes} (hp₀ : (b ^^ b') = true) (hu₀ : SpineRk B b u₀) (hv₀ : SpineRk B b' v₀)
     (hsh₀ : (gamma' i S g u₀).shape = (gamma' i S g v₀).shape)
     (d₁ d₂ : DY.Bytes) (hP : SpineIkm.Peel u₀ v₀ d₁ d₂) (hd₁ : SpineIkm.DhHole d₁) :
     d₁ = d₂ := by
   obtain ⟨p, s, rfl, _⟩ := hd₁
-  exact peelInv_of_dh hB (peelInv_of_peel i S g h_ik_spk h_ek_ik h_ek_spk h_ek_opk
-    hB hp₀ hu₀ hv₀ hsh₀ hP)
+  exact peelInv_of_dh hB (peelInv_of_peel i S g h_ik_spk h_ek_ik h_ek_spk h_ek_opk hB hp₀ hu₀ hv₀ hsh₀ hP)
 
 /-! ## Spine shape injectivity for `SpineRk` -/
 
-theorem self_mem_memo_hmac (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (salt ikm : DY.Bytes) :
+theorem self_mem_memo_hmac (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (salt ikm : DY.Bytes) :
     (hmac salt ikm, (gamma' i S g (hmac salt ikm)).shape, (gamma' i S g (hmac salt ikm)).bytes) ∈
       (gamma' i S g (hmac salt ikm)).memo := by
   have hp := gamma'_pack_kdf i S g { salt := salt, ikm := ikm }

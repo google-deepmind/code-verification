@@ -72,65 +72,114 @@ theorem initPostAuth_cons_session_exact {S : Setup} (P : Primitives) (bundle : P
   · left
     simp [hbad]
 
+@[expose] def InitPostAuthB5 {S : Setup} (P : Primitives) (bundle : PreKeyBundleInput)
+    (st st' : AuthState S) : Prop :=
+  InitPostAuth P bundle st st' ∧
+  (badPeersAuth st' = badPeersAuth st ∨
+    (∃ kemCoins,
+      koskBundleOk P st.principals st.spkBundles st.opkEntries st.advKeys bundle = true ∧
+      (P.kemEncaps bundle.pqspkB kemCoins).isSome = true ∧
+      P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeEC bundle.spkB) bundle.spkSig = true ∧
+      P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeKEM bundle.pqspkB) bundle.pqspkSig = true))
+
+theorem initPostAuthB5_refl {S : Setup} (P : Primitives) (bundle : PreKeyBundleInput)
+    (st : AuthState S) : InitPostAuthB5 P bundle st st :=
+  ⟨initPostAuth_refl P bundle st, Or.inl rfl⟩
+
+theorem initPostAuthB5_cons_session_exact {S : Setup} (P : Primitives) (bundle : PreKeyBundleInput)
+    (st st' : AuthState S) (sess : AuthInitiatorEntry S) (kemCoins : Bytes)
+    (h_prin : st'.principals = st.principals) (h_spks : st'.spkBundles = st.spkBundles)
+    (h_sess : st'.sessions = sess :: st.sessions) (h_peer : sess.peerIkPk = bundle.ikB)
+    (h_fresh : sess.fresh = (match findHonestPrincipal P st.principals bundle.ikB with
+     | some (_, pEntry) => !pEntry.corrupted
+     | none             => false))
+    (h_spk : sess.spkHonest =
+      (checkBundleProvenanceExact P st.principals st.spkBundles st.opkEntries bundle).1)
+    (h_pqspk : sess.pqspkHonest =
+      (checkBundleProvenanceExact P st.principals st.spkBundles st.opkEntries bundle).2.2)
+    (h_kosk : (!koskBundleOk P st.principals st.spkBundles st.opkEntries st.advKeys bundle) = false)
+    (h_kem : (P.kemEncaps bundle.pqspkB kemCoins).isSome = true)
+    (h_sig : (!(P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeEC bundle.spkB)
+      bundle.spkSig &&
+       P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeKEM bundle.pqspkB)
+         bundle.pqspkSig)) = false) :
+    InitPostAuthB5 P bundle st st' := by
+  refine ⟨initPostAuth_cons_session_exact P bundle st st' sess h_prin h_spks h_sess h_peer
+    h_fresh h_spk h_pqspk h_sig, ?_⟩
+  simp only [Bool.not_eq_false', Bool.and_eq_true] at h_kosk h_sig
+  exact Or.inr ⟨kemCoins, h_kosk, h_kem, h_sig.1, h_sig.2⟩
+
+theorem runAuthSendWithProv_exact_pres_b5 (S : Setup) (P : Primitives)
+    (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
+    (st : AuthState S) :
+    SatisfiesAt (InitPostAuthB5 P bundle st) st
+      (runAuthSendWithProv S P (checkBundleProvenanceExact P) sid u bundle m0 m1) := by
+  have h0 := initPostAuthB5_refl P bundle st
+  unfold runAuthSendWithProv
+  apply SatisfiesAt.get_bind
+  iterate 2 (apply SatisfiesAt.ite_return _ _ _ _ h0; intro _)
+  split
+  · apply SatisfiesAt.ite_return _ _ _ _ h0; intro _
+    apply SatisfiesAt.ite_return _ _ _ _ h0; intro h_kosk
+    apply SatisfiesAt.liftM_bind; intro _; apply SatisfiesAt.liftM_bind; intro kemCoins
+    iterate 2 (apply SatisfiesAt.liftM_bind; intro _)
+    apply SatisfiesAt.ite_return _ _ _ _ h0; intro h_sig
+    cases h_kem : P.kemEncaps bundle.pqspkB kemCoins with
+    | none => exact SatisfiesAt.pure _ _ _ h0
+    | some val =>
+      rcases val with ⟨ss, kemCt⟩
+      have h_kem_some : (P.kemEncaps bundle.pqspkB kemCoins).isSome = true := by simp [h_kem]
+      iterate 2 (apply SatisfiesAt.liftM_bind; rintro ⟨_, _⟩; dsimp only)
+      split
+      · rcases hprov : checkBundleProvenanceExact P st.principals st.spkBundles st.opkEntries bundle with ⟨_, _, _⟩
+        intro x hx; simp only [StateT.run_bind, StateT.run_set, pure_bind] at hx
+        split at hx <;> (split at hx <;> (
+          simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx; subst hx
+          exact initPostAuthB5_cons_session_exact P bundle st _ _ kemCoins rfl rfl rfl rfl
+            (by first | rfl | simp only [*]) (by rw [hprov]) (by rw [hprov]) h_kosk h_kem_some h_sig))
+      · exact SatisfiesAt.pure _ _ _ h0
+  · exact SatisfiesAt.pure _ _ _ h0
+
+theorem pqxdhAuthWithProvImpl_exact_sendOPK_pres_b5 (S : Setup) (P : Primitives)
+    (u : Fin S.N_id) (i : Fin S.N_send_opk) (b : PreKeyBundleInput) (m0 m1 : Bytes)
+    (st : AuthState S) :
+    SatisfiesAt (InitPostAuthB5 P b st) st
+      (pqxdhAuthWithProvImpl S P (checkBundleProvenanceExact P) (.sendOPK u i b m0 m1)) := by
+  unfold pqxdhAuthWithProvImpl; dsimp only
+  split_ifs
+  · exact SatisfiesAt.pure _ _ _ (initPostAuthB5_refl P b st)
+  · exact runAuthSendWithProv_exact_pres_b5 S P (.sendOPK u i) u b m0 m1 st
+
+theorem pqxdhAuthWithProvImpl_exact_sendNoOPK_pres_b5 (S : Setup) (P : Primitives)
+    (u : Fin S.N_id) (i : Fin S.N_send_no_opk) (b : PreKeyBundleInput) (m0 m1 : Bytes)
+    (st : AuthState S) :
+    SatisfiesAt (InitPostAuthB5 P b st) st
+      (pqxdhAuthWithProvImpl S P (checkBundleProvenanceExact P) (.sendNoOPK u i b m0 m1)) := by
+  unfold pqxdhAuthWithProvImpl; dsimp only
+  split_ifs
+  · exact SatisfiesAt.pure _ _ _ (initPostAuthB5_refl P b st)
+  · exact runAuthSendWithProv_exact_pres_b5 S P (.sendNoOPK u i) u b m0 m1 st
+
 theorem runAuthSendWithProv_exact_pres (S : Setup) (P : Primitives)
     (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
     (st : AuthState S) :
     SatisfiesAt (InitPostAuth P bundle st) st
-      (runAuthSendWithProv S P (checkBundleProvenanceExact P) sid u bundle m0 m1) := by
-  have h0 := initPostAuth_refl P bundle st
-  unfold runAuthSendWithProv
-  apply SatisfiesAt.get_bind
-  apply SatisfiesAt.ite_return _ _ _ _ h0; intro _
-  apply SatisfiesAt.ite_return _ _ _ _ h0; intro _
-  split
-  · apply SatisfiesAt.ite_return _ _ _ _ h0; intro _
-    apply SatisfiesAt.ite_return _ _ _ _ h0; intro _
-    apply SatisfiesAt.liftM_bind; intro _
-    apply SatisfiesAt.liftM_bind; intro _
-    apply SatisfiesAt.liftM_bind; intro _
-    apply SatisfiesAt.liftM_bind; intro _
-    apply SatisfiesAt.ite_return _ _ _ _ h0; intro h_sig
-    split
-    · apply SatisfiesAt.liftM_bind; rintro ⟨drKey, roCache'⟩; dsimp only
-      apply SatisfiesAt.liftM_bind; rintro ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩; dsimp only
-      split
-      · rcases hprov : checkBundleProvenanceExact P st.principals st.spkBundles st.opkEntries
-            bundle with ⟨s1, o1, p1⟩
-        dsimp only
-        intro x hx
-        simp only [StateT.run_bind, StateT.run_set, pure_bind] at hx
-        split at hx <;>
-        · split at hx <;>
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx
-            subst hx
-            refine initPostAuth_cons_session_exact P bundle st _ _ rfl rfl rfl rfl
-              (by first | rfl | simp only [*])
-              (by rw [hprov]) (by rw [hprov]) h_sig
-      · exact SatisfiesAt.pure _ _ _ h0
-    · exact SatisfiesAt.pure _ _ _ h0
-  · exact SatisfiesAt.pure _ _ _ h0
+      (runAuthSendWithProv S P (checkBundleProvenanceExact P) sid u bundle m0 m1) :=
+  fun x hx => (runAuthSendWithProv_exact_pres_b5 S P sid u bundle m0 m1 st x hx).1
 
 theorem pqxdhAuthWithProvImpl_exact_sendOPK_pres (S : Setup) (P : Primitives)
     (u : Fin S.N_id) (i : Fin S.N_send_opk) (b : PreKeyBundleInput) (m0 m1 : Bytes)
     (st : AuthState S) :
     SatisfiesAt (InitPostAuth P b st) st
-      (pqxdhAuthWithProvImpl S P (checkBundleProvenanceExact P) (.sendOPK u i b m0 m1)) := by
-  unfold pqxdhAuthWithProvImpl; dsimp only
-  by_cases h : b.opkB?.isNone = true
-  · simp only [h, ↓reduceIte]; exact SatisfiesAt.pure _ _ _ (initPostAuth_refl P b st)
-  · simp only [h, Bool.false_eq_true, ↓reduceIte]
-    exact runAuthSendWithProv_exact_pres S P (.sendOPK u i) u b m0 m1 st
+      (pqxdhAuthWithProvImpl S P (checkBundleProvenanceExact P) (.sendOPK u i b m0 m1)) :=
+  fun x hx => (pqxdhAuthWithProvImpl_exact_sendOPK_pres_b5 S P u i b m0 m1 st x hx).1
 
 theorem pqxdhAuthWithProvImpl_exact_sendNoOPK_pres (S : Setup) (P : Primitives)
     (u : Fin S.N_id) (i : Fin S.N_send_no_opk) (b : PreKeyBundleInput) (m0 m1 : Bytes)
     (st : AuthState S) :
     SatisfiesAt (InitPostAuth P b st) st
-      (pqxdhAuthWithProvImpl S P (checkBundleProvenanceExact P) (.sendNoOPK u i b m0 m1)) := by
-  unfold pqxdhAuthWithProvImpl; dsimp only
-  by_cases h : b.opkB?.isSome = true
-  · simp only [h, ↓reduceIte]; exact SatisfiesAt.pure _ _ _ (initPostAuth_refl P b st)
-  · simp only [h, Bool.false_eq_true, ↓reduceIte]
-    exact runAuthSendWithProv_exact_pres S P (.sendNoOPK u i) u b m0 m1 st
+      (pqxdhAuthWithProvImpl S P (checkBundleProvenanceExact P) (.sendNoOPK u i b m0 m1)) :=
+  fun x hx => (pqxdhAuthWithProvImpl_exact_sendNoOPK_pres_b5 S P u i b m0 m1 st x hx).1
 
 theorem pqxdhAuthWithProvImpl_other_pres3 (S : Setup) (P : Primitives) (provFn : ProvFnType)
     (q : AuthQuery S) (st : AuthState S)
@@ -142,22 +191,19 @@ theorem pqxdhAuthWithProvImpl_other_pres3 (S : Setup) (P : Primitives) (provFn :
     ∀ x ∈ support ((pqxdhAuthWithProvImpl S P provFn q).run st),
       x.2.principals = st.principals ∧ x.2.spkBundles = st.spkBundles ∧
       x.2.sessions = st.sessions := by
-  let proj := fun s : AuthState S => (s.principals, s.spkBundles, s.sessions)
   have h_from_proj : ∀ m : StateT (AuthState S) ProbComp AuthResponse,
-      PreservesAt proj st m →
+      PreservesAt (fun s : AuthState S => (s.principals, s.spkBundles, s.sessions)) st m →
       ∀ x ∈ support (m.run st),
         x.2.principals = st.principals ∧ x.2.spkBundles = st.spkBundles ∧
-        x.2.sessions = st.sessions := by
-    intro m hP x hx
-    have h := hP x hx
-    exact ⟨congrArg Prod.fst h, congrArg (Prod.fst ∘ Prod.snd) h,
-      congrArg (Prod.snd ∘ Prod.snd) h⟩
+        x.2.sessions = st.sessions := fun m hP x hx =>
+    let h := hP x hx
+    ⟨congrArg Prod.fst h, congrArg (Prod.fst ∘ Prod.snd) h, congrArg (Prod.snd ∘ Prod.snd) h⟩
   cases q with
-  | initPrin u => exact False.elim (h_not_init u rfl)
-  | corruptIK u => exact False.elim (h_not_corr u rfl)
-  | genSPK u j => exact False.elim (h_not_spk u j rfl)
-  | sendOPK u i b m0 m1 => exact False.elim (h_not_sopk u i b m0 m1 rfl)
-  | sendNoOPK u i b m0 m1 => exact False.elim (h_not_snoopk u i b m0 m1 rfl)
+  | initPrin u => exact absurd rfl (h_not_init u)
+  | corruptIK u => exact absurd rfl (h_not_corr u)
+  | genSPK u j => exact absurd rfl (h_not_spk u j)
+  | sendOPK u i b m0 m1 => exact absurd rfl (h_not_sopk u i b m0 m1)
+  | sendNoOPK u i b m0 m1 => exact absurd rfl (h_not_snoopk u i b m0 m1)
   | genOPK _ _ _ | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ | roQuery _ | roRootQuery _ _
       | revealDhSecrets | registerKey _ =>
     apply h_from_proj; unfold pqxdhAuthWithProvImpl pqxdhAuthImpl; dsimp only; prove_preserves_at
@@ -175,23 +221,16 @@ theorem mem_support_fgPreAuthInitPrin1Key (k : ℕ) (optSk : Option Bytes) (S : 
         x.2 = { st with principals := (u.val, prinEntry1Key P s) :: st.principals }) := by
   unfold fgPreAuthInitPrin1Key at hx
   simp only [StateT.run_bind, StateT.run_get, pure_bind] at hx
-  by_cases hFresh : st.principals.any (fun (idx, _) => idx == u.val) = true
-  · simp only [hFresh, ↓reduceIte, StateT.run_pure, support_pure,
-      Set.mem_singleton_iff] at hx
-    exact Or.inl (by rw [hx])
-  · have hFreshF : st.principals.any (fun (idx, _) => idx == u.val) = false :=
-      Bool.eq_false_iff.mpr hFresh
-    rw [hFreshF] at hx
-    simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
+  cases hFresh : st.principals.any (fun (idx, _) => idx == u.val) <;> rw [hFresh] at hx
+  · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
       monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind,
       MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hx
     rcases hx with ⟨s, hs, h_eq⟩
-    refine Or.inr ⟨hFreshF, s, ?_, by rw [h_eq]; rfl⟩
-    intro sk hsk hk
-    subst hsk
-    simp only [hk, beq_self_eq_true, Bool.and_self, ↓reduceIte, support_pure,
-      Set.mem_singleton_iff] at hs
-    exact hs
+    refine Or.inr ⟨rfl, s, fun sk hsk hk => ?_, by rw [h_eq]; rfl⟩
+    subst hsk; simpa only [hk, beq_self_eq_true, Bool.and_self, ↓reduceIte, support_pure,
+      Set.mem_singleton_iff] using hs
+  · simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx
+    exact Or.inl (by rw [hx])
 
 theorem mem_support_authSigPre1Key (k : ℕ) (optSk : Option Bytes) (S : Setup) (P : Primitives)
     (q : AuthQuery S) (st : AuthState S) (x : AuthResponse × AuthState S)
@@ -203,29 +242,20 @@ theorem mem_support_authSigPre1Key (k : ℕ) (optSk : Option Bytes) (S : Setup) 
   unfold pqxdhAuthSigPreImpl1Key freezeImpl at hx
   simp only [StateT.run_bind, StateT.run_get, pure_bind] at hx
   split_ifs at hx
-  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx
-    exact Or.inl (by rw [hx])
-  · right
-    cases q with
+  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx; exact Or.inl (by rw [hx])
+  · right; cases q with
     | initPrin u => exact Or.inl ⟨u, rfl, hx⟩
-    | corruptIK _ | genSPK _ _ | genOPK _ _ _ | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _
-    | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ | roQuery _ | roRootQuery _ _ | revealDhSecrets
-    | registerKey _ => exact Or.inr ⟨fun _ h => (by cases h), hx⟩
+    | _ => exact Or.inr ⟨(fun _ h => nomatch h), hx⟩
 
 theorem safe_of_eq_fields (S : Setup) (P : Primitives) (k : ℕ) (st st' : AuthState S)
     (hp : st'.principals = st.principals) (hs : st'.sessions = st.sessions)
     (h : (authSigLens S).Safe P k st) : (authSigLens S).Safe P k st' := by
-  unfold SigGameLens.Safe at *
-  dsimp only [authSigLens] at *
-  unfold badPeersAuth at *
-  rw [hp, hs]; exact h
+  unfold SigGameLens.Safe at *; dsimp only [authSigLens] at *; unfold badPeersAuth at *; rw [hp, hs]; exact h
 
 theorem good_of_eq_fields (S : Setup) (P : Primitives) (k : ℕ) (sk : Bytes) (st st' : AuthState S)
     (hp : st'.principals = st.principals) (hs : st'.sessions = st.sessions)
     (h : authSigGood1Key S P k sk st) : authSigGood1Key S P k sk st' := by
-  unfold authSigGood1Key at *
-  unfold badPeersAuth at *
-  rw [hp, hs]; exact h
+  unfold authSigGood1Key badPeersAuth at *; rw [hp, hs]; exact h
 
 theorem authSigPre1Key_safe_step (S : Setup) (P : Primitives) (k : ℕ) (optSk : Option Bytes)
     (q : AuthQuery S) (st : AuthState S) (hSafe : (authSigLens S).Safe P k st) :
@@ -238,22 +268,15 @@ theorem authSigPre1Key_safe_step (S : Setup) (P : Primitives) (k : ℕ) (optSk :
     · rw [h]; exact hSafe
     · rcases hSafe with ⟨hVP, ⟨ek, hek⟩, hCorr, hClean⟩
       have hCons := validPrincipals_cons S u (prinEntry1Key P s) st.principals hVP hFresh
-      have hne : u.val ≠ k := by
-        intro hk
-        subst hk
-        exact hCons.2 (List.mem_map_of_mem hek)
-      unfold SigGameLens.Safe
-      dsimp only [authSigLens]
-      rw [h]
-      refine ⟨hCons.1, ⟨ek, List.mem_cons_of_mem _ hek⟩, ?_, ?_⟩
-      · intro e he
-        rcases List.mem_cons.mp he with h_eq | hmem
-        · injection h_eq with h1 _
-          exact False.elim (hne h1.symm)
-        · exact hCorr e hmem
-      · exact cleanPeers_cons_principal S P k u.val _ st.principals (badPeersAuth st) hClean
+      have hne : u.val ≠ k := fun hk => hCons.2 (hk ▸ List.mem_map_of_mem hek)
+      unfold SigGameLens.Safe; dsimp only [authSigLens]; rw [h]
+      refine ⟨hCons.1, ⟨ek, List.mem_cons_of_mem _ hek⟩, fun e he => ?_,
+        cleanPeers_cons_principal S P k u.val _ st.principals (badPeersAuth st) hClean⟩
+      rcases List.mem_cons.mp he with h_eq | hmem
+      · injection h_eq with h1 _; exact absurd h1.symm hne
+      · exact hCorr e hmem
   · cases q with
-    | initPrin u => exact False.elim (hq u rfl)
+    | initPrin u => exact absurd rfl (hq u)
     | corruptIK u => exact (authSigLens S).safe_step_corruptIK P k u st hSafe x hx'
     | genSPK u j => exact (authSigLens S).safe_step_genSPK P k u j st hSafe x hx'
     | sendOPK u i bnd m0 m1 =>
@@ -262,8 +285,7 @@ theorem authSigPre1Key_safe_step (S : Setup) (P : Primitives) (k : ℕ) (optSk :
     | sendNoOPK u i bnd m0 m1 =>
       exact safe_step_initiate_auth S P k bnd _ st
         (pqxdhAuthWithProvImpl_exact_sendNoOPK_pres S P u i bnd m0 m1 st) hSafe x hx'
-    | genOPK _ _ _ | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ | roQuery _ | roRootQuery _ _
-    | revealDhSecrets | registerKey _ =>
+    | _ =>
       obtain ⟨hp, _, hs⟩ := pqxdhAuthWithProvImpl_other_pres3 S P _ _ st
         (fun _ h => by cases h) (fun _ h => by cases h) (fun _ _ h => by cases h)
         (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h) x hx'
@@ -276,13 +298,13 @@ theorem evalDist_authSigPre1Key_safe_eq_zero (S : Setup) (P : Primitives) (k : �
           (StateT (AuthState S) ProbComp) + pqxdhAuthSigPreImpl1Key k optSk S P) oa).run st >>=
       fun (_, s) => pure (hasBadSigAuthAt S P k s)] {true} = 0 := by
   induction oa using OracleComp.inductionOn generalizing st with
-  | pure x =>
+  | pure _ =>
     have hBadF : hasBadSigAuthAt S P k st = false :=
       (authSigLens S).safe_badAt_eq_false P k st hSafe
     simp [StateT.run_pure, hBadF]
-  | query_bind q kont ih =>
+  | query_bind q _ ih =>
     cases q with
-    | inl n =>
+    | inl _ =>
       simp only [FgGapDh.simulateQ_run_query_inl, bind_assoc]
       exact FgGapDh.evalDist_bind_true_eq_zero_of_support _ _ (fun u _ => ih u st hSafe)
     | inr gq =>
@@ -300,66 +322,46 @@ theorem authSigGood1Key_step_of_not_send (S : Setup) (P : Primitives)
   intro x hx
   rcases mem_support_authSigPre1Key k (some sk) S P q st x hx with h | ⟨u, rfl, hx'⟩ | ⟨hq, hx'⟩
   · rw [h]; exact Or.inl hG
-  · rcases mem_support_fgPreAuthInitPrin1Key k (some sk) S P u st x hx' with
-      h | ⟨hFresh, s, hs, h⟩
+  · rcases mem_support_fgPreAuthInitPrin1Key k (some sk) S P u st x hx' with h | ⟨hFresh, s, hs, h⟩
     · rw [h]; exact Or.inl hG
-    · left
-      rcases hG with ⟨hVP, hK, hClean⟩
+    · left; rcases hG with ⟨hVP, hK, hClean⟩
       have hCons := validPrincipals_cons S u (prinEntry1Key P s) st.principals hVP hFresh
-      unfold authSigGood1Key
-      rw [h]
-      refine ⟨hCons.1, ?_, ?_⟩
-      · intro e he
-        rcases List.mem_cons.mp he with h_eq | hmem
-        · injection h_eq with h1 h2
-          have hsk : s = sk := hs sk rfl h1.symm
-          subst hsk
-          subst h2
-          exact ⟨rfl, (congrFun hP.sigPkGen_eq_x25519Base s).symm, rfl⟩
-        · exact hK e hmem
-      · exact cleanPeers_cons_principal S P k u.val _ st.principals (badPeersAuth st) hClean
+      unfold authSigGood1Key; rw [h]
+      refine ⟨hCons.1, fun e he => ?_,
+        cleanPeers_cons_principal S P k u.val _ st.principals (badPeersAuth st) hClean⟩
+      rcases List.mem_cons.mp he with h_eq | hmem
+      · injection h_eq with h1 h2; have hsk := hs sk rfl h1.symm; subst hsk; subst h2
+        exact ⟨rfl, (congrFun hP.sigPkGen_eq_x25519Base s).symm, rfl⟩
+      · exact hK e hmem
   · cases q with
-    | initPrin u => exact False.elim (hq u rfl)
-    | sendOPK u i b m0 m1 => exact False.elim (hS1 u i b m0 m1 rfl)
-    | sendNoOPK u i b m0 m1 => exact False.elim (hS2 u i b m0 m1 rfl)
+    | initPrin u => exact absurd rfl (hq u)
+    | sendOPK u i b m0 m1 => exact absurd rfl (hS1 u i b m0 m1)
+    | sendNoOPK u i b m0 m1 => exact absurd rfl (hS2 u i b m0 m1)
     | genSPK u j =>
-      rcases (authSigLens S).mem_support_realGenSPK P u j st x hx' with h | ⟨_, _, _, _, _, _, h⟩
-      · rw [h]; exact Or.inl hG
-      · rw [h]; exact Or.inl (good_of_eq_fields S P k sk st _ rfl rfl hG)
+      rcases (authSigLens S).mem_support_realGenSPK P u j st x hx' with h | ⟨_, _, _, _, _, _, h⟩ <;>
+        [exact h ▸ Or.inl hG; exact h ▸ Or.inl (good_of_eq_fields S P k sk st _ rfl rfl hG)]
     | corruptIK u =>
       rcases hG with ⟨hVP, hK, hClean⟩
       rcases (authSigLens S).mem_support_realCorruptIK u st x hx' with ⟨_, h⟩ | ⟨idx, entry, hf, h⟩
-      · rw [h]; exact Or.inl ⟨hVP, hK, hClean⟩
-      · rw [h]
-        dsimp only [authSigLens]
+      · exact h ▸ Or.inl ⟨hVP, hK, hClean⟩
+      · rw [h]; dsimp only [authSigLens]
         by_cases hu : u.val = k
-        ·
-          right
-          subst hu
+        · right; subst hu
           have hmem := List.mem_of_find?_eq_some hf
-          have hidx : idx = u.val := by
-            have := List.find?_some hf
-            simpa using this
-          subst hidx
-          unfold SigGameLens.Safe
-          dsimp only [authSigLens]
+          have hidx : idx = u.val := by simpa using List.find?_some hf
+          subst hidx; unfold SigGameLens.Safe; dsimp only [authSigLens]
           refine ⟨validPrincipals_corrupt S u.val st.principals hVP,
             ⟨{ entry with corrupted := true },
-              (mem_corrupt_map u.val u.val _ st.principals).mpr ⟨entry, hmem, by simp⟩⟩, ?_,
+              (mem_corrupt_map u.val u.val _ st.principals).mpr ⟨entry, hmem, by simp⟩⟩,
+            fun e he => by rcases (mem_corrupt_map u.val u.val e st.principals).mp he with ⟨_, _, rfl⟩; simp,
             cleanPeers_corrupt S P u.val u.val st.principals (badPeersAuth st) hClean⟩
-          intro e he
-          rcases (mem_corrupt_map u.val u.val e st.principals).mp he with ⟨e0, _, rfl⟩
-          simp
         · left
-          refine ⟨validPrincipals_corrupt S u.val st.principals hVP, ?_,
+          refine ⟨validPrincipals_corrupt S u.val st.principals hVP, fun e he => ?_,
             cleanPeers_corrupt S P k u.val st.principals (badPeersAuth st) hClean⟩
-          intro e he
           rcases (mem_corrupt_map u.val k e st.principals).mp he with ⟨e0, hmem, rfl⟩
-          have hku : (k == u.val) = false := beq_eq_false_iff_ne.mpr (Ne.symm hu)
-          simp only [hku, Bool.false_eq_true, ↓reduceIte]
+          simp only [beq_eq_false_iff_ne.mpr (Ne.symm hu), Bool.false_eq_true, ↓reduceIte]
           exact hK e0 hmem
-    | genOPK _ _ _ | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ | roQuery _ | roRootQuery _ _
-    | revealDhSecrets | registerKey _ =>
+    | _ =>
       obtain ⟨hp, _, hs⟩ := pqxdhAuthWithProvImpl_other_pres3 S P _ _ st
         (fun _ h => by cases h) (fun _ h => by cases h) (fun _ _ h => by cases h)
         (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h) x hx'
@@ -375,146 +377,44 @@ theorem authSigGood1Key_of_initPostAuth (S : Setup) (P : Primitives) (k : ℕ) (
   · unfold authSigGood1Key; rw [hp, hbp]
     refine ⟨hVP, hK, ?_⟩
     by_cases hk : ∃ e, (k, e) ∈ st.principals
-    · obtain ⟨e, he⟩ := hk
-      obtain ⟨h1, h2, h3⟩ := hK e he
+    · obtain ⟨e, he⟩ := hk; obtain ⟨h1, h2, h3⟩ := hK e he
       exact cleanPeers_cons_of_extractBundleForgery_eq_none_auth S P k sk st.principals
-        st.spkBundles (badPeersAuth st) bundle hVP ⟨e, he, h1, h2, h3⟩ hClean hfg h_ec h_kem
-        hFresh hBad
-    · refine cleanPeers_cons_of_before S P k st.principals (badPeersAuth st) bundle.ikB
-        (fun p hp => ⟨hVP.1 p hp, fun hpk => hk ⟨p.2, by rw [← hpk]; exact hp⟩⟩) hClean hFresh
+        st.spkBundles (badPeersAuth st) bundle hVP ⟨e, he, h1, h2, h3⟩ hClean hfg h_ec h_kem hFresh hBad
+    · exact cleanPeers_cons_of_before S P k st.principals (badPeersAuth st) bundle.ikB
+        (fun p hp => ⟨hVP.1 p hp, fun hpk => hk ⟨p.2, hpk ▸ hp⟩⟩) hClean hFresh
+
+private theorem authSigGood1Key_step_of_nonInit {S : Setup} {P : Primitives} {k : ℕ} {sk : Bytes}
+    {q : AuthQuery S} {st : AuthState S} (hNe : ∀ u, q ≠ .initPrin u)
+    (hG : authSigGood1Key S P k sk st)
+    (hProv : ∀ x ∈ support ((pqxdhAuthWithProvImpl S P (checkBundleProvenanceExact P) q).run st),
+      authSigGood1Key S P k sk x.2) :
+    ∀ x ∈ support ((pqxdhAuthSigPreImpl1Key k (some sk) S P q).run st),
+      authSigGood1Key S P k sk x.2 := fun x hx => by
+  rcases mem_support_authSigPre1Key k (some sk) S P q st x hx with h | ⟨u, hu, _⟩ | ⟨_, hx'⟩
+  · exact h ▸ hG
+  · exact absurd hu (hNe u)
+  · exact hProv x hx'
 
 theorem authSigGood1Key_step_sendOPK (S : Setup) (P : Primitives) (k : ℕ) (sk : Bytes)
     (u : Fin S.N_id) (i : Fin S.N_send_opk) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
     (st : AuthState S) (hG : authSigGood1Key S P k sk st)
-    (hfg : extractBundleForgery P k (P.sigPkGen sk) st.principals st.spkBundles bundle none =
-      none) :
+    (hfg : extractBundleForgery P k (P.sigPkGen sk) st.principals st.spkBundles bundle none = none) :
     ∀ x ∈ support ((pqxdhAuthSigPreImpl1Key k (some sk) S P (.sendOPK u i bundle m0 m1)).run st),
-      authSigGood1Key S P k sk x.2 := by
-  intro x hx
-  rcases mem_support_authSigPre1Key k (some sk) S P _ st x hx with h | ⟨_, h, _⟩ | ⟨_, hx'⟩
-  · rw [h]; exact hG
-  · cases h
-  · exact authSigGood1Key_of_initPostAuth S P k sk bundle st x.2 hG hfg
+      authSigGood1Key S P k sk x.2 :=
+  authSigGood1Key_step_of_nonInit (fun _ h => by cases h) hG fun x hx' =>
+    authSigGood1Key_of_initPostAuth S P k sk bundle st x.2 hG hfg
       (pqxdhAuthWithProvImpl_exact_sendOPK_pres S P u i bundle m0 m1 st x hx')
 
 theorem authSigGood1Key_step_sendNoOPK (S : Setup) (P : Primitives) (k : ℕ) (sk : Bytes)
     (u : Fin S.N_id) (i : Fin S.N_send_no_opk) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
     (st : AuthState S) (hG : authSigGood1Key S P k sk st)
-    (hfg : extractBundleForgery P k (P.sigPkGen sk) st.principals st.spkBundles bundle none =
-      none) :
+    (hfg : extractBundleForgery P k (P.sigPkGen sk) st.principals st.spkBundles bundle none = none) :
     ∀ x ∈ support
         ((pqxdhAuthSigPreImpl1Key k (some sk) S P (.sendNoOPK u i bundle m0 m1)).run st),
-      authSigGood1Key S P k sk x.2 := by
-  intro x hx
-  rcases mem_support_authSigPre1Key k (some sk) S P _ st x hx with h | ⟨_, h, _⟩ | ⟨_, hx'⟩
-  · rw [h]; exact hG
-  · cases h
-  · exact authSigGood1Key_of_initPostAuth S P k sk bundle st x.2 hG hfg
+      authSigGood1Key S P k sk x.2 :=
+  authSigGood1Key_step_of_nonInit (fun _ h => by cases h) hG fun x hx' =>
+    authSigGood1Key_of_initPostAuth S P k sk bundle st x.2 hG hfg
       (pqxdhAuthWithProvImpl_exact_sendNoOPK_pres S P u i bundle m0 m1 st x hx')
-
-@[expose] def InitPostAuthB5 {S : Setup} (P : Primitives) (bundle : PreKeyBundleInput)
-    (st st' : AuthState S) : Prop :=
-  InitPostAuth P bundle st st' ∧
-  (badPeersAuth st' = badPeersAuth st ∨
-    (∃ kemCoins,
-      koskBundleOk P st.principals st.spkBundles st.opkEntries st.advKeys bundle = true ∧
-      (P.kemEncaps bundle.pqspkB kemCoins).isSome = true ∧
-      P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeEC bundle.spkB) bundle.spkSig =
-          true ∧
-      P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeKEM bundle.pqspkB) bundle.pqspkSig
-          = true))
-
-theorem initPostAuthB5_refl {S : Setup} (P : Primitives) (bundle : PreKeyBundleInput)
-    (st : AuthState S) : InitPostAuthB5 P bundle st st :=
-  ⟨initPostAuth_refl P bundle st, Or.inl rfl⟩
-
-theorem initPostAuthB5_cons_session_exact {S : Setup} (P : Primitives) (bundle : PreKeyBundleInput)
-    (st st' : AuthState S) (sess : AuthInitiatorEntry S) (kemCoins : Bytes)
-    (h_prin : st'.principals = st.principals) (h_spks : st'.spkBundles = st.spkBundles)
-    (h_sess : st'.sessions = sess :: st.sessions)
-    (h_peer : sess.peerIkPk = bundle.ikB)
-    (h_fresh : sess.fresh = (match findHonestPrincipal P st.principals bundle.ikB with
-     | some (_, pEntry) => !pEntry.corrupted
-     | none             => false))
-    (h_spk : sess.spkHonest =
-      (checkBundleProvenanceExact P st.principals st.spkBundles st.opkEntries bundle).1)
-    (h_pqspk : sess.pqspkHonest =
-      (checkBundleProvenanceExact P st.principals st.spkBundles st.opkEntries bundle).2.2)
-    (h_kosk : (!koskBundleOk P st.principals st.spkBundles st.opkEntries st.advKeys bundle) = false)
-    (h_kem : (P.kemEncaps bundle.pqspkB kemCoins).isSome = true)
-    (h_sig : (!(P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeEC bundle.spkB)
-      bundle.spkSig &&
-       P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeKEM bundle.pqspkB)
-         bundle.pqspkSig)) = false) :
-    InitPostAuthB5 P bundle st st' := by
-  refine ⟨initPostAuth_cons_session_exact P bundle st st' sess h_prin h_spks h_sess h_peer
-    h_fresh h_spk h_pqspk h_sig, ?_⟩
-  simp only [Bool.not_eq_false'] at h_kosk
-  simp only [Bool.not_eq_false', Bool.and_eq_true] at h_sig
-  exact Or.inr ⟨kemCoins, h_kosk, h_kem, h_sig.1, h_sig.2⟩
-
-theorem runAuthSendWithProv_exact_pres_b5 (S : Setup) (P : Primitives)
-    (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
-    (st : AuthState S) :
-    SatisfiesAt (InitPostAuthB5 P bundle st) st
-      (runAuthSendWithProv S P (checkBundleProvenanceExact P) sid u bundle m0 m1) := by
-  have h0 := initPostAuthB5_refl P bundle st
-  unfold runAuthSendWithProv
-  apply SatisfiesAt.get_bind
-  apply SatisfiesAt.ite_return _ _ _ _ h0; intro _
-  apply SatisfiesAt.ite_return _ _ _ _ h0; intro _
-  split
-  · apply SatisfiesAt.ite_return _ _ _ _ h0; intro _
-    apply SatisfiesAt.ite_return _ _ _ _ h0; intro h_kosk
-    apply SatisfiesAt.liftM_bind; intro _
-    apply SatisfiesAt.liftM_bind; intro kemCoins
-    apply SatisfiesAt.liftM_bind; intro _
-    apply SatisfiesAt.liftM_bind; intro _
-    apply SatisfiesAt.ite_return _ _ _ _ h0; intro h_sig
-    cases h_kem : P.kemEncaps bundle.pqspkB kemCoins with
-    | none => exact SatisfiesAt.pure _ _ _ h0
-    | some val =>
-      rcases val with ⟨ss, kemCt⟩
-      have h_kem_some : (P.kemEncaps bundle.pqspkB kemCoins).isSome = true := by simp [h_kem]
-      apply SatisfiesAt.liftM_bind; rintro ⟨drKey, roCache'⟩; dsimp only
-      apply SatisfiesAt.liftM_bind; rintro ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩; dsimp only
-      split
-      · rcases hprov : checkBundleProvenanceExact P st.principals st.spkBundles st.opkEntries
-            bundle with ⟨s1, o1, p1⟩
-        dsimp only
-        intro x hx
-        simp only [StateT.run_bind, StateT.run_set, pure_bind] at hx
-        split at hx <;>
-        · split at hx <;>
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx
-            subst hx
-            refine initPostAuthB5_cons_session_exact P bundle st _ _ kemCoins rfl rfl rfl rfl
-              (by first | rfl | simp only [*])
-              (by rw [hprov]) (by rw [hprov]) h_kosk h_kem_some h_sig
-      · exact SatisfiesAt.pure _ _ _ h0
-  · exact SatisfiesAt.pure _ _ _ h0
-
-theorem pqxdhAuthWithProvImpl_exact_sendOPK_pres_b5 (S : Setup) (P : Primitives)
-    (u : Fin S.N_id) (i : Fin S.N_send_opk) (b : PreKeyBundleInput) (m0 m1 : Bytes)
-    (st : AuthState S) :
-    SatisfiesAt (InitPostAuthB5 P b st) st
-      (pqxdhAuthWithProvImpl S P (checkBundleProvenanceExact P) (.sendOPK u i b m0 m1)) := by
-  unfold pqxdhAuthWithProvImpl; dsimp only
-  by_cases h : b.opkB?.isNone = true
-  · simp only [h, ↓reduceIte]; exact SatisfiesAt.pure _ _ _ (initPostAuthB5_refl P b st)
-  · simp only [h, Bool.false_eq_true, ↓reduceIte]
-    exact runAuthSendWithProv_exact_pres_b5 S P (.sendOPK u i) u b m0 m1 st
-
-theorem pqxdhAuthWithProvImpl_exact_sendNoOPK_pres_b5 (S : Setup) (P : Primitives)
-    (u : Fin S.N_id) (i : Fin S.N_send_no_opk) (b : PreKeyBundleInput) (m0 m1 : Bytes)
-    (st : AuthState S) :
-    SatisfiesAt (InitPostAuthB5 P b st) st
-      (pqxdhAuthWithProvImpl S P (checkBundleProvenanceExact P) (.sendNoOPK u i b m0 m1)) := by
-  unfold pqxdhAuthWithProvImpl; dsimp only
-  by_cases h : b.opkB?.isSome = true
-  · simp only [h, ↓reduceIte]; exact SatisfiesAt.pure _ _ _ (initPostAuthB5_refl P b st)
-  · simp only [h, Bool.false_eq_true, ↓reduceIte]
-    exact runAuthSendWithProv_exact_pres_b5 S P (.sendNoOPK u i) u b m0 m1 st
 
 theorem authSigGood1Key_of_initPostAuthB5 (S : Setup) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (k : ℕ) (sk : Bytes)
@@ -522,18 +422,15 @@ theorem authSigGood1Key_of_initPostAuthB5 (S : Setup) (P : Primitives)
     (hEc : (∀ kv ∈ st.principals, ∃ sk0, kv.2.ikAPk = P.x25519Base sk0) ∧
       (∀ kv ∈ st.spkBundles, ∃ sk0, kv.2.spkPk = P.x25519Base sk0) ∧
       (∀ kv ∈ st.advKeys, ∃ sk0, kv.2 = P.x25519Base sk0))
-    (hfg : extractBundleForgeryB5 P k (P.sigPkGen sk) st.principals st.spkBundles bundle none =
-      none)
+    (hfg : extractBundleForgeryB5 P k (P.sigPkGen sk) st.principals st.spkBundles bundle none = none)
     (hPost : InitPostAuthB5 P bundle st st') : authSigGood1Key S P k sk st' := by
   rcases hPost with ⟨hPost0, hbpEq | ⟨kemCoins, hKosk, hKem, hSig1, hSig2⟩⟩
   · rcases hG with ⟨hVP, hK, hClean⟩
     unfold authSigGood1Key; rw [hPost0.1, hbpEq]; exact ⟨hVP, hK, hClean⟩
-  · have hLen : bundleLengthsOk bundle = true :=
-      bundleLengthsOk_of_kosk_kem_sig hP st.principals st.spkBundles st.opkEntries st.advKeys
-        bundle kemCoins (resolveSigPk P st.principals bundle.ikB)
-        hEc.1 hEc.2.1 hEc.2.2 hKosk hKem hSig1 hSig2
-    unfold extractBundleForgeryB5 at hfg
-    simp only [hLen, ↓reduceIte] at hfg
+  · have hLen := bundleLengthsOk_of_kosk_kem_sig hP st.principals st.spkBundles st.opkEntries
+      st.advKeys bundle kemCoins (resolveSigPk P st.principals bundle.ikB)
+      hEc.1 hEc.2.1 hEc.2.2 hKosk hKem hSig1 hSig2
+    unfold extractBundleForgeryB5 at hfg; simp only [hLen, ↓reduceIte] at hfg
     exact authSigGood1Key_of_initPostAuth S P k sk bundle st st' hG hfg hPost0
 
 theorem authSigGood1Key_step_sendOPK_b5 (S : Setup) (P : Primitives)
@@ -543,15 +440,11 @@ theorem authSigGood1Key_step_sendOPK_b5 (S : Setup) (P : Primitives)
     (hEc : (∀ kv ∈ st.principals, ∃ sk0, kv.2.ikAPk = P.x25519Base sk0) ∧
       (∀ kv ∈ st.spkBundles, ∃ sk0, kv.2.spkPk = P.x25519Base sk0) ∧
       (∀ kv ∈ st.advKeys, ∃ sk0, kv.2 = P.x25519Base sk0))
-    (hfg : extractBundleForgeryB5 P k (P.sigPkGen sk) st.principals st.spkBundles bundle none =
-      none) :
+    (hfg : extractBundleForgeryB5 P k (P.sigPkGen sk) st.principals st.spkBundles bundle none = none) :
     ∀ x ∈ support ((pqxdhAuthSigPreImpl1Key k (some sk) S P (.sendOPK u i bundle m0 m1)).run st),
-      authSigGood1Key S P k sk x.2 := by
-  intro x hx
-  rcases mem_support_authSigPre1Key k (some sk) S P _ st x hx with h | ⟨_, h, _⟩ | ⟨_, hx'⟩
-  · rw [h]; exact hG
-  · cases h
-  · exact authSigGood1Key_of_initPostAuthB5 S P hP k sk bundle st x.2 hG hEc hfg
+      authSigGood1Key S P k sk x.2 :=
+  authSigGood1Key_step_of_nonInit (fun _ h => by cases h) hG fun x hx' =>
+    authSigGood1Key_of_initPostAuthB5 S P hP k sk bundle st x.2 hG hEc hfg
       (pqxdhAuthWithProvImpl_exact_sendOPK_pres_b5 S P u i bundle m0 m1 st x hx')
 
 theorem authSigGood1Key_step_sendNoOPK_b5 (S : Setup) (P : Primitives)
@@ -561,16 +454,12 @@ theorem authSigGood1Key_step_sendNoOPK_b5 (S : Setup) (P : Primitives)
     (hEc : (∀ kv ∈ st.principals, ∃ sk0, kv.2.ikAPk = P.x25519Base sk0) ∧
       (∀ kv ∈ st.spkBundles, ∃ sk0, kv.2.spkPk = P.x25519Base sk0) ∧
       (∀ kv ∈ st.advKeys, ∃ sk0, kv.2 = P.x25519Base sk0))
-    (hfg : extractBundleForgeryB5 P k (P.sigPkGen sk) st.principals st.spkBundles bundle none =
-      none) :
+    (hfg : extractBundleForgeryB5 P k (P.sigPkGen sk) st.principals st.spkBundles bundle none = none) :
     ∀ x ∈ support
         ((pqxdhAuthSigPreImpl1Key k (some sk) S P (.sendNoOPK u i bundle m0 m1)).run st),
-      authSigGood1Key S P k sk x.2 := by
-  intro x hx
-  rcases mem_support_authSigPre1Key k (some sk) S P _ st x hx with h | ⟨_, h, _⟩ | ⟨_, hx'⟩
-  · rw [h]; exact hG
-  · cases h
-  · exact authSigGood1Key_of_initPostAuthB5 S P hP k sk bundle st x.2 hG hEc hfg
+      authSigGood1Key S P k sk x.2 :=
+  authSigGood1Key_step_of_nonInit (fun _ h => by cases h) hG fun x hx' =>
+    authSigGood1Key_of_initPostAuthB5 S P hP k sk bundle st x.2 hG hEc hfg
       (pqxdhAuthWithProvImpl_exact_sendNoOPK_pres_b5 S P u i bundle m0 m1 st x hx')
 
 theorem bundleSignedMessages_mono_authSigPre1Key (S : Setup) (P : Primitives) (k : ℕ)
@@ -579,38 +468,27 @@ theorem bundleSignedMessages_mono_authSigPre1Key (S : Setup) (P : Primitives) (k
       ∀ m ∈ bundleSignedMessages k st.spkBundles, m ∈ bundleSignedMessages k x.2.spkBundles := by
   intro x hx m hm
   rcases mem_support_authSigPre1Key k optSk S P q st x hx with h | ⟨u, rfl, hx'⟩ | ⟨hq, hx'⟩
-  · rw [h]; exact hm
-  · rcases mem_support_fgPreAuthInitPrin1Key k optSk S P u st x hx' with h | ⟨_, _, _, h⟩
-    · rw [h]; exact hm
-    · rw [h]; exact hm
+  · exact h ▸ hm
+  · rcases mem_support_fgPreAuthInitPrin1Key k optSk S P u st x hx' with h | ⟨_, _, _, h⟩ <;> exact h ▸ hm
   · cases q with
-    | initPrin u => exact False.elim (hq u rfl)
+    | initPrin u => exact absurd rfl (hq u)
     | corruptIK u =>
-      rcases (authSigLens S).mem_support_realCorruptIK u st x hx' with ⟨_, h⟩ | ⟨_, _, _, h⟩
-      · rw [h]; exact hm
-      · rw [h]; exact hm
+      rcases (authSigLens S).mem_support_realCorruptIK u st x hx' with ⟨_, h⟩ | ⟨_, _, _, h⟩ <;> exact h ▸ hm
     | genSPK u j =>
       rcases (authSigLens S).mem_support_realGenSPK P u j st x hx' with h | ⟨_, _, _, bE, _, _, h⟩
-      · rw [h]; exact hm
-      · rw [h]
-        dsimp only [authSigLens]
+      · exact h ▸ hm
+      · rw [h]; dsimp only [authSigLens]
         by_cases hu : (u.val == k) = true
-        · have hu' : u.val = k := beq_iff_eq.mp hu
-          rw [hu', bundleSignedMessages_cons_eq]
+        · rw [beq_iff_eq.mp hu, bundleSignedMessages_cons_eq]
           exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hm)
-        · rw [bundleSignedMessages_cons_of_ne k u.val j.val bE _ (Bool.eq_false_iff.mpr hu)]
-          exact hm
+        · rw [bundleSignedMessages_cons_of_ne k u.val j.val bE _ (Bool.eq_false_iff.mpr hu)]; exact hm
     | sendOPK u i bnd m0 m1 =>
-      obtain ⟨_, hs, _⟩ := pqxdhAuthWithProvImpl_exact_sendOPK_pres S P u i bnd m0 m1 st x hx'
-      rw [hs]; exact hm
+      exact (pqxdhAuthWithProvImpl_exact_sendOPK_pres S P u i bnd m0 m1 st x hx').2.1 ▸ hm
     | sendNoOPK u i bnd m0 m1 =>
-      obtain ⟨_, hs, _⟩ := pqxdhAuthWithProvImpl_exact_sendNoOPK_pres S P u i bnd m0 m1 st x hx'
-      rw [hs]; exact hm
-    | genOPK _ _ _ | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ | roQuery _ | roRootQuery _ _
-    | revealDhSecrets | registerKey _ =>
-      obtain ⟨_, hs, _⟩ := pqxdhAuthWithProvImpl_other_pres3 S P _ _ st
+      exact (pqxdhAuthWithProvImpl_exact_sendNoOPK_pres S P u i bnd m0 m1 st x hx').2.1 ▸ hm
+    | _ =>
+      exact (pqxdhAuthWithProvImpl_other_pres3 S P _ _ st
         (fun _ h => by cases h) (fun _ h => by cases h) (fun _ _ h => by cases h)
-        (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h) x hx'
-      rw [hs]; exact hm
+        (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h) x hx').2.1 ▸ hm
 
 end Proofs.SignalPqxdh.Security

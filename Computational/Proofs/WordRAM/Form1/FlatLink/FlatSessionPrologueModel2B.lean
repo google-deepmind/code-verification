@@ -13,7 +13,7 @@ public import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueMod
 public import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel -- proof-setup: allow-public-import FlatModelSpec, FlatModelCtx, FlatModelMid, flatModelInitP0, flatModelMinCost, flatModelPrologue_adv, flatModelPrologue_coin appear in public signatures
 public import Computational.Proofs.WordRAM.Link.BankedChainLinkers -- proof-setup: allow-public-import SubSkel, SubMatchesSkel, capInrChal appear in public signatures
 public import Computational.Proofs.WordRAM.Link.BankedChainStages -- proof-setup: allow-public-import AdvSubWhere, AllGameQueriesShortWhere appear in public signatures
-public import Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardCore -- proof-setup: allow-public-import HybS0, hybAmbEnv_adv, hybCoinTopEnv, liftMPrimToHybS0 appear in public signatures
+public import Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat -- proof-setup: allow-public-import HybS0, hybAmbEnv_adv, hybCoinTopEnv, liftMPrimToHybS0 appear in public signatures
 import Computational.Proofs.WordRAM.Link.BankedChainExec
 import Computational.Proofs.WordRAM.Link.BankedChainLink
 import Computational.Proofs.WordRAM.Link.BankedChainStep
@@ -23,8 +23,6 @@ import Computational.Proofs.WordRAM.Link.RelocCallUnit2
 import Computational.Proofs.WordRAM.Link.TransducerCompose
 import Computational.Proofs.WordRAM.Link.TransducerLink2
 import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkAdvLoop
-import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkSessExec
-import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkSessPrim
 import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkStep
 
 /-!
@@ -104,24 +102,20 @@ open Computational.Proofs.WordRAM.Link.BankedChainStep (AmbEnv CoupPureQB IsSave
   IsSavedMemBelow foldSub_bind foldSub_pure isSavedBelow_ne_sys upGQSlot)
 open Computational.Proofs.WordRAM.Link.BankedChainStages (AdvSubWhere AllGameQueriesShortWhere
   shortAnsAt_of_pair_encode_append)
-open Computational.Proofs.WordRAM.Link.BankedChainLinkers (SubMatchesSkel SubSkel capInrChal
-  capInrChal_eq_self_of_isQueryBoundP)
-open Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardCore (HybS0 hybAmbEnv_adv
+open Computational.Proofs.WordRAM.Link.BankedChainLinkers (SubMatchesSkel SubSkel capInrChal)
+open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat (HybS0 hybAmbEnv_adv
   hybCoinTopEnv hybLiftMP_adv hybLiftMP_coin hybS0CapBudget liftMPrimToHybS0
   shortAnsAt_hybAdv_inl_inl_iff shortAnsAt_hybCoin_inl_iff)
 open Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight (compileAdvUnit_instrSum_le_shifted
   fAShift natFieldBits_add_le_small relocPhaseBitsTight relocTransducer2BitsTight)
-open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkAdvLoop (fAAdv_ne_capReg fAAdv_ne_sysReg
-  flatAdvLoop_exec_gen flatAdvQBridge_exec_pos_clean flatAdvQRet_disp_exec
+open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkAdvLoop (embFlatR1_val embFlatR2_val
+  fAAdv_ne_capReg fAAdv_ne_sysReg fAAdv_val flatAdvLoop_exec_gen flatAdvQBridge_exec_pos_clean
+  flatAdvQRet_disp_exec flatCtrl_val flatEvalRAMPhase_eq_runWithin flatRamLoad_props
+  fsp_isSavedAbove0_ne_fA_or_sys fsp_isSavedMemAbove0_not_lt4 fsp_mkGInv_frame
   progAt_advDisp_of_compileAdvUnit ramStepWithin_det_spec_change_fl ramStepWithin_halt_spec_change_fl
-  ramStepWithin_rand_spec_change_fl)
+  ramStepWithin_rand_spec_change_fl regHubCaller_val)
 open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkStep (capReg_val fA_val fR_val
   reg_ne_of_val reg_not_mem_of_val sysReg_val)
-open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkSessExec (embFlatR1_val embFlatR2_val
-  fAAdv_val flatCtrl_val fsp_isSavedAbove0_ne_fA_or_sys fsp_isSavedMemAbove0_not_lt4
-  fsp_mkGInv_frame regHubCaller_val)
-open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkSessPrim (flatEvalRAMPhase_eq_runWithin
-  flatRamLoad_props)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCore (FlatHybMPrimEnv
   RAMPhaseHaltsFlat embFlatR2 embFlatR2_injective embFlatR2_ne_fAAdv embFlatR2_ne_flatCtrl
   embFlatR2_ne_sys fAAdv fAAdv_injective fcAdvSaveOut fcAdvSaveQLen fcAdvSaveRet fcBank2 fcBit2
@@ -132,7 +126,7 @@ open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCore (FlatHy
   flatLoadBoolPairCode_progAllowed flatLoadBoolPairCode_progSmallC flatLoadFlipCode
   flatLoadFlipCode_exec flatLoadFlipCode_length flatLoadFlipCode_progAllowed
   flatLoadFlipCode_progSmallC flatRShift flatRShift_off_lt flatSlot flatSlot_end_le_four_bank
-  flatSlot_ge_three_bank isHubSavedReg_flatCtrl isSavedAbove_ne_embFlatR2 isSavedAbove_ne_flatCtrl
+  flatSlot_ge_three_bank isHubSavedReg_flatCtrl isSavedAbove_ne_flatCtrl
   not_isProtectedCapReg_embFlatR2 not_isProtectedCapReg_flatCtrl ramRunHaltsFlat
   ramRunHaltsFlat_counters_le ramRunHaltsFlat_mono regSmall_embFlatR2 regSmall_flatCtrl
   relocCallUnit2A
@@ -154,7 +148,7 @@ open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel (FlatM
   flatModelInitP0 flatModelMinCost flatModelMinCost_done_spec flatModelMinCost_paused_spec
   flatModelPrimStepCost flatModelProlLen flatModelPrologue flatModelPrologue_adv
   flatModelPrologue_coin flatModelRemTime flatModelSessStepCost flatModelStage1Loop
-  flatModelStage1Raw flatR2QBufOK ramRunHaltsFlat_with_dataFits ramStepWithin_det_spec_change
+  flatModelStage1Raw flatR2QBufOK isSavedAbove_ne_embFlatR2 ramRunHaltsFlat_with_dataFits ramStepWithin_det_spec_change
   ramStepWithin_halt_spec_change ramStepWithin_rand_spec_change relocCallUnit2A_progAllowed_bounded)
 
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel2A (FlatR2Stage2Env

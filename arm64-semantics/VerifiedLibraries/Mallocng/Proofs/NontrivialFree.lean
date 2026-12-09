@@ -19,7 +19,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Pure Bitfield & Non-All-Free Group Lemmas -/
 
@@ -229,7 +229,7 @@ theorem step_nontrivialFree_entry {vg : VaGranularity} {onExit : ProcessOutcome 
   have hrb0_eta : rb0 = { etaRegs rb0 with x0 := g.metaAddr } := by
     have hx0' : rb0.x0 = g.metaAddr := hx0
     dsimp only [etaRegs]
-    conv => lhs; rw [MachineRegs.eta_eq rb0, hx0', Carbon.SimdRegs.eta_eq rb0.simd]
+    conv => lhs; rw [MachineRegs.eta_eq rb0, hx0', AtomSep.SimdRegs.eta_eq rb0.simd]
   rw [← BitVec.add_zero (pl.atomAddr nontrivial_freeAtom.id), hstack_in, hsp_g,
       show st.groups[gPos]'hvac.1 = g from rfl, hg_sep, hrb0_eta]
   dsimp only [etaRegs, spSub]
@@ -291,7 +291,7 @@ theorem step_nontrivialFree_entry {vg : VaGranularity} {onExit : ProcessOutcome 
       simpa using hall_br
     refine reaches_with_regs_u ?_; intro rb1
     have hcs1 : NontrivialFreeCalleeSaved rb0 rb1 :=
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, (Carbon.SimdRegs.eta_eq rb0.simd).symm⟩
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, (AtomSep.SimdRegs.eta_eq rb0.simd).symm⟩
     refine Reaches.mono_pre (by sep_frame) (Reaches.mono_pre (hrefold_entry rb1) ?_)
     exact nontrivialFree_allfree_68 hpl hcode hsc_ro hsp_al hsp_bound hcs1 hvac hall
       hsc0_st hlast0_st hsc48_stride_st
@@ -309,7 +309,7 @@ theorem step_nontrivialFree_entry {vg : VaGranularity} {onExit : ProcessOutcome 
         intro hz; simp [hz] at hcbnz
       refine reaches_with_regs_u ?_; intro rb1
       have hcs1 : NontrivialFreeCalleeSaved rb0 rb1 :=
-        ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, (Carbon.SimdRegs.eta_eq rb0.simd).symm⟩
+        ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, (AtomSep.SimdRegs.eta_eq rb0.simd).symm⟩
       refine Reaches.mono_pre (by sep_frame) (Reaches.mono_pre (hrefold_entry rb1) ?_)
       exact nontrivialFreeRec_llsc_474 hcode hsp_al hsp_bound hcs1 hvac hlast0_st
         ⟨hsc48, hstride, hin_ring_fn hnz⟩ (Or.inl hnall) rfl rfl
@@ -332,7 +332,7 @@ theorem step_nontrivialFree_entry {vg : VaGranularity} {onExit : ProcessOutcome 
       · -- `0x58: b.le 0x424` taken!
         refine reaches_with_regs_u ?_; intro rb1
         have hcs1 : NontrivialFreeCalleeSaved rb0 rb1 :=
-          ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, (Carbon.SimdRegs.eta_eq rb0.simd).symm⟩
+          ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, (AtomSep.SimdRegs.eta_eq rb0.simd).symm⟩
         refine Reaches.mono_pre (by sep_frame) (Reaches.mono_pre (hrefold_entry rb1) ?_)
         exact nontrivialFreeRec_queue_424 hpl hcode hsp_al hsp_bound hcs1 hvac hlast0_st
           hnall hsc48 hstride hav0 hfm0 rfl rfl rfl

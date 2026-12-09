@@ -38,7 +38,7 @@ open CryptoGames.LibsignalSession (Crypto GhostState)
 open CryptoGames.Ratchet (extractPRF rootPRNG)
 open CryptoGames.Ratchet.LibsignalInst (Salt32 lChainPRG lMultiWireRedOfIds lSaltPRF32 lWire)
 open CryptoGames.Ratchet.LibsignalSim (rootKdfAsPrg)
-open CryptoVerification.E2E (composedSpec modelAdvRun)
+open CryptoVerification.E2E (ModelHonestSendCoins SMHonestSendCoins composedSpec modelAdvRun)
 open CryptoVerification.E2E.Abstract (BhGA CkaGA CompositionOverhead CompositionScenario InSecChainPrg InSecCka InSecGapDhMPrim InSecGapSigMPrim InSecKemShCrMPrim ModelPrimBundle ModelSecureAt MultiSessionQueryProfile MultiSlotWireGA PrngGA PtPrfGA SaltPrfGA SessAdvA SessGA SessInSecValues SessMPrimOracleAdvRAMWithin SessMPrimPrgAdvRAMWithin SessOracleAdvRAMWithin SessPrgAdvRAMWithin SessPrimBundle SessionOverhead SessionQueryProfile SessionScenario SessionSecureAt ckaAnsBudget evalSessInSecs evalSessMPrimInSecs fig8AuthScalarBound fig8PrivScalarBound fsAuthSlotScalarBound fsPrivScalarBound fsQA hiddenSaltScalarBound multiSlotWireAnsBudget pqxdhKeyIndMPrimInSecBoundδ prngAnsBudget ptPrfAnsBudget saltPrfAnsBudget sessionAbstractBound)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.LibsignalSession (fsSlotCount)
@@ -48,7 +48,7 @@ open MainSecurity.Complexity.HeadlineConcrete (modelChainPrgMPrimClaim modelCkaM
 open MainSecurity.RAMBound (ramWireMax)
 open SignalPqxdh (AeadIndCpa AeadIndCpaAdv AuthAdversary BoundedAdv GapDhWithSign GapDhWithSignAdv GapSigEufCma GapSigEufCmaAdv KemShCr KemShCrAdv KeyIndAdversary PrfChainKey PrfCkAdv PrfHmac PrfHmacAdv PrfMsgKeys PrfMsgKeysAdv Primitives QueryBudget Setup activeDhCount activeIdCount activeOpkCount activeSendCount activeSendOpkCount activeSpkCount authSpec keyIndSpec pqxdhAuthBound pqxdhKeyIndBound pqxdhKeyIndBoundActive rootKdfRoTerm)
 open SignalPqxdh.Hndl (HkdfPrf HkdfPrfAdv HkdfPrfNativeRAMWithin InSecHkdfPrf InSecKemIndCca KemIndCca KemIndCcaAdv KemIndCcaNativeRAMWithin hndlHkdfPrfQueryBudget hndlKemDecQueryBudget hndlKeyIndAnsBudget)
-open SignalPqxdh.Security (authGdhQueryBudget gdhPrimQueryBudget gdhQueryBudget kemDecapsFailureTerm pqxdhAuthAdvantageBoundδ pqxdhKeyIndAdvantageBoundActiveδ primQueryBudget)
+open SignalPqxdh.Security (authGdhQueryBudget gdhPrimQueryBudget gdhQueryBudget kemDecapsFailureTerm kemDecapsFailureTermActive pqxdhAuthAdvantageBoundδ pqxdhKeyIndAdvantageBoundActiveδ primQueryBudget)
 open SignalPqxdh.Security.Abstract (AeadCpaNativeRAMWithin GapDhNativeRAMWithin GapSigNativeRAMWithin InSecAeadCpa InSecGapDh InSecGapSig InSecKemShCr InSecPrfCk InSecPrfHmac InSecPrfMsgKeys KemShCrNativeRAMWithin PqxdhAuth1KeyOverhead PqxdhAuth1KeySecureAt PqxdhHndlKeyIndSecureAt PqxdhHndlOverhead PqxdhScenario PrfCkNativeRAMWithin PrfHmacNativeRAMWithin PrfMsgKeysNativeRAMWithin pqxdhAuthMachineReq pqxdhAuthOverhead pqxdhHndlKeyIndAdvantageBoundActiveδ pqxdhHndlKeyIndBoundActive pqxdhHndlKeyIndBoundδ pqxdhHndlMachineReq pqxdhHndlOverhead)
 
 namespace Computational.Proofs.WordRAM.Abstract.HeadlineConcreteProofs
@@ -785,7 +785,7 @@ end SessionConcreteAssumptions
 
 /-- **Lemma 2 forward concrete `(t, ε) → (t', ε')` security theorem (`SessionSecure`):**
 if all 8 standalone Session primitive `(t, ε)` assumptions hold at `(T_H, D_H, primCap)` and
-`assump.totalBound sc qp + 2 * sc.kemFailProb A ≤ epsTarget`, then `sc.advantage A ≤ epsTarget`. -/
+`assump.totalBound sc qp + sc.spqrKemFailTerm qp ≤ epsTarget`, then `sc.advantage A ≤ epsTarget`. -/
 theorem session_concrete_secure {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] {advice : SessionAdvice} {ℓ : ℕ}
     (hSec : SessionSecureAt (Pt := Pt) advice ℓ)
@@ -793,19 +793,20 @@ theorem session_concrete_secure {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleab
     (res : AdmissibleBudget (sc.machineReq qp))
     (A : SessAdvA ℓ)
     (hQ : CryptoGames.SM.MakesAtMostQueries A qp.q)
+    (hHC : SMHonestSendCoins A)
     (hRAM : res.RealizesBudget (SessGA ℓ) sc.gameAnsBudget qp.q A)
     (assump : SessionConcreteAssumptions)
     {epsTarget : ℝ≥0∞}
     (hHolds : assump.Holds sc qp res.w (sc.overhead advice qp res))
-    (hBudget : assump.totalBound sc qp + 2 * sc.kemFailProb A ≤ epsTarget) :
+    (hBudget : assump.totalBound sc qp + sc.spqrKemFailTerm qp ≤ epsTarget) :
     sc.advantage A ≤ epsTarget := by
-  have hLe := hSec sc qp res A hQ hRAM
+  have hLe := hSec sc qp res A hQ hHC hRAM
   have hBound := assump.sessionBound_le_of_holds advice sc qp res hHolds
-  exact hLe.trans ((add_le_add_left hBound (2 * sc.kemFailProb A)).trans hBudget)
+  exact hLe.trans ((add_le_add_left hBound (sc.spqrKemFailTerm qp)).trans hBudget)
 
 /-- **Lemma 2 contrapositive refutation theorem (`SessionSecure`):**
 any admissible Word-RAM single-session adversary `A` strictly beating `epsTarget` (where
-`assump.totalBound sc qp + 2 * sc.kemFailProb A ≤ epsTarget`) witnesses an explicit admissible
+`assump.totalBound sc qp + sc.spqrKemFailTerm qp ≤ epsTarget`) witnesses an explicit admissible
 Word-RAM adversary breaking at least one of the 8 standalone Session primitives beyond its claimed
 `ε_i`. -/
 theorem session_attack_breaks_assumption {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -815,17 +816,18 @@ theorem session_attack_breaks_assumption {Pt : Type} [DecidableEq Pt] [Zero Pt] 
     (res : AdmissibleBudget (sc.machineReq qp))
     (A : SessAdvA ℓ)
     (hQ : CryptoGames.SM.MakesAtMostQueries A qp.q)
+    (hHC : SMHonestSendCoins A)
     (hRAM : res.RealizesBudget (SessGA ℓ) sc.gameAnsBudget qp.q A)
     (assump : SessionConcreteAssumptions)
     {epsTarget : ℝ≥0∞}
-    (hBudget : assump.totalBound sc qp + 2 * sc.kemFailProb A ≤ epsTarget)
+    (hBudget : assump.totalBound sc qp + sc.spqrKemFailTerm qp ≤ epsTarget)
     (hAttack : epsTarget < sc.advantage A) :
     assump.AnyBroken sc qp res.w (sc.overhead advice qp res) := by
   by_contra hNoBreak
   have hHolds : assump.Holds sc qp res.w (sc.overhead advice qp res) :=
     (assump.not_anyBroken_iff_holds sc qp res.w (sc.overhead advice qp res)).mp hNoBreak
   exact not_lt_of_ge
-    (session_concrete_secure hSec sc qp res A hQ hRAM assump hHolds hBudget) hAttack
+    (session_concrete_secure hSec sc qp res A hQ hHC hRAM assump hHolds hBudget) hAttack
 
 
 /-! ## 3. Lemma 3 — Multi-Session Composed Model (`ModelSecure`, Clauses 1 & 2) -/
@@ -907,7 +909,7 @@ end ModelMPrimClaims
   let n_dh := activeDhCount S q_on
   ((n_dh * (n_dh - 1) + n_send * (n_send - 1) : ℕ) : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 251 +
     ((n_spk * (n_spk - 1) : ℕ) : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 256 +
-    kemDecapsFailureTerm S δ
+    kemDecapsFailureTermActive S q_on δ
 
 private theorem keyIndBoundActiveδ_eq_weighted
     (S : Setup) (q_on : ℕ) (δ eSig eKem eDh : ℝ≥0∞) :
@@ -1109,7 +1111,7 @@ end ModelSessionMPrimAssumptions
 /-- **Lemma 3 Clause 1 (standard model) forward concrete `(t, ε) → (t', ε')` theorem:**
 with zero random-oracle heuristic, if the protocol-level real-HKDF `KeyInd` `MPrim` claim
 (`epsKeyIndReal`) and all `qStart` session primitive claims (`sessAssump`) hold, and
-`2 * epsKeyIndReal + (sessAssump.boundSum sc qp + 2 * sc.kemFailProb A) ≤ epsTarget`, then
+`2 * epsKeyIndReal + (sessAssump.boundSum sc qp + sc.spqrKemFailTerm qp) ≤ epsTarget`, then
 `sc.composedAdvantage A ≤ epsTarget`. -/
 theorem model_concrete_secure_clause1 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] {advice : CompositionAdvice} {S : Setup} {ℓ : ℕ}
@@ -1118,6 +1120,7 @@ theorem model_concrete_secure_clause1 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sa
     (res : AdmissibleBudget (sc.machineReq advice qp))
     (A : OracleComp (composedSpec S ℓ (GhostState CryptoVerification.E2E.Bytes)) Bool)
     (hBnd : qp.BoundsModel A)
+    (hHC : ModelHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhGA S ℓ) sc.gameAnsBudget qp.qTot (modelAdvRun A))
     {epsKeyIndReal epsTarget : ℝ≥0∞}
     (sessAssump : ModelSessionMPrimAssumptions)
@@ -1127,16 +1130,16 @@ theorem model_concrete_secure_clause1 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sa
         ov.T_ki ov.D_B (qp.b_ki S) ov.cAdvK epsKeyIndReal).Holds)
     (hSess : sessAssump.Holds sc qp res.w (sc.overhead advice qp res))
     (hBudget :
-      2 * epsKeyIndReal + (sessAssump.boundSum sc qp + 2 * sc.kemFailProb A) ≤ epsTarget) :
+      2 * epsKeyIndReal + (sessAssump.boundSum sc qp + sc.spqrKemFailTerm qp) ≤ epsTarget) :
     sc.composedAdvantage A ≤ epsTarget := by
-  have hTC := hSec sc qp res A hBnd hRAM
+  have hTC := hSec sc qp res A hBnd hHC hRAM
   have h1 : 2 * (sc.overhead advice qp res).inSecKeyIndReal ≤ 2 * epsKeyIndReal :=
     mul_le_mul_right hKeyInd 2
   have h2 : (sc.overhead advice qp res).sessionBoundSum ≤ sessAssump.boundSum sc qp :=
     sessAssump.sessionBoundSum_le_of_holds advice sc qp res hSess
   have hCommon :
-      (sc.overhead advice qp res).sessionBoundSum + 2 * sc.kemFailProb A ≤
-        sessAssump.boundSum sc qp + 2 * sc.kemFailProb A :=
+      (sc.overhead advice qp res).sessionBoundSum + sc.spqrKemFailTerm qp ≤
+        sessAssump.boundSum sc qp + sc.spqrKemFailTerm qp :=
     add_le_add_left h2 _
   exact hTC.standardModel.trans ((add_le_add h1 hCommon).trans hBudget)
 
@@ -1152,11 +1155,12 @@ theorem model_attack_breaks_clause1 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samp
     (res : AdmissibleBudget (sc.machineReq advice qp))
     (A : OracleComp (composedSpec S ℓ (GhostState CryptoVerification.E2E.Bytes)) Bool)
     (hBnd : qp.BoundsModel A)
+    (hHC : ModelHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhGA S ℓ) sc.gameAnsBudget qp.qTot (modelAdvRun A))
     {epsKeyIndReal epsTarget : ℝ≥0∞}
     (sessAssump : ModelSessionMPrimAssumptions)
     (hBudget :
-      2 * epsKeyIndReal + (sessAssump.boundSum sc qp + 2 * sc.kemFailProb A) ≤ epsTarget)
+      2 * epsKeyIndReal + (sessAssump.boundSum sc qp + sc.spqrKemFailTerm qp) ≤ epsTarget)
     (hAttack : epsTarget < sc.composedAdvantage A) :
     let ov := sc.overhead advice qp res
     (modelKeyIndRealMPrimClaim ℓ Pt S sc.primBundle res.w res.n
@@ -1172,7 +1176,7 @@ theorem model_attack_breaks_clause1 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samp
     (sessAssump.not_anyBroken_iff_holds sc qp res.w (sc.overhead advice qp res)).mp
       fun hB => hNoBreak (Or.inr hB)
   exact not_lt_of_ge
-    (model_concrete_secure_clause1 hSec sc qp res A hBnd hRAM sessAssump hKeyInd hSess hBudget)
+    (model_concrete_secure_clause1 hSec sc qp res A hBnd hHC hRAM sessAssump hKeyInd hSess hBudget)
     hAttack
 
 /-- **Lemma 3 Clause 2 (shared lazy RO, `DEV-CLI16`) forward concrete `(t, ε) → (t', ε')`
@@ -1187,6 +1191,7 @@ theorem model_concrete_secure_clause2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sa
     (hWire : res.n ≤ ramWireMax)
     (A : OracleComp (composedSpec S ℓ (GhostState CryptoVerification.E2E.Bytes)) Bool)
     (hBnd : qp.BoundsModel A)
+    (hHC : ModelHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhGA S ℓ) sc.gameAnsBudget qp.qTot (modelAdvRun A))
     {ε_ro epsTarget : ℝ≥0∞}
     (pqAssump : ModelPqxdhMPrimAssumptions)
@@ -1196,10 +1201,10 @@ theorem model_concrete_secure_clause2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sa
     (hSess : sessAssump.Holds sc qp res.w (sc.overhead advice qp res))
     (hBudget :
       2 * (pqAssump.totalBound sc qp + ε_ro) +
-        (sessAssump.boundSum sc qp + 2 * sc.kemFailProb A) ≤ epsTarget) :
+        (sessAssump.boundSum sc qp + sc.spqrKemFailTerm qp) ≤ epsTarget) :
     sc.composedAdvantage A ≤ epsTarget := by
   let ov := sc.overhead advice qp res
-  have hTC := hSec sc qp res A hBnd hRAM
+  have hTC := hSec sc qp res A hBnd hHC hRAM
   have hPqLe : ov.pqxdhPrimBound ≤ pqAssump.totalBound sc qp := by
     rw [← pqAssump.weightedInSecSum_add_stat advice sc qp res,
       ← pqAssump.weightedEpsSum_add_stat sc qp res.w ov]
@@ -1216,8 +1221,8 @@ theorem model_concrete_secure_clause2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sa
   have h2 : ov.sessionBoundSum ≤ sessAssump.boundSum sc qp :=
     sessAssump.sessionBoundSum_le_of_holds advice sc qp res hSess
   have hCommon :
-      ov.sessionBoundSum + 2 * sc.kemFailProb A ≤
-        sessAssump.boundSum sc qp + 2 * sc.kemFailProb A :=
+      ov.sessionBoundSum + sc.spqrKemFailTerm qp ≤
+        sessAssump.boundSum sc qp + sc.spqrKemFailTerm qp :=
     add_le_add_left h2 _
   exact (hTC.underSharedRo hWire ε_ro hRoSound).trans ((add_le_add h1 hCommon).trans hBudget)
 
@@ -1235,13 +1240,14 @@ theorem model_attack_breaks_clause2_or_roSound {Pt : Type} [DecidableEq Pt] [Zer
     (hWire : res.n ≤ ramWireMax)
     (A : OracleComp (composedSpec S ℓ (GhostState CryptoVerification.E2E.Bytes)) Bool)
     (hBnd : qp.BoundsModel A)
+    (hHC : ModelHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhGA S ℓ) sc.gameAnsBudget qp.qTot (modelAdvRun A))
     {ε_ro epsTarget : ℝ≥0∞}
     (pqAssump : ModelPqxdhMPrimAssumptions)
     (sessAssump : ModelSessionMPrimAssumptions)
     (hBudget :
       2 * (pqAssump.totalBound sc qp + ε_ro) +
-        (sessAssump.boundSum sc qp + 2 * sc.kemFailProb A) ≤ epsTarget)
+        (sessAssump.boundSum sc qp + sc.spqrKemFailTerm qp) ≤ epsTarget)
     (hAttack : epsTarget < sc.composedAdvantage A) :
     let ov := sc.overhead advice qp res
     ¬ ov.sharedRoSound ε_ro ∨
@@ -1261,7 +1267,7 @@ theorem model_attack_breaks_clause2_or_roSound {Pt : Type} [DecidableEq Pt] [Zer
     (sessAssump.not_anyBroken_iff_holds sc qp res.w (sc.overhead advice qp res)).mp
       fun hB => hNoBreak (Or.inr (Or.inr hB))
   exact not_lt_of_ge
-    (model_concrete_secure_clause2 hSec sc qp res hWire A hBnd hRAM pqAssump sessAssump
+    (model_concrete_secure_clause2 hSec sc qp res hWire A hBnd hHC hRAM pqAssump sessAssump
       hRoSound hPq hSess hBudget)
     hAttack
 
@@ -1278,6 +1284,7 @@ theorem model_attack_breaks_clause2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samp
     (hWire : res.n ≤ ramWireMax)
     (A : OracleComp (composedSpec S ℓ (GhostState CryptoVerification.E2E.Bytes)) Bool)
     (hBnd : qp.BoundsModel A)
+    (hHC : ModelHonestSendCoins A)
     (hRAM : res.RealizesBudget (BhGA S ℓ) sc.gameAnsBudget qp.qTot (modelAdvRun A))
     {ε_ro epsTarget : ℝ≥0∞}
     (pqAssump : ModelPqxdhMPrimAssumptions)
@@ -1285,11 +1292,11 @@ theorem model_attack_breaks_clause2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samp
     (hRoSound : (sc.overhead advice qp res).sharedRoSound ε_ro)
     (hBudget :
       2 * (pqAssump.totalBound sc qp + ε_ro) +
-        (sessAssump.boundSum sc qp + 2 * sc.kemFailProb A) ≤ epsTarget)
+        (sessAssump.boundSum sc qp + sc.spqrKemFailTerm qp) ≤ epsTarget)
     (hAttack : epsTarget < sc.composedAdvantage A) :
     let ov := sc.overhead advice qp res
     pqAssump.AnyBroken sc qp res.w ov ∨ sessAssump.AnyBroken sc qp res.w ov := by
-  rcases model_attack_breaks_clause2_or_roSound hSec sc qp res hWire A hBnd hRAM
+  rcases model_attack_breaks_clause2_or_roSound hSec sc qp res hWire A hBnd hHC hRAM
       pqAssump sessAssump hBudget hAttack with hNotRo | hRest
   · exact (hNotRo hRoSound).elim
   · exact hRest

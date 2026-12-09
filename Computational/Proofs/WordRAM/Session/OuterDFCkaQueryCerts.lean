@@ -15,7 +15,6 @@ public import Computational.Proofs.WordRAM.Session.KitDFSimBridge  -- proof-setu
 public import Computational.Proofs.WordRAM.Session.OuterDFReachWFOps  -- proof-setup: allow-public-import RedOps witness names appear in clamped wrappers
 public import Computational.Proofs.WordRAM.Session.OuterDFSimResidualInst  -- proof-setup: allow-public-import outerDFQinOf and DFPkgCka appear in exported signatures
 import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
-import Computational.Proofs.WordRAM.Session.OuterDFSimHooks
 
 /-!
 # `ckaPureAuxBundle` query/sampler certs and clamped `DFSimPkg` wrappers (`#54` & `#57`)
@@ -32,14 +31,8 @@ query codes `qc`, answer-cap `cap : ℕ`, and per-phase budgets `(xI, xS, xF)`:
   `ChallSimDFQueryCerts.sessOK_callQueryVar`, plus **tight `sLayPtK`-exact** `XQ + 6` bounds
   (`343 * cap` for `.send`/`.sendBad`/`.chall`, `38 * cap` for `.receive`, **`369 * cap`** for
   `.corr`).
-* **§3. Generic `CKASamp` sampler `SessOK` bounds** for `ckaSampMacro` (`bit`, `kr`, `kc`,
-  `ccoins`, `k`, `i`).
-* **§4. Exact `Fig8Budget` / `Fig8LoopBudget` derivation** from `hWin : RAMWordWindow w` for
-  concrete `K, N` (covering `ckaOpMacro_aOk_all`).
-* **§5. Clamped `v1SessionRedsHaltedClamped` `DFSimPkg` reducers** (`B_cka2`, `B_cka3`, `B_cka_u`):
-  discharges `clampDFRed`, `dummyFig8SmDFRed_dfSimPkg`, `guardRed` (`ℓ < 10^6`), `RedOps`, and
-  `hQinVal`, reducing each `SESS-ODF-4`/`SESS-ODF-7` family to a single `KitSessTriple` on the
-  inner unguarded `compilePureAuxRed (ckaPureAuxBundle …) (ckaDFToFig8Adapters …) P`.
+* **§3. Per-tag `ckaPureAuxBundle.queryMacro` call-site certificates**.
+* **§5. Clamped `v1SessionRedsHaltedClamped` `DFSimPkg` reducers** (`B_cka2`, `B_cka3`).
 -/
 
 public section
@@ -47,35 +40,28 @@ public section
 set_option autoImplicit false
 
 open OracleComp OracleSpec
-open CryptoGames (Party)
 open CryptoGames.CKA (DHFun)
 open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
 open CryptoGames.CBC (Plain)
 open CryptoGames.FSAEAD (RatchetSenderState RatchetReceiverState)
 open CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart LibsignalCiphertextWithSalt32)
-open CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C)
 open CryptoVerification.E2E (Bytes idsOf v1SessionRedsHaltedClamped v1SessionRedsHaltedClamped_eq
   v1SessionRedsHaltedRaw_eq v1SessionRedsPaper)
 open CryptoVerification.E2E.RAM (CkaG Fig8DFG sessionRAMTimeMax)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open MainSecurity (BitCodec Fits LawfulBitCodec RAMMacros RAMWidthOK RAMWordWindow)
-open ReductionDsl (AtomicUnifBase BV256 CKATag Comp CostedReduction Env Expr Iface IdKey PtT Ty
-  UniformSamplerTag atomicFig8Ops atomicSessionOps atomicSig ckaStT ckaTargetIface fig8SmCodecDF)
+open MainSecurity (BitCodec Fits RAMWidthOK RAMWordWindow)
+open ReductionDsl (BV256 CKATag Comp IdKey PtT Ty atomicFig8Ops atomicSessionOps atomicSig
+  ckaTargetIface fig8SmCodecDF)
 open SessionPrim (sessPrimSpec)
-open _root_.CryptoGames.SM (admissibleLastLeakGuesses)
 
 namespace Computational.Proofs.WordRAM.Session.OuterDFCkaQueryCerts
 
-open Computational.Proofs.ReductionDsl.MacroLift (auxVar callMacroAux guardRed guardRed_pos
-  mapCtx mapTy)
+open Computational.Proofs.ReductionDsl.MacroLift (callMacroAux guardRed_pos)
 open Computational.Proofs.ReductionDsl.PureAuxMacroLift (compilePureAuxRed)
-open Computational.Proofs.SessionCostedFig8.Bundles (ckaDFToFig8Adapters ckaPureAuxBundle
-  compileCkaDFAtomic)
+open Computational.Proofs.SessionCostedFig8.Bundles (ckaDFToFig8Adapters ckaPureAuxBundle)
 open Computational.Proofs.SessionCostedFig8.DFProgBoundsPaper (redCKAAuthDFCasePaperAtomicProg)
-open Computational.Proofs.SessionCostedFig8.DFProgBucketBounds (redCKAAuthDFPaperBucketAtomicProg)
 open Computational.Proofs.SessionCostedHalt (clampSessionCostedReductionFamily_of_gt
-  clampSessionCostedReductionFamily_of_le clampSessionCostedReductions dummyFig8SmDFRed)
-open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (RedOps)
+  clampSessionCostedReductionFamily_of_le clampSessionCostedReductions)
 open Computational.Proofs.WordRAM.Compile.DynSites (SiteD)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
 open Computational.Proofs.WordRAM.Compile.GsuppFiniteA (GsuppFiniteAll)
@@ -93,14 +79,11 @@ open Computational.Proofs.WordRAM.Native.SessQuerySer (ckaChalPrefix ckaChalSer
   ckaChalSer_bits_inr ckaDom_tyFlat encode_boolToParty flatTimeConst prefixedFlatSer
   prefixedFlatSer_time_le regQ_ge13)
 open Computational.Proofs.WordRAM.Session.ChallSimDFQueryCerts (sessOK_callQueryVar)
-open Computational.Proofs.WordRAM.Session.Fig8AstOps (cka_gsuppFiniteAll sessDynKit)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (sessBaseIface sessReSampFn withAtomicSmp)
-open Computational.Proofs.WordRAM.Session.Fig8ExtCode (sessWireAnsA)
-open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl)
-open Computational.Proofs.WordRAM.Session.Fig8OpCerts (Fig8Budget Fig8LoopBudget)
+open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK)
 open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (Fig8DFRMatch)
 open Computational.Proofs.WordRAM.Session.Fig8TightCodecs (ckaSessQueryCode_tight)
-open Computational.Proofs.WordRAM.Session.Fig8WireBij (ckaToQ ckaWireBij)
+open Computational.Proofs.WordRAM.Session.Fig8WireBij (ckaToQ)
 open Computational.Proofs.WordRAM.Session.KitDFSimBridge (DFSimPkg.of_kitTripleEx)
 open Computational.Proofs.WordRAM.Session.LiftReC (liftReC)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
@@ -108,11 +91,10 @@ open Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift (DFSimPkg Fig8
   clampDFRed_dfSimPkg dummyFig8SmDFRed_dfSimPkg layK_sLayPt_eq sLayPtK
   valFitsW_qenc_of_natFieldsFit_and_fits)
 open Computational.Proofs.WordRAM.Session.OuterDFReachWFOps
-  (v1SessionRedsHaltedClamped_B_cka_redOps v1SessionRedsHaltedClamped_B_cka_u_redOps)
+  (v1SessionRedsHaltedClamped_B_cka_redOps)
 open Computational.Proofs.WordRAM.Session.OuterDFSimResidualInst (outerDFQinOf outerDFQinOf_hQin
   outerDF_qMaxFit)
-open Computational.Proofs.WordRAM.Session.SessKitSOK (KitSessTriple kitDummyHandle_fig8SmDF
-  kitSessTriple_guardRed)
+open Computational.Proofs.WordRAM.Session.SessKitSOK (KitSessTriple)
 open Computational.Proofs.WordRAM.Session.SessLiftSOK (ofCapAndNat)
 
 /-! ## §1. Exact `CKATag` `ValFitsW` and `Sat (ofCapAndNat K N)` -/
@@ -127,53 +109,41 @@ theorem aEnc_bv256_len (x : BitVec 256) : (aEnc ℓ Pt .bv256 x).length = 256 :=
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cka_cod_valFitsW (hw : 64 ≤ w) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (g : CKATag)
     (y : ((ckaTargetIface ℓ Pt).cod g).denote) : ValFitsW w (aEnc ℓ Pt) ((ckaTargetIface ℓ Pt).cod g) y := by
-  have hpow : 512 < 2 ^ w := lt_of_lt_of_le (by norm_num : 512 < 2 ^ 64) (Nat.pow_le_pow_right (by decide) hw)
+  have hpow : 512 < 2 ^ w := lt_of_lt_of_le (by decide : 512 < 2 ^ 64) (Nat.pow_le_pow_right (by decide) hw)
   have hPtF : ∀ p : Pt, Fits w (aEnc ℓ Pt .pt p).length := fun p => lt_of_le_of_lt (hPt p) hpow
   have hBvF : ∀ x : BitVec 256, Fits w (aEnc ℓ Pt .bv256 x).length := fun x => by
-    rw [aEnc_bv256_len]; exact lt_of_le_of_lt (by norm_num) hpow
+    rw [aEnc_bv256_len]; exact lt_of_le_of_lt (by decide) hpow
   cases g with
   | send | sendBad | chall =>
-    cases y with
-    | none => trivial
-    | some pq => exact ⟨hPtF pq.1, hPtF pq.2⟩
-  | receive =>
-    cases y with
-    | none => trivial
-    | some _ => trivial
+    rcases y with _ | ⟨p, q⟩
+    · trivial
+    · exact ⟨hPtF p, hPtF q⟩
+  | receive => rcases y with _ | _ <;> trivial
   | corr =>
-    cases y with
-    | none => trivial
-    | some s =>
-      cases s with
-      | inl p => exact hPtF p
-      | inr x => exact hBvF x
+    rcases y with _ | (p | x)
+    · trivial
+    · exact hPtF p
+    · exact hBvF x
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cka_cod_sat {K N : ℕ} (hK : 512 ≤ K) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (g : CKATag)
     (y : ((ckaTargetIface ℓ Pt).cod g).denote) : Sat (aEnc ℓ Pt) ((ckaTargetIface ℓ Pt).cod g)
       (ofCapAndNat K N ((ckaTargetIface ℓ Pt).cod g)) y := by
-  have hPtS : ∀ p : Pt,
-      Sat (aEnc ℓ Pt) PtT (ofCapAndNat K N PtT) p := fun p =>
+  have hPtS : ∀ p : Pt, Sat (aEnc ℓ Pt) PtT (ofCapAndNat K N PtT) p := fun p =>
     ⟨by change 1 ≤ K + 2; omega, (hPt p).trans hK⟩
-  have hBvS : ∀ x : BitVec 256,
-      Sat (aEnc ℓ Pt) BV256 (ofCapAndNat K N BV256) x := fun x =>
+  have hBvS : ∀ x : BitVec 256, Sat (aEnc ℓ Pt) BV256 (ofCapAndNat K N BV256) x := fun x =>
     ⟨by change 1 ≤ K + 2; omega, by change (aEnc ℓ Pt .bv256 x).length ≤ K; rw [aEnc_bv256_len]; omega⟩
   cases g with
   | send | sendBad | chall =>
-    cases y with
-    | none => trivial
-    | some pq => exact ⟨hPtS pq.1, hPtS pq.2⟩
-  | receive =>
-    cases y with
-    | none => trivial
-    | some _ => trivial
+    rcases y with _ | ⟨p, q⟩
+    · trivial
+    · exact ⟨hPtS p, hPtS q⟩
+  | receive => rcases y with _ | _ <;> trivial
   | corr =>
-    cases y with
-    | none => trivial
-    | some s =>
-      cases s with
-      | inl p => exact hPtS p
-      | inr x => exact hBvS x
+    rcases y with _ | (p | x)
+    · trivial
+    · exact hPtS p
+    · exact hBvS x
 
 end CodFacts
 
@@ -204,13 +174,7 @@ theorem ckaToQ_enc_len_le (g : CKATag) (x : ((ckaTargetIface ℓ Pt).dom g).deno
     | .sendBad => 270
     | _ => 16 := by
   cases g with
-  | send =>
-    simp only [ckaToQ, encode_sum_inr_len, encode_sum_inl_len]
-    rw [encode_boolToParty, encode_bool_len]; omega
-  | chall =>
-    simp only [ckaToQ, encode_sum_inr_len, encode_sum_inl_len]
-    rw [encode_boolToParty, encode_bool_len]; omega
-  | receive =>
+  | send | chall | receive =>
     simp only [ckaToQ, encode_sum_inr_len, encode_sum_inl_len]
     rw [encode_boolToParty, encode_bool_len]; omega
   | corr =>
@@ -221,12 +185,7 @@ theorem ckaToQ_enc_len_le (g : CKATag) (x : ((ckaTargetIface ℓ Pt).dom g).deno
     simp only [ckaToQ, encode_sum_inr_len, encode_sum_inl_len, encode_prod_len]
     rw [encode_boolToParty, encode_bool_len, encode_bitvec_len]; omega
 
-/-- Sharp `sLayPtK`-exact `XQ + 6` bound for `ckaSessQueryCode_tight` challenger tags:
-* `.send`/`.chall`: `≤ 343 * cap + w + 5000`
-* `.sendBad`: `≤ 343 * cap + w + 30000`
-* `.receive`: `≤ 38 * cap + w + 5000`
-* `.corr`: **`≤ 369 * cap + w + 5000`** (note `2002 → 369`, `5.4×` tighter than the generic
-  bound!). -/
+/-- Sharp `sLayPtK`-exact `XQ + 6` bound for `ckaSessQueryCode_tight` challenger tags. -/
 theorem ckaSessQueryCode_tight_chal_XQ_sharp (hw0 : 0 < w)
     (g₀ : CKATag) (x : ((ckaTargetIface ℓ Pt).dom g₀).denote) :
     (ckaSessQueryCode_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
@@ -261,14 +220,14 @@ theorem ckaSessQueryCode_tight_chal_XQ_sharp (hw0 : 0 < w)
     rw [layK_sLayPt_eq _ _ ha, sLayPtK_ckaCod_eq]
   have hndes : ndesTD L w cap ≤ (ckaCodLayK g₀ + 1) * cap + ckaCodLayK g₀ + 1 + w + 16 := by
     dsimp only [ndesTD]
-    rw [hlayK]
-    ring_nf
+    rw [hlayK, Nat.mul_succ]
     omega
   change 2 * (5 + S0.time x + 5) +
       ((BitCodec.encode (.inr (ckaToQ ℓ Pt g₀ x) :
         (sessPrimSpec ℓ Pt + CkaG Pt).Domain)).length + cap) + 4 + ndesTD L w cap + 12 + 6 ≤ _
-  have hcapR : (ckaCodLayK g₀ + 2) * cap = (ckaCodLayK g₀ + 1) * cap + cap := by ring
-  have hKc : ckaCodLayK g₀ ≤ 367 := by cases g₀ <;> simp [ckaCodLayK]
+  have hcapR : (ckaCodLayK g₀ + 2) * cap = (ckaCodLayK g₀ + 1) * cap + cap :=
+    Nat.succ_mul (ckaCodLayK g₀ + 1) cap
+  have hKc : ckaCodLayK g₀ ≤ 367 := by cases g₀ <;> decide
   omega
 
 /-- Closed `CKATag` `XQ + 6` bound (independent of `x`, parametric in `cap` and `w`). -/
@@ -288,19 +247,8 @@ theorem ckaSessQueryCode_tight_chal_le (hw0 : 0 < w) (g₀ : CKATag) (x : ((ckaT
   let len : ℕ := (BitCodec.encode (.inr (ckaToQ ℓ Pt g₀ x) : (sessPrimSpec ℓ Pt + CkaG Pt).Domain)).length
   change _ ≤ 97 * len + ((ckaCodLayK g₀ + 2) * cap + w + 3000) at h1
   change len ≤ _ at h2
-  cases g₀ with
-  | send | chall =>
-    have hmul : 97 * len ≤ 97 * 16 := Nat.mul_le_mul_left 97 h2
-    exact h1.trans (by dsimp only [ckaCodLayK, ckaTagTightXQ]; omega)
-  | receive =>
-    have hmul : 97 * len ≤ 97 * 16 := Nat.mul_le_mul_left 97 h2
-    exact h1.trans (by dsimp only [ckaCodLayK, ckaTagTightXQ]; omega)
-  | corr =>
-    have hmul : 97 * len ≤ 97 * 16 := Nat.mul_le_mul_left 97 h2
-    exact h1.trans (by dsimp only [ckaCodLayK, ckaTagTightXQ]; omega)
-  | sendBad =>
-    have hmul : 97 * len ≤ 97 * 270 := Nat.mul_le_mul_left 97 h2
-    exact h1.trans (by dsimp only [ckaCodLayK, ckaTagTightXQ]; omega)
+  cases g₀ <;>
+    exact h1.trans (by dsimp only [ckaCodLayK, ckaTagTightXQ] at h2 ⊢; omega)
 
 end TightXQ
 
@@ -338,14 +286,14 @@ theorem ckaQueryCert_gen {hw0 : 0 < w} (hw64 : 64 ≤ w) (hPt : ∀ p : Pt, (Bit
           (Comp.query (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
             (I := withAtomicSmp (ckaTargetIface ℓ Pt)) g (.var .zero))))
       (fun _ y => Sat (sEnc) ((ckaTargetIface ℓ Pt).cod g)
-        (ofCapAndNat capBits capNat ((ckaTargetIface ℓ Pt).cod g)) y) Bq := by
-  exact (sessOK_callQueryVar (W := CkaG Pt) (I := ckaTargetIface ℓ Pt) (hw0 := hw0)
+        (ofCapAndNat capBits capNat ((ckaTargetIface ℓ Pt).cod g)) y) Bq :=
+  sessOK_callQueryVar (W := CkaG Pt) (I := ckaTargetIface ℓ Pt) (hw0 := hw0)
     (enc := sEnc) (A := A) (Wd := Wd)
     (Computational.Proofs.SessionCostedFig8.Bundles.fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ g
     (QPre := fun _ _ => True)
     (QPost := fun _ _ y => Sat (sEnc) ((ckaTargetIface ℓ Pt).cod g)
       (ofCapAndNat capBits capNat ((ckaTargetIface ℓ Pt).cod g)) y)
-    (fun x _ _ => hWq x) (fun _ _ y _ _ => ⟨cka_cod_valFitsW hw64 hPt g y, cka_cod_sat hK hPt g y⟩))
+    (fun x _ _ => hWq x) (fun _ _ y _ _ => ⟨cka_cod_valFitsW hw64 hPt g y, cka_cod_sat hK hPt g y⟩)
 
 end QueryCerts
 
@@ -358,33 +306,81 @@ variable {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Decidab
   (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
   (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
 
+local notation "ckaBase" =>
+  sessBaseIface ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt)
+local notation "ckaReI" h:arg =>
+  reSampI ckaBase (sessReSampFn ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam
+    (ckaTargetIface ℓ Pt) w (pos_of_ramWordWindow h))
+local notation "ckaBundle" =>
+  ckaPureAuxBundle ℓ Pt C Dh encPt encT (idsOf idA idB) lam
+    ((q + 1) * (maxForwardJumps + 1)) ($ᵗ (BitVec 256))
+local notation "ckaAdapters" =>
+  ckaDFToFig8Adapters ℓ Pt C Dh encPt encT (idsOf idA idB) lam
+
 omit [Inhabited Pt] [DecidableEq Pt] [SampleableType Pt] in
 private theorem cka_hQinVal (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
     (t : (Fig8DFG Pt ℓ).Domain) (ht : outerDFQinOf Pt ℓ w n t) :
     ValFitsW w (aEnc ℓ Pt) (fig8SmCodecDF ℓ Pt).Q ((fig8SmCodecDF ℓ Pt).qenc t) := by
   have hQ := outerDFQinOf_hQin t ht
-  have hfit : Fits w (BitCodec.encode t).length := lt_of_le_of_lt hQ.2 (outerDF_qMaxFit hWin hℓ hW)
-  exact valFitsW_qenc_of_natFieldsFit_and_fits t hQ.1 hfit
+  exact valFitsW_qenc_of_natFieldsFit_and_fits t hQ.1
+    (lt_of_le_of_lt hQ.2 (outerDF_qMaxFit hWin hℓ hW))
+
+private noncomputable def dfSimPkg_B_cka_of_kitTriple
+    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    {Ans : AnsPred (ckaReI hWin)} (hfin : GsuppFiniteAll (ckaReI hWin) Ans)
+    (qc : QueryCode ckaBase) {xDI xDS xDF : ℕ} (tL : Option ℕ) (t : ℕ) (htHi : t < qep + 1 + 2)
+    (hPaperCore : ∀ qep_c : ℕ, qep_c ≤ q + 4 → t < (qep_c + 1) + 2 →
+      ∃ Reach, KitSessTriple hWin.1 hWin.2 hfin qc
+        ((v1SessionRedsPaper (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep_c q).B_cka tL t)
+        Reach (outerDFQinOf Pt ℓ w n)
+        (fun qt r => Fig8DFRMatch qt r ∧ Fig8DFROutBound (ℓ := ℓ) (Pt := Pt) w n q r)
+        q xDI xDS xDF) :
+    DFSimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w (pos_of_ramWordWindow hWin) n q
+      Ans qc (outerDFQinOf Pt ℓ w n) q xDI xDS xDF
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).B_cka
+        tL t) := by
+  have hqVal := cka_hQinVal (Pt := Pt) hWin hℓ hW
+  have hPaper : ∀ qep_c : ℕ, qep_c ≤ q + 4 → t < (qep_c + 1) + 2 →
+      DFSimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w (pos_of_ramWordWindow hWin) n q
+        Ans qc (outerDFQinOf Pt ℓ w n) q xDI xDS xDF
+        ((v1SessionRedsPaper (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep_c q).B_cka
+          tL t) := fun qep_c hqep hlt => by
+    have hOps := v1SessionRedsHaltedClamped_B_cka_redOps (Pt := Pt) (ℓ := ℓ)
+      C K idA idB Dh encPt encT decT lam qep_c q tL t
+    have hEqP : (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
+        qep_c q).B_cka tL t =
+        (v1SessionRedsPaper (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep_c q).B_cka
+          tL t := by
+      rw [v1SessionRedsHaltedClamped_eq,
+        clampSessionCostedReductionFamily_of_le ℓ _ C K idA idB Dh encPt encT decT lam hqep,
+        v1SessionRedsHaltedRaw_eq]
+    rw [hEqP] at hOps
+    exact DFSimPkg.of_kitTripleEx hWin.1 hWin.2 hfin qc _ hOps hqVal (hPaperCore qep_c hqep hlt)
+  rw [v1SessionRedsHaltedClamped_eq]
+  by_cases hq : qep ≤ q + 4
+  · rw [clampSessionCostedReductionFamily_of_le ℓ _ C K idA idB Dh encPt encT decT lam hq,
+      v1SessionRedsHaltedRaw_eq]
+    exact hPaper qep hq htHi
+  · rw [clampSessionCostedReductionFamily_of_gt ℓ _ C K idA idB Dh encPt encT decT lam (Nat.lt_of_not_ge hq)]
+    dsimp only [clampSessionCostedReductions]
+    refine clampDFRed_dfSimPkg hWin.1 hWin.2 (q + 4 + 1) _ _ tL t (fun hlt => ?_) ?_
+    · rw [v1SessionRedsHaltedRaw_eq]
+      exact hPaper (q + 4) le_rfl hlt
+    · exact (dummyFig8SmDFRed_dfSimPkg hWin.1 hWin.2 C K Dh encPt encT decT lam
+        (ckaTargetIface ℓ Pt) n q hfin qc (outerDFQinOf Pt ℓ w n) hqVal q).mono_bounds
+        (Nat.zero_le _) (Nat.zero_le _) (Nat.zero_le _)
 
 /-- **Generic `DFSimPkg` for clamped `B_cka` at `(some (t - 2), t)` (`B_cka2`, `#54`)**:
 discharges clamping (`qep ≤ q + 4` vs `q + 4 < qep`), `dummyFig8SmDFRed`, `guardRed` (`ℓ < 10^6`),
 `RedOps`, and `hQinVal`. Parametric in `Ans`, `qc`, `(xDI, xDS, xDF)`. -/
 noncomputable def dfSimPkg_B_cka2_of_kitTriple
     (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt))
-      (sessReSampFn ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w
-        (pos_of_ramWordWindow hWin)))}
-    (hfin : GsuppFiniteAll (reSampI (sessBaseIface ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt))
-      (sessReSampFn ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w
-        (pos_of_ramWordWindow hWin))) Ans)
-    (qc : QueryCode (sessBaseIface ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt)))
-    {xDI xDS xDF : ℕ} (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2))
+    {Ans : AnsPred (ckaReI hWin)} (hfin : GsuppFiniteAll (ckaReI hWin) Ans)
+    (qc : QueryCode ckaBase) {xDI xDS xDF : ℕ} (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2))
     (hCore : ∀ qep_c : ℕ, qep_c ≤ q + 4 → 2 ≤ t → t < (qep_c + 1) + 2 →
       ∃ Reach, KitSessTriple hWin.1 hWin.2 hfin qc
-        (compilePureAuxRed (ckaPureAuxBundle ℓ Pt C Dh encPt encT (idsOf idA idB) lam
-            ((q + 1) * (maxForwardJumps + 1)) ($ᵗ (BitVec 256)))
-          (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT (idsOf idA idB) lam)
+        (compilePureAuxRed ckaBundle ckaAdapters
           (CryptoGames.SM.Construction.redCKAAuthDFShiftedDir2PaperProg
             (q + 1) ((q + 1) * (maxForwardJumps + 1)) (qep_c + 1) maxForwardJumps (t - 1) t))
         Reach (outerDFQinOf Pt ℓ w n)
@@ -395,68 +391,29 @@ noncomputable def dfSimPkg_B_cka2_of_kitTriple
       ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).B_cka
         (some (t - 2)) t) := by
   have ht' := Finset.mem_Ico.1 ht
-  have hqVal := cka_hQinVal (Pt := Pt) hWin hℓ hW
-  have hPaper : ∀ qep_c : ℕ, qep_c ≤ q + 4 → t < (qep_c + 1) + 2 →
-      DFSimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w (pos_of_ramWordWindow hWin) n q
-        Ans qc (outerDFQinOf Pt ℓ w n) q xDI xDS xDF
-        ((v1SessionRedsPaper (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep_c q).B_cka
-          (some (t - 2)) t) := fun qep_c hqep hlt => by
-    have hc : 2 ≤ t ∧ some (t - 2) = some (t - 2) := ⟨ht'.1, rfl⟩
-    have hOps := v1SessionRedsHaltedClamped_B_cka_redOps (Pt := Pt) (ℓ := ℓ)
-      C K idA idB Dh encPt encT decT lam qep_c q (some (t - 2)) t
-    have hEqP : (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
-        qep_c q).B_cka (some (t - 2)) t =
-        (v1SessionRedsPaper (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep_c q).B_cka
-          (some (t - 2)) t := by
-      rw [v1SessionRedsHaltedClamped_eq,
-        clampSessionCostedReductionFamily_of_le ℓ _ C K idA idB Dh encPt encT decT lam hqep,
-        v1SessionRedsHaltedRaw_eq]
-    rw [hEqP] at hOps
-    refine DFSimPkg.of_kitTripleEx hWin.1 hWin.2 hfin qc _ hOps hqVal ?_
-    have heqR : (v1SessionRedsPaper (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep_c q).B_cka
-        (some (t - 2)) t =
-        compilePureAuxRed
-          (ckaPureAuxBundle ℓ Pt C Dh encPt encT (idsOf idA idB) lam
-            ((q + 1) * (maxForwardJumps + 1)) ($ᵗ (BitVec 256)))
-          (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT (idsOf idA idB) lam)
-          (CryptoGames.SM.Construction.redCKAAuthDFShiftedDir2PaperProg
-            (q + 1) ((q + 1) * (maxForwardJumps + 1)) (qep_c + 1) maxForwardJumps (t - 1) t) := by
-      dsimp only [v1SessionRedsPaper, redCKAAuthDFCasePaperAtomicProg]
-      split_ifs
-      unfold Computational.Proofs.SessionCostedFig8.Bundles.compileCkaDFAtomic
-      exact guardRed_pos hℓ _ _ _ _
-    rw [heqR]
-    exact hCore qep_c hqep ht'.1 hlt
-  rw [v1SessionRedsHaltedClamped_eq]
-  by_cases hq : qep ≤ q + 4
-  · rw [clampSessionCostedReductionFamily_of_le ℓ _ C K idA idB Dh encPt encT decT lam hq,
-      v1SessionRedsHaltedRaw_eq]
-    exact hPaper qep hq ht'.2
-  · rw [clampSessionCostedReductionFamily_of_gt ℓ _ C K idA idB Dh encPt encT decT lam (Nat.lt_of_not_ge hq)]
-    dsimp only [clampSessionCostedReductions]
-    refine clampDFRed_dfSimPkg hWin.1 hWin.2 (q + 4 + 1) _ _ (some (t - 2)) t (fun hlt => ?_) ?_
-    · rw [v1SessionRedsHaltedRaw_eq]
-      exact hPaper (q + 4) le_rfl hlt
-    · exact (dummyFig8SmDFRed_dfSimPkg hWin.1 hWin.2 C K Dh encPt encT decT lam
-        (ckaTargetIface ℓ Pt) n q hfin qc (outerDFQinOf Pt ℓ w n) hqVal q).mono_bounds
-        (Nat.zero_le _) (Nat.zero_le _) (Nat.zero_le _)
+  refine dfSimPkg_B_cka_of_kitTriple C K idA idB Dh encPt encT decT lam hWin hℓ hW hfin qc
+    (some (t - 2)) t ht'.2 fun qep_c hqep hlt => ?_
+  have hc : 2 ≤ t ∧ some (t - 2) = some (t - 2) := ⟨ht'.1, rfl⟩
+  have heqR : (v1SessionRedsPaper (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep_c q).B_cka
+      (some (t - 2)) t =
+      compilePureAuxRed ckaBundle ckaAdapters
+        (CryptoGames.SM.Construction.redCKAAuthDFShiftedDir2PaperProg
+          (q + 1) ((q + 1) * (maxForwardJumps + 1)) (qep_c + 1) maxForwardJumps (t - 1) t) := by
+    dsimp only [v1SessionRedsPaper, redCKAAuthDFCasePaperAtomicProg]
+    split_ifs
+    unfold Computational.Proofs.SessionCostedFig8.Bundles.compileCkaDFAtomic
+    exact guardRed_pos hℓ _ _ _ _
+  rw [heqR]
+  exact hCore qep_c hqep ht'.1 hlt
 
 /-- **Generic `DFSimPkg` for clamped `B_cka` at `(some (t - 3), t)` (`B_cka3`, `#54`)**. -/
 noncomputable def dfSimPkg_B_cka3_of_kitTriple
     (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt))
-      (sessReSampFn ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w
-        (pos_of_ramWordWindow hWin)))}
-    (hfin : GsuppFiniteAll (reSampI (sessBaseIface ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt))
-      (sessReSampFn ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w
-        (pos_of_ramWordWindow hWin))) Ans)
-    (qc : QueryCode (sessBaseIface ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt)))
-    {xDI xDS xDF : ℕ} (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2))
+    {Ans : AnsPred (ckaReI hWin)} (hfin : GsuppFiniteAll (ckaReI hWin) Ans)
+    (qc : QueryCode ckaBase) {xDI xDS xDF : ℕ} (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2))
     (hCore : ∀ qep_c : ℕ, qep_c ≤ q + 4 → 3 ≤ t → t < (qep_c + 1) + 2 →
       ∃ Reach, KitSessTriple hWin.1 hWin.2 hfin qc
-        (compilePureAuxRed (ckaPureAuxBundle ℓ Pt C Dh encPt encT (idsOf idA idB) lam
-            ((q + 1) * (maxForwardJumps + 1)) ($ᵗ (BitVec 256)))
-          (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT (idsOf idA idB) lam)
+        (compilePureAuxRed ckaBundle ckaAdapters
           (CryptoGames.SM.Construction.redCKAAuthDFShiftedPaperProg
             (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 (qep_c + 1) maxForwardJumps (t - 2) t))
         Reach (outerDFQinOf Pt ℓ w n)
@@ -468,51 +425,20 @@ noncomputable def dfSimPkg_B_cka3_of_kitTriple
         (some (t - 3)) t) := by
   have ht' := Finset.mem_Ico.1 ht
   have hne : ¬ (2 ≤ t ∧ some (t - 3) = some (t - 2)) := by intro h; simp at h; omega
-  have hqVal := cka_hQinVal (Pt := Pt) hWin hℓ hW
-  have hPaper : ∀ qep_c : ℕ, qep_c ≤ q + 4 → t < (qep_c + 1) + 2 →
-      DFSimPkg C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w (pos_of_ramWordWindow hWin) n q
-        Ans qc (outerDFQinOf Pt ℓ w n) q xDI xDS xDF
-        ((v1SessionRedsPaper (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep_c q).B_cka
-          (some (t - 3)) t) := fun qep_c hqep hlt => by
-    have hc : 3 ≤ t ∧ some (t - 3) = some (t - 3) := ⟨ht'.1, rfl⟩
-    have hOps := v1SessionRedsHaltedClamped_B_cka_redOps (Pt := Pt) (ℓ := ℓ)
-      C K idA idB Dh encPt encT decT lam qep_c q (some (t - 3)) t
-    have hEqP : (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam
-        qep_c q).B_cka (some (t - 3)) t =
-        (v1SessionRedsPaper (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep_c q).B_cka
-          (some (t - 3)) t := by
-      rw [v1SessionRedsHaltedClamped_eq,
-        clampSessionCostedReductionFamily_of_le ℓ _ C K idA idB Dh encPt encT decT lam hqep,
-        v1SessionRedsHaltedRaw_eq]
-    rw [hEqP] at hOps
-    refine DFSimPkg.of_kitTripleEx hWin.1 hWin.2 hfin qc _ hOps hqVal ?_
-    have heqR : (v1SessionRedsPaper (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep_c q).B_cka
-        (some (t - 3)) t =
-        compilePureAuxRed
-          (ckaPureAuxBundle ℓ Pt C Dh encPt encT (idsOf idA idB) lam
-            ((q + 1) * (maxForwardJumps + 1)) ($ᵗ (BitVec 256)))
-          (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT (idsOf idA idB) lam)
-          (CryptoGames.SM.Construction.redCKAAuthDFShiftedPaperProg
-            (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 (qep_c + 1) maxForwardJumps (t - 2) t) := by
-      dsimp only [v1SessionRedsPaper, redCKAAuthDFCasePaperAtomicProg]
-      split_ifs
-      unfold Computational.Proofs.SessionCostedFig8.Bundles.compileCkaDFAtomic
-      exact guardRed_pos hℓ _ _ _ _
-    rw [heqR]
-    exact hCore qep_c hqep ht'.1 hlt
-  rw [v1SessionRedsHaltedClamped_eq]
-  by_cases hq : qep ≤ q + 4
-  · rw [clampSessionCostedReductionFamily_of_le ℓ _ C K idA idB Dh encPt encT decT lam hq,
-      v1SessionRedsHaltedRaw_eq]
-    exact hPaper qep hq ht'.2
-  · rw [clampSessionCostedReductionFamily_of_gt ℓ _ C K idA idB Dh encPt encT decT lam (Nat.lt_of_not_ge hq)]
-    dsimp only [clampSessionCostedReductions]
-    refine clampDFRed_dfSimPkg hWin.1 hWin.2 (q + 4 + 1) _ _ (some (t - 3)) t (fun hlt => ?_) ?_
-    · rw [v1SessionRedsHaltedRaw_eq]
-      exact hPaper (q + 4) le_rfl hlt
-    · exact (dummyFig8SmDFRed_dfSimPkg hWin.1 hWin.2 C K Dh encPt encT decT lam
-        (ckaTargetIface ℓ Pt) n q hfin qc (outerDFQinOf Pt ℓ w n) hqVal q).mono_bounds
-        (Nat.zero_le _) (Nat.zero_le _) (Nat.zero_le _)
+  refine dfSimPkg_B_cka_of_kitTriple C K idA idB Dh encPt encT decT lam hWin hℓ hW hfin qc
+    (some (t - 3)) t ht'.2 fun qep_c hqep hlt => ?_
+  have hc : 3 ≤ t ∧ some (t - 3) = some (t - 3) := ⟨ht'.1, rfl⟩
+  have heqR : (v1SessionRedsPaper (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep_c q).B_cka
+      (some (t - 3)) t =
+      compilePureAuxRed ckaBundle ckaAdapters
+        (CryptoGames.SM.Construction.redCKAAuthDFShiftedPaperProg
+          (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 (qep_c + 1) maxForwardJumps (t - 2) t) := by
+    dsimp only [v1SessionRedsPaper, redCKAAuthDFCasePaperAtomicProg]
+    split_ifs
+    unfold Computational.Proofs.SessionCostedFig8.Bundles.compileCkaDFAtomic
+    exact guardRed_pos hℓ _ _ _ _
+  rw [heqR]
+  exact hCore qep_c hqep ht'.1 hlt
 
 end ClampedReducers
 

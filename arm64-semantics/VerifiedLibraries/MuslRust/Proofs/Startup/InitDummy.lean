@@ -34,8 +34,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-! ## 1. 1-Instruction `ret` Stubs (`dummy`, `dummy1` / `__init_ssp`, `__funcs_on_exit`) -/
 
@@ -170,10 +170,7 @@ def doInitSpec (pl : LinkPlacement) : AbiSpec where
   pre := fun _ => ptsTo (pl.atomAddr initialized_3266Atom.id) .full [0#8]
   post := fun _ _ => ptsTo (pl.atomAddr initialized_3266Atom.id) .full [1#8]
 
-theorem doInitSpec_frameX16 (pl : LinkPlacement) : (doInitSpec pl).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem doInitSpec_frameX30 (pl : LinkPlacement) : (doInitSpec pl).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doInitSpec
 
 /-- `do_initAtom` satisfies `doInitSpec pl` when `pl.symAddr "__register_frame_info" = 0#64`. -/
 theorem do_init_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -207,10 +204,7 @@ def doFiniSpec (pl : LinkPlacement) : AbiSpec where
   pre := fun _ => ptsTo (pl.atomAddr finalized_3275Atom.id) .full [0#8]
   post := fun _ _ => ptsTo (pl.atomAddr finalized_3275Atom.id) .full [1#8]
 
-theorem doFiniSpec_frameX16 (pl : LinkPlacement) : (doFiniSpec pl).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem doFiniSpec_frameX30 (pl : LinkPlacement) : (doFiniSpec pl).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doFiniSpec
 
 /-- `do_finiAtom` satisfies `doFiniSpec pl` when weak `__cxa_finalize` and
     `__deregister_frame_info` resolve to `0#64`. -/

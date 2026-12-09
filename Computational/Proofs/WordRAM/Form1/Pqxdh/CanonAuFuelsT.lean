@@ -60,7 +60,7 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Pqxdh.CanonAuFuelsT
 
-open Computational.Proofs.WordRAM.Form1.Pqxdh.KernelSimCompile (sigCap_coin_false' gdhCap_coin_false' authAns_sigReal authAns_gdhReal authAns_mkReal authAns_intReal authAns_primDef authAns_primImp authAdvLinkAtP_core)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.KernelSimCompile (sigCap_coin_false' gdhCap_coin_false' authAns_sigReal authAns_gdhReal authAns_mkReal authAns_intReal authAns_primDef authAns_primImp authAns_sig_adv_eq authAns_shcr_adv_eq)
 
 open OracleComp OracleSpec
 open _root_.MainSecurity (AllGameQueriesFit BitCodec Fits OracleRAMTransducer RAMKindBudget
@@ -236,7 +236,7 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.PqQuerySerG (auAuthPrimCapG auAuth
 open Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly (Auth1KeyUnboundedRAMHyps
   AuthAdvLinkSpqr CkInHonest CpaIn₂Honest Form1Auth1KeyForAbstract GdhInHonest IntAnsHonest
   MkAnsHonest PrimAnsHonest ShcrIn₁Honest ShcrIn₂Honest SigDdhAnsHonest SigInHonest
-  UnboundedAuthSide UnitInHonest authNIO cpaChOK gdhChalPreds intChalPreds mkChalPreds
+  SpqrOutBoundedLinear UnboundedAuthSide UnitInHonest authNIO cpaChOK gdhChalPreds intChalPreds mkChalPreds
   pqChalAnsBudget pqPrimAnsBudget pqxdhAuth1KeyForAbstract_of_kindHyps pqxdhRAMTimeMin
   primChalPreds sigChalPreds)
 
@@ -1411,7 +1411,7 @@ structure AuthCompileSimHolesPqMFT (S : Setup) (b : QueryBudget) {w : ℕ} (hw :
       (pqAuthEMF w) (pqECNatPrfHmacG w (by omega) authAnsCap)
       (canonAuHmNatRC S b hw n F) F.intKs w b.q_total A.1.run ()
 
-private theorem runEqD_wire_trunc1 {ιG ιW : Type} {G : OracleSpec.{0, 0} ιG}
+theorem runEqD_wire_trunc1 {ιG ιW : Type} {G : OracleSpec.{0, 0} ιG}
     {W : OracleSpec.{0, 0} ιW}
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
     (B : Computational.Proofs.WordRAM.Form1.Pqxdh.WireIso.WireSec W
@@ -1460,118 +1460,56 @@ private theorem runEqD_wire_trunc1 {ιG ιW : Type} {G : OracleSpec.{0, 0} ιG}
     runEqD_reSampR f hf Rd0 oa x (fun _ _ _ hg => hg.1.1)
   exact hWire.trans (hTr.trans hSamp)
 
-/-- Per-`P` `w`-free `Auth` advantage equalities from `AuthCanonKernelSimAnsT` (parallel to
-`KernelSimCompile.authAdvLinkAtP_of_canonKernelSimAns`, routing `sig` and `gdh` through
-`DeclGood` + `reSampR_canonAuTruncR_runEqD`). -/
-theorem authAdvLinkAtP_of_canonKernelSimAnsT {S : Setup} {b : QueryBudget}
-    {w n nAns B_msg B_st B_pt B_ct : ℕ} (hw : 0 < w) (h17 : 2 ^ 17 ≤ nAns)
-    (hB_spqr : 9 * (B_st + B_msg) + 296 ≤ nAns)
-    (hB_pt : 9 * (B_pt + 24) + 2 ≤ nAns) (hB_ct : 9 * B_ct + 3 ≤ nAns)
-    {AnsPrim : AnsPred pqAuthPrimIface} {AnsSigDdh : AnsPred pqAuthSigAndDdhIface}
-    {AnsMk : AnsPred pqPrfMkIface} {AnsHm : AnsPred pqPrfHmacIface}
-    (hPrim : ∀ g x y,
-      (@BitCodec.encode _ ((pqAuthPrimIface.cod g).wordCodec 1) y).length ≤ auBg1 nAns g →
-      AnsPrim g x y)
-    (hSigDdh : ∀ g x y,
-      (@BitCodec.encode _ ((pqAuthSigAndDdhIface.cod g).wordCodec 1) y).length ≤
-        (match g with | .inl t => auBg1 nAns t | .inr c => authSigDdhBg 1 (2 ^ 17) (.inr c)) →
-      AnsSigDdh g x y)
-    (hMk : ∀ g x y,
-      (@BitCodec.encode _ ((pqPrfMkIface.cod g).wordCodec 1) y).length ≤
-        (match g with | .inl t => auBg1 nAns t | .inr s => authChalBg 1 (2 ^ 17) (.inr s)) →
-      AnsMk g x y)
-    (hHm : ∀ g x y,
-      (@BitCodec.encode _ ((pqPrfHmacIface.cod g).wordCodec 1) y).length ≤
-        (match g with | .inl t => auBg1 nAns t | .inr m => authChalBg 1 (2 ^ 17) (.inr m)) →
-      AnsHm g x y)
-    {R : AuthReds} {A : BoundedAdv (AuthAdversary S) b} (hFit : AllGameQueriesFit n A.1.run)
-    (hSim : AuthCanonKernelSimAnsT S b w n B_msg B_pt B_ct hw AnsPrim AnsSigDdh AnsMk AnsHm R A)
-    (hPrimSG : AuthSigGdhHPrimCap S b A)
+/-- Standalone T-arm `Auth.sig` advantage link (`canonAuTSigR` → `(auth1KeyKindDslFamily S).R.eval.sig`)
+at `authAnsCap = 2 ^ 23` and `(B_msg, B_pt, B_ct) = (2 ^ 17, 2 ^ 17, 2 ^ 17)`. -/
+theorem authSigAdv_eq_of_canonKernelSimT {S : Setup} {b : QueryBudget} {w : ℕ}
+    (hW : RAMWordWindow w) {Rsig : OracleRAMTransducer} {A : BoundedAdv (AuthAdversary S) b}
+    (hSigK : ∀ pk : Bytes, SigInHonest pk →
+      KernelSim1 (pqAuthSigDdhWireSecW tightWidths) (pqBaseSampFn w (by have := hW.1; omega))
+        (nativeAnsAG pqAuthSigDdhAnsBridge (auAuthSigDdhCapG authAnsCap))
+        (canonAuTruncR tightWidths (clampIn1 (a1s2KindProgH S b)))
+        (sigWire (authGame S)) Rsig w b.q_total A.1.run pk)
+    (hSigD : ∀ pk : Bytes, SigInHonest pk →
+      CanonDom1 (pqBaseSampFn w (by have := hW.1; omega))
+        (nativeAnsAG pqAuthSigDdhAnsBridge (auAuthSigDdhCapG authAnsCap))
+        (AuthSigDdhDomShort (2 ^ 17) (2 ^ 17) (2 ^ 17))
+        (canonAuTruncR tightWidths (clampIn1 (a1s2KindProgH S b))) A.1.run pk)
     {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
-    (hSpqr : SpqrOutBounded2 P B_msg B_st)
-    (hElimPC : AuthPrfCpaHElim S P b A) :
-    let RD : Auth1KeyReductionFamily S := (auth1KeyKindDslFamily S).R.eval
-    GapSigEufCma P P.isValidDhTriple (R.sigAdv S b w A) =
-        GapSigEufCma P P.isValidDhTriple (RD.sig b A) ∧
-      KemShCr P (R.shcrAdv S b w A) = KemShCr P (RD.shcr b A) ∧
-      GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdhAdv S b w A) =
-        GapDhWithSign P P.isValidDhTriple P.pow8 (RD.gdh b A) ∧
-      PrfChainKey P (R.ckAdv S b w A) = PrfChainKey P (RD.ck b A) ∧
-      PrfMsgKeys P (R.mkAdv S b w A) = PrfMsgKeys P (RD.mk b A) ∧
-      AeadIndCpa P (R.cpaAdv S b w A) = AeadIndCpa P (RD.cpa b A) ∧
-      PrfHmac P (R.intAdv S b w A) = PrfHmac P (RD.int b A) :=
-  authAdvLinkAtP_core hw hFit hPrimSG hP hElimPC
-    (authAns_primDef h17 hPrim) (authAns_primImp hP hSpqr h17 hB_spqr hB_pt hB_ct hPrim)
+    (hSpqr : SpqrOutBoundedLinear P) :
+    GapSigEufCma P P.isValidDhTriple
+        (_root_.SignalPqxdh.Security.RAM.sigAdvOf w Rsig (authGame S) A.1.run b.q_total
+          (2 * min S.N_spk_tot S.N_recv) (authGdhQueryBudget S b) (gdhPrimQueryBudget S b)) =
+      GapSigEufCma P P.isValidDhTriple ((auth1KeyKindDslFamily S).R.eval.sig b A) := by
+  have hw0 : 0 < w := by have := hW.1; omega
+  have hSigDdh : ∀ g x y,
+      (@BitCodec.encode _ ((pqAuthSigAndDdhIface.cod g).wordCodec 1) y).length ≤
+        (match g with | .inl t => auBg1 authAnsCap t | .inr c => authSigDdhBg 1 (2 ^ 17) (.inr c)) →
+      nativeAnsAG pqAuthSigDdhAnsBridge (auAuthSigDdhCapG authAnsCap) g x y :=
+    fun g _ y hy => le_trans
+      (pqAuthSigDdhAnsBridge.layEnc_length_le_of_wordCodec_le Nat.one_pos g y hy)
+      (by rcases g with t | (_ | ⟨⟩)
+          · exact auBg1_le_auPTagCapG authAnsCap t
+          · exact le_rfl
+          · dsimp only [auAuthSigDdhCapG, authSigDdhBg]; decide)
+  exact authAns_sig_adv_eq hP
     (fun pk hpkLen => clampIn1_eval _ _ (clampFixedBounded_sig hpkLen) ▸
       runEqD_wire_trunc1 (pqAuthSigDdhWireSecW tightWidths)
-        (pqAuthSigDdhW_bridgeCompat tightWidths) (pqBaseSampFn w hw) (pqBaseSampFn_deq w hw)
-        AnsSigDdh (AuthSigDdhDomShort B_msg B_pt B_ct)
+        (pqAuthSigDdhW_bridgeCompat tightWidths) (pqBaseSampFn w hw0) (pqBaseSampFn_deq w hw0)
+        (nativeAnsAG pqAuthSigDdhAnsBridge (auAuthSigDdhCapG authAnsCap))
+        (AuthSigDdhDomShort (2 ^ 17) (2 ^ 17) (2 ^ 17))
         (clampIn1 (a1s2KindProgH S b)) (redQueriesIn_clampIn1 _ _ (a1s2H_inRange S b))
-        (sigWire (authGame S)) rfl R.sig w b.q_total A.1.run pk
-        (hSim.sig_kernel pk hpkLen) (hSim.sig_dom pk hpkLen))
+        (sigWire (authGame S)) rfl Rsig w b.q_total A.1.run pk
+        (hSigK pk hpkLen) (hSigD pk hpkLen))
     (fun sk => ⟨⟨coinUnif_capChalS_primL _ _ sigCap_coin_false' _
         (coinUnif_sigReal P P.isValidDhTriple sk),
-      fun _ => True, authAns_sigReal hP hSpqr P.isValidDhTriple sk h17 hB_spqr hB_pt hB_ct hSigDdh _,
+      fun _ => True,
+      authAns_sigReal hP (spqrOutBounded2_2pow17_of_linear hSpqr.1 hSpqr.2)
+        P.isValidDhTriple sk (by decide) (by decide) (by decide) (by decide) hSigDdh _,
       trivial⟩,
       auDeclGood_capChalS_sigReal hP sk _ (fun j _ => by fin_cases j <;> rfl)
         (fun j _ _ _ => by fin_cases j <;> rfl) _⟩)
-    (fun U V hUVLen => clampIn1_eval _ _ (clampFixedBounded_gdh (uv := (U, V)) hUVLen) ▸
-      runEqD_wire_trunc1 (pqAuthSigDdhWireSecW tightWidths)
-        (pqAuthSigDdhW_bridgeCompat tightWidths) (pqBaseSampFn w hw) (pqBaseSampFn_deq w hw)
-        AnsSigDdh (AuthSigDdhDomShort B_msg B_pt B_ct)
-        (clampIn1 (a1g2KindProgH S b)) (redQueriesIn_clampIn1 _ _ (a1g2H_inRange S b))
-        (gdhWire (authGame S)) rfl R.gdh w b.q_total A.1.run (U, V)
-        (hSim.gdh_kernel U V hUVLen) (hSim.gdh_dom U V hUVLen))
-    (fun sc => ⟨⟨coinUnif_capChalS_primL _ _ gdhCap_coin_false' _
-        (coinUnif_gdhReal P P.isValidDhTriple sc),
-      fun _ => True, authAns_gdhReal hP hSpqr P.isValidDhTriple sc h17 hB_spqr hB_pt hB_ct hSigDdh _,
-      trivial⟩,
-      auDeclGood_capChalS_gdhReal hP sc _ (fun j _ => by fin_cases j <;> rfl)
-        (fun j _ _ _ => by fin_cases j <;> rfl) _⟩)
-    (fun c mkSeed _ ps => authAns_mkReal hP hSpqr c mkSeed h17 hB_spqr hB_pt hB_ct hMk ps)
-    (fun c key _ ps => authAns_intReal hP hSpqr c key h17 hB_spqr hB_pt hB_ct hHm ps)
-    (fun pk sk hkp => hSim.shcr_kernel pk sk hkp P hP)
-    hSim.ck_kernel hSim.ck_dom hSim.mk_kernel hSim.mk_dom
-    hSim.cpa_kernel hSim.int_kernel hSim.int_dom
 
-/-- **Unconditional `AuthAdvLinkSpqr` directly from `AuthCanonKernelSimGT`** at `authAnsCap = 2 ^ 23`
-and `(B_msg, B_pt, B_ct) = (2 ^ 17, 2 ^ 17, 2 ^ 17)`. -/
-theorem authAdvLinkSpqr_of_canonKernelSimT {S : Setup} {b : QueryBudget} {w n : ℕ}
-    (hW : RAMWordWindow w) {R : AuthReds} {A : BoundedAdv (AuthAdversary S) b}
-    (hFit : AllGameQueriesFit n A.1.run)
-    (hSim : AuthCanonKernelSimGT S b w n authAnsCap (2 ^ 17) (2 ^ 17) (2 ^ 17)
-      (by have := hW.1; omega) R A) :
-    AuthAdvLinkSpqr S (auth1KeyKindDslFamily S).R.eval b w R A :=
-  fun P hP hSpqr =>
-    authAdvLinkAtP_of_canonKernelSimAnsT (B_st := 2 ^ 17 + 8192) (by have := hW.1; omega)
-      (by decide : 2 ^ 17 ≤ authAnsCap)
-      (by decide : 9 * ((2 ^ 17 + 8192) + 2 ^ 17) + 296 ≤ authAnsCap)
-      (by decide : 9 * (2 ^ 17 + 24) + 2 ≤ authAnsCap)
-      (by decide : 9 * 2 ^ 17 + 3 ≤ authAnsCap)
-      (fun g _ y hy => le_trans
-        (pqAuthPrimAnsBridge.layEnc_length_le_of_wordCodec_le Nat.one_pos g y hy)
-        (auBg1_le_auPTagCapG authAnsCap g))
-      (fun g _ y hy => le_trans
-        (pqAuthSigDdhAnsBridge.layEnc_length_le_of_wordCodec_le Nat.one_pos g y hy)
-        (by rcases g with t | (_ | ⟨⟩)
-            · exact auBg1_le_auPTagCapG authAnsCap t
-            · exact le_rfl
-            · dsimp only [auAuthSigDdhCapG, authSigDdhBg]; decide))
-      (fun g _ y hy => le_trans
-        (pqPrfMkAnsBridge.layEnc_length_le_of_wordCodec_le Nat.one_pos g y hy)
-        (by rcases g with t | _
-            · exact auBg1_le_auPTagCapG authAnsCap t
-            · exact le_rfl))
-      (fun g _ y hy => le_trans
-        (pqPrfHmacAnsBridge.layEnc_length_le_of_wordCodec_le Nat.one_pos g y hy)
-        (by rcases g with t | _
-            · exact auBg1_le_auPTagCapG authAnsCap t
-            · exact le_rfl))
-      hFit hSim (authSigGdhHPrimCap_proved S b A) hP
-      (spqrOutBounded2_2pow17_of_linear hSpqr.1 hSpqr.2)
-      (authPrfCpaHElim_proved S P b A)
-
-/-! ## 4. Unchanged-Fuel `au_{sig, gdh}_fuels_okT` & `AuthCanonExecHypsT` → `Abstractδ` -/
+/-! ## 4. Unchanged-Fuel `au_{sig, gdh}_fuels_okT` & `AuthCanonExecHypsT` -/
 
 private theorem authKindCounts_le_q_total (b : QueryBudget) :
     authKindCounts b 0 ≤ b.q_total ∧ authKindCounts b 1 ≤ b.q_total :=
@@ -1771,80 +1709,6 @@ structure AuthCanonPhaseHypsT (S : Setup) where
     AuthCanonKernelSimGT S b w n authAnsCap (2 ^ 17) (2 ^ 17) (2 ^ 17) (by have := hs.1.1; omega)
       (authPqMFRedsTOf S b hs.1.1 n (fuels b w n)) A
 
-/-- Tight `2 ^ 38` `Auth1KeyUnboundedRAMHyps` instantiation through `authPqMFRedsT`. -/
-def authUnboundedRAMHyps_38_of_canonPhaseHypsT {S : Setup} (H : AuthCanonPhaseHypsT S) :
-    Auth1KeyUnboundedRAMHyps (2 ^ 38) S (auth1KeyKindDslFamily S).R.eval
-      (UnboundedAssembly.AuthAdvOK S) where
-  reds := authPqMFRedsT S H.fuels
-  sigRes b w n hs := by
-    rw [authPqMFRedsT_of_ge64 S H.fuels b hs.1.1 n]
-    exact res1ForAbstract_of_canonArm1
-      (authPqMFRedsTOf_sig_desc_le_38 hs (H.fuels b w n)).2
-      (authPqMFRedsTOf_r_le S b hs.1.1 n (H.fuels b w n)).1
-      (two_pow_18_le_authNIO n) le_rfl le_rfl (H.sig_phase b w n hs)
-  gdhRes b w n hs := by
-    rw [authPqMFRedsT_of_ge64 S H.fuels b hs.1.1 n]
-    exact res1ForAbstract_of_canonArm1
-      (authPqMFRedsTOf_gdh_desc_le_38 hs (H.fuels b w n)).2
-      (authPqMFRedsTOf_r_le S b hs.1.1 n (H.fuels b w n)).2.2.1
-      (two_pow_18_le_authNIO n) le_rfl le_rfl (H.gdh_phase b w n hs)
-  shcrRes b w n hs := by
-    rw [authPqMFRedsT_of_ge64 S H.fuels b hs.1.1 n]
-    exact res2ForAbstract_of_canonArm2
-      (authPqMFRedsOf_shcr_desc_le_38 hs (H.fuels b w n)).2
-      (authPqMFRedsOf_r_le S b hs.1.1 n (H.fuels b w n)).2.1
-      (two_pow_18_le_authNIO n) le_rfl le_rfl (H.shcr_phase b w n hs)
-  ckRes b w n hs := by
-    rw [authPqMFRedsT_of_ge64 S H.fuels b hs.1.1 n]
-    exact res1ForAbstract_of_canonArm1
-      (authPqMFRedsOf_ck_desc_le_38 hs (H.fuels b w n)).2
-      (authPqMFRedsOf_r_le S b hs.1.1 n (H.fuels b w n)).2.2.2.1
-      (two_pow_18_le_authNIO n) le_rfl le_rfl (H.ck_phase b w n hs)
-  mkRes b w n hs := by
-    rw [authPqMFRedsT_of_ge64 S H.fuels b hs.1.1 n]
-    exact res1ForAbstract_of_canonArm1
-      (authPqMFRedsOf_msgk_desc_le_38 hs (H.fuels b w n)).2
-      (authPqMFRedsOf_r_le S b hs.1.1 n (H.fuels b w n)).2.2.2.2.1
-      (two_pow_18_le_authNIO n) le_rfl le_rfl (H.mk_phase b w n hs)
-  cpaRes b w n hs := by
-    rw [authPqMFRedsT_of_ge64 S H.fuels b hs.1.1 n]
-    exact res2ForAbstract_of_canonArm2
-      (authPqMFRedsOf_cpa_desc_le_38 hs (H.fuels b w n)).2
-      (authPqMFRedsOf_r_le S b hs.1.1 n (H.fuels b w n)).2.2.2.2.2.1
-      (two_pow_18_le_authNIO n) le_rfl le_rfl (H.cpa_phase b w n hs)
-  intRes b w n hs := by
-    rw [authPqMFRedsT_of_ge64 S H.fuels b hs.1.1 n]
-    exact res1ForAbstract_of_canonArm1
-      (authPqMFRedsOf_int_desc_le_38 hs (H.fuels b w n)).2
-      (authPqMFRedsOf_r_le S b hs.1.1 n (H.fuels b w n)).2.2.2.2.2.2
-      (two_pow_18_le_authNIO n) le_rfl le_rfl (H.int_phase b w n hs)
-  link b w n hs A hFit := by
-    rw [authPqMFRedsT_of_ge64 S H.fuels b hs.1.1 n]
-    exact authAdvLinkSpqr_of_canonKernelSimT hs.1 hFit (H.kernel_sim b w n hs A hFit)
-
-/-- Tight `2 ^ 38` `Form1Auth1KeyForAbstract` from `AuthCanonPhaseHypsT`. -/
-theorem form1Auth1KeyForAbstract_38_of_canonPhaseHypsT {S : Setup} (H : AuthCanonPhaseHypsT S) :
-    Form1Auth1KeyForAbstract (2 ^ 38) S :=
-  pqxdhAuth1KeyForAbstract_of_kindHyps (2 ^ 38) S (authUnboundedRAMHyps_38_of_canonPhaseHypsT H)
-
-/-- Legacy `Form1Auth1KeyForAbstract (2 ^ 38) S` from `AuthCanonPhaseHypsT`. -/
-theorem form1Auth1KeyForAbstract_of_canonPhaseHypsT {S : Setup} (H : AuthCanonPhaseHypsT S) :
-    Form1Auth1KeyForAbstract (2 ^ 38) S :=
-  form1Auth1KeyForAbstract_38_of_canonPhaseHypsT H
-
-/-- Abstract Word-RAM Lemma 1b (`Auth`) at `D_red = 2 ^ 38` via `AuthCanonPhaseHypsT`. -/
-theorem pqxdhAuth1KeyAbstractδAt_38_of_canonPhaseHypsT {S : Setup}
-    (HA : AuthCanonPhaseHypsT S) (HTL : AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhAuth1KeyAbstractδAt (2 ^ 38) S :=
-  pqxdhAuth1KeyAbstractδAt_of_kindHyps (by decide) (authUnboundedRAMHyps_38_of_canonPhaseHypsT HA)
-    HTL
-
-/-- Legacy Abstract Word-RAM Lemma 1b (`Auth`) at `2 ^ 38` via `AuthCanonPhaseHypsT`. -/
-theorem pqxdhAuth1KeyAbstractδ_of_canonPhaseHypsT {S : Setup}
-    (HA : AuthCanonPhaseHypsT S) (HTL : AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhAuth1KeyAbstractδAt (2 ^ 38) S :=
-  pqxdhAuth1KeyAbstractδ_of_kindHyps_38 (authUnboundedRAMHyps_38_of_canonPhaseHypsT HA) HTL
-
 structure AuthSigExecOKT (S : Setup) (splits : QueryBudget → AuthSplitNums) : Prop where
   ok : ∀ b w n, UnboundedAuthSide S b w n →
     CanonArm1ExecOK S b w n (authNIO n) (b.q_ro + b.q_roRoot) (authKindCounts b) pqChalAnsBudget
@@ -1927,45 +1791,5 @@ def AuthCanonExecHypsT.toPhaseHyps {S : Setup} (H : AuthCanonExecHypsT S) :
   kernel_sim b w n hs A hFit := by
     have hK := H.sim_holes.ok b w n hs A hFit
     rwa [authPqMFRedsT_of_ge64 _ _ _ hs.1.1] at hK
-
-/-- Combined Abstract Word-RAM Lemma 1 at tight `(2 ^ 35, 2 ^ 38)` (`KeyInd` reused from
-`PqCanonRes`, `Auth.{sig, gdh}` routed through `AuthCanonPhaseHypsT`). -/
-theorem pqxdhAbstractδAt_35_38_of_canonPhaseHypsAuT {S : Setup}
-    (HK : KeyIndCanonPhaseHyps S) (HTLKi : KeyIndTransducerLinks S (2 ^ 35))
-    (HA : AuthCanonPhaseHypsT S) (HTLAu : AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S :=
-  pqxdhAbstractδAt_of_form1 (by decide) (by decide)
-    (form1KeyIndForAbstract_35_of_canonPhaseHyps HK) HTLKi
-    (form1Auth1KeyForAbstract_38_of_canonPhaseHypsT HA) HTLAu
-
-/-- Legacy combined Abstract Word-RAM Lemma 1 at `(2 ^ 35, 2 ^ 38)` (`KeyInd`
-reused from `PqCanonRes`, `Auth.{sig, gdh}` routed through `AuthCanonPhaseHypsT`). -/
-theorem pqxdhAbstractδ_of_canonPhaseHypsAuT {S : Setup}
-    (HK : KeyIndCanonPhaseHyps S) (HTLKi : KeyIndTransducerLinks S (2 ^ 35))
-    (HA : AuthCanonPhaseHypsT S) (HTLAu : AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S :=
-  pqxdhAbstractδAt_35_38_of_canonPhaseHypsAuT HK HTLKi HA HTLAu
-
-/-- Top-level PQXDH correctness + Abstract Word-RAM Security (Lemma 1) at `(2 ^ 35, 2 ^ 38)`
-from `KeyIndCanonExecHyps` and `AuthCanonExecHypsT`. -/
-theorem pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonExecHypsAuT
-    (HK : ∀ S : Setup, KeyIndCanonExecHyps S)
-    (HTLKi : ∀ S : Setup, KeyIndTransducerLinks S (2 ^ 35))
-    (HA : ∀ S : Setup, AuthCanonExecHypsT S)
-    (HTLAu : ∀ S : Setup, AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδAt_of_form1 (by decide) (by decide)
-    (fun S => form1KeyIndForAbstract_35_of_canonPhaseHyps (HK S).toPhaseHyps) HTLKi
-    (fun S => form1Auth1KeyForAbstract_38_of_canonPhaseHypsT (HA S).toPhaseHyps) HTLAu
-
-/-- Legacy top-level PQXDH correctness + Abstract Word-RAM Security (Lemma 1) at
-`(2 ^ 35, 2 ^ 38)` from `KeyIndCanonExecHyps` and `AuthCanonExecHypsT`. -/
-theorem pqxdhCorrectAndSecureAbstractδ_of_canonExecHypsAuT
-    (HK : ∀ S : Setup, KeyIndCanonExecHyps S)
-    (HTLKi : ∀ S : Setup, KeyIndTransducerLinks S (2 ^ 35))
-    (HA : ∀ S : Setup, AuthCanonExecHypsT S)
-    (HTLAu : ∀ S : Setup, AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonExecHypsAuT HK HTLKi HA HTLAu
 
 end Computational.Proofs.WordRAM.Form1.Pqxdh.CanonAuFuelsT

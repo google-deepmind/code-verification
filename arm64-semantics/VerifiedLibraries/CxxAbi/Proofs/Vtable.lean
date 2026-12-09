@@ -45,7 +45,7 @@ public section
 
 namespace VerifiedLibraries.CxxAbi
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-! ## 1. Itanium C++ ABI Vtable Predicates -/
 
@@ -214,7 +214,7 @@ theorem cxxVtableAt_of_rodataAtomLoaded_subslice (atom : ObjDataAtom) (pl : Link
     (baseOff : Nat) (slots : List (BitVec 64))
     (hok : checkRODataRelocs atom = true := by decide)
     (hbnd : baseOff + 8 * slots.length ≤ atom.size := by decide)
-    (hbytes : Carbon.Pure.readSlice (realizeRODataBytes atom pl) baseOff (8 * slots.length) =
+    (hbytes : AtomSep.Pure.readSlice (realizeRODataBytes atom pl) baseOff (8 * slots.length) =
       slots.flatMap Arm64.leBytes64) :
     RODataAtomLoaded atom pl ⊢
       CxxVtableAt (pl.atomAddr atom.id + BitVec.ofNat 64 baseOff) .discarded slots := by

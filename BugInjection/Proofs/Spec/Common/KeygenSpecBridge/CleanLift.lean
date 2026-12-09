@@ -93,14 +93,6 @@ open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.BytesInd
 
 /-! ## 1. Contract & Semantics Bridges (`Keygen` → Legacy Real-Prim Predicates) -/
 
-theorem externContractsHoldCli_of_kg {interp : ExternInterpretation}
-    (hc : ExternContractsHoldKeygen interp) : ExternContractsHoldCli interp :=
-  hc
-
-theorem realPrimsMatch_of_kg {interp : ExternInterpretation}
-    (hreal : RealPrimsMatchKg interp) : RealPrimsMatch interp :=
-  hreal
-
 /-- `swap16Ghost g` replaces only timestamp 16 (size 64) with legacy `fillFresh 16 64`, leaving
 every other `(ts, sz)` and `addr` untouched. -/
 @[expose] def swap16Ghost (g : Ghost) : Ghost where
@@ -146,16 +138,8 @@ private theorem realSpqrChainKeyKg_eq_spqrEval :
       Symbolic.Swarm.SHARED.SpqrBytes.spqrIdxOfBytes? i := rfl
   rw [hdir, hidx]; rfl
 
-theorem realSpqrMatch_swap16Sem (interp : ExternInterpretation) (ks : KeygenSetup) :
-    RealSpqrMatch (swap16Sem interp ks) :=
-  ⟨realSpqrInitKg_eq, realSpqrChainKeyKg_eq, rfl, rfl, rfl, rfl, rfl⟩
-
 theorem realSpqrSemantics_swap16Sem (interp : ExternInterpretation) (ks : KeygenSetup) :
     RealSpqrSemantics (swap16Sem interp ks) :=
-  ⟨realSpqrInitKg_eq_spqrEval, realSpqrChainKeyKg_eq_spqrEval, rfl, rfl, rfl, rfl, rfl⟩
-
-theorem realSpqrSemantics_realOpaqueSem (interp : ExternInterpretation) :
-    RealSpqrSemantics (realOpaqueSem interp) :=
   ⟨realSpqrInitKg_eq_spqrEval, realSpqrChainKeyKg_eq_spqrEval, rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ## 2. `NoBareRand16` and Exact `gamma'` Agreement (`gamma'_swap16_eq`) -/

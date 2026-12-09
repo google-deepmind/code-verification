@@ -38,7 +38,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
 )
 open VerifiedLibraries.Common (clampScalarBytes)

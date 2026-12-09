@@ -11,6 +11,7 @@ module
 
 public import LibsignalBinary.Proofs.Cli.LinkPanicHook1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Top-Level `std::panicking::panic_with_hook` & `SIGABRT` Contracts (`Cli.LinkPanicHook`)
@@ -27,8 +28,8 @@ namespace LibsignalBinary.Proofs.Cli.LinkPanicHook
 
 open Arm64 Arm64.Process
 open CryptoVerification.SignalSession (cliAbortStderrBanners)
-open Carbon (AbiSpec AbiCallOk BssDataAtomInit CalleeSavedPreserved CodeAtomLoaded Dfrac Entails GotSlotFrozen MachineRegs RWDataAtomInit RODataAtomLoaded Reaches SepPersistent SepProp StackBelow emp fsEntries ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsTo_append ptsToUninit_add pure_sepConj_elim_left pure_sepConj_intro_left regsOwn sepConj_assoc sepConj_elim_left sepExists_elim sepExists_intro sepExists_mono sepExists_sepConj_left sigActionsOwn sigMaskOwn sigPendingOwn stackBelow_shrink stderrStream stdoutStream tpidrOwn)
-open Carbon.ObjLink (LinkPlacement ObjDataAtom dataAtomRealizesBytes dataAtomRealizesSlice dataAtomRealizesSlice_bounds relocSiteAt)
+open AtomSep (AbiSpec AbiCallOk BssDataAtomInit CalleeSavedPreserved CodeAtomLoaded Dfrac Entails GotSlotFrozen MachineRegs RWDataAtomInit RODataAtomLoaded Reaches SepPersistent SepProp StackBelow emp fsEntries ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsTo_append ptsToUninit_add pure_sepConj_elim_left pure_sepConj_intro_left regsOwn sepConj_assoc sepConj_elim_left sepExists_elim sepExists_intro sepExists_mono sepExists_sepConj_left sigActionsOwn sigMaskOwn sigPendingOwn stackBelow_shrink stderrStream stdoutStream tpidrOwn)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom dataAtomRealizesBytes dataAtomRealizesSlice dataAtomRealizesSlice_bounds relocSiteAt)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ MMAP_THRESHOLD mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (RustStdPanicAbortCtx aarch64Cas4AcqSpec aarch64Cas4AcqSpec_frameX16 aarch64Cas4AcqSpec_frameX30 aarch64_cas4_acqAtom aarch64_cas4_acq_sym_ok lanon_1699e6c0cf99637dfdb5a66151c647f0_381Atom rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom rustPanicSpec rust_panic_ok_of_ctx sigabrtAbortPre)
@@ -84,8 +85,7 @@ private theorem reclaim_dh_128 (s : BitVec 64) (b0 b8 b24 b40 b80 b96 b108 b112 
     ptsToU32 (pl.atomAddr rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix19ON_BROKEN_PIPE_USED_0Atom.id + 112#64) .full 0#32 ∗
     ptsToU8 (pl.atomAddr rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix19ON_BROKEN_PIPE_USED_0Atom.id + 120#64) .full 0#8 ∗
     EmptyEnviron pl dqPtr dqNull envpPtr ∗ stderrStream (errInit ++ panicBannerBytes fileBytes line col msgBytes)
-@[simp] theorem defaultHookSpec_frameX16 (pl : LinkPlacement) (tp ip pd av lp fp mp ep : BitVec 64) (fo : Nat) (d0 d1 d2 d3 d4 d5 d6 d7 d8 d9 : Dfrac) (lf pb : BitVec 8) (fb mb ei : List (BitVec 8)) (ln cl : BitVec 32) : (defaultHookSpec pl tp ip pd av lp fp mp ep fo d0 d1 d2 d3 d4 d5 d6 d7 d8 d9 lf pb fb mb ei ln cl).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem defaultHookSpec_frameX30 (pl : LinkPlacement) (tp ip pd av lp fp mp ep : BitVec 64) (fo : Nat) (d0 d1 d2 d3 d4 d5 d6 d7 d8 d9 : Dfrac) (lf pb : BitVec 8) (fb mb ei : List (BitVec 8)) (ln cl : BitVec 32) : (defaultHookSpec pl tp ip pd av lp fp mp ep fo d0 d1 d2 d3 d4 d5 d6 d7 d8 d9 lf pb fb mb ei ln cl).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames defaultHookSpec
 
 set_option maxRecDepth 6000 in
 set_option maxHeartbeats 800000 in
@@ -170,8 +170,7 @@ private theorem and32_ff_eq_two {x : BitVec 64} (h : x.truncate 8 = 2#8) : ((x.t
   stackNeed := getStack
   pre := fun rb => ⌜rb.x0 = payPtr⌝ ∗ payPre
   post := fun _ rb' => ⌜rb'.x0 = payPtr ∧ rb'.x1 = anyVtable⌝ ∗ ∃ₛ (msgPtr : BitVec 64) (payPost : SepProp), ⌜msgPtr.toNat + msgBytes.length ≤ 2 ^ 64⌝ ∗ ptsTo (payPtr + BitVec.ofNat 64 fieldOff) .full (leBytes64 msgPtr ++ leBytes64 (BitVec.ofNat 64 msgBytes.length)) ∗ ptsTo msgPtr mdq msgBytes ∗ payPost
-@[simp] theorem payGetSpec_frameX16 (gs : Nat) (pp av : BitVec 64) (fo : Nat) (md : Dfrac) (mb : List (BitVec 8)) (pr : SepProp) : (payGetSpec gs pp av fo md mb pr).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem payGetSpec_frameX30 (gs : Nat) (pp av : BitVec 64) (fo : Nat) (md : Dfrac) (mb : List (BitVec 8)) (pr : SepProp) : (payGetSpec gs pp av fo md mb pr).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames payGetSpec
 
 @[expose] def panicWithHookSpec (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (getStack : Nat) (tp payPtr payVtable locPtr filePtr envpPtr : BitVec 64)
     (fieldOff : Nat) (dqLse dqPtr dqNull dqTid dqFs : Dfrac) (lseFlag poisonByte : BitVec 8) (fileBytes outBytes : List (BitVec 8)) (line col : BitVec 32)
@@ -195,8 +194,7 @@ private theorem and32_ff_eq_two {x : BitVec 64} (h : x.truncate 8 = 2#8) : ((x.t
     EmptyEnviron pl dqPtr dqNull envpPtr ∗ ptsToU32 (tp - 0xa8#64) dqTid 1#32 ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn 0#64 ∗
     stdoutStream outBytes ∗ stderrStream [] ∗ fsEntries dqFs entries
   post := fun _ _ => ⌜False⌝
-@[simp] theorem panicWithHookSpec_frameX16 (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (gs : Nat) (tp pp pv lp fp ep : BitVec 64) (fo : Nat) (d1 d2 d3 d4 d5 : Dfrac) (lf pb : BitVec 8) (fb ob : List (BitVec 8)) (ln cl : BitVec 32) (acts : BitVec 32 → SigAction) (mask : BitVec 64) (entries : FsPath → Option FsEntry) (pr : SepProp) : (panicWithHookSpec onExit pl gs tp pp pv lp fp ep fo d1 d2 d3 d4 d5 lf pb fb ob ln cl acts mask entries pr).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem panicWithHookSpec_frameX30 (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (gs : Nat) (tp pp pv lp fp ep : BitVec 64) (fo : Nat) (d1 d2 d3 d4 d5 : Dfrac) (lf pb : BitVec 8) (fb ob : List (BitVec 8)) (ln cl : BitVec 32) (acts : BitVec 32 → SigAction) (mask : BitVec 64) (entries : FsPath → Option FsEntry) (pr : SepProp) : (panicWithHookSpec onExit pl gs tp pp pv lp fp ep fo d1 d2 d3 d4 d5 lf pb fb ob ln cl acts mask entries pr).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames panicWithHookSpec
 
 set_option maxRecDepth 8000 in
 set_option maxHeartbeats 1000000 in
@@ -359,23 +357,19 @@ private def panicHandlerClosure0Spec (hookStack : Nat) (closurePtr argsPtr infoP
   pre := fun rb => ⌜rb.x0 = closurePtr ∧ closurePtr.toNat % 8 = 0 ∧ closurePtr.toNat + 24 ≤ 2 ^ 64 ∧ argsPtr.toNat % 8 = 0 ∧ argsPtr.toNat + 16 ≤ 2 ^ 64 ∧ infoPtr.toNat % 8 = 0 ∧ infoPtr.toNat + 18 ≤ 2 ^ 64⌝ ∗
     ptsToU64 closurePtr .full argsPtr ∗ ptsTo (closurePtr + 8#64) .full (leBytes64 locPtr ++ leBytes64 infoPtr) ∗ ptsTo argsPtr .full (leBytes64 a0 ++ leBytes64 a1) ∗ ptsTo (infoPtr + 16#64) .full [1#8, 0#8] ∗ P
   post := fun _ _ => ⌜False⌝
-@[local simp] private theorem panicHandlerClosure0Spec_frameX16 (hs : Nat) (cp ap ip a0 a1 lp : BitVec 64) (P : SepProp) : (panicHandlerClosure0Spec hs cp ap ip a0 a1 lp P).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] private theorem panicHandlerClosure0Spec_frameX30 (hs : Nat) (cp ap ip a0 a1 lp : BitVec 64) (P : SepProp) : (panicHandlerClosure0Spec hs cp ap ip a0 a1 lp P).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames panicHandlerClosure0Spec
 
 private def esbSpec (hs : Nat) (cp ap ip a0 a1 lp : BitVec 64) (P : SepProp) : AbiSpec := { stackNeed := 16 + (64 + hs), pre := (panicHandlerClosure0Spec hs cp ap ip a0 a1 lp P).pre, post := fun _ _ => ⌜False⌝ }
-@[local simp] private theorem esbSpec_frameX16 (hs : Nat) (cp ap ip a0 a1 lp : BitVec 64) (P : SepProp) : (esbSpec hs cp ap ip a0 a1 lp P).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] private theorem esbSpec_frameX30 (hs : Nat) (cp ap ip a0 a1 lp : BitVec 64) (P : SepProp) : (esbSpec hs cp ap ip a0 a1 lp P).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames esbSpec
 
 private def rbuSpec (hs : Nat) (ap ip a0 a1 lp : BitVec 64) (P : SepProp) : AbiSpec where
   stackNeed := 48 + (16 + (64 + hs))
   pre := fun rb => ⌜rb.x0 = ip ∧ ap.toNat % 8 = 0 ∧ ap.toNat + 16 ≤ 2 ^ 64 ∧ ip.toNat % 8 = 0 ∧ ip.toNat + 18 ≤ 2 ^ 64⌝ ∗ ptsTo ip .full (leBytes64 ap ++ leBytes64 lp) ∗ ptsTo (ip + 16#64) .full [1#8, 0#8] ∗ ptsTo ap .full (leBytes64 a0 ++ leBytes64 a1) ∗ P
   post := fun _ _ => ⌜False⌝
-@[local simp] private theorem rbuSpec_frameX16 (hs : Nat) (ap ip a0 a1 lp : BitVec 64) (P : SepProp) : (rbuSpec hs ap ip a0 a1 lp P).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] private theorem rbuSpec_frameX30 (hs : Nat) (ap ip a0 a1 lp : BitVec 64) (P : SepProp) : (rbuSpec hs ap ip a0 a1 lp P).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames rbuSpec
 
 private def panicFmtArgsSpec (hs : Nat) (a0 a1 locPtr : BitVec 64) (P : SepProp) : AbiSpec := { stackNeed := 192 + hs, pre := fun rb => ⌜rb.x0 = a0 ∧ rb.x1 = a1 ∧ rb.x2 = locPtr⌝ ∗ P, post := fun _ _ => ⌜False⌝ }
-@[local simp] private theorem panicFmtArgsSpec_frameX16 (hs : Nat) (a0 a1 lp : BitVec 64) (P : SepProp) : (panicFmtArgsSpec hs a0 a1 lp P).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] private theorem panicFmtArgsSpec_frameX30 (hs : Nat) (a0 a1 lp : BitVec 64) (P : SepProp) : (panicFmtArgsSpec hs a0 a1 lp P).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames panicFmtArgsSpec
 
 private theorem panic_fmt_to_closure0 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (hs : Nat) (a0 a1 locPtr : BitVec 64) (P : SepProp) (hplRt : RuntimePlacement pl) (hctxRt : ctx ⊢ RuntimeLoadedCtx pl)

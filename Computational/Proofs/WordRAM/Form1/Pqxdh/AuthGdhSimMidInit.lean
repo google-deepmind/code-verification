@@ -356,7 +356,7 @@ private theorem canonAuTGdhR_init_body_eq_clamp (S : Setup) (b : QueryBudget) (w
     ((noQB_compRename renClamp1 (a1g2KindInit S b)).trans (local_a1g2KindInit_noQB S b)),
     reSampC_compRename]
 
-private theorem local_opX_pbytesTakeK {w : ℕ} (hw64 : 64 ≤ w) (m k : ℕ+) (bs : Bytes) :
+theorem local_opX_pbytesTakeK {w : ℕ} (hw64 : 64 ≤ w) (m k : ℕ+) (bs : Bytes) :
     (pqAuthEMF w).opX (.pbytesTakeK m k) bs = 38 * bs.length + 66 := by
   have hc : Computational.Proofs.WordRAM.Compile.PqMFTable.pqMFTbl w (.pbytesTakeK m k) ≠ none :=
     Computational.Proofs.WordRAM.Compile.PqMFTable.pqMFOpB_covers w hw64 (.pbytesTakeK m k) rfl
@@ -415,7 +415,7 @@ theorem auTGdh_reachInit_any {S : Setup} {b : QueryBudget} {w n q_cap : ℕ}
   exact D.reachInit (x.1.take 32, x.2.take 32)
     ⟨List.length_take_le 32 x.1, List.length_take_le 32 x.2⟩ v hv
 
-private theorem gdhWire_cIn_bytes_le {S : Setup} {n : ℕ} (hn_max : n ≤ MainSecurity.ramWireMax)
+theorem gdhWire_cIn_bytes_le {S : Setup} {n : ℕ} (hn_max : n ≤ MainSecurity.ramWireMax)
     (x : Bytes × Bytes) (hx : ((gdhWire (authGame S)).cIn.encode x).length ≤ authNIO n) :
     x.1.length ≤ 2 ^ 18 ∧ x.2.length ≤ 2 ^ 18 ∧ x.1.length + x.2.length ≤ 2 ^ 18 := by
   change (BitCodec.encode x.1 ++ BitCodec.encode x.2).length ≤ authNIO n at hx

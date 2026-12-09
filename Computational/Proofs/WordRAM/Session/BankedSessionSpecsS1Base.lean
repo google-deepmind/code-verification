@@ -1744,28 +1744,8 @@ theorem sessBasePtPrfQueryCodeTight_okOnHT (ℓ : ℕ) (Pt : Type) [BitCodec Pt]
       (curveOpDomSer_t w regQ_ge13 [false] .checkRatchetKeyOnCurve)
       (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
   · by_cases ho : spqrOpFlat o = true
-    · have hG : (reSampQC f (sessBasePtPrfQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).gQ
-          (.inl ⟨.inr o, h⟩) =
-          (mkCapTagEntry Bw w hw0 (g := .inl ⟨.inr o, h⟩) (spkOpCapTight ℓ (.spqr o))
-            (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
-            (adm_noTbl _ (spqrCod_adm o))).1 := by
-        dsimp only [Bw, reSampQC, sessBasePtPrfQueryCodeTight]; simp only [ho, ↓reduceDIte]
-      have hL : (reSampQC f (sessBasePtPrfQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).lQ
-          (.inl ⟨.inr o, h⟩) =
-          (mkCapTagEntry Bw w hw0 (g := .inl ⟨.inr o, h⟩) (spkOpCapTight ℓ (.spqr o))
-            (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
-            (adm_noTbl _ (spqrCod_adm o))).2.1 := by
-        dsimp only [Bw, reSampQC, sessBasePtPrfQueryCodeTight]; simp only [ho, ↓reduceDIte]
-      have hR : (reSampQC f (sessBasePtPrfQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).rQ
-          (.inl ⟨.inr o, h⟩) = 1 := by
-        dsimp only [Bw, reSampQC, sessBasePtPrfQueryCodeTight]; simp only [ho, ↓reduceDIte]; rfl
-      have hX : (reSampQC f (sessBasePtPrfQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).XQ
-          (.inl ⟨.inr o, h⟩) =
-          (mkCapTagEntry Bw w hw0 (g := .inl ⟨.inr o, h⟩) (spkOpCapTight ℓ (.spqr o))
-            (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
-            (adm_noTbl _ (spqrCod_adm o))).2.2.2 := by
-        dsimp only [Bw, reSampQC, sessBasePtPrfQueryCodeTight]; simp only [ho, ↓reduceDIte]; rfl
-      rw [hG, hL, hR, hX]
+    · change PrimOKCHT _ _ _ _ _ _ _ _ _ _
+      dsimp only [reSampQC, sessBasePtPrfQueryCodeTight]; simp only [ho, ↓reduceDIte]
       exact htag (.inl ⟨.inr o, h⟩) ((layNoNatTag_sLayPt _ _).trans (by cases o <;> rfl))
         (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
         (spqrFlatOpDomSer_t w regQ_ge13 [false] o ho)
@@ -1773,35 +1753,8 @@ theorem sessBasePtPrfQueryCodeTight_okOnHT (ℓ : ℕ) (Pt : Type) [BitCodec Pt]
     · have ho' : o = .spqrChainAddEpoch := by cases o <;> first | rfl | exact absurd rfl ho
       subst ho'
       have hf : spqrOpFlat .spqrChainAddEpoch = false := rfl
-      have hG : (reSampQC f (sessBasePtPrfQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).gQ
-          (.inl ⟨.inr .spqrChainAddEpoch, h⟩) =
-          (mkCapTagEntry Bw w hw0 (g := .inl ⟨.inr .spqrChainAddEpoch, h⟩)
-            (spkOpCapTight ℓ (.spqr .spqrChainAddEpoch))
-            (spqrChainAddEpochDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-            (adm_noTbl _ (spqrCod_adm .spqrChainAddEpoch))).1 := by
-        dsimp only [Bw, reSampQC, sessBasePtPrfQueryCodeTight]
-        simp only [hf, Bool.false_eq_true, ↓reduceDIte]
-      have hL : (reSampQC f (sessBasePtPrfQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).lQ
-          (.inl ⟨.inr .spqrChainAddEpoch, h⟩) =
-          (mkCapTagEntry Bw w hw0 (g := .inl ⟨.inr .spqrChainAddEpoch, h⟩)
-            (spkOpCapTight ℓ (.spqr .spqrChainAddEpoch))
-            (spqrChainAddEpochDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-            (adm_noTbl _ (spqrCod_adm .spqrChainAddEpoch))).2.1 := by
-        dsimp only [Bw, reSampQC, sessBasePtPrfQueryCodeTight]
-        simp only [hf, Bool.false_eq_true, ↓reduceDIte]
-      have hR : (reSampQC f (sessBasePtPrfQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).rQ
-          (.inl ⟨.inr .spqrChainAddEpoch, h⟩) = 1 := by
-        dsimp only [Bw, reSampQC, sessBasePtPrfQueryCodeTight]
-        simp only [hf, Bool.false_eq_true, ↓reduceDIte]; rfl
-      have hX : (reSampQC f (sessBasePtPrfQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).XQ
-          (.inl ⟨.inr .spqrChainAddEpoch, h⟩) =
-          (mkCapTagEntry Bw w hw0 (g := .inl ⟨.inr .spqrChainAddEpoch, h⟩)
-            (spkOpCapTight ℓ (.spqr .spqrChainAddEpoch))
-            (spqrChainAddEpochDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-            (adm_noTbl _ (spqrCod_adm .spqrChainAddEpoch))).2.2.2 := by
-        dsimp only [Bw, reSampQC, sessBasePtPrfQueryCodeTight]
-        simp only [hf, Bool.false_eq_true, ↓reduceDIte]; rfl
-      rw [hG, hL, hR, hX]
+      change PrimOKCHT _ _ _ _ _ _ _ _ _ _
+      dsimp only [reSampQC, sessBasePtPrfQueryCodeTight]; simp only [hf, Bool.false_eq_true, ↓reduceDIte]
       exact htag (.inl ⟨.inr .spqrChainAddEpoch, h⟩) rfl
         (spqrChainAddEpochDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
         (spqrChainAddEpochDomSer_nserIT w regQ_ge13 [false])
@@ -1908,28 +1861,8 @@ theorem sessCoinBaseQueryCodeTight_okOnHT (ℓ : ℕ) (Pt : Type) [BitCodec Pt] 
       (curveOpDomSer_t w regQ_ge13 [] .checkRatchetKeyOnCurve)
       (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [] .checkRatchetKeyOnCurve)
   · by_cases ho : spqrOpFlat o = true
-    · have hG : (reSampQC f (sessCoinBaseQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).gQ
-          (.inl ⟨.inr o, h⟩) =
-          (mkCapTagEntry Bw w hw0 (g := .inl ⟨.inr o, h⟩) (spkOpCapTight ℓ (.spqr o))
-            (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [] o ho)
-            (adm_noTbl _ (spqrCod_adm o))).1 := by
-        dsimp only [Bw, reSampQC, sessCoinBaseQueryCodeTight]; simp only [ho, ↓reduceDIte]
-      have hL : (reSampQC f (sessCoinBaseQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).lQ
-          (.inl ⟨.inr o, h⟩) =
-          (mkCapTagEntry Bw w hw0 (g := .inl ⟨.inr o, h⟩) (spkOpCapTight ℓ (.spqr o))
-            (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [] o ho)
-            (adm_noTbl _ (spqrCod_adm o))).2.1 := by
-        dsimp only [Bw, reSampQC, sessCoinBaseQueryCodeTight]; simp only [ho, ↓reduceDIte]
-      have hR : (reSampQC f (sessCoinBaseQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).rQ
-          (.inl ⟨.inr o, h⟩) = 1 := by
-        dsimp only [Bw, reSampQC, sessCoinBaseQueryCodeTight]; simp only [ho, ↓reduceDIte]; rfl
-      have hX : (reSampQC f (sessCoinBaseQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).XQ
-          (.inl ⟨.inr o, h⟩) =
-          (mkCapTagEntry Bw w hw0 (g := .inl ⟨.inr o, h⟩) (spkOpCapTight ℓ (.spqr o))
-            (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [] o ho)
-            (adm_noTbl _ (spqrCod_adm o))).2.2.2 := by
-        dsimp only [Bw, reSampQC, sessCoinBaseQueryCodeTight]; simp only [ho, ↓reduceDIte]; rfl
-      rw [hG, hL, hR, hX]
+    · change PrimOKCHT _ _ _ _ _ _ _ _ _ _
+      dsimp only [reSampQC, sessCoinBaseQueryCodeTight]; simp only [ho, ↓reduceDIte]
       exact htag (.inl ⟨.inr o, h⟩) ((layNoNatTag_sLayPt _ _).trans (by cases o <;> rfl))
         (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [] o ho)
         (spqrFlatOpDomSer_t w regQ_ge13 [] o ho)
@@ -1937,35 +1870,8 @@ theorem sessCoinBaseQueryCodeTight_okOnHT (ℓ : ℕ) (Pt : Type) [BitCodec Pt] 
     · have ho' : o = .spqrChainAddEpoch := by cases o <;> first | rfl | exact absurd rfl ho
       subst ho'
       have hf : spqrOpFlat .spqrChainAddEpoch = false := rfl
-      have hG : (reSampQC f (sessCoinBaseQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).gQ
-          (.inl ⟨.inr .spqrChainAddEpoch, h⟩) =
-          (mkCapTagEntry Bw w hw0 (g := .inl ⟨.inr .spqrChainAddEpoch, h⟩)
-            (spkOpCapTight ℓ (.spqr .spqrChainAddEpoch))
-            (spqrChainAddEpochDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [])
-            (adm_noTbl _ (spqrCod_adm .spqrChainAddEpoch))).1 := by
-        dsimp only [Bw, reSampQC, sessCoinBaseQueryCodeTight]
-        simp only [hf, Bool.false_eq_true, ↓reduceDIte]
-      have hL : (reSampQC f (sessCoinBaseQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).lQ
-          (.inl ⟨.inr .spqrChainAddEpoch, h⟩) =
-          (mkCapTagEntry Bw w hw0 (g := .inl ⟨.inr .spqrChainAddEpoch, h⟩)
-            (spkOpCapTight ℓ (.spqr .spqrChainAddEpoch))
-            (spqrChainAddEpochDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [])
-            (adm_noTbl _ (spqrCod_adm .spqrChainAddEpoch))).2.1 := by
-        dsimp only [Bw, reSampQC, sessCoinBaseQueryCodeTight]
-        simp only [hf, Bool.false_eq_true, ↓reduceDIte]
-      have hR : (reSampQC f (sessCoinBaseQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).rQ
-          (.inl ⟨.inr .spqrChainAddEpoch, h⟩) = 1 := by
-        dsimp only [Bw, reSampQC, sessCoinBaseQueryCodeTight]
-        simp only [hf, Bool.false_eq_true, ↓reduceDIte]; rfl
-      have hX : (reSampQC f (sessCoinBaseQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)).XQ
-          (.inl ⟨.inr .spqrChainAddEpoch, h⟩) =
-          (mkCapTagEntry Bw w hw0 (g := .inl ⟨.inr .spqrChainAddEpoch, h⟩)
-            (spkOpCapTight ℓ (.spqr .spqrChainAddEpoch))
-            (spqrChainAddEpochDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [])
-            (adm_noTbl _ (spqrCod_adm .spqrChainAddEpoch))).2.2.2 := by
-        dsimp only [Bw, reSampQC, sessCoinBaseQueryCodeTight]
-        simp only [hf, Bool.false_eq_true, ↓reduceDIte]; rfl
-      rw [hG, hL, hR, hX]
+      change PrimOKCHT _ _ _ _ _ _ _ _ _ _
+      dsimp only [reSampQC, sessCoinBaseQueryCodeTight]; simp only [hf, Bool.false_eq_true, ↓reduceDIte]
       exact htag (.inl ⟨.inr .spqrChainAddEpoch, h⟩) rfl
         (spqrChainAddEpochDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [])
         (spqrChainAddEpochDomSer_nserIT w regQ_ge13 [])

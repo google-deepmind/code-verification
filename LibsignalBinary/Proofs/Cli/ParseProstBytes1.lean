@@ -37,12 +37,12 @@ namespace LibsignalBinary.Proofs.Cli.ParseProstBytes1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   ptsTo ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   extract_pers sepConj_mono_left sepConj_mono_right sepExists_intro pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open CryptoVerification.LibsignalProtoCodec (WireType mergeBytes)
@@ -138,19 +138,7 @@ stated directly over `CryptoVerification.LibsignalProtoCodec.mergeBytes` and `Ru
       CliProstDecodeErr0Own m.Block rb'.x0 ∗
       m.Heap (physAvail - 2 * stepPhys) (slotsAvail - 72)
 
-theorem cliProstBytesMergeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (oldBs bs : List (BitVec 8)) (pa sa : Nat) :
-    (cliProstBytesMergeSpec m wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem cliProstBytesMergeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (oldBs bs : List (BitVec 8)) (pa sa : Nat) :
-    (cliProstBytesMergeSpec m wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliProstBytesMergeSpec
 
 /-! ## 2. Shared BitVector & 224-Byte Stack-Frame Helpers (Delegated to `Spqr`) -/
 

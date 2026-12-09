@@ -57,22 +57,17 @@ private theorem pqStateOf_recordBytes_aux (recR : RecordRec) :
 
 theorem spqrSemOf_spqrRecvB_of_spqrV1WithMacEmptyAsNone_recv_ok
     (F : ShaCompress) (K : CryptoVerification.LibsignalSpqrV1.MlKem)
-    {mac : Symbolic.Swarm.SHARED.HookAuth.HmacFn}
-    (hmac_len : ∀ k d t, mac k d = some t → t.length = 32)
+    {mac : Symbolic.Swarm.SHARED.HookAuth.HmacFn} (hmac_len : ∀ k d t, mac k d = some t → t.length = 32)
     (st msg newPqrState : HwBytes) (pqrKey : CryptoGames.HKDF.Salt)
     (hspqr : (pureSpqrEmptyAsNone F K mac).recv st msg = .ok (newPqrState, pqrKey)) :
-    ∃ key? : Option HwBytes,
-      Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvB F K mac st msg = some (newPqrState, key?) := by
-  unfold Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvB
-    Symbolic.Swarm.TRREF.SpqrSemOf.spqrV1RecvWithMac
+    ∃ key? : Option HwBytes, Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvB F K mac st msg = some (newPqrState, key?) := by
+  unfold Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvB Symbolic.Swarm.TRREF.SpqrSemOf.spqrV1RecvWithMac
   rw [Symbolic.Swarm.TRREF.MacFormBridge.spqrDepsWithMac_spqrSemOf_eq_hookAuth F K hmac_len]
-  unfold pureSpqrEmptyAsNone
-    Symbolic.Swarm.SHARED.HookAuth.spqrV1RecvWithMac
+  unfold pureSpqrEmptyAsNone Symbolic.Swarm.SHARED.HookAuth.spqrV1RecvWithMac
     CryptoVerification.LibsignalSpqrV1.toSpqrRecvModel at hspqr
   unfold CryptoVerification.LibsignalSpqrV1.toSpqrRecvModel
   dsimp only at hspqr ⊢
-  cases hraw : CryptoVerification.LibsignalSpqrV1.recv
-      (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K mac)
+  cases hraw : CryptoVerification.LibsignalSpqrV1.recv (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K mac)
       (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F) st msg with
   | error e => rw [hraw] at hspqr; cases e <;> contradiction
   | ok out =>
@@ -86,9 +81,7 @@ theorem spqrSemOf_spqrRecvB_of_spqrV1WithMacEmptyAsNone_recv_ok
 theorem spqrOoo_of_acceptDecrypt {interpretation : ExternInterpretation}
     (hCrypto : ExternCryptoLawsHold interpretation)
     {r : ProtocolSetup} {p : PreKeyFields} {st0 st' : SessionState HwBytes} {expected : Option HwBytes}
-    {d pt : HwBytes}
-    (hinv : AcceptSt0ModelInvs interpretation r p st0)
-    (hdec : Mut.exec
+    {d pt : HwBytes} (hinv : AcceptSt0ModelInvs interpretation r p st0) (hdec : Mut.exec
       (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW
         (Proofs.libsignal.Hooks2.cryptoOf' interpretation) (interpW interpretation)
         (pureSpqrEmptyAsNone (sha256CompressFunction interpretation)
@@ -102,8 +95,7 @@ theorem spqrOoo_of_acceptDecrypt {interpretation : ExternInterpretation}
   dsimp only at hspqr
   have hmac_len := Symbolic.Swarm.SHARED.HmacLen.hmacLen_of_ceh hCrypto
   obtain ⟨key?, hB⟩ :=
-    spqrSemOf_spqrRecvB_of_spqrV1WithMacEmptyAsNone_recv_ok
-      _ _ hmac_len _ _ _ _ hspqr
+    spqrSemOf_spqrRecvB_of_spqrV1WithMacEmptyAsNone_recv_ok _ _ hmac_len _ _ _ _ hspqr
   have hpq' : st'.pqRatchetState = newPqrState := by rw [hSt', hTrOut]
   rw [hpq']
   obtain ⟨ct_wire, _, _, _, _, _, _, _, _, _, _, hst0_pq⟩ := hinv
@@ -123,11 +115,9 @@ theorem spqrOoo_of_acceptDecrypt {interpretation : ExternInterpretation}
 
 /-- `SpqrOooBounded` holds on `pqStateOf sm.state` for Bob's returned session record under
 `AcceptTieD`. -/
-theorem newOoo_of_acceptTieD {interpretation : ExternInterpretation}
-    (hCrypto : ExternCryptoLawsHold interpretation)
+theorem newOoo_of_acceptTieD {interpretation : ExternInterpretation} (hCrypto : ExternCryptoLawsHold interpretation)
     {r : ProtocolSetup} (_hwf : ProtocolSetupWF r) {p : PreKeyFields} {d pt : HwBytes} {sm : StateAndMessage}
-    (_hbase : ((p.baseKey.take 33).drop 1).length = 32)
-    (htie : AcceptTieD interpretation r p d pt sm) :
+    (_hbase : ((p.baseKey.take 33).drop 1).length = 32) (htie : AcceptTieD interpretation r p d pt sm) :
     SpqrOooBounded (pqStateOf sm.state) := by
   obtain ⟨st0, st', _expected, hrt, hinv, _hsk, hdec⟩ := htie
   obtain ⟨_, _f248, _hscope, hbin, hstate⟩ := hrt

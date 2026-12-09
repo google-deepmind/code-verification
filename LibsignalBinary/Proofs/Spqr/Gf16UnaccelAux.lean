@@ -29,7 +29,7 @@ namespace LibsignalBinary.Proofs.Spqr.Gf16UnaccelAux
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp MachineRegs regsOwn Reaches)
+open AtomSep (SepProp MachineRegs regsOwn Reaches)
 open CryptoVerification.LibsignalSpqrV1.unaccelerated (polyMul polyMulLoop)
 open LibsignalBinary.Proofs.Spqr.Gf16Reduce (zext64_trunc32_xor)
 open LibsignalBinary.Generated.Spqr (
@@ -40,7 +40,7 @@ open LibsignalBinary.Generated.Spqr (
   Arm64.narrowSimdLanes false 8 0#128 vn (fun wide => wide)
 
 theorem evalPureInstr?_xtn_8b (pc : BitVec 64) (rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdTwoRegMisc false false 0#2 0b10010#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdTwoRegMisc false false 0#2 0b10010#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (xtn8bVal (rb.readVReg128 rn))) :=
   rfl
 
@@ -196,14 +196,14 @@ private theorem getLsbD_xtn8b_zero (vn : BitVec 128) {m : Nat} (hm : m < 8) :
     BitVec.truncate_eq_setWidth]
 
 private theorem getLsbD_zip1_8b_even (vn vm : BitVec 128) {e : Nat} (he : e < 4) :
-    (Carbon.evalSimdPermuteVal false 0#2 3#3 vn vm).getLsbD (e * 16) = vn.getLsbD (e * 8) := by
-  unfold Carbon.evalSimdPermuteVal Arm64.getSimdLane
+    (AtomSep.evalSimdPermuteVal false 0#2 3#3 vn vm).getLsbD (e * 16) = vn.getLsbD (e * 8) := by
+  unfold AtomSep.evalSimdPermuteVal Arm64.getSimdLane
   rcases e with _ | _ | _ | _ | e
   all_goals first | omega | simp (config := { decide := true }) [List.range, List.range.loop]
 
 private theorem getLsbD_zip2_8b_even (vn vm : BitVec 128) {e : Nat} (he : e < 4) :
-    (Carbon.evalSimdPermuteVal false 0#2 7#3 vn vm).getLsbD (e * 16) = vn.getLsbD ((e + 4) * 8) := by
-  unfold Carbon.evalSimdPermuteVal Arm64.getSimdLane
+    (AtomSep.evalSimdPermuteVal false 0#2 7#3 vn vm).getLsbD (e * 16) = vn.getLsbD ((e + 4) * 8) := by
+  unfold AtomSep.evalSimdPermuteVal Arm64.getSimdLane
   rcases e with _ | _ | _ | _ | e
   all_goals first | omega | simp (config := { decide := true }) [List.range, List.range.loop]
 
@@ -248,18 +248,18 @@ private theorem v1_64_bit (x1 : BitVec 64) {m : Nat} (hm : m < 8) :
     (xtn8bVal
       (Arm64.mapSimdLanes true 16
         ((Arm64.mapSimdLanes true 16 0#128 fun _ => BitVec.zeroExtend 128 x1 &&& 65535#128) &&&
-          word128OfBytesLE (Carbon.Pure.readSlice cst16_off1a0Atom.bytes 0 16) 0)
+          word128OfBytesLE (AtomSep.Pure.readSlice cst16_off1a0Atom.bytes 0 16) 0)
         fun a => if (a == 0#128) = true then 65535#128 else 0#128)).getLsbD (m * 8) =
       !(x1.truncate 16).getLsbD (m + 7) := by
   rw [getLsbD_xtn8b_zero _ hm, show m * 16 = m * 16 + 0 from (Nat.add_zero _).symm,
       getLsbD_mapSimdLanes_true16 _ _ hm (by decide : 0 < 16)]
   have hdup : (((Arm64.mapSimdLanes true 16 0#128 fun _ => BitVec.zeroExtend 128 x1 &&& 65535#128) &&&
-      word128OfBytesLE (Carbon.Pure.readSlice cst16_off1a0Atom.bytes 0 16) 0) >>> (m * 16)) &&& 65535#128 =
+      word128OfBytesLE (AtomSep.Pure.readSlice cst16_off1a0Atom.bytes 0 16) 0) >>> (m * 16)) &&& 65535#128 =
       (BitVec.zeroExtend 128 x1 &&& 65535#128) &&& (1#128 <<< (m + 7)) := by
-    have hcst : ((word128OfBytesLE (Carbon.Pure.readSlice cst16_off1a0Atom.bytes 0 16) 0 >>> (m * 16)) &&&
+    have hcst : ((word128OfBytesLE (AtomSep.Pure.readSlice cst16_off1a0Atom.bytes 0 16) 0 >>> (m * 16)) &&&
         65535#128) = 1#128 <<< (m + 7) := by
       have hall : ∀ i : Fin 8,
-          ((word128OfBytesLE (Carbon.Pure.readSlice cst16_off1a0Atom.bytes 0 16) 0 >>> (i.val * 16)) &&&
+          ((word128OfBytesLE (AtomSep.Pure.readSlice cst16_off1a0Atom.bytes 0 16) 0 >>> (i.val * 16)) &&&
             65535#128) = 1#128 <<< (i.val + 7) := by decide
       exact hall ⟨m, hm⟩
     apply BitVec.eq_of_getLsbD_eq; intro k hk; rw [← hcst]
@@ -278,7 +278,7 @@ private theorem v3_64_bit (x1 : BitVec 64) {m : Nat} (hm : m < 8) (hm1 : m ≠ 1
         (((Arm64.mapSimdLanes true 16 0#128 fun _ => BitVec.zeroExtend 128 x1 &&& 65535#128) &&&
               340282366920938463463374607427473309695#128 |||
             (BitVec.zeroExtend 128 (BitVec.zeroExtend 64 (BitVec.truncate 32 65535#64)) &&& 65535#128) <<< 16) &&&
-          word128OfBytesLE (Carbon.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0)
+          word128OfBytesLE (AtomSep.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0)
         fun a b => if (a == b) = true then 65535#128 else 0#128)).getLsbD (m * 8) =
       !(x1.truncate 16).getLsbD (if m = 0 then 0 else m - 1) := by
   rw [getLsbD_xtn8b_zero _ hm, show m * 16 = m * 16 + 0 from (Nat.add_zero _).symm,
@@ -294,14 +294,14 @@ private theorem v3_64_bit (x1 : BitVec 64) {m : Nat} (hm : m < 8) (hm1 : m ≠ 1
   have hrhs : (((((Arm64.mapSimdLanes true 16 0#128 fun _ => BitVec.zeroExtend 128 x1 &&& 65535#128) &&&
         340282366920938463463374607427473309695#128 |||
       (BitVec.zeroExtend 128 (BitVec.zeroExtend 64 (BitVec.truncate 32 65535#64)) &&& 65535#128) <<< 16) &&&
-      word128OfBytesLE (Carbon.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0) >>> (m * 16)) &&& 65535#128) =
+      word128OfBytesLE (AtomSep.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0) >>> (m * 16)) &&& 65535#128) =
       (BitVec.zeroExtend 128 x1 &&& 65535#128) &&& (1#128 <<< (if m = 0 then 0 else m - 1)) := by
     have hc1 : ∀ i : Fin 8, i.val ≠ 1 →
         ((340282366920938463463374607427473309695#128 >>> (i.val * 16)) &&& 65535#128) = 65535#128 := by decide
     have hc2 : ∀ i : Fin 8, i.val ≠ 1 →
         ((((BitVec.zeroExtend 128 (BitVec.zeroExtend 64 (BitVec.truncate 32 65535#64)) &&& 65535#128) <<< 16) >>> (i.val * 16)) &&& 65535#128) = 0#128 := by decide
     have hc3 : ∀ i : Fin 8, i.val ≠ 1 →
-        ((word128OfBytesLE (Carbon.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0 >>> (i.val * 16)) &&& 65535#128) =
+        ((word128OfBytesLE (AtomSep.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0 >>> (i.val * 16)) &&& 65535#128) =
           1#128 <<< (if i.val = 0 then 0 else i.val - 1) := by decide
     apply BitVec.eq_of_getLsbD_eq; intro k hk
     rw [← hc3 ⟨m, hm⟩ hm1]
@@ -327,7 +327,7 @@ private theorem v0_64_bit8 (x1 : BitVec 64) :
         (((Arm64.mapSimdLanes true 16 0#128 fun _ => BitVec.zeroExtend 128 x1 &&& 65535#128) &&&
               340282366920938463463374607427473309695#128 |||
             (BitVec.zeroExtend 128 (BitVec.zeroExtend 64 (BitVec.truncate 32 65535#64)) &&& 65535#128) <<< 16) &&&
-          word128OfBytesLE (Carbon.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0)
+          word128OfBytesLE (AtomSep.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0)
         fun a b => if (b ^^^ 32768#128).ult (a ^^^ 32768#128) = true then 65535#128 else 0#128)).getLsbD 8 =
       !(x1.truncate 16).getLsbD 15 := by
   have h8 : (8 : Nat) = 1 * 8 := rfl
@@ -346,10 +346,10 @@ private theorem v0_64_bit8 (x1 : BitVec 64) :
   have hrhs : (((((Arm64.mapSimdLanes true 16 0#128 fun _ => BitVec.zeroExtend 128 x1 &&& 65535#128) &&&
         340282366920938463463374607427473309695#128 |||
       (BitVec.zeroExtend 128 (BitVec.zeroExtend 64 (BitVec.truncate 32 65535#64)) &&& 65535#128) <<< 16) &&&
-      word128OfBytesLE (Carbon.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0) >>> 16) &&& 65535#128) = 65535#128 := by
+      word128OfBytesLE (AtomSep.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0) >>> 16) &&& 65535#128) = 65535#128 := by
     have hc1 : ((340282366920938463463374607427473309695#128 >>> 16) &&& 65535#128) = 0#128 := by decide
     have hc2 : (((((BitVec.zeroExtend 128 (BitVec.zeroExtend 64 (BitVec.truncate 32 65535#64)) &&& 65535#128) <<< 16) &&&
-        word128OfBytesLE (Carbon.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0) >>> 16) &&& 65535#128) = 65535#128 := by decide
+        word128OfBytesLE (AtomSep.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0) >>> 16) &&& 65535#128) = 65535#128 := by decide
     apply BitVec.eq_of_getLsbD_eq; intro k _
     have h1 := congrArg (fun u : BitVec 128 => u.getLsbD k) hc1
     have h2 := congrArg (fun u : BitVec 128 => u.getLsbD k) hc2
@@ -564,19 +564,19 @@ theorem x8_at_100_eq_polyMul (x0 x1 : BitVec 64)
         (((Arm64.mapSimdLanes true 16 0#128 fun _ => BitVec.zeroExtend 128 x1 &&& 65535#128) &&&
               340282366920938463463374607427473309695#128 |||
             (BitVec.zeroExtend 128 (BitVec.zeroExtend 64 (BitVec.truncate 32 65535#64)) &&& 65535#128) <<< 16) &&&
-          word128OfBytesLE (Carbon.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0)
+          word128OfBytesLE (AtomSep.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0)
         fun a b => if (b ^^^ 32768#128).ult (a ^^^ 32768#128) = true then 65535#128 else 0#128))
     (hv1 : v1 = xtn8bVal
       (Arm64.mapSimdLanes true 16
         ((Arm64.mapSimdLanes true 16 0#128 fun _ => BitVec.zeroExtend 128 x1 &&& 65535#128) &&&
-          word128OfBytesLE (Carbon.Pure.readSlice cst16_off1a0Atom.bytes 0 16) 0)
+          word128OfBytesLE (AtomSep.Pure.readSlice cst16_off1a0Atom.bytes 0 16) 0)
         fun a => if (a == 0#128) = true then 65535#128 else 0#128))
     (hv3 : v3 = xtn8bVal
       (Arm64.zipSimdLanes true 16 ((BitVec.zeroExtend 128 x1 &&& 65535#128) <<< 16)
         (((Arm64.mapSimdLanes true 16 0#128 fun _ => BitVec.zeroExtend 128 x1 &&& 65535#128) &&&
               340282366920938463463374607427473309695#128 |||
             (BitVec.zeroExtend 128 (BitVec.zeroExtend 64 (BitVec.truncate 32 65535#64)) &&& 65535#128) <<< 16) &&&
-          word128OfBytesLE (Carbon.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0)
+          word128OfBytesLE (AtomSep.Pure.readSlice cst16_off1b0Atom.bytes 0 16) 0)
         fun a b => if (a == b) = true then 65535#128 else 0#128))
     (hv5 : v5 = Arm64.mapSimdLanes true 32 0#128 fun _ =>
       BitVec.zeroExtend 128
@@ -585,7 +585,7 @@ theorem x8_at_100_eq_polyMul (x0 x1 : BitVec 64)
               (BitVec.zeroExtend 64 (BitVec.truncate 32 x0) &&& 281470681808895#64))) &&&
         4294967295#128)
     (hv6 : v6 = Arm64.zipSimdLanes true 32 v5
-      (word128OfBytesLE (Carbon.Pure.readSlice cst16_off1c0Atom.bytes 0 16) 0) ushlFn)
+      (word128OfBytesLE (AtomSep.Pure.readSlice cst16_off1c0Atom.bytes 0 16) 0) ushlFn)
     (hqAcc : qAcc =
       (Arm64.mapSimdLanes true 32
           (Arm64.mapSimdLanes true 32
@@ -601,18 +601,18 @@ theorem x8_at_100_eq_polyMul (x0 x1 : BitVec 64)
         Arm64.zipSimdLanes true 32 v5 (word128OfBytesLE cst16_off1f0Atom.bytes 0) ushlFn) ^^^
       ((Arm64.mapSimdLanes true 32
           (Arm64.mapSimdLanes true 32
-            (ushll4sVal (Carbon.evalSimdPermuteVal false 0#2 3#3 v1 (Carbon.evalSimdPermuteVal false 0#2 7#3 v1 v0)))
+            (ushll4sVal (AtomSep.evalSimdPermuteVal false 0#2 3#3 v1 (AtomSep.evalSimdPermuteVal false 0#2 7#3 v1 v0)))
             (fun lane => lane <<< 31))
           (fun a => if (!a.getLsbD 31) = true then 4294967295#128 else 0#128) &&&
         Arm64.zipSimdLanes true 32 v5 (word128OfBytesLE cst16_off1e0Atom.bytes 0) ushlFn) ^^^
       ((Arm64.mapSimdLanes true 32
           (Arm64.mapSimdLanes true 32
-            (ushll4sVal (Carbon.evalSimdPermuteVal false 0#2 7#3 v3 (Carbon.evalSimdPermuteVal false 0#2 7#3 v1 v0)))
+            (ushll4sVal (AtomSep.evalSimdPermuteVal false 0#2 7#3 v3 (AtomSep.evalSimdPermuteVal false 0#2 7#3 v1 v0)))
             (fun lane => lane <<< 31))
           (fun a => if (!a.getLsbD 31) = true then 4294967295#128 else 0#128) &&& v6) ^^^
       (Arm64.mapSimdLanes true 32
           (Arm64.mapSimdLanes true 32
-            (ushll4sVal (Carbon.evalSimdPermuteVal false 0#2 7#3 v1 v0))
+            (ushll4sVal (AtomSep.evalSimdPermuteVal false 0#2 7#3 v1 v0))
             (fun lane => lane <<< 31))
           (fun a => if (!a.getLsbD 31) = true then 4294967295#128 else 0#128) &&&
         Arm64.zipSimdLanes true 32 v5 (word128OfBytesLE cst16_off1d0Atom.bytes 0) ushlFn)))) :

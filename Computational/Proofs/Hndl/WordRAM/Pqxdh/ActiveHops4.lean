@@ -14,6 +14,7 @@ public import Computational.Specifications.Pqxdh.Security.HndlInSec
 import Computational.Proofs.GameHop.Advantage
 import Computational.Proofs.GameHop.Rnd
 public import Computational.Proofs.Hndl.Pqxdh.Hop4Base  -- proof-setup: allow-public-import
+import Computational.Proofs.Tactics
 import VCVio.EvalDist.Monad.Basic
 
 /-!
@@ -1218,6 +1219,692 @@ private theorem evalDistEq_fill_nochange {S : Setup} {P : Primitives} {M_send : 
       rw [hF]
       exact hCont r dst' hD (hInv' hD)
 
+private theorem mem_of_any_beq_true {α : Type} [BEq α] [LawfulBEq α]
+    {l : List α} {a : α} (h : l.any (· == a) = true) : a ∈ l := by
+  rcases List.any_eq_true.mp h with ⟨x, hx, hEq⟩; exact (beq_iff_eq.mp hEq) ▸ hx
+
+private theorem not_mem_of_any_beq_false {α : Type} [BEq α] [LawfulBEq α]
+    {l : List α} {a : α} (h : l.any (· == a) = false) : a ∉ l := fun hM => by
+  have hA : l.any (· == a) = true := List.any_eq_true.mpr ⟨a, hM, beq_self_eq_true a⟩
+  rw [h] at hA; cases hA
+
+private theorem nodup_insertIfAbsent {α : Type} [BEq α] [LawfulBEq α]
+    {l : List α} (hNd : l.Nodup) (a : α) :
+    (if l.any (· == a) then l else a :: l).Nodup := by
+  cases hIn : l.any (· == a) with
+  | true => simpa using hNd
+  | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, List.nodup_cons]
+      exact ⟨not_mem_of_any_beq_false hIn, hNd⟩
+
+private theorem mem_insertIfAbsent_of_mem {α : Type} [BEq α]
+    {l : List α} {a x : α} (hx : x ∈ l) : x ∈ (if l.any (· == a) then l else a :: l) := by
+  split_ifs <;> simp [hx]
+
+private theorem mem_insertIfAbsent_self {α : Type} [BEq α] [LawfulBEq α]
+    (l : List α) (a : α) : a ∈ (if l.any (· == a) then l else a :: l) := by
+  cases h : l.any (· == a) with
+  | true => simp [mem_of_any_beq_true h]
+  | false => simp
+
+private theorem randKeysMem_cons_init {S : Setup} {rk : List ActivePKeys}
+    {inits : List (ActiveInitSess S)} {resps : List (ActiveRespSess S)}
+    (hMem : ∀ pk, pk ∈ rk ↔ (∃ s ∈ inits, s.pKeys = pk) ∨ (∃ r ∈ resps, r.pKeys = pk))
+    (sess : ActiveInitSess S) (pk : ActivePKeys) :
+    pk ∈ (if rk.any (· == sess.pKeys) then rk else sess.pKeys :: rk) ↔
+      (∃ s ∈ sess :: inits, s.pKeys = pk) ∨ (∃ r ∈ resps, r.pKeys = pk) := by
+  cases hIn : rk.any (· == sess.pKeys) with
+  | true =>
+      have hPKM := mem_of_any_beq_true hIn
+      simp only [↓reduceIte, hMem]
+      constructor
+      · rintro (⟨s, hs, h⟩ | hR)
+        · exact Or.inl ⟨s, List.mem_cons_of_mem _ hs, h⟩
+        · exact Or.inr hR
+      · rintro (⟨s, hs, h⟩ | hR)
+        · rcases List.mem_cons.mp hs with rfl | hs'
+          · exact (hMem pk).mp (h ▸ hPKM)
+          · exact Or.inl ⟨s, hs', h⟩
+        · exact Or.inr hR
+  | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, List.mem_cons, hMem]
+      constructor
+      · rintro (rfl | ⟨s, hs, h⟩ | hR)
+        · exact Or.inl ⟨sess, Or.inl rfl, rfl⟩
+        · exact Or.inl ⟨s, Or.inr hs, h⟩
+        · exact Or.inr hR
+      · rintro (⟨s, hs, h⟩ | hR)
+        · rcases hs with rfl | hs'
+          · exact Or.inl h.symm
+          · exact Or.inr (Or.inl ⟨s, hs', h⟩)
+        · exact Or.inr (Or.inr hR)
+
+private theorem randKeysMem_cons_resp {S : Setup} {rk : List ActivePKeys}
+    {inits : List (ActiveInitSess S)} {resps : List (ActiveRespSess S)}
+    (hMem : ∀ pk, pk ∈ rk ↔ (∃ s ∈ inits, s.pKeys = pk) ∨ (∃ r ∈ resps, r.pKeys = pk))
+    (respEntry : ActiveRespSess S) (pk : ActivePKeys) :
+    pk ∈ (if rk.any (· == respEntry.pKeys) then rk else respEntry.pKeys :: rk) ↔
+      (∃ s ∈ inits, s.pKeys = pk) ∨ (∃ r ∈ respEntry :: resps, r.pKeys = pk) := by
+  cases hIn : rk.any (· == respEntry.pKeys) with
+  | true =>
+      have hPKM := mem_of_any_beq_true hIn
+      simp only [↓reduceIte, hMem]
+      constructor
+      · rintro (hS | ⟨r, hr, h⟩)
+        · exact Or.inl hS
+        · exact Or.inr ⟨r, List.mem_cons_of_mem _ hr, h⟩
+      · rintro (hS | ⟨r, hr, h⟩)
+        · exact Or.inl hS
+        · rcases List.mem_cons.mp hr with rfl | hr'
+          · exact (hMem pk).mp (h ▸ hPKM)
+          · exact Or.inr ⟨r, hr', h⟩
+  | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, List.mem_cons, hMem]
+      constructor
+      · rintro (rfl | hS | ⟨r, hr, h⟩)
+        · exact Or.inr ⟨respEntry, Or.inl rfl, rfl⟩
+        · exact Or.inl hS
+        · exact Or.inr ⟨r, Or.inr hr, h⟩
+      · rintro (hS | ⟨r, hr, h⟩)
+        · exact Or.inr (Or.inl hS)
+        · rcases hr with rfl | hr'
+          · exact Or.inl h.symm
+          · exact Or.inr (Or.inr ⟨r, hr', h⟩)
+
+private theorem richEvalSlot_meta_eq {S : Setup} (st0 : ActiveCoreState S) (t0 : ActiveTag)
+    {m : Hop4Meta S} {res : DRKey × List ActivePrfEntry} {m0 : Hop4Meta S}
+    (hmem : (res, m0) ∈ support ((richEvalSlot st0 t0).run m)) : m0 = m := by
+  unfold richEvalSlot at hmem
+  cases hFC : activeFindPrfCache st0.prfCache t0.1.1 t0.1.2 t0.2 with
+  | some _ =>
+      simp only [hFC, StateT.run_pure] at hmem
+      supp_cases hmem; rfl
+  | none =>
+      simp only [hFC, StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind] at hmem
+      supp_cases hmem; rfl
+
+private theorem evalDistEq_bind_const_of_mem {α β : Type}
+    (ma : ProbComp α) (f : α → ProbComp β) (c : ProbComp β)
+    (h : ∀ a ∈ support ma, f a =ᵈ c) : (ma >>= f) =ᵈ c :=
+  (evalDistEq_bind_right_of_mem_support ma h).trans (evalDistEq_bind_const ma c)
+
+private theorem evalDistEq_swap_fill2 {α β γ δ : Type}
+    (ma : ProbComp α) (mb : ProbComp β) (mx : ProbComp γ) (f : α → β → γ → ProbComp δ) :
+    (ma >>= fun a => mb >>= fun b => mx >>= fun c => f a b c) =ᵈ
+      (mx >>= fun c => ma >>= fun a => mb >>= fun b => f a b c) := by
+  pmf_swap
+
+private theorem prfKnown_find?_eq_none_of_not_mem {S : Setup} {P : Primitives} {M_send : Nat}
+    {secb : Bool} {dst : ActiveDefState S} (hInv : DefInv P M_send dst)
+    {t : ActiveTag} (ht : t ∉ dst.prfTags) :
+    (prfKnown secb dst).find? (fun p => p.1 == t) = none := by
+  rw [List.find?_eq_none]
+  intro p hp; simp only [beq_iff_eq]; intro hEq; subst hEq
+  unfold prfKnown at hp
+  cases secb with
+  | false => exact ht (hInv.leakWf p hp).1
+  | true =>
+      simp only [↓reduceIte, List.mem_append] at hp
+      rcases hp with hL | hT
+      · exact ht (hInv.leakWf p hL).1
+      · exact ht (hInv.testRealWf p hT).1
+
+private theorem randKnown_find?_eq_none_of_not_mem {S : Setup} {P : Primitives} {M_send : Nat}
+    {secb : Bool} {dst : ActiveDefState S} (hInv : DefInv P M_send dst)
+    {pk : ActivePKeys} (hpk : pk ∉ dst.randKeys) :
+    (randKnown secb dst).find? (fun p => p.1 == pk) = none := by
+  unfold randKnown
+  cases secb with
+  | true => rfl
+  | false =>
+      rw [List.find?_eq_none]
+      intro p hp; simp only [beq_iff_eq]; intro hEq; subst hEq
+      rcases hInv.testRandWf p hp with ⟨s, hs, _, hPK⟩ | ⟨r, hr, _, hPK⟩
+      · exact hpk ((hInv.randKeysMem p.1).mpr (Or.inl ⟨s, hs, hPK⟩))
+      · exact hpk ((hInv.randKeysMem p.1).mpr (Or.inr ⟨r, hr, hPK⟩))
+
+private theorem richEvalSlot_support_witness {S : Setup} {P : Primitives} {M_send : Nat}
+    {dst : ActiveDefState S} (hInv : DefInv P M_send dst) (tag : ActiveTag)
+    {pm0 : List (ActiveTag × DRKey)} {rm0 : List (ActivePKeys × DRKey)}
+    (hpm0 : pm0 ∈ support (fillList (prfKnown false dst) dst.prfTags)) :
+    let prfTags' := if dst.prfTags.any (· == tag) then dst.prfTags else tag :: dst.prfTags
+    ∃ dk0 pm', pm'.map Prod.fst = prfTags' ∧ dk0 = lookupKey pm' tag ∧
+      ((dk0, pm'.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta) ∈
+        support ((richEvalSlot (assembleState false pm0 rm0 dst).1 tag).run dst.hmeta) ∧
+      (∀ s ∈ dst.stBase.sessions, assembleInit dst.hmeta pm' rm0 s = assembleInit dst.hmeta pm0 rm0 s) ∧
+      (∀ r ∈ dst.stBase.respSessions, assembleResp dst.hmeta pm' rm0 r = assembleResp dst.hmeta pm0 rm0 r) := by
+  intro prfTags'
+  cases hInT : dst.prfTags.any (· == tag) with
+  | true =>
+      have hTM := mem_of_any_beq_true hInT
+      refine ⟨lookupKey pm0 tag, pm0, by simp [prfTags', hInT, fillList_keys hpm0], rfl, ?_,
+        fun _ _ => rfl, fun _ _ => rfl⟩
+      unfold richEvalSlot; simp only [assembleState]
+      rw [activeFindPrfCache_of_fillList_mem hpm0 hTM]; simp
+  | false =>
+      have hTNm := not_mem_of_any_beq_false hInT
+      obtain ⟨dk0, hdk0⟩ := support_sampleDRKey96_nonempty
+      refine ⟨dk0, (tag, dk0) :: pm0, by simp [prfTags', hInT, fillList_keys hpm0],
+        (lookupKey_cons_self pm0 tag dk0).symm, ?_,
+        fun s hs => by
+          unfold assembleInit
+          cases hF : dst.hmeta.findInitTag s.sid with
+          | none => rfl
+          | some t0 =>
+              have hNe : tag ≠ t0 := fun h => hTNm (h ▸ hInv.initTagsIn s hs t0 hF)
+              simp [lookupKey_cons_ne pm0 dk0 hNe],
+        fun r hr => by
+          unfold assembleResp
+          cases hF : dst.hmeta.findRespTag r.sid with
+          | none => rfl
+          | some t0 =>
+              have hNe : tag ≠ t0 := fun h => hTNm (h ▸ hInv.respTagsIn r hr t0 hF)
+              simp [lookupKey_cons_ne pm0 dk0 hNe]⟩
+      unfold richEvalSlot; simp only [assembleState]
+      rw [activeFindPrfCache_of_fillList_not_mem hpm0 hTNm]
+      simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc, pure_bind,
+        mem_support_bind_iff, mem_support_pure_iff]
+      exact ⟨dk0, hdk0, rfl⟩
+
+/-- Shared deferred-PRF commutation for non-leaking `richEvalSlot` steps (used in both `initiate`
+and `accept` when the counterparty is honest). -/
+private theorem evalDistEq_fill_prfSlot_noleak {S : Setup} {P : Primitives} {M_send : Nat}
+    {secb : Bool} {dst : ActiveDefState S} (hInv : DefInv P M_send dst)
+    (tag : ActiveTag) (st' : ActiveCoreState S) (m' : Hop4Meta S)
+    (randKeys' : List ActivePKeys) (resp : KeyIndResponse)
+    (hD' : isDeadRich st' m' = false)
+    {contRich : KeyIndResponse → ActiveCoreState S → Hop4Meta S → ProbComp (Option Bool)}
+    {contDef : KeyIndResponse → ActiveDefState S → ProbComp (Option Bool)}
+    (hCont : ∀ r0 dst0, isDeadRich dst0.stBase dst0.hmeta = false → DefInv P M_send dst0 →
+      (fill secb dst0 >>= fun (st0, m0) => contRich r0 st0 m0) =ᵈ contDef r0 dst0)
+    (bodyRich : List (ActiveTag × DRKey) → List (ActivePKeys × DRKey) → DRKey →
+      List ActivePrfEntry → Hop4Meta S → KeyIndResponse → ProbComp (Option Bool))
+    (hInv' : DefInv P M_send { dst with
+      stBase := st', hmeta := m',
+      prfTags := if dst.prfTags.any (· == tag) then dst.prfTags else tag :: dst.prfTags,
+      randKeys := randKeys' })
+    (hConsPrf : tag ∉ dst.prfTags → ∀ pm rm dk,
+      bodyRich pm rm dk (((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))) dst.hmeta resp =
+      bodyRich ((tag, dk) :: pm) rm (lookupKey ((tag, dk) :: pm) tag)
+        (((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))) dst.hmeta resp)
+    (hRand : ∀ pm',
+      let prfTags' := if dst.prfTags.any (· == tag) then dst.prfTags else tag :: dst.prfTags
+      let dst' := { dst with stBase := st', hmeta := m', prfTags := prfTags', randKeys := randKeys' }
+      (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+        bodyRich pm' rm (lookupKey pm' tag) (pm'.map fun p => (p.1.1, (p.1.2, p.2))) dst.hmeta resp) =ᵈ
+      (fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
+        contRich resp (assembleState secb pm' rm' dst').1 m')) :
+    let prfTags' := if dst.prfTags.any (· == tag) then dst.prfTags else tag :: dst.prfTags
+    (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+      fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+        (richEvalSlot (assembleState secb pm rm dst).1 tag).run dst.hmeta >>= fun ((dk, cache'), m0) =>
+          bodyRich pm rm dk cache' m0 resp) =ᵈ
+      contDef resp { dst with stBase := st', hmeta := m', prfTags := prfTags', randKeys := randKeys' } := by
+  intro prfTags'
+  let dst' := { dst with stBase := st', hmeta := m', prfTags := prfTags', randKeys := randKeys' }
+  cases hInT : dst.prfTags.any (· == tag) with
+  | true =>
+      have hTM := mem_of_any_beq_true hInT
+      refine (evalDistEq_bind_right_of_mem_support _ fun pm hpm => ?_).trans (by
+        have hEqF : (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+            fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
+              contRich resp (assembleState secb pm rm' dst').1 m') =
+            (fill secb dst' >>= fun (st0, m0) => contRich resp st0 m0) := by
+          unfold fill; simp only [dst', prfTags', hInT, ↓reduceIte, bind_assoc, pure_bind]; rfl
+        rw [hEqF]
+        exact hCont resp dst' hD' hInv')
+      have hSl : ∀ rm, (richEvalSlot (assembleState secb pm rm dst).1 tag).run dst.hmeta =
+          pure ((lookupKey pm tag, pm.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta) := fun rm => by
+        unfold richEvalSlot; simp only [assembleState]
+        rw [activeFindPrfCache_of_fillList_mem hpm hTM]; rfl
+      simp only [hSl, pure_bind]
+      exact hRand pm
+  | false =>
+      have hTNm := not_mem_of_any_beq_false hInT
+      have hStepSwap :
+          (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+            fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+              (richEvalSlot (assembleState secb pm rm dst).1 tag).run dst.hmeta >>= fun ((dk, cache'), m0) =>
+                bodyRich pm rm dk cache' m0 resp) =ᵈ
+          ((fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+            sampleDRKey96 >>= fun dk => pure ((tag, dk) :: pm)) >>= fun pm' =>
+            fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
+              contRich resp (assembleState secb pm' rm' dst').1 m') := by
+        simp only [bind_assoc, pure_bind]
+        refine evalDistEq_bind_right_of_mem_support _ fun pm hpm => ?_
+        have hSl : ∀ rm, (richEvalSlot (assembleState secb pm rm dst).1 tag).run dst.hmeta =
+            (sampleDRKey96 >>= fun dk =>
+              pure ((dk, ((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta)) := fun rm => by
+          unfold richEvalSlot; simp only [assembleState]
+          rw [activeFindPrfCache_of_fillList_not_mem hpm hTNm]; rfl
+        simp only [hSl, bind_assoc, pure_bind]
+        refine (by pmf_swap : _ =ᵈ (sampleDRKey96 >>= fun dk =>
+          fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+            bodyRich pm rm dk (((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))) dst.hmeta resp)).trans ?_
+        peel_binds dk
+        simp only [hConsPrf hTNm pm _ dk]
+        exact hRand ((tag, dk) :: pm)
+      refine hStepSwap.trans ?_
+      refine ((fillList_cons_fresh (prfKnown secb dst) tag dst.prfTags
+        (prfKnown_find?_eq_none_of_not_mem hInv hTNm)).symm.bind_left _).trans ?_
+      have hEqF : (fillList (prfKnown secb dst) (tag :: dst.prfTags) >>= fun pm' =>
+          fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
+            contRich resp (assembleState secb pm' rm' dst').1 m') =
+          (fill secb dst' >>= fun (st0, m0) => contRich resp st0 m0) := by
+        unfold fill; simp only [dst', prfTags', hInT, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]; rfl
+      rw [hEqF]
+      exact hCont resp dst' hD' hInv'
+
+/-- Shared deferred-PRF commutation for leaking `richEvalSlot` steps (used in both `initiate`
+and `accept` when the counterparty is corrupt/dishonest). Handles all 4 cases (`knownLeak` hit/miss
+× `tag ∈ prfTags` hit/miss). -/
+private theorem evalDistEq_fill_prfSlot_leak {S : Setup} {P : Primitives} {M_send : Nat}
+    {secb : Bool} {dst : ActiveDefState S} (hInv : DefInv P M_send dst)
+    (tag : ActiveTag) (st' : ActiveCoreState S) (m' : Hop4Meta S)
+    (randKeys' : List ActivePKeys) (respOfDk : DRKey → KeyIndResponse)
+    (hD' : isDeadRich st' m' = false)
+    {contRich : KeyIndResponse → ActiveCoreState S → Hop4Meta S → ProbComp (Option Bool)}
+    {contDef : KeyIndResponse → ActiveDefState S → ProbComp (Option Bool)}
+    (hCont : ∀ r0 dst0, isDeadRich dst0.stBase dst0.hmeta = false → DefInv P M_send dst0 →
+      (fill secb dst0 >>= fun (st0, m0) => contRich r0 st0 m0) =ᵈ contDef r0 dst0)
+    (bodyRich : List (ActiveTag × DRKey) → List (ActivePKeys × DRKey) → DRKey →
+      List ActivePrfEntry → Hop4Meta S → KeyIndResponse → ProbComp (Option Bool))
+    (hNotTR : dst.knownLeak.find? (fun p => p.1 == tag) = none →
+      dst.knownTestReal.find? (fun p => p.1 == tag) = none)
+    (hMkInv : ∀ (kl' : List (ActiveTag × DRKey)),
+      (∀ p ∈ kl', p ∈ dst.knownLeak ∨ p.1 = tag) →
+      DefInv P M_send { dst with
+        stBase := st', hmeta := m',
+        prfTags := if dst.prfTags.any (· == tag) then dst.prfTags else tag :: dst.prfTags,
+        randKeys := randKeys', knownLeak := kl' })
+    (hConsPrf : tag ∉ dst.prfTags → ∀ pm rm dk,
+      bodyRich pm rm dk (((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))) dst.hmeta (respOfDk dk) =
+      bodyRich ((tag, dk) :: pm) rm (lookupKey ((tag, dk) :: pm) tag)
+        (((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))) dst.hmeta (respOfDk dk))
+    (hRand : ∀ (kl' : List (ActiveTag × DRKey)) pm' dk,
+      dk = lookupKey pm' tag →
+      let prfTags' := if dst.prfTags.any (· == tag) then dst.prfTags else tag :: dst.prfTags
+      let dst' := { dst with
+        stBase := st', hmeta := m', prfTags := prfTags',
+        randKeys := randKeys', knownLeak := kl' }
+      (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+        bodyRich pm' rm dk (pm'.map fun p => (p.1.1, (p.1.2, p.2))) dst.hmeta (respOfDk dk)) =ᵈ
+      (fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
+        contRich (respOfDk dk) (assembleState secb pm' rm' dst').1 m')) :
+    let prfTags' := if dst.prfTags.any (· == tag) then dst.prfTags else tag :: dst.prfTags
+    (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+      fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+        (richEvalSlot (assembleState secb pm rm dst).1 tag).run dst.hmeta >>= fun ((dk, cache'), m0) =>
+          bodyRich pm rm dk cache' m0 (respOfDk dk)) =ᵈ
+    ((match dst.knownLeak.find? fun p => p.1 == tag with
+      | some (_, dk) =>
+          pure (respOfDk dk, { dst with stBase := st', hmeta := m', prfTags := prfTags', randKeys := randKeys' })
+      | none =>
+          sampleDRKey96 >>= fun dk =>
+            pure (respOfDk dk, { dst with
+              stBase := st', hmeta := m', prfTags := prfTags',
+              randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak })) >>=
+      fun x => contDef x.1 x.2) := by
+  intro prfTags'
+  cases hKL : dst.knownLeak.find? fun p => p.1 == tag with
+  | some pL =>
+      rcases pL with ⟨tL, dkL⟩
+      have htLEq : tL = tag := by simpa using List.find?_some hKL
+      subst tL
+      have hTM : tag ∈ dst.prfTags := (hInv.leakWf (tag, dkL) (List.mem_of_find?_eq_some hKL)).1
+      have hInT : dst.prfTags.any (· == tag) = true :=
+        List.any_eq_true.mpr ⟨tag, hTM, beq_self_eq_true tag⟩
+      have hPrfKHit : (prfKnown secb dst).find? (fun p => p.1 == tag) = some (tag, dkL) := by
+        unfold prfKnown; cases secb
+        · exact hKL
+        · exact find?_append_eq_of_left_some hKL
+      let dst' := { dst with stBase := st', hmeta := m', prfTags := prfTags', randKeys := randKeys' }
+      have hInv' : DefInv P M_send dst' := hMkInv dst.knownLeak (fun _ h => Or.inl h)
+      refine (evalDistEq_bind_right_of_mem_support _ fun pm hpm => ?_).trans (by
+        have hEqF : (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+            fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
+              contRich (respOfDk dkL) (assembleState secb pm rm' dst').1 m') =
+            (fill secb dst' >>= fun (st0, m0) => contRich (respOfDk dkL) st0 m0) := by
+          unfold fill; simp only [dst', prfTags', hInT, ↓reduceIte, bind_assoc, pure_bind]; rfl
+        rw [hEqF]; simp only [pure_bind]
+        exact hCont (respOfDk dkL) dst' hD' hInv')
+      have hLk : lookupKey pm tag = dkL :=
+        lookupKey_of_find?_some (fillList_find?_of_known hpm hTM hPrfKHit)
+      have hSl : ∀ rm, (richEvalSlot (assembleState secb pm rm dst).1 tag).run dst.hmeta =
+          pure ((lookupKey pm tag, pm.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta) := fun rm => by
+        unfold richEvalSlot; simp only [assembleState]
+        rw [activeFindPrfCache_of_fillList_mem hpm hTM]; rfl
+      simp only [hSl, pure_bind, hLk]
+      exact hRand dst.knownLeak pm dkL hLk.symm
+  | none =>
+      simp only [bind_assoc, pure_bind]
+      have hPrfKNone : (prfKnown secb dst).find? (fun p => p.1 == tag) = none := by
+        unfold prfKnown; cases secb
+        · simp only [Bool.false_eq_true, ↓reduceIte, hKL]
+        · simp only [↓reduceIte, find?_append_eq_of_left_none hKL, hNotTR hKL]
+      have hConsKnown : ∀ dk, (tag, dk) :: prfKnown secb dst =
+          prfKnown secb { dst with
+            stBase := st', hmeta := m', prfTags := prfTags',
+            randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak } := fun dk => by
+        unfold prfKnown; cases secb <;> rfl
+      cases hInT : dst.prfTags.any (· == tag) with
+      | true =>
+          have hTM := mem_of_any_beq_true hInT
+          have hPull :
+              (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+                fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+                  (richEvalSlot (assembleState secb pm rm dst).1 tag).run dst.hmeta >>= fun ((dk, cache'), m0) =>
+                    bodyRich pm rm dk cache' m0 (respOfDk dk)) =ᵈ
+              ((fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+                pure (lookupKey pm tag, pm)) >>= fun (dk, pm) =>
+                fillList (randKnown secb { dst with
+                  stBase := st', hmeta := m', prfTags := prfTags',
+                  randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }) randKeys' >>= fun rm' =>
+                  contRich (respOfDk dk)
+                    (assembleState secb pm rm' { dst with
+                      stBase := st', hmeta := m', prfTags := prfTags',
+                      randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }).1 m') := by
+            simp only [bind_assoc, pure_bind]
+            refine evalDistEq_bind_right_of_mem_support _ fun pm hpm => ?_
+            have hSl : ∀ rm, (richEvalSlot (assembleState secb pm rm dst).1 tag).run dst.hmeta =
+                pure ((lookupKey pm tag, pm.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta) := fun rm => by
+              unfold richEvalSlot; simp only [assembleState]
+              rw [activeFindPrfCache_of_fillList_mem hpm hTM]; rfl
+            simp only [hSl, pure_bind]
+            exact hRand ((tag, lookupKey pm tag) :: dst.knownLeak) pm (lookupKey pm tag) rfl
+          refine hPull.trans ?_
+          refine ((fillList_update_known (prfKnown secb dst) dst.prfTags
+            hInv.prfTagsNd tag hTM hPrfKNone).bind_left _).trans ?_
+          simp only [bind_assoc, pure_bind]
+          peel_binds dk
+          let dst' := { dst with
+            stBase := st', hmeta := m', prfTags := prfTags',
+            randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }
+          have hInv' : DefInv P M_send dst' := hMkInv ((tag, dk) :: dst.knownLeak) fun p hp => by
+            rcases List.mem_cons.mp hp with rfl | hOld
+            · exact Or.inr rfl
+            · exact Or.inl hOld
+          have hEqF : (fillList ((tag, dk) :: prfKnown secb dst) dst.prfTags >>= fun pm =>
+              fillList (randKnown secb dst') randKeys' >>= fun rm' =>
+                contRich (respOfDk dk) (assembleState secb pm rm' dst').1 m') =
+              (fill secb dst' >>= fun (st0, m0) => contRich (respOfDk dk) st0 m0) := by
+            unfold fill; rw [hConsKnown dk]; simp only [dst', prfTags', hInT, ↓reduceIte, bind_assoc, pure_bind]; rfl
+          rw [hEqF]
+          exact hCont (respOfDk dk) dst' hD' hInv'
+      | false =>
+          have hTNm := not_mem_of_any_beq_false hInT
+          have hSwap1 :
+              (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+                fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+                  (richEvalSlot (assembleState secb pm rm dst).1 tag).run dst.hmeta >>= fun ((dk, cache'), m0) =>
+                    bodyRich pm rm dk cache' m0 (respOfDk dk)) =ᵈ
+              (sampleDRKey96 >>= fun dk =>
+                (fillList (prfKnown secb dst) dst.prfTags >>= fun pm => pure ((tag, dk) :: pm)) >>= fun pm' =>
+                  fillList (randKnown secb { dst with
+                    stBase := st', hmeta := m', prfTags := prfTags',
+                    randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }) randKeys' >>= fun rm' =>
+                    contRich (respOfDk dk)
+                      (assembleState secb pm' rm' { dst with
+                        stBase := st', hmeta := m', prfTags := prfTags',
+                        randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }).1 m') := by
+            have hInner : ∀ pm ∈ support (fillList (prfKnown secb dst) dst.prfTags),
+                (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+                  (richEvalSlot (assembleState secb pm rm dst).1 tag).run dst.hmeta >>= fun ((dk, cache'), m0) =>
+                    bodyRich pm rm dk cache' m0 (respOfDk dk)) =ᵈ
+                (sampleDRKey96 >>= fun dk =>
+                  fillList (randKnown secb { dst with
+                    stBase := st', hmeta := m', prfTags := prfTags',
+                    randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }) randKeys' >>= fun rm' =>
+                    contRich (respOfDk dk)
+                      (assembleState secb ((tag, dk) :: pm) rm' { dst with
+                        stBase := st', hmeta := m', prfTags := prfTags',
+                        randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }).1 m') := by
+              intro pm hpm
+              have hSl : ∀ rm, (richEvalSlot (assembleState secb pm rm dst).1 tag).run dst.hmeta =
+                  (sampleDRKey96 >>= fun dk =>
+                    pure ((dk, ((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta)) := fun rm => by
+                unfold richEvalSlot; simp only [assembleState]
+                rw [activeFindPrfCache_of_fillList_not_mem hpm hTNm]; rfl
+              simp only [hSl, bind_assoc, pure_bind]
+              refine (by pmf_swap : _ =ᵈ (sampleDRKey96 >>= fun dk =>
+                fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+                  bodyRich pm rm dk (((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))) dst.hmeta (respOfDk dk))).trans ?_
+              peel_binds dk
+              simp only [hConsPrf hTNm pm _ dk]
+              have hLk := (lookupKey_cons_self pm tag dk).symm
+              simpa only [← hLk] using hRand ((tag, dk) :: dst.knownLeak) ((tag, dk) :: pm) dk hLk
+            refine (evalDistEq_bind_right_of_mem_support _ hInner).trans ?_
+            refine (by pmf_swap : _ =ᵈ (sampleDRKey96 >>= fun dk =>
+              fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+                fillList (randKnown secb { dst with
+                  stBase := st', hmeta := m', prfTags := prfTags',
+                  randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }) randKeys' >>= fun rm' =>
+                  contRich (respOfDk dk)
+                    (assembleState secb ((tag, dk) :: pm) rm' { dst with
+                      stBase := st', hmeta := m', prfTags := prfTags',
+                      randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }).1 m')).trans ?_
+            simp only [bind_assoc, pure_bind]; rfl
+          refine hSwap1.trans ?_
+          peel_binds dk
+          refine ((fillList_cons_known (prfKnown secb dst) tag dk dst.prfTags hTNm).symm.bind_left _).trans ?_
+          let dst' := { dst with
+            stBase := st', hmeta := m', prfTags := prfTags',
+            randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }
+          have hInv' : DefInv P M_send dst' := hMkInv ((tag, dk) :: dst.knownLeak) fun p hp => by
+            rcases List.mem_cons.mp hp with rfl | hOld
+            · exact Or.inr rfl
+            · exact Or.inl hOld
+          have hEqF : (fillList ((tag, dk) :: prfKnown secb dst) (tag :: dst.prfTags) >>= fun pm' =>
+              fillList (randKnown secb dst') randKeys' >>= fun rm' =>
+                contRich (respOfDk dk) (assembleState secb pm' rm' dst').1 m') =
+              (fill secb dst' >>= fun (st0, m0) => contRich (respOfDk dk) st0 m0) := by
+            unfold fill; rw [hConsKnown dk]; simp only [dst', prfTags', hInT, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]; rfl
+          rw [hEqF]
+          exact hCont (respOfDk dk) dst' hD' hInv'
+
+/-- Shared `testSession` key-extraction commutation when `knownTestRand` already contains `pk`. -/
+private theorem evalDistEq_fill_test_key_hit {S : Setup} {P : Primitives} {M_send : Nat}
+    {secb : Bool} {dst : ActiveDefState S} {st' : ActiveCoreState S}
+    {t : ActiveTag} {pk : ActivePKeys} {dkHit : DRKey}
+    (htMem : t ∈ dst.prfTags) (hPKMem : pk ∈ dst.randKeys)
+    (hNotLeak : dst.knownLeak.find? (fun p => p.1 == t) = none)
+    (hKRealHit : dst.knownTestReal.find? (fun p => p.1 == t) = some (t, dkHit))
+    (hKR : dst.knownTestRand.find? (fun p => p.1 == pk) = some (pk, dkHit))
+    (hInv' : DefInv P M_send { dst with stBase := st' })
+    {contRich : KeyIndResponse → ActiveCoreState S → Hop4Meta S → ProbComp (Option Bool)}
+    {contDef : KeyIndResponse → ActiveDefState S → ProbComp (Option Bool)}
+    (hCont : ∀ r0 dst0, isDeadRich dst0.stBase dst0.hmeta = false → DefInv P M_send dst0 →
+      (fill secb dst0 >>= fun (st0, m0) => contRich r0 st0 m0) =ᵈ contDef r0 dst0)
+    (hDeadRich : ∀ r0 st0 m0, isDeadRich st0 m0 = true → contRich r0 st0 m0 = pure none)
+    (hDeadDef : ∀ r0 dst0, isDeadRich dst0.stBase dst0.hmeta = true → contDef r0 dst0 = pure none) :
+    (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+      fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+        contRich (.drKeyResp (if secb then lookupKey pm t else lookupKey rm pk))
+          (assembleState secb pm rm { dst with stBase := st' }).1 dst.hmeta) =ᵈ
+      contDef (.drKeyResp dkHit) { dst with stBase := st' } := by
+  refine (evalDistEq_bind_right_of_mem_support _ fun pm hpm =>
+    evalDistEq_bind_right_of_mem_support _ fun rm hrm => ?_).trans
+    (evalDistEq_fill_nochange (fun _ => hInv') hCont hDeadRich hDeadDef ⟨rfl, rfl, rfl, rfl⟩)
+  cases secb with
+  | true =>
+      have hHit : (prfKnown true dst).find? (fun p => p.1 == t) = some (t, dkHit) := by
+        unfold prfKnown; simp only [↓reduceIte, find?_append_eq_of_left_none hNotLeak, hKRealHit]
+      have hLk := lookupKey_of_find?_some (fillList_find?_of_known hpm htMem hHit)
+      simp only [↓reduceIte, hLk]; rfl
+  | false =>
+      have hHit : (randKnown false dst).find? (fun p => p.1 == pk) = some (pk, dkHit) := hKR
+      have hLk := lookupKey_of_find?_some (fillList_find?_of_known hrm hPKMem hHit)
+      simp only [Bool.false_eq_true, ↓reduceIte, hLk]; rfl
+
+/-- Shared `testSession` key-extraction commutation when `knownTestRand` misses `pk` (both
+`secb = true` and `secb = false` via `fillList_update_known` + `pmf_swap`). -/
+private theorem evalDistEq_fill_test_key_miss {S : Setup} {P : Primitives} {M_send : Nat}
+    {secb : Bool} {dst : ActiveDefState S} (hInv : DefInv P M_send dst)
+    {st' : ActiveCoreState S} {t : ActiveTag} {pk : ActivePKeys}
+    (hD' : isDeadRich st' dst.hmeta = false)
+    (htMem : t ∈ dst.prfTags) (hPKMem : pk ∈ dst.randKeys)
+    (hNotLeak : dst.knownLeak.find? (fun p => p.1 == t) = none)
+    (hKRealNone : dst.knownTestReal.find? (fun p => p.1 == t) = none)
+    (hKR : dst.knownTestRand.find? (fun p => p.1 == pk) = none)
+    (hInvOfDk : ∀ dk, DefInv P M_send
+      { dst with
+        stBase := st', knownTestReal := (t, dk) :: dst.knownTestReal,
+        knownTestRand := (pk, dk) :: dst.knownTestRand })
+    {contRich : KeyIndResponse → ActiveCoreState S → Hop4Meta S → ProbComp (Option Bool)}
+    {contDef : KeyIndResponse → ActiveDefState S → ProbComp (Option Bool)}
+    (hCont : ∀ r0 dst0, isDeadRich dst0.stBase dst0.hmeta = false → DefInv P M_send dst0 →
+      (fill secb dst0 >>= fun (st0, m0) => contRich r0 st0 m0) =ᵈ contDef r0 dst0) :
+    (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+      fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+        contRich (.drKeyResp (if secb then lookupKey pm t else lookupKey rm pk))
+          (assembleState secb pm rm { dst with stBase := st' }).1 dst.hmeta) =ᵈ
+    (sampleDRKey96 >>= fun dk =>
+      contDef (.drKeyResp dk)
+        { dst with
+          stBase := st', knownTestReal := (t, dk) :: dst.knownTestReal,
+          knownTestRand := (pk, dk) :: dst.knownTestRand }) := by
+  cases secb with
+  | true =>
+      simp only [↓reduceIte]
+      have hPrfNone : (prfKnown true dst).find? (fun p => p.1 == t) = none := by
+        unfold prfKnown; simp only [↓reduceIte, find?_append_eq_of_left_none hNotLeak, hKRealNone]
+      have hPull :
+          (fillList (prfKnown true dst) dst.prfTags >>= fun pm =>
+            fillList (randKnown true dst) dst.randKeys >>= fun rm =>
+              contRich (.drKeyResp (lookupKey pm t))
+                (assembleState true pm rm { dst with stBase := st' }).1 dst.hmeta) =
+          ((fillList (prfKnown true dst) dst.prfTags >>= fun pm =>
+            pure (lookupKey pm t, pm)) >>= fun (dk, pm) =>
+            fillList (randKnown true dst) dst.randKeys >>= fun rm =>
+              contRich (.drKeyResp dk)
+                (assembleState true pm rm { dst with stBase := st' }).1 dst.hmeta) := by simp
+      rw [hPull]
+      refine ((fillList_update_known (prfKnown true dst) dst.prfTags
+        hInv.prfTagsNd t htMem hPrfNone).bind_left _).trans ?_
+      simp only [bind_assoc, pure_bind]
+      peel_binds dk
+      let dst' := { dst with
+        stBase := st', knownTestReal := (t, dk) :: dst.knownTestReal,
+        knownTestRand := (pk, dk) :: dst.knownTestRand }
+      have hCongr : fillList ((t, dk) :: prfKnown true dst) dst.prfTags =
+          fillList (prfKnown true dst') dst.prfTags := by
+        refine fillList_congr_known _ _ dst.prfTags fun x _ => ?_
+        unfold prfKnown; simp only [↓reduceIte, dst']
+        by_cases hx : t = x
+        · subst hx; simp [find?_append_eq_of_left_none hNotLeak]
+        · simp only [List.find?_cons, beq_false_of_ne hx]
+          cases hLx : dst.knownLeak.find? fun p => p.1 == x with
+          | some a => simp [find?_append_eq_of_left_some hLx]
+          | none => simp [find?_append_eq_of_left_none hLx, beq_false_of_ne hx]
+      rw [hCongr]
+      simpa only [fill, prfKnown, randKnown, dst', assembleState, ↓reduceIte, bind_assoc, pure_bind] using
+        hCont (.drKeyResp dk) dst' hD' (hInvOfDk dk)
+  | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      have hSwap :
+          (fillList (prfKnown false dst) dst.prfTags >>= fun pm =>
+            fillList (randKnown false dst) dst.randKeys >>= fun rm =>
+              contRich (.drKeyResp (lookupKey rm pk))
+                (assembleState false pm rm { dst with stBase := st' }).1 dst.hmeta) =ᵈ
+          ((fillList (randKnown false dst) dst.randKeys >>= fun rm =>
+            pure (lookupKey rm pk, rm)) >>= fun (dk, rm) =>
+            fillList (prfKnown false dst) dst.prfTags >>= fun pm =>
+              contRich (.drKeyResp dk)
+                (assembleState false pm rm { dst with stBase := st' }).1 dst.hmeta) := by
+        refine (by pmf_swap : _ =ᵈ (fillList (randKnown false dst) dst.randKeys >>= fun rm =>
+          fillList (prfKnown false dst) dst.prfTags >>= fun pm =>
+            contRich (.drKeyResp (lookupKey rm pk))
+              (assembleState false pm rm { dst with stBase := st' }).1 dst.hmeta)).trans ?_
+        simp
+      refine hSwap.trans ?_
+      refine ((fillList_update_known (randKnown false dst) dst.randKeys
+        hInv.randKeysNd pk hPKMem hKR).bind_left _).trans ?_
+      simp only [bind_assoc, pure_bind]
+      peel_binds dk
+      let dst' := { dst with
+        stBase := st', knownTestReal := (t, dk) :: dst.knownTestReal,
+        knownTestRand := (pk, dk) :: dst.knownTestRand }
+      refine (by pmf_swap : _ =ᵈ (fillList (prfKnown false dst) dst.prfTags >>= fun pm =>
+        fillList ((pk, dk) :: randKnown false dst) dst.randKeys >>= fun rm =>
+          contRich (.drKeyResp dk) (assembleState false pm rm { dst with stBase := st' }).1 dst.hmeta)).trans ?_
+      simpa only [fill, prfKnown, randKnown, dst', assembleState, Bool.false_eq_true, ↓reduceIte,
+        bind_assoc, pure_bind] using hCont (.drKeyResp dk) dst' hD' (hInvOfDk dk)
+
+/-- Shared `revealSessionKey` key-extraction commutation when a session carries a PRF tag `t`. -/
+private theorem evalDistEq_fill_reveal_key {S : Setup} {P : Primitives} {M_send : Nat}
+    {secb : Bool} {dst : ActiveDefState S} (hInv : DefInv P M_send dst)
+    {st' : ActiveCoreState S} {t : ActiveTag}
+    (hD' : isDeadRich st' dst.hmeta = false) (htMem : t ∈ dst.prfTags)
+    (hNotTR : dst.knownLeak.find? (fun p => p.1 == t) = none →
+      dst.knownTestReal.find? (fun p => p.1 == t) = none)
+    (hMkRevInv : ∀ kl', (∀ p ∈ kl', p ∈ dst.knownLeak ∨ p.1 = t) →
+      DefInv P M_send { dst with stBase := st', knownLeak := kl' })
+    {contRich : KeyIndResponse → ActiveCoreState S → Hop4Meta S → ProbComp (Option Bool)}
+    {contDef : KeyIndResponse → ActiveDefState S → ProbComp (Option Bool)}
+    (hCont : ∀ r0 dst0, isDeadRich dst0.stBase dst0.hmeta = false → DefInv P M_send dst0 →
+      (fill secb dst0 >>= fun (st0, m0) => contRich r0 st0 m0) =ᵈ contDef r0 dst0)
+    (hDeadRich : ∀ r0 st0 m0, isDeadRich st0 m0 = true → contRich r0 st0 m0 = pure none)
+    (hDeadDef : ∀ r0 dst0, isDeadRich dst0.stBase dst0.hmeta = true → contDef r0 dst0 = pure none) :
+    (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+      fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+        contRich (.drKeyResp (lookupKey pm t))
+          (assembleState secb pm rm { dst with stBase := st' }).1 dst.hmeta) =ᵈ
+    ((match dst.knownLeak.find? fun p => p.1 == t with
+      | some (_, dk) => pure (KeyIndResponse.drKeyResp dk, { dst with stBase := st' })
+      | none => sampleDRKey96 >>= fun dk =>
+          pure (KeyIndResponse.drKeyResp dk,
+            { dst with stBase := st', knownLeak := (t, dk) :: dst.knownLeak })) >>=
+      fun x => contDef x.1 x.2) := by
+  cases hKL : dst.knownLeak.find? fun p => p.1 == t with
+  | some pL =>
+      rcases pL with ⟨tL, dkL⟩
+      have htLEq : tL = t := by simpa using List.find?_some hKL
+      subst tL
+      have hHit : (prfKnown secb dst).find? (fun p => p.1 == t) = some (t, dkL) := by
+        unfold prfKnown; cases secb
+        · exact hKL
+        · exact find?_append_eq_of_left_some hKL
+      simp only [pure_bind]
+      refine (evalDistEq_bind_right_of_mem_support _ fun pm hpm =>
+        evalDistEq_bind_right_of_mem_support _ fun rm _ => ?_).trans
+        (evalDistEq_fill_nochange (fun _ => hMkRevInv dst.knownLeak (fun _ h => Or.inl h))
+          hCont hDeadRich hDeadDef ⟨rfl, rfl, rfl, rfl⟩)
+      have hLk := lookupKey_of_find?_some (fillList_find?_of_known hpm htMem hHit)
+      simp only [hLk]; rfl
+  | none =>
+      simp only [bind_assoc, pure_bind]
+      have hPrfNone : (prfKnown secb dst).find? (fun p => p.1 == t) = none := by
+        unfold prfKnown; cases secb
+        · simp only [Bool.false_eq_true, ↓reduceIte, hKL]
+        · simp only [↓reduceIte, find?_append_eq_of_left_none hKL, hNotTR hKL]
+      have hPull :
+          (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+            fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+              contRich (.drKeyResp (lookupKey pm t))
+                (assembleState secb pm rm { dst with stBase := st' }).1 dst.hmeta) =
+          ((fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+            pure (lookupKey pm t, pm)) >>= fun (dk, pm) =>
+            fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+              contRich (.drKeyResp dk)
+                (assembleState secb pm rm { dst with stBase := st' }).1 dst.hmeta) := by simp
+      rw [hPull]
+      refine ((fillList_update_known (prfKnown secb dst) dst.prfTags
+        hInv.prfTagsNd t htMem hPrfNone).bind_left _).trans ?_
+      simp only [bind_assoc, pure_bind]
+      peel_binds dk
+      let dst' := { dst with stBase := st', knownLeak := (t, dk) :: dst.knownLeak }
+      have hConsK : (t, dk) :: prfKnown secb dst = prfKnown secb dst' := by
+        unfold prfKnown; cases secb <;> rfl
+      have hRKEq : randKnown secb dst = randKnown secb dst' := by
+        unfold randKnown; cases secb <;> rfl
+      rw [hConsK, hRKEq]
+      simpa only [fill, dst', assembleState, bind_assoc, pure_bind] using
+        hCont (.drKeyResp dk) dst' hD'
+          (hMkRevInv ((t, dk) :: dst.knownLeak) fun p hp => by
+            rcases List.mem_cons.mp hp with rfl | hOld
+            · exact Or.inr rfl
+            · exact Or.inl hOld)
+
 set_option maxHeartbeats 1600000 in
 /-- Single-step commutation between `fill secb dst >>= activePrfRichStep` and `activeDefStep dst`
 modulo early-abort (`isDeadRich`). -/
@@ -1262,32 +1949,6 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
     simp only [mem_support_bind_iff, mem_support_pure_iff] at hp
     rcases hp with ⟨pm2, hpm2, rm2, hrm2, rfl⟩
     exact richInv_assembleState_of_same_keys hNd' hK' (fillList_keys hpm2) hInI' hInR' hRich'
-  -- Helper for `prfTags` & `randKeys` update on `initiate` / `accept`
-  have hPrfNotKnown : ∀ (t : ActiveTag), t ∉ dst.prfTags →
-      (prfKnown secb dst).find? (fun p => p.1 == t) = none := by
-    intro t ht
-    rw [List.find?_eq_none]
-    intro p hp; simp only [beq_iff_eq]; intro hEq; subst hEq
-    unfold prfKnown at hp
-    cases secb with
-    | false => exact ht (hInv.leakWf p hp).1
-    | true =>
-        simp only [↓reduceIte, List.mem_append] at hp
-        rcases hp with hL | hT
-        · exact ht (hInv.leakWf p hL).1
-        · exact ht (hInv.testRealWf p hT).1
-  have hRandNotKnown : ∀ (pk : ActivePKeys), pk ∉ dst.randKeys →
-      (randKnown secb dst).find? (fun p => p.1 == pk) = none := by
-    intro pk hpk
-    unfold randKnown
-    cases secb with
-    | true => rfl
-    | false =>
-        rw [List.find?_eq_none]
-        intro p hp; simp only [beq_iff_eq]; intro hEq; subst hEq
-        rcases hInv.testRandWf p hp with ⟨s, hs, _, hPK⟩ | ⟨r, hr, _, hPK⟩
-        · exact hpk ((hInv.randKeysMem p.1).mpr (Or.inl ⟨s, hs, hPK⟩))
-        · exact hpk ((hInv.randKeysMem p.1).mpr (Or.inr ⟨r, hr, hPK⟩))
   -- Helper for `init` arms
   have hInitStep : ∀ (isOpk : Bool) (sid : SessionId S) (u : Fin S.N_id) (bu : PreKeyBundleInput),
       querySid? q = some sid →
@@ -1546,91 +2207,44 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
               exact evalDistEq_fill_nochange (fun _ => hInv) hCont hDeadRich hDeadDef ⟨rfl, rfl, rfl, rfl⟩
             · simp only [eq_false hSig, ↓reduceIte, StateT.run_bind, StateT.run_lift,
                 bind_assoc, pure_bind]
-              refine (evalDistEq_bind_right_of_mem_support _ fun pm _ =>
-                evalDistEq_bind_bind_swap (fillList (randKnown secb dst) dst.randKeys) sampleBytes32 _).trans ?_
-              refine (evalDistEq_bind_bind_swap (fillList (prfKnown secb dst) dst.prfTags) sampleBytes32 _).trans ?_
+              refine (evalDistEq_swap_fill2 _ _ sampleBytes32 _).trans ?_
               refine evalDistEq_bind_right_of_mem_support sampleBytes32 fun ekASk hEk => ?_
-              -- Shared helper: handle the `drKeyRand` lookup/sample once `kemCt, dk, pm', tag?, dstBase'` are fixed
-              have hFinishInit :
+              -- Helper: when `badDh2' = false`, no existing initiator can share `pKeys`!
+              have hNoOldInitPK : ∀ (kemCt : Bytes),
+                  (dst.hmeta.badDh2 || dst.hmeta.initMeta.any fun x => x.2.1 == P.x25519 ekASk bu.ikB) = false →
+                  let pKeys : ActivePKeys :=
+                    { ikAP8 := uEntry.ikAPkP8, peerIkP8 := P.pow8 bu.ikB, peerSpkP8 := P.pow8 bu.spkB,
+                      peerOpkP8? := bu.opkB?.map fun (_, opk) => P.pow8 opk,
+                      ekAPk := P.x25519Base ekASk, peerPqspk := bu.pqspkB, kemCt := kemCt }
+                  ∀ s0 ∈ dst.stBase.sessions, s0.pKeys ≠ pKeys := by
+                intro kemCt hNoDh2' pKeys s0 hs0 hEqPK
+                obtain ⟨pm0, rm0, _, _, hR0⟩ := hInv.baseRich
+                rcases hR0.initWf _ (List.mem_map_of_mem hs0) with
+                  ⟨_, ikB0, _, _, _, hM0, _, hBase0, _, _, hIk0Len, hIk0P8, ⟨skB, _, hSkBP8⟩, _⟩
+                have hIkBLen : bu.ikB.length = 32 := by
+                  have hPreF := Bool.eq_false_iff.mpr hPre
+                  simp only [Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq] at hPreF; tauto
+                have hDh2Eq : P.x25519 s0.ekASk ikB0 = P.x25519 ekASk bu.ikB := by
+                  simp only [assembleInit] at hBase0
+                  have h1 : P.x25519 s0.ekASk ikB0 = P.x25519 skB pKeys.ekAPk := by
+                    rw [hP.x25519_pow8_congr s0.ekASk ikB0 (P.x25519Base skB) hIk0Len (hP.x25519Base_len skB)
+                      (hIk0P8.symm.trans hSkBP8), hP.x25519_comm, ← hBase0, hEqPK]
+                  have h2 : P.x25519 ekASk bu.ikB = P.x25519 skB pKeys.ekAPk := by
+                    have hP8B : P.pow8 bu.ikB = P.pow8 (P.x25519Base skB) :=
+                      (congrArg ActivePKeys.peerIkP8 hEqPK).symm.trans hSkBP8
+                    dsimp only [pKeys]
+                    rw [hP.x25519_pow8_congr ekASk bu.ikB (P.x25519Base skB) hIkBLen (hP.x25519Base_len skB) hP8B,
+                      hP.x25519_comm]
+                  exact h1.trans h2.symm
+                have hDupT : (dst.hmeta.initMeta.any fun x => x.2.1 == P.x25519 ekASk bu.ikB) = true :=
+                  List.any_eq_true.mpr ⟨_, hM0, beq_iff_eq.mpr hDh2Eq⟩
+                simp [hDupT] at hNoDh2'
+              -- Unified `drKeyRand` lookup/sampling commutation for both `initiate` branches (`none` & `some`).
+              have hInitRandComm :
                   ∀ (kemCt : Bytes) (tag? : Option ActiveTag) (detDk : DRKey)
                     (prfTags' : List ActiveTag) (knownLeak' : List (ActiveTag × DRKey))
-                    (hdr : HandshakeHdr) (respR : DRKey → KeyIndResponse)
-                    (dh2 : Bytes)
-                    (hTagsNd' : prfTags'.Nodup)
-                    (hTagsSub : ∀ t, t ∈ dst.prfTags → t ∈ prfTags')
-                    (hTagIn' : ∀ t, tag? = some t → t ∈ prfTags')
-                    (hLeakWf' : ∀ p ∈ knownLeak', p.1 ∈ prfTags' ∧
-                      (p ∈ dst.knownLeak ∨
-                        (tag? = some p.1 ∧ activeIsHonestUncorrupted dst.stBase.principals (P.pow8 bu.ikB) = false)))
-                    (hBaseStep : ∀ pm0 rm0,
-                      pm0 ∈ support (fillList (prfKnown false dst) dst.prfTags) →
-                      rm0 ∈ support (fillList (randKnown false dst) dst.randKeys) →
-                      ∃ pm' dk0, pm'.map Prod.fst = prfTags' ∧
-                        (match tag? with | some t => dk0 = lookupKey pm' t | none => dk0 = detDk) ∧
-                        (∀ s ∈ dst.stBase.sessions,
-                          assembleInit { dst.hmeta with
-                            initMeta := (sid, dh2, tag?) :: dst.hmeta.initMeta,
-                            badDh2 := dst.hmeta.badDh2 || dst.hmeta.initMeta.any fun x => x.2.1 == dh2 } pm' rm0 s =
-                          assembleInit dst.hmeta pm0 rm0 s) ∧
-                        (∀ r ∈ dst.stBase.respSessions,
-                          assembleResp { dst.hmeta with
-                            initMeta := (sid, dh2, tag?) :: dst.hmeta.initMeta,
-                            badDh2 := dst.hmeta.badDh2 || dst.hmeta.initMeta.any fun x => x.2.1 == dh2 } pm' rm0 r =
-                          assembleResp dst.hmeta pm0 rm0 r) ∧
-                        ∃ (_drkR : DRKey), ∃ rm',
-                          rm'.map Prod.fst = (if dst.randKeys.any (· == {
-                            ikAP8 := uEntry.ikAPkP8, peerIkP8 := P.pow8 bu.ikB,
-                            peerSpkP8 := P.pow8 bu.spkB, peerOpkP8? := bu.opkB?.map fun (_, opk) => P.pow8 opk,
-                            ekAPk := P.x25519Base ekASk, peerPqspk := bu.pqspkB, kemCt := kemCt }) then dst.randKeys
-                            else {
-                              ikAP8 := uEntry.ikAPkP8, peerIkP8 := P.pow8 bu.ikB,
-                              peerSpkP8 := P.pow8 bu.spkB, peerOpkP8? := bu.opkB?.map fun (_, opk) => P.pow8 opk,
-                              ekAPk := P.x25519Base ekASk, peerPqspk := bu.pqspkB, kemCt := kemCt } :: dst.randKeys) ∧
-                          ((respR dk0,
-                            (assembleState false pm' rm'
-                              { dst with
-                                stBase := { dst.stBase with
-                                  sessions := {
-                                    sid, fresh := activeIsHonestUncorrupted dst.stBase.principals (P.pow8 bu.ikB),
-                                    spkHon := (activeCheckBundleProv dst.stBase.principals dst.stBase.spkBundles dst.stBase.opkEntries
-                                      (P.pow8 bu.ikB) (P.pow8 bu.spkB) (bu.opkB?.map fun (_, opk) => P.pow8 opk) bu.pqspkB).1,
-                                    opkHon := (activeCheckBundleProv dst.stBase.principals dst.stBase.spkBundles dst.stBase.opkEntries
-                                      (P.pow8 bu.ikB) (P.pow8 bu.spkB) (bu.opkB?.map fun (_, opk) => P.pow8 opk) bu.pqspkB).2.1,
-                                    pqspkHon := (activeCheckBundleProv dst.stBase.principals dst.stBase.spkBundles dst.stBase.opkEntries
-                                      (P.pow8 bu.ikB) (P.pow8 bu.spkB) (bu.opkB?.map fun (_, opk) => P.pow8 opk) bu.pqspkB).2.2,
-                                    tested := false, revealed := false,
-                                    pKeys := {
-                                      ikAP8 := uEntry.ikAPkP8, peerIkP8 := P.pow8 bu.ikB,
-                                      peerSpkP8 := P.pow8 bu.spkB, peerOpkP8? := bu.opkB?.map fun (_, opk) => P.pow8 opk,
-                                      ekAPk := P.x25519Base ekASk, peerPqspk := bu.pqspkB, kemCt := kemCt },
-                                    ekASk := ekASk, drKeyReal := detDk, drKeyRand := default } :: dst.stBase.sessions,
-                                  sendCnt := dst.stBase.sendCnt + 1 },
-                                hmeta := { dst.hmeta with
-                                  initMeta := (sid, dh2, tag?) :: dst.hmeta.initMeta,
-                                  badDh2 := dst.hmeta.badDh2 || dst.hmeta.initMeta.any fun x => x.2.1 == dh2 },
-                                prfTags := prfTags',
-                                randKeys := if dst.randKeys.any (· == {
-                                    ikAP8 := uEntry.ikAPkP8, peerIkP8 := P.pow8 bu.ikB,
-                                    peerSpkP8 := P.pow8 bu.spkB, peerOpkP8? := bu.opkB?.map fun (_, opk) => P.pow8 opk,
-                                    ekAPk := P.x25519Base ekASk, peerPqspk := bu.pqspkB, kemCt := kemCt }) then dst.randKeys
-                                  else {
-                                    ikAP8 := uEntry.ikAPkP8, peerIkP8 := P.pow8 bu.ikB,
-                                    peerSpkP8 := P.pow8 bu.spkB, peerOpkP8? := bu.opkB?.map fun (_, opk) => P.pow8 opk,
-                                    ekAPk := P.x25519Base ekASk, peerPqspk := bu.pqspkB, kemCt := kemCt } :: dst.randKeys,
-                                knownLeak := knownLeak' }).1),
-                            { dst.hmeta with
-                              initMeta := (sid, dh2, tag?) :: dst.hmeta.initMeta,
-                              badDh2 := dst.hmeta.badDh2 || dst.hmeta.initMeta.any fun x => x.2.1 == dh2 }) ∈
-                            support ((activePrfRichStep P M_send roMode allowRevealDh q
-                              (assembleState false pm0 rm0 dst).1).run dst.hmeta))
-                    (pm' : List (ActiveTag × DRKey)) (dk : DRKey)
-                    (hPm'K : pm'.map Prod.fst = prfTags')
-                    (hDkMatch : match tag? with | some t => dk = lookupKey pm' t | none => dk = detDk)
-                    (hOldI : ∀ s ∈ dst.stBase.sessions,
-                      assembleInit { dst.hmeta with
-                        initMeta := (sid, dh2, tag?) :: dst.hmeta.initMeta,
-                        badDh2 := dst.hmeta.badDh2 || dst.hmeta.initMeta.any fun x => x.2.1 == dh2 } pm' [] s =
-                      assembleInit dst.hmeta pm' [] s),
+                    (pm' : List (ActiveTag × DRKey)) (dk : DRKey) (resp : KeyIndResponse),
+                    (match tag? with | some t => dk = lookupKey pm' t | none => dk = detDk) →
                     let pKeys : ActivePKeys :=
                       { ikAP8 := uEntry.ikAPkP8, peerIkP8 := P.pow8 bu.ikB, peerSpkP8 := P.pow8 bu.spkB,
                         peerOpkP8? := bu.opkB?.map fun (_, opk) => P.pow8 opk,
@@ -1646,124 +2260,98 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                         tested := false, revealed := false, pKeys, ekASk, drKeyReal := detDk, drKeyRand := default }
                     let st' := { dst.stBase with sessions := sess :: dst.stBase.sessions, sendCnt := dst.stBase.sendCnt + 1 }
                     let m' := { dst.hmeta with
-                      initMeta := (sid, dh2, tag?) :: dst.hmeta.initMeta,
-                      badDh2 := dst.hmeta.badDh2 || dst.hmeta.initMeta.any fun x => x.2.1 == dh2 }
+                      initMeta := (sid, P.x25519 ekASk bu.ikB, tag?) :: dst.hmeta.initMeta,
+                      badDh2 := dst.hmeta.badDh2 || dst.hmeta.initMeta.any fun x => x.2.1 == P.x25519 ekASk bu.ikB }
                     let randKeys' := if dst.randKeys.any (· == pKeys) then dst.randKeys else pKeys :: dst.randKeys
-                    let dst' := { dst with stBase := st', hmeta := m', prfTags := prfTags', randKeys := randKeys', knownLeak := knownLeak' }
+                    let dst' := { dst with
+                      stBase := st', hmeta := m', prfTags := prfTags',
+                      randKeys := randKeys', knownLeak := knownLeak' }
                     isDeadRich st' m' = false →
                     (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
                       (match (dst.stBase.respSessions.map (assembleResp dst.hmeta pm' rm)).find? fun r => pKeys == r.pKeys with
-                       | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drKeyRand =>
-                        contRich (respR dk)
+                       | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
+                        contRich resp
                           { dst.stBase with
                             secb := secb,
-                            sessions := { sess with drKeyReal := dk, drKeyRand := drKeyRand } ::
+                            sessions := { sess with drKeyReal := dk, drKeyRand := drk } ::
                               dst.stBase.sessions.map (assembleInit dst.hmeta pm' rm),
                             respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm' rm),
                             sendCnt := dst.stBase.sendCnt + 1,
                             prfCache := pm'.map fun p => (p.1.1, (p.1.2, p.2)) } m') =ᵈ
                       (fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
-                        contRich (respR dk) (assembleState secb pm' rm' dst').1 m') := by
-                intro kemCt tag? detDk prfTags' knownLeak' hdr respR dh2 hTagsNd' hTagsSub hTagIn' hLeakWf'
-                  hBaseStep pm' dk hPm'K hDkMatch _
-                dsimp only
-                intro hAlive'
-                set pKeys : ActivePKeys :=
-                  { ikAP8 := uEntry.ikAPkP8, peerIkP8 := P.pow8 bu.ikB, peerSpkP8 := P.pow8 bu.spkB,
-                    peerOpkP8? := bu.opkB?.map fun (_, opk) => P.pow8 opk,
-                    ekAPk := P.x25519Base ekASk, peerPqspk := bu.pqspkB, kemCt := kemCt }
-                set m' : Hop4Meta S := { dst.hmeta with
-                  initMeta := (sid, dh2, tag?) :: dst.hmeta.initMeta,
-                  badDh2 := dst.hmeta.badDh2 || dst.hmeta.initMeta.any fun x => x.2.1 == dh2 }
+                        contRich resp (assembleState secb pm' rm' dst').1 m') := by
+                intro kemCt tag? detDk prfTags' knownLeak' pm' dk resp hDkMatch pKeys sess st' m' randKeys' dst' hAlive'
                 have hNoDh2' : m'.badDh2 = false := by
                   unfold isDeadRich at hAlive'; cases h : m'.badDh2 <;> simp [h] at hAlive' ⊢
-                have hRandKnownEq : ∀ st0, randKnown secb { dst with
-                    stBase := st0, hmeta := m', prfTags := prfTags',
-                    randKeys := if dst.randKeys.any (· == pKeys) then dst.randKeys else pKeys :: dst.randKeys,
-                    knownLeak := knownLeak' } = randKnown secb dst := fun _ => by
-                  cases secb <;> rfl
-                rw [hRandKnownEq]
+                have hRKEq : randKnown secb dst' = randKnown secb dst := by cases secb <;> rfl
+                have hDstRK : dst'.randKeys = randKeys' := rfl
+                rw [hRKEq, hDstRK]
+                have hFst : m'.findInitTag sess.sid = tag? := by simp [m', sess, Hop4Meta.findInitTag]
+                have hMapResp : assembleResp m' = assembleResp dst.hmeta := rfl
                 cases hInRK : dst.randKeys.any (· == pKeys) with
                 | true =>
-                    simp only [↓reduceIte]
-                    have hPKMem : pKeys ∈ dst.randKeys := by
-                      rcases List.any_eq_true.mp hInRK with ⟨pk0, hM, hEq⟩
-                      exact (beq_iff_eq.mp hEq) ▸ hM
-                    -- Since `m'.badDh2 = false`, no existing initiator has `pKeys` (via `init_pKeys_inj` on the post-state!)
-                    have hExResp : ∃ r0 ∈ dst.stBase.respSessions, r0.pKeys = pKeys := by
-                      rcases (hInv.randKeysMem pKeys).mp hPKMem with ⟨s0, hs0, hEqPK⟩ | hExR
-                      · exfalso
-                        -- Obtain `RichInv` on post-state using `hBaseStep`
-                        obtain ⟨pm0, rm0, hpm0, hrm0, hRich0⟩ := hInv.baseRich
-                        obtain ⟨pm1, dk1, _, _, _, _, _, rm1, _, hSt1⟩ := hBaseStep pm0 rm0 hpm0 hrm0
-                        have hRich' := activePrfRichStep_preserves_richInv hP roMode allowRevealDh q _ _ hRich0 _ hSt1
-                        have hEqS := init_pKeys_inj hP hRich' hNoDh2'
-                          List.mem_cons_self (List.mem_cons_of_mem _ (List.mem_map_of_mem hs0)) hEqPK.symm
-                        have hSidEq : sid = s0.sid := congrArg ActiveInitSess.sid hEqS
-                        exact hSidNotIn s0 hs0 hSidEq
-                      · exact hExR
-                    rcases hExResp with ⟨r0, hr0, hR0PK⟩
+                    simp only [randKeys', hInRK, ↓reduceIte]
+                    have hPKM := mem_of_any_beq_true hInRK
+                    have hExR : ∃ r0 ∈ dst.stBase.respSessions, r0.pKeys = pKeys := by
+                      rcases (hInv.randKeysMem pKeys).mp hPKM with ⟨s0, hs0, hEqPK⟩ | hR
+                      · exact absurd hEqPK (hNoOldInitPK kemCt hNoDh2' s0 hs0)
+                      · exact hR
+                    rcases hExR with ⟨r0, hr0, hR0PK⟩
                     cases hFR : dst.stBase.respSessions.find? fun r => pKeys == r.pKeys with
-                    | none =>
-                        exact absurd (beq_iff_eq.mpr hR0PK.symm) (by simpa using List.find?_eq_none.mp hFR r0 hr0)
+                    | none => exact absurd (beq_iff_eq.mpr hR0PK.symm) (by simpa using List.find?_eq_none.mp hFR r0 hr0)
                     | some rHit =>
                         have hRHitPK : pKeys = rHit.pKeys := by simpa using List.find?_some hFR
                         refine evalDistEq_bind_right_of_mem_support _ fun rm _ => ?_
                         rw [find?_map_assembleResp_pKeys, hFR]
-                        simp only [Option.map_some, pure_bind, assembleResp, ← hRHitPK, assembleState,
-                          List.map_cons, assembleInit, Hop4Meta.findInitTag]
-                        have hMapI' : dst.stBase.sessions.map (assembleInit m' pm' rm) =
-                            dst.stBase.sessions.map (assembleInit dst.hmeta pm' rm) :=
-                          List.map_congr_left fun s hs => by
-                            unfold assembleInit Hop4Meta.findInitTag; simp [m', beq_false_of_ne (hSidNotIn s hs)]
-                        have hMapR' : dst.stBase.respSessions.map (assembleResp m' pm' rm) =
-                            dst.stBase.respSessions.map (assembleResp dst.hmeta pm' rm) := rfl
-                        rw [hMapI', hMapR']
-                        cases hT : tag? <;> simp only [hT] at hDkMatch ⊢ <;>
-                          simp only [m', hT, hDkMatch, List.find?_cons, beq_self_eq_true, Option.bind_some] <;> rfl
+                        simp only [Option.map_some, pure_bind, assembleResp, ← hRHitPK,
+                          assembleState, dst', st', List.map_cons, assembleInit, hFst, hMapResp]
+                        rw [map_assembleInit_cons_meta_dh2 pm' rm dst.stBase.sessions hSidNotIn]
+                        cases hT : tag? <;> simp [hT] at hDkMatch <;> simp [sess, hDkMatch]
                 | false =>
-                    simp only [Bool.false_eq_true, ↓reduceIte]
-                    have hPKNm : pKeys ∉ dst.randKeys := by
-                      intro hM
-                      have hA : (dst.randKeys.any (· == pKeys)) = true :=
-                        List.any_eq_true.mpr ⟨pKeys, hM, beq_self_eq_true pKeys⟩
-                      rw [hInRK] at hA; cases hA
+                    simp only [randKeys', hInRK, Bool.false_eq_true, ↓reduceIte]
+                    have hPKNm := not_mem_of_any_beq_false hInRK
                     have hFR : dst.stBase.respSessions.find? (fun r => pKeys == r.pKeys) = none := by
-                      rw [List.find?_eq_none]
-                      intro r hr; simp only [beq_iff_eq]; intro hEq
+                      rw [List.find?_eq_none]; intro r hr; simp only [beq_iff_eq]; intro hEq
                       exact hPKNm ((hInv.randKeysMem pKeys).mpr (Or.inr ⟨r, hr, hEq.symm⟩))
                     have hNoI : ∀ s ∈ dst.stBase.sessions, pKeys ≠ s.pKeys := fun s hs hEq =>
                       hPKNm ((hInv.randKeysMem pKeys).mpr (Or.inl ⟨s, hs, hEq.symm⟩))
                     have hNoR : ∀ r ∈ dst.stBase.respSessions, pKeys ≠ r.pKeys := fun r hr hEq =>
                       hPKNm ((hInv.randKeysMem pKeys).mpr (Or.inr ⟨r, hr, hEq.symm⟩))
-                    refine Eq.mp (congrArg (· =ᵈ _) (?_ : _ = _).symm)
-                      ((fillList_cons_fresh (randKnown secb dst) pKeys dst.randKeys
-                        (hRandNotKnown pKeys hPKNm)).symm.bind_left _)
-                    simp only [bind_assoc, pure_bind]
-                    refine bind_congr fun rm => ?_
-                    rw [find?_map_assembleResp_pKeys, hFR]
-                    refine bind_congr fun drKeyRand => ?_
-                    simp only [assembleState, List.map_cons, assembleInit, Hop4Meta.findInitTag,
-                      lookupKey_cons_self]
-                    have hMapI' : dst.stBase.sessions.map (assembleInit m' pm' ((pKeys, drKeyRand) :: rm)) =
-                        dst.stBase.sessions.map (assembleInit dst.hmeta pm' ((pKeys, drKeyRand) :: rm)) :=
-                      List.map_congr_left fun s hs => by
-                        unfold assembleInit Hop4Meta.findInitTag; simp [m', beq_false_of_ne (hSidNotIn s hs)]
-                    have hMapR' : dst.stBase.respSessions.map (assembleResp m' pm' ((pKeys, drKeyRand) :: rm)) =
-                        dst.stBase.respSessions.map (assembleResp dst.hmeta pm' ((pKeys, drKeyRand) :: rm)) := rfl
-                    rw [hMapI', hMapR',
-                      map_assembleInit_cons_rand dst.hmeta pKeys drKeyRand pm' rm dst.stBase.sessions hNoI,
-                      map_assembleResp_cons_rand dst.hmeta pKeys drKeyRand pm' rm dst.stBase.respSessions hNoR]
-                    cases hT : tag? <;> simp only [hT] at hDkMatch ⊢ <;>
-                      simp only [m', hT, hDkMatch, List.find?_cons, beq_self_eq_true, Option.bind_some]
+                    have hL :
+                        (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+                          (match (dst.stBase.respSessions.map (assembleResp dst.hmeta pm' rm)).find? fun r => pKeys == r.pKeys with
+                           | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
+                            contRich resp
+                              { dst.stBase with
+                                secb := secb,
+                                sessions := { sess with drKeyReal := dk, drKeyRand := drk } ::
+                                  dst.stBase.sessions.map (assembleInit dst.hmeta pm' rm),
+                                respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm' rm),
+                                sendCnt := dst.stBase.sendCnt + 1,
+                                prfCache := pm'.map fun p => (p.1.1, (p.1.2, p.2)) } m') =
+                        ((fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+                          sampleDRKey96 >>= fun drk => pure ((pKeys, drk) :: rm)) >>= fun rm' =>
+                            contRich resp (assembleState secb pm' rm' dst').1 m') := by
+                      simp only [bind_assoc, pure_bind]
+                      refine bind_congr fun rm => ?_
+                      rw [find?_map_assembleResp_pKeys, hFR]; simp only [Option.map_none]
+                      refine bind_congr fun drk => ?_
+                      have hLk : lookupKey ((pKeys, drk) :: rm) sess.pKeys = drk :=
+                        lookupKey_cons_self rm pKeys drk
+                      simp only [assembleState, dst', st', List.map_cons, assembleInit,
+                        hFst, hMapResp, hLk]
+                      rw [map_assembleInit_cons_meta_dh2 pm' ((pKeys, drk) :: rm) dst.stBase.sessions hSidNotIn,
+                        map_assembleInit_cons_rand dst.hmeta pKeys drk pm' rm dst.stBase.sessions hNoI,
+                        map_assembleResp_cons_rand dst.hmeta pKeys drk pm' rm dst.stBase.respSessions hNoR]
+                      cases hT : tag? <;> simp [hT] at hDkMatch <;> simp [sess, hDkMatch]
+                    rw [hL]
+                    exact (fillList_cons_fresh (randKnown secb dst) pKeys dst.randKeys
+                      (randKnown_find?_eq_none_of_not_mem hInv hPKNm)).symm.bind_left _
               -- Now split on `dst.stBase.spkBundles.find? (bu.pqspkB == ·.2.pqPk)`!
               cases hFB : dst.stBase.spkBundles.find? fun p => bu.pqspkB == p.2.pqPk with
               | none =>
-                  -- Swap `coins ← sampleBytes32` outside both `fillList`s!
                   simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-                  refine (evalDistEq_bind_right_of_mem_support _ fun pm _ =>
-                    evalDistEq_bind_bind_swap (fillList (randKnown secb dst) dst.randKeys) sampleBytes32 _).trans ?_
-                  refine (evalDistEq_bind_bind_swap (fillList (prfKnown secb dst) dst.prfTags) sampleBytes32 _).trans ?_
+                  refine (evalDistEq_swap_fill2 _ _ sampleBytes32 _).trans ?_
                   refine evalDistEq_bind_right_of_mem_support sampleBytes32 fun coins hCoins => ?_
                   cases hEnc : P.kemEncaps bu.pqspkB coins with
                   | none =>
@@ -1799,9 +2387,9 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                       | true =>
                           cases hFH : activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) <;>
                             (simp only [StateT.run_pure, pure_bind]; rw [hDeadDef _ dst' hD']
-                             refine (evalDistEq_bind_right_of_mem_support _ fun pm _ =>
-                               (evalDistEq_bind_right_of_mem_support _ fun rm _ =>
-                                 (evalDistEq_bind_right_of_mem_support _ fun drk _ => by
+                             refine evalDistEq_bind_const_of_mem _ _ _ fun pm _ =>
+                               evalDistEq_bind_const_of_mem _ _ _ fun rm _ =>
+                                 evalDistEq_bind_const_of_mem _ _ _ fun drk _ => by
                                    rw [hDeadRich _ _ _ (by
                                      have hEqD : isDeadRich { dst.stBase with
                                          secb := secb,
@@ -1811,148 +2399,13 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                          prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } m' = isDeadRich st' m' := by
                                        simp only [isDeadRich, st', sess, List.any_cons, List.any_map,
                                          Function.comp_def, assembleInit, assembleResp]
-                                     rw [hEqD]; exact hD')]).trans (evalDistEq_bind_const _ _)).trans
-                                 (evalDistEq_bind_const _ _)).trans (evalDistEq_bind_const _ _))
+                                     rw [hEqD]; exact hD')])
                       | false =>
-                          have hBaseStep : ∀ pm0 rm0,
-                              pm0 ∈ support (fillList (prfKnown false dst) dst.prfTags) →
-                              rm0 ∈ support (fillList (randKnown false dst) dst.randKeys) →
-                              ∃ pm' dk0, pm'.map Prod.fst = dst.prfTags ∧ dk0 = detDk ∧
-                                (∀ s ∈ dst.stBase.sessions, assembleInit m' pm' rm0 s = assembleInit dst.hmeta pm0 rm0 s) ∧
-                                (∀ r ∈ dst.stBase.respSessions, assembleResp m' pm' rm0 r = assembleResp dst.hmeta pm0 rm0 r) ∧
-                                ∃ (_drkR : DRKey), ∃ rm', rm'.map Prod.fst = randKeys' ∧
-                                  (((match activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) with
-                                     | none => KeyIndResponse.initUnfreshResp dk0 ⟨uEntry.ikAPk, P.x25519Base ekASk, bu.spkId, bu.opkB?.map Prod.fst, bu.pqspkId, kemCt⟩
-                                     | some _ => KeyIndResponse.hdrResp ⟨uEntry.ikAPk, P.x25519Base ekASk, bu.spkId, bu.opkB?.map Prod.fst, bu.pqspkId, kemCt⟩),
-                                    (assembleState false pm' rm' dst').1), m') ∈
-                                    support ((activePrfRichStep P M_send roMode allowRevealDh q
-                                      (assembleState false pm0 rm0 dst).1).run dst.hmeta) := by
-                            intro pm0 rm0 hpm0 hrm0
-                            refine ⟨pm0, detDk, fillList_keys hpm0, rfl,
-                              fun s hs => by unfold assembleInit Hop4Meta.findInitTag; simp [m', beq_false_of_ne (hSidNotIn s hs)],
-                              fun _ _ => rfl, ?_⟩
-                            cases hFR : dst.stBase.respSessions.find? fun r => pKeys == r.pKeys with
-                            | some rHit =>
-                                have hRHitPK : pKeys = rHit.pKeys := by simpa using List.find?_some hFR
-                                have hIn : dst.randKeys.any (· == pKeys) = true :=
-                                  List.any_eq_true.mpr ⟨pKeys, (hInv.randKeysMem pKeys).mpr (Or.inr ⟨rHit, List.mem_of_find?_eq_some hFR, hRHitPK.symm⟩), beq_self_eq_true pKeys⟩
-                                refine ⟨lookupKey rm0 pKeys, rm0, by simp [randKeys', hIn, fillList_keys hrm0], ?_⟩
-                                rw [hRichDef, hInitPreFalse _ _ (by rw [assembleState]; dsimp only; rw [hAnySid]; exact Bool.eq_false_iff.mpr hPre)]
-                                simp only [assembleState, hFU, eq_false hKosk, eq_false hSig, ↓reduceIte,
-                                  StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, mem_support_bind_iff]
-                                refine ⟨ekASk, hEk, (some (kemCt, detDk, pm0.map fun p => (p.1.1, (p.1.2, p.2))), m'), ?_, ?_⟩
-                                · simp only [hFB, StateT.run_bind, StateT.run_lift,
-                                    bind_assoc, pure_bind, mem_support_bind_iff]
-                                  exact ⟨coins, hCoins, by simp [hEnc, m', detDk]⟩
-                                · dsimp only
-                                  erw [find?_map_assembleResp_pKeys, hFR]
-                                  simp only [Option.map_some, assembleResp, ← hRHitPK, StateT.run_bind,
-                                    StateT.run_lift, pure_bind]
-                                  have hStEq : ({ dst.stBase with
-                                      secb := false,
-                                      sessions := { sess with drKeyRand := lookupKey rm0 pKeys } :: dst.stBase.sessions.map (assembleInit dst.hmeta pm0 rm0),
-                                      respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm0 rm0),
-                                      sendCnt := dst.stBase.sendCnt + 1,
-                                      prfCache := pm0.map fun p => (p.1.1, (p.1.2, p.2)) } : ActiveCoreState S) =
-                                      (assembleState false pm0 rm0 dst').1 := by
-                                    simp only [assembleState, dst', st', m', sess, List.map_cons, assembleInit,
-                                      Hop4Meta.findInitTag, List.find?_cons, beq_self_eq_true, Option.bind_some]
-                                    have hMapI : dst.stBase.sessions.map (assembleInit { dst.hmeta with
-                                          initMeta := (sid, P.x25519 ekASk bu.ikB, none) :: dst.hmeta.initMeta,
-                                          badDh2 := dst.hmeta.badDh2 || dst.hmeta.initMeta.any fun x => x.2.1 == P.x25519 ekASk bu.ikB } pm0 rm0) =
-                                        dst.stBase.sessions.map (assembleInit dst.hmeta pm0 rm0) :=
-                                      List.map_congr_left fun s hs => by
-                                        unfold assembleInit Hop4Meta.findInitTag; simp [beq_false_of_ne (hSidNotIn s hs)]
-                                    rw [hMapI]; rfl
-                                  cases activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) <;>
-                                    (simp only [StateT.run_pure, mem_support_pure_iff]
-                                     exact congrArg (fun x => ((_, x), m')) hStEq.symm)
-                            | none =>
-                                obtain ⟨drk, hdrk⟩ := support_sampleDRKey96_nonempty
-                                cases hIn : dst.randKeys.any (· == pKeys) with
-                                | false =>
-                                    have hPKNm : pKeys ∉ dst.randKeys := fun hM => by
-                                      have hA : (dst.randKeys.any (· == pKeys)) = true :=
-                                        List.any_eq_true.mpr ⟨pKeys, hM, beq_self_eq_true pKeys⟩
-                                      rw [hIn] at hA; cases hA
-                                    have hNoI : ∀ s ∈ dst.stBase.sessions, pKeys ≠ s.pKeys := fun s hs hEq =>
-                                      hPKNm ((hInv.randKeysMem pKeys).mpr (Or.inl ⟨s, hs, hEq.symm⟩))
-                                    have hNoR : ∀ r ∈ dst.stBase.respSessions, pKeys ≠ r.pKeys := fun r hr hEq =>
-                                      hPKNm ((hInv.randKeysMem pKeys).mpr (Or.inr ⟨r, hr, hEq.symm⟩))
-                                    refine ⟨drk, (pKeys, drk) :: rm0, by simp [randKeys', hIn, fillList_keys hrm0], ?_⟩
-                                    rw [hRichDef, hInitPreFalse _ _ (by rw [assembleState]; dsimp only; rw [hAnySid]; exact Bool.eq_false_iff.mpr hPre)]
-                                    simp only [assembleState, hFU, eq_false hKosk, eq_false hSig, ↓reduceIte,
-                                      StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, mem_support_bind_iff]
-                                    refine ⟨ekASk, hEk, (some (kemCt, detDk, pm0.map fun p => (p.1.1, (p.1.2, p.2))), m'), ?_, ?_⟩
-                                    · simp only [hFB, StateT.run_bind, StateT.run_lift,
-                                        bind_assoc, pure_bind, mem_support_bind_iff]
-                                      exact ⟨coins, hCoins, by simp [hEnc, m', detDk]⟩
-                                    · dsimp only
-                                      erw [find?_map_assembleResp_pKeys, hFR]
-                                      simp only [Option.map_none, StateT.run_bind, StateT.run_lift,
-                                        bind_assoc, pure_bind, mem_support_bind_iff]
-                                      refine ⟨drk, hdrk, ?_⟩
-                                      have hStEq : ({ dst.stBase with
-                                          secb := false,
-                                          sessions := { sess with drKeyRand := drk } :: dst.stBase.sessions.map (assembleInit dst.hmeta pm0 rm0),
-                                          respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm0 rm0),
-                                          sendCnt := dst.stBase.sendCnt + 1,
-                                          prfCache := pm0.map fun p => (p.1.1, (p.1.2, p.2)) } : ActiveCoreState S) =
-                                          (assembleState false pm0 ((pKeys, drk) :: rm0) dst').1 := by
-                                        simp only [assembleState, dst', st', m', sess, List.map_cons, assembleInit,
-                                          Hop4Meta.findInitTag, List.find?_cons, beq_self_eq_true, lookupKey_cons_self,
-                                          Option.bind_some]
-                                        have hMapI : dst.stBase.sessions.map (assembleInit { dst.hmeta with
-                                              initMeta := (sid, P.x25519 ekASk bu.ikB, none) :: dst.hmeta.initMeta,
-                                              badDh2 := dst.hmeta.badDh2 || dst.hmeta.initMeta.any fun x => x.2.1 == P.x25519 ekASk bu.ikB } pm0 ((pKeys, drk) :: rm0)) =
-                                            dst.stBase.sessions.map (assembleInit dst.hmeta pm0 ((pKeys, drk) :: rm0)) :=
-                                          List.map_congr_left fun s hs => by
-                                            unfold assembleInit Hop4Meta.findInitTag; simp [beq_false_of_ne (hSidNotIn s hs)]
-                                        have hMapR : dst.stBase.respSessions.map (assembleResp { dst.hmeta with
-                                              initMeta := (sid, P.x25519 ekASk bu.ikB, none) :: dst.hmeta.initMeta,
-                                              badDh2 := dst.hmeta.badDh2 || dst.hmeta.initMeta.any fun x => x.2.1 == P.x25519 ekASk bu.ikB } pm0 ((pKeys, drk) :: rm0)) =
-                                            dst.stBase.respSessions.map (assembleResp dst.hmeta pm0 ((pKeys, drk) :: rm0)) := rfl
-                                        rw [hMapI, hMapR,
-                                          map_assembleInit_cons_rand dst.hmeta pKeys drk pm0 rm0 dst.stBase.sessions hNoI,
-                                          map_assembleResp_cons_rand dst.hmeta pKeys drk pm0 rm0 dst.stBase.respSessions hNoR]
-                                      cases activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) <;>
-                                        (simp only [StateT.run_pure, mem_support_pure_iff]
-                                         exact congrArg (fun x => ((_, x), m')) hStEq.symm)
-                                | true =>
-                                    -- Impossible when `isDeadRich st' m' = false`, since `badDh2 = false` forbids duplicate initiator `pKeys`!
-                                    exfalso
-                                    have hNoDh2' : m'.badDh2 = false := by
-                                      unfold isDeadRich at hD'; cases h : m'.badDh2 <;> simp [h] at hD' ⊢
-                                    have hPKMem : pKeys ∈ dst.randKeys := by
-                                      rcases List.any_eq_true.mp hIn with ⟨pk0, hM, hEq⟩
-                                      exact (beq_iff_eq.mp hEq) ▸ hM
-                                    rcases (hInv.randKeysMem pKeys).mp hPKMem with ⟨s0, hs0, hEqPK⟩ | ⟨r0, hr0, hEqPK⟩
-                                    · -- Directly show `s0.dh2 = P.x25519 ekASk bu.ikB`, contradicting `m'.badDh2 = false`!
-                                      have hR0 := hInv.rich false _ (by
-                                        unfold fill; simp only [mem_support_bind_iff, mem_support_pure_iff]
-                                        exact ⟨pm0, hpm0, rm0, hrm0, rfl⟩)
-                                      rcases hR0.initWf _ (List.mem_map_of_mem hs0) with
-                                        ⟨_, ikB0, _, _, tag0?, hM0, _, hBase0, _, _, hIk0Len, hIk0P8, ⟨skB, hSkBLen, hSkBP8⟩, _⟩
-                                      have hIkBLen : bu.ikB.length = 32 := by
-                                        have hPreF := Bool.eq_false_iff.mpr hPre
-                                        simp only [Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq] at hPreF
-                                        tauto
-                                      have hDh2Eq : P.x25519 s0.ekASk ikB0 = P.x25519 ekASk bu.ikB := by
-                                        simp only [assembleInit] at hBase0
-                                        have h1 : P.x25519 s0.ekASk ikB0 = P.x25519 skB pKeys.ekAPk := by
-                                          rw [hP.x25519_pow8_congr s0.ekASk ikB0 (P.x25519Base skB) hIk0Len (hP.x25519Base_len skB)
-                                            (hIk0P8.symm.trans hSkBP8), hP.x25519_comm, ← hBase0, hEqPK]
-                                        have h2 : P.x25519 ekASk bu.ikB = P.x25519 skB pKeys.ekAPk := by
-                                          have hP8B : P.pow8 bu.ikB = P.pow8 (P.x25519Base skB) :=
-                                            (congrArg ActivePKeys.peerIkP8 hEqPK).symm.trans hSkBP8
-                                          rw [hP.x25519_pow8_congr ekASk bu.ikB (P.x25519Base skB) hIkBLen (hP.x25519Base_len skB) hP8B,
-                                            hP.x25519_comm]
-                                        exact h1.trans h2.symm
-                                      have hDupT : (dst.hmeta.initMeta.any fun x => x.2.1 == P.x25519 ekASk bu.ikB) = true :=
-                                        List.any_eq_true.mpr ⟨_, hM0, beq_iff_eq.mpr hDh2Eq⟩
-                                      simp [m', hDupT] at hNoDh2'
-                                    · exact absurd (beq_iff_eq.mpr hEqPK.symm) (by simpa using List.find?_eq_none.mp hFR r0 hr0)
-                          -- Prove `DefInv dst'`
+                          have hNoDh2' : m'.badDh2 = false := by
+                            unfold isDeadRich at hD'; cases h : m'.badDh2 <;> simp [h] at hD' ⊢
+                          let hdr : HandshakeHdr :=
+                            { ikAPk := uEntry.ikAPk, ekAPk := P.x25519Base ekASk, spkId := bu.spkId,
+                              opkId? := bu.opkB?.map Prod.fst, pqspkId := bu.pqspkId, kemCt := kemCt }
                           have hInv' : DefInv P M_send dst' := {
                             rich := hMkRich dst' hInv.prfTagsNd
                               (fun s hs t ht => by
@@ -1963,19 +2416,71 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                   exact hInv.initTagsIn s hsOld t (hEq.symm.trans ht))
                               hInv.respTagsIn (by
                                 obtain ⟨pm0, rm0, hpm0, hrm0, _⟩ := hInv.baseRich
-                                obtain ⟨pm1, _, hK1, _, _, _, _, rm1, _, hSt1⟩ := hBaseStep pm0 rm0 hpm0 hrm0
-                                exact ⟨pm0, rm0, pm1, rm1, hpm0, hrm0, hK1, _, hSt1⟩),
+                                cases hFR : dst.stBase.respSessions.find? fun r => pKeys == r.pKeys with
+                                | some rHit =>
+                                    have hRHitPK : pKeys = rHit.pKeys := by simpa using List.find?_some hFR
+                                    refine ⟨pm0, rm0, pm0, rm0, hpm0, hrm0, fillList_keys hpm0,
+                                      match activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) with
+                                      | some _ => .hdrResp hdr | none => .initUnfreshResp detDk hdr, ?_⟩
+                                    rw [hRichDef, hInitPreFalse _ _ (by rw [assembleState]; dsimp only; rw [hAnySid]; exact Bool.eq_false_iff.mpr hPre)]
+                                    simp only [assembleState, hFU, eq_false hKosk, eq_false hSig, ↓reduceIte,
+                                      StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, mem_support_bind_iff]
+                                    refine ⟨ekASk, hEk, (some (kemCt, detDk, pm0.map fun p => (p.1.1, (p.1.2, p.2))), m'), ?_, ?_⟩
+                                    · simp only [hFB, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, mem_support_bind_iff]
+                                      exact ⟨coins, hCoins, by simp [hEnc, m', detDk]⟩
+                                    · dsimp only; erw [find?_map_assembleResp_pKeys, hFR]
+                                      simp only [Option.map_some, assembleResp, ← hRHitPK, StateT.run_bind, StateT.run_lift, pure_bind]
+                                      have hStEq : ({ dst.stBase with
+                                          secb := false,
+                                          sessions := { sess with drKeyRand := lookupKey rm0 pKeys } :: dst.stBase.sessions.map (assembleInit dst.hmeta pm0 rm0),
+                                          respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm0 rm0),
+                                          sendCnt := dst.stBase.sendCnt + 1,
+                                          prfCache := pm0.map fun p => (p.1.1, (p.1.2, p.2)) } : ActiveCoreState S) =
+                                          (assembleState false pm0 rm0 dst').1 := by
+                                        simp only [assembleState, dst', st', m', sess, List.map_cons, assembleInit,
+                                          Hop4Meta.findInitTag, List.find?_cons, beq_self_eq_true, Option.bind_some]
+                                        rw [map_assembleInit_cons_meta_dh2 pm0 rm0 dst.stBase.sessions hSidNotIn]; rfl
+                                      cases activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) <;>
+                                        (simp only [StateT.run_pure, mem_support_pure_iff]; exact congrArg (fun x => ((_, x), m')) hStEq.symm)
+                                | none =>
+                                    obtain ⟨drk, hdrk⟩ := support_sampleDRKey96_nonempty
+                                    have hPKNm : pKeys ∉ dst.randKeys := fun hPKM => by
+                                      rcases (hInv.randKeysMem pKeys).mp hPKM with ⟨s0, hs0, hEqPK⟩ | ⟨r0, hr0, hEqPK⟩
+                                      · exact hNoOldInitPK kemCt hNoDh2' s0 hs0 hEqPK
+                                      · exact absurd (beq_iff_eq.mpr hEqPK.symm) (by simpa using List.find?_eq_none.mp hFR r0 hr0)
+                                    have hNoI : ∀ s ∈ dst.stBase.sessions, pKeys ≠ s.pKeys := fun s hs hEq =>
+                                      hPKNm ((hInv.randKeysMem pKeys).mpr (Or.inl ⟨s, hs, hEq.symm⟩))
+                                    have hNoR : ∀ r ∈ dst.stBase.respSessions, pKeys ≠ r.pKeys := fun r hr hEq =>
+                                      hPKNm ((hInv.randKeysMem pKeys).mpr (Or.inr ⟨r, hr, hEq.symm⟩))
+                                    refine ⟨pm0, rm0, pm0, (pKeys, drk) :: rm0, hpm0, hrm0, fillList_keys hpm0,
+                                      match activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) with
+                                      | some _ => .hdrResp hdr | none => .initUnfreshResp detDk hdr, ?_⟩
+                                    rw [hRichDef, hInitPreFalse _ _ (by rw [assembleState]; dsimp only; rw [hAnySid]; exact Bool.eq_false_iff.mpr hPre)]
+                                    simp only [assembleState, hFU, eq_false hKosk, eq_false hSig, ↓reduceIte,
+                                      StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, mem_support_bind_iff]
+                                    refine ⟨ekASk, hEk, (some (kemCt, detDk, pm0.map fun p => (p.1.1, (p.1.2, p.2))), m'), ?_, ?_⟩
+                                    · simp only [hFB, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, mem_support_bind_iff]
+                                      exact ⟨coins, hCoins, by simp [hEnc, m', detDk]⟩
+                                    · dsimp only; erw [find?_map_assembleResp_pKeys, hFR]
+                                      simp only [Option.map_none, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, mem_support_bind_iff]
+                                      refine ⟨drk, hdrk, ?_⟩
+                                      have hStEq : ({ dst.stBase with
+                                          secb := false,
+                                          sessions := { sess with drKeyRand := drk } :: dst.stBase.sessions.map (assembleInit dst.hmeta pm0 rm0),
+                                          respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm0 rm0),
+                                          sendCnt := dst.stBase.sendCnt + 1,
+                                          prfCache := pm0.map fun p => (p.1.1, (p.1.2, p.2)) } : ActiveCoreState S) =
+                                          (assembleState false pm0 ((pKeys, drk) :: rm0) dst').1 := by
+                                        simp only [assembleState, dst', st', m', sess, List.map_cons, assembleInit,
+                                          Hop4Meta.findInitTag, List.find?_cons, beq_self_eq_true, lookupKey_cons_self, Option.bind_some]
+                                        have hMapR : assembleResp m' = assembleResp dst.hmeta := rfl
+                                        rw [hMapR, map_assembleInit_cons_meta_dh2 pm0 ((pKeys, drk) :: rm0) dst.stBase.sessions hSidNotIn,
+                                          map_assembleInit_cons_rand dst.hmeta pKeys drk pm0 rm0 dst.stBase.sessions hNoI,
+                                          map_assembleResp_cons_rand dst.hmeta pKeys drk pm0 rm0 dst.stBase.respSessions hNoR]
+                                      cases activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) <;>
+                                        (simp only [StateT.run_pure, mem_support_pure_iff]; exact congrArg (fun x => ((_, x), m')) hStEq.symm)),
                             prfTagsNd := hInv.prfTagsNd,
-                            randKeysNd := by
-                              dsimp only [dst', randKeys']
-                              cases hIn : dst.randKeys.any (· == pKeys) with
-                              | true => simp [hInv.randKeysNd]
-                              | false =>
-                                  simp only [Bool.false_eq_true, ↓reduceIte, List.nodup_cons]
-                                  refine ⟨fun hM => ?_, hInv.randKeysNd⟩
-                                  have hA : (dst.randKeys.any (· == pKeys)) = true :=
-                                    List.any_eq_true.mpr ⟨pKeys, hM, beq_self_eq_true pKeys⟩
-                                  rw [hIn] at hA; exact Bool.noConfusion hA,
+                            randKeysNd := nodup_insertIfAbsent hInv.randKeysNd pKeys,
                             initTagsIn := fun s hs t ht => by
                               rcases List.mem_cons.mp hs with rfl | hsOld
                               · simp [dst', m', sess, Hop4Meta.findInitTag] at ht
@@ -1983,44 +2488,15 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                   unfold Hop4Meta.findInitTag; simp [m', beq_false_of_ne (hSidNotIn s hsOld)]
                                 exact hInv.initTagsIn s hsOld t (hEq.symm.trans ht),
                             respTagsIn := hInv.respTagsIn,
-                            randKeysMem := fun pk => by
-                              dsimp only [dst', st', randKeys']
-                              cases hIn : dst.randKeys.any (· == pKeys) with
-                              | true =>
-                                  have hPKM : pKeys ∈ dst.randKeys := by
-                                    rcases List.any_eq_true.mp hIn with ⟨x, hx, hEq⟩; exact (beq_iff_eq.mp hEq) ▸ hx
-                                  simp only [↓reduceIte, hInv.randKeysMem]
-                                  constructor
-                                  · rintro (⟨s, hs, h⟩ | hR)
-                                    · exact Or.inl ⟨s, List.mem_cons_of_mem _ hs, h⟩
-                                    · exact Or.inr hR
-                                  · rintro (⟨s, hs, h⟩ | hR)
-                                    · rcases List.mem_cons.mp hs with rfl | hs'
-                                      · exact (hInv.randKeysMem pk).mp (h ▸ hPKM)
-                                      · exact Or.inl ⟨s, hs', h⟩
-                                    · exact Or.inr hR
-                              | false =>
-                                  simp only [Bool.false_eq_true, ↓reduceIte, List.mem_cons, hInv.randKeysMem]
-                                  constructor
-                                  · rintro (rfl | ⟨s, hs, h⟩ | hR)
-                                    · exact Or.inl ⟨sess, Or.inl rfl, rfl⟩
-                                    · exact Or.inl ⟨s, Or.inr hs, h⟩
-                                    · exact Or.inr hR
-                                  · rintro (⟨s, hs, h⟩ | hR)
-                                    · rcases hs with rfl | hs'
-                                      · exact Or.inl h.symm
-                                      · exact Or.inr (Or.inl ⟨s, hs', h⟩)
-                                    · exact Or.inr (Or.inr hR),
+                            randKeysMem := randKeysMem_cons_init hInv.randKeysMem sess,
                             leakWf := fun p hp => by
-                              obtain ⟨h1, h2⟩ := hInv.leakWf p hp
-                              refine ⟨h1, ?_⟩
+                              obtain ⟨h1, h2⟩ := hInv.leakWf p hp; refine ⟨h1, ?_⟩
                               rcases h2 with ⟨s, hs, hT, hB⟩ | hR
                               · left; exact ⟨s, List.mem_cons_of_mem _ hs, by
                                   unfold Hop4Meta.findInitTag; simp [dst', m', beq_false_of_ne (hSidNotIn s hs)]; exact hT, hB⟩
                               · exact Or.inr hR,
                             testRealWf := fun p hp => by
-                              obtain ⟨h1, h2⟩ := hInv.testRealWf p hp
-                              refine ⟨h1, ?_⟩
+                              obtain ⟨h1, h2⟩ := hInv.testRealWf p hp; refine ⟨h1, ?_⟩
                               rcases h2 with ⟨s, hs, hTe, hT⟩ | hR
                               · left; exact ⟨s, List.mem_cons_of_mem _ hs, hTe, by
                                   unfold Hop4Meta.findInitTag; simp [dst', m', beq_false_of_ne (hSidNotIn s hs)]; exact hT⟩
@@ -2036,39 +2512,31 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                 exact ⟨t, dk, by
                                   unfold Hop4Meta.findInitTag; simp [dst', m', beq_false_of_ne (hSidNotIn s hsOld)]; exact hT, h1, h2⟩,
                               hInv.testedSync.2⟩ }
-                          -- Apply `hFinishInit` inside `fillList (prfKnown secb dst)`!
-                          let hdr : HandshakeHdr :=
-                            { ikAPk := uEntry.ikAPk, ekAPk := P.x25519Base ekASk, spkId := bu.spkId,
-                              opkId? := bu.opkB?.map Prod.fst, pqspkId := bu.pqspkId, kemCt := kemCt }
-                          cases hFH : activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) with
-                          | none =>
-                              simp only [StateT.run_pure, pure_bind]
-                              refine (evalDistEq_bind_right_of_mem_support _ fun pm hpm =>
-                                hFinishInit kemCt none detDk dst.prfTags dst.knownLeak hdr
-                                  (fun dk => .initUnfreshResp dk hdr)
-                                  (P.x25519 ekASk bu.ikB) hInv.prfTagsNd (fun _ h => h)
-                                  (fun _ h => by cases h) (fun p hp => ⟨(hInv.leakWf p hp).1, Or.inl hp⟩)
-                                  (by simpa only [hFH] using hBaseStep) pm detDk (fillList_keys hpm) rfl
-                                  (fun s hs => by unfold assembleInit Hop4Meta.findInitTag; simp [beq_false_of_ne (hSidNotIn s hs)])
-                                  hD').trans ?_
-                              have hC := hCont (.initUnfreshResp detDk hdr) dst' hD' hInv'
-                              unfold fill at hC
-                              simp only [bind_assoc, pure_bind] at hC
-                              exact hC
-                          | some _ =>
-                              simp only [StateT.run_pure, pure_bind]
-                              refine (evalDistEq_bind_right_of_mem_support _ fun pm hpm =>
-                                hFinishInit kemCt none detDk dst.prfTags dst.knownLeak hdr
-                                  (fun _ => .hdrResp hdr)
-                                  (P.x25519 ekASk bu.ikB) hInv.prfTagsNd (fun _ h => h)
-                                  (fun _ h => by cases h) (fun p hp => ⟨(hInv.leakWf p hp).1, Or.inl hp⟩)
-                                  (by simpa only [hFH] using hBaseStep) pm detDk (fillList_keys hpm) rfl
-                                  (fun s hs => by unfold assembleInit Hop4Meta.findInitTag; simp [beq_false_of_ne (hSidNotIn s hs)])
-                                  hD').trans ?_
-                              have hC := hCont (.hdrResp hdr) dst' hD' hInv'
-                              unfold fill at hC
-                              simp only [bind_assoc, pure_bind] at hC
-                              exact hC
+                          have hFinish : ∀ r : KeyIndResponse,
+                              (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+                                fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
+                                  (match (dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm)).find? fun r => pKeys == r.pKeys with
+                                   | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
+                                    contRich r
+                                      { dst.stBase with
+                                        secb := secb,
+                                        sessions := { sess with drKeyRand := drk } ::
+                                          dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
+                                        respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
+                                        sendCnt := dst.stBase.sendCnt + 1,
+                                        prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } m') =ᵈ
+                              contDef r dst' := fun r => by
+                            refine (evalDistEq_bind_right_of_mem_support _ fun pm _ =>
+                              hInitRandComm kemCt none detDk dst.prfTags dst.knownLeak pm detDk r rfl hD').trans ?_
+                            have hEqF : (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
+                                fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
+                                  contRich r (assembleState secb pm rm' dst').1 m') =
+                                (fill secb dst' >>= fun (st0, m0) => contRich r st0 m0) := by
+                              unfold fill; simp only [dst', prfKnown, bind_assoc, pure_bind]; rfl
+                            rw [hEqF]
+                            exact hCont r dst' hD' hInv'
+                          cases hFH : activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) <;>
+                            (simp only [StateT.run_pure, pure_bind]; exact hFinish _)
               | some bPair =>
                   rcases bPair with ⟨bKey, bE⟩
                   dsimp only
@@ -2114,10 +2582,8 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                           let hdr : HandshakeHdr :=
                             { ikAPk := uEntry.ikAPk, ekAPk := P.x25519Base ekASk, spkId := bu.spkId,
                               opkId? := bu.opkB?.map Prod.fst, pqspkId := bu.pqspkId, kemCt := kemCt }
-                          -- Helper: check `isDeadRich st' m'` first!
                           cases hD' : isDeadRich st' m' with
                           | true =>
-                              -- Both sides abort to `pure none` regardless of `activeFindHonestPrin`!
                               have hEqDead : ∀ pm rm dk drk cache',
                                   isDeadRich { dst.stBase with
                                     secb := secb,
@@ -2127,25 +2593,8 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                     sendCnt := dst.stBase.sendCnt + 1, prfCache := cache' } m' =
                                     isDeadRich st' m' := fun pm rm dk drk cache' => by
                                 unfold isDeadRich
-                                simp only [List.any_cons, List.any_map, Function.comp_def,
-                                  assembleInit, assembleResp]
+                                simp only [List.any_cons, List.any_map, Function.comp_def, assembleInit, assembleResp]
                                 rfl
-                              have hRichEvalM : ∀ (st0 : ActiveCoreState S) (t0 : ActiveTag)
-                                  (res : DRKey × List ActivePrfEntry) (m0 : Hop4Meta S),
-                                  (res, m0) ∈ support ((richEvalSlot st0 t0).run dst.hmeta) →
-                                  m0 = dst.hmeta := by
-                                intro st0 t0 res m0 hmem
-                                unfold richEvalSlot at hmem
-                                cases hFC : activeFindPrfCache st0.prfCache t0.1.1 t0.1.2 t0.2 with
-                                | some _ =>
-                                    simp only [hFC, StateT.run_pure, mem_support_pure_iff, Prod.mk.injEq] at hmem
-                                    exact hmem.2
-                                | none =>
-                                    simp only [hFC, StateT.run_bind, StateT.run_lift, StateT.run_pure,
-                                      bind_assoc, pure_bind, mem_support_bind_iff, mem_support_pure_iff,
-                                      Prod.mk.injEq] at hmem
-                                    rcases hmem with ⟨_, _, _, rfl⟩
-                                    rfl
                               let dst' : ActiveDefState S :=
                                 { dst with stBase := st', hmeta := m', prfTags := prfTags', randKeys := randKeys' }
                               have hKill : ∀ (respF : DRKey → KeyIndResponse),
@@ -2170,16 +2619,12 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                                 initMeta := (sid, dh2, some tag) :: m0.initMeta,
                                                 badDh2 := m0.badDh2 || m0.initMeta.any fun x => x.2.1 == dh2 }) =ᵈ
                                     (pure none : ProbComp (Option Bool)) := fun respF =>
-                                (evalDistEq_bind_right_of_mem_support _ fun pm _ =>
-                                  (evalDistEq_bind_right_of_mem_support _ fun rm _ =>
-                                    (evalDistEq_bind_right_of_mem_support _ fun ((dk, cache'), m0) hm0 =>
-                                      (evalDistEq_bind_right_of_mem_support _ fun drk _ => by
-                                        have hM0 := hRichEvalM _ _ _ _ hm0
-                                        subst hM0
-                                        rw [hDeadRich _ _ _ ((hEqDead pm rm dk drk cache').trans hD')]).trans
-                                        (evalDistEq_bind_const _ _)).trans
-                                      (evalDistEq_bind_const _ _)).trans
-                                    (evalDistEq_bind_const _ _)).trans (evalDistEq_bind_const _ _)
+                                evalDistEq_bind_const_of_mem _ _ _ fun pm _ =>
+                                  evalDistEq_bind_const_of_mem _ _ _ fun rm _ =>
+                                    evalDistEq_bind_const_of_mem _ _ _ fun ((dk, cache'), m0) hm0 =>
+                                      evalDistEq_bind_const_of_mem _ _ _ fun drk _ => by
+                                        rw [richEvalSlot_meta_eq _ _ hm0,
+                                          hDeadRich _ _ _ ((hEqDead pm rm dk drk cache').trans hD')]
                               cases hFH : activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) with
                               | some _ =>
                                   simp only [StateT.run_pure, pure_bind]
@@ -2190,37 +2635,19 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                   rw [show contDef (.initUnfreshResp default hdr) _ = pure none from hDeadDef _ dst' hD']
                                   exact hKill (fun dk => .initUnfreshResp dk hdr)
                           | false =>
-                              -- Post-state is ALIVE! Handle `richEvalSlot` via `fillList`!
-                              have hTagsNd' : prfTags'.Nodup := by
-                                dsimp only [prfTags']
-                                cases hIn : dst.prfTags.any (· == tag) with
-                                | true => simp [hInv.prfTagsNd]
-                                | false =>
-                                    simp only [Bool.false_eq_true, ↓reduceIte, List.nodup_cons]
-                                    refine ⟨fun hM => ?_, hInv.prfTagsNd⟩
-                                    have hA : (dst.prfTags.any (· == tag)) = true :=
-                                      List.any_eq_true.mpr ⟨tag, hM, beq_self_eq_true tag⟩
-                                    rw [hIn] at hA; cases hA
-                              have hTagsSub : ∀ t, t ∈ dst.prfTags → t ∈ prfTags' := fun t ht => by
-                                dsimp only [prfTags']; split_ifs
-                                · exact ht
-                                · exact List.mem_cons_of_mem _ ht
-                              have hTagIn' : tag ∈ prfTags' := by
-                                dsimp only [prfTags']
-                                cases hIn : dst.prfTags.any (· == tag) with
-                                | true =>
-                                    rcases List.any_eq_true.mp hIn with ⟨x, hx, hEq⟩
-                                    exact (beq_iff_eq.mp hEq) ▸ hx
-                                | false => simp
+                              have hNoDh2' : m'.badDh2 = false := by
+                                unfold isDeadRich at hD'; cases h : m'.badDh2 <;> simp [h] at hD' ⊢
+                              have hTagsNd' : prfTags'.Nodup := nodup_insertIfAbsent hInv.prfTagsNd tag
+                              have hTagsSub : ∀ t, t ∈ dst.prfTags → t ∈ prfTags' := fun _ => mem_insertIfAbsent_of_mem
+                              have hTagIn' : tag ∈ prfTags' := mem_insertIfAbsent_self dst.prfTags tag
                               have hStepRichEval :
                                   ∀ (knownLeak' : List (ActiveTag × DRKey))
                                     (hLeakWf' : ∀ p ∈ knownLeak', p.1 ∈ prfTags' ∧
                                       (p ∈ dst.knownLeak ∨
                                         (tag = p.1 ∧ activeIsHonestUncorrupted dst.stBase.principals (P.pow8 bu.ikB) = false))),
-                                    let dst' := { dst with
+                                    DefInv P M_send { dst with
                                       stBase := st', hmeta := m', prfTags := prfTags',
-                                      randKeys := randKeys', knownLeak := knownLeak' }
-                                    DefInv P M_send dst' := fun knownLeak' hLeakWf' => by
+                                      randKeys := randKeys', knownLeak := knownLeak' } := fun knownLeak' hLeakWf' => by
                                 let dst' := { dst with
                                   stBase := st', hmeta := m', prfTags := prfTags',
                                   randKeys := randKeys', knownLeak := knownLeak' }
@@ -2232,57 +2659,14 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                         support ((activePrfRichStep P M_send roMode allowRevealDh q
                                           (assembleState false pm0 rm0 dst).1).run dst.hmeta) := by
                                   intro pm0 rm0 hpm0 hrm0
-                                  -- Pick `(dk0, pm')` matching `richEvalSlot`
-                                  have hPm' : ∃ dk0 pm', pm'.map Prod.fst = prfTags' ∧
-                                      dk0 = lookupKey pm' tag ∧
-                                      ((dk0, pm'.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta) ∈
-                                        support ((richEvalSlot (assembleState false pm0 rm0 dst).1 tag).run dst.hmeta) ∧
-                                      (∀ s ∈ dst.stBase.sessions, assembleInit dst.hmeta pm' rm0 s = assembleInit dst.hmeta pm0 rm0 s) ∧
-                                      (∀ r ∈ dst.stBase.respSessions, assembleResp dst.hmeta pm' rm0 r = assembleResp dst.hmeta pm0 rm0 r) := by
-                                    cases hInT : dst.prfTags.any (· == tag) with
-                                    | true =>
-                                        have hTM : tag ∈ dst.prfTags := by
-                                          rcases List.any_eq_true.mp hInT with ⟨x, hx, hEq⟩; exact (beq_iff_eq.mp hEq) ▸ hx
-                                        refine ⟨lookupKey pm0 tag, pm0, by simp [prfTags', hInT, fillList_keys hpm0], rfl, ?_,
-                                          fun _ _ => rfl, fun _ _ => rfl⟩
-                                        unfold richEvalSlot
-                                        simp only [assembleState]
-                                        rw [activeFindPrfCache_of_fillList_mem hpm0 hTM]; simp
-                                    | false =>
-                                        have hTNm : tag ∉ dst.prfTags := fun hM => by
-                                          have hA : (dst.prfTags.any (· == tag)) = true :=
-                                            List.any_eq_true.mpr ⟨tag, hM, beq_self_eq_true tag⟩
-                                          rw [hInT] at hA; cases hA
-                                        obtain ⟨dk0, hdk0⟩ := support_sampleDRKey96_nonempty
-                                        refine ⟨dk0, (tag, dk0) :: pm0, by simp [prfTags', hInT, fillList_keys hpm0],
-                                          (lookupKey_cons_self pm0 tag dk0).symm, ?_,
-                                          fun s hs => by
-                                            unfold assembleInit
-                                            cases hF : dst.hmeta.findInitTag s.sid with
-                                            | none => rfl
-                                            | some t0 =>
-                                                have hNe : tag ≠ t0 := fun h => hTNm (h ▸ hInv.initTagsIn s hs t0 hF)
-                                                simp [lookupKey_cons_ne pm0 dk0 hNe],
-                                          fun r hr => by
-                                            unfold assembleResp
-                                            cases hF : dst.hmeta.findRespTag r.sid with
-                                            | none => rfl
-                                            | some t0 =>
-                                                have hNe : tag ≠ t0 := fun h => hTNm (h ▸ hInv.respTagsIn r hr t0 hF)
-                                                simp [lookupKey_cons_ne pm0 dk0 hNe]⟩
-                                        unfold richEvalSlot
-                                        simp only [assembleState]
-                                        rw [activeFindPrfCache_of_fillList_not_mem hpm0 hTNm]
-                                        simp; exact hdk0
-                                  rcases hPm' with ⟨dk0, pm', hK', hDk0, hRichSl, hOldI, hOldR⟩
-                                  -- Pick `rm'` matching `drKeyRand`
+                                  obtain ⟨dk0, pm', hK', hDk0, hRichSl, hOldI, hOldR⟩ :=
+                                    richEvalSlot_support_witness hInv tag hpm0
                                   cases hFR : dst.stBase.respSessions.find? fun r => pKeys == r.pKeys with
                                   | some rHit =>
                                       have hRHitPK : pKeys = rHit.pKeys := by simpa using List.find?_some hFR
                                       refine ⟨pm', rm0, hK',
                                         match activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) with
-                                        | some _ => .hdrResp hdr
-                                        | none => .initUnfreshResp dk0 hdr, ?_⟩
+                                        | some _ => .hdrResp hdr | none => .initUnfreshResp dk0 hdr, ?_⟩
                                       rw [hRichDef, hInitPreFalse _ _ (by rw [assembleState]; dsimp only; rw [hAnySid]; exact Bool.eq_false_iff.mpr hPre)]
                                       simp only [assembleState, hFU, eq_false hKosk, eq_false hSig, ↓reduceIte,
                                         StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, mem_support_bind_iff]
@@ -2292,10 +2676,8 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                         exact ⟨((dk0, pm'.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta),
                                           by simpa only [assembleState, tag, dh1, dh2, dh3, dh4?] using hRichSl,
                                           by simp only [StateT.run_pure, mem_support_pure_iff]; rfl⟩
-                                      · dsimp only
-                                        erw [find?_map_assembleResp_pKeys, hFR]
-                                        simp only [Option.map_some, assembleResp, ← hRHitPK, StateT.run_bind,
-                                          StateT.run_lift, pure_bind]
+                                      · dsimp only; erw [find?_map_assembleResp_pKeys, hFR]
+                                        simp only [Option.map_some, assembleResp, ← hRHitPK, StateT.run_bind, StateT.run_lift, pure_bind]
                                         have hStEq : ({ dst.stBase with
                                             secb := false,
                                             sessions := { sess with drKeyReal := dk0, drKeyRand := lookupKey rm0 pKeys } ::
@@ -2304,50 +2686,20 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                             sendCnt := dst.stBase.sendCnt + 1,
                                             prfCache := pm'.map fun p => (p.1.1, (p.1.2, p.2)) } : ActiveCoreState S) =
                                             (assembleState false pm' rm0 dst').1 := by
-                                          have hFst : m'.findInitTag sess.sid = some tag := by
-                                            simp [m', sess, Hop4Meta.findInitTag]
+                                          have hFst : m'.findInitTag sess.sid = some tag := by simp [m', sess, Hop4Meta.findInitTag]
                                           have hMapResp : assembleResp m' = assembleResp dst.hmeta := rfl
-                                          simp only [assembleState, dst', st', List.map_cons, assembleInit,
-                                            hFst, hMapResp, hDk0]
-                                          have hMapM' : dst.stBase.sessions.map (assembleInit m' pm' rm0) =
-                                              dst.stBase.sessions.map (assembleInit dst.hmeta pm' rm0) :=
-                                            map_assembleInit_cons_meta_dh2 pm' rm0 dst.stBase.sessions hSidNotIn
-                                          rw [hMapM', List.map_congr_left fun s hs => hOldI s hs,
+                                          simp only [assembleState, dst', st', List.map_cons, assembleInit, hFst, hMapResp, hDk0]
+                                          rw [map_assembleInit_cons_meta_dh2 pm' rm0 dst.stBase.sessions hSidNotIn,
+                                            List.map_congr_left fun s hs => hOldI s hs,
                                             List.map_congr_left fun r hr => hOldR r hr]
                                         cases activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) <;>
                                           (simp only [StateT.run_pure, mem_support_pure_iff, Prod.mk.injEq]
                                            exact ⟨⟨rfl, hStEq.symm⟩, trivial⟩)
                                   | none =>
                                       obtain ⟨drk, hdrk⟩ := support_sampleDRKey96_nonempty
-                                      have hPKNm : pKeys ∉ dst.randKeys := by
-                                        intro hPKM
+                                      have hPKNm : pKeys ∉ dst.randKeys := fun hPKM => by
                                         rcases (hInv.randKeysMem pKeys).mp hPKM with ⟨s0, hs0, hEqPK⟩ | ⟨r0, hr0, hEqPK⟩
-                                        · have hNoDh2' : m'.badDh2 = false := by
-                                            unfold isDeadRich at hD'; cases h : m'.badDh2 <;> simp [h] at hD' ⊢
-                                          have hR0 := hInv.rich false _ (by
-                                            unfold fill; simp only [mem_support_bind_iff, mem_support_pure_iff]
-                                            exact ⟨pm0, hpm0, rm0, hrm0, rfl⟩)
-                                          rcases hR0.initWf _ (List.mem_map_of_mem hs0) with
-                                            ⟨_, ikB0, _, _, _, hM0, _, hBase0, _, _, hIk0Len, hIk0P8, ⟨skB, hSkBLen, hSkBP8⟩, _⟩
-                                          have hIkBLen : bu.ikB.length = 32 := by
-                                            have hPreF := Bool.eq_false_iff.mpr hPre
-                                            simp only [Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq] at hPreF
-                                            tauto
-                                          have hDh2Eq : P.x25519 s0.ekASk ikB0 = dh2 := by
-                                            simp only [assembleInit] at hBase0
-                                            have h1 : P.x25519 s0.ekASk ikB0 = P.x25519 skB pKeys.ekAPk := by
-                                              rw [hP.x25519_pow8_congr s0.ekASk ikB0 (P.x25519Base skB) hIk0Len (hP.x25519Base_len skB)
-                                                (hIk0P8.symm.trans hSkBP8), hP.x25519_comm, ← hBase0, hEqPK]
-                                            have h2 : dh2 = P.x25519 skB pKeys.ekAPk := by
-                                              have hP8B : P.pow8 bu.ikB = P.pow8 (P.x25519Base skB) :=
-                                                (congrArg ActivePKeys.peerIkP8 hEqPK).symm.trans hSkBP8
-                                              dsimp only [dh2, pKeys]
-                                              rw [hP.x25519_pow8_congr ekASk bu.ikB (P.x25519Base skB) hIkBLen (hP.x25519Base_len skB) hP8B,
-                                                hP.x25519_comm]
-                                            exact h1.trans h2.symm
-                                          have hDupT : (dst.hmeta.initMeta.any fun x => x.2.1 == dh2) = true :=
-                                            List.any_eq_true.mpr ⟨_, hM0, beq_iff_eq.mpr hDh2Eq⟩
-                                          simp [m', hDupT] at hNoDh2'
+                                        · exact hNoOldInitPK kemCt hNoDh2' s0 hs0 hEqPK
                                         · exact absurd (beq_iff_eq.mpr hEqPK.symm) (by simpa using List.find?_eq_none.mp hFR r0 hr0)
                                       have hNoI : ∀ s ∈ dst.stBase.sessions, pKeys ≠ s.pKeys := fun s hs hEq =>
                                         hPKNm ((hInv.randKeysMem pKeys).mpr (Or.inl ⟨s, hs, hEq.symm⟩))
@@ -2355,8 +2707,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                         hPKNm ((hInv.randKeysMem pKeys).mpr (Or.inr ⟨r, hr, hEq.symm⟩))
                                       refine ⟨pm', (pKeys, drk) :: rm0, hK',
                                         match activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) with
-                                        | some _ => .hdrResp hdr
-                                        | none => .initUnfreshResp dk0 hdr, ?_⟩
+                                        | some _ => .hdrResp hdr | none => .initUnfreshResp dk0 hdr, ?_⟩
                                       rw [hRichDef, hInitPreFalse _ _ (by rw [assembleState]; dsimp only; rw [hAnySid]; exact Bool.eq_false_iff.mpr hPre)]
                                       simp only [assembleState, hFU, eq_false hKosk, eq_false hSig, ↓reduceIte,
                                         StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, mem_support_bind_iff]
@@ -2366,10 +2717,8 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                         exact ⟨((dk0, pm'.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta),
                                           by simpa only [assembleState, tag, dh1, dh2, dh3, dh4?] using hRichSl,
                                           by simp only [StateT.run_pure, mem_support_pure_iff]; rfl⟩
-                                      · dsimp only
-                                        erw [find?_map_assembleResp_pKeys, hFR]
-                                        simp only [Option.map_none, StateT.run_bind, StateT.run_lift,
-                                          bind_assoc, pure_bind, mem_support_bind_iff]
+                                      · dsimp only; erw [find?_map_assembleResp_pKeys, hFR]
+                                        simp only [Option.map_none, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, mem_support_bind_iff]
                                         refine ⟨drk, hdrk, ?_⟩
                                         have hStEq : ({ dst.stBase with
                                             secb := false,
@@ -2379,17 +2728,11 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                             sendCnt := dst.stBase.sendCnt + 1,
                                             prfCache := pm'.map fun p => (p.1.1, (p.1.2, p.2)) } : ActiveCoreState S) =
                                             (assembleState false pm' ((pKeys, drk) :: rm0) dst').1 := by
-                                          have hFst : m'.findInitTag sess.sid = some tag := by
-                                            simp [m', sess, Hop4Meta.findInitTag]
+                                          have hFst : m'.findInitTag sess.sid = some tag := by simp [m', sess, Hop4Meta.findInitTag]
                                           have hMapResp : assembleResp m' = assembleResp dst.hmeta := rfl
-                                          have hLk : lookupKey ((pKeys, drk) :: rm0) sess.pKeys = drk :=
-                                            lookupKey_cons_self rm0 pKeys drk
-                                          simp only [assembleState, dst', st', List.map_cons, assembleInit,
-                                            hFst, hMapResp, hLk, hDk0]
-                                          have hMapM' : dst.stBase.sessions.map (assembleInit m' pm' ((pKeys, drk) :: rm0)) =
-                                              dst.stBase.sessions.map (assembleInit dst.hmeta pm' ((pKeys, drk) :: rm0)) :=
-                                            map_assembleInit_cons_meta_dh2 pm' ((pKeys, drk) :: rm0) dst.stBase.sessions hSidNotIn
-                                          rw [hMapM',
+                                          have hLk : lookupKey ((pKeys, drk) :: rm0) sess.pKeys = drk := lookupKey_cons_self rm0 pKeys drk
+                                          simp only [assembleState, dst', st', List.map_cons, assembleInit, hFst, hMapResp, hLk, hDk0]
+                                          rw [map_assembleInit_cons_meta_dh2 pm' ((pKeys, drk) :: rm0) dst.stBase.sessions hSidNotIn,
                                             map_assembleInit_cons_rand dst.hmeta pKeys drk pm' rm0 dst.stBase.sessions hNoI,
                                             map_assembleResp_cons_rand dst.hmeta pKeys drk pm' rm0 dst.stBase.respSessions hNoR,
                                             List.map_congr_left fun s hs => hOldI s hs,
@@ -2412,16 +2755,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                       obtain ⟨pm1, rm1, hK1, r0, hSt1⟩ := hBaseSt pm0 rm0 hpm0 hrm0
                                       exact ⟨pm0, rm0, pm1, rm1, hpm0, hrm0, hK1, r0, hSt1⟩),
                                   prfTagsNd := hTagsNd',
-                                  randKeysNd := by
-                                    dsimp only [dst', randKeys']
-                                    cases hIn : dst.randKeys.any (· == pKeys) with
-                                    | true => simp [hInv.randKeysNd]
-                                    | false =>
-                                        simp only [Bool.false_eq_true, ↓reduceIte, List.nodup_cons]
-                                        refine ⟨fun hM => ?_, hInv.randKeysNd⟩
-                                        have hA : (dst.randKeys.any (· == pKeys)) = true :=
-                                          List.any_eq_true.mpr ⟨pKeys, hM, beq_self_eq_true pKeys⟩
-                                        rw [hIn] at hA; exact Bool.noConfusion hA,
+                                  randKeysNd := nodup_insertIfAbsent hInv.randKeysNd pKeys,
                                   initTagsIn := fun s hs t ht => by
                                     rcases List.mem_cons.mp hs with rfl | hsOld
                                     · simp only [m', sess, Hop4Meta.findInitTag, List.find?_cons, beq_self_eq_true, Option.bind_some, Option.some.injEq] at ht
@@ -2430,37 +2764,9 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                         unfold Hop4Meta.findInitTag; simp [m', beq_false_of_ne (hSidNotIn s hsOld)]
                                       exact hTagsSub t (hInv.initTagsIn s hsOld t (hEq.symm.trans ht)),
                                   respTagsIn := fun r hr t ht => hTagsSub t (hInv.respTagsIn r hr t ht),
-                                  randKeysMem := fun pk => by
-                                    dsimp only [dst', st', randKeys']
-                                    cases hIn : dst.randKeys.any (· == pKeys) with
-                                    | true =>
-                                        have hPKM : pKeys ∈ dst.randKeys := by
-                                          rcases List.any_eq_true.mp hIn with ⟨x, hx, hEq⟩; exact (beq_iff_eq.mp hEq) ▸ hx
-                                        simp only [↓reduceIte, hInv.randKeysMem]
-                                        constructor
-                                        · rintro (⟨s, hs, h⟩ | hR)
-                                          · exact Or.inl ⟨s, List.mem_cons_of_mem _ hs, h⟩
-                                          · exact Or.inr hR
-                                        · rintro (⟨s, hs, h⟩ | hR)
-                                          · rcases List.mem_cons.mp hs with rfl | hs'
-                                            · exact (hInv.randKeysMem pk).mp (h ▸ hPKM)
-                                            · exact Or.inl ⟨s, hs', h⟩
-                                          · exact Or.inr hR
-                                    | false =>
-                                        simp only [Bool.false_eq_true, ↓reduceIte, List.mem_cons, hInv.randKeysMem]
-                                        constructor
-                                        · rintro (rfl | ⟨s, hs, h⟩ | hR)
-                                          · exact Or.inl ⟨sess, Or.inl rfl, rfl⟩
-                                          · exact Or.inl ⟨s, Or.inr hs, h⟩
-                                          · exact Or.inr hR
-                                        · rintro (⟨s, hs, h⟩ | hR)
-                                          · rcases hs with rfl | hs'
-                                            · exact Or.inl h.symm
-                                            · exact Or.inr (Or.inl ⟨s, hs', h⟩)
-                                          · exact Or.inr (Or.inr hR),
+                                  randKeysMem := randKeysMem_cons_init hInv.randKeysMem sess,
                                   leakWf := fun p hp => by
-                                    obtain ⟨h1, h2⟩ := hLeakWf' p hp
-                                    refine ⟨h1, ?_⟩
+                                    obtain ⟨h1, h2⟩ := hLeakWf' p hp; refine ⟨h1, ?_⟩
                                     rcases h2 with hOld | ⟨hTEq, hUnf⟩
                                     · rcases (hInv.leakWf p hOld).2 with ⟨s, hs, hT, hB⟩ | hR
                                       · left; exact ⟨s, List.mem_cons_of_mem _ hs, by
@@ -2469,8 +2775,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                     · left; exact ⟨sess, List.mem_cons_self, by
                                         unfold Hop4Meta.findInitTag; simp [m', sess, hTEq], Or.inr hUnf⟩,
                                   testRealWf := fun p hp => by
-                                    obtain ⟨h1, h2⟩ := hInv.testRealWf p hp
-                                    refine ⟨hTagsSub p.1 h1, ?_⟩
+                                    obtain ⟨h1, h2⟩ := hInv.testRealWf p hp; refine ⟨hTagsSub p.1 h1, ?_⟩
                                     rcases h2 with ⟨s, hs, hTe, hT⟩ | hR
                                     · left; exact ⟨s, List.mem_cons_of_mem _ hs, hTe, by
                                         unfold Hop4Meta.findInitTag; simp [m', beq_false_of_ne (hSidNotIn s hs)]; exact hT⟩
@@ -2486,586 +2791,79 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                       exact ⟨t, dk, by
                                         unfold Hop4Meta.findInitTag; simp [m', beq_false_of_ne (hSidNotIn s hsOld)]; exact hT, h1, h2⟩,
                                     hInv.testedSync.2⟩ }
-                              -- Now handle the 2 `activeFindHonestPrin` branches (`some _` = no leak, `none` = leak)!
-                              have hRandComm :
-                                  ∀ (knownLeak' : List (ActiveTag × DRKey))
-                                    (hLeakWf' : ∀ p ∈ knownLeak', p.1 ∈ prfTags' ∧
-                                      (p ∈ dst.knownLeak ∨
-                                        (tag = p.1 ∧ activeIsHonestUncorrupted dst.stBase.principals (P.pow8 bu.ikB) = false)))
-                                    (pm' : List (ActiveTag × DRKey)) (resp : KeyIndResponse)
-                                    (hDkEq : match activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) with
-                                      | none => resp = .initUnfreshResp (lookupKey pm' tag) hdr
-                                      | some _ => resp = .hdrResp hdr)
-                                    (hPm'I : ∀ s ∈ dst.stBase.sessions, ∀ rm,
-                                      assembleInit m' pm' rm s = assembleInit dst.hmeta pm' rm s),
-                                    let dst' := { dst with
-                                      stBase := st', hmeta := m', prfTags := prfTags',
-                                      randKeys := randKeys', knownLeak := knownLeak' }
-                                    (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                      (match (dst.stBase.respSessions.map (assembleResp dst.hmeta pm' rm)).find? fun r => pKeys == r.pKeys with
-                                       | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
-                                        contRich resp
-                                          { dst.stBase with
-                                            secb := secb,
-                                            sessions := { sess with drKeyReal := lookupKey pm' tag, drKeyRand := drk } ::
-                                              dst.stBase.sessions.map (assembleInit dst.hmeta pm' rm),
-                                            respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm' rm),
-                                            sendCnt := dst.stBase.sendCnt + 1,
-                                            prfCache := pm'.map fun p => (p.1.1, (p.1.2, p.2)) } m') =ᵈ
-                                      (fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
-                                        contRich resp (assembleState secb pm' rm' dst').1 m') := by
-                                intro knownLeak' hLeakWf' pm' resp _ hPm'I
-                                dsimp only
-                                have hRKEq : randKnown secb { dst with
-                                    stBase := st', hmeta := m', prfTags := prfTags',
-                                    randKeys := randKeys', knownLeak := knownLeak' } = randKnown secb dst := by
-                                  cases secb <;> rfl
-                                rw [hRKEq]
-                                cases hInRK : dst.randKeys.any (· == pKeys) with
-                                | true =>
-                                    simp only [randKeys', hInRK, ↓reduceIte]
-                                    have hPKM : pKeys ∈ dst.randKeys := by
-                                      rcases List.any_eq_true.mp hInRK with ⟨x, hx, hEq⟩; exact (beq_iff_eq.mp hEq) ▸ hx
-                                    have hExR : ∃ r0 ∈ dst.stBase.respSessions, r0.pKeys = pKeys := by
-                                      rcases (hInv.randKeysMem pKeys).mp hPKM with ⟨s0, hs0, hEqPK⟩ | hR
-                                      · exfalso
-                                        have hNoDh2' : m'.badDh2 = false := by
-                                          unfold isDeadRich at hD'; cases h : m'.badDh2 <;> simp [h] at hD' ⊢
-                                        obtain ⟨pm0, rm0, hpm0, hrm0, hR0⟩ := hInv.baseRich
-                                        rcases hR0.initWf _ (List.mem_map_of_mem hs0) with
-                                          ⟨_, ikB0, _, _, _, hM0, _, hBase0, _, _, hIk0Len, hIk0P8, ⟨skB, hSkBLen, hSkBP8⟩, _⟩
-                                        have hIkBLen : bu.ikB.length = 32 := by
-                                          have hPreF := Bool.eq_false_iff.mpr hPre
-                                          simp only [Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq] at hPreF
-                                          tauto
-                                        have hDh2Eq : P.x25519 s0.ekASk ikB0 = dh2 := by
-                                          simp only [assembleInit] at hBase0
-                                          have h1 : P.x25519 s0.ekASk ikB0 = P.x25519 skB pKeys.ekAPk := by
-                                            rw [hP.x25519_pow8_congr s0.ekASk ikB0 (P.x25519Base skB) hIk0Len (hP.x25519Base_len skB)
-                                              (hIk0P8.symm.trans hSkBP8), hP.x25519_comm, ← hBase0, hEqPK]
-                                          have h2 : dh2 = P.x25519 skB pKeys.ekAPk := by
-                                            have hP8B : P.pow8 bu.ikB = P.pow8 (P.x25519Base skB) :=
-                                              (congrArg ActivePKeys.peerIkP8 hEqPK).symm.trans hSkBP8
-                                            dsimp only [dh2, pKeys]
-                                            rw [hP.x25519_pow8_congr ekASk bu.ikB (P.x25519Base skB) hIkBLen (hP.x25519Base_len skB) hP8B,
-                                              hP.x25519_comm]
-                                          exact h1.trans h2.symm
-                                        have hDupT : (dst.hmeta.initMeta.any fun x => x.2.1 == dh2) = true :=
-                                          List.any_eq_true.mpr ⟨_, hM0, beq_iff_eq.mpr hDh2Eq⟩
-                                        simp [m', hDupT] at hNoDh2'
-                                      · exact hR
-                                    rcases hExR with ⟨r0, hr0, hR0PK⟩
-                                    cases hFR : dst.stBase.respSessions.find? fun r => pKeys == r.pKeys with
-                                    | none => exact absurd (beq_iff_eq.mpr hR0PK.symm) (by simpa using List.find?_eq_none.mp hFR r0 hr0)
-                                    | some rHit =>
-                                        have hRHitPK : pKeys = rHit.pKeys := by simpa using List.find?_some hFR
-                                        refine evalDistEq_bind_right_of_mem_support _ fun rm _ => ?_
-                                        rw [find?_map_assembleResp_pKeys, hFR]
-                                        simp only [Option.map_some, pure_bind, assembleResp, ← hRHitPK,
-                                          assembleState, st', m', sess, List.map_cons, assembleInit,
-                                          Hop4Meta.findInitTag, List.find?_cons, beq_self_eq_true]
-                                        have hMapI : dst.stBase.sessions.map (assembleInit { dst.hmeta with
-                                              initMeta := (sid, dh2, some tag) :: dst.hmeta.initMeta,
-                                              badDh2 := dst.hmeta.badDh2 || dst.hmeta.initMeta.any fun x => x.2.1 == dh2 } pm' rm) =
-                                            dst.stBase.sessions.map (assembleInit dst.hmeta pm' rm) :=
-                                          List.map_congr_left fun s hs => by
-                                            unfold assembleInit Hop4Meta.findInitTag; simp [beq_false_of_ne (hSidNotIn s hs)]
-                                        rw [hMapI]; rfl
-                                | false =>
-                                    simp only [randKeys', hInRK, Bool.false_eq_true, ↓reduceIte]
-                                    have hPKNm : pKeys ∉ dst.randKeys := fun hM => by
-                                      have hA : (dst.randKeys.any (· == pKeys)) = true :=
-                                        List.any_eq_true.mpr ⟨pKeys, hM, beq_self_eq_true pKeys⟩
-                                      rw [hInRK] at hA; cases hA
-                                    have hFR : dst.stBase.respSessions.find? (fun r => pKeys == r.pKeys) = none := by
-                                      rw [List.find?_eq_none]; intro r hr; simp only [beq_iff_eq]; intro hEq
-                                      exact hPKNm ((hInv.randKeysMem pKeys).mpr (Or.inr ⟨r, hr, hEq.symm⟩))
-                                    have hNoI : ∀ s ∈ dst.stBase.sessions, pKeys ≠ s.pKeys := fun s hs hEq =>
-                                      hPKNm ((hInv.randKeysMem pKeys).mpr (Or.inl ⟨s, hs, hEq.symm⟩))
-                                    have hNoR : ∀ r ∈ dst.stBase.respSessions, pKeys ≠ r.pKeys := fun r hr hEq =>
-                                      hPKNm ((hInv.randKeysMem pKeys).mpr (Or.inr ⟨r, hr, hEq.symm⟩))
-                                    have hL :
-                                        (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                          (match (dst.stBase.respSessions.map (assembleResp dst.hmeta pm' rm)).find? fun r => pKeys == r.pKeys with
-                                           | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
-                                            contRich resp { dst.stBase with
-                                              secb := secb,
-                                              sessions := { sess with drKeyReal := lookupKey pm' tag, drKeyRand := drk } ::
-                                                dst.stBase.sessions.map (assembleInit dst.hmeta pm' rm),
-                                              respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm' rm),
-                                              sendCnt := dst.stBase.sendCnt + 1,
-                                              prfCache := pm'.map fun p => (p.1.1, (p.1.2, p.2)) } m') =
-                                        ((fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                          sampleDRKey96 >>= fun drk => pure ((pKeys, drk) :: rm)) >>= fun rm' =>
-                                            contRich resp (assembleState secb pm' rm' { dst with
-                                              stBase := st', hmeta := m', prfTags := prfTags',
-                                              randKeys := pKeys :: dst.randKeys, knownLeak := knownLeak' }).1 m') := by
-                                      simp only [bind_assoc, pure_bind]
-                                      refine bind_congr fun rm => ?_
-                                      rw [find?_map_assembleResp_pKeys, hFR]
-                                      simp only [Option.map_none]
-                                      refine bind_congr fun drk => ?_
-                                      have hFst : m'.findInitTag sess.sid = some tag := by
-                                        simp [m', sess, Hop4Meta.findInitTag]
-                                      have hMapResp : assembleResp m' = assembleResp dst.hmeta := rfl
-                                      have hLk : lookupKey ((pKeys, drk) :: rm) sess.pKeys = drk :=
-                                        lookupKey_cons_self rm pKeys drk
-                                      simp only [assembleState, st', List.map_cons, assembleInit,
-                                        hFst, hMapResp, hLk]
-                                      have hMapM' : dst.stBase.sessions.map (assembleInit m' pm' ((pKeys, drk) :: rm)) =
-                                          dst.stBase.sessions.map (assembleInit dst.hmeta pm' ((pKeys, drk) :: rm)) :=
-                                        map_assembleInit_cons_meta_dh2 pm' ((pKeys, drk) :: rm) dst.stBase.sessions hSidNotIn
-                                      rw [hMapM',
-                                        map_assembleInit_cons_rand dst.hmeta pKeys drk pm' rm dst.stBase.sessions hNoI,
-                                        map_assembleResp_cons_rand dst.hmeta pKeys drk pm' rm dst.stBase.respSessions hNoR]
-                                    rw [hL]
-                                    exact (fillList_cons_fresh (randKnown secb dst) pKeys dst.randKeys
-                                      (hRandNotKnown pKeys hPKNm)).symm.bind_left _
-                              -- Now branch on `activeFindHonestPrin`!
+                              -- Branch on `activeFindHonestPrin` using shared `evalDistEq_fill_prfSlot_*`!
+                              let bodyInit : List (ActiveTag × DRKey) → List (ActivePKeys × DRKey) → DRKey →
+                                  List ActivePrfEntry → Hop4Meta S → KeyIndResponse → ProbComp (Option Bool) :=
+                                fun pm rm dk cache' m0 resp =>
+                                  (match (dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm)).find? fun r => pKeys == r.pKeys with
+                                   | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
+                                    contRich resp
+                                      { dst.stBase with
+                                        secb := secb,
+                                        sessions := { sess with drKeyReal := dk, drKeyRand := drk } ::
+                                          dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
+                                        respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
+                                        sendCnt := dst.stBase.sendCnt + 1, prfCache := cache' }
+                                      { m0 with
+                                        initMeta := (sid, dh2, some tag) :: m0.initMeta,
+                                        badDh2 := m0.badDh2 || m0.initMeta.any fun x => x.2.1 == dh2 }
+                              have hConsInit : tag ∉ dst.prfTags → ∀ pm rm dk resp,
+                                  bodyInit pm rm dk (((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))) dst.hmeta resp =
+                                  bodyInit ((tag, dk) :: pm) rm (lookupKey ((tag, dk) :: pm) tag)
+                                    (((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))) dst.hmeta resp :=
+                                fun hTNm pm rm dk resp => by
+                                  have hNoTI : ∀ s ∈ dst.stBase.sessions, ∀ t', dst.hmeta.findInitTag s.sid = some t' → tag ≠ t' :=
+                                    fun s hs t' hF hEq => hTNm (hEq ▸ hInv.initTagsIn s hs t' hF)
+                                  have hNoTR : ∀ r ∈ dst.stBase.respSessions, ∀ t', dst.hmeta.findRespTag r.sid = some t' → tag ≠ t' :=
+                                    fun r hr t' hF hEq => hTNm (hEq ▸ hInv.respTagsIn r hr t' hF)
+                                  dsimp only [bodyInit]
+                                  rw [lookupKey_cons_self,
+                                    map_assembleInit_cons_prf dst.hmeta tag dk pm rm dst.stBase.sessions hNoTI,
+                                    map_assembleResp_cons_prf dst.hmeta tag dk pm rm dst.stBase.respSessions hNoTR]
                               cases hFH : activeFindHonestPrin dst.stBase.principals (P.pow8 bu.ikB) with
                               | some _ =>
-                                  dsimp only
-                                  simp only [StateT.run_pure, pure_bind]
-                                  let dst' := { dst with stBase := st', hmeta := m', prfTags := prfTags', randKeys := randKeys' }
-                                  have hInv' : DefInv P M_send dst' :=
-                                    hStepRichEval dst.knownLeak (fun p hp => ⟨hTagsSub p.1 (hInv.leakWf p hp).1, Or.inl hp⟩)
-                                  cases hInT : dst.prfTags.any (· == tag) with
-                                  | true =>
-                                      have hTM : tag ∈ dst.prfTags := by
-                                        rcases List.any_eq_true.mp hInT with ⟨x, hx, hEq⟩; exact (beq_iff_eq.mp hEq) ▸ hx
-                                      refine (evalDistEq_bind_right_of_mem_support _ fun pm hpm => ?_).trans
-                                        (by
-                                          have hEqF : (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                              fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
-                                                contRich (.hdrResp hdr) (assembleState secb pm rm' dst').1 m') =
-                                              (fill secb dst' >>= fun (st0, m0) => contRich (.hdrResp hdr) st0 m0) := by
-                                            unfold fill; simp only [dst', prfTags', hInT, ↓reduceIte, bind_assoc, pure_bind]; rfl
-                                          rw [hEqF]
-                                          simpa only [dst', prfTags', hInT, ↓reduceIte] using hCont (.hdrResp hdr) dst' hD' hInv')
-                                      have hSl : ∀ rm, (richEvalSlot { dst.stBase with
-                                          secb := secb,
-                                          sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                          respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                          prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta =
-                                          pure ((lookupKey pm tag, pm.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta) := by
-                                        intro rm; unfold richEvalSlot
-                                        rw [activeFindPrfCache_of_fillList_mem hpm hTM]; rfl
-                                      dsimp only [tag, dh1, dh2, dh3, dh4?] at hSl
-                                      simp only [hSl, pure_bind]
-                                      exact hRandComm dst.knownLeak (fun p hp => ⟨hTagsSub p.1 (hInv.leakWf p hp).1, Or.inl hp⟩)
-                                        pm (.hdrResp hdr) (by simp [hFH])
-                                        (fun s hs rm => by unfold assembleInit Hop4Meta.findInitTag; simp [m', beq_false_of_ne (hSidNotIn s hs)])
-                                  | false =>
-                                      have hTNm : tag ∉ dst.prfTags := fun hM => by
-                                        have hA : (dst.prfTags.any (· == tag)) = true :=
-                                          List.any_eq_true.mpr ⟨tag, hM, beq_self_eq_true tag⟩
-                                        rw [hInT] at hA; cases hA
-                                      have hNoTI : ∀ s ∈ dst.stBase.sessions, ∀ t', dst.hmeta.findInitTag s.sid = some t' → tag ≠ t' :=
-                                        fun s hs t' hF hEq => hTNm (hEq ▸ hInv.initTagsIn s hs t' hF)
-                                      have hNoTR : ∀ r ∈ dst.stBase.respSessions, ∀ t', dst.hmeta.findRespTag r.sid = some t' → tag ≠ t' :=
-                                        fun r hr t' hF hEq => hTNm (hEq ▸ hInv.respTagsIn r hr t' hF)
-                                      have hStepSwap :
-                                          (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                            fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                              (richEvalSlot { dst.stBase with
-                                                  secb := secb,
-                                                  sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                  respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                  prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta >>=
-                                                fun ((dk, cache'), m0) =>
-                                                  (match (dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm)).find? fun r => pKeys == r.pKeys with
-                                                   | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
-                                                    contRich (.hdrResp hdr)
-                                                      { dst.stBase with
-                                                        secb := secb,
-                                                        sessions := { sess with drKeyReal := dk, drKeyRand := drk } ::
-                                                          dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                        respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                        sendCnt := dst.stBase.sendCnt + 1,
-                                                        prfCache := cache' }
-                                                      { m0 with
-                                                        initMeta := (sid, dh2, some tag) :: m0.initMeta,
-                                                        badDh2 := m0.badDh2 || m0.initMeta.any fun x => x.2.1 == dh2 }) =ᵈ
-                                          ((fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                            sampleDRKey96 >>= fun dk => pure ((tag, dk) :: pm)) >>= fun pm' =>
-                                            fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
-                                              contRich (.hdrResp hdr) (assembleState secb pm' rm' dst').1 m') := by
-                                        simp only [bind_assoc, pure_bind]
-                                        refine evalDistEq_bind_right_of_mem_support _ fun pm hpm => ?_
-                                        have hSl : ∀ rm, (richEvalSlot { dst.stBase with
-                                            secb := secb,
-                                            sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                            respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                            prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta =
-                                            (sampleDRKey96 >>= fun dk =>
-                                              pure ((dk, ((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta)) := by
-                                          intro rm; unfold richEvalSlot
-                                          rw [activeFindPrfCache_of_fillList_not_mem hpm hTNm]; rfl
-                                        simp only [hSl, bind_assoc, pure_bind]
-                                        refine (evalDistEq_bind_bind_swap (fillList (randKnown secb dst) dst.randKeys) sampleDRKey96 _).trans ?_
-                                        refine evalDistEq_bind_right_of_mem_support sampleDRKey96 fun dk _ => ?_
-                                        have hConsEq :
-                                            (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                              (match (dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm)).find? fun r => pKeys == r.pKeys with
-                                               | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
-                                                contRich (.hdrResp hdr)
-                                                  { dst.stBase with
-                                                    secb := secb,
-                                                    sessions := { sess with drKeyReal := dk, drKeyRand := drk } ::
-                                                      dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                    respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                    sendCnt := dst.stBase.sendCnt + 1,
-                                                    prfCache := ((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2)) } m') =
-                                            (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                              (match (dst.stBase.respSessions.map (assembleResp dst.hmeta ((tag, dk) :: pm) rm)).find? fun r => pKeys == r.pKeys with
-                                               | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
-                                                contRich (.hdrResp hdr)
-                                                  { dst.stBase with
-                                                    secb := secb,
-                                                    sessions := { sess with drKeyReal := lookupKey ((tag, dk) :: pm) tag, drKeyRand := drk } ::
-                                                      dst.stBase.sessions.map (assembleInit dst.hmeta ((tag, dk) :: pm) rm),
-                                                    respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta ((tag, dk) :: pm) rm),
-                                                    sendCnt := dst.stBase.sendCnt + 1,
-                                                    prfCache := ((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2)) } m') := by
-                                          refine bind_congr fun rm => ?_
-                                          rw [lookupKey_cons_self,
-                                            map_assembleInit_cons_prf dst.hmeta tag dk pm rm dst.stBase.sessions hNoTI,
-                                            map_assembleResp_cons_prf dst.hmeta tag dk pm rm dst.stBase.respSessions hNoTR]
-                                        rw [hConsEq]
-                                        exact hRandComm dst.knownLeak (fun p hp => ⟨hTagsSub p.1 (hInv.leakWf p hp).1, Or.inl hp⟩)
-                                          ((tag, dk) :: pm) (.hdrResp hdr) (by simp [hFH])
-                                          (fun s hs rm => by unfold assembleInit Hop4Meta.findInitTag; simp [m', beq_false_of_ne (hSidNotIn s hs)])
-                                      refine hStepSwap.trans ?_
-                                      refine ((fillList_cons_fresh (prfKnown secb dst) tag dst.prfTags
-                                        (hPrfNotKnown tag hTNm)).symm.bind_left _).trans ?_
-                                      have hEqF : (fillList (prfKnown secb dst) (tag :: dst.prfTags) >>= fun pm' =>
-                                          fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
-                                            contRich (.hdrResp hdr) (assembleState secb pm' rm' dst').1 m') =
-                                          (fill secb dst' >>= fun (st0, m0) => contRich (.hdrResp hdr) st0 m0) := by
-                                        unfold fill; simp only [dst', prfTags', hInT, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]; rfl
-                                      rw [hEqF]
-                                      simpa only [dst', prfTags', hInT, Bool.false_eq_true, ↓reduceIte] using
-                                        hCont (.hdrResp hdr) dst' hD' hInv'
+                                  dsimp only; simp only [StateT.run_pure, pure_bind]
+                                  exact evalDistEq_fill_prfSlot_noleak hInv tag st' m' randKeys' (.hdrResp hdr)
+                                    hD' hCont bodyInit
+                                    (hStepRichEval dst.knownLeak fun p hp => ⟨hTagsSub p.1 (hInv.leakWf p hp).1, Or.inl hp⟩)
+                                    (fun hTNm pm rm dk => hConsInit hTNm pm rm dk (.hdrResp hdr))
+                                    (fun pm' => hInitRandComm kemCt (some tag) default prfTags' dst.knownLeak pm'
+                                      (lookupKey pm' tag) (.hdrResp hdr) rfl hD')
                               | none =>
-                                  -- Leaks `drKeyReal` via `.initUnfreshResp dk hdr`! Here `sess.fresh = false`!
                                   have hUnf : activeIsHonestUncorrupted dst.stBase.principals (P.pow8 bu.ikB) = false := by
                                     unfold activeIsHonestUncorrupted; rw [hFH]
-                                  dsimp only
-                                  simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
-                                  cases hKL : dst.knownLeak.find? fun p => p.1 == tag with
-                                  | some pL =>
-                                      rcases pL with ⟨tL, dkL⟩
-                                      have htLEq : tL = tag := by simpa using List.find?_some hKL
-                                      subst tL
-                                      have hTM : tag ∈ dst.prfTags := (hInv.leakWf (tag, dkL) (List.mem_of_find?_eq_some hKL)).1
-                                      have hInT : (dst.prfTags.any (· == tag)) = true :=
-                                        List.any_eq_true.mpr ⟨tag, hTM, beq_self_eq_true tag⟩
-                                      have hPrfKHit : (prfKnown secb dst).find? (fun p => p.1 == tag) = some (tag, dkL) := by
-                                        unfold prfKnown; cases secb
-                                        · exact hKL
-                                        · exact find?_append_eq_of_left_some hKL
-                                      let dst' := { dst with stBase := st', hmeta := m', prfTags := prfTags', randKeys := randKeys' }
-                                      have hInv' : DefInv P M_send dst' :=
-                                        hStepRichEval dst.knownLeak (fun p hp => ⟨hTagsSub p.1 (hInv.leakWf p hp).1, Or.inl hp⟩)
-                                      have hStepKL :
-                                          (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                            fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                              (richEvalSlot { dst.stBase with
-                                                  secb := secb,
-                                                  sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                  respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                  prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta >>=
-                                                fun ((dk, cache'), m0) =>
-                                                  (match (dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm)).find? fun r => pKeys == r.pKeys with
-                                                   | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
-                                                    contRich (.initUnfreshResp dk hdr)
-                                                      { dst.stBase with
-                                                        secb := secb,
-                                                        sessions := { sess with drKeyReal := dk, drKeyRand := drk } ::
-                                                          dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                        respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                        sendCnt := dst.stBase.sendCnt + 1, prfCache := cache' }
-                                                      { m0 with
-                                                        initMeta := (sid, dh2, some tag) :: m0.initMeta,
-                                                        badDh2 := m0.badDh2 || m0.initMeta.any fun x => x.2.1 == dh2 }) =ᵈ
-                                          (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                            fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
-                                              contRich (.initUnfreshResp dkL hdr) (assembleState secb pm rm' dst').1 m') := by
-                                        refine evalDistEq_bind_right_of_mem_support _ fun pm hpm => ?_
-                                        have hLk : lookupKey pm tag = dkL :=
-                                          lookupKey_of_find?_some (fillList_find?_of_known hpm hTM hPrfKHit)
-                                        have hSl : ∀ rm, (richEvalSlot { dst.stBase with
-                                            secb := secb,
-                                            sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                            respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                            prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta =
-                                            pure ((lookupKey pm tag, pm.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta) := by
-                                          intro rm; unfold richEvalSlot
-                                          rw [activeFindPrfCache_of_fillList_mem hpm hTM]; rfl
-                                        simp only [hSl, pure_bind, hLk]
-                                        have hRC := hRandComm dst.knownLeak (fun p hp => ⟨hTagsSub p.1 (hInv.leakWf p hp).1, Or.inl hp⟩)
-                                          pm (.initUnfreshResp dkL hdr) (by simp [hFH, hLk])
-                                          (fun s hs rm => by unfold assembleInit Hop4Meta.findInitTag; simp [m', beq_false_of_ne (hSidNotIn s hs)])
-                                        simpa only [hLk] using hRC
-                                      refine hStepKL.trans ?_
-                                      have hEqF : (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                          fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
-                                            contRich (.initUnfreshResp dkL hdr) (assembleState secb pm rm' dst').1 m') =
-                                          (fill secb dst' >>= fun (st0, m0) => contRich (.initUnfreshResp dkL hdr) st0 m0) := by
-                                        unfold fill; simp only [dst', prfTags', hInT, ↓reduceIte, bind_assoc, pure_bind]; rfl
-                                      rw [hEqF]
-                                      simp only [pure_bind]
-                                      exact hCont (.initUnfreshResp dkL hdr) dst' hD' hInv'
-                                  | none =>
-                                      dsimp only
-                                      simp only [bind_assoc, pure_bind]
-                                      -- `tag` is NOT in `knownLeak`; since post-state `st', m'` is ALIVE (`hD' = false`),
-                                      -- `tag` is NOT in `knownTestReal` either!
-                                      have hNotTR : dst.knownTestReal.find? (fun p => p.1 == tag) = none := by
-                                        rw [List.find?_eq_none]
-                                        rintro ⟨pt, pdk⟩ hp; simp only [beq_iff_eq]; intro hEq
-                                        subst hEq
-                                        have hTInfo := (hInv.testRealWf (tag, pdk) hp).2
-                                        -- In `st', m'`, `sess` has `findInitTag = some tag` and `fresh = false`!
-                                        unfold isDeadRich at hD'
-                                        simp only [Bool.or_eq_false_iff, List.any_eq_false] at hD'
-                                        rcases hTInfo with ⟨sT, hsT, hTestST, hTagST⟩ | ⟨rT, hrT, hTestRT, hTagRT⟩
-                                        · -- `sT` and `sess` share `tag`, hence share `dh2`, contradicting `m'.badDh2 = false`!
-                                          have hInv0 := hStepRichEval dst.knownLeak (fun p hp => ⟨hTagsSub p.1 (hInv.leakWf p hp).1, Or.inl hp⟩)
-                                          obtain ⟨pm0, rm0, _, _, hR'⟩ := hInv0.baseRich
-                                          have hNoDh2' : m'.badDh2 = false := hD'.1.1.2
-                                          have hTagST' : m'.findInitTag sT.sid = some tag := by
-                                            unfold Hop4Meta.findInitTag; simp [m', beq_false_of_ne (hSidNotIn sT hsT)]; exact hTagST
-                                          have hTagSess' : m'.findInitTag sid = some tag := by
-                                            unfold Hop4Meta.findInitTag; simp [m']
-                                          have hEqS := init_tag_inj hR' hNoDh2'
-                                            (List.mem_cons_of_mem _ (List.mem_map_of_mem hsT))
-                                            List.mem_cons_self hTagST' hTagSess'
-                                          exact hSidNotIn sT hsT (congrArg ActiveInitSess.sid hEqS).symm
-                                        · have hKill := Bool.eq_false_iff.mpr (hD'.2 rT hrT)
-                                          simp only [hTestRT, Bool.true_and, Bool.or_eq_false_iff, List.any_eq_false] at hKill
-                                          have hK2 := Bool.eq_false_iff.mpr (hKill.2 sess List.mem_cons_self)
-                                          have hRespT : m'.findRespTag rT.sid = dst.hmeta.findRespTag rT.sid := rfl
-                                          rw [hRespT, hTagRT] at hK2
-                                          simp [m', Hop4Meta.findInitTag, sess, hUnf] at hK2
-                                      have hPrfKNone : (prfKnown secb dst).find? (fun p => p.1 == tag) = none := by
-                                        unfold prfKnown; cases secb
-                                        · simp only [Bool.false_eq_true, ↓reduceIte, hKL]
-                                        · simp only [↓reduceIte, find?_append_eq_of_left_none hKL, hNotTR]
-                                      have hConsKnown : ∀ dk, (tag, dk) :: prfKnown secb dst =
-                                          prfKnown secb { dst with
-                                            stBase := st', hmeta := m', prfTags := prfTags',
-                                            randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak } := by
-                                        intro dk; unfold prfKnown; cases secb <;> rfl
-                                      cases hInT : dst.prfTags.any (· == tag) with
-                                      | true =>
-                                          have hTM : tag ∈ dst.prfTags := by
-                                            rcases List.any_eq_true.mp hInT with ⟨x, hx, hEq⟩; exact (beq_iff_eq.mp hEq) ▸ hx
-                                          have hPull :
-                                              (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                                fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                  (richEvalSlot { dst.stBase with
-                                                      secb := secb,
-                                                      sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                      respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                      prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta >>=
-                                                    fun ((dk, cache'), m0) =>
-                                                      (match (dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm)).find? fun r => pKeys == r.pKeys with
-                                                       | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
-                                                        contRich (.initUnfreshResp dk hdr)
-                                                          { dst.stBase with
-                                                            secb := secb,
-                                                            sessions := { sess with drKeyReal := dk, drKeyRand := drk } ::
-                                                              dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                            respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                            sendCnt := dst.stBase.sendCnt + 1, prfCache := cache' }
-                                                          { m0 with
-                                                            initMeta := (sid, dh2, some tag) :: m0.initMeta,
-                                                            badDh2 := m0.badDh2 || m0.initMeta.any fun x => x.2.1 == dh2 }) =ᵈ
-                                              ((fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                                pure (lookupKey pm tag, pm)) >>= fun (dk, pm) =>
-                                                fillList (randKnown secb { dst with
-                                                  stBase := st', hmeta := m', prfTags := prfTags',
-                                                  randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }) randKeys' >>= fun rm' =>
-                                                  contRich (.initUnfreshResp dk hdr)
-                                                    (assembleState secb pm rm' { dst with
-                                                      stBase := st', hmeta := m', prfTags := prfTags',
-                                                      randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }).1 m') := by
-                                            simp only [bind_assoc, pure_bind]
-                                            refine evalDistEq_bind_right_of_mem_support _ fun pm hpm => ?_
-                                            have hSl : ∀ rm, (richEvalSlot { dst.stBase with
-                                                secb := secb,
-                                                sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta =
-                                                pure ((lookupKey pm tag, pm.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta) := by
-                                              intro rm; unfold richEvalSlot
-                                              rw [activeFindPrfCache_of_fillList_mem hpm hTM]; rfl
-                                            simp only [hSl, pure_bind]
-                                            exact hRandComm ((tag, lookupKey pm tag) :: dst.knownLeak)
-                                              (fun p hp => by
-                                                rcases List.mem_cons.mp hp with rfl | hOld
-                                                · exact ⟨hTagIn', Or.inr ⟨rfl, hUnf⟩⟩
-                                                · exact ⟨hTagsSub p.1 (hInv.leakWf p hOld).1, Or.inl hOld⟩)
-                                              pm (.initUnfreshResp (lookupKey pm tag) hdr) (by simp [hFH])
-                                              (fun s hs rm => by unfold assembleInit Hop4Meta.findInitTag; simp [m', beq_false_of_ne (hSidNotIn s hs)])
-                                          refine hPull.trans ?_
-                                          refine ((fillList_update_known (prfKnown secb dst) dst.prfTags
-                                            hInv.prfTagsNd tag hTM hPrfKNone).bind_left _).trans ?_
-                                          simp only [bind_assoc, pure_bind]
-                                          refine evalDistEq_bind_right_of_mem_support sampleDRKey96 fun dk _ => ?_
-                                          let dst' := { dst with
-                                            stBase := st', hmeta := m', prfTags := prfTags',
-                                            randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }
-                                          have hInv' : DefInv P M_send dst' :=
-                                            hStepRichEval ((tag, dk) :: dst.knownLeak) fun p hp => by
-                                              rcases List.mem_cons.mp hp with rfl | hOld
-                                              · exact ⟨hTagIn', Or.inr ⟨rfl, hUnf⟩⟩
-                                              · exact ⟨hTagsSub p.1 (hInv.leakWf p hOld).1, Or.inl hOld⟩
-                                          have hEqF : (fillList ((tag, dk) :: prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                              fillList (randKnown secb dst') randKeys' >>= fun rm' =>
-                                                contRich (.initUnfreshResp dk hdr) (assembleState secb pm rm' dst').1 m') =
-                                              (fill secb dst' >>= fun (st0, m0) => contRich (.initUnfreshResp dk hdr) st0 m0) := by
-                                            unfold fill; rw [hConsKnown dk]; simp only [dst', prfTags', hInT, ↓reduceIte, bind_assoc, pure_bind]; rfl
-                                          rw [hEqF]
-                                          simpa only [dst', prfTags', hInT, ↓reduceIte] using hCont (.initUnfreshResp dk hdr) dst' hD' hInv'
-                                      | false =>
-                                          have hTNm : tag ∉ dst.prfTags := fun hM => by
-                                            have hA : (dst.prfTags.any (· == tag)) = true :=
-                                              List.any_eq_true.mpr ⟨tag, hM, beq_self_eq_true tag⟩
-                                            rw [hInT] at hA; cases hA
-                                          have hNoTI : ∀ s ∈ dst.stBase.sessions, ∀ t', dst.hmeta.findInitTag s.sid = some t' → tag ≠ t' :=
-                                            fun s hs t' hF hEq => hTNm (hEq ▸ hInv.initTagsIn s hs t' hF)
-                                          have hNoTR : ∀ r ∈ dst.stBase.respSessions, ∀ t', dst.hmeta.findRespTag r.sid = some t' → tag ≠ t' :=
-                                            fun r hr t' hF hEq => hTNm (hEq ▸ hInv.respTagsIn r hr t' hF)
-                                          have hSwap1 :
-                                              (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                                fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                  (richEvalSlot { dst.stBase with
-                                                      secb := secb,
-                                                      sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                      respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                      prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta >>=
-                                                    fun ((dk, cache'), m0) =>
-                                                      (match (dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm)).find? fun r => pKeys == r.pKeys with
-                                                       | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
-                                                        contRich (.initUnfreshResp dk hdr)
-                                                          { dst.stBase with
-                                                            secb := secb,
-                                                            sessions := { sess with drKeyReal := dk, drKeyRand := drk } ::
-                                                              dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                            respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                            sendCnt := dst.stBase.sendCnt + 1, prfCache := cache' }
-                                                          { m0 with
-                                                            initMeta := (sid, dh2, some tag) :: m0.initMeta,
-                                                            badDh2 := m0.badDh2 || m0.initMeta.any fun x => x.2.1 == dh2 }) =ᵈ
-                                              (sampleDRKey96 >>= fun dk =>
-                                                (fillList (prfKnown secb dst) dst.prfTags >>= fun pm => pure ((tag, dk) :: pm)) >>= fun pm' =>
-                                                  fillList (randKnown secb { dst with
-                                                    stBase := st', hmeta := m', prfTags := prfTags',
-                                                    randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }) randKeys' >>= fun rm' =>
-                                                    contRich (.initUnfreshResp dk hdr)
-                                                      (assembleState secb pm' rm' { dst with
-                                                        stBase := st', hmeta := m', prfTags := prfTags',
-                                                        randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }).1 m') := by
-                                            have hInner : ∀ pm ∈ support (fillList (prfKnown secb dst) dst.prfTags),
-                                                (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                  (richEvalSlot { dst.stBase with
-                                                      secb := secb,
-                                                      sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                      respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                      prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta >>=
-                                                    fun ((dk, cache'), m0) =>
-                                                      (match (dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm)).find? fun r => pKeys == r.pKeys with
-                                                       | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
-                                                        contRich (.initUnfreshResp dk hdr)
-                                                          { dst.stBase with
-                                                            secb := secb,
-                                                            sessions := { sess with drKeyReal := dk, drKeyRand := drk } ::
-                                                              dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                            respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                            sendCnt := dst.stBase.sendCnt + 1, prfCache := cache' }
-                                                          { m0 with
-                                                            initMeta := (sid, dh2, some tag) :: m0.initMeta,
-                                                            badDh2 := m0.badDh2 || m0.initMeta.any fun x => x.2.1 == dh2 }) =ᵈ
-                                                (sampleDRKey96 >>= fun dk =>
-                                                  fillList (randKnown secb { dst with
-                                                    stBase := st', hmeta := m', prfTags := prfTags',
-                                                    randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }) randKeys' >>= fun rm' =>
-                                                    contRich (.initUnfreshResp dk hdr)
-                                                      (assembleState secb ((tag, dk) :: pm) rm' { dst with
-                                                        stBase := st', hmeta := m', prfTags := prfTags',
-                                                        randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }).1 m') := by
-                                              intro pm hpm
-                                              have hSl : ∀ rm, (richEvalSlot { dst.stBase with
-                                                  secb := secb,
-                                                  sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                  respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                  prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta =
-                                                  (sampleDRKey96 >>= fun dk =>
-                                                    pure ((dk, ((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta)) := by
-                                                intro rm; unfold richEvalSlot
-                                                rw [activeFindPrfCache_of_fillList_not_mem hpm hTNm]; rfl
-                                              simp only [hSl, bind_assoc, pure_bind]
-                                              refine (evalDistEq_bind_bind_swap (fillList (randKnown secb dst) dst.randKeys) sampleDRKey96 _).trans ?_
-                                              refine evalDistEq_bind_right_of_mem_support sampleDRKey96 fun dk _ => ?_
-                                              have hConsEq :
-                                                  (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                    (match (dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm)).find? fun r => pKeys == r.pKeys with
-                                                     | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
-                                                      contRich (.initUnfreshResp dk hdr)
-                                                        { dst.stBase with
-                                                          secb := secb,
-                                                          sessions := { sess with drKeyReal := dk, drKeyRand := drk } ::
-                                                            dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                          respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                          sendCnt := dst.stBase.sendCnt + 1,
-                                                          prfCache := ((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2)) } m') =
-                                                  (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                    (match (dst.stBase.respSessions.map (assembleResp dst.hmeta ((tag, dk) :: pm) rm)).find? fun r => pKeys == r.pKeys with
-                                                     | none => sampleDRKey96 | some r => pure r.drKeyRand) >>= fun drk =>
-                                                      contRich (.initUnfreshResp dk hdr)
-                                                        { dst.stBase with
-                                                          secb := secb,
-                                                          sessions := { sess with drKeyReal := lookupKey ((tag, dk) :: pm) tag, drKeyRand := drk } ::
-                                                            dst.stBase.sessions.map (assembleInit dst.hmeta ((tag, dk) :: pm) rm),
-                                                          respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta ((tag, dk) :: pm) rm),
-                                                          sendCnt := dst.stBase.sendCnt + 1,
-                                                          prfCache := ((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2)) } m') := by
-                                                refine bind_congr fun rm => ?_
-                                                rw [lookupKey_cons_self,
-                                                  map_assembleInit_cons_prf dst.hmeta tag dk pm rm dst.stBase.sessions hNoTI,
-                                                  map_assembleResp_cons_prf dst.hmeta tag dk pm rm dst.stBase.respSessions hNoTR]
-                                              rw [hConsEq]
-                                              exact hRandComm ((tag, dk) :: dst.knownLeak)
-                                                (fun p hp => by
-                                                  rcases List.mem_cons.mp hp with rfl | hOld
-                                                  · exact ⟨hTagIn', Or.inr ⟨rfl, hUnf⟩⟩
-                                                  · exact ⟨hTagsSub p.1 (hInv.leakWf p hOld).1, Or.inl hOld⟩)
-                                                ((tag, dk) :: pm) (.initUnfreshResp dk hdr)
-                                                (by simp [hFH, lookupKey_cons_self])
-                                                (fun s hs rm => by unfold assembleInit Hop4Meta.findInitTag; simp [m', beq_false_of_ne (hSidNotIn s hs)])
-                                            refine (evalDistEq_bind_right_of_mem_support _ hInner).trans ?_
-                                            refine (evalDistEq_bind_bind_swap (fillList (prfKnown secb dst) dst.prfTags) sampleDRKey96 _).trans ?_
-                                            simp only [bind_assoc, pure_bind]; rfl
-                                          refine hSwap1.trans ?_
-                                          refine evalDistEq_bind_right_of_mem_support sampleDRKey96 fun dk _ => ?_
-                                          refine ((fillList_cons_known (prfKnown secb dst) tag dk dst.prfTags hTNm).symm.bind_left _).trans ?_
-                                          let dst' := { dst with
-                                            stBase := st', hmeta := m', prfTags := prfTags',
-                                            randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }
-                                          have hInv' : DefInv P M_send dst' :=
-                                            hStepRichEval ((tag, dk) :: dst.knownLeak) fun p hp => by
-                                              rcases List.mem_cons.mp hp with rfl | hOld
-                                              · exact ⟨hTagIn', Or.inr ⟨rfl, hUnf⟩⟩
-                                              · exact ⟨hTagsSub p.1 (hInv.leakWf p hOld).1, Or.inl hOld⟩
-                                          have hEqF : (fillList ((tag, dk) :: prfKnown secb dst) (tag :: dst.prfTags) >>= fun pm' =>
-                                              fillList (randKnown secb dst') randKeys' >>= fun rm' =>
-                                                contRich (.initUnfreshResp dk hdr) (assembleState secb pm' rm' dst').1 m') =
-                                              (fill secb dst' >>= fun (st0, m0) => contRich (.initUnfreshResp dk hdr) st0 m0) := by
-                                            unfold fill; rw [hConsKnown dk]; simp only [dst', prfTags', hInT, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]; rfl
-                                          rw [hEqF]
-                                          simpa only [dst', prfTags', hInT, Bool.false_eq_true, ↓reduceIte] using hCont (.initUnfreshResp dk hdr) dst' hD' hInv'
+                                  dsimp only; simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
+                                  exact evalDistEq_fill_prfSlot_leak hInv tag st' m' randKeys'
+                                    (fun dk => .initUnfreshResp dk hdr) hD' hCont bodyInit
+                                    (fun _ => by
+                                      rw [List.find?_eq_none]
+                                      rintro ⟨pt, pdk⟩ hp; simp only [beq_iff_eq]; intro hEq; subst hEq
+                                      have hTInfo := (hInv.testRealWf (tag, pdk) hp).2
+                                      have hD'' := hD'; unfold isDeadRich at hD''
+                                      simp only [Bool.or_eq_false_iff, List.any_eq_false] at hD''
+                                      rcases hTInfo with ⟨sT, hsT, _, hTagST⟩ | ⟨rT, hrT, hTestRT, hTagRT⟩
+                                      · have hInv0 := hStepRichEval dst.knownLeak fun p hp => ⟨hTagsSub p.1 (hInv.leakWf p hp).1, Or.inl hp⟩
+                                        obtain ⟨pm0, rm0, _, _, hR'⟩ := hInv0.baseRich
+                                        have hTagST' : m'.findInitTag sT.sid = some tag := by
+                                          unfold Hop4Meta.findInitTag; simp [m', beq_false_of_ne (hSidNotIn sT hsT)]; exact hTagST
+                                        have hTagSess' : m'.findInitTag sid = some tag := by
+                                          unfold Hop4Meta.findInitTag; simp [m']
+                                        have hEqS := init_tag_inj hR' hNoDh2'
+                                          (List.mem_cons_of_mem _ (List.mem_map_of_mem hsT)) List.mem_cons_self hTagST' hTagSess'
+                                        exact hSidNotIn sT hsT (congrArg ActiveInitSess.sid hEqS).symm
+                                      · have hKill := Bool.eq_false_iff.mpr (hD''.2 rT hrT)
+                                        simp only [hTestRT, Bool.true_and, Bool.or_eq_false_iff, List.any_eq_false] at hKill
+                                        have hK2 := Bool.eq_false_iff.mpr (hKill.2 sess List.mem_cons_self)
+                                        have hRespT : m'.findRespTag rT.sid = dst.hmeta.findRespTag rT.sid := rfl
+                                        rw [hRespT, hTagRT] at hK2
+                                        simp [m', Hop4Meta.findInitTag, sess, hUnf] at hK2)
+                                    (fun kl' hSub => hStepRichEval kl' fun p hp => by
+                                      rcases hSub p hp with hOld | hEq
+                                      · exact ⟨hTagsSub p.1 (hInv.leakWf p hOld).1, Or.inl hOld⟩
+                                      · exact ⟨hEq ▸ hTagIn', Or.inr ⟨hEq.symm, hUnf⟩⟩)
+                                    (fun hTNm pm rm dk => hConsInit hTNm pm rm dk (.initUnfreshResp dk hdr))
+                                    (fun kl' pm' dk hDk => hInitRandComm kemCt (some tag) default prfTags' kl' pm' dk
+                                      (.initUnfreshResp dk hdr) hDk hD')
   -- Helper for `acceptOPK` / `acceptNoOPK`
   have hAccStep : ∀ (isOpk : Bool) (sid : SessionId S) (kB : Fin S.N_id) (jB : Fin S.N_recv)
       (ol : Nat) (hdr : HandshakeHdr),
@@ -3432,7 +3230,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                   cases hT : tag? <;> simp [hT] at hDkMatch <;> simp [respEntry, hDkMatch]
                                 rw [hL]
                                 exact (fillList_cons_fresh (randKnown secb dst) pKeys dst.randKeys
-                                  (hRandNotKnown pKeys hPKNm)).symm.bind_left _
+                                  (randKnown_find?_eq_none_of_not_mem hInv hPKNm)).symm.bind_left _
                           -- Split on `activeFirstSlot bEntry.revSlots hdr.kemCt`!
                           cases hFirst : activeFirstSlot bEntry.revSlots hdr.kemCt with
                           | none =>
@@ -3458,9 +3256,9 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                   cases hD' : isDeadRich st' m' with
                                   | true =>
                                       rw [hDeadDef _ dst' hD']
-                                      refine (evalDistEq_bind_right_of_mem_support _ fun pm _ =>
-                                        (evalDistEq_bind_right_of_mem_support _ fun rm _ =>
-                                          (evalDistEq_bind_right_of_mem_support _ fun drk _ => by
+                                      refine evalDistEq_bind_const_of_mem _ _ _ fun pm _ =>
+                                        evalDistEq_bind_const_of_mem _ _ _ fun rm _ =>
+                                          evalDistEq_bind_const_of_mem _ _ _ fun drk _ => by
                                             rw [hDeadRich _ _ _ (by
                                               have hEqD : isDeadRich { dst.stBase with
                                                   secb := secb, opkEntries := opks',
@@ -3473,8 +3271,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                                   prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } m' = isDeadRich st' m' := by
                                                 simp only [isDeadRich, st', respEntry, List.any_cons, List.any_map,
                                                   Function.comp_def, assembleInit, assembleResp]
-                                              rw [hEqD]; exact hD')]).trans (evalDistEq_bind_const _ _)).trans
-                                          (evalDistEq_bind_const _ _)).trans (evalDistEq_bind_const _ _)
+                                              rw [hEqD]; exact hD')]
                                   | false =>
                                       have hInv' : DefInv P M_send dst' := {
                                         rich := hMkRich dst' hInv.prfTagsNd hInv.initTagsIn
@@ -3498,8 +3295,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                                 erw [hO]
                                                 simp only [eq_false hDhOk, ↓reduceIte, hFirst, hDec,
                                                   StateT.run_bind, StateT.run_lift, StateT.run_get, StateT.run_set,
-                                                  StateT.run_pure, bind_assoc, pure_bind,
-                                                  mem_support_bind_iff, mem_support_pure_iff]
+                                                  StateT.run_pure, bind_assoc, pure_bind, mem_support_bind_iff, mem_support_pure_iff]
                                                 have hStEq : ({ dst.stBase with
                                                     secb := false, opkEntries := opks',
                                                     sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm0 rm0),
@@ -3514,8 +3310,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                                     Hop4Meta.findRespTag, List.find?_cons, beq_self_eq_true, Option.bind_some]
                                                   rw [map_assembleResp_cons_meta pm0 rm0 dst.stBase.respSessions hSidNotIn]
                                                 rw [find?_map_assembleInit_pKeys, hFS]
-                                                simp only [Option.map_some, assembleInit, hSHitPK,
-                                                  mem_support_pure_iff]
+                                                simp only [Option.map_some, assembleInit, hSHitPK, mem_support_pure_iff]
                                                 simp only [assembleState] at hStEq
                                                 exact ⟨lookupKey rm0 pKeys, rfl, by rw [← hStEq]; rfl⟩
                                             | none =>
@@ -3536,8 +3331,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                                 erw [hO]
                                                 simp only [eq_false hDhOk, ↓reduceIte, hFirst, hDec,
                                                   StateT.run_bind, StateT.run_lift, StateT.run_get, StateT.run_set,
-                                                  StateT.run_pure, bind_assoc, pure_bind,
-                                                  mem_support_bind_iff, mem_support_pure_iff]
+                                                  StateT.run_pure, bind_assoc, pure_bind, mem_support_bind_iff, mem_support_pure_iff]
                                                 have hStEq : ({ dst.stBase with
                                                     secb := false, opkEntries := opks',
                                                     sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm0 rm0),
@@ -3554,20 +3348,10 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                                     map_assembleInit_cons_rand dst.hmeta pKeys drk pm0 rm0 dst.stBase.sessions hNoI,
                                                     map_assembleResp_cons_rand dst.hmeta pKeys drk pm0 rm0 dst.stBase.respSessions hNoR]
                                                 rw [find?_map_assembleInit_pKeys, hFS]
-                                                simp only [Option.map_none]
-                                                simp only [assembleState] at hStEq
+                                                simp only [Option.map_none]; simp only [assembleState] at hStEq
                                                 exact ⟨drk, hdrk, by rw [← hStEq]; rfl⟩),
                                         prfTagsNd := hInv.prfTagsNd,
-                                        randKeysNd := by
-                                          dsimp only [dst', randKeys']
-                                          cases hIn : dst.randKeys.any (· == pKeys) with
-                                          | true => simp [hInv.randKeysNd]
-                                          | false =>
-                                              simp only [Bool.false_eq_true, ↓reduceIte, List.nodup_cons]
-                                              refine ⟨fun hM => ?_, hInv.randKeysNd⟩
-                                              have hA : (dst.randKeys.any (· == pKeys)) = true :=
-                                                List.any_eq_true.mpr ⟨pKeys, hM, beq_self_eq_true pKeys⟩
-                                              rw [hIn] at hA; exact Bool.noConfusion hA,
+                                        randKeysNd := nodup_insertIfAbsent hInv.randKeysNd pKeys,
                                         initTagsIn := hInv.initTagsIn,
                                         respTagsIn := fun r hr t ht => by
                                           rcases List.mem_cons.mp hr with rfl | hrOld
@@ -3575,45 +3359,16 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                           · have hEq : m'.findRespTag r.sid = dst.hmeta.findRespTag r.sid := by
                                               unfold Hop4Meta.findRespTag; simp [m', beq_false_of_ne (hSidNotIn r hrOld)]
                                             exact hInv.respTagsIn r hrOld t (hEq.symm.trans ht),
-                                        randKeysMem := fun pk => by
-                                          dsimp only [dst', st', randKeys']
-                                          cases hIn : dst.randKeys.any (· == pKeys) with
-                                          | true =>
-                                              have hPKM : pKeys ∈ dst.randKeys := by
-                                                rcases List.any_eq_true.mp hIn with ⟨x, hx, hEq⟩; exact (beq_iff_eq.mp hEq) ▸ hx
-                                              simp only [↓reduceIte, hInv.randKeysMem]
-                                              constructor
-                                              · rintro (hS | ⟨r, hr, h⟩)
-                                                · exact Or.inl hS
-                                                · exact Or.inr ⟨r, List.mem_cons_of_mem _ hr, h⟩
-                                              · rintro (hS | ⟨r, hr, h⟩)
-                                                · exact Or.inl hS
-                                                · rcases List.mem_cons.mp hr with rfl | hr'
-                                                  · exact (hInv.randKeysMem pk).mp (h ▸ hPKM)
-                                                  · exact Or.inr ⟨r, hr', h⟩
-                                          | false =>
-                                              simp only [Bool.false_eq_true, ↓reduceIte, List.mem_cons, hInv.randKeysMem]
-                                              constructor
-                                              · rintro (rfl | hS | ⟨r, hr, h⟩)
-                                                · exact Or.inr ⟨respEntry, Or.inl rfl, rfl⟩
-                                                · exact Or.inl hS
-                                                · exact Or.inr ⟨r, Or.inr hr, h⟩
-                                              · rintro (hS | ⟨r, hr, h⟩)
-                                                · exact Or.inr (Or.inl hS)
-                                                · rcases hr with rfl | hr'
-                                                  · exact Or.inl h.symm
-                                                  · exact Or.inr (Or.inr ⟨r, hr', h⟩),
+                                        randKeysMem := randKeysMem_cons_resp hInv.randKeysMem respEntry,
                                         leakWf := fun p hp => by
-                                          obtain ⟨h1, h2⟩ := hInv.leakWf p hp
-                                          refine ⟨h1, ?_⟩
+                                          obtain ⟨h1, h2⟩ := hInv.leakWf p hp; refine ⟨h1, ?_⟩
                                           rcases h2 with hS | ⟨r, hr, hT, hB⟩
                                           · exact Or.inl hS
                                           · right; exact ⟨r, List.mem_cons_of_mem _ hr, by
                                               dsimp only [dst', m']; unfold Hop4Meta.findRespTag
                                               simp [beq_false_of_ne (hSidNotIn r hr)]; exact hT, hB⟩,
                                         testRealWf := fun p hp => by
-                                          obtain ⟨h1, h2⟩ := hInv.testRealWf p hp
-                                          refine ⟨h1, ?_⟩
+                                          obtain ⟨h1, h2⟩ := hInv.testRealWf p hp; refine ⟨h1, ?_⟩
                                           rcases h2 with hS | ⟨r, hr, hTe, hT⟩
                                           · exact Or.inl hS
                                           · right; exact ⟨r, List.mem_cons_of_mem _ hr, hTe, by
@@ -3668,94 +3423,35 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                         recvCnt := dst.stBase.recvCnt + 1, prfCache := cache' } m' =
                                         isDeadRich st' m' := fun pm rm dk drk cache' => by
                                     unfold isDeadRich
-                                    simp only [List.any_cons, List.any_map, Function.comp_def,
-                                      assembleInit, assembleResp]
+                                    simp only [List.any_cons, List.any_map, Function.comp_def, assembleInit, assembleResp]
                                     rfl
-                                  have hRichEvalM : ∀ (st0 : ActiveCoreState S) (t0 : ActiveTag)
-                                      (res : DRKey × List ActivePrfEntry) (m0 : Hop4Meta S),
-                                      (res, m0) ∈ support ((richEvalSlot st0 t0).run dst.hmeta) →
-                                      m0 = dst.hmeta := by
-                                    intro st0 t0 res m0 hmem
-                                    unfold richEvalSlot at hmem
-                                    cases hFC : activeFindPrfCache st0.prfCache t0.1.1 t0.1.2 t0.2 with
-                                    | some _ =>
-                                        simp only [hFC, StateT.run_pure, mem_support_pure_iff, Prod.mk.injEq] at hmem
-                                        exact hmem.2
-                                    | none =>
-                                        simp only [hFC, StateT.run_bind, StateT.run_lift, StateT.run_pure,
-                                          bind_assoc, pure_bind, mem_support_bind_iff, mem_support_pure_iff,
-                                          Prod.mk.injEq] at hmem
-                                        rcases hmem with ⟨_, _, _, rfl⟩
-                                        rfl
-                                  let dst' : ActiveDefState S :=
-                                    { dst with stBase := st', hmeta := m', prfTags := prfTags', randKeys := randKeys' }
-                                  have hKillL : ∀ (respF : DRKey → KeyIndResponse),
-                                      (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                        fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                          (richEvalSlot { dst.stBase with
-                                              secb := secb,
-                                              sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                              respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                              prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta >>=
-                                            fun ((dk, cache'), m0) =>
-                                              (match (dst.stBase.sessions.map (assembleInit dst.hmeta pm rm)).find? fun s => s.pKeys == pKeys with
-                                               | none => sampleDRKey96 | some s => pure s.drKeyRand) >>= fun drk =>
-                                                contRich (respF dk)
-                                                  { dst.stBase with
-                                                    secb := secb, opkEntries := opks',
-                                                    sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                    respSessions := { respEntry with drKeyReal := dk, drKeyRand := drk } ::
-                                                      dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                    usedRecvOPK := uOpk', usedRecvNoOPK := uNoOpk',
-                                                    seenTriples := triple' :: dst.stBase.seenTriples,
-                                                    recvCnt := dst.stBase.recvCnt + 1, prfCache := cache' }
-                                                  { m0 with respMeta := (sid, some tag) :: m0.respMeta }) =ᵈ
-                                        (pure none : ProbComp (Option Bool)) := fun respF =>
-                                    (evalDistEq_bind_right_of_mem_support _ fun pm _ =>
-                                      (evalDistEq_bind_right_of_mem_support _ fun rm _ =>
-                                        (evalDistEq_bind_right_of_mem_support _ fun ((dk, cache'), m0) hm0 =>
-                                          (evalDistEq_bind_right_of_mem_support _ fun drk _ => by
-                                            have hM0 := hRichEvalM _ _ _ _ hm0
-                                            subst hM0
-                                            rw [hDeadRich _ _ _ ((hEqDead pm rm dk drk cache').trans hD')]).trans
-                                            (evalDistEq_bind_const _ _)).trans
-                                          (evalDistEq_bind_const _ _)).trans
-                                        (evalDistEq_bind_const _ _)).trans (evalDistEq_bind_const _ _)
                                   simp only [StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_lift,
                                     StateT.run_pure, bind_assoc, pure_bind]
-                                  have hR : ((if senderHon = true then pure (KeyIndResponse.acceptFreshResp, dst')
-                                        else if isDeadRich st' m' = true then pure (KeyIndResponse.drKeyResp default, dst')
-                                        else match dst.knownLeak.find? fun p => p.1 == tag with
-                                          | some (_, dk) => pure (KeyIndResponse.drKeyResp dk, dst')
-                                          | none => sampleDRKey96 >>= fun dk =>
-                                              pure (KeyIndResponse.drKeyResp dk,
-                                                { dst' with knownLeak := (tag, dk) :: dst.knownLeak })) >>=
-                                      fun x => contDef x.1 x.2) = (pure none : ProbComp (Option Bool)) := by
-                                    rcases Bool.eq_false_or_eq_true senderHon with hSH | hSH
-                                    · simp only [hSH, ↓reduceIte, pure_bind]
-                                      exact hDeadDef _ dst' hD'
-                                    · simp only [hSH, Bool.false_eq_true, hD', ↓reduceIte, pure_bind]
-                                      exact hDeadDef _ dst' hD'
-                                  exact (hKillL (fun dk => if senderHon then .acceptFreshResp else .drKeyResp dk)).trans
-                                    (hR.symm ▸ EvalDistEq.refl _)
+                                  refine (evalDistEq_bind_const_of_mem _ _ _ fun pm _ =>
+                                    evalDistEq_bind_const_of_mem _ _ _ fun rm _ =>
+                                      evalDistEq_bind_const_of_mem _ _ _ fun ((dk, cache'), m0) hm0 =>
+                                        evalDistEq_bind_const_of_mem _ _ _ fun drk _ => by
+                                          rw [richEvalSlot_meta_eq _ _ hm0,
+                                            hDeadRich _ _ _ ((hEqDead pm rm dk drk cache').trans hD')]).trans ?_
+                                  cases hSH : senderHon with
+                                  | true =>
+                                      dsimp only [senderHon] at hSH
+                                      have hD'T : isDeadRich st' m' = true := hD'
+                                      simp only [st', respEntry, opks', uOpk', uNoOpk', triple', pKeys, opkP8?,
+                                        m', tag, dh1, dh2, dh3, dh4?, senderHon, hSH] at hD'T
+                                      simp only [hSH, ↓reduceIte, pure_bind]
+                                      rw [hDeadDef _ _ hD'T]
+                                  | false =>
+                                      dsimp only [senderHon] at hSH
+                                      have hD'T : isDeadRich st' m' = true := hD'
+                                      simp only [st', respEntry, opks', uOpk', uNoOpk', triple', pKeys, opkP8?,
+                                        m', tag, dh1, dh2, dh3, dh4?, senderHon, hSH] at hD'T
+                                      simp only [hSH, Bool.false_eq_true, hD'T, ↓reduceIte, pure_bind]
+                                      rw [hDeadDef _ _ hD'T]
                               | false =>
-                                  have hTagsNd' : prfTags'.Nodup := by
-                                    dsimp only [prfTags']
-                                    cases hIn : dst.prfTags.any (· == tag) with
-                                    | true => simp [hInv.prfTagsNd]
-                                    | false =>
-                                        simp only [Bool.false_eq_true, ↓reduceIte, List.nodup_cons]
-                                        refine ⟨fun hM => ?_, hInv.prfTagsNd⟩
-                                        have hA : (dst.prfTags.any (· == tag)) = true :=
-                                          List.any_eq_true.mpr ⟨tag, hM, beq_self_eq_true tag⟩
-                                        rw [hIn] at hA; cases hA
-                                  have hTagsSub : ∀ t, t ∈ dst.prfTags → t ∈ prfTags' := fun t ht => by
-                                    dsimp only [prfTags']; split_ifs <;> simp [ht]
-                                  have hTagIn' : tag ∈ prfTags' := by
-                                    dsimp only [prfTags']
-                                    cases hIn : dst.prfTags.any (· == tag) with
-                                    | true => rcases List.any_eq_true.mp hIn with ⟨x, hx, hEq⟩; exact (beq_iff_eq.mp hEq) ▸ hx
-                                    | false => simp
+                                  have hTagsNd' : prfTags'.Nodup := nodup_insertIfAbsent hInv.prfTagsNd tag
+                                  have hTagsSub : ∀ t, t ∈ dst.prfTags → t ∈ prfTags' := fun _ => mem_insertIfAbsent_of_mem
+                                  have hTagIn' : tag ∈ prfTags' := mem_insertIfAbsent_self dst.prfTags tag
                                   have hMkAccInv :
                                       ∀ (knownLeak' : List (ActiveTag × DRKey)),
                                         (∀ p ∈ knownLeak', p.1 ∈ prfTags' ∧
@@ -3776,51 +3472,8 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                               (assembleState false pm0 rm0 dst).1).run dst.hmeta) := by
                                       intro pm0 rm0 hpm0 hrm0
                                       have hInitM : ∀ pm rm, assembleInit m' pm rm = assembleInit dst.hmeta pm rm := fun _ _ => rfl
-                                      have hPm' : ∃ dk0 pm', pm'.map Prod.fst = prfTags' ∧
-                                          dk0 = lookupKey pm' tag ∧
-                                          ((dk0, pm'.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta) ∈
-                                            support ((richEvalSlot (assembleState false pm0 rm0 dst).1 tag).run dst.hmeta) ∧
-                                          (∀ s ∈ dst.stBase.sessions, assembleInit dst.hmeta pm' rm0 s = assembleInit dst.hmeta pm0 rm0 s) ∧
-                                          (∀ r ∈ dst.stBase.respSessions, assembleResp dst.hmeta pm' rm0 r = assembleResp dst.hmeta pm0 rm0 r) := by
-                                        cases hInT : dst.prfTags.any (· == tag) with
-                                        | true =>
-                                            have hTM : tag ∈ dst.prfTags := by
-                                              rcases List.any_eq_true.mp hInT with ⟨x, hx, hEq⟩; exact (beq_iff_eq.mp hEq) ▸ hx
-                                            refine ⟨lookupKey pm0 tag, pm0, by simp [prfTags', hInT, fillList_keys hpm0], rfl, ?_,
-                                              fun _ _ => rfl, fun _ _ => rfl⟩
-                                            unfold richEvalSlot
-                                            simp only [assembleState]
-                                            rw [activeFindPrfCache_of_fillList_mem hpm0 hTM]; simp
-                                        | false =>
-                                            have hTNm : tag ∉ dst.prfTags := fun hM => by
-                                              have hA : (dst.prfTags.any (· == tag)) = true :=
-                                                List.any_eq_true.mpr ⟨tag, hM, beq_self_eq_true tag⟩
-                                              rw [hInT] at hA; cases hA
-                                            obtain ⟨dk0, hdk0⟩ := support_sampleDRKey96_nonempty
-                                            refine ⟨dk0, (tag, dk0) :: pm0, by simp [prfTags', hInT, fillList_keys hpm0],
-                                              (lookupKey_cons_self pm0 tag dk0).symm, ?_,
-                                              fun s hs => by
-                                                unfold assembleInit
-                                                cases hF : dst.hmeta.findInitTag s.sid with
-                                                | none => rfl
-                                                | some t0 =>
-                                                    have hNe : tag ≠ t0 := fun h => hTNm (h ▸ hInv.initTagsIn s hs t0 hF)
-                                                    simp [lookupKey_cons_ne pm0 dk0 hNe],
-                                              fun r hr => by
-                                                unfold assembleResp
-                                                cases hF : dst.hmeta.findRespTag r.sid with
-                                                | none => rfl
-                                                | some t0 =>
-                                                    have hNe : tag ≠ t0 := fun h => hTNm (h ▸ hInv.respTagsIn r hr t0 hF)
-                                                    simp [lookupKey_cons_ne pm0 dk0 hNe]⟩
-                                            unfold richEvalSlot
-                                            simp only [assembleState]
-                                            rw [activeFindPrfCache_of_fillList_not_mem hpm0 hTNm]
-                                            simp only [StateT.run_bind, StateT.run_lift, StateT.run_pure,
-                                              bind_assoc, pure_bind,
-                                              mem_support_bind_iff, mem_support_pure_iff]
-                                            exact ⟨dk0, hdk0, rfl⟩
-                                      rcases hPm' with ⟨dk0, pm', hK', hDk0, hRichSl, hOldI, hOldR⟩
+                                      obtain ⟨dk0, pm', hK', hDk0, hRichSl, hOldI, hOldR⟩ :=
+                                        richEvalSlot_support_witness hInv tag hpm0
                                       cases hFS : dst.stBase.sessions.find? fun s => s.pKeys == pKeys with
                                       | some sHit =>
                                           have hSHitPK : sHit.pKeys = pKeys := by simpa using List.find?_some hFS
@@ -3829,16 +3482,9 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                           simp only [assembleState, eq_false hHdrUsed, eq_false hKosk,
                                             eq_false hRepNeg, eq_false hCan, ↓reduceIte, hFK, hFB]
                                           erw [hO]
-                                          simp only [eq_false hDhOk, ↓reduceIte, hFirst,
-                                            StateT.run_bind, StateT.run_lift, StateT.run_get, StateT.run_set,
-                                            StateT.run_pure, bind_assoc, pure_bind,
+                                          simp only [eq_false hDhOk, ↓reduceIte, hFirst, StateT.run_bind, StateT.run_lift,
+                                            StateT.run_get, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind,
                                             mem_support_bind_iff, mem_support_pure_iff]
-                                          have hMI : dst.stBase.sessions.map (assembleInit dst.hmeta pm' rm0) =
-                                              dst.stBase.sessions.map (assembleInit dst.hmeta pm0 rm0) :=
-                                            List.map_congr_left fun s hs => hOldI s hs
-                                          have hMR : dst.stBase.respSessions.map (assembleResp dst.hmeta pm' rm0) =
-                                              dst.stBase.respSessions.map (assembleResp dst.hmeta pm0 rm0) :=
-                                            List.map_congr_left fun r hr => hOldR r hr
                                           have hStEq : ({ dst.stBase with
                                               secb := false, opkEntries := opks',
                                               sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm0 rm0),
@@ -3851,12 +3497,13 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                               (assembleState false pm' rm0 dst').1 := by
                                             simp only [assembleState, dst', st', hInitM, m', respEntry, List.map_cons, assembleResp,
                                               Hop4Meta.findRespTag, List.find?_cons, beq_self_eq_true, Option.bind_some, hDk0]
-                                            rw [map_assembleResp_cons_meta pm' rm0 dst.stBase.respSessions hSidNotIn, hMI, hMR]
+                                            rw [map_assembleResp_cons_meta pm' rm0 dst.stBase.respSessions hSidNotIn,
+                                              List.map_congr_left fun s hs => hOldI s hs,
+                                              List.map_congr_left fun r hr => hOldR r hr]
                                           refine ⟨((dk0, pm'.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta),
                                             by simpa only [assembleState, tag, dh1, dh2, dh3, dh4?] using hRichSl, ?_⟩
                                           rw [find?_map_assembleInit_pKeys, hFS]
-                                          simp only [Option.map_some, assembleInit, hSHitPK,
-                                            mem_support_pure_iff]
+                                          simp only [Option.map_some, assembleInit, hSHitPK, mem_support_pure_iff]
                                           simp only [assembleState] at hStEq
                                           exact ⟨lookupKey rm0 pKeys, rfl, by rw [← hStEq]; rfl⟩
                                       | none =>
@@ -3874,16 +3521,9 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                           simp only [assembleState, eq_false hHdrUsed, eq_false hKosk,
                                             eq_false hRepNeg, eq_false hCan, ↓reduceIte, hFK, hFB]
                                           erw [hO]
-                                          simp only [eq_false hDhOk, ↓reduceIte, hFirst,
-                                            StateT.run_bind, StateT.run_lift, StateT.run_get, StateT.run_set,
-                                            StateT.run_pure, bind_assoc, pure_bind,
+                                          simp only [eq_false hDhOk, ↓reduceIte, hFirst, StateT.run_bind, StateT.run_lift,
+                                            StateT.run_get, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind,
                                             mem_support_bind_iff, mem_support_pure_iff]
-                                          have hMI : dst.stBase.sessions.map (assembleInit dst.hmeta pm' rm0) =
-                                              dst.stBase.sessions.map (assembleInit dst.hmeta pm0 rm0) :=
-                                            List.map_congr_left fun s hs => hOldI s hs
-                                          have hMR : dst.stBase.respSessions.map (assembleResp dst.hmeta pm' rm0) =
-                                              dst.stBase.respSessions.map (assembleResp dst.hmeta pm0 rm0) :=
-                                            List.map_congr_left fun r hr => hOldR r hr
                                           have hStEq : ({ dst.stBase with
                                               secb := false, opkEntries := opks',
                                               sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm0 rm0),
@@ -3900,12 +3540,12 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                             rw [map_assembleResp_cons_meta pm' ((pKeys, drk) :: rm0) dst.stBase.respSessions hSidNotIn,
                                               map_assembleInit_cons_rand dst.hmeta pKeys drk pm' rm0 dst.stBase.sessions hNoI,
                                               map_assembleResp_cons_rand dst.hmeta pKeys drk pm' rm0 dst.stBase.respSessions hNoR,
-                                              hMI, hMR]
+                                              List.map_congr_left fun s hs => hOldI s hs,
+                                              List.map_congr_left fun r hr => hOldR r hr]
                                           refine ⟨((dk0, pm'.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta),
                                             by simpa only [assembleState, tag, dh1, dh2, dh3, dh4?] using hRichSl, ?_⟩
                                           rw [find?_map_assembleInit_pKeys, hFS]
-                                          simp only [Option.map_none]
-                                          simp only [assembleState] at hStEq
+                                          simp only [Option.map_none]; simp only [assembleState] at hStEq
                                           exact ⟨drk, hdrk, by rw [← hStEq]; rfl⟩
                                     exact {
                                       rich := hMkRich dst' hTagsNd'
@@ -3922,16 +3562,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                           obtain ⟨pm1, rm1, hK1, r0, hSt1⟩ := hBaseSt pm0 rm0 hpm0 hrm0
                                           exact ⟨pm0, rm0, pm1, rm1, hpm0, hrm0, hK1, r0, hSt1⟩),
                                       prfTagsNd := hTagsNd',
-                                      randKeysNd := by
-                                        dsimp only [dst', randKeys']
-                                        cases hIn : dst.randKeys.any (· == pKeys) with
-                                        | true => simp [hInv.randKeysNd]
-                                        | false =>
-                                            simp only [Bool.false_eq_true, ↓reduceIte, List.nodup_cons]
-                                            refine ⟨fun hM => ?_, hInv.randKeysNd⟩
-                                            have hA : (dst.randKeys.any (· == pKeys)) = true :=
-                                              List.any_eq_true.mpr ⟨pKeys, hM, beq_self_eq_true pKeys⟩
-                                            rw [hIn] at hA; exact Bool.noConfusion hA,
+                                      randKeysNd := nodup_insertIfAbsent hInv.randKeysNd pKeys,
                                       initTagsIn := fun s hs t ht => hTagsSub t (hInv.initTagsIn s hs t ht),
                                       respTagsIn := fun r hr t ht => by
                                         rcases List.mem_cons.mp hr with rfl | hrOld
@@ -3940,37 +3571,9 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                         · have hEq : m'.findRespTag r.sid = dst.hmeta.findRespTag r.sid := by
                                             unfold Hop4Meta.findRespTag; simp [m', beq_false_of_ne (hSidNotIn r hrOld)]
                                           exact hTagsSub t (hInv.respTagsIn r hrOld t (hEq.symm.trans ht)),
-                                      randKeysMem := fun pk => by
-                                        dsimp only [dst', st', randKeys']
-                                        cases hIn : dst.randKeys.any (· == pKeys) with
-                                        | true =>
-                                            have hPKM : pKeys ∈ dst.randKeys := by
-                                              rcases List.any_eq_true.mp hIn with ⟨x, hx, hEq⟩; exact (beq_iff_eq.mp hEq) ▸ hx
-                                            simp only [↓reduceIte, hInv.randKeysMem]
-                                            constructor
-                                            · rintro (hS | ⟨r, hr, h⟩)
-                                              · exact Or.inl hS
-                                              · exact Or.inr ⟨r, List.mem_cons_of_mem _ hr, h⟩
-                                            · rintro (hS | ⟨r, hr, h⟩)
-                                              · exact Or.inl hS
-                                              · rcases List.mem_cons.mp hr with rfl | hr'
-                                                · exact (hInv.randKeysMem pk).mp (h ▸ hPKM)
-                                                · exact Or.inr ⟨r, hr', h⟩
-                                        | false =>
-                                            simp only [Bool.false_eq_true, ↓reduceIte, List.mem_cons, hInv.randKeysMem]
-                                            constructor
-                                            · rintro (rfl | hS | ⟨r, hr, h⟩)
-                                              · exact Or.inr ⟨respEntry, Or.inl rfl, rfl⟩
-                                              · exact Or.inl hS
-                                              · exact Or.inr ⟨r, Or.inr hr, h⟩
-                                            · rintro (hS | ⟨r, hr, h⟩)
-                                              · exact Or.inr (Or.inl hS)
-                                              · rcases hr with rfl | hr'
-                                                · exact Or.inl h.symm
-                                                · exact Or.inr (Or.inr ⟨r, hr', h⟩),
+                                      randKeysMem := randKeysMem_cons_resp hInv.randKeysMem respEntry,
                                       leakWf := fun p hp => by
-                                        obtain ⟨h1, h2⟩ := hLeakWf' p hp
-                                        refine ⟨h1, ?_⟩
+                                        obtain ⟨h1, h2⟩ := hLeakWf' p hp; refine ⟨h1, ?_⟩
                                         rcases h2 with hOld | ⟨hTEq, hShF⟩
                                         · rcases (hInv.leakWf p hOld).2 with hS | ⟨r, hr, hT, hB⟩
                                           · exact Or.inl hS
@@ -3981,8 +3584,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                             dsimp only [dst', m']; unfold Hop4Meta.findRespTag
                                             simp [respEntry, hTEq], Or.inr hShF⟩,
                                       testRealWf := fun p hp => by
-                                        obtain ⟨h1, h2⟩ := hInv.testRealWf p hp
-                                        refine ⟨hTagsSub p.1 h1, ?_⟩
+                                        obtain ⟨h1, h2⟩ := hInv.testRealWf p hp; refine ⟨hTagsSub p.1 h1, ?_⟩
                                         rcases h2 with hS | ⟨r, hr, hTe, hT⟩
                                         · exact Or.inl hS
                                         · right; exact ⟨r, List.mem_cons_of_mem _ hr, hTe, by
@@ -3999,477 +3601,92 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                           exact ⟨t, dk, by
                                             dsimp only [dst', m']; unfold Hop4Meta.findRespTag
                                             simp [beq_false_of_ne (hSidNotIn r hrOld)]; exact hT, h1, h2⟩⟩ }
-                                  -- Branch on `senderHon` (`true` = no leak, `false` = leak via `.drKeyResp dk`)
+                                  -- Branch on `senderHon` using shared `evalDistEq_fill_prfSlot_*`!
+                                  let bodyAcc : List (ActiveTag × DRKey) → List (ActivePKeys × DRKey) → DRKey →
+                                      List ActivePrfEntry → Hop4Meta S → KeyIndResponse → ProbComp (Option Bool) :=
+                                    fun pm rm dk cache' m0 resp =>
+                                      (match (dst.stBase.sessions.map (assembleInit dst.hmeta pm rm)).find? fun s => s.pKeys == pKeys with
+                                       | none => sampleDRKey96 | some s => pure s.drKeyRand) >>= fun drk =>
+                                        contRich resp
+                                          { dst.stBase with
+                                            secb := secb, opkEntries := opks',
+                                            sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
+                                            respSessions := { respEntry with drKeyReal := dk, drKeyRand := drk } ::
+                                              dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
+                                            usedRecvOPK := uOpk', usedRecvNoOPK := uNoOpk',
+                                            seenTriples := triple' :: dst.stBase.seenTriples,
+                                            recvCnt := dst.stBase.recvCnt + 1, prfCache := cache' }
+                                          { m0 with respMeta := (sid, some tag) :: m0.respMeta }
+                                  have hConsAcc : tag ∉ dst.prfTags → ∀ pm rm dk resp,
+                                      bodyAcc pm rm dk (((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))) dst.hmeta resp =
+                                      bodyAcc ((tag, dk) :: pm) rm (lookupKey ((tag, dk) :: pm) tag)
+                                        (((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))) dst.hmeta resp :=
+                                    fun hTNm pm rm dk resp => by
+                                      have hNoTI : ∀ s ∈ dst.stBase.sessions, ∀ t', dst.hmeta.findInitTag s.sid = some t' → tag ≠ t' :=
+                                        fun s hs t' hF hEq => hTNm (hEq ▸ hInv.initTagsIn s hs t' hF)
+                                      have hNoTR : ∀ r ∈ dst.stBase.respSessions, ∀ t', dst.hmeta.findRespTag r.sid = some t' → tag ≠ t' :=
+                                        fun r hr t' hF hEq => hTNm (hEq ▸ hInv.respTagsIn r hr t' hF)
+                                      dsimp only [bodyAcc]
+                                      rw [lookupKey_cons_self,
+                                        map_assembleInit_cons_prf dst.hmeta tag dk pm rm dst.stBase.sessions hNoTI,
+                                        map_assembleResp_cons_prf dst.hmeta tag dk pm rm dst.stBase.respSessions hNoTR]
                                   cases hSH : senderHon with
                                   | true =>
+                                      have hStep := evalDistEq_fill_prfSlot_noleak hInv tag st' m' randKeys' .acceptFreshResp
+                                        hD' hCont bodyAcc
+                                        (hMkAccInv dst.knownLeak fun p hp => ⟨hTagsSub p.1 (hInv.leakWf p hp).1, Or.inl hp⟩)
+                                        (fun hTNm pm rm dk => hConsAcc hTNm pm rm dk .acceptFreshResp)
+                                        (fun pm' => hAccRandComm (some tag) default prfTags' dst.knownLeak pm'
+                                          (lookupKey pm' tag) .acceptFreshResp rfl)
                                       dsimp only [senderHon] at hSH
                                       simp only [StateT.run_bind, StateT.run_lift, StateT.run_get,
-                                        StateT.run_set, StateT.run_pure, hSH, ↓reduceIte,
-                                        bind_assoc, pure_bind]
-                                      let dst' := { dst with stBase := st', hmeta := m', prfTags := prfTags', randKeys := randKeys' }
-                                      have hInv' := hMkAccInv dst.knownLeak (fun p hp => ⟨hTagsSub p.1 (hInv.leakWf p hp).1, Or.inl hp⟩)
-                                      cases hInT : dst.prfTags.any (· == tag) with
-                                      | true =>
-                                          have hTM : tag ∈ dst.prfTags := by
-                                            rcases List.any_eq_true.mp hInT with ⟨x, hx, hEq⟩; exact (beq_iff_eq.mp hEq) ▸ hx
-                                          have hStepT :
-                                              (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                                fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                  (richEvalSlot { dst.stBase with
-                                                      secb := secb,
-                                                      sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                      respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                      prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta >>=
-                                                    fun ((dk, cache'), m0) =>
-                                                      (match (dst.stBase.sessions.map (assembleInit dst.hmeta pm rm)).find? fun s => s.pKeys == pKeys with
-                                                       | none => sampleDRKey96 | some s => pure s.drKeyRand) >>= fun drk =>
-                                                        contRich .acceptFreshResp
-                                                          { dst.stBase with
-                                                            secb := secb, opkEntries := opks',
-                                                            sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                            respSessions := { respEntry with drKeyReal := dk, drKeyRand := drk } ::
-                                                              dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                            usedRecvOPK := uOpk', usedRecvNoOPK := uNoOpk',
-                                                            seenTriples := triple' :: dst.stBase.seenTriples,
-                                                            recvCnt := dst.stBase.recvCnt + 1,
-                                                            prfCache := cache' }
-                                                          { m0 with respMeta := (sid, some tag) :: m0.respMeta }) =ᵈ
-                                              (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                                fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
-                                                  contRich .acceptFreshResp (assembleState secb pm rm' dst').1 m') := by
-                                            refine evalDistEq_bind_right_of_mem_support _ fun pm hpm => ?_
-                                            have hSl : ∀ rm, (richEvalSlot { dst.stBase with
-                                                secb := secb,
-                                                sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta =
-                                                pure ((lookupKey pm tag, pm.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta) := by
-                                              intro rm; unfold richEvalSlot
-                                              rw [activeFindPrfCache_of_fillList_mem hpm hTM]; rfl
-                                            simp only [hSl, pure_bind]
-                                            exact hAccRandComm (some tag) default prfTags' dst.knownLeak pm (lookupKey pm tag) .acceptFreshResp rfl
-                                          simp only [respEntry, senderHon, hSH] at hStepT
-                                          refine hStepT.trans ?_
-                                          have hEqF : (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                              fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
-                                                contRich .acceptFreshResp (assembleState secb pm rm' dst').1 m') =
-                                              (fill secb dst' >>= fun (st0, m0) => contRich .acceptFreshResp st0 m0) := by
-                                            unfold fill; simp only [dst', prfTags', hInT, ↓reduceIte, bind_assoc, pure_bind]; rfl
-                                          rw [hEqF]
-                                          simpa only [dst', st', respEntry, senderHon, hSH, prfTags', hInT,
-                                            ↓reduceIte] using hCont .acceptFreshResp dst' hD' hInv'
-                                      | false =>
-                                          have hTNm : tag ∉ dst.prfTags := fun hM => by
-                                            have hA : (dst.prfTags.any (· == tag)) = true :=
-                                              List.any_eq_true.mpr ⟨tag, hM, beq_self_eq_true tag⟩
-                                            rw [hInT] at hA; cases hA
-                                          have hNoTI : ∀ s ∈ dst.stBase.sessions, ∀ t', dst.hmeta.findInitTag s.sid = some t' → tag ≠ t' :=
-                                            fun s hs t' hF hEq => hTNm (hEq ▸ hInv.initTagsIn s hs t' hF)
-                                          have hNoTR : ∀ r ∈ dst.stBase.respSessions, ∀ t', dst.hmeta.findRespTag r.sid = some t' → tag ≠ t' :=
-                                            fun r hr t' hF hEq => hTNm (hEq ▸ hInv.respTagsIn r hr t' hF)
-                                          have hStepSwap :
-                                              (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                                fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                  (richEvalSlot { dst.stBase with
-                                                      secb := secb,
-                                                      sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                      respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                      prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta >>=
-                                                    fun ((dk, cache'), m0) =>
-                                                      (match (dst.stBase.sessions.map (assembleInit dst.hmeta pm rm)).find? fun s => s.pKeys == pKeys with
-                                                       | none => sampleDRKey96 | some s => pure s.drKeyRand) >>= fun drk =>
-                                                        contRich .acceptFreshResp
-                                                          { dst.stBase with
-                                                            secb := secb, opkEntries := opks',
-                                                            sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                            respSessions := { respEntry with drKeyReal := dk, drKeyRand := drk } ::
-                                                              dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                            usedRecvOPK := uOpk', usedRecvNoOPK := uNoOpk',
-                                                            seenTriples := triple' :: dst.stBase.seenTriples,
-                                                            recvCnt := dst.stBase.recvCnt + 1,
-                                                            prfCache := cache' }
-                                                          { m0 with respMeta := (sid, some tag) :: m0.respMeta }) =ᵈ
-                                              ((fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                                sampleDRKey96 >>= fun dk => pure ((tag, dk) :: pm)) >>= fun pm' =>
-                                                fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
-                                                  contRich .acceptFreshResp (assembleState secb pm' rm' dst').1 m') := by
-                                            simp only [bind_assoc, pure_bind]
-                                            refine evalDistEq_bind_right_of_mem_support _ fun pm hpm => ?_
-                                            have hSl : ∀ rm, (richEvalSlot { dst.stBase with
-                                                secb := secb,
-                                                sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta =
-                                                (sampleDRKey96 >>= fun dk =>
-                                                  pure ((dk, ((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta)) := by
-                                              intro rm; unfold richEvalSlot
-                                              rw [activeFindPrfCache_of_fillList_not_mem hpm hTNm]; rfl
-                                            simp only [hSl, bind_assoc, pure_bind]
-                                            refine (evalDistEq_bind_bind_swap (fillList (randKnown secb dst) dst.randKeys) sampleDRKey96 _).trans ?_
-                                            refine evalDistEq_bind_right_of_mem_support sampleDRKey96 fun dk _ => ?_
-                                            have hConsEq :
-                                                (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                  (match (dst.stBase.sessions.map (assembleInit dst.hmeta pm rm)).find? fun s => s.pKeys == pKeys with
-                                                   | none => sampleDRKey96 | some s => pure s.drKeyRand) >>= fun drk =>
-                                                    contRich .acceptFreshResp
-                                                      { dst.stBase with
-                                                        secb := secb, opkEntries := opks',
-                                                        sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                        respSessions := { respEntry with drKeyReal := dk, drKeyRand := drk } ::
-                                                          dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                        usedRecvOPK := uOpk', usedRecvNoOPK := uNoOpk',
-                                                        seenTriples := triple' :: dst.stBase.seenTriples,
-                                                        recvCnt := dst.stBase.recvCnt + 1,
-                                                        prfCache := ((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2)) } m') =
-                                                (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                  (match (dst.stBase.sessions.map (assembleInit dst.hmeta ((tag, dk) :: pm) rm)).find? fun s => s.pKeys == pKeys with
-                                                   | none => sampleDRKey96 | some s => pure s.drKeyRand) >>= fun drk =>
-                                                    contRich .acceptFreshResp
-                                                      { dst.stBase with
-                                                        secb := secb, opkEntries := opks',
-                                                        sessions := dst.stBase.sessions.map (assembleInit dst.hmeta ((tag, dk) :: pm) rm),
-                                                        respSessions := { respEntry with drKeyReal := lookupKey ((tag, dk) :: pm) tag, drKeyRand := drk } ::
-                                                          dst.stBase.respSessions.map (assembleResp dst.hmeta ((tag, dk) :: pm) rm),
-                                                        usedRecvOPK := uOpk', usedRecvNoOPK := uNoOpk',
-                                                        seenTriples := triple' :: dst.stBase.seenTriples,
-                                                        recvCnt := dst.stBase.recvCnt + 1,
-                                                        prfCache := ((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2)) } m') := by
-                                              refine bind_congr fun rm => ?_
-                                              rw [lookupKey_cons_self,
-                                                map_assembleInit_cons_prf dst.hmeta tag dk pm rm dst.stBase.sessions hNoTI,
-                                                map_assembleResp_cons_prf dst.hmeta tag dk pm rm dst.stBase.respSessions hNoTR]
-                                            rw [hConsEq]
-                                            exact hAccRandComm (some tag) default prfTags' dst.knownLeak ((tag, dk) :: pm)
-                                              (lookupKey ((tag, dk) :: pm) tag) .acceptFreshResp rfl
-                                          simp only [respEntry, senderHon, hSH] at hStepSwap
-                                          refine hStepSwap.trans ?_
-                                          refine ((fillList_cons_fresh (prfKnown secb dst) tag dst.prfTags
-                                            (hPrfNotKnown tag hTNm)).symm.bind_left _).trans ?_
-                                          have hEqF : (fillList (prfKnown secb dst) (tag :: dst.prfTags) >>= fun pm' =>
-                                              fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
-                                                contRich .acceptFreshResp (assembleState secb pm' rm' dst').1 m') =
-                                              (fill secb dst' >>= fun (st0, m0) => contRich .acceptFreshResp st0 m0) := by
-                                            unfold fill; simp only [dst', prfTags', hInT, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]; rfl
-                                          rw [hEqF]
-                                          simpa only [dst', st', respEntry, senderHon, hSH, prfTags', hInT,
-                                            Bool.false_eq_true, ↓reduceIte] using hCont .acceptFreshResp dst' hD' hInv'
+                                        StateT.run_set, StateT.run_pure, hSH, ↓reduceIte, bind_assoc, pure_bind]
+                                      simp only [bodyAcc, st', respEntry, opks', uOpk', uNoOpk', triple',
+                                        pKeys, opkP8?, m', tag, dh1, dh2, dh3, dh4?, randKeys',
+                                        senderHon, hSH, assembleState] at hStep
+                                      convert hStep; option_match_to_elim; rfl
                                   | false =>
+                                      have hNotTR : dst.knownTestReal.find? (fun p => p.1 == tag) = none := by
+                                        rw [List.find?_eq_none]
+                                        rintro ⟨pt, pdk⟩ hp; simp only [beq_iff_eq]; intro hEq; subst hEq
+                                        have hTInfo := (hInv.testRealWf (tag, pdk) hp).2
+                                        have hD'' : isDeadRich st' m' = false := hD'
+                                        unfold isDeadRich at hD''
+                                        simp only [Bool.or_eq_false_iff, List.any_eq_false] at hD''
+                                        rcases hTInfo with ⟨sT, hsT, hTestST, hTagST⟩ | ⟨rT, hrT, _, hTagRT⟩
+                                        · have hK0 := Bool.eq_false_iff.mpr (hD''.1.2 sT hsT)
+                                          simp only [hTestST, Bool.true_and, Bool.or_eq_false_iff, List.any_eq_false] at hK0
+                                          have hInitT : m'.findInitTag sT.sid = dst.hmeta.findInitTag sT.sid := rfl
+                                          have hK2 := Bool.eq_false_iff.mpr (hK0.2 respEntry List.mem_cons_self)
+                                          rw [hInitT, hTagST] at hK2
+                                          simp [m', Hop4Meta.findRespTag, respEntry, senderHon, hSH] at hK2
+                                        · have hInv0 := hMkAccInv dst.knownLeak fun p hp => ⟨hTagsSub p.1 (hInv.leakWf p hp).1, Or.inl hp⟩
+                                          obtain ⟨pm0, rm0, _, _, hR'⟩ := hInv0.baseRich
+                                          have hTagRT' : m'.findRespTag rT.sid = some tag := by
+                                            unfold Hop4Meta.findRespTag; simp [m', beq_false_of_ne (hSidNotIn rT hrT)]; exact hTagRT
+                                          have hTagNew' : m'.findRespTag sid = some tag := by
+                                            unfold Hop4Meta.findRespTag; simp [m']
+                                          have hEqR := resp_tag_inj hP hR'
+                                            (List.mem_cons_of_mem _ (List.mem_map_of_mem hrT)) List.mem_cons_self hTagRT' hTagNew'
+                                          exact hSidNotIn rT hrT (by simpa [assembleResp, respEntry] using (congrArg ActiveRespSess.sid hEqR).symm)
+                                      have hStep := evalDistEq_fill_prfSlot_leak hInv tag st' m' randKeys'
+                                        (fun dk => .drKeyResp dk) hD' hCont bodyAcc (fun _ => hNotTR)
+                                        (fun kl' hSub => hMkAccInv kl' fun p hp => by
+                                          rcases hSub p hp with hOld | hEq
+                                          · exact ⟨hTagsSub p.1 (hInv.leakWf p hOld).1, Or.inl hOld⟩
+                                          · exact ⟨hEq ▸ hTagIn', Or.inr ⟨hEq.symm, hSH⟩⟩)
+                                        (fun hTNm pm rm dk => hConsAcc hTNm pm rm dk (.drKeyResp dk))
+                                        (fun kl' pm' dk hDk => hAccRandComm (some tag) default prfTags' kl' pm' dk (.drKeyResp dk) hDk)
                                       dsimp only [senderHon] at hSH
                                       have hD'F : isDeadRich st' m' = false := hD'
                                       simp only [st', respEntry, opks', uOpk', uNoOpk', triple', pKeys, opkP8?, m',
                                         tag, dh1, dh2, dh3, dh4?, senderHon, hSH] at hD'F
                                       simp only [StateT.run_bind, StateT.run_lift, StateT.run_get, StateT.run_set, StateT.run_pure,
-                                        hSH, hD'F, Bool.false_eq_true, ↓reduceIte,
-                                        bind_assoc, pure_bind]
-                                      cases hKL : dst.knownLeak.find? fun p => p.1 == tag with
-                                      | some pL =>
-                                          rcases pL with ⟨tL, dkL⟩
-                                          have htLEq : tL = tag := by simpa using List.find?_some hKL
-                                          subst htLEq
-                                          have hTM : tag ∈ dst.prfTags := (hInv.leakWf (tag, dkL) (List.mem_of_find?_eq_some hKL)).1
-                                          have hInT : (dst.prfTags.any (· == tag)) = true :=
-                                            List.any_eq_true.mpr ⟨tag, hTM, beq_self_eq_true tag⟩
-                                          have hPrfKHit : (prfKnown secb dst).find? (fun p => p.1 == tag) = some (tag, dkL) := by
-                                            unfold prfKnown; cases secb
-                                            · exact hKL
-                                            · exact find?_append_eq_of_left_some hKL
-                                          let dst' := { dst with stBase := st', hmeta := m', prfTags := prfTags', randKeys := randKeys' }
-                                          have hInv' := hMkAccInv dst.knownLeak (fun p hp => ⟨hTagsSub p.1 (hInv.leakWf p hp).1, Or.inl hp⟩)
-                                          have hStepKL :
-                                              (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                                fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                  (richEvalSlot { dst.stBase with
-                                                      secb := secb,
-                                                      sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                      respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                      prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta >>=
-                                                    fun ((dk, cache'), m0) =>
-                                                      (match (dst.stBase.sessions.map (assembleInit dst.hmeta pm rm)).find? fun s => s.pKeys == pKeys with
-                                                       | none => sampleDRKey96 | some s => pure s.drKeyRand) >>= fun drk =>
-                                                        contRich (.drKeyResp dk)
-                                                          { dst.stBase with
-                                                            secb := secb, opkEntries := opks',
-                                                            sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                            respSessions := { respEntry with drKeyReal := dk, drKeyRand := drk } ::
-                                                              dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                            usedRecvOPK := uOpk', usedRecvNoOPK := uNoOpk',
-                                                            seenTriples := triple' :: dst.stBase.seenTriples,
-                                                            recvCnt := dst.stBase.recvCnt + 1,
-                                                            prfCache := cache' }
-                                                          { m0 with respMeta := (sid, some tag) :: m0.respMeta }) =ᵈ
-                                              (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                                fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
-                                                  contRich (.drKeyResp dkL) (assembleState secb pm rm' dst').1 m') := by
-                                            refine evalDistEq_bind_right_of_mem_support _ fun pm hpm => ?_
-                                            have hLk : lookupKey pm tag = dkL :=
-                                              lookupKey_of_find?_some (fillList_find?_of_known hpm hTM hPrfKHit)
-                                            have hSl : ∀ rm, (richEvalSlot { dst.stBase with
-                                                secb := secb,
-                                                sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta =
-                                                pure ((lookupKey pm tag, pm.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta) := by
-                                              intro rm; unfold richEvalSlot
-                                              rw [activeFindPrfCache_of_fillList_mem hpm hTM]; rfl
-                                            simp only [hSl, pure_bind, hLk]
-                                            simpa only [hLk] using
-                                              hAccRandComm (some tag) default prfTags' dst.knownLeak pm dkL (.drKeyResp dkL) hLk.symm
-                                          simp only [respEntry, senderHon, hSH] at hStepKL
-                                          refine hStepKL.trans ?_
-                                          have hEqF : (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                              fillList (randKnown secb dst') dst'.randKeys >>= fun rm' =>
-                                                contRich (.drKeyResp dkL) (assembleState secb pm rm' dst').1 m') =
-                                              (fill secb dst' >>= fun (st0, m0) => contRich (.drKeyResp dkL) st0 m0) := by
-                                            unfold fill; simp only [dst', prfTags', hInT, ↓reduceIte, bind_assoc, pure_bind]; rfl
-                                          rw [hEqF]
-                                          simp only [pure_bind]
-                                          simpa only [dst', st', respEntry, senderHon, hSH] using
-                                            hCont (.drKeyResp dkL) dst' hD' hInv'
-                                      | none =>
-                                          dsimp only
-                                          simp only [bind_assoc, pure_bind]
-                                          have hNotTR : dst.knownTestReal.find? (fun p => p.1 == tag) = none := by
-                                            rw [List.find?_eq_none]
-                                            rintro ⟨pt, pdk⟩ hp; simp only [beq_iff_eq]; intro hEq; subst hEq
-                                            have hTInfo := (hInv.testRealWf (tag, pdk) hp).2
-                                            have hD'' : isDeadRich st' m' = false := hD'
-                                            unfold isDeadRich at hD''
-                                            simp only [Bool.or_eq_false_iff, List.any_eq_false] at hD''
-                                            rcases hTInfo with ⟨sT, hsT, hTestST, hTagST⟩ | ⟨rT, hrT, hTestRT, hTagRT⟩
-                                            · have hK0 := Bool.eq_false_iff.mpr (hD''.1.2 sT hsT)
-                                              simp only [hTestST, Bool.true_and, Bool.or_eq_false_iff,
-                                                List.any_eq_false] at hK0
-                                              have hInitT : m'.findInitTag sT.sid = dst.hmeta.findInitTag sT.sid := rfl
-                                              have hK2 := Bool.eq_false_iff.mpr (hK0.2 respEntry List.mem_cons_self)
-                                              rw [hInitT, hTagST] at hK2
-                                              simp [m', Hop4Meta.findRespTag, respEntry, senderHon, hSH] at hK2
-                                            · -- `rT` and `respEntry` share `tag`, impossible by `resp_tag_inj`!
-                                              have hInv0 := hMkAccInv dst.knownLeak (fun p hp => ⟨hTagsSub p.1 (hInv.leakWf p hp).1, Or.inl hp⟩)
-                                              obtain ⟨pm0, rm0, _, _, hR'⟩ := hInv0.baseRich
-                                              have hTagRT' : m'.findRespTag rT.sid = some tag := by
-                                                unfold Hop4Meta.findRespTag; simp [m', beq_false_of_ne (hSidNotIn rT hrT)]; exact hTagRT
-                                              have hTagNew' : m'.findRespTag sid = some tag := by
-                                                unfold Hop4Meta.findRespTag; simp [m']
-                                              have hEqR := resp_tag_inj hP hR'
-                                                (List.mem_cons_of_mem _ (List.mem_map_of_mem hrT))
-                                                List.mem_cons_self hTagRT' hTagNew'
-                                              exact hSidNotIn rT hrT (by simpa [assembleResp, respEntry] using (congrArg ActiveRespSess.sid hEqR).symm)
-                                          have hPrfKNone : (prfKnown secb dst).find? (fun p => p.1 == tag) = none := by
-                                            unfold prfKnown; cases secb
-                                            · simp only [Bool.false_eq_true, ↓reduceIte, hKL]
-                                            · simp only [↓reduceIte, find?_append_eq_of_left_none hKL, hNotTR]
-                                          have hConsKnown : ∀ dk, (tag, dk) :: prfKnown secb dst =
-                                              prfKnown secb { dst with
-                                                stBase := st', hmeta := m', prfTags := prfTags',
-                                                randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak } := by
-                                            intro dk; unfold prfKnown; cases secb <;> rfl
-                                          cases hInT : dst.prfTags.any (· == tag) with
-                                          | true =>
-                                              have hTM : tag ∈ dst.prfTags := by
-                                                rcases List.any_eq_true.mp hInT with ⟨x, hx, hEq⟩; exact (beq_iff_eq.mp hEq) ▸ hx
-                                              have hPull :
-                                                  (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                                    fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                      (richEvalSlot { dst.stBase with
-                                                          secb := secb,
-                                                          sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                          respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                          prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta >>=
-                                                        fun ((dk, cache'), m0) =>
-                                                          (match (dst.stBase.sessions.map (assembleInit dst.hmeta pm rm)).find? fun s => s.pKeys == pKeys with
-                                                           | none => sampleDRKey96 | some s => pure s.drKeyRand) >>= fun drk =>
-                                                            contRich (.drKeyResp dk)
-                                                              { dst.stBase with
-                                                                secb := secb, opkEntries := opks',
-                                                                sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                                respSessions := { respEntry with drKeyReal := dk, drKeyRand := drk } ::
-                                                                  dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                                usedRecvOPK := uOpk', usedRecvNoOPK := uNoOpk',
-                                                                seenTriples := triple' :: dst.stBase.seenTriples,
-                                                                recvCnt := dst.stBase.recvCnt + 1,
-                                                                prfCache := cache' }
-                                                              { m0 with respMeta := (sid, some tag) :: m0.respMeta }) =ᵈ
-                                                  ((fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                                    pure (lookupKey pm tag, pm)) >>= fun (dk, pm) =>
-                                                    fillList (randKnown secb { dst with
-                                                      stBase := st', hmeta := m', prfTags := prfTags',
-                                                      randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }) randKeys' >>= fun rm' =>
-                                                      contRich (.drKeyResp dk)
-                                                        (assembleState secb pm rm' { dst with
-                                                          stBase := st', hmeta := m', prfTags := prfTags',
-                                                          randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }).1 m') := by
-                                                simp only [bind_assoc, pure_bind]
-                                                refine evalDistEq_bind_right_of_mem_support _ fun pm hpm => ?_
-                                                have hSl : ∀ rm, (richEvalSlot { dst.stBase with
-                                                    secb := secb,
-                                                    sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                    respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                    prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta =
-                                                    pure ((lookupKey pm tag, pm.map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta) := by
-                                                  intro rm; unfold richEvalSlot
-                                                  rw [activeFindPrfCache_of_fillList_mem hpm hTM]; rfl
-                                                simp only [hSl, pure_bind]
-                                                exact hAccRandComm (some tag) default prfTags' ((tag, lookupKey pm tag) :: dst.knownLeak)
-                                                  pm (lookupKey pm tag) (.drKeyResp (lookupKey pm tag)) rfl
-                                              simp only [respEntry, senderHon, hSH] at hPull
-                                              refine hPull.trans ?_
-                                              refine ((fillList_update_known (prfKnown secb dst) dst.prfTags
-                                                hInv.prfTagsNd tag hTM hPrfKNone).bind_left _).trans ?_
-                                              simp only [bind_assoc, pure_bind]
-                                              refine evalDistEq_bind_right_of_mem_support sampleDRKey96 fun dk _ => ?_
-                                              let dst' := { dst with
-                                                stBase := st', hmeta := m', prfTags := prfTags',
-                                                randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }
-                                              have hInv' := hMkAccInv ((tag, dk) :: dst.knownLeak) fun p hp => by
-                                                rcases List.mem_cons.mp hp with rfl | hOld
-                                                · exact ⟨hTagIn', Or.inr ⟨rfl, hSH⟩⟩
-                                                · exact ⟨hTagsSub p.1 (hInv.leakWf p hOld).1, Or.inl hOld⟩
-                                              have hEqF : (fillList ((tag, dk) :: prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                                  fillList (randKnown secb dst') randKeys' >>= fun rm' =>
-                                                    contRich (.drKeyResp dk) (assembleState secb pm rm' dst').1 m') =
-                                                  (fill secb dst' >>= fun (st0, m0) => contRich (.drKeyResp dk) st0 m0) := by
-                                                unfold fill; rw [hConsKnown dk]; simp only [dst', prfTags', hInT, ↓reduceIte, bind_assoc, pure_bind]; rfl
-                                              rw [hEqF]
-                                              simpa only [dst', st', respEntry, senderHon, hSH, prfTags', hInT,
-                                                ↓reduceIte] using hCont (.drKeyResp dk) dst' hD' hInv'
-                                          | false =>
-                                              have hTNm : tag ∉ dst.prfTags := fun hM => by
-                                                have hA : (dst.prfTags.any (· == tag)) = true :=
-                                                  List.any_eq_true.mpr ⟨tag, hM, beq_self_eq_true tag⟩
-                                                rw [hInT] at hA; cases hA
-                                              have hNoTI : ∀ s ∈ dst.stBase.sessions, ∀ t', dst.hmeta.findInitTag s.sid = some t' → tag ≠ t' :=
-                                                fun s hs t' hF hEq => hTNm (hEq ▸ hInv.initTagsIn s hs t' hF)
-                                              have hNoTR : ∀ r ∈ dst.stBase.respSessions, ∀ t', dst.hmeta.findRespTag r.sid = some t' → tag ≠ t' :=
-                                                fun r hr t' hF hEq => hTNm (hEq ▸ hInv.respTagsIn r hr t' hF)
-                                              have hSwap1 :
-                                                  (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                                    fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                      (richEvalSlot { dst.stBase with
-                                                          secb := secb,
-                                                          sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                          respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                          prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta >>=
-                                                        fun ((dk, cache'), m0) =>
-                                                          (match (dst.stBase.sessions.map (assembleInit dst.hmeta pm rm)).find? fun s => s.pKeys == pKeys with
-                                                           | none => sampleDRKey96 | some s => pure s.drKeyRand) >>= fun drk =>
-                                                            contRich (.drKeyResp dk)
-                                                              { dst.stBase with
-                                                                secb := secb, opkEntries := opks',
-                                                                sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                                respSessions := { respEntry with drKeyReal := dk, drKeyRand := drk } ::
-                                                                  dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                                usedRecvOPK := uOpk', usedRecvNoOPK := uNoOpk',
-                                                                seenTriples := triple' :: dst.stBase.seenTriples,
-                                                                recvCnt := dst.stBase.recvCnt + 1,
-                                                                prfCache := cache' }
-                                                              { m0 with respMeta := (sid, some tag) :: m0.respMeta }) =ᵈ
-                                                  (sampleDRKey96 >>= fun dk =>
-                                                    (fillList (prfKnown secb dst) dst.prfTags >>= fun pm => pure ((tag, dk) :: pm)) >>= fun pm' =>
-                                                      fillList (randKnown secb { dst with
-                                                        stBase := st', hmeta := m', prfTags := prfTags',
-                                                        randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }) randKeys' >>= fun rm' =>
-                                                        contRich (.drKeyResp dk)
-                                                          (assembleState secb pm' rm' { dst with
-                                                            stBase := st', hmeta := m', prfTags := prfTags',
-                                                            randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }).1 m') := by
-                                                have hInner : ∀ pm ∈ support (fillList (prfKnown secb dst) dst.prfTags),
-                                                    (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                      (richEvalSlot { dst.stBase with
-                                                          secb := secb,
-                                                          sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                          respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                          prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta >>=
-                                                        fun ((dk, cache'), m0) =>
-                                                          (match (dst.stBase.sessions.map (assembleInit dst.hmeta pm rm)).find? fun s => s.pKeys == pKeys with
-                                                           | none => sampleDRKey96 | some s => pure s.drKeyRand) >>= fun drk =>
-                                                            contRich (.drKeyResp dk)
-                                                              { dst.stBase with
-                                                                secb := secb, opkEntries := opks',
-                                                                sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                                respSessions := { respEntry with drKeyReal := dk, drKeyRand := drk } ::
-                                                                  dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                                usedRecvOPK := uOpk', usedRecvNoOPK := uNoOpk',
-                                                                seenTriples := triple' :: dst.stBase.seenTriples,
-                                                                recvCnt := dst.stBase.recvCnt + 1,
-                                                                prfCache := cache' }
-                                                              { m0 with respMeta := (sid, some tag) :: m0.respMeta }) =ᵈ
-                                                    (sampleDRKey96 >>= fun dk =>
-                                                      fillList (randKnown secb { dst with
-                                                        stBase := st', hmeta := m', prfTags := prfTags',
-                                                        randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }) randKeys' >>= fun rm' =>
-                                                        contRich (.drKeyResp dk)
-                                                          (assembleState secb ((tag, dk) :: pm) rm' { dst with
-                                                            stBase := st', hmeta := m', prfTags := prfTags',
-                                                            randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }).1 m') := by
-                                                  intro pm hpm
-                                                  have hSl : ∀ rm, (richEvalSlot { dst.stBase with
-                                                      secb := secb,
-                                                      sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                      respSessions := dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                      prfCache := pm.map fun p => (p.1.1, (p.1.2, p.2)) } tag).run dst.hmeta =
-                                                      (sampleDRKey96 >>= fun dk =>
-                                                        pure ((dk, ((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2))), dst.hmeta)) := by
-                                                    intro rm; unfold richEvalSlot
-                                                    rw [activeFindPrfCache_of_fillList_not_mem hpm hTNm]; rfl
-                                                  simp only [hSl, bind_assoc, pure_bind]
-                                                  refine (evalDistEq_bind_bind_swap (fillList (randKnown secb dst) dst.randKeys) sampleDRKey96 _).trans ?_
-                                                  refine evalDistEq_bind_right_of_mem_support sampleDRKey96 fun dk _ => ?_
-                                                  have hConsEq :
-                                                      (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                        (match (dst.stBase.sessions.map (assembleInit dst.hmeta pm rm)).find? fun s => s.pKeys == pKeys with
-                                                         | none => sampleDRKey96 | some s => pure s.drKeyRand) >>= fun drk =>
-                                                          contRich (.drKeyResp dk)
-                                                            { dst.stBase with
-                                                              secb := secb, opkEntries := opks',
-                                                              sessions := dst.stBase.sessions.map (assembleInit dst.hmeta pm rm),
-                                                              respSessions := { respEntry with drKeyReal := dk, drKeyRand := drk } ::
-                                                                dst.stBase.respSessions.map (assembleResp dst.hmeta pm rm),
-                                                              usedRecvOPK := uOpk', usedRecvNoOPK := uNoOpk',
-                                                              seenTriples := triple' :: dst.stBase.seenTriples,
-                                                              recvCnt := dst.stBase.recvCnt + 1,
-                                                              prfCache := ((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2)) } m') =
-                                                      (fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                                        (match (dst.stBase.sessions.map (assembleInit dst.hmeta ((tag, dk) :: pm) rm)).find? fun s => s.pKeys == pKeys with
-                                                         | none => sampleDRKey96 | some s => pure s.drKeyRand) >>= fun drk =>
-                                                          contRich (.drKeyResp dk)
-                                                            { dst.stBase with
-                                                              secb := secb, opkEntries := opks',
-                                                              sessions := dst.stBase.sessions.map (assembleInit dst.hmeta ((tag, dk) :: pm) rm),
-                                                              respSessions := { respEntry with drKeyReal := lookupKey ((tag, dk) :: pm) tag, drKeyRand := drk } ::
-                                                                dst.stBase.respSessions.map (assembleResp dst.hmeta ((tag, dk) :: pm) rm),
-                                                              usedRecvOPK := uOpk', usedRecvNoOPK := uNoOpk',
-                                                              seenTriples := triple' :: dst.stBase.seenTriples,
-                                                              recvCnt := dst.stBase.recvCnt + 1,
-                                                              prfCache := ((tag, dk) :: pm).map fun p => (p.1.1, (p.1.2, p.2)) } m') := by
-                                                    refine bind_congr fun rm => ?_
-                                                    rw [lookupKey_cons_self,
-                                                      map_assembleInit_cons_prf dst.hmeta tag dk pm rm dst.stBase.sessions hNoTI,
-                                                      map_assembleResp_cons_prf dst.hmeta tag dk pm rm dst.stBase.respSessions hNoTR]
-                                                  rw [hConsEq]
-                                                  exact hAccRandComm (some tag) default prfTags' ((tag, dk) :: dst.knownLeak)
-                                                    ((tag, dk) :: pm) (lookupKey ((tag, dk) :: pm) tag) (.drKeyResp dk) rfl
-                                                refine (evalDistEq_bind_right_of_mem_support _ hInner).trans ?_
-                                                refine (evalDistEq_bind_bind_swap (fillList (prfKnown secb dst) dst.prfTags) sampleDRKey96 _).trans ?_
-                                                simp only [bind_assoc, pure_bind]; rfl
-                                              simp only [respEntry, senderHon, hSH] at hSwap1
-                                              refine hSwap1.trans ?_
-                                              refine evalDistEq_bind_right_of_mem_support sampleDRKey96 fun dk _ => ?_
-                                              refine ((fillList_cons_known (prfKnown secb dst) tag dk dst.prfTags hTNm).symm.bind_left _).trans ?_
-                                              let dst' := { dst with
-                                                stBase := st', hmeta := m', prfTags := prfTags',
-                                                randKeys := randKeys', knownLeak := (tag, dk) :: dst.knownLeak }
-                                              have hInv' := hMkAccInv ((tag, dk) :: dst.knownLeak) fun p hp => by
-                                                rcases List.mem_cons.mp hp with rfl | hOld
-                                                · exact ⟨hTagIn', Or.inr ⟨rfl, hSH⟩⟩
-                                                · exact ⟨hTagsSub p.1 (hInv.leakWf p hOld).1, Or.inl hOld⟩
-                                              have hEqF : (fillList ((tag, dk) :: prfKnown secb dst) (tag :: dst.prfTags) >>= fun pm' =>
-                                                  fillList (randKnown secb dst') randKeys' >>= fun rm' =>
-                                                    contRich (.drKeyResp dk) (assembleState secb pm' rm' dst').1 m') =
-                                                  (fill secb dst' >>= fun (st0, m0) => contRich (.drKeyResp dk) st0 m0) := by
-                                                unfold fill; rw [hConsKnown dk]; simp only [dst', prfTags', hInT, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]; rfl
-                                              rw [hEqF]
-                                              simpa only [dst', st', respEntry, senderHon, hSH, prfTags', hInT,
-                                                Bool.false_eq_true, ↓reduceIte] using hCont (.drKeyResp dk) dst' hD' hInv'
+                                        hSH, hD'F, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
+                                      simp only [bodyAcc, st', respEntry, opks', uOpk', uNoOpk', triple',
+                                        pKeys, opkP8?, m', tag, dh1, dh2, dh3, dh4?, randKeys',
+                                        senderHon, hSH, assembleState] at hStep
+                                      convert hStep; option_match_to_elim; rfl
   -- Dispatch on all 14 queries!
   have hRunIte : ∀ {α : Type} (c : Prop) [Decidable c] (a b : StateT (Hop4Meta S) ProbComp α) (s : Hop4Meta S),
       (if c then a else b).run s = if c then a.run s else b.run s := by
@@ -4482,9 +3699,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
       · simp only [pure_bind]
         exact evalDistEq_fill_nochange (fun _ => hInv) hCont hDeadRich hDeadDef ⟨rfl, rfl, rfl, rfl⟩
       · simp only [bind_assoc, pure_bind]
-        refine (evalDistEq_bind_right_of_mem_support _ fun pm _ =>
-          evalDistEq_bind_bind_swap (fillList (randKnown secb dst) dst.randKeys) sampleBytes32 _).trans ?_
-        refine (evalDistEq_bind_bind_swap (fillList (prfKnown secb dst) dst.prfTags) sampleBytes32 _).trans ?_
+        refine (evalDistEq_swap_fill2 _ _ sampleBytes32 _).trans ?_
         refine evalDistEq_bind_right_of_mem_support sampleBytes32 fun sk hSk => ?_
         let dst' := { dst with stBase := { dst.stBase with
           principals := (u.val, ⟨sk, P.x25519Base sk, P.pow8 (P.x25519Base sk), false⟩) :: dst.stBase.principals } }
@@ -4530,19 +3745,11 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
             simp only [StateT.run_bind, StateT.run_lift, StateT.run_get, StateT.run_set, StateT.run_pure,
               bind_assoc, pure_bind]
             -- Swap all 5 independent samples (`spkSk`, `rSpk`, `pqKp`, `slots`, `rPq`) outside `fillList`s!
-            have hSwapAll : ∀ {α : Type} (mx : ProbComp α) (f : List (ActiveTag × DRKey) → List (ActivePKeys × DRKey) → α → ProbComp (Option Bool)),
-                (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                  fillList (randKnown secb dst) dst.randKeys >>= fun rm => mx >>= fun a => f pm rm a) =ᵈ
-                (mx >>= fun a => fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                  fillList (randKnown secb dst) dst.randKeys >>= fun rm => f pm rm a) := fun mx f =>
-              (evalDistEq_bind_right_of_mem_support _ fun pm _ =>
-                evalDistEq_bind_bind_swap (fillList (randKnown secb dst) dst.randKeys) mx _).trans
-              (evalDistEq_bind_bind_swap (fillList (prfKnown secb dst) dst.prfTags) mx _)
-            refine (hSwapAll sampleBytes32 _).trans (evalDistEq_bind_right_of_mem_support _ fun spkSk hSpkSk => ?_)
-            refine (hSwapAll sampleRandom64 _).trans (evalDistEq_bind_right_of_mem_support _ fun rSpk hRSpk => ?_)
-            refine (hSwapAll (sampleKemKeyGen P) _).trans (evalDistEq_bind_right_of_mem_support _ fun (pqPk, pqSk) hPq => ?_)
-            refine (hSwapAll (genNormalSlotsLean P M_send pqPk) _).trans (evalDistEq_bind_right_of_mem_support _ fun slots hSl => ?_)
-            refine (hSwapAll sampleRandom64 _).trans (evalDistEq_bind_right_of_mem_support _ fun rPq hRPq => ?_)
+            refine (evalDistEq_swap_fill2 _ _ sampleBytes32 _).trans (evalDistEq_bind_right_of_mem_support _ fun spkSk hSpkSk => ?_)
+            refine (evalDistEq_swap_fill2 _ _ sampleRandom64 _).trans (evalDistEq_bind_right_of_mem_support _ fun rSpk hRSpk => ?_)
+            refine (evalDistEq_swap_fill2 _ _ (sampleKemKeyGen P) _).trans (evalDistEq_bind_right_of_mem_support _ fun (pqPk, pqSk) hPq => ?_)
+            refine (evalDistEq_swap_fill2 _ _ (genNormalSlotsLean P M_send pqPk) _).trans (evalDistEq_bind_right_of_mem_support _ fun slots hSl => ?_)
+            refine (evalDistEq_swap_fill2 _ _ sampleRandom64 _).trans (evalDistEq_bind_right_of_mem_support _ fun rPq hRPq => ?_)
             let dupPk := dst.stBase.spkBundles.any fun p => p.2.pqPk == pqPk
             let bEntry : ActiveSpk :=
               { bIdx := dst.stBase.spkCnt, spkSk, spkPk := P.x25519Base spkSk,
@@ -4572,9 +3779,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
       · simp only [pure_bind]
         exact evalDistEq_fill_nochange (fun _ => hInv) hCont hDeadRich hDeadDef ⟨rfl, rfl, rfl, rfl⟩
       · simp only [bind_assoc, pure_bind]
-        refine (evalDistEq_bind_right_of_mem_support _ fun pm _ =>
-          evalDistEq_bind_bind_swap (fillList (randKnown secb dst) dst.randKeys) sampleBytes32 _).trans ?_
-        refine (evalDistEq_bind_bind_swap (fillList (prfKnown secb dst) dst.prfTags) sampleBytes32 _).trans ?_
+        refine (evalDistEq_swap_fill2 _ _ sampleBytes32 _).trans ?_
         refine evalDistEq_bind_right_of_mem_support sampleBytes32 fun sk hSk => ?_
         let dst' := { dst with stBase := { dst.stBase with
           opkEntries := ((u.val, j.val, o.val), ⟨sk, P.x25519Base sk, P.pow8 (P.x25519Base sk), false⟩) :: dst.stBase.opkEntries } }
@@ -4797,19 +4002,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                             exact hInv.testedSync.1 s0 hs0 hTe)
                         hInv.testedSync.2
                     simp only [pure_bind]
-                    refine (evalDistEq_bind_right_of_mem_support _ fun pm hpm =>
-                      evalDistEq_bind_right_of_mem_support _ fun rm hrm => ?_).trans
-                      (evalDistEq_fill_nochange (fun _ => hInv') hCont hDeadRich hDeadDef ⟨rfl, rfl, rfl, rfl⟩)
-                    cases secb with
-                    | true =>
-                        have hHit : (prfKnown true dst).find? (fun p => p.1 == t) = some (t, dkHit) := by
-                          unfold prfKnown; simp only [↓reduceIte, find?_append_eq_of_left_none hNotLeak, hKRealHit]
-                        have hLk := lookupKey_of_find?_some (fillList_find?_of_known hpm htMem hHit)
-                        simp only [hLk]; rfl
-                    | false =>
-                        have hHit : (randKnown false dst).find? (fun p => p.1 == e.pKeys) = some (e.pKeys, dkHit) := hKR
-                        have hLk := lookupKey_of_find?_some (fillList_find?_of_known hrm hPKMem hHit)
-                        simp only [hLk]; rfl
+                    exact evalDistEq_fill_test_key_hit htMem hPKMem hNotLeak hKRealHit hKR hInv' hCont hDeadRich hDeadDef
                 | none =>
                     -- Neither `knownTestRand[e.pKeys]` nor `knownTestReal[t]` is known!
                     have hKRealNone : dst.knownTestReal.find? (fun p => p.1 == t) = none := by
@@ -4847,69 +4040,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                           have htNe : t ≠ t0 := fun h => by subst h; rw [hKRealNone] at hF1; cases hF1
                           have hpkNe : e.pKeys ≠ r.pKeys := fun h => by rw [← h, hKR] at hF2; cases hF2
                           exact ⟨t0, dk0, hT0, by simp [beq_false_of_ne htNe, hF1], by simp [beq_false_of_ne hpkNe, hF2]⟩)
-                    cases secb with
-                    | true =>
-                        simp only [↓reduceIte]
-                        have hPrfNone : (prfKnown true dst).find? (fun p => p.1 == t) = none := by
-                          unfold prfKnown; simp only [↓reduceIte, find?_append_eq_of_left_none hNotLeak, hKRealNone]
-                        have hPull :
-                            (fillList (prfKnown true dst) dst.prfTags >>= fun pm =>
-                              fillList (randKnown true dst) dst.randKeys >>= fun rm =>
-                                contRich (.drKeyResp (lookupKey pm t))
-                                  (assembleState true pm rm { dst with stBase := st' }).1 dst.hmeta) =
-                            ((fillList (prfKnown true dst) dst.prfTags >>= fun pm =>
-                              pure (lookupKey pm t, pm)) >>= fun (dk, pm) =>
-                              fillList (randKnown true dst) dst.randKeys >>= fun rm =>
-                                contRich (.drKeyResp dk)
-                                  (assembleState true pm rm { dst with stBase := st' }).1 dst.hmeta) := by
-                          simp
-                        simp only [assembleState] at hPull
-                        rw [hPull]
-                        refine ((fillList_update_known (prfKnown true dst) dst.prfTags
-                          hInv.prfTagsNd t htMem hPrfNone).bind_left _).trans ?_
-                        simp only [bind_assoc, pure_bind]
-                        refine evalDistEq_bind_right_of_mem_support sampleDRKey96 fun dk _ => ?_
-                        let dst' := { dst with
-                          stBase := st', knownTestReal := (t, dk) :: dst.knownTestReal,
-                          knownTestRand := (e.pKeys, dk) :: dst.knownTestRand }
-                        have hCongr : fillList ((t, dk) :: prfKnown true dst) dst.prfTags =
-                            fillList (prfKnown true dst') dst.prfTags := by
-                          refine fillList_congr_known _ _ dst.prfTags fun x _ => ?_
-                          unfold prfKnown; simp only [↓reduceIte, dst']
-                          by_cases hx : t = x
-                          · subst hx; simp [find?_append_eq_of_left_none hNotLeak]
-                          · simp only [List.find?_cons, beq_false_of_ne hx]
-                            cases hLx : dst.knownLeak.find? fun p => p.1 == x with
-                            | some a => simp [find?_append_eq_of_left_some hLx]
-                            | none => simp [find?_append_eq_of_left_none hLx, beq_false_of_ne hx]
-                        rw [hCongr]
-                        simpa only [fill, prfKnown, randKnown, dst', assembleState, ↓reduceIte, bind_assoc, pure_bind] using
-                          hCont (.drKeyResp dk) dst' hD' (hInvOfDk dk)
-                    | false =>
-                        simp only [Bool.false_eq_true, ↓reduceIte]
-                        have hSwap :
-                            (fillList (prfKnown false dst) dst.prfTags >>= fun pm =>
-                              fillList (randKnown false dst) dst.randKeys >>= fun rm =>
-                                contRich (.drKeyResp (lookupKey rm e.pKeys))
-                                  (assembleState false pm rm { dst with stBase := st' }).1 dst.hmeta) =ᵈ
-                            ((fillList (randKnown false dst) dst.randKeys >>= fun rm =>
-                              pure (lookupKey rm e.pKeys, rm)) >>= fun (dk, rm) =>
-                              fillList (prfKnown false dst) dst.prfTags >>= fun pm =>
-                                contRich (.drKeyResp dk)
-                                  (assembleState false pm rm { dst with stBase := st' }).1 dst.hmeta) := by
-                          refine (evalDistEq_bind_bind_swap _ _ _).trans ?_; simp
-                        simp only [assembleState] at hSwap
-                        refine hSwap.trans ?_
-                        refine ((fillList_update_known (randKnown false dst) dst.randKeys
-                          hInv.randKeysNd e.pKeys hPKMem hKR).bind_left _).trans ?_
-                        simp only [bind_assoc, pure_bind]
-                        refine evalDistEq_bind_right_of_mem_support sampleDRKey96 fun dk _ => ?_
-                        let dst' := { dst with
-                          stBase := st', knownTestReal := (t, dk) :: dst.knownTestReal,
-                          knownTestRand := (e.pKeys, dk) :: dst.knownTestRand }
-                        refine (evalDistEq_bind_bind_swap _ _ _).trans ?_
-                        simpa only [fill, prfKnown, randKnown, dst', assembleState, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind] using
-                          hCont (.drKeyResp dk) dst' hD' (hInvOfDk dk)
+                    exact evalDistEq_fill_test_key_miss hInv hD' htMem hPKMem hNotLeak hKRealNone hKR hInvOfDk hCont
           · simp only [eq_false hCond, ↓reduceIte, pure_bind]
             exact evalDistEq_fill_nochange (fun _ => hInv) hCont hDeadRich hDeadDef ⟨rfl, rfl, rfl, rfl⟩
       | none =>
@@ -5099,18 +4230,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                               · simp only [hEq, Bool.false_eq_true, ↓reduceIte] at hTe ⊢
                                 exact hInv.testedSync.2 x0 hx0 hTe)
                         simp only [pure_bind]
-                        refine (evalDistEq_bind_right_of_mem_support _ fun pm hpm =>
-                          evalDistEq_bind_right_of_mem_support _ fun rm hrm => ?_).trans
-                          (evalDistEq_fill_nochange (fun _ => hInv') hCont hDeadRich hDeadDef ⟨rfl, rfl, rfl, rfl⟩)
-                        cases secb with
-                        | true =>
-                            have hHit : (prfKnown true dst).find? (fun p => p.1 == t) = some (t, dkHit) := by
-                              unfold prfKnown; simp only [↓reduceIte, find?_append_eq_of_left_none hNotLeak, hKRealHit]
-                            have hLk := lookupKey_of_find?_some (fillList_find?_of_known hpm htMem hHit)
-                            simp only [hLk]; rfl
-                        | false =>
-                            have hLk := lookupKey_of_find?_some (fillList_find?_of_known hrm hPKMem hKR)
-                            simp only [hLk]; rfl
+                        exact evalDistEq_fill_test_key_hit htMem hPKMem hNotLeak hKRealHit hKR hInv' hCont hDeadRich hDeadDef
                     | none =>
                         have hKRealNone : dst.knownTestReal.find? (fun p => p.1 == t) = none := by
                           rw [List.find?_eq_none]; intro p hp; simp only [beq_iff_eq]; intro hEq; subst hEq
@@ -5148,69 +4268,7 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                                 have htNe : t ≠ t0 := fun h => by subst h; rw [hKRealNone] at hF1; cases hF1
                                 have hpkNe : r.pKeys ≠ x0.pKeys := fun h => by rw [← h, hKR] at hF2; cases hF2
                                 exact ⟨t0, dk0, hT0, by simp [beq_false_of_ne htNe, hF1], by simp [beq_false_of_ne hpkNe, hF2]⟩)
-                        cases secb with
-                        | true =>
-                            simp only [↓reduceIte]
-                            have hPrfNone : (prfKnown true dst).find? (fun p => p.1 == t) = none := by
-                              unfold prfKnown; simp only [↓reduceIte, find?_append_eq_of_left_none hNotLeak, hKRealNone]
-                            have hPull :
-                                (fillList (prfKnown true dst) dst.prfTags >>= fun pm =>
-                                  fillList (randKnown true dst) dst.randKeys >>= fun rm =>
-                                    contRich (.drKeyResp (lookupKey pm t))
-                                      (assembleState true pm rm { dst with stBase := st' }).1 dst.hmeta) =
-                                ((fillList (prfKnown true dst) dst.prfTags >>= fun pm =>
-                                  pure (lookupKey pm t, pm)) >>= fun (dk, pm) =>
-                                  fillList (randKnown true dst) dst.randKeys >>= fun rm =>
-                                    contRich (.drKeyResp dk)
-                                      (assembleState true pm rm { dst with stBase := st' }).1 dst.hmeta) := by
-                              simp
-                            simp only [assembleState] at hPull
-                            rw [hPull]
-                            refine ((fillList_update_known (prfKnown true dst) dst.prfTags
-                              hInv.prfTagsNd t htMem hPrfNone).bind_left _).trans ?_
-                            simp only [bind_assoc, pure_bind]
-                            refine evalDistEq_bind_right_of_mem_support sampleDRKey96 fun dk _ => ?_
-                            let dst' := { dst with
-                              stBase := st', knownTestReal := (t, dk) :: dst.knownTestReal,
-                              knownTestRand := (r.pKeys, dk) :: dst.knownTestRand }
-                            have hCongr : fillList ((t, dk) :: prfKnown true dst) dst.prfTags =
-                                fillList (prfKnown true dst') dst.prfTags := by
-                              refine fillList_congr_known _ _ dst.prfTags fun x _ => ?_
-                              unfold prfKnown; simp only [↓reduceIte, dst']
-                              by_cases hx : t = x
-                              · subst hx; simp [find?_append_eq_of_left_none hNotLeak]
-                              · simp only [List.find?_cons, beq_false_of_ne hx]
-                                cases hLx : dst.knownLeak.find? fun p => p.1 == x with
-                                | some a => simp [find?_append_eq_of_left_some hLx]
-                                | none => simp [find?_append_eq_of_left_none hLx, beq_false_of_ne hx]
-                            rw [hCongr]
-                            simpa only [fill, prfKnown, randKnown, dst', assembleState, ↓reduceIte, bind_assoc, pure_bind] using
-                              hCont (.drKeyResp dk) dst' hD' (hInvOfDk dk)
-                        | false =>
-                            simp only [Bool.false_eq_true, ↓reduceIte]
-                            have hSwap :
-                                (fillList (prfKnown false dst) dst.prfTags >>= fun pm =>
-                                  fillList (randKnown false dst) dst.randKeys >>= fun rm =>
-                                    contRich (.drKeyResp (lookupKey rm r.pKeys))
-                                      (assembleState false pm rm { dst with stBase := st' }).1 dst.hmeta) =ᵈ
-                                ((fillList (randKnown false dst) dst.randKeys >>= fun rm =>
-                                  pure (lookupKey rm r.pKeys, rm)) >>= fun (dk, rm) =>
-                                  fillList (prfKnown false dst) dst.prfTags >>= fun pm =>
-                                    contRich (.drKeyResp dk)
-                                      (assembleState false pm rm { dst with stBase := st' }).1 dst.hmeta) := by
-                              refine (evalDistEq_bind_bind_swap _ _ _).trans ?_; simp
-                            simp only [assembleState] at hSwap
-                            refine hSwap.trans ?_
-                            refine ((fillList_update_known (randKnown false dst) dst.randKeys
-                              hInv.randKeysNd r.pKeys hPKMem hKR).bind_left _).trans ?_
-                            simp only [bind_assoc, pure_bind]
-                            refine evalDistEq_bind_right_of_mem_support sampleDRKey96 fun dk _ => ?_
-                            let dst' := { dst with
-                              stBase := st', knownTestReal := (t, dk) :: dst.knownTestReal,
-                              knownTestRand := (r.pKeys, dk) :: dst.knownTestRand }
-                            refine (evalDistEq_bind_bind_swap _ _ _).trans ?_
-                            simpa only [fill, prfKnown, randKnown, dst', assembleState, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind] using
-                              hCont (.drKeyResp dk) dst' hD' (hInvOfDk dk)
+                        exact evalDistEq_fill_test_key_miss hInv hD' htMem hPKMem hNotLeak hKRealNone hKR hInvOfDk hCont
               · simp only [eq_false hCond, ↓reduceIte, pure_bind]
                 exact evalDistEq_fill_nochange (fun _ => hInv) hCont hDeadRich hDeadDef ⟨rfl, rfl, rfl, rfl⟩
   | roQuery sec =>
@@ -5330,70 +4388,23 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                   | some t =>
                       dsimp only
                       have htMem : t ∈ dst.prfTags := hInv.initTagsIn e heMem t hTag
-                      cases hKL : dst.knownLeak.find? fun p => p.1 == t with
-                      | some pL =>
-                          rcases pL with ⟨tL, dkL⟩
-                          have htLEq : tL = t := by simpa using List.find?_some hKL
-                          subst tL
-                          have hHit : (prfKnown secb dst).find? (fun p => p.1 == t) = some (t, dkL) := by
-                            unfold prfKnown; cases secb
-                            · exact hKL
-                            · exact find?_append_eq_of_left_some hKL
-                          simp only [pure_bind]
-                          refine (evalDistEq_bind_right_of_mem_support _ fun pm hpm =>
-                            evalDistEq_bind_right_of_mem_support _ fun rm _ => ?_).trans
-                            (evalDistEq_fill_nochange (fun _ => hMkRevInv dst.knownLeak (fun _ h => Or.inl h))
-                              hCont hDeadRich hDeadDef ⟨rfl, rfl, rfl, rfl⟩)
-                          have hLk := lookupKey_of_find?_some (fillList_find?_of_known hpm htMem hHit)
-                          simp only [hLk]; rfl
-                      | none =>
-                          have hNotTR : dst.knownTestReal.find? (fun p => p.1 == t) = none := by
-                            rw [List.find?_eq_none]; intro p hp; simp only [beq_iff_eq]; intro hEq; subst hEq
-                            obtain ⟨pm0, rm0, _, _, hR0⟩ := hInv.baseRich
-                            rcases (hInv.testRealWf p hp).2 with ⟨sT, hsT, hTeS, hTagS⟩ | ⟨rT, hrT, hTeR, hTagR⟩
-                            · have hEqS := init_tag_inj hR0 hNoDh2 (List.mem_map_of_mem hsT) (List.mem_map_of_mem heMem) hTagS hTag
-                              have hTF : sT.tested = e.tested := by simpa [assembleInit] using congrArg ActiveInitSess.tested hEqS
-                              rw [hTeS, hET] at hTF; cases hTF
-                            · unfold isDeadRich at hD'; simp only [Bool.or_eq_false_iff, List.any_eq_false] at hD'
-                              have hK := Bool.eq_false_iff.mpr (hD'.2 rT hrT)
-                              simp only [hTeR, Bool.true_and, Bool.or_eq_false_iff, List.any_eq_false] at hK
-                              have heIn : { e with revealed := true } ∈ st'.sessions :=
-                                List.mem_map.mpr ⟨e, heMem, by simp [heSid]⟩
-                              have hK2 := Bool.eq_false_iff.mpr (hK.2 _ heIn)
-                              simp [hTag, hTagR] at hK2
-                          have hPrfNone : (prfKnown secb dst).find? (fun p => p.1 == t) = none := by
-                            unfold prfKnown; cases secb
-                            · simp only [Bool.false_eq_true, ↓reduceIte, hKL]
-                            · simp only [↓reduceIte, find?_append_eq_of_left_none hKL, hNotTR]
-                          have hPull :
-                              (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                  contRich (.drKeyResp (lookupKey pm t))
-                                    (assembleState secb pm rm { dst with stBase := st' }).1 dst.hmeta) =
-                              ((fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                pure (lookupKey pm t, pm)) >>= fun (dk, pm) =>
-                                fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                  contRich (.drKeyResp dk)
-                                    (assembleState secb pm rm { dst with stBase := st' }).1 dst.hmeta) := by
-                            simp
-                          simp only [assembleState] at hPull
-                          rw [hPull]
-                          refine ((fillList_update_known (prfKnown secb dst) dst.prfTags
-                            hInv.prfTagsNd t htMem hPrfNone).bind_left _).trans ?_
-                          simp only [bind_assoc, pure_bind]
-                          refine evalDistEq_bind_right_of_mem_support sampleDRKey96 fun dk _ => ?_
-                          let dst' := { dst with stBase := st', knownLeak := (t, dk) :: dst.knownLeak }
-                          have hConsK : (t, dk) :: prfKnown secb dst = prfKnown secb dst' := by
-                            unfold prfKnown; cases secb <;> rfl
-                          have hRKEq : randKnown secb dst = randKnown secb dst' := by
-                            unfold randKnown; cases secb <;> rfl
-                          rw [hConsK, hRKEq]
-                          simpa only [fill, dst', assembleState, bind_assoc, pure_bind] using
-                            hCont (.drKeyResp dk) dst' hD'
-                              (hMkRevInv ((t, dk) :: dst.knownLeak) fun p hp => by
-                                rcases List.mem_cons.mp hp with rfl | hOld
-                                · exact Or.inr hTag
-                                · exact Or.inl hOld)
+                      exact evalDistEq_fill_reveal_key hInv hD' htMem
+                        (fun _ => by
+                          rw [List.find?_eq_none]; intro p hp; simp only [beq_iff_eq]; intro hEq; subst hEq
+                          obtain ⟨pm0, rm0, _, _, hR0⟩ := hInv.baseRich
+                          rcases (hInv.testRealWf p hp).2 with ⟨sT, hsT, hTeS, hTagS⟩ | ⟨rT, hrT, hTeR, hTagR⟩
+                          · have hEqS := init_tag_inj hR0 hNoDh2 (List.mem_map_of_mem hsT) (List.mem_map_of_mem heMem) hTagS hTag
+                            have hTF : sT.tested = e.tested := by simpa [assembleInit] using congrArg ActiveInitSess.tested hEqS
+                            rw [hTeS, hET] at hTF; cases hTF
+                          · unfold isDeadRich at hD'; simp only [Bool.or_eq_false_iff, List.any_eq_false] at hD'
+                            have hK := Bool.eq_false_iff.mpr (hD'.2 rT hrT)
+                            simp only [hTeR, Bool.true_and, Bool.or_eq_false_iff, List.any_eq_false] at hK
+                            have heIn : { e with revealed := true } ∈ st'.sessions :=
+                              List.mem_map.mpr ⟨e, heMem, by simp [heSid]⟩
+                            have hK2 := Bool.eq_false_iff.mpr (hK.2 _ heIn)
+                            simp [hTag, hTagR] at hK2)
+                        (fun kl' hSub => hMkRevInv kl' fun p hp => (hSub p hp).elim Or.inl (fun h => Or.inr (h ▸ hTag)))
+                        hCont hDeadRich hDeadDef
       | none =>
           simp only [Option.map_none]
           cases hFR : dst.stBase.respSessions.find? fun r => r.sid == sid with
@@ -5502,70 +4513,23 @@ theorem fill_step_commute {S : Setup} {P : Primitives} {M_send : Nat}
                       | some t =>
                           dsimp only
                           have htMem : t ∈ dst.prfTags := hInv.respTagsIn r hrMem t hTag
-                          cases hKL : dst.knownLeak.find? fun p => p.1 == t with
-                          | some pL =>
-                              rcases pL with ⟨tL, dkL⟩
-                              have htLEq : tL = t := by simpa using List.find?_some hKL
-                              subst tL
-                              have hHit : (prfKnown secb dst).find? (fun p => p.1 == t) = some (t, dkL) := by
-                                unfold prfKnown; cases secb
-                                · exact hKL
-                                · exact find?_append_eq_of_left_some hKL
-                              simp only [pure_bind]
-                              refine (evalDistEq_bind_right_of_mem_support _ fun pm hpm =>
-                                evalDistEq_bind_right_of_mem_support _ fun rm _ => ?_).trans
-                                (evalDistEq_fill_nochange (fun _ => hMkRevInv dst.knownLeak (fun _ h => Or.inl h))
-                                  hCont hDeadRich hDeadDef ⟨rfl, rfl, rfl, rfl⟩)
-                              have hLk := lookupKey_of_find?_some (fillList_find?_of_known hpm htMem hHit)
-                              simp only [hLk]; rfl
-                          | none =>
-                              have hNotTR : dst.knownTestReal.find? (fun p => p.1 == t) = none := by
-                                rw [List.find?_eq_none]; intro p hp; simp only [beq_iff_eq]; intro hEq; subst hEq
-                                obtain ⟨pm0, rm0, _, _, hR0⟩ := hInv.baseRich
-                                rcases (hInv.testRealWf p hp).2 with ⟨sT, hsT, hTeS, hTagS⟩ | ⟨rT, hrT, hTeR, hTagR⟩
-                                · unfold isDeadRich at hD'; simp only [Bool.or_eq_false_iff, List.any_eq_false] at hD'
-                                  have hK := Bool.eq_false_iff.mpr (hD'.1.2 sT hsT)
-                                  simp only [hTeS, Bool.true_and, Bool.or_eq_false_iff, List.any_eq_false] at hK
-                                  have hrIn : { r with revealed := true } ∈ st'.respSessions :=
-                                    List.mem_map.mpr ⟨r, hrMem, by simp [hrSid]⟩
-                                  have hK2 := Bool.eq_false_iff.mpr (hK.2 _ hrIn)
-                                  simp [hTag, hTagS] at hK2
-                                · have hEqR := resp_tag_inj hP hR0 (List.mem_map_of_mem hrT) (List.mem_map_of_mem hrMem) hTagR hTag
-                                  have hTF : rT.tested = r.tested := by simpa [assembleResp] using congrArg ActiveRespSess.tested hEqR
-                                  rw [hTeR, hRT] at hTF; cases hTF
-                              have hPrfNone : (prfKnown secb dst).find? (fun p => p.1 == t) = none := by
-                                unfold prfKnown; cases secb
-                                · simp only [Bool.false_eq_true, ↓reduceIte, hKL]
-                                · simp only [↓reduceIte, find?_append_eq_of_left_none hKL, hNotTR]
-                              have hPull :
-                                  (fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                    fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                      contRich (.drKeyResp (lookupKey pm t))
-                                        (assembleState secb pm rm { dst with stBase := st' }).1 dst.hmeta) =
-                                  ((fillList (prfKnown secb dst) dst.prfTags >>= fun pm =>
-                                    pure (lookupKey pm t, pm)) >>= fun (dk, pm) =>
-                                    fillList (randKnown secb dst) dst.randKeys >>= fun rm =>
-                                      contRich (.drKeyResp dk)
-                                        (assembleState secb pm rm { dst with stBase := st' }).1 dst.hmeta) := by
-                                simp
-                              simp only [assembleState] at hPull
-                              rw [hPull]
-                              refine ((fillList_update_known (prfKnown secb dst) dst.prfTags
-                                hInv.prfTagsNd t htMem hPrfNone).bind_left _).trans ?_
-                              simp only [bind_assoc, pure_bind]
-                              refine evalDistEq_bind_right_of_mem_support sampleDRKey96 fun dk _ => ?_
-                              let dst' := { dst with stBase := st', knownLeak := (t, dk) :: dst.knownLeak }
-                              have hConsK : (t, dk) :: prfKnown secb dst = prfKnown secb dst' := by
-                                unfold prfKnown; cases secb <;> rfl
-                              have hRKEq : randKnown secb dst = randKnown secb dst' := by
-                                unfold randKnown; cases secb <;> rfl
-                              rw [hConsK, hRKEq]
-                              simpa only [fill, dst', assembleState, bind_assoc, pure_bind] using
-                                hCont (.drKeyResp dk) dst' hD'
-                                  (hMkRevInv ((t, dk) :: dst.knownLeak) fun p hp => by
-                                    rcases List.mem_cons.mp hp with rfl | hOld
-                                    · exact Or.inr hTag
-                                    · exact Or.inl hOld)
+                          exact evalDistEq_fill_reveal_key hInv hD' htMem
+                            (fun _ => by
+                              rw [List.find?_eq_none]; intro p hp; simp only [beq_iff_eq]; intro hEq; subst hEq
+                              obtain ⟨pm0, rm0, _, _, hR0⟩ := hInv.baseRich
+                              rcases (hInv.testRealWf p hp).2 with ⟨sT, hsT, hTeS, hTagS⟩ | ⟨rT, hrT, hTeR, hTagR⟩
+                              · unfold isDeadRich at hD'; simp only [Bool.or_eq_false_iff, List.any_eq_false] at hD'
+                                have hK := Bool.eq_false_iff.mpr (hD'.1.2 sT hsT)
+                                simp only [hTeS, Bool.true_and, Bool.or_eq_false_iff, List.any_eq_false] at hK
+                                have hrIn : { r with revealed := true } ∈ st'.respSessions :=
+                                  List.mem_map.mpr ⟨r, hrMem, by simp [hrSid]⟩
+                                have hK2 := Bool.eq_false_iff.mpr (hK.2 _ hrIn)
+                                simp [hTag, hTagS] at hK2
+                              · have hEqR := resp_tag_inj hP hR0 (List.mem_map_of_mem hrT) (List.mem_map_of_mem hrMem) hTagR hTag
+                                have hTF : rT.tested = r.tested := by simpa [assembleResp] using congrArg ActiveRespSess.tested hEqR
+                                rw [hTeR, hRT] at hTF; cases hTF)
+                            (fun kl' hSub => hMkRevInv kl' fun p hp => (hSub p hp).elim Or.inl (fun h => Or.inr (h ▸ hTag)))
+                            hCont hDeadRich hDeadDef
   | registerKey sk =>
       simp only [fill, activePrfRichStep, activeDefStep, activeDispatch, assembleState, hRunIte,
         StateT.run_pure, bind_assoc, pure_bind]

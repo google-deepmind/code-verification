@@ -85,8 +85,7 @@ with non-SPQR-headed MAC, and align field-for-field with `SignalMessage.tryFrom`
     (g : Ghost) (ms : List Move) (b : HwBytes) : Set DY.Bytes :=
   {t | t.AttackerKnows (runTraceMoves r ms) ∧ gamma interpretation S g t = b ∧
     (parseTrSignalMsg t).isSome = true ∧
-    ∀ msg, parseTrSignalMsg t = some msg →
-      gamma interpretation S g msg.wire = b.take (b.length - 8) ∧
+    ∀ msg, parseTrSignalMsg t = some msg → gamma interpretation S g msg.wire = b.take (b.length - 8) ∧
       gamma interpretation S g msg.mac = b.drop (b.length - 8) ∧
       spqrHeaded msg.mac = false ∧
       ∀ m : CryptoGames.LibsignalSession.SignalMessage,
@@ -118,8 +117,7 @@ with `FaithfulInner` on the parsed inner message. -/
   | _ => none
 
 /-- Number of harness calls started in `vs` (one `recv` or `pt` entry per call). -/
-@[expose] def callCount (vs : List VisEntry) : Nat :=
-  (vs.filter fun v => v.kind == .recv || v.kind == .pt).length
+@[expose] def callCount (vs : List VisEntry) : Nat := (vs.filter fun v => v.kind == .recv || v.kind == .pt).length
 
 /-- Every move in `ms` with a participant matches the caller schedule `who` at its `callCount`
 index. -/
@@ -178,13 +176,11 @@ logging `AliceDone` have `ok k = true`. -/
   ∀ (i : Nat) (m : Move), ms[i]? = some m →
     let k := callCount (runVis r (ms.take i))
     (∀ ds, m = .reject ds → ok k = false) ∧
-    ((eventIdx isAliceDone (runTraceMoves r (ms.take i)) (m.next (runTraceMoves r (ms.take i)))).isSome →
-      ok k = true)
+    ((eventIdx isAliceDone (runTraceMoves r (ms.take i)) (m.next (runTraceMoves r (ms.take i)))).isSome → ok k = true)
 
 /-- Prefix explanation combining `MatchedPrefix` and `OutcomeFaithful`. -/
 @[expose] def ExplainsMoves (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (who : List Participant) (ok : Nat → Bool) (g : Ghost) (ms : List Move)
-    (τ₁ : List MachineEvent) : Prop :=
+    (who : List Participant) (ok : Nat → Bool) (g : Ghost) (ms : List Move) (τ₁ : List MachineEvent) : Prop :=
   MatchedPrefix interpretation r S who g ms τ₁ ∧ OutcomeFaithful r ok ms
 
 /-! ## Collisions and Receiver Trials -/
@@ -212,8 +208,7 @@ logging `AliceDone` have `ok k = true`. -/
   | none => MemoCollisionOn interpretation r S g known tr (runVis r ms) [t] []
   | some msg =>
     let ctxs := whisperTrials interpretation r S g tr msg
-    MemoCollisionOn interpretation r S g known tr (runVis r ms)
-        (t :: ctxs.flatMap (trialTerms salts msg)) [] ∨
+    MemoCollisionOn interpretation r S g known tr (runVis r ms) (t :: ctxs.flatMap (trialTerms salts msg)) [] ∨
       MacTagForgeryOrCollision interpretation S g known salts msg ctxs
 
 /-- Ratchet-key reselection collision: `msg.ratchetKey` shares concretized bytes with a distinct
@@ -228,8 +223,7 @@ triggers `RecvCollision`. -/
       (∃ t' ∈ recvRepresentations interpretation r S g ms (γ t),
         ∃ msg', parseTrSignalMsg t' = some msg' ∧ ReselectsTo msg msg' rk) ∧
       ∀ t' ∈ recvRepresentations interpretation r S g ms (γ t),
-        ∀ msg', parseTrSignalMsg t' = some msg' → ReselectsTo msg msg' rk →
-          RecvCollision interpretation r S g ms t'
+        ∀ msg', parseTrSignalMsg t' = some msg' → ReselectsTo msg msg' rk → RecvCollision interpretation r S g ms t'
 
 /-- Network message index read by `decrypt` or `decryptSkipped`, and `none` for all other moves. -/
 @[expose] def Move.decryptMsgIdx? : Move → Option Nat
@@ -241,8 +235,7 @@ triggers `RecvCollision`. -/
 extends `(g, ms)` to an explanation of `τ₁ ++ e :: τ₂.take (k + 1)` ending in `.accept pt`. -/
 @[expose] def ModelAcceptsTermAfterCoinSplit (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (who : List Participant) (ok : Nat → Bool) (g : Ghost) (ms : List Move)
-    (τ₁ : List MachineEvent) (e : MachineEvent) (τ₂ : List MachineEvent)
-    (t : DY.Bytes) : Prop :=
+    (τ₁ : List MachineEvent) (e : MachineEvent) (τ₂ : List MachineEvent) (t : DY.Bytes) : Prop :=
   ∃ (ext : List DY.Bytes) (m : Move) (msgIdx k : Nat) (pt : HwBytes) (g₁ : Ghost),
     (∀ x ∈ ext, x.AttackerKnows (runTraceMoves r ms)) ∧
     m.decryptMsgIdx? = some msgIdx ∧
@@ -250,15 +243,13 @@ extends `(g, ms)` to an explanation of `τ₁ ++ e :: τ₂.take (k + 1)` ending
     (runTraceMoves r (ms ++ ext.map .attackerSend)).getMessageSentAt msgIdx = some t ∧
     τ₂[k]? = some (.accept pt) ∧
     (τ₂.take k).all (fun ev => eventKind ev == .rng) = true ∧
-    ExplainsMoves interpretation r S who ok g₁ (ms ++ ext.map .attackerSend ++ [m])
-      (τ₁ ++ e :: τ₂.take (k + 1))
+    ExplainsMoves interpretation r S who ok g₁ (ms ++ ext.map .attackerSend ++ [m]) (τ₁ ++ e :: τ₂.take (k + 1))
 
 /-- Extracts the inner `SignalMessage` byte slice `b` from a whisper or pre-key `.recv` event `e`. -/
 @[expose] def RecvMsgBody (e : MachineEvent) (b : HwBytes) : Prop :=
   match e with
   | .recv (tag :: body) =>
-      (tag = wireWhisperTag ∧ b = body) ∨
-        ∃ p, parsePreKeyWire (tag :: body) = some p ∧ b = p.message
+      (tag = wireWhisperTag ∧ b = body) ∨ ∃ p, parsePreKeyWire (tag :: body) = some p ∧ b = p.message
   | _ => False
 
 /-- Holds when `m` is a `decrypt` or `decryptSkipped` reading a `RecvCollision` term, or a
@@ -266,12 +257,10 @@ extends `(g, ms)` to an explanation of `τ₁ ++ e :: τ₂.take (k + 1)` ending
 @[expose] def MoveReadsCollidingMsg (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (pre : List Move) (e : MachineEvent) : Move → Prop
   | .decrypt _ _ msgIdx .. =>
-      ∃ (b : HwBytes) (t : DY.Bytes), RecvMsgBody e b ∧
-        (runTraceMoves r pre).getMessageSentAt msgIdx = some t ∧
+      ∃ (b : HwBytes) (t : DY.Bytes), RecvMsgBody e b ∧ (runTraceMoves r pre).getMessageSentAt msgIdx = some t ∧
         RecvCollision interpretation r S g pre t
   | .decryptSkipped _ _ msgIdx .. =>
-      ∃ (b : HwBytes) (t : DY.Bytes), RecvMsgBody e b ∧
-        (runTraceMoves r pre).getMessageSentAt msgIdx = some t ∧
+      ∃ (b : HwBytes) (t : DY.Bytes), RecvMsgBody e b ∧ (runTraceMoves r pre).getMessageSentAt msgIdx = some t ∧
         RecvCollision interpretation r S g pre t
   | .bobStart _ _ _ _ mh _ _ shown =>
       0 < shown ∧ ∃ (b : HwBytes) (p : PreKeyFields) (ek ct msg : DY.Bytes),

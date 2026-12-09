@@ -32,13 +32,13 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtProtocol2c
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk CalleeSavedPreserved CodeAtomLoaded Dfrac Entails MachineRegs Reaches
   SepPersistent SepProp StackBelow bupd_frame_l bupd_frame_r ptsTo ptsToUninit
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_add pure_sepConj_intro_left regsOwn
   sepConj_assoc sepConj_elim_right sepConj_mono_left sepConj_mono_right
 )
-open Carbon.ObjLink (LinkPlacement ObjDataAtom)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom)
 open VerifiedLibraries.RustStd (
   defaultFmtFlags formatterBytes formatterBytes_length rNvNtCs2kXltWtc1W_4core3fmt5writeAtom
 )

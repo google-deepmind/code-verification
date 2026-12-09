@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Bitwise & Spatial Slot-Vacating Helpers -/
 
@@ -334,7 +334,8 @@ def freeBlockSlotOpenPostSepAt (vg : VaGranularity) (γ : GName) (pl : LinkPlace
     sepList (fun aid => ghostNatMapFrag γ aid .full []) (allocId :: retiredIds) ∗
     ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
     ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗
-    allocMetaStateSepAt vg pl st' (physB + unmapPages * 4096) (slotsB + (if 0 < unmapPages then 2 else 0)) ∗
+    allocMetaStateSepAt vg pl st' (physB + unmapPages * 4096)
+      (slotsB + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0)) ∗
     sepList (groupSepAt vg) st'.groups
 
 /-- Open spatial postcondition of `free(ptr)` for a resolved slot `(gPos, idx, off)` (`.gib64`). -/
@@ -360,7 +361,8 @@ def freeBlockOpenPostSepAt (vg : VaGranularity) (γ : GName) (pl : LinkPlacement
     sepList (fun aid => ghostNatMapFrag γ aid .full []) (allocId :: retiredIds) ∗
     ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
     ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗
-    allocMetaStateSepAt vg pl st' (physB + unmapPages * 4096) (slotsB + (if 0 < unmapPages then 2 else 0)) ∗
+    allocMetaStateSepAt vg pl st' (physB + unmapPages * 4096)
+      (slotsB + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0)) ∗
     sepList (groupSepAt vg) st'.groups
 
 /-- Open spatial postcondition of `libc_free_block_open_ok` / `free_block_open_ok` (`.gib64`). -/
@@ -468,7 +470,7 @@ theorem step_free_fast_200 {vg : VaGranularity} {onExit : ProcessOutcome → Pro
       x20 := BitVec.ofNat 64 idx } := by
     congr 1
     dsimp only [etaRegs]
-    conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx9, hx19, hx20, Carbon.SimdRegs.eta_eq rb.simd]
+    conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx9, hx19, hx20, AtomSep.SimdRegs.eta_eq rb.simd]
   rw [hregs0]; dsimp only [etaRegs]
   sym_steps 10
   have hpage_libc :

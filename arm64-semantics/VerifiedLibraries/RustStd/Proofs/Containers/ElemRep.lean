@@ -36,7 +36,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-! ## 1. Higher-Order Element Array (`RustElemsAt`) -/
 
@@ -924,13 +924,13 @@ theorem DropAtomContract.of_noop_ret {T : Type} {elemSize : Nat}
     intro hx0
     subst hx0
     have hnoop :=
-      (Carbon.ABI.Rust.drop_noop_ret_ok (onExit := onExit) (ctx := ctx)
+      (AtomSep.ABI.Rust.drop_noop_ret_ok (onExit := onExit) (ctx := ctx)
         (atom := atom) (pl := pl) (size := elemSize)
         (liveRep := fun addr => elemRep addr x)
         hctx hbnd hnorel halign hdec (fun addr => hreclaim addr x)).frame pool
     have hrun := hnoop rb cap hsp hcap
-    dsimp only [AbiSpec.frame, Carbon.ABI.Rust.drop_noop_spec,
-      Carbon.ABI.Rust.dropInPlaceSpec] at hrun
+    dsimp only [AbiSpec.frame, AtomSep.ABI.Rust.drop_noop_spec,
+      AtomSep.ABI.Rust.dropInPlaceSpec] at hrun
     refine Reaches.conseq (Entails.of_eq (by sep_perm)) (fun pc' => ?_) hrun
     refine sepConj_mono Entails.rfl (sepExists_mono fun rb' => ?_)
     exact Entails.of_eq (by sep_perm)

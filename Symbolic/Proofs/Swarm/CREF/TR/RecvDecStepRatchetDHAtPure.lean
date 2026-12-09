@@ -136,11 +136,9 @@ local macro "nad_step_4" : tactic =>
 local macro "nad_step" : tactic =>
   `(tactic| first | nad_step_1 | nad_step_2 | nad_step_3 | nad_step_4)
 
-theorem noAliceDone_setup (a b : Participant) (w : Bool) :
-    NoAliceDone (Move.setup a b w).act := by
+theorem noAliceDone_setup (a b : Participant) (w : Bool) : NoAliceDone (Move.setup a b w).act := by
   dsimp only [Move.act]
-  unfold setupAct
-    DY.Libsignal.PQXDH.registerIdentity DY.Libsignal.PQXDH.genSignedPrekey
+  unfold setupAct DY.Libsignal.PQXDH.registerIdentity DY.Libsignal.PQXDH.genSignedPrekey
     DY.Libsignal.PQXDH.genPQPrekey DY.Libsignal.PQXDH.genOneTimePrekey
   repeat' nad_step
   all_goals rfl
@@ -168,9 +166,7 @@ private theorem noAliceDone_messageDecryptSkipped (me : Participant) (si mi k pq
   unfold DY.Libsignal.TripleRatchet.messageDecryptSkipped
   repeat' nad_step
 
-theorem noAliceDone_nonAlice {m : Move}
-    (hnotA : ∀ a b i r h s, m ≠ .aliceStart a b i r h s) :
-    NoAliceDone m.act := by
+theorem noAliceDone_nonAlice {m : Move} (hnotA : ∀ a b i r h s, m ≠ .aliceStart a b i r h s) : NoAliceDone m.act := by
   cases m with
   | setup a b w => exact noAliceDone_setup a b w
   | aliceStart a b i r h s => exact absurd rfl (hnotA a b i r h s)
@@ -246,25 +242,20 @@ theorem pqEv_at?_append_other {E : Type} [ExecTraceTypes.Has E]
     (tr : ExecTrace) (e : E) {i : Nat} (hi : i = tr.length)
     (he : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
       Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) = none) :
-    ((tr.append e).at? i :
-      Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) = none := by
+    ((tr.append e).at? i : Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) = none := by
   subst hi; rw [Symbolic.Swarm.CREF.at?_append_length, he]
 
 theorem aliceStart_aliceDone_step {tr : ExecTrace}
     {a b : Participant} {idH regB : Nat} {bh : DY.Libsignal.PQXDH.BundleHandles} {shown : Nat}
     (hanc : (Move.aliceStart a b idH regB bh shown).LogsSessionCompletion tr)
-    {i : Nat} {ev : DY.Libsignal.PQXDH.PQXDHEvent}
-    (hi : tr.length ≤ i)
-    (hev : ((Move.aliceStart a b idH regB bh shown).next tr).getEventAt
-      DY.Libsignal.PQXDH.PQXDHEvent i = some ev)
+    {i : Nat} {ev : DY.Libsignal.PQXDH.PQXDHEvent} (hi : tr.length ≤ i)
+    (hev : ((Move.aliceStart a b idH regB bh shown).next tr).getEventAt DY.Libsignal.PQXDH.PQXDHEvent i = some ev)
     (had : DY.Libsignal.Composed.Refinement.isAliceDone ev = true) :
-    i = tr.length + 5 ∧
-      ⟨.rng, [randTerm (tr.length + 1) 32], .kyberCoin 0, none⟩ ∈
+    i = tr.length + 5 ∧ ⟨.rng, [randTerm (tr.length + 1) 32], .kyberCoin 0, none⟩ ∈
         (Move.aliceStart a b idH regB bh shown).vis tr := by
   let m := Move.aliceStart a b idH regB bh shown
   let Inv : ExecTrace → Prop := fun tr' =>
-    NoAliceDoneFrom tr.length tr' ∨
-      ∃ (hs : DY.Libsignal.PQXDH.AliceHandshakeOut) (dhsA : DY.Bytes) (stA : TRState),
+    NoAliceDoneFrom tr.length tr' ∨ ∃ (hs : DY.Libsignal.PQXDH.AliceHandshakeOut) (dhsA : DY.Bytes) (stA : TRState),
         tr' = ((((((((tr.append (Symbolic.Swarm.COMPOSED.CompInv.RndE 32)).append
           (Symbolic.Swarm.COMPOSED.CompInv.RndE 32)).append
           (Symbolic.Swarm.COMPOSED.CompInv.RndE 32)).append
@@ -279,14 +270,12 @@ theorem aliceStart_aliceDone_step {tr : ExecTrace}
     change Inv (((DY.Libsignal.Composed.aliceStart a b idH regB bh >>= fun _ => Pure.pure ()).run tr).2.val)
     rw [xrun_bind_unit]
     sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
-    refine Symbolic.Swarm.COMPOSED.CompPresPQXDH.bind_aliceHandshake_at a b idH regB bh tr
-      (Or.inl (by
+    refine Symbolic.Swarm.COMPOSED.CompPresPQXDH.bind_aliceHandshake_at a b idH regB bh tr (Or.inl (by
         have hq := noAliceDone_of_quiet (xquiet_of_fix (xfix_pure ())) tr
         rwa [DY.Traceful.run_eq_1] at hq))
       (Or.inl (by
         have hq := noAliceDone_of_quiet (xquiet_genRand 32) tr
-        simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-          DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1] at hq
+        simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1] at hq
         exact hq))
       fun ikA ikBPk _ spkPk _ pqPk _ opk _ _ _ _ _ _ _ =>
         let hs := Symbolic.Swarm.COMPOSED.CompPresPQXDH.aliceOut tr ikA ikBPk spkPk pqPk opk
@@ -300,9 +289,7 @@ theorem aliceStart_aliceDone_step {tr : ExecTrace}
             recv := [{ ratchetKey := hs.spk, chainKey := hs.keys.ck, index := 0, rIdx := 1 }],
             spqr := Spqr.spqrInit hs.keys.pqr spqrA2B }
         Or.inr ⟨hs, dhsA, stA, by
-          simp only [DY.Libsignal.TripleRatchet.traceLength,
-            DY.Random.genRand_eq_1,
-            DY.Network.sendMessage_eq_1,
+          simp only [DY.Libsignal.TripleRatchet.traceLength, DY.Random.genRand_eq_1, DY.Network.sendMessage_eq_1,
             DY.ProtocolEvent.logEvent_eq_1,
             DY.PersistentLocalState.storeLocalState_eq_1,
             DY.PersistentGlobalState.storeGlobalState_eq_1,
@@ -329,14 +316,12 @@ theorem aliceStart_aliceDone_step {tr : ExecTrace}
         have hf := Symbolic.Proofs.Swarm.CREF.Cli.MoveBrkLemmas.nonSessionPQAt_pred_eq_false hn hat
           (p := DY.Libsignal.Composed.Refinement.isAliceDone)
         rw [had] at hf; cases hf
-    have hex : exposures tr (m.next tr) = [] :=
-      exposures_nil_of_not_leakKind' rfl (fun h => nomatch h)
+    have hex : exposures tr (m.next tr) = [] := exposures_nil_of_not_leakKind' rfl (fun h => nomatch h)
     have hvis_eq : m.vis tr = (aliceVis tr (m.next tr) bh).take shown := by
       rw [xpl_vis_eq, hex, List.append_nil]; rfl
     have hshown : 35 ≤ shown := by
       rw [hvis_eq, List.length_take] at hlen35; omega
-    have hnr : newRandoms tr (m.next tr) =
-        [(randTerm tr.length 32, 32), (randTerm (tr.length + 1) 32, 32),
+    have hnr : newRandoms tr (m.next tr) = [(randTerm tr.length 32, 32), (randTerm (tr.length + 1) 32, 32),
          (randTerm (tr.length + 2) 32, 32)] := by
       rw [htr']
       have h0 : tr.length ≤ tr.length := Nat.le_refl _
@@ -377,8 +362,7 @@ theorem aliceStart_aliceDone_step {tr : ExecTrace}
     unfold kyberCoinEntries
     exact List.mem_map.mpr ⟨0, by simp, rfl⟩
 
-theorem movesAnchored_snoc_at {ms : List Move} {m : Move} {tr : ExecTrace}
-    (h : MovesAnchored (ms ++ [m]) tr) :
+theorem movesAnchored_snoc_at {ms : List Move} {m : Move} {tr : ExecTrace} (h : MovesAnchored (ms ++ [m]) tr) :
     MovesAnchored ms tr ∧ m.LogsSessionCompletion (runMoves ms tr).1 := by
   induction ms generalizing tr with
   | nil => exact ⟨trivial, h.1⟩
@@ -387,14 +371,12 @@ theorem movesAnchored_snoc_at {ms : List Move} {m : Move} {tr : ExecTrace}
     obtain ⟨hms, hm⟩ := ih hrest
     exact ⟨⟨h₀, hms⟩, hm⟩
 
-theorem aliceDone_kyberCoin0_mem_runMoves
-    (tr₀ : ExecTrace) (hno₀ : NoAliceDoneFrom 0 tr₀)
+theorem aliceDone_kyberCoin0_mem_runMoves (tr₀ : ExecTrace) (hno₀ : NoAliceDoneFrom 0 tr₀)
     (ms : List Move) (hanc : MovesAnchored ms tr₀)
     {i : Nat} {ev : DY.Libsignal.PQXDH.PQXDHEvent}
     (hev : (runMoves ms tr₀).1.getEventAt DY.Libsignal.PQXDH.PQXDHEvent i = some ev)
     (had : DY.Libsignal.Composed.Refinement.isAliceDone ev = true) :
-    ∃ t, i = t + 5 ∧
-      ⟨.rng, [randTerm (t + 1) 32], .kyberCoin 0, none⟩ ∈ (runMoves ms tr₀).2 := by
+    ∃ t, i = t + 5 ∧ ⟨.rng, [randTerm (t + 1) 32], .kyberCoin 0, none⟩ ∈ (runMoves ms tr₀).2 := by
   induction ms using List.reverseRecOn generalizing i ev with
   | nil =>
     dsimp only [runMoves] at hev
@@ -403,8 +385,7 @@ theorem aliceDone_kyberCoin0_mem_runMoves
     obtain ⟨hanc₀, hm_anc⟩ := movesAnchored_snoc_at hanc
     have hfst : (runMoves (ms₀ ++ [m]) tr₀).1 = m.next (runMoves ms₀ tr₀).1 := by
       rw [Symbolic.Swarm.CREF.b5_runMoves_append_fst]; rfl
-    have hsnd : (runMoves (ms₀ ++ [m]) tr₀).2 =
-        (runMoves ms₀ tr₀).2 ++ m.vis (runMoves ms₀ tr₀).1 := by
+    have hsnd : (runMoves (ms₀ ++ [m]) tr₀).2 = (runMoves ms₀ tr₀).2 ++ m.vis (runMoves ms₀ tr₀).1 := by
       rw [Symbolic.Swarm.CREF.b5_runMoves_append_snd]
       dsimp only [runMoves]
       rw [List.append_nil]
@@ -420,8 +401,7 @@ theorem aliceDone_kyberCoin0_mem_runMoves
       · obtain ⟨a, b, idH, regB, bh, shown, rfl⟩ := hmA
         obtain ⟨hi_eq, hmem⟩ := aliceStart_aliceDone_step hm_anc hge hev had
         exact ⟨(runMoves ms₀ tr₀).1.length, hi_eq, hsnd ▸ List.mem_append_right _ hmem⟩
-      · have hno := noAliceDone_nonAlice
-          (fun a b idH regB bh shown heq => hmA ⟨a, b, idH, regB, bh, shown, heq⟩)
+      · have hno := noAliceDone_nonAlice (fun a b idH regB bh shown heq => hmA ⟨a, b, idH, regB, bh, shown, heq⟩)
           (runMoves ms₀ tr₀).1
         rw [hno.elim hge hev] at had; cases had
 
@@ -429,19 +409,16 @@ theorem noAliceDoneFrom_next {m : Move} (hm : NoAliceDone m.act) (tr : ExecTrace
     NoAliceDoneFrom tr.length (m.next tr) :=
   hm tr
 
-theorem noAliceDoneFrom_setupTrace (r₀ : ProtocolSetup) :
-    NoAliceDoneFrom 0 (setupTrace r₀) := by
+theorem noAliceDoneFrom_setupTrace (r₀ : ProtocolSetup) : NoAliceDoneFrom 0 (setupTrace r₀) := by
   rw [← setupMove_next_nil, ← DY.Trace.length_eq_1]
   exact noAliceDoneFrom_next (noAliceDone_setup r₀.alice r₀.bob r₀.withOpk) DY.Trace.nil
 
-theorem aliceDone_kyberCoin0_mem_runVis
-    (r₀ : ProtocolSetup) (ms : List Move)
+theorem aliceDone_kyberCoin0_mem_runVis (r₀ : ProtocolSetup) (ms : List Move)
     (hanc : MovesAnchored ms (setupTrace r₀))
     {i : Nat} {ev : DY.Libsignal.PQXDH.PQXDHEvent}
     (hev : (runTraceMoves r₀ ms).getEventAt DY.Libsignal.PQXDH.PQXDHEvent i = some ev)
     (had : DY.Libsignal.Composed.Refinement.isAliceDone ev = true) :
-    ∃ t, i = t + 5 ∧
-      ⟨.rng, [randTerm (t + 1) 32], .kyberCoin 0, none⟩ ∈ runVis r₀ ms := by
+    ∃ t, i = t + 5 ∧ ⟨.rng, [randTerm (t + 1) 32], .kyberCoin 0, none⟩ ∈ runVis r₀ ms := by
   rw [Symbolic.Swarm.CREF.b5_runTrace_eq] at hev
   obtain ⟨t, ht, hmem⟩ :=
     aliceDone_kyberCoin0_mem_runMoves (setupTrace r₀) (noAliceDoneFrom_setupTrace r₀) ms hanc hev had
@@ -458,21 +435,17 @@ theorem forall₂_mem_right {α β : Type} {R : α → β → Prop} {xs : List �
     · obtain ⟨x, hx, hr⟩ := ih hy'
       exact ⟨x, List.Mem.tail _ hx, hr⟩
 
-theorem aliceSlot_sigma_len32_of_explains
-    (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : SpqrSem)
-    {who : List Participant} {ok : Nat → Bool}
-    (g : Ghost) (ms : List Move) {τ₁ : List MachineEvent}
+theorem aliceSlot_sigma_len32_of_explains (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : SpqrSem)
+    {who : List Participant} {ok : Nat → Bool} (g : Ghost) (ms : List Move) {τ₁ : List MachineEvent}
     (hEx : ExplainsMoves interpretation r₀ S who ok g ms τ₁) :
-    ∀ t, Symbolic.Swarm.COMPOSED.CompInv.AliceSlot (runTraceMoves r₀ ms) t →
-      (g.σ (t + 1) 32).length = 32 := by
+    ∀ t, Symbolic.Swarm.COMPOSED.CompInv.AliceSlot (runTraceMoves r₀ ms) t → (g.σ (t + 1) 32).length = 32 := by
   intro t hSlot
   obtain ⟨_, _, _, a, b, ikA, ikB, spk, pqpk, opk, ek, ct, keys, _, _, hevA⟩ := hSlot
   have hev : (runTraceMoves r₀ ms).getEventAt DY.Libsignal.PQXDH.PQXDHEvent (t + 5) =
       some (.AliceDone a b ikA ikB spk pqpk opk ek ct keys) := by
     rw [DY.Trace.EventLoggedAt_eq_1] at hevA
     simp only [DY.Trace.getEventAt_eq_1]; rw [hevA]
-  obtain ⟨t', ht_eq, hmem⟩ :=
-    aliceDone_kyberCoin0_mem_runVis r₀ ms hEx.1.2.1.2.2.1.2.1 hev rfl
+  obtain ⟨t', ht_eq, hmem⟩ := aliceDone_kyberCoin0_mem_runVis r₀ ms hEx.1.2.1.2.2.1.2.1 hev rfl
   have ht : t' = t := by omega
   subst ht
   obtain ⟨e, _, hmatch⟩ := forall₂_mem_right hEx.1.2.2.2.2.2 hmem
@@ -489,8 +462,7 @@ attacker-known `RkSwap` seed. -/
 theorem recv_mac_authentic_or_rkSwap_seed_known_of_not_collision_explains'
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : SpqrSem) {who : List Participant} {ok : Nat → Bool}
-    (g : Ghost) (ms : List Move) {τ₁ : List MachineEvent}
-    (b ptext : HwBytes) (parsed : SignalMessage)
+    (g : Ghost) (ms : List Move) {τ₁ : List MachineEvent} (b ptext : HwBytes) (parsed : SignalMessage)
     (hEx : ExplainsMoves interpretation r₀ S who ok g ms τ₁)
     (hABS' : Symbolic.Swarm.CREF.TR.G1.G1cAttackerBuiltSeedExcl' interpretation r₀ S g ms)
     (hreach : (runTraceMoves r₀ ms).Reachable reachability)
@@ -549,13 +521,10 @@ theorem recv_mac_authentic_or_rkSwap_seed_known_of_not_collision_explains'
             (trHonestWireMsg (DY.DiffieHellman.dhPk a') ns' pn'
               (DY.SymEnc.symEnc (trMsgKeys pqSalt' seed').cipherKey (trMsgKeys pqSalt' seed').iv m') pqMsg') := by
           unfold DY.Libsignal.TripleRatchet.computeMac; rw [← hinp_eq]; exact hmac_eq
-        have hsh_inp' : (gamma' interpretation S g
-            (DY.Libsignal.TripleRatchet.hmac (trMsgKeys pqSalt' seed').macKey
-              (DY.Concat.concat myIk' (DY.Concat.concat peerIk'
-                (trHonestWireMsg (DY.DiffieHellman.dhPk a') ns' pn'
+        have hsh_inp' : (gamma' interpretation S g (DY.Libsignal.TripleRatchet.hmac (trMsgKeys pqSalt' seed').macKey
+              (DY.Concat.concat myIk' (DY.Concat.concat peerIk' (trHonestWireMsg (DY.DiffieHellman.dhPk a') ns' pn'
                   (DY.SymEnc.symEnc (trMsgKeys pqSalt' seed').cipherKey (trMsgKeys pqSalt' seed').iv m') pqMsg'))))).shape =
-            (gamma' interpretation S g
-              (DY.Libsignal.TripleRatchet.hmac (trMsgKeys salt₁ mkSeed).macKey
+            (gamma' interpretation S g (DY.Libsignal.TripleRatchet.hmac (trMsgKeys salt₁ mkSeed).macKey
                 (DY.Concat.concat st₀.peerIk (DY.Concat.concat st₀.myIk msg₀.wire)))).shape := by
           rw [← hinp_eq]; exact hsh_inp
         have ht'_kn' : (DY.Concat.concat (trHonestWireMsg (DY.DiffieHellman.dhPk a') ns' pn'
@@ -563,10 +532,8 @@ theorem recv_mac_authentic_or_rkSwap_seed_known_of_not_collision_explains'
             msg₀.mac).AttackerKnows (runTraceMoves r₀ ms) := by rw [hmac_eq]; exact ht'_ak
         obtain ⟨_, hseed_sh, hmyIk_sh, hpeerIk_sh, hwire_sh⟩ :=
           Symbolic.Swarm.CREF.TR.G1.shape_inp_honest_inj interpretation S g hsh_inp'
-        obtain ⟨v₀, pc₀, ev₀, hwire₀_eq, _⟩ :=
-          Symbolic.Swarm.CREF.TR.G1.parseTrSignalMsg_eq_some_inv hparse₀
-        have hwire_sh' : (gamma' interpretation S g
-            (DY.TrWire.trWireMsg messageVersion (DY.DiffieHellman.dhPk a')
+        obtain ⟨v₀, pc₀, ev₀, hwire₀_eq, _⟩ := Symbolic.Swarm.CREF.TR.G1.parseTrSignalMsg_eq_some_inv hparse₀
+        have hwire_sh' : (gamma' interpretation S g (DY.TrWire.trWireMsg messageVersion (DY.DiffieHellman.dhPk a')
               ns' pn'
               (DY.SymEnc.symEnc (trMsgKeys pqSalt' seed').cipherKey (trMsgKeys pqSalt' seed').iv m')
               pqMsg' DY.Libsignal.Refinement.canonicalVariation)).shape =

@@ -56,13 +56,10 @@ open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
     (rec : HwBytes) (tag : BitVec 8) (body : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields)
     (sess sess' : Session (List (BitVec 8)))
     (coins : BitVec 256) (expected : Option (List (BitVec 8))) (pt : List (BitVec 8)),
-    PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec (tag :: body) sm pf
-      sess sess' coins expected pt →
+    PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec (tag :: body) sm pf sess sess' coins expected pt →
     ¬ CollisionAt interpretation r S who ok (acc ++ promAccBlk (tag :: body) mid pt) →
     sel sess pf.inner mid coins →
-    ∀ g ms t',
-      CleanBy interpretation r S who ok g ms acc →
-      PromRawCtx interpretation r S g ms acc →
+    ∀ g ms t', CleanBy interpretation r S who ok g ms acc → PromRawCtx interpretation r S g ms acc →
       t' ∈ recvRepresentations interpretation r S g ms pf.message →
       ¬ RecvCollision interpretation r S g ms t' →
       RecvExcuseFree interpretation r S who ok g ms acc (.recv (tag :: body)) (mid ++ [.accept pt]) pf.message t' →
@@ -75,26 +72,22 @@ open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
               spqrMsgIdx (decide (tag ≠ wireWhisperTag)) ∨
           ∃ skIdx, m = Move.decryptSkipped r.bob stateIdx ((runTraceMoves r ms).length + 1) skIdx
             (runTraceMoves r ms).length spqrMsgIdx (decide (tag ≠ wireWhisperTag))) ∧
-        RawDecryptMatched interpretation r S g₁
-          (ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]))
+        RawDecryptMatched interpretation r S g₁ (ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]))
           (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt]))
 
 /-- Combines `PromDecSelCases`, `PromRawCtxSupply`, and the three `PromRawKnBranchOK` obligations
 (`Skipped`, `NoRatchet`, and `RatchetDH`). -/
 theorem prom_hRawKn_of_rawKnBranches
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {ok : Nat → Bool}
-    (hCases : PromDecSelCases interpretation r S who ok)
+    {who : List Participant} {ok : Nat → Bool} (hCases : PromDecSelCases interpretation r S who ok)
     (hCtx : PromRawCtxSupply interpretation r S who ok)
     (hSk : PromRawKnBranchOK interpretation r S who ok PromDecSelSkipped)
     (hNR : PromRawKnBranchOK interpretation r S who ok PromDecSelNoRatchet)
     (hDH : PromRawKnBranchOK interpretation r S who ok PromDecSelRatchetDH) :
     ∀ j e' mid acc rec tag body sm pf sess sess' coins expected pt,
-      PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec (tag :: body) sm pf
-        sess sess' coins expected pt →
+      PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec (tag :: body) sm pf sess sess' coins expected pt →
       ¬ CollisionAt interpretation r S who ok (acc ++ promAccBlk (tag :: body) mid pt) →
-      ∀ g ms t',
-        CleanBy interpretation r S who ok g ms acc →
+      ∀ g ms t', CleanBy interpretation r S who ok g ms acc →
         t' ∈ recvRepresentations interpretation r S g ms pf.message →
         ¬ RecvCollision interpretation r S g ms t' →
         RecvExcuseFree interpretation r S who ok g ms acc (.recv (tag :: body)) (mid ++ [.accept pt]) pf.message t' →
@@ -107,20 +100,14 @@ theorem prom_hRawKn_of_rawKnBranches
                 spqrMsgIdx (decide (tag ≠ wireWhisperTag)) ∨
             ∃ skIdx, m = Move.decryptSkipped r.bob stateIdx ((runTraceMoves r ms).length + 1) skIdx
               (runTraceMoves r ms).length spqrMsgIdx (decide (tag ≠ wireWhisperTag))) ∧
-          RawDecryptMatched interpretation r S g₁
-            (ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]))
+          RawDecryptMatched interpretation r S g₁ (ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]))
             (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt])) := by
-  intro j e' mid acc rec tag body sm pf sess sess' coins expected pt hC hcol
-    g ms t' hc ht hncol hnors
-  have hx := hCtx j e' mid acc rec (tag :: body) sm pf sess sess' coins expected pt
-    hC hcol g ms hc
+  intro j e' mid acc rec tag body sm pf sess sess' coins expected pt hC hcol g ms t' hc ht hncol hnors
+  have hx := hCtx j e' mid acc rec (tag :: body) sm pf sess sess' coins expected pt hC hcol g ms hc
   rcases hCases j e' mid acc rec (tag :: body) sm pf sess sess' coins expected pt hC with
     hsel | hsel | hsel
-  · exact hSk j e' mid acc rec tag body sm pf sess sess' coins expected pt hC hcol
-      hsel g ms t' hc hx ht hncol hnors
-  · exact hNR j e' mid acc rec tag body sm pf sess sess' coins expected pt hC hcol
-      hsel g ms t' hc hx ht hncol hnors
-  · exact hDH j e' mid acc rec tag body sm pf sess sess' coins expected pt hC hcol
-      hsel g ms t' hc hx ht hncol hnors
+  · exact hSk j e' mid acc rec tag body sm pf sess sess' coins expected pt hC hcol hsel g ms t' hc hx ht hncol hnors
+  · exact hNR j e' mid acc rec tag body sm pf sess sess' coins expected pt hC hcol hsel g ms t' hc hx ht hncol hnors
+  · exact hDH j e' mid acc rec tag body sm pf sess sess' coins expected pt hC hcol hsel g ms t' hc hx ht hncol hnors
 
 end Symbolic.Swarm.CREF.CliPure

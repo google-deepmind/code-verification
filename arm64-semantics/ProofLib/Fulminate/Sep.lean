@@ -12,13 +12,13 @@ module
 public meta import ProofLib.Fulminate.Pure
 
 /-!
-# Clean-Slate `Carbon.SepProp` Syntactic `MetaM` Compiler (`ProofLib.Fulminate.Sep`)
+# Clean-Slate `AtomSep.SepProp` Syntactic `MetaM` Compiler (`ProofLib.Fulminate.Sep`)
 
 - **Layer / Role**: Untrusted dynamic separation-logic compiler (`ProofLib.Fulminate`, `0` TCB LOC,
   zero `Iris` imports — never pierces `ProofLib/Logic/Core.lean`'s private `SepProp` seal).
-- **Purpose**: Lowers `Carbon.SepProp` predicates directly to `fulminate_rt::FulminateCtx` Rust
+- **Purpose**: Lowers `AtomSep.SepProp` predicates directly to `fulminate_rt::FulminateCtx` Rust
   code:
-  1. **4 Core Memory Primitives + `@[expose]` Wrappers**: `Carbon.ptsTo`, `ptsToUninit`,
+  1. **4 Core Memory Primitives + `@[expose]` Wrappers**: `AtomSep.ptsTo`, `ptsToUninit`,
      `ptsToLazyFree`, `protNoneRange` (plus typed `ptsToU8..U128`, `PtsToArray*`, `RustSliceOwn`,
      `RustVecOwn`, `sepBig`, `sepList`).
   2. **Automatic `Dfrac` → `CellPerm::Ro` + `RoSnapshot`**: concrete `.full` lowers to
@@ -39,7 +39,7 @@ public meta section
 
 set_option autoImplicit false
 
-namespace Carbon.Fulminate
+namespace AtomSep.Fulminate
 
 open Lean Meta
 
@@ -47,38 +47,36 @@ open Lean Meta
 
 /-- True if `cName` is a monotone resource credit whose spatial footprint is erased. -/
 def isMonotoneCreditAtom (cName : Name) : Bool :=
-  cName == `Carbon.physMem ||
-  cName == `Carbon.vaSlots ||
-  cName == `Carbon.vaSlotsAt ||
-  cName == `Carbon.vmaToken ||
-  cName == `Carbon.vmaTokenAt ||
-  cName == `Carbon.fdCredit ||
-  cName == `Carbon.exclFuel ||
-  cName == `Carbon.oracleOwn ||
-  cName == `Carbon.oracleIdxOwn ||
-  cName == `Carbon.stopAllowed ||
-  cName == `Carbon.sigActionsOwn ||
-  cName == `Carbon.sigAltStackOwn ||
-  cName == `Carbon.sigMaskOwn ||
-  cName == `Carbon.sigPendingOwn ||
-  cName == `Carbon.brkUnmapped ||
-  cName == `Carbon.brkUnmappedTo
+  cName == `AtomSep.physMem ||
+  cName == `AtomSep.vaSlots ||
+  cName == `AtomSep.vaSlotsAt ||
+  cName == `AtomSep.vmaToken ||
+  cName == `AtomSep.vmaTokenAt ||
+  cName == `AtomSep.fdCredit ||
+  cName == `AtomSep.exclFuel ||
+  cName == `AtomSep.stopAllowed ||
+  cName == `AtomSep.sigActionsOwn ||
+  cName == `AtomSep.sigAltStackOwn ||
+  cName == `AtomSep.sigMaskOwn ||
+  cName == `AtomSep.sigPendingOwn ||
+  cName == `AtomSep.brkUnmapped ||
+  cName == `AtomSep.brkUnmappedTo
 
 /-- True if `cName` is a static code/GOT/veneer loading atom erased during runtime checking. -/
 def isStaticCodeAtom (cName : Name) : Bool :=
-  cName == `Carbon.ObjLink.CodeAtomLoaded ||
-  cName == `Carbon.ObjLink.GotSlotFrozen ||
-  cName == `Carbon.ObjLink.VeneerLoaded
+  cName == `AtomSep.ObjLink.CodeAtomLoaded ||
+  cName == `AtomSep.ObjLink.GotSlotFrozen ||
+  cName == `AtomSep.ObjLink.VeneerLoaded
 
 /-- True if `cName` is a pure-ghost Iris primitive (outside `ghostNatMapAuth`/`Frag`). -/
 def isPureGhostAtom (cName : Name) : Bool :=
-  cName == `Carbon.ghostExclNat ||
-  cName == `Carbon.ghostExclBytes ||
-  cName == `Carbon.ghostAgreeBytes ||
-  cName == `Carbon.ghostDfracNat ||
-  cName == `Carbon.ghostDfracBytes
+  cName == `AtomSep.ghostExclNat ||
+  cName == `AtomSep.ghostExclBytes ||
+  cName == `AtomSep.ghostAgreeBytes ||
+  cName == `AtomSep.ghostDfracNat ||
+  cName == `AtomSep.ghostDfracBytes
 
-/-- Classify a `Carbon.Dfrac` expression into `CellPerm::Rw` (concrete full ownership, not under
+/-- Classify a `AtomSep.Dfrac` expression into `CellPerm::Rw` (concrete full ownership, not under
     `□`) or `CellPerm::Ro` (discarded, fractional `< 1`, symbolic `dq : Dfrac`, or under `□`). -/
 def classifyDfracPerm (dq : Expr) (forceRo : Bool) : CompileM String := do
   if forceRo then
@@ -87,51 +85,51 @@ def classifyDfracPerm (dq : Expr) (forceRo : Bool) : CompileM String := do
   if dq.isFVar then
     -- Universally quantified or symbolic `dq : Dfrac` must hold at `.discarded` → sound `Ro`.
     return "CellPerm::Ro"
-  if dq.getAppFn.isConstOf `Carbon.Dfrac.full then
+  if dq.getAppFn.isConstOf `AtomSep.Dfrac.full then
     return "CellPerm::Rw"
-  if dq.getAppFn.isConstOf `Carbon.Dfrac.discarded then
+  if dq.getAppFn.isConstOf `AtomSep.Dfrac.discarded then
     return "CellPerm::Ro"
-  if dq.getAppFn.isConstOf `Carbon.Dfrac.own && dq.getAppArgs.size == 1 then
+  if dq.getAppFn.isConstOf `AtomSep.Dfrac.own && dq.getAppArgs.size == 1 then
     let q := dq.getAppArgs[0]!.consumeMData
-    if q.getAppFn.isConstOf `Carbon.Qp.full then
+    if q.getAppFn.isConstOf `AtomSep.Qp.full then
       return "CellPerm::Rw"
     let qw ← whnf q
-    if qw.getAppFn.isConstOf `Carbon.Qp.full then
+    if qw.getAppFn.isConstOf `AtomSep.Qp.full then
       return "CellPerm::Rw"
     return "CellPerm::Ro"
   let dqw ← whnf dq
-  if dqw.getAppFn.isConstOf `Carbon.Dfrac.own && dqw.getAppArgs.size == 1 then
+  if dqw.getAppFn.isConstOf `AtomSep.Dfrac.own && dqw.getAppArgs.size == 1 then
     let q := dqw.getAppArgs[0]!.consumeMData
-    if q.getAppFn.isConstOf `Carbon.Qp.full then
+    if q.getAppFn.isConstOf `AtomSep.Qp.full then
       return "CellPerm::Rw"
   return "CellPerm::Ro"
 
-/-- Extract typed width info `(byteLen, rustReadFn, rustClaimFn, rustTy)` for `Carbon.ptsToU8..U128`. -/
+/-- Extract typed width info `(byteLen, rustReadFn, rustClaimFn, rustTy)` for `AtomSep.ptsToU8..U128`. -/
 def typedPtsToInfo? (cName : Name) : Option (Nat × String × String × RustTy) :=
-  if cName == `Carbon.ptsToU8 then some (1, "read_u8", "claim_u8_eq", .u8)
-  else if cName == `Carbon.ptsToU16 then some (2, "read_u16", "claim_u16_eq", .u16)
-  else if cName == `Carbon.ptsToU32 then some (4, "read_u32", "claim_u32_eq", .u32)
-  else if cName == `Carbon.ptsToU64 then some (8, "read_u64", "claim_u64_eq", .u64)
-  else if cName == `Carbon.ptsToU128 then some (16, "read_u128", "claim_u128_eq", .u128)
+  if cName == `AtomSep.ptsToU8 then some (1, "read_u8", "claim_u8_eq", .u8)
+  else if cName == `AtomSep.ptsToU16 then some (2, "read_u16", "claim_u16_eq", .u16)
+  else if cName == `AtomSep.ptsToU32 then some (4, "read_u32", "claim_u32_eq", .u32)
+  else if cName == `AtomSep.ptsToU64 then some (8, "read_u64", "claim_u64_eq", .u64)
+  else if cName == `AtomSep.ptsToU128 then some (16, "read_u128", "claim_u128_eq", .u128)
   else none
 
-/-- Flatten a `Carbon.sepConj` tree, peeling any leading `Carbon.sepExists` binders so slack
-    variable analysis can see inner `Carbon.pure` and monotone-credit atoms. -/
+/-- Flatten a `AtomSep.sepConj` tree, peeling any leading `AtomSep.sepExists` binders so slack
+    variable analysis can see inner `AtomSep.pure` and monotone-credit atoms. -/
 partial def flattenSepConjUnderExists (e : Expr) : Array Expr :=
   let e := e.consumeMData
-  if e.getAppFn.isConstOf `Carbon.sepExists && e.getAppArgs.size >= 2 then
+  if e.getAppFn.isConstOf `AtomSep.sepExists && e.getAppArgs.size >= 2 then
     match e.getAppArgs[1]! with
     | .lam _ _ body _ => flattenSepConjUnderExists body
     | _ => #[e]
-  else if e.getAppFn.isConstOf `Carbon.sepConj && e.getAppArgs.size == 2 then
+  else if e.getAppFn.isConstOf `AtomSep.sepConj && e.getAppArgs.size == 2 then
     flattenSepConjUnderExists e.getAppArgs[0]! ++ flattenSepConjUnderExists e.getAppArgs[1]!
   else
     #[e]
 
-/-- Flatten a right/left-nested `Carbon.sepConj` tree into an array of conjuncts. -/
+/-- Flatten a right/left-nested `AtomSep.sepConj` tree into an array of conjuncts. -/
 partial def flattenSepConj (e : Expr) : Array Expr :=
   let e := e.consumeMData
-  if e.getAppFn.isConstOf `Carbon.sepConj && e.getAppArgs.size == 2 then
+  if e.getAppFn.isConstOf `AtomSep.sepConj && e.getAppArgs.size == 2 then
     flattenSepConj e.getAppArgs[0]! ++ flattenSepConj e.getAppArgs[1]!
   else
     #[e]
@@ -164,7 +162,7 @@ private def isUsedOnlyAsSlack (fvarId : FVarId) (conjuncts : Array Expr) : Bool 
     | .const n _ =>
       if isMonotoneCreditAtom n then
         seenCreditOrLe := true
-      else if n == `Carbon.pure && c.getAppArgs.size == 1 then
+      else if n == `AtomSep.pure && c.getAppArgs.size == 1 then
         let p := c.getAppArgs[0]!
         for sub in splitPropConjuncts p do
           if sub.containsFVar fvarId then
@@ -196,22 +194,22 @@ private def tryExtractEqBinding (p : Expr) (unbound : Std.HashSet FVarId) :
     none
 
 /-- Try to unfold a single `@[expose]` `SepProp` wrapper definition (`PtsToArray`, `RustSliceOwn`,
-    `RustVecOwn`, `StackBelow`, `sepBig`, etc.) while NEVER unfolding sealed `Carbon.SepProp` core
+    `RustVecOwn`, `StackBelow`, `sepBig`, etc.) while NEVER unfolding sealed `AtomSep.SepProp` core
     atoms or `ProofLib/Logic/Core.lean` primitives. -/
 def unfoldSepWrapperOnce? (e : Expr) : MetaM (Option Expr) := do
   let fn := e.getAppFn
   let args := e.getAppArgs
   let .const cName _ := fn | return none
-  -- Never unfold core sealed `Carbon.*` primitives.
-  if cName == `Carbon.emp || cName == `Carbon.pure || cName == `Carbon.sepConj ||
-     cName == `Carbon.sepAnd || cName == `Carbon.sepOr || cName == `Carbon.sepImp ||
-     cName == `Carbon.sepExists || cName == `Carbon.sepForall || cName == `Carbon.bupd ||
-     cName == `Carbon.pers || cName == `Carbon.ptsTo || cName == `Carbon.ptsToUninit ||
-     cName == `Carbon.ptsToLazyFree || cName == `Carbon.protNoneRange ||
-     cName == `Carbon.regsOwn || cName == `Carbon.tpidrOwn || cName == `Carbon.StackBelow ||
-     cName == `Carbon.brkOwn || cName == `Carbon.anonRange ||
-     cName == `Carbon.ghostNatMapAuth || cName == `Carbon.ghostNatMapFrag ||
-     cName == `Carbon.ObjLink.RODataAtomLoaded ||
+  -- Never unfold core sealed `AtomSep.*` primitives.
+  if cName == `AtomSep.emp || cName == `AtomSep.pure || cName == `AtomSep.sepConj ||
+     cName == `AtomSep.sepAnd || cName == `AtomSep.sepOr || cName == `AtomSep.sepImp ||
+     cName == `AtomSep.sepExists || cName == `AtomSep.sepForall || cName == `AtomSep.bupd ||
+     cName == `AtomSep.pers || cName == `AtomSep.ptsTo || cName == `AtomSep.ptsToUninit ||
+     cName == `AtomSep.ptsToLazyFree || cName == `AtomSep.protNoneRange ||
+     cName == `AtomSep.regsOwn || cName == `AtomSep.tpidrOwn || cName == `AtomSep.StackBelow ||
+     cName == `AtomSep.brkOwn || cName == `AtomSep.anonRange ||
+     cName == `AtomSep.ghostNatMapAuth || cName == `AtomSep.ghostNatMapFrag ||
+     cName == `AtomSep.ObjLink.RODataAtomLoaded ||
      isMonotoneCreditAtom cName || isStaticCodeAtom cName || isPureGhostAtom cName ||
      (typedPtsToInfo? cName).isSome then
     return none
@@ -227,22 +225,22 @@ def unfoldSepWrapperOnce? (e : Expr) : MetaM (Option Expr) := do
     inline (`PtsToArray*`, `RustSliceOwn`, `RustVecOwn`, `NicheOptionOwn`, `NicheResultAt`,
     `CalleeSavedAt`, `sepBig`, `sepList`). -/
 def shouldInlineSepWrapper (cName : Name) : Bool :=
-  cName == `Carbon.PtsToArray ||
-  cName == `Carbon.PtsToArrayAt ||
-  cName == `Carbon.PtsToArrayBelow ||
-  cName == `Carbon.PtsToU64Array ||
-  cName == `Carbon.PtsToQ128Array ||
-  cName == `Carbon.RustSliceOwn ||
-  cName == `Carbon.RustVecOwn ||
-  cName == `Carbon.NicheOptionOwn ||
-  cName == `Carbon.NicheResultAt ||
-  cName == `Carbon.CalleeSavedAt ||
-  cName == `Carbon.sepBig ||
-  cName == `Carbon.Process.sepList
+  cName == `AtomSep.PtsToArray ||
+  cName == `AtomSep.PtsToArrayAt ||
+  cName == `AtomSep.PtsToArrayBelow ||
+  cName == `AtomSep.PtsToU64Array ||
+  cName == `AtomSep.PtsToQ128Array ||
+  cName == `AtomSep.RustSliceOwn ||
+  cName == `AtomSep.RustVecOwn ||
+  cName == `AtomSep.NicheOptionOwn ||
+  cName == `AtomSep.NicheResultAt ||
+  cName == `AtomSep.CalleeSavedAt ||
+  cName == `AtomSep.sepBig ||
+  cName == `AtomSep.Process.sepList
 
 mutual
 
-/-- Lower a `Carbon.SepProp` expression into a sequence of Rust statements operating on
+/-- Lower a `AtomSep.SepProp` expression into a sequence of Rust statements operating on
     `ctx: &mut fulminate_rt::FulminateCtx<'_>`. Returns `(statements, updatedCtx)`. -/
 partial def lowerSepExpr (e : Expr) (sctx : SepLowerCtx) (depth : Nat := 0) :
     CompileM (Array String × SepLowerCtx) := do
@@ -262,8 +260,8 @@ partial def lowerSepExpr (e : Expr) (sctx : SepLowerCtx) (depth : Nat := 0) :
       let (rest, sctx') ← lowerSepExpr (body.instantiate1 fvar) sctx (depth + 1)
       return (#[s!"let {vname}: {rty.render} = {valStr};"] ++ rest, sctx')
 
-  -- 2. Peel `Carbon.sepExists` (`∃ₛ x, P x`)
-  if e.getAppFn.isConstOf `Carbon.sepExists && e.getAppArgs.size >= 2 then
+  -- 2. Peel `AtomSep.sepExists` (`∃ₛ x, P x`)
+  if e.getAppFn.isConstOf `AtomSep.sepExists && e.getAppArgs.size >= 2 then
     let pred := e.getAppArgs[1]!
     if let .lam n dom body _ := pred then
       return ← withLocalDeclD n dom fun fvar => do
@@ -289,13 +287,13 @@ partial def lowerSepExpr (e : Expr) (sctx : SepLowerCtx) (depth : Nat := 0) :
         let sctx' := { sctx with unboundExists := sctx.unboundExists.insert fvar.fvarId! }
         lowerSepExpr bodyInst sctx' (depth + 1)
 
-  -- 3. `Carbon.sepConj` (`P ∗ Q`): flatten and order spatial synthesis before pure checks
-  if e.getAppFn.isConstOf `Carbon.sepConj && e.getAppArgs.size == 2 then
+  -- 3. `AtomSep.sepConj` (`P ∗ Q`): flatten and order spatial synthesis before pure checks
+  if e.getAppFn.isConstOf `AtomSep.sepConj && e.getAppArgs.size == 2 then
     let rawParts := flattenSepConj e
     let mut pureParts : Array Expr := #[]
     let mut spatialParts : Array Expr := #[]
     for part in rawParts do
-      if part.getAppFn.isConstOf `Carbon.pure then
+      if part.getAppFn.isConstOf `AtomSep.pure then
         pureParts := pureParts.push part
       else
         spatialParts := spatialParts.push part
@@ -353,12 +351,12 @@ partial def lowerSepExpr (e : Expr) (sctx : SepLowerCtx) (depth : Nat := 0) :
   let .const cName _ := fn
     | return (#[s!"// skipped dynamic SepProp expression"], sctx)
 
-  -- 4a. `Carbon.emp`
-  if cName == `Carbon.emp then
+  -- 4a. `AtomSep.emp`
+  if cName == `AtomSep.emp then
     return (#[], sctx)
 
-  -- 4b. `Carbon.pure φ`
-  if cName == `Carbon.pure && args.size == 1 then
+  -- 4b. `AtomSep.pure φ`
+  if cName == `AtomSep.pure && args.size == 1 then
     let mut stmts : Array String := #[]
     let mut curCtx := sctx
     let subs := splitPropConjuncts args[0]!
@@ -383,16 +381,16 @@ partial def lowerSepExpr (e : Expr) (sctx : SepLowerCtx) (depth : Nat := 0) :
     return (stmts, curCtx)
 
   -- 4c. Iris Modalities (`|==>`, `□`, `∨ₛ`, `∧ₛ`, `-∗`)
-  if cName == `Carbon.bupd && args.size == 1 then
+  if cName == `AtomSep.bupd && args.size == 1 then
     -- Strip outer `|==>` update modality.
     return ← lowerSepExpr args[0]! sctx (depth + 1)
 
-  if cName == `Carbon.pers && args.size == 1 then
+  if cName == `AtomSep.pers && args.size == 1 then
     -- Strip `□ P` and verify `P` under `CellPerm::Ro`.
     let (stmts, nextCtx) ← lowerSepExpr args[0]! { sctx with forceRo := true } (depth + 1)
     return (stmts, { nextCtx with forceRo := sctx.forceRo })
 
-  if cName == `Carbon.sepOr && args.size == 2 then
+  if cName == `AtomSep.sepOr && args.size == 2 then
     -- Spatial disjunction `P ∨ₛ Q` via `FulminateCtx` checkpoint/rollback!
     let cpVar ← freshVar "cp"
     let resVar ← freshVar "or_left"
@@ -413,7 +411,7 @@ partial def lowerSepExpr (e : Expr) (sctx : SepLowerCtx) (depth : Nat := 0) :
     lines := lines.push "}"
     return (lines, rightCtx)
 
-  if cName == `Carbon.sepAnd && args.size == 2 then
+  if cName == `AtomSep.sepAnd && args.size == 2 then
     let cpVar ← freshVar "cp_and"
     let (leftStmts, _) ← lowerSepExpr args[0]! sctx (depth + 1)
     let (rightStmts, rightCtx) ← lowerSepExpr args[1]! sctx (depth + 1)
@@ -423,8 +421,8 @@ partial def lowerSepExpr (e : Expr) (sctx : SepLowerCtx) (depth : Nat := 0) :
     lines := lines ++ rightStmts
     return (lines, rightCtx)
 
-  if cName == `Carbon.sepImp then
-    throwError "Fulminate: bare magic wand (`-∗` / `Carbon.sepImp`) is not dynamically checkable; annotate the enclosing definition with `@[fulminate_extern \"...\"]` to supply a custom Rust checker."
+  if cName == `AtomSep.sepImp then
+    throwError "Fulminate: bare magic wand (`-∗` / `AtomSep.sepImp`) is not dynamically checkable; annotate the enclosing definition with `@[fulminate_extern \"...\"]` to supply a custom Rust checker."
 
   -- 4d. Typed memory primitives (`ptsToU8..U128`)
   if let some (_, readFn, claimFn, rty) := typedPtsToInfo? cName then
@@ -441,7 +439,7 @@ partial def lowerSepExpr (e : Expr) (sctx : SepLowerCtx) (depth : Nat := 0) :
         return (#[s!"ctx.{claimFn}({addrStr}, {permStr}, {valStr}, \"{escapeRustStr sctx.label}\")?;"], sctx)
 
   -- 4e. 4 Core Memory Primitives (`ptsTo`, `ptsToUninit`, `ptsToLazyFree`, `protNoneRange`)
-  if cName == `Carbon.ptsTo && args.size == 3 then
+  if cName == `AtomSep.ptsTo && args.size == 3 then
     let addrStr ← lowerPureExpr args[0]! true
     let permStr ← classifyDfracPerm args[1]! sctx.forceRo
     let bsExpr := args[2]!.consumeMData
@@ -464,28 +462,28 @@ partial def lowerSepExpr (e : Expr) (sctx : SepLowerCtx) (depth : Nat := 0) :
       let bsStr ← lowerPureExpr bsExpr true
       return (#[s!"ctx.claim_bytes_eq({addrStr}, {permStr}, &({bsStr}), \"{escapeRustStr sctx.label}\")?;"], sctx)
 
-  if cName == `Carbon.ptsToUninit && args.size == 2 then
+  if cName == `AtomSep.ptsToUninit && args.size == 2 then
     let addrStr ← lowerPureExpr args[0]! true
     let lenStr ← lowerPureExpr args[1]! true
     return (#[s!"ctx.claim_mem_region({addrStr}, {lenStr}, CellPerm::Rw, \"{escapeRustStr sctx.label}\")?;"], sctx)
 
-  if cName == `Carbon.ptsToLazyFree && args.size == 2 then
+  if cName == `AtomSep.ptsToLazyFree && args.size == 2 then
     let addrStr ← lowerPureExpr args[0]! true
     let lenStr ← lowerPureExpr args[1]! true
     return (#[s!"ctx.claim_mem_region({addrStr}, {lenStr}, CellPerm::Lazy, \"{escapeRustStr sctx.label}\")?;"], sctx)
 
-  if cName == `Carbon.protNoneRange && args.size == 2 then
+  if cName == `AtomSep.protNoneRange && args.size == 2 then
     let addrStr ← lowerPureExpr args[0]! true
     let lenStr ← lowerPureExpr args[1]! true
     return (#[s!"ctx.claim_mem_region({addrStr}, {lenStr}, CellPerm::ProtNone, \"{escapeRustStr sctx.label}\")?;"], sctx)
 
-  if cName == `Carbon.codeAt && args.size == 2 then
+  if cName == `AtomSep.codeAt && args.size == 2 then
     let addrStr ← lowerPureExpr args[0]! true
     let bsStr ← lowerPureExpr args[1]! true
     return (#[s!"ctx.claim_bytes_eq({addrStr}, CellPerm::Ro, &({bsStr}), \"{escapeRustStr sctx.label}\")?;"], sctx)
 
   -- 4f. Whole-machine OS, register, stack, & VMA atoms (Pillar P1)
-  if cName == `Carbon.regsOwn && args.size == 1 then
+  if cName == `AtomSep.regsOwn && args.size == 1 then
     let rbExpr := args[0]!.consumeMData
     if let some stVar := sctx.stateVar then
       if rbExpr.isFVar && sctx.unboundExists.contains rbExpr.fvarId! then
@@ -496,7 +494,7 @@ partial def lowerSepExpr (e : Expr) (sctx : SepLowerCtx) (depth : Nat := 0) :
         return (#[s!"// regsOwn bound to `{stVar}`"], sctx)
     return (#["// regsOwn (no GuestState in scope)"], sctx)
 
-  if cName == `Carbon.tpidrOwn && args.size == 2 then
+  if cName == `AtomSep.tpidrOwn && args.size == 2 then
     let tpExpr := args[1]!.consumeMData
     if let some stVar := sctx.stateVar then
       if tpExpr.isFVar && sctx.unboundExists.contains tpExpr.fvarId! then
@@ -508,22 +506,22 @@ partial def lowerSepExpr (e : Expr) (sctx : SepLowerCtx) (depth : Nat := 0) :
         return (#[s!"if ({stVar}).tpidr_el0 != {tpStr} \{ return Err(format!(\"tpidr_el0 mismatch: got \{:#x}, expected \{:#x}\", ({stVar}).tpidr_el0, {tpStr})); }"], sctx)
     return (#["// tpidrOwn (no GuestState in scope)"], sctx)
 
-  if cName == `Carbon.StackBelow && args.size == 2 then
+  if cName == `AtomSep.StackBelow && args.size == 2 then
     let spStr ← lowerPureExpr args[0]! true
     let capStr ← lowerPureExpr args[1]! true
     return (#[s!"ctx.check_stack_below({spStr}, {capStr}, \"{escapeRustStr sctx.label}\")?;"], sctx)
 
-  if cName == `Carbon.brkOwn && args.size == 2 then
+  if cName == `AtomSep.brkOwn && args.size == 2 then
     let loStr ← lowerPureExpr args[0]! true
     let hiStr ← lowerPureExpr args[1]! true
     return (#[s!"ctx.check_brk_range({loStr}, {hiStr}, \"{escapeRustStr sctx.label}::brk_own\")?;"], sctx)
 
-  if cName == `Carbon.anonRange && args.size == 2 then
+  if cName == `AtomSep.anonRange && args.size == 2 then
     let addrStr ← lowerPureExpr args[0]! true
     let lenStr ← lowerPureExpr args[1]! true
     return (#[s!"ctx.check_anon_range({addrStr}, {lenStr}, \"{escapeRustStr sctx.label}::anon_range\")?;"], sctx)
 
-  if cName == `Carbon.ObjLink.RODataAtomLoaded && args.size == 2 then
+  if cName == `AtomSep.ObjLink.RODataAtomLoaded && args.size == 2 then
     let sym := (← resolveAtomSymbol args[0]!).getD "rodata_atom"
     let plStr ← lowerPureExpr args[1]! true
     return (#[s!"let _ro_addr = ({plStr}).sym(\"{escapeRustStr sym}\")?;"], sctx)
@@ -538,11 +536,11 @@ partial def lowerSepExpr (e : Expr) (sctx : SepLowerCtx) (depth : Nat := 0) :
     return (#[s!"// ghost atom `{cName}` erased"], sctx)
 
   -- 4g. Iris ghost allocator bridge (`ghostNatMapAuth`, `ghostNatMapFrag`) (Pillar P2)
-  if cName == `Carbon.ghostNatMapAuth && args.size == 2 then
+  if cName == `AtomSep.ghostNatMapAuth && args.size == 2 then
     -- Erases `γ : GName`; syncs synthesized allocation table with `fulminate_rt::LiveAllocMap`.
     return (#[s!"ctx.record_clause(\"{escapeRustStr sctx.label}::ghost_nat_map_auth\", true, String::new)?;"], sctx)
 
-  if cName == `Carbon.ghostNatMapFrag && args.size == 4 then
+  if cName == `AtomSep.ghostNatMapFrag && args.size == 4 then
     -- Erases `γ : GName`; checks liveness in `LiveAllocMap` WITHOUT claiming payload bytes in
     -- `FootprintTree` (preserving caller-payload disjointness).
     if let some (ptrStr, reqStr) := sctx.allocBlockHint then
@@ -587,7 +585,7 @@ partial def lowerSepExpr (e : Expr) (sctx : SepLowerCtx) (depth : Nat := 0) :
     return (lines, sctx)
 
   -- 4i. `sepList` / `sepBig` iteration
-  if (cName == `Carbon.sepBig || cName == `Carbon.Process.sepList) && args.size == 1 then
+  if (cName == `AtomSep.sepBig || cName == `AtomSep.Process.sepList) && args.size == 1 then
     let listExpr := args[0]!
     if listExpr.getAppFn.isConstOf ``List.map && listExpr.getAppArgs.size >= 4 then
       let fExpr := listExpr.getAppArgs[2]!
@@ -676,7 +674,7 @@ partial def lowerSepExpr (e : Expr) (sctx : SepLowerCtx) (depth : Nat := 0) :
 
   return (#[s!"// unhandled SepProp atom `{cName}`"], sctx)
 
-/-- Compile a `Carbon.SepProp`-valued Lean declaration `declName` into `pub fn sep_<snake>(...)`,
+/-- Compile a `AtomSep.SepProp`-valued Lean declaration `declName` into `pub fn sep_<snake>(...)`,
     returning its generated Rust function name. -/
 partial def compileSepDecl (declName : Name) : CompileM String := do
   let env ← getEnv
@@ -745,4 +743,4 @@ partial def compileSepDecl (declName : Name) : CompileM String := do
 
 end
 
-end Carbon.Fulminate
+end AtomSep.Fulminate

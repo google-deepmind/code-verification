@@ -28,13 +28,13 @@ namespace LibsignalBinary.Proofs.Cli.Coins1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   CodeAtomLoaded StackBelow Reaches
   regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsToUninit_add
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memsetUninitSpec)
 open LibsignalBinary.Generated.Cli (
   signal_session_coins_fillAtom
@@ -153,13 +153,13 @@ abbrev hexSizeHintAtom :=
 
 @[local simp]
 private theorem readSlice_zero_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice leBytes64; rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice leBytes64; rfl
 
 @[local simp]
 private theorem readSlice_zero_leBytes64_pair_append (a b : BitVec 64) (rest : List (BitVec 8)) :
-    Carbon.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice leBytes64; rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice leBytes64; rfl
 
 @[local simp]
 private theorem word64OfBytesLE_leBytes64_pair_0 (a b : BitVec 64) :
@@ -370,7 +370,7 @@ theorem coins_fill_uninit_atom_ok_aux {onExit : ProcessOutcome → Prop} {pl : L
   refine Reaches.mono_post
     (post' := fun pc' =>
       ⌜pc' = rb.x30⌝ ∗
-        Carbon.sepExists fun rb' =>
+        AtomSep.sepExists fun rb' =>
           ⌜CalleeSavedPreserved rb rb'⌝ ∗
             regsOwn rb' ∗
               StackBelow rb.sp 80 ∗
@@ -444,7 +444,7 @@ theorem hex_next_atom_ok_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
     have hpost_some :
         (fun pc' =>
           ⌜pc' = rb.x30⌝ ∗
-            Carbon.sepExists fun rb' =>
+            AtomSep.sepExists fun rb' =>
               ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp 0 ∗
                 (let (out, rem', cached') := hexIterNextPure1 table rem (some c)
                  let adv := if (some c).isNone && !rem.isEmpty then 1 else 0
@@ -462,9 +462,9 @@ theorem hex_next_atom_ok_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
                   ptsTo tablePtr dqTab table))) =
         (fun pc' =>
           ⌜pc' = rb.x30⌝ ∗
-            Carbon.sepExists fun rb' =>
+            AtomSep.sepExists fun rb' =>
               ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp 0 ∗
-                (⌜rb'.x0 = (c.zeroExtend 32).zeroExtend 64⌝ ∗ Carbon.emp ∗
+                (⌜rb'.x0 = (c.zeroExtend 32).zeroExtend 64⌝ ∗ AtomSep.emp ∗
                  (⌜iterPtr.toNat % 8 = 0 ∧ iterPtr.toNat + 28 ≤ 2 ^ 64 ∧
                    curPtr.toNat + rem.length ≤ 2 ^ 64 ∧
                    rem.length < 2 ^ 63 ∧ table.length = 16 ∧ tablePtr.toNat + 16 ≤ 2 ^ 64⌝ ∗
@@ -475,7 +475,7 @@ theorem hex_next_atom_ok_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
                   ptsTo curPtr dqSlice rem ∗
                   ptsTo tablePtr dqTab table))) := by
       funext pc'
-      simp [hexIterNextPure1, encodeOptHexRet641, encodeOptHexChar1, Carbon.ptsTo_nil]
+      simp [hexIterNextPure1, encodeOptHexRet641, encodeOptHexChar1, AtomSep.ptsTo_nil]
     rw [hpost_some]
     dsimp only [encodeOptHexChar1]
     sym_steps
@@ -494,7 +494,7 @@ theorem hex_next_atom_ok_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
       have hpost_nil :
           (fun pc' =>
             ⌜pc' = rb.x30⌝ ∗
-              Carbon.sepExists fun rb' =>
+              AtomSep.sepExists fun rb' =>
                 ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp 0 ∗
                   (let (out, rem', cached') := hexIterNextPure1 table [] none
                    let adv := if (none : Option (BitVec 8)).isNone && !([] : List (BitVec 8)).isEmpty then 1 else 0
@@ -512,9 +512,9 @@ theorem hex_next_atom_ok_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
                     ptsTo tablePtr dqTab table))) =
           (fun pc' =>
             ⌜pc' = rb.x30⌝ ∗
-              Carbon.sepExists fun rb' =>
+              AtomSep.sepExists fun rb' =>
                 ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp 0 ∗
-                  (⌜rb'.x0 = 0xffffffff#64⌝ ∗ Carbon.emp ∗
+                  (⌜rb'.x0 = 0xffffffff#64⌝ ∗ AtomSep.emp ∗
                    (⌜iterPtr.toNat % 8 = 0 ∧ iterPtr.toNat + 28 ≤ 2 ^ 64 ∧
                      curPtr.toNat + 0 ≤ 2 ^ 64 ∧
                      0 < 2 ^ 63 ∧ table.length = 16 ∧ tablePtr.toNat + 16 ≤ 2 ^ 64⌝ ∗
@@ -522,13 +522,13 @@ theorem hex_next_atom_ok_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
                     ptsToU64 (iterPtr + 8#64) .full (curPtr + 0#64) ∗
                     ptsToU64 (iterPtr + 16#64) .full tablePtr ∗
                     ptsToU32 (iterPtr + 24#64) .full 0xffffffff#32 ∗
-                    Carbon.emp ∗
+                    AtomSep.emp ∗
                     ptsTo tablePtr dqTab table))) := by
         funext pc'
-        simp [hexIterNextPure1, encodeOptHexRet641, encodeOptHexChar1, Carbon.ptsTo_nil]
+        simp [hexIterNextPure1, encodeOptHexRet641, encodeOptHexChar1, AtomSep.ptsTo_nil]
       rw [hpost_nil]
       dsimp only [encodeOptHexChar1, List.length_nil]
-      simp only [Carbon.ptsTo_nil]
+      simp only [AtomSep.ptsTo_nil]
       sym_steps
       sym_branch hbr_eq
       · sym_steps; sym_ret
@@ -688,7 +688,7 @@ theorem hex_size_hint_atom_ok_aux (onExit : ProcessOutcome → Prop) (pl : LinkP
             (leBytes64 (BitVec.ofNat 64 (2 * rem.length + 0)) ++ leBytes64 1#64) =
           (ptsToU64 sretPtr .full (BitVec.ofNat 64 (2 * rem.length + 0)) ∗
            ptsToU64 (sretPtr + 8#64) .full 1#64) := by
-        rw [ptsTo_append (by simp only [Carbon.length_leBytes64]; omega)]; rfl
+        rw [ptsTo_append (by simp only [AtomSep.length_leBytes64]; omega)]; rfl
       rw [hsret_eq]
       sym_ret
     | some c =>
@@ -715,7 +715,7 @@ theorem hex_size_hint_atom_ok_aux (onExit : ProcessOutcome → Prop) (pl : LinkP
             (leBytes64 (BitVec.ofNat 64 (2 * rem.length + 1)) ++ leBytes64 1#64) =
           (ptsToU64 sretPtr .full (BitVec.ofNat 64 (2 * rem.length + 1)) ∗
            ptsToU64 (sretPtr + 8#64) .full 1#64) := by
-        rw [ptsTo_append (by simp only [Carbon.length_leBytes64]; omega)]; rfl
+        rw [ptsTo_append (by simp only [AtomSep.length_leBytes64]; omega)]; rfl
       rw [hsret_eq]
       sym_ret
 

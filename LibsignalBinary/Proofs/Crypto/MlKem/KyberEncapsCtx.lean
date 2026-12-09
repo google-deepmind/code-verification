@@ -37,8 +37,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsCtx
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac AbiCallOk)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp SepPersistent Dfrac AbiCallOk)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (
   memsetAtom memcpyAtom
   memsetUninitSpec memsetSpec memcpyUninitSpec memcpySpec

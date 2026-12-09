@@ -12,8 +12,6 @@ module
 public import LibsignalBinary.Specifications.HkdfSalt
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
-public import LibsignalBinary.Specifications.CryptoGames.AEAD.EffSalt
-public import VCVio.CryptoFoundations.PRG
 
 /-!
 # HKDF-SHA256 and libsignal message-key derivation

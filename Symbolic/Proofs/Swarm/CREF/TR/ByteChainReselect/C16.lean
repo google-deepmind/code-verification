@@ -46,12 +46,10 @@ open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 theorem reselectCollision_transfer
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ms : List Move} {body : HwBytes} {t₀ : DY.Bytes} {msg₀ : TRSignalMsg}
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms body)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
+    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms body) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
     (hNotRS₀ : ¬ ReselectCollision interpretation r₀ S g ms t₀)
     {rk : DY.Bytes} (hrk_mem : rk ∈ storedRatchetKeys r₀ (runTraceMoves r₀ ms) msg₀)
-    (hγrk : gamma interpretation S g rk = gamma interpretation S g msg₀.ratchetKey)
-    (hne : rk ≠ msg₀.ratchetKey)
+    (hγrk : gamma interpretation S g rk = gamma interpretation S g msg₀.ratchetKey) (hne : rk ≠ msg₀.ratchetKey)
     (hEx : ∃ t' ∈ recvRepresentations interpretation r₀ S g ms body,
       ∃ msg', parseTrSignalMsg t' = some msg' ∧ ReselectsTo msg₀ msg' rk) :
     ∃ t₁ ∈ recvRepresentations interpretation r₀ S g ms body,
@@ -78,28 +76,24 @@ theorem bcrC16_consumer_facts
     {ms : List Move} {body : HwBytes} {msg₀ msg₁ : TRSignalMsg} {t₁ : DY.Bytes}
     (hHist : G1.RecvHistInvTR interpretation S g r₀ ms)
     (ht₀w : gamma interpretation S g msg₀.wire = body.take (body.length - 8))
-    (ht₁ : t₁ ∈ recvRepresentations interpretation r₀ S g ms body)
-    (hparse₁ : parseTrSignalMsg t₁ = some msg₁)
+    (ht₁ : t₁ ∈ recvRepresentations interpretation r₀ S g ms body) (hparse₁ : parseTrSignalMsg t₁ = some msg₁)
     (hver₀ : msg₀.version = messageVersion)
     {st₀ : TRState} (hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms))
     {c c' : RecvChain} (hc_mem : c ∈ st₀.recv) {seed k_own : DY.Bytes}
     (hcons₀ : consumeMessageKey c msg₀.counter = some (seed, c'))
-    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀)
-    (hMacBytes : body.drop (body.length - 8) =
+    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀) (hMacBytes : body.drop (body.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₀.wire))
     (hR : ReselectsTo msg₀ msg₁ c.ratchetKey) :
     msg₁.version = messageVersion ∧ recvSeed st₀ msg₁ = some seed ∧
       k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₁ ∧
-      body.drop (body.length - 8) =
-        gamma interpretation S g
+      body.drop (body.length - 8) = gamma interpretation S g
           (computeMac (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₁.wire) := by
   obtain ⟨hrk₁, hver₁, hctr₁, _, hpq₁⟩ := hR
   have hver₁' : msg₁.version = messageVersion := hver₁.trans hver₀
   have hγw : gamma interpretation S g msg₁.wire = gamma interpretation S g msg₀.wire :=
     (ht₁.2.2.2 msg₁ hparse₁).1.trans ht₀w.symm
   refine ⟨hver₁', ?_, ?_, ?_⟩
-  · exact bcrWireRebuild_recvSeed_eq_some_of_mem_hist hHist hst₀ hc_mem hver₁' hrk₁
-      (hctr₁.symm ▸ hcons₀)
+  · exact bcrWireRebuild_recvSeed_eq_some_of_mem_hist hHist hst₀ hc_mem hver₁' hrk₁ (hctr₁.symm ▸ hcons₀)
   · unfold ownKeys at hk_own ⊢; rw [hpq₁]; exact hk_own
   · rw [bcrWireRebuild_gamma_computeMac_congr_wire interpretation S g _ _ _ msg₁.wire msg₀.wire hγw]
     exact hMacBytes
@@ -107,22 +101,17 @@ theorem bcrC16_consumer_facts
 theorem bcrC16_reselect_core
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ms : List Move} {body : HwBytes} {t₀ : DY.Bytes} {msg₀ : TRSignalMsg}
-    (hHist : G1.RecvHistInvTR interpretation S g r₀ ms)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms body)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hver₀ : msg₀.version = messageVersion)
+    (hHist : G1.RecvHistInvTR interpretation S g r₀ ms) (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms body)
+    (hparse₀ : parseTrSignalMsg t₀ = some msg₀) (hver₀ : msg₀.version = messageVersion)
     (hNotCol₀ : ¬RecvCollision interpretation r₀ S g ms t₀)
     (hNotRS₀ : ¬ ReselectCollision interpretation r₀ S g ms t₀)
     {st₀ : TRState} (hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms))
     {c c' : RecvChain} (hc_mem : c ∈ st₀.recv)
     (hγrk : gamma interpretation S g c.ratchetKey = gamma interpretation S g msg₀.ratchetKey)
-    {seed k_own : DY.Bytes}
-    (hcons₀ : consumeMessageKey c msg₀.counter = some (seed, c'))
-    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀)
-    (hMacBytes : body.drop (body.length - 8) =
+    {seed k_own : DY.Bytes} (hcons₀ : consumeMessageKey c msg₀.counter = some (seed, c'))
+    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀) (hMacBytes : body.drop (body.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₀.wire))
-    (hEx : c.ratchetKey ≠ msg₀.ratchetKey →
-      ∃ t' ∈ recvRepresentations interpretation r₀ S g ms body,
+    (hEx : c.ratchetKey ≠ msg₀.ratchetKey → ∃ t' ∈ recvRepresentations interpretation r₀ S g ms body,
         ∃ msg', parseTrSignalMsg t' = some msg' ∧ ReselectsTo msg₀ msg' c.ratchetKey) :
     ∃ t₁ msg₁, t₁ ∈ recvRepresentations interpretation r₀ S g ms body ∧
       parseTrSignalMsg t₁ = some msg₁ ∧ msg₁.version = messageVersion ∧
@@ -152,23 +141,17 @@ the sender ratchet key in bytes yields a non-colliding representation naming `c.
 preserves the message fields, `recvSeed`, `ownKeys`, and MAC bytes. -/
 theorem reselect_of_not_reselectCollision
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move}
-    {body : HwBytes} {m : SignalMessage}
-    (hHist : G1.RecvHistInvTR interpretation S g r₀ ms)
+    {body : HwBytes} {m : SignalMessage} (hHist : G1.RecvHistInvTR interpretation S g r₀ ms)
     (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    {t₀ : DY.Bytes} {msg₀ : TRSignalMsg}
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms body)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hver₀ : msg₀.version = messageVersion)
-    (hNotCol₀ : ¬RecvCollision interpretation r₀ S g ms t₀)
-    (hNotRS₀ : ¬ReselectCollision interpretation r₀ S g ms t₀)
+    {t₀ : DY.Bytes} {msg₀ : TRSignalMsg} (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms body)
+    (hparse₀ : parseTrSignalMsg t₀ = some msg₀) (hver₀ : msg₀.version = messageVersion)
+    (hNotCol₀ : ¬RecvCollision interpretation r₀ S g ms t₀) (hNotRS₀ : ¬ReselectCollision interpretation r₀ S g ms t₀)
     {st₀ : TRState} (hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms))
     {c c' : RecvChain} (hc_mem : c ∈ st₀.recv)
     (hγ_pk : gamma interpretation S g c.ratchetKey = m.senderRatchetKey.bytes.toList)
     (hrkK : c.ratchetKey.AttackerKnows (runTraceMoves r₀ ms))
-    {seed k_own : DY.Bytes}
-    (hcons₀ : consumeMessageKey c msg₀.counter = some (seed, c'))
-    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀)
-    (hMacBytes : body.drop (body.length - 8) =
+    {seed k_own : DY.Bytes} (hcons₀ : consumeMessageKey c msg₀.counter = some (seed, c'))
+    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀) (hMacBytes : body.drop (body.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₀.wire)) :
     ∃ t₁ msg₁, t₁ ∈ recvRepresentations interpretation r₀ S g ms body ∧
       parseTrSignalMsg t₁ = some msg₁ ∧ msg₁.version = messageVersion ∧

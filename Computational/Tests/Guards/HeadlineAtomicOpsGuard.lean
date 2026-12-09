@@ -185,27 +185,49 @@ def auth1KeyCostedShcr {S : SignalPqxdh.Setup}
       (SignalPqxdh.Costed.PB 1568) :=
   R.shcr b
 
-def auth1KeyCostedGdh {S : SignalPqxdh.Setup}
+def auth1KeyCostedGdhSend {S : SignalPqxdh.Setup}
     (R : SignalPqxdh.Security.Auth1KeyCostedReductionFamily S) (b : SignalPqxdh.QueryBudget) :
     CostedReduction pqAtomicOps SignalPqxdh.Costed.pqAuthSigAndDdhIface
       (SignalPqxdh.authSpec S) (SignalPqxdh.Costed.authCodec S)
       (.prod (SignalPqxdh.Costed.PB 32) (SignalPqxdh.Costed.PB 32)) .unit .bool
       (SignalPqxdh.Costed.PB 32) :=
-  R.gdh b
+  R.gdhSend b
 
-def auth1KeyCostedCk {S : SignalPqxdh.Setup}
+def auth1KeyCostedGdhRecv {S : SignalPqxdh.Setup}
+    (R : SignalPqxdh.Security.Auth1KeyCostedReductionFamily S) (b : SignalPqxdh.QueryBudget) :
+    CostedReduction pqAtomicOps SignalPqxdh.Costed.pqAuthSigAndDdhIface
+      (SignalPqxdh.authSpec S) (SignalPqxdh.Costed.authCodec S)
+      (.prod (SignalPqxdh.Costed.PB 32) (SignalPqxdh.Costed.PB 32)) .unit .bool
+      (SignalPqxdh.Costed.PB 32) :=
+  R.gdhRecv b
+
+def auth1KeyCostedCkSend {S : SignalPqxdh.Setup}
     (R : SignalPqxdh.Security.Auth1KeyCostedReductionFamily S) (b : SignalPqxdh.QueryBudget) :
     CostedReduction pqAtomicOps SignalPqxdh.Costed.pqAuthPrimIface
       (SignalPqxdh.authSpec S) (SignalPqxdh.Costed.authCodec S)
       (.prod (SignalPqxdh.Costed.PB 32) (SignalPqxdh.Costed.PB 32)) .unit .bool .bool :=
-  R.ck b
+  R.ckSend b
 
-def auth1KeyCostedMk {S : SignalPqxdh.Setup}
+def auth1KeyCostedCkRecv {S : SignalPqxdh.Setup}
+    (R : SignalPqxdh.Security.Auth1KeyCostedReductionFamily S) (b : SignalPqxdh.QueryBudget) :
+    CostedReduction pqAtomicOps SignalPqxdh.Costed.pqAuthPrimIface
+      (SignalPqxdh.authSpec S) (SignalPqxdh.Costed.authCodec S)
+      (.prod (SignalPqxdh.Costed.PB 32) (SignalPqxdh.Costed.PB 32)) .unit .bool .bool :=
+  R.ckRecv b
+
+def auth1KeyCostedMkSend {S : SignalPqxdh.Setup}
     (R : SignalPqxdh.Security.Auth1KeyCostedReductionFamily S) (b : SignalPqxdh.QueryBudget) :
     CostedReduction pqAtomicOps SignalPqxdh.Costed.pqPrfMkIface
       (SignalPqxdh.authSpec S) (SignalPqxdh.Costed.authCodec S)
       .unit .unit .bool .bool :=
-  R.mk b
+  R.mkSend b
+
+def auth1KeyCostedMkRecv {S : SignalPqxdh.Setup}
+    (R : SignalPqxdh.Security.Auth1KeyCostedReductionFamily S) (b : SignalPqxdh.QueryBudget) :
+    CostedReduction pqAtomicOps SignalPqxdh.Costed.pqPrfMkIface
+      (SignalPqxdh.authSpec S) (SignalPqxdh.Costed.authCodec S)
+      .unit .unit .bool .bool :=
+  R.mkRecv b
 
 def auth1KeyCostedCpa {S : SignalPqxdh.Setup}
     (R : SignalPqxdh.Security.Auth1KeyCostedReductionFamily S) (b : SignalPqxdh.QueryBudget) :

@@ -29,6 +29,12 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.Tests.CliNonvacuity.SessionCliModel58
 
+open CryptoGames.LibsignalSession.SessionState (tryDecryptFromRecord)
+open CryptoGames.LibsignalSession.SignalMessage (tryFrom)
+open CryptoVerification.E2E (pqxdhSpqrSession)
+open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
+open CryptoVerification.SignalSession (fileCapBytes)
+
 set_option maxRecDepth 200000
 
 open DY.Libsignal (HwBytes)
@@ -43,8 +49,7 @@ open Symbolic.Proofs.Tests.CliNonvacuity.Witness (myParams ptReply0 pt2)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionDefs
   (tapeInit cSendReply0 cSend2 rc3 rc4 rc6Bytes rc8Bytes rc6 rc8)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionCliModel04
-  (idPubA_vec idPubB_vec spkPubB_vec ephPubA1_vec ephPubB1_vec ephPrivB1_vec
-   rck_A0 sck_A3 kp_idA kp_idB kp_spkB
+  (idPubA_vec idPubB_vec spkPubB_vec ephPubA1_vec ephPubB1_vec ephPrivB1_vec rck_A0 sck_A3 kp_idA kp_idB kp_spkB
    stA0_cli stA1_cli stA2_cli stA3_cli stB0_cli stB0Marked stB1_cli stB2_cli bE_cli
    x_A x_B pqA_epoch g_A1 g_A2 g_A3 g_B1 g_B2 pkMsg0 pkMsg1
    eq_of_decReprOut call0_model call1_model call2_model markKyberUsed_stB0 call3_model
@@ -55,32 +60,24 @@ open Symbolic.Proofs.Tests.CliNonvacuity.SessionCliModel04
 @[expose] def ephPubA2_vec : List.Vector (BitVec 8) 32 :=
   ⟨[75#8] ++ List.replicate 24 66#8 ++ List.replicate 7 0#8, rfl⟩
 
-@[expose] def ephPrivA2_vec : List.Vector (BitVec 8) 32 :=
-  ⟨[64#8] ++ List.replicate 31 66#8, rfl⟩
+@[expose] def ephPrivA2_vec : List.Vector (BitVec 8) 32 := ⟨[64#8] ++ List.replicate 31 66#8, rfl⟩
 
 @[expose] def ephPubB2_vec : List.Vector (BitVec 8) 32 :=
   ⟨[91#8] ++ List.replicate 24 84#8 ++ List.replicate 7 0#8, rfl⟩
 
-@[expose] def ephPrivB2_vec : List.Vector (BitVec 8) 32 :=
-  ⟨[80#8] ++ List.replicate 31 84#8, rfl⟩
+@[expose] def ephPrivB2_vec : List.Vector (BitVec 8) 32 := ⟨[80#8] ++ List.replicate 31 84#8, rfl⟩
 
 theorem keyToBytes32_rc6 : CryptoGames.HMAC.keyToBytes32 rc6 = rc6Bytes := by decide
 theorem keyToBytes32_rc8 : CryptoGames.HMAC.keyToBytes32 rc8 = rc8Bytes := by decide
 
 /-! ## Closed-Form States and Whisper Messages for Calls 5..8 -/
 
-@[expose] def sck_B3 : BitVec 256 :=
-  0x95479db99239deb5bddd99408977f2b6ea42df0e7a8d8a7b1079a874086dd6c0#256
-@[expose] def rk_A4 : BitVec 256 :=
-  0x44e4f84ffd90d8800d4d8b91039632cfeb32725e578df3d666e2c8aabc0b62a9#256
-@[expose] def sck_A4 : BitVec 256 :=
-  0x47a3db2d8eb35182ee2398cdf1f9870ed17e882d61a17891db720fbde2e78fdd#256
-@[expose] def sck_A5 : BitVec 256 :=
-  0xe3309b6157cdf693be6f31b194088ba205d6552304496f6862589e074dbf4581#256
-@[expose] def rk_B4 : BitVec 256 :=
-  0xab54929c69403cc3b8675a5538b2710f5eb07988b97c8643cbc08881cb1f5566#256
-@[expose] def sck_B4 : BitVec 256 :=
-  0x715875eb60c2f2e5e8d58b6b9c49546aa54339febc75d388bd21c23fc7c8c901#256
+@[expose] def sck_B3 : BitVec 256 := 0x95479db99239deb5bddd99408977f2b6ea42df0e7a8d8a7b1079a874086dd6c0#256
+@[expose] def rk_A4 : BitVec 256 := 0x44e4f84ffd90d8800d4d8b91039632cfeb32725e578df3d666e2c8aabc0b62a9#256
+@[expose] def sck_A4 : BitVec 256 := 0x47a3db2d8eb35182ee2398cdf1f9870ed17e882d61a17891db720fbde2e78fdd#256
+@[expose] def sck_A5 : BitVec 256 := 0xe3309b6157cdf693be6f31b194088ba205d6552304496f6862589e074dbf4581#256
+@[expose] def rk_B4 : BitVec 256 := 0xab54929c69403cc3b8675a5538b2710f5eb07988b97c8643cbc08881cb1f5566#256
+@[expose] def sck_B4 : BitVec 256 := 0x715875eb60c2f2e5e8d58b6b9c49546aa54339febc75d388bd21c23fc7c8c901#256
 
 @[expose] def pqB3_state : HwBytes :=
   [18#8, 116#8, 8#8, 1#8, 26#8, 76#8, 10#8, 36#8, 8#8, 1#8, 18#8, 32#8, 248#8, 163#8, 203#8,
@@ -144,8 +141,7 @@ theorem keyToBytes32_rc8 : CryptoGames.HMAC.keyToBytes32 rc8 = rc8Bytes := by de
       previousCounter := 1#32
       senderChain := some ⟨⟨⟨ephPubA2_vec⟩, ⟨ephPrivA2_vec⟩⟩, ⟨sck_A4, 0#32⟩⟩
       receiverChains :=
-        [⟨⟨spkPubB_vec⟩, some ⟨rck_A0, 0#32⟩, []⟩,
-         ⟨⟨ephPubB1_vec⟩, some ⟨sck_B3, 1#32⟩, []⟩]
+        [⟨⟨spkPubB_vec⟩, some ⟨rck_A0, 0#32⟩, []⟩, ⟨⟨ephPubB1_vec⟩, some ⟨sck_B3, 1#32⟩, []⟩]
       pendingPreKey := false
       pqRatchetState := pqA4_state },
     0, [0]⟩
@@ -187,9 +183,7 @@ theorem keyToBytes32_rc8 : CryptoGames.HMAC.keyToBytes32 rc8 = rc8Bytes := by de
    222#8, 108#8, 179#8, 189#8, 119#8, 76#8, 24#8, 183#8, 215#8, 192#8, 6#8, 211#8, 159#8, 29#8, 61#8,
    18#8, 32#8, 234#8, 76#8, 138#8, 156#8, 98#8, 206#8, 244#8, 42#8, 26#8, 191#8, 238#8, 89#8, 16#8,
    181#8, 73#8, 80#8, 180#8, 140#8, 25#8, 113#8, 251#8, 214#8, 237#8, 69#8, 24#8, 76#8, 178#8, 134#8,
-   236#8, 222#8, 122#8, 209#8, 26#8, 64#8] ++
-    List.replicate 64 0#8 ++
-    [18#8, 37#8, 8#8, 192#8, 4#8, 16#8, 16#8] ++
+   236#8, 222#8, 122#8, 209#8, 26#8, 64#8] ++ List.replicate 64 0#8 ++ [18#8, 37#8, 8#8, 192#8, 4#8, 16#8, 16#8] ++
     (List.replicate 16 [26#8, 0#8]).flatten
 
 @[expose] def g_B4 : GhostState HwBytes :=
@@ -198,8 +192,7 @@ theorem keyToBytes32_rc8 : CryptoGames.HMAC.keyToBytes32 rc8 = rc8Bytes := by de
       rootKey := rk_B4
       senderChain := some ⟨⟨⟨ephPubB2_vec⟩, ⟨ephPrivB2_vec⟩⟩, ⟨sck_B4, 0#32⟩⟩
       receiverChains :=
-        [⟨⟨ephPubA1_vec⟩, some ⟨sck_A3, 2#32⟩, []⟩,
-         ⟨⟨ephPubA2_vec⟩, some ⟨sck_A5, 1#32⟩, []⟩]
+        [⟨⟨ephPubA1_vec⟩, some ⟨sck_A3, 2#32⟩, []⟩, ⟨⟨ephPubA2_vec⟩, some ⟨sck_A5, 1#32⟩, []⟩]
       pqRatchetState := pqB4_state },
     1, [1]⟩
 
@@ -214,43 +207,32 @@ theorem wireReply0_eq : wireReply0 = wireWhisper :: bodyReply0 := rfl
 
 theorem wire2_eq : wire2 = wireWhisper :: body2 := rfl
 
-theorem call5_model :
-    pqSendModel myParams stB2_cli ptReply0 cSendReply0 = some (some (stB3_cli, wireReply0)) :=
+theorem call5_model : pqSendModel myParams stB2_cli ptReply0 cSendReply0 = some (some (stB3_cli, wireReply0)) :=
   eq_of_decReprOut (by decide +kernel)
 
-theorem call6_model :
-    pqRecvWhisperModel myParams stA3_cli bodyReply0 rc6 = some (some (stA4_cli, ptReply0)) :=
+theorem call6_model : pqRecvWhisperModel myParams stA3_cli bodyReply0 rc6 = some (some (stA4_cli, ptReply0)) :=
   eq_of_decReprOut (by decide +kernel)
 
-theorem call7_model :
-    pqSendModel myParams stA4_cli pt2 cSend2 = some (some (stA5_cli, wire2)) :=
+theorem call7_model : pqSendModel myParams stA4_cli pt2 cSend2 = some (some (stA5_cli, wire2)) :=
   eq_of_decReprOut (by decide +kernel)
 
-theorem call8_model :
-    pqRecvWhisperModel myParams stB3_cli body2 rc8 = some (some (stB4_cli, pt2)) :=
+theorem call8_model : pqRecvWhisperModel myParams stB3_cli body2 rc8 = some (some (stB4_cli, pt2)) :=
   eq_of_decReprOut (by decide +kernel)
 
 /-! ## Domain Well-Formedness (`PqxdhPartyInSpecDomain`) for Calls 0..8 -/
 
-private theorem wf_file_pair_of_le_cap {f : String × HwBytes}
-    (h : f.2.length ≤ CryptoVerification.SignalSession.fileCapBytes) :
-    f.2.length < 2 ^ 31 ∧
-      ((∀ i, f.1 ≠ CryptoVerification.SignalSession.baseKeysFile i) →
-        f.2.length ≤ CryptoVerification.SignalSession.fileCapBytes) := by
+private theorem wf_file_pair_of_le_cap {f : String × HwBytes} (h : f.2.length ≤ fileCapBytes) : f.2.length < 2 ^ 31 ∧
+      ((∀ i, f.1 ≠ CryptoVerification.SignalSession.baseKeysFile i) → f.2.length ≤ fileCapBytes) := by
   refine ⟨?_, fun _ => h⟩
-  unfold CryptoVerification.SignalSession.fileCapBytes at h
+  unfold fileCapBytes at h
   omega
 
 theorem encodeDir_some_of_none (st : PqParty) (x : RecordExtras) (g : GhostState HwBytes)
-    (hsess : st.session = some (x, g))
-    (hbase : ∀ f ∈ encodeDir myParams { st with session := none },
-      f.2.length ≤ CryptoVerification.SignalSession.fileCapBytes)
-    (hrec : (encodeRecordUnderExtras (fun _ => x) g).length ≤
-      CryptoVerification.SignalSession.fileCapBytes) :
-    ∀ f ∈ encodeDir myParams st,
-      f.2.length < 2 ^ 31 ∧
-        ((∀ i, f.1 ≠ CryptoVerification.SignalSession.baseKeysFile i) →
-          f.2.length ≤ CryptoVerification.SignalSession.fileCapBytes) := by
+    (hsess : st.session = some (x, g)) (hbase : ∀ f ∈ encodeDir myParams { st with session := none },
+      f.2.length ≤ fileCapBytes)
+    (hrec : (encodeRecordUnderExtras (fun _ => x) g).length ≤ fileCapBytes) :
+    ∀ f ∈ encodeDir myParams st, f.2.length < 2 ^ 31 ∧ ((∀ i, f.1 ≠ CryptoVerification.SignalSession.baseKeysFile i) →
+          f.2.length ≤ fileCapBytes) := by
   intro f hf
   apply wf_file_pair_of_le_cap
   unfold encodeDir at hf hbase
@@ -263,71 +245,57 @@ theorem encodeDir_some_of_none (st : PqParty) (x : RecordExtras) (g : GhostState
   · simp only [h, or_false] at hf
     exact hbase f hf
 
-theorem encodeDir_stA0_files_le_cap :
-    ∀ f ∈ encodeDir myParams stA0_cli,
-      f.2.length ≤ CryptoVerification.SignalSession.fileCapBytes := by
-  unfold encodeDir CryptoVerification.SignalSession.fileCapBytes
+theorem encodeDir_stA0_files_le_cap : ∀ f ∈ encodeDir myParams stA0_cli, f.2.length ≤ fileCapBytes := by
+  unfold encodeDir fileCapBytes
   dsimp only [stA0_cli]
   rw [kp_idA]
   decide +kernel
 
-theorem encodeDir_stA0_files_lt :
-    ∀ f ∈ encodeDir myParams stA0_cli, f.2.length < 2 ^ 31 :=
+theorem encodeDir_stA0_files_lt : ∀ f ∈ encodeDir myParams stA0_cli, f.2.length < 2 ^ 31 :=
   fun f hf => (wf_file_pair_of_le_cap (encodeDir_stA0_files_le_cap f hf)).1
 
-theorem encodeDir_stB0_files_le_cap :
-    ∀ f ∈ encodeDir myParams stB0_cli,
-      f.2.length ≤ CryptoVerification.SignalSession.fileCapBytes := by
-  unfold encodeDir signedRecordBytes CryptoVerification.SignalSession.fileCapBytes
+theorem encodeDir_stB0_files_le_cap : ∀ f ∈ encodeDir myParams stB0_cli, f.2.length ≤ fileCapBytes := by
+  unfold encodeDir signedRecordBytes fileCapBytes
   dsimp only [stB0_cli, List.map]
   rw [kp_idB, kp_spkB]
   decide +kernel
 
-theorem encodeDir_stB0_files_lt :
-    ∀ f ∈ encodeDir myParams stB0_cli, f.2.length < 2 ^ 31 :=
+theorem encodeDir_stB0_files_lt : ∀ f ∈ encodeDir myParams stB0_cli, f.2.length < 2 ^ 31 :=
   fun f hf => (wf_file_pair_of_le_cap (encodeDir_stB0_files_le_cap f hf)).1
 
-theorem encodeDir_stB0Marked_files_le_cap :
-    ∀ f ∈ encodeDir myParams
+theorem encodeDir_stB0Marked_files_le_cap : ∀ f ∈ encodeDir myParams
         { stB0Marked with peerId := some ⟨⟨idPubA_vec⟩⟩, session := none },
-      f.2.length ≤ CryptoVerification.SignalSession.fileCapBytes := by
-  unfold encodeDir signedRecordBytes CryptoVerification.SignalSession.fileCapBytes
+      f.2.length ≤ fileCapBytes := by
+  unfold encodeDir signedRecordBytes fileCapBytes
   dsimp only [stB0Marked, stB0_cli, List.map]
   rw [kp_idB, kp_spkB]
   decide +kernel
 
-theorem encodeDir_stB0Marked_files_lt :
-    ∀ f ∈ encodeDir myParams
+theorem encodeDir_stB0Marked_files_lt : ∀ f ∈ encodeDir myParams
         { stB0Marked with peerId := some ⟨⟨idPubA_vec⟩⟩, session := none },
       f.2.length < 2 ^ 31 :=
   fun f hf => (wf_file_pair_of_le_cap (encodeDir_stB0Marked_files_le_cap f hf)).1
 
-theorem mkWfPq_some {st : PqParty} {x₀ : RecordExtras} {g : GhostState HwBytes}
-    (hsess : st.session = some (x₀, g))
+theorem mkWfPq_some {st : PqParty} {x₀ : RecordExtras} {g : GhostState HwBytes} (hsess : st.session = some (x₀, g))
     (hreach : ∃ g₀ : GhostState HwBytes,
       ReachablePqxdhSession myParams st.me x₀ g₀ ∧ g₀.party = g.party ∧ g₀.session = g.session)
-    (hparty : g.party = st.party)
-    (hrec : (encodeRecordUnderExtras (fun _ => x₀) g).length ≤
-      CryptoVerification.SignalSession.fileCapBytes)
-    (hbase : ∀ f ∈ encodeDir myParams { st with session := none },
-      f.2.length ≤ CryptoVerification.SignalSession.fileCapBytes)
+    (hparty : g.party = st.party) (hrec : (encodeRecordUnderExtras (fun _ => x₀) g).length ≤ fileCapBytes)
+    (hbase : ∀ f ∈ encodeDir myParams { st with session := none }, f.2.length ≤ fileCapBytes)
     (hnd : (st.signed.map (·.1)).Nodup ∧ (st.oneTime.map (·.1)).Nodup ∧
       (st.kyberOneTime.map (·.1)).Nodup ∧ (st.kyberLastResort.map (·.1)).Nodup) :
     PqxdhPartyInSpecDomain myParams st := by
-  refine ⟨fun x g' hs => ?_, encodeDir_some_of_none st x₀ g hsess hbase hrec,
-    hnd.1, hnd.2.1, hnd.2.2.1, hnd.2.2.2⟩
+  refine ⟨fun x g' hs => ?_, encodeDir_some_of_none st x₀ g hsess hbase hrec, hnd.1, hnd.2.1, hnd.2.2.1, hnd.2.2.2⟩
   rw [hsess] at hs
   injection hs with hp
   cases hp
   have hlt : (encodeRecordUnderExtras (fun _ => x₀) g).length < 2 ^ 31 := by
-    unfold CryptoVerification.SignalSession.fileCapBytes at hrec
+    unfold fileCapBytes at hrec
     omega
   exact ⟨hreach, hparty, hlt⟩
 
 theorem reachPq_of_pqSendModel {st st' : PqParty} {x : RecordExtras}
     {g g' : GhostState HwBytes} {m r wire : HwBytes}
-    (hsess : st.session = some (x, g)) (hsess' : st'.session = some (x, g'))
-    (hR : ∃ g₀ : GhostState HwBytes,
+    (hsess : st.session = some (x, g)) (hsess' : st'.session = some (x, g')) (hR : ∃ g₀ : GhostState HwBytes,
       ReachablePqxdhSession myParams st.me x g₀ ∧ g₀.party = g.party ∧ g₀.session = g.session)
     (hlen : (encodeRecordUnderExtras (fun _ => x) g).length < 2 ^ 31)
     (hsend : pqSendModel myParams st m r = some (some (st', wire))) :
@@ -339,9 +307,8 @@ theorem reachPq_of_pqSendModel {st st' : PqParty} {x : RecordExtras}
   unfold pqSendModel at hsend
   rw [hsess] at hsend
   dsimp only at hsend
-  rcases henc : CryptoGames.LibsignalSession.SessionState.messageEncrypt myParams.C
-      CryptoVerification.LibsignalProtoCodec.protoSignalCodec
-      (CryptoVerification.E2E.pqxdhSpqrSession myParams)
+  rcases henc : CryptoGames.LibsignalSession.SessionState.messageEncrypt myParams.C protoSignalCodec
+      (pqxdhSpqrSession myParams)
       ((pqxdhSessionParams myParams).sendAddrs g.party) m r g.session with ⟨err | msg, s⟩
   · cases err <;> simp [henc] at hsend
   · rw [henc] at hsend; dsimp only at hsend
@@ -364,22 +331,21 @@ theorem reachPq_of_pqSendModel {st st' : PqParty} {x : RecordExtras}
         · unfold CryptoGames.LibsignalSession.Params.send
           have hC : (pqxdhSessionParams myParams).C = myParams.C := rfl
           have hc : (pqxdhSessionParams myParams).codec =
-              CryptoVerification.LibsignalProtoCodec.protoSignalCodec := rfl
-          have hsp : (pqxdhSessionParams myParams).spqr = CryptoVerification.E2E.pqxdhSpqrSession myParams := rfl
+              protoSignalCodec := rfl
+          have hsp : (pqxdhSessionParams myParams).spqr = pqxdhSpqrSession myParams := rfl
           rw [hC, hc, hsp, hgp, hgs, henc, ← hg']
         · unfold CryptoGames.LibsignalSession.Params.send
           have hC : (pqxdhSessionParams myParams).C = myParams.C := rfl
           have hc : (pqxdhSessionParams myParams).codec =
-              CryptoVerification.LibsignalProtoCodec.protoSignalCodec := rfl
-          have hsp : (pqxdhSessionParams myParams).spqr = CryptoVerification.E2E.pqxdhSpqrSession myParams := rfl
+              protoSignalCodec := rfl
+          have hsp : (pqxdhSessionParams myParams).spqr = pqxdhSpqrSession myParams := rfl
           rw [hC, hc, hsp, hgp, hgs, henc, ← hg']
       · rw [htr] at hsend
         cases hsend
 
 theorem reachPq_of_pqRecvWhisperModel {st st' : PqParty} {x : RecordExtras}
     {g g' : GhostState HwBytes} {c pt : HwBytes} {rc : BitVec 256}
-    (hsess : st.session = some (x, g)) (hsess' : st'.session = some (x, g'))
-    (hR : ∃ g₀ : GhostState HwBytes,
+    (hsess : st.session = some (x, g)) (hsess' : st'.session = some (x, g')) (hR : ∃ g₀ : GhostState HwBytes,
       ReachablePqxdhSession myParams st.me x g₀ ∧ g₀.party = g.party ∧ g₀.session = g.session)
     (hlen : (encodeRecordUnderExtras (fun _ => x) g).length < 2 ^ 31)
     (hrecv : pqRecvWhisperModel myParams st c rc = some (some (st', pt))) :
@@ -391,12 +357,11 @@ theorem reachPq_of_pqRecvWhisperModel {st st' : PqParty} {x : RecordExtras}
   unfold pqRecvWhisperModel CryptoVerification.SignalSession.pqxdhSessionDecryptModel at hrecv
   rw [hsess] at hrecv
   dsimp only at hrecv
-  rcases hc : CryptoGames.LibsignalSession.SignalMessage.tryFrom
-      CryptoVerification.LibsignalProtoCodec.protoSignalCodec c with err | msg
+  rcases hc : tryFrom protoSignalCodec c with err | msg
   · simp [hc] at hrecv
   · rw [hc] at hrecv; dsimp only at hrecv
-    rcases hd : CryptoGames.LibsignalSession.SessionState.tryDecryptFromRecord myParams.C
-        (CryptoVerification.E2E.pqxdhSpqrSession myParams) ((pqxdhSessionParams myParams).expectedAddrs g.party)
+    rcases hd : tryDecryptFromRecord myParams.C
+        (pqxdhSpqrSession myParams) ((pqxdhSessionParams myParams).expectedAddrs g.party)
         msg .whisper rc g.session with ⟨err | pt₀, s⟩
     · cases err <;> simp [hd] at hrecv
     · rw [hd] at hrecv; dsimp only at hrecv
@@ -418,18 +383,16 @@ theorem reachPq_of_pqRecvWhisperModel {st st' : PqParty} {x : RecordExtras}
             unfold CryptoGames.LibsignalSession.Params.receive
             have hC : (pqxdhSessionParams myParams).C = myParams.C := rfl
             have hcod : (pqxdhSessionParams myParams).codec =
-                CryptoVerification.LibsignalProtoCodec.protoSignalCodec := rfl
-            have hsp : (pqxdhSessionParams myParams).spqr = CryptoVerification.E2E.pqxdhSpqrSession myParams := rfl
+                protoSignalCodec := rfl
+            have hsp : (pqxdhSessionParams myParams).spqr = pqxdhSpqrSession myParams := rfl
             rw [hcod, hc]
             dsimp only
             rw [hC, hsp, hgp, hgs, hd]
             exact ⟨_, _, rfl, rfl, rfl⟩
           rcases hrec_eq with ⟨g₁, r, hrec, hp1, hs1⟩
-          exact ⟨g₁, hme ▸ ReachablePqxdhSession.recv hR₀ hlen₀ hrec,
-            by rw [hp1, hgp, ← hg'], by rw [hs1, ← hg']⟩
+          exact ⟨g₁, hme ▸ ReachablePqxdhSession.recv hR₀ hlen₀ hrec, by rw [hp1, hgp, ← hg'], by rw [hs1, ← hg']⟩
 
-theorem reachPq_A1_ex :
-    ∃ g₀ : GhostState HwBytes,
+theorem reachPq_A1_ex : ∃ g₀ : GhostState HwBytes,
       ReachablePqxdhSession myParams stA1_cli.me x_A g₀ ∧ g₀.party = g_A1.party ∧ g₀.session = g_A1.session := by
   have h1 := call0_model
   unfold pqInitModel at h1
@@ -449,23 +412,19 @@ theorem reachPq_A1_ex :
     cases hp
     exact ⟨g_A1, ReachablePqxdhSession.initiate nvX .A stA0_cli.me bE_cli tapeInit x_A g_A1 hi, rfl, rfl⟩
 
-theorem reachPq_A2_ex :
-    ∃ g₀ : GhostState HwBytes,
+theorem reachPq_A2_ex : ∃ g₀ : GhostState HwBytes,
       ReachablePqxdhSession myParams stA2_cli.me x_A g₀ ∧ g₀.party = g_A2.party ∧ g₀.session = g_A2.session :=
   reachPq_of_pqSendModel rfl rfl reachPq_A1_ex (by decide +kernel) call1_model
 
-theorem reachPq_A3_ex :
-    ∃ g₀ : GhostState HwBytes,
+theorem reachPq_A3_ex : ∃ g₀ : GhostState HwBytes,
       ReachablePqxdhSession myParams stA3_cli.me x_A g₀ ∧ g₀.party = g_A3.party ∧ g₀.session = g_A3.session :=
   reachPq_of_pqSendModel rfl rfl reachPq_A2_ex (by decide +kernel) call2_model
 
-theorem reachPq_B1_ex :
-    ∃ g₀ : GhostState HwBytes,
+theorem reachPq_B1_ex : ∃ g₀ : GhostState HwBytes,
       ReachablePqxdhSession myParams stB1_cli.me x_B g₀ ∧ g₀.party = g_B1.party ∧ g₀.session = g_B1.session := by
   have h3 := call3_model
   unfold pqRecvPrekeyModel at h3
-  rcases hc : CryptoGames.LibsignalSession.SignalMessage.tryFrom
-      CryptoVerification.LibsignalProtoCodec.protoSignalCodec pkMsg0.inner with err | inner
+  rcases hc : tryFrom protoSignalCodec pkMsg0.inner with err | inner
   · simp [hc] at h3
   · rw [hc] at h3
     dsimp only at h3
@@ -496,8 +455,7 @@ theorem reachPq_B1_ex :
           exact ⟨g_B1, ReachablePqxdhSession.recvPrekey nvX .B stB0_cli.me k pkMsg0 rc3 x_B g_B1 pt_out hr,
             rfl, rfl⟩
 
-theorem reachPq_B2_ex :
-    ∃ g₀ : GhostState HwBytes,
+theorem reachPq_B2_ex : ∃ g₀ : GhostState HwBytes,
       ReachablePqxdhSession myParams stB2_cli.me x_B g₀ ∧ g₀.party = g_B2.party ∧ g₀.session = g_B2.session := by
   rcases reachPq_B1_ex with ⟨g₀, hR₀, hgp, hgs⟩
   have hlen₀ : (encodeRecordUnderExtras (fun _ => x_B) g₀).length < 2 ^ 31 := by
@@ -505,8 +463,7 @@ theorem reachPq_B2_ex :
     simpa only [encodeRecordUnderExtras, hgs] using hlen
   have h4 := call4_model
   unfold pqRecvPrekeyModel at h4
-  rcases hc : CryptoGames.LibsignalSession.SignalMessage.tryFrom
-      CryptoVerification.LibsignalProtoCodec.protoSignalCodec pkMsg1.inner with err | inner
+  rcases hc : tryFrom protoSignalCodec pkMsg1.inner with err | inner
   · simp [hc] at h4
   · rw [hc] at h4
     dsimp only at h4
@@ -516,8 +473,8 @@ theorem reachPq_B2_ex :
     have hrem : ¬ (g_B1.session.remoteIdentity ≠ some ⟨⟨pkMsg1.idPub⟩⟩) := by decide
     rw [htr, hs1] at h4
     simp only [Bool.false_eq_true, hm, hrem, ↓reduceIte] at h4
-    rcases hd : CryptoGames.LibsignalSession.SessionState.tryDecryptFromRecord myParams.C
-        (CryptoVerification.E2E.pqxdhSpqrSession myParams) ((pqxdhSessionParams myParams).expectedAddrs g_B1.party)
+    rcases hd : tryDecryptFromRecord myParams.C
+        (pqxdhSpqrSession myParams) ((pqxdhSessionParams myParams).expectedAddrs g_B1.party)
         inner .preKey rc4 g_B1.session with ⟨err | pt_out, s⟩
     · cases err <;> simp [hd] at h4
     · rw [hd] at h4; dsimp only at h4
@@ -529,8 +486,8 @@ theorem reachPq_B2_ex :
                 session := some (x_B, { g_B1 with session := s }) } : PqParty).session =
               stB2_cli.session := congrArg PqParty.session hst
         exact (Prod.mk.inj (Option.some.inj h1)).2
-      have hd₀ : CryptoGames.LibsignalSession.SessionState.tryDecryptFromRecord myParams.C
-          (CryptoVerification.E2E.pqxdhSpqrSession myParams) ((pqxdhSessionParams myParams).expectedAddrs g₀.party)
+      have hd₀ : tryDecryptFromRecord myParams.C
+          (pqxdhSpqrSession myParams) ((pqxdhSessionParams myParams).expectedAddrs g₀.party)
           inner .preKey rc4 g₀.session = (.ok pt_out, s) := by
         simpa only [hgp, hgs] using hd
       rcases CryptoVerification.SignalSession.Closure.Promote.reachPq_promote_proof
@@ -538,79 +495,73 @@ theorem reachPq_B2_ex :
         ⟨g₁, hR₁, hp₁, hs₁⟩
       exact ⟨g₁, hR₁, by rw [hp₁, hgp, ← hg'], by rw [hs₁, ← hg']⟩
 
-theorem reachPq_B3_ex :
-    ∃ g₀ : GhostState HwBytes,
+theorem reachPq_B3_ex : ∃ g₀ : GhostState HwBytes,
       ReachablePqxdhSession myParams stB3_cli.me x_B g₀ ∧ g₀.party = g_B3.party ∧ g₀.session = g_B3.session :=
   reachPq_of_pqSendModel rfl rfl reachPq_B2_ex (by decide +kernel) call5_model
 
-theorem reachPq_A4_ex :
-    ∃ g₀ : GhostState HwBytes,
+theorem reachPq_A4_ex : ∃ g₀ : GhostState HwBytes,
       ReachablePqxdhSession myParams stA4_cli.me x_A g₀ ∧ g₀.party = g_A4.party ∧ g₀.session = g_A4.session :=
   reachPq_of_pqRecvWhisperModel rfl rfl reachPq_A3_ex (by decide +kernel) call6_model
 
-theorem reachPq_A5_ex :
-    ∃ g₀ : GhostState HwBytes,
+theorem reachPq_A5_ex : ∃ g₀ : GhostState HwBytes,
       ReachablePqxdhSession myParams stA5_cli.me x_A g₀ ∧ g₀.party = g_A5.party ∧ g₀.session = g_A5.session :=
   reachPq_of_pqSendModel rfl rfl reachPq_A4_ex (by decide +kernel) call7_model
 
-theorem reachPq_B4_ex :
-    ∃ g₀ : GhostState HwBytes,
+theorem reachPq_B4_ex : ∃ g₀ : GhostState HwBytes,
       ReachablePqxdhSession myParams stB4_cli.me x_B g₀ ∧ g₀.party = g_B4.party ∧ g₀.session = g_B4.session :=
   reachPq_of_pqRecvWhisperModel rfl rfl reachPq_B3_ex (by decide +kernel) call8_model
 
 theorem wfPq_stA0 : PqxdhPartyInSpecDomain myParams stA0_cli :=
-  ⟨(fun _ _ hs => nomatch hs),
-    fun f hf => wf_file_pair_of_le_cap (encodeDir_stA0_files_le_cap f hf),
+  ⟨(fun _ _ hs => nomatch hs), fun f hf => wf_file_pair_of_le_cap (encodeDir_stA0_files_le_cap f hf),
     by decide, by decide, by decide, by decide⟩
 
 theorem wfPq_stB0 : PqxdhPartyInSpecDomain myParams stB0_cli :=
-  ⟨(fun _ _ hs => nomatch hs),
-    fun f hf => wf_file_pair_of_le_cap (encodeDir_stB0_files_le_cap f hf),
+  ⟨(fun _ _ hs => nomatch hs), fun f hf => wf_file_pair_of_le_cap (encodeDir_stB0_files_le_cap f hf),
     by decide, by decide, by decide, by decide⟩
 
 theorem wfPq_stA1 : PqxdhPartyInSpecDomain myParams stA1_cli :=
   mkWfPq_some rfl reachPq_A1_ex rfl
-    (by unfold CryptoVerification.SignalSession.fileCapBytes; decide +kernel)
+    (by unfold fileCapBytes; decide +kernel)
     encodeDir_stA0_files_le_cap (by decide +kernel)
 
 theorem wfPq_stA2 : PqxdhPartyInSpecDomain myParams stA2_cli :=
   mkWfPq_some rfl reachPq_A2_ex rfl
-    (by unfold CryptoVerification.SignalSession.fileCapBytes; decide +kernel)
+    (by unfold fileCapBytes; decide +kernel)
     encodeDir_stA0_files_le_cap (by decide +kernel)
 
 theorem wfPq_stA3 : PqxdhPartyInSpecDomain myParams stA3_cli :=
   mkWfPq_some rfl reachPq_A3_ex rfl
-    (by unfold CryptoVerification.SignalSession.fileCapBytes; decide +kernel)
+    (by unfold fileCapBytes; decide +kernel)
     encodeDir_stA0_files_le_cap (by decide +kernel)
 
 theorem wfPq_stB1 : PqxdhPartyInSpecDomain myParams stB1_cli :=
   mkWfPq_some rfl reachPq_B1_ex rfl
-    (by unfold CryptoVerification.SignalSession.fileCapBytes; decide +kernel)
+    (by unfold fileCapBytes; decide +kernel)
     encodeDir_stB0Marked_files_le_cap (by decide +kernel)
 
 theorem wfPq_stB2 : PqxdhPartyInSpecDomain myParams stB2_cli :=
   mkWfPq_some rfl reachPq_B2_ex rfl
-    (by unfold CryptoVerification.SignalSession.fileCapBytes; decide +kernel)
+    (by unfold fileCapBytes; decide +kernel)
     encodeDir_stB0Marked_files_le_cap (by decide +kernel)
 
 theorem wfPq_stB3 : PqxdhPartyInSpecDomain myParams stB3_cli :=
   mkWfPq_some rfl reachPq_B3_ex rfl
-    (by unfold CryptoVerification.SignalSession.fileCapBytes; decide +kernel)
+    (by unfold fileCapBytes; decide +kernel)
     encodeDir_stB0Marked_files_le_cap (by decide +kernel)
 
 theorem wfPq_stA4 : PqxdhPartyInSpecDomain myParams stA4_cli :=
   mkWfPq_some rfl reachPq_A4_ex rfl
-    (by unfold CryptoVerification.SignalSession.fileCapBytes; decide +kernel)
+    (by unfold fileCapBytes; decide +kernel)
     encodeDir_stA0_files_le_cap (by decide +kernel)
 
 theorem wfPq_stA5 : PqxdhPartyInSpecDomain myParams stA5_cli :=
   mkWfPq_some rfl reachPq_A5_ex rfl
-    (by unfold CryptoVerification.SignalSession.fileCapBytes; decide +kernel)
+    (by unfold fileCapBytes; decide +kernel)
     encodeDir_stA0_files_le_cap (by decide +kernel)
 
 theorem wfPq_stB4 : PqxdhPartyInSpecDomain myParams stB4_cli :=
   mkWfPq_some rfl reachPq_B4_ex rfl
-    (by unfold CryptoVerification.SignalSession.fileCapBytes; decide +kernel)
+    (by unfold fileCapBytes; decide +kernel)
     encodeDir_stB0Marked_files_le_cap (by decide +kernel)
 
 end Symbolic.Proofs.Tests.CliNonvacuity.SessionCliModel58

@@ -49,28 +49,20 @@ theorem rpkProm_reject_step {interp : ExternInterpretation} {r : ProtocolSetup} 
     {DirInv : CliTurn → List HwBytes → Prop}
     {t : CliTurn} {c : CliCall} {peer : CryptoVerification.SignalSession.Address}
     {code : Nat} {out : HwBytes} {files : DirectorySnapshot}
-    {accepted : List HwBytes} {acc_hw : List MachineEvent}
-    (hcmd : c.cmd = .recv peer) (hne : code ≠ 0)
+    {accepted : List HwBytes} {acc_hw : List MachineEvent} (hcmd : c.cmd = .recv peer) (hne : code ≠ 0)
     (hDir' : DirInv (t.after r c code out files) accepted)
-    (hsess : files (sessionPathOf r c.party) = t.dirs c.party (sessionPathOf r c.party))
-    (hopk : c.party = r.bob →
+    (hsess : files (sessionPathOf r c.party) = t.dirs c.party (sessionPathOf r c.party)) (hopk : c.party = r.bob →
       files (oneTimePreKeyFile r.opkId) = t.dirs r.bob (oneTimePreKeyFile r.opkId)) :
-    ∃ (blk_hw : List MachineEvent) (accepted' : List HwBytes),
-      DirInv (t.after r c code out files) accepted' ∧
+    ∃ (blk_hw : List MachineEvent) (accepted' : List HwBytes), DirInv (t.after r c code out files) accepted' ∧
       CoinSplit (cliEntryEvents c ++ cliExitEvents c code out) blk_hw ∧
-      ∀ (who : List Participant) (ok : Nat → Bool),
-        who[(callStarts acc_hw).length]? = some c.party →
+      ∀ (who : List Participant) (ok : Nat → Bool), who[(callStarts acc_hw).length]? = some c.party →
         CliLiveAt interp r S who ok t accepted acc_hw →
         ((∃ g ms, MatchedPrefix interp r S who g ms (acc_hw ++ blk_hw)) ∨
           CollisionAt interp r S who ok (acc_hw ++ blk_hw)) ∧
-        (¬ CollisionAt interp r S who ok (acc_hw ++ blk_hw) →
-          ok (callStarts acc_hw).length = decide (code = 0) →
-          CliLiveAt interp r S who ok (t.after r c code out files) accepted'
-            (acc_hw ++ blk_hw)) := by
-  have ⟨_, hleak_eq, hsent_eq, hopk_eq⟩ :=
-    after_unchanged_of_recv_reject hcmd hne out files hsess hopk
-  refine ⟨[.recv c.stdin], accepted, hDir', coinSplit_rpkProm_reject hcmd hne out,
-    fun who ok _ hlive => ?_⟩
+        (¬ CollisionAt interp r S who ok (acc_hw ++ blk_hw) → ok (callStarts acc_hw).length = decide (code = 0) →
+          CliLiveAt interp r S who ok (t.after r c code out files) accepted' (acc_hw ++ blk_hw)) := by
+  have ⟨_, hleak_eq, hsent_eq, hopk_eq⟩ := after_unchanged_of_recv_reject hcmd hne out files hsess hopk
+  refine ⟨[.recv c.stdin], accepted, hDir', coinSplit_rpkProm_reject hcmd hne out, fun who ok _ hlive => ?_⟩
   have hrej := rpkProm_reject_live c.stdin hlive
   refine ⟨Or.inl hrej.1, fun _ hok => ?_⟩
   have hok_f : ok (callStarts acc_hw).length = false := by
@@ -83,8 +75,7 @@ theorem rpkProm_reject_step {interp : ExternInterpretation} {r : ProtocolSetup} 
 theorem bobPromDirInv_of_pqPartyInv {interp : ExternInterpretation} {P : PEParams}
     {r : ProtocolSetup} {accepted : List HwBytes} {t : CliTurn} {stB : PqParty} {rec_ : HwBytes}
     (hwf : ProtocolSetupWF r) (hagree : ModelAgree interp P)
-    (hinvB : PqPartyInv interp P r accepted r.bob stB (t.dirs r.bob))
-    (hfb : FilesBounded (t.dirs r.bob))
+    (hinvB : PqPartyInv interp P r accepted r.bob stB (t.dirs r.bob)) (hfb : FilesBounded (t.dirs r.bob))
     (hrec_bob : t.records r r.bob = some rec_) :
     BobPromDirInv interp P r stB rec_ := by
   have hparty : stB.party = .B := hinvB.party_eq.trans (partyOf_bob hwf.1)
@@ -98,8 +89,7 @@ theorem bobPromDirInv_of_pqPartyInv {interp : ExternInterpretation} {P : PEParam
       kA.serialize = ecKey (pubBytes interp (secretBytes r 0)) := by
     refine ⟨⟨⟨bytesToVec 32 (pubBytes interp (secretBytes r 0))⟩⟩, ?_, ?_⟩
     · simpa only [hpeer_sec] using hinvB.peerId_eq
-    · change djbKey (bytesToVec 32 (pubBytes interp (secretBytes r 0))) =
-        ecKey (pubBytes interp (secretBytes r 0))
+    · change djbKey (bytesToVec 32 (pubBytes interp (secretBytes r 0))) = ecKey (pubBytes interp (secretBytes r 0))
       change ecKey (bytesToVec 32 (pubBytes interp (secretBytes r 0))).toList =
         ecKey (pubBytes interp (secretBytes r 0))
       rw [bytesToVec_toList_of_len hpub_len]

@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.N05KemCiphertextPrefixSlice.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `N05KemCiphertextPrefixSlice`. -/
@@ -19,9 +21,20 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.N05KemCiphertextPrefixSlice.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.N05KemCiphertextPrefixSlice.FastInputs (
-  n05FastKgInpA n05KgFilesA n05FastKgInpB n05KgFilesB n05FastInp0 n05Files0
-  n05FastInp1 n05Files1 n05FastOut1 n05FastInp2 n05Files2 n05FastOut2
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.N05KemCiphertextPrefixSlice.FastInputs (
+  n05FastKgInpARaw n05FastKgInpBRaw n05FastInp0Raw n05FastInp1Raw n05FastInp2Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.N05KemCiphertextPrefixSlice.FastInputs (
+  n05KgFilesA n05KgFilesB n05Files0 n05Files1 n05FastOut1 n05Files2 n05FastOut2
+)
+
+def n05FastKgInpA : Inputs := toCliInputs n05FastKgInpARaw
+def n05FastKgInpB : Inputs := toCliInputs n05FastKgInpBRaw
+def n05FastInp0 : Inputs := toCliInputs n05FastInp0Raw
+def n05FastInp1 : Inputs := toCliInputs n05FastInp1Raw
+def n05FastInp2 : Inputs := toCliInputs n05FastInp2Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.N05KemCiphertextPrefixSlice.Files

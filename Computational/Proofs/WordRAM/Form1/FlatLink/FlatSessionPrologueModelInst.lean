@@ -32,7 +32,7 @@ import Computational.Proofs.WordRAM.Compile.ReSamp
 import Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedModelBound
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPrologueSub
-import Computational.Proofs.WordRAM.Form1.Composition.ModelTightAdviceClosed
+import Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat
 import Computational.Proofs.WordRAM.Form1.Composition.PrefixSessLinker
 import Computational.Proofs.WordRAM.Form1.Composition.TrackHaltedHonestAns
 import Computational.Proofs.WordRAM.Form1.CompositionCodecsLawful
@@ -52,7 +52,6 @@ import Computational.Proofs.WordRAM.Link.TransducerLink2
 import Computational.Proofs.WordRAM.Session.BankedSessionSpecsAll
 import Computational.Proofs.WordRAM.Session.DynSessionBounded
 import Computational.Proofs.WordRAM.Session.DynSessionLinkClosed
-import Computational.Proofs.WordRAM.Session.DynSpkOuterCoinTight
 import Computational.Proofs.WordRAM.Session.LinkInst
 import Computational.Proofs.WordRAM.Session.SessChainGuardBridge
 import Computational.Proofs.WordRAM.Session.SessPrimCapDeadBranch
@@ -134,7 +133,7 @@ open Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink (MPrimSess
   deq_bind_of_joint modelSessChalPreds reSampR2_joint_prefixRed
   sessHonestAnsBudget_eq_bhAnsBudgetTight
   sessMPrimLeafPredsEqOn_closedW sessMixMapsInPreds_dsl_of_sessionRAMLinkWAbs)
-open Computational.Proofs.WordRAM.Form1.Composition.ModelTightAdviceClosed
+open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat
   (compiledHaltedPrefixFlatForNative_tight28_closed)
 open Computational.Proofs.WordRAM.Form1.Composition.PrefixSessLinker (
   bhDfltWF bhDfltWF_short_and_wf encode_bhRange_pos
@@ -4258,7 +4257,7 @@ theorem model_sessLeafMPrimBoundFlat_tight33_closed {Pt : Type}
       nIO false
       (simulateQ
         (Computational.Proofs.WordRAM.Link.TransducerCompose.simPrimAdv
-          (Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardCore.hybImpl (w := w) MP)
+          (Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat.hybImpl (w := w) MP)
           (SessGA ℓ))
         (Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel2A.flatModelStage2Comp
           w T_A qTot Sp_A (2 * c_min) (qs k) nIO (modelGameAnsBudget S ℓ qep) qTot p_A bhQueryKind

@@ -37,10 +37,10 @@ namespace LibsignalBinary.Proofs.Spqr.AutoArm64W1S3FlexInit
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Dfrac Entails emp ptsTo ptsToU64 ptsToUninit
+open AtomSep (SepProp Dfrac Entails emp ptsTo ptsToU64 ptsToUninit
   pure_sepConj_intro_left sepConj_assoc sepConj_mono
   ptsTo_append length_leBytes64 writeSlice_zero_exact)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoVerification.LibsignalSpqrV1 (ProtoAuthenticator)
 open CryptoVerification.LibsignalSpqrV1.Proto (WireType DecodeErr
   decodeVarint decodeKey mergeBytes mergeMessage)
@@ -311,9 +311,9 @@ theorem authFlexOwn_default_of_stps (fresh : Bool) (block : BitVec 64 → Nat �
 theorem niche48_after_stps_flex (fresh : Bool) (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
     (tail : List (BitVec 8)) (hb : ptr.toNat + 48 ≤ 2 ^ 64) (htail : tail.length = 40) :
     let all := leBytes64 vecNoneNicheWord ++ tail
-    (ptsTo ptr .full (Carbon.Pure.writeSlice (all.take 16) 0 (leBytes64 0#64 ++ leBytes64 1#64)) ∗
-     ptsTo (ptr + 16#64) .full (Carbon.Pure.writeSlice ((all.drop 16).take 16) 0 (leBytes64 0#64 ++ leBytes64 0#64)) ∗
-     ptsTo (ptr + 32#64) .full (Carbon.Pure.writeSlice (all.drop 32) 0 (leBytes64 1#64 ++ leBytes64 0#64))) ⊢
+    (ptsTo ptr .full (AtomSep.Pure.writeSlice (all.take 16) 0 (leBytes64 0#64 ++ leBytes64 1#64)) ∗
+     ptsTo (ptr + 16#64) .full (AtomSep.Pure.writeSlice ((all.drop 16).take 16) 0 (leBytes64 0#64 ++ leBytes64 0#64)) ∗
+     ptsTo (ptr + 32#64) .full (AtomSep.Pure.writeSlice (all.drop 32) 0 (leBytes64 1#64 ++ leBytes64 0#64))) ⊢
       AuthFlexOwn (fresh, fresh) block ptr default := by
   intro all
   have hall_len : all.length = 48 := by dsimp [all]; rw [List.length_append, length_leBytes64, htail]

@@ -202,8 +202,6 @@ private theorem ofByteArray_ff32 : ofByteArray ⟨Array.replicate 32 0xFF⟩ = f
   decide +kernel
 private theorem ofByteArray_idx1 : ofByteArray ⟨#[1, 0, 0, 0]⟩ = [1#8, 0#8, 0#8, 0#8] := by
   decide +kernel
-private theorem ofByteArray_idx2 : ofByteArray ⟨#[2, 0, 0, 0]⟩ = [2#8, 0#8, 0#8, 0#8] := by
-  decide +kernel
 
 @[expose] def vSerializedIk (pk : Val) : Val := vConcat (vLit [5#8]) pk
 
@@ -212,80 +210,6 @@ theorem covers_vSerializedIk {interp : ExternInterpretation} {S : OpaqueSymbolSe
     (hpk : ValCovers interp S g pts shapeFn pk tpk) :
     ValCovers interp S g pts shapeFn (vSerializedIk pk) (serializedIk tpk) :=
   covers_vConcat (covers_vLitBytes ofByteArray_b5) hpk
-
-theorem covers_vHandshakeKeys {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
-    (hc : ExternContractsHoldCli interp) (hReal : RealPrimsMatch interp)
-    {baseTag ikAPkTag ikBPkTag spkBPkTag ekPkTag dh1Tag : Nat}
-    {ikA ikB spkB pqpk ekSk ent : Val}
-    {tikA tikB tspkB tpqpk tek tent : DY.Bytes}
-    {ctBs ssBs : HwBytes}
-    (hikA : ValCovers interp S g pts shapeFn ikA tikA)
-    (hikB : ValCovers interp S g pts shapeFn ikB tikB)
-    (hspkB : ValCovers interp S g pts shapeFn spkB tspkB)
-    (hpqpk : ValCovers interp S g pts shapeFn pqpk tpqpk)
-    (hekSk : ValCovers interp S g pts shapeFn ekSk tek)
-    (hent : ValCovers interp S g pts shapeFn ent tent)
-    (hikA_len : ikA.1.length = 32) (hikB_len : ikB.1.length = 32)
-    (hspkB_len : spkB.1.length = 32) (hek_len : ekSk.1.length = 32)
-    (hpqpk_len : pqpk.1.length = 1568) (hent_len : ent.1.length = 32)
-    (hct_len : ctBs.length = 1568)
-    (hEnc : CryptoGames.MLKEM.kyber1024Encaps pqpk.1 ent.1 = (ctBs, ssBs))
-    (hikAPk_sh : ikAPkTag ≠ 0 →
-      (gamma' interp S g (DY.DiffieHellman.dhPk tikA)).shape = shapeFn ikAPkTag)
-    (hikBPk_sh : ikBPkTag ≠ 0 →
-      (gamma' interp S g (DY.DiffieHellman.dhPk tikB)).shape = shapeFn ikBPkTag)
-    (hspkBPk_sh : spkBPkTag ≠ 0 →
-      (gamma' interp S g (DY.DiffieHellman.dhPk tspkB)).shape = shapeFn spkBPkTag)
-    (hekPk_sh : ekPkTag ≠ 0 →
-      (gamma' interp S g (DY.DiffieHellman.dhPk tek)).shape = shapeFn ekPkTag)
-    (hdh1_sh : dh1Tag ≠ 0 →
-      (gamma' interp S g (agree (DY.DiffieHellman.dhPk tspkB) tikA)).shape = shapeFn dh1Tag)
-    (h0_sh : baseTag + 0 ≠ 0 →
-      (gamma' interp S g (agree (DY.DiffieHellman.dhPk tikB) tek)).shape = shapeFn (baseTag + 0))
-    (h1_sh : baseTag + 1 ≠ 0 →
-      (gamma' interp S g (agree (DY.DiffieHellman.dhPk tspkB) tek)).shape = shapeFn (baseTag + 1))
-    (h2_sh : baseTag + 2 ≠ 0 →
-      (gamma' interp S g (DY.PQKem.kemEncap tpqpk tent).2).shape = shapeFn (baseTag + 2))
-    (h3_sh : baseTag + 3 ≠ 0 →
-      (gamma' interp S g (hmac zeroSalt
-        (pqxdhIkm (agree (DY.DiffieHellman.dhPk tspkB) tikA)
-          (agree (DY.DiffieHellman.dhPk tikB) tek)
-          (agree (DY.DiffieHellman.dhPk tspkB) tek) none
-          (DY.PQKem.kemEncap tpqpk tent).2))).shape = shapeFn (baseTag + 3))
-    (h4_sh : baseTag + 4 ≠ 0 →
-      (gamma' interp S g (aliceAgreement tikA tek (DY.DiffieHellman.dhPk tikB)
-        (DY.DiffieHellman.dhPk tspkB) tpqpk none tent).2.rk).shape = shapeFn (baseTag + 4))
-    (h5_sh : baseTag + 5 ≠ 0 →
-      (gamma' interp S g (aliceAgreement tikA tek (DY.DiffieHellman.dhPk tikB)
-        (DY.DiffieHellman.dhPk tspkB) tpqpk none tent).2.ck).shape = shapeFn (baseTag + 5))
-    (h6_sh : baseTag + 6 ≠ 0 →
-      (gamma' interp S g (aliceAgreement tikA tek (DY.DiffieHellman.dhPk tikB)
-        (DY.DiffieHellman.dhPk tspkB) tpqpk none tent).2.pqr).shape = shapeFn (baseTag + 6)) :
-    let v := vHandshakeKeys baseTag ikA ikB spkB pqpk ekSk ent ssBs
-      ikAPkTag ikBPkTag spkBPkTag ekPkTag dh1Tag
-    let keys := (aliceAgreement tikA tek (DY.DiffieHellman.dhPk tikB)
-      (DY.DiffieHellman.dhPk tspkB) tpqpk none tent).2
-    ValCovers interp S g pts shapeFn v.1 keys.rk ∧
-    ValCovers interp S g pts shapeFn v.2.1 keys.ck ∧
-    ValCovers interp S g pts shapeFn v.2.2 keys.pqr := by
-  dsimp only [vHandshakeKeys]
-  have hdh1 := covers_vAgreeDhPk hc hReal hdh1_sh hikAPk_sh hspkBPk_sh hikA hspkB hikA_len hspkB_len
-  have hdh2 := covers_vAgreeDhPk hc hReal h0_sh hekPk_sh hikBPk_sh hekSk hikB hek_len hikB_len
-  have hdh3 := covers_vAgreeDhPk hc hReal h1_sh hekPk_sh hspkBPk_sh hekSk hspkB hek_len hspkB_len
-  have hss := covers_vKemEncapSndKnown hReal h2_sh hpqpk hent hpqpk_len hent_len hct_len hEnc
-  have hikm := covers_vConcat (covers_vLitBytes ofByteArray_ff32)
-    (covers_vConcat hdh1 (covers_vConcat hdh2 (covers_vConcat hdh3 hss)))
-  have hprk := valCovers_dedup (covers_vKdf hReal h3_sh (covers_vLitBytes ofByteArray_zero32) hikm)
-  have hinfo : ValCovers interp S g pts shapeFn (vLit pqxdhLabelBytes) pqxdhLabel :=
-    covers_vLitBytes pqxdhLabelBytes_eq
-  have hb1 := valCovers_dedup (covers_vKdf hReal h4_sh hprk
-    (covers_vConcat hinfo (covers_vLitBytes ofByteArray_b1)))
-  have hb2 := valCovers_dedup (covers_vKdf hReal h5_sh hprk
-    (covers_vConcat hb1 (covers_vConcat hinfo (covers_vLitBytes ofByteArray_b2))))
-  have hb3 := valCovers_dedup (covers_vKdf hReal h6_sh hprk
-    (covers_vConcat hb2 (covers_vConcat hinfo (covers_vLitBytes ofByteArray_b3))))
-  exact ⟨hb1, hb2, hb3⟩
 
 theorem covers_vHandshakeKeysKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}

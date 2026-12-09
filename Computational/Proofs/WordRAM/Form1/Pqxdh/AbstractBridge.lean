@@ -621,20 +621,33 @@ theorem pqxdhAuth1KeyAbstractδAt_of_form1 {D_red : ℕ} {S : Setup}
     PqxdhAuth1KeyAbstractδAt D_red S := by
   intro hS P hP hSpqr δ hδ b w n T_A D_A _nIO hw hn hnMax hOK hDA A hA _T_H _D_H
   have hUnb : UnboundedAuthSide S b w n := unboundedAuthSide_of_abstract hS hw hn hnMax hOK
-  obtain ⟨R_sig, R_gdh, R_ck, R_mk, R_int, R_shcr, R_cpa,
-    hOK_sig, hOK_gdh, hOK_shcr, hOK_ck, hOK_mk, hOK_cpa, hOK_int, hAdv⟩ := hF1 b w n hUnb
-  obtain ⟨hBSig, hBShcr, hBGdh, hBCk, hBMk, hBCpa, hBInt, hBound⟩ :=
-    hAdv A (allGameQueriesFit_of_extGameAdvRAM hA)
+  obtain ⟨R_sig, R_gdhSend, R_gdhRecv, R_ckSend, R_ckRecv, R_mkSend, R_mkRecv, R_int, R_shcr, R_cpa,
+    hOK_sig, hOK_gdhSend, hOK_gdhRecv, hOK_shcr, hOK_ckSend, hOK_ckRecv, hOK_mkSend, hOK_mkRecv,
+    hOK_cpa, hOK_int, hAdv⟩ := hF1 b w n hUnb
+  obtain ⟨hBSig, hBShcr, hBGdhSend, hBGdhRecv, hBCkSend, hBCkRecv, hBMkSend, hBMkRecv,
+    hBCpa, hBInt, hBound⟩ := hAdv A (allGameQueriesFit_of_extGameAdvRAM hA)
   obtain ⟨sigNat, hSigB, hSigR, hSigLe⟩ :=
     hTL.sig_link hS hD80 P hP hSpqr b w n T_A D_A hw hn hnMax hOK hDA A hA R_sig hOK_sig hBSig
   obtain ⟨shcrNat, hShcrB, hShcrR, hShcrLe⟩ :=
     hTL.shcr_link hS hD80 P hP hSpqr b w n T_A D_A hw hn hnMax hOK hDA A hA R_shcr hOK_shcr hBShcr
-  obtain ⟨gdhNat, hGdhB, hGdhR, hGdhLe⟩ :=
-    hTL.gdh_link hS hD80 P hP hSpqr b w n T_A D_A hw hn hnMax hOK hDA A hA R_gdh hOK_gdh hBGdh
-  obtain ⟨ckNat, hCkB, hCkR, hCkLe⟩ :=
-    hTL.ck_link hS hD80 P hP hSpqr b w n T_A D_A hw hn hnMax hOK hDA A hA R_ck hOK_ck hBCk
-  obtain ⟨mkNat, hMkB, hMkR, hMkLe⟩ :=
-    hTL.mk_link hS hD80 P hP hSpqr b w n T_A D_A hw hn hnMax hOK hDA A hA R_mk hOK_mk hBMk
+  obtain ⟨gdhSendNat, hGdhSendB, hGdhSendR, hGdhSendLe⟩ :=
+    hTL.gdh_link hS hD80 P hP hSpqr b w n T_A D_A hw hn hnMax hOK hDA A hA
+      R_gdhSend hOK_gdhSend hBGdhSend
+  obtain ⟨gdhRecvNat, hGdhRecvB, hGdhRecvR, hGdhRecvLe⟩ :=
+    hTL.gdh_link hS hD80 P hP hSpqr b w n T_A D_A hw hn hnMax hOK hDA A hA
+      R_gdhRecv hOK_gdhRecv hBGdhRecv
+  obtain ⟨ckSendNat, hCkSendB, hCkSendR, hCkSendLe⟩ :=
+    hTL.ck_link hS hD80 P hP hSpqr b w n T_A D_A hw hn hnMax hOK hDA A hA
+      R_ckSend hOK_ckSend hBCkSend
+  obtain ⟨ckRecvNat, hCkRecvB, hCkRecvR, hCkRecvLe⟩ :=
+    hTL.ck_link hS hD80 P hP hSpqr b w n T_A D_A hw hn hnMax hOK hDA A hA
+      R_ckRecv hOK_ckRecv hBCkRecv
+  obtain ⟨mkSendNat, hMkSendB, hMkSendR, hMkSendLe⟩ :=
+    hTL.mk_link hS hD80 P hP hSpqr b w n T_A D_A hw hn hnMax hOK hDA A hA
+      R_mkSend hOK_mkSend hBMkSend
+  obtain ⟨mkRecvNat, hMkRecvB, hMkRecvR, hMkRecvLe⟩ :=
+    hTL.mk_link hS hD80 P hP hSpqr b w n T_A D_A hw hn hnMax hOK hDA A hA
+      R_mkRecv hOK_mkRecv hBMkRecv
   obtain ⟨cpaNat, hCpaB, hCpaR, hCpaLe⟩ :=
     hTL.cpa_link hS hD80 P hP hSpqr b w n T_A D_A hw hn hnMax hOK hDA A hA R_cpa hOK_cpa hBCpa
   obtain ⟨hmNat, hHmB, hHmR, hHmLe⟩ :=
@@ -643,9 +656,12 @@ theorem pqxdhAuth1KeyAbstractδAt_of_form1 {D_red : ℕ} {S : Setup}
   exact pqxdhAuthAdvantageBoundδ_mono
     (hSigLe.trans (le_inSecGapSig hSigB hSigR))
     (hShcrLe.trans (le_inSecKemShCr hShcrB hShcrR))
-    (hGdhLe.trans (le_inSecGapDh hGdhB hGdhR))
-    (hCkLe.trans (le_inSecPrfCk hCkB hCkR))
-    (hMkLe.trans (le_inSecPrfMsgKeys hMkB hMkR))
+    (max_le (hGdhSendLe.trans (le_inSecGapDh hGdhSendB hGdhSendR))
+            (hGdhRecvLe.trans (le_inSecGapDh hGdhRecvB hGdhRecvR)))
+    (max_le (hCkSendLe.trans (le_inSecPrfCk hCkSendB hCkSendR))
+            (hCkRecvLe.trans (le_inSecPrfCk hCkRecvB hCkRecvR)))
+    (max_le (hMkSendLe.trans (le_inSecPrfMsgKeys hMkSendB hMkSendR))
+            (hMkRecvLe.trans (le_inSecPrfMsgKeys hMkRecvB hMkRecvR)))
     (hCpaLe.trans (le_inSecAeadCpa hCpaB hCpaR))
     (hHmLe.trans (le_inSecPrfHmac hHmB hHmR))
 

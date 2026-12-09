@@ -57,7 +57,7 @@ open Symbolic.BugInjection.Proofs.SyntheticRecvChainPrivRetained.DefsI0
 open Symbolic.BugInjection.Proofs.SyntheticRecvChainPrivRetained
   (ev ev1_runWrapped ev3_runWrapped
    append_len le_append_of_le at?_mono at?_append_at at?_append_self_proj at?_append_of_lt
-   setupTrace_eq_t4 encTrGen encTrGen_le
+   encTrGen encTrGen_le
    pt0Clean coins0Clean key0Clean stA1Clean m0Clean trClean2 trClean2_length
    dhsB1Clean stB20'Clean seedB0Clean stB2Clean trClean3 trClean3_length
    pt1Clean coins1Clean key1Clean pqm1Clean m1Clean trClean4 trClean4_length
@@ -567,64 +567,5 @@ private theorem filter_send_kyber (t : Bytes) :
   refine List.filter_eq_nil_iff.mpr fun v hv => ?_
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp hv
   simp
-
-theorem visClean_2_terms {r : ProtocolSetup} (cls : Nat → Nat)
-    (hfit : rcprCompFitsPinned (rcprI0, rcprHooks0) r) :
-    plaintextTerms (visClean r cls 2) = [randTerm 31 32] ∧
-    ((visClean r cls 2).filter (·.kind == .send)).flatMap (·.terms) =
-      [o1.ek, o1.ct, m0Clean cls] := by
-  have hv2 : visClean r cls 2 =
-      stepView s0Clean t4 (runWrapped (ev 0)) ++ stepView (s1Clean cls) t5 true := by
-    unfold visClean ssClean cleanCallSteps
-    rw [setupTrace_eq_t4 hfit]
-    dsimp only [List.take, visOfSteps]
-    rw [(s0_next_ok).1, ev1_runWrapped, List.append_nil]
-  rw [hv2, stepView_s0, stepView_s1]
-  unfold plaintextTerms
-  by_cases hcl0 : cls 0 != 0 <;>
-    simp [hcl0, rngEntry, filter_pt_kyber, filter_send_kyber, List.filter_append]
-
-theorem visClean_4_terms {r : ProtocolSetup} (cls : Nat → Nat)
-    (hfit : rcprCompFitsPinned (rcprI0, rcprHooks0) r) :
-    plaintextTerms (visClean r cls 4) = [randTerm 31 32, randTerm 47 32] ∧
-    ((visClean r cls 4).filter (·.kind == .send)).flatMap (·.terms) =
-      [o1.ek, o1.ct, m0Clean cls, m1Clean cls] := by
-  obtain ⟨hpt2, hs2⟩ := visClean_2_terms cls hfit
-  have hv3 : visClean r cls 3 =
-      visClean r cls 2 ++ stepView s2Clean (trClean2 cls) (runWrapped (ev 2)) := by
-    rw [visClean_succ (by decide) (s := s2Clean) rfl]
-    unfold runTrace; rw [setupTrace_eq_t4 hfit, (runSteps_ssClean cls).2.2.1]
-  have hv4 : visClean r cls 4 =
-      visClean r cls 3 ++ stepView (s3Clean cls) (trClean3 cls) false := by
-    rw [visClean_succ (by decide) (s := s3Clean cls) rfl]
-    unfold runTrace; rw [setupTrace_eq_t4 hfit, (runSteps_ssClean cls).2.2.2.1, ev3_runWrapped]
-  rw [hv4, hv3, stepView_s2, stepView_s3]
-  unfold plaintextTerms at hpt2 ⊢
-  by_cases hcl1 : cls 1 != 0 <;>
-    simp [hcl1, rngEntry, List.filter_append, hpt2, hs2]
-
-theorem not_readCollisionCli_ssClean_le4 (interp : ExternInterpretation) (r : ProtocolSetup)
-    (S : OpaqueSymbolSemantics) (g' : Ghost) (cls : Nat → Nat) {k : Nat} (hk : k ≤ 4)
-    (evs : List CliEvent)
-    (hnkm : ∀ p x, ¬ DY.Libsignal.Composed.Refinement.KyberMismatchOn interp r S g' p x := by
-      exact fun p x => Symbolic.BugInjection.Disproofs.Hyp.FrozenSSC.Interp0.not_kyberMismatchOn_of_compKyber
-        _ (fun _ _ => rfl) (fun _ _ => rfl) _ _ _ p x) :
-    ¬ ReadCollisionCli interp r S g' (ssClean cls k) evs := by
-  rintro ⟨_, _, _, ss₁, ss₂, m, _, _, _, hss_eq, _, _, _, hscol⟩
-  have hm_mem : m ∈ (cleanCallSteps cls).take k := by
-    change m ∈ ssClean cls k
-    rw [hss_eq]
-    exact List.mem_append_right _ List.mem_cons_self
-  have hm_4 : m ∈ [s0Clean, s1Clean cls, s2Clean, s3Clean cls] := by
-    change m ∈ (cleanCallSteps cls).take 4
-    rw [← Nat.min_eq_left hk, ← List.take_take] at hm_mem
-    exact List.mem_of_mem_take hm_mem
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hm_4
-  rcases hm_4 with rfl | rfl | rfl | rfl
-  · exact hscol
-  · exact hscol
-  · rcases hscol with ⟨p, ek, ct, msg, _, _, _, _, hkm⟩
-    exact hnkm p ⟨ek, ct, msg⟩ hkm
-  · exact hscol
 
 end Symbolic.BugInjection.Proofs.SyntheticRecvChainPrivRetained.RecvNoCollision

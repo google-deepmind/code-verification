@@ -9,24 +9,16 @@ limitations under the License.
 
 module
 
-public import BugInjection.Proofs.Spec.SyntheticKeepOpk.DefsI0
 public import BugInjection.Framework.CliShapePlaced
+public import BugInjection.Mutants.Synthetic.Bug04.Witness
 import BugInjection.Proofs.Spec.SyntheticKeepOpk.NoFullExplains.Trace
 
 /-!
 # Full-Trace Explanation Disproof for `KeepOpkCli` (`NoFullExplains.lean`)
 
-Proves `not_explains_full`: no symbolic execution `(ss, vis)` under `(S, g)` can explain all 6
-CLI calls of `KeepOpkCli.trace` under `keepOpkCompFitsPinned`.
-
-In Calls `0..2`, Bob's session start on `ev 2` consumes his unique one-time prekey (`opkId = 3`)
-and logs `PQXDHEvent.OPKUsed`, setting `PQXDH.opkUsedB = true`. In Calls `3..5`, Alice initiates a
-second session with a distinct ephemeral base key (`p₂.baseKey.take 33 ≠ p₅.baseKey.take 33`)
-reusing the same OPK; `PathFaithfulAt` forces `Step.bobStart` on `ev 5`, which is blocked by
-single-use OPK enforcement (`!PQXDH.opkUsedB`).
+Proves `not_explains_full_real`: no symbolic execution `(ss, vis)` under `(S, g)` can explain all
+6 CLI calls of `KeepOpkCli.trace` under `CliSetupMatchesReal KeepOpkCli.setup`.
 -/
-
-@[expose] public section
 
 set_option autoImplicit false
 
@@ -34,22 +26,11 @@ namespace Symbolic.BugInjection.Proofs.SyntheticKeepOpk.NoFullExplains
 
 open DY.Libsignal.Composed.Refinement
   (ProtocolSetup OpaqueSymbolSemantics Ghost Step VisEntry Explains)
-open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.DefsI0
-  (keepOpkI0 keepOpkHooks0 keepOpkCompFitsPinned)
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.NoFullExplains.Trace
   (not_explains_keepOpk_generic)
 
-theorem not_explains_full
-    (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (ss : List Step) (vis : List VisEntry)
-    (hfit : keepOpkCompFitsPinned (keepOpkI0, keepOpkHooks0) r) :
-    ¬ Explains keepOpkI0 r S g ss vis
-        Symbolic.BugInjection.Synthetic.Witnesses.KeepOpkCli.trace := by
-  let _ := hfit
-  exact not_explains_keepOpk_generic r S g ss vis
-
 /-- Real-primitive full-trace explanation disproof under `CliSetupMatchesReal KeepOpkCli.setup`. -/
-theorem not_explains_full_real
+public theorem not_explains_full_real
     {iw : Symbolic.BugInjection.cliCompShape.Interp}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     (_hfit : Symbolic.BugInjection.CliSetupMatchesReal

@@ -19,8 +19,8 @@ public import Arm64.Trusted.ISA.State
   0 theorems).
 - **Purpose & Key Exports**: Linux-specific per-byte VM metadata (`LinuxVmMeta`: `lazyFree`, `anon`;
   `Memory := Mem LinuxVmMeta`; `isLazyFree`, `isAnon`, `allNoLazyFree`, `allAnon`), Linux kernel
-  process/syscall state types (`OutputStream`, `TraceEvent`, `Timespec`, `MremapRefusal`,
-  `SchedAffinityResult`, `Oracle`, `FsEntry`, `FdAccessMode`, `FdKind`, `FsPath`, `FdEntry`,
+  process/syscall state types (`OutputStream`, `TraceEvent`, `Timespec`,
+  `Timespec`, `FsEntry`, `FdAccessMode`, `FdKind`, `FsPath`, `FdEntry`,
   `FsState`, `SigAction`, `SigAltStack`, `LinuxOsState`), and the Linux machine state abbreviation
   `State := CpuState LinuxOsState LinuxVmMeta` with field accessors and mutators.
 -/
@@ -79,7 +79,7 @@ def allAnon (m : Memory) (addr : BitVec 64) : Nat → Bool
 
 end Mem
 
-/-! ## Linux Process, Trace, Oracle, File-System, & Signal State -/
+/-! ## Linux Process, Trace, File-System, & Signal State -/
 
 /-- Output stream destination for byte-granular write events (`stdout` = fd 1, `stderr` = fd 2,
     or an arbitrary file descriptor `fd`). -/
@@ -103,10 +103,6 @@ end OutputStream
 inductive TraceEvent where
   /-- A byte written by the `write` system call (byte granularity). -/
   | writeByte (stream : OutputStream) (byte : BitVec 8)
-  /-- An event defined by a user of the semantics. The semantics never produces it; it is for
-      externs (`Program.externs`) to record observable effects that the semantics does not model
-      (e.g. bytes received from the network, or random bytes generated). -/
-  | userDefined (tag : String) (payload : List (BitVec 8))
   /-- `openat` changed the contents of regular file `path` without writing bytes: it created the
       missing file (`O_CREAT`) or truncated an existing one (`O_TRUNC`, also when it was already
       empty). Not output (`traceStreamBytes` drops it). With the `writeByte (.fd _)` events of
@@ -144,53 +140,6 @@ structure Timespec where
   sec  : BitVec 64 := 0#64
   nsec : Fin 1000000000 := ⟨0, Nat.zero_lt_succ _⟩
   deriving DecidableEq, Repr, Inhabited, BEq
-
-/-- Non-deterministic refusal outcome for a valid `mremap` call (`Oracle.mremapRefusal`,
-    over-approximating host limits and VMA boundaries invisible in flat byte-granular `Memory`):
-    - `enomem`: returns `-ENOMEM` (`12`, e.g. `RLIMIT_AS` in `may_expand_vm` or
-      `vm.max_map_count` in `check_map_count_against_split_early`, `mm/mremap.c:1870,2039`);
-    - `efault`: returns `-EFAULT` (`14`, e.g. `old_len > vma->vm_end - addr` in
-      `check_prep_vma`, `mm/mremap.c:1849`, when adjacent anonymous mappings remain separate
-      `vm_area_struct`s in the kernel maple tree). -/
-inductive MremapRefusal where
-  | enomem
-  | efault
-  deriving DecidableEq, Repr, Inhabited, BEq
-
-/-- Per-call kernel environment for `sched_getaffinity` (`Oracle.schedGetaffinity`,
-    `kernel/sched/syscalls.c:1278-1333`):
-    - `singleCpu0`: single-CPU kernel (`nr_cpu_ids = 1`, `cpumask_size() = 8`) with CPU 0 online;
-    - `hostMask nrCpuIds maskWords`: multi-CPU kernel with `nr_cpu_ids = max 1 (min 8192 nrCpuIds)`
-      (`cpumask_size() = ((nr_cpu_ids + 63) / 64) * 8` bytes) and 64-bit active-CPU mask words
-      `maskWords` (masked to `[0, nr_cpu_ids)`, defaulting bit 0 to `1` if empty);
-    - `refuseEnomem`: `zalloc_cpumask_var` allocation failure (`-ENOMEM`);
-    - `refuseEperm`: LSM `security_task_getscheduler` refusal (`-EPERM`). -/
-inductive SchedAffinityResult where
-  | singleCpu0
-  | hostMask (nrCpuIds : Nat) (maskWords : List (BitVec 64))
-  | refuseEnomem
-  | refuseEperm
-  deriving DecidableEq, Repr, Inhabited, BEq
-
-/-- Results of nondeterministic Linux system calls. Query `n` is the `n`-th nondeterministic
-    syscall of the run, counting from zero (`State.oracleIdx`).
-
-    - `mmap n`: preferred address candidate for anonymous `mmap` or `mremap(..., MREMAP_MAYMOVE)`.
-    - `mremapRefusal n`: optional non-deterministic refusal (`enomem` or `efault`).
-    - `schedGetaffinity n`: kernel `nr_cpu_ids`, active `cpumask_t`, or `-ENOMEM`/`-EPERM` refusal.
-    - `getrandom n i`: byte `i` of the buffer filled by the `n`-th query if it is a `getrandom`.
-    - `clockGettime n`: normalized `struct timespec` (`0 ≤ nsec < 1_000_000_000`).
-    - `exclFails`: finite schedule of spurious store-exclusive (`STXR*`/`STLXR*`/`STXP`/`STLXP`)
-      failures copied into `State.exclFails` at process load time (`ElfImage.loadState`). -/
-structure Oracle where
-  mmap             : Nat → BitVec 64 := fun _ => 0#64
-  mremapRefusal    : Nat → Option MremapRefusal := fun _ => none
-  schedGetaffinity : Nat → SchedAffinityResult := fun _ => .singleCpu0
-  getrandom        : Nat → Nat → BitVec 8 := fun _ _ => 0#8
-  clockGettime     : Nat → Timespec := fun _ => {}
-  exclFails        : List Bool := []
-
-instance : Inhabited Oracle := ⟨{}⟩
 
 /-- Inode payload in the local file system (`file` byte sequence or `dir` directory entry). -/
 inductive FsEntry where
@@ -364,8 +313,8 @@ structure SigAltStack where
   deriving DecidableEq, Repr, Inhabited, BEq
 
 /-- Linux user-space process OS state carried in `CpuState.os` for Linux syscalls and process
-    specifications (`brkStart`, `brk`, `fs`, `oracle`, `oracleIdx`, `trace`, `sigActions`,
-    `sigAltStack`, `sigMask`, `sigPending`, `physMemAvail`). -/
+    specifications (`brkStart`, `brk`, `fs`, `trace`, `sigActions`, `sigAltStack`, `sigMask`,
+    `sigPending`, `physMemAvail`). -/
 @[ext]
 structure LinuxOsState where
   /-- Initial program break (`mm->start_brk`), fixed at load or snapshot time. -/
@@ -374,10 +323,6 @@ structure LinuxOsState where
   brk          : BitVec 64 := 0#64
   /-- Cooperative local-disk file system and open file-descriptor table. -/
   fs           : FsState := {}
-  /-- Results of nondeterministic syscalls. Execution never modifies it. -/
-  oracle       : Oracle := {}
-  /-- Number of `oracle` queries so far, i.e. the index of the next query. -/
-  oracleIdx    : Nat := 0
   /-- Byte-level observable execution trace. -/
   trace        : List TraceEvent := []
   /-- Per-signal recorded kernel `k_sigaction` table (`1..64`), initialized to `SIG_DFL`. -/
@@ -405,12 +350,6 @@ namespace CpuState
 
 /-- Cooperative local-disk file system and open file-descriptor table. -/
 @[inline] def fs (s : State) : FsState := s.os.fs
-
-/-- Results of nondeterministic syscalls. -/
-@[inline] def oracle (s : State) : Oracle := s.os.oracle
-
-/-- Number of `oracle` queries consumed so far. -/
-@[inline] def oracleIdx (s : State) : Nat := s.os.oracleIdx
 
 /-- Observable execution trace. -/
 @[inline] def trace (s : State) : List TraceEvent := s.os.trace
@@ -461,10 +400,6 @@ def setSigMask (s : State) (mask : BitVec 64) : State :=
 /-- Update the pending signal bitset (`sigPending`). -/
 def setSigPending (s : State) (pending : BitVec 64) : State :=
   { s with os := { s.os with sigPending := pending } }
-
-/-- Consume one `oracle` query (increment `oracleIdx`). -/
-def nextOracle (s : State) : State :=
-  { s with os := { s.os with oracleIdx := s.os.oracleIdx + 1 } }
 
 /-- Append byte-level events to the observable execution trace (`s.trace ++ evs`). -/
 def appendTrace (s : State) (evs : List TraceEvent) : State :=

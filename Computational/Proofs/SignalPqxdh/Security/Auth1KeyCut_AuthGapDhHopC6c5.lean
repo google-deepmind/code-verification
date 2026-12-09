@@ -458,13 +458,13 @@ theorem fgAuthStepCoupling_nonRo_full1Key {S : Setup} (P : Primitives) (maxRo : 
     (hStep : RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3_5 S P q).run s35)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P q).run s3)) :
     RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthFullG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3_5 S P q).run s35)
       ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P q).run s3) := by
   refine relProbUpToBad_of_imp_support_right ?_
@@ -498,45 +498,44 @@ theorem commutesProj_clearHybWon_recvOPK1Key (S : Setup) (P : Primitives)
   apply CommutesProj.get_bind; dsimp only
   rw [hId]; dsimp only [mkG3Hybrid]
   simp only [hWon, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-  refine CommutesProj.ite _ _ _ hPure ?_
-  refine CommutesProj.ite _ _ _ hPure ?_
-  refine CommutesProj.ite _ _ _ hPure ?_
+  refine CommutesProj.ite _ _ _ hPure (CommutesProj.ite _ _ _ hPure (CommutesProj.ite _ _ _ hPure ?_))
   cases st.principals.find? (fun (idx, _) => idx == k.val) with
   | none => exact hPure
-  | some kp =>
-    rcases kp with ⟨_, kEntry⟩; dsimp only
+  | some kP =>
+    rcases kP with ⟨_, kEntry⟩
+    dsimp only
     cases st.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
     | none => exact hPure
-    | some bp =>
-      rcases bp with ⟨_, bEntry⟩; dsimp only
+    | some bP =>
+      rcases bP with ⟨_, bEntry⟩
+      dsimp only
       cases st.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
       | none => exact hPure
-      | some op =>
-        rcases op with ⟨_, oEntry⟩; dsimp only
-        refine CommutesProj.ite _ _ _ hPure ?_
-        refine CommutesProj.ite _ _ _ hPure ?_
+      | some oP =>
+        rcases oP with ⟨_, oEntry⟩
+        dsimp only
+        refine CommutesProj.ite _ _ _ hPure (CommutesProj.ite _ _ _ hPure ?_)
         cases P.kemDecaps bEntry.pqspkSk msg.hdr.kemCt with
         | none => exact hPure
         | some ss =>
           dsimp only
           refine CommutesProj.set_bind clearHybWon (mkG3Hybrid st) _ _
             (by simp [clearHybWon, clearAuthWon_of_hasWonAuth_false st hWon]) ?_
-          apply CommutesProj.liftM_bind; intro opt
-          cases opt with
-          | none =>
-            unfold CommutesProj
-            simp [clearHybWon, clearAuthWon_of_hasWonAuth_false st hWon, StateT.run_pure, Prod.map]
-          | some tup =>
-            rcases tup with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only
+          apply CommutesProj.liftM_bind; intro ⟨res?, roCache', rootRoCache'⟩; dsimp only
+          refine CommutesProj.set_bind _ _ _ _ (by simp [clearHybWon, clearAuthWon]) ?_
+          cases res? with
+          | none => exact CommutesProj.pure _ _ _
+          | some res =>
+            rcases res with ⟨drKey, rk1, ck1_1, pt⟩
+            dsimp only
             cases findHonestPrincipal P st.principals msg.hdr.ikAPk with
             | none =>
-              exact CommutesProj.set_bind _ _ _ _ (by simp [clearHybWon, clearAuthWon])
-                (CommutesProj.pure _ _ _)
-            | some sp =>
-              rcases sp with ⟨_, senderEntry⟩; dsimp only
+              exact CommutesProj.set_bind _ _ _ _ (by simp [clearHybWon, clearAuthWon]) (CommutesProj.pure _ _ _)
+            | some sP =>
+              rcases sP with ⟨_, senderEntry⟩
+              dsimp only
               cases (!senderEntry.corrupted) <;>
-                exact CommutesProj.set_bind _ _ _ _ (by simp [clearHybWon, clearAuthWon])
-                  (CommutesProj.pure _ _ _)
+                exact CommutesProj.set_bind _ _ _ _ (by simp [clearHybWon, clearAuthWon]) (CommutesProj.pure _ _ _)
 
 theorem commutesProj_clearHybWon_recvNoOPK1Key (S : Setup) (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (msg : PreKeyMsg)
@@ -553,17 +552,17 @@ theorem commutesProj_clearHybWon_recvNoOPK1Key (S : Setup) (P : Primitives)
   apply CommutesProj.get_bind; dsimp only
   rw [hId]; dsimp only [mkG3Hybrid]
   simp only [hWon, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-  refine CommutesProj.ite _ _ _ hPure ?_
-  refine CommutesProj.ite _ _ _ hPure ?_
-  refine CommutesProj.ite _ _ _ hPure ?_
+  refine CommutesProj.ite _ _ _ hPure (CommutesProj.ite _ _ _ hPure (CommutesProj.ite _ _ _ hPure ?_))
   cases st.principals.find? (fun (idx, _) => idx == k.val) with
   | none => exact hPure
-  | some kp =>
-    rcases kp with ⟨_, kEntry⟩; dsimp only
+  | some kP =>
+    rcases kP with ⟨_, kEntry⟩
+    dsimp only
     cases st.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
     | none => exact hPure
-    | some bp =>
-      rcases bp with ⟨_, bEntry⟩; dsimp only
+    | some bP =>
+      rcases bP with ⟨_, bEntry⟩
+      dsimp only
       refine CommutesProj.ite _ _ _ hPure ?_
       cases P.kemDecaps bEntry.pqspkSk msg.hdr.kemCt with
       | none => exact hPure
@@ -571,22 +570,20 @@ theorem commutesProj_clearHybWon_recvNoOPK1Key (S : Setup) (P : Primitives)
         dsimp only
         refine CommutesProj.set_bind clearHybWon (mkG3Hybrid st) _ _
           (by simp [clearHybWon, clearAuthWon_of_hasWonAuth_false st hWon]) ?_
-        apply CommutesProj.liftM_bind; intro opt
-        cases opt with
-        | none =>
-          unfold CommutesProj
-          simp [clearHybWon, clearAuthWon_of_hasWonAuth_false st hWon, StateT.run_pure, Prod.map]
-        | some tup =>
-          rcases tup with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only
+        apply CommutesProj.liftM_bind; intro ⟨res?, roCache', rootRoCache'⟩; dsimp only
+        refine CommutesProj.set_bind _ _ _ _ (by simp [clearHybWon, clearAuthWon]) ?_
+        cases res? with
+        | none => exact CommutesProj.pure _ _ _
+        | some res =>
+          rcases res with ⟨drKey, rk1, ck1_1, pt⟩
+          dsimp only
           cases findHonestPrincipal P st.principals msg.hdr.ikAPk with
-          | none =>
-            exact CommutesProj.set_bind _ _ _ _ (by simp [clearHybWon, clearAuthWon])
-              (CommutesProj.pure _ _ _)
-          | some sp =>
-            rcases sp with ⟨_, senderEntry⟩; dsimp only
+          | none => exact CommutesProj.set_bind _ _ _ _ (by simp [clearHybWon, clearAuthWon]) (CommutesProj.pure _ _ _)
+          | some sP =>
+            rcases sP with ⟨_, senderEntry⟩
+            dsimp only
             cases (!senderEntry.corrupted) <;>
-              exact CommutesProj.set_bind _ _ _ _ (by simp [clearHybWon, clearAuthWon])
-                (CommutesProj.pure _ _ _)
+              exact CommutesProj.set_bind _ _ _ _ (by simp [clearHybWon, clearAuthWon]) (CommutesProj.pure _ _ _)
 
 private theorem map_clearAuthWon_pqxdhAuthHybridKoskImpl_g3_of_eq_of_pres1Key
     (S : Setup) (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P)
@@ -633,25 +630,24 @@ theorem map_clearAuthWon_pqxdhAuthHybridKoskImpl_g3_mkG3Hybrid1Key (S : Setup) (
       (pqxdhAuthHybridKoskImpl1Key .g3 true true S P q).run (mkG3Hybrid st) =
     Prod.map id AuthHybridState.base <$>
       (pqxdhAuthHybridKoskImpl1Key .g3 true false S P q).run (mkG3Hybrid st) := by
+  have hOfComm : ∀ {q' : AuthQuery S},
+      CommutesProj clearHybWon (mkG3Hybrid st)
+        (pqxdhAuthHybridKoskImpl1Key .g3 true false S P q')
+        (pqxdhAuthHybridKoskImpl1Key .g3 true true S P q') →
+      Prod.map id (fun h : AuthHybridState S => clearAuthWon h.base) <$>
+        (pqxdhAuthHybridKoskImpl1Key .g3 true true S P q').run (mkG3Hybrid st) =
+      Prod.map id AuthHybridState.base <$>
+        (pqxdhAuthHybridKoskImpl1Key .g3 true false S P q').run (mkG3Hybrid st) := by
+    intro q' hC; unfold CommutesProj at hC
+    have hId : clearHybWon (mkG3Hybrid st) = mkG3Hybrid st := by
+      simp [clearHybWon, mkG3Hybrid, clearAuthWon_of_hasWonAuth_false st hWon]
+    rw [hId] at hC
+    have hMap := congrArg (Prod.map id AuthHybridState.base <$> ·) hC.symm
+    rw [Functor.map_map] at hMap; exact hMap
   cases q with
-  | sendOPK u i bundle m0 m1 =>
-    refine map_clearAuthWon_pqxdhAuthHybridKoskImpl_g3_of_eq_of_pres1Key S P hP
-      (.sendOPK u i bundle m0 m1) st hWon ?_ ?_
-    · unfold pqxdhAuthHybridKoskImpl1Key
-      simp [StateT.run_bind, StateT.run_get, mkG3Hybrid, hWon]
-    · intro x hx
-      rw [pqxdhAuthWithProvImpl1Key_eq_of_ne_initPrin S P _ _ (by intro _ h; cases h)] at hx
-      unfold pqxdhAuthWithProvImpl at hx; dsimp only at hx
-      split_ifs at hx
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx
-        rcases hx with ⟨_, rfl⟩; rfl
-      · exact runAuthSendWithProv_pres_hasWonAuth S P (checkBundleProvenanceExact P)
-          _ u bundle m0 m1 st x hx
-  | sendNoOPK u i bundle m0 m1 =>
-    refine map_clearAuthWon_pqxdhAuthHybridKoskImpl_g3_of_eq_of_pres1Key S P hP
-      (.sendNoOPK u i bundle m0 m1) st hWon ?_ ?_
-    · unfold pqxdhAuthHybridKoskImpl1Key
-      simp [StateT.run_bind, StateT.run_get, mkG3Hybrid, hWon]
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
+    refine map_clearAuthWon_pqxdhAuthHybridKoskImpl_g3_of_eq_of_pres1Key S P hP _ st hWon ?_ ?_
+    · unfold pqxdhAuthHybridKoskImpl1Key; simp [StateT.run_bind, StateT.run_get, mkG3Hybrid, hWon]
     · intro x hx
       rw [pqxdhAuthWithProvImpl1Key_eq_of_ne_initPrin S P _ _ (by intro _ h; cases h)] at hx
       unfold pqxdhAuthWithProvImpl at hx; dsimp only at hx
@@ -669,24 +665,8 @@ theorem map_clearAuthWon_pqxdhAuthHybridKoskImpl_g3_mkG3Hybrid1Key (S : Setup) (
     · rw [pqxdhAuthWithProvImpl1Key_eq_1KeyG S P _ _ (by intro _ _ _ _ _ h; cases h)
         (by intro _ _ _ _ _ h; cases h)]
       unfold pqxdhAuthImpl1KeyG; dsimp only; prove_preserves_at
-  | recvOPK k j o msg =>
-    have hC := commutesProj_clearHybWon_recvOPK1Key S P k j o msg st hWon
-    unfold CommutesProj at hC
-    have hId : clearHybWon (mkG3Hybrid st) = mkG3Hybrid st := by
-      simp [clearHybWon, mkG3Hybrid, clearAuthWon_of_hasWonAuth_false st hWon]
-    rw [hId] at hC
-    have hMap := congrArg (Prod.map id AuthHybridState.base <$> ·) hC.symm
-    rw [Functor.map_map] at hMap
-    exact hMap
-  | recvNoOPK k j l msg =>
-    have hC := commutesProj_clearHybWon_recvNoOPK1Key S P k j l msg st hWon
-    unfold CommutesProj at hC
-    have hId : clearHybWon (mkG3Hybrid st) = mkG3Hybrid st := by
-      simp [clearHybWon, mkG3Hybrid, clearAuthWon_of_hasWonAuth_false st hWon]
-    rw [hId] at hC
-    have hMap := congrArg (Prod.map id AuthHybridState.base <$> ·) hC.symm
-    rw [Functor.map_map] at hMap
-    exact hMap
+  | recvOPK k j o msg => exact hOfComm (commutesProj_clearHybWon_recvOPK1Key S P k j o msg st hWon)
+  | recvNoOPK k j l msg => exact hOfComm (commutesProj_clearHybWon_recvNoOPK1Key S P k j l msg st hWon)
 
 theorem map_clearAuthWon_pqxdhAuthHybridKoskImpl_g3_1Key (S : Setup) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P)
@@ -749,25 +729,12 @@ theorem map_projAdvToFg_pqxdhAuthAdvLatchedStageImpl_g3_1Key (S : Setup) (P : Pr
     exact map_hyb_to_base_g3_1Key P hP (.roQuery secrets) s.adv.hyb hWon (fun b =>
       { base := b, advRoLog := secrets :: s.adv.advRoLog, respRecs := s.adv.respRecs,
         latchedDh1 := s.latchedDh1 })
-  | recvOPK k j o msg =>
+  | recvOPK k j _ msg | recvNoOPK k j _ msg =>
     simp only [pqxdhAuthAdvLatchedStageImpl1Key, pqxdhAuthAdvStageImpl1Key, pqxdhAuthFgLatchedImpl1Key,
       pqxdhAuthFgLatchedImpl, pqxdhAuthFgImpl, StateT.run_mk, map_eq_bind_pure_comp, bind_assoc, pure_bind,
       Function.comp_def, Prod.map, hBase]
     rw [← pqxdhAuthHybridKoskImpl1Key_eq_of_ne_initPrin .g3 true false S P _ (by intro _ h; cases h)]
-    exact map_hyb_to_base_g3_1Key P hP (.recvOPK k j o msg) s.adv.hyb hWon (fun b =>
-      { base := b, advRoLog := s.adv.advRoLog,
-        respRecs :=
-          if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
-            { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } ::
-              s.adv.respRecs
-          else s.adv.respRecs,
-        latchedDh1 := s.latchedDh1 })
-  | recvNoOPK k j l msg =>
-    simp only [pqxdhAuthAdvLatchedStageImpl1Key, pqxdhAuthAdvStageImpl1Key, pqxdhAuthFgLatchedImpl1Key,
-      pqxdhAuthFgLatchedImpl, pqxdhAuthFgImpl, StateT.run_mk, map_eq_bind_pure_comp, bind_assoc, pure_bind,
-      Function.comp_def, Prod.map, hBase]
-    rw [← pqxdhAuthHybridKoskImpl1Key_eq_of_ne_initPrin .g3 true false S P _ (by intro _ h; cases h)]
-    exact map_hyb_to_base_g3_1Key P hP (.recvNoOPK k j l msg) s.adv.hyb hWon (fun b =>
+    exact map_hyb_to_base_g3_1Key P hP _ s.adv.hyb hWon (fun b =>
       { base := b, advRoLog := s.adv.advRoLog,
         respRecs :=
           if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then
@@ -845,18 +812,25 @@ theorem respRecs_length_pqxdhAuthFgLatchedImpl1Key {S : Setup} (P : Primitives)
        Set.mem_singleton_iff, authRecvStepInc] at hy ⊢;
      rcases hy with ⟨⟨resp, h'⟩, _, rfl⟩; dsimp only; (try split_ifs) <;> simp)
 
-theorem simulateQ_bad_mono_fgLatched_qb1Key
-    {S : Setup} {α : Type} (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P) (maxRo : ℕ)
+private theorem simulateQ_bad_mono_fgLatched_qb1Key_gen
+    {S : Setup} {α : Type} (P : Primitives) (maxRo : ℕ)
+    (bad : AuthFgCutoffState S → Bool)
+    (hStepMono : ∀ (q : AuthQuery S) (hst : AuthFgCutoffState S),
+      ValidAuthKeyStoresFull S P hst.base →
+      hst.advRoLog.length + authRoStepInc q ≤ maxRo →
+      hst.respRecs.length + authRecvStepInc q ≤ S.N_recv_tot →
+      bad hst = true →
+      ∀ y ∈ support ((pqxdhAuthFgLatchedImpl1Key S P q).run hst), bad y.2 = true)
     (oa : OracleComp (unifSpec + authSpec S) α) (fuelRo fuelRecv : ℕ)
     (hQbRo : IsQueryBoundP oa isAuthRoQuery fuelRo)
     (hQbRecv : IsQueryBoundP oa isAuthRecvQuery fuelRecv) (hst : AuthFgCutoffState S)
     (hKS : ValidAuthKeyStoresFull S P hst.base)
     (hRoBudget : hst.advRoLog.length + fuelRo ≤ maxRo)
     (hRecvBudget : hst.respRecs.length + fuelRecv ≤ S.N_recv_tot)
-    (hBad : badAuthFgAnyLatchedMono P maxRo hst = true) :
+    (hBad : bad hst = true) :
     let full := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
         (StateT (AuthFgCutoffState S) ProbComp) + pqxdhAuthFgLatchedImpl1Key S P
-    ∀ x ∈ support ((simulateQ full oa).run hst), badAuthFgAnyLatchedMono P maxRo x.2 = true := by
+    ∀ x ∈ support ((simulateQ full oa).run hst), bad x.2 = true := by
   intro full
   induction oa using OracleComp.inductionOn generalizing hst fuelRo fuelRecv with
   | pure a =>
@@ -865,35 +839,37 @@ theorem simulateQ_bad_mono_fgLatched_qb1Key
     subst hx; exact hBad
   | query_bind q mx ih =>
     rcases q with uq | gq
-    · rcases hQbRo with ⟨_, hContRo⟩
-      rcases hQbRecv with ⟨_, hContRecv⟩
+    · rcases hQbRo with ⟨_, hContRo⟩; rcases hQbRecv with ⟨_, hContRecv⟩
       intro x hx; dsimp only [full] at hx
       rw [simulateQ_run_query_inl] at hx; simp only [support_bind, Set.mem_iUnion] at hx
       rcases hx with ⟨u, _, hx'⟩
       exact ih u fuelRo fuelRecv (hContRo u) (hContRecv u) hst
         hKS hRoBudget hRecvBudget hBad x hx'
-    · rcases hQbRo with ⟨hRoGuard, hContRo⟩
-      rcases hQbRecv with ⟨hRecvGuard, hContRecv⟩
+    · rcases hQbRo with ⟨hRoGuard, hContRo⟩; rcases hQbRecv with ⟨hRecvGuard, hContRecv⟩
       have hRo := authRoStepInc_le_of_queryGuard gq hRoGuard hRoBudget
       have hRecv := authRecvStepInc_le_of_queryGuard gq hRecvGuard hRecvBudget
       intro x hx; dsimp only [full] at hx
       rw [simulateQ_run_query_inr] at hx; simp only [support_bind, Set.mem_iUnion] at hx
       rcases hx with ⟨y, hy, hx'⟩
-      have hKS' := validAuthKeyStoresFull_pqxdhAuthFgLatchedImpl1Key P gq hst hKS hy
-      have hBad' := badAuthFgAnyLatchedMono_mono_pqxdhAuthFgLatchedImpl1Key
-        P hP maxRo gq hst hKS hRo.1 hRecv.1 hBad y hy
-      have hRoLen' := advRoLog_length_pqxdhAuthFgLatchedImpl1Key P gq hst hy
-      have hRecvLen' := respRecs_length_pqxdhAuthFgLatchedImpl1Key P gq hst hy
       exact ih y.1
         (if isAuthRoQuery (Sum.inr gq) then fuelRo - 1 else fuelRo)
         (if isAuthRecvQuery (Sum.inr gq) then fuelRecv - 1 else fuelRecv)
-        (hContRo y.1) (hContRecv y.1) y.2 hKS'
-        (by rw [hRoLen']; exact hRo.2)
-        (by rw [hRecvLen']; exact hRecv.2)
-        hBad' x hx'
+        (hContRo y.1) (hContRecv y.1) y.2
+        (validAuthKeyStoresFull_pqxdhAuthFgLatchedImpl1Key P gq hst hKS hy)
+        (by rw [advRoLog_length_pqxdhAuthFgLatchedImpl1Key P gq hst hy]; exact hRo.2)
+        (by rw [respRecs_length_pqxdhAuthFgLatchedImpl1Key P gq hst hy]; exact hRecv.2)
+        (hStepMono gq hst hKS hRo.1 hRecv.1 hBad y hy) x hx'
 
-theorem evalDist_simulateQ_bad_sendLatchedFrozen_le_fgLatched1Key
+private theorem evalDist_simulateQ_bad_sendLatchedFrozen_le_fgLatched1Key_gen
     {S : Setup} {α : Type} (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P) (maxRo : ℕ)
+    (bad : AuthFgCutoffState S → Bool)
+    (hBadProj : ∀ s : AuthSendLatchedState S, bad s.toFg = bad (projSendToFg s))
+    (hStepMono : ∀ (q : AuthQuery S) (hst : AuthFgCutoffState S),
+      ValidAuthKeyStoresFull S P hst.base →
+      hst.advRoLog.length + authRoStepInc q ≤ maxRo →
+      hst.respRecs.length + authRecvStepInc q ≤ S.N_recv_tot →
+      bad hst = true →
+      ∀ y ∈ support ((pqxdhAuthFgLatchedImpl1Key S P q).run hst), bad y.2 = true)
     (oa : OracleComp (unifSpec + authSpec S) α) (fuelRo fuelRecv : ℕ)
     (hQbRo : IsQueryBoundP oa isAuthRoQuery fuelRo)
     (hQbRecv : IsQueryBoundP oa isAuthRecvQuery fuelRecv) (s : AuthSendLatchedState S)
@@ -904,29 +880,23 @@ theorem evalDist_simulateQ_bad_sendLatchedFrozen_le_fgLatched1Key
         (StateT (AuthSendLatchedState S) ProbComp) + pqxdhAuthSendLatchedFrozenG3Impl1Key S P
     let fullFg := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
         (StateT (AuthFgCutoffState S) ProbComp) + pqxdhAuthFgLatchedImpl1Key S P
-    𝒟[(simulateQ fullFr oa).run s >>= fun x =>
-      pure (badAuthFgAnyLatchedMono P maxRo x.2.toFg)] {true} ≤
-    𝒟[(simulateQ fullFg oa).run (projSendToFg s) >>= fun x =>
-      pure (badAuthFgAnyLatchedMono P maxRo x.2)] {true} := by
+    𝒟[(simulateQ fullFr oa).run s >>= fun x => pure (bad x.2.toFg)] {true} ≤
+    𝒟[(simulateQ fullFg oa).run (projSendToFg s) >>= fun x => pure (bad x.2)] {true} := by
   intro fullFr fullFg
-  have hSub : ∀ p : α × AuthSendLatchedState S,
-      badAuthFgAnyLatchedMono P maxRo p.2.toFg =
-        badAuthFgAnyLatchedMono P maxRo (projSendToFg p.2) := fun _ => rfl
+  have hSub : ∀ p : α × AuthSendLatchedState S, bad p.2.toFg = bad (projSendToFg p.2) := fun p => hBadProj p.2
   simp only [hSub]
   rw [evalDist_bind_true_eq_probExpect_ite, evalDist_bind_true_eq_probExpect_ite]
   induction oa using OracleComp.inductionOn generalizing s fuelRo fuelRecv with
   | pure a => simp [simulateQ_pure, probExpect_pure]
   | query_bind q k ih =>
     rcases q with uq | gq
-    · rcases hQbRo with ⟨_, hContRo⟩
-      rcases hQbRecv with ⟨_, hContRecv⟩
+    · rcases hQbRo with ⟨_, hContRo⟩; rcases hQbRecv with ⟨_, hContRecv⟩
       dsimp only [fullFr, fullFg]
       rw [simulateQ_run_query_inl, simulateQ_run_query_inl, probExpect_bind, probExpect_bind]
       exact probExpect_mono_of_support _ _ _ (fun u _ =>
         ih u fuelRo fuelRecv (hContRo u) (hContRecv u) s hKS hRoBudget hRecvBudget)
     · cases hWon : s.hyb.base.hasWonAuth
-      · rcases hQbRo with ⟨hRoGuard, hContRo⟩
-        rcases hQbRecv with ⟨hRecvGuard, hContRecv⟩
+      · rcases hQbRo with ⟨hRoGuard, hContRo⟩; rcases hQbRecv with ⟨hRecvGuard, hContRecv⟩
         have hRo := authRoStepInc_le_of_queryGuard gq hRoGuard hRoBudget
         have hRecv := authRecvStepInc_le_of_queryGuard gq hRecvGuard hRecvBudget
         dsimp only [fullFr, fullFg]
@@ -943,18 +913,15 @@ theorem evalDist_simulateQ_bad_sendLatchedFrozen_le_fgLatched1Key
             support ((pqxdhAuthFgLatchedImpl1Key S P gq).run (projSendToFg s)) := by
           rw [← map_projSendToFg_pqxdhAuthSendLatchedStageImpl_g3_1Key S P hP gq s hWon, support_map]
           exact ⟨x, hx, rfl⟩
-        have hKS' := validAuthKeyStoresFull_pqxdhAuthFgLatchedImpl1Key P gq (projSendToFg s) hKS hy
-        have hRoLen' := advRoLog_length_pqxdhAuthFgLatchedImpl1Key P gq (projSendToFg s) hy
-        have hRecvLen' := respRecs_length_pqxdhAuthFgLatchedImpl1Key P gq (projSendToFg s) hy
         exact ih x.1
           (if isAuthRoQuery (Sum.inr gq) then fuelRo - 1 else fuelRo)
           (if isAuthRecvQuery (Sum.inr gq) then fuelRecv - 1 else fuelRecv)
-          (hContRo x.1) (hContRecv x.1) x.2 hKS'
-          (by rw [hRoLen']; exact hRo.2)
-          (by rw [hRecvLen']; exact hRecv.2)
-      · cases hBad : badAuthFgAnyLatchedMono P maxRo (projSendToFg s)
-        · refine le_of_eq_of_le (FgGapDh.probExpect_eq_zero_of_support _ _ (fun x hx => ?_))
-            zero_le
+          (hContRo x.1) (hContRecv x.1) x.2
+          (validAuthKeyStoresFull_pqxdhAuthFgLatchedImpl1Key P gq (projSendToFg s) hKS hy)
+          (by rw [advRoLog_length_pqxdhAuthFgLatchedImpl1Key P gq (projSendToFg s) hy]; exact hRo.2)
+          (by rw [respRecs_length_pqxdhAuthFgLatchedImpl1Key P gq (projSendToFg s) hy]; exact hRecv.2)
+      · cases hBad : bad (projSendToFg s)
+        · refine le_of_eq_of_le (FgGapDh.probExpect_eq_zero_of_support _ _ (fun x hx => ?_)) zero_le
           dsimp only [fullFr, pqxdhAuthSendLatchedFrozenG3Impl1Key] at hx
           have hst := simulateQ_freezeImpl_mem_support_of_true
             (fun st : AuthSendLatchedState S => st.hyb.base.hasWonAuth)
@@ -964,9 +931,92 @@ theorem evalDist_simulateQ_bad_sendLatchedFrozen_le_fgLatched1Key
         · refine (probExpect_const_le_of_support _ _ 1
               (fun x _ => by split_ifs <;> simp)).trans
             (FgGapDh.le_probExpect_const_of_support _ _ 1 (fun x hx => ?_))
-          have hBad' := simulateQ_bad_mono_fgLatched_qb1Key P hP maxRo _ fuelRo fuelRecv
+          have hBad' := simulateQ_bad_mono_fgLatched_qb1Key_gen P maxRo bad hStepMono _ fuelRo fuelRecv
             hQbRo hQbRecv (projSendToFg s) hKS hRoBudget hRecvBudget hBad x hx
           simp [hBad']
+
+private theorem prob_badMono_sendLatchedFrozen_le_fgLatched1Key_gen
+    (S : Setup) (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P)
+    (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b)
+    (badMono bad : AuthFgCutoffState S → Bool)
+    (hBadProj : ∀ s : AuthSendLatchedState S, badMono s.toFg = badMono (projSendToFg s))
+    (hStepMono : ∀ (q : AuthQuery S) (hst : AuthFgCutoffState S),
+      ValidAuthKeyStoresFull S P hst.base →
+      hst.advRoLog.length + authRoStepInc q ≤ b.q_ro →
+      hst.respRecs.length + authRecvStepInc q ≤ S.N_recv_tot →
+      badMono hst = true →
+      ∀ y ∈ support ((pqxdhAuthFgLatchedImpl1Key S P q).run hst), badMono y.2 = true)
+    (hImp : ∀ st, badMono st = true → bad st = true) :
+    let fullFr := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+        (StateT (AuthSendLatchedState S) ProbComp) + pqxdhAuthSendLatchedFrozenG3Impl1Key S P
+    (𝒟[($ᵗ Bool : ProbComp Bool) >>= fun secb =>
+      (simulateQ fullFr A.1.run).run (AuthSendLatchedState.empty S secb) >>= fun p =>
+        pure (badMono p.2.toFg)] {true}).toReal ≤
+    (𝒟[runAuthFgLatchedSim1Key S P A.1 >>= fun x => pure (bad x.2.2)] {true}).toReal := by
+  intro fullFr
+  have hLe1 :
+      𝒟[($ᵗ Bool : ProbComp Bool) >>= fun secb =>
+        (simulateQ fullFr A.1.run).run (AuthSendLatchedState.empty S secb) >>= fun p =>
+          pure (badMono p.2.toFg)] {true} ≤
+      𝒟[runAuthFgLatchedSim1Key S P A.1 >>= fun x => pure (badMono x.2.2)] {true} := by
+    unfold runAuthFgLatchedSim1Key
+    simp only [bind_assoc, pure_bind]
+    refine evalDist_bind_true_mono_of_support ($ᵗ Bool) _ _ (fun secb _ => ?_)
+    have hInit : projSendToFg (AuthSendLatchedState.empty S secb) =
+        AuthFgCutoffState.empty S secb := rfl
+    rw [← hInit]
+    exact evalDist_simulateQ_bad_sendLatchedFrozen_le_fgLatched1Key_gen P hP b.q_ro badMono hBadProj hStepMono
+      A.1.run b.q_ro S.N_recv_tot (QueryBounded.auth_ro A.2) (QueryBounded.auth_recv A.2)
+      (AuthSendLatchedState.empty S secb) (validAuthHybridRunInv_empty S P secb).1
+      (by simp [projSendToFg_empty, AuthFgCutoffState.empty])
+      (by simp [projSendToFg_empty, AuthFgCutoffState.empty])
+  have hLe2 :
+      𝒟[runAuthFgLatchedSim1Key S P A.1 >>= fun x => pure (badMono x.2.2)] {true} ≤
+      𝒟[runAuthFgLatchedSim1Key S P A.1 >>= fun x => pure (bad x.2.2)] {true} := by
+    rw [evalDist_bind_true_eq_probExpect, evalDist_bind_true_eq_probExpect]
+    refine probExpect_mono_of_support (runAuthFgLatchedSim1Key S P A.1) _ _ (fun x _ => ?_)
+    cases hM : badMono x.2.2
+    · simp
+    · rw [hImp x.2.2 hM]
+  exact (ENNReal.toReal_le_toReal
+    (MeasureTheory.measure_ne_top _ _) (MeasureTheory.measure_ne_top _ _)).mpr (le_trans hLe1 hLe2)
+
+theorem simulateQ_bad_mono_fgLatched_qb1Key
+    {S : Setup} {α : Type} (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P) (maxRo : ℕ)
+    (oa : OracleComp (unifSpec + authSpec S) α) (fuelRo fuelRecv : ℕ)
+    (hQbRo : IsQueryBoundP oa isAuthRoQuery fuelRo)
+    (hQbRecv : IsQueryBoundP oa isAuthRecvQuery fuelRecv) (hst : AuthFgCutoffState S)
+    (hKS : ValidAuthKeyStoresFull S P hst.base)
+    (hRoBudget : hst.advRoLog.length + fuelRo ≤ maxRo)
+    (hRecvBudget : hst.respRecs.length + fuelRecv ≤ S.N_recv_tot)
+    (hBad : badAuthFgAnyLatchedMono P maxRo hst = true) :
+    let full := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+        (StateT (AuthFgCutoffState S) ProbComp) + pqxdhAuthFgLatchedImpl1Key S P
+    ∀ x ∈ support ((simulateQ full oa).run hst), badAuthFgAnyLatchedMono P maxRo x.2 = true :=
+  simulateQ_bad_mono_fgLatched_qb1Key_gen P maxRo (badAuthFgAnyLatchedMono P maxRo)
+    (badAuthFgAnyLatchedMono_mono_pqxdhAuthFgLatchedImpl1Key P hP maxRo)
+    oa fuelRo fuelRecv hQbRo hQbRecv hst hKS hRoBudget hRecvBudget hBad
+
+theorem evalDist_simulateQ_bad_sendLatchedFrozen_le_fgLatched1Key
+    {S : Setup} {α : Type} (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P) (maxRo : ℕ)
+    (oa : OracleComp (unifSpec + authSpec S) α) (fuelRo fuelRecv : ℕ)
+    (hQbRo : IsQueryBoundP oa isAuthRoQuery fuelRo)
+    (hQbRecv : IsQueryBoundP oa isAuthRecvQuery fuelRecv) (s : AuthSendLatchedState S)
+    (hKS : ValidAuthKeyStoresFull S P (projSendToFg s).base)
+    (hRoBudget : (projSendToFg s).advRoLog.length + fuelRo ≤ maxRo)
+    (hRecvBudget : (projSendToFg s).respRecs.length + fuelRecv ≤ S.N_recv_tot) :
+    let fullFr := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+        (StateT (AuthSendLatchedState S) ProbComp) + pqxdhAuthSendLatchedFrozenG3Impl1Key S P
+    let fullFg := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+        (StateT (AuthFgCutoffState S) ProbComp) + pqxdhAuthFgLatchedImpl1Key S P
+    𝒟[(simulateQ fullFr oa).run s >>= fun x =>
+      pure (badAuthFgAnyLatchedMono P maxRo x.2.toFg)] {true} ≤
+    𝒟[(simulateQ fullFg oa).run (projSendToFg s) >>= fun x =>
+      pure (badAuthFgAnyLatchedMono P maxRo x.2)] {true} :=
+  evalDist_simulateQ_bad_sendLatchedFrozen_le_fgLatched1Key_gen P hP maxRo
+    (badAuthFgAnyLatchedMono P maxRo) (fun _ => rfl)
+    (badAuthFgAnyLatchedMono_mono_pqxdhAuthFgLatchedImpl1Key P hP maxRo)
+    oa fuelRo fuelRecv hQbRo hQbRecv s hKS hRoBudget hRecvBudget
 
 theorem prob_badAuthFgAnyLatchedMono_sendLatchedFrozen_le_fgLatched1Key
     (S : Setup) (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P)
@@ -977,39 +1027,11 @@ theorem prob_badAuthFgAnyLatchedMono_sendLatchedFrozen_le_fgLatched1Key
       (simulateQ fullFr A.1.run).run (AuthSendLatchedState.empty S secb) >>= fun p =>
         pure (badAuthFgAnyLatchedMono P b.q_ro p.2.toFg)] {true}).toReal ≤
     (𝒟[runAuthFgLatchedSim1Key S P A.1 >>= fun x =>
-      pure (badAuthFgAnyLatched P b.q_ro x.2.2)] {true}).toReal := by
-  intro fullFr
-  have hLe1 :
-      𝒟[($ᵗ Bool : ProbComp Bool) >>= fun secb =>
-        (simulateQ fullFr A.1.run).run (AuthSendLatchedState.empty S secb) >>= fun p =>
-          pure (badAuthFgAnyLatchedMono P b.q_ro p.2.toFg)] {true} ≤
-      𝒟[runAuthFgLatchedSim1Key S P A.1 >>= fun x =>
-        pure (badAuthFgAnyLatchedMono P b.q_ro x.2.2)] {true} := by
-    unfold runAuthFgLatchedSim1Key
-    simp only [bind_assoc, pure_bind]
-    refine evalDist_bind_true_mono_of_support ($ᵗ Bool) _ _ (fun secb _ => ?_)
-    have hInit : projSendToFg (AuthSendLatchedState.empty S secb) =
-        AuthFgCutoffState.empty S secb := rfl
-    rw [← hInit]
-    exact evalDist_simulateQ_bad_sendLatchedFrozen_le_fgLatched1Key P hP b.q_ro
-      A.1.run b.q_ro S.N_recv_tot (QueryBounded.auth_ro A.2) (QueryBounded.auth_recv A.2)
-      (AuthSendLatchedState.empty S secb)
-      (validAuthHybridRunInv_empty S P secb).1
-      (by simp [projSendToFg_empty, AuthFgCutoffState.empty])
-      (by simp [projSendToFg_empty, AuthFgCutoffState.empty])
-  have hLe2 :
-      𝒟[runAuthFgLatchedSim1Key S P A.1 >>= fun x =>
-        pure (badAuthFgAnyLatchedMono P b.q_ro x.2.2)] {true} ≤
-      𝒟[runAuthFgLatchedSim1Key S P A.1 >>= fun x =>
-        pure (badAuthFgAnyLatched P b.q_ro x.2.2)] {true} := by
-    rw [evalDist_bind_true_eq_probExpect, evalDist_bind_true_eq_probExpect]
-    refine probExpect_mono_of_support (runAuthFgLatchedSim1Key S P A.1) _ _ (fun x _ => ?_)
-    cases hM : badAuthFgAnyLatchedMono P b.q_ro x.2.2
-    · simp
-    · rw [badAuthFgAnyLatchedMono_imp_badAuthFgAnyLatched P b.q_ro x.2.2 hM]
-  exact (ENNReal.toReal_le_toReal
-    (MeasureTheory.measure_ne_top _ _) (MeasureTheory.measure_ne_top _ _)).mpr
-      (le_trans hLe1 hLe2)
+      pure (badAuthFgAnyLatched P b.q_ro x.2.2)] {true}).toReal :=
+  prob_badMono_sendLatchedFrozen_le_fgLatched1Key_gen S P hP b A
+    (badAuthFgAnyLatchedMono P b.q_ro) (badAuthFgAnyLatched P b.q_ro) (fun _ => rfl)
+    (badAuthFgAnyLatchedMono_mono_pqxdhAuthFgLatchedImpl1Key P hP b.q_ro)
+    (badAuthFgAnyLatchedMono_imp_badAuthFgAnyLatched P b.q_ro)
 
 theorem prob_respEkCollLatched_sendLatchedFrozen_le1Key
     (S : Setup) (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P)
@@ -1040,5 +1062,57 @@ theorem prob_respEkCollLatched_sendLatchedFrozen_le1Key
   have hReal := (ENNReal.toReal_le_toReal
     (MeasureTheory.measure_ne_top _ _) (MeasureTheory.measure_ne_top _ _)).mpr hLe
   exact le_trans hReal (prob_respEkCollLatched_runAuthSendLatchedSim_g3_le1Key S P hP b A)
+
+theorem simulateQ_badDh3_mono_fgLatched_qb1Key
+    {S : Setup} {α : Type} (P : Primitives) (maxRo : ℕ)
+    (oa : OracleComp (unifSpec + authSpec S) α) (fuelRo fuelRecv : ℕ)
+    (hQbRo : IsQueryBoundP oa isAuthRoQuery fuelRo)
+    (hQbRecv : IsQueryBoundP oa isAuthRecvQuery fuelRecv) (hst : AuthFgCutoffState S)
+    (hKS : ValidAuthKeyStoresFull S P hst.base)
+    (hRoBudget : hst.advRoLog.length + fuelRo ≤ maxRo)
+    (hRecvBudget : hst.respRecs.length + fuelRecv ≤ S.N_recv_tot)
+    (hBad : badAuthFgDh3AnyMono P maxRo hst = true) :
+    let full := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+        (StateT (AuthFgCutoffState S) ProbComp) + pqxdhAuthFgLatchedImpl1Key S P
+    ∀ x ∈ support ((simulateQ full oa).run hst), badAuthFgDh3AnyMono P maxRo x.2 = true :=
+  simulateQ_bad_mono_fgLatched_qb1Key_gen P maxRo (badAuthFgDh3AnyMono P maxRo)
+    (badAuthFgDh3AnyMono_mono_pqxdhAuthFgLatchedImpl1Key P maxRo)
+    oa fuelRo fuelRecv hQbRo hQbRecv hst hKS hRoBudget hRecvBudget hBad
+
+theorem evalDist_simulateQ_badDh3_sendLatchedFrozen_le_fgLatched1Key
+    {S : Setup} {α : Type} (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P) (maxRo : ℕ)
+    (oa : OracleComp (unifSpec + authSpec S) α) (fuelRo fuelRecv : ℕ)
+    (hQbRo : IsQueryBoundP oa isAuthRoQuery fuelRo)
+    (hQbRecv : IsQueryBoundP oa isAuthRecvQuery fuelRecv) (s : AuthSendLatchedState S)
+    (hKS : ValidAuthKeyStoresFull S P (projSendToFg s).base)
+    (hRoBudget : (projSendToFg s).advRoLog.length + fuelRo ≤ maxRo)
+    (hRecvBudget : (projSendToFg s).respRecs.length + fuelRecv ≤ S.N_recv_tot) :
+    let fullFr := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+        (StateT (AuthSendLatchedState S) ProbComp) + pqxdhAuthSendLatchedFrozenG3Impl1Key S P
+    let fullFg := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+        (StateT (AuthFgCutoffState S) ProbComp) + pqxdhAuthFgLatchedImpl1Key S P
+    𝒟[(simulateQ fullFr oa).run s >>= fun x =>
+      pure (badAuthFgDh3AnyMono P maxRo x.2.toFg)] {true} ≤
+    𝒟[(simulateQ fullFg oa).run (projSendToFg s) >>= fun x =>
+      pure (badAuthFgDh3AnyMono P maxRo x.2)] {true} :=
+  evalDist_simulateQ_bad_sendLatchedFrozen_le_fgLatched1Key_gen P hP maxRo
+    (badAuthFgDh3AnyMono P maxRo) (fun _ => rfl)
+    (badAuthFgDh3AnyMono_mono_pqxdhAuthFgLatchedImpl1Key P maxRo)
+    oa fuelRo fuelRecv hQbRo hQbRecv s hKS hRoBudget hRecvBudget
+
+theorem prob_badAuthFgDh3AnyMono_sendLatchedFrozen_le_fgLatched1Key
+    (S : Setup) (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P)
+    (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b) :
+    let fullFr := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+        (StateT (AuthSendLatchedState S) ProbComp) + pqxdhAuthSendLatchedFrozenG3Impl1Key S P
+    (𝒟[($ᵗ Bool : ProbComp Bool) >>= fun secb =>
+      (simulateQ fullFr A.1.run).run (AuthSendLatchedState.empty S secb) >>= fun p =>
+        pure (badAuthFgDh3AnyMono P b.q_ro p.2.toFg)] {true}).toReal ≤
+    (𝒟[runAuthFgLatchedSim1Key S P A.1 >>= fun x =>
+      pure (badAuthFgDh3Any P b.q_ro x.2.2)] {true}).toReal :=
+  prob_badMono_sendLatchedFrozen_le_fgLatched1Key_gen S P hP b A
+    (badAuthFgDh3AnyMono P b.q_ro) (badAuthFgDh3Any P b.q_ro) (fun _ => rfl)
+    (badAuthFgDh3AnyMono_mono_pqxdhAuthFgLatchedImpl1Key P b.q_ro)
+    (badAuthFgDh3AnyMono_imp_badAuthFgDh3Any P b.q_ro)
 
 end Proofs.SignalPqxdh.Security

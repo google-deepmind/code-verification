@@ -10,10 +10,6 @@ limitations under the License.
 module
 
 public import Mathlib.Data.Nat.Notation
-public import Mathlib.Tactic.ToAdditive
-public import Mathlib.Tactic.ToDual
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import VCVio.Prelude.Core
 public import LibsignalBinary.Specifications.CryptoGames.SM.Construction -- shake: keep
 
 /-!
@@ -46,7 +42,7 @@ the final FS-AEAD hop costs `Adv(R₃) + 2·Adv(R₃')`, where `R₃'` outputs a
 
 @[expose] public section
 
-open OracleComp OracleSpec ENNReal MeasureTheory
+set_option autoImplicit false
 
 namespace CryptoGames.SM
 
@@ -70,9 +66,5 @@ advantage for every adversary. -/
 def healEpoch : Option ℕ → ℕ
   | none => 0
   | some l => l + 2
-
-variable [DecidableEq T] [DecidableEq M] [DecidableEq E] [DecidableEq I] [Inhabited E]
-  [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I]
-  [SampleableType K]
 
 end CryptoGames.SM.Construction

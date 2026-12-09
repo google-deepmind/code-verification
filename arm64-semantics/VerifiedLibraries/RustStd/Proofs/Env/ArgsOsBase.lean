@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon
+open Arm64 Arm64.Process AtomSep
 
 /-! ## 1. Pure Allocator Cost Model & State-Threaded Transitions -/
 
@@ -170,13 +170,7 @@ def strlenPaddedSpec (ptr : BitVec 64) (dq : Dfrac) (s pad : List (BitVec 8)) : 
     ⌜rb'.x0 = BitVec.ofNat 64 s.length⌝ ∗
     cstrPaddedPtsTo ptr dq s pad
 
-theorem strlenPaddedSpec_frameX16 (ptr : BitVec 64) (dq : Dfrac) (s pad : List (BitVec 8)) :
-    (strlenPaddedSpec ptr dq s pad).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem strlenPaddedSpec_frameX30 (ptr : BitVec 64) (dq : Dfrac) (s pad : List (BitVec 8)) :
-    (strlenPaddedSpec ptr dq s pad).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames strlenPaddedSpec
 
 /-- Ownership of a contiguous `argv` pointer array at `argvPtr` (`dqArr`) together with persistent
     `.discarded` NUL-terminated padded C-strings for each `arg ∈ args`. -/

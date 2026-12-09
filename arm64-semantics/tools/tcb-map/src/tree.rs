@@ -16,7 +16,7 @@
 //!   every file via [`crate::policy::classify_path`], computes code-size metrics (`files`,
 //!   `code_lines`, and per-category `rollup` breakdowns) at every directory node, and renders
 //!   either a human-readable directory hierarchy (`tcb-map --tree`) or a hierarchical
-//!   JSON tree (`tcb-map --tree-json` / `--json`) suitable for interactive inspection in `fx`.
+//!   JSON tree (`tcb-map --tree-json`) suitable for interactive inspection in `fx`.
 
 use crate::Violation;
 use crate::discovery::walk_repo_files;

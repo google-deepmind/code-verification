@@ -35,7 +35,7 @@ This file proves it with **no `qep`/`tL`/`i`/`t` dependence** in the cap (SAUD-1
 * `§4` the epoch clamp: every field of `(v1SessionRedsHaltedClamped … qep q).fig8` (again except
   `redFSAuth`) has phases `≤ fig8SrcCap q = fig8AtomicStepBound q (q + 5)` for **every** `qep`
   (dummy branches included), and `20 * fig8SrcCap q ≤ 2 ^ 40 * (q + 2)` once `q < 2 ^ 192`
-  (`twenty_fig8SrcCap_le`). `fig8_hCost_of_srcCap` packages this as the `hCost` conclusion.
+  (`twenty_fig8SrcCap_le`).
 
 **Open:** `redFSAuth` (`compileFsMultiAtomic`, router #47) is not covered here.
 -/
@@ -45,24 +45,32 @@ public section
 set_option autoImplicit false
 
 open OracleComp OracleSpec
-open CryptoGames.CKA (DHFun)
+open CryptoGames.CBC (Plain)
+open CryptoGames.CKA (DHFun ckaIface ckaSMCodec)
+open CryptoGames.FSAEAD (RatchetSenderState RatchetReceiverState)
 open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
-open CryptoVerification.E2E (Bytes)
+open CryptoGames.PRFPRNG (fsaeadHeaderAdIface prngIface prngSMCodec)
+open CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart LibsignalCiphertextWithSalt32)
+open CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C)
+open CryptoGames.SM (admissibleLastLeakGuesses smCodec smIface)
+open CryptoVerification.E2E (Bytes idsOf v1SessionRedsHaltedClamped v1SessionRedsHaltedClamped_eq
+  v1SessionRedsHaltedRaw_fig8)
 open CryptoVerification.E2E.RAM (sessionRAMTimeMax)
+open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
+open CryptoVerification.LibsignalSession (Fig8CostedReds)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open MainSecurity (BitCodec RAMWidthOK RAMWordWindow)
 open SessionPrim (sessPrimSpec)
-open ReductionDsl (Sig Ty Ops Iface GameCodec Expr Comp CostedReduction atomicFig8Ops
-  atomicSessionOps atomicSig bits)
+open ReductionDsl (Sig Ty Ops Iface GameCodec Expr Comp CostedReduction atomicFig8Ops atomicSig bits)
 
 namespace Computational.Proofs.WordRAM.Session.Fig8PhaseCost
 
-open Computational.Proofs.ReductionDsl.OpQuery (liftC liftC_cost_le liftRed)
+open Computational.Proofs.ReductionDsl.OpQuery (liftC_cost_le)
 open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxBundle PureAuxAdapters compCostW
   compilePureAuxRed compilePureAuxComp_cost_le callAdaptR_cost)
 open Computational.Proofs.ReductionDsl.MacroLift (dummyRed guardRed)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampR cost_reSampC)
-open Computational.Proofs.WordRAM.Session.Fig8Compile (fig8ToSessOps inlOpsC inlOpsC_cost inlOpsRed
+open Computational.Proofs.WordRAM.Session.Fig8Compile (fig8ToSessOps inlOpsC inlOpsC_cost
   liftSessBaseRed dropSamplePtC_cost sessReSampFn withAtomicSmp)
 open Computational.Proofs.WordRAM.Session.Fig8LiftCostsClamped (atomicSessionOps_cost_pos
   postLe_sessTblL)
@@ -84,11 +92,6 @@ open Computational.Proofs.SessionCostedFig8.ProgBounds (challSimProg_parts_le
 open Computational.Proofs.SessionCostedHalt (clampFig8CostedReds
   clampSessionCostedReductionFamily_of_le clampSessionCostedReductionFamily_of_gt dummyFig8SmRed
   dummyFig8CostedReds)
-open CryptoVerification.E2E (v1SessionRedsHaltedClamped v1SessionRedsHaltedClamped_eq
-  v1SessionRedsHaltedRaw_fig8 idsOf)
-open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
-open CryptoVerification.LibsignalSession (Fig8CostedReds)
-open _root_.CryptoGames.SM (admissibleLastLeakGuesses)
 open Computational.Proofs.ReductionDsl.Fig8ExcessCosts (smOpC smSampC smQueryC ckaOpC ckaSampC
   ckaQueryC prngQueryC fsQueryC)
 
@@ -132,24 +135,19 @@ theorem fig8_hCost_of_phaseLe {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabit
   have hc := atomicSessionOps_cost_pos (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
     (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
   have hP := postLe_sessTblL ℓ Pt W C K Dh encPt encT decT lam
-  have e1 := liftC_cost_le (I := withAtomicSmp I)
-    (E := Computational.Proofs.ReductionDsl.OpQuery.TEmbed.mid (sessPrimSpec ℓ Pt) W)
-    (stbl := Computational.Proofs.WordRAM.Session.Fig8Compile.ptStbl ℓ Pt W I) hc hP
-    (inlOpsC (inlOpsC R₀.init))
-  have e2 := liftC_cost_le (I := withAtomicSmp I)
-    (E := Computational.Proofs.ReductionDsl.OpQuery.TEmbed.mid (sessPrimSpec ℓ Pt) W)
-    (stbl := Computational.Proofs.WordRAM.Session.Fig8Compile.ptStbl ℓ Pt W I) hc hP
-    (inlOpsC (inlOpsC R₀.handle))
-  have e3 := liftC_cost_le (I := withAtomicSmp I)
-    (E := Computational.Proofs.ReductionDsl.OpQuery.TEmbed.mid (sessPrimSpec ℓ Pt) W)
-    (stbl := Computational.Proofs.WordRAM.Session.Fig8Compile.ptStbl ℓ Pt W I) hc hP
-    (inlOpsC (inlOpsC R₀.finish))
+  have lift := fun {Γ t} (c : Comp _ _ Γ t) =>
+    liftC_cost_le (I := withAtomicSmp I)
+      (E := Computational.Proofs.ReductionDsl.OpQuery.TEmbed.mid (sessPrimSpec ℓ Pt) W)
+      (stbl := Computational.Proofs.WordRAM.Session.Fig8Compile.ptStbl ℓ Pt W I) hc hP
+      (inlOpsC (inlOpsC c))
+  have e1 := lift R₀.init
+  have e2 := lift R₀.handle
+  have e3 := lift R₀.finish
   simp only [inlOpsC_cost] at e1 e2 e3
   simp only [R_re, reSampR, cost_reSampC]
-  refine ⟨?_, ?_, ?_⟩
-  · exact (dropSamplePtC_cost _ _).trans_le (e1.trans (by omega))
-  · exact (dropSamplePtC_cost _ _).trans_le (e2.trans (by omega))
-  · exact (dropSamplePtC_cost _ _).trans_le (e3.trans (by omega))
+  exact ⟨(dropSamplePtC_cost _ _).trans_le (e1.trans (by omega)),
+    (dropSamplePtC_cost _ _).trans_le (e2.trans (by omega)),
+    (dropSamplePtC_cost _ _).trans_le (e3.trans (by omega))⟩
 
 /-! ## §2. Generic compiled-wrapper phase bounds -/
 
@@ -175,14 +173,9 @@ theorem compilePureAuxRed_phaseLe {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Op
   have hh := compilePureAuxComp_cost_le M opC sC qC hOp hSamp hQuery R.handle
   have hf := compilePureAuxComp_cost_le M opC sC qC hOp hSamp hQuery R.finish
   obtain ⟨h1, h2⟩ := hIF
-  refine ⟨?_, ?_, ?_⟩
-  · simp only [compilePureAuxRed, Comp.cost, Comp.renameM_cost, Expr.renameM_cost, Expr.cost]
-    omega
-  · simp only [compilePureAuxRed, Comp.cost, Comp.renameM_cost, Expr.renameM_cost, callAdaptR_cost,
-      Expr.cost]
-    omega
-  · simp only [compilePureAuxRed, Comp.cost, Comp.renameM_cost, Expr.renameM_cost, Expr.cost]
-    omega
+  refine ⟨?_, ?_, ?_⟩ <;>
+    simp only [compilePureAuxRed, Comp.cost, Comp.renameM_cost, Expr.renameM_cost, callAdaptR_cost,
+      Expr.cost] <;> omega
 
 /-- `guardRed` phase bound: the real branch under the guard, the dummy branch otherwise. -/
 theorem guardRed_phaseLe {P : Prop} [Decidable P]
@@ -205,193 +198,137 @@ theorem guardRed_phaseLe {P : Prop} [Decidable P]
 section Wrappers
 
 variable (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  (C : CryptoGames.LibsignalSession.Crypto) (Dh : CryptoGames.CKA.DHFun (BitVec 256) Pt)
-  (encPt : Pt → List (BitVec 8)) (encT : Pt → CryptoGames.LibsignalSession.PublicKey)
-  (idOf : CryptoGames.Party → CryptoGames.LibsignalSession.IdentityKey) (lam : Pt)
+  (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey)
+  (idOf : CryptoGames.Party → IdentityKey) (lam : Pt)
+
+local notation "msgT" => LibsignalMsgPublicPart × Plain ℓ
+local notation "ctT" => ℕ × LibsignalCiphertextWithSalt32
+local notation "smSpec" => CryptoGames.SM.spec (Fig8St Pt) msgT (BitVec 256) (Fig8C Pt)
+local notation "ckaIface'" => ckaIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+  (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+  (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256)) msgT ctT
+  ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
+local notation "ckaCd'" => ckaSMCodec (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+  (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+  (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256)) msgT ctT
+local notation "prngIface'" => prngIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+  (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+  (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256)) msgT ctT
+  ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
+local notation "prngCd'" => prngSMCodec (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+  (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+  (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256)) msgT ctT
+local notation "fsIface'" => fsaeadHeaderAdIface (BitVec 256)
+  (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256)
+  (BitVec 256) (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+  msgT ctT ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
 
 set_option maxRecDepth 100000 in
 theorem compileSmAtomic_phaseLe
     (R : CostedReduction (fig8SmOpsShallow ℓ Pt)
-      (CryptoGames.SM.smIface Unit (CryptoGames.Ratchet.LibsignalSim.Fig8St Pt) Unit
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × CryptoGames.CBC.Plain ℓ)
-        (BitVec 256) Unit (CryptoGames.Ratchet.LibsignalSim.Fig8C Pt))
-      (CryptoGames.SM.spec (CryptoGames.Ratchet.LibsignalSim.Fig8St Pt)
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × CryptoGames.CBC.Plain ℓ)
-        (BitVec 256) (CryptoGames.Ratchet.LibsignalSim.Fig8C Pt))
-      (CryptoGames.SM.smCodec Unit (CryptoGames.Ratchet.LibsignalSim.Fig8St Pt) Unit
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × CryptoGames.CBC.Plain ℓ)
-        (BitVec 256) Unit (CryptoGames.Ratchet.LibsignalSim.Fig8C Pt))
+      (smIface Unit (Fig8St Pt) Unit msgT (BitVec 256) Unit (Fig8C Pt))
+      smSpec (smCodec Unit (Fig8St Pt) Unit msgT (BitVec 256) Unit (Fig8C Pt))
       .unit .unit .bool .bool)
     (q qep : ℕ)
     (hparts : compCostW smOpC smSampC smQueryC R.init + compCostW smOpC smSampC smQueryC R.finish +
         100000 ≤ fig8AtomicStepBound q qep ∧
       compCostW smOpC smSampC smQueryC R.handle + 200000 ≤ fig8AtomicStepBound q qep) :
-    PhaseLe (compileSmAtomic ℓ Pt C Dh encPt encT idOf lam R)
-      (fig8AtomicStepBound q qep) := by
+    PhaseLe (compileSmAtomic ℓ Pt C Dh encPt encT idOf lam R) (fig8AtomicStepBound q qep) := by
   unfold compileSmAtomic
-  refine guardRed_phaseLe _ _ _ _ (fun hℓ => ?_) ?_
+  refine guardRed_phaseLe _ _ _ _ (fun _ => ?_) ?_
   · refine compilePureAuxRed_phaseLe _ _ R smOpC smSampC smQueryC ?_ ?_ ?_ hparts ?_ ?_
     · intro o
       have h1 := Computational.Proofs.ReductionDsl.Fig8Atomic.eqMExpr_cost ℓ Pt C Dh encPt encT lam
       have h2 := Computational.Proofs.ReductionDsl.Fig8Atomic.smEqCtExpr_cost ℓ Pt C Dh encPt encT
-          lam
+        lam
       have h3 := Computational.Proofs.ReductionDsl.Fig8Atomic.smBlankExpr_cost ℓ Pt C Dh encPt encT
-          lam
+        lam
       cases o <;> simp only [smPureAuxBundle, smOpMacro, smOpC, Expr.cost] <;> omega
-    · intro s
-      cases s <;> simp [smPureAuxBundle, smSampMacro, smSampC, Comp.cost,
-        Expr.cost]
-    · intro g
-      cases g <;> simp [smQueryC, Comp.cost, Expr.cost] <;> omega
+    · intro s; cases s <;> simp [smPureAuxBundle, smSampMacro, smSampC, Comp.cost, Expr.cost]
+    · intro g; cases g <;> simp [smQueryC, Comp.cost, Expr.cost] <;> omega
     · have := fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam
-      simp only [Expr.cost]
-      omega
+      simp only [Expr.cost]; omega
     · have h1 := fig8AdaptQ_cost ℓ Pt C Dh encPt encT lam
       have h2 := fig8AdaptR_cost ℓ Pt C Dh encPt encT lam
-      simp
-      omega
-  · have h := const_le_fig8AtomicStepBound (q := q) (qep := qep) (c := 100) (by decide)
-    simp only [Expr.cost]
-    omega
+      simp; omega
+  · have := const_le_fig8AtomicStepBound (q := q) (qep := qep) (c := 100) (by decide)
+    simp only [Expr.cost]; omega
 
 set_option maxRecDepth 100000 in
 theorem compileCkaAtomic_phaseLe (B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (CryptoGames.CKA.ckaIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (CryptoGames.FSAEAD.RatchetSenderState (BitVec 256))
-        (CryptoGames.FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256))
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × CryptoGames.CBC.Plain ℓ)
-        (ℕ × CryptoGames.Ratchet.LibsignalInst.LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.spec (CryptoGames.Ratchet.LibsignalSim.Fig8St Pt)
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × CryptoGames.CBC.Plain ℓ)
-        (BitVec 256) (CryptoGames.Ratchet.LibsignalSim.Fig8C Pt))
-      (CryptoGames.CKA.ckaSMCodec (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (CryptoGames.FSAEAD.RatchetSenderState (BitVec 256))
-        (CryptoGames.FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256))
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × CryptoGames.CBC.Plain ℓ)
-        (ℕ × CryptoGames.Ratchet.LibsignalInst.LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
+      ckaIface' smSpec ckaCd' .unit .unit .bool .bool)
     (q qep : ℕ)
     (hparts : compCostW (ckaOpC B0) ckaSampC ckaQueryC R.init +
         compCostW (ckaOpC B0) ckaSampC ckaQueryC R.finish + 100000 ≤ fig8AtomicStepBound q qep ∧
       compCostW (ckaOpC B0) ckaSampC ckaQueryC R.handle + 200000 ≤ fig8AtomicStepBound q qep) :
-    PhaseLe (compileCkaAtomic ℓ Pt C Dh encPt encT idOf lam B0 R)
-      (fig8AtomicStepBound q qep) := by
+    PhaseLe (compileCkaAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) (fig8AtomicStepBound q qep) := by
   unfold compileCkaAtomic
   refine guardRed_phaseLe _ _ _ _ (fun hℓ => ?_) ?_
-  · refine compilePureAuxRed_phaseLe _ _ R (ckaOpC B0) ckaSampC ckaQueryC ?_ ?_ ?_ hparts ?_ ?_
-    · exact ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0
+  · refine compilePureAuxRed_phaseLe _ _ R (ckaOpC B0) ckaSampC ckaQueryC
+        (ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0) ?_ ?_ hparts ?_ ?_
     · intro s
-      cases s <;> simp [ckaPureAuxBundle, ckaSampMacro, ckaSampC, Comp.cost,
-        Expr.cost, ReductionDsl.AtomicUnifBase.cost]
-    · intro g
-      cases g <;> simp [ckaQueryC, Comp.cost, Expr.cost]
+      cases s <;> simp [ckaPureAuxBundle, ckaSampMacro, ckaSampC, Comp.cost, Expr.cost,
+        ReductionDsl.AtomicUnifBase.cost]
+    · intro g; cases g <;> simp [ckaQueryC, Comp.cost, Expr.cost]
     · have := fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam
-      simp only [Expr.cost]
-      omega
+      simp only [Expr.cost]; omega
     · have h1 := fig8AdaptQ_cost ℓ Pt C Dh encPt encT lam
       have h2 := fig8AdaptR_cost ℓ Pt C Dh encPt encT lam
-      simp
-      omega
-  · have h := const_le_fig8AtomicStepBound (q := q) (qep := qep) (c := 100) (by decide)
-    simp only [Expr.cost]
-    omega
+      simp; omega
+  · have := const_le_fig8AtomicStepBound (q := q) (qep := qep) (c := 100) (by decide)
+    simp only [Expr.cost]; omega
 
 set_option maxRecDepth 100000 in
 theorem compilePrngAtomic_phaseLe (B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (CryptoGames.PRFPRNG.prngIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (CryptoGames.FSAEAD.RatchetSenderState (BitVec 256))
-        (CryptoGames.FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256))
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × CryptoGames.CBC.Plain ℓ)
-        (ℕ × CryptoGames.Ratchet.LibsignalInst.LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.spec (CryptoGames.Ratchet.LibsignalSim.Fig8St Pt)
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × CryptoGames.CBC.Plain ℓ)
-        (BitVec 256) (CryptoGames.Ratchet.LibsignalSim.Fig8C Pt))
-      (CryptoGames.PRFPRNG.prngSMCodec (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (CryptoGames.FSAEAD.RatchetSenderState (BitVec 256))
-        (CryptoGames.FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256))
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × CryptoGames.CBC.Plain ℓ)
-        (ℕ × CryptoGames.Ratchet.LibsignalInst.LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
+      prngIface' smSpec prngCd' .unit .unit .bool .bool)
     (q qep : ℕ)
     (hparts : compCostW (ckaOpC B0) ckaSampC prngQueryC R.init +
         compCostW (ckaOpC B0) ckaSampC prngQueryC R.finish + 100000 ≤ fig8AtomicStepBound q qep ∧
       compCostW (ckaOpC B0) ckaSampC prngQueryC R.handle + 200000 ≤ fig8AtomicStepBound q qep) :
-    PhaseLe (compilePrngAtomic ℓ Pt C Dh encPt encT idOf lam B0 R)
-      (fig8AtomicStepBound q qep) := by
+    PhaseLe (compilePrngAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) (fig8AtomicStepBound q qep) := by
   unfold compilePrngAtomic
   refine guardRed_phaseLe _ _ _ _ (fun hℓ => ?_) ?_
-  · refine compilePureAuxRed_phaseLe _ _ R (ckaOpC B0) ckaSampC prngQueryC ?_ ?_ ?_ hparts ?_ ?_
-    · exact ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0
+  · refine compilePureAuxRed_phaseLe _ _ R (ckaOpC B0) ckaSampC prngQueryC
+        (ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0) ?_ ?_ hparts ?_ ?_
     · intro s
-      cases s <;> simp [prngPureAuxBundle, prngSampMacro, ckaSampC, Comp.cost,
-        Expr.cost, ReductionDsl.AtomicUnifBase.cost]
-    · intro g
-      cases g <;> simp [prngQueryC, Comp.cost, Expr.cost]
+      cases s <;> simp [prngPureAuxBundle, prngSampMacro, ckaSampC, Comp.cost, Expr.cost,
+        ReductionDsl.AtomicUnifBase.cost]
+    · intro g; cases g <;> simp [prngQueryC, Comp.cost, Expr.cost]
     · have := fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam
-      simp only [Expr.cost]
-      omega
+      simp only [Expr.cost]; omega
     · have h1 := fig8AdaptQ_cost ℓ Pt C Dh encPt encT lam
       have h2 := fig8AdaptR_cost ℓ Pt C Dh encPt encT lam
-      simp
-      omega
-  · have h := const_le_fig8AtomicStepBound (q := q) (qep := qep) (c := 100) (by decide)
-    simp only [Expr.cost]
-    omega
+      simp; omega
+  · have := const_le_fig8AtomicStepBound (q := q) (qep := qep) (c := 100) (by decide)
+    simp only [Expr.cost]; omega
 
 set_option maxRecDepth 100000 in
 theorem compileFsAtomic_phaseLe (B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (CryptoGames.PRFPRNG.fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256)
-          Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (CryptoGames.FSAEAD.RatchetSenderState (BitVec 256))
-        (CryptoGames.FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256))
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × CryptoGames.CBC.Plain ℓ)
-        (ℕ × CryptoGames.Ratchet.LibsignalInst.LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.spec (CryptoGames.Ratchet.LibsignalSim.Fig8St Pt)
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × CryptoGames.CBC.Plain ℓ)
-        (BitVec 256) (CryptoGames.Ratchet.LibsignalSim.Fig8C Pt))
-      (CryptoGames.PRFPRNG.prngSMCodec (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (CryptoGames.FSAEAD.RatchetSenderState (BitVec 256))
-        (CryptoGames.FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256))
-        (CryptoGames.Ratchet.LibsignalInst.LibsignalMsgPublicPart × CryptoGames.CBC.Plain ℓ)
-        (ℕ × CryptoGames.Ratchet.LibsignalInst.LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
+      fsIface' smSpec prngCd' .unit .unit .bool .bool)
     (q qep : ℕ)
     (hparts : compCostW (ckaOpC B0) ckaSampC fsQueryC R.init +
         compCostW (ckaOpC B0) ckaSampC fsQueryC R.finish + 100000 ≤ fig8AtomicStepBound q qep ∧
       compCostW (ckaOpC B0) ckaSampC fsQueryC R.handle + 200000 ≤ fig8AtomicStepBound q qep) :
-    PhaseLe (compileFsAtomic ℓ Pt C Dh encPt encT idOf lam B0 R)
-      (fig8AtomicStepBound q qep) := by
+    PhaseLe (compileFsAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) (fig8AtomicStepBound q qep) := by
   unfold compileFsAtomic
   refine guardRed_phaseLe _ _ _ _ (fun hℓ => ?_) ?_
-  · refine compilePureAuxRed_phaseLe _ _ R (ckaOpC B0) ckaSampC fsQueryC ?_ ?_ ?_ hparts ?_ ?_
-    · exact ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0
+  · refine compilePureAuxRed_phaseLe _ _ R (ckaOpC B0) ckaSampC fsQueryC
+        (ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0) ?_ ?_ hparts ?_ ?_
     · intro s
-      cases s <;> simp [fsPureAuxBundle, fsSampMacro, ckaSampC, Comp.cost,
-        Expr.cost, ReductionDsl.AtomicUnifBase.cost]
-    · intro g
-      cases g <;> simp [fsQueryC, Comp.cost, Expr.cost] <;> omega
+      cases s <;> simp [fsPureAuxBundle, fsSampMacro, ckaSampC, Comp.cost, Expr.cost,
+        ReductionDsl.AtomicUnifBase.cost]
+    · intro g; cases g <;> simp [fsQueryC, Comp.cost, Expr.cost] <;> omega
     · have := fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam
-      simp only [Expr.cost]
-      omega
+      simp only [Expr.cost]; omega
     · have h1 := fig8AdaptQ_cost ℓ Pt C Dh encPt encT lam
       have h2 := fig8AdaptR_cost ℓ Pt C Dh encPt encT lam
-      simp
-      omega
-  · have h := const_le_fig8AtomicStepBound (q := q) (qep := qep) (c := 100) (by decide)
-    simp only [Expr.cost]
-    omega
+      simp; omega
+  · have := const_le_fig8AtomicStepBound (q := q) (qep := qep) (c := 100) (by decide)
+    simp only [Expr.cost]; omega
 
 end Wrappers
 
@@ -400,78 +337,58 @@ end Wrappers
 section Fields
 
 variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  (Dh : CryptoGames.CKA.DHFun (BitVec 256) Pt)
-  (encPt : Pt → List (BitVec 8)) (C : CryptoGames.LibsignalSession.Crypto)
+  (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → List (BitVec 8)) (C : Crypto)
   (codec : CryptoGames.LibsignalSession.SignalMessageProtoCodec) (ℓ : ℕ)
-  (encT : Pt → CryptoGames.LibsignalSession.PublicKey)
-  (idOf : CryptoGames.Party → CryptoGames.LibsignalSession.IdentityKey) (lam : Pt) (qep q : ℕ)
+  (encT : Pt → PublicKey) (idOf : CryptoGames.Party → IdentityKey) (lam : Pt) (qep q : ℕ)
 
-theorem fig8RedsInst_challSim_phaseLe :
-    PhaseLe (fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).challSim
-      (fig8AtomicStepBound q qep) := by
-  dsimp only [fig8RedsInst]
-  exact compileSmAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ q qep
-    (challSimProg_parts_le q qep)
+local notation "f8R" => fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q
+
+theorem fig8RedsInst_challSim_phaseLe : PhaseLe (f8R).challSim (fig8AtomicStepBound q qep) :=
+  compileSmAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ q qep (challSimProg_parts_le q qep)
 
 theorem fig8RedsInst_privRedB_phaseLe (i : ℕ) (hi : i < qep + 2) :
-    PhaseLe ((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).privRedB i)
-      (fig8AtomicStepBound q qep) := by
-  dsimp only [fig8RedsInst]
-  exact compileSmAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ q qep
-    (privRedBProg_parts_le q qep i hi)
+    PhaseLe ((f8R).privRedB i) (fig8AtomicStepBound q qep) :=
+  compileSmAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ q qep (privRedBProg_parts_le q qep i hi)
 
 theorem fig8RedsInst_redCKAAuth_phaseLe (tL : Option ℕ)
-    (htL : tL ∈ CryptoGames.SM.admissibleLastLeakGuesses (2 + 1) (qep + 1)) :
-    PhaseLe ((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redCKAAuth tL)
-      (fig8AtomicStepBound q qep) := by
-  dsimp only [fig8RedsInst]
-  exact compileCkaAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ _ q qep
+    (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) (qep + 1)) :
+    PhaseLe ((f8R).redCKAAuth tL) (fig8AtomicStepBound q qep) :=
+  compileCkaAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ _ q qep
     (redCKAAuthBucketProg_parts_le q qep tL htL)
 
 theorem fig8RedsInst_redPRNGAuth_phaseLe (tL : Option ℕ) (t : ℕ) (ht : t < qep + 2)
-    (htL : tL ∈ CryptoGames.SM.admissibleLastLeakGuesses (2 + 1) (qep + 1)) :
-    PhaseLe ((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redPRNGAuth tL t)
-      (fig8AtomicStepBound q qep) := by
-  dsimp only [fig8RedsInst]
-  exact compilePrngAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ _ q qep
+    (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) (qep + 1)) :
+    PhaseLe ((f8R).redPRNGAuth tL t) (fig8AtomicStepBound q qep) :=
+  compilePrngAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ _ q qep
     (redPRNGAuthBucketHybridProg_parts_le_qep q qep t tL ht htL)
 
 theorem fig8RedsInst_redCKAPriv_phaseLe (tL : Option ℕ) (i : ℕ) (hi : i < qep + 2)
-    (htL : tL ∈ CryptoGames.SM.admissibleLastLeakGuesses (2 + 1) i) :
-    PhaseLe ((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redCKAPriv tL i)
-      (fig8AtomicStepBound q qep) := by
-  dsimp only [fig8RedsInst]
-  exact compileCkaAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ _ q qep
+    (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) i) :
+    PhaseLe ((f8R).redCKAPriv tL i) (fig8AtomicStepBound q qep) :=
+  compileCkaAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ _ q qep
     (Computational.Proofs.ReductionDsl.Fig8WeightedParts.redCKAPrivProg_parts_le q qep i tL hi htL)
 
 theorem fig8RedsInst_redCKAPrivU_phaseLe (tL : Option ℕ) (i : ℕ) (hi : i < qep + 2)
-    (htL : tL ∈ CryptoGames.SM.admissibleLastLeakGuesses (2 + 1) i) :
-    PhaseLe ((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redCKAPrivU tL i)
-      (fig8AtomicStepBound q qep) := by
-  dsimp only [fig8RedsInst]
-  exact compileCkaAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ _ q qep
+    (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) i) :
+    PhaseLe ((f8R).redCKAPrivU tL i) (fig8AtomicStepBound q qep) :=
+  compileCkaAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ _ q qep
     (redCKAPrivUProg_parts_le q qep i tL hi htL)
 
 theorem fig8RedsInst_redPRNGPriv_phaseLe (tL : Option ℕ) (i : ℕ) (hi : i < qep + 2)
-    (htL : tL ∈ CryptoGames.SM.admissibleLastLeakGuesses (2 + 1) i) :
-    PhaseLe ((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redPRNGPriv tL i)
-      (fig8AtomicStepBound q qep) := by
-  dsimp only [fig8RedsInst]
-  exact compilePrngAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ _ q qep
+    (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) i) :
+    PhaseLe ((f8R).redPRNGPriv tL i) (fig8AtomicStepBound q qep) :=
+  compilePrngAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ _ q qep
     (Computational.Proofs.ReductionDsl.Fig8WeightedParts.redPRNGPrivProg_parts_le q qep i tL hi htL)
 
 theorem fig8RedsInst_redFSPriv_phaseLe (i : ℕ) (hi : i < qep + 2) :
-    PhaseLe ((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redFSPriv i)
-      (fig8AtomicStepBound q qep) := by
-  dsimp only [fig8RedsInst]
-  exact compileFsAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ _ q qep
+    PhaseLe ((f8R).redFSPriv i) (fig8AtomicStepBound q qep) :=
+  compileFsAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ _ q qep
     (redFSPrivUniProg_parts_le q qep i hi)
 
 theorem fig8RedsInst_redFSPrivCoin_phaseLe (i : ℕ) (hi : i < qep + 2) :
-    PhaseLe ((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redFSPrivCoin i)
-      (fig8AtomicStepBound q qep) := by
-  dsimp only [fig8RedsInst]
-  exact compileFsAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ _ q qep
+    PhaseLe ((f8R).redFSPrivCoin i) (fig8AtomicStepBound q qep) :=
+  compileFsAtomic_phaseLe ℓ Pt C Dh encPt encT idOf lam _ _ q qep
     (redFSPrivUniCoinProg_parts_le q qep i hi)
 
 end Fields
@@ -505,16 +422,14 @@ theorem twenty_fig8SrcCap_le {q : ℕ} (hq : q < 2 ^ 192) :
   norm_num at h1 ⊢
   nlinarith
 
-
 /-- `q < 2 ^ 192` from the exact `Fig8Slice` width hypotheses (`RAMWordWindow w`,
 `RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n`), via `sessionRAMTimeMax_fits_headroom64`. -/
 theorem fig8_q_lt_of_slice {ℓ w n qep q : ℕ} (hWin : RAMWordWindow w)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) : q < 2 ^ 192 := by
   have h := sessionRAMTimeMax_fits_headroom64 hWin.1 hW
   have hpow : (2 : ℕ) ^ w ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide) hWin.2
-  have h1 : q + 2 ≤ 2 ^ 50 * (q + 2) := Nat.le_mul_of_pos_left _ (by positivity)
+  have h1 : q + 2 ≤ 2 ^ 50 * (q + 2) := Nat.le_mul_of_pos_left _ (by decide)
   omega
-
 
 theorem dummyFig8SmRed_phaseLe {Pt : Type} [DecidableEq Pt] [Zero Pt]
     (ℓ : ℕ) (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
@@ -531,14 +446,18 @@ variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
   (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
   (qep q : ℕ)
 
+set_option quotPrecheck false in
+local notation "f8Clamped" =>
+  (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).fig8
+local notation "f8Real" n:arg =>
+  fig8RedsInst Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam n q
+
 theorem clamped_fig8_cases (P : Fig8CostedReds Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB)
       lam → Prop)
-    (hlo : qep ≤ q + 4 → P (fig8RedsInst Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB)
-        lam (qep + 1) q))
-    (hhi : q + 4 < qep → P (clampFig8CostedReds (q + 4 + 1) (fig8RedsInst Dh encPt C
-        protoSignalCodec ℓ encT (idsOf idA idB) lam (q + 4 + 1) q)
+    (hlo : qep ≤ q + 4 → P (f8Real (qep + 1)))
+    (hhi : q + 4 < qep → P (clampFig8CostedReds (q + 4 + 1) (f8Real (q + 4 + 1))
       (dummyFig8CostedReds Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam))) :
-    P (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).fig8 := by
+    P f8Clamped := by
   rw [v1SessionRedsHaltedClamped_eq]
   by_cases hq : qep ≤ q + 4
   · rw [clampSessionCostedReductionFamily_of_le ℓ _ C K idA idB Dh encPt encT decT lam hq,
@@ -552,137 +471,103 @@ theorem clamped_fig8_cases (P : Fig8CostedReds Dh encPt C protoSignalCodec ℓ e
     rw [v1SessionRedsHaltedRaw_fig8]
     exact hhi (Nat.lt_of_not_ge hq)
 
-theorem clamped_challSim_phaseLe : PhaseLe (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh
-    encPt encT decT lam qep q).fig8.challSim (fig8SrcCap q) := by
+private theorem clamped_ite_phaseLe {P : Prop} [Decidable P] {ιT : Type} {T : OracleSpec ιT}
+    {I : Iface (atomicSig ℓ Pt) T}
+    (sel : Fig8CostedReds Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam →
+      CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I
+        (CryptoGames.SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256)
+          (Fig8C Pt))
+        (ReductionDsl.fig8SmCodec ℓ Pt) .unit .unit .bool .bool)
+    (hlo : qep ≤ q + 4 → PhaseLe (sel (f8Real (qep + 1))) (fig8AtomicStepBound q (qep + 1)))
+    (heq : sel (clampFig8CostedReds (q + 4 + 1) (f8Real (q + 4 + 1))
+      (dummyFig8CostedReds Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam)) =
+      if P then sel (f8Real (q + 4 + 1)) else dummyFig8SmRed ℓ C Dh encPt encT lam I)
+    (hhi : P → PhaseLe (sel (f8Real (q + 4 + 1))) (fig8SrcCap q)) :
+    PhaseLe (sel f8Clamped) (fig8SrcCap q) := by
   refine clamped_fig8_cases ℓ C K idA idB Dh encPt encT decT lam qep q
-    (fun R => PhaseLe R.challSim (fig8SrcCap q)) (fun hq => ?_) (fun _ => ?_)
-  · exact (fig8RedsInst_challSim_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-      (qep + 1) q).mono
-      (fig8AtomicStepBound_mono (by omega))
-  · exact fig8RedsInst_challSim_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-      (q + 4 + 1) q
+    (fun R => PhaseLe (sel R) (fig8SrcCap q))
+    (fun hq => (hlo hq).mono (fig8AtomicStepBound_mono (by omega))) (fun _ => ?_)
+  rw [heq]
+  split_ifs with hc
+  · exact hhi hc
+  · exact dummyFig8SmRed_phaseLe ℓ C Dh encPt encT lam I q (q + 5)
+
+theorem clamped_challSim_phaseLe : PhaseLe (f8Clamped).challSim (fig8SrcCap q) :=
+  clamped_fig8_cases ℓ C K idA idB Dh encPt encT decT lam qep q
+    (fun R => PhaseLe R.challSim (fig8SrcCap q))
+    (fun hq => (fig8RedsInst_challSim_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
+      (qep + 1) q).mono (fig8AtomicStepBound_mono (by omega)))
+    (fun _ => fig8RedsInst_challSim_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
+      (q + 4 + 1) q)
 
 theorem clamped_privRedB_phaseLe (i : ℕ) (hi : i < qep + 3) :
-    PhaseLe ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-        q).fig8.privRedB i) (fig8SrcCap q) := by
-  refine clamped_fig8_cases ℓ C K idA idB Dh encPt encT decT lam qep q
-    (fun R => PhaseLe (R.privRedB i) (fig8SrcCap q)) (fun hq => ?_) (fun _ => ?_)
-  · exact (fig8RedsInst_privRedB_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-      (qep + 1) q i hi).mono
-      (fig8AtomicStepBound_mono (by omega))
-  · dsimp only [clampFig8CostedReds]
-    split_ifs with hc
-    · exact fig8RedsInst_privRedB_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-        (q + 4 + 1) q i (by omega)
-    · exact dummyFig8SmRed_phaseLe ℓ C Dh encPt encT lam _ q (q + 5)
+    PhaseLe ((f8Clamped).privRedB i) (fig8SrcCap q) :=
+  clamped_ite_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q (fun R => R.privRedB i)
+    (fun _ => fig8RedsInst_privRedB_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
+      (qep + 1) q i hi)
+    rfl (fun hc => fig8RedsInst_privRedB_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB)
+      lam (q + 4 + 1) q i (by omega))
 
 theorem clamped_redCKAAuth_phaseLe (tL : Option ℕ)
     (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) (qep + 2)) :
-    PhaseLe ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-        q).fig8.redCKAAuth tL) (fig8SrcCap q) := by
-  refine clamped_fig8_cases ℓ C K idA idB Dh encPt encT decT lam qep q
-    (fun R => PhaseLe (R.redCKAAuth tL) (fig8SrcCap q)) (fun hq => ?_) (fun _ => ?_)
-  · exact (fig8RedsInst_redCKAAuth_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-      (qep + 1) q tL htL).mono
-      (fig8AtomicStepBound_mono (by omega))
-  · dsimp only [clampFig8CostedReds]
-    split_ifs with hc
-    · exact fig8RedsInst_redCKAAuth_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-        (q + 4 + 1) q tL hc
-    · exact dummyFig8SmRed_phaseLe ℓ C Dh encPt encT lam _ q (q + 5)
+    PhaseLe ((f8Clamped).redCKAAuth tL) (fig8SrcCap q) :=
+  clamped_ite_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q (fun R => R.redCKAAuth tL)
+    (fun _ => fig8RedsInst_redCKAAuth_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB)
+      lam (qep + 1) q tL htL)
+    rfl (fun hc => fig8RedsInst_redCKAAuth_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB)
+      lam (q + 4 + 1) q tL hc)
 
 theorem clamped_redPRNGAuth_phaseLe (tL : Option ℕ)
     (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) (qep + 2)) (t : ℕ) (ht : t < qep + 3) :
-    PhaseLe ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-        q).fig8.redPRNGAuth tL t) (fig8SrcCap q) := by
-  refine clamped_fig8_cases ℓ C K idA idB Dh encPt encT decT lam qep q
-    (fun R => PhaseLe (R.redPRNGAuth tL t) (fig8SrcCap q)) (fun hq => ?_) (fun _ => ?_)
-  · exact (fig8RedsInst_redPRNGAuth_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-      (qep + 1) q tL t ht
-      htL).mono (fig8AtomicStepBound_mono (by omega))
-  · dsimp only [clampFig8CostedReds]
-    split_ifs with hc
-    · exact fig8RedsInst_redPRNGAuth_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-        (q + 4 + 1) q tL t
-        (Finset.mem_Ico.mp hc.2).2 hc.1
-    · exact dummyFig8SmRed_phaseLe ℓ C Dh encPt encT lam _ q (q + 5)
+    PhaseLe ((f8Clamped).redPRNGAuth tL t) (fig8SrcCap q) :=
+  clamped_ite_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q (fun R => R.redPRNGAuth tL t)
+    (fun _ => fig8RedsInst_redPRNGAuth_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB)
+      lam (qep + 1) q tL t ht htL)
+    rfl (fun hc => fig8RedsInst_redPRNGAuth_phaseLe Dh encPt C protoSignalCodec ℓ encT
+      (idsOf idA idB) lam (q + 4 + 1) q tL t (Finset.mem_Ico.mp hc.2).2 hc.1)
 
 theorem clamped_redCKAPriv_phaseLe (tL : Option ℕ) (i : ℕ) (hi : i < qep + 3)
     (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) i) :
-    PhaseLe ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-        q).fig8.redCKAPriv tL i) (fig8SrcCap q) := by
-  refine clamped_fig8_cases ℓ C K idA idB Dh encPt encT decT lam qep q
-    (fun R => PhaseLe (R.redCKAPriv tL i) (fig8SrcCap q)) (fun hq => ?_) (fun _ => ?_)
-  · exact (fig8RedsInst_redCKAPriv_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-      (qep + 1) q tL i hi
-      htL).mono (fig8AtomicStepBound_mono (by omega))
-  · dsimp only [clampFig8CostedReds]
-    split_ifs with hc
-    · exact fig8RedsInst_redCKAPriv_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-        (q + 4 + 1) q tL i
-        (by omega) htL
-    · exact dummyFig8SmRed_phaseLe ℓ C Dh encPt encT lam _ q (q + 5)
+    PhaseLe ((f8Clamped).redCKAPriv tL i) (fig8SrcCap q) :=
+  clamped_ite_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q (fun R => R.redCKAPriv tL i)
+    (fun _ => fig8RedsInst_redCKAPriv_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB)
+      lam (qep + 1) q tL i hi htL)
+    rfl (fun hc => fig8RedsInst_redCKAPriv_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB)
+      lam (q + 4 + 1) q tL i (by omega) htL)
 
 theorem clamped_redCKAPrivU_phaseLe (tL : Option ℕ) (i : ℕ) (hi : i < qep + 3)
     (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) i) :
-    PhaseLe ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-        q).fig8.redCKAPrivU tL i) (fig8SrcCap q) := by
-  refine clamped_fig8_cases ℓ C K idA idB Dh encPt encT decT lam qep q
-    (fun R => PhaseLe (R.redCKAPrivU tL i) (fig8SrcCap q)) (fun hq => ?_) (fun _ => ?_)
-  · exact (fig8RedsInst_redCKAPrivU_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-      (qep + 1) q tL i hi
-      htL).mono (fig8AtomicStepBound_mono (by omega))
-  · dsimp only [clampFig8CostedReds]
-    split_ifs with hc
-    · exact fig8RedsInst_redCKAPrivU_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-        (q + 4 + 1) q tL i
-        (by omega) htL
-    · exact dummyFig8SmRed_phaseLe ℓ C Dh encPt encT lam _ q (q + 5)
+    PhaseLe ((f8Clamped).redCKAPrivU tL i) (fig8SrcCap q) :=
+  clamped_ite_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q (fun R => R.redCKAPrivU tL i)
+    (fun _ => fig8RedsInst_redCKAPrivU_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB)
+      lam (qep + 1) q tL i hi htL)
+    rfl (fun hc => fig8RedsInst_redCKAPrivU_phaseLe Dh encPt C protoSignalCodec ℓ encT
+      (idsOf idA idB) lam (q + 4 + 1) q tL i (by omega) htL)
 
 theorem clamped_redPRNGPriv_phaseLe (tL : Option ℕ) (i : ℕ) (hi : i < qep + 3)
     (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) i) :
-    PhaseLe ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-        q).fig8.redPRNGPriv tL i) (fig8SrcCap q) := by
-  refine clamped_fig8_cases ℓ C K idA idB Dh encPt encT decT lam qep q
-    (fun R => PhaseLe (R.redPRNGPriv tL i) (fig8SrcCap q)) (fun hq => ?_) (fun _ => ?_)
-  · exact (fig8RedsInst_redPRNGPriv_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-      (qep + 1) q tL i hi
-      htL).mono (fig8AtomicStepBound_mono (by omega))
-  · dsimp only [clampFig8CostedReds]
-    split_ifs with hc
-    · exact fig8RedsInst_redPRNGPriv_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-        (q + 4 + 1) q tL i
-        (by omega) htL
-    · exact dummyFig8SmRed_phaseLe ℓ C Dh encPt encT lam _ q (q + 5)
+    PhaseLe ((f8Clamped).redPRNGPriv tL i) (fig8SrcCap q) :=
+  clamped_ite_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q (fun R => R.redPRNGPriv tL i)
+    (fun _ => fig8RedsInst_redPRNGPriv_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB)
+      lam (qep + 1) q tL i hi htL)
+    rfl (fun hc => fig8RedsInst_redPRNGPriv_phaseLe Dh encPt C protoSignalCodec ℓ encT
+      (idsOf idA idB) lam (q + 4 + 1) q tL i (by omega) htL)
 
 theorem clamped_redFSPriv_phaseLe (i : ℕ) (hi : i < qep + 3) :
-    PhaseLe ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-        q).fig8.redFSPriv i) (fig8SrcCap q) := by
-  refine clamped_fig8_cases ℓ C K idA idB Dh encPt encT decT lam qep q
-    (fun R => PhaseLe (R.redFSPriv i) (fig8SrcCap q)) (fun hq => ?_) (fun _ => ?_)
-  · exact (fig8RedsInst_redFSPriv_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-      (qep + 1) q i hi).mono
-      (fig8AtomicStepBound_mono (by omega))
-  · dsimp only [clampFig8CostedReds]
-    split_ifs with hc
-    · exact fig8RedsInst_redFSPriv_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
-        (q + 4 + 1) q i (by omega)
-    · exact dummyFig8SmRed_phaseLe ℓ C Dh encPt encT lam _ q (q + 5)
+    PhaseLe ((f8Clamped).redFSPriv i) (fig8SrcCap q) :=
+  clamped_ite_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q (fun R => R.redFSPriv i)
+    (fun _ => fig8RedsInst_redFSPriv_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB) lam
+      (qep + 1) q i hi)
+    rfl (fun hc => fig8RedsInst_redFSPriv_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB)
+      lam (q + 4 + 1) q i (by omega))
 
 theorem clamped_redFSPrivCoin_phaseLe (i : ℕ) (hi : i < qep + 3) :
-    PhaseLe ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-        q).fig8.redFSPrivCoin i) (fig8SrcCap q) := by
-  refine clamped_fig8_cases ℓ C K idA idB Dh encPt encT decT lam qep q
-    (fun R => PhaseLe (R.redFSPrivCoin i) (fig8SrcCap q)) (fun hq => ?_) (fun _ => ?_)
-  · exact (fig8RedsInst_redFSPrivCoin_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB)
-      lam (qep + 1) q i hi).mono
-      (fig8AtomicStepBound_mono (by omega))
-  · dsimp only [clampFig8CostedReds]
-    split_ifs with hc
-    · exact fig8RedsInst_redFSPrivCoin_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB)
-        lam (q + 4 + 1) q i
-        (by omega)
-    · exact dummyFig8SmRed_phaseLe ℓ C Dh encPt encT lam _ q (q + 5)
+    PhaseLe ((f8Clamped).redFSPrivCoin i) (fig8SrcCap q) :=
+  clamped_ite_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q (fun R => R.redFSPrivCoin i)
+    (fun _ => fig8RedsInst_redFSPrivCoin_phaseLe Dh encPt C protoSignalCodec ℓ encT (idsOf idA idB)
+      lam (qep + 1) q i hi)
+    rfl (fun hc => fig8RedsInst_redFSPrivCoin_phaseLe Dh encPt C protoSignalCodec ℓ encT
+      (idsOf idA idB) lam (q + 4 + 1) q i (by omega))
 
 end Clamp
 

@@ -15,7 +15,7 @@ public import LibsignalBinary.Specifications.LibsignalSpqrV1.Assemble
 public import LibsignalBinary.Proofs.Spqr.Defs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.StatesRecvDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.InitApiDefs -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Common.CarbonHoareBase
+import LibsignalBinary.Proofs.Common.AtomSepHoareBase
 import LibsignalBinary.Proofs.Spqr.InitApiInner
 
 /-!
@@ -35,17 +35,17 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtSpqrPoolInit
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches ptsTo_append leBytes64_eq_append32
   sepConj_assoc sepConj_elim_left sepConj_elim_right sepConj_mono_left sepConj_mono_right
   sepExists_intro pure_sepConj_intro_left pers_dup bupd_intro)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (MlKem Version ChainParams Params DEFAULT_CHAIN_PARAMS)
 open LibsignalBinary.Generated.Spqr (cst8_off10Atom)
-open LibsignalBinary.Proofs.Common.CarbonHoareBase (add_ofNat_bound bv_add_ofNat_add ptsToU64_pair_eq
+open LibsignalBinary.Proofs.Common.AtomSepHoareBase (add_ofNat_bound bv_add_ofNat_add ptsToU64_pair_eq
   UninitSegments listNatSum ptsToUninit_eq_segments reaches_mat_uninit)
 open LibsignalBinary.Proofs.Spqr.Defs (spqrInitialStateSym extMaxLogLevelFilterSym vecNoneNicheWord
   SpqrByteVecOwn OptChainParamsPBOwn OptChainPBOwn VersionNegotiationPBOwn OptVersionNegotiationPBOwn

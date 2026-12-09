@@ -37,10 +37,10 @@ public section
 namespace LibsignalBinary.Proofs.Cli.ExtDepsTypes
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.LibsignalSession (
   SignalProtocolError PublicKey PrivateKey IdentityKey KeyPair ChainKey SignalMessage
 )

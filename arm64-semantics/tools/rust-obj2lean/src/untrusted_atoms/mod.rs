@@ -5,11 +5,11 @@
 // Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Fine-Grained `Carbon.ObjLink` Atom Extractor and ELF64 Placement Emitter
+//! Fine-Grained `AtomSep.ObjLink` Atom Extractor and ELF64 Placement Emitter
 //! (`untrusted_atoms`) — `[OUTSIDE TCB]`.
 //!
 //! # Purpose & Trust Role
-//! - **Trust Role:** `[OUTSIDE TCB]` (`[proof]` — emits untrusted Lean 4 `Carbon.ObjLink`
+//! - **Trust Role:** `[OUTSIDE TCB]` (`[proof]` — emits untrusted Lean 4 `AtomSep.ObjLink`
 //!   declarations and `PT_LOAD` slice realization witnesses checked by the Lean kernel).
 //! - **Purpose:**
 //!   1. Extracts individual per-section [`CodeAtomIr`] (`.text.*`) and [`DataAtomIr`]
@@ -22,7 +22,7 @@
 //!   3. Matches surviving atoms in a linked static AArch64 ELF64 executable (supporting
 //!      `--gc-sections` dead-atom stripping, `STB_LOCAL` / duplicate symbol names, branch veneers,
 //!      GOT slots, linker relaxations, and scattered `.bss` globals) and emits a
-//!      `Carbon.ObjLink.LinkPlacement` witness together with `O(|atom|)` `PT_LOAD` slice theorems.
+//!      `AtomSep.ObjLink.LinkPlacement` witness together with `O(|atom|)` `PT_LOAD` slice theorems.
 
 pub mod aarch64_reloc;
 pub mod cxx_demangle;
@@ -42,28 +42,29 @@ pub use cxx_demangle::{
 };
 
 pub use elf_placement::{
-    ElfAtomSliceKind, ElfAtomWitness, ElfPlacementOptions, ElfPlacementWitness, ElfTlsInitWitness,
-    SplitElfPlacementEmission, emit_base_placement_module, emit_elf_placement_module,
-    emit_elf_placement_module_with_base, emit_split_elf_placement_modules, match_elf_placement,
+    ElfAtomSliceKind, ElfAtomWitness, ElfPlacementOptions, ElfPlacementWitness,
+    ElfRawRoSliceWitness, ElfTlsInitWitness, SplitElfPlacementEmission, emit_base_placement_module,
+    emit_elf_placement_module, emit_elf_placement_module_with_base,
+    emit_split_elf_placement_modules, match_elf_placement, match_elf_placement_with_opts,
 };
 pub use emit::{AtomsEmission, EmitAtomsOptions, emit_atoms_module};
 pub use extract::{ExtractOptions, extract_atoms, extract_atoms_from_objects};
 
-/// Collision-free section atom identifier (`Carbon.ObjLink.AtomId`).
+/// Collision-free section atom identifier (`AtomSep.ObjLink.AtomId`).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AtomIdIr {
     pub unit: String,
     pub idx: usize,
 }
 
-/// Relocation target (`Carbon.ObjLink.TargetRef`).
+/// Relocation target (`AtomSep.ObjLink.TargetRef`).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TargetRefIr {
     Atom { id: AtomIdIr, sec_off: u64 },
     Sym { name: String, weak: bool },
 }
 
-/// Single ELF64 `Rela` relocation site inside an atom (`Carbon.ObjLink.RelocSite`).
+/// Single ELF64 `Rela` relocation site inside an atom (`AtomSep.ObjLink.RelocSite`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RelocSiteIr {
     pub offset: u64,
@@ -72,7 +73,7 @@ pub struct RelocSiteIr {
     pub addend: i64,
 }
 
-/// Executable section atom (`Carbon.ObjLink.CodeAtom`).
+/// Executable section atom (`AtomSep.ObjLink.CodeAtom`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodeAtomIr {
     pub id: AtomIdIr,
@@ -83,7 +84,7 @@ pub struct CodeAtomIr {
     pub relocs: Vec<RelocSiteIr>,
 }
 
-/// Non-executable allocatable section classification (`Carbon.ObjLink.DataKind`).
+/// Non-executable allocatable section classification (`AtomSep.ObjLink.DataKind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DataKindIr {
     Rodata,
@@ -93,7 +94,7 @@ pub enum DataKindIr {
 }
 
 impl DataKindIr {
-    /// Exact Lean constructor syntax in `Carbon.ObjLink.DataKind`.
+    /// Exact Lean constructor syntax in `AtomSep.ObjLink.DataKind`.
     pub fn lean_name(self) -> &'static str {
         match self {
             Self::Rodata => ".rodata",
@@ -103,13 +104,13 @@ impl DataKindIr {
         }
     }
 
-    /// Mirrors `Carbon.ObjLink.DataKind.isReadOnly`.
+    /// Mirrors `AtomSep.ObjLink.DataKind.isReadOnly`.
     pub fn is_read_only(self) -> bool {
         matches!(self, Self::Rodata | Self::DataRelRo)
     }
 }
 
-/// Non-executable allocatable section atom (`Carbon.ObjLink.ObjDataAtom`).
+/// Non-executable allocatable section atom (`AtomSep.ObjLink.ObjDataAtom`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DataAtomIr {
     pub id: AtomIdIr,
@@ -122,7 +123,7 @@ pub struct DataAtomIr {
     pub relocs: Vec<RelocSiteIr>,
 }
 
-/// Exported global or weak symbol binding (`Carbon.ObjLink.ExportDef`).
+/// Exported global or weak symbol binding (`AtomSep.ObjLink.ExportDef`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExportDefIr {
     pub name: String,

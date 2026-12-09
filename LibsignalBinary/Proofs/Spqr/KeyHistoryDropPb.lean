@@ -33,13 +33,13 @@ namespace LibsignalBinary.Proofs.Spqr.KeyHistoryDropPb
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches ReachesAt
   sepConj_mono_left bupd_frame_r
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_zero
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoVerification.LibsignalSpqrV1 (
@@ -79,19 +79,7 @@ open LibsignalBinary.Proofs.Spqr.KeyHistoryDrop (
     ptsToUninit basePtr (es.length * 112) ∗
     heap physAvail slotsAvail
 
-theorem dropSliceEpochPbSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (basePtr : BitVec 64) (es : List ChainEpochPB)
-    (physAvail slotsAvail freeStackNeed : Nat) :
-    (dropSliceEpochPbSpec heap block basePtr es
-      physAvail slotsAvail freeStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropSliceEpochPbSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (basePtr : BitVec 64) (es : List ChainEpochPB)
-    (physAvail slotsAvail freeStackNeed : Nat) :
-    (dropSliceEpochPbSpec heap block basePtr es
-      physAvail slotsAvail freeStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropSliceEpochPbSpec
 
 local macro "drop_epb_vec_body" m:ident phys:ident slots:ident fsn:ident hdealloc:ident
     hspIn:ident hx20In:ident hcsIn:ident hcsCall:ident
@@ -338,14 +326,14 @@ private theorem uninit_of_optChainParamsPb (p : BitVec 64) (opt : Option ChainPa
   cases opt with
   | none =>
     dsimp only [OptChainParamsPBOwn]
-    apply Carbon.sepExists_elim; intro tail
-    apply Carbon.pure_sepConj_elim_left; rintro ⟨_, htail⟩
+    apply AtomSep.sepExists_elim; intro tail
+    apply AtomSep.pure_sepConj_elim_left; rintro ⟨_, htail⟩
     have heq : (ptsToU32 p .full 0#32 ∗ ptsTo (p + 4#64) .full tail) =
         ptsTo p .full (leBytes32 0#32 ++ tail) := by rw [ptsTo_append (by simp [htail])]; rfl
     rw [heq]; exact (by simp [htail] : (leBytes32 0#32 ++ tail).length = 12) ▸ ptsTo_uninit_of_full p _
   | some params =>
     dsimp only [OptChainParamsPBOwn]
-    apply Carbon.pure_sepConj_elim_left; intro _
+    apply AtomSep.pure_sepConj_elim_left; intro _
     have heq : (ptsToU32 p .full 1#32 ∗ ptsToU32 (p + 4#64) .full params.maxJump ∗
         ptsToU32 (p + 8#64) .full params.maxOooKeys) =
         ptsTo p .full (leBytes32 1#32 ++ leBytes32 params.maxJump ++ leBytes32 params.maxOooKeys) := by
@@ -428,11 +416,11 @@ theorem drop_slice_epoch_pb_empty_atom_ok {onExit : ProcessOutcome → Prop}
     (Nat.le_refl _) (fun rb => ?_) (fun _ _ => ?_)
     (drop_slice_epoch_pb_atom_ok m basePtr [] physAvail slotsAvail freeStackNeed hpl hctx hdealloc)
   · dsimp only [dropSliceEpochPbEmptySpec, dropSliceEpochPbSpec, ChainEpochPBSliceOwn]
-    sym_open_inv as ⟨hx0, hx1⟩; rw [Carbon.emp_sepConj]
-    exact Carbon.Entails.trans Entails.rfl (Carbon.assert_pure_left (Carbon.pure_intro
+    sym_open_inv as ⟨hx0, hx1⟩; rw [AtomSep.emp_sepConj]
+    exact AtomSep.Entails.trans Entails.rfl (AtomSep.assert_pure_left (AtomSep.pure_intro
       ⟨hx0, hx1, by decide, by simpa using Nat.le_of_lt basePtr.isLt⟩))
   · dsimp only [dropSliceEpochPbEmptySpec, dropSliceEpochPbSpec]
-    simp only [List.length_nil, Nat.zero_mul, ptsToUninit_zero, Carbon.emp_sepConj]
+    simp only [List.length_nil, Nat.zero_mul, ptsToUninit_zero, AtomSep.emp_sepConj]
     exact Entails.rfl
 
 /-- `AbiSpec` for `core::ptr::drop_in_place<Option<pqrpb::Chain>>(ptr @ x0)`. -/
@@ -449,17 +437,7 @@ theorem drop_slice_epoch_pb_empty_atom_ok {onExit : ProcessOutcome → Prop}
     ptsToUninit ptr 80 ∗
     heap physAvail slotsAvail
 
-theorem dropOptChainPbSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (opt : Option ChainPB)
-    (physAvail slotsAvail freeStackNeed : Nat) :
-    (dropOptChainPbSpec heap block ptr opt physAvail slotsAvail freeStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropOptChainPbSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (opt : Option ChainPB)
-    (physAvail slotsAvail freeStackNeed : Nat) :
-    (dropOptChainPbSpec heap block ptr opt physAvail slotsAvail freeStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropOptChainPbSpec
 
 local macro "drop_pb_nextroot_tail" m:ident rb0:ident pb:ident capNr:ident bufNr:ident
     phys:ident slots:ident fsn:ident hdealloc:ident : tactic =>

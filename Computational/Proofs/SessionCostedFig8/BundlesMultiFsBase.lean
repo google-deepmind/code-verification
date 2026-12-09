@@ -1735,89 +1735,65 @@ theorem substNoQueryComp_cost_le {S : Sig} {O : Ops S}
     (hEnv : ∀ ⦃u⦄ (v : Var Γ u), (envMap v).cost ≤ 2)
     (c : Comp O I₁ Γ t) (hc : c.queries (fun _ => 1) (fun _ => 0) = 0) :
     (substNoQueryComp mapSamp envMap c hc).cost ≤ 2 * c.cost := by
+  have hMul2 : ∀ k a b : ℕ, a ≤ 2 * b → k * (a + 1) ≤ 2 * (k * (b + 1)) := fun k a b h => by
+    have := Nat.mul_le_mul_left k (show a + 1 ≤ 2 * (b + 1) by omega); nlinarith
   induction c generalizing Δ with
-  | ret e =>
-    have he := substExpr_cost_le envMap hEnv e
-    simp only [substNoQueryComp, Comp.cost]; omega
+  | ret e => have := substExpr_cost_le envMap hEnv e; simp only [substNoQueryComp, Comp.cost]; omega
   | bind c k ihc ihk =>
-    have h1 := ihc envMap hEnv (by simp [Comp.queries] at hc; omega)
-    have h2 := ihk (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
+    have := ihc envMap hEnv (by simp [Comp.queries] at hc; omega)
+    have := ihk (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
     simp only [substNoQueryComp, Comp.cost]; omega
   | ite b c d ihc ihd =>
-    have hb := substExpr_cost_le envMap hEnv b
-    have h1 := ihc envMap hEnv (by simp [Comp.queries] at hc; omega)
-    have h2 := ihd envMap hEnv (by simp [Comp.queries] at hc; omega)
+    have := substExpr_cost_le envMap hEnv b
+    have := ihc envMap hEnv (by simp [Comp.queries] at hc; omega)
+    have := ihd envMap hEnv (by simp [Comp.queries] at hc; omega)
     simp only [substNoQueryComp, Comp.cost]; omega
   | caseOpt e n s ihn ihs =>
-    have he := substExpr_cost_le envMap hEnv e
-    have h1 := ihn envMap hEnv (by simp [Comp.queries] at hc; omega)
-    have h2 := ihs (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
+    have := substExpr_cost_le envMap hEnv e
+    have := ihn envMap hEnv (by simp [Comp.queries] at hc; omega)
+    have := ihs (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
     simp only [substNoQueryComp, Comp.cost]; omega
   | caseSum e l r ihl ihr =>
-    have he := substExpr_cost_le envMap hEnv e
-    have h1 := ihl (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
-    have h2 := ihr (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
+    have := substExpr_cost_le envMap hEnv e
+    have := ihl (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
+    have := ihr (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
     simp only [substNoQueryComp, Comp.cost]; omega
   | sample s e =>
-    have he := substExpr_cost_le envMap hEnv e
-    have hs := hSamp s (substExpr envMap e)
+    have := substExpr_cost_le envMap hEnv e; have := hSamp s (substExpr envMap e)
     simp only [substNoQueryComp, Comp.cost]; omega
   | query _ _ => exfalso; simp [Comp.queries] at hc
   | iter n e body ih =>
-    have he := substExpr_cost_le envMap hEnv e
+    have := substExpr_cost_le envMap hEnv e
     cases n with
     | zero => simp only [substNoQueryComp, Comp.cost]; omega
     | succ n =>
-      have hb := ih (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
-      have hm := Nat.mul_le_mul_left (n + 1)
-        (show (substNoQueryComp mapSamp (liftEnv1 envMap) body _).cost + 1 ≤ 2 * (body.cost + 1) by omega)
-      have hr : (n + 1) * (2 * (body.cost + 1)) = 2 * ((n + 1) * (body.cost + 1)) := by ring
+      have := hMul2 (n + 1) _ _ (ih (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega))
       simp only [substNoQueryComp, Comp.cost]; omega
   | foldM K l z f ih =>
-    have hl := substExpr_cost_le envMap hEnv l
-    have hz := substExpr_cost_le envMap hEnv z
+    have := substExpr_cost_le envMap hEnv l; have := substExpr_cost_le envMap hEnv z
     cases K with
     | zero => simp only [substNoQueryComp, Comp.cost]; omega
     | succ K =>
-      have hf := ih (liftEnv2 envMap) (envMap_liftEnv2_cost hEnv) (by simp [Comp.queries] at hc; omega)
-      have hm := Nat.mul_le_mul_left (K + 1)
-        (show (substNoQueryComp mapSamp (liftEnv2 envMap) f _).cost + 1 ≤ 2 * (f.cost + 1) by omega)
-      have hr : (K + 1) * (2 * (f.cost + 1)) = 2 * ((K + 1) * (f.cost + 1)) := by ring
+      have := hMul2 (K + 1) _ _ (ih (liftEnv2 envMap) (envMap_liftEnv2_cost hEnv) (by simp [Comp.queries] at hc; omega))
       simp only [substNoQueryComp, Comp.cost]; omega
-  | findM K l p ih | anyM K l p ih =>
-    have hl := substExpr_cost_le envMap hEnv l
-    cases K with
-    | zero => simp only [substNoQueryComp, Comp.cost]; omega
-    | succ K =>
-      have hp := ih (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
-      have hm := Nat.mul_le_mul_left (K + 1)
-        (show (substNoQueryComp mapSamp (liftEnv1 envMap) p _).cost + 1 ≤ 2 * (p.cost + 1) by omega)
-      have hr : (K + 1) * (2 * (p.cost + 1)) = 2 * ((K + 1) * (p.cost + 1)) := by ring
-      simp only [substNoQueryComp, Comp.cost]; omega
-  | mapM K l f ih =>
-    have hl := substExpr_cost_le envMap hEnv l
-    have hl1 := expr_cost_pos l
+  | findM K l p ih | anyM K l p ih | mapM K l p ih =>
+    have := substExpr_cost_le envMap hEnv l; have := expr_cost_pos l
     cases K with
     | zero => simp only [substNoQueryComp, Comp.cost, Expr.cost]; omega
     | succ K =>
-      have hf := ih (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
-      have hm := Nat.mul_le_mul_left (K + 1)
-        (show (substNoQueryComp mapSamp (liftEnv1 envMap) f _).cost + 1 ≤ 2 * (f.cost + 1) by omega)
-      have hr : (K + 1) * (2 * (f.cost + 1)) = 2 * ((K + 1) * (f.cost + 1)) := by ring
+      have := hMul2 (K + 1) _ _ (ih (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega))
       simp only [substNoQueryComp, Comp.cost]; omega
   | consumeFirstM K l p mk ih =>
-    have hl := substExpr_cost_le envMap hEnv l
-    have hl1 := expr_cost_pos l
+    have := substExpr_cost_le envMap hEnv l; have := expr_cost_pos l
     cases K with
     | zero => simp only [substNoQueryComp, Comp.cost, Expr.cost]; omega
     | succ K =>
       have hmk := substExpr_cost_le (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) mk
       have hp := ih (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (by simp [Comp.queries] at hc; omega)
-      have hm := Nat.mul_le_mul_left (K + 1)
-        (show (substNoQueryComp mapSamp (liftEnv1 envMap) p _).cost +
-          (substExpr (liftEnv1 envMap) mk).cost + 1 ≤ 2 * (p.cost + mk.cost + 1) by omega)
-      have hr : (K + 1) * (2 * (p.cost + mk.cost + 1)) =
-          2 * ((K + 1) * (p.cost + mk.cost + 1)) := by ring
+      have := hMul2 (K + 1)
+        ((substNoQueryComp mapSamp (liftEnv1 envMap) p (by simp [Comp.queries] at hc; omega)).cost +
+          (substExpr (liftEnv1 envMap) mk).cost)
+        (p.cost + mk.cost) (by omega)
       simp only [substNoQueryComp, Comp.cost]; omega
 
 theorem substQueryComp_queries_le {S : Sig} {O : Ops S}
@@ -1839,76 +1815,46 @@ theorem substQueryComp_queries_le {S : Sig} {O : Ops S}
   induction c generalizing Δ with
   | ret _ => simp [substQueryComp, Comp.queries]
   | bind c k ihc ihk =>
-    have h1 := ihc envMap rExpr
-    have h2 := ihk (liftEnvFst envMap) (.snd (.var .zero))
+    have := ihc envMap rExpr; have := ihk (liftEnvFst envMap) (.snd (.var .zero))
     simp only [substQueryComp, Comp.queries]; omega
   | ite _ c d ihc ihd =>
-    have h1 := ihc envMap rExpr
-    have h2 := ihd envMap rExpr
+    have := ihc envMap rExpr; have := ihd envMap rExpr
     simp only [substQueryComp, Comp.queries]; omega
   | caseOpt _ n s ihn ihs =>
-    have h1 := ihn envMap rExpr
-    have h2 := ihs (liftEnv1 envMap) (exprWk1 rExpr)
+    have := ihn envMap rExpr; have := ihs (liftEnv1 envMap) (exprWk1 rExpr)
     simp only [substQueryComp, Comp.queries]; omega
   | caseSum _ l r ihl ihr =>
-    have h1 := ihl (liftEnv1 envMap) (exprWk1 rExpr)
-    have h2 := ihr (liftEnv1 envMap) (exprWk1 rExpr)
+    have := ihl (liftEnv1 envMap) (exprWk1 rExpr); have := ihr (liftEnv1 envMap) (exprWk1 rExpr)
     simp only [substQueryComp, Comp.queries]; omega
-  | sample s e =>
-    simp [substQueryComp, Comp.queries, hSamp s (substExpr envMap e)]
-  | query g _ =>
-    simpa [substQueryComp, Comp.queries, callBinaryComp_queries] using hQuery g
+  | sample s e => simp [substQueryComp, Comp.queries, hSamp s (substExpr envMap e)]
+  | query g _ => simpa [substQueryComp, Comp.queries, callBinaryComp_queries] using hQuery g
   | iter n _ body ih =>
-    have hb := ih (liftEnvFst envMap) (.snd (.var .zero))
-    simp only [substQueryComp, Comp.queries]
-    exact Nat.mul_le_mul_left n hb
+    simpa only [substQueryComp, Comp.queries] using
+      Nat.mul_le_mul_left n (ih (liftEnvFst envMap) (.snd (.var .zero)))
   | foldM K _ _ f ih =>
-    have hf := ih (liftEnvFold envMap) (.snd (.var (.succ .zero)))
-    simp only [substQueryComp, Comp.queries]
-    exact Nat.mul_le_mul_left K hf
-  | findM K l p ih =>
+    simpa only [substQueryComp, Comp.queries] using
+      Nat.mul_le_mul_left K (ih (liftEnvFold envMap) (.snd (.var (.succ .zero))))
+  | findM K l p ih | anyM K l p ih | mapM K l p ih | consumeFirstM K l p _ ih =>
     cases K with
     | zero => simp [substQueryComp, Comp.queries]
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
+      dsimp only [substQueryComp]; split_ifs with hc0
       · simp [Comp.queries, substNoQueryComp_queries mapSamp wT₂ hSamp envMap _ hc0]
-      · have hp := ih (liftEnvPred2 (x := .prod (.opt (listElemTy l)) rStTy) envMap)
-          (.snd (.var (.succ .zero)))
-        dsimp only [Comp.queries]
-        exact Nat.mul_le_mul_left (K + 1) (by omega)
-  | anyM K l p ih =>
-    cases K with
-    | zero => simp [substQueryComp, Comp.queries]
-    | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · simp [Comp.queries, substNoQueryComp_queries mapSamp wT₂ hSamp envMap _ hc0]
-      · have hp := ih (liftEnvPred2 (x := .prod .bool rStTy) envMap) (.snd (.var (.succ .zero)))
-        dsimp only [Comp.queries]
-        exact Nat.mul_le_mul_left (K + 1) (by omega)
-  | mapM K l f ih =>
-    cases K with
-    | zero => simp [substQueryComp, Comp.queries]
-    | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · simp [Comp.queries, substNoQueryComp_queries mapSamp wT₂ hSamp envMap _ hc0]
-      · have hf := ih (liftEnvPred2 (x := .prod (.list (compRetTy f)) rStTy) envMap)
-          (.snd (.var (.succ .zero)))
-        dsimp only [Comp.queries]
-        exact Nat.mul_le_mul_left (K + 1) (by omega)
-  | consumeFirstM K l p mk ih =>
-    cases K with
-    | zero => simp [substQueryComp, Comp.queries]
-    | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · simp [Comp.queries, substNoQueryComp_queries mapSamp wT₂ hSamp envMap _ hc0]
-      · have hp := ih (liftEnvPred2 (x := .prod (.prod .bool (.list (listElemTy l))) rStTy) envMap)
-          (.snd (.var (.succ .zero)))
-        dsimp only [Comp.queries]
-        exact Nat.mul_le_mul_left (K + 1) (by omega)
+      · dsimp only [Comp.queries]
+        exact Nat.mul_le_mul_left (K + 1) (by simpa [Comp.queries] using ih _ (.snd (.var (.succ .zero))))
+
+private lemma listM_cost_arith (K sl lCost rCost step extra bodyCost qEx q1 nodes : ℕ)
+    (hl : sl ≤ 2 * lCost) (hl1 : 1 ≤ lCost)
+    (hstep : 2 * step + extra ≤ 7 * (bodyCost + 1) + 2 * qEx + 96 * (nodes + 1) * q1) :
+    2 * sl + 2 * rCost + (K + 1) * (2 * step) + extra ≤
+      7 * (lCost + (K + 1) * (bodyCost + 1) + 1) + 2 * rCost + 2 * ((K + 1) * qEx) +
+        96 * (nodes + 1) * ((K + 1) * q1) := by
+  have hm := Nat.mul_le_mul_left (K + 1) hstep
+  have h1 : (K + 1) * (2 * step + extra) = (K + 1) * (2 * step) + extra + K * extra := by ring
+  have h2 : (K + 1) * (7 * (bodyCost + 1) + 2 * qEx + 96 * (nodes + 1) * q1) =
+      7 * ((K + 1) * (bodyCost + 1)) + 2 * ((K + 1) * qEx) +
+        96 * (nodes + 1) * ((K + 1) * q1) := by ring
+  omega
 
 lemma findM_cost_arith (K sl lCost rCost sq pCost pqEx pq1 pNodes : ℕ)
     (hl : sl ≤ 2 * lCost) (hl1 : 1 ≤ lCost) (hqpos : 1 ≤ pq1)
@@ -1920,16 +1866,10 @@ lemma findM_cost_arith (K sl lCost rCost sq pCost pqEx pq1 pNodes : ℕ)
       7 * (lCost + (K + 1) * (pCost + 1) + 1) + 2 * rCost + 2 * ((K + 1) * pqEx) +
         96 * (pNodes + 1) * ((K + 1) * pq1) := by
   set M := max (sq + (1 + 1 + max (1 + 1) 1 + 1 + (1 + 1) + 1 + 1) + 1) (1 + 1)
-  have hM : M ≤ max (sq + 10) 2 := by omega
-  have hstep : 2 * (M + 4) ≤
-      7 * (pCost + 1) + 2 * pqEx + 96 * (pNodes + 1) * pq1 := by
-    have : 96 * (pNodes + 1) * pq1 = 96 * pNodes * pq1 + 96 * pq1 := by ring
-    omega
-  have hm := Nat.mul_le_mul_left (K + 1) hstep
-  have h1 : 2 * ((K + 1) * ((1 + 1) + M + 1 + 1)) = (K + 1) * (2 * (M + 4)) := by ring
-  have h2 : (K + 1) * (7 * (pCost + 1) + 2 * pqEx + 96 * (pNodes + 1) * pq1) =
-      7 * ((K + 1) * (pCost + 1)) + 2 * ((K + 1) * pqEx) +
-        96 * (pNodes + 1) * ((K + 1) * pq1) := by ring
+  have h := listM_cost_arith K sl lCost rCost (M + 4) 6 pCost pqEx pq1 pNodes hl hl1
+    (by have : 96 * (pNodes + 1) * pq1 = 96 * pNodes * pq1 + 96 * pq1 := by { ring }; omega)
+  have h1 : 2 * (sl + (1 + rCost + 1) + (K + 1) * ((1 + 1) + M + 1 + 1) + 1) =
+      2 * sl + 2 * rCost + (K + 1) * (2 * (M + 4)) + 6 := by ring
   omega
 
 lemma anyM_cost_arith (K sl lCost rCost sq pCost pqEx pq1 pNodes : ℕ)
@@ -1940,16 +1880,10 @@ lemma anyM_cost_arith (K sl lCost rCost sq pCost pqEx pq1 pNodes : ℕ)
       7 * (lCost + (K + 1) * (pCost + 1) + 1) + 2 * rCost + 2 * ((K + 1) * pqEx) +
         96 * (pNodes + 1) * ((K + 1) * pq1) := by
   set M := max (1 + 1) sq
-  have hM : M ≤ max 2 sq := by omega
-  have hstep : 2 * (M + 4) ≤
-      7 * (pCost + 1) + 2 * pqEx + 96 * (pNodes + 1) * pq1 := by
-    have : 96 * (pNodes + 1) * pq1 = 96 * pNodes * pq1 + 96 * pq1 := by ring
-    omega
-  have hm := Nat.mul_le_mul_left (K + 1) hstep
-  have h1 : 2 * ((K + 1) * ((1 + 1) + M + 1 + 1)) = (K + 1) * (2 * (M + 4)) := by ring
-  have h2 : (K + 1) * (7 * (pCost + 1) + 2 * pqEx + 96 * (pNodes + 1) * pq1) =
-      7 * ((K + 1) * (pCost + 1)) + 2 * ((K + 1) * pqEx) +
-        96 * (pNodes + 1) * ((K + 1) * pq1) := by ring
+  have h := listM_cost_arith K sl lCost rCost (M + 4) 6 pCost pqEx pq1 pNodes hl hl1
+    (by have : 96 * (pNodes + 1) * pq1 = 96 * pNodes * pq1 + 96 * pq1 := by { ring }; omega)
+  have h1 : 2 * (sl + (1 + rCost + 1) + (K + 1) * ((1 + 1) + M + 1 + 1) + 1) =
+      2 * sl + 2 * rCost + (K + 1) * (2 * (M + 4)) + 6 := by ring
   omega
 
 lemma mapM_cost_arith (K sl lCost rCost sq fCost fqEx fq1 fNodes : ℕ)
@@ -1961,20 +1895,13 @@ lemma mapM_cost_arith (K sl lCost rCost sq fCost fqEx fq1 fNodes : ℕ)
           ((1 + (1 + 1) + 1) + 1) + 1) + 1) ≤
       7 * (lCost + (K + 1) * (fCost + 1) + 1) + 2 * rCost + 2 * ((K + 1) * fqEx) +
         96 * (fNodes + 1) * ((K + 1) * fq1) := by
-  have hstep : 2 * (sq + 16) + 28 ≤
-      7 * (fCost + 1) + 2 * fqEx + 96 * (fNodes + 1) * fq1 := by
-    have : 96 * (fNodes + 1) * fq1 = 96 * fNodes * fq1 + 96 * fq1 := by ring
-    omega
-  have hm := Nat.mul_le_mul_left (K + 1) hstep
-  have h1 :
-      2 * ((sl + (1 + rCost + 1) +
-            (K + 1) * (sq + (((1 + 1) + (1 + 1) + 1) + (1 + 1) + 1 + 1) + 1 + 1) + 1) +
-          (((1 + 1) + 1 + (K + 1) * ((1 + 1 + 1 + 1) + 1) + 1) +
-            ((1 + (1 + 1) + 1) + 1) + 1) + 1) + K * 28 =
-        2 * sl + 2 * rCost + (K + 1) * (2 * (sq + 16) + 28) := by ring
-  have h2 : (K + 1) * (7 * (fCost + 1) + 2 * fqEx + 96 * (fNodes + 1) * fq1) =
-      7 * ((K + 1) * (fCost + 1)) + 2 * ((K + 1) * fqEx) +
-        96 * (fNodes + 1) * ((K + 1) * fq1) := by ring
+  have h := listM_cost_arith K sl lCost rCost (sq + 16) 28 fCost fqEx fq1 fNodes hl hl1
+    (by have : 96 * (fNodes + 1) * fq1 = 96 * fNodes * fq1 + 96 * fq1 := by { ring }; omega)
+  have h1 : 2 * ((sl + (1 + rCost + 1) +
+          (K + 1) * (sq + (((1 + 1) + (1 + 1) + 1) + (1 + 1) + 1 + 1) + 1 + 1) + 1) +
+        (((1 + 1) + 1 + (K + 1) * ((1 + 1 + 1 + 1) + 1) + 1) +
+          ((1 + (1 + 1) + 1) + 1) + 1) + 1) =
+      2 * sl + 2 * rCost + (K + 1) * (2 * (sq + 16)) + 28 := by ring
   omega
 
 lemma consumeFirstM_cost_arith (K sl lCost rCost smk mkCost sq pCost pqEx pq1 pNodes : ℕ)
@@ -1994,25 +1921,16 @@ lemma consumeFirstM_cost_arith (K sl lCost rCost smk mkCost sq pCost pqEx pq1 pN
       7 * (lCost + (K + 1) * (pCost + mkCost + 1) + 1) + 2 * rCost + 2 * ((K + 1) * pqEx) +
         96 * (pNodes + 1) * ((K + 1) * pq1) := by
   set M := max (((1 + (1 + (1 + 1 + 1) + 1) + 1) + (1 + 1) + 1) + 1)
-    (sq +
-      ((1 + 1) +
-        max (((1 + (smk + (1 + 1 + 1) + 1) + 1) + (1 + 1) + 1) + 1)
-          (((1 + (1 + (1 + 1 + 1) + 1) + 1) + (1 + 1) + 1) + 1) + 1) + 1)
-  have hM : M ≤ max 12 (sq + max (smk + 11) 12 + 4) := by omega
-  have hstep : 2 * (M + 10) + 42 ≤
-      7 * (pCost + mkCost + 1) + 2 * pqEx + 96 * (pNodes + 1) * pq1 := by
-    have : 96 * (pNodes + 1) * pq1 = 96 * pNodes * pq1 + 96 * pq1 := by ring
-    omega
-  have hm := Nat.mul_le_mul_left (K + 1) hstep
-  have h1 :
-      2 * ((sl + ((1 + 1 + 1) + rCost + 1) +
-            (K + 1) * ((1 + 1 + 1) + M + 1 + 1) + 1) +
-          ((((1 + 1 + 1) + 1 + (K + 1) * ((1 + 1 + 1 + 1) + 1) + 1) +
-            ((((1 + 1 + 1) + 1 + 1) + (1 + 1) + 1) + 1) + 1)) + 1) + K * 42 =
-        2 * sl + 2 * rCost + (K + 1) * (2 * (M + 10) + 42) := by ring
-  have h2 : (K + 1) * (7 * (pCost + mkCost + 1) + 2 * pqEx + 96 * (pNodes + 1) * pq1) =
-      7 * ((K + 1) * (pCost + mkCost + 1)) + 2 * ((K + 1) * pqEx) +
-        96 * (pNodes + 1) * ((K + 1) * pq1) := by ring
+    (sq + ((1 + 1) +
+      max (((1 + (smk + (1 + 1 + 1) + 1) + 1) + (1 + 1) + 1) + 1)
+        (((1 + (1 + (1 + 1 + 1) + 1) + 1) + (1 + 1) + 1) + 1) + 1) + 1)
+  have h := listM_cost_arith K sl lCost rCost (M + 10) 42 (pCost + mkCost) pqEx pq1 pNodes hl hl1
+    (by have : 96 * (pNodes + 1) * pq1 = 96 * pNodes * pq1 + 96 * pq1 := by { ring }; omega)
+  have h1 : 2 * ((sl + ((1 + 1 + 1) + rCost + 1) +
+          (K + 1) * ((1 + 1 + 1) + M + 1 + 1) + 1) +
+        ((((1 + 1 + 1) + 1 + (K + 1) * ((1 + 1 + 1 + 1) + 1) + 1) +
+          ((((1 + 1 + 1) + 1 + 1) + (1 + 1) + 1) + 1) + 1)) + 1) =
+      2 * sl + 2 * rCost + (K + 1) * (2 * (M + 10)) + 42 := by ring
   omega
 
 set_option maxHeartbeats 400000 in
@@ -2035,212 +1953,140 @@ theorem substQueryComp_cost_le {S : Sig} {O : Ops S}
     2 * (substQueryComp mapSamp qImpl envMap rExpr c).cost ≤
       7 * c.cost + 2 * rExpr.cost + 2 * c.queries qEx (fun _ => 0) +
         96 * compListMNodes c * c.queries (fun _ => 1) (fun _ => 0) := by
+  have hMaxL : ∀ n₁ n₂ q₁ q₂, 96 * n₁ * q₁ ≤ 96 * (n₁ + n₂) * max q₁ q₂ := fun _ _ _ _ =>
+    Nat.mul_le_mul (Nat.mul_le_mul_left 96 (Nat.le_add_right _ _)) (Nat.le_max_left _ _)
+  have hMaxR : ∀ n₁ n₂ q₁ q₂, 96 * n₂ * q₂ ≤ 96 * (n₁ + n₂) * max q₁ q₂ := fun _ _ _ _ =>
+    Nat.mul_le_mul (Nat.mul_le_mul_left 96 (Nat.le_add_left _ _)) (Nat.le_max_right _ _)
+  have hLoopMul : ∀ n sq b qE nd q1,
+      2 * sq ≤ 7 * b + 2 * (1 + 1) + 2 * qE + 96 * nd * q1 →
+      2 * (n * (sq + 1)) ≤ 7 * (n * (b + 1)) + 2 * (n * qE) + 96 * nd * (n * q1) := by
+    intro n sq b qE nd q1 h
+    have hm := Nat.mul_le_mul_left n (show 2 * (sq + 1) ≤ 7 * (b + 1) + 2 * qE + 96 * nd * q1 by omega)
+    nlinarith
+  have hNoQ : ∀ {Γ' Δ' t'} (em : ∀ ⦃u⦄, Var Γ' u → Expr O Δ' u)
+      (_ : ∀ ⦃u⦄ (v : Var Γ' u), (em v).cost ≤ 2) (re : Expr O Δ' rStTy)
+      (c' : Comp O I₁ Γ' t') (hc0 : c'.queries (fun _ => 1) (fun _ => 0) = 0) (_ : 4 ≤ c'.cost),
+      2 * (Comp.bind (substNoQueryComp mapSamp em c' hc0) (.ret (.pair (.var .zero) (exprWk1 re)))).cost ≤
+        7 * c'.cost + 2 * re.cost + 2 * c'.queries qEx (fun _ => 0) +
+          96 * compListMNodes c' * c'.queries (fun _ => 1) (fun _ => 0) := by
+    intro _ _ _ em he re c' hc0 hc4
+    have hno := substNoQueryComp_cost_le mapSamp hSamp em he c' hc0
+    simp only [Comp.cost, Expr.cost, exprWk1_cost]; omega
+  have hQPos : ∀ {Γ' t'} {K : ℕ} {c' : Comp O I₁ Γ' t'},
+      (K + 1) * c'.queries (fun _ => 1) (fun _ => 0) ≠ 0 →
+      1 ≤ c'.queries (fun _ => 1) (fun _ => 0) := by
+    intro _ _ K c' hne
+    rcases Nat.eq_zero_or_pos (c'.queries (fun _ => 1) (fun _ => 0)) with h0 | hpos
+    · exact absurd (by simp [h0]) hne
+    · exact hpos
   induction c generalizing Δ with
   | ret e =>
-    have he := substExpr_cost_le envMap hEnv e
-    have he1 := expr_cost_pos e
+    have := substExpr_cost_le envMap hEnv e; have := expr_cost_pos e
     simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
   | bind c k ihc ihk =>
     have hc := ihc envMap hEnv rExpr
     have hk := ihk (liftEnvFst envMap) (envMap_liftEnvFst_cost hEnv) (.snd (.var .zero))
     simp only [Expr.cost] at hk
     simp only [substQueryComp, Comp.cost, Comp.queries, compListMNodes]
-    have hmc : 96 * compListMNodes c * c.queries (fun _ => 1) (fun _ => 0) ≤
-        96 * (compListMNodes c + compListMNodes k) * c.queries (fun _ => 1) (fun _ => 0) :=
-      Nat.mul_le_mul_right _ (by omega)
-    have hmk : 96 * compListMNodes k * k.queries (fun _ => 1) (fun _ => 0) ≤
-        96 * (compListMNodes c + compListMNodes k) * k.queries (fun _ => 1) (fun _ => 0) :=
-      Nat.mul_le_mul_right _ (by omega)
-    have hsum :
-        96 * (compListMNodes c + compListMNodes k) * c.queries (fun _ => 1) (fun _ => 0) +
-          96 * (compListMNodes c + compListMNodes k) * k.queries (fun _ => 1) (fun _ => 0) =
-        96 * (compListMNodes c + compListMNodes k) *
-          (c.queries (fun _ => 1) (fun _ => 0) + k.queries (fun _ => 1) (fun _ => 0)) := by ring
-    omega
+    have := Nat.mul_le_mul_right (c.queries (fun _ => 1) (fun _ => 0)) (show 96 * compListMNodes c ≤ 96 * (compListMNodes c + compListMNodes k) by omega)
+    have := Nat.mul_le_mul_right (k.queries (fun _ => 1) (fun _ => 0)) (show 96 * compListMNodes k ≤ 96 * (compListMNodes c + compListMNodes k) by omega)
+    nlinarith
   | ite b c d ihc ihd =>
-    have hb := substExpr_cost_le envMap hEnv b
-    have hc := ihc envMap hEnv rExpr
-    have hd := ihd envMap hEnv rExpr
-    have hmc : 96 * compListMNodes c * c.queries (fun _ => 1) (fun _ => 0) ≤
-        96 * (compListMNodes c + compListMNodes d) *
-          max (c.queries (fun _ => 1) (fun _ => 0)) (d.queries (fun _ => 1) (fun _ => 0)) :=
-      Nat.mul_le_mul (Nat.mul_le_mul_left 96 (Nat.le_add_right _ _)) (Nat.le_max_left _ _)
-    have hmd : 96 * compListMNodes d * d.queries (fun _ => 1) (fun _ => 0) ≤
-        96 * (compListMNodes c + compListMNodes d) *
-          max (c.queries (fun _ => 1) (fun _ => 0)) (d.queries (fun _ => 1) (fun _ => 0)) :=
-      Nat.mul_le_mul (Nat.mul_le_mul_left 96 (Nat.le_add_left _ _)) (Nat.le_max_right _ _)
+    have := substExpr_cost_le envMap hEnv b
+    have := ihc envMap hEnv rExpr; have := ihd envMap hEnv rExpr
+    have := hMaxL (compListMNodes c) (compListMNodes d) (c.queries (fun _ => 1) (fun _ => 0)) (d.queries (fun _ => 1) (fun _ => 0))
+    have := hMaxR (compListMNodes c) (compListMNodes d) (c.queries (fun _ => 1) (fun _ => 0)) (d.queries (fun _ => 1) (fun _ => 0))
     simp only [substQueryComp, Comp.cost, Comp.queries, compListMNodes]; omega
   | caseOpt e n s ihn ihs =>
-    have he := substExpr_cost_le envMap hEnv e
-    have hn := ihn envMap hEnv rExpr
-    have hs := ihs (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (exprWk1 rExpr)
-    rw [exprWk1_cost] at hs
-    have hmn : 96 * compListMNodes n * n.queries (fun _ => 1) (fun _ => 0) ≤
-        96 * (compListMNodes n + compListMNodes s) *
-          max (n.queries (fun _ => 1) (fun _ => 0)) (s.queries (fun _ => 1) (fun _ => 0)) :=
-      Nat.mul_le_mul (Nat.mul_le_mul_left 96 (Nat.le_add_right _ _)) (Nat.le_max_left _ _)
-    have hms : 96 * compListMNodes s * s.queries (fun _ => 1) (fun _ => 0) ≤
-        96 * (compListMNodes n + compListMNodes s) *
-          max (n.queries (fun _ => 1) (fun _ => 0)) (s.queries (fun _ => 1) (fun _ => 0)) :=
-      Nat.mul_le_mul (Nat.mul_le_mul_left 96 (Nat.le_add_left _ _)) (Nat.le_max_right _ _)
+    have := substExpr_cost_le envMap hEnv e
+    have := ihn envMap hEnv rExpr
+    have hs := ihs (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (exprWk1 rExpr); rw [exprWk1_cost] at hs
+    have := hMaxL (compListMNodes n) (compListMNodes s) (n.queries (fun _ => 1) (fun _ => 0)) (s.queries (fun _ => 1) (fun _ => 0))
+    have := hMaxR (compListMNodes n) (compListMNodes s) (n.queries (fun _ => 1) (fun _ => 0)) (s.queries (fun _ => 1) (fun _ => 0))
     simp only [substQueryComp, Comp.cost, Comp.queries, compListMNodes]; omega
   | caseSum e l r ihl ihr =>
-    have he := substExpr_cost_le envMap hEnv e
+    have := substExpr_cost_le envMap hEnv e
     have hl := ihl (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (exprWk1 rExpr)
     have hr := ihr (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (exprWk1 rExpr)
     rw [exprWk1_cost] at hl hr
-    have hml : 96 * compListMNodes l * l.queries (fun _ => 1) (fun _ => 0) ≤
-        96 * (compListMNodes l + compListMNodes r) *
-          max (l.queries (fun _ => 1) (fun _ => 0)) (r.queries (fun _ => 1) (fun _ => 0)) :=
-      Nat.mul_le_mul (Nat.mul_le_mul_left 96 (Nat.le_add_right _ _)) (Nat.le_max_left _ _)
-    have hmr : 96 * compListMNodes r * r.queries (fun _ => 1) (fun _ => 0) ≤
-        96 * (compListMNodes l + compListMNodes r) *
-          max (l.queries (fun _ => 1) (fun _ => 0)) (r.queries (fun _ => 1) (fun _ => 0)) :=
-      Nat.mul_le_mul (Nat.mul_le_mul_left 96 (Nat.le_add_left _ _)) (Nat.le_max_right _ _)
+    have := hMaxL (compListMNodes l) (compListMNodes r) (l.queries (fun _ => 1) (fun _ => 0)) (r.queries (fun _ => 1) (fun _ => 0))
+    have := hMaxR (compListMNodes l) (compListMNodes r) (l.queries (fun _ => 1) (fun _ => 0)) (r.queries (fun _ => 1) (fun _ => 0))
     simp only [substQueryComp, Comp.cost, Comp.queries, compListMNodes]; omega
   | sample s e =>
-    have he := substExpr_cost_le envMap hEnv e
-    have he1 := expr_cost_pos e
-    have hs1 := hsPos s
-    have hs := hSamp s (substExpr envMap e)
-    simp only [substQueryComp, Comp.cost, Expr.cost, exprWk1_cost, Comp.queries, compListMNodes]
-    omega
+    have := substExpr_cost_le envMap hEnv e; have := expr_cost_pos e
+    have := hsPos s; have := hSamp s (substExpr envMap e)
+    simp only [substQueryComp, Comp.cost, Expr.cost, exprWk1_cost, Comp.queries, compListMNodes]; omega
   | query g e =>
-    have he := substExpr_cost_le envMap hEnv e
-    have he1 := expr_cost_pos e
-    have hq := hQuery g
-    simp only [substQueryComp, Comp.cost, Expr.cost, callBinaryComp_cost, Comp.queries,
-      compListMNodes]
-    omega
+    have := substExpr_cost_le envMap hEnv e; have := expr_cost_pos e; have := hQuery g
+    simp only [substQueryComp, Comp.cost, Expr.cost, callBinaryComp_cost, Comp.queries, compListMNodes]; omega
   | iter n e body ih =>
-    have he := substExpr_cost_le envMap hEnv e
-    have he1 := expr_cost_pos e
+    have := substExpr_cost_le envMap hEnv e; have := expr_cost_pos e
     have hb := ih (liftEnvFst envMap) (envMap_liftEnvFst_cost hEnv) (.snd (.var .zero))
     simp only [Expr.cost] at hb
-    simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]
-    have hm := Nat.mul_le_mul_left n
-      (show 2 * ((substQueryComp mapSamp qImpl (liftEnvFst envMap) (.snd (.var .zero)) body).cost + 1) ≤
-        7 * (body.cost + 1) + 2 * body.queries qEx (fun _ => 0) +
-          96 * compListMNodes body * body.queries (fun _ => 1) (fun _ => 0) by omega)
-    have hring1 : 2 * (n * ((substQueryComp mapSamp qImpl (liftEnvFst envMap) (.snd (.var .zero)) body).cost + 1)) =
-        n * (2 * ((substQueryComp mapSamp qImpl (liftEnvFst envMap) (.snd (.var .zero)) body).cost + 1)) := by ring
-    have hring2 : n * (7 * (body.cost + 1) + 2 * body.queries qEx (fun _ => 0) +
-          96 * compListMNodes body * body.queries (fun _ => 1) (fun _ => 0)) =
-        7 * (n * (body.cost + 1)) + 2 * (n * body.queries qEx (fun _ => 0)) +
-          96 * compListMNodes body * (n * body.queries (fun _ => 1) (fun _ => 0)) := by ring
-    omega
+    have := hLoopMul n _ _ _ _ _ hb
+    simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
   | foldM K l z f ih =>
-    have hl := substExpr_cost_le envMap hEnv l
-    have hl1 := expr_cost_pos l
-    have hz := substExpr_cost_le envMap hEnv z
-    have hz1 := expr_cost_pos z
+    have := substExpr_cost_le envMap hEnv l; have := expr_cost_pos l
+    have := substExpr_cost_le envMap hEnv z; have := expr_cost_pos z
     have hf := ih (liftEnvFold envMap) (envMap_liftEnvFold_cost hEnv) (.snd (.var (.succ .zero)))
     simp only [Expr.cost] at hf
-    simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]
-    have hm := Nat.mul_le_mul_left K
-      (show 2 * ((substQueryComp mapSamp qImpl (liftEnvFold envMap) (.snd (.var (.succ .zero))) f).cost + 1) ≤
-        7 * (f.cost + 1) + 2 * f.queries qEx (fun _ => 0) +
-          96 * compListMNodes f * f.queries (fun _ => 1) (fun _ => 0) by omega)
-    have hring1 : 2 * (K * ((substQueryComp mapSamp qImpl (liftEnvFold envMap) (.snd (.var (.succ .zero))) f).cost + 1)) =
-        K * (2 * ((substQueryComp mapSamp qImpl (liftEnvFold envMap) (.snd (.var (.succ .zero))) f).cost + 1)) := by ring
-    have hring2 : K * (7 * (f.cost + 1) + 2 * f.queries qEx (fun _ => 0) +
-          96 * compListMNodes f * f.queries (fun _ => 1) (fun _ => 0)) =
-        7 * (K * (f.cost + 1)) + 2 * (K * f.queries qEx (fun _ => 0)) +
-          96 * compListMNodes f * (K * f.queries (fun _ => 1) (fun _ => 0)) := by ring
-    omega
+    have := hLoopMul K _ _ _ _ _ hf
+    simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
   | findM K l p ih =>
-    have hl := substExpr_cost_le envMap hEnv l
-    have hl1 := expr_cost_pos l
+    have hl := substExpr_cost_le envMap hEnv l; have hl1 := expr_cost_pos l
     cases K with
-    | zero =>
-      simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
+    | zero => simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · have hno := substNoQueryComp_cost_le mapSamp hSamp envMap hEnv (.findM (K + 1) l p) hc0
-        have hp1 := comp_cost_pos p
-        have hkp : 2 ≤ (K + 1) * (p.cost + 1) := by
-          calc 2 = 1 * 2 := rfl
-            _ ≤ (K + 1) * (p.cost + 1) := Nat.mul_le_mul (by omega) (by omega)
-        simp only [Comp.cost, Expr.cost, exprWk1_cost, Comp.queries, compListMNodes] at hno ⊢
-        omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · exact hNoQ envMap hEnv rExpr _ hc0 (by
+          have := comp_cost_pos p
+          have : 1 * 2 ≤ (K + 1) * (p.cost + 1) := Nat.mul_le_mul (by omega) (by omega)
+          simp only [Comp.cost]; omega)
       · have hp := ih (liftEnvPred2 (x := .prod (.opt (listElemTy l)) rStTy) envMap)
           (envMap_liftEnvPred2_cost hEnv) (.snd (.var (.succ .zero)))
         simp only [Expr.cost] at hp
-        have hqpos : 1 ≤ p.queries (fun _ => 1) (fun _ => 0) := by
-          rcases Nat.eq_zero_or_pos (p.queries (fun _ => 1) (fun _ => 0)) with h0 | hpos
-          · exfalso; exact hc0 (by simp [Comp.queries, h0])
-          · exact hpos
         simp only [Comp.cost, Expr.cost, Comp.queries, compListMNodes]
-        exact findM_cost_arith K _ _ _ _ _ _ _ _ hl hl1 hqpos hp
+        exact findM_cost_arith K _ _ _ _ _ _ _ _ hl hl1 (hQPos (K := K) (by simpa [Comp.queries] using hc0)) hp
   | anyM K l p ih =>
-    have hl := substExpr_cost_le envMap hEnv l
-    have hl1 := expr_cost_pos l
+    have hl := substExpr_cost_le envMap hEnv l; have hl1 := expr_cost_pos l
     cases K with
-    | zero =>
-      simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
+    | zero => simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · have hno := substNoQueryComp_cost_le mapSamp hSamp envMap hEnv (.anyM (K + 1) l p) hc0
-        have hp1 := comp_cost_pos p
-        have hkp : 2 ≤ (K + 1) * (p.cost + 1) := by
-          calc 2 = 1 * 2 := rfl
-            _ ≤ (K + 1) * (p.cost + 1) := Nat.mul_le_mul (by omega) (by omega)
-        simp only [Comp.cost, Expr.cost, exprWk1_cost, Comp.queries, compListMNodes] at hno ⊢
-        omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · exact hNoQ envMap hEnv rExpr _ hc0 (by
+          have := comp_cost_pos p
+          have : 1 * 2 ≤ (K + 1) * (p.cost + 1) := Nat.mul_le_mul (by omega) (by omega)
+          simp only [Comp.cost]; omega)
       · have hp := ih (liftEnvPred2 (x := .prod .bool rStTy) envMap)
           (envMap_liftEnvPred2_cost hEnv) (.snd (.var (.succ .zero)))
         simp only [Expr.cost] at hp
-        have hqpos : 1 ≤ p.queries (fun _ => 1) (fun _ => 0) := by
-          rcases Nat.eq_zero_or_pos (p.queries (fun _ => 1) (fun _ => 0)) with h0 | hpos
-          · exfalso; exact hc0 (by simp [Comp.queries, h0])
-          · exact hpos
         simp only [Comp.cost, Expr.cost, Comp.queries, compListMNodes]
-        exact anyM_cost_arith K _ _ _ _ _ _ _ _ hl hl1 hqpos hp
+        exact anyM_cost_arith K _ _ _ _ _ _ _ _ hl hl1 (hQPos (K := K) (by simpa [Comp.queries] using hc0)) hp
   | mapM K l f ih =>
-    have hl := substExpr_cost_le envMap hEnv l
-    have hl1 := expr_cost_pos l
+    have hl := substExpr_cost_le envMap hEnv l; have hl1 := expr_cost_pos l
     cases K with
-    | zero =>
-      simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
+    | zero => simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · have hno := substNoQueryComp_cost_le mapSamp hSamp envMap hEnv (.mapM (K + 1) l f) hc0
-        have hf1 := comp_cost_pos f
-        have hkf : 2 ≤ (K + 1) * (f.cost + 1) := by
-          calc 2 = 1 * 2 := rfl
-            _ ≤ (K + 1) * (f.cost + 1) := Nat.mul_le_mul (by omega) (by omega)
-        simp only [Comp.cost, Expr.cost, exprWk1_cost, Comp.queries, compListMNodes] at hno ⊢
-        omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · exact hNoQ envMap hEnv rExpr _ hc0 (by
+          have := comp_cost_pos f
+          have : 1 * 2 ≤ (K + 1) * (f.cost + 1) := Nat.mul_le_mul (by omega) (by omega)
+          simp only [Comp.cost]; omega)
       · have hf := ih (liftEnvPred2 (x := .prod (.list (compRetTy f)) rStTy) envMap)
           (envMap_liftEnvPred2_cost hEnv) (.snd (.var (.succ .zero)))
         simp only [Expr.cost] at hf
-        have hqpos : 1 ≤ f.queries (fun _ => 1) (fun _ => 0) := by
-          rcases Nat.eq_zero_or_pos (f.queries (fun _ => 1) (fun _ => 0)) with h0 | hpos
-          · exfalso; exact hc0 (by simp [Comp.queries, h0])
-          · exact hpos
         simp only [Comp.cost, Expr.cost, Comp.queries, compListMNodes]
-        exact mapM_cost_arith K _ _ _ _ _ _ _ _ hl hl1 hqpos hf
+        exact mapM_cost_arith K _ _ _ _ _ _ _ _ hl hl1 (hQPos (K := K) (by simpa [Comp.queries] using hc0)) hf
   | consumeFirstM K l p mk ih =>
-    have hl := substExpr_cost_le envMap hEnv l
-    have hl1 := expr_cost_pos l
+    have hl := substExpr_cost_le envMap hEnv l; have hl1 := expr_cost_pos l
     cases K with
-    | zero =>
-      simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
+    | zero => simp only [substQueryComp, Comp.cost, Expr.cost, Comp.queries, compListMNodes]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · have hno := substNoQueryComp_cost_le mapSamp hSamp envMap hEnv
-          (.consumeFirstM (K + 1) l p mk) hc0
-        have hp1 := comp_cost_pos p
-        have hmk1 := expr_cost_pos mk
-        have hkp : 3 ≤ (K + 1) * (p.cost + mk.cost + 1) := by
-          calc 3 = 1 * 3 := rfl
-            _ ≤ (K + 1) * (p.cost + mk.cost + 1) := Nat.mul_le_mul (by omega) (by omega)
-        simp only [Comp.cost, Expr.cost, exprWk1_cost, Comp.queries, compListMNodes] at hno ⊢
-        omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · exact hNoQ envMap hEnv rExpr _ hc0 (by
+          have := comp_cost_pos p; have := expr_cost_pos mk
+          have : 1 * 3 ≤ (K + 1) * (p.cost + mk.cost + 1) := Nat.mul_le_mul (by omega) (by omega)
+          simp only [Comp.cost]; omega)
       · have hmk := substExpr_cost_le
           (liftEnvMk3 (y := .prod .bool rStTy)
             (x := .prod (.prod .bool (.list (listElemTy l))) rStTy) envMap)
@@ -2249,12 +2095,9 @@ theorem substQueryComp_cost_le {S : Sig} {O : Ops S}
         have hp := ih (liftEnvPred2 (x := .prod (.prod .bool (.list (listElemTy l))) rStTy) envMap)
           (envMap_liftEnvPred2_cost hEnv) (.snd (.var (.succ .zero)))
         simp only [Expr.cost] at hp
-        have hqpos : 1 ≤ p.queries (fun _ => 1) (fun _ => 0) := by
-          rcases Nat.eq_zero_or_pos (p.queries (fun _ => 1) (fun _ => 0)) with h0 | hpos
-          · exfalso; exact hc0 (by simp [Comp.queries, h0])
-          · exact hpos
         simp only [Comp.cost, Expr.cost, Comp.queries, compListMNodes]
-        exact consumeFirstM_cost_arith K _ _ _ _ _ _ _ _ _ _ hl hl1 hmk hmk1 hqpos hp
+        exact consumeFirstM_cost_arith K _ _ _ _ _ _ _ _ _ _ hl hl1 hmk hmk1
+          (hQPos (K := K) (by simpa [Comp.queries] using hc0)) hp
 
 theorem substQueryRed_totalQueries_le {S : Sig} {O : Ops S}
     {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface S T₁}

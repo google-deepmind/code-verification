@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VDec.IR
 
-open Carbon
+open AtomSep
 
 /-- Well-founded loop combinator for `IRReaches`: prove the loop invariant at cutpoint `bid`
     assuming it holds at all strictly smaller states under a well-founded relation `r`. -/

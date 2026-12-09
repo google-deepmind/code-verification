@@ -40,7 +40,7 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtProtocol2b1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk Reaches Entails
   regsOwn StackBelow ptsTo ptsToUninit ptsToU64 emp sepConj_emp
   ptsTo_nil ptsTo_append sepConj_assoc sepConj_comm
@@ -48,7 +48,7 @@ open Carbon (
   pure_sepConj_elim_left pure_sepConj_intro_left
   sepExists_elim sepExists_intro sepExists_sepConj_left
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open VerifiedLibraries.RustStd (defaultFmtFlags formatterBytes)
@@ -168,13 +168,7 @@ theorem stringRecvAt_to_rustVecU8Own {onExit : ProcessOutcome → Prop} {pl : Li
   post := fun _ rb' =>
     ptsTo strPtr sdq bs ∗ ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ postRecv
 
-@[simp] theorem directWriteStrSpec_frameX16 (n : Nat) (pr qr : SepProp)
-    (dp sp : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) :
-    (directWriteStrSpec n pr qr dp sp sdq bs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem directWriteStrSpec_frameX30 (n : Nat) (pr qr : SepProp)
-    (dp sp : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) :
-    (directWriteStrSpec n pr qr dp sp sdq bs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames directWriteStrSpec
 
 /-- Lifts `stringWriteStrSpec` into `directWriteStrSpec` on `StringRecvAt`. -/
 theorem string_write_str_to_direct {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -239,13 +233,7 @@ theorem string_write_str_to_direct {onExit : ProcessOutcome → Prop} {pl : Link
     argRes ∗ ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗
     ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ postRecv
 
-@[simp] theorem directFmtArgSpec_frameX16 (n : Nat) (ar pr qr : SepProp)
-    (vp fp dp vtp : BitVec 64) :
-    (directFmtArgSpec n ar pr qr vp fp dp vtp).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem directFmtArgSpec_frameX30 (n : Nat) (ar pr qr : SepProp)
-    (vp fp dp vtp : BitVec 64) :
-    (directFmtArgSpec n ar pr qr vp fp dp vtp).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames directFmtArgSpec
 
 /-- Bridges `directFmtArgSpec` into `LinkPanicHookFmt3.fmtOneCbArgSpec` (`failed = false`). -/
 theorem directFmtArg_to_oneCb {onExit : ProcessOutcome → Prop} {ctx : SepProp}
@@ -269,12 +257,12 @@ theorem directFmtArg_to_oneCb {onExit : ProcessOutcome → Prop} {ctx : SepProp}
 
 @[local simp]
 private theorem readSlice_zero_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
 
 @[local simp]
 private theorem readSlice_zero_leBytes64_pair_append (a b : BitVec 64) (rest : List (BitVec 8)) :
-    Carbon.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice leBytes64; rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice leBytes64; rfl
 
 @[local simp]
 private theorem word64OfBytesLE_leBytes64_pair_0 (a b : BitVec 64) :
@@ -297,13 +285,7 @@ private theorem word64OfBytesLE_leBytes64_pair_8 (a b : BitVec 64) :
     ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗
     ptsTo strPtr sdq bs ∗ ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ postRecv
 
-@[simp] theorem directFormatterPadSpec_frameX16 (n : Nat) (pr qr : SepProp)
-    (fp dp vtp sp : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) :
-    (directFormatterPadSpec n pr qr fp dp vtp sp sdq bs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem directFormatterPadSpec_frameX30 (n : Nat) (pr qr : SepProp)
-    (fp dp vtp sp : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) :
-    (directFormatterPadSpec n pr qr fp dp vtp sp sdq bs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames directFormatterPadSpec
 
 set_option maxRecDepth 8000 in
 theorem direct_formatter_pad_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -381,13 +363,7 @@ theorem direct_formatter_pad_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗
     ptsTo strPtr sdq bs ∗ ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ postRecv
 
-@[simp] theorem directStrDisplaySpec_frameX16 (n : Nat) (pr qr : SepProp)
-    (sp : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) (fp dp vtp : BitVec 64) :
-    (directStrDisplaySpec n pr qr sp sdq bs fp dp vtp).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem directStrDisplaySpec_frameX30 (n : Nat) (pr qr : SepProp)
-    (sp : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) (fp dp vtp : BitVec 64) :
-    (directStrDisplaySpec n pr qr sp sdq bs fp dp vtp).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames directStrDisplaySpec
 
 theorem direct_str_display_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (wsStackNeed : Nat) (preRecv postRecv : SepProp)

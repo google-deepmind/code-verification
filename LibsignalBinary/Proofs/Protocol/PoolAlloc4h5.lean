@@ -17,6 +17,8 @@ public import LibsignalBinary.Proofs.Wire.Spec
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Spqr.Varint -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsPreKey1 -- proof-setup: allow-public-import
@@ -49,13 +51,13 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.PoolAlloc4h5
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk AbiSpec Dfrac Entails GName Reaches
   SepPersistent SepProp
   ptsTo ptsToUninit sepExists sepExists_intro sepExists_mono
   pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (
   MallocngPlacement mkMallocngIfaceGib2 MallocngBlock MallocngHeapPAt Gib2IfacePred
@@ -66,9 +68,13 @@ open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Wire.Spec (WireSatisfiesModule WireLoadedCtx)
 open LibsignalBinary.Proofs.Spqr.Varint (decodeVarintSlowAtom spqrDecodeVarintSlowSym)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolAllocDropCtx ProtocolCodecsCtx ProtocolCoreCtx ProtocolMergedRoCtx
-  ProtocolPlacementCore ProtocolRatchetPqxdhCtx maxLogLevelFilterSym
+  ProtocolAllocDropCtx ProtocolCoreCtx ProtocolMergedRoCtx
+  ProtocolPlacementCore maxLogLevelFilterSym
 )
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (
+  ProtocolCodecsCoreCtx protocolCodecsCoreCtx_to_noTryFrom
+)
+open LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (ProtocolRatchetCoreCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   OptVecU8Own SignalMessageOwn SignalMessageResultOwn
 )
@@ -120,17 +126,7 @@ export LibsignalBinary.Proofs.Protocol.PoolAlloc4h1 (SM_POOL_PHYS SM_POOL_SLOTS)
        | .error err => SignalMessageResultOwn block sretPtr .full (.error err)) ∗
       ptsTo slicePtr dqSlice bs ∗ heap pa sa
 
-@[simp] theorem signalMessageTryFromFullCapSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (signalMessageTryFromFullCapSpec heap block sretPtr slicePtr dq bs pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem signalMessageTryFromFullCapSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (signalMessageTryFromFullCapSpec heap block sretPtr slicePtr dq bs pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames signalMessageTryFromFullCapSpec
 
 /-- Address-free `SignalMessage::try_from` specification under `bs.length ≤ FILE_CAP`. -/
 @[expose] def signalMessageTryFromCapSpec (heap : Nat → Nat → SepProp)
@@ -151,17 +147,7 @@ export LibsignalBinary.Proofs.Protocol.PoolAlloc4h1 (SM_POOL_PHYS SM_POOL_SLOTS)
        | .error err => SignalMessageResultOwn block sretPtr .full (.error err)) ∗
       ptsTo slicePtr dqSlice bs ∗ heap pa sa
 
-@[simp] theorem signalMessageTryFromCapSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (signalMessageTryFromCapSpec heap block sretPtr slicePtr dq bs pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem signalMessageTryFromCapSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (signalMessageTryFromCapSpec heap block sretPtr slicePtr dq bs pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames signalMessageTryFromCapSpec
 
 /-! ## 2. Pooled `P035` `SignalMessage::try_from` Machine Verification (`0-sorry`) -/
 
@@ -178,8 +164,8 @@ theorem signal_message_try_from_full_cap_pool_atom_ok {onExit : ProcessOutcome �
     (hst : smTryFromStackNeed
       (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hadrop : ctx ⊢ ProtocolAllocDropCtx pl) (hratchet : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
+    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreCtx pl)
+    (hadrop : ctx ⊢ ProtocolAllocDropCtx pl) (hratchet : ctx ⊢ ProtocolRatchetCoreCtx pl)
     (hmerged : ctx ⊢ ProtocolMergedRoCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
@@ -239,7 +225,7 @@ theorem signal_message_try_from_full_cap_pool_atom_ok {onExit : ProcessOutcome �
     bs.length (smSubStackNeed m) (physOut + 6057680) (slotsOut + 392)
     (smPostPhys bs.length + physOut) (smPostSlots + slotsOut) physOut slotsOut
     hbs_cap hsub_ge (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-    hpl hcodecs hadrop hrt hm hwire hwireMod hwireCtx hslowCode hslowSym hslowVen
+    hpl (Entails.trans hcodecs protocolCodecsCoreCtx_to_noTryFrom) hadrop hrt hm hwire hwireMod hwireCtx hslowCode hslowSym hslowVen
   have henter := enter_deser4 γ pl (physAvail := physAvail) (slotsAvail := slotsAvail)
     (paFloor := physOut + 6057680) (saFloor := slotsOut + 392)
     (by dsimp only [physOut]; omega) (by dsimp only [slotsOut]; omega)
@@ -262,7 +248,7 @@ theorem signal_message_try_from_full_cap_pool_atom_ok {onExit : ProcessOutcome �
     sep_frame
   have herr : SmErrJoinAt3b8 ctx m rb0 spF sretPtr slicePtr (slicePtr + 1#64) dqSlice
       bs.length (bs.headD 0) (b0 :: protoTail) physOut slotsOut
-      (SliceFrame ∗ ptsToUninit sretPtr 120 ∗ Carbon.emp) finalPost := by
+      (SliceFrame ∗ ptsToUninit sretPtr 120 ∗ AtomSep.emp) finalPost := by
     intro hdec_none rErr paErr saErr hsErr hpaErr hsaErr hx24Err pErr
     have htry_err : SignalMessage.tryFrom protoSignalCodec bs =
         .error .invalidProtobufEncoding := by
@@ -273,10 +259,10 @@ theorem signal_message_try_from_full_cap_pool_atom_ok {onExit : ProcessOutcome �
       simp only [hnlt, hv3, hv4, ↓reduceIte, hdec_none]; rfl
     refine Reaches.mono_pre ?_
       (sm_proto_err_at_3b8 m rb0 rErr spF sretPtr slicePtr bs.length paErr saErr
-        (bs.headD 0) pErr (ptsTo slicePtr dqSlice bs ∗ Carbon.emp) Post
+        (bs.headD 0) pErr (ptsTo slicePtr dqSlice bs ∗ AtomSep.emp) Post
         hpl hcodecs hadrop hrt hm hsp0 h432_le hspF_def hsret hsErr hx24Err ?_)
     · conv => rhs; rw [← hrecomb]
-      dsimp only [SliceFrame, Carbon.ptsToU8]; sep_frame
+      dsimp only [SliceFrame, AtomSep.ptsToU8]; sep_frame
     · dsimp only [Post]
       let G : Nat → Nat → SepProp := fun pa sa =>
         ⌜physAvail - SM_POOL_PHYS ≤ pa ∧ slotsAvail - SM_POOL_SLOTS ≤ sa⌝ ∗
@@ -294,7 +280,7 @@ theorem signal_message_try_from_full_cap_pool_atom_ok {onExit : ProcessOutcome �
   exact Reaches.mono_pre (by rw [hhp_L]; sep_rw [hp_init]; sep_frame)
     (sm_decode_loop_at_0f0 L rb0 r0f0 spF sretPtr slicePtr (slicePtr + 1#64) dqSlice
       (bs.headD 0) b0 (b0 :: protoTail) protoTail emptyProtoSignalMessage
-      (Deser4State.init gid0) (SliceFrame ∗ ptsToUninit sretPtr 120 ∗ Carbon.emp) finalPost
+      (Deser4State.init gid0) (SliceFrame ∗ ptsToUninit sretPtr 120 ∗ AtomSep.emp) finalPost
       hpl hcodecs hwire hsp_al hspF
       (Nat.le_refl _) (by rw [Nat.sub_self, List.drop_zero])
       hpbs_bs hbs32 hproto_bd (smFieldsBounded_empty bs.length) rfl

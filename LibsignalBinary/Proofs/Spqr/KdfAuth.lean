@@ -46,7 +46,7 @@ namespace LibsignalBinary.Proofs.Spqr.KdfAuth
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU64 ptsToUninit regsOwn StackBelow Reaches
   ptsTo_nil ptsToUninit_add ptsTo_uninit_of_full
@@ -54,7 +54,7 @@ open Carbon (
   sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left
   bupd_intro bupd_mono bupd_frame_r
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (
   MallocngIface freeBlockBudgetSpec_frameX16 freeBlockBudgetSpec_frameX30
 )
@@ -156,19 +156,7 @@ attribute [local simp]
       ptsTo saltPtr dqSalt salt ∗ ptsTo ikmPtr dqIkm ikm ∗ ptsTo infoPtr dqInfo info ∗
       heap physAfter slotsAfter
 
-@[simp] theorem hkdfToVecCallSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (saltPtr ikmPtr infoPtr sretPtr : BitVec 64) (dqSalt dqIkm dqInfo : Dfrac)
-    (salt ikm info : List (BitVec 8)) (okmLen pa sa pn sln sn : Nat) :
-    (hkdfToVecCallSpec F heap block saltPtr ikmPtr infoPtr sretPtr dqSalt dqIkm dqInfo
-      salt ikm info okmLen pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem hkdfToVecCallSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (saltPtr ikmPtr infoPtr sretPtr : BitVec 64) (dqSalt dqIkm dqInfo : Dfrac)
-    (salt ikm info : List (BitVec 8)) (okmLen pa sa pn sln sn : Nat) :
-    (hkdfToVecCallSpec F heap block saltPtr ikmPtr infoPtr sretPtr dqSalt dqIkm dqInfo
-      salt ikm info okmLen pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames hkdfToVecCallSpec
 
 /-- **Export 13** (`spqrHkdfToVecSym`) `AbiCallOk` contract. -/
 theorem spqr_hkdf_to_vec_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -321,22 +309,10 @@ theorem spqr_auth_update_uniform_sym_ok {onExit : ProcessOutcome → Prop} {pl :
       SpqrByteVecOwn block sretPtr .full mac ∗ AuthenticatorOwn block selfPtr dqSelf auth ∗
       ptsTo hdrPtr dqHdr hdr ∗ heap physAfter slotsAfter
 
-@[simp] theorem authMacHdrCallSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr hdrPtr sretPtr : BitVec 64) (dqSelf dqHdr : Dfrac)
-    (auth : Authenticator) (ep : Epoch) (hdr mac : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (authMacHdrCallSpec F heap block selfPtr hdrPtr sretPtr dqSelf dqHdr auth ep hdr mac
-      pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem authMacHdrCallSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr hdrPtr sretPtr : BitVec 64) (dqSelf dqHdr : Dfrac)
-    (auth : Authenticator) (ep : Epoch) (hdr mac : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (authMacHdrCallSpec F heap block selfPtr hdrPtr sretPtr dqSelf dqHdr auth ep hdr mac
-      pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames authMacHdrCallSpec
 
 private theorem reaches_mono_tail {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx : SepProp} {rb : Carbon.MachineRegs} {R R' : SepProp} {Q : BitVec 64 → SepProp}
+    {ctx : SepProp} {rb : AtomSep.MachineRegs} {R R' : SepProp} {Q : BitVec 64 → SepProp}
     (h : R ⊢ R') (hk : Reaches onExit pc (ctx ∗ regsOwn rb ∗ R') Q) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) Q :=
   Reaches.mono_pre (sepConj_mono_right _ (sepConj_mono_right _ h)) hk
@@ -359,7 +335,7 @@ private theorem reaches_open_budget_4th {onExit : ProcessOutcome → Prop} {pc :
     Reaches onExit pc (A ∗ B ∗ C ∗ (∃ₛ pa sa : Nat, P pa sa) ∗ R) Q := by
   have heq : (A ∗ B ∗ C ∗ (∃ₛ pa sa : Nat, P pa sa) ∗ R) =
       (∃ₛ pa sa : Nat, A ∗ B ∗ C ∗ P pa sa ∗ R) := by
-    simp only [Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_right]
+    simp only [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right]
   rw [heq]; apply Reaches.exists_left; intro pa; apply Reaches.exists_left; intro sa
   exact h pa sa
 
@@ -499,7 +475,7 @@ theorem spqr_auth_mac_hdr_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   have hs_hmac : hmacSlotsNeed ≤ sa1 := by dsimp [sa1]; rw [hcost_s]; omega
   sym_call (hhmac macKeyPtr catPtr pa1 sa1)
   refine reaches_open_budget_5th fun paHm saHm => ?_
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
   refine reaches_pull_pure_5th fun ⟨hpaHm, hsaHm⟩ => ?_
   sym_steps
   sym_branch hbr_free0
@@ -523,7 +499,7 @@ theorem spqr_auth_mac_hdr_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       ⟨by dsimp [pa2, pa1] at *; rw [hcost_p] at *; omega,
        by dsimp [sa1] at *; rw [hcost_s] at *; omega⟩ ?_
     unfold AuthenticatorOwn; sep_rw [hrestore]
-    rw [Carbon.sepConj_assoc]
+    rw [AtomSep.sepConj_assoc]
     refine Entails.trans ?_ (sepConj_mono_right _ (pure_sepConj_intro_left hself48 Entails.rfl))
     dsimp only [pa2]; sep_cancel
 
@@ -642,7 +618,7 @@ theorem auth_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         (authUpdatePhysNeed (32 + rootKey.length)) (authUpdateSlotsNeed (32 + rootKey.length))
         authUpdateSN (by rw [hinit_len]) (by rw [hinit_len]) hupd_sn)
       refine reaches_open_budget_4th fun pa3 sa3 => ?_
-      simp only [Carbon.sepConj_assoc]
+      simp only [AtomSep.sepConj_assoc]
       refine reaches_pull_pure_4th fun ⟨hpa3, hsa3⟩ => ?_
       rw [show initAuth.update F 1#64 rootKey = Authenticator.new F rootKey 1#64 from rfl]
       refine Reaches.mono_pre

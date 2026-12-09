@@ -820,6 +820,105 @@ private theorem fig8_hΔ_tight {ℓ w n q cI cS cF : ℕ}
   dsimp only [fig8TD, dynFig8XI, dynFig8XS] at h1 h2 h3 hle ⊢
   exact ⟨h1, by omega, h3⟩
 
+private theorem dynSingle_natCodecHolesRB_of {ℓ w n qep q xS : ℕ} {Pt : Type} [BitCodec Pt]
+    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (hLaw : LawfulBitCodec Pt) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain]
+    [BitCodec (Σ t : W.Domain, W.Range t)] [OracleRangeCodec W]
+    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireBij W I)
+    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (pos_of_ramWordWindow hWin)))}
+    {qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)}
+    (idA idB : IdentityKey)
+    (R_def R_id : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
+      (Fig8G Pt ℓ) (fig8SmCodec ℓ Pt) .unit .unit .bool .bool)
+    (hPair : DynSinglePair idA idB R_def R_id)
+    (hPkg : Fig8SimPkg C K Dh encPt encT decT lam I w (pos_of_ramWordWindow hWin) n q Ans qc
+      (fig8QinOf Pt ℓ w n) q (fig8XI ℓ q) xS fig8XF R_id)
+    (hQR : QueryR 32 (reSampQC (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w
+      (pos_of_ramWordWindow hWin)) qc))
+    (hSrcDef : compNodes R_def.init ≤ fig8SrcNodes ∧ compNodes R_def.handle ≤ fig8SrcNodes ∧
+      compNodes R_def.finish ≤ fig8SrcNodes)
+    (hCostId :
+      let hw0 := pos_of_ramWordWindow hWin
+      let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
+      let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+        (fig8ToSessOps K decT R_id))
+      R_re.init.cost ≤ fig8PhaseCostCap q ∧ R_re.handle.cost ≤ fig8PhaseCostCap q ∧
+      R_re.finish.cost ≤ fig8PhaseCostCap q)
+    (hGen :
+      let hw0 := pos_of_ramWordWindow hWin
+      let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
+      let J_re := reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I) f
+      let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w hw0 hI
+      @RedGenOK1 _ (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ _ J_re _ _ _ _ _ _ _
+        BR.domCodec BR.pairCodec 35 w RAMMacros.none (aEnc ℓ Pt) Ans
+        (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w)
+        (reSampEC f (sessBaseExtCodeC w hw0 qc))
+        (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+          (fig8ToSessOps K decT (dynFig8SingleRed R_def)))))
+    (hΔFn : ∀ {cI cS cF : ℕ},
+      cI ≤ fig8PhaseCostCap q → cS ≤ fig8PhaseCostCap q → cF ≤ fig8PhaseCostCap q →
+      fig8StepTD ℓ w n + (35 * cI + dynFig8XI ℓ q) ≤ fig8Delta ℓ w n q ∧
+      fig8StepTD ℓ w n + (35 * cS + xS) ≤ fig8Delta ℓ w n q ∧
+      fig8StepTD ℓ w n + (35 * cF + fig8XF) ≤ fig8Delta ℓ w n q) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let R_dyn := dynFig8SingleRed R_def
+    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
+    let J_re := reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I) f
+    let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w hw0 hI
+    let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
+    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
+    let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+      (fig8ToSessOps K decT R_dyn))
+    let cc := dynFig8SmCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (fig8StepTD ℓ w n) (fig8StepTS ℓ w n q)
+    ∃ Reach_dyn : ℕ → R_dyn.σ.denote → Prop,
+      @NatCodecHolesRB _ _ _ _ J_re _ _ _ _ _ _ _
+        BR.domCodec BR.pairCodec
+        35 w RAMMacros.none (aEnc ℓ Pt) Ans (fig8QinOf Pt ℓ w n)
+        E_sess EC_re R_re cc (fig8FB ℓ n) (dynFig8HB ℓ n) fig8Dst
+        (dynFig8XI ℓ q) xS fig8XF (fig8Delta ℓ w n q)
+        ((advWire ℓ Pt W (gameOf (Fig8G Pt ℓ))
+          ((defaultIdKey, defaultIdKey), ()) ()).withBridge (wireBridgeT J_re))
+        Reach_dyn ((idA, idB), ()) q ∧
+      (∀ k t s, k < q → fig8QinOf Pt ℓ w n t → Reach_dyn (k + 1) s →
+        ∀ v ∈ gsupp J_re Ans
+          (wireEval R_re.handle (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))),
+          Fig8RMatch t v.1 ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1) ∧
+      (∃ XS, CompXB Ans E_sess EC_re R_re.handle XS ∧
+        ∀ k t s, k < q → fig8QinOf Pt ℓ w n t → Reach_dyn (k + 1) s →
+          XS (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil)) ≤ xS) ∧
+      (∃ XF, CompXB Ans E_sess EC_re R_re.finish XF ∧
+        ∀ k s b, k ≤ q → Reach_dyn k s → XF (.cons s (.cons b .nil)) ≤ fig8XF) ∧
+      (∀ k t s, k < q → fig8QinOf Pt ℓ w n t → Reach_dyn (k + 1) s →
+        compFitsW w (aEnc ℓ Pt) Ans R_re.handle
+          (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))) ∧
+      (∀ k s b, k ≤ q → Reach_dyn k s →
+        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) := by
+  intro hw0 R_dyn f J_re BR E_sess EC_re R_re cc
+  obtain ⟨_, hPt⟩ := ptBitsOf_spec hPtF
+  obtain ⟨hL1, hL2, hL3⟩ := dynHLay3_of_srcNodes (K := K) (decT := decT) (n := n) hWin qc hQR
+    R_def hSrcDef
+  have hCap8 : 8 ≤ fig8PhaseCostCap q := by unfold fig8PhaseCostCap; omega
+  obtain ⟨hC1, hC2, hC3⟩ := dynPureAuxInit_lifted_cost_le hw0 (K := K) (decT := decT) hPair
+    hCap8 hCostId
+  have hxI3 : 3 ≤ dynFig8XI ℓ q := by dsimp only [dynFig8XI, fig8XI]; omega
+  exact dynFig8SimPkg_to_natCodecHolesRB_with_outMatch (Δ := fig8Delta ℓ w n q)
+    hWin.1 hWin.2 hLaw hPt hI idA idB R_def R_id hPair hPkg hxI3 hGen
+    fig8QinOf_hQin (fig8_hQMaxFit hWin hℓ hW) (fig8_htD ℓ w n) (fig8TS_ge_142 ℓ w n q)
+    (fig8_htS ℓ w n q q) ⟨hL1, hL2, hL3, fig8_hLayHB ℓ n⟩ (fig8_hWidth hWin hℓ hW)
+    (hΔFn hC1 hC2 hC3)
+
+private theorem ptLen_le_512 {Pt : Type} [BitCodec Pt]
+    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) :
+    ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512 :=
+  let ⟨_, hk, hlen⟩ := hPtF
+  fun pt => (hlen pt).le.trans hk
+
 /-- **`1 / 9` (`#40 dynFig8ChallSim`)**: closed `NatCodecHolesRB` + `outMatch` + `InvN`-free
 step/finish witnesses at `xS := fig8XSTight ℓ n q`. -/
 theorem dynChallSim_natCodecHolesRB_tight {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt]
@@ -864,32 +963,18 @@ theorem dynChallSim_natCodecHolesRB_tight {ℓ w n qep q : ℕ} {Pt : Type} [Bit
         compFitsW w (aEnc ℓ Pt) Ans R_re.handle
           (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))) ∧
       (∀ k s b, k ≤ q → Reach_dyn k s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) := by
-  intro hw0 R_dyn f J_re BR E_sess EC_re R_re cc Ans
-  obtain ⟨hPt512, hPt⟩ := ptBitsOf_spec hPtF
-  have hPtLe : ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512 := fun pt => (hPt pt).le.trans hPt512
-  let R_def := (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).fig8.challSim
-  let R_id := (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB
-    Dh encPt encT decT lam qep q).fig8.challSim
-  have hPair := dynSinglePair_challSim (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q
-  have hPkg := challSim_fig8SimPkg_tight hWin hℓ hW hLaw hPtLe C K idA idB Dh encPt encT decT lam
-  have hBDef := (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).2.1
-  have hSrcDef := compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW hBDef.1
-  obtain ⟨hL1, hL2, hL3⟩ := dynHLay3_of_srcNodes (K := K) (decT := decT) (n := n) hWin
-    (fig8QC C K Dh encPt encT decT lam w hw0 n q) (fig8QC_queryR32 hw0) R_def hSrcDef
-  have hCap8 : 8 ≤ fig8PhaseCostCap q := by unfold fig8PhaseCostCap; omega
-  have hCostId := fig8SimHCost_challSim hWin hW C K idA idB Dh encPt encT decT lam
-  obtain ⟨hC1, hC2, hC3⟩ := dynPureAuxInit_lifted_cost_le hw0 (K := K) (decT := decT) hPair
-    hCap8 hCostId
-  have hxI3 : 3 ≤ dynFig8XI ℓ q := by dsimp only [dynFig8XI, fig8XI]; omega
-  have hGen := dynFig8ChallSim_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT lam
-  exact dynFig8SimPkg_to_natCodecHolesRB_with_outMatch (Δ := fig8Delta ℓ w n q)
-    hWin.1 hWin.2 hLaw hPt (fig8SmWireBij ℓ Pt) idA idB R_def R_id hPair hPkg hxI3 hGen
-    fig8QinOf_hQin (fig8_hQMaxFit hWin hℓ hW) (fig8_htD ℓ w n) (fig8TS_ge_142 ℓ w n q)
-    (fig8_htS ℓ w n q q) ⟨hL1, hL2, hL3, fig8_hLayHB ℓ n⟩ (fig8_hWidth hWin hℓ hW)
-    (fig8_hΔ_tight hC1 hC2 hC3)
+        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) :=
+  dynSingle_natCodecHolesRB_of hWin hℓ hW hLaw hPtF (fig8SmWireBij ℓ Pt) idA idB _ _
+    (dynSinglePair_challSim (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q)
+    (challSim_fig8SimPkg_tight hWin hℓ hW hLaw (ptLen_le_512 hPtF) C K idA idB Dh encPt encT decT
+      lam)
+    (fig8QC_queryR32 (pos_of_ramWordWindow hWin))
+    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
+      (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
+        Dh encPt encT decT lam qep q).2.1.1)
+    (fig8SimHCost_challSim hWin hW C K idA idB Dh encPt encT decT lam)
+    (dynFig8ChallSim_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT lam)
+    fig8_hΔ_tight
 
 /-- **`2 / 9` (`#41 dynFig8PrivRedB i`)**: closed `NatCodecHolesRB` + `outMatch` + `InvN`-free
 step/finish witnesses at `xS := fig8XSTight ℓ n q`. -/
@@ -936,34 +1021,18 @@ theorem dynPrivRedB_natCodecHolesRB_tight {ℓ w n qep q : ℕ} {Pt : Type} [Bit
         compFitsW w (aEnc ℓ Pt) Ans R_re.handle
           (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))) ∧
       (∀ k s b, k ≤ q → Reach_dyn k s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) := by
-  intro hw0 R_dyn f J_re BR E_sess EC_re R_re cc Ans
-  obtain ⟨hPt512, hPt⟩ := ptBitsOf_spec hPtF
-  have hPtLe : ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512 := fun pt => (hPt pt).le.trans hPt512
-  let R_def := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).fig8.privRedB i)
-  let R_id := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB
-    Dh encPt encT decT lam qep q).fig8.privRedB i)
-  have hPair := dynSinglePair_privRedB (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam
-    qep q i
-  have hPkg := privRedB_fig8SimPkg_tight hWin hℓ hW hLaw hPtLe C K idA idB Dh encPt encT decT lam
-    i hi
-  have hBDef := (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).2.1
-  have hSrcDef := compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW (hBDef.2.1 i hi)
-  obtain ⟨hL1, hL2, hL3⟩ := dynHLay3_of_srcNodes (K := K) (decT := decT) (n := n) hWin
-    (fig8QC C K Dh encPt encT decT lam w hw0 n q) (fig8QC_queryR32 hw0) R_def hSrcDef
-  have hCap8 : 8 ≤ fig8PhaseCostCap q := by unfold fig8PhaseCostCap; omega
-  have hCostId := fig8SimHCost_privRedB hWin hW C K idA idB Dh encPt encT decT lam i hi
-  obtain ⟨hC1, hC2, hC3⟩ := dynPureAuxInit_lifted_cost_le hw0 (K := K) (decT := decT) hPair
-    hCap8 hCostId
-  have hxI3 : 3 ≤ dynFig8XI ℓ q := by dsimp only [dynFig8XI, fig8XI]; omega
-  have hGen := dynFig8PrivRedB_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT lam i
-  exact dynFig8SimPkg_to_natCodecHolesRB_with_outMatch (Δ := fig8Delta ℓ w n q)
-    hWin.1 hWin.2 hLaw hPt (fig8SmWireBij ℓ Pt) idA idB R_def R_id hPair hPkg hxI3 hGen
-    fig8QinOf_hQin (fig8_hQMaxFit hWin hℓ hW) (fig8_htD ℓ w n) (fig8TS_ge_142 ℓ w n q)
-    (fig8_htS ℓ w n q q) ⟨hL1, hL2, hL3, fig8_hLayHB ℓ n⟩ (fig8_hWidth hWin hℓ hW)
-    (fig8_hΔ_tight hC1 hC2 hC3)
+        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) :=
+  dynSingle_natCodecHolesRB_of hWin hℓ hW hLaw hPtF (fig8SmWireBij ℓ Pt) idA idB _ _
+    (dynSinglePair_privRedB (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q i)
+    (privRedB_fig8SimPkg_tight hWin hℓ hW hLaw (ptLen_le_512 hPtF) C K idA idB Dh encPt encT decT
+      lam i hi)
+    (fig8QC_queryR32 (pos_of_ramWordWindow hWin))
+    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
+      ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
+        Dh encPt encT decT lam qep q).2.1.2.1 i hi))
+    (fig8SimHCost_privRedB hWin hW C K idA idB Dh encPt encT decT lam i hi)
+    (dynFig8PrivRedB_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT lam i)
+    fig8_hΔ_tight
 
 /-- **`3 / 9` (`#42 dynFig8RedCKAAuth tL`)**: closed `NatCodecHolesRB` + `outMatch` + `InvN`-free
 step/finish witnesses at `xS := dynFig8XS ℓ n q`. -/
@@ -1010,35 +1079,19 @@ theorem dynRedCKAAuth_natCodecHolesRB {ℓ w n qep q : ℕ} {Pt : Type} [BitCode
         compFitsW w (aEnc ℓ Pt) Ans R_re.handle
           (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))) ∧
       (∀ k s b, k ≤ q → Reach_dyn k s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) := by
-  intro hw0 R_dyn f J_re BR E_sess EC_re R_re cc Ans
-  obtain ⟨hPt512, hPt⟩ := ptBitsOf_spec hPtF
-  have hPtLe : ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512 := fun pt => (hPt pt).le.trans hPt512
-  let R_def := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).fig8.redCKAAuth tL)
-  let R_id := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB
-    Dh encPt encT decT lam qep q).fig8.redCKAAuth tL)
-  have hPair := dynSinglePair_redCKAAuth (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam
-    qep q tL
-  have hPkg := redCKAAuth_fig8SimPkg hWin hℓ hW hLaw hPtLe C K idA idB Dh encPt encT decT lam
-    tL htL
-  have hBDef := (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).2.1
-  have hSrcDef := compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW (hBDef.2.2.1 tL htL)
-  obtain ⟨hL1, hL2, hL3⟩ := dynHLay3_of_srcNodes (K := K) (decT := decT) (n := n) hWin
-    (ckaQC C K Dh encPt encT decT lam w hw0) (ckaQC_queryR hw0 (by decide)) R_def hSrcDef
-  have hCap8 : 8 ≤ fig8PhaseCostCap q := by unfold fig8PhaseCostCap; omega
-  have hCostId := fig8SimHCost_redCKAAuth hWin hW C K idA idB Dh encPt encT decT lam tL htL
-  obtain ⟨hC1, hC2, hC3⟩ := dynPureAuxInit_lifted_cost_le hw0 (K := K) (decT := decT) hPair
-    hCap8 hCostId
-  have hxI3 : 3 ≤ dynFig8XI ℓ q := by dsimp only [dynFig8XI, fig8XI]; omega
-  have hGen := @dynFig8RedCKAAuth_gen_session ℓ w Pt _ ⟨0⟩ _ _ _ hWin hLaw hPtF hℓ
-    C K Dh encPt encT decT lam qep q tL
-  exact dynFig8SimPkg_to_natCodecHolesRB_with_outMatch (Δ := fig8Delta ℓ w n q)
-    hWin.1 hWin.2 hLaw hPt (ckaWireBij ℓ Pt) idA idB R_def R_id hPair hPkg hxI3 hGen
-    fig8QinOf_hQin (fig8_hQMaxFit hWin hℓ hW) (fig8_htD ℓ w n) (fig8TS_ge_142 ℓ w n q)
-    (fig8_htS ℓ w n q q) ⟨hL1, hL2, hL3, fig8_hLayHB ℓ n⟩ (fig8_hWidth hWin hℓ hW)
-    (fig8_hΔ hC1 hC2 hC3)
+        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) :=
+  dynSingle_natCodecHolesRB_of hWin hℓ hW hLaw hPtF (ckaWireBij ℓ Pt) idA idB _ _
+    (dynSinglePair_redCKAAuth (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q tL)
+    (redCKAAuth_fig8SimPkg hWin hℓ hW hLaw (ptLen_le_512 hPtF) C K idA idB Dh encPt encT decT lam
+      tL htL)
+    (ckaQC_queryR (pos_of_ramWordWindow hWin) (by decide))
+    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
+      ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
+        Dh encPt encT decT lam qep q).2.1.2.2.1 tL htL))
+    (fig8SimHCost_redCKAAuth hWin hW C K idA idB Dh encPt encT decT lam tL htL)
+    (@dynFig8RedCKAAuth_gen_session ℓ w Pt _ ⟨0⟩ _ _ _ hWin hLaw hPtF hℓ
+      C K Dh encPt encT decT lam qep q tL)
+    fig8_hΔ
 
 /-- **`4 / 9` (`#43 dynFig8RedCKAPriv tL i`)**: closed `NatCodecHolesRB` + `outMatch` + `InvN`-free
 step/finish witnesses at `xS := dynFig8XS ℓ n q`. -/
@@ -1086,36 +1139,19 @@ theorem dynRedCKAPriv_natCodecHolesRB {ℓ w n qep q : ℕ} {Pt : Type} [BitCode
         compFitsW w (aEnc ℓ Pt) Ans R_re.handle
           (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))) ∧
       (∀ k s b, k ≤ q → Reach_dyn k s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) := by
-  intro hw0 R_dyn f J_re BR E_sess EC_re R_re cc Ans
-  obtain ⟨hPt512, hPt⟩ := ptBitsOf_spec hPtF
-  have hPtLe : ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512 := fun pt => (hPt pt).le.trans hPt512
-  let R_def := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).fig8.redCKAPriv tL i)
-  let R_id := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB
-    Dh encPt encT decT lam qep q).fig8.redCKAPriv tL i)
-  have hPair := dynSinglePair_redCKAPriv (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam
-    qep q tL i
-  have hPkg := redCKAPriv_fig8SimPkg hWin hℓ hW hLaw hPtLe C K idA idB Dh encPt encT decT lam
-    i hi tL htL
-  have hBDef := (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).2.1
-  have hSrcDef := compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
-    (hBDef.2.2.2.2.2.1 i hi tL htL)
-  obtain ⟨hL1, hL2, hL3⟩ := dynHLay3_of_srcNodes (K := K) (decT := decT) (n := n) hWin
-    (ckaQC C K Dh encPt encT decT lam w hw0) (ckaQC_queryR hw0 (by decide)) R_def hSrcDef
-  have hCap8 : 8 ≤ fig8PhaseCostCap q := by unfold fig8PhaseCostCap; omega
-  have hCostId := fig8SimHCost_redCKAPriv hWin hW C K idA idB Dh encPt encT decT lam tL i hi htL
-  obtain ⟨hC1, hC2, hC3⟩ := dynPureAuxInit_lifted_cost_le hw0 (K := K) (decT := decT) hPair
-    hCap8 hCostId
-  have hxI3 : 3 ≤ dynFig8XI ℓ q := by dsimp only [dynFig8XI, fig8XI]; omega
-  have hGen := @dynFig8RedCKAPriv_gen_session ℓ w Pt _ ⟨0⟩ _ _ _ hWin hLaw hPtF hℓ
-    C K Dh encPt encT decT lam qep q tL i
-  exact dynFig8SimPkg_to_natCodecHolesRB_with_outMatch (Δ := fig8Delta ℓ w n q)
-    hWin.1 hWin.2 hLaw hPt (ckaWireBij ℓ Pt) idA idB R_def R_id hPair hPkg hxI3 hGen
-    fig8QinOf_hQin (fig8_hQMaxFit hWin hℓ hW) (fig8_htD ℓ w n) (fig8TS_ge_142 ℓ w n q)
-    (fig8_htS ℓ w n q q) ⟨hL1, hL2, hL3, fig8_hLayHB ℓ n⟩ (fig8_hWidth hWin hℓ hW)
-    (fig8_hΔ hC1 hC2 hC3)
+        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) :=
+  dynSingle_natCodecHolesRB_of hWin hℓ hW hLaw hPtF (ckaWireBij ℓ Pt) idA idB _ _
+    (dynSinglePair_redCKAPriv (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q tL i)
+    (redCKAPriv_fig8SimPkg hWin hℓ hW hLaw (ptLen_le_512 hPtF) C K idA idB Dh encPt encT decT lam
+      i hi tL htL)
+    (ckaQC_queryR (pos_of_ramWordWindow hWin) (by decide))
+    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
+      ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
+        Dh encPt encT decT lam qep q).2.1.2.2.2.2.2.1 i hi tL htL))
+    (fig8SimHCost_redCKAPriv hWin hW C K idA idB Dh encPt encT decT lam tL i hi htL)
+    (@dynFig8RedCKAPriv_gen_session ℓ w Pt _ ⟨0⟩ _ _ _ hWin hLaw hPtF hℓ
+      C K Dh encPt encT decT lam qep q tL i)
+    fig8_hΔ
 
 /-- **`5 / 9` (`#44 dynFig8RedCKAPrivU tL i`)**: closed `NatCodecHolesRB` + `outMatch` + `InvN`-free
 step/finish witnesses at `xS := dynFig8XS ℓ n q`. -/
@@ -1163,36 +1199,19 @@ theorem dynRedCKAPrivU_natCodecHolesRB {ℓ w n qep q : ℕ} {Pt : Type} [BitCod
         compFitsW w (aEnc ℓ Pt) Ans R_re.handle
           (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))) ∧
       (∀ k s b, k ≤ q → Reach_dyn k s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) := by
-  intro hw0 R_dyn f J_re BR E_sess EC_re R_re cc Ans
-  obtain ⟨hPt512, hPt⟩ := ptBitsOf_spec hPtF
-  have hPtLe : ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512 := fun pt => (hPt pt).le.trans hPt512
-  let R_def := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).fig8.redCKAPrivU tL i)
-  let R_id := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB
-    Dh encPt encT decT lam qep q).fig8.redCKAPrivU tL i)
-  have hPair := dynSinglePair_redCKAPrivU (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam
-    qep q tL i
-  have hPkg := redCKAPrivU_fig8SimPkg hWin hℓ hW hLaw hPtLe C K idA idB Dh encPt encT decT lam
-    i hi tL htL
-  have hBDef := (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).2.1
-  have hSrcDef := compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
-    (hBDef.2.2.2.2.2.2.1 i hi tL htL)
-  obtain ⟨hL1, hL2, hL3⟩ := dynHLay3_of_srcNodes (K := K) (decT := decT) (n := n) hWin
-    (ckaQC C K Dh encPt encT decT lam w hw0) (ckaQC_queryR hw0 (by decide)) R_def hSrcDef
-  have hCap8 : 8 ≤ fig8PhaseCostCap q := by unfold fig8PhaseCostCap; omega
-  have hCostId := fig8SimHCost_redCKAPrivU hWin hW C K idA idB Dh encPt encT decT lam tL i hi htL
-  obtain ⟨hC1, hC2, hC3⟩ := dynPureAuxInit_lifted_cost_le hw0 (K := K) (decT := decT) hPair
-    hCap8 hCostId
-  have hxI3 : 3 ≤ dynFig8XI ℓ q := by dsimp only [dynFig8XI, fig8XI]; omega
-  have hGen := @dynFig8RedCKAPrivU_gen_session ℓ w Pt _ ⟨0⟩ _ _ _ hWin hLaw hPtF hℓ
-    C K Dh encPt encT decT lam qep q tL i
-  exact dynFig8SimPkg_to_natCodecHolesRB_with_outMatch (Δ := fig8Delta ℓ w n q)
-    hWin.1 hWin.2 hLaw hPt (ckaWireBij ℓ Pt) idA idB R_def R_id hPair hPkg hxI3 hGen
-    fig8QinOf_hQin (fig8_hQMaxFit hWin hℓ hW) (fig8_htD ℓ w n) (fig8TS_ge_142 ℓ w n q)
-    (fig8_htS ℓ w n q q) ⟨hL1, hL2, hL3, fig8_hLayHB ℓ n⟩ (fig8_hWidth hWin hℓ hW)
-    (fig8_hΔ hC1 hC2 hC3)
+        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) :=
+  dynSingle_natCodecHolesRB_of hWin hℓ hW hLaw hPtF (ckaWireBij ℓ Pt) idA idB _ _
+    (dynSinglePair_redCKAPrivU (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q tL i)
+    (redCKAPrivU_fig8SimPkg hWin hℓ hW hLaw (ptLen_le_512 hPtF) C K idA idB Dh encPt encT decT lam
+      i hi tL htL)
+    (ckaQC_queryR (pos_of_ramWordWindow hWin) (by decide))
+    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
+      ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
+        Dh encPt encT decT lam qep q).2.1.2.2.2.2.2.2.1 i hi tL htL))
+    (fig8SimHCost_redCKAPrivU hWin hW C K idA idB Dh encPt encT decT lam tL i hi htL)
+    (@dynFig8RedCKAPrivU_gen_session ℓ w Pt _ ⟨0⟩ _ _ _ hWin hLaw hPtF hℓ
+      C K Dh encPt encT decT lam qep q tL i)
+    fig8_hΔ
 
 /-- **`6 / 9` (`#45 dynFig8RedPRNGAuth tL t`)**: closed `NatCodecHolesRB` + `outMatch` + `InvN`-free
 step/finish witnesses at `xS := dynFig8XS ℓ n q`. -/
@@ -1240,35 +1259,18 @@ theorem dynRedPRNGAuth_natCodecHolesRB {ℓ w n qep q : ℕ} {Pt : Type} [BitCod
         compFitsW w (aEnc ℓ Pt) Ans R_re.handle
           (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t') .nil))) ∧
       (∀ k s b, k ≤ q → Reach_dyn k s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) := by
-  intro hw0 R_dyn f J_re BR E_sess EC_re R_re cc Ans
-  obtain ⟨hPt512, hPt⟩ := ptBitsOf_spec hPtF
-  have hPtLe : ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512 := fun pt => (hPt pt).le.trans hPt512
-  let R_def := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).fig8.redPRNGAuth tL t)
-  let R_id := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB
-    Dh encPt encT decT lam qep q).fig8.redPRNGAuth tL t)
-  have hPair := dynSinglePair_redPRNGAuth (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam
-    qep q tL t
-  have hPkg := clamped_redPRNGAuth_fig8SimPkg hWin hℓ hW hLaw hPtLe C K idA idB Dh encPt encT
-    decT lam tL htL t ht
-  have hBDef := (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).2.1
-  have hSrcDef := compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW (hBDef.2.2.2.1 tL htL t ht)
-  obtain ⟨hL1, hL2, hL3⟩ := dynHLay3_of_srcNodes (K := K) (decT := decT) (n := n) hWin
-    (prngQC C K Dh encPt encT decT lam w hw0) (prngQC_queryR hw0 (by decide)) R_def hSrcDef
-  have hCap8 : 8 ≤ fig8PhaseCostCap q := by unfold fig8PhaseCostCap; omega
-  have hCostId := fig8SimHCost_redPRNGAuth hWin hW C K idA idB Dh encPt encT decT lam tL htL t ht
-  obtain ⟨hC1, hC2, hC3⟩ := dynPureAuxInit_lifted_cost_le hw0 (K := K) (decT := decT) hPair
-    hCap8 hCostId
-  have hxI3 : 3 ≤ dynFig8XI ℓ q := by dsimp only [dynFig8XI, fig8XI]; omega
-  have hGen := dynFig8RedPRNGAuth_gen_session hWin hLaw hPtF hℓ C K Dh encPt encT decT lam qep q
-    tL t
-  exact dynFig8SimPkg_to_natCodecHolesRB_with_outMatch (Δ := fig8Delta ℓ w n q)
-    hWin.1 hWin.2 hLaw hPt (prngWireBij ℓ Pt) idA idB R_def R_id hPair hPkg hxI3 hGen
-    fig8QinOf_hQin (fig8_hQMaxFit hWin hℓ hW) (fig8_htD ℓ w n) (fig8TS_ge_142 ℓ w n q)
-    (fig8_htS ℓ w n q q) ⟨hL1, hL2, hL3, fig8_hLayHB ℓ n⟩ (fig8_hWidth hWin hℓ hW)
-    (fig8_hΔ hC1 hC2 hC3)
+        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) :=
+  dynSingle_natCodecHolesRB_of hWin hℓ hW hLaw hPtF (prngWireBij ℓ Pt) idA idB _ _
+    (dynSinglePair_redPRNGAuth (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q tL t)
+    (clamped_redPRNGAuth_fig8SimPkg hWin hℓ hW hLaw (ptLen_le_512 hPtF) C K idA idB Dh encPt encT
+      decT lam tL htL t ht)
+    (prngQC_queryR (pos_of_ramWordWindow hWin) (by decide))
+    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
+      ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
+        Dh encPt encT decT lam qep q).2.1.2.2.2.1 tL htL t ht))
+    (fig8SimHCost_redPRNGAuth hWin hW C K idA idB Dh encPt encT decT lam tL htL t ht)
+    (dynFig8RedPRNGAuth_gen_session hWin hLaw hPtF hℓ C K Dh encPt encT decT lam qep q tL t)
+    fig8_hΔ
 
 /-- **`7 / 9` (`#46 dynFig8RedPRNGPriv tL i`)**: closed `NatCodecHolesRB` + `outMatch` + `InvN`-free
 step/finish witnesses at `xS := dynFig8XS ℓ n q`. -/
@@ -1316,36 +1318,18 @@ theorem dynRedPRNGPriv_natCodecHolesRB {ℓ w n qep q : ℕ} {Pt : Type} [BitCod
         compFitsW w (aEnc ℓ Pt) Ans R_re.handle
           (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))) ∧
       (∀ k s b, k ≤ q → Reach_dyn k s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) := by
-  intro hw0 R_dyn f J_re BR E_sess EC_re R_re cc Ans
-  obtain ⟨hPt512, hPt⟩ := ptBitsOf_spec hPtF
-  have hPtLe : ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512 := fun pt => (hPt pt).le.trans hPt512
-  let R_def := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).fig8.redPRNGPriv tL i)
-  let R_id := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB
-    Dh encPt encT decT lam qep q).fig8.redPRNGPriv tL i)
-  have hPair := dynSinglePair_redPRNGPriv (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam
-    qep q tL i
-  have hPkg := clamped_redPRNGPriv_fig8SimPkg hWin hℓ hW hLaw hPtLe C K idA idB Dh encPt encT
-    decT lam i hi tL htL
-  have hBDef := (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).2.1
-  have hSrcDef := compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
-    (hBDef.2.2.2.2.2.2.2.1 i hi tL htL)
-  obtain ⟨hL1, hL2, hL3⟩ := dynHLay3_of_srcNodes (K := K) (decT := decT) (n := n) hWin
-    (prngQC C K Dh encPt encT decT lam w hw0) (prngQC_queryR hw0 (by decide)) R_def hSrcDef
-  have hCap8 : 8 ≤ fig8PhaseCostCap q := by unfold fig8PhaseCostCap; omega
-  have hCostId := fig8SimHCost_redPRNGPriv hWin hW C K idA idB Dh encPt encT decT lam tL i hi htL
-  obtain ⟨hC1, hC2, hC3⟩ := dynPureAuxInit_lifted_cost_le hw0 (K := K) (decT := decT) hPair
-    hCap8 hCostId
-  have hxI3 : 3 ≤ dynFig8XI ℓ q := by dsimp only [dynFig8XI, fig8XI]; omega
-  have hGen := dynFig8RedPRNGPriv_gen_session hWin hLaw hPtF hℓ C K Dh encPt encT decT lam qep q
-    tL i
-  exact dynFig8SimPkg_to_natCodecHolesRB_with_outMatch (Δ := fig8Delta ℓ w n q)
-    hWin.1 hWin.2 hLaw hPt (prngWireBij ℓ Pt) idA idB R_def R_id hPair hPkg hxI3 hGen
-    fig8QinOf_hQin (fig8_hQMaxFit hWin hℓ hW) (fig8_htD ℓ w n) (fig8TS_ge_142 ℓ w n q)
-    (fig8_htS ℓ w n q q) ⟨hL1, hL2, hL3, fig8_hLayHB ℓ n⟩ (fig8_hWidth hWin hℓ hW)
-    (fig8_hΔ hC1 hC2 hC3)
+        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) :=
+  dynSingle_natCodecHolesRB_of hWin hℓ hW hLaw hPtF (prngWireBij ℓ Pt) idA idB _ _
+    (dynSinglePair_redPRNGPriv (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q tL i)
+    (clamped_redPRNGPriv_fig8SimPkg hWin hℓ hW hLaw (ptLen_le_512 hPtF) C K idA idB Dh encPt encT
+      decT lam i hi tL htL)
+    (prngQC_queryR (pos_of_ramWordWindow hWin) (by decide))
+    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
+      ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
+        Dh encPt encT decT lam qep q).2.1.2.2.2.2.2.2.2.1 i hi tL htL))
+    (fig8SimHCost_redPRNGPriv hWin hW C K idA idB Dh encPt encT decT lam tL i hi htL)
+    (dynFig8RedPRNGPriv_gen_session hWin hLaw hPtF hℓ C K Dh encPt encT decT lam qep q tL i)
+    fig8_hΔ
 
 /-- **`8 / 9` (`#48 dynFig8RedFSPriv i`)**: closed `NatCodecHolesRB` + `outMatch` + `InvN`-free
 step/finish witnesses at `xS := dynFig8XS ℓ n q`. -/
@@ -1392,34 +1376,17 @@ theorem dynRedFSPriv_natCodecHolesRB {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec
         compFitsW w (aEnc ℓ Pt) Ans R_re.handle
           (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))) ∧
       (∀ k s b, k ≤ q → Reach_dyn k s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) := by
-  intro hw0 R_dyn f J_re BR E_sess EC_re R_re cc Ans
-  obtain ⟨_, hPt⟩ := ptBitsOf_spec hPtF
-  let R_def := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).fig8.redFSPriv i)
-  let R_id := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB
-    Dh encPt encT decT lam qep q).fig8.redFSPriv i)
-  have hPair := dynSinglePair_redFSPriv (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam
-    qep q i
-  have hPkg := redFSPriv_fig8SimPkg hWin hLaw hPtF C K idA idB Dh encPt encT decT lam qep q
-    hℓ hq32 hW i hi
-  have hBDef := (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).2.1
-  have hSrcDef := compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
-    (hBDef.2.2.2.2.2.2.2.2.1 i hi)
-  obtain ⟨hL1, hL2, hL3⟩ := dynHLay3_of_srcNodes (K := K) (decT := decT) (n := n) hWin
-    (fsQC C K Dh encPt encT decT lam w hw0 n q) (fsQC_queryR32 hw0) R_def hSrcDef
-  have hCap8 : 8 ≤ fig8PhaseCostCap q := by unfold fig8PhaseCostCap; omega
-  have hCostId := fig8SimHCost_redFSPriv hWin hW C K idA idB Dh encPt encT decT lam i hi
-  obtain ⟨hC1, hC2, hC3⟩ := dynPureAuxInit_lifted_cost_le hw0 (K := K) (decT := decT) hPair
-    hCap8 hCostId
-  have hxI3 : 3 ≤ dynFig8XI ℓ q := by dsimp only [dynFig8XI, fig8XI]; omega
-  have hGen := dynFig8RedFSPriv_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT lam i
-  exact dynFig8SimPkg_to_natCodecHolesRB_with_outMatch (Δ := fig8Delta ℓ w n q)
-    hWin.1 hWin.2 hLaw hPt (fsaeadHeaderWireBij ℓ Pt) idA idB R_def R_id hPair hPkg hxI3 hGen
-    fig8QinOf_hQin (fig8_hQMaxFit hWin hℓ hW) (fig8_htD ℓ w n) (fig8TS_ge_142 ℓ w n q)
-    (fig8_htS ℓ w n q q) ⟨hL1, hL2, hL3, fig8_hLayHB ℓ n⟩ (fig8_hWidth hWin hℓ hW)
-    (fig8_hΔ hC1 hC2 hC3)
+        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) :=
+  dynSingle_natCodecHolesRB_of hWin hℓ hW hLaw hPtF (fsaeadHeaderWireBij ℓ Pt) idA idB _ _
+    (dynSinglePair_redFSPriv (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q i)
+    (redFSPriv_fig8SimPkg hWin hLaw hPtF C K idA idB Dh encPt encT decT lam qep q hℓ hq32 hW i hi)
+    (fsQC_queryR32 (pos_of_ramWordWindow hWin))
+    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
+      ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
+        Dh encPt encT decT lam qep q).2.1.2.2.2.2.2.2.2.2.1 i hi))
+    (fig8SimHCost_redFSPriv hWin hW C K idA idB Dh encPt encT decT lam i hi)
+    (dynFig8RedFSPriv_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT lam i)
+    fig8_hΔ
 
 /-- **`9 / 9` (`#49 dynFig8RedFSPrivCoin i`)**: closed `NatCodecHolesRB` + `outMatch` + `InvN`-free
 step/finish witnesses at `xS := dynFig8XS ℓ n q`. -/
@@ -1466,35 +1433,17 @@ theorem dynRedFSPrivCoin_natCodecHolesRB {ℓ w n qep q : ℕ} {Pt : Type} [BitC
         compFitsW w (aEnc ℓ Pt) Ans R_re.handle
           (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))) ∧
       (∀ k s b, k ≤ q → Reach_dyn k s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) := by
-  intro hw0 R_dyn f J_re BR E_sess EC_re R_re cc Ans
-  obtain ⟨hPt512, hPt⟩ := ptBitsOf_spec hPtF
-  have hPtLe : ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512 := fun pt => (hPt pt).le.trans hPt512
-  let R_def := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).fig8.redFSPrivCoin i)
-  let R_id := ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB
-    Dh encPt encT decT lam qep q).fig8.redFSPrivCoin i)
-  have hPair := dynSinglePair_redFSPrivCoin (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam
-    qep q i
-  have hPkg := redFSPrivCoin_fig8SimPkg hWin hℓ hq32 hW hLaw hPtLe C K idA idB Dh encPt encT
-    decT lam i hi
-  have hBDef := (v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
-    Dh encPt encT decT lam qep q).2.1
-  have hSrcDef := compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
-    (hBDef.2.2.2.2.2.2.2.2.2.1 i hi)
-  obtain ⟨hL1, hL2, hL3⟩ := dynHLay3_of_srcNodes (K := K) (decT := decT) (n := n) hWin
-    (fsQC C K Dh encPt encT decT lam w hw0 n q) (fsQC_queryR32 hw0) R_def hSrcDef
-  have hCap8 : 8 ≤ fig8PhaseCostCap q := by unfold fig8PhaseCostCap; omega
-  have hCostId := fig8SimHCost_redFSPrivCoin hWin hW C K idA idB Dh encPt encT decT lam i hi
-  obtain ⟨hC1, hC2, hC3⟩ := dynPureAuxInit_lifted_cost_le hw0 (K := K) (decT := decT) hPair
-    hCap8 hCostId
-  have hxI3 : 3 ≤ dynFig8XI ℓ q := by dsimp only [dynFig8XI, fig8XI]; omega
-  have hGen := dynFig8RedFSPrivCoin_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT
-    lam i
-  exact dynFig8SimPkg_to_natCodecHolesRB_with_outMatch (Δ := fig8Delta ℓ w n q)
-    hWin.1 hWin.2 hLaw hPt (fsaeadHeaderWireBij ℓ Pt) idA idB R_def R_id hPair hPkg hxI3 hGen
-    fig8QinOf_hQin (fig8_hQMaxFit hWin hℓ hW) (fig8_htD ℓ w n) (fig8TS_ge_142 ℓ w n q)
-    (fig8_htS ℓ w n q q) ⟨hL1, hL2, hL3, fig8_hLayHB ℓ n⟩ (fig8_hWidth hWin hℓ hW)
-    (fig8_hΔ hC1 hC2 hC3)
+        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) :=
+  dynSingle_natCodecHolesRB_of hWin hℓ hW hLaw hPtF (fsaeadHeaderWireBij ℓ Pt) idA idB _ _
+    (dynSinglePair_redFSPrivCoin (Pt := Pt) (ℓ := ℓ) C K idA idB Dh encPt encT decT lam qep q i)
+    (redFSPrivCoin_fig8SimPkg hWin hℓ hq32 hW hLaw (ptLen_le_512 hPtF) C K idA idB Dh encPt encT
+      decT lam i hi)
+    (fsQC_queryR32 (pos_of_ramWordWindow hWin))
+    (compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
+      ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey
+        Dh encPt encT decT lam qep q).2.1.2.2.2.2.2.2.2.2.2.1 i hi))
+    (fig8SimHCost_redFSPrivCoin hWin hW C K idA idB Dh encPt encT decT lam i hi)
+    (dynFig8RedFSPrivCoin_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT lam i)
+    fig8_hΔ
 
 end Computational.Proofs.WordRAM.Session.Fig8DynSingleHoles

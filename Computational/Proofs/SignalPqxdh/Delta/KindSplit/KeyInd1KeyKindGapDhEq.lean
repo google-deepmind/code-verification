@@ -17,6 +17,7 @@ public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindPro
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKSimBase -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhKSimBase
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhKSimA
+import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindEqBase
 
 public section
 
@@ -39,8 +40,7 @@ open SignalPqxdh (Setup QueryBudget BoundedAdv KeyIndAdversary Primitives Bytes
 open SignalPqxdh.Costed (PB pqAtomicSig pqAtomicOps pqKeyIndCodec pqSigAndDdhIface)
 open SignalPqxdh.Security (gdhQueryBudget gdhPrimQueryBudget KeyIndCostedReductionFamily)
 open ReductionDsl (Ty CostedReduction)
-open Computational.Proofs.ReductionDsl.StepSim (ForgetSim isGamePred instDecidablePredIsGamePred
-  isQueryBoundP_min)
+open Computational.Proofs.ReductionDsl.StepSim (ForgetSim isGamePred instDecidablePredIsGamePred)
 open Proofs.SignalPqxdh.Security.PqxdhDelta (KI1KeyActiveG3BoundStmt)
 open Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs
   (fgKeyInd1KeyGapDhActiveAtomicProg pqxdhKeyInd1KeyActiveCostedSims)
@@ -53,59 +53,14 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapD
 
 namespace Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindGapDhEq
 
-private theorem isQueryBoundP_of_imp {ι₀ : Type} {spec : OracleSpec ι₀} {α : Type}
-    {oa : OracleComp spec α} {p p₀ : ι₀ → Prop}
-    [DecidablePred p] [DecidablePred p₀]
-    (himp : ∀ q, p q → p₀ q) {m : Nat}
-    (h₀ : oa.IsQueryBoundP p₀ m) :
-    oa.IsQueryBoundP p m := by
-  induction oa using OracleComp.inductionOn generalizing m with
-  | pure x => exact isQueryBoundP_pure p x m
-  | query_bind t mx ih =>
-    rw [isQueryBoundP_query_bind_iff] at h₀ ⊢
-    refine ⟨?_, fun u => ?_⟩
-    · by_cases hp : p t
-      · exact Or.inr (h₀.1.resolve_left (not_not.mpr (himp t hp)))
-      · exact Or.inl hp
-    · refine (ih u (h₀.2 u)).mono ?_
-      by_cases hp : p t
-      · have hp₀ : p₀ t := himp t hp
-        simp only [hp, hp₀, ite_true]
-        exact Nat.le_refl _
-      · simp only [hp, ite_false]
-        split <;> omega
-
 /-- Converts `BoundedAdv (KeyIndAdversary S) b` into the 3-slot `IsQueryBoundP` hypotheses for `keyIndSimPred`. -/
 theorem boundedAdv_isQueryBoundP_keyInd (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (KeyIndAdversary S) b) :
     ∀ (_ : Unit) (j : Fin 3),
       A.1.run.IsQueryBoundP
         (isGamePred (G := keyIndSpec S) (keyIndSimPred S j))
-        (keyIndSimBounds b j) := by
-  intro _ j
-  obtain ⟨hRo, _, _, hTot, hOn⟩ := A.2
-  have hTotSub : ∀ (p : KeyIndQuery S → Prop) [DecidablePred p],
-      A.1.run.IsQueryBoundP (isGamePred (G := keyIndSpec S) p) b.q_total := by
-    intro p _
-    refine isQueryBoundP_of_imp (fun q hq => ?_) hTot
-    cases q with
-    | inl _ => exact False.elim hq
-    | inr _ => rfl
-  match j with
-  | ⟨0, _⟩ =>
-    refine isQueryBoundP_min ?_ (hTotSub (keyIndSimPred S ⟨0, by omega⟩))
-    refine isQueryBoundP_of_imp (fun q hq => ?_) hOn
-    cases q with
-    | inl _ => exact False.elim hq
-    | inr t => exact hq
-  | ⟨1, _⟩ =>
-    refine isQueryBoundP_min ?_ (hTotSub (keyIndSimPred S ⟨1, by omega⟩))
-    refine isQueryBoundP_of_imp (fun q hq => ?_) hRo
-    cases q with
-    | inl _ => exact False.elim hq
-    | inr t => exact hq
-  | ⟨2, _⟩ =>
-    exact hTotSub (keyIndSimPred S ⟨2, by omega⟩)
+        (keyIndSimBounds b j) :=
+  Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindEqBase.boundedAdv_isQueryBoundP_keyInd S b A
 
 theorem fgKeyInd1KeyGapDhKindAtomicProg_eval_eq_of_forgetSim
     (S : Setup) (b : QueryBudget)

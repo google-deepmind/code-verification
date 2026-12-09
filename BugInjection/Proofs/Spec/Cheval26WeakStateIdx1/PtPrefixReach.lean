@@ -50,45 +50,7 @@ theorem ptAvoidFull_sign {sk n m : DY.Bytes} (hsk : PtAvoidFull i r S g ms b sk)
 theorem ptAvoidFull_encodeEC {pk : DY.Bytes} (hpk : PtAvoidFull i r S g ms b pk) : PtAvoidFull i r S g ms b (DY.Libsignal.PQXDH.encodeEC pk) := ptAvoidFull_concat (ptAvoidFull_lit _) hpk
 theorem ptAvoidFull_encodeKEM {pk : DY.Bytes} (hpk : PtAvoidFull i r S g ms b pk) : PtAvoidFull i r S g ms b (DY.Libsignal.PQXDH.encodeKEM pk) := ptAvoidFull_concat (ptAvoidFull_lit _) hpk
 theorem ptAvoidFull_kemEncap_fst_elim {c : DY.PQKem.Encap.SubF DY.Bytes} (h : PtAvoidFull i r S g ms b c.pack) : PtAvoidFull i r S g ms b c.pk ∧ PtAvoidFull i r S g ms b c.entropy := memoOK_kemEncap_fst_elim h
-theorem ptAvoidFull_kemEncap_fst_compI0 {pk e : DY.Bytes} (hb : b.length < 32) (hpk : PtAvoidFull compI0 r S g ms b pk) (he : PtAvoidFull compI0 r S g ms b e) : PtAvoidFull compI0 r S g ms b (DY.PQKem.kemEncap pk e).1 := by
-  intro x hx hnpt hinj hnk; unfold gamma' at hx
-  rw [show (DY.PQKem.kemEncap pk e).1 = ({ pk := pk, entropy := e } : DY.PQKem.Encap.SubF DY.Bytes).pack from rfl,
-      DY.Bytes.rec_eq (gKemEncap compI0) (gAll compI0 S g)] at hx
-  dsimp only [gKemEncap, concretizeKemEncap] at hx; split_ifs at hx
-  · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append, bytes_rec_gAll] at hx
-    rcases hx with rfl | hxpk | hxe
-    · intro heq; have hlen := congrArg List.length heq
-      change (((compI0 DY.Libsignal.PQXDH.Refinement.kyberEncapsSymbol [_, _]).getD []).take 1568).length = b.length at hlen; rw [compI0_kyberEncaps, Option.getD_some, compKyberEncaps_take_length] at hlen; omega
-    · exact hpk x hxpk hnpt hinj hnk
-    · exact he x hxe hnpt hinj hnk
-  · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append, bytes_rec_gAll] at hx
-    exact hx.elim (fun h => hpk x h hnpt hinj hnk) (fun h => he x h hnpt hinj hnk)
-theorem ptAvoidFull_kemEncap_snd_compI0 {pk e : DY.Bytes} (hb : b.length < 32) (hpk : PtAvoidFull compI0 r S g ms b pk) (he : PtAvoidFull compI0 r S g ms b e) : PtAvoidFull compI0 r S g ms b (DY.PQKem.kemEncap pk e).2 := by
-  intro x hx hnpt hinj hnk; unfold gamma' at hx
-  rw [show (DY.PQKem.kemEncap pk e).2 = ({ pk := pk, entropy := e } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack from rfl,
-      DY.Bytes.rec_eq (gKemSS compI0 S) (gAll compI0 S g)] at hx
-  dsimp only [gKemSS, concretizeKemSS] at hx; split_ifs at hx
-  · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append, bytes_rec_gAll] at hx
-    rcases hx with rfl | hxpk | hxe
-    · intro heq; have hlen := congrArg List.length heq
-      change (((compI0 DY.Libsignal.PQXDH.Refinement.kyberEncapsSymbol [_, _]).getD []).drop 1568).length = b.length at hlen; rw [compI0_kyberEncaps, Option.getD_some, compKyberEncaps_drop_length] at hlen; omega
-    · exact hpk x hxpk hnpt hinj hnk
-    · exact he x hxe hnpt hinj hnk
-  · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append, bytes_rec_gAll] at hx
-    exact hx.elim (fun h => hpk x h hnpt hinj hnk) (fun h => he x h hnpt hinj hnk)
 theorem ptAvoidFull_x25519Key {pk : DY.Bytes} (h : PtAvoidFull i r S g ms b pk) : PtAvoidFull i r S g ms b (DY.X25519.x25519Key pk) := memoOK_x25519Key h
-theorem ptAvoidFull_dh_pack_compI0 {pk sk : DY.Bytes} (hb : b.length < 32) (hpk : PtAvoidFull compI0 r S g ms b pk) (hsk : PtAvoidFull compI0 r S g ms b sk) : PtAvoidFull compI0 r S g ms b (({ pk := pk, sk := sk } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) := by
-  intro x hx hnpt hinj hnk; unfold gamma' at hx; rw [DY.Bytes.rec_eq (gDh compI0) (gAll compI0 S g)] at hx; simp only [gDh, concretizeDh, node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append, bytes_rec_gAll] at hx
-  rcases hx with rfl | hxpk | hxsk
-  · intro heq; have hlen : (compLookupDh (clamp (gamma' compI0 S g sk).val) (gamma' compI0 S g pk).val).length = 32 := compLookupDh_length _ _
-    change compLookupDh (clamp (gamma' compI0 S g sk).val) (gamma' compI0 S g pk).val = b at heq; rw [heq] at hlen; omega
-  · exact hpk x hxpk hnpt hinj hnk
-  · exact hsk x hxsk hnpt hinj hnk
-theorem ptAvoidFull_dh_compI0 {pk sk : DY.Bytes} (hb : b.length < 32) (hpk : PtAvoidFull compI0 r S g ms b pk) (hsk : PtAvoidFull compI0 r S g ms b sk) : PtAvoidFull compI0 r S g ms b (DY.DiffieHellman.dh pk sk) := by
-  have hv := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF pk; simp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh]; split
-  · rename_i sk2 heq; rw [heq] at hv; simp only at hv; subst hv
-    split <;> [exact ptAvoidFull_dh_pack_compI0 hb hpk hsk; exact ptAvoidFull_dh_pack_compI0 hb (ptAvoidFull_dhPk_compI0 hb hsk) (memoOK_dhPk_elim hpk)]
-  · exact ptAvoidFull_dh_pack_compI0 hb hpk hsk
 theorem ptAvoidFull_pqxdhIkm {dh1 dh2 dh3 : DY.Bytes} {dh4 : Option DY.Bytes} {ss : DY.Bytes} (h1 : PtAvoidFull i r S g ms b dh1) (h2 : PtAvoidFull i r S g ms b dh2) (h3 : PtAvoidFull i r S g ms b dh3) (h4 : ∀ d, dh4 = some d → PtAvoidFull i r S g ms b d) (hss : PtAvoidFull i r S g ms b ss) : PtAvoidFull i r S g ms b (DY.Libsignal.PQXDH.pqxdhIkm dh1 dh2 dh3 dh4 ss) := by
   unfold DY.Libsignal.PQXDH.pqxdhIkm
   refine ptAvoidFull_concat (ptAvoidFull_lit _) (ptAvoidFull_concat h1 (ptAvoidFull_concat h2 (ptAvoidFull_concat h3 ?_)))
@@ -158,9 +120,6 @@ theorem aesSafe_of_len {b x : HwBytes} (hb : b.length ≤ 6) (h6 : 6 < x.length)
 theorem aesSafe_compAesPt1 {b : HwBytes} (hb : b = ptAt 38 ∨ b = ptAt 78) : AesSafe b compAesPt1 := ⟨compAesPt1_ne_pt38_pt78 hb, fun k iv => compAesPerm_compAesPt1_ne k iv hb⟩
 def RunRandSafe (g : Ghost) (b : HwBytes) (tr : ExecTrace) : Prop := ∀ j n : Nat, RandAt tr j n → n ≠ 0 → AesSafe b (g.σ j n)
 theorem ptAvoidFull_randTerm_of_aesSafe {i : ExternInterpretation} {r : Records} {S : Sem} {g : Ghost} {ms : List Move} {b : HwBytes} {j n : Nat} (h : n ≠ 0 → AesSafe b (g.σ j n)) : PtAvoidFull i r S g ms b (randTerm j n) := by by_cases hn : n = 0 <;> [exact ptAvoidFull_randTerm_ne (.inl hn); exact ptAvoidFull_randTerm_ne (.inr (h hn).1)]
-theorem ptAvoidFull_symEnc_randTerm_of_aesSafe {r : Records} {S : Sem} {g : Ghost} {ms : List Move} {b : HwBytes} {key iv : DY.Bytes} {j n : Nat} (hn : n ≠ 0) (hsafe : AesSafe b (g.σ j n)) (hk : PtAvoidFull compI0 r S g ms b key) (hiv : PtAvoidFull compI0 r S g ms b iv) : PtAvoidFull compI0 r S g ms b (DY.SymEnc.symEnc key iv (randTerm j n)) := by
-  refine ptAvoidFull_symEnc_compI0_of_perm_ne ?_ hk hiv (ptAvoidFull_randTerm_of_aesSafe fun _ => hsafe)
-  rw [gamma_randTerm_eq_σ j n hn]; exact hsafe.2
 def TRStGood (i : ExternInterpretation) (r : Records) (S : Sem) (g : Ghost) (ms : List Move) (b : HwBytes) (st : DY.Libsignal.TripleRatchet.TRState) : Prop := PtAvoidFull i r S g ms b st.myIk ∧ PtAvoidFull i r S g ms b st.peerIk ∧ PtAvoidFull i r S g ms b st.rk ∧ PtAvoidFull i r S g ms b st.dhs ∧ PtAvoidFull i r S g ms b st.cks ∧ PtAvoidFull i r S g ms b st.sid ∧ PtAvoidFull i r S g ms b st.spqr ∧ (∀ d ∈ st.recv, PtAvoidFull i r S g ms b d.ratchetKey ∧ PtAvoidFull i r S g ms b d.chainKey)
 theorem mem_memo_concatPrefixes_of_mem_left {i : ExternInterpretation} {S : Sem} {g : Ghost} {x : DY.Bytes × DY.Bytes × HwBytes} :
     ∀ {ps : List DY.Bytes} {s p : DY.Bytes}, p ∈ ps → x ∈ (gamma' i S g p).memo → x ∈ (gamma' i S g (Comparse.concatPrefixes ps s)).memo
@@ -216,7 +175,6 @@ theorem mem_storedStates_of_storedAt {r : Records} {tr : ExecTrace} (hsle : setu
   refine mem_storedStates_iff.mpr ⟨j, ?_, hlt, hat⟩
   by_contra h; have hj : j < (setupTrace r).length := by omega
   have heq := at?_eq_of_le_of_lt (E := TRStEntry) hsle hj hlt; rw [hat, noTRState_setupTrace r j] at heq; cases heq
-theorem setupTrace_le_runTrace' (r : Records) (ms : List Move) : setupTrace r ≤ runTraceMoves r ms := by rw [Symbolic.Swarm.CREF.xpl_runTrace_eq]; exact Symbolic.Swarm.CREF.runMoves_le ms (setupTrace r)
 def RunPQSecretsGood (i : ExternInterpretation) (r : Records) (S : Sem) (g : Ghost) (ms : List Move) (b : HwBytes) (tr : ExecTrace) : Prop := ∀ (p : Participant) (st : DY.Libsignal.PQXDH.PQXDHState) (j : Nat), PQXDHStoredAt tr p st j → PtAvoidFull i r S g ms b st.sk
 theorem runPQSecretsGood_of_no_setup {i : ExternInterpretation} {r : Records} {S : Sem} {g : Ghost} {ms : List Move} {b : HwBytes} (hcompat : Compat i r S g) (hwf : RecordsWF r) (hb : b.length < 32) (hmr : ModelRun r ms) : RunPQSecretsGood i r S g ms b (runTraceMoves r ms) := by
   have hinv := PtPrefixInv35.storedSecrets_inv_of_no_setup hwf hmr.2.1 hmr.2.2.1.1
@@ -293,7 +251,6 @@ theorem stepOK_exposeSkipped_of_run {i : ExternInterpretation} {r : Records} {S 
   rw [run_bind_snd,
     (Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.getEntry_run_eq (DY.ProtocolEvent.ExecEntryT DY.Libsignal.TripleRatchet.TREvent) inp trPre).1,
     (Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.getEntry_run_eq (DY.ProtocolEvent.ExecEntryT DY.Libsignal.TripleRatchet.TREvent) inp trPre).2]
-  try dsimp only
   rcases he : (trPre.at? inp : Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.TripleRatchet.TREvent)) with _ | ⟨⟨ev⟩⟩
   · exact hg
   · cases ev with
@@ -307,7 +264,6 @@ theorem run_guardOnTrace_bind_of_false {α : Type} (p : ExecTrace → Bool) {f :
   rw [run_bind_snd,
     (Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.requireTracePredicate_run_eq p tr).1,
     (Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.requireTracePredicate_run_eq p tr).2]
-  try dsimp only
   rw [ite_eq_right_iff.mpr fun h => absurd h (by rw [hp]; decide)]
 theorem stepOK_invertDH_of_run {i : ExternInterpretation} {r : Records} {S : Sem} {g : Ghost} {ms : List Move} {b : HwBytes} (hnb : ¬ (runTraceMoves r ms).EventLogged DY.Libsignal.PQXDH.PQXDHEvent.BrokenDH) : StepOK i r S g ms b 21 := by
   rintro trPre ⟨⟨k, hk'⟩, inp⟩ rfl _ _ hle hg
@@ -379,5 +335,7 @@ theorem noSKS_encNextTr {tr₂ : ExecTrace} (h : NoSKS tr₂) (me : DY.Participa
   exact noSKS_append_other (noSKS_append_other (noSKS_append_tr (noSKS_append_tr (noSKS_append_other
     (noSKS_append_other (noSKS_append_other h _ rfl) _ rfl) _ rfl) _ (fun _ _ _ _ _ _ h => by cases h))
     _ (fun _ _ _ _ _ _ h => by cases h)) _ rfl) _ rfl
+theorem setupTrace_le_runTrace' (r : Records) (ms : List Move) : setupTrace r ≤ runTraceMoves r ms := by
+  rw [Symbolic.Swarm.CREF.xpl_runTrace_eq]; exact Symbolic.Swarm.CREF.runMoves_le ms (setupTrace r)
 theorem runSkippedGood_of_noSKS {i : ExternInterpretation} {r : Records} {S : Sem} {g : Ghost} {ms : List Move} {b : HwBytes} (h : NoSKS (runTraceMoves r ms)) : RunSkippedGood i r S g ms b (runTraceMoves r ms) := fun s pk n seed rIdx src j hj => absurd hj (h s pk n seed rIdx src j)
 end Symbolic.BugInjection.Proofs.Cheval26WeakStateIdx1.PtPrefixReach

@@ -14,8 +14,9 @@ public import LibsignalBinary.Specifications.LibsignalSpqrV1.States
 /-!
 # SPQR V1: ML-KEM-768 δ-correctness (`MlKem.CorrectWith`)
 
-**Trusted in part.** The theorems of `Computational/Theorems/` use `MlKem.honestExchangeFails` from this
-file; `CorrectWith` is checked by Lean (see `Computational/docs/TRUSTED_BASE.md`).
+**Trusted: definitions used by the statement.** Both `MlKem.honestExchangeFails` and
+`MlKem.CorrectWith` are used by the promoted theorems of `Computational/Theorems/`
+(see `Computational/docs/TRUSTED_BASE.md`).
 
 Defines the single-exchange failure predicate `MlKem.honestExchangeFails` over the incremental
 ML-KEM wrappers (`generate`, `encaps1`, `ek_matches_header`, `encaps2` with the issue-1275 fix-up,

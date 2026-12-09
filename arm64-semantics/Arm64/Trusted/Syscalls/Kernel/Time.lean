@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Syscalls.Common
+public import Arm64.Trusted.Syscalls.Include.Uapi
 
 /-!
 # Clock and Time Syscalls
@@ -38,23 +38,33 @@ def encodeTimespec (ts : Timespec) : List (BitVec 8) :=
     `CLOCK_THREAD_CPUTIME_ID = 3`, `CLOCK_MONOTONIC_RAW = 4`, `CLOCK_REALTIME_COARSE = 5`,
     `CLOCK_MONOTONIC_COARSE = 6`, `CLOCK_BOOTTIME = 7`):
     - `[INTENTIONAL_SCOPE]`: if `clk.toNat > 7`, fails closed with
-      `.Exception "unmodeled clock_gettime clockid"` without consuming an oracle entry;
+      `.Exception "unmodeled clock_gettime clockid"`;
     - if `!s.mem.canWrite tp 16`, returns `EFAULT_RET` (`-EFAULT`, matching `put_timespec64`
       `copy_to_user` in `kernel/time/time.c`; on loaded process states `[USER_VA_LIMIT, 2 ^ 64)` is
-      unmapped, so `!s.mem.canWrite tp 16` also rejects `access_ok` overflows) without consuming an
-      oracle entry;
-    - `[INTENTIONAL_OVERAPPROX]`: queries `ts := s.oracle.clockGettime s.oracleIdx`, writes the
-      16-byte little-endian `struct timespec` (`encodeTimespec ts`), consumes one oracle entry via
-      `s.nextOracle`, and returns `0`. No monotonicity is assumed across successive calls. -/
-def execClockGettime (s : State) : State :=
+      unmapped, so `!s.mem.canWrite tp 16` also rejects `access_ok` overflows);
+    - `[INTENTIONAL_OVERAPPROX]`: non-deterministically selects any normalized `ts : Timespec`,
+      writes the 16-byte little-endian `struct timespec` (`encodeTimespec ts`), and returns `0`.
+      No monotonicity is assumed across successive calls. -/
+def execClockGettimeRel (s s' : State) : Prop :=
   let clk := s.readReg32 Reg.x0
   let tp  := s.readReg64 Reg.x1
   if clk.toNat > 7 then
-    s.setStatus (.Exception "unmodeled clock_gettime clockid")
+    s' = s.setStatus (.Exception "unmodeled clock_gettime clockid")
   else if !s.mem.canWrite tp 16 then
-    (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+    s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
   else
-    let ts := s.oracle.clockGettime s.oracleIdx
-    (((s.setMem (s.mem.writeBytes tp (encodeTimespec ts))).nextOracle).writeReg64 Reg.x0 0#64).advancePC
+    ∃ ts : Timespec,
+      s' = ((s.setMem (s.mem.writeBytes tp (encodeTimespec ts))).writeReg64 Reg.x0 0#64).advancePC
+
+namespace Syscall
+
+/-- Dispatch table for POSIX clock queries (`clock_gettime`). -/
+def timeTable : List (BitVec 64 × SyscallRel) :=
+  [(SYS_CLOCK_GETTIME, execClockGettimeRel)]
+
+/-- Syscall dispatch handler for `clock_gettime`. -/
+def time : SyscallRel := dispatch timeTable
+
+end Syscall
 
 end Arm64

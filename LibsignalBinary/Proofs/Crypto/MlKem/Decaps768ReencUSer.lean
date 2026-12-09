@@ -42,11 +42,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencUSer
 
 open Arm64 (leBytes128 word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails MachineRegs Reaches StackBelow
   regsOwn ptsTo ptsToUninit
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded relocSiteAt)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded relocSiteAt)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom
 )
@@ -158,7 +158,7 @@ theorem decaps_sp_off_bnd {sp : BitVec 64} {off sz : Nat}
     omega
 
 @[expose] def decapsUninitSizes (sp : BitVec 64) : Nat → List Nat → SepProp
-  | _, [] => Carbon.emp
+  | _, [] => AtomSep.emp
   | off, [n] => ptsToUninit (sp + BitVec.ofNat 64 off) n
   | off, n :: ns => ptsToUninit (sp + BitVec.ofNat 64 off) n ∗ decapsUninitSizes sp (off + n) ns
 
@@ -175,7 +175,7 @@ theorem decaps_ptsToUninit_eq_sizes (sp : BitVec 64) (off : Nat) :
     | cons m tl =>
       have hsum : (n :: m :: tl).sum = n + (m :: tl).sum := by simp
       dsimp only [decapsUninitSizes]
-      rw [hsum, Carbon.ptsToUninit_add (by omega), add_off_bv64 sp off n (off + n) rfl,
+      rw [hsum, AtomSep.ptsToUninit_add (by omega), add_off_bv64 sp off n (off + n) rfl,
         ih (off + n) (by omega)]
 
 theorem decaps_uninit_eq_sizes (sp : BitVec 64) (off tot : Nat) (ns : List Nat)
@@ -212,8 +212,8 @@ theorem three_poly_split (base : BitVec 64) (dq : Dfrac) (p0 p1 p2 : Poly16) :
   have l1 := poly16ToBytes_length p1
   have l2 := poly16ToBytes_length p2
   rw [List.append_assoc,
-      Carbon.ptsTo_append (by rw [l0, List.length_append, l1, l2]; decide),
-      Carbon.ptsTo_append (by rw [l1, l2]; decide), l0, l1]
+      AtomSep.ptsTo_append (by rw [l0, List.length_append, l1, l2]; decide),
+      AtomSep.ptsTo_append (by rw [l1, l2]; decide), l0, l1]
   simp only [BitVec.add_assoc]; rfl
 
 section SerOuterIrred
@@ -294,7 +294,7 @@ theorem step_ser10_outer_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   rw [hsp1, hx0_1, hx1_1]
   have hm5800 : (ptsTo (sp + 0x5800#64) .full hdr8 ∗ ptsTo (sp + 0x5808#64) .full (poly16ToBytes u_i)) =
       ptsTo (sp + 0x5800#64) .full (hdr8 ++ poly16ToBytes u_i) := by
-    symm; rw [Carbon.ptsTo_append (by rw [hhdr8, hu_len]; decide), hhdr8, add_off_bv64 sp 0x5800 8 0x5808 rfl]
+    symm; rw [AtomSep.ptsTo_append (by rw [hhdr8, hu_len]; decide), hhdr8, add_off_bv64 sp 0x5800 8 0x5808 rfl]
   -- 2. `+0xb61c .. +0xb62c` + `memcpy(sp + 0x6000, sp + 0x5800, 520)`:
   refine with_decaps_subAtom (idx := 655) (start := 0xb61c) (len := 0x0010) (endOff := 0xb62c)
     segB61c_sub rfl fun _ exit2 => ?_
@@ -319,9 +319,9 @@ theorem step_ser10_outer_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (by rw [List.length_append, hhdr8, hu_len]) (by sep_cancel; try exact Entails.rfl) ?_
   have hm5800_u : ptsToUninit (sp + 0x5800#64) 520 =
       (ptsToUninit (sp + 0x5800#64) 512 ∗ ptsToUninit (sp + 0x5a00#64) 8) := by
-    rw [show (520 : Nat) = 512 + 8 from rfl, Carbon.ptsToUninit_add (by decide), add_off_bv64 sp 0x5800 512 0x5a00 rfl]
+    rw [show (520 : Nat) = 512 + 8 from rfl, AtomSep.ptsToUninit_add (by decide), add_off_bv64 sp 0x5800 512 0x5a00 rfl]
   rw [hm5800_u,
-      Carbon.ptsTo_append (addr := sp + 0x6000#64) (by rw [hhdr8, hu_len]; decide),
+      AtomSep.ptsTo_append (addr := sp + 0x6000#64) (by rw [hhdr8, hu_len]; decide),
       hhdr8, add_off_bv64 sp 0x6000 8 0x6008 rfl]
   -- 3. `+0xb630 .. +0xb640` + `memcpy(sp + 0x5800, sp + 0x6008, 512)`:
   refine with_decaps_subAtom (idx := 656) (start := 0xb630) (len := 0x0010) (endOff := 0xb640)
@@ -347,11 +347,11 @@ theorem step_ser10_outer_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   refine forget_ptsTo_len (addr := sp + 0x6000#64) (bs := hdr8) (n := 8) hhdr8 (by sep_cancel; try exact Entails.rfl) ?_
   refine forget_ptsTo_len (addr := sp + 0x6008#64) (bs := poly16ToBytes u_i) (n := 512) hu_len (by sep_cancel; try exact Entails.rfl) ?_
   have hm6000 : (ptsToUninit (sp + 0x6000#64) 8 ∗ ptsToUninit (sp + 0x6008#64) 512) = ptsToUninit (sp + 0x6000#64) 520 := by
-    symm; rw [show (520 : Nat) = 8 + 512 from rfl, Carbon.ptsToUninit_add (by decide), add_off_bv64 sp 0x6000 8 0x6008 rfl]
+    symm; rw [show (520 : Nat) = 8 + 512 from rfl, AtomSep.ptsToUninit_add (by decide), add_off_bv64 sp 0x6000 8 0x6008 rfl]
   -- 4. `+0xb644 .. +0xb6c0` (load constants, zero `[sp + 0x6350 .. 0x6490)`):
   rw [ptsToUninit_eq_uninitSlots16 sp 0x6350 20 (by decide)]
   dsimp only [compCstSlots, uninitSlots16, Nat.reduceAdd]
-  simp only [Carbon.sepConj_emp]
+  simp only [AtomSep.sepConj_emp]
   refine with_decaps_subAtom (idx := 657) (start := 0xb644) (len := 0x007c) (endOff := 0xb6c0)
     segB644_sub rfl fun _ exit4 => ?_
   have hsp6 : rb6.sp = sp := hcs6.sp_eq.trans hsp5
@@ -391,14 +391,14 @@ theorem step_ser10_outer_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlace
          ptsTo (sp + 0x6430#64) .full (leBytes128 0#128) ∗ ptsTo (sp + 0x6440#64) .full (leBytes128 0#128) ∗
          ptsTo (sp + 0x6450#64) .full (leBytes128 0#128) ∗ ptsTo (sp + 0x6460#64) .full (leBytes128 0#128) ∗
          ptsTo (sp + 0x6470#64) .full (leBytes128 0#128) ∗ ptsTo (sp + 0x6480#64) .full (leBytes128 0#128))
-        ⊢ Carbon.bupd (ptsToUninit (sp + 0x6350#64) 320) := by
+        ⊢ AtomSep.bupd (ptsToUninit (sp + 0x6350#64) 320) := by
       rw [ptsToUninit_eq_uninitSlots16 sp 0x6350 20 (by decide)]
-      dsimp only [uninitSlots16, Nat.reduceAdd]; simp only [Carbon.sepConj_emp]
-      have hl16 : (leBytes128 0#128).length = 16 := Carbon.length_leBytes128 _
+      dsimp only [uninitSlots16, Nat.reduceAdd]; simp only [AtomSep.sepConj_emp]
+      have hl16 : (leBytes128 0#128).length = 16 := AtomSep.length_leBytes128 _
       rw [← hl16]
-      repeat (refine Entails.trans (Carbon.sepConj_mono (Carbon.ptsTo_uninit_of_full _ _) ?_) (Carbon.bupd_sepConj _ _); try exact Carbon.ptsTo_uninit_of_full _ _)
+      repeat (refine Entails.trans (AtomSep.sepConj_mono (AtomSep.ptsTo_uninit_of_full _ _) ?_) (AtomSep.bupd_sepConj _ _); try exact AtomSep.ptsTo_uninit_of_full _ _)
     refine Reaches.bupd_left (Entails.trans (by sep_cancel; exact Entails.rfl)
-      (Entails.trans (Carbon.sepConj_mono hz_reclaim Entails.rfl) (Carbon.bupd_frame_r _ _))) ?_
+      (Entails.trans (AtomSep.sepConj_mono hz_reclaim Entails.rfl) (AtomSep.bupd_frame_r _ _))) ?_
     -- 5. `+0xb6c0 .. +0xb7c0` (`step_reencU_ser10_poly`):
     refine reaches_frame
       (step_reencU_ser10_poly (u := u_i) rb7 (inPtr := sp + 0x5800#64) (outBase := sp + 0x6350#64)
@@ -422,12 +422,12 @@ theorem step_ser10_outer_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       conv_lhs => rw [← List.take_append_drop 8 (poly16ToBytes u_i)]
       have ht8 : ((poly16ToBytes u_i).take 8).length = 8 := by simp [hu_len]
       have hd8 : ((poly16ToBytes u_i).drop 8).length = 504 := by simp [hu_len]
-      rw [Carbon.ptsTo_append (by rw [ht8, hd8]; decide), ht8, add_off_bv64 sp 0x5800 8 0x5808 rfl]
+      rw [AtomSep.ptsTo_append (by rw [ht8, hd8]; decide), ht8, add_off_bv64 sp 0x5800 8 0x5808 rfl]
     rw [hu_split8]
     refine forget_ptsTo_len (addr := sp + 0x5808#64) (bs := (poly16ToBytes u_i).drop 8) (n := 504)
       (by simp [hu_len]) (by sep_cancel; try exact Entails.rfl) ?_
     have hm5808 : (ptsToUninit (sp + 0x5808#64) 504 ∗ ptsToUninit (sp + 0x5a00#64) 8) = ptsToUninit (sp + 0x5808#64) 512 := by
-      symm; rw [show (512 : Nat) = 504 + 8 from rfl, Carbon.ptsToUninit_add (by decide), add_off_bv64 sp 0x5808 504 0x5a00 rfl]
+      symm; rw [show (512 : Nat) = 504 + 8 from rfl, AtomSep.ptsToUninit_add (by decide), add_off_bv64 sp 0x5808 504 0x5a00 rfl]
     -- 6. `+0xb7c0 .. +0xb7d4` + `memcpy(sp + 0x6210, sp + 0x6350, 320)`:
     refine with_decaps_subAtom (idx := 658) (start := 0xb7c0) (len := 0x0014) (endOff := 0xb7d4)
       segB7c0_sub rfl fun _ exit5 => ?_
@@ -507,7 +507,7 @@ theorem step_ser10_outer_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         · decide
         · nomatch hbrEnd
       simp only [hi_lt2, ↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       rw [show pl7.atomAddr (subAtom 660 segB7ecBytes).id - 488#64 =
         pl.atomAddr decapsulateNeonAtom.id + BitVec.ofNat 64 0xb604 by
           rw [hpc7, BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
@@ -522,7 +522,7 @@ theorem step_ser10_outer_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         · nomatch hbrEnd
         · rfl
       subst hi_eq2; simp only [Nat.lt_irrefl, ↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       rw [show pl7.atomAddr (subAtom 660 segB7ecBytes).id + 8#64 =
         pl.atomAddr decapsulateNeonAtom.id + BitVec.ofNat 64 0xb7f4 by
           rw [hpc7, BitVec.add_assoc]; rfl]

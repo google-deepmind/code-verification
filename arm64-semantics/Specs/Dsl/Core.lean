@@ -203,6 +203,6 @@ def subroutine_ok_with {OsExt VmExt α : Type} [VmMeta VmExt]
     entryInv s0 →
     codeLoaded s0.mem →
     (s0.mem ⊨ spec.pre x s0 ∗ R) →
-    ∃ sf, Steps prog s0 sf ∧ SubroutineOutcomeWith abi spec x R s0 sf
+    StepReaches prog (SubroutineOutcomeWith abi spec x R s0) s0
 
 end Specs.Dsl

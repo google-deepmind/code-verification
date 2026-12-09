@@ -152,7 +152,7 @@ private theorem leComp_startSend_step
       hL hR spL spR htH hvp.root_rel hcrL hcrR hft htab hbL hbR hσ_lt hprfR_lt hprngR hcorrR).bind ?_
     rintro ⟨⟨resL, hL1⟩, spL1⟩ ⟨⟨resR, hR1⟩, spR1⟩ hroot
     rcases hroot with hnone |
-      ⟨rL', rR', kVal, hresL, hresR, hr', hσR_ge, hcL1, hcR1, hcrL1, hcrR1, hft1, htab1,
+      ⟨rL', rR', kVal, hresL, hresR, hr', hσR_ge, hcL1, hcR1, hcrL1, hcrR1, _hlcL1, _hlcR1, hft1, htab1,
         hbL1, hbR1, hσ1, hprf1, hprng1, hcorr1⟩
     · dsimp only at hnone; subst hnone
       simp only [StateT.run_pure, simulateQ_pure]
@@ -162,7 +162,7 @@ private theorem leComp_startSend_step
       simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure, simulateQ_pure]
       refine AuthL11.LeComp.pure (Or.inr ⟨(cka.send vpR.γ coins).1, (cka.send vpR.γ coins).2.1,
         rL', rR', kVal, rfl, rfl, hr', hσR_ge, ?_, ?_, ?_, ?_, hcrL1, hcrR1, hft1, htab1,
-        hbL1, hbR1, hσ1, hprf1, hprng1, hcorr1⟩)
+        hbL1, hbR1, hσ1, (fun h => hprf1 (by rcases h with h1 | ⟨h1, _⟩ <;> omega)), hprng1, hcorr1⟩)
       · intro e'
         dsimp only
         by_cases he' : e' = eMax + 1

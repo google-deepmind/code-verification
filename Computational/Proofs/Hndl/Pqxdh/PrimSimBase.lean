@@ -163,30 +163,24 @@ theorem SimPure.pure {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type} (P : Pri
   ⟨fun _ => by simp, fun _ _ _ => by simp⟩
 
 theorem SimPure.primQ {ι : Type} {C : OracleSpec.{0, 0} ι} (P : Primitives) (q : PrimQuery) :
-    SimPure (C := C) P (primChalQ q) (evalPrim P q) := by
-  constructor
-  · intro cImpl
+    SimPure (C := C) P (primChalQ q) (evalPrim P q) :=
+  ⟨fun _ => by
+    unfold primChalQ; simp only [simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map]
+    exact primImpl_eq_pure_evalPrim P q,
+   fun τ _ t => by
     unfold primChalQ
     simp only [simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map]
-    exact primImpl_eq_pure_evalPrim P q
-  · intro τ cImpl t
-    unfold primChalQ
-    simp only [simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map]
-    change (((primBaseImpl P).liftTarget (StateT τ ProbComp) (.inr q))).run t =
-      Pure.pure (evalPrim P q, t)
+    change (((primBaseImpl P).liftTarget (StateT τ ProbComp) (.inr q))).run t = Pure.pure (evalPrim P q, t)
     simp only [QueryImpl.liftTarget_apply, primBaseImpl, QueryImpl.add_apply_inr,
-      primImpl_eq_pure_evalPrim, StateT.run_monadLift, monadLift_self, pure_bind]
+      primImpl_eq_pure_evalPrim, StateT.run_monadLift, monadLift_self, pure_bind]⟩
 
 theorem SimPure.bind {ι : Type} {C : OracleSpec.{0, 0} ι} {α β : Type}
     {P : Primitives} {c : OracleComp (PrimBaseSpec + C) α}
     {k : α → OracleComp (PrimBaseSpec + C) β} {v : α} {w : β}
     (hc : SimPure P c v) (hk : SimPure P (k v) w) :
-    SimPure P (c >>= k) w := by
-  constructor
-  · intro cImpl
-    rw [simulateQ_bind, hc.1 cImpl, pure_bind, hk.1 cImpl]
-  · intro τ cImpl t
-    rw [simulateQ_bind, StateT.run_bind, hc.2 τ cImpl t, pure_bind, hk.2 τ cImpl t]
+    SimPure P (c >>= k) w :=
+  ⟨fun cImpl => by rw [simulateQ_bind, hc.1 cImpl, pure_bind, hk.1 cImpl],
+   fun τ cImpl t => by rw [simulateQ_bind, StateT.run_bind, hc.2 τ cImpl t, pure_bind, hk.2 τ cImpl t]⟩
 
 theorem SimProb.pure {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type} (P : Primitives) (v : α) :
     SimProb (C := C) P (Pure.pure v) (Pure.pure v) :=
@@ -203,27 +197,19 @@ theorem SimProb.bind {ι : Type} {C : OracleSpec.{0, 0} ι} {α β : Type}
     {k : α → OracleComp (PrimBaseSpec + C) β}
     {mx : ProbComp α} {ky : α → ProbComp β}
     (hc : SimProb P c mx) (hk : ∀ a, SimProb P (k a) (ky a)) :
-    SimProb P (c >>= k) (mx >>= ky) := by
-  constructor
-  · intro cImpl
-    rw [simulateQ_bind, hc.1 cImpl]
-    exact bind_congr fun a => (hk a).1 cImpl
-  · intro τ cImpl t
+    SimProb P (c >>= k) (mx >>= ky) :=
+  ⟨fun cImpl => by rw [simulateQ_bind, hc.1 cImpl]; exact bind_congr fun a => (hk a).1 cImpl,
+   fun τ cImpl t => by
     rw [simulateQ_bind, StateT.run_bind, hc.2 τ cImpl t, bind_assoc, bind_assoc]
-    congr 1
-    funext a
-    exact (pure_bind (a, t) _).trans ((hk a).2 τ cImpl t)
+    exact bind_congr fun a => (pure_bind (a, t) _).trans ((hk a).2 τ cImpl t)⟩
 
 theorem SimProb.bind_pure {ι : Type} {C : OracleSpec.{0, 0} ι} {α β : Type}
     {P : Primitives} {c : OracleComp (PrimBaseSpec + C) α}
     {k : α → OracleComp (PrimBaseSpec + C) β} {v : α} {my : ProbComp β}
     (hc : SimPure P c v) (hk : SimProb P (k v) my) :
-    SimProb P (c >>= k) my := by
-  constructor
-  · intro cImpl
-    rw [simulateQ_bind, hc.1 cImpl, pure_bind, hk.1 cImpl]
-  · intro τ cImpl t
-    rw [simulateQ_bind, StateT.run_bind, hc.2 τ cImpl t, pure_bind, hk.2 τ cImpl t]
+    SimProb P (c >>= k) my :=
+  ⟨fun cImpl => by rw [simulateQ_bind, hc.1 cImpl, pure_bind, hk.1 cImpl],
+   fun τ cImpl t => by rw [simulateQ_bind, StateT.run_bind, hc.2 τ cImpl t, pure_bind, hk.2 τ cImpl t]⟩
 
 theorem simulateQ_chalQ {ι : Type} {C : OracleSpec.{0, 0} ι} (P : Primitives)
     (cImpl : QueryImpl C ProbComp) (q : ι) :
@@ -256,16 +242,13 @@ theorem mapFinPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type}
     (hf : ∀ i, IsPrimRightBounded (f i) p r) :
     IsPrimRightBounded (mapFinPrim n f) (n * p) (n * r) := by
   induction n with
-  | zero =>
-    simpa [mapFinPrim] using IsPrimRightBounded.pure (C := C) Fin.elim0
+  | zero => simpa [mapFinPrim] using IsPrimRightBounded.pure (C := C) Fin.elim0
   | succ n ih =>
     dsimp only [mapFinPrim]
-    have hrest := ih (fun i => f i.succ) (fun i => hf i.succ)
-    refine ((hf ⟨0, Nat.zero_lt_succ n⟩).bind fun x =>
-      hrest.bind fun g =>
-        IsPrimRightBounded.pure (α := Fin (n + 1) → α) (Fin.cases x g)).mono ?_ ?_
-    · rw [Nat.succ_mul]; omega
-    · rw [Nat.succ_mul]; omega
+    refine ((hf ⟨0, Nat.zero_lt_succ n⟩).bind fun x => (ih (fun i => f i.succ) (fun i => hf i.succ)).bind
+      fun g => IsPrimRightBounded.pure (α := Fin (n + 1) → α) (Fin.cases x g)).mono
+      (p₂ := (n + 1) * p) (r₂ := (n + 1) * r)
+      (by rw [Nat.add_mul, Nat.one_mul]; omega) (by rw [Nat.add_mul, Nat.one_mul]; omega)
 
 theorem mapFinPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type}
     (P : Primitives) (n : ℕ) (f : Fin n → OracleComp (PrimBaseSpec + C) α) (g : Fin n → α)
@@ -273,16 +256,14 @@ theorem mapFinPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type}
     SimPure P (mapFinPrim n f) g := by
   induction n with
   | zero =>
-    have hEq : (Fin.elim0 : Fin 0 → α) = g := by funext i; exact i.elim0
-    simpa [mapFinPrim, hEq] using SimPure.pure (C := C) P g
+    simpa [mapFinPrim, show (Fin.elim0 : Fin 0 → α) = g from funext fun i => i.elim0] using
+      SimPure.pure (C := C) P g
   | succ n ih =>
     dsimp only [mapFinPrim]
-    have hrest := ih (fun i => f i.succ) (fun i => g i.succ) (fun i => hf i.succ)
-    have hEq : (Fin.cases (g ⟨0, Nat.zero_lt_succ n⟩) (fun i => g i.succ) : Fin (n + 1) → α) = g := by
-      funext i; refine Fin.cases rfl (fun _ => rfl) i
-    refine (hf ⟨0, Nat.zero_lt_succ n⟩).bind (hrest.bind ?_)
-    rw [hEq]
-    exact SimPure.pure P g
+    have hEq : (Fin.cases (g ⟨0, Nat.zero_lt_succ n⟩) (fun i => g i.succ) : Fin (n + 1) → α) = g :=
+      funext fun i => Fin.cases rfl (fun _ => rfl) i
+    exact (hf ⟨0, Nat.zero_lt_succ n⟩).bind ((ih (fun i => f i.succ) (fun i => g i.succ)
+      (fun i => hf i.succ)).bind (hEq ▸ SimPure.pure P g))
 
 theorem mapFinPrim_simProb_const {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type}
     (P : Primitives) (n : ℕ) (c : OracleComp (PrimBaseSpec + C) α) (samp : ProbComp α)
@@ -292,8 +273,7 @@ theorem mapFinPrim_simProb_const {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Ty
   | zero => exact SimProb.pure P Fin.elim0
   | succ n ih =>
     dsimp only [mapFinPrim, sampleFinVec]
-    exact hc.bind fun x => ih.bind fun g =>
-      SimProb.pure (α := Fin (n + 1) → α) P (Fin.cases x g)
+    exact hc.bind fun x => ih.bind fun g => SimProb.pure (α := Fin (n + 1) → α) P (Fin.cases x g)
 
 /-- Samples a single Kyber-1024 keypair using `primChalQ (.kemKeyGen seed)`. -/
 @[expose] def sampleKemKeyGenPrim {ι : Type} {C : OracleSpec.{0, 0} ι} :
@@ -307,10 +287,8 @@ theorem sampleKemKeyGenPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι} :
     IsPrimRightBounded.primQ (.kemKeyGen seed)).mono (by omega) (by omega)
 
 theorem sampleKemKeyGenPrim_simProb {ι : Type} {C : OracleSpec.{0, 0} ι} (P : Primitives) :
-    SimProb (C := C) P sampleKemKeyGenPrim (sampleKemKeyGen P) := by
-  unfold sampleKemKeyGenPrim sampleKemKeyGen
-  exact (SimProb.embedUnif P sampleRandom64).bind fun seed =>
-    (SimPure.primQ P (.kemKeyGen seed)).toSimProb
+    SimProb (C := C) P sampleKemKeyGenPrim (sampleKemKeyGen P) :=
+  (SimProb.embedUnif P sampleRandom64).bind fun seed => (SimPure.primQ P (.kemKeyGen seed)).toSimProb
 
 /-- Monadic `List.any` over `OracleComp (PrimBaseSpec + C)`. -/
 @[expose] def listAnyPrim {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type}
@@ -328,11 +306,9 @@ theorem listAnyPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type}
   | nil => simpa [listAnyPrim] using IsPrimRightBounded.pure (C := C) false
   | cons x xs ih =>
     dsimp only [listAnyPrim, List.length_cons]
-    refine ((hp x).bind fun b =>
-      IsPrimRightBounded.ite b
-        (fun _ => (IsPrimRightBounded.pure true).mono (Nat.zero_le _) le_rfl)
-        (fun _ => ih)).mono ?_ le_rfl
-    rw [Nat.succ_mul]; omega
+    exact ((hp x).bind fun b => IsPrimRightBounded.ite b
+      (fun _ => (IsPrimRightBounded.pure true).mono (Nat.zero_le _) le_rfl) fun _ => ih).mono
+      (by rw [Nat.succ_mul]; omega) le_rfl
 
 theorem listAnyPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type}
     (P : Primitives) (p : α → OracleComp (PrimBaseSpec + C) Bool) (q : α → Bool)
@@ -342,10 +318,7 @@ theorem listAnyPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type}
   | nil => exact SimPure.pure P false
   | cons x xs ih =>
     dsimp only [listAnyPrim, List.any_cons]
-    refine (hp x).bind ?_
-    cases q x
-    · simpa using ih
-    · simpa using SimPure.pure P true
+    exact (hp x).bind (by cases q x <;> [simpa using ih; simpa using SimPure.pure P true])
 
 /-- Monadic `List.find?` over `OracleComp (PrimBaseSpec + C)`. -/
 @[expose] def listFindPrim {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type}
@@ -363,11 +336,9 @@ theorem listFindPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type}
   | nil => simpa [listFindPrim] using IsPrimRightBounded.pure (C := C) (none : Option α)
   | cons x xs ih =>
     dsimp only [listFindPrim, List.length_cons]
-    refine ((hp x).bind fun b =>
-      IsPrimRightBounded.ite b
-        (fun _ => (IsPrimRightBounded.pure (some x)).mono (Nat.zero_le _) le_rfl)
-        (fun _ => ih)).mono ?_ le_rfl
-    rw [Nat.succ_mul]; omega
+    exact ((hp x).bind fun b => IsPrimRightBounded.ite b
+      (fun _ => (IsPrimRightBounded.pure (some x)).mono (Nat.zero_le _) le_rfl) fun _ => ih).mono
+      (by rw [Nat.succ_mul]; omega) le_rfl
 
 theorem listFindPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type}
     (P : Primitives) (p : α → OracleComp (PrimBaseSpec + C) Bool) (q : α → Bool)
@@ -377,10 +348,7 @@ theorem listFindPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι} {α : Type}
   | nil => exact SimPure.pure P none
   | cons x xs ih =>
     dsimp only [listFindPrim, List.find?_cons]
-    refine (hp x).bind ?_
-    cases q x
-    · simpa using ih
-    · simpa using SimPure.pure P (some x)
+    exact (hp x).bind (by cases q x <;> [simpa using ih; simpa using SimPure.pure P (some x)])
 
 /-- Monadic `List.map` over `OracleComp (PrimBaseSpec + C)`. -/
 @[expose] def listMapPrim {ι : Type} {C : OracleSpec.{0, 0} ι} {α β : Type}
@@ -398,8 +366,8 @@ theorem listMapPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι} {α β : Type
   | nil => simpa [listMapPrim] using IsPrimRightBounded.pure (C := C) ([] : List β)
   | cons x xs ih =>
     dsimp only [listMapPrim, List.length_cons]
-    refine ((hf x).bind fun y => ih.bind fun ys => IsPrimRightBounded.pure (y :: ys)).mono ?_ le_rfl
-    rw [Nat.succ_mul]; omega
+    exact ((hf x).bind fun y => ih.bind fun ys => IsPrimRightBounded.pure (y :: ys)).mono
+      (by rw [Nat.succ_mul]; omega) le_rfl
 
 theorem listMapPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι} {α β : Type}
     (P : Primitives) (f : α → OracleComp (PrimBaseSpec + C) β) (g : α → β)
@@ -423,9 +391,8 @@ theorem listMapPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι} {α β : Type
 theorem findHonestPrincipalPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
     (principals : List (Nat × PrincipalEntry)) (ikB : Bytes) :
     IsPrimRightBounded (findHonestPrincipalPrim (C := C) principals ikB)
-      (principals.length + 1) 0 := by
-  unfold findHonestPrincipalPrim
-  refine ((IsPrimRightBounded.primQ (.pow8 ikB)).bind fun pIk =>
+      (principals.length + 1) 0 :=
+  ((IsPrimRightBounded.primQ (.pow8 ikB)).bind fun pIk =>
     listFindPrim_bounded _ 1 (fun (_, e) =>
       ((IsPrimRightBounded.primQ (.pow8 e.ikAPk)).bind fun pE =>
         IsPrimRightBounded.pure (pIk == pE)).mono (by omega) le_rfl) principals).mono
@@ -434,10 +401,8 @@ theorem findHonestPrincipalPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
 theorem findHonestPrincipalPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
     (P : Primitives) (principals : List (Nat × PrincipalEntry)) (ikB : Bytes) :
     SimPure (C := C) P (findHonestPrincipalPrim principals ikB)
-      (findHonestPrincipal P principals ikB) := by
-  unfold findHonestPrincipalPrim findHonestPrincipal
-  refine (SimPure.primQ P (.pow8 ikB)).bind ?_
-  exact listFindPrim_simPure P _ _ (fun (_, e) =>
+      (findHonestPrincipal P principals ikB) :=
+  (SimPure.primQ P (.pow8 ikB)).bind <| listFindPrim_simPure P _ _ (fun (_, e) =>
     (SimPure.primQ P (.pow8 e.ikAPk)).bind (SimPure.pure P _)) principals
 
 @[expose] def resolveSigPkPrim {ι : Type} {C : OracleSpec.{0, 0} ι}
@@ -449,22 +414,15 @@ theorem findHonestPrincipalPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
 
 theorem resolveSigPkPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
     (principals : List (Nat × PrincipalEntry)) (ikB : Bytes) :
-    IsPrimRightBounded (resolveSigPkPrim (C := C) principals ikB) (principals.length + 1) 0 := by
-  unfold resolveSigPkPrim
-  refine ((findHonestPrincipalPrim_bounded principals ikB).bind (p₂ := 0) (r₂ := 0) fun o => ?_).mono
-    (by omega) le_rfl
-  cases o with
-  | none => exact IsPrimRightBounded.pure ikB
-  | some p => exact IsPrimRightBounded.pure p.2.ikSignPk
+    IsPrimRightBounded (resolveSigPkPrim (C := C) principals ikB) (principals.length + 1) 0 :=
+  ((findHonestPrincipalPrim_bounded principals ikB).bind (p₂ := 0) (r₂ := 0) fun o => by
+    cases o <;> exact IsPrimRightBounded.pure _).mono (by omega) le_rfl
 
 theorem resolveSigPkPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
     (P : Primitives) (principals : List (Nat × PrincipalEntry)) (ikB : Bytes) :
-    SimPure (C := C) P (resolveSigPkPrim principals ikB) (resolveSigPk P principals ikB) := by
-  unfold resolveSigPkPrim resolveSigPk
-  refine (findHonestPrincipalPrim_simPure P principals ikB).bind ?_
-  cases findHonestPrincipal P principals ikB with
-  | none => exact SimPure.pure P ikB
-  | some p => exact SimPure.pure P p.2.ikSignPk
+    SimPure (C := C) P (resolveSigPkPrim principals ikB) (resolveSigPk P principals ikB) :=
+  (findHonestPrincipalPrim_simPure P principals ikB).bind (by
+    unfold resolveSigPk; cases findHonestPrincipal P principals ikB <;> exact SimPure.pure P _)
 
 @[expose] def isHonestUncorruptedPeerPrim {ι : Type} {C : OracleSpec.{0, 0} ι}
     (principals : List (Nat × PrincipalEntry)) (ikB : Bytes) :
@@ -476,23 +434,16 @@ theorem resolveSigPkPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
 theorem isHonestUncorruptedPeerPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
     (principals : List (Nat × PrincipalEntry)) (ikB : Bytes) :
     IsPrimRightBounded (isHonestUncorruptedPeerPrim (C := C) principals ikB)
-      (principals.length + 1) 0 := by
-  unfold isHonestUncorruptedPeerPrim
-  refine ((findHonestPrincipalPrim_bounded principals ikB).bind (p₂ := 0) (r₂ := 0) fun o => ?_).mono
-    (by omega) le_rfl
-  cases o with
-  | none => exact IsPrimRightBounded.pure none
-  | some p => exact IsPrimRightBounded.pure _
+      (principals.length + 1) 0 :=
+  ((findHonestPrincipalPrim_bounded principals ikB).bind (p₂ := 0) (r₂ := 0) fun o => by
+    cases o <;> exact IsPrimRightBounded.pure _).mono (by omega) le_rfl
 
 theorem isHonestUncorruptedPeerPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
     (P : Primitives) (principals : List (Nat × PrincipalEntry)) (ikB : Bytes) :
     SimPure (C := C) P (isHonestUncorruptedPeerPrim principals ikB)
-      (isHonestUncorruptedPeer P principals ikB) := by
-  unfold isHonestUncorruptedPeerPrim isHonestUncorruptedPeer
-  refine (findHonestPrincipalPrim_simPure P principals ikB).bind ?_
-  cases findHonestPrincipal P principals ikB with
-  | none => exact SimPure.pure P none
-  | some p => exact SimPure.pure P _
+      (isHonestUncorruptedPeer P principals ikB) :=
+  (findHonestPrincipalPrim_simPure P principals ikB).bind (by
+    unfold isHonestUncorruptedPeer; cases findHonestPrincipal P principals ikB <;> exact SimPure.pure P _)
 
 @[expose] def isAdvRegisteredPrim {ι : Type} {C : OracleSpec.{0, 0} ι}
     (advKeys : List (Bytes × Bytes)) (pk : Bytes) :
@@ -503,9 +454,8 @@ theorem isHonestUncorruptedPeerPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} �
 
 theorem isAdvRegisteredPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
     (advKeys : List (Bytes × Bytes)) (pk : Bytes) :
-    IsPrimRightBounded (isAdvRegisteredPrim (C := C) advKeys pk) (advKeys.length + 1) 0 := by
-  unfold isAdvRegisteredPrim
-  refine ((IsPrimRightBounded.primQ (.pow8 pk)).bind fun pPk =>
+    IsPrimRightBounded (isAdvRegisteredPrim (C := C) advKeys pk) (advKeys.length + 1) 0 :=
+  ((IsPrimRightBounded.primQ (.pow8 pk)).bind fun pPk =>
     listAnyPrim_bounded _ 1 (fun (_, pk') =>
       ((IsPrimRightBounded.primQ (.pow8 pk')).bind fun p' =>
         IsPrimRightBounded.pure (pPk == p')).mono (by omega) le_rfl) advKeys).mono
@@ -513,10 +463,8 @@ theorem isAdvRegisteredPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
 
 theorem isAdvRegisteredPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
     (P : Primitives) (advKeys : List (Bytes × Bytes)) (pk : Bytes) :
-    SimPure (C := C) P (isAdvRegisteredPrim advKeys pk) (isAdvRegistered P advKeys pk) := by
-  unfold isAdvRegisteredPrim isAdvRegistered
-  refine (SimPure.primQ P (.pow8 pk)).bind ?_
-  exact listAnyPrim_simPure P _ _ (fun (_, pk') =>
+    SimPure (C := C) P (isAdvRegisteredPrim advKeys pk) (isAdvRegistered P advKeys pk) :=
+  (SimPure.primQ P (.pow8 pk)).bind <| listAnyPrim_simPure P _ _ (fun (_, pk') =>
     (SimPure.primQ P (.pow8 pk')).bind (SimPure.pure P _)) advKeys
 
 @[expose] def isGameSpkPrim {ι : Type} {C : OracleSpec.{0, 0} ι}
@@ -528,9 +476,8 @@ theorem isAdvRegisteredPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
 
 theorem isGameSpkPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
     (spkBundles : List ((Nat × Nat) × SpkBundleEntry)) (pk : Bytes) :
-    IsPrimRightBounded (isGameSpkPrim (C := C) spkBundles pk) (spkBundles.length + 1) 0 := by
-  unfold isGameSpkPrim
-  refine ((IsPrimRightBounded.primQ (.pow8 pk)).bind fun pPk =>
+    IsPrimRightBounded (isGameSpkPrim (C := C) spkBundles pk) (spkBundles.length + 1) 0 :=
+  ((IsPrimRightBounded.primQ (.pow8 pk)).bind fun pPk =>
     listAnyPrim_bounded _ 1 (fun (_, b) =>
       ((IsPrimRightBounded.primQ (.pow8 b.spkPk)).bind fun pB =>
         IsPrimRightBounded.pure (pB == pPk)).mono (by omega) le_rfl) spkBundles).mono
@@ -538,10 +485,8 @@ theorem isGameSpkPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
 
 theorem isGameSpkPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
     (P : Primitives) (spkBundles : List ((Nat × Nat) × SpkBundleEntry)) (pk : Bytes) :
-    SimPure (C := C) P (isGameSpkPrim spkBundles pk) (isGameSpk P spkBundles pk) := by
-  unfold isGameSpkPrim isGameSpk
-  refine (SimPure.primQ P (.pow8 pk)).bind ?_
-  exact listAnyPrim_simPure P _ _ (fun (_, b) =>
+    SimPure (C := C) P (isGameSpkPrim spkBundles pk) (isGameSpk P spkBundles pk) :=
+  (SimPure.primQ P (.pow8 pk)).bind <| listAnyPrim_simPure P _ _ (fun (_, b) =>
     (SimPure.primQ P (.pow8 b.spkPk)).bind (SimPure.pure P _)) spkBundles
 
 @[expose] def isGameOpkPrim {ι : Type} {C : OracleSpec.{0, 0} ι}
@@ -553,9 +498,8 @@ theorem isGameSpkPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
 
 theorem isGameOpkPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
     (opkEntries : List ((Nat × Nat × Nat) × OpkEntry)) (pk : Bytes) :
-    IsPrimRightBounded (isGameOpkPrim (C := C) opkEntries pk) (opkEntries.length + 1) 0 := by
-  unfold isGameOpkPrim
-  refine ((IsPrimRightBounded.primQ (.pow8 pk)).bind fun pPk =>
+    IsPrimRightBounded (isGameOpkPrim (C := C) opkEntries pk) (opkEntries.length + 1) 0 :=
+  ((IsPrimRightBounded.primQ (.pow8 pk)).bind fun pPk =>
     listAnyPrim_bounded _ 1 (fun (_, e) =>
       ((IsPrimRightBounded.primQ (.pow8 e.opkPk)).bind fun pE =>
         IsPrimRightBounded.pure (pE == pPk)).mono (by omega) le_rfl) opkEntries).mono
@@ -563,10 +507,8 @@ theorem isGameOpkPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
 
 theorem isGameOpkPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
     (P : Primitives) (opkEntries : List ((Nat × Nat × Nat) × OpkEntry)) (pk : Bytes) :
-    SimPure (C := C) P (isGameOpkPrim opkEntries pk) (isGameOpk P opkEntries pk) := by
-  unfold isGameOpkPrim isGameOpk
-  refine (SimPure.primQ P (.pow8 pk)).bind ?_
-  exact listAnyPrim_simPure P _ _ (fun (_, e) =>
+    SimPure (C := C) P (isGameOpkPrim opkEntries pk) (isGameOpk P opkEntries pk) :=
+  (SimPure.primQ P (.pow8 pk)).bind <| listAnyPrim_simPure P _ _ (fun (_, e) =>
     (SimPure.primQ P (.pow8 e.opkPk)).bind (SimPure.pure P _)) opkEntries
 
 @[expose] def koskSenderOkPrim {ι : Type} {C : OracleSpec.{0, 0} ι}
@@ -579,19 +521,17 @@ theorem isGameOpkPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
 theorem koskSenderOkPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
     (principals : List (Nat × PrincipalEntry)) (advKeys : List (Bytes × Bytes)) (ikAPk : Bytes) :
     IsPrimRightBounded (koskSenderOkPrim (C := C) principals advKeys ikAPk)
-      (principals.length + advKeys.length + 2) 0 := by
-  unfold koskSenderOkPrim
-  refine ((findHonestPrincipalPrim_bounded principals ikAPk).bind fun _ =>
-    (isAdvRegisteredPrim_bounded advKeys ikAPk).bind fun _ =>
-      IsPrimRightBounded.pure _).mono (by omega) le_rfl
+      (principals.length + advKeys.length + 2) 0 :=
+  ((findHonestPrincipalPrim_bounded principals ikAPk).bind fun _ =>
+    (isAdvRegisteredPrim_bounded advKeys ikAPk).bind fun _ => IsPrimRightBounded.pure _).mono
+    (by omega) le_rfl
 
 theorem koskSenderOkPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
     (P : Primitives) (principals : List (Nat × PrincipalEntry))
     (advKeys : List (Bytes × Bytes)) (ikAPk : Bytes) :
     SimPure (C := C) P (koskSenderOkPrim principals advKeys ikAPk)
-      (koskSenderOk P principals advKeys ikAPk) := by
-  unfold koskSenderOkPrim koskSenderOk isGameIdKey
-  exact (findHonestPrincipalPrim_simPure P principals ikAPk).bind
+      (koskSenderOk P principals advKeys ikAPk) :=
+  (findHonestPrincipalPrim_simPure P principals ikAPk).bind
     ((isAdvRegisteredPrim_simPure P advKeys ikAPk).bind (SimPure.pure P _))
 
 @[expose] def koskBundleOkPrim {ι : Type} {C : OracleSpec.{0, 0} ι}
@@ -619,24 +559,15 @@ theorem koskBundleOkPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
     IsPrimRightBounded (koskBundleOkPrim (C := C) principals spkBundles opkEntries advKeys bundle)
       (principals.length + spkBundles.length + opkEntries.length + 3 * advKeys.length + 6) 0 := by
   unfold koskBundleOkPrim
-  have hOpk : IsPrimRightBounded
-      (match bundle.opkB? with
-       | none => pure true
-       | some (_, opkPk) =>
-         isGameOpkPrim (C := C) opkEntries opkPk >>= fun opkG =>
-         isAdvRegisteredPrim advKeys opkPk >>= fun opkA =>
-         pure (opkG || opkA))
-      (opkEntries.length + advKeys.length + 2) 0 := by
-    cases bundle.opkB? with
-    | none => exact (IsPrimRightBounded.pure true).mono (Nat.zero_le _) le_rfl
-    | some p =>
-      exact ((isGameOpkPrim_bounded opkEntries p.2).bind fun _ =>
-        (isAdvRegisteredPrim_bounded advKeys p.2).bind fun _ =>
-          IsPrimRightBounded.pure _).mono (by omega) le_rfl
   refine ((koskSenderOkPrim_bounded principals advKeys bundle.ikB).bind fun _ =>
     (isGameSpkPrim_bounded spkBundles bundle.spkB).bind fun _ =>
     (isAdvRegisteredPrim_bounded advKeys bundle.spkB).bind fun _ =>
-    hOpk.bind fun _ => IsPrimRightBounded.pure _).mono (by omega) le_rfl
+    IsPrimRightBounded.bind (p₁ := opkEntries.length + advKeys.length + 2) (r₁ := 0) ?_ fun _ =>
+      IsPrimRightBounded.pure _).mono (by omega) le_rfl
+  cases bundle.opkB? with
+  | none => exact (IsPrimRightBounded.pure true).mono (Nat.zero_le _) le_rfl
+  | some p => exact ((isGameOpkPrim_bounded opkEntries p.2).bind fun _ =>
+      (isAdvRegisteredPrim_bounded advKeys p.2).bind fun _ => IsPrimRightBounded.pure _).mono (by omega) le_rfl
 
 theorem koskBundleOkPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
     (P : Primitives) (principals : List (Nat × PrincipalEntry))
@@ -646,25 +577,15 @@ theorem koskBundleOkPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
     SimPure (C := C) P (koskBundleOkPrim principals spkBundles opkEntries advKeys bundle)
       (koskBundleOk P principals spkBundles opkEntries advKeys bundle) := by
   unfold koskBundleOkPrim koskBundleOk
-  refine (koskSenderOkPrim_simPure P principals advKeys bundle.ikB).bind ?_
-  refine (isGameSpkPrim_simPure P spkBundles bundle.spkB).bind ?_
-  refine (isAdvRegisteredPrim_simPure P advKeys bundle.spkB).bind ?_
-  have hOpk : SimPure (C := C) P
-      (match bundle.opkB? with
-       | none => pure true
-       | some (_, opkPk) =>
-         isGameOpkPrim opkEntries opkPk >>= fun opkG =>
-         isAdvRegisteredPrim advKeys opkPk >>= fun opkA =>
-         pure (opkG || opkA))
-      (match bundle.opkB? with
-       | none => true
-       | some (_, opkPk) => isGameOpk P opkEntries opkPk || isAdvRegistered P advKeys opkPk) := by
-    cases bundle.opkB? with
-    | none => exact SimPure.pure P true
-    | some p =>
-      exact (isGameOpkPrim_simPure P opkEntries p.2).bind
-        ((isAdvRegisteredPrim_simPure P advKeys p.2).bind (SimPure.pure P _))
-  exact hOpk.bind (SimPure.pure P _)
+  refine (koskSenderOkPrim_simPure P principals advKeys bundle.ikB).bind <|
+    (isGameSpkPrim_simPure P spkBundles bundle.spkB).bind <|
+    (isAdvRegisteredPrim_simPure P advKeys bundle.spkB).bind <| SimPure.bind ?_ (SimPure.pure P _)
+  cases bundle.opkB? with
+  | none => exact SimPure.pure P true
+  | some p =>
+    dsimp only
+    exact (isGameOpkPrim_simPure P opkEntries p.2).bind
+      ((isAdvRegisteredPrim_simPure P advKeys p.2).bind (SimPure.pure P _))
 
 @[expose] def checkBundleProvenancePrim {ι : Type} {C : OracleSpec.{0, 0} ι}
     (principals : List (Nat × PrincipalEntry))
@@ -691,6 +612,23 @@ theorem koskBundleOkPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
            else pure false) opkEntries) >>= fun opkHon =>
       pure (spkHon, opkHon, pqspkHon)
 
+private theorem condPow8Eq_bounded {ι : Type} {C : OracleSpec.{0, 0} ι} (cond : Bool) (pk pRef : Bytes) :
+    IsPrimRightBounded (C := C)
+      (if cond then primChalQ (.pow8 pk) >>= fun p => pure (p == pRef) else pure false) 1 0 :=
+  IsPrimRightBounded.ite cond
+    (fun _ => ((IsPrimRightBounded.primQ (.pow8 pk)).bind (p₂ := 0) (r₂ := 0) fun _ =>
+      IsPrimRightBounded.pure _).mono (by omega) le_rfl)
+    (fun _ => (IsPrimRightBounded.pure false).mono (Nat.zero_le _) le_rfl)
+
+private theorem condPow8Eq_simPure {ι : Type} {C : OracleSpec.{0, 0} ι} (P : Primitives)
+    (cond : Bool) (pk refPk : Bytes) :
+    SimPure (C := C) P
+      (if cond then primChalQ (.pow8 pk) >>= fun p => pure (p == P.pow8 refPk) else pure false)
+      (cond && P.pow8 pk == P.pow8 refPk) := by
+  cases cond
+  · exact SimPure.pure P false
+  · exact (SimPure.primQ P (.pow8 pk)).bind (SimPure.pure P _)
+
 theorem checkBundleProvenancePrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
     (principals : List (Nat × PrincipalEntry))
     (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
@@ -700,46 +638,23 @@ theorem checkBundleProvenancePrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
       (principals.length + spkBundles.length + opkEntries.length + 3) 0 := by
   unfold checkBundleProvenancePrim
   refine ((findHonestPrincipalPrim_bounded principals bundle.ikB).bind
-    (p₂ := spkBundles.length + opkEntries.length + 2) (r₂ := 0) fun o => ?_).mono
-    (by omega) le_rfl
+    (p₂ := spkBundles.length + opkEntries.length + 2) (r₂ := 0) fun o => ?_).mono (by omega) le_rfl
   cases o with
-  | none =>
-    exact (IsPrimRightBounded.pure (false, false, false)).mono (Nat.zero_le _) le_rfl
+  | none => exact (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl
   | some p =>
-    have hSpk : ∀ pSpk, IsPrimRightBounded
-        (listAnyPrim (C := C) (fun ((u, _), b) =>
-          if u == p.1 then primChalQ (.pow8 b.spkPk) >>= fun pB => pure (pB == pSpk)
-          else pure false) spkBundles)
-        spkBundles.length 0 := fun pSpk =>
-      (listAnyPrim_bounded _ 1 (fun ((u, _), b) =>
-        IsPrimRightBounded.ite (u == p.1)
-          (fun _ => ((IsPrimRightBounded.primQ (.pow8 b.spkPk)).bind (p₂ := 0) (r₂ := 0) fun _ =>
-            IsPrimRightBounded.pure _).mono (by omega) le_rfl)
-          (fun _ => (IsPrimRightBounded.pure false).mono (Nat.zero_le _) le_rfl)) spkBundles).mono
-        (by rw [Nat.mul_one]) le_rfl
-    have hOpk : IsPrimRightBounded
-        (match bundle.opkB? with
-         | none => pure false
-         | some (_, opkPk) =>
-           primChalQ (C := C) (.pow8 opkPk) >>= fun pOpk =>
-           listAnyPrim (fun ((u, _, _), e) =>
-             if u == p.1 then primChalQ (.pow8 e.opkPk) >>= fun pE => pure (pE == pOpk)
-             else pure false) opkEntries)
-        (opkEntries.length + 1) 0 := by
-      cases bundle.opkB? with
-      | none => exact (IsPrimRightBounded.pure false).mono (Nat.zero_le _) le_rfl
-      | some op =>
-        refine ((IsPrimRightBounded.primQ (.pow8 op.2)).bind
-          (p₂ := opkEntries.length) (r₂ := 0) fun pOpk =>
-          (listAnyPrim_bounded _ 1 (fun ((u, _, _), e) =>
-            IsPrimRightBounded.ite (u == p.1)
-              (fun _ => ((IsPrimRightBounded.primQ (.pow8 e.opkPk)).bind (p₂ := 0) (r₂ := 0) fun _ =>
-                IsPrimRightBounded.pure _).mono (by omega) le_rfl)
-              (fun _ => (IsPrimRightBounded.pure false).mono (Nat.zero_le _) le_rfl))
-            opkEntries).mono (by rw [Nat.mul_one]) le_rfl).mono (by omega) le_rfl
-    exact ((IsPrimRightBounded.primQ (.pow8 bundle.spkB)).bind fun pSpk =>
-      (hSpk pSpk).bind fun _ => hOpk.bind fun _ => IsPrimRightBounded.pure _).mono
-      (by omega) le_rfl
+    refine ((IsPrimRightBounded.primQ (.pow8 bundle.spkB)).bind fun pSpk =>
+      ((listAnyPrim_bounded _ 1 (fun ((u, _), b) => condPow8Eq_bounded (u == p.1) b.spkPk pSpk) spkBundles).mono
+        (by rw [Nat.mul_one]) le_rfl).bind fun _ =>
+      IsPrimRightBounded.bind (p₁ := opkEntries.length + 1) (r₁ := 0) ?_ fun _ =>
+        IsPrimRightBounded.pure _).mono (by omega) le_rfl
+    cases bundle.opkB? with
+    | none => exact (IsPrimRightBounded.pure false).mono (Nat.zero_le _) le_rfl
+    | some op =>
+      dsimp only
+      exact ((IsPrimRightBounded.primQ (.pow8 op.2)).bind (p₂ := opkEntries.length) (r₂ := 0)
+        fun pOpk => (listAnyPrim_bounded _ 1
+          (fun ((u, _, _), e) => condPow8Eq_bounded (u == p.1) e.opkPk pOpk) opkEntries).mono
+          (by rw [Nat.mul_one]) le_rfl).mono (by omega) le_rfl
 
 theorem checkBundleProvenancePrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
     (P : Primitives) (principals : List (Nat × PrincipalEntry))
@@ -753,42 +668,14 @@ theorem checkBundleProvenancePrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
   cases findHonestPrincipal P principals bundle.ikB with
   | none => exact SimPure.pure P (false, false, false)
   | some p =>
-    refine (SimPure.primQ P (.pow8 bundle.spkB)).bind ?_
-    have hSpk := listAnyPrim_simPure P
-      (fun ((u, _), b) =>
-        if u == p.1 then primChalQ (C := C) (.pow8 b.spkPk) >>= fun pB => pure (pB == P.pow8 bundle.spkB)
-        else pure false)
-      (fun ((u, _), b) => u == p.1 && P.pow8 b.spkPk == P.pow8 bundle.spkB)
-      (fun ((u, _), b) => by
-        cases h : (u == p.1)
-        · simp only [h, Bool.false_eq_true, ↓reduceIte, Bool.false_and]
-          exact SimPure.pure P false
-        · simp only [h, ↓reduceIte, Bool.true_and]
-          exact (SimPure.primQ P (.pow8 b.spkPk)).bind (SimPure.pure P _)) spkBundles
-    refine hSpk.bind ?_
-    have hOpk : SimPure (C := C) P
-        (match bundle.opkB? with
-         | none => pure false
-         | some (_, opkPk) =>
-           primChalQ (.pow8 opkPk) >>= fun pOpk =>
-           listAnyPrim (fun ((u, _, _), e) =>
-             if u == p.1 then primChalQ (.pow8 e.opkPk) >>= fun pE => pure (pE == pOpk)
-             else pure false) opkEntries)
-        (match bundle.opkB? with
-         | none => false
-         | some (_, opkPk) =>
-           opkEntries.any (fun ((u, _, _), e) => u == p.1 && P.pow8 e.opkPk == P.pow8 opkPk)) := by
-      cases bundle.opkB? with
-      | none => exact SimPure.pure P false
-      | some op =>
-        refine (SimPure.primQ P (.pow8 op.2)).bind ?_
-        exact listAnyPrim_simPure P _ _ (fun ((u, _, _), e) => by
-          cases h : (u == p.1)
-          · simp only [h, Bool.false_eq_true, ↓reduceIte, Bool.false_and]
-            exact SimPure.pure P false
-          · simp only [h, ↓reduceIte, Bool.true_and]
-            exact (SimPure.primQ P (.pow8 e.opkPk)).bind (SimPure.pure P _)) opkEntries
-    exact hOpk.bind (SimPure.pure P _)
+    refine (SimPure.primQ P (.pow8 bundle.spkB)).bind <|
+      (listAnyPrim_simPure P _ _
+        (fun ((u, _), b) => condPow8Eq_simPure P (u == p.1) b.spkPk bundle.spkB) spkBundles).bind <|
+      SimPure.bind ?_ (SimPure.pure P _)
+    cases bundle.opkB? with
+    | none => exact SimPure.pure P false
+    | some op => exact (SimPure.primQ P (.pow8 op.2)).bind <|
+        listAnyPrim_simPure P _ _ (fun ((u, _, _), e) => condPow8Eq_simPure P (u == p.1) e.opkPk op.2) opkEntries
 
 /-- Primitive-oracle `Option.map P.pow8`. -/
 @[expose] def optPow8Prim {ι : Type} {C : OracleSpec.{0, 0} ι} :
@@ -885,18 +772,11 @@ theorem recordKeyIndRespPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι} {S :
   unfold recordKeyIndRespPrim
   have hlen : (st.sessions.take S.N_send_tot).length ≤ S.N_send_tot := List.length_take_le _ _
   refine ((listFindPrim_bounded _ 8 (fun s => keyIndPartnerPrim_bounded s r)
-      (st.sessions.take S.N_send_tot)).bind (p₂ := 0) (r₂ := 0) fun o => ?_).mono ?_ le_rfl
-  · have ho : IsPrimRightBounded
-        (match o with
-         | some s => pure s.drKeyRand
-         | none   => embedUnifTo (C := C) sampleDRKey96) 0 0 := by
-      cases o with
-      | some s => exact IsPrimRightBounded.pure s.drKeyRand
-      | none   => exact IsPrimRightBounded.embedUnif sampleDRKey96
-    exact (ho.bind fun _ => IsPrimRightBounded.pure _).mono (by omega) le_rfl
-  · calc (st.sessions.take S.N_send_tot).length * 8 + 0
-        = 8 * (st.sessions.take S.N_send_tot).length := by ring
-      _ ≤ 8 * S.N_send_tot := Nat.mul_le_mul_left 8 hlen
+      (st.sessions.take S.N_send_tot)).bind (p₂ := 0) (r₂ := 0) fun o =>
+    (IsPrimRightBounded.bind (p₁ := 0) (r₁ := 0) (by
+      cases o <;> [exact IsPrimRightBounded.embedUnif _; exact IsPrimRightBounded.pure _])
+      fun _ => IsPrimRightBounded.pure _).mono (by omega) le_rfl).mono
+    (by omega) le_rfl
 
 theorem recordKeyIndRespPrim_simProb {ι : Type} {C : OracleSpec.{0, 0} ι} {S : Setup}
     (P : Primitives) (r : KeyIndRespEntry S) (st : KeyIndState S)
@@ -906,14 +786,12 @@ theorem recordKeyIndRespPrim_simProb {ι : Type} {C : OracleSpec.{0, 0} ι} {S :
   unfold recordKeyIndRespPrim recordKeyIndResp
   rw [List.take_of_length_le hLen]
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  refine SimProb.bind_pure
-    (listFindPrim_simPure P _ _ (fun s => keyIndPartnerPrim_simPure P s r) st.sessions) ?_
+  refine SimProb.bind_pure (listFindPrim_simPure P _ _ (fun s => keyIndPartnerPrim_simPure P s r) st.sessions) ?_
   cases st.sessions.find? (fun s => keyIndPartner P s r) with
   | none =>
-    simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
-      map_bind, map_pure]
-    exact (SimProb.embedUnif P sampleDRKey96).bind fun dk => SimProb.pure P _
-  | some s =>
+    simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set, map_bind, map_pure]
+    exact (SimProb.embedUnif P sampleDRKey96).bind fun _ => SimProb.pure P _
+  | some _ =>
     simp only [StateT.run_set, map_pure, pure_bind]
     exact SimProb.pure P _
 
@@ -939,52 +817,24 @@ theorem acceptKeysPreChecksPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι}
     (inp : AcceptKeysInput) :
     IsPrimRightBounded (acceptKeysPreChecksPrim (C := C) inp) 5 0 := by
   unfold acceptKeysPreChecksPrim
-  have h4 : IsPrimRightBounded
-      (match inp.hdr.opkId?, inp.opkBSk? with
-       | none, none => pure true
-       | some _, some opkSk =>
-         primChalQ (C := C) (.x25519 opkSk inp.hdr.ekAPk) >>= fun dh4 =>
-           pure (dh4 != List.replicate 32 0)
-       | _, _ => pure false) 1 0 := by
-    cases inp.hdr.opkId? <;> cases inp.opkBSk? with
-    | none => exact (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl
-    | some sk =>
-      first
-      | exact (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl
-      | exact ((IsPrimRightBounded.primQ _).bind fun _ => IsPrimRightBounded.pure _).mono
-          (by omega) le_rfl
-  refine ((IsPrimRightBounded.primQ _).bind fun _ =>
-    (IsPrimRightBounded.primQ _).bind fun _ =>
-    (IsPrimRightBounded.primQ _).bind fun _ =>
-    (IsPrimRightBounded.primQ _).bind fun _ =>
-    h4.bind fun _ => IsPrimRightBounded.pure _).mono (by omega) le_rfl
+  refine ((IsPrimRightBounded.primQ _).bind fun _ => (IsPrimRightBounded.primQ _).bind fun _ =>
+    (IsPrimRightBounded.primQ _).bind fun _ => (IsPrimRightBounded.primQ _).bind fun _ =>
+    IsPrimRightBounded.bind (p₁ := 1) (r₁ := 0) ?_ fun _ => IsPrimRightBounded.pure _).mono (by omega) le_rfl
+  cases inp.hdr.opkId? <;> cases inp.opkBSk? <;> first
+    | exact (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl
+    | exact ((IsPrimRightBounded.primQ _).bind fun _ => IsPrimRightBounded.pure _).mono (by omega) le_rfl
 
 theorem acceptKeysPreChecksPrim_simPure {ι : Type} {C : OracleSpec.{0, 0} ι}
     (P : Primitives) (inp : AcceptKeysInput) :
     SimPure (C := C) P (acceptKeysPreChecksPrim inp) (acceptKeysPreChecks P inp) := by
   unfold acceptKeysPreChecksPrim acceptKeysPreChecks
-  refine (SimPure.primQ P _).bind <| (SimPure.primQ P _).bind <|
-    (SimPure.primQ P _).bind <| (SimPure.primQ P _).bind ?_
-  have h4 : SimPure (C := C) P
-      (match inp.hdr.opkId?, inp.opkBSk? with
-       | none, none => pure true
-       | some _, some opkSk =>
-         primChalQ (.x25519 opkSk inp.hdr.ekAPk) >>= fun dh4 => pure (dh4 != List.replicate 32 0)
-       | _, _ => pure false)
-      (match inp.hdr.opkId?, inp.opkBSk? with
-       | none, none => true
-       | some _, some opkSk => P.x25519 opkSk inp.hdr.ekAPk != List.replicate 32 0
-       | _, _ => false) := by
-    cases inp.hdr.opkId? with
-    | none =>
-      cases inp.opkBSk? with
-      | none => exact SimPure.pure P true
-      | some _ => exact SimPure.pure P false
-    | some _ =>
-      cases inp.opkBSk? with
-      | none => exact SimPure.pure P false
-      | some _ => exact (SimPure.primQ P _).bind (SimPure.pure P _)
-  exact h4.bind (SimPure.pure P _)
+  refine (SimPure.primQ P _).bind <| (SimPure.primQ P _).bind <| (SimPure.primQ P _).bind <|
+    (SimPure.primQ P _).bind <| SimPure.bind ?_ (SimPure.pure P _)
+  cases inp.hdr.opkId? <;> cases inp.opkBSk?
+  · exact SimPure.pure P _
+  · exact SimPure.pure P _
+  · exact SimPure.pure P _
+  · exact (SimPure.primQ P _).bind (SimPure.pure P _)
 
 /-! ## 4. Linear-query `allTestedCleanHndlPrim` via precomputed `pow8` projections -/
 
@@ -1192,60 +1042,42 @@ theorem hasBadPrecompTable_eq_badHndlTable {S : Setup} (P : Primitives) (tbl : H
       omega⟩
   | _ => none
 
+private theorem flat_div_mod_inj {a₁ a₂ b₁ b₂ m : ℕ} (hb₁ : b₁ < m) (hb₂ : b₂ < m)
+    (h : a₁ * m + b₁ = a₂ * m + b₂) : a₁ = a₂ ∧ b₁ = b₂ := by
+  have hpos : 0 < m := Nat.lt_of_le_of_lt (Nat.zero_le _) hb₁
+  have ha : a₁ = a₂ := by
+    have hdiv : ∀ a b, b < m → (a * m + b) / m = a := fun a b hb => by
+      rw [Nat.mul_comm, Nat.mul_add_div hpos, Nat.div_eq_of_lt hb, Nat.add_zero]
+    rw [← hdiv a₁ b₁ hb₁, h, hdiv a₂ b₂ hb₂]
+  exact ⟨ha, Nat.add_left_cancel (ha ▸ h)⟩
+
 theorem opkFlatIdx_inj (S : Setup) {u₁ u₂ : Fin S.N_id} {j₁ j₂ : Fin S.N_recv} {o₁ o₂ : Fin S.N_opk}
     (h : opkFlatIdx S u₁ j₁ o₁ = opkFlatIdx S u₂ j₂ o₂) :
     u₁ = u₂ ∧ j₁ = j₂ ∧ o₁ = o₂ := by
-  have hval : (spkFlatIdx S u₁ j₁).val * S.N_opk + o₁.val =
-      (spkFlatIdx S u₂ j₂).val * S.N_opk + o₂.val := congrArg Fin.val h
-  have hpos : 0 < S.N_opk := Nat.lt_of_le_of_lt (Nat.zero_le _) o₁.isLt
-  have hb : (spkFlatIdx S u₁ j₁).val = (spkFlatIdx S u₂ j₂).val := by
-    have h1 : ((spkFlatIdx S u₁ j₁).val * S.N_opk + o₁.val) / S.N_opk = (spkFlatIdx S u₁ j₁).val := by
-      rw [Nat.mul_comm, Nat.mul_add_div hpos, Nat.div_eq_of_lt o₁.isLt, Nat.add_zero]
-    have h2 : ((spkFlatIdx S u₂ j₂).val * S.N_opk + o₂.val) / S.N_opk = (spkFlatIdx S u₂ j₂).val := by
-      rw [Nat.mul_comm, Nat.mul_add_div hpos, Nat.div_eq_of_lt o₂.isLt, Nat.add_zero]
-    rw [← h1, hval, h2]
-  have ho : o₁ = o₂ := Fin.ext (Nat.add_left_cancel (hb ▸ hval))
+  obtain ⟨hb, ho⟩ := flat_div_mod_inj o₁.isLt o₂.isLt (congrArg Fin.val h)
   obtain ⟨hu, hj⟩ := spkFlatIdx_inj S u₁ u₂ j₁ j₂ (Fin.ext hb)
-  exact ⟨hu, hj, ho⟩
+  exact ⟨hu, hj, Fin.ext ho⟩
 
 theorem recvSlotIdx_inj {S : Setup} {sid₁ sid₂ : SessionId S} {idx : Fin S.N_recv_tot}
     (h1 : recvSlotIdx sid₁ = some idx) (h2 : recvSlotIdx sid₂ = some idx) :
     sid₁ = sid₂ := by
   cases sid₁ <;> cases sid₂ <;> simp only [recvSlotIdx, Option.some.injEq, reduceCtorEq] at h1 h2
   · rename_i k₁ j₁ o₁ k₂ j₂ o₂
-    have hval : (opkFlatIdx S k₁ j₁ o₁).val = (opkFlatIdx S k₂ j₂ o₂).val := by
-      have := congrArg Fin.val (h1.trans h2.symm)
-      dsimp only at this
-      exact this
-    obtain ⟨rfl, rfl, rfl⟩ := opkFlatIdx_inj S (Fin.ext hval)
+    have hVal : (opkFlatIdx S k₁ j₁ o₁).val = (opkFlatIdx S k₂ j₂ o₂).val := by
+      simpa using congrArg Fin.val (h1.trans h2.symm)
+    obtain ⟨rfl, rfl, rfl⟩ := opkFlatIdx_inj S (Fin.ext hVal)
     rfl
   · rename_i k₁ j₁ o₁ _ _ _
-    have hval := congrArg Fin.val (h1.trans h2.symm)
-    dsimp only at hval
-    have hlt := (opkFlatIdx S k₁ j₁ o₁).isLt
-    omega
+    have := congrArg Fin.val (h1.trans h2.symm); have := (opkFlatIdx S k₁ j₁ o₁).isLt; dsimp at *; omega
   · rename_i _ _ _ k₂ j₂ o₂
-    have hval := congrArg Fin.val (h1.trans h2.symm)
-    dsimp only at hval
-    have hlt := (opkFlatIdx S k₂ j₂ o₂).isLt
-    omega
+    have := congrArg Fin.val (h1.trans h2.symm); have := (opkFlatIdx S k₂ j₂ o₂).isLt; dsimp at *; omega
   · rename_i k₁ j₁ l₁ k₂ j₂ l₂
-    have hval0 := congrArg Fin.val (h1.trans h2.symm)
-    dsimp only at hval0
-    have hval : (spkFlatIdx S k₁ j₁).val * S.N_no_opk + l₁.val =
-        (spkFlatIdx S k₂ j₂).val * S.N_no_opk + l₂.val := by omega
-    have hpos : 0 < S.N_no_opk := Nat.lt_of_le_of_lt (Nat.zero_le _) l₁.isLt
-    have hb : (spkFlatIdx S k₁ j₁).val = (spkFlatIdx S k₂ j₂).val := by
-      have ha : ((spkFlatIdx S k₁ j₁).val * S.N_no_opk + l₁.val) / S.N_no_opk =
-          (spkFlatIdx S k₁ j₁).val := by
-        rw [Nat.mul_comm, Nat.mul_add_div hpos, Nat.div_eq_of_lt l₁.isLt, Nat.add_zero]
-      have hb' : ((spkFlatIdx S k₂ j₂).val * S.N_no_opk + l₂.val) / S.N_no_opk =
-          (spkFlatIdx S k₂ j₂).val := by
-        rw [Nat.mul_comm, Nat.mul_add_div hpos, Nat.div_eq_of_lt l₂.isLt, Nat.add_zero]
-      rw [← ha, hval, hb']
-    have hl : l₁ = l₂ := Fin.ext (Nat.add_left_cancel (hb ▸ hval))
+    have h0 := congrArg Fin.val (h1.trans h2.symm)
+    dsimp only at h0
+    obtain ⟨hb, hl⟩ := flat_div_mod_inj (a₁ := (spkFlatIdx S k₁ j₁).val) (a₂ := (spkFlatIdx S k₂ j₂).val)
+      l₁.isLt l₂.isLt (by omega)
     obtain ⟨rfl, rfl⟩ := spkFlatIdx_inj S k₁ k₂ j₁ j₂ (Fin.ext hb)
-    rw [hl]
+    rw [Fin.ext hl]
 
 /-- Generic pigeonhole length bound for duplicate-free lists injecting into `Fin n`. -/
 theorem length_le_of_nodup_fin {α : Type} {n : ℕ} (l : List α) (f : α → Option (Fin n))
@@ -1262,16 +1094,13 @@ theorem length_le_of_nodup_fin {α : Type} {n : ℕ} (l : List α) (f : α → O
       rw [List.nodup_cons] at hN
       obtain ⟨hLen, hNd⟩ := ih (fun a ha => hS a (List.mem_cons_of_mem _ ha))
         (fun a₁ a₂ h1 h2 => hI a₁ a₂ (List.mem_cons_of_mem _ h1) (List.mem_cons_of_mem _ h2)) hN.2
-      have hxS := hS x List.mem_cons_self
       cases hfx : f x with
-      | none => simp [hfx] at hxS
+      | none => simpa [hfx] using hS x List.mem_cons_self
       | some idx =>
-        simp only [List.filterMap_cons, hfx, List.length_cons, List.nodup_cons, hLen, hNd,
-          and_true, true_and]
-        intro hMem
+        simp only [List.filterMap_cons, hfx]
+        refine ⟨by simp [hLen], List.nodup_cons.mpr ⟨fun hMem => ?_, hNd⟩⟩
         rcases List.mem_filterMap.mp hMem with ⟨y, hy, hfy⟩
-        have hxy : x = y := hI x y List.mem_cons_self (List.mem_cons_of_mem _ hy) (hfx.trans hfy.symm)
-        exact hN.1 (hxy ▸ hy)
+        exact hN.1 (hI x y List.mem_cons_self (List.mem_cons_of_mem _ hy) (hfx.trans hfy.symm) ▸ hy)
   obtain ⟨hLen, hNd⟩ := hFilt l hSome hInj hNodup
   calc l.length = (l.filterMap f).length := hLen.symm
     _ = (l.filterMap f).toFinset.card := (List.toFinset_card_of_nodup hNd).symm
@@ -1299,106 +1128,68 @@ structure StateLenInv (S : Setup) (q : ℕ) (st : KeyIndState S) : Prop where
   adv_len     : st.advKeys.length ≤ q
 
 theorem stateLenInv_empty (S : Setup) (secb : Bool) (q : ℕ) :
-    StateLenInv S q (KeyIndState.empty S secb) where
-  prins_lt := by simp [KeyIndState.empty]
-  prins_nd := by simp [KeyIndState.empty]
-  spks_lt := by simp [KeyIndState.empty]
-  spks_nd := by simp [KeyIndState.empty]
-  opks_lt := by simp [KeyIndState.empty]
-  opks_nd := by simp [KeyIndState.empty]
-  sess_slot := by simp [KeyIndState.empty]
-  sess_nd := by simp [KeyIndState.empty]
-  resp_slot := by simp [KeyIndState.empty]
-  resp_nd := by simp [KeyIndState.empty]
-  resp_used := by simp [KeyIndState.empty]
-  adv_len := by simp [KeyIndState.empty]
+    StateLenInv S q (KeyIndState.empty S secb) := by
+  constructor <;> simp [KeyIndState.empty]
 
 theorem StateLenInv.mono {S : Setup} {q₁ q₂ : ℕ} {st : KeyIndState S}
     (h : StateLenInv S q₁ st) (hq : q₁ ≤ q₂) : StateLenInv S q₂ st :=
   { h with adv_len := h.adv_len.trans hq }
 
+private theorem length_le_of_map_nodup_fin {α β : Type} {n : ℕ} (l : List α) (g : α → β)
+    (f : β → Option (Fin n)) (hSome : ∀ a ∈ l, (f (g a)).isSome = true)
+    (hInj : ∀ a₁ a₂, a₁ ∈ l → a₂ ∈ l → f (g a₁) = f (g a₂) → g a₁ = g a₂)
+    (hNd : (l.map g).Nodup) : l.length ≤ n := by
+  simpa using length_le_of_nodup_fin (l.map g) f
+    (fun b hb => by rcases List.mem_map.mp hb with ⟨a, ha, rfl⟩; exact hSome a ha)
+    (fun b₁ b₂ h1 h2 heq => by
+      rcases List.mem_map.mp h1 with ⟨a₁, ha₁, rfl⟩
+      rcases List.mem_map.mp h2 with ⟨a₂, ha₂, rfl⟩
+      exact hInj a₁ a₂ ha₁ ha₂ heq) hNd
+
 theorem StateLenInv.prins_len {S : Setup} {q : ℕ} {st : KeyIndState S}
-    (h : StateLenInv S q st) : st.principals.length ≤ S.N_id := by
-  have h1 := length_le_of_nodup_fin (st.principals.map Prod.fst)
+    (h : StateLenInv S q st) : st.principals.length ≤ S.N_id :=
+  length_le_of_map_nodup_fin st.principals Prod.fst
     (fun k => if hk : k < S.N_id then some ⟨k, hk⟩ else none)
-    (fun k hk => by
-      rcases List.mem_map.mp hk with ⟨p, hp, rfl⟩
-      simp [h.prins_lt p hp])
-    (fun k₁ k₂ hk₁ hk₂ heq => by
-      rcases List.mem_map.mp hk₁ with ⟨p₁, hp₁, rfl⟩
-      rcases List.mem_map.mp hk₂ with ⟨p₂, hp₂, rfl⟩
-      simp only [h.prins_lt p₁ hp₁, h.prins_lt p₂ hp₂, ↓reduceDIte, Option.some.injEq, Fin.mk.injEq] at heq
-      exact heq)
-    h.prins_nd
-  simpa using h1
+    (fun p hp => by simp [h.prins_lt p hp])
+    (fun p₁ p₂ hp₁ hp₂ heq => by simpa [h.prins_lt p₁ hp₁, h.prins_lt p₂ hp₂] using heq) h.prins_nd
 
 theorem StateLenInv.spks_len {S : Setup} {q : ℕ} {st : KeyIndState S}
-    (h : StateLenInv S q st) : st.spkBundles.length ≤ S.N_spk_tot := by
-  have h1 := length_le_of_nodup_fin (st.spkBundles.map Prod.fst)
-    (fun p => if hp : p.1 < S.N_id ∧ p.2 < S.N_recv then
-        some (spkFlatIdx S ⟨p.1, hp.1⟩ ⟨p.2, hp.2⟩) else none)
-    (fun p hp => by
-      rcases List.mem_map.mp hp with ⟨e, he, rfl⟩
-      simp [h.spks_lt e he])
-    (fun p₁ p₂ hp₁ hp₂ heq => by
-      rcases List.mem_map.mp hp₁ with ⟨e₁, he₁, rfl⟩
-      rcases List.mem_map.mp hp₂ with ⟨e₂, he₂, rfl⟩
+    (h : StateLenInv S q st) : st.spkBundles.length ≤ S.N_spk_tot :=
+  length_le_of_map_nodup_fin st.spkBundles Prod.fst
+    (fun p => if hp : p.1 < S.N_id ∧ p.2 < S.N_recv then some (spkFlatIdx S ⟨p.1, hp.1⟩ ⟨p.2, hp.2⟩) else none)
+    (fun e he => by simp [h.spks_lt e he])
+    (fun e₁ e₂ he₁ he₂ heq => by
       simp only [h.spks_lt e₁ he₁, h.spks_lt e₂ he₂, and_self, ↓reduceDIte, Option.some.injEq] at heq
       obtain ⟨hu, hj⟩ := spkFlatIdx_inj S _ _ _ _ heq
-      exact Prod.ext (congrArg Fin.val hu) (congrArg Fin.val hj))
-    h.spks_nd
-  simpa using h1
+      exact Prod.ext (congrArg Fin.val hu) (congrArg Fin.val hj)) h.spks_nd
 
 theorem StateLenInv.opks_len {S : Setup} {q : ℕ} {st : KeyIndState S}
-    (h : StateLenInv S q st) : st.opkEntries.length ≤ S.N_opk_tot := by
-  have h1 := length_le_of_nodup_fin (st.opkEntries.map Prod.fst)
+    (h : StateLenInv S q st) : st.opkEntries.length ≤ S.N_opk_tot :=
+  length_le_of_map_nodup_fin st.opkEntries Prod.fst
     (fun p => if hp : p.1 < S.N_id ∧ p.2.1 < S.N_recv ∧ p.2.2 < S.N_opk then
-        some (opkFlatIdx S ⟨p.1, hp.1⟩ ⟨p.2.1, hp.2.1⟩ ⟨p.2.2, hp.2.2⟩) else none)
-    (fun p hp => by
-      rcases List.mem_map.mp hp with ⟨e, he, rfl⟩
-      simp [h.opks_lt e he])
-    (fun p₁ p₂ hp₁ hp₂ heq => by
-      rcases List.mem_map.mp hp₁ with ⟨e₁, he₁, rfl⟩
-      rcases List.mem_map.mp hp₂ with ⟨e₂, he₂, rfl⟩
-      have h1' := h.opks_lt e₁ he₁
-      have h2' := h.opks_lt e₂ he₂
+      some (opkFlatIdx S ⟨p.1, hp.1⟩ ⟨p.2.1, hp.2.1⟩ ⟨p.2.2, hp.2.2⟩) else none)
+    (fun e he => by simp [h.opks_lt e he])
+    (fun e₁ e₂ he₁ he₂ heq => by
+      have h1' := h.opks_lt e₁ he₁; have h2' := h.opks_lt e₂ he₂
       simp only [h1', h2', and_self, ↓reduceDIte, Option.some.injEq] at heq
       obtain ⟨hu, hj, ho⟩ := opkFlatIdx_inj S heq
-      exact Prod.ext (congrArg Fin.val hu) (Prod.ext (congrArg Fin.val hj) (congrArg Fin.val ho)))
-    h.opks_nd
-  simpa using h1
+      exact Prod.ext (congrArg Fin.val hu) (Prod.ext (congrArg Fin.val hj) (congrArg Fin.val ho))) h.opks_nd
 
 theorem StateLenInv.sess_len {S : Setup} {q : ℕ} {st : KeyIndState S}
-    (h : StateLenInv S q st) : st.sessions.length ≤ S.N_send_tot := by
-  have h1 := length_le_of_nodup_fin (st.sessions.map (·.sid)) sendSlotIdx
-    (fun sid hsid => by
-      rcases List.mem_map.mp hsid with ⟨s, hs, rfl⟩
-      exact h.sess_slot s hs)
-    (fun sid₁ sid₂ hsid₁ hsid₂ heq => by
-      rcases List.mem_map.mp hsid₁ with ⟨s₁, hs₁, rfl⟩
-      have hSome := h.sess_slot s₁ hs₁
+    (h : StateLenInv S q st) : st.sessions.length ≤ S.N_send_tot :=
+  length_le_of_map_nodup_fin st.sessions (·.sid) sendSlotIdx h.sess_slot
+    (fun s₁ _ hs₁ _ heq => by
       cases hidx : sendSlotIdx s₁.sid with
-      | none => simp [hidx] at hSome
-      | some idx =>
-        exact sendSlotIdx_inj hidx (heq.symm.trans hidx))
-    h.sess_nd
-  simpa using h1
+      | none => simpa [hidx] using h.sess_slot s₁ hs₁
+      | some _ => exact sendSlotIdx_inj hidx (heq.symm.trans hidx)) h.sess_nd
 
 theorem StateLenInv.resp_len {S : Setup} {q : ℕ} {st : KeyIndState S}
-    (h : StateLenInv S q st) : st.respSessions.length ≤ S.N_recv_tot := by
-  have h1 := length_le_of_nodup_fin (st.respSessions.map (·.sid)) recvSlotIdx
-    (fun sid hsid => by
-      rcases List.mem_map.mp hsid with ⟨r, hr, rfl⟩
-      exact h.resp_slot r hr)
-    (fun sid₁ sid₂ hsid₁ hsid₂ heq => by
-      rcases List.mem_map.mp hsid₁ with ⟨r₁, hr₁, rfl⟩
-      have hSome := h.resp_slot r₁ hr₁
+    (h : StateLenInv S q st) : st.respSessions.length ≤ S.N_recv_tot :=
+  length_le_of_map_nodup_fin st.respSessions (·.sid) recvSlotIdx h.resp_slot
+    (fun r₁ _ hr₁ _ heq => by
       cases hidx : recvSlotIdx r₁.sid with
-      | none => simp [hidx] at hSome
-      | some idx =>
-        exact recvSlotIdx_inj hidx (heq.symm.trans hidx))
-    h.resp_nd
-  simpa using h1
+      | none => simpa [hidx] using h.resp_slot r₁ hr₁
+      | some _ => exact recvSlotIdx_inj hidx (heq.symm.trans hidx)) h.resp_nd
 
 /-! ## 7. Shared primitive-oracle steps and `StateLenInv` preservation -/
 
@@ -1523,77 +1314,46 @@ theorem StateLenInv.resp_len {S : Setup} {q : ℕ} {st : KeyIndState S}
 theorem commonStepPrim_bounded {ι : Type} {C : OracleSpec.{0, 0} ι} (S : Setup)
     (kemKeys : Fin S.N_spk_tot → Bytes × Bytes) (q : KeyIndQuery S) (st : KeyIndState S) :
     IsPrimRightBounded (commonStepPrim (C := C) S kemKeys q st) 3 0 := by
+  have hpure : ∀ a : KeyIndResponse × KeyIndState S, IsPrimRightBounded (C := C) (pure a) 3 0 :=
+    fun a => (IsPrimRightBounded.pure a).mono (Nat.zero_le _) le_rfl
   cases q with
-  | initPrin u =>
+  | initPrin _ | genOPK _ _ _ =>
     dsimp only [commonStepPrim]
-    refine IsPrimRightBounded.ite _
-      (fun _ => (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl)
-      (fun _ => ((IsPrimRightBounded.embedUnif _).bind fun _ =>
-        (IsPrimRightBounded.primQ _).bind fun _ => IsPrimRightBounded.pure _).mono
-        (by omega) le_rfl)
-  | corruptIK u =>
-    dsimp only [commonStepPrim]
-    cases st.principals.find? (fun (idx, _) => idx == u.val) <;>
-      exact (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl
+    exact IsPrimRightBounded.ite _ (fun _ => hpure _) fun _ =>
+      ((IsPrimRightBounded.embedUnif _).bind fun _ =>
+        (IsPrimRightBounded.primQ _).bind fun _ => IsPrimRightBounded.pure _).mono (by omega) le_rfl
   | genSPK u j =>
     dsimp only [commonStepPrim]
-    refine IsPrimRightBounded.ite _
-      (fun _ => (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl)
-      (fun _ => ?_)
+    refine IsPrimRightBounded.ite _ (fun _ => hpure _) fun _ => ?_
     cases st.principals.find? (fun (idx, _) => idx == u.val) with
-    | none => exact (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl
+    | none => exact hpure _
     | some _ =>
-      exact ((IsPrimRightBounded.embedUnif _).bind fun _ =>
-        (IsPrimRightBounded.primQ _).bind fun _ =>
-        (IsPrimRightBounded.embedUnif _).bind fun _ =>
-        (IsPrimRightBounded.primQ _).bind fun _ =>
-        (IsPrimRightBounded.embedUnif _).bind fun _ =>
-        (IsPrimRightBounded.primQ _).bind fun _ =>
-        IsPrimRightBounded.pure _).mono (by omega) le_rfl
-  | genOPK u j o =>
-    dsimp only [commonStepPrim]
-    refine IsPrimRightBounded.ite _
-      (fun _ => (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl)
-      (fun _ => ((IsPrimRightBounded.embedUnif _).bind fun _ =>
-        (IsPrimRightBounded.primQ _).bind fun _ => IsPrimRightBounded.pure _).mono
-        (by omega) le_rfl)
+      exact ((IsPrimRightBounded.embedUnif _).bind fun _ => (IsPrimRightBounded.primQ _).bind fun _ =>
+        (IsPrimRightBounded.embedUnif _).bind fun _ => (IsPrimRightBounded.primQ _).bind fun _ =>
+        (IsPrimRightBounded.embedUnif _).bind fun _ => (IsPrimRightBounded.primQ _).bind fun _ =>
+          IsPrimRightBounded.pure _).mono (by omega) le_rfl
   | testSession sid =>
     dsimp only [commonStepPrim]
-    refine IsPrimRightBounded.ite _
-      (fun _ => (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl)
-      (fun _ => ?_)
+    refine IsPrimRightBounded.ite _ (fun _ => hpure _) fun _ => ?_
     cases st.sessions.find? (fun e => e.sid == sid) with
-    | some _ => exact (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl
-    | none =>
-      cases st.respSessions.find? (fun r => r.sid == sid) <;>
-        exact (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl
-  | roQuery _ => exact (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl
-  | revealDhSecrets => exact (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl
+    | some _ => exact hpure _
+    | none => cases st.respSessions.find? (fun r => r.sid == sid) <;> exact hpure _
   | revealSessionKey sid =>
     dsimp only [commonStepPrim]
     cases st.sessions.find? (fun e => e.sid == sid) with
-    | some _ =>
-      exact IsPrimRightBounded.ite _
-        (fun _ => (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl)
-        (fun _ => (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl)
-    | none =>
-      cases st.respSessions.find? (fun r => r.sid == sid) with
-      | none => exact (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl
-      | some _ =>
-        exact IsPrimRightBounded.ite _
-          (fun _ => (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl)
-          (fun _ => (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl)
-  | registerKey sk =>
+    | some _ => exact IsPrimRightBounded.ite _ (fun _ => hpure _) (fun _ => hpure _)
+    | none => cases st.respSessions.find? (fun r => r.sid == sid) with
+      | none => exact hpure _
+      | some _ => exact IsPrimRightBounded.ite _ (fun _ => hpure _) (fun _ => hpure _)
+  | registerKey _ =>
     dsimp only [commonStepPrim]
-    refine IsPrimRightBounded.ite _
-      (fun _ => (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl)
-      (fun _ => ((IsPrimRightBounded.primQ _).bind fun _ =>
-        IsPrimRightBounded.pure _).mono (by omega) le_rfl)
+    exact IsPrimRightBounded.ite _ (fun _ => hpure _) fun _ =>
+      ((IsPrimRightBounded.primQ _).bind fun _ => IsPrimRightBounded.pure _).mono (by omega) le_rfl
+  | corruptIK u =>
+    dsimp only [commonStepPrim]; cases st.principals.find? (fun (idx, _) => idx == u.val) <;> exact hpure _
   | revealSpkSk u j =>
-    dsimp only [commonStepPrim]
-    cases st.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) <;>
-      exact (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl
-  | _ => exact (IsPrimRightBounded.pure _).mono (Nat.zero_le _) le_rfl
+    dsimp only [commonStepPrim]; cases st.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) <;> exact hpure _
+  | _ => exact hpure _
 
 /-- Shared primitive-oracle tail of `initiateOPK`/`initiateNoOPK` once `(ekASk, ekAPk, kemCt,
 drKeyReal)` have been computed. -/
@@ -1723,6 +1483,39 @@ theorem finishInitiatePrim_simProb {ι : Type} {C : OracleSpec.{0, 0} ι} {S : S
 
 @[expose] def dummyUnitImpl : QueryImpl (fun (_ : Unit) => Unit) ProbComp := fun _ => pure ()
 
+private theorem nodup_cons_of_any_false {α β : Type} [BEq β] [LawfulBEq β]
+    {l : List α} {k : α → β} {a : β}
+    (hAny : l.any (fun x => k x == a) = false) (hNd : (l.map k).Nodup) :
+    (a :: l.map k).Nodup :=
+  List.nodup_cons.mpr ⟨fun hm => by
+    rcases List.mem_map.mp hm with ⟨e, he, heq⟩
+    exact Bool.false_ne_true (hAny ▸ List.any_eq_true.mpr ⟨e, he, by simp [heq]⟩), hNd⟩
+
+private theorem map_map_eq_map {α β : Type} {l : List α} {f : α → α} {g : α → β}
+    (h : ∀ x, g (f x) = g x) : (l.map f).map g = l.map g := by
+  rw [List.map_map]
+  exact List.map_congr_left fun x _ => h x
+
+private theorem stateLenInv_map_sessions {S : Setup} {q : ℕ} {st : KeyIndState S}
+    (hInv : StateLenInv S q st) {f : KeyIndInitiatorEntry S → KeyIndInitiatorEntry S}
+    (hf : ∀ s, (f s).sid = s.sid) :
+    StateLenInv S q { st with sessions := st.sessions.map f } :=
+  { hInv with
+    sess_slot := fun _ hs => by rcases List.mem_map.mp hs with ⟨s₀, hs₀, rfl⟩; rw [hf]; exact hInv.sess_slot s₀ hs₀
+    sess_nd := by dsimp only; rw [map_map_eq_map hf]; exact hInv.sess_nd }
+
+private theorem stateLenInv_map_respSessions {S : Setup} {q : ℕ} {st : KeyIndState S}
+    (hInv : StateLenInv S q st) {f : KeyIndRespEntry S → KeyIndRespEntry S}
+    (hf : ∀ r, (f r).sid = r.sid) :
+    StateLenInv S q { st with respSessions := st.respSessions.map f } :=
+  { hInv with
+    resp_slot := fun _ hr => by rcases List.mem_map.mp hr with ⟨r₀, hr₀, rfl⟩; rw [hf]; exact hInv.resp_slot r₀ hr₀
+    resp_nd := by
+      dsimp only
+      rw [map_map_eq_map hf]
+      exact hInv.resp_nd
+    resp_used := fun _ hr => by rcases List.mem_map.mp hr with ⟨r₀, hr₀, rfl⟩; rw [hf]; exact hInv.resp_used r₀ hr₀ }
+
 theorem stateLenInv_commonStep {S : Setup} {P : Primitives} {q : ℕ}
     {kemKeys : Fin S.N_spk_tot → Bytes × Bytes}
     {query : KeyIndQuery S} {st : KeyIndState S} (hInv : StateLenInv S q st)
@@ -1741,42 +1534,25 @@ theorem stateLenInv_commonStep {S : Setup} {P : Primitives} {q : ℕ}
     cases hAny : st.principals.any (fun (idx, _) => idx == u.val)
     · simp only [hAny, Bool.false_eq_true, ↓reduceIte, simulateQ_bind,
         simulateQ_embedUnifTo, mem_support_bind_iff] at hp
-      rcases hp with ⟨sec, _, _, _, hp⟩
-      simp only [simulateQ_pure, mem_support_pure_iff] at hp
-      subst hp
-      refine { hMono with
-        prins_lt := fun x hx => by
-          rcases List.mem_cons.mp hx with rfl | hx
-          · exact u.isLt
-          · exact hInv.prins_lt x hx
-        prins_nd := ?_ }
-      simp only [List.map_cons, List.nodup_cons]
-      refine ⟨fun hMem => ?_, hInv.prins_nd⟩
-      rcases List.mem_map.mp hMem with ⟨e, he, heEq⟩
-      have hT : st.principals.any (fun (idx, _) => idx == u.val) = true :=
-        List.any_eq_true.mpr ⟨e, he, by simp [heEq]⟩
-      rw [hAny] at hT; exact Bool.false_ne_true hT
+      rcases hp with ⟨_, _, _, _, hp⟩; simp only [simulateQ_pure, mem_support_pure_iff] at hp; subst hp
+      exact { hMono with
+        prins_lt := fun x hx => (List.mem_cons.mp hx).elim (by rintro rfl; exact u.isLt) (hInv.prins_lt x)
+        prins_nd := nodup_cons_of_any_false (k := Prod.fst) hAny hInv.prins_nd }
     · simp only [hAny, ↓reduceIte, simulateQ_pure, mem_support_pure_iff] at hp
-      subst hp; exact hMono
+      subst hp
+      exact hMono
   | corruptIK u =>
     dsimp only [commonStepPrim] at hp
     cases hFind : st.principals.find? (fun (idx, _) => idx == u.val) with
     | none =>
       simp only [hFind, simulateQ_pure, mem_support_pure_iff] at hp
-      subst hp; exact hMono
-    | some e =>
-      simp only [hFind, simulateQ_pure, mem_support_pure_iff] at hp
       subst hp
-      have hFst : (st.principals.map (fun (idx, e) =>
-          if idx == u.val then (idx, { e with corrupted := true }) else (idx, e))).map Prod.fst =
-          st.principals.map Prod.fst := by
-        rw [List.map_map]; refine List.map_congr_left fun x _ => ?_
-        dsimp only [Function.comp_def]; split_ifs <;> rfl
-      refine { hMono with
-        prins_lt := fun x hx => by
-          rcases List.mem_map.mp hx with ⟨y, hy, rfl⟩
-          split_ifs <;> exact hInv.prins_lt y hy
-        prins_nd := hFst ▸ hInv.prins_nd }
+      exact hMono
+    | some _ =>
+      simp only [hFind, simulateQ_pure, mem_support_pure_iff] at hp; subst hp
+      exact { hMono with
+        prins_lt := fun _ hx => by rcases List.mem_map.mp hx with ⟨y, hy, rfl⟩; split_ifs <;> exact hInv.prins_lt y hy
+        prins_nd := by dsimp only; rw [map_map_eq_map (fun x => by split_ifs <;> rfl)]; exact hInv.prins_nd }
   | genSPK u j =>
     dsimp only [commonStepPrim] at hp
     cases hAny : st.spkBundles.any (fun (idx, _) => idx == (u.val, j.val))
@@ -1784,175 +1560,99 @@ theorem stateLenInv_commonStep {S : Setup} {P : Primitives} {q : ℕ}
       cases hFind : st.principals.find? (fun (idx, _) => idx == u.val) with
       | none =>
         simp only [hFind, simulateQ_pure, mem_support_pure_iff] at hp
-        subst hp; exact hMono
-      | some pr =>
+        subst hp
+        exact hMono
+      | some _ =>
         simp only [hFind, simulateQ_bind, simulateQ_embedUnifTo, mem_support_bind_iff] at hp
-        rcases hp with ⟨spkSk, _, _, _, _, _, _, _, _, _, _, _, hp⟩
+        rcases hp with ⟨_, _, _, _, _, _, _, _, _, _, _, _, hp⟩
         simp only [simulateQ_pure, mem_support_pure_iff] at hp
         subst hp
-        refine { hMono with
-          spks_lt := fun x hx => by
-            rcases List.mem_cons.mp hx with rfl | hx
-            · exact ⟨u.isLt, j.isLt⟩
-            · exact hInv.spks_lt x hx
-          spks_nd := ?_ }
-        simp only [List.map_cons, List.nodup_cons]
-        refine ⟨fun hMem => ?_, hInv.spks_nd⟩
-        rcases List.mem_map.mp hMem with ⟨e, he, heEq⟩
-        have hT : st.spkBundles.any (fun (idx, _) => idx == (u.val, j.val)) = true :=
-          List.any_eq_true.mpr ⟨e, he, by simp [heEq]⟩
-        rw [hAny] at hT; exact Bool.false_ne_true hT
+        exact { hMono with
+          spks_lt := fun x hx => (List.mem_cons.mp hx).elim (by rintro rfl; exact ⟨u.isLt, j.isLt⟩) (hInv.spks_lt x)
+          spks_nd := nodup_cons_of_any_false (k := Prod.fst) hAny hInv.spks_nd }
     · simp only [hAny, ↓reduceIte, simulateQ_pure, mem_support_pure_iff] at hp
-      subst hp; exact hMono
+      subst hp
+      exact hMono
   | genOPK u j o =>
     dsimp only [commonStepPrim] at hp
     cases hAny : st.opkEntries.any (fun (idx, _) => idx == (u.val, j.val, o.val))
     · simp only [hAny, Bool.false_eq_true, ↓reduceIte, simulateQ_bind,
         simulateQ_embedUnifTo, mem_support_bind_iff] at hp
-      rcases hp with ⟨opkSk, _, _, _, hp⟩
-      simp only [simulateQ_pure, mem_support_pure_iff] at hp
-      subst hp
-      refine { hMono with
-        opks_lt := fun x hx => by
-          rcases List.mem_cons.mp hx with rfl | hx
-          · exact ⟨u.isLt, j.isLt, o.isLt⟩
-          · exact hInv.opks_lt x hx
-        opks_nd := ?_ }
-      simp only [List.map_cons, List.nodup_cons]
-      refine ⟨fun hMem => ?_, hInv.opks_nd⟩
-      rcases List.mem_map.mp hMem with ⟨e, he, heEq⟩
-      have hT : st.opkEntries.any (fun (idx, _) => idx == (u.val, j.val, o.val)) = true :=
-        List.any_eq_true.mpr ⟨e, he, by simp [heEq]⟩
-      rw [hAny] at hT; exact Bool.false_ne_true hT
+      rcases hp with ⟨_, _, _, _, hp⟩; simp only [simulateQ_pure, mem_support_pure_iff] at hp; subst hp
+      exact { hMono with
+        opks_lt :=
+          fun x hx => (List.mem_cons.mp hx).elim (by rintro rfl; exact ⟨u.isLt, j.isLt, o.isLt⟩) (hInv.opks_lt x)
+        opks_nd := nodup_cons_of_any_false (k := Prod.fst) hAny hInv.opks_nd }
     · simp only [hAny, ↓reduceIte, simulateQ_pure, mem_support_pure_iff] at hp
-      subst hp; exact hMono
+      subst hp
+      exact hMono
   | testSession sid =>
     dsimp only [commonStepPrim] at hp
     cases hT : isKeyIndSessionTestable st sid
     · simp only [hT, Bool.not_false, ↓reduceIte, simulateQ_pure, mem_support_pure_iff] at hp
-      subst hp; exact hMono
+      subst hp
+      exact hMono
     · simp only [hT, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp
       cases hf1 : st.sessions.find? (fun e => e.sid == sid) with
-      | some e =>
-        simp only [hf1, simulateQ_pure, mem_support_pure_iff] at hp
-        subst hp
-        have hSids : (st.sessions.map (fun s =>
-            if s.sid == sid then { s with tested := true } else s)).map (·.sid) =
-            st.sessions.map (·.sid) := by
-          rw [List.map_map]; refine List.map_congr_left fun s _ => ?_
-          dsimp only [Function.comp_def]; split_ifs <;> rfl
-        refine { hMono with
-          sess_slot := fun s hs => by
-            rcases List.mem_map.mp hs with ⟨s₀, hs₀, rfl⟩
-            split_ifs <;> exact hInv.sess_slot s₀ hs₀
-          sess_nd := hSids ▸ hInv.sess_nd }
+      | some _ =>
+        simp only [hf1, simulateQ_pure, mem_support_pure_iff] at hp; subst hp
+        exact stateLenInv_map_sessions hMono fun s => by split_ifs <;> rfl
       | none =>
         simp only [hf1] at hp
         cases hf2 : st.respSessions.find? (fun r => r.sid == sid) with
         | none =>
           simp only [hf2, simulateQ_pure, mem_support_pure_iff] at hp
-          subst hp; exact hMono
-        | some r =>
-          simp only [hf2, simulateQ_pure, mem_support_pure_iff] at hp
           subst hp
-          have hSids : (st.respSessions.map (fun e =>
-              if e.sid == sid then { e with tested := true } else e)).map (·.sid) =
-              st.respSessions.map (·.sid) := by
-            rw [List.map_map]; refine List.map_congr_left fun e _ => ?_
-            dsimp only [Function.comp_def]; split_ifs <;> rfl
-          refine { hMono with
-            resp_slot := fun e he => by
-              rcases List.mem_map.mp he with ⟨e₀, he₀, rfl⟩
-              split_ifs <;> exact hInv.resp_slot e₀ he₀
-            resp_nd := hSids ▸ hInv.resp_nd
-            resp_used := fun e he => by
-              rcases List.mem_map.mp he with ⟨e₀, he₀, rfl⟩
-              split_ifs <;> exact hInv.resp_used e₀ he₀ }
-  | roQuery _ =>
-    simp only [commonStepPrim, simulateQ_pure, mem_support_pure_iff] at hp
-    subst hp; exact hMono
-  | revealDhSecrets =>
-    simp only [commonStepPrim, simulateQ_pure, mem_support_pure_iff] at hp
-    subst hp; exact hMono
+          exact hMono
+        | some _ =>
+          simp only [hf2, simulateQ_pure, mem_support_pure_iff] at hp; subst hp
+          exact stateLenInv_map_respSessions hMono fun e => by split_ifs <;> rfl
+  | roQuery _ | revealDhSecrets =>
+    simp only [commonStepPrim, simulateQ_pure, mem_support_pure_iff] at hp; subst hp; exact hMono
   | revealSessionKey sid =>
     dsimp only [commonStepPrim] at hp
     cases hf1 : st.sessions.find? (fun e => e.sid == sid) with
     | some e =>
       simp only [hf1] at hp
-      cases hTest : e.tested
-      · simp only [hTest, Bool.false_eq_true, ↓reduceIte, simulateQ_pure,
-          mem_support_pure_iff] at hp
-        subst hp
-        have hSids : (st.sessions.map (fun s =>
-            if s.sid == sid then { s with revealed := true } else s)).map (·.sid) =
-            st.sessions.map (·.sid) := by
-          rw [List.map_map]; refine List.map_congr_left fun s _ => ?_
-          dsimp only [Function.comp_def]; split_ifs <;> rfl
-        refine { hMono with
-          sess_slot := fun s hs => by
-            rcases List.mem_map.mp hs with ⟨s₀, hs₀, rfl⟩
-            split_ifs <;> exact hInv.sess_slot s₀ hs₀
-          sess_nd := hSids ▸ hInv.sess_nd }
-      · simp only [hTest, ↓reduceIte, simulateQ_pure, mem_support_pure_iff] at hp
-        subst hp; exact hMono
+      cases hTest : e.tested <;>
+        (simp only [hTest, Bool.false_eq_true, ↓reduceIte, simulateQ_pure, mem_support_pure_iff] at hp; subst hp)
+      · exact stateLenInv_map_sessions hMono fun s => by split_ifs <;> rfl
+      · exact hMono
     | none =>
       simp only [hf1] at hp
       cases hf2 : st.respSessions.find? (fun r => r.sid == sid) with
       | none =>
         simp only [hf2, simulateQ_pure, mem_support_pure_iff] at hp
-        subst hp; exact hMono
+        subst hp
+        exact hMono
       | some r =>
         simp only [hf2] at hp
-        cases hTest : r.tested
-        · simp only [hTest, Bool.false_eq_true, ↓reduceIte, simulateQ_pure,
-            mem_support_pure_iff] at hp
-          subst hp
-          have hSids : (st.respSessions.map (fun e =>
-              if e.sid == sid then { e with revealed := true } else e)).map (·.sid) =
-              st.respSessions.map (·.sid) := by
-            rw [List.map_map]; refine List.map_congr_left fun e _ => ?_
-            dsimp only [Function.comp_def]; split_ifs <;> rfl
-          refine { hMono with
-            resp_slot := fun e he => by
-              rcases List.mem_map.mp he with ⟨e₀, he₀, rfl⟩
-              split_ifs <;> exact hInv.resp_slot e₀ he₀
-            resp_nd := hSids ▸ hInv.resp_nd
-            resp_used := fun e he => by
-              rcases List.mem_map.mp he with ⟨e₀, he₀, rfl⟩
-              split_ifs <;> exact hInv.resp_used e₀ he₀ }
-        · simp only [hTest, ↓reduceIte, simulateQ_pure, mem_support_pure_iff] at hp
-          subst hp; exact hMono
+        cases hTest : r.tested <;>
+          (simp only [hTest, Bool.false_eq_true, ↓reduceIte, simulateQ_pure, mem_support_pure_iff] at hp; subst hp)
+        · exact stateLenInv_map_respSessions hMono fun e => by split_ifs <;> rfl
+        · exact hMono
   | registerKey sk =>
     dsimp only [commonStepPrim] at hp
     cases hLen : (sk.length != 32)
     · simp only [hLen, Bool.false_eq_true, ↓reduceIte, simulateQ_bind] at hp
       rw [(SimPure.primQ (C := fun (_ : Unit) => Unit) P (.x25519Base sk)).1 _, pure_bind,
-        simulateQ_pure, mem_support_pure_iff] at hp
-      subst hp
-      refine { hMono with adv_len := ?_ }
-      simp only [List.length_cons]
-      exact Nat.succ_le_succ hInv.adv_len
+        simulateQ_pure, mem_support_pure_iff] at hp; subst hp
+      exact { hMono with adv_len := Nat.succ_le_succ hInv.adv_len }
     · simp only [hLen, ↓reduceIte, simulateQ_pure, mem_support_pure_iff] at hp
-      subst hp; exact hMono
+      subst hp
+      exact hMono
   | revealSpkSk u j =>
     dsimp only [commonStepPrim] at hp
     cases hf : st.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) with
     | none =>
       simp only [hf, simulateQ_pure, mem_support_pure_iff] at hp
-      subst hp; exact hMono
-    | some b =>
-      simp only [hf, simulateQ_pure, mem_support_pure_iff] at hp
       subst hp
-      have hFst : (st.spkBundles.map (fun (idx, b) =>
-          if idx == (u.val, j.val) then (idx, { b with revealed := true }) else (idx, b))).map Prod.fst =
-          st.spkBundles.map Prod.fst := by
-        rw [List.map_map]; refine List.map_congr_left fun x _ => ?_
-        dsimp only [Function.comp_def]; split_ifs <;> rfl
-      refine { hMono with
-        spks_lt := fun x hx => by
-          rcases List.mem_map.mp hx with ⟨y, hy, rfl⟩
-          split_ifs <;> exact hInv.spks_lt y hy
-        spks_nd := hFst ▸ hInv.spks_nd }
+      exact hMono
+    | some _ =>
+      simp only [hf, simulateQ_pure, mem_support_pure_iff] at hp; subst hp
+      exact { hMono with
+        spks_lt := fun _ hx => by rcases List.mem_map.mp hx with ⟨y, hy, rfl⟩; split_ifs <;> exact hInv.spks_lt y hy
+        spks_nd := by dsimp only; rw [map_map_eq_map (fun x => by split_ifs <;> rfl)]; exact hInv.spks_nd }
   | initiateOPK u i b => exact absurd rfl (hNonInitAcc u i b)
   | initiateNoOPK u i b => exact absurd rfl (hNonInitNo u i b)
   | acceptOPK k j o h => exact absurd rfl (hNonAcc k j o h)
@@ -1968,21 +1668,26 @@ theorem stateLenInv_finishInitiateProb {S : Setup} {P : Primitives} {q : ℕ}
     StateLenInv S (q + 1) p.2 := by
   unfold finishInitiateProb at hp
   simp only [mem_support_bind_iff] at hp
-  rcases hp with ⟨drKeyRand, _, hp⟩
+  rcases hp with ⟨_, _, hp⟩
   cases hf : findHonestPrincipal P st.principals bundle.ikB <;>
     simp only [hf, mem_support_pure_iff] at hp <;> subst hp <;>
     exact { hInv.mono (Nat.le_succ q) with
-      sess_slot := fun s hs => by
-        rcases List.mem_cons.mp hs with rfl | hs
-        · exact hSlot
-        · exact hInv.sess_slot s hs
-      sess_nd := by
-        simp only [List.map_cons, List.nodup_cons]
-        refine ⟨fun hMem => ?_, hInv.sess_nd⟩
-        rcases List.mem_map.mp hMem with ⟨e, he, heEq⟩
-        have hT : st.sessions.any (fun e => e.sid == sid) = true :=
-          List.any_eq_true.mpr ⟨e, he, by simp [heEq]⟩
-        rw [hFresh] at hT; exact Bool.false_ne_true hT }
+      sess_slot := fun s hs => (List.mem_cons.mp hs).elim (by rintro rfl; exact hSlot) (hInv.sess_slot s)
+      sess_nd := nodup_cons_of_any_false (k := KeyIndInitiatorEntry.sid) hFresh hInv.sess_nd }
+
+private theorem mem_support_recordKeyIndResp_snd {S : Setup} {P : Primitives}
+    {r : KeyIndRespEntry S} {st st' : KeyIndState S}
+    (h : st' ∈ support (Prod.snd <$> (recordKeyIndResp S P r).run st)) :
+    ∃ dk, st' = { st with respSessions := { r with drKeyRand := dk } :: st.respSessions } := by
+  rw [map_eq_bind_pure_comp, mem_support_bind_iff] at h
+  rcases h with ⟨p1, hp1, hEq⟩; simp only [Function.comp_def, mem_support_pure_iff] at hEq; subst hEq
+  unfold recordKeyIndResp at hp1
+  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp1
+  cases hfp : st.sessions.find? (fun s => keyIndPartner P s r)
+  · simp only [hfp, StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
+      mem_support_bind_iff, mem_support_pure_iff] at hp1
+    rcases hp1 with ⟨⟨dk, _⟩, _, rfl⟩; exact ⟨dk, rfl⟩
+  · simp only [hfp, StateT.run_set, mem_support_pure_iff] at hp1; rcases hp1 with rfl; exact ⟨_, rfl⟩
 
 theorem stateLenInv_acceptOPK_tail {S : Setup} {P : Primitives} {q : ℕ}
     (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk)
@@ -1998,66 +1703,26 @@ theorem stateLenInv_acceptOPK_tail {S : Setup} {P : Primitives} {q : ℕ}
         usedRecvOPK := (k.val, j.val, o.val) :: st.usedRecvOPK
         seenKyberBaseKeys := usedTriples' })) :
     StateLenInv S (q + 1) st' := by
-  rw [map_eq_bind_pure_comp, mem_support_bind_iff] at hst'
-  rcases hst' with ⟨p1, hp1, hEq⟩
-  simp only [Function.comp_def, mem_support_pure_iff] at hEq
-  subst hEq
-  unfold recordKeyIndResp at hp1
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp1
-  have hEx : ∃ drKeyRand, p1.2 =
-      { st with
-        opkEntries := st.opkEntries.map (fun (idx, e) =>
-          if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))
-        usedRecvOPK := (k.val, j.val, o.val) :: st.usedRecvOPK
-        seenKyberBaseKeys := usedTriples'
-        respSessions := { r with drKeyRand := drKeyRand } :: st.respSessions } := by
-    cases hfp : st.sessions.find? (fun s => keyIndPartner P s r)
-    · simp only [hfp, StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
-        mem_support_bind_iff, mem_support_pure_iff] at hp1
-      rcases hp1 with ⟨⟨dk, _⟩, _, rfl⟩
-      exact ⟨dk, rfl⟩
-    · simp only [hfp, StateT.run_set, mem_support_pure_iff] at hp1
-      rcases hp1 with rfl
-      exact ⟨_, rfl⟩
-  rcases hEx with ⟨dk, hstEq⟩
-  rw [hstEq]
-  have hOpkFst : (st.opkEntries.map (fun (idx, e) =>
-      if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))).map Prod.fst =
-      st.opkEntries.map Prod.fst := by
-    rw [List.map_map]; refine List.map_congr_left fun x _ => ?_
-    dsimp only [Function.comp_def]; split_ifs <;> rfl
-  refine { hInv.mono (Nat.le_succ q) with
-    opks_lt := fun x hx => by
-      rcases List.mem_map.mp hx with ⟨⟨idx, e⟩, hy, rfl⟩
+  rcases mem_support_recordKeyIndResp_snd hst' with ⟨dk, rfl⟩
+  exact { hInv.mono (Nat.le_succ q) with
+    opks_lt :=
+      fun _ hx =>
+        by rcases List.mem_map.mp hx with ⟨⟨idx, e⟩, hy, rfl⟩; dsimp only; split_ifs <;> exact hInv.opks_lt (idx, e) hy
+    opks_nd := by
       dsimp only
-      split_ifs <;> exact hInv.opks_lt (idx, e) hy
-    opks_nd := hOpkFst ▸ hInv.opks_nd
-    resp_slot := fun e he => by
-      rcases List.mem_cons.mp he with rfl | he
-      · simp [hrSid, recvSlotIdx]
-      · exact hInv.resp_slot e he
-    resp_nd := by
-      simp only [List.map_cons, List.nodup_cons]
-      refine ⟨fun hMem => ?_, hInv.resp_nd⟩
+      rw [map_map_eq_map (fun x => by split_ifs <;> rfl)]
+      exact hInv.opks_nd
+    resp_slot := fun e he => (List.mem_cons.mp he).elim (by rintro rfl; simp [hrSid, recvSlotIdx]) (hInv.resp_slot e)
+    resp_nd := List.nodup_cons.mpr ⟨fun hMem => by
       rcases List.mem_map.mp hMem with ⟨e, he, heEq⟩
       have hU := hInv.resp_used e he
       rw [heEq, hrSid] at hU
-      have hC : st.usedRecvOPK.contains (k.val, j.val, o.val) = true :=
-        List.contains_iff_mem.mpr hU
-      rw [hNotUsed] at hC; exact Bool.false_ne_true hC
-    resp_used := fun e he => by
-      rcases List.mem_cons.mp he with rfl | he
-      · dsimp only
-        rw [hrSid]
-        exact List.mem_cons_self
-      · have hU := hInv.resp_used e he
-        cases heSid : e.sid with
-        | recvOPK k' j' o' =>
-          rw [heSid] at hU; exact List.mem_cons_of_mem _ hU
-        | recvNoOPK k' j' l' =>
-          rw [heSid] at hU; exact hU
-        | sendOPK _ _ => rw [heSid] at hU; exact hU
-        | sendNoOPK _ _ => rw [heSid] at hU; exact hU }
+      exact Bool.false_ne_true (hNotUsed ▸ List.contains_iff_mem.mpr hU), hInv.resp_nd⟩
+    resp_used :=
+      fun e he =>
+        (List.mem_cons.mp he).elim (by rintro rfl; dsimp only; rw [hrSid]; exact List.mem_cons_self) fun he => by
+      have hU := hInv.resp_used e he
+      cases heSid : e.sid <;> rw [heSid] at hU <;> first | exact List.mem_cons_of_mem _ hU | exact hU }
 
 theorem stateLenInv_acceptNoOPK_tail {S : Setup} {P : Primitives} {q : ℕ}
     (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk)
@@ -2071,54 +1736,19 @@ theorem stateLenInv_acceptNoOPK_tail {S : Setup} {P : Primitives} {q : ℕ}
         usedRecvNoOPK := (k.val, j.val, l.val) :: st.usedRecvNoOPK
         seenKyberBaseKeys := usedTriples' })) :
     StateLenInv S (q + 1) st' := by
-  rw [map_eq_bind_pure_comp, mem_support_bind_iff] at hst'
-  rcases hst' with ⟨p1, hp1, hEq⟩
-  simp only [Function.comp_def, mem_support_pure_iff] at hEq
-  subst hEq
-  unfold recordKeyIndResp at hp1
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp1
-  have hEx : ∃ drKeyRand, p1.2 =
-      { st with
-        usedRecvNoOPK := (k.val, j.val, l.val) :: st.usedRecvNoOPK
-        seenKyberBaseKeys := usedTriples'
-        respSessions := { r with drKeyRand := drKeyRand } :: st.respSessions } := by
-    cases hfp : st.sessions.find? (fun s => keyIndPartner P s r)
-    · simp only [hfp, StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
-        mem_support_bind_iff, mem_support_pure_iff] at hp1
-      rcases hp1 with ⟨⟨dk, _⟩, _, rfl⟩
-      exact ⟨dk, rfl⟩
-    · simp only [hfp, StateT.run_set, mem_support_pure_iff] at hp1
-      rcases hp1 with rfl
-      exact ⟨_, rfl⟩
-  rcases hEx with ⟨dk, hstEq⟩
-  rw [hstEq]
-  refine { hInv.mono (Nat.le_succ q) with
-    resp_slot := fun e he => by
-      rcases List.mem_cons.mp he with rfl | he
-      · simp [hrSid, recvSlotIdx]
-      · exact hInv.resp_slot e he
-    resp_nd := by
-      simp only [List.map_cons, List.nodup_cons]
-      refine ⟨fun hMem => ?_, hInv.resp_nd⟩
+  rcases mem_support_recordKeyIndResp_snd hst' with ⟨dk, rfl⟩
+  exact { hInv.mono (Nat.le_succ q) with
+    resp_slot := fun e he => (List.mem_cons.mp he).elim (by rintro rfl; simp [hrSid, recvSlotIdx]) (hInv.resp_slot e)
+    resp_nd := List.nodup_cons.mpr ⟨fun hMem => by
       rcases List.mem_map.mp hMem with ⟨e, he, heEq⟩
       have hU := hInv.resp_used e he
       rw [heEq, hrSid] at hU
-      have hC : st.usedRecvNoOPK.contains (k.val, j.val, l.val) = true :=
-        List.contains_iff_mem.mpr hU
-      rw [hNotUsed] at hC; exact Bool.false_ne_true hC
-    resp_used := fun e he => by
-      rcases List.mem_cons.mp he with rfl | he
-      · dsimp only
-        rw [hrSid]
-        exact List.mem_cons_self
-      · have hU := hInv.resp_used e he
-        cases heSid : e.sid with
-        | recvOPK k' j' o' =>
-          rw [heSid] at hU; exact hU
-        | recvNoOPK k' j' l' =>
-          rw [heSid] at hU; exact List.mem_cons_of_mem _ hU
-        | sendOPK _ _ => rw [heSid] at hU; exact hU
-        | sendNoOPK _ _ => rw [heSid] at hU; exact hU }
+      exact Bool.false_ne_true (hNotUsed ▸ List.contains_iff_mem.mpr hU), hInv.resp_nd⟩
+    resp_used :=
+      fun e he =>
+        (List.mem_cons.mp he).elim (by rintro rfl; dsimp only; rw [hrSid]; exact List.mem_cons_self) fun he => by
+      have hU := hInv.resp_used e he
+      cases heSid : e.sid <;> rw [heSid] at hU <;> first | exact List.mem_cons_of_mem _ hU | exact hU }
 
 /-! ## 9. Fuel-bounded adversary simulator `runWithFuel` -/
 
@@ -2172,21 +1802,17 @@ theorem runWithFuel_bounded {ι ιC : Type} {C : OracleSpec.{0, 0} ιC} {spec : 
     (oa : OracleComp (unifSpec + spec) Bool) (st : σ) (fuel : ℕ) :
     IsPrimRightBounded (runWithFuel step oa st fuel) (fuel * pStep) (fuel * rStep) := by
   induction oa using OracleComp.inductionOn generalizing st fuel with
-  | pure b =>
-    exact (IsPrimRightBounded.pure (b, st)).mono (Nat.zero_le _) (Nat.zero_le _)
+  | pure b => exact (IsPrimRightBounded.pure (b, st)).mono (Nat.zero_le _) (Nat.zero_le _)
   | query_bind q k ih =>
     rcases q with uq | gq
     · rw [runWithFuel_query_inl_bind]
-      refine ((IsPrimRightBounded.embedUnif _).bind fun u => ih u st fuel).mono
-        (by omega) (by omega)
+      exact ((IsPrimRightBounded.embedUnif _).bind fun u => ih u st fuel).mono (by omega) (by omega)
     · cases fuel with
-      | zero =>
-        exact (IsPrimRightBounded.pure (false, st)).mono (Nat.zero_le _) (Nat.zero_le _)
+      | zero => exact (IsPrimRightBounded.pure (false, st)).mono (Nat.zero_le _) (Nat.zero_le _)
       | succ f =>
         rw [runWithFuel_query_inr_bind]
-        refine ((hStep gq st).bind fun p => ih p.1 p.2 f).mono ?_ ?_
-        · rw [Nat.succ_mul]; omega
-        · rw [Nat.succ_mul]; omega
+        exact ((hStep gq st).bind fun p => ih p.1 p.2 f).mono
+          (by rw [Nat.succ_mul]; omega) (by rw [Nat.succ_mul]; omega)
 
 /-- Stateful simulation soundness of `runWithFuel` for any adversary whose game-oracle queries are
 bounded by `fuel`. -/
@@ -2211,46 +1837,25 @@ theorem evalDistEq_simulateQ_runWithFuel_stateT_of_inv {ι ιC : Type} {C : Orac
         (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (σ × τ) ProbComp) + target)
           oa).run (s₀, t₀) := by
   induction oa using OracleComp.inductionOn generalizing used fuel s₀ t₀ with
-  | pure b =>
-    simp [runWithFuel_pure]
+  | pure _ => simp [runWithFuel_pure]
   | query_bind q k ih =>
     rw [isQueryBoundP_query_bind_iff] at hQb
     rcases q with uq | gq
-    · rw [runWithFuel_query_inl_bind, simulateQ_bind, StateT.run_bind,
-        simulateQ_embedUnifTo_stateT, bind_assoc]
+    · rw [runWithFuel_query_inl_bind, simulateQ_bind, StateT.run_bind, simulateQ_embedUnifTo_stateT, bind_assoc]
       simp only [simulateQ_query_bind, StateT.run_bind, monadLift_self, map_bind, pure_bind]
-      change (liftM (OracleSpec.query (spec := unifSpec) uq) >>= fun u =>
-          (simulateQ ((primBaseImpl P).liftTarget (StateT τ ProbComp) + cImpl)
-            (runWithFuel step (k u) s₀ fuel)).run t₀) =ᵈ
-        (liftM (OracleSpec.query (spec := unifSpec) uq) >>= fun u =>
-          (fun p => ((p.1, p.2.1), p.2.2)) <$>
-            (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (σ × τ) ProbComp) + target)
-              (k u)).run (s₀, t₀))
-      refine evalDistEq_bind_right_of_mem_support _ fun u _ => ?_
-      have hF : isGameQuery (ι := ι) (.inl uq) = false := rfl
-      have hQb' : (k u).IsQueryBoundP (fun q => isGameQuery q = true) fuel := by
-        simpa only [hF, Bool.false_eq_true, ↓reduceIte] using hQb.2 u
-      exact ih u used fuel hQb' s₀ t₀ hInv₀
+      refine evalDistEq_bind_right_of_mem_support _ fun u _ =>
+        ih u used fuel (by simpa only [show isGameQuery (ι := ι) (.inl uq) = false from rfl,
+          Bool.false_eq_true, ↓reduceIte] using hQb.2 u) s₀ t₀ hInv₀
     · rcases hQb with ⟨hFl | hPos, hK⟩
       · simp [isGameQuery] at hFl
       · obtain ⟨f, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : fuel ≠ 0)
         rw [runWithFuel_query_inr_bind, simulateQ_bind, StateT.run_bind]
         simp only [simulateQ_query_bind, StateT.run_bind, map_bind]
-        change ((simulateQ ((primBaseImpl P).liftTarget (StateT τ ProbComp) + cImpl)
-            (step gq s₀)).run t₀ >>= fun r =>
-              (simulateQ ((primBaseImpl P).liftTarget (StateT τ ProbComp) + cImpl)
-                (runWithFuel step (k r.1.1) r.1.2 f)).run r.2) =ᵈ
-          ((target gq).run (s₀, t₀) >>= fun p =>
-            (fun r => ((r.1, r.2.1), r.2.2)) <$>
-              (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (σ × τ) ProbComp) + target)
-                (k p.1)).run p.2)
         refine ((hStep used gq s₀ t₀ hInv₀).bind_left _).trans ?_
         rw [bind_map_left]
-        refine evalDistEq_bind_right_of_mem_support _ fun p hp => ?_
-        have hT : isGameQuery (ι := ι) (.inr gq) = true := rfl
-        have hQb' : (k p.1).IsQueryBoundP (fun q => isGameQuery q = true) f := by
-          simpa only [hT, ↓reduceIte, Nat.succ_sub_one] using hK p.1
-        exact ih p.1 (used + 1) f hQb' p.2.1 p.2.2 (hPres used gq s₀ t₀ hInv₀ p hp)
+        exact evalDistEq_bind_right_of_mem_support _ fun p hp =>
+          ih p.1 (used + 1) f (by simpa only [show isGameQuery (ι := ι) (.inr gq) = true from rfl,
+            ↓reduceIte, Nat.succ_sub_one] using hK p.1) p.2.1 p.2.2 (hPres used gq s₀ t₀ hInv₀ p hp)
 
 /-- Stateless simulation soundness of `runWithFuel` for any adversary whose game-oracle queries are
 bounded by `fuel`. -/
@@ -2272,39 +1877,24 @@ theorem evalDistEq_simulateQ_runWithFuel_of_inv {ι ιC : Type} {C : OracleSpec.
       (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) + target)
         oa).run s₀ := by
   induction oa using OracleComp.inductionOn generalizing used fuel s₀ with
-  | pure b =>
-    simp [runWithFuel_pure]
+  | pure _ => simp [runWithFuel_pure]
   | query_bind q k ih =>
     rw [isQueryBoundP_query_bind_iff] at hQb
     rcases q with uq | gq
     · rw [runWithFuel_query_inl_bind, simulateQ_bind, simulateQ_embedUnifTo]
       simp only [simulateQ_query_bind, StateT.run_bind, monadLift_self]
-      change (liftM (OracleSpec.query (spec := unifSpec) uq) >>= fun u =>
-          simulateQ (primBaseImpl P + cImpl) (runWithFuel step (k u) s₀ fuel)) =ᵈ
-        (liftM (OracleSpec.query (spec := unifSpec) uq) >>= fun u =>
-          (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) + target)
-            (k u)).run s₀)
-      refine evalDistEq_bind_right_of_mem_support _ fun u _ => ?_
-      have hF : isGameQuery (ι := ι) (.inl uq) = false := rfl
-      have hQb' : (k u).IsQueryBoundP (fun q => isGameQuery q = true) fuel := by
-        simpa only [hF, Bool.false_eq_true, ↓reduceIte] using hQb.2 u
-      exact ih u used fuel hQb' s₀ hInv₀
+      exact evalDistEq_bind_right_of_mem_support _ fun u _ =>
+        ih u used fuel (by simpa only [show isGameQuery (ι := ι) (.inl uq) = false from rfl,
+          Bool.false_eq_true, ↓reduceIte] using hQb.2 u) s₀ hInv₀
     · rcases hQb with ⟨hFl | hPos, hK⟩
       · simp [isGameQuery] at hFl
       · obtain ⟨f, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : fuel ≠ 0)
         rw [runWithFuel_query_inr_bind, simulateQ_bind]
         simp only [simulateQ_query_bind, StateT.run_bind]
-        change (simulateQ (primBaseImpl P + cImpl) (step gq s₀) >>= fun p =>
-            simulateQ (primBaseImpl P + cImpl) (runWithFuel step (k p.1) p.2 f)) =ᵈ
-          ((target gq).run s₀ >>= fun p =>
-            (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) + target)
-              (k p.1)).run p.2)
-        refine ((hStep used gq s₀ hInv₀).bind_left _).trans ?_
-        refine evalDistEq_bind_right_of_mem_support _ fun p hp => ?_
-        have hT : isGameQuery (ι := ι) (.inr gq) = true := rfl
-        have hQb' : (k p.1).IsQueryBoundP (fun q => isGameQuery q = true) f := by
-          simpa only [hT, ↓reduceIte, Nat.succ_sub_one] using hK p.1
-        exact ih p.1 (used + 1) f hQb' p.2 (hPres used gq s₀ hInv₀ p hp)
+        exact ((hStep used gq s₀ hInv₀).bind_left _).trans <|
+          evalDistEq_bind_right_of_mem_support _ fun p hp =>
+            ih p.1 (used + 1) f (by simpa only [show isGameQuery (ι := ι) (.inr gq) = true from rfl,
+              ↓reduceIte, Nat.succ_sub_one] using hK p.1) p.2 (hPres used gq s₀ hInv₀ p hp)
 
 /-- Monotone step-invariant preservation over `simulateQ` for a `fuel`-bounded adversary. -/
 theorem support_simulateQ_of_inv_mono {ι : Type} {spec : OracleSpec.{0, 0} ι} {σ α : Type}
@@ -2319,39 +1909,26 @@ theorem support_simulateQ_of_inv_mono {ι : Type} {spec : OracleSpec.{0, 0} ι} 
       ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) + target) oa).run s₀),
       Inv (used + fuel) p.2 := by
   induction oa using OracleComp.inductionOn generalizing used fuel s₀ with
-  | pure a =>
-    intro p hp
-    simp only [simulateQ_pure, StateT.run_pure, mem_support_pure_iff] at hp
-    subst hp
+  | pure _ =>
+    intro p hp; simp only [simulateQ_pure, StateT.run_pure, mem_support_pure_iff] at hp; subst hp
     exact hMono (Nat.le_add_right _ _) hInv₀
   | query_bind q k ih =>
-    intro p hp
-    rw [isQueryBoundP_query_bind_iff] at hQb
+    intro p hp; rw [isQueryBoundP_query_bind_iff] at hQb
     rcases q with uq | gq
-    · simp only [simulateQ_query_bind, StateT.run_bind] at hp
-      change p ∈ support ((liftM (OracleSpec.query (spec := unifSpec) uq) >>= fun u => pure (u, s₀)) >>=
-        fun r => (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) + target)
-          (k r.1)).run r.2) at hp
-      simp only [bind_assoc, pure_bind, mem_support_bind_iff] at hp
+    · simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query,
+        QueryImpl.add_apply_inl, QueryImpl.liftTarget_apply, QueryImpl.ofLift_apply,
+        StateT.run_bind, StateT.run_monadLift, monadLift_self, bind_assoc, pure_bind,
+        mem_support_bind_iff] at hp
       rcases hp with ⟨u, _, hp⟩
-      have hF : isGameQuery (ι := ι) (.inl uq) = false := rfl
-      have hQb' : (k u).IsQueryBoundP (fun q => isGameQuery q = true) fuel := by
-        simpa only [hF, Bool.false_eq_true, ↓reduceIte] using hQb.2 u
-      exact ih u used fuel hQb' s₀ hInv₀ p hp
+      exact ih u used fuel (by simpa only [show isGameQuery (ι := ι) (.inl uq) = false from rfl,
+        Bool.false_eq_true, ↓reduceIte] using hQb.2 u) s₀ hInv₀ p hp
     · rcases hQb with ⟨hFl | hPos, hK⟩
       · simp [isGameQuery] at hFl
       · obtain ⟨f, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : fuel ≠ 0)
-        simp only [simulateQ_query_bind, StateT.run_bind] at hp
-        change p ∈ support ((target gq).run s₀ >>= fun r =>
-          (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) + target)
-            (k r.1)).run r.2) at hp
-        rw [mem_support_bind_iff] at hp
+        simp only [simulateQ_query_bind, StateT.run_bind, mem_support_bind_iff] at hp
         rcases hp with ⟨r, hr, hp⟩
-        have hT : isGameQuery (ι := ι) (.inr gq) = true := rfl
-        have hQb' : (k r.1).IsQueryBoundP (fun q => isGameQuery q = true) f := by
-          simpa only [hT, ↓reduceIte, Nat.succ_sub_one] using hK r.1
-        have hInv1 := hPres used gq s₀ hInv₀ r hr
-        have hOut := ih r.1 (used + 1) f hQb' r.2 hInv1 p hp
-        exact hMono (by omega) hOut
+        exact hMono (by omega) <| ih r.1 (used + 1) f
+          (by simpa only [show isGameQuery (ι := ι) (.inr gq) = true from rfl, ↓reduceIte,
+            Nat.succ_sub_one] using hK r.1) r.2 (hPres used gq s₀ hInv₀ r hr) p hp
 
 end Computational.Proofs.Hndl.Pqxdh.PrimSimBase

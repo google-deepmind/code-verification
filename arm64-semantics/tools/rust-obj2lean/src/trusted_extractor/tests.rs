@@ -95,6 +95,21 @@ fn classifies_sections_by_type_and_flags() {
         None
     );
     assert_eq!(SecKind::classify(".s", elf::SHT_NOBITS, a), None);
+    assert_eq!(
+        SecKind::classify(".note.gnu.property", elf::SHT_NOTE, a),
+        Some(SecKind::Rodata)
+    );
+    assert_eq!(
+        SecKind::classify(".note.gnu.property", elf::SHT_NOTE, a | retain),
+        Some(SecKind::Rodata)
+    );
+    assert_eq!(SecKind::classify(".note.nonalloc", elf::SHT_NOTE, 0), None);
+    assert_eq!(
+        SecKind::classify(".note.writable", elf::SHT_NOTE, a | w),
+        None
+    );
+    assert_eq!(SecKind::classify(".note.exec", elf::SHT_NOTE, a | x), None);
+    assert_eq!(SecKind::classify(".note.tls", elf::SHT_NOTE, a | t), None);
 }
 
 #[test]
@@ -937,4 +952,148 @@ fn rejects_section_in_two_groups() {
     elf[offs[1] + 4..offs[1] + 8].copy_from_slice(&first_member);
     let err = parse_object("c", elf).unwrap_err().to_string();
     assert!(err.contains("more than one SHT_GROUP"), "{err}");
+}
+
+#[test]
+fn parse_object_keeps_alloc_note_and_skips_non_alloc_note() {
+    // Allocated read-only `SHT_NOTE` sections (such as `.note.gnu.property`, emitted with
+    // `-mbranch-protection=standard`) are placed in a read-only `PT_LOAD` segment by the linker
+    // and loaded by the OS, so `parse_object` retains them as `SecKind::Rodata`. Non-allocated
+    // `SHT_NOTE` sections remain ignored.
+    use object::write::{Object, Symbol, SymbolSection};
+    use object::{
+        Architecture, BinaryFormat, Endianness, SectionFlags, SectionKind, SymbolFlags, SymbolKind,
+        SymbolScope,
+    };
+
+    let code: Vec<u8> = [0xd503_233fu32, 0xd503_23bfu32, 0xd65f_03c0u32] // paciasp; autiasp; ret
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .collect();
+    // NT_GNU_PROPERTY_TYPE_0 with GNU_PROPERTY_AARCH64_FEATURE_1_AND = BTI | PAC.
+    let note: Vec<u8> = [
+        4u32,
+        16,
+        5,
+        0x0055_4e47, // namesz, descsz, type, "GNU\0"
+        0xc000_0000,
+        4,
+        3,
+        0, // pr_type, pr_datasz, BTI | PAC, padding
+    ]
+    .iter()
+    .flat_map(|w| w.to_le_bytes())
+    .collect();
+
+    let mut obj = Object::new(BinaryFormat::Elf, Architecture::Aarch64, Endianness::Little);
+    let text = obj.add_section(Vec::new(), b".text.entry".to_vec(), SectionKind::Text);
+    obj.append_section_data(text, &code, 4);
+    obj.add_symbol(Symbol {
+        name: b"entry".to_vec(),
+        value: 0,
+        size: code.len() as u64,
+        kind: SymbolKind::Text,
+        scope: SymbolScope::Linkage,
+        weak: false,
+        section: SymbolSection::Section(text),
+        flags: SymbolFlags::None,
+    });
+    let note_sec = obj.add_section(
+        Vec::new(),
+        b".note.gnu.property".to_vec(),
+        SectionKind::Note,
+    );
+    obj.section_mut(note_sec).flags = SectionFlags::Elf {
+        sh_flags: elf::SHF_ALLOC as u64,
+    };
+    obj.append_section_data(note_sec, &note, 8);
+    let non_alloc_note = obj.add_section(
+        Vec::new(),
+        b".note.nonalloc".to_vec(),
+        SectionKind::Note,
+    );
+    obj.section_mut(non_alloc_note).flags = SectionFlags::Elf { sh_flags: 0 };
+    obj.append_section_data(non_alloc_note, &[1, 2, 3, 4], 4);
+    let elf_bytes = obj.write().unwrap();
+
+    // Confirm the raw ELF carries both an allocated and a non-allocated `SHT_NOTE` section.
+    let raw = parse_elf_rel(&elf_bytes).unwrap();
+    assert!(
+        raw.sections.iter().any(|sh| {
+            section_name(&raw, sh).unwrap() == ".note.gnu.property"
+                && sh.sh_type(raw.endian) == elf::SHT_NOTE
+                && (sh.sh_flags(raw.endian) & elf::SHF_ALLOC as u64) != 0
+        }),
+        "fixture must carry an SHF_ALLOC SHT_NOTE .note.gnu.property section"
+    );
+    assert!(
+        raw.sections.iter().any(|sh| {
+            section_name(&raw, sh).unwrap() == ".note.nonalloc"
+                && sh.sh_type(raw.endian) == elf::SHT_NOTE
+                && (sh.sh_flags(raw.endian) & elf::SHF_ALLOC as u64) == 0
+        }),
+        "fixture must carry a non-alloc SHT_NOTE .note.nonalloc section"
+    );
+
+    let o = parse_object("bti", elf_bytes).unwrap();
+    assert_eq!(o.sections.len(), 2);
+    assert_eq!(o.sections[0].name, ".text.entry");
+    assert_eq!(o.sections[0].bytes, code);
+    assert_eq!(o.sections[1].name, ".note.gnu.property");
+    assert_eq!(o.sections[1].sh_type, elf::SHT_NOTE);
+    assert_eq!(o.sections[1].kind(), Some(SecKind::Rodata));
+    assert_eq!(o.sections[1].align, 8);
+    assert_eq!(o.sections[1].bytes, note);
+
+    let ex = Extraction { objects: vec![o], externs: vec![], provenance: vec![] };
+    let meta = ObjModuleMeta {
+        obj_name: "bti".into(),
+        obj_file: PathBuf::from("BtiObj.lean"),
+        namespace_prefix: "Bti".into(),
+        title: "`bti`".into(),
+        license_header: vec![],
+    };
+    let (src, bin) = render_extracted_obj_module(&meta, "BtiExtractedObj.bin", &ex);
+    assert!(src.contains("name := \".note.gnu.property\""));
+    assert!(src.contains("isExec := false, readOnly := true, isNobits := false"));
+    assert!(!src.contains(".note.nonalloc"));
+    assert_eq!(&bin[code.len()..], note.as_slice());
+}
+
+#[test]
+fn parse_object_skips_gcc_except_table_only_when_allow_exceptions_is_set() {
+    use object::write::{Object, Symbol, SymbolSection};
+    use object::{
+        Architecture, BinaryFormat, Endianness, SectionFlags, SectionKind, SymbolFlags, SymbolKind,
+        SymbolScope,
+    };
+
+    let mut obj = Object::new(BinaryFormat::Elf, Architecture::Aarch64, Endianness::Little);
+    let text = obj.add_section(vec![], b".text.fn".to_vec(), SectionKind::Text);
+    obj.append_section_data(text, &0xd65f03c0u32.to_le_bytes(), 4);
+    obj.add_symbol(Symbol {
+        name: b"entry".to_vec(),
+        value: 0,
+        size: 4,
+        kind: SymbolKind::Text,
+        scope: SymbolScope::Linkage,
+        weak: false,
+        section: SymbolSection::Section(text),
+        flags: SymbolFlags::None,
+    });
+    let lsda = obj.add_section(
+        vec![],
+        b".gcc_except_table.fn".to_vec(),
+        SectionKind::ReadOnlyData,
+    );
+    obj.section_mut(lsda).flags = SectionFlags::Elf { sh_flags: elf::SHF_ALLOC as u64 };
+    obj.append_section_data(lsda, &[0xff, 0xff, 0x01, 0x00], 4);
+    let elf_bytes = obj.write().unwrap();
+
+    let err = parse_object("exc", elf_bytes.clone()).unwrap_err().to_string();
+    assert!(err.contains(".gcc_except_table.fn"), "{err}");
+
+    let o = parse_object_with_opts("exc", elf_bytes, None, true).unwrap();
+    assert_eq!(o.sections.len(), 1);
+    assert_eq!(o.sections[0].name, ".text.fn");
 }

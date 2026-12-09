@@ -17,108 +17,238 @@ import Symbolic.Proofs.TopLevelHelpers.Composed.PCS
 /-!
 # Protocol Security Theorems in the Composed Symbolic Model
 
-**Trusted: the statement.**
+**Trusted: the statements.**
 
-Proves the ten symbolic security properties (`Symbolic/Specifications/Security/Model.lean`) over
-every reachable trace of the composed `PQXDH ∘ SPQR ∘ Triple Ratchet` DyLean model
-(`Symbolic/Specifications/Model/Instance.lean`), with unbounded sessions and participants, optional
-one-time prekeys, and dynamic state and primitive compromises:
+Proves ten symbolic security properties over every reachable trace of the composed
+PQXDH + SPQR + Triple Ratchet Dolev-Yao model (`Symbolic/Specifications/Security/Model.lean`),
+with unbounded sessions and participants, optional one-time prekeys, and dynamic state and
+primitive compromises:
 - **Ratchet security** (`forward_secrecy`, `post_compromise_security`), extending Cheval, Jacomme &
-  Richards (IEEE S&P 2026) to the composed protocol from message 0 onward.
+  Richards (IEEE S&P 2026) from message 0 onward (classical DH ratchet security; SPQR state leaks
+  excuse nothing).
 - **Handshake security** (`alice_initiator_secrecy`, `bob_responder_secrecy`, `authentication`, and
-  five corollaries), lifting Theorems 7–9 and Theorem 1 of Bhargavan et al. (USENIX Security 2024)
-  into the composed protocol with per-block session-state leak excuses (`SessionStateExposed`).
+  five corollaries), lifting Theorems 1 and 7–9 of Bhargavan et al. (USENIX Security 2024) with
+  per-block session-state leak excuses (`SessionStateExposed`).
 
-Role names follow `libsignal`: Alice fetches Bob's prekey bundle and sends first (`AliceDone`),
-while Bob publishes the bundle and receives first (`BobDone`). `Symbolic/Theorems/Security.lean`
-lifts all ten theorems to the compiled binary via `Symbolic/Theorems/RefinementPreservation.lean`.
+Alice initiates using Bob's prekey bundle and sends first; Bob publishes the bundle and receives
+first. `Symbolic/Theorems/Security.lean` lifts all ten theorems to the compiled binary via
+`Symbolic/Theorems/RefinementPreservation.lean`.
 -/
 
 @[expose] public section
 
+set_option autoImplicit false
+
 namespace Proven.ForwardSecrecy
 
+open DY
 open DY.Libsignal.Composed
+open DY.Libsignal.TripleRatchet (DerivesChain DerivesMsgKey trMsgKeys)
+open DY.Libsignal.TripleRatchet.Cheval (CompromisedKey MessageSeedUsed)
 
-/-- Forward secrecy (`Security.ForwardSecrecy`; Cheval et al., 2026, Table 2): every message key
-used on a reachable trace is unknown to the attacker unless that message key, an ancestor chain key,
-or an ancestor root key (including an initial root or chain key whose producing handshakes are all
-excused) was compromised. Exposing SPQR state (`ExposedSpqr`) does not excuse message-key recovery. -/
-theorem forward_secrecy : Security.ForwardSecrecy :=
+/-- Forward secrecy (Cheval et al., 2026, Table 2): the attacker learns a used message-key seed
+or its derived cipher key only by compromising that seed, an ancestor chain key, or an ancestor
+root key. -/
+theorem forward_secrecy
+    (tr : ExecTrace) (hReach : tr.Reachable reachability)
+    (seed pqSalt : Bytes)
+    (hUsed : MessageSeedUsed tr seed pqSalt)
+    (hKnown : seed.AttackerKnows tr ∨ (trMsgKeys pqSalt seed).cipherKey.AttackerKnows tr) :
+    CompromisedKey tr seed ∨
+    (∃ ck, DerivesMsgKey ck seed ∧ CompromisedKey tr ck) ∨
+    (∃ rk ck, DerivesChain rk ck ∧ DerivesMsgKey ck seed ∧ CompromisedKey tr rk) :=
   Symbolic.Proofs.TopLevelHelpers.Composed.FS.forward_secrecy
+    tr hReach seed pqSalt hUsed hKnown
 
 end Proven.ForwardSecrecy
 
 namespace Proven.PostCompromiseSecurity
 
+open DY
 open DY.Libsignal.Composed
+open DY.Libsignal.TripleRatchet (DerivesChain DerivesMsgKey RootDescends createChain trMsgKeys)
+open DY.Libsignal.TripleRatchet.Cheval (CompromisedKey HonestDHKey MessageSeedUsed)
 
-/-- Post-compromise security (`Security.PostCompromiseSecurity`; Cheval et al., 2026, Table 2): for
-any message key derived at or after a DH ratchet step between honest DH keys, an earlier root-key
-compromise excuses attacker knowledge only if one of the two healing DH secrets was compromised or a
-post-step root, chain, or message key was leaked. -/
-theorem post_compromise_security : Security.PostCompromiseSecurity :=
+/-- Post-compromise security (Cheval et al., 2026, Table 2): after a healing DH ratchet step
+between honest keys `ownSk` and `peerSk`, a prior root-key compromise explains a post-heal message
+key only if `ownSk` or `peerSk` was also compromised, or a post-heal key was leaked. -/
+theorem post_compromise_security
+    (tr : ExecTrace) (hReach : tr.Reachable reachability)
+    (seed pqSalt rk_prev ownSk peerSk : Bytes)
+    (hUsed : MessageSeedUsed tr seed pqSalt)
+    (hKnown : seed.AttackerKnows tr ∨ (trMsgKeys pqSalt seed).cipherKey.AttackerKnows tr)
+    (hOwnHon : HonestDHKey tr ownSk)
+    (hPeerHon : HonestDHKey tr peerSk) :
+    let (rk_heal, ck_heal) := createChain rk_prev (DiffieHellman.dhPk peerSk) ownSk
+    (DerivesMsgKey ck_heal seed ∨ ∃ ck, DerivesChain rk_heal ck ∧ DerivesMsgKey ck seed) →
+    CompromisedKey tr seed ∨
+    (∃ ck, DerivesMsgKey ck seed ∧ CompromisedKey tr ck) ∨
+    (∃ rk ck, RootDescends rk_heal rk ∧ DerivesChain rk ck ∧ DerivesMsgKey ck seed ∧
+      CompromisedKey tr rk) ∨
+    ((∃ rk, RootDescends rk rk_prev ∧ CompromisedKey tr rk) ∧
+      (CompromisedKey tr ownSk ∨ CompromisedKey tr peerSk)) :=
   Symbolic.Proofs.TopLevelHelpers.Composed.PCS.post_compromise_security
+    tr hReach seed pqSalt rk_prev ownSk peerSk hUsed hKnown hOwnHon hPeerHon
 
 end Proven.PostCompromiseSecurity
 
 namespace Proven.Handshake
 
+open DY
 open DY.Libsignal.Composed
+open DY.Libsignal.PQXDH (
+  HandshakeCompletedAt HandshakeKeys LoggedBefore OPKAbsentOrCompromised PQProtectionBypassed
+  PQXDHEvent ResponderSessionAgreement SameOPK SessionStateExposed
+)
 
-/-- Secrecy of Alice's PQXDH handshake keys (`Security.AliceInitiatorSecrecy`; Bhargavan et al.,
-2024, Theorem 7): when Alice (`AliceDone`) initiates a session, each output block (`rk`, `ck`,
-`pqr`) is unknown to the attacker unless `AliceHandshakeWasCompromised` holds or that block was
-leaked from session state (`SessionStateExposed`). -/
-theorem alice_initiator_secrecy : Security.AliceInitiatorSecrecy :=
+/-- Initiator handshake secrecy (Bhargavan et al., 2024, Theorem 7): the attacker learns one of
+Alice's handshake key blocks only if Bob's identity key or DH was compromised before completion, or
+compromised afterward alongside a post-quantum bypass (and `spk` compromise for `IK_B`), or that
+block was directly exposed. -/
+theorem alice_initiator_secrecy
+    (tr : ExecTrace) (hReach : tr.Reachable reachability)
+    (a b : Participant) (ikA ikB spk pqpk : Bytes) (opk : Option Bytes)
+    (ek ct : Bytes) (keys : HandshakeKeys) (i : Nat)
+    (hDone : tr.EventLoggedAt (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) i)
+    (k : Bytes)
+    (hBlock : k = keys.rk ∨ k = keys.ck ∨ k = keys.pqr)
+    (hKnown : k.AttackerKnows tr) :
+    ((∃ j, tr.EventLoggedAt (PQXDHEvent.CompromisedIK b ikB) j ∧
+        (j < i ∨ (tr.EventLogged (PQXDHEvent.CompromisedSPK b spk) ∧
+          (tr.EventLogged (PQXDHEvent.CompromisedPQSPK b pqpk) ∨
+            tr.EventLogged PQXDHEvent.BrokenKEM)))) ∨
+      (∃ j, tr.EventLoggedAt PQXDHEvent.BrokenDH j ∧
+        (j < i ∨ tr.EventLogged (PQXDHEvent.CompromisedPQSPK b pqpk) ∨
+          tr.EventLogged PQXDHEvent.BrokenKEM))) ∨
+    SessionStateExposed tr keys k :=
   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.alice_initiator_secrecy
+    tr hReach a b ikA ikB spk pqpk opk ek ct keys i hDone k hBlock hKnown
 
-/-- Secrecy of Bob's PQXDH handshake keys (`Security.BobResponderSecrecy`; Bhargavan et al., 2024,
-Theorem 9): when Bob (`BobDone`) accepts a session from Alice, each output block (`rk`, `ck`, `pqr`)
-is unknown to the attacker unless `BobHandshakeWasCompromised` holds or that block was leaked from
-session state (`SessionStateExposed`). -/
-theorem bob_responder_secrecy : Security.BobResponderSecrecy :=
+/-- Responder handshake secrecy (Bhargavan et al., 2024, Theorem 9): the attacker learns one of
+Bob's handshake key blocks only via pre-acceptance authentication compromise, compromise of all of
+Bob's session secrets including PQ protection, broken DH with PQ bypass, or direct state exposure. -/
+theorem bob_responder_secrecy
+    (tr : ExecTrace) (hReach : tr.Reachable reachability)
+    (b a : Participant) (ikB ikA spk pqpk : Bytes) (opk : Option Bytes)
+    (ek ct : Bytes) (keys : HandshakeKeys) (i : Nat)
+    (hDone : tr.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) i)
+    (k : Bytes)
+    (hBlock : k = keys.rk ∨ k = keys.ck ∨ k = keys.pqr)
+    (hKnown : k.AttackerKnows tr) :
+    ((LoggedBefore (PQXDHEvent.CompromisedIK a ikA) i tr ∨
+        LoggedBefore (PQXDHEvent.CompromisedSPK b spk) i tr ∨
+        LoggedBefore PQXDHEvent.BrokenDH i tr) ∨
+      (tr.EventLogged (PQXDHEvent.CompromisedIK b ikB) ∧
+        tr.EventLogged (PQXDHEvent.CompromisedSPK b spk) ∧
+        OPKAbsentOrCompromised b opk i tr ∧
+        PQProtectionBypassed b pqpk tr) ∨
+      (tr.EventLogged PQXDHEvent.BrokenDH ∧ PQProtectionBypassed b pqpk tr)) ∨
+    SessionStateExposed tr keys k :=
   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.bob_responder_secrecy
+    tr hReach b a ikB ikA spk pqpk opk ek ct keys i hDone k hBlock hKnown
 
-/-- Handshake authentication of Alice to Bob (`Security.Authentication`; Bhargavan et al., 2024,
-Theorem 8): whenever Bob (`BobDone`) accepts a handshake from Alice, Alice previously completed a
-matching handshake (`ResponderSessionAgreement`, agreeing on `pqpk` and on `spk` and `opk` up to
-canonical X25519 decoding) unless Alice's identity key, Bob's session signed prekey, or DH was
-compromised beforehand. -/
-theorem authentication : Security.Authentication :=
+/-- Handshake authentication of Alice to Bob (Bhargavan et al., 2024, Theorem 8): whenever Bob
+accepts, Alice previously completed a matching handshake unless Alice's identity key, Bob's signed
+prekey, or DH was compromised beforehand. -/
+theorem authentication
+    (tr : ExecTrace) (hReach : tr.Reachable reachability)
+    (b a : Participant) (ikB ikA spk pqpk : Bytes) (opk : Option Bytes)
+    (ek ct : Bytes) (keys : HandshakeKeys) (i : Nat)
+    (hDone : tr.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) i) :
+    ResponderSessionAgreement a spk pqpk opk i tr ∨
+    (LoggedBefore (PQXDHEvent.CompromisedIK a ikA) i tr ∨
+      LoggedBefore (PQXDHEvent.CompromisedSPK b spk) i tr ∨
+      LoggedBefore PQXDHEvent.BrokenDH i tr) :=
   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.authentication
+    tr hReach b a ikB ikA spk pqpk opk ek ct keys i hDone
 
-/-- Peer authentication (`Security.PeerAuthentication`; Bhargavan et al., 2024, Theorem 1): if Bob
-accepts a handshake from Alice and neither Alice's identity key, Bob's session signed prekey, nor DH
-was compromised beforehand, then Alice previously completed a matching handshake. -/
-theorem peer_authentication : Security.PeerAuthentication :=
+/-- Peer authentication (Bhargavan et al., 2024, Theorem 1): direct corollary of `authentication`
+when no pre-acceptance authentication compromise occurred. -/
+theorem peer_authentication
+    (tr : ExecTrace) (hReach : tr.Reachable reachability)
+    (b a : Participant) (ikB ikA spk pqpk : Bytes) (opk : Option Bytes)
+    (ek ct : Bytes) (keys : HandshakeKeys) (i : Nat)
+    (hDone : tr.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) i)
+    (hNoComp : ¬ (LoggedBefore (PQXDHEvent.CompromisedIK a ikA) i tr ∨
+      LoggedBefore (PQXDHEvent.CompromisedSPK b spk) i tr ∨
+      LoggedBefore PQXDHEvent.BrokenDH i tr)) :
+    ResponderSessionAgreement a spk pqpk opk i tr :=
   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.peer_authentication
+    tr hReach b a ikB ikA spk pqpk opk ek ct keys i hDone hNoComp
 
-/-- Handshake forward secrecy (`Security.HandshakeForwardSecrecy`; Bhargavan et al., 2024,
-Theorem 1): compromising either party's identity key after handshake completion reveals no unexposed
-handshake key block (even if one-time prekeys are compromised), provided Bob's session signed and
-Kyber prekeys are uncompromised and DH and KEM remain unbroken. -/
-theorem handshake_forward_secrecy : Security.HandshakeForwardSecrecy :=
+/-- Handshake forward secrecy (Bhargavan et al., 2024, Theorem 1): compromising either party's
+identity key after handshake completion reveals no unexposed handshake key block when the session's
+signed prekeys, DH, and KEM remain uncompromised. -/
+theorem handshake_forward_secrecy
+    (tr : ExecTrace) (hReach : tr.Reachable reachability)
+    (a b : Participant) (ikA ikB spk pqpk : Bytes) (opk : Option Bytes)
+    (keys : HandshakeKeys) (i : Nat)
+    (hDone : HandshakeCompletedAt tr a b ikA ikB spk pqpk opk keys i)
+    (hPrem :
+      (∀ j, tr.EventLoggedAt (PQXDHEvent.CompromisedIK a ikA) j → i < j) ∧
+      (∀ j, tr.EventLoggedAt (PQXDHEvent.CompromisedIK b ikB) j → i < j) ∧
+      ¬ tr.EventLogged (PQXDHEvent.CompromisedSPK b spk) ∧
+      ¬ tr.EventLogged (PQXDHEvent.CompromisedPQSPK b pqpk) ∧
+      ¬ tr.EventLogged PQXDHEvent.BrokenDH ∧ ¬ tr.EventLogged PQXDHEvent.BrokenKEM) :
+    ∀ k, (k = keys.rk ∨ k = keys.ck ∨ k = keys.pqr) →
+      ¬ SessionStateExposed tr keys k → ¬ k.AttackerKnows tr :=
   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.handshake_forward_secrecy
+    tr hReach a b ikA ikB spk pqpk opk keys i hDone hPrem
 
-/-- Key-compromise-impersonation resistance (`Security.KCIResistance`; Bhargavan et al., 2024,
-Theorem 1): compromising Bob's identity key does not enable impersonating Alice to Bob unless
-Alice's identity key, Bob's session signed prekey, or DH was compromised before Bob accepted. -/
-theorem kci_resistance : Security.KCIResistance :=
+/-- Key-compromise impersonation resistance (Bhargavan et al., 2024, Theorem 1): compromising Bob's
+own identity key does not break authentication of Alice when Alice's identity key, Bob's signed
+prekey, and DH were uncompromised before acceptance. -/
+theorem kci_resistance
+    (tr : ExecTrace) (hReach : tr.Reachable reachability)
+    (b a : Participant) (ikB ikA spk pqpk : Bytes) (opk : Option Bytes)
+    (ek ct : Bytes) (keys : HandshakeKeys) (i : Nat)
+    (hDone : tr.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) i)
+    (hCompB : tr.EventLogged (PQXDHEvent.CompromisedIK b ikB))
+    (hNoAuth : ¬ (LoggedBefore (PQXDHEvent.CompromisedIK a ikA) i tr ∨
+      LoggedBefore (PQXDHEvent.CompromisedSPK b spk) i tr ∨
+      LoggedBefore PQXDHEvent.BrokenDH i tr)) :
+    ResponderSessionAgreement a spk pqpk opk i tr :=
   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.kci_resistance
+    tr hReach b a ikB ikA spk pqpk opk ek ct keys i hDone hCompB hNoAuth
 
-/-- Session independence (`Security.SessionIndependence`; Bhargavan et al., 2024, Theorem 1):
-compromising signed, Kyber, or one-time prekeys outside the target session reveals no unexposed
-handshake key block when both parties' identity keys are uncompromised and DH and KEM remain
-unbroken. -/
-theorem session_independence : Security.SessionIndependence :=
+/-- Session independence (Bhargavan et al., 2024, Theorem 1): compromising prekeys belonging to
+other sessions reveals no unexposed handshake key block while identity keys, DH, and KEM remain
+uncompromised. -/
+theorem session_independence
+    (tr : ExecTrace) (hReach : tr.Reachable reachability)
+    (a b : Participant) (ikA ikB spk pqpk : Bytes) (opk : Option Bytes)
+    (keys : HandshakeKeys) (i : Nat)
+    (hDone : HandshakeCompletedAt tr a b ikA ikB spk pqpk opk keys i)
+    (hPrem :
+      ¬ tr.EventLogged (PQXDHEvent.CompromisedIK a ikA) ∧
+      ¬ tr.EventLogged (PQXDHEvent.CompromisedIK b ikB) ∧
+      ¬ tr.EventLogged PQXDHEvent.BrokenDH ∧ ¬ tr.EventLogged PQXDHEvent.BrokenKEM ∧
+      (∀ s, tr.EventLogged (PQXDHEvent.CompromisedSPK b s) → s ≠ spk) ∧
+      (∀ q, tr.EventLogged (PQXDHEvent.CompromisedPQSPK b q) → q ≠ pqpk) ∧
+      (∀ o, tr.EventLogged (PQXDHEvent.CompromisedOPK b o) → ¬ SameOPK (some o) opk)) :
+    ∀ k, (k = keys.rk ∨ k = keys.ck ∨ k = keys.pqr) →
+      ¬ SessionStateExposed tr keys k → ¬ k.AttackerKnows tr :=
   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.session_independence
+    tr hReach a b ikA ikB spk pqpk opk keys i hDone hPrem
 
-/-- Harvest-now-decrypt-later resistance (`Security.HNDLResistance`; Bhargavan et al., 2024,
-Theorem 1): breaking classical DH (`BrokenDH`) after handshake completion reveals no unexposed
-handshake key block when KEM hardness holds and the session's identity, signed, and Kyber prekeys
-are uncompromised. -/
-theorem hndl_resistance : Security.HNDLResistance :=
+/-- Harvest-now-decrypt-later resistance (Bhargavan et al., 2024, Theorem 1): breaking classical DH
+strictly after handshake completion reveals no unexposed handshake key block while the KEM and
+session keys remain uncompromised. -/
+theorem hndl_resistance
+    (tr : ExecTrace) (hReach : tr.Reachable reachability)
+    (a b : Participant) (ikA ikB spk pqpk : Bytes) (opk : Option Bytes)
+    (keys : HandshakeKeys) (i : Nat)
+    (hDone : HandshakeCompletedAt tr a b ikA ikB spk pqpk opk keys i)
+    (hPrem :
+      (∀ j, tr.EventLoggedAt PQXDHEvent.BrokenDH j → i < j) ∧
+      ¬ tr.EventLogged PQXDHEvent.BrokenKEM ∧
+      ¬ tr.EventLogged (PQXDHEvent.CompromisedIK a ikA) ∧
+      ¬ tr.EventLogged (PQXDHEvent.CompromisedIK b ikB) ∧
+      ¬ tr.EventLogged (PQXDHEvent.CompromisedSPK b spk) ∧
+      ¬ tr.EventLogged (PQXDHEvent.CompromisedPQSPK b pqpk)) :
+    ∀ k, (k = keys.rk ∨ k = keys.ck ∨ k = keys.pqr) →
+      ¬ SessionStateExposed tr keys k → ¬ k.AttackerKnows tr :=
   Symbolic.Proofs.TopLevelHelpers.Composed.Handshake.hndl_resistance
+    tr hReach a b ikA ikB spk pqpk opk keys i hDone hPrem
 
 end Proven.Handshake

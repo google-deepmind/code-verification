@@ -12,6 +12,7 @@ module
 public import Lean.Data.Json
 public import Arm64
 public import Arm64.Testing.Harness.Encode
+public import Arm64.Testing.Harness.SyscallExec
 
 /-!
 # Canonical ISA Test Representations (`Arm64.Testing.Harness.TestCase`)
@@ -23,13 +24,14 @@ public import Arm64.Testing.Harness.Encode
      of an initial architectural state (`regs`, `vregs`, `sp`, `nzcv`, `memInit`, `basePC`,
      `startPC`), an instruction stream (`asm` mnemonics or `words` 32-bit machine words + `exitPC`
      + `maxSteps`), watched memory ranges (`memWatch`), and optional `skipSail` when an oracle is
-     inapplicable. `IsaTestCase.toInitialState` materializes the exact `Arm64.Program × Arm64.State`
+     inapplicable. `IsaTestCase.toInitialState` materializes the exact initial `Arm64.State`
      for execution.
   2. **`FpBatchRecord`**: Compact 32-byte (4 × `UInt64`) binary encoding of a pure IEEE-754
      floating-point test vector (`--batch-fp`) with operation code, precision (`f32`/`f64`),
      rounding mode (`RNE`/`RP`/`RM`/`RZ`), and up to 3 operands `(a, b, c)`.
   3. **`UnitTestCase` (alias `TestCase`)**: Thin `(name, check)` assertion wrapper and single-program
-     execution helpers (`runProgram`, `runWords`, `runTestSuite`) for in-Lean regression tests.
+     execution helpers (`TestCodeImage`, `runCodeImage`, `runWords`, `runTestSuite`) for in-Lean
+     regression tests.
 - **When to read**: Start here when inspecting what a single ISA test looks like or how initial
   architectural states are constructed.
 -/
@@ -43,11 +45,23 @@ open Arm64
 
 /-! ## 1. Standard Test Address Layout, Concrete Stepper & Hex Formatting -/
 
-/-- `m` with the code of `prog` at `prog.base`, mapped read-execute; other bytes unchanged. -/
-def loadCode (prog : Program) (m : Memory) : Memory :=
-  let code := prog.code.toArray
+/-- Untrusted test-only code image container carrying a base address and raw machine code bytes. -/
+structure TestCodeImage where
+  base : BitVec 64
+  code : List (BitVec 8)
+  deriving Inhabited
+
+/-- Encode a list of 32-bit little-endian instruction words into a `TestCodeImage` at `base`. -/
+def TestCodeImage.ofWords (base : BitVec 64) (words : List (BitVec 32)) : TestCodeImage :=
+  { base := base
+    code := words.flatMap fun w =>
+      [w.extractLsb' 0 8, w.extractLsb' 8 8, w.extractLsb' 16 8, w.extractLsb' 24 8] }
+
+/-- `m` with the code of `img` at `img.base`, mapped read-execute; other bytes unchanged. -/
+def loadCode (img : TestCodeImage) (m : Memory) : Memory :=
+  let code := img.code.toArray
   ⟨fun a =>
-    let i := (a - prog.base).toNat
+    let i := (a - img.base).toNat
     if h : i < code.size then some (some (Perm.rx, {}), code[i]) else m.cells a⟩
 
 /-- `m` with every unmapped byte mapped read-write (a flat test memory). -/
@@ -58,29 +72,30 @@ def mapRestRw (m : Memory) : Memory :=
     | some (none, b)   => some (some (Perm.rw, {}), b)
     | none             => some (some (Perm.rw, {}), 0#8)⟩
 
-/-- Deterministic single-step evaluator for a `Program` and `State`. -/
-def stepState (prog : Program) (s : State) : Option State :=
+/-- Deterministic single-step evaluator for a Linux `State`, fetching instructions directly from
+    executable memory (`Program.linux.fetchMem`) and dispatching `SVC #0` through
+    `evalSvcExec svcExec` (defaulting to `execSyscallDefault`). -/
+def stepState (s : State) (svcExec : State → State := execSyscallDefault) : Option State :=
   match s.status with
   | .Running =>
-    match prog.externAt? s.pc with
-    | some f => some (f s)
-    | none =>
-      match prog.fetchMem s.mem s.pc with
-      | some inst => some (execInst inst s)
-      | none      => some { s with status := .Halted }
+    match Program.linux.fetchMem s.mem s.pc with
+    | some (.system false 0#16) => some (evalSvcExec svcExec s)
+    | some inst => some (execInstPure inst s)
+    | none      => some { s with status := .Halted }
   | _ => none
 
-/-- Execute up to `n` steps of `prog` from state `s`, stopping immediately once `s.pc == target_pc`
+/-- Execute up to `n` steps from state `s`, stopping immediately once `s.pc == target_pc`
     or `s.status != .Running`. -/
-def execUntilPC (n : Nat) (prog : Program) (target_pc : BitVec 64) (s : State) : State :=
+def execUntilPC (n : Nat) (target_pc : BitVec 64) (s : State)
+    (svcExec : State → State := execSyscallDefault) : State :=
   match n with
   | 0 => s
   | n + 1 =>
     if s.pc == target_pc || s.status != .Running then
       s
     else
-      match stepState prog s with
-      | some s' => execUntilPC n prog target_pc s'
+      match stepState s svcExec with
+      | some s' => execUntilPC n target_pc s' svcExec
       | none    => s
 
 /-- Default code base address (`0x10000`) for multi-instruction differential test cases. -/
@@ -264,10 +279,10 @@ def makeAsmTestCase
     memInit := (memInitU64.map fun (a, v) => { addr := a, val := v, size := 8 }).toArray
     memWatch := (memWatchU64.map fun a => { addr := a, size := 8 }).toArray }
 
-/-- Materialize the `Arm64.Program` and initial `Arm64.State` for an `IsaTestCase`.
-    Code bytes at `[basePC, basePC + 4 * words.size)` are mapped `Perm.rx` via `prog.loadCode`,
+/-- Materialize the initial `Arm64.State` for an `IsaTestCase`.
+    Code bytes at `[basePC, basePC + 4 * words.size)` are mapped `Perm.rx` via `loadCode`,
     and all remaining addresses are mapped `Perm.rw` via `mapRestRw`. -/
-def IsaTestCase.toInitialState (tc : IsaTestCase) : Program × State := Id.run do
+def IsaTestCase.toInitialState (tc : IsaTestCase) : State := Id.run do
   let mut st : State := {
     pc := tc.startPC
     sp := tc.sp
@@ -290,9 +305,9 @@ def IsaTestCase.toInitialState (tc : IsaTestCase) : Program × State := Id.run d
   for i in [0:tc.words.size] do
     let addr := tc.basePC + BitVec.ofNat 64 (i * 4)
     st := st.setMem (st.mem.write32 addr tc.words[i]!)
-  let prog : Program := CpuProgram.ofWords tc.basePC tc.words.toList (svc := Syscall.standard)
-  st := st.setMem (mapRestRw (loadCode prog st.mem))
-  return (prog, st)
+  let img := TestCodeImage.ofWords tc.basePC tc.words.toList
+  st := st.setMem (mapRestRw (loadCode img st.mem))
+  return st
 
 /-- Serialize an `IsaTestCase` to the JSON wire format consumed by `run-trusted-tests` and `diff_eval`. -/
 def IsaTestCase.toJson (tc : IsaTestCase) : Json :=
@@ -643,36 +658,34 @@ def runParallelTestBatchesIO (items : Array (ParallelWorkItem ParallelTestBatch)
     allCases := allCases ++ b.cases
   return allCases
 
-/-- Execute a `Program` from `entry` with initial state `s0` for up to `fuel` steps until `RET` to
-    `0xdead0000`. The code is loaded read-execute and every byte that `s0` leaves unmapped is
-    mapped read-write. -/
-def runProgram (prog : Program) (entry : BitVec 64) (s0 : State) (fuel : Nat := 200) : State :=
-  let s1 := s0.setMem (mapRestRw (loadCode prog s0.mem))
+/-- Execute a `TestCodeImage` from `entry` with initial state `s0` for up to `fuel` steps until
+    `RET` to `0xdead0000`. The code is loaded read-execute and every byte that `s0` leaves unmapped
+    is mapped read-write. -/
+def runCodeImage (img : TestCodeImage) (entry : BitVec 64) (s0 : State) (fuel : Nat := 200)
+    (svcExec : State → State := execSyscallDefault) : State :=
+  let s1 := s0.setMem (mapRestRw (loadCode img s0.mem))
   let sInit := { (s1.writeReg64 .lr 0xdead0000#64) with pc := entry, status := .Running }
-  execUntilPC fuel prog 0xdead0000#64 sInit
+  execUntilPC fuel 0xdead0000#64 sInit svcExec
 
-/-- Execute a `Program` from `entry` with initial state `s0` without mapping unmapped memory
+/-- Execute a `TestCodeImage` from `entry` with initial state `s0` without mapping unmapped memory
     (used for tests of `mmap` / `brk` that exercise `canMap` and `mapZero`). -/
-def runProgramRaw (prog : Program) (entry : BitVec 64) (s0 : State) (fuel : Nat := 200) : State :=
-  let s1 := s0.setMem (loadCode prog s0.mem)
+def runCodeImageRaw (img : TestCodeImage) (entry : BitVec 64) (s0 : State) (fuel : Nat := 200)
+    (svcExec : State → State := execSyscallDefault) : State :=
+  let s1 := s0.setMem (loadCode img s0.mem)
   let sInit := { (s1.writeReg64 .lr 0xdead0000#64) with pc := entry, status := .Running }
-  execUntilPC fuel prog 0xdead0000#64 sInit
+  execUntilPC fuel 0xdead0000#64 sInit svcExec
 
 /-- Execute a list of 32-bit machine code words loaded at `0x1000` from initial state `s0` for up to
     `fuel` steps until `RET` to `0xdead0000`. -/
-def runWords (words : List (BitVec 32)) (s0 : State) (fuel : Nat := 200) : State :=
-  runProgram (CpuProgram.ofWords 0x1000#64 words (svc := Syscall.standard)) 0x1000#64 s0 fuel
+def runWords (words : List (BitVec 32)) (s0 : State) (fuel : Nat := 200)
+    (svcExec : State → State := execSyscallDefault) : State :=
+  runCodeImage (TestCodeImage.ofWords 0x1000#64 words) 0x1000#64 s0 fuel svcExec
 
 /-- Execute a list of 32-bit machine code words loaded at `0x1000` from initial state `s0` without
     mapping unmapped memory. -/
-def runWordsRaw (words : List (BitVec 32)) (s0 : State) (fuel : Nat := 200) : State :=
-  runProgramRaw (CpuProgram.ofWords 0x1000#64 words (svc := Syscall.standard)) 0x1000#64 s0 fuel
-
-/-- Test oracle: `mmap` query `n` returns `base + n * 0x10000`, and `getrandom` query `n`
-    fills byte `i` with `16 * n + i`. -/
-def testOracle (base : BitVec 64) : Oracle where
-  mmap n := base + BitVec.ofNat 64 (n * 0x10000)
-  getrandom n i := BitVec.ofNat 8 (16 * n + i)
+def runWordsRaw (words : List (BitVec 32)) (s0 : State) (fuel : Nat := 200)
+    (svcExec : State → State := execSyscallDefault) : State :=
+  runCodeImageRaw (TestCodeImage.ofWords 0x1000#64 words) 0x1000#64 s0 fuel svcExec
 
 /-- Blank `State` with all memory mapped `Perm.rw`. -/
 def rwState : State := ({ os := {} } : State).setMem (mapRestRw Mem.empty)

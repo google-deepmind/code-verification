@@ -27,7 +27,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.Wave5
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 @[expose] def emptyLay : FrameLayout := {
   frameSize := 0

@@ -69,30 +69,8 @@ section Structural
 @[simp] theorem qFree_renameM {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
     (tbl : OpQTbl O T') :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ρ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (e : Expr O Γ t),
-      qFree tbl (Expr.renameM ρ e) = qFree tbl e
-  | _, _, _, _, .var _ | _, _, _, _, .unit | _, _, _, _, .bool _ | _, _, _, _, .nat _
-  | _, _, _, _, .none | _, _, _, _, .nil => rfl
-  | _, _, _, ρ, .op o a => by dsimp only [Expr.renameM, qFree]; rw [qFree_renameM tbl ρ a]
-  | _, _, _, ρ, .mulK _ a | _, _, _, ρ, .divK _ a | _, _, _, ρ, .modK _ a
-  | _, _, _, ρ, .not a | _, _, _, ρ, .fst a | _, _, _, ρ, .snd a | _, _, _, ρ, .inl a
-  | _, _, _, ρ, .inr a | _, _, _, ρ, .some a | _, _, _, ρ, .len a | _, _, _, ρ, .tconst a =>
-      qFree_renameM tbl ρ a
-  | _, _, _, ρ, .add a b | _, _, _, ρ, .sub a b | _, _, _, ρ, .lt a b | _, _, _, ρ, .eqN a b
-  | _, _, _, ρ, .and a b | _, _, _, ρ, .pair a b | _, _, _, ρ, .cons a b | _, _, _, ρ, .take a b
-  | _, _, _, ρ, .appendL _ a b | _, _, _, ρ, .tget a b => by
-      dsimp only [Expr.renameM, qFree]; rw [qFree_renameM tbl ρ a, qFree_renameM tbl ρ b]
-  | _, _, _, ρ, .letE a b | _, _, _, ρ, .findB _ a b | _, _, _, ρ, .anyB _ a b
-  | _, _, _, ρ, .mapB _ a b => by
-      dsimp only [Expr.renameM, qFree]; rw [qFree_renameM tbl ρ a, qFree_renameM tbl _ b]
-  | _, _, _, ρ, .ite a b c | _, _, _, ρ, .tset a b c => by
-      dsimp only [Expr.renameM, qFree]
-      rw [qFree_renameM tbl ρ a, qFree_renameM tbl ρ b, qFree_renameM tbl ρ c]
-  | _, _, _, ρ, .caseOpt a b c => by
-      dsimp only [Expr.renameM, qFree]
-      rw [qFree_renameM tbl ρ a, qFree_renameM tbl ρ b, qFree_renameM tbl _ c]
-  | _, _, _, ρ, .caseSum a b c | _, _, _, ρ, .foldrB _ a b c => by
-      dsimp only [Expr.renameM, qFree]
-      rw [qFree_renameM tbl ρ a, qFree_renameM tbl _ b, qFree_renameM tbl _ c]
+      qFree tbl (Expr.renameM ρ e) = qFree tbl e := by
+  intro _ Δ _ ρ e; induction e generalizing Δ <;> simp only [Expr.renameM, qFree, *]
 
 @[simp] theorem liftExprLen_renameM {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
     (tbl : OpQTbl O T') (opL : O.Op → ℕ)
@@ -101,149 +79,35 @@ section Structural
     liftExprLen tbl opL qL_op (Expr.renameM ρ e) = liftExprLen tbl opL qL_op e := by
   induction e generalizing Δ with
   | var _ | unit | bool _ | nat _ | none | nil => rfl
-  | op o a iha =>
-    cases hq : qFree tbl (.op o a) with
-    | true =>
-      have hq' : qFree tbl (Expr.renameM ρ (.op o a)) = true := (qFree_renameM tbl ρ _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq, tightExprLen_renameM]
-    | false =>
-      have hq' : qFree tbl (Expr.renameM ρ (.op o a)) = false := (qFree_renameM tbl ρ _).trans hq
-      dsimp only [Expr.renameM] at hq' ⊢; dsimp only [liftExprLen]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte]
-      split_ifs <;> rw [iha ρ]
-  | mulK _ a iha | divK _ a iha | modK _ a iha | not a iha | fst a iha | snd a iha
-  | inl a iha | inr a iha | some a iha | len a iha | tconst a iha =>
-    cases hq : qFree tbl _ with
-    | true =>
-      have hq' : qFree tbl (Expr.renameM ρ _) = true := (qFree_renameM tbl ρ _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq, tightExprLen_renameM]
-    | false =>
-      have hq' : qFree tbl (Expr.renameM ρ _) = false := (qFree_renameM tbl ρ _).trans hq
-      dsimp only [Expr.renameM] at hq' ⊢; dsimp only [liftExprLen]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte, iha ρ]
-  | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb | and a b iha ihb
-  | pair a b iha ihb | cons a b iha ihb | take a b iha ihb | appendL _ a b iha ihb
-  | tget a b iha ihb =>
-    cases hq : qFree tbl _ with
-    | true =>
-      have hq' : qFree tbl (Expr.renameM ρ _) = true := (qFree_renameM tbl ρ _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq, tightExprLen_renameM]
-    | false =>
-      have hq' : qFree tbl (Expr.renameM ρ _) = false := (qFree_renameM tbl ρ _).trans hq
-      dsimp only [Expr.renameM] at hq' ⊢; dsimp only [liftExprLen]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte, iha ρ, ihb ρ]
-  | letE a b iha ihb | findB _ a b iha ihb | anyB _ a b iha ihb | mapB _ a b iha ihb =>
-    cases hq : qFree tbl _ with
-    | true =>
-      have hq' : qFree tbl (Expr.renameM ρ _) = true := (qFree_renameM tbl ρ _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq, tightExprLen_renameM]
-    | false =>
-      have hq' : qFree tbl (Expr.renameM ρ _) = false := (qFree_renameM tbl ρ _).trans hq
-      dsimp only [Expr.renameM] at hq' ⊢; dsimp only [liftExprLen]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte, iha ρ, ihb _]
-  | ite a b c iha ihb ihc | tset a b c iha ihb ihc =>
-    cases hq : qFree tbl _ with
-    | true =>
-      have hq' : qFree tbl (Expr.renameM ρ _) = true := (qFree_renameM tbl ρ _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq, tightExprLen_renameM]
-    | false =>
-      have hq' : qFree tbl (Expr.renameM ρ _) = false := (qFree_renameM tbl ρ _).trans hq
-      dsimp only [Expr.renameM] at hq' ⊢; dsimp only [liftExprLen]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte, iha ρ, ihb ρ, ihc ρ]
-  | caseOpt a b c iha ihb ihc =>
-    cases hq : qFree tbl _ with
-    | true =>
-      have hq' : qFree tbl (Expr.renameM ρ _) = true := (qFree_renameM tbl ρ _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq, tightExprLen_renameM]
-    | false =>
-      have hq' : qFree tbl (Expr.renameM ρ _) = false := (qFree_renameM tbl ρ _).trans hq
-      dsimp only [Expr.renameM] at hq' ⊢; dsimp only [liftExprLen]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte, iha ρ, ihb ρ, ihc _]
-  | caseSum a b c iha ihb ihc | foldrB _ a b c iha ihb ihc =>
-    cases hq : qFree tbl _ with
-    | true =>
-      have hq' : qFree tbl (Expr.renameM ρ _) = true := (qFree_renameM tbl ρ _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq, tightExprLen_renameM]
-    | false =>
-      have hq' : qFree tbl (Expr.renameM ρ _) = false := (qFree_renameM tbl ρ _).trans hq
-      dsimp only [Expr.renameM] at hq' ⊢; dsimp only [liftExprLen]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte, iha ρ, ihb _, ihc _]
+  | _ =>
+    conv_lhs => unfold liftExprLen
+    conv_rhs => unfold liftExprLen
+    rw [qFree_renameM]
+    split_ifs
+    · exact tightExprLen_renameM opL ρ _
+    · dsimp only [Expr.renameM]; (try split_ifs) <;> simp only [*]
 
 @[simp] theorem liftCompLen_renameM {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι}
     {T' : OracleSpec ι'} (I : Iface S T) (E : TEmbed T T') (tbl : OpQTbl O T')
     (stbl : SampQTbl I T') (opL : O.Op → ℕ) (sL : ℕ) (qL : (withOpQ I E tbl stbl).Tag → ℕ) :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ρ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t),
       liftCompLen I E tbl stbl opL sL qL (Comp.renameM ρ c) =
-        liftCompLen I E tbl stbl opL sL qL c
-  | _, _, _, ρ, .ret e => liftExprLen_renameM tbl opL _ ρ e
-  | _, _, _, ρ, .bind c k => by
-      dsimp only [Comp.renameM, liftCompLen]
-      rw [liftCompLen_renameM I E tbl stbl opL sL qL ρ c,
-        liftCompLen_renameM I E tbl stbl opL sL qL _ k]
-  | _, _, _, ρ, .ite b c d => by
-      dsimp only [Comp.renameM, liftCompLen]
-      rw [liftExprLen_renameM, qFree_renameM, liftCompLen_renameM I E tbl stbl opL sL qL ρ c,
-        liftCompLen_renameM I E tbl stbl opL sL qL ρ d]
-  | _, _, _, ρ, .caseOpt b c d => by
-      dsimp only [Comp.renameM, liftCompLen]
-      rw [liftExprLen_renameM, qFree_renameM, liftCompLen_renameM I E tbl stbl opL sL qL ρ c,
-        liftCompLen_renameM I E tbl stbl opL sL qL _ d]
-  | _, _, _, ρ, .caseSum b c d => by
-      dsimp only [Comp.renameM, liftCompLen]
-      rw [liftExprLen_renameM, qFree_renameM, liftCompLen_renameM I E tbl stbl opL sL qL _ c,
-        liftCompLen_renameM I E tbl stbl opL sL qL _ d]
-  | _, _, _, ρ, .sample _ e | _, _, _, ρ, .query _ e => by
-      dsimp only [Comp.renameM, liftCompLen]
-      rw [liftExprLen_renameM, qFree_renameM]
-  | _, _, _, ρ, .iter _ e b | _, _, _, ρ, .findM _ e b | _, _, _, ρ, .anyM _ e b
-  | _, _, _, ρ, .mapM _ e b => by
-      dsimp only [Comp.renameM, liftCompLen]
-      rw [liftExprLen_renameM, qFree_renameM, liftCompLen_renameM I E tbl stbl opL sL qL _ b]
-  | _, _, _, ρ, .consumeFirstM _ l p mk => by
-      dsimp only [Comp.renameM, liftCompLen]
-      rw [liftExprLen_renameM, liftExprLen_renameM, qFree_renameM, qFree_renameM,
-        liftCompLen_renameM I E tbl stbl opL sL qL _ p]
-  | _, _, _, ρ, .foldM _ l z f => by
-      dsimp only [Comp.renameM, liftCompLen]
-      rw [liftExprLen_renameM, liftExprLen_renameM, qFree_renameM, qFree_renameM,
-        liftCompLen_renameM I E tbl stbl opL sL qL _ f]
+        liftCompLen I E tbl stbl opL sL qL c := by
+  intro _ Δ _ ρ c
+  induction c generalizing Δ <;> simp only [Comp.renameM, liftCompLen, liftExprLen_renameM, qFree_renameM, *]
 
 theorem liftExprLen_mono {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
     (tbl : OpQTbl O T') {opL₁ opL₂ : O.Op → ℕ}
     {qL₁ qL₂ : {o : O.Op // (tbl o).isSome = true} → ℕ}
     (hop : ∀ o, opL₁ o ≤ opL₂ o) (hq : ∀ g, qL₁ g ≤ qL₂ g) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t),
-      liftExprLen tbl opL₁ qL₁ e ≤ liftExprLen tbl opL₂ qL₂ e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | _, _, .op o a => by
-      dsimp only [liftExprLen]
-      split_ifs with hqf htbl
-      · exact tightExprLen_mono hop (.op o a)
-      · have := liftExprLen_mono tbl hop hq a; have := hq ⟨o, htbl⟩; omega
-      · have := liftExprLen_mono tbl hop hq a; have := hop o; omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by
-      dsimp only [liftExprLen]
-      split_ifs
-      · exact tightExprLen_mono hop _
-      · have := liftExprLen_mono tbl hop hq a; omega
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [liftExprLen]
-      split_ifs
-      · exact tightExprLen_mono hop _
-      · have := liftExprLen_mono tbl hop hq a; have := liftExprLen_mono tbl hop hq b; omega
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [liftExprLen]
-      split_ifs
-      · exact tightExprLen_mono hop _
-      · have := liftExprLen_mono tbl hop hq a
-        have := liftExprLen_mono tbl hop hq b
-        have := liftExprLen_mono tbl hop hq c; omega
+      liftExprLen tbl opL₁ qL₁ e ≤ liftExprLen tbl opL₂ qL₂ e := by
+  intro _ _ e
+  induction e <;> (
+    dsimp only [liftExprLen]
+    split_ifs <;> first
+      | exact tightExprLen_mono hop _
+      | ((try have := hq ⟨_, ‹_›⟩); (try have := hop ‹_›); omega))
 
 theorem liftCompLen_mono {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι}
     {T' : OracleSpec ι'} (I : Iface S T) (E : TEmbed T T') (tbl : OpQTbl O T')
@@ -251,43 +115,30 @@ theorem liftCompLen_mono {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec �
     {qL₁ qL₂ : (withOpQ I E tbl stbl).Tag → ℕ}
     (hop : ∀ o, opL₁ o ≤ opL₂ o) (hs : sL₁ ≤ sL₂) (hq : ∀ g, qL₁ g ≤ qL₂ g) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      liftCompLen I E tbl stbl opL₁ sL₁ qL₁ c ≤ liftCompLen I E tbl stbl opL₂ sL₂ qL₂ c
-  | _, _, .ret e => liftExprLen_mono tbl hop (fun g => hq (.inl g)) e
-  | _, _, .bind c k => by
-      have := liftCompLen_mono I E tbl stbl hop hs hq c
-      have := liftCompLen_mono I E tbl stbl hop hs hq k
-      dsimp only [liftCompLen]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have := liftExprLen_mono tbl hop (fun g => hq (.inl g)) b
-      have := liftCompLen_mono I E tbl stbl hop hs hq c
-      have := liftCompLen_mono I E tbl stbl hop hs hq d
-      dsimp only [liftCompLen]; omega
-  | _, _, .sample s e => by
-      have := liftExprLen_mono tbl hop (fun g => hq (.inl g)) e
-      dsimp only [liftCompLen]
-      by_cases hst : (stbl s).isSome = true
-      · have := hq (.inr (.inl ⟨s, hst⟩))
-        simp only [hst, ↓reduceDIte]; omega
-      · have hns : (stbl s).isSome = false := Bool.eq_false_iff.mpr hst
-        simp only [hns, Bool.false_eq_true, ↓reduceDIte]; omega
-  | _, _, .query g e => by
-      have := liftExprLen_mono tbl hop (fun g' => hq (.inl g')) e
-      have := hq (.inr (.inr g))
-      dsimp only [liftCompLen]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have := liftExprLen_mono tbl hop (fun g => hq (.inl g)) e
-      have := liftCompLen_mono I E tbl stbl hop hs hq b
-      dsimp only [liftCompLen]; omega
-  | _, _, .consumeFirstM _ l p mk => by
-      have := liftExprLen_mono tbl hop (fun g => hq (.inl g)) l
-      have := liftCompLen_mono I E tbl stbl hop hs hq p
-      have := liftExprLen_mono tbl hop (fun g => hq (.inl g)) mk
-      dsimp only [liftCompLen]; omega
-  | _, _, .foldM _ l z f => by
-      have := liftExprLen_mono tbl hop (fun g => hq (.inl g)) l
-      have := liftExprLen_mono tbl hop (fun g => hq (.inl g)) z
-      have := liftCompLen_mono I E tbl stbl hop hs hq f
-      dsimp only [liftCompLen]; omega
+      liftCompLen I E tbl stbl opL₁ sL₁ qL₁ c ≤ liftCompLen I E tbl stbl opL₂ sL₂ qL₂ c := by
+  intro _ _ c
+  induction c with
+  | sample s e =>
+    have := liftExprLen_mono tbl hop (fun g => hq (.inl g)) e
+    dsimp only [liftCompLen]
+    by_cases h : (stbl s).isSome = true
+    · have := hq (.inr (.inl ⟨s, h⟩)); simp only [h, ↓reduceDIte]; omega
+    · simp only [Bool.eq_false_iff.mpr h, Bool.false_eq_true, ↓reduceDIte]; omega
+  | query g e =>
+    have := liftExprLen_mono tbl hop (fun g => hq (.inl g)) e
+    have := hq (.inr (.inr g)); dsimp only [liftCompLen]; omega
+  | consumeFirstM _ l _ mk =>
+    have := liftExprLen_mono tbl hop (fun g => hq (.inl g)) l
+    have := liftExprLen_mono tbl hop (fun g => hq (.inl g)) mk
+    dsimp only [liftCompLen]; omega
+  | foldM _ l z =>
+    have := liftExprLen_mono tbl hop (fun g => hq (.inl g)) l
+    have := liftExprLen_mono tbl hop (fun g => hq (.inl g)) z
+    dsimp only [liftCompLen]; omega
+  | _ =>
+    dsimp only [liftCompLen]
+    try have := liftExprLen_mono tbl hop (fun g => hq (.inl g)) ‹Expr _ _ _›
+    omega
 
 theorem liftExprLen_letE {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
     (tbl : OpQTbl O T') (opL : O.Op → ℕ)
@@ -364,178 +215,38 @@ for each `.op o` occurrence and the `liftExprLen` `else`-branch constant on oute
 theorem macroExprLen_mono {S : Sig} {O : Ops S} {opW₁ opW₂ : O.Op → ℕ}
     (h : ∀ o, opW₁ o ≤ opW₂ o) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t),
-      macroExprLen opW₁ e ≤ macroExprLen opW₂ e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | _, _, .op o a => Nat.add_le_add (macroExprLen_mono h a) (h o)
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by have := macroExprLen_mono h a; dsimp only [macroExprLen]; omega
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      have := macroExprLen_mono h a; have := macroExprLen_mono h b
-      dsimp only [macroExprLen]; omega
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      have := macroExprLen_mono h a; have := macroExprLen_mono h b; have := macroExprLen_mono h c
-      dsimp only [macroExprLen]; omega
+      macroExprLen opW₁ e ≤ macroExprLen opW₂ e := by
+  intro _ _ e; induction e <;> (dsimp only [macroExprLen]; (try have := h ‹_›); omega)
 
 theorem macroCompLen_mono {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {opW₁ opW₂ : O.Op → ℕ} {sW₁ sW₂ : I.smp.Samp → ℕ} {qW₁ qW₂ : I.Tag → ℕ}
     (hop : ∀ o, opW₁ o ≤ opW₂ o) (hs : ∀ s, sW₁ s ≤ sW₂ s) (hq : ∀ g, qW₁ g ≤ qW₂ g) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      macroCompLen opW₁ sW₁ qW₁ c ≤ macroCompLen opW₂ sW₂ qW₂ c
-  | _, _, .ret e => macroExprLen_mono hop e
-  | _, _, .bind c k => by
-      have := macroCompLen_mono hop hs hq c; have := macroCompLen_mono hop hs hq k
-      dsimp only [macroCompLen]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have := macroExprLen_mono hop b
-      have := macroCompLen_mono hop hs hq c; have := macroCompLen_mono hop hs hq d
-      dsimp only [macroCompLen]; omega
-  | _, _, .sample s e => Nat.add_le_add (macroExprLen_mono hop e) (hs s)
-  | _, _, .query g e => Nat.add_le_add (macroExprLen_mono hop e) (hq g)
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have := macroExprLen_mono hop e; have := macroCompLen_mono hop hs hq b
-      dsimp only [macroCompLen]; omega
-  | _, _, .consumeFirstM _ l p mk => by
-      have := macroExprLen_mono hop l; have := macroCompLen_mono hop hs hq p
-      have := macroExprLen_mono hop mk; dsimp only [macroCompLen]; omega
-  | _, _, .foldM _ l z f => by
-      have := macroExprLen_mono hop l; have := macroExprLen_mono hop z
-      have := macroCompLen_mono hop hs hq f; dsimp only [macroCompLen]; omega
+      macroCompLen opW₁ sW₁ qW₁ c ≤ macroCompLen opW₂ sW₂ qW₂ c := by
+  intro _ _ c
+  induction c with
+  | sample s e =>
+    have := macroExprLen_mono hop e; have := hs s; dsimp only [macroCompLen]; omega
+  | query g e =>
+    have := macroExprLen_mono hop e; have := hq g; dsimp only [macroCompLen]; omega
+  | consumeFirstM _ l _ mk =>
+    have := macroExprLen_mono hop l; have := macroExprLen_mono hop mk; dsimp only [macroCompLen]; omega
+  | foldM _ l z =>
+    have := macroExprLen_mono hop l; have := macroExprLen_mono hop z; dsimp only [macroCompLen]; omega
+  | _ =>
+    dsimp only [macroCompLen]; (try have := macroExprLen_mono hop ‹Expr _ _ _›); omega
 
 @[simp] theorem macroExprLen_renameM {S : Sig} {O : Ops S} (opW : O.Op → ℕ) :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ρ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (e : Expr O Γ t),
-      macroExprLen opW (Expr.renameM ρ e) = macroExprLen opW e
-  | _, _, _, _, .var _ | _, _, _, _, .unit | _, _, _, _, .bool _ | _, _, _, _, .nat _
-  | _, _, _, _, .none | _, _, _, _, .nil => rfl
-  | _, _, _, ρ, .op _ a | _, _, _, ρ, .mulK _ a | _, _, _, ρ, .divK _ a | _, _, _, ρ, .modK _ a
-  | _, _, _, ρ, .not a | _, _, _, ρ, .fst a | _, _, _, ρ, .snd a | _, _, _, ρ, .inl a
-  | _, _, _, ρ, .inr a | _, _, _, ρ, .some a | _, _, _, ρ, .len a | _, _, _, ρ, .tconst a => by
-      dsimp only [Expr.renameM, macroExprLen]; rw [macroExprLen_renameM opW ρ a]
-  | _, _, _, ρ, .add a b | _, _, _, ρ, .sub a b | _, _, _, ρ, .lt a b | _, _, _, ρ, .eqN a b
-  | _, _, _, ρ, .and a b | _, _, _, ρ, .pair a b | _, _, _, ρ, .cons a b | _, _, _, ρ, .take a b
-  | _, _, _, ρ, .appendL _ a b | _, _, _, ρ, .tget a b => by
-      dsimp only [Expr.renameM, macroExprLen]
-      rw [macroExprLen_renameM opW ρ a, macroExprLen_renameM opW ρ b]
-  | _, _, _, ρ, .letE a b | _, _, _, ρ, .findB _ a b | _, _, _, ρ, .anyB _ a b
-  | _, _, _, ρ, .mapB _ a b => by
-      dsimp only [Expr.renameM, macroExprLen]
-      rw [macroExprLen_renameM opW ρ a, macroExprLen_renameM opW _ b]
-  | _, _, _, ρ, .ite a b c | _, _, _, ρ, .tset a b c => by
-      dsimp only [Expr.renameM, macroExprLen]
-      rw [macroExprLen_renameM opW ρ a, macroExprLen_renameM opW ρ b, macroExprLen_renameM opW ρ c]
-  | _, _, _, ρ, .caseOpt a b c => by
-      dsimp only [Expr.renameM, macroExprLen]
-      rw [macroExprLen_renameM opW ρ a, macroExprLen_renameM opW ρ b, macroExprLen_renameM opW _ c]
-  | _, _, _, ρ, .caseSum a b c | _, _, _, ρ, .foldrB _ a b c => by
-      dsimp only [Expr.renameM, macroExprLen]
-      rw [macroExprLen_renameM opW ρ a, macroExprLen_renameM opW _ b, macroExprLen_renameM opW _ c]
+      macroExprLen opW (Expr.renameM ρ e) = macroExprLen opW e := by
+  intro _ Δ _ ρ e; induction e generalizing Δ <;> simp only [Expr.renameM, macroExprLen, *]
 
 @[simp] theorem macroCompLen_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (opW : O.Op → ℕ) (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ρ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t),
-      macroCompLen opW sW qW (Comp.renameM ρ c) = macroCompLen opW sW qW c
-  | _, _, _, ρ, .ret e | _, _, _, ρ, .sample _ e | _, _, _, ρ, .query _ e => by
-      dsimp only [Comp.renameM, macroCompLen]; rw [macroExprLen_renameM]
-  | _, _, _, ρ, .bind c k => by
-      dsimp only [Comp.renameM, macroCompLen]
-      rw [macroCompLen_renameM opW sW qW ρ c, macroCompLen_renameM opW sW qW _ k]
-  | _, _, _, ρ, .ite b c d => by
-      dsimp only [Comp.renameM, macroCompLen]
-      rw [macroExprLen_renameM, macroCompLen_renameM opW sW qW ρ c,
-        macroCompLen_renameM opW sW qW ρ d]
-  | _, _, _, ρ, .caseOpt b c d => by
-      dsimp only [Comp.renameM, macroCompLen]
-      rw [macroExprLen_renameM, macroCompLen_renameM opW sW qW ρ c,
-        macroCompLen_renameM opW sW qW _ d]
-  | _, _, _, ρ, .caseSum b c d => by
-      dsimp only [Comp.renameM, macroCompLen]
-      rw [macroExprLen_renameM, macroCompLen_renameM opW sW qW _ c,
-        macroCompLen_renameM opW sW qW _ d]
-  | _, _, _, ρ, .iter _ e b | _, _, _, ρ, .findM _ e b | _, _, _, ρ, .anyM _ e b
-  | _, _, _, ρ, .mapM _ e b => by
-      dsimp only [Comp.renameM, macroCompLen]
-      rw [macroExprLen_renameM, macroCompLen_renameM opW sW qW _ b]
-  | _, _, _, ρ, .consumeFirstM _ l p mk => by
-      dsimp only [Comp.renameM, macroCompLen]
-      rw [macroExprLen_renameM, macroExprLen_renameM, macroCompLen_renameM opW sW qW _ p]
-  | _, _, _, ρ, .foldM _ l z f => by
-      dsimp only [Comp.renameM, macroCompLen]
-      rw [macroExprLen_renameM, macroExprLen_renameM, macroCompLen_renameM opW sW qW _ f]
-
-private theorem liftExprLen_unary_le {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
-    (tbl : OpQTbl O T') (opL : O.Op → ℕ)
-    (qL_op : {o : O.Op // (tbl o).isSome = true} → ℕ) {Γ : List (Ty S)} {t u : Ty S}
-    (a : Expr O Γ t) (f : Expr O Γ t → Expr O Γ u) (k₁ k₂ : ℕ) (hk : k₁ ≤ k₂)
-    (hqf : qFree tbl (f a) = qFree tbl a)
-    (hTrue : qFree tbl a = true → tightExprLen opL (f a) = tightExprLen opL a + k₁)
-    (hFalse : qFree tbl a = false →
-      liftExprLen tbl opL qL_op (f a) = liftExprLen tbl opL qL_op a + k₂) :
-    liftExprLen tbl opL qL_op (f a) ≤ liftExprLen tbl opL qL_op a + k₂ := by
-  cases ha : qFree tbl a with
-  | true =>
-    have h1 := liftExprLen_of_qFree tbl opL qL_op (f a) (hqf.trans ha)
-    have h2 := liftExprLen_of_qFree tbl opL qL_op a ha
-    have h3 := hTrue ha
-    omega
-  | false => rw [hFalse ha]
-
-private theorem liftExprLen_binary_le {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
-    (tbl : OpQTbl O T') (opL : O.Op → ℕ)
-    (qL_op : {o : O.Op // (tbl o).isSome = true} → ℕ)
-    {Γ₁ Γ₂ Γ : List (Ty S)} {t₁ t₂ u : Ty S}
-    (a : Expr O Γ₁ t₁) (b : Expr O Γ₂ t₂) (e : Expr O Γ u) (k₁ k₂ : ℕ) (hk : k₁ ≤ k₂)
-    (hqf : qFree tbl e = (qFree tbl a && qFree tbl b))
-    (hTrue : qFree tbl a = true → qFree tbl b = true →
-      tightExprLen opL e = tightExprLen opL a + tightExprLen opL b + k₁)
-    (hFalse : qFree tbl e = false →
-      liftExprLen tbl opL qL_op e =
-        liftExprLen tbl opL qL_op a + liftExprLen tbl opL qL_op b + k₂) :
-    liftExprLen tbl opL qL_op e ≤
-      liftExprLen tbl opL qL_op a + liftExprLen tbl opL qL_op b + k₂ := by
-  cases ha : qFree tbl a <;> cases hb : qFree tbl b
-  · rw [hFalse (by rw [hqf, ha, hb]; rfl)]
-  · rw [hFalse (by rw [hqf, ha, hb]; rfl)]
-  · rw [hFalse (by rw [hqf, ha, hb]; rfl)]
-  · have h1 := liftExprLen_of_qFree tbl opL qL_op e (by rw [hqf, ha, hb]; rfl)
-    have h2 := liftExprLen_of_qFree tbl opL qL_op a ha
-    have h3 := liftExprLen_of_qFree tbl opL qL_op b hb
-    have h4 := hTrue ha hb
-    omega
-
-private theorem liftExprLen_ternary_le {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
-    (tbl : OpQTbl O T') (opL : O.Op → ℕ)
-    (qL_op : {o : O.Op // (tbl o).isSome = true} → ℕ)
-    {Γ₁ Γ₂ Γ₃ Γ : List (Ty S)} {t₁ t₂ t₃ u : Ty S}
-    (a : Expr O Γ₁ t₁) (b : Expr O Γ₂ t₂) (c : Expr O Γ₃ t₃) (e : Expr O Γ u)
-    (k₁ k₂ : ℕ) (hk : k₁ ≤ k₂)
-    (hqf : qFree tbl e = (qFree tbl a && qFree tbl b && qFree tbl c))
-    (hTrue : qFree tbl a = true → qFree tbl b = true → qFree tbl c = true →
-      tightExprLen opL e = tightExprLen opL a + tightExprLen opL b + tightExprLen opL c + k₁)
-    (hFalse : qFree tbl e = false →
-      liftExprLen tbl opL qL_op e =
-        liftExprLen tbl opL qL_op a + liftExprLen tbl opL qL_op b +
-          liftExprLen tbl opL qL_op c + k₂) :
-    liftExprLen tbl opL qL_op e ≤
-      liftExprLen tbl opL qL_op a + liftExprLen tbl opL qL_op b +
-        liftExprLen tbl opL qL_op c + k₂ := by
-  cases ha : qFree tbl a <;> cases hb : qFree tbl b <;> cases hc : qFree tbl c
-  · rw [hFalse (by rw [hqf, ha, hb, hc]; rfl)]
-  · rw [hFalse (by rw [hqf, ha, hb, hc]; rfl)]
-  · rw [hFalse (by rw [hqf, ha, hb, hc]; rfl)]
-  · rw [hFalse (by rw [hqf, ha, hb, hc]; rfl)]
-  · rw [hFalse (by rw [hqf, ha, hb, hc]; rfl)]
-  · rw [hFalse (by rw [hqf, ha, hb, hc]; rfl)]
-  · rw [hFalse (by rw [hqf, ha, hb, hc]; rfl)]
-  · have h1 := liftExprLen_of_qFree tbl opL qL_op e (by rw [hqf, ha, hb, hc]; rfl)
-    have h2 := liftExprLen_of_qFree tbl opL qL_op a ha
-    have h3 := liftExprLen_of_qFree tbl opL qL_op b hb
-    have h4 := liftExprLen_of_qFree tbl opL qL_op c hc
-    have h5 := hTrue ha hb hc
-    omega
+      macroCompLen opW sW qW (Comp.renameM ρ c) = macroCompLen opW sW qW c := by
+  intro _ Δ _ ρ c
+  induction c generalizing Δ <;> simp only [Comp.renameM, macroCompLen, macroExprLen_renameM, *]
 
 theorem liftExprLen_compilePureExpr_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι ι' : Type} {T : OracleSpec.{0, 0} ι} {T' : OracleSpec ι'}
@@ -544,176 +255,22 @@ theorem liftExprLen_compilePureExpr_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂
     (qL_op : {o : O₂.Op // (tbl o).isSome = true} → ℕ) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
       liftExprLen tbl opL qL_op (compilePureExpr M e) ≤
-        macroExprLen (fun o => liftExprLen tbl opL qL_op (M.opMacro o) + 6) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | _, _, .op o a => by
-      have iha := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-      dsimp only [compilePureExpr, macroExprLen, Expr.wkTop1]
-      rw [liftExprLen_letE, liftExprLen_renameM]
-      omega
-  | _, _, .mulK k a =>
-      (liftExprLen_unary_le tbl opL qL_op _ (.mulK k) 8 20 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureExpr_le M tbl opL qL_op a) 20)
-  | _, _, .divK k a =>
-      (liftExprLen_unary_le tbl opL qL_op _ (.divK k) 8 20 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureExpr_le M tbl opL qL_op a) 20)
-  | _, _, .modK k a =>
-      (liftExprLen_unary_le tbl opL qL_op _ (.modK k) 8 20 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureExpr_le M tbl opL qL_op a) 20)
-  | _, _, .not a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .not 8 20 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureExpr_le M tbl opL qL_op a) 20)
-  | _, _, .fst a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .fst 9 21 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureExpr_le M tbl opL qL_op a) 21)
-  | _, _, .snd a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .snd 9 21 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureExpr_le M tbl opL qL_op a) 21)
-  | _, _, .inl a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .inl 16 28 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureExpr_le M tbl opL qL_op a) 28)
-  | _, _, .inr a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .inr 16 28 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureExpr_le M tbl opL qL_op a) 28)
-  | _, _, .some a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .some 16 28 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureExpr_le M tbl opL qL_op a) 28)
-  | _, _, .len a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .len 5 17 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureExpr_le M tbl opL qL_op a) 17)
-  | _, _, .tconst a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .tconst 13 25 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureExpr_le M tbl opL qL_op a) 25)
-  | _, _, .add a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.add _ _) 10 34 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .sub a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.sub _ _) 10 34 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .and a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.and _ _) 10 34 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .lt a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.lt _ _) 11 35 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .eqN a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.eqN _ _) 15 39 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .pair a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.pair _ _) 18 42 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .cons a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.cons _ _) 28 52 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .take a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.take _ _) 19 43 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .appendL K a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.appendL K _ _) 37 61 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .findB K a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.findB K _ _) 49 59 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .anyB K a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.anyB K _ _) 52 59 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .mapB K a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.mapB K _ _) 52 64 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .tget a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.tget _ _) 26 50 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .letE a b => by
-      dsimp only [compilePureExpr, macroExprLen]
-      rw [liftExprLen_letE]
-      have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-      have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-      omega
-  | _, _, .ite a b c =>
-      (liftExprLen_ternary_le tbl opL qL_op _ _ _ (.ite _ _ _) 6 18 (by omega) rfl
-        (fun _ _ _ => rfl) (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op c
-            dsimp only [macroExprLen]; omega)
-  | _, _, .caseOpt a b c =>
-      (liftExprLen_ternary_le tbl opL qL_op _ _ _ (.caseOpt _ _ _) 21 33 (by omega) rfl
-        (fun _ _ _ => rfl) (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op c
-            dsimp only [macroExprLen]; omega)
-  | _, _, .caseSum a b c =>
-      (liftExprLen_ternary_le tbl opL qL_op _ _ _ (.caseSum _ _ _) 39 51 (by omega) rfl
-        (fun _ _ _ => rfl) (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op c
-            dsimp only [macroExprLen]; omega)
-  | _, _, .foldrB K a b c =>
-      (liftExprLen_ternary_le tbl opL qL_op _ _ _ (.foldrB K _ _ _) 38 181 (by omega) rfl
-        (fun _ _ _ => rfl) (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op c
-            dsimp only [macroExprLen]; omega)
-  | _, _, .tset a b c =>
-      (liftExprLen_ternary_le tbl opL qL_op _ _ _ (.tset _ _ _) 52 88 (by omega) rfl
-        (fun _ _ _ => rfl) (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op b
-            have := liftExprLen_compilePureExpr_le M tbl opL qL_op c
-            dsimp only [macroExprLen]; omega)
+        macroExprLen (fun o => liftExprLen tbl opL qL_op (M.opMacro o) + 6) e := by
+  intro _ _ e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => exact le_rfl
+  | op o a iha =>
+    dsimp only [compilePureExpr, macroExprLen, Expr.wkTop1]
+    rw [liftExprLen_letE, liftExprLen_renameM]; omega
+  | letE a b iha ihb => dsimp only [compilePureExpr, macroExprLen]; rw [liftExprLen_letE]; omega
+  | _ =>
+    dsimp only [compilePureExpr, macroExprLen]
+    conv_lhs => unfold liftExprLen
+    split_ifs with hq
+    · simp only [qFree, Bool.and_eq_true] at hq
+      simp only [tightExprLen]
+      simp_all only [liftExprLen_of_qFree]; omega
+    · dsimp only [ReductionDsl.MacroLift.mapTy]; omega
 
 theorem liftCompLen_compilePureComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι ι' : Type} {T : OracleSpec.{0, 0} ι} {T' : OracleSpec ι'}
@@ -726,43 +283,22 @@ theorem liftCompLen_compilePureComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂
         macroCompLen
           (fun o => liftExprLen tbl opL (fun g => qL (.inl g)) (M.opMacro o) + 6)
           (fun s => liftCompLen I₂ E tbl stbl opL sL qL (M.sampMacro s) + 6)
-          (fun g => liftCompLen I₂ E tbl stbl opL sL qL (M.queryMacro g) + 6) c
-  | _, _, .ret e => liftExprLen_compilePureExpr_le M tbl opL _ e
-  | _, _, .bind c k => by
-      have := liftCompLen_compilePureComp_le M E tbl stbl opL sL qL c
-      have := liftCompLen_compilePureComp_le M E tbl stbl opL sL qL k
-      dsimp only [compilePureComp, liftCompLen, macroCompLen]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have := liftExprLen_compilePureExpr_le M tbl opL (fun g => qL (.inl g)) b
-      have := liftCompLen_compilePureComp_le M E tbl stbl opL sL qL c
-      have := liftCompLen_compilePureComp_le M E tbl stbl opL sL qL d
-      dsimp only [compilePureComp, liftCompLen, macroCompLen]
-      split_ifs <;> omega
-  | _, _, .sample s e => by
-      have := liftExprLen_compilePureExpr_le M tbl opL (fun g => qL (.inl g)) e
-      dsimp only [compilePureComp, liftCompLen, macroCompLen, compWkTop1]
-      rw [liftCompLen_renameM]; omega
-  | _, _, .query g e => by
-      have := liftExprLen_compilePureExpr_le M tbl opL (fun g' => qL (.inl g')) e
-      dsimp only [compilePureComp, liftCompLen, macroCompLen, compWkTop1]
-      rw [liftCompLen_renameM]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have := liftExprLen_compilePureExpr_le M tbl opL (fun g => qL (.inl g)) e
-      have := liftCompLen_compilePureComp_le M E tbl stbl opL sL qL b
-      dsimp only [compilePureComp, liftCompLen, macroCompLen]
-      split_ifs <;> omega
-  | _, _, .consumeFirstM _ l p mk => by
-      have := liftExprLen_compilePureExpr_le M tbl opL (fun g => qL (.inl g)) l
-      have := liftCompLen_compilePureComp_le M E tbl stbl opL sL qL p
-      have := liftExprLen_compilePureExpr_le M tbl opL (fun g => qL (.inl g)) mk
-      dsimp only [compilePureComp, liftCompLen, macroCompLen]
-      split_ifs <;> omega
-  | _, _, .foldM _ l z f => by
-      have := liftExprLen_compilePureExpr_le M tbl opL (fun g => qL (.inl g)) l
-      have := liftExprLen_compilePureExpr_le M tbl opL (fun g => qL (.inl g)) z
-      have := liftCompLen_compilePureComp_le M E tbl stbl opL sL qL f
-      dsimp only [compilePureComp, liftCompLen, macroCompLen]
-      split_ifs <;> omega
+          (fun g => liftCompLen I₂ E tbl stbl opL sL qL (M.queryMacro g) + 6) c := by
+  intro _ _ c
+  induction c with
+  | consumeFirstM _ l _ mk =>
+    have := liftExprLen_compilePureExpr_le M tbl opL (fun g => qL (.inl g)) l
+    have := liftExprLen_compilePureExpr_le M tbl opL (fun g => qL (.inl g)) mk
+    dsimp only [compilePureComp, liftCompLen, macroCompLen]; split_ifs <;> omega
+  | foldM _ l z =>
+    have := liftExprLen_compilePureExpr_le M tbl opL (fun g => qL (.inl g)) l
+    have := liftExprLen_compilePureExpr_le M tbl opL (fun g => qL (.inl g)) z
+    dsimp only [compilePureComp, liftCompLen, macroCompLen]; split_ifs <;> omega
+  | _ =>
+    dsimp only [compilePureComp, liftCompLen, macroCompLen, compWkTop1]
+    try rw [liftCompLen_renameM]
+    try have := liftExprLen_compilePureExpr_le M tbl opL (fun g => qL (.inl g)) ‹Expr _ _ _›
+    (try split_ifs) <;> omega
 
 theorem liftExprLen_compilePureAuxExpr_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
@@ -771,176 +307,22 @@ theorem liftExprLen_compilePureAuxExpr_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O
     (qL_op : {o : O₂.Op // (tbl o).isSome = true} → ℕ) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
       liftExprLen tbl opL qL_op (compilePureAuxExpr M e) ≤
-        macroExprLen (fun o => liftExprLen tbl opL qL_op (M.opMacro o) + 6) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | _, _, .op o a => by
-      have iha := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-      dsimp only [compilePureAuxExpr, macroExprLen, callPureMacroAux]
-      rw [liftExprLen_letE, liftExprLen_renameM]
-      omega
-  | _, _, .mulK k a =>
-      (liftExprLen_unary_le tbl opL qL_op _ (.mulK k) 8 20 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a) 20)
-  | _, _, .divK k a =>
-      (liftExprLen_unary_le tbl opL qL_op _ (.divK k) 8 20 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a) 20)
-  | _, _, .modK k a =>
-      (liftExprLen_unary_le tbl opL qL_op _ (.modK k) 8 20 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a) 20)
-  | _, _, .not a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .not 8 20 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a) 20)
-  | _, _, .fst a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .fst 9 21 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a) 21)
-  | _, _, .snd a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .snd 9 21 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a) 21)
-  | _, _, .inl a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .inl 16 28 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a) 28)
-  | _, _, .inr a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .inr 16 28 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a) 28)
-  | _, _, .some a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .some 16 28 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a) 28)
-  | _, _, .len a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .len 5 17 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a) 17)
-  | _, _, .tconst a =>
-      (liftExprLen_unary_le tbl opL qL_op _ .tconst 13 25 (by omega) rfl (fun _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [qFree, h])).trans
-        (Nat.add_le_add_right (liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a) 25)
-  | _, _, .add a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.add _ _) 10 34 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .sub a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.sub _ _) 10 34 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .and a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.and _ _) 10 34 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .lt a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.lt _ _) 11 35 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .eqN a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.eqN _ _) 15 39 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .pair a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.pair _ _) 18 42 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .cons a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.cons _ _) 28 52 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .take a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.take _ _) 19 43 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .appendL K a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.appendL K _ _) 37 61 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .findB K a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.findB K _ _) 49 59 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .anyB K a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.anyB K _ _) 52 59 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .mapB K a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.mapB K _ _) 52 64 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .tget a b =>
-      (liftExprLen_binary_le tbl opL qL_op _ _ (.tget _ _) 26 50 (by omega) rfl (fun _ _ => rfl)
-        (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            dsimp only [macroExprLen]; omega)
-  | _, _, .letE a b => by
-      dsimp only [compilePureAuxExpr, macroExprLen]
-      rw [liftExprLen_letE]
-      have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-      have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-      omega
-  | _, _, .ite a b c =>
-      (liftExprLen_ternary_le tbl opL qL_op _ _ _ (.ite _ _ _) 6 18 (by omega) rfl
-        (fun _ _ _ => rfl) (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op c
-            dsimp only [macroExprLen]; omega)
-  | _, _, .caseOpt a b c =>
-      (liftExprLen_ternary_le tbl opL qL_op _ _ _ (.caseOpt _ _ _) 21 33 (by omega) rfl
-        (fun _ _ _ => rfl) (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op c
-            dsimp only [macroExprLen]; omega)
-  | _, _, .caseSum a b c =>
-      (liftExprLen_ternary_le tbl opL qL_op _ _ _ (.caseSum _ _ _) 39 51 (by omega) rfl
-        (fun _ _ _ => rfl) (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op c
-            dsimp only [macroExprLen]; omega)
-  | _, _, .foldrB K a b c =>
-      (liftExprLen_ternary_le tbl opL qL_op _ _ _ (.foldrB K _ _ _) 38 181 (by omega) rfl
-        (fun _ _ _ => rfl) (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op c
-            dsimp only [macroExprLen]; omega)
-  | _, _, .tset a b c =>
-      (liftExprLen_ternary_le tbl opL qL_op _ _ _ (.tset _ _ _) 52 88 (by omega) rfl
-        (fun _ _ _ => rfl) (fun h => by dsimp only [liftExprLen]; simp [h])).trans
-        (by have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op a
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op b
-            have := liftExprLen_compilePureAuxExpr_le M tbl opL qL_op c
-            dsimp only [macroExprLen]; omega)
+        macroExprLen (fun o => liftExprLen tbl opL qL_op (M.opMacro o) + 6) e := by
+  intro _ _ e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => exact le_rfl
+  | op o a iha =>
+    dsimp only [compilePureAuxExpr, macroExprLen, callPureMacroAux]
+    rw [liftExprLen_letE, liftExprLen_renameM]; omega
+  | letE a b iha ihb => dsimp only [compilePureAuxExpr, macroExprLen]; rw [liftExprLen_letE]; omega
+  | _ =>
+    dsimp only [compilePureAuxExpr, macroExprLen]
+    conv_lhs => unfold liftExprLen
+    split_ifs with hq
+    · simp only [qFree, Bool.and_eq_true] at hq
+      simp only [tightExprLen]
+      simp_all only [liftExprLen_of_qFree]; omega
+    · dsimp only [ReductionDsl.MacroLift.mapTy]; omega
 
 theorem liftCompLen_compilePureAuxComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
@@ -953,43 +335,22 @@ theorem liftCompLen_compilePureAuxComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O
         macroCompLen
           (fun o => liftExprLen tbl opL (fun g => qL (.inl g)) (M.opMacro o) + 6)
           (fun s => liftCompLen I₂ E tbl stbl opL sL qL (M.sampMacro s) + 6)
-          (fun g => liftCompLen I₂ E tbl stbl opL sL qL (M.queryMacro g) + 6) c
-  | _, _, .ret e => liftExprLen_compilePureAuxExpr_le M tbl opL _ e
-  | _, _, .bind c k => by
-      have := liftCompLen_compilePureAuxComp_le M E tbl stbl opL sL qL c
-      have := liftCompLen_compilePureAuxComp_le M E tbl stbl opL sL qL k
-      dsimp only [compilePureAuxComp, liftCompLen, macroCompLen]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have := liftExprLen_compilePureAuxExpr_le M tbl opL (fun g => qL (.inl g)) b
-      have := liftCompLen_compilePureAuxComp_le M E tbl stbl opL sL qL c
-      have := liftCompLen_compilePureAuxComp_le M E tbl stbl opL sL qL d
-      dsimp only [compilePureAuxComp, liftCompLen, macroCompLen]
-      split_ifs <;> omega
-  | _, _, .sample s e => by
-      have := liftExprLen_compilePureAuxExpr_le M tbl opL (fun g => qL (.inl g)) e
-      dsimp only [compilePureAuxComp, liftCompLen, macroCompLen, callMacroAux]
-      rw [liftCompLen_renameM]; omega
-  | _, _, .query g e => by
-      have := liftExprLen_compilePureAuxExpr_le M tbl opL (fun g' => qL (.inl g')) e
-      dsimp only [compilePureAuxComp, liftCompLen, macroCompLen, callMacroAux]
-      rw [liftCompLen_renameM]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have := liftExprLen_compilePureAuxExpr_le M tbl opL (fun g => qL (.inl g)) e
-      have := liftCompLen_compilePureAuxComp_le M E tbl stbl opL sL qL b
-      dsimp only [compilePureAuxComp, liftCompLen, macroCompLen]
-      split_ifs <;> omega
-  | _, _, .consumeFirstM _ l p mk => by
-      have := liftExprLen_compilePureAuxExpr_le M tbl opL (fun g => qL (.inl g)) l
-      have := liftCompLen_compilePureAuxComp_le M E tbl stbl opL sL qL p
-      have := liftExprLen_compilePureAuxExpr_le M tbl opL (fun g => qL (.inl g)) mk
-      dsimp only [compilePureAuxComp, liftCompLen, macroCompLen]
-      split_ifs <;> omega
-  | _, _, .foldM _ l z f => by
-      have := liftExprLen_compilePureAuxExpr_le M tbl opL (fun g => qL (.inl g)) l
-      have := liftExprLen_compilePureAuxExpr_le M tbl opL (fun g => qL (.inl g)) z
-      have := liftCompLen_compilePureAuxComp_le M E tbl stbl opL sL qL f
-      dsimp only [compilePureAuxComp, liftCompLen, macroCompLen]
-      split_ifs <;> omega
+          (fun g => liftCompLen I₂ E tbl stbl opL sL qL (M.queryMacro g) + 6) c := by
+  intro _ _ c
+  induction c with
+  | consumeFirstM _ l _ mk =>
+    have := liftExprLen_compilePureAuxExpr_le M tbl opL (fun g => qL (.inl g)) l
+    have := liftExprLen_compilePureAuxExpr_le M tbl opL (fun g => qL (.inl g)) mk
+    dsimp only [compilePureAuxComp, liftCompLen, macroCompLen]; split_ifs <;> omega
+  | foldM _ l z =>
+    have := liftExprLen_compilePureAuxExpr_le M tbl opL (fun g => qL (.inl g)) l
+    have := liftExprLen_compilePureAuxExpr_le M tbl opL (fun g => qL (.inl g)) z
+    dsimp only [compilePureAuxComp, liftCompLen, macroCompLen]; split_ifs <;> omega
+  | _ =>
+    dsimp only [compilePureAuxComp, liftCompLen, macroCompLen, callMacroAux]
+    try rw [liftCompLen_renameM]
+    try have := liftExprLen_compilePureAuxExpr_le M tbl opL (fun g => qL (.inl g)) ‹Expr _ _ _›
+    (try split_ifs) <;> omega
 
 end MacroLen
 
@@ -1017,46 +378,19 @@ theorem qFree_elimDynExpr {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
     (e : Expr (dynExtOps O) Γ t) :
     qFree tbl (elimDynExpr L e) = qFree (dynOpQTbl tbl) e := by
   induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => rfl
   | @op Γ' o a iha =>
-    cases o with
-    | inl o =>
-      dsimp only [elimDynExpr, qFree]
-      rw [dynOpQTbl_isSome_inl, iha]
-    | inr o =>
-      cases o with
-      | idKey isB =>
-        cases isB <;>
-          (dsimp only [elimDynExpr, qFree, dynOpQTbl]
-           simp only [Bool.false_eq_true, ↓reduceIte, qFree, Bool.and_true, Bool.true_and,
-             Option.isSome_none, Bool.not_false]
-           exact iha)
-      | lIds66 odd =>
-        let vIds : Expr O (.unit :: (Γ' ++ [IdsT ℓ Pt])) (IdsT ℓ Pt) := .var (.succ (botVar Γ'))
-        let s1 := if odd then Expr.fst vIds else Expr.snd vIds
-        let s2 := if odd then Expr.snd vIds else Expr.fst vIds
-        have hbody : qFree tbl (L.mkPure (.bytesCat 33 33)
-            (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))) = true := by
-          rw [L.qFree_mkPure tbl hPure]
-          dsimp only [qFree]
-          rw [L.qFree_mkPure tbl hPure, L.qFree_mkPure tbl hPure]
-          cases odd <;> rfl
-        change (qFree tbl (elimDynExpr L a) && qFree tbl (L.mkPure (.bytesCat 33 33)
-            (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2)))) =
-          (!(dynOpQTbl tbl (Sum.inr (.lIds66 odd))).isSome && qFree (dynOpQTbl tbl) a)
-        rw [hbody, iha]
-        simp [dynOpQTbl]
-  | mulK _ a iha | divK _ a iha | modK _ a iha | not a iha | fst a iha
-  | snd a iha | inl a iha | inr a iha | some a iha | len a iha
-  | tconst a iha => exact iha
-  | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb | and a b iha ihb
-  | pair a b iha ihb | cons a b iha ihb | take a b iha ihb | appendL _ a b iha ihb
-  | findB _ a b iha ihb | anyB _ a b iha ihb | mapB _ a b iha ihb | tget a b iha ihb
-  | letE a b iha ihb =>
-      dsimp only [elimDynExpr, qFree]; rw [iha, ihb]
-  | ite a b c iha ihb ihc | caseOpt a b c iha ihb ihc | caseSum a b c iha ihb ihc
-  | foldrB _ a b c iha ihb ihc | tset a b c iha ihb ihc =>
-      dsimp only [elimDynExpr, qFree]; rw [iha, ihb, ihc]
+    rcases o with o | ⟨isB⟩ | ⟨odd⟩
+    · dsimp only [elimDynExpr, qFree]; rw [dynOpQTbl_isSome_inl, iha]
+    · cases isB <;> (dsimp only [elimDynExpr, qFree, dynOpQTbl]; simp only [Bool.false_eq_true, ↓reduceIte, qFree, Bool.and_true, Bool.true_and, Option.isSome_none, Bool.not_false]; exact iha)
+    · let vIds : Expr O (.unit :: (Γ' ++ [IdsT ℓ Pt])) (IdsT ℓ Pt) := .var (.succ (botVar Γ'))
+      let s1 := if odd then Expr.fst vIds else Expr.snd vIds
+      let s2 := if odd then Expr.snd vIds else Expr.fst vIds
+      have hbody : qFree tbl (L.mkPure (.bytesCat 33 33) (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))) = true := by
+        rw [L.qFree_mkPure tbl hPure]; dsimp only [qFree]; rw [L.qFree_mkPure tbl hPure, L.qFree_mkPure tbl hPure]; cases odd <;> rfl
+      change (qFree tbl (elimDynExpr L a) && qFree tbl (L.mkPure (.bytesCat 33 33)
+        (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2)))) = (!(dynOpQTbl tbl (Sum.inr (.lIds66 odd))).isSome && qFree (dynOpQTbl tbl) a)
+      rw [hbody, iha]; simp [dynOpQTbl]
+  | _ => simp only [elimDynExpr, qFree, *]
 
 /-- Pull back a tabled-op query length function from `tbl` to `dynOpQTbl tbl`. -/
 @[expose] def dynOpQL {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)} {ι' : Type}
@@ -1077,106 +411,54 @@ theorem liftExprLen_elimDynExpr_le {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig �
     liftExprLen tbl opL qL_op (elimDynExpr L e) ≤
       liftExprLen (dynOpQTbl tbl) (dynOpLen opL) (dynOpQL tbl qL_op) e := by
   induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => exact le_rfl
   | @op Γ' o a iha =>
     cases hq : qFree (dynOpQTbl tbl) (.op o a) with
     | true =>
-      have hq' : qFree tbl (elimDynExpr L (.op o a)) = true := (qFree_elimDynExpr L tbl hPure _).trans hq
+      have hq' := (qFree_elimDynExpr L tbl hPure (.op o a)).trans hq
       rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq]
-      exact Computational.Proofs.WordRAM.Session.TightAdviceCore.tightExprLen_elimDynExpr_le
-        L opL hSer hCat (.op o a)
+      exact TightAdviceCore.tightExprLen_elimDynExpr_le L opL hSer hCat (.op o a)
     | false =>
-      have hq' : qFree tbl (elimDynExpr L (.op o a)) = false := (qFree_elimDynExpr L tbl hPure _).trans hq
-      cases o with
-      | inl o =>
-        dsimp only [elimDynExpr] at hq' ⊢; dsimp only [liftExprLen]
+      have hq' := (qFree_elimDynExpr L tbl hPure (.op o a)).trans hq
+      rcases o with o | ⟨isB⟩ | ⟨odd⟩
+      · dsimp only [elimDynExpr] at hq' ⊢; dsimp only [liftExprLen]
         simp only [hq, hq', Bool.false_eq_true, ↓reduceIte]
         by_cases his : (tbl o).isSome = true
-        · have his' : (dynOpQTbl tbl (Sum.inl o)).isSome = true := by
-            rw [dynOpQTbl_isSome_inl]; exact his
+        · have his' : (dynOpQTbl tbl (.inl o)).isSome = true := by rw [dynOpQTbl_isSome_inl]; exact his
           simp only [his, his', ↓reduceDIte, dynOpQL]; omega
         · have hnot : (tbl o).isSome = false := Bool.eq_false_iff.mpr his
-          have hnot' : (dynOpQTbl tbl (Sum.inl o)).isSome = false := by
-            rw [dynOpQTbl_isSome_inl]; exact hnot
+          have hnot' : (dynOpQTbl tbl (.inl o)).isSome = false := by rw [dynOpQTbl_isSome_inl]; exact hnot
           simp only [hnot, hnot', Bool.false_eq_true, ↓reduceDIte, dynOpLen]; omega
-      | inr o =>
-        cases o with
-        | idKey isB =>
-          let vIds : Expr O (.unit :: (Γ' ++ [IdsT ℓ Pt])) (IdsT ℓ Pt) := .var (.succ (botVar Γ'))
-          dsimp only [elimDynExpr]
-          rw [liftExprLen_letE]
-          have hqf : qFree tbl (if isB then Expr.snd vIds else Expr.fst vIds) = true := by
-            cases isB <;> rfl
-          rw [liftExprLen_of_qFree tbl opL qL_op _ hqf]
-          have hbody : tightExprLen opL (if isB then Expr.snd vIds else Expr.fst vIds) = 15 := by
-            cases isB <;> rfl
-          rw [hbody]
-          conv_rhs => dsimp only [liftExprLen]
-          simp only [hq, Bool.false_eq_true, ↓reduceIte, dynOpQTbl, Option.isSome_none, ↓reduceDIte,
-            dynOpLen]
-          omega
-        | lIds66 odd =>
-          let vIds : Expr O (.unit :: (Γ' ++ [IdsT ℓ Pt])) (IdsT ℓ Pt) := .var (.succ (botVar Γ'))
-          let s1 := if odd then Expr.fst vIds else Expr.snd vIds
-          let s2 := if odd then Expr.snd vIds else Expr.fst vIds
-          have hs1 := hSer s1
-          have hs2 := hSer s2
-          have hc := hCat (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))
-          have hbodyQ : qFree tbl (L.mkPure (.bytesCat 33 33)
-              (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))) = true := by
-            rw [L.qFree_mkPure tbl hPure]; dsimp only [qFree]
-            rw [L.qFree_mkPure tbl hPure, L.qFree_mkPure tbl hPure]; cases odd <;> rfl
-          have hbodyL : tightExprLen opL (L.mkPure (.bytesCat 33 33)
-              (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))) ≤ 330 := by
-            cases odd <;>
-              (dsimp only [s1, s2, vIds, tightExprLen] at hs1 hs2 hc ⊢
-               simp only [Bool.false_eq_true, ↓reduceIte, tightExprLen] at hs1 hs2 hc ⊢; omega)
-          have hlet : liftExprLen tbl opL qL_op (elimDynExpr L (.op (Sum.inr (.lIds66 odd)) a)) =
-              liftExprLen tbl opL qL_op (elimDynExpr L a) +
-                liftExprLen tbl opL qL_op (L.mkPure (.bytesCat 33 33)
-                  (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))) + 6 :=
-            liftExprLen_letE tbl opL qL_op (elimDynExpr L a) _
-          rw [hlet, liftExprLen_of_qFree tbl opL qL_op _ hbodyQ]
-          conv_rhs => dsimp only [liftExprLen]
-          simp only [hq, Bool.false_eq_true, ↓reduceIte, dynOpQTbl, Option.isSome_none, ↓reduceDIte,
-            dynOpLen]
-          omega
-  | mulK _ a iha | divK _ a iha | modK _ a iha | not a iha | fst a iha | snd a iha
-  | inl a iha | inr a iha | some a iha | len a iha | tconst a iha =>
+      · let vIds : Expr O (.unit :: (Γ' ++ [IdsT ℓ Pt])) (IdsT ℓ Pt) := .var (.succ (botVar Γ'))
+        dsimp only [elimDynExpr]; rw [liftExprLen_letE]
+        have hqf : qFree tbl (if isB then Expr.snd vIds else Expr.fst vIds) = true := by cases isB <;> rfl
+        have hbody : tightExprLen opL (if isB then Expr.snd vIds else Expr.fst vIds) = 15 := by cases isB <;> rfl
+        rw [liftExprLen_of_qFree tbl opL qL_op _ hqf, hbody]
+        conv_rhs => dsimp only [liftExprLen]
+        simp only [hq, Bool.false_eq_true, ↓reduceIte, dynOpQTbl, Option.isSome_none, ↓reduceDIte, dynOpLen]; omega
+      · let vIds : Expr O (.unit :: (Γ' ++ [IdsT ℓ Pt])) (IdsT ℓ Pt) := .var (.succ (botVar Γ'))
+        let s1 := if odd then Expr.fst vIds else Expr.snd vIds
+        let s2 := if odd then Expr.snd vIds else Expr.fst vIds
+        have hs1 := hSer s1; have hs2 := hSer s2
+        have hc := hCat (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))
+        have hbodyQ : qFree tbl (L.mkPure (.bytesCat 33 33) (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))) = true := by
+          rw [L.qFree_mkPure tbl hPure]; dsimp only [qFree]; rw [L.qFree_mkPure tbl hPure, L.qFree_mkPure tbl hPure]; cases odd <;> rfl
+        have hbodyL : tightExprLen opL (L.mkPure (.bytesCat 33 33) (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))) ≤ 330 := by
+          cases odd <;> (dsimp only [s1, s2, vIds, tightExprLen] at hs1 hs2 hc ⊢; simp only [Bool.false_eq_true, ↓reduceIte, tightExprLen] at hs1 hs2 hc ⊢; omega)
+        have hlet : liftExprLen tbl opL qL_op (elimDynExpr L (.op (Sum.inr (.lIds66 odd)) a)) =
+            liftExprLen tbl opL qL_op (elimDynExpr L a) + liftExprLen tbl opL qL_op (L.mkPure (.bytesCat 33 33)
+              (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))) + 6 :=
+          liftExprLen_letE tbl opL qL_op (elimDynExpr L a) _
+        rw [hlet, liftExprLen_of_qFree tbl opL qL_op _ hbodyQ]
+        conv_rhs => dsimp only [liftExprLen]
+        simp only [hq, Bool.false_eq_true, ↓reduceIte, dynOpQTbl, Option.isSome_none, ↓reduceDIte, dynOpLen]; omega
+  | _ =>
     cases hq : qFree (dynOpQTbl tbl) _ with
     | true =>
-      have hq' : qFree tbl (elimDynExpr L _) = true := (qFree_elimDynExpr L tbl hPure _).trans hq
+      have hq' := (qFree_elimDynExpr L tbl hPure _).trans hq
       rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq]
-      exact Computational.Proofs.WordRAM.Session.TightAdviceCore.tightExprLen_elimDynExpr_le
-        L opL hSer hCat _
+      exact TightAdviceCore.tightExprLen_elimDynExpr_le L opL hSer hCat _
     | false =>
-      have hq' : qFree tbl (elimDynExpr L _) = false := (qFree_elimDynExpr L tbl hPure _).trans hq
-      dsimp only [elimDynExpr] at hq' ⊢; dsimp only [liftExprLen]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte]; omega
-  | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb | and a b iha ihb
-  | pair a b iha ihb | cons a b iha ihb | take a b iha ihb | appendL _ a b iha ihb
-  | findB _ a b iha ihb | anyB _ a b iha ihb | mapB _ a b iha ihb | tget a b iha ihb
-  | letE a b iha ihb =>
-    cases hq : qFree (dynOpQTbl tbl) _ with
-    | true =>
-      have hq' : qFree tbl (elimDynExpr L _) = true := (qFree_elimDynExpr L tbl hPure _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq]
-      exact Computational.Proofs.WordRAM.Session.TightAdviceCore.tightExprLen_elimDynExpr_le
-        L opL hSer hCat _
-    | false =>
-      have hq' : qFree tbl (elimDynExpr L _) = false := (qFree_elimDynExpr L tbl hPure _).trans hq
-      dsimp only [elimDynExpr] at hq' ⊢; dsimp only [liftExprLen]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte]; omega
-  | ite a b c iha ihb ihc | caseOpt a b c iha ihb ihc | caseSum a b c iha ihb ihc
-  | foldrB _ a b c iha ihb ihc | tset a b c iha ihb ihc =>
-    cases hq : qFree (dynOpQTbl tbl) _ with
-    | true =>
-      have hq' : qFree tbl (elimDynExpr L _) = true := (qFree_elimDynExpr L tbl hPure _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq]
-      exact Computational.Proofs.WordRAM.Session.TightAdviceCore.tightExprLen_elimDynExpr_le
-        L opL hSer hCat _
-    | false =>
-      have hq' : qFree tbl (elimDynExpr L _) = false := (qFree_elimDynExpr L tbl hPure _).trans hq
+      have hq' := (qFree_elimDynExpr L tbl hPure _).trans hq
       dsimp only [elimDynExpr] at hq' ⊢; dsimp only [liftExprLen]
       simp only [hq, hq', Bool.false_eq_true, ↓reduceIte]; omega
 
@@ -1199,66 +481,30 @@ theorem liftCompLen_elimDynComp_le {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig �
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
       (c : Comp (dynExtOps O) I Γ t),
       liftCompLen I E tbl stbl opL sL qL (elimDynComp L c) ≤
-        liftCompLen I E (dynOpQTbl tbl) stbl (dynOpLen opL) sL (dynTagQL I E tbl stbl qL) c
-  | _, _, .ret e => liftExprLen_elimDynExpr_le L tbl opL _ hPure hSer hCat e
-  | _, _, .bind c k => by
-      have := liftCompLen_elimDynComp_le L I E tbl stbl opL sL qL hPure hSer hCat c
-      have := liftCompLen_elimDynComp_le L I E tbl stbl opL sL qL hPure hSer hCat k
-      dsimp only [elimDynComp, liftCompLen]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have hb := liftExprLen_elimDynExpr_le L tbl opL (fun g => qL (.inl g)) hPure hSer hCat b
-      have hc := liftCompLen_elimDynComp_le L I E tbl stbl opL sL qL hPure hSer hCat c
-      have hd := liftCompLen_elimDynComp_le L I E tbl stbl opL sL qL hPure hSer hCat d
-      have hfn : (fun g => dynTagQL I E tbl stbl qL (.inl g)) =
-          dynOpQL tbl (fun g => qL (.inl g)) := rfl
-      dsimp only [elimDynComp, liftCompLen]
-      rw [hfn, qFree_elimDynExpr L tbl hPure b]; omega
-  | _, _, .sample s e => by
-      have := liftExprLen_elimDynExpr_le L tbl opL (fun g => qL (.inl g)) hPure hSer hCat e
-      dsimp only [elimDynComp, liftCompLen]
-      simp only [qFree_elimDynExpr L tbl hPure e]
-      by_cases hst : (stbl s).isSome = true
-      · simp only [hst, ↓reduceDIte, dynTagQL]
-        change liftExprLen tbl opL (fun g => qL (.inl g)) (elimDynExpr L e) +
-            qL (.inr (.inl ⟨s, hst⟩)) + _ ≤
-          liftExprLen (dynOpQTbl tbl) (dynOpLen opL) (dynOpQL tbl (fun g => qL (.inl g))) e +
-            qL (.inr (.inl ⟨s, hst⟩)) + _
-        omega
-      · have hns : (stbl s).isSome = false := Bool.eq_false_iff.mpr hst
-        simp only [hns, Bool.false_eq_true, ↓reduceDIte]
-        change liftExprLen tbl opL (fun g => qL (.inl g)) (elimDynExpr L e) + sL + _ ≤
-          liftExprLen (dynOpQTbl tbl) (dynOpLen opL) (dynOpQL tbl (fun g => qL (.inl g))) e + sL + _
-        omega
-  | _, _, .query g e => by
-      have he := liftExprLen_elimDynExpr_le L tbl opL (fun g' => qL (.inl g')) hPure hSer hCat e
-      have hfn : (fun g' => dynTagQL I E tbl stbl qL (.inl g')) =
-          dynOpQL tbl (fun g' => qL (.inl g')) := rfl
-      dsimp only [elimDynComp, liftCompLen]
-      rw [hfn, qFree_elimDynExpr L tbl hPure e]
-      dsimp only [dynTagQL]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have he := liftExprLen_elimDynExpr_le L tbl opL (fun g => qL (.inl g)) hPure hSer hCat e
-      have hb := liftCompLen_elimDynComp_le L I E tbl stbl opL sL qL hPure hSer hCat b
-      have hfn : (fun g => dynTagQL I E tbl stbl qL (.inl g)) =
-          dynOpQL tbl (fun g => qL (.inl g)) := rfl
-      dsimp only [elimDynComp, liftCompLen]
-      rw [hfn, qFree_elimDynExpr L tbl hPure e]; omega
-  | _, _, .consumeFirstM _ l p mk => by
-      have hl := liftExprLen_elimDynExpr_le L tbl opL (fun g => qL (.inl g)) hPure hSer hCat l
-      have hp := liftCompLen_elimDynComp_le L I E tbl stbl opL sL qL hPure hSer hCat p
-      have hmk := liftExprLen_elimDynExpr_le L tbl opL (fun g => qL (.inl g)) hPure hSer hCat mk
-      have hfn : (fun g => dynTagQL I E tbl stbl qL (.inl g)) =
-          dynOpQL tbl (fun g => qL (.inl g)) := rfl
-      dsimp only [elimDynComp, liftCompLen]
-      rw [hfn, qFree_elimDynExpr L tbl hPure l, qFree_elimDynExpr L tbl hPure mk]; omega
-  | _, _, .foldM _ l z f => by
-      have hl := liftExprLen_elimDynExpr_le L tbl opL (fun g => qL (.inl g)) hPure hSer hCat l
-      have hz := liftExprLen_elimDynExpr_le L tbl opL (fun g => qL (.inl g)) hPure hSer hCat z
-      have hf := liftCompLen_elimDynComp_le L I E tbl stbl opL sL qL hPure hSer hCat f
-      have hfn : (fun g => dynTagQL I E tbl stbl qL (.inl g)) =
-          dynOpQL tbl (fun g => qL (.inl g)) := rfl
-      dsimp only [elimDynComp, liftCompLen]
-      rw [hfn, qFree_elimDynExpr L tbl hPure l, qFree_elimDynExpr L tbl hPure z]; omega
+        liftCompLen I E (dynOpQTbl tbl) stbl (dynOpLen opL) sL (dynTagQL I E tbl stbl qL) c := by
+  intro _ _ c
+  have hfn : (fun g => dynTagQL I E tbl stbl qL (.inl g)) = dynOpQL tbl (fun g => qL (.inl g)) := rfl
+  have hE := fun {Γ' t'} (e : Expr (dynExtOps O) Γ' t') =>
+    liftExprLen_elimDynExpr_le L tbl opL (fun g => qL (.inl g)) hPure hSer hCat e
+  induction c with
+  | ret e => have := hE e; dsimp only [elimDynComp, liftCompLen]; rw [hfn]; omega
+  | query _ e =>
+    have := hE e; dsimp only [elimDynComp, liftCompLen]
+    rw [hfn, qFree_elimDynExpr L tbl hPure]; dsimp only [dynTagQL]; omega
+  | sample s e =>
+    have := hE e; dsimp only [elimDynComp, liftCompLen]
+    by_cases hs : (stbl s).isSome = true
+    · simp only [hs, ↓reduceDIte]; rw [hfn, qFree_elimDynExpr L tbl hPure]; dsimp only [dynTagQL]; omega
+    · simp only [Bool.eq_false_iff.mpr hs, Bool.false_eq_true, ↓reduceDIte]
+      rw [hfn, qFree_elimDynExpr L tbl hPure]; omega
+  | bind _ _ ih1 ih2 => dsimp only [elimDynComp, liftCompLen]; omega
+  | ite e _ _ _ _ | caseOpt e _ _ _ _ | caseSum e _ _ _ _
+  | iter _ e _ _ | findM _ e _ _ | anyM _ e _ _ | mapM _ e _ _ =>
+    have := hE e; dsimp only [elimDynComp, liftCompLen]
+    simp only [hfn, qFree_elimDynExpr L tbl hPure]; omega
+  | consumeFirstM _ l _ mk _ | foldM _ l mk _ _ =>
+    have := hE l; have := hE mk; dsimp only [elimDynComp, liftCompLen]
+    simp only [hfn, qFree_elimDynExpr L tbl hPure]; omega
 
 end ElimDynLift
 
@@ -1270,27 +516,11 @@ theorem qFree_inlOpsE {S : Sig} {O₁ O₂ : Ops S} {ι' : Type} {T' : OracleSpe
     (tbl₁ : OpQTbl O₁ T') (tbl₂ : OpQTbl (Ops.sum O₁ O₂) T')
     (hEq : ∀ o : O₁.Op, (tbl₂ (.inl o)).isSome = (tbl₁ o).isSome) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O₁ Γ t),
-      qFree tbl₂ (inlOpsE (O₂ := O₂) e) = qFree tbl₁ e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op o a => by
-      dsimp only [inlOpsE, qFree]
-      have ih := qFree_inlOpsE tbl₁ tbl₂ hEq a
-      rw [hEq o]
-      exact congrArg (fun x => !(tbl₁ o).isSome && x) ih
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => qFree_inlOpsE tbl₁ tbl₂ hEq a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [inlOpsE, qFree]
-      rw [qFree_inlOpsE tbl₁ tbl₂ hEq a, qFree_inlOpsE tbl₁ tbl₂ hEq b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [inlOpsE, qFree]
-      rw [qFree_inlOpsE tbl₁ tbl₂ hEq a, qFree_inlOpsE tbl₁ tbl₂ hEq b,
-        qFree_inlOpsE tbl₁ tbl₂ hEq c]
+      qFree tbl₂ (inlOpsE (O₂ := O₂) e) = qFree tbl₁ e := by
+  intro _ _ e
+  induction e with
+  | op o _ ih => dsimp only [inlOpsE, qFree]; rw [hEq o]; exact congrArg _ ih
+  | _ => simp_all only [inlOpsE, qFree]
 
 theorem liftExprLen_inlOpsE {S : Sig} {O₁ O₂ : Ops S} {ι' : Type} {T' : OracleSpec ι'}
     (tbl₁ : OpQTbl O₁ T') (tbl₂ : OpQTbl (Ops.sum O₁ O₂) T')
@@ -1308,57 +538,25 @@ theorem liftExprLen_inlOpsE {S : Sig} {O₁ O₂ : Ops S} {ι' : Type} {T' : Ora
   | op o a iha =>
     cases hq : qFree tbl₁ (.op o a) with
     | true =>
-      have hq' : qFree tbl₂ (inlOpsE (O₂ := O₂) (.op o a)) = true := (qFree_inlOpsE tbl₁ tbl₂ hEq _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq,
-        TightAdviceCore.tightExprLen_inlOpsE]
+      have hq' := (qFree_inlOpsE tbl₁ tbl₂ hEq (.op o a)).trans hq
+      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq, TightAdviceCore.tightExprLen_inlOpsE]
     | false =>
-      have hq' : qFree tbl₂ (inlOpsE (O₂ := O₂) (.op o a)) = false := (qFree_inlOpsE tbl₁ tbl₂ hEq _).trans hq
+      have hq' := (qFree_inlOpsE tbl₁ tbl₂ hEq (.op o a)).trans hq
       dsimp only [inlOpsE] at hq' ⊢; dsimp only [liftExprLen]
       simp only [hq, hq', Bool.false_eq_true, ↓reduceIte]
       by_cases h₁ : (tbl₁ o).isSome = true
       · have h₂ : (tbl₂ (.inl o)).isSome = true := (hEq o).trans h₁
-        simp only [h₁, h₂, ↓reduceDIte]
-        rw [hqL o h₁ h₂]
-        exact congrArg (fun x => x + qL₁ ⟨o, h₁⟩ + 24) iha
+        simp only [h₁, h₂, ↓reduceDIte, hqL o h₁ h₂]; exact congrArg (fun x => x + _ + 24) iha
       · have h₁' : (tbl₁ o).isSome = false := Bool.eq_false_iff.mpr h₁
         have h₂' : (tbl₂ (.inl o)).isSome = false := (hEq o).trans h₁'
-        simp only [h₁', h₂', Bool.false_eq_true, ↓reduceDIte]
-        exact congrArg (fun x => x + opL (Sum.inl o) + 12) iha
-  | mulK _ a iha | divK _ a iha | modK _ a iha | not a iha | fst a iha | snd a iha
-  | inl a iha | inr a iha | some a iha | len a iha | tconst a iha =>
-    cases hq : qFree tbl₁ _ with
-    | true =>
-      have hq' : qFree tbl₂ (inlOpsE (O₂ := O₂) _) = true := (qFree_inlOpsE tbl₁ tbl₂ hEq _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq,
-        TightAdviceCore.tightExprLen_inlOpsE]
-    | false =>
-      have hq' : qFree tbl₂ (inlOpsE (O₂ := O₂) _) = false := (qFree_inlOpsE tbl₁ tbl₂ hEq _).trans hq
-      dsimp only [inlOpsE] at hq' ⊢; dsimp only [liftExprLen]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte, iha]
-  | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb | and a b iha ihb
-  | pair a b iha ihb | cons a b iha ihb | take a b iha ihb | appendL _ a b iha ihb
-  | findB _ a b iha ihb | anyB _ a b iha ihb | mapB _ a b iha ihb | tget a b iha ihb
-  | letE a b iha ihb =>
-    cases hq : qFree tbl₁ _ with
-    | true =>
-      have hq' : qFree tbl₂ (inlOpsE (O₂ := O₂) _) = true := (qFree_inlOpsE tbl₁ tbl₂ hEq _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq,
-        TightAdviceCore.tightExprLen_inlOpsE]
-    | false =>
-      have hq' : qFree tbl₂ (inlOpsE (O₂ := O₂) _) = false := (qFree_inlOpsE tbl₁ tbl₂ hEq _).trans hq
-      dsimp only [inlOpsE] at hq' ⊢; dsimp only [liftExprLen]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte, iha, ihb]
-  | ite a b c iha ihb ihc | caseOpt a b c iha ihb ihc | caseSum a b c iha ihb ihc
-  | foldrB _ a b c iha ihb ihc | tset a b c iha ihb ihc =>
-    cases hq : qFree tbl₁ _ with
-    | true =>
-      have hq' : qFree tbl₂ (inlOpsE (O₂ := O₂) _) = true := (qFree_inlOpsE tbl₁ tbl₂ hEq _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq,
-        TightAdviceCore.tightExprLen_inlOpsE]
-    | false =>
-      have hq' : qFree tbl₂ (inlOpsE (O₂ := O₂) _) = false := (qFree_inlOpsE tbl₁ tbl₂ hEq _).trans hq
-      dsimp only [inlOpsE] at hq' ⊢; dsimp only [liftExprLen]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte, iha, ihb, ihc]
+        simp only [h₁', h₂', Bool.false_eq_true, ↓reduceDIte]; exact congrArg (fun x => x + _ + 12) iha
+  | _ =>
+    conv_lhs => unfold liftExprLen
+    conv_rhs => unfold liftExprLen
+    rw [qFree_inlOpsE tbl₁ tbl₂ hEq]
+    split_ifs
+    · exact TightAdviceCore.tightExprLen_inlOpsE _ _
+    · dsimp only [inlOpsE]; simp only [*]
 
 theorem liftCompLen_inlOpsC {S : Sig} {O₁ O₂ : Ops S} {ι ι' : Type} {T : OracleSpec ι}
     {T' : OracleSpec ι'} (I : Iface S T) (E : TEmbed T T')
@@ -1373,56 +571,15 @@ theorem liftCompLen_inlOpsC {S : Sig} {O₁ O₂ : Ops S} {ι ι' : Type} {T : O
     (hqR : ∀ g, qL₂ (.inr g) = qL₁ (.inr g)) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O₁ I Γ t),
       liftCompLen I E tbl₂ stbl opL sL qL₂ (inlOpsC (O₂ := O₂) c) =
-        liftCompLen I E tbl₁ stbl (fun o => opL (.inl o)) sL qL₁ c
-  | _, _, .ret e =>
-      liftExprLen_inlOpsE tbl₁ tbl₂ hEq opL (fun g => qL₁ (.inl g)) (fun g => qL₂ (.inl g)) hqOp e
-  | _, _, .bind c k => by
-      dsimp only [inlOpsC, liftCompLen]
-      rw [liftCompLen_inlOpsC I E tbl₁ tbl₂ stbl hEq opL sL qL₁ qL₂ hqOp hqR c,
-        liftCompLen_inlOpsC I E tbl₁ tbl₂ stbl hEq opL sL qL₁ qL₂ hqOp hqR k]
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      dsimp only [inlOpsC, liftCompLen]
-      simp only [
-        liftExprLen_inlOpsE tbl₁ tbl₂ hEq opL (fun g => qL₁ (.inl g)) (fun g => qL₂ (.inl g)) hqOp b,
-        qFree_inlOpsE tbl₁ tbl₂ hEq b,
-        liftCompLen_inlOpsC I E tbl₁ tbl₂ stbl hEq opL sL qL₁ qL₂ hqOp hqR c,
-        liftCompLen_inlOpsC I E tbl₁ tbl₂ stbl hEq opL sL qL₁ qL₂ hqOp hqR d]
-  | _, _, .sample s e => by
-      dsimp only [inlOpsC, liftCompLen]
-      simp only [
-        liftExprLen_inlOpsE tbl₁ tbl₂ hEq opL (fun g => qL₁ (.inl g)) (fun g => qL₂ (.inl g)) hqOp e,
-        qFree_inlOpsE tbl₁ tbl₂ hEq e]
-      by_cases hst : (stbl s).isSome = true
-      · simp only [hst, ↓reduceDIte, hqR]
-      · have hns : (stbl s).isSome = false := Bool.eq_false_iff.mpr hst
-        simp only [hns, Bool.false_eq_true, ↓reduceDIte]
-  | _, _, .query g e => by
-      dsimp only [inlOpsC, liftCompLen]
-      simp only [
-        liftExprLen_inlOpsE tbl₁ tbl₂ hEq opL (fun g => qL₁ (.inl g)) (fun g => qL₂ (.inl g)) hqOp e,
-        qFree_inlOpsE tbl₁ tbl₂ hEq e, hqR]
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [inlOpsC, liftCompLen]
-      simp only [
-        liftExprLen_inlOpsE tbl₁ tbl₂ hEq opL (fun g => qL₁ (.inl g)) (fun g => qL₂ (.inl g)) hqOp e,
-        qFree_inlOpsE tbl₁ tbl₂ hEq e,
-        liftCompLen_inlOpsC I E tbl₁ tbl₂ stbl hEq opL sL qL₁ qL₂ hqOp hqR b]
-  | _, _, .consumeFirstM _ l p mk => by
-      dsimp only [inlOpsC, liftCompLen]
-      simp only [
-        liftExprLen_inlOpsE tbl₁ tbl₂ hEq opL (fun g => qL₁ (.inl g)) (fun g => qL₂ (.inl g)) hqOp l,
-        qFree_inlOpsE tbl₁ tbl₂ hEq l,
-        liftExprLen_inlOpsE tbl₁ tbl₂ hEq opL (fun g => qL₁ (.inl g)) (fun g => qL₂ (.inl g)) hqOp mk,
-        qFree_inlOpsE tbl₁ tbl₂ hEq mk,
-        liftCompLen_inlOpsC I E tbl₁ tbl₂ stbl hEq opL sL qL₁ qL₂ hqOp hqR p]
-  | _, _, .foldM _ l z f => by
-      dsimp only [inlOpsC, liftCompLen]
-      simp only [
-        liftExprLen_inlOpsE tbl₁ tbl₂ hEq opL (fun g => qL₁ (.inl g)) (fun g => qL₂ (.inl g)) hqOp l,
-        qFree_inlOpsE tbl₁ tbl₂ hEq l,
-        liftExprLen_inlOpsE tbl₁ tbl₂ hEq opL (fun g => qL₁ (.inl g)) (fun g => qL₂ (.inl g)) hqOp z,
-        qFree_inlOpsE tbl₁ tbl₂ hEq z,
-        liftCompLen_inlOpsC I E tbl₁ tbl₂ stbl hEq opL sL qL₁ qL₂ hqOp hqR f]
+        liftCompLen I E tbl₁ stbl (fun o => opL (.inl o)) sL qL₁ c := by
+  intro _ _ c
+  induction c with
+  | sample _ _ | query _ _ =>
+    simp only [inlOpsC, liftCompLen, liftExprLen_inlOpsE tbl₁ tbl₂ hEq opL (fun g => qL₁ (.inl g))
+      (fun g => qL₂ (.inl g)) hqOp, qFree_inlOpsE tbl₁ tbl₂ hEq, hqR]
+  | _ =>
+    simp only [inlOpsC, liftCompLen, liftExprLen_inlOpsE tbl₁ tbl₂ hEq opL (fun g => qL₁ (.inl g))
+      (fun g => qL₂ (.inl g)) hqOp, qFree_inlOpsE tbl₁ tbl₂ hEq, *]
 
 theorem liftCompLen_dropSamplePtC {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
     {O : Ops (atomicSig ℓ Pt)} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
@@ -1438,56 +595,27 @@ theorem liftCompLen_dropSamplePtC {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
       (c : Comp O (withAtomicSmp J) Γ t) (h : noSamp isSamplePt c = true),
       liftCompLen (withBaseSmp J) E tbl stblB opL sL qLB (dropSamplePtC c h) =
-        liftCompLen (withAtomicSmp J) E tbl stblA opL sL qLA c
-  | _, _, .ret e, _ => by
-      dsimp only [dropSamplePtC, liftCompLen]
-      have hfn : (fun g => qLB (.inl g)) = (fun g => qLA (.inl g)) := funext hqOp
-      rw [hfn]
-  | _, _, .bind c k, h => by
-      dsimp only [dropSamplePtC, liftCompLen]
-      rw [liftCompLen_dropSamplePtC J E tbl stblA stblB hStA hStB opL sL qLA qLB hqOp hqJ c _,
-        liftCompLen_dropSamplePtC J E tbl stblA stblB hStA hStB opL sL qLA qLB hqOp hqJ k _]
-  | _, _, .ite b c d, h | _, _, .caseOpt b c d, h | _, _, .caseSum b c d, h => by
-      dsimp only [dropSamplePtC, liftCompLen]
-      have hfn : (fun g => qLB (.inl g)) = (fun g => qLA (.inl g)) := funext hqOp
-      rw [hfn,
-        liftCompLen_dropSamplePtC J E tbl stblA stblB hStA hStB opL sL qLA qLB hqOp hqJ c _,
-        liftCompLen_dropSamplePtC J E tbl stblA stblB hStA hStB opL sL qLA qLB hqOp hqJ d _]
-  | _, _, .sample s e, h => by
-      have hfn : (fun g => qLB (.inl g)) = (fun g => qLA (.inl g)) := funext hqOp
-      have hA := hStA s h
-      rcases s with _ | _ | (_ | _ | _ | _)
-      · dsimp only [dropSamplePtC, dropSamplePtSamp, liftCompLen]
-        simp only [hA, hStB, Bool.false_eq_true, ↓reduceDIte, hfn]
-      · dsimp only [dropSamplePtC, dropSamplePtSamp, liftCompLen]
-        simp only [hA, hStB, Bool.false_eq_true, ↓reduceDIte, hfn]
-      · dsimp only [dropSamplePtC, dropSamplePtSamp, liftCompLen]
-        simp only [hA, hStB, Bool.false_eq_true, ↓reduceDIte, hfn]
-      · dsimp only [dropSamplePtC, dropSamplePtSamp, liftCompLen]
-        simp only [hA, hStB, Bool.false_eq_true, ↓reduceDIte, hfn]
-      · dsimp only [dropSamplePtC, dropSamplePtSamp, liftCompLen]
-        simp only [hA, hStB, Bool.false_eq_true, ↓reduceDIte, hfn]
-      · exact nomatch h
-  | _, _, .query g e, _ => by
-      dsimp only [dropSamplePtC, liftCompLen]
-      have hfn : (fun g' => qLB (.inl g')) = (fun g' => qLA (.inl g')) := funext hqOp
-      rw [hfn, hqJ g]
-  | _, _, .iter _ e b, h | _, _, .findM _ e b, h | _, _, .anyM _ e b, h
-  | _, _, .mapM _ e b, h => by
-      dsimp only [dropSamplePtC, liftCompLen]
-      have hfn : (fun g => qLB (.inl g)) = (fun g => qLA (.inl g)) := funext hqOp
-      have ih := liftCompLen_dropSamplePtC J E tbl stblA stblB hStA hStB opL sL qLA qLB hqOp hqJ b h
-      rw [ih, hfn]
-  | _, _, .consumeFirstM _ l p mk, h => by
-      dsimp only [dropSamplePtC, liftCompLen]
-      have hfn : (fun g => qLB (.inl g)) = (fun g => qLA (.inl g)) := funext hqOp
-      have ih := liftCompLen_dropSamplePtC J E tbl stblA stblB hStA hStB opL sL qLA qLB hqOp hqJ p h
-      rw [ih, hfn]
-  | _, _, .foldM _ l z f, h => by
-      dsimp only [dropSamplePtC, liftCompLen]
-      have hfn : (fun g => qLB (.inl g)) = (fun g => qLA (.inl g)) := funext hqOp
-      have ih := liftCompLen_dropSamplePtC J E tbl stblA stblB hStA hStB opL sL qLA qLB hqOp hqJ f h
-      rw [ih, hfn]
+        liftCompLen (withAtomicSmp J) E tbl stblA opL sL qLA c := by
+  intro _ _ c h
+  have hfn : (fun g => qLB (.inl g)) = (fun g => qLA (.inl g)) := funext hqOp
+  induction c with
+  | ret _ | query _ _ =>
+    dsimp only [dropSamplePtC, liftCompLen]; simp only [hfn, hqJ]
+  | sample s e =>
+    have hA := hStA s h
+    rcases s with _ | _ | (_ | _ | _ | _)
+    · dsimp only [dropSamplePtC, dropSamplePtSamp, liftCompLen]; simp only [hA, hStB, Bool.false_eq_true, ↓reduceDIte, hfn]
+    · dsimp only [dropSamplePtC, dropSamplePtSamp, liftCompLen]; simp only [hA, hStB, Bool.false_eq_true, ↓reduceDIte, hfn]
+    · dsimp only [dropSamplePtC, dropSamplePtSamp, liftCompLen]; simp only [hA, hStB, Bool.false_eq_true, ↓reduceDIte, hfn]
+    · dsimp only [dropSamplePtC, dropSamplePtSamp, liftCompLen]; simp only [hA, hStB, Bool.false_eq_true, ↓reduceDIte, hfn]
+    · dsimp only [dropSamplePtC, dropSamplePtSamp, liftCompLen]; simp only [hA, hStB, Bool.false_eq_true, ↓reduceDIte, hfn]
+    · exact nomatch h
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
+    dsimp only [dropSamplePtC, liftCompLen]; simp only [hfn, ih1 h1, ih2 h2]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+    dsimp only [dropSamplePtC, liftCompLen]; simp only [hfn, ih h]
 
 theorem liftCompLen_inlR {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι}
     {T' : OracleSpec ι'} (I : Iface S T) (E : TEmbed T T') (tbl : OpQTbl O T')
@@ -1571,118 +699,34 @@ section SubstQuery
 
 @[simp] theorem exprVarCount_renameM {S : Sig} {O : Ops S} :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ρ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (e : Expr O Γ t),
-      exprVarCount (Expr.renameM ρ e) = exprVarCount e
-  | _, _, _, _, .var _ | _, _, _, _, .unit | _, _, _, _, .bool _ | _, _, _, _, .nat _
-  | _, _, _, _, .none | _, _, _, _, .nil => rfl
-  | _, _, _, ρ, .op _ a | _, _, _, ρ, .mulK _ a | _, _, _, ρ, .divK _ a | _, _, _, ρ, .modK _ a
-  | _, _, _, ρ, .not a | _, _, _, ρ, .fst a | _, _, _, ρ, .snd a | _, _, _, ρ, .inl a
-  | _, _, _, ρ, .inr a | _, _, _, ρ, .some a | _, _, _, ρ, .len a | _, _, _, ρ, .tconst a =>
-      exprVarCount_renameM ρ a
-  | _, _, _, ρ, .add a b | _, _, _, ρ, .sub a b | _, _, _, ρ, .lt a b | _, _, _, ρ, .eqN a b
-  | _, _, _, ρ, .and a b | _, _, _, ρ, .pair a b | _, _, _, ρ, .cons a b | _, _, _, ρ, .take a b
-  | _, _, _, ρ, .appendL _ a b | _, _, _, ρ, .tget a b => by
-      dsimp only [Expr.renameM, exprVarCount]; rw [exprVarCount_renameM ρ a, exprVarCount_renameM ρ b]
-  | _, _, _, ρ, .letE a b | _, _, _, ρ, .findB _ a b | _, _, _, ρ, .anyB _ a b
-  | _, _, _, ρ, .mapB _ a b => by
-      dsimp only [Expr.renameM, exprVarCount]; rw [exprVarCount_renameM ρ a, exprVarCount_renameM _ b]
-  | _, _, _, ρ, .ite a b c | _, _, _, ρ, .tset a b c => by
-      dsimp only [Expr.renameM, exprVarCount]
-      rw [exprVarCount_renameM ρ a, exprVarCount_renameM ρ b, exprVarCount_renameM ρ c]
-  | _, _, _, ρ, .caseOpt a b c => by
-      dsimp only [Expr.renameM, exprVarCount]
-      rw [exprVarCount_renameM ρ a, exprVarCount_renameM ρ b, exprVarCount_renameM _ c]
-  | _, _, _, ρ, .caseSum a b c | _, _, _, ρ, .foldrB _ a b c => by
-      dsimp only [Expr.renameM, exprVarCount]
-      rw [exprVarCount_renameM ρ a, exprVarCount_renameM _ b, exprVarCount_renameM _ c]
+      exprVarCount (Expr.renameM ρ e) = exprVarCount e := by
+  intro _ Δ _ ρ e; induction e generalizing Δ <;> simp only [Expr.renameM, exprVarCount, *]
 
 @[simp] theorem compVarCount_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ρ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t),
-      compVarCount (Comp.renameM ρ c) = compVarCount c
-  | _, _, _, ρ, .ret e | _, _, _, ρ, .sample _ e | _, _, _, ρ, .query _ e => exprVarCount_renameM ρ e
-  | _, _, _, ρ, .bind c k => by
-      dsimp only [Comp.renameM, compVarCount]; rw [compVarCount_renameM ρ c, compVarCount_renameM _ k]
-  | _, _, _, ρ, .ite b c d => by
-      dsimp only [Comp.renameM, compVarCount]
-      rw [exprVarCount_renameM, compVarCount_renameM ρ c, compVarCount_renameM ρ d]
-  | _, _, _, ρ, .caseOpt b c d => by
-      dsimp only [Comp.renameM, compVarCount]
-      rw [exprVarCount_renameM, compVarCount_renameM ρ c, compVarCount_renameM _ d]
-  | _, _, _, ρ, .caseSum b c d => by
-      dsimp only [Comp.renameM, compVarCount]
-      rw [exprVarCount_renameM, compVarCount_renameM _ c, compVarCount_renameM _ d]
-  | _, _, _, ρ, .iter _ e b | _, _, _, ρ, .findM _ e b | _, _, _, ρ, .anyM _ e b
-  | _, _, _, ρ, .mapM _ e b => by
-      dsimp only [Comp.renameM, compVarCount]; rw [exprVarCount_renameM, compVarCount_renameM _ b]
-  | _, _, _, ρ, .consumeFirstM _ l p mk => by
-      dsimp only [Comp.renameM, compVarCount]
-      rw [exprVarCount_renameM, exprVarCount_renameM, compVarCount_renameM _ p]
-  | _, _, _, ρ, .foldM _ l z f => by
-      dsimp only [Comp.renameM, compVarCount]
-      rw [exprVarCount_renameM, exprVarCount_renameM, compVarCount_renameM _ f]
+      compVarCount (Comp.renameM ρ c) = compVarCount c := by
+  intro _ Δ _ ρ c; induction c generalizing Δ <;> simp only [Comp.renameM, compVarCount, exprVarCount_renameM, *]
 
 @[simp] theorem compCtrlNodes_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ρ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t),
-      compCtrlNodes (Comp.renameM ρ c) = compCtrlNodes c
-  | _, _, _, _, .ret _ | _, _, _, _, .sample _ _ | _, _, _, _, .query _ _ => rfl
-  | _, _, _, ρ, .bind c k => by
-      dsimp only [Comp.renameM, compCtrlNodes]
-      rw [compCtrlNodes_renameM ρ c, compCtrlNodes_renameM _ k]
-  | _, _, _, ρ, .ite _ c d => by
-      dsimp only [Comp.renameM, compCtrlNodes]
-      rw [compCtrlNodes_renameM ρ c, compCtrlNodes_renameM ρ d]
-  | _, _, _, ρ, .caseOpt _ c d => by
-      dsimp only [Comp.renameM, compCtrlNodes]
-      rw [compCtrlNodes_renameM ρ c, compCtrlNodes_renameM _ d]
-  | _, _, _, ρ, .caseSum _ c d => by
-      dsimp only [Comp.renameM, compCtrlNodes]
-      rw [compCtrlNodes_renameM _ c, compCtrlNodes_renameM _ d]
-  | _, _, _, ρ, .iter _ _ b | _, _, _, ρ, .findM _ _ b | _, _, _, ρ, .anyM _ _ b
-  | _, _, _, ρ, .mapM _ _ b | _, _, _, ρ, .consumeFirstM _ _ b _ | _, _, _, ρ, .foldM _ _ _ b => by
-      dsimp only [Comp.renameM, compCtrlNodes]; rw [compCtrlNodes_renameM _ b]
+      compCtrlNodes (Comp.renameM ρ c) = compCtrlNodes c := by
+  intro _ Δ _ ρ c; induction c generalizing Δ <;> simp only [Comp.renameM, compCtrlNodes, *]
 
 @[simp] theorem compQWeight_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (w : I.Tag → ℕ) :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ρ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t),
-      compQWeight w (Comp.renameM ρ c) = compQWeight w c
-  | _, _, _, _, .ret _ | _, _, _, _, .sample _ _ | _, _, _, _, .query _ _ => rfl
-  | _, _, _, ρ, .bind c k => by
-      dsimp only [Comp.renameM, compQWeight]; rw [compQWeight_renameM w ρ c, compQWeight_renameM w _ k]
-  | _, _, _, ρ, .ite _ c d => by
-      dsimp only [Comp.renameM, compQWeight]; rw [compQWeight_renameM w ρ c, compQWeight_renameM w ρ d]
-  | _, _, _, ρ, .caseOpt _ c d => by
-      dsimp only [Comp.renameM, compQWeight]; rw [compQWeight_renameM w ρ c, compQWeight_renameM w _ d]
-  | _, _, _, ρ, .caseSum _ c d => by
-      dsimp only [Comp.renameM, compQWeight]; rw [compQWeight_renameM w _ c, compQWeight_renameM w _ d]
-  | _, _, _, ρ, .iter _ _ b | _, _, _, ρ, .findM _ _ b | _, _, _, ρ, .anyM _ _ b
-  | _, _, _, ρ, .mapM _ _ b | _, _, _, ρ, .consumeFirstM _ _ b _ | _, _, _, ρ, .foldM _ _ _ b => by
-      dsimp only [Comp.renameM, compQWeight]; rw [compQWeight_renameM w _ b]
+      compQWeight w (Comp.renameM ρ c) = compQWeight w c := by
+  intro _ Δ _ ρ c; induction c generalizing Δ <;> simp only [Comp.renameM, compQWeight, *]
 
 theorem exprVarCount_compilePureAuxExpr {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
     (M : PureAuxBundle S₁ S₂ O₁ O₂ I₁ I₂ auxT) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
       exprVarCount (compilePureAuxExpr M e) =
-        exprVarCount e + exprOpW (fun o => exprVarCount (M.opMacro o)) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op o a => by
-      dsimp only [compilePureAuxExpr, exprVarCount, exprOpW, callPureMacroAux]
-      rw [exprVarCount_renameM, exprVarCount_compilePureAuxExpr M a]; omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => exprVarCount_compilePureAuxExpr M a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [compilePureAuxExpr, exprVarCount, exprOpW]
-      rw [exprVarCount_compilePureAuxExpr M a, exprVarCount_compilePureAuxExpr M b]; omega
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [compilePureAuxExpr, exprVarCount, exprOpW]
-      rw [exprVarCount_compilePureAuxExpr M a, exprVarCount_compilePureAuxExpr M b,
-        exprVarCount_compilePureAuxExpr M c]; omega
+        exprVarCount e + exprOpW (fun o => exprVarCount (M.opMacro o)) e := by
+  intro _ _ e; induction e <;> simp only [compilePureAuxExpr, exprVarCount, exprOpW, callPureMacroAux, exprVarCount_renameM, *] <;> omega
 
 theorem compVarCount_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -1691,34 +735,10 @@ theorem compVarCount_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O�
       compVarCount (compilePureAuxComp M c) =
         compVarCount c + compOpW (fun o => exprVarCount (M.opMacro o)) c +
           compSQWeight (fun s => compVarCount (M.sampMacro s))
-            (fun g => compVarCount (M.queryMacro g)) c
-  | _, _, .ret e => by
-      dsimp only [compilePureAuxComp, compVarCount, compOpW, compSQWeight]
-      rw [exprVarCount_compilePureAuxExpr]; omega
-  | _, _, .sample s e => by
-      dsimp only [compilePureAuxComp, compVarCount, compOpW, compSQWeight, callMacroAux]
-      rw [compVarCount_renameM, exprVarCount_compilePureAuxExpr]
-  | _, _, .query g e => by
-      dsimp only [compilePureAuxComp, compVarCount, compOpW, compSQWeight, callMacroAux]
-      rw [compVarCount_renameM, exprVarCount_compilePureAuxExpr]
-  | _, _, .bind c k => by
-      dsimp only [compilePureAuxComp, compVarCount, compOpW, compSQWeight]
-      rw [compVarCount_compilePureAuxComp M c, compVarCount_compilePureAuxComp M k]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      dsimp only [compilePureAuxComp, compVarCount, compOpW, compSQWeight]
-      rw [exprVarCount_compilePureAuxExpr, compVarCount_compilePureAuxComp M c,
-        compVarCount_compilePureAuxComp M d]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [compilePureAuxComp, compVarCount, compOpW, compSQWeight]
-      rw [exprVarCount_compilePureAuxExpr, compVarCount_compilePureAuxComp M b]; omega
-  | _, _, .consumeFirstM _ l p mk => by
-      dsimp only [compilePureAuxComp, compVarCount, compOpW, compSQWeight]
-      rw [exprVarCount_compilePureAuxExpr, compVarCount_compilePureAuxComp M p,
-        exprVarCount_compilePureAuxExpr]; omega
-  | _, _, .foldM _ l z f => by
-      dsimp only [compilePureAuxComp, compVarCount, compOpW, compSQWeight]
-      rw [exprVarCount_compilePureAuxExpr, exprVarCount_compilePureAuxExpr,
-        compVarCount_compilePureAuxComp M f]; omega
+            (fun g => compVarCount (M.queryMacro g)) c := by
+  intro _ _ c
+  induction c <;> simp only [compilePureAuxComp, compVarCount, compOpW, compSQWeight, callMacroAux,
+    compVarCount_renameM, exprVarCount_compilePureAuxExpr, *] <;> omega
 
 theorem compCtrlNodes_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -1727,24 +747,10 @@ theorem compCtrlNodes_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O�
       compCtrlNodes (compilePureAuxComp M c) =
         compCtrlNodes c +
           compSQWeight (fun s => compCtrlNodes (M.sampMacro s) + 1)
-            (fun g => compCtrlNodes (M.queryMacro g) + 1) c
-  | _, _, .ret _ => rfl
-  | _, _, .sample s _ => by
-      dsimp only [compilePureAuxComp, compCtrlNodes, compSQWeight, callMacroAux]
-      rw [compCtrlNodes_renameM]; omega
-  | _, _, .query g _ => by
-      dsimp only [compilePureAuxComp, compCtrlNodes, compSQWeight, callMacroAux]
-      rw [compCtrlNodes_renameM]; omega
-  | _, _, .bind c k => by
-      dsimp only [compilePureAuxComp, compCtrlNodes, compSQWeight]
-      rw [compCtrlNodes_compilePureAuxComp M c, compCtrlNodes_compilePureAuxComp M k]; omega
-  | _, _, .ite _ c d | _, _, .caseOpt _ c d | _, _, .caseSum _ c d => by
-      dsimp only [compilePureAuxComp, compCtrlNodes, compSQWeight]
-      rw [compCtrlNodes_compilePureAuxComp M c, compCtrlNodes_compilePureAuxComp M d]; omega
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      dsimp only [compilePureAuxComp, compCtrlNodes, compSQWeight]
-      rw [compCtrlNodes_compilePureAuxComp M b]; omega
+            (fun g => compCtrlNodes (M.queryMacro g) + 1) c := by
+  intro _ _ c
+  induction c <;> simp only [compilePureAuxComp, compCtrlNodes, compSQWeight, callMacroAux,
+    compCtrlNodes_renameM, *] <;> omega
 
 theorem compQWeight_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -1752,24 +758,10 @@ theorem compQWeight_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t),
       compQWeight w (compilePureAuxComp M c) =
         compSQWeight (fun s => compQWeight w (M.sampMacro s))
-          (fun g => compQWeight w (M.queryMacro g)) c
-  | _, _, .ret _ => rfl
-  | _, _, .sample s _ => by
-      dsimp only [compilePureAuxComp, compQWeight, compSQWeight, callMacroAux]
-      rw [compQWeight_renameM]; omega
-  | _, _, .query g _ => by
-      dsimp only [compilePureAuxComp, compQWeight, compSQWeight, callMacroAux]
-      rw [compQWeight_renameM]; omega
-  | _, _, .bind c k => by
-      dsimp only [compilePureAuxComp, compQWeight, compSQWeight]
-      rw [compQWeight_compilePureAuxComp M w c, compQWeight_compilePureAuxComp M w k]
-  | _, _, .ite _ c d | _, _, .caseOpt _ c d | _, _, .caseSum _ c d => by
-      dsimp only [compilePureAuxComp, compQWeight, compSQWeight]
-      rw [compQWeight_compilePureAuxComp M w c, compQWeight_compilePureAuxComp M w d]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      dsimp only [compilePureAuxComp, compQWeight, compSQWeight]
-      rw [compQWeight_compilePureAuxComp M w b]
+          (fun g => compQWeight w (M.queryMacro g)) c := by
+  intro _ _ c
+  induction c <;> simp only [compilePureAuxComp, compQWeight, compSQWeight, callMacroAux,
+    compQWeight_renameM, *] <;> omega
 
 /-- An environment map for `substExpr` maps every variable to a small pure (`qFree`, `len ≤ 15`,
 zero-op, zero-lit) expression. Preserved by all 6 `liftEnv*` combinators. -/
@@ -1864,87 +856,56 @@ theorem qFree_substExpr {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
     (tbl : OpQTbl O T') {opL opW : O.Op → ℕ} :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} {envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u},
       SmallEnvMap tbl opL opW envMap → (e : Expr O Γ t) →
-      qFree tbl (substExpr envMap e) = qFree tbl e
-  | _, _, _, _, h, .var v => (h v).1
-  | _, _, _, _, _, .unit | _, _, _, _, _, .bool _ | _, _, _, _, _, .nat _
-  | _, _, _, _, _, .none | _, _, _, _, _, .nil => rfl
-  | _, _, _, _, h, .op _ a => by dsimp only [substExpr, qFree]; rw [qFree_substExpr tbl h a]
-  | _, _, _, _, h, .mulK _ a | _, _, _, _, h, .divK _ a | _, _, _, _, h, .modK _ a
-  | _, _, _, _, h, .not a | _, _, _, _, h, .fst a | _, _, _, _, h, .snd a | _, _, _, _, h, .inl a
-  | _, _, _, _, h, .inr a | _, _, _, _, h, .some a | _, _, _, _, h, .len a
-  | _, _, _, _, h, .tconst a => qFree_substExpr tbl h a
-  | _, _, _, _, h, .add a b | _, _, _, _, h, .sub a b | _, _, _, _, h, .lt a b
-  | _, _, _, _, h, .eqN a b | _, _, _, _, h, .and a b | _, _, _, _, h, .pair a b
-  | _, _, _, _, h, .cons a b | _, _, _, _, h, .take a b | _, _, _, _, h, .appendL _ a b
-  | _, _, _, _, h, .tget a b => by
-      dsimp only [substExpr, qFree]; rw [qFree_substExpr tbl h a, qFree_substExpr tbl h b]
-  | _, _, _, _, h, .letE a b | _, _, _, _, h, .findB _ a b | _, _, _, _, h, .anyB _ a b
-  | _, _, _, _, h, .mapB _ a b => by
-      dsimp only [substExpr, qFree]
-      rw [qFree_substExpr tbl h a, qFree_substExpr tbl (smallEnvMap_liftEnv1 h) b]
-  | _, _, _, _, h, .ite a b c | _, _, _, _, h, .tset a b c => by
-      dsimp only [substExpr, qFree]
-      rw [qFree_substExpr tbl h a, qFree_substExpr tbl h b, qFree_substExpr tbl h c]
-  | _, _, _, _, h, .caseOpt a b c => by
-      dsimp only [substExpr, qFree]
-      rw [qFree_substExpr tbl h a, qFree_substExpr tbl h b,
-        qFree_substExpr tbl (smallEnvMap_liftEnv1 h) c]
-  | _, _, _, _, h, .caseSum a b c => by
-      dsimp only [substExpr, qFree]
-      rw [qFree_substExpr tbl h a, qFree_substExpr tbl (smallEnvMap_liftEnv1 h) b,
-        qFree_substExpr tbl (smallEnvMap_liftEnv1 h) c]
-  | _, _, _, _, h, .foldrB _ a b c => by
-      dsimp only [substExpr, qFree]
-      rw [qFree_substExpr tbl h a, qFree_substExpr tbl h b,
-        qFree_substExpr tbl (smallEnvMap_liftEnv2 h) c]
+      qFree tbl (substExpr envMap e) = qFree tbl e := by
+  intro _ Δ _ envMap h e
+  induction e generalizing Δ with
+  | var v => exact (h v).1
+  | unit | bool _ | nat _ | none | nil => rfl
+  | op _ _ iha | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
+  | inl _ iha | inr _ iha | some _ iha | len _ iha | tconst _ iha =>
+    dsimp only [substExpr, qFree]; rw [iha h]
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
+    dsimp only [substExpr, qFree]; rw [iha h, ihb h]
+  | letE _ _ iha ihb | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb =>
+    dsimp only [substExpr, qFree]; rw [iha h, ihb (smallEnvMap_liftEnv1 h)]
+  | ite _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
+    dsimp only [substExpr, qFree]; rw [iha h, ihb h, ihc h]
+  | caseOpt _ _ _ iha ihb ihc =>
+    dsimp only [substExpr, qFree]; rw [iha h, ihb h, ihc (smallEnvMap_liftEnv1 h)]
+  | caseSum _ _ _ iha ihb ihc =>
+    dsimp only [substExpr, qFree]; rw [iha h, ihb (smallEnvMap_liftEnv1 h), ihc (smallEnvMap_liftEnv1 h)]
+  | foldrB _ _ _ _ iha ihb ihc =>
+    dsimp only [substExpr, qFree]; rw [iha h, ihb h, ihc (smallEnvMap_liftEnv2 h)]
 
 theorem tightExprLen_substExpr_le {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
     (tbl : OpQTbl O T') (opL opW : O.Op → ℕ) :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} {envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u},
       SmallEnvMap tbl opL opW envMap → (e : Expr O Γ t) →
-      tightExprLen opL (substExpr envMap e) ≤ tightExprLen opL e + 9 * exprVarCount e
-  | _, _, _, _, h, .var v => by
-      have := (h v).2.1; dsimp only [substExpr, tightExprLen, exprVarCount]; omega
-  | _, _, _, _, _, .unit | _, _, _, _, _, .bool _ | _, _, _, _, _, .nat _
-  | _, _, _, _, _, .none | _, _, _, _, _, .nil => le_rfl
-  | _, _, _, _, h, .op _ a | _, _, _, _, h, .mulK _ a | _, _, _, _, h, .divK _ a
-  | _, _, _, _, h, .modK _ a | _, _, _, _, h, .not a | _, _, _, _, h, .fst a
-  | _, _, _, _, h, .snd a | _, _, _, _, h, .inl a | _, _, _, _, h, .inr a
-  | _, _, _, _, h, .some a | _, _, _, _, h, .len a | _, _, _, _, h, .tconst a => by
-      have := tightExprLen_substExpr_le tbl opL opW h a
-      dsimp only [substExpr, tightExprLen, exprVarCount]; omega
-  | _, _, _, _, h, .add a b | _, _, _, _, h, .sub a b | _, _, _, _, h, .lt a b
-  | _, _, _, _, h, .eqN a b | _, _, _, _, h, .and a b | _, _, _, _, h, .pair a b
-  | _, _, _, _, h, .cons a b | _, _, _, _, h, .take a b | _, _, _, _, h, .appendL _ a b
-  | _, _, _, _, h, .tget a b => by
-      have := tightExprLen_substExpr_le tbl opL opW h a
-      have := tightExprLen_substExpr_le tbl opL opW h b
-      dsimp only [substExpr, tightExprLen, exprVarCount]; omega
-  | _, _, _, _, h, .letE a b | _, _, _, _, h, .findB _ a b | _, _, _, _, h, .anyB _ a b
-  | _, _, _, _, h, .mapB _ a b => by
-      have := tightExprLen_substExpr_le tbl opL opW h a
-      have := tightExprLen_substExpr_le tbl opL opW (smallEnvMap_liftEnv1 h) b
-      dsimp only [substExpr, tightExprLen, exprVarCount]; omega
-  | _, _, _, _, h, .ite a b c | _, _, _, _, h, .tset a b c => by
-      have := tightExprLen_substExpr_le tbl opL opW h a
-      have := tightExprLen_substExpr_le tbl opL opW h b
-      have := tightExprLen_substExpr_le tbl opL opW h c
-      dsimp only [substExpr, tightExprLen, exprVarCount]; omega
-  | _, _, _, _, h, .caseOpt a b c => by
-      have := tightExprLen_substExpr_le tbl opL opW h a
-      have := tightExprLen_substExpr_le tbl opL opW h b
-      have := tightExprLen_substExpr_le tbl opL opW (smallEnvMap_liftEnv1 h) c
-      dsimp only [substExpr, tightExprLen, exprVarCount]; omega
-  | _, _, _, _, h, .caseSum a b c => by
-      have := tightExprLen_substExpr_le tbl opL opW h a
-      have := tightExprLen_substExpr_le tbl opL opW (smallEnvMap_liftEnv1 h) b
-      have := tightExprLen_substExpr_le tbl opL opW (smallEnvMap_liftEnv1 h) c
-      dsimp only [substExpr, tightExprLen, exprVarCount]; omega
-  | _, _, _, _, h, .foldrB _ a b c => by
-      have := tightExprLen_substExpr_le tbl opL opW h a
-      have := tightExprLen_substExpr_le tbl opL opW h b
-      have := tightExprLen_substExpr_le tbl opL opW (smallEnvMap_liftEnv2 h) c
-      dsimp only [substExpr, tightExprLen, exprVarCount]; omega
+      tightExprLen opL (substExpr envMap e) ≤ tightExprLen opL e + 9 * exprVarCount e := by
+  intro _ Δ _ envMap h e
+  induction e generalizing Δ with
+  | var v => have := (h v).2.1; dsimp only [substExpr, tightExprLen, exprVarCount]; omega
+  | unit | bool _ | nat _ | none | nil => exact Nat.le_add_right _ _
+  | op _ _ iha | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
+  | inl _ iha | inr _ iha | some _ iha | len _ iha | tconst _ iha =>
+    have := iha h; dsimp only [substExpr, tightExprLen, exprVarCount]; omega
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
+    have := iha h; have := ihb h; dsimp only [substExpr, tightExprLen, exprVarCount]; omega
+  | letE _ _ iha ihb | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb =>
+    have := iha h; have := ihb (smallEnvMap_liftEnv1 h); dsimp only [substExpr, tightExprLen, exprVarCount]; omega
+  | ite _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
+    have := iha h; have := ihb h; have := ihc h; dsimp only [substExpr, tightExprLen, exprVarCount]; omega
+  | caseOpt _ _ _ iha ihb ihc =>
+    have := iha h; have := ihb h; have := ihc (smallEnvMap_liftEnv1 h)
+    dsimp only [substExpr, tightExprLen, exprVarCount]; omega
+  | caseSum _ _ _ iha ihb ihc =>
+    have := iha h; have := ihb (smallEnvMap_liftEnv1 h); have := ihc (smallEnvMap_liftEnv1 h)
+    dsimp only [substExpr, tightExprLen, exprVarCount]; omega
+  | foldrB _ _ _ _ iha ihb ihc =>
+    have := iha h; have := ihb h; have := ihc (smallEnvMap_liftEnv2 h)
+    dsimp only [substExpr, tightExprLen, exprVarCount]; omega
 
 theorem liftExprLen_substExpr_le {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
     (tbl : OpQTbl O T') (opL opW : O.Op → ℕ)
@@ -1959,190 +920,112 @@ theorem liftExprLen_substExpr_le {S : Sig} {O : Ops S} {ι' : Type} {T' : Oracle
     rw [liftExprLen_of_qFree _ _ _ _ (h v).1, liftExprLen_of_qFree _ _ _ _ rfl]
     have := (h v).2.1; dsimp only [tightExprLen, exprVarCount]; omega
   | unit | bool _ | nat _ | none | nil => exact Nat.le_add_right _ _
-  | op o a iha =>
-    cases hq : qFree tbl (.op o a) with
-    | true =>
-      have hq' : qFree tbl (substExpr envMap (.op o a)) = true := (qFree_substExpr tbl h _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq]
-      exact tightExprLen_substExpr_le tbl opL opW h (.op o a)
-    | false =>
-      have hq' : qFree tbl (substExpr envMap (.op o a)) = false := (qFree_substExpr tbl h _).trans hq
-      have := iha h
-      dsimp only [substExpr] at hq' ⊢; dsimp only [liftExprLen, exprVarCount]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte]; split_ifs <;> omega
-  | mulK _ a iha | divK _ a iha | modK _ a iha | not a iha | fst a iha | snd a iha
-  | inl a iha | inr a iha | some a iha | len a iha | tconst a iha =>
-    cases hq : qFree tbl _ with
-    | true =>
-      have hq' : qFree tbl (substExpr envMap _) = true := (qFree_substExpr tbl h _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq]
-      exact tightExprLen_substExpr_le tbl opL opW h _
-    | false =>
-      have hq' : qFree tbl (substExpr envMap _) = false := (qFree_substExpr tbl h _).trans hq
-      have := iha h
-      dsimp only [substExpr] at hq' ⊢; dsimp only [liftExprLen, exprVarCount]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte]; omega
-  | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb | and a b iha ihb
-  | pair a b iha ihb | cons a b iha ihb | take a b iha ihb | appendL _ a b iha ihb
-  | tget a b iha ihb =>
-    cases hq : qFree tbl _ with
-    | true =>
-      have hq' : qFree tbl (substExpr envMap _) = true := (qFree_substExpr tbl h _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq]
-      exact tightExprLen_substExpr_le tbl opL opW h _
-    | false =>
-      have hq' : qFree tbl (substExpr envMap _) = false := (qFree_substExpr tbl h _).trans hq
-      have := iha h; have := ihb h
-      dsimp only [substExpr] at hq' ⊢; dsimp only [liftExprLen, exprVarCount]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte]; omega
-  | letE a b iha ihb | findB _ a b iha ihb | anyB _ a b iha ihb | mapB _ a b iha ihb =>
-    cases hq : qFree tbl _ with
-    | true =>
-      have hq' : qFree tbl (substExpr envMap _) = true := (qFree_substExpr tbl h _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq]
-      exact tightExprLen_substExpr_le tbl opL opW h _
-    | false =>
-      have hq' : qFree tbl (substExpr envMap _) = false := (qFree_substExpr tbl h _).trans hq
-      have := iha h; have := ihb (smallEnvMap_liftEnv1 h)
-      dsimp only [substExpr] at hq' ⊢; dsimp only [liftExprLen, exprVarCount]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte]; omega
-  | ite a b c iha ihb ihc | tset a b c iha ihb ihc =>
-    cases hq : qFree tbl _ with
-    | true =>
-      have hq' : qFree tbl (substExpr envMap _) = true := (qFree_substExpr tbl h _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq]
-      exact tightExprLen_substExpr_le tbl opL opW h _
-    | false =>
-      have hq' : qFree tbl (substExpr envMap _) = false := (qFree_substExpr tbl h _).trans hq
-      have := iha h; have := ihb h; have := ihc h
-      dsimp only [substExpr] at hq' ⊢; dsimp only [liftExprLen, exprVarCount]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte]; omega
-  | caseOpt a b c iha ihb ihc =>
-    cases hq : qFree tbl _ with
-    | true =>
-      have hq' : qFree tbl (substExpr envMap _) = true := (qFree_substExpr tbl h _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq]
-      exact tightExprLen_substExpr_le tbl opL opW h _
-    | false =>
-      have hq' : qFree tbl (substExpr envMap _) = false := (qFree_substExpr tbl h _).trans hq
-      have := iha h; have := ihb h; have := ihc (smallEnvMap_liftEnv1 h)
-      dsimp only [substExpr] at hq' ⊢; dsimp only [liftExprLen, exprVarCount]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte]; omega
-  | caseSum a b c iha ihb ihc =>
-    cases hq : qFree tbl _ with
-    | true =>
-      have hq' : qFree tbl (substExpr envMap _) = true := (qFree_substExpr tbl h _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq]
-      exact tightExprLen_substExpr_le tbl opL opW h _
-    | false =>
-      have hq' : qFree tbl (substExpr envMap _) = false := (qFree_substExpr tbl h _).trans hq
-      have := iha h; have := ihb (smallEnvMap_liftEnv1 h); have := ihc (smallEnvMap_liftEnv1 h)
-      dsimp only [substExpr] at hq' ⊢; dsimp only [liftExprLen, exprVarCount]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte]; omega
-  | foldrB _ a b c iha ihb ihc =>
-    cases hq : qFree tbl _ with
-    | true =>
-      have hq' : qFree tbl (substExpr envMap _) = true := (qFree_substExpr tbl h _).trans hq
-      rw [liftExprLen_of_qFree _ _ _ _ hq', liftExprLen_of_qFree _ _ _ _ hq]
-      exact tightExprLen_substExpr_le tbl opL opW h _
-    | false =>
-      have hq' : qFree tbl (substExpr envMap _) = false := (qFree_substExpr tbl h _).trans hq
-      have := iha h; have := ihb h; have := ihc (smallEnvMap_liftEnv2 h)
-      dsimp only [substExpr] at hq' ⊢; dsimp only [liftExprLen, exprVarCount]
-      simp only [hq, hq', Bool.false_eq_true, ↓reduceIte]; omega
+  | op _ _ iha =>
+    conv_lhs => unfold liftExprLen
+    conv_rhs => unfold liftExprLen
+    rw [qFree_substExpr tbl h]
+    split_ifs with hqf
+    · exact tightExprLen_substExpr_le tbl opL opW h _
+    · dsimp only [substExpr, exprVarCount]; have := iha h; split_ifs <;> omega
+  | _ =>
+    conv_lhs => unfold liftExprLen
+    conv_rhs => unfold liftExprLen
+    rw [qFree_substExpr tbl h]
+    split_ifs with hqf
+    · exact tightExprLen_substExpr_le tbl opL opW h _
+    · clear hqf; dsimp only [substExpr, exprVarCount]
+      first
+        | (rename_i iha ihb ihc; first
+            | (have := iha h; have := ihb h; have := ihc h; omega)
+            | (have := iha h; have := ihb h; have := ihc (smallEnvMap_liftEnv1 h); omega)
+            | (have := iha h; have := ihb (smallEnvMap_liftEnv1 h); have := ihc (smallEnvMap_liftEnv1 h); omega)
+            | (have := iha h; have := ihb h; have := ihc (smallEnvMap_liftEnv2 h); omega))
+        | (rename_i iha ihb; first
+            | (have := iha h; have := ihb h; omega)
+            | (have := iha h; have := ihb (smallEnvMap_liftEnv1 h); omega))
+        | (rename_i iha; have := iha h; omega)
 
 theorem exprOpW_substExpr_eq {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
     (tbl : OpQTbl O T') (opL opW : O.Op → ℕ) :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} {envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u},
       SmallEnvMap tbl opL opW envMap → (e : Expr O Γ t) →
-      exprOpW opW (substExpr envMap e) = exprOpW opW e
-  | _, _, _, _, h, .var v => (h v).2.2.1
-  | _, _, _, _, _, .unit | _, _, _, _, _, .bool _ | _, _, _, _, _, .nat _
-  | _, _, _, _, _, .none | _, _, _, _, _, .nil => rfl
-  | _, _, _, _, h, .op _ a => by dsimp only [substExpr, exprOpW]; rw [exprOpW_substExpr_eq tbl opL opW h a]
-  | _, _, _, _, h, .mulK _ a | _, _, _, _, h, .divK _ a | _, _, _, _, h, .modK _ a
-  | _, _, _, _, h, .not a | _, _, _, _, h, .fst a | _, _, _, _, h, .snd a | _, _, _, _, h, .inl a
-  | _, _, _, _, h, .inr a | _, _, _, _, h, .some a | _, _, _, _, h, .len a
-  | _, _, _, _, h, .tconst a => exprOpW_substExpr_eq tbl opL opW h a
-  | _, _, _, _, h, .add a b | _, _, _, _, h, .sub a b | _, _, _, _, h, .lt a b
-  | _, _, _, _, h, .eqN a b | _, _, _, _, h, .and a b | _, _, _, _, h, .pair a b
-  | _, _, _, _, h, .cons a b | _, _, _, _, h, .take a b | _, _, _, _, h, .appendL _ a b
-  | _, _, _, _, h, .tget a b => by
-      dsimp only [substExpr, exprOpW]
-      rw [exprOpW_substExpr_eq tbl opL opW h a, exprOpW_substExpr_eq tbl opL opW h b]
-  | _, _, _, _, h, .letE a b | _, _, _, _, h, .findB _ a b | _, _, _, _, h, .anyB _ a b
-  | _, _, _, _, h, .mapB _ a b => by
-      dsimp only [substExpr, exprOpW]
-      rw [exprOpW_substExpr_eq tbl opL opW h a,
-        exprOpW_substExpr_eq tbl opL opW (smallEnvMap_liftEnv1 h) b]
-  | _, _, _, _, h, .ite a b c | _, _, _, _, h, .tset a b c => by
-      dsimp only [substExpr, exprOpW]
-      rw [exprOpW_substExpr_eq tbl opL opW h a, exprOpW_substExpr_eq tbl opL opW h b,
-        exprOpW_substExpr_eq tbl opL opW h c]
-  | _, _, _, _, h, .caseOpt a b c => by
-      dsimp only [substExpr, exprOpW]
-      rw [exprOpW_substExpr_eq tbl opL opW h a, exprOpW_substExpr_eq tbl opL opW h b,
-        exprOpW_substExpr_eq tbl opL opW (smallEnvMap_liftEnv1 h) c]
-  | _, _, _, _, h, .caseSum a b c => by
-      dsimp only [substExpr, exprOpW]
-      rw [exprOpW_substExpr_eq tbl opL opW h a,
-        exprOpW_substExpr_eq tbl opL opW (smallEnvMap_liftEnv1 h) b,
-        exprOpW_substExpr_eq tbl opL opW (smallEnvMap_liftEnv1 h) c]
-  | _, _, _, _, h, .foldrB _ a b c => by
-      dsimp only [substExpr, exprOpW]
-      rw [exprOpW_substExpr_eq tbl opL opW h a, exprOpW_substExpr_eq tbl opL opW h b,
-        exprOpW_substExpr_eq tbl opL opW (smallEnvMap_liftEnv2 h) c]
+      exprOpW opW (substExpr envMap e) = exprOpW opW e := by
+  intro _ Δ _ envMap h e
+  induction e generalizing Δ with
+  | var v => exact (h v).2.2.1
+  | unit | bool _ | nat _ | none | nil => rfl
+  | op _ _ iha | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
+  | inl _ iha | inr _ iha | some _ iha | len _ iha | tconst _ iha =>
+    dsimp only [substExpr, exprOpW]; rw [iha h]
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
+    dsimp only [substExpr, exprOpW]; rw [iha h, ihb h]
+  | letE _ _ iha ihb | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb =>
+    dsimp only [substExpr, exprOpW]; rw [iha h, ihb (smallEnvMap_liftEnv1 h)]
+  | ite _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
+    dsimp only [substExpr, exprOpW]; rw [iha h, ihb h, ihc h]
+  | caseOpt _ _ _ iha ihb ihc =>
+    dsimp only [substExpr, exprOpW]; rw [iha h, ihb h, ihc (smallEnvMap_liftEnv1 h)]
+  | caseSum _ _ _ iha ihb ihc =>
+    dsimp only [substExpr, exprOpW]; rw [iha h, ihb (smallEnvMap_liftEnv1 h), ihc (smallEnvMap_liftEnv1 h)]
+  | foldrB _ _ _ _ iha ihb ihc =>
+    dsimp only [substExpr, exprOpW]; rw [iha h, ihb h, ihc (smallEnvMap_liftEnv2 h)]
 
 theorem exprLitW_substExpr_eq {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
     (tbl : OpQTbl O T') (opL opW : O.Op → ℕ) :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} {envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u},
       SmallEnvMap tbl opL opW envMap → (e : Expr O Γ t) →
-      exprLitW (substExpr envMap e) = exprLitW e
-  | _, _, _, _, h, .var v => (h v).2.2.2
-  | _, _, _, _, _, .unit | _, _, _, _, _, .bool _ | _, _, _, _, _, .nat _
-  | _, _, _, _, _, .none | _, _, _, _, _, .nil => rfl
-  | _, _, _, _, h, .mulK _ a | _, _, _, _, h, .divK _ a | _, _, _, _, h, .modK _ a => by
-      dsimp only [substExpr, exprLitW]; rw [exprLitW_substExpr_eq tbl opL opW h a]
-  | _, _, _, _, h, .op _ a | _, _, _, _, h, .not a | _, _, _, _, h, .fst a
-  | _, _, _, _, h, .snd a | _, _, _, _, h, .inl a | _, _, _, _, h, .inr a | _, _, _, _, h, .some a
-  | _, _, _, _, h, .len a | _, _, _, _, h, .tconst a => exprLitW_substExpr_eq tbl opL opW h a
-  | _, _, _, _, h, .add a b | _, _, _, _, h, .sub a b | _, _, _, _, h, .lt a b
-  | _, _, _, _, h, .eqN a b | _, _, _, _, h, .and a b | _, _, _, _, h, .pair a b
-  | _, _, _, _, h, .cons a b | _, _, _, _, h, .take a b | _, _, _, _, h, .appendL _ a b
-  | _, _, _, _, h, .tget a b => by
-      dsimp only [substExpr, exprLitW]
-      rw [exprLitW_substExpr_eq tbl opL opW h a, exprLitW_substExpr_eq tbl opL opW h b]
-  | _, _, _, _, h, .letE a b | _, _, _, _, h, .findB _ a b | _, _, _, _, h, .anyB _ a b
-  | _, _, _, _, h, .mapB _ a b => by
-      dsimp only [substExpr, exprLitW]
-      rw [exprLitW_substExpr_eq tbl opL opW h a,
-        exprLitW_substExpr_eq tbl opL opW (smallEnvMap_liftEnv1 h) b]
-  | _, _, _, _, h, .ite a b c | _, _, _, _, h, .tset a b c => by
-      dsimp only [substExpr, exprLitW]
-      rw [exprLitW_substExpr_eq tbl opL opW h a, exprLitW_substExpr_eq tbl opL opW h b,
-        exprLitW_substExpr_eq tbl opL opW h c]
-  | _, _, _, _, h, .caseOpt a b c => by
-      dsimp only [substExpr, exprLitW]
-      rw [exprLitW_substExpr_eq tbl opL opW h a, exprLitW_substExpr_eq tbl opL opW h b,
-        exprLitW_substExpr_eq tbl opL opW (smallEnvMap_liftEnv1 h) c]
-  | _, _, _, _, h, .caseSum a b c => by
-      dsimp only [substExpr, exprLitW]
-      rw [exprLitW_substExpr_eq tbl opL opW h a,
-        exprLitW_substExpr_eq tbl opL opW (smallEnvMap_liftEnv1 h) b,
-        exprLitW_substExpr_eq tbl opL opW (smallEnvMap_liftEnv1 h) c]
-  | _, _, _, _, h, .foldrB _ a b c => by
-      dsimp only [substExpr, exprLitW]
-      rw [exprLitW_substExpr_eq tbl opL opW h a, exprLitW_substExpr_eq tbl opL opW h b,
-        exprLitW_substExpr_eq tbl opL opW (smallEnvMap_liftEnv2 h) c]
+      exprLitW (substExpr envMap e) = exprLitW e := by
+  intro _ Δ _ envMap h e
+  induction e generalizing Δ with
+  | var v => exact (h v).2.2.2
+  | unit | bool _ | nat _ | none | nil => rfl
+  | op _ _ iha | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
+  | inl _ iha | inr _ iha | some _ iha | len _ iha | tconst _ iha =>
+    dsimp only [substExpr, exprLitW]; rw [iha h]
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
+    dsimp only [substExpr, exprLitW]; rw [iha h, ihb h]
+  | letE _ _ iha ihb | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb =>
+    dsimp only [substExpr, exprLitW]; rw [iha h, ihb (smallEnvMap_liftEnv1 h)]
+  | ite _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
+    dsimp only [substExpr, exprLitW]; rw [iha h, ihb h, ihc h]
+  | caseOpt _ _ _ iha ihb ihc =>
+    dsimp only [substExpr, exprLitW]; rw [iha h, ihb h, ihc (smallEnvMap_liftEnv1 h)]
+  | caseSum _ _ _ iha ihb ihc =>
+    dsimp only [substExpr, exprLitW]; rw [iha h, ihb (smallEnvMap_liftEnv1 h), ihc (smallEnvMap_liftEnv1 h)]
+  | foldrB _ _ _ _ iha ihb ihc =>
+    dsimp only [substExpr, exprLitW]; rw [iha h, ihb h, ihc (smallEnvMap_liftEnv2 h)]
 
 private theorem liftExprLen_pair_le {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
     (tbl : OpQTbl O T') (opL : O.Op → ℕ)
     (qL_op : {o : O.Op // (tbl o).isSome = true} → ℕ)
     {Γ : List (Ty S)} {t₁ t₂ : Ty S} (a : Expr O Γ t₁) (b : Expr O Γ t₂) :
     liftExprLen tbl opL qL_op (.pair a b) ≤
-      liftExprLen tbl opL qL_op a + liftExprLen tbl opL qL_op b + 42 :=
-  liftExprLen_binary_le tbl opL qL_op a b (.pair a b) 18 42 (by omega) rfl (fun _ _ => rfl)
-    (fun h => by dsimp only [liftExprLen]; simp [h])
+      liftExprLen tbl opL qL_op a + liftExprLen tbl opL qL_op b + 42 := by
+  cases h : qFree tbl (.pair a b) with
+  | false =>
+    conv_lhs => unfold liftExprLen
+    simp only [h, Bool.false_eq_true, ↓reduceIte]; exact le_rfl
+  | true =>
+    obtain ⟨ha, hb⟩ := Bool.and_eq_true_iff.mp h
+    rw [liftExprLen_of_qFree _ _ _ _ h, liftExprLen_of_qFree _ _ _ _ ha, liftExprLen_of_qFree _ _ _ _ hb]
+    dsimp only [tightExprLen]; omega
+
+private theorem liftExprLen_cons_le {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
+    (tbl : OpQTbl O T') (opL : O.Op → ℕ)
+    (qL_op : {o : O.Op // (tbl o).isSome = true} → ℕ)
+    {Γ : List (Ty S)} {t : Ty S} (x : Expr O Γ t) (l : Expr O Γ t.list) :
+    liftExprLen tbl opL qL_op (.cons x l) ≤
+      liftExprLen tbl opL qL_op x + liftExprLen tbl opL qL_op l + 52 := by
+  cases h : qFree tbl (.cons x l) with
+  | false =>
+    conv_lhs => unfold liftExprLen
+    simp only [h, Bool.false_eq_true, ↓reduceIte]; exact le_rfl
+  | true =>
+    obtain ⟨hx, hl⟩ := Bool.and_eq_true_iff.mp h
+    rw [liftExprLen_of_qFree _ _ _ _ h, liftExprLen_of_qFree _ _ _ _ hx, liftExprLen_of_qFree _ _ _ _ hl]
+    dsimp only [tightExprLen]; omega
 
 theorem liftCompLen_substNoQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : Type}
     {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂} {T' : OracleSpec ι'}
@@ -2164,129 +1047,96 @@ theorem liftCompLen_substNoQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' :
       liftCompLen I₂ E₂ tbl stbl₂ opL sL qL₂ (substNoQueryComp mapSamp envMap c h0) ≤
         liftCompLen I₁ E₁ tbl stbl₁ opL sL qL₁ c + 9 * compVarCount c + 12 * compCtrlNodes c := by
   intro Γ Δ t envMap hEnv c h0
+  have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
   induction c generalizing Δ with
   | ret e =>
     dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-    have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
-    rw [hfn]
-    have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv e; omega
-  | bind c k ihc ihk =>
-    dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-    have h1 := ihc hEnv (by simp [Comp.queries] at h0; omega)
-    have h2 := ihk (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega)
-    omega
-  | ite b c d ihc ihd =>
-    dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-    have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
-    rw [hfn, qFree_substExpr tbl hEnv b]
-    have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv b
-    have := ihc hEnv (by simp [Comp.queries] at h0; omega)
-    have := ihd hEnv (by simp [Comp.queries] at h0; omega); omega
-  | caseOpt b c d ihc ihd =>
-    dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-    have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
-    rw [hfn, qFree_substExpr tbl hEnv b]
-    have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv b
-    have := ihc hEnv (by simp [Comp.queries] at h0; omega)
-    have := ihd (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
-  | caseSum b c d ihc ihd =>
-    dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-    have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
-    rw [hfn, qFree_substExpr tbl hEnv b]
-    have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv b
-    have := ihc (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega)
-    have := ihd (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
+    rw [hfn]; have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv e; omega
   | sample s e =>
     dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-    have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
     have hms := hMapSamp s (substExpr envMap e)
     rw [hfn, qFree_substExpr tbl hEnv e] at hms
     simp only [hSt1 s, Bool.false_eq_true, ↓reduceDIte]
     have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv e; omega
   | query _ _ => exfalso; simp [Comp.queries] at h0
-  | iter n e body ih =>
+  | bind _ _ ihc ihk =>
+    dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
+    have := ihc hEnv (by simp [Comp.queries] at h0; omega)
+    have := ihk (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
+  | ite b _ _ ihc ihd =>
+    dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
+    rw [hfn, qFree_substExpr tbl hEnv b]
+    have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv b
+    have := ihc hEnv (by simp [Comp.queries] at h0; omega)
+    have := ihd hEnv (by simp [Comp.queries] at h0; omega); omega
+  | caseOpt b _ _ ihc ihd =>
+    dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
+    rw [hfn, qFree_substExpr tbl hEnv b]
+    have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv b
+    have := ihc hEnv (by simp [Comp.queries] at h0; omega)
+    have := ihd (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
+  | caseSum b _ _ ihc ihd =>
+    dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
+    rw [hfn, qFree_substExpr tbl hEnv b]
+    have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv b
+    have := ihc (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega)
+    have := ihd (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
+  | iter n e _ ih =>
     cases n with
     | zero =>
       dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-      have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
-      rw [hfn, qFree_substExpr tbl hEnv e]
       have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv e
-      rw [liftExprLen_of_qFree tbl opL (fun g => qL₁ (.inl g)) (.var .zero) rfl]
+      rw [hfn, qFree_substExpr tbl hEnv e, liftExprLen_of_qFree _ _ _ (.var .zero) rfl]
       dsimp only [tightExprLen]; omega
-    | succ n =>
+    | succ _ =>
       dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-      have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
       rw [hfn, qFree_substExpr tbl hEnv e]
       have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv e
       have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
-  | foldM K l z f ih =>
+  | findM n e _ ih | anyM n e _ ih =>
+    cases n with
+    | zero =>
+      dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
+      have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv e
+      rw [hfn, qFree_substExpr tbl hEnv e, liftExprLen_of_qFree _ _ _ (.bool false) rfl]
+      dsimp only [tightExprLen]; omega
+    | succ _ =>
+      dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
+      rw [hfn, qFree_substExpr tbl hEnv e]
+      have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv e
+      have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
+  | mapM n e _ ih =>
+    cases n with
+    | zero =>
+      dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
+      rw [hfn, liftExprLen_of_qFree _ _ _ .nil rfl]; dsimp only [tightExprLen]; omega
+    | succ _ =>
+      dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
+      rw [hfn, qFree_substExpr tbl hEnv e]
+      have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv e
+      have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
+  | foldM K l z _ ih =>
     cases K with
     | zero =>
       dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-      have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
-      rw [hfn, qFree_substExpr tbl hEnv l, qFree_substExpr tbl hEnv z]
       have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv l
       have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv z
-      rw [liftExprLen_of_qFree tbl opL (fun g => qL₁ (.inl g)) (.var (.succ .zero)) rfl]
+      rw [hfn, qFree_substExpr tbl hEnv l, qFree_substExpr tbl hEnv z,
+        liftExprLen_of_qFree _ _ _ (.var (.succ .zero)) rfl]
       dsimp only [tightExprLen]; omega
-    | succ K =>
+    | succ _ =>
       dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-      have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
       rw [hfn, qFree_substExpr tbl hEnv l, qFree_substExpr tbl hEnv z]
       have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv l
       have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv z
       have := ih (smallEnvMap_liftEnv2 hEnv) (by simp [Comp.queries] at h0; omega); omega
-  | findM K l p ih =>
+  | consumeFirstM K l _ mk ih =>
     cases K with
     | zero =>
       dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-      have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
-      rw [hfn, qFree_substExpr tbl hEnv l]
-      have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv l
-      rw [liftExprLen_of_qFree tbl opL (fun g => qL₁ (.inl g)) (.bool false) rfl]
-      dsimp only [tightExprLen]; omega
-    | succ K =>
+      rw [hfn, liftExprLen_of_qFree _ _ _ _ rfl]; dsimp only [tightExprLen]; split_ifs <;> omega
+    | succ _ =>
       dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-      have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
-      rw [hfn, qFree_substExpr tbl hEnv l]
-      have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv l
-      have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
-  | anyM K l p ih =>
-    cases K with
-    | zero =>
-      dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-      have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
-      rw [hfn, qFree_substExpr tbl hEnv l]
-      have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv l
-      rw [liftExprLen_of_qFree tbl opL (fun g => qL₁ (.inl g)) (.bool false) rfl]
-      dsimp only [tightExprLen]; omega
-    | succ K =>
-      dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-      have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
-      rw [hfn, qFree_substExpr tbl hEnv l]
-      have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv l
-      have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
-  | mapM K l f ih =>
-    cases K with
-    | zero =>
-      dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-      rw [liftExprLen_of_qFree tbl opL (fun g => qL₂ (.inl g)) .nil rfl]
-      dsimp only [tightExprLen]; omega
-    | succ K =>
-      dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-      have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
-      rw [hfn, qFree_substExpr tbl hEnv l]
-      have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv l
-      have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
-  | consumeFirstM K l p mk ih =>
-    cases K with
-    | zero =>
-      dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-      rw [liftExprLen_of_qFree tbl opL (fun g => qL₂ (.inl g)) (.pair (.bool false) .nil) rfl]
-      dsimp only [tightExprLen]; split_ifs <;> omega
-    | succ K =>
-      dsimp only [substNoQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-      have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
       rw [hfn, qFree_substExpr tbl hEnv l, qFree_substExpr tbl (smallEnvMap_liftEnv1 hEnv) mk]
       have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv l
       have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) (smallEnvMap_liftEnv1 hEnv) mk
@@ -2321,122 +1171,102 @@ theorem liftCompLen_substQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : T
           (900 + rCap) * compCtrlNodes c := by
   intro Γ Δ t envMap rExpr hEnv hrL c
   have hfn : (fun g => qL₂ (.inl g)) = (fun g => qL₁ (.inl g)) := funext hqOp
+  have hNoQ : ∀ {Γ' Δ' : List (Ty S)} {t' : Ty S} {em : ∀ ⦃u⦄, Var Γ' u → Expr O Δ' u}
+      {rE : Expr O Δ' rStTy} (hE : SmallEnvMap tbl opL opW em)
+      (hR : liftExprLen tbl opL (fun g => qL₂ (.inl g)) rE ≤ rCap)
+      (c' : Comp O I₁ Γ' t') (hc0 : c'.queries (fun _ => 1) (fun _ => 0) = 0),
+      liftCompLen I₂ E₂ tbl stbl₂ opL sL qL₂
+        (.bind (substNoQueryComp mapSamp em c' hc0) (.ret (.pair (.var .zero) (exprWk1 rE)))) ≤
+        liftCompLen I₁ E₁ tbl stbl₁ opL sL qL₁ c' + 9 * compVarCount c' +
+          (900 + rCap) * compCtrlNodes c' := by
+    intro Γ' Δ' t' em rE hE hR c' hc0
+    have hnq := liftCompLen_substNoQueryComp_le E₁ E₂ tbl stbl₁ stbl₂ hSt1 opL opW sL
+      qL₁ qL₂ hqOp mapSamp hMapSamp hE c' hc0
+    have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.var .zero : Expr O (t' :: Δ') t') (exprWk1 rE)
+    have hwk : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (exprWk1 (a := t') rE) ≤ rCap := by
+      dsimp only [exprWk1]; rw [liftExprLen_renameM]; exact hR
+    have hv : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.var .zero : Expr O (t' :: Δ') t') = 6 := by
+      rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
+    have h12 : 12 * compCtrlNodes c' ≤ (900 + rCap) * compCtrlNodes c' := Nat.mul_le_mul_right _ (by omega)
+    have hpos : 1 ≤ compCtrlNodes c' := by cases c' <;> dsimp only [compCtrlNodes] <;> omega
+    have hmul : 900 + rCap ≤ (900 + rCap) * compCtrlNodes c' := Nat.le_mul_of_pos_right _ hpos
+    have h12' : 12 * compCtrlNodes c' + (54 + rCap) ≤ (900 + rCap) * compCtrlNodes c' := by
+      have : 12 * compCtrlNodes c' + (888 + rCap) * compCtrlNodes c' = (900 + rCap) * compCtrlNodes c' := by
+        ring
+      have : 54 + rCap ≤ (888 + rCap) * compCtrlNodes c' :=
+        (by omega : 54 + rCap ≤ 888 + rCap).trans (Nat.le_mul_of_pos_right _ hpos)
+      omega
+    dsimp only [liftCompLen] at *; omega
   induction c generalizing Δ with
   | ret e =>
     dsimp only [substQueryComp, liftCompLen, compVarCount, compCtrlNodes]
     have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (substExpr envMap e) rExpr
     have he := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv e
-    rw [hfn] at hp hrL ⊢
-    omega
+    rw [hfn] at hp hrL ⊢; omega
   | bind c k ihc ihk =>
     dsimp only [substQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-    have h1 := ihc hEnv hrL
-    have h2 := ihk (smallEnvMap_liftEnvFst hEnv) (rExpr := .snd (.var .zero))
+    have := ihc hEnv hrL
+    have := ihk (smallEnvMap_liftEnvFst hEnv) (rExpr := .snd (.var .zero))
       (by rw [liftExprLen_of_qFree _ _ _ _ rfl]; exact hr15)
-    have : (900 + rCap) * (compCtrlNodes c + compCtrlNodes k + 1) =
-        (900 + rCap) * compCtrlNodes c + (900 + rCap) * compCtrlNodes k + (900 + rCap) := by ring
-    omega
+    simp only [Nat.mul_add, Nat.mul_one]; omega
   | ite b c d ihc ihd =>
     dsimp only [substQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-    have he := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv b
-    have h1 := ihc hEnv hrL
-    have h2 := ihd hEnv hrL
-    have : (900 + rCap) * (compCtrlNodes c + compCtrlNodes d + 1) =
-        (900 + rCap) * compCtrlNodes c + (900 + rCap) * compCtrlNodes d + (900 + rCap) := by ring
-    rw [hfn, qFree_substExpr tbl hEnv b]
-    omega
+    have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv b
+    have := ihc hEnv hrL; have := ihd hEnv hrL
+    rw [hfn, qFree_substExpr tbl hEnv b]; simp only [Nat.mul_add, Nat.mul_one]; omega
   | caseOpt b c d ihc ihd =>
     dsimp only [substQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-    have he := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv b
-    have h1 := ihc hEnv hrL
-    have h2 := ihd (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr)
-      (by dsimp only [exprWk1]; rw [liftExprLen_renameM]; exact hrL)
-    have : (900 + rCap) * (compCtrlNodes c + compCtrlNodes d + 1) =
-        (900 + rCap) * compCtrlNodes c + (900 + rCap) * compCtrlNodes d + (900 + rCap) := by ring
-    rw [hfn, qFree_substExpr tbl hEnv b]
-    omega
+    have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv b
+    have := ihc hEnv hrL
+    have := ihd (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr) (by dsimp only [exprWk1]; rw [liftExprLen_renameM]; exact hrL)
+    rw [hfn, qFree_substExpr tbl hEnv b]; simp only [Nat.mul_add, Nat.mul_one]; omega
   | caseSum b c d ihc ihd =>
     dsimp only [substQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-    have he := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv b
-    have h1 := ihc (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr)
-      (by dsimp only [exprWk1]; rw [liftExprLen_renameM]; exact hrL)
-    have h2 := ihd (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr)
-      (by dsimp only [exprWk1]; rw [liftExprLen_renameM]; exact hrL)
-    have : (900 + rCap) * (compCtrlNodes c + compCtrlNodes d + 1) =
-        (900 + rCap) * compCtrlNodes c + (900 + rCap) * compCtrlNodes d + (900 + rCap) := by ring
-    rw [hfn, qFree_substExpr tbl hEnv b]
-    omega
+    have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv b
+    have := ihc (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr) (by dsimp only [exprWk1]; rw [liftExprLen_renameM]; exact hrL)
+    have := ihd (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr) (by dsimp only [exprWk1]; rw [liftExprLen_renameM]; exact hrL)
+    rw [hfn, qFree_substExpr tbl hEnv b]; simp only [Nat.mul_add, Nat.mul_one]; omega
   | sample s e =>
     dsimp only [substQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-    have he := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv e
+    have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv e
     have hms := hMapSamp s (substExpr envMap e)
     have hwk : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (exprWk1 (a := I₁.smp.sTy s) rExpr) ≤ rCap := by
       dsimp only [exprWk1]; rw [liftExprLen_renameM]; exact hrL
     have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.var .zero) (exprWk1 (a := I₁.smp.sTy s) rExpr)
-    have hv : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.var .zero : Expr O (I₁.smp.sTy s :: Δ) _) = 6 := by
-      rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-    simp only [hSt1 s, Bool.false_eq_true, ↓reduceDIte, hfn, qFree_substExpr tbl hEnv e] at *
-    omega
+    rw [liftExprLen_of_qFree _ _ _ (.var .zero) rfl] at hp
+    simp only [hSt1 s, Bool.false_eq_true, ↓reduceDIte, hfn, qFree_substExpr tbl hEnv e, tightExprLen] at *; omega
   | query g e =>
     dsimp only [substQueryComp, liftCompLen, compVarCount, compCtrlNodes, callBinaryComp]
     rw [liftCompLen_renameM]
     have hp := liftExprLen_pair_le tbl opL (fun g' => qL₂ (.inl g')) (substExpr envMap e) rExpr
-    have he := liftExprLen_substExpr_le tbl opL opW (fun g' => qL₁ (.inl g')) hEnv e
-    have hq := hqImpl g
-    have h1 : liftExprLen tbl opL (fun g' => qL₂ (.inl g')) (.snd (.var .zero) : Expr O (.prod (I₁.dom g) rStTy :: Δ) _) = 15 := by
-      rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-    have h2 : liftExprLen tbl opL (fun g' => qL₂ (.inl g')) (.fst (.var (.succ .zero)) : Expr O (rStTy :: .prod (I₁.dom g) rStTy :: Δ) _) = 15 := by
-      rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-    rw [hfn] at hp hrL h1 h2 ⊢
-    omega
-  | iter n e body ih =>
+    have := liftExprLen_substExpr_le tbl opL opW (fun g' => qL₁ (.inl g')) hEnv e
+    have := hqImpl g
+    rw [liftExprLen_of_qFree _ _ _ (.snd (.var .zero)) rfl,
+      liftExprLen_of_qFree _ _ _ (.fst (.var (.succ .zero))) rfl]
+    dsimp only [tightExprLen]; rw [hfn] at hp hrL ⊢; omega
+  | iter _ e body ih =>
     dsimp only [substQueryComp, liftCompLen, compVarCount, compCtrlNodes]
     have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (substExpr envMap e) rExpr
-    have he := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv e
-    have h1 := ih (smallEnvMap_liftEnvFst hEnv) (rExpr := .snd (.var .zero))
-      (by rw [liftExprLen_of_qFree _ _ _ _ rfl]; exact hr15)
-    have : (900 + rCap) * (compCtrlNodes body + 1) =
-        (900 + rCap) * compCtrlNodes body + (900 + rCap) := by ring
-    rw [hfn] at hp hrL ⊢
-    split_ifs <;> omega
-  | foldM K l z f ih =>
+    have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv e
+    have := ih (smallEnvMap_liftEnvFst hEnv) (rExpr := .snd (.var .zero)) (by rw [liftExprLen_of_qFree _ _ _ _ rfl]; exact hr15)
+    rw [hfn] at hp hrL ⊢; simp only [Nat.mul_add, Nat.mul_one]; split_ifs <;> omega
+  | foldM _ l z f ih =>
     dsimp only [substQueryComp, liftCompLen, compVarCount, compCtrlNodes]
-    have hl := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv l
-    have hz := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv z
+    have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv l
+    have := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv z
     have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (substExpr envMap z) rExpr
-    have h1 := ih (smallEnvMap_liftEnvFold hEnv) (rExpr := .snd (.var (.succ .zero)))
-      (by rw [liftExprLen_of_qFree _ _ _ _ rfl]; exact hr15)
-    have : (900 + rCap) * (compCtrlNodes f + 1) =
-        (900 + rCap) * compCtrlNodes f + (900 + rCap) := by ring
-    rw [hfn] at hp hrL ⊢
-    split_ifs <;> omega
-  | @findM Γ' tElem K l p ih =>
+    have := ih (smallEnvMap_liftEnvFold hEnv) (rExpr := .snd (.var (.succ .zero))) (by rw [liftExprLen_of_qFree _ _ _ _ rfl]; exact hr15)
+    rw [hfn] at hp hrL ⊢; simp only [Nat.mul_add, Nat.mul_one]; split_ifs <;> omega
+  | @findM _ tElem K l p ih =>
     cases K with
     | zero =>
       dsimp only [substQueryComp, liftCompLen, compVarCount, compCtrlNodes]
       have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.none : Expr O Δ (.opt tElem)) rExpr
-      have hn : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.none : Expr O Δ (.opt tElem)) = 4 := by
-        rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-      have : (900 + rCap) * (compCtrlNodes p + 1) =
-          (900 + rCap) * compCtrlNodes p + (900 + rCap) := by ring
-      omega
+      rw [liftExprLen_of_qFree _ _ _ .none rfl] at hp
+      dsimp only [tightExprLen] at hp; simp only [Nat.mul_add, Nat.mul_one]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [liftCompLen, compVarCount, compCtrlNodes]
-        have hnq := liftCompLen_substNoQueryComp_le E₁ E₂ tbl stbl₁ stbl₂ hSt1 opL opW sL
-          qL₁ qL₂ hqOp mapSamp hMapSamp hEnv (.findM (K + 1) l p) hc0
-        have hwk : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (exprWk1 (a := .opt tElem) rExpr) ≤ rCap := by
-          dsimp only [exprWk1]; rw [liftExprLen_renameM]; exact hrL
-        have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.var .zero) (exprWk1 (a := .opt tElem) rExpr)
-        have hv : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.var .zero : Expr O (.opt tElem :: Δ) (.opt tElem)) = 6 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have : (900 + rCap) * (compCtrlNodes p + 1) =
-            (900 + rCap) * compCtrlNodes p + (900 + rCap) := by ring
-        have : 12 * compCtrlNodes p ≤ (900 + rCap) * compCtrlNodes p :=
-          Nat.mul_le_mul_right _ (by omega)
-        dsimp only [liftCompLen, compVarCount, compCtrlNodes] at hnq
-        omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · exact hNoQ hEnv hrL (.findM (K + 1) l p) hc0
       · dsimp only [liftCompLen, compVarCount, compCtrlNodes]
         have hl := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv l
         have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.none : Expr O Δ (.opt tElem)) rExpr
@@ -2444,49 +1274,24 @@ theorem liftCompLen_substQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : T
         have h1 := ih (smallEnvMap_liftEnvPred2 (a := tElem) (x := accTy) hEnv)
           (rExpr := (.snd (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) rStTy))
           (by rw [liftExprLen_of_qFree _ _ _ _ rfl]; exact hr15)
-        have hn : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.none : Expr O Δ (.opt tElem)) = 4 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hq0 : qFree tbl (.fst (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) (.opt tElem)) = true := rfl
-        have hc1 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.fst (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) (.opt tElem)) = 15 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hc2 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.var (.succ (.succ .zero)) : Expr O (tElem :: tElem :: accTy :: Δ) accTy) = 6 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hc3 : liftExprLen tbl opL (fun g => qL₂ (.inl g))
-            (.pair (.ite (.fst (.var .zero)) (.some (.var (.succ .zero))) .none) (.snd (.var .zero)) :
-              Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) accTy) = 80 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have : (900 + rCap) * (compCtrlNodes p + 1) =
-            (900 + rCap) * compCtrlNodes p + (900 + rCap) := by ring
-        rw [hfn] at hp hrL hn
-        rw [hq0, hc1, hc2, hc3, hfn]
+        rw [hfn] at hp hrL ⊢
+        generalize (fun g => qL₁ (.inl g)) = f₁ at hl hp hrL ⊢
+        rw [liftExprLen_of_qFree _ _ _ .none rfl] at hp
+        rw [liftExprLen_of_qFree _ _ _ (.fst (.var (.succ .zero))) rfl,
+          liftExprLen_of_qFree _ _ _ (.var (.succ (.succ .zero))) rfl]
+        simp only [liftExprLen_of_qFree, qFree, tightExprLen, Bool.and_true, Bool.true_and, ↓reduceIte,
+          Nat.mul_add, Nat.mul_one] at hp ⊢
         split_ifs <;> omega
-  | @anyM Γ' tElem K l p ih =>
+  | @anyM _ tElem K l p ih =>
     cases K with
     | zero =>
       dsimp only [substQueryComp, liftCompLen, compVarCount, compCtrlNodes]
       have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.bool false : Expr O Δ .bool) rExpr
-      have hb : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.bool false : Expr O Δ .bool) = 4 := by
-        rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-      have : (900 + rCap) * (compCtrlNodes p + 1) =
-          (900 + rCap) * compCtrlNodes p + (900 + rCap) := by ring
-      omega
+      rw [liftExprLen_of_qFree _ _ _ (.bool false) rfl] at hp
+      dsimp only [tightExprLen] at hp; simp only [Nat.mul_add, Nat.mul_one]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [liftCompLen, compVarCount, compCtrlNodes]
-        have hnq := liftCompLen_substNoQueryComp_le E₁ E₂ tbl stbl₁ stbl₂ hSt1 opL opW sL
-          qL₁ qL₂ hqOp mapSamp hMapSamp hEnv (.anyM (K + 1) l p) hc0
-        have hwk : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (exprWk1 (a := .bool) rExpr) ≤ rCap := by
-          dsimp only [exprWk1]; rw [liftExprLen_renameM]; exact hrL
-        have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.var .zero) (exprWk1 (a := .bool) rExpr)
-        have hv : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.var .zero : Expr O (.bool :: Δ) .bool) = 6 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have : (900 + rCap) * (compCtrlNodes p + 1) =
-            (900 + rCap) * compCtrlNodes p + (900 + rCap) := by ring
-        have : 12 * compCtrlNodes p ≤ (900 + rCap) * compCtrlNodes p :=
-          Nat.mul_le_mul_right _ (by omega)
-        dsimp only [liftCompLen, compVarCount, compCtrlNodes] at hnq
-        omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · exact hNoQ hEnv hrL (.anyM (K + 1) l p) hc0
       · dsimp only [liftCompLen, compVarCount, compCtrlNodes]
         have hl := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv l
         have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.bool false : Expr O Δ .bool) rExpr
@@ -2494,45 +1299,23 @@ theorem liftCompLen_substQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : T
         have h1 := ih (smallEnvMap_liftEnvPred2 (a := tElem) (x := accTy) hEnv)
           (rExpr := (.snd (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) rStTy))
           (by rw [liftExprLen_of_qFree _ _ _ _ rfl]; exact hr15)
-        have hb : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.bool false : Expr O Δ .bool) = 4 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hq0 : qFree tbl (.fst (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) .bool) = true := rfl
-        have hc1 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.fst (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) .bool) = 15 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hc2 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.var (.succ .zero) : Expr O (tElem :: accTy :: Δ) accTy) = 6 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have : (900 + rCap) * (compCtrlNodes p + 1) =
-            (900 + rCap) * compCtrlNodes p + (900 + rCap) := by ring
-        rw [hfn] at hp hrL hb
-        rw [hq0, hc1, hc2, hfn]
+        rw [hfn] at hp hrL ⊢
+        generalize (fun g => qL₁ (.inl g)) = f₁ at hl hp hrL ⊢
+        rw [liftExprLen_of_qFree _ _ _ (.bool false) rfl] at hp
+        rw [liftExprLen_of_qFree _ _ _ (.fst (.var (.succ .zero))) rfl,
+          liftExprLen_of_qFree _ _ _ (.var (.succ .zero)) rfl]
+        simp only [qFree, tightExprLen, Bool.true_and, ↓reduceIte, Nat.mul_add, Nat.mul_one] at hp ⊢
         split_ifs <;> omega
-  | @mapM Γ' tElem uElem K l f ih =>
+  | @mapM _ tElem uElem K l f ih =>
     cases K with
     | zero =>
       dsimp only [substQueryComp, liftCompLen, compVarCount, compCtrlNodes]
       have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.nil : Expr O Δ uElem.list) rExpr
-      have hn : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.nil : Expr O Δ uElem.list) = 11 := by
-        rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-      have : (900 + rCap) * (compCtrlNodes f + 1) =
-          (900 + rCap) * compCtrlNodes f + (900 + rCap) := by ring
-      omega
+      rw [liftExprLen_of_qFree _ _ _ .nil rfl] at hp
+      dsimp only [tightExprLen] at hp; simp only [Nat.mul_add, Nat.mul_one]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [liftCompLen, compVarCount, compCtrlNodes]
-        have hnq := liftCompLen_substNoQueryComp_le E₁ E₂ tbl stbl₁ stbl₂ hSt1 opL opW sL
-          qL₁ qL₂ hqOp mapSamp hMapSamp hEnv (.mapM (K + 1) l f) hc0
-        have hwk : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (exprWk1 (a := uElem.list) rExpr) ≤ rCap := by
-          dsimp only [exprWk1]; rw [liftExprLen_renameM]; exact hrL
-        have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.var .zero) (exprWk1 (a := uElem.list) rExpr)
-        have hv : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.var .zero : Expr O (uElem.list :: Δ) uElem.list) = 6 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have : (900 + rCap) * (compCtrlNodes f + 1) =
-            (900 + rCap) * compCtrlNodes f + (900 + rCap) := by ring
-        have : 12 * compCtrlNodes f ≤ (900 + rCap) * compCtrlNodes f :=
-          Nat.mul_le_mul_right _ (by omega)
-        dsimp only [liftCompLen, compVarCount, compCtrlNodes] at hnq
-        omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · exact hNoQ hEnv hrL (.mapM (K + 1) l f) hc0
       · dsimp only [liftCompLen, compVarCount, compCtrlNodes]
         have hl := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv l
         have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.nil : Expr O Δ uElem.list) rExpr
@@ -2540,53 +1323,24 @@ theorem liftCompLen_substQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : T
         have h1 := ih (smallEnvMap_liftEnvPred2 (a := tElem) (x := accTy) hEnv)
           (rExpr := (.snd (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) rStTy))
           (by rw [liftExprLen_of_qFree _ _ _ _ rfl]; exact hr15)
-        have hn : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.nil : Expr O Δ uElem.list) = 11 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hn2 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.nil : Expr O (accTy :: Δ) uElem.list) = 11 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hc1 : liftExprLen tbl opL (fun g => qL₂ (.inl g))
-            (.pair (.cons (.fst (.var .zero)) (.fst (.var (.succ (.succ .zero))))) (.snd (.var .zero)) :
-              Expr O (.prod uElem rStTy :: tElem :: accTy :: Δ) accTy) = 91 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hc2 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.fst (.var .zero) : Expr O (accTy :: Δ) uElem.list) = 15 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hc3 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.cons (.var .zero) (.var (.succ .zero)) : Expr O (uElem :: uElem.list :: accTy :: Δ) uElem.list) = 40 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hc4 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.pair (.var .zero) (.snd (.var (.succ .zero))) : Expr O (uElem.list :: accTy :: Δ) accTy) = 39 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hqf2 : (qFree tbl (.fst (.var .zero) : Expr O (accTy :: Δ) uElem.list) && qFree tbl (.nil : Expr O (accTy :: Δ) uElem.list)) = true := rfl
-        have : (900 + rCap) * (compCtrlNodes f + 1) =
-            (900 + rCap) * compCtrlNodes f + (900 + rCap) := by ring
-        rw [hfn] at hp hrL hn
-        rw [hc1, hc2, hc3, hc4, hn2, hqf2, hfn]
+        rw [hfn] at hp hrL ⊢
+        generalize (fun g => qL₁ (.inl g)) = f₁ at hl hp hrL ⊢
+        rw [liftExprLen_of_qFree _ _ _ .nil rfl] at hp
+        rw [liftExprLen_of_qFree _ _ _ (.fst (.var .zero)) rfl,
+          liftExprLen_of_qFree _ _ _ .nil rfl]
+        simp only [liftExprLen_of_qFree, qFree, tightExprLen, Bool.and_true, Bool.true_and, ↓reduceIte,
+          Nat.mul_add, Nat.mul_one] at hp ⊢
         split_ifs <;> omega
-  | @consumeFirstM Γ' tElem K l p mk ih =>
+  | @consumeFirstM _ tElem K l p mk ih =>
     cases K with
     | zero =>
       dsimp only [substQueryComp, liftCompLen, compVarCount, compCtrlNodes]
       have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.pair (.bool false) .nil : Expr O Δ (.prod .bool tElem.list)) rExpr
-      have h0 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.pair (.bool false) .nil : Expr O Δ (.prod .bool tElem.list)) = 33 := by
-        rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-      have : (900 + rCap) * (compCtrlNodes p + 1) =
-          (900 + rCap) * compCtrlNodes p + (900 + rCap) := by ring
-      omega
+      rw [liftExprLen_of_qFree _ _ _ (.pair (.bool false) .nil) rfl] at hp
+      dsimp only [tightExprLen] at hp; simp only [Nat.mul_add, Nat.mul_one]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [liftCompLen, compVarCount, compCtrlNodes]
-        have hnq := liftCompLen_substNoQueryComp_le E₁ E₂ tbl stbl₁ stbl₂ hSt1 opL opW sL
-          qL₁ qL₂ hqOp mapSamp hMapSamp hEnv (.consumeFirstM (K + 1) l p mk) hc0
-        have hwk : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (exprWk1 (a := .prod .bool tElem.list) rExpr) ≤ rCap := by
-          dsimp only [exprWk1]; rw [liftExprLen_renameM]; exact hrL
-        have hp := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.var .zero) (exprWk1 (a := .prod .bool tElem.list) rExpr)
-        have hv : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.var .zero : Expr O (.prod .bool tElem.list :: Δ) (.prod .bool tElem.list)) = 6 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have : (900 + rCap) * (compCtrlNodes p + 1) =
-            (900 + rCap) * compCtrlNodes p + (900 + rCap) := by ring
-        have : 12 * compCtrlNodes p ≤ (900 + rCap) * compCtrlNodes p :=
-          Nat.mul_le_mul_right _ (by omega)
-        dsimp only [liftCompLen, compVarCount, compCtrlNodes] at hnq
-        omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · exact hNoQ hEnv hrL (.consumeFirstM (K + 1) l p mk) hc0
       · dsimp only [liftCompLen, compVarCount, compCtrlNodes]
         have hl := liftExprLen_substExpr_le tbl opL opW (fun g => qL₁ (.inl g)) hEnv l
         let innerTy := Ty.prod .bool tElem.list
@@ -2597,53 +1351,23 @@ theorem liftCompLen_substQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : T
         have h1 := ih (smallEnvMap_liftEnvPred2 (a := tElem) (x := accTy) hEnv)
           (rExpr := (.snd (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) rStTy))
           (by rw [liftExprLen_of_qFree _ _ _ _ rfl]; exact hr15)
-        have h0 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.pair (.bool false) .nil : Expr O Δ innerTy) = 33 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hq0 : qFree tbl (.fst (.fst (.var (.succ .zero))) : Expr O (tElem :: accTy :: Δ) .bool) = true := rfl
-        have hq1 : qFree tbl (.fst (.var .zero) : Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) .bool) = true := rfl
-        have hqf2 : (qFree tbl (.snd (.fst (.var .zero)) : Expr O (accTy :: Δ) tElem.list) && qFree tbl (.nil : Expr O (accTy :: Δ) tElem.list)) = true := rfl
-        have hc1 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.fst (.fst (.var (.succ .zero))) : Expr O (tElem :: accTy :: Δ) .bool) = 24 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hc2 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.pair (.pair (.bool true) (.cons (.var .zero) (.snd (.fst (.var (.succ .zero)))))) (.snd (.var (.succ .zero))) : Expr O (tElem :: accTy :: Δ) accTy) = 113 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hc3 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.fst (.var .zero) : Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) .bool) = 15 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hc4 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.pair (.pair (.bool false) (.cons (.var (.succ .zero)) (.snd (.fst (.var (.succ (.succ .zero))))))) (.snd (.var .zero)) : Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) accTy) = 113 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hc5 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.snd (.fst (.var .zero)) : Expr O (accTy :: Δ) tElem.list) = 24 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hc6 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.nil : Expr O (accTy :: Δ) tElem.list) = 11 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hc7 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.cons (.var .zero) (.var (.succ .zero)) : Expr O (tElem :: tElem.list :: accTy :: Δ) tElem.list) = 40 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hc8 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.pair (.pair (.fst (.fst (.var (.succ .zero)))) (.var .zero)) (.snd (.var (.succ .zero))) : Expr O (tElem.list :: accTy :: Δ) accTy) = 81 := by
-          rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-        have hmkP : liftExprLen tbl opL (fun g => qL₂ (.inl g))
-            (.pair (.pair (.bool true) (.cons (substExpr (liftEnvMk3 (a := tElem) (y := .prod .bool rStTy) (x := accTy) envMap) mk)
-              (.snd (.fst (.var (.succ (.succ .zero))))))) (.snd (.var .zero)) :
-              Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) accTy) ≤
-            liftExprLen tbl opL (fun g => qL₂ (.inl g)) (substExpr (liftEnvMk3 (a := tElem) (y := .prod .bool rStTy) (x := accTy) envMap) mk) + 185 := by
-          have ha := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g))
-            (.pair (.bool true) (.cons (substExpr (liftEnvMk3 (a := tElem) (y := .prod .bool rStTy) (x := accTy) envMap) mk)
-              (.snd (.fst (.var (.succ (.succ .zero)))))) : Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) innerTy)
-            (.snd (.var .zero) : Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) rStTy)
-          have hb := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.bool true : Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) .bool)
-            (.cons (substExpr (liftEnvMk3 (a := tElem) (y := .prod .bool rStTy) (x := accTy) envMap) mk) (.snd (.fst (.var (.succ (.succ .zero))))) : Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) tElem.list)
-          have hc := liftExprLen_binary_le tbl opL (fun g => qL₂ (.inl g))
-            (substExpr (liftEnvMk3 (a := tElem) (y := .prod .bool rStTy) (x := accTy) envMap) mk) (.snd (.fst (.var (.succ (.succ .zero)))) : Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) tElem.list)
-            (.cons (substExpr (liftEnvMk3 (a := tElem) (y := .prod .bool rStTy) (x := accTy) envMap) mk) (.snd (.fst (.var (.succ (.succ .zero))))))
-            28 52 (by omega) rfl (fun _ _ => rfl) (fun h => by dsimp only [liftExprLen]; simp [h])
-          have hd1 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.bool true : Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) .bool) = 4 := by
-            rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-          have hd2 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.snd (.fst (.var (.succ (.succ .zero)))) : Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) tElem.list) = 24 := by
-            rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-          have hd3 : liftExprLen tbl opL (fun g => qL₂ (.inl g)) (.snd (.var .zero) : Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) rStTy) = 15 := by
-            rw [liftExprLen_of_qFree _ _ _ _ rfl]; rfl
-          omega
-        have : (900 + rCap) * (compCtrlNodes p + 1) =
-            (900 + rCap) * compCtrlNodes p + (900 + rCap) := by ring
-        rw [hfn] at hp hrL h0 hmkP
-        rw [hq0, hq1, hqf2, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hfn]
+        let mk' := substExpr (liftEnvMk3 (a := tElem) (y := .prod .bool rStTy) (x := accTy) envMap) mk
+        let tailE : Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) tElem.list := .snd (.fst (.var (.succ (.succ .zero))))
+        let stE : Expr O (.prod .bool rStTy :: tElem :: accTy :: Δ) rStTy := .snd (.var .zero)
+        have hmkP := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.pair (.bool true) (.cons mk' tailE)) stE
+        have hmkP2 := liftExprLen_pair_le tbl opL (fun g => qL₂ (.inl g)) (.bool true) (.cons mk' tailE)
+        have hmkC := liftExprLen_cons_le tbl opL (fun g => qL₂ (.inl g)) mk' tailE
+        rw [hfn] at hp hrL hmkP hmkP2 hmkC ⊢
+        generalize (fun g => qL₁ (.inl g)) = f₁ at hl hmk hp hrL hmkP hmkP2 hmkC ⊢
+        rw [liftExprLen_of_qFree _ _ _ stE rfl] at hmkP
+        rw [liftExprLen_of_qFree _ _ _ (.bool true) rfl] at hmkP2
+        rw [liftExprLen_of_qFree _ _ _ tailE rfl] at hmkC
+        rw [liftExprLen_of_qFree _ _ _ (.fst (.fst (.var (.succ .zero)))) rfl,
+          liftExprLen_of_qFree _ _ _ (.fst (.var .zero)) rfl,
+          liftExprLen_of_qFree _ _ _ (.snd (.fst (.var .zero))) rfl,
+          liftExprLen_of_qFree _ _ _ .nil rfl]
+        simp only [liftExprLen_of_qFree, qFree, tightExprLen, Bool.and_true, Bool.true_and, ↓reduceIte,
+          Nat.mul_add, Nat.mul_one, mk', tailE, stE] at hp hmkP hmkP2 hmkC ⊢
         split_ifs <;> omega
 
 theorem compOpW_substNoQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : Type}
@@ -2660,8 +1384,11 @@ theorem compOpW_substNoQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : Typ
       compOpW opW (substNoQueryComp mapSamp envMap c h0) ≤ compOpW opW c := by
   intro Γ Δ t envMap hEnv c h0
   induction c generalizing Δ with
-  | ret e =>
-    dsimp only [substNoQueryComp, compOpW]; rw [exprOpW_substExpr_eq tbl opL opW hEnv e]
+  | ret e => dsimp only [substNoQueryComp, compOpW]; rw [exprOpW_substExpr_eq tbl opL opW hEnv e]
+  | sample s e =>
+    dsimp only [substNoQueryComp, compOpW]
+    exact (hMapSamp s (substExpr envMap e)).trans (le_of_eq (exprOpW_substExpr_eq tbl opL opW hEnv e))
+  | query _ _ => exfalso; simp [Comp.queries] at h0
   | bind _ _ ihc ihk =>
     dsimp only [substNoQueryComp, compOpW]
     have := ihc hEnv (by simp [Comp.queries] at h0; omega)
@@ -2678,36 +1405,24 @@ theorem compOpW_substNoQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : Typ
     dsimp only [substNoQueryComp, compOpW]; rw [exprOpW_substExpr_eq tbl opL opW hEnv b]
     have := ihc (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega)
     have := ihd (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
-  | sample s e =>
-    dsimp only [substNoQueryComp, compOpW]
-    exact (hMapSamp s (substExpr envMap e)).trans (le_of_eq (exprOpW_substExpr_eq tbl opL opW hEnv e))
-  | query _ _ => exfalso; simp [Comp.queries] at h0
-  | iter n e _ ih =>
-    cases n <;> dsimp only [substNoQueryComp, compOpW, exprOpW] <;>
-      rw [exprOpW_substExpr_eq tbl opL opW hEnv e]
-    · omega
-    · have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
+  | iter n e _ ih | findM n e _ ih | anyM n e _ ih | mapM n e _ ih =>
+    cases n <;> (
+      dsimp only [substNoQueryComp, compOpW, exprOpW]
+      try rw [exprOpW_substExpr_eq tbl opL opW hEnv e]
+      try have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega)
+      omega)
   | foldM K l z _ ih =>
-    cases K <;> dsimp only [substNoQueryComp, compOpW, exprOpW] <;>
+    cases K <;> (
+      dsimp only [substNoQueryComp, compOpW, exprOpW]
       rw [exprOpW_substExpr_eq tbl opL opW hEnv l, exprOpW_substExpr_eq tbl opL opW hEnv z]
-    · omega
-    · have := ih (smallEnvMap_liftEnv2 hEnv) (by simp [Comp.queries] at h0; omega); omega
-  | findM K l _ ih | anyM K l _ ih =>
-    cases K <;> dsimp only [substNoQueryComp, compOpW, exprOpW] <;>
-      rw [exprOpW_substExpr_eq tbl opL opW hEnv l]
-    · omega
-    · have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
-  | mapM K l _ ih =>
-    cases K <;> dsimp only [substNoQueryComp, compOpW, exprOpW]
-    · omega
-    · rw [exprOpW_substExpr_eq tbl opL opW hEnv l]
-      have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
+      try have := ih (smallEnvMap_liftEnv2 hEnv) (by simp [Comp.queries] at h0; omega)
+      omega)
   | consumeFirstM K l _ mk ih =>
-    cases K <;> dsimp only [substNoQueryComp, compOpW, exprOpW]
-    · omega
-    · rw [exprOpW_substExpr_eq tbl opL opW hEnv l,
-        exprOpW_substExpr_eq tbl opL opW (smallEnvMap_liftEnv1 hEnv) mk]
-      have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
+    cases K <;> (
+      dsimp only [substNoQueryComp, compOpW, exprOpW]
+      try rw [exprOpW_substExpr_eq tbl opL opW hEnv l, exprOpW_substExpr_eq tbl opL opW (smallEnvMap_liftEnv1 hEnv) mk]
+      try have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega)
+      omega)
 
 theorem compOpW_substQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : Type}
     {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂} {T' : OracleSpec ι'}
@@ -2728,154 +1443,95 @@ theorem compOpW_substQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : Type}
   | ret e =>
     dsimp only [substQueryComp, compOpW, exprOpW, compQWeight, compCtrlNodes]
     rw [exprOpW_substExpr_eq tbl opL opW hEnv e]; omega
-  | bind c k ihc ihk =>
+  | bind _ _ ihc ihk =>
     dsimp only [substQueryComp, compOpW, compQWeight, compCtrlNodes]
-    have h1 := ihc hEnv hrW
-    have h2 := ihk (smallEnvMap_liftEnvFst hEnv) (rExpr := .snd (.var .zero)) (Nat.zero_le _)
-    have : (compCtrlNodes c + compCtrlNodes k + 1) * rW =
-        compCtrlNodes c * rW + compCtrlNodes k * rW + rW := by ring
-    omega
-  | ite b c d ihc ihd =>
+    have := ihc hEnv hrW
+    have := ihk (smallEnvMap_liftEnvFst hEnv) (rExpr := .snd (.var .zero)) (Nat.zero_le _)
+    simp only [Nat.add_mul, Nat.one_mul]; omega
+  | ite b _ _ ihc ihd =>
     dsimp only [substQueryComp, compOpW, compQWeight, compCtrlNodes]
     rw [exprOpW_substExpr_eq tbl opL opW hEnv b]
-    have h1 := ihc hEnv hrW; have h2 := ihd hEnv hrW
-    have : (compCtrlNodes c + compCtrlNodes d + 1) * rW =
-        compCtrlNodes c * rW + compCtrlNodes d * rW + rW := by ring
-    omega
-  | caseOpt b c d ihc ihd =>
+    have := ihc hEnv hrW; have := ihd hEnv hrW; simp only [Nat.add_mul, Nat.one_mul]; omega
+  | caseOpt b _ _ ihc ihd =>
     dsimp only [substQueryComp, compOpW, compQWeight, compCtrlNodes]
     rw [exprOpW_substExpr_eq tbl opL opW hEnv b]
-    have h1 := ihc hEnv hrW
-    have h2 := ihd (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr)
-      (by dsimp only [exprWk1]; rw [exprOpW_renameM]; exact hrW)
-    have : (compCtrlNodes c + compCtrlNodes d + 1) * rW =
-        compCtrlNodes c * rW + compCtrlNodes d * rW + rW := by ring
-    omega
-  | caseSum b c d ihc ihd =>
+    have := ihc hEnv hrW
+    have := ihd (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr) (by dsimp only [exprWk1]; rw [exprOpW_renameM]; exact hrW)
+    simp only [Nat.add_mul, Nat.one_mul]; omega
+  | caseSum b _ _ ihc ihd =>
     dsimp only [substQueryComp, compOpW, compQWeight, compCtrlNodes]
     rw [exprOpW_substExpr_eq tbl opL opW hEnv b]
-    have h1 := ihc (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr)
-      (by dsimp only [exprWk1]; rw [exprOpW_renameM]; exact hrW)
-    have h2 := ihd (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr)
-      (by dsimp only [exprWk1]; rw [exprOpW_renameM]; exact hrW)
-    have : (compCtrlNodes c + compCtrlNodes d + 1) * rW =
-        compCtrlNodes c * rW + compCtrlNodes d * rW + rW := by ring
-    omega
+    have := ihc (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr) (by dsimp only [exprWk1]; rw [exprOpW_renameM]; exact hrW)
+    have := ihd (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr) (by dsimp only [exprWk1]; rw [exprOpW_renameM]; exact hrW)
+    simp only [Nat.add_mul, Nat.one_mul]; omega
   | sample s e =>
-    dsimp only [substQueryComp, compOpW, exprOpW, compQWeight, compCtrlNodes]
+    dsimp only [substQueryComp, compOpW, exprOpW, compQWeight, compCtrlNodes, exprWk1]
     have hms := hMapSamp s (substExpr envMap e)
-    rw [exprOpW_substExpr_eq tbl opL opW hEnv e] at hms
-    have hwk : exprOpW opW (exprWk1 (a := I₁.smp.sTy s) rExpr) ≤ rW := by
-      dsimp only [exprWk1]; rw [exprOpW_renameM]; exact hrW
-    omega
+    rw [exprOpW_substExpr_eq tbl opL opW hEnv e] at hms; rw [exprOpW_renameM]; omega
   | query g e =>
     dsimp only [substQueryComp, compOpW, exprOpW, compQWeight, compCtrlNodes, callBinaryComp]
     rw [exprOpW_substExpr_eq tbl opL opW hEnv e, compOpW_renameM]; omega
-  | iter _ e body ih =>
+  | iter _ e _ ih =>
     dsimp only [substQueryComp, compOpW, exprOpW, compQWeight, compCtrlNodes]
     rw [exprOpW_substExpr_eq tbl opL opW hEnv e]
-    have h1 := ih (smallEnvMap_liftEnvFst hEnv) (rExpr := .snd (.var .zero)) (Nat.zero_le _)
-    have : (compCtrlNodes body + 1) * rW = compCtrlNodes body * rW + rW := by ring
-    omega
-  | foldM _ l z f ih =>
+    have := ih (smallEnvMap_liftEnvFst hEnv) (rExpr := .snd (.var .zero)) (Nat.zero_le _)
+    simp only [Nat.add_mul, Nat.one_mul]; omega
+  | foldM _ l z _ ih =>
     dsimp only [substQueryComp, compOpW, exprOpW, compQWeight, compCtrlNodes]
     rw [exprOpW_substExpr_eq tbl opL opW hEnv l, exprOpW_substExpr_eq tbl opL opW hEnv z]
-    have h1 := ih (smallEnvMap_liftEnvFold hEnv) (rExpr := .snd (.var (.succ .zero))) (Nat.zero_le _)
-    have : (compCtrlNodes f + 1) * rW = compCtrlNodes f * rW + rW := by ring
-    omega
-  | @findM Γ' tElem K l p ih =>
+    have := ih (smallEnvMap_liftEnvFold hEnv) (rExpr := .snd (.var (.succ .zero))) (Nat.zero_le _)
+    simp only [Nat.add_mul, Nat.one_mul]; omega
+  | @findM _ tElem K l _ ih =>
     cases K with
-    | zero =>
-      dsimp only [substQueryComp, compOpW, exprOpW, compQWeight, compCtrlNodes]
-      have : (compCtrlNodes p + 1) * rW = compCtrlNodes p * rW + rW := by ring
-      omega
+    | zero => dsimp only [substQueryComp, compOpW, exprOpW, compQWeight, compCtrlNodes]; simp only [Nat.add_mul, Nat.one_mul]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [compOpW, exprOpW, compQWeight, compCtrlNodes]
-        have hnq := compOpW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv (.findM (K + 1) l p) hc0
-        have hwk : exprOpW opW (exprWk1 (a := .opt tElem) rExpr) ≤ rW := by
-          dsimp only [exprWk1]; rw [exprOpW_renameM]; exact hrW
-        have : (compCtrlNodes p + 1) * rW = compCtrlNodes p * rW + rW := by ring
-        dsimp only [compOpW] at hnq; omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · have hnq := compOpW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv _ hc0
+        dsimp only [compOpW, exprOpW, compQWeight, compCtrlNodes, exprWk1] at hnq ⊢
+        rw [exprOpW_renameM]; simp only [Nat.add_mul, Nat.one_mul]; omega
       · dsimp only [compOpW, exprOpW, compQWeight, compCtrlNodes]
         rw [exprOpW_substExpr_eq tbl opL opW hEnv l]
-        let accTy := Ty.prod (.opt tElem) rStTy
-        have h1 := ih (smallEnvMap_liftEnvPred2 (a := tElem) (x := accTy) hEnv)
-          (rExpr := (.snd (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) rStTy))
-          (Nat.zero_le _)
-        have : (compCtrlNodes p + 1) * rW = compCtrlNodes p * rW + rW := by ring
-        omega
-  | @anyM Γ' tElem K l p ih =>
+        have := ih (smallEnvMap_liftEnvPred2 (x := .prod (.opt tElem) rStTy) hEnv) (rExpr := .snd (.var (.succ .zero))) (Nat.zero_le _)
+        simp only [Nat.add_mul, Nat.one_mul]; omega
+  | @anyM _ tElem K l _ ih =>
     cases K with
-    | zero =>
-      dsimp only [substQueryComp, compOpW, exprOpW, compQWeight, compCtrlNodes]
-      have : (compCtrlNodes p + 1) * rW = compCtrlNodes p * rW + rW := by ring
-      omega
+    | zero => dsimp only [substQueryComp, compOpW, exprOpW, compQWeight, compCtrlNodes]; simp only [Nat.add_mul, Nat.one_mul]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [compOpW, exprOpW, compQWeight, compCtrlNodes]
-        have hnq := compOpW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv (.anyM (K + 1) l p) hc0
-        have hwk : exprOpW opW (exprWk1 (a := .bool) rExpr) ≤ rW := by
-          dsimp only [exprWk1]; rw [exprOpW_renameM]; exact hrW
-        have : (compCtrlNodes p + 1) * rW = compCtrlNodes p * rW + rW := by ring
-        dsimp only [compOpW] at hnq; omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · have hnq := compOpW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv _ hc0
+        dsimp only [compOpW, exprOpW, compQWeight, compCtrlNodes, exprWk1] at hnq ⊢
+        rw [exprOpW_renameM]; simp only [Nat.add_mul, Nat.one_mul]; omega
       · dsimp only [compOpW, exprOpW, compQWeight, compCtrlNodes]
         rw [exprOpW_substExpr_eq tbl opL opW hEnv l]
-        let accTy := Ty.prod .bool rStTy
-        have h1 := ih (smallEnvMap_liftEnvPred2 (a := tElem) (x := accTy) hEnv)
-          (rExpr := (.snd (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) rStTy))
-          (Nat.zero_le _)
-        have : (compCtrlNodes p + 1) * rW = compCtrlNodes p * rW + rW := by ring
-        omega
-  | @mapM Γ' tElem uElem K l f ih =>
+        have := ih (smallEnvMap_liftEnvPred2 (x := .prod .bool rStTy) hEnv) (rExpr := .snd (.var (.succ .zero))) (Nat.zero_le _)
+        simp only [Nat.add_mul, Nat.one_mul]; omega
+  | @mapM _ tElem uElem K l _ ih =>
     cases K with
-    | zero =>
-      dsimp only [substQueryComp, compOpW, exprOpW, compQWeight, compCtrlNodes]
-      have : (compCtrlNodes f + 1) * rW = compCtrlNodes f * rW + rW := by ring
-      omega
+    | zero => dsimp only [substQueryComp, compOpW, exprOpW, compQWeight, compCtrlNodes]; simp only [Nat.add_mul, Nat.one_mul]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [compOpW, exprOpW, compQWeight, compCtrlNodes]
-        have hnq := compOpW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv (.mapM (K + 1) l f) hc0
-        have hwk : exprOpW opW (exprWk1 (a := uElem.list) rExpr) ≤ rW := by
-          dsimp only [exprWk1]; rw [exprOpW_renameM]; exact hrW
-        have : (compCtrlNodes f + 1) * rW = compCtrlNodes f * rW + rW := by ring
-        dsimp only [compOpW] at hnq; omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · have hnq := compOpW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv _ hc0
+        dsimp only [compOpW, exprOpW, compQWeight, compCtrlNodes, exprWk1] at hnq ⊢
+        rw [exprOpW_renameM]; simp only [Nat.add_mul, Nat.one_mul]; omega
       · dsimp only [compOpW, exprOpW, compQWeight, compCtrlNodes]
         rw [exprOpW_substExpr_eq tbl opL opW hEnv l]
-        let accTy := Ty.prod uElem.list rStTy
-        have h1 := ih (smallEnvMap_liftEnvPred2 (a := tElem) (x := accTy) hEnv)
-          (rExpr := (.snd (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) rStTy))
-          (Nat.zero_le _)
-        have : (compCtrlNodes f + 1) * rW = compCtrlNodes f * rW + rW := by ring
-        omega
-  | @consumeFirstM Γ' tElem K l p mk ih =>
+        have := ih (smallEnvMap_liftEnvPred2 (x := .prod uElem.list rStTy) hEnv) (rExpr := .snd (.var (.succ .zero))) (Nat.zero_le _)
+        simp only [Nat.add_mul, Nat.one_mul]; omega
+  | @consumeFirstM _ tElem K l p mk ih =>
     cases K with
-    | zero =>
-      dsimp only [substQueryComp, compOpW, exprOpW, compQWeight, compCtrlNodes]
-      have : (compCtrlNodes p + 1) * rW = compCtrlNodes p * rW + rW := by ring
-      omega
+    | zero => dsimp only [substQueryComp, compOpW, exprOpW, compQWeight, compCtrlNodes]; simp only [Nat.add_mul, Nat.one_mul]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [compOpW, exprOpW, compQWeight, compCtrlNodes]
-        have hnq := compOpW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv (.consumeFirstM (K + 1) l p mk) hc0
-        have hwk : exprOpW opW (exprWk1 (a := .prod .bool tElem.list) rExpr) ≤ rW := by
-          dsimp only [exprWk1]; rw [exprOpW_renameM]; exact hrW
-        have : (compCtrlNodes p + 1) * rW = compCtrlNodes p * rW + rW := by ring
-        dsimp only [compOpW] at hnq; omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · have hnq := compOpW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv (.consumeFirstM (K + 1) l p mk) hc0
+        dsimp only [compOpW, exprOpW, compQWeight, compCtrlNodes, exprWk1] at hnq ⊢
+        rw [exprOpW_renameM]; simp only [Nat.add_mul, Nat.one_mul]; omega
       · dsimp only [compOpW, exprOpW, compQWeight, compCtrlNodes]
         let accTy := Ty.prod (.prod .bool tElem.list) rStTy
         rw [exprOpW_substExpr_eq tbl opL opW hEnv l,
           exprOpW_substExpr_eq tbl opL opW (smallEnvMap_liftEnvMk3 (y := .prod .bool rStTy) (x := accTy) hEnv) mk]
-        have h1 := ih (smallEnvMap_liftEnvPred2 (a := tElem) (x := accTy) hEnv)
-          (rExpr := (.snd (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) rStTy))
-          (Nat.zero_le _)
-        have : (compCtrlNodes p + 1) * rW = compCtrlNodes p * rW + rW := by ring
-        omega
+        have := ih (smallEnvMap_liftEnvPred2 (a := tElem) (x := accTy) hEnv)
+          (rExpr := (.snd (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) rStTy)) (Nat.zero_le _)
+        simp only [Nat.add_mul, Nat.one_mul]; omega
 
 theorem compLitW_substNoQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : Type}
     {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂} {T' : OracleSpec ι'}
@@ -2891,8 +1547,11 @@ theorem compLitW_substNoQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : Ty
       compLitW (substNoQueryComp mapSamp envMap c h0) ≤ compLitW c := by
   intro Γ Δ t envMap hEnv c h0
   induction c generalizing Δ with
-  | ret e =>
-    dsimp only [substNoQueryComp, compLitW]; rw [exprLitW_substExpr_eq tbl opL opW hEnv e]
+  | ret e => dsimp only [substNoQueryComp, compLitW]; rw [exprLitW_substExpr_eq tbl opL opW hEnv e]
+  | sample s e =>
+    dsimp only [substNoQueryComp, compLitW]
+    exact (hMapSamp s (substExpr envMap e)).trans (le_of_eq (exprLitW_substExpr_eq tbl opL opW hEnv e))
+  | query _ _ => exfalso; simp [Comp.queries] at h0
   | bind _ _ ihc ihk =>
     dsimp only [substNoQueryComp, compLitW]
     have := ihc hEnv (by simp [Comp.queries] at h0; omega)
@@ -2909,36 +1568,24 @@ theorem compLitW_substNoQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : Ty
     dsimp only [substNoQueryComp, compLitW]; rw [exprLitW_substExpr_eq tbl opL opW hEnv b]
     have := ihc (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega)
     have := ihd (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
-  | sample s e =>
-    dsimp only [substNoQueryComp, compLitW]
-    exact (hMapSamp s (substExpr envMap e)).trans (le_of_eq (exprLitW_substExpr_eq tbl opL opW hEnv e))
-  | query _ _ => exfalso; simp [Comp.queries] at h0
-  | iter n e _ ih =>
-    cases n <;> dsimp only [substNoQueryComp, compLitW, exprLitW] <;>
-      rw [exprLitW_substExpr_eq tbl opL opW hEnv e]
-    · omega
-    · have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
+  | iter n e _ ih | findM n e _ ih | anyM n e _ ih | mapM n e _ ih =>
+    cases n <;> (
+      dsimp only [substNoQueryComp, compLitW, exprLitW]
+      try rw [exprLitW_substExpr_eq tbl opL opW hEnv e]
+      try have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega)
+      omega)
   | foldM K l z _ ih =>
-    cases K <;> dsimp only [substNoQueryComp, compLitW, exprLitW] <;>
+    cases K <;> (
+      dsimp only [substNoQueryComp, compLitW, exprLitW]
       rw [exprLitW_substExpr_eq tbl opL opW hEnv l, exprLitW_substExpr_eq tbl opL opW hEnv z]
-    · omega
-    · have := ih (smallEnvMap_liftEnv2 hEnv) (by simp [Comp.queries] at h0; omega); omega
-  | findM K l _ ih | anyM K l _ ih =>
-    cases K <;> dsimp only [substNoQueryComp, compLitW, exprLitW] <;>
-      rw [exprLitW_substExpr_eq tbl opL opW hEnv l]
-    · omega
-    · have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
-  | mapM K l _ ih =>
-    cases K <;> dsimp only [substNoQueryComp, compLitW, exprLitW]
-    · omega
-    · rw [exprLitW_substExpr_eq tbl opL opW hEnv l]
-      have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
+      try have := ih (smallEnvMap_liftEnv2 hEnv) (by simp [Comp.queries] at h0; omega)
+      omega)
   | consumeFirstM K l _ mk ih =>
-    cases K <;> dsimp only [substNoQueryComp, compLitW, exprLitW]
-    · omega
-    · rw [exprLitW_substExpr_eq tbl opL opW hEnv l,
-        exprLitW_substExpr_eq tbl opL opW (smallEnvMap_liftEnv1 hEnv) mk]
-      have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega); omega
+    cases K <;> (
+      dsimp only [substNoQueryComp, compLitW, exprLitW]
+      try rw [exprLitW_substExpr_eq tbl opL opW hEnv l, exprLitW_substExpr_eq tbl opL opW (smallEnvMap_liftEnv1 hEnv) mk]
+      try have := ih (smallEnvMap_liftEnv1 hEnv) (by simp [Comp.queries] at h0; omega)
+      omega)
 
 theorem compLitW_substQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : Type}
     {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂} {T' : OracleSpec ι'}
@@ -2959,154 +1606,95 @@ theorem compLitW_substQueryComp_le {S : Sig} {O : Ops S} {ι₁ ι₂ ι' : Type
   | ret e =>
     dsimp only [substQueryComp, compLitW, exprLitW, compQWeight, compCtrlNodes]
     rw [exprLitW_substExpr_eq tbl opL opW hEnv e]; omega
-  | bind c k ihc ihk =>
+  | bind _ _ ihc ihk =>
     dsimp only [substQueryComp, compLitW, compQWeight, compCtrlNodes]
-    have h1 := ihc hEnv hrL
-    have h2 := ihk (smallEnvMap_liftEnvFst hEnv) (rExpr := .snd (.var .zero)) (Nat.zero_le _)
-    have : (compCtrlNodes c + compCtrlNodes k + 1) * rLit =
-        compCtrlNodes c * rLit + compCtrlNodes k * rLit + rLit := by ring
-    omega
-  | ite b c d ihc ihd =>
+    have := ihc hEnv hrL
+    have := ihk (smallEnvMap_liftEnvFst hEnv) (rExpr := .snd (.var .zero)) (Nat.zero_le _)
+    simp only [Nat.add_mul, Nat.one_mul]; omega
+  | ite b _ _ ihc ihd =>
     dsimp only [substQueryComp, compLitW, compQWeight, compCtrlNodes]
     rw [exprLitW_substExpr_eq tbl opL opW hEnv b]
-    have h1 := ihc hEnv hrL; have h2 := ihd hEnv hrL
-    have : (compCtrlNodes c + compCtrlNodes d + 1) * rLit =
-        compCtrlNodes c * rLit + compCtrlNodes d * rLit + rLit := by ring
-    omega
-  | caseOpt b c d ihc ihd =>
+    have := ihc hEnv hrL; have := ihd hEnv hrL; simp only [Nat.add_mul, Nat.one_mul]; omega
+  | caseOpt b _ _ ihc ihd =>
     dsimp only [substQueryComp, compLitW, compQWeight, compCtrlNodes]
     rw [exprLitW_substExpr_eq tbl opL opW hEnv b]
-    have h1 := ihc hEnv hrL
-    have h2 := ihd (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr)
-      (by dsimp only [exprWk1]; rw [exprLitW_renameM]; exact hrL)
-    have : (compCtrlNodes c + compCtrlNodes d + 1) * rLit =
-        compCtrlNodes c * rLit + compCtrlNodes d * rLit + rLit := by ring
-    omega
-  | caseSum b c d ihc ihd =>
+    have := ihc hEnv hrL
+    have := ihd (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr) (by dsimp only [exprWk1]; rw [exprLitW_renameM]; exact hrL)
+    simp only [Nat.add_mul, Nat.one_mul]; omega
+  | caseSum b _ _ ihc ihd =>
     dsimp only [substQueryComp, compLitW, compQWeight, compCtrlNodes]
     rw [exprLitW_substExpr_eq tbl opL opW hEnv b]
-    have h1 := ihc (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr)
-      (by dsimp only [exprWk1]; rw [exprLitW_renameM]; exact hrL)
-    have h2 := ihd (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr)
-      (by dsimp only [exprWk1]; rw [exprLitW_renameM]; exact hrL)
-    have : (compCtrlNodes c + compCtrlNodes d + 1) * rLit =
-        compCtrlNodes c * rLit + compCtrlNodes d * rLit + rLit := by ring
-    omega
+    have := ihc (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr) (by dsimp only [exprWk1]; rw [exprLitW_renameM]; exact hrL)
+    have := ihd (smallEnvMap_liftEnv1 hEnv) (rExpr := exprWk1 rExpr) (by dsimp only [exprWk1]; rw [exprLitW_renameM]; exact hrL)
+    simp only [Nat.add_mul, Nat.one_mul]; omega
   | sample s e =>
-    dsimp only [substQueryComp, compLitW, exprLitW, compQWeight, compCtrlNodes]
+    dsimp only [substQueryComp, compLitW, exprLitW, compQWeight, compCtrlNodes, exprWk1]
     have hms := hMapSamp s (substExpr envMap e)
-    rw [exprLitW_substExpr_eq tbl opL opW hEnv e] at hms
-    have hwk : exprLitW (exprWk1 (a := I₁.smp.sTy s) rExpr) ≤ rLit := by
-      dsimp only [exprWk1]; rw [exprLitW_renameM]; exact hrL
-    omega
+    rw [exprLitW_substExpr_eq tbl opL opW hEnv e] at hms; rw [exprLitW_renameM]; omega
   | query g e =>
     dsimp only [substQueryComp, compLitW, exprLitW, compQWeight, compCtrlNodes, callBinaryComp]
     rw [exprLitW_substExpr_eq tbl opL opW hEnv e, compLitW_renameM']; omega
-  | iter _ e body ih =>
+  | iter _ e _ ih =>
     dsimp only [substQueryComp, compLitW, exprLitW, compQWeight, compCtrlNodes]
     rw [exprLitW_substExpr_eq tbl opL opW hEnv e]
-    have h1 := ih (smallEnvMap_liftEnvFst hEnv) (rExpr := .snd (.var .zero)) (Nat.zero_le _)
-    have : (compCtrlNodes body + 1) * rLit = compCtrlNodes body * rLit + rLit := by ring
-    omega
-  | foldM _ l z f ih =>
+    have := ih (smallEnvMap_liftEnvFst hEnv) (rExpr := .snd (.var .zero)) (Nat.zero_le _)
+    simp only [Nat.add_mul, Nat.one_mul]; omega
+  | foldM _ l z _ ih =>
     dsimp only [substQueryComp, compLitW, exprLitW, compQWeight, compCtrlNodes]
     rw [exprLitW_substExpr_eq tbl opL opW hEnv l, exprLitW_substExpr_eq tbl opL opW hEnv z]
-    have h1 := ih (smallEnvMap_liftEnvFold hEnv) (rExpr := .snd (.var (.succ .zero))) (Nat.zero_le _)
-    have : (compCtrlNodes f + 1) * rLit = compCtrlNodes f * rLit + rLit := by ring
-    omega
-  | @findM Γ' tElem K l p ih =>
+    have := ih (smallEnvMap_liftEnvFold hEnv) (rExpr := .snd (.var (.succ .zero))) (Nat.zero_le _)
+    simp only [Nat.add_mul, Nat.one_mul]; omega
+  | @findM _ tElem K l _ ih =>
     cases K with
-    | zero =>
-      dsimp only [substQueryComp, compLitW, exprLitW, compQWeight, compCtrlNodes]
-      have : (compCtrlNodes p + 1) * rLit = compCtrlNodes p * rLit + rLit := by ring
-      omega
+    | zero => dsimp only [substQueryComp, compLitW, exprLitW, compQWeight, compCtrlNodes]; simp only [Nat.add_mul, Nat.one_mul]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [compLitW, exprLitW, compQWeight, compCtrlNodes]
-        have hnq := compLitW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv (.findM (K + 1) l p) hc0
-        have hwk : exprLitW (exprWk1 (a := .opt tElem) rExpr) ≤ rLit := by
-          dsimp only [exprWk1]; rw [exprLitW_renameM]; exact hrL
-        have : (compCtrlNodes p + 1) * rLit = compCtrlNodes p * rLit + rLit := by ring
-        dsimp only [compLitW] at hnq; omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · have hnq := compLitW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv _ hc0
+        dsimp only [compLitW, exprLitW, compQWeight, compCtrlNodes, exprWk1] at hnq ⊢
+        rw [exprLitW_renameM]; simp only [Nat.add_mul, Nat.one_mul]; omega
       · dsimp only [compLitW, exprLitW, compQWeight, compCtrlNodes]
         rw [exprLitW_substExpr_eq tbl opL opW hEnv l]
-        let accTy := Ty.prod (.opt tElem) rStTy
-        have h1 := ih (smallEnvMap_liftEnvPred2 (a := tElem) (x := accTy) hEnv)
-          (rExpr := (.snd (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) rStTy))
-          (Nat.zero_le _)
-        have : (compCtrlNodes p + 1) * rLit = compCtrlNodes p * rLit + rLit := by ring
-        omega
-  | @anyM Γ' tElem K l p ih =>
+        have := ih (smallEnvMap_liftEnvPred2 (x := .prod (.opt tElem) rStTy) hEnv) (rExpr := .snd (.var (.succ .zero))) (Nat.zero_le _)
+        simp only [Nat.add_mul, Nat.one_mul]; omega
+  | @anyM _ tElem K l _ ih =>
     cases K with
-    | zero =>
-      dsimp only [substQueryComp, compLitW, exprLitW, compQWeight, compCtrlNodes]
-      have : (compCtrlNodes p + 1) * rLit = compCtrlNodes p * rLit + rLit := by ring
-      omega
+    | zero => dsimp only [substQueryComp, compLitW, exprLitW, compQWeight, compCtrlNodes]; simp only [Nat.add_mul, Nat.one_mul]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [compLitW, exprLitW, compQWeight, compCtrlNodes]
-        have hnq := compLitW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv (.anyM (K + 1) l p) hc0
-        have hwk : exprLitW (exprWk1 (a := .bool) rExpr) ≤ rLit := by
-          dsimp only [exprWk1]; rw [exprLitW_renameM]; exact hrL
-        have : (compCtrlNodes p + 1) * rLit = compCtrlNodes p * rLit + rLit := by ring
-        dsimp only [compLitW] at hnq; omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · have hnq := compLitW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv _ hc0
+        dsimp only [compLitW, exprLitW, compQWeight, compCtrlNodes, exprWk1] at hnq ⊢
+        rw [exprLitW_renameM]; simp only [Nat.add_mul, Nat.one_mul]; omega
       · dsimp only [compLitW, exprLitW, compQWeight, compCtrlNodes]
         rw [exprLitW_substExpr_eq tbl opL opW hEnv l]
-        let accTy := Ty.prod .bool rStTy
-        have h1 := ih (smallEnvMap_liftEnvPred2 (a := tElem) (x := accTy) hEnv)
-          (rExpr := (.snd (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) rStTy))
-          (Nat.zero_le _)
-        have : (compCtrlNodes p + 1) * rLit = compCtrlNodes p * rLit + rLit := by ring
-        omega
-  | @mapM Γ' tElem uElem K l f ih =>
+        have := ih (smallEnvMap_liftEnvPred2 (x := .prod .bool rStTy) hEnv) (rExpr := .snd (.var (.succ .zero))) (Nat.zero_le _)
+        simp only [Nat.add_mul, Nat.one_mul]; omega
+  | @mapM _ tElem uElem K l _ ih =>
     cases K with
-    | zero =>
-      dsimp only [substQueryComp, compLitW, exprLitW, compQWeight, compCtrlNodes]
-      have : (compCtrlNodes f + 1) * rLit = compCtrlNodes f * rLit + rLit := by ring
-      omega
+    | zero => dsimp only [substQueryComp, compLitW, exprLitW, compQWeight, compCtrlNodes]; simp only [Nat.add_mul, Nat.one_mul]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [compLitW, exprLitW, compQWeight, compCtrlNodes]
-        have hnq := compLitW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv (.mapM (K + 1) l f) hc0
-        have hwk : exprLitW (exprWk1 (a := uElem.list) rExpr) ≤ rLit := by
-          dsimp only [exprWk1]; rw [exprLitW_renameM]; exact hrL
-        have : (compCtrlNodes f + 1) * rLit = compCtrlNodes f * rLit + rLit := by ring
-        dsimp only [compLitW] at hnq; omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · have hnq := compLitW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv _ hc0
+        dsimp only [compLitW, exprLitW, compQWeight, compCtrlNodes, exprWk1] at hnq ⊢
+        rw [exprLitW_renameM]; simp only [Nat.add_mul, Nat.one_mul]; omega
       · dsimp only [compLitW, exprLitW, compQWeight, compCtrlNodes]
         rw [exprLitW_substExpr_eq tbl opL opW hEnv l]
-        let accTy := Ty.prod uElem.list rStTy
-        have h1 := ih (smallEnvMap_liftEnvPred2 (a := tElem) (x := accTy) hEnv)
-          (rExpr := (.snd (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) rStTy))
-          (Nat.zero_le _)
-        have : (compCtrlNodes f + 1) * rLit = compCtrlNodes f * rLit + rLit := by ring
-        omega
-  | @consumeFirstM Γ' tElem K l p mk ih =>
+        have := ih (smallEnvMap_liftEnvPred2 (x := .prod uElem.list rStTy) hEnv) (rExpr := .snd (.var (.succ .zero))) (Nat.zero_le _)
+        simp only [Nat.add_mul, Nat.one_mul]; omega
+  | @consumeFirstM _ tElem K l p mk ih =>
     cases K with
-    | zero =>
-      dsimp only [substQueryComp, compLitW, exprLitW, compQWeight, compCtrlNodes]
-      have : (compCtrlNodes p + 1) * rLit = compCtrlNodes p * rLit + rLit := by ring
-      omega
+    | zero => dsimp only [substQueryComp, compLitW, exprLitW, compQWeight, compCtrlNodes]; simp only [Nat.add_mul, Nat.one_mul]; omega
     | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [compLitW, exprLitW, compQWeight, compCtrlNodes]
-        have hnq := compLitW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv (.consumeFirstM (K + 1) l p mk) hc0
-        have hwk : exprLitW (exprWk1 (a := .prod .bool tElem.list) rExpr) ≤ rLit := by
-          dsimp only [exprWk1]; rw [exprLitW_renameM]; exact hrL
-        have : (compCtrlNodes p + 1) * rLit = compCtrlNodes p * rLit + rLit := by ring
-        dsimp only [compLitW] at hnq; omega
+      dsimp only [substQueryComp]; split_ifs with hc0
+      · have hnq := compLitW_substNoQueryComp_le tbl opL opW mapSamp hMapSamp hEnv (.consumeFirstM (K + 1) l p mk) hc0
+        dsimp only [compLitW, exprLitW, compQWeight, compCtrlNodes, exprWk1] at hnq ⊢
+        rw [exprLitW_renameM]; simp only [Nat.add_mul, Nat.one_mul]; omega
       · dsimp only [compLitW, exprLitW, compQWeight, compCtrlNodes]
         let accTy := Ty.prod (.prod .bool tElem.list) rStTy
         rw [exprLitW_substExpr_eq tbl opL opW hEnv l,
           exprLitW_substExpr_eq tbl opL opW (smallEnvMap_liftEnvMk3 (y := .prod .bool rStTy) (x := accTy) hEnv) mk]
-        have h1 := ih (smallEnvMap_liftEnvPred2 (a := tElem) (x := accTy) hEnv)
-          (rExpr := (.snd (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) rStTy))
-          (Nat.zero_le _)
-        have : (compCtrlNodes p + 1) * rLit = compCtrlNodes p * rLit + rLit := by ring
-        omega
+        have := ih (smallEnvMap_liftEnvPred2 (a := tElem) (x := accTy) hEnv)
+          (rExpr := (.snd (.var (.succ .zero)) : Expr O (tElem :: accTy :: Δ) rStTy)) (Nat.zero_le _)
+        simp only [Nat.add_mul, Nat.one_mul]; omega
 
 end SubstQuery
 

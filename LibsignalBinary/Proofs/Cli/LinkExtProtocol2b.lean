@@ -37,7 +37,7 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtProtocol2b
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk Reaches Entails
   regsOwn StackBelow ptsTo ptsToUninit ptsToU8 emp
   ptsTo_append ptsToUninit_add ptsTo_uninit_of_full
@@ -45,7 +45,7 @@ open Carbon (
   pure_sepConj_elim_left pure_sepConj_intro_left sepExists_elim pers_dup
   bupd_intro bupd_frame_l bupd_frame_r roDataAtomLoaded_extract_slice
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   CodeAtom ObjDataAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded roDataAtomLoaded_bounds
 )
 open VerifiedLibraries.RustStd (
@@ -94,23 +94,17 @@ abbrev runtimeU8DisplayAtom : CodeAtom :=
     ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗
     ptsTo digitsPtr ddq digits ∗ ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ postRecv
 
-@[simp] theorem directPadIntegralSpec_frameX16 (n : Nat) (pr qr : SepProp)
-    (fp dp vtp dgp : BitVec 64) (ddq : Dfrac) (ds : List (BitVec 8)) :
-    (directPadIntegralSpec n pr qr fp dp vtp dgp ddq ds).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem directPadIntegralSpec_frameX30 (n : Nat) (pr qr : SepProp)
-    (fp dp vtp dgp : BitVec 64) (ddq : Dfrac) (ds : List (BitVec 8)) :
-    (directPadIntegralSpec n pr qr fp dp vtp dgp ddq ds).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames directPadIntegralSpec
 
 private theorem stack_off_48 (s : BitVec 64) : s + 32#64 + 16#64 = s + 48#64 := by rw [BitVec.add_assoc]; rfl
 private theorem stack_off_64 (s : BitVec 64) : s + 48#64 + 16#64 = s + 64#64 := by rw [BitVec.add_assoc]; rfl
 private theorem stack_off_80 (s : BitVec 64) : s + 64#64 + 16#64 = s + 80#64 := by rw [BitVec.add_assoc]; rfl
 private theorem stack_off_96 (s : BitVec 64) : s + 80#64 + 16#64 = s + 96#64 := by rw [BitVec.add_assoc]; rfl
 @[local simp] private theorem formatterBytes_read0 (d v : BitVec 64) (fl : BitVec 32) (w p : BitVec 16) :
-    word64OfBytesLE (Carbon.Pure.readSlice (formatterBytes d v fl w p) 0 16) 0 = d := by
+    word64OfBytesLE (AtomSep.Pure.readSlice (formatterBytes d v fl w p) 0 16) 0 = d := by
   change word64OfBytesLE (leBytes64 d ++ leBytes64 v) 0 = d; simp
 @[local simp] private theorem formatterBytes_read8 (d v : BitVec 64) (fl : BitVec 32) (w p : BitVec 16) :
-    word64OfBytesLE (Carbon.Pure.readSlice (formatterBytes d v fl w p) 0 16) 8 = v := by
+    word64OfBytesLE (AtomSep.Pure.readSlice (formatterBytes d v fl w p) 0 16) 8 = v := by
   change word64OfBytesLE (leBytes64 d ++ leBytes64 v) 8 = v; simp
 set_option maxRecDepth 4000 in
 private theorem direct_pad_integral_post_wp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -231,10 +225,10 @@ theorem direct_pad_integral_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   sym_branch hblo_w
   · exfalso; have hlt := BitVec.lt_def.mp (of_decide_eq_true hblo_w); simp at hlt
   · sym_steps 6
-    have hldp_vt : word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 dataPtr ++ (leBytes64 vtablePtr ++
+    have hldp_vt : word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 dataPtr ++ (leBytes64 vtablePtr ++
         (leBytes32 defaultFmtFlags ++ (leBytes16 0#16 ++ leBytes16 0#16)))) 0 16) 8 = vtablePtr := by
       change word64OfBytesLE (leBytes64 dataPtr ++ leBytes64 vtablePtr) 8 = vtablePtr; simp
-    have hldp_dp : word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 dataPtr ++ (leBytes64 vtablePtr ++
+    have hldp_dp : word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 dataPtr ++ (leBytes64 vtablePtr ++
         (leBytes32 defaultFmtFlags ++ (leBytes16 0#16 ++ leBytes16 0#16)))) 0 16) 0 = dataPtr := by
       change word64OfBytesLE (leBytes64 dataPtr ++ leBytes64 vtablePtr) 0 = dataPtr; simp
     rw [hldp_vt, hldp_dp]
@@ -306,12 +300,12 @@ private theorem lut_extract_odd {pl : LinkPlacement} {k : Nat} (hk : k < 100) :
 
 private theorem leBytes16_word16_twoDigits {k : Nat} (hk : k < 100) :
     leBytes16 (BitVec.truncate 16 (BitVec.zeroExtend 64
-      (word16OfBytesLE (Carbon.Pure.readSlice (twoDigitsAscii k) 0 2) 0))) =
+      (word16OfBytesLE (AtomSep.Pure.readSlice (twoDigitsAscii k) 0 2) 0))) =
       twoDigitsAscii k := by
   revert hk
   suffices ∀ j : Fin 100,
       leBytes16 (BitVec.truncate 16 (BitVec.zeroExtend 64
-        (word16OfBytesLE (Carbon.Pure.readSlice (twoDigitsAscii j.val) 0 2) 0))) =
+        (word16OfBytesLE (AtomSep.Pure.readSlice (twoDigitsAscii j.val) 0 2) 0))) =
         twoDigitsAscii j.val by
     intro hk; exact this ⟨k, hk⟩
   decide
@@ -457,7 +451,7 @@ theorem direct_u8_display_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
               preRecv ∗
               ptsTo (pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_203Atom.id +
                 BitVec.ofNat 64 (2 * v.toNat + 1)) .discarded [digitAscii (v.toNat % 10)]))
-          (fun pc' => ⌜pc' = rb.x30⌝ ∗ Carbon.sepExists fun rb' => ⌜CalleeSavedPreserved rb rb'⌝ ∗
+          (fun pc' => ⌜pc' = rb.x30⌝ ∗ AtomSep.sepExists fun rb' => ⌜CalleeSavedPreserved rb rb'⌝ ∗
             regsOwn rb' ∗ StackBelow rb.sp (32 + Nat.max 160 wsStackNeed) ∗ ptsTo rb.x0 vdq [v] ∗
             ptsTo rb.x1 .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗
             ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ postRecv) := by
@@ -475,7 +469,7 @@ theorem direct_u8_display_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         exact hfmt1
       rw [htr_d]
       refine Reaches.mono_pre (sepConj_mono_right _ (sepConj_mono_right _
-        (sepConj_mono_right _ (Carbon.sepConj_elim_right _ _)))) ?_
+        (sepConj_mono_right _ (AtomSep.sepConj_elim_right _ _)))) ?_
       sym_steps 8; try rw [show rb.sp - 32#64 = s from hs_def.symm]
       rw [hs_m3, show BitVec.zeroExtend 64 (BitVec.truncate 32 3#64) - 1#64 = 2#64 from rfl, hs_13_2]
       have hlen1 : (formatDecimalNat v.toNat).length = 1 := by rw [← hfmt1]; rfl
@@ -536,7 +530,7 @@ theorem direct_u8_display_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     try rw [show rb.sp - 32#64 = s from hs_def.symm]
     rw [hs_m2] at hs14_al ⊢; rw [leBytes16_word16_twoDigits (k := v.toNat % 100) (by omega)]
     refine Reaches.mono_pre (sepConj_mono_right _ (sepConj_mono_right _
-      (sepConj_mono_right _ (Carbon.sepConj_elim_right _ _)))) ?_
+      (sepConj_mono_right _ (AtomSep.sepConj_elim_right _ _)))) ?_
     sym_branch hcbnz10
     · -- Taken (`w10 != 0`, always true since `10 ≤ v.toNat`): at `+0x58` (`cbz w11, +0x74`)
       sym_branch hcbz11
@@ -589,7 +583,7 @@ theorem direct_u8_display_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
             digitAscii j.val by decide) ⟨v.toNat / 100, hq_lt10⟩
         rw [htr_q]
         refine Reaches.mono_pre (sepConj_mono_right _ (sepConj_mono_right _
-          (sepConj_mono_right _ (Carbon.sepConj_elim_right _ _)))) ?_
+          (sepConj_mono_right _ (AtomSep.sepConj_elim_right _ _)))) ?_
         have hmerge3 : (ptsTo (s + 13#64) .full [digitAscii (v.toNat / 100)] ∗
             ptsTo (s + 14#64) .full (twoDigitsAscii (v.toNat % 100))) =
             ptsTo (s + 13#64) .full (formatDecimalNat v.toNat) := by

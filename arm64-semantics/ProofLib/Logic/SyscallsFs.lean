@@ -12,21 +12,21 @@ module
 public import ProofLib.Logic.Syscalls
 
 /-!
-# Persistent-Code-Context Oracle, VFS, & Vectored I/O Syscall Rules (`ProofLib.Logic.SyscallsFs`)
+# Persistent-Code-Context Non-Deterministic, VFS, & Vectored I/O Syscall Rules (`ProofLib.Logic.SyscallsFs`)
 
 - **Layer / Role**: Untrusted proof infrastructure (`ProofLib:Proof`, zero `Iris` imports).
-- **Purpose**: Ergonomic `*_in_ctx` continuation combinators for oracle-backed syscalls
+- **Purpose**: Ergonomic `*_in_ctx` continuation combinators for non-deterministic syscalls
   (`SYS_getrandom`, `SYS_clock_gettime`), descriptor-control/metadata/seek syscalls (`SYS_close`,
   `SYS_ioctl`, `SYS_fcntl`, `SYS_fstat`, `SYS_lseek`), working-directory `SYS_openat`, `.localFile`
-  `SYS_read`/`SYS_write`, and vectored `SYS_writev`, unpacking existential query indices and
-  allocated descriptor numbers directly into caller continuations.
+  `SYS_read`/`SYS_write`, and vectored `SYS_writev`, unpacking existential non-deterministic outputs
+  and allocated descriptor numbers directly into caller continuations.
 -/
 
 set_option autoImplicit false
 
 public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 open Arm64.Process
@@ -81,7 +81,7 @@ theorem step_sys_close_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64
 
 theorem step_sys_getrandom_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
-    {rb : MachineRegs} {dq : Dfrac} {o : Oracle} {lb : Nat}
+    {rb : MachineRegs}
     {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
     (halign : pc.toNat % 4 = 0)
@@ -91,32 +91,29 @@ theorem step_sys_getrandom_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc 
       rb.x2.truncate 32 &&& (GRND_RANDOM ||| GRND_INSECURE) ≠ (GRND_RANDOM ||| GRND_INSECURE))
     (hcount : rb.x1.toNat ≤ MAX_RW_COUNT)
     (hpos : 0 < rb.x1.toNat := by omega)
-    (hcont : ∀ q : Nat, lb ≤ q →
+    (hcont : ∀ bytes : List (BitVec 8), bytes.length = rb.x1.toNat →
       Reaches onExit (pc + 4#64)
         (ctx ∗ regsOwn { rb with x0 := rb.x1 } ∗
-         ptsTo rb.x0 .full ((List.range rb.x1.toNat).map (o.getrandom q)) ∗
-         oracleOwn dq o ∗ oracleIdxOwn (q + 1) ∗ R) post) :
+         ptsTo rb.x0 .full bytes ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 rb.x1.toNat ∗ oracleOwn dq o ∗ oracleIdxOwn lb ∗ R)
+      (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 rb.x1.toNat ∗ R)
       post := by
-  rw [show (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 rb.x1.toNat ∗ oracleOwn dq o ∗ oracleIdxOwn lb ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ ptsToUninit rb.x0 rb.x1.toNat ∗ oracleOwn dq o ∗ oracleIdxOwn lb) ∗ R)
+  rw [show (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 rb.x1.toNat ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ ptsToUninit rb.x0 rb.x1.toNat) ∗ R)
       by ac_rfl]
   refine step_code_in_ctx hcode
     (step_sys_getrandom_uninit halign hnr hflags_mask hflags_excl hcount hpos) ?_
-  refine exists_in_ctx fun q => ?_
-  refine pure_in_ctx fun hq => ?_
+  refine exists_in_ctx fun bytes => ?_
+  refine pure_in_ctx fun hlen => ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := rb.x1 } ∗
-        ptsTo rb.x0 .full ((List.range rb.x1.toNat).map (o.getrandom q)) ∗
-        oracleOwn dq o ∗ oracleIdxOwn (q + 1)) ∗ R) =
+        ptsTo rb.x0 .full bytes) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := rb.x1 } ∗
-        ptsTo rb.x0 .full ((List.range rb.x1.toNat).map (o.getrandom q)) ∗
-        oracleOwn dq o ∗ oracleIdxOwn (q + 1) ∗ R) by ac_rfl]
-  exact hcont q hq
+        ptsTo rb.x0 .full bytes ∗ R) by ac_rfl]
+  exact hcont bytes hlen
 
 theorem step_sys_getrandom_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
-    {rb : MachineRegs} {oldBytes : List (BitVec 8)} {dq : Dfrac} {o : Oracle} {lb : Nat}
+    {rb : MachineRegs} {oldBytes : List (BitVec 8)}
     {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
     (halign : pc.toNat % 4 = 0)
@@ -127,28 +124,25 @@ theorem step_sys_getrandom_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVe
     (hcount : rb.x1.toNat ≤ MAX_RW_COUNT)
     (hlen : oldBytes.length = rb.x1.toNat)
     (hpos : 0 < rb.x1.toNat := by omega)
-    (hcont : ∀ q : Nat, lb ≤ q →
+    (hcont : ∀ bytes : List (BitVec 8), bytes.length = rb.x1.toNat →
       Reaches onExit (pc + 4#64)
         (ctx ∗ regsOwn { rb with x0 := rb.x1 } ∗
-         ptsTo rb.x0 .full ((List.range rb.x1.toNat).map (o.getrandom q)) ∗
-         oracleOwn dq o ∗ oracleIdxOwn (q + 1) ∗ R) post) :
+         ptsTo rb.x0 .full bytes ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full oldBytes ∗ oracleOwn dq o ∗ oracleIdxOwn lb ∗ R)
+      (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full oldBytes ∗ R)
       post := by
-  rw [show (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full oldBytes ∗ oracleOwn dq o ∗ oracleIdxOwn lb ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ ptsTo rb.x0 .full oldBytes ∗ oracleOwn dq o ∗ oracleIdxOwn lb) ∗ R)
+  rw [show (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full oldBytes ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ ptsTo rb.x0 .full oldBytes) ∗ R)
       by ac_rfl]
   refine step_code_in_ctx hcode
     (step_sys_getrandom halign hnr hflags_mask hflags_excl hcount hlen hpos) ?_
-  refine exists_in_ctx fun q => ?_
-  refine pure_in_ctx fun hq => ?_
+  refine exists_in_ctx fun bytes => ?_
+  refine pure_in_ctx fun hlen' => ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := rb.x1 } ∗
-        ptsTo rb.x0 .full ((List.range rb.x1.toNat).map (o.getrandom q)) ∗
-        oracleOwn dq o ∗ oracleIdxOwn (q + 1)) ∗ R) =
+        ptsTo rb.x0 .full bytes) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := rb.x1 } ∗
-        ptsTo rb.x0 .full ((List.range rb.x1.toNat).map (o.getrandom q)) ∗
-        oracleOwn dq o ∗ oracleIdxOwn (q + 1) ∗ R) by ac_rfl]
-  exact hcont q hq
+        ptsTo rb.x0 .full bytes ∗ R) by ac_rfl]
+  exact hcont bytes hlen'
 
 theorem step_sys_getrandom_zero_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
@@ -168,62 +162,54 @@ theorem step_sys_getrandom_zero_in_ctx {onExit : ProcessOutcome → Prop} {pc : 
 
 theorem step_sys_clock_gettime_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
-    {rb : MachineRegs} {dq : Dfrac} {o : Oracle} {lb : Nat}
+    {rb : MachineRegs}
     {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
     (halign : pc.toNat % 4 = 0)
     (hnr : rb.x8 = SYS_CLOCK_GETTIME)
     (hclk : (rb.x0.truncate 32).toNat ≤ 7)
-    (hcont : ∀ q : Nat, lb ≤ q →
+    (hcont : ∀ ts : Timespec,
       Reaches onExit (pc + 4#64)
         (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-         ptsTo rb.x1 .full (encodeTimespec (o.clockGettime q)) ∗
-         oracleOwn dq o ∗ oracleIdxOwn (q + 1) ∗ R) post) :
+         ptsTo rb.x1 .full (encodeTimespec ts) ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x1 16 ∗ oracleOwn dq o ∗ oracleIdxOwn lb ∗ R) post := by
-  rw [show (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x1 16 ∗ oracleOwn dq o ∗ oracleIdxOwn lb ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ ptsToUninit rb.x1 16 ∗ oracleOwn dq o ∗ oracleIdxOwn lb) ∗ R) by ac_rfl]
+      (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x1 16 ∗ R) post := by
+  rw [show (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x1 16 ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ ptsToUninit rb.x1 16) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode (step_sys_clock_gettime_uninit halign hnr hclk) ?_
-  refine exists_in_ctx fun q => ?_
-  refine pure_in_ctx fun hq => ?_
+  refine exists_in_ctx fun ts => ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗
-        ptsTo rb.x1 .full (encodeTimespec (o.clockGettime q)) ∗
-        oracleOwn dq o ∗ oracleIdxOwn (q + 1)) ∗ R) =
+        ptsTo rb.x1 .full (encodeTimespec ts)) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-        ptsTo rb.x1 .full (encodeTimespec (o.clockGettime q)) ∗
-        oracleOwn dq o ∗ oracleIdxOwn (q + 1) ∗ R) by ac_rfl]
-  exact hcont q hq
+        ptsTo rb.x1 .full (encodeTimespec ts) ∗ R) by ac_rfl]
+  exact hcont ts
 
 theorem step_sys_clock_gettime_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
-    {rb : MachineRegs} {oldBytes : List (BitVec 8)} {dq : Dfrac} {o : Oracle} {lb : Nat}
+    {rb : MachineRegs} {oldBytes : List (BitVec 8)}
     {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
     (halign : pc.toNat % 4 = 0)
     (hnr : rb.x8 = SYS_CLOCK_GETTIME)
     (hclk : (rb.x0.truncate 32).toNat ≤ 7)
     (hlen : oldBytes.length = 16)
-    (hcont : ∀ q : Nat, lb ≤ q →
+    (hcont : ∀ ts : Timespec,
       Reaches onExit (pc + 4#64)
         (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-         ptsTo rb.x1 .full (encodeTimespec (o.clockGettime q)) ∗
-         oracleOwn dq o ∗ oracleIdxOwn (q + 1) ∗ R) post) :
+         ptsTo rb.x1 .full (encodeTimespec ts) ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ ptsTo rb.x1 .full oldBytes ∗ oracleOwn dq o ∗ oracleIdxOwn lb ∗ R)
+      (ctx ∗ regsOwn rb ∗ ptsTo rb.x1 .full oldBytes ∗ R)
       post := by
-  rw [show (ctx ∗ regsOwn rb ∗ ptsTo rb.x1 .full oldBytes ∗ oracleOwn dq o ∗ oracleIdxOwn lb ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ ptsTo rb.x1 .full oldBytes ∗ oracleOwn dq o ∗ oracleIdxOwn lb) ∗ R)
+  rw [show (ctx ∗ regsOwn rb ∗ ptsTo rb.x1 .full oldBytes ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ ptsTo rb.x1 .full oldBytes) ∗ R)
       by ac_rfl]
   refine step_code_in_ctx hcode (step_sys_clock_gettime halign hnr hclk hlen) ?_
-  refine exists_in_ctx fun q => ?_
-  refine pure_in_ctx fun hq => ?_
+  refine exists_in_ctx fun ts => ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗
-        ptsTo rb.x1 .full (encodeTimespec (o.clockGettime q)) ∗
-        oracleOwn dq o ∗ oracleIdxOwn (q + 1)) ∗ R) =
+        ptsTo rb.x1 .full (encodeTimespec ts)) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-        ptsTo rb.x1 .full (encodeTimespec (o.clockGettime q)) ∗
-        oracleOwn dq o ∗ oracleIdxOwn (q + 1) ∗ R) by ac_rfl]
-  exact hcont q hq
+        ptsTo rb.x1 .full (encodeTimespec ts) ∗ R) by ac_rfl]
+  exact hcont ts
 
 /-! ## 3. `SYS_fcntl` (`25`), `SYS_fstat` (`80`), & `SYS_lseek` (`62`) -/
 
@@ -977,4 +963,4 @@ theorem step_sys_writev_file_in_ctx {onExit : ProcessOutcome → Prop} {pc : Bit
 
 end Reaches
 
-end Carbon
+end AtomSep

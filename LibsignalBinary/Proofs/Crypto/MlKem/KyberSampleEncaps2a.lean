@@ -36,11 +36,11 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps2a
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs Reaches
   regsOwn ptsTo ptsToUninit
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (lane64)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (KeccakState)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec (packHalfwordsLE)
@@ -61,7 +61,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge0 (
   bupd_uninit_at_tail enter_seg_block exit_seg_block exit_seg_block_back
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak (lane64_zext64_0)
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak4 (encK6Keep encK7Keep)
+open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakEnc (encK6Keep encK7Keep)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps0b (spDual spU16)
 
 @[expose] def EncPostSqueezeRegsLocal (pl : LinkPlacement) (sp fp : BitVec 64) (i : Nat)
@@ -229,7 +229,7 @@ theorem enter_sub3_block {onExit : ProcessOutcome → Prop}
     Reaches onExit (pl.atomAddr parent.id + BitVec.ofNat 64 startOff)
       (ctx ∗ (regsOwn rb ∗ (a ∗ (b ∗ (c ∗ rAfter))))) post := by
   refine enter_seg_block startOff hcode hsub ?_
-  rw [BitVec.add_zero]; exact Carbon.Reaches.mono_pre (by sep_perm) hstep
+  rw [BitVec.add_zero]; exact AtomSep.Reaches.mono_pre (by sep_perm) hstep
 
 theorem exit_wrap2_block {onExit : ProcessOutcome → Prop} {ctx c4' q4 s4' rAfter : SepProp}
     {parent seg : CodeAtom} {pl : LinkPlacement} (startOff relOff : Nat)
@@ -240,7 +240,7 @@ theorem exit_wrap2_block {onExit : ProcessOutcome → Prop} {ctx c4' q4 s4' rAft
       ((shiftPl pl (pl.atomAddr parent.id + BitVec.ofNat 64 startOff)).atomAddr seg.id + BitVec.ofNat 64 relOff)
       (CodeAtomLoaded seg (shiftPl pl (pl.atomAddr parent.id + BitVec.ofNat 64 startOff)) ∗
         regsOwn rb' ∗ c4' ∗ q4 ∗ s4' ∗ (rAfter ∗ ctx)) post :=
-  Carbon.Reaches.mono_pre (by sep_perm)
+  AtomSep.Reaches.mono_pre (by sep_perm)
     (exit_seg_block (ctx := ctx) (parent := parent) (seg := seg) startOff relOff hcont)
 
 theorem exit_clamp2_done {onExit : ProcessOutcome → Prop} {ctx c4' wr rd rAfter : SepProp}
@@ -252,7 +252,7 @@ theorem exit_clamp2_done {onExit : ProcessOutcome → Prop} {ctx c4' wr rd rAfte
       ((shiftPl pl (pl.atomAddr parent.id + BitVec.ofNat 64 startOff)).atomAddr seg.id + BitVec.ofNat 64 relOff)
       (CodeAtomLoaded seg (shiftPl pl (pl.atomAddr parent.id + BitVec.ofNat 64 startOff)) ∗
         regsOwn rb' ∗ c4' ∗ wr ∗ rd ∗ (rAfter ∗ ctx)) post :=
-  Carbon.Reaches.mono_pre (by sep_perm)
+  AtomSep.Reaches.mono_pre (by sep_perm)
     (exit_seg_block (ctx := ctx) (parent := parent) (seg := seg) startOff relOff hcont)
 
 theorem exit_clamp2_more {onExit : ProcessOutcome → Prop} {ctx c4' wr rd rAfter : SepProp}
@@ -264,18 +264,18 @@ theorem exit_clamp2_more {onExit : ProcessOutcome → Prop} {ctx c4' wr rd rAfte
       ((shiftPl pl (pl.atomAddr parent.id + BitVec.ofNat 64 startOff)).atomAddr seg.id - BitVec.ofNat 64 backOff)
       (CodeAtomLoaded seg (shiftPl pl (pl.atomAddr parent.id + BitVec.ofNat 64 startOff)) ∗
         regsOwn rb' ∗ c4' ∗ wr ∗ rd ∗ (rAfter ∗ ctx)) post :=
-  Carbon.Reaches.mono_pre (by sep_perm)
+  AtomSep.Reaches.mono_pre (by sep_perm)
     (exit_seg_block_back (ctx := ctx) (parent := parent) (seg := seg) startOff backOff hle hcont)
 
 theorem evalAddr_offset (rb : MachineRegs) (base : Arm64.Reg) (baseOff imm off0 : BitVec 64)
     (hr : rb.readReg64 base = rb.sp + baseOff) (hsum : baseOff + imm = off0) :
-    Carbon.evalAddrModePure rb (.Offset base imm) = (rb.sp + off0, none) := by
-  dsimp only [Carbon.evalAddrModePure]; rw [hr, BitVec.add_assoc, hsum]
+    AtomSep.evalAddrModePure rb (.Offset base imm) = (rb.sp + off0, none) := by
+  dsimp only [AtomSep.evalAddrModePure]; rw [hr, BitVec.add_assoc, hsum]
 
 theorem evalAddr_unscaled (rb : MachineRegs) (base : Arm64.Reg) (baseOff imm off0 : BitVec 64)
     (hr : rb.readReg64 base = rb.sp + baseOff) (hsum : baseOff + imm = off0) :
-    Carbon.evalAddrModePure rb (.UnscaledOffset base imm) = (rb.sp + off0, none) := by
-  dsimp only [Carbon.evalAddrModePure]; rw [hr, BitVec.add_assoc, hsum]
+    AtomSep.evalAddrModePure rb (.UnscaledOffset base imm) = (rb.sp + off0, none) := by
+  dsimp only [AtomSep.evalAddrModePure]; rw [hr, BitVec.add_assoc, hsum]
 
 open Lean Meta Elab Tactic
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak0 (evalGroundBvAny? rightAssocSep)
@@ -286,18 +286,18 @@ meta def tryGprQStore8MVar? (subGoal0 : MVarId) (onExit midPost : Expr)
     (decCacheRef : IO.Ref (Std.HashMap UInt32 (Option (Expr × Expr))))
     (pc P : Expr) : MetaM (Option MVarId) := do
   let pcC := pc.cleanupAnnotations; let pC := P.cleanupAnnotations
-  unless pcC.isAppOfArity ``HAdd.hAdd 6 && pC.isAppOfArity ``Carbon.sepConj 2 do return none
+  unless pcC.isAppOfArity ``HAdd.hAdd 6 && pC.isAppOfArity ``AtomSep.sepConj 2 do return none
   let baseExpr := pcC.getArg! 4
   let some (64, curOff) := evalGroundBvAny? (pcC.getArg! 5) | return none
   let ctxExpr := pC.getArg! 0; let rest1 := (pC.getArg! 1).cleanupAnnotations
   unless curOff + 4 ≤ rawBytes.size && ctxExpr.cleanupAnnotations.isAppOfArity ``CodeAtomLoaded 2 &&
-         ctxExpr.cleanupAnnotations.getArg! 0 == atomConst && rest1.isAppOfArity ``Carbon.sepConj 2 &&
+         ctxExpr.cleanupAnnotations.getArg! 0 == atomConst && rest1.isAppOfArity ``AtomSep.sepConj 2 &&
          (rest1.getArg! 0).cleanupAnnotations.isAppOfArity ``regsOwn 1 do return none
   let plExpr := ctxExpr.cleanupAnnotations.getArg! 1; let regsAtom := rest1.getArg! 0
   let rbC := regsAtom.cleanupAnnotations.getArg! 0 |>.cleanupAnnotations; let rTail0 := rest1.getArg! 1
   unless rbC.isAppOfArity ``MachineRegs.mk 35 &&
-         (rbC.getArg! 34).cleanupAnnotations.isAppOfArity ``Carbon.SimdRegs.mk 32 do return none
-  let (f34, sv32) := Carbon.SymExecImpl.extractMachineRegsFields rbC; let spExpr := f34[31]!
+         (rbC.getArg! 34).cleanupAnnotations.isAppOfArity ``AtomSep.SimdRegs.mk 32 do return none
+  let (f34, sv32) := AtomSep.SymExecImpl.extractMachineRegsFields rbC; let spExpr := f34[31]!
   let wU32 : UInt32 := rawBytes[curOff]!.toUInt32 ||| (rawBytes[curOff + 1]!.toUInt32 <<< 8) |||
     (rawBytes[curOff + 2]!.toUInt32 <<< 16) ||| (rawBytes[curOff + 3]!.toUInt32 <<< 24)
   let some (instExpr, hDecLit) ← decodeCachedInstr? wU32 decCacheRef | return none
@@ -321,7 +321,7 @@ meta def tryGprQStore8MVar? (subGoal0 : MVarId) (onExit midPost : Expr)
       let baseOffE := regVal.getArg! 5
       let some (64, baseOffNat) := evalGroundBvAny? baseOffE | return none
       let off0Nat := (baseOffNat + immVal) % (2 ^ 64)
-      let off0E := Carbon.SymExecImpl.mkBv64OfNat off0Nat
+      let off0E := AtomSep.SymExecImpl.mkBv64OfNat off0Nat
       let rhsHr ← mkAppM ``HAdd.hAdd #[rbSpProj, baseOffE]
       let hr ← mkExpectedTypeHint (← mkEqRefl rhsHr) (← mkEq (mkApp2 (mkConst ``MachineRegs.readReg64) rbC baseE) rhsHr)
       let hsum ← mkExpectedTypeHint (← mkEqRefl off0E) (← mkEq (← mkAppM ``HAdd.hAdd #[baseOffE, immE]) off0E)
@@ -333,13 +333,13 @@ meta def tryGprQStore8MVar? (subGoal0 : MVarId) (onExit midPost : Expr)
     let hoffAl ← mkDecideProof (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
     let hoffBnd ← mkDecideProof (← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[offLit, mkNatLit 4], segLenExpr])
     let hoff4 ← mkEqRefl off4Lit
-    let nextPc := mkApp2 pcC.appFn!.appFn! baseExpr (Carbon.SymExecImpl.mkBv64OfNat (curOff + 4))
-    let mkBvOff := Carbon.SymExecImpl.mkBv64OfNat
+    let nextPc := mkApp2 pcC.appFn!.appFn! baseExpr (AtomSep.SymExecImpl.mkBv64OfNat (curOff + 4))
+    let mkBvOff := AtomSep.SymExecImpl.mkBv64OfNat
     let fin0 ← mkAppOptM ``OfNat.ofNat #[mkApp (mkConst ``Fin) (mkNatLit 2), mkNatLit 0, none]
     let fin1 ← mkAppOptM ``OfNat.ofNat #[mkApp (mkConst ``Fin) (mkNatLit 2), mkNatLit 1, none]
     let mkSlot8 (offN : Nat) (vE finE : Expr) : MetaM Expr := do
       let aE ← mkAppM ``HAdd.hAdd #[spExpr, mkBvOff offN]
-      return mkApp3 (mkConst ``Carbon.ptsTo) aE (mkConst ``Dfrac.full)
+      return mkApp3 (mkConst ``AtomSep.ptsTo) aE (mkConst ``Dfrac.full)
         (mkApp (mkConst ``Arm64.leBytes64) (mkApp2 (mkConst ``lane64) vE finE))
     if ic.isAppOfArity ``Arm64.Instr.stpSimd 4 &&
        (ic.getArg! 0).cleanupAnnotations.isConstOf ``Arm64.SimdMemSize.Q128 then
@@ -358,18 +358,18 @@ meta def tryGprQStore8MVar? (subGoal0 : MVarId) (onExit midPost : Expr)
                 let hoff8 ← mkExpectedTypeHint (← mkEqRefl off8E) (← mkEq (← mkAppM ``HAdd.hAdd #[off0E, mkBvOff 8]) off8E)
                 let hoff16 ← mkExpectedTypeHint (← mkEqRefl off16E) (← mkEq (← mkAppM ``HAdd.hAdd #[off0E, mkBvOff 16]) off16E)
                 let hoff24 ← mkExpectedTypeHint (← mkEqRefl off24E) (← mkEq (← mkAppM ``HAdd.hAdd #[off0E, mkBvOff 24]) off24E)
-                let c2 ← mkCongrArg (mkApp (mkConst ``Carbon.sepConj) u16) hQ24
-                let c1 ← mkCongrArg (mkApp (mkConst ``Carbon.sepConj) u8) (← mkEqTrans hQ16 c2)
-                let c0 ← mkCongrArg (mkApp (mkConst ``Carbon.sepConj) u0) (← mkEqTrans hQ8 c1)
+                let c2 ← mkCongrArg (mkApp (mkConst ``AtomSep.sepConj) u16) hQ24
+                let c1 ← mkCongrArg (mkApp (mkConst ``AtomSep.sepConj) u8) (← mkEqTrans hQ16 c2)
+                let c0 ← mkCongrArg (mkApp (mkConst ``AtomSep.sepConj) u0) (← mkEqTrans hQ8 c1)
                 let hPull ← mkEqTrans hAssoc (← mkEqTrans hQ0 c0)
                 let v1 := sv32[vt1Idx]!; let v2 := sv32[vt2Idx]!
                 let hv1 ← mkExpectedTypeHint (← mkEqRefl v1) (← mkEq (mkApp2 (mkConst ``MachineRegs.readVReg128) rbC vt1) v1)
                 let hv2 ← mkExpectedTypeHint (← mkEqRefl v2) (← mkEq (mkApp2 (mkConst ``MachineRegs.readVReg128) rbC vt2) v2)
                 let s0 ← mkSlot8 off0Nat v1 fin0; let s8 ← mkSlot8 (off0Nat + 8) v1 fin1
                 let s16 ← mkSlot8 (off0Nat + 16) v2 fin0; let s24 ← mkSlot8 (off0Nat + 24) v2 fin1
-                let nextTail := mkApp2 (mkConst ``Carbon.sepConj) s0
-                  (mkApp2 (mkConst ``Carbon.sepConj) s8 (mkApp2 (mkConst ``Carbon.sepConj) s16 (mkApp2 (mkConst ``Carbon.sepConj) s24 rAfter)))
-                let nextPre := mkApp2 (mkConst ``Carbon.sepConj) ctxExpr (mkApp2 (mkConst ``Carbon.sepConj) regsAtom nextTail)
+                let nextTail := mkApp2 (mkConst ``AtomSep.sepConj) s0
+                  (mkApp2 (mkConst ``AtomSep.sepConj) s8 (mkApp2 (mkConst ``AtomSep.sepConj) s16 (mkApp2 (mkConst ``AtomSep.sepConj) s24 rAfter)))
+                let nextPre := mkApp2 (mkConst ``AtomSep.sepConj) ctxExpr (mkApp2 (mkConst ``AtomSep.sepConj) regsAtom nextTail)
                 let nextMVar ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Reaches) onExit nextPc nextPre midPost) (← subGoal0.getTag)
                 subGoal0.assign (mkAppN (mkConst ``step_seg_stpq_uninit8_addr)
                   #[onExit, rTail0, rAfter, atomConst, plExpr, segLenExpr, offLit, off4Lit, wLit,
@@ -388,12 +388,12 @@ meta def tryGprQStore8MVar? (subGoal0 : MVarId) (onExit midPost : Expr)
         if let some (true, _, _, u0, rA0, hQ0) ← pullSpSized? 8 true spExpr t0 off0Nat eR then
           if let some (true, _, _, _, rAfter, hQ8) ← pullSpSized? 8 true spExpr t8 (off0Nat + 8) rA0 then
             let hoff8 ← mkExpectedTypeHint (← mkEqRefl off8E) (← mkEq (← mkAppM ``HAdd.hAdd #[off0E, mkBvOff 8]) off8E)
-            let hPull ← mkEqTrans hAssoc (← mkEqTrans hQ0 (← mkCongrArg (mkApp (mkConst ``Carbon.sepConj) u0) hQ8))
+            let hPull ← mkEqTrans hAssoc (← mkEqTrans hQ0 (← mkCongrArg (mkApp (mkConst ``AtomSep.sepConj) u0) hQ8))
             let val := sv32[vtIdx]!
             let hval ← mkExpectedTypeHint (← mkEqRefl val) (← mkEq (mkApp2 (mkConst ``MachineRegs.readVReg128) rbC vt) val)
             let s0 ← mkSlot8 off0Nat val fin0; let s8 ← mkSlot8 (off0Nat + 8) val fin1
-            let nextTail := mkApp2 (mkConst ``Carbon.sepConj) s0 (mkApp2 (mkConst ``Carbon.sepConj) s8 rAfter)
-            let nextPre := mkApp2 (mkConst ``Carbon.sepConj) ctxExpr (mkApp2 (mkConst ``Carbon.sepConj) regsAtom nextTail)
+            let nextTail := mkApp2 (mkConst ``AtomSep.sepConj) s0 (mkApp2 (mkConst ``AtomSep.sepConj) s8 rAfter)
+            let nextPre := mkApp2 (mkConst ``AtomSep.sepConj) ctxExpr (mkApp2 (mkConst ``AtomSep.sepConj) regsAtom nextTail)
             let nextMVar ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Reaches) onExit nextPc nextPre midPost) (← subGoal0.getTag)
             subGoal0.assign (mkAppN (mkConst ``step_seg_strq_uninit8_addr)
               #[onExit, rTail0, rAfter, atomConst, plExpr, segLenExpr, offLit, off4Lit, wLit,
@@ -422,22 +422,22 @@ elab "sym_sqz_seg" ppSpace atomId:ident ppSpace hlenId:ident ppSpace hnorelId:id
     let hsp16Prf ← elabTerm hsp16Id none
     let g0 ← getMainGoal
     let stopOff := stopStx.getNat
-    let finalGoal ← Carbon.SymExecImpl.withStepperRecDepth <| Carbon.SymExecImpl.withDeepSliceMode do
+    let finalGoal ← AtomSep.SymExecImpl.withStepperRecDepth <| AtomSep.SymExecImpl.withDeepSliceMode do
       let (atomConst, rawBytes) ← extractAtomBytesClean atomNm
       let segLenExpr := mkNatLit rawBytes.size
-      let atomBytesExpr := mkApp (mkConst ``Carbon.ObjLink.CodeAtom.bytes) atomConst
+      let atomBytesExpr := mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.bytes) atomConst
       let decCacheRef ← IO.mkRef ({} : Std.HashMap UInt32 (Option (Expr × Expr)))
       let spDecCacheRef ← IO.mkRef ({} : Std.HashMap UInt32 (Option (Bool × Expr × Nat × Nat × Expr × Expr)))
-      let curGoal0 ← Carbon.SymExecImpl.normGoalRegsInPlace g0 (etaBareFVar := false)
+      let curGoal0 ← AtomSep.SymExecImpl.normGoalRegsInPlace g0 (etaBareFVar := false)
       let curGoal ← canonKeccakGoal curGoal0 atomConst
       curGoal.withContext do
         let goalTy := (← instantiateMVars (← curGoal.getType)).cleanupAnnotations
         let (onExit, pc0, P0, post) := (goalTy.getArg! 0, goalTy.getArg! 1, goalTy.getArg! 2, goalTy.getArg! 3)
-        let mPcNext ← mkFreshExprMVar Carbon.SymExecImpl.bv64Type
+        let mPcNext ← mkFreshExprMVar AtomSep.SymExecImpl.bv64Type
         let mPNext ← mkFreshExprMVar (mkConst ``SepProp)
-        let midPost := Expr.lam `pc' Carbon.SymExecImpl.bv64Type
-          (mkApp2 (mkConst ``Carbon.sepConj)
-            (mkApp (mkConst ``Carbon.pure) (mkApp3 (mkConst ``Eq [Level.one]) Carbon.SymExecImpl.bv64Type (.bvar 0) mPcNext))
+        let midPost := Expr.lam `pc' AtomSep.SymExecImpl.bv64Type
+          (mkApp2 (mkConst ``AtomSep.sepConj)
+            (mkApp (mkConst ``AtomSep.pure) (mkApp3 (mkConst ``Eq [Level.one]) AtomSep.SymExecImpl.bv64Type (.bvar 0) mPcNext))
             mPNext) .default
         let rawChunkTy := mkApp4 (mkConst ``Reaches) onExit pc0 P0 midPost
         let mChunk ← mkFreshExprSyntheticOpaqueMVar rawChunkTy
@@ -445,7 +445,7 @@ elab "sym_sqz_seg" ppSpace atomId:ident ppSpace hlenId:ident ppSpace hnorelId:id
         for _ in [0 : 128] do
           let ty := (← instantiateMVars (← subGoal.getType)).cleanupAnnotations
           let (pc, P) := (ty.getArg! 1, ty.getArg! 2)
-          if let some (_, _, curOffCheck, _) ← subGoal.withContext (Carbon.SymExecImpl.parseAtomPc? pc) then
+          if let some (_, _, curOffCheck, _) ← subGoal.withContext (AtomSep.SymExecImpl.parseAtomPc? pc) then
             if curOffCheck == stopOff then break
           if let some n ← tryFastPureMVar? subGoal onExit midPost atomConst atomBytesExpr segLenExpr rawBytes hlenPrf hnorelPrf halPrf decCacheRef pc P then
             subGoal := n
@@ -460,7 +460,7 @@ elab "sym_sqz_seg" ppSpace atomId:ident ppSpace hlenId:ident ppSpace hnorelId:id
           else
             subGoal ← stepSingleMlkemInstr subGoal
             subGoal ← canonKeccakGoal subGoal atomConst
-        subGoal ← Carbon.SymExecImpl.finishStepCont subGoal (Carbon.SymExecImpl.mkBv64OfNat 0) 0 (normPcAndRegs := false) (reassocPre := true)
+        subGoal ← AtomSep.SymExecImpl.finishStepCont subGoal (AtomSep.SymExecImpl.mkBv64OfNat 0) 0 (normPcAndRegs := false) (reassocPre := true)
         subGoal ← canonKeccakGoal subGoal atomConst
         let (pcEnd, PEnd) ← subGoal.withContext do
           let endTy := (← instantiateMVars (← subGoal.getType)).cleanupAnnotations
@@ -471,7 +471,7 @@ elab "sym_sqz_seg" ppSpace atomId:ident ppSpace hlenId:ident ppSpace hnorelId:id
           Pure.pure (← instantiateMVars pcE, ← instantiateMVars pE)
         let chunkPrf ← instantiateMVars mChunk; let chunkTy ← instantiateMVars rawChunkTy
         let mNext ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Reaches) onExit pcEnd PEnd post)
-        let cutBody := mkAppN (mkConst ``Carbon.Reaches.cut_at) #[onExit, pc0, pcEnd, P0, PEnd, post, .bvar 0, mNext]
+        let cutBody := mkAppN (mkConst ``AtomSep.Reaches.cut_at) #[onExit, pc0, pcEnd, P0, PEnd, post, .bvar 0, mNext]
         curGoal.assign (mkApp (Expr.lam `_hChunk chunkTy cutBody .default) chunkPrf)
         latchSegRegsAndFpsr mNext.mvarId!
     replaceMainGoal [finalGoal]
@@ -498,7 +498,7 @@ theorem bupd_sqz4_168_to_uninit {onExit : ProcessOutcome → Prop} {pc : BitVec 
   rw [show (sp + 0x68c0#64) + BitVec.ofNat 64 168 = sp + 0x6968#64 by bv_omega,
       show (sp + 0x68c0#64) + BitVec.ofNat 64 (2 * 168) = sp + 0x6a10#64 by bv_omega,
       show (sp + 0x68c0#64) + BitVec.ofNat 64 (3 * 168) = sp + 0x6ab8#64 by bv_omega]
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
   refine bupd_uninit_at_tail hb0 rfl ?_
   pull_sp sp [0x6968]
   refine bupd_uninit_at_tail hb1 rfl ?_
@@ -514,9 +514,9 @@ theorem bupd_sqz4_168_to_uninit {onExit : ProcessOutcome → Prop} {pc : BitVec 
         ptsToUninit (sp + 0x68c0#64) 672 := by
     symm
     rw [show (672 : Nat) = 168 + (168 + (168 + 168)) from rfl,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x68c0 168,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x6968 168,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x6a10 168]
+        AtomSep.ptsToUninit_add (by decide), AtomSep.atomAddr_add_off_add sp 0x68c0 168,
+        AtomSep.ptsToUninit_add (by decide), AtomSep.atomAddr_add_off_add sp 0x6968 168,
+        AtomSep.ptsToUninit_add (by decide), AtomSep.atomAddr_add_off_add sp 0x6a10 168]
   rw [hmerge]
   exact hcont
 

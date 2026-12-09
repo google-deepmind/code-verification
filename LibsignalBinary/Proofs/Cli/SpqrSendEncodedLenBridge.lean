@@ -12,6 +12,7 @@ module
 public import LibsignalBinary.Proofs.Cli.SpqrSendOwn -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.SpqrV1.ProtoRepr.Defs -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Spqr.ProtoVarintBase
+import ProofLib.ABI.FrameAuto
 
 /-!
 # SPQR `prost::Message::encoded_len` `AbiSpec` & Pure `Proto` Bridges (`Cli.SpqrSendEncodedLenBridge`)
@@ -29,7 +30,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.SpqrSendEncodedLenBridge
 
-open Carbon (AbiSpec CalleeSavedPreserved SepProp MachineRegs regsOwn StackBelow)
+open AtomSep (AbiSpec CalleeSavedPreserved SepProp MachineRegs regsOwn StackBelow)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open CryptoVerification.LibsignalSpqrV1 (PolynomialEncoder PolynomialDecoder ProtoPolynomialEncoder
   ProtoPolynomialDecoder ProtoAuthenticator ChainPB VersionNegotiationPB
@@ -53,17 +54,7 @@ open CryptoVerification.SpqrV1.ProtoRepr (varintLen u32VarintFieldEncodedLen
     ⌜rb'.x0 = BitVec.ofNat 64 encLen⌝ ∗
     ownPred
 
-@[simp]
-theorem prostEncodedLenSpec_frameX16 (selfPtr : BitVec 64) (ownPred : SepProp)
-    (encLen stackNeed : Nat) :
-    (prostEncodedLenSpec selfPtr ownPred encLen stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem prostEncodedLenSpec_frameX30 (selfPtr : BitVec 64) (ownPred : SepProp)
-    (encLen stackNeed : Nat) :
-    (prostEncodedLenSpec selfPtr ownPred encLen stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostEncodedLenSpec
 
 @[expose] def encLenRetPost (rb : MachineRegs) (ownPred : SepProp) (encLen stackNeed : Nat) :
     BitVec 64 → SepProp :=

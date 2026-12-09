@@ -1010,8 +1010,8 @@ fn emit_interproc_callee_stubs(
 
     writeln!(
         s,
-        "/-- Pre-populated `CalleeAbiEnv` proof template for `{}_callees` (max callee `stackNeed` := {}). -/",
-        fn_name, max_callee_stack
+        "/-- Pre-populated `CalleeAbiEnv` proof for `{}_callees` via `callee_abi_env [...]` (max callee `stackNeed` := {}).\n    Obtain `hnoVen` via `{}_noVen pl hven` from the decompiled module. -/",
+        fn_name, max_callee_stack, fn_name
     )
     .unwrap();
     writeln!(
@@ -1028,7 +1028,7 @@ fn emit_interproc_callee_stubs(
     .unwrap();
     writeln!(
         s,
-        "    (hnoVen : ∀ r ∈ {}.relocs, (r.kind = .call26 ∨ r.kind = .jump26) → pl.veneerAt {}.id r.offset = none)",
+        "    (hnoVen : ∀ {{sym : TargetRef}}, ∀ r ∈ {}.relocs, (r.kind = .call26 ∨ r.kind = .jump26) → r.target = sym → pl.veneerAt {}.id r.offset = none)",
         cfg.atom_expr, cfg.atom_expr
     )
     .unwrap();
@@ -1042,7 +1042,7 @@ fn emit_interproc_callee_stubs(
     }
     writeln!(
         s,
-        "    : CalleeAbiEnv onExit {} pl ctx {} {}MachCFG.symSigs ({}_callees pl {}) := by",
+        "    : CalleeAbiEnv onExit {} pl ctx {} {}MachCFG.symSigs ({}_callees pl {}) :=",
         cfg.atom_expr,
         max_callee_stack,
         fn_name,
@@ -1050,9 +1050,9 @@ fn emit_interproc_callee_stubs(
         spec_names.join(" ")
     )
     .unwrap();
-    writeln!(s, "  refine calleeAbiEnv_ofList ?_").unwrap();
-    writeln!(s, "  intro i P hget").unwrap();
+    writeln!(s, "  callee_abi_env [").unwrap();
     for (idx, c) in stubs.iter().enumerate() {
+        let comma = if idx + 1 < stubs.len() { "," } else { "" };
         if c.is_call {
             let entry_thm = if c.uses_sret {
                 "calleeEntryOk_abi_sret"
@@ -1061,20 +1061,27 @@ fn emit_interproc_callee_stubs(
             };
             writeln!(
                 s,
-                "  -- SymId {}: `{}` via `{} (symId := {}) (symName := \"{}\") (argCount := {}) (retCount := {})` (stackNeed := {})",
-                idx, c.raw_sym, entry_thm, idx, c.raw_sym, c.arg_count, c.ret_count, c.stack_need
+                "    -- SymId {}: `{}` ({} args -> {} rets, stackNeed := {})",
+                idx, c.raw_sym, c.arg_count, c.ret_count, c.stack_need
+            )
+            .unwrap();
+            writeln!(
+                s,
+                "    {} (symId := {}) (symName := \"{}\") (argCount := {}) (retCount := {})\n      rfl hnoVen (fun _ ⟨h1, h2, h3⟩ => ⟨spec_{}, h1, h2, h3, hok_{}⟩){}",
+                entry_thm, idx, c.raw_sym, c.arg_count, c.ret_count, c.ident, c.ident, comma
             )
             .unwrap();
         } else {
             writeln!(
                 s,
-                "  -- SymId {}: non-call `SymAddr` `{}` via `fun _ _ _ _ _ _ h => False.elim h`",
+                "    -- SymId {}: non-call `SymAddr` `{}`",
                 idx, c.raw_sym
             )
             .unwrap();
+            writeln!(s, "    calleeEntryOk_data (symId := {}){}", idx, comma).unwrap();
         }
     }
-    writeln!(s, "  sorry\n").unwrap();
+    writeln!(s, "  ]\n").unwrap();
 }
 
 fn push_unique_import(
@@ -2233,6 +2240,8 @@ pub fn emit_proof_skeleton_full(
                     },
                     arg_count: c.arg_count,
                     ret_count: c.ret_count,
+                    varg_count: 0,
+                    vret_count: 0,
                     uses_sret: c.uses_sret,
                     sret_override: None,
                 })
@@ -2273,6 +2282,442 @@ pub fn emit_proof_skeleton_full(
         interproc,
         loop_invs,
     )
+}
+
+/// Format a ProofLib V2 `CallSpec` body using typed constructors (`CallSpec.fn0`..`fn8`,
+/// `fn*_void`, `fn*_pair`, `sret*`) or an explicit `RegLoc` signature when FP/SIMD (`v0..v7`)
+/// arguments or returns are present.
+fn format_v2_call_spec_body(
+    gpr_args: usize,
+    vreg_args: &[u8],
+    is_sret: bool,
+    gpr_rets: usize,
+    vreg_rets: &[u8],
+    stack_need: usize,
+    param_names: &[String],
+    indent: &str,
+) -> String {
+    let mut s = String::new();
+    let has_v = !vreg_args.is_empty() || !vreg_rets.is_empty();
+    let stack_arg = if stack_need > 0 {
+        format!(" (stackNeed := {})", stack_need)
+    } else {
+        String::new()
+    };
+
+    let has_typed_ctor = !has_v
+        && ((is_sret && gpr_rets == 0 && gpr_args <= 4)
+            || (!is_sret && gpr_rets == 0 && gpr_args <= 8)
+            || (!is_sret && gpr_rets == 1 && gpr_args <= 8)
+            || (!is_sret && gpr_rets == 2 && gpr_args <= 4));
+    if !has_typed_ctor {
+        let mut arg_locs: Vec<String> = Vec::new();
+        if is_sret {
+            arg_locs.push("RegLoc.sret".to_string());
+        }
+        for i in 0..gpr_args.min(8) {
+            arg_locs.push(format!("RegLoc.x ⟨{}, by decide⟩", i));
+        }
+        for &v in vreg_args {
+            arg_locs.push(format!("RegLoc.v ⟨{}, by decide⟩", v));
+        }
+        let mut ret_locs: Vec<String> = Vec::new();
+        for i in 0..gpr_rets.min(2) {
+            ret_locs.push(format!("RegLoc.x ⟨{}, by decide⟩", i));
+        }
+        for &v in vreg_rets {
+            ret_locs.push(format!("RegLoc.v ⟨{}, by decide⟩", v));
+        }
+        let _ = writeln!(s, "{indent}{{ sig :=");
+        let _ = writeln!(s, "{indent}    {{ argLocs := [{}],", arg_locs.join(", "));
+        let _ = writeln!(s, "{indent}      retLocs := [{}],", ret_locs.join(", "));
+        let _ = writeln!(s, "{indent}      stackNeed := {} }},", stack_need);
+        let _ = writeln!(s, "{indent}  pre := fun _args => emp,");
+        let _ = writeln!(s, "{indent}  post := fun _args _rets => emp }}");
+        return s;
+    }
+
+    let total_args = gpr_args + usize::from(is_sret);
+    let mut binders: Vec<String> = Vec::with_capacity(total_args);
+    for idx in 0..total_args {
+        if let Some(name) = param_names.get(idx) {
+            binders.push(format!("_{}", name));
+        } else if is_sret && idx == 0 {
+            binders.push("_sret".to_string());
+        } else {
+            let arg_i = if is_sret { idx - 1 } else { idx };
+            binders.push(format!("_x{}", arg_i));
+        }
+    }
+    let pre_expr = if binders.is_empty() {
+        "emp".to_string()
+    } else {
+        format!("fun {} => emp", binders.join(" "))
+    };
+    let post_expr = match (is_sret, gpr_rets) {
+        (true, 0) | (false, 0) => {
+            if binders.is_empty() {
+                "emp".to_string()
+            } else {
+                format!("fun {} => emp", binders.join(" "))
+            }
+        }
+        (false, 1) => {
+            if binders.is_empty() {
+                "fun _ret => emp".to_string()
+            } else {
+                format!("fun {} _ret => emp", binders.join(" "))
+            }
+        }
+        (false, 2) => {
+            if binders.is_empty() {
+                "fun _r0 _r1 => emp".to_string()
+            } else {
+                format!("fun {} _r0 _r1 => emp", binders.join(" "))
+            }
+        }
+        _ => "fun _args _rets => emp".to_string(),
+    };
+
+    let ctor = if is_sret {
+        format!("CallSpec.sret{}", gpr_args)
+    } else {
+        match gpr_rets {
+            0 => format!("CallSpec.fn{}_void", gpr_args),
+            1 => format!("CallSpec.fn{}", gpr_args),
+            2 => format!("CallSpec.fn{}_pair", gpr_args),
+            _ => unreachable!(),
+        }
+    };
+    let _ = writeln!(s, "{indent}{ctor}{stack_arg}");
+    let _ = writeln!(s, "{indent}  (pre := {pre_expr})");
+    let _ = writeln!(s, "{indent}  (post := {post_expr})");
+    s
+}
+
+/// Emit a clean, `module`-hygienic ProofLib V2 (`ProofLib.ABI.V2` + `ProofLib.VDec.V2`)
+/// proof skeleton module.
+#[allow(clippy::too_many_arguments)]
+pub fn emit_v2_proof_skeleton(
+    cfg: &SkeletonConfig<'_>,
+    mach: &FnMachCfg,
+    hints: &FnHints,
+    ir: &IrFn,
+    atom_has_relocs: bool,
+    atom_has_call_relocs: bool,
+    interproc: Option<&InterprocSkeletonHints>,
+) -> String {
+    let mut s = String::new();
+
+    // Apache 2.0 license header BEFORE `module`.
+    let _ = writeln!(s, "/-");
+    let _ = writeln!(s, "Copyright 2026 Google LLC");
+    let _ = writeln!(s);
+    let _ = writeln!(
+        s,
+        "All code is licensed under the Apache License, Version 2.0 (the \"Apache 2.0\"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0"
+    );
+    let _ = writeln!(s);
+    let _ = writeln!(
+        s,
+        "Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and"
+    );
+    let _ = writeln!(s, "limitations under the License.");
+    let _ = writeln!(s, "-/\n");
+
+    let _ = writeln!(s, "module\n");
+
+    // Public imports: only what appears in the public theorem / CallSpec signature.
+    let _ = writeln!(s, "public import ProofLib.ABI.V2");
+    if !cfg.atom_import.trim().is_empty() {
+        let _ = writeln!(s, "public import {}", cfg.atom_import.trim());
+    }
+    let mut seen_pub: BTreeSet<String> = BTreeSet::new();
+    seen_pub.insert("ProofLib.ABI.V2".to_string());
+    if !cfg.atom_import.trim().is_empty() {
+        seen_pub.insert(cfg.atom_import.trim().to_string());
+    }
+    for imp in cfg.extra_imports {
+        let t = imp.trim();
+        if !t.is_empty() && seen_pub.insert(t.to_string()) {
+            let _ = writeln!(s, "public import {}", t);
+        }
+    }
+    // Private proof-only imports.
+    let _ = writeln!(s, "import ProofLib.VDec.V2");
+    let _ = writeln!(s, "import {}", cfg.decomp_import);
+    if cfg.use_bv_oracle {
+        let _ = writeln!(s, "import ProofLib.BV.SmtOracle");
+    }
+    let _ = writeln!(s);
+
+    let _ = writeln!(
+        s,
+        "/-!\n# ProofLib V2 Proof Skeleton for `{}` (`{}`)\n\n\
+         Auto-generated by `arm64-decompile --v2 --emit-skeleton`.\n\
+         Replace the placeholder `CallSpec` pre/postconditions and complete the IPM proof below.\n-/\n",
+        cfg.fn_name, cfg.debug_name
+    );
+
+    let _ = writeln!(s, "set_option autoImplicit false\n");
+    let _ = writeln!(s, "public section\n");
+    let _ = writeln!(s, "namespace {}\n", cfg.namespace);
+
+    let mut opens = vec![
+        "Arm64".to_string(),
+        "AtomSep".to_string(),
+        "AtomSep.IPM".to_string(),
+        "AtomSep.ABI.V2".to_string(),
+        "VDec.V2".to_string(),
+    ];
+    for o in cfg.extra_opens {
+        let t = o.trim();
+        if !t.is_empty() && !opens.iter().any(|x| x == t) {
+            opens.push(t.to_string());
+        }
+    }
+    let _ = writeln!(s, "open {}\n", opens.join(" "));
+
+    // Discover entry argument locations & return locations.
+    let entry_ssa = hints
+        .block_ins
+        .get(mach.entry)
+        .map(|b| b.ssa_locs.as_slice())
+        .unwrap_or(&[]);
+    let is_sret = entry_ssa
+        .first()
+        .is_some_and(|(loc, _)| matches!(loc, Loc::Gpr(8)));
+    let gpr_args = entry_ssa
+        .iter()
+        .filter_map(|(loc, _)| match *loc {
+            Loc::Gpr(g) if g < 8 => Some(g as usize + 1),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    let vreg_args: Vec<u8> = entry_ssa
+        .iter()
+        .filter_map(|(loc, _)| match *loc {
+            Loc::Vreg(v) if v < 8 => Some(v),
+            _ => None,
+        })
+        .collect();
+    let gpr_rets = hints.ret_regs.len();
+    let vreg_rets = &hints.ret_vregs;
+    let stack_need = hints.layout.frame_size + hints.layout.max_callee_stack;
+    let param_names = cfg
+        .hints
+        .resolve_param_names(gpr_args + usize::from(is_sret) + vreg_args.len());
+
+    // Collect actually-called `SymId`s from `ir`.
+    let mut called_syms: BTreeSet<usize> = BTreeSet::new();
+    for blk in &ir.blocks {
+        for op in &blk.ops {
+            if let Op::Call { sym, .. } = *op {
+                called_syms.insert(sym);
+            }
+        }
+        match blk.term {
+            Term::TailCall { sym_id, .. } => {
+                called_syms.insert(sym_id);
+            }
+            Term::CallNoRet { sym, .. } => {
+                called_syms.insert(sym);
+            }
+            _ => {}
+        }
+    }
+
+    // Build callee specs and FnSpecAt hypotheses for every called symbol.
+    struct V2CalleeStub {
+        spec_name: String,
+        hyp_name: String,
+        addr_expr: String,
+        sig_label: String,
+        body: String,
+    }
+    let mut callee_stubs: Vec<V2CalleeStub> = Vec::new();
+    let mut used_callee_names: BTreeSet<String> = BTreeSet::new();
+    for &sym_id in &called_syms {
+        let Some(cs) = mach.sym_sigs.get(sym_id) else {
+            continue;
+        };
+        let (raw_name, addr_expr) = match &cs.target {
+            TargetRef::Sym { name, .. } => (
+                name.clone(),
+                format!("pl.symAddr \"{}\"", name),
+            ),
+            TargetRef::Atom { id_expr, sec_off } => {
+                let short = id_expr
+                    .rsplit('.')
+                    .next()
+                    .unwrap_or(id_expr)
+                    .strip_suffix("AtomId")
+                    .unwrap_or(id_expr);
+                let addr = if *sec_off == 0 {
+                    format!("pl.atomAddr {}", id_expr)
+                } else {
+                    format!("pl.atomAddr {} + {}#64", id_expr, sec_off)
+                };
+                (short.to_string(), addr)
+            }
+        };
+        let base_ident = sanitize_lean_ident(&raw_name, &format!("callee{}", sym_id));
+        let mut unique = base_ident.clone();
+        let mut suffix = 1usize;
+        while !used_callee_names.insert(unique.clone()) {
+            unique = format!("{}_{}", base_ident, suffix);
+            suffix += 1;
+        }
+        let callee_stack = interproc
+            .and_then(|ip| ip.callees.get(sym_id))
+            .map(|c| c.stack_need)
+            .unwrap_or(0);
+        let callee_vargs: Vec<u8> = (0..cs.varg_count.min(8) as u8).collect();
+        let callee_vrets: Vec<u8> = (0..cs.vret_count.min(8) as u8).collect();
+        let body = format_v2_call_spec_body(
+            cs.arg_count,
+            &callee_vargs,
+            cs.uses_sret,
+            cs.ret_count,
+            &callee_vrets,
+            callee_stack,
+            &[],
+            "  ",
+        );
+        callee_stubs.push(V2CalleeStub {
+            spec_name: format!("{}Spec", unique),
+            hyp_name: format!("h_{}", unique),
+            addr_expr,
+            sig_label: raw_name,
+            body,
+        });
+    }
+
+    for c in &callee_stubs {
+        let _ = writeln!(
+            s,
+            "/-- Placeholder V2 `CallSpec` for callee `{}`; replace with imported callee spec. -/",
+            c.sig_label
+        );
+        let _ = writeln!(s, "private def {} : CallSpec :=", c.spec_name);
+        s.push_str(&c.body);
+        let _ = writeln!(s);
+    }
+
+    // Main function CallSpec.
+    let _ = writeln!(
+        s,
+        "/-- ProofLib V2 calling-convention-abstract contract for `{}` (`{}`). -/",
+        cfg.fn_name, cfg.debug_name
+    );
+    let _ = writeln!(s, "@[expose] def {}Spec : CallSpec :=", cfg.fn_name);
+    s.push_str(&format_v2_call_spec_body(
+        gpr_args,
+        &vreg_args,
+        is_sret,
+        gpr_rets,
+        vreg_rets,
+        stack_need,
+        &param_names,
+        "  ",
+    ));
+    let _ = writeln!(s);
+
+    // Choose the appropriate V2 soundness bridge.
+    let has_dead_blocks = mach.blocks.iter().any(|b| b.is_unreachable);
+    let has_live_call_relocs = mach.blocks.iter().filter(|b| !b.is_unreachable).any(|b| {
+        b.insts.iter().chain(b.term.iter()).any(|mi| {
+            matches!(
+                mi.reloc,
+                crate::fn_lift::RelocExpect::Call26 { .. }
+                    | crate::fn_lift::RelocExpect::Call26Sret { .. }
+                    | crate::fn_lift::RelocExpect::Jump26 { .. }
+                    | crate::fn_lift::RelocExpect::Jump26Sret { .. }
+            )
+        })
+    });
+    let (bridge_name, needs_veneer) = if !atom_has_relocs && !has_dead_blocks {
+        ("liftFn_abiCallOk_decompiled_noRelocs", false)
+    } else if !atom_has_call_relocs && !has_dead_blocks {
+        ("liftFn_abiCallOk_decompiled_noCallRelocs", false)
+    } else if !has_live_call_relocs && has_dead_blocks {
+        ("liftFn_abiCallOk_decompiled_deadBlocks", false)
+    } else {
+        ("liftFn_abiCallOk_decompiled", true)
+    };
+
+    let _ = writeln!(
+        s,
+        "/-- V2 machine-code correctness theorem for `{}` (`{}`). -/",
+        cfg.fn_name, cfg.debug_name
+    );
+    let _ = writeln!(
+        s,
+        "public theorem {}_abiCallOk {{onExit : ProcessOutcome → Prop}} {{pl : LinkPlacement}}",
+        cfg.fn_name
+    );
+    let _ = writeln!(s, "    {{ctx : SepProp}} [SepPersistent ctx]");
+    let _ = writeln!(s, "    (hcode : ctx ⊢ CodeAtomLoaded {} pl)", cfg.atom_expr);
+    if needs_veneer {
+        let _ = writeln!(
+            s,
+            "    (hven : ctx ⊢ AtomVeneersLoaded {} pl)",
+            cfg.atom_expr
+        );
+    }
+    for c in &callee_stubs {
+        let _ = writeln!(
+            s,
+            "    ({} : ctx ⊢ FnSpecAt onExit ({}) {})",
+            c.hyp_name, c.addr_expr, c.spec_name
+        );
+    }
+    let _ = writeln!(
+        s,
+        "    : AbiCallOk onExit (pl.atomAddr {}.id) ctx {}Spec.toAbiSpec {}Spec.sig.flavor := by",
+        cfg.atom_expr, cfg.fn_name, cfg.fn_name
+    );
+    if needs_veneer {
+        let _ = writeln!(
+            s,
+            "  refine VDec.V2.{} {} {}MachCFG {}Hints {}IR {}Spec",
+            bridge_name, cfg.atom_expr, cfg.fn_name, cfg.fn_name, cfg.fn_name, cfg.fn_name
+        );
+        let _ = writeln!(s, "    hcode hven {}_decompiled ?_", cfg.fn_name);
+    } else {
+        let _ = writeln!(
+            s,
+            "  refine VDec.V2.{} {} {}MachCFG {}Hints {}IR {}Spec",
+            bridge_name, cfg.atom_expr, cfg.fn_name, cfg.fn_name, cfg.fn_name, cfg.fn_name
+        );
+        let _ = writeln!(s, "    hcode {}_decompiled ?_", cfg.fn_name);
+    }
+    let _ = writeln!(s, "  v2_start");
+    let _ = writeln!(s, "  wp_steps");
+    for c in &callee_stubs {
+        let _ = writeln!(
+            s,
+            "  -- Callee `{}`: use `wp_call {}` (with `{}`)",
+            c.sig_label, c.spec_name, c.hyp_name
+        );
+    }
+    if has_dead_blocks {
+        let _ = writeln!(
+            s,
+            "  -- Dead/cold blocks are lifted to `Term.unreachable`; discharge with `wp_unreachable`."
+        );
+    }
+    let _ = writeln!(s, "  wp_ret");
+    if cfg.use_bv_oracle {
+        let _ = writeln!(s, "  bv_oracle");
+    } else {
+        let _ = writeln!(s, "  sorry");
+    }
+    let _ = writeln!(s);
+    let _ = writeln!(s, "end {}", cfg.namespace);
+    let _ = writeln!(s, "end");
+    s
 }
 
 fn emit_proof_skeleton_inner(
@@ -2411,8 +2856,8 @@ fn emit_extract_skeleton(
     let mut opens = vec![
         "Arm64",
         "Arm64.Process",
-        "Carbon",
-        "Carbon.ObjLink",
+        "AtomSep",
+        "AtomSep.ObjLink",
         "VDec.IR",
         "VDec.Lift",
         "VDec.Extract",
@@ -2827,7 +3272,7 @@ open {opens}
     // Emit extracted AbiCallOk theorem + consequence wrapper.
     writeln!(
         s,
-        "/-- End-to-end `Carbon.AbiCallOk` via `{}` and `{}`. -/",
+        "/-- End-to-end `AtomSep.AbiCallOk` via `{}` and `{}`. -/",
         lift_thm, conseq_thm
     )
     .unwrap();
@@ -3160,6 +3605,7 @@ fn emit_lowir_skeleton(
     push_unique_import(&mut s, &mut seen_imports, decomp_is_public, cfg.decomp_import);
     push_unique_import(&mut s, &mut seen_imports, false, "ProofLib.VDec.IR.Tactics");
     push_unique_import(&mut s, &mut seen_imports, false, "ProofLib.VDec.Lift.AbiBridge");
+    push_unique_import(&mut s, &mut seen_imports, false, "ProofLib.VDec.Extract.LiftMacro");
     if needs_abi_7_8 {
         push_unique_import(
             &mut s,
@@ -3178,8 +3624,8 @@ fn emit_lowir_skeleton(
     let mut opens = vec![
         "Arm64",
         "Arm64.Process",
-        "Carbon",
-        "Carbon.ObjLink",
+        "AtomSep",
+        "AtomSep.ObjLink",
         "VDec.IR",
         "VDec.Lift",
     ];
@@ -3385,6 +3831,27 @@ open {opens}
     }
     writeln!(s, "  ir_enter").unwrap();
     writeln!(s, "  ir_steps").unwrap();
+    let has_ir_calls = ir.blocks.iter().any(|b| {
+        b.ops
+            .iter()
+            .any(|op| matches!(op, Op::Call { .. } | Op::CallIndirect { .. }))
+            || matches!(
+                b.term,
+                Term::TailCall { .. } | Term::CallNoRet { .. } | Term::TailCallIndirect { .. }
+            )
+    });
+    writeln!(
+        s,
+        "  -- Open struct/region invariants inline with `ir_open_inv <inv_open> as [x, y, hxy]`."
+    )
+    .unwrap();
+    if has_ir_calls {
+        writeln!(
+            s,
+            "  -- Step direct/indirect/tail calls inline with `ir_call <calleeSpec> with r0`."
+        )
+        .unwrap();
+    }
     let mut lowir_emitted_lets: BTreeSet<String> = BTreeSet::new();
     let lowir_in_scope_params: &[String] = if !is_sret && arg_count <= 8 {
         &param_names
@@ -3505,16 +3972,29 @@ open {opens}
     }
     writeln!(s, "  sorry\n").unwrap();
 
-    // 3. End-to-end `Carbon.AbiCallOk` via `liftFnAtom_abi_sound_withMaxCalleeStack` (or sret variant).
+    // 3. End-to-end `AtomSep.AbiCallOk` via declarative `vdec_lift ir`.
     let only_pred = if is_sret {
         format!("OnlyArgsRetsSret {} {}", arg_count, ret_count)
     } else {
         format!("OnlyArgsRets {} {}", arg_count, ret_count)
     };
+    let mut lift_ir_opts: Vec<String> = Vec::new();
+    if is_sret {
+        lift_ir_opts.push("sret".to_string());
+    }
+    if !ir.allocas.is_empty() {
+        lift_ir_opts.push("alloca".to_string());
+    }
+    lift_ir_opts.push("mcs := mcs".to_string());
+    lift_ir_opts.push(format!("callees := {}", callees_expr));
+    lift_ir_opts.push("hcallees := hcallees".to_string());
+    lift_ir_opts.push(format!("decompiled := {}_decompiled", fn_name));
+    lift_ir_opts.push(format!("all64 := {}_all64", fn_name));
+    lift_ir_opts.push("hctx := hctx".to_string());
     writeln!(
         s,
-        "/-- End-to-end `Carbon.AbiCallOk` lifted from `{}_ir_ok`. -/",
-        fn_name
+        "/-- End-to-end `AtomSep.AbiCallOk` lifted via `vdec_lift ir` (pass `{}_noVen pl hven` to `{}_hcallees`). -/",
+        fn_name, fn_name
     )
     .unwrap();
     writeln!(
@@ -3555,51 +4035,26 @@ open {opens}
     .unwrap();
     writeln!(
         s,
-        "    AbiCallOk onExit (pl.atomAddr {}.id) ctx (spec ({} + mcs)) :=",
+        "    AbiCallOk onExit (pl.atomAddr {}.id) ctx (spec ({} + mcs)) := by",
         cfg.atom_expr, frame_size
     )
     .unwrap();
-    if is_sret {
-        writeln!(s, "  liftFnAtom_abi_sret_sound").unwrap();
-        writeln!(
-            s,
-            "    {} {}MachCFG {}Hints {}IR ({})",
-            cfg.atom_expr, fn_name, fn_name, fn_name, callees_expr
-        )
-        .unwrap();
-        writeln!(
-            s,
-            "    (spec ({} + mcs)) {} {}",
-            frame_size, arg_count, ret_count
-        )
-        .unwrap();
-        writeln!(
-            s,
-            "    hctx {}_decompiled {}_all64 rfl rfl rfl hstack honly hcallees ({}_ir_ok pl{} spec)",
-            fn_name, fn_name, fn_name, callee_spec_args
-        )
-        .unwrap();
-    } else {
-        writeln!(s, "  liftFnAtom_abi_sound_withMaxCalleeStack").unwrap();
-        writeln!(
-            s,
-            "    {} {}MachCFG {}Hints {}IR ({})",
-            cfg.atom_expr, fn_name, fn_name, fn_name, callees_expr
-        )
-        .unwrap();
-        writeln!(
-            s,
-            "    (spec ({} + mcs)) {} {} mcs",
-            frame_size, arg_count, ret_count
-        )
-        .unwrap();
-        writeln!(
-            s,
-            "    hctx {}_decompiled {}_all64 rfl rfl rfl hstack honly hcallees ({}_ir_ok pl{} spec)",
-            fn_name, fn_name, fn_name, callee_spec_args
-        )
-        .unwrap();
-    }
+    writeln!(
+        s,
+        "  vdec_lift ir {} {}MachCFG {}Hints {}IR ({}, {})",
+        cfg.atom_expr, fn_name, fn_name, fn_name, arg_count, ret_count
+    )
+    .unwrap();
+    writeln!(s, "    ({})", lift_ir_opts.join(", ")).unwrap();
+    writeln!(
+        s,
+        "  -- Or delegate directly via `{}_ir_ok pl{} spec` when keeping `IRFnOk` separate.",
+        fn_name, callee_spec_args
+    )
+    .unwrap();
+    writeln!(s, "  ir_enter").unwrap();
+    writeln!(s, "  ir_steps").unwrap();
+    writeln!(s, "  sorry").unwrap();
 
     writeln!(s, "\nend {}", cfg.namespace).unwrap();
     s
@@ -3676,6 +4131,10 @@ fn emit_monadic_skeleton(
         push_unique_import(&mut s, &mut seen_imports, true, imp);
     }
     push_unique_import(&mut s, &mut seen_imports, decomp_is_public, cfg.decomp_import);
+    if !use_mprog_pure {
+        push_unique_import(&mut s, &mut seen_imports, false, "ProofLib.VDec.Extract.LiftMacro");
+        push_unique_import(&mut s, &mut seen_imports, false, "ProofLib.VDec.Extract.MProgAuto");
+    }
     if (!use_mprog_pure && plan.is_cyclic) || !prepared_loop_invs.is_empty() {
         push_unique_import(
             &mut s,
@@ -3694,8 +4153,8 @@ fn emit_monadic_skeleton(
     let mut opens = vec![
         "Arm64",
         "Arm64.Process",
-        "Carbon",
-        "Carbon.ObjLink",
+        "AtomSep",
+        "AtomSep.ObjLink",
         "VDec.IR",
         "VDec.Lift",
         "VDec.Extract",
@@ -4025,7 +4484,7 @@ Auto-generated by `tools/arm64-decompile --emit-monadic --emit-skeleton` ({mode_
 
         writeln!(
             s,
-            "/-- End-to-end `Carbon.AbiCallOk` via `{}` (zero separation logic). -/",
+            "/-- End-to-end `AtomSep.AbiCallOk` via `{}` (zero separation logic). -/",
             bridge_thm
         )
         .unwrap();
@@ -4111,7 +4570,7 @@ Auto-generated by `tools/arm64-decompile --emit-monadic --emit-skeleton` ({mode_
     } else {
         // Effect-polymorphic `MProgOk` bridge with pre-populated `CalleeEnv`.
         let has_call_stubs = callee_stubs.iter().any(|c| c.is_call);
-        let (callees_expr, callees_def_name, callee_spec_binders, callee_spec_args) =
+        let (callees_expr, _callees_def_name, callee_spec_binders, callee_spec_args) =
             if has_call_stubs {
                 emit_interproc_callee_stubs(&mut s, cfg, &callee_stubs);
                 let binders = callee_stubs
@@ -4303,6 +4762,12 @@ Auto-generated by `tools/arm64-decompile --emit-monadic --emit-skeleton` ({mode_
             .unwrap();
             writeln!(s, "  {}", BV_ORACLE_DISCHARGE_COMMENT).unwrap();
         }
+        writeln!(s, "  mprog_steps").unwrap();
+        writeln!(
+            s,
+            "  -- Step direct/indirect/tail calls inline with `mprog_call <calleeSpec> with r0`."
+        )
+        .unwrap();
         writeln!(s, "  sorry\n").unwrap();
 
         let only_pred = if is_sret {
@@ -4311,24 +4776,36 @@ Auto-generated by `tools/arm64-decompile --emit-monadic --emit-skeleton` ({mode_
             format!("OnlyArgsRets {} {}", arg_count, ret_count)
         };
         let use_abi_7_8 = !is_sret && (arg_count == 7 || arg_count == 8);
-        let bridge_thm = if is_sret {
-            if ret_count == 0 {
-                "liftFnAtom_monadic_sret_void_sound"
-            } else {
-                "liftFnAtom_monadic_sret_sound"
-            }
-        } else if arg_count == 7 {
-            "liftFnAtom_monadic_abi7"
-        } else if arg_count == 8 {
-            "liftFnAtom_monadic_abi8"
+        let eq_thm_name = if plan.is_cyclic {
+            format!("{}MonadicFuel_eq", fn_name)
         } else {
-            "liftFnAtom_monadic_sound_withMaxCalleeStack"
+            format!("{}Monadic_eq", fn_name)
         };
+        let mut lift_mon_opts: Vec<String> = Vec::new();
+        if is_sret {
+            lift_mon_opts.push("sret".to_string());
+        }
+        if !ir.allocas.is_empty() {
+            lift_mon_opts.push("alloca".to_string());
+        }
+        if !is_sret && !use_abi_7_8 {
+            lift_mon_opts.push("mcs := mcs".to_string());
+        }
+        lift_mon_opts.push(format!("callees := {}", callees_expr));
+        lift_mon_opts.push("hcallees := hcallees".to_string());
+        lift_mon_opts.push("ro := roOf".to_string());
+        lift_mon_opts.push("rw := rwIn".to_string());
+        lift_mon_opts.push("frame := frameIn".to_string());
+        lift_mon_opts.push(format!("fuel := {}", fuel_arg));
+        lift_mon_opts.push(format!("decompiled := {}_decompiled", fn_name));
+        lift_mon_opts.push(format!("all64 := {}_all64", fn_name));
+        lift_mon_opts.push("hctx := hctx".to_string());
+        lift_mon_opts.push(format!("eq := {}", eq_thm_name));
 
         writeln!(
             s,
-            "/-- End-to-end `Carbon.AbiCallOk` via `{}`. -/",
-            bridge_thm
+            "/-- End-to-end `AtomSep.AbiCallOk` via declarative `vdec_lift monadic` (pass `{}_noVen pl hven` to `{}_hcallees`). -/",
+            fn_name, fn_name
         )
         .unwrap();
         writeln!(
@@ -4409,71 +4886,19 @@ Auto-generated by `tools/arm64-decompile --emit-monadic --emit-skeleton` ({mode_
             cfg.atom_expr
         )
         .unwrap();
-        writeln!(s, "  refine {}", bridge_thm).unwrap();
         writeln!(
             s,
-            "    {} {}MachCFG {}Hints {}IR ({}) abiSpec",
-            cfg.atom_expr, fn_name, fn_name, fn_name, callees_expr
+            "  vdec_lift monadic {} {}MachCFG {}Hints {}IR ({}, {})",
+            cfg.atom_expr, fn_name, fn_name, fn_name, arg_count, ret_count
         )
         .unwrap();
-        if is_sret {
-            if ret_count == 0 {
-                writeln!(s, "    {} roOf rwIn frameIn {}", arg_count, fuel_arg).unwrap();
-            } else {
-                writeln!(
-                    s,
-                    "    {} {} roOf rwIn frameIn {}",
-                    arg_count, ret_count, fuel_arg
-                )
-                .unwrap();
-            }
-        } else if use_abi_7_8 {
-            writeln!(
-                s,
-                "    {} roOf rwIn frameIn {}",
-                ret_count, fuel_arg
-            )
-            .unwrap();
-        } else {
-            writeln!(
-                s,
-                "    {} {} mcs roOf rwIn frameIn {}",
-                arg_count, ret_count, fuel_arg
-            )
-            .unwrap();
-        }
-        writeln!(
-            s,
-            "    hctx {}_decompiled {}_all64 rfl rfl rfl hstack honly hcallees hpre ?_",
-            fn_name, fn_name
-        )
-        .unwrap();
-        writeln!(
-            s,
-            "    (hcallAddr := by intro _ _ _ _ h; simp [{}, calleeEnvOfList] at h)",
-            callees_def_name
-        )
-        .unwrap();
-        writeln!(s, "  intro rb ab").unwrap();
-        let sym_expr = format!("({}).symAddr", callees_expr);
-        let fuel_val_expr = if plan.is_cyclic {
-            "(fuelOf rb)".to_string()
-        } else {
-            format!("{}MonadicMaxFuel", fn_name)
-        };
-        let rw_expr = fmt_mon_eq_rw(&sym_expr, "ab", "(fuelOf rb)");
-        writeln!(
-            s,
-            "  have heq : evalMonadicFuel {}IR {} ab {} {}IR.entry ({} rb {}) = {} :=",
-            fn_name, sym_expr, fuel_val_expr, fn_name, read_args_fn, arg_count, mon_call
-        )
-        .unwrap();
-        writeln!(s, "    {}", rw_expr).unwrap();
-        writeln!(s, "  rw [heq]").unwrap();
+        writeln!(s, "    ({})", lift_mon_opts.join(", ")).unwrap();
+        writeln!(s, "  · exact hpre").unwrap();
+        writeln!(s, "  · intro rb ab").unwrap();
         let fuel_pass = if plan.is_cyclic { " fuelOf" } else { "" };
         writeln!(
             s,
-            "  exact {}_mprog_ok pl{} abiSpec roOf rwIn frameIn{} rb ab",
+            "    exact {}_mprog_ok pl{} abiSpec roOf rwIn frameIn{} rb ab",
             fn_name, callee_spec_args, fuel_pass
         )
         .unwrap();
@@ -4517,6 +4942,7 @@ mod tests {
                 frame_size: 16,
                 max_callee_stack: 0,
                 regions: vec![],
+                stack_args_bytes: 0,
             },
             block_ins: vec![FnBlockInHint {
                 sp_off: 0,
@@ -4529,6 +4955,7 @@ mod tests {
                 .iter()
                 .map(|&r| (crate::decode::Reg::Gpr(r), crate::cfg::IrTy::I64))
                 .collect(),
+            ret_vregs: Vec::new(),
         };
         (mach, hints)
     }
@@ -4641,6 +5068,8 @@ mod tests {
                 },
                 arg_count: 2,
                 ret_count: 1,
+                varg_count: 0,
+                vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
             },
@@ -4652,6 +5081,8 @@ mod tests {
                 },
                 arg_count: 1,
                 ret_count: 0,
+                varg_count: 0,
+                vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
             },
@@ -4669,6 +5100,7 @@ mod tests {
                     sym: 0,
                     args: vec![0, 0],
                     ret_count: 1,
+                vret_count: 0,
                 }],
                 term: Term::Ret(vec![0]),
             }],
@@ -4698,7 +5130,13 @@ mod tests {
         assert!(skel.contains("SymId 0:"));
         assert!(skel.contains("SymId 1:"));
         assert!(skel.contains("theorem dispatch_ir_ok"));
-        assert!(skel.contains("liftFnAtom_abi_sound_withMaxCalleeStack"));
+        assert!(skel.contains("import ProofLib.VDec.Extract.LiftMacro"));
+        assert!(skel.contains("vdec_lift ir dispatchAtom dispatchMachCFG dispatchHints dispatchIR (1, 1)"));
+        assert!(skel.contains("ir_enter"));
+        assert!(skel.contains("ir_steps"));
+        assert!(skel.contains("ir_open_inv"));
+        assert!(skel.contains("ir_call"));
+        assert!(skel.contains("dispatch_noVen"));
     }
 
     #[test]
@@ -4763,6 +5201,8 @@ mod tests {
             },
             arg_count: 2,
             ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -4781,6 +5221,7 @@ mod tests {
                         sym: 0,
                         args: vec![0, 1],
                         ret_count: 1,
+                vret_count: 0,
                     },
                 ],
                 term: Term::Ret(vec![0]),
@@ -4805,18 +5246,23 @@ mod tests {
         };
         let skel = emit_proof_skeleton(&cfg, &mach, &fn_hints, &ir);
         assert!(skel.contains("public import ProofLib.VDec.Extract.MonadicBridge"));
+        assert!(skel.contains("import ProofLib.VDec.Extract.LiftMacro"));
+        assert!(skel.contains("import ProofLib.VDec.Extract.MProgAuto"));
         assert!(skel.contains("def callerCallees (pl : LinkPlacement) : CalleeEnv :="));
-        assert!(skel.contains("liftFnAtom_monadic_sound_withMaxCalleeStack"));
-        assert!(skel.contains("callerMonadic_eq"));
+        assert!(skel.contains("vdec_lift monadic callerAtom callerMachCFG callerHints callerIR (1, 1)"));
+        assert!(skel.contains("eq := callerMonadic_eq"));
         assert!(skel.contains("private theorem caller_mprog_ok"));
+        assert!(skel.contains("mprog_steps"));
+        assert!(skel.contains("mprog_call"));
+        assert!(skel.contains("caller_noVen"));
     }
 
     #[test]
     fn emits_monadic_abi7_and_abi8_skeletons() {
-        for (argc, expected_thm) in [
-            (7usize, "liftFnAtom_monadic_abi7"),
-            (8usize, "liftFnAtom_monadic_abi8"),
-        ] {
+        for argc in [7usize, 8usize] {
+            let expected_lift = format!(
+                "vdec_lift monadic fnAtom fn{argc}MachCFG fn{argc}Hints fn{argc}IR ({argc}, 1)"
+            );
             let regs: Vec<u8> = (0..argc as u8).collect();
             let sigs = vec![CallSig {
                 sym_id: 0,
@@ -4826,6 +5272,8 @@ mod tests {
                 },
                 arg_count: 1,
                 ret_count: 1,
+                varg_count: 0,
+                vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
             }];
@@ -4842,6 +5290,7 @@ mod tests {
                         sym: 0,
                         args: vec![0],
                         ret_count: 1,
+                vret_count: 0,
                     }],
                     term: Term::Ret(vec![0]),
                 }],
@@ -4865,7 +5314,7 @@ mod tests {
                 use_bv_oracle: false,
             };
             let skel = emit_proof_skeleton(&cfg, &mach, &fn_hints, &ir);
-            assert!(skel.contains(expected_thm), "missing {} in:\n{}", expected_thm, skel);
+            assert!(skel.contains(&expected_lift), "missing {} in:\n{}", expected_lift, skel);
             assert!(skel.contains(&format!("OnlyArgsRets {} 1", argc)));
             assert!(skel.contains(&format!("readCallArgVals rb {}", argc)));
             assert!(skel.contains(&format!("(from `rb.x{}`)", argc - 1)));
@@ -4884,6 +5333,8 @@ mod tests {
             },
             arg_count: 1,
             ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -4901,6 +5352,7 @@ mod tests {
                         sym: 0,
                         args: vec![1],
                         ret_count: 1,
+                vret_count: 0,
                     }],
                     term: Term::CondBr {
                         cond: Cond::NeZero64(0),
@@ -5031,7 +5483,8 @@ mod tests {
         };
         let skel = emit_proof_skeleton(&cfg, &mach, &fn_hints, &ir);
         assert!(skel.contains("private theorem undefFn_mprog_ok"));
-        assert!(skel.contains("liftFnAtom_monadic_sound_withMaxCalleeStack"));
+        assert!(skel.contains("vdec_lift monadic undefAtom undefFnMachCFG undefFnHints undefFnIR (1, 1)"));
+        assert!(skel.contains("mprog_steps"));
         assert!(!skel.contains("evalMProgPure"));
     }
 
@@ -5190,11 +5643,13 @@ mod tests {
                         sym: 0,
                         args: vec![1, 2],
                         ret_count: 1,
+                vret_count: 0,
                     },
                     Op::Call {
                         sym: 1,
                         args: vec![0],
                         ret_count: 0,
+                vret_count: 0,
                     },
                 ],
                 term: Term::Ret(vec![1]),
@@ -5271,7 +5726,7 @@ mod tests {
         assert!(mon_skel.contains("public import ProofLib.VDec.Lift.AbiBridge"));
         assert!(mon_skel.contains("public import MyPkg.Generated.Lenses"));
         // Same namespace as `cfg.namespace` should not be added to `open`.
-        assert!(!mon_skel.contains("open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High MyPkg.Proofs"));
+        assert!(!mon_skel.contains("open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High MyPkg.Proofs"));
         assert!(mon_skel.contains("@[expose] def calleeSpec_helper_step (spec : AbiSpec) (irSpec : IRCallSpec) : Prop :="));
         assert!(mon_skel.contains("irSpec = abiCallSpec 2 1 spec ∧ OnlyArgsRets 2 1 spec ∧ spec.stackNeed ≤ 64"));
         assert!(mon_skel.contains("@[expose] def calleeSpec_pkg__finish (spec : AbiSpec) (irSpec : IRCallSpec) : Prop :="));
@@ -5280,6 +5735,8 @@ mod tests {
         assert!(mon_skel.contains("calleeSpec_helper_step spec_helper_step,"));
         assert!(mon_skel.contains("calleeSpec_pkg__finish spec_pkg__finish"));
         assert!(mon_skel.contains("theorem driver_hcallees"));
+        assert!(mon_skel.contains("callee_abi_env ["));
+        assert!(mon_skel.contains("driver_noVen"));
         assert!(mon_skel.contains("CalleeAbiEnv onExit driverAtom pl ctx 64 driverMachCFG.symSigs (driver_callees pl spec_helper_step spec_pkg__finish)"));
         assert!(!mon_skel.contains("(fun _s => False)"));
         // Single `StructReadWrite` param uses singleton bridge lemma.
@@ -5534,6 +5991,7 @@ mod tests {
                             sym: 0,
                             args: vec![2, 1],
                             ret_count: 1,
+                vret_count: 0,
                         },
                     ],
                     term: Term::CondBr {
@@ -5915,6 +6373,7 @@ mod tests {
                         sym: 0,
                         args: vec![0, 1],
                         ret_count: 1,
+                vret_count: 0,
                     }],
                     term: Term::CondBr {
                         cond: Cond::NeZero64(1),
@@ -6040,11 +6499,13 @@ mod tests {
                         sym: 1,
                         args: vec![2],
                         ret_count: 1,
+                vret_count: 0,
                     },
                     Op::Call {
                         sym: 2,
                         args: vec![2],
                         ret_count: 1,
+                vret_count: 0,
                     },
                 ],
                 term: Term::Ret(vec![0]),
@@ -6156,7 +6617,7 @@ mod tests {
         // Shared lenses opens `MyPkg.Types`, not `MyPkg.Generated.Lenses`.
         assert!(skel.contains("public import MyPkg.Generated.Lenses"));
         assert!(skel.contains("MyPkg.Types"));
-        assert!(!skel.contains("open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High MyPkg.Generated.Lenses"));
+        assert!(!skel.contains("open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High MyPkg.Generated.Lenses"));
     }
 
     #[test]
@@ -6343,6 +6804,7 @@ mod tests {
                         sym: 0,
                         args: vec![0, 1],
                         ret_count: 0,
+                vret_count: 0,
                     },
                 ],
                 term: Term::Ret(vec![]),
@@ -6407,6 +6869,8 @@ mod tests {
             },
             arg_count: 1,
             ret_count: 0,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: true,
             sret_override: None,
         }];

@@ -34,8 +34,8 @@ namespace VerifiedLibraries.Musl
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- Persistent code and GOT context required by `exitAtom` and its callees
     (`__funcs_on_exit`, `__libc_exit_fini`, `_fini`, `__stdio_exit`, `_Exit`). -/
@@ -86,17 +86,7 @@ def exitSpec (onExit : ProcessOutcome → Prop)
     fsEntries dq entries
   post := fun _ _ => ⌜False⌝
 
-theorem exitSpec_frameX16 (onExit : ProcessOutcome → Prop)
-    (outBytes errBytes : List (BitVec 8))
-    (dq : Dfrac) (entries : FsPath → Option FsEntry) :
-    (exitSpec onExit outBytes errBytes dq entries).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem exitSpec_frameX30 (onExit : ProcessOutcome → Prop)
-    (outBytes errBytes : List (BitVec 8))
-    (dq : Dfrac) (entries : FsPath → Option FsEntry) :
-    (exitSpec onExit outBytes errBytes dq entries).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames exitSpec
 
 private theorem exit_reaches_exact {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [SepPersistent ctx]

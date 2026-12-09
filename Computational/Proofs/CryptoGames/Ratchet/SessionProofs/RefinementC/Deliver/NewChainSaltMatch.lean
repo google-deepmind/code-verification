@@ -22,7 +22,7 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Sync
 /-!
 # Deliver step of the C coupling: new epoch, salt match
 
-Proves `closeByStateC_deliver_newChain_saltMatch`, closing a new-epoch `deliver` step when the
+Proves `closeByStateCK_deliver_newChain_saltMatch`, closing a new-epoch `deliver` step when the
 received SPQR salt matches the honest salt.
 -/
 
@@ -105,7 +105,7 @@ private theorem dnsm_simRecvStepC_newChain_saltMatch_eq (P : Params PQ PQC) (ℓ
 
 /-- Closes the `deliver` step for a new epoch when `c' = c`, coupling rejection or acceptance with a
 fresh eager CKA coin redraw. -/
-theorem closeByStateC_deliver_newChain_saltMatch {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_deliver_newChain_saltMatch (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -116,9 +116,8 @@ theorem closeByStateC_deliver_newChain_saltMatch {α : Type} (P : Params PQ PQC)
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -144,11 +143,9 @@ theorem closeByStateC_deliver_newChain_saltMatch {α : Type} (P : Params PQ PQC)
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
       s_R sC s_fig8 false ec winBefore := by
   letI : DecidableEq PQ := Classical.decEq PQ
   have hsim := hinv.hsim
@@ -326,8 +323,8 @@ theorem closeByStateC_deliver_newChain_saltMatch {α : Type} (P : Params PQ PQC)
         rw [hfwd_eq sm 3 (qep + 1) SM.Config.h1]
         unfold deliverPure onAnswerPure
         simp [hmeta.hwin_fig8, hr_fig8, hfig8_rcv, SM.Config.h1]
-      exact closeByStateC_deliver_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post
-        x₀ Q w cont s_R sC s_fig8 ec winBefore epExp hinv htr_mir hnone_R huse_all hres
+      exact closeByStateCK_deliver_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ
+        x₀ Q w E s_R sC s_fig8 ec winBefore epExp hinv htr_mir hnone_R huse_all hres
         hstepC_rej ih
     | true =>
       have hstop_none :
@@ -361,8 +358,8 @@ theorem closeByStateC_deliver_newChain_saltMatch {α : Type} (P : Params PQ PQC)
           (sC, s_fig8, false) ec hsim.hec (huse_all none)
           (simRecvStops_eq_false_of P ℓ Dh encPt encT decT idOf lam qep none Q w true (sC.base, s_fig8) hstop_none)
           _ hstepC_rej rfl
-      exact closeByStateC_deliver_amb_reject (hnpW := recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan) P Inv ℓ Dh encPt encT decT idOf lam qep q r hr δ post
-        x₀ Q w cont s_R sC s_fig8 ec winBefore epExp hinv htr_mir hnone_R (hstop_amb hspk) hnone
+      exact closeByStateCK_deliver_amb_reject (hnpW := recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan) P Inv ℓ Dh encPt encT decT idOf lam qep q r hr δ
+        x₀ Q w E s_R sC s_fig8 ec winBefore epExp hinv htr_mir hnone_R (hstop_amb hspk) hnone
         (ih (some .rejected))
   | some val =>
     rcases val with ⟨st', t', i', pub, m⟩
@@ -582,8 +579,8 @@ theorem closeByStateC_deliver_newChain_saltMatch {α : Type} (P : Params PQ PQC)
         dsimp only [s'_of]
         rw [hupd_ec]
         rfl
-      exact closeByStateC_inr_same_amb_badCoin P ℓ Dh encPt encT decT idOf lam qep q δ d₁
-        (remWin qep mir') post (.inl (.inl (.inr (Q, w)))) cont s_R sC s_fig8 false ec winBefore
+      exact closeByStateCK_inr_same_amb_badCoin P ℓ Dh encPt encT decT idOf lam qep q δ d₁
+        (remWin qep mir') (.inl (.inl (.inr (Q, w)))) E s_R sC s_fig8 false ec winBefore
         bad hbad_prob hslack fR fS (fun _ => rfl) hD0 (hstepR_of sC.base.amb)
         (hstepSim_all none) (fun idx _ => hstepSim_all (some idx))
         (fun _ => rfl) (fun _ _ => le_rfl)
@@ -638,8 +635,8 @@ theorem closeByStateC_deliver_newChain_saltMatch {α : Type} (P : Params PQ PQC)
         dsimp only [s'_of]
         rw [hupd_ec]
         rfl
-      exact closeByStateC_inr_deliver_amb_badCoin (hnpW := recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan) P ℓ Dh encPt encT decT idOf lam qep q δ d₁
-        (remWin qep mir') post Q w cont s_R sC s_fig8 ec winBefore
+      exact closeByStateCK_inr_deliver_amb_badCoin (hnpW := recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan) P ℓ Dh encPt encT decT idOf lam qep q δ d₁
+        (remWin qep mir') Q w E s_R sC s_fig8 ec winBefore
         hamb_lt hsim.hwinBefore bad hbad_prob hslack fR fS (fun _ => rfl) hD0
         (hstepR_of (sC.base.amb + 1)) (hstop_amb hspk) hstepSim_none
         (fun _ => rfl) (fun _ _ => le_rfl)

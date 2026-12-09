@@ -72,8 +72,7 @@ private theorem rfs_isCurrentSnapshot_of_append_stEntry_lt (tr₀ : ExecTrace) (
   rcases hat : (tr₀.at? idx : Option StEntry) with _ | ⟨⟨q, st_q⟩⟩
   · rw [hat] at hcur; cases hcur
   · rw [hat] at hcur; dsimp only at hcur ⊢
-    have hlen : (tr₀.append (⟨⟨p, st'⟩⟩ : StEntry)).length - (idx + 1) =
-        (tr₀.length - (idx + 1)) + 1 := by
+    have hlen : (tr₀.append (⟨⟨p, st'⟩⟩ : StEntry)).length - (idx + 1) = (tr₀.length - (idx + 1)) + 1 := by
       simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
     have hsum : (idx + 1) + 1 * (tr₀.length - (idx + 1)) = tr₀.length := by omega
     rw [hlen, List.range'_concat, hsum, List.all_append, Bool.and_eq_true] at hcur
@@ -96,15 +95,13 @@ theorem rfs_RF_append_store {r₀ : ProtocolSetup} {tr : ExecTrace} (p : Partici
   intro q idx st_q hq hget hcur
   have hcf_up : ∀ {q' st''}, TRRecvCountersFresh tr q' st'' →
       TRRecvCountersFresh (tr.append (⟨⟨p, st'⟩⟩ : StEntry)) q' st'' := fun hc =>
-    trRecvCountersFresh_of_imp
-      (fun _ _ _ _ _ i hev => by
+    trRecvCountersFresh_of_imp (fun _ _ _ _ _ i hev => by
         simp only [DY.Trace.EventLoggedAt_eq_1] at hev ⊢; rwa [at?_append_non_entry tr _ rfl i] at hev)
       (fun _ _ _ _ _ i hev => by
         simp only [DY.Trace.EventLoggedAt_eq_1] at hev ⊢; rwa [at?_append_non_entry tr _ rfl i] at hev) hc
   have hsk_up : ∀ {q' st''}, TRSkippedRIdxChainRel tr q' st'' →
       TRSkippedRIdxChainRel (tr.append (⟨⟨p, st'⟩⟩ : StEntry)) q' st'' := fun hs =>
-    trSkippedRIdxChainRel_of_imp
-      (fun _ _ _ _ _ i hev => by
+    trSkippedRIdxChainRel_of_imp (fun _ _ _ _ _ i hev => by
         simp only [DY.Trace.EventLoggedAt_eq_1] at hev ⊢; rwa [at?_append_non_entry tr _ rfl i] at hev) hs
   rcases getLocalState_append_stEntry_ne_or_old (tr := tr) (fun _ => rfl) p st' q idx st_q hget with
     ⟨rfl, _, rfl⟩ | hold
@@ -121,14 +118,12 @@ theorem rfs_RF_append_store {r₀ : ProtocolSetup} {tr : ExecTrace} (p : Partici
 
 /-- No receiver `MessageKey` or `SkippedKeyStored` event of descriptor `s` is logged on `tr`. -/
 @[expose] def rfs_NoRecvEv (tr : ExecTrace) (s : SessionInfo) : Prop :=
-  (∀ seed pqSalt n r pIdx i,
-    ¬ tr.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i) ∧
+  (∀ seed pqSalt n r pIdx i, ¬ tr.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i) ∧
   (∀ pk n seed r srcIdx i, ¬ tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed r srcIdx) i)
 
 /-- No stored `TRState` on `tr` has session descriptor `s`. -/
 @[expose] def rfs_NoStored (tr : ExecTrace) (s : SessionInfo) : Prop :=
-  ∀ q j st, ((PersistentLocalState.getLocalState q j : Traceful TRState).run tr).1 = some st →
-    st.sessionInfo q ≠ s
+  ∀ q j st, ((PersistentLocalState.getLocalState q j : Traceful TRState).run tr).1 = some st → st.sessionInfo q ≠ s
 
 theorem rfs_fresh_of_noRecvEv {tr : ExecTrace} {p : Participant} {st : TRState}
     (hno : rfs_NoRecvEv tr (st.sessionInfo p)) (hle : ∀ c ∈ st.recv, c.rIdx ≤ st.rIdx)
@@ -152,14 +147,12 @@ open Symbolic.Swarm.COMPOSED.CompTrace (mkRand run_genRand_bind_snd Preserves.re
 
 /-- Walk invariant of `aliceStart` from base length `lb`: `rfs_RF`, `lb ≤ tr.length`, and no
 descriptor whose `sid` is built from a draw at index `L ≥ lb` has receiver events on `tr`. -/
-def rfs_AInv (r₀ : ProtocolSetup) (lb : Nat) (tr : ExecTrace) : Prop :=
-  rfs_RF r₀ tr ∧ lb ≤ tr.length ∧
+def rfs_AInv (r₀ : ProtocolSetup) (lb : Nat) (tr : ExecTrace) : Prop := rfs_RF r₀ tr ∧ lb ≤ tr.length ∧
   ∀ L, lb ≤ L → ∀ (rk : DY.Bytes) (s : SessionInfo),
     s.sid = DY.Concat.concat (DY.DiffieHellman.dhPk (mkRand L 32)) rk → rfs_NoRecvEv tr s
 
 theorem rfs_noRecvEv_of_imp {tr tr' : ExecTrace} {s : SessionInfo}
-    (himp : ∀ (ev : TREvent) i, tr'.EventLoggedAt ev i →
-      (∀ seed pqSalt n r pIdx,
+    (himp : ∀ (ev : TREvent) i, tr'.EventLoggedAt ev i → (∀ seed pqSalt n r pIdx,
         ev = TREvent.MessageKey s .receiver seed pqSalt n r pIdx → tr.EventLoggedAt ev i) ∧
       (∀ pk n seed r srcIdx, ev = TREvent.SkippedKeyStored s pk n seed r srcIdx → tr.EventLoggedAt ev i))
     (h : rfs_NoRecvEv tr s) : rfs_NoRecvEv tr' s :=
@@ -182,13 +175,11 @@ theorem rfs_AInv_append_non {E : Type} [ExecTraceTypes.Has E] {r₀ : ProtocolSe
     fun _ _ _ _ _ _ => hev ev i hl⟩) (hno L hL rk s hs)
 
 theorem rfs_AInv_append_tr {r₀ : ProtocolSetup} {lb : Nat} {tr : ExecTrace} (ev₀ : TREvent)
-    (hmk : ∀ s seed pqSalt n r pIdx,
-      ev₀ ≠ TREvent.MessageKey s .receiver seed pqSalt n r pIdx)
+    (hmk : ∀ s seed pqSalt n r pIdx, ev₀ ≠ TREvent.MessageKey s .receiver seed pqSalt n r pIdx)
     (hsk : ∀ s pk n seed r srcIdx, ev₀ ≠ TREvent.SkippedKeyStored s pk n seed r srcIdx)
     (h : rfs_AInv r₀ lb tr) : rfs_AInv r₀ lb (tr.append (⟨ev₀⟩ : TREntry)) := by
   obtain ⟨hrf, hlen, hno⟩ := h
-  have hmk' : ∀ s seed pqSalt n r pIdx i,
-      (tr.append (⟨ev₀⟩ : TREntry)).EventLoggedAt
+  have hmk' : ∀ s seed pqSalt n r pIdx i, (tr.append (⟨ev₀⟩ : TREntry)).EventLoggedAt
         (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i →
       tr.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i := by
     intro s seed pqSalt n r pIdx i hl
@@ -202,8 +193,7 @@ theorem rfs_AInv_append_tr {r₀ : ProtocolSetup} {lb : Nat} {tr : ExecTrace} (e
     rcases (eventLoggedAt_append_trEntry_iff tr _ _ i).mp hl with hl | ⟨_, he⟩
     · exact hl
     · exact absurd he (hsk s pk n seed r srcIdx)
-  refine ⟨?_,
-    Nat.le_trans hlen (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; exact Nat.le_succ _), ?_⟩
+  refine ⟨?_, Nat.le_trans hlen (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; exact Nat.le_succ _), ?_⟩
   · intro q stateIdx st hq hget hcur
     rw [getLocalState_fst, at?_append_non_entry _ _ rfl, ← getLocalState_fst] at hget
     rw [isCurrentSnapshot_append_non_st _ _ rfl] at hcur
@@ -226,8 +216,7 @@ theorem rfs_ainv_sendMessage (m : DY.Bytes) : Preserves (rfs_AInv r₀ lb) (Netw
 
 theorem rfs_ainv_genRand (n : Nat) : Preserves (rfs_AInv r₀ lb) (Random.genRand n) := by
   intro tr h
-  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact rfs_AInv_append_non (⟨n⟩ : DY.Random.ExecEntryT) rfl rfl h
 
 theorem rfs_ainv_logPQ (ev : PQXDHEvent) : Preserves (rfs_AInv r₀ lb) (ProtocolEvent.logEvent ev) := by
@@ -279,14 +268,12 @@ theorem rfs_ainv_storeAlice (a : Participant) (st : TRState) (L : Nat) (hL : lb 
     (hle : ∀ c ∈ st.recv, c.rIdx ≤ st.rIdx) (hnd : (st.recv.map RecvChain.rIdx).Nodup) :
     Preserves (rfs_AInv r₀ lb) (PersistentLocalState.storeLocalState a st) := by
   intro tr h
-  rw [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+  rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, Traceful.run_mk]
   show rfs_AInv r₀ lb (tr.append (⟨⟨a, st⟩⟩ : StEntry))
   obtain ⟨hrf, hlen, hno⟩ := h
   obtain ⟨hcf, hsk⟩ := rfs_fresh_of_noRecvEv (hno L hL rk (st.sessionInfo a) hsid) hle hnd
-  have hev : ∀ (ev : TREvent) i, (tr.append (⟨⟨a, st⟩⟩ : StEntry)).EventLoggedAt ev i →
-      tr.EventLoggedAt ev i := by
+  have hev : ∀ (ev : TREvent) i, (tr.append (⟨⟨a, st⟩⟩ : StEntry)).EventLoggedAt ev i → tr.EventLoggedAt ev i := by
     intro ev i hl; simp only [DY.Trace.EventLoggedAt_eq_1] at hl ⊢; rwa [at?_append_non_entry tr _ rfl i] at hl
   refine ⟨rfs_RF_append_store a st hcf hsk hrf,
     Nat.le_trans hlen (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; exact Nat.le_succ _), ?_⟩
@@ -294,8 +281,7 @@ theorem rfs_ainv_storeAlice (a : Participant) (st : TRState) (L : Nat) (hL : lb 
   exact rfs_noRecvEv_of_imp (fun ev i hl => ⟨fun _ _ _ _ _ _ => hev ev i hl,
     fun _ _ _ _ _ _ => hev ev i hl⟩) (hno L' hL' rk' s hs)
 
-theorem rfs_ainv_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
-    (h : DY.Libsignal.PQXDH.BundleHandles) :
+theorem rfs_ainv_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat) (h : DY.Libsignal.PQXDH.BundleHandles) :
     Preserves (rfs_AInv r₀ lb) (aliceStart a b idStateIdx regIdxB h) := by
   sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine Preserves.bind (rfs_ainv_aliceHandshake a b idStateIdx regIdxB h) fun o => ?_
@@ -317,11 +303,20 @@ theorem rfs_ainv_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
 end Alice
 
 open Symbolic.Swarm.COMPOSED.CompTrace (mkRand) in
+/-- Trace-general `aliceStart` preservation of `rfs_RF`. -/
+theorem rfs_RF_aliceStart (r₀ : ProtocolSetup) (tr : ExecTrace) (a b : Participant)
+    (idStateIdx regIdxB : Nat) (bh : DY.Libsignal.PQXDH.BundleHandles) (h : rfs_RF r₀ tr)
+    (hA : ∀ L, tr.length ≤ L → ∀ (rk : DY.Bytes) (s : SessionInfo),
+      s.sid = DY.Concat.concat (DY.DiffieHellman.dhPk (mkRand L 32)) rk →
+      rfs_NoRecvEv tr s) :
+    rfs_RF r₀ ((aliceStart a b idStateIdx regIdxB bh).run tr).2.val :=
+  (rfs_ainv_aliceStart a b idStateIdx regIdxB bh tr ⟨h, Nat.le_refl _, hA⟩).1
+
+open Symbolic.Swarm.COMPOSED.CompTrace (mkRand) in
 /-- `Move.aliceStart` preserves `TRRecvFreshAll r₀` when no session descriptor built from a draw
 at index `L ≥ (runTraceMoves r₀ ms).length` has prior receiver events (`trRecvSid_fresh_alice`). -/
 theorem trRecvFreshAll_snoc_aliceStart (r₀ : ProtocolSetup) (ms : List Move) (a b : Participant)
-    (idStateIdx regIdxB : Nat) (bh : DY.Libsignal.PQXDH.BundleHandles) (shown : Nat)
-    (h : TRRecvFreshAll r₀ ms)
+    (idStateIdx regIdxB : Nat) (bh : DY.Libsignal.PQXDH.BundleHandles) (shown : Nat) (h : TRRecvFreshAll r₀ ms)
     (hA : ∀ L, (runTraceMoves r₀ ms).length ≤ L → ∀ (rk : DY.Bytes) (s : SessionInfo),
       s.sid = DY.Concat.concat (DY.DiffieHellman.dhPk (mkRand L 32)) rk →
       rfs_NoRecvEv (runTraceMoves r₀ ms) s) :

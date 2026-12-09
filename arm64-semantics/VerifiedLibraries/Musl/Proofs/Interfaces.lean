@@ -30,8 +30,8 @@ namespace VerifiedLibraries.Musl
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-! ## 1. Existential Thread-Local `errno` Ownership (`ErrnoOwn`) -/
 
@@ -51,11 +51,7 @@ def dummyNoopSpec : AbiSpec where
   pre := fun _ => emp
   post := fun _ _ => emp
 
-theorem dummyNoopSpec_frameX16 : dummyNoopSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dummyNoopSpec_frameX30 : dummyNoopSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dummyNoopSpec
 
 /-- Contract for `__set_thread_area(tp)`: writes `TPIDR_EL0 := rb.x0` and returns `0`. -/
 def setThreadAreaSpec (oldTp : BitVec 64) : AbiSpec where
@@ -63,11 +59,7 @@ def setThreadAreaSpec (oldTp : BitVec 64) : AbiSpec where
   pre := fun _ => tpidrOwn .full oldTp
   post := fun rb rb' => tpidrOwn .full rb.x0 ∗ ⌜rb'.x0 = 0#64⌝
 
-theorem setThreadAreaSpec_frameX16 (oldTp : BitVec 64) : (setThreadAreaSpec oldTp).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem setThreadAreaSpec_frameX30 (oldTp : BitVec 64) : (setThreadAreaSpec oldTp).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames setThreadAreaSpec
 
 /-- Contract for `__errno_location(void)`: reads `TPIDR_EL0 = tp` and returns `tp - 0xa4#64`. -/
 def errnoLocationSpec (tp : BitVec 64) : AbiSpec where
@@ -75,11 +67,7 @@ def errnoLocationSpec (tp : BitVec 64) : AbiSpec where
   pre := fun _ => tpidrOwn .discarded tp
   post := fun _ rb' => tpidrOwn .discarded tp ∗ ⌜rb'.x0 = tp - 0xa4#64⌝
 
-theorem errnoLocationSpec_frameX16 (tp : BitVec 64) : (errnoLocationSpec tp).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem errnoLocationSpec_frameX30 (tp : BitVec 64) : (errnoLocationSpec tp).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames errnoLocationSpec
 
 /-! ## 3. `__syscall_ret` Contracts (Fast Non-Error & General `ErrnoOwn`) -/
 
@@ -90,11 +78,7 @@ def syscallRetOkSpec : AbiSpec where
   pre := fun rb => ⌜rb.x0 < Pure.syscallErrThreshold⌝
   post := fun rb rb' => ⌜rb'.x0 = rb.x0⌝
 
-theorem syscallRetOkSpec_frameX16 : syscallRetOkSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem syscallRetOkSpec_frameX30 : syscallRetOkSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames syscallRetOkSpec
 
 /-- Full general contract for `__syscall_ret(r)` across both success (`r < 0xfffffffffffff001#64`,
     returning `r`) and negative-errno (`r ≥ 0xfffffffffffff001#64`, storing `-w0` into `*errno`
@@ -105,11 +89,7 @@ def syscallRetSpec : AbiSpec where
   post := fun rb rb' =>
     ErrnoOwn ∗ ⌜rb'.x0 = if rb.x0 < Pure.syscallErrThreshold then rb.x0 else -1#64⌝
 
-theorem syscallRetSpec_frameX16 : syscallRetSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem syscallRetSpec_frameX30 : syscallRetSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames syscallRetSpec
 
 /-! ## 4. Memory Routine Contracts (`memset`, `memcpy`) -/
 
@@ -125,11 +105,7 @@ def memsetUninitSpec : AbiSpec where
     ptsTo rb.x0 .full (List.replicate rb.x2.toNat (rb.x1.truncate 8)) ∗
     ⌜rb'.x0 = rb.x0⌝
 
-theorem memsetUninitSpec_frameX16 : memsetUninitSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem memsetUninitSpec_frameX30 : memsetUninitSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames memsetUninitSpec
 
 /-- Contract for `memset(dst, c, n)` overwriting an existing byte slice `ptsTo dst .full oldBs`
     of length `n`. -/
@@ -142,11 +118,7 @@ def memsetSpec (oldBs : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x0 .full (List.replicate rb.x2.toNat (rb.x1.truncate 8)) ∗
     ⌜rb'.x0 = rb.x0⌝
 
-theorem memsetSpec_frameX16 (oldBs : List (BitVec 8)) : (memsetSpec oldBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem memsetSpec_frameX30 (oldBs : List (BitVec 8)) : (memsetSpec oldBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames memsetSpec
 
 /-- Contract for `memcpy(dst, src, n)` copying `ptsTo src dq srcBs` (for ANY fraction `dq : Dfrac`)
     into uninitialized writable destination `ptsToUninit dst n` and returning `dst`. -/
@@ -163,13 +135,7 @@ def memcpyUninitSpec (dq : Dfrac) (srcBs : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x1 dq srcBs ∗
     ⌜rb'.x0 = rb.x0⌝
 
-theorem memcpyUninitSpec_frameX16 (dq : Dfrac) (srcBs : List (BitVec 8)) :
-    (memcpyUninitSpec dq srcBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem memcpyUninitSpec_frameX30 (dq : Dfrac) (srcBs : List (BitVec 8)) :
-    (memcpyUninitSpec dq srcBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames memcpyUninitSpec
 
 /-- Contract for `memcpy(dst, src, n)` overwriting `ptsTo dst .full dstBs` with `srcBs`. -/
 def memcpySpec (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) : AbiSpec where
@@ -186,13 +152,7 @@ def memcpySpec (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x1 dq srcBs ∗
     ⌜rb'.x0 = rb.x0⌝
 
-theorem memcpySpec_frameX16 (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) :
-    (memcpySpec dq dstBs srcBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem memcpySpec_frameX30 (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) :
-    (memcpySpec dq dstBs srcBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames memcpySpec
 
 /-! ## 5. Init / Fini Array Contracts (`__libc_start_init`, `__libc_exit_fini`) -/
 
@@ -203,11 +163,7 @@ def libcStartInitEmptySpec : AbiSpec where
   pre := fun _ => emp
   post := fun _ _ => emp
 
-theorem libcStartInitEmptySpec_frameX16 : libcStartInitEmptySpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem libcStartInitEmptySpec_frameX30 : libcStartInitEmptySpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcStartInitEmptySpec
 
 /-- Contract for `__libc_exit_fini(void)` when `__fini_array_start = __fini_array_end` (no global
     destructors). -/
@@ -216,11 +172,7 @@ def libcExitFiniEmptySpec : AbiSpec where
   pre := fun _ => emp
   post := fun _ _ => emp
 
-theorem libcExitFiniEmptySpec_frameX16 : libcExitFiniEmptySpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem libcExitFiniEmptySpec_frameX30 : libcExitFiniEmptySpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcExitFiniEmptySpec
 
 /-! ## 6. Standard I/O Contracts (`read`, `write`) & Existential `MuslStdioIface` -/
 
@@ -243,13 +195,7 @@ def muslStdinReadSpec (rem : List (BitVec 8)) : AbiSpec where
     ptsToUninit (rb.x1 + BitVec.ofNat 64 chunk.length) (rb.x2.toNat - chunk.length) ∗
     stdinStream (rem.drop n)
 
-theorem muslStdinReadSpec_frameX16 (rem : List (BitVec 8)) :
-    (muslStdinReadSpec rem).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem muslStdinReadSpec_frameX30 (rem : List (BitVec 8)) :
-    (muslStdinReadSpec rem).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames muslStdinReadSpec
 
 /-- Contract for `write(1, buf, count)` on standard output (`stdoutStream outBytes`) from a buffer
     `ptsTo buf dq bs` of arbitrary fraction `dq : Dfrac` (`count = bs.length < 0xfffffffffffff001`),
@@ -267,13 +213,7 @@ def muslStdoutWriteSpec (dq : Dfrac) (bs outBytes : List (BitVec 8)) : AbiSpec w
     ptsTo rb.x1 dq bs ∗
     stdoutStream (outBytes ++ bs.take n)
 
-theorem muslStdoutWriteSpec_frameX16 (dq : Dfrac) (bs outBytes : List (BitVec 8)) :
-    (muslStdoutWriteSpec dq bs outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem muslStdoutWriteSpec_frameX30 (dq : Dfrac) (bs outBytes : List (BitVec 8)) :
-    (muslStdoutWriteSpec dq bs outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames muslStdoutWriteSpec
 
 /-- Existential library interface for musl's `read` and `write` standard-stream wrappers at symbol
     addresses `readAddr` and `writeAddr`. Clients quantify over `(stdio : MuslStdioIface ...)` and

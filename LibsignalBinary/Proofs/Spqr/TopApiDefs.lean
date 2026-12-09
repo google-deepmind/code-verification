@@ -23,6 +23,7 @@ public import LibsignalBinary.Proofs.Spqr.StatesRecv -- proof-setup: allow-publi
 public import LibsignalBinary.Proofs.SpqrV1.Top.StateSizeBase -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.SpqrV1.Top.StateSize
 import LibsignalBinary.Proofs.Spqr.RelocOwn
+import ProofLib.ABI.FrameAuto
 
 /-!
 # SPQR v1.6.0 `spqr::recv` Dependency Bundle, Budgets, & Pure/Packing Helpers (`TopApiDefs`)
@@ -40,13 +41,13 @@ namespace LibsignalBinary.Proofs.Spqr.TopApiDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp Dfrac Entails
   emp ptsTo ptsToU8 ptsToU64 ptsToUninit
   ptsTo_append sepConj_mono_left sepConj_mono_right sepExists_intro
   pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
@@ -110,19 +111,7 @@ open LibsignalBinary.Generated.Spqr (cst16_offa0Atom cst16_offb0Atom)
 
 /-! ## 1. Callee Dependency Bundle (`SpqrTopApiDeps`) & Exact Branch Budgets -/
 
-@[simp]
-theorem messageDeserializeCt1AckByteSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (outPtr remPtr : BitVec 64) (dqRem : Dfrac) (epoch : Epoch) (rem : List (BitVec 8))
-    (pa sa pn sn stn : Nat) :
-    (messageDeserializeCt1AckByteSpec heap outPtr remPtr dqRem epoch rem pa sa pn sn stn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem messageDeserializeCt1AckByteSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (outPtr remPtr : BitVec 64) (dqRem : Dfrac) (epoch : Epoch) (rem : List (BitVec 8))
-    (pa sa pn sn stn : Nat) :
-    (messageDeserializeCt1AckByteSpec heap outPtr remPtr dqRem epoch rem pa sa pn sn stn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames messageDeserializeCt1AckByteSpec
 
 /-- Parameterized dependency bundle of all external and SPQR callees invoked by `spqr::recv`. -/
 structure SpqrTopApiDeps (F : ShaCompress) (K : MlKem)
@@ -492,17 +481,7 @@ theorem cst16_offb0_w128_eq :
     ptsToUninit ptr req ∗ block ptr req ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
 
-@[simp]
-theorem freeBlockNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem freeBlockNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockNoRefundSpec
 
 /-- Pack `RecvResultOwn` for a tag-only `Error` variant (`.msgDecode` `2#8`, `.minimumVersion` `8#8`,
 `.versionMismatch` `7#8`, `.stateDecode` `0#8`, `.chainNotAvailable` `15#8`). -/

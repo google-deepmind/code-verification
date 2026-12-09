@@ -31,6 +31,11 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.Cli.Slots
 
+open CryptoVerification.LibsignalSpqrV1 (PqRatchetState ProtoAuthenticator V1State)
+open CryptoVerification.LibsignalSpqrV1.Proto (encodeOptMessage encodeVarintAux mergeFieldsLoop
+  mergeMessage mergeOptMessage)
+open Symbolic.Swarm.TRREF.GrowthOoo (mergeFieldsLoop_encodeOptMessage mergeFieldsLoop_nil)
+
 cref_open
 open CryptoGames
 open CryptoGames.LibsignalSession (ShaCompress)
@@ -43,13 +48,13 @@ open Symbolic.Swarm.SHARED.HookAuth (HmacFn)
 /-! ## Varint and Protobuf Field Length Bounds -/
 
 private theorem encodeVarintAux_length_le_rpns28a (k : Nat) (w : BitVec 64) :
-    (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux k w).length ≤ k + 1 := by
+    (encodeVarintAux k w).length ≤ k + 1 := by
   induction k generalizing w with
   | zero =>
-    unfold CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux
+    unfold encodeVarintAux
     exact Nat.le_refl 1
   | succ k ih =>
-    unfold CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux
+    unfold encodeVarintAux
     split
     · exact Nat.succ_le_succ (Nat.zero_le (k + 1))
     · exact Nat.succ_le_succ (ih (w >>> 7))
@@ -71,12 +76,9 @@ private theorem encodeBytesField_length_le (tag : BitVec 32) (v : HwBytes) :
     have h2 := encodeVarint_length_le_rpns28a (BitVec.ofNat 64 v.length)
     omega
 
-private theorem encodeOptMessage_length_le {S : Type} (encodeRaw : S → HwBytes)
-    (tag : BitVec 32) (s : S) :
-    (CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage encodeRaw tag (some s)).length ≤
-      22 + (encodeRaw s).length := by
-  unfold CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
-    CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage
+private theorem encodeOptMessage_length_le {S : Type} (encodeRaw : S → HwBytes) (tag : BitVec 32) (s : S) :
+    (encodeOptMessage encodeRaw tag (some s)).length ≤ 22 + (encodeRaw s).length := by
+  unfold encodeOptMessage CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage
     CryptoVerification.LibsignalSpqrV1.Proto.encodeKey
   simp only [List.length_append]
   have h1 := encodeVarint_length_le_rpns28a
@@ -86,11 +88,9 @@ private theorem encodeOptMessage_length_le {S : Type} (encodeRaw : S → HwBytes
 
 /-! ## Protobuf Roundtrip for `spqrInitB` -/
 
-private theorem protoAuthenticator_mergeFieldsLoop_encodeRaw
-    (a : CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator) (d : Nat)
+private theorem protoAuthenticator_mergeFieldsLoop_encodeRaw (a : ProtoAuthenticator) (d : Nat)
     (hrk : a.rootKey.length < 2 ^ 64) (hmk : a.macKey.length < 2 ^ 64) :
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-      CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.mergeField
+    mergeFieldsLoop CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.mergeField
       (CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.encodeRaw a).length
       default (CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.encodeRaw a) d = .ok a := by
   unfold CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.encodeRaw
@@ -103,28 +103,26 @@ private theorem protoAuthenticator_mergeFieldsLoop_encodeRaw
         CryptoVerification.SpqrV1.Prost.MessageMerge.SymP3.protoPrefixStep_protoAuthenticator_mergeField
         (fun m v => { m with macKey := v }) _ 2#32 a.macKey [] d
         (by decide) (by decide) hmk (by intro _; rfl) (by intro _; rfl)]
-  rw [Symbolic.Swarm.TRREF.GrowthOoo.mergeFieldsLoop_nil]
+  rw [mergeFieldsLoop_nil]
 
-private theorem unchunked_noHeaderReceived_mergeFieldsLoop_encodeRaw
-    (a : CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator) (d : Nat)
+private theorem unchunked_noHeaderReceived_mergeFieldsLoop_encodeRaw (a : ProtoAuthenticator) (d : Nat)
     (hrk : a.rootKey.length < 2 ^ 64) (hmk : a.macKey.length < 2 ^ 64)
     (ha_len : (CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.encodeRaw a).length < 2 ^ 64) :
     let u : CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived :=
       { epoch := 1#64, auth := some a }
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-      CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived.mergeField
+    mergeFieldsLoop CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived.mergeField
       (CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived.encodeRaw u).length
       default (CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived.encodeRaw u) (d + 1) = .ok u := by
   intro u
   unfold CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived.encodeRaw
-  rw [← List.append_nil (CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
+  rw [← List.append_nil (encodeOptMessage
         CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.encodeRaw 2#32 u.auth)]
   rw [Symbolic.Swarm.TRREF.GrowthOoo.mergeFieldsLoop_encodeUint64Field
         CryptoVerification.SpqrV1.Prost.MessageMerge.SymP3.protoPrefixStep_unchunked_noHeaderReceived_mergeField
         (fun m v => { m with epoch := v }) default 1#32 u.epoch _ (d + 1)
         (by decide) (by decide) (by intro _; rfl) (by intro _; rfl)]
   dsimp only [u]
-  rw [Symbolic.Swarm.TRREF.GrowthOoo.mergeFieldsLoop_encodeOptMessage
+  rw [mergeFieldsLoop_encodeOptMessage
         CryptoVerification.SpqrV1.Prost.MessageMerge.SymP3.protoPrefixStep_unchunked_noHeaderReceived_mergeField
         CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.mergeField
         CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.encodeRaw
@@ -133,46 +131,42 @@ private theorem unchunked_noHeaderReceived_mergeFieldsLoop_encodeRaw
         (by decide) (by decide) (by intro sub hsub; injection hsub with hsub; subst hsub; exact ha_len)
         (by intro bs
             simp only [CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived.mergeField,
-              CryptoVerification.LibsignalSpqrV1.Proto.mergeOptMessage]
-            cases CryptoVerification.LibsignalSpqrV1.Proto.mergeMessage
-              CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.mergeField .lengthDelimited
+              mergeOptMessage]
+            cases mergeMessage CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.mergeField .lengthDelimited
               ((default : CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived).auth.getD default)
               bs (d + 1) <;> rfl)]
   dsimp only
   have hdef : ((default : CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived).auth.getD default) =
-      (default : CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator) := rfl
+      (default : ProtoAuthenticator) := rfl
   rw [hdef, protoAuthenticator_mergeFieldsLoop_encodeRaw a d hrk hmk]
   dsimp only [Bind.bind, Except.bind]
-  rw [Symbolic.Swarm.TRREF.GrowthOoo.mergeFieldsLoop_nil]
+  rw [mergeFieldsLoop_nil]
 
 @[expose] def b0HdrDecoderPb : CryptoVerification.LibsignalSpqrV1.PolynomialDecoder :=
   { ptsNeeded := 48#32, polys := 16#32, pts := List.replicate 16 [], isComplete := false }
 
-private theorem b0HdrDecoderPb_mergeFieldsLoop (d : Nat) :
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
+private theorem b0HdrDecoderPb_mergeFieldsLoop (d : Nat) : mergeFieldsLoop
       CryptoVerification.LibsignalSpqrV1.PolynomialDecoder.mergeField
       (CryptoVerification.LibsignalSpqrV1.PolynomialDecoder.encodeRaw b0HdrDecoderPb).length
       default (CryptoVerification.LibsignalSpqrV1.PolynomialDecoder.encodeRaw b0HdrDecoderPb) (d + 1) =
       .ok b0HdrDecoderPb := rfl
 
-private theorem chunked_noHeaderReceived_mergeFieldsLoop_encodeRaw
-    (a : CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator) (d : Nat)
+private theorem chunked_noHeaderReceived_mergeFieldsLoop_encodeRaw (a : ProtoAuthenticator) (d : Nat)
     (hrk : a.rootKey.length < 2 ^ 64) (hmk : a.macKey.length < 2 ^ 64)
     (ha_len : (CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.encodeRaw a).length < 2 ^ 64)
     (hu_len : (CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived.encodeRaw
       { epoch := 1#64, auth := some a }).length < 2 ^ 64) :
     let c : CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived :=
       { uc := some { epoch := 1#64, auth := some a }, receivingHdr := some b0HdrDecoderPb }
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-      CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived.mergeField
+    mergeFieldsLoop CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived.mergeField
       (CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived.encodeRaw c).length
       default (CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived.encodeRaw c) (d + 2) = .ok c := by
   intro c
   unfold CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived.encodeRaw
-  rw [← List.append_nil (CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
+  rw [← List.append_nil (encodeOptMessage
         CryptoVerification.LibsignalSpqrV1.PolynomialDecoder.encodeRaw 2#32 c.receivingHdr)]
   dsimp only [c]
-  rw [Symbolic.Swarm.TRREF.GrowthOoo.mergeFieldsLoop_encodeOptMessage
+  rw [mergeFieldsLoop_encodeOptMessage
         CryptoVerification.SpqrV1.Prost.MessageMerge.SymP3.protoPrefixStep_chunked_noHeaderReceived_mergeField
         CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived.mergeField
         CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived.encodeRaw
@@ -181,8 +175,8 @@ private theorem chunked_noHeaderReceived_mergeFieldsLoop_encodeRaw
         (by decide) (by decide) (by intro sub hsub; injection hsub with hsub; subst hsub; exact hu_len)
         (by intro bs
             simp only [CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived.mergeField,
-              CryptoVerification.LibsignalSpqrV1.Proto.mergeOptMessage]
-            cases CryptoVerification.LibsignalSpqrV1.Proto.mergeMessage
+              mergeOptMessage]
+            cases mergeMessage
               CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived.mergeField .lengthDelimited
               ((default : CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived).uc.getD default)
               bs (d + 2) <;> rfl)]
@@ -191,7 +185,7 @@ private theorem chunked_noHeaderReceived_mergeFieldsLoop_encodeRaw
       (default : CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived) := rfl
   rw [hdef_uc, unchunked_noHeaderReceived_mergeFieldsLoop_encodeRaw a d hrk hmk ha_len]
   dsimp only [Bind.bind, Except.bind]
-  rw [Symbolic.Swarm.TRREF.GrowthOoo.mergeFieldsLoop_encodeOptMessage
+  rw [mergeFieldsLoop_encodeOptMessage
         CryptoVerification.SpqrV1.Prost.MessageMerge.SymP3.protoPrefixStep_chunked_noHeaderReceived_mergeField
         CryptoVerification.LibsignalSpqrV1.PolynomialDecoder.mergeField
         CryptoVerification.LibsignalSpqrV1.PolynomialDecoder.encodeRaw
@@ -200,9 +194,8 @@ private theorem chunked_noHeaderReceived_mergeFieldsLoop_encodeRaw
         (by decide) (by decide) (by intro sub hsub; injection hsub with hsub; subst hsub; decide)
         (by intro bs
             simp only [CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived.mergeField,
-              CryptoVerification.LibsignalSpqrV1.Proto.mergeOptMessage]
-            cases CryptoVerification.LibsignalSpqrV1.Proto.mergeMessage
-              CryptoVerification.LibsignalSpqrV1.PolynomialDecoder.mergeField .lengthDelimited
+              mergeOptMessage]
+            cases mergeMessage CryptoVerification.LibsignalSpqrV1.PolynomialDecoder.mergeField .lengthDelimited
               ((default : CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived).receivingHdr.getD default)
               bs (d + 2) <;> rfl)]
   dsimp only
@@ -210,10 +203,9 @@ private theorem chunked_noHeaderReceived_mergeFieldsLoop_encodeRaw
       (default : CryptoVerification.LibsignalSpqrV1.PolynomialDecoder) := rfl
   rw [hdef_hdr, b0HdrDecoderPb_mergeFieldsLoop d]
   dsimp only [Bind.bind, Except.bind]
-  rw [Symbolic.Swarm.TRREF.GrowthOoo.mergeFieldsLoop_nil]
+  rw [mergeFieldsLoop_nil]
 
-private theorem v1State_noHeaderReceived_mergeFieldsLoop_encodeRaw
-    (a : CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator) (d : Nat)
+private theorem v1State_noHeaderReceived_mergeFieldsLoop_encodeRaw (a : ProtoAuthenticator) (d : Nat)
     (hrk : a.rootKey.length < 2 ^ 64) (hmk : a.macKey.length < 2 ^ 64)
     (ha_len : (CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.encodeRaw a).length < 2 ^ 64)
     (hu_len : (CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived.encodeRaw
@@ -222,10 +214,9 @@ private theorem v1State_noHeaderReceived_mergeFieldsLoop_encodeRaw
       { uc := some { epoch := 1#64, auth := some a }, receivingHdr := some b0HdrDecoderPb }).length < 2 ^ 64) :
     let c : CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived :=
       { uc := some { epoch := 1#64, auth := some a }, receivingHdr := some b0HdrDecoderPb }
-    let v : CryptoVerification.LibsignalSpqrV1.V1State :=
+    let v : V1State :=
       { innerState := some (.noHeaderReceived c) }
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
-      CryptoVerification.LibsignalSpqrV1.V1State.mergeField
+    mergeFieldsLoop CryptoVerification.LibsignalSpqrV1.V1State.mergeField
       (CryptoVerification.LibsignalSpqrV1.V1State.encodeRaw v).length
       default (CryptoVerification.LibsignalSpqrV1.V1State.encodeRaw v) (d + 3) = .ok v := by
   intro c v
@@ -240,7 +231,7 @@ private theorem v1State_noHeaderReceived_mergeFieldsLoop_encodeRaw
         CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived.encodeRaw
         (fun m x => { m with innerState := some (.noHeaderReceived x) })
         default
-        (match (default : CryptoVerification.LibsignalSpqrV1.V1State).innerState with
+        (match (default : V1State).innerState with
          | some (.noHeaderReceived v0) => v0
          | _ => default)
         c 6#32 [] (d + 2)
@@ -249,28 +240,27 @@ private theorem v1State_noHeaderReceived_mergeFieldsLoop_encodeRaw
             dsimp only [CryptoVerification.LibsignalSpqrV1.V1State.mergeField,
               CryptoVerification.LibsignalSpqrV1.V1State.InnerState.merge]
             change (do
-              let __x ← CryptoVerification.LibsignalSpqrV1.Proto.mergeMessage
+              let __x ← mergeMessage
                 CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived.mergeField
                 .lengthDelimited
-                (match (default : CryptoVerification.LibsignalSpqrV1.V1State).innerState with
+                (match (default : V1State).innerState with
                  | some (.noHeaderReceived v0) => v0
                  | _ => default)
                 bs (d + 2 + 1)
               Except.ok (some (CryptoVerification.LibsignalSpqrV1.V1State.InnerState.noHeaderReceived __x.1), __x.2)) >>=
-              (fun __x => Except.ok (({ innerState := __x.1 } : CryptoVerification.LibsignalSpqrV1.V1State), __x.2)) = _
-            cases CryptoVerification.LibsignalSpqrV1.Proto.mergeMessage
-              CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived.mergeField
+              (fun __x => Except.ok (({ innerState := __x.1 } : V1State), __x.2)) = _
+            cases mergeMessage CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived.mergeField
               .lengthDelimited
-              (match (default : CryptoVerification.LibsignalSpqrV1.V1State).innerState with
+              (match (default : V1State).innerState with
                | some (.noHeaderReceived v0) => v0
                | _ => default)
               bs (d + 2 + 1) <;> rfl)]
-  have hdef : (match (default : CryptoVerification.LibsignalSpqrV1.V1State).innerState with
+  have hdef : (match (default : V1State).innerState with
       | some (.noHeaderReceived v0) => v0
       | _ => default) = (default : CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived) := rfl
   rw [hdef, chunked_noHeaderReceived_mergeFieldsLoop_encodeRaw a d hrk hmk ha_len hu_len]
   dsimp only [Bind.bind, Except.bind]
-  rw [Symbolic.Swarm.TRREF.GrowthOoo.mergeFieldsLoop_nil]
+  rw [mergeFieldsLoop_nil]
 
 @[expose] def b0VnPb (k : HwBytes) : CryptoVerification.LibsignalSpqrV1.VersionNegotiationPB :=
   { authKey := k
@@ -278,16 +268,14 @@ private theorem v1State_noHeaderReceived_mergeFieldsLoop_encodeRaw
     minVersion := CryptoVerification.LibsignalSpqrV1.Version.v1.toI32
     chainParams := some CryptoVerification.LibsignalSpqrV1.DEFAULT_CHAIN_PARAMS.intoPb }
 
-@[expose] def b0V1StatePb (F : ShaCompress) (k : HwBytes) : CryptoVerification.LibsignalSpqrV1.V1State :=
+@[expose] def b0V1StatePb (F : ShaCompress) (k : HwBytes) : V1State :=
   let a := (CryptoVerification.LibsignalSpqrV1.Authenticator.new F k 1#64).intoPb
   { innerState := some (.noHeaderReceived
       { uc := some { epoch := 1#64, auth := some a }, receivingHdr := some b0HdrDecoderPb }) }
 
-theorem decodeState_spqrInitB_b2a_eq
-    (F : ShaCompress) (K : CryptoVerification.LibsignalSpqrV1.MlKem) (mac : HmacFn)
+theorem decodeState_spqrInitB_b2a_eq (F : ShaCompress) (K : CryptoVerification.LibsignalSpqrV1.MlKem) (mac : HmacFn)
     {k : HwBytes} (hk : k.length = 32) :
-    CryptoVerification.LibsignalSpqrV1.decodeState
-      (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K mac)
+    CryptoVerification.LibsignalSpqrV1.decodeState (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K mac)
       (spqrInitB F K mac k [1#8]) =
     .ok { inner := some (b0V1StatePb F k)
           versionNegotiation := some (b0VnPb k)
@@ -295,8 +283,8 @@ theorem decodeState_spqrInitB_b2a_eq
   set a := (CryptoVerification.LibsignalSpqrV1.Authenticator.new F k 1#64).intoPb
   set c : CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived :=
     { uc := some { epoch := 1#64, auth := some a }, receivingHdr := some b0HdrDecoderPb }
-  set v : CryptoVerification.LibsignalSpqrV1.V1State := { innerState := some (.noHeaderReceived c) }
-  set m : CryptoVerification.LibsignalSpqrV1.PqRatchetState :=
+  set v : V1State := { innerState := some (.noHeaderReceived c) }
+  set m : PqRatchetState :=
     { versionNegotiation := some (b0VnPb k), chain := none, inner := some (.v1 v) }
   have hinit : spqrInitB F K mac k [1#8] = CryptoVerification.LibsignalSpqrV1.PqRatchetState.encodeRaw m := rfl
   rw [hinit]
@@ -338,7 +326,7 @@ theorem decodeState_spqrInitB_b2a_eq
     have h1 := encodeOptMessage_length_le
       CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.NoHeaderReceived.encodeRaw 1#32
       { epoch := 1#64, auth := some a }
-    have h2 : (CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
+    have h2 : (encodeOptMessage
       CryptoVerification.LibsignalSpqrV1.PolynomialDecoder.encodeRaw 2#32 (some b0HdrDecoderPb)).length = 38 := rfl
     omega
   have hc_len : (CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived.encodeRaw c).length < 2 ^ 64 :=
@@ -348,7 +336,7 @@ theorem decodeState_spqrInitB_b2a_eq
     dsimp only [v, CryptoVerification.LibsignalSpqrV1.V1State.InnerState.encode]
     have h1 := encodeOptMessage_length_le
       CryptoVerification.LibsignalSpqrV1.V1State.Chunked.NoHeaderReceived.encodeRaw 6#32 c
-    dsimp only [CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage] at h1
+    dsimp only [encodeOptMessage] at h1
     omega
   have hv_len : (CryptoVerification.LibsignalSpqrV1.V1State.encodeRaw v).length < 2 ^ 64 :=
     Nat.lt_of_le_of_lt hv_le (by decide)
@@ -361,32 +349,27 @@ theorem decodeState_spqrInitB_b2a_eq
       CryptoVerification.LibsignalSpqrV1.Direction.b2a.toI32).length = 2 := rfl
     have h3 : (CryptoVerification.LibsignalSpqrV1.Proto.encodeInt32Field 3#32
       CryptoVerification.LibsignalSpqrV1.Version.v1.toI32).length = 2 := rfl
-    have h4 : (CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
-      CryptoVerification.LibsignalSpqrV1.ChainParamsPB.encodeRaw 4#32
+    have h4 : (encodeOptMessage CryptoVerification.LibsignalSpqrV1.ChainParamsPB.encodeRaw 4#32
       (some CryptoVerification.LibsignalSpqrV1.DEFAULT_CHAIN_PARAMS.intoPb)).length ≤ 12 := by decide
     omega
-  have hm_enc :
-      CryptoVerification.LibsignalSpqrV1.PqRatchetState.encodeRaw m =
-        CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
+  have hm_enc : CryptoVerification.LibsignalSpqrV1.PqRatchetState.encodeRaw m = encodeOptMessage
           CryptoVerification.LibsignalSpqrV1.VersionNegotiationPB.encodeRaw 1#32 (some (b0VnPb k)) ++
         CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage
           CryptoVerification.LibsignalSpqrV1.V1State.encodeRaw 3#32 v := by
     unfold CryptoVerification.LibsignalSpqrV1.PqRatchetState.encodeRaw
     dsimp only [m, CryptoVerification.LibsignalSpqrV1.PqRatchetState.Inner.encode]
-    have hnone : CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
-        CryptoVerification.LibsignalSpqrV1.ChainPB.encodeRaw 2#32 none = [] := rfl
+    have hnone : encodeOptMessage CryptoVerification.LibsignalSpqrV1.ChainPB.encodeRaw 2#32 none = [] := rfl
     rw [hnone, List.append_nil]
   have hm_le : (CryptoVerification.LibsignalSpqrV1.PqRatchetState.encodeRaw m).length ≤ 400 := by
     rw [hm_enc, List.length_append]
     have h1 := encodeOptMessage_length_le CryptoVerification.LibsignalSpqrV1.VersionNegotiationPB.encodeRaw 1#32 (b0VnPb k)
     have h2 := encodeOptMessage_length_le CryptoVerification.LibsignalSpqrV1.V1State.encodeRaw 3#32 v
-    dsimp only [CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage] at h2
+    dsimp only [encodeOptMessage] at h2
     omega
   have hm_len : (CryptoVerification.LibsignalSpqrV1.PqRatchetState.encodeRaw m).length < 2 ^ 64 :=
     Nat.lt_of_le_of_lt hm_le (by decide)
   have hemp : (CryptoVerification.LibsignalSpqrV1.PqRatchetState.encodeRaw m).isEmpty = false := by
-    unfold CryptoVerification.LibsignalSpqrV1.PqRatchetState.encodeRaw
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
+    unfold CryptoVerification.LibsignalSpqrV1.PqRatchetState.encodeRaw encodeOptMessage
       CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage
     rfl
   unfold CryptoVerification.LibsignalSpqrV1.decodeState
@@ -398,7 +381,7 @@ theorem decodeState_spqrInitB_b2a_eq
     CryptoVerification.LibsignalSpqrV1.Proto.mergeTopLevelMessage]
   have hrec_lim : CryptoVerification.LibsignalSpqrV1.Proto.RECURSION_LIMIT = 99 + 1 := rfl
   rw [hrec_lim, hm_enc]
-  have hm_len' : (CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
+  have hm_len' : (encodeOptMessage
       CryptoVerification.LibsignalSpqrV1.VersionNegotiationPB.encodeRaw 1#32 (some (b0VnPb k)) ++
       CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage
         CryptoVerification.LibsignalSpqrV1.V1State.encodeRaw 3#32 v).length < 2 ^ 64 := by
@@ -415,7 +398,7 @@ theorem decodeState_spqrInitB_b2a_eq
         CryptoVerification.LibsignalSpqrV1.V1State.encodeRaw
         (fun st x => { st with inner := some (.v1 x) })
         _
-        (match ({ (default : CryptoVerification.LibsignalSpqrV1.PqRatchetState) with versionNegotiation := some (b0VnPb k) }).inner with
+        (match ({ (default : PqRatchetState) with versionNegotiation := some (b0VnPb k) }).inner with
          | some (.v1 v0) => v0
          | none => default)
         v 3#32 [] 99
@@ -424,27 +407,26 @@ theorem decodeState_spqrInitB_b2a_eq
             dsimp only [CryptoVerification.LibsignalSpqrV1.PqRatchetState.mergeField,
               CryptoVerification.LibsignalSpqrV1.PqRatchetState.Inner.merge]
             change (do
-              let __x ← CryptoVerification.LibsignalSpqrV1.Proto.mergeMessage
+              let __x ← mergeMessage
                 CryptoVerification.LibsignalSpqrV1.V1State.mergeField .lengthDelimited
-                (match ({ (default : CryptoVerification.LibsignalSpqrV1.PqRatchetState) with versionNegotiation := some (b0VnPb k) }).inner with
+                (match ({ (default : PqRatchetState) with versionNegotiation := some (b0VnPb k) }).inner with
                  | some (.v1 v0) => v0
                  | none => default)
                 bs (99 + 1)
               Except.ok (some (CryptoVerification.LibsignalSpqrV1.PqRatchetState.Inner.v1 __x.1), __x.2)) >>=
-              (fun __x => Except.ok ({ { (default : CryptoVerification.LibsignalSpqrV1.PqRatchetState) with versionNegotiation := some (b0VnPb k) } with inner := __x.1 }, __x.2)) = _
-            cases CryptoVerification.LibsignalSpqrV1.Proto.mergeMessage
-              CryptoVerification.LibsignalSpqrV1.V1State.mergeField .lengthDelimited
-              (match ({ (default : CryptoVerification.LibsignalSpqrV1.PqRatchetState) with versionNegotiation := some (b0VnPb k) }).inner with
+              (fun __x => Except.ok ({ { (default : PqRatchetState) with versionNegotiation := some (b0VnPb k) } with inner := __x.1 }, __x.2)) = _
+            cases mergeMessage CryptoVerification.LibsignalSpqrV1.V1State.mergeField .lengthDelimited
+              (match ({ (default : PqRatchetState) with versionNegotiation := some (b0VnPb k) }).inner with
                | some (.v1 v0) => v0
                | none => default)
               bs (99 + 1) <;> rfl)]
-  have hdef : (match ({ (default : CryptoVerification.LibsignalSpqrV1.PqRatchetState) with versionNegotiation := some (b0VnPb k) }).inner with
+  have hdef : (match ({ (default : PqRatchetState) with versionNegotiation := some (b0VnPb k) }).inner with
       | some (.v1 v0) => v0
-      | none => default) = (default : CryptoVerification.LibsignalSpqrV1.V1State) := rfl
+      | none => default) = (default : V1State) := rfl
   have h99 : (99 : Nat) = 96 + 3 := rfl
   rw [hdef, h99, v1State_noHeaderReceived_mergeFieldsLoop_encodeRaw a 96 hrk hmk ha_len hu_len hc_len]
   dsimp only [Bind.bind, Except.bind]
-  rw [Symbolic.Swarm.TRREF.GrowthOoo.mergeFieldsLoop_nil]
+  rw [mergeFieldsLoop_nil]
   rfl
 
 end Symbolic.Swarm.CREF.Cli.Slots

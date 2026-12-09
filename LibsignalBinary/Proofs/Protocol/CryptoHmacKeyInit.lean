@@ -31,11 +31,11 @@ namespace LibsignalBinary.Proofs.Protocol.CryptoHmacKeyInit
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails Dfrac MachineRegs AbiCallOk Reaches
+open AtomSep (SepProp SepPersistent Entails Dfrac MachineRegs AbiCallOk Reaches
   CalleeSavedPreserved CodeAtomLoaded RODataAtomLoaded StackBelow bupd_mono pers_dup regsOwn
   ptsTo ptsToU8 ptsToU64 ptsToUninit ptsTo_append ptsToUninit_add ptsTo_uninit_of_full
   sepConj_assoc sepConj_mono sepConj_mono_right)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memcpyUninitSpec_frameX16
   memcpyUninitSpec_frameX30 memsetUninitSpec memsetUninitSpec_frameX16 memsetUninitSpec_frameX30)
 open CryptoGames.HMAC (ShaState sha256IV toBEBytes chunks64 sha256With)
@@ -68,7 +68,7 @@ attribute [local simp] memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
 theorem bytes40_chunks (bs : List (BitVec 8)) (h : bs.length = 40) :
     bs = leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) ++ leBytes64 (word64OfBytesLE bs 32) := by
   have h32 : bs.drop 32 = leBytes64 (word64OfBytesLE bs 32) ++ bs.drop 40 := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega), show (40 : Nat) = 32 + 8 from rfl, ← List.drop_drop, List.take_append_drop]
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), show (40 : Nat) = 32 + 8 from rfl, ← List.drop_drop, List.take_append_drop]
   conv_lhs => rw [show bs = bs.drop 0 from rfl, drop_step16 (by omega), drop_step16 (by omega), h32]
   simp [List.drop_eq_nil_of_le (by omega : bs.length ≤ 40), List.append_assoc]
 
@@ -88,15 +88,15 @@ theorem tail40_word128_eq (tail40 : List (BitVec 8)) (w : BitVec 64) (h40 : tail
     word128OfBytesLE tail40 0 = word128OfBytesLE tail48 0 ∧ word128OfBytesLE tail40 16 = word128OfBytesLE tail48 16 ∧
       leBytes64 (word64OfBytesLE tail40 32) ++ leBytes64 w = leBytes128 (word128OfBytesLE tail48 32) := by
   dsimp only; have h0 : word128OfBytesLE (tail40 ++ leBytes64 w) 0 = word128OfBytesLE tail40 0 := by
-    rw [← Carbon.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE (tail40 ++ leBytes64 w) 0), Carbon.Pure.leBytes128_word128OfBytesLE (by simp [h40, Carbon.Pure.leBytes64_length]),
-        ← Carbon.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE tail40 0), Carbon.Pure.leBytes128_word128OfBytesLE (by omega)]
+    rw [← AtomSep.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE (tail40 ++ leBytes64 w) 0), AtomSep.Pure.leBytes128_word128OfBytesLE (by simp [h40, AtomSep.Pure.leBytes64_length]),
+        ← AtomSep.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE tail40 0), AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]
     simp [List.take_append_of_le_length (by omega : 16 ≤ tail40.length)]
   have h16 : word128OfBytesLE (tail40 ++ leBytes64 w) 16 = word128OfBytesLE tail40 16 := by
-    rw [← Carbon.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE (tail40 ++ leBytes64 w) 16), Carbon.Pure.leBytes128_word128OfBytesLE (by simp [h40, Carbon.Pure.leBytes64_length]),
-        ← Carbon.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE tail40 16), Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_append_of_le_length (by omega), List.take_append_of_le_length (by simp [h40])]
+    rw [← AtomSep.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE (tail40 ++ leBytes64 w) 16), AtomSep.Pure.leBytes128_word128OfBytesLE (by simp [h40, AtomSep.Pure.leBytes64_length]),
+        ← AtomSep.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE tail40 16), AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_append_of_le_length (by omega), List.take_append_of_le_length (by simp [h40])]
   have h32 : leBytes64 (word64OfBytesLE tail40 32) ++ leBytes64 w = leBytes128 (word128OfBytesLE (tail40 ++ leBytes64 w) 32) := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega), Carbon.Pure.leBytes128_word128OfBytesLE (by simp [h40, Carbon.Pure.leBytes64_length]),
-        List.drop_append_of_le_length (by omega), List.take_of_length_le (by simp [h40]), List.take_of_length_le (by simp [h40, Carbon.Pure.leBytes64_length])]
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), AtomSep.Pure.leBytes128_word128OfBytesLE (by simp [h40, AtomSep.Pure.leBytes64_length]),
+        List.drop_append_of_le_length (by omega), List.take_of_length_le (by simp [h40]), List.take_of_length_le (by simp [h40, AtomSep.Pure.leBytes64_length])]
   exact ⟨h0.symm, h16.symm, h32⟩
 
 private theorem sha256HashKey_eq_sha256With (F : ShaCompress) (key : List (BitVec 8)) :
@@ -122,7 +122,7 @@ private theorem leBytes128_xor_const128 (v c : BitVec 128) (b : BitVec 8)
     (hlo : ∀ j < 8, (c.extractLsb' 0 64).extractLsb' (8 * j) 8 = b := by decide)
     (hhi : ∀ j < 8, (c.extractLsb' 64 64).extractLsb' (8 * j) 8 = b := by decide) :
     leBytes128 (v ^^^ c) = (leBytes128 v).map (· ^^^ b) := by
-  rw [Carbon.Pure.leBytes128_eq_append_leBytes64, Carbon.Pure.leBytes128_eq_append_leBytes64, extractLsb'_xor, extractLsb'_xor,
+  rw [AtomSep.Pure.leBytes128_eq_append_leBytes64, AtomSep.Pure.leBytes128_eq_append_leBytes64, extractLsb'_xor, extractLsb'_xor,
       List.map_append, leBytes64_xor_const64 _ _ b (hlo 0 (by omega)) (hlo 1 (by omega)) (hlo 2 (by omega)) (hlo 3 (by omega))
         (hlo 4 (by omega)) (hlo 5 (by omega)) (hlo 6 (by omega)) (hlo 7 (by omega)),
       leBytes64_xor_const64 _ _ b (hhi 0 (by omega)) (hhi 1 (by omega)) (hhi 2 (by omega)) (hhi 3 (by omega))
@@ -131,7 +131,7 @@ private theorem xor36_xor6a_map (xs : List (BitVec 8)) : (xs.map (· ^^^ 0x36#8)
   rw [List.map_map]; congr 1; funext b; rw [Function.comp_apply, BitVec.xor_assoc, show (0x36#8 ^^^ 0x6a#8) = 0x5c#8 by decide]
 private theorem chunk48_b96_eq (b63 st32 : List (BitVec 8)) (p : BitVec 8) (hb : b63.length = 63) (hst : st32.length = 32) :
     leBytes128 (word128OfBytesLE ((b63 ++ [p]) ++ st32) 48) = b63.drop 48 ++ [p] := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by simp [hb, hst]), List.drop_append_of_le_length (by simp [hb]),
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp [hb, hst]), List.drop_append_of_le_length (by simp [hb]),
       List.drop_append_of_le_length (by omega), List.take_append_of_le_length (by simp [hb]), List.take_of_length_le (by simp [hb])]
 
 theorem ptsTo_split_64mul (ptr : BitVec 64) (dq : Dfrac) (xs : List (BitVec 8)) (h : xs.length ≤ 2 ^ 64) :
@@ -149,7 +149,7 @@ theorem demote_pad1_at (base : BitVec 64) (pad : List (BitVec 8)) (pos : Nat)
   have hpos : (base + BitVec.ofNat 64 pos).toNat = base.toNat + pos := by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : pos < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
   rw [List.length_append, hpad, List.length_singleton, show (63 - pos) + 1 = 1 + (63 - pos) by omega,
-      ← Carbon.atomAddr_add_off_add base pos 1, ← Carbon.ptsToUninit_merge_step (by omega)]
+      ← AtomSep.atomAddr_add_off_add base pos 1, ← AtomSep.ptsToUninit_merge_step (by omega)]
 
 theorem merge_rem_pad80_at (base aPos aPos1 : BitVec 64) (rem : List (BitVec 8)) (pos : Nat)
     (haPos : aPos = base + BitVec.ofNat 64 pos) (haPos1 : aPos1 = base + BitVec.ofNat 64 (pos + 1))
@@ -157,7 +157,7 @@ theorem merge_rem_pad80_at (base aPos aPos1 : BitVec 64) (rem : List (BitVec 8))
     (ptsTo base .full rem ∗ ptsTo aPos .full [0x80#8] ∗ ptsTo aPos1 .full (List.replicate (63 - pos) 0#8)) =
       ptsTo base .full (rem ++ [0x80#8] ++ List.replicate (63 - pos) 0#8) := by
   rw [haPos, haPos1, List.append_assoc, ptsTo_append (by simp [hrem]; omega), hrem,
-      ptsTo_append (by simp; omega), List.length_singleton, Carbon.atomAddr_add_off_add base pos 1]
+      ptsTo_append (by simp; omega), List.length_singleton, AtomSep.atomAddr_add_off_add base pos 1]
 
 theorem merge_ptsTo_qpair2_at (base a32 : BitVec 64) (ha : a32 = base + 32#64) (u0 u1 u2 u3 : BitVec 128) :
     (ptsTo base .full (leBytes128 u0 ++ leBytes128 u1) ∗ ptsTo a32 .full (leBytes128 u2 ++ leBytes128 u3)) =
@@ -176,13 +176,13 @@ theorem reasm_prefix96_at (p0 p48 p63 p64 : BitVec 64) (rem pad stBytes bs : Lis
   set b63 := rem ++ pad; have hb63 : b63.length = 63 := by simp [b63, hrem, hpad]; omega
   set h96 := (b63 ++ [BitVec.ofNat 8 pos]) ++ stBytes; have hh96 : h96.length = 96 := by simp [h96, hb63, hst]
   have hwk : ∀ k, k + 16 ≤ 96 → word128OfBytesLE bs k = word128OfBytesLE h96 k := fun k hk => by
-    rw [← Carbon.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE bs k), Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-        ← Carbon.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE h96 k), Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
+    rw [← AtomSep.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE bs k), AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+        ← AtomSep.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE h96 k), AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
         ← List.take_append_drop 96 bs, List.drop_append_of_le_length (by rw [List.length_take_of_le hbs96]; omega),
         List.take_append_of_le_length (by rw [List.length_drop, List.length_take_of_le hbs96]; omega), htake96]
-  rw [hp48, hp63, hp64, ← sepConj_assoc, ptsTo_merge_at p0 .full _ _ 48 (by simp [Carbon.Pure.leBytes128_length]) (by simp [hb63]),
-      ← sepConj_assoc, ptsTo_merge_at p0 .full _ _ 63 (by simp [Carbon.Pure.leBytes128_length, hb63]) (by simp),
-      ptsTo_merge_at p0 .full _ _ 64 (by simp [Carbon.Pure.leBytes128_length, hb63]) (by simp [Carbon.Pure.leBytes128_length])]
+  rw [hp48, hp63, hp64, ← sepConj_assoc, ptsTo_merge_at p0 .full _ _ 48 (by simp [AtomSep.Pure.leBytes128_length]) (by simp [hb63]),
+      ← sepConj_assoc, ptsTo_merge_at p0 .full _ _ 63 (by simp [AtomSep.Pure.leBytes128_length, hb63]) (by simp),
+      ptsTo_merge_at p0 .full _ _ 64 (by simp [AtomSep.Pure.leBytes128_length, hb63]) (by simp [AtomSep.Pure.leBytes128_length])]
   have heq : ((((leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16)) ++
       leBytes128 (word128OfBytesLE bs 32)) ++ b63.drop 48) ++ [BitVec.ofNat 8 pos]) ++
       (leBytes128 (word128OfBytesLE bs 64) ++ leBytes128 (word128OfBytesLE bs 80)) = h96 := by
@@ -200,12 +200,12 @@ theorem reasm_prefix96_at (p0 p48 p63 p64 : BitVec 64) (rem pad stBytes bs : Lis
 private theorem split_out152 (p : BitVec 64) (_h : p.toNat + 152 ≤ 2 ^ 64) :
     ptsToUninit p 152 = (ptsToUninit p 8 ∗ ptsToUninit (p + 8#64) 63 ∗ ptsToUninit (p + 71#64) 1 ∗ ptsToUninit (p + 72#64) 16 ∗
         ptsToUninit (p + 88#64) 16 ∗ ptsToUninit (p + 104#64) 16 ∗ ptsToUninit (p + 120#64) 16 ∗ ptsToUninit (p + 136#64) 16) := by
-  rw [@ptsToUninit_add p 8 144 (by decide), @ptsToUninit_add (p + 8#64) 63 81 (by decide), Carbon.atomAddr_add_off_add p 8 63,
-      @ptsToUninit_add (p + 71#64) 1 80 (by decide), Carbon.atomAddr_add_off_add p 71 1,
-      @ptsToUninit_add (p + 72#64) 16 64 (by decide), Carbon.atomAddr_add_off_add p 72 16,
-      @ptsToUninit_add (p + 88#64) 16 48 (by decide), Carbon.atomAddr_add_off_add p 88 16,
-      @ptsToUninit_add (p + 104#64) 16 32 (by decide), Carbon.atomAddr_add_off_add p 104 16,
-      @ptsToUninit_add (p + 120#64) 16 16 (by decide), Carbon.atomAddr_add_off_add p 120 16]
+  rw [@ptsToUninit_add p 8 144 (by decide), @ptsToUninit_add (p + 8#64) 63 81 (by decide), AtomSep.atomAddr_add_off_add p 8 63,
+      @ptsToUninit_add (p + 71#64) 1 80 (by decide), AtomSep.atomAddr_add_off_add p 71 1,
+      @ptsToUninit_add (p + 72#64) 16 64 (by decide), AtomSep.atomAddr_add_off_add p 72 16,
+      @ptsToUninit_add (p + 88#64) 16 48 (by decide), AtomSep.atomAddr_add_off_add p 88 16,
+      @ptsToUninit_add (p + 104#64) 16 32 (by decide), AtomSep.atomAddr_add_off_add p 104 16,
+      @ptsToUninit_add (p + 120#64) 16 16 (by decide), AtomSep.atomAddr_add_off_add p 120 16]
 
 private theorem fp_sub_eq_sp_add (fp d k : BitVec 64) (h : (-464#64 : BitVec 64) + k = -d := by decide) :
     fp - d = (fp - 464#64) + k := by rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc, h]
@@ -294,7 +294,7 @@ private theorem hmac_new_from_188_ok {onExit : ProcessOutcome → Prop} {pl : Li
         ptsTo (sp + 320#64) .full (leBytes128 (word128OfBytesLE (hmacIpadBlock F key) 32) ++ leBytes128 (word128OfBytesLE (hmacIpadBlock F key) 48))) := by
     conv_lhs => rw [bytes64_chunks4 (hmacIpadBlock F key) (hmacIpadBlock_length F key)]
     rw [List.append_assoc _ (leBytes128 (word128OfBytesLE (hmacIpadBlock F key) 32)),
-        ← merge_ptsTo_qpair2 (sp + 288#64), Carbon.atomAddr_add_off_add sp 288 32]
+        ← merge_ptsTo_qpair2 (sp + 288#64), AtomSep.atomAddr_add_off_add sp 288 32]
   sep_rw [hsplitIpad]; dsimp only [fp, sp]; sym_block to 0x21c; sep_rw [merge_ptsTo_qpair2 (sp + 288#64)]
   have hopadEq : (leBytes128 (word128OfBytesLE (hmacIpadBlock F key) 0 ^^^ 0x6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a#128) ++
         leBytes128 (word128OfBytesLE (hmacIpadBlock F key) 16 ^^^ 0x6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a#128)) ++
@@ -310,22 +310,22 @@ private theorem hmac_new_from_188_ok {onExit : ProcessOutcome → Prop} {pl : Li
       bytes32_chunks2 (shaStateBytes opadSt) (shaStateBytes_length opadSt),
       bytes32_chunks2 (shaStateBytes ipadSt) (shaStateBytes_length ipadSt), h188_19]
   dsimp only [fp, sp]; sym_block to 0x23c; set tail40 := leBytes64 1#64 ++ shaStateBytes opadSt
-  have htail40 : tail40.length = 40 := by simp [tail40, Carbon.Pure.leBytes64_length]
+  have htail40 : tail40.length = 40 := by simp [tail40, AtomSep.Pure.leBytes64_length]
   have hmerge40 : (ptsTo (sp + 64#64) .full (leBytes64 1#64) ∗
         ptsTo (sp + 72#64) .full (leBytes128 (word128OfBytesLE (shaStateBytes opadSt) 0)) ∗
         ptsTo (sp + 88#64) .full (leBytes128 (word128OfBytesLE (shaStateBytes opadSt) 16))) = ptsTo (sp + 64#64) .full tail40 := by
-    rw [show sp + 88#64 = (sp + 72#64) + 16#64 by rw [Carbon.atomAddr_add_off_add],
-        ptsTo_merge_at (sp + 72#64) .full _ _ 16 (by simp [Carbon.Pure.leBytes128_length]) (by simp [Carbon.Pure.leBytes128_length]),
+    rw [show sp + 88#64 = (sp + 72#64) + 16#64 by rw [AtomSep.atomAddr_add_off_add],
+        ptsTo_merge_at (sp + 72#64) .full _ _ 16 (by simp [AtomSep.Pure.leBytes128_length]) (by simp [AtomSep.Pure.leBytes128_length]),
         ← bytes32_chunks2 (shaStateBytes opadSt) (shaStateBytes_length opadSt),
-        show sp + 72#64 = (sp + 64#64) + 8#64 by rw [Carbon.atomAddr_add_off_add],
-        ptsTo_merge_at (sp + 64#64) .full _ _ 8 (by simp [Carbon.Pure.leBytes64_length]) (by simp)]
+        show sp + 72#64 = (sp + 64#64) + 8#64 by rw [AtomSep.atomAddr_add_off_add],
+        ptsTo_merge_at (sp + 64#64) .full _ _ 8 (by simp [AtomSep.Pure.leBytes64_length]) (by simp)]
   dsimp only [fp, sp] at hmerge40; sep_rw [hmerge40]; rw [bytes40_chunks tail40 htail40]; sym_block to 0x254
   set tail48 := tail40 ++ leBytes64 1#64
-  have htail48 : tail48.length = 48 := by simp [tail48, htail40, Carbon.Pure.leBytes64_length]
+  have htail48 : tail48.length = 48 := by simp [tail48, htail40, AtomSep.Pure.leBytes64_length]
   obtain ⟨ht0, ht16, _⟩ := tail40_word128_eq tail40 1#64 htail40
   have hmerge48 : (ptsTo (sp + 64#64) .full tail40 ∗ ptsTo (sp + 104#64) .full (leBytes64 1#64)) = ptsTo (sp + 64#64) .full tail48 := by
-    rw [show sp + 104#64 = (sp + 64#64) + 40#64 by rw [Carbon.atomAddr_add_off_add],
-        ptsTo_merge_at (sp + 64#64) .full tail40 _ 40 htail40 (by simp [Carbon.Pure.leBytes64_length])]
+    rw [show sp + 104#64 = (sp + 64#64) + 40#64 by rw [AtomSep.atomAddr_add_off_add],
+        ptsTo_merge_at (sp + 64#64) .full tail40 _ 40 htail40 (by simp [AtomSep.Pure.leBytes64_length])]
   dsimp only [fp, sp] at hmerge48; rw [← bytes40_chunks tail40 htail40]; sep_rw [hmerge48]
   rw [bytes48_chunks3 tail48 htail48, ht0, ht16]; sym_block to 0x268
   refine reaches_materialize_frame (rb.x0 + 8#64) 63 (by sep_perm) fun bufPad hbufPad => ?_
@@ -336,18 +336,18 @@ private theorem hmac_new_from_188_ok {onExit : ProcessOutcome → Prop} {pl : Li
         ptsTo (rb.x0 + 120#64) .full (leBytes128 (word128OfBytesLE tail48 16)) ∗
         ptsTo (rb.x0 + 136#64) .full (leBytes128 (word128OfBytesLE tail48 32))) =
       ptsTo (rb.x0 + 8#64) .full (hmacSha256Bytes F key [] bufPad) := by
-    rw [← sepConj_assoc, show rb.x0 + 71#64 = (rb.x0 + 8#64) + 63#64 by rw [Carbon.atomAddr_add_off_add],
+    rw [← sepConj_assoc, show rb.x0 + 71#64 = (rb.x0 + 8#64) + 63#64 by rw [AtomSep.atomAddr_add_off_add],
         ptsTo_merge_at (rb.x0 + 8#64) .full bufPad [0#8] 63 hbufPad (by simp),
-        ← sepConj_assoc, show rb.x0 + 72#64 = (rb.x0 + 8#64) + 64#64 by rw [Carbon.atomAddr_add_off_add],
-        ptsTo_merge_at (rb.x0 + 8#64) .full _ _ 64 (by simp [hbufPad]) (by simp [Carbon.Pure.leBytes128_length]),
-        ← sepConj_assoc, show rb.x0 + 88#64 = (rb.x0 + 8#64) + 80#64 by rw [Carbon.atomAddr_add_off_add],
-        ptsTo_merge_at (rb.x0 + 8#64) .full _ _ 80 (by simp [hbufPad, Carbon.Pure.leBytes128_length]) (by simp [Carbon.Pure.leBytes128_length]),
-        ← sepConj_assoc, show rb.x0 + 104#64 = (rb.x0 + 8#64) + 96#64 by rw [Carbon.atomAddr_add_off_add],
-        ptsTo_merge_at (rb.x0 + 8#64) .full _ _ 96 (by simp [hbufPad, Carbon.Pure.leBytes128_length]) (by simp [Carbon.Pure.leBytes128_length]),
-        ← sepConj_assoc, show rb.x0 + 120#64 = (rb.x0 + 8#64) + 112#64 by rw [Carbon.atomAddr_add_off_add],
-        ptsTo_merge_at (rb.x0 + 8#64) .full _ _ 112 (by simp [hbufPad, Carbon.Pure.leBytes128_length]) (by simp [Carbon.Pure.leBytes128_length]),
-        show rb.x0 + 136#64 = (rb.x0 + 8#64) + 128#64 by rw [Carbon.atomAddr_add_off_add],
-        ptsTo_merge_at (rb.x0 + 8#64) .full _ _ 128 (by simp [hbufPad, Carbon.Pure.leBytes128_length]) (by simp [Carbon.Pure.leBytes128_length])]
+        ← sepConj_assoc, show rb.x0 + 72#64 = (rb.x0 + 8#64) + 64#64 by rw [AtomSep.atomAddr_add_off_add],
+        ptsTo_merge_at (rb.x0 + 8#64) .full _ _ 64 (by simp [hbufPad]) (by simp [AtomSep.Pure.leBytes128_length]),
+        ← sepConj_assoc, show rb.x0 + 88#64 = (rb.x0 + 8#64) + 80#64 by rw [AtomSep.atomAddr_add_off_add],
+        ptsTo_merge_at (rb.x0 + 8#64) .full _ _ 80 (by simp [hbufPad, AtomSep.Pure.leBytes128_length]) (by simp [AtomSep.Pure.leBytes128_length]),
+        ← sepConj_assoc, show rb.x0 + 104#64 = (rb.x0 + 8#64) + 96#64 by rw [AtomSep.atomAddr_add_off_add],
+        ptsTo_merge_at (rb.x0 + 8#64) .full _ _ 96 (by simp [hbufPad, AtomSep.Pure.leBytes128_length]) (by simp [AtomSep.Pure.leBytes128_length]),
+        ← sepConj_assoc, show rb.x0 + 120#64 = (rb.x0 + 8#64) + 112#64 by rw [AtomSep.atomAddr_add_off_add],
+        ptsTo_merge_at (rb.x0 + 8#64) .full _ _ 112 (by simp [hbufPad, AtomSep.Pure.leBytes128_length]) (by simp [AtomSep.Pure.leBytes128_length]),
+        show rb.x0 + 136#64 = (rb.x0 + 8#64) + 128#64 by rw [AtomSep.atomAddr_add_off_add],
+        ptsTo_merge_at (rb.x0 + 8#64) .full _ _ 128 (by simp [hbufPad, AtomSep.Pure.leBytes128_length]) (by simp [AtomSep.Pure.leBytes128_length])]
     congr 1; simp only [List.append_assoc]
     rw [← List.append_assoc (leBytes128 (word128OfBytesLE (shaStateBytes ipadSt) 0)),
         ← bytes32_chunks2 (shaStateBytes ipadSt) (shaStateBytes_length ipadSt),
@@ -364,7 +364,7 @@ private theorem hmac_new_from_188_ok {onExit : ProcessOutcome → Prop} {pl : Li
 
 private theorem bind_reaches_entails {onExit : ProcessOutcome → Prop} {pc midPc : BitVec 64} {P A R B : SepProp} {post : BitVec 64 → SepProp}
     (hsplit : P ⊢ A ∗ R) (h1 : Reaches onExit pc A (fun pc' => ⌜pc' = midPc⌝ ∗ B)) (h2 : Reaches onExit midPc (B ∗ R) post) :
-    Reaches onExit pc P post := Reaches.mono_pre hsplit ((Carbon.ReachesAt.frame R h1).to_reaches h2)
+    Reaches onExit pc P post := Reaches.mono_pre hsplit ((AtomSep.ReachesAt.frame R h1).to_reaches h2)
 
 set_option maxHeartbeats 400000 in
 private theorem hmac_new_from_140_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -398,12 +398,12 @@ private theorem hmac_new_from_140_ok {onExit : ProcessOutcome → Prop} {pl : Li
   refine reaches_bupd_frame (ptsTo_demote_eq ((rb.sp - 80#64 - 464#64) + 400#64) blk hblk64) (by sep_perm) ?_; stack_frame split ((rb.sp - 80#64 - 464#64) + 400#64) [32, 32]
   refine reaches_bupd_frame (ptsTo_demote_eq ((rb.sp - 80#64 - 464#64) + 288#64) blk hblk64) (by sep_perm) ?_
   stack_frame split ((rb.sp - 80#64 - 464#64) + 288#64) [63, 1]; rw [bytes32_chunks2 (shaStateBytes keySt) (shaStateBytes_length keySt)]; sym_block to 0x168
-  have hd63 := demote_63_plus_zero1 (sp + 288#64) (sp + 351#64) (by rw [Carbon.atomAddr_add_off_add])
+  have hd63 := demote_63_plus_zero1 (sp + 288#64) (sp + 351#64) (by rw [AtomSep.atomAddr_add_off_add])
   dsimp only [sp] at hd63; refine reaches_bupd_frame hd63 (by sep_perm) ?_; stack_frame split ((rb.sp - 80#64 - 464#64) + 288#64) [16, 16, 16, 16]
   refine reaches_bupd_frame (ptsTo_demote_eq ((rb.sp - 80#64 - 464#64) + 112#64) (List.replicate 32 0#8) rfl) (by sep_perm) ?_
   sym_block to 0x188; norm_rev32; rw [sha256HashKey_eq_sha256With F key]
   have hk0 : (ptsTo (sp + 112#64) .full (sha256With F key) ∗ ptsTo (sp + 144#64) .full (List.replicate 32 0#8)) = ptsTo (sp + 112#64) .full (hmacKeyPadded F key) := by
-    unfold hmacKeyPadded; simp only [hgt64, ↓reduceIte, sha256With_length]; rw [show sp + 144#64 = (sp + 112#64) + 32#64 by rw [Carbon.atomAddr_add_off_add]]
+    unfold hmacKeyPadded; simp only [hgt64, ↓reduceIte, sha256With_length]; rw [show sp + 144#64 = (sp + 112#64) + 32#64 by rw [AtomSep.atomAddr_add_off_add]]
     exact ptsTo_merge_at (sp + 112#64) .full _ _ 32 (sha256With_length F key) (by simp)
   dsimp only [sp] at hk0; sep_rw [hk0]; stack_frame join ((rb.sp - 80#64 - 464#64) + 288#64); stack_frame join ((rb.sp - 80#64 - 464#64) + 400#64)
   refine reachesAt_reg ?_ (by sep_frame); exact ⟨hr_sp, hr_fp, hr_19, hr_22, hr_25, hr_26, hr_27, hsimd⟩
@@ -484,18 +484,18 @@ private theorem hmac_new_key_gt64_ok {onExit : ProcessOutcome → Prop} {pl : Li
   have hmerge96 : (ptsTo (sp + 176#64) .full rem ∗ ptsTo ((sp + 176#64) + BitVec.ofNat 64 pos) .full pad63 ∗
         ptsTo (sp + 239#64) .full [BitVec.ofNat 8 pos] ∗ ptsTo (sp + 240#64) .full (shaStateBytes stMid)) = ptsTo (sp + 176#64) .full b96 := by
     rw [← sepConj_assoc, ptsTo_merge_at (sp + 176#64) .full rem pad63 pos hremLen (by omega),
-        show sp + 239#64 = (sp + 176#64) + 63#64 by rw [Carbon.atomAddr_add_off_add],
+        show sp + 239#64 = (sp + 176#64) + 63#64 by rw [AtomSep.atomAddr_add_off_add],
         ← sepConj_assoc, ptsTo_merge_at (sp + 176#64) .full b63 _ 63 hb63 (by simp),
-        show sp + 240#64 = (sp + 176#64) + 64#64 by rw [Carbon.atomAddr_add_off_add],
+        show sp + 240#64 = (sp + 176#64) + 64#64 by rw [AtomSep.atomAddr_add_off_add],
         ptsTo_merge_at (sp + 176#64) .full _ _ 64 (by simp [hb63]) (by simp)]
   dsimp only [fp, sp] at hmerge96; sep_rw [hmerge96]; rw [bytes96_chunks6 b96 hb96]; sym_block to 0xac
   have hsplit336 : ptsTo (sp + 336#64) .full (leBytes128 (word128OfBytesLE b96 48) ++ leBytes128 (word128OfBytesLE b96 64)) =
       (ptsTo (sp + 336#64) .full (b63.drop 48) ∗ ptsToU8 (sp + 351#64) .full (BitVec.ofNat 8 pos) ∗
         ptsTo (sp + 352#64) .full (leBytes128 (word128OfBytesLE b96 64))) := by
-    unfold ptsToU8; rw [ptsTo_append (by simp [Carbon.Pure.leBytes128_length]),
-        show (leBytes128 (word128OfBytesLE b96 48)).length = 16 by simp [Carbon.Pure.leBytes128_length],
-        Carbon.atomAddr_add_off_add sp 336 16, chunk48_b96_eq b63 (shaStateBytes stMid) (BitVec.ofNat 8 pos) hb63 (shaStateBytes_length _),
-        ptsTo_append (by simp [hb63]), show (b63.drop 48).length = 15 by simp [hb63], Carbon.atomAddr_add_off_add sp 336 15, sepConj_assoc]
+    unfold ptsToU8; rw [ptsTo_append (by simp [AtomSep.Pure.leBytes128_length]),
+        show (leBytes128 (word128OfBytesLE b96 48)).length = 16 by simp [AtomSep.Pure.leBytes128_length],
+        AtomSep.atomAddr_add_off_add sp 336 16, chunk48_b96_eq b63 (shaStateBytes stMid) (BitVec.ofNat 8 pos) hb63 (shaStateBytes_length _),
+        ptsTo_append (by simp [hb63]), show (b63.drop 48).length = 15 by simp [hb63], AtomSep.atomAddr_add_off_add sp 336 15, sepConj_assoc]
   dsimp only [fp, sp] at hsplit336; sep_rw [hsplit336]; sym_block to 0xd4
   rw [← bytes96_chunks6 b96 hb96]
   refine reaches_bupd_frame (ptsTo_demote_eq ((rb.sp - 80#64 - 464#64) + 176#64) b96 hb96) (by sep_perm) ?_
@@ -503,21 +503,21 @@ private theorem hmac_new_key_gt64_ok {onExit : ProcessOutcome → Prop} {pl : Li
         ptsTo (sp + 320#64) .full (leBytes128 (word128OfBytesLE b96 32))) =
       ptsTo (sp + 288#64) .full ((leBytes128 (word128OfBytesLE b96 0) ++ leBytes128 (word128OfBytesLE b96 16)) ++
         leBytes128 (word128OfBytesLE b96 32)) := by
-    rw [show sp + 320#64 = (sp + 288#64) + 32#64 by rw [Carbon.atomAddr_add_off_add]]
-    exact ptsTo_merge_at (sp + 288#64) .full _ _ 32 (by simp [Carbon.Pure.leBytes128_length]) (by simp [Carbon.Pure.leBytes128_length])
+    rw [show sp + 320#64 = (sp + 288#64) + 32#64 by rw [AtomSep.atomAddr_add_off_add]]
+    exact ptsTo_merge_at (sp + 288#64) .full _ _ 32 (by simp [AtomSep.Pure.leBytes128_length]) (by simp [AtomSep.Pure.leBytes128_length])
   have hm32 : (ptsTo (sp + 352#64) .full (leBytes128 (word128OfBytesLE b96 64)) ∗
         ptsTo (sp + 368#64) .full (leBytes128 (word128OfBytesLE b96 80))) =
       ptsTo (sp + 352#64) .full (leBytes128 (word128OfBytesLE b96 64) ++ leBytes128 (word128OfBytesLE b96 80)) := by
-    rw [show sp + 368#64 = (sp + 352#64) + 16#64 by rw [Carbon.atomAddr_add_off_add]]
-    exact ptsTo_merge_at (sp + 352#64) .full _ _ 16 (by simp [Carbon.Pure.leBytes128_length]) (by simp [Carbon.Pure.leBytes128_length])
+    rw [show sp + 368#64 = (sp + 352#64) + 16#64 by rw [AtomSep.atomAddr_add_off_add]]
+    exact ptsTo_merge_at (sp + 352#64) .full _ _ 16 (by simp [AtomSep.Pure.leBytes128_length]) (by simp [AtomSep.Pure.leBytes128_length])
   have hr96 := reasm_prefix96_at (sp + 288#64) (sp + 336#64) (sp + 351#64) (sp + 352#64) rem pad63 (shaStateBytes stMid) b96 pos
-    (by rw [Carbon.atomAddr_add_off_add]) (by rw [Carbon.atomAddr_add_off_add]) (by rw [Carbon.atomAddr_add_off_add])
+    (by rw [AtomSep.atomAddr_add_off_add]) (by rw [AtomSep.atomAddr_add_off_add]) (by rw [AtomSep.atomAddr_add_off_add])
     hpos64 hremLen hpad63 (shaStateBytes_length _) (List.take_of_length_le (by omega)) (by omega) (by omega)
   dsimp only [fp, sp] at hm48 hm32 hr96; sep_rw [hm48, hm32, hr96]
   have hd288 := demote_pad1_at (sp + 288#64) pad63 pos hpos64 hpad63 (by omega)
   dsimp only [fp, sp] at hd288; refine reaches_bupd_frame hd288 (by sep_perm) ?_
   rw [hr_fp, eor63_of_lt64 hpos64, hzxPos, fp_sub_eq_sp_add fp 0xb0#64 288#64,
-      Carbon.atomAddr_add_off_add sp 288 pos, Carbon.atomAddr_add_off_add sp 288 (pos + 1)]
+      AtomSep.atomAddr_add_off_add sp 288 pos, AtomSep.atomAddr_add_off_add sp 288 (pos + 1)]
   dsimp only [fp, sp]; sym_step
   have htoNat63 : (BitVec.ofNat 64 (63 - pos)).toNat = 63 - pos := by simp [BitVec.toNat_ofNat]; omega
   conv => enter [3]; rw [← htoNat63]
@@ -530,22 +530,22 @@ private theorem hmac_new_key_gt64_ok {onExit : ProcessOutcome → Prop} {pl : Li
   have h80b : BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 128#64)) = 0x80#8 := rfl
   simp only [htoNat63, hzero8, h80b]
   have hmp := merge_rem_pad80_at (sp + 288#64) (sp + BitVec.ofNat 64 (288 + pos)) (sp + BitVec.ofNat 64 (288 + pos + 1)) rem pos
-    (by rw [Carbon.atomAddr_add_off_add]) (by rw [Carbon.atomAddr_add_off_add, Nat.add_assoc]) hremLen hpos64
+    (by rw [AtomSep.atomAddr_add_off_add]) (by rw [AtomSep.atomAddr_add_off_add, Nat.add_assoc]) hremLen hpos64
   dsimp only [fp, sp] at hmp; sep_rw [hmp]
   have hbitlen : leBytes64 (rev64 ((BitVec.ofNat 64 nblk <<< 9) ||| (BitVec.ofNat 64 pos <<< 3))) =
       toBEBytes 8 (BitVec.ofNat 64 (8 * key.length)) := by
     rw [bitlen_orr_eq hpos64 (by omega), leBytes64_rev64_eq_toBEBytes_8, show 64 * nblk + pos = key.length by omega]
   have hsplit112 : ptsTo (sp + 112#64) .full (List.replicate 64 0#8) =
       (ptsTo (sp + 112#64) .full (List.replicate 32 0#8) ∗ ptsTo (sp + 144#64) .full (List.replicate 32 0#8)) := by
-    rw [show List.replicate 64 (0#8) = List.replicate 32 0#8 ++ List.replicate 32 0#8 from rfl, ptsTo_append (by simp), List.length_replicate, Carbon.atomAddr_add_off_add]
+    rw [show List.replicate 64 (0#8) = List.replicate 32 0#8 ++ List.replicate 32 0#8 from rfl, ptsTo_append (by simp), List.length_replicate, AtomSep.atomAddr_add_off_add]
   dsimp only [fp, sp] at hsplit112; sep_rw [hsplit112]; sym_step; sym_branch hbr56
   · have h56 : pos < 56 := by revert hbr56; interval_cases pos <;> decide
     set pref56 := rem ++ [0x80#8] ++ List.replicate (55 - pos) 0#8; have hpref56 : pref56.length = 56 := by simp [pref56, hremLen]; omega
-    have hsp56 := split_pref56_at (sp + 288#64) (sp + 320#64) (sp + 344#64) rem pref56 pos (by rw [Carbon.atomAddr_add_off_add]) (by rw [Carbon.atomAddr_add_off_add]) hremLen h56 rfl
+    have hsp56 := split_pref56_at (sp + 288#64) (sp + 320#64) (sp + 344#64) rem pref56 pos (by rw [AtomSep.atomAddr_add_off_add]) (by rw [AtomSep.atomAddr_add_off_add]) hremLen h56 rfl
     dsimp only [fp, sp] at hsp56; refine reaches_bupd_frame hsp56 (by sep_perm) ?_; sym_block to 0x138
-    have hm32i := merge_blkIn32_at (sp + 320#64) (sp + 344#64) pref56 (by rw [Carbon.atomAddr_add_off_add])
+    have hm32i := merge_blkIn32_at (sp + 320#64) (sp + 344#64) pref56 (by rw [AtomSep.atomAddr_add_off_add])
     dsimp only [fp, sp] at hm32i; sep_rw [hm32i]; sym_block to 0x140
-    sep_rw [merge_ptsTo_qpair2 ((rb.sp - 80#64 - 464#64) + 400#64), merge_ptsTo_qpair2_at ((rb.sp - 80#64 - 464#64) + 288#64) ((rb.sp - 80#64 - 464#64) + 320#64) (by rw [Carbon.atomAddr_add_off_add])]
+    sep_rw [merge_ptsTo_qpair2 ((rb.sp - 80#64 - 464#64) + 400#64), merge_ptsTo_qpair2_at ((rb.sp - 80#64 - 464#64) + 288#64) ((rb.sp - 80#64 - 464#64) + 320#64) (by rw [AtomSep.atomAddr_add_off_add])]
     set blkIn := pref56 ++ toBEBytes 8 (BitVec.ofNat 64 (8 * key.length)); have hblkIn64 : blkIn.length = 64 := by simp [blkIn, hpref56]
     rw [blkIn_qpair_eq pref56 _ key.length hpref56 hbitlen, fp_sub_eq_sp_add fp 0x40#64 400#64, show (rb.sp - 80#64 - 464#64) + BitVec.ofNat 64 (288 + 64) = ((rb.sp - 80#64) - 464#64) + 352#64 from rfl]
     dsimp only [fp, sp]; refine intro_cur_regs (by sep_cancel; exact Entails.rfl) fun r140 hr140 => ?_
@@ -554,7 +554,7 @@ private theorem hmac_new_key_gt64_ok {onExit : ProcessOutcome → Prop} {pl : Li
       (by subst hr140; rfl) (by subst hr140; rfl) (by subst hr140; rfl) (by subst hr140; rfl) (by subst hr140; rfl)
       (by subst hr140; exact hr_19) (by subst hr140; exact hr_22) (by subst hr140; exact hr_25) (by subst hr140; exact hr_26) (by subst hr140; exact hr_27) (by subst hr140; exact hsimd)
     subst hr140; refine bind_reaches_entails (by sep_cancel; exact Entails.rfl) h140 ?_
-    refine Reaches.conseq (Entails.of_eq (Carbon.sepExists_sepConj_left _ _)) (fun _ => Entails.rfl) (Reaches.exists_left fun r188 => reaches_pure_left2 fun h188 => ?_)
+    refine Reaches.conseq (Entails.of_eq (AtomSep.sepExists_sepConj_left _ _)) (fun _ => Entails.rfl) (Reaches.exists_left fun r188 => reaches_pure_left2 fun h188 => ?_)
     stack_frame join ((rb.sp - 80#64 - 464#64) + 176#64); exact reachesAt_reg h188 (by sep_frame)
   · have h56 : ¬(pos < 56) := by revert hbr56; interval_cases pos <;> decide
     set blk1 := rem ++ [0x80#8] ++ List.replicate (63 - pos) 0#8; have hblk1_64 : blk1.length = 64 := by simp [blk1, hremLen]; omega
@@ -567,9 +567,9 @@ private theorem hmac_new_key_gt64_ok {onExit : ProcessOutcome → Prop} {pl : Li
     refine reaches_bupd_frame (ptsTo_demote_eq ((rb.sp - 80#64 - 464#64) + 400#64) blk1 hblk1_64) (by sep_perm) ?_; stack_frame split ((rb.sp - 80#64 - 464#64) + 400#64) [32, 32]
     refine reaches_bupd_frame (ptsTo_demote_eq ((rb.sp - 80#64 - 464#64) + 288#64) blk1 hblk1_64) (by sep_perm) ?_
     stack_frame split ((rb.sp - 80#64 - 464#64) + 288#64) [32, 16, 8, 8]; sym_block to 0x138
-    have hm32b := merge_blk2_32_at (sp + 320#64) (sp + 336#64) (sp + 344#64) (by rw [Carbon.atomAddr_add_off_add]) (by rw [Carbon.atomAddr_add_off_add])
+    have hm32b := merge_blk2_32_at (sp + 320#64) (sp + 336#64) (sp + 344#64) (by rw [AtomSep.atomAddr_add_off_add]) (by rw [AtomSep.atomAddr_add_off_add])
     dsimp only [fp, sp] at hm32b; sep_rw [hm32b]; sym_block to 0x140
-    sep_rw [merge_ptsTo_qpair2 ((rb.sp - 80#64 - 464#64) + 400#64), merge_ptsTo_qpair2_at ((rb.sp - 80#64 - 464#64) + 288#64) ((rb.sp - 80#64 - 464#64) + 320#64) (by rw [Carbon.atomAddr_add_off_add])]
+    sep_rw [merge_ptsTo_qpair2 ((rb.sp - 80#64 - 464#64) + 400#64), merge_ptsTo_qpair2_at ((rb.sp - 80#64 - 464#64) + 288#64) ((rb.sp - 80#64 - 464#64) + 320#64) (by rw [AtomSep.atomAddr_add_off_add])]
     set blk2 := List.replicate 56 0#8 ++ toBEBytes 8 (BitVec.ofNat 64 (8 * key.length)); have hblk2_64 : blk2.length = 64 := by simp [blk2]
     rw [blk2_qpair_eq _ key.length hbitlen, fp_sub_eq_sp_add fp 0x40#64 400#64, show (rb.sp - 80#64 - 464#64) + BitVec.ofNat 64 (288 + 64) = ((rb.sp - 80#64) - 464#64) + 352#64 from rfl]
     dsimp only [fp, sp]; refine intro_cur_regs (by sep_cancel; exact Entails.rfl) fun r140 hr140 => ?_
@@ -578,7 +578,7 @@ private theorem hmac_new_key_gt64_ok {onExit : ProcessOutcome → Prop} {pl : Li
       (by subst hr140; rfl) (by subst hr140; rfl) (by subst hr140; rfl) (by subst hr140; rfl) (by subst hr140; rfl)
       (by subst hr140; exact hr_19) (by subst hr140; exact hr_22) (by subst hr140; exact hr_25) (by subst hr140; exact hr_26) (by subst hr140; exact hr_27) (by subst hr140; exact hsimd)
     subst hr140; refine bind_reaches_entails (by sep_cancel; exact Entails.rfl) h140 ?_
-    refine Reaches.conseq (Entails.of_eq (Carbon.sepExists_sepConj_left _ _)) (fun _ => Entails.rfl) (Reaches.exists_left fun r188 => reaches_pure_left2 fun h188 => ?_)
+    refine Reaches.conseq (Entails.of_eq (AtomSep.sepExists_sepConj_left _ _)) (fun _ => Entails.rfl) (Reaches.exists_left fun r188 => reaches_pure_left2 fun h188 => ?_)
     stack_frame join ((rb.sp - 80#64 - 464#64) + 176#64); exact reachesAt_reg h188 (by sep_frame)
 
 set_option maxHeartbeats 400000 in
@@ -645,7 +645,7 @@ theorem hmac_new_from_slice_atom_ok_gen {onExit : ProcessOutcome → Prop} {pl :
           |==> (ptsToUninit (sp + 112#64) key.length ∗ ptsTo ((sp + 112#64) + BitVec.ofNat 64 key.length) .full (List.replicate (64 - key.length) 0#8)) := by
         rw [show List.replicate 64 0#8 = List.replicate key.length 0#8 ++ List.replicate (64 - key.length) 0#8 by
               rw [← List.replicate_add, Nat.add_sub_cancel' hle64], ptsTo_append (by simp; omega), List.length_replicate]
-        exact Entails.trans (sepConj_mono (ptsTo_demote_eq _ _ List.length_replicate) Entails.rfl) (Carbon.bupd_frame_r _ _)
+        exact Entails.trans (sepConj_mono (ptsTo_demote_eq _ _ List.length_replicate) Entails.rfl) (AtomSep.bupd_frame_r _ _)
       refine reaches_bupd_frame hdemKeySlot (by sep_perm) ?_; sym_step
       have htoNatKey : (BitVec.ofNat 64 key.length).toNat = key.length := by simp [BitVec.toNat_ofNat]; omega
       have h112_n' : ((rb.sp - 80#64 - 464#64) + 112#64).toNat = rb.sp.toNat - 544 + 112 := h112_n
@@ -657,7 +657,7 @@ theorem hmac_new_from_slice_atom_ok_gen {onExit : ProcessOutcome → Prop} {pl :
         exact ptsTo_merge_at (sp + 112#64) .full key _ key.length rfl (by simp; omega)
       sep_rw [hk0]; dsimp only [b188, fp, sp]; refine reachesAt_reg ?_ (by sep_frame); exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hsimd⟩
   · dsimp only [b188, rKeep, fp, sp]
-    refine Reaches.conseq (Entails.of_eq (Carbon.sepExists_sepConj_left _ _)) (fun _ => Entails.rfl) ?_
+    refine Reaches.conseq (Entails.of_eq (AtomSep.sepExists_sepConj_left _ _)) (fun _ => Entails.rfl) ?_
     refine Reaches.exists_left fun r188 => ?_
     refine reaches_pure_left2 fun ⟨h188_sp, h188_fp, h188_19, h188_22, hx25, hx26, hx27, hsimd0⟩ => ?_
     exact hmac_new_from_188_ok F shaInv dqKey key compressStackNeed rb r188 hcode v1dc v21c hsha256 hsp houtAl hout152

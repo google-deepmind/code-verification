@@ -36,8 +36,7 @@ open scoped DY.Libsignal.Composed
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal (HwBytes)
 open DY.Libsignal.Composed.Refinement
-  (Ghost OpaqueSymbolSemantics ConcretizedTerm
-   node opaqueNode spqrKeyNode
+  (Ghost OpaqueSymbolSemantics ConcretizedTerm node opaqueNode spqrKeyNode
    concretizeRandom concretizeLit concretizeConcat concretizeDhPk concretizeDh
    concretizeKdf concretizeSym concretizeTrunc concretizeVariant
    concretizeKemPk concretizeKemEncap concretizeKemSS concretizeKemRej concretizeVk concretizeSign
@@ -106,14 +105,10 @@ local macro "sstep" : tactic =>
 
 theorem concretizeAll_split (i : ExternInterpretation) (S : OpaqueSymbolSemantics)
     (g : Ghost) (f0 f : DY.Bytes → ConcretizedTerm) (x : DY.BytesF DY.Bytes) :
-    (∀ y ∈ children x,
-        (f0 y).bytes = (f y).bytes ∧ (f0 y).shape = (f y).shape ∧ (f0 y).memo = []) →
-      (concretizeAll i S g x (fun y _ => f0 y)).bytes =
-        (concretizeAll i S g x (fun y _ => f y)).bytes ∧
-      (concretizeAll i S g x (fun y _ => f0 y)).shape =
-        (concretizeAll i S g x (fun y _ => f y)).shape ∧
-      (concretizeAll i S g x (fun y _ => f y)).memo =
-        (concretizeAll i S g x (fun y _ => f0 y)).memo ++
+    (∀ y ∈ children x, (f0 y).bytes = (f y).bytes ∧ (f0 y).shape = (f y).shape ∧ (f0 y).memo = []) →
+      (concretizeAll i S g x (fun y _ => f0 y)).bytes = (concretizeAll i S g x (fun y _ => f y)).bytes ∧
+      (concretizeAll i S g x (fun y _ => f0 y)).shape = (concretizeAll i S g x (fun y _ => f y)).shape ∧
+      (concretizeAll i S g x (fun y _ => f y)).memo = (concretizeAll i S g x (fun y _ => f0 y)).memo ++
           (children x).flatMap (fun y => (f y).memo) :=
   match x with
   | ⟨⟨0, _⟩, v⟩ => by cases v; sstep
@@ -142,8 +137,7 @@ theorem concretizeAll_split (i : ExternInterpretation) (S : OpaqueSymbolSemantic
 
 /-! ## Transparent `beqBareOptFast` and Kernel `DecidableEq` for `DY.Bytes` -/
 
-abbrev ComposedBare :=
-  DY.ALaCarte.BareContainer (DY.ALaCarte.Representable.ctors (f := DY.BytesF))
+abbrev ComposedBare := DY.ALaCarte.BareContainer (DY.ALaCarte.Representable.ctors (f := DY.BytesF))
 
 local instance : DecidableEq (DY.ALaCarte.Representable.CtorId DY.BytesF) :=
   DY.ALaCarte.RepresentableDecidableEq.ctorid_deq (f := DY.BytesF)
@@ -170,8 +164,7 @@ local instance (id : DY.ALaCarte.Representable.CtorId DY.BytesF) :
     else some false
 
 private theorem beqListOpt_true {α : Type} {eq : α → α → Option Bool} :
-    ∀ {l1 l2 : List α}, (∀ a ∈ l1, ∀ b, eq a b = some true → a = b) →
-      beqListOpt eq l1 l2 = some true → l1 = l2
+    ∀ {l1 l2 : List α}, (∀ a ∈ l1, ∀ b, eq a b = some true → a = b) → beqListOpt eq l1 l2 = some true → l1 = l2
   | [], [], _, _ => rfl
   | [], _ :: _, _, h => nomatch h
   | _ :: _, [], _, h => nomatch h
@@ -184,12 +177,10 @@ private theorem beqListOpt_true {α : Type} {eq : α → α → Option Bool} :
       | false => rw [heq] at h; nomatch h
       | true =>
         rw [heq] at h
-        rw [ih a List.mem_cons_self b heq,
-          beqListOpt_true (fun x hx y => ih x (List.mem_cons_of_mem a hx) y) h]
+        rw [ih a List.mem_cons_self b heq, beqListOpt_true (fun x hx y => ih x (List.mem_cons_of_mem a hx) y) h]
 
 private theorem beqListOpt_false {α : Type} {eq : α → α → Option Bool} :
-    ∀ {l1 l2 : List α}, (∀ a ∈ l1, ∀ b, eq a b = some false → a ≠ b) →
-      beqListOpt eq l1 l2 = some false → l1 ≠ l2
+    ∀ {l1 l2 : List α}, (∀ a ∈ l1, ∀ b, eq a b = some false → a ≠ b) → beqListOpt eq l1 l2 = some false → l1 ≠ l2
   | [], [], _, h => nomatch h
   | [], _ :: _, _, _ => fun h => nomatch h
   | _ :: _, [], _, _ => fun h => nomatch h
@@ -207,8 +198,7 @@ private theorem beqListOpt_false {α : Type} {eq : α → α → Option Bool} :
         intro hl; injection hl with _ htail
         exact beqListOpt_false (fun x hx y => ih x (List.mem_cons_of_mem a hx) y) h htail
 
-theorem beqBareOptFast_true :
-    ∀ (fuel : Nat) (x y : ComposedBare), beqBareOptFast fuel x y = some true → x = y
+theorem beqBareOptFast_true : ∀ (fuel : Nat) (x y : ComposedBare), beqBareOptFast fuel x y = some true → x = y
   | 0, _, _, h => nomatch h
   | fuel + 1, ⟨id1, d1, ⟨l1⟩⟩, ⟨id2, d2, ⟨l2⟩⟩, h => by
     dsimp only [beqBareOptFast] at h
@@ -222,8 +212,7 @@ theorem beqBareOptFast_true :
       · nomatch h
     · nomatch h
 
-theorem beqBareOptFast_false :
-    ∀ (fuel : Nat) (x y : ComposedBare), beqBareOptFast fuel x y = some false → x ≠ y
+theorem beqBareOptFast_false : ∀ (fuel : Nat) (x y : ComposedBare), beqBareOptFast fuel x y = some false → x ≠ y
   | 0, _, _, h => nomatch h
   | fuel + 1, ⟨id1, d1, ⟨l1⟩⟩, ⟨id2, d2, ⟨l2⟩⟩, h => by
     dsimp only [beqBareOptFast] at h
@@ -282,8 +271,7 @@ inductive Trie (α : Type) where
   | .leaf bs => bs
   | .branch lo hi => trieToList lo ++ trieToList hi
 
-theorem trieBucket_mem_toList {α : Type} :
-    ∀ (t : Trie α) (h : Nat) {x : α}, x ∈ trieBucket t h → x ∈ trieToList t
+theorem trieBucket_mem_toList {α : Type} : ∀ (t : Trie α) (h : Nat) {x : α}, x ∈ trieBucket t h → x ∈ trieToList t
   | .leaf _, _, _, hx => hx
   | .branch lo hi, h, _, hx => by
     dsimp only [trieBucket, trieToList] at hx ⊢
@@ -291,8 +279,7 @@ theorem trieBucket_mem_toList {α : Type} :
     · exact List.mem_append_left _ (trieBucket_mem_toList lo (h / 2) hx)
     · exact List.mem_append_right _ (trieBucket_mem_toList hi (h / 2) hx)
 
-theorem mem_trieToList_insert {α : Type} :
-    ∀ (t : Trie α) (h : Nat) (x y : α),
+theorem mem_trieToList_insert {α : Type} : ∀ (t : Trie α) (h : Nat) (x y : α),
       y ∈ trieToList (trieInsert t h x) ↔ y = x ∨ y ∈ trieToList t
   | .leaf bs, _, x, y => by simp [trieInsert, trieToList]
   | .branch lo hi, h, x, y => by
@@ -306,8 +293,7 @@ private theorem mem_trieBucket_insert_eq {α : Type} :
     cases hbit : Nat.beq (h % 2) 0 <;>
       simp [trieInsert, trieBucket, hbit, mem_trieBucket_insert_eq]
 
-private theorem mem_trieBucket_insert_of_mem {α : Type} :
-    ∀ (t : Trie α) (h k : Nat) (x y : α),
+private theorem mem_trieBucket_insert_of_mem {α : Type} : ∀ (t : Trie α) (h k : Nat) (x y : α),
       y ∈ trieBucket t k → y ∈ trieBucket (trieInsert t h x) k
   | .leaf _, _, _, _, _, hy => List.mem_cons_of_mem _ hy
   | .branch lo hi, h, k, x, y, hy => by
@@ -318,8 +304,7 @@ private theorem mem_trieBucket_insert_of_mem {α : Type} :
     · exact hy
     · exact mem_trieBucket_insert_of_mem lo _ _ x y hy
 
-theorem foldl_memoTrie_mem {α : Type} (f : α → Nat) :
-    ∀ (xs : List α) (mt : Trie α),
+theorem foldl_memoTrie_mem {α : Type} (f : α → Nat) : ∀ (xs : List α) (mt : Trie α),
       ∀ m, (m ∈ xs ∨ m ∈ trieBucket mt (f m)) →
         m ∈ trieBucket (xs.foldl (fun acc x => trieInsert acc (f x) x) mt) (f m)
   | [], _, _, hm => hm.elim (fun h => nomatch h) id
@@ -335,16 +320,14 @@ def forceListOnce {α β : Type} : List α → (List α → β) → β
   | [], k => k []
   | x :: xs, k => k (x :: xs)
 
-theorem forceListOnce_eq {α β : Type} (xs : List α) (k : List α → β) :
-    forceListOnce xs k = k xs := by
+theorem forceListOnce_eq {α β : Type} (xs : List α) (k : List α → β) : forceListOnce xs k = k xs := by
   cases xs <;> rfl
 
 @[expose] def forceTrieOnce {α β : Type} : Trie α → (Trie α → β) → β
   | .leaf bs, k => k (.leaf bs)
   | .branch lo hi, k => k (.branch lo hi)
 
-theorem forceTrieOnce_eq {α β : Type} (t : Trie α) (k : Trie α → β) :
-    forceTrieOnce t k = k t := by
+theorem forceTrieOnce_eq {α β : Type} (t : Trie α) (k : Trie α → β) : forceTrieOnce t k = k t := by
   cases t <;> rfl
 
 @[expose] def withForcedList {α β : Type} : List α → List α → (List α → β) → β
@@ -362,8 +345,7 @@ def withForcedTrie {α β : Type} : Trie α → (Trie α → β) → β
   | .branch lo hi, k =>
     withForcedTrie lo (fun lo' => withForcedTrie hi (fun hi' => k (.branch lo' hi')))
 
-theorem withForcedTrie_eq {α : Type} :
-    ∀ (t : Trie α) {β : Type} (k : Trie α → β), withForcedTrie t k = k t
+theorem withForcedTrie_eq {α : Type} : ∀ (t : Trie α) {β : Type} (k : Trie α → β), withForcedTrie t k = k t
   | .leaf bs, _, k => by
     dsimp only [withForcedTrie]
     rw [withForcedList_eq, List.reverse_nil, List.nil_append]
@@ -410,11 +392,9 @@ def bucketLookup (bs : List DagEntry) (h : Nat) (b : DY.Bytes) : Option DagEntry
     if Nat.beq e.hash h && beqBareOptFast 256 b.val e.term.val == some true then some e
     else bucketLookup rest h b
 
-def dagTrieLookupH (t : Trie DagEntry) (h : Nat) (b : DY.Bytes) : Option DagEntry :=
-  bucketLookup (trieBucket t h) h b
+def dagTrieLookupH (t : Trie DagEntry) (h : Nat) (b : DY.Bytes) : Option DagEntry := bucketLookup (trieBucket t h) h b
 
-def dagTrieLookup (t : Trie DagEntry) (b : DY.Bytes) : Option DagEntry :=
-  dagTrieLookupH t (hashTermNat 8 b) b
+def dagTrieLookup (t : Trie DagEntry) (b : DY.Bytes) : Option DagEntry := dagTrieLookupH t (hashTermNat 8 b) b
 
 def buildDagTrie : Nat → ExternInterpretation → OpaqueSymbolSemantics → Ghost →
     Trie DagEntry → DY.Bytes → Trie DagEntry
@@ -445,11 +425,8 @@ def buildDagTrie : Nat → ExternInterpretation → OpaqueSymbolSemantics → Gh
                       selfMemo := memoLit }
           else dag'
 
-def DagSound (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (dag : List DagEntry) : Prop :=
-  ∀ e ∈ dag,
-    e.bytes = (gamma' i S g e.term).bytes ∧
-    e.shape = (gamma' i S g e.term).shape ∧
+def DagSound (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (dag : List DagEntry) : Prop :=
+  ∀ e ∈ dag, e.bytes = (gamma' i S g e.term).bytes ∧ e.shape = (gamma' i S g e.term).shape ∧
     ∀ m ∈ (gamma' i S g e.term).memo, ∃ e' ∈ dag, m ∈ e'.selfMemo
 
 private theorem bucketLookup_mem {bs : List DagEntry} {h : Nat} {b : DY.Bytes} {e : DagEntry}
@@ -472,18 +449,15 @@ theorem dagTrieLookup_mem {t : Trie DagEntry} {b : DY.Bytes} {e : DagEntry}
   exact ⟨trieBucket_mem_toList t _ hm, hb⟩
 
 private theorem foldl_buildDagTrie_step {fuel : Nat} {i : ExternInterpretation}
-    {S : OpaqueSymbolSemantics} {g : Ghost}
-    (ih : ∀ dag b, DagSound i S g (trieToList dag) →
+    {S : OpaqueSymbolSemantics} {g : Ghost} (ih : ∀ dag b, DagSound i S g (trieToList dag) →
       DagSound i S g (trieToList (buildDagTrie fuel i S g dag b))) :
-    ∀ (ys : List DY.Bytes) (dag : Trie DagEntry),
-      DagSound i S g (trieToList dag) →
+    ∀ (ys : List DY.Bytes) (dag : Trie DagEntry), DagSound i S g (trieToList dag) →
       DagSound i S g (trieToList (ys.foldl (buildDagTrie fuel i S g) dag))
   | [], _, hdag => hdag
   | y :: ys, dag, hdag => foldl_buildDagTrie_step ih ys _ (ih dag y hdag)
 
 theorem buildDagTrie_sound (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    ∀ (fuel : Nat) (dag : Trie DagEntry) (b : DY.Bytes),
-      DagSound i S g (trieToList dag) →
+    ∀ (fuel : Nat) (dag : Trie DagEntry) (b : DY.Bytes), DagSound i S g (trieToList dag) →
       DagSound i S g (trieToList (buildDagTrie fuel i S g dag b))
   | 0, _, _, hdag => hdag
   | fuel + 1, dag, b, hdag => by
@@ -507,8 +481,7 @@ theorem buildDagTrie_sound (i : ExternInterpretation) (S : OpaqueSymbolSemantics
             match dagTrieLookup dag' y with
             | some e => { bytes := e.bytes, shape := e.shape, memo := [] }
             | none => { bytes := [], shape := y, memo := [] }
-          have hchild : ∀ y ∈ children x,
-              (f0 y).bytes = (gamma' i S g y).bytes ∧
+          have hchild : ∀ y ∈ children x, (f0 y).bytes = (gamma' i S g y).bytes ∧
               (f0 y).shape = (gamma' i S g y).shape ∧ (f0 y).memo = [] := by
             intro y hy
             have hySome := List.all_eq_true.mp hall y hy
@@ -524,8 +497,7 @@ theorem buildDagTrie_sound (i : ExternInterpretation) (S : OpaqueSymbolSemantics
           obtain ⟨hb, hs, hm⟩ := concretizeAll_split i S g f0 (gamma' i S g) x hchild
           intro e he
           rcases (mem_trieToList_insert dag' _ _ e).mp he with rfl | he'
-          · refine ⟨by dsimp only; rw [hrec]; exact hb,
-                    by dsimp only; rw [hrec]; exact hs, ?_⟩
+          · refine ⟨by dsimp only; rw [hrec]; exact hb, by dsimp only; rw [hrec]; exact hs, ?_⟩
             intro m hm_in
             rw [hrec, hm, List.mem_append] at hm_in
             rcases hm_in with hself | hkids
@@ -622,8 +594,7 @@ theorem withDagGamma_eq {β : Type} (i : ExternInterpretation) (S : OpaqueSymbol
   have hs := foldl_buildDagTrie_sound i S g roots (emptyTrie 8) (emptyTrie_sound i S g 8)
   rw [← gamma_eq_dagTrieGamma hs]
 
-def evalGammaFast (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (b : DY.Bytes) : HwBytes :=
+def evalGammaFast (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (b : DY.Bytes) : HwBytes :=
   forceTrieOnce (buildDagTrie 256 i S g (emptyTrie 6) b) fun dag =>
     dagTrieGamma i S g dag b
 

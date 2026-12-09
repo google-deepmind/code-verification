@@ -34,12 +34,12 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsWireMsg6b
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open Classical
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU64 sepExists sepExists_intro sepExists_elim
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MMAP_THRESHOLD mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost

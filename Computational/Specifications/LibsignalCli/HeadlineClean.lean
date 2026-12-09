@@ -13,35 +13,14 @@ public import Computational.Specifications.Composition.HeadlineClean
 public import Computational.Specifications.LibsignalCli.CliBudgets
 
 /-!
-# Clean Modular ELF-Direct CLI Security Statements (Main Theorem)
+# Pre-`keygen` and KEM-Generic CLI Security Statements
 
-**Trusted: the statement.** Layer 2 & Layer 3 clean modular specification for the Main ELF-Direct CLI
-theorem (`CliRunnerSecure`, `CliBinaryCorrectAndSecure`, `CliBinaryCorrectAndSecureAnyKem`),
-unfolded directly by `Computational/Theorems/Main.lean`. Its import closure contains only
-`Complexity/*`, `Assumptions/*`, `Pqxdh/*`, `Session/*`, `Composition/*`, `Game/*`, `LibsignalCli/*`,
-`MainSecurity/*`, `LibsignalBinary/Specifications/*`, and Mathlib/VCVio — nothing from
-`ReductionDsl/` or `Proofs/`.
-
-## Structure
-
-* **Direct style — zero `ForRuns` CPS:** eliminates the higher-order continuation parameter of
-  `CliPqxdhSecurityForAbstractAt` / `CliPqxdhSecurityForAnyKemAbstractAt` in favor of plain
-  direct definitions (`CliRunnerSecure`, `CliBinaryCorrectAndSecure`,
-  `CliBinaryCorrectAndSecureAnyKem`).
-* **Unified KEM instantiation (`KemChoice`, `KemCorrectnessEvidence`, `CliScenario`):** cleanly
-  unifies concrete Round-3 CRYSTALS-Kyber-1024 (`δ_kem = ε + 1 / 2 ^ 112` under `KyberNoiseGap ε`,
-  `DEV-PQ21`) and arbitrary valid-length KEM key generation (`KemDeltaCorrect P δ_kem`) while
-  pinning Curve25519 (`X25519Pt`) and concrete `realPEParams`.
-* **Machine requirements & reduction overhead (`CliScenario.machineReq`, `CliOverhead`):**
-  isolates the `single` address-bank cap (`2 ^ (w - 4)`), wire floor `cliWireMin = 2 ^ 16`,
-  flat-linked advice fit `Fits w (ramLinkFactor * D_A + advice.cli)`, and all adapter + composition
-  + session reduction budgets.
-* **One-screen Layer 3 headlines (`≤ 20` lines each):** uses `TwoClauseSecurity` to factor out
-  the shared session sum, KEM failure terms (`DEV-KFF1`, `DEV-PQ21`), and `SampleNTT` divergence
-  excuse (`DEV-CLI22`) across standard-model Clause 1 and shared-lazy-RO Clause 2 (`DEV-CLI16`,
-  `DEV-C5`).
-* **Kernel-checked zero-drift equivalences (`std3`-only):** `cliBinaryCorrectAndSecure_iff_abstract`
-  and `cliBinaryCorrectAndSecureAnyKem_iff_abstract`.
+**Trusted: the statement.** Pre-`keygen` and KEM-generic CLI security specifications
+(`KemChoice`, `CliScenario`, `CliRunnerSecure`, `CliBinaryCorrectAndSecure`, and
+`CliBinaryCorrectAndSecureAnyKem`). Unifies concrete Round-3 Kyber-1024 (`DEV-PQ21`) with arbitrary
+valid-length KEM key generation over Curve25519 (`X25519Pt`) and `realPEParams`, using
+`TwoClauseSecurity` across standard-model Clause 1 and shared random-oracle Clause 2 (`DEV-CLI16`,
+`DEV-C5`, `DEV-KFF1`, `DEV-SPQR6`, `DEV-CLI22`).
 -/
 
 @[expose] public section
@@ -127,38 +106,20 @@ structure CliScenario (kem : KemChoice) (S : Setup) (ℓ : ℕ) where
       ≤ 1 / (2 : ℝ≥0∞) ^ 255
   /-- KEM validity and δ-correctness evidence (`KyberNoiseGap ε` or `KemDeltaCorrect P δ_kem`). -/
   kemEvidence : KemCorrectnessEvidence kem
+  /-- Average-case SPQR V1 ML-KEM-768 decapsulation-failure bound `δ_spqr` (`DEV-SPQR6`, FIPS 203
+  ML-KEM-768 `δ_spqr = 2 ^ -164.8`). -/
+  δ_spqr : ℝ≥0∞
+  /-- Honest single-exchange SPQR V1 ML-KEM-768 δ-correctness (`MlKem.CorrectWith`, `DEV-SPQR6`). -/
+  hSpqrKem : realPEParams.Q.K.CorrectWith δ_spqr
 
 /-- Syntactic per-instance query-bound predicate on a multi-session CLI adversary `A`. -/
 def MultiSessionQueryProfile.BoundsCli (qp : MultiSessionQueryProfile) {S : Setup} {ℓ : ℕ}
     (A : CliGameAdversary S ℓ (BitVec 512)) : Prop :=
   CliGameAdversaryPerInstanceBounded A qp.b qp.qStart qp.qs
 
-/-- Derived reduction budgets and Clause-1 / Clause-2 security terms for the Main CLI theorem. -/
-structure CliOverhead where
-  /-- Intermediate `KeyInd` reduction step budget (`T_A + adapter + kindRed`). -/
-  T_ki : ℕ
-  /-- Clause-2 PQXDH primitive reduction step budget (`3 * pqxdhTimeH`). -/
-  T_prim : ℕ
-  /-- Session primitive reduction step budget (`T_A + adapter + prefixRed + Session hops`). -/
-  T_sess : ℕ
-  /-- Flat-linked Clause-1 CLI advice budget (`ramLinkFactor * D_A + advice.cli`). -/
-  D_B : ℕ
-  /-- Flat-linked Clause-2 PQXDH primitive advice budget (`ramLinkFactor * D_A + advice.keyIndPrim`). -/
-  D_prim : ℕ
-  /-- Flat-linked Session reduction advice budget (`ramLinkFactor * D_A + advice.session`). -/
-  D_sessH : ℕ
-  /-- `MPrimGA` oracle call cap for `adapter + kindRed`. -/
-  cAdvK : ℕ
-  /-- `MPrimGA` oracle call cap for `adapter + prefixRed + Session hops`. -/
-  cSess : ℕ
-  /-- Sum of `sessionAbstractBound` across all `qStart` promoted sessions at `realPEParams`. -/
-  sessionBoundSum : ℝ≥0∞
-  /-- Clause-1 (standard model) protocol-level real-HKDF `KeyInd` insecurity over `MPrimGA`. -/
-  inSecKeyIndReal : ℝ≥0∞
-  /-- Clause-2 (shared lazy RO) 3-primitive PQXDH insecurity bound over `MPrimGA`. -/
-  pqxdhPrimBound : ℝ≥0∞
-  /-- Clause-2 shared-lazy-RO soundness predicate `KeyIndRoSoundMPrimAt` (`DEV-CLI16`). -/
-  sharedRoSound : ℝ≥0∞ → Prop
+/-- Derived reduction budgets and Clause-1 / Clause-2 security terms for the pre-`keygen` CLI
+theorem, unified on `MultiSessionOverhead`. -/
+abbrev CliOverhead := MultiSessionOverhead
 
 namespace CliScenario
 
@@ -177,9 +138,7 @@ def gameAnsBound (sc : CliScenario kem S ℓ) (n : ℕ) : ℕ :=
 def gameAnsBudget (sc : CliScenario kem S ℓ) : (BhCliGA S ℓ).Domain → ℕ :=
   cliGameAnsBudget S ℓ sc.qep
 
-/-- Word-RAM machine requirements for the Main CLI theorem: `single` address bank (`2 ^ (w - 4)`),
-wire floor `cliWireMin = 2 ^ 16`, boundary I/O `sessionIOBound ℓ qep n`, flat-linked advice fit
-`Fits w (ramLinkFactor * D_A + advice.cli)`, and addressability over `16 * cliAddrBudget`. -/
+/-- Word-RAM machine requirements for the pre-`keygen` CLI runner statement. -/
 def machineReq (sc : CliScenario kem S ℓ) (advice : CliAdvice)
     (qp : MultiSessionQueryProfile) : MachineReq where
   minWire := cliWireMin
@@ -224,16 +183,12 @@ noncomputable def advantage (sc : CliScenario kem S ℓ) (run : CliRun)
     (A : CliGameAdversary S ℓ (BitVec 512)) : ℝ≥0∞ :=
   CliPqxdhAdvantage S run kem.unreachedPrims realPEParams ℓ sc.qep x25519DecT x25519EncT A
 
-/-- Explicit SPQR V1 ML-KEM send-tape failure probability (`DEV-KFF1`) in the CLI game. -/
-noncomputable def cliKemFailProb (sc : CliScenario kem S ℓ) (run : CliRun)
-    (A : CliGameAdversary S ℓ (BitVec 512)) : ℝ≥0∞ :=
-  CliKemFailProb S run kem.unreachedPrims realPEParams ℓ sc.qep x25519DecT x25519EncT A
-
-/-- Combined KEM failure terms: honest handshake decapsulation failure (`DEV-PQ21`) plus twice
-the chosen-coin SPQR V1 send-tape failure probability (`DEV-KFF1`). -/
-noncomputable def kemFailureTerms (sc : CliScenario kem S ℓ) (run : CliRun)
-    (A : CliGameAdversary S ℓ (BitVec 512)) : ℝ≥0∞ :=
-  kemDecapsFailureTerm S sc.δ_kem + 2 * sc.cliKemFailProb run A
+/-- Adversary-independent combined KEM decapsulation-failure terms: activity-bounded CLI-to-model
+handshake decapsulation failure (`2 * kemDecapsFailureTermActive S qp.b.q_on δ_kem`, `DEV-PQ21`)
+plus the linear statistical SPQR V1 ML-KEM-768 failure term (`2 * qp.qDR * δ_spqr`, `DEV-SPQR6`). -/
+noncomputable def kemFailureTerms (sc : CliScenario kem S ℓ) (qp : MultiSessionQueryProfile) :
+    ℝ≥0∞ :=
+  2 * kemDecapsFailureTermActive S qp.b.q_on sc.δ_kem + 2 * (qp.qDR : ℝ≥0∞) * sc.δ_spqr
 
 /-- Excused-abort probability term (`0` when `exc? = none`; `2 * CliPqxdhFlagProb` on excused
 `SampleNTT` divergence inputs when `exc? = some exc`, per `DEV-CLI22`). -/
@@ -247,33 +202,29 @@ noncomputable def excusedAbortTerm (sc : CliScenario kem S ℓ) (run : CliRun)
 
 end CliScenario
 
-/-! ## 2. Clean direct-style Layer 3 CLI runner headline (`≤ 20` lines, zero `ForRuns` CPS) -/
+/-! ## 2. CLI runner security predicate -/
 
-/-- Per-scenario two-clause CLI runner security conclusion for a fixed scenario `sc` and query
-profile `qp` (canonical definition of the clean `TwoClauseSecurity` CLI body). -/
+/-- Per-scenario two-clause CLI runner security conclusion for a fixed scenario and query profile. -/
 abbrev CliScenario.cliRunnerSecure {kem : KemChoice} {S : Setup} {ℓ : ℕ}
     (sc : CliScenario kem S ℓ) (advice : CliAdvice) (run : CliRun)
     (exc? : Option (Inputs → Prop)) (qp : MultiSessionQueryProfile) : Prop :=
   ∀ (res : AdmissibleBudget (sc.machineReq advice qp))
     (A : CliGameAdversary S ℓ (BitVec 512)),
     qp.BoundsCli A →
+    CliHonestSendCoins A →
     res.RealizesBudget (BhCliGA S ℓ) sc.gameAnsBudget qp.qTot (cliGameAdversaryReassoc A) →
     let ov := sc.overhead advice qp res
     TwoClauseSecurity
       (adv            := sc.advantage run A)
-      (commonTerms    := ov.sessionBoundSum + sc.kemFailureTerms run A
+      (commonTerms    := ov.sessionBoundSum + sc.kemFailureTerms qp
                          + sc.excusedAbortTerm run exc? A)
       (realKeyIndTerm := ov.inSecKeyIndReal)
       (roPrimTerm     := ov.pqxdhPrimBound)
       (roSound        := ov.sharedRoSound)
       (wireBits       := res.n)
 
-/-- **Clean Direct-Style CLI Runner Security** (zero `ForRuns` CPS):
-for a concrete CLI runner `run` with optional divergence excuse `exc?` (used only for
-non-terminating `SampleNTT` seeds per `DEV-CLI22`), every valid CLI scenario `sc`, multi-session
-query profile `qp`, and admissible Word-RAM adversary `A` satisfies `TwoClauseSecurity`
-(standard-model Clause 1 and shared-lazy-RO Clause 2 per `DEV-CLI16`, `DEV-C5`, `DEV-KFF1`,
-`DEV-PQ21`). -/
+/-- Two-clause CLI runner security for `run` with optional divergence excuse `exc?` (`DEV-CLI22`),
+quantified over all valid scenarios, query profiles, and admissible Word-RAM adversaries. -/
 def CliRunnerSecure (advice : CliAdvice) (kem : KemChoice)
     (run : CliRun) (exc? : Option (Inputs → Prop)) (S : Setup) (ℓ : ℕ) : Prop :=
   ∀ (sc : CliScenario kem S ℓ) (qp : MultiSessionQueryProfile),
@@ -288,20 +239,18 @@ open MainSecurity.Complexity
 open SignalPqxdh.Security.Abstract
 open CryptoVerification.E2E CryptoVerification.E2E.Abstract CryptoVerification.SignalSession
 
-/-! ## 4. Clean Layer 3 ELF-direct Main Theorem headlines (`≤ 10` lines each) -/
+/-! ## 3. ELF-binary pre-`keygen` and KEM-generic statements -/
 
-/-- **Main Theorem (Clean Concrete Round-3 Kyber-1024 ELF Correctness & Security, parameterized by
-`advice`):** `bytes` parses as an AArch64 ELF image whose unpatched `Program.pureMem` execution
-(1 GiB physical memory, zero OOM excuse, only `DEV-CLI22` `SampleNTT` divergence excuse) is
-functionally correct and satisfies direct-style `CliRunnerSecure` at `.kyber1024`. -/
+/-- Pre-`keygen` Round-3 Kyber-1024 ELF correctness and security (parameterized by `advice`):
+`bytes` parses as an AArch64 ELF whose `Program.pureMem` execution is functionally correct and
+satisfies `CliRunnerSecure` at `.kyber1024`, up to `SampleNTT` divergence (`DEV-CLI22`). -/
 def CliBinaryCorrectAndSecureAt (advice : CliAdvice) (bytes : List (BitVec 8)) : Prop :=
   ∃ elf, ElfImage.parse bytes = .ok elf ∧
     CliPqxdhElfCorrect elf ∧
     ∀ (S : SignalPqxdh.Setup) (ℓ : ℕ),
       CliRunnerSecure advice .kyber1024 (cliRun elf) (some (CliReachesSampleNttStuck elf)) S ℓ
 
-/-- **KEM-Generic Main Theorem (Clean ELF Correctness & Security over arbitrary valid KEMs,
-parameterized by `advice`).** -/
+/-- KEM-generic ELF correctness and security over arbitrary valid KEMs (parameterized by `advice`). -/
 def CliBinaryCorrectAndSecureAnyKemAt (advice : CliAdvice) (bytes : List (BitVec 8)) : Prop :=
   ∃ elf, ElfImage.parse bytes = .ok elf ∧
     CliPqxdhElfCorrect elf ∧
@@ -309,13 +258,11 @@ def CliBinaryCorrectAndSecureAnyKemAt (advice : CliAdvice) (bytes : List (BitVec
       CliRunnerSecure advice (.anyValid kemKeyGen) (cliRun elf)
         (some (CliReachesSampleNttStuck elf)) S ℓ
 
-/-- **Main Theorem (Clean Concrete Round-3 Kyber-1024 ELF Correctness & Security)** at
-`CliAdvice.default = (2 ^ 29, 2 ^ 31, 2 ^ 33)`. -/
+/-- Pre-`keygen` Round-3 Kyber-1024 ELF correctness and security at `CliAdvice.default`. -/
 abbrev CliBinaryCorrectAndSecure (bytes : List (BitVec 8)) : Prop :=
   CliBinaryCorrectAndSecureAt CliAdvice.default bytes
 
-/-- **KEM-Generic Main Theorem (Clean ELF Correctness & Security)** at
-`CliAdvice.default = (2 ^ 29, 2 ^ 31, 2 ^ 33)`. -/
+/-- KEM-generic ELF correctness and security at `CliAdvice.default`. -/
 abbrev CliBinaryCorrectAndSecureAnyKem (bytes : List (BitVec 8)) : Prop :=
   CliBinaryCorrectAndSecureAnyKemAt CliAdvice.default bytes
 

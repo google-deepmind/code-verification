@@ -50,24 +50,19 @@ open Symbolic.Swarm.CREF.TR (ekBytes)
 
 /-! ## Key Projections -/
 
-@[simp] theorem djbKey_head? (v : List.Vector (BitVec 8) 32) :
-    (djbKey v).head? = some 0x05#8 :=
+@[simp] theorem djbKey_head? (v : List.Vector (BitVec 8) 32) : (djbKey v).head? = some 0x05#8 :=
   rfl
 
-@[simp] theorem djbKey_drop_one (v : List.Vector (BitVec 8) 32) :
-    (djbKey v).drop 1 = v.toList :=
+@[simp] theorem djbKey_drop_one (v : List.Vector (BitVec 8) 32) : (djbKey v).drop 1 = v.toList :=
   rfl
 
-@[simp] private theorem djbKey_take_33_rpnwa64 (v : List.Vector (BitVec 8) 32) :
-    (djbKey v).take 33 = djbKey v :=
+@[simp] private theorem djbKey_take_33_rpnwa64 (v : List.Vector (BitVec 8) 32) : (djbKey v).take 33 = djbKey v :=
   List.take_of_length_le (by simp [djbKey])
 
-theorem djbKey_eq_ecKey (v : List.Vector (BitVec 8) 32) :
-    djbKey v = ecKey v.toList :=
+theorem djbKey_eq_ecKey (v : List.Vector (BitVec 8) 32) : djbKey v = ecKey v.toList :=
   rfl
 
-private theorem djbKey_inj_rpnwa64 {v₁ v₂ : List.Vector (BitVec 8) 32} (h : djbKey v₁ = djbKey v₂) :
-    v₁ = v₂ :=
+private theorem djbKey_inj_rpnwa64 {v₁ v₂ : List.Vector (BitVec 8) 32} (h : djbKey v₁ = djbKey v₂) : v₁ = v₂ :=
   List.Vector.eq v₁ v₂ (List.cons.inj h).2
 
 /-- Canonical `PreKeyFields` extracted from a typed `PreKeyMessageFields` whose inner `SignalMessage`
@@ -84,8 +79,7 @@ decodes to `inner`. -/
   inner := inner
 
 theorem parsePreKeyWire_preKeyMsgE_ok (m : PreKeyMessageFields) (inner : SignalMessage)
-    (hlen : m.inner.length < 2 ^ 64)
-    (htry : SignalMessage.tryFrom protoSignalCodec m.inner = .ok inner) :
+    (hlen : m.inner.length < 2 ^ 64) (htry : SignalMessage.tryFrom protoSignalCodec m.inner = .ok inner) :
     parsePreKeyWire (wirePrekey :: m.bytes) = some (rpkNew_preKeyFieldsOf m inner) := by
   rw [parsePreKeyWire_preKeyMsgE m hlen, htry]
   rfl
@@ -102,8 +96,7 @@ theorem parsePreKeyWire_preKeyMsgE_ok (m : PreKeyMessageFields) (inner : SignalM
 
 /-- Inversion of `pqRecvPrekeyModel X P st m rc = some (some (st', pt))` when `st.session = none`. -/
 theorem pqRecvPrekeyModel_none_ok_inv {X : UnreachedPqxdhPrimitives} {P : PEParams}
-    {st st' : PqParty} {m : PreKeyMessageFields} {rc : BitVec 256} {pt : HwBytes}
-    (hsess : st.session = none)
+    {st st' : PqParty} {m : PreKeyMessageFields} {rc : BitVec 256} {pt : HwBytes} (hsess : st.session = none)
     (h : pqRecvPrekeyModel X P st m rc = some (some (st', pt))) :
     ∃ (inner : SignalMessage) (k : ResponderPreKeySecrets) (x : RecordExtras) (g : GhostState HwBytes) (st1 : PqParty),
       SignalMessage.tryFrom protoSignalCodec m.inner = .ok inner ∧
@@ -148,8 +141,7 @@ theorem pqPartyInv_bob_honestIdentity {interp : ExternInterpretation} {P : PEPar
     {r : ProtocolSetup} (hr : ProtocolSetupWF r) (hagree : ModelAgree interp P)
     {accepted : List HwBytes} {stB : PqParty} {d : DirectorySnapshot}
     (hB : PqPartyInv interp P r accepted r.bob stB d)
-    {m : PreKeyMessageFields} (hlen : m.inner.length < 2 ^ 64)
-    (htrust : stB.trusts ⟨⟨m.idPub⟩⟩ = true) :
+    {m : PreKeyMessageFields} (hlen : m.inner.length < 2 ^ 64) (htrust : stB.trusts ⟨⟨m.idPub⟩⟩ = true) :
     m.idPub = bytesToVec 32 (pubBytes interp (secretBytes r 0)) ∧
     m.idPub.toList = pubBytes interp (secretBytes r 0) ∧
     HonestIdentity interp r (wirePrekey :: m.bytes) := by
@@ -182,9 +174,7 @@ structure BobKeysForPost (r : ProtocolSetup) (used : Bool) (m : PreKeyMessageFie
   k_kpkId_eq : k.kpkId = r.kpkId
   k_kpkPub_eq : k.kpkPub = bytesToVec 1568 (r.opaqueBytes (setupPublic r 6))
   k_kpkSec_eq : k.kpkSec = bytesToVec 3168 (r.kyberSecB.drop 1)
-  opk_cases :
-    (m.opkId = none ∧ k.opk = none) ∨
-      (r.withOpk = true ∧ used = false ∧ m.opkId = some r.opkId ∧
+  opk_cases : (m.opkId = none ∧ k.opk = none) ∨ (r.withOpk = true ∧ used = false ∧ m.opkId = some r.opkId ∧
         k.opk = some (r.opkId, bytesToVec 32 (secretBytes r 6)))
 
 theorem pqPartyInv_bob_keysFor_inv {interp : ExternInterpretation} {P : PEParams}
@@ -249,9 +239,7 @@ theorem pqPartyInv_bob_markKyberUsed_inv {interp : ExternInterpretation} {P : PE
     st1.signed = stB.signed ∧
     st1.oneTime = stB.oneTime ∧
     st1.kyberOneTime = [] ∧
-    ∃ seen,
-      st1.kyberLastResort = [(r.kpkId,
-        ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)),
+    ∃ seen, st1.kyberLastResort = [(r.kpkId, ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)),
          bytesToVec 3168 (r.kyberSecB.drop 1),
          bytesToVec 64 (r.opaqueBytes (setupPublic r 7)), 0⟩, seen)] ∧
       (∀ q ∈ seen, q.1 = r.spkId) ∧

@@ -30,7 +30,6 @@ open DY.Libsignal.HwEvents
 open DY.Libsignal.PQXDH.Refinement (preKeyBundleByteLength)
 
 /-- Sequence of 34 RNG draw byte lengths in `session_initiate`. -/
-@[expose] def initiateFullDrawLengths : List Nat :=
-  [32] ++ List.replicate 32 4 ++ [32]
+@[expose] def initiateFullDrawLengths : List Nat := [32] ++ List.replicate 32 4 ++ [32]
 
 end Symbolic.Swarm.CREF

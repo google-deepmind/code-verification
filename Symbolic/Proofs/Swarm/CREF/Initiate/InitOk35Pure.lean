@@ -70,6 +70,8 @@ open DY.Libsignal.TripleRatchet (TREvent TRState x25519LowOrder)
 open DY.Libsignal.HwEvents (MachineEvent)
 open CryptoProofLib.Refinement (ExternInterpretation)
 
+open DY.Libsignal.PQXDH (encodeEC encodeKEM)
+
 /-! ## `IniOkBin`, `setupTrace` lookups, and signed bundle keys -/
 
 /-- Binary postcondition facts of an accepted `session_initiate` call used on the model side. -/
@@ -85,32 +87,26 @@ theorem at?_of_setupTrace {T : Type} [ExecTraceTypes.Has T] {r : ProtocolSetup} 
     (Symbolic.Swarm.Leaves.IC12Stage1MP.setupTrace_le_runTrace r ms)
   rwa [hat] at h
 
-theorem setupRandomsAt_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    setupRandomsAt r =
+theorem setupRandomsAt_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) : setupRandomsAt r =
       [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64)] ++
         (if r.withOpk then [(22, 32)] else []) :=
   b1_setupRandomsAt_eq r hNe
 
-private theorem ini_setupSent_nil :
-    List.filterMap (fun i => (Trace.nil : ExecTrace).getMessageSentAt i)
+private theorem ini_setupSent_nil : List.filterMap (fun i => (Trace.nil : ExecTrace).getMessageSentAt i)
       (newIndices Trace.nil Trace.nil) = [] := by
   simp [newIndices, DY.Trace.length_eq_1]
 
-private theorem ini_newIndices_nil_append {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E) :
+private theorem ini_newIndices_nil_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     newIndices Trace.nil (tr.append e) = newIndices Trace.nil tr ++ [tr.length] :=
   _root_.Symbolic.Swarm.CREF.TR.newIndices_nil_append tr e
 
-private theorem ini_filterMap_sent_prefix {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E) :
+private theorem ini_filterMap_sent_prefix {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     List.filterMap (fun i => (tr.append e).getMessageSentAt i) (newIndices Trace.nil tr) =
       List.filterMap (fun i => tr.getMessageSentAt i) (newIndices Trace.nil tr) := by
   apply List.filterMap_congr
   intro i hi
-  simp only [newIndices, DY.Trace.length_eq_1, Nat.sub_zero,
-    List.mem_range'_1, Nat.zero_add] at hi
-  simp only [DY.Trace.getMessageSentAt_eq_1,
-    at?_append_of_lt tr e hi.2]
+  simp only [newIndices, DY.Trace.length_eq_1, Nat.sub_zero, List.mem_range'_1, Nat.zero_add] at hi
+  simp only [DY.Trace.getMessageSentAt_eq_1, at?_append_of_lt tr e hi.2]
 
 private theorem ini_setupSent_append_net (tr : ExecTrace) (b : DY.Bytes) :
     List.filterMap (fun i => (tr.append (TR.NetE b)).getMessageSentAt i)
@@ -119,23 +115,18 @@ private theorem ini_setupSent_append_net (tr : ExecTrace) (b : DY.Bytes) :
   rw [ini_newIndices_nil_append, List.filterMap_append, ini_filterMap_sent_prefix]
   simp [DY.Trace.getMessageSentAt_eq_1, Trace.at?_append]
 
-private theorem ini_setupSent_append_nonNet {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E)
-    (hproj : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option DY.Network.ExecEntryT) = none) :
-    List.filterMap (fun i => (tr.append e).getMessageSentAt i)
-      (newIndices Trace.nil (tr.append e)) =
+private theorem ini_setupSent_append_nonNet {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
+    (hproj : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option DY.Network.ExecEntryT) = none) :
+    List.filterMap (fun i => (tr.append e).getMessageSentAt i) (newIndices Trace.nil (tr.append e)) =
       List.filterMap (fun i => tr.getMessageSentAt i) (newIndices Trace.nil tr) := by
   rw [ini_newIndices_nil_append, List.filterMap_append, ini_filterMap_sent_prefix]
-  simp [DY.Trace.getMessageSentAt_eq_1,
-    at?_append_eq_of_eq tr e rfl, hproj]
+  simp [DY.Trace.getMessageSentAt_eq_1, at?_append_eq_of_eq tr e rfl, hproj]
 
 theorem setupPublic_4 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
     setupPublic r 4 = DY.DiffieHellman.dhPk (randTerm 10 32) := by
   rw [setupPublic, setupSent, TR.setupTrace_eq r hNe]
   cases r.withOpk <;> (
-    simp only [Bool.false_eq_true, ↓reduceIte,
-      TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
+    simp only [Bool.false_eq_true, ↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat first
       | rw [ini_setupSent_append_net]
       | rw [ini_setupSent_append_nonNet _ _ rfl]
@@ -158,20 +149,16 @@ theorem setupPublic_8 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) (hOpk : r.wi
   rw [ini_setupSent_nil]
   rfl
 
-theorem setupSecret_0 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    setupSecret r 0 = randTerm 0 32 := by
+theorem setupSecret_0 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) : setupSecret r 0 = randTerm 0 32 := by
   rw [setupSecret, TR.setupRandoms_eq r hNe]; cases r.withOpk <;> rfl
 
-theorem setupSecret_1 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    setupSecret r 1 = randTerm 5 32 := by
+theorem setupSecret_1 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) : setupSecret r 1 = randTerm 5 32 := by
   rw [setupSecret, TR.setupRandoms_eq r hNe]; cases r.withOpk <;> rfl
 
-theorem setupSecret_2 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    setupSecret r 2 = randTerm 10 32 := by
+theorem setupSecret_2 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) : setupSecret r 2 = randTerm 10 32 := by
   rw [setupSecret, TR.setupRandoms_eq r hNe]; cases r.withOpk <;> rfl
 
-theorem setupSecret_4 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    setupSecret r 4 = randTerm 16 64 := by
+theorem setupSecret_4 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) : setupSecret r 4 = randTerm 16 64 := by
   rw [setupSecret, TR.setupRandoms_eq r hNe]; cases r.withOpk <;> rfl
 
 theorem setupSecret_6 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) (hOpk : r.withOpk = true) :
@@ -197,74 +184,61 @@ theorem setupTrace_at?_4 (r : ProtocolSetup) (_hNe : r.alice ≠ r.bob) :
   cases r.withOpk <;> (
     dsimp only [Bool.false_eq_true, ↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat' first
-      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1])
+      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
       | apply ini_at?_append_of_some)
 
 theorem setupTrace_at?_6 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
     ((setupTrace r).at? 6 : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) =
-      some (ini_EvE (.IdentityRegistered r.bob
-        (DY.DiffieHellman.dhPk (randTerm 5 32))
+      some (ini_EvE (.IdentityRegistered r.bob (DY.DiffieHellman.dhPk (randTerm 5 32))
         (DY.Signature.vk (randTerm 5 32)) true)) := by
   rw [TR.setupTrace_eq r hNe]
   cases r.withOpk <;> (
     dsimp only [Bool.false_eq_true, ↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat' first
-      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1])
+      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
       | apply ini_at?_append_of_some)
 
 theorem setupTrace_at?_14 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    ((setupTrace r).at? 14 : Option DY.Network.ExecEntryT) =
-      some (ini_NetE (setupPublic r 4)) := by
+    ((setupTrace r).at? 14 : Option DY.Network.ExecEntryT) = some (ini_NetE (setupPublic r 4)) := by
   rw [setupPublic_4 r hNe, TR.setupTrace_eq r hNe]
   cases r.withOpk <;> (
     dsimp only [Bool.false_eq_true, ↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat' first
-      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1])
+      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
       | apply ini_at?_append_of_some)
 
 theorem setupTrace_at?_15 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    ((setupTrace r).at? 15 : Option DY.Network.ExecEntryT) =
-      some (ini_NetE (setupPublic r 5)) := by
+    ((setupTrace r).at? 15 : Option DY.Network.ExecEntryT) = some (ini_NetE (setupPublic r 5)) := by
   rw [setupPublic_5 r hNe, TR.setupTrace_eq r hNe]
   cases r.withOpk <;> (
     dsimp only [Bool.false_eq_true, ↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat' first
-      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1])
+      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
       | apply ini_at?_append_of_some)
 
 theorem setupTrace_at?_20 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    ((setupTrace r).at? 20 : Option DY.Network.ExecEntryT) =
-      some (ini_NetE (setupPublic r 6)) := by
+    ((setupTrace r).at? 20 : Option DY.Network.ExecEntryT) = some (ini_NetE (setupPublic r 6)) := by
   rw [setupPublic_6 r hNe, TR.setupTrace_eq r hNe]
   cases r.withOpk <;> (
     dsimp only [Bool.false_eq_true, ↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat' first
-      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1])
+      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
       | apply ini_at?_append_of_some)
 
 theorem setupTrace_at?_21 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    ((setupTrace r).at? 21 : Option DY.Network.ExecEntryT) =
-      some (ini_NetE (setupPublic r 7)) := by
+    ((setupTrace r).at? 21 : Option DY.Network.ExecEntryT) = some (ini_NetE (setupPublic r 7)) := by
   rw [setupPublic_7 r hNe, TR.setupTrace_eq r hNe]
   cases r.withOpk <;> (
     dsimp only [Bool.false_eq_true, ↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
     repeat' first
-      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, DY.Trace.length_eq_1])
+      | exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
       | apply ini_at?_append_of_some)
 
 theorem setupTrace_at?_25 (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) (hOpk : r.withOpk = true) :
-    ((setupTrace r).at? 25 : Option DY.Network.ExecEntryT) =
-      some (ini_NetE (setupPublic r 8)) := by
+    ((setupTrace r).at? 25 : Option DY.Network.ExecEntryT) = some (ini_NetE (setupPublic r 8)) := by
   rw [setupPublic_8 r hNe hOpk, TR.setupTrace_eq r hNe, hOpk]
   dsimp only [↓reduceIte, TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1]
-  exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1,
-    DY.Trace.length_eq_2, DY.Trace.length_eq_1])
+  exact ini_at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
 
 theorem runTrace_getMessageSentAt_25 (r : ProtocolSetup) (ms : List Move)
     (hNe : r.alice ≠ r.bob) (hOpk : r.withOpk = true) :
@@ -296,8 +270,7 @@ theorem setupRandomsAt_fst_lt_setupTrace_length (r : ProtocolSetup) (hNe : r.ali
   rcases p with ⟨i, sz⟩
   have hlen : (setupTrace r).length = if r.withOpk then 26 else 22 := by
     rw [TR.setupTrace_eq r hNe]
-    cases r.withOpk <;> simp [TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1,
-      DY.Trace.append_eq_1,
+    cases r.withOpk <;> simp [TR.setupTr5, TR.setupTr4, TR.setupTr3, TR.setupTr2, TR.setupTr1, DY.Trace.append_eq_1,
       DY.Trace.length_eq_2, DY.Trace.length_eq_1]
   rw [setupRandomsAt_eq r hNe] at hp
   rw [hlen]
@@ -327,10 +300,8 @@ theorem ini_gamma_kemPk (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (
   rw [DY.Bytes.rec_eq (concretizeKemPk S) (concretizeAll i S g)]
   rfl
 
-theorem ini_gamma_sign (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (sk nonce msg : DY.Bytes) :
-    gamma i S g (DY.Signature.sign sk nonce msg) =
-      S.sign (gamma i S g sk) (gamma i S g nonce) (gamma i S g msg) := by
+theorem ini_gamma_sign (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (sk nonce msg : DY.Bytes) :
+    gamma i S g (DY.Signature.sign sk nonce msg) = S.sign (gamma i S g sk) (gamma i S g nonce) (gamma i S g msg) := by
   unfold gamma gamma' DY.Signature.sign
   show ((({ sk := sk, nonce := nonce, msg := msg } : DY.Signature.Sign.SubF DY.Bytes).pack).rec
     (concretizeAll i S g)).bytes = _
@@ -338,22 +309,20 @@ theorem ini_gamma_sign (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g
   rfl
 
 theorem ini_gamma_encodeEC (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (pk : DY.Bytes) :
-    gamma i S g (DY.Libsignal.PQXDH.encodeEC pk) = 0x05#8 :: gamma i S g pk := by
-  unfold DY.Libsignal.PQXDH.encodeEC DY.Libsignal.TripleRatchet.litByte
+    gamma i S g (encodeEC pk) = 0x05#8 :: gamma i S g pk := by
+  unfold encodeEC DY.Libsignal.TripleRatchet.litByte
   rw [ini_gamma_concat, ini_gamma_lit]
   rfl
 
 theorem ini_gamma_encodeKEM (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (pk : DY.Bytes) :
-    gamma i S g (DY.Libsignal.PQXDH.encodeKEM pk) = 0x08#8 :: gamma i S g pk := by
-  unfold DY.Libsignal.PQXDH.encodeKEM DY.Libsignal.TripleRatchet.litByte
+    gamma i S g (encodeKEM pk) = 0x08#8 :: gamma i S g pk := by
+  unfold encodeKEM DY.Libsignal.TripleRatchet.litByte
   rw [ini_gamma_concat, ini_gamma_lit]
   rfl
 
 theorem compat_of_sigma_eq_lt {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    (hNe : r.alice ≠ r.bob) (ms : List Move) {g g' : Ghost}
-    (hC : GhostAndSemMatchSetup interpretation r S g)
-    (_haddr : g'.addr = g.addr)
-    (hσ : ∀ i j, i < (runTraceMoves r ms).length → g'.σ i j = g.σ i j) :
+    (hNe : r.alice ≠ r.bob) (ms : List Move) {g g' : Ghost} (hC : GhostAndSemMatchSetup interpretation r S g)
+    (_haddr : g'.addr = g.addr) (hσ : ∀ i j, i < (runTraceMoves r ms).length → g'.σ i j = g.σ i j) :
     GhostAndSemMatchSetup interpretation r S g' := by
   have hle : (setupTrace r).length ≤ (runTraceMoves r ms).length :=
     Trace.length_le _ _ (Symbolic.Swarm.Leaves.IC12Stage1MP.setupTrace_le_runTrace r ms)
@@ -367,28 +336,20 @@ theorem compat_of_sigma_eq_lt {interpretation : ExternInterpretation} {r : Proto
   refine ⟨fun p hp => (hσ_setup p.1 p.2 hp).trans (hC.1 p hp), fun t ht => ?_, hC.2.2⟩
   simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
   rcases ht with rfl | rfl | rfl
-  · have heq : gamma interpretation S g' r.spkSigTerm =
-        gamma interpretation S g r.spkSigTerm := by
-      change gamma interpretation S g' (setupPublic r 5) =
-        gamma interpretation S g (setupPublic r 5)
+  · have heq : gamma interpretation S g' r.spkSigTerm = gamma interpretation S g r.spkSigTerm := by
+      change gamma interpretation S g' (setupPublic r 5) = gamma interpretation S g (setupPublic r 5)
       rw [setupPublic_5 r hNe]
-      simp only [ini_gamma_sign, ini_gamma_encodeEC, ini_gamma_dhPk, gamma_randTerm,
-        h5_32, h11_64, h10_32]
+      simp only [ini_gamma_sign, ini_gamma_encodeEC, ini_gamma_dhPk, gamma_randTerm, h5_32, h11_64, h10_32]
     exact heq.trans (hC.2.1 r.spkSigTerm (by simp))
-  · have heq : gamma interpretation S g' r.pqpkPubTerm =
-        gamma interpretation S g r.pqpkPubTerm := by
-      change gamma interpretation S g' (setupPublic r 6) =
-        gamma interpretation S g (setupPublic r 6)
+  · have heq : gamma interpretation S g' r.pqpkPubTerm = gamma interpretation S g r.pqpkPubTerm := by
+      change gamma interpretation S g' (setupPublic r 6) = gamma interpretation S g (setupPublic r 6)
       rw [setupPublic_6 r hNe]
       simp only [ini_gamma_kemPk, gamma_randTerm, h16_64]
     exact heq.trans (hC.2.1 r.pqpkPubTerm (by simp))
-  · have heq : gamma interpretation S g' r.pqpkSigTerm =
-        gamma interpretation S g r.pqpkSigTerm := by
-      change gamma interpretation S g' (setupPublic r 7) =
-        gamma interpretation S g (setupPublic r 7)
+  · have heq : gamma interpretation S g' r.pqpkSigTerm = gamma interpretation S g r.pqpkSigTerm := by
+      change gamma interpretation S g' (setupPublic r 7) = gamma interpretation S g (setupPublic r 7)
       rw [setupPublic_7 r hNe]
-      simp only [ini_gamma_sign, ini_gamma_encodeKEM, ini_gamma_kemPk, gamma_randTerm,
-        h5_32, h17_64, h16_64]
+      simp only [ini_gamma_sign, ini_gamma_encodeKEM, ini_gamma_kemPk, gamma_randTerm, h5_32, h17_64, h16_64]
     exact heq.trans (hC.2.1 r.pqpkSigTerm (by simp))
 
 theorem gamma_setupSecret (interpretation : ExternInterpretation) (r : ProtocolSetup)
@@ -450,8 +411,7 @@ theorem bundleCore_of_honestBundle (interpretation : ExternInterpretation) (r : 
 
 /-! ## Canonical X25519 OPK variations and attacker knowledge -/
 
-theorem attackerKnows_compHwLit (bs : HwBytes) (tr : ExecTrace) :
-    (compHwLit bs).AttackerKnows tr :=
+theorem attackerKnows_compHwLit (bs : HwBytes) (tr : ExecTrace) : (compHwLit bs).AttackerKnows tr :=
   DY.Literal.attacker_knows_literalToBytes ⟨(bs.map UInt8.ofBitVec).toArray⟩ tr
 
 theorem baseAttackerKnows_of_at?_net {msg : DY.Bytes} {idx : Nat} {tr : ExecTrace}
@@ -461,8 +421,7 @@ theorem baseAttackerKnows_of_at?_net {msg : DY.Bytes} {idx : Nat} {tr : ExecTrac
   · exact h
   · rw [DY.Network.baseAttackerKnowledge_attackerKnows]
 
-theorem attackerKnows_opkPub (r : ProtocolSetup) (ms : List Move) (hNe : r.alice ≠ r.bob)
-    (hWith : r.withOpk = true) :
+theorem attackerKnows_opkPub (r : ProtocolSetup) (ms : List Move) (hNe : r.alice ≠ r.bob) (hWith : r.withOpk = true) :
     (setupPublic r 8).AttackerKnows (runTraceMoves r ms) := by
   apply DY.Bytes.AttackerKnows.prove_from_base
   exact baseAttackerKnows_of_at?_net (at?_of_setupTrace (setupTrace_at?_25 r hNe hWith))
@@ -479,8 +438,7 @@ private theorem ini_view_variant_dhPk (sk : DY.Bytes) :
   DY.BytesView.view?_pack_eq_none DY.X25519.Variant.SubF
     ({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes)
 
-private theorem ini_view_lit_dhPk (sk : DY.Bytes) :
-    (DY.DiffieHellman.dhPk sk).view? DY.Literal.Literal.SubF = none :=
+private theorem ini_view_lit_dhPk (sk : DY.Bytes) : (DY.DiffieHellman.dhPk sk).view? DY.Literal.Literal.SubF = none :=
   DY.BytesView.view?_pack_eq_none DY.Literal.Literal.SubF
     ({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes)
 
@@ -494,8 +452,7 @@ private theorem ini_bytesToLiteral_dhPk (sk : DY.Bytes) :
   dsimp only [DY.Literal.bytesToLiteral, DY.Literal.CanMkLiteral.bytesToLiteral]
   rw [ini_view_lit_dhPk]
 
-private theorem ini_x25519LowOrder_dhPk (sk : DY.Bytes) :
-    x25519LowOrder (DY.DiffieHellman.dhPk sk) = false := by
+private theorem ini_x25519LowOrder_dhPk (sk : DY.Bytes) : x25519LowOrder (DY.DiffieHellman.dhPk sk) = false := by
   unfold x25519LowOrder
   rw [ini_normalizeX25519Key_dhPk, ini_bytesToLiteral_dhPk]
 
@@ -513,8 +470,7 @@ theorem x25519LowOrder_x25519Variant_opkPub (r : ProtocolSetup) (hNe : r.alice �
     (hWith : r.withOpk = true) (v : Fin 4) :
     x25519LowOrder (DY.X25519.x25519Variant (setupPublic r 8) v) = false := by
   unfold x25519LowOrder
-  rw [x25519Key_x25519Variant_opkPub r hNe hWith v, setupPublic_8 r hNe hWith,
-    ini_bytesToLiteral_dhPk]
+  rw [x25519Key_x25519Variant_opkPub r hNe hWith v, setupPublic_8 r hNe hWith, ini_bytesToLiteral_dhPk]
 
 unseal DY.Bytes in
 local instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
@@ -525,8 +481,7 @@ local instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantic
 theorem gamma_variant_pack (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (v : DY.X25519.Variant.SubF DY.Bytes) :
     gamma interpretation S g v.pack =
-      variantBytes (torsionShift interpretation (gamma interpretation S g v.key) v.torsion)
-        v.variation := by
+      variantBytes (torsionShift interpretation (gamma interpretation S g v.key) v.torsion) v.variation := by
   unfold gamma gamma'
   show ((v.pack).rec (concretizeAll interpretation S g)).bytes = _
   rw [DY.Bytes.rec_eq (concretizeVariant interpretation) (concretizeAll interpretation S g)]
@@ -559,8 +514,7 @@ theorem leBytes_uOf_eq_of_canonical {b : HwBytes} (hb : b.length = 32)
 
 theorem variantBytes_keyVariation_eq {b₀ b : HwBytes}
     (hb₀ : b₀.length = 32) (hb : b.length = 32) (hu : x25519UCoord b = x25519UCoord b₀) :
-    (if keyVariation b = 0 then leBytes 32 (x25519UCoord b₀)
-     else variantBytes b₀ (keyVariation b)) = b := by
+    (if keyVariation b = 0 then leBytes 32 (x25519UCoord b₀) else variantBytes b₀ (keyVariation b)) = b := by
   have hL : keyValue b < 2 ^ 256 := by
     have := leValue_lt b; rw [hb] at this; unfold keyValue; omega
   have hb' : leBytes 32 (keyValue b) = b := by
@@ -604,8 +558,7 @@ theorem variantBytes_keyVariation_eq {b₀ b : HwBytes}
     generalize keyValue b = L at *
     omega
 
-theorem gamma_x25519Variant_opkPub {interpretation : ExternInterpretation}
-    (hEq : ExternCryptoLawsHold interpretation)
+theorem gamma_x25519Variant_opkPub {interpretation : ExternInterpretation} (hEq : ExternCryptoLawsHold interpretation)
     (hPubCanon : X25519PubCanonical interpretation)
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r) (hWith : r.withOpk = true)
     (S : OpaqueSymbolSemantics) (g : Ghost) (hC : GhostAndSemMatchSetup interpretation r S g)
@@ -613,10 +566,8 @@ theorem gamma_x25519Variant_opkPub {interpretation : ExternInterpretation}
     (hu : x25519UCoord opkBytes = x25519UCoord (pubBytes interpretation (secretBytes r 6))) :
     gamma interpretation S g (DY.X25519.x25519Variant (setupPublic r 8) (keyVariation opkBytes)) =
       opkBytes := by
-  have hb₀_len : (pubBytes interpretation (secretBytes r 6)).length = 32 :=
-    pubBytes_secretBytes_6_length hEq r
-  have hb₀_canon :
-      DY.X25519.leValue ((pubBytes interpretation (secretBytes r 6)).map BitVec.toNat) <
+  have hb₀_len : (pubBytes interpretation (secretBytes r 6)).length = 32 := pubBytes_secretBytes_6_length hEq r
+  have hb₀_canon : DY.X25519.leValue ((pubBytes interpretation (secretBytes r 6)).map BitVec.toNat) <
         DY.X25519.p25519 :=
     hPubCanon (clamp (secretBytes r 6))
   have hle_b₀ : leBytes 32 (x25519UCoord (pubBytes interpretation (secretBytes r 6))) =
@@ -624,8 +575,7 @@ theorem gamma_x25519Variant_opkPub {interpretation : ExternInterpretation}
     leBytes_uOf_eq_of_canonical hb₀_len hb₀_canon
   have hkey_opk : DY.X25519.normalizeX25519Key (setupPublic r 8) = setupPublic r 8 := by
     rw [setupPublic_8 r hwf.1 hWith]; exact ini_normalizeX25519Key_dhPk _
-  have hgam_opk : gamma interpretation S g (setupPublic r 8) =
-      pubBytes interpretation (secretBytes r 6) :=
+  have hgam_opk : gamma interpretation S g (setupPublic r 8) = pubBytes interpretation (secretBytes r 6) :=
     gamma_setupPublic_8 interpretation r hwf.1 hWith S g hC
   have hvar := variantBytes_keyVariation_eq hb₀_len hlen32 hu
   simp only [DY.X25519.x25519Variant, hkey_opk]
@@ -637,8 +587,7 @@ theorem gamma_x25519Variant_opkPub {interpretation : ExternInterpretation}
     rw [gamma_variant_pack_t0, hgam_opk]
     exact hvar
 
-theorem slice_9_33_eq_ecKey {b : HwBytes} (hlen : b.length = preKeyBundleByteLength)
-    (hb9 : b[9]? = some 5#8) :
+theorem slice_9_33_eq_ecKey {b : HwBytes} (hlen : b.length = preKeyBundleByteLength) (hb9 : b[9]? = some 5#8) :
     slice b 9 33 = ecKey (slice b 10 32) ∧ (slice b 10 32).length = 32 := by
   unfold preKeyBundleByteLength at hlen
   have hlt9 : 9 < b.length := by omega
@@ -657,8 +606,7 @@ section AliceStartExec
 attribute [local irreducible] Bind.bind
 
 /-- The `AliceHandshakeOut` returned by `PQXDH.aliceHandshake` starting at `tr`. -/
-def iniAliceOut (tr : ExecTrace) (ikA ikBPk spkPk pqPk : DY.Bytes)
-    (opk : Option DY.Bytes) : AliceHandshakeOut :=
+def iniAliceOut (tr : ExecTrace) (ikA ikBPk spkPk pqPk : DY.Bytes) (opk : Option DY.Bytes) : AliceHandshakeOut :=
   let ek := randTerm tr.length 32
   let e := randTerm (tr.length + 1) 32
   { ikA := DY.DiffieHellman.dhPk ikA, ikB := ikBPk, spk := spkPk, pqpk := pqPk, opk,
@@ -671,17 +619,12 @@ theorem Runs.aliceHandshake {tr : ExecTrace} {a b : DY.Participant} {idH regB : 
     {ikA ikBPk vkB spkPk spkSig pqPk pqSig : DY.Bytes} {opk : Option DY.Bytes} {honest : Bool}
     (hid : tr.at? idH = some (ini_StE a { kind := .identity, sk := ikA }))
     (hreg : tr.at? regB = some (ini_EvE (.IdentityRegistered b ikBPk vkB honest)))
-    (hspk : tr.at? h.spk = some (ini_NetE spkPk))
-    (hspkSig : tr.at? h.spkSig = some (ini_NetE spkSig))
-    (hpq : tr.at? h.pqpk = some (ini_NetE pqPk))
-    (hpqSig : tr.at? h.pqpkSig = some (ini_NetE pqSig))
-    (hv1 : DY.Signature.verify vkB (DY.Libsignal.PQXDH.encodeEC spkPk) spkSig = true)
-    (hv2 : DY.Signature.verify vkB (DY.Libsignal.PQXDH.encodeKEM pqPk) pqSig = true)
-    (hopk : NetOpt tr h.opk opk)
-    (hlow : x25519LowOrder spkPk = false)
-    (hlowO : (opk.all fun o => !x25519LowOrder o) = true) :
-    Runs (DY.Libsignal.PQXDH.aliceHandshake a b idH regB h) tr
-      (iniAliceOut tr ikA ikBPk spkPk pqPk opk)
+    (hspk : tr.at? h.spk = some (ini_NetE spkPk)) (hspkSig : tr.at? h.spkSig = some (ini_NetE spkSig))
+    (hpq : tr.at? h.pqpk = some (ini_NetE pqPk)) (hpqSig : tr.at? h.pqpkSig = some (ini_NetE pqSig))
+    (hv1 : DY.Signature.verify vkB (encodeEC spkPk) spkSig = true)
+    (hv2 : DY.Signature.verify vkB (encodeKEM pqPk) pqSig = true) (hopk : NetOpt tr h.opk opk)
+    (hlow : x25519LowOrder spkPk = false) (hlowO : (opk.all fun o => !x25519LowOrder o) = true) :
+    Runs (DY.Libsignal.PQXDH.aliceHandshake a b idH regB h) tr (iniAliceOut tr ikA ikBPk spkPk pqPk opk)
       ((tr.append (ini_RndE 32)).append (ini_RndE 32)) := by
   rcases h with ⟨_, _, _, _, oi⟩
   rcases oi with _ | i <;> rcases opk with _ | o <;> simp only [NetOpt] at hopk
@@ -696,12 +639,10 @@ theorem Runs.aliceHandshake {tr : ExecTrace} {a b : DY.Participant} {idH regB : 
       change (!x25519LowOrder spkPk) = true
       rw [hlow]; rfl
     exact Runs.bind (Runs.pure _ _) (Runs.bind (Runs.genRand _ _)
-      (Runs.bind (Runs.guard _ hlow') (Runs.bind (Runs.guard _ hlowO)
-        (Runs.bind (Runs.genRand _ _) (by
+      (Runs.bind (Runs.guard _ hlow') (Runs.bind (Runs.guard _ hlowO) (Runs.bind (Runs.genRand _ _) (by
           convert Runs.pure (iniAliceOut tr ikA ikBPk spkPk pqPk _)
             ((tr.append (ini_RndE 32)).append (ini_RndE 32)) using 2
-          simp [iniAliceOut, DY.Trace.append_eq_1,
-            DY.Trace.length_eq_2])))))
+          simp [iniAliceOut, DY.Trace.append_eq_1, DY.Trace.length_eq_2])))))
 
 /-- Initial `TRState` stored by `Composed.aliceStart` starting at `tr`. -/
 @[expose] def iniAliceStartState (tr : ExecTrace) (b : DY.Participant) (o : AliceHandshakeOut) : TRState :=
@@ -725,8 +666,7 @@ theorem Runs.aliceHandshake {tr : ExecTrace} {a b : DY.Participant} {idH regB : 
 @[expose] def iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant) (o : AliceHandshakeOut) : ExecTrace :=
   let dhsA := randTerm (tr.length + 2) 32
   let stA := iniAliceStartState tr b o
-  ((((((((tr.append (ini_RndE 32)).append (ini_RndE 32)).append (ini_RndE 32)).append
-    (ini_NetE o.ek)).append
+  ((((((((tr.append (ini_RndE 32)).append (ini_RndE 32)).append (ini_RndE 32)).append (ini_NetE o.ek)).append
     (ini_NetE o.ct)).append
     (ini_EvE (.AliceDone a b o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys))).append
     (ini_TREvE (.InitSession a b (DY.DiffieHellman.dhPk dhsA) o.spk))).append
@@ -738,20 +678,15 @@ theorem Runs.aliceStart {tr : ExecTrace} {a b : DY.Participant} {idH regB : Nat}
     {ikA ikBPk vkB spkPk spkSig pqPk pqSig : DY.Bytes} {opk : Option DY.Bytes} {honest : Bool}
     (hid : tr.at? idH = some (ini_StE a { kind := .identity, sk := ikA }))
     (hreg : tr.at? regB = some (ini_EvE (.IdentityRegistered b ikBPk vkB honest)))
-    (hspk : tr.at? h.spk = some (ini_NetE spkPk))
-    (hspkSig : tr.at? h.spkSig = some (ini_NetE spkSig))
-    (hpq : tr.at? h.pqpk = some (ini_NetE pqPk))
-    (hpqSig : tr.at? h.pqpkSig = some (ini_NetE pqSig))
-    (hv1 : DY.Signature.verify vkB (DY.Libsignal.PQXDH.encodeEC spkPk) spkSig = true)
-    (hv2 : DY.Signature.verify vkB (DY.Libsignal.PQXDH.encodeKEM pqPk) pqSig = true)
-    (hopk : NetOpt tr h.opk opk)
-    (hlow : x25519LowOrder spkPk = false)
-    (hlowO : (opk.all fun o => !x25519LowOrder o) = true) :
+    (hspk : tr.at? h.spk = some (ini_NetE spkPk)) (hspkSig : tr.at? h.spkSig = some (ini_NetE spkSig))
+    (hpq : tr.at? h.pqpk = some (ini_NetE pqPk)) (hpqSig : tr.at? h.pqpkSig = some (ini_NetE pqSig))
+    (hv1 : DY.Signature.verify vkB (encodeEC spkPk) spkSig = true)
+    (hv2 : DY.Signature.verify vkB (encodeKEM pqPk) pqSig = true) (hopk : NetOpt tr h.opk opk)
+    (hlow : x25519LowOrder spkPk = false) (hlowO : (opk.all fun o => !x25519LowOrder o) = true) :
     Runs (DY.Libsignal.Composed.aliceStart a b idH regB h) tr (tr.length + 8)
       (iniAliceStartTr tr a b (iniAliceOut tr ikA ikBPk spkPk pqPk opk)) := by
   sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
-  refine Runs.bind
-    (Runs.aliceHandshake hid hreg hspk hspkSig hpq hpqSig hv1 hv2 hopk hlow hlowO) ?_
+  refine Runs.bind (Runs.aliceHandshake hid hreg hspk hspkSig hpq hpqSig hv1 hv2 hopk hlow hlowO) ?_
   dsimp only
   refine Runs.bind (Runs.genRand _ 32) ?_
   refine Runs.bind (Runs.sendMessage _ _) ?_
@@ -761,18 +696,14 @@ theorem Runs.aliceStart {tr : ExecTrace} {a b : DY.Participant} {idH regB : Nat}
   refine Runs.bind (Runs.logTREvent _ _) ?_
   refine Runs.bind (Runs.logCEvent _ _) ?_
   convert Runs.storeTRState _ a (iniAliceStartState tr b (iniAliceOut tr ikA ikBPk spkPk pqPk opk)) using 1 <;>
-    simp [iniAliceStartTr, iniAliceStartState,
-      DY.Trace.append_eq_1, DY.Trace.length_eq_2,
-      Nat.add_assoc]
+    simp [iniAliceStartTr, iniAliceStartState, DY.Trace.append_eq_1, DY.Trace.length_eq_2, Nat.add_assoc]
 
 theorem next_aliceStart_on_runTrace {r : ProtocolSetup} {ms : List Move} (hNe : r.alice ≠ r.bob)
-    (shown : Nat) {oi : Option Nat} {opk : Option DY.Bytes}
-    (hopk : NetOpt (runTraceMoves r ms) oi opk)
+    (shown : Nat) {oi : Option Nat} {opk : Option DY.Bytes} (hopk : NetOpt (runTraceMoves r ms) oi opk)
     (hlow : (opk.all fun o => !x25519LowOrder o) = true) :
     let tr := runTraceMoves r ms
     let h : BundleHandles := { spk := 14, spkSig := 15, pqpk := 20, pqpkSig := 21, opk := oi }
-    (Move.aliceStart r.alice r.bob 4 6 h shown).next tr =
-      iniAliceStartTr tr r.alice r.bob
+    (Move.aliceStart r.alice r.bob 4 6 h shown).next tr = iniAliceStartTr tr r.alice r.bob
         (iniAliceOut tr (randTerm 0 32) (DY.DiffieHellman.dhPk (randTerm 5 32))
           (DY.DiffieHellman.dhPk (randTerm 10 32)) (DY.PQKem.kemPk (randTerm 16 64)) opk) := by
   have h14 : ((runTraceMoves r ms).at? 14 : Option DY.Network.ExecEntryT) =
@@ -780,21 +711,18 @@ theorem next_aliceStart_on_runTrace {r : ProtocolSetup} {ms : List Move} (hNe : 
     rw [← setupPublic_4 r hNe]; exact at?_of_setupTrace (setupTrace_at?_14 r hNe)
   have h15 : ((runTraceMoves r ms).at? 15 : Option DY.Network.ExecEntryT) =
       some (ini_NetE (DY.Signature.sign (randTerm 5 32) (randTerm 11 64)
-        (DY.Libsignal.PQXDH.encodeEC (DY.DiffieHellman.dhPk (randTerm 10 32))))) := by
+        (encodeEC (DY.DiffieHellman.dhPk (randTerm 10 32))))) := by
     rw [← setupPublic_5 r hNe]; exact at?_of_setupTrace (setupTrace_at?_15 r hNe)
   have h20 : ((runTraceMoves r ms).at? 20 : Option DY.Network.ExecEntryT) =
       some (ini_NetE (DY.PQKem.kemPk (randTerm 16 64))) := by
     rw [← setupPublic_6 r hNe]; exact at?_of_setupTrace (setupTrace_at?_20 r hNe)
   have h21 : ((runTraceMoves r ms).at? 21 : Option DY.Network.ExecEntryT) =
       some (ini_NetE (DY.Signature.sign (randTerm 5 32) (randTerm 17 64)
-        (DY.Libsignal.PQXDH.encodeKEM (DY.PQKem.kemPk (randTerm 16 64))))) := by
+        (encodeKEM (DY.PQKem.kemPk (randTerm 16 64))))) := by
     rw [← setupPublic_7 r hNe]; exact at?_of_setupTrace (setupTrace_at?_21 r hNe)
-  have hlow_spk : x25519LowOrder (DY.DiffieHellman.dhPk (randTerm 10 32)) = false :=
-    ini_x25519LowOrder_dhPk _
-  have hruns := Runs.aliceStart
-    (h := { spk := 14, spkSig := 15, pqpk := 20, pqpkSig := 21, opk := oi })
-    (at?_of_setupTrace (setupTrace_at?_4 r hNe))
-    (at?_of_setupTrace (setupTrace_at?_6 r hNe))
+  have hlow_spk : x25519LowOrder (DY.DiffieHellman.dhPk (randTerm 10 32)) = false := ini_x25519LowOrder_dhPk _
+  have hruns := Runs.aliceStart (h := { spk := 14, spkSig := 15, pqpk := 20, pqpkSig := 21, opk := oi })
+    (at?_of_setupTrace (setupTrace_at?_4 r hNe)) (at?_of_setupTrace (setupTrace_at?_6 r hNe))
     h14 h15 h20 h21
     (DY.Signature.verify_sign _ _ _) (DY.Signature.verify_sign _ _ _)
     hopk hlow_spk hlow
@@ -811,10 +739,8 @@ theorem length_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant) (o : Alic
   unfold iniAliceStartTr
   simp only [ini_length_append_entry]
 
-theorem newIndices_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
-    (o : AliceHandshakeOut) :
-    newIndices tr (iniAliceStartTr tr a b o) =
-      [tr.length, tr.length + 1, tr.length + 2, tr.length + 3, tr.length + 4,
+theorem newIndices_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant) (o : AliceHandshakeOut) :
+    newIndices tr (iniAliceStartTr tr a b o) = [tr.length, tr.length + 1, tr.length + 2, tr.length + 3, tr.length + 4,
        tr.length + 5, tr.length + 6, tr.length + 7, tr.length + 8] := by
   unfold newIndices
   rw [length_iniAliceStartTr, Nat.add_sub_cancel_left]
@@ -825,8 +751,7 @@ local macro "ini_at?_tr9_tac" : tactic =>
              repeat (rw [at?_append_of_lt _ _ (by simp only [ini_length_append_entry]; omega)])
              rw [at?_append_eq_of_eq _ _ (by simp [ini_length_append_entry])]; rfl))
 
-theorem newRandoms_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
-    (o : AliceHandshakeOut) :
+theorem newRandoms_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant) (o : AliceHandshakeOut) :
     newRandoms tr (iniAliceStartTr tr a b o) =
       [(randTerm tr.length 32, 32), (randTerm (tr.length + 1) 32, 32), (randTerm (tr.length + 2) 32, 32)] := by
   unfold newRandoms; rw [newIndices_iniAliceStartTr]
@@ -844,8 +769,7 @@ theorem newRandoms_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
   have h8 : ((iniAliceStartTr tr a b o).at? (tr.length + 8) : Option DY.Random.ExecEntryT) = none := by ini_at?_tr9_tac
   simp [h0, h1, h2, h3, h4, h5, h6, h7, h8, ini_RndE]
 
-theorem getEventAt_pq_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
-    (o : AliceHandshakeOut) :
+theorem getEventAt_pq_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant) (o : AliceHandshakeOut) :
     let tr' := iniAliceStartTr tr a b o
     tr'.getEventAt PQXDHEvent tr.length = none ∧
     tr'.getEventAt PQXDHEvent (tr.length + 1) = none ∧
@@ -870,8 +794,7 @@ theorem getEventAt_pq_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
   have h8 : ((iniAliceStartTr tr a b o).at? (tr.length + 8) : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by ini_at?_tr9_tac
   simp [DY.Trace.getEventAt_eq_1, h0, h1, h2, h3, h4, h5, h6, h7, h8, ini_EvE]
 
-theorem getEventAt_tr_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
-    (o : AliceHandshakeOut) :
+theorem getEventAt_tr_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant) (o : AliceHandshakeOut) :
     let tr' := iniAliceStartTr tr a b o
     tr'.getEventAt TREvent tr.length = none ∧
     tr'.getEventAt TREvent (tr.length + 1) = none ∧
@@ -896,15 +819,13 @@ theorem getEventAt_tr_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
   have h8 : ((iniAliceStartTr tr a b o).at? (tr.length + 8) : Option (DY.ProtocolEvent.ExecEntryT TREvent)) = none := by ini_at?_tr9_tac
   simp [DY.Trace.getEventAt_eq_1, h0, h1, h2, h3, h4, h5, h6, h7, h8, ini_TREvE]
 
-theorem eventIdx_isAliceDone_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
-    (o : AliceHandshakeOut) :
+theorem eventIdx_isAliceDone_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant) (o : AliceHandshakeOut) :
     eventIdx isAliceDone tr (iniAliceStartTr tr a b o) = some (tr.length + 5) := by
   unfold eventIdx; rw [newIndices_iniAliceStartTr]
   obtain ⟨h0, h1, h2, h3, h4, h5, _, _, _⟩ := getEventAt_pq_iniAliceStartTr tr a b o
   simp [h0, h1, h2, h3, h4, h5, isAliceDone]
 
-theorem exposures_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
-    (o : AliceHandshakeOut) :
+theorem exposures_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant) (o : AliceHandshakeOut) :
     exposures tr (iniAliceStartTr tr a b o) = [] := by
   unfold exposures pqExposureAt trExposureAt; rw [newIndices_iniAliceStartTr]
   obtain ⟨hp0, hp1, hp2, hp3, hp4, hp5, hp6, hp7, hp8⟩ := getEventAt_pq_iniAliceStartTr tr a b o
@@ -912,8 +833,7 @@ theorem exposures_iniAliceStartTr (tr : ExecTrace) (a b : DY.Participant)
   simp [hp0, hp1, hp2, hp3, hp4, hp5, hp6, hp7, hp8, ht0, ht1, ht2, ht3, ht4, ht5, ht6, ht7, ht8]
 
 theorem vis_aliceStart_35_on_runTrace {r : ProtocolSetup} {ms : List Move} (hNe : r.alice ≠ r.bob)
-    {oi : Option Nat} {opk : Option DY.Bytes}
-    (hopk : NetOpt (runTraceMoves r ms) oi opk)
+    {oi : Option Nat} {opk : Option DY.Bytes} (hopk : NetOpt (runTraceMoves r ms) oi opk)
     (hlow : (opk.all fun o => !x25519LowOrder o) = true) :
     let tr := runTraceMoves r ms
     let h : BundleHandles := { spk := 14, spkSig := 15, pqpk := 20, pqpkSig := 21, opk := oi }
@@ -933,13 +853,10 @@ theorem vis_aliceStart_35_on_runTrace {r : ProtocolSetup} {ms : List Move} (hNe 
     simp [kyberCoinEntries]
   rw [List.take_of_length_le (Nat.le_of_eq hlen)]
 
-theorem moveOK_aliceStart_35_on_runTrace {r : ProtocolSetup} {ms : List Move}
-    (hNe : r.alice ≠ r.bob)
-    {oi : Option Nat} {opk : Option DY.Bytes}
-    (hopk : NetOpt (runTraceMoves r ms) oi opk)
+theorem moveOK_aliceStart_35_on_runTrace {r : ProtocolSetup} {ms : List Move} (hNe : r.alice ≠ r.bob)
+    {oi : Option Nat} {opk : Option DY.Bytes} (hopk : NetOpt (runTraceMoves r ms) oi opk)
     (hlow : (opk.all fun o => !x25519LowOrder o) = true) :
-    Symbolic.Swarm.Leaves.IC12Stage1MP.MoveOK r
-      (.aliceStart r.alice r.bob 4 6
+    Symbolic.Swarm.Leaves.IC12Stage1MP.MoveOK r (.aliceStart r.alice r.bob 4 6
         { spk := 14, spkSig := 15, pqpk := 20, pqpkSig := 21, opk := oi } 35)
       (runTraceMoves r ms) := by
   refine ⟨rfl, ?_, rfl, trivial, trivial⟩
@@ -952,12 +869,9 @@ theorem moveOK_aliceStart_35_on_runTrace {r : ProtocolSetup} {ms : List Move}
 
 theorem ini_forall₂_initiate_rng_34 (interpretation : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (g : Ghost) (ts : Nat) (ds : List HwBytes)
-    (hds : ds.map List.length = initiateFullDrawLengths)
-    (hσ0 : g.σ ts 32 = ds.getD 0 [])
-    (hσ1 : g.σ (ts + 1) 32 = entropyBytes ds)
-    (hσ2 : g.σ (ts + 2) 32 = ds.getD 33 []) :
-    List.Forall₂ (EventMatchesEntry interpretation r S g)
-      (ds.map MachineEvent.rng)
+    (hds : ds.map List.length = initiateFullDrawLengths) (hσ0 : g.σ ts 32 = ds.getD 0 [])
+    (hσ1 : g.σ (ts + 1) 32 = entropyBytes ds) (hσ2 : g.σ (ts + 2) 32 = ds.getD 33 []) :
+    List.Forall₂ (EventMatchesEntry interpretation r S g) (ds.map MachineEvent.rng)
       (rngEntry (randTerm ts 32) :: kyberCoinEntries (randTerm (ts + 1) 32) ++
         [{ rngEntry (randTerm (ts + 2) 32) with anchor := some (ts + 5) }]) := by
   have hds_len : ds.length = 34 := by

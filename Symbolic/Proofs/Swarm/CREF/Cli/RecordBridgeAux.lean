@@ -44,20 +44,16 @@ open Symbolic.Swarm.CREF.TR.Pure (PureBinCanonSession slots_NonEmptyV1Q slots_De
 
 /-! ## `Mut.exec` Unfolding Lemmas -/
 
-theorem mut_exec_pure {σ α : Type} (a : α) (s : σ) :
-    Mut.exec (pure a : Mut σ α) s = (.ok a, s) := rfl
+theorem mut_exec_pure {σ α : Type} (a : α) (s : σ) : Mut.exec (pure a : Mut σ α) s = (.ok a, s) := rfl
 
 theorem mut_exec_throw {σ α : Type} (e : SignalProtocolError) (s : σ) :
     Mut.exec (throw e : Mut σ α) s = (.error e, s) := rfl
 
-theorem mut_exec_get {σ : Type} (s : σ) :
-    Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
+theorem mut_exec_get {σ : Type} (s : σ) : Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
 
-theorem mut_exec_set {σ : Type} (s' s : σ) :
-    Mut.exec (set s' : Mut σ PUnit) s = (.ok (), s') := rfl
+theorem mut_exec_set {σ : Type} (s' s : σ) : Mut.exec (set s' : Mut σ PUnit) s = (.ok (), s') := rfl
 
-theorem mut_exec_modify {σ : Type} (f : σ → σ) (s : σ) :
-    Mut.exec (modify f : Mut σ PUnit) s = (.ok (), f s) := rfl
+theorem mut_exec_modify {σ : Type} (f : σ → σ) (s : σ) : Mut.exec (modify f : Mut σ PUnit) s = (.ok (), f s) := rfl
 
 theorem mut_exec_modifyGet {σ α : Type} (f : σ → α × σ) (s : σ) :
     Mut.exec (modifyGet f : Mut σ α) s = (.ok (f s).1, (f s).2) := rfl
@@ -66,8 +62,7 @@ theorem mut_exec_liftE {σ α : Type} (r : Except SignalProtocolError α) (s : �
     Mut.exec (liftE r : Mut σ α) s = (r, s) := by
   cases r <;> rfl
 
-theorem mut_exec_bind {σ α β : Type} (m : Mut σ α) (f : α → Mut σ β) (s : σ) :
-    Mut.exec (m >>= f) s =
+theorem mut_exec_bind {σ α β : Type} (m : Mut σ α) (f : α → Mut σ β) (s : σ) : Mut.exec (m >>= f) s =
       match Mut.exec m s with
       | (.ok a, s') => Mut.exec (f a) s'
       | (.error e, s') => (.error e, s') := by
@@ -81,8 +76,7 @@ theorem mut_exec_bind {σ α β : Type} (m : Mut σ α) (f : α → Mut σ β) (
 attribute [local simp] mut_exec_pure mut_exec_throw mut_exec_get mut_exec_set
   mut_exec_modify mut_exec_modifyGet mut_exec_liftE mut_exec_bind
 
-theorem mut_exec_onRatchet {PQ α : Type} (m : Mut RatchetState α)
-    (t : TripleRatchet PQ) :
+theorem mut_exec_onRatchet {PQ α : Type} (m : Mut RatchetState α) (t : TripleRatchet PQ) :
     Mut.exec (TripleRatchet.onRatchet m) t =
       ((Mut.exec m t.ratchet).1, { t with ratchet := (Mut.exec m t.ratchet).2 }) := by
   unfold TripleRatchet.onRatchet zoom
@@ -102,8 +96,7 @@ attribute [local simp] mut_exec_onRatchet
   aliceBaseKey := x.aliceBaseKey
 
 @[simp]
-theorem pqSession_state (x : RecordExtras) (g : GhostState HwBytes) :
-    (pqSession x g).state = g.session := rfl
+theorem pqSession_state (x : RecordExtras) (g : GhostState HwBytes) : (pqSession x g).state = g.session := rfl
 
 @[simp]
 theorem pqSession_localRegistrationId (x : RecordExtras) (g : GhostState HwBytes) :
@@ -118,8 +111,7 @@ theorem pqSession_aliceBaseKey (x : RecordExtras) (g : GhostState HwBytes) :
     (pqSession x g).aliceBaseKey = x.aliceBaseKey := rfl
 
 @[simp]
-theorem pqSession_pendingPreKey (x : RecordExtras) (g : GhostState HwBytes) :
-    (pqSession x g).pendingPreKey =
+theorem pqSession_pendingPreKey (x : RecordExtras) (g : GhostState HwBytes) : (pqSession x g).pendingPreKey =
       if g.session.pendingPreKey then some x.pending else none := rfl
 
 @[simp]
@@ -138,18 +130,15 @@ theorem pqSession_pendingKyberPreKey_of_false (x : RecordExtras) (g : GhostState
   simp [hppk]
 
 theorem encodeRecordX_eq_encodeRecord_pqSession (x : RecordExtras) (g : GhostState HwBytes) :
-    encodeRecordUnderExtras (fun _ => x) g =
-      CryptoVerification.E2E.Record.encodeRecord ⟨some (pqSession x g)⟩ := by
+    encodeRecordUnderExtras (fun _ => x) g = CryptoVerification.E2E.Record.encodeRecord ⟨some (pqSession x g)⟩ := by
   unfold encodeRecordUnderExtras encStateUnderExtras CryptoVerification.E2E.Record.encodeRecord
     pqSession CryptoVerification.E2E.Record.encSession
   dsimp only [Option.map_some]
   cases g.session.pendingPreKey <;> rfl
 
 theorem encodeRecordX_clearPending_eq_storedSession
-    (x : RecordExtras) (g : GhostState HwBytes) (s' : SessionState HwBytes)
-    (hppk : s'.pendingPreKey = false) :
-    encodeRecordUnderExtras (fun _ => x) { g with session := s' } =
-      CryptoVerification.E2E.Record.encodeRecord
+    (x : RecordExtras) (g : GhostState HwBytes) (s' : SessionState HwBytes) (hppk : s'.pendingPreKey = false) :
+    encodeRecordUnderExtras (fun _ => x) { g with session := s' } = CryptoVerification.E2E.Record.encodeRecord
         ⟨some { pqSession x g with
                   state := s', pendingPreKey := none, pendingKyberPreKey := none }⟩ := by
   rw [encodeRecordX_eq_encodeRecord_pqSession]
@@ -160,12 +149,10 @@ theorem encodeRecordX_clearPending_eq_storedSession
 
 private theorem sessionVersion_messageEncrypt_eq {PQC : Type}
     (C : Crypto) (codec : SignalMessageProtoCodec) (S : Spqr HwBytes PQC)
-    (addresses : Option HwBytes) (ptext : HwBytes) (coins : PQC)
-    (st st' : SessionState HwBytes) (msg : SignalMessage)
+    (addresses : Option HwBytes) (ptext : HwBytes) (coins : PQC) (st st' : SessionState HwBytes) (msg : SignalMessage)
     (h : SessionState.messageEncrypt C codec S addresses ptext coins st = (.ok msg, st')) :
     st'.sessionVersion = st.sessionVersion := by
-  unfold SessionState.messageEncrypt OutgoingTripleRatchet.fromSessionState
-    SessionState.takePqRatchetState at h
+  unfold SessionState.messageEncrypt OutgoingTripleRatchet.fromSessionState SessionState.takePqRatchetState at h
   rcases hsc : st.senderChain with _ | sc
   · simp [hsc] at h
   · simp only [hsc, mut_exec_bind, mut_exec_get, mut_exec_modifyGet] at h
@@ -180,8 +167,7 @@ private theorem sessionVersion_messageEncrypt_eq {PQC : Type}
           rcases h with ⟨_, rfl⟩
           rfl
 
-private theorem sessionVersion_tryDecryptFromRecord_eq {PQC : Type}
-    (C : Crypto) (S : Spqr HwBytes PQC)
+private theorem sessionVersion_tryDecryptFromRecord_eq {PQC : Type} (C : Crypto) (S : Spqr HwBytes PQC)
     (expected : Option HwBytes) (m : SignalMessage) (msgType : MessageType) (coins : BitVec 256)
     (st st' : SessionState HwBytes) (pt : HwBytes)
     (h : SessionState.tryDecryptFromRecord C S expected m msgType coins st = (.ok pt, st')) :
@@ -211,9 +197,7 @@ private theorem sessionVersion_tryDecryptFromRecord_eq {PQC : Type}
 
 /-- Structural invariant on `(x, g)` preserved by all `ReachablePqxdhSession` transitions. -/
 @[expose] def ReachPqInvPure (W : PEParams) (me : LocalIdentity) (x : RecordExtras) (g : GhostState HwBytes) : Prop :=
-  g.session.sessionVersion = 4#32 ∧
-    SeedsLen32 g.session ∧
-    g.session.receiverChains.length ≤ maxReceiverChains ∧
+  g.session.sessionVersion = 4#32 ∧ SeedsLen32 g.session ∧ g.session.receiverChains.length ≤ maxReceiverChains ∧
     g.session.localIdentity = ⟨(keyPairOf W.C me.idPriv).publicKey⟩ ∧
     (∃ rem, g.session.remoteIdentity = some rem) ∧
     CryptoVerification.E2E.Reach.SessRepr g.session ∧
@@ -269,8 +253,7 @@ theorem reachPq_invFor {W : PEParams} {aA aB : Address} {me : LocalIdentity}
         · simp [hacc] at h
         · rw [hacc] at h; dsimp only at h
           let st0 : SessionState HwBytes :=
-            initializeRecipientSession (pqxdhSpqrSession W)
-              ⟨(keyPairOf W.C me.idPriv).publicKey⟩
+            initializeRecipientSession (pqxdhSpqrSession W) ⟨(keyPairOf W.C me.idPriv).publicKey⟩
               ⟨⟨m.idPub⟩⟩ (keyPairOf W.C k.spkPriv) (HKDF.bytesToKey32 (ofU8 dk.rootKey))
               (HKDF.bytesToKey32 (ofU8 dk.chainKey)) (HKDF.bytesToKey32 (ofU8 dk.pqrKey))
           have hver0 : st0.sessionVersion = 4#32 := rfl
@@ -317,8 +300,7 @@ theorem reachPq_invFor {W : PEParams} {aA aB : Address} {me : LocalIdentity}
         CryptoVerification.E2E.V1.sessRepr_messageEncrypt_gen (pqxdhSessionParamsFor W aA aB).C
           (pqxdhSessionParamsFor W aA aB).codec (pqxdhSessionParamsFor W aA aB).spqr
           ((pqxdhSessionParamsFor W aA aB).sendAddrs g_s.party) m r g_s.session s msg hrep hm
-      exact ⟨hver', hseeds', hlen', hloc'.trans hloc, ⟨rem, hrem'.trans hrem⟩, hrep',
-        hreg, hts, hbk, habk, hky⟩
+      exact ⟨hver', hseeds', hlen', hloc'.trans hloc, ⟨rem, hrem'.trans hrem⟩, hrep', hreg, hts, hbk, habk, hky⟩
   | @recv _ x_r g_r g_r' c rc res _ _ hrec ih =>
     rcases res with ⟨t, i, pt⟩
     rw [CryptoVerification.E2E.Record.receive_eq_afterRecv] at hrec
@@ -344,8 +326,7 @@ theorem reachPq_invFor {W : PEParams} {aA aB : Address} {me : LocalIdentity}
           CryptoVerification.E2E.V1.sessRepr_tryDecryptFromRecord_gen (pqxdhSessionParamsFor W aA aB).C
             (pqxdhSessionParamsFor W aA aB).spqr
             ((pqxdhSessionParamsFor W aA aB).expectedAddrs g_r.party) msg .whisper rc g_r.session s pt hrep hd
-        exact ⟨hver', hseeds', hlen', hloc'.trans hloc, ⟨rem, hrem'.trans hrem⟩, hrep',
-          hreg, hts, hbk, habk, hky⟩
+        exact ⟨hver', hseeds', hlen', hloc'.trans hloc, ⟨rem, hrem'.trans hrem⟩, hrep', hreg, hts, hbk, habk, hky⟩
 
 theorem reachPq_inv {W : PEParams} {me : LocalIdentity} {x : RecordExtras} {g : GhostState HwBytes}
     (hr : ReachablePqxdhSession W me x g) : ReachPqInvPure W me x g :=
@@ -404,16 +385,14 @@ theorem reachPqInvPure_of_wfPq {W : PEParams} {st : PqParty}
 theorem pqSession_version_and_remote_of_wfPqFor {W : PEParams} {aA aB : Address} {st : PqParty}
     {x : RecordExtras} {g : GhostState HwBytes}
     (hwf : PqxdhPartyInSpecDomainFor W aA aB st) (hsess : st.session = some (x, g)) :
-    (pqSession x g).state.sessionVersion = 4#32 ∧
-      (pqSession x g).state.remoteIdentity.isSome = true := by
+    (pqSession x g).state.sessionVersion = 4#32 ∧ (pqSession x g).state.remoteIdentity.isSome = true := by
   obtain ⟨⟨hver, _, _, _, ⟨rem, hrem⟩, _⟩, _, _⟩ := reachPqInvPure_of_wfPqFor hwf hsess
   exact ⟨hver, by simp [hrem]⟩
 
 theorem pqSession_version_and_remote_of_wfPq {W : PEParams} {st : PqParty}
     {x : RecordExtras} {g : GhostState HwBytes}
     (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g)) :
-    (pqSession x g).state.sessionVersion = 4#32 ∧
-      (pqSession x g).state.remoteIdentity.isSome = true :=
+    (pqSession x g).state.sessionVersion = 4#32 ∧ (pqSession x g).state.remoteIdentity.isSome = true :=
   pqSession_version_and_remote_of_wfPqFor (pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr hwf) hsess
 
 theorem pqSession_sessionVersion_of_wfPqFor {W : PEParams} {aA aB : Address} {st : PqParty}

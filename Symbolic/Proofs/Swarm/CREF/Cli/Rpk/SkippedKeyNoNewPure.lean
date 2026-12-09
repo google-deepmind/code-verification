@@ -51,33 +51,30 @@ namespace Symbolic.Swarm.CREF.CliPure.RpkCli.Skr
 
 open Symbolic.Swarm.CREF.TR
 
+open DY.Libsignal.PQXDH (PQXDHState)
+open DY.ProtocolEvent (logEvent_eq_1)
+
 cref_open
 open DY.DiffieHellman
 open DY.Libsignal.TripleRatchet (SessionInfo KeyDir)
 open DY.Libsignal.TripleRatchet
 open Symbolic.Swarm.CREF.TR.RecvDec
-  (at?_append_of_lt at?_eq_none_of_le at?_append_non_entry
-   logSkippedKeysTr logSkippedKeysTr_length
+  (at?_append_of_lt at?_eq_none_of_le at?_append_non_entry logSkippedKeysTr logSkippedKeysTr_length
    at?_trEntry_logSkippedKeysTr_lt at?_trEntry_logSkippedKeysTr_add
    at?_trEntry_logSkippedKeysTr_exists at?_stEntry_logSkippedKeysTr
    decTailTr getLocalState_snd decrypt_next_noRatchet_eq)
 
-abbrev StEntry :=
-  PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
+abbrev StEntry := PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
 abbrev TREntry := DY.ProtocolEvent.ExecEntryT TREvent
 private abbrev PQStEntry :=
-  PersistentGlobalState.State.ExecEntryT
-    (PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)
-private abbrev PQEvEntry :=
-  DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent
-private abbrev CEvEntry :=
-  DY.ProtocolEvent.ExecEntryT DY.Libsignal.Composed.ComposedEvent
+  PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState PQXDHState)
+private abbrev PQEvEntry := DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent
+private abbrev CEvEntry := DY.ProtocolEvent.ExecEntryT DY.Libsignal.Composed.ComposedEvent
 
 /-! ## Trace event helpers -/
 
 private theorem eventLoggedAt_append_trEntry_iff (tr : ExecTrace) (ev₀ ev : TREvent) (i : Nat) :
-    (tr.append (⟨ev₀⟩ : TREntry)).EventLoggedAt ev i ↔
-      tr.EventLoggedAt ev i ∨ (i = tr.length ∧ ev = ev₀) := by
+    (tr.append (⟨ev₀⟩ : TREntry)).EventLoggedAt ev i ↔ tr.EventLoggedAt ev i ∨ (i = tr.length ∧ ev = ev₀) := by
   simp only [DY.Trace.EventLoggedAt_eq_1]
   by_cases hlt : i < tr.length
   · rw [at?_append_of_lt tr (⟨ev₀⟩ : TREntry) hlt]
@@ -91,8 +88,7 @@ private theorem eventLoggedAt_append_trEntry_iff (tr : ExecTrace) (ev₀ ev : TR
         · rw [at?_eq_none_of_le tr (Nat.le_refl _)] at h; cases h
         · rfl
     · rw [at?_eq_none_of_le (tr.append (⟨ev₀⟩ : TREntry))
-            (by simp only [DY.Trace.append_eq_1,
-                  DY.Trace.length_eq_2]; omega),
+            (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
           at?_eq_none_of_le tr (by omega)]
       constructor
       · intro h; cases h
@@ -100,8 +96,7 @@ private theorem eventLoggedAt_append_trEntry_iff (tr : ExecTrace) (ev₀ ev : TR
         · cases h
         · exact absurd h heq
 
-theorem eventLoggedAt_append_trEntry_ne (tr : ExecTrace) (ev₀ ev : TREvent)
-    (hne : ev ≠ ev₀) (i : Nat) :
+theorem eventLoggedAt_append_trEntry_ne (tr : ExecTrace) (ev₀ ev : TREvent) (hne : ev ≠ ev₀) (i : Nat) :
     (tr.append (⟨ev₀⟩ : TREntry)).EventLoggedAt ev i → tr.EventLoggedAt ev i := by
   intro h
   rcases (eventLoggedAt_append_trEntry_iff tr ev₀ ev i).mp h with h1 | ⟨_, heq⟩
@@ -109,10 +104,8 @@ theorem eventLoggedAt_append_trEntry_ne (tr : ExecTrace) (ev₀ ev : TREvent)
   · exact absurd heq hne
 
 theorem eventLoggedAt_logSkippedKeysTr_iff (s : SessionInfo) (pk : DY.Bytes)
-    (rIdx sourceStateIdx : Nat) (ck : DY.Bytes) (n₀ : UInt32) (k : Nat)
-    (tr : ExecTrace) (ev : TREvent) (i : Nat) :
-    (logSkippedKeysTr s pk rIdx sourceStateIdx ck n₀ k tr).EventLoggedAt ev i →
-      tr.EventLoggedAt ev i ∨
+    (rIdx sourceStateIdx : Nat) (ck : DY.Bytes) (n₀ : UInt32) (k : Nat) (tr : ExecTrace) (ev : TREvent) (i : Nat) :
+    (logSkippedKeysTr s pk rIdx sourceStateIdx ck n₀ k tr).EventLoggedAt ev i → tr.EventLoggedAt ev i ∨
         ∃ n' seed', ev = TREvent.SkippedKeyStored s pk n' seed' rIdx sourceStateIdx := by
   intro hev
   simp only [DY.Trace.EventLoggedAt_eq_1] at hev ⊢
@@ -137,13 +130,11 @@ theorem eventLoggedAt_logSkippedKeysTr_iff (s : SessionInfo) (pk : DY.Bytes)
 /-- `x` logs no new `TREvent.SkippedKeyStored` event: any such event on the
 post-trace was already at the same index on the pre-trace. -/
 @[expose] def NoNewSk {α : Type} (x : Traceful α) : Prop :=
-  ∀ (tr : ExecTrace) (s : SessionInfo) (pk : DY.Bytes) (n : UInt32)
-    (seed : DY.Bytes) (rIdx src i : Nat),
+  ∀ (tr : ExecTrace) (s : SessionInfo) (pk : DY.Bytes) (n : UInt32) (seed : DY.Bytes) (rIdx src i : Nat),
     ((x.run tr).2.val).EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) i →
     tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) i
 
-theorem NoNewSk.of_id {α : Type} {x : Traceful α}
-    (h : ∀ tr, (x.run tr).2.val = tr) : NoNewSk x := by
+theorem NoNewSk.of_id {α : Type} {x : Traceful α} (h : ∀ tr, (x.run tr).2.val = tr) : NoNewSk x := by
   intro tr s pk n seed rIdx src i hev; rw [h tr] at hev; exact hev
 
 theorem NoNewSk.pure {α : Type} (a : α) : NoNewSk (Pure.pure a : Traceful α) :=
@@ -152,45 +143,38 @@ theorem NoNewSk.pure {α : Type} (a : α) : NoNewSk (Pure.pure a : Traceful α) 
 theorem NoNewSk.failure {α : Type} : NoNewSk (Alternative.failure : Traceful α) :=
   NoNewSk.of_id fun _ => by simp only [DY.Traceful.run_failure]
 
-theorem NoNewSk.getEntry {E : Type} [ExecTraceTypes.Has E] (i : Nat) :
-    NoNewSk (DY.getEntry i : Traceful E) :=
+theorem NoNewSk.getEntry {E : Type} [ExecTraceTypes.Has E] (i : Nat) : NoNewSk (DY.getEntry i : Traceful E) :=
   NoNewSk.of_id fun _ => by simp only [DY.getEntry_eq_1, DY.Traceful.run_mk]
 
 theorem NoNewSk.getLocalState (p : Participant) (h : Nat) :
     NoNewSk (PersistentLocalState.getLocalState p h : Traceful TRState) :=
   NoNewSk.of_id (getLocalState_snd p h)
 
-theorem NoNewSk.receiveMessage (h : Nat) :
-    NoNewSk (Network.receiveMessage h) := by
+theorem NoNewSk.receiveMessage (h : Nat) : NoNewSk (Network.receiveMessage h) := by
   simp only [DY.Network.receiveMessage_eq_1]
   exact NoNewSk.of_id fun tr => by
     simp only [Traceful.run_bind, DY.getEntry_eq_1, Traceful.run_mk, DY.Traceful.run_pure]
     split <;> rfl
 
-theorem NoNewSk.guardP (p : Prop) [Decidable p] :
-    NoNewSk (_root_.guard p : Traceful Unit) := by
+theorem NoNewSk.guardP (p : Prop) [Decidable p] : NoNewSk (_root_.guard p : Traceful Unit) := by
   unfold _root_.guard; split
   · exact NoNewSk.pure _
   · exact NoNewSk.failure
 
-theorem NoNewSk.guardTrace (p : ExecTrace → Bool) :
-    NoNewSk (TripleRatchet.guardTrace p) :=
+theorem NoNewSk.guardTrace (p : ExecTrace → Bool) : NoNewSk (TripleRatchet.guardTrace p) :=
   NoNewSk.of_id fun _ => by simp only [TripleRatchet.guardTrace, DY.Traceful.run_mk]
 
-theorem NoNewSk.requireTracePredicate (p : ExecTrace → Bool) :
-    NoNewSk (DY.Libsignal.PQXDH.guardTrace p) :=
+theorem NoNewSk.requireTracePredicate (p : ExecTrace → Bool) : NoNewSk (DY.Libsignal.PQXDH.guardTrace p) :=
   NoNewSk.of_id fun _ => by simp only [DY.Libsignal.PQXDH.guardTrace, DY.Traceful.run_mk]
 
-theorem NoNewSk.monadLiftErr {α : Type} (x : Err α) :
-    NoNewSk (monadLift x : Traceful α) :=
+theorem NoNewSk.monadLiftErr {α : Type} (x : Err α) : NoNewSk (monadLift x : Traceful α) :=
   NoNewSk.of_id fun _ => by
     cases x <;> simp only [monadLift, MonadLift.monadLift, DY.Traceful.run_mk]
 
 theorem NoNewSk.traceLength : NoNewSk TripleRatchet.traceLength :=
   NoNewSk.of_id fun _ => by simp only [TripleRatchet.traceLength, DY.Traceful.run_mk]
 
-theorem NoNewSk.bind {α β : Type} {x : Traceful α} {f : α → Traceful β}
-    (hx : NoNewSk x) (hf : ∀ a, NoNewSk (f a)) :
+theorem NoNewSk.bind {α β : Type} {x : Traceful α} {f : α → Traceful β} (hx : NoNewSk x) (hf : ∀ a, NoNewSk (f a)) :
     NoNewSk (x >>= f) := by
   intro tr s pk n seed rIdx src i hev
   have h1 := hx tr s pk n seed rIdx src i
@@ -199,89 +183,74 @@ theorem NoNewSk.bind {α β : Type} {x : Traceful α} {f : α → Traceful β}
   · rw [h] at hev h1; exact h1 hev
   · rw [h] at hev h1; exact h1 (hf a trMid s pk n seed rIdx src i hev)
 
-theorem NoNewSk.prodCasesOn {α β γ : Type} (p : α × β) (f : α → β → Traceful γ)
-    (hf : ∀ a b, NoNewSk (f a b)) :
+theorem NoNewSk.prodCasesOn {α β γ : Type} (p : α × β) (f : α → β → Traceful γ) (hf : ∀ a b, NoNewSk (f a b)) :
     NoNewSk (Prod.casesOn p f) := by
   rcases p with ⟨a, b⟩; exact hf a b
 
-theorem NoNewSk.optionCasesOn {α β : Type} (o : Option α)
-    (noneCase : Traceful β) (someCase : α → Traceful β)
+theorem NoNewSk.optionCasesOn {α β : Type} (o : Option α) (noneCase : Traceful β) (someCase : α → Traceful β)
     (hn : NoNewSk noneCase) (hs : ∀ a, NoNewSk (someCase a)) :
     NoNewSk (Option.casesOn o noneCase someCase) := by
   rcases o with _ | a
   · exact hn
   · exact hs a
 
-theorem NoNewSk.getLocalStatePQ (p : Participant) (h : Nat) :
-    NoNewSk (PersistentLocalState.getLocalState p h :
-      Traceful DY.Libsignal.PQXDH.PQXDHState) := by
+theorem NoNewSk.getLocalStatePQ (p : Participant) (h : Nat) : NoNewSk (PersistentLocalState.getLocalState p h :
+      Traceful PQXDHState) := by
   simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   refine NoNewSk.bind (NoNewSk.bind (NoNewSk.getEntry h) fun _ => NoNewSk.pure _) fun _ => ?_
   exact NoNewSk.bind (NoNewSk.guardP _) fun _ => NoNewSk.pure _
 
-theorem NoNewSk.getKey (p : Participant) (h : Nat)
-    (kind : DY.Libsignal.PQXDH.KeyKind) :
+theorem NoNewSk.getKey (p : Participant) (h : Nat) (kind : DY.Libsignal.PQXDH.KeyKind) :
     NoNewSk (DY.Libsignal.PQXDH.getKey p h kind) := by
   unfold DY.Libsignal.PQXDH.getKey
   refine NoNewSk.bind (NoNewSk.getLocalStatePQ p h) fun _ => ?_
   exact NoNewSk.bind (NoNewSk.guardP _) fun _ => NoNewSk.pure _
 
-theorem NoNewSk.lookupIdentity (p : Participant) (h : Nat) :
-    NoNewSk (DY.Libsignal.PQXDH.lookupIdentity p h) := by
+theorem NoNewSk.lookupIdentity (p : Participant) (h : Nat) : NoNewSk (DY.Libsignal.PQXDH.lookupIdentity p h) := by
   unfold DY.Libsignal.PQXDH.lookupIdentity
   refine NoNewSk.bind (NoNewSk.getEntry h) fun _ => ?_
   split
   · exact NoNewSk.bind (NoNewSk.guardP _) fun _ => NoNewSk.pure _
   · exact NoNewSk.failure
 
-theorem NoNewSk.genRand (n : Nat) :
-    NoNewSk (Random.genRand n : Traceful DY.Bytes) := by
+theorem NoNewSk.genRand (n : Nat) : NoNewSk (Random.genRand n : Traceful DY.Bytes) := by
   intro tr _ _ _ _ _ _ i hev
   simp only [DY.Random.genRand_eq_1, DY.Traceful.run_bind,
     DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure,
     DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   rwa [at?_append_non_entry tr (⟨n⟩ : Random.ExecEntryT) rfl i] at hev
 
-theorem NoNewSk.sendMessage (m : DY.Bytes) :
-    NoNewSk (Network.sendMessage m) := by
+theorem NoNewSk.sendMessage (m : DY.Bytes) : NoNewSk (Network.sendMessage m) := by
   intro tr _ _ _ _ _ _ i hev
-  simp only [DY.Network.sendMessage_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk,
+  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk,
     DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   rwa [at?_append_non_entry tr (⟨m⟩ : Network.ExecEntryT) rfl i] at hev
 
 theorem NoNewSk.storeLocalState (p : Participant) (st : TRState) :
     NoNewSk (PersistentLocalState.storeLocalState p st) := by
   intro tr _ _ _ _ _ _ i hev
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, DY.Traceful.run_mk,
     DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   rwa [at?_append_non_entry tr (⟨⟨p, st⟩⟩ : StEntry) rfl i] at hev
 
-theorem NoNewSk.storeLocalStatePQ (p : Participant)
-    (st : DY.Libsignal.PQXDH.PQXDHState) :
+theorem NoNewSk.storeLocalStatePQ (p : Participant) (st : PQXDHState) :
     NoNewSk (PersistentLocalState.storeLocalState p st) := by
   intro tr _ _ _ _ _ _ i hev
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, DY.Traceful.run_mk,
     DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   rwa [at?_append_non_entry tr (⟨⟨p, st⟩⟩ : PQStEntry) rfl i] at hev
 
-theorem NoNewSk.logEventPQ (ev : DY.Libsignal.PQXDH.PQXDHEvent) :
-    NoNewSk (DY.ProtocolEvent.logEvent ev) := by
+theorem NoNewSk.logEventPQ (ev : DY.Libsignal.PQXDH.PQXDHEvent) : NoNewSk (DY.ProtocolEvent.logEvent ev) := by
   intro tr _ _ _ _ _ _ i hev
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure,
+  simp only [logEvent_eq_1, DY.Traceful.run_bind, DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure,
     DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   rwa [at?_append_non_entry tr (⟨ev⟩ : PQEvEntry) rfl i] at hev
 
-theorem NoNewSk.logEventC (ev : DY.Libsignal.Composed.ComposedEvent) :
-    NoNewSk (DY.ProtocolEvent.logEvent ev) := by
+theorem NoNewSk.logEventC (ev : DY.Libsignal.Composed.ComposedEvent) : NoNewSk (DY.ProtocolEvent.logEvent ev) := by
   intro tr _ _ _ _ _ _ i hev
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure,
+  simp only [logEvent_eq_1, DY.Traceful.run_bind, DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure,
     DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   rwa [at?_append_non_entry tr (⟨ev⟩ : CEvEntry) rfl i] at hev
 
@@ -289,44 +258,38 @@ theorem NoNewSk.logEventC (ev : DY.Libsignal.Composed.ComposedEvent) :
   | .SkippedKeyStored _ _ _ _ _ _ => true
   | _ => false
 
-private theorem ne_skippedKeyStored_of_eq_false {ev : TREvent}
-    (h : isSkippedKeyStored ev = false) :
+private theorem ne_skippedKeyStored_of_eq_false {ev : TREvent} (h : isSkippedKeyStored ev = false) :
     ∀ s pk n seed rIdx src, ev ≠ TREvent.SkippedKeyStored s pk n seed rIdx src := by
   rintro s pk n seed rIdx src rfl; cases h
 
-theorem NoNewSk.logEvent (ev : TREvent)
-    (hne : isSkippedKeyStored ev = false) :
+theorem NoNewSk.logEvent (ev : TREvent) (hne : isSkippedKeyStored ev = false) :
     NoNewSk (DY.ProtocolEvent.logEvent ev) := by
   intro tr s pk n seed rIdx src i hev
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
+  simp only [logEvent_eq_1, DY.Traceful.run_bind,
     DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure] at hev
   exact eventLoggedAt_append_trEntry_ne tr ev _
     (Ne.symm (ne_skippedKeyStored_of_eq_false hne s pk n seed rIdx src)) i hev
 
 theorem NoNewSk.logMessageKeyAndStore (me : Participant)
-    (s : SessionInfo) (dir : KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32)
-    (r par : Nat) (st : TRState) :
+    (s : SessionInfo) (dir : KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (r par : Nat) (st : TRState) :
     NoNewSk (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n r par st) := by
   unfold TripleRatchet.logMessageKeyAndStore
   exact NoNewSk.bind (NoNewSk.logEvent _ (by rfl)) fun _ =>
     NoNewSk.storeLocalState _ _
 
-theorem NoNewSk.receiveSignalMsg (msgIdx : Nat) :
-    NoNewSk (TripleRatchet.receiveSignalMsg msgIdx) := by
+theorem NoNewSk.receiveSignalMsg (msgIdx : Nat) : NoNewSk (TripleRatchet.receiveSignalMsg msgIdx) := by
   unfold TripleRatchet.receiveSignalMsg
   refine NoNewSk.bind (NoNewSk.receiveMessage msgIdx) fun _ => ?_
   split
   · exact NoNewSk.bind (NoNewSk.guardP _) fun _ => NoNewSk.pure _
   · exact NoNewSk.failure
 
-theorem NoNewSk.verifyMacAndDecrypt (st : TRState)
-    (msg : TRSignalMsg) (pqSalt seed : DY.Bytes) :
+theorem NoNewSk.verifyMacAndDecrypt (st : TRState) (msg : TRSignalMsg) (pqSalt seed : DY.Bytes) :
     NoNewSk (TripleRatchet.verifyMacAndDecrypt st msg pqSalt seed) := by
   unfold TripleRatchet.verifyMacAndDecrypt
   exact NoNewSk.bind (NoNewSk.guardP _) fun _ => NoNewSk.monadLiftErr _
 
-theorem NoNewSk.dhRatchetStep (st : TRState) (pk : DY.Bytes) :
-    NoNewSk (TripleRatchet.dhRatchetStep st pk) := by
+theorem NoNewSk.dhRatchetStep (st : TRState) (pk : DY.Bytes) : NoNewSk (TripleRatchet.dhRatchetStep st pk) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
   exact NoNewSk.bind (NoNewSk.guardP _) fun _ =>
     NoNewSk.bind (NoNewSk.genRand 32) fun _ =>
@@ -368,20 +331,16 @@ macro "tr_nosk" : tactic => `(tactic| repeat (first
   | with_reducible apply NoNewSk.logEvent _ (by rfl)
   | split | with_reducible intro))
 
-theorem NoNewSk.registerIdentity (p : Participant) :
-    NoNewSk (DY.Libsignal.PQXDH.registerIdentity p) := by
+theorem NoNewSk.registerIdentity (p : Participant) : NoNewSk (DY.Libsignal.PQXDH.registerIdentity p) := by
   unfold DY.Libsignal.PQXDH.registerIdentity; tr_nosk
 
-theorem NoNewSk.genSignedPrekey (b : Participant) (j : Nat) :
-    NoNewSk (DY.Libsignal.PQXDH.genSignedPrekey b j) := by
+theorem NoNewSk.genSignedPrekey (b : Participant) (j : Nat) : NoNewSk (DY.Libsignal.PQXDH.genSignedPrekey b j) := by
   unfold DY.Libsignal.PQXDH.genSignedPrekey; tr_nosk
 
-theorem NoNewSk.genPQPrekey (b : Participant) (j : Nat) :
-    NoNewSk (DY.Libsignal.PQXDH.genPQPrekey b j) := by
+theorem NoNewSk.genPQPrekey (b : Participant) (j : Nat) : NoNewSk (DY.Libsignal.PQXDH.genPQPrekey b j) := by
   unfold DY.Libsignal.PQXDH.genPQPrekey; tr_nosk
 
-theorem NoNewSk.genOneTimePrekey (b : Participant) :
-    NoNewSk (DY.Libsignal.PQXDH.genOneTimePrekey b) := by
+theorem NoNewSk.genOneTimePrekey (b : Participant) : NoNewSk (DY.Libsignal.PQXDH.genOneTimePrekey b) := by
   unfold DY.Libsignal.PQXDH.genOneTimePrekey; tr_nosk
 
 theorem NoNewSk.setupAct (a b : Participant) (withOpk : Bool) :
@@ -406,38 +365,31 @@ theorem NoNewSk.setupAct (a b : Participant) (withOpk : Bool) :
             · exact NoNewSk.genOneTimePrekey b
             · intro _; exact NoNewSk.pure _
 
-theorem NoNewSk.aliceHandshake (a b : Participant) (idStateIdx regIdxB : Nat)
-    (h : DY.Libsignal.PQXDH.BundleHandles) :
+theorem NoNewSk.aliceHandshake (a b : Participant) (idStateIdx regIdxB : Nat) (h : DY.Libsignal.PQXDH.BundleHandles) :
     NoNewSk (DY.Libsignal.PQXDH.aliceHandshake a b idStateIdx regIdxB h) := by
   unfold DY.Libsignal.PQXDH.aliceHandshake; tr_nosk
 
-theorem NoNewSk.aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
-    (h : DY.Libsignal.PQXDH.BundleHandles) :
+theorem NoNewSk.aliceStart (a b : Participant) (idStateIdx regIdxB : Nat) (h : DY.Libsignal.PQXDH.BundleHandles) :
     NoNewSk (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB h) := by
   sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   with_reducible apply NoNewSk.bind
   · exact NoNewSk.aliceHandshake a b idStateIdx regIdxB h
   · intro _; tr_nosk
 
-theorem NoNewSk.bobHandshake (b a : Participant)
-    (h : DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA ekIdx ctIdx : Nat) :
+theorem NoNewSk.bobHandshake (b a : Participant) (h : DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA ekIdx ctIdx : Nat) :
     NoNewSk (DY.Libsignal.PQXDH.bobHandshake b a h regIdxA ekIdx ctIdx) := by
   unfold DY.Libsignal.PQXDH.bobHandshake; tr_nosk
 
-theorem NoNewSk.compromiseIK (p : Participant) (j : Nat) :
-    NoNewSk (DY.Libsignal.PQXDH.compromiseIK p j) := by
+theorem NoNewSk.compromiseIK (p : Participant) (j : Nat) : NoNewSk (DY.Libsignal.PQXDH.compromiseIK p j) := by
   unfold DY.Libsignal.PQXDH.compromiseIK; tr_nosk
 
-theorem NoNewSk.compromiseSPK (p : Participant) (j : Nat) :
-    NoNewSk (DY.Libsignal.PQXDH.compromiseSPK p j) := by
+theorem NoNewSk.compromiseSPK (p : Participant) (j : Nat) : NoNewSk (DY.Libsignal.PQXDH.compromiseSPK p j) := by
   unfold DY.Libsignal.PQXDH.compromiseSPK; tr_nosk
 
-theorem NoNewSk.compromisePQSPK (p : Participant) (j : Nat) :
-    NoNewSk (DY.Libsignal.PQXDH.compromisePQSPK p j) := by
+theorem NoNewSk.compromisePQSPK (p : Participant) (j : Nat) : NoNewSk (DY.Libsignal.PQXDH.compromisePQSPK p j) := by
   unfold DY.Libsignal.PQXDH.compromisePQSPK; tr_nosk
 
-theorem NoNewSk.compromiseOPK (p : Participant) (j : Nat) :
-    NoNewSk (DY.Libsignal.PQXDH.compromiseOPK p j) := by
+theorem NoNewSk.compromiseOPK (p : Participant) (j : Nat) : NoNewSk (DY.Libsignal.PQXDH.compromiseOPK p j) := by
   unfold DY.Libsignal.PQXDH.compromiseOPK; tr_nosk
 
 end Symbolic.Swarm.CREF.CliPure.RpkCli.Skr

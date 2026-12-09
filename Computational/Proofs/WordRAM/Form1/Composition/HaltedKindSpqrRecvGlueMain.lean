@@ -11,12 +11,12 @@ module
 
 -- proof-setup: allow-public-import (`SpqrRecvKCOKStmt` in exported signature)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSpqrRecvKCOK
-import Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindSpqr
+import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2Spqr
 
 /-!
 # Main `SpqrRecvKCOKStmt` Export (`HaltedKindSpqrRecvGlueMain`, `#66` H3)
 
-Untrusted, proofs only. Thin re-export of `AutoCompHaltedKindSpqr.spqrRecvKCOK`.
+Untrusted, proofs only. Thin re-export of `HaltedKindV2Spqr.spqrRecvKCOK`.
 -/
 
 public section
@@ -39,6 +39,6 @@ theorem spqrRecvKCOK (S : Setup) (ℓ w cap : ℕ) (Pt : Type) [BitCodec Pt]
     (Q_dom : ∀ g : (compKindIface S ℓ Pt MP w (hwPos hWin)).Tag,
       ((compKindIface S ℓ Pt MP w (hwPos hWin)).dom g).denote → Prop) :
     SpqrRecvKCOKStmt S ℓ w cap Pt MP hWin qc Q_dom :=
-  AutoCompHaltedKindSpqr.spqrRecvKCOK S ℓ w cap Pt MP hWin qc Q_dom
+  HaltedKindV2Spqr.spqrRecvKCOK S ℓ w cap Pt MP hWin qc Q_dom
 
 end Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSpqrRecvGlueMain

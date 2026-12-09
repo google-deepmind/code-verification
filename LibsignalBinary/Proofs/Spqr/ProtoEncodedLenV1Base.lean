@@ -29,9 +29,9 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoEncodedLenV1Base
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk CalleeSavedPreserved SepProp SepPersistent Dfrac Entails MachineRegs
+open AtomSep (AbiCallOk CalleeSavedPreserved SepProp SepPersistent Dfrac Entails MachineRegs
   regsOwn StackBelow Reaches)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1 (PolynomialEncoder PolynomialDecoder V1State)
 open CryptoVerification.LibsignalSpqrV1.Proto (encodeOptMessage)
 open CryptoVerification.SpqrV1.ProtoRepr (varintLen varintLen_bounds)

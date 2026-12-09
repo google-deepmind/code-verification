@@ -22,6 +22,7 @@ import Computational.Proofs.GameHop.StateSim -- shake: keep
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Recv -- shake: keep
 import Computational.Proofs.GameHop.CompDedup -- shake: keep
 import Computational.Proofs.ReductionDsl.SM.GameCosted
+import Computational.Proofs.ReductionDsl.MacroLift
 
 /-!
 # Soundness and Resource Bounds for `simDeliverForgeProg` and `kemFailRedProg`
@@ -5365,482 +5366,250 @@ private theorem map_smRrEnc_map_smRrDec {ι : Type} {T : OracleSpec ι} {α β :
   rcases rr with _ | (⟨⟩ | ⟨t, i, m⟩) <;> rfl
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem pGet_congr {S' : Sig} {O' : Ops S'} {Γ₁ Γ₂ t}
-    (m₁ : Expr O' Γ₁ (.prod t t)) (p₁ : Expr O' Γ₁ .bool)
-    (m₂ : Expr O' Γ₂ (.prod t t)) (p₂ : Expr O' Γ₂ .bool)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hm : m₁.eval ρ₁ = m₂.eval ρ₂) (hp : p₁.eval ρ₁ = p₂.eval ρ₂) :
-    (pGet m₁ p₁).eval ρ₁ = (pGet m₂ p₂).eval ρ₂ := by
-  unfold pGet
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, expr_pair_eval, expr_pair_eval, hm, hp]
-  rfl
+private def optLiftRen {S' : Sig} {Γ Δ : List (Ty S')} {a : Ty S'}
+    (ξ : ∀ ⦃u⦄, Var Γ u → Option (Var Δ u)) : ∀ ⦃u⦄, Var (a :: Γ) u → Option (Var (a :: Δ) u)
+  | _, .zero => some .zero
+  | _, .succ v => match ξ v with | some w => some (.succ w) | none => none
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem pSet_congr {S' : Sig} {O' : Ops S'} {Γ₁ Γ₂ t}
-    (m₁ : Expr O' Γ₁ (.prod t t)) (p₁ : Expr O' Γ₁ .bool) (v₁ : Expr O' Γ₁ t)
-    (m₂ : Expr O' Γ₂ (.prod t t)) (p₂ : Expr O' Γ₂ .bool) (v₂ : Expr O' Γ₂ t)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hm : m₁.eval ρ₁ = m₂.eval ρ₂) (hp : p₁.eval ρ₁ = p₂.eval ρ₂)
-    (hv : v₁.eval ρ₁ = v₂.eval ρ₂) :
-    (pSet m₁ p₁ v₁).eval ρ₁ = (pSet m₂ p₂ v₂).eval ρ₂ := by
-  unfold pSet
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, expr_pair_eval, expr_pair_eval,
-    expr_pair_eval, expr_pair_eval, hm, hp, hv]
-  rfl
+private def tailRen1 {S' : Sig} {a : Ty S'} {Γ : List (Ty S')} :
+    ∀ ⦃u⦄, Var [a] u → Var (a :: Γ) u
+  | _, .zero => .zero
+  | _, .succ v => nomatch v
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem sendsInE_congr {S' : Sig} {O' : Ops S'} {Γ₁ Γ₂}
-    (p₁ : Expr O' Γ₁ .bool) (t₁ : Expr O' Γ₁ .nat)
-    (p₂ : Expr O' Γ₂ .bool) (t₂ : Expr O' Γ₂ .nat)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hp : p₁.eval ρ₁ = p₂.eval ρ₂) (ht : t₁.eval ρ₁ = t₂.eval ρ₂) :
-    (sendsInE p₁ t₁).eval ρ₁ = (sendsInE p₂ t₂).eval ρ₂ := by
-  unfold sendsInE
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, expr_pair_eval, expr_pair_eval, hp, ht]
-  rfl
+private def tailStrip1 {S' : Sig} {a : Ty S'} {Γ : List (Ty S')} :
+    ∀ ⦃u⦄, Var (a :: Γ) u → Option (Var [a] u)
+  | _, .zero => some .zero
+  | _, .succ _ => none
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem mMk_congr {recT : Ty S} {O' : Ops S} {Γ₁ Γ₂}
-    (b₁ win₁ : Expr O' Γ₁ .bool) (ep₁ idx₁ : Expr O' Γ₁ (.prod .nat .nat))
-    (tL₁ : Expr O' Γ₁ (.opt .nat)) (tr₁ : Expr O' Γ₁ (.list recT))
-    (ch₁ cp₁ : Expr O' Γ₁ (.list posTy)) (ma₁ : Expr O' Γ₁ (.prod (.tbl .nat) (.tbl .nat)))
-    (lk₁ : Expr O' Γ₁ (.list .nat)) (cr₁ : Expr O' Γ₁ (.list (.prod .bool .nat)))
-    (b₂ win₂ : Expr O' Γ₂ .bool) (ep₂ idx₂ : Expr O' Γ₂ (.prod .nat .nat))
-    (tL₂ : Expr O' Γ₂ (.opt .nat)) (tr₂ : Expr O' Γ₂ (.list recT))
-    (ch₂ cp₂ : Expr O' Γ₂ (.list posTy)) (ma₂ : Expr O' Γ₂ (.prod (.tbl .nat) (.tbl .nat)))
-    (lk₂ : Expr O' Γ₂ (.list .nat)) (cr₂ : Expr O' Γ₂ (.list (.prod .bool .nat)))
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hb : b₁.eval ρ₁ = b₂.eval ρ₂) (hw : win₁.eval ρ₁ = win₂.eval ρ₂)
-    (hep : ep₁.eval ρ₁ = ep₂.eval ρ₂) (hidx : idx₁.eval ρ₁ = idx₂.eval ρ₂)
-    (htL : tL₁.eval ρ₁ = tL₂.eval ρ₂) (htr : tr₁.eval ρ₁ = tr₂.eval ρ₂)
-    (hch : ch₁.eval ρ₁ = ch₂.eval ρ₂) (hcp : cp₁.eval ρ₁ = cp₂.eval ρ₂)
-    (hma : ma₁.eval ρ₁ = ma₂.eval ρ₂) (hlk : lk₁.eval ρ₁ = lk₂.eval ρ₂)
-    (hcr : cr₁.eval ρ₁ = cr₂.eval ρ₂) :
-    (mMk b₁ win₁ ep₁ idx₁ tL₁ tr₁ ch₁ cp₁ ma₁ lk₁ cr₁).eval ρ₁ =
-      (mMk b₂ win₂ ep₂ idx₂ tL₂ tr₂ ch₂ cp₂ ma₂ lk₂ cr₂).eval ρ₂ := by
-  unfold mMk
-  simp only [expr_pair_eval, hb, hw, hep, hidx, htL, htr, hch, hcp, hma, hlk, hcr]
+private theorem optLiftRen_spec {S' : Sig} {Γ Δ : List (Ty S')} {a : Ty S'}
+    {ξ : ∀ ⦃u⦄, Var Γ u → Option (Var Δ u)} {η : ∀ ⦃u⦄, Var Δ u → Var Γ u}
+    (h : ∀ ⦃u⦄ (v : Var Γ u) (w : Var Δ u), ξ v = some w → v = η w) :
+    ∀ ⦃u⦄ (v : Var (a :: Γ) u) (w : Var (a :: Δ) u),
+      optLiftRen ξ v = some w → v = liftRen η w
+  | _, .zero, .zero, _ => rfl
+  | _, .zero, .succ _, hs => by cases hs
+  | _, .succ v, _, hs => by
+    cases hv : ξ v with
+    | none => simp only [optLiftRen, hv] at hs; cases hs
+    | some w' => simp only [optLiftRen, hv] at hs; cases hs; exact congrArg Var.succ (h v w' hv)
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem mSafeChE_congr {recT : Ty S} {O' : Ops S} {Γ₁ Γ₂}
-    (s₁ : Expr O' Γ₁ (mirTy recT)) (p₁ : Expr O' Γ₁ .bool)
-    (s₂ : Expr O' Γ₂ (mirTy recT)) (p₂ : Expr O' Γ₂ .bool)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (hp : p₁.eval ρ₁ = p₂.eval ρ₂) :
-    (mSafeChE s₁ p₁).eval ρ₁ = (mSafeChE s₂ p₂).eval ρ₂ := by
-  unfold mSafeChE
-  rw [letE_eval, letE_eval, expr_pair_eval, expr_pair_eval, hs, hp]
-  simp only [healedByE_eval]
-  rfl
+private def exprTryRenameM {S' : Sig} {O' : Ops S'} :
+    ∀ {Γ Δ : List (Ty S')} {t : Ty S'},
+      (∀ ⦃u⦄, Var Γ u → Option (Var Δ u)) → Expr O' Γ t → Option (Expr O' Δ t)
+  | _, _, _, ξ, .var v => match ξ v with | some w => some (.var w) | none => none
+  | _, _, _, _, .unit => some .unit
+  | _, _, _, _, .bool b => some (.bool b)
+  | _, _, _, _, .nat n => some (.nat n)
+  | _, _, _, ξ, .add a b => match exprTryRenameM ξ a, exprTryRenameM ξ b with
+    | some a', some b' => some (.add a' b') | _, _ => none
+  | _, _, _, ξ, .sub a b => match exprTryRenameM ξ a, exprTryRenameM ξ b with
+    | some a', some b' => some (.sub a' b') | _, _ => none
+  | _, _, _, ξ, .mulK k a => match exprTryRenameM ξ a with | some a' => some (.mulK k a') | none => none
+  | _, _, _, ξ, .divK k a => match exprTryRenameM ξ a with | some a' => some (.divK k a') | none => none
+  | _, _, _, ξ, .modK k a => match exprTryRenameM ξ a with | some a' => some (.modK k a') | none => none
+  | _, _, _, ξ, .lt a b => match exprTryRenameM ξ a, exprTryRenameM ξ b with
+    | some a', some b' => some (.lt a' b') | _, _ => none
+  | _, _, _, ξ, .eqN a b => match exprTryRenameM ξ a, exprTryRenameM ξ b with
+    | some a', some b' => some (.eqN a' b') | _, _ => none
+  | _, _, _, ξ, .not a => match exprTryRenameM ξ a with | some a' => some (.not a') | none => none
+  | _, _, _, ξ, .and a b => match exprTryRenameM ξ a, exprTryRenameM ξ b with
+    | some a', some b' => some (.and a' b') | _, _ => none
+  | _, _, _, ξ, .ite c a b => match exprTryRenameM ξ c, exprTryRenameM ξ a, exprTryRenameM ξ b with
+    | some c', some a', some b' => some (.ite c' a' b') | _, _, _ => none
+  | _, _, _, ξ, .pair a b => match exprTryRenameM ξ a, exprTryRenameM ξ b with
+    | some a', some b' => some (.pair a' b') | _, _ => none
+  | _, _, _, ξ, .fst a => match exprTryRenameM ξ a with | some a' => some (.fst a') | none => none
+  | _, _, _, ξ, .snd a => match exprTryRenameM ξ a with | some a' => some (.snd a') | none => none
+  | _, _, _, ξ, .inl a => match exprTryRenameM ξ a with | some a' => some (.inl a') | none => none
+  | _, _, _, ξ, .inr a => match exprTryRenameM ξ a with | some a' => some (.inr a') | none => none
+  | _, _, _, _, .none => some .none
+  | _, _, _, ξ, .some a => match exprTryRenameM ξ a with | some a' => some (.some a') | none => none
+  | _, _, _, ξ, .caseOpt e n s => match exprTryRenameM ξ e, exprTryRenameM ξ n, exprTryRenameM (optLiftRen ξ) s with
+    | some e', some n', some s' => some (.caseOpt e' n' s') | _, _, _ => none
+  | _, _, _, ξ, .caseSum e l r => match exprTryRenameM ξ e, exprTryRenameM (optLiftRen ξ) l, exprTryRenameM (optLiftRen ξ) r with
+    | some e', some l', some r' => some (.caseSum e' l' r') | _, _, _ => none
+  | _, _, _, ξ, .letE e b => match exprTryRenameM ξ e, exprTryRenameM (optLiftRen ξ) b with
+    | some e', some b' => some (.letE e' b') | _, _ => none
+  | _, _, _, ξ, .op o a => match exprTryRenameM ξ a with | some a' => some (.op o a') | none => none
+  | _, _, _, _, .nil => some .nil
+  | _, _, _, ξ, .cons x l => match exprTryRenameM ξ x, exprTryRenameM ξ l with
+    | some x', some l' => some (.cons x' l') | _, _ => none
+  | _, _, _, ξ, .len l => match exprTryRenameM ξ l with | some l' => some (.len l') | none => none
+  | _, _, _, ξ, .take n l => match exprTryRenameM ξ n, exprTryRenameM ξ l with
+    | some n', some l' => some (.take n' l') | _, _ => none
+  | _, _, _, ξ, .appendL K a b => match exprTryRenameM ξ a, exprTryRenameM ξ b with
+    | some a', some b' => some (.appendL K a' b') | _, _ => none
+  | _, _, _, ξ, .findB K l p => match exprTryRenameM ξ l, exprTryRenameM (optLiftRen ξ) p with
+    | some l', some p' => some (.findB K l' p') | _, _ => none
+  | _, _, _, ξ, .anyB K l p => match exprTryRenameM ξ l, exprTryRenameM (optLiftRen ξ) p with
+    | some l', some p' => some (.anyB K l' p') | _, _ => none
+  | _, _, _, ξ, .mapB K l f => match exprTryRenameM ξ l, exprTryRenameM (optLiftRen ξ) f with
+    | some l', some f' => some (.mapB K l' f') | _, _ => none
+  | _, _, _, ξ, .foldrB K l z f => match exprTryRenameM ξ l, exprTryRenameM ξ z, exprTryRenameM (optLiftRen (optLiftRen ξ)) f with
+    | some l', some z', some f' => some (.foldrB K l' z' f') | _, _, _ => none
+  | _, _, _, ξ, .tconst a => match exprTryRenameM ξ a with | some a' => some (.tconst a') | none => none
+  | _, _, _, ξ, .tget m i => match exprTryRenameM ξ m, exprTryRenameM ξ i with
+    | some m', some i' => some (.tget m' i') | _, _ => none
+  | _, _, _, ξ, .tset m i a => match exprTryRenameM ξ m, exprTryRenameM ξ i, exprTryRenameM ξ a with
+    | some m', some i', some a' => some (.tset m' i' a') | _, _, _ => none
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem mSafeInjE_congr {recT : Ty S} {O' : Ops S} {Γ₁ Γ₂}
-    (s₁ : Expr O' Γ₁ (mirTy recT)) (s₂ : Expr O' Γ₂ (mirTy recT))
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) :
-    (mSafeInjE s₁).eval ρ₁ = (mSafeInjE s₂).eval ρ₂ := by
-  unfold mSafeInjE
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, hs]
-  simp only [healedByE_eval, minN_eval]
-  rfl
+private theorem exprTryRenameM_renameM {S' : Sig} {O' : Ops S'} {Γ : List (Ty S')} {t : Ty S'}
+    (e : Expr O' Γ t) :
+    ∀ {Δ : List (Ty S')} {ξ : ∀ ⦃u⦄, Var Γ u → Option (Var Δ u)} {η : ∀ ⦃u⦄, Var Δ u → Var Γ u}
+      {e₀ : Expr O' Δ t},
+      (∀ ⦃u⦄ (v : Var Γ u) (w : Var Δ u), ξ v = some w → v = η w) →
+      exprTryRenameM ξ e = some e₀ → e = Expr.renameM η e₀ := by
+  induction e with
+  | var v =>
+    intro _ _ _ _ hξη h; dsimp only [exprTryRenameM] at h; split at h
+    · cases h; exact congrArg Expr.var (hξη v _ ‹_›)
+    · cases h
+  | unit | bool _ | nat _ | none | nil => intro _ _ _ _ _ h; cases h; rfl
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | op _ _ ih | len _ ih | tconst _ ih =>
+    intro _ _ _ _ hξη h; dsimp only [exprTryRenameM] at h; split at h
+    · cases h; simp only [Expr.renameM, ih hξη ‹_›]
+    · cases h
+  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
+  | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2 | appendL _ _ _ ih1 ih2 | tget _ _ ih1 ih2 =>
+    intro _ _ _ _ hξη h; dsimp only [exprTryRenameM] at h; split at h
+    · cases h; simp only [Expr.renameM, ih1 hξη ‹_›, ih2 hξη ‹_›]
+    · cases h
+  | ite _ _ _ ih1 ih2 ih3 | tset _ _ _ ih1 ih2 ih3 =>
+    intro _ _ _ _ hξη h; dsimp only [exprTryRenameM] at h; split at h
+    · cases h; simp only [Expr.renameM, ih1 hξη ‹_›, ih2 hξη ‹_›, ih3 hξη ‹_›]
+    · cases h
+  | letE _ _ ih1 ih2 | findB _ _ _ ih1 ih2 | anyB _ _ _ ih1 ih2 | mapB _ _ _ ih1 ih2 =>
+    intro _ _ _ _ hξη h; dsimp only [exprTryRenameM] at h; split at h
+    · cases h; simp only [Expr.renameM, ih1 hξη ‹_›, ih2 (optLiftRen_spec hξη) ‹_›]
+    · cases h
+  | caseOpt _ _ _ ih1 ih2 ih3 =>
+    intro _ _ _ _ hξη h; dsimp only [exprTryRenameM] at h; split at h
+    · cases h; simp only [Expr.renameM, ih1 hξη ‹_›, ih2 hξη ‹_›, ih3 (optLiftRen_spec hξη) ‹_›]
+    · cases h
+  | caseSum _ _ _ ih1 ih2 ih3 =>
+    intro _ _ _ _ hξη h; dsimp only [exprTryRenameM] at h; split at h
+    · cases h; simp only [Expr.renameM, ih1 hξη ‹_›, ih2 (optLiftRen_spec hξη) ‹_›, ih3 (optLiftRen_spec hξη) ‹_›]
+    · cases h
+  | foldrB _ _ _ _ ih1 ih2 ih3 =>
+    intro _ _ _ _ hξη h; dsimp only [exprTryRenameM] at h; split at h
+    · cases h; simp only [Expr.renameM, ih1 hξη ‹_›, ih2 hξη ‹_›, ih3 (optLiftRen_spec (optLiftRen_spec hξη)) ‹_›]
+    · cases h
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem mLeakE_congr {recT : Ty S} {O' : Ops S} {Γ₁ Γ₂}
-    (s₁ : Expr O' Γ₁ (mirTy recT)) (l₁ : Expr O' Γ₁ .nat)
-    (s₂ : Expr O' Γ₂ (mirTy recT)) (l₂ : Expr O' Γ₂ .nat)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (hl : l₁.eval ρ₁ = l₂.eval ρ₂) :
-    (mLeakE s₁ l₁).eval ρ₁ = (mLeakE s₂ l₂).eval ρ₂ := by
-  unfold mLeakE
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, expr_pair_eval, expr_pair_eval, hs, hl]
-  generalize (s₂.eval ρ₂, l₂.eval ρ₂) = V
-  refine mMk_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-    rfl rfl rfl rfl ?_ rfl rfl rfl rfl ?_ rfl
-  · simp only [expr_some_eval, maxOptE_eval]; rfl
-  · simp only [Expr.eval, maxOptE_eval]; rfl
+private def compTryRenameM {S' : Sig} {O' : Ops S'} {ι : Type} {T : OracleSpec ι} {I : Iface S' T} :
+    ∀ {Γ Δ : List (Ty S')} {t : Ty S'},
+      (∀ ⦃u⦄, Var Γ u → Option (Var Δ u)) → Comp O' I Γ t → Option (Comp O' I Δ t)
+  | _, _, _, ξ, .ret e => match exprTryRenameM ξ e with | some e' => some (.ret e') | none => none
+  | _, _, _, ξ, .bind c k => match compTryRenameM ξ c, compTryRenameM (optLiftRen ξ) k with
+    | some c', some k' => some (.bind c' k') | _, _ => none
+  | _, _, _, ξ, .ite b c d => match exprTryRenameM ξ b, compTryRenameM ξ c, compTryRenameM ξ d with
+    | some b', some c', some d' => some (.ite b' c' d') | _, _, _ => none
+  | _, _, _, ξ, .caseOpt e n s => match exprTryRenameM ξ e, compTryRenameM ξ n, compTryRenameM (optLiftRen ξ) s with
+    | some e', some n', some s' => some (.caseOpt e' n' s') | _, _, _ => none
+  | _, _, _, ξ, .caseSum e l r => match exprTryRenameM ξ e, compTryRenameM (optLiftRen ξ) l, compTryRenameM (optLiftRen ξ) r with
+    | some e', some l', some r' => some (.caseSum e' l' r') | _, _, _ => none
+  | _, _, _, ξ, .sample s e => match exprTryRenameM ξ e with | some e' => some (.sample s e') | none => none
+  | _, _, _, ξ, .query g e => match exprTryRenameM ξ e with | some e' => some (.query g e') | none => none
+  | _, _, _, ξ, .iter n e body => match exprTryRenameM ξ e, compTryRenameM (optLiftRen ξ) body with
+    | some e', some b' => some (.iter n e' b') | _, _ => none
+  | _, _, _, ξ, .findM K l p => match exprTryRenameM ξ l, compTryRenameM (optLiftRen ξ) p with
+    | some l', some p' => some (.findM K l' p') | _, _ => none
+  | _, _, _, ξ, .anyM K l p => match exprTryRenameM ξ l, compTryRenameM (optLiftRen ξ) p with
+    | some l', some p' => some (.anyM K l' p') | _, _ => none
+  | _, _, _, ξ, .mapM K l f => match exprTryRenameM ξ l, compTryRenameM (optLiftRen ξ) f with
+    | some l', some f' => some (.mapM K l' f') | _, _ => none
+  | _, _, _, ξ, .consumeFirstM K l p mk =>
+    match exprTryRenameM ξ l, compTryRenameM (optLiftRen ξ) p, exprTryRenameM (optLiftRen ξ) mk with
+    | some l', some p', some mk' => some (.consumeFirstM K l' p' mk') | _, _, _ => none
+  | _, _, _, ξ, .foldM K l z f =>
+    match exprTryRenameM ξ l, exprTryRenameM ξ z, compTryRenameM (optLiftRen (optLiftRen ξ)) f with
+    | some l', some z', some f' => some (.foldM K l' z' f') | _, _, _ => none
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem add_congr {S' : Sig} {O' : Ops S'} {Γ₁ Γ₂}
-    (a₁ b₁ : Expr O' Γ₁ .nat) (a₂ b₂ : Expr O' Γ₂ .nat)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (ha : a₁.eval ρ₁ = a₂.eval ρ₂) (hb : b₁.eval ρ₁ = b₂.eval ρ₂) :
-    (Expr.add a₁ b₁).eval ρ₁ = (Expr.add a₂ b₂).eval ρ₂ :=
-  congrArg₂ (· + ·) ha hb
+private theorem compTryRenameM_renameM {S' : Sig} {O' : Ops S'} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S' T} {Γ : List (Ty S')} {t : Ty S'} (c : Comp O' I Γ t) :
+    ∀ {Δ : List (Ty S')} {ξ : ∀ ⦃u⦄, Var Γ u → Option (Var Δ u)} {η : ∀ ⦃u⦄, Var Δ u → Var Γ u}
+      {c₀ : Comp O' I Δ t},
+      (∀ ⦃u⦄ (v : Var Γ u) (w : Var Δ u), ξ v = some w → v = η w) →
+      compTryRenameM ξ c = some c₀ → c = Comp.renameM η c₀ := by
+  induction c with
+  | ret e | sample _ e | query _ e =>
+    intro _ _ _ _ hξη h; dsimp only [compTryRenameM] at h; split at h
+    · cases h; simp only [Comp.renameM, exprTryRenameM_renameM e hξη ‹_›]
+    · cases h
+  | bind _ _ ih1 ih2 =>
+    intro _ _ _ _ hξη h; dsimp only [compTryRenameM] at h; split at h
+    · cases h; simp only [Comp.renameM, ih1 hξη ‹_›, ih2 (optLiftRen_spec hξη) ‹_›]
+    · cases h
+  | ite b _ _ ih1 ih2 =>
+    intro _ _ _ _ hξη h; dsimp only [compTryRenameM] at h; split at h
+    · cases h; simp only [Comp.renameM, exprTryRenameM_renameM b hξη ‹_›, ih1 hξη ‹_›, ih2 hξη ‹_›]
+    · cases h
+  | caseOpt e _ _ ih1 ih2 =>
+    intro _ _ _ _ hξη h; dsimp only [compTryRenameM] at h; split at h
+    · cases h; simp only [Comp.renameM, exprTryRenameM_renameM e hξη ‹_›, ih1 hξη ‹_›, ih2 (optLiftRen_spec hξη) ‹_›]
+    · cases h
+  | caseSum e _ _ ih1 ih2 =>
+    intro _ _ _ _ hξη h; dsimp only [compTryRenameM] at h; split at h
+    · cases h; simp only [Comp.renameM, exprTryRenameM_renameM e hξη ‹_›,
+        ih1 (optLiftRen_spec hξη) ‹_›, ih2 (optLiftRen_spec hξη) ‹_›]
+    · cases h
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+    intro _ _ _ _ hξη h; dsimp only [compTryRenameM] at h; split at h
+    · cases h; simp only [Comp.renameM, exprTryRenameM_renameM e hξη ‹_›, ih (optLiftRen_spec hξη) ‹_›]
+    · cases h
+  | consumeFirstM _ l _ mk ih =>
+    intro _ _ _ _ hξη h; dsimp only [compTryRenameM] at h; split at h
+    · cases h; simp only [Comp.renameM, exprTryRenameM_renameM l hξη ‹_›,
+        ih (optLiftRen_spec hξη) ‹_›, exprTryRenameM_renameM mk (optLiftRen_spec hξη) ‹_›]
+    · cases h
+  | foldM _ l z _ ih =>
+    intro _ _ _ _ hξη h; dsimp only [compTryRenameM] at h; split at h
+    · cases h; simp only [Comp.renameM, exprTryRenameM_renameM l hξη ‹_›,
+        exprTryRenameM_renameM z hξη ‹_›, ih (optLiftRen_spec (optLiftRen_spec hξη)) ‹_›]
+    · cases h
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem pair_congr {S' : Sig} {O' : Ops S'} {Γ₁ Γ₂ a b}
-    (x₁ : Expr O' Γ₁ a) (y₁ : Expr O' Γ₁ b)
-    (x₂ : Expr O' Γ₂ a) (y₂ : Expr O' Γ₂ b)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hx : x₁.eval ρ₁ = x₂.eval ρ₂) (hy : y₁.eval ρ₁ = y₂.eval ρ₂) :
-    (Expr.pair x₁ y₁).eval ρ₁ = (Expr.pair x₂ y₂).eval ρ₂ :=
-  congrArg₂ Prod.mk hx hy
+private theorem tailStrip1_spec {S' : Sig} {a : Ty S'} {Γ : List (Ty S')} :
+    ∀ ⦃u⦄ (v : Var (a :: Γ) u) (w : Var [a] u), tailStrip1 v = some w → v = tailRen1 w
+  | _, .zero, .zero, _ => rfl
+  | _, .zero, .succ _, h => by cases h
+  | _, .succ _, _, h => by cases h
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem fst_congr {S' : Sig} {O' : Ops S'} {Γ₁ Γ₂ a b}
-    (x₁ : Expr O' Γ₁ (.prod a b)) (x₂ : Expr O' Γ₂ (.prod a b))
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hx : x₁.eval ρ₁ = x₂.eval ρ₂) :
-    (Expr.fst x₁).eval ρ₁ = (Expr.fst x₂).eval ρ₂ :=
-  congrArg Prod.fst hx
+private theorem expr_eval_tail_irrel {S' : Sig} {O' : Ops S'} {a t : Ty S'} {Γ₁ Γ₂ : List (Ty S')}
+    (e₁ : Expr O' (a :: Γ₁) t) (e₂ : Expr O' (a :: Γ₂) t)
+    (h : exprTryRenameM tailStrip1 e₁ = exprTryRenameM tailStrip1 e₂)
+    (hs : (exprTryRenameM tailStrip1 e₁).isSome = true)
+    (x : a.denote) (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂) :
+    e₁.eval (Env.cons x ρ₁) = e₂.eval (Env.cons x ρ₂) := by
+  cases he : exprTryRenameM tailStrip1 e₁ with
+  | none => simp [he] at hs
+  | some e₀ =>
+    rw [exprTryRenameM_renameM e₁ tailStrip1_spec he, exprTryRenameM_renameM e₂ tailStrip1_spec (h.symm.trans he)]
+    exact (Expr.renameM_eval e₀ (ρ₁ := Env.cons x .nil) fun ⦃_⦄ v => by cases v with | zero => rfl | succ w => nomatch w).trans
+      (Expr.renameM_eval e₀ (ρ₁ := Env.cons x .nil) fun ⦃_⦄ v => by cases v with | zero => rfl | succ w => nomatch w).symm
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem snd_congr {S' : Sig} {O' : Ops S'} {Γ₁ Γ₂ a b}
-    (x₁ : Expr O' Γ₁ (.prod a b)) (x₂ : Expr O' Γ₂ (.prod a b))
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hx : x₁.eval ρ₁ = x₂.eval ρ₂) :
-    (Expr.snd x₁).eval ρ₁ = (Expr.snd x₂).eval ρ₂ :=
-  congrArg Prod.snd hx
-
-omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem some_congr {S' : Sig} {O' : Ops S'} {Γ₁ Γ₂ a}
-    (x₁ : Expr O' Γ₁ a) (x₂ : Expr O' Γ₂ a)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hx : x₁.eval ρ₁ = x₂.eval ρ₂) :
-    (Expr.some x₁).eval ρ₁ = (Expr.some x₂).eval ρ₂ :=
-  congrArg some hx
-
-omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem mEpMgmtE_congr {recT : Ty S} {O' : Ops S} {Γ₁ Γ₂} (qep : ℕ)
-    (s₁ : Expr O' Γ₁ (mirTy recT)) (p₁ : Expr O' Γ₁ .bool) (bad₁ : Expr O' Γ₁ .bool)
-    (s₂ : Expr O' Γ₂ (mirTy recT)) (p₂ : Expr O' Γ₂ .bool) (bad₂ : Expr O' Γ₂ .bool)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (hp : p₁.eval ρ₁ = p₂.eval ρ₂)
-    (hbad : bad₁.eval ρ₁ = bad₂.eval ρ₂) :
-    (mEpMgmtE qep s₁ p₁ bad₁).eval ρ₁ = (mEpMgmtE qep s₂ p₂ bad₂).eval ρ₂ := by
-  unfold mEpMgmtE
-  have hV₁ : (Expr.pair s₁ (.pair p₁ bad₁)).eval ρ₁ =
-      (s₂.eval ρ₂, p₂.eval ρ₂, bad₂.eval ρ₂) := by
-    simp only [expr_pair_eval, hs, hp, hbad]
-  have hV₂ : (Expr.pair s₂ (.pair p₂ bad₂)).eval ρ₂ =
-      (s₂.eval ρ₂, p₂.eval ρ₂, bad₂.eval ρ₂) := by
-    simp only [expr_pair_eval]
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, hV₁, hV₂]
-  set V : (Ty.prod (mirTy recT) (.prod .bool .bool)).denote :=
-    (s₂.eval ρ₂, p₂.eval ρ₂, bad₂.eval ρ₂)
-  have hepP : (pGet (mEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd .v0))).eval (Env.cons V ρ₁) =
-      (pGet (mEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd .v0))).eval (Env.cons V ρ₂) :=
-    pGet_congr _ _ _ _ _ _ rfl rfl
-  have hepNext : (Expr.add (pGet (mEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd .v0)))
-      (.nat 1)).eval (Env.cons V ρ₁) =
-    (Expr.add (pGet (mEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd .v0)))
-      (.nat 1)).eval (Env.cons V ρ₂) :=
-    add_congr _ _ _ _ _ _ hepP rfl
-  have hsends : (sendsInE (.fst (.snd (Expr.v0 (O := O'))))
-      (.add (pGet (mEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))).eval (Env.cons V ρ₁) =
-    (sendsInE (.fst (.snd (Expr.v0 (O := O'))))
-      (.add (pGet (mEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))).eval (Env.cons V ρ₂) :=
-    sendsInE_congr _ _ _ _ _ _ rfl hepNext
-  rw [ite_eval _ _ _ (Env.cons V ρ₁), ite_eval _ _ _ (Env.cons V ρ₂), hsends]
-  split_ifs
-  · rw [ite_eval _ _ _ (Env.cons V ρ₁), ite_eval _ _ _ (Env.cons V ρ₂)]
-    have hlt1 : (Expr.lt (.nat qep)
-        (.add (pGet (mEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd .v0))) (.nat 1))).eval
-        (Env.cons V ρ₁) =
-      (Expr.lt (.nat qep)
-        (.add (pGet (mEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd .v0))) (.nat 1))).eval
-        (Env.cons V ρ₂) :=
-      congrArg (fun n => decide (qep < n)) hepNext
-    rw [hlt1]
-    split_ifs
-    · rfl
-    · rw [letE_eval _ _ (Env.cons V ρ₁), letE_eval _ _ (Env.cons V ρ₂)]
-      have hs1 : (Expr.ite (.and (.snd (.snd (Expr.v0 (O := O'))))
-          (.not (mSafeChE (.fst .v0) (.fst (.snd .v0)))))
-          (mLeakE (.fst .v0) (.add (pGet (mEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1)))
-          (.fst .v0)).eval (Env.cons V ρ₁) =
-        (Expr.ite (.and (.snd (.snd (Expr.v0 (O := O'))))
-          (.not (mSafeChE (.fst .v0) (.fst (.snd .v0)))))
-          (mLeakE (.fst .v0) (.add (pGet (mEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1)))
-          (.fst .v0)).eval (Env.cons V ρ₂) := by
-        rw [ite_eval _ _ _ (Env.cons V ρ₁), ite_eval _ _ _ (Env.cons V ρ₂)]
-        have hsc : (mSafeChE (.fst (Expr.v0 (O := O'))) (.fst (.snd .v0))).eval (Env.cons V ρ₁) =
-            (mSafeChE (.fst (Expr.v0 (O := O'))) (.fst (.snd .v0))).eval (Env.cons V ρ₂) :=
-          mSafeChE_congr _ _ _ _ _ _ rfl rfl
-        have hc : (Expr.and (.snd (.snd (Expr.v0 (O := O'))))
-            (.not (mSafeChE (.fst .v0) (.fst (.snd .v0))))).eval (Env.cons V ρ₁) =
-          (Expr.and (.snd (.snd (Expr.v0 (O := O'))))
-            (.not (mSafeChE (.fst .v0) (.fst (.snd .v0))))).eval (Env.cons V ρ₂) :=
-          congrArg₂ Bool.and rfl (congrArg Bool.not hsc)
-        rw [hc]
-        split_ifs
-        · exact mLeakE_congr _ _ _ _ _ _ rfl hepNext
-        · rfl
-      rw [hs1]
-      set s1 : (mirTy recT).denote :=
-        (Expr.ite (.and (.snd (.snd (Expr.v0 (O := O'))))
-          (.not (mSafeChE (.fst .v0) (.fst (.snd .v0)))))
-          (mLeakE (.fst .v0) (.add (pGet (mEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1)))
-          (.fst .v0)).eval (Env.cons V ρ₂)
-      simp only [expr_some_eval]
-      refine congrArg some (mMk_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-        ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_)
-      · rfl
-      · rfl
-      · refine pSet_congr _ _ _ _ _ _ _ _ ?_ ?_ ?_
-        · rfl
-        · rfl
-        · refine add_congr _ _ _ _ _ _ ?_ ?_
-          · refine pGet_congr _ _ _ _ _ _ ?_ ?_
-            · rfl
-            · rfl
-          · rfl
-      · refine pSet_congr _ _ _ _ _ _ _ _ ?_ ?_ ?_
-        · rfl
-        · rfl
-        · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-  · rw [ite_eval _ _ _ (Env.cons V ρ₁), ite_eval _ _ _ (Env.cons V ρ₂)]
-    have hlt2 : (Expr.lt (.nat qep)
-        (pGet (mEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd .v0)))).eval (Env.cons V ρ₁) =
-      (Expr.lt (.nat qep)
-        (pGet (mEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd .v0)))).eval (Env.cons V ρ₂) :=
-      congrArg (fun n => decide (qep < n)) hepP
-    rw [hlt2]
-    split_ifs <;> rfl
-
-omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem mRecordE_congr {restT : Ty S} {O' : Ops S} {Γ₁ Γ₂}
-    (s₁ : Expr O' Γ₁ (mirTy (.prod posTy restT))) (p₁ : Expr O' Γ₁ .bool)
-    (r₁ : Expr O' Γ₁ (.prod posTy restT)) (ch₁ : Expr O' Γ₁ .bool)
-    (s₂ : Expr O' Γ₂ (mirTy (.prod posTy restT))) (p₂ : Expr O' Γ₂ .bool)
-    (r₂ : Expr O' Γ₂ (.prod posTy restT)) (ch₂ : Expr O' Γ₂ .bool)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (hp : p₁.eval ρ₁ = p₂.eval ρ₂)
-    (hr : r₁.eval ρ₁ = r₂.eval ρ₂) (hch : ch₁.eval ρ₁ = ch₂.eval ρ₂) :
-    (mRecordE s₁ p₁ r₁ ch₁).eval ρ₁ = (mRecordE s₂ p₂ r₂ ch₂).eval ρ₂ := by
-  unfold mRecordE
-  have hV₁ : (Expr.pair s₁ (.pair p₁ (.pair r₁ ch₁))).eval ρ₁ =
-      (s₂.eval ρ₂, p₂.eval ρ₂, r₂.eval ρ₂, ch₂.eval ρ₂) := by
-    simp only [expr_pair_eval, hs, hp, hr, hch]
-  have hV₂ : (Expr.pair s₂ (.pair p₂ (.pair r₂ ch₂))).eval ρ₂ =
-      (s₂.eval ρ₂, p₂.eval ρ₂, r₂.eval ρ₂, ch₂.eval ρ₂) := by
-    simp only [expr_pair_eval]
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, hV₁, hV₂]
-  set V : (Ty.prod (mirTy (.prod posTy restT))
-      (.prod .bool (.prod (.prod posTy restT) .bool))).denote :=
-    (s₂.eval ρ₂, p₂.eval ρ₂, r₂.eval ρ₂, ch₂.eval ρ₂)
-  refine mMk_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  · rfl
-  · rfl
-  · rfl
-  · refine pSet_congr _ _ _ _ _ _ _ _ ?_ ?_ ?_
-    · rfl
-    · rfl
-    · rfl
-  · rfl
-  · rfl
-  · rw [ite_eval _ _ _ (Env.cons V ρ₁), ite_eval _ _ _ (Env.cons V ρ₂),
-      show (Expr.snd (.snd (.snd (Expr.v0 (O := O'))))).eval (Env.cons V ρ₁) =
-        (Expr.snd (.snd (.snd (Expr.v0 (O := O'))))).eval (Env.cons V ρ₂) from rfl]
-    split_ifs <;> rfl
-  · have hsc : (mSafeChE (.fst (Expr.v0 (O := O'))) (.fst (.snd .v0))).eval (Env.cons V ρ₁) =
-        (mSafeChE (.fst (Expr.v0 (O := O'))) (.fst (.snd .v0))).eval (Env.cons V ρ₂) := by
-      refine mSafeChE_congr _ _ _ _ _ _ ?_ ?_
-      · rfl
-      · rfl
-    rw [ite_eval _ _ _ (Env.cons V ρ₁), ite_eval _ _ _ (Env.cons V ρ₂), hsc]
-    split_ifs <;> rfl
-  · rfl
-  · rfl
-  · rfl
-
-omit [SampleableType PQC] in
-private theorem fgInTransitE_congr (L : ℕ) {Γ₁ Γ₂}
-    (m₁ : Expr OFig Γ₁ (mirTy fig8RecTy)) (q₁ : Expr OFig Γ₁ .bool)
-    (c₁ : Expr OFig Γ₁ (fig8CTy PQ PQC Pt ℓ))
-    (m₂ : Expr OFig Γ₂ (mirTy fig8RecTy)) (q₂ : Expr OFig Γ₂ .bool)
-    (c₂ : Expr OFig Γ₂ (fig8CTy PQ PQC Pt ℓ))
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hm : m₁.eval ρ₁ = m₂.eval ρ₂) (hq : q₁.eval ρ₁ = q₂.eval ρ₂)
-    (hc : c₁.eval ρ₁ = c₂.eval ρ₂) :
-    (fgInTransitE P Dh encPt encT decT lam K toKemCoins L m₁ q₁ c₁).eval ρ₁ =
-      (fgInTransitE P Dh encPt encT decT lam K toKemCoins L m₂ q₂ c₂).eval ρ₂ := by
-  unfold fgInTransitE
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, expr_pair_eval, expr_pair_eval,
-    expr_pair_eval, expr_pair_eval, hm, hq, hc]
-  refine congrArg₂ List.find? (funext fun x => ?_) rfl
-  exact congrArg₂ Bool.and rfl (congrArg ((OFig).eval SimOp.eqFig8C) rfl)
-
-omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem mDeleteE_congr {restT : Ty S} {O' : Ops S} {Γ₁ Γ₂} (K : ℕ)
-    (s₁ : Expr O' Γ₁ (mirTy (.prod posTy restT))) (pos₁ : Expr O' Γ₁ posTy)
-    (s₂ : Expr O' Γ₂ (mirTy (.prod posTy restT))) (pos₂ : Expr O' Γ₂ posTy)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (hpos : pos₁.eval ρ₁ = pos₂.eval ρ₂) :
-    (mDeleteE K s₁ pos₁).eval ρ₁ = (mDeleteE K s₂ pos₂).eval ρ₂ := by
-  unfold mDeleteE
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, expr_pair_eval, expr_pair_eval, hs, hpos]
-  rfl
-
-omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem maxAccSet_congr {S' : Sig} {O' : Ops S'} {Γ₁ Γ₂}
-    (ma₁ : Expr O' Γ₁ (.prod (.tbl .nat) (.tbl .nat))) (p₁ : Expr O' Γ₁ .bool)
-    (ep₁ val₁ : Expr O' Γ₁ .nat)
-    (ma₂ : Expr O' Γ₂ (.prod (.tbl .nat) (.tbl .nat))) (p₂ : Expr O' Γ₂ .bool)
-    (ep₂ val₂ : Expr O' Γ₂ .nat)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hma : ma₁.eval ρ₁ = ma₂.eval ρ₂) (hp : p₁.eval ρ₁ = p₂.eval ρ₂)
-    (hep : ep₁.eval ρ₁ = ep₂.eval ρ₂) (hval : val₁.eval ρ₁ = val₂.eval ρ₂) :
-    (maxAccSet ma₁ p₁ ep₁ val₁).eval ρ₁ = (maxAccSet ma₂ p₂ ep₂ val₂).eval ρ₂ := by
-  unfold maxAccSet
-  have hV : (Expr.pair ma₁ (.pair p₁ (.pair ep₁ val₁))).eval ρ₁ =
-      (ma₂.eval ρ₂, p₂.eval ρ₂, ep₂.eval ρ₂, val₂.eval ρ₂) := by
-    simp only [expr_pair_eval, hma, hp, hep, hval]
-  have hV₂ : (Expr.pair ma₂ (.pair p₂ (.pair ep₂ val₂))).eval ρ₂ =
-      (ma₂.eval ρ₂, p₂.eval ρ₂, ep₂.eval ρ₂, val₂.eval ρ₂) := by
-    simp only [expr_pair_eval]
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, hV, hV₂]
-  set V : (Ty.prod (.prod (.tbl .nat) (.tbl .nat)) (.prod .bool (.prod .nat .nat))).denote :=
-    (ma₂.eval ρ₂, p₂.eval ρ₂, ep₂.eval ρ₂, val₂.eval ρ₂)
-  refine pSet_congr _ _ _ _ _ _ _ _ rfl rfl ?_
-  have hg : (pGet (.fst (Expr.v0 (O := O'))) (.fst (.snd .v0))).eval (Env.cons V ρ₁) =
-      (pGet (.fst (Expr.v0 (O := O'))) (.fst (.snd .v0))).eval (Env.cons V ρ₂) :=
-    pGet_congr _ _ _ _ _ _ rfl rfl
-  simp only [Expr.eval, hg]
-  rfl
-
-omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem mAcceptE_congr {restT : Ty S} {O' : Ops S} {Γ₁ Γ₂} (K : ℕ)
-    (s₁ : Expr O' Γ₁ (mirTy (.prod posTy restT))) (p₁ : Expr O' Γ₁ .bool) (pos₁ : Expr O' Γ₁ posTy)
-    (s₂ : Expr O' Γ₂ (mirTy (.prod posTy restT))) (p₂ : Expr O' Γ₂ .bool) (pos₂ : Expr O' Γ₂ posTy)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (hp : p₁.eval ρ₁ = p₂.eval ρ₂)
-    (hpos : pos₁.eval ρ₁ = pos₂.eval ρ₂) :
-    (mAcceptE K s₁ p₁ pos₁).eval ρ₁ = (mAcceptE K s₂ p₂ pos₂).eval ρ₂ := by
-  unfold mAcceptE
-  have hdel := mDeleteE_congr K s₁ pos₁ s₂ pos₂ ρ₁ ρ₂ hs hpos
-  have hV₁ : (Expr.pair (mDeleteE K s₁ pos₁) (.pair p₁ pos₁)).eval ρ₁ =
-      ((mDeleteE K s₂ pos₂).eval ρ₂, p₂.eval ρ₂, pos₂.eval ρ₂) := by
-    simp only [expr_pair_eval, hdel, hp, hpos]
-  have hV₂ : (Expr.pair (mDeleteE K s₂ pos₂) (.pair p₂ pos₂)).eval ρ₂ =
-      ((mDeleteE K s₂ pos₂).eval ρ₂, p₂.eval ρ₂, pos₂.eval ρ₂) := by
-    simp only [expr_pair_eval]
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, hV₁, hV₂]
-  set V : (Ty.prod (mirTy (.prod posTy restT)) (.prod .bool posTy)).denote :=
-    ((mDeleteE K s₂ pos₂).eval ρ₂, p₂.eval ρ₂, pos₂.eval ρ₂)
-  refine mMk_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-    rfl rfl ?_ rfl rfl rfl rfl rfl ?_ rfl rfl
-  · refine pSet_congr _ _ _ _ _ _ _ _ rfl rfl ?_
-    have hg : (pGet (mEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd .v0))).eval (Env.cons V ρ₁) =
-        (pGet (mEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd .v0))).eval (Env.cons V ρ₂) :=
-      pGet_congr _ _ _ _ _ _ rfl rfl
-    simp only [maxN_eval, hg]
-    rfl
-  · refine maxAccSet_congr _ _ _ _ _ _ _ _ _ _ rfl rfl rfl ?_
-    have hg : (pGet (mMaxAcc (.fst (Expr.v0 (O := O')))) (.fst (.snd .v0))).eval (Env.cons V ρ₁) =
-        (pGet (mMaxAcc (.fst (Expr.v0 (O := O')))) (.fst (.snd .v0))).eval (Env.cons V ρ₂) :=
-      pGet_congr _ _ _ _ _ _ rfl rfl
-    simp only [maxN_eval, maxAccGet, Expr.eval, hg]
-    rfl
-
-omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem mChallContainsE_congr {recT : Ty S} {O' : Ops S} {Γ₁ Γ₂} (K : ℕ)
-    (s₁ : Expr O' Γ₁ (mirTy recT)) (pos₁ : Expr O' Γ₁ posTy)
-    (s₂ : Expr O' Γ₂ (mirTy recT)) (pos₂ : Expr O' Γ₂ posTy)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (hpos : pos₁.eval ρ₁ = pos₂.eval ρ₂) :
-    (mChallContainsE K s₁ pos₁).eval ρ₁ = (mChallContainsE K s₂ pos₂).eval ρ₂ := by
-  unfold mChallContainsE
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, expr_pair_eval, expr_pair_eval, hs, hpos]
-  rfl
-
-omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem mTrivialE_congr {restT : Ty S} {O' : Ops S} {Γ₁ Γ₂} (K : ℕ)
-    (s₁ : Expr O' Γ₁ (mirTy (.prod posTy restT))) (pos₁ : Expr O' Γ₁ posTy)
-    (s₂ : Expr O' Γ₂ (mirTy (.prod posTy restT))) (pos₂ : Expr O' Γ₂ posTy)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (hpos : pos₁.eval ρ₁ = pos₂.eval ρ₂) :
-    (mTrivialE K s₁ pos₁).eval ρ₁ = (mTrivialE K s₂ pos₂).eval ρ₂ := by
-  unfold mTrivialE
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, expr_pair_eval, expr_pair_eval, hs, hpos]
-  rfl
-
-omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem mSetWin_congr {recT : Ty S} {O' : Ops S} {Γ₁ Γ₂}
-    (s₁ : Expr O' Γ₁ (mirTy recT)) (w₁ : Expr O' Γ₁ .bool)
-    (s₂ : Expr O' Γ₂ (mirTy recT)) (w₂ : Expr O' Γ₂ .bool)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (hw : w₁.eval ρ₁ = w₂.eval ρ₂) :
-    (mSetWin s₁ w₁).eval ρ₁ = (mSetWin s₂ w₂).eval ρ₂ := by
-  unfold mSetWin
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, expr_pair_eval, expr_pair_eval, hs, hw]
-  refine mMk_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-
-omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem mCorrAllowedE_congr {restT : Ty S} {O' : Ops S} {Γ₁ Γ₂} (K : ℕ)
-    (s₁ : Expr O' Γ₁ (mirTy (.prod posTy restT))) (p₁ : Expr O' Γ₁ .bool)
-    (s₂ : Expr O' Γ₂ (mirTy (.prod posTy restT))) (p₂ : Expr O' Γ₂ .bool)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (hp : p₁.eval ρ₁ = p₂.eval ρ₂) :
-    (mCorrAllowedE K s₁ p₁).eval ρ₁ = (mCorrAllowedE K s₂ p₂).eval ρ₂ := by
-  unfold mCorrAllowedE
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, expr_pair_eval, expr_pair_eval, hs, hp]
-  rfl
-
-omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem mAfterCorrE_mk_congr {restT : Ty S} {O' : Ops S} {Γ₁ Γ₂}
-    (s2₁ : Expr O' Γ₁ (mirTy (.prod posTy restT)))
-    (c₁ : Expr O' Γ₁ (.prod .bool .nat))
-    (s2₂ : Expr O' Γ₂ (mirTy (.prod posTy restT)))
-    (c₂ : Expr O' Γ₂ (.prod .bool .nat))
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hs2 : s2₁.eval ρ₁ = s2₂.eval ρ₂)
-    (hc : c₁.eval ρ₁ = c₂.eval ρ₂) :
-    (mMk (mB s2₁) (mWin s2₁) (mEpoch s2₁) (mIdx s2₁) (mTL s2₁)
-      (mTrans s2₁) (mChall s2₁) (mComp s2₁) (mMaxAcc s2₁) (mLeaks s2₁)
-      (.cons c₁ (mCorrs s2₁))).eval ρ₁ =
-    (mMk (mB s2₂) (mWin s2₂) (mEpoch s2₂) (mIdx s2₂) (mTL s2₂)
-      (mTrans s2₂) (mChall s2₂) (mComp s2₂) (mMaxAcc s2₂) (mLeaks s2₂)
-      (.cons c₂ (mCorrs s2₂))).eval ρ₂ := by
-  simp only [mMk, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs,
-    Expr.eval, hs2, hc]
-
-omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
-private theorem mAfterCorrE_congr {restT : Ty S} {O' : Ops S} {Γ₁ Γ₂} (K : ℕ)
-    (s₁ : Expr O' Γ₁ (mirTy (.prod posTy restT))) (p₁ : Expr O' Γ₁ .bool)
-    (s₂ : Expr O' Γ₂ (mirTy (.prod posTy restT))) (p₂ : Expr O' Γ₂ .bool)
-    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
-    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (hp : p₁.eval ρ₁ = p₂.eval ρ₂) :
-    (mAfterCorrE K s₁ p₁).eval ρ₁ = (mAfterCorrE K s₂ p₂).eval ρ₂ := by
-  unfold mAfterCorrE
-  rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂, expr_pair_eval, expr_pair_eval, hs, hp]
-  refine mAfterCorrE_mk_congr _ _ _ _ _ _ ?_ ?_
-  · refine mLeakE_congr _ _ _ _ _ _ ?_ ?_
-    · refine mMk_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-        ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-    · rfl
-  · rfl
+private theorem comp_eval_tail_irrel {S' : Sig} {O' : Ops S'} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S' T} {a t : Ty S'} {Γ₁ Γ₂ : List (Ty S')}
+    (c₁ : Comp O' I (a :: Γ₁) t) (c₂ : Comp O' I (a :: Γ₂) t)
+    (h : compTryRenameM tailStrip1 c₁ = compTryRenameM tailStrip1 c₂)
+    (hs : (compTryRenameM tailStrip1 c₁).isSome = true)
+    (x : a.denote) (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂) :
+    c₁.eval (Env.cons x ρ₁) = c₂.eval (Env.cons x ρ₂) := by
+  cases hc : compTryRenameM tailStrip1 c₁ with
+  | none => simp [hc] at hs
+  | some c₀ =>
+    rw [compTryRenameM_renameM c₁ tailStrip1_spec hc, compTryRenameM_renameM c₂ tailStrip1_spec (h.symm.trans hc)]
+    exact (Comp.renameM_eval c₀ (ρ₁ := Env.cons x .nil) fun ⦃_⦄ v => by cases v with | zero => rfl | succ w => nomatch w).trans
+      (Comp.renameM_eval c₀ (ρ₁ := Env.cons x .nil) fun ⦃_⦄ v => by cases v with | zero => rfl | succ w => nomatch w).symm
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType PQC] in
 private theorem letE_pair_fst_snd_eval {S' : Sig} {O' : Ops S'} {a b u : Ty S'}
@@ -5883,6 +5652,37 @@ private theorem kemFailIface_liftP {α : Type} (p : ProbComp α) :
     simp only [Iface.liftP, simulateQ_query_bind] at ih ⊢
     exact congrArg (query (spec := unifSpec) t >>= ·) (funext ih)
 
+private lemma kemFailHook_onTr_eval (L qep B : ℕ) {Γ'} (arg : Expr OFig Γ' _) (ex : Expr OFig Γ' kemExtraTy)
+    (ρ : Env Γ') (Q : Party) (m : LibsignalMsgPublicPart × Plain ℓ) (rc : Option (BitVec 256)) (exVal : KemExtraRaw PQ PQC Pt ℓ)
+    (harg : arg.eval ρ = (partyEnc Q, m, rc)) (hex : ex.eval ρ = exVal) :
+    ((kemFailHookC (ℓ := ℓ) P Dh encPt encT decT lam K toKemCoins L qep B).onTr arg ex).eval ρ =
+      Prod.map id id <$> (kemFailSemHook (ℓ := ℓ) P Dh encPt encT decT lam K toKemCoins L qep B).onTr Q m rc exVal := by
+  unfold kemFailSemHook kemFailHookC; simp only [Prod.map_id, id_map]
+  rw [comp_eval_bind_ret, bind_ret_pair_fst_snd_eval,
+    show (arg.pair ex).eval ρ = ((partyEnc Q, m, rc), exVal) by simp [Expr.eval, harg, hex]]
+  refine comp_eval_tail_irrel _ _ ?_ ?_ _ _ _ <;> rfl
+
+private lemma kemFailHook_onCh_eval (L qep B : ℕ) {Γ'} (arg : Expr OFig Γ' _) (ex : Expr OFig Γ' kemExtraTy)
+    (ρ : Env Γ') (Q : Party) (m₀ m₁ : LibsignalMsgPublicPart × Plain ℓ) (rc : Option (BitVec 256)) (exVal : KemExtraRaw PQ PQC Pt ℓ)
+    (harg : arg.eval ρ = (partyEnc Q, m₀, m₁, rc)) (hex : ex.eval ρ = exVal) :
+    ((kemFailHookC (ℓ := ℓ) P Dh encPt encT decT lam K toKemCoins L qep B).onCh arg ex).eval ρ =
+      Prod.map id id <$> (kemFailSemHook (ℓ := ℓ) P Dh encPt encT decT lam K toKemCoins L qep B).onCh Q m₀ m₁ rc exVal := by
+  unfold kemFailSemHook kemFailHookC; simp only [Prod.map_id, id_map]
+  rw [comp_eval_bind_ret, bind_ret_pair_fst_snd_eval,
+    show (arg.pair ex).eval ρ = ((partyEnc Q, m₀, m₁, rc), exVal) by simp [Expr.eval, harg, hex]]
+  refine comp_eval_tail_irrel _ _ ?_ ?_ _ _ _ <;> rfl
+
+private lemma kemFailHook_onCr_eval (L qep B : ℕ) {Γ'} (q : Expr OFig Γ' .bool) (ex : Expr OFig Γ' kemExtraTy)
+    (ρ : Env Γ') (Q : Party) (exVal : KemExtraRaw PQ PQC Pt ℓ)
+    (hq : q.eval ρ = partyEnc Q) (hex : ex.eval ρ = exVal) :
+    ((kemFailHookC (ℓ := ℓ) P Dh encPt encT decT lam K toKemCoins L qep B).onCr q ex).eval ρ =
+      Prod.map id id <$> (kemFailSemHook (ℓ := ℓ) P Dh encPt encT decT lam K toKemCoins L qep B).onCr Q exVal := by
+  unfold kemFailSemHook kemFailHookC
+  simp only [Prod.map_id, id_map, comp_eval_ret]; refine congrArg pure ?_
+  rw [letE_pair_fst_snd_eval, letE_eval _ _ ρ,
+    show (q.pair ex).eval ρ = (partyEnc Q, exVal) by simp [Expr.eval, hq, hex]]
+  refine expr_eval_tail_irrel _ _ ?_ ?_ _ _ _ <;> rfl
+
 theorem kemFailHookMatch (L qep B : ℕ) :
     HookMatch P Dh encPt encT decT lam K toKemCoins
       (id : KemExtraRaw PQ PQC Pt ℓ → KemExtraRaw PQ PQC Pt ℓ)
@@ -5891,519 +5691,46 @@ theorem kemFailHookMatch (L qep B : ℕ) :
       (kemFailSemHook (ℓ := ℓ) P Dh encPt encT decT lam K toKemCoins L qep B) where
   sampleBv256_eval _ := rfl
   samplePqc_eval _ := kemFailIface_liftP ($ᵗ PQC)
-  onSendCoins_eval qParty rq ex ρ Q ex₀ hq hex := by
+  onSendCoins_eval q rq ex ρ Q exVal hq hex := by
     unfold kemFailSemHook kemFailHookC
-    simp only [Prod.map_id, id_map]
-    rw [comp_eval_ret, comp_eval_ret]
-    refine congrArg pure ?_
-    have hX : (Expr.pair qParty (.pair rq ex)).eval ρ = (partyEnc Q, rq.eval ρ, ex₀) := by
-      simp only [expr_pair_eval, hq, hex, id_eq]
-    rw [letE_triple_eval, letE_eval _ _ ρ, hX]
-    set X : (Ty.prod .bool (.prod (.base SimSort.pqc) (@kemExtraTy PQ PQC Pt ℓ))).denote :=
-      (partyEnc Q, rq.eval ρ, ex₀)
-    set ρ₀ := Env.cons X Env.nil
-    have hstep :
-        (Expr.op (O := OFig) SimOp.stepKemFailSend
-          (.pair (.fst (.snd (.snd (.snd .v0))))
-            (.pair (.fst .v0) (.fst (.snd .v0))))).eval (Env.cons X ρ) =
-        (Expr.op (O := OFig) SimOp.stepKemFailSend
-          (.pair (.fst (.snd (.snd (.snd .v0))))
-            (.pair (.fst .v0) (.fst (.snd .v0))))).eval (Env.cons X ρ₀) :=
-      congrArg ((OFig).eval SimOp.stepKemFailSend) rfl
-    simp only [expr_pair_eval, expr_fst_eval, expr_snd_eval, hstep]
-    rfl
-  onTr_eval _ _ ρ Q m rc ex₀ harg hex := by
-    unfold kemFailSemHook kemFailHookC
-    simp only [Prod.map_id, id_map]
-    rw [comp_eval_bind_ret, bind_ret_pair_fst_snd_eval, expr_pair_eval, harg, hex]
-    dsimp only [id]
-    set X : (Ty.prod (.prod .bool (.prod (lpubPlainTy PQ PQC Pt ℓ) (.opt (.base SimSort.bv256))))
-        (@kemExtraTy PQ PQC Pt ℓ)).denote :=
-      ((partyEnc Q, m, rc), ex₀)
-    set ρ₀ := Env.cons X Env.nil
-    rw [comp_eval_ite, comp_eval_ite]
-    have hwin :
-        (mWin (fgMir (.fst (.snd (Expr.v0 (O := OFig)))))).eval (Env.cons X ρ) =
-        (mWin (fgMir (.fst (.snd (Expr.v0 (O := OFig)))))).eval (Env.cons X ρ₀) := rfl
-    rw [hwin]
-    split_ifs
-    · rfl
-    · rw [comp_eval_bind, comp_eval_bind]
-      have hsam :
-          (samIfNecFig8C P Dh encPt encT decT lam K toKemCoins
-            (.snd (.snd (.fst .v0)))).eval (Env.cons X ρ) =
-          (samIfNecFig8C P Dh encPt encT decT lam K toKemCoins
-            (.snd (.snd (.fst .v0)))).eval (Env.cons X ρ₀) := by
-        rcases rc with _ | c <;> rfl
-      rw [hsam]
-      refine bind_congr fun y => ?_
-      rw [comp_eval_ret, comp_eval_ret]
-      refine congrArg pure ?_
-      have hep :
-          (mEpMgmtE (O' := OFig) (qep + 1) (fgMir (.fst (.snd .v1)))
-            (.fst (.fst .v1)) (.snd .v0)).eval (Env.cons y (Env.cons X ρ)) =
-          (mEpMgmtE (O' := OFig) (qep + 1) (fgMir (.fst (.snd .v1)))
-            (.fst (.fst .v1)) (.snd .v0)).eval (Env.cons y (Env.cons X ρ₀)) := by
-        refine mEpMgmtE_congr (O' := OFig) (qep + 1) _ _ _ _ _ _ _ _ ?_ ?_ ?_
-        · rfl
-        · rfl
-        · rfl
-      rw [expr_caseOpt_eval _ _ _ (Env.cons y (Env.cons X ρ)),
-        expr_caseOpt_eval _ _ _ (Env.cons y (Env.cons X ρ₀)), hep]
-      rcases (mEpMgmtE (O' := OFig) (qep + 1) (fgMir (.fst (.snd .v1)))
-        (.fst (.fst .v1)) (.snd .v0)).eval (Env.cons y (Env.cons X ρ₀)) with _ | mir2
-      · rfl
-      · have hst_get :
-            (pGet (fgSt (.fst (.snd (Expr.v2 (O := OFig))))) (.fst (.fst .v2))).eval
-              (Env.cons mir2 (Env.cons y (Env.cons X ρ))) =
-            (pGet (fgSt (.fst (.snd (Expr.v2 (O := OFig))))) (.fst (.fst .v2))).eval
-              (Env.cons mir2 (Env.cons y (Env.cons X ρ₀))) := by
-          refine pGet_congr (O' := OFig) _ _ _ _ _ _ ?_ ?_
-          · rfl
-          · rfl
-        have hout :
-            (Expr.op (O := OFig) (SimOp.fig8SendStep B)
-              (.pair (pGet (fgSt (.fst (.snd .v2))) (.fst (.fst .v2)))
-                (.some (.pair (.fst (.snd (.fst .v2))) (.fst .v1))))).eval
-              (Env.cons mir2 (Env.cons y (Env.cons X ρ))) =
-            (Expr.op (O := OFig) (SimOp.fig8SendStep B)
-              (.pair (pGet (fgSt (.fst (.snd .v2))) (.fst (.fst .v2)))
-                (.some (.pair (.fst (.snd (.fst .v2))) (.fst .v1))))).eval
-              (Env.cons mir2 (Env.cons y (Env.cons X ρ₀))) :=
-          congrArg ((OFig).eval (SimOp.fig8SendStep B))
-            (congrArg₂ Prod.mk hst_get rfl)
-        refine pair_congr _ _ _ _ _ _ ?_ ?_
-        · refine some_congr _ _ _ _ ?_
-          refine snd_congr _ _ _ _ ?_
-          refine snd_congr _ _ _ _ ?_
-          exact hout
-        · refine pair_congr _ _ _ _ _ _ ?_ ?_
-          · refine pair_congr _ _ _ _ _ _ ?_ ?_
-            · refine pSet_congr (O' := OFig) _ _ _ _ _ _ _ _ ?_ ?_ ?_
-              · rfl
-              · rfl
-              · refine fst_congr _ _ _ _ ?_
-                refine snd_congr _ _ _ _ ?_
-                exact hout
-            · refine mRecordE_congr (O' := OFig) _ _ _ _ _ _ _ _ _ _ ?_ ?_ ?_ ?_
-              · rfl
-              · rfl
-              · refine pair_congr _ _ _ _ _ _ ?_ ?_
-                · refine pair_congr _ _ _ _ _ _ ?_ ?_
-                  · rfl
-                  · refine pair_congr _ _ _ _ _ _ ?_ ?_
-                    · refine pGet_congr (O' := OFig) _ _ _ _ _ _ ?_ ?_
-                      · rfl
-                      · rfl
-                    · refine add_congr _ _ _ _ _ _ ?_ ?_
-                      · refine pGet_congr (O' := OFig) _ _ _ _ _ _ ?_ ?_
-                        · rfl
-                        · rfl
-                      · rfl
-                · refine pair_congr _ _ _ _ _ _ ?_ ?_
-                  · rfl
-                  · refine snd_congr _ _ _ _ ?_
-                    refine snd_congr _ _ _ _ ?_
-                    exact hout
-              · rfl
-          · rfl
-  onCh_eval _ _ ρ Q m₀ m₁ rc ex₀ harg hex := by
-    unfold kemFailSemHook kemFailHookC
-    simp only [Prod.map_id, id_map]
-    rw [comp_eval_bind_ret, bind_ret_pair_fst_snd_eval, expr_pair_eval, harg, hex]
-    dsimp only [id]
-    set X : (Ty.prod (.prod .bool (.prod (lpubPlainTy PQ PQC Pt ℓ)
-          (.prod (lpubPlainTy PQ PQC Pt ℓ) (.opt (.base SimSort.bv256)))))
-        (@kemExtraTy PQ PQC Pt ℓ)).denote :=
-      ((partyEnc Q, m₀, m₁, rc), ex₀)
-    set ρ₀ := Env.cons X Env.nil
-    rw [comp_eval_ite, comp_eval_ite]
-    have hwin :
-        (mWin (fgMir (.fst (.snd (Expr.v0 (O := OFig)))))).eval (Env.cons X ρ) =
-        (mWin (fgMir (.fst (.snd (Expr.v0 (O := OFig)))))).eval (Env.cons X ρ₀) := rfl
-    rw [hwin]
-    split_ifs
-    · rfl
-    · rw [comp_eval_bind, comp_eval_bind]
-      have hsam :
-          (samIfNecFig8C P Dh encPt encT decT lam K toKemCoins
-            (.snd (.snd (.snd (.fst .v0))))).eval (Env.cons X ρ) =
-          (samIfNecFig8C P Dh encPt encT decT lam K toKemCoins
-            (.snd (.snd (.snd (.fst .v0))))).eval (Env.cons X ρ₀) := by
-        rcases rc with _ | c <;> rfl
-      rw [hsam]
-      refine bind_congr fun y => ?_
-      rw [comp_eval_ret, comp_eval_ret]
-      refine congrArg pure ?_
-      have hep :
-          (mEpMgmtE (O' := OFig) (qep + 1) (fgMir (.fst (.snd .v1)))
-            (.fst (.fst .v1)) (.snd .v0)).eval (Env.cons y (Env.cons X ρ)) =
-          (mEpMgmtE (O' := OFig) (qep + 1) (fgMir (.fst (.snd .v1)))
-            (.fst (.fst .v1)) (.snd .v0)).eval (Env.cons y (Env.cons X ρ₀)) := by
-        refine mEpMgmtE_congr (O' := OFig) (qep + 1) _ _ _ _ _ _ _ _ ?_ ?_ ?_
-        · rfl
-        · rfl
-        · rfl
-      rw [expr_caseOpt_eval _ _ _ (Env.cons y (Env.cons X ρ)),
-        expr_caseOpt_eval _ _ _ (Env.cons y (Env.cons X ρ₀)), hep]
-      rcases (mEpMgmtE (O' := OFig) (qep + 1) (fgMir (.fst (.snd .v1)))
-        (.fst (.fst .v1)) (.snd .v0)).eval (Env.cons y (Env.cons X ρ₀)) with _ | mir2
-      · rfl
-      · dsimp only []
-        rw [ite_eval _ _ _ (Env.cons mir2 (Env.cons y (Env.cons X ρ))),
-          ite_eval _ _ _ (Env.cons mir2 (Env.cons y (Env.cons X ρ₀)))]
-        have hsc0 :
-            (mSafeChE .v0 (.fst (.fst (Expr.v2 (O := OFig))))).eval
-              (Env.cons mir2 (Env.cons y (Env.cons X ρ))) =
-            (mSafeChE .v0 (.fst (.fst (Expr.v2 (O := OFig))))).eval
-              (Env.cons mir2 (Env.cons y (Env.cons X ρ₀))) := by
-          refine mSafeChE_congr (O' := OFig) _ _ _ _ _ _ ?_ ?_
-          · rfl
-          · rfl
-        have hsc :
-            (Expr.not (mSafeChE .v0 (.fst (.fst (Expr.v2 (O := OFig)))))).eval
-              (Env.cons mir2 (Env.cons y (Env.cons X ρ))) =
-            (Expr.not (mSafeChE .v0 (.fst (.fst (Expr.v2 (O := OFig)))))).eval
-              (Env.cons mir2 (Env.cons y (Env.cons X ρ₀))) :=
-          congrArg Bool.not hsc0
-        rw [hsc]
-        split_ifs
-        · rfl
-        · have hm2 :
-              (Expr.ite (mB .v0)
-                (.fst (.snd (.snd (.fst (Expr.v2 (O := OFig))))))
-                (.fst (.snd (.fst .v2)))).eval
-                (Env.cons mir2 (Env.cons y (Env.cons X ρ))) =
-              (Expr.ite (mB .v0)
-                (.fst (.snd (.snd (.fst (Expr.v2 (O := OFig))))))
-                (.fst (.snd (.fst .v2)))).eval
-                (Env.cons mir2 (Env.cons y (Env.cons X ρ₀))) := by
-            rw [ite_eval _ _ _ (Env.cons mir2 (Env.cons y (Env.cons X ρ))),
-              ite_eval _ _ _ (Env.cons mir2 (Env.cons y (Env.cons X ρ₀))),
-              show (mB (Expr.v0 (O := OFig))).eval (Env.cons mir2 (Env.cons y (Env.cons X ρ))) =
-                (mB (Expr.v0 (O := OFig))).eval (Env.cons mir2 (Env.cons y (Env.cons X ρ₀)))
-                from rfl]
-            split_ifs <;> rfl
-          have hst_get :
-              (pGet (fgSt (.fst (.snd (Expr.v2 (O := OFig))))) (.fst (.fst .v2))).eval
-                (Env.cons mir2 (Env.cons y (Env.cons X ρ))) =
-              (pGet (fgSt (.fst (.snd (Expr.v2 (O := OFig))))) (.fst (.fst .v2))).eval
-                (Env.cons mir2 (Env.cons y (Env.cons X ρ₀))) := by
-            refine pGet_congr (O' := OFig) _ _ _ _ _ _ ?_ ?_
-            · rfl
-            · rfl
-          have hout :
-              (Expr.op (O := OFig) (SimOp.fig8SendStep B)
-                (.pair (pGet (fgSt (.fst (.snd .v2))) (.fst (.fst .v2)))
-                  (.some (.pair (.ite (mB .v0)
-                    (.fst (.snd (.snd (.fst .v2)))) (.fst (.snd (.fst .v2))))
-                    (.fst .v1))))).eval
-                (Env.cons mir2 (Env.cons y (Env.cons X ρ))) =
-              (Expr.op (O := OFig) (SimOp.fig8SendStep B)
-                (.pair (pGet (fgSt (.fst (.snd .v2))) (.fst (.fst .v2)))
-                  (.some (.pair (.ite (mB .v0)
-                    (.fst (.snd (.snd (.fst .v2)))) (.fst (.snd (.fst .v2))))
-                    (.fst .v1))))).eval
-                (Env.cons mir2 (Env.cons y (Env.cons X ρ₀))) :=
-            congrArg ((OFig).eval (SimOp.fig8SendStep B))
-              (congrArg₂ Prod.mk hst_get (congrArg some (congrArg₂ Prod.mk hm2 rfl)))
-          refine pair_congr _ _ _ _ _ _ ?_ ?_
-          · refine some_congr _ _ _ _ ?_
-            refine snd_congr _ _ _ _ ?_
-            refine snd_congr _ _ _ _ ?_
-            exact hout
-          · refine pair_congr _ _ _ _ _ _ ?_ ?_
-            · refine pair_congr _ _ _ _ _ _ ?_ ?_
-              · refine pSet_congr (O' := OFig) _ _ _ _ _ _ _ _ ?_ ?_ ?_
-                · rfl
-                · rfl
-                · refine fst_congr _ _ _ _ ?_
-                  refine snd_congr _ _ _ _ ?_
-                  exact hout
-              · refine mRecordE_congr (O' := OFig) _ _ _ _ _ _ _ _ _ _ ?_ ?_ ?_ ?_
-                · rfl
-                · rfl
-                · refine pair_congr _ _ _ _ _ _ ?_ ?_
-                  · refine pair_congr _ _ _ _ _ _ ?_ ?_
-                    · rfl
-                    · refine pair_congr _ _ _ _ _ _ ?_ ?_
-                      · refine pGet_congr (O' := OFig) _ _ _ _ _ _ ?_ ?_
-                        · rfl
-                        · rfl
-                      · refine add_congr _ _ _ _ _ _ ?_ ?_
-                        · refine pGet_congr (O' := OFig) _ _ _ _ _ _ ?_ ?_
-                          · rfl
-                          · rfl
-                        · rfl
-                  · refine pair_congr _ _ _ _ _ _ ?_ ?_
-                    · exact hm2
-                    · refine snd_congr _ _ _ _ ?_
-                      refine snd_congr _ _ _ _ ?_
-                      exact hout
-                · rfl
-            · rfl
-  onDl_eval _ _ ρ Q c ex₀ _ harg hex := by
-    unfold kemFailSemHook
-    rw [map_smRrEnc_map_smRrDec]
-    unfold kemFailHookC
-    rw [comp_eval_ret, comp_eval_ret]
-    refine congrArg pure ?_
-    rw [letE_pair_fst_snd_eval, letE_eval _ _ ρ, expr_pair_eval, harg, hex]
-    dsimp only [id]
-    set X : (Ty.prod (.prod .bool (fig8CTy PQ PQC Pt ℓ)) (@kemExtraTy PQ PQC Pt ℓ)).denote :=
-      ((partyEnc Q, c), ex₀)
-    set ρ₀ := Env.cons X Env.nil
-    rw [ite_eval _ _ _ (Env.cons X ρ), ite_eval _ _ _ (Env.cons X ρ₀)]
-    have hwin :
-        (mWin (fgMir (.fst (.snd (Expr.v0 (O := OFig)))))).eval (Env.cons X ρ) =
-        (mWin (fgMir (.fst (.snd (Expr.v0 (O := OFig)))))).eval (Env.cons X ρ₀) := rfl
-    rw [hwin]
-    split_ifs
-    · rfl
-    · have hinT :
-          (fgInTransitE P Dh encPt encT decT lam K toKemCoins L
-            (fgMir (.fst (.snd .v0))) (otherE (.fst (.fst .v0))) (.snd (.fst .v0))).eval
-            (Env.cons X ρ) =
-          (fgInTransitE P Dh encPt encT decT lam K toKemCoins L
-            (fgMir (.fst (.snd .v0))) (otherE (.fst (.fst .v0))) (.snd (.fst .v0))).eval
-            (Env.cons X ρ₀) := by
-        refine fgInTransitE_congr P Dh encPt encT decT lam K toKemCoins L _ _ _ _ _ _ _ _ ?_ ?_ ?_
-        · rfl
-        · rfl
-        · rfl
-      rw [expr_caseOpt_eval _ _ _ (Env.cons X ρ), expr_caseOpt_eval _ _ _ (Env.cons X ρ₀), hinT]
-      rcases (fgInTransitE P Dh encPt encT decT lam K toKemCoins L
-        (fgMir (.fst (.snd .v0))) (otherE (.fst (.fst .v0))) (.snd (.fst .v0))).eval
-        (Env.cons X ρ₀) with _ | rec1
-      · rfl
-      · dsimp only []
-        rw [expr_caseOpt_eval _ _ _ (Env.cons rec1 (Env.cons X ρ)),
-          expr_caseOpt_eval _ _ _ (Env.cons rec1 (Env.cons X ρ₀))]
-        have hst_get :
-            (pGet (fgSt (.fst (.snd (Expr.v1 (O := OFig))))) (.fst (.fst .v1))).eval
-              (Env.cons rec1 (Env.cons X ρ)) =
-            (pGet (fgSt (.fst (.snd (Expr.v1 (O := OFig))))) (.fst (.fst .v1))).eval
-              (Env.cons rec1 (Env.cons X ρ₀)) := by
-          refine pGet_congr (O' := OFig) _ _ _ _ _ _ ?_ ?_
-          · rfl
-          · rfl
-        have hrec :
-            (Expr.op (O := OFig) (SimOp.fig8Receive B)
-              (.pair (pGet (fgSt (.fst (.snd .v1))) (.fst (.fst .v1))) (.snd (.fst .v1)))).eval
-              (Env.cons rec1 (Env.cons X ρ)) =
-            (Expr.op (O := OFig) (SimOp.fig8Receive B)
-              (.pair (pGet (fgSt (.fst (.snd .v1))) (.fst (.fst .v1))) (.snd (.fst .v1)))).eval
-              (Env.cons rec1 (Env.cons X ρ₀)) :=
-          congrArg ((OFig).eval (SimOp.fig8Receive B)) (congrArg₂ Prod.mk hst_get rfl)
-        rw [hrec]
-        rcases (Expr.op (O := OFig) (SimOp.fig8Receive B)
-          (.pair (pGet (fgSt (.fst (.snd .v1))) (.fst (.fst .v1))) (.snd (.fst .v1)))).eval
-          (Env.cons rec1 (Env.cons X ρ₀)) with _ | out2
-        · rfl
-        · dsimp only []
-          simp only [expr_pair_eval, expr_some_eval, inr_eval]
-          refine congrArg₂ Prod.mk
-            (congrArg some (congrArg Sum.inr (congrArg₂ Prod.mk rfl (congrArg₂ Prod.mk rfl ?_))))
-            (congrArg₂ Prod.mk (congrArg₂ Prod.mk ?_ ?_) rfl)
-          · have hch :
-                (mChallContainsE (O' := OFig) L (fgMir (.fst (.snd .v2))) (.fst .v1)).eval
-                  (Env.cons out2 (Env.cons rec1 (Env.cons X ρ))) =
-                (mChallContainsE (O' := OFig) L (fgMir (.fst (.snd .v2))) (.fst .v1)).eval
-                  (Env.cons out2 (Env.cons rec1 (Env.cons X ρ₀))) := by
-              refine mChallContainsE_congr (O' := OFig) L _ _ _ _ _ _ ?_ ?_
-              · rfl
-              · rfl
-            rw [ite_eval _ _ _ (Env.cons out2 (Env.cons rec1 (Env.cons X ρ))),
-              ite_eval _ _ _ (Env.cons out2 (Env.cons rec1 (Env.cons X ρ₀))), hch]
-            rfl
-          · refine pSet_congr (O' := OFig) _ _ _ _ _ _ _ _ ?_ ?_ ?_
-            · rfl
-            · rfl
-            · rfl
-          · refine mAcceptE_congr (O' := OFig) L _ _ _ _ _ _ _ _ ?_ ?_ ?_
-            · rfl
-            · rfl
-            · rfl
-  onIj_eval _ _ ρ Q c ex₀ _ harg hex := by
-    unfold kemFailSemHook
-    rw [map_smRrEnc_map_smRrDec]
-    unfold kemFailHookC
-    rw [comp_eval_ret, comp_eval_ret]
-    refine congrArg pure ?_
-    rw [letE_pair_fst_snd_eval, letE_eval _ _ ρ, expr_pair_eval, harg, hex]
-    dsimp only [id]
-    set X : (Ty.prod (.prod .bool (fig8CTy PQ PQC Pt ℓ)) (@kemExtraTy PQ PQC Pt ℓ)).denote :=
-      ((partyEnc Q, c), ex₀)
-    set ρ₀ := Env.cons X Env.nil
-    have hinT :
-        (fgInTransitE P Dh encPt encT decT lam K toKemCoins L
-          (fgMir (.fst (.snd .v0))) (otherE (.fst (.fst .v0))) (.snd (.fst .v0))).eval
-          (Env.cons X ρ) =
-        (fgInTransitE P Dh encPt encT decT lam K toKemCoins L
-          (fgMir (.fst (.snd .v0))) (otherE (.fst (.fst .v0))) (.snd (.fst .v0))).eval
-          (Env.cons X ρ₀) := by
-      refine fgInTransitE_congr P Dh encPt encT decT lam K toKemCoins L _ _ _ _ _ _ _ _ ?_ ?_ ?_
-      · rfl
-      · rfl
-      · rfl
-    have hsi :
-        (mSafeInjE (fgMir (.fst (.snd (Expr.v0 (O := OFig)))))).eval (Env.cons X ρ) =
-        (mSafeInjE (fgMir (.fst (.snd (Expr.v0 (O := OFig)))))).eval (Env.cons X ρ₀) := by
-      refine mSafeInjE_congr (O' := OFig) _ _ _ _ ?_
-      rfl
-    have href :
-        (orE (mWin (fgMir (.fst (.snd (Expr.v0 (O := OFig))))))
-          (orE (isSomeE (fgInTransitE P Dh encPt encT decT lam K toKemCoins L
-              (fgMir (.fst (.snd .v0))) (otherE (.fst (.fst .v0))) (.snd (.fst .v0))))
-            (.not (mSafeInjE (fgMir (.fst (.snd .v0))))))).eval (Env.cons X ρ) =
-        (orE (mWin (fgMir (.fst (.snd (Expr.v0 (O := OFig))))))
-          (orE (isSomeE (fgInTransitE P Dh encPt encT decT lam K toKemCoins L
-              (fgMir (.fst (.snd .v0))) (otherE (.fst (.fst .v0))) (.snd (.fst .v0))))
-            (.not (mSafeInjE (fgMir (.fst (.snd .v0))))))).eval (Env.cons X ρ₀) := by
-      simp only [orE_eval, isSomeE_eval, Expr.eval, hinT, hsi]
-      rfl
-    rw [ite_eval _ _ _ (Env.cons X ρ), ite_eval _ _ _ (Env.cons X ρ₀), href]
-    split_ifs
-    · rfl
-    · rw [expr_caseOpt_eval _ _ _ (Env.cons X ρ), expr_caseOpt_eval _ _ _ (Env.cons X ρ₀)]
-      have hst_get :
-          (pGet (fgSt (.fst (.snd (Expr.v0 (O := OFig))))) (.fst (.fst .v0))).eval
-            (Env.cons X ρ) =
-          (pGet (fgSt (.fst (.snd (Expr.v0 (O := OFig))))) (.fst (.fst .v0))).eval
-            (Env.cons X ρ₀) := by
-        refine pGet_congr (O' := OFig) _ _ _ _ _ _ ?_ ?_
-        · rfl
-        · rfl
-      have hrec :
-          (Expr.op (O := OFig) (SimOp.fig8Receive B)
-            (.pair (pGet (fgSt (.fst (.snd .v0))) (.fst (.fst .v0))) (.snd (.fst .v0)))).eval
-            (Env.cons X ρ) =
-          (Expr.op (O := OFig) (SimOp.fig8Receive B)
-            (.pair (pGet (fgSt (.fst (.snd .v0))) (.fst (.fst .v0))) (.snd (.fst .v0)))).eval
-            (Env.cons X ρ₀) :=
-        congrArg ((OFig).eval (SimOp.fig8Receive B)) (congrArg₂ Prod.mk hst_get rfl)
-      rw [hrec]
-      rcases (Expr.op (O := OFig) (SimOp.fig8Receive B)
-        (.pair (pGet (fgSt (.fst (.snd .v0))) (.fst (.fst .v0))) (.snd (.fst .v0)))).eval
-        (Env.cons X ρ₀) with _ | out1
-      · rfl
-      · dsimp only []
-        rw [ite_eval _ _ _ (Env.cons out1 (Env.cons X ρ)),
-          ite_eval _ _ _ (Env.cons out1 (Env.cons X ρ₀))]
-        have hlt :
-            (Expr.lt (.nat (qep + 2)) (.fst (.snd (Expr.v0 (O := OFig))))).eval
-              (Env.cons out1 (Env.cons X ρ)) =
-            (Expr.lt (.nat (qep + 2)) (.fst (.snd (Expr.v0 (O := OFig))))).eval
-              (Env.cons out1 (Env.cons X ρ₀)) := rfl
-        rw [hlt]
-        split_ifs
-        · rfl
-        · have htriv :
-              (mTrivialE (O' := OFig) L (fgMir (.fst (.snd .v1)))
-                (.pair (otherE (.fst (.fst .v1)))
-                  (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))).eval
-                (Env.cons out1 (Env.cons X ρ)) =
-              (mTrivialE (O' := OFig) L (fgMir (.fst (.snd .v1)))
-                (.pair (otherE (.fst (.fst .v1)))
-                  (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))).eval
-                (Env.cons out1 (Env.cons X ρ₀)) := by
-            refine mTrivialE_congr (O' := OFig) L _ _ _ _ _ _ ?_ ?_
-            · rfl
-            · rfl
-          rw [ite_eval _ _ _ (Env.cons out1 (Env.cons X ρ)),
-            ite_eval _ _ _ (Env.cons out1 (Env.cons X ρ₀)), htriv]
-          split_ifs
-          · simp only [expr_pair_eval, expr_some_eval, inr_eval]
-            refine congrArg₂ Prod.mk rfl (congrArg₂ Prod.mk (congrArg₂ Prod.mk ?_ ?_) rfl)
-            · refine pSet_congr (O' := OFig) _ _ _ _ _ _ _ _ ?_ ?_ ?_
-              · rfl
-              · rfl
-              · rfl
-            · refine mAcceptE_congr (O' := OFig) L _ _ _ _ _ _ _ _ ?_ ?_ ?_
-              · rfl
-              · rfl
-              · rfl
-          · refine pair_congr _ _ _ _ _ _ ?_ ?_
-            · rfl
-            · refine pair_congr _ _ _ _ _ _ ?_ ?_
-              · refine pair_congr _ _ _ _ _ _ ?_ ?_
-                · rfl
-                · refine mSetWin_congr (O' := OFig) _ _ _ _ _ _ ?_ ?_
-                  · rfl
-                  · rfl
-              · rfl
-  onCr_eval _ _ ρ Q ex₀ _ hq hex := by
-    unfold kemFailSemHook kemFailHookC
-    simp only [Prod.map_id, id_map]
-    rw [comp_eval_ret, comp_eval_ret]
-    refine congrArg pure ?_
-    rw [letE_pair_fst_snd_eval, letE_eval _ _ ρ, expr_pair_eval, hq, hex]
-    dsimp only [id]
-    set X : (Ty.prod .bool (@kemExtraTy PQ PQC Pt ℓ)).denote := (partyEnc Q, ex₀)
-    set ρ₀ := Env.cons X Env.nil
-    have hca :
-        (mCorrAllowedE (O' := OFig) L (fgMir (.fst (.snd .v0))) (.fst .v0)).eval
-          (Env.cons X ρ) =
-        (mCorrAllowedE (O' := OFig) L (fgMir (.fst (.snd .v0))) (.fst .v0)).eval
-          (Env.cons X ρ₀) := by
-      refine mCorrAllowedE_congr (O' := OFig) L _ _ _ _ _ _ ?_ ?_
-      · rfl
-      · rfl
-    have href :
-        (orE (mWin (fgMir (.fst (.snd (Expr.v0 (O := OFig))))))
-          (.not (mCorrAllowedE L (fgMir (.fst (.snd .v0))) (.fst .v0)))).eval
-          (Env.cons X ρ) =
-        (orE (mWin (fgMir (.fst (.snd (Expr.v0 (O := OFig))))))
-          (.not (mCorrAllowedE L (fgMir (.fst (.snd .v0))) (.fst .v0)))).eval
-          (Env.cons X ρ₀) := by
-      simp only [orE_eval, Expr.eval, hca]
-      rfl
-    rw [ite_eval _ _ _ (Env.cons X ρ), ite_eval _ _ _ (Env.cons X ρ₀), href]
-    split_ifs
-    · rfl
-    · refine pair_congr _ _ _ _ _ _ ?_ ?_
-      · refine some_congr _ _ _ _ ?_
-        refine pGet_congr (O' := OFig) _ _ _ _ _ _ ?_ ?_
-        · rfl
-        · rfl
-      · refine pair_congr _ _ _ _ _ _ ?_ ?_
-        · refine pair_congr _ _ _ _ _ _ ?_ ?_
-          · rfl
-          · refine mAfterCorrE_congr (O' := OFig) L _ _ _ _ _ _ ?_ ?_
-            · rfl
-            · rfl
-        · rfl
+    simp only [Prod.map_id, id_map, comp_eval_ret]; refine congrArg pure ?_
+    rw [letE_triple_eval, letE_eval _ _ ρ,
+      show (q.pair (rq.pair ex)).eval ρ = (partyEnc Q, rq.eval ρ, exVal) by simp [Expr.eval, hq, hex]]
+    refine expr_eval_tail_irrel _ _ ?_ ?_ _ _ _ <;> rfl
+  onTr_eval arg ex ρ Q m rc exVal harg hex :=
+    kemFailHook_onTr_eval P Dh encPt encT decT lam K toKemCoins L qep B arg ex ρ Q m rc exVal harg hex
+  onCh_eval arg ex ρ Q m₀ m₁ rc exVal harg hex :=
+    kemFailHook_onCh_eval P Dh encPt encT decT lam K toKemCoins L qep B arg ex ρ Q m₀ m₁ rc exVal harg hex
+  onDl_eval arg ex ρ Q c exVal _ harg hex := by
+    unfold kemFailSemHook; rw [map_smRrEnc_map_smRrDec]; unfold kemFailHookC
+    rw [comp_eval_ret, comp_eval_ret]; refine congrArg pure ?_
+    rw [letE_pair_fst_snd_eval, letE_eval _ _ ρ,
+      show (arg.pair ex).eval ρ = ((partyEnc Q, c), exVal) by simp [Expr.eval, harg, hex]]
+    refine expr_eval_tail_irrel _ _ ?_ ?_ _ _ _ <;> rfl
+  onIj_eval arg ex ρ Q c exVal _ harg hex := by
+    unfold kemFailSemHook; rw [map_smRrEnc_map_smRrDec]; unfold kemFailHookC
+    rw [comp_eval_ret, comp_eval_ret]; refine congrArg pure ?_
+    rw [letE_pair_fst_snd_eval, letE_eval _ _ ρ,
+      show (arg.pair ex).eval ρ = ((partyEnc Q, c), exVal) by simp [Expr.eval, harg, hex]]
+    refine expr_eval_tail_irrel _ _ ?_ ?_ _ _ _ <;> rfl
+  onCr_eval q ex ρ Q exVal _ hq hex :=
+    kemFailHook_onCr_eval P Dh encPt encT decT lam K toKemCoins L qep B q ex ρ Q exVal hq hex
   onProbe_eval _ _ _ _ _ _ _ _ hex := by
     simp [kemFailHookC, kemFailSemHook, Comp.eval, hex]
-  onDeliverPost_eval _ j? _ _ ρ Q rr ex₀ hq hres hex := by
+  onDeliverPost_eval q j? res ex ρ Q rr exVal hq hres hex := by
     unfold kemFailSemHook kemFailHookC
-    simp only [id_map]
-    rw [comp_eval_ret, comp_eval_ret]
-    refine congrArg pure ?_
+    simp only [id_map, comp_eval_ret]; refine congrArg pure ?_
     rw [letE_quad_eval, letE_eval _ _ ρ,
-      expr_pair_eval, expr_pair_eval, expr_pair_eval, hq, hres, hex]
-    dsimp only [id]
-    rcases rr with _ | (_ | rd)
-    · rfl
-    · rfl
-    · rcases j?.eval ρ with _ | j
-      · rfl
-      · refine congrArg₂ Prod.mk rfl (congrArg₂ Prod.mk ?_ rfl)
-        exact congrArg ((OFig).eval SimOp.stepKemFailDeliver) rfl
-  onDeliverPost_congr _ j? res _ ρ₁ ρ₂ hq hj hres hex := by
+      show (q.pair (j?.pair (res.pair ex))).eval ρ = (partyEnc Q, j?.eval ρ, rr.map SM.smRrEnc, exVal) by
+        simp [Expr.eval, hq, hres, hex]]
+    refine expr_eval_tail_irrel _ _ ?_ ?_ _ _ _ <;> rfl
+  onDeliverPost_congr qB j? res ex ρ₁ ρ₂ hq hj hres hex := by
     unfold kemFailHookC
-    rw [comp_eval_ret, comp_eval_ret]
-    refine congrArg pure ?_
+    rw [comp_eval_ret, comp_eval_ret]; refine congrArg pure ?_
     rw [letE_eval _ _ ρ₁, letE_eval _ _ ρ₂,
-      expr_pair_eval, expr_pair_eval, expr_pair_eval,
-      expr_pair_eval, expr_pair_eval, expr_pair_eval, hq, hj, hres, hex]
-    rcases res.eval ρ₂ with _ | (_ | rd)
-    · rfl
-    · rfl
-    · rcases j?.eval ρ₂ with _ | j
-      · rfl
-      · refine congrArg₂ Prod.mk rfl (congrArg₂ Prod.mk ?_ rfl)
-        exact congrArg ((OFig).eval SimOp.stepKemFailDeliver) rfl
+      show (qB.pair (j?.pair (res.pair ex))).eval ρ₁ = (qB.pair (j?.pair (res.pair ex))).eval ρ₂ by
+        simp [Expr.eval, hq, hj, hres, hex]]
+    refine expr_eval_tail_irrel _ _ ?_ ?_ _ _ _ <;> rfl
 
 theorem kemFailSemHookInv (L qep B : ℕ) :
     SemHookInv (PQC := PQC) (Pt := Pt) (ℓ := ℓ)

@@ -27,7 +27,7 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon.Testing.BvReflectionBench
+namespace AtomSep.Testing.BvReflectionBench
 
 open ProofLib.BV.CertCheck
 open ProofLib.BV.BitSliceCert
@@ -186,35 +186,35 @@ theorem real_simd_bsl_parametric {w : Nat} (vd vn vm : BitVec w) :
 /-! ## 6. Strict Axiom-Cone Regression Guards (Zero `ofReduceBool` / `sorryAx`) -/
 
 /--
-info: 'Carbon.Testing.BvReflectionBench.bench_farkas_200' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'AtomSep.Testing.BvReflectionBench.bench_farkas_200' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms bench_farkas_200
 
 /--
-info: 'Carbon.Testing.BvReflectionBench.bench_modlin_200' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'AtomSep.Testing.BvReflectionBench.bench_modlin_200' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms bench_modlin_200
 
 /--
-info: 'Carbon.Testing.BvReflectionBench.bench_kb_200' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'AtomSep.Testing.BvReflectionBench.bench_kb_200' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms bench_kb_200
 
 /--
-info: 'Carbon.Testing.BvReflectionBench.real_orr_add_aligned' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'AtomSep.Testing.BvReflectionBench.real_orr_add_aligned' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms real_orr_add_aligned
 
 /--
-info: 'Carbon.Testing.BvReflectionBench.real_simd_bsl_parametric' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'AtomSep.Testing.BvReflectionBench.real_simd_bsl_parametric' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms real_simd_bsl_parametric
 
-end Carbon.Testing.BvReflectionBench
+end AtomSep.Testing.BvReflectionBench
 
 end

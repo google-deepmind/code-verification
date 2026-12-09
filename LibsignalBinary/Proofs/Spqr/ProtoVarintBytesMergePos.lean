@@ -41,13 +41,13 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoVarintBytesMergePos
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   sepConj_mono_left sepConj_mono_right sepExists_intro
   pure_sepConj_intro_left ptsTo_append ptsTo_uninit_of_full bupd_frame_l bupd_frame_r
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost freePhysRefund)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
@@ -185,7 +185,7 @@ theorem reserve_empty_tail_eq (block : BitVec 64 → Nat → SepProp)
   by_cases hc0 : oldCap = 0
   · simp [hc0]
   · simp only [hc0, ↓reduceIte, Nat.sub_zero]
-    rw [Carbon.ptsTo_nil oldPtr .full]; apply Entails.antisymm <;> sep_perm
+    rw [AtomSep.ptsTo_nil oldPtr .full]; apply Entails.antisymm <;> sep_perm
 
 theorem pack_copied_vec (block : BitVec 64 → Nat → SepProp)
     (vecPtr dstPtr len : BitVec 64) (dstCap : Nat) (rest : List (BitVec 8))
@@ -335,11 +335,11 @@ private theorem bytes_merge_copy_out_at_230 {onExit : ProcessOutcome → Prop}
       (by dsimp [ptsToU64]; sep_frame; exact Entails.rfl) ?_
     have hcs_fields := hs_drop.2.2; cases hcs_fields
     unfold BytesMergeOkPost; sym_stack_free; sym_ret
-    refine Entails.trans ?_ (Carbon.bupd_intro _)
+    refine Entails.trans ?_ (AtomSep.bupd_intro _)
     refine Entails.trans ?_ (sepExists_intro _ (paCur + freeRefund len.toNat))
     refine Entails.trans ?_ (sepExists_intro _ saCur)
     refine pure_sepConj_intro_left ⟨trivial, hpa_ok, hsa_ok⟩ ?_
-    refine Entails.trans (Carbon.sepConj_elim_right _ _) ?_
+    refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
     refine Entails.trans (show _ ⊢
         (ptsTo vecPtr .full (leBytes64 (BitVec.ofNat 64 dstCap)) ∗
           ptsTo (vecPtr + 8#64) .full (leBytes64 dstPtr) ∗

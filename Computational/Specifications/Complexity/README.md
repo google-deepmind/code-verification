@@ -1,240 +1,208 @@
-# Word-RAM Complexity Model & Concrete-Security Guide
+# Word-RAM Complexity Model and Concrete-Security Guide
 
-This guide explains the native Word-RAM adversary model used by all promoted computational security
-headlines ([`Pqxdh/Security/HeadlineClean.lean`](../Pqxdh/Security/HeadlineClean.lean),
-[`Session/HeadlineClean.lean`](../Session/HeadlineClean.lean),
-[`Composition/HeadlineClean.lean`](../Composition/HeadlineClean.lean),
-[`LibsignalCli/HeadlineClean.lean`](../LibsignalCli/HeadlineClean.lean), and
-[`LibsignalCli/ConcreteProfiles.lean`](../LibsignalCli/ConcreteProfiles.lean)), documents every
-machine side-condition and overhead formula on `HEAD`, and explains how the reduction-free `InSec*`
-theorems instantiate into concrete `(t, ε) → (t', ε')` bounds and attack-based refutations.
+This document describes the native Word-RAM adversary model used by the computational security
+theorems ([`Pqxdh/Security/ReadableHeadline.lean`](../Pqxdh/Security/ReadableHeadline.lean),
+[`Session/ReadableHeadline.lean`](../Session/ReadableHeadline.lean),
+[`Composition/ReadableHeadline.lean`](../Composition/ReadableHeadline.lean),
+[`LibsignalCli/ReadableHeadlines.lean`](../LibsignalCli/ReadableHeadlines.lean), and
+[`LibsignalCli/ConcreteBenchmark.lean`](../LibsignalCli/ConcreteBenchmark.lean)), explains its
+side-conditions and reduction-overhead formulas, and evaluates the resulting Curve25519 numerical
+regimes.
 
 ---
 
 ## 1. The Native Word-RAM Machine Model
 
-The concrete machine model lives in four files under [`MainSecurity/`](../MainSecurity/):
+The machine model lives in four files under [`MainSecurity/`](../MainSecurity/):
 
 - **[`OracleWordRAM.lean`](../MainSecurity/OracleWordRAM.lean):** A unit-cost Word-RAM with `w`-bit
-  words (`Fits w v := v < 2 ^ w`), a finite register file `Fin r`, indirect memory `Nat → Nat`,
-  standard arithmetic/bitwise ops (`RAMBinOp`), `load`/`store`, jumps/branches (`RAMCond`), uniform
-  sampling `rand` (calling `unifSpec`), oracle invocation `query` (calling `spec`), and `halt`.
-  Arithmetic overflow, out-of-word addressing, or undecodable queries fault immediately (`ramStep`).
-  Promoted headlines always fix the macro table to empty (`RAMMacros.none`), so every `macro`
-  instruction faults — no hidden oracles or custom operations exist.
+  words (`v < 2 ^ w`), a finite register file, indirect memory `Nat → Nat`, standard arithmetic and
+  bitwise instructions, loads/stores, jumps/branches, uniform coin sampling (`rand` via `unifSpec`),
+  oracle invocation (`query`), and `halt`. Arithmetic overflow, out-of-word addressing, or
+  undecodable queries fault immediately. All headline theorems instantiate an empty macro table
+  (`RAMMacros.none`), so every `macro` instruction faults and no hidden operations exist.
 - **[`BitCodec.lean`](../MainSecurity/BitCodec.lean):** Self-delimiting boundary bit codecs
-  (`BitCodec`, `LawfulBitCodec`) with `14` canonical instances (`Unit`, `Bool`, `Nat`, `Fin`,
-  `BitVec`, `UInt8`, `Option`, `Prod`, `Sum`, `List`, `List.Vector`, and query–answer sigma types).
-  Values crossing the oracle or halt boundary are packed little-endian into `w`-bit words
-  (`packBits` / `unpackWords`), charging `wordsFor w len = (len + w - 1) / w` time units for I/O.
-- **[`RAMCore.lean`](../MainSecurity/RAMCore.lean):** Shared time-scaling constants (`ramTimeK`,
-  `ramQueryIOK`, `ramTime0`, `ramTime`), `RAMWordWindow`, `ramWireMax`, and `RAMWidthOK`.
+  (`BitCodec`, `LawfulBitCodec`) with canonical instances for base types, vectors, lists, products,
+  sums, and query–answer sigma types. Values crossing the oracle or halt boundary are packed
+  little-endian into `w`-bit words, charging `wordsFor w len = (len + w - 1) / w` time units for I/O.
+- **[`RAMCore.lean`](../MainSecurity/RAMCore.lean):** Time-scaling constants (`ramTimeK = 2^16`,
+  `ramQueryIOK = 1024`, `ramTime0 = 1024`), `RAMWordWindow`, `ramWireMax`, and `RAMWidthOK`.
 - **[`RAMAdversaryNative.lean`](../MainSecurity/RAMAdversaryNative.lean):** Step-inductive resource
-  enforcement (`ramStepWithin`, `ramQueryPreOK`, `ramRunHaltsAt`, `RAMPhaseHaltsStepAt`), per-query
-  answer-bounded equivalence (`ShortAnsAt`, `eqOnAnsAt`), and the adversary membership predicates
-  (`GameAdvRAMWithinAt`, `GameAdvRAMWithinAns`, `GameAdvRAMWithin`, `TargetRAMWithin`,
-  `TargetRAMWithin2`).
+  enforcement, per-query answer-bit bounds (`ShortAnsAt`), and the adversary-class predicates
+  (`GameAdvRAMWithinAt` for protocol games; `TargetRAMWithin` and `TargetRAMWithin2` for one-stage
+  and two-stage primitive assumptions).
 
-### Exact Meaning of Every Machine Parameter `(w, n, T_A, D_A, q, nAns)`
+### Machine Parameters `(w, n, T_A, D_A, q, nAns)`
 
-| Parameter | Formal Definition | Meaning |
+| Parameter | Formalization | Meaning |
 |---|---|---|
-| `w` | `RAMWordWindow w` (`64 ≤ w ≤ 192`) | Abstract word width in bits. Every register value, address, and buffer length must satisfy `Fits w v` (`v < 2 ^ w`). |
-| `n` | `AllQueriesFit n` + `ramCanonQueriesAt` | Wire-bit cap on every emitted game query (both abstractly and in the raw `.query` memory buffer). Target assumption classes (`TargetRAMWithin`, `TargetRAMWithin2`) omit `AllQueriesFit` so reductions can chain oracle outputs without an artificial cap. |
-| `T_A` | `ramStepWithin` / `ramRunHaltsAt` (`c.time ≤ T_A`) | Cumulative time budget: `1` unit per instruction plus `wordsFor w len` per word of oracle query, oracle answer, or halt output I/O, checked before and after every step. |
-| `D_A` | `ramProgramBits p + \|encode dOut\| ≤ D_A` | Self-delimiting binary description length of the program `p` (4-bit opcodes + self-delimiting registers, jump targets, and literals via `natFieldBits`) plus default output `dOut`. Any hardcoded table of `N` entries of `v` bits costs at least `N · v` bits. |
-| `q` | `ramQueryPreOK` (`c.queries ≤ q`) | Cap on non-coin oracle queries (`spec`). Coin draws (`unifSpec` via `rand`) are still charged to `T_A`. |
-| `nAns` / `ansBudget` | `ShortAnsAt spec ansBudget q a`, `eqOnAnsAt` | Per-query answer-bit allowance: `\|encode ⟨q, a⟩\| ≤ \|encode q\| + ansBudget q`. Halting and semantic equivalence (`evalOracleRAM` = abstract `OracleComp`) are required along every branch whose oracle answers satisfy `ShortAnsAt`. |
+| `w` | `RAMWordWindow w` (`64 ≤ w ≤ 192`) | Abstract word width in bits. Every register value, address, and buffer length must fit in `w` bits. |
+| `n` | `AllQueriesFit n` + canonical wire buffer check | Wire-bit cap on every emitted game query. Primitive target classes (`TargetRAMWithin`, `TargetRAMWithin2`) omit this cap so reductions can chain oracle outputs freely. |
+| `T_A` | `c.time ≤ T_A` checked before and after each step | Cumulative time budget: `1` unit per instruction plus `wordsFor w len` per word of query, answer, or halt I/O. |
+| `D_A` | `ramProgramBits p + \|encode dOut\| ≤ D_A` | Self-delimiting binary description length of program `p` (4-bit opcodes plus self-delimiting registers, jump targets, and literals) plus default output `dOut`. Hardcoding `N` entries of `v` bits costs at least `N · v` bits. |
+| `q` | `c.queries ≤ q` | Cap on non-coin oracle queries (`spec`). Coin draws (`rand`) are still charged to `T_A`. |
+| `nAns` / `ansBudget` | `ShortAnsAt` / `eqOnAnsAt` | Per-query answer-bit allowance (`\|encode ⟨q, a⟩\| ≤ \|encode q\| + ansBudget q`). Halting and semantic agreement with the abstract `OracleComp` are required along every branch whose answers satisfy this bound. |
 
-### Memory Model & Address-Bank Partitioning
+### Memory Model and Address-Bank Partitioning
 
-Memory is an unbounded `Nat → Nat` map whose accessed addresses must fit `w` bits (`Fits w a`) and
-stay within an explicit bank ceiling `addrBound` in `GameAdvRAMWithinAt`:
+Memory is a `Nat → Nat` map whose accessed addresses must fit in `w` bits and stay below an explicit
+bank ceiling in protocol games, reserving disjoint scratch banks for multi-hop reductions:
 
-- **Lowest bank (`< 2 ^ (w - 4)`, 1/16th of the `w`-bit space):** `GameAdvRAMWithinAns` /
-  `GameAdvRAMWithin` — used by Lemma 1 (`PqxdhKeyIndSecureAt`, `PqxdhAuth1KeySecureAt`) and
-  the Main CLI theorem (`CliRunnerSecure`). Leaves `15` disjoint `2 ^ (w - 4)`-word
-  banks for multi-hop reductions.
-- **Lower 2 banks (`< 2 * 2 ^ (w - 4)`, 1/8th of the `w`-bit space):** used by Lemma 3
-  (`ModelSecureAt`, [`Composition/HeadlineClean.lean`](../Composition/HeadlineClean.lean)).
-- **Lower 4 banks (`< 4 * 2 ^ (w - 4)`, 1/4th of the `w`-bit space):** used by Lemma 2
-  (`SessionSecureAt`, [`Session/HeadlineClean.lean`](../Session/HeadlineClean.lean))
-  and intermediate `KeyIndMPrimRAMWithin`
-  ([`Composition/AbstractInSec.lean`](../Composition/AbstractInSec.lean)).
-- **Unrestricted `w`-bit space (`fun _ => True`):** target assumption classes `TargetRAMWithin` /
-  `TargetRAMWithin2`.
+- **Single bank (`< 2^(w - 4)`, 1/16 of address space):** Lemma 1 (`PqxdhKeyIndReadable`,
+  `PqxdhAuthReadable`) and the binary CLI theorems (`CliSecureStandardModel`,
+  `CliSecureRandomOracleHkdf`, benchmarks).
+- **Double bank (`< 2 · 2^(w - 4)`, 1/8 of address space):** Lemma 3 (`ModelSecureStandardModelReadable`,
+  `ModelSecureRandomOracleReadable`).
+- **Quad bank (`< 4 · 2^(w - 4)`, 1/4 of address space):** Lemma 2 (`SessionSecureReadable`) and
+  the intermediate handshake class `KeyIndMPrimRAMWithin`.
+- **Unrestricted `w`-bit memory:** All primitive target assumption classes (`TargetRAMWithin`,
+  `TargetRAMWithin2`).
 
 ---
 
-## 2. Word-RAM Side-Conditions Explained
+## 2. Side-Conditions
 
-1. **Word-width window `RAMWordWindow w` (`64 ≤ w ≤ 192`, [`RAMCore.lean:81`](../MainSecurity/RAMCore.lean)):**
-   - *Lower bound (`64 ≤ w`):* guarantees `2 ^ (w - 2) ≥ 2 ^ 62 > 2 ^ 32`, so every 32-bit setup
-     index (`SetupFits32`) and Double Ratchet / SPQR counter (`2 * (q + 1) + 25002 < 2 ^ 32`) fits
-     cleanly in a single word.
-   - *Upper bound (`w ≤ 192`):* keeps bit-trie and constant-materialization code sizes inside
-     compiled reduction description budgets.
-   - *Model parameter, not hardware:* `w` parameterizes the abstract Word-RAM cost model (not
-     ARM64's 64-bit register width); a wider-word RAM simulates any narrower-word RAM cleanly.
+1. **Word-width window (`64 ≤ w ≤ 192`, [`RAMCore.lean`](../MainSecurity/RAMCore.lean)):**
+   - `64 ≤ w` ensures `2^(w - 2) ≥ 2^62 > 2^32`, so all 32-bit setup indices and ratchet counters
+     fit in a single word.
+   - `w ≤ 192` keeps compiled bit-trie and constant-materialization code sizes inside reduction
+     advice budgets.
+   - `w` is a parameter of the abstract Word-RAM cost model (not ARM64's register width); a wider
+     Word-RAM simulates any narrower Word-RAM cleanly.
 
-2. **Wire bounds (`ramWireMin`, `authWireMin`, `ramWireMax`):**
-   - `ramWireMin = sessionWireMin = modelWireMin = cliWireMin = 2 ^ 16` (`65,536` bits = `8 KiB`):
-     minimum query wire cap covering fixed-size primitive challenges and honest PQXDH wire messages.
-   - `authWireMin = 2 ^ 19` (`524,288` bits = `64 KiB`): required by Lemma 1b
-     (`PqxdhAuth1KeySecureAt`) because `Auth` first-message responses carry `PreKeyMsg` blobs up
-     to `authMaxWireLen = 8,192` bytes.
-   - `ramWireMax = 2 ^ 20` (`1,048,576` bits = `128 KiB`, [`RAMCore.lean:91`](../MainSecurity/RAMCore.lean)):
-     imposed on **Lemma 1** and **Clause 2 only** of Lemma 3 and the Main CLI theorem (where the
-     PQXDH ROM reduction is invoked). **Lemma 2** and **Clause 1** of Lemma 3 and the Main CLI
-     theorem carry **no** `n ≤ ramWireMax` cap.
+2. **Wire-bit bounds (`ramWireMin`, `authWireMin`, `ramWireMax`):**
+   - `2^16` bits (`8 KiB`): minimum query wire cap for Lemma 1a, Lemmas 2–3, and the CLI theorems.
+   - `authWireMin = 2^19` bits (`64 KiB`): minimum cap for Lemma 1b (`PqxdhAuthReadable`), whose
+     first-message responses carry `PreKeyMsg` blobs up to `8,192` bytes.
+   - `ramWireMax = 2^20` bits (`128 KiB`): upper wire cap imposed on **Lemma 1** and **Clause 2
+     only** of Lemma 3 and the CLI theorems (where the PQXDH ROM reduction is invoked). **Lemma 2**
+     and **Clause 1** carry no `n ≤ ramWireMax` cap.
 
-3. **Transdichotomous addressability `RAMWidthOK w (16 * *AddrBudget ...) nIO` ([`RAMCore.lean:95`](../MainSecurity/RAMCore.lean)):**
-   - Defined as `Nat.log 2 ((T + nIO + 1) * (w + 1)) + 1 ≤ w`: ensures `w`-bit words can address
-     every memory cell reachable within step budget `T` across all `16` address banks (hence the
-     `16 *` factor) plus boundary I/O `nIO`.
-   - *Split-aware address budgets:* `pqxdhAddrBudget`,
-     `modelAddrBudget`, and `cliAddrBudget` use split-aware step budgets (`min(unif, split)`). At
-     `deploymentSetup` (`N_id = 2^20`), `w ≥ 130` suffices at `q_total = 2^40` and `w ≥ 178` at
-     `q_ro = 2^64` (hitting `w = 192` around `q_ro ≈ 2^71`–`2^72`).
+3. **Addressability (`RAMWidthOK w (16 * addrBudget) nIO`):**
+   Defined as `Nat.log 2 ((T + nIO + 1) * (w + 1)) + 1 ≤ w`, ensuring `w`-bit words can address every
+   cell reachable within step budget `T` across all 16 banks plus boundary I/O `nIO`. Address
+   budgets are split-aware (`min` of uniform and online/offline-split costs). At `deploymentSetup`
+   (`N_id = 2^20`), `w ≥ 130` suffices at `q_total = 2^40` and `w ≥ 178` at `q_ro = 2^64` (hitting
+   `w = 192` around `q_ro ≈ 2^71`–`2^72`).
 
-4. **Non-uniform advice / description budgets (`D_A`, `ramLinkFactor`, `ramComposeD`, `Fits w ...`):**
-   - `OracleWordRAM` is **call-free** (no call stack). Linking an inner adversary `A` of description
-     `D_A` into a reduction statically stubs each `.query` site with a return-index dispatch,
-     scaling `A`'s description by at most `ramLinkFactor = 2 ^ 10` (`1,024`) plus
-     `ramComposeD = 2 ^ 20` (for single-hop Lemma 1 driver/capper glue; folded into `D_*` on
-     multi-hop headlines). Flat linking (`FlatCliModelInst`) keeps the exponent on `ramLinkFactor`
-     at **`1`** across all composed stages in Lemma 3 and the Main CLI theorem.
-   - Lemma 1 & Lemma 2 require `Fits w D_A`; Lemma 3 requires `Fits w (ramLinkFactor * D_A + D_comp)`;
-     Main CLI requires `Fits w (ramLinkFactor * D_A + D_cli)`.
+4. **Non-uniform advice / description budgets (`D_A`, `ramLinkFactor`, `ramComposeD`):**
+   `OracleWordRAM` has no call stack. Linking an adversary `A` of description `D_A` into a reduction
+   statically stubs each `.query` site, scaling `A`'s description by at most
+   `ramLinkFactor = 2^10` (`1,024`) plus a fixed reduction-code constant (with `ramComposeD = 2^20`
+   for Lemma 1 driver glue). Flat linking keeps the exponent on `ramLinkFactor` at **`1`** across
+   all composed stages in Lemma 3 and the CLI theorems.
 
 | Constant | Value | Used By | Scope Covered |
 |---|---:|---|---|
-| `keyIndAdviceBudget` | `2 ^ 27` (`16 MiB`) | Lemma 1a (`PqxdhKeyIndSecure`) | 3 macro-free PQXDH `KeyInd` reductions |
-| `modelAdviceBudget` | `2 ^ 28` (`32 MiB`) | Lemma 3 Clause 1 (`ModelSecure`) | Multi-session `kindRed` composition reduction |
-| `cliAdviceBudget` | `2 ^ 29` (`64 MiB`) | Main CLI Clause 1 (`CliBinaryCorrectAndSecure`) | Flat-linked 2-stage (`adapter + kindRed`) |
-| `authAdviceBudget` | `2 ^ 30` (`128 MiB`) | Lemma 1b (`PqxdhAuth1KeySecure`) | 7 macro-free PQXDH `Auth` reductions |
-| `modelKeyIndPrimAdviceBudget` / `cliKeyIndPrimAdviceBudget` | `2 ^ 31` (`256 MiB`) | Lemma 3 & Main CLI Clause 2 | Flat-linked 3-stage (`adapter + kindRed + PQXDH`, flat `ramLinkFactor` exponent `1`) |
-| `sessionAdviceBudget` | `2 ^ 33` (`1 GiB`) | Lemma 2, Lemma 3 & Main CLI session terms | Site-aware relocation across all `34` Session reductions (`≤ 8` stages + glue) |
+| `keyIndAdviceBudget` | `2^27` (`16 MiB`) | Lemma 1a (`KeyInd`) | 3 macro-free PQXDH `KeyInd` reductions |
+| `modelAdviceBudget` | `2^28` (`32 MiB`) | Lemma 3a (standard model) | Multi-session `kindRed` reduction |
+| `cliAdviceBudget` | `2^29` (`64 MiB`) | Theorem 2a (standard model) | Flat-linked 2-stage (`adapter + kindRed`) |
+| `authAdviceBudget` | `2^30` (`128 MiB`) | Lemma 1b (`Auth`) | 7 macro-free PQXDH `Auth` reductions |
+| `modelKeyIndPrimAdviceBudget` / `cliKeyIndPrimAdviceBudget` | `2^31` (`256 MiB`) | Lemma 3b & Theorem 2b | Flat-linked 3-stage (`adapter + kindRed + PQXDH`, exponent `1`) |
+| `sessionAdviceBudget` | `2^33` (`1 GiB`) | Lemma 2, Lemma 3 & Theorems 2a–2b | Relocation across all 34 session reductions |
 
 5. **Per-query answer budgets:**
-
-| Budget Definition | Where Defined | Formula & Purpose |
-|---|---|---|
-| `primAnsBudget q` | [`Pqxdh/Security/AbstractInSec.lean`](../Pqxdh/Security/AbstractInSec.lean) | `2 * \|encode q\| + 2 ^ 18` on the 4 variable-length `PrimQuery` ops (`spqrInitSend`, `spqrInitRecv`, `aeadEnc`, `aeadDec`, under `SpqrOutBounded P`); `2 ^ 17` on all 15 fixed-size ops and challenger specs (`sigAndDdhAnsBudget`, `prfMsgKeysAnsBudget`, `prfHmacAnsBudget`, `keyIndAnsBudget`). |
-| `sessPrimAnsBudget ℓ q` | [`Session/AbstractInSec.lean`](../Session/AbstractInSec.lean) | `\|encode q\| + 9 * ℓ + 2 ^ 18` on `aes256CbcEnc`/`aes256CbcDec`/`signalMsgEncode` (matching `wireAnsBudget ℓ` on `WireGA ℓ`); `2 ^ 20` on `spqrNegotiateInit`/`spqrBraidSend`/`spqrBraidRecv`; `2 ^ 23` on `spqrChainFromVn`/`spqrChainAddEpoch`; `2 ^ 17` on all other `SessOp`s. |
-| `mprimAnsBudget ℓ` | [`Composition/AbstractInSec.lean`](../Composition/AbstractInSec.lean) | `ansBudgetSum primAnsBudget (sessPrimAnsBudget ℓ)` on the combined primitive oracle `MPrimGA ℓ Pt`. |
-| `sessionGameAnsBound ℓ qep n` | [`Session/AbstractInSec.lean`](../Session/AbstractInSec.lean) | `n + 18 * ℓ + 2 ^ 28 + 64 * (Nat.log 2 (qep + 1) + 1)`: per-query game-side answer allowance for Lemmas 2–3 and Main CLI (`sessGameAnsBudget`, `modelGameAnsBudget`, `cliGameAnsBudget`). |
+   - **PQXDH primitive oracle (`primAnsBudget` in [`Pqxdh/Security/AbstractInSec.lean`](../Pqxdh/Security/AbstractInSec.lean)):**
+     `2 * |encode q| + 2^18` on the 4 variable-length ops (`spqrInitSend`, `spqrInitRecv`,
+     `aeadEnc`, `aeadDec`, under `SpqrOutBounded P`); `2^17` on fixed-size ops and challengers.
+   - **Session primitive oracle (`sessPrimAnsBudget` in [`Session/AbstractInSec.lean`](../Session/AbstractInSec.lean)):**
+     `|encode q| + 9 * ℓ + 2^18` on AES-CBC and wire encoding; `2^20` on SPQR negotiate/braid ops;
+     `2^23` on SPQR chain-epoch ops; `2^17` on all other session ops.
+   - **Combined multi-session primitive oracle (`mprimAnsBudget` in [`Composition/AbstractInSec.lean`](../Composition/AbstractInSec.lean)):**
+     disjoint sum of `primAnsBudget` and `sessPrimAnsBudget ℓ`.
+   - **Game-side answers (`sessionGameAnsBound ℓ qep n`):** `n + 18 * ℓ + 2^28 + 64 * (Nat.log 2 (qep + 1) + 1)`.
 
 ---
 
-## 3. Step-Budget & Overhead Reference Table
+## 3. Step-Budget and Overhead Reference
 
-All primitive scaling constants come from [`RAMCore.lean`](../MainSecurity/RAMCore.lean)
-(`ramTimeK = 2 ^ 16`, `ramQueryIOK = 1024`, `ramTime0 = 1024`) and
-[`RAMAdversaryNative.lean`](../MainSecurity/RAMAdversaryNative.lean)
-(`linkOverhead q n = 1024 * ((q + 1) * (n + 1))`), combined via:
+Using [`RAMCore.lean`](../MainSecurity/RAMCore.lean) (`ramTimeK = 2^16`, `ramQueryIOK = 1024`,
+`ramTime0 = 1024`) and [`RAMAdversaryNative.lean`](../MainSecurity/RAMAdversaryNative.lean)
+(`linkOverhead q n = 1024 * ((q + 1) * (n + 1))`):
 
 $$\mathrm{ramTime}(c, q, n) = 2^{16} \cdot c + 1024 \cdot (q + 1)(n + 1) + 1024.$$
 
-| Budget Function | File | Exact Formula on `HEAD` |
+| Budget Function | File | Formula |
 |---|---|---|
-| `pqxdhTimeH S b q_off T_A nIO` | [`Pqxdh/Security/AbstractInSec.lean`](../Pqxdh/Security/AbstractInSec.lean) | `T_A + 4 * ramTime c b.q_total nIO + linkOverhead b.q_total nIO + c * (nIO + 64)` where `c = min (stepCostBudgetRAM S b) (stepCostBudgetSplitRAM S b q_off)` (quadratic lead `2^16 + 64 * (8192 - 32) = 587,776 ≈ 2^19.16`; `stepCostBudgetSplitRAM` is quadratic in `M_on` and `O(M_off log M_off)` in offline RO queries). Two-stage `InSecKemShCr` / `InSecAeadCpa` receive `2 * T`. |
-| `sessionTimeH ℓ qep q T_A n` | [`Session/AbstractInSec.lean`](../Session/AbstractInSec.lean) | `T_A + 8 * ramTime (sessionCostSum ℓ qep q) (q + 2) nIO + 8 * linkOverhead (q + 2) nIO + 2 ^ 17 * (8 * sessionCostSum ℓ qep q)`, with `nIO = sessionIOBound ℓ qep n`. |
-| `modelTimeKi S ℓ qep b qStart qs T_A n` | [`Composition/AbstractInSec.lean`](../Composition/AbstractInSec.lean) | `T_A + 4 * ramTime c qTot nIO + linkOverhead qTot nIO + 2 ^ 17 * c` where `qTot = b.q_total + qStart + qDR`, `c = min (bhE2ECostBudget …) (bhE2ECostBudgetByKindN …)`, `nIO = sessionIOBound ℓ qep n`. |
-| `modelTimeSess S ℓ qep b qStart qs T_A n` | [`Composition/AbstractInSec.lean`](../Composition/AbstractInSec.lean) | `sessionTimeH ℓ qep qInst (modelTimeKi S ℓ qep b qStart qs T_A n) n` where `qInst = sup_{k < qStart} qs k`. |
-| `cliTimeAdapted` / `cliTimeKi` / `cliTimeSess` | [`LibsignalCli/CliBudgets.lean`](../LibsignalCli/CliBudgets.lean) | `cliTimeAdapted = T_A + 4 * ramTime c_ad qTot nIO + linkOverhead qTot nIO + 2 ^ 17 * c_ad` (`c_ad = min (bhAdapterCostBudget …) (bhAdapterCostBudgetByKind …)`); `cliTimeKi := modelTimeKi … cliTimeAdapted`; `cliTimeSess := modelTimeSess … cliTimeAdapted`. Clause 2 evaluates PQXDH primitives at `T_prim = 3 * pqxdhTimeH S b_ki b_ki.q_ro T_ki (n + 2 ^ 18)`. |
+| `pqxdhTimeH S b q_off T_A nIO` | [`Pqxdh/Security/AbstractInSec.lean`](../Pqxdh/Security/AbstractInSec.lean) | `T_A + 4 * ramTime c b.q_total nIO + linkOverhead b.q_total nIO + c * (nIO + 64)` where `c = min (stepCostBudgetRAM S b) (stepCostBudgetSplitRAM S b q_off)` (quadratic lead `2^16 + 64 * (8192 - 32) = 587,776 ≈ 2^19.16`; split cost is quadratic in online queries `M_on` and `O(M_off log M_off)` in offline RO queries). Two-stage `KemShCr` and `AeadCpa` receive `2 * T_H`. |
+| `sessionTimeH ℓ qep q T_A n` | [`Session/AbstractInSec.lean`](../Session/AbstractInSec.lean) | `T_A + 8 * ramTime (sessionCostSum ℓ qep q) (q + 2) nIO + 8 * linkOverhead (q + 2) nIO + 2^17 * (8 * sessionCostSum ℓ qep q)`, with `nIO = sessionIOBound ℓ qep n`. |
+| `modelTimeKi` / `modelTimeSess` | [`Composition/AbstractInSec.lean`](../Composition/AbstractInSec.lean) | `modelTimeKi = T_A + 4 * ramTime c qTot nIO + linkOverhead qTot nIO + 2^17 * c` (`qTot = b.q_total + qStart + qDR`, split-aware `c`); `modelTimeSess = sessionTimeH ℓ qep qInst modelTimeKi n` (`qInst = sup_{k < qStart} qs k`). |
+| `cliKeygenTimeKi` / `cliKeygenTimeSess` | [`LibsignalCli/KeygenBudgets.lean`](../LibsignalCli/KeygenBudgets.lean), [`CliBudgetsCommon.lean`](../LibsignalCli/CliBudgetsCommon.lean) | Adapts `T_A` via `cliTimeAdapted = T_A + 4 * ramTime c_ad qTot nIO + linkOverhead qTot nIO + 2^17 * c_ad` (split-aware adapter cost `c_ad`), then applies `modelTimeKi` / `modelTimeSess`. Theorem 2b evaluates PQXDH primitives at `T_prim = 3 * pqxdhTimeH S b_ki b_ki.q_ro T_ki (n + 2^18)`. |
 
 ---
 
 ## 4. Concrete `(t, ε) → (t', ε')` Bounds and Attack-Based Disproofs
 
-Every promoted abstract Word-RAM theorem already has the concrete-security shape:
+Each computational security theorem has the concrete-security shape:
 
-$$\mathrm{Adv}_{\mathrm{proto}}(A) \;\le\; \sum_i c_i \cdot \mathrm{InSec}_{X_i}\!\bigl(T_i(t'),\, D_i(d'),\, Q_i(q')\bigr) \;+\; \mathrm{stat}(S, q', \delta_{\mathrm{kem}})$$
+$$\mathrm{Adv}_{\mathrm{proto}}(A) \;\le\; \sum_i c_i \cdot \mathrm{InSec}_{X_i}\!\bigl(T_i(t'),\, D_i(d'),\, Q_i(q')\bigr) \;+\; \mathrm{stat}(S, q', \delta_{\mathrm{kem}}, \delta_{\mathrm{spqr}})$$
 
-for every admissible Word-RAM adversary $A$ running in time $\le t'$, description $\le d'$, and
-query profile $\le q'$.
+for every admissible Word-RAM adversary $A$ running within time $t'$, description $d'$, and query
+profile $q'$.
 
-- **Forward instantiation (`(t, ε) → (t', ε')`):** Assuming concrete hardness bounds
-  $\forall i,\; \mathrm{InSec}_{X_i}(t_i, d_i, q_i) \le \varepsilon_i$ at the explicit derived
-  budgets $(t_i, d_i, q_i) = (T_i(t'), D_i(d'), Q_i(q'))$ immediately implies
-  $\mathrm{Adv}_{\mathrm{proto}}(A) \le \varepsilon' := \sum_i c_i \varepsilon_i + \mathrm{stat}$
-  by pure monotonicity. For example, in Lemma 1a (`PqxdhKeyIndSecure`), fixing `(S, b, w, n, t', d')`
-  determines `t_H = pqxdhTimeH S b b.q_ro t' (n + 2^18)` and `d_H = 2^10 * d' + 2^27 + 2^20`, so
-  bounding `(InSecGapSig, InSecKemShCr at 2 * t_H, InSecGapDh)` by `(ε_Sig, ε_ShCr, ε_GapDH)`
-  immediately caps `KeyInd1KeyRoAdvantage` by `c_1 ε_Sig + c_2 ε_ShCr + c_3 ε_GapDH + coll + 2 N_send N_spk δ_kem`.
-  *(Packaged directly as named concrete `(t, ε) → (t', ε')` and contrapositive refutation theorems in
-  [`LibsignalCli/ConcreteProfiles.lean`](../LibsignalCli/ConcreteProfiles.lean) and
-  [`Computational/Proofs/WordRAM/Abstract/{CleanHeadlineProofs,FullConcreteProofs}.lean`](../../Proofs/WordRAM/Abstract/).)*
-- **Contrapositive refutation contract (attack-based disproof):** Any admissible Word-RAM attack $A$
-  running in time $\le t'$ (within the wire, advice, and query bounds) that achieves advantage
-  $> \varepsilon'$ **refutes** at least one concrete $(t_i, \varepsilon_i)$ assumption — or exploits
-  one of the explicitly documented caveats:
-  1. [`DEV-CLI16`](../../docs/DEVIATIONS.md#dev-cli16) (`ε_ro` in Clause 2's shared lazy RO
-     `KeyIndRoSoundMPrimAt`; Clause 1 is unaffected),
-  2. [`DEV-CLI22`](../../docs/DEVIATIONS.md#dev-cli22) (`SampleNTT` non-terminating seeds in
-     `CliReachesSampleNttStuck`),
-  3. [`DEV-PQ21`](../../docs/DEVIATIONS.md#dev-pq21) (`KyberNoiseGap ε` for Kyber-1024
-     `δ_kem = ε + 2^-112`), or
-  4. `_hKemColl` (the `≤ 2^-255` Kyber-1024 public-key collision hypothesis).
+- **Forward instantiation:** Assuming concrete hardness $\mathrm{InSec}_{X_i}(T_i, D_i, Q_i) \le \varepsilon_i$
+  for each primitive yields $\mathrm{Adv}_{\mathrm{proto}}(A) \le \varepsilon' := \sum_i c_i \varepsilon_i + \mathrm{stat}$
+  by monotonicity. [`LibsignalCli/ConcreteBenchmark.lean`](../LibsignalCli/ConcreteBenchmark.lean)
+  packages this at `T_A = 2^64, w = 128, D_A = 2^32, ∀ ℓ ≤ 1024`, and
+  [`LibsignalCli/ConcreteProfiles.lean`](../LibsignalCli/ConcreteProfiles.lean) provides the
+  general parametric constructors.
+- **Contrapositive refutation:** Any admissible Word-RAM attack achieving advantage $> \varepsilon'$
+  refutes at least one concrete primitive assumption — or exploits one of the explicit caveats:
+  shared lazy RO soundness in Clause 2 ([`DEV-CLI16`](../../docs/DEVIATIONS.md#dev-cli16)),
+  `SampleNTT` divergence ([`DEV-CLI22`](../../docs/DEVIATIONS.md#dev-cli22)), Kyber-1024 `CBD_2`
+  noise idealization ([`DEV-PQ21`](../../docs/DEVIATIONS.md#dev-pq21)), or the `≤ 2^-255`
+  Kyber-1024 public-key collision premise.
 
-### Honest Numerical Regimes on `HEAD` (Curve25519 Best-Known-Attack Check)
+### Curve25519 Numerical Regimes
 
-Because `isValidDhTripleRef` checks unclamped prime-order-`ℓ` subgroup membership (without a
-clamped-image DDH leak), the conjectured best-known-attack hardness estimate for
-`GapDhWithSign` on Curve25519 ($p_{\mathrm{sub}} \approx 2^{252}$) is **uniform Pollard's rho**
-$\varepsilon_{\mathrm{rho}}(T, q_{\mathrm{ddh}}) \approx (T^2 + q_{\mathrm{ddh}}) / 2^{252}$,
-and for **non-uniform advice $D_H$** is the **Corrigan-Gibbs & Kogan (EUROCRYPT 2018)**
-time–space preprocessing bound
-$\varepsilon_{\mathrm{CGK}}(S, T, q_{\mathrm{ddh}}) \approx (S \cdot T^2 + T^2 + q_{\mathrm{ddh}}) / 2^{252}$
-(with $S = D_H / 256$ group elements, or conservatively $S = D_H$ raw bits; note that `D_H` starts
-at `2^27`–`2^33` bits from reduction advice alone, multiplying the uniform estimate by `≥ 2^19`–`2^25`
-at `S = D_H / 256` and tightening non-uniform margins accordingly — see
-[`REVIEW_GUIDE.md`](../REVIEW_GUIDE.md#2-verified-concrete-t-ε--t-ε--contrapositive-refutation-table)).
-Conservatively treating **1 Word-RAM step = 1 Curve25519 group operation** (evaluated directly from
-`HEAD`'s formulas at `n = 2^16`, `ℓ = 1024` for CLI; uniform Pollard-rho column shown below):
+Because `isValidDhTripleRef` checks unclamped prime-order-`ℓ` subgroup membership, the best-known
+generic attack estimate for `GapDhWithSign` on Curve25519 ($p_{\mathrm{sub}} \approx 2^{252}$) is:
+- **Uniform Pollard's rho:** $\varepsilon_{\mathrm{rho}}(T, q_{\mathrm{ddh}}) \approx (T^2 + q_{\mathrm{ddh}}) / 2^{252}$.
+- **Non-uniform Corrigan-Gibbs & Kogan (EUROCRYPT 2018):**
+  $\varepsilon_{\mathrm{CGK}}(S, T, q_{\mathrm{ddh}}) \approx (S \cdot T^2 + T^2 + q_{\mathrm{ddh}}) / 2^{252}$,
+  where $S = D_H / 256$ counts 256-bit group elements stored in advice (or $S = D_H$ conservatively).
+  Because compiled reduction advice starts at `2^27`–`2^33` bits, non-uniform margins are tighter
+  than uniform Pollard-rho margins (see [`REVIEW_GUIDE.md`](../REVIEW_GUIDE.md#2-verified-concrete-regimes)
+  for CGK margins on the benchmark and concrete profiles).
 
-| Regime (Setup & Query Profile) | `T_A` | `w_min` (`≤ 192`) | L1 `T_H` / CLI `T_prim` (Word-RAM steps) | Active `c_3` | Gap-DH Term (L1 / CLI Clause 2) | Verdict |
+Evaluating the step formulas conservatively at **1 Word-RAM step = 1 Curve25519 group operation**
+(`n = 2^16`, `ℓ = 1024` for CLI; uniform Pollard-rho column shown):
+
+| Regime (Setup & Query Profile) | `T_A` | `w_min` (`≤ 192`) | L1 `T_H` / CLI `T_prim` | Active `c_3` | Gap-DH Term (L1 / CLI Cl. 2) | Verdict |
 |---|---:|---:|---|---:|---|---|
+| **Concrete Benchmark** (`N_id = 1024`, `q_on = 256, q_ro = 1024`, `qStart = 16, qs = 64, qep = 16`) | `2^64` | `128` | — / `2^65.59` | `2^19.34` | — / **`2^-101.48`** (`2^-59.48` CGK raw) | **Strictly non-vacuous (`≪ 1`)** |
 | **Team moderate** (`N_id = 2^10`, `q_on = 2^14`, `q_ro = 2^20`; CLI: `qStart = 2^10, qInst = 2^8, qep = 16`) | `2^60` | `89` | `2^67.35` / `2^69.55` | `2^29.67` | **`2^-87.63`** / **`2^-81.95`** | **Strictly non-vacuous (`≪ 1`)** |
 | **`deploymentSetup` moderate split** (`N_id = 2^20`, `q_on = 2^18`, `q_ro = 2^24`; CLI: `qStart = 2^12, qInst = 2^8, qep = 32`) | `2^60` | `98` | `2^75.34` / `2^77.17` | `2^39.00` | **`2^-62.32`** / **`2^-57.57`** | **Strictly non-vacuous (`≪ 1`)** |
 | **`deploymentSetup` moderate unsplit** (`q_on = q_ro = q_total = 2^22`; CLI: `qStart = 2^14, qInst = 2^8, qep = 32`) | `2^60` | `94` | `2^82.49` / `2^84.21` | `2^46.32` | **`2^-40.69`** / **`2^-36.24`** | **Strictly non-vacuous (`≪ 1`)** |
 | **`deploymentSetup` moderate unsplit** (`q_on = q_ro = q_total = 2^24`) | `2^60` | `98` | `2^86.49` / — | `2^50.09` | **`2^-28.93`** (L1) | **Strictly non-vacuous (`≪ 1`)** |
 | **`deploymentSetup` offline-heavy** (`q_on = 2^20`, `q_ro = 2^40`) | `2^60` | `130` | `2^92.17` / — | `2^43.00` | **`2^-24.66`** (L1) | **Non-vacuous via split `pqxdhTimeH`** |
 | **`deploymentSetup` high online+offline** (`q_on = q_ro = q_total = 2^40`; CLI: `qStart = 2^20, qInst = 2^10, qep = 1024`) | `2^60` | `130` | `2^118.34` / `2^119.92` | `2^60.09` | **`2^+44.76`** / **`2^+48.93`** | **Vacuous (`> 1`)** |
-| **`deploymentSetup` offline-heavy `2^64`** (`q_on = 2^20`, `q_ro = 2^64`; CLI: `qStart = 2^14, qInst = 2^8, qep = 32`) | `2^64` | `178` | `2^116.17` / `2^117.80` | `2^43.00` | **`2^+23.34`** / **`2^+27.67`** | **Vacuous in Word-RAM steps (`> 1`)** |
+| **`deploymentSetup` offline-heavy `2^64`** (`q_on = 2^20`, `q_ro = 2^64`; CLI: `qStart = 2^14, qInst = 2^8, qep = 32`) | `2^64` | `178` | `2^116.17` / `2^117.80` | `2^43.00` | **`2^+23.34`** / **`2^+27.67`** | **Vacuous (`> 1`)** |
 
-Two qualifications apply to every concrete summary:
+Two points apply to every concrete summary:
 
-1. **Why full `deploymentSetup` at `q_total = 2^40` (or `2^64`) is vacuous under Curve25519
-   Pollard-rho:** Even in abstract step units (`stepCostBudgetRAM ≈ 2^99.17` at `q_total = 2^40`, or
-   `~2^96.00` before the `authMaxWireLen = 8192` lead term was added), `c_3 · c^2 / 2^252 > 1`
-   (`2^+6.42`), and multiplying by Word-RAM's `4 * ramTimeK + nIO + 64 ≈ 2^19.17` overhead factor
-   raises `T_H` to `2^118.34` (`2^+44.76 > 1`). Concrete non-vacuous Curve25519 margins on `HEAD`
-   therefore hold in the **moderate query regimes** (`q_on, q_total ≤ 2^22`–`2^24` with `T_A ≤ 2^60`,
-   or offline-heavy `q_on ≤ 2^20, q_ro ≤ 2^40`), while full `2^40`/`2^64` deployment scale remains
-   qualitative/asymptotic.
-2. **Protocol-inherent 8-byte wire-MAC floor & hoisted `InSecMultiWireOtcca`:** Signal's
-   wire format truncates HMAC-SHA256 tags to `8` bytes (`64` bits), imposing an irreducible
-   authenticity floor scaling as `~ q / 2^64` (per-session `(92 * qep + 96) * q / 2^64` in
-   [`DEV-C14`](../../docs/DEVIATIONS.md#dev-c14), e.g. `2^-35.39` in the team CLI regime and
-   `2^-30.43` in the moderate deployment CLI regime above). All wire slots are hoisted into a
-   single multi-slot `InSecMultiWireOtcca` game per session
-   ([`Session/MultiWireDefs.lean`](../Session/MultiWireDefs.lean),
+1. **Moderate vs. extreme query regimes:** Concrete non-vacuous Curve25519 margins hold in
+   moderate query regimes (`q_on, q_total ≤ 2^22`–`2^24` with `T_A ≤ 2^60`, offline-heavy
+   `q_on ≤ 2^20, q_ro ≤ 2^40`, or the `T_A = 2^64` benchmark at `N_id = 1024`). At extreme
+   `q = 2^40` or `2^64` deployment scale, the quadratic reduction polynomial plus Word-RAM overhead
+   (`≈ 2^19.17`) pushes `T_H` to `2^116`–`2^118`, so those regimes remain asymptotic/qualitative.
+2. **Protocol-inherent 8-byte wire-MAC floor:** Signal's truncated 8-byte HMAC-SHA256 tag imposes an
+   irreducible authenticity floor scaling as `~ q / 2^64` (per-session `(92 * qep + 96) * q / 2^64`,
+   [`DEV-C14`](../../docs/DEVIATIONS.md#dev-c14)). All wire slots are hoisted into one multi-slot
+   `InSecMultiWireOtcca` game per session ([`Session/MultiWireDefs.lean`](../Session/MultiWireDefs.lean),
    [`DEV-LS31`](../../docs/DEVIATIONS.md#dev-ls31)), avoiding a per-slot `2 * (2 * qR + 25001)`
    multiplier.
 
 ---
 
-## 5. Companion Non-Vacuity & Further Reading
+## 5. Non-Vacuity Witnesses and Further Reading
 
 - Machine-checked non-vacuity and inhabitedness witnesses (every `InSec* ≤ 1`, inhabited at
-  `16 ≤ T, 256 ≤ D`, plus 1- and 2-query answer-inspecting `GameAdvRAMWithin` programs and shared-RO
-  consistency tests):
+  `16 ≤ T, 256 ≤ D`, answer-inspecting `GameAdvRAMWithin` programs, and shared-RO consistency):
   [`Computational/Proofs/WordRAM/Abstract/NonVacuityWitness.lean`](../../Proofs/WordRAM/Abstract/NonVacuityWitness.lean).
-- Top-down specification reader's map & closure partition:
-  [`Computational/Specifications/README.md`](../README.md) and
+- Specification map & reviewer checklist: [`Computational/Specifications/README.md`](../README.md),
   [`Computational/Specifications/REVIEW_GUIDE.md`](../REVIEW_GUIDE.md).
-- Concrete-security notation walkthrough & trusted-base / deviation catalogues:
+- Theorem walkthrough, trusted base, and deviations:
   [`READING_THE_THEOREMS.md`](../../docs/READING_THE_THEOREMS.md),
-  [`TRUSTED_BASE.md`](../../docs/TRUSTED_BASE.md), [`DEVIATIONS.md`](../../docs/DEVIATIONS.md).
+  [`TRUSTED_BASE.md`](../../docs/TRUSTED_BASE.md),
+  [`DEVIATIONS.md`](../../docs/DEVIATIONS.md).

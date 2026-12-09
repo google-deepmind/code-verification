@@ -47,13 +47,13 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoVarintBytesMerge
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   ptsTo ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   sepConj_mono_left sepConj_mono_right sepExists_intro sepExists_elim sepExists_mono
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund
@@ -214,12 +214,12 @@ private theorem bytes_merge_err_from_at_78 {onExit : ProcessOutcome → Prop}
   have hcs_fields := hs_call.2.2; cases hcs_fields
   sym_stack_free
   sym_ret
-  refine Entails.trans ?_ (Carbon.bupd_intro _)
+  refine Entails.trans ?_ (AtomSep.bupd_intro _)
   refine Entails.trans ?_ (sepExists_intro _ (pa - mallocPhysCost 72))
   refine Entails.trans ?_ (sepExists_intro _ (sa - mallocSlotsCost 72))
   refine pure_sepConj_intro_left ⟨hpa_rem, hsa_rem⟩ ?_
   sep_cancel
-  exact Entails.trans (Carbon.sepConj_elim_right _ _)
+  exact Entails.trans (AtomSep.sepConj_elim_right _ _)
     (prostDecodeErrOwn_of_inner_zero block _ kindBytes hkind_ok)
 
 /-- Unified `AbiCallOk` contract for `prost::encoding::bytes::merge<Vec<u8>, &[u8]>`, shared
@@ -397,7 +397,7 @@ theorem prost_bytes_merge_unified_of_code {onExit : ProcessOutcome → Prop} {pl
         have hcs_fields := hs_dec.2.2; cases hcs_fields
         sym_stack_free
         sym_ret
-        refine Entails.trans ?_ (Carbon.bupd_intro _)
+        refine Entails.trans ?_ (AtomSep.bupd_intro _)
         refine Entails.trans ?_ (sepExists_intro _ paErr)
         refine Entails.trans ?_ (sepExists_intro _ saErr)
         refine pure_sepConj_intro_left ⟨by omega, by omega⟩ ?_
@@ -646,7 +646,7 @@ private theorem vec_u8_reserve_of_fresh_grow {onExit : ProcessOutcome → Prop} 
         mallocPhysCost_le_reserveStepPhys hnc_le
       have hsc : mallocSlotsCost newCap ≤ 32 := mallocSlotsCost_le_32 newCap
       refine pure_sepConj_intro_left ⟨by omega, hnc_pos, by omega, hne, hbd, by omega, by omega⟩ ?_
-      rw [Carbon.ptsTo_nil newPtr .full]
+      rw [AtomSep.ptsTo_nil newPtr .full]
       simp only [List.length_nil, Nat.sub_zero, BitVec.add_zero]
       sep_perm
   · have hcap_pos : 1 ≤ oldCap := by omega
@@ -771,15 +771,15 @@ theorem prost_bytes_merge_of_code {onExit : ProcessOutcome → Prop} {pl : LinkP
         exact pure_sepConj_intro_left ⟨hx0, hv16, hx1, hx2, hx3, hx4, Nat.zero_le _, h63, hne,
           by omega, by omega, by omega, hmax, hp, hs⟩ Entails.rfl
       · dsimp only [spqrVecU8ReserveUnifiedSpec, spqrVecU8ReserveSpec, pa1, sa1]
-        refine Carbon.sepExists_elim fun newCap => Carbon.sepExists_elim fun newPtr =>
-          Carbon.sepExists_elim fun pa' => Carbon.sepExists_elim fun sa' =>
+        refine AtomSep.sepExists_elim fun newCap => AtomSep.sepExists_elim fun newPtr =>
+          AtomSep.sepExists_elim fun pa' => AtomSep.sepExists_elim fun sa' =>
             pure_sepConj_elim_left fun ⟨hge, _, h63, hne, hbd, hp, hs⟩ => ?_
         refine Entails.trans ?_ (sepExists_intro _ newCap)
         refine Entails.trans ?_ (sepExists_intro _ newPtr)
         refine Entails.trans ?_ (sepExists_intro _ pa')
         refine Entails.trans ?_ (sepExists_intro _ sa')
         refine pure_sepConj_intro_left ⟨by omega, h63, hne, hbd, hp, hs⟩ ?_
-        simp only [List.length_nil, Nat.sub_zero, BitVec.add_zero, Carbon.ptsTo_nil]
+        simp only [List.length_nil, Nat.sub_zero, BitVec.add_zero, AtomSep.ptsTo_nil]
         sep_perm)
     hmemcpy (fun _ => herr_from)
 
@@ -864,15 +864,15 @@ theorem prost_bytes_merge_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
         exact pure_sepConj_intro_left ⟨hx0, hv16, hx1, hx2, hx3, hx4, Nat.zero_le _, h63, hne,
           by omega, by omega, by omega, hmax, hp, hs⟩ Entails.rfl
       · dsimp only [spqrVecU8ReserveUnifiedSpec, spqrVecU8ReserveSpec, pa1, sa1]
-        refine Carbon.sepExists_elim fun newCap => Carbon.sepExists_elim fun newPtr =>
-          Carbon.sepExists_elim fun pa' => Carbon.sepExists_elim fun sa' =>
+        refine AtomSep.sepExists_elim fun newCap => AtomSep.sepExists_elim fun newPtr =>
+          AtomSep.sepExists_elim fun pa' => AtomSep.sepExists_elim fun sa' =>
             pure_sepConj_elim_left fun ⟨hge, _, h63, hne, hbd, hp, hs⟩ => ?_
         refine Entails.trans ?_ (sepExists_intro _ newCap)
         refine Entails.trans ?_ (sepExists_intro _ newPtr)
         refine Entails.trans ?_ (sepExists_intro _ pa')
         refine Entails.trans ?_ (sepExists_intro _ sa')
         refine pure_sepConj_intro_left ⟨by omega, h63, hne, hbd, hp, hs⟩ ?_
-        simp only [List.length_nil, Nat.sub_zero, BitVec.add_zero, Carbon.ptsTo_nil]
+        simp only [List.length_nil, Nat.sub_zero, BitVec.add_zero, AtomSep.ptsTo_nil]
         sep_perm)
     hmemcpy (fun _ => herr_from)
 

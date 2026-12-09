@@ -17,8 +17,10 @@ public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 
 **Checked by Lean.** Compile-time guard in `ComputationalTests` (`Computational/Tests.lean`, built
 by default `lake build`) pinning:
-* `Program.pureMem` configuration (`svc = Syscall.standard`, `overrides = fun _ => none`,
-  `externs = fun _ => none`, `stubs = []`, `code = []`).
+* `Program.pureMem` configuration (`Program.pureMem = CpuProgram.mk Syscall.standard`, pinning that
+  `CpuProgram` carries only the single `svc` field with zero override/extern/stub/code hook fields,
+  `Program.pureMem.svc = Syscall.standard`, `Program.pureMem = Program.linux`, and
+  `Program.pureMem.fetchMem` decodes directly from executable memory).
 * `outcomeOrExcusedAbort_ok_branch_nonvacuous_guard`,
   `outcomeOrExcusedAbort_exc_branch_nonvacuous_guard`,
   `outcomeOrExcusedAbort_stuck_disjunct_guard`, and
@@ -51,20 +53,21 @@ theorem pureMem_svc_eq_standard_guard :
     Program.pureMem.svc = Syscall.standard :=
   rfl
 
-theorem pureMem_overrides_eq_none_guard :
-    Program.pureMem.overrides = (fun _ => none) :=
+/-- Pins both `Program.pureMem.svc = Syscall.standard` and that `CpuProgram` has only a single
+    field (no `overrides`, `externs`, `stubs`, or synthetic `code` hook fields). -/
+theorem pureMem_mk_singleton_guard :
+    Program.pureMem = CpuProgram.mk Syscall.standard :=
   rfl
 
-theorem pureMem_externs_eq_none_guard :
-    Program.pureMem.externs = (fun _ => none) :=
+theorem pureMem_eq_linux_guard :
+    Program.pureMem = Program.linux :=
   rfl
 
-theorem pureMem_stubs_eq_nil_guard :
-    Program.pureMem.stubs = [] :=
-  rfl
-
-theorem pureMem_code_eq_nil_guard :
-    Program.pureMem.code = [] :=
+theorem pureMem_fetchMem_eq_decode_guard (m : Memory) (pc : BitVec 64) :
+    Program.pureMem.fetchMem m pc =
+      if pc.toNat % 4 ≠ 0 then none
+      else if !m.canExec pc 4 then none
+      else decode (m.read32 pc) :=
   rfl
 
 theorem outcomeOrExcusedAbort_ok_branch_nonvacuous_guard (i : Inputs) (o : Outcome) :
@@ -116,7 +119,7 @@ theorem cliSpecPqxdhOrExcusedAbort_false_iff_guard
     CliSpecPqxdhOrExcusedAbort (fun _ => False) run X W ↔ CliSpecPqxdh run X W := by
   unfold CliSpecPqxdhOrExcusedAbort CliSpecPqxdh
   refine forall_congr' fun st => imp_congr_right fun _ => ?_
-  refine and_congr ?_ (and_congr ?_ (and_congr ?_ (and_congr ?_ ?_)))
+  refine and_congr ?_ (and_congr ?_ (and_congr ?_ (and_congr ?_ (and_congr ?_ ?_))))
   · refine forall_congr' fun b => forall_congr' fun t => imp_congr_right fun _ => ?_
     exact outcomeOrExcusedAbort_eq_iff_of_not_exc not_false
   · refine forall_congr' fun m => forall_congr' fun r => imp_congr_right fun _ => ?_
@@ -129,6 +132,9 @@ theorem cliSpecPqxdhOrExcusedAbort_false_iff_guard
     rw [outcomeOrExcusedAbort_eq_iff_of_not_exc not_false, some_ite_eq]
   · refine forall_congr' fun c => forall_congr' fun rc =>
       imp_congr_right fun _ => imp_congr_right fun _ => imp_congr_right fun _ => ?_
+    rw [outcomeOrExcusedAbort_eq_iff_of_not_exc not_false, some_ite_eq]
+  · refine forall_congr' fun body => forall_congr' fun rc =>
+      imp_congr_right fun _ => imp_congr_right fun _ => ?_
     rw [outcomeOrExcusedAbort_eq_iff_of_not_exc not_false, some_ite_eq]
 
 theorem cliSpecPqxdhNoMatchOrExcusedAbort_false_iff_guard
@@ -155,8 +161,8 @@ theorem cliSpecPqxdh_and_noMatch_of_elfCorrect_and_noStuck_guard
   obtain ⟨hPq, hNm, _, _⟩ := hL4 X
   constructor
   · intro st hwf
-    obtain ⟨h1, h2, h3, h4, h5⟩ := hPq st hwf
-    refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hPq st hwf
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro b t hs
       exact (outcomeOrExcusedAbort_eq_iff_of_not_exc
         (hNoStuck _ ⟨st, hwf, .inl ⟨hs, b, t, rfl⟩⟩)).mp (h1 b t hs)
@@ -176,8 +182,13 @@ theorem cliSpecPqxdh_and_noMatch_of_elfCorrect_and_noStuck_guard
       rw [hr, some_ite_eq]
     · intro c rc hlen hw hp
       have hr := (outcomeOrExcusedAbort_eq_iff_of_not_exc
-        (hNoStuck _ ⟨st, hwf, .inr (.inr (.inr (.inr ⟨c, rc, hlen, hw, hp, rfl⟩)))⟩)).mp
+        (hNoStuck _ ⟨st, hwf, .inr (.inr (.inr (.inr (.inl ⟨c, rc, hlen, hw, hp, rfl⟩))))⟩)).mp
         (h5 c rc hlen hw hp)
+      rw [hr, some_ite_eq]
+    · intro body rc hlen hrej
+      have hr := (outcomeOrExcusedAbort_eq_iff_of_not_exc
+        (hNoStuck _ ⟨st, hwf, .inr (.inr (.inr (.inr (.inr ⟨body, rc, hlen, hrej, rfl⟩))))⟩)).mp
+        (h6 body rc hlen hrej)
       rw [hr, some_ite_eq]
   · intro st hwf x g hs m rc hlen hnm
     have hns := hNoStuck _ ⟨st, hwf, .inr (.inr (.inr (.inl ⟨m, rc, hlen, rfl⟩)))⟩

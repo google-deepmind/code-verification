@@ -28,10 +28,10 @@ namespace LibsignalBinary.Proofs.Spqr.RelocOwn
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Entails Dfrac Reaches ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit emp
+open AtomSep (SepProp Entails Dfrac Reaches ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit emp
   ptsTo_append ptsTo_nil sepConj_mono sepExists_intro sepExists_elim
   pure_sepConj_elim_left pure_sepConj_intro_left)
-open Carbon.Pure (leBytes64_word64OfBytesLE leBytes128_word128OfBytesLE)
+open AtomSep.Pure (leBytes64_word64OfBytesLE leBytes128_word128OfBytesLE)
 open CryptoVerification.LibsignalSpqrV1 (
   GF16 Pt Poly Point SortedSetPt PolyEncoder PolyDecoder Authenticator
 )
@@ -130,9 +130,9 @@ theorem Relocatable.frame_const {sz : Nat} {P : BitVec 64 → SepProp} (R : SepP
     Relocatable sz (fun p => P p ∗ R) := by
   intro ptr hptr
   refine Entails.trans (sepConj_mono (hP ptr hptr) Entails.rfl) ?_
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   apply sepExists_elim; intro bs
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   apply sepExists_elim; intro H
   let φ := bs.length = sz ∧
     ∀ dst : BitVec 64, dst.toNat + sz ≤ 2 ^ 64 → (ptsTo dst .full bs ∗ H) ⊢ P dst
@@ -194,11 +194,11 @@ theorem Relocatable.seq {n1 n2 : Nat} {P1 P2 : BitVec 64 → SepProp}
   have hp1 : ptr.toNat + n1 ≤ 2 ^ 64 := by omega
   have hp2 : (ptr + BitVec.ofNat 64 n1).toNat + n2 ≤ 2 ^ 64 := add_ofNat_bound hptr
   refine Entails.trans (sepConj_mono (h1 ptr hp1) (h2 (ptr + BitVec.ofNat 64 n1) hp2)) ?_
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bs1
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro H1
-  rw [Carbon.sepConj_comm]
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bs2
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro H2
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bs1
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro H1
+  rw [AtomSep.sepConj_comm]
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bs2
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro H2
   let φ1 := bs1.length = n1 ∧
     ∀ dst : BitVec 64, dst.toNat + n1 ≤ 2 ^ 64 → (ptsTo dst .full bs1 ∗ H1) ⊢ P1 dst
   let φ2 := bs2.length = n2 ∧
@@ -540,7 +540,7 @@ theorem ptsTo_split_16 (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
         ptsTo (addr + 16#64) dq (bs.drop 16)) := by
   conv_lhs => rw [bytes_split_16 h16]
   have hlen : (leBytes128 (word128OfBytesLE bs 0)).length + (bs.drop 16).length ≤ 2 ^ 64 := by
-    simp only [Carbon.Pure.leBytes128_length, List.length_drop]
+    simp only [AtomSep.Pure.leBytes128_length, List.length_drop]
     omega
   rw [ptsTo_append hlen]
   rfl
@@ -548,7 +548,7 @@ theorem ptsTo_split_16 (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
 theorem ptsToUninit_split2 (base : BitVec 64) (n1 n2 : Nat) (h64 : n1 + n2 ≤ 2 ^ 64) :
     ptsToUninit base (n1 + n2) =
       (ptsToUninit base n1 ∗ ptsToUninit (base + BitVec.ofNat 64 n1) n2) := by
-  have h3 := Carbon.ptsToUninit_split_three (base := base) (totalLen := n1 + n2)
+  have h3 := AtomSep.ptsToUninit_split_three (base := base) (totalLen := n1 + n2)
     (off := 0) (width := n1) (by omega) h64
   simpa using h3
 
@@ -556,10 +556,10 @@ theorem probe_zero_to_uninit (spBase : BitVec 64) :
     (ptsTo spBase .full (leBytes64 0#64) ∗ ptsToUninit (spBase + 8#64) 0x188) ⊢
       |==> ptsToUninit spBase 0x190 := by
   have h1 : ptsTo spBase .full (leBytes64 0#64) ⊢ |==> ptsToUninit spBase 8 :=
-    Carbon.ptsTo_uninit_of_full spBase (leBytes64 0#64)
+    AtomSep.ptsTo_uninit_of_full spBase (leBytes64 0#64)
   have h2 : (ptsTo spBase .full (leBytes64 0#64) ∗ ptsToUninit (spBase + 8#64) 0x188) ⊢
       |==> (ptsToUninit spBase 8 ∗ ptsToUninit (spBase + 8#64) 0x188) :=
-    Entails.trans (sepConj_mono h1 Entails.rfl) (Carbon.bupd_frame_r _ _)
+    Entails.trans (sepConj_mono h1 Entails.rfl) (AtomSep.bupd_frame_r _ _)
   rw [← ptsToUninit_split2 spBase 8 0x188 (by decide)] at h2
   exact h2
 
@@ -567,7 +567,7 @@ theorem reaches_exists_elim_left {α : Type} {onExit : ProcessOutcome → Prop}
     {pc : BitVec 64} {Φ : α → SepProp} {rest : SepProp} {post : BitVec 64 → SepProp}
     (hk : ∀ x : α, Reaches onExit pc (Φ x ∗ rest) post) :
     Reaches onExit pc ((∃ₛ x : α, Φ x) ∗ rest) post := by
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   exact Reaches.exists_left hk
 
 theorem reaches_reloc_5th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -694,7 +694,7 @@ theorem ptsTo_56_split (p : BitVec 64) {bs : List (BitVec 8)} (h : bs.length = 5
        ptsTo (p + 48#64) .full (leBytes64 (word64OfBytesLE bs 48))) := by
   conv_lhs => rw [bytes_56_eq h]
   rw [ptsTo_append (by simp), ptsTo_append (by simp), ptsTo_append (by simp)]
-  simp only [Carbon.Pure.leBytes128_length, BitVec.add_assoc]
+  simp only [AtomSep.Pure.leBytes128_length, BitVec.add_assoc]
   rfl
 
 theorem ptsTo_80_split (p : BitVec 64) {bs : List (BitVec 8)} (h : bs.length = 80) :
@@ -706,7 +706,7 @@ theorem ptsTo_80_split (p : BitVec 64) {bs : List (BitVec 8)} (h : bs.length = 8
        ptsTo (p + 64#64) .full (leBytes128 (word128OfBytesLE bs 64))) := by
   conv_lhs => rw [bytes_80_eq h]
   rw [ptsTo_append (by simp), ptsTo_append (by simp), ptsTo_append (by simp), ptsTo_append (by simp)]
-  simp only [Carbon.Pure.leBytes128_length, BitVec.add_assoc]
+  simp only [AtomSep.Pure.leBytes128_length, BitVec.add_assoc]
   rfl
 
 theorem ptsTo_104_split (p : BitVec 64) {bs : List (BitVec 8)} (h : bs.length = 104) :
@@ -721,7 +721,7 @@ theorem ptsTo_104_split (p : BitVec 64) {bs : List (BitVec 8)} (h : bs.length = 
   conv_lhs => rw [bytes_104_eq h]
   rw [ptsTo_append (by simp), ptsTo_append (by simp), ptsTo_append (by simp),
       ptsTo_append (by simp), ptsTo_append (by simp), ptsTo_append (by simp)]
-  simp only [Carbon.Pure.leBytes128_length, BitVec.add_assoc]
+  simp only [AtomSep.Pure.leBytes128_length, BitVec.add_assoc]
   rfl
 
 theorem ptsTo_128_split (p : BitVec 64) {bs : List (BitVec 8)} (h : bs.length = 128) :
@@ -738,7 +738,7 @@ theorem ptsTo_128_split (p : BitVec 64) {bs : List (BitVec 8)} (h : bs.length = 
   rw [ptsTo_append (by simp), ptsTo_append (by simp), ptsTo_append (by simp),
       ptsTo_append (by simp), ptsTo_append (by simp), ptsTo_append (by simp),
       ptsTo_append (by simp)]
-  simp only [Carbon.Pure.leBytes128_length, BitVec.add_assoc]
+  simp only [AtomSep.Pure.leBytes128_length, BitVec.add_assoc]
   rfl
 
 theorem reaches_reloc_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}

@@ -36,7 +36,7 @@ import DyLeanLemmas.DY.Actions.PersistentLocalState
 import DyLeanLemmas.DY.Actions.PersistentGlobalState
 import DyLeanLemmas.DY.Actions.ProtocolEvent
 import DyLeanLemmas.DY.Actions.Random
-import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepRatchetDHProvPure
+public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepRatchetDHProvPure -- proof-setup: allow-public-import
 
 /-!
 # Skipped-Key Usage Bounds on Reachable Composed Traces
@@ -75,14 +75,10 @@ section SkippedUsedLt
 
 def TRSkippedUsedLt (tr : ExecTrace) : Prop :=
   ∀ s k i, tr.EventLoggedAt (TREvent.SkippedKeyUsed s k) i → k < tr.length
-theorem trSkippedUsedLt_reachable {tr : ExecTrace} (h : tr.Reachable reachability) :
-    TRSkippedUsedLt tr :=
-  Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.trSkippedUsedLt_reachable h
+abbrev trSkippedUsedLt_reachable := @Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.trSkippedUsedLt_reachable
 
 /-- On any reachable composed trace `tr`, `skippedKeyUsedB tr k = false` for all `k` with `tr.length ≤ k`. -/
-theorem skippedKeyUsedB_of_ge_length_tr {tr : ExecTrace} (hreach : tr.Reachable reachability)
-    {k : Nat} (hle : tr.length ≤ k) : skippedKeyUsedB tr k = false :=
-  Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.skippedKeyUsedB_of_ge_length_tr hreach hle
+abbrev skippedKeyUsedB_of_ge_length_tr := @Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.skippedKeyUsedB_of_ge_length_tr
 
 end SkippedUsedLt
 

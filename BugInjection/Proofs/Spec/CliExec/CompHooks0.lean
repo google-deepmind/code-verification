@@ -17,6 +17,7 @@ public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhModelLink
 public import LibsignalBinary.Specifications.SignalSession.CliProcess
 public import LibsignalBinary.Specifications.SignalSession.CliRun
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.Aes256
+public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
 
 /-!
 # Image-Free `compHooks0` for Relocatable CLI Checkpoint Execution

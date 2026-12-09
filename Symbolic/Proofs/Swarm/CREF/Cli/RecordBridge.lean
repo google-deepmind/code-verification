@@ -137,8 +137,7 @@ private theorem encReceiverChain_le_encSession (s : Session HwBytes)
       (CryptoVerification.E2E.Record.encSession s).length :=
   _root_.Symbolic.Proofs.Swarm.SharedHelpers.encReceiverChain_le_encSession s rc hrc
 
-private theorem seed_le_encReceiverChain (rc : ReceiverChain)
-    (mk : MessageKeyGenerator) (hmk : mk ∈ rc.messageKeys) :
+private theorem seed_le_encReceiverChain (rc : ReceiverChain) (mk : MessageKeyGenerator) (hmk : mk ∈ rc.messageKeys) :
     mk.seed.length ≤ (CryptoVerification.E2E.Record.encReceiverChain rc).length :=
   _root_.Symbolic.Proofs.Swarm.SharedHelpers.seed_le_encReceiverChain rc mk hmk
 
@@ -147,8 +146,7 @@ private theorem encSession_le_encodeRecord (s : Session HwBytes) :
       (CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩).length :=
   _root_.Symbolic.Proofs.Swarm.SharedHelpers.encSession_le_encodeRecord s
 
-theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt
-    (s : Session HwBytes)
+theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt (s : Session HwBytes)
     (hlen : (CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩).length < 2 ^ 63) :
     DY.Libsignal.Composed.Refinement.recordBytes (sessionToRecordRecPending s) =
       CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩ := by
@@ -171,8 +169,7 @@ theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt
     hbf_lt 13 _ (by dsimp only [recEnc, CryptoVerification.E2E.Record.encSession]; simp only [List.length_append]; omega)
   have hpq : s.state.pqRatchetState.length < 2 ^ 64 :=
     hbf_lt 15 _ (by dsimp only [recEnc, CryptoVerification.E2E.Record.encSession]; simp only [List.length_append]; omega)
-  have hsc_eq :
-      ((s.state.senderChain.map Swarm.Phase0WholeFunctionBridge.senderChainToChainRec).map
+  have hsc_eq : ((s.state.senderChain.map Swarm.Phase0WholeFunctionBridge.senderChainToChainRec).map
         fun sc => DY.Libsignal.Composed.Refinement.msgField 6
           (DY.Libsignal.Composed.Refinement.chainBytes sc)).getD [] =
       CryptoVerification.E2E.Record.msgField 6
@@ -191,13 +188,10 @@ theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt
       unfold Swarm.Phase0WholeFunctionBridge.senderChainToChainRec
       rw [Swarm.Phase0WholeFunctionBridge.chainBytes_sender_eq_encSenderChain sc,
           Swarm.Phase0WholeFunctionBridge.msgField_eq_lenField 6 _ hsc_len]
-  have hrc_eq :
-      ((s.state.receiverChains.map Swarm.Phase0WholeFunctionBridge.receiverChainToChainRec).flatMap
-        fun rc => DY.Libsignal.Composed.Refinement.msgField 7
-          (DY.Libsignal.Composed.Refinement.chainBytes rc)) =
+  have hrc_eq : ((s.state.receiverChains.map Swarm.Phase0WholeFunctionBridge.receiverChainToChainRec).flatMap
+        fun rc => DY.Libsignal.Composed.Refinement.msgField 7 (DY.Libsignal.Composed.Refinement.chainBytes rc)) =
       (s.state.receiverChains.map fun c =>
-        CryptoVerification.E2E.Record.lenField 7
-          (CryptoVerification.E2E.Record.encReceiverChain c)).flatten := by
+        CryptoVerification.E2E.Record.lenField 7 (CryptoVerification.E2E.Record.encReceiverChain c)).flatten := by
     rw [List.flatMap_map, List.flatMap_def]; congr 1
     apply List.map_congr_left; intro rc hrc
     have hrc_lt : (CryptoVerification.E2E.Record.encReceiverChain rc).length < 2 ^ 64 := by
@@ -207,8 +201,7 @@ theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt
       have := encReceiverChain_le_encSession s rc hrc; omega
     rw [Swarm.Phase0WholeFunctionBridge.chainBytes_receiver_eq_encReceiverChain rc hseeds,
         Swarm.Phase0WholeFunctionBridge.msgField_eq_lenField 7 _ hrc_lt]
-  have hppk_eq :
-      (((s.pendingPreKey.map fun p =>
+  have hppk_eq : (((s.pendingPreKey.map fun p =>
           (CryptoVerification.E2E.Record.encPendingPreKey p, ([] : HwBytes))).map
         fun p => DY.Libsignal.Composed.Refinement.msgField 9 (p.1 ++ p.2)).getD []) =
       CryptoVerification.E2E.Record.msgField 9
@@ -226,8 +219,7 @@ theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt
           simp only [Option.map_some, List.length_append]; omega
         omega
       exact Swarm.Phase0WholeFunctionBridge.msgField_eq_lenField 9 _ hp_len
-  have hpkp_eq :
-      (((s.pendingKyberPreKey.map fun p =>
+  have hpkp_eq : (((s.pendingKyberPreKey.map fun p =>
           (CryptoVerification.E2E.Record.encPendingKyber p, ([] : HwBytes))).map
         fun p => DY.Libsignal.Composed.Refinement.msgField 14 (p.1 ++ p.2)).getD []) =
       CryptoVerification.E2E.Record.msgField 14
@@ -249,8 +241,7 @@ theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt
     Swarm.Phase0WholeFunctionBridge.sessionToSessionRec
     CryptoVerification.E2E.Record.encodeRecord CryptoVerification.E2E.Record.msgField
   simp only [List.flatMap_nil, List.append_nil, Option.map_some, Function.comp_def]
-  have hbody :
-      DY.Libsignal.Composed.Refinement.u32Field 1 s.state.sessionVersion ++
+  have hbody : DY.Libsignal.Composed.Refinement.u32Field 1 s.state.sessionVersion ++
         DY.Libsignal.Composed.Refinement.bytesField 2 s.state.localIdentity.serialize ++
         DY.Libsignal.Composed.Refinement.bytesField 3 ((s.state.remoteIdentity.map
           CryptoGames.LibsignalSession.IdentityKey.serialize).getD []) ++
@@ -260,8 +251,7 @@ theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt
           fun sc => DY.Libsignal.Composed.Refinement.msgField 6
             (DY.Libsignal.Composed.Refinement.chainBytes sc)).getD [] ++
         ((s.state.receiverChains.map Swarm.Phase0WholeFunctionBridge.receiverChainToChainRec).flatMap
-          fun rc => DY.Libsignal.Composed.Refinement.msgField 7
-            (DY.Libsignal.Composed.Refinement.chainBytes rc)) ++
+          fun rc => DY.Libsignal.Composed.Refinement.msgField 7 (DY.Libsignal.Composed.Refinement.chainBytes rc)) ++
         (((s.pendingPreKey.map fun p =>
             (CryptoVerification.E2E.Record.encPendingPreKey p, ([] : HwBytes))).map
           fun p => DY.Libsignal.Composed.Refinement.msgField 9 (p.1 ++ p.2)).getD []) ++
@@ -290,8 +280,7 @@ theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt
 theorem encodeRecordX_eq_recordBytesPending_of_wfPq
     {W : PEParams} {st : PqParty} {x : RecordExtras} {g : GhostState HwBytes}
     (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g)) :
-    encodeRecordUnderExtras (fun _ => x) g =
-      DY.Libsignal.Composed.Refinement.recordBytes
+    encodeRecordUnderExtras (fun _ => x) g = DY.Libsignal.Composed.Refinement.recordBytes
         (sessionToRecordRecPending (pqSession x g)) := by
   have hlen31 := (reachPqInvPure_of_wfPq hwf hsess).2.2
   have henc := encodeRecordX_eq_encodeRecord_pqSession x g
@@ -301,14 +290,11 @@ theorem encodeRecordX_eq_recordBytesPending_of_wfPq
 
 theorem encodeRecordX_eq_recordBytes_of_wfPq
     {W : PEParams} {st : PqParty} {x : RecordExtras} {g : GhostState HwBytes}
-    (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g))
-    (hppk : g.session.pendingPreKey = false) :
-    encodeRecordUnderExtras (fun _ => x) g =
-      DY.Libsignal.Composed.Refinement.recordBytes
+    (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g)) (hppk : g.session.pendingPreKey = false) :
+    encodeRecordUnderExtras (fun _ => x) g = DY.Libsignal.Composed.Refinement.recordBytes
         (Swarm.Phase0WholeFunctionBridge.sessionToRecordRec (pqSession x g)) := by
   rw [encodeRecordX_eq_recordBytesPending_of_wfPq hwf hsess,
-      sessionToRecordRecPending_eq_sessionToRecordRec (pqSession x g)
-        (pqSession_pendingPreKey_of_false x g hppk)
+      sessionToRecordRecPending_eq_sessionToRecordRec (pqSession x g) (pqSession_pendingPreKey_of_false x g hppk)
         (pqSession_pendingKyberPreKey_of_false x g hppk)]
 
 /-! ## Primitive Hook Bridge and Coin Irrelevance -/
@@ -366,8 +352,7 @@ theorem tryDecryptFromRecord_eq_tryDecryptFromRecordW_of_bridge
         Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW
           (cryptoOf' interp) (interpW interp) (pureSpqrOf interp) expected msg ty coins) st by
       rw [h]
-    unfold Proofs.libsignal.SR.SessionState.tryDecryptWithStateW
-      Proofs.libsignal.SR.TripleRatchet.decryptW
+    unfold Proofs.libsignal.SR.SessionState.tryDecryptWithStateW Proofs.libsignal.SR.TripleRatchet.decryptW
     simp only [hrecv, hpan]
 
 theorem messageEncrypt_eq_messageEncryptW_of_bridge
@@ -417,10 +402,8 @@ theorem messageEncrypt_eq_messageEncryptW_of_bridge
 
 theorem ensureReceiverChain_coins_irrel_of_drawsCoins_false {PQ : Type}
     (C : Crypto) (st : SessionState PQ) (their : PublicKey) (c₁ c₂ : BitVec 256)
-    (hrem : st.remoteIdentity.isSome = true)
-    (hno : drawsCoins C st their = false) :
-    let r0 : RatchetState :=
-      ⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter, maxForwardJumps⟩
+    (hrem : st.remoteIdentity.isSome = true) (hno : drawsCoins C st their = false) :
+    let r0 : RatchetState := ⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter, maxForwardJumps⟩
     Mut.exec (RatchetState.ensureReceiverChain C their c₁) r0 =
       Mut.exec (RatchetState.ensureReceiverChain C their c₂) r0 := by
   intro r0
@@ -456,8 +439,7 @@ theorem ensureReceiverChain_coins_irrel_of_drawsCoins_false {PQ : Type}
 theorem tryDecryptFromRecordW_coins_irrel_of_drawsCoins_false {PQ PQC : Type} [Inhabited PQ]
     (C : Crypto) (W_aes : AesW) (spqr : Spqr PQ PQC)
     (expected : Option (List (BitVec 8))) (msg : SignalMessage) (msgType : MessageType)
-    (c₁ c₂ : BitVec 256) (st : SessionState PQ)
-    (hrem : st.remoteIdentity.isSome = true)
+    (c₁ c₂ : BitVec 256) (st : SessionState PQ) (hrem : st.remoteIdentity.isSome = true)
     (hno : drawsCoins C st msg.senderRatchetKey = false) :
     Proofs.libsignal.SR.SessionState.tryDecryptFromRecordW C W_aes spqr expected msg msgType c₁ st =
       Proofs.libsignal.SR.SessionState.tryDecryptFromRecordW C W_aes spqr expected msg msgType c₂ st := by
@@ -466,14 +448,12 @@ theorem tryDecryptFromRecordW_coins_irrel_of_drawsCoins_false {PQ PQC : Type} [I
   · rfl
   · suffices h : Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW C W_aes spqr
         expected msg msgType c₁) st =
-        Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW C W_aes spqr
-          expected msg msgType c₂) st by
+        Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW C W_aes spqr expected msg msgType c₂) st by
       rw [h]
     cases hrem_opt : st.remoteIdentity with
     | none => rw [hrem_opt] at hrem; cases hrem
     | some remIk =>
-      have hens := ensureReceiverChain_coins_irrel_of_drawsCoins_false C st msg.senderRatchetKey
-        c₁ c₂ hrem hno
+      have hens := ensureReceiverChain_coins_irrel_of_drawsCoins_false C st msg.senderRatchetKey c₁ c₂ hrem hno
       unfold Proofs.libsignal.SR.SessionState.tryDecryptWithStateW
         TripleRatchet.fromSessionState SessionState.takeRatchetState SessionState.takePqRatchetState
       simp only [hrem_opt, mut_exec_bind, mut_exec_modifyGet, mut_exec_get, mut_exec_pure]

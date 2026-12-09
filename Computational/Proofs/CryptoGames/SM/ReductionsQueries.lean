@@ -293,573 +293,73 @@ theorem qb_startRecv [DecidableEq T] [DecidableEq E] [DecidableEq I] [Sampleable
     · exact qb_pure _ 0
 
 omit hQu in
+theorem qb_liftF_query_zero (t : (RSpec SS RS T M E).Domain) (ht : ¬ Q t) :
+    QB Q (liftF (SS := SS) (RS := RS) (T := T) (M := M) (E := E) (Sig := Sig) (K := K) (I := I)
+      (query (spec := RSpec SS RS T M E) t)) 0 :=
+  qb_stateT_lift ((isQueryBoundP_query_iff Q t 0).2 (fun h => absurd h ht))
+
+omit hQu in
+private theorem qb_liftF_query_k (k : ℕ) (t : (RSpec SS RS T M E).Domain) (ht : k = 0 → ¬ Q t) :
+    QB Q (liftF (SS := SS) (RS := RS) (T := T) (M := M) (E := E) (Sig := Sig) (K := K) (I := I)
+      (query (spec := RSpec SS RS T M E) t)) k := by
+  cases k with
+  | zero => exact qb_liftF_query_zero t (ht rfl)
+  | succ n => exact qb_mono (qb_liftF_query t) (Nat.succ_le_succ (Nat.zero_le n))
+
+omit hQu in
+private theorem qb_fsSend_k [DecidableEq T] [DecidableEq E] [DecidableEq I] [SampleableType CCoins]
+    [SampleableType I] [SampleableType K] (k : ℕ)
+    (hQt : k = 0 → ∀ a m, ¬ Q (.inr (.inl (.inl (.inl (.inl (.inl (a, m))))))))
+    (hQch : k = 0 → ∀ a m₀ m₁, ¬ Q (.inr (.inl (.inl (.inl (.inl (.inr (a, m₀, m₁))))))))
+    (hQcs : k = 0 → ¬ Q (.inr (.inl (.inl (.inl (.inr ()))))))
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party) (t : ℕ)
+    (ssv : Option SS) (h : Header T) (m : M) (pair : Option (M × M)) :
+    QB Q ((hooksFS cka prng fs Δcka mo j).fsSend ctx P t ssv h m pair) (k + k) := by
+  dsimp only [hooksFS]
+  cases ssv with
+  | some ss => exact qb_pure _ (k + k)
+  | none =>
+    refine qb_bind0 qb_get fun s => ?_
+    cases s.ext with
+    | some sr => exact qb_bind0 (qb_set _) fun _ => qb_pure _ (k + k)
+    | none =>
+      dsimp only
+      by_cases hc : (!ctx.safeCh (2 + Δcka) P && !s.fsSCorr) = true
+      · simp only [hc, ↓reduceIte]
+        refine qb_bind (qb_liftF_query_k k _ hQcs) fun r => ?_
+        cases r with
+        | none => simp only [pure_bind, Bool.not_false, ↓reduceIte]; exact qb_pure none k
+        | some _ =>
+          refine qb_bind0 (qb_modify _) fun _ => ?_
+          simp only [pure_bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          rcases pair with _ | ⟨m₀, m₁⟩ <;>
+            (refine qb_bind_r (qb_liftF_query_k k _ (fun hk => by
+               first | exact hQt hk h m | exact hQch hk h m₀ m₁)) fun e? => ?_
+             cases e? with
+             | none => exact qb_pure none 0
+             | some e => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0)
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte, pure_bind, Bool.not_true]
+        refine qb_mono (n := k) ?_ (by omega)
+        rcases pair with _ | ⟨m₀, m₁⟩ <;>
+          (refine qb_bind_r (qb_liftF_query_k k _ (fun hk => by
+             first | exact hQt hk h m | exact hQch hk h m₀ m₁)) fun e? => ?_
+           cases e? with
+           | none => exact qb_pure none 0
+           | some e => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0)
+
+omit hQu in
 theorem qb_fsSend [DecidableEq T] [DecidableEq E] [DecidableEq I] [SampleableType CCoins]
     [SampleableType I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
     (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party) (t : ℕ)
     (ssv : Option SS) (h : Header T) (m : M) (pair : Option (M × M)) :
-    QB Q ((hooksFS cka prng fs Δcka mo j).fsSend ctx P t ssv h m pair) 2 := by
-  dsimp only [hooksFS]
-  cases ssv with
-  | some ss => exact qb_pure _ 2
-  | none =>
-    refine qb_bind0 qb_get fun s => ?_
-    cases s.ext with
-    | some sr =>
-      exact qb_bind0 (qb_set _) fun _ => qb_pure _ 2
-    | none =>
-      dsimp only
-      by_cases hc : (!ctx.safeCh (2 + Δcka) P && !s.fsSCorr) = true
-      · simp only [hc, ↓reduceIte]
-        show QB Q _ (1 + 1)
-        refine qb_bind (qb_liftF_query _) fun r => ?_
-        cases r with
-        | none =>
-          simp only [pure_bind, Bool.not_false, ↓reduceIte]
-          exact qb_pure none 1
-        | some _ =>
-          refine qb_bind0 (qb_modify _) fun _ => ?_
-          simp only [pure_bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          cases pair <;>
-            (refine qb_bind_r (qb_liftF_query _) fun e? => ?_
-             cases e? with
-             | none => exact qb_pure none 0
-             | some e => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0)
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte, pure_bind, Bool.not_true]
-        refine qb_mono (n := 1) ?_ (by omega)
-        cases pair <;>
-          (refine qb_bind_r (qb_liftF_query _) fun e? => ?_
-           cases e? with
-           | none => exact qb_pure none 0
-           | some e => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0)
+    QB Q ((hooksFS cka prng fs Δcka mo j).fsSend ctx P t ssv h m pair) 2 :=
+  qb_fsSend_k 1 (by simp) (by simp) (by simp) cka prng fs Δcka mo j ctx P t ssv h m pair
 
 omit hQu in
-theorem qb_fsRecv [DecidableEq T] [DecidableEq E] [DecidableEq I] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party) (t : ℕ)
-    (rsv : Option RS) (h : Header T) (e : E) (rec : Option (Record M (Header T × E))) :
-    QB Q ((hooksFS cka prng fs Δcka mo j).fsRecv ctx P t rsv h e rec) 2 := by
-  dsimp only [hooksFS]
-  cases rsv with
-  | some rs => exact qb_pure _ 2
-  | none =>
-    refine qb_bind0 qb_get fun s => ?_
-    cases s.ext with
-    | some sr =>
-      dsimp only
-      cases fs.receive sr.2 h e with
-      | none => exact qb_pure _ 2
-      | some rim => exact qb_bind0 (qb_set _) fun _ => qb_pure _ 2
-    | none =>
-      dsimp only
-      refine qb_mono (n := 1) ?_ (by omega)
-      by_cases hm : (s.fsTrans.find? (fun x => x.2 == (h, e))).isSome = true <;>
-        (simp only [hm, Bool.false_eq_true, ↓reduceIte]
-         refine qb_bind_r (qb_liftF_query _) fun res => ?_
-         cases res with
-         | none => exact qb_pure none 0
-         | some rr =>
-           cases rr with
-           | rejected => exact qb_pure (some none) 0
-           | accepted i mo' =>
-             dsimp only
-             refine qb_bind0 (qb_modify _) fun _ => ?_
-             cases mo' <;> cases rec <;> exact qb_pure _ 0)
-
-omit hQu in
-theorem qb_reveal [DecidableEq T] [DecidableEq E] [DecidableEq I] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party)
-    (vp : PartyState Γ T Sig (Option SS) (Option RS)) :
-    QB Q ((hooksFS cka prng fs Δcka mo j).reveal ctx P vp) 2 := by
-  dsimp only [hooksFS]
-  cases vp.vS with
-  | none =>
-    simp only [pure_bind]
-    cases vp.vR mo.tStar with
-    | none => exact qb_pure _ 2
-    | some rsv =>
-      cases rsv with
-      | some rs => exact qb_pure _ 2
-      | none =>
-        refine qb_bind0 qb_get fun s => ?_
-        cases s.ext with
-        | some sr => exact qb_pure _ 2
-        | none =>
-          split_ifs
-          · exact qb_pure none 2
-          · refine qb_mono (n := 1) (qb_bind_r (qb_liftF_query _) fun r => ?_) (by omega)
-            cases r with
-            | none => exact qb_pure none 0
-            | some sr => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
-  | some ssv =>
-    cases ssv with
-    | some ss =>
-      simp only [pure_bind]
-      cases vp.vR mo.tStar with
-      | none => exact qb_pure _ 2
-      | some rsv =>
-        cases rsv with
-        | some rs => exact qb_pure _ 2
-        | none =>
-          refine qb_bind0 qb_get fun s => ?_
-          cases s.ext with
-          | some sr => exact qb_pure _ 2
-          | none =>
-            split_ifs
-            · exact qb_pure none 2
-            · refine qb_mono (n := 1) (qb_bind_r (qb_liftF_query _) fun r => ?_) (by omega)
-              cases r with
-              | none => exact qb_pure none 0
-              | some sr => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
-    | none =>
-      refine qb_bind0 qb_get fun s => ?_
-      cases s.ext with
-      | some sr =>
-        simp only [pure_bind]
-        cases vp.vR mo.tStar with
-        | none => exact qb_pure _ 2
-        | some rsv =>
-          cases rsv with
-          | some rs => exact qb_pure _ 2
-          | none =>
-            refine qb_bind0 qb_get fun s' => ?_
-            cases s'.ext with
-            | some sr' => exact qb_pure _ 2
-            | none =>
-              split_ifs
-              · exact qb_pure none 2
-              · refine qb_mono (n := 1) (qb_bind_r (qb_liftF_query _) fun r => ?_) (by omega)
-                cases r with
-                | none => exact qb_pure none 0
-                | some sr' => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
-      | none =>
-        show QB Q _ (1 + 1)
-        refine qb_bind (qb_liftF_query _) fun r => ?_
-        cases r with
-        | none =>
-          simp only [pure_bind]
-          exact qb_pure none 1
-        | some ss =>
-          refine qb_bind0 (qb_modify _) fun _ => ?_
-          simp only [pure_bind]
-          cases vp.vR mo.tStar with
-          | none => exact qb_pure _ 1
-          | some rsv =>
-            cases rsv with
-            | some rs => exact qb_pure _ 1
-            | none =>
-              refine qb_bind0 qb_get fun s' => ?_
-              cases s'.ext with
-              | some sr' => exact qb_pure _ 1
-              | none =>
-                split_ifs
-                · exact qb_pure none 1
-                · refine qb_bind_r (qb_liftF_query _) fun r' => ?_
-                  cases r' with
-                  | none => exact qb_pure none 0
-                  | some sr' => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
-
-theorem qb_vSend [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party)
-    (s : VP Γ T Sig (Option SS) (Option RS)) (m : M)
-    (pair : Option (M × M)) (r : Option CCoins) :
-    QB Q (vSend (hooksFS cka prng fs Δcka mo j) ctx P s m pair r) 2 := by
-  unfold vSend
-  dsimp only
-  split_ifs
-  · refine qb_bind0 (qb_startSend hQu cka prng fs Δcka mo j ctx P (s.tcur + 1) s.γ s.root r)
-      fun res => ?_
-    cases res with
-    | none =>
-      simp only [pure_bind]
-      exact qb_pure none 2
-    | some quad =>
-      rcases quad with ⟨γ', T', σ', ss⟩
-      simp only [pure_bind]
-      refine qb_bind_r
-        (qb_fsSend cka prng fs Δcka mo j ctx P (s.tcur + 1) ss (s.tcur + 1, some T') m pair)
-        fun res' => ?_
-      cases res' with
-      | none => exact qb_pure none 0
-      | some ve => exact qb_pure _ 0
-  · simp only [pure_bind]
-    cases s.vS with
-    | none => exact qb_pure _ 2
-    | some v =>
-      refine qb_bind_r
-        (qb_fsSend cka prng fs Δcka mo j ctx P s.tcur v (s.tcur, s.curCkaMsg) m pair)
-        fun res => ?_
-      cases res with
-      | none => exact qb_pure none 0
-      | some ve => exact qb_pure _ 0
-
-theorem qb_vRecv [DecidableEq T] [DecidableEq E] [DecidableEq I]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party)
-    (s : VP Γ T Sig (Option SS) (Option RS))
-    (c : Header T × E) (rec : Option (Record M (Header T × E))) :
-    QB Q (vRecv (hooksFS cka prng fs Δcka mo j) ctx P s c rec) 2 := by
-  unfold vRecv
-  dsimp only
-  by_cases h1 : (s.id.sendsIn c.1.1 || decide (s.tcur + 1 < c.1.1)) = true
-  · simp only [h1, ↓reduceIte]
-    exact qb_pure (some none) 2
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-    by_cases h2 : c.1.1 = s.tcur + 1
-    · rw [ite_eq_left h2]
-      cases c.1.2 with
-      | none =>
-        simp only [pure_bind]
-        exact qb_pure (some none) 2
-      | some Tn =>
-        dsimp only
-        refine qb_bind0 (qb_startRecv hQu cka prng fs Δcka mo j ctx P c.1.1 s.γ s.root Tn)
-          fun res => ?_
-        cases res with
-        | none =>
-          simp only [pure_bind]
-          exact qb_pure none 2
-        | some inner =>
-          cases inner with
-          | none =>
-            simp only [pure_bind]
-            exact qb_pure (some none) 2
-          | some triple =>
-            rcases triple with ⟨γ', σ', rs⟩
-            simp only [pure_bind, Function.update_self]
-            refine qb_bind_r
-              (qb_fsRecv cka prng fs Δcka mo j ctx P c.1.1 rs c.1 c.2 rec)
-              fun res' => ?_
-            cases res' with
-            | none => exact qb_pure none 0
-            | some inner' =>
-              cases inner' with
-              | none => exact qb_pure (some none) 0
-              | some vim => exact qb_pure _ 0
-    · simp only [h2, ↓reduceIte, pure_bind]
-      cases s.vR c.1.1 with
-      | none => exact qb_pure (some none) 2
-      | some v =>
-        refine qb_bind_r
-          (qb_fsRecv cka prng fs Δcka mo j ctx P c.1.1 v c.1 c.2 rec)
-          fun res => ?_
-        cases res with
-        | none => exact qb_pure none 0
-        | some inner' =>
-          cases inner' with
-          | none => exact qb_pure (some none) 0
-          | some vim => exact qb_pure _ 0
-
-omit hQu in
-theorem qb_commitE [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (s : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party)
-    (old new : VP Γ T Sig (Option SS) (Option RS)) (pos : Pos) :
-    QB Q (commitE (hooksFS cka prng fs Δcka mo j) s P old new pos) 0 := by
-  unfold commitE
-  dsimp only [hooksFS]
-  refine qb_bind0 (qb_liftH (qb_pure (some new) 0)) fun res => ?_
-  cases res with
-  | none => exact qb_bind0 qb_abortE fun _ => qb_pure none 0
-  | some new' => exact qb_pure _ 0
-
-theorem qb_transmitE [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
-    (q : Party × M × Option CCoins) :
-    QB Q (transmitE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep mo.policy q) 2 := by
-  rcases q with ⟨P, m, r⟩
-  unfold transmitE
-  refine qb_bind0 qb_get fun es => ?_
-  by_cases h1 : (es.abort || es.g.win) = true
-  · simp only [h1, ↓reduceIte]
-    exact qb_pure none 2
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-    cases es.g.epMgmt (2 + Δcka) qep P r.isSome with
-    | none => exact qb_pure none 2
-    | some s₁ =>
-      dsimp only
-      split_ifs
-      · exact qb_bind0 qb_abortE fun _ => qb_pure none 2
-      · refine qb_bind_r (qb_liftH (qb_vSend hQu cka prng fs Δcka mo j s₁ P (s₁.st P) m none r))
-          fun res => ?_
-        cases res with
-        | none => exact qb_bind0 qb_abortE fun _ => qb_pure none 0
-        | some sc => exact qb_bind0 (qb_modify _) fun _ => qb_pure (some sc.2) 0
-
-theorem qb_challE [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
-    (q : Party × M × M × Option CCoins) :
-    QB Q (challE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep mo.cfg mo.policy q) 2 := by
-  rcases q with ⟨P, m₀, m₁, r⟩
-  unfold challE
-  refine qb_bind0 qb_get fun es => ?_
-  by_cases h1 : (es.abort || es.g.win) = true
-  · simp only [h1, ↓reduceIte]
-    exact qb_pure none 2
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-    cases es.g.epMgmt (2 + Δcka) qep P r.isSome with
-    | none => exact qb_pure none 2
-    | some s₁ =>
-      dsimp only
-      by_cases h2 : (!s₁.safeCh (2 + Δcka) P || !(mo.cfg (M := M)).challAllowedIn (s₁.epoch P)) = true
-      · simp only [h2, ↓reduceIte]
-        exact qb_pure none 2
-      · simp only [h2, Bool.false_eq_true, ↓reduceIte]
-        by_cases h3 : mo.policy.leakDoom es.g s₁ = true
-        · simp only [h3, ↓reduceIte]
-          exact qb_bind0 qb_abortE fun _ => qb_pure none 2
-        · simp only [h3, Bool.false_eq_true, ↓reduceIte]
-          refine qb_bind_r
-            (qb_liftH (qb_vSend hQu cka prng fs Δcka mo j s₁ P (s₁.st P) _ (some (m₀, m₁)) r))
-            fun res => ?_
-          cases res with
-          | none => exact qb_bind0 qb_abortE fun _ => qb_pure none 0
-          | some sc => exact qb_bind0 (qb_modify _) fun _ => qb_pure (some sc.2) 0
-
-theorem qb_deliverE [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (q : Party × (Header T × E)) :
-    QB Q (deliverE (hooksFS cka prng fs Δcka mo j) fs.maxSkip mo.cfg q) 2 := by
-  rcases q with ⟨P, c⟩
-  unfold deliverE
-  refine qb_bind0 qb_get fun es => ?_
-  by_cases h1 : (es.abort || es.g.win) = true
-  · simp only [h1, ↓reduceIte]
-    exact qb_pure none 2
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-    cases es.g.inTransit P.other c with
-    | none => exact qb_pure none 2
-    | some r =>
-      dsimp only
-      refine qb_bind_r (qb_liftH (qb_vRecv hQu cka prng fs Δcka mo j es.g P (es.g.st P) c (some r)))
-        fun res => ?_
-      cases res with
-      | none => exact qb_bind0 qb_abortE fun _ => qb_pure none 0
-      | some inner =>
-        cases inner with
-        | none =>
-          dsimp only
-          split_ifs
-          · exact qb_bind0 (qb_modify _) fun _ => qb_pure (some RecvResult.rejected) 0
-          · exact qb_pure (some RecvResult.rejected) 0
-        | some stim =>
-          rcases stim with ⟨st', t', i', m'⟩
-          dsimp only
-          refine qb_bind0 (qb_commitE cka prng fs Δcka mo j es.g P (es.g.st P) st' r.pos)
-            fun s₁? => ?_
-          cases s₁? with
-          | none => exact qb_pure none 0
-          | some s₁ => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
-
-theorem qb_injectE [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
-    (q : Party × (Header T × E)) :
-    QB Q (injectE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep mo.cfg q) 2 := by
-  rcases q with ⟨P, c⟩
-  unfold injectE
-  refine qb_bind0 qb_get fun es => ?_
-  dsimp only
-  by_cases h1 :
-      (es.abort || es.g.win || (es.g.inTransit P.other c).isSome || !es.g.safeInj (2 + Δcka)) = true
-  · simp only [h1, ↓reduceIte]
-    exact qb_pure none 2
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-    refine qb_bind_r (qb_liftH (qb_vRecv hQu cka prng fs Δcka mo j es.g P (es.g.st P) c none))
-      fun res => ?_
-    cases res with
-    | none => exact qb_bind0 qb_abortE fun _ => qb_pure none 0
-    | some inner =>
-      cases inner with
-      | none => exact qb_pure (some RecvResult.rejected) 0
-      | some stim =>
-        rcases stim with ⟨st', t', i', m'⟩
-        dsimp only
-        by_cases h2 : qep + 1 < t'
-        · simp only [h2, ↓reduceIte]
-          exact qb_pure (some RecvResult.rejected) 0
-        · simp only [h2, ↓reduceIte]
-          by_cases h3 : es.g.trivial (2 + Δcka) ⟨P.other, t', i'⟩ = true
-          · simp only [h3, ↓reduceIte]
-            refine qb_bind0
-              (qb_commitE cka prng fs Δcka mo j es.g P (es.g.st P) st' ⟨P.other, t', i'⟩)
-              fun s₁? => ?_
-            cases s₁? with
-            | none => exact qb_pure none 0
-            | some s₁ => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
-          · simp only [h3, Bool.false_eq_true, ↓reduceIte]
-            split_ifs
-            · exact qb_bind0 (qb_modify _) fun _ => qb_pure (some RecvResult.rejected) 0
-            · exact qb_pure (some RecvResult.rejected) 0
-
-omit hQu in
-theorem qb_corrE [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (P : Party) :
-    QB Q (corrE (hooksFS cka prng fs Δcka mo j) mo.policy P) 2 := by
-  unfold corrE
-  refine qb_bind0 qb_get fun es => ?_
-  dsimp only
-  split_ifs
-  · exact qb_pure none 2
-  · exact qb_bind0 qb_abortE fun _ => qb_pure none 2
-  · refine qb_bind_r (qb_liftH (qb_reveal cka prng fs Δcka mo j es.g P (es.g.st P)))
-      fun res => ?_
-    cases res with
-    | none => exact qb_bind0 qb_abortE fun _ => qb_pure none 0
-    | some st => exact qb_bind0 (qb_modify _) fun _ => qb_pure (some st) 0
-
-theorem qb_coinsE (n : ℕ) :
-    QB Q (coinsE n : EM (FSpec SS RS T M E) Γ T Sig (Option SS) (Option RS) M E
-      (FSState T Sig K I SS RS E) (Fin (n + 1))) 0 :=
-  qb_stateT_lift ((isQueryBoundP_query_iff Q (.inl n) 0).2 (fun h => absurd h (hQu n)))
-
-theorem qb_implE_inr [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
-    (t : (SM.spec (PartyState Γ T Sig SS RS) M CCoins (Header T × E)).Domain) :
-    QB Q (implE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy
-      (.inr t)) 2 := by
-  rcases t with ((((q | q) | q) | q) | P)
-  · exact qb_transmitE hQu cka prng fs Δcka qep mo j q
-  · exact qb_challE hQu cka prng fs Δcka qep mo j q
-  · exact qb_deliverE hQu cka prng fs Δcka mo j q
-  · exact qb_injectE hQu cka prng fs Δcka qep mo j q
-  · exact qb_corrE cka prng fs Δcka mo j P
-
-theorem isQueryBoundP_runFS [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I]
-    [Inhabited E] [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
-    (b : Bool) (A : SchemeAdversary Γ T Sig SS RS M CCoins E) {q : ℕ}
-    (hq : MakesAtMostQueries A q) :
-    IsQueryBoundP (runFS cka prng fs lam Δcka qep mo j b A) Q (2 * q) := by
-  unfold runFS engRun
-  have hinit : IsQueryBoundP ((initFS cka prng fs lam mo j).run {}) Q 0 :=
-    qb_initFS hQu cka prng fs lam mo j {}
-  have hsim : ∀ es, IsQueryBoundP
-      ((simulateQ (implE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep fs.maxSkip mo.cfg
-        mo.policy) A).run es) Q (2 * q) := by
-    intro es
-    refine simulateQ_run_of_step_mul hq ?_ ?_ es
-    · rintro (u | t) ht s
-      · simp at ht
-      · exact qb_implE_inr hQu cka prng fs Δcka qep mo j t s
-    · rintro (u | t) ht s
-      · exact qb_coinsE hQu u s
-      · simp at ht
-  simpa using isQueryBoundP_bind hinit fun ⟨vs, h⟩ _ => by
-    cases vs with
-    | none => exact isQueryBoundP_pure Q none (2 * q)
-    | some vAvB =>
-      rcases vAvB with ⟨vA, vB⟩
-      simpa using isQueryBoundP_bind (hsim _) fun res _ => isQueryBoundP_pure Q (some res) 0
-
-end HooksFS
-
-theorem isQueryBoundP_congr {ι α : Type} {spec : OracleSpec.{0, 0} ι}
-    {oa : OracleComp spec α} {p q : ι → Prop} [DecidablePred p] [DecidablePred q]
-    (hpq : ∀ x, p x ↔ q x) {n : ℕ} (h : IsQueryBoundP oa p n) :
-    IsQueryBoundP oa q n := by
-  induction oa using OracleComp.inductionOn generalizing n with
-  | pure _ => trivial
-  | query_bind t mx ih =>
-    rw [isQueryBoundP_query_bind_iff] at h ⊢
-    exact ⟨h.1.imp (mt (hpq t).mpr) id, fun u => by
-      simpa [hpq t] using ih u (h.2 u)⟩
-
-abbrev QFS (SS RS T M E : Type) : (RSpec SS RS T M E).Domain → Prop :=
-  (· matches .inr _)
-
-theorem hQu_QFS (SS RS T M E : Type) : ∀ u : ℕ, ¬ QFS SS RS T M E (.inl u) := by
-  intro _ h; nomatch h
-
-section HooksFSDec
-
-variable {Q : (RSpec SS RS T M E).Domain → Prop} [DecidablePred Q]
-  (hQu : ∀ u, ¬ Q (.inl u))
-  (hQt : ∀ a m, ¬ Q (.inr (.inl (.inl (.inl (.inl (.inl (a, m))))))))
-  (hQch : ∀ a m₀ m₁, ¬ Q (.inr (.inl (.inl (.inl (.inl (.inr (a, m₀, m₁))))))))
-  (hQcs : ¬ Q (.inr (.inl (.inl (.inl (.inr ()))))))
-  (hQcr : ¬ Q (.inr (.inl (.inl (.inr ())))))
-
-theorem qb_liftF_query_zero (t : (RSpec SS RS T M E).Domain) (ht : ¬ Q t) :
-    QB Q (liftF (SS := SS) (RS := RS) (T := T) (M := M) (E := E) (Sig := Sig) (K := K) (I := I)
-      (query (spec := RSpec SS RS T M E) t)) 0 :=
-  qb_stateT_lift ((isQueryBoundP_query_iff Q t 0).2 (fun h => absurd h ht))
-
-include hQt hQch hQcs in
-theorem qb_fsSend_zero [DecidableEq T] [DecidableEq E] [DecidableEq I] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
-    (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party) (t : ℕ)
-    (ssv : Option SS) (h : Header T) (m : M) (pair : Option (M × M)) :
-    QB Q ((hooksFS cka prng fs Δcka mo j).fsSend ctx P t ssv h m pair) 0 := by
-  dsimp only [hooksFS]
-  cases ssv with
-  | some ss => exact qb_pure _ 0
-  | none =>
-    refine qb_bind0 qb_get fun s => ?_
-    cases s.ext with
-    | some sr =>
-      exact qb_bind0 (qb_set _) fun _ => qb_pure _ 0
-    | none =>
-      dsimp only
-      by_cases hc : (!ctx.safeCh (2 + Δcka) P && !s.fsSCorr) = true
-      · simp only [hc, ↓reduceIte]
-        refine qb_bind0 (qb_liftF_query_zero _ hQcs) fun r => ?_
-        cases r with
-        | none =>
-          simp only [pure_bind, Bool.not_false, ↓reduceIte]
-          exact qb_pure none 0
-        | some _ =>
-          refine qb_bind0 (qb_modify _) fun _ => ?_
-          simp only [pure_bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          rcases pair with _ | ⟨m₀, m₁⟩
-          · refine qb_bind0 (qb_liftF_query_zero _ (hQt h m)) fun e? => ?_
-            cases e? with
-            | none => exact qb_pure none 0
-            | some e => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
-          · refine qb_bind0 (qb_liftF_query_zero _ (hQch h m₀ m₁)) fun e? => ?_
-            cases e? with
-            | none => exact qb_pure none 0
-            | some e => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte, pure_bind, Bool.not_true]
-        rcases pair with _ | ⟨m₀, m₁⟩
-        · refine qb_bind0 (qb_liftF_query_zero _ (hQt h m)) fun e? => ?_
-          cases e? with
-          | none => exact qb_pure none 0
-          | some e => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
-        · refine qb_bind0 (qb_liftF_query_zero _ (hQch h m₀ m₁)) fun e? => ?_
-          cases e? with
-          | none => exact qb_pure none 0
-          | some e => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
-
 theorem qb_fsRecv_one [DecidableEq T] [DecidableEq E] [DecidableEq I] [SampleableType CCoins]
     [SampleableType I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
@@ -893,31 +393,43 @@ theorem qb_fsRecv_one [DecidableEq T] [DecidableEq E] [DecidableEq I] [Sampleabl
              refine qb_bind0 (qb_modify _) fun _ => ?_
              cases mo' <;> cases rec <;> exact qb_pure _ 0)
 
-include hQcs hQcr in
-theorem qb_reveal_zero [DecidableEq T] [DecidableEq E] [DecidableEq I] [SampleableType CCoins]
+omit hQu in
+theorem qb_fsRecv [DecidableEq T] [DecidableEq E] [DecidableEq I] [SampleableType CCoins]
     [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party) (t : ℕ)
+    (rsv : Option RS) (h : Header T) (e : E) (rec : Option (Record M (Header T × E))) :
+    QB Q ((hooksFS cka prng fs Δcka mo j).fsRecv ctx P t rsv h e rec) 2 :=
+  qb_mono (qb_fsRecv_one cka prng fs Δcka mo j ctx P t rsv h e rec) (by omega)
+
+omit hQu in
+private theorem qb_reveal_k [DecidableEq T] [DecidableEq E] [DecidableEq I] [SampleableType CCoins]
+    [SampleableType I] [SampleableType K] (k : ℕ)
+    (hQcs : k = 0 → ¬ Q (.inr (.inl (.inl (.inl (.inr ()))))))
+    (hQcr : k = 0 → ¬ Q (.inr (.inl (.inl (.inr ())))))
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
     (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party)
     (vp : PartyState Γ T Sig (Option SS) (Option RS)) :
-    QB Q ((hooksFS cka prng fs Δcka mo j).reveal ctx P vp) 0 := by
+    QB Q ((hooksFS cka prng fs Δcka mo j).reveal ctx P vp) (k + k) := by
   dsimp only [hooksFS]
   cases vp.vS with
   | none =>
     simp only [pure_bind]
     cases vp.vR mo.tStar with
-    | none => exact qb_pure _ 0
+    | none => exact qb_pure _ _
     | some rsv =>
       cases rsv with
-      | some rs => exact qb_pure _ 0
+      | some rs => exact qb_pure _ _
       | none =>
         refine qb_bind0 qb_get fun s => ?_
         cases s.ext with
-        | some sr => exact qb_pure _ 0
+        | some sr => exact qb_pure _ _
         | none =>
           split_ifs
-          · exact qb_pure none 0
-          · refine qb_bind0 (qb_liftF_query_zero _ hQcr) fun r => ?_
+          · exact qb_pure none _
+          · refine qb_mono (qb_bind_r (qb_liftF_query_k k _ hQcr) fun r => ?_) (by omega)
             cases r with
             | none => exact qb_pure none 0
             | some sr => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
@@ -926,18 +438,18 @@ theorem qb_reveal_zero [DecidableEq T] [DecidableEq E] [DecidableEq I] [Sampleab
     | some ss =>
       simp only [pure_bind]
       cases vp.vR mo.tStar with
-      | none => exact qb_pure _ 0
+      | none => exact qb_pure _ _
       | some rsv =>
         cases rsv with
-        | some rs => exact qb_pure _ 0
+        | some rs => exact qb_pure _ _
         | none =>
           refine qb_bind0 qb_get fun s => ?_
           cases s.ext with
-          | some sr => exact qb_pure _ 0
+          | some sr => exact qb_pure _ _
           | none =>
             split_ifs
-            · exact qb_pure none 0
-            · refine qb_bind0 (qb_liftF_query_zero _ hQcr) fun r => ?_
+            · exact qb_pure none _
+            · refine qb_mono (qb_bind_r (qb_liftF_query_k k _ hQcr) fun r => ?_) (by omega)
               cases r with
               | none => exact qb_pure none 0
               | some sr => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
@@ -947,86 +459,95 @@ theorem qb_reveal_zero [DecidableEq T] [DecidableEq E] [DecidableEq I] [Sampleab
       | some sr =>
         simp only [pure_bind]
         cases vp.vR mo.tStar with
-        | none => exact qb_pure _ 0
+        | none => exact qb_pure _ _
         | some rsv =>
           cases rsv with
-          | some rs => exact qb_pure _ 0
+          | some rs => exact qb_pure _ _
           | none =>
             refine qb_bind0 qb_get fun s' => ?_
             cases s'.ext with
-            | some sr' => exact qb_pure _ 0
+            | some sr' => exact qb_pure _ _
             | none =>
               split_ifs
-              · exact qb_pure none 0
-              · refine qb_bind0 (qb_liftF_query_zero _ hQcr) fun r => ?_
+              · exact qb_pure none _
+              · refine qb_mono (qb_bind_r (qb_liftF_query_k k _ hQcr) fun r => ?_) (by omega)
                 cases r with
                 | none => exact qb_pure none 0
                 | some sr' => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
       | none =>
-        refine qb_bind0 (qb_liftF_query_zero _ hQcs) fun r => ?_
+        refine qb_bind (qb_liftF_query_k k _ hQcs) fun r => ?_
         cases r with
-        | none =>
-          simp only [pure_bind]
-          exact qb_pure none 0
+        | none => simp only [pure_bind]; exact qb_pure none k
         | some ss =>
           refine qb_bind0 (qb_modify _) fun _ => ?_
           simp only [pure_bind]
           cases vp.vR mo.tStar with
-          | none => exact qb_pure _ 0
+          | none => exact qb_pure _ k
           | some rsv =>
             cases rsv with
-            | some rs => exact qb_pure _ 0
+            | some rs => exact qb_pure _ k
             | none =>
               refine qb_bind0 qb_get fun s' => ?_
               cases s'.ext with
-              | some sr' => exact qb_pure _ 0
+              | some sr' => exact qb_pure _ k
               | none =>
                 split_ifs
-                · exact qb_pure none 0
-                · refine qb_bind0 (qb_liftF_query_zero _ hQcr) fun r' => ?_
+                · exact qb_pure none k
+                · refine qb_bind_r (qb_liftF_query_k k _ hQcr) fun r' => ?_
                   cases r' with
                   | none => exact qb_pure none 0
                   | some sr' => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
 
-include hQu hQt hQch hQcs in
-theorem qb_vSend_zero [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
+omit hQu in
+theorem qb_reveal [DecidableEq T] [DecidableEq E] [DecidableEq I] [SampleableType CCoins]
+    [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party)
+    (vp : PartyState Γ T Sig (Option SS) (Option RS)) :
+    QB Q ((hooksFS cka prng fs Δcka mo j).reveal ctx P vp) 2 :=
+  qb_reveal_k 1 (by simp) (by simp) cka prng fs Δcka mo j ctx P vp
+
+private theorem qb_vSend_k [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K] (k : ℕ)
+    (hQt : k = 0 → ∀ a m, ¬ Q (.inr (.inl (.inl (.inl (.inl (.inl (a, m))))))))
+    (hQch : k = 0 → ∀ a m₀ m₁, ¬ Q (.inr (.inl (.inl (.inl (.inl (.inr (a, m₀, m₁))))))))
+    (hQcs : k = 0 → ¬ Q (.inr (.inl (.inl (.inl (.inr ()))))))
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party)
+    (s : VP Γ T Sig (Option SS) (Option RS)) (m : M)
+    (pair : Option (M × M)) (r : Option CCoins) :
+    QB Q (vSend (hooksFS cka prng fs Δcka mo j) ctx P s m pair r) (k + k) := by
+  unfold vSend; dsimp only; split_ifs
+  · refine qb_bind0 (qb_startSend hQu cka prng fs Δcka mo j ctx P (s.tcur + 1) s.γ s.root r)
+      fun res => ?_
+    cases res with
+    | none => simp only [pure_bind]; exact qb_pure none (k + k)
+    | some quad =>
+      rcases quad with ⟨γ', T', σ', ss⟩
+      simp only [pure_bind]
+      refine qb_bind_r
+        (qb_fsSend_k k hQt hQch hQcs cka prng fs Δcka mo j ctx P (s.tcur + 1) ss (s.tcur + 1, some T') m pair)
+        fun res' => by cases res' <;> exact qb_pure _ 0
+  · simp only [pure_bind]
+    cases s.vS with
+    | none => exact qb_pure _ (k + k)
+    | some v =>
+      refine qb_bind_r
+        (qb_fsSend_k k hQt hQch hQcs cka prng fs Δcka mo j ctx P s.tcur v (s.tcur, s.curCkaMsg) m pair)
+        fun res => by cases res <;> exact qb_pure _ 0
+
+theorem qb_vSend [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
     (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party)
     (s : VP Γ T Sig (Option SS) (Option RS)) (m : M)
     (pair : Option (M × M)) (r : Option CCoins) :
-    QB Q (vSend (hooksFS cka prng fs Δcka mo j) ctx P s m pair r) 0 := by
-  unfold vSend
-  dsimp only
-  split_ifs
-  · refine qb_bind0 (qb_startSend hQu cka prng fs Δcka mo j ctx P (s.tcur + 1) s.γ s.root r)
-      fun res => ?_
-    cases res with
-    | none =>
-      simp only [pure_bind]
-      exact qb_pure none 0
-    | some quad =>
-      rcases quad with ⟨γ', T', σ', ss⟩
-      simp only [pure_bind]
-      refine qb_bind0
-        (qb_fsSend_zero hQt hQch hQcs cka prng fs Δcka mo j ctx P (s.tcur + 1) ss (s.tcur + 1, some T') m pair)
-        fun res' => ?_
-      cases res' with
-      | none => exact qb_pure none 0
-      | some ve => exact qb_pure _ 0
-  · simp only [pure_bind]
-    cases s.vS with
-    | none => exact qb_pure _ 0
-    | some v =>
-      refine qb_bind0
-        (qb_fsSend_zero hQt hQch hQcs cka prng fs Δcka mo j ctx P s.tcur v (s.tcur, s.curCkaMsg) m pair)
-        fun res => ?_
-      cases res with
-      | none => exact qb_pure none 0
-      | some ve => exact qb_pure _ 0
+    QB Q (vSend (hooksFS cka prng fs Δcka mo j) ctx P s m pair r) 2 :=
+  qb_vSend_k hQu 1 (by simp) (by simp) (by simp) cka prng fs Δcka mo j ctx P s m pair r
 
-include hQu in
 theorem qb_vRecv_one [DecidableEq T] [DecidableEq E] [DecidableEq I]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
@@ -1035,117 +556,136 @@ theorem qb_vRecv_one [DecidableEq T] [DecidableEq E] [DecidableEq I]
     (s : VP Γ T Sig (Option SS) (Option RS))
     (c : Header T × E) (rec : Option (Record M (Header T × E))) :
     QB Q (vRecv (hooksFS cka prng fs Δcka mo j) ctx P s c rec) 1 := by
-  unfold vRecv
-  dsimp only
+  unfold vRecv; dsimp only
   by_cases h1 : (s.id.sendsIn c.1.1 || decide (s.tcur + 1 < c.1.1)) = true
-  · simp only [h1, ↓reduceIte]
-    exact qb_pure (some none) 1
+  · simp only [h1, ↓reduceIte]; exact qb_pure (some none) 1
   · simp only [h1, Bool.false_eq_true, ↓reduceIte]
     by_cases h2 : c.1.1 = s.tcur + 1
     · rw [ite_eq_left h2]
       cases c.1.2 with
-      | none =>
-        simp only [pure_bind]
-        exact qb_pure (some none) 1
+      | none => simp only [pure_bind]; exact qb_pure (some none) 1
       | some Tn =>
         dsimp only
         refine qb_bind0 (qb_startRecv hQu cka prng fs Δcka mo j ctx P c.1.1 s.γ s.root Tn)
           fun res => ?_
         cases res with
-        | none =>
-          simp only [pure_bind]
-          exact qb_pure none 1
+        | none => simp only [pure_bind]; exact qb_pure none 1
         | some inner =>
           cases inner with
-          | none =>
-            simp only [pure_bind]
-            exact qb_pure (some none) 1
+          | none => simp only [pure_bind]; exact qb_pure (some none) 1
           | some triple =>
             rcases triple with ⟨γ', σ', rs⟩
             simp only [pure_bind, Function.update_self]
             refine qb_bind_r
               (qb_fsRecv_one cka prng fs Δcka mo j ctx P c.1.1 rs c.1 c.2 rec)
-              fun res' => ?_
-            cases res' with
-            | none => exact qb_pure none 0
-            | some inner' =>
-              cases inner' with
-              | none => exact qb_pure (some none) 0
-              | some vim => exact qb_pure _ 0
+              fun res' => by rcases res' with _ | (_ | _) <;> exact qb_pure _ 0
     · simp only [h2, ↓reduceIte, pure_bind]
       cases s.vR c.1.1 with
       | none => exact qb_pure (some none) 1
       | some v =>
-        refine qb_bind_r
-          (qb_fsRecv_one cka prng fs Δcka mo j ctx P c.1.1 v c.1 c.2 rec)
-          fun res => ?_
-        cases res with
-        | none => exact qb_pure none 0
-        | some inner' =>
-          cases inner' with
-          | none => exact qb_pure (some none) 0
-          | some vim => exact qb_pure _ 0
+        refine qb_bind_r (qb_fsRecv_one cka prng fs Δcka mo j ctx P c.1.1 v c.1 c.2 rec)
+          fun res => by rcases res with _ | (_ | _) <;> exact qb_pure _ 0
 
-include hQu hQt hQch hQcs in
-theorem qb_transmitE_zero [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
+theorem qb_vRecv [DecidableEq T] [DecidableEq E] [DecidableEq I]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party)
+    (s : VP Γ T Sig (Option SS) (Option RS))
+    (c : Header T × E) (rec : Option (Record M (Header T × E))) :
+    QB Q (vRecv (hooksFS cka prng fs Δcka mo j) ctx P s c rec) 2 :=
+  qb_mono (qb_vRecv_one hQu cka prng fs Δcka mo j ctx P s c rec) (by omega)
+
+omit hQu in
+theorem qb_commitE [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (s : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party)
+    (old new : VP Γ T Sig (Option SS) (Option RS)) (pos : Pos) :
+    QB Q (commitE (hooksFS cka prng fs Δcka mo j) s P old new pos) 0 := by
+  unfold commitE; dsimp only [hooksFS]
+  refine qb_bind0 (qb_liftH (qb_pure (some new) 0)) fun res => ?_
+  cases res with
+  | none => exact qb_bind0 qb_abortE fun _ => qb_pure none 0
+  | some new' => exact qb_pure _ 0
+
+private theorem qb_transmitE_k [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I]
+    [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K] (k : ℕ)
+    (hQt : k = 0 → ∀ a m, ¬ Q (.inr (.inl (.inl (.inl (.inl (.inl (a, m))))))))
+    (hQch : k = 0 → ∀ a m₀ m₁, ¬ Q (.inr (.inl (.inl (.inl (.inl (.inr (a, m₀, m₁))))))))
+    (hQcs : k = 0 → ¬ Q (.inr (.inl (.inl (.inl (.inr ()))))))
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
     (q : Party × M × Option CCoins) :
-    QB Q (transmitE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep mo.policy q) 0 := by
+    QB Q (transmitE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep mo.policy q) (k + k) := by
   rcases q with ⟨P, m, r⟩
   unfold transmitE
   refine qb_bind0 qb_get fun es => ?_
   by_cases h1 : (es.abort || es.g.win) = true
-  · simp only [h1, ↓reduceIte]
-    exact qb_pure none 0
+  · simp only [h1, ↓reduceIte]; exact qb_pure none (k + k)
   · simp only [h1, Bool.false_eq_true, ↓reduceIte]
     cases es.g.epMgmt (2 + Δcka) qep P r.isSome with
-    | none => exact qb_pure none 0
+    | none => exact qb_pure none (k + k)
     | some s₁ =>
-      dsimp only
-      split_ifs
-      · exact qb_bind0 qb_abortE fun _ => qb_pure none 0
-      · refine qb_bind0 (qb_liftH (qb_vSend_zero hQu hQt hQch hQcs cka prng fs Δcka mo j s₁ P (s₁.st P) m none r))
+      dsimp only; split_ifs
+      · exact qb_bind0 qb_abortE fun _ => qb_pure none (k + k)
+      · refine qb_bind_r
+          (qb_liftH (qb_vSend_k hQu k hQt hQch hQcs cka prng fs Δcka mo j s₁ P (s₁.st P) m none r))
           fun res => ?_
         cases res with
         | none => exact qb_bind0 qb_abortE fun _ => qb_pure none 0
         | some sc => exact qb_bind0 (qb_modify _) fun _ => qb_pure (some sc.2) 0
 
-include hQu hQt hQch hQcs in
-theorem qb_challE_zero [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
+theorem qb_transmitE [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
+    (q : Party × M × Option CCoins) :
+    QB Q (transmitE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep mo.policy q) 2 :=
+  qb_transmitE_k hQu 1 (by simp) (by simp) (by simp) cka prng fs Δcka qep mo j q
+
+private theorem qb_challE_k [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I]
+    [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K] (k : ℕ)
+    (hQt : k = 0 → ∀ a m, ¬ Q (.inr (.inl (.inl (.inl (.inl (.inl (a, m))))))))
+    (hQch : k = 0 → ∀ a m₀ m₁, ¬ Q (.inr (.inl (.inl (.inl (.inl (.inr (a, m₀, m₁))))))))
+    (hQcs : k = 0 → ¬ Q (.inr (.inl (.inl (.inl (.inr ()))))))
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
     (q : Party × M × M × Option CCoins) :
-    QB Q (challE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep mo.cfg mo.policy q) 0 := by
+    QB Q (challE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep mo.cfg mo.policy q) (k + k) := by
   rcases q with ⟨P, m₀, m₁, r⟩
   unfold challE
   refine qb_bind0 qb_get fun es => ?_
   by_cases h1 : (es.abort || es.g.win) = true
-  · simp only [h1, ↓reduceIte]
-    exact qb_pure none 0
+  · simp only [h1, ↓reduceIte]; exact qb_pure none (k + k)
   · simp only [h1, Bool.false_eq_true, ↓reduceIte]
     cases es.g.epMgmt (2 + Δcka) qep P r.isSome with
-    | none => exact qb_pure none 0
+    | none => exact qb_pure none (k + k)
     | some s₁ =>
       dsimp only
       by_cases h2 : (!s₁.safeCh (2 + Δcka) P || !(mo.cfg (M := M)).challAllowedIn (s₁.epoch P)) = true
-      · simp only [h2, ↓reduceIte]
-        exact qb_pure none 0
+      · simp only [h2, ↓reduceIte]; exact qb_pure none (k + k)
       · simp only [h2, Bool.false_eq_true, ↓reduceIte]
         by_cases h3 : mo.policy.leakDoom es.g s₁ = true
-        · simp only [h3, ↓reduceIte]
-          exact qb_bind0 qb_abortE fun _ => qb_pure none 0
+        · simp only [h3, ↓reduceIte]; exact qb_bind0 qb_abortE fun _ => qb_pure none (k + k)
         · simp only [h3, Bool.false_eq_true, ↓reduceIte]
-          refine qb_bind0
-            (qb_liftH (qb_vSend_zero hQu hQt hQch hQcs cka prng fs Δcka mo j s₁ P (s₁.st P) _ (some (m₀, m₁)) r))
+          refine qb_bind_r
+            (qb_liftH (qb_vSend_k hQu k hQt hQch hQcs cka prng fs Δcka mo j s₁ P (s₁.st P) _
+              (some (m₀, m₁)) r))
             fun res => ?_
           cases res with
           | none => exact qb_bind0 qb_abortE fun _ => qb_pure none 0
           | some sc => exact qb_bind0 (qb_modify _) fun _ => qb_pure (some sc.2) 0
 
-include hQu in
+theorem qb_challE [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
+    (q : Party × M × M × Option CCoins) :
+    QB Q (challE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep mo.cfg mo.policy q) 2 :=
+  qb_challE_k hQu 1 (by simp) (by simp) (by simp) cka prng fs Δcka qep mo j q
+
 theorem qb_deliverE_one [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
@@ -1156,8 +696,7 @@ theorem qb_deliverE_one [DecidableEq M] [DecidableEq T] [DecidableEq E] [Decidab
   unfold deliverE
   refine qb_bind0 qb_get fun es => ?_
   by_cases h1 : (es.abort || es.g.win) = true
-  · simp only [h1, ↓reduceIte]
-    exact qb_pure none 1
+  · simp only [h1, ↓reduceIte]; exact qb_pure none 1
   · simp only [h1, Bool.false_eq_true, ↓reduceIte]
     cases es.g.inTransit P.other c with
     | none => exact qb_pure none 1
@@ -1170,20 +709,25 @@ theorem qb_deliverE_one [DecidableEq M] [DecidableEq T] [DecidableEq E] [Decidab
       | some inner =>
         cases inner with
         | none =>
-          dsimp only
-          split_ifs
+          dsimp only; split_ifs
           · exact qb_bind0 (qb_modify _) fun _ => qb_pure (some RecvResult.rejected) 0
           · exact qb_pure (some RecvResult.rejected) 0
         | some stim =>
-          rcases stim with ⟨st', t', i', m'⟩
-          dsimp only
+          rcases stim with ⟨st', t', i', m'⟩; dsimp only
           refine qb_bind0 (qb_commitE cka prng fs Δcka mo j es.g P (es.g.st P) st' r.pos)
             fun s₁? => ?_
           cases s₁? with
           | none => exact qb_pure none 0
           | some s₁ => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
 
-include hQu in
+theorem qb_deliverE [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (q : Party × (Header T × E)) :
+    QB Q (deliverE (hooksFS cka prng fs Δcka mo j) fs.maxSkip mo.cfg q) 2 :=
+  qb_mono (qb_deliverE_one hQu cka prng fs Δcka mo j q) (by omega)
+
 theorem qb_injectE_one [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
@@ -1196,8 +740,7 @@ theorem qb_injectE_one [DecidableEq M] [DecidableEq T] [DecidableEq E] [Decidabl
   dsimp only
   by_cases h1 :
       (es.abort || es.g.win || (es.g.inTransit P.other c).isSome || !es.g.safeInj (2 + Δcka)) = true
-  · simp only [h1, ↓reduceIte]
-    exact qb_pure none 1
+  · simp only [h1, ↓reduceIte]; exact qb_pure none 1
   · simp only [h1, Bool.false_eq_true, ↓reduceIte]
     refine qb_bind_r (qb_liftH (qb_vRecv_one hQu cka prng fs Δcka mo j es.g P (es.g.st P) c none))
       fun res => ?_
@@ -1207,11 +750,9 @@ theorem qb_injectE_one [DecidableEq M] [DecidableEq T] [DecidableEq E] [Decidabl
       cases inner with
       | none => exact qb_pure (some RecvResult.rejected) 0
       | some stim =>
-        rcases stim with ⟨st', t', i', m'⟩
-        dsimp only
+        rcases stim with ⟨st', t', i', m'⟩; dsimp only
         by_cases h2 : qep + 1 < t'
-        · simp only [h2, ↓reduceIte]
-          exact qb_pure (some RecvResult.rejected) 0
+        · simp only [h2, ↓reduceIte]; exact qb_pure (some RecvResult.rejected) 0
         · simp only [h2, ↓reduceIte]
           by_cases h3 : es.g.trivial (2 + Δcka) ⟨P.other, t', i'⟩ = true
           · simp only [h3, ↓reduceIte]
@@ -1221,10 +762,189 @@ theorem qb_injectE_one [DecidableEq M] [DecidableEq T] [DecidableEq E] [Decidabl
             cases s₁? with
             | none => exact qb_pure none 0
             | some s₁ => exact qb_bind0 (qb_modify _) fun _ => qb_pure _ 0
-          · simp only [h3, Bool.false_eq_true, ↓reduceIte]
-            split_ifs
+          · simp only [h3, Bool.false_eq_true, ↓reduceIte]; split_ifs
             · exact qb_bind0 (qb_modify _) fun _ => qb_pure (some RecvResult.rejected) 0
             · exact qb_pure (some RecvResult.rejected) 0
+
+theorem qb_injectE [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
+    (q : Party × (Header T × E)) :
+    QB Q (injectE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep mo.cfg q) 2 :=
+  qb_mono (qb_injectE_one hQu cka prng fs Δcka qep mo j q) (by omega)
+
+omit hQu in
+private theorem qb_corrE_k [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I]
+    [Inhabited E] [SampleableType CCoins] [SampleableType I] [SampleableType K] (k : ℕ)
+    (hQcs : k = 0 → ¬ Q (.inr (.inl (.inl (.inl (.inr ()))))))
+    (hQcr : k = 0 → ¬ Q (.inr (.inl (.inl (.inr ())))))
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (P : Party) :
+    QB Q (corrE (hooksFS cka prng fs Δcka mo j) mo.policy P) (k + k) := by
+  unfold corrE
+  refine qb_bind0 qb_get fun es => ?_
+  dsimp only; split_ifs
+  · exact qb_pure none (k + k)
+  · exact qb_bind0 qb_abortE fun _ => qb_pure none (k + k)
+  · refine qb_bind_r (qb_liftH (qb_reveal_k k hQcs hQcr cka prng fs Δcka mo j es.g P (es.g.st P)))
+      fun res => ?_
+    cases res with
+    | none => exact qb_bind0 qb_abortE fun _ => qb_pure none 0
+    | some st => exact qb_bind0 (qb_modify _) fun _ => qb_pure (some st) 0
+
+omit hQu in
+theorem qb_corrE [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (P : Party) :
+    QB Q (corrE (hooksFS cka prng fs Δcka mo j) mo.policy P) 2 :=
+  qb_corrE_k 1 (by simp) (by simp) cka prng fs Δcka mo j P
+
+theorem qb_coinsE (n : ℕ) :
+    QB Q (coinsE n : EM (FSpec SS RS T M E) Γ T Sig (Option SS) (Option RS) M E
+      (FSState T Sig K I SS RS E) (Fin (n + 1))) 0 :=
+  qb_stateT_lift ((isQueryBoundP_query_iff Q (.inl n) 0).2 (fun h => absurd h (hQu n)))
+
+private theorem isQueryBoundP_runFS_of_step [DecidableEq M] [DecidableEq T] [DecidableEq E]
+    [DecidableEq I] [Inhabited E] [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
+    [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
+    (b : Bool) (A : SchemeAdversary Γ T Sig SS RS M CCoins E) {q k : ℕ}
+    (hq : MakesAtMostQueries A q)
+    (hstep : ∀ t, QB Q (implE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep fs.maxSkip mo.cfg
+      mo.policy (.inr t)) k) :
+    IsQueryBoundP (runFS cka prng fs lam Δcka qep mo j b A) Q (k * q) := by
+  unfold runFS engRun
+  have hinit : IsQueryBoundP ((initFS cka prng fs lam mo j).run {}) Q 0 :=
+    qb_initFS hQu cka prng fs lam mo j {}
+  have hsim : ∀ es, IsQueryBoundP
+      ((simulateQ (implE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep fs.maxSkip mo.cfg
+        mo.policy) A).run es) Q (k * q) := fun es =>
+    simulateQ_run_of_step_mul hq
+      (fun t ht s => by
+        rcases t with u | t
+        · simp at ht
+        · exact hstep t s)
+      (fun t ht s => by
+        rcases t with u | t
+        · exact qb_coinsE hQu u s
+        · simp at ht) es
+  simpa using isQueryBoundP_bind hinit fun ⟨vs, h⟩ _ => by
+    cases vs with
+    | none => exact isQueryBoundP_pure Q none (k * q)
+    | some vAvB =>
+      rcases vAvB with ⟨vA, vB⟩
+      simpa using isQueryBoundP_bind (hsim _) fun res _ => isQueryBoundP_pure Q (some res) 0
+
+theorem qb_implE_inr [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
+    (t : (SM.spec (PartyState Γ T Sig SS RS) M CCoins (Header T × E)).Domain) :
+    QB Q (implE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy
+      (.inr t)) 2 := by
+  rcases t with ((((q | q) | q) | q) | P)
+  · exact qb_transmitE hQu cka prng fs Δcka qep mo j q
+  · exact qb_challE hQu cka prng fs Δcka qep mo j q
+  · exact qb_deliverE hQu cka prng fs Δcka mo j q
+  · exact qb_injectE hQu cka prng fs Δcka qep mo j q
+  · exact qb_corrE cka prng fs Δcka mo j P
+
+theorem isQueryBoundP_runFS [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I]
+    [Inhabited E] [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
+    [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
+    (b : Bool) (A : SchemeAdversary Γ T Sig SS RS M CCoins E) {q : ℕ}
+    (hq : MakesAtMostQueries A q) :
+    IsQueryBoundP (runFS cka prng fs lam Δcka qep mo j b A) Q (2 * q) :=
+  isQueryBoundP_runFS_of_step hQu cka prng fs lam Δcka qep mo j b A hq
+    (qb_implE_inr hQu cka prng fs Δcka qep mo j)
+
+end HooksFS
+
+theorem isQueryBoundP_congr {ι α : Type} {spec : OracleSpec.{0, 0} ι}
+    {oa : OracleComp spec α} {p q : ι → Prop} [DecidablePred p] [DecidablePred q]
+    (hpq : ∀ x, p x ↔ q x) {n : ℕ} (h : IsQueryBoundP oa p n) :
+    IsQueryBoundP oa q n := by
+  induction oa using OracleComp.inductionOn generalizing n with
+  | pure _ => trivial
+  | query_bind t mx ih =>
+    rw [isQueryBoundP_query_bind_iff] at h ⊢
+    exact ⟨h.1.imp (mt (hpq t).mpr) id, fun u => by
+      simpa [hpq t] using ih u (h.2 u)⟩
+
+abbrev QFS (SS RS T M E : Type) : (RSpec SS RS T M E).Domain → Prop :=
+  (· matches .inr _)
+
+theorem hQu_QFS (SS RS T M E : Type) : ∀ u : ℕ, ¬ QFS SS RS T M E (.inl u) := by
+  intro _ h; nomatch h
+
+section HooksFSDec
+
+variable {Q : (RSpec SS RS T M E).Domain → Prop} [DecidablePred Q]
+  (hQu : ∀ u, ¬ Q (.inl u))
+  (hQt : ∀ a m, ¬ Q (.inr (.inl (.inl (.inl (.inl (.inl (a, m))))))))
+  (hQch : ∀ a m₀ m₁, ¬ Q (.inr (.inl (.inl (.inl (.inl (.inr (a, m₀, m₁))))))))
+  (hQcs : ¬ Q (.inr (.inl (.inl (.inl (.inr ()))))))
+  (hQcr : ¬ Q (.inr (.inl (.inl (.inr ())))))
+
+include hQt hQch hQcs in
+theorem qb_fsSend_zero [DecidableEq T] [DecidableEq E] [DecidableEq I] [SampleableType CCoins]
+    [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party) (t : ℕ)
+    (ssv : Option SS) (h : Header T) (m : M) (pair : Option (M × M)) :
+    QB Q ((hooksFS cka prng fs Δcka mo j).fsSend ctx P t ssv h m pair) 0 :=
+  qb_fsSend_k 0 (fun _ => hQt) (fun _ => hQch) (fun _ => hQcs)
+    cka prng fs Δcka mo j ctx P t ssv h m pair
+
+include hQcs hQcr in
+theorem qb_reveal_zero [DecidableEq T] [DecidableEq E] [DecidableEq I] [SampleableType CCoins]
+    [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party)
+    (vp : PartyState Γ T Sig (Option SS) (Option RS)) :
+    QB Q ((hooksFS cka prng fs Δcka mo j).reveal ctx P vp) 0 :=
+  qb_reveal_k 0 (fun _ => hQcs) (fun _ => hQcr) cka prng fs Δcka mo j ctx P vp
+
+include hQu hQt hQch hQcs in
+theorem qb_vSend_zero [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
+    (ctx : Ctx Γ T Sig (Option SS) (Option RS) M E) (P : Party)
+    (s : VP Γ T Sig (Option SS) (Option RS)) (m : M)
+    (pair : Option (M × M)) (r : Option CCoins) :
+    QB Q (vSend (hooksFS cka prng fs Δcka mo j) ctx P s m pair r) 0 :=
+  qb_vSend_k hQu 0 (fun _ => hQt) (fun _ => hQch) (fun _ => hQcs)
+    cka prng fs Δcka mo j ctx P s m pair r
+
+include hQu hQt hQch hQcs in
+theorem qb_transmitE_zero [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
+    (q : Party × M × Option CCoins) :
+    QB Q (transmitE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep mo.policy q) 0 :=
+  qb_transmitE_k hQu 0 (fun _ => hQt) (fun _ => hQch) (fun _ => hQcs)
+    cka prng fs Δcka qep mo j q
+
+include hQu hQt hQch hQcs in
+theorem qb_challE_zero [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (mo : Mode) (j : ℕ)
+    (q : Party × M × M × Option CCoins) :
+    QB Q (challE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep mo.cfg mo.policy q) 0 :=
+  qb_challE_k hQu 0 (fun _ => hQt) (fun _ => hQch) (fun _ => hQcs)
+    cka prng fs Δcka qep mo j q
 
 include hQcs hQcr in
 theorem qb_corrE_zero [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
@@ -1232,18 +952,8 @@ theorem qb_corrE_zero [DecidableEq M] [DecidableEq T] [DecidableEq E] [Decidable
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ)
     (P : Party) :
-    QB Q (corrE (hooksFS cka prng fs Δcka mo j) mo.policy P) 0 := by
-  unfold corrE
-  refine qb_bind0 qb_get fun es => ?_
-  dsimp only
-  split_ifs
-  · exact qb_pure none 0
-  · exact qb_bind0 qb_abortE fun _ => qb_pure none 0
-  · refine qb_bind0 (qb_liftH (qb_reveal_zero hQcs hQcr cka prng fs Δcka mo j es.g P (es.g.st P)))
-      fun res => ?_
-    cases res with
-    | none => exact qb_bind0 qb_abortE fun _ => qb_pure none 0
-    | some st => exact qb_bind0 (qb_modify _) fun _ => qb_pure (some st) 0
+    QB Q (corrE (hooksFS cka prng fs Δcka mo j) mo.policy P) 0 :=
+  qb_corrE_k 0 (fun _ => hQcs) (fun _ => hQcr) cka prng fs Δcka mo j P
 
 include hQu hQt hQch hQcs hQcr in
 theorem qb_implE_inr_one [DecidableEq M] [DecidableEq T] [DecidableEq E] [DecidableEq I] [Inhabited E]
@@ -1269,30 +979,8 @@ theorem isQueryBoundP_runFS_dec [DecidableEq M] [DecidableEq T] [DecidableEq E] 
     (b : Bool) (A : SchemeAdversary Γ T Sig SS RS M CCoins E) {q : ℕ}
     (hq : MakesAtMostQueries A q) :
     IsQueryBoundP (runFS cka prng fs lam Δcka qep mo j b A) Q q := by
-  unfold runFS engRun
-  have hinit : IsQueryBoundP ((initFS cka prng fs lam mo j).run {}) Q 0 :=
-    qb_initFS hQu cka prng fs lam mo j {}
-  have hsim : ∀ es, IsQueryBoundP
-      ((simulateQ (implE (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep fs.maxSkip mo.cfg
-        mo.policy) A).run es) Q q := by
-    intro es
-    simpa only [Nat.one_mul] using
-      (simulateQ_run_of_step_mul (k := 1) hq
-        (fun t ht s => by
-          rcases t with u | t
-          · simp at ht
-          · exact qb_implE_inr_one hQu hQt hQch hQcs hQcr cka prng fs Δcka qep mo j t s)
-        (fun t ht s => by
-          rcases t with u | t
-          · exact qb_coinsE hQu u s
-          · simp at ht)
-        es)
-  simpa using isQueryBoundP_bind hinit fun ⟨vs, h⟩ _ => by
-    cases vs with
-    | none => exact isQueryBoundP_pure Q none q
-    | some vAvB =>
-      rcases vAvB with ⟨vA, vB⟩
-      simpa using isQueryBoundP_bind (hsim _) fun res _ => isQueryBoundP_pure Q (some res) 0
+  simpa using isQueryBoundP_runFS_of_step hQu cka prng fs lam Δcka qep mo j b A hq
+    (qb_implE_inr_one hQu hQt hQch hQcs hQcr cka prng fs Δcka qep mo j)
 
 end HooksFSDec
 

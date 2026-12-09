@@ -65,6 +65,8 @@ cref_hide_foreign_instances
 namespace Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure
 open Symbolic.Swarm.CREF.TR hiding SpqrSem at?_append_of_lt compromisesCurrentFrom_append forall₂_append getLocalState_fst getLocalState_snd newRandoms_append_rnd ownSaltsFrom_append runMoves_append runTrace_append runTrace_snoc runVis_append runVis_snoc run_bind_fst run_bind_snd
 open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep hiding SpqrSem StEntry TREntry
+open Symbolic.Swarm.TRREF.SpqrSemOf (spqrModelOf)
+
 cref_open
 open DY DY.Comparse DY.Literal DY.Libsignal DY.DiffieHellman
 open DY.Libsignal.TripleRatchet (SessionInfo computeMac messageVersion)
@@ -105,8 +107,7 @@ theorem stateRel_of_takeSkippedKey_tr_g1 (interpretation : ExternInterpretation)
     (hTake : Mut.exec (RatchetState.takeSkippedKey their counter) (ratchetStateOf s.state) = (.ok (some mkGen), r2))
     (hspqr' : gamma interpretation S g spqr' = newPqrState) :
     r2 = { ratchetStateOf s.state with receiverChains := r2.receiverChains } ∧
-    StateRel interpretation S g { st with spqr := spqr' }
-      (sessionToRecordRec { s with
+    StateRel interpretation S g { st with spqr := spqr' } (sessionToRecordRec { s with
         state := { s.state with
           rootKey := r2.rootKey, previousCounter := r2.previousCounter, senderChain := r2.senderChain,
           receiverChains := r2.receiverChains, pqRatchetState := newPqrState, pendingPreKey := false }
@@ -135,8 +136,7 @@ theorem extract_skippedKeyStored_of_takeSkippedKey_g1
     {p : Participant} {rec : RecordRec} {st : TRState}
     {s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))}
     {their : PublicKey} {counter : BitVec 32} {mkGen : MessageKeyGenerator} {r2 : RatchetState}
-    (hrec_eq : rec = sessionToRecordRec s)
-    (hsk_inv : ∀ c ∈ rec.current.receiverChains, ∀ k ∈ c.messageKeys,
+    (hrec_eq : rec = sessionToRecordRec s) (hsk_inv : ∀ c ∈ rec.current.receiverChains, ∀ k ∈ c.messageKeys,
       ∃ pk rIdx srcIdx skIdx seed,
         (runTraceMoves r₀ ms₁).EventLoggedAt (TREvent.SkippedKeyStored (st.sessionInfo p) pk (UInt32.ofBitVec k.1) seed rIdx srcIdx) skIdx ∧
         (!skippedKeyUsedB (runTraceMoves r₀ ms₁) skIdx) = true ∧
@@ -194,20 +194,17 @@ theorem matchedPrefix_decryptSkipped_two_attackerSend_g1
     (hwho : who[callCount (runVis r₀ ms₁)]? = some p)
     (ht_rep : t ∈ recvRepresentations interpretation r₀ S g' ms₁ body)
     (hfind : (findRecvChain st.toDRState.recv msg.ratchetKey).isSome = true) :
-    MatchedPrefix interpretation r₀ S who g'
-      (ms₁ ++ [.attackerSend pqSalt, .attackerSend t,
+    MatchedPrefix interpretation r₀ S who g' (ms₁ ++ [.attackerSend pqSalt, .attackerSend t,
         .decryptSkipped p stateIdx ((runTraceMoves r₀ ms₁).length + 1) skIdx (runTraceMoves r₀ ms₁).length spqrMsgIdx false])
       (acc ++ (evs ++ [.recv (wireWhisperTag :: body)] ++ [] ++ [.accept outPt])) := by
   let tr₀ := runTraceMoves r₀ ms₁; let ms_a1 := ms₁ ++ [Move.attackerSend pqSalt]; let ms_a2 := ms_a1 ++ [Move.attackerSend t]
   have htr_a1 : runTraceMoves r₀ ms_a1 = tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT) := by
     rw [runTrace_snoc]
-    simp only [Move.next, Move.act, DY.Traceful.run_eq_1,
-      DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
+    simp only [Move.next, Move.act, DY.Traceful.run_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
       DY.Traceful.mk_eq_1]; rfl
   have htr_a2 : runTraceMoves r₀ ms_a2 = (tr₀.append (⟨pqSalt⟩ : Network.ExecEntryT)).append (⟨t⟩ : Network.ExecEntryT) := by
     rw [runTrace_snoc, htr_a1]
-    simp only [Move.next, Move.act, DY.Traceful.run_eq_1,
-      DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
+    simp only [Move.next, Move.act, DY.Traceful.run_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
       DY.Traceful.mk_eq_1]; rfl
   have hmp1 := matchedPrefix_attackerSend hmp hpqSalt_kn
   have ht_kn1 : t.AttackerKnows (runTraceMoves r₀ ms_a1) := by rw [htr_a1]; exact attackerKnows_append_g1 ht_kn
@@ -234,8 +231,7 @@ theorem matchedPrefix_decryptSkipped_two_attackerSend_g1
     rw [htr_a2, skippedKeyUsedB_append_non_tr_a2 _ _ rfl, skippedKeyUsedB_append_non_tr_a2 _ _ rfl]; exact hunused
   have hpqSalt2 : (((runTraceMoves r₀ ms_a2).append (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length :
       Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
-    rw [htr_a2,
-        at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
+    rw [htr_a2, at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
         at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
     exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
   have hstep := matchedPrefix_step_decryptSkipped hmp2 hcur2 hst2 hmsg2 hparse hver hsk2
@@ -369,10 +365,10 @@ theorem evalRecvWireWithCoinsW_skipped_inv_g1
     (hrc : g_rw.sess.state.receiverChains[ci]? = some rc) (hrc_key : rc.senderRatchetKey = m.senderRatchetKey)
     (hck : rc.chainKey = some ck) (hskip_idx : m.counter < ck.index)
     (hnodup : (g_rw.sess.state.receiverChains.map ReceiverChain.senderRatchetKey).Nodup)
-    (hrecv_spqr : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
+    (hrecv_spqr : (spqrModelOf interpretation).recv
         g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
     (heval : pureEvalRecvWireWithCoinsW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
-        (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation) g_rw 0#256 =
+        (spqrModelOf interpretation) g_rw 0#256 =
         some (r.state, r.message)) :
     ∃ (role : Role) (remIk : IdentityKey) (r2 : RatchetState) (mkGen : MessageKeyGenerator)
       (st' : SessionState (List (BitVec 8))),
@@ -398,29 +394,27 @@ theorem evalRecvWireWithCoinsW_skipped_inv_g1
   have hopen : evalOpen g_rw.who g_rw.sess = some (role, g_rw.sess) := by simp [evalOpen, hrole]
   rw [hopen] at heval; dsimp only at heval
   rcases hres : (messageDecryptSignalW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
-      (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)) pureSerializeRole
+      (pureSpqr (spqrModelOf interpretation)) pureSerializeRole
       (inMemAnswers g_rw.sess) m role.peer role 0#256) with ⟨res, calls⟩
   rw [hres] at heval; dsimp only at heval
   rcases res with e | ptB
   · simp at heval
   simp only [Option.some.injEq, Prod.mk.injEq] at heval; obtain ⟨hst_enc, hpt⟩ := heval; subst hpt
   have h1 : (messageDecryptSignalW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
-      (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)) pureSerializeRole
+      (pureSpqr (spqrModelOf interpretation)) pureSerializeRole
       (inMemAnswers g_rw.sess) m role.peer role 0#256).1 = .ok r.message := by rw [hres]
   obtain ⟨st', hdec, _hrid, hstore⟩ :=
-    PureRecvEval.storedSession_of_decryptOk (cryptoOf' interpretation)
-      (Proofs.libsignal.SR.interpW interpretation)
-      (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)) pureSerializeRole m
+    PureRecvEval.storedSession_of_decryptOk (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
+      (pureSpqr (spqrModelOf interpretation)) pureSerializeRole m
       role.peer role 0#256 g_rw.sess r.message h1
   have hcalls2 : (messageDecryptSignalW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
-      (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)) pureSerializeRole
+      (pureSpqr (spqrModelOf interpretation)) pureSerializeRole
       (inMemAnswers g_rw.sess) m role.peer role 0#256).2 = calls := by rw [hres]
   rw [hcalls2] at hstore
   obtain ⟨remIk, r2, mkGen, newPqrState', pqrKey', hVer, hRem, hSpqr', hDec, hSt', hBr⟩ :=
     Proofs.libsignal.RngG.R3.decryptW_ok_branch hdec
-  have hspqr_eq : (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)).recv
-      g_rw.sess.state.pqRatchetState m.pqRatchet =
-      (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
+  have hspqr_eq : (pureSpqr (spqrModelOf interpretation)).recv g_rw.sess.state.pqRatchetState m.pqRatchet =
+      (spqrModelOf interpretation).recv
       g_rw.sess.state.pqRatchetState m.pqRatchet := rfl
   rw [hspqr_eq, hrecv_spqr] at hSpqr'
   simp only [Except.ok.injEq, Prod.mk.injEq] at hSpqr'; obtain ⟨rfl, rfl⟩ := hSpqr'
@@ -456,20 +450,15 @@ theorem forged_decrypt_rep_of_keysKnown_with_sendMsg_tr
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move) (acc : List MachineEvent)
     (b ptext : HwBytes) (parsed : SignalMessage)
-    {who : List Participant}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms acc)
-    (hfit : SrHonestVer.SendsFit acc)
-    (hHon : PqFromHonest (sentBodies acc) b)
-    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed)
+    {who : List Participant} (hmp : MatchedPrefix interpretation r₀ S who g ms acc) (hfit : SrHonestVer.SendsFit acc)
+    (hHon : PqFromHonest (sentBodies acc) b) (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed)
     (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
     (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (st₀ : TRState) (mkSeed k_own pqSalt : DY.Bytes)
-    (hpqSalt_kn : pqSalt.AttackerKnows (runTraceMoves r₀ ms))
+    (st₀ : TRState) (mkSeed k_own pqSalt : DY.Bytes) (hpqSalt_kn : pqSalt.AttackerKnows (runTraceMoves r₀ ms))
     (hpqSalt_gam : gamma interpretation S g pqSalt = gamma interpretation S g k_own)
     (hck_kn : (trMsgKeys pqSalt mkSeed).cipherKey.AttackerKnows (runTraceMoves r₀ ms))
     (hmk_kn : (trMsgKeys pqSalt mkSeed).macKey.AttackerKnows (runTraceMoves r₀ ms))
-    (hiv_kn : (trMsgKeys pqSalt mkSeed).iv.AttackerKnows (runTraceMoves r₀ ms))
-    (hMacBytes : b.drop (b.length - 8) =
+    (hiv_kn : (trMsgKeys pqSalt mkSeed).iv.AttackerKnows (runTraceMoves r₀ ms)) (hMacBytes : b.drop (b.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire))
     (hPeerK : st₀.peerIk.AttackerKnows (runTraceMoves r₀ ms)) (hMyK : st₀.myIk.AttackerKnows (runTraceMoves r₀ ms))
     (hDecOk : interpretation aesCbcDecryptSymbol
@@ -513,8 +502,7 @@ theorem forged_decrypt_rep_of_keysKnown_with_sendMsg_tr
       parsed.ciphertext := by
     rw [Symbolic.Swarm.CREF.TR.G1.gamma_symEnc_tr, gamma_litOf, hck_gam, hiv_gam,
         hEq.aes_cbc_encrypt_of_decrypt _ _ _ _ hck_len hiv_len hDecOk, Option.getD_some]
-  have hmac_gam : ∀ wire' : DY.Bytes,
-      gamma interpretation S g wire' = b.take (b.length - 8) →
+  have hmac_gam : ∀ wire' : DY.Bytes, gamma interpretation S g wire' = b.take (b.length - 8) →
       gamma interpretation S g (computeMac (trMsgKeys pqSalt mkSeed).macKey st₀.peerIk st₀.myIk wire') =
         b.drop (b.length - 8) := by
     intro wire' hwire'_take; rw [hMacBytes]
@@ -537,15 +525,11 @@ theorem forged_decrypt_rep_of_seedKnown_with_sendMsg_tr
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move) (acc : List MachineEvent)
     (b ptext : HwBytes) (parsed : SignalMessage)
-    {who : List Participant}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms acc)
-    (hfit : SrHonestVer.SendsFit acc)
-    (hHon : PqFromHonest (sentBodies acc) b)
-    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed)
+    {who : List Participant} (hmp : MatchedPrefix interpretation r₀ S who g ms acc) (hfit : SrHonestVer.SendsFit acc)
+    (hHon : PqFromHonest (sentBodies acc) b) (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed)
     (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
     (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (st₀ : TRState) (mkSeed k_own : DY.Bytes)
-    (hMacBytes : b.drop (b.length - 8) =
+    (st₀ : TRState) (mkSeed k_own : DY.Bytes) (hMacBytes : b.drop (b.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire))
     (hPeerK : st₀.peerIk.AttackerKnows (runTraceMoves r₀ ms)) (hMyK : st₀.myIk.AttackerKnows (runTraceMoves r₀ ms))
     (hDecOk : interpretation aesCbcDecryptSymbol

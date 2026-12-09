@@ -29,7 +29,7 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Internal Open-State Specification (`allocMetaSpec`) -/
 
@@ -177,15 +177,7 @@ abbrev allocMetaFastSpecAt (vg : VaGranularity) (pl : LinkPlacement) (st : Pure.
     (physBudget slotsBudget : Nat) : AbiSpec :=
   allocMetaSpecAt vg pl st physBudget slotsBudget true
 
-theorem allocMetaSpecAt_frameX16 (vg : VaGranularity) (pl : LinkPlacement)
-    (st : Pure.MallocngState) (physBudget slotsBudget : Nat) (fastOnly : Bool := false) :
-    (allocMetaSpecAt vg pl st physBudget slotsBudget fastOnly).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem allocMetaSpecAt_frameX30 (vg : VaGranularity) (pl : LinkPlacement)
-    (st : Pure.MallocngState) (physBudget slotsBudget : Nat) (fastOnly : Bool := false) :
-    (allocMetaSpecAt vg pl st physBudget slotsBudget fastOnly).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames allocMetaSpecAt
 
 /-- Open-state `AbiSpec` for `__malloc_alloc_meta(void)` (`stackNeed := 144`: `80`-byte local frame
     + `64`-byte `mmap` callee frame). When `fastOnly = true`, requires `freeMetaRing ≠ [] ∨
@@ -236,15 +228,7 @@ abbrev allocMetaFastSpec (pl : LinkPlacement) (st : Pure.MallocngState)
     (physBudget slotsBudget : Nat) : AbiSpec :=
   allocMetaSpec pl st physBudget slotsBudget true
 
-theorem allocMetaSpec_frameX16 (pl : LinkPlacement) (st : Pure.MallocngState)
-    (physBudget slotsBudget : Nat) (fastOnly : Bool := false) :
-    (allocMetaSpec pl st physBudget slotsBudget fastOnly).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem allocMetaSpec_frameX30 (pl : LinkPlacement) (st : Pure.MallocngState)
-    (physBudget slotsBudget : Nat) (fastOnly : Bool := false) :
-    (allocMetaSpec pl st physBudget slotsBudget fastOnly).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames allocMetaSpec
 
 /-- Return postcondition of `__malloc_alloc_meta` under `AbiCallOk.of_exact_stack`. -/
 @[expose] def allocMetaRetPostAt (vg : VaGranularity) (pl : LinkPlacement) (rb0 : MachineRegs)
@@ -278,7 +262,7 @@ abbrev allocMetaRetPost (pl : LinkPlacement) (rb0 : MachineRegs) (st : Pure.Mall
 
 theorem etaRegs_eq (rb : MachineRegs) : rb = etaRegs rb := by
   unfold etaRegs
-  rw [← Carbon.SimdRegs.eta_eq rb.simd, ← Carbon.MachineRegs.eta_eq rb]
+  rw [← AtomSep.SimdRegs.eta_eq rb.simd, ← AtomSep.MachineRegs.eta_eq rb]
 
 /-! ## 2. Cut-Point 1 (`0x278 .. 0x288`): Common Epilogue (`stp xzr, xzr, [x19]; ret`) -/
 
@@ -378,7 +362,7 @@ theorem allocMeta_epilogue_uninit {onExit : ProcessOutcome → Prop}
   have hsp_al : sp'.toNat % 16 = 0 := sp_sub80_aligned16 hsp0 (by omega)
   have hsp_eq : rb.sp = sp' := hf.sp_eq
   have hrb : rb = { rb with sp := sp', x19 := m } := by
-    rw [Carbon.MachineRegs.eta_eq rb, hsp_eq, hx19]
+    rw [AtomSep.MachineRegs.eta_eq rb, hsp_eq, hx19]
   have _ := hm_align
   have _ := hm_bound
   rcases hf with ⟨_, hx21, hx22, hx23, hx24, hx25, hx26, hx27, hx28,
@@ -542,7 +526,7 @@ attribute [irreducible] mallocCtxArraysSep
 
 @[simp] theorem add_pageOf_lo12Of (x : BitVec 64) :
     Add.add (Arm64.Obj.pageOf x) (Arm64.Obj.lo12Of x) = x :=
-  Carbon.Pure.pageOf_add_lo12Of x
+  AtomSep.Pure.pageOf_add_lo12Of x
 
 theorem ctxAddr_off_toNat {ctxAddr : BitVec 64} (off : Nat)
     (hbnd : ctxAddr.toNat + 928 ≤ USER_VA_LIMIT) (hoff : off ≤ 928) :
@@ -670,7 +654,7 @@ theorem allocMeta_carve_tail {vg : VaGranularity} {onExit : ProcessOutcome → P
     rw [← hmca]; exact hx20
   have hrb : rb = { rb with x20 := Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId), x19 := m,
                             x0 := BitVec.ofNat 64 st'.availMetaCount } := by
-    rw [Carbon.MachineRegs.eta_eq rb, hx20', hx19, hx0]
+    rw [AtomSep.MachineRegs.eta_eq rb, hx20', hx19, hx0]
   dsimp only [ctxAddr]
   rw [hmca, hrb]
   sym_steps 2
@@ -734,7 +718,7 @@ theorem allocMeta_carve_avail {vg : VaGranularity} {onExit : ProcessOutcome → 
   have hrb : rb = { rb with x1 := pl.atomAddr malloc_contextAtom.id,
                             x20 := Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtom.id),
                             x0 := BitVec.ofNat 64 st.availMetaCount } := by
-    rw [Carbon.MachineRegs.eta_eq rb, hx1, hx20, hx0]
+    rw [AtomSep.MachineRegs.eta_eq rb, hx1, hx20, hx0]
   unfold allocMetaStateSepAt
   rw [mallocCtxSep_eq_arrays, sepList_extract (metaAreaSep st.secret) st.metaAreas idx hidx]
   change Reaches onExit _ (ctx ∗ regsOwn rb ∗ _ ∗ _ ∗ _ ∗ _ ∗
@@ -1065,7 +1049,7 @@ theorem allocMeta_pop_free {vg : VaGranularity} {onExit : ProcessOutcome → Pro
       rb.simd.v24 rb.simd.v25 rb.simd.v26 rb.simd.v27 rb.simd.v28 rb.simd.v29 rb.simd.v30 rb.simd.v31)
   have hrb : rb = { rb_eta with x1 := pl.atomAddr malloc_contextAtomId, x19 := m } := by
     dsimp only [rb_eta]
-    rw [← hx1', ← hx19, ← Carbon.SimdRegs.eta_eq rb.simd]
+    rw [← hx1', ← hx19, ← AtomSep.SimdRegs.eta_eq rb.simd]
   have hframe_eq : allocMetaPopFrameSep vg pl st' physBudget slotsBudget =
       allocMetaPopFrameSep vg pl st physBudget slotsBudget :=
     allocMetaPopFrameSep_freeMetaRing vg pl st rest physBudget slotsBudget
@@ -1161,26 +1145,27 @@ private theorem stack80_split_fast (sp' : BitVec 64) :
     ptsToUninit ((sp' + BitVec.ofNat 64 16) + BitVec.ofNat 64 16) 48) = _
   rw [a1]
 
-/-- Granularity-parameterized fast-only (`freeMetaRing ≠ [] ∨ 0 < availMetaCount`) `AbiCallOk`
-    for `__malloc_alloc_meta`, requiring zero `physMem` and zero `vaSlots` reserve
-    (`physBudget' = physBudget`, `slotsBudget' = slotsBudget`). -/
-theorem malloc_alloc_meta_fast_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+/-- Granularity-parameterized core (non-`mremap`, non-`realloc`) fast-only
+    (`freeMetaRing ≠ [] ∨ 0 < availMetaCount`) `AbiCallOk` for `__malloc_alloc_meta`,
+    requiring zero `physMem` and zero `vaSlots` reserve (`physBudget' = physBudget`,
+    `slotsBudget' = slotsBudget`). -/
+theorem malloc_alloc_meta_fast_core_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
     (randPtr : BitVec 64) (rand16 : List (BitVec 8))
     (secureByte : BitVec 8)
     (st : Pure.MallocngState) (physBudget slotsBudget : Nat)
     (hpl : MallocngPlacement pl) :
     AbiCallOk onExit (pl.atomAddr malloc_alloc_metaAtom.id)
-      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
       (allocMetaFastSpecAt vg pl st physBudget slotsBudget) := by
   apply AbiCallOk.of_exact_stack
   intro rb0 hsp0
   dsimp only [allocMetaFastSpecAt, allocMetaSpecAt]
   apply Reaches.dupl_pers
   have hpure :
-      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
-        MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+        MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
         regsOwn rb0 ∗
         StackBelow rb0.sp 144 ∗
         ⌜Pure.MallocngStateInv st ∧
@@ -1244,14 +1229,14 @@ theorem malloc_alloc_meta_fast_atom_ok_at {vg : VaGranularity} {onExit : Process
         rw [← hmca]; exact ctxAddr_off_bound 8 8 hpl.ctx_bound (by decide)
       omega
     have hcode :
-        MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ⊢
+        MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ⊢
           CodeAtomLoaded malloc_alloc_metaAtom pl := by
-      unfold MallocngCodeRodataCtx; sep_frame
+      unfold MallocngCoreCodeRodataCtx; sep_frame
     have hpre :
         (StackBelow (rb0.sp - 80#64) 64 ∗
           ptsToUninit (rb0.sp - 80#64) 80 ∗
-          MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
-          MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+          MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
+          MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte ∗
           regsOwn rb0 ∗
           ⌜Pure.MallocngStateInv st ∧
             (st.freeMetaRing ≠ [] ∨ 0 < st.availMetaCount) ∧
@@ -1370,6 +1355,39 @@ theorem malloc_alloc_meta_fast_atom_ok_at {vg : VaGranularity} {onExit : Process
           rw [mallocCtxSep_eq_arrays, hmca, h18_split, hr]
           dsimp only [rb_28, etaRegs, sp', List.headD]
           sep_perm
+
+/-- Granularity-parameterized fast-only (`freeMetaRing ≠ [] ∨ 0 < availMetaCount`) `AbiCallOk`
+    for `__malloc_alloc_meta`, requiring zero `physMem` and zero `vaSlots` reserve
+    (`physBudget' = physBudget`, `slotsBudget' = slotsBudget`). -/
+theorem malloc_alloc_meta_fast_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8))
+    (secureByte : BitVec 8)
+    (st : Pure.MallocngState) (physBudget slotsBudget : Nat)
+    (hpl : MallocngPlacement pl) :
+    AbiCallOk onExit (pl.atomAddr malloc_alloc_metaAtom.id)
+      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (allocMetaFastSpecAt vg pl st physBudget slotsBudget) :=
+  AbiCallOk.mono_ctx
+    (MallocngCodeRodataCtx_to_core pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (malloc_alloc_meta_fast_core_atom_ok_at deps.toCore auxvPtr pairs randPtr rand16 secureByte
+      st physBudget slotsBudget hpl)
+
+/-- Granularity-parameterized core symbol-level fast-only `AbiCallOk` for `__malloc_alloc_meta`. -/
+theorem malloc_alloc_meta_fast_core_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8))
+    (secureByte : BitVec 8)
+    (st : Pure.MallocngState) (physBudget slotsBudget : Nat)
+    (hpl : MallocngPlacement pl) :
+    AbiCallOk onExit (pl.symAddr "__malloc_alloc_meta")
+      (MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (allocMetaFastSpecAt vg pl st physBudget slotsBudget) := by
+  rw [hpl.sym_alloc_meta]
+  exact malloc_alloc_meta_fast_core_atom_ok_at deps auxvPtr pairs randPtr rand16 secureByte
+    st physBudget slotsBudget hpl
 
 /-- Fast-only (`freeMetaRing ≠ [] ∨ 0 < availMetaCount`) `AbiCallOk` for `__malloc_alloc_meta`,
     requiring zero `physMem` and zero `vaSlots` reserve (`physBudget' = physBudget`,

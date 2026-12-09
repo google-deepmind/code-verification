@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Main Circular-Ring Advance & Empty-Head Dequeue (`0x44 .. 0xa4`) -/
 
@@ -205,7 +205,7 @@ theorem allocSlot_dequeue_44 {vg : VaGranularity} {onExit : ProcessOutcome → P
     conv =>
       lhs
       rw [MachineRegs.eta_eq rb, hsimd.sp_eq, hx1, hx2', hx3', hx21, hx22', hx23, hx25,
-        Carbon.SimdRegs.eta_eq rb.simd]
+        AtomSep.SimdRegs.eta_eq rb.simd]
   -- Extract `g0` first to step `0x44 .. 0x4c` (`ldr w4, [x2, #0x1c]; ldr x0, [x2, #8]; cbnz w4, 0xa0`)
   rw [sepList_extract_gid (groupSepAt vg) hnd_gid hg0_mem rfl, groupSepAt_eq_links g0, hctx_pre, hrb]
   sym_steps 2

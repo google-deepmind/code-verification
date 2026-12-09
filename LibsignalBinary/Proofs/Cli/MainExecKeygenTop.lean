@@ -18,7 +18,11 @@ public import LibsignalBinary.Proofs.Wire.Spec -- proof-setup: allow-public-impo
 public import LibsignalBinary.Proofs.Crypto.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.LinkBase -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.PlacementExtra -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ExtDepsTypes -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.MainExecStartup -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.MainExecStartup2 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.MainExecDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.KeygenPoolDefs -- proof-setup: allow-public-import
@@ -42,7 +46,6 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder
 import LibsignalBinary.Proofs.Spqr.Spec
 import LibsignalBinary.Proofs.Spqr.Gf16Accel
 import LibsignalBinary.Proofs.Protocol.Placement
-import LibsignalBinary.Proofs.Protocol.PlacementExtra
 import LibsignalBinary.Proofs.Protocol.DefsSpecsWire
 import LibsignalBinary.Proofs.Protocol.DefsSpecsCrypto
 import LibsignalBinary.Proofs.Protocol.CoreCurve
@@ -80,7 +83,6 @@ import LibsignalBinary.Proofs.Cli.MainExecMain2
 import LibsignalBinary.Proofs.Cli.MainExecMain2a
 import LibsignalBinary.Proofs.Cli.MainExecMain4
 import LibsignalBinary.Proofs.Cli.MainExecStartup1
-import LibsignalBinary.Proofs.Cli.MainExecStartup
 import LibsignalBinary.Proofs.Cli.MainBridge1
 import LibsignalBinary.Proofs.Cli.MainBridge2
 import LibsignalBinary.Proofs.Cli.KeygenCryptoDefs
@@ -118,7 +120,7 @@ open Arm64.Process (
   ElfImage ProcessInit ProcessInputs ProcessOutcome ProcessTerminatedOutcome
   STACK_BASE_MIN initFsState bytesOfString
 )
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails GName ExecAt AbiSpec AbiCallOk MachineRegs
   CalleeSavedPreserved Reaches StackBelow fullStateWorldAt memPool
   emp ptsTo ptsToU64 ptsToUninit ptsTo_append regsOwn fdCredit fsEntries
@@ -127,8 +129,8 @@ open Carbon (
   sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro
   elf_loadState_adequacy_or_stop_at pureMem_not_processRunsTo_of_steps_diverges
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
-open Carbon.Process (execveArgvPtr execveAuxvPtr)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.Process (execveArgvPtr execveAuxvPtr)
 open VerifiedLibraries.MuslRust (
   MuslRustTlsPhdrLayout memcpyAtom memcpy_uninit_sym_ok
   memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
@@ -179,6 +181,7 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder (
 open LibsignalBinary.Proofs.Spqr.Spec (SpqrWritableInit)
 open LibsignalBinary.Proofs.Spqr.Gf16Accel (spqrOnceStorageInv_of_init)
 open LibsignalBinary.Proofs.Protocol.Placement (ProtocolCoreCtx ProtocolCarvedCtx)
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
 open LibsignalBinary.Proofs.Protocol.PlacementExtra (
   ProtocolExtraCtx derive_public_key_bytes_sym_ok
 )
@@ -198,8 +201,12 @@ open LibsignalBinary.Proofs.Protocol.PoolAlloc5c1 (DeserHeap0 deserPoolCtx exit_
 open LibsignalBinary.Proofs.Protocol.KeygenCodecsDefs (
   ProtocolKeygenPlacement ProtocolKeygenLoadedCtx ProtocolKeygenContracts
 )
-open LibsignalBinary.Proofs.Protocol.KeygenIdentitySer (identity_key_pair_serialize_deser_sym_ok)
-open LibsignalBinary.Proofs.Protocol.KeygenPreKeySer (pre_key_record_serialize_deser_sym_ok)
+open LibsignalBinary.Proofs.Protocol.KeygenIdentitySer (
+  identity_key_pair_serialize_deser_sym_ok identity_key_pair_serialize_deser_of_codecsCore_sym_ok
+)
+open LibsignalBinary.Proofs.Protocol.KeygenPreKeySer (
+  pre_key_record_serialize_deser_sym_ok pre_key_record_serialize_deser_of_codecsCore_sym_ok
+)
 open LibsignalBinary.Proofs.Protocol.KeygenPreKeyOps (
   pre_key_record_new_deser_sym_ok pre_key_record_public_key_sym_ok
 )
@@ -208,6 +215,7 @@ open LibsignalBinary.Proofs.LinkBase (
   LibsignalCliCoreLoaded LibsignalCliStaticLoaded LibsignalCliStaticWritable
   libsignalCliStaticLoaded_to_core libsignalCliStaticLoaded_to_cryptoFull
   libsignalCliStaticLoaded_to_protocolFull libsignalCliStaticLoaded_to_cliAll
+  libsignalCliStaticLoaded_to_cliStoresDirPut
   libsignalCliStaticLoaded_to_keygenCryptoPrimary libsignalCliStaticLoaded_to_protocolKeygen
   libsignalCliStaticLoaded_to_cliKeygen
 )
@@ -227,7 +235,7 @@ open LibsignalBinary.Proofs.Cli.Io (
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
   parseCliAddress decimalBytes pathBytes StoresState StoresOwn CliRunResultOwn CliHwStorageInv
 )
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmLoadedCtx)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliMainCoreLoadedCtx)
 open LibsignalBinary.Proofs.Cli.ParseDefs (
   CliParseLoadedCtx CliParseExtDeps decimalBytes_u32_length_le_ten
 )
@@ -235,16 +243,22 @@ open LibsignalBinary.Proofs.Cli.ParseAlloc (ptsToU64_pair_eq reaches_pure_4th)
 open LibsignalBinary.Proofs.Cli.StoresDefs (
   DirValidRead dirUpsert oneTimePreKeysDirBytes oneTimeKyberDirBytes
 )
-open LibsignalBinary.Proofs.Cli.StoresSpecs (CliStoresLoadedCtx)
+open LibsignalBinary.Proofs.Cli.StoresSpecs (CliStoresDirPutCtx CliStoresLoadedCtx)
 open LibsignalBinary.Proofs.Cli.Stores1 (cli_address_ok)
 open LibsignalBinary.Proofs.Cli.HrmSpecs (
   CliAllLoadedCtx DirChanges cliRunAtom cliRunSpec
-  cliAllLoadedCtx_to_hrm cliAllLoadedCtx_to_parse cliAllLoadedCtx_to_stores
+  cliAllLoadedCtx_to_mainCore cliAllLoadedCtx_to_parse cliAllLoadedCtx_to_stores
+)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (
+  CliNonProtocolLoaded libsignalCliStaticLoaded_to_nonProtocol
+  nonProtocol_to_core nonProtocol_to_cryptoFull nonProtocol_to_cliAll
 )
 open LibsignalBinary.Proofs.Cli.LinkExtProtocol1 (
-  cliExtMal_gib2_holds mainCtx_to_mCtx mainCtx_to_maxLogOff
+  cliExtMal_gib2_holds cliExtMal_gib2_of_nonProtocol mainCtx_to_mCtx mainCtx_to_maxLogOff
 )
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrHwcapAes (cli_getauxval_hwcap_callee_auxv_ok)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrHwcapAes (
+  cli_getauxval_hwcap_callee_auxv_ok cli_getauxval_hwcap_callee_auxv_of_nonProtocol
+)
 open LibsignalBinary.Proofs.Cli.MainRunDefs (addressFileBytes)
 open LibsignalBinary.Proofs.Cli.MainExecDefs (
   coinsPathBytes totalStoresEntries commitStoresEntries CommitStoresValidBounded
@@ -344,6 +358,7 @@ attribute [local simp]
 to avoid invalidating `ExtDepsPlacement`'s cache. -/
 @[expose] def SampleNttStuckAdequacyKeygen (elf : ElfImage) (pl : LinkPlacement) : Prop :=
   ∀ (i : Inputs) (s0 : State) (P : Outcome → Prop),
+    (∀ o1 o2, P o1 → P o2 → o1 = o2) →
     elf.loadState (cliProcessInputs i) = .ok s0 →
     CryptoSampleNttSymtab elf pl →
     ((fullStateWorldAt .gib2 s0 ∗
@@ -351,37 +366,30 @@ to avoid invalidating `ExtDepsPlacement`'s cache. -/
       ExecAt (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) elf.entry) →
     OutcomeOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i P
 
-private theorem step_pureMem_det {s s1 s2 : State}
-    (h1 : Step Program.pureMem s s1) (h2 : Step Program.pureMem s s2) : s1 = s2 := by
-  have hex : Program.pureMem.externAt? s.pc = none := rfl
-  cases h1 <;> cases h2 <;> simp_all
+private theorem stepReachesTrace_exists_done_kg {prog : Program}
+    {done : State → List Effect → Prop} {s : State} {tr : List Effect}
+    (h : StepReachesTrace prog done s tr) :
+    ∃ sf tr', Steps prog s sf ∧ done sf tr' := by
+  induction h with
+  | here hd => exact ⟨_, _, .refl _, hd⟩
+  | step _ hprog _ ih =>
+    obtain ⟨s', hstep⟩ := hprog
+    obtain ⟨sf, tr', hsteps, hd⟩ := ih s' hstep
+    exact ⟨sf, tr', .step hstep hsteps, hd⟩
 
-private theorem step_status_running {prog : Program} {s s' : State}
-    (h : Step prog s s') : s.status = .Running := by
-  cases h <;> assumption
-
-private theorem steps_pureMem_term_eq {s0 s1 s2 : State}
-    (h1 : Steps Program.pureMem s0 s1) (ht1 : s1.status ≠ .Running)
-    (h2 : Steps Program.pureMem s0 s2) (ht2 : s2.status ≠ .Running) : s2 = s1 := by
-  induction h1 with
-  | refl =>
-    cases h2 with
-    | refl => rfl
-    | step hs _ => exact False.elim (ht1 (step_status_running hs))
-  | step hs1 _ ih =>
-    cases h2 with
-    | refl => exact False.elim (ht2 (step_status_running hs1))
-    | step hs2 hrest2 => exact ih ht1 (step_pureMem_det hs1 hs2 ▸ hrest2)
-
-private theorem not_running_of_terminated {sf : State} {out : ProcessOutcome}
-    (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
-  rcases h with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> (rw [hs]; intro h'; nomatch h')
+private theorem stepReachesTrace_mono_kg {prog : Program}
+    {done1 done2 : State → List Effect → Prop} {s : State} {tr : List Effect}
+    (h : StepReachesTrace prog done1 s tr) (himp : ∀ u tr', done1 u tr' → done2 u tr') :
+    StepReachesTrace prog done2 s tr := by
+  induction h with
+  | here hd => exact .here (himp _ _ hd)
+  | step hrun hprog _ ih => exact .step hrun hprog ih
 
 /-- Discharge of 6-target `SampleNttStuckAdequacyKeygen elf pl` via
 `elf_loadState_adequacy_or_stop_at` and `sampleNttStuckAtPlKeygen_to_elf` (`C18`). -/
 theorem sampleNttStuckAdequacyKeygen_holds (elf : ElfImage) (pl : LinkPlacement) :
     SampleNttStuckAdequacyKeygen elf pl := by
-  intro i s0 P hload hsym hexec
+  intro i s0 P hdet hload hsym hexec
   have htop : (cliProcessInputs i).init.stackTop.toNat ≤ USER_VA_LIMIT := by
     change ({ stackSize := 8388608, auxv := { hwcap := 0x2319fb#64 } } : ProcessInit).stackTop.toNat ≤
       USER_VA_LIMIT
@@ -392,17 +400,15 @@ theorem sampleNttStuckAdequacyKeygen_holds (elf : ElfImage) (pl : LinkPlacement)
     hexec
   rcases elf_loadState_adequacy_or_stop_at .gib2 htop hload hexec' with
     hruns | ⟨u, hsteps, hrun_u, hdiv⟩
-  · rcases hruns.1 with ⟨out, ⟨sf, hsf_steps, htout⟩, o, hP, hm⟩ | ⟨_, _, _, hfalse⟩
-    · have hruns_o : CliRunsTo elf i o :=
-        ⟨s0, hload, Or.inl ⟨out, ⟨sf, hsf_steps, htout⟩, hm⟩, fun s' hst => by
-          rcases hruns.2 s' hst with ⟨out', htout', _⟩ | ⟨_, hfalse⟩ | hcont
-          · have h_eq := steps_pureMem_term_eq hsf_steps (not_running_of_terminated htout)
-              hst (not_running_of_terminated htout')
-            subst h_eq
-            exact Or.inl ⟨out, htout, hm⟩
-          · exact False.elim hfalse
-          · exact Or.inr (Or.inr hcont)⟩
-      exact Or.inl ⟨o, cliRun_eq_some_of_runsTo hruns_o, hP⟩
+  · obtain ⟨_, _, _, hd0⟩ := stepReachesTrace_exists_done_kg hruns
+    rcases hd0 with ⟨_, _, ⟨o0, hPo0, _⟩, _⟩ | ⟨_, hfalse⟩
+    · have hruns_o : CliRunsTo elf i o0 :=
+        ⟨s0, hload, stepReachesTrace_mono_kg hruns fun _ _ hd => by
+          rcases hd with ⟨out', htout', ⟨o', hPo', hm'⟩, htr'⟩ | ⟨_, hf⟩
+          · rw [hdet o' o0 hPo' hPo0] at hm'
+            exact Or.inl ⟨out', htout', hm', htr'⟩
+          · exact False.elim hf⟩
+      exact Or.inl ⟨o0, cliRun_eq_some_of_runsTo hruns_o, hPo0⟩
     · exact False.elim hfalse
   · have hnone : cliRun elf i = none := by
       unfold cliRun
@@ -715,7 +721,7 @@ private theorem dirHdrBytes_eq_simd (cap : Nat) (bufPtr : BitVec 64) (len : Nat)
       dirSimdBytes (bufPtr ++ BitVec.ofNat 64 cap) (pathPtr ++ BitVec.ofNat 64 len)
         (BitVec.ofNat 64 pathLen) := by
   unfold dirHdrBytes dirSimdBytes
-  rw [Carbon.Pure.leBytes128_append, Carbon.Pure.leBytes128_append]
+  rw [AtomSep.Pure.leBytes128_append, AtomSep.Pure.leBytes128_append]
   simp only [List.append_assoc]
 
 private def storesSimdBytes (a0 b0 a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 a6 b6 a7 b7 : BitVec 128)
@@ -762,7 +768,7 @@ private theorem join_8x40_ptsTo (ptr : BitVec 64) {s0 s1 s2 s3 s4 s5 s6 s7 : Lis
   rw [ptsTo_append (by simp [h0, h1, h2, h3, h4, h5, h6, h7]), ptsTo_append (by simp [h0, h1, h2, h3, h4, h5, h6]),
       ptsTo_append (by simp [h0, h1, h2, h3, h4, h5]), ptsTo_append (by simp [h0, h1, h2, h3, h4]),
       ptsTo_append (by simp [h0, h1, h2, h3]), ptsTo_append (by simp [h0, h1, h2]), ptsTo_append (by simp [h0, h1]),
-      l0, l1, l2, l3, l4, l5, l6]; simp only [Carbon.sepConj_assoc]
+      l0, l1, l2, l3, l4, l5, l6]; simp only [AtomSep.sepConj_assoc]
 
 private theorem exI {α : Type} {L : SepProp} {P : α → SepProp} {x : α} (h : L ⊢ P x) :
     L ⊢ ∃ₛ y, P y := Entails.trans h (sepExists_intro P x)
@@ -781,7 +787,7 @@ private theorem storesOwn_to_simdBytes (pl : LinkPlacement) (block : BitVec 64 �
     (sepConj_mono (dirOwn_to_hdrBytes block _ _ _ _) (sepConj_mono (dirOwn_to_hdrBytes block _ _ _ _)
       (sepConj_mono (dirOwn_to_hdrBytes block _ _ _ _) (sepConj_mono (dirOwn_to_hdrBytes block _ _ _ _)
         (sepConj_mono (dirOwn_to_hdrBytes block _ _ _ _) (dirOwn_to_hdrBytes block _ _ _ _)))))))) ?_
-  simp only [Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_right]
+  simp only [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right]
   apply sepExists_elim; intro c7'; apply sepExists_elim; intro p7; apply sepExists_elim; intro c6'; apply sepExists_elim; intro p6
   apply sepExists_elim; intro c5'; apply sepExists_elim; intro p5; apply sepExists_elim; intro c4'; apply sepExists_elim; intro p4
   apply sepExists_elim; intro c3'; apply sepExists_elim; intro p3; apply sepExists_elim; intro c2'; apply sepExists_elim; intro p2
@@ -800,7 +806,7 @@ private theorem storesOwn_to_simdBytes (pl : LinkPlacement) (block : BitVec 64 �
       DirHeapOwn block c3' p3 st.kyberOneTime ∗ DirHeapOwn block c4' p4 st.kyberLastResort ∗ DirHeapOwn block c5' p5 st.oneTime ∗
       DirHeapOwn block c6' p6 st.sessions ∗ DirHeapOwn block c7' p7 st.pubDir)))
     (by sep_cancel) (Entails.trans (sepConj_mono_left _ hc0_pure) ?_)
-  rw [Carbon.sepConj_assoc]; apply pure_sepConj_elim_left; intro hcap0
+  rw [AtomSep.sepConj_assoc]; apply pure_sepConj_elim_left; intro hcap0
   refine Entails.trans (Q := (ptsTo ptr .full _ ∗ ptsTo (ptr + 40#64) .full _ ∗ ptsTo (ptr + 80#64) .full _ ∗ ptsTo (ptr + 120#64) .full _ ∗
       ptsTo (ptr + 160#64) .full _ ∗ ptsTo (ptr + 200#64) .full _ ∗ ptsTo (ptr + 240#64) .full _ ∗ ptsTo (ptr + 280#64) .full _) ∗
      (DirHeapOwn block cap0 buf0 st.identityOwn ∗ DirHeapOwn block c1' p1 st.identityPeers ∗ DirHeapOwn block c2' p2 st.signed ∗
@@ -819,10 +825,10 @@ private theorem storesOwn_of_simdBytes (pl : LinkPlacement) (block : BitVec 64 �
     (a0 b0 a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 a6 b6 a7 b7 : BitVec 128) (c0 c1 c2 c3 c4 c5 c6 c7 : BitVec 64) :
     (ptsTo ptr .full (storesSimdBytes a0 b0 a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 a6 b6 a7 b7 c0 c1 c2 c3 c4 c5 c6 c7) ∗
       StoresRelocInv pl block st cap0 buf0 a0 b0 a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 a6 b6 a7 b7 c0 c1 c2 c3 c4 c5 c6 c7) ⊢ StoresOwn pl block ptr .full st := by
-  unfold StoresRelocInv storesSimdBytes; simp only [Carbon.sepExists_sepConj_right]
+  unfold StoresRelocInv storesSimdBytes; simp only [AtomSep.sepExists_sepConj_right]
   iterate 14 (apply sepExists_elim; intro)
   rename_i c1' c2' c3' c4' c5' c6' c7' p1 p2 p3 p4 p5 p6 p7
-  rw [Carbon.sepConj_comm, Carbon.sepConj_assoc]; apply pure_sepConj_elim_left
+  rw [AtomSep.sepConj_comm, AtomSep.sepConj_assoc]; apply pure_sepConj_elim_left
   rintro ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   simp only [← dirHdrBytes_eq_simd]; rw [← join_8x40_ptsTo ptr rfl rfl rfl rfl rfl rfl rfl rfl]; unfold StoresOwn; refine pure_sepConj_intro_left hp320 ?_
   refine Entails.trans (Q := (ptsTo ptr .full _ ∗ DirHeapOwn block cap0 buf0 st.identityOwn) ∗
@@ -840,7 +846,7 @@ private theorem split_dir40_16_16_8 (p : BitVec 64) (a b : BitVec 128) (c : BitV
       (ptsTo p .full (leBytes128 a) ∗ ptsTo (p + 16#64) .full (leBytes128 b) ∗ ptsTo (p + 32#64) .full (leBytes64 c)) := by
   unfold dirSimdBytes; rw [ptsTo_append (by simp), ptsTo_append (by simp),
     show BitVec.ofNat 64 (leBytes128 a ++ leBytes128 b).length = 32#64 from rfl,
-    show BitVec.ofNat 64 (leBytes128 a).length = 16#64 from rfl]; simp only [Carbon.sepConj_assoc]
+    show BitVec.ofNat 64 (leBytes128 a).length = 16#64 from rfl]; simp only [AtomSep.sepConj_assoc]
 
 private theorem split_dir40_32_8 (p : BitVec 64) (a b : BitVec 128) (c : BitVec 64) :
     ptsTo p .full (dirSimdBytes a b c) = (ptsTo p .full (leBytes128 a ++ leBytes128 b) ∗ ptsTo (p + 32#64) .full (leBytes64 c)) := by
@@ -853,17 +859,17 @@ private theorem split_320_uninit_at_310 (spF : BitVec 64) :
         ptsToUninit (spF + 0x398#64) 16 ∗ ptsToUninit (spF + 0x3a8#64) 8 ∗ ptsToUninit (spF + 0x3b0#64) 32 ∗ ptsToUninit (spF + 0x3d0#64) 8 ∗
         ptsToUninit (spF + 0x3d8#64) 16 ∗ ptsToUninit (spF + 0x3e8#64) 16 ∗ ptsToUninit (spF + 0x3f8#64) 8 ∗ ptsToUninit (spF + 0x400#64) 16 ∗
         ptsToUninit (spF + 0x410#64) 16 ∗ ptsToUninit (spF + 0x420#64) 8 ∗ ptsToUninit (spF + 0x428#64) 32 ∗ ptsToUninit (spF + 0x448#64) 8) := by
-  have u32 : ∀ q : BitVec 64, ptsToUninit q 40 = (ptsToUninit q 32 ∗ ptsToUninit (q + 32#64) 8) := fun q => Carbon.ptsToUninit_add (addr := q) (m := 32) (n := 8) (by decide)
+  have u32 : ∀ q : BitVec 64, ptsToUninit q 40 = (ptsToUninit q 32 ∗ ptsToUninit (q + 32#64) 8) := fun q => AtomSep.ptsToUninit_add (addr := q) (m := 32) (n := 8) (by decide)
   have u16 : ∀ q : BitVec 64, ptsToUninit q 40 = (ptsToUninit q 16 ∗ ptsToUninit (q + 16#64) 16 ∗ ptsToUninit (q + 32#64) 8) := fun q => by
-    rw [Carbon.ptsToUninit_add (addr := q) (m := 16) (n := 24) (by decide), Carbon.ptsToUninit_add (addr := q + 16#64) (m := 16) (n := 8) (by decide), show (q + 16#64) + 16#64 = q + 32#64 by rw [BitVec.add_assoc]; rfl]
-  rw [Carbon.ptsToUninit_add (addr := spF + 0x310#64) (m := 40) (n := 280) (by decide), Carbon.ptsToUninit_add (addr := (spF + 0x310#64) + 40#64) (m := 40) (n := 240) (by decide),
-      Carbon.ptsToUninit_add (addr := ((spF + 0x310#64) + 40#64) + 40#64) (m := 40) (n := 200) (by decide), Carbon.ptsToUninit_add (addr := (((spF + 0x310#64) + 40#64) + 40#64) + 40#64) (m := 40) (n := 160) (by decide),
-      Carbon.ptsToUninit_add (addr := ((((spF + 0x310#64) + 40#64) + 40#64) + 40#64) + 40#64) (m := 40) (n := 120) (by decide), Carbon.ptsToUninit_add (addr := (((((spF + 0x310#64) + 40#64) + 40#64) + 40#64) + 40#64) + 40#64) (m := 40) (n := 80) (by decide),
-      Carbon.ptsToUninit_add (addr := ((((((spF + 0x310#64) + 40#64) + 40#64) + 40#64) + 40#64) + 40#64) + 40#64) (m := 40) (n := 40) (by decide),
+    rw [AtomSep.ptsToUninit_add (addr := q) (m := 16) (n := 24) (by decide), AtomSep.ptsToUninit_add (addr := q + 16#64) (m := 16) (n := 8) (by decide), show (q + 16#64) + 16#64 = q + 32#64 by rw [BitVec.add_assoc]; rfl]
+  rw [AtomSep.ptsToUninit_add (addr := spF + 0x310#64) (m := 40) (n := 280) (by decide), AtomSep.ptsToUninit_add (addr := (spF + 0x310#64) + 40#64) (m := 40) (n := 240) (by decide),
+      AtomSep.ptsToUninit_add (addr := ((spF + 0x310#64) + 40#64) + 40#64) (m := 40) (n := 200) (by decide), AtomSep.ptsToUninit_add (addr := (((spF + 0x310#64) + 40#64) + 40#64) + 40#64) (m := 40) (n := 160) (by decide),
+      AtomSep.ptsToUninit_add (addr := ((((spF + 0x310#64) + 40#64) + 40#64) + 40#64) + 40#64) (m := 40) (n := 120) (by decide), AtomSep.ptsToUninit_add (addr := (((((spF + 0x310#64) + 40#64) + 40#64) + 40#64) + 40#64) + 40#64) (m := 40) (n := 80) (by decide),
+      AtomSep.ptsToUninit_add (addr := ((((((spF + 0x310#64) + 40#64) + 40#64) + 40#64) + 40#64) + 40#64) + 40#64) (m := 40) (n := 40) (by decide),
       u32 (spF + 0x310#64), u16 ((spF + 0x310#64) + 40#64), u32 (((spF + 0x310#64) + 40#64) + 40#64), u16 ((((spF + 0x310#64) + 40#64) + 40#64) + 40#64),
       u32 (((((spF + 0x310#64) + 40#64) + 40#64) + 40#64) + 40#64), u16 ((((((spF + 0x310#64) + 40#64) + 40#64) + 40#64) + 40#64) + 40#64),
       u16 (((((((spF + 0x310#64) + 40#64) + 40#64) + 40#64) + 40#64) + 40#64) + 40#64), u32 ((((((((spF + 0x310#64) + 40#64) + 40#64) + 40#64) + 40#64) + 40#64) + 40#64) + 40#64)]
-  simp only [BitVec.add_assoc, BitVec.reduceAdd, Carbon.sepConj_assoc]
+  simp only [BitVec.add_assoc, BitVec.reduceAdd, AtomSep.sepConj_assoc]
 
 private def Src7d4 (spF : BitVec 64) (a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 : BitVec 128)
     (c0 c1 c2 c3 c4 c5 c7 : BitVec 64) : SepProp :=
@@ -937,15 +943,15 @@ private theorem step_7d4_to_8ac {onExit : ProcessOutcome → Prop} {pl : LinkPla
         ptsToUninit (spF + 0x1b8#64) 320 ∗ ptsToU64 (spF + 0x2f8#64) .full (BitVec.ofNat 64 outCap) ∗
         ptsToU64 (spF + 0x300#64) .full outPtr ∗ ptsToU64 (spF + 0x308#64) .full (BitVec.ofNat 64 outLen) ∗
         ptsToUninit (spF + 0x310#64) 320 ∗ rest) post := by
-  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := Entails.trans (cliAllLoadedCtx_to_hrm deps.loadedCtx) (by unfold CliHrmLoadedCtx CliLoadedCtx; sep_cancel)
+  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := deps.mainCode
   have hmc_ctx : ctx ⊢ CodeAtomLoaded memcpyAtom pl := Entails.trans (cliAllLoadedCtx_to_parse deps.loadedCtx) (by unfold CliParseLoadedCtx; sep_cancel)
   have hven_8a8 := deps.placement.hrm.no_veneers mainAtom.id 0x8a8
   set S := storesSimdBytes a0 b0 a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 a6 b6 a7 b7 c0 c1 c2 c3 c4 c5 c6 c7
   have hsplit56 : ptsToUninit spF 56 = (ptsToUninit spF 8 ∗ ptsToUninit (spF + 0x08#64) 16 ∗ ptsToUninit (spF + 0x18#64) 32) := by
-    rw [Carbon.ptsToUninit_add (addr := spF) (m := 8) (n := 48) (by decide), Carbon.ptsToUninit_add (addr := spF + 0x08#64) (m := 16) (n := 32) (by decide), show (spF + 0x08#64) + 16#64 = spF + 0x18#64 by rw [BitVec.add_assoc]; rfl]
+    rw [AtomSep.ptsToUninit_add (addr := spF) (m := 8) (n := 48) (by decide), AtomSep.ptsToUninit_add (addr := spF + 0x08#64) (m := 16) (n := 32) (by decide), show (spF + 0x08#64) + 16#64 = spF + 0x18#64 by rw [BitVec.add_assoc]; rfl]
   have hsplit1b8 : ptsToUninit (spF + 0x1b8#64) 320 = (ptsToUninit (spF + 0x1b8#64) 8 ∗ ptsToUninit (spF + 0x1c0#64) 8 ∗ ptsToUninit (spF + 0x1c8#64) 304) := by
-    rw [Carbon.ptsToUninit_add (addr := spF + 0x1b8#64) (m := 8) (n := 312) (by decide), show (spF + 0x1b8#64) + 8#64 = spF + 0x1c0#64 by rw [BitVec.add_assoc]; rfl,
-        Carbon.ptsToUninit_add (addr := spF + 0x1c0#64) (m := 8) (n := 304) (by decide), show (spF + 0x1c0#64) + 8#64 = spF + 0x1c8#64 by rw [BitVec.add_assoc]; rfl]
+    rw [AtomSep.ptsToUninit_add (addr := spF + 0x1b8#64) (m := 8) (n := 312) (by decide), show (spF + 0x1b8#64) + 8#64 = spF + 0x1c0#64 by rw [BitVec.add_assoc]; rfl,
+        AtomSep.ptsToUninit_add (addr := spF + 0x1c0#64) (m := 8) (n := 304) (by decide), show (spF + 0x1c0#64) + 8#64 = spF + 0x1c8#64 by rw [BitVec.add_assoc]; rfl]
   have hsplit78 : ptsTo (spF + 0x78#64) .full S =
       (ptsTo (spF + 0x78#64) .full (leBytes128 a0) ∗ ptsTo (spF + 0x88#64) .full (leBytes128 b0) ∗ ptsTo (spF + 0x98#64) .full (leBytes64 c0) ∗
         ptsTo (spF + 0xa0#64) .full (leBytes128 a1 ++ leBytes128 b1) ∗ ptsTo (spF + 0xc0#64) .full (leBytes64 c1) ∗
@@ -958,7 +964,7 @@ private theorem step_7d4_to_8ac {onExit : ProcessOutcome → Prop} {pl : LinkPla
     dsimp only [S, storesSimdBytes]; rw [← join_8x40_ptsTo (spF + 0x78#64) rfl rfl rfl rfl rfl rfl rfl rfl,
       split_dir40_16_16_8 (spF + 0x78#64), split_dir40_32_8 ((spF + 0x78#64) + 40#64), split_dir40_16_16_8 ((spF + 0x78#64) + 80#64),
       split_dir40_16_16_8 ((spF + 0x78#64) + 120#64), split_dir40_32_8 ((spF + 0x78#64) + 160#64), split_dir40_16_16_8 ((spF + 0x78#64) + 200#64),
-      split_dir40_32_8 ((spF + 0x78#64) + 240#64), split_dir40_32_8 ((spF + 0x78#64) + 280#64)]; simp only [BitVec.add_assoc, BitVec.reduceAdd, Carbon.sepConj_assoc]
+      split_dir40_32_8 ((spF + 0x78#64) + 240#64), split_dir40_32_8 ((spF + 0x78#64) + 280#64)]; simp only [BitVec.add_assoc, BitVec.reduceAdd, AtomSep.sepConj_assoc]
   rw [hsplit56, hsplit1b8, hsplit78, split_320_uninit_at_310 spF]; unfold ptsToU64
   refine reaches_perm (step_7d4_to_844 a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 c0 c1 c2 c3 c4 c5 c7 hcode hspF_al hsp h20 h25 hsimd
     (rest := StackBelow spF (mainStackRem m rstk) ∗ ptsToUninit spF 8 ∗ ptsToUninit (spF + 0x08#64) 16 ∗ ptsToUninit (spF + 0x18#64) 32 ∗
@@ -991,18 +997,18 @@ private theorem step_7d4_to_8ac {onExit : ProcessOutcome → Prop} {pl : LinkPla
     dsimp only [S, storesSimdBytes]; rw [← join_8x40_ptsTo (spF + 0x310#64) rfl rfl rfl rfl rfl rfl rfl rfl,
       split_dir40_32_8 (spF + 0x310#64), split_dir40_16_16_8 ((spF + 0x310#64) + 40#64), split_dir40_32_8 ((spF + 0x310#64) + 80#64),
       split_dir40_16_16_8 ((spF + 0x310#64) + 120#64), split_dir40_32_8 ((spF + 0x310#64) + 160#64), split_dir40_16_16_8 ((spF + 0x310#64) + 200#64),
-      split_dir40_16_16_8 ((spF + 0x310#64) + 240#64), split_dir40_32_8 ((spF + 0x310#64) + 280#64)]; simp only [BitVec.add_assoc, BitVec.reduceAdd, Carbon.sepConj_assoc]
+      split_dir40_16_16_8 ((spF + 0x310#64) + 240#64), split_dir40_32_8 ((spF + 0x310#64) + 280#64)]; simp only [BitVec.add_assoc, BitVec.reduceAdd, AtomSep.sepConj_assoc]
   have hS320 : S.length = 320 := storesSimdBytes_length ..
   have hjoin78_forget : ∀ w1c0 : BitVec 64, (ptsTo (spF + 0x78#64) .full S ∗ ptsToUninit (spF + 0x1b8#64) 8 ∗ ptsTo (spF + 0x1c0#64) .full (leBytes64 w1c0)) ⊢ |==> ptsToUninit (spF + 0x78#64) 336 := fun w1c0 => by
-    have h1 := Carbon.ptsTo_uninit_of_full (spF + 0x78#64) S; have h2 := Carbon.ptsTo_uninit_of_full (spF + 0x1c0#64) (leBytes64 w1c0)
+    have h1 := AtomSep.ptsTo_uninit_of_full (spF + 0x78#64) S; have h2 := AtomSep.ptsTo_uninit_of_full (spF + 0x1c0#64) (leBytes64 w1c0)
     rw [hS320] at h1; rw [show (leBytes64 w1c0).length = 8 from rfl] at h2
-    rw [Carbon.ptsToUninit_add (addr := spF + 0x78#64) (m := 320) (n := 16) (by decide), show (spF + 0x78#64) + BitVec.ofNat 64 320 = spF + 0x1b8#64 by rw [BitVec.add_assoc]; rfl,
-        Carbon.ptsToUninit_add (addr := spF + 0x1b8#64) (m := 8) (n := 8) (by decide), show (spF + 0x1b8#64) + 8#64 = spF + 0x1c0#64 by rw [BitVec.add_assoc]; rfl]; sep_frame
+    rw [AtomSep.ptsToUninit_add (addr := spF + 0x78#64) (m := 320) (n := 16) (by decide), show (spF + 0x78#64) + BitVec.ofNat 64 320 = spF + 0x1b8#64 by rw [BitVec.add_assoc]; rfl,
+        AtomSep.ptsToUninit_add (addr := spF + 0x1b8#64) (m := 8) (n := 8) (by decide), show (spF + 0x1b8#64) + 8#64 = spF + 0x1c0#64 by rw [BitVec.add_assoc]; rfl]; sep_frame
   have hdst320 : (ptsToUninit (spF + 0x1c8#64) 304 ∗ ptsTo (spF + 0x2f8#64) .full (leBytes64 (BitVec.ofNat 64 outCap)) ∗ ptsTo (spF + 0x300#64) .full (leBytes64 outPtr)) ⊢ |==> ptsToUninit (spF + 0x1c8#64) 320 := by
-    have h1 := Carbon.ptsTo_uninit_of_full (spF + 0x2f8#64) (leBytes64 (BitVec.ofNat 64 outCap)); have h2 := Carbon.ptsTo_uninit_of_full (spF + 0x300#64) (leBytes64 outPtr)
+    have h1 := AtomSep.ptsTo_uninit_of_full (spF + 0x2f8#64) (leBytes64 (BitVec.ofNat 64 outCap)); have h2 := AtomSep.ptsTo_uninit_of_full (spF + 0x300#64) (leBytes64 outPtr)
     rw [show (leBytes64 (BitVec.ofNat 64 outCap)).length = 8 from rfl] at h1; rw [show (leBytes64 outPtr).length = 8 from rfl] at h2
-    rw [Carbon.ptsToUninit_add (addr := spF + 0x1c8#64) (m := 304) (n := 16) (by decide), show (spF + 0x1c8#64) + BitVec.ofNat 64 304 = spF + 0x2f8#64 by rw [BitVec.add_assoc]; rfl,
-        Carbon.ptsToUninit_add (addr := spF + 0x2f8#64) (m := 8) (n := 8) (by decide), show (spF + 0x2f8#64) + 8#64 = spF + 0x300#64 by rw [BitVec.add_assoc]; rfl]; sep_frame
+    rw [AtomSep.ptsToUninit_add (addr := spF + 0x1c8#64) (m := 304) (n := 16) (by decide), show (spF + 0x1c8#64) + BitVec.ofNat 64 304 = spF + 0x2f8#64 by rw [BitVec.add_assoc]; rfl,
+        AtomSep.ptsToUninit_add (addr := spF + 0x2f8#64) (m := 8) (n := 8) (by decide), show (spF + 0x2f8#64) + 8#64 = spF + 0x300#64 by rw [BitVec.add_assoc]; rfl]; sep_frame
   refine Reaches.mono_pre (P' := (ptsTo (spF + 0x310#64) .full S ∗ ptsTo (spF + 0x78#64) .full S) ∗ _) (by unfold Src7d4 Dst844; rw [← hjoin310, hsplit78]; sep_frame; exact Entails.rfl) ?_
   refine reaches_bupd_focus (hjoin78_forget _) (by sep_frame; exact Entails.rfl) (by sep_frame; exact Entails.rfl) ?_
   refine reaches_bupd_focus hdst320 (by sep_frame; exact Entails.rfl) (by sep_frame; exact Entails.rfl) ?_
@@ -1015,9 +1021,9 @@ private theorem step_7d4_to_8ac {onExit : ProcessOutcome → Prop} {pl : LinkPla
   have hsm8ac : MainSimdPreserved rb0 rb_ret := (fun h2 h1 => mainSimdPreserved_trans h1 h2) (mainSimdPreserved_of_cs hcs) (msp_eq hsm1 rfl rfl rfl rfl rfl rfl rfl rfl)
   clear hcs; sym_open_inv as ⟨_⟩
   have hforget308 : (ptsTo (spF + 0x308#64) .full (leBytes64 (BitVec.ofNat 64 outLen)) ∗ ptsTo (spF + 0x310#64) .full S) ⊢ |==> ptsToUninit (spF + 0x308#64) 328 := by
-    have h1 := Carbon.ptsTo_uninit_of_full (spF + 0x308#64) (leBytes64 (BitVec.ofNat 64 outLen)); have h2 := Carbon.ptsTo_uninit_of_full (spF + 0x310#64) S
+    have h1 := AtomSep.ptsTo_uninit_of_full (spF + 0x308#64) (leBytes64 (BitVec.ofNat 64 outLen)); have h2 := AtomSep.ptsTo_uninit_of_full (spF + 0x310#64) S
     rw [show (leBytes64 (BitVec.ofNat 64 outLen)).length = 8 from rfl] at h1; rw [hS320] at h2
-    rw [Carbon.ptsToUninit_add (addr := spF + 0x308#64) (m := 8) (n := 320) (by decide), show (spF + 0x308#64) + 8#64 = spF + 0x310#64 by rw [BitVec.add_assoc]; rfl]; sep_frame
+    rw [AtomSep.ptsToUninit_add (addr := spF + 0x308#64) (m := 8) (n := 320) (by decide), show (spF + 0x308#64) + 8#64 = spF + 0x310#64 by rw [BitVec.add_assoc]; rfl]; sep_frame
   refine reaches_bupd_focus hforget308 (by sep_frame; exact Entails.rfl) (by sep_frame; exact Entails.rfl) ?_
   refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rb8ac hrb8ac => ?_
   exact reaches_perm (hk rb8ac (by rw [hrb8ac]) (by rw [hrb8ac]) (by rw [hrb8ac]) (by rw [hrb8ac]) (by rw [hrb8ac]) (msp_inspect hsm8ac (by rw [hrb8ac]))) (by sep_perm)
@@ -1050,12 +1056,7 @@ private noncomputable def cliMainKeygenSpec {onExit : ProcessOutcome → Prop} {
     let st' := keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n coinsBs
     ⌜rbOut.x0 = 0#64⌝ ∗ stdoutStream [] ∗ fsEntries .full (commitStoresEntries entries st')
 
-private theorem cliMainKeygenSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (argv0Ptr : BitVec 64) (addr : Address) (n : Nat)
-    (pairs : List (BitVec 64 × List (BitVec 8))) (entries : FsPath → Option FsEntry)
-    (coinsBs : List (BitVec 8)) :
-    (cliMainKeygenSpec m argv0Ptr addr n pairs entries coinsBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames cliMainKeygenSpec
 
 set_option maxHeartbeats 800000 in
 private theorem cli_exec_main_keygen_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -1095,8 +1096,7 @@ private theorem cli_exec_main_keygen_atom_ok {onExit : ProcessOutcome → Prop} 
   have deps' : MainCalleeDeps onExit pl ctx' m rd re rp rs 98304 abortEnv :=
     mainCalleeDeps_mono_ctx hctx'_left deps
   have hctx_argv : ctx' ⊢ CliArgvCstrsOwn (argv0Ptr + 8#64) pairs := sepConj_elim_right _ _
-  have hcode : ctx' ⊢ CodeAtomLoaded mainAtom pl :=
-    Entails.trans (cliAllLoadedCtx_to_hrm deps'.loadedCtx) (by unfold CliHrmLoadedCtx CliLoadedCtx; sep_cancel)
+  have hcode : ctx' ⊢ CodeAtomLoaded mainAtom pl := deps'.mainCode
   have hmc_ctx : ctx' ⊢ CodeAtomLoaded memcpyAtom pl :=
     Entails.trans (cliAllLoadedCtx_to_parse deps'.loadedCtx) (by unfold CliParseLoadedCtx; sep_cancel)
   have hven_7ac := deps'.placement.hrm.no_veneers mainAtom.id 0x7ac
@@ -1176,7 +1176,7 @@ private theorem cli_exec_main_keygen_atom_ok {onExit : ProcessOutcome → Prop} 
       (spF + 0x1b8#64) (spF + 0x78#64) (spF + 0x310#64) 1#64 cPtr .full .full .discarded
       entries meName meDev n [] coinsBs gid0 ma0 m0 paFloor saFloor KEYGEN_REM_PHYS KEYGEN_REM_SLOTS6400)
   rw [hblock]
-  have hpts_nil : (emp : SepProp) = ptsTo 1#64 .full [] := (Carbon.ptsTo_nil 1#64 .full).symm
+  have hpts_nil : (emp : SepProp) = ptsTo 1#64 .full [] := (AtomSep.ptsTo_nil 1#64 .full).symm
   let rb_in : MachineRegs := { rb7ac with
     sp := spF, x0 := spF + 0x1b8#64, x1 := spF + 0x78#64, x2 := spF + 0x310#64,
     x3 := 1#64, x4 := 0#64, x19 := cstrBufPtr, x20 := spF + 0x310#64, x22 := spF + 0x310#64,
@@ -1187,7 +1187,7 @@ private theorem cli_exec_main_keygen_atom_ok {onExit : ProcessOutcome → Prop} 
     rw [hs7, a0, a1, a2, a3, a4, a19, a20, a22, a23, a24, a29]
   rw [show regsOwn rb7ac = regsOwn rb_in from congrArg regsOwn hrb_eq]; clear hrb_eq
   refine Reaches.mono_pre (P' := ptsTo 1#64 .full [] ∗ _)
-    (by rw [← hpts_nil, Carbon.emp_sepConj]; exact Entails.rfl) ?_
+    (by rw [← hpts_nil, AtomSep.emp_sepConj]; exact Entails.rfl) ?_
   sym_call hrun_call
   have hsm7b0 := mainSimdPreserved_step hsm7 hcs; clear hcs
   -- Unpack `CliRunResultOwn` (`some (st', [])`) and execute `+0x7b0 .. +0x8ac`
@@ -1206,7 +1206,7 @@ private theorem cli_exec_main_keygen_atom_ok {onExit : ProcessOutcome → Prop} 
       (dirSimdBytes a1_s b1_s c1_s ++ dirSimdBytes a2_s b2_s c2_s ++ dirSimdBytes a3_s b3_s c3_s ++
         dirSimdBytes a4_s b4_s c4_s ++ dirSimdBytes a5_s b5_s c5_s ++ dirSimdBytes a6_s b6_s c6_s ++
         dirSimdBytes a7_s b7_s c7_s))) := by
-    dsimp only [S, storesSimdBytes, dirSimdBytes]; rw [ha0_eq, Carbon.Pure.leBytes128_append]; simp only [List.append_assoc]
+    dsimp only [S, storesSimdBytes, dirSimdBytes]; rw [ha0_eq, AtomSep.Pure.leBytes128_append]; simp only [List.append_assoc]
   have hsplit_head : ptsTo (spF + 0x1b8#64) .full S =
       (ptsTo (spF + 0x1b8#64) .full (leBytes64 (BitVec.ofNat 64 cap0)) ∗ ptsTo ((spF + 0x1b8#64) + 8#64) .full
         (leBytes64 buf0 ++ (leBytes128 b0_s ++ leBytes64 c0_s ++ (dirSimdBytes a1_s b1_s c1_s ++
@@ -1219,7 +1219,7 @@ private theorem cli_exec_main_keygen_atom_ok {onExit : ProcessOutcome → Prop} 
   · refine Reaches.mono_pre (P' := ptsTo (spF + 0x1b8#64) .full S ∗ _)
       (by rw [hsplit_head]; sep_frame; exact Entails.rfl) ?_
     have hjoin78_320 : ptsToUninit (spF + 0x78#64) 320 = (ptsToUninit (spF + 0x78#64) 56 ∗ ptsToUninit (spF + 0xb0#64) 264) := by
-      rw [Carbon.ptsToUninit_add (addr := spF + 0x78#64) (m := 56) (n := 264) (by decide),
+      rw [AtomSep.ptsToUninit_add (addr := spF + 0x78#64) (m := 56) (n := 264) (by decide),
           show (spF + 0x78#64) + BitVec.ofNat 64 56 = spF + 0xb0#64 by rw [BitVec.add_assoc]; rfl]
     refine Reaches.mono_pre (P' := ptsToUninit (spF + 0x78#64) 320 ∗ _)
       (by rw [hjoin78_320]; sep_frame; exact Entails.rfl) ?_
@@ -1234,7 +1234,7 @@ private theorem cli_exec_main_keygen_atom_ok {onExit : ProcessOutcome → Prop} 
     sym_steps 5; sym_call (AbiCallOk.mono_ctx hmc_ctx2 (memcpy_uninit_sym_ok .full S deps'.placement.parse.sym_memcpy))
     have hsm7d4 := mainSimdPreserved_step hsm7b0 hcs; clear hcs; sym_open_inv as ⟨_⟩
     refine reaches_bupd_focus (show ptsTo (spF + 0x1b8#64) .full S ⊢ |==> ptsToUninit (spF + 0x1b8#64) 320 by
-        have h := Carbon.ptsTo_uninit_of_full (spF + 0x1b8#64) S; rwa [storesSimdBytes_length ..] at h)
+        have h := AtomSep.ptsTo_uninit_of_full (spF + 0x1b8#64) S; rwa [storesSimdBytes_length ..] at h)
       (by sep_frame; exact Entails.rfl) (by sep_frame; exact Entails.rfl) ?_
     refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rb7d4 hrb7d4 => ?_
     rw [show (spF + 0x2f8#64) + 8#64 = spF + 0x300#64 by rw [BitVec.add_assoc]; rfl,
@@ -1272,17 +1272,17 @@ private theorem cli_exec_main_keygen_atom_ok {onExit : ProcessOutcome → Prop} 
         ptsTo (spF + 0x58#64) .full (leBytes64 w58) ∗ ptsToUninit (spF + 0x450#64) 48) ⊢
         |==> (ptsToUninit (spF + 0x40#64) 16 ∗ ptsToUninit (spF + 0x58#64) 8 ∗ ptsToUninit (spF + 0x450#64) 8 ∗
           ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗ ptsToUninit (spF + 0x470#64) 16) := by
-      have u40 := Carbon.ptsTo_uninit_of_full (spF + 0x40#64) (leBytes64 w40)
-      have u48 := Carbon.ptsTo_uninit_of_full (spF + 0x48#64) (leBytes64 w48)
-      have u58 := Carbon.ptsTo_uninit_of_full (spF + 0x58#64) (leBytes64 w58)
+      have u40 := AtomSep.ptsTo_uninit_of_full (spF + 0x40#64) (leBytes64 w40)
+      have u48 := AtomSep.ptsTo_uninit_of_full (spF + 0x48#64) (leBytes64 w48)
+      have u58 := AtomSep.ptsTo_uninit_of_full (spF + 0x58#64) (leBytes64 w58)
       rw [show (leBytes64 w40).length = 8 from rfl] at u40
       rw [show (leBytes64 w48).length = 8 from rfl] at u48
       rw [show (leBytes64 w58).length = 8 from rfl] at u58
-      rw [Carbon.ptsToUninit_add (addr := spF + 0x40#64) (m := 8) (n := 8) (by decide),
+      rw [AtomSep.ptsToUninit_add (addr := spF + 0x40#64) (m := 8) (n := 8) (by decide),
           show (spF + 0x40#64) + 8#64 = spF + 0x48#64 by rw [BitVec.add_assoc]; rfl,
-          Carbon.ptsToUninit_add (addr := spF + 0x450#64) (m := 8) (n := 40) (by decide),
+          AtomSep.ptsToUninit_add (addr := spF + 0x450#64) (m := 8) (n := 40) (by decide),
           show (spF + 0x450#64) + 8#64 = (rb0.sp - 96#64) - 0x28#64 by dsimp [spF]; bv_omega,
-          Carbon.ptsToUninit_add (addr := (rb0.sp - 96#64) - 0x28#64) (m := 24) (n := 16) (by decide),
+          AtomSep.ptsToUninit_add (addr := (rb0.sp - 96#64) - 0x28#64) (m := 24) (n := 16) (by decide),
           show ((rb0.sp - 96#64) - 0x28#64) + BitVec.ofNat 64 24 = spF + 0x470#64 by dsimp [spF]; bv_omega]; sep_frame
     refine reaches_bupd_focus hforget_slots (by sep_frame; exact Entails.rfl) (by sep_frame; exact Entails.rfl) ?_
     obtain ⟨hdir_le, hshort⟩ := keygenStoresFinal_dir_le_and_short meName meDev hn_le coinsBs
@@ -1324,7 +1324,7 @@ private theorem cli_exec_main_keygen_atom_ok {onExit : ProcessOutcome → Prop} 
     have hsp0_65k : 65536 ≤ rb0.sp.toNat := by
       unfold mainStackNeed at hsp0_bnd; omega
     have hstk_32k : 32768 ≤ mainStackRem m 98304 := by dsimp [mainStackRem]; omega
-    have hcommit_ra := stores_commit_deserHeap0_ok hpool' deps'.placement deps'.loadedCtx deps'.runtimeCtx
+    have hcommit_ra := stores_commit_deserHeap0_ok hpool' deps'.placement deps'.loadedCtx deps'.mainCode deps'.runtimeCtx
       rb0 rb8ac cstrBufPtr pairs.length entries st' gid0 ma0 m0 paFloor saFloor
       (KEYGEN_REM_PHYS - poolAllocPhys 7 - PRELUDE_POOL_PHYS - n * ITER_POOL_PHYS)
       (KEYGEN_REM_SLOTS6400 - poolAllocSlots6400 7 - PRELUDE_POOL_SLOTS6400 - n * ITER_POOL_SLOTS6400)
@@ -1362,13 +1362,13 @@ private theorem cli_exec_main_keygen_atom_ok {onExit : ProcessOutcome → Prop} 
         (ptsToUninit (spF + 0x58#64) 8 ∗ ptsToUninit (spF + 0x60#64) 24 ∗ ptsToUninit (spF + 0x78#64) 336 ∗
           ptsToUninit (spF + 0x1c8#64) 320 ∗ ptsToUninit (spF + 0x308#64) 328 ∗ ptsToUninit (spF + 0x450#64) 8 ∗
           ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗ ptsToUninit (spF + 0x470#64) 16) := by
-      rw [Carbon.ptsToUninit_add (addr := spF + 0x58#64) (m := 8) (n := 1056) (by decide), show (spF + 0x58#64) + 8#64 = spF + 0x60#64 by rw [BitVec.add_assoc]; rfl,
-          Carbon.ptsToUninit_add (addr := spF + 0x60#64) (m := 24) (n := 1032) (by decide), show (spF + 0x60#64) + BitVec.ofNat 64 24 = spF + 0x78#64 by rw [BitVec.add_assoc]; rfl,
-          Carbon.ptsToUninit_add (addr := spF + 0x78#64) (m := 336) (n := 696) (by decide), show (spF + 0x78#64) + BitVec.ofNat 64 336 = spF + 0x1c8#64 by rw [BitVec.add_assoc]; rfl,
-          Carbon.ptsToUninit_add (addr := spF + 0x1c8#64) (m := 320) (n := 376) (by decide), show (spF + 0x1c8#64) + BitVec.ofNat 64 320 = spF + 0x308#64 by rw [BitVec.add_assoc]; rfl,
-          Carbon.ptsToUninit_add (addr := spF + 0x308#64) (m := 328) (n := 48) (by decide), show (spF + 0x308#64) + BitVec.ofNat 64 328 = spF + 0x450#64 by rw [BitVec.add_assoc]; rfl,
-          Carbon.ptsToUninit_add (addr := spF + 0x450#64) (m := 8) (n := 40) (by decide), show (spF + 0x450#64) + 8#64 = (rb0.sp - 96#64) - 0x28#64 by dsimp [spF]; bv_omega,
-          Carbon.ptsToUninit_add (addr := (rb0.sp - 96#64) - 0x28#64) (m := 24) (n := 16) (by decide), show ((rb0.sp - 96#64) - 0x28#64) + BitVec.ofNat 64 24 = spF + 0x470#64 by dsimp [spF]; bv_omega]
+      rw [AtomSep.ptsToUninit_add (addr := spF + 0x58#64) (m := 8) (n := 1056) (by decide), show (spF + 0x58#64) + 8#64 = spF + 0x60#64 by rw [BitVec.add_assoc]; rfl,
+          AtomSep.ptsToUninit_add (addr := spF + 0x60#64) (m := 24) (n := 1032) (by decide), show (spF + 0x60#64) + BitVec.ofNat 64 24 = spF + 0x78#64 by rw [BitVec.add_assoc]; rfl,
+          AtomSep.ptsToUninit_add (addr := spF + 0x78#64) (m := 336) (n := 696) (by decide), show (spF + 0x78#64) + BitVec.ofNat 64 336 = spF + 0x1c8#64 by rw [BitVec.add_assoc]; rfl,
+          AtomSep.ptsToUninit_add (addr := spF + 0x1c8#64) (m := 320) (n := 376) (by decide), show (spF + 0x1c8#64) + BitVec.ofNat 64 320 = spF + 0x308#64 by rw [BitVec.add_assoc]; rfl,
+          AtomSep.ptsToUninit_add (addr := spF + 0x308#64) (m := 328) (n := 48) (by decide), show (spF + 0x308#64) + BitVec.ofNat 64 328 = spF + 0x450#64 by rw [BitVec.add_assoc]; rfl,
+          AtomSep.ptsToUninit_add (addr := spF + 0x450#64) (m := 8) (n := 40) (by decide), show (spF + 0x450#64) + 8#64 = (rb0.sp - 96#64) - 0x28#64 by dsimp [spF]; bv_omega,
+          AtomSep.ptsToUninit_add (addr := (rb0.sp - 96#64) - 0x28#64) (m := 24) (n := 16) (by decide), show ((rb0.sp - 96#64) - 0x28#64) + BitVec.ofNat 64 24 = spF + 0x470#64 by dsimp [spF]; bv_omega]
     have hpost_ok := main_post_commit_stdout_ok (rb := rbF74) (cstrBufPtr := cstrBufPtr)
       (outPtr := outPtr) (stdinPtr := 1#64) (outCap := outCap) (stdinCap := 0)
       (pa := paFloor) (sa := saFloor) (out := []) (prevOut := []) (stdinBs := []) (pairs := pairs)
@@ -1411,12 +1411,19 @@ private theorem pers_sepConj_intro {C A B : SepProp} [SepPersistent C]
     (ha : C ⊢ A) (hb : C ⊢ B) : C ⊢ A ∗ B :=
   Entails.trans (by rw [← pers_dup C]; exact Entails.rfl) (sepConj_mono ha hb)
 
-private theorem build_keygenRunDeps_at_mainCtx
+private theorem build_keygenRunDeps_of_nonProtocol
     {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr sp0 tp : BitVec 64}
     {phnum : Nat} {phdrBytes tdataBytes : List (BitVec 8)}
     {LoadedCtx : SepProp} [SepPersistent LoadedCtx]
     (hpl : CliStartupPlacement pl entryAddr)
-    (hloaded_static : LoadedCtx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hnonProto : LoadedCtx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hdirPut0 : LoadedCtx ⊢ CliStoresDirPutCtx pl)
+    (hprotoCore0 : LoadedCtx ⊢ ProtocolCoreCtx pl)
+    (hprotoCodecsCore0 : LoadedCtx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hprotoExtra0 : LoadedCtx ⊢ ProtocolExtraCtx pl)
+    (hkgPrim0 : LoadedCtx ⊢ KeygenCryptoPrimaryCtx pl)
+    (hprotoK0 : LoadedCtx ⊢ ProtocolKeygenLoadedCtx pl)
+    (hcliK0 : LoadedCtx ⊢ CliKeygenLoadedCtx pl)
     (i : Inputs) (P : Outcome → Prop) (γ : GName) (lseFlag : BitVec 8) (featWord : BitVec 64) :
     let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
     let m := cliMkMallocngGib2 hpl sp0 i P phdrAddr phnum γ
@@ -1430,28 +1437,29 @@ private theorem build_keygenRunDeps_at_mainCtx
   let randPtr := transparentRandomAddr (cliInputs0 i)
   let rand16 := (cliInputs0 i).init.auxv.randomBytes
   have hload_proj : mainCtx ⊢ LoadedCtx := by dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel
-  have hstatic : mainCtx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes :=
-    Entails.trans hload_proj hloaded_static
+  have hnp : mainCtx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes :=
+    Entails.trans hload_proj hnonProto
   have hm_ctx : mainCtx ⊢ m.Ctx := mainCtx_to_mCtx (m := m)
   have hlog : mainCtx ⊢ MaxLogOffCtx pl := mainCtx_to_maxLogOff (m := m)
   have hrt_ctx : mainCtx ⊢ RuntimeLoadedCtx pl :=
-    Entails.trans (libsignalCliStaticLoaded_to_core hstatic)
+    Entails.trans (nonProtocol_to_core hnp)
       (by unfold LibsignalCliCoreLoaded; sep_cancel)
-  have hcli_ctx : mainCtx ⊢ CliAllLoadedCtx pl := libsignalCliStaticLoaded_to_cliAll hstatic
+  have hcli_ctx : mainCtx ⊢ CliAllLoadedCtx pl := nonProtocol_to_cliAll hnp
   have hctxP : mainCtx ⊢ CliParseLoadedCtx pl := cliAllLoadedCtx_to_parse hcli_ctx
   have hctxS : mainCtx ⊢ CliStoresLoadedCtx pl := cliAllLoadedCtx_to_stores hcli_ctx
-  have hrm_ctx : mainCtx ⊢ CliHrmLoadedCtx pl := cliAllLoadedCtx_to_hrm hcli_ctx
+  have hdirPut : mainCtx ⊢ CliStoresDirPutCtx pl := Entails.trans hload_proj hdirPut0
+  have hrm_ctx : mainCtx ⊢ CliMainCoreLoadedCtx pl := cliAllLoadedCtx_to_mainCore hcli_ctx
   have hio_ctx : mainCtx ⊢ IoLoadedCtx pl :=
-    Entails.trans hrm_ctx (by unfold CliHrmLoadedCtx; sep_cancel)
+    Entails.trans hrm_ctx (by unfold CliMainCoreLoadedCtx; sep_cancel)
   have hcoins_ctx : mainCtx ⊢ CoinsCodeCtx pl :=
-    Entails.trans hrm_ctx (by unfold CliHrmLoadedCtx; sep_cancel)
-  have hcliK_ctx : mainCtx ⊢ CliKeygenLoadedCtx pl := libsignalCliStaticLoaded_to_cliKeygen hstatic
-  have hprotoFull : mainCtx ⊢ ProtocolFullLoadedCtx pl := libsignalCliStaticLoaded_to_protocolFull hstatic
-  have hprotoCarved : mainCtx ⊢ ProtocolCarvedCtx pl := protocolFullLoadedCtx_to_carved hprotoFull
-  have hprotoCore : mainCtx ⊢ ProtocolCoreCtx pl := protocolFullLoadedCtx_to_core hprotoFull
-  have hprotoExtra : mainCtx ⊢ ProtocolExtraCtx pl := protocolFullLoadedCtx_to_extra hprotoFull
-  have hprotoK_ctx : mainCtx ⊢ ProtocolKeygenLoadedCtx pl := libsignalCliStaticLoaded_to_protocolKeygen hstatic
-  have hcfull : mainCtx ⊢ CryptoFullLoadedCtx pl := libsignalCliStaticLoaded_to_cryptoFull hstatic
+    Entails.trans hrm_ctx (by unfold CliMainCoreLoadedCtx; sep_cancel)
+  have hcliK_ctx : mainCtx ⊢ CliKeygenLoadedCtx pl := Entails.trans hload_proj hcliK0
+  have hprotoCore : mainCtx ⊢ ProtocolCoreCtx pl := Entails.trans hload_proj hprotoCore0
+  have hprotoCodecsCore : mainCtx ⊢ ProtocolCodecsCoreNoTryFromCtx pl :=
+    Entails.trans hload_proj hprotoCodecsCore0
+  have hprotoExtra : mainCtx ⊢ ProtocolExtraCtx pl := Entails.trans hload_proj hprotoExtra0
+  have hprotoK_ctx : mainCtx ⊢ ProtocolKeygenLoadedCtx pl := Entails.trans hload_proj hprotoK0
+  have hcfull : mainCtx ⊢ CryptoFullLoadedCtx pl := nonProtocol_to_cryptoFull hnp
   have hsym_ctx : mainCtx ⊢ CryptoSymLoadedCtx pl := Entails.trans hcfull (cryptoFullLoadedCtx_sym pl)
   have haes_ctx : mainCtx ⊢ AesLoadedCtx pl :=
     Entails.trans hsym_ctx (by unfold CryptoSymLoadedCtx; sep_cancel)
@@ -1461,16 +1469,15 @@ private theorem build_keygenRunDeps_at_mainCtx
     Entails.trans hcfull (cryptoFullLoadedCtx_curve25519 pl)
   have hmlkem_ctx : mainCtx ⊢ MlKemLoadedCtx pl :=
     Entails.trans hcfull (cryptoFullLoadedCtx_mlkem pl)
-  have hkgPrim : mainCtx ⊢ KeygenCryptoPrimaryCtx pl :=
-    libsignalCliStaticLoaded_to_keygenCryptoPrimary hstatic
+  have hkgPrim : mainCtx ⊢ KeygenCryptoPrimaryCtx pl := Entails.trans hload_proj hkgPrim0
   have hkgCrypto : mainCtx ⊢ KeygenCryptoLoadedCtx pl := by
     unfold KeygenCryptoLoadedCtx
     exact pers_sepConj_intro hkgPrim (pers_sepConj_intro hcoins_ctx
       (pers_sepConj_intro haes_ctx (pers_sepConj_intro hcomp512_ctx
         (pers_sepConj_intro hc25519_ctx (pers_sepConj_intro hprotoExtra hrt_ctx)))))
   have hpoolCtx : mainCtx ⊢ deserPoolCtx muslDeps auxvPtr auxvPairs randPtr rand16 0#8 := hm_ctx
-  have hhwcap := cli_getauxval_hwcap_callee_auxv_ok (onExit := onExit) (phnum := phnum)
-    hpl.full i sp0 hstatic
+  have hhwcap := cli_getauxval_hwcap_callee_auxv_of_nonProtocol (onExit := onExit) (phnum := phnum)
+    hpl.full i sp0 hnp
     (Entails.trans hpoolCtx (by unfold deserPoolCtx MallocngCodeRodataCtx; sep_cancel))
   have hpool : KeygenPoolContracts onExit pl mainCtx γ :=
     keygen_pool_contracts_of_parts hpl.full.mallocng muslDeps auxvPtr auxvPairs randPtr rand16 0#8 γ
@@ -1482,19 +1489,19 @@ private theorem build_keygenRunDeps_at_mainCtx
       (str_to_owned_deser_atom_ok hpl.full.mallocng muslDeps auxvPtr auxvPairs randPtr rand16 0#8 γ
         hpl.cliAll.parse hctxP hrt_ctx hm_ctx)
       (dir_put_string_deser_atom_ok hpl.full.mallocng muslDeps auxvPtr auxvPairs randPtr rand16 0#8 γ
-        hpl.cliAll.parse hpl.cliAll.stores hpl.cliAll.storesDrop hctxP hctxS hrt_ctx hm_ctx)
+        hpl.cliAll.parse hpl.cliAll.stores hpl.cliAll.storesDrop hctxP hdirPut hrt_ctx hm_ctx)
       (dir_put_str_deser_atom_ok hpl.full.mallocng muslDeps auxvPtr auxvPairs randPtr rand16 0#8 γ
-        hpl.cliAll.parse hpl.cliAll.stores hpl.cliAll.storesDrop hctxP hctxS hrt_ctx hm_ctx)
+        hpl.cliAll.parse hpl.cliAll.stores hpl.cliAll.storesDrop hctxP hctxS hdirPut hrt_ctx hm_ctx)
       (kem_public_key_length_sym_ok hpl.full.protocolFull.core hprotoCore)
       (fun pathPtr bytesPtr dqPath dqBytes entries pathBytes bytes =>
         write_file_ok_sym_ok pathPtr bytesPtr dqPath dqBytes entries pathBytes bytes hpl.cliAll.io hio_ctx)
   have hproto : ProtocolKeygenContracts onExit pl mainCtx γ :=
     protocol_keygen_contracts_of_parts hpl.full.mallocng muslDeps auxvPtr auxvPairs randPtr rand16 0#8 γ
       hpl.full.runtime hpl.full.protocolFull.core hpl.full.protocolKeygen hprotoCore hprotoK_ctx hrt_ctx hm_ctx
-      (identity_key_pair_serialize_deser_sym_ok hpl.full.mallocng muslDeps auxvPtr auxvPairs randPtr rand16 0#8 γ
-        hpl.full.runtime hpl.full.protocolFull.core hpl.full.protocolKeygen hprotoCarved hprotoK_ctx hrt_ctx hm_ctx)
-      (pre_key_record_serialize_deser_sym_ok hpl.full.mallocng muslDeps auxvPtr auxvPairs randPtr rand16 0#8 γ
-        hpl.full.runtime hpl.full.protocolFull.core hpl.full.protocolKeygen hprotoCarved hprotoK_ctx hrt_ctx hm_ctx)
+      (identity_key_pair_serialize_deser_of_codecsCore_sym_ok hpl.full.mallocng muslDeps auxvPtr auxvPairs randPtr rand16 0#8 γ
+        hpl.full.runtime hpl.full.protocolFull.core hpl.full.protocolKeygen hprotoCore hprotoCodecsCore hprotoK_ctx hrt_ctx hm_ctx)
+      (pre_key_record_serialize_deser_of_codecsCore_sym_ok hpl.full.mallocng muslDeps auxvPtr auxvPairs randPtr rand16 0#8 γ
+        hpl.full.runtime hpl.full.protocolFull.core hpl.full.protocolKeygen hprotoCodecsCore hprotoK_ctx hrt_ctx hm_ctx)
       (pre_key_record_new_deser_sym_ok hpl.full.mallocng muslDeps auxvPtr auxvPairs randPtr rand16 0#8 γ
         hpl.full.runtime hpl.full.protocolFull.core hpl.full.protocolKeygen hprotoCore hprotoK_ctx hrt_ctx hm_ctx)
       (pre_key_record_public_key_sym_ok (MallocngBlock γ) hpl.full.protocolFull.core hpl.full.protocolKeygen
@@ -1576,6 +1583,171 @@ private theorem build_keygenRunDeps_at_mainCtx
           hpl.full.protocolFull.log_align hpl.full.protocolFull.log_bnd }
   exact ⟨hpool, hproto, hcli, hcrypto⟩
 
+private theorem build_keygenRunDeps_at_mainCtx
+    {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr sp0 tp : BitVec 64}
+    {phnum : Nat} {phdrBytes tdataBytes : List (BitVec 8)}
+    {LoadedCtx : SepProp} [SepPersistent LoadedCtx]
+    (hpl : CliStartupPlacement pl entryAddr)
+    (hloaded_static : LoadedCtx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (i : Inputs) (P : Outcome → Prop) (γ : GName) (lseFlag : BitVec 8) (featWord : BitVec 64) :
+    let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 hpl sp0 i P phdrAddr phnum γ
+    let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ SampleNttExcuseCtxKeygen onExit pl)
+      sp0 i phdrAddr entryAddr tp phnum lseFlag featWord
+    KeygenRunDeps onExit pl mainCtx γ := by
+  have hpf := libsignalCliStaticLoaded_to_protocolFull hloaded_static
+  exact build_keygenRunDeps_of_nonProtocol hpl
+    (libsignalCliStaticLoaded_to_nonProtocol hloaded_static)
+    (libsignalCliStaticLoaded_to_cliStoresDirPut hloaded_static)
+    (protocolFullLoadedCtx_to_core hpf)
+    (LibsignalBinary.Proofs.Protocol.BundleLoadedCtx.protocolFullLoadedCtx_to_codecsCoreNoTryFrom hpf)
+    (protocolFullLoadedCtx_to_extra hpf)
+    (libsignalCliStaticLoaded_to_keygenCryptoPrimary hloaded_static)
+    (libsignalCliStaticLoaded_to_protocolKeygen hloaded_static)
+    (libsignalCliStaticLoaded_to_cliKeygen hloaded_static)
+    i P γ lseFlag featWord
+
+/-- `CliNonProtocolLoaded` + `ProtocolCodecsCoreNoTryFromCtx` main-step builder for `keygen` (`0 ≤ n ≤ 100`),
+allowing mutant ELF proofs that modify `SignalMessage::verify_mac_with_addresses` or `try_from` to drive
+`MutantStartup.cli_mutant_start_execAt_of_mallocng` directly without `ProtocolFullLoadedCtx`. -/
+theorem cli_keygen_mainStep_of_nonProtocol
+    {elf : ElfImage} {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64}
+    {phnum : Nat} {phdrBytes tdataBytes : List (BitVec 8)}
+    {LoadedCtx : SepProp} [SepPersistent LoadedCtx]
+    (hpl : CliStartupPlacement pl entryAddr)
+    (hrt : RuntimeSatisfiesModule pl) (hwire : WireSatisfiesModule pl)
+    (hbrk : elf.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hnonProto : LoadedCtx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hdirPut : LoadedCtx ⊢ CliStoresDirPutCtx pl)
+    (hprotoCore : LoadedCtx ⊢ ProtocolCoreCtx pl)
+    (hprotoCodecsCore : LoadedCtx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hprotoExtra : LoadedCtx ⊢ ProtocolExtraCtx pl)
+    (hkgPrim : LoadedCtx ⊢ KeygenCryptoPrimaryCtx pl)
+    (hprotoK : LoadedCtx ⊢ ProtocolKeygenLoadedCtx pl)
+    (hcliK : LoadedCtx ⊢ CliKeygenLoadedCtx pl)
+    (addr : Address) (haddr : ValidCliAddress addr) (n : Nat) (hn : n ≤ 100)
+    (t : List.Vector (BitVec 8) (keygenTapeLen n))
+    (hcommit :
+      let fs0 := initFsState (cliProcessInputs (pqKeygenInputsFor addr n t))
+      CommitStoresValidBounded KEYGEN_MAX_COMMIT_ENTRIES fs0.entries
+        (keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList))
+    {s0 : State} (hload : elf.loadState (cliProcessInputs (pqKeygenInputsFor addr n t)) = .ok s0) :
+    let inp := pqKeygenInputsFor addr n t
+    let fs0 := initFsState (cliProcessInputs inp)
+    let entries' :=
+      commitStoresEntries fs0.entries
+        (keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList)
+    let P : Outcome → Prop := (· = .exited 0 [] (fsView { fs0 with entries := entries' }))
+    let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
+    CliMainStepPlainAt .gib2 pl (LoadedCtx ∗ SampleNttExcuseCtxKeygen onExit pl)
+      s0.sp inp P (cliMkMallocngGib2 hpl s0.sp inp P phdrAddr phnum)
+      phdrAddr entryAddr phnum tdataBytes [] entries' := by
+  intro inp fs0 entries' P onExit γ lseFlag featWord _hnz
+  obtain ⟨hascii, hfit⟩ := argv_valid_of_validCliAddress haddr (.keygen addr n)
+    (Or.inr (Or.inr (Or.inr ⟨n, hn, rfl⟩)))
+  let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr VerifiedLibraries.MuslRust.builtin_tlsAtom.id)
+  let m := cliMkMallocngGib2 hpl s0.sp inp P phdrAddr phnum γ
+  let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ SampleNttExcuseCtxKeygen onExit pl)
+    s0.sp inp phdrAddr entryAddr tp phnum lseFlag featWord
+  let abortEnv := CliAbortEnv pl tp tdataBytes
+  let pairs := transparentArgvPairs (cliInputs0 inp)
+  have hload_proj : mainCtx ⊢ LoadedCtx := by dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel
+  have hntt_proj : mainCtx ⊢ SampleNttExcuseCtxKeygen onExit pl := by
+    dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel
+  have hnp : mainCtx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes :=
+    Entails.trans hload_proj hnonProto
+  have hp_core : mainCtx ⊢ ProtocolCoreCtx pl := Entails.trans hload_proj hprotoCore
+  have hcli_ctx : mainCtx ⊢ CliAllLoadedCtx pl := nonProtocol_to_cliAll hnp
+  have hcliK_ctx : mainCtx ⊢ CliKeygenLoadedCtx pl := Entails.trans hload_proj hcliK
+  have hrt_ctx : mainCtx ⊢ RuntimeLoadedCtx pl :=
+    Entails.trans (nonProtocol_to_core hnp)
+      (by unfold LibsignalCliCoreLoaded; sep_cancel)
+  have hm_ctx : mainCtx ⊢ m.Ctx := by dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel
+  obtain ⟨hkem, hsvc, hpw, hdv⟩ := cliExtMal_gib2_of_nonProtocol hpl hrt hwire hnp hp_core hm_ctx
+  have hio_ctx : mainCtx ⊢ IoLoadedCtx pl :=
+    Entails.trans (cliAllLoadedCtx_to_mainCore hcli_ctx) (by unfold CliMainCoreLoadedCtx; sep_cancel)
+  have hpExt : CliParseExtDeps onExit pl mainCtx m :=
+    { runtime := hrt, runtimeCtx := hrt_ctx, mallocCtx := hm_ctx, wire := hpw
+      decode_varint_slow_ok := hdv, kem_pub_key_len_ok := hkem, service_id_parse_ok := hsvc
+      read_file_missing_ok := fun sr pp df dp ent pb =>
+        read_file_missing_sym_ok sr pp df dp ent pb hpl.cliAll.io hio_ctx
+      read_file_existing_ok := fun sr pp df dp ent pb ct pa sa =>
+        read_file_existing_sym_ok m sr pp df dp ent pb ct pa sa hpl.cliAll.io hio_ctx hm_ctx }
+  have hmain_code : mainCtx ⊢ CodeAtomLoaded mainAtom pl :=
+    Entails.trans (nonProtocol_to_core hnp) (by unfold LibsignalCliCoreLoaded CliLoadedCtx; sep_cancel)
+  have hmain_deps : MainCalleeDeps onExit pl mainCtx m (fun _ _ _ _ _ => False) (fun _ _ _ _ _ => .err)
+      (fun _ => 0) (fun _ => 0) 98304 emp :=
+    { placement := hpl.cliAll, loadedCtx := hcli_ctx, mainCode := hmain_code,
+      runtime := hrt, runtimeCtx := hrt_ctx, mallocCtx := hm_ctx
+      address_ok := cli_address_ok m hpl.cliAll.parse (cliAllLoadedCtx_to_parse hcli_ctx) hpExt
+      run_ok := fun sr cp sp ip np di df dt ent c st inp' tp' pa sa =>
+        vacuous_cliRun_ok m 98304 sr cp sp ip np di df dt ent c st inp' tp' pa sa }
+  have hdepsK : KeygenRunDeps onExit pl mainCtx γ :=
+    build_keygenRunDeps_of_nonProtocol (sp0 := s0.sp) (tp := tp) (phnum := phnum)
+      hpl hnonProto hdirPut hprotoCore hprotoCodecsCore hprotoExtra hkgPrim hprotoK hcliK
+      inp P γ lseFlag featWord
+  have hmain_ok : AbiCallOk onExit (pl.symAddr cliMainSym) mainCtx
+      (cliMainKeygenSpec m (execveArgvPtr s0.sp) addr n pairs fs0.entries t.toList) := by
+    unfold cliMainSym; rw [hpl.cliAll.cli.sym_main]
+    exact cli_exec_main_keygen_atom_ok hmain_deps hdepsK hpl.full.cliKeygen hcliK_ctx hntt_proj
+      rfl (fun _ _ => rfl) (execveArgvPtr s0.sp) addr n pairs fs0.entries t.toList
+  refine ⟨cliMainKeygenSpec m (execveArgvPtr s0.sp) addr n pairs fs0.entries t.toList,
+    false, emp, cliMainKeygenSpec_frameX30 m _ addr n pairs fs0.entries t.toList, ?_, hmain_ok, ?_, ?_⟩
+  · dsimp only [cliMainKeygenSpec]; unfold mainStackNeed
+    have := m.mallocStackNeed_le; have := m.reallocStackNeed_le; have := m.freeStackNeed_le
+    omega
+  · intro rb_in hx0 hx1
+    obtain ⟨_, hsp_eq, _, _⟩ := cli_loadState_sp_and_cap hbrk hascii hfit hload
+    have htail_bnd : (execveArgvPtr s0.sp + 8#64).toNat + 8 * pairs.length ≤ 2 ^ 64 := by
+      rw [hsp_eq]; exact transparent_argvPtr_tail_bound (cliInputs0_valid hascii hfit)
+    have hplen : pairs.length = 3 := by
+      rw [transparentArgvPairs_cliInputs0_length inp]; rfl
+    have h0_bs : (pairs[0]'(by omega)).2 = bytesOfString "keygen" :=
+      transparentArgvPairs_cliInputs0_snd inp 0 (by dsimp only [pairs] at hplen; omega)
+    have h1_bs : (pairs[1]'(by omega)).2 = bytesOfString addr.text :=
+      transparentArgvPairs_cliInputs0_snd inp 1 (by dsimp only [pairs] at hplen; omega)
+    have h2_bs : (pairs[2]'(by omega)).2 = bytesOfString (toString n) :=
+      transparentArgvPairs_cliInputs0_snd inp 2 (by dsimp only [pairs] at hplen; omega)
+    have hpairs_map : pairs.map Prod.snd =
+        [bytesOfString "keygen", bytesOfString addr.text, bytesOfString (toString n)] := by
+      apply List.ext_getElem (by simp [hplen])
+      intro k hk _
+      have hk3 : k = 0 ∨ k = 1 ∨ k = 2 := by simp at hk; omega
+      rcases hk3 with rfl | rfl | rfl
+      · simpa using h0_bs
+      · simpa using h1_bs
+      · simpa using h2_bs
+    have hcoins_ent := pqKeygenInputsFor_coins_entry addr n t
+    have hcoins_cap : t.toList.length ≤ FILE_CAP := by
+      have hlen : t.toList.length = 452 + 352 * n := t.2
+      unfold FILE_CAP; omega
+    have hdir_read := pqKeygenInputsFor_dirValidRead_address addr n t
+    have haddr_none := pqKeygenInputsFor_address_none addr n t
+    dsimp only [cliMainKeygenSpec, CliMainSpatialPre, AtomSep.VaGranularity.initSupply]
+    simp only [Bool.false_eq_true, ↓reduceIte, AtomSep.sepConj_emp]
+    refine pure_sepConj_intro_left
+      ⟨hx0, hx1, hpairs_map, hascii, hfit, htail_bnd,
+        haddr, hn, hcoins_ent, hcoins_cap, hdir_read, haddr_none, hcommit⟩ ?_
+    refine Entails.trans (by sep_cancel : _ ⊢
+      CliArgvCstrsOwn (execveArgvPtr s0.sp + 8#64) pairs ∗ CoinsGlobalsOwn pl 1#64 0 ∗
+        AesHwStorageInv pl ∗ SpqrWritableInit pl ∗ fdCredit 1 ∗
+        fsEntries .full fs0.entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800) ?_
+    sep_rw [spqrOnceStorageInv_of_init pl]
+    have hhw : (AesHwStorageInv pl ∗ LibsignalBinary.Proofs.Spqr.Gf16Accel.SpqrOnceStorageInv pl) ⊢
+        CliHwStorageInv pl := by
+      unfold CliHwStorageInv; exact Entails.rfl
+    exact Entails.trans (by sep_perm)
+      (Entails.trans (sepConj_mono_left _ hhw) (by sep_perm))
+  · intro _ rb_out _ _ _
+    dsimp only [cliMainKeygenSpec]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    refine Entails.trans (by sep_perm) ?_
+    refine pure_sepConj_elim_left fun hr0 => ?_
+    refine Entails.trans ?_ (sepExists_intro _ 0)
+    refine pure_sepConj_intro_left ⟨by decide, hr0, rfl⟩ ?_
+    dsimp only [abortEnv, CliAbortEnv]
+    sep_cancel
+
 private theorem main_keygen_exec_core
     {elf : ElfImage} {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64}
     {phnum tlsIdx : Nat} {phdrBytes tdataBytes : List (BitVec 8)}
@@ -1627,7 +1799,7 @@ private theorem main_keygen_exec_core
   have hdirs : ∀ d ∈ inp.dirs, LoadablePath d := pqKeygenDirs_loadable
   have hfiles : ∀ f ∈ inp.files, LoadableFile f := pqKeygenInputsFor_files_loadable addr hn t
   obtain ⟨s0, hload⟩ := cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles
-  refine hadeqK inp s0 P hload hsymtab
+  refine hadeqK inp s0 P (fun _ _ h1 h2 => h1.trans h2.symm) hload hsymtab
     (cli_elf_execAt_of_main_gib2 (finalOut := []) (finalEntries := entries')
       hpl htls hentry hphdr hphent hphnum hbrk hascii hfit hload
       (hcarve hload) hloaded_static (libsignalCliStaticLoaded_to_cliAll hloaded_static) hwritable ?_)
@@ -1652,7 +1824,7 @@ private theorem main_keygen_exec_core
   have hm_ctx : mainCtx ⊢ m.Ctx := by dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel
   obtain ⟨hkem, hsvc, hpw, hdv⟩ := cliExtMal_gib2_holds hpl hrt hwire hstatic hm_ctx
   have hio_ctx : mainCtx ⊢ IoLoadedCtx pl :=
-    Entails.trans (cliAllLoadedCtx_to_hrm hcli_ctx) (by unfold CliHrmLoadedCtx; sep_cancel)
+    Entails.trans (cliAllLoadedCtx_to_mainCore hcli_ctx) (by unfold CliMainCoreLoadedCtx; sep_cancel)
   have hpExt : CliParseExtDeps onExit pl mainCtx m :=
     { runtime := hrt, runtimeCtx := hrt_ctx, mallocCtx := hm_ctx, wire := hpw
       decode_varint_slow_ok := hdv, kem_pub_key_len_ok := hkem, service_id_parse_ok := hsvc
@@ -1660,9 +1832,13 @@ private theorem main_keygen_exec_core
         read_file_missing_sym_ok sr pp df dp ent pb hpl.cliAll.io hio_ctx
       read_file_existing_ok := fun sr pp df dp ent pb ct pa sa =>
         read_file_existing_sym_ok m sr pp df dp ent pb ct pa sa hpl.cliAll.io hio_ctx hm_ctx }
+  have hmain_code : mainCtx ⊢ CodeAtomLoaded mainAtom pl :=
+    Entails.trans (libsignalCliStaticLoaded_to_core hstatic)
+      (by unfold LibsignalCliCoreLoaded CliLoadedCtx; sep_cancel)
   have hmain_deps : MainCalleeDeps onExit pl mainCtx m (fun _ _ _ _ _ => False) (fun _ _ _ _ _ => .err)
       (fun _ => 0) (fun _ => 0) 98304 emp :=
-    { placement := hpl.cliAll, loadedCtx := hcli_ctx, runtime := hrt, runtimeCtx := hrt_ctx, mallocCtx := hm_ctx
+    { placement := hpl.cliAll, loadedCtx := hcli_ctx, mainCode := hmain_code,
+      runtime := hrt, runtimeCtx := hrt_ctx, mallocCtx := hm_ctx
       address_ok := cli_address_ok m hpl.cliAll.parse (cliAllLoadedCtx_to_parse hcli_ctx) hpExt
       run_ok := fun sr cp sp ip np di df dt ent c st inp' tp' pa sa =>
         vacuous_cliRun_ok m 98304 sr cp sp ip np di df dt ent c st inp' tp' pa sa }
@@ -1704,8 +1880,8 @@ private theorem main_keygen_exec_core
       unfold FILE_CAP; omega
     have hdir_read := pqKeygenInputsFor_dirValidRead_address addr n t
     have haddr_none := pqKeygenInputsFor_address_none addr n t
-    dsimp only [cliMainKeygenSpec, CliMainSpatialPre, Carbon.VaGranularity.initSupply]
-    simp only [Bool.false_eq_true, ↓reduceIte, Carbon.sepConj_emp]
+    dsimp only [cliMainKeygenSpec, CliMainSpatialPre, AtomSep.VaGranularity.initSupply]
+    simp only [Bool.false_eq_true, ↓reduceIte, AtomSep.sepConj_emp]
     refine pure_sepConj_intro_left
       ⟨hx0, hx1, hpairs_map, hascii, hfit, htail_bnd,
         haddr, hn, hcoins_ent, hcoins_cap, hdir_read, haddr_none, hcommit⟩ ?_

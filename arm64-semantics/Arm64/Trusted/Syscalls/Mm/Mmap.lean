@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Syscalls.Common
+public import Arm64.Trusted.Syscalls.Include.Uapi
 
 /-!
 # Linux Virtual Memory `brk`, `mmap`, & `munmap` Syscalls (`Arm64.Trusted.Syscalls.Mm.Mmap`)
@@ -25,9 +25,8 @@ public import Arm64.Trusted.Syscalls.Common
   `Memory.setPermNonFrozen`, `PAGE_SIZE`, `USER_VA_LIMIT`, `pageAlignUp`, `MMAP_PROT_NONE`,
   `MMAP_PROT_RW`, `MMAP_FLAGS_PRIVATE_ANON`, `MMAP_FLAGS_PRIVATE_ANON_STACK`, `MAP_FIXED`,
   `MMAP_FLAGS_PRIVATE_ANON_FIXED`,
-  `MMAP_MIN_ADDR`, `SYS_BRK` (`214`), `SYS_MUNMAP` (`215`), `SYS_MMAP` (`222`), `findMappedByte`,
-  `findUnmappedAreaLoop`, `findUnmappedArea`, `sanitizeMmapAddr`, `execMmap`, `execMunmap`,
-  and `execBrk`.
+  `MMAP_MIN_ADDR`, `SYS_BRK` (`214`), `SYS_MUNMAP` (`215`), `SYS_MMAP` (`222`), `ValidMmapAddr`,
+  `execMmapAt`, `execMmapRel`, `execMunmap`, `BRK_GUARD_GAP`, and `execBrk`.
 -/
 
 @[expose] public section
@@ -85,8 +84,8 @@ def MAP_FIXED : BitVec 64 := 0x10#64
 def MMAP_FLAGS_PRIVATE_ANON_FIXED : BitVec 64 := 0x32#64
 
 /-- Lowest address at which the model starts any `mmap` / `mremap` mapping (`65536`): the
-    `MAP_FIXED` lower bound in `execMmap`, the floor of oracle candidates accepted by
-    `sanitizeMmapAddr`, and the start of the `findUnmappedArea` gap search. Linux refuses lower
+    `MAP_FIXED` lower bound in `execMmapRel` and the floor of non-fixed placements accepted by
+    `ValidMmapAddr`. Linux refuses lower
     addresses to processes without `CAP_SYS_RAWIO` (`cap_mmap_addr` in `security/commoncap.c`
     checks `dac_mmap_min_addr`, the `vm.mmap_min_addr` sysctl; `CONFIG_LSM_MMAP_MIN_ADDR` adds
     a second bound). `65536` is the value Debian, Ubuntu and Fedora set and the default
@@ -103,58 +102,34 @@ def SYS_MUNMAP : BitVec 64 := 215#64
 /-- Linux AArch64 `mmap` syscall number (`__NR_mmap = 222`, `include/uapi/asm-generic/unistd.h:609`, `mm/mmap.c:1661`). -/
 def SYS_MMAP : BitVec 64 := 222#64
 
-/-- Smallest byte offset `curOff ≤ off < curOff + rem` such that
-    `(m.perm (base + BitVec.ofNat 64 off)).mapped = true`, or `none` if
-    `[base + curOff, base + curOff + rem)` is completely unmapped. Tail-recursive so large probes
-    run in constant stack space. -/
-def findMappedByte (m : Memory) (base : BitVec 64) (curOff : Nat) : Nat → Option Nat
-  | 0 => none
-  | rem + 1 =>
-    if (m.perm (base + BitVec.ofNat 64 curOff)).mapped then some curOff
-    else findMappedByte m base (curOff + 1) rem
+/-- Valid page-aligned unmapped placement `[base, base + size)` for a non-fixed anonymous `mmap`
+    or `mremap(..., MREMAP_MAYMOVE)` request of `size` bytes (`mm/mmap.c` `get_unmapped_area` ->
+    `security_mmap_addr`): `size` is positive and `PAGE_SIZE`-aligned, `base` is `PAGE_SIZE`-aligned
+    within `[MMAP_MIN_ADDR, USER_VA_LIMIT - size]`, and every byte in `[base, base + size)` is
+    currently unmapped (`m.canMap base size = true`). -/
+def ValidMmapAddr (m : Memory) (base : BitVec 64) (size : Nat) : Prop :=
+  0 < size ∧ size % PAGE_SIZE = 0 ∧
+  MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
+  base.toNat + size ≤ USER_VA_LIMIT ∧ m.canMap base size = true
 
-/-- Low-to-high page-aligned gap search over `[addr, USER_VA_LIMIT)` (`vm_unmapped_area` in
-    `mm/mmap.c`), advancing past the page containing any mapped byte on collision. -/
-def findUnmappedAreaLoop (m : Memory) (size : Nat) : Nat → Nat → Option (BitVec 64)
-  | 0, _ => none
-  | fuel + 1, addr =>
-    if !decide (addr + size ≤ USER_VA_LIMIT) then
-      none
-    else
-      let base := BitVec.ofNat 64 addr
-      match findMappedByte m base 0 size with
-      | none => some base
-      | some off =>
-        let nextPage := ((addr + off) / PAGE_SIZE + 1) * PAGE_SIZE
-        findUnmappedAreaLoop m size fuel nextPage
-
-/-- Lowest page-aligned unmapped range `[base, base + size)` within `[MMAP_MIN_ADDR, USER_VA_LIMIT)`
-    (`arch_get_unmapped_area` / `vm_unmapped_area` in `mm/mmap.c`), or `none` when `size = 0`,
-    `size` is not page-aligned, or no free gap of `size` bytes exists. -/
-def findUnmappedArea (m : Memory) (size : Nat) : Option (BitVec 64) :=
-  if size == 0 || size % PAGE_SIZE != 0 then
-    none
+/-- Post-state of an anonymous `mmap` placed at `base` for `size` bytes with protection
+    `prot ∈ {PROT_NONE, PROT_READ | PROT_WRITE}` over `baseMem` (default `s.mem`) with `reclaimed`
+    previously-committed bytes (default `0`). -/
+def execMmapAt (s : State) (base : BitVec 64) (size : Nat) (prot : BitVec 64)
+    (baseMem : Memory := s.mem) (reclaimed : Nat := 0) : State :=
+  if prot == MMAP_PROT_NONE then
+    let s1 := s.setMem ((baseMem.mapZero base size).setPermNonFrozen base size Perm.protNone)
+    let s2 := if reclaimed == 0 then s1 else s1.setPhysMemAvail (s.physMemAvail + reclaimed)
+    (s2.writeReg64 Reg.x0 base).advancePC
+  else if !decide (size ≤ s.physMemAvail + reclaimed) then
+    s.setStatus .OutOfMemory
   else
-    findUnmappedAreaLoop m size ((USER_VA_LIMIT - MMAP_MIN_ADDR) / PAGE_SIZE + 1) MMAP_MIN_ADDR
+    (((s.setMem (baseMem.mapZero base size)).setPhysMemAvail
+      (s.physMemAvail + reclaimed - size)).writeReg64 Reg.x0 base).advancePC
 
-/-- Sanitize an oracle `mmap` / `mremap` placement candidate `cand` for a page-aligned request of
-    `size` bytes (`size > 0`, `size % PAGE_SIZE = 0`, `mm/mmap.c` `get_unmapped_area` ->
-    `security_mmap_addr`):
-    - if `MMAP_MIN_ADDR ≤ cand.toNat`, `cand` is `PAGE_SIZE`-aligned, `cand.toNat + size ≤ USER_VA_LIMIT`,
-      and `m.canMap cand size = true`, accepts `cand` directly;
-    - otherwise substitutes `findUnmappedArea m size`, returning `none` only when no unmapped
-      page-aligned range of `size` bytes fits in `[MMAP_MIN_ADDR, USER_VA_LIMIT)`. -/
-def sanitizeMmapAddr (m : Memory) (cand : BitVec 64) (size : Nat) : Option (BitVec 64) :=
-  if size == 0 || size % PAGE_SIZE != 0 then
-    none
-  else if decide (MMAP_MIN_ADDR ≤ cand.toNat) && cand.toNat % PAGE_SIZE == 0 &&
-      decide (cand.toNat + size ≤ USER_VA_LIMIT) && m.canMap cand size then
-    some cand
-  else
-    findUnmappedArea m size
-
-/-- Anonymous private `mmap(addr, len, prot, flags, fd, 0)` (`__NR_mmap = 222`, `mm/mmap.c:1661`
-    `ksys_mmap_pgoff` -> `do_mmap`) with `prot ∈ {PROT_NONE (0), PROT_READ | PROT_WRITE (3)}` and
+/-- Relational anonymous private `mmap(addr, len, prot, flags, fd, 0)` (`__NR_mmap = 222`,
+    `mm/mmap.c:1661` `ksys_mmap_pgoff` -> `do_mmap`) with
+    `prot ∈ {PROT_NONE (0), PROT_READ | PROT_WRITE (3)}` and
     `flags ∈ {MAP_PRIVATE | MAP_ANONYMOUS (0x22), MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK (0x20022),
     MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED (0x32)}` (`MAP_STACK` is an advisory `VM_NOHUGEPAGE`
     no-op on Linux AArch64; `MAP_FIXED | MAP_STACK = 0x20032` remains fail-closed).
@@ -163,11 +138,11 @@ def sanitizeMmapAddr (m : Memory) (cand : BitVec 64) (size : Nat) : Option (BitV
     - `[INTENTIONAL_SCOPE]`: other `prot`/`flags`/offset combinations (file mappings, `MAP_SHARED`,
       `PROT_READ` alone, `PROT_EXEC`, a non-zero offset, ...) are unmodeled and raise `.Exception`
       rather than being silently approximated;
-    - `len = 0` returns `-EINVAL` without consulting the oracle;
-    - **without `MAP_FIXED`**, Linux treats `addr` as a hint only; the model ignores it and sanitizes
-      `cand := s.oracle.mmap s.oracleIdx` (`[INTENTIONAL_OVERAPPROX]`) via `sanitizeMmapAddr s.mem cand size`
-      (`mm/mmap.c` `get_unmapped_area`); when no free gap of `size` bytes exists (`none`), it
-      transitions to the terminal `ExecStatus.OutOfMemory` outcome (`s.setStatus .OutOfMemory`);
+    - `len = 0` returns `-EINVAL`;
+    - **without `MAP_FIXED`**, Linux treats `addr` as a hint only; `[INTENTIONAL_OVERAPPROX]`: the
+      model non-deterministically selects any `base` satisfying `ValidMmapAddr s.mem base size`
+      (`mm/mmap.c` `get_unmapped_area`), or transitions to `ExecStatus.OutOfMemory` when no free gap
+      of `size` bytes exists in `[MMAP_MIN_ADDR, USER_VA_LIMIT)`;
     - **with `MAP_FIXED`** (used for `PROT_NONE` guard pages and `PROT_READ | PROT_WRITE`
       demand-zero page overlays), `addr` must be page-aligned within `[MMAP_MIN_ADDR, 2 ^ 48 - size]`
       (`mm/mmap.c` `get_unmapped_area` -> `security_mmap_addr`) and touch no frozen bytes. With
@@ -180,7 +155,7 @@ def sanitizeMmapAddr (m : Memory) (cand : BitVec 64) (size : Nat) : Option (BitV
       bytes (`accountable_mapping` in `mm/mmap.c`); `PROT_READ | PROT_WRITE` mappings deduct the net
       newly committed writable bytes (`size` for non-fixed mappings, `size - reclaimed` net for
       `MAP_FIXED`) from `s.physMemAvail`, transitioning to `ExecStatus.OutOfMemory` if insufficient. -/
-def execMmap (s : State) : State :=
+def execMmapRel (s s' : State) : Prop :=
   let len := (s.readReg64 Reg.x1).toNat
   let prot := s.readReg64 Reg.x2
   let flags := s.readReg64 Reg.x3
@@ -188,41 +163,24 @@ def execMmap (s : State) : State :=
       (flags != MMAP_FLAGS_PRIVATE_ANON && flags != MMAP_FLAGS_PRIVATE_ANON_STACK &&
         flags != MMAP_FLAGS_PRIVATE_ANON_FIXED) ||
       s.readReg64 Reg.x5 != 0#64 then
-    s.setStatus (.Exception "unmodeled mmap (only anonymous private mappings, PROT_NONE or PROT_READ|PROT_WRITE)")
+    s' = s.setStatus (.Exception "unmodeled mmap (only anonymous private mappings, PROT_NONE or PROT_READ|PROT_WRITE)")
   else if len == 0 then
-    (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+    s' = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
   else if flags == MMAP_FLAGS_PRIVATE_ANON_FIXED then
     let addr := s.readReg64 Reg.x0
     let size := pageAlignUp len
     if addr.toNat % PAGE_SIZE != 0 || addr.toNat < MMAP_MIN_ADDR ||
         !decide (addr.toNat + size ≤ 2 ^ 48) then
-      s.setStatus (.Exception "unmodeled MAP_FIXED address")
+      s' = s.setStatus (.Exception "unmodeled MAP_FIXED address")
     else if !s.mem.allPerm (fun p => !p.frozen) addr size then
-      s.setStatus (.Exception "MAP_FIXED on frozen memory")
+      s' = s.setStatus (.Exception "MAP_FIXED on frozen memory")
     else
       let reclaimed := s.mem.countRw addr size
-      if prot == MMAP_PROT_NONE then
-        (((s.setMem (((s.mem.unmapNonFrozen addr size).mapZero addr size).setPermNonFrozen addr size
-          Perm.protNone)).setPhysMemAvail (s.physMemAvail + reclaimed)).writeReg64 Reg.x0 addr).advancePC
-      else if !decide (size ≤ s.physMemAvail + reclaimed) then
-        s.setStatus .OutOfMemory
-      else
-        (((s.setMem ((s.mem.unmapNonFrozen addr size).mapZero addr size)).setPhysMemAvail
-          (s.physMemAvail + reclaimed - size)).writeReg64 Reg.x0 addr).advancePC
+      s' = execMmapAt s addr size prot (s.mem.unmapNonFrozen addr size) reclaimed
   else
     let size := pageAlignUp len
-    match sanitizeMmapAddr s.mem (s.oracle.mmap s.oracleIdx) size with
-    | some base =>
-      if prot == MMAP_PROT_NONE then
-        (((s.setMem ((s.mem.mapZero base size).setPermNonFrozen base size Perm.protNone)).nextOracle).writeReg64
-          Reg.x0 base).advancePC
-      else if !decide (size ≤ s.physMemAvail) then
-        s.setStatus .OutOfMemory
-      else
-        ((((s.setMem (s.mem.mapZero base size)).setPhysMemAvail
-          (s.physMemAvail - size)).nextOracle).writeReg64 Reg.x0 base).advancePC
-    | none =>
-      s.setStatus .OutOfMemory
+    (∃ base, ValidMmapAddr s.mem base size ∧ s' = execMmapAt s base size prot) ∨
+    ((¬ ∃ base, ValidMmapAddr s.mem base size) ∧ s' = s.setStatus .OutOfMemory)
 
 /-- `munmap(addr, len)` (`__NR_munmap = 215`, `mm/mmap.c:1093` `vm_munmap` -> `mm/vma.c:1718`
     `do_vmi_munmap`).
@@ -256,7 +214,7 @@ def execMunmap (s : State) : State :=
 def BRK_GUARD_GAP : Nat := 256 * PAGE_SIZE
 
 /-- `brk(addr)` (`__NR_brk = 214`, `mm/mmap.c:115` `SYSCALL_DEFINE1(brk)` -> `do_brk_flags` /
-    `do_brk_munmap`): query or adjust the program break without consulting `Oracle`.
+    `do_brk_munmap`): query or adjust the program break deterministically.
     - `[INTENTIONAL_SCOPE]`: models single-threaded user-space execution under
       `RLIMIT_DATA = RLIM_INFINITY` and `RLIMIT_AS = RLIM_INFINITY` (`check_data_rlimit` in
       `mm/mmap.c:134`, `may_expand_vm` in `mm/vma.c:3028`), `mm->map_count ≤ sysctl_max_map_count`

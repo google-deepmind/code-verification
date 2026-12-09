@@ -19,6 +19,7 @@ import Computational.Proofs.Game.PromotedCostedReds.SimFig8WireSnap
 import Computational.Proofs.ReductionDsl.CostAlg.Work
 import Computational.Proofs.ReductionDsl.Fig8Atomic
 import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
+import Computational.Proofs.WordRAM.Compile.AutoAbsInt.SessionWalker
 import Computational.Proofs.WordRAM.Compile.CompMFTable
 import Computational.Proofs.WordRAM.Compile.Fits
 import Computational.Proofs.WordRAM.Compile.InlineGhostState
@@ -129,6 +130,17 @@ local notation "SatE" => Sat (aEnc ℓ Pt)
 local notation "sSig" => atomicSig ℓ Pt
 local notation "sEnc" => aEnc ℓ Pt
 
+private theorem pbytesLit32_ok (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (qc : QueryCode (sBaseI))
+    {Γ : List (Ty (sSig))} (bs : SignalPqxdh.Bytes) (hvlen : bs.length = 32) (ρ : Env Γ) :
+    exprFitsW w (sEnc) (sOpPure (.pbytesLit 32 bs) .unit : Expr (aSessOps) Γ (ReductionDsl.PB 32)) ρ ∧
+      exprWork (WD16 (by omega) qc).f (sOpPure (.pbytesLit 32 bs) .unit : Expr (aSessOps) Γ (ReductionDsl.PB 32)) ρ ≤ 107200 := by
+  have hio1 : (atomicPureOps ℓ Pt).ioW (.pbytesLit 32 bs) () = 3 := by change 1 + ((bs.length + 31) / 32 + 1) = 3; rw [hvlen]
+  have hc1 : (atomicPureOps ℓ Pt).cost (.pbytesLit 32 bs) = 64 := by change 32 + bs.length = 64; rw [hvlen]
+  refine ⟨⟨trivial, pbytes32_valFitsW hw64 bs hvlen, fits_opFitsK hw64 hw192 (by change (atomicPureOps ℓ Pt).ioW (.pbytesLit 32 bs) () ≤ 2 ^ 40; rw [hio1]; decide)⟩, ?_⟩
+  have h2 := exprWork_pureOp_step hw64 qc (.pbytesLit 32 bs) (.unit : Expr (aSessOps) Γ .unit) ρ
+  have hw0_u : exprWork (WD16 (by omega) qc).f (Expr.unit : Expr (aSessOps) Γ .unit) ρ = 0 := rfl
+  rw [hw0_u, hc1, hio1] at h2; exact h2.trans (by norm_num)
+
 theorem pkLitE_ok
  (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
  (qc : QueryCode (sBaseI))
@@ -141,37 +153,17 @@ theorem pkLitE_ok
       exprWork (WD16 (by omega) qc).f
         (pkLitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
           (decT := decT) (lam := lam) pk) ρ ≤ 2 ^ 18 := by
-  have h2pow : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hw64
   have hvlen : (toU8 pk.bytes.toList).length = 32 := by simp [toU8, pk.bytes.toList_length]
-  have hio1 : (atomicPureOps ℓ Pt).ioW (.pbytesLit 32 (toU8 pk.bytes.toList)) () = 3 := by
-    change 1 + (((toU8 pk.bytes.toList).length + 31) / 32 + 1) = 3; rw [hvlen]
-  have hio2 : (atomicPureOps ℓ Pt).ioW .pkOfPbytes (toU8 pk.bytes.toList) = 4 := by
-    change ((toU8 pk.bytes.toList).length + 31) / 32 + 1 + 2 = 4; rw [hvlen]
-  have hm1 : opFitsK * w * ((atomicPureOps ℓ Pt).ioW (.pbytesLit 32 (toU8 pk.bytes.toList)) () + 1) < 2 ^ w := by
-    rw [hio1]; dsimp only [opFitsK]
-    exact lt_of_le_of_lt (Nat.mul_le_mul_right 4 (Nat.mul_le_mul_left 16 hw192))
-      (lt_of_lt_of_le (by norm_num) h2pow)
-  have hm2 : opFitsK * w * ((atomicPureOps ℓ Pt).ioW .pkOfPbytes (toU8 pk.bytes.toList) + 1) < 2 ^ w := by
-    rw [hio2]; dsimp only [opFitsK]
-    exact lt_of_le_of_lt (Nat.mul_le_mul_right 5 (Nat.mul_le_mul_left 16 hw192))
-      (lt_of_lt_of_le (by norm_num) h2pow)
-  have hv2 : ValFitsW w (sEnc) PK (AtomicPureOp.eval ℓ Pt .pkOfPbytes (toU8 pk.bytes.toList)) := by
-    change (BitCodec.encode _).length < 2 ^ w; rw [pk_len]
-    exact lt_of_lt_of_le (by norm_num) h2pow
-  refine ⟨⟨⟨trivial, pbytes32_valFitsW hw64 _ hvlen, hm1⟩, hv2, hm2⟩,
-    ⟨le_rfl, by change (BitCodec.encode _).length ≤ 256; rw [pk_len]⟩, ?_⟩
-  dsimp only [pkLitE]
+  have h0 := pbytesLit32_ok hw64 hw192 qc (toU8 pk.bytes.toList) hvlen ρ
+  have hio : (atomicPureOps ℓ Pt).ioW .pkOfPbytes (toU8 pk.bytes.toList) = 4 := by change ((toU8 pk.bytes.toList).length + 31) / 32 + 1 + 2 = 4; rw [hvlen]
+  have hc : (atomicPureOps ℓ Pt).cost .pkOfPbytes = 33 := rfl
   have h1 := exprWork_pureOp_step hw64 qc .pkOfPbytes (sOpPure (.pbytesLit 32 (toU8 pk.bytes.toList)) .unit) ρ
-  have h2 := exprWork_pureOp_step hw64 qc (.pbytesLit 32 (toU8 pk.bytes.toList)) .unit ρ
-  have hw0_u : exprWork (WD16 (by omega) qc).f (Expr.unit : Expr (aSessOps) Γ .unit) ρ = 0 := rfl
-  have hc1 : (atomicPureOps ℓ Pt).cost (.pbytesLit 32 (toU8 pk.bytes.toList)) = 64 := by
-    change 32 + (toU8 pk.bytes.toList).length = 64; rw [hvlen]
-  have hc2 : (atomicPureOps ℓ Pt).cost .pkOfPbytes = 33 := rfl
-  have hev : (sOpPure (.pbytesLit 32 (toU8 pk.bytes.toList)) (Expr.unit : Expr (aSessOps) Γ .unit)).eval ρ =
-      toU8 pk.bytes.toList := rfl
-  rw [hev, hc2, hio2] at h1
-  rw [hw0_u, hc1, hio1] at h2
-  exact (h1.trans (Nat.add_le_add_right h2 _)).trans (by norm_num)
+  have hev : (sOpPure (.pbytesLit 32 (toU8 pk.bytes.toList)) (Expr.unit : Expr (aSessOps) Γ .unit)).eval ρ = toU8 pk.bytes.toList := rfl
+  rw [hev, hc, hio] at h1
+  have hvf : ∀ k : PublicKey, ValFitsW w (sEnc) PK k := fun k => by change (BitCodec.encode k).length < 2 ^ w; rw [pk_len]; sess_work_arith
+  exact ⟨⟨h0.1, hvf _,
+    fits_opFitsK hw64 hw192 (by change (atomicPureOps ℓ Pt).ioW .pkOfPbytes (toU8 pk.bytes.toList) ≤ 2 ^ 40; rw [hio]; decide)⟩,
+    ⟨le_rfl, (pk_len _).le⟩, (h1.trans (Nat.add_le_add_right h0.2 _)).trans (by norm_num)⟩
 
 /-- `SessOK` certificate for `pkLitE pk` (`≤ 2 ^ 18`, returning `Sat PK (2, 256)`). -/
 theorem pkLitE_sessOK
@@ -193,46 +185,18 @@ theorem idKeyAtomLitE_sessOK
  {Γ : List (Ty (sSig))} {P : Env Γ → Prop} (ik : IdentityKey) :
     SOKw A (WD16 (by omega) qc) P (lReE (by omega) (idKeyAtomLitE ik))
       (fun _ y => SatE IdKey (2, 256) y) (2 ^ 18) := by
-  have h2pow : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hw64
   have hvlen : (toU8 ik.publicKey.bytes.toList).length = 32 := by simp [toU8, ik.publicKey.bytes.toList_length]
+  have hio : (atomicPureOps ℓ Pt).ioW .idKeyOfPbytes (toU8 ik.publicKey.bytes.toList) = 4 := by change ((toU8 ik.publicKey.bytes.toList).length + 31) / 32 + 1 + 2 = 4; rw [hvlen]
+  have hc : (atomicPureOps ℓ Pt).cost .idKeyOfPbytes = 33 := rfl
   rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-  refine SessOK.ret A (WD16 (by omega) qc) (fun _ _ _ => ?_) (fun _ _ _ => ?_) (fun ρ _ _ => ?_)
-  · have hio1 : (atomicPureOps ℓ Pt).ioW (.pbytesLit 32 (toU8 ik.publicKey.bytes.toList)) () = 3 := by
-      change 1 + (((toU8 ik.publicKey.bytes.toList).length + 31) / 32 + 1) = 3
-      rw [hvlen]
-    have hio2 : (atomicPureOps ℓ Pt).ioW .idKeyOfPbytes (toU8 ik.publicKey.bytes.toList) = 4 := by
-      change ((toU8 ik.publicKey.bytes.toList).length + 31) / 32 + 1 + 2 = 4
-      rw [hvlen]
-    have hm1 : opFitsK * w * ((atomicPureOps ℓ Pt).ioW
-        (.pbytesLit 32 (toU8 ik.publicKey.bytes.toList)) () + 1) < 2 ^ w := by
-      rw [hio1]; dsimp only [opFitsK]
-      exact lt_of_le_of_lt (Nat.mul_le_mul_right 4 (Nat.mul_le_mul_left 16 hw192))
-        (lt_of_lt_of_le (by norm_num) h2pow)
-    have hm2 : opFitsK * w * ((atomicPureOps ℓ Pt).ioW .idKeyOfPbytes
-        (toU8 ik.publicKey.bytes.toList) + 1) < 2 ^ w := by
-      rw [hio2]; dsimp only [opFitsK]
-      exact lt_of_le_of_lt (Nat.mul_le_mul_right 5 (Nat.mul_le_mul_left 16 hw192))
-        (lt_of_lt_of_le (by norm_num) h2pow)
-    exact ⟨⟨trivial, pbytes32_valFitsW hw64 _ hvlen, hm1⟩, idKey_valFitsW hw64 _, hm2⟩
-  · exact ⟨le_rfl, by change (BitCodec.encode _).length ≤ 256; rw [encode_identityKey_len]⟩
-  · dsimp only [idKeyAtomLitE]
-    have h1 := exprWork_pureOp_step hw64 qc .idKeyOfPbytes
-      (sOpPure (.pbytesLit 32 (toU8 ik.publicKey.bytes.toList)) .unit) ρ
-    have h2 := exprWork_pureOp_step hw64 qc (.pbytesLit 32 (toU8 ik.publicKey.bytes.toList)) .unit ρ
-    have hw0_u : exprWork (WD16 (by omega) qc).f (Expr.unit : Expr (aSessOps) Γ .unit) ρ = 0 := rfl
-    have hc1 : (atomicPureOps ℓ Pt).cost (.pbytesLit 32 (toU8 ik.publicKey.bytes.toList)) = 64 := by
-      change 32 + (toU8 ik.publicKey.bytes.toList).length = 64; rw [hvlen]
-    have hc2 : (atomicPureOps ℓ Pt).cost .idKeyOfPbytes = 33 := rfl
-    have hio1 : (atomicPureOps ℓ Pt).ioW (.pbytesLit 32 (toU8 ik.publicKey.bytes.toList)) () = 3 := by
-      change 1 + (((toU8 ik.publicKey.bytes.toList).length + 31) / 32 + 1) = 3; rw [hvlen]
-    have hio2 : (atomicPureOps ℓ Pt).ioW .idKeyOfPbytes (toU8 ik.publicKey.bytes.toList) = 4 := by
-      change ((toU8 ik.publicKey.bytes.toList).length + 31) / 32 + 1 + 2 = 4; rw [hvlen]
-    have hev : (sOpPure (.pbytesLit 32 (toU8 ik.publicKey.bytes.toList))
-        (Expr.unit : Expr (aSessOps) Γ .unit)).eval ρ =
-        toU8 ik.publicKey.bytes.toList := rfl
-    rw [hev, hc2, hio2] at h1
-    rw [hw0_u, hc1, hio1] at h2
-    exact (h1.trans (Nat.add_le_add_right h2 _)).trans (by norm_num)
+  refine SessOK.ret A (WD16 (by omega) qc) (fun ρ _ _ => ?_)
+    (fun _ _ _ => ⟨le_rfl, by change (BitCodec.encode _).length ≤ 256; rw [encode_identityKey_len]⟩) (fun ρ _ _ => ?_)
+  · have h0 := pbytesLit32_ok hw64 hw192 qc (toU8 ik.publicKey.bytes.toList) hvlen ρ
+    exact ⟨h0.1, idKey_valFitsW hw64 _, fits_opFitsK hw64 hw192 (by change (atomicPureOps ℓ Pt).ioW .idKeyOfPbytes (toU8 ik.publicKey.bytes.toList) ≤ 2 ^ 40; rw [hio]; decide)⟩
+  · have h0 := pbytesLit32_ok hw64 hw192 qc (toU8 ik.publicKey.bytes.toList) hvlen ρ
+    have h1 := exprWork_pureOp_step hw64 qc .idKeyOfPbytes (sOpPure (.pbytesLit 32 (toU8 ik.publicKey.bytes.toList)) .unit) ρ
+    have hev : (sOpPure (.pbytesLit 32 (toU8 ik.publicKey.bytes.toList)) (Expr.unit : Expr (aSessOps) Γ .unit)).eval ρ = toU8 ik.publicKey.bytes.toList := rfl
+    rw [hev, hc, hio] at h1; exact (h1.trans (Nat.add_le_add_right h0.2 _)).trans (by norm_num)
 
 /-- Pure `.u32OfNat` `exprFitsW` + `Sat` + `exprWork ≤ 10000` helper for any `n < 2 ^ 62`. -/
 theorem u32OfNat_ok
@@ -244,28 +208,12 @@ theorem u32OfNat_ok
     exprFitsW w (sEnc) (sOpPure .u32OfNat a) ρ ∧ SatE U32 (1, 32) ((sOpPure .u32OfNat a).eval ρ) ∧
       exprWork (WD16 (by omega) qc).f (sOpPure .u32OfNat a) ρ ≤
         exprWork (WD16 (by omega) qc).f a ρ + 10000 := by
-  have h2pow : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hw64
-  have hbits : bits (a.eval ρ) ≤ 63 := by
-    have h1 := ReductionDsl.bits_mono (Nat.le_of_lt hna)
-    have h2 : bits (2 ^ 62) ≤ 63 := by decide
-    omega
   have hio : (atomicPureOps ℓ Pt).ioW .u32OfNat (a.eval ρ) ≤ 3 := by
-    change (bits (a.eval ρ) / 256 + 1) + 1 ≤ 3
-    omega
-  have hm : opFitsK * w * ((atomicPureOps ℓ Pt).ioW .u32OfNat (a.eval ρ) + 1) < 2 ^ w := by
-    dsimp only [opFitsK]
-    exact lt_of_le_of_lt (Nat.mul_le_mul (Nat.mul_le_mul_left 16 hw192) (by omega : _ ≤ 4))
-      (lt_of_lt_of_le (by norm_num) h2pow)
-  have hv : ValFitsW w (sEnc) U32 (AtomicPureOp.eval ℓ Pt .u32OfNat (a.eval ρ)) := by
-    show (BitCodec.encode (_ : BitVec 32)).length < 2 ^ w
-    rw [encode_bv_length]
-    exact lt_of_lt_of_le (by norm_num) h2pow
+    have := ReductionDsl.bits_mono (Nat.le_of_lt hna); have : bits (2 ^ 62) ≤ 63 := by decide
+    change (bits (a.eval ρ) / 256 + 1) + 1 ≤ 3; omega
   have hstep := exprWork_pureOp_step hw64 qc .u32OfNat a ρ
-  have hc : (atomicPureOps ℓ Pt).cost .u32OfNat = 1 := rfl
-  rw [hc] at hstep
-  refine ⟨⟨hfa, hv, hm⟩, ⟨le_rfl, by show (BitCodec.encode (_ : BitVec 32)).length ≤ 32; rw [encode_bv_length]⟩, ?_⟩
-  exact hstep.trans (Nat.add_le_add_left (by omega) _)
-
+  have hc : (atomicPureOps ℓ Pt).cost .u32OfNat = 1 := rfl; rw [hc] at hstep
+  exact ⟨⟨hfa, valFitsW_u32 hw64 _, fits_opFitsK hw64 hw192 (by change (atomicPureOps ℓ Pt).ioW .u32OfNat (a.eval ρ) ≤ 2 ^ 40; omega)⟩, sat_u32 _, hstep.trans (Nat.add_le_add_left (by omega) _)⟩
 
 theorem runFig8WithIds_poly_sessOK
  (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
@@ -290,56 +238,28 @@ theorem runFig8WithIds_poly_sessOK
       (Barg + Bf + 2 ^ 19) := by
   let hw0 : 0 < w := by omega
   dsimp only [runFig8WithIds, eLet]
-  have hidA := idKeyAtomLitE_sessOK hw64 hw192 A qc (P := P) idA
-  have hidB := idKeyAtomLitE_sessOK hw64 hw192 A qc (P := P) idB
-  have hids := liftSessReE_pair_sessOK hidA hidB
-  have htop := liftSessReE_pair_sessOK harg hids
+  have htop := liftSessReE_pair_sessOK harg (liftSessReE_pair_sessOK (idKeyAtomLitE_sessOK hw64 hw192 A qc (P := P) idA) (idKeyAtomLitE_sessOK hw64 hw192 A qc (P := P) idB))
   let tTop := Ty.prod a (.prod (IdKey (ℓ := ℓ) (Pt := Pt)) IdKey)
   let P1 : Env (tTop :: Γ) → Prop := fun ρ₁ =>
-    P (envTl ρ₁) ∧ (Qa (envTl ρ₁) (envHd ρ₁).1 ∧ SatE IdKey (2, 256) (envHd ρ₁).2.1 ∧
-      SatE IdKey (2, 256) (envHd ρ₁).2.2)
-  have hsnd : SOKw A (WD16 hw0 qc) P1 (lReE hw0 (.snd .v0)) (fun ρ₁ p => p = (envHd ρ₁).2) 0 := by
-    rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-    exact SessOK.ret A _ (fun _ _ _ => trivial)
-      (fun ρ₁ _ _ => by rcases ρ₁ with (_ | ⟨_, _⟩); rfl) (fun _ _ _ => le_rfl)
+    P (envTl ρ₁) ∧ (Qa (envTl ρ₁) (envHd ρ₁).1 ∧ SatE IdKey (2, 256) (envHd ρ₁).2.1 ∧ SatE IdKey (2, 256) (envHd ρ₁).2.2)
+  have hsnd : SOKw A (WD16 hw0 qc) P1 (lReE hw0 (.snd .v0)) (fun ρ₁ p => p = (envHd ρ₁).2) 0 :=
+    noGrow_sessOK _ rfl fun ρ₁ _ _ => by rcases ρ₁ with (_ | ⟨_, _⟩); rfl
   let P2 : Env (.prod IdKey IdKey :: tTop :: Γ) → Prop := fun ρ₂ => P1 (envTl ρ₂) ∧ envHd ρ₂ = (envHd (envTl ρ₂)).2
-  have hfst : SOKw A (WD16 hw0 qc) P2 (lReE hw0 (.fst .v1)) (fun ρ₂ va => va = (envHd (envTl ρ₂)).1) 0 := by
-    rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-    exact SessOK.ret A _ (fun _ _ _ => trivial)
-      (fun ρ₂ _ _ => by rcases ρ₂ with (_ | ⟨_, _ | ⟨_, _⟩⟩); rfl) (fun _ _ _ => le_rfl)
+  have hfst : SOKw A (WD16 hw0 qc) P2 (lReE hw0 (.fst .v1)) (fun ρ₂ va => va = (envHd (envTl ρ₂)).1) 0 :=
+    noGrow_sessOK _ rfl fun ρ₂ _ _ => by rcases ρ₂ with (_ | ⟨_, _ | ⟨_, _⟩⟩); rfl
   let ξf : ∀ ⦃u⦄, Var [a, .prod IdKey IdKey] u → Var (a :: .prod IdKey IdKey :: tTop :: Γ) u :=
-    fun ⦃_⦄ v => match v with
-      | .zero => .zero
-      | .succ .zero => .succ .zero
-  have hfEq : lReE hw0 (liftFig8Expr (K := K) (decT := decT) (f.renameM ξf)) =
-      (lRE I hw0 f).renameM ξf := by
-    rw [liftSessReE_liftFig8Expr_eq, liftReE_renameM C K Dh encPt encT decT lam I hw0 ξf f]
-  have hfRen : SOKw A (WD16 hw0 qc)
-      (fun ρ₃ : Env (a :: .prod IdKey IdKey :: tTop :: Γ) =>
-        P2 (envTl ρ₃) ∧ envHd ρ₃ = (envHd (envTl (envTl ρ₃))).1)
+    fun ⦃_⦄ v => match v with | .zero => .zero | .succ .zero => .succ .zero
+  have hfRen : SOKw A (WD16 hw0 qc) (fun ρ₃ : Env (a :: .prod IdKey IdKey :: tTop :: Γ) => P2 (envTl ρ₃) ∧ envHd ρ₃ = (envHd (envTl (envTl ρ₃))).1)
       (lReE hw0 (liftFig8Expr (K := K) (decT := decT) (f.renameM ξf)))
       (fun ρ₃ y => ∃ va, Qa (envTl (envTl (envTl ρ₃))) va ∧ Qf va y) Bf := by
-    rw [hfEq]
+    rw [liftSessReE_liftFig8Expr_eq, liftReE_renameM C K Dh encPt encT decT lam I hw0 ξf f]
     exact hf.renameM ξf fun ρ₃ hp₃ hρ₃ => by
-      rcases ρ₃ with (_ | ⟨va, _ | ⟨ids, _ | ⟨⟨va0, ids0⟩, ρ₀⟩⟩⟩)
-      have hva : va = va0 := hp₃.2
-      subst hva
-      have hqa : Qa ρ₀ va := hp₃.1.1.2.1
-      have hpf : Pf va := hPa ρ₀ va hp₃.1.1.1 hqa
-      refine ⟨.cons va (.cons ids .nil), hpf, ⟨hρ₃.1, hρ₃.2.1, trivial⟩, ?_, fun y hy => ⟨va, hqa, hy⟩⟩
-      intro u v
-      cases v with
-      | zero => rfl
-      | succ v' => cases v' with
-        | zero => rfl
-        | succ v'' => exact nomatch v''
-  have hb2 := liftSessReE_letE_sessOK
-    (Qb := fun (ρ₂ : Env (.prod IdKey IdKey :: tTop :: Γ)) y =>
-      ∃ va, Qa (envTl (envTl ρ₂)) va ∧ Qf va y) hfst hfRen
-  have hb1 := liftSessReE_letE_sessOK
-    (Qb := fun (ρ₁ : Env (tTop :: Γ)) y => ∃ va, Qa (envTl ρ₁) va ∧ Qf va y) hsnd hb2
-  have hpow : 2 ^ 18 + 2 ^ 18 = 2 ^ 19 := by norm_num
-  exact (liftSessReE_letE_sessOK (Qb := fun ρ y => ∃ va, Qa ρ va ∧ Qf va y) htop hb1).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (by linarith)
+      rcases ρ₃ with (_ | ⟨va, _ | ⟨ids, _ | ⟨⟨va0, _⟩, ρ₀⟩⟩⟩)
+      have hva : va = va0 := hp₃.2; subst hva
+      refine ⟨.cons va (.cons ids .nil), hPa ρ₀ va hp₃.1.1.1 hp₃.1.1.2.1, ⟨hρ₃.1, hρ₃.2.1, trivial⟩,
+        fun _ v => by rcases v with _ | (_ | v'') <;> [rfl; rfl; exact nomatch v''], fun _ hy => ⟨va, hp₃.1.1.2.1, hy⟩⟩
+  exact (liftSessReE_letE_sessOK (Qb := fun ρ y => ∃ va, Qa ρ va ∧ Qf va y) htop
+    (liftSessReE_letE_sessOK hsnd (liftSessReE_letE_sessOK hfst hfRen))) <~ (by norm_num; omega)
 
 /-! ### Op-Free Walker (`noOpE` / `noGrowE`), Fuel List Combinators, & Wire/Salt Helpers -/
 
@@ -409,71 +329,32 @@ theorem unconsB_sessOK
   have hqu : qFree (sTblLM) (unconsB K xs) = true := by dsimp only [unconsB, Expr.v0, Expr.v1, qFree]; simp [hqxs]
   rw [liftSessReE_of_qFree C K_ml Dh encPt encT decT lam I hw0 (unconsB K xs) hqu]
   rw [liftSessReE_of_qFree C K_ml Dh encPt encT decT lam I hw0 xs hqxs] at hxs
+  let stepE : Expr (aSessOpsM) (t :: .opt (.prod t (.list t)) :: Γ) (.opt (.prod t (.list t))) :=
+    .caseOpt (.var (.succ .zero)) (.some (.pair (.var .zero) .nil))
+      (.some (.pair (.var (.succ .zero)) (.cons (.fst (.var .zero)) (.snd (.var .zero)))))
   refine SessOK.ret A WD (fun ρ hp hρ => ?_) (fun ρ hp hρ => ?_) (fun ρ hp hρ => ?_)
   · dsimp only [unconsB, Expr.v0, Expr.v1, exprFitsW]
     refine ⟨hK, hxs.fits ρ hp hρ, trivial, fun j x _ => ⟨trivial, ?_⟩⟩
-    have hacc := foldr_unconsOpt_eval (O := aSessOpsM) ρ (((xs.eval ρ).take K).drop (j + 1))
-    have hacc' : List.foldr
-        (fun y acc =>
-          (Expr.caseOpt (O := aSessOpsM) (.var (.succ .zero)) (.some (.pair (.var .zero) .nil))
-            (.some (.pair (.var (.succ .zero)) (.cons (.fst (.var .zero)) (.snd (.var .zero)))))).eval
-            (.cons y (.cons acc ρ)))
-        ((Expr.none (O := aSessOpsM)).eval ρ)
-        (((xs.eval ρ).take K).drop (j + 1)) =
-      unconsOpt (((xs.eval ρ).take K).drop (j + 1)) := by
-      dsimp only [Expr.eval]
-      exact hacc
-    generalize hr : List.foldr
-        (fun y acc =>
-          (Expr.caseOpt (O := aSessOpsM) (.var (.succ .zero)) (.some (.pair (.var .zero) .nil))
-            (.some (.pair (.var (.succ .zero)) (.cons (.fst (.var .zero)) (.snd (.var .zero)))))).eval
-            (.cons y (.cons acc ρ)))
-        ((Expr.none (O := aSessOpsM)).eval ρ)
-        (((xs.eval ρ).take K).drop (j + 1)) = r at hacc' ⊢
-    subst hacc'
-    dsimp only [Expr.eval, Env.get]
+    have hacc : List.foldr (fun y acc => stepE.eval (.cons y (.cons acc ρ))) ((Expr.none (O := aSessOpsM)).eval ρ)
+        (((xs.eval ρ).take K).drop (j + 1)) = unconsOpt (((xs.eval ρ).take K).drop (j + 1)) :=
+      foldr_unconsOpt_eval (O := aSessOpsM) ρ (((xs.eval ρ).take K).drop (j + 1))
+    generalize hr : List.foldr (fun y acc => stepE.eval (.cons y (.cons acc ρ))) ((Expr.none (O := aSessOpsM)).eval ρ)
+      (((xs.eval ρ).take K).drop (j + 1)) = r at hacc ⊢
+    subst hacc; dsimp only [Expr.eval, Env.get]
     cases hdrop : ((xs.eval ρ).take K).drop (j + 1) with
     | nil => exact ⟨trivial, trivial⟩
     | cons hd tl =>
         dsimp only [unconsOpt, Expr.eval, Env.get_cons_zero]
-        refine ⟨trivial, trivial, trivial, ?_⟩
+        refine ⟨trivial, trivial, trivial, fits_mono ?_ hK⟩
         have hlen1 : (hd :: tl).length ≤ ((xs.eval ρ).take K).length := by rw [← hdrop]; simp
-        have hlen2 : ((xs.eval ρ).take K).length ≤ K := List.length_take_le K _
-        exact fits_mono (by simpa using hlen1.trans hlen2) hK
-  · refine ⟨xs.eval ρ, hxs.post ρ hp hρ (xs.eval ρ) (pure_mem_gsupp_poly _), ?_⟩
-    change List.foldr
-      (fun y acc =>
-        (Expr.caseOpt (.var (.succ .zero)) (.some (.pair (.var .zero) .nil)) (.some (.pair (.var (.succ .zero))
-            (.cons (.fst (.var .zero)) (.snd (.var .zero)))))).eval
-          (.cons y (.cons acc ρ)))
-      none ((xs.eval ρ).take K) = unconsOpt ((xs.eval ρ).take K)
-    exact foldr_unconsOpt_eval (O := aSessOpsM) ρ ((xs.eval ρ).take K)
-  · have hz : foldrX
-        (fun x acc =>
-          (Expr.caseOpt (O := aSessOpsM) (.var (.succ .zero)) (.some (.pair (.var .zero) .nil))
-            (.some (.pair (.var (.succ .zero))
-              (.cons (.fst (.var .zero)) (.snd (.var .zero)))))).eval (.cons x (.cons acc ρ)))
-        (fun x acc =>
-          exprWork WD.f
-            (.caseOpt (.var (.succ .zero)) (.some (.pair (.var .zero) .nil)) (.some (.pair (.var (.succ .zero))
-                (.cons (.fst (.var .zero)) (.snd (.var .zero))))))
-            (.cons x (.cons acc ρ)))
+        simpa using hlen1.trans (List.length_take_le K _)
+  · exact ⟨xs.eval ρ, hxs.post ρ hp hρ _ (pure_mem_gsupp_poly _), foldr_unconsOpt_eval (O := aSessOpsM) ρ ((xs.eval ρ).take K)⟩
+  · have hz : foldrX (fun x acc => stepE.eval (.cons x (.cons acc ρ))) (fun x acc => exprWork WD.f stepE (.cons x (.cons acc ρ)))
         ((xs.eval ρ).take K) none = 0 :=
-      foldrX_eq_zero _ (fun x acc => exprWork_of_noOpE WD.f _ rfl (.cons x (.cons acc ρ))) _ _
-    change exprWork WD.f xs ρ + 0 +
-      foldrX
-        (fun x acc =>
-          (Expr.caseOpt (O := aSessOpsM) (.var (.succ .zero)) (.some (.pair (.var .zero) .nil))
-            (.some (.pair (.var (.succ .zero))
-              (.cons (.fst (.var .zero)) (.snd (.var .zero)))))).eval (.cons x (.cons acc ρ)))
-        (fun x acc =>
-          exprWork WD.f
-            (.caseOpt (.var (.succ .zero)) (.some (.pair (.var .zero) .nil)) (.some (.pair (.var (.succ .zero))
-                (.cons (.fst (.var .zero)) (.snd (.var .zero))))))
-            (.cons x (.cons acc ρ)))
-        ((xs.eval ρ).take K) none ≤ Bxs
-    rw [Nat.add_zero, hz, Nat.add_zero]
-    exact hxs.dyn ρ hp hρ
+      foldrX_eq_zero _ (fun x acc => exprWork_of_noOpE WD.f stepE rfl (.cons x (.cons acc ρ))) _ _
+    change exprWork WD.f xs ρ + 0 + foldrX (fun x acc => stepE.eval (.cons x (.cons acc ρ)))
+      (fun x acc => exprWork WD.f stepE (.cons x (.cons acc ρ))) ((xs.eval ρ).take K) none ≤ Bxs
+    rw [Nat.add_zero, hz, Nat.add_zero]; exact hxs.dyn ρ hp hρ
 
 theorem listGetDConstE_sessOK
  {hw0 : 0 < w}
@@ -492,79 +373,42 @@ theorem listGetDConstE_sessOK
       SOKw A WD P (lReEM hw0 (listGetDConstE fuel xs idx defVal))
         Inv (Bxs + Bidx + Bdef) := by
   induction fuel with
-  | zero =>
-      intro _ _ _ _ _ _ _ _ _ _ _ _ hdef
-      dsimp only [listGetDConstE]
-      exact hdef <~ (by omega)
+  | zero => intro _ _ _ _ _ _ _ _ _ _ _ _ hdef; exact hdef <~ (by omega)
   | succ f ih =>
       intro Γ t P Inv xs idx defVal Bxs Bidx Bdef hxs hidx hdef
       have hf1 : Fits w (f + 1) := fits_mono (by omega) hfuel
-      have h0fit : Fits w 0 := fits_mono (by omega) hfuel
-      have h1fit : Fits w 1 := fits_mono (by omega) hfuel
       dsimp only [listGetDConstE, eLet]
       have harg := liftSessReE_pair_sessOK hxs (liftSessReE_pair_sessOK hidx hdef)
       let tArg := Ty.prod (.list t) (.prod .nat t)
       let P1 : Env (tArg :: Γ) → Prop := fun ρ₁ =>
-        P (envTl ρ₁) ∧ ((envHd ρ₁).1.length ≤ f + 1 ∧ ∀ x ∈ (envHd ρ₁).1, Inv (envTl ρ₁) x) ∧
-          True ∧ Inv (envTl ρ₁) (envHd ρ₁).2.2
-      have hfst0 : SOKw A WD P1 (lReEM hw0 (.fst .v0)) (fun ρ₁ l => l = (envHd ρ₁).1) 0 := by
-        rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-        exact SessOK.ret A WD (fun _ _ _ => trivial)
-          (fun ρ₁ _ _ => by rcases ρ₁ with (_ | ⟨_, _⟩); rfl) (fun _ _ _ => le_rfl)
-      have hunc0 := unconsB_sessOK (f + 1) hf1 rfl hfst0
+        P (envTl ρ₁) ∧ ((envHd ρ₁).1.length ≤ f + 1 ∧ ∀ x ∈ (envHd ρ₁).1, Inv (envTl ρ₁) x) ∧ True ∧ Inv (envTl ρ₁) (envHd ρ₁).2.2
       have hunc : SOKw A WD P1 (lReEM hw0 (unconsB (f + 1) (.fst .v0)))
-          (fun ρ₁ y => ∀ p : t.denote × List t.denote, y = some p →
-            Inv (envTl ρ₁) p.1 ∧ p.2.length ≤ f ∧ ∀ x ∈ p.2, Inv (envTl ρ₁) x) 0 :=
-        hunc0.conseq (fun _ h => h)
-          (fun ρ₁ y hp₁ ⟨l, hlEq, hy⟩ p hp => by
-            rcases ρ₁ with (_ | ⟨⟨l0, _⟩, ρTail⟩)
-            have hinv : l0.length ≤ f + 1 ∧ ∀ x ∈ l0, Inv ρTail x := hp₁.2.1
-            change l = l0 at hlEq
-            subst l
-            have hlt : l0.take (f + 1) = l0 := List.take_of_length_le hinv.1
-            rw [hlt, hp] at hy
+          (fun ρ₁ y => ∀ p, y = some p → Inv (envTl ρ₁) p.1 ∧ p.2.length ≤ f ∧ ∀ x ∈ p.2, Inv (envTl ρ₁) x) 0 :=
+        (unconsB_sessOK (f + 1) hf1 rfl (noGrow_sessOK (P := P1) (Q := fun ρ₁ l => l = (envHd ρ₁).1) (.fst .v0 : Expr (aSessOpsM) (tArg :: Γ) (.list t)) rfl
+          fun ρ₁ _ _ => by rcases ρ₁ with (_ | ⟨_, _⟩); simp only [Expr.v0, Expr.eval, Env.get_cons_zero, envHd])).conseq
+          (fun _ h => h) (fun ρ₁ y hp₁ ⟨l, hlEq, hy⟩ p hp => by
+            rcases ρ₁ with (_ | ⟨⟨l0, _⟩, ρTail⟩); have hinv := hp₁.2.1; dsimp only [envHd, envTl] at hinv hlEq ⊢; subst l
+            rw [List.take_of_length_le hinv.1, hp] at hy
             cases l0 with
             | nil => cases hy
-            | cons hd tl =>
-                dsimp only [unconsOpt] at hy
-                injection hy with hpEq
-                subst hpEq
-                exact ⟨hinv.2 hd List.mem_cons_self, by have := hinv.1; simp at this; omega,
-                  fun x hx => hinv.2 x (List.mem_cons_of_mem hd hx)⟩) le_rfl
-      have hnone : SOKw A WD P1 (lReEM hw0 (.snd (.snd .v0))) (fun ρ₁ y => Inv (envTl ρ₁) y) 0 := by
-        rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-        exact SessOK.ret A WD (fun _ _ _ => trivial)
-          (fun ρ₁ hp₁ _ => by rcases ρ₁ with (_ | ⟨_, _⟩); exact hp₁.2.2.2) (fun _ _ _ => le_rfl)
+            | cons hd tl => injection hy with hpEq; subst hpEq; exact ⟨hinv.2 hd List.mem_cons_self, by have := hinv.1; simp at this; omega, fun x hx => hinv.2 x (List.mem_cons_of_mem hd hx)⟩) le_rfl
+      have hnone : SOKw A WD P1 (lReEM hw0 (.snd (.snd .v0))) (fun ρ₁ y => Inv (envTl ρ₁) y) 0 :=
+        noGrow_sessOK _ rfl fun ρ₁ hp₁ _ => by rcases ρ₁ with (_ | ⟨_, _⟩); exact hp₁.2.2.2
       let P2 : Env (.prod t (.list t) :: tArg :: Γ) → Prop := fun ρ₂ =>
-        P1 (envTl ρ₂) ∧ Inv (envTl (envTl ρ₂)) (envHd ρ₂).1 ∧
-          (envHd ρ₂).2.length ≤ f ∧ ∀ x ∈ (envHd ρ₂).2, Inv (envTl (envTl ρ₂)) x
-      have hcond : SOKw A WD P2 (lReEM hw0 (.eqN (.fst (.snd .v1)) (.nat 0))) (fun _ _ => True) 0 := by
-        rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-        exact SessOK.ret A WD (fun _ _ _ => ⟨trivial, h0fit⟩) (fun _ _ _ => trivial) (fun _ _ _ => le_rfl)
-      have hthen : SOKw A WD P2 (lReEM hw0 (.fst .v0)) (fun ρ₂ y => Inv (envTl (envTl ρ₂)) y) 0 := by
-        rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-        exact SessOK.ret A WD (fun _ _ _ => trivial)
-          (fun ρ₂ hp₂ _ => by rcases ρ₂ with (_ | ⟨_, _⟩); exact hp₂.2.1) (fun _ _ _ => le_rfl)
-      have htl : SOKw A WD P2 (lReEM hw0 (.snd .v0))
-          (fun ρ₂ l => l.length ≤ f ∧ ∀ x ∈ l, Inv (envTl (envTl ρ₂)) x) 0 := by
-        rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-        exact SessOK.ret A WD (fun _ _ _ => trivial)
-          (fun ρ₂ hp₂ _ => by rcases ρ₂ with (_ | ⟨_, _⟩); exact ⟨hp₂.2.2.1, hp₂.2.2.2⟩)
-          (fun _ _ _ => le_rfl)
-      have hsub : SOKw A WD P2 (lReEM hw0 (.sub (.fst (.snd .v1)) (.nat 1))) (fun _ _ => True) 0 := by
-        rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-        exact SessOK.ret A WD (fun _ _ _ => ⟨trivial, h1fit⟩) (fun _ _ _ => trivial) (fun _ _ _ => le_rfl)
-      have hdef2 : SOKw A WD P2 (lReEM hw0 (.snd (.snd .v1))) (fun ρ₂ y => Inv (envTl (envTl ρ₂)) y) 0 := by
-        rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-        exact SessOK.ret A WD (fun _ _ _ => trivial)
-          (fun ρ₂ hp₂ _ => by rcases ρ₂ with (_ | ⟨_, _ | ⟨_, _⟩⟩); exact hp₂.1.2.2.2)
-          (fun _ _ _ => le_rfl)
-      have helse := ih hf1 htl hsub hdef2
-      have hsome := (liftSessReE_ite_u_sessOK hcond hthen helse).conseq (B' := 0) (fun _ h => h)
+        P1 (envTl ρ₂) ∧ Inv (envTl (envTl ρ₂)) (envHd ρ₂).1 ∧ (envHd ρ₂).2.length ≤ f ∧ ∀ x ∈ (envHd ρ₂).2, Inv (envTl (envTl ρ₂)) x
+      have hcond : SOKw A WD P2 (lReEM hw0 (.eqN (.fst (.snd .v1)) (.nat 0))) (fun _ _ => True) 0 :=
+        noOp_fits_sessOK _ rfl (fun _ _ _ => ⟨trivial, fits_mono (by omega) hfuel⟩) (fun _ _ _ => trivial)
+      have hthen : SOKw A WD P2 (lReEM hw0 (.fst .v0)) (fun ρ₂ y => Inv (envTl (envTl ρ₂)) y) 0 :=
+        noGrow_sessOK _ rfl fun ρ₂ hp₂ _ => by rcases ρ₂ with (_ | ⟨_, _⟩); exact hp₂.2.1
+      have htl : SOKw A WD P2 (lReEM hw0 (.snd .v0)) (fun ρ₂ l => l.length ≤ f ∧ ∀ x ∈ l, Inv (envTl (envTl ρ₂)) x) 0 :=
+        noGrow_sessOK _ rfl fun ρ₂ hp₂ _ => by rcases ρ₂ with (_ | ⟨_, _⟩); exact ⟨hp₂.2.2.1, hp₂.2.2.2⟩
+      have hsub : SOKw A WD P2 (lReEM hw0 (.sub (.fst (.snd .v1)) (.nat 1))) (fun _ _ => True) 0 :=
+        noOp_fits_sessOK _ rfl (fun _ _ _ => ⟨trivial, fits_mono (by omega) hfuel⟩) (fun _ _ _ => trivial)
+      have hdef2 : SOKw A WD P2 (lReEM hw0 (.snd (.snd .v1))) (fun ρ₂ y => Inv (envTl (envTl ρ₂)) y) 0 :=
+        noGrow_sessOK _ rfl fun ρ₂ hp₂ _ => by rcases ρ₂ with (_ | ⟨_, _ | ⟨_, _⟩⟩); exact hp₂.1.2.2.2
+      have hsome := (liftSessReE_ite_u_sessOK hcond hthen (ih hf1 htl hsub hdef2)).conseq (B' := 0) (fun _ h => h)
         (fun _ _ _ h => by rcases h with ⟨_, h⟩ | ⟨_, h⟩ <;> exact h) (by omega)
-      have hcase := (liftSessReE_caseOpt_sessOK hunc hnone hsome).conseq
-        (B' := 0) (fun _ h => h) (fun _ _ _ h => h) (by omega)
-      exact (liftSessReE_letE_sessOK harg hcase).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (by omega)
+      exact (liftSessReE_letE_sessOK harg (liftSessReE_caseOpt_sessOK hunc hnone hsome)) <~ (by omega)
 
 theorem listSetAtConstE_sessOK
  {hw0 : 0 < w}
@@ -583,147 +427,70 @@ theorem listSetAtConstE_sessOK
       SOKw A WD P (lReEM hw0 (listSetAtConstE fuel xs idx val))
         (fun ρ l' => l'.length ≤ fuel ∧ l'.length ≤ L ∧ ∀ x ∈ l', Inv ρ x) (Bxs + Bidx + Bval) := by
   induction fuel with
-  | zero =>
-      intro _ _ _ _ _ _ _ _ _ _ _ hxs _ _
-      dsimp only [listSetAtConstE]
-      exact hxs <~ (by omega)
+  | zero => intro _ _ _ _ _ _ _ _ _ _ _ hxs _ _; exact hxs <~ (by omega)
   | succ f ih =>
       intro Γ t P Inv L xs idx val Bxs Bidx Bval hxs hidx hval
       have hf1 : Fits w (f + 1) := fits_mono (by omega) hfuel
-      have h0fit : Fits w 0 := fits_mono (by omega) hfuel
-      have h1fit : Fits w 1 := fits_mono (by omega) hfuel
       dsimp only [listSetAtConstE, eLet]
       have harg := liftSessReE_pair_sessOK hxs (liftSessReE_pair_sessOK hidx hval)
       let tArg := Ty.prod (.list t) (.prod .nat t)
       let P1 : Env (tArg :: Γ) → Prop := fun ρ₁ =>
-        P (envTl ρ₁) ∧
-          ((envHd ρ₁).1.length ≤ f + 1 ∧ (envHd ρ₁).1.length ≤ L ∧ ∀ x ∈ (envHd ρ₁).1, Inv (envTl ρ₁) x) ∧
-          True ∧ Inv (envTl ρ₁) (envHd ρ₁).2.2
-      have hfst0 : SOKw A WD P1 (lReEM hw0 (.fst .v0)) (fun ρ₁ l => l = (envHd ρ₁).1) 0 := by
-        rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-        exact SessOK.ret A WD (fun _ _ _ => trivial)
-          (fun ρ₁ _ _ => by rcases ρ₁ with (_ | ⟨_, _⟩); rfl) (fun _ _ _ => le_rfl)
-      have hunc0 := unconsB_sessOK (f + 1) hf1 rfl hfst0
+        P (envTl ρ₁) ∧ ((envHd ρ₁).1.length ≤ f + 1 ∧ (envHd ρ₁).1.length ≤ L ∧ ∀ x ∈ (envHd ρ₁).1, Inv (envTl ρ₁) x) ∧ True ∧ Inv (envTl ρ₁) (envHd ρ₁).2.2
       have hunc : SOKw A WD P1 (lReEM hw0 (unconsB (f + 1) (.fst .v0)))
-          (fun ρ₁ y => ∀ p : t.denote × List t.denote, y = some p →
-            Inv (envTl ρ₁) p.1 ∧ p.2.length ≤ f ∧ p.2.length + 1 ≤ L ∧
-              ∀ x ∈ p.2, Inv (envTl ρ₁) x) 0 :=
-        hunc0.conseq (fun _ h => h)
-          (fun ρ₁ y hp₁ ⟨l, hlEq, hy⟩ p hp => by
-            rcases ρ₁ with (_ | ⟨⟨l0, _⟩, ρTail⟩)
-            have hinv : l0.length ≤ f + 1 ∧ l0.length ≤ L ∧ ∀ x ∈ l0, Inv ρTail x := hp₁.2.1
-            change l = l0 at hlEq
-            subst l
-            have hlt : l0.take (f + 1) = l0 := List.take_of_length_le hinv.1
-            rw [hlt, hp] at hy
+          (fun ρ₁ y => ∀ p, y = some p → Inv (envTl ρ₁) p.1 ∧ p.2.length ≤ f ∧ p.2.length + 1 ≤ L ∧ ∀ x ∈ p.2, Inv (envTl ρ₁) x) 0 :=
+        (unconsB_sessOK (f + 1) hf1 rfl (noGrow_sessOK (P := P1) (Q := fun ρ₁ l => l = (envHd ρ₁).1) (.fst .v0 : Expr (aSessOpsM) (tArg :: Γ) (.list t)) rfl
+          fun ρ₁ _ _ => by rcases ρ₁ with (_ | ⟨_, _⟩); simp only [Expr.v0, Expr.eval, Env.get_cons_zero, envHd])).conseq
+          (fun _ h => h) (fun ρ₁ y hp₁ ⟨l, hlEq, hy⟩ p hp => by
+            rcases ρ₁ with (_ | ⟨⟨l0, _⟩, ρTail⟩); have hinv := hp₁.2.1; dsimp only [envHd, envTl] at hinv hlEq ⊢; subst l
+            rw [List.take_of_length_le hinv.1, hp] at hy
             cases l0 with
             | nil => cases hy
-            | cons hd tl =>
-                dsimp only [unconsOpt] at hy
-                injection hy with hpEq
-                subst hpEq
-                exact ⟨hinv.2.2 hd List.mem_cons_self, by have := hinv.1; simp at this; omega,
-                  by have := hinv.2.1; simpa using this,
-                  fun x hx => hinv.2.2 x (List.mem_cons_of_mem hd hx)⟩) le_rfl
-      have hnil : SOKw A WD P1 (lReEM hw0 (Expr.nil (t := t)))
-          (fun ρ₁ l' => l'.length ≤ f + 1 ∧ l'.length ≤ L ∧ ∀ x ∈ l', Inv (envTl ρ₁) x) 0 := by
-        rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-        exact SessOK.ret A WD (fun _ _ _ => trivial)
-          (fun _ _ _ => ⟨Nat.zero_le _, Nat.zero_le _, fun _ h => absurd h List.not_mem_nil⟩)
-          (fun _ _ _ => le_rfl)
+            | cons hd tl => injection hy with hpEq; subst hpEq; exact ⟨hinv.2.2 hd List.mem_cons_self, by have := hinv.1; simp at this; omega, by have := hinv.2.1; simpa using this, fun x hx => hinv.2.2 x (List.mem_cons_of_mem hd hx)⟩) le_rfl
+      have hnil : SOKw A WD P1 (lReEM hw0 (Expr.nil (t := t))) (fun ρ₁ l' => l'.length ≤ f + 1 ∧ l'.length ≤ L ∧ ∀ x ∈ l', Inv (envTl ρ₁) x) 0 :=
+        noGrow_sessOK _ rfl fun _ _ _ => ⟨Nat.zero_le _, Nat.zero_le _, fun _ h => absurd h List.not_mem_nil⟩
       let P2 : Env (.prod t (.list t) :: tArg :: Γ) → Prop := fun ρ₂ =>
-        P1 (envTl ρ₂) ∧ Inv (envTl (envTl ρ₂)) (envHd ρ₂).1 ∧
-          (envHd ρ₂).2.length ≤ f ∧ (envHd ρ₂).2.length + 1 ≤ L ∧
-          ∀ x ∈ (envHd ρ₂).2, Inv (envTl (envTl ρ₂)) x
-      have hcond : SOKw A WD P2 (lReEM hw0 (.eqN (.fst (.snd .v1)) (.nat 0))) (fun _ _ => True) 0 := by
-        rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-        exact SessOK.ret A WD (fun _ _ _ => ⟨trivial, h0fit⟩) (fun _ _ _ => trivial) (fun _ _ _ => le_rfl)
+        P1 (envTl ρ₂) ∧ Inv (envTl (envTl ρ₂)) (envHd ρ₂).1 ∧ (envHd ρ₂).2.length ≤ f ∧ (envHd ρ₂).2.length + 1 ≤ L ∧ ∀ x ∈ (envHd ρ₂).2, Inv (envTl (envTl ρ₂)) x
+      have hcond : SOKw A WD P2 (lReEM hw0 (.eqN (.fst (.snd .v1)) (.nat 0))) (fun _ _ => True) 0 :=
+        noOp_fits_sessOK _ rfl (fun _ _ _ => ⟨trivial, fits_mono (by omega) hfuel⟩) (fun _ _ _ => trivial)
       have hthen : SOKw A WD P2 (lReEM hw0 (.cons (.snd (.snd .v1)) (.snd .v0)))
-          (fun ρ₂ l' =>
-            l'.length ≤ f + 1 ∧ l'.length ≤ L ∧ ∀ x ∈ l', Inv (envTl (envTl ρ₂)) x) 0 := by
-        rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-        refine SessOK.ret A WD (fun ρ₂ hp₂ _ => ?_) (fun ρ₂ hp₂ _ => ?_) (fun _ _ _ => le_rfl)
-        · rcases ρ₂ with (_ | ⟨p, _⟩)
-          have hpLen : p.2.length ≤ f := hp₂.2.2.1
-          dsimp only [exprFitsW, Expr.eval, Expr.v0, Env.get_cons_zero]
-          exact ⟨trivial, trivial, fits_mono (by omega) hf1⟩
-        · rcases ρ₂ with (_ | ⟨p, _ | ⟨arg, ρ₀⟩⟩)
-          have hlenp : p.2.length ≤ f := hp₂.2.2.1
-          have hlenL : p.2.length + 1 ≤ L := hp₂.2.2.2.1
-          refine ⟨?_, ?_, fun x hx => ?_⟩
-          · dsimp only [Expr.eval, Expr.v0, Env.get_cons_zero, List.length_cons]
-            omega
-          · dsimp only [Expr.eval, Expr.v0, Env.get_cons_zero, List.length_cons]
-            exact hlenL
-          · rcases List.mem_cons.mp hx with rfl | hx
-            · exact hp₂.1.2.2.2
-            · exact hp₂.2.2.2.2 x hx
-      have htl : SOKw A WD P2 (lReEM hw0 (.snd .v0))
-          (fun ρ₂ l => l.length ≤ f ∧ l.length ≤ L - 1 ∧ ∀ x ∈ l, Inv (envTl (envTl ρ₂)) x) 0 := by
-        rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-        exact SessOK.ret A WD (fun _ _ _ => trivial)
+          (fun ρ₂ l' => l'.length ≤ f + 1 ∧ l'.length ≤ L ∧ ∀ x ∈ l', Inv (envTl (envTl ρ₂)) x) 0 :=
+        noOp_fits_sessOK _ rfl
+          (fun ρ₂ hp₂ _ => by rcases ρ₂ with (_ | ⟨p, _⟩); have h : p.2.length ≤ f := hp₂.2.2.1; exact ⟨trivial, trivial, fits_mono (by dsimp only [Expr.eval, Expr.v0, Env.get_cons_zero]; omega) hf1⟩)
           (fun ρ₂ hp₂ _ => by
-            rcases ρ₂ with (_ | ⟨p, _⟩)
-            have hpL : p.2.length + 1 ≤ L := hp₂.2.2.2.1
-            dsimp only [Expr.eval, Expr.v0, Env.get_cons_zero]
-            exact ⟨hp₂.2.2.1, by omega, hp₂.2.2.2.2⟩)
-          (fun _ _ _ => le_rfl)
-      have hsub : SOKw A WD P2 (lReEM hw0 (.sub (.fst (.snd .v1)) (.nat 1))) (fun _ _ => True) 0 := by
-        rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-        exact SessOK.ret A WD (fun _ _ _ => ⟨trivial, h1fit⟩) (fun _ _ _ => trivial) (fun _ _ _ => le_rfl)
-      have hval2 : SOKw A WD P2 (lReEM hw0 (.snd (.snd .v1))) (fun ρ₂ y => Inv (envTl (envTl ρ₂)) y) 0 := by
-        rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-        exact SessOK.ret A WD (fun _ _ _ => trivial)
-          (fun ρ₂ hp₂ _ => by rcases ρ₂ with (_ | ⟨_, _ | ⟨_, _⟩⟩); exact hp₂.1.2.2.2)
-          (fun _ _ _ => le_rfl)
-      have hrec := (ih hf1 (L - 1) htl hsub hval2).conseq (B' := 0) (fun _ h => h) (fun _ _ _ h => h) (by omega)
-      have hqRec : qFree (sTblLM) (listSetAtConstE (Γ := .prod t (.list t) :: tArg :: Γ) f (.snd .v0)
-            (.sub (.fst (.snd .v1)) (.nat 1)) (.snd (.snd .v1))) = true := by
+            rcases ρ₂ with (_ | ⟨p, _ | ⟨_, _⟩⟩); have h1 : p.2.length ≤ f := hp₂.2.2.1; have h2 : p.2.length + 1 ≤ L := hp₂.2.2.2.1
+            exact ⟨by dsimp only [Expr.eval, Expr.v0, Env.get_cons_zero, List.length_cons]; omega,
+              by dsimp only [Expr.eval, Expr.v0, Env.get_cons_zero, List.length_cons]; exact h2,
+              fun x hx => by rcases List.mem_cons.mp hx with rfl | hx; exact hp₂.1.2.2.2; exact hp₂.2.2.2.2 x hx⟩)
+      have htl : SOKw A WD P2 (lReEM hw0 (.snd .v0)) (fun ρ₂ l => l.length ≤ f ∧ l.length ≤ L - 1 ∧ ∀ x ∈ l, Inv (envTl (envTl ρ₂)) x) 0 :=
+        noGrow_sessOK _ rfl fun ρ₂ hp₂ _ => by rcases ρ₂ with (_ | ⟨p, _⟩); have h : p.2.length + 1 ≤ L := hp₂.2.2.2.1; exact ⟨hp₂.2.2.1, by dsimp only [Expr.eval, Expr.v0, Env.get_cons_zero]; omega, hp₂.2.2.2.2⟩
+      have hsub : SOKw A WD P2 (lReEM hw0 (.sub (.fst (.snd .v1)) (.nat 1))) (fun _ _ => True) 0 :=
+        noOp_fits_sessOK _ rfl (fun _ _ _ => ⟨trivial, fits_mono (by omega) hfuel⟩) (fun _ _ _ => trivial)
+      have hval2 : SOKw A WD P2 (lReEM hw0 (.snd (.snd .v1))) (fun ρ₂ y => Inv (envTl (envTl ρ₂)) y) 0 :=
+        noGrow_sessOK _ rfl fun ρ₂ hp₂ _ => by rcases ρ₂ with (_ | ⟨_, _ | ⟨_, _⟩⟩); exact hp₂.1.2.2.2
+      have hrec := ih hf1 (L - 1) htl hsub hval2
+      have hnoRec : noOpE (listSetAtConstE (O' := aSessOpsM) (Γ := .prod t (.list t) :: tArg :: Γ) f (.snd .v0) (.sub (.fst (.snd .v1)) (.nat 1)) (.snd (.snd .v1))) = true := by
         have hno : ∀ m {Δ} (a : Expr (aSessOpsM) Δ (.list t)) (b : Expr _ Δ .nat) (c : Expr _ Δ t),
-            noOpE a = true → noOpE b = true → noOpE c = true →
-            noOpE (listSetAtConstE m a b c) = true := by
+            noOpE a = true → noOpE b = true → noOpE c = true → noOpE (listSetAtConstE m a b c) = true := by
           intro m; induction m with
           | zero => intro _ _ _ _ ha _ _; exact ha
           | succ m ihm =>
               intro Δ a b c ha hb hc
-              have hrecNo := ihm (Δ := .prod t (.list t) :: .prod (.list t) (.prod .nat t) :: Δ)
-                (.snd .v0) (.sub (.fst (.snd .v1)) (.nat 1)) (.snd (.snd .v1)) rfl rfl rfl
-              dsimp only [Expr.v0, Expr.v1] at hrecNo
-              dsimp only [listSetAtConstE, eLet, unconsB, Expr.v0, Expr.v1, noOpE]
-              simp [ha, hb, hc, hrecNo]
-        exact qFree_of_noOpE _ _ (hno f _ _ _ rfl rfl rfl)
-      have hqCons : qFree (sTblLM) (Expr.cons (Γ := .prod t (.list t) :: tArg :: Γ) (.fst .v0)
-            (listSetAtConstE f (.snd .v0) (.sub (.fst (.snd .v1)) (.nat 1))
-              (.snd (.snd .v1)))) = true := by
-        have hqRec' := hqRec
-        dsimp only [Expr.v0] at hqRec'
-        dsimp only [Expr.v0, qFree]; simp [hqRec']
-      rw [liftSessReE_of_qFree C K_ml Dh encPt encT decT lam I hw0 _ hqRec] at hrec
-      have helse : SOKw A WD P2 (lReEM hw0
-            (.cons (.fst .v0) (listSetAtConstE f (.snd .v0) (.sub (.fst (.snd .v1)) (.nat 1)) (.snd (.snd .v1)))))
-          (fun ρ₂ l' =>
-            l'.length ≤ f + 1 ∧ l'.length ≤ L ∧ ∀ x ∈ l', Inv (envTl (envTl ρ₂)) x) 0 := by
-        rw [liftSessReE_of_qFree C K_ml Dh encPt encT decT lam I hw0 _ hqCons]
-        refine SessOK.ret A WD (fun ρ₂ hp₂ hρ₂ => ?_) (fun ρ₂ hp₂ hρ₂ => ?_) (fun ρ₂ hp₂ hρ₂ => ?_)
-        · have hpost := hrec.post ρ₂ hp₂ hρ₂ _ (pure_mem_gsupp_poly _)
-          exact ⟨trivial, hrec.fits ρ₂ hp₂ hρ₂, fits_mono (by omega) hf1⟩
-        · have hpost := hrec.post ρ₂ hp₂ hρ₂ _ (pure_mem_gsupp_poly _)
-          rcases ρ₂ with (_ | ⟨p, _ | ⟨_, _⟩⟩)
-          have hLpos : p.2.length + 1 ≤ L := hp₂.2.2.2.1
-          refine ⟨by dsimp only [Expr.eval, List.length_cons]; omega,
-                  by dsimp only [Expr.eval, List.length_cons]; omega,
-                  fun x hx => ?_⟩
-          rcases List.mem_cons.mp hx with rfl | hx
-          · exact hp₂.2.1
-          · exact hpost.2.2 x hx
-        · dsimp only [exprWork, Expr.v0]
-          rw [Nat.zero_add]
-          exact hrec.dyn ρ₂ hp₂ hρ₂
+              have hrecNo := ihm (Δ := .prod t (.list t) :: .prod (.list t) (.prod .nat t) :: Δ) (.snd .v0) (.sub (.fst (.snd .v1)) (.nat 1)) (.snd (.snd .v1)) rfl rfl rfl
+              dsimp only [Expr.v0, Expr.v1] at hrecNo; dsimp only [listSetAtConstE, eLet, unconsB, Expr.v0, Expr.v1, noOpE]; simp [ha, hb, hc, hrecNo]
+        exact hno f _ _ _ rfl rfl rfl
+      rw [liftSessReE_of_qFree C K_ml Dh encPt encT decT lam I hw0 _ (qFree_of_noOpE _ _ hnoRec)] at hrec
+      have helse : SOKw A WD P2 (lReEM hw0 (.cons (.fst .v0) (listSetAtConstE f (.snd .v0) (.sub (.fst (.snd .v1)) (.nat 1)) (.snd (.snd .v1)))))
+          (fun ρ₂ l' => l'.length ≤ f + 1 ∧ l'.length ≤ L ∧ ∀ x ∈ l', Inv (envTl (envTl ρ₂)) x) 0 :=
+        noOp_fits_sessOK _ (by dsimp only [noOpE, Expr.v0]; exact hnoRec)
+          (fun ρ₂ hp₂ hρ₂ => ⟨trivial, hrec.fits ρ₂ hp₂ hρ₂, fits_mono (by have := (hrec.post ρ₂ hp₂ hρ₂ _ (pure_mem_gsupp_poly _)).1; omega) hf1⟩)
+          (fun ρ₂ hp₂ hρ₂ => by
+            have hpost := hrec.post ρ₂ hp₂ hρ₂ _ (pure_mem_gsupp_poly _)
+            rcases ρ₂ with (_ | ⟨p, _ | ⟨_, _⟩⟩); have hLpos : p.2.length + 1 ≤ L := hp₂.2.2.2.1
+            exact ⟨by dsimp only [Expr.eval, List.length_cons]; omega, by dsimp only [Expr.eval, List.length_cons]; omega,
+              fun x hx => by rcases List.mem_cons.mp hx with rfl | hx; exact hp₂.2.1; exact hpost.2.2 x hx⟩)
       have hsome := (liftSessReE_ite_u_sessOK hcond hthen helse).conseq (B' := 0) (fun _ h => h)
         (fun _ _ _ h => by rcases h with ⟨_, h⟩ | ⟨_, h⟩ <;> exact h) (by omega)
-      have hcase := (liftSessReE_caseOpt_sessOK hunc hnil hsome).conseq
-        (B' := 0) (fun _ h => h) (fun _ _ _ h => h) (by omega)
-      exact (liftSessReE_letE_sessOK harg hcase).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (by omega)
+      exact (liftSessReE_letE_sessOK harg (liftSessReE_caseOpt_sessOK hunc hnil hsome)) <~ (by omega)
 
 end AutoVars
 
@@ -764,6 +531,28 @@ theorem encode_opt_recvResult_len_le {ℓ nc : ℕ} {Pt : Type} [BitCodec Pt] (h
     simp only [List.length_cons, List.length_append]
     omega
 
+/-- `SessOK` for `sOpPure .plainDefault .unit` (`≤ 100 * ℓ + 6400`), certifying
+`Sat (aEnc ℓ Pt) PlainT (ℓ / 32 + 1, 8 * ℓ)`. -/
+theorem sOpPure_plainDefault_sessOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (hℓ : ℓ < 10 ^ 6)
+    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    {ιW : Type} {W : OracleSpec ιW} {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {A : AnsPred (reSampI
+      (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (by omega)))}
+    {qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)}
+    {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop} :
+    SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc) P
+      (liftSessReE C K Dh encPt encT decT lam I (by omega) (sOpPure .plainDefault .unit))
+      (fun _ m => Sat (aEnc ℓ Pt) PlainT (ℓ / 32 + 1, 8 * ℓ) m)
+      (100 * ℓ + 6400) := by
+  have h8ℓ : Fits w (8 * ℓ) := by sess_work_arith
+  have hdiv : 32 * (ℓ / 32) ≤ ℓ := Nat.mul_div_le ℓ 32
+  exact sOpPure_unit_poly_sessOK hw64 hw192 A qc .plainDefault .unit (K := 32000) (M := 2 * (ℓ / 32) + 4)
+    (by decide) (by omega) rfl fun _ _ =>
+      ⟨valFitsW_plain h8ℓ _, by change 1 + (ℓ / 32 + 1) ≤ 32000; omega,
+       by change (ℓ / 32 + 2) + (1 + (ℓ / 32 + 1)) ≤ _; omega, sat_plain _⟩
+
 /-- `SessOK` for `.snd (.fst defaultMcAtomicE)` (`Sat (ℓ / 32 + 1, 8 * ℓ)`, `≤ 100 * ℓ + 50000`). -/
 theorem defaultMcPlain_poly_sessOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (hℓ : ℓ < 10 ^ 6)
@@ -780,92 +569,24 @@ theorem defaultMcPlain_poly_sessOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Deci
           (encT := encT) (decT := decT) (lam := lam)))))
       (fun _ m => Sat (aEnc ℓ Pt) PlainT (ℓ / 32 + 1, 8 * ℓ) m)
       (100 * ℓ + 100000) := by
-  have h2pow : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by norm_num) hw64
-  have h8m : 8000000 < 2 ^ 64 := by norm_num
-  have h240 : 16 * 192 * 32000 < 2 ^ 64 := by norm_num
-  have h8ℓ : Fits w (8 * ℓ) := lt_of_lt_of_le (lt_of_le_of_lt (by omega : 8 * ℓ ≤ 8000000) h8m) h2pow
-  have hdiv : 32 * (ℓ / 32) ≤ ℓ := Nat.mul_div_le ℓ 32
   let salt0 := ReductionDsl.salt32V (CryptoGames.effectiveHkdfSalt32 none)
-  let lpubDefE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (lpubT (ℓ := ℓ) (Pt := Pt)) :=
-    .pair (sOpPure (.u32Lit 0#32) .unit)
-      (.pair (sOpPure (.bytesLit 32 []) .unit) (.pair (sOpPure (.bv256Lit salt0) .unit)
-          (.none (t := B (ℓ := ℓ) (Pt := Pt) 32))))
-  have h1fit : Fits w 1 := lt_of_lt_of_le (by norm_num) h2pow
-  have hcFit4 : 16 * 192 * 4 < 2 ^ 64 := by norm_num
-  have hioSmall : Fits w (opFitsK * w * (2 + 1)) := by
-    dsimp only [opFitsK]
-    exact lt_of_lt_of_le (lt_of_le_of_lt
-      ((Nat.mul_le_mul_right 3 (Nat.mul_le_mul_left 16 hw192)).trans (by norm_num)) hcFit4) h2pow
   have hu32 : SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc) P
-      (liftSessReE C K Dh encPt encT decT lam I (by omega) (sOpPure (.u32Lit 0#32) .unit))
-      (fun _ _ => True) 10000 :=
-    (liftSessReE_pureOp_sessOK hw64 A qc (.u32Lit 0#32) (Q := fun (_ : Env Γ) _ => True) (Bp := 10000)
-      (noGrow_sessOK (P := P) (Q := fun _ _ => True) .unit rfl (fun _ _ _ => trivial))
-      (fun _ _ _ _ => ⟨valFitsW_u32 hw64 0#32, hioSmall, trivial, by
-        have hc : (atomicPureOps ℓ Pt).cost (.u32Lit 0#32) = 1 := rfl
-        have hio : (atomicPureOps ℓ Pt).ioW (.u32Lit 0#32) () = 2 := rfl
-        rw [hc, hio]; norm_num⟩)) <~ (Nat.zero_add 10000).le
+      (liftSessReE C K Dh encPt encT decT lam I (by omega) (sOpPure (.u32Lit 0#32) .unit)) (fun _ _ => True) 10000 :=
+    sOpPure_unit_poly_sessOK hw64 hw192 A qc (.u32Lit 0#32) .unit (K := 2) (M := 3) (by decide) (by decide) rfl
+      fun _ _ => ⟨valFitsW_u32 hw64 0#32, le_rfl, le_rfl, trivial⟩
   have hlit0 : SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc) P
-      (liftSessReE C K Dh encPt encT decT lam I (by omega) (sOpPure (.bytesLit 32 []) .unit))
-      (fun _ _ => True) 60000 :=
-    (liftSessReE_pureOp_sessOK hw64 A qc (.bytesLit 32 []) (Q := fun (_ : Env Γ) _ => True) (Bp := 60000)
-      (noGrow_sessOK (P := P) (Q := fun _ _ => True) .unit rfl (fun _ _ _ => trivial))
-      (fun _ () _ _ => by
-        have hc : (atomicPureOps ℓ Pt).cost (.bytesLit 32 []) = 32 := rfl
-        have hio : (atomicPureOps ℓ Pt).ioW (.bytesLit 32 []) () = 2 := by
-          change 1 + ((([] : Bytes).length + 31) / 32 + 1) = 2; decide
-        exact ⟨valFitsW_bytes_of_le h1fit (le_rfl : ([] : Bytes).length ≤ 0),
-          hio ▸ hioSmall, trivial, by rw [hc, hio]; norm_num⟩)) <~ (Nat.zero_add 60000).le
-  have hbvSalt : SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc) P
-      (liftSessReE C K Dh encPt encT decT lam I (by omega) (sOpPure (.bv256Lit salt0) .unit))
-      (fun _ _ => True) 10000 :=
-    (liftSessReE_pureOp_sessOK hw64 A qc (.bv256Lit salt0) (Q := fun (_ : Env Γ) _ => True) (Bp := 10000)
-      (noGrow_sessOK (P := P) (Q := fun _ _ => True) .unit rfl (fun _ _ _ => trivial))
-      (fun _ _ _ _ => ⟨valFitsW_bv256 hw64 salt0, hioSmall, trivial, by
-        have hc : (atomicPureOps ℓ Pt).cost (.bv256Lit salt0) = 2 := rfl
-        have hio : (atomicPureOps ℓ Pt).ioW (.bv256Lit salt0) () = 2 := rfl
-        rw [hc, hio]; norm_num⟩)) <~ (Nat.zero_add 10000).le
-  have hbv0 : SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc) P
-      (liftSessReE C K Dh encPt encT decT lam I (by omega) (sOpPure (.bv256Lit 0#256) .unit))
-      (fun _ _ => True) 10000 :=
-    (liftSessReE_pureOp_sessOK hw64 A qc (.bv256Lit 0#256) (Q := fun (_ : Env Γ) _ => True) (Bp := 10000)
-      (noGrow_sessOK (P := P) (Q := fun _ _ => True) .unit rfl (fun _ _ _ => trivial))
-      (fun _ _ _ _ => ⟨valFitsW_bv256 hw64 0#256, hioSmall, trivial, by
-        have hc : (atomicPureOps ℓ Pt).cost (.bv256Lit 0#256) = 2 := rfl
-        have hio : (atomicPureOps ℓ Pt).ioW (.bv256Lit 0#256) () = 2 := rfl
-        rw [hc, hio]; norm_num⟩)) <~ (Nat.zero_add 10000).le
-  have hplain : SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc) P
-      (liftSessReE C K Dh encPt encT decT lam I (by omega) (sOpPure .plainDefault .unit))
-      (fun _ m => Sat (aEnc ℓ Pt) PlainT (ℓ / 32 + 1, 8 * ℓ) m)
-      (100 * ℓ + 6400) :=
-    (liftSessReE_pureOp_sessOK hw64 A qc .plainDefault
-      (Q := fun (_ : Env Γ) m => Sat (aEnc ℓ Pt) PlainT (ℓ / 32 + 1, 8 * ℓ) m)
-      (noGrow_sessOK (P := P) (Q := fun _ _ => True) .unit rfl (fun _ _ _ => trivial))
-      (Bp := 100 * ℓ + 6400)
-      fun _ x _ _ => by
-        have hio : (atomicPureOps ℓ Pt).ioW .plainDefault x = 1 + (ℓ / 32 + 1) := rfl
-        have hc : (atomicPureOps ℓ Pt).cost .plainDefault = ℓ / 32 + 2 := rfl
-        refine ⟨valFitsW_plain h8ℓ _, ?_, sat_plain _, ?_⟩
-        · rw [hio]; dsimp only [opFitsK]
-          have h1 : 1 + (ℓ / 32 + 1) + 1 ≤ 32000 := by omega
-          have hm : 16 * w * (1 + (ℓ / 32 + 1) + 1) ≤ 16 * 192 * 32000 :=
-            Nat.mul_le_mul (Nat.mul_le_mul_left 16 hw192) h1
-          exact lt_of_lt_of_le (lt_of_le_of_lt hm h240) h2pow
-        · rw [hc, hio]; omega) <~ (by linarith)
-  have hlpub : SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc) P
-      (liftSessReE C K Dh encPt encT decT lam I (by omega) lpubDefE)
-      (fun _ _ => True) 80000 :=
-    (liftSessReE_pair_sessOK hu32 (liftSessReE_pair_sessOK hlit0 (liftSessReE_pair_sessOK hbvSalt
-          (noGrow_sessOK (P := P) (Q := fun _ _ => True)
-            (.none (t := B (ℓ := ℓ) (Pt := Pt) 32)) rfl (fun _ _ _ => trivial))))) <~T (by omega)
-  have hmc := liftSessReE_pair_sessOK (liftSessReE_pair_sessOK hlpub hplain) hbv0
-  have hfst := liftSessReE_fst_sessOK
-    (Q₁ := fun _ (p : (Ty.prod (lpubT (ℓ := ℓ) (Pt := Pt)) (PlainT (ℓ := ℓ) (Pt := Pt))).denote) =>
-      Sat (aEnc ℓ Pt) PlainT (ℓ / 32 + 1, 8 * ℓ) p.2)
-    hmc (fun _ _ ⟨⟨_, hm⟩, _⟩ => hm)
-  exact (liftSessReE_snd_sessOK (Q₂ := fun _ m => Sat (aEnc ℓ Pt) PlainT (ℓ / 32 + 1, 8 * ℓ) m)
-    hfst (fun _ _ h => h)).conseq
-    (B' := 100 * ℓ + 100000) (fun _ h => h) (fun _ _ _ h => h) (by linarith)
+      (liftSessReE C K Dh encPt encT decT lam I (by omega) (sOpPure (.bytesLit 32 []) .unit)) (fun _ _ => True) 60000 :=
+    sOpPure_unit_poly_sessOK hw64 hw192 A qc (.bytesLit 32 []) .unit (K := 2) (M := 34) (by decide) (by decide) rfl
+      fun _ _ => ⟨valFitsW_bytes_of_le (by sess_work_arith : Fits w 1) (le_rfl : ([] : Bytes).length ≤ 0),
+        by change 1 + ((([] : Bytes).length + 31) / 32 + 1) ≤ 2; decide,
+        by change 32 + (1 + ((([] : Bytes).length + 31) / 32 + 1)) ≤ 34; decide, trivial⟩
+  have hbv := fun v => sOpPure_unit_poly_sessOK (Γ := Γ) (P := P) hw64 hw192 A qc (.bv256Lit v) .unit
+    (Q := fun _ _ => True) (Bp := 10000) (K := 2) (M := 4) (by decide) (by decide) rfl
+    fun _ _ => ⟨valFitsW_bv256 hw64 v, le_rfl, le_rfl, trivial⟩
+  have hlpub := liftSessReE_pair_sessOK hu32 (liftSessReE_pair_sessOK hlit0 (liftSessReE_pair_sessOK (hbv salt0)
+    (noGrow_sessOK (P := P) (Q := fun _ _ => True) (.none (t := B (ℓ := ℓ) (Pt := Pt) 32)) rfl fun _ _ _ => trivial)))
+  have hmc := liftSessReE_pair_sessOK (liftSessReE_pair_sessOK hlpub (sOpPure_plainDefault_sessOK hw64 hw192 hℓ)) (hbv 0#256)
+  exact (liftSessReE_snd_sessOK (liftSessReE_fst_sessOK hmc fun _ _ h => h.1.2) fun _ _ h => h) <~ (by omega)
 
 /-- `SessOK` for `lctSaltEqAtomicE cE saltE` (`≤ Bc + Bs + 16000`). -/
 theorem lctSaltEqAtomicE_poly_sessOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
@@ -888,25 +609,14 @@ theorem lctSaltEqAtomicE_poly_sessOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [De
       (liftSessReE C K Dh encPt encT decT lam I (by omega) (lctSaltEqAtomicE cE saltE))
       (fun ρ v => ∃ c s, Qc ρ c ∧ Qs ρ s ∧ v = (c.2.2.2 == s))
       (Bc + Bs + 16000) := by
-  have h2pow : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by norm_num) hw64
-  have hlt64 : 16 * 192 * 5 < 2 ^ 64 := by norm_num
   dsimp only [lctSaltEqAtomicE]
-  have hc1 := liftSessReE_snd_sessOK (Q₂ := fun ρ x => ∃ c, Qc ρ c ∧ x = c.2) hc (fun _ c h => ⟨c, h, rfl⟩)
-  have hc2 := liftSessReE_snd_sessOK (Q₂ := fun ρ x => ∃ c, Qc ρ c ∧ x = c.2.2)
-    hc1 (fun _ _ ⟨c, h, hEq⟩ => ⟨c, h, congrArg Prod.snd hEq⟩)
-  have hcSalt := liftSessReE_snd_sessOK (Q₂ := fun ρ x => ∃ c, Qc ρ c ∧ x = c.2.2.2)
-    hc2 (fun _ _ ⟨c, h, hEq⟩ => ⟨c, h, congrArg Prod.snd hEq⟩)
-  have hpair := liftSessReE_pair_sessOK hcSalt hs
-  refine (liftSessReE_pureOp_sessOK hw64 A qc .bv256Eq
-    (Q := fun (ρ : Env Γ) v => ∃ c s, Qc ρ c ∧ Qs ρ s ∧ v = (c.2.2.2 == s))
-    hpair (Bp := 16000) fun _ x _ ⟨⟨c, hqc, hcEq⟩, hqs⟩ => ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (by omega)
-  have hio : (atomicPureOps ℓ Pt).ioW .bv256Eq x = 4 := rfl
-  have hc' : (atomicPureOps ℓ Pt).cost .bv256Eq = 2 := rfl
-  refine ⟨trivial, ?_, ⟨c, x.2, hqc, hqs, by dsimp only [AtomicPureOp.eval]; rw [hcEq]⟩, ?_⟩
-  · rw [hio]; dsimp only [opFitsK]
-    have hm : 16 * w * 5 ≤ 16 * 192 * 5 := Nat.mul_le_mul_right 5 (Nat.mul_le_mul_left 16 hw192)
-    exact lt_of_lt_of_le (lt_of_le_of_lt hm hlt64) h2pow
-  · rw [hc', hio]; norm_num
+  have hcSalt := liftSessReE_snd_sessOK (Q₂ := fun ρ v => ∃ c, Qc ρ c ∧ v = c.2.2.2)
+    (liftSessReE_snd_sessOK (Q₂ := fun ρ v => ∃ c, Qc ρ c ∧ v = c.2.2)
+      (liftSessReE_snd_sessOK (Q₂ := fun ρ v => ∃ c, Qc ρ c ∧ v = c.2) hc fun _ c h => ⟨c, h, rfl⟩)
+      fun _ _ ⟨c, h, hEq⟩ => ⟨c, h, congrArg Prod.snd hEq⟩) fun _ _ ⟨c, h, hEq⟩ => ⟨c, h, congrArg Prod.snd hEq⟩
+  exact (sOpPure_small_poly_sessOK hw64 hw192 A qc .bv256Eq (K := 4) (M := 6) (Bp := 16000) (by decide) (by decide)
+    (liftSessReE_pair_sessOK hcSalt hs) fun _ x _ ⟨⟨c, hqc, hcEq⟩, hqs⟩ =>
+      ⟨trivial, le_rfl, le_rfl, c, x.2, hqc, hqs, by dsimp only [AtomicPureOp.eval]; rw [hcEq]⟩) <~ (by omega)
 
 /-- `SessOK` for `lctSaltEqOfLctAtomicE cE lctE` (`≤ Bc + Blct + 16000`). -/
 theorem lctSaltEqOfLctAtomicE_poly_sessOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
@@ -931,50 +641,11 @@ theorem lctSaltEqOfLctAtomicE_poly_sessOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt
       (fun ρ v => ∃ c lct, Qc ρ c ∧ Qlct ρ lct ∧ v = (c.2.2.2 == lct.2.2))
       (Bc + Blct + 16000) := by
   dsimp only [lctSaltEqOfLctAtomicE]
-  have hs1 := liftSessReE_snd_sessOK (Q₂ := fun ρ x => ∃ lct, Qlct ρ lct ∧ x = lct.2)
-    hlct (fun _ p h => ⟨p, h, rfl⟩)
-  have hs := liftSessReE_snd_sessOK (Q₂ := fun ρ x => ∃ lct, Qlct ρ lct ∧ x = lct.2.2)
-    hs1 (fun _ _ ⟨p, h, hEq⟩ => ⟨p, h, congrArg Prod.snd hEq⟩)
+  have hs := liftSessReE_snd_sessOK (Q₂ := fun ρ v => ∃ p, Qlct ρ p ∧ v = p.2.2)
+    (liftSessReE_snd_sessOK (Q₂ := fun ρ v => ∃ p, Qlct ρ p ∧ v = p.2) hlct fun _ p h => ⟨p, h, rfl⟩)
+    fun _ _ ⟨p, h, hEq⟩ => ⟨p, h, congrArg Prod.snd hEq⟩
   exact (lctSaltEqAtomicE_poly_sessOK hw64 hw192 hc hs).conseq (fun _ h => h)
     (fun _ _ _ ⟨c, _, hqc, ⟨lct, hql, rfl⟩, hv⟩ => ⟨c, lct, hqc, hql, hv⟩) le_rfl
-
-/-- `SessOK` for `sOpPure .plainDefault .unit` (`≤ 100 * ℓ + 6400`), certifying
-`Sat (aEnc ℓ Pt) PlainT (ℓ / 32 + 1, 8 * ℓ)`. -/
-theorem sOpPure_plainDefault_sessOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (hℓ : ℓ < 10 ^ 6)
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {ιW : Type} {W : OracleSpec ιW} {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {A : AnsPred (reSampI
-      (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (by omega)))}
-    {qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)}
-    {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop} :
-    SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc) P
-      (liftSessReE C K Dh encPt encT decT lam I (by omega) (sOpPure .plainDefault .unit))
-      (fun _ m => Sat (aEnc ℓ Pt) PlainT (ℓ / 32 + 1, 8 * ℓ) m)
-      (100 * ℓ + 6400) := by
-  have h2pow : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by norm_num) hw64
-  have h8m : 8000000 < 2 ^ 64 := by norm_num
-  have h240 : 16 * 192 * 32000 < 2 ^ 64 := by norm_num
-  have h8ℓ : Fits w (8 * ℓ) := lt_of_lt_of_le (lt_of_le_of_lt (by omega : 8 * ℓ ≤ 8000000) h8m) h2pow
-  have hdiv : 32 * (ℓ / 32) ≤ ℓ := Nat.mul_div_le ℓ 32
-  have hunit : SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc) P
-      (liftSessReE C K Dh encPt encT decT lam I (by omega) .unit)
-      (fun _ _ => True) 0 :=
-    noGrow_sessOK .unit rfl (fun _ _ _ => trivial)
-  refine (liftSessReE_pureOp_sessOK hw64 A qc .plainDefault
-    (Q := fun (_ : Env Γ) m => Sat (aEnc ℓ Pt) PlainT (ℓ / 32 + 1, 8 * ℓ) m)
-    hunit (Bp := 100 * ℓ + 6400)
-    fun _ x _ _ => ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (by linarith)
-  have hio : (atomicPureOps ℓ Pt).ioW .plainDefault x = 1 + (ℓ / 32 + 1) := rfl
-  have hc : (atomicPureOps ℓ Pt).cost .plainDefault = ℓ / 32 + 2 := rfl
-  refine ⟨valFitsW_plain h8ℓ _, ?_, sat_plain _, ?_⟩
-  · rw [hio]; dsimp only [opFitsK]
-    have h1 : 1 + (ℓ / 32 + 1) + 1 ≤ 32000 := by omega
-    have hm : 16 * w * (1 + (ℓ / 32 + 1) + 1) ≤ 16 * 192 * 32000 :=
-      Nat.mul_le_mul (Nat.mul_le_mul_left 16 hw192) h1
-    exact lt_of_lt_of_le (lt_of_le_of_lt hm h240) h2pow
-  · rw [hc, hio]; omega
 
 /-- `SessOK` for `toWireAtomicE cE` (`≤ Bc + 100 * M + 40000`), bounding the serialized
 wire ciphertext length by `M + 8` and certifying its `B 32` shape. -/
@@ -1388,84 +1059,27 @@ theorem negotiateInitArg_poly_sessOK [Inhabited Pt]
             (sessPureOp .bv256ToBytes32 (.var .zero)))))
       (fun _ va => Sat (aEnc ℓ Pt) (.prod ReductionDsl.U8 (.prod U32 (B 32))) ((1, 8), ((1, 32), (1, 9 * 32 + 1))) va)
       (2 ^ 20) := by
-  have h2pow : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hw64
-  let argE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (BV256 :: Γ) (.prod ReductionDsl.U8 (.prod U32 (B 32))) :=
-    .pair (sessPureOp (.u8Lit 1#8) .unit)
-      (.pair (sessPureOp (.u32Lit (if isAlice then 0#32 else 1#32)) .unit)
-        (sessPureOp .bv256ToBytes32 (.var .zero)))
-  rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-  refine SessOK.ret A (spqrSiteD1600 (w := w) (by omega) qc) (fun _ _ _ => ?_) (fun ρ _ _ => ?_) (fun ρ _ _ => ?_)
-  · have hm8 : 16 * w * ((atomicPureOps ℓ Pt).ioW (.u8Lit 1#8) () + 1) < 2 ^ 64 := by
-      have : (atomicPureOps ℓ Pt).ioW (.u8Lit 1#8) () = 2 := rfl
-      rw [this]
-      exact lt_of_le_of_lt (Nat.mul_le_mul_right 3 (Nat.mul_le_mul_left 16 hw192)) (by norm_num)
-    have hm32 : 16 * w * ((atomicPureOps ℓ Pt).ioW
-        (.u32Lit (if isAlice then 0#32 else 1#32)) () + 1) < 2 ^ 64 := by
-      have : (atomicPureOps ℓ Pt).ioW (.u32Lit (if isAlice then 0#32 else 1#32)) () = 2 := rfl
-      rw [this]
-      exact lt_of_le_of_lt (Nat.mul_le_mul_right 3 (Nat.mul_le_mul_left 16 hw192)) (by norm_num)
-    have hmbv : ∀ x : BitVec 256, 16 * w * ((atomicPureOps ℓ Pt).ioW .bv256ToBytes32 x + 1) < 2 ^ 64 := fun x => by
-      have hlen : (AtomicPureOp.eval ℓ Pt .bv256ToBytes32 x).length = 32 := by
-        change (CryptoGames.HMAC.keyToBytes32 x).length = 32
-        simp [CryptoGames.HMAC.keyToBytes32]
-      have hio : (atomicPureOps ℓ Pt).ioW .bv256ToBytes32 x = 3 := by
-        change 1 + (((AtomicPureOp.eval ℓ Pt .bv256ToBytes32 x).length + 31) / 32 + 1) = 3
-        rw [hlen]
-      rw [hio]
-      exact lt_of_le_of_lt (Nat.mul_le_mul_right 4 (Nat.mul_le_mul_left 16 hw192)) (by norm_num)
-    have hv8 : ValFitsW w (aEnc ℓ Pt) ReductionDsl.U8 (1#8) :=
-      lt_of_lt_of_le (by show (BitCodec.encode (1#8)).length < 2 ^ 64; rw [encode_bv_length]; norm_num) h2pow
-    have hv32 : ValFitsW w (aEnc ℓ Pt) U32 (if isAlice then 0#32 else 1#32) :=
-      lt_of_lt_of_le (by show (BitCodec.encode (_ : BitVec 32)).length < 2 ^ 64; rw [encode_bv_length]; norm_num) h2pow
-    have hvbv : ∀ x : BitVec 256, ValFitsW w (aEnc ℓ Pt) (B 32) (CryptoGames.HMAC.keyToBytes32 x) := fun x => by
-      have hlen : (CryptoGames.HMAC.keyToBytes32 x).length = 32 := by simp [CryptoGames.HMAC.keyToBytes32]
-      show (aEnc ℓ Pt (.bytes 32) (CryptoGames.HMAC.keyToBytes32 x)).length < 2 ^ w
-      rw [aEnc_bytes_length, hlen]
-      exact lt_of_lt_of_le (by norm_num) h2pow
-    exact ⟨⟨trivial, hv8, lt_of_lt_of_le hm8 h2pow⟩, ⟨trivial, hv32, lt_of_lt_of_le hm32 h2pow⟩,
-      ⟨trivial, hvbv _, lt_of_lt_of_le (hmbv _) h2pow⟩⟩
-  · rcases ρ with (_ | ⟨k, _⟩)
-    refine ⟨⟨le_rfl, by change (BitCodec.encode (1#8)).length ≤ 8; rw [encode_bv_length]⟩,
-      ⟨le_rfl, by change (BitCodec.encode _).length ≤ 32; rw [encode_bv_length]⟩, ?_⟩
-    have hlen : (CryptoGames.HMAC.keyToBytes32 k).length = 32 := by simp [CryptoGames.HMAC.keyToBytes32]
-    refine ⟨?_, ?_⟩
-    · change ((CryptoGames.HMAC.keyToBytes32 k).length + 31) / 32 ≤ 1
-      rw [hlen]
-    · show (aEnc ℓ Pt (.bytes 32) (CryptoGames.HMAC.keyToBytes32 k)).length ≤ 9 * 32 + 1
-      rw [aEnc_bytes_length, hlen]
-  · rcases ρ with (_ | ⟨k, ρ₀⟩)
-    have h1 := exprWork_pureOp_step hw64 qc (.u8Lit 1#8) .unit (Env.cons k ρ₀)
-    have h2 := exprWork_pureOp_step hw64 qc (.u32Lit (if isAlice then 0#32 else 1#32)) .unit (Env.cons k ρ₀)
-    have h3 := exprWork_pureOp_step hw64 qc .bv256ToBytes32 (.var .zero) (Env.cons k ρ₀)
-    have hlen : (CryptoGames.HMAC.keyToBytes32 k).length = 32 := by simp [CryptoGames.HMAC.keyToBytes32]
-    have hio3 : (atomicPureOps ℓ Pt).ioW .bv256ToBytes32 ((Expr.var Var.zero : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ _).eval
-          (Env.cons k ρ₀)) = 3 := by
-      change 1 + (((CryptoGames.HMAC.keyToBytes32 k).length + 31) / 32 + 1) = 3
-      rw [hlen]
-    have hc1 : (atomicPureOps ℓ Pt).cost (.u8Lit 1#8) = 1 := rfl
-    have hc2 : (atomicPureOps ℓ Pt).cost (.u32Lit (if isAlice then 0#32 else 1#32)) = 1 := rfl
-    have hc3 : (atomicPureOps ℓ Pt).cost .bv256ToBytes32 = 32 := rfl
-    have hio1 : (atomicPureOps ℓ Pt).ioW (.u8Lit 1#8) ((Expr.unit : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ _).eval
-          (Env.cons k ρ₀)) = 2 := rfl
-    have hio2 : (atomicPureOps ℓ Pt).ioW (.u32Lit (if isAlice then 0#32 else 1#32))
-        ((Expr.unit : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ _).eval (Env.cons k ρ₀)) = 2 := rfl
-    have hw0_u : exprWork (spqrSiteD1600 (w := w) (by omega) qc).f (Expr.unit : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ _) (Env.cons k ρ₀) = 0 := rfl
-    have hw0_v : exprWork (spqrSiteD1600 (w := w) (by omega) qc).f (Expr.var Var.zero : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ _)
-        (Env.cons k ρ₀) = 0 := rfl
-    rw [hw0_u, hc1, hio1] at h1
-    rw [hw0_u, hc2, hio2] at h2
-    rw [hw0_v, hc3, hio3] at h3
-    have heq_w : exprWork (spqrSiteD1600 (w := w) (by omega) qc).f argE (Env.cons k ρ₀) = exprWork (spqrSiteD1600 (w := w) (by omega) qc).f
-          (sessPureOp (.u8Lit 1#8) .unit) (Env.cons k ρ₀) +
-        (exprWork (spqrSiteD1600 (w := w) (by omega) qc).f
-            (sessPureOp (.u32Lit (if isAlice then 0#32 else 1#32)) .unit) (Env.cons k ρ₀) +
-          exprWork (spqrSiteD1600 (w := w) (by omega) qc).f
-            (sessPureOp .bv256ToBytes32 (.var .zero)) (Env.cons k ρ₀)) := by
-      dsimp only [argE]
-      generalize (spqrSiteD1600 (w := w) (by omega) qc).f = wf
-      rfl
-    rw [heq_w]
-    exact (Nat.add_le_add h1 (Nat.add_le_add h2 h3)).trans (by norm_num)
+  have h8 : SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc) (fun ρ : Env (BV256 :: Γ) => Sat (aEnc ℓ Pt) BV256 (1, 256) (envHd ρ))
+      (liftSessReE C K Dh encPt encT decT lam I (by omega) (sessPureOp (.u8Lit 1#8) .unit)) (fun _ y => Sat (aEnc ℓ Pt) ReductionDsl.U8 (1, 8) y) 16000 :=
+    sOpPure_unit_poly_sessOK hw64 hw192 A qc (.u8Lit 1#8) .unit (K := 2) (M := 3) (by decide) (by decide) rfl
+      fun _ _ => ⟨by change (BitCodec.encode 1#8).length < 2 ^ w; rw [encode_bv_length]; sess_work_arith, le_rfl, le_rfl,
+        le_rfl, by change (BitCodec.encode 1#8).length ≤ 8; rw [encode_bv_length]⟩
+  have h32 : SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc) (fun ρ : Env (BV256 :: Γ) => Sat (aEnc ℓ Pt) BV256 (1, 256) (envHd ρ))
+      (liftSessReE C K Dh encPt encT decT lam I (by omega) (sessPureOp (.u32Lit (if isAlice then 0#32 else 1#32)) .unit)) (fun _ y => Sat (aEnc ℓ Pt) U32 (1, 32) y) 16000 :=
+    sOpPure_unit_poly_sessOK hw64 hw192 A qc (.u32Lit (if isAlice then 0#32 else 1#32)) .unit (K := 2) (M := 3) (by decide) (by decide) rfl
+      fun _ _ => ⟨valFitsW_u32 hw64 _, le_rfl, le_rfl, sat_u32 _⟩
+  have hbv : SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc) (fun ρ : Env (BV256 :: Γ) => Sat (aEnc ℓ Pt) BV256 (1, 256) (envHd ρ))
+      (liftSessReE C K Dh encPt encT decT lam I (by omega) (sessPureOp .bv256ToBytes32 (.var .zero))) (fun _ y => Sat (aEnc ℓ Pt) (B 32) (1, 9 * 32 + 1) y) 100000 :=
+    sOpPure_unit_poly_sessOK hw64 hw192 A qc .bv256ToBytes32 (.var .zero) (K := 3) (M := 35) (by decide) (by decide) rfl
+      fun ρ _ => by
+        rcases ρ with (_ | ⟨k, _⟩)
+        have hlen : (CryptoGames.HMAC.keyToBytes32 k).length = 32 := by simp [CryptoGames.HMAC.keyToBytes32]
+        exact ⟨by change (aEnc ℓ Pt (.bytes 32) (CryptoGames.HMAC.keyToBytes32 k)).length < 2 ^ w; rw [aEnc_bytes_length, hlen]; sess_work_arith,
+          by change 1 + (((CryptoGames.HMAC.keyToBytes32 k).length + 31) / 32 + 1) ≤ 3; rw [hlen],
+          by change 32 + (1 + (((CryptoGames.HMAC.keyToBytes32 k).length + 31) / 32 + 1)) ≤ 35; rw [hlen],
+          by change ((CryptoGames.HMAC.keyToBytes32 k).length + 31) / 32 ≤ 1; rw [hlen],
+          by change (aEnc ℓ Pt (.bytes 32) (CryptoGames.HMAC.keyToBytes32 k)).length ≤ 9 * 32 + 1; rw [aEnc_bytes_length, hlen]⟩
+  exact (liftSessReE_pair_sessOK h8 (liftSessReE_pair_sessOK h32 hbv)) <~ (by norm_num)
 
 theorem braidScrut_poly_sessOK [Inhabited Pt] 
  (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
@@ -1483,22 +1097,12 @@ theorem braidScrut_poly_sessOK [Inhabited Pt]
               (sessPureOp .bv256ToBytes32 (.var .zero)))))))
       (fun _ y => ∀ x, y = some x → Sat (aEnc ℓ Pt) (.opt (B 32)) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ) x)
       (25 * 10 ^ 8) := by
-  have hArg := negotiateInitArg_poly_sessOK hw64 hw192 C K Dh encPt encT decT lam A qc (Γ := Γ) isAlice
   have hSpqr := liftSessReE_spqrOp_poly_sessOK hw64 hPt hℓ A qc hSuite
-    .spqrNegotiateInit ((1, 8), ((1, 32), (1, 9 * 32 + 1))) hArg
-  refine (liftSessReE_snd_sessOK hSpqr (fun _ p hp => ?_)).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) ?_
-  · intro x hx
-    have hs2 := hp.1.2
-    rw [hx] at hs2
-    exact hs2
-  · have hbeq : (AtomicSpqrKemOp.spqrNegotiateInit == AtomicSpqrKemOp.spqrChainAddEpoch) = false := rfl
-    rw [hbeq]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    dsimp only [AtomicSpqrKemOp.dom, AtomicSpqrKemOp.cod, SessionPrim.spqrCod, ReductionDsl.U8,
-      U32, B, sLayPtK, tyDomBits]
-    have hconst : 2 ^ 20 + 97 * (24 + (8 + (32 + (9 * 32 + 1)))) + (25 + (147 + 35 + 35) + 12 + 2) * 2 ^ 23 +
-        (25 + (147 + 35 + 35) + 12) + 192 + 33000 ≤ 25 * 10 ^ 8 := by norm_num
-    exact (Nat.add_le_add_right (Nat.add_le_add_left hw192 _) 33000).trans hconst
+    .spqrNegotiateInit ((1, 8), ((1, 32), (1, 9 * 32 + 1))) (negotiateInitArg_poly_sessOK hw64 hw192 C K Dh encPt encT decT lam A qc (Γ := Γ) isAlice)
+  refine (liftSessReE_snd_sessOK hSpqr fun _ p hp x hx => by have hs2 := hp.1.2; rw [hx] at hs2; exact hs2) <~ ?_
+  have hbeq : (AtomicSpqrKemOp.spqrNegotiateInit == AtomicSpqrKemOp.spqrChainAddEpoch) = false := rfl
+  rw [hbeq]; simp only [Bool.false_eq_true, ↓reduceIte]
+  dsimp only [AtomicSpqrKemOp.dom, AtomicSpqrKemOp.cod, SessionPrim.spqrCod, ReductionDsl.U8, U32, B, sLayPtK, tyDomBits]; omega
 
 theorem emptyBytes32_poly_sessOK 
  (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
@@ -1510,25 +1114,13 @@ theorem emptyBytes32_poly_sessOK
     SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc) P (liftSessReE C K Dh encPt encT decT lam I (by omega) (sessPureOp (.bytesLit 32 []) .unit))
       (fun _ y => Sat (aEnc ℓ Pt) (B 32) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ) y)
       (2 ^ 20) := by
-  rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-  refine SessOK.ret A (spqrSiteD1600 (w := w) (by omega) qc) (fun ρ _ _ => ?_) (fun _ _ _ => ?_) (fun ρ _ _ => ?_)
-  · exact (optBytesLitE_ok (C := C) (K_ml := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) hw64 hw192 hPt qc (some []) (by intro _ h; cases h; decide) ρ).1
-  · refine ⟨by show (([] : Bytes).length + 31) / 32 ≤ outerPrimCap ℓ / 9 + 1; exact Nat.zero_le _, ?_⟩
-    show (aEnc ℓ Pt (.bytes 32) ([] : Bytes)).length ≤ outerPrimCap ℓ
-    rw [aEnc_bytes_length, List.length_nil]
-    dsimp only [outerPrimCap]
-    exact (by norm_num : 9 * 0 + 1 ≤ 2 ^ 23).trans (Nat.le_add_left _ _)
-  · have hok := (optBytesLitE_ok (C := C) (K_ml := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) hw64 hw192 hPt qc (some []) (by intro _ h; cases h; decide) ρ).2.2
-    have heq_opt : exprWork (spqrSiteD1600 (w := w) (by omega) qc).f (sessPureOp (.bytesLit 32 []) .unit) ρ =
-      exprWork (spqrSiteD1600 (w := w) (by omega) qc).f
-        (optBytesLitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) (some [])) ρ := by
-      generalize (spqrSiteD1600 (w := w) (by omega) qc).f = wf
-      rfl
-    rw [heq_opt]
-    exact hok
+  let _ := hPt
+  exact sOpPure_unit_poly_sessOK hw64 hw192 A qc (.bytesLit 32 []) .unit (K := 2) (M := 34) (by decide) (by decide) rfl
+    fun _ _ => ⟨valFitsW_bytes_of_le (by sess_work_arith : Fits w 1) (le_rfl : ([] : Bytes).length ≤ 0),
+      by change 1 + ((([] : Bytes).length + 31) / 32 + 1) ≤ 2; decide,
+      by change 32 + (1 + ((([] : Bytes).length + 31) / 32 + 1)) ≤ 34; decide,
+      ⟨by change (([] : Bytes).length + 31) / 32 ≤ _; exact Nat.zero_le _,
+       by change (aEnc ℓ Pt (.bytes 32) ([] : Bytes)).length ≤ outerPrimCap ℓ; rw [aEnc_bytes_length, List.length_nil]; dsimp only [outerPrimCap]; omega⟩⟩
 
 theorem initV1BraidSt_poly_sessOK [Inhabited Pt] 
  (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
@@ -1548,38 +1140,16 @@ theorem initV1BraidSt_poly_sessOK [Inhabited Pt]
   let pqShp : ℕ × ℕ := (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ)
   dsimp only [initV1BraidStAtomicE]
   refine liftSessReE_caseOpt_sessOK (Qa := fun _ x => Sat (aEnc ℓ Pt) (.opt (B 32)) pqShp x)
-    (Be := 25 * 10 ^ 8) (Bbody := 2 ^ 20)
     (braidScrut_poly_sessOK hw64 hw192 hPt hℓ C K Dh encPt encT decT lam A qc hSuite isAlice)
     (emptyBytes32_poly_sessOK hw64 hw192 hPt C K Dh encPt encT decT lam A qc) ?_
-  · have hVar0 : SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc)
-        (fun ρ' : Env (.opt (B 32) :: BV256 :: Γ) =>
-          Sat (aEnc ℓ Pt) BV256 (1, 256) (envHd (envTl ρ')) ∧
-            Sat (aEnc ℓ Pt) (.opt (B 32)) pqShp (envHd ρ'))
-        (liftSessReE C K Dh encPt encT decT lam I (by omega) (.var .zero))
-        (fun _ y => ∀ x, y = some x → Sat (aEnc ℓ Pt) (B 32) pqShp x) 0 := by
-      rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-      exact SessOK.ret A (spqrSiteD1600 (w := w) (by omega) qc) (fun _ _ _ => trivial)
-        (fun ρ' hp' _ x hx => by
-          rcases ρ' with (_ | ⟨v, _⟩)
-          have hs : Sat (aEnc ℓ Pt) (.opt (B 32)) pqShp v := hp'.2
-          have hv : v = some x := hx
-          rw [hv] at hs
-          exact hs)
-        (fun _ _ _ => le_rfl)
-    have hSome0 : SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc)
-        (fun ρ'' : Env (B 32 :: .opt (B 32) :: BV256 :: Γ) =>
-          (Sat (aEnc ℓ Pt) BV256 (1, 256) (envHd (envTl (envTl ρ''))) ∧ Sat (aEnc ℓ Pt) (.opt (B 32)) pqShp (envHd (envTl ρ''))) ∧
-          Sat (aEnc ℓ Pt) (B 32) pqShp (envHd ρ''))
-        (liftSessReE C K Dh encPt encT decT lam I (by omega) (.var .zero))
-        (fun _ y => Sat (aEnc ℓ Pt) (B 32) pqShp y) (2 ^ 20) := by
-      rw [liftSessReE_of_qFree _ _ _ _ _ _ _ _ _ _ rfl]
-      exact SessOK.ret A (spqrSiteD1600 (w := w) (by omega) qc) (fun _ _ _ => trivial)
-        (fun ρ'' hp'' _ => by rcases ρ'' with (_ | ⟨bs, _⟩); exact hp''.2)
-        (fun _ _ _ => Nat.zero_le _)
-    exact (liftSessReE_caseOpt_sessOK (Qa := fun _ bs => Sat (aEnc ℓ Pt) (B 32) pqShp bs)
-      (Be := 0) (Bbody := 2 ^ 20) hVar0
-      (emptyBytes32_poly_sessOK hw64 hw192 hPt C K Dh encPt encT decT lam A qc)
-      hSome0) <~ (Nat.zero_add _).le
+  have hVar0 : SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) (by omega) qc)
+      (fun ρ' : Env (.opt (B 32) :: BV256 :: Γ) => Sat (aEnc ℓ Pt) BV256 (1, 256) (envHd (envTl ρ')) ∧ Sat (aEnc ℓ Pt) (.opt (B 32)) pqShp (envHd ρ'))
+      (liftSessReE C K Dh encPt encT decT lam I (by omega) (.var .zero : Expr _ _ (.opt (B 32))))
+      (fun _ y => ∀ x, y = some x → Sat (aEnc ℓ Pt) (B 32) pqShp x) 0 :=
+    noGrow_sessOK _ rfl fun ρ' hp' _ x hx => by rcases ρ' with (_ | ⟨v, _⟩); change v = some x at hx; rw [hx] at hp'; exact hp'.2
+  exact (liftSessReE_caseOpt_sessOK (Qa := fun _ bs => Sat (aEnc ℓ Pt) (B 32) pqShp bs) hVar0
+    (emptyBytes32_poly_sessOK hw64 hw192 hPt C K Dh encPt encT decT lam A qc)
+    ((noGrow_sessOK (.var .zero : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ (B 32)) rfl fun ρ'' hp'' _ => by rcases ρ'' with (_ | ⟨_, _⟩); exact hp''.2) <~ Nat.zero_le _)) <~ (Nat.zero_add _).le
 
 
 end AutoVars

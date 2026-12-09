@@ -29,7 +29,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsMath
 
-open Carbon (SepProp Dfrac ptsTo ptsToU64 ptsToU128)
+open AtomSep (SepProp Dfrac ptsTo ptsToU64 ptsToU128)
 open VerifiedLibraries.Common (
   p25519 fpAdd fpSub fpNeg fpMul fpSq edD edD2
   EdPoint edOnCurve edAdd edSub edNeg
@@ -606,8 +606,8 @@ theorem ptsTo_proj51Bytes_eq (ptr : BitVec 64) (dq : Dfrac) (pt : Proj51Point) :
        ptsTo (ptr + 80#64) dq (fe51Bytes pt.Z)) := by
   dsimp only [proj51Bytes]
   simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp)]
-  rw [Carbon.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
   simp only [Field51Base.length_fe51Bytes, BitVec.add_assoc]
   rfl
 
@@ -619,9 +619,9 @@ theorem ptsTo_completed51Bytes_eq (ptr : BitVec 64) (dq : Dfrac) (pt : Completed
        ptsTo (ptr + 120#64) dq (fe51Bytes pt.T)) := by
   dsimp only [completed51Bytes]
   simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp)]
-  rw [Carbon.ptsTo_append (by simp)]
-  rw [Carbon.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
   simp only [Field51Base.length_fe51Bytes, BitVec.add_assoc]
   rfl
 
@@ -633,9 +633,9 @@ theorem ptsTo_projNiels51Bytes_eq (ptr : BitVec 64) (dq : Dfrac) (n : ProjNiels5
        ptsTo (ptr + 120#64) dq (fe51Bytes n.T2d)) := by
   dsimp only [projNiels51Bytes]
   simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp)]
-  rw [Carbon.ptsTo_append (by simp)]
-  rw [Carbon.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
   simp only [Field51Base.length_fe51Bytes, BitVec.add_assoc]
   rfl
 
@@ -646,14 +646,14 @@ theorem ptsTo_affineNiels51Bytes_eq (ptr : BitVec 64) (dq : Dfrac) (n : AffineNi
        ptsTo (ptr + 80#64) dq (fe51Bytes n.xy2d)) := by
   dsimp only [affineNiels51Bytes]
   simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp)]
-  rw [Carbon.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
   simp only [Field51Base.length_fe51Bytes, BitVec.add_assoc]
   rfl
 
 theorem ptsToU128_pair64 (addr : BitVec 64) (dq : Dfrac) (lo hi : BitVec 64) :
     ptsToU128 addr dq (hi ++ lo) = (ptsToU64 addr dq lo ∗ ptsToU64 (addr + 8#64) dq hi) := by
-  rw [Carbon.ptsToU128_split64]
+  rw [AtomSep.ptsToU128_split64]
   have hlo : (hi ++ lo : BitVec 128).extractLsb' 0 64 = lo := by
     apply BitVec.eq_of_getLsbD_eq
     intro i hi_lt
@@ -679,7 +679,7 @@ theorem ptsTo_fe51Bytes_u128_eq (ptr : BitVec 64) (dq : Dfrac) (fe : Fe51) :
   have h24 : ptr + 16#64 + 8#64 = ptr + 24#64 := by
     rw [BitVec.add_assoc]; rfl
   rw [h24]
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
 
 theorem bv64_sub_add_eq (a b c : BitVec 64) : a - b + c = a + c - b := by
   simp only [BitVec.sub_eq_add_neg, BitVec.add_assoc]

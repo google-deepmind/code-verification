@@ -22,14 +22,14 @@ import ProofLib.Sep.Tactics
 
 End-to-end verification tests for real Clang `-O2` (`zig cc -target aarch64-linux-musl -O2`)
 `.rodata` jump-table `switch` functions compiled through `rust-obj2lean` and decompiled verbatim
-with `arm64-decompile --emit-high`, verified all the way to closed `Carbon.AbiCallOk` theorems
+with `arm64-decompile --emit-high`, verified all the way to closed `AtomSep.AbiCallOk` theorems
 with strict `[propext, Classical.choice, Quot.sound]` axiom pins:
 1. **`dispatch(op, a, b)`**: 10-arm `.rodata` byte jump table (`ADR` anchor + `LDRB` + `ADD` +
    `BR`), lifted via `extractPure` + `liftFnAtom_extractPure_sound` with `.rodata` pulled from
    persistent `RODataAtomLoaded` in `ctx` to `pureRegAbiSpec`.
 2. **`vm_step(code, len, acc)`**: cyclic 10-arm bytecode interpreter loop with LICM-hoisted
    `.rodata` table base, negative `ADR` anchor offset, early return on opcode `9`, and
-   `VDec.High.whileStepFuel` loop extraction, lifted via `liftFnAtom_pure_sound` to `Carbon.AbiCallOk`
+   `VDec.High.whileStepFuel` loop extraction, lifted via `liftFnAtom_pure_sound` to `AtomSep.AbiCallOk`
    for arbitrary bytecode buffers `code : List (BitVec 8)`.
 -/
 
@@ -37,22 +37,22 @@ set_option autoImplicit false
 
 namespace VDec.Testing.JumpTable
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
 
-@[expose] public def switch_demo_text_s0AtomId : Carbon.ObjLink.AtomId := ⟨"switch_demo", 0⟩
-@[expose] public def dispatchAtomId : Carbon.ObjLink.AtomId := ⟨"switch_demo", 1⟩
-@[expose] public def vm_stepAtomId : Carbon.ObjLink.AtomId := ⟨"switch_demo", 3⟩
-@[expose] public def switch_demo_dispatchAtomId : Carbon.ObjLink.AtomId := ⟨"switch_demo", 2⟩
-@[expose] public def switch_demo_vm_stepAtomId : Carbon.ObjLink.AtomId := ⟨"switch_demo", 4⟩
+@[expose] public def switch_demo_text_s0AtomId : AtomSep.ObjLink.AtomId := ⟨"switch_demo", 0⟩
+@[expose] public def dispatchAtomId : AtomSep.ObjLink.AtomId := ⟨"switch_demo", 1⟩
+@[expose] public def vm_stepAtomId : AtomSep.ObjLink.AtomId := ⟨"switch_demo", 3⟩
+@[expose] public def switch_demo_dispatchAtomId : AtomSep.ObjLink.AtomId := ⟨"switch_demo", 2⟩
+@[expose] public def switch_demo_vm_stepAtomId : AtomSep.ObjLink.AtomId := ⟨"switch_demo", 4⟩
 
-@[expose] public def switch_demo_text_s0Atom : Carbon.ObjLink.CodeAtom :=
+@[expose] public def switch_demo_text_s0Atom : AtomSep.ObjLink.CodeAtom :=
   { id := switch_demo_text_s0AtomId
     debugName := ".text"
     align := 4
     bytes := []
     relocs := []  }
 
-@[expose] public def dispatchAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] public def dispatchAtom : AtomSep.ObjLink.CodeAtom :=
   { id := dispatchAtomId
     debugName := ".text.dispatch"
     align := 4
@@ -71,7 +71,7 @@ open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VD
       { offset := 0xc, kind := .addLo12, target := .atom switch_demo_dispatchAtomId 0, addend := 0 }
     ]  }
 
-@[expose] public def vm_stepAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] public def vm_stepAtom : AtomSep.ObjLink.CodeAtom :=
   { id := vm_stepAtomId
     debugName := ".text.vm_step"
     align := 4
@@ -90,7 +90,7 @@ open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VD
       { offset := 0xc, kind := .addLo12, target := .atom switch_demo_vm_stepAtomId 0, addend := 0 }
     ]  }
 
-@[expose] public def switch_demo_dispatchAtom : Carbon.ObjLink.ObjDataAtom :=
+@[expose] public def switch_demo_dispatchAtom : AtomSep.ObjLink.ObjDataAtom :=
   { id := switch_demo_dispatchAtomId
     debugName := ".rodata.dispatch"
     kind := .rodata
@@ -99,7 +99,7 @@ open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VD
     bytes := [0x00#8, 0x0f#8, 0x07#8, 0x09#8, 0x02#8, 0x11#8, 0x13#8, 0x0b#8, 0x19#8, 0x04#8]
     relocs := []  }
 
-@[expose] public def switch_demo_vm_stepAtom : Carbon.ObjLink.ObjDataAtom :=
+@[expose] public def switch_demo_vm_stepAtom : AtomSep.ObjLink.ObjDataAtom :=
   { id := switch_demo_vm_stepAtomId
     debugName := ".rodata.vm_step"
     kind := .rodata
@@ -108,10 +108,10 @@ open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VD
     bytes := [0x0b#8, 0x13#8, 0x0d#8, 0x0f#8, 0x00#8, 0x15#8, 0x18#8, 0x11#8, 0x1a#8, 0x1e#8]
     relocs := []  }
 
-@[expose] public def dispatchExport : Carbon.ObjLink.ExportDef :=
+@[expose] public def dispatchExport : AtomSep.ObjLink.ExportDef :=
   { name := "dispatch", atom := dispatchAtomId, offset := 0, weak := false }
 
-@[expose] public def vm_stepExport : Carbon.ObjLink.ExportDef :=
+@[expose] public def vm_stepExport : AtomSep.ObjLink.ExportDef :=
   { name := "vm_step", atom := vm_stepAtomId, offset := 0, weak := false }
 
 
@@ -2692,7 +2692,7 @@ private theorem readMemRegions_head_byte (base : BitVec 64) (bs : List (BitVec 8
   have hle : i + 1 ≤ bs.length := by omega
   simp only [decide_eq_true hle, ↓reduceIte]
   congr 1
-  simp only [Carbon.Pure.readSlice]
+  simp only [AtomSep.Pure.readSlice]
   cases hd : bs.drop i with
   | nil =>
     have := congrArg List.length hd
@@ -2715,7 +2715,7 @@ private theorem readMemRegions_second_byte (base1 base2 : BitVec 64) (bs1 bs2 : 
   simp only [hf, Bool.false_eq_true, ↓reduceIte]
   exact readMemRegions_head_byte base2 bs2 rest i hi h64
 
-/-! ## 4. End-to-End Functional Correctness & `Carbon.AbiCallOk` for 10-Arm `dispatch` -/
+/-! ## 4. End-to-End Functional Correctness & `AtomSep.AbiCallOk` for 10-Arm `dispatch` -/
 
 /-- Functional specification of all 10 switch arms + default case of Clang `-O2` `dispatch`. -/
 @[expose] public def dispatchSpec (op a b : BitVec 64) : BitVec 64 :=
@@ -2817,7 +2817,7 @@ private theorem dispatchHigh_spec (symAddr : SymId → BitVec 64) (roAddr : BitV
       congr 1; exact dispatch_arm9_arith a b
     · omega
 
-/-- End-to-end `Carbon.AbiCallOk` for real Clang `-O2` 10-arm `.rodata` jump-table `dispatch`:
+/-- End-to-end `AtomSep.AbiCallOk` for real Clang `-O2` 10-arm `.rodata` jump-table `dispatch`:
     `.rodata.dispatch` is discharged from persistent `RODataAtomLoaded` in `ctx`, yielding a clean
     register-only `pureRegAbiSpec`. -/
 public theorem dispatch_abiCallOk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -2850,7 +2850,7 @@ public theorem dispatch_abiCallOk {onExit : ProcessOutcome → Prop} {pl : LinkP
   · dsimp only [pureAbiSpec, pureRegAbiSpec, regionsOwn]
     exact sepConj_elim_left _ _
 
-/-! ## 5. End-to-End Functional Correctness & `Carbon.AbiCallOk` for Cyclic 10-Arm `vm_step` -/
+/-! ## 5. End-to-End Functional Correctness & `AtomSep.AbiCallOk` for Cyclic 10-Arm `vm_step` -/
 
 /-- Single bytecode instruction semantics for Clang `-O2` `vm_step` (`none` = halt/return `acc`). -/
 @[expose] public def vmStepOp (op : BitVec 8) (i acc : BitVec 64) : Option (BitVec 64) :=
@@ -3087,7 +3087,7 @@ private theorem vmStepHighFuel_spec (symAddr : SymId → BitVec 64) (codePtr roA
     obtain ⟨f, rfl⟩ : ∃ f, fuel' = f + 1 := ⟨fuel' - 1, by omega⟩
     rfl
 
-/-- End-to-end `Carbon.AbiCallOk` for real Clang `-O2` cyclic 10-arm bytecode VM `vm_step`
+/-- End-to-end `AtomSep.AbiCallOk` for real Clang `-O2` cyclic 10-arm bytecode VM `vm_step`
     (LICM-hoisted `.rodata.vm_step` base, negative `ADR` offset, early return on opcode `9`,
     arbitrary bytecode buffer `code : List (BitVec 8)`). -/
 public theorem vm_step_abiCallOk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

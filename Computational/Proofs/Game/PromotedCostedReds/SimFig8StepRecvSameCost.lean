@@ -15,6 +15,7 @@ import Computational.Proofs.Game.PromotedCostedReds.SimFig8SanOracle
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8SanCoupling
 public import Computational.Proofs.Game.PromotedCostedReds.SimFig8State -- proof-setup: allow-public-import
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8SpqrDesc
+import Computational.Proofs.Tactics.RdslBoundTactic
 
 /-!
 # Atomic `SimFig8` Receive Programs and Static Bounds
@@ -725,171 +726,76 @@ local notation "eqCtE" => eqFig8CAtomicE (C := C) (K := K) (Dh := Dh) (encPt := 
 omit [SampleableType Pt] in private theorem fsReceiveAtomicE_cost_tight (idA idB : IdentityKey) (B0 B : ℕ) {Γ : List (Ty ASig)}
     (vE : Expr AOps Γ (fsRecvStT (ℓ := ℓ) (Pt := Pt))) (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (fsRecvE idA idB B0 B vE cE).cost ≤ vE.cost + cE.cost + 20 * B0 + 3 * bits B + 16 * (ℓ / 32) + 2200300 := by
-  have hr := cost_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (fsRecvExpr ℓ Pt C Dh encPt encT lam B0 B) (.pair vE cE)
-  have hf := fsRecvExpr_cost ℓ Pt C Dh encPt encT lam B0 B
-  simp only [fsReceiveAtomicE, Expr.cost] at hr ⊢; omega
+  rdsl_ub! using [cost_runFig8WithIds, fsRecvExpr_cost]
 
 omit [SampleableType Pt] in private theorem fsReceiveAtomicE_descBits_tight (idA idB : IdentityKey) (B0 B : ℕ) {Γ : List (Ty ASig)}
     (vE : Expr AOps Γ (fsRecvStT (ℓ := ℓ) (Pt := Pt))) (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     atomicExprDescBits ADesc (fsRecvE idA idB B0 B vE cE) ≤
       atomicExprDescBits ADesc vE + atomicExprDescBits ADesc cE + 6 * bits B0 + 4 * bits B + 6620 := by
-  have hr := descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ) (fsRecvExpr ℓ Pt C Dh encPt encT lam B0 B) (.pair vE cE)
-  have hf := fsRecvExpr_descBits_tight (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) B0 B
-  simp only [fsReceiveAtomicE, atomicExprDescBits] at hr ⊢; omega
+  rdsl_ub! using [descBits_runFig8WithIds, fsRecvExpr_descBits_tight]
 
 omit [SampleableType Pt] in private theorem fig8ReceiveAtomicE_cost_tight (idA idB : IdentityKey) (B0 B : ℕ) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (f8RecvE idA idB B0 B stE cE).cost ≤ stE.cost + cE.cost + 20 * B0 + 5 * bits B + 16 * (ℓ / 32) + 2320000 := by
-  let Γ1 := Ty.prod (fig8StT (ℓ := ℓ) (Pt := Pt)) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ
-  let Γ2 := PtT (ℓ := ℓ) (Pt := Pt) :: Γ1; let Γ3 := Ty.prod (ckaStT (ℓ := ℓ) (Pt := Pt)) PtT :: Γ2
-  let Γ4 := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: fig8StT (ℓ := ℓ) (Pt := Pt) :: Γ1
-  have hcka := cost_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ2) (ckaRecvExpr ℓ Pt C Dh encPt encT lam) (.pair (f8Gamma (.fst .v1)) .v0)
-  have hup := cost_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ3) (prngUpExpr ℓ Pt C Dh encPt encT lam) (.pair (f8Root (.fst .v2)) (.snd .v0))
-  have hfs := fsReceiveAtomicE_cost_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB B0 B (Γ := Γ4) .v0 (.snd .v2)
-  have hc_cka := ckaRecvExpr_cost ℓ Pt C Dh encPt encT lam; have hc_up := prngUpExpr_cost ℓ Pt C Dh encPt encT lam
-  unfold fig8ReceiveAtomicE
-  dsimp only [f8Mk, f8Id, f8Root, f8VS, f8VR, f8Gamma, f8Cur, f8Tcur, orE, sendsInE, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hcka hup hfs ⊢
-  generalize runIds idA idB (Γ := Γ2) (ckaRecvExpr ℓ Pt C Dh encPt encT lam) _ = e_rcka at hcka ⊢
-  generalize runIds idA idB (Γ := Γ3) (prngUpExpr ℓ Pt C Dh encPt encT lam) _ = e_rup at hup ⊢
-  generalize fsRecvE idA idB B0 B (Γ := Γ4) _ _ = e_rfs at hfs ⊢
-  dsimp only [cost_eLet, Expr.cost] at hcka hup hfs ⊢; simp only [rb_c0, rb_c1, rb_c2] at hcka hup hfs ⊢; omega
+  rdsl_ub! using [cost_runFig8WithIds, ckaRecvExpr_cost, prngUpExpr_cost, fsReceiveAtomicE_cost_tight]
 
 omit [SampleableType Pt] in private theorem fig8ReceiveAtomicE_descBits_tight (idA idB : IdentityKey) (B0 B : ℕ) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     atomicExprDescBits ADesc (f8RecvE idA idB B0 B stE cE) ≤
       atomicExprDescBits ADesc stE + atomicExprDescBits ADesc cE + 6 * bits B0 + 8 * bits B + 11500 := by
-  let Γ1 := Ty.prod (fig8StT (ℓ := ℓ) (Pt := Pt)) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ
-  let Γ2 := PtT (ℓ := ℓ) (Pt := Pt) :: Γ1; let Γ3 := Ty.prod (ckaStT (ℓ := ℓ) (Pt := Pt)) PtT :: Γ2
-  let Γ4 := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: fig8StT (ℓ := ℓ) (Pt := Pt) :: Γ1
-  have hcka := descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ2) (ckaRecvExpr ℓ Pt C Dh encPt encT lam) (.pair (f8Gamma (.fst .v1)) .v0)
-  have hup := descBits_runFig8WithIds (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (Γ := Γ3) (prngUpExpr ℓ Pt C Dh encPt encT lam) (.pair (f8Root (.fst .v2)) (.snd .v0))
-  have hfs := fsReceiveAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB B0 B (Γ := Γ4) .v0 (.snd .v2)
-  have hd_cka := ckaRecvExpr_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-  have hd_up := prngUpExpr_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
-  have ht_f8 := atomicTyDescBits_fig8StT (ℓ := ℓ) (Pt := Pt)
-  dsimp only [fig8ReceiveAtomicE, f8Mk, f8Id, f8Root, f8VS, f8VR, f8Gamma, f8Cur, f8Tcur, orE, sendsInE, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hcka hup hfs ⊢
-  generalize runIds idA idB (Γ := Γ2) (ckaRecvExpr ℓ Pt C Dh encPt encT lam) _ = e_rcka at hcka ⊢
-  generalize runIds idA idB (Γ := Γ3) (prngUpExpr ℓ Pt C Dh encPt encT lam) _ = e_rup at hup ⊢
-  generalize fsRecvE idA idB B0 B (Γ := Γ4) _ _ = e_rfs at hfs ⊢
-  simp only [descBits_eLet, lpubT, PlainT, _root_.ReductionDsl.B, U32, BV256, varIdx, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd, rb_c0, rb_c1, rb_c2, rb_c3, rb_c32, rb_p32] at hcka hup hfs ⊢
-  omega
+  rdsl_ub! using [descBits_runFig8WithIds, ckaRecvExpr_descBits_le, prngUpExpr_descBits_le,
+    fsReceiveAtomicE_descBits_tight]
 
 omit [SampleableType Pt] in private theorem sanAtAtomicE_descBits_tight (T : ℕ) {Γ : List (Ty ASig)}
     (tE : Expr AOps Γ .nat) (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
     atomicExprDescBits ADesc (sanAtE T tE stE) ≤
       atomicExprDescBits ADesc tE + atomicExprDescBits ADesc stE + 2 * bits T + 1250 := by
-  let tP := Ty.prod .nat (fig8StT (ℓ := ℓ) (Pt := Pt))
-  have hrs := sanRSAtomicE_descBits_le (ℓ := ℓ) (Pt := Pt) T ADesc (Γ := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: tP :: Γ) .v0
-  have hγ := sanGammaAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := tP :: Γ) (.snd .v0)
-  have ht_fsR := atomicTyDescBits_fsRecvStT (ℓ := ℓ) (Pt := Pt)
-  dsimp only [sanAtAtomicE, f8Mk, f8Id, f8Root, f8VS, f8VR, f8Cur, f8Tcur, Expr.v0] at hrs hγ ⊢
-  generalize sanRSAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) T _ = e_rs at hrs ⊢
-  generalize sanGamE _ = e_g at hγ ⊢
-  simp only [descBits_eLet, varIdx, atomicExprDescBits, rb_c0] at hrs hγ ⊢; omega
+  rdsl_ub! using [sanRSAtomicE_descBits_le, sanGammaAtomicE_descBits_le]
 
 omit [SampleableType Pt] in private theorem keptRecvAtomicE_cost_tight (idA idB : IdentityKey) (T : ℕ) {Γ : List (Ty ASig)}
     (kE : Expr AOps Γ (keptT ℓ Pt)) (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (keptRecvAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T kE cE).cost ≤
       kE.cost + cE.cost + 21 * T + 16 * (ℓ / 32) + 2420000 := by
-  let ΓN := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: .prod (keptT ℓ Pt) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ
-  let ΓS := fig8StT (ℓ := ℓ) (Pt := Pt) :: .prod (keptT ℓ Pt) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ
-  have hrs := sanRSAtomicE_cost (ℓ := ℓ) (Pt := Pt) (O' := AOps) T (Γ := ΓN) .v0
-  have hfs := fsReceiveAtomicE_cost_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T 0 (Γ := ΓN) (sanRSAtomicE T .v0) (.snd .v1)
-  have hat := sanAtAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) T (Γ := ΓS) (.fst (.fst (.snd .v1))) .v0
-  have hf8 := fig8ReceiveAtomicE_cost_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T 0 (Γ := ΓS) (sanAtE T (.fst (.fst (.snd .v1))) .v0) (.snd .v1)
-  have hbT : bits T ≤ T + 1 := bits_le_succ_nat T
-  dsimp only [keptRecvAtomicE, f8VR, Expr.v0, Expr.v1, Expr.v2] at hrs hfs hat hf8 ⊢
-  generalize fsRecvE idA idB T 0 (Γ := ΓN) _ _ = e_fs at hfs ⊢
-  generalize f8RecvE idA idB T 0 (Γ := ΓS) _ _ = e_f8 at hf8 ⊢
-  generalize sanRSAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) T (Γ := ΓN) _ = e_rs at hrs hfs ⊢
-  generalize sanAtE T (Γ := ΓS) _ _ = e_at at hat hf8 ⊢
-  dsimp only [cost_eLet, Expr.cost] at hrs hfs hat hf8 ⊢; simp only [rb_c0] at hrs hfs hat hf8 ⊢; omega
+  have _ : bits T ≤ T + 1 := bits_le_succ_nat T
+  rdsl_ub! using [sanRSAtomicE_cost, fsReceiveAtomicE_cost_tight, sanAtAtomicE_cost,
+    fig8ReceiveAtomicE_cost_tight]
 
 omit [SampleableType Pt] in private theorem keptRecvAtomicE_descBits_tight (idA idB : IdentityKey) (T : ℕ) {Γ : List (Ty ASig)}
     (kE : Expr AOps Γ (keptT ℓ Pt)) (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     atomicExprDescBits ADesc (keptRecvAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T kE cE) ≤
       atomicExprDescBits ADesc kE + atomicExprDescBits ADesc cE + 16 * bits T + 20350 := by
-  let ΓN := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: .prod (keptT ℓ Pt) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ
-  let ΓS := fig8StT (ℓ := ℓ) (Pt := Pt) :: .prod (keptT ℓ Pt) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ
-  have hrs := sanRSAtomicE_descBits_le (ℓ := ℓ) (Pt := Pt) T ADesc (Γ := ΓN) .v0
-  have hfs := fsReceiveAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T 0 (Γ := ΓN) (sanRSAtomicE T .v0) (.snd .v1)
-  have hat := sanAtAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) T (Γ := ΓS) (.fst (.fst (.snd .v1))) .v0
-  have hf8 := fig8ReceiveAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T 0 (Γ := ΓS) (sanAtE T (.fst (.fst (.snd .v1))) .v0) (.snd .v1)
-  have ht_f8 := atomicTyDescBits_fig8StT (ℓ := ℓ) (Pt := Pt); have ht_fsR := atomicTyDescBits_fsRecvStT (ℓ := ℓ) (Pt := Pt)
-  dsimp only [keptRecvAtomicE, f8VR, Expr.v0, Expr.v1, Expr.v2] at hrs hfs hat hf8 ⊢
-  generalize fsRecvE idA idB T 0 (Γ := ΓN) _ _ = e_fs at hfs ⊢
-  generalize f8RecvE idA idB T 0 (Γ := ΓS) _ _ = e_f8 at hf8 ⊢
-  generalize sanRSAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) T (Γ := ΓN) _ = e_rs at hrs hfs ⊢
-  generalize sanAtE T (Γ := ΓS) _ _ = e_at at hat hf8 ⊢
-  simp only [descBits_eLet, varIdx, atomicExprDescBits, Nat.reduceAdd, rb_c0, rb_c1, rb_c2] at hrs hfs hat hf8 ⊢; omega
+  rdsl_ub! using [sanRSAtomicE_descBits_le, fsReceiveAtomicE_descBits_tight,
+    sanAtAtomicE_descBits_tight, fig8ReceiveAtomicE_descBits_tight]
 
 omit [SampleableType Pt] in private theorem keptEvalAtomicE_cost_tight (idA idB : IdentityKey) (T B : ℕ) {Γ : List (Ty ASig)}
     (kE : Expr AOps Γ (keptT ℓ Pt)) (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (keptEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T B kE cE).cost ≤
       kE.cost + cE.cost + 21 * T + 5 * bits B + 16 * (ℓ / 32) + 2420000 := by
-  let ΓN := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: .prod (keptT ℓ Pt) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ
-  let ΓS := fig8StT (ℓ := ℓ) (Pt := Pt) :: .prod (keptT ℓ Pt) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ
-  have hrs := sanRSAtomicE_cost (ℓ := ℓ) (Pt := Pt) (O' := AOps) T (Γ := ΓN) .v0
-  have hfs := fsReceiveAtomicE_cost_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T B (Γ := ΓN) (sanRSAtomicE T .v0) (.snd .v1)
-  have hat := sanAtAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) T (Γ := ΓS) (.fst (.fst (.snd .v1))) .v0
-  have hf8 := fig8ReceiveAtomicE_cost_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T B (Γ := ΓS) (sanAtE T (.fst (.fst (.snd .v1))) .v0) (.snd .v1)
-  have hbT : bits T ≤ T + 1 := bits_le_succ_nat T
-  dsimp only [keptEvalAtomicE, Expr.v0, Expr.v1, Expr.v2] at hrs hfs hat hf8 ⊢
-  generalize fsRecvE idA idB T B (Γ := ΓN) _ _ = e_fs at hfs ⊢
-  generalize f8RecvE idA idB T B (Γ := ΓS) _ _ = e_f8 at hf8 ⊢
-  generalize sanRSAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) T (Γ := ΓN) _ = e_rs at hrs hfs ⊢
-  generalize sanAtE T (Γ := ΓS) _ _ = e_at at hat hf8 ⊢
-  dsimp only [cost_eLet, Expr.cost] at hrs hfs hat hf8 ⊢; omega
+  have _ : bits T ≤ T + 1 := bits_le_succ_nat T
+  rdsl_ub! using [sanRSAtomicE_cost, fsReceiveAtomicE_cost_tight, sanAtAtomicE_cost,
+    fig8ReceiveAtomicE_cost_tight]
 
 omit [SampleableType Pt] in private theorem keptEvalAtomicE_descBits_tight (idA idB : IdentityKey) (T B : ℕ) {Γ : List (Ty ASig)}
     (kE : Expr AOps Γ (keptT ℓ Pt)) (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     atomicExprDescBits ADesc (keptEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T B kE cE) ≤
       atomicExprDescBits ADesc kE + atomicExprDescBits ADesc cE + 16 * bits T + 12 * bits B + 20350 := by
-  let tKC := Ty.prod (keptT ℓ Pt) (fig8CtT (ℓ := ℓ) (Pt := Pt))
-  let ΓN := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: tKC :: Γ; let ΓS := fig8StT (ℓ := ℓ) (Pt := Pt) :: tKC :: Γ
-  have hrs := sanRSAtomicE_descBits_le (ℓ := ℓ) (Pt := Pt) T ADesc (Γ := ΓN) .v0
-  have hfs := fsReceiveAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T B (Γ := ΓN) (sanRSAtomicE T .v0) (.snd .v1)
-  have hat := sanAtAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) T (Γ := ΓS) (.fst (.fst (.snd .v1))) .v0
-  have hf8 := fig8ReceiveAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T B (Γ := ΓS) (sanAtE T (.fst (.fst (.snd .v1))) .v0) (.snd .v1)
-  dsimp only [keptEvalAtomicE, Expr.v0, Expr.v1, Expr.v2] at hrs hfs hat hf8 ⊢
-  generalize fsRecvE idA idB T B (Γ := ΓN) _ _ = e_fs at hfs ⊢
-  generalize f8RecvE idA idB T B (Γ := ΓS) _ _ = e_f8 at hf8 ⊢
-  generalize sanRSAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) T (Γ := ΓN) _ = e_rs at hrs hfs ⊢
-  generalize sanAtE T (Γ := ΓS) _ _ = e_at at hat hf8 ⊢
-  simp only [descBits_eLet, lpubT, PlainT, _root_.ReductionDsl.B, U32, BV256, varIdx, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd, rb_c0, rb_c1, rb_c2, rb_c32, rb_p32] at hrs hfs hat hf8 ⊢
-  omega
+  rdsl_ub! using [sanRSAtomicE_descBits_le, fsReceiveAtomicE_descBits_tight,
+    sanAtAtomicE_descBits_tight, fig8ReceiveAtomicE_descBits_tight]
 
 omit [SampleableType Pt] in private theorem sentEvalAtomicE_cost_tight (idA idB : IdentityKey) (L B : ℕ) {Γ : List (Ty ASig)}
     (sentE : Expr AOps Γ (.list (sentEntryT ℓ Pt))) (cE c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (sentEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB L B sentE cE c'E).cost ≤
       sentE.cost + cE.cost + c'E.cost + L * (ℓ / 16 + 230) + 3 * bits B + 16 * (ℓ / 32) + 2201000 := by
-  let t0 := Ty.prod (.list (sentEntryT ℓ Pt)) (.prod (fig8CtT (ℓ := ℓ) (Pt := Pt)) (fig8CtT (ℓ := ℓ) (Pt := Pt)))
-  let Γ1 := sentEntryT ℓ Pt :: t0 :: Γ
-  have heq := eqFig8CAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) (.fst .v0) (.fst (.snd .v1))
-  have hvr := senderToFreshVrAtomicE_cost (ℓ := ℓ) (Pt := Pt) (O' := AOps) (Γ := Γ1) (.snd .v0)
-  have hfs := fsReceiveAtomicE_cost_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB 0 B (Γ := Γ1) (senderToFreshVrAtomicE (.snd .v0)) (.snd (.snd .v1))
-  dsimp only [Expr.cost, Expr.v0, Expr.v1] at heq hvr
-  have hmul : L * ((eqCtE (.fst (.v0 : Expr AOps Γ1 _)) (.fst (.snd .v1))).cost + 1) ≤ L * (ℓ / 16 + 230) :=
-    Nat.mul_le_mul_left L (by dsimp only [Expr.v0, Expr.v1]; omega)
-  dsimp only [sentEvalAtomicE, Expr.v0, Expr.v1, Expr.v2] at heq hvr hfs hmul ⊢
-  generalize eqCtE _ _ = e_eq at heq hmul ⊢; generalize fsRecvE idA idB 0 B (Γ := Γ1) _ _ = e_fs at hfs ⊢
-  generalize senderToFreshVrAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) (Γ := Γ1) _ = e_vr at hvr hfs ⊢
-  dsimp only [cost_eLet, Expr.cost] at hfs ⊢; omega
+  rdsl_ub_step! using [eqFig8CAtomicE_cost, senderToFreshVrAtomicE_cost, fsReceiveAtomicE_cost_tight]
+  have := Nat.mul_le_mul_left L (by omega : 5 + (ℓ / 16 + 210) + 1 ≤ ℓ / 16 + 230)
+  omega
 
 omit [SampleableType Pt] in private theorem sentEvalAtomicE_descBits_tight (idA idB : IdentityKey) (L B : ℕ) {Γ : List (Ty ASig)}
     (sentE : Expr AOps Γ (.list (sentEntryT ℓ Pt))) (cE c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     atomicExprDescBits ADesc (sentEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB L B sentE cE c'E) ≤
       atomicExprDescBits ADesc sentE + atomicExprDescBits ADesc cE + atomicExprDescBits ADesc c'E + 2 * bits L + 4 * bits B + 8550 := by
-  let t0 := Ty.prod (.list (sentEntryT ℓ Pt)) (.prod (fig8CtT (ℓ := ℓ) (Pt := Pt)) (fig8CtT (ℓ := ℓ) (Pt := Pt)))
-  let Γ1 := sentEntryT ℓ Pt :: t0 :: Γ
-  have heq := eqFig8CAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) (.fst .v0) (.fst (.snd .v1))
-  have hvr := senderToFreshVrAtomicE_descBits_le (ℓ := ℓ) (Pt := Pt) ADesc (Γ := Γ1) (.snd .v0)
-  have hfs := fsReceiveAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB 0 B (Γ := Γ1) (senderToFreshVrAtomicE (.snd .v0)) (.snd (.snd .v1))
-  dsimp only [sentEvalAtomicE, Expr.v0, Expr.v1, Expr.v2] at heq hvr hfs ⊢
-  generalize eqCtE _ _ = e_eq at heq ⊢; generalize fsRecvE idA idB 0 B (Γ := Γ1) _ _ = e_fs at hfs ⊢
-  generalize senderToFreshVrAtomicE (ℓ := ℓ) (Pt := Pt) (O' := AOps) (Γ := Γ1) _ = e_vr at hvr hfs ⊢
-  simp only [descBits_eLet, lpubT, PlainT, _root_.ReductionDsl.B, U32, BV256, varIdx, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd, rb_c0, rb_c1, rb_c2, rb_c32, rb_p32] at heq hvr hfs ⊢
-  omega
+  rdsl_ub! using [eqFig8CAtomicE_descBits_le, senderToFreshVrAtomicE_descBits_le,
+    fsReceiveAtomicE_descBits_tight]
 
 private theorem bits_T_le_budget (q qep : ℕ) :
     bits (50000 * q) ≤ 16 + bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
@@ -919,34 +825,9 @@ private theorem onAcceptPureAtomicC_cost (L qep : ℕ) {Γ : List (Ty ASig)}
     (onAcceptPureAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) L qep inpE).cost ≤
       inpE.cost + 650 * L + bits (qep + 1) + 255000 := by
-  let Γ0 := onAcceptInpT ℓ Pt :: Γ; let Γg := ghostChainT ℓ Pt :: Γ0; let Γm := .nat :: Γ0
-  let Γ1 := Ty.list (ghostChainT ℓ Pt) :: Γ0; let Γ2 := simRecT ℓ Pt :: Γ1
-  have hb1 : 1 ≤ bits (qep + 1) := by unfold bits; omega
-  have hg := ghostAcceptC_cost (O' := AOps) FIface (Γ := Γ0) (.pair (.some (onAccPk .v0)) (.pair (onAccT .v0) (.pair (.nat 0) .nil))) (onAccI .v0)
-  have hp := cost_pushChainE (O' := AOps) (Γ := Γg) (pGet (ssChains (onAccBase .v1)) (onAccQ .v1)) .v0
-  have hm := modifyChainAcceptC_cost (O' := AOps) FIface (Γ := Γm) (pGet (ssChains (onAccBase .v1)) (onAccQ .v1)) .v0 (onAccI .v1)
-  have hit := cost_mInTransitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) L (ssMir (onAccBase .v1)) (otherE (onAccQ .v1)) (onAccW .v1)
-  have hch := cost_mChallContainsE (O' := AOps) (Γ := Γ2) L (ssMir (onAccBase .v2)) (srecPos .v0)
-  have hac1 := cost_mAcceptE (O' := AOps) (Γ := Γ2) L (ssMir (onAccBase .v2)) (onAccQ .v2) (srecPos .v0)
-  let posInj : Expr AOps Γ1 posTy := .pair (otherE (onAccQ .v1)) (.pair (onAccT .v1) (onAccI .v1))
-  have htr := cost_mTrivialE (O' := AOps) (Γ := Γ1) L (ssMir (onAccBase .v1)) posInj
-  have hac2 := cost_mAcceptE (O' := AOps) (Γ := Γ1) L (ssMir (onAccBase .v1)) (onAccQ .v1) posInj
-  have hw := cost_ssSetMirWin (O' := AOps) (Γ := Γ1) (onAccBase .v1)
-  dsimp only [onAcceptPureAtomicC, onAccBase, onAccQ, onAccW, onAccIsDel, onAccT, onAccI, onAccM,
-    onAccCi?, onAccPk, onAccPq', ssAcceptUpdate, posInj, ssMk, ssMir, ssPq, ssPn, ssUnackA,
-    ssHonest, ssChains, ssAmb, ssStopped, srecPos, otherE, pGet, pSet, Expr.v0, Expr.v1, Expr.v2]
-    at hg hp hm hit hch hac1 htr hac2 hw ⊢
-  generalize ghostAcceptC (O' := AOps) FIface (Γ := Γ0) _ _ = c_g at hg ⊢
-  generalize pushChainE (O' := AOps) (Γ := Γg) _ _ = e_p at hp ⊢
-  generalize modifyChainAcceptC (O' := AOps) FIface (Γ := Γm) _ _ _ = c_m at hm ⊢
-  generalize mInTransitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) L _ _ _ = e_it at hit ⊢
-  generalize mChallContainsE (O' := AOps) (Γ := Γ2) L _ _ = e_ch at hch ⊢
-  generalize mAcceptE (O' := AOps) (Γ := Γ2) L _ _ _ = e_ac1 at hac1 ⊢
-  generalize mTrivialE (O' := AOps) (Γ := Γ1) L _ _ = e_tr at htr ⊢
-  generalize mAcceptE (O' := AOps) (Γ := Γ1) L _ _ _ = e_ac2 at hac2 ⊢
-  generalize ssSetMirWin (O' := AOps) (Γ := Γ1) _ = e_w at hw ⊢
-  dsimp only [Comp.cost, cost_eLet, Expr.cost] at hg hp hm hit hch hac1 htr hac2 hw ⊢
-  simp only [rb_c0] at hg ⊢; omega
+  have _ : 1 ≤ bits (qep + 1) := by unfold bits; omega
+  rdsl_ub! using [ghostAcceptC_cost, cost_pushChainE, modifyChainAcceptC_cost,
+    cost_mInTransitE, cost_mChallContainsE, cost_mAcceptE, cost_mTrivialE, cost_ssSetMirWin]
 
 private theorem onAcceptPureAtomicC_descBits_le (L qep : ℕ) {Γ : List (Ty ASig)}
     (inpE : Expr AOps Γ (onAcceptInpT ℓ Pt)) :
@@ -954,35 +835,9 @@ private theorem onAcceptPureAtomicC_descBits_le (L qep : ℕ) {Γ : List (Ty ASi
       (onAcceptPureAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) L qep inpE) ≤
       atomicExprDescBits ADesc inpE + 24 * bits L + 2 * bits (qep + 1) + 28500 := by
-  let Γ0 := onAcceptInpT ℓ Pt :: Γ; let Γg := ghostChainT ℓ Pt :: Γ0; let Γm := .nat :: Γ0
-  let Γ1 := Ty.list (ghostChainT ℓ Pt) :: Γ0; let Γ2 := simRecT ℓ Pt :: Γ1
-  have hg := ghostAcceptC_descBits_le (O' := AOps) ADesc FIface (fun _ => 8) (fun _ => 8) (Γ := Γ0) (.pair (.some (onAccPk .v0)) (.pair (onAccT .v0) (.pair (.nat 0) .nil))) (onAccI .v0)
-  have hp := pushChainE_descBits_le (O' := AOps) ADesc (Γ := Γg) (pGet (ssChains (onAccBase .v1)) (onAccQ .v1)) .v0
-  have hm := modifyChainAcceptC_descBits_le (O' := AOps) ADesc FIface (fun _ => 8) (fun _ => 8) (Γ := Γm) (pGet (ssChains (onAccBase .v1)) (onAccQ .v1)) .v0 (onAccI .v1)
-  have hit := mInTransitE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) L (Γ := Γ1) (ssMir (onAccBase .v1)) (otherE (onAccQ .v1)) (onAccW .v1)
-  have hch := mChallContainsE_descBits_le (O' := AOps) ADesc L (Γ := Γ2) (ssMir (onAccBase .v2)) (srecPos .v0)
-  have hac1 := mAcceptE_descBits_le (O' := AOps) ADesc L (Γ := Γ2) (ssMir (onAccBase .v2)) (onAccQ .v2) (srecPos .v0)
-  let posInj : Expr AOps Γ1 posTy := .pair (otherE (onAccQ .v1)) (.pair (onAccT .v1) (onAccI .v1))
-  have htr := mTrivialE_descBits_le (O' := AOps) ADesc L (Γ := Γ1) (ssMir (onAccBase .v1)) posInj
-  have hac2 := mAcceptE_descBits_le (O' := AOps) ADesc L (Γ := Γ1) (ssMir (onAccBase .v1)) (onAccQ .v1) posInj
-  have hw := ssSetMirWin_descBits_le (O' := AOps) ADesc (Γ := Γ1) (onAccBase .v1)
-  dsimp only [onAcceptPureAtomicC, onAccBase, onAccQ, onAccW, onAccIsDel, onAccT, onAccI, onAccM,
-    onAccCi?, onAccPk, onAccPq', ssAcceptUpdate, posInj, ssMk, ssMir, ssPq, ssPn, ssUnackA,
-    ssHonest, ssChains, ssAmb, ssStopped, srecPos, otherE, pGet, pSet, Expr.v0, Expr.v1, Expr.v2]
-    at hg hp hm hit hch hac1 htr hac2 hw ⊢
-  generalize ghostAcceptC (O' := AOps) FIface (Γ := Γ0) _ _ = c_g at hg ⊢
-  generalize pushChainE (O' := AOps) (Γ := Γg) _ _ = e_p at hp ⊢
-  generalize modifyChainAcceptC (O' := AOps) FIface (Γ := Γm) _ _ _ = c_m at hm ⊢
-  generalize mInTransitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) L (Γ := Γ1) _ _ _ = e_it at hit ⊢
-  generalize mChallContainsE (O' := AOps) L (Γ := Γ2) _ _ = e_ch at hch ⊢
-  generalize mAcceptE (O' := AOps) L (Γ := Γ2) _ _ _ = e_ac1 at hac1 ⊢
-  generalize mTrivialE (O' := AOps) L (Γ := Γ1) _ _ = e_tr at htr ⊢
-  generalize mAcceptE (O' := AOps) L (Γ := Γ1) _ _ _ = e_ac2 at hac2 ⊢
-  generalize ssSetMirWin (O' := AOps) (Γ := Γ1) _ = e_w at hw ⊢
-  simp only [descBits_eLet, recvResultT, smRrT, PlainT, PB, varIdx, atomicCompDescBits,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd, rb_c0, rb_c1, rb_c2]
-    at hg hp hm hit hch hac1 htr hac2 hw ⊢
-  omega
+  rdsl_ub! using [ghostAcceptC_descBits_le, pushChainE_descBits_le, modifyChainAcceptC_descBits_le,
+    mInTransitE_descBits_le, mChallContainsE_descBits_le, mAcceptE_descBits_le,
+    mTrivialE_descBits_le, ssSetMirWin_descBits_le]
 
 private theorem onAnswerPureAtomicC_queries (L qep : ℕ) {Γ : List (Ty ASig)}
     (inpE : Expr AOps Γ (onAnswerInpT ℓ Pt)) :
@@ -995,18 +850,7 @@ private theorem onAnswerPureAtomicC_cost (L qep : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ
     (onAnswerPureAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) L qep inpE).cost ≤
       inpE.cost + 650 * L + bits (qep + 1) + 382000 := by
-  let pmT := Ty.prod (lpubT (ℓ := ℓ) (Pt := Pt)) PlainT
-  let Γ2 := Ty.prod .nat (.prod .nat (.opt pmT)) :: smRrFullT ℓ Pt :: onAnswerInpT ℓ Pt :: Γ
-  have hoa := onAcceptPureAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L qep (Γ := Γ2)
-    (.pair (onAnsBase .v2) (.pair (onAnsQ .v2) (.pair (onAnsW .v2) (.pair (onAnsIsDel .v2)
-      (.pair (.fst .v0) (.pair (.fst (.snd .v0)) (.pair (.caseOpt (.snd (.snd .v0)) (sOpPure .plainDefault .unit) (.snd .v0))
-        (.pair (onAnsCi? .v2) (.pair (onAnsPk .v2) (onAnsPq' .v2))))))))))
-  dsimp only [onAnswerPureAtomicC, onAnsBase, onAnsQ, onAnsW, onAnsIsDel, onAnsCi?, onAnsPk,
-    onAnsPq', onAnsRes, Expr.v0, Expr.v2] at hoa ⊢
-  generalize onAcceptPureAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L qep (Γ := Γ2) _ = c_oa at hoa ⊢
-  dsimp only [Comp.cost, cost_sOpPure, AtomicPureOp.cost, Expr.cost] at hoa ⊢; omega
+  rdsl_ub! using [onAcceptPureAtomicC_cost, cost_sOpPure]
 
 private theorem onAnswerPureAtomicC_descBits_le (L qep : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
     (inpE : Expr AOps Γ (onAnswerInpT ℓ Pt)) :
@@ -1014,79 +858,32 @@ private theorem onAnswerPureAtomicC_descBits_le (L qep : ℕ) (hℓ : ℓ < 10 ^
       (onAnswerPureAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) L qep inpE) ≤
       atomicExprDescBits ADesc inpE + 24 * bits L + 2 * bits (qep + 1) + 29350 := by
-  let pmT := Ty.prod (lpubT (ℓ := ℓ) (Pt := Pt)) PlainT
-  let Γ2 := Ty.prod .nat (.prod .nat (.opt pmT)) :: smRrFullT ℓ Pt :: onAnswerInpT ℓ Pt :: Γ
-  have hbℓ : bits ℓ ≤ 20 := bits_le_of_lt_pow (by omega) (by omega)
-  have hoa := onAcceptPureAtomicC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) L qep (Γ := Γ2)
-    (.pair (onAnsBase .v2) (.pair (onAnsQ .v2) (.pair (onAnsW .v2) (.pair (onAnsIsDel .v2)
-      (.pair (.fst .v0) (.pair (.fst (.snd .v0)) (.pair (.caseOpt (.snd (.snd .v0)) (sOpPure .plainDefault .unit) (.snd .v0))
-        (.pair (onAnsCi? .v2) (.pair (onAnsPk .v2) (onAnsPq' .v2))))))))))
-  dsimp only [onAnswerPureAtomicC, onAnsBase, onAnsQ, onAnsW, onAnsIsDel, onAnsCi?, onAnsPk,
-    onAnsPq', onAnsRes, Expr.v0, Expr.v2] at hoa ⊢
-  generalize onAcceptPureAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L qep (Γ := Γ2) _ = c_oa at hoa ⊢
-  simp only [descBits_sOpPure, atomicPureOpDescBits, recvResultT, smRrT, PlainT, PB, varIdx,
-    atomicCompDescBits, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd,
-    rb_c0, rb_c1, rb_c2] at hoa ⊢
-  omega
+  have _ : bits ℓ ≤ 20 := bits_le_of_lt_pow (by omega) (by omega)
+  rdsl_ub! using [onAcceptPureAtomicC_descBits_le, descBits_sOpPure]
 
 omit [SampleableType Pt] in private theorem inTransitHonestE_cost (L : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
     (sCE : Expr AOps Γ (simFullT ℓ Pt)) (qBE : Expr AOps Γ .bool) (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (inTransitHonestE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) L sCE qBE c'E).cost ≤
       sCE.cost + qBE.cost + c'E.cost + 63100 * L + 200 := by
-  let Γ1 := Ty.prod (simFullT ℓ Pt) (.prod .bool (fig8CtT (ℓ := ℓ) (Pt := Pt))) :: Γ
-  let Γ2 := Ty.prod (B 32) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ1
-  have heq := eqFig8CAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.snd .v0) (.snd (.snd .v1))
-  have htw := toWireAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) (.snd (.snd .v0))
-  have hit := cost_mInTransitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) L (ssMir (scBase (.fst .v0))) (otherE (.fst (.snd .v0))) (toWireAtomicE (.snd (.snd .v0)))
-  let bodyE : Expr AOps Γ2 .bool := eqCtE (.snd .v0) (.snd (.snd .v1))
-  have hbody : bodyE.cost ≤ 62800 := by
-    dsimp only [bodyE, Expr.v0, Expr.v1] at heq ⊢
-    generalize eqCtE _ _ = e_eq at heq ⊢
-    dsimp only [Expr.cost] at heq ⊢; omega
-  dsimp only [inTransitHonestE, scBase, ssHonest, ssMir, isSomeE, otherE, Expr.v0, Expr.v1] at htw hit ⊢
-  change (eLet (.pair sCE (.pair qBE c'E)) (.and (.anyB L _ bodyE) _)).cost ≤ _
-  generalize bodyE = eb at hbody ⊢
-  generalize mInTransitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) L _ _ _ = e_it at hit ⊢
-  generalize toWireAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) _ = e_tw at htw hit
-  have hmul : L * eb.cost ≤ 62800 * L := by
-    calc L * eb.cost ≤ L * 62800 := Nat.mul_le_mul_left L hbody
-      _ = 62800 * L := Nat.mul_comm _ _
-  dsimp only [cost_eLet, Expr.cost] at htw hit ⊢; simp only [Nat.mul_add]; omega
+  rdsl_ub_step! using [eqFig8CAtomicE_cost, toWireAtomicE_cost, cost_mInTransitE]
+  have := Nat.mul_le_mul_left L (by omega : 1 + (2 + (ℓ / 16 + 210)) + 1 ≤ 62800)
+  have := Nat.mul_le_mul_left L (by omega : 5 + (ℓ / 16 + 210) + 1 ≤ 62800)
+  omega
 
 omit [SampleableType Pt] in private theorem inTransitHonestE_descBits_le (L : ℕ) {Γ : List (Ty ASig)}
     (sCE : Expr AOps Γ (simFullT ℓ Pt)) (qBE : Expr AOps Γ .bool) (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     atomicExprDescBits ADesc (inTransitHonestE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) L sCE qBE c'E) ≤
       atomicExprDescBits ADesc sCE + atomicExprDescBits ADesc qBE + atomicExprDescBits ADesc c'E + 4 * bits L + 1900 := by
-  let Γ1 := Ty.prod (simFullT ℓ Pt) (.prod .bool (fig8CtT (ℓ := ℓ) (Pt := Pt))) :: Γ
-  let Γ2 := Ty.prod (B 32) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ1
-  have heq := eqFig8CAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.snd .v0) (.snd (.snd .v1))
-  have htw := toWireAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) (.snd (.snd .v0))
-  have hit := mInTransitE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) L (Γ := Γ1) (ssMir (scBase (.fst .v0))) (otherE (.fst (.snd .v0))) (toWireAtomicE (.snd (.snd .v0)))
-  dsimp only [inTransitHonestE, scBase, ssHonest, ssMir, isSomeE, otherE, Expr.v0, Expr.v1] at heq htw hit ⊢
-  generalize eqCtE _ _ = e_eq at heq ⊢
-  generalize mInTransitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) L (Γ := Γ1) _ _ _ = e_it at hit ⊢
-  generalize toWireAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) _ = e_tw at htw hit
-  simp only [descBits_eLet, atomicExprDescBits, varIdx, Nat.reduceAdd, rb_c0, rb_c1] at heq htw hit ⊢; omega
+  rdsl_ub! using [eqFig8CAtomicE_descBits_le, toWireAtomicE_descBits_le, mInTransitE_descBits_le]
 
 private theorem semFwdAnswerAtomicC_descBits_tight (idA idB : IdentityKey) (q qep : ℕ) {Γ : List (Ty ASig)}
     (inpE : Expr AOps Γ (fwdAnsInpT ℓ Pt)) (hℓ : ℓ < 10 ^ 6) :
     atomicCompDescBits ADesc (fun _ => 8) (fun _ => 8)
       (semFwdAnswerAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (50000 * q) inpE) ≤
       atomicExprDescBits ADesc inpE + 54350 + 46 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
-  let Γ0 := fwdAnsInpT ℓ Pt :: Γ; let Γ1 := Ty.opt (smRrFullT ℓ Pt) :: Γ0
-  let Γ2 := Ty.prod (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))) (simBaseT ℓ Pt) :: Γ1
-  have hbL := bits_L_le_budget q qep; have hbQ := bits_qep1_le_budget q qep; have hbT := bits_T_le_budget q qep
-  have hin := inTransitHonestE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q (Γ := Γ0) (fwaSC .v0) (fwaQ .v0) (fwaC' .v0)
-  have han := onAnswerPureAtomicC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q qep hℓ (Γ := Γ1)
-    (.pair (scBase (fwaSC .v1)) (.pair (fwaQ .v1) (.pair (fwaW .v1) (.pair (fwaIsDel .v1) (.pair (fwaCi? .v1) (.pair (fwaPk .v1) (.pair (fwaPq' .v1) .v0)))))))
-  have hkr := keptRecvAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (50000 * q) (Γ := Γ2) (pGet (scKept (fwaSC .v2)) (fwaQ .v2)) (fwaC' .v2)
-  dsimp only [semFwdAnswerAtomicC, fwaSC, fwaQ, fwaW, fwaIsDel, fwaCi?, fwaPk, fwaPq', fwaC', isResAcceptedE, scUpdateKeptRecv, scBase, scKept, scSent, scSnaps, scMk, pGet, pSet, Expr.v0, Expr.v1, Expr.v2] at hin han hkr ⊢
-  generalize inTransitHonestE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q (Γ := Γ0) _ _ _ = e_in at hin ⊢
-  generalize onAnswerPureAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q qep (Γ := Γ1) _ = c_an at han ⊢
-  generalize keptRecvAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (50000 * q) (Γ := Γ2) _ _ = e_kr at hkr ⊢
-  simp only [descBits_eLet, smRrFullT, smRrT, lpubT, PlainT, PB, varIdx, atomicCompDescBits, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd, rb_c0, rb_c1, rb_c2] at hin han hkr ⊢; omega
+  have _ := bits_L_le_budget q qep; have _ := bits_qep1_le_budget q qep; have _ := bits_T_le_budget q qep
+  rdsl_ub! using [inTransitHonestE_descBits_le, onAnswerPureAtomicC_descBits_le,
+    keptRecvAtomicE_descBits_tight]
 
 theorem semFwdAnswerAtomicC_queries (idA idB : IdentityKey) (q qep : ℕ)
     {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -1105,17 +902,7 @@ theorem semFwdAnswerAtomicC_cost (idA idB : IdentityKey) (q qep : ℕ)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
       idA idB q qep (50000 * q) inpE).cost ≤
       inpE.cost + 4000000 + 1200000 * q + 64 * bits (qep + 1) := by
-  let Γ0 := fwdAnsInpT ℓ Pt :: Γ; let Γ1 := Ty.opt (smRrFullT ℓ Pt) :: Γ0
-  let Γ2 := Ty.prod (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))) (simBaseT ℓ Pt) :: Γ1
-  have hin := inTransitHonestE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q hℓ (Γ := Γ0) (fwaSC .v0) (fwaQ .v0) (fwaC' .v0)
-  have han := onAnswerPureAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q qep hℓ (Γ := Γ1)
-    (.pair (scBase (fwaSC .v1)) (.pair (fwaQ .v1) (.pair (fwaW .v1) (.pair (fwaIsDel .v1) (.pair (fwaCi? .v1) (.pair (fwaPk .v1) (.pair (fwaPq' .v1) .v0)))))))
-  have hkr := keptRecvAtomicE_cost_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (50000 * q) (Γ := Γ2) (pGet (scKept (fwaSC .v2)) (fwaQ .v2)) (fwaC' .v2)
-  dsimp only [semFwdAnswerAtomicC, fwaSC, fwaQ, fwaW, fwaIsDel, fwaCi?, fwaPk, fwaPq', fwaC', isResAcceptedE, scUpdateKeptRecv, scBase, scKept, scSent, scSnaps, scMk, pGet, pSet, Expr.v0, Expr.v1, Expr.v2] at hin han hkr ⊢
-  generalize inTransitHonestE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q (Γ := Γ0) _ _ _ = e_in at hin ⊢
-  generalize onAnswerPureAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q qep (Γ := Γ1) _ = c_an at han ⊢
-  generalize keptRecvAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (50000 * q) (Γ := Γ2) _ _ = e_kr at hkr ⊢
-  dsimp only [Comp.cost, cost_eLet, Expr.cost, fig8SmIface] at hin han hkr ⊢; omega
+  rdsl_ub! using [inTransitHonestE_cost, onAnswerPureAtomicC_cost, keptRecvAtomicE_cost_tight]
 
 theorem semFwdAnswerAtomicC_descBits_le (idA idB : IdentityKey) (q qep : ℕ)
     {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -1135,25 +922,12 @@ private theorem evalCKSAtomicC_cost (idA idB : IdentityKey) (q : ℕ) (hℓ : �
     (evalCKSAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
       idA idB q (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) inpE).cost ≤
       inpE.cost + 6750000 + 5000000 * q := by
-  let B_cap := 2 ^ 32 + q + 2; let T := 50000 * q; let Kc := 25001 * q + 25000
-  let Γ0 := evalCKInpT ℓ Pt :: Γ
-  have hbB := bits_clampB_cost q
-  have hbKc : bits (25001 * q + 25000) ≤ 25001 * q + 25001 := bits_le_succ_nat _
-  have hmulL : q * (ℓ / 16 + 230) ≤ 62730 * q := by
-    calc q * (ℓ / 16 + 230) ≤ q * 62730 := Nat.mul_le_mul_left q (by omega)
-      _ = 62730 * q := Nat.mul_comm _ _
-  have hke := keptEvalAtomicE_cost_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T B_cap (Γ := Γ0) (pGet (scKept (.fst .v0)) (.fst (.snd .v0))) (.snd (.snd (.snd (.snd .v0))))
-  have hse := sentEvalAtomicE_cost_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q B_cap (Γ := Γ0) (scSent (.fst .v0)) (.fst (.snd (.snd (.snd .v0)))) (.snd (.snd (.snd (.snd .v0))))
-  have hor := cost_orElseOptE (O' := AOps) (Γ := Γ0)
-    (keptEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T B_cap (pGet (scKept (.fst .v0)) (.fst (.snd .v0))) (.snd (.snd (.snd (.snd .v0)))))
-    (sentEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q B_cap (scSent (.fst .v0)) (.fst (.snd (.snd (.snd .v0)))) (.snd (.snd (.snd (.snd .v0)))))
-  have hks := knownSeedDecryptAtomicFastC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q Kc B_cap FIface (Γ := Γ0) (scSnaps (.fst .v0)) (.fst (.snd .v0)) (.fst (.fst (.fst (.snd (.snd (.snd .v0)))))) (.fst (.snd (.snd .v0))) (.snd (.snd (.snd (.snd .v0))))
-  dsimp only [evalCKSAtomicC, B_cap, T, Kc, scKept, scSent, scSnaps, pGet, Expr.v0] at hke hse hor hks ⊢
-  generalize orElseOptE (O' := AOps) (Γ := Γ0) _ _ = e_or at hor ⊢
-  generalize keptEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (50000 * q) (2 ^ 32 + q + 2) (Γ := Γ0) _ _ = e_ke at hke hor
-  generalize sentEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q (2 ^ 32 + q + 2) (Γ := Γ0) _ _ _ = e_se at hse hor
-  generalize knownSeedDecryptAtomicFastC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q (25001 * q + 25000) (2 ^ 32 + q + 2) FIface (Γ := Γ0) _ _ _ _ _ = c_ks at hks ⊢
-  dsimp only [Comp.cost, Expr.cost] at hke hse hor hks ⊢; omega
+  have _ := bits_clampB_cost q
+  have _ : bits (25001 * q + 25000) ≤ 25001 * q + 25001 := bits_le_succ_nat _
+  have _ : q * (ℓ / 16 + 230) ≤ 62730 * q :=
+    (Nat.mul_le_mul_left q (by omega : ℓ / 16 + 230 ≤ 62730)).trans_eq (Nat.mul_comm _ _)
+  rdsl_ub! using [keptEvalAtomicE_cost_tight, sentEvalAtomicE_cost_tight, cost_orElseOptE,
+    knownSeedDecryptAtomicFastC_cost]
 
 private theorem evalCKSAtomicC_descBits_le (idA idB : IdentityKey) (q qep : ℕ) {Γ : List (Ty ASig)}
     (inpE : Expr AOps Γ (evalCKInpT ℓ Pt)) :
@@ -1161,38 +935,17 @@ private theorem evalCKSAtomicC_descBits_le (idA idB : IdentityKey) (q qep : ℕ)
       (evalCKSAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
         idA idB q (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) inpE) ≤
       atomicExprDescBits ADesc inpE + 47050 + 52 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
-  let B_cap := 2 ^ 32 + q + 2; let T := 50000 * q; let Kc := 25001 * q + 25000
-  let Γ0 := evalCKInpT ℓ Pt :: Γ
-  have hbL := bits_L_le_budget q qep; have hbB := bits_clampB_le_budget q qep
-  have hbT := bits_T_le_budget q qep; have hbKc := bits_Kc_le_budget q qep
-  have hke := keptEvalAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T B_cap (Γ := Γ0) (pGet (scKept (.fst .v0)) (.fst (.snd .v0))) (.snd (.snd (.snd (.snd .v0))))
-  have hse := sentEvalAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q B_cap (Γ := Γ0) (scSent (.fst .v0)) (.fst (.snd (.snd (.snd .v0)))) (.snd (.snd (.snd (.snd .v0))))
-  have hor := descBits_orElseOptE (O' := AOps) ADesc (Γ := Γ0)
-    (keptEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB T B_cap (pGet (scKept (.fst .v0)) (.fst (.snd .v0))) (.snd (.snd (.snd (.snd .v0)))))
-    (sentEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q B_cap (scSent (.fst .v0)) (.fst (.snd (.snd (.snd .v0)))) (.snd (.snd (.snd (.snd .v0)))))
-  have hks := knownSeedDecryptAtomicFastC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q Kc B_cap FIface (fun _ => 8) (fun _ => 8) (Γ := Γ0) (scSnaps (.fst .v0)) (.fst (.snd .v0)) (.fst (.fst (.fst (.snd (.snd (.snd .v0)))))) (.fst (.snd (.snd .v0))) (.snd (.snd (.snd (.snd .v0))))
-  dsimp only [evalCKSAtomicC, B_cap, T, Kc, scKept, scSent, scSnaps, pGet, Expr.v0] at hke hse hor hks ⊢
-  generalize orElseOptE (O' := AOps) (Γ := Γ0) _ _ = e_or at hor ⊢
-  generalize keptEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (50000 * q) (2 ^ 32 + q + 2) (Γ := Γ0) _ _ = e_ke at hke hor
-  generalize sentEvalAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q (2 ^ 32 + q + 2) (Γ := Γ0) _ _ _ = e_se at hse hor
-  generalize knownSeedDecryptAtomicFastC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q (25001 * q + 25000) (2 ^ 32 + q + 2) FIface (Γ := Γ0) _ _ _ _ _ = c_ks at hks ⊢
-  simp only [atomicCompDescBits, atomicExprDescBits, varIdx, rb_c0] at hke hse hor hks ⊢; omega
+  have _ := bits_L_le_budget q qep; have _ := bits_clampB_le_budget q qep
+  have _ := bits_T_le_budget q qep; have _ := bits_Kc_le_budget q qep
+  rdsl_ub! using [keptEvalAtomicE_descBits_tight, sentEvalAtomicE_descBits_tight,
+    descBits_orElseOptE, knownSeedDecryptAtomicFastC_descBits_le]
 
 private theorem semResyncAtomicC_cost (idA idB : IdentityKey) (q qep : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
     (inpE : Expr AOps Γ (resyncInpT ℓ Pt)) :
     (semResyncAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
       idA idB q qep (50000 * q) inpE).cost ≤
       inpE.cost + 3240000 + 1051000 * q + bits (qep + 1) := by
-  let pmT := Ty.prod (lpubT (ℓ := ℓ) (Pt := Pt)) PlainT
-  let Γ4 := Ty.prod .nat (.prod .nat (.opt pmT)) :: smRrFullT ℓ Pt :: .opt (smRrFullT ℓ Pt) :: kDecOutT ℓ Pt :: resyncInpT ℓ Pt :: Γ
-  let Γ5 := Ty.prod (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))) (simBaseT ℓ Pt) :: Γ4
-  have hoa := onAcceptPureAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q qep (Γ := Γ4)
-    (.pair (scBase (rsySC .v4)) (.pair (rsyQ .v4) (.pair (rsyW .v4) (.pair (.bool true) (.pair (.fst .v3) (.pair (.fst (.snd .v3)) (.pair (.snd (.snd (.snd .v3))) (.pair (rsyCi? .v4) (.pair (rsyPk .v4) (rsyPq' .v4))))))))))
-  have hkr := keptRecvAtomicE_cost_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (50000 * q) (Γ := Γ5) (pGet (scKept (rsySC .v5)) (rsyQ .v5)) (rsyC .v5)
-  dsimp only [semResyncAtomicC, rsySC, rsyQ, rsyW, rsyCi?, rsyPk, rsyPq', rsyC, rsyR, scUpdateKeptRecv, scBase, scKept, scSent, scSnaps, scMk, pGet, pSet, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5] at hoa hkr ⊢
-  generalize onAcceptPureAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q qep (Γ := Γ4) _ = c_oa at hoa ⊢
-  generalize keptRecvAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (50000 * q) (Γ := Γ5) _ _ = e_kr at hkr ⊢
-  dsimp only [Comp.cost, cost_eLet, Expr.cost, fig8SmIface] at hoa hkr ⊢; omega
+  rdsl_ub! using [onAcceptPureAtomicC_cost, keptRecvAtomicE_cost_tight]
 
 private theorem semResyncAtomicC_descBits_le (idA idB : IdentityKey) (q qep : ℕ) {Γ : List (Ty ASig)}
     (inpE : Expr AOps Γ (resyncInpT ℓ Pt)) :
@@ -1200,18 +953,8 @@ private theorem semResyncAtomicC_descBits_le (idA idB : IdentityKey) (q qep : �
       (semResyncAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
         idA idB q qep (50000 * q) inpE) ≤
       atomicExprDescBits ADesc inpE + 51150 + 42 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
-  let pmT := Ty.prod (lpubT (ℓ := ℓ) (Pt := Pt)) PlainT
-  let Γ4 := Ty.prod .nat (.prod .nat (.opt pmT)) :: smRrFullT ℓ Pt :: .opt (smRrFullT ℓ Pt) :: kDecOutT ℓ Pt :: resyncInpT ℓ Pt :: Γ
-  let Γ5 := Ty.prod (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))) (simBaseT ℓ Pt) :: Γ4
-  have hbL := bits_L_le_budget q qep; have hbQ := bits_qep1_le_budget q qep; have hbT := bits_T_le_budget q qep
-  have hoa := onAcceptPureAtomicC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q qep (Γ := Γ4)
-    (.pair (scBase (rsySC .v4)) (.pair (rsyQ .v4) (.pair (rsyW .v4) (.pair (.bool true) (.pair (.fst .v3) (.pair (.fst (.snd .v3)) (.pair (.snd (.snd (.snd .v3))) (.pair (rsyCi? .v4) (.pair (rsyPk .v4) (rsyPq' .v4))))))))))
-  have hkr := keptRecvAtomicE_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (50000 * q) (Γ := Γ5) (pGet (scKept (rsySC .v5)) (rsyQ .v5)) (rsyC .v5)
-  dsimp only [semResyncAtomicC, rsySC, rsyQ, rsyW, rsyCi?, rsyPk, rsyPq', rsyC, rsyR, scUpdateKeptRecv, scBase, scKept, scSent, scSnaps, scMk, pGet, pSet, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5] at hoa hkr ⊢
-  generalize onAcceptPureAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q qep (Γ := Γ4) _ = c_oa at hoa ⊢
-  generalize keptRecvAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB (50000 * q) (Γ := Γ5) _ _ = e_kr at hkr ⊢
-  simp only [descBits_eLet, recvResultT, smRrFullT, smRrT, lpubT, PlainT, PB, varIdx, atomicCompDescBits, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd, rb_c0, rb_c1, rb_c2, rb_c3, rb_c4, rb_c5] at hoa hkr ⊢
-  omega
+  have _ := bits_L_le_budget q qep; have _ := bits_qep1_le_budget q qep; have _ := bits_T_le_budget q qep
+  rdsl_ub! using [onAcceptPureAtomicC_descBits_le, keptRecvAtomicE_descBits_tight]
 
 private theorem semFwdHookAtomicC_descBits_tight (idA idB : IdentityKey) (q qep : ℕ) {Γ : List (Ty ASig)}
     (inpE : Expr AOps Γ (fwdHookInpT ℓ Pt)) (hℓ : ℓ < 10 ^ 6) :
@@ -1219,23 +962,14 @@ private theorem semFwdHookAtomicC_descBits_tight (idA idB : IdentityKey) (q qep 
       (semFwdHookAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
         idA idB q qep (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) inpE) ≤
       atomicExprDescBits ADesc inpE + 211400 + 186 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
-  let ctT := fig8CtT (ℓ := ℓ) (Pt := Pt)
-  let Γ0 := fwdHookInpT ℓ Pt :: Γ; let Γ1 := ctT :: Γ0
-  let Γ2 := Ty.opt (.opt (kDecOutT ℓ Pt)) :: Γ1; let Γ3 := Ty.opt (kDecOutT ℓ Pt) :: Γ2
-  have hfa0 := semFwdAnswerAtomicC_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (Γ := Γ0) (fwhToAnsInp .v0) hℓ
-  have hfa1 := semFwdAnswerAtomicC_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (Γ := Γ1) (fwhToAnsInp .v1) hℓ
-  have heq := eqFig8CAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) .v0 (fwhC' .v1)
-  have hsi := mSafeInjE_descBits_le (O' := AOps) ADesc (Γ := Γ1) (ssMir (scBase (fwhSC .v1)))
-  have hev := evalCKSAtomicC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (Γ := Γ1) (.pair (fwhSC .v1) (.pair (fwhQ .v1) (.pair (fwhW .v1) (.pair .v0 (fwhC' .v1)))))
-  have hrs := semResyncAtomicC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (Γ := Γ3) (.pair (fwhSC .v3) (.pair (fwhQ .v3) (.pair (fwhW .v3) (.pair (fwhCi? .v3) (.pair (fwhPk .v3) (.pair (fwhPq' .v3) (.pair .v2 .v0)))))))
-  dsimp only [semFwdHookAtomicC, fwhToAnsInp, fwhSC, fwhQ, fwhW, fwhIsDel, fwhCi?, fwhPk, fwhPq', fwhHonest, fwhC', scBase, ssMir, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hfa0 hfa1 heq hsi hev hrs ⊢
-  generalize semFwdAnswerAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (50000 * q) (Γ := Γ0) _ = c_fa0 at hfa0 ⊢
-  generalize semFwdAnswerAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (50000 * q) (Γ := Γ1) _ = c_fa1 at hfa1 ⊢
-  generalize eqCtE _ _ = e_eq at heq ⊢
-  generalize mSafeInjE (O' := AOps) (Γ := Γ1) _ = e_si at hsi ⊢
-  generalize evalCKSAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (Γ := Γ1) _ = c_ev at hev ⊢
-  generalize semResyncAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (50000 * q) (Γ := Γ3) _ = c_rs at hrs ⊢
-  simp only [recvResultT, smRrT, PlainT, PB, varIdx, atomicCompDescBits, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd, rb_c0, rb_c1, rb_c2, rb_c3] at hfa0 hfa1 heq hsi hev hrs ⊢; omega
+  have hev : ∀ {Δ} (e : Expr AOps Δ (evalCKInpT ℓ Pt)),
+      atomicCompDescBits ADesc (fun _ => 8) (fun _ => 8)
+        (evalCKSAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+          idA idB q (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) e) ≤
+        atomicExprDescBits ADesc e + 47050 + 52 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) :=
+    fun e => evalCKSAtomicC_descBits_le idA idB q qep e
+  rdsl_ub! using [semFwdAnswerAtomicC_descBits_tight, eqFig8CAtomicE_descBits_le,
+    mSafeInjE_descBits_le, hev, semResyncAtomicC_descBits_le]
 
 theorem semFwdHookAtomicC_queries (idA idB : IdentityKey) (q qep : ℕ)
     {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -1261,23 +995,8 @@ theorem semFwdHookAtomicC_cost (idA idB : IdentityKey) (q qep : ℕ)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
       idA idB q qep (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) inpE).cost ≤
       inpE.cost + 12000000 + 7000000 * q + 64 * bits (qep + 1) := by
-  let ctT := fig8CtT (ℓ := ℓ) (Pt := Pt)
-  let Γ0 := fwdHookInpT ℓ Pt :: Γ; let Γ1 := ctT :: Γ0
-  let Γ2 := Ty.opt (.opt (kDecOutT ℓ Pt)) :: Γ1; let Γ3 := Ty.opt (kDecOutT ℓ Pt) :: Γ2
-  have hfa0 := semFwdAnswerAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (Γ := Γ0) (fwhToAnsInp .v0) hℓ
-  have hfa1 := semFwdAnswerAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (Γ := Γ1) (fwhToAnsInp .v1) hℓ
-  have heq := eqFig8CAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) .v0 (fwhC' .v1)
-  have hsi := cost_mSafeInjE (O' := AOps) (Γ := Γ1) (ssMir (scBase (fwhSC .v1)))
-  have hev := evalCKSAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q hℓ (Γ := Γ1) (.pair (fwhSC .v1) (.pair (fwhQ .v1) (.pair (fwhW .v1) (.pair .v0 (fwhC' .v1)))))
-  have hrs := semResyncAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep hℓ (Γ := Γ3) (.pair (fwhSC .v3) (.pair (fwhQ .v3) (.pair (fwhW .v3) (.pair (fwhCi? .v3) (.pair (fwhPk .v3) (.pair (fwhPq' .v3) (.pair .v2 .v0)))))))
-  dsimp only [semFwdHookAtomicC, fwhToAnsInp, fwhSC, fwhQ, fwhW, fwhIsDel, fwhCi?, fwhPk, fwhPq', fwhHonest, fwhC', scBase, ssMir, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hfa0 hfa1 heq hsi hev hrs ⊢
-  generalize semFwdAnswerAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (50000 * q) (Γ := Γ0) _ = c_fa0 at hfa0 ⊢
-  generalize semFwdAnswerAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (50000 * q) (Γ := Γ1) _ = c_fa1 at hfa1 ⊢
-  generalize eqCtE _ _ = e_eq at heq ⊢
-  generalize mSafeInjE (O' := AOps) (Γ := Γ1) _ = e_si at hsi ⊢
-  generalize evalCKSAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (Γ := Γ1) _ = c_ev at hev ⊢
-  generalize semResyncAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (50000 * q) (Γ := Γ3) _ = c_rs at hrs ⊢
-  dsimp only [Comp.cost, Expr.cost] at hfa0 hfa1 heq hsi hev hrs ⊢; omega
+  rdsl_ub! using [semFwdAnswerAtomicC_cost, eqFig8CAtomicE_cost, cost_mSafeInjE,
+    evalCKSAtomicC_cost, semResyncAtomicC_cost]
 
 theorem semFwdHookAtomicC_descBits_le (idA idB : IdentityKey) (q qep : ℕ)
     {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -1298,23 +1017,8 @@ private theorem recvSameBranchAtomicC_descBits_tight (idA idB : IdentityKey) (q 
       (recvSameBranchAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
         idA idB q qep (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) inpE) ≤
       atomicExprDescBits ADesc inpE + 220400 + 186 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
-  let ctT := fig8CtT (ℓ := ℓ) (Pt := Pt)
-  let Γ0 := recvSameInpT ℓ Pt :: Γ
-  let Γmk := ctT :: .prod (.opt ctT) ctT :: Γ0
-  let gE := getChainDE (pGet (ssChains (scBase (rsmSC (.v0 : Expr AOps Γ0 _)))) (rsmQ .v0)) (rsmCi .v0)
-  let p0 := rsmParsed (.v0 : Expr AOps Γ0 _)
-  have hg := getChainDE_descBits_le (O' := AOps) ADesc (Γ := Γ0) (pGet (ssChains (scBase (rsmSC .v0))) (rsmQ .v0)) (rsmCi .v0)
-  have hgr := ghostRejectsE_descBits_le (O' := AOps) ADesc (Γ := Γ0) gE (poI p0)
-  have hlct := lctSaltEqOfLctAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γmk) .v0 (.snd (.snd .v1))
-  have hfh := semFwdHookAtomicC_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (Γ := Γ0)
-    (.pair (rsmSC .v0) (.pair (rsmQ .v0) (.pair (rsmW .v0) (.pair (rsmIsDel .v0) (.pair (.some (rsmCi .v0)) (.pair (poPk p0) (.pair (poPq' p0) (.pair (rsmHonest .v0) (mkCE (rsmHonest .v0) (.fst (.snd gE)) (poT? p0) (poLct p0)))))))))) hℓ
-  dsimp only [recvSameBranchAtomicC, gE, p0, mkCE, rsmSC, rsmQ, rsmW, rsmIsDel, rsmParsed, rsmHonest, rsmCi, poPq', poI, poPk, poT?, poLct, scBase, ssChains, pGet, Expr.v0, Expr.v1] at hg hgr hlct hfh ⊢
-  generalize semFwdHookAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (Γ := Γ0) _ = c_fh at hfh ⊢
-  generalize lctSaltEqOfLctAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γmk) _ _ = e_lct at hlct hfh
-  generalize ghostRejectsE (O' := AOps) (Γ := Γ0) _ _ = e_gr at hgr ⊢
-  generalize getChainDE (O' := AOps) (Γ := Γ0) _ _ = e_gc at hg hgr hfh
-  simp only [descBits_eLet, recvResultT, smRrT, PlainT, PB, varIdx, atomicCompDescBits, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd, rb_c0, rb_c1] at hg hgr hlct hfh ⊢
-  omega
+  rdsl_ub! using [getChainDE_descBits_le, ghostRejectsE_descBits_le,
+    lctSaltEqOfLctAtomicE_descBits_le, semFwdHookAtomicC_descBits_tight]
 
 theorem recvSameBranchAtomicC_queries (idA idB : IdentityKey) (q qep : ℕ)
     {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -1340,22 +1044,8 @@ theorem recvSameBranchAtomicC_cost (idA idB : IdentityKey) (q qep : ℕ)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
       idA idB q qep (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) inpE).cost ≤
       inpE.cost + 13000000 + 7000000 * q + 64 * bits (qep + 1) := by
-  let ctT := fig8CtT (ℓ := ℓ) (Pt := Pt)
-  let Γ0 := recvSameInpT ℓ Pt :: Γ
-  let Γmk := ctT :: .prod (.opt ctT) ctT :: Γ0
-  let gE := getChainDE (pGet (ssChains (scBase (rsmSC (.v0 : Expr AOps Γ0 _)))) (rsmQ .v0)) (rsmCi .v0)
-  let p0 := rsmParsed (.v0 : Expr AOps Γ0 _)
-  have hg := cost_getChainDE (O' := AOps) (Γ := Γ0) (pGet (ssChains (scBase (rsmSC .v0))) (rsmQ .v0)) (rsmCi .v0)
-  have hgr := cost_ghostRejectsE (O' := AOps) (Γ := Γ0) gE (poI p0)
-  have hlct := lctSaltEqOfLctAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γmk) .v0 (.snd (.snd .v1))
-  have hfh := semFwdHookAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (Γ := Γ0)
-    (.pair (rsmSC .v0) (.pair (rsmQ .v0) (.pair (rsmW .v0) (.pair (rsmIsDel .v0) (.pair (.some (rsmCi .v0)) (.pair (poPk p0) (.pair (poPq' p0) (.pair (rsmHonest .v0) (mkCE (rsmHonest .v0) (.fst (.snd gE)) (poT? p0) (poLct p0)))))))))) hℓ
-  dsimp only [recvSameBranchAtomicC, gE, p0, mkCE, rsmSC, rsmQ, rsmW, rsmIsDel, rsmParsed, rsmHonest, rsmCi, poPq', poI, poPk, poT?, poLct, scBase, ssChains, pGet, Expr.v0, Expr.v1] at hg hgr hlct hfh ⊢
-  generalize semFwdHookAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (Γ := Γ0) _ = c_fh at hfh ⊢
-  generalize lctSaltEqOfLctAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γmk) _ _ = e_lct at hlct hfh
-  generalize ghostRejectsE (O' := AOps) (Γ := Γ0) _ _ = e_gr at hgr ⊢
-  generalize getChainDE (O' := AOps) (Γ := Γ0) _ _ = e_gc at hg hgr hfh
-  dsimp only [Comp.cost, cost_eLet, Expr.cost] at hg hgr hlct hfh ⊢; omega
+  rdsl_ub! using [cost_getChainDE, cost_ghostRejectsE, lctSaltEqOfLctAtomicE_cost,
+    semFwdHookAtomicC_cost]
 
 theorem recvSameBranchAtomicC_descBits_le (idA idB : IdentityKey) (q qep : ℕ)
     {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -1392,38 +1082,6 @@ theorem recvHookOfNewAtomicC_queries (idA idB : IdentityKey) (q qep : ℕ)
   generalize recvSameBranchAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (Γ := Γ4) _ = c_same at hsame ⊢
   simp only [Comp.queries, parseRecvAtomicC_queries] at hq_new hsame ⊢; omega
 
-omit [SampleableType Pt] in private theorem honestFindE_cost (L : ℕ) {Γ : List (Ty ASig)}
-    (sCE : Expr AOps Γ (simFullT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32)) :
-    (honestFindE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) L sCE qBE wE).cost ≤
-      sCE.cost + qBE.cost + wE.cost + 105 * L + 30 := by
-  let Γ1 := Ty.prod (simFullT ℓ Pt) (.prod .bool (B 32)) :: Γ
-  let Γ2 := Ty.prod (B 32) (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ1
-  let bodyE : Expr AOps Γ2 .bool := .and (sOpPure (.bytesEq 32 32) (.pair (.fst .v0) (.snd (.snd .v1))))
-    (boolEq (senderOfE (.fst (.fst (.snd .v0)))) (otherE (.fst (.snd .v1))))
-  have hbody : bodyE.cost ≤ 100 := by
-    dsimp only [bodyE, boolEq, senderOfE, otherE, cost_sOpPure, AtomicPureOp.cost, Expr.cost, Expr.v0, Expr.v1]
-    simp only [PNat.val_ofNat, rb_c1, rb_c2]; omega
-  change (eLet (.pair sCE (.pair qBE wE)) (eMapOpt (.findB L (ssHonest (scBase (.fst .v0))) bodyE) (.snd .v0))).cost ≤ _
-  generalize bodyE = eb at hbody ⊢
-  have hmul : L * eb.cost ≤ 100 * L := by
-    calc L * eb.cost ≤ L * 100 := Nat.mul_le_mul_left L hbody
-      _ = 100 * L := Nat.mul_comm _ _
-  simp only [cost_eLet, cost_eMapOpt, scBase, ssHonest, Expr.cost, Expr.v0, Nat.mul_add]; omega
-
-omit [SampleableType Pt] in private theorem recvRefuseE_cost (L : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
-    (sCE : Expr AOps Γ (simFullT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32)) (isDelE : Expr AOps Γ .bool) :
-    (recvRefuseE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) L sCE qBE wE isDelE).cost ≤
-      sCE.cost + qBE.cost + wE.cost + isDelE.cost + 500 * L + 35000 := by
-  let Γ0 := Ty.prod (simFullT ℓ Pt) (.prod .bool (.prod (B 32) .bool)) :: Γ
-  have hit := cost_mInTransitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ0) L (ssMir (scBase (.fst .v0))) (otherE (.fst (.snd .v0))) (.fst (.snd (.snd .v0)))
-  have hsi := cost_mSafeInjE (O' := AOps) (Γ := Γ0) (ssMir (scBase (.fst .v0)))
-  have hinj := injOKAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ0) (.fst (.snd (.snd .v0)))
-  dsimp only [recvRefuseE, orE, isSomeE, otherE, scBase, ssMir, ssStopped, Expr.v0] at hit hsi hinj ⊢
-  generalize mInTransitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ0) L _ _ _ = e_it at hit ⊢
-  generalize mSafeInjE (O' := AOps) (Γ := Γ0) _ = e_si at hsi ⊢
-  generalize injOKAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ0) _ = e_inj at hinj ⊢
-  dsimp only [cost_eLet, Expr.cost] at hit hsi hinj ⊢; omega
-
 theorem recvHookOfNewAtomicC_cost (idA idB : IdentityKey) (q qep : ℕ)
     {Γ : List (Ty (atomicSig ℓ Pt))}
     (sCE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (simFullT ℓ Pt))
@@ -1440,26 +1098,8 @@ theorem recvHookOfNewAtomicC_cost (idA idB : IdentityKey) (q qep : ℕ)
       sCE qBE wE isDelE newBranchC).cost ≤
       sCE.cost + qBE.cost + wE.cost + isDelE.cost +
         146000000 + 7100000 * q + 64 * bits (qep + 1) + newBranchC.cost := by
-  let inpT := Ty.prod (simFullT ℓ Pt) (.prod .bool (.prod (B 32) .bool))
-  let Γ0 := inpT :: Γ
-  let Γ2 := parseOutT ℓ Pt :: .opt (parseOutT ℓ Pt) :: Γ0
-  let Γ3 := Ty.opt (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: Γ2
-  let Γ4 := .nat :: Γ3
-  have href := recvRefuseE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q hℓ (Γ := Γ0) (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0))) (.snd (.snd (.snd .v0)))
-  have hpr := parseRecvAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) FIface idA idB (2 ^ 32) (Γ := Γ0) (.fst (.snd .v0)) (pGet (ssPq (scBase (.fst .v0))) (.fst (.snd .v0))) (.fst (.snd (.snd .v0)))
-  have hhf := honestFindE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q (Γ := Γ2) (.fst .v2) (.fst (.snd .v2)) (.fst (.snd (.snd .v2)))
-  have hfci := cost_findChainIdxE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ3) (pGet (ssChains (scBase (.fst .v3))) (.fst (.snd .v3))) (poPk .v1)
-  have hsame := recvSameBranchAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (Γ := Γ4)
-    (.pair (.fst .v4) (.pair (.fst (.snd .v4)) (.pair (.fst (.snd (.snd .v4))) (.pair (.snd (.snd (.snd .v4))) (.pair .v2 (.pair .v1 .v0)))))) hℓ
-  dsimp only [recvHookOfNewAtomicC, poPk, scBase, ssPq, ssChains, pGet, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4] at href hpr hhf hfci hsame ⊢
-  generalize recvSameBranchAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (Γ := Γ4) _ = c_same at hsame ⊢
-  generalize findChainIdxE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ3) _ _ = e_fci at hfci ⊢
-  generalize honestFindE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q (Γ := Γ2) _ _ _ = e_hf at hhf ⊢
-  generalize parseRecvAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) FIface idA idB (2 ^ 32) (Γ := Γ0) _ _ _ = c_pr at hpr ⊢
-  generalize recvRefuseE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q (Γ := Γ0) _ _ _ _ = e_ref at href ⊢
-  dsimp only [Comp.cost, Expr.cost] at href hpr hhf hfci hsame ⊢
-  simp only [rb_c0, rb_c1, rb_c2, rb_232] at href hpr hhf hfci hsame ⊢
-  omega
+  rdsl_ub! using [cost_mInTransitE, cost_mSafeInjE, injOKAtomicE_cost, parseRecvAtomicC_cost,
+    cost_findChainIdxE, recvSameBranchAtomicC_cost, cost_sOpPure]
 
 theorem recvHookOfNewAtomicC_descBits_le (idA idB : IdentityKey) (q qep : ℕ)
     {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -1482,27 +1122,10 @@ theorem recvHookOfNewAtomicC_descBits_le (idA idB : IdentityKey) (q qep : ℕ)
       atomicExprDescBits atomicSessionOpDescBits isDelE +
       320000 + 256 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) +
         atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) newBranchC := by
-  let inpT := Ty.prod (simFullT ℓ Pt) (.prod .bool (.prod (B 32) .bool))
-  let Γ0 := inpT :: Γ; let Γref := inpT :: Γ0
-  let Γ3 := Ty.opt (fig8CtT (ℓ := ℓ) (Pt := Pt)) :: parseOutT ℓ Pt :: .opt (parseOutT ℓ Pt) :: Γ0
-  let Γ4 := .nat :: Γ3
-  have hbL := bits_L_le_budget q qep; have ht_ct := atomicTyDescBits_fig8CtT (ℓ := ℓ) (Pt := Pt)
-  have hit := mInTransitE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q (Γ := Γref) (ssMir (scBase (.fst .v0))) (otherE (.fst (.snd .v0))) (.fst (.snd (.snd .v0)))
-  have hsi := mSafeInjE_descBits_le (O' := AOps) ADesc (Γ := Γref) (ssMir (scBase (.fst .v0)))
-  have hinj := injOKAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γref) (.fst (.snd (.snd .v0)))
-  have hpr := parseRecvAtomicC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) FIface idA idB (2 ^ 32) (fun _ => 8) (fun _ => 8) (Γ := Γ0) (.fst (.snd .v0)) (pGet (ssPq (scBase (.fst .v0))) (.fst (.snd .v0))) (.fst (.snd (.snd .v0)))
-  have hfci := findChainIdxE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ3) (pGet (ssChains (scBase (.fst .v3))) (.fst (.snd .v3))) (poPk .v1)
-  have hsame := recvSameBranchAtomicC_descBits_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (Γ := Γ4)
-    (.pair (.fst .v4) (.pair (.fst (.snd .v4)) (.pair (.fst (.snd (.snd .v4))) (.pair (.snd (.snd (.snd .v4))) (.pair .v2 (.pair .v1 .v0)))))) hℓ
-  dsimp only [recvHookOfNewAtomicC, recvRefuseE, honestFindE, poPk, orE, isSomeE, otherE, boolEq, senderOfE, scBase, ssMir, ssPq, ssHonest, ssChains, ssStopped, pGet, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4] at hit hsi hinj hpr hfci hsame ⊢
-  generalize recvSameBranchAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q qep (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (Γ := Γ4) _ = c_same at hsame ⊢
-  generalize findChainIdxE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ3) _ _ = e_fci at hfci ⊢
-  generalize parseRecvAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) FIface idA idB (2 ^ 32) (Γ := Γ0) _ _ _ = c_pr at hpr ⊢
-  generalize mInTransitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q (Γ := Γref) _ _ _ = e_it at hit ⊢
-  generalize mSafeInjE (O' := AOps) (Γ := Γref) _ = e_si at hsi ⊢
-  generalize injOKAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γref) _ = e_inj at hinj ⊢
-  simp only [descBits_eLet, descBits_eMapOpt, descBits_sOpPure, atomicPureOpDescBits, recvResultT, smRrT, PlainT, PB, _root_.ReductionDsl.B, varIdx, atomicCompDescBits, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, Nat.reduceAdd, rb_c0, rb_c1, rb_c2, rb_c3, rb_c4, rb_c32, rb_p32, rb_232] at hit hsi hinj hpr hfci hsame ⊢
-  omega
+  have _ := bits_L_le_budget q qep
+  rdsl_ub! using [mInTransitE_descBits_le, mSafeInjE_descBits_le, injOKAtomicE_descBits_le,
+    parseRecvAtomicC_descBits_le, findChainIdxE_descBits_le, recvSameBranchAtomicC_descBits_tight,
+    descBits_sOpPure]
 
 end StaticBounds
 

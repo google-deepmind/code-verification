@@ -27,7 +27,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Pure Table & Halving-Loop Bounds (`small_cnt_tab`, `med_cnt_tab`) -/
 
@@ -248,7 +248,7 @@ theorem step_small_2bc_to_334_sharp {onExit : ProcessOutcome → Prop}
       ptsToU8 (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc)) .discarded b0 ∗ F)
     (Entails.trans (sepConj_mono_left _ hro2) (Entails.of_eq (by ac_rfl))) ?_)
   have hrb : rb = { etaRegs rb with x23 := BitVec.ofNat 64 sc } := by
-    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx23, Carbon.SimdRegs.eta_eq rb.simd]
+    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx23, AtomSep.SimdRegs.eta_eq rb.simd]
   dsimp only [etaRegs] at hrb; rw [hrb]; sym_steps 3; rw [small_idx_bv hsc]; sym_steps 4; sym_branch hbr0
   · have hle0 : 4 * (Pure.smallCntTabBytes.getD (3 * sc) 0#8).toNat ≤ rb.x2.toNat := by
       rw [hb0_eq, ← small_lsl2_toNat]; simpa [BitVec.le_def] using hbr0
@@ -256,7 +256,7 @@ theorem step_small_2bc_to_334_sharp {onExit : ProcessOutcome → Prop}
       simp only [Pure.exactSmallCntIdx, hle0, ↓reduceIte]
     refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame)
       (hcont 0 rb1 (by omega) hj0 (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, hx23.symm, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) (by rw [Nat.add_zero, hb0_eq]; subst hrb1; rfl))
+        (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by rw [Nat.add_zero, hb0_eq]; subst hrb1; rfl))
   · have hnle0 : ¬ (4 * (Pure.smallCntTabBytes.getD (3 * sc) 0#8).toNat ≤ rb.x2.toNat) := by
       rw [hb0_eq, ← small_lsl2_toNat]; simpa [BitVec.le_def] using hbr0
     sym_steps 3; sym_branch hbr1
@@ -266,14 +266,14 @@ theorem step_small_2bc_to_334_sharp {onExit : ProcessOutcome → Prop}
         simp only [Pure.exactSmallCntIdx, hnle0, hle1, ↓reduceIte]
       refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame)
         (hcont 1 rb1 (by omega) hj1 (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, hx23.symm, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-          (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) (by rw [hb1_eq]; subst hrb1; rfl))
+          (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by rw [hb1_eq]; subst hrb1; rfl))
     · have hnle1 : ¬ (4 * (Pure.smallCntTabBytes.getD (3 * sc + 1) 0#8).toNat ≤ rb.x2.toNat) := by
         rw [hb1_eq, ← small_lsl2_toNat]; simpa [BitVec.le_def] using hbr1
       have hj2 : 2 = Pure.exactSmallCntIdx sc rb.x2.toNat := by
         simp only [Pure.exactSmallCntIdx, hnle0, hnle1, ↓reduceIte]
       sym_steps 2; refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame)
         (hcont 2 rb1 (by omega) hj2 (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, hx23.symm, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-          (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) (by rw [hb2_eq]; subst hrb1; rfl))
+          (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by rw [hb2_eq]; subst hrb1; rfl))
 
 /-- Steps `alloc_slot+0x2bc .. 0x2f0` (`small_cnt_tab` lookup for `sc ≤ 8`) to `0x334`. -/
 theorem step_small_2bc_to_334 {onExit : ProcessOutcome → Prop}
@@ -307,11 +307,11 @@ private theorem step_med_loop1_30c {onExit : ProcessOutcome → Prop} {ctx F : S
   | zero =>
     intro c rb hlo _ hx20 hcont hpow; obtain rfl : c = 1 := by omega
     have hrb : rb = { etaRegs rb with x20 := 1#64 } := by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx20, Carbon.SimdRegs.eta_eq rb.simd]
+      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx20, AtomSep.SimdRegs.eta_eq rb.simd]
     dsimp only [etaRegs] at hrb; rw [hrb]; sym_steps 1
     refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame) (hcont rb1
       (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; simp [medHalve1Nat]))
+        (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; simp [medHalve1Nat]))
   | succ n ih =>
     intro c rb hlo hhi hx20 hcont hpow
     have hbit0 : ((BitVec.ofNat 64 c).getLsbD 0 == true) = (c % 2 == 1) :=
@@ -319,11 +319,11 @@ private theorem step_med_loop1_30c {onExit : ProcessOutcome → Prop} {ctx F : S
     obtain ⟨hlsl2, hasr1⟩ := med_loop1_bv hhi
     have hbeq : instBEqBitfieldOp.beq BitfieldOp.UBFM BitfieldOp.UBFM = true := rfl
     have hrb : rb = { etaRegs rb with x20 := BitVec.ofNat 64 c } := by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx20, Carbon.SimdRegs.eta_eq rb.simd]
+      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx20, AtomSep.SimdRegs.eta_eq rb.simd]
     dsimp only [etaRegs] at hrb; rw [hrb]; sym_branch hodd
     · refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame) (hcont rb1
         (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-          (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; simp [medHalve1Nat, hodd]))
+          (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; simp [medHalve1Nat, hodd]))
     · have heven : c % 2 = 0 := by
         have : c % 2 ≠ 1 := fun h => by rw [beq_iff_eq.mpr h] at hodd; cases hodd
         omega
@@ -337,7 +337,7 @@ private theorem step_med_loop1_30c {onExit : ProcessOutcome → Prop} {ctx F : S
         refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame)
           (ih (c / 2) rb1 (by omega) (by omega) (by subst hrb1; exact hasr1) (fun rb' hp hx20' => hcont rb'
             (CntRegsPres.trans (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-              (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) hp)
+              (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hp)
             (by subst hrb1; dsimp only at hx20'; rw [hx20']; simp [medHalve1Nat, hodd, hlt_nat]))
             (by have := Nat.pow_succ (2 : Nat) n; omega))
       · have hge_nat : ¬ (rb.x2.toNat < 4 * c) := by
@@ -345,7 +345,7 @@ private theorem step_med_loop1_30c {onExit : ProcessOutcome → Prop} {ctx F : S
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 4 * c < 2 ^ 64)] at this; omega
         refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame) (hcont rb1
           (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; simp [medHalve1Nat, hodd, hge_nat]))
+            (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; simp [medHalve1Nat, hodd, hge_nat]))
 
 private theorem med_loop2_smull_bv {sc c : Nat} (hsc : sc < 48) (hc : c ≤ 32) :
     (BitVec.truncate 32 (BitVec.ofNat 64 (Pure.sizeClassStride sc))).signExtend 64 *
@@ -370,21 +370,21 @@ private theorem step_med_loop2_328 {onExit : ProcessOutcome → Prop} {ctx F : S
   | zero =>
     intro c rb hlo _ hx1 hx20 hx27 hcont hpow; obtain rfl : c = 1 := by omega
     have hrb : rb = { etaRegs rb with x1 := 0xfffff#64, x20 := 1#64, x27 := BitVec.ofNat 64 (Pure.sizeClassStride sc) } := by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx20, hx27, Carbon.SimdRegs.eta_eq rb.simd]
+      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx20, hx27, AtomSep.SimdRegs.eta_eq rb.simd]
     dsimp only [etaRegs] at hrb; rw [hrb]; sym_steps 1; rw [med_loop2_smull_bv hsc (c := 1) (by omega)]; sym_steps 1
     sym_branch hhi_cmp
     · exfalso; have := BitVec.lt_def.mp (by simpa [BitVec.ult] using hhi_cmp : 0xfffff#64 < BitVec.ofNat 64 (1 * Pure.sizeClassStride sc))
       rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 1 * Pure.sizeClassStride sc < 2 ^ 64)] at this; omega
     · refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame) (hcont rb1
         (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hx27.symm, rfl, rfl, rfl,
-          (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; simp [medHalve2Nat]))
+          (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; simp [medHalve2Nat]))
   | succ n ih =>
     intro c rb hlo hhi hx1 hx20 hx27 hcont hpow; obtain ⟨_, hasr1⟩ := med_loop1_bv hhi
     have hprod_lt64 : c * Pure.sizeClassStride sc < 2 ^ 64 := by
       have := Nat.mul_le_mul hhi hstr_max; have : 32 * 131056 < 2 ^ 64 := by decide
       omega
     have hrb : rb = { etaRegs rb with x1 := 0xfffff#64, x20 := BitVec.ofNat 64 c, x27 := BitVec.ofNat 64 (Pure.sizeClassStride sc) } := by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx20, hx27, Carbon.SimdRegs.eta_eq rb.simd]
+      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx20, hx27, AtomSep.SimdRegs.eta_eq rb.simd]
     dsimp only [etaRegs] at hrb; rw [hrb]; sym_steps 1; rw [med_loop2_smull_bv hsc hhi]; sym_steps 1; sym_branch hhi_cmp
     · have hgt : 0xfffff < c * Pure.sizeClassStride sc := by
         have := BitVec.lt_def.mp (by simpa [BitVec.ult] using hhi_cmp : 0xfffff#64 < BitVec.ofNat 64 (c * Pure.sizeClassStride sc))
@@ -397,7 +397,7 @@ private theorem step_med_loop2_328 {onExit : ProcessOutcome → Prop} {ctx F : S
       refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame)
         (ih (c / 2) rb1 (by omega) (by omega) (by subst hrb1; rfl) (by subst hrb1; exact hasr1) (by subst hrb1; rfl)
           (fun rb' hp hx20' => hcont rb' (CntRegsPres.trans (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            hx27.symm, rfl, rfl, rfl, (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) hp)
+            hx27.symm, rfl, rfl, rfl, (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hp)
             (by subst hrb1; rw [hx20']; simp [medHalve2Nat, hgt])) (by have := Nat.pow_succ (2 : Nat) n; omega))
     · have hle : ¬ (0xfffff < c * Pure.sizeClassStride sc) := fun hgt => by
         have h1 : 0xfffff#64 < BitVec.ofNat 64 (c * Pure.sizeClassStride sc) := by
@@ -407,7 +407,7 @@ private theorem step_med_loop2_328 {onExit : ProcessOutcome → Prop} {ctx F : S
         rw [decide_eq_true h1] at hhi_cmp; cases hhi_cmp
       refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame) (hcont rb1
         (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hx27.symm, rfl, rfl, rfl,
-          (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; unfold medHalve2Nat; simp [hle]))
+          (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; unfold medHalve2Nat; simp [hle]))
 
 private theorem medCntElem_bound {pl : LinkPlacement} {idx : Nat} (hidx : idx < 4)
     (hbnd : (pl.atomAddr med_cnt_tabAtom.id).toNat + med_cnt_tabAtom.size ≤ 2 ^ 48) :
@@ -466,7 +466,7 @@ theorem step_med_2f4_to_334_sharp {onExit : ProcessOutcome → Prop}
       ptsToU8 (pl.atomAddr med_cnt_tabAtomId + BitVec.ofNat 64 (sc % 4)) .discarded bMed ∗ F)
     (Entails.trans (sepConj_mono_left _ hro_b) (Entails.of_eq (by ac_rfl))) ?_)
   have hrb : rb = { etaRegs rb with x21 := BitVec.ofNat 64 sc, x27 := BitVec.ofNat 64 (Pure.sizeClassStride sc) } := by
-    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx21, hx27, Carbon.SimdRegs.eta_eq rb.simd]
+    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx21, hx27, AtomSep.SimdRegs.eta_eq rb.simd]
   dsimp only [etaRegs] at hrb; rw [hrb]; sym_steps 3; rw [sc_mod4_and_bv hsc]
   have hpts_sxtw : ptsToU8 (pl.atomAddr med_cnt_tabAtomId + BitVec.ofNat 64 (sc % 4)) .discarded bMed =
       ptsToU8 (pl.atomAddr med_cnt_tabAtomId +
@@ -485,19 +485,19 @@ theorem step_med_2f4_to_334_sharp {onExit : ProcessOutcome → Prop}
   refine cnt_reaches_with_regs fun rb0_m hrb0_m => ?_
   have hp0 : CntRegsPres rb rb0_m := by
     subst hrb0_m; exact ⟨rfl, rfl, rfl, rfl, hx21.symm, rfl, rfl, rfl, rfl, rfl, hx27.symm, rfl, rfl, rfl,
-      (Carbon.SimdRegs.eta_eq rb.simd).symm⟩
+      (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩
   refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb0_m ∗ F) (by sep_frame)
     (step_med_loop1_30c hcode 5 c0 rb0_m hc0_lo hc0_hi (by subst hrb0_m; exact hbMed_zext)
       (fun rb1 hp1 hx20_1 => ?_) (by dsimp [c0]; omega))
   have hp01 := CntRegsPres.trans hp0 hp1
   rw [hp0.x2_eq] at hx20_1
   have hrb1 : rb1 = { etaRegs rb1 with x20 := BitVec.ofNat 64 c1, x27 := BitVec.ofNat 64 (Pure.sizeClassStride sc) } := by
-    dsimp only [etaRegs, c1]; conv => lhs; rw [MachineRegs.eta_eq rb1, hx20_1, hp01.x27_eq, hx27, Carbon.SimdRegs.eta_eq rb1.simd]
+    dsimp only [etaRegs, c1]; conv => lhs; rw [MachineRegs.eta_eq rb1, hx20_1, hp01.x27_eq, hx27, AtomSep.SimdRegs.eta_eq rb1.simd]
   dsimp only [etaRegs] at hrb1; rw [hrb1]; sym_steps 2
   refine cnt_reaches_with_regs fun rb1_m hrb1_m => ?_
   have hp1_mid : CntRegsPres rb1 rb1_m := by
     subst hrb1_m; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, (hp01.x27_eq.trans hx27).symm, rfl, rfl, rfl,
-      (Carbon.SimdRegs.eta_eq rb1.simd).symm⟩
+      (AtomSep.SimdRegs.eta_eq rb1.simd).symm⟩
   refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb1_m ∗ F) (by sep_frame)
     (step_med_loop2_328 hcode hsc 5 c1 rb1_m hc1_props.1 hc1_hi
       (by subst hrb1_m; rfl) (by subst hrb1_m; rfl) (by subst hrb1_m; rfl) (fun rb2 hp2 hx20_2 => ?_) (by omega))
@@ -573,7 +573,7 @@ private theorem step_cnt_344 {onExit : ProcessOutcome → Prop}
   have hubfm : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
   have hprod_lt : cnt * Pure.sizeClassStride sc + 16 < 2 ^ 64 := by omega
   have hrb : rb = { etaRegs rb with x1 := 2048#64, x20 := BitVec.ofNat 64 cnt, x24 := BitVec.ofNat 64 (Pure.sizeClassStride sc), x28 := BitVec.ofNat 64 cnt } := by
-    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx20, hx24, hx28, Carbon.SimdRegs.eta_eq rb.simd]
+    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx20, hx24, hx28, AtomSep.SimdRegs.eta_eq rb.simd]
   dsimp only [etaRegs] at hrb; rw [hrb]
   sym_steps 1; rw [hmul]; sym_steps 1; rw [hadd16]; sym_steps 1; sym_branch hls
   · have hfit : cnt * Pure.sizeClassStride sc + 16 ≤ 2048 := by
@@ -587,7 +587,7 @@ private theorem step_cnt_344 {onExit : ProcessOutcome → Prop}
         dsimp only at hf; have := Nat.mul_le_mul_left cnt (hf (by omega)); omega
     refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame)
       (hcont_664 rb1 (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hx24.symm, rfl, rfl, rfl, hx28.symm, rfl, rfl,
-        (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) hcnt31 hfit (by subst hrb1; rfl) (by subst hrb1; rfl))
+        (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hcnt31 hfit (by subst hrb1; rfl) (by subst hrb1; rfl))
   · have hgt : 2048 < cnt * Pure.sizeClassStride sc + 16 := by
       have := BitVec.lt_def.mp (by simpa [BitVec.ult] using hls : 2048#64 < BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc + 16))
       rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hprod_lt] at this
@@ -597,7 +597,7 @@ private theorem step_cnt_344 {onExit : ProcessOutcome → Prop}
     sym_steps 2
     refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame)
       (hcont_35c rb1 (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hx24.symm, rfl, rfl, rfl, hx28.symm, rfl, rfl,
-        (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) hsc7 hgt (by subst hrb1; rfl)
+        (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hsc7 hgt (by subst hrb1; rfl)
         (by subst hrb1; exact hlsl4) (by subst hrb1; rfl))
 
 /-- Sharp variant of `step_join_334` exposing exact `cnt'` (`cnt = 1` bump at `0x3b0`) and
@@ -625,7 +625,7 @@ theorem step_join_334_sharp {onExit : ProcessOutcome → Prop} {ctx F : SepProp}
     Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x334#64) (ctx ∗ regsOwn rb ∗ F) post := by
   obtain ⟨_, _, hsxtw, _⟩ := cnt_344_bv hsc hcnt32
   have hrb : rb = { etaRegs rb with x4 := 4096#64, x20 := BitVec.ofNat 64 cnt, x24 := BitVec.ofNat 64 (Pure.sizeClassStride sc) } := by
-    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx4, hx20, hx24, Carbon.SimdRegs.eta_eq rb.simd]
+    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx4, hx20, hx24, AtomSep.SimdRegs.eta_eq rb.simd]
   dsimp only [etaRegs] at hrb; rw [hrb]; sym_steps 1; rw [hsxtw]; sym_steps 2; sym_branch heq1
   · have hc1 : cnt = 1 := (by decide : ∀ k : Fin 33,
       (BitVec.truncate 32 (BitVec.ofNat 64 k.val) == 1#32) = true → k.val = 1) ⟨cnt, by omega⟩ (by simpa using heq1)
@@ -650,7 +650,7 @@ theorem step_join_334_sharp {onExit : ProcessOutcome → Prop} {ctx F : SepProp}
       sym_steps 3
       refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame) (hcont_35c 1 rb1
         (by subst hrb1; exact ⟨rfl, rfl, hx4.symm, rfl, rfl, rfl, rfl, hx24.symm, rfl, rfl, rfl, rfl, rfl, rfl,
-          (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) hcnt'_eq
+          (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hcnt'_eq
         (by omega) (by omega) (by omega) hprod (fun _ => hsc27) (by omega)
         (by subst hrb1; simp [Nat.one_mul]) (by subst hrb1; rfl) (by subst hrb1; rfl))
     · have hle1 : Pure.sizeClassStride sc + 16 ≤ 2048 := by
@@ -664,10 +664,10 @@ theorem step_join_334_sharp {onExit : ProcessOutcome → Prop} {ctx F : SepProp}
           (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl)
           (fun rb' hp hc31 hfit hx0' hx20' => hcont_664 2 rb' (CntRegsPres.trans
             (by subst hrb1; exact ⟨rfl, rfl, hx4.symm, rfl, rfl, rfl, rfl, hx24.symm, rfl, rfl, rfl, rfl, rfl, rfl,
-              (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) hp) hcnt'_eq (by omega) hc31 hfit hx0' hx20')
+              (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hp) hcnt'_eq (by omega) hc31 hfit hx0' hx20')
           (fun rb' hp hsc7 hgt hx0' hx6' hx20' => hcont_35c 2 rb' (CntRegsPres.trans
             (by subst hrb1; exact ⟨rfl, rfl, hx4.symm, rfl, rfl, rfl, rfl, hx24.symm, rfl, rfl, rfl, rfl, rfl, rfl,
-              (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) hp) hcnt'_eq hsc7 (by omega) (by omega) (by omega)
+              (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hp) hcnt'_eq hsc7 (by omega) (by omega) (by omega)
             (fun _ => by omega) hgt hx0' hx6' hx20'))
   · have hcnt2 : 2 ≤ cnt := Classical.byContradiction fun hlt2 => by obtain rfl : cnt = 1 := by omega
                                                                      simp at heq1
@@ -679,10 +679,10 @@ theorem step_join_334_sharp {onExit : ProcessOutcome → Prop} {ctx F : SepProp}
         (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl)
         (fun rb' hp hc31 hfit hx0' hx20' => hcont_664 cnt rb' (CntRegsPres.trans
           (by subst hrb1; exact ⟨rfl, rfl, hx4.symm, rfl, rfl, rfl, rfl, hx24.symm, rfl, rfl, rfl, rfl, rfl, rfl,
-            (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) hp) hcnt'_eq hcnt2 hc31 hfit hx0' hx20')
+            (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hp) hcnt'_eq hcnt2 hc31 hfit hx0' hx20')
         (fun rb' hp hsc7 hgt hx0' hx6' hx20' => hcont_35c cnt rb' (CntRegsPres.trans
           (by subst hrb1; exact ⟨rfl, rfl, hx4.symm, rfl, rfl, rfl, rfl, hx24.symm, rfl, rfl, rfl, rfl, rfl, rfl,
-            (Carbon.SimdRegs.eta_eq rb.simd).symm⟩) hp) hcnt'_eq hsc7 (by omega) hcnt32 hprod
+            (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hp) hcnt'_eq hsc7 (by omega) hcnt32 hprod
           (fun _ => by omega) hgt hx0' hx6' hx20'))
 
 /-- Steps `alloc_slot+0x334 .. 0x358` + `0x3b0 .. 0x3d0` (`1 ≤ cnt ≤ 32`) to `0x664` or `0x35c`. -/

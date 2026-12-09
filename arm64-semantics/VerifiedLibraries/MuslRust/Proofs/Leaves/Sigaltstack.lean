@@ -33,9 +33,9 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.Reaches
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.Reaches
+open AtomSep.ObjLink
 
 /-- User-space and kernel validity for `musl`'s `sigaltstack(uss, uoss)` (`uss ≠ 0`) on AArch64:
     - `ussBs` is 24 bytes and `sp - 16#64` (`sp` inside `sigaltstack`'s 16-byte frame) is not on
@@ -70,13 +70,7 @@ def sigaltstackQueryNullSpec (sas : SigAltStack) : AbiSpec where
   post := fun _ rb' =>
     ⌜rb'.x0 = 0#64⌝ ∗ sigAltStackOwn sas
 
-@[simp] theorem sigaltstackQueryNullSpec_frameX16 (sas : SigAltStack) :
-    (sigaltstackQueryNullSpec sas).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sigaltstackQueryNullSpec_frameX30 (sas : SigAltStack) :
-    (sigaltstackQueryNullSpec sas).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sigaltstackQueryNullSpec
 
 /-- `sigaltstack(NULL, oss)` (`ss = 0`, `oss ≠ 0`). -/
 def sigaltstackQueryUossSpec (sas : SigAltStack) : AbiSpec where
@@ -88,13 +82,7 @@ def sigaltstackQueryUossSpec (sas : SigAltStack) : AbiSpec where
     ⌜rb'.x0 = 0#64⌝ ∗
       sigAltStackOwn sas ∗ ptsTo rb.x1 .full (sas.toBytes (rb.sp - 16#64))
 
-@[simp] theorem sigaltstackQueryUossSpec_frameX16 (sas : SigAltStack) :
-    (sigaltstackQueryUossSpec sas).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sigaltstackQueryUossSpec_frameX30 (sas : SigAltStack) :
-    (sigaltstackQueryUossSpec sas).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sigaltstackQueryUossSpec
 
 /-- `sigaltstack(ss, NULL)` (`ss ≠ 0`, `oss = 0`). -/
 def sigaltstackSetNullSpec (sas : SigAltStack) (dq : Dfrac) (ussBs : List (BitVec 8)) : AbiSpec where
@@ -107,15 +95,7 @@ def sigaltstackSetNullSpec (sas : SigAltStack) (dq : Dfrac) (ussBs : List (BitVe
     ⌜rb'.x0 = 0#64⌝ ∗
       sigAltStackOwn (evalSigAltStackUpdate ussBs) ∗ ptsTo rb.x0 dq ussBs
 
-@[simp] theorem sigaltstackSetNullSpec_frameX16 (sas : SigAltStack) (dq : Dfrac)
-    (ussBs : List (BitVec 8)) :
-    (sigaltstackSetNullSpec sas dq ussBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sigaltstackSetNullSpec_frameX30 (sas : SigAltStack) (dq : Dfrac)
-    (ussBs : List (BitVec 8)) :
-    (sigaltstackSetNullSpec sas dq ussBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sigaltstackSetNullSpec
 
 /-- `sigaltstack(ss, oss)` (`ss ≠ 0`, `oss ≠ 0`). -/
 def sigaltstackSetUossSpec (sas : SigAltStack) (dq : Dfrac) (ussBs : List (BitVec 8)) : AbiSpec where
@@ -130,15 +110,7 @@ def sigaltstackSetUossSpec (sas : SigAltStack) (dq : Dfrac) (ussBs : List (BitVe
       sigAltStackOwn (evalSigAltStackUpdate ussBs) ∗
       ptsTo rb.x0 dq ussBs ∗ ptsTo rb.x1 .full (sas.toBytes (rb.sp - 16#64))
 
-@[simp] theorem sigaltstackSetUossSpec_frameX16 (sas : SigAltStack) (dq : Dfrac)
-    (ussBs : List (BitVec 8)) :
-    (sigaltstackSetUossSpec sas dq ussBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sigaltstackSetUossSpec_frameX30 (sas : SigAltStack) (dq : Dfrac)
-    (ussBs : List (BitVec 8)) :
-    (sigaltstackSetUossSpec sas dq ussBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sigaltstackSetUossSpec
 
 /-- Contract for `sigaltstack(&{0, SS_DISABLE, pad4, stackSz}, NULL)` where the 4-byte C struct
     padding at `+12..+16` remains `ptsToUninit` on the caller's stack frame (as emitted by
@@ -159,13 +131,7 @@ def sigaltstackDisablePadSpec (sas : SigAltStack) (stackSz : BitVec 64) : AbiSpe
     ptsToUninit (rb.x0 + 12#64) 4 ∗
     ptsTo (rb.x0 + 16#64) .full (leBytes64 stackSz)
 
-@[simp] theorem sigaltstackDisablePadSpec_frameX16 (sas : SigAltStack) (stackSz : BitVec 64) :
-    (sigaltstackDisablePadSpec sas stackSz).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sigaltstackDisablePadSpec_frameX30 (sas : SigAltStack) (stackSz : BitVec 64) :
-    (sigaltstackDisablePadSpec sas stackSz).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sigaltstackDisablePadSpec
 
 private theorem with_sigaltstack_svc {onExit : ProcessOutcome → Prop}
     {Q : SepProp} {pl : LinkPlacement} {post : BitVec 64 → SepProp}
@@ -240,13 +206,13 @@ private theorem getLsbD_of_mask_zero_0 {f : BitVec 32}
   exact hbit
 
 private theorem word32_readSlice_8 {bs : List (BitVec 8)} (hlen : bs.length = 24) :
-    word32OfBytesLE (Carbon.Pure.readSlice bs 8 4) 0 = word32OfBytesLE bs 8 := by
+    word32OfBytesLE (AtomSep.Pure.readSlice bs 8 4) 0 = word32OfBytesLE bs 8 := by
   rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7,
     _ | ⟨b8, _ | ⟨b9, _ | ⟨b10, _ | ⟨b11, rest⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> try (simp at hlen; done)
   rfl
 
 private theorem word64_readSlice_16 {bs : List (BitVec 8)} (hlen : bs.length = 24) :
-    word64OfBytesLE (Carbon.Pure.readSlice bs 16 8) 0 = word64OfBytesLE bs 16 := by
+    word64OfBytesLE (AtomSep.Pure.readSlice bs 16 8) 0 = word64OfBytesLE bs 16 := by
   rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7,
     _ | ⟨b8, _ | ⟨b9, _ | ⟨b10, _ | ⟨b11, _ | ⟨b12, _ | ⟨b13, _ | ⟨b14, _ | ⟨b15,
     _ | ⟨b16, _ | ⟨b17, _ | ⟨b18, _ | ⟨b19, _ | ⟨b20, _ | ⟨b21, _ | ⟨b22, _ | ⟨b23,

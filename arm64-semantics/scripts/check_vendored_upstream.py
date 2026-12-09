@@ -111,6 +111,8 @@ def verify_spec(
     """Returns `(total_lean_files, modified_lean_files, errors)`."""
     errors: list[str] = []
     vendor_dir = root / spec.vendor_rel_dir
+    if not vendor_dir.is_dir() and (root.parent / spec.vendor_rel_dir).is_dir():
+        vendor_dir = root.parent / spec.vendor_rel_dir
     if not vendor_dir.is_dir():
         return 0, 0, [f"{spec.vendor_rel_dir}: directory does not exist"]
 

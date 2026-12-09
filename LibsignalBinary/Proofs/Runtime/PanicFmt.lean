@@ -31,11 +31,11 @@ namespace LibsignalBinary.Proofs.Runtime.PanicFmt
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk Reaches
   ptsTo ptsToUninit CodeAtomLoaded RODataAtomLoaded GotSlotFrozen
 )
-open Carbon.ObjLink (LinkPlacement TargetRef)
+open AtomSep.ObjLink (LinkPlacement TargetRef)
 open VerifiedLibraries.RustStd (divergeSpec)
 open LibsignalBinary.Generated.Runtime (
   rNCNvNtCsiKaSbYLw9fL_3std9panicking13panic_handler0B5Atom
@@ -127,58 +127,58 @@ private theorem stack_slot_ne_zero {sp : BitVec 64} {frame off : Nat}
   omega
 
 private theorem readSlice_triple64_w0 (a b c : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b ++ leBytes64 c) 0 8) 0 =
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b ++ leBytes64 c) 0 8) 0 =
       a := by
-  have hslice : Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b ++ leBytes64 c) 0 8 =
+  have hslice : AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b ++ leBytes64 c) 0 8 =
       leBytes64 a := by
-    rw [List.append_assoc, Carbon.Pure.readSlice, List.drop_zero,
+    rw [List.append_assoc, AtomSep.Pure.readSlice, List.drop_zero,
         List.take_append_of_le_length (by simp)]
     exact List.take_of_length_le (by simp)
   rw [hslice]
-  exact Carbon.word64OfBytesLE_leBytes64 a
+  exact AtomSep.word64OfBytesLE_leBytes64 a
 
 private theorem readSlice_triple64_mid16_w0 (a b c : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b ++ leBytes64 c) 8 16) 0 =
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b ++ leBytes64 c) 8 16) 0 =
       b := by
-  have hslice : Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b ++ leBytes64 c) 8 16 =
+  have hslice : AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b ++ leBytes64 c) 8 16 =
       leBytes64 b ++ leBytes64 c := by
-    rw [List.append_assoc, Carbon.Pure.readSlice]
+    rw [List.append_assoc, AtomSep.Pure.readSlice]
     have hd : ((leBytes64 a) ++ (leBytes64 b ++ leBytes64 c)).drop 8 =
         leBytes64 b ++ leBytes64 c := by
       simpa using List.drop_left' (l₁ := leBytes64 a) (l₂ := leBytes64 b ++ leBytes64 c) (by simp)
     rw [hd]
     exact List.take_of_length_le (by simp)
   rw [hslice]
-  exact Carbon.word64OfBytesLE_append_leBytes64_zero b (leBytes64 c)
+  exact AtomSep.word64OfBytesLE_append_leBytes64_zero b (leBytes64 c)
 
 private theorem readSlice_triple64_mid16_w8 (a b c : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b ++ leBytes64 c) 8 16) 8 =
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b ++ leBytes64 c) 8 16) 8 =
       c := by
-  have hslice : Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b ++ leBytes64 c) 8 16 =
+  have hslice : AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b ++ leBytes64 c) 8 16 =
       leBytes64 b ++ leBytes64 c := by
-    rw [List.append_assoc, Carbon.Pure.readSlice]
+    rw [List.append_assoc, AtomSep.Pure.readSlice]
     have hd : ((leBytes64 a) ++ (leBytes64 b ++ leBytes64 c)).drop 8 =
         leBytes64 b ++ leBytes64 c := by
       simpa using List.drop_left' (l₁ := leBytes64 a) (l₂ := leBytes64 b ++ leBytes64 c) (by simp)
     rw [hd]
     exact List.take_of_length_le (by simp)
   rw [hslice]
-  exact (Carbon.word64OfBytesLE_append_leBytes64_eight b (leBytes64 c)).trans
-    (Carbon.word64OfBytesLE_leBytes64 c)
+  exact (AtomSep.word64OfBytesLE_append_leBytes64_eight b (leBytes64 c)).trans
+    (AtomSep.word64OfBytesLE_leBytes64 c)
 
 private theorem word64_readSlice16_zero_eq {bs : List (BitVec 8)} (h16 : 16 ≤ bs.length) :
-    word64OfBytesLE (Carbon.Pure.readSlice bs 0 16) 0 = word64OfBytesLE bs 0 := by
-  have h1 := Carbon.Pure.leBytes64_word64OfBytesLE
-    (xs := Carbon.Pure.readSlice bs 0 16) (off := 0) (by
-      rw [Carbon.Pure.readSlice_length (by omega)]; omega)
-  have h2 := Carbon.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega)
-  have htake : ((Carbon.Pure.readSlice bs 0 16).drop 0).take 8 = (bs.drop 0).take 8 := by
-    simp only [Carbon.Pure.readSlice, List.drop_zero, List.take_take]
+    word64OfBytesLE (AtomSep.Pure.readSlice bs 0 16) 0 = word64OfBytesLE bs 0 := by
+  have h1 := AtomSep.Pure.leBytes64_word64OfBytesLE
+    (xs := AtomSep.Pure.readSlice bs 0 16) (off := 0) (by
+      rw [AtomSep.Pure.readSlice_length (by omega)]; omega)
+  have h2 := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega)
+  have htake : ((AtomSep.Pure.readSlice bs 0 16).drop 0).take 8 = (bs.drop 0).take 8 := by
+    simp only [AtomSep.Pure.readSlice, List.drop_zero, List.take_take]
     rfl
-  have heq : leBytes64 (word64OfBytesLE (Carbon.Pure.readSlice bs 0 16) 0) =
+  have heq : leBytes64 (word64OfBytesLE (AtomSep.Pure.readSlice bs 0 16) 0) =
       leBytes64 (word64OfBytesLE bs 0) := by
     rw [h1, htake, ← h2]
-  simpa only [Carbon.Pure.word64OfBytesLE_leBytes64] using
+  simpa only [AtomSep.Pure.word64OfBytesLE_leBytes64] using
     congrArg (fun x => word64OfBytesLE x 0) heq
 
 private theorem and_ff_cases_of_trunc8_lt3 {x : BitVec 64}
@@ -334,7 +334,7 @@ theorem rust_begin_unwind_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl 
   have hsp_bound : 48 ≤ rb.sp.toNat := by assumption
   sym_steps
   rw [word64_readSlice16_zero_eq (by omega), hargs_w0]
-  let locPtr := word64OfBytesLE (Carbon.Pure.readSlice infoBytes 0 16) 8
+  let locPtr := word64OfBytesLE (AtomSep.Pure.readSlice infoBytes 0 16) 8
   have hmerge :
       (ptsTo (rb.sp - 48#64 + 8#64) .full (leBytes64 argsPtr ++ leBytes64 locPtr) ∗
        ptsTo (rb.sp - 48#64 + 24#64) .full (leBytes64 rb.x0)) ⊢
@@ -346,8 +346,8 @@ theorem rust_begin_unwind_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl 
           BitVec.ofNat 64 (leBytes64 argsPtr ++ leBytes64 locPtr).length =
         rb.sp - 48#64 + 24#64 := by
       rw [hlen16]
-      exact Carbon.atomAddr_add_off_add (rb.sp - 48#64) 8 16
-    rw [← hadd, ← Carbon.ptsTo_append (by simp)]
+      exact AtomSep.atomAddr_add_off_add (rb.sp - 48#64) 8 16
+    rw [← hadd, ← AtomSep.ptsTo_append (by simp)]
     exact Entails.rfl
   sep_rw [hmerge]
   have hcl_nz : rb.sp - 48#64 + 8#64 ≠ 0#64 := stack_slot_ne_zero hsp_bound (by decide) (by decide)
@@ -395,8 +395,8 @@ theorem panic_fmt_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPl
         rb.sp - 64#64 + 40#64 := by
       dsimp only [infoPtr]
       rw [hlen16]
-      exact Carbon.atomAddr_add_off_add (rb.sp - 64#64) 24 16
-    rw [← hadd, ← Carbon.ptsTo_append (by simp [infoTail])]
+      exact AtomSep.atomAddr_add_off_add (rb.sp - 64#64) 24 16
+    rw [← hadd, ← AtomSep.ptsTo_append (by simp [infoTail])]
     exact Entails.rfl
   sep_rw [hmerge_info]
   have hi_nz : infoPtr ≠ 0#64 := stack_slot_ne_zero hsp_bound (by decide) (by decide)
@@ -413,7 +413,7 @@ theorem panic_fmt_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPl
   have hw0 : word64OfBytesLE infoBytes 0 = argsPtr := by
     dsimp only [infoBytes]
     rw [List.append_assoc]
-    exact Carbon.word64OfBytesLE_append_leBytes64_zero argsPtr (leBytes64 rb.x2 ++ infoTail)
+    exact AtomSep.word64OfBytesLE_append_leBytes64_zero argsPtr (leBytes64 rb.x2 ++ infoTail)
   have hunw := rust_begin_unwind_in_runtime_ctx hookStack infoPtr argsPtr .full .full
     infoBytes argsBytes P hpl hctx hhook
   sym_call hunw
@@ -726,7 +726,7 @@ theorem slice_index_fail_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl :
 
 private theorem reaches_with_roData_slice {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx P : SepProp} [SepPersistent ctx] {post : BitVec 64 → SepProp}
-    {atom : Carbon.ObjLink.ObjDataAtom} {pl : LinkPlacement}
+    {atom : AtomSep.ObjLink.ObjDataAtom} {pl : LinkPlacement}
     (hro : ctx ⊢ RODataAtomLoaded atom pl)
     (h : ∀ slice, slice.length = atom.size →
       Reaches onExit pc (ctx ∗ ptsTo (pl.atomAddr atom.id) .discarded slice ∗ P) post) :
@@ -734,18 +734,18 @@ private theorem reaches_with_roData_slice {onExit : ProcessOutcome → Prop} {pc
   have hex : (ctx ∗ P) ⊢
       (∃ₛ slice, ⌜slice.length = atom.size⌝ ∗
         (ctx ∗ ptsTo (pl.atomAddr atom.id) .discarded slice ∗ P)) := by
-    refine Entails.trans (Carbon.sepConj_mono_left P (Entails.of_eq (Carbon.pers_dup ctx))) ?_
-    rw [Carbon.sepConj_assoc]
-    refine Entails.trans (Carbon.sepConj_mono_right ctx (Carbon.sepConj_mono_left P hro)) ?_
+    refine Entails.trans (AtomSep.sepConj_mono_left P (Entails.of_eq (AtomSep.pers_dup ctx))) ?_
+    rw [AtomSep.sepConj_assoc]
+    refine Entails.trans (AtomSep.sepConj_mono_right ctx (AtomSep.sepConj_mono_left P hro)) ?_
     unfold RODataAtomLoaded
-    rw [Carbon.sepConj_comm ctx _, Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_left]
-    apply Carbon.sepExists_mono
+    rw [AtomSep.sepConj_comm ctx _, AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_left]
+    apply AtomSep.sepExists_mono
     intro slice
-    rw [Carbon.sepConj_assoc, Carbon.sepConj_assoc]
-    apply Carbon.pure_sepConj_elim_left
+    rw [AtomSep.sepConj_assoc, AtomSep.sepConj_assoc]
+    apply AtomSep.pure_sepConj_elim_left
     intro hreal
-    have hb := Carbon.ObjLink.dataAtomRealizesSlice_bounds hreal
-    refine Carbon.pure_sepConj_intro_left hb.1 ?_
+    have hb := AtomSep.ObjLink.dataAtomRealizesSlice_bounds hreal
+    refine AtomSep.pure_sepConj_intro_left hb.1 ?_
     sep_cancel
   exact Reaches.mono_pre hex (Reaches.exists_left fun slice => Reaches.pure_left (h slice))
 
@@ -784,7 +784,7 @@ theorem assert_failed_inner_in_runtime_ctx {onExit : ProcessOutcome → Prop} {p
   have hctx_sub :
       (ctx ∗ ptsTo (pl.atomAddr lswitch_table_RNvNtCs2kXltWtc1W_4core9panicking19assert_failed_inner_relAtom.id)
         .discarded sliceRel) ⊢ ctx :=
-    Carbon.sepConj_elim_left _ _
+    AtomSep.sepConj_elim_left _ _
   have hcode' :
       (ctx ∗ ptsTo (pl.atomAddr lswitch_table_RNvNtCs2kXltWtc1W_4core9panicking19assert_failed_inner_relAtom.id)
         .discarded sliceRel) ⊢

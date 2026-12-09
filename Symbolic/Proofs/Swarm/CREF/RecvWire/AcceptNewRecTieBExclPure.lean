@@ -92,8 +92,7 @@ theorem a2b_modelChain_of_binChain {interpretation : ExternInterpretation} {S : 
     simp only [Option.map_some, Option.some.injEq] at h
     refine ⟨c₀, rfl, ?_, ?_⟩
     · have hk := congrArg ChainRec.chainKey h
-      simp only [recChainOfErased, eraseRecvChain, hck, Option.map_some, Option.some.injEq,
-        Prod.mk.injEq] at hk
+      simp only [recChainOfErased, eraseRecvChain, hck, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hk
       exact hk.1.symm
     · have hk := congrArg ChainRec.senderRatchetKey h
       simp only [recChainOfErased, eraseRecvChain, PublicKey.serialize,
@@ -101,30 +100,25 @@ theorem a2b_modelChain_of_binChain {interpretation : ExternInterpretation} {S : 
       injection hk with _ hbytes
       exact hbytes.symm
 
-/-- The cached-skipped-key evaluation branch (`m.counter < ck.index`) excludes a no-RNG accepting
-`Move.decrypt` in the block. -/
-theorem a2b_not_decrypt_of_binSkip
-    (interpretation : ExternInterpretation)
+/-- Parametric cached-skipped-key exclusion (`m.counter < ck.index`) over arbitrary `PureTRSlots`. -/
+theorem a2b_not_decrypt_of_binSkip_gen (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) {who : List Participant}
     (g : Ghost) (ms₀ pre post : List Move) (acc blk : List MachineEvent)
-    (p : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool)
-    (rec body : HwBytes)
+    (p : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool) (rec body : HwBytes)
     (hB : XplBlock interpretation r₀ S who g ms₀
       (pre ++ .decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped :: post) acc blk)
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
-      ((Move.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next
-        (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
+      ((Move.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
     (hno_rng : ∀ e ∈ blk, eventKind e ≠ .rng) (hacc : ∃ e ∈ blk, eventKind e = .accept)
     (hcurR : RcvCurrentRead interpretation r₀ S g (ms₀ ++ pre) body
       (.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped))
-    (hrr : PureTRRecordStateInv interpretation r₀ S (pureTrSlots r₀) g (ms₀ ++ pre)
+    {Z : PureTRSlots}
+    (hrr : PureTRRecordStateInv interpretation r₀ S Z g (ms₀ ++ pre)
       (fun q => if q = p then some rec else none))
     (hrole : RoleSnapshots r₀ (runTraceMoves r₀ (ms₀ ++ pre)))
     (g_rw : RecvWireGhost) (m : SignalMessage) (ci : Nat) (rc : ReceiverChain) (ck : ChainKey)
     (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q rec g_rw.sess)
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (hrc : g_rw.sess.state.receiverChains[ci]? = some rc)
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) (hrc : g_rw.sess.state.receiverChains[ci]? = some rc)
     (hrc_key : rc.senderRatchetKey = m.senderRatchetKey) (hck : rc.chainKey = some ck)
     (hskip_idx : m.counter < ck.index) : False := by
   have hmatch := a2b_block_vis hB hpre hpost
@@ -140,8 +134,7 @@ theorem a2b_not_decrypt_of_binSkip
   cases hst_eq
   have hnorm_eq : normPending rec₀ = normPending (TR.RecvDecStep.sessionToRecordRecPending g_rw.sess) :=
     TR.PureRecvEval.rec_eq_sessionToRecordRec_of_pureCanonical_Q hrecBytes₀ hcanon_q
-  have hrc_rec₀ : rec₀.current.receiverChains =
-      (sessionToRecordRec g_rw.sess).current.receiverChains :=
+  have hrc_rec₀ : rec₀.current.receiverChains = (sessionToRecordRec g_rw.sess).current.receiverChains :=
     congrArg (fun r => r.current.receiverChains) hnorm_eq
   have hrel_sess : StateRel interpretation S g st (sessionToRecordRec g_rw.sess) := by
     rw [← stateRel_sessionToRecordRecPending_iff, ← stateRel_normPending_iff]
@@ -164,16 +157,39 @@ theorem a2b_not_decrypt_of_binSkip
     rw [← hctr_eq, ← hcc]; show m.counter < c₀.index.toBitVec; rw [hidx_eq]; exact hskip_idx
   exact UInt32.not_lt.mpr hidx hlt
 
+/-- The cached-skipped-key evaluation branch (`m.counter < ck.index`) excludes a no-RNG accepting
+`Move.decrypt` in the block. -/
+theorem a2b_not_decrypt_of_binSkip (interpretation : ExternInterpretation)
+    (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) {who : List Participant}
+    (g : Ghost) (ms₀ pre post : List Move) (acc blk : List MachineEvent)
+    (p : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool) (rec body : HwBytes)
+    (hB : XplBlock interpretation r₀ S who g ms₀
+      (pre ++ .decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped :: post) acc blk)
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
+      ((Move.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
+    (hno_rng : ∀ e ∈ blk, eventKind e ≠ .rng) (hacc : ∃ e ∈ blk, eventKind e = .accept)
+    (hcurR : RcvCurrentRead interpretation r₀ S g (ms₀ ++ pre) body
+      (.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped))
+    (hrr : PureTRRecordStateInv interpretation r₀ S (pureTrSlots r₀) g (ms₀ ++ pre)
+      (fun q => if q = p then some rec else none))
+    (hrole : RoleSnapshots r₀ (runTraceMoves r₀ (ms₀ ++ pre)))
+    (g_rw : RecvWireGhost) (m : SignalMessage) (ci : Nat) (rc : ReceiverChain) (ck : ChainKey)
+    (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q rec g_rw.sess)
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) (hrc : g_rw.sess.state.receiverChains[ci]? = some rc)
+    (hrc_key : rc.senderRatchetKey = m.senderRatchetKey) (hck : rc.chainKey = some ck)
+    (hskip_idx : m.counter < ck.index) : False :=
+  a2b_not_decrypt_of_binSkip_gen interpretation r₀ S g ms₀ pre post acc blk p stateIdx msgIdx pqIdx
+    spqrMsgIdx wrapped rec body hB hpre hpost hno_rng hacc hcurR hrr hrole g_rw m ci rc ck hcanon_q
+    htry hrc hrc_key hck hskip_idx
+
 /-- An accepting `Move.decryptSkipped` emits no `.rng` event, excluding any block with `.rng`. -/
-theorem a2b_not_decryptSkipped_of_rng
-    (interpretation : ExternInterpretation)
+theorem a2b_not_decryptSkipped_of_rng (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) {who : List Participant}
     (g : Ghost) (ms₀ pre post : List Move) (acc blk : List MachineEvent)
     (p : Participant) (stateIdx msgIdx skIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool)
     (hB : XplBlock interpretation r₀ S who g ms₀
       (pre ++ .decryptSkipped p stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped :: post) acc blk)
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
       ((Move.decryptSkipped p stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped).next
         (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
     (hacc : ∃ e ∈ blk, eventKind e = .accept) (hrng : ∃ e ∈ blk, eventKind e = .rng) : False := by
@@ -205,10 +221,8 @@ and the existing receiver chain's consumed seed at `msg.counter`. -/
     (ms : List Move) (acc : List MachineEvent) : Prop :=
   ∀ (p : Participant) (stateIdx : Nat) (st : TRState) (c : RecvChain) (t : DY.Bytes)
     (msg : TRSignalMsg) (skIdx rIdx_s srcIdx : Nat) (seed_s pqSalt : DY.Bytes) (body : HwBytes)
-    (r : StateAndMessage) (g_rw : RecvWireGhost) (m : SignalMessage) (ci : Nat)
-    (rc : ReceiverChain) (ck : ChainKey),
-    ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 =
-      some st →
+    (r : StateAndMessage) (g_rw : RecvWireGhost) (m : SignalMessage) (ci : Nat) (rc : ReceiverChain) (ck : ChainKey),
+    ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 = some st →
     isCurrentSnapshot (runTraceMoves r₀ ms) stateIdx = true →
     StateRel interpretation S g st (sessionToRecordRec g_rw.sess) →
     st.recv[ci]? = some c →
@@ -223,8 +237,7 @@ and the existing receiver chain's consumed seed at `msg.counter`. -/
     SignalMessage.tryFrom protoSignalCodec body = .ok m →
     g_rw.sess.state.receiverChains[ci]? = some rc →
     rc.senderRatchetKey = m.senderRatchetKey → rc.chainKey = some ck → ck.index ≤ m.counter →
-    TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
-        (Proofs.libsignal.SR.interpW interpretation)
+    TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
         (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation) g_rw 0#256 =
         some (r.state, r.message) →
     ∀ (newPqrState : HwBytes) (pqrKey : HKDF.Salt),
@@ -238,20 +251,16 @@ and the existing receiver chain's consumed seed at `msg.counter`. -/
 
 /-- The existing-chain step branch (`ck.index ≤ m.counter`) excludes an accepting
 `Move.decryptSkipped` in the block. -/
-theorem a2b_not_decryptSkipped_of_binStep
-    (interpretation : ExternInterpretation)
+theorem a2b_not_decryptSkipped_of_binStep (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) {who : List Participant}
     (g : Ghost) (ms₀ pre post : List Move) (acc blk : List MachineEvent)
-    (p : Participant) (stateIdx msgIdx skIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool)
-    (rec body : HwBytes)
+    (p : Participant) (stateIdx msgIdx skIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool) (rec body : HwBytes)
     (hB : XplBlock interpretation r₀ S who g ms₀
       (pre ++ .decryptSkipped p stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped :: post) acc blk)
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
       ((Move.decryptSkipped p stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped).next
         (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
-    (hacc : ∃ e ∈ blk, eventKind e = .accept)
-    (hnocol : ∀ t, rcvMoveTerm (runTraceMoves r₀ (ms₀ ++ pre))
+    (hacc : ∃ e ∈ blk, eventKind e = .accept) (hnocol : ∀ t, rcvMoveTerm (runTraceMoves r₀ (ms₀ ++ pre))
         (.decryptSkipped p stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped) = some t →
       ¬ RecvCollision interpretation r₀ S g (ms₀ ++ pre) t)
     (hcurR : RcvCurrentRead interpretation r₀ S g (ms₀ ++ pre) body
@@ -260,17 +269,13 @@ theorem a2b_not_decryptSkipped_of_binStep
       (fun q => if q = p then some rec else none))
     (hrole : RoleSnapshots r₀ (runTraceMoves r₀ (ms₀ ++ pre)))
     (hat : RecvDecStepAt.RecvAtFacts interpretation r₀ S g (ms₀ ++ pre))
-    (hsklin : SkippedSeedNeChainSeed r₀ (ms₀ ++ pre))
-    (hres : A2bSkStepSeedEq interpretation r₀ S g (ms₀ ++ pre) acc)
-    (r : StateAndMessage) (g_rw : RecvWireGhost) (m : SignalMessage) (ci : Nat)
-    (rc : ReceiverChain) (ck : ChainKey)
+    (hsklin : SkippedSeedNeChainSeed r₀ (ms₀ ++ pre)) (hres : A2bSkStepSeedEq interpretation r₀ S g (ms₀ ++ pre) acc)
+    (r : StateAndMessage) (g_rw : RecvWireGhost) (m : SignalMessage) (ci : Nat) (rc : ReceiverChain) (ck : ChainKey)
     (hwire : g_rw.wireBytes = wireWhisperTag :: body)
     (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q rec g_rw.sess)
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (hrc : g_rw.sess.state.receiverChains[ci]? = some rc)
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) (hrc : g_rw.sess.state.receiverChains[ci]? = some rc)
     (hrc_key : rc.senderRatchetKey = m.senderRatchetKey) (hck : rc.chainKey = some ck)
-    (hstep_idx : ck.index ≤ m.counter)
-    (heval : TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
+    (hstep_idx : ck.index ≤ m.counter) (heval : TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
         (Proofs.libsignal.SR.interpW interpretation)
         (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation) g_rw 0#256 =
         some (r.state, r.message))
@@ -299,8 +304,7 @@ theorem a2b_not_decryptSkipped_of_binStep
   have hrel_sess : StateRel interpretation S g st (sessionToRecordRec g_rw.sess) := by
     rw [← stateRel_sessionToRecordRecPending_iff, ← stateRel_normPending_iff]
     rw [← hnorm_eq, stateRel_normPending_iff]; exact hrel₀
-  have hrc_rec₀ : rec₀.current.receiverChains =
-      (sessionToRecordRec g_rw.sess).current.receiverChains :=
+  have hrc_rec₀ : rec₀.current.receiverChains = (sessionToRecordRec g_rw.sess).current.receiverChains :=
     congrArg (fun r => r.current.receiverChains) hnorm_eq
   have hnd_sess : ((sessionToRecordRec g_rw.sess).current.receiverChains.map
       ChainRec.senderRatchetKey).Nodup := hrc_rec₀ ▸ hnd₀.1
@@ -324,8 +328,7 @@ theorem a2b_not_decryptSkipped_of_binStep
   have hlog : (runTraceMoves r₀ (ms₀ ++ pre)).EventLoggedAt
       (TREvent.SkippedKeyStored (st.sessionInfo p) msg.ratchetKey msg.counter seed_s c₀.rIdx srcIdx) skIdx := by
     rw [← hr, DY.Trace.EventLoggedAt_eq_1]; exact hsk
-  have hlt : msg.counter < c₀.index :=
-    ((hat.fresh p stateIdx st hp_mem hst hcurR.1).1.1 c₀ hc₀_mem).2 _ _ _ _ _ hlog
+  have hlt : msg.counter < c₀.index := ((hat.fresh p stateIdx st hp_mem hst hcurR.1).1.1 c₀ hc₀_mem).2 _ _ _ _ _ hlog
   exact UInt32.not_lt.mpr hle hlt
 
 end Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure

@@ -43,7 +43,7 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 open Arm64.Process hiding pageAlignUp
@@ -64,7 +64,7 @@ theorem step_mem_write_lazyFree_in_ctx {onExit : ProcessOutcome → Prop} {pc ne
       s.pc = pc →
       MachineRegs.ofState s = rb →
       s.mem.canWrite addr newBs.length = true →
-      let s' := Program.pureMem.evalInst inst s
+      let s' := execInstPure inst s
       s'.status = .Running ∧
       s'.pc = nextPc ∧
       MachineRegs.ofState s' = rb' ∧
@@ -80,20 +80,21 @@ theorem step_mem_write_lazyFree_in_ctx {onExit : ProcessOutcome → Prop} {pc ne
       s'.sigMask = s.sigMask ∧
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails)
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToLazyFree addr newBs.length ∗ R) post := by
   rw [show (ctx ∗ regsOwn rb ∗ ptsToLazyFree addr newBs.length ∗ R) =
       (ctx ∗ (regsOwn rb ∗ ptsToLazyFree addr newBs.length) ∗ R) by ac_rfl]
   refine Reaches.step_code_in_ctx (nextPc := nextPc)
     (Q := regsOwn rb' ∗ ptsTo addr .full newBs) hcode
-    (Reaches.step_mem_write_lazyFree halign hdec heval) ?_
+    (Reaches.step_mem_write_lazyFree halign hdec heval h_not_svc) ?_
   rw [show (ctx ∗ (regsOwn rb' ∗ ptsTo addr .full newBs) ∗ R) =
       (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) by ac_rfl]
   exact hcont
 
 namespace Reaches
 
-/-- Alias of `Carbon.step_mem_write_lazyFree_in_ctx` inside `Carbon.Reaches`. -/
+/-- Alias of `AtomSep.step_mem_write_lazyFree_in_ctx` inside `AtomSep.Reaches`. -/
 theorem step_mem_write_lazyFree_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
     {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
@@ -107,7 +108,7 @@ theorem step_mem_write_lazyFree_in_ctx {onExit : ProcessOutcome → Prop} {pc ne
       s.pc = pc →
       MachineRegs.ofState s = rb →
       s.mem.canWrite addr newBs.length = true →
-      let s' := Program.pureMem.evalInst inst s
+      let s' := execInstPure inst s
       s'.status = .Running ∧
       s'.pc = nextPc ∧
       MachineRegs.ofState s' = rb' ∧
@@ -123,9 +124,10 @@ theorem step_mem_write_lazyFree_in_ctx {onExit : ProcessOutcome → Prop} {pc ne
       s'.sigMask = s.sigMask ∧
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails)
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToLazyFree addr newBs.length ∗ R) post :=
-  Carbon.step_mem_write_lazyFree_in_ctx hcode halign hdec heval hcont
+  AtomSep.step_mem_write_lazyFree_in_ctx hcode halign hdec heval hcont h_not_svc
 
 /-! ## 1. `SYS_madvise` (`233`) in Persistent Code Context -/
 
@@ -675,4 +677,4 @@ theorem step_sys_mmap_fixed_decommit_in_ctx {onExit : ProcessOutcome → Prop} {
 
 end Reaches
 
-end Carbon
+end AtomSep

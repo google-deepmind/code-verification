@@ -53,6 +53,9 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure
 
+open DY.PersistentLocalState (getLocalState)
+open DY.TraceEntryHas (proj)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.TripleRatchet (TREvent TRState)
@@ -75,8 +78,7 @@ open DY.Libsignal.TripleRatchet (TRState TREvent
 `SkippedKeyStored` at index `k` in `tr₀`. -/
 def rcvEv (p : Participant) (tr₀ : ExecTrace) : TREvent → Prop
   | .SkippedKeyUsed s k =>
-    s.me = p ∧ ∃ pk n seed rIdx srcIdx,
-      (tr₀.at? k : Option CompTrace.TREntry) =
+    s.me = p ∧ ∃ pk n seed rIdx srcIdx, (tr₀.at? k : Option CompTrace.TREntry) =
         some ⟨.SkippedKeyStored s pk n seed rIdx srcIdx⟩
   | .MessageKey s _ _ _ _ _ _ => s.me = p
   | .SkippedKeyStored s _ _ _ _ _ => s.me = p
@@ -85,11 +87,9 @@ def rcvEv (p : Participant) (tr₀ : ExecTrace) : TREvent → Prop
 /-- `tr` extends `tr₀` by entries whose TR states are `p`'s, whose TR events satisfy `rcvEv p tr₀`,
 and with no new PQXDH events. -/
 def rcvFrame (p : Participant) (tr₀ tr : ExecTrace) : Prop :=
-  tr₀ ≤ tr ∧ ∀ i, tr₀.length ≤ i →
-    (∀ e : CompTrace.TRStEntry, (tr.at? i : Option CompTrace.TRStEntry) = some e →
+  tr₀ ≤ tr ∧ ∀ i, tr₀.length ≤ i → (∀ e : CompTrace.TRStEntry, (tr.at? i : Option CompTrace.TRStEntry) = some e →
       e.st.participant = p) ∧
-    (∀ e : CompTrace.TREntry, (tr.at? i : Option CompTrace.TREntry) = some e →
-      rcvEv p tr₀ e.ev) ∧
+    (∀ e : CompTrace.TREntry, (tr.at? i : Option CompTrace.TREntry) = some e → rcvEv p tr₀ e.ev) ∧
     Symbolic.Proofs.Swarm.CREF.Cli.MoveBrkLemmas.NonSessionPQAt tr i
 
 theorem rcvFrame_refl (p : Participant) (tr : ExecTrace) : rcvFrame p tr tr := by
@@ -103,23 +103,18 @@ theorem rcvFrame_of_quietExt (p : Participant) {tr₀ tr : ExecTrace}
   refine ⟨hq.1, fun i hi => ?_⟩
   by_cases hlt : i < tr.length
   · obtain ⟨hst, hpq, htr, _⟩ := hq.2 i hi hlt
-    exact ⟨fun _ he => (by rw [hst] at he; cases he),
-      fun _ he => (by rw [htr] at he; cases he), hpq⟩
+    exact ⟨fun _ he => (by rw [hst] at he; cases he), fun _ he => (by rw [htr] at he; cases he), hpq⟩
   · have hge : tr.length ≤ i := by omega
     exact ⟨fun _ he => (by rw [PureXplQuiet.at?_none_of_ge hge] at he; cases he),
       fun _ he => (by rw [PureXplQuiet.at?_none_of_ge hge] at he; cases he),
       Symbolic.Proofs.Swarm.CREF.Cli.MoveBrkLemmas.nonSessionPQAt_of_eq_none (PureXplQuiet.at?_none_of_ge hge)⟩
 
 theorem rcvFrame_append {E : Type} [DY.ExecTraceTypes.Has E] {p : Participant}
-    {tr₀ tr : ExecTrace} {x : E}
-    (hst : ∀ e : CompTrace.TRStEntry,
-      (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
+    {tr₀ tr : ExecTrace} {x : E} (hst : ∀ e : CompTrace.TRStEntry, (proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
         Option CompTrace.TRStEntry) = some e → e.st.participant = p)
-    (hev : ∀ e : CompTrace.TREntry,
-      (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
+    (hev : ∀ e : CompTrace.TREntry, (proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
         Option CompTrace.TREntry) = some e → rcvEv p tr₀ e.ev)
-    (hpq : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
-      Option PureXplQuiet.QPqE) = none)
+    (hpq : (proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) : Option PureXplQuiet.QPqE) = none)
     (h : rcvFrame p tr₀ tr) : rcvFrame p tr₀ (tr.append x) := by
   refine ⟨Trace.le_trans _ _ _ h.1 (Trace.append_le tr x), fun i hi =>
     ⟨fun e he => ?_, fun e he => ?_, fun e he => ?_⟩⟩
@@ -134,13 +129,10 @@ theorem rcvFrame_append {E : Type} [DY.ExecTraceTypes.Has E] {p : Participant}
     · rw [hpq] at hp; cases hp
 
 theorem rcvFrame_append_other {E : Type} [DY.ExecTraceTypes.Has E] {p : Participant}
-    {tr₀ tr : ExecTrace} {x : E}
-    (h1 : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
+    {tr₀ tr : ExecTrace} {x : E} (h1 : (proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
       Option CompTrace.TRStEntry) = none)
-    (h2 : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
-      Option CompTrace.TREntry) = none)
-    (h3 : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) :
-      Option PureXplQuiet.QPqE) = none)
+    (h2 : (proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) : Option CompTrace.TREntry) = none)
+    (h3 : (proj (DY.TraceEntryHas.inj x : ExecTrace.Entry) : Option PureXplQuiet.QPqE) = none)
     (h : rcvFrame p tr₀ tr) : rcvFrame p tr₀ (tr.append x) :=
   rcvFrame_append (fun _ hp => by rw [h1] at hp; cases hp)
     (fun _ hp => by rw [h2] at hp; cases hp) h3 h
@@ -156,8 +148,7 @@ structure rcvFx (Inv : ExecTrace → Prop) (p : Participant) (tr₀ : ExecTrace)
 theorem rcvFrameFx (p : Participant) (tr₀ : ExecTrace) : rcvFx (rcvFrame p tr₀) p tr₀ where
   send _ := by
     intro _ h
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
     exact rcvFrame_append_other rfl rfl rfl h
   rand _ := by
     intro _ h
@@ -172,16 +163,14 @@ theorem rcvFrameFx (p : Participant) (tr₀ : ExecTrace) : rcvFx (rcvFrame p tr�
       (fun _ hp => by rw [CompTrace.proj_inj_eq] at hp; cases hp; exact hev) rfl h
   store _ := by
     intro _ h
-    simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1,
+    simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
       DY.appendEntry_eq_1, DY.Traceful.run_mk]
     exact rcvFrame_append
       (fun _ hp => by rw [CompTrace.proj_inj_eq] at hp; cases hp; rfl) (fun _ hp => by cases hp) rfl h
 
 theorem rcv_logSkippedKeys {Inv : ExecTrace → Prop} {p : Participant} {tr₀ : ExecTrace}
     (fx : rcvFx Inv p tr₀) (s : SessionInfo) (hs : s.me = p) (pk : DY.Bytes) (rIdx src : Nat) :
-    ∀ (ck : DY.Bytes) (idx : UInt32) (k : Nat),
-      CompTrace.Preserves Inv (logSkippedKeys s pk rIdx src ck idx k)
+    ∀ (ck : DY.Bytes) (idx : UInt32) (k : Nat), CompTrace.Preserves Inv (logSkippedKeys s pk rIdx src ck idx k)
   | _, _, 0 => CompTrace.Preserves.pure ()
   | ck, idx, k + 1 => by
     unfold logSkippedKeys
@@ -214,8 +203,7 @@ theorem rcv_ensureReceiverChain {Inv : ExecTrace → Prop} {p : Participant} {tr
 
 theorem rcv_messageDecrypt {Inv : ExecTrace → Prop} {p : Participant} {tr₀ : ExecTrace}
     (fx : rcvFx Inv p tr₀) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    CompTrace.Preserves Inv
-      (DY.Libsignal.TripleRatchet.messageDecrypt p stateIdx msgIdx pqIdx spqrMsgIdx) := by
+    CompTrace.Preserves Inv (DY.Libsignal.TripleRatchet.messageDecrypt p stateIdx msgIdx pqIdx spqrMsgIdx) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine CompTrace.Preserves.bind (CompTrace.Preserves.getLocalState_tr p stateIdx) fun st =>
     CompTrace.Preserves.bind (CompTrace.Preserves.receiveSignalMsg msgIdx) fun msg =>
@@ -228,8 +216,7 @@ theorem rcv_messageDecrypt {Inv : ExecTrace → Prop} {p : Participant} {tr₀ :
     · next _ key _ =>
       refine CompTrace.Preserves.bind (fx.send key) fun _ =>
         CompTrace.Preserves.bind (CompTrace.Preserves.receiveMessage pqIdx) fun pqSalt =>
-        CompTrace.Preserves.bind (CompTrace.Preserves.verifyMacAndDecrypt st' msg pqSalt seed)
-          fun _ => ?_
+        CompTrace.Preserves.bind (CompTrace.Preserves.verifyMacAndDecrypt st' msg pqSalt seed) fun _ => ?_
       try dsimp only
       split
       · exact CompTrace.Preserves.bind (fx.tr _ trivial) fun _ =>
@@ -243,10 +230,8 @@ theorem rcv_messageDecrypt {Inv : ExecTrace → Prop} {p : Participant} {tr₀ :
     · exact CompTrace.Preserves.failure
   · exact CompTrace.Preserves.failure
 
-theorem rcv_getEntry_tr_at {Inv : ExecTrace → Prop} {α : Type}
-    (skIdx : Nat) {f : CompTrace.TREntry → Traceful α}
-    (tr : ExecTrace) (hInv : Inv tr)
-    (hf : ∀ e : CompTrace.TREntry,
+theorem rcv_getEntry_tr_at {Inv : ExecTrace → Prop} {α : Type} (skIdx : Nat) {f : CompTrace.TREntry → Traceful α}
+    (tr : ExecTrace) (hInv : Inv tr) (hf : ∀ e : CompTrace.TREntry,
       (tr.at? skIdx : Option CompTrace.TREntry) = some e → Inv ((f e).run tr).2.val) :
     Inv (((DY.getEntry skIdx >>= f).run tr).2.val) := by
   simp only [DY.getEntry_eq_1]
@@ -258,8 +243,7 @@ theorem rcv_getEntry_tr_at {Inv : ExecTrace → Prop} {α : Type}
 
 theorem rcv_messageDecryptSkipped {p : Participant} (stateIdx msgIdx skIdx pqIdx : Nat)
     (spqrMsgIdx : UInt32) (tr₀ : ExecTrace) :
-    rcvFrame p tr₀
-      ((DY.Libsignal.TripleRatchet.messageDecryptSkipped p stateIdx msgIdx skIdx pqIdx spqrMsgIdx).run
+    rcvFrame p tr₀ ((DY.Libsignal.TripleRatchet.messageDecryptSkipped p stateIdx msgIdx skIdx pqIdx spqrMsgIdx).run
         tr₀).2.val := by
   have hInv : rcvFrame p tr₀ tr₀ := rcvFrame_refl p tr₀
   have fx : rcvFx (rcvFrame p tr₀) p tr₀ := rcvFrameFx p tr₀
@@ -278,15 +262,13 @@ theorem rcv_messageDecryptSkipped {p : Participant} (stateIdx msgIdx skIdx pqIdx
       dsimp only
       refine CompTrace.bind_guardP_at _ tr₀ hInv fun hguard => ?_
       obtain ⟨rfl, _, _⟩ := hguard
-      have hsk_ev : rcvEv p tr₀ (.SkippedKeyUsed (st.sessionInfo p) skIdx) :=
-        ⟨rfl, pk, n, seed, rIdx, srcIdx, he⟩
+      have hsk_ev : rcvEv p tr₀ (.SkippedKeyUsed (st.sessionInfo p) skIdx) := ⟨rfl, pk, n, seed, rIdx, srcIdx, he⟩
       refine (CompTrace.Preserves.bind (CompTrace.Preserves.guardTrace _) fun _ => ?_) tr₀ hInv
       split
       · next _ key _ =>
         exact CompTrace.Preserves.bind (fx.send key) fun _ =>
           CompTrace.Preserves.bind (CompTrace.Preserves.receiveMessage pqIdx) fun pqSalt =>
-          CompTrace.Preserves.bind (CompTrace.Preserves.verifyMacAndDecrypt st msg pqSalt seed)
-            fun _ =>
+          CompTrace.Preserves.bind (CompTrace.Preserves.verifyMacAndDecrypt st msg pqSalt seed) fun _ =>
           CompTrace.Preserves.bind (fx.tr _ hsk_ev) fun _ =>
           CompTrace.Preserves.bind (fx.tr _ trivial) fun _ =>
           rcv_logMKStore fx (st.sessionInfo p) rfl _ _ _ _ _ _ _
@@ -308,8 +290,7 @@ theorem rcv_next_move {p : Participant} {tr₀ : ExecTrace} {m : Move}
       subst me
       dsimp only [Move.next, Move.act]
       rw [b5_run_bind_pure_val]
-      exact rcv_messageDecrypt (rcvFrameFx p tr₀) stateIdx msgIdx pqIdx spqrMsgIdx tr₀
-        (rcvFrame_refl p tr₀)
+      exact rcv_messageDecrypt (rcvFrameFx p tr₀) stateIdx msgIdx pqIdx spqrMsgIdx tr₀ (rcvFrame_refl p tr₀)
     | decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx _ =>
       have hme : me = p := by
         rcases hact with h | h <;> simp only [moveActor, Option.some.injEq, reduceCtorEq] at h
@@ -331,9 +312,8 @@ theorem rcv_at?_lt {EntryT : Type} [DY.TraceEntryHas EntryT ExecTrace.Entry] {tr
   simp only [Trace.at?, hj, hj', dite_true, Trace.at_le tr₀ tr j hj hle]
 
 theorem rcvFrame_getLocalState {p : Participant} {tr₀ tr : ExecTrace} (h : rcvFrame p tr₀ tr)
-    {q : Participant} {i : Nat} {st : TRState}
-    (hget : ((DY.PersistentLocalState.getLocalState q i : Traceful TRState).run tr₀).1 = some st) :
-    ((DY.PersistentLocalState.getLocalState q i : Traceful TRState).run tr).1 = some st := by
+    {q : Participant} {i : Nat} {st : TRState} (hget : ((getLocalState q i : Traceful TRState).run tr₀).1 = some st) :
+    ((getLocalState q i : Traceful TRState).run tr).1 = some st := by
   rw [CompTrace.getLocalState_tr_fst] at hget ⊢
   rcases he : (tr₀.at? i : Option CompTrace.TRStEntry) with _ | e
   · rw [he] at hget; cases hget
@@ -343,7 +323,7 @@ theorem rcvFrame_getLocalState {p : Participant} {tr₀ tr : ExecTrace} (h : rcv
 
 theorem rcvFrame_isCurrentSnapshot {p : Participant} {tr₀ tr : ExecTrace} (h : rcvFrame p tr₀ tr)
     {q : Participant} (hq : q ≠ p) {i : Nat} {st : TRState}
-    (hget : ((DY.PersistentLocalState.getLocalState q i : Traceful TRState).run tr₀).1 = some st)
+    (hget : ((getLocalState q i : Traceful TRState).run tr₀).1 = some st)
     (hcur : TripleRatchet.isCurrentSnapshot tr₀ i = true) :
     TripleRatchet.isCurrentSnapshot tr i = true := by
   rw [CompTrace.getLocalState_tr_fst] at hget
@@ -458,8 +438,7 @@ theorem rcvFrame_getMessageSentAt {p : Participant} {tr₀ tr : ExecTrace} (h : 
 theorem rcvFrame_trRecordStateInv {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {Z : TR.PureTRSlots} {g : Ghost} {ms ms' : List Move} {records : Participant → Option HwBytes}
     {p : Participant} (h : rcvFrame p (runTraceMoves r ms) (runTraceMoves r ms'))
-    (hrec : ∀ q bs, records q = some bs → q ≠ p)
-    (hrsi : TR.PureTRRecordStateInv interpretation r S Z g ms records) :
+    (hrec : ∀ q bs, records q = some bs → q ≠ p) (hrsi : TR.PureTRRecordStateInv interpretation r S Z g ms records) :
     TR.PureTRRecordStateInv interpretation r S Z g ms' records := by
   intro q bs hqb
   have hqp := hrec q bs hqb
@@ -503,8 +482,7 @@ end Frame
 /-- For `q ≠ p`, `PureCRecRel` for `q` is preserved across any `OneMove (RecvStep p blk)`. -/
 theorem rcv_frame_other {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {blk : List MachineEvent} {g : Ghost} {ms₀ δ : List Move}
-    {p q : Participant} {bs : HwBytes}
-    (hδ : OneMove (RecvStep p blk) (runTraceMoves r ms₀) δ)
+    {p q : Participant} {bs : HwBytes} (hδ : OneMove (RecvStep p blk) (runTraceMoves r ms₀) δ)
     (hpq : q ≠ p) (hc : PureCRecRel interpretation r S g ms₀ q bs) :
     PureCRecRel interpretation r S g (ms₀ ++ δ) q bs := by
   obtain ⟨pre, m, post, rfl, hpre, ⟨hact, hrk, _⟩, hpost⟩ := hδ
@@ -532,8 +510,7 @@ private theorem rcv_sentBodies_cons_non_send (e : MachineEvent) (acc : List Mach
   | send m => exact False.elim (he m rfl)
   | _ => rfl
 
-private theorem rcv_sentBodies_mid :
-    ∀ (mid : List MachineEvent),
+private theorem rcv_sentBodies_mid : ∀ (mid : List MachineEvent),
       (∀ e ∈ mid, eventKind e = .rng ∨ eventKind e = .accept) →
       TR.sentBodies mid = []
   | [], _ => rfl
@@ -552,10 +529,8 @@ theorem rcv_book {interpretation : ExternInterpretation} {r : ProtocolSetup} {S 
     {p : Participant} {sent accepted : List HwBytes}
     (hδ : OneMove (RecvStep p (.recv (wireWhisperTag :: body) :: mid)) (runTraceMoves r ms₀) δ)
     (hmid : ∀ e ∈ mid, eventKind e = .rng ∨ eventKind e = .accept)
-    (hb : CBook interpretation r S g ms₀ sent accepted acc)
-    (hns' : TR.TRNsBound r (ms₀ ++ δ) sent) :
-    CBook interpretation r S g (ms₀ ++ δ) sent accepted
-      (acc ++ .recv (wireWhisperTag :: body) :: mid) := by
+    (hb : CBook interpretation r S g ms₀ sent accepted acc) (hns' : TR.TRNsBound r (ms₀ ++ δ) sent) :
+    CBook interpretation r S g (ms₀ ++ δ) sent accepted (acc ++ .recv (wireWhisperTag :: body) :: mid) := by
   obtain ⟨pre, m, post, rfl, hpre, ⟨hact, hrk, _⟩, hpost⟩ := hδ
   have hq1 : PureXplQuiet.QuietExt (runTraceMoves r ms₀) (runTraceMoves r (ms₀ ++ pre)) := by
     rw [TR.runTrace_append]

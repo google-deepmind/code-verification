@@ -25,7 +25,7 @@ set_option autoImplicit false
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries VerifiedLibraries.Mallocng VerifiedLibraries.RustStd
 open CaseStudies.Hashbrown.Pure
 
@@ -194,52 +194,16 @@ def hbInsertSpec (pool : Nat → Nat → Nat → Bool → SepProp) (block : BitV
       pool netBudget (liveUsed - liveTableCost entries + liveTableCost entries')
         (liveTableCount entries') sc
 
-theorem hbNewSpec_frameX16 (b : BitVec 64 → Nat → SepProp) (p : BitVec 64) :
-    (hbNewSpec b p).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbNewSpec_frameX30 (b : BitVec 64 → Nat → SepProp) (p : BitVec 64) :
-    (hbNewSpec b p).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbLenSpec_frameX16 (b : BitVec 64 → Nat → SepProp) (p : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) :
-    (hbLenSpec b p e m).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbLenSpec_frameX30 (b : BitVec 64 → Nat → SepProp) (p : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) :
-    (hbLenSpec b p e m).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbIsEmptySpec_frameX16 (b : BitVec 64 → Nat → SepProp) (p : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) :
-    (hbIsEmptySpec b p e m).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbIsEmptySpec_frameX30 (b : BitVec 64 → Nat → SepProp) (p : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) :
-    (hbIsEmptySpec b p e m).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbClearSpec_frameX16 (b : BitVec 64 → Nat → SepProp) (p : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) :
-    (hbClearSpec b p e m).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbClearSpec_frameX30 (b : BitVec 64 → Nat → SepProp) (p : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) :
-    (hbClearSpec b p e m).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbContainsKeySpec_frameX16 (b : BitVec 64 → Nat → SepProp) (p k : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) :
-    (hbContainsKeySpec b p k e m).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbContainsKeySpec_frameX30 (b : BitVec 64 → Nat → SepProp) (p k : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) :
-    (hbContainsKeySpec b p k e m).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbGetSpec_frameX16 (b : BitVec 64 → Nat → SepProp) (p k : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) :
-    (hbGetSpec b p k e m).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbGetSpec_frameX30 (b : BitVec 64 → Nat → SepProp) (p k : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) :
-    (hbGetSpec b p k e m).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbRemoveSpec_frameX16 (b : BitVec 64 → Nat → SepProp) (p k : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) :
-    (hbRemoveSpec b p k e m).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbRemoveSpec_frameX30 (b : BitVec 64 → Nat → SepProp) (p k : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) :
-    (hbRemoveSpec b p k e m).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbDropSpec_frameX16 (pool : Nat → Nat → Nat → Bool → SepProp) (b : BitVec 64 → Nat → SepProp)
-    (p : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) (nb lu : Nat) (sc : Bool) (fsn : Nat) :
-    (hbDropSpec pool b p e m nb lu sc fsn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbDropSpec_frameX30 (pool : Nat → Nat → Nat → Bool → SepProp) (b : BitVec 64 → Nat → SepProp)
-    (p : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) (nb lu : Nat) (sc : Bool) (fsn : Nat) :
-    (hbDropSpec pool b p e m nb lu sc fsn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbWithCapacitySpec_frameX16 (pool : Nat → Nat → Nat → Bool → SepProp) (b : BitVec 64 → Nat → SepProp)
-    (p c : BitVec 64) (nb lu : Nat) (sc : Bool) (msn : Nat) :
-    (hbWithCapacitySpec pool b p c nb lu sc msn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbWithCapacitySpec_frameX30 (pool : Nat → Nat → Nat → Bool → SepProp) (b : BitVec 64 → Nat → SepProp)
-    (p c : BitVec 64) (nb lu : Nat) (sc : Bool) (msn : Nat) :
-    (hbWithCapacitySpec pool b p c nb lu sc msn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbInsertSpec_frameX16 (pool : Nat → Nat → Nat → Bool → SepProp) (b : BitVec 64 → Nat → SepProp)
-    (p k v : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) (nb lu : Nat) (sc : Bool) (msn fsn : Nat) :
-    (hbInsertSpec pool b p k v e m nb lu sc msn fsn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem hbInsertSpec_frameX30 (pool : Nat → Nat → Nat → Bool → SepProp) (b : BitVec 64 → Nat → SepProp)
-    (p k v : BitVec 64) (e : List Pure.BucketEntry) (m : CliMap) (nb lu : Nat) (sc : Bool) (msn fsn : Nat) :
-    (hbInsertSpec pool b p k v e m nb lu sc msn fsn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames hbNewSpec
+#derive_abi_frames hbLenSpec
+#derive_abi_frames hbIsEmptySpec
+#derive_abi_frames hbClearSpec
+#derive_abi_frames hbContainsKeySpec
+#derive_abi_frames hbGetSpec
+#derive_abi_frames hbRemoveSpec
+#derive_abi_frames hbDropSpec
+#derive_abi_frames hbWithCapacitySpec
+#derive_abi_frames hbInsertSpec
 
 /-- Bundle of all 10 verified `hashbrown_verified` public entry-point contracts consumed by
     `RustMain.lean` (`Phase 3`) and discharged by `Phase 2` (`Subagent B` + `Subagent C`). -/

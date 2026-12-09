@@ -35,30 +35,22 @@ namespace VerifiedLibraries.Mallocng
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 /-- Anonymous `PROT_READ | PROT_WRITE` `mmap(NULL, len, 3, 0x22 | 0x20022, -1, 0)` (`stackNeed := 64`),
     producing Linux's zero-filled `ptsTo rb'.x0 .full (List.replicate pgLen 0#8)` pages. -/
 abbrev mmapAnonRwZeroSpec : AbiSpec := VerifiedLibraries.MuslRust.mmapAnonRwZeroSpec
 
-theorem mmapAnonRwZeroSpec_frameX16 : mmapAnonRwZeroSpec.FrameX16 :=
-  VerifiedLibraries.MuslRust.mmapAnonRwZeroSpec_frameX16
-
-theorem mmapAnonRwZeroSpec_frameX30 : mmapAnonRwZeroSpec.FrameX30 :=
-  VerifiedLibraries.MuslRust.mmapAnonRwZeroSpec_frameX30
+#derive_abi_frames mmapAnonRwZeroSpec
 
 /-- Anonymous `PROT_READ | PROT_WRITE` `mmap(NULL, len, 3, 0x22 | 0x20022, -1, 0)` (`stackNeed := 64`),
     producing Linux's zero-filled `ptsTo rb'.x0 .full (List.replicate pgLen 0#8)` pages together
     with `vmaToken rb'.x0 pgLen`. -/
 abbrev mmapAnonRwZeroVmaSpec : AbiSpec := VerifiedLibraries.MuslRust.mmapAnonRwZeroVmaSpec
 
-theorem mmapAnonRwZeroVmaSpec_frameX16 : mmapAnonRwZeroVmaSpec.FrameX16 :=
-  VerifiedLibraries.MuslRust.mmapAnonRwZeroVmaSpec_frameX16
-
-theorem mmapAnonRwZeroVmaSpec_frameX30 : mmapAnonRwZeroVmaSpec.FrameX30 :=
-  VerifiedLibraries.MuslRust.mmapAnonRwZeroVmaSpec_frameX30
+#derive_abi_frames mmapAnonRwZeroVmaSpec
 
 /-- Persistent post-`__init_libc` context required by `mallocng`:
     - `LibcPostInitCtx libcAddr auxvPtr secureByte` (`need_locks = 0`, `auxv = auxvPtr`, `page_size = 4096`),
@@ -107,7 +99,7 @@ structure MallocngDepsIface (onExit : ProcessOutcome → Prop) (pl : LinkPlaceme
             s.mem.readBytes addr len = bs →
             (∀ (i : Nat) (hi : i < bs.length),
               s.mem.read8 (addr + BitVec.ofNat 64 i) = bs[i]'hi) →
-            let s' := Program.pureMem.evalInst inst s
+            let s' := execInstPure inst s
             s'.status = .Running ∧
             s'.pc = nextPc ∧
             MachineRegs.ofState s' = rb' ∧
@@ -124,14 +116,15 @@ structure MallocngDepsIface (onExit : ProcessOutcome → Prop) (pl : LinkPlaceme
             s'.sigPending = s.sigPending ∧
             s'.exclFails = s.exclFails) ∧
           Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsToUninit addr len ∗ R) post) →
+      (inst ≠ .system false 0#16) →
       Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr len ∗ R) post
 
 /-- Upgrade any `MuslAllocVmaDepsIface onExit pl` directly into a `MallocngDepsIface onExit pl`
-    using `ProofLib`'s `Carbon.Reaches.step_mem_read_uninit_in_ctx`. -/
+    using `ProofLib`'s `AtomSep.Reaches.step_mem_read_uninit_in_ctx`. -/
 def MallocngDepsIface.ofMuslAllocVmaDeps {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (d : MuslAllocVmaDepsIface onExit pl) : MallocngDepsIface onExit pl where
   toMuslAllocVmaDepsIface := d
-  read_uninit_in_ctx := @Carbon.Reaches.step_mem_read_uninit_in_ctx onExit
+  read_uninit_in_ctx := @AtomSep.Reaches.step_mem_read_uninit_in_ctx onExit
 
 @[simp] theorem MallocngDepsIface.ofMuslAllocVmaDeps_ctx {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} (d : MuslAllocVmaDepsIface onExit pl) :
@@ -146,24 +139,12 @@ abbrev MallocngDepsIface.ofMuslAllocDeps := @MallocngDepsIface.ofMuslAllocVmaDep
 abbrev mmapAnonRwZeroSpecAt (vg : VaGranularity) : AbiSpec :=
   VerifiedLibraries.MuslRust.mmapAnonRwZeroSpecAt vg
 
-theorem mmapAnonRwZeroSpecAt_frameX16 (vg : VaGranularity) :
-    (mmapAnonRwZeroSpecAt vg).FrameX16 :=
-  VerifiedLibraries.MuslRust.mmapAnonRwZeroSpecAt_frameX16 vg
-
-theorem mmapAnonRwZeroSpecAt_frameX30 (vg : VaGranularity) :
-    (mmapAnonRwZeroSpecAt vg).FrameX30 :=
-  VerifiedLibraries.MuslRust.mmapAnonRwZeroSpecAt_frameX30 vg
+#derive_abi_frames mmapAnonRwZeroSpecAt
 
 abbrev mmapAnonRwZeroVmaSpecAt (vg : VaGranularity) : AbiSpec :=
   VerifiedLibraries.MuslRust.mmapAnonRwZeroVmaSpecAt vg
 
-theorem mmapAnonRwZeroVmaSpecAt_frameX16 (vg : VaGranularity) :
-    (mmapAnonRwZeroVmaSpecAt vg).FrameX16 :=
-  VerifiedLibraries.MuslRust.mmapAnonRwZeroVmaSpecAt_frameX16 vg
-
-theorem mmapAnonRwZeroVmaSpecAt_frameX30 (vg : VaGranularity) :
-    (mmapAnonRwZeroVmaSpecAt vg).FrameX30 :=
-  VerifiedLibraries.MuslRust.mmapAnonRwZeroVmaSpecAt_frameX30 vg
+#derive_abi_frames mmapAnonRwZeroVmaSpecAt
 
 /-- Granularity-parameterized `MallocngDepsIface`. -/
 structure MallocngDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
@@ -185,7 +166,7 @@ structure MallocngDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome → 
             s.mem.readBytes addr len = bs →
             (∀ (i : Nat) (hi : i < bs.length),
               s.mem.read8 (addr + BitVec.ofNat 64 i) = bs[i]'hi) →
-            let s' := Program.pureMem.evalInst inst s
+            let s' := execInstPure inst s
             s'.status = .Running ∧
             s'.pc = nextPc ∧
             MachineRegs.ofState s' = rb' ∧
@@ -202,13 +183,14 @@ structure MallocngDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome → 
             s'.sigPending = s.sigPending ∧
             s'.exclFails = s.exclFails) ∧
           Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsToUninit addr len ∗ R) post) →
+      (inst ≠ .system false 0#16) →
       Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr len ∗ R) post
 
 def MallocngDepsIfaceAt.ofMuslAllocVmaDeps {vg : VaGranularity}
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (d : MuslAllocVmaDepsIfaceAt vg onExit pl) : MallocngDepsIfaceAt vg onExit pl where
   toMuslAllocVmaDepsIfaceAt := d
-  read_uninit_in_ctx := @Carbon.Reaches.step_mem_read_uninit_in_ctx onExit
+  read_uninit_in_ctx := @AtomSep.Reaches.step_mem_read_uninit_in_ctx onExit
 
 @[simp] theorem MallocngDepsIfaceAt.ofMuslAllocVmaDeps_ctx {vg : VaGranularity}
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -221,6 +203,70 @@ abbrev MallocngDepsIfaceAt.ofMuslAllocDeps := @MallocngDepsIfaceAt.ofMuslAllocVm
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (d : MuslAllocVmaDepsIfaceAt vg onExit pl) :
     (MallocngDepsIfaceAt.ofMuslAllocDeps d).Ctx = d.Ctx := rfl
+
+/-- Non-`mremap` core subset of `MallocngDepsIfaceAt`, for binaries that omit `realloc`/`mremap`. -/
+structure MallocngCoreDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
+    (pl : LinkPlacement) extends MuslAllocCoreVmaDepsIfaceAt vg onExit pl where
+  read_uninit_in_ctx :
+    ∀ {pc nextPc : BitVec 64} {ctx R : SepProp} [SepPersistent ctx]
+      {word : BitVec 32} {inst : Instr} {rb : MachineRegs}
+      {addr : BitVec 64} (len : Nat) {post : BitVec 64 → SepProp},
+      (ctx ⊢ codeAt pc (leBytes32 word)) →
+      pc.toNat % 4 = 0 →
+      Arm64.decode word = some inst →
+      (∀ bs : List (BitVec 8), bs.length = len →
+        ∃ rb' : MachineRegs,
+          (∀ s : State,
+            s.status = .Running →
+            s.pc = pc →
+            MachineRegs.ofState s = rb →
+            s.mem.canRead addr len = true →
+            s.mem.readBytes addr len = bs →
+            (∀ (i : Nat) (hi : i < bs.length),
+              s.mem.read8 (addr + BitVec.ofNat 64 i) = bs[i]'hi) →
+            let s' := execInstPure inst s
+            s'.status = .Running ∧
+            s'.pc = nextPc ∧
+            MachineRegs.ofState s' = rb' ∧
+            s'.mem = s.mem ∧
+            s'.tpidrEl0 = s.tpidrEl0 ∧
+            s'.brkStart = s.brkStart ∧
+            s'.brk = s.brk ∧
+            s'.physMemAvail = s.physMemAvail ∧
+            s'.fs = s.fs ∧
+            s'.trace = s.trace ∧
+            s'.sigActions = s.sigActions ∧
+            s'.sigAltStack = s.sigAltStack ∧
+            s'.sigMask = s.sigMask ∧
+            s'.sigPending = s.sigPending ∧
+            s'.exclFails = s.exclFails) ∧
+          Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsToUninit addr len ∗ R) post) →
+      (inst ≠ .system false 0#16) →
+      Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr len ∗ R) post
+
+/-- Upgrade any `MuslAllocCoreVmaDepsIfaceAt vg onExit pl` into a `MallocngCoreDepsIfaceAt`. -/
+def MallocngCoreDepsIfaceAt.ofMuslAllocCoreVmaDeps {vg : VaGranularity}
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (d : MuslAllocCoreVmaDepsIfaceAt vg onExit pl) : MallocngCoreDepsIfaceAt vg onExit pl where
+  toMuslAllocCoreVmaDepsIfaceAt := d
+  read_uninit_in_ctx := @AtomSep.Reaches.step_mem_read_uninit_in_ctx onExit
+
+@[simp] theorem MallocngCoreDepsIfaceAt.ofMuslAllocCoreVmaDeps_ctx {vg : VaGranularity}
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (d : MuslAllocCoreVmaDepsIfaceAt vg onExit pl) :
+    (MallocngCoreDepsIfaceAt.ofMuslAllocCoreVmaDeps d).Ctx = d.Ctx := rfl
+
+/-- Forget the `mremap` contracts to view any `MallocngDepsIfaceAt` as a `MallocngCoreDepsIfaceAt`. -/
+def MallocngDepsIfaceAt.toCore {vg : VaGranularity}
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (d : MallocngDepsIfaceAt vg onExit pl) : MallocngCoreDepsIfaceAt vg onExit pl where
+  toMuslAllocCoreVmaDepsIfaceAt := d.toMuslAllocVmaDepsIfaceAt.toCore
+  read_uninit_in_ctx := d.read_uninit_in_ctx
+
+@[simp] theorem MallocngDepsIfaceAt.toCore_ctx {vg : VaGranularity}
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (d : MallocngDepsIfaceAt vg onExit pl) :
+    d.toCore.Ctx = d.Ctx := rfl
 
 end VerifiedLibraries.Mallocng
 end

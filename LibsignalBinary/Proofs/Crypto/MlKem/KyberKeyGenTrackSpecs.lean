@@ -33,10 +33,10 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenTrackSpecs
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp MachineRegs StackBelow Reaches regsOwn ptsTo ptsToUninit
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.SHA3 (sha3_512List)
 open CryptoGames.MLKEM (
   mlkemQ Poly Poly16 zeroPoly polyAdd polyNtt byteEncode sampleNtt sampleMatrixWith

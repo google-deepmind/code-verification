@@ -140,7 +140,7 @@ impl LlvmAssembler {
                 "--edition=2024",
                 "--target=aarch64-unknown-linux-gnu",
                 "-C",
-                "target-feature=+v8.2a,+aes,+sha2,+sha3,+neon,+lse,+rcpc,+rcpc2,+crc,+dit",
+                "target-feature=+v8.2a,+aes,+sha2,+sha3,+neon,+lse,+rcpc,+rcpc2,+crc,+dit,+dotprod,+fp16",
                 "--crate-type=lib",
                 "--emit=obj",
             ])

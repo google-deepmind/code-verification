@@ -12,6 +12,7 @@ module
 public import Computational.Proofs.Game.PromotedCostedReds.SanOracleCore -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.SimFig8SanOracle -- proof-setup: allow-public-import
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8SanSem
+public import Computational.Proofs.Game.PromotedCostedReds.SimFig8SanGame -- proof-setup: allow-public-import
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Refinement.GhostStep
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
@@ -103,7 +104,7 @@ canonical wire encoding on `honest`. -/
 
 section SnapExtraProofs
 
-private theorem modify_mem_inv {α : Type} {P : α → Prop} {cs : List α} {ci : ℕ} {f : α → α}
+theorem modify_mem_inv {α : Type} {P : α → Prop} {cs : List α} {ci : ℕ} {f : α → α}
     (hcs : ∀ x ∈ cs, P x) (hf : ∀ x, P x → P (f x)) :
     ∀ y ∈ cs.modify ci f, P y := by
   induction cs generalizing ci with
@@ -228,7 +229,7 @@ private theorem onAcceptPure_honest_eq {PQ Pt : Type} {ℓ : ℕ} (qep : ℕ) (Q
   · simp only [Bool.false_eq_true, ↓reduceIte]; split_ifs <;> rfl
   · simp only [↓reduceIte]; rcases s.mir.inTransit Q.other w with _ | _ <;> rfl
 
-private def ChainSnapWF {PQ Pt : Type} {ℓ : ℕ}
+@[expose] def ChainSnapWF {PQ Pt : Type} {ℓ : ℕ}
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) : Prop :=
   (∀ R, (sC.base.chains R).length ≤ 5 ∧ ∀ g ∈ sC.base.chains R, g.skipped.length ≤ 2000) ∧
     (∀ e ∈ sC.snaps, SnapWF e.2.2) ∧
@@ -487,7 +488,7 @@ private theorem semCorrHookTGB_chainSnapWF {PQ PQC Pt : Type} {ℓ : ℕ}
           (fig8StTruncSkB B_skip fig8st) (hch' Q)
       · exact hs.2.1 e he'
 
-private theorem semHandleHookDedupS_chainSnapWF {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
+theorem semHandleHookDedupS_chainSnapWF {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
     {ℓ : ℕ} {ι : Type} {T' : OracleSpec ι} {Ex : Type}
     (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
@@ -557,7 +558,7 @@ abbrev Fig8G (Pt : Type) (ℓ : ℕ) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (Fig8G Pt ℓ) ProbComp) +
     CryptoGames.SM.oracleImpl fig 3 (qep + 1) cfg
 
-private theorem simulateQ_fig8GameImpl_liftProb {Pt α : Type} [DecidableEq Pt] {ℓ : ℕ}
+theorem simulateQ_fig8GameImpl_liftProb {Pt α : Type} [DecidableEq Pt] {ℓ : ℕ}
     (fig : CryptoGames.SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt)
       (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
     (qep : ℕ) (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ))
@@ -583,7 +584,7 @@ private theorem simulateQ_fig8GameImpl_liftProb {Pt α : Type} [DecidableEq Pt] 
     simp only [bind_assoc, pure_bind]
     exact bind_congr fun u => ih u
 
-private theorem simulateQ_fig8GameImpl_inl {PQ Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
+theorem simulateQ_fig8GameImpl_inl {PQ Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
     (fig : CryptoGames.SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt)
       (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
     (qep : ℕ) (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ))
@@ -606,7 +607,7 @@ private theorem simulateQ_fig8GameImpl_inl {PQ Pt : Type} [DecidableEq Pt] {ℓ 
   rw [h, simulateQ_fig8GameImpl_liftProb, bind_assoc]
   exact bind_congr fun _ => by simp
 
-private theorem simulateQ_fig8GameImpl_transmitQuery {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
+theorem simulateQ_fig8GameImpl_transmitQuery {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
     (fig : CryptoGames.SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt)
       (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
     (qep : ℕ) (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ))
@@ -620,7 +621,7 @@ private theorem simulateQ_fig8GameImpl_transmitQuery {Pt : Type} [DecidableEq Pt
     OracleQuery.cont_query, id_map]
   rfl
 
-private theorem simulateQ_fig8GameImpl_challQuery {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
+theorem simulateQ_fig8GameImpl_challQuery {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
     (fig : CryptoGames.SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt)
       (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
     (qep : ℕ) (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ))
@@ -634,7 +635,7 @@ private theorem simulateQ_fig8GameImpl_challQuery {Pt : Type} [DecidableEq Pt] {
     OracleQuery.cont_query, id_map]
   rfl
 
-private theorem simulateQ_fig8GameImpl_deliverQuery {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
+theorem simulateQ_fig8GameImpl_deliverQuery {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
     (fig : CryptoGames.SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt)
       (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
     (qep : ℕ) (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ))
@@ -647,7 +648,7 @@ private theorem simulateQ_fig8GameImpl_deliverQuery {Pt : Type} [DecidableEq Pt]
     OracleQuery.cont_query, id_map]
   rfl
 
-private theorem simulateQ_fig8GameImpl_injectQuery {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
+theorem simulateQ_fig8GameImpl_injectQuery {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
     (fig : CryptoGames.SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt)
       (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
     (qep : ℕ) (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ))
@@ -660,7 +661,7 @@ private theorem simulateQ_fig8GameImpl_injectQuery {Pt : Type} [DecidableEq Pt] 
     OracleQuery.cont_query, id_map]
   rfl
 
-private theorem simulateQ_fig8GameImpl_corrQuery {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
+theorem simulateQ_fig8GameImpl_corrQuery {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
     (fig : CryptoGames.SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt)
       (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
     (qep : ℕ) (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ))
@@ -672,6 +673,43 @@ private theorem simulateQ_fig8GameImpl_corrQuery {Pt : Type} [DecidableEq Pt] {�
   simp only [CryptoGames.SM.corrQuery, query, simulateQ_query, OracleQuery.input_query,
     OracleQuery.cont_query, id_map]
   rfl
+
+theorem simulateQ_runner_eq_of_inv {ι₁ ι₂ : Type} {G : OracleSpec ι₁} {T : OracleSpec ι₂}
+    {St GSt : Type}
+    (impl : QueryImpl T (StateT GSt ProbComp))
+    (O₁ O₂ : QueryImpl (unifSpec + G) (StateT St (OracleComp T)))
+    (hinl₁ : ∀ n st gs,
+      (simulateQ impl ((O₁ (.inl n)).run st)).run gs =
+        (query (spec := unifSpec) n >>= fun u => pure ((u, st), gs)))
+    (hinl₂ : ∀ n st gs,
+      (simulateQ impl ((O₂ (.inl n)).run st)).run gs =
+        (query (spec := unifSpec) n >>= fun u => pure ((u, st), gs)))
+    (Inv : ℕ → St → GSt → Prop)
+    (hstepEq : ∀ m t st gs, Inv (m + 1) st gs →
+      (simulateQ impl ((O₁ (.inr t)).run st)).run gs =
+        (simulateQ impl ((O₂ (.inr t)).run st)).run gs)
+    (hstepInv : ∀ m t st gs, Inv (m + 1) st gs →
+      ∀ x ∈ support ((simulateQ impl ((O₂ (.inr t)).run st)).run gs), Inv m x.1.2 x.2)
+    {α : Type} (oa : OracleComp (unifSpec + G) α) (m : ℕ)
+    (hq : oa.IsQueryBoundP (isGameQuery (G := G)) m)
+    (st : St) (gs : GSt) (hInv : Inv m st gs) :
+    (simulateQ impl ((simulateQ O₁ oa).run st)).run gs =
+      (simulateQ impl ((simulateQ O₂ oa).run st)).run gs := by
+  induction oa using OracleComp.inductionOn generalizing m st gs with
+  | pure a => rfl
+  | query_bind q mx ih =>
+    have hq' := (isQueryBoundP_query_bind_iff _ q mx m).mp hq
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+      id_map, StateT.run_bind]
+    rcases q with n | t
+    · rw [hinl₁ n st gs, hinl₂ n st gs]; simp only [bind_assoc, pure_bind]
+      exact bind_congr fun u => ih u m (by simpa [isGameQuery] using hq'.2 u) st gs hInv
+    · have hm_pos : 0 < m := by simpa [isGameQuery] using hq'.1
+      rcases m with _ | m'
+      · omega
+      rw [hstepEq m' t st gs hInv]
+      exact bind_congr_of_forall_mem_support _ fun x hx =>
+        ih x.1.1 m' (by simpa [isGameQuery] using hq'.2 x.1.1) x.1.2 x.2 (hstepInv m' t st gs hInv x hx)
 
 abbrev SimImpl (PQ PQC Pt : Type) (ℓ : ℕ) :=
   QueryImpl (unifSpec + CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) PQC Bytes)
@@ -739,29 +777,11 @@ private theorem simulateQ_fig8GameImpl_eq_of_inv {PQ PQC Pt : Type} [DecidableEq
       (isGameQuery (G := CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) PQC Bytes)) m)
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (gs : Fig8G Pt ℓ) (hInv : Inv m sC gs) :
     (simulateQ (fig8GameImpl fig qep cfg) ((simulateQ O₁ oa).run sC)).run gs =
-      (simulateQ (fig8GameImpl fig qep cfg) ((simulateQ O₂ oa).run sC)).run gs := by
-  induction oa using OracleComp.inductionOn generalizing m sC gs with
-  | pure a => rfl
-  | query_bind q mx ih =>
-    have hq' := (isQueryBoundP_query_bind_iff _ q mx m).mp hq
-    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-      id_map, StateT.run_bind]
-    rcases q with n | t
-    · have hqu : ∀ u, (mx u).IsQueryBoundP
-          (isGameQuery (G := CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) PQC Bytes)) m :=
-        fun u => by simpa [isGameQuery] using hq'.2 u
-      rw [hinl₁ n, hinl₂ n, simulateQ_fig8GameImpl_inl]
-      simp only [bind_assoc, pure_bind]
-      exact bind_congr fun u => ih u m (hqu u) sC gs hInv
-    · have hm_pos : 0 < m := by simpa [isGameQuery] using hq'.1
-      rcases m with _ | m'
-      · omega
-      have hqu : ∀ u, (mx u).IsQueryBoundP
-          (isGameQuery (G := CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) PQC Bytes)) m' :=
-        fun u => by simpa [isGameQuery] using hq'.2 u
-      rw [hstepEq m' t sC gs hInv]
-      exact bind_congr_of_forall_mem_support _ fun x hx =>
-        ih x.1.1 m' (hqu x.1.1) x.1.2 x.2 (hstepInv m' t sC gs hInv x hx)
+      (simulateQ (fig8GameImpl fig qep cfg) ((simulateQ O₂ oa).run sC)).run gs :=
+  simulateQ_runner_eq_of_inv (fig8GameImpl fig qep cfg) O₁ O₂
+    (fun n s gs => by rw [hinl₁ n, simulateQ_fig8GameImpl_inl])
+    (fun n s gs => by rw [hinl₂ n, simulateQ_fig8GameImpl_inl])
+    Inv hstepEq hstepInv oa m hq sC gs hInv
 
 theorem sm_run_simFig8ClampOf_eq_of_inv {PQ PQC Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
     (P : Params PQ PQC) (fig : CryptoGames.SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt)
@@ -832,778 +852,14 @@ theorem KeptInv.mono {Pt : Type} {B0 B0' : ℕ} {k : Kept Pt}
     (hle : B0 ≤ B0') (hk : KeptInv B0 k) : KeptInv B0' k :=
   ⟨fun st hst => (hk.1 st hst).mono hle, fun t v hv => (hk.2 t v hv).mono hle⟩
 
-private theorem sendsIn_succ_eq_not (p : Party) (t : ℕ) :
-    p.sendsIn (t + 1) = !(p.sendsIn t) := by
-  by_cases h : t % 2 = 1
-  · have h1 : (t + 1) % 2 = 0 := by omega
-    cases p <;> simp only [Party.sendsIn, h, h1] <;> rfl
-  · have h0 : t % 2 = 0 := by omega
-    have h1 : (t + 1) % 2 = 1 := by omega
-    cases p <;> simp only [Party.sendsIn, h0, h1] <;> rfl
-
-private theorem skipKeys_length_local {CK MK : Type}
-    (G : _) (n : ℕ) (w : CK) (p : ℕ) (acc : List (ℕ × MK)) :
-    (skipKeys G n w p acc).2.length = acc.length + n := by
-  induction n generalizing w p acc with
-  | zero => simp only [skipKeys, Nat.add_zero]
-  | succ n ih => simp only [skipKeys, ih, List.length_cons]; omega
-
-private theorem skippedLenLe_of_lFS_receive {Pt : Type} {C : Crypto}
-    {codec : SignalMessageProtoCodec} {ℓ : ℕ}
-    {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {B0 : ℕ}
-    {v v' : RatchetReceiverState (BitVec 256) (BitVec 256)}
-    {a : Header Pt} {c : ℕ × LibsignalCiphertextWithSalt32}
-    {i : ℕ} {m : LibsignalMsgPublicPart × Plain ℓ}
-    (hv : SkippedLenLe B0 v)
-    (hrec : (lFS C codec ℓ encT idOf 25000).receive v a c = some (v', i, m)) :
-    SkippedLenLe (B0 + 25000) v' := by
-  rcases c with ⟨idx, wsc⟩
-  dsimp only [lFS, fromAEADPRG, CryptoGames.AEADScheme.movePubPartToAD] at hrec
-  rcases hlk : v.skippedKeys.lookup idx with _ | key
-  · rw [hlk] at hrec
-    split_ifs at hrec with hbad
-    have hnot : ¬ idx ≤ v.lastIndex ∧ ¬ 25000 < idx - v.lastIndex - 1 := not_or.mp hbad
-    rcases hpub : lPubOf codec wsc with _ | pub
-    · rw [hpub] at hrec; cases hrec
-    · rw [hpub] at hrec
-      dsimp only at hrec
-      rcases hdec : (lAead C codec ℓ encT idOf).dec
-          ((lChainPRG C.F (idx - 1)).gen
-            (skipKeys (lChainPRG C.F) (idx - v.lastIndex - 1)
-              v.chainKey v.lastIndex v.skippedKeys).1).2
-          ((idx, a), pub) wsc with _ | pm
-      · rw [hdec] at hrec; cases hrec
-      · rw [hdec] at hrec
-        simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hrec
-        rcases hrec with ⟨rfl, rfl, rfl⟩
-        unfold SkippedLenLe at hv ⊢
-        dsimp only
-        rw [skipKeys_length_local]
-        omega
-  · rw [hlk] at hrec
-    dsimp only at hrec
-    rcases hpub : lPubOf codec wsc with _ | pub
-    · rw [hpub] at hrec; cases hrec
-    · rw [hpub] at hrec
-      dsimp only at hrec
-      rcases hdec : (lAead C codec ℓ encT idOf).dec key ((idx, a), pub) wsc with _ | pm
-      · rw [hdec] at hrec; cases hrec
-      · rw [hdec] at hrec
-        simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hrec
-        rcases hrec with ⟨rfl, rfl, rfl⟩
-        unfold SkippedLenLe at hv ⊢
-        exact Nat.le_trans (List.length_filter_le _ _) (by omega)
-
-private theorem fig8PartyInv_init {Pt : Type} [Zero Pt]
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (C : Crypto)
-    (codec : SignalMessageProtoCodec) (ℓ : ℕ)
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
-    (R : Party) (k : BitVec 256 × BitVec 256) :
-    Fig8PartyInv 0
-      (initParty (dhScheme Dh) (rootPRNG C.F encPt) (lFS C codec ℓ encT idOf 25000)
-        lam R k) := by
-  refine ⟨?_, ?_⟩
-  · cases R <;> simp [Fig8CkaInv, initParty, Party.sendsIn, dhScheme]
-  · intro t v hv
-    cases R
-    · simp only [initParty] at hv
-      split_ifs at hv with ht
-      · simp only [Option.some.injEq] at hv; subst hv
-        simp [SkippedLenLe, lFS, fromAEADPRG]
-    · simp [initParty] at hv
-
-private theorem fig8PartyInv_send {Pt : Type} [Zero Pt]
-    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {C : Crypto}
-    {codec : SignalMessageProtoCodec} {ℓ : ℕ}
-    {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {lam : Pt}
-    {B0 : ℕ} {st : Fig8St Pt} (hst : Fig8PartyInv B0 st)
-    (m : LibsignalMsgPublicPart × Plain ℓ) (r : BitVec 256) :
-    Fig8PartyInv B0
-      ((lFig8 Dh encPt C codec ℓ encT idOf 25000 lam).send st m r).1 := by
-  rcases hst with ⟨hcka, hvr⟩
-  dsimp only [lFig8, CryptoGames.SM.Construction.scheme, CryptoGames.SM.Construction.send]
-  by_cases hs : st.id.sendsIn (st.tcur + 1) = true
-  · unfold Fig8CkaInv at hcka
-    simp only [hs, ↓reduceIte] at hcka
-    rcases hcka with ⟨h, hγ⟩
-    simp only [hs, ↓reduceIte, hγ, dhScheme]
-    have hs2 : st.id.sendsIn (st.tcur + 1 + 1) = false := by
-      rw [sendsIn_succ_eq_not, hs]; rfl
-    exact ⟨by simp [Fig8CkaInv, hs2], hvr⟩
-  · have hs0 : st.id.sendsIn (st.tcur + 1) = false := Bool.eq_false_iff.mpr hs
-    simp only [hs0, Bool.false_eq_true, ↓reduceIte]
-    cases st.vS <;> exact ⟨hcka, hvr⟩
-
-private theorem fig8PartyInv_receive {Pt : Type} [Zero Pt]
-    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {C : Crypto}
-    {codec : SignalMessageProtoCodec} {ℓ : ℕ}
-    {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {lam : Pt}
-    {B0 : ℕ} {st st' : Fig8St Pt} {c : Fig8C Pt} {t i : ℕ}
-    {m : LibsignalMsgPublicPart × Plain ℓ}
-    (hst : Fig8PartyInv B0 st)
-    (hrec : (lFig8 Dh encPt C codec ℓ encT idOf 25000 lam).receive st c =
-      some (st', t, i, m)) :
-    Fig8PartyInv (B0 + 25000) st' := by
-  rcases hst with ⟨hcka, hvr⟩
-  dsimp only [lFig8, CryptoGames.SM.Construction.scheme, CryptoGames.SM.Construction.receive] at hrec
-  by_cases hbad : (st.id.sendsIn c.1.1 || decide (st.tcur + 1 < c.1.1)) = true
-  · simp [hbad] at hrec
-  · simp only [hbad, Bool.false_eq_true, ↓reduceIte] at hrec
-    have hbad' : st.id.sendsIn c.1.1 = false ∧ ¬ st.tcur + 1 < c.1.1 := by
-      simpa [Bool.or_eq_true] using hbad
-    by_cases heq : c.1.1 = st.tcur + 1
-    · simp only [heq, ↓reduceIte] at hrec
-      rcases hc2 : c.1.2 with _ | Tn
-      · rw [hc2] at hrec; cases hrec
-      · rw [hc2] at hrec
-        unfold Fig8CkaInv at hcka
-        have hs0 : st.id.sendsIn (st.tcur + 1) = false := by rw [← heq]; exact hbad'.1
-        simp only [hs0, Bool.false_eq_true, ↓reduceIte] at hcka
-        rcases hcka with ⟨x, hγ⟩
-        simp only [hγ, dhScheme, Function.update_self] at hrec
-        rcases hfs : (lFS C codec ℓ encT idOf 25000).receive
-            ((lFS C codec ℓ encT idOf 25000).initReceiver
-              ((rootPRNG C.F encPt).up st.root (Dh.dh x Tn)).2)
-            c.1 c.2 with _ | ⟨v', idx, pm⟩
-        · rw [hfs] at hrec; cases hrec
-        · rw [hfs] at hrec
-          simp only [Option.some.injEq, Prod.mk.injEq] at hrec
-          rcases hrec with ⟨rfl, rfl, rfl, rfl⟩
-          have hs2 : st.id.sendsIn (st.tcur + 1 + 1) = true := by
-            rw [sendsIn_succ_eq_not, hs0]; rfl
-          refine ⟨by simp [Fig8CkaInv, hs2], ?_⟩
-          intro t' v0 hv0
-          dsimp only at hv0
-          by_cases ht' : t' = st.tcur + 1
-          · subst ht'
-            simp only [Function.update_self, Option.some.injEq] at hv0; subst hv0
-            have hinit : SkippedLenLe B0
-                ((lFS C codec ℓ encT idOf 25000).initReceiver
-                  ((rootPRNG C.F encPt).up st.root (Dh.dh x Tn)).2) := by
-              simp [SkippedLenLe, lFS, fromAEADPRG]
-            exact skippedLenLe_of_lFS_receive hinit hfs
-          · simp only [Function.update_of_ne ht'] at hv0
-            exact (hvr t' v0 hv0).mono (by omega)
-    · simp only [heq, ↓reduceIte] at hrec
-      rcases hvt : st.vR c.1.1 with _ | v
-      · rw [hvt] at hrec; cases hrec
-      · rw [hvt] at hrec
-        dsimp only at hrec
-        rcases hfs : (lFS C codec ℓ encT idOf 25000).receive v c.1 c.2
-            with _ | ⟨v', idx, pm⟩
-        · rw [hfs] at hrec; cases hrec
-        · rw [hfs] at hrec
-          simp only [Option.some.injEq, Prod.mk.injEq] at hrec
-          rcases hrec with ⟨rfl, rfl, rfl, rfl⟩
-          refine ⟨hcka, ?_⟩
-          intro t' v0 hv0
-          dsimp only at hv0
-          by_cases ht' : t' = c.1.1
-          · subst ht'
-            simp only [Function.update_self, Option.some.injEq] at hv0; subst hv0
-            exact skippedLenLe_of_lFS_receive (hvr c.1.1 v hvt) hfs
-          · simp only [Function.update_of_ne ht'] at hv0
-            exact (hvr t' v0 hv0).mono (by omega)
-
-private theorem keptInv_unknown {Pt : Type} (B0 : ℕ) : KeptInv B0 (Kept.unknown (Pt := Pt)) :=
-  ⟨fun _ h => (nomatch h), fun _ _ h => (nomatch h)⟩
-
-private theorem keptInv_ofSt {Pt : Type} {B0 : ℕ} {st : Fig8St Pt} (hst : Fig8PartyInv B0 st) :
-    KeptInv B0 (Kept.ofSt st) :=
-  ⟨fun _ h => Option.some.inj h ▸ hst, hst.2⟩
-
-private theorem keptInv_send {Pt : Type} [Zero Pt]
-    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {C : Crypto}
-    {codec : SignalMessageProtoCodec} {ℓ : ℕ}
-    {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {lam : Pt}
-    {B0 : ℕ} {k : Kept Pt} (hk : KeptInv B0 k) :
-    KeptInv B0
-      (Kept.send (ℓ := ℓ) (fig := lFig8 Dh encPt C codec ℓ encT idOf 25000 lam) k) := by
-  unfold Kept.send
-  rcases hfull : k.full with _ | st
-  · exact hk
-  · dsimp only
-    have hst := hk.1 st hfull
-    split_ifs with hs
-    · exact ⟨fun _ h => (nomatch h), hst.2⟩
-    · exact ⟨fun _ h => Option.some.inj h ▸ fig8PartyInv_send hst _ _, hk.2⟩
-
-private theorem keptInv_recv {Pt : Type} [Zero Pt]
-    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {C : Crypto}
-    {codec : SignalMessageProtoCodec} {ℓ : ℕ}
-    {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {lam : Pt}
-    {B0 : ℕ} {c : Fig8C Pt} {k : Kept Pt} (hk : KeptInv B0 k) :
-    KeptInv (B0 + 25000)
-      (Kept.recv (fig := lFig8 Dh encPt C codec ℓ encT idOf 25000 lam)
-        (fs := lFS C codec ℓ encT idOf 25000) c k) := by
-  unfold Kept.recv
-  rcases hfull : k.full with _ | st
-  · dsimp only
-    refine ⟨fun _ h => (nomatch h), ?_⟩
-    intro t' v0 hv0
-    dsimp only at hv0
-    by_cases ht' : t' = c.1.1
-    · subst ht'
-      simp only [Function.update_self] at hv0
-      rcases hrs : k.rs c.1.1 with _ | v
-      · simp [hrs] at hv0
-      · rw [hrs] at hv0
-        dsimp only [Option.bind] at hv0
-        rcases hfs : (lFS C codec ℓ encT idOf 25000).receive v c.1 c.2
-            with _ | ⟨v', idx, pm⟩
-        · rw [hfs] at hv0; cases hv0
-        · simp only [hfs, Option.map_some, Option.some.injEq] at hv0; subst hv0
-          exact skippedLenLe_of_lFS_receive (hk.2 c.1.1 v hrs) hfs
-    · simp only [Function.update_of_ne ht'] at hv0
-      exact (hk.2 t' v0 hv0).mono (by omega)
-  · dsimp only
-    have hst := hk.1 st hfull
-    rcases hrec : (lFig8 Dh encPt C codec ℓ encT idOf 25000 lam).receive st c
-        with _ | ⟨st', t, i, pm⟩
-    · dsimp only
-      exact ⟨fun _ h => (nomatch h), fun t' v hv => (hst.2 t' v hv).mono (by omega)⟩
-    · dsimp only
-      exact ⟨fun _ h => Option.some.inj h ▸ fig8PartyInv_receive hst hrec,
-        fun t' v hv => (hk.2 t' v hv).mono (by omega)⟩
-
-private theorem sanRS_eq_self {B0 T : ℕ} {v : RatchetReceiverState (BitVec 256) (BitVec 256)}
-    (hle : B0 ≤ T) (hv : SkippedLenLe B0 v) : sanRS T v = v := by
-  cases v
-  simp only [sanRS, List.take_of_length_le (Nat.le_trans hv hle)]
-
-private theorem sanRS_nil (T : ℕ) (ck : BitVec 256) (idx : ℕ) :
-    sanRS T ⟨ck, idx, []⟩ = ⟨ck, idx, []⟩ := by
-  simp [sanRS]
-
-private theorem sanGamma_eq_self {Pt : Type} [Zero Pt] (lam : Pt) {st : Fig8St Pt}
-    (hcka : Fig8CkaInv st) : sanGamma lam st = st.γ := by
-  unfold Fig8CkaInv at hcka
-  unfold sanGamma
-  by_cases hs : st.id.sendsIn (st.tcur + 1) = true
-  · simp only [hs, ↓reduceIte] at hcka ⊢
-    rcases hcka with ⟨h, hγ⟩; simp [hγ]
-  · simp only [hs, Bool.false_eq_true, ↓reduceIte] at hcka ⊢
-    rcases hcka with ⟨x, hγ⟩; simp [hγ]
-
-private theorem sanAt_eq_self {Pt : Type} [Zero Pt] {B0 T : ℕ} (lam : Pt) (t : ℕ) {st : Fig8St Pt}
-    (hle : B0 ≤ T) (hst : Fig8PartyInv B0 st) : sanAt T lam t st = st := by
-  have hγ := sanGamma_eq_self lam hst.1
-  have hvR : (fun j => if j = t then (st.vR t).map (sanRS T) else st.vR j) = st.vR := by
-    funext j
-    split_ifs with hj
-    · subst hj
-      rcases hv : st.vR j with _ | v
-      · rfl
-      · simp [sanRS_eq_self hle (hst.2 j v hv)]
-    · rfl
-  cases st
-  dsimp only [sanAt] at hvR hγ ⊢
-  rw [hvR, hγ]
-
-
-private theorem fig8San_receive_eq {Pt Key M Coins : Type} [Zero Pt] {B0 T : ℕ} (lam : Pt)
-    (fig : CryptoGames.SMScheme Key (Fig8St Pt) M Coins (Fig8C Pt))
-    {st : Fig8St Pt} (hle : B0 ≤ T) (hst : Fig8PartyInv B0 st) (c : Fig8C Pt) :
-    (fig8San T lam fig).receive st c = fig.receive st c := by
-  simp only [fig8San, sanAt_eq_self lam c.1.1 hle hst]
-
-private theorem fsSan_receive_eq {SS AD M C : Type} {B0 T : ℕ}
-    (fs : CryptoGames.FSAEADScheme (BitVec 256) SS
-      (RatchetReceiverState (BitVec 256) (BitVec 256)) AD M C)
-    {v : RatchetReceiverState (BitVec 256) (BitVec 256)}
-    (hle : B0 ≤ T) (hv : SkippedLenLe B0 v) (h : AD) (c : C) :
-    (fsSan T fs).receive v h c = fs.receive v h c := by
-  simp only [fsSan, sanRS_eq_self hle hv]
-
-private theorem kept_recv_congr_of_inv {Pt : Type} {ℓ B0 : ℕ}
-    {fig₁ fig₂ : CryptoGames.SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)}
-    {fs₁ fs₂ : CryptoGames.FSAEADScheme (BitVec 256) (RatchetSenderState (BitVec 256))
-      (RatchetReceiverState (BitVec 256) (BitVec 256)) (Header Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)}
-    (hfig : ∀ st c, Fig8PartyInv B0 st → fig₁.receive st c = fig₂.receive st c)
-    (hfs : ∀ v h c, SkippedLenLe B0 v → fs₁.receive v h c = fs₂.receive v h c)
-    (c : Fig8C Pt) {k : Kept Pt} (hk : KeptInv B0 k) :
-    Kept.recv (ℓ := ℓ) (fig := fig₁) (fs := fs₁) c k =
-      Kept.recv (ℓ := ℓ) (fig := fig₂) (fs := fs₂) c k := by
-  unfold Kept.recv
-  rcases hfull : k.full with _ | st
-  · dsimp only
-    congr 1; funext j
-    by_cases hj : j = c.1.1
-    · subst hj
-      simp only [Function.update_self]
-      rcases hrs : k.rs c.1.1 with _ | v
-      · rfl
-      · simp only [Option.bind_some, hfs v c.1 c.2 (hk.2 c.1.1 v hrs)]
-    · simp only [Function.update_of_ne hj]
-  · dsimp only
-    rw [hfig st c (hk.1 st hfull)]
-
-private theorem kept_eval_congr_of_inv {Pt : Type} {ℓ B0 : ℕ}
-    {fig₁ fig₂ : CryptoGames.SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)}
-    {fs₁ fs₂ : CryptoGames.FSAEADScheme (BitVec 256) (RatchetSenderState (BitVec 256))
-      (RatchetReceiverState (BitVec 256) (BitVec 256)) (Header Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)}
-    (hfig : ∀ st c, Fig8PartyInv B0 st → fig₁.receive st c = fig₂.receive st c)
-    (hfs : ∀ v h c, SkippedLenLe B0 v → fs₁.receive v h c = fs₂.receive v h c)
-    (c : Fig8C Pt) {k : Kept Pt} (hk : KeptInv B0 k) :
-    Kept.eval (ℓ := ℓ) (fig := fig₁) (fs := fs₁) c k =
-      Kept.eval (ℓ := ℓ) (fig := fig₂) (fs := fs₂) c k := by
-  unfold Kept.eval
-  rcases hfull : k.full with _ | st
-  · dsimp only
-    rcases hrs : k.rs c.1.1 with _ | v
-    · rfl
-    · simp only [Option.map_some, hfs v c.1 c.2 (hk.2 c.1.1 v hrs)]
-  · dsimp only
-    rw [hfig st c (hk.1 st hfull)]
-
-private theorem sentEval_congr_of_nil {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
-    {fs₁ fs₂ : CryptoGames.FSAEADScheme (BitVec 256) (RatchetSenderState (BitVec 256))
-      (RatchetReceiverState (BitVec 256) (BitVec 256)) (Header Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)}
-    (hfs : ∀ ck idx h c, fs₁.receive ⟨ck, idx, []⟩ h c = fs₂.receive ⟨ck, idx, []⟩ h c)
-    (sent : List (Fig8C Pt × RatchetSenderState (BitVec 256))) (c c' : Fig8C Pt) :
-    sentEval (ℓ := ℓ) (fs := fs₁) sent c c' =
-      sentEval (ℓ := ℓ) (fs := fs₂) sent c c' := by
-  unfold sentEval
-  congr 1; funext e
-  rw [hfs e.2.chainKey e.2.lastIndex c'.1 c'.2]
-
-private theorem kept_recv_figS_eq {PQ PQC Pt : Type} [Zero Pt] {ℓ B0 T : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt)
-    (hle : B0 ≤ T) (c : Fig8C Pt) {k : Kept Pt} (hk : KeptInv B0 k) :
-    Kept.recv (ℓ := ℓ) (fig := figS (ℓ := ℓ) P Dh encPt encT lam T)
-        (fs := fsS (ℓ := ℓ) P encT T) c k =
-      Kept.recv (ℓ := ℓ)
-        (fig := lFig8 Dh encPt P.C P.codec ℓ encT
-          (fun R => if R == Party.A then P.idA else P.idB) 25000 lam)
-        (fs := lFS P.C P.codec ℓ encT
-          (fun R => if R == Party.A then P.idA else P.idB) 25000) c k :=
-  kept_recv_congr_of_inv
-    (fun _ c₀ hst => fig8San_receive_eq lam _ hle hst c₀)
-    (fun _ h₀ c₀ hv => fsSan_receive_eq _ hle hv h₀ c₀)
-    c hk
-
-private theorem predictReceive_fig8Clamp_figS_eq {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {ℓ B B0 T : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt)
-    (hle : B0 ≤ T) {sC : LibsignalToModularSchemeSimState PQ Pt ℓ} {Q : Party}
-    (hk : KeptInv B0 (sC.kept Q)) (c c' : Fig8C Pt) :
-    predictReceive (fig := fig8Clamp B (figS (ℓ := ℓ) P Dh encPt encT lam T))
-        (fs := fsClampSim B (fsS (ℓ := ℓ) P encT T)) sC Q c c' =
-      predictReceive
-        (fig := fig8Clamp B (lFig8 Dh encPt P.C P.codec ℓ encT
-          (fun R => if R == Party.A then P.idA else P.idB) 25000 lam))
-        (fs := fsClampSim B (lFS P.C P.codec ℓ encT
-          (fun R => if R == Party.A then P.idA else P.idB) 25000)) sC Q c c' := by
-  unfold predictReceive
-  have hke :
-      Kept.eval (fig := fig8Clamp B (figS (ℓ := ℓ) P Dh encPt encT lam T))
-        (fs := fsClampSim B (fsS (ℓ := ℓ) P encT T)) c' (sC.kept Q) =
-      Kept.eval
-        (fig := fig8Clamp B (lFig8 Dh encPt P.C P.codec ℓ encT
-          (fun R => if R == Party.A then P.idA else P.idB) 25000 lam))
-        (fs := fsClampSim B (lFS P.C P.codec ℓ encT
-          (fun R => if R == Party.A then P.idA else P.idB) 25000)) c' (sC.kept Q) :=
-    kept_eval_congr_of_inv
-      (fun st c₀ hst => by
-        dsimp only [fig8Clamp, figS]
-        rw [fig8San_receive_eq lam _ hle hst c₀])
-      (fun v h₀ c₀ hv => by
-        dsimp only [fsClampSim, fsS]
-        rw [fsSan_receive_eq _ hle hv h₀ c₀])
-      c' hk
-  rw [hke]
-  rcases Kept.eval
-      (fig := fig8Clamp B (lFig8 Dh encPt P.C P.codec ℓ encT
-        (fun R => if R == Party.A then P.idA else P.idB) 25000 lam))
-      (fs := fsClampSim B (lFS P.C P.codec ℓ encT
-        (fun R => if R == Party.A then P.idA else P.idB) 25000)) c' (sC.kept Q) with _ | r
-  · exact sentEval_congr_of_nil
-      (fun ck idx h₀ c₀ => by
-        simp only [fsClampSim, fsS, fsSan, sanRS_nil])
-      sC.sent c c'
-  · rfl
-
-private theorem lFig8_send_vS_and_idx {Pt : Type} [Zero Pt]
-    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {C : Crypto}
-    {codec : SignalMessageProtoCodec} {ℓ : ℕ}
-    {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {lam : Pt}
-    {Bvs : ℕ} {st : Fig8St Pt}
-    (hvs : ∀ vs, st.vS = some vs → vs.lastIndex ≤ Bvs)
-    (m : LibsignalMsgPublicPart × Plain ℓ) (r : BitVec 256) :
-    let out := (lFig8 Dh encPt C codec ℓ encT idOf 25000 lam).send st m r
-    (∀ vs', out.1.vS = some vs' → vs'.lastIndex ≤ Bvs + 1) ∧ out.2.2.1 ≤ Bvs + 1 := by
-  dsimp only [lFig8, CryptoGames.SM.Construction.scheme, CryptoGames.SM.Construction.send,
-    lFS, fromAEADPRG]
-  by_cases hs : st.id.sendsIn (st.tcur + 1) = true
-  · simp only [hs, ↓reduceIte]
-    refine ⟨?_, by omega⟩
-    intro vs' hvs'
-    simp only [Option.some.injEq] at hvs'
-    subst hvs'
-    dsimp only
-    omega
-  · simp only [hs, Bool.false_eq_true, ↓reduceIte]
-    rcases hst : st.vS with _ | v
-    · simp only [hst]
-      refine ⟨(fun _ h => by cases h), ?_⟩
-      change 0 ≤ Bvs + 1
-      omega
-    · have hvle := hvs v hst
-      refine ⟨?_, ?_⟩
-      · intro vs' hvs'
-        simp only [Option.some.injEq] at hvs'
-        subst hvs'
-        dsimp only
-        omega
-      · dsimp only
-        omega
-
-private theorem lFS_receive_idx_eq {Pt : Type} {C : Crypto} {codec : SignalMessageProtoCodec}
-    {ℓ : ℕ} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
-    {v v' : RatchetReceiverState (BitVec 256) (BitVec 256)}
-    {a : Header Pt} {c : ℕ × LibsignalCiphertextWithSalt32}
-    {i : ℕ} {m : LibsignalMsgPublicPart × Plain ℓ}
-    (hrec : (lFS C codec ℓ encT idOf 25000).receive v a c = some (v', i, m)) :
-    i = c.1 := by
-  rcases c with ⟨idx, wsc⟩
-  dsimp only [lFS, fromAEADPRG, CryptoGames.AEADScheme.movePubPartToAD] at hrec
-  rcases hlk : v.skippedKeys.lookup idx with _ | key
-  · rw [hlk] at hrec
-    split_ifs at hrec
-    rcases hpub : lPubOf codec wsc with _ | pub
-    · rw [hpub] at hrec; cases hrec
-    · rw [hpub] at hrec; dsimp only at hrec
-      rcases hdec : (lAead C codec ℓ encT idOf).dec _ ((idx, a), pub) wsc with _ | pm
-      · rw [hdec] at hrec; cases hrec
-      · rw [hdec] at hrec
-        simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hrec
-        exact hrec.2.1.symm
-  · rw [hlk] at hrec; dsimp only at hrec
-    rcases hpub : lPubOf codec wsc with _ | pub
-    · rw [hpub] at hrec; cases hrec
-    · rw [hpub] at hrec; dsimp only at hrec
-      rcases hdec : (lAead C codec ℓ encT idOf).dec key ((idx, a), pub) wsc with _ | pm
-      · rw [hdec] at hrec; cases hrec
-      · rw [hdec] at hrec
-        simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hrec
-        exact hrec.2.1.symm
-
-private theorem lFig8_receive_vS_and_idx {Pt : Type} [Zero Pt]
-    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {C : Crypto}
-    {codec : SignalMessageProtoCodec} {ℓ : ℕ}
-    {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {lam : Pt}
-    {st st' : Fig8St Pt} {c : Fig8C Pt} {t i : ℕ}
-    {m : LibsignalMsgPublicPart × Plain ℓ}
-    (hrec : (lFig8 Dh encPt C codec ℓ encT idOf 25000 lam).receive st c =
-      some (st', t, i, m)) :
-    st'.vS = st.vS ∧ i = c.2.1 := by
-  dsimp only [lFig8, CryptoGames.SM.Construction.scheme, CryptoGames.SM.Construction.receive] at hrec
-  by_cases hbad : (st.id.sendsIn c.1.1 || decide (st.tcur + 1 < c.1.1)) = true
-  · simp [hbad] at hrec
-  · simp only [hbad, Bool.false_eq_true, ↓reduceIte] at hrec
-    by_cases heq : c.1.1 = st.tcur + 1
-    · simp only [heq, ↓reduceIte] at hrec
-      rcases hc2 : c.1.2 with _ | Tn
-      · rw [hc2] at hrec; cases hrec
-      · rw [hc2] at hrec; dsimp only at hrec
-        simp only [Function.update_self] at hrec
-        rcases hfs : (lFS C codec ℓ encT idOf 25000).receive _ c.1 c.2 with _ | ⟨v', idx, pm⟩
-        · rw [hfs] at hrec; cases hrec
-        · rw [hfs] at hrec
-          simp only [Option.some.injEq, Prod.mk.injEq] at hrec
-          rcases hrec with ⟨rfl, rfl, rfl, rfl⟩
-          exact ⟨rfl, lFS_receive_idx_eq hfs⟩
-    · simp only [heq, ↓reduceIte] at hrec
-      rcases hvt : st.vR c.1.1 with _ | v
-      · rw [hvt] at hrec; cases hrec
-      · rw [hvt] at hrec; dsimp only at hrec
-        rcases hfs : (lFS C codec ℓ encT idOf 25000).receive v c.1 c.2 with _ | ⟨v', idx, pm⟩
-        · rw [hfs] at hrec; cases hrec
-        · rw [hfs] at hrec
-          simp only [Option.some.injEq, Prod.mk.injEq] at hrec
-          rcases hrec with ⟨rfl, rfl, rfl, rfl⟩
-          exact ⟨rfl, lFS_receive_idx_eq hfs⟩
-
-private structure GamePartyInv {Pt : Type} {ℓ : ℕ} (q m : ℕ) (gs : Fig8G Pt ℓ) : Prop where
-  hm : m ≤ q
-  hparty : ∀ R : Party, Fig8PartyInv (25000 * (q - m)) (gs.st R)
-  hvs : ∀ R : Party, ∀ vs, (gs.st R).vS = some vs → vs.lastIndex ≤ q - m
-
-private theorem GamePartyInv.mono {Pt : Type} {ℓ q m₁ m₂ : ℕ} {gs : Fig8G Pt ℓ}
-    (hle : m₁ ≤ m₂) (h : GamePartyInv q m₂ gs) : GamePartyInv q m₁ gs where
-  hm := Nat.le_trans hle h.hm
-  hparty R := (h.hparty R).mono (Nat.mul_le_mul_left 25000 (by omega))
-  hvs R vs hv := Nat.le_trans (h.hvs R vs hv) (by omega)
-
-private theorem gamePartyInv_init {Pt : Type} [Zero Pt] {ℓ : ℕ}
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (C : Crypto)
-    (codec : SignalMessageProtoCodec) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (lam : Pt) (q : ℕ) (k : BitVec 256 × BitVec 256) (b : Bool) :
-    GamePartyInv (Pt := Pt) (ℓ := ℓ) q q
-      (CryptoGames.SM.initState (lFig8 Dh encPt C codec ℓ encT idOf 25000 lam) k b) where
-  hm := le_rfl
-  hparty R := by
-    simp only [Nat.sub_self, Nat.mul_zero, CryptoGames.SM.initState]
-    cases R <;> exact fig8PartyInv_init Dh encPt C codec ℓ encT idOf lam _ k
-  hvs R vs hv := by
-    simp only [Nat.sub_self]
-    dsimp only [CryptoGames.SM.initState, lFig8, CryptoGames.SM.Construction.scheme,
-      initParty, lFS, fromAEADPRG] at hv
-    cases R
-    · cases hv
-    · simp only [Option.some.injEq] at hv
-      subst hv
-      rfl
-
-private theorem epMgmt_st_eq {St Msg C : Type}
-    {gs s₁ : GameState St Msg C} {Δ qep : ℕ} {Q : Party} {bad : Bool}
-    (h : gs.epMgmt Δ qep Q bad = some s₁) : s₁.st = gs.st := by
-  unfold GameState.epMgmt at h
-  split_ifs at h <;> injection h with h <;> subst h <;> rfl
-
-private theorem stateT_liftProb_run {σ α : Type} (p : ProbComp α) (s : σ) :
-    (liftM p : StateT σ ProbComp α).run s = (p >>= fun a => pure (a, s)) := rfl
-
-private theorem gamePartyInv_record {Pt : Type} [Zero Pt] {ℓ : ℕ}
-    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {C : Crypto}
-    {codec : SignalMessageProtoCodec} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
-    {lam : Pt} {q m qep : ℕ} {gs s₁ : Fig8G Pt ℓ} {Q : Party} {bad isChall : Bool}
-    (msg : LibsignalMsgPublicPart × Plain ℓ) (coins : BitVec 256)
-    (hInv : GamePartyInv q (m + 1) gs)
-    (hep : gs.epMgmt 3 (qep + 1) Q bad = some s₁) :
-    let out := (lFig8 Dh encPt C codec ℓ encT idOf 25000 lam).send (s₁.st Q) msg coins
-    GamePartyInv q m
-      (s₁.record 3 Q out.1 ⟨⟨Q, s₁.epoch Q, s₁.idx Q + 1⟩, msg, out.2⟩ isChall) ∧
-      out.2.2.1 ≤ q - m := by
-  have hst := epMgmt_st_eq hep
-  have hm1 : m + 1 ≤ q := hInv.hm
-  have hInv0 := hInv.mono (Nat.le_succ m)
-  have hsub : (q - (m + 1)) + 1 = q - m := by omega
-  have hvsQ : ∀ vs, (s₁.st Q).vS = some vs → vs.lastIndex ≤ q - (m + 1) := hst ▸ hInv.hvs Q
-  have hsend := lFig8_send_vS_and_idx (Dh := Dh) (encPt := encPt) (C := C) (codec := codec)
-    (ℓ := ℓ) (encT := encT) (idOf := idOf) (lam := lam) hvsQ msg coins
-  refine ⟨⟨hInv0.hm, fun R => ?_, fun R vs hv => ?_⟩, hsend.2.trans_eq hsub⟩
-  · dsimp only [GameState.record]
-    by_cases hR : R = Q
-    · subst hR
-      simp only [Function.update_self]
-      have hpQ : Fig8PartyInv (25000 * (q - (m + 1))) (s₁.st R) := hst ▸ hInv.hparty R
-      exact (fig8PartyInv_send hpQ msg coins).mono (Nat.mul_le_mul_left 25000 (by omega))
-    · simp only [Function.update_of_ne hR, hst]; exact hInv0.hparty R
-  · dsimp only [GameState.record] at hv
-    by_cases hR : R = Q
-    · subst hR
-      simp only [Function.update_self] at hv
-      exact (hsend.1 vs hv).trans_eq hsub
-    · simp only [Function.update_of_ne hR, hst] at hv; exact hInv0.hvs R vs hv
-
-private theorem gamePartyInv_accept {Pt : Type} [Zero Pt] {ℓ : ℕ}
-    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {C : Crypto}
-    {codec : SignalMessageProtoCodec} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
-    {lam : Pt} {q m : ℕ} {gs : Fig8G Pt ℓ} {Q : Party} {c : Fig8C Pt}
-    {st' : Fig8St Pt} {t i : ℕ} {pm : LibsignalMsgPublicPart × Plain ℓ}
-    (pos : CryptoGames.SM.Pos)
-    (hInv : GamePartyInv q (m + 1) gs)
-    (hrcv : (lFig8 Dh encPt C codec ℓ encT idOf 25000 lam).receive (gs.st Q) c =
-      some (st', t, i, pm)) :
-    GamePartyInv q m (gs.accept Q st' pos) ∧ i = c.2.1 := by
-  have hm1 : m + 1 ≤ q := hInv.hm
-  have hInv0 := hInv.mono (Nat.le_succ m)
-  obtain ⟨hvS_eq, hi_eq⟩ := lFig8_receive_vS_and_idx hrcv
-  refine ⟨⟨hInv0.hm, fun R => ?_, fun R vs hv => ?_⟩, hi_eq⟩
-  · dsimp only [GameState.accept, GameState.delete]
-    by_cases hR : R = Q
-    · subst hR
-      simp only [Function.update_self]
-      exact (fig8PartyInv_receive (hInv.hparty R) hrcv).mono (by omega)
-    · simp only [Function.update_of_ne hR]; exact hInv0.hparty R
-  · dsimp only [GameState.accept, GameState.delete] at hv
-    by_cases hR : R = Q
-    · subst hR
-      simp only [Function.update_self, hvS_eq] at hv
-      exact hInv0.hvs R vs hv
-    · simp only [Function.update_of_ne hR] at hv
-      exact hInv0.hvs R vs hv
-
-private theorem gamePartyInv_transmitImpl {Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
-    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {C : Crypto}
-    {codec : SignalMessageProtoCodec} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
-    {lam : Pt} {q m qep : ℕ} {gs gs' : Fig8G Pt ℓ}
-    {Q : Party} {msg : LibsignalMsgPublicPart × Plain ℓ} {rc : Option (BitVec 256)}
-    {res : Option (Fig8C Pt)}
-    (hInv : GamePartyInv q (m + 1) gs)
-    (hmem : (res, gs') ∈ support ((CryptoGames.SM.transmitImpl
-      (lFig8 Dh encPt C codec ℓ encT idOf 25000 lam) 3 (qep + 1) (Q, msg, rc)).run gs)) :
-    GamePartyInv q m gs' ∧ ∀ c, res = some c → c.2.1 ≤ q - m := by
-  unfold CryptoGames.SM.transmitImpl at hmem
-  by_cases hw : gs.win = true
-  · simp only [hw, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind,
-      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨rfl, rfl⟩
-    exact ⟨hInv.mono (Nat.le_succ m), fun _ hc => nomatch hc⟩
-  · simp only [hw, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
-      stateT_liftProb_run, pure_bind, bind_assoc, mem_support_bind_iff] at hmem
-    obtain ⟨⟨coins, bad⟩, -, hmem⟩ := hmem
-    rcases hep : gs.epMgmt 3 (qep + 1) Q bad with _ | s₁ <;>
-      simp only [hep, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-        support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    · rcases hmem with ⟨rfl, rfl⟩
-      exact ⟨hInv.mono (Nat.le_succ m), fun _ hc => nomatch hc⟩
-    · rcases hmem with ⟨rfl, rfl⟩
-      have hrec := gamePartyInv_record (Dh := Dh) (encPt := encPt) (C := C) (codec := codec)
-        (encT := encT) (idOf := idOf) (lam := lam) (isChall := false) msg coins hInv hep
-      exact ⟨hrec.1, fun _ hc => Option.some.inj hc ▸ hrec.2⟩
-
-private theorem gamePartyInv_challImpl {Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
-    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {C : Crypto}
-    {codec : SignalMessageProtoCodec} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
-    {lam : Pt} {q m qep : ℕ}
-    {cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ)}
-    {gs gs' : Fig8G Pt ℓ}
-    {Q : Party} {m₀ m₁ : LibsignalMsgPublicPart × Plain ℓ} {rc : Option (BitVec 256)}
-    {res : Option (Fig8C Pt)}
-    (hInv : GamePartyInv q (m + 1) gs)
-    (hmem : (res, gs') ∈ support ((CryptoGames.SM.challImpl
-      (lFig8 Dh encPt C codec ℓ encT idOf 25000 lam) 3 (qep + 1) cfg (Q, m₀, m₁, rc)).run gs)) :
-    GamePartyInv q m gs' ∧ ∀ c, res = some c → c.2.1 ≤ q - m := by
-  unfold CryptoGames.SM.challImpl at hmem
-  by_cases hw : gs.win = true
-  · simp only [hw, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind,
-      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨rfl, rfl⟩
-    exact ⟨hInv.mono (Nat.le_succ m), fun _ hc => nomatch hc⟩
-  · simp only [hw, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
-      stateT_liftProb_run, pure_bind, bind_assoc, mem_support_bind_iff] at hmem
-    obtain ⟨⟨coins, bad⟩, -, hmem⟩ := hmem
-    rcases hep : gs.epMgmt 3 (qep + 1) Q bad with _ | s₁ <;> simp only [hep] at hmem
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨rfl, rfl⟩
-      exact ⟨hInv.mono (Nat.le_succ m), fun _ hc => nomatch hc⟩
-    · by_cases hch : (!(s₁.safeCh 3 Q) || !(cfg.challAllowedIn (s₁.epoch Q))) = true
-      · simp only [hch, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-          Prod.mk.injEq] at hmem
-        rcases hmem with ⟨rfl, rfl⟩
-        exact ⟨hInv.mono (Nat.le_succ m), fun _ hc => nomatch hc⟩
-      · simp only [hch, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set,
-          StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨rfl, rfl⟩
-        have hrec := gamePartyInv_record (Dh := Dh) (encPt := encPt) (C := C) (codec := codec)
-          (encT := encT) (idOf := idOf) (lam := lam) (isChall := true)
-          ((cfg.challMsg (s₁.epoch Q)).getD (if gs.b then m₁ else m₀)) coins hInv hep
-        exact ⟨hrec.1, fun _ hc => Option.some.inj hc ▸ hrec.2⟩
-
-private theorem gamePartyInv_deliverImpl {Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
-    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {C : Crypto}
-    {codec : SignalMessageProtoCodec} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
-    {lam : Pt} {q m : ℕ}
-    {cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ)}
-    {gs gs' : Fig8G Pt ℓ} {Q : Party} {c : Fig8C Pt}
-    {res : Option (RecvResult (LibsignalMsgPublicPart × Plain ℓ))}
-    (hInv : GamePartyInv q (m + 1) gs)
-    (hmem : (res, gs') ∈ support ((CryptoGames.SM.deliverImpl
-      (lFig8 Dh encPt C codec ℓ encT idOf 25000 lam) cfg (Q, c)).run gs)) :
-    GamePartyInv q m gs' ∧ ∀ t i pm, res = some (.accepted t i pm) → i = c.2.1 := by
-  have hInv0 := hInv.mono (Nat.le_succ m)
-  unfold CryptoGames.SM.deliverImpl at hmem
-  by_cases hw : gs.win = true
-  · simp only [hw, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind,
-      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨rfl, rfl⟩
-    exact ⟨hInv0, fun _ _ _ hc => nomatch hc⟩
-  · simp only [hw, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind]
-      at hmem
-    rcases htr : gs.inTransit Q.other c with _ | r <;> simp only [htr] at hmem
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨rfl, rfl⟩
-      exact ⟨hInv0, fun _ _ _ hc => nomatch hc⟩
-    · rcases hrcv : (lFig8 Dh encPt C codec ℓ encT idOf 25000 lam).receive (gs.st Q) c with
-        _ | ⟨st', t', i', m'⟩ <;> simp only [hrcv] at hmem
-      · split_ifs at hmem <;>
-          simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-            support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem <;>
-          rcases hmem with ⟨rfl, rfl⟩ <;>
-          exact ⟨⟨hInv0.hm, hInv0.hparty, hInv0.hvs⟩, fun _ _ _ hc => nomatch hc⟩
-      · obtain ⟨hacc, hi_eq⟩ := gamePartyInv_accept r.pos hInv hrcv
-        split_ifs at hmem <;>
-          simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-            support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem <;>
-          rcases hmem with ⟨rfl, rfl⟩ <;>
-          exact ⟨⟨hacc.hm, hacc.hparty, hacc.hvs⟩, fun _ _ _ hc => by
-            injection hc with hc; injection hc with _ hi _; exact hi.symm.trans hi_eq⟩
-
-private theorem gamePartyInv_injectImpl {Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
-    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {C : Crypto}
-    {codec : SignalMessageProtoCodec} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
-    {lam : Pt} {q m qep : ℕ}
-    {cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ)}
-    {gs gs' : Fig8G Pt ℓ} {Q : Party} {c : Fig8C Pt}
-    {res : Option (RecvResult (LibsignalMsgPublicPart × Plain ℓ))}
-    (hInv : GamePartyInv q (m + 1) gs)
-    (hmem : (res, gs') ∈ support ((CryptoGames.SM.injectImpl
-      (lFig8 Dh encPt C codec ℓ encT idOf 25000 lam) 3 qep cfg (Q, c)).run gs)) :
-    GamePartyInv q m gs' ∧ ∀ t i pm, res = some (.accepted t i pm) → i = c.2.1 := by
-  have hInv0 := hInv.mono (Nat.le_succ m)
-  unfold CryptoGames.SM.injectImpl at hmem
-  by_cases href : (gs.win || (gs.inTransit Q.other c).isSome || !(gs.safeInj 3)) = true
-  · simp only [href, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind,
-      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨rfl, rfl⟩
-    exact ⟨hInv0, fun _ _ _ hc => nomatch hc⟩
-  · simp only [href, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind]
-      at hmem
-    rcases hrcv : (lFig8 Dh encPt C codec ℓ encT idOf 25000 lam).receive (gs.st Q) c with
-      _ | ⟨st', t', i', m'⟩ <;> simp only [hrcv] at hmem
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-      rcases hmem with ⟨rfl, rfl⟩
-      exact ⟨hInv0, fun _ _ _ hc => nomatch hc⟩
-    · by_cases hcap : qep + 1 < t'
-      · simp only [hcap, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-          Prod.mk.injEq] at hmem
-        rcases hmem with ⟨rfl, rfl⟩
-        exact ⟨hInv0, fun _ _ _ hc => nomatch hc⟩
-      · simp only [hcap, ↓reduceIte] at hmem
-        by_cases htriv : gs.trivial 3 ⟨Q.other, t', i'⟩ = true
-        · simp only [htriv, ↓reduceIte, StateT.run_bind, StateT.run_set, StateT.run_pure,
-            pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨rfl, rfl⟩
-          obtain ⟨hacc, hi_eq⟩ := gamePartyInv_accept ⟨Q.other, t', i'⟩ hInv hrcv
-          exact ⟨hacc, fun _ _ _ hc => by
-            injection hc with hc; injection hc with _ hi _; exact hi.symm.trans hi_eq⟩
-        · simp only [htriv, Bool.false_eq_true, ↓reduceIte] at hmem
-          split_ifs at hmem <;>
-            simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-              support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem <;>
-            rcases hmem with ⟨rfl, rfl⟩ <;>
-            exact ⟨⟨hInv0.hm, hInv0.hparty, hInv0.hvs⟩, fun _ _ _ hc => nomatch hc⟩
-
-private theorem gamePartyInv_corrImpl {Pt : Type} [DecidableEq Pt] {ℓ : ℕ} {q m : ℕ}
-    {gs gs' : Fig8G Pt ℓ} {Q : Party} {res : Option (Fig8St Pt)}
-    (hInv : GamePartyInv q (m + 1) gs)
-    (hmem : (res, gs') ∈ support ((CryptoGames.SM.corrImpl Q).run gs)) :
-    GamePartyInv q m gs' ∧ ∀ fig8st, res = some fig8st → fig8st = gs.st Q := by
-  have hInv0 := hInv.mono (Nat.le_succ m)
-  unfold CryptoGames.SM.corrImpl at hmem
-  by_cases href : (gs.win || !(gs.corrAllowed Q)) = true
-  · simp only [href, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind,
-      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-    rcases hmem with ⟨rfl, rfl⟩
-    exact ⟨hInv0, fun _ hc => nomatch hc⟩
-  · simp only [href, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
-      StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff,
-      Prod.mk.injEq] at hmem
-    rcases hmem with ⟨rfl, rfl⟩
-    have hst : (gs.afterCorr Q).st = gs.st := rfl
-    exact ⟨⟨hInv0.hm, fun R => hst ▸ hInv0.hparty R, fun R => hst ▸ hInv0.hvs R⟩,
-      fun _ hc => (Option.some.inj hc).symm⟩
 
 end PartyAndKeptInv
+
+open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanGame
+  (keptInv_unknown keptInv_ofSt keptInv_send keptInv_recv kept_recv_figS_eq
+   predictReceive_fig8Clamp_figS_eq lFS_receive_idx_eq lFig8_receive_vS_and_idx
+   GameSanInv gameSanInv_init gameSanInv_transmitImpl gameSanInv_challImpl
+   gameSanInv_deliverImpl gameSanInv_injectImpl gameSanInv_corrImpl)
 
 /-! ## Pointwise hook equalities -/
 
@@ -1766,7 +1022,7 @@ theorem semFwdHookS_eq {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ B0 T K
       · exact semResyncHookS_eq P Dh encPt encT lam sh qep sC ex Q w ci? Tpk pq' c r hT hk
     · exact semFwdAnswerHookS_eq P Dh encPt encT lam sh qep sC ex Q w isDel ci? Tpk pq' c' hT hk
 
-private theorem getD_mem_of_findIdx?_eq_some {α : Type} {p : α → Bool} {cs : List α}
+theorem getD_mem_of_findIdx?_eq_some {α : Type} {p : α → Bool} {cs : List α}
     {ci : ℕ} (d : α) (h : cs.findIdx? p = some ci) : cs.getD ci d ∈ cs := by
   induction cs generalizing ci with
   | nil => simp at h
@@ -1781,7 +1037,7 @@ private theorem getD_mem_of_findIdx?_eq_some {α : Type} {p : α → Bool} {cs :
       simp only [List.getD, List.getElem?_cons_succ]
       exact List.mem_cons_of_mem a (ih hj)
 
-private theorem rejects_false_le {g : GhostChain} {i : ℕ} (h : g.rejects i = false) :
+theorem rejects_false_le {g : GhostChain} {i : ℕ} (h : g.rejects i = false) :
     i ≤ g.last + 25001 ∧ i - 1 ≤ g.last + 25000 := by
   unfold GhostChain.rejects at h
   by_cases hle : i ≤ g.last
@@ -1915,7 +1171,7 @@ end PointwiseHooks
 
 section JointCoupling
 
-private theorem find?_mem {α : Type} {p : α → Bool} {xs : List α} {x : α}
+theorem find?_mem {α : Type} {p : α → Bool} {xs : List α} {x : α}
     (h : xs.find? p = some x) : x ∈ xs := by
   induction xs with
   | nil => simp at h
@@ -2005,14 +1261,14 @@ theorem evalCKClamp_index_le {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ 
         rcases hEq with ⟨_, hir, _⟩
         omega
 
-private structure SanInv {PQ Pt : Type} {ℓ : ℕ} (q m : ℕ)
+structure SanInv {PQ Pt : Type} {ℓ : ℕ} (q m : ℕ)
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (gs : Fig8G Pt ℓ) : Prop where
-  hgame : GamePartyInv q m gs
+  hgame : GameSanInv q m gs
   hkept : ∀ R : Party, KeptInv (25000 * (q - m)) (sC.kept R)
   hchains : ∀ R : Party, ∀ g ∈ sC.base.chains R, g.last ≤ 25001 * (q - m)
   hhonest : ∀ wc ∈ sC.base.honest, wc.2.2.1 ≤ q - m
 
-private theorem SanInv.mono {PQ Pt : Type} {ℓ q m₁ m₂ : ℕ}
+theorem SanInv.mono {PQ Pt : Type} {ℓ q m₁ m₂ : ℕ}
     {sC : LibsignalToModularSchemeSimState PQ Pt ℓ} {gs : Fig8G Pt ℓ}
     (hle : m₁ ≤ m₂) (h : SanInv q m₂ sC gs) : SanInv q m₁ sC gs where
   hgame := h.hgame.mono hle
@@ -2020,7 +1276,7 @@ private theorem SanInv.mono {PQ Pt : Type} {ℓ q m₁ m₂ : ℕ}
   hchains R g hg := Nat.le_trans (h.hchains R g hg) (Nat.mul_le_mul_left 25001 (by omega))
   hhonest wc hwc := Nat.le_trans (h.hhonest wc hwc) (by omega)
 
-private theorem sanInv_init {PQ PQC Pt : Type} [Zero Pt] {ℓ : ℕ}
+theorem sanInv_init {PQ PQC Pt : Type} [Zero Pt] {ℓ : ℕ}
     (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (lam : Pt) (q : ℕ)
     (k : BitVec 256 × BitVec 256) (pqrKey : BitVec 256) (b : Bool) :
@@ -2029,34 +1285,24 @@ private theorem sanInv_init {PQ PQC Pt : Type} [Zero Pt] {ℓ : ℕ}
       (CryptoGames.SM.initState
         (lFig8 Dh encPt P.C P.codec ℓ encT
           (fun R => if R == Party.A then P.idA else P.idB) 25000 lam) k b) where
-  hgame := gamePartyInv_init Dh encPt P.C P.codec encT
+  hgame := gameSanInv_init Dh encPt P.C P.codec encT
     (fun R => if R == Party.A then P.idA else P.idB) lam q k b
-  hkept R := by
-    simp only [Nat.sub_self, Nat.mul_zero, initSimC]
-    exact keptInv_unknown 0
-  hchains R g hg := by
-    cases R <;> simp [initSimC, initSim] at hg ⊢
-    subst hg; rfl
+  hkept R := by simp only [Nat.sub_self, Nat.mul_zero, initSimC]; exact keptInv_unknown 0
+  hchains R g hg := by cases R <;> simp [initSimC, initSim] at hg ⊢; subst hg; rfl
   hhonest _ hwc := nomatch hwc
 
-private theorem ghostChain_accept_last_le {g : GhostChain} {i M : ℕ}
+theorem ghostChain_accept_last_le {g : GhostChain} {i M : ℕ}
     (hg : g.last ≤ M) (hi : i ≤ M) : (g.accept i).last ≤ M := by
-  unfold GhostChain.accept
-  split_ifs
-  · exact hi
-  · exact hg
+  unfold GhostChain.accept; split_ifs <;> assumption
 
-private theorem pushChain_last_le {cs : List GhostChain} {g₀ : GhostChain} {M : ℕ}
+theorem pushChain_last_le {cs : List GhostChain} {g₀ : GhostChain} {M : ℕ}
     (hcs : ∀ g ∈ cs, g.last ≤ M) (hg₀ : g₀.last ≤ M) :
     ∀ g ∈ pushChain cs g₀, g.last ≤ M := by
-  intro g hgm
-  have hmem := List.mem_of_mem_drop hgm
-  rw [List.mem_append, List.mem_singleton] at hmem
-  rcases hmem with hmem | rfl
+  intro g hgm; rcases List.mem_append.mp (List.mem_of_mem_drop hgm) with hmem | hmem
   · exact hcs g hmem
-  · exact hg₀
+  · rw [List.mem_singleton.mp hmem]; exact hg₀
 
-private theorem onAcceptPure_last_le {PQ Pt : Type} {ℓ M : ℕ} (qep : ℕ) (Q : Party)
+theorem onAcceptPure_last_le {PQ Pt : Type} {ℓ M : ℕ} (qep : ℕ) (Q : Party)
     (w : Bytes) (isDel : Bool) (t i : ℕ) (m : Plain ℓ) (ci? : Option ℕ)
     (Tpk : PublicKey) (pq' : PQ) (s : SimState PQ Pt ℓ)
     (hs : ∀ R, ∀ g ∈ s.chains R, g.last ≤ M) (hi : i ≤ M) :
@@ -2069,24 +1315,15 @@ private theorem onAcceptPure_last_le {PQ Pt : Type} {ℓ M : ℕ} (qep : ℕ) (Q
     rcases ci? with _ | ci
     · exact pushChain_last_le (hs Q) (ghostChain_accept_last_le (Nat.zero_le M) hi)
     · exact modify_mem_inv (hs Q) (fun _ hg => ghostChain_accept_last_le hg hi)
-  have hu : ∀ R, ∀ g ∈ Function.update s.chains Q cs' R, g.last ≤ M := by
-    intro R
+  have hu : ∀ R, ∀ g ∈ Function.update s.chains Q cs' R, g.last ≤ M := fun R => by
     by_cases hR : R = Q
     · subst hR; simpa using hcs
     · simpa [Function.update_of_ne hR] using hs R
-  unfold onAcceptPure
-  cases isDel
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    split_ifs
-    · exact hs
-    · exact hu
-    · exact hs
-  · simp only [↓reduceIte]
-    rcases s.mir.inTransit Q.other w with _ | r
-    · exact hs
-    · exact hu
+  unfold onAcceptPure; cases isDel
+  · simp only [Bool.false_eq_true, ↓reduceIte]; split_ifs <;> first | exact hs | exact hu
+  · simp only [↓reduceIte]; rcases s.mir.inTransit Q.other w with _ | _ <;> first | exact hs | exact hu
 
-private theorem onAnswerPure_last_le {PQ Pt : Type} {ℓ M : ℕ} (qep : ℕ) (Q : Party)
+theorem onAnswerPure_last_le {PQ Pt : Type} {ℓ M : ℕ} (qep : ℕ) (Q : Party)
     (w : Bytes) (isDel : Bool) (ci? : Option ℕ) (Tpk : PublicKey) (pq' : PQ)
     (res : Option (RecvResult (LibsignalMsgPublicPart × Plain ℓ))) (s : SimState PQ Pt ℓ)
     (hs : ∀ R, ∀ g ∈ s.chains R, g.last ≤ M)
@@ -2098,46 +1335,75 @@ private theorem onAnswerPure_last_le {PQ Pt : Type} {ℓ M : ℕ} (qep : ℕ) (Q
   · exact onAcceptPure_last_le qep Q w isDel t i ((pm.map (·.2)).getD default) ci? Tpk pq' s hs
       (hres t i pm rfl)
 
-private theorem simulateQ_fig8GameImpl_semDrawSendCoins {PQC Pt α : Type} [DecidableEq Pt]
-    [SampleableType PQC] {ℓ : ℕ}
-    (fig : CryptoGames.SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-    (qep : ℕ) (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ))
-    (r : Option PQC) (k : PQC × Option (BitVec 256) → Fig8Comp Pt ℓ α)
-    (gs : Fig8G Pt ℓ) {x : α × Fig8G Pt ℓ}
-    (hx : x ∈ support ((simulateQ (fig8GameImpl fig qep cfg)
-      (semDrawSendCoins (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) r >>= k)).run gs)) :
-    ∃ rq rc, x ∈ support ((simulateQ (fig8GameImpl fig qep cfg) (k (rq, rc))).run gs) := by
+/-- Polymorphic runner bundle capturing the per-query `GameSanInv` preservation obligations for
+any `SemHook` oracle runner (`fig8GameImpl`, `cellImplDF`, `bucketImplDF`). -/
+structure SanRunner {PQC Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
+    {ι : Type} {T : OracleSpec ι} {Ex St : Type}
+    (sh : SemHook PQC Pt ℓ T Ex) (q : ℕ)
+    (impl : QueryImpl T (StateT St ProbComp)) (gsOf : St → Fig8G Pt ℓ) where
+  hSamplePqc : ∀ {α : Type} (k : PQC → OracleComp T α) (st : St) {x : α × St},
+    x ∈ support ((simulateQ impl (sh.samplePqc >>= k)).run st) →
+    ∃ rq, x ∈ support ((simulateQ impl (k rq)).run st)
+  hSampleBv256 : ∀ {α : Type} (k : BitVec 256 → OracleComp T α) (st : St) {x : α × St},
+    x ∈ support ((simulateQ impl (sh.sampleBv256 >>= k)).run st) →
+    ∃ rc, x ∈ support ((simulateQ impl (k rc)).run st)
+  hSendCoins : ∀ {Q rq ex st} {y : (Ex × Ex) × St},
+    y ∈ support ((simulateQ impl (sh.onSendCoins Q rq ex)).run st) → y.2 = st
+  hTr : ∀ {m Q msg rc ex st} {y : (Option (SimFig8C Pt) × Ex) × St},
+    GameSanInv q (m + 1) (gsOf st) →
+    y ∈ support ((simulateQ impl (sh.onTr Q msg rc ex)).run st) →
+    GameSanInv q m (gsOf y.2) ∧ ∀ c, y.1.1 = some c → c.2.1 ≤ q - m
+  hCh : ∀ {m Q m₀ m₁ rc ex st} {y : (Option (SimFig8C Pt) × Ex) × St},
+    GameSanInv q (m + 1) (gsOf st) →
+    y ∈ support ((simulateQ impl (sh.onCh Q m₀ m₁ rc ex)).run st) →
+    GameSanInv q m (gsOf y.2) ∧ ∀ c, y.1.1 = some c → c.2.1 ≤ q - m
+  hDl : ∀ {m Q c ex st} {y : (Option (RecvResult (LibsignalMsgPublicPart × Plain ℓ)) × Ex) × St},
+    GameSanInv q (m + 1) (gsOf st) →
+    y ∈ support ((simulateQ impl (sh.onDl Q c ex)).run st) →
+    GameSanInv q m (gsOf y.2) ∧ ∀ t i pm, y.1.1 = some (.accepted t i pm) → i = c.2.1
+  hIj : ∀ {m Q c ex st} {y : (Option (RecvResult (LibsignalMsgPublicPart × Plain ℓ)) × Ex) × St},
+    GameSanInv q (m + 1) (gsOf st) →
+    y ∈ support ((simulateQ impl (sh.onIj Q c ex)).run st) →
+    GameSanInv q m (gsOf y.2) ∧ ∀ t i pm, y.1.1 = some (.accepted t i pm) → i = c.2.1
+  hCr : ∀ {m Q ex st} {y : (Option (Fig8St Pt) × Ex) × St},
+    GameSanInv q (m + 1) (gsOf st) →
+    y ∈ support ((simulateQ impl (sh.onCr Q ex)).run st) →
+    GameSanInv q m (gsOf y.2) ∧ ∀ fig8st, y.1.1 = some fig8st → fig8st = (gsOf st).st Q
+  hProbe : ∀ {m Q c' ex st} {y : Ex × St},
+    GameSanInv q (m + 1) (gsOf st) →
+    y ∈ support ((simulateQ impl (sh.onProbe Q c' ex)).run st) →
+    GameSanInv q m (gsOf y.2)
+
+theorem semDrawSendCoins_runner {PQC Pt α : Type} [DecidableEq Pt] [Zero Pt] {ℓ q : ℕ}
+    {ι : Type} {T : OracleSpec ι} {Ex St : Type}
+    {sh : SemHook PQC Pt ℓ T Ex} {impl : QueryImpl T (StateT St ProbComp)} {gsOf : St → Fig8G Pt ℓ}
+    (R : SanRunner sh q impl gsOf)
+    (r : Option PQC) (k : PQC × Option (BitVec 256) → OracleComp T α)
+    (st : St) {x : α × St}
+    (hx : x ∈ support ((simulateQ impl (semDrawSendCoins sh r >>= k)).run st)) :
+    ∃ rq rc, x ∈ support ((simulateQ impl (k (rq, rc))).run st) := by
   cases r with
   | none =>
-    dsimp only [semDrawSendCoins, fig8IdSemHook] at hx
-    simp only [bind_assoc, pure_bind, simulateQ_bind, StateT.run_bind,
-      simulateQ_fig8GameImpl_liftProb, mem_support_bind_iff] at hx
-    obtain ⟨rq, -, hx⟩ := hx
-    exact ⟨rq, none, hx⟩
+    dsimp only [semDrawSendCoins] at hx; simp only [bind_assoc, pure_bind] at hx
+    obtain ⟨rq, hx⟩ := R.hSamplePqc _ st hx; exact ⟨rq, none, hx⟩
   | some rq =>
-    dsimp only [semDrawSendCoins, fig8IdSemHook] at hx
-    simp only [bind_assoc, pure_bind, simulateQ_bind, StateT.run_bind,
-      simulateQ_fig8GameImpl_liftProb, mem_support_bind_iff] at hx
-    obtain ⟨rc, -, hx⟩ := hx
-    exact ⟨rq, some rc, hx⟩
+    dsimp only [semDrawSendCoins] at hx; simp only [bind_assoc, pure_bind] at hx
+    obtain ⟨rc, hx⟩ := R.hSampleBv256 _ st hx; exact ⟨rq, some rc, hx⟩
 
-private theorem semSendHook_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType PQC] {ℓ q m qep : ℕ}
+theorem semSendHook_sanInv_gen {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ q m qep : ℕ}
+    {ι : Type} {T : OracleSpec ι} {Ex St : Type}
+    {sh : SemHook PQC Pt ℓ T Ex} {impl : QueryImpl T (StateT St ProbComp)} {gsOf : St → Fig8G Pt ℓ}
+    (R : SanRunner sh q impl gsOf)
     (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (lam : Pt)
-    (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ))
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (gs : Fig8G Pt ℓ)
+    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : Ex) (st : St)
     (Q : Party) (m₀ : Plain ℓ) (chal : Option (Plain ℓ)) (r : Option PQC)
-    (hInv : SanInv q (m + 1) sC gs) :
-    let fig := lFig8 Dh encPt P.C P.codec ℓ encT
-      (fun R => if R == Party.A then P.idA else P.idB) 25000 lam
-    ∀ x ∈ support ((simulateQ (fig8GameImpl fig qep cfg)
-        (semSendHook P Dh encPt encT lam
-          (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) qep sC () Q m₀ chal r)).run gs),
-      SanInv q m x.1.2.1 x.2 := by
-  intro fig ⟨⟨out₁, sC₁, ex₁⟩, gs₁⟩ hx
-  have hInv0 := hInv.mono (Nat.le_succ m)
+    (hInv : SanInv q (m + 1) sC (gsOf st)) :
+    ∀ x ∈ support ((simulateQ impl
+        (semSendHook P Dh encPt encT lam sh qep sC ex Q m₀ chal r)).run st),
+      SanInv q m x.1.2.1 (gsOf x.2) := by
+  rintro ⟨⟨out₁, sC₁, ex₁⟩, st₁⟩ hx
+  have hm1 : m + 1 ≤ q := hInv.hgame.hm; have hInv0 := hInv.mono (Nat.le_succ m)
   unfold semSendHook at hx
   by_cases href :
       (sC.base.stopped || sC.base.mir.win || !CryptoGames.SM.noBobSendInEpoch0 sC.base.mir Q) = true
@@ -2145,8 +1411,7 @@ private theorem semSendHook_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
       Set.mem_singleton_iff, Prod.mk.injEq] at hx
     rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
   · simp only [href, Bool.false_eq_true, ↓reduceIte] at hx
-    rcases hep : sC.base.mir.epMgmt 3 qep Q r.isSome with _ | s₁ <;>
-      simp only [hep] at hx
+    rcases hep : sC.base.mir.epMgmt 3 qep Q r.isSome with _ | s₁ <;> simp only [hep] at hx
     · simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
         Prod.mk.injEq] at hx
       rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
@@ -2155,46 +1420,37 @@ private theorem semSendHook_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
           Set.mem_singleton_iff, Prod.mk.injEq] at hx
         rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
       · simp only [hch, Bool.false_eq_true, ↓reduceIte] at hx
-        obtain ⟨rq, rc, hx⟩ := simulateQ_fig8GameImpl_semDrawSendCoins fig qep cfg r _ gs hx
-        dsimp only [fig8IdSemHook] at hx
-        rw [pure_bind] at hx
+        obtain ⟨rq, rc, hx1⟩ := semDrawSendCoins_runner R r _ st hx
+        simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at hx1
+        obtain ⟨⟨⟨exSend, exNo⟩, st'⟩, hsc, hx2⟩ := hx1
+        have hst' : st' = st := R.hSendCoins hsc; subst hst'
         rcases hmk : CryptoGames.Ratchet.LibsignalSim.mkPub P sC.base Q rq
             (if s₁.epoch Q ≠ sC.base.mir.epoch Q then
               BitVec.ofNat 32 (sC.base.mir.idx Q - 1) else sC.base.pn Q) with _ | ⟨pq', pub⟩ <;>
-          simp only [hmk] at hx
+          simp only [hmk] at hx2
         · simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-            Prod.mk.injEq] at hx
-          rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
+            Prod.mk.injEq] at hx2
+          rcases hx2 with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
         · have hpost : ∀ (c : Fig8C Pt),
-              GamePartyInv q m gs₁ → c.2.1 ≤ q - m →
+              GameSanInv q m (gsOf st₁) → c.2.1 ≤ q - m →
               sC₁ = scPostSendPure P Dh encPt encT lam sC s₁ Q m₀ chal.isSome pq'
                 (if s₁.epoch Q ≠ sC.base.mir.epoch Q then
                   BitVec.ofNat 32 (sC.base.mir.idx Q - 1) else sC.base.pn Q) c →
-              SanInv q m sC₁ gs₁ := by
-            intro c hg' hc hsC₁
-            subst hsC₁
-            refine ⟨hg', ?_, hInv0.hchains, ?_⟩
-            · intro R
-              unfold scPostSendPure
-              by_cases hR : R = Q
-              · subst hR
-                simp only [Function.update_self]
-                exact (keptInv_send (hInv.hkept R)).mono
-                  (Nat.mul_le_mul_left 25000 (by omega))
-              · simp only [Function.update_of_ne hR]; exact hInv0.hkept R
-            · intro wc hwc
-              unfold scPostSendPure at hwc
-              rw [List.mem_cons] at hwc
-              rcases hwc with rfl | hwc
+              SanInv q m sC₁ (gsOf st₁) := by
+            intro c hg' hc hsC₁; subst hsC₁; refine ⟨hg', ?_, hInv0.hchains, ?_⟩
+            · intro P'; unfold scPostSendPure; by_cases hP' : P' = Q
+              · subst hP'; simp only [Function.update_self]
+                exact (keptInv_send (hInv.hkept P')).mono (Nat.mul_le_mul_left 25000 (by omega))
+              · simp only [Function.update_of_ne hP']; exact hInv0.hkept P'
+            · intro wc hwc; unfold scPostSendPure at hwc
+              rcases List.mem_cons.mp hwc with rfl | hwc
               · exact hc
               · exact hInv0.hhonest wc hwc
           cases chal with
           | none =>
-            dsimp only [fig8IdSemHook] at hx
-            simp only [bind_assoc, pure_bind, simulateQ_bind, StateT.run_bind,
-              simulateQ_fig8GameImpl_transmitQuery, mem_support_bind_iff] at hx
-            obtain ⟨⟨res, gs'⟩, htr, hEq⟩ := hx
-            obtain ⟨hg', hc⟩ := gamePartyInv_transmitImpl hInv.hgame htr
+            simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at hx2
+            obtain ⟨⟨⟨res, ex₂⟩, st₂⟩, htr, hEq⟩ := hx2
+            obtain ⟨hg', hc⟩ := R.hTr hInv.hgame htr
             rcases res with _ | c <;>
               simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
                 Prod.mk.injEq] at hEq
@@ -2203,11 +1459,9 @@ private theorem semSendHook_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
             · rcases hEq with ⟨⟨_, hsC₁, _⟩, rfl⟩
               exact hpost c hg' (hc c rfl) hsC₁
           | some m₁ =>
-            dsimp only [fig8IdSemHook] at hx
-            simp only [bind_assoc, pure_bind, simulateQ_bind, StateT.run_bind,
-              simulateQ_fig8GameImpl_challQuery, mem_support_bind_iff] at hx
-            obtain ⟨⟨res, gs'⟩, hch, hEq⟩ := hx
-            obtain ⟨hg', hc⟩ := gamePartyInv_challImpl hInv.hgame hch
+            simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at hx2
+            obtain ⟨⟨⟨res, ex₂⟩, st₂⟩, hch', hEq⟩ := hx2
+            obtain ⟨hg', hc⟩ := R.hCh hInv.hgame hch'
             rcases res with _ | c <;>
               simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
                 Prod.mk.injEq] at hEq
@@ -2216,207 +1470,168 @@ private theorem semSendHook_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
             · rcases hEq with ⟨⟨_, hsC₁, _⟩, rfl⟩
               exact hpost c hg' (hc c rfl) hsC₁
 
-private theorem semFwdAnswerHook_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType PQC] {ℓ q m qep : ℕ}
+theorem semFwdAnswerHook_sanInv_gen {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ q m qep : ℕ}
+    {ι : Type} {T : OracleSpec ι} {Ex St : Type}
+    {sh : SemHook PQC Pt ℓ T Ex} {impl : QueryImpl T (StateT St ProbComp)} {gsOf : St → Fig8G Pt ℓ}
+    (R : SanRunner sh q impl gsOf)
     (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (lam : Pt)
-    (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ))
-    (gs : Fig8G Pt ℓ) (Q : Party) (w : Bytes) (isDel : Bool)
-    (hg : GamePartyInv q (m + 1) gs)
-    (sC' : LibsignalToModularSchemeSimState PQ Pt ℓ)
+    (st : St) (Q : Party) (w : Bytes) (isDel : Bool)
+    (hg : GameSanInv q (m + 1) (gsOf st))
+    (sC' : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : Ex)
     (ci? : Option ℕ) (Tpk : PublicKey) (pq' : PQ) (c' : SimFig8C Pt)
-    (hk' : ∀ R, KeptInv (25000 * (q - (m + 1))) (sC'.kept R))
-    (hch' : ∀ R, ∀ g ∈ sC'.base.chains R, g.last ≤ 25001 * (q - m))
+    (hk' : ∀ P', KeptInv (25000 * (q - (m + 1))) (sC'.kept P'))
+    (hch' : ∀ P', ∀ g ∈ sC'.base.chains P', g.last ≤ 25001 * (q - m))
     (hhon' : ∀ wc ∈ sC'.base.honest, wc.2.2.1 ≤ q - m)
     (hc' : c'.2.1 ≤ 25001 * (q - m)) :
-    let fig := lFig8 Dh encPt P.C P.codec ℓ encT
-      (fun R => if R == Party.A then P.idA else P.idB) 25000 lam
-    ∀ x ∈ support ((simulateQ (fig8GameImpl fig qep cfg)
-        (semFwdAnswerHook P Dh encPt encT lam
-          (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none)
-          qep sC' () Q w isDel ci? Tpk pq' c')).run gs),
-      SanInv q m x.1.2.1 x.2 := by
-  intro fig ⟨⟨rr₁, sC₁, ex₁⟩, gs₁⟩ hx
+    ∀ x ∈ support ((simulateQ impl
+        (semFwdAnswerHook P Dh encPt encT lam sh qep sC' ex Q w isDel ci? Tpk pq' c')).run st),
+      SanInv q m x.1.2.1 (gsOf x.2) := by
+  rintro ⟨⟨rr₁, sC₁, ex₁⟩, st₁⟩ hx
   have hm1 : m + 1 ≤ q := hg.hm
   have hsubK : 25000 * (q - (m + 1)) + 25000 = 25000 * (q - m) := by omega
-  unfold semFwdAnswerHook at hx
-  dsimp only at hx
+  unfold semFwdAnswerHook at hx; dsimp only at hx
   have hfin : ∀ (res : Option (RecvResult (LibsignalMsgPublicPart × Plain ℓ))),
-      GamePartyInv q m gs₁ → (∀ t i pm, res = some (.accepted t i pm) → i = c'.2.1) →
+      GameSanInv q m (gsOf st₁) → (∀ t i pm, res = some (.accepted t i pm) → i = c'.2.1) →
       sC₁ = { (match res with
          | some (.accepted _ _ _) =>
-           { sC' with kept := Function.update sC'.kept Q (Kept.recv (fig := fig)
+           { sC' with kept := Function.update sC'.kept Q (Kept.recv
+               (fig := lFig8 Dh encPt P.C P.codec ℓ encT
+                 (fun P' => if P' == Party.A then P.idA else P.idB) 25000 lam)
                (fs := lFS P.C P.codec ℓ encT
-                 (fun R => if R == Party.A then P.idA else P.idB) 25000)
+                 (fun P' => if P' == Party.A then P.idA else P.idB) 25000)
                c' (sC'.kept Q)) }
          | _ => sC') with base := (onAnswerPure qep Q w isDel ci? Tpk pq' res sC'.base).2 } →
-      SanInv q m sC₁ gs₁ := by
-    intro res hg' hi_eq hsC₁
-    subst hsC₁
+      SanInv q m sC₁ (gsOf st₁) := by
+    intro res hg' hi_eq hsC₁; subst hsC₁
     have hhon_oa : ∀ wc ∈ (onAnswerPure qep Q w isDel ci? Tpk pq' res sC'.base).2.honest,
         wc.2.2.1 ≤ q - m := by
       rcases res with _ | (_ | ⟨t, i, pm⟩)
       · exact hhon'
       · exact hhon'
-      · dsimp only [onAnswerPure, onAcceptPure]
-        cases isDel
+      · dsimp only [onAnswerPure, onAcceptPure]; cases isDel
         · simp only [Bool.false_eq_true, ↓reduceIte]; split_ifs <;> exact hhon'
-        · simp only [↓reduceIte]
-          rcases sC'.base.mir.inTransit Q.other w with _ | _ <;> exact hhon'
+        · simp only [↓reduceIte]; rcases sC'.base.mir.inTransit Q.other w with _ | _ <;> exact hhon'
     refine ⟨hg', ?_, onAnswerPure_last_le qep Q w isDel ci? Tpk pq' res sC'.base hch'
       (fun t i pm hr => (hi_eq t i pm hr) ▸ hc'), hhon_oa⟩
     rcases res with _ | (_ | ⟨t, i, pm⟩)
-    · exact fun R => (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega))
-    · exact fun R => (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega))
-    · intro R
-      by_cases hR : R = Q
-      · subst hR
-        change KeptInv _ (Function.update sC'.kept R _ R)
-        rw [Function.update_self]
-        exact hsubK ▸ keptInv_recv (hk' R)
-      · change KeptInv _ (Function.update sC'.kept Q _ R)
-        rw [Function.update_of_ne hR]
-        exact (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega))
-  by_cases hinT :
-      (sC'.base.honest.any fun wc =>
-        decide (wc.2 = c') && (sC'.base.mir.inTransit Q.other wc.1).isSome) = true
-  · simp only [hinT, ↓reduceIte] at hx
-    dsimp only [fig8IdSemHook] at hx
-    simp only [bind_assoc, pure_bind, simulateQ_bind, StateT.run_bind,
-      simulateQ_fig8GameImpl_deliverQuery, mem_support_bind_iff, simulateQ_pure,
-      StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    obtain ⟨⟨res, gs'⟩, hdl, ⟨_, hsC₁, _⟩, rfl⟩ := hx
-    obtain ⟨hg', hi_eq⟩ := gamePartyInv_deliverImpl hg hdl
-    exact hfin res hg' hi_eq hsC₁
-  · simp only [hinT, Bool.false_eq_true, ↓reduceIte] at hx
-    dsimp only [fig8IdSemHook] at hx
-    simp only [bind_assoc, pure_bind, simulateQ_bind, StateT.run_bind,
-      simulateQ_fig8GameImpl_injectQuery, mem_support_bind_iff, simulateQ_pure,
-      StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    obtain ⟨⟨res, gs'⟩, hij, ⟨_, hsC₁, _⟩, rfl⟩ := hx
-    obtain ⟨hg', hi_eq⟩ := gamePartyInv_injectImpl hg hij
-    exact hfin res hg' hi_eq hsC₁
+    · exact fun P' => (hk' P').mono (Nat.mul_le_mul_left 25000 (by omega))
+    · exact fun P' => (hk' P').mono (Nat.mul_le_mul_left 25000 (by omega))
+    · intro P'; by_cases hP' : P' = Q
+      · subst hP'; change KeptInv _ (Function.update sC'.kept P' _ P')
+        rw [Function.update_self]; exact hsubK ▸ keptInv_recv (hk' P')
+      · change KeptInv _ (Function.update sC'.kept Q _ P')
+        rw [Function.update_of_ne hP']; exact (hk' P').mono (Nat.mul_le_mul_left 25000 (by omega))
+  by_cases hinT : (sC'.base.honest.any fun wc =>
+      decide (wc.2 = c') && (sC'.base.mir.inTransit Q.other wc.1).isSome) = true
+  · simp only [hinT, ↓reduceIte, simulateQ_bind, StateT.run_bind, mem_support_bind_iff,
+      simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
+    obtain ⟨⟨⟨res, ex₂⟩, st₂⟩, hdl, ⟨_, hsC₁, _⟩, rfl⟩ := hx
+    obtain ⟨hg', hi_eq⟩ := R.hDl hg hdl; exact hfin res hg' hi_eq hsC₁
+  · simp only [hinT, Bool.false_eq_true, ↓reduceIte, simulateQ_bind, StateT.run_bind,
+      mem_support_bind_iff, simulateQ_pure, StateT.run_pure, support_pure,
+      Set.mem_singleton_iff, Prod.mk.injEq] at hx
+    obtain ⟨⟨⟨res, ex₂⟩, st₂⟩, hij, ⟨_, hsC₁, _⟩, rfl⟩ := hx
+    obtain ⟨hg', hi_eq⟩ := R.hIj hg hij; exact hfin res hg' hi_eq hsC₁
 
-private theorem semResyncHook_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType PQC] {ℓ q m qep : ℕ}
+theorem semResyncHook_sanInv_gen {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ q m qep : ℕ}
+    {ι : Type} {T : OracleSpec ι} {Ex St : Type}
+    {sh : SemHook PQC Pt ℓ T Ex} {impl : QueryImpl T (StateT St ProbComp)} {gsOf : St → Fig8G Pt ℓ}
+    (R : SanRunner sh q impl gsOf)
     (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (lam : Pt)
-    (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ))
-    (gs : Fig8G Pt ℓ) (Q : Party) (w : Bytes)
-    (hg : GamePartyInv q (m + 1) gs)
-    (sC' : LibsignalToModularSchemeSimState PQ Pt ℓ)
+    (st : St) (Q : Party) (w : Bytes)
+    (hg : GameSanInv q (m + 1) (gsOf st))
+    (sC' : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : Ex)
     (ci? : Option ℕ) (Tpk : PublicKey) (pq' : PQ) (c : SimFig8C Pt)
     (r : Option (ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ)))
-    (hk' : ∀ R, KeptInv (25000 * (q - (m + 1))) (sC'.kept R))
-    (hch' : ∀ R, ∀ g ∈ sC'.base.chains R, g.last ≤ 25001 * (q - m))
+    (hk' : ∀ P', KeptInv (25000 * (q - (m + 1))) (sC'.kept P'))
+    (hch' : ∀ P', ∀ g ∈ sC'.base.chains P', g.last ≤ 25001 * (q - m))
     (hhon' : ∀ wc ∈ sC'.base.honest, wc.2.2.1 ≤ q - m)
     (hr_le : ∀ t_r i_r pm, r = some (t_r, i_r, pm) → i_r ≤ 25001 * (q - m)) :
-    let fig := lFig8 Dh encPt P.C P.codec ℓ encT
-      (fun R => if R == Party.A then P.idA else P.idB) 25000 lam
-    ∀ x ∈ support ((simulateQ (fig8GameImpl fig qep cfg)
-        (semResyncHook P Dh encPt encT lam
-          (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none)
-          qep sC' () Q w ci? Tpk pq' c r)).run gs),
-      SanInv q m x.1.2.1 x.2 := by
-  intro fig ⟨⟨_, sC₁, _⟩, gs₁⟩ hx
+    ∀ x ∈ support ((simulateQ impl
+        (semResyncHook P Dh encPt encT lam sh qep sC' ex Q w ci? Tpk pq' c r)).run st),
+      SanInv q m x.1.2.1 (gsOf x.2) := by
+  rintro ⟨⟨_, sC₁, _⟩, st₁⟩ hx
   have hm1 : m + 1 ≤ q := hg.hm
   have hsubK : 25000 * (q - (m + 1)) + 25000 = 25000 * (q - m) := by omega
-  unfold semResyncHook at hx
-  rcases r with _ | ⟨t_r, i_r, pub_r, m_r⟩
+  unfold semResyncHook at hx; rcases r with _ | ⟨t_r, i_r, pub_r, m_r⟩
   · simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
       Prod.mk.injEq] at hx
     rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩
     exact ⟨hg.mono (Nat.le_succ m),
-      fun R => (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega)), hch', hhon'⟩
-  · dsimp only [fig8IdSemHook] at hx
-    simp only [bind_assoc, pure_bind, simulateQ_bind, StateT.run_bind,
-      simulateQ_fig8GameImpl_deliverQuery, mem_support_bind_iff] at hx
-    obtain ⟨⟨res, gs'⟩, hdl, hx⟩ := hx
-    obtain ⟨hg', -⟩ := gamePartyInv_deliverImpl hg hdl
+      fun P' => (hk' P').mono (Nat.mul_le_mul_left 25000 (by omega)), hch', hhon'⟩
+  · simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at hx
+    obtain ⟨⟨⟨res, ex₂⟩, st₂⟩, hdl, hx⟩ := hx
+    obtain ⟨hg', -⟩ := R.hDl hg hdl
     rcases res with _ | (_ | ⟨t', i', pm'⟩) <;>
       simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
         Prod.mk.injEq] at hx
     · rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩
-      exact ⟨hg', fun R => (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega)), hch', hhon'⟩
+      exact ⟨hg', fun P' => (hk' P').mono (Nat.mul_le_mul_left 25000 (by omega)), hch', hhon'⟩
     · rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩
-      exact ⟨hg', fun R => (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega)), hch', hhon'⟩
+      exact ⟨hg', fun P' => (hk' P').mono (Nat.mul_le_mul_left 25000 (by omega)), hch', hhon'⟩
     · rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩
       have hhon_oa : ∀ wc ∈ (onAcceptPure qep Q w true t_r i_r m_r ci? Tpk pq' sC'.base).2.honest,
           wc.2.2.1 ≤ q - m := by
-        dsimp only [onAcceptPure]
-        rcases sC'.base.mir.inTransit Q.other w with _ | _ <;> exact hhon'
-      refine ⟨hg', ?_,
-        onAcceptPure_last_le qep Q w true t_r i_r m_r ci? Tpk pq' sC'.base hch'
-          (hr_le t_r i_r (pub_r, m_r) rfl), hhon_oa⟩
-      intro R; dsimp only
-      by_cases hR : R = Q
-      · subst hR; simp only [Function.update_self]
-        exact hsubK ▸ keptInv_recv (hk' R)
-      · simp only [Function.update_of_ne hR]
-        exact (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega))
+        dsimp only [onAcceptPure]; rcases sC'.base.mir.inTransit Q.other w with _ | _ <;> exact hhon'
+      refine ⟨hg', ?_, onAcceptPure_last_le qep Q w true t_r i_r m_r ci? Tpk pq' sC'.base hch'
+        (hr_le t_r i_r (pub_r, m_r) rfl), hhon_oa⟩
+      intro P'; dsimp only; by_cases hP' : P' = Q
+      · subst hP'; simp only [Function.update_self]; exact hsubK ▸ keptInv_recv (hk' P')
+      · simp only [Function.update_of_ne hP']
+        exact (hk' P').mono (Nat.mul_le_mul_left 25000 (by omega))
 
-private theorem semFwdHook_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType PQC] {ℓ q m qep B : ℕ}
+theorem semFwdHook_sanInv_gen {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ q m qep B : ℕ}
+    {ι : Type} {T : OracleSpec ι} {Ex St : Type}
+    {sh : SemHook PQC Pt ℓ T Ex} {impl : QueryImpl T (StateT St ProbComp)} {gsOf : St → Fig8G Pt ℓ}
+    (R : SanRunner sh q impl gsOf)
     (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (lam : Pt)
-    (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ))
-    (gs : Fig8G Pt ℓ) (Q : Party) (w : Bytes) (isDel : Bool)
-    (hg : GamePartyInv q (m + 1) gs)
-    (sC' : LibsignalToModularSchemeSimState PQ Pt ℓ)
+    (st : St) (Q : Party) (w : Bytes) (isDel : Bool)
+    (hg : GameSanInv q (m + 1) (gsOf st))
+    (sC' : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : Ex)
     (ci? : Option ℕ) (Tpk : PublicKey) (pq' : PQ)
     (hc : Option (SimFig8C Pt)) (c' : SimFig8C Pt)
-    (hk' : ∀ R, KeptInv (25000 * (q - (m + 1))) (sC'.kept R))
-    (hch' : ∀ R, ∀ g ∈ sC'.base.chains R, g.last ≤ 25001 * (q - m))
+    (hk' : ∀ P', KeptInv (25000 * (q - (m + 1))) (sC'.kept P'))
+    (hch' : ∀ P', ∀ g ∈ sC'.base.chains P', g.last ≤ 25001 * (q - m))
     (hhon' : ∀ wc ∈ sC'.base.honest, wc.2.2.1 ≤ q - m)
     (hc' : c'.2.1 ≤ 25001 * (q - m)) :
-    let fig := lFig8 Dh encPt P.C P.codec ℓ encT
-      (fun R => if R == Party.A then P.idA else P.idB) 25000 lam
-    ∀ x ∈ support ((simulateQ (fig8GameImpl fig qep cfg)
-        (semFwdHook P Dh encPt encT lam
-          (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none)
-          qep B sC' () Q w isDel ci? Tpk pq' hc c')).run gs),
-      SanInv q m x.1.2.1 x.2 := by
-  intro fig x hx
-  have hm1 : m + 1 ≤ q := hg.hm
-  unfold semFwdHook at hx
+    ∀ x ∈ support ((simulateQ impl
+        (semFwdHook P Dh encPt encT lam sh qep B sC' ex Q w isDel ci? Tpk pq' hc c')).run st),
+      SanInv q m x.1.2.1 (gsOf x.2) := by
+  intro x hx; have hm1 : m + 1 ≤ q := hg.hm; unfold semFwdHook at hx
   rcases hc with _ | c
-  · exact semFwdAnswerHook_sanInv P Dh encPt encT lam cfg gs Q w isDel hg
-      sC' ci? Tpk pq' c' hk' hch' hhon' hc' x hx
-  · dsimp only at hx
-    split at hx
-    · rcases hev : evalCKClamp P Dh encPt encT lam B sC' Q w c c' with _ | r <;>
-        simp only [hev] at hx
-      · rcases x with ⟨⟨_, sC₁, _⟩, gs₁⟩
-        dsimp only [fig8IdSemHook] at hx
-        simp only [pure_bind, simulateQ_pure, StateT.run_pure, support_pure,
-          Set.mem_singleton_iff, Prod.mk.injEq] at hx
-        rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩
-        exact ⟨hg.mono (Nat.le_succ m),
-          fun R => (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega)), hch', hhon'⟩
-      · exact semResyncHook_sanInv P Dh encPt encT lam cfg gs Q w hg
-          sC' ci? Tpk pq' c r hk' hch' hhon'
-          (fun t_r i_r pm hr =>
+  · exact semFwdAnswerHook_sanInv_gen R P Dh encPt encT lam st Q w isDel hg
+      sC' ex ci? Tpk pq' c' hk' hch' hhon' hc' x hx
+  · dsimp only at hx; split at hx
+    · rcases hev : evalCKClamp P Dh encPt encT lam B sC' Q w c c' with _ | r <;> simp only [hev] at hx
+      · rcases x with ⟨⟨_, sC₁, _⟩, st₁⟩
+        simp only [simulateQ_bind, StateT.run_bind, mem_support_bind_iff, simulateQ_pure,
+          StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
+        obtain ⟨⟨ex₂, st₂⟩, hpr, ⟨_, rfl, _⟩, rfl⟩ := hx
+        exact ⟨R.hProbe hg hpr,
+          fun P' => (hk' P').mono (Nat.mul_le_mul_left 25000 (by omega)), hch', hhon'⟩
+      · exact semResyncHook_sanInv_gen R P Dh encPt encT lam st Q w hg sC' ex ci? Tpk pq' c r
+          hk' hch' hhon' (fun t_r i_r pm hr =>
             (evalCKClamp_index_le P Dh encPt encT lam sC' Q w c c' (hr ▸ hev)).trans hc') x hx
-    · exact semFwdAnswerHook_sanInv P Dh encPt encT lam cfg gs Q w isDel hg
-        sC' ci? Tpk pq' c' hk' hch' hhon' hc' x hx
+    · exact semFwdAnswerHook_sanInv_gen R P Dh encPt encT lam st Q w isDel hg
+        sC' ex ci? Tpk pq' c' hk' hch' hhon' hc' x hx
 
-private theorem semRecvHook_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType PQC] {ℓ q m qep B : ℕ}
+theorem semRecvHook_sanInv_gen {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ q m qep B : ℕ}
+    {ι : Type} {T : OracleSpec ι} {Ex St : Type}
+    {sh : SemHook PQC Pt ℓ T Ex} {impl : QueryImpl T (StateT St ProbComp)} {gsOf : St → Fig8G Pt ℓ}
+    (R : SanRunner sh q impl gsOf)
     (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ))
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (gs : Fig8G Pt ℓ)
+    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : Ex) (st : St)
     (Q : Party) (w : Bytes) (isDel : Bool)
-    (hInv : SanInv q (m + 1) sC gs) :
-    let fig := lFig8 Dh encPt P.C P.codec ℓ encT
-      (fun R => if R == Party.A then P.idA else P.idB) 25000 lam
-    ∀ x ∈ support ((simulateQ (fig8GameImpl fig qep cfg)
-        (semRecvHook P Dh encPt encT decT lam
-          (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) qep B sC () Q w isDel)).run gs),
-      SanInv q m x.1.2.1 x.2 := by
-  rintro fig ⟨⟨_, sC₁, _⟩, gs₁⟩ hx
-  have hm1 : m + 1 ≤ q := hInv.hgame.hm
-  have hInv0 := hInv.mono (Nat.le_succ m)
+    (hInv : SanInv q (m + 1) sC (gsOf st)) :
+    ∀ x ∈ support ((simulateQ impl
+        (semRecvHook P Dh encPt encT decT lam sh qep B sC ex Q w isDel)).run st),
+      SanInv q m x.1.2.1 (gsOf x.2) := by
+  rintro ⟨⟨_, sC₁, _⟩, st₁⟩ hx
+  have hm1 : m + 1 ≤ q := hInv.hgame.hm; have hInv0 := hInv.mono (Nat.le_succ m)
   unfold semRecvHook at hx
   by_cases href :
       (sC.base.stopped || sC.base.mir.win ||
@@ -2429,8 +1644,7 @@ private theorem semRecvHook_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
     rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
   · simp only [href, Bool.false_eq_true, ↓reduceIte] at hx
     rcases hp : simParseRecvC P decT (2 ^ 32) (partyEnc Q) (sC.base.pq Q) w with
-      _ | ⟨pq', i, pk, T?, lct⟩ <;>
-      simp only [hp] at hx
+      _ | ⟨pq', i, pk, T?, lct⟩ <;> simp only [hp] at hx
     · simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
         Prod.mk.injEq] at hx
       rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
@@ -2439,31 +1653,32 @@ private theorem semRecvHook_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
       let hcOpt : Option (SimFig8C Pt) :=
         Option.map (fun (wc : Bytes × SimFig8C Pt) => wc.2)
           (sC.base.honest.find? fun wc => wc.1 == w && Party.senderOf wc.2.1.1 == Q.other)
-      have hmkC : ∀ (t : ℕ) (T : Option Pt), i ≤ 25001 * (q - m) →
+      have hmkC : ∀ (t : ℕ) (T₀ : Option Pt), i ≤ 25001 * (q - m) →
           (match hcOpt with
-            | some c => if c.2.2.2 = lct.2.2 then c else ((t, T), lct)
-            | none => ((t, T), lct)).2.1 ≤ 25001 * (q - m) := by
-        intro t T hi_le
-        cases hhc : hcOpt with
+            | some c => if c.2.2.2 = lct.2.2 then c else ((t, T₀), lct)
+            | none => ((t, T₀), lct)).2.1 ≤ 25001 * (q - m) := by
+        intro t T₀ hi_le; cases hhc : hcOpt with
         | none => dsimp only; omega
         | some c =>
           obtain ⟨wc, hfind, rfl⟩ := Option.map_eq_some_iff.mp hhc
-          have hwc := hInv.hhonest wc (find?_mem hfind)
-          dsimp only
+          have hwc := hInv.hhonest wc (find?_mem hfind); dsimp only
           by_cases hct : wc.2.2.2.2 = lct.2.2 <;> simp only [hct, ↓reduceIte] <;> omega
       rcases hidx : (sC.base.chains Q).findIdx? (fun g => g.key == some pk) with _ | ci <;>
         simp only [hidx] at hx
-      · have hsAmb_k : ∀ amb : Bool, ∀ R, KeptInv (25000 * (q - (m + 1)))
-            ({ sC with base := if amb then { sC.base with amb := sC.base.amb + 1 } else sC.base }.kept R) :=
+      · have hsAmb_k : ∀ amb : Bool, ∀ P', KeptInv (25000 * (q - (m + 1)))
+            ({ sC with base := if amb then { sC.base with amb := sC.base.amb + 1 } else sC.base }.kept P') :=
           fun amb => by cases amb <;> exact hInv.hkept
-        have hsAmb_c : ∀ amb : Bool, ∀ R, ∀ g ∈
-            ({ sC with base := if amb then { sC.base with amb := sC.base.amb + 1 } else sC.base }.base.chains R),
-            g.last ≤ 25001 * (q - m) :=
-          fun amb => by cases amb <;> exact hInv0.hchains
+        have hsAmb_c : ∀ amb : Bool, ∀ P', ∀ g ∈
+            ({ sC with base := if amb then { sC.base with amb := sC.base.amb + 1 } else sC.base }.base.chains P'),
+            g.last ≤ 25001 * (q - m) := fun amb => by cases amb <;> exact hInv0.hchains
         have hsAmb_h : ∀ amb : Bool, ∀ wc ∈
             ({ sC with base := if amb then { sC.base with amb := sC.base.amb + 1 } else sC.base }.base.honest),
-            wc.2.2.1 ≤ q - m :=
-          fun amb => by cases amb <;> exact hInv0.hhonest
+            wc.2.2.1 ≤ q - m := fun amb => by cases amb <;> exact hInv0.hhonest
+        have hsAmb_inv : ∀ amb : Bool, SanInv q m
+            { sC with base := if amb then { sC.base with amb := sC.base.amb + 1 } else sC.base } (gsOf st) :=
+          fun amb => ⟨hInv0.hgame,
+            fun P' => (hsAmb_k amb P').mono (Nat.mul_le_mul_left 25000 (by omega)),
+            hsAmb_c amb, hsAmb_h amb⟩
         by_cases hc1 :
             ((((sC.base.honest.find? fun wc =>
                 wc.1 == w && Party.senderOf wc.2.1.1 == Q.other).map (·.2)).map
@@ -2485,70 +1700,155 @@ private theorem semRecvHook_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
                   decide (25000 < i - 1) || decide (2 ^ 32 ≤ i)) = true
             · simp only [hc2, ↓reduceIte, simulateQ_pure, StateT.run_pure, support_pure,
                 Set.mem_singleton_iff, Prod.mk.injEq] at hx
-              rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩
-              exact ⟨hInv0.hgame,
-                fun R => (hsAmb_k _ R).mono (Nat.mul_le_mul_left 25000 (by omega)),
-                hsAmb_c _, hsAmb_h _⟩
+              rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hsAmb_inv _
             · simp only [hc2, Bool.false_eq_true, ↓reduceIte] at hx
               have hnot : ¬ 25000 < i - 1 := fun hlt => hc2 (by simp [hlt])
               have hi_le : i ≤ 25001 * (q - m) := by omega
-              rcases hT : T? with _ | T₀ <;>
-                simp only [hT] at hx
+              rcases hT : T? with _ | T₀ <;> simp only [hT] at hx
               · simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
                   Prod.mk.injEq] at hx
-                rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩
-                exact ⟨hInv0.hgame,
-                  fun R => (hsAmb_k _ R).mono (Nat.mul_le_mul_left 25000 (by omega)),
-                  hsAmb_c _, hsAmb_h _⟩
+                rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hsAmb_inv _
               · by_cases hev_b :
                     ((((sC.base.honest.find? fun wc =>
                         wc.1 == w && Party.senderOf wc.2.1.1 == Q.other).map (·.2)).map
                       fun c => decide (c.1.1 ≠ sC.base.mir.epoch Q + 1)) == some true) = true
-                · simp only [hev_b, ↓reduceIte] at hx
-                  unfold semFwdEvictHook at hx
+                · simp only [hev_b, ↓reduceIte] at hx; unfold semFwdEvictHook at hx
                   have hsAmb_mir :
                       (if (CryptoGames.Ratchet.LibsignalSim.inReceiveOnlyEpoch sC.base.mir Q ||
                             (Q == Party.A && (sC.base.chains Q).any fun x => x.key.isNone)) = true then
-                        { sC.base with amb := sC.base.amb + 1 }
-                      else sC.base).mir = sC.base.mir := by
+                        { sC.base with amb := sC.base.amb + 1 } else sC.base).mir = sC.base.mir := by
                     split_ifs <;> rfl
                   rw [hsAmb_mir] at hx
                   by_cases hev2 : (isDel && !sC.base.mir.safeInj 3) = true
-                  · simp only [hev2, ↓reduceIte] at hx
-                    dsimp only [fig8IdSemHook] at hx
-                    simp only [pure_bind, simulateQ_pure, StateT.run_pure, support_pure,
-                      Set.mem_singleton_iff, Prod.mk.injEq] at hx
-                    rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩
-                    exact ⟨hInv0.hgame,
-                      fun R => (hsAmb_k _ R).mono (Nat.mul_le_mul_left 25000 (by omega)),
-                      hsAmb_c _, hsAmb_h _⟩
+                  · simp only [hev2, ↓reduceIte, simulateQ_bind, StateT.run_bind, mem_support_bind_iff,
+                      simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
+                      Prod.mk.injEq] at hx
+                    obtain ⟨⟨ex₂, st₂⟩, hpr, ⟨_, rfl, _⟩, rfl⟩ := hx
+                    exact ⟨R.hProbe hInv.hgame hpr, (hsAmb_inv _).hkept, hsAmb_c _, hsAmb_h _⟩
                   · simp only [hev2, Bool.false_eq_true, ↓reduceIte] at hx
-                    exact semFwdAnswerHook_sanInv P Dh encPt encT lam cfg gs Q w isDel hInv.hgame
-                      _ none pk pq' ((sC.base.mir.epoch Q + 1, some T₀), lct)
-                      (hsAmb_k _) (hsAmb_c _) (hsAmb_h _)
-                      (by dsimp only; omega) _ hx
+                    exact semFwdAnswerHook_sanInv_gen R P Dh encPt encT lam st Q w isDel hInv.hgame
+                      _ ex none pk pq' ((sC.base.mir.epoch Q + 1, some T₀), lct)
+                      (hsAmb_k _) (hsAmb_c _) (hsAmb_h _) (by dsimp only; omega) _ hx
                 · simp only [hev_b, Bool.false_eq_true, ↓reduceIte] at hx
-                  exact semFwdHook_sanInv P Dh encPt encT lam cfg gs Q w isDel hInv.hgame
-                    _ none pk pq' hcOpt _ (hsAmb_k _) (hsAmb_c _) (hsAmb_h _)
+                  exact semFwdHook_sanInv_gen R P Dh encPt encT lam st Q w isDel hInv.hgame
+                    _ ex none pk pq' hcOpt _ (hsAmb_k _) (hsAmb_c _) (hsAmb_h _)
                     (hmkC (sC.base.mir.epoch Q + 1) (some T₀) hi_le) _ hx
-      · by_cases hrej :
-            ((sC.base.chains Q).getD ci ⟨none, 0, 0, []⟩).rejects i = true
+      · by_cases hrej : ((sC.base.chains Q).getD ci ⟨none, 0, 0, []⟩).rejects i = true
         · simp only [hrej, ↓reduceIte, simulateQ_pure, StateT.run_pure, support_pure,
             Set.mem_singleton_iff, Prod.mk.injEq] at hx
           rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
         · simp only [hrej, Bool.false_eq_true, ↓reduceIte] at hx
-          have hrej0 :
-              ((sC.base.chains Q).getD ci ⟨none, 0, 0, []⟩).rejects i = false :=
-            Bool.eq_false_iff.mpr hrej
-          have hgmem := getD_mem_of_findIdx?_eq_some ⟨none, 0, 0, []⟩ hidx
-          have hgl := hInv.hchains Q _ hgmem
-          have hle := (rejects_false_le hrej0).1
-          have hi_le : i ≤ 25001 * (q - m) := by omega
-          exact semFwdHook_sanInv P Dh encPt encT lam cfg gs Q w isDel hInv.hgame
-            sC (some ci) pk pq' hcOpt _ hInv.hkept hInv0.hchains hInv0.hhonest
-            (hmkC (((sC.base.chains Q).getD ci ⟨none, 0, 0, []⟩).epoch) T? hi_le) _ hx
+          have hgl := hInv.hchains Q _ (getD_mem_of_findIdx?_eq_some ⟨none, 0, 0, []⟩ hidx)
+          have hle := (rejects_false_le (Bool.eq_false_iff.mpr hrej)).1
+          exact semFwdHook_sanInv_gen R P Dh encPt encT lam st Q w isDel hInv.hgame
+            sC ex (some ci) pk pq' hcOpt _ hInv.hkept hInv0.hchains hInv0.hhonest
+            (hmkC (((sC.base.chains Q).getD ci ⟨none, 0, 0, []⟩).epoch) T? (by omega)) _ hx
 
-private theorem semCorrHookTGDedup_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
+theorem semCorrHookDedup_sanInv_gen {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ q m : ℕ}
+    {ι : Type} {T : OracleSpec ι} {Ex St : Type}
+    {sh : SemHook PQC Pt ℓ T Ex} {impl : QueryImpl T (StateT St ProbComp)} {gsOf : St → Fig8G Pt ℓ}
+    (R : SanRunner sh q impl gsOf)
+    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encT : Pt → PublicKey)
+    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : Ex) (st : St) (Q : Party)
+    (hInv : SanInv q (m + 1) sC (gsOf st)) :
+    ∀ x ∈ support ((simulateQ impl (semCorrHookDedup P Dh encT sh sC ex Q)).run st),
+      SanInv q m x.1.2.1 (gsOf x.2) := by
+  rintro ⟨⟨_, sC₁, _⟩, st₁⟩ hx
+  have hm1 : m + 1 ≤ q := hInv.hgame.hm; have hInv0 := hInv.mono (Nat.le_succ m)
+  unfold semCorrHookDedup at hx
+  by_cases href :
+      (sC.base.stopped || sC.base.mir.win || !sC.base.mir.corrAllowed Q ||
+       CryptoGames.Ratchet.LibsignalSim.inReceiveOnlyEpoch sC.base.mir Q ||
+       !CryptoGames.SM.noAliceCorrWhileAliceBelowEpoch10 sC.base.mir Q) = true
+  · simp only [href, ↓reduceIte, simulateQ_pure, StateT.run_pure, support_pure,
+      Set.mem_singleton_iff, Prod.mk.injEq] at hx
+    rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
+  · simp only [href, Bool.false_eq_true, ↓reduceIte, simulateQ_bind, StateT.run_bind,
+      mem_support_bind_iff] at hx
+    obtain ⟨⟨⟨res, ex₂⟩, st₂⟩, hcr, hx⟩ := hx
+    obtain ⟨hg', hst_eq⟩ := R.hCr hInv.hgame hcr
+    rcases res with _ | fig8st <;>
+      simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
+        Prod.mk.injEq] at hx
+    · rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩
+      exact ⟨hg', hInv0.hkept, hInv0.hchains, hInv0.hhonest⟩
+    · rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; refine ⟨hg', ?_, ?_, hInv0.hhonest⟩
+      · intro P'; dsimp only; by_cases hP' : P' = Q
+        · subst hP'; simp only [Function.update_self, hst_eq fig8st rfl]
+          exact (keptInv_ofSt (hInv.hgame.hparty P')).mono (Nat.mul_le_mul_left 25000 (by omega))
+        · simp only [Function.update_of_ne hP']; exact hInv0.hkept P'
+      · intro P' g hg; dsimp only at hg
+        by_cases hB0 : (Q == Party.B && sC.base.mir.epoch Party.B == 0) = true <;>
+          simp only [hB0, ↓reduceIte, Bool.false_eq_true] at hg
+        · rcases hγ : fig8st.γ with _ | x <;> simp only [hγ] at hg
+          · exact hInv0.hchains P' g hg
+          · by_cases hP' : P' = .A
+            · subst hP'; simp only [Function.update_self, List.mem_map] at hg
+              obtain ⟨g₀, hg₀, rfl⟩ := hg; split_ifs <;> exact hInv0.hchains .A g₀ hg₀
+            · simp only [Function.update_of_ne hP'] at hg; exact hInv0.hchains P' g hg
+        · exact hInv0.hchains P' g hg
+
+theorem fig8SanRunner {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
+    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (lam : Pt) (qep q : ℕ)
+    (cfg : CryptoGames.SM.Config (LibsignalMsgPublicPart × Plain ℓ)) :
+    SanRunner (St := Fig8G Pt ℓ) (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) q
+      (fig8GameImpl (lFig8 Dh encPt P.C P.codec ℓ encT
+        (fun R => if R == Party.A then P.idA else P.idB) 25000 lam) qep cfg) id where
+  hSamplePqc k st _ hx := by
+    simp only [fig8IdSemHook, simulateQ_bind, StateT.run_bind, simulateQ_fig8GameImpl_liftProb,
+      bind_assoc, pure_bind, mem_support_bind_iff] at hx
+    obtain ⟨rq, -, hx⟩ := hx; exact ⟨rq, hx⟩
+  hSampleBv256 k st _ hx := by
+    simp only [fig8IdSemHook, simulateQ_bind, StateT.run_bind, simulateQ_fig8GameImpl_liftProb,
+      bind_assoc, pure_bind, mem_support_bind_iff] at hx
+    obtain ⟨rc, -, hx⟩ := hx; exact ⟨rc, hx⟩
+  hSendCoins hx := by
+    dsimp only [fig8IdSemHook] at hx
+    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx
+    exact congrArg Prod.snd hx
+  hTr hg hx := by
+    dsimp only [fig8IdSemHook] at hx
+    simp only [simulateQ_bind, StateT.run_bind,
+      simulateQ_fig8GameImpl_transmitQuery, mem_support_bind_iff, simulateQ_pure, StateT.run_pure,
+      support_pure, Set.mem_singleton_iff] at hx
+    obtain ⟨⟨res, gs'⟩, htr, rfl⟩ := hx; exact gameSanInv_transmitImpl hg htr
+  hCh hg hx := by
+    dsimp only [fig8IdSemHook] at hx
+    simp only [simulateQ_bind, StateT.run_bind,
+      simulateQ_fig8GameImpl_challQuery, mem_support_bind_iff, simulateQ_pure, StateT.run_pure,
+      support_pure, Set.mem_singleton_iff] at hx
+    obtain ⟨⟨res, gs'⟩, hch, rfl⟩ := hx; exact gameSanInv_challImpl hg hch
+  hDl hg hx := by
+    dsimp only [fig8IdSemHook] at hx
+    simp only [simulateQ_bind, StateT.run_bind,
+      simulateQ_fig8GameImpl_deliverQuery, mem_support_bind_iff, simulateQ_pure, StateT.run_pure,
+      support_pure, Set.mem_singleton_iff] at hx
+    obtain ⟨⟨res, gs'⟩, hdl, rfl⟩ := hx; exact gameSanInv_deliverImpl hg hdl
+  hIj hg hx := by
+    dsimp only [fig8IdSemHook] at hx
+    simp only [simulateQ_bind, StateT.run_bind,
+      simulateQ_fig8GameImpl_injectQuery, mem_support_bind_iff, simulateQ_pure, StateT.run_pure,
+      support_pure, Set.mem_singleton_iff] at hx
+    obtain ⟨⟨res, gs'⟩, hij, rfl⟩ := hx; exact gameSanInv_injectImpl hg hij
+  hCr hg hx := by
+    dsimp only [fig8IdSemHook] at hx
+    simp only [simulateQ_bind, StateT.run_bind,
+      simulateQ_fig8GameImpl_corrQuery, mem_support_bind_iff, simulateQ_pure, StateT.run_pure,
+      support_pure, Set.mem_singleton_iff] at hx
+    obtain ⟨⟨res, gs'⟩, hcr, rfl⟩ := hx
+    obtain ⟨hgs', hres⟩ := gameSanInv_corrImpl hg hcr
+    refine ⟨hgs', fun fig8st hsome => ?_⟩
+    rcases res with _ | r0
+    · cases hsome
+    · dsimp only [Option.map, SimFig8LoopAndCost.fig8StTruncSkOpt] at hsome
+      exact Option.some.inj hsome ▸ hres r0 rfl
+  hProbe hg hx := by
+    dsimp only [fig8IdSemHook] at hx
+    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx
+    subst hx; exact hg.mono (Nat.le_succ _)
+
+theorem semCorrHookTGDedup_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
     {ℓ q m qep : ℕ}
     (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (lam : Pt) (B_skip? : Option ℕ)
@@ -2573,21 +1873,16 @@ private theorem semCorrHookTGDedup_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Z
   · simp only [href, Bool.false_eq_true, ↓reduceIte, simulateQ_bind, StateT.run_bind,
       simulateQ_fig8GameImpl_corrQuery, mem_support_bind_iff] at hx
     obtain ⟨⟨res, gs'⟩, hcr, hx⟩ := hx
-    obtain ⟨hg', hst_eq⟩ := gamePartyInv_corrImpl hInv.hgame hcr
-    rcases res with _ | fig8st
-    · simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
+    obtain ⟨hg', hst_eq⟩ := gameSanInv_corrImpl hInv.hgame hcr
+    rcases res with _ | fig8st <;>
+      simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
         Prod.mk.injEq] at hx
-      rcases hx with ⟨⟨_, rfl⟩, rfl⟩
+    · rcases hx with ⟨⟨_, rfl⟩, rfl⟩
       exact ⟨hg', hInv0.hkept, hInv0.hchains, hInv0.hhonest⟩
-    · simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-        Prod.mk.injEq] at hx
-      rcases hx with ⟨⟨_, rfl⟩, rfl⟩
-      refine ⟨hg', ?_, ?_, hInv0.hhonest⟩
-      · intro R; dsimp only
-        by_cases hR : R = Q
+    · rcases hx with ⟨⟨_, rfl⟩, rfl⟩; refine ⟨hg', ?_, ?_, hInv0.hhonest⟩
+      · intro R; dsimp only; by_cases hR : R = Q
         · subst hR; simp only [Function.update_self, hst_eq fig8st rfl]
-          exact (keptInv_ofSt (hInv.hgame.hparty R)).mono
-            (Nat.mul_le_mul_left 25000 (by omega))
+          exact (keptInv_ofSt (hInv.hgame.hparty R)).mono (Nat.mul_le_mul_left 25000 (by omega))
         · simp only [Function.update_of_ne hR]; exact hInv0.hkept R
       · intro R g hg; dsimp only at hg
         by_cases hB0 : (Q == Party.B && sC.base.mir.epoch Party.B == 0) = true <;>
@@ -2596,10 +1891,8 @@ private theorem semCorrHookTGDedup_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Z
           · exact hInv0.hchains R g hg
           · by_cases hR : R = .A
             · subst hR; simp only [Function.update_self, List.mem_map] at hg
-              obtain ⟨g₀, hg₀, rfl⟩ := hg
-              split_ifs <;> exact hInv0.hchains .A g₀ hg₀
-            · simp only [Function.update_of_ne hR] at hg
-              exact hInv0.hchains R g hg
+              obtain ⟨g₀, hg₀, rfl⟩ := hg; split_ifs <;> exact hInv0.hchains .A g₀ hg₀
+            · simp only [Function.update_of_ne hR] at hg; exact hInv0.hchains R g hg
         · exact hInv0.hchains R g hg
 
 private theorem simFig8OracleTGDedup_step_sanInv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
@@ -2616,6 +1909,7 @@ private theorem simFig8OracleTGDedup_step_sanInv {PQ PQC Pt : Type} [DecidableEq
         ((simFig8OracleTGDedup P Dh encPt encT decT lam qep B B_skip? (.inr t)).run sC)).run gs),
       SanInv q m x.1.2 x.2 := by
   intro fig x hx
+  let R := fig8SanRunner P Dh encPt encT lam qep q cfg
   rcases t with ((((⟨Q, m₀, r⟩ | ⟨Q, m₀, m₁, r⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q)
   · have hstep :
         (simFig8OracleTGDedup P Dh encPt encT decT lam qep B B_skip?
@@ -2624,7 +1918,7 @@ private theorem simFig8OracleTGDedup_step_sanInv {PQ PQC Pt : Type} [DecidableEq
           semSendHook P Dh encPt encT lam (fig8IdSemHook (PQC := PQC) none) qep sC () Q m₀ none r := rfl
     rw [hstep, simulateQ_map, StateT.run_map, support_map, Set.mem_image] at hx
     obtain ⟨y, hy, rfl⟩ := hx
-    exact semSendHook_sanInv P Dh encPt encT lam cfg sC gs Q m₀ none r hInv y hy
+    exact semSendHook_sanInv_gen R P Dh encPt encT lam sC () gs Q m₀ none r hInv y hy
   · have hstep :
         (simFig8OracleTGDedup P Dh encPt encT decT lam qep B B_skip?
           (.inr (.inl (.inl (.inl (.inr (Q, m₀, m₁, r))))))).run sC =
@@ -2632,7 +1926,7 @@ private theorem simFig8OracleTGDedup_step_sanInv {PQ PQC Pt : Type} [DecidableEq
           semSendHook P Dh encPt encT lam (fig8IdSemHook (PQC := PQC) none) qep sC () Q m₀ (some m₁) r := rfl
     rw [hstep, simulateQ_map, StateT.run_map, support_map, Set.mem_image] at hx
     obtain ⟨y, hy, rfl⟩ := hx
-    exact semSendHook_sanInv P Dh encPt encT lam cfg sC gs Q m₀ (some m₁) r hInv y hy
+    exact semSendHook_sanInv_gen R P Dh encPt encT lam sC () gs Q m₀ (some m₁) r hInv y hy
   · have hstep :
         (simFig8OracleTGDedup P Dh encPt encT decT lam qep B B_skip?
           (.inr (.inl (.inl (.inr (Q, w)))))).run sC =
@@ -2644,7 +1938,7 @@ private theorem simFig8OracleTGDedup_step_sanInv {PQ PQC Pt : Type} [DecidableEq
       mem_support_bind_iff, simulateQ_pure, StateT.run_pure, support_pure,
       Set.mem_singleton_iff] at hx
     obtain ⟨y, hy, rfl⟩ := hx
-    exact semRecvHook_sanInv P Dh encPt encT decT lam cfg sC gs Q w true hInv y hy
+    exact semRecvHook_sanInv_gen R P Dh encPt encT decT lam sC () gs Q w true hInv y hy
   · have hstep :
         (simFig8OracleTGDedup P Dh encPt encT decT lam qep B B_skip?
           (.inr (.inl (.inr (Q, w))))).run sC =
@@ -2652,7 +1946,7 @@ private theorem simFig8OracleTGDedup_step_sanInv {PQ PQC Pt : Type} [DecidableEq
           semRecvHook P Dh encPt encT decT lam (fig8IdSemHook (PQC := PQC) none) qep B sC () Q w false := rfl
     rw [hstep, simulateQ_map, StateT.run_map, support_map, Set.mem_image] at hx
     obtain ⟨y, hy, rfl⟩ := hx
-    exact semRecvHook_sanInv P Dh encPt encT decT lam cfg sC gs Q w false hInv y hy
+    exact semRecvHook_sanInv_gen R P Dh encPt encT decT lam sC () gs Q w false hInv y hy
   · exact semCorrHookTGDedup_sanInv P Dh encPt encT lam B_skip? cfg sC gs Q hInv x hx
 
 private theorem simFig8OracleSan_step_eq_tgDedup {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]

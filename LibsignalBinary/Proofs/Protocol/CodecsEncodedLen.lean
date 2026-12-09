@@ -27,8 +27,8 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.CodecsEncodedLen
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon.ObjLink (LinkPlacement)
-open Carbon (SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk addPState subPState
+open AtomSep.ObjLink (LinkPlacement)
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk addPState subPState
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit CodeAtomLoaded sepExists_intro sepConj_mono sepConj_mono_left
   pure_sepConj_intro_left)
 open VDec.IR (IRFn IRReaches IRCallSpec CalleeEnv wpOps_call1 sepPure_intro sepPure_elim)
@@ -40,7 +40,7 @@ open GeneratedLean.VDec.ChainEncodedLenDecomp (chainEncodedLenMachCFG chainEncod
 open GeneratedLean.VDec.SessionStructEncodedLenDecomp (sessionStructEncodedLenMachCFG
   sessionStructEncodedLenHints sessionStructEncodedLenIR sessionStructEncodedLen_decompiled
   sessionStructEncodedLen_all64)
-open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolSessionCtx)
+open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolSessionCoreCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord RustVecU8Own ProtoMessageKeyData
   ProtoMessageKeyOwn ProtoMessageKeySliceOwn VecProtoMessageKeyOwn ProtoChainKeyData OptProtoChainKeyOwn
   ProtoChainData ProtoChainOwn OptProtoChainOwn ProtoChainSliceOwn VecProtoChainOwn ProtoPendingPreKeyData
@@ -117,11 +117,11 @@ private theorem mod64_6 : 6 % 64 = 6 := rfl
 private theorem ir_pull_ex {fn : IRFn} {callees : CalleeEnv} {ab : Nat → BitVec 64} {post : List VDec.IR.Val → SepProp}
     {bid : Nat} {args : List VDec.IR.Val} {α : Type} {Φ : α → SepProp} {R : SepProp}
     (hk : ∀ x, IRReaches fn callees ab post bid args (Φ x ∗ R)) : IRReaches fn callees ab post bid args ((∃ₛ x, Φ x) ∗ R) :=
-  IRReaches.conseq (Entails.of_eq (Carbon.sepExists_sepConj_left Φ R)) (IRReaches.exists_left hk)
+  IRReaches.conseq (Entails.of_eq (AtomSep.sepExists_sepConj_left Φ R)) (IRReaches.exists_left hk)
 private theorem ir_pull_pure {fn : IRFn} {callees : CalleeEnv} {ab : Nat → BitVec 64} {post : List VDec.IR.Val → SepProp}
     {bid : Nat} {args : List VDec.IR.Val} {φ : Prop} {P R : SepProp}
     (hk : φ → IRReaches fn callees ab post bid args (P ∗ R)) : IRReaches fn callees ab post bid args ((⌜φ⌝ ∗ P) ∗ R) :=
-  IRReaches.conseq (Entails.of_eq (Carbon.sepConj_assoc _ _ _)) (IRReaches.pure_left hk)
+  IRReaches.conseq (Entails.of_eq (AtomSep.sepConj_assoc _ _ _)) (IRReaches.pure_left hk)
 private theorem ir_name_frame {fn : IRFn} {callees : CalleeEnv} {ab : Nat → BitVec 64} {post : List VDec.IR.Val → SepProp}
     {bid : Nat} {args : List VDec.IR.Val} {A R P : SepProp} (h1 : P ⊢ A ∗ R) (h2 : A ∗ R ⊢ P)
     (hk : ∀ F : SepProp, (A ∗ F ⊢ P) → IRReaches fn callees ab post bid args (A ∗ F)) :
@@ -186,7 +186,7 @@ local macro "ir_opt_u32_bytes" fnId:ident calleesTerm:term:max joinBid:num baseP
     have hre : (ptsToU64 $basePtr dq vecNoneNicheWord ∗ ptsTo ($basePtr + 8#64) dq tail) ⊢ $ownTerm := by
       rw [hopt]; dsimp only [OptProtoChainKeyOwn, OptPendingKyberOwn]
       refine Entails.trans ?_ (sepExists_intro _ tail); exact pure_sepConj_intro_left hp Entails.rfl
-    exact Entails.trans (Entails.of_eq (Carbon.sepConj_assoc _ _ _).symm) (Entails.trans (sepConj_mono_left F hre) hFP0)
+    exact Entails.trans (Entails.of_eq (AtomSep.sepConj_assoc _ _ _).symm) (Entails.trans (sepConj_mono_left F hre) hFP0)
   | some x =>
     have hoptEq : $optFn $opt = nestedMsgFieldLen ($innerFn x) := by simp [hopt, $optFn:ident]
     have hinnerBnd : 1 + varintLen (BitVec.ofNat 64 ($innerFn x)) + $innerFn x < 2 ^ 64 := by simp only [hoptEq, nestedMsgFieldLen] at hacc; omega
@@ -194,7 +194,7 @@ local macro "ir_opt_u32_bytes" fnId:ident calleesTerm:term:max joinBid:num baseP
     dsimp only [OptProtoChainKeyOwn, OptPendingKyberOwn]
     refine ir_pull_ex fun pad => ir_pull_pure fun hp => ?_
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    refine IRReaches.conseq (Entails.of_eq (Carbon.sepConj_assoc _ _ _)) (ir_open_vec _ _ _ _ fun vCap vBuf hLen hCap63 hRep => ?_)
+    refine IRReaches.conseq (Entails.of_eq (AtomSep.sepConj_assoc _ _ _)) (ir_open_vec _ _ _ _ fun vCap vBuf hLen hCap63 hRep => ?_)
     simp only [BitVec.add_assoc, BitVec.reduceAdd] at hRep ⊢
     have hre : ((ptsToU64 $basePtr dq (BitVec.ofNat 64 vCap) ∗ ptsToU64 ($basePtr + 8#64) dq vBuf ∗ ptsToU64 ($basePtr + 16#64) dq (BitVec.ofNat 64 (List.length ($bsProj x))) ∗ VecBufRest block vBuf dq vCap ($bsProj x)) ∗ ptsToU32 ($basePtr + 24#64) dq ($idxProj x) ∗ ptsTo ($basePtr + 28#64) dq pad) ⊢ $ownTerm := by
       rw [hopt]; dsimp only [OptProtoChainKeyOwn, OptPendingKyberOwn]
@@ -268,10 +268,6 @@ local macro "ir_loop_step" elemSpec:ident elemLen:ident bodySum:ident sliceOwn:i
   stackNeed := 80
   pre := fun rb => ⌜rb.x0 = ptr ∧ protoChainEncodedLen ch < 2 ^ 64⌝ ∗ ProtoChainOwn block ptr dq ch
   post := fun _ rb' => ⌜rb'.x0 = BitVec.ofNat 64 (protoChainEncodedLen ch)⌝ ∗ ProtoChainOwn block ptr dq ch
-theorem chainEncodedLenSpec_frameX16 (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (ch : ProtoChainData) :
-    (chainEncodedLenSpec block ptr dq ch).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem chainEncodedLenSpec_frameX30 (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (ch : ProtoChainData) :
-    (chainEncodedLenSpec block ptr dq ch).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 private def chainCallees (pl : LinkPlacement) (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) : CalleeEnv :=
   calleeEnvOfList pl chainEncodedLenMachCFG.symSigs [fun s => ∃ p mk, s = abiCallSpec 1 1 (messageKeyEncodedLenSpec block p dq mk)]
@@ -348,11 +344,11 @@ theorem chain_encoded_len_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     exact IRReaches.conseq hFP0 (h2 _ (by simp [protoChainEncodedLen, hv]))
 
 theorem chain_encoded_len_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (ch : ProtoChainData) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCtx pl) :
+    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (ch : ProtoChainData) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCoreCtx pl) :
     AbiCallOk onExit (pl.atomAddr encLenChainAtom.id) ctx (chainEncodedLenSpec block ptr dq ch) :=
-  chain_encoded_len_atom_ok block ptr dq ch hpl (Entails.trans hctx (by unfold ProtocolSessionCtx; sep_cancel)) (Entails.trans hctx (by unfold ProtocolSessionCtx; sep_cancel))
+  chain_encoded_len_atom_ok block ptr dq ch hpl (Entails.trans hctx (by unfold ProtocolSessionCoreCtx; sep_cancel)) (Entails.trans hctx (by unfold ProtocolSessionCoreCtx; sep_cancel))
 theorem chain_encoded_len_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {sym : String}
-    (hsym : pl.symAddr sym = pl.atomAddr encLenChainAtom.id) (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (ch : ProtoChainData) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCtx pl) :
+    (hsym : pl.symAddr sym = pl.atomAddr encLenChainAtom.id) (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (ch : ProtoChainData) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCoreCtx pl) :
     AbiCallOk onExit (pl.symAddr sym) ctx (chainEncodedLenSpec block ptr dq ch) := hsym ▸ chain_encoded_len_ctx_ok block ptr dq ch hpl hctx
 
 /-! ## 3. `SessionStructure::encoded_len` (`encLenSessionStructureAtom`) -/
@@ -361,8 +357,6 @@ theorem chain_encoded_len_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   stackNeed := 144
   pre := fun rb => ⌜rb.x0 = ptr ∧ sessionStructureEncodedLen sd < 2 ^ 64⌝ ∗ SessionStructureOwn block ptr dq sd
   post := fun _ rb' => ⌜rb'.x0 = BitVec.ofNat 64 (sessionStructureEncodedLen sd)⌝ ∗ SessionStructureOwn block ptr dq sd
-theorem sessionStructureEncodedLenSpec_frameX16 (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) : (sessionStructureEncodedLenSpec block ptr dq sd).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem sessionStructureEncodedLenSpec_frameX30 (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) : (sessionStructureEncodedLenSpec block ptr dq sd).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 private def ssCallees (pl : LinkPlacement) (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) : CalleeEnv :=
   calleeEnvOfList pl sessionStructEncodedLenMachCFG.symSigs [fun s => ∃ p ch, s = abiCallSpec 1 1 (chainEncodedLenSpec block p dq ch)]
@@ -452,14 +446,14 @@ theorem session_structure_encoded_len_atom_ok {onExit : ProcessOutcome → Prop}
       rw [BitVec.zero_add]; refine IRReaches.conseq ?_ (h41 acc (by omega))
       have hre : (ptsToU64 (ptr + 0xf8#64) dq vecNoneNicheWord ∗ ptsTo (ptr + 0xf8#64 + 8#64) dq tail) ⊢ OptPendingPreKeyOwn block (ptr + 0xf8#64) dq sd.pendingPreKey := by
         rw [hppk]; dsimp only [OptPendingPreKeyOwn]; refine Entails.trans ?_ (sepExists_intro _ tail); exact pure_sepConj_intro_left hp Entails.rfl
-      exact Entails.trans (Entails.of_eq (Carbon.sepConj_assoc _ _ _).symm) (Entails.trans (sepConj_mono_left F hre) hFP0)
+      exact Entails.trans (Entails.of_eq (AtomSep.sepConj_assoc _ _ _).symm) (Entails.trans (sepConj_mono_left F hre) hFP0)
     | some p =>
       have hoptEq : optPendingPreKeyFieldLen sd.pendingPreKey = nestedMsgFieldLen (protoPendingPreKeyEncodedLen p) := by simp [hppk, optPendingPreKeyFieldLen]
       have hinnerBnd : 1 + varintLen (BitVec.ofNat 64 (protoPendingPreKeyEncodedLen p)) + protoPendingPreKeyEncodedLen p < 2 ^ 64 := by simp only [hoptEq, nestedMsgFieldLen] at hacc; omega
       have hdefP : protoPendingPreKeyEncodedLen p = optU32FieldLen p.preKeyId + bytesProto3FieldLen p.baseKey.length + i32Proto3FieldLen p.signedPreKeyId + u64Proto3FieldLen p.timestamp := rfl
       dsimp only [OptPendingPreKeyOwn]; refine ir_pull_ex fun pad => ir_pull_pure fun hp => ?_
       simp only [BitVec.add_assoc, BitVec.reduceAdd]
-      refine IRReaches.conseq (Entails.of_eq (Carbon.sepConj_assoc _ _ _)) (ir_open_vec block (ptr + 0xf8#64) dq p.baseKey fun bkCap bkBuf hbkLen hbkCap63 hbkRep => ?_)
+      refine IRReaches.conseq (Entails.of_eq (AtomSep.sepConj_assoc _ _ _)) (ir_open_vec block (ptr + 0xf8#64) dq p.baseKey fun bkCap bkBuf hbkLen hbkCap63 hbkRep => ?_)
       simp only [BitVec.add_assoc, BitVec.reduceAdd] at hbkRep ⊢
       let bkCells := ptsToU64 (ptr + 0xf8#64) dq (BitVec.ofNat 64 bkCap) ∗ ptsToU64 (ptr + 0x100#64) dq bkBuf ∗ ptsToU64 (ptr + 0x108#64) dq (BitVec.ofNat 64 p.baseKey.length) ∗ VecBufRest block bkBuf dq bkCap p.baseKey
       let ppkTail := ptsToU64 (ptr + 0x118#64) dq p.timestamp ∗ ptsToU32 (ptr + 0x120#64) dq p.signedPreKeyId ∗ ptsTo (ptr + 0x124#64) dq pad
@@ -540,13 +534,13 @@ theorem session_structure_encoded_len_atom_ok {onExit : ProcessOutcome → Prop}
       rw [BitVec.zero_add]; refine IRReaches.conseq ?_ (h20 acc (by omega))
       have hre : (ptsToU64 (ptr + 0x90#64) dq vecNoneNicheWord ∗ ptsTo (ptr + 0x90#64 + 8#64) dq tail) ⊢ OptProtoChainOwn block (ptr + 0x90#64) dq sd.senderChain := by
         rw [hsc]; dsimp only [OptProtoChainOwn]; refine Entails.trans ?_ (sepExists_intro _ tail); exact pure_sepConj_intro_left hp Entails.rfl
-      exact Entails.trans (Entails.of_eq (Carbon.sepConj_assoc _ _ _).symm) (Entails.trans (sepConj_mono_left F hre) hFP0)
+      exact Entails.trans (Entails.of_eq (AtomSep.sepConj_assoc _ _ _).symm) (Entails.trans (sepConj_mono_left F hre) hFP0)
     | some sc =>
       have hscEq : optChainFieldLen sd.senderChain = nestedMsgFieldLen (protoChainEncodedLen sc) := by simp [hsc, optChainFieldLen]
       have hscBnd : 1 + varintLen (BitVec.ofNat 64 (protoChainEncodedLen sc)) + protoChainEncodedLen sc < 2 ^ 64 := by simp only [hscEq, nestedMsgFieldLen] at hacc; omega
       have hvb := varintLen_bounds (BitVec.ofNat 64 (protoChainEncodedLen sc))
       dsimp only [OptProtoChainOwn, ProtoChainOwn]; refine ir_pull_pure fun hscPtr => ?_
-      refine IRReaches.conseq (Entails.of_eq (Carbon.sepConj_assoc _ _ _)) (ir_open_vec block (ptr + 0x90#64) dq sc.senderRatchetKey fun scCap scBuf _ hscCap63 hscRep => ?_)
+      refine IRReaches.conseq (Entails.of_eq (AtomSep.sepConj_assoc _ _ _)) (ir_open_vec block (ptr + 0x90#64) dq sc.senderRatchetKey fun scCap scBuf _ hscCap63 hscRep => ?_)
       ir_enter; ir_steps; rw [eq_cap_add1 hscCap63]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
       ir_enter; refine wpOps_call1 (spec := abiCallSpec 1 1 (chainEncodedLenSpec block (ptr + 0x90#64) dq sc)) (R := F) ⟨ptr + 0x90#64, sc, rfl⟩
         (by ir_abi_simp; dsimp only [chainEncodedLenSpec]; refine Entails.trans (by sep_perm) (sepConj_mono_left F (sepPure_intro ⟨rfl, by omega⟩ (pure_sepConj_intro_left hscPtr (sepConj_mono hscRep Entails.rfl))))) (fun rv => ?_)
@@ -601,13 +595,13 @@ theorem session_structure_encoded_len_atom_ok {onExit : ProcessOutcome → Prop}
 
 theorem session_structure_encoded_len_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData)
-    (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCtx pl) :
+    (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCoreCtx pl) :
     AbiCallOk onExit (pl.atomAddr encLenSessionStructureAtom.id) ctx (sessionStructureEncodedLenSpec block ptr dq sd) :=
-  session_structure_encoded_len_atom_ok block ptr dq sd hpl (Entails.trans hctx (by unfold ProtocolSessionCtx; sep_cancel))
-    (Entails.trans hctx (by unfold ProtocolSessionCtx; sep_cancel)) (Entails.trans hctx (by unfold ProtocolSessionCtx; sep_cancel))
+  session_structure_encoded_len_atom_ok block ptr dq sd hpl (Entails.trans hctx (by unfold ProtocolSessionCoreCtx; sep_cancel))
+    (Entails.trans hctx (by unfold ProtocolSessionCoreCtx; sep_cancel)) (Entails.trans hctx (by unfold ProtocolSessionCoreCtx; sep_cancel))
 theorem session_structure_encoded_len_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {sym : String}
     (hsym : pl.symAddr sym = pl.atomAddr encLenSessionStructureAtom.id) (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData)
-    (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCtx pl) :
+    (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCoreCtx pl) :
     AbiCallOk onExit (pl.symAddr sym) ctx (sessionStructureEncodedLenSpec block ptr dq sd) :=
   hsym ▸ session_structure_encoded_len_ctx_ok block ptr dq sd hpl hctx
 

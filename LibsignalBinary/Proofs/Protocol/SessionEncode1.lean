@@ -40,7 +40,7 @@ namespace LibsignalBinary.Proofs.Protocol.SessionEncode1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk Reaches ReachesAt
   CalleeSavedPreserved StackBelow regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsToUninit_add ptsToUninit_zero
@@ -49,7 +49,7 @@ open Carbon (
   sepConj_mono sepConj_mono_left sepConj_mono_right
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoVerification.LibsignalSpqrV1 (MAX_VARINT_BYTES_LEN encodeVarintLoop)
 open CryptoVerification.LibsignalSpqrV1.Proto (encodeVarint encodeVarintAux)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (

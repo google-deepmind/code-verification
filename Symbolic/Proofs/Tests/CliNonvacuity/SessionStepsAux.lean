@@ -59,6 +59,10 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux
 
+open DY.Libsignal.Composed.Refinement (aliceDraws encryptOwnSpqrKeyIdx rngEntry)
+open DY.Libsignal.TripleRatchet (TRState isCurrentSnapshot isCurrentSnapshot_eq_at?)
+open Symbolic.Swarm.COMPOSED.CompTrace (at?_le_some mkRand_inj)
+
 set_option maxRecDepth 200000
 
 open DY
@@ -75,11 +79,9 @@ open Symbolic.Proofs.Tests.CliNonvacuity.Defs
   (modelRunWF_of_append ghostWF_of_append)
 open Symbolic.Proofs.Tests.CliNonvacuity.Witness (myParams freshBytes)
 open Symbolic.Proofs.Tests.Shared.Composed.Runs
-  (Runs aliceTr aliceTrOpt encTr exposeCkrTr exposeCksTr StT RndE NetE rnd
-   encMsg encSig parse_encMsg)
+  (Runs aliceTr aliceTrOpt encTr exposeCkrTr exposeCksTr StT RndE NetE rnd encMsg encSig parse_encMsg)
 open Symbolic.Proofs.Tests.Shared.Composed.HonestSession
-  (t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15
-   t4_length t5_length t6_length t7_length t8_length t9_length
+  (t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 t4_length t5_length t6_length t7_length t8_length t9_length
    t10_length t11_length t12_length t13_length t14_length t15_length
    stA0 stA1 stA2 stA4 stB2 stB3 key0 key1 key2 key3 coins0 coins1 coins2 m0 m1
    t5_runs t6_runs t7_runs t8_runs t9_runs t10_runs t11_runs
@@ -94,8 +96,7 @@ open Symbolic.Proofs.Tests.CliNonvacuity.SessionDefs
    setupTrace_r0_eq move0_next move1_next move2_next move3_next move4_next
    move5_next move6_next move7_next move8_next move9_next move10_next)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionTraces
-  (runEv0 runEv1 runEv2 runEv3 runEv4 runEv5 runEv7
-   leakEvCkr leakEvCks evsHonest)
+  (runEv0 runEv1 runEv2 runEv3 runEv4 runEv5 runEv7 leakEvCkr leakEvCks evsHonest)
 
 unseal DY.Bytes
 
@@ -107,8 +108,7 @@ unseal DY.Bytes
 @[expose] def msPre3 : List Step := [move0_init, move1_enc0, move2_enc1]
 @[expose] def msPre4 : List Step := [move0_init, move1_enc0, move2_enc1, move3_bobStart]
 @[expose] def msPre5 : List Step := [move0_init, move1_enc0, move2_enc1, move3_bobStart, move4_dec1]
-@[expose] def msPre6 : List Step :=
-  [move0_init, move1_enc0, move2_enc1, move3_bobStart, move4_dec1, move5_encReply0]
+@[expose] def msPre6 : List Step := [move0_init, move1_enc0, move2_enc1, move3_bobStart, move4_dec1, move5_encReply0]
 @[expose] def msPre8 : List Step := msHonest ++ msLeaks ++ [move9_enc2]
 
 @[expose] def evsPre3 : List CliEvent := [.run runEv0, .run runEv1, .run runEv2]
@@ -147,8 +147,7 @@ unseal DY.Bytes
   exposures tr tr'
 
 @[expose] def visSteps : List (List VisEntry) :=
-  [visBetween move0_init t4 t5 none false,
-   visBetween move1_enc0 t5 t6 (some (25, 26)) false,
+  [visBetween move0_init t4 t5 none false, visBetween move1_enc0 t5 t6 (some (25, 26)) false,
    visBetween move2_enc1 t6 t7 (some (25, 26)) false,
    visBetween move3_bobStart t7 t8 none false,
    visBetween move4_dec1 t8 t9 none true,
@@ -186,8 +185,7 @@ theorem runSteps_take_eq (k : Nat) : runSteps (msExposed.take k) t4 = trAt k := 
   | 0 => rfl
   | 1 => exact runSteps_cons_eq move0_next rfl
   | 2 => exact runSteps_cons_eq move0_next (runSteps_cons_eq move1_next rfl)
-  | 3 => exact runSteps_cons_eq move0_next (runSteps_cons_eq move1_next
-      (runSteps_cons_eq move2_next rfl))
+  | 3 => exact runSteps_cons_eq move0_next (runSteps_cons_eq move1_next (runSteps_cons_eq move2_next rfl))
   | 4 => exact runSteps_cons_eq move0_next (runSteps_cons_eq move1_next
       (runSteps_cons_eq move2_next (runSteps_cons_eq move3_next rfl)))
   | 5 => exact runSteps_cons_eq move0_next (runSteps_cons_eq move1_next
@@ -226,11 +224,9 @@ theorem runTrace_take_eq (k : Nat) : runTrace r0 (msExposed.take k) = trAt k := 
   unfold runTrace
   rw [setupTrace_r0_eq, runSteps_take_eq k]
 
-theorem runTrace_msExposed_eq_t15 : runTrace r0 msExposed = t15 :=
-  runTrace_take_eq 11
+theorem runTrace_msExposed_eq_t15 : runTrace r0 msExposed = t15 := runTrace_take_eq 11
 
-theorem runTrace_take_msExposed_reach (k : Nat) :
-    (runTrace r0 (msExposed.take k)).Reachable reachability := by
+theorem runTrace_take_msExposed_reach (k : Nat) : (runTrace r0 (msExposed.take k)).Reachable reachability := by
   rw [runTrace_take_eq]
   match k with
   | 0 => exact t4_reach | 1 => exact t5_reach | 2 => exact t6_reach | 3 => exact t7_reach
@@ -242,7 +238,7 @@ private theorem honestKeysFrom_cons {s : Step} {ss : List Step} {tr tr' : ExecTr
     honestKeysOf tr (s :: ss) = saltStep s tr tr' ++ ks := by
   unfold honestKeysOf DY.Libsignal.Composed.Refinement.Step.publishedSpqrKey?
     DY.Libsignal.Composed.Refinement.encryptAbortAfterSpqrIdx
-    DY.Libsignal.Composed.Refinement.encryptOwnSpqrKeyIdx saltStep
+    encryptOwnSpqrKeyIdx saltStep
   rw [hnext, hrest]
   cases s with
   | messageEncrypt _ _ _ pqIdx => dsimp only; split_ifs <;> rfl
@@ -256,8 +252,7 @@ theorem honestSalts_take_eq (k : Nat) : honestSaltsOf r0 (msExposed.take k) = sa
   | 0 => rfl
   | 1 => exact honestKeysFrom_cons move0_next rfl
   | 2 => exact honestKeysFrom_cons move0_next (honestKeysFrom_cons move1_next rfl)
-  | 3 => exact honestKeysFrom_cons move0_next (honestKeysFrom_cons move1_next
-      (honestKeysFrom_cons move2_next rfl))
+  | 3 => exact honestKeysFrom_cons move0_next (honestKeysFrom_cons move1_next (honestKeysFrom_cons move2_next rfl))
   | 4 => exact honestKeysFrom_cons move0_next (honestKeysFrom_cons move1_next
       (honestKeysFrom_cons move2_next (honestKeysFrom_cons move3_next rfl)))
   | 5 => exact honestKeysFrom_cons move0_next (honestKeysFrom_cons move1_next
@@ -301,8 +296,7 @@ theorem honestSalts_take_eq (k : Nat) : honestSaltsOf r0 (msExposed.take k) = sa
     rw [htake1, htake2]
     exact h11
 
-theorem move_next_trAt : ∀ (j : Nat) {s : Step}, msExposed[j]? = some s →
-    s.next (trAt j) = trAt (j + 1)
+theorem move_next_trAt : ∀ (j : Nat) {s : Step}, msExposed[j]? = some s → s.next (trAt j) = trAt (j + 1)
   | 0, _, h => by injection h with h; subst h; exact move0_next
   | 1, _, h => by injection h with h; subst h; exact move1_next
   | 2, _, h => by injection h with h; subst h; exact move2_next
@@ -334,37 +328,32 @@ theorem stepsWF_msExposed : StepsWF msExposed (setupTrace r0) := by
   have hat_keep : ∀ {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
       {tr : ExecTrace} {k : Nat} {x : E1} (e : E2),
       tr.at? k = some x → (tr.append e).at? k = some x :=
-    fun e h => Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (Trace.append_le _ e) h
+    fun e h => at?_le_some (Trace.append_le _ e) h
   have hat_app : ∀ {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) {k : Nat},
       tr.length = k → (tr.append e).at? k = some e := by
     intro E _ tr e k hk; subst hk; exact Trace.at?_append tr e
-  have hcur_self : ∀ (tr : ExecTrace) (me : Participant)
-      (st : DY.Libsignal.TripleRatchet.TRState) {k : Nat},
-      tr.length = k →
-      DY.Libsignal.TripleRatchet.isCurrentSnapshot (tr.append (StT me st)) k = true := by
+  have hcur_self : ∀ (tr : ExecTrace) (me : Participant) (st : TRState) {k : Nat}, tr.length = k →
+      isCurrentSnapshot (tr.append (StT me st)) k = true := by
     intro tr me st k hk; subst hk
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
+    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [isCurrentSnapshot_eq_at?]
     rw [Trace.at?_append tr (StT me st), hlen, Nat.sub_self]; rfl
   have hcur_non : ∀ {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {k : Nat} (e : E),
-      (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-        Option (PersistentGlobalState.State.ExecEntryT
-          (PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState))) = none →
-      DY.Libsignal.TripleRatchet.isCurrentSnapshot tr k = true →
-      DY.Libsignal.TripleRatchet.isCurrentSnapshot (tr.append e) k = true := by
+      (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option (PersistentGlobalState.State.ExecEntryT
+          (PersistentLocalState.LocalState TRState))) = none →
+      isCurrentSnapshot tr k = true →
+      isCurrentSnapshot (tr.append e) k = true := by
     intro E _ tr k e hnone hcur
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur ⊢
-    cases hst : (tr.at? k :
-        Option (PersistentGlobalState.State.ExecEntryT
-          (PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState))) with
+    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [isCurrentSnapshot_eq_at?] at hcur ⊢
+    cases hst : (tr.at? k : Option (PersistentGlobalState.State.ExecEntryT
+          (PersistentLocalState.LocalState TRState))) with
     | none => rw [hst] at hcur; cases hcur
     | some es =>
       rw [hst] at hcur
-      rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (Trace.append_le tr e) hst]
+      rw [at?_le_some (Trace.append_le tr e) hst]
       dsimp only at hcur ⊢
       have hk : k < tr.length := by
-        have := Trace.at?_eq_some_implies_length_le
-          (EntryT := PersistentGlobalState.State.ExecEntryT
-            (PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) tr k
+        have := Trace.at?_eq_some_implies_length_le (EntryT := PersistentGlobalState.State.ExecEntryT
+            (PersistentLocalState.LocalState TRState)) tr k
         rwa [hst] at this
       have hsub : (tr.append e).length - (k + 1) = (tr.length - (k + 1)) + 1 := by
         rw [hlen]; omega
@@ -376,23 +365,21 @@ theorem stepsWF_msExposed : StepsWF msExposed (setupTrace r0) := by
         rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt tr e
           (by rw [List.mem_range'_1] at hj; omega)]
         exact hcur j hj
-      · simp only [Trace.at?, DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2, show tr.length < tr.length + 1 by omega,
+      · simp only [Trace.at?, DY.Trace.append_eq_1, DY.Trace.length_eq_2, show tr.length < tr.length + 1 by omega,
           ↓reduceDIte, DY.Trace.at_eq_2, hnone]
   have hcur_ne : ∀ {tr : ExecTrace} {me me' : Participant}
-      {st st' : DY.Libsignal.TripleRatchet.TRState} {k : Nat},
+      {st st' : TRState} {k : Nat},
       tr.at? k = some (StT me st) → (me' != me) = true →
-      DY.Libsignal.TripleRatchet.isCurrentSnapshot tr k = true →
-      DY.Libsignal.TripleRatchet.isCurrentSnapshot (tr.append (StT me' st')) k = true := by
+      isCurrentSnapshot tr k = true →
+      isCurrentSnapshot (tr.append (StT me' st')) k = true := by
     intro tr me me' st st' k hst hne hcur
     have hk : k < tr.length := by
-      have := Trace.at?_eq_some_implies_length_le
-        (EntryT := PersistentGlobalState.State.ExecEntryT
-          (PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) tr k
+      have := Trace.at?_eq_some_implies_length_le (EntryT := PersistentGlobalState.State.ExecEntryT
+          (PersistentLocalState.LocalState TRState)) tr k
       rwa [hst] at this
-    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur ⊢
+    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [isCurrentSnapshot_eq_at?] at hcur ⊢
     rw [hst] at hcur
-    rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (Trace.append_le tr (StT me' st')) hst]
+    rw [at?_le_some (Trace.append_le tr (StT me' st')) hst]
     dsimp only at hcur ⊢
     have hsub : (tr.append (StT me' st')).length - (k + 1) = (tr.length - (k + 1)) + 1 := by
       rw [hlen]; omega
@@ -405,18 +392,17 @@ theorem stepsWF_msExposed : StepsWF msExposed (setupTrace r0) := by
         (by rw [List.mem_range'_1] at hj; omega)]
       exact hcur j hj
     · rw [Trace.at?_append]; simp [hne]
-  have hcur_enc_self : ∀ (tr : ExecTrace) (me : Participant) (stH : Nat)
-      (st : DY.Libsignal.TripleRatchet.TRState) (pq : DY.Bytes) {n5 : Nat},
+  have hcur_enc_self : ∀ (tr : ExecTrace) (me : Participant) (stH : Nat) (st : TRState) (pq : DY.Bytes) {n5 : Nat},
       tr.length + 5 = n5 →
-      DY.Libsignal.TripleRatchet.isCurrentSnapshot (encTr tr me stH st pq) n5 = true := by
+      isCurrentSnapshot (encTr tr me stH st pq) n5 = true := by
     intro tr me stH st pq n5 h5; subst h5; dsimp only [encTr]
     refine hcur_non _ rfl (hcur_self _ _ _ ?_)
     simp only [hlen]
   have hcur_enc_ne : ∀ {tr : ExecTrace} {me me' : Participant}
-      {st st' : DY.Libsignal.TripleRatchet.TRState} {stH k : Nat} {pq : DY.Bytes},
+      {st st' : TRState} {stH k : Nat} {pq : DY.Bytes},
       tr.at? k = some (StT me st) → (me' != me) = true →
-      DY.Libsignal.TripleRatchet.isCurrentSnapshot tr k = true →
-      DY.Libsignal.TripleRatchet.isCurrentSnapshot (encTr tr me' stH st' pq) k = true := by
+      isCurrentSnapshot tr k = true →
+      isCurrentSnapshot (encTr tr me' stH st' pq) k = true := by
     intro tr me me' st st' stH k pq hst hne hcur
     dsimp only [encTr]
     refine hcur_non _ rfl (hcur_ne (by
@@ -424,21 +410,21 @@ theorem stepsWF_msExposed : StepsWF msExposed (setupTrace r0) := by
       exact hst) hne ?_)
     iterate 5 refine hcur_non _ rfl ?_
     exact hcur
-  have hcur5_30 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t5 30 = true := by
+  have hcur5_30 : isCurrentSnapshot t5 30 = true := by
     dsimp only [t5, aliceTr, aliceTrOpt]
     exact hcur_self _ _ _ (by simp only [hlen, t4_length])
-  have hcur6_36 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t6 36 = true :=
+  have hcur6_36 : isCurrentSnapshot t6 36 = true :=
     hcur_enc_self t5 "alice" 30 stA0 key0 (by rw [t5_length])
-  have hcur7_43 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t7 43 = true :=
+  have hcur7_43 : isCurrentSnapshot t7 43 = true :=
     hcur_enc_self t6 "alice" 36 stA1 key1 (by rw [t6_length])
   have hst7 : t7.at? 43 = some (StT "alice" stA2) := by
     dsimp only [t7, encTr, stA2]
     have hc : rnd (t6.length + 1) 32 = coins1 := by rw [t6_length]
     rw [hc]
     exact hat_keep _ (hat_app _ _ (by simp only [hlen, t6_length]))
-  have hcur8_53 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t8 53 = true := by
+  have hcur8_53 : isCurrentSnapshot t8 53 = true := by
     dsimp only [t8]; exact hcur_self _ _ _ (by simp only [hlen, t7_length])
-  have hcur8_43 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t8 43 = true := by
+  have hcur8_43 : isCurrentSnapshot t8 43 = true := by
     dsimp only [t8]
     refine hcur_ne (by
       iterate 8 refine hat_keep _ ?_
@@ -449,9 +435,9 @@ theorem stepsWF_msExposed : StepsWF msExposed (setupTrace r0) := by
     dsimp only [t8]
     iterate 9 refine hat_keep _ ?_
     exact hst7
-  have hcur9_57 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t9 57 = true := by
+  have hcur9_57 : isCurrentSnapshot t9 57 = true := by
     dsimp only [t9]; exact hcur_self _ _ _ (by simp only [hlen, t8_length])
-  have hcur9_43 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t9 43 = true := by
+  have hcur9_43 : isCurrentSnapshot t9 43 = true := by
     dsimp only [t9]
     refine hcur_ne (by
       iterate 3 refine hat_keep _ ?_
@@ -462,18 +448,17 @@ theorem stepsWF_msExposed : StepsWF msExposed (setupTrace r0) := by
     dsimp only [t9]
     iterate 4 refine hat_keep _ ?_
     exact hst8
-  have hcur10_43 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t10 43 = true :=
-    hcur_enc_ne hst9 rfl hcur9_43
-  have hcur10_63 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t10 63 = true :=
+  have hcur10_43 : isCurrentSnapshot t10 43 = true := hcur_enc_ne hst9 rfl hcur9_43
+  have hcur10_63 : isCurrentSnapshot t10 63 = true :=
     hcur_enc_self t9 "bob" 57 stB2 key2 (by rw [t9_length])
   have hst10 : t10.at? 63 = some (StT "bob" stB3) := by
     dsimp only [t10, encTr, stB3]
     have hc : rnd (t9.length + 1) 32 = coins2 := by rw [t9_length]
     rw [hc]
     exact hat_keep _ (hat_app _ _ (by simp only [hlen, t9_length]))
-  have hcur11_71 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t11 71 = true := by
+  have hcur11_71 : isCurrentSnapshot t11 71 = true := by
     dsimp only [t11]; exact hcur_self _ _ _ (by simp only [hlen, t10_length])
-  have hcur11_63 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t11 63 = true := by
+  have hcur11_63 : isCurrentSnapshot t11 63 = true := by
     dsimp only [t11]
     refine hcur_ne (by
       iterate 6 refine hat_keep _ ?_
@@ -484,15 +469,15 @@ theorem stepsWF_msExposed : StepsWF msExposed (setupTrace r0) := by
     dsimp only [t11]
     iterate 7 refine hat_keep _ ?_
     exact hst10
-  have hcur12_71 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t12 71 = true := by
+  have hcur12_71 : isCurrentSnapshot t12 71 = true := by
     dsimp only [t12, exposeCkrTr]
     iterate 2 refine hcur_non _ rfl ?_
     exact hcur11_71
-  have hcur13_71 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t13 71 = true := by
+  have hcur13_71 : isCurrentSnapshot t13 71 = true := by
     dsimp only [t13, exposeCksTr]
     iterate 2 refine hcur_non _ rfl ?_
     exact hcur12_71
-  have hcur13_63 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t13 63 = true := by
+  have hcur13_63 : isCurrentSnapshot t13 63 = true := by
     dsimp only [t13, exposeCksTr, t12, exposeCkrTr]
     iterate 4 refine hcur_non _ rfl ?_
     exact hcur11_63
@@ -500,20 +485,19 @@ theorem stepsWF_msExposed : StepsWF msExposed (setupTrace r0) := by
     dsimp only [t13, exposeCksTr, t12, exposeCkrTr]
     iterate 4 refine hat_keep _ ?_
     exact hst11
-  have hcur14_63 : DY.Libsignal.TripleRatchet.isCurrentSnapshot t14 63 = true :=
-    hcur_enc_ne hst13 rfl hcur13_63
+  have hcur14_63 : isCurrentSnapshot t14 63 = true := hcur_enc_ne hst13 rfl hcur13_63
   rw [setupTrace_r0_eq]
   dsimp only [msExposed, msHonest, msLeaks, SessionDefs.msTail, List.cons_append, List.nil_append]
   exact stepsWF_cons trivial trivial move0_next
-    (stepsWF_cons hcur5_30 ⟨Or.inr (Or.inl rfl), Or.inl (by unfold DY.Libsignal.Composed.Refinement.encryptOwnSpqrKeyIdx; rw [t5_length])⟩ move1_next
-    (stepsWF_cons hcur6_36 ⟨Or.inr (Or.inl rfl), Or.inl (by unfold DY.Libsignal.Composed.Refinement.encryptOwnSpqrKeyIdx; rw [t6_length])⟩ move2_next
+    (stepsWF_cons hcur5_30 ⟨Or.inr (Or.inl rfl), Or.inl (by unfold encryptOwnSpqrKeyIdx; rw [t5_length])⟩ move1_next
+    (stepsWF_cons hcur6_36 ⟨Or.inr (Or.inl rfl), Or.inl (by unfold encryptOwnSpqrKeyIdx; rw [t6_length])⟩ move2_next
     (stepsWF_cons trivial trivial move3_next
     (stepsWF_cons hcur8_53 trivial move4_next
-    (stepsWF_cons hcur9_57 ⟨Or.inr (Or.inl rfl), Or.inl (by unfold DY.Libsignal.Composed.Refinement.encryptOwnSpqrKeyIdx; rw [t9_length])⟩ move5_next
+    (stepsWF_cons hcur9_57 ⟨Or.inr (Or.inl rfl), Or.inl (by unfold encryptOwnSpqrKeyIdx; rw [t9_length])⟩ move5_next
     (stepsWF_cons hcur10_43 trivial move6_next
     (stepsWF_cons trivial hcur11_71 move7_next
     (stepsWF_cons trivial hcur12_71 move8_next
-    (stepsWF_cons hcur13_71 ⟨Or.inr (Or.inl rfl), Or.inl (by unfold DY.Libsignal.Composed.Refinement.encryptOwnSpqrKeyIdx; rw [t13_length])⟩ move9_next
+    (stepsWF_cons hcur13_71 ⟨Or.inr (Or.inl rfl), Or.inl (by unfold encryptOwnSpqrKeyIdx; rw [t13_length])⟩ move9_next
     (stepsWF_cons hcur14_63 trivial move10_next trivial))))))))))
 
 @[expose] def stateFaithfulNoDupBool (ss : List Step) : Bool :=
@@ -540,14 +524,11 @@ theorem stateFaithful_of_bool {r : ProtocolSetup} {ss : List Step}
   simp [hij] at hj
 
 theorem modelRunWF_msExposed : ModelRunWF r0 msExposed :=
-  ⟨Symbolic.Swarm.CREF.TR.setupRandoms_length r0 (by decide),
-   setupTrace_r0_eq ▸ t4_reach,
-   stepsWF_msExposed,
+  ⟨Symbolic.Swarm.CREF.TR.setupRandoms_length r0 (by decide), setupTrace_r0_eq ▸ t4_reach, stepsWF_msExposed,
    stateFaithful_of_bool rfl⟩
 
 theorem modelRunWF_take (k : Nat) : ModelRunWF r0 (msExposed.take k) := by
-  have heq : msExposed = msExposed.take k ++ msExposed.drop k :=
-    (List.take_append_drop k msExposed).symm
+  have heq : msExposed = msExposed.take k ++ msExposed.drop k := (List.take_append_drop k msExposed).symm
   exact modelRunWF_of_append (heq ▸ modelRunWF_msExposed)
 
 @[expose] def ghostWFBool (g : Ghost) (vis : List VisEntry) : Bool :=
@@ -559,17 +540,12 @@ theorem modelRunWF_take (k : Nat) : ModelRunWF r0 (msExposed.take k) := by
         | none => true
     else true
 
-theorem ghostWF_of_bool {g : Ghost} {vis : List VisEntry}
-    (h : ghostWFBool g vis = true)
+theorem ghostWF_of_bool {g : Ghost} {vis : List VisEntry} (h : ghostWFBool g vis = true)
     (haddr : ∀ t, g.addr t = [] ∨ g.addr t = serializeAddresses ⟨aliceUuid, 1⟩ ⟨bobUuid, 1⟩)
-    (hsend : ∀ v ∈ vis, v.kind = .send →
-      (v.layout = .preKeySend →
-        ∀ ek ct msg pm, v.terms = [ek, ct, msg] →
+    (hsend : ∀ v ∈ vis, v.kind = .send → (v.layout = .preKeySend → ∀ ek ct msg pm, v.terms = [ek, ct, msg] →
           DY.Libsignal.TripleRatchet.parseTrSignalMsg msg = some pm →
           g.addr pm.wire = serializeAddresses ⟨aliceUuid, 1⟩ ⟨bobUuid, 1⟩) ∧
-      (v.layout = .whisper →
-        ∀ msg pm, v.terms = [msg] →
-          DY.Libsignal.TripleRatchet.parseTrSignalMsg msg = some pm →
+      (v.layout = .whisper → ∀ msg pm, v.terms = [msg] → DY.Libsignal.TripleRatchet.parseTrSignalMsg msg = some pm →
           g.addr pm.wire = [])) : GhostWF g vis := by
   refine ⟨?_, haddr, hsend⟩
   intro v hv hk ts n hn ht
@@ -585,8 +561,7 @@ theorem ghostWF_of_bool {g : Ghost} {vis : List VisEntry}
   · exact absurd h0 hn
   · exact hlen
 
-private theorem ghostWF_visAt_11_rng :
-    ∀ v ∈ visAt 11, v.kind = .rng →
+private theorem ghostWF_visAt_11_rng : ∀ v ∈ visAt 11, v.kind = .rng →
       ∀ ts n, n ≠ 0 → randTerm ts n ∈ v.terms → (myGhost.σ ts n).length = n := by
   intro v hv hk ts n _ ht
   have hsigma_len : ts ≠ 31 → ts ≠ 38 → ts ≠ 58 → ts ≠ 76 → (myGhost.σ ts n).length = n := by
@@ -606,49 +581,44 @@ private theorem ghostWF_visAt_11_rng :
           · simp only [h32, h39, h59, Bool.false_eq_true, ↓reduceIte]; decide
           · by_cases h77 : (ts == 77) = true
             · simp only [h32, h39, h59, h77, Bool.false_eq_true, ↓reduceIte]; decide
-            · simp only [h32, h39, h59, h77, Bool.false_eq_true, ↓reduceIte, freshBytes,
-                List.length_replicate]
+            · simp only [h32, h39, h59, h77, Bool.false_eq_true, ↓reduceIte, freshBytes, List.length_replicate]
     · simp only [hn32, Bool.false_eq_true, ↓reduceIte, freshBytes, List.length_replicate]
   have hexp_not_rng : ∀ {tr tr' : ExecTrace}, v ∈ exposures tr tr' → False := by
     intro tr tr' hmem_e
-    simp only [exposures, List.mem_append, List.mem_filterMap,
-      DY.Libsignal.Composed.Refinement.pqExposureAt,
+    simp only [exposures, List.mem_append, List.mem_filterMap, DY.Libsignal.Composed.Refinement.pqExposureAt,
       DY.Libsignal.Composed.Refinement.trExposureAt] at hmem_e
     rcases hmem_e with ⟨j, _, hj⟩ | ⟨j, _, hj⟩
     · split at hj <;> simp only [Option.some.injEq, reduceCtorEq] at hj <;> subst hj <;> cases hk
     · split at hj <;> simp only [Option.some.injEq, reduceCtorEq] at hj <;> subst hj <;> cases hk
-  have hnr_bounds : ∀ {tr tr' : ExecTrace} {t : DY.Bytes},
-      t ∈ (newRandoms tr tr').map (·.1) → randTerm ts n = t →
+  have hnr_bounds : ∀ {tr tr' : ExecTrace} {t : DY.Bytes}, t ∈ (newRandoms tr tr').map (·.1) → randTerm ts n = t →
       tr.length ≤ ts ∧ ts < tr'.length := by
     intro tr tr' t hmem_t heq_t
-    simp only [newRandoms, DY.Libsignal.Composed.Refinement.newIndices, List.mem_map,
-      List.mem_filterMap] at hmem_t
+    simp only [newRandoms, DY.Libsignal.Composed.Refinement.newIndices, List.mem_map, List.mem_filterMap] at hmem_t
     obtain ⟨⟨t', l'⟩, ⟨i, hi, hmap⟩, rfl⟩ := hmem_t
     obtain ⟨e, _, heq'⟩ := Option.map_eq_some_iff.mp hmap
     injection heq' with ht' _
     obtain ⟨rfl, _⟩ := open scoped DY.Libsignal.Composed in
-      Symbolic.Swarm.COMPOSED.CompTrace.mkRand_inj (heq_t.trans ht'.symm)
+      mkRand_inj (heq_t.trans ht'.symm)
     have ⟨hlo, hhi⟩ := List.mem_range'_1.mp hi
     exact ⟨hlo, by omega⟩
-  have had_mem : ∀ {done : Option Nat} {xs : List DY.Bytes},
-      v ∈ DY.Libsignal.Composed.Refinement.aliceDraws done xs → randTerm ts n ∈ xs := by
+  have had_mem : ∀ {done : Option Nat} {xs : List DY.Bytes}, v ∈ aliceDraws done xs → randTerm ts n ∈ xs := by
     intro done xs had
     match xs with
     | [] => cases had
     | [ek] =>
-      simp only [DY.Libsignal.Composed.Refinement.aliceDraws, List.mem_singleton] at had
+      simp only [aliceDraws, List.mem_singleton] at had
       subst had
-      simp only [DY.Libsignal.Composed.Refinement.rngEntry, List.mem_singleton] at ht ⊢
+      simp only [rngEntry, List.mem_singleton] at ht ⊢
       exact ht
     | ek :: entropy :: rest =>
-      simp only [DY.Libsignal.Composed.Refinement.aliceDraws, List.mem_cons, List.mem_append,
+      simp only [aliceDraws, List.mem_cons, List.mem_append,
         DY.Libsignal.Composed.Refinement.kyberCoinEntries, List.mem_map] at had
       rcases had with (rfl | ⟨_, _, rfl⟩) | ⟨d, hd, rfl⟩
-      · simp only [DY.Libsignal.Composed.Refinement.rngEntry, List.mem_singleton] at ht
+      · simp only [rngEntry, List.mem_singleton] at ht
         exact List.mem_cons.mpr (Or.inl ht)
       · simp only [List.mem_singleton] at ht
         exact List.mem_cons.mpr (Or.inr (List.mem_cons.mpr (Or.inl ht)))
-      · simp only [DY.Libsignal.Composed.Refinement.rngEntry, List.mem_singleton] at ht
+      · simp only [rngEntry, List.mem_singleton] at ht
         rcases rest with _ | ⟨dhs, _⟩
         · cases hd
         · simp only [List.take, List.mem_singleton] at hd
@@ -673,7 +643,7 @@ private theorem ghostWF_visAt_11_rng :
     · simp only [bobVis, List.mem_cons, List.mem_append, List.mem_map] at hvb
       rcases hvb with (rfl | ⟨⟨t', l'⟩, hr, rfl⟩) | hb_a
       · cases hk
-      · simp only [DY.Libsignal.Composed.Refinement.rngEntry, List.mem_singleton] at ht
+      · simp only [rngEntry, List.mem_singleton] at ht
         exact hnr_bounds (List.mem_map_of_mem (f := (·.1)) hr) ht
       · rw [Option.mem_toList] at hb_a
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hb_a
@@ -689,27 +659,25 @@ private theorem ghostWF_visAt_11_rng :
       · rw [Option.mem_toList] at hd_r
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hd_r
         cases hk
-      · simp only [DY.Libsignal.Composed.Refinement.rngEntry, List.mem_singleton] at ht
+      · simp only [rngEntry, List.mem_singleton] at ht
         exact hnr_bounds (List.mem_map_of_mem (f := (·.1)) hr) ht
       · rw [Option.mem_toList] at hd_a
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hd_a
         cases hk
     · exact (hexp_not_rng hve).elim
   have henc_bounds : ∀ {tr : ExecTrace} {me : Participant} {stH : Nat}
-      {st : DY.Libsignal.TripleRatchet.TRState} {pq : DY.Bytes}
+      {st : TRState} {pq : DY.Bytes}
       {wrap : Option (Nat × Nat)},
-      v ∈ (encDraws (newRandoms tr (encTr tr me stH st pq)) ++
-        encSendBetween tr (encTr tr me stH st pq) wrap) ++
+      v ∈ (encDraws (newRandoms tr (encTr tr me stH st pq)) ++ encSendBetween tr (encTr tr me stH st pq) wrap) ++
         exposures tr (encTr tr me stH st pq) →
       tr.length + 1 ≤ ts ∧ ts < tr.length + 7 := by
     intro tr me stH st pq wrap hve
     rw [List.mem_append, List.mem_append] at hve
     rcases hve with (hve_d | hsb) | hve_x
-    · have hat0 : ((encTr tr me stH st pq).at? tr.length : Option DY.Random.ExecEntryT) =
-          some (RndE 32) := by
+    · have hat0 : ((encTr tr me stH st pq).at? tr.length : Option DY.Random.ExecEntryT) = some (RndE 32) := by
         unfold encTr; dsimp only
         iterate 6 refine (open scoped DY.Libsignal.Composed in
-          Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (Trace.append_le _ _) ?_)
+          at?_le_some (Trace.append_le _ _) ?_)
         exact Trace.at?_append tr (RndE 32)
       have hlen_enc : (encTr tr me stH st pq).length = tr.length + 7 := by
         unfold encTr
@@ -723,15 +691,14 @@ private theorem ghostWF_visAt_11_rng :
         show ((tr.length :: List.range' (tr.length + 1) 6).filterMap _) = _
         simp only [List.filterMap_cons, hat0, Option.map_some]
       rw [hnr_eq] at hve_d
-      simp only [encDraws, List.mem_cons, List.mem_map, List.mem_filter,
-        List.mem_filterMap] at hve_d
+      simp only [encDraws, List.mem_cons, List.mem_map, List.mem_filter, List.mem_filterMap] at hve_d
       rcases hve_d with rfl | ⟨⟨t', l'⟩, ⟨⟨i, hi, hmap⟩, _⟩, rfl⟩
       · cases hk
       · obtain ⟨e, _, heq'⟩ := Option.map_eq_some_iff.mp hmap
         injection heq' with ht' _
-        simp only [DY.Libsignal.Composed.Refinement.rngEntry, List.mem_singleton] at ht
+        simp only [rngEntry, List.mem_singleton] at ht
         obtain ⟨rfl, _⟩ := open scoped DY.Libsignal.Composed in
-          Symbolic.Swarm.COMPOSED.CompTrace.mkRand_inj (ht.trans ht'.symm)
+          mkRand_inj (ht.trans ht'.symm)
         have ⟨hlo, hhi⟩ := List.mem_range'_1.mp hi
         exact ⟨hlo, by omega⟩
     · rcases hls : lastSent tr (encTr tr me stH st pq) with _ | w <;>
@@ -794,10 +761,8 @@ private theorem at?_append_of_length_eq {E : Type} [ExecTraceTypes.Has E]
     (tr₆.append e).at? k = some e := by
   subst hk; exact Trace.at?_append tr₆ e
 
-private theorem lastSent_encTr (tr : ExecTrace) (me : Participant) (stH : Nat)
-    (st : DY.Libsignal.TripleRatchet.TRState) (pq : DY.Bytes) :
-    lastSent tr (encTr tr me stH st pq) =
-      some (encMsg st (rnd (tr.length + 1) 32) pq (rnd tr.length 32)) := by
+private theorem lastSent_encTr (tr : ExecTrace) (me : Participant) (stH : Nat) (st : TRState) (pq : DY.Bytes) :
+    lastSent tr (encTr tr me stH st pq) = some (encMsg st (rnd (tr.length + 1) 32) pq (rnd tr.length 32)) := by
   have hlen : (encTr tr me stH st pq).length = tr.length + 7 := by
     unfold encTr
     simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
@@ -811,21 +776,18 @@ private theorem lastSent_encTr (tr : ExecTrace) (me : Participant) (stH : Nat)
   rw [at?_append_of_length_eq (by
     simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2])]
 
-private theorem encSig_wire_dhs_eq {st₁ st₂ : DY.Libsignal.TripleRatchet.TRState}
-    {c₁ pq₁ m₁ c₂ pq₂ m₂ : DY.Bytes}
-    (h : (encSig st₁ c₁ pq₁ m₁).wire = (encSig st₂ c₂ pq₂ m₂).wire) :
+private theorem encSig_wire_dhs_eq {st₁ st₂ : TRState}
+    {c₁ pq₁ m₁ c₂ pq₂ m₂ : DY.Bytes} (h : (encSig st₁ c₁ pq₁ m₁).wire = (encSig st₂ c₂ pq₂ m₂).wire) :
     st₁.dhs = st₂.dhs := by
   have hf := congrArg DY.TrWire.trWireMsgFields? h
   unfold encSig DY.Libsignal.TripleRatchet.trHonestWireMsg at hf
   dsimp only at hf
   rw [DY.TrWire.trWireMsgFields?_trWireMsg, DY.TrWire.trWireMsgFields?_trWireMsg] at hf
   injection hf with hf'
-  exact Symbolic.Proofs.Tests.Shared.Composed.Runs.dhPk_inj
-    (congrArg DY.TrWire.TrWireMsg.SubF.senderRatchetKey hf')
+  exact Symbolic.Proofs.Tests.Shared.Composed.Runs.dhPk_inj (congrArg DY.TrWire.TrWireMsg.SubF.senderRatchetKey hf')
 
 theorem ghostWF_visAt_11 : GhostWF myGhost (visAt 11) := by
-  have haddr_eq :
-      ((CryptoVerification.E2E.pqxdhSessionParams myParams).sendAddrs .A).getD [] =
+  have haddr_eq : ((CryptoVerification.E2E.pqxdhSessionParams myParams).sendAddrs .A).getD [] =
         serializeAddresses ⟨aliceUuid, 1⟩ ⟨bobUuid, 1⟩ :=
     Symbolic.Swarm.CREF.Cli.Slots.sendAddrs_A_getD_eq_serializeAddresses myParams
   refine ⟨ghostWF_visAt_11_rng, ?_, ?_⟩
@@ -839,8 +801,7 @@ theorem ghostWF_visAt_11 : GhostWF myGhost (visAt 11) := by
   · intro v hv hk
     have hexp : ∀ {tr tr' : ExecTrace}, v ∈ exposures tr tr' → False := by
       intro tr tr' hmem_e
-      simp only [exposures, List.mem_append, List.mem_filterMap,
-        DY.Libsignal.Composed.Refinement.pqExposureAt,
+      simp only [exposures, List.mem_append, List.mem_filterMap, DY.Libsignal.Composed.Refinement.pqExposureAt,
         DY.Libsignal.Composed.Refinement.trExposureAt] at hmem_e
       rcases hmem_e with ⟨_, _, hj⟩ | ⟨_, _, hj⟩
       · split at hj <;> simp only [Option.some.injEq, reduceCtorEq] at hj <;> subst hj <;> cases hk
@@ -854,9 +815,9 @@ theorem ghostWF_visAt_11 : GhostWF myGhost (visAt 11) := by
         · cases hk
         · rcases xs_eq : (newRandoms tr tr').map (·.1) with _ | ⟨_, _ | ⟨_, _⟩⟩ <;> rw [xs_eq] at had'
           · cases had'
-          · simp only [DY.Libsignal.Composed.Refinement.aliceDraws, List.mem_singleton] at had'
+          · simp only [aliceDraws, List.mem_singleton] at had'
             subst had'; cases hk
-          · simp only [DY.Libsignal.Composed.Refinement.aliceDraws, List.mem_cons, List.mem_append,
+          · simp only [aliceDraws, List.mem_cons, List.mem_append,
               DY.Libsignal.Composed.Refinement.kyberCoinEntries, List.mem_map] at had'
             rcases had' with (rfl | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩ <;> cases hk
       · exact hexp hve
@@ -872,8 +833,7 @@ theorem ghostWF_visAt_11 : GhostWF myGhost (visAt 11) := by
         v ∈ decVis tr tr' stIdx msgIdx w ++ exposures tr tr' → False := by
       intro tr tr' stIdx msgIdx w hvd
       rcases List.mem_append.mp hvd with hvd | hve
-      · simp only [decVis, List.mem_append, List.mem_map, Option.mem_toList,
-          Option.map_eq_some_iff] at hvd
+      · simp only [decVis, List.mem_append, List.mem_map, Option.mem_toList, Option.map_eq_some_iff] at hvd
         rcases hvd with ((⟨_, _, rfl⟩ | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩) <;> cases hk
       · exact hexp hve
     have hed : ∀ {xs : List (DY.Bytes × Nat)}, v ∈ encDraws xs → False := by
@@ -942,14 +902,14 @@ theorem ghostWF_visAt_11 : GhostWF myGhost (visAt 11) := by
             intro heq
             have hdhs := encSig_wire_dhs_eq heq
             obtain ⟨hts, _⟩ := open scoped DY.Libsignal.Composed in
-              Symbolic.Swarm.COMPOSED.CompTrace.mkRand_inj hdhs
+              mkRand_inj hdhs
             omega
           have hne1 : (encSig stB2 (rnd (t9.length + 1) 32) key2 (rnd t9.length 32)).wire ≠
               msg1WireTerm := by
             intro heq
             have hdhs := encSig_wire_dhs_eq heq
             obtain ⟨hts, _⟩ := open scoped DY.Libsignal.Composed in
-              Symbolic.Swarm.COMPOSED.CompTrace.mkRand_inj hdhs
+              mkRand_inj hdhs
             omega
           simp [myGhost, myGhostAddr, beq_eq_false_iff_ne.mpr hne0, beq_eq_false_iff_ne.mpr hne1]
       · exact (hexp hv_x).elim
@@ -974,14 +934,14 @@ theorem ghostWF_visAt_11 : GhostWF myGhost (visAt 11) := by
             intro heq
             have hdhs := encSig_wire_dhs_eq heq
             obtain ⟨hts, _⟩ := open scoped DY.Libsignal.Composed in
-              Symbolic.Swarm.COMPOSED.CompTrace.mkRand_inj hdhs
+              mkRand_inj hdhs
             omega
           have hne1 : (encSig stA4 (rnd (t13.length + 1) 32) key3 (rnd t13.length 32)).wire ≠
               msg1WireTerm := by
             intro heq
             have hdhs := encSig_wire_dhs_eq heq
             obtain ⟨hts, _⟩ := open scoped DY.Libsignal.Composed in
-              Symbolic.Swarm.COMPOSED.CompTrace.mkRand_inj hdhs
+              mkRand_inj hdhs
             omega
           simp [myGhost, myGhostAddr, beq_eq_false_iff_ne.mpr hne0, beq_eq_false_iff_ne.mpr hne1]
       · exact (hexp hv_x).elim

@@ -16,9 +16,15 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeySig
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyGapDhWire -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimBase -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSend -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKRecv -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSimBase -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindProgs -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyM5GapDhRecv -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyGapDhIdComb -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSimA
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKRecvBound
+import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindEqBase
 
 public section
 
@@ -49,6 +55,12 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKS
   (authSimPred authSimBounds instDecidablePredAuthSimPred)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK
   (a1g2KindProg a1s2KindProg)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSend
+  (a1g2SendKindProg gdhSendOldAtomicProg a1g2SendKindProg_forgetSim)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKRecv
+  (a1g2RecvKindProg)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKRecvBound
+  (a1g2RecvKindDslAdv a1g2RecvKindDslAdv_bounded a1g2RecvKindDslAdv_gapDhWithSign_eq)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindProgs
   (pqxdhAuth1KeyKindCostedSims)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSimBase
@@ -59,8 +71,10 @@ open Computational.Proofs.SignalPqxdh.AtomicLift (tlAuthSigDdh liftAuth1Stage
   liftAuth1Stage_eval embedVal)
 open SignalPqxdh.Security.ReductionDsl.AuthHs (sigAuth1KeyDslProg sigAuth1KeyDslAdv
   sigAuth1Key_sig_le sigAuth1KeyDslAdv_bounded fgAuth1KeyGapDhProg fgAuth1KeyGapDhDslAdv
-  fgAuth1KeyGapDhDslAdv_bounded fgAuth1KeyGapDhProg_gapDhWithSign_eq)
-open Proofs.SignalPqxdh.Security (sigReductionAuth1Key fgAuth1KeyGapDhAdv4)
+  fgAuth1KeyGapDhDslAdv_bounded fgAuth1KeyGapDhSendProg fgAuth1KeyGapDhSendDslAdv
+  fgAuth1KeyGapDhSendDslAdv_bounded fgAuth1KeyGapDhSendProg_gapDhWithSign_eq)
+open Proofs.SignalPqxdh.Security (sigReductionAuth1Key fgAuth1KeyGapDhSendAdv
+  fgAuth1KeyGapDhRecvAdv)
 
 namespace Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindSiggdhEq
 
@@ -69,7 +83,8 @@ private theorem sigOldAtomicProg_eval_eq (S : Setup) (b : QueryBudget)
     (sigOldAtomicProg S b).eval adv pk = (sigAuth1KeyDslProg S b).eval adv pk := by
   have h := liftAuth1Stage_eval tlAuthSigDdh S (fun _ => rfl) (sigAuth1KeyDslProg S b) adv pk
   have hId : embedVal (.prod (B 1569) (B 64)) = id := by
-    funext ⟨x, y⟩; rfl
+    funext ⟨x, y⟩
+    rfl
   rw [hId, id_map] at h
   exact h
 
@@ -83,65 +98,14 @@ private theorem gdhOldAtomicProg_eval_eq (S : Setup) (b : QueryBudget)
   rw [hId, id_map] at h
   exact h
 
-private theorem isQueryBoundP_of_imp {ι₀ : Type} {spec : OracleSpec ι₀} {α : Type}
-    {oa : OracleComp spec α} {p p₀ : ι₀ → Prop}
-    [DecidablePred p] [DecidablePred p₀]
-    (himp : ∀ q, p q → p₀ q) {m : Nat}
-    (h₀ : oa.IsQueryBoundP p₀ m) :
-    oa.IsQueryBoundP p m := by
-  induction oa using OracleComp.inductionOn generalizing m with
-  | pure x => exact isQueryBoundP_pure p x m
-  | query_bind t mx ih =>
-    rw [isQueryBoundP_query_bind_iff] at h₀ ⊢
-    refine ⟨?_, fun u => ?_⟩
-    · by_cases hp : p t
-      · exact Or.inr (h₀.1.resolve_left (not_not.mpr (himp t hp)))
-      · exact Or.inl hp
-    · refine (ih u (h₀.2 u)).mono ?_
-      by_cases hp : p t
-      · have hp₀ : p₀ t := himp t hp
-        simp only [hp, hp₀, ite_true]
-        exact Nat.le_refl _
-      · simp only [hp, ite_false]
-        split <;> omega
-
 /-- Converts `BoundedAdv (AuthAdversary S) b` into the 4-slot `IsQueryBoundP` hypotheses for `authSimPred`. -/
 theorem boundedAdv_isQueryBoundP_auth (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (AuthAdversary S) b) :
     ∀ (_ : Unit) (j : Fin 4),
       A.1.run.IsQueryBoundP
         (isGamePred (G := authSpec S) (authSimPred S j))
-        (authSimBounds b j) := by
-  intro _ j
-  obtain ⟨hRo, _, _, hRoRoot, hTot, hOn⟩ := A.2
-  have hTotSub : ∀ (p : AuthQuery S → Prop) [DecidablePred p],
-      A.1.run.IsQueryBoundP (isGamePred (G := authSpec S) p) b.q_total := by
-    intro p _
-    refine isQueryBoundP_of_imp (fun q hq => ?_) hTot
-    cases q with
-    | inl _ => exact False.elim hq
-    | inr _ => rfl
-  match j with
-  | ⟨0, _⟩ =>
-    refine isQueryBoundP_min ?_ (hTotSub (authSimPred S ⟨0, by omega⟩))
-    refine isQueryBoundP_of_imp (fun q hq => ?_) hOn
-    cases q with
-    | inl _ => exact False.elim hq
-    | inr t => exact hq
-  | ⟨1, _⟩ =>
-    refine isQueryBoundP_min ?_ (hTotSub (authSimPred S ⟨1, by omega⟩))
-    refine isQueryBoundP_of_imp (fun q hq => ?_) hRo
-    cases q with
-    | inl _ => exact False.elim hq
-    | inr t => exact hq
-  | ⟨2, _⟩ =>
-    refine isQueryBoundP_min ?_ (hTotSub (authSimPred S ⟨2, by omega⟩))
-    refine isQueryBoundP_of_imp (fun q hq => ?_) hRoRoot
-    cases q with
-    | inl _ => exact False.elim hq
-    | inr t => exact hq
-  | ⟨3, _⟩ =>
-    exact hTotSub (authSimPred S ⟨3, by omega⟩)
+        (authSimBounds b j) :=
+  Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindEqBase.boundedAdv_isQueryBoundP_auth S b A
 
 theorem a1s2KindProg_eval_eq (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (AuthAdversary S) b) (pk : Bytes) :
@@ -156,6 +120,25 @@ theorem a1g2KindProg_eval_eq (S : Setup) (b : QueryBudget)
       (gdhOldAtomicProg S b).eval (fun _ => A.1.run) uv :=
   (a1g2KindProg_forgetSim S b uv).eval_eq (fun _ => A.1.run)
     (boundedAdv_isQueryBoundP_auth S b A)
+
+/-- Semantic query compliance for the 4-branch `a1g2KindProg` adversary (used by `Auth1KeyKindSigGdhBoundsH`). -/
+theorem a1g2KindProg_bounded (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) :
+    ({ run := fun U V => (a1g2KindProg S b).eval (fun _ => A.1.run) (U, V),
+       q_ddh := authGdhQueryBudget S b,
+       q_sig := 2 * min S.N_spk_tot S.N_recv,
+       q_prim := gdhPrimQueryBudget S b } : GapDhWithSignAdv).Bounded := by
+  have hEq : ({ run := fun U V => (a1g2KindProg S b).eval (fun _ => A.1.run) (U, V),
+                q_ddh := authGdhQueryBudget S b,
+                q_sig := 2 * min S.N_spk_tot S.N_recv,
+                q_prim := gdhPrimQueryBudget S b } : GapDhWithSignAdv) =
+      fgAuth1KeyGapDhDslAdv S b A := by
+    refine congrArg (fun r =>
+      ({ run := r, q_ddh := authGdhQueryBudget S b, q_sig := 2 * min S.N_spk_tot S.N_recv,
+         q_prim := gdhPrimQueryBudget S b } : GapDhWithSignAdv)) (funext fun U => funext fun V => ?_)
+    rw [a1g2KindProg_eval_eq S b A (U, V), gdhOldAtomicProg_eval_eq S b (fun _ => A.1.run) U V]
+  rw [hEq]
+  exact fgAuth1KeyGapDhDslAdv_bounded S b A
 
 theorem eval_sig_eq_dslAdv (S : Setup) (b : QueryBudget)
     (R_new : Auth1KeyCostedReductionFamily S) (hSig : R_new.sig b = a1s2KindProg S b)
@@ -181,30 +164,47 @@ theorem a1s2KindProg_sig_le (Prim : Primitives) (S : Setup) (b : QueryBudget)
   rw [eval_sig_eq_dslAdv S b R_new hSig A]
   exact sigAuth1Key_sig_le Prim Prim.isValidDhTriple S b A
 
-theorem eval_gdh_eq_dslAdv (S : Setup) (b : QueryBudget)
-    (R_new : Auth1KeyCostedReductionFamily S) (hGdh : R_new.gdh b = a1g2KindProg S b)
+private theorem gdhSendOldAtomicProg_eval_eq (S : Setup) (b : QueryBudget)
+    (adv : Unit → OracleComp (unifSpec + authSpec S) Bool) (U V : Bytes) :
+    (gdhSendOldAtomicProg S b).eval adv (U, V) =
+      (fgAuth1KeyGapDhSendProg S b.q_total).eval adv (U, V) := by
+  have h := liftAuth1Stage_eval tlAuthSigDdh S (fun _ => rfl)
+    (fgAuth1KeyGapDhSendProg S b.q_total) adv (U, V)
+  have hId : embedVal (B 32) = id := rfl
+  rw [hId, id_map] at h
+  exact h
+
+theorem a1g2SendKindProg_eval_eq (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) (uv : Bytes × Bytes) :
+    (a1g2SendKindProg S b).eval (fun _ => A.1.run) uv =
+      (gdhSendOldAtomicProg S b).eval (fun _ => A.1.run) uv :=
+  (a1g2SendKindProg_forgetSim S b uv).eval_eq (fun _ => A.1.run)
+    (boundedAdv_isQueryBoundP_auth S b A)
+
+theorem eval_gdhSend_eq_dslAdv (S : Setup) (b : QueryBudget)
+    (R_new : Auth1KeyCostedReductionFamily S) (hGdh : R_new.gdhSend b = a1g2SendKindProg S b)
     (A : BoundedAdv (AuthAdversary S) b) :
-    R_new.eval.gdh b A = fgAuth1KeyGapDhDslAdv S b A := by
+    R_new.eval.gdhSend b A = fgAuth1KeyGapDhSendDslAdv S b A := by
   refine congrArg (fun r =>
     ({ run := r, q_ddh := authGdhQueryBudget S b, q_sig := 2 * min S.N_spk_tot S.N_recv,
        q_prim := gdhPrimQueryBudget S b } : GapDhWithSignAdv)) (funext fun U => funext fun V => ?_)
-  rw [hGdh, a1g2KindProg_eval_eq S b A (U, V),
-    gdhOldAtomicProg_eval_eq S b (fun _ => A.1.run) U V]
+  rw [hGdh, a1g2SendKindProg_eval_eq S b A (U, V),
+    gdhSendOldAtomicProg_eval_eq S b (fun _ => A.1.run) U V]
 
-theorem a1g2KindProg_gdh_bounded (S : Setup) (b : QueryBudget)
-    (R_new : Auth1KeyCostedReductionFamily S) (hGdh : R_new.gdh b = a1g2KindProg S b)
+theorem a1g2SendKindProg_gdhSend_bounded (S : Setup) (b : QueryBudget)
+    (R_new : Auth1KeyCostedReductionFamily S) (hGdh : R_new.gdhSend b = a1g2SendKindProg S b)
     (A : BoundedAdv (AuthAdversary S) b) :
-    (R_new.eval.gdh b A).Bounded := by
-  rw [eval_gdh_eq_dslAdv S b R_new hGdh A]
-  exact fgAuth1KeyGapDhDslAdv_bounded S b A
+    (R_new.eval.gdhSend b A).Bounded := by
+  rw [eval_gdhSend_eq_dslAdv S b R_new hGdh A]
+  exact fgAuth1KeyGapDhSendDslAdv_bounded S b A
 
-theorem a1g2KindProg_gdh_le (Prim : Primitives) (S : Setup) (b : QueryBudget)
-    (R_new : Auth1KeyCostedReductionFamily S) (hGdh : R_new.gdh b = a1g2KindProg S b)
+theorem a1g2SendKindProg_gdhSend_le (Prim : Primitives) (S : Setup) (b : QueryBudget)
+    (R_new : Auth1KeyCostedReductionFamily S) (hGdh : R_new.gdhSend b = a1g2SendKindProg S b)
     (A : BoundedAdv (AuthAdversary S) b) :
-    GapDhWithSign Prim Prim.isValidDhTriple Prim.pow8 (fgAuth1KeyGapDhAdv4 S b A) ≤
-      GapDhWithSign Prim Prim.isValidDhTriple Prim.pow8 (R_new.eval.gdh b A) := by
-  rw [eval_gdh_eq_dslAdv S b R_new hGdh A]
-  exact (fgAuth1KeyGapDhProg_gapDhWithSign_eq Prim Prim.isValidDhTriple Prim.pow8 S b A).ge
+    GapDhWithSign Prim Prim.isValidDhTriple Prim.pow8 (fgAuth1KeyGapDhSendAdv S b A) ≤
+      GapDhWithSign Prim Prim.isValidDhTriple Prim.pow8 (R_new.eval.gdhSend b A) := by
+  rw [eval_gdhSend_eq_dslAdv S b R_new hGdh A]
+  exact (fgAuth1KeyGapDhSendProg_gapDhWithSign_eq Prim Prim.isValidDhTriple Prim.pow8 S b A).ge
 
 /-- Semantic query compliance for `(pqxdhAuth1KeyKindCostedSims S).eval.sig`. -/
 theorem pqxdhAuth1KeyKind_sig_bounded (S : Setup) (b : QueryBudget)
@@ -219,18 +219,32 @@ theorem pqxdhAuth1KeyKind_sig_le (Prim : Primitives) (S : Setup) (b : QueryBudge
       GapSigEufCma Prim Prim.isValidDhTriple ((pqxdhAuth1KeyKindCostedSims S).eval.sig b A) :=
   a1s2KindProg_sig_le Prim S b (pqxdhAuth1KeyKindCostedSims S) rfl A
 
-/-- Semantic query compliance for `(pqxdhAuth1KeyKindCostedSims S).eval.gdh`. -/
-theorem pqxdhAuth1KeyKind_gdh_bounded (S : Setup) (b : QueryBudget)
+/-- Semantic query compliance for `(pqxdhAuth1KeyKindCostedSims S).eval.gdhSend`. -/
+theorem pqxdhAuth1KeyKind_gdhSend_bounded (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (AuthAdversary S) b) :
-    ((pqxdhAuth1KeyKindCostedSims S).eval.gdh b A).Bounded :=
-  a1g2KindProg_gdh_bounded S b (pqxdhAuth1KeyKindCostedSims S) rfl A
+    ((pqxdhAuth1KeyKindCostedSims S).eval.gdhSend b A).Bounded :=
+  a1g2SendKindProg_gdhSend_bounded S b (pqxdhAuth1KeyKindCostedSims S) rfl A
 
-/-- Shallow-to-DSL `GapDhWithSign` advantage bound for `(pqxdhAuth1KeyKindCostedSims S).eval.gdh`. -/
-theorem pqxdhAuth1KeyKind_gdh_le (Prim : Primitives) (S : Setup) (b : QueryBudget)
+/-- Shallow-to-DSL `GapDhWithSign` advantage bound for `(pqxdhAuth1KeyKindCostedSims S).eval.gdhSend`. -/
+theorem pqxdhAuth1KeyKind_gdhSend_le (Prim : Primitives) (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (AuthAdversary S) b) :
-    GapDhWithSign Prim Prim.isValidDhTriple Prim.pow8 (fgAuth1KeyGapDhAdv4 S b A) ≤
+    GapDhWithSign Prim Prim.isValidDhTriple Prim.pow8 (fgAuth1KeyGapDhSendAdv S b A) ≤
       GapDhWithSign Prim Prim.isValidDhTriple Prim.pow8
-        ((pqxdhAuth1KeyKindCostedSims S).eval.gdh b A) :=
-  a1g2KindProg_gdh_le Prim S b (pqxdhAuth1KeyKindCostedSims S) rfl A
+        ((pqxdhAuth1KeyKindCostedSims S).eval.gdhSend b A) :=
+  a1g2SendKindProg_gdhSend_le Prim S b (pqxdhAuth1KeyKindCostedSims S) rfl A
+
+/-- Semantic query compliance for `(pqxdhAuth1KeyKindCostedSims S).eval.gdhRecv`. -/
+theorem pqxdhAuth1KeyKind_gdhRecv_bounded (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) :
+    ((pqxdhAuth1KeyKindCostedSims S).eval.gdhRecv b A).Bounded :=
+  a1g2RecvKindDslAdv_bounded S b A
+
+/-- Shallow-to-DSL `GapDhWithSign` advantage bound for `(pqxdhAuth1KeyKindCostedSims S).eval.gdhRecv`. -/
+theorem pqxdhAuth1KeyKind_gdhRecv_le (Prim : Primitives) (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) :
+    GapDhWithSign Prim Prim.isValidDhTriple Prim.pow8 (fgAuth1KeyGapDhRecvAdv S b A) ≤
+      GapDhWithSign Prim Prim.isValidDhTriple Prim.pow8
+        ((pqxdhAuth1KeyKindCostedSims S).eval.gdhRecv b A) :=
+  (a1g2RecvKindDslAdv_gapDhWithSign_eq Prim Prim.isValidDhTriple Prim.pow8 S b A).ge
 
 end Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindSiggdhEq

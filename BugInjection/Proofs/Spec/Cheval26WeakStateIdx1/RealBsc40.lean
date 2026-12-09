@@ -243,52 +243,58 @@ theorem noBsc_x40_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
   have hReal := hfit.1.2.2
   obtain ⟨halice, hbob, hopk, hNe, _⟩ := setup_secret_gamma_pins hfit hc
   obtain ⟨hp_none, hp_idx, hp_wire, _⟩ := wireAt40_fields hp
+  let o₁ := rawOut tr₁
+  let stA₁ := rawSt0 tr₁
+  let stA₁' := encSt tr₂ stA₁ cl₁
+  let stA₁'' := encSt tr₃ stA₁' cl₂
+  let salt₁ := DY.Spqr.spqrChainKey o₁.keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1)
+  let salt₂ := (DY.Spqr.spqrSend stA₁'.spqr (randTerm (tr₃.length + 1) cl₂)).2.1
+  let seed₁ := (kdfCk stA₁.cks).2
+  let seed₂ := (kdfCk stA₁'.cks).2
+  let wire₂ := rawEncWire tr₃ stA₁' cl₂
+  let mkZ := trMsgKeys DY.Spqr.zeroKey seed₂
+  let mkS1 := trMsgKeys salt₁ seed₂
+  let mkS2 := trMsgKeys salt₂ seed₂
+  let pts := plaintextTerms (runVis r ms') ++ ([] : List DY.Bytes)
+  let shapeFn := bscShapeFn i S g tr₁ tr₂ tr₃ Trace.nil Trace.nil Trace.nil cl₁ cl₂ 0
+  obtain ⟨q₁, hq₁⟩ := sendAt37_parses
+  have hwire₁ : gamma i S g (rawEncWire tr₂ stA₁ cl₁) = innerWire37Fast := by
+    have hw := w.hwire₁ q₁ hq₁
+    rw [← census_encWire_eq, ← WsIdx1Prefix40Enum.census_iniAliceStartState_eq,
+        ← WsIdx1Prefix40Enum.census_iniAliceOut_eq,
+        iniAliceStartState_eq_rawSt0 hNe hbob, encWire_self_eq_raw] at hw
+    have hq₁_fast : parsePreKeyWire WsIdx1Decomp40.send37Fast = some q₁ := by
+      rwa [← sendAt37_eq_fast]
+    unfold innerWire37Fast; rw [hq₁_fast]; exact hw
+  have hwire₂ : gamma i S g wire₂ = innerWire40Fast := by
+    have hw := w.hwire₂
+    rw [← census_encWire_eq, ← WsIdx1Prefix40Enum.census_encSt_eq,
+        ← WsIdx1Prefix40Enum.census_iniAliceStartState_eq,
+        ← WsIdx1Prefix40Enum.census_iniAliceOut_eq,
+        iniAliceStartState_eq_rawSt0 hNe hbob, encWire_self_eq_raw] at hw
+    exact hw.trans hp_wire
+  have hpq₁_ne : gamma i S g
+      (DY.Spqr.spqrSend stA₁.spqr (randTerm (tr₂.length + 1) cl₁)).2.2 ≠ [] := by
+    have hpq := w.hpq₁_ne
+    rwa [← WsIdx1Prefix40Enum.census_iniAliceStartState_eq,
+         ← WsIdx1Prefix40Enum.census_iniAliceOut_eq,
+         iniAliceStartState_eq_rawSt0 hNe hbob] at hpq
+  have hs1 := build_s1Covers (pts := pts) (tr_bob := Trace.nil) (tr₄ := Trace.nil) (tr₅ := Trace.nil)
+    (cl₅ := 0) hfit hSpqr hc
+    (w.hek₁.trans rngAt1_eq_fast) w.hent₁ (w.hdhs₁.trans rngAt34_eq_fast)
+    (w.hpt₁.trans ptAt35_eq_fast) (List.mem_append_left _ w.hpts_sub.1)
+    (by simpa [rngAt36_eq_fast] using w.hcoins₁) hpq₁_ne hwire₁ innerWire37Fast_eq_cert
+    (w.hpt₂.trans ptAt38_eq_fast) (List.mem_append_left _ w.hpts_sub.2)
+    w.hcoins₂ hwire₂
+  have hx_eq : x40Idx1 r tr₁ tr₂ tr₃ cl₁ cl₂ = ⟨o₁.ek, o₁.ct, rawEncOut tr₃ stA₁' cl₂⟩ := by
+    unfold x40Idx1; dsimp only
+    rw [iniAliceStartState_eq_rawSt0 hNe hbob, iniAliceOut_eq_rawOut hNe, encOut_self_eq_raw]
+  have hbkeys : bobKeys r p ⟨o₁.ek, o₁.ct, rawEncOut tr₃ stA₁' cl₂⟩ = some o₁.keys := by
+    have hk := bobKeys_iniAliceOut_eq (tr := tr₁) (msgTerm := rawEncOut tr₃ stA₁' cl₂) hNe hp_none
+    rwa [iniAliceOut_eq_rawOut hNe] at hk
   refine CompExcuse.not_bobStartCollision_of_parts
     (not_kyberMismatchOn_x40_real hfit hc w.hent₁) ?_ ?_
   · -- Obligation 2: `¬ MemoCollisionOn`
-    let o₁ := rawOut tr₁
-    let stA₁ := rawSt0 tr₁
-    let stA₁' := encSt tr₂ stA₁ cl₁
-    let stA₁'' := encSt tr₃ stA₁' cl₂
-    let salt₁ := DY.Spqr.spqrChainKey o₁.keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1)
-    let salt₂ := (DY.Spqr.spqrSend stA₁'.spqr (randTerm (tr₃.length + 1) cl₂)).2.1
-    let seed₁ := (kdfCk stA₁.cks).2
-    let seed₂ := (kdfCk stA₁'.cks).2
-    let wire₂ := rawEncWire tr₃ stA₁' cl₂
-    let mkZ := trMsgKeys DY.Spqr.zeroKey seed₂
-    let mkS1 := trMsgKeys salt₁ seed₂
-    let mkS2 := trMsgKeys salt₂ seed₂
-    let pts := plaintextTerms (runVis r ms') ++ ([] : List DY.Bytes)
-    let shapeFn := bscShapeFn i S g tr₁ tr₂ tr₃ Trace.nil Trace.nil Trace.nil cl₁ cl₂ 0
-    obtain ⟨q₁, hq₁⟩ := sendAt37_parses
-    have hwire₁ : gamma i S g (rawEncWire tr₂ stA₁ cl₁) = innerWire37Fast := by
-      have hw := w.hwire₁ q₁ hq₁
-      rw [← census_encWire_eq, ← WsIdx1Prefix40Enum.census_iniAliceStartState_eq,
-          ← WsIdx1Prefix40Enum.census_iniAliceOut_eq,
-          iniAliceStartState_eq_rawSt0 hNe hbob, encWire_self_eq_raw] at hw
-      have hq₁_fast : parsePreKeyWire WsIdx1Decomp40.send37Fast = some q₁ := by
-        rwa [← sendAt37_eq_fast]
-      unfold innerWire37Fast; rw [hq₁_fast]; exact hw
-    have hwire₂ : gamma i S g wire₂ = innerWire40Fast := by
-      have hw := w.hwire₂
-      rw [← census_encWire_eq, ← WsIdx1Prefix40Enum.census_encSt_eq,
-          ← WsIdx1Prefix40Enum.census_iniAliceStartState_eq,
-          ← WsIdx1Prefix40Enum.census_iniAliceOut_eq,
-          iniAliceStartState_eq_rawSt0 hNe hbob, encWire_self_eq_raw] at hw
-      exact hw.trans hp_wire
-    have hpq₁_ne : gamma i S g
-        (DY.Spqr.spqrSend stA₁.spqr (randTerm (tr₂.length + 1) cl₁)).2.2 ≠ [] := by
-      have hpq := w.hpq₁_ne
-      rwa [← WsIdx1Prefix40Enum.census_iniAliceStartState_eq,
-           ← WsIdx1Prefix40Enum.census_iniAliceOut_eq,
-           iniAliceStartState_eq_rawSt0 hNe hbob] at hpq
-    have hs1 := build_s1Covers (pts := pts) (tr_bob := Trace.nil) (tr₄ := Trace.nil) (tr₅ := Trace.nil)
-      (cl₅ := 0) hfit hSpqr hc
-      (w.hek₁.trans rngAt1_eq_fast) w.hent₁ (w.hdhs₁.trans rngAt34_eq_fast)
-      (w.hpt₁.trans ptAt35_eq_fast) (List.mem_append_left _ w.hpts_sub.1)
-      (by simpa [rngAt36_eq_fast] using w.hcoins₁) hpq₁_ne hwire₁ innerWire37Fast_eq_cert
-      (w.hpt₂.trans ptAt38_eq_fast) (List.mem_append_left _ w.hpts_sub.2)
-      w.hcoins₂ hwire₂
     let newTerms40 : List DY.Bytes :=
       [o₁.ek, o₁.ct, rawEncOut tr₃ stA₁' cl₂] ++
       ([o₁.keys.rk, o₁.keys.ck, o₁.keys.pqr, stA₁.cks, (kdfCk stA₁'.cks).1, seed₁,
@@ -300,13 +306,6 @@ theorem noBsc_x40_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
                       (x40Idx1 r tr₁ tr₂ tr₃ cl₁ cl₂).ct,
                       (x40Idx1 r tr₁ tr₂ tr₃ cl₁ cl₂).msg ] ++
         bobTerms r (honestSalts r ms') p (x40Idx1 r tr₁ tr₂ tr₃ cl₁ cl₂) ⊆ newTerms40 := by
-      have hx_eq : x40Idx1 r tr₁ tr₂ tr₃ cl₁ cl₂ = ⟨o₁.ek, o₁.ct, rawEncOut tr₃ stA₁' cl₂⟩ := by
-        unfold x40Idx1
-        dsimp only
-        rw [iniAliceStartState_eq_rawSt0 hNe hbob, iniAliceOut_eq_rawOut hNe, encOut_self_eq_raw]
-      have hbkeys : bobKeys r p ⟨o₁.ek, o₁.ct, rawEncOut tr₃ stA₁' cl₂⟩ = some o₁.keys := by
-        have hk := bobKeys_iniAliceOut_eq (tr := tr₁) (msgTerm := rawEncOut tr₃ stA₁' cl₂) hNe hp_none
-        rwa [iniAliceOut_eq_rawOut hNe] at hk
       rw [hx_eq]
       have hbterms :
           bobTerms r (honestSalts r ms') p ⟨o₁.ek, o₁.ct, rawEncOut tr₃ stA₁' cl₂⟩ =
@@ -371,28 +370,27 @@ theorem noBsc_x40_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
       intro u hu
       simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_flatMap] at hu
       rcases hu with (rfl | rfl | rfl) | ((rfl | rfl | rfl | rfl) | ((rfl | rfl) | ⟨salt, hs_mem, hs_u⟩))
-      · simp [newTerms40]
-      · simp [newTerms40]
-      · simp [newTerms40]
-      · simp [newTerms40]
-      · simp [newTerms40]
-      · simp [newTerms40]
-      · simp [newTerms40]
-      · simp [newTerms40]
-      · simp [newTerms40]
-      · have hs_cases := w.hsalts salt hs_mem
-        rw [← WsIdx1Prefix40Enum.census_encSt_eq,
-            ← WsIdx1Prefix40Enum.census_iniAliceStartState_eq,
-            ← WsIdx1Prefix40Enum.census_iniAliceOut_eq,
-            iniAliceStartState_eq_rawSt0 hNe hbob, iniAliceOut_eq_rawOut hNe] at hs_cases
-        rcases hs_u with h4 | hdec
-        · rcases hs_cases with rfl | rfl | rfl
-          · rcases h4 with rfl | rfl | rfl | rfl <;> simp [newTerms40, mkZ]
-          · rcases h4 with rfl | rfl | rfl | rfl <;> simp [newTerms40, mkS1, salt₁, o₁, DY.Spqr.spqrIdx]
-          · rcases h4 with rfl | rfl | rfl | rfl <;> simp [newTerms40, mkS2, salt₂, stA₁, stA₁']
-        · have hm := symDec_symEnc_toList_sub _ _ _ _ _ hdec
-          rw [List.mem_singleton.mp hm]
-          simp [newTerms40]
+      all_goals try simp [newTerms40]
+      have hs_cases := w.hsalts salt hs_mem
+      rw [← WsIdx1Prefix40Enum.census_encSt_eq,
+          ← WsIdx1Prefix40Enum.census_iniAliceStartState_eq,
+          ← WsIdx1Prefix40Enum.census_iniAliceOut_eq,
+          iniAliceStartState_eq_rawSt0 hNe hbob, iniAliceOut_eq_rawOut hNe] at hs_cases
+      rcases hs_u with h4 | hdec
+      · rcases hs_cases with rfl | rfl | rfl
+        · rcases h4 with rfl | rfl | rfl | rfl <;> simp [mkZ]
+        · rcases h4 with rfl | rfl | rfl | rfl <;> simp [mkS1, salt₁, o₁, DY.Spqr.spqrIdx]
+        · rcases h4 with rfl | rfl | rfl | rfl <;> simp [mkS2, salt₂, stA₁, stA₁']
+      · rw [List.mem_singleton.mp (symDec_symEnc_toList_sub _ _ _ _ _ hdec)]; simp
+    have hls1 := covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁⟩)
+      (partIsAlice := true) (peerIsAlice := false) rfl rfl rfl (.inl rfl) (.inl rfl) (.inl rfl)
+      hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1Cks hs1.sid1 hs1.spqrSt0 hs1.spkBPk hs1.ck1
+    have hls2 := covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁'⟩)
+      (partIsAlice := true) (peerIsAlice := false) rfl rfl rfl (.inr (.inl rfl)) (.inl rfl) (.inl rfl)
+      hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1'Cks hs1.sid1 hs1.spqrSt1 hs1.spkBPk hs1.ck1
+    have hls3 := covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁''⟩)
+      (partIsAlice := true) (peerIsAlice := false) rfl rfl rfl (.inr (.inr rfl)) (.inl rfl) (.inl rfl)
+      hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1''Cks hs1.sid1 hs1.spqrSt2 hs1.spkBPk hs1.ck1
     refine fun hmc => ?_
     refine not_memoCollisionOn_of_enum_candHsBool
       (baseTerms := [o₁.ek, o₁.ct, rawEncOut tr₂ stA₁ cl₁, rawEncOut tr₃ stA₁' cl₂,
@@ -443,40 +441,16 @@ theorem noBsc_x40_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
           [vMk2.1, vMk2.2.1, vMk2.2.2, vMac2]
           [mkS2.cipherKey, mkS2.macKey, mkS2.iv, computeMac mkS2.macKey stA₁.myIk stA₁.peerIk wire₂] :=
         .cons hs1.mk2_ck (.cons hs1.mk2_mk (.cons hs1.mk2_iv (.cons hs1.mac2 .nil)))
-      have hall : List.Forall₂ (ValCovers i S g pts shapeFn) newVals40 newTerms40 :=
-        forall₂_append_40 hhead3
-          (forall₂_append_40
-            (forall₂_append_40
-              (forall₂_append_40 hhead7 htZ)
-              htS1)
-            htS2)
-      exact valCovers_list hall
+      exact valCovers_list (forall₂_append_40 hhead3
+        (forall₂_append_40 (forall₂_append_40 (forall₂_append_40 hhead7 htZ) htS1) htS2))
     · -- `hProxy`
-      have hbase_f : List.Forall₂ (ValCovers i S g pts shapeFn) baseVals40
+      have hbase_cov := valCovers_list (forall₂_append_40
+        (.cons hs1.ek1Pk (.cons hs1.ct1 (.cons hs1.encOut1
+          (.cons hs1.encOut2 (.cons hs1.pt1 (.cons hs1.pt2 .nil))))))
+        hs1.secrets4 : List.Forall₂ (ValCovers i S g pts shapeFn) baseVals40
           ([o₁.ek, o₁.ct, rawEncOut tr₂ stA₁ cl₁, rawEncOut tr₃ stA₁' cl₂,
-            randTerm tr₂.length 32, randTerm tr₃.length 32] ++ setupSecrets4) :=
-        forall₂_append_40
-          (.cons hs1.ek1Pk (.cons hs1.ct1 (.cons hs1.encOut1
-            (.cons hs1.encOut2 (.cons hs1.pt1 (.cons hs1.pt2 .nil))))))
-          hs1.secrets4
-      have hbase_cov := valCovers_list hbase_f
-      have hls1 := (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁⟩)
-        (partIsAlice := true) (peerIsAlice := false)
-        rfl rfl rfl (.inl rfl) (.inl rfl) (.inl rfl)
-        hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1Cks hs1.sid1
-        hs1.spqrSt0 hs1.spkBPk hs1.ck1).2
-      have hls2 := (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁'⟩)
-        (partIsAlice := true) (peerIsAlice := false)
-        rfl rfl rfl (.inr (.inl rfl)) (.inl rfl) (.inl rfl)
-        hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1'Cks hs1.sid1
-        hs1.spqrSt1 hs1.spkBPk hs1.ck1).2
-      have hls3 := (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁''⟩)
-        (partIsAlice := true) (peerIsAlice := false)
-        rfl rfl rfl (.inr (.inr rfl)) (.inl rfl) (.inl rfl)
-        hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1''Cks hs1.sid1
-        hs1.spqrSt2 hs1.spkBPk hs1.ck1).2
-      intro x hx
-      rw [List.flatMap_append, List.mem_append] at hx
+            randTerm tr₂.length 32, randTerm tr₃.length 32] ++ setupSecrets4))
+      intro x hx; rw [List.flatMap_append, List.mem_append] at hx
       rcases hx with hx_b | hx_sts
       · obtain ⟨c, hc_m, hcov⟩ := hbase_cov x hx_b
         exact ⟨c, mem_dedupCands (List.mem_append_left _ (List.mem_append_left _
@@ -484,47 +458,23 @@ theorem noBsc_x40_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
       · simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, List.flatMap_append,
           List.mem_append] at hx_sts
         rcases hx_sts with hx_1 | hx_2 | hx_3
-        · obtain ⟨c, hc_m, hcov⟩ := hls1 x hx_1
+        · obtain ⟨c, hc_m, hcov⟩ := hls1.2 x hx_1
           exact ⟨c, mem_dedupCands (List.mem_append_left _ (List.mem_append_left _
             (List.mem_append_right _ hc_m))), hcov⟩
-        · obtain ⟨c, hc_m, hcov⟩ := hls2 x hx_2
+        · obtain ⟨c, hc_m, hcov⟩ := hls2.2 x hx_2
           exact ⟨c, mem_dedupCands (List.mem_append_left _ (List.mem_append_right _ hc_m)), hcov⟩
-        · obtain ⟨c, hc_m, hcov⟩ := hls3 x hx_3
+        · obtain ⟨c, hc_m, hcov⟩ := hls3.2 x hx_3
           exact ⟨c, mem_dedupCands (List.mem_append_right _ hc_m), hcov⟩
     · -- `hAnchors`
-      intro ls hls
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hls
+      intro ls hls; simp only [List.mem_cons, List.not_mem_nil, or_false] at hls
       rcases hls with rfl | rfl | rfl
-      · exact (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁⟩)
-          (partIsAlice := true) (peerIsAlice := false)
-          rfl rfl rfl (.inl rfl) (.inl rfl) (.inl rfl)
-          hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1Cks hs1.sid1
-          hs1.spqrSt0 hs1.spkBPk hs1.ck1).1
-      · exact (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁'⟩)
-          (partIsAlice := true) (peerIsAlice := false)
-          rfl rfl rfl (.inr (.inl rfl)) (.inl rfl) (.inl rfl)
-          hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1'Cks hs1.sid1
-          hs1.spqrSt1 hs1.spkBPk hs1.ck1).1
-      · exact (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁''⟩)
-          (partIsAlice := true) (peerIsAlice := false)
-          rfl rfl rfl (.inr (.inr rfl)) (.inl rfl) (.inl rfl)
-          hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1''Cks hs1.sid1
-          hs1.spqrSt2 hs1.spkBPk hs1.ck1).1
+      · exact hls1.1
+      · exact hls2.1
+      · exact hls3.1
   · -- Obligation 3: `¬ BobOwnKeyMacGuess`
     rintro ⟨keys, msg, seed, c', own, st', hkeys, _, _, _, hrecv, _, hne_all⟩
-    let o₁ := rawOut tr₁
-    let stA₁ := rawSt0 tr₁
-    let stA₁' := encSt tr₂ stA₁ cl₁
-    let salt₂ := (DY.Spqr.spqrSend stA₁'.spqr (randTerm (tr₃.length + 1) cl₂)).2.1
-    have hkeys0 : bobKeys r p (x40Idx1 r tr₁ tr₂ tr₃ cl₁ cl₂) = some o₁.keys := by
-      have hx_eq : x40Idx1 r tr₁ tr₂ tr₃ cl₁ cl₂ =
-          ⟨o₁.ek, o₁.ct, (x40Idx1 r tr₁ tr₂ tr₃ cl₁ cl₂).msg⟩ := by
-        unfold x40Idx1; dsimp only; rw [iniAliceOut_eq_rawOut hNe]
-      rw [hx_eq]
-      have hk := bobKeys_iniAliceOut_eq (r := r) (p := p) (tr := tr₁)
-        (msgTerm := (x40Idx1 r tr₁ tr₂ tr₃ cl₁ cl₂).msg) hNe hp_none
-      rwa [iniAliceOut_eq_rawOut hNe] at hk
-    have hkeys_eq : keys = o₁.keys := Option.some.inj (hkeys.symm.trans hkeys0)
+    rw [hx_eq] at hkeys
+    have hkeys_eq : keys = o₁.keys := Option.some.inj (hkeys.symm.trans hbkeys)
     subst hkeys_eq
     have hspqrIdx_eq : spqrIdx p = 2 := hp_idx.trans spqrIdx40Fast_eq
     rw [hspqrIdx_eq] at hrecv
@@ -534,35 +484,6 @@ theorem noBsc_x40_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
     rw [iniAliceStartState_eq_rawSt0 hNe hbob] at henc₂
     have hsalt₂_mem : salt₂ ∈ honestSalts r ms' :=
       WsIdx1Split40OwnSalt.spqrSend_mem_honestSalts_of_getElem? htr₃_take hget₃ henc₂
-    obtain ⟨q₁, hq₁⟩ := sendAt37_parses
-    have hwire₁ : gamma i S g (rawEncWire tr₂ stA₁ cl₁) = innerWire37Fast := by
-      have hw := w.hwire₁ q₁ hq₁
-      rw [← census_encWire_eq, ← WsIdx1Prefix40Enum.census_iniAliceStartState_eq,
-          ← WsIdx1Prefix40Enum.census_iniAliceOut_eq,
-          iniAliceStartState_eq_rawSt0 hNe hbob, encWire_self_eq_raw] at hw
-      have hq₁_fast : parsePreKeyWire WsIdx1Decomp40.send37Fast = some q₁ := by
-        rwa [← sendAt37_eq_fast]
-      unfold innerWire37Fast; rw [hq₁_fast]; exact hw
-    have hwire₂ : gamma i S g (rawEncWire tr₃ stA₁' cl₂) = innerWire40Fast := by
-      have hw := w.hwire₂
-      rw [← census_encWire_eq, ← WsIdx1Prefix40Enum.census_encSt_eq,
-          ← WsIdx1Prefix40Enum.census_iniAliceStartState_eq,
-          ← WsIdx1Prefix40Enum.census_iniAliceOut_eq,
-          iniAliceStartState_eq_rawSt0 hNe hbob, encWire_self_eq_raw] at hw
-      exact hw.trans hp_wire
-    have hpq₁_ne : gamma i S g
-        (DY.Spqr.spqrSend stA₁.spqr (randTerm (tr₂.length + 1) cl₁)).2.2 ≠ [] := by
-      have hpq := w.hpq₁_ne
-      rwa [← WsIdx1Prefix40Enum.census_iniAliceStartState_eq,
-           ← WsIdx1Prefix40Enum.census_iniAliceOut_eq,
-           iniAliceStartState_eq_rawSt0 hNe hbob] at hpq
-    have hs1 := build_s1Covers (pts := plaintextTerms (runVis r ms'))
-      (tr_bob := Trace.nil) (tr₄ := Trace.nil) (tr₅ := Trace.nil) (cl₅ := 0)
-      hfit hSpqr hc
-      (w.hek₁.trans rngAt1_eq_fast) w.hent₁ (w.hdhs₁.trans rngAt34_eq_fast)
-      (w.hpt₁.trans ptAt35_eq_fast) w.hpts_sub.1
-      (by simpa [rngAt36_eq_fast] using w.hcoins₁) hpq₁_ne hwire₁ innerWire37Fast_eq_cert
-      (w.hpt₂.trans ptAt38_eq_fast) w.hpts_sub.2 w.hcoins₂ hwire₂
     have hγ_own : gamma i S g
         (DY.Spqr.spqrChainKey o₁.keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 2)) =
         spqrKeyBytes ck2Cert_s1 := by

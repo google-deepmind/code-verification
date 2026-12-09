@@ -45,8 +45,8 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2b
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left sepConj_mono_right sepConj_elim_left sepConj_elim_right sepExists_elim sepExists_intro sepExists_sepConj_left pure_sepConj_elim_left pure_sepConj_intro_left sepImp_intro ptsTo_append)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left sepConj_mono_right sepConj_elim_left sepConj_elim_right sepExists_elim sepExists_intro sepExists_sepConj_left pure_sepConj_elim_left pure_sepConj_intro_left sepImp_intro ptsTo_append)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open CryptoGames.LibsignalSession (ShaCompress KeyPair SignalProtocolError)
@@ -101,14 +101,14 @@ set_option maxRecDepth 200000 in theorem mdpWin1308Atom_ok : checkSubCodeAtom me
 set_option maxRecDepth 200000 in theorem mdpWin3418Atom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdpWin3418Atom 0x3418 = true := by decide
 
 /-! ## 2. Byte / `Vec<u8>` / Unaligned `KeyPair` Copy Helpers -/
-@[local simp] theorem readSlice_4_0_4 (b0 b1 b2 b3 : BitVec 8) : Carbon.Pure.readSlice [b0, b1, b2, b3] 0 4 = [b0, b1, b2, b3] := rfl
-@[local simp] theorem readSlice_7_0_4 (b0 b1 b2 b3 b4 b5 b6 : BitVec 8) : Carbon.Pure.readSlice [b0, b1, b2, b3, b4, b5, b6] 0 4 = [b0, b1, b2, b3] := rfl
-@[local simp] theorem readSlice_7_3_4 (u0 u1 u2 b0 b1 b2 b3 : BitVec 8) : Carbon.Pure.readSlice [u0, u1, u2, b0, b1, b2, b3] 3 4 = [b0, b1, b2, b3] := rfl
-@[local simp] theorem readSlice_8_1_4 (z a0 a1 a2 a3 a4 a5 a6 : BitVec 8) : Carbon.Pure.readSlice [z, a0, a1, a2, a3, a4, a5, a6] 1 4 = [a0, a1, a2, a3] := rfl
-@[local simp] theorem readSlice_8_4_4 (z a0 a1 a2 a3 a4 a5 a6 : BitVec 8) : Carbon.Pure.readSlice [z, a0, a1, a2, a3, a4, a5, a6] 4 4 = [a3, a4, a5, a6] := rfl
-@[local simp] theorem writeSlice_7_0 (u0 u1 u2 u3 u4 u5 u6 b0 b1 b2 b3 : BitVec 8) : Carbon.Pure.writeSlice [u0, u1, u2, u3, u4, u5, u6] 0 [b0, b1, b2, b3] = [b0, b1, b2, b3, u4, u5, u6] := rfl
-@[local simp] theorem writeSlice_7_3 (u0 u1 u2 u3 u4 u5 u6 b0 b1 b2 b3 : BitVec 8) : Carbon.Pure.writeSlice [u0, u1, u2, u3, u4, u5, u6] 3 [b0, b1, b2, b3] = [u0, u1, u2, b0, b1, b2, b3] := rfl
-@[local simp] theorem leBytes32_word32_4 (x0 x1 x2 x3 : BitVec 8) : leBytes32 (word32OfBytesLE [x0, x1, x2, x3] 0) = [x0, x1, x2, x3] := Carbon.Pure.leBytes32_word32OfBytesLE (xs := [x0, x1, x2, x3]) (off := 0) (by simp)
+@[local simp] theorem readSlice_4_0_4 (b0 b1 b2 b3 : BitVec 8) : AtomSep.Pure.readSlice [b0, b1, b2, b3] 0 4 = [b0, b1, b2, b3] := rfl
+@[local simp] theorem readSlice_7_0_4 (b0 b1 b2 b3 b4 b5 b6 : BitVec 8) : AtomSep.Pure.readSlice [b0, b1, b2, b3, b4, b5, b6] 0 4 = [b0, b1, b2, b3] := rfl
+@[local simp] theorem readSlice_7_3_4 (u0 u1 u2 b0 b1 b2 b3 : BitVec 8) : AtomSep.Pure.readSlice [u0, u1, u2, b0, b1, b2, b3] 3 4 = [b0, b1, b2, b3] := rfl
+@[local simp] theorem readSlice_8_1_4 (z a0 a1 a2 a3 a4 a5 a6 : BitVec 8) : AtomSep.Pure.readSlice [z, a0, a1, a2, a3, a4, a5, a6] 1 4 = [a0, a1, a2, a3] := rfl
+@[local simp] theorem readSlice_8_4_4 (z a0 a1 a2 a3 a4 a5 a6 : BitVec 8) : AtomSep.Pure.readSlice [z, a0, a1, a2, a3, a4, a5, a6] 4 4 = [a3, a4, a5, a6] := rfl
+@[local simp] theorem writeSlice_7_0 (u0 u1 u2 u3 u4 u5 u6 b0 b1 b2 b3 : BitVec 8) : AtomSep.Pure.writeSlice [u0, u1, u2, u3, u4, u5, u6] 0 [b0, b1, b2, b3] = [b0, b1, b2, b3, u4, u5, u6] := rfl
+@[local simp] theorem writeSlice_7_3 (u0 u1 u2 u3 u4 u5 u6 b0 b1 b2 b3 : BitVec 8) : AtomSep.Pure.writeSlice [u0, u1, u2, u3, u4, u5, u6] 3 [b0, b1, b2, b3] = [u0, u1, u2, b0, b1, b2, b3] := rfl
+@[local simp] theorem leBytes32_word32_4 (x0 x1 x2 x3 : BitVec 8) : leBytes32 (word32OfBytesLE [x0, x1, x2, x3] 0) = [x0, x1, x2, x3] := AtomSep.Pure.leBytes32_word32OfBytesLE (xs := [x0, x1, x2, x3]) (off := 0) (by simp)
 @[local simp] theorem zext64_trunc32 (x : BitVec 32) : (x.zeroExtend 64).truncate 32 = x := by simp
 
 theorem obtain_bytes7 {bs : List (BitVec 8)} (h : bs.length = 7) : ∃ b0 b1 b2 b3 b4 b5 b6, bs = [b0, b1, b2, b3, b4, b5, b6] := by
@@ -148,7 +148,7 @@ theorem unpack_vecU8_full (block : BitVec 64 → Nat → SepProp) (hdrPtr : BitV
   cases cap with
   | zero =>
     have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst hnil; simp only [↓reduceIte, Carbon.ptsTo_nil, sepConj_emp]; exact Entails.rfl
+    subst hnil; simp only [↓reduceIte, AtomSep.ptsTo_nil, sepConj_emp]; exact Entails.rfl
   | succ c => simp only [Nat.succ_ne_zero, ↓reduceIte]; sep_perm
 
 theorem reaches_forget_vec_to_opt {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {P R : SepProp}
@@ -160,12 +160,12 @@ theorem reaches_forget_vec_to_opt {onExit : ProcessOutcome → Prop} {pc : BitVe
   cases cap with
   | zero =>
     have hnil : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst hnil; simp only [↓reduceIte, Carbon.ptsTo_nil, emp_sepConj] at hk ⊢; exact hk
+    subst hnil; simp only [↓reduceIte, AtomSep.ptsTo_nil, emp_sepConj] at hk ⊢; exact hk
   | succ c =>
     simp only [Nat.succ_ne_zero, ↓reduceIte] at hk ⊢
     refine reaches_forget_ptsTo_len bufPtr (bs := bs) bs.length rfl (by sep_frame; exact Entails.rfl) ?_
     have hm : (ptsToUninit bufPtr bs.length ∗ ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (c + 1 - bs.length)) = ptsToUninit bufPtr (c + 1) := by
-      rw [← Carbon.ptsToUninit_add (by omega), Nat.add_sub_of_le hle]
+      rw [← AtomSep.ptsToUninit_add (by omega), Nat.add_sub_of_le hle]
     exact Reaches.mono_pre (by sep_rw [Entails.of_eq hm]; sep_perm) hk
 
 theorem rustBoxSlice_ptr_lens (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
@@ -198,7 +198,7 @@ theorem split_kp_sret_1 (sret dst : BitVec 64) (kp : KeyPair) (hdst : dst.toNat 
   have hl7 : skHead7.length = 7 := by simp [skHead7, skBs, hsk32]
   have hl32 : mid32.length = 32 := by simp [mid32, hl25, hl7]
   have hl16 : mid16.length = 16 := by simp [mid16, skBs, hsk32]
-  have hw55 : leBytes64 w55 = (skBs.drop 23).take 8 := by simpa only [List.drop_zero] using Carbon.Pure.leBytes64_word64OfBytesLE (xs := skBs.drop 23) (off := 0) (by simp [skBs, hsk32])
+  have hw55 : leBytes64 w55 = (skBs.drop 23).take 8 := by simpa only [List.drop_zero] using AtomSep.Pure.leBytes64_word64OfBytesLE (xs := skBs.drop 23) (off := 0) (by simp [skBs, hsk32])
   have ha63 : [a63] = skBs.drop 31 := by
     rcases h31 : skBs.drop 31 with _ | ⟨b31, rest⟩; · exfalso; simpa [skBs, hsk32] using congrArg List.length h31
     have hr0 : rest = [] := by simpa [skBs, hsk32] using congrArg List.length h31
@@ -209,10 +209,10 @@ theorem split_kp_sret_1 (sret dst : BitVec 64) (kp : KeyPair) (hdst : dst.toNat 
     have t2 : mid16 ++ skBs.drop 23 = skBs.drop 7 := by simpa [mid16, List.drop_drop] using List.take_append_drop 16 (skBs.drop 7)
     simp only [List.append_assoc, t3, t2, skHead7, List.take_append_drop]
   have hmid32_sp : ∀ p : BitVec 64, ptsTo p .full mid32 = (ptsToU128 p .full qMid0 ∗ ptsToU64 (p + 16#64) .full wMid2 ∗ ptsToU64 (p + 24#64) .full wMid3) := fun p => by
-    rw [split_ptsTo_word128 p (n := 16) hl32, split_ptsTo_word64 (p + 16#64) (n := 8) (by simp [hl32]), split_ptsTo_word64 ((p + 16#64) + 8#64) (n := 0) (by simp [hl32]), show List.drop 8 (List.drop 8 (List.drop 16 mid32)) = [] by simp [hl32], Carbon.ptsTo_nil, sepConj_emp]
+    rw [split_ptsTo_word128 p (n := 16) hl32, split_ptsTo_word64 (p + 16#64) (n := 8) (by simp [hl32]), split_ptsTo_word64 ((p + 16#64) + 8#64) (n := 0) (by simp [hl32]), show List.drop 8 (List.drop 8 (List.drop 16 mid32)) = [] by simp [hl32], AtomSep.ptsTo_nil, sepConj_emp]
     simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]; rfl
   have hmid16_sp : ∀ p : BitVec 64, ptsTo p .full mid16 = ptsToU128 p .full qMid4 := fun p => by
-    rw [split_ptsTo_word128 p (n := 0) hl16, show mid16.drop 16 = [] by simp [hl16], Carbon.ptsTo_nil, sepConj_emp]
+    rw [split_ptsTo_word128 p (n := 0) hl16, show mid16.drop 16 = [] by simp [hl16], AtomSep.ptsTo_nil, sepConj_emp]
   refine ⟨a0, a1, a2, a3, a4, a5, a6, qMid0, wMid2, wMid3, qMid4, w55, a63, ?_, ?_⟩
   · dsimp only [KeyPairAt, PublicKeyAt, PrivateKeyAt]
     refine Entails.trans (by sep_perm : _ ⊢ ⌜(sret + 1#64).toNat + 64 ≤ 2 ^ 64⌝ ∗ (⌜(sret + 1#64).toNat + 32 ≤ 2 ^ 64⌝ ∗ (⌜((sret + 1#64) + 32#64).toNat + 32 ≤ 2 ^ 64⌝ ∗ (ptsToU8 sret .full 0#8 ∗ ptsTo (sret + 1#64) .full kp.publicKey.bytes.toList ∗ ptsTo ((sret + 1#64) + 32#64) .full skBs))))
@@ -309,7 +309,7 @@ private theorem mdp_err_str_3418 {onExit : ProcessOutcome → Prop} {pl : LinkPl
   sym_open_inv as ⟨tw0, vt16, hvt16⟩
   have htw0_sp := (ptsToU32_pair_u64 (spF + 1008#64) tw0).symm
   have hvt_sp : ptsTo ((spF + 1008#64) + 8#64) .full vt16 = (ptsToU64 (spF + 1016#64) .full (word64OfBytesLE vt16 0) ∗ ptsToU64 (spF + 1024#64) .full (word64OfBytesLE (vt16.drop 8) 0)) := by
-    rw [split_ptsTo_word64 ((spF + 1008#64) + 8#64) (n := 8) (by omega), split_ptsTo_word64 (((spF + 1008#64) + 8#64) + 8#64) (n := 0) (by simp [hvt16]), show List.drop 8 (List.drop 8 vt16) = [] by simp [hvt16], Carbon.ptsTo_nil, sepConj_emp]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    rw [split_ptsTo_word64 ((spF + 1008#64) + 8#64) (n := 8) (by omega), split_ptsTo_word64 (((spF + 1008#64) + 8#64) + 8#64) (n := 0) (by simp [hvt16]), show List.drop 8 (List.drop 8 vt16) = [] by simp [hvt16], AtomSep.ptsTo_nil, sepConj_emp]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
   sep_rw [Entails.of_eq htw0_sp]; sep_rw [Entails.of_eq hvt_sp]
   sym_steps; sym_bind_regs rE; have hsimdE : SimdV10To15Eq rb0 rE := simdV10To15Eq_upd hsimdS
   exit_mdp2b_to ctx 0x15f8#64
@@ -344,7 +344,7 @@ theorem reaches_step_sub {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     Reaches onExit pcStart Pre post := by
   let c := CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx
   have hframe' : Pre ⊢ (c ∗ regsOwn r ∗ StackBelow spF rem) ∗ (c ∗ Frame) :=
-    Entails.trans hframe (by dsimp only [c]; (conv_lhs => rw [Carbon.pers_dup (CodeAtomLoaded _ _ ∗ ctx)]); sep_perm)
+    Entails.trans hframe (by dsimp only [c]; (conv_lhs => rw [AtomSep.pers_dup (CodeAtomLoaded _ _ ∗ ctx)]); sep_perm)
   refine reaches_bind_framed hframe' (@hstep inferInstance) fun pc' => ?_
   sym_open_inv as ⟨r', hpc', hcs'⟩; rw [hpc']
   exact Reaches.mono_pre (by dsimp only [c]; sep_perm) (hcont r' hcs')
@@ -367,7 +367,7 @@ theorem reaches_cond_dealloc_sub {onExit : ProcessOutcome → Prop} {pl : LinkPl
     Reaches onExit pcStart Pre post := by
   let c := CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx
   have hframe' : Pre ⊢ (c ∗ regsOwn r ∗ StackBelow spF rem ∗ OptBlockOwn m.Block bufPtr cap ∗ m.Heap pa sa) ∗ (c ∗ Frame) :=
-    Entails.trans hframe (by dsimp only [c]; (conv_lhs => rw [Carbon.pers_dup (CodeAtomLoaded _ _ ∗ ctx)]); sep_perm)
+    Entails.trans hframe (by dsimp only [c]; (conv_lhs => rw [AtomSep.pers_dup (CodeAtomLoaded _ _ ∗ ctx)]); sep_perm)
   refine reaches_bind_framed hframe' (@hstep inferInstance) fun pc' => ?_
   sym_open_inv as ⟨r', hpc', hcs'⟩; rw [hpc']
   exact Reaches.mono_pre (by dsimp only [c]; sep_perm) (hcont r' hcs')
@@ -389,7 +389,7 @@ theorem reaches_cond_dealloc_slot {onExit : ProcessOutcome → Prop} {pl : LinkP
     Reaches onExit pcStart Pre post := by
   let c := CodeAtomLoaded subAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id subAtom.id startOff) ∗ ctx
   have hframe' : Pre ⊢ (c ∗ regsOwn r ∗ StackBelow spF rem ∗ ptsToU64 slotPtr .full bufPtr ∗ OptBlockOwn m.Block bufPtr cap ∗ m.Heap pa sa) ∗ (c ∗ Frame) :=
-    Entails.trans hframe (by dsimp only [c]; (conv_lhs => rw [Carbon.pers_dup (CodeAtomLoaded _ _ ∗ ctx)]); sep_perm)
+    Entails.trans hframe (by dsimp only [c]; (conv_lhs => rw [AtomSep.pers_dup (CodeAtomLoaded _ _ ∗ ctx)]); sep_perm)
   refine reaches_bind_framed hframe' (@hstep inferInstance) fun pc' => ?_
   sym_open_inv as ⟨r', hpc', hcs'⟩; rw [hpc']
   exact Reaches.mono_pre (by dsimp only [c]; sep_perm) (hcont r' hcs')
@@ -433,7 +433,7 @@ private theorem mdp_copy_spk_133c {onExit : ProcessOutcome → Prop} {pl : LinkP
   refine reaches_materialize_uninit (a.futPtr + 0x398#64) 7 (by sep_frame; exact Entails.rfl) fun d7 hd7 => ?_; obtain ⟨d0, d1, d2, d3, d4, d5, d6, rfl⟩ := obtain_bytes7 hd7
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
   rw [regs_eq_of_fields r { r with sp := spF, x19 := a.futPtr } (hsp := hr_sp) (h19 := hr_19)]
-  sym_steps to 0xac; simp only [Carbon.Pure.readSlice, Carbon.Pure.writeSlice, orr_wzr_trunc32, trunc8_zext64, leBytes32_word32_4, List.take, List.drop]
+  sym_steps to 0xac; simp only [AtomSep.Pure.readSlice, AtomSep.Pure.writeSlice, orr_wzr_trunc32, trunc8_zext64, leBytes32_word32_4, List.take, List.drop]
   refine reaches_apply_sub hfold_kp (by dsimp only [ptsToU8, ptsToU64, ptsToU128]; simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
   sym_bind_regs rOut
   refine reaches_forget_ptsTo_len (spF + 1008#64) 8 rfl (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_ptsTo_len (spF + 1016#64) 1 rfl (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_ptsTo_len (spF + 2368#64) 7 rfl (by sep_frame; exact Entails.rfl) ?_

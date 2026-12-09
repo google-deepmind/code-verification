@@ -51,7 +51,7 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeInitiate0
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk
   CodeAtomLoaded RODataAtomLoaded StackBelow Reaches ReachesAt
   emp regsOwn ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit
@@ -62,7 +62,8 @@ open Carbon (
   sepImp_mp pers_dup bupd_intro bupd_frame_r
   ptsTo_append ptsToUninit_add ptsTo_uninit_of_full
 )
-open Carbon.ObjLink (LinkPlacement roDataAtomLoaded_noRelocs)
+open CryptoGames.MLKEM (Kyber1024EncapsTerminates)
+open AtomSep.ObjLink (LinkPlacement roDataAtomLoaded_noRelocs)
 open VerifiedLibraries.Common (clampScalarBytes)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ MMAP_THRESHOLD mallocPhysCost mallocSlotsCost)
@@ -88,7 +89,7 @@ open LibsignalBinary.Proofs.Cli.Coins (
   coinsFillUninitSpec coins_fill_uninit_sym_ok
 )
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (
-  CliHrmPlacement CliHrmLoadedCtx
+  CliHrmPlacement CliHandshakeInitCodeCtx CliHrmLoadedCtx
 )
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
   addressTextBytes PreKeyBundleData
@@ -105,7 +106,7 @@ open LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout (
 open LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr (CliStoresSpqrOps)
 open LibsignalBinary.Proofs.Cli.HrmSpecs (DirChanges HrmEval)
 open LibsignalBinary.Proofs.Cli.HandshakeBase (
-  handshakeInitiateAtom hrm_ctx_initiate hrm_ctx_coins hrm_ctx_hs_data1
+  handshakeInitiateAtom hrm_ctx_coins hrm_ctx_hs_data1
 )
 open LibsignalBinary.Proofs.Cli.HandshakeClone0 (
   reaches_merge_uninit ptsToU64_pair_eq ofNat64_eq_zero_iff
@@ -239,7 +240,10 @@ theorem hsInitX25519Pubkey_len (s : List (BitVec 8)) : (x25519Pubkey s).length =
       (isSameAccountBool ourIk lName bundle.identityKey rName)) = .ok pqState →
     sops.sessSerBounded (pops.promotePrev prev curr)
       (some (initBuildSessionState ourIk bundle baseKp.publicKey sendKp sendRk ck sendCk
-        pqState ctBs localRegId)))
+        pqState ctBs localRegId))) ∧
+  (pops.allowSampleNttExcuse ∨ Kyber1024EncapsTerminates bundle.kyberPreKeyPublicRaw) ∧
+  pops.allowAllocFormat ∧
+  pops.allowSetUnack
 
 /-- Concrete pure evaluator `handshakeInitEval` for `libsignal_cli_handshake::initiate`. -/
 @[expose] def handshakeInitEval
@@ -367,11 +371,26 @@ theorem mallocSlotsCost_le_32 (req : Nat) :
 
 /-! ## 2. Context Projections, `Coins` Drop Wrapper, & Scalar Clamping -/
 
+/-- Internal combined persistent context (`CliHrmLoadedCtx ∗ CliHandshakeInitCodeCtx`) for
+`HandshakeInitiate0..2b4`. -/
+abbrev CliHandshakeInitLoadedCtx (pl : LinkPlacement) : SepProp :=
+  CliHrmLoadedCtx pl ∗ CliHandshakeInitCodeCtx pl
+
+theorem hsInit_ctx_hrm {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliHandshakeInitLoadedCtx pl) : ctx ⊢ CliHrmLoadedCtx pl :=
+  Entails.trans hctx (by unfold CliHandshakeInitLoadedCtx; sep_cancel)
+
+theorem hsInit_ctx_code {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliHandshakeInitLoadedCtx pl) :
+    ctx ⊢ CodeAtomLoaded handshakeInitiateAtom pl :=
+  Entails.trans hctx (by unfold CliHandshakeInitLoadedCtx CliHandshakeInitCodeCtx; sep_cancel)
+
 theorem hrm_ctx_cst8_off48_u64 {pl : LinkPlacement} {ctx : SepProp}
-    (hctx : ctx ⊢ CliHrmLoadedCtx pl) :
+    (hctx : ctx ⊢ CliHandshakeInitLoadedCtx pl) :
     ctx ⊢ ptsToU64 (pl.atomAddr cst8_off48Atom.id) .discarded 0x0000000100000000#64 := by
   have hro : ctx ⊢ RODataAtomLoaded cst8_off48Atom pl :=
-    Entails.trans (hrm_ctx_hs_data1 hctx) (by unfold ExtDepsPlacement.CliHandshakeDataCtxPart1; sep_cancel)
+    Entails.trans (hrm_ctx_hs_data1 (hsInit_ctx_hrm hctx))
+      (by unfold ExtDepsPlacement.CliHandshakeDataCtxPart1; sep_cancel)
   have hbytes : RODataAtomLoaded cst8_off48Atom pl ⊢
       ptsTo (pl.atomAddr cst8_off48Atom.id) .discarded cst8_off48Atom.bytes :=
     roDataAtomLoaded_noRelocs rfl (by decide)
@@ -392,23 +411,15 @@ consumed prefix slice `ptsTo nextPtr dqTape (tape.take nowLen)`. -/
     ptsTo dstPtr .full (coinsDraw tape len).1 ∗
     CoinsState pl dqTape (nextPtr + BitVec.ofNat 64 nowLen) (tape.drop nowLen)
 
-@[simp] theorem coinsFillUninitDropSpec_frameX16 (pl : LinkPlacement) (dqTape : Dfrac)
-    (dstPtr nextPtr : BitVec 64) (len : Nat) (tape : List (BitVec 8)) :
-    (coinsFillUninitDropSpec pl dqTape dstPtr nextPtr len tape).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem coinsFillUninitDropSpec_frameX30 (pl : LinkPlacement) (dqTape : Dfrac)
-    (dstPtr nextPtr : BitVec 64) (len : Nat) (tape : List (BitVec 8)) :
-    (coinsFillUninitDropSpec pl dqTape dstPtr nextPtr len tape).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames coinsFillUninitDropSpec
 
 theorem hrm_coins_fill_uninit_drop_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (dqTape : Dfrac) (dstPtr nextPtr : BitVec 64) (len : Nat) (tape : List (BitVec 8))
-    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl) :
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHandshakeInitLoadedCtx pl) :
     AbiCallOk onExit (pl.symAddr coinsFillSym) ctx
       (coinsFillUninitDropSpec pl dqTape dstPtr nextPtr len tape) := by
-  have hraw := AbiCallOk.mono_ctx (hrm_ctx_coins hctx)
+  have hraw := AbiCallOk.mono_ctx (hrm_ctx_coins (hsInit_ctx_hrm hctx))
     (coins_fill_uninit_sym_ok (onExit := onExit) dqTape dstPtr nextPtr len tape hpl.coins Entails.rfl)
   intro rb cap hsp hcap
   exact Reaches.mono_post
@@ -535,7 +546,7 @@ theorem reaches_forget_wakerSlots {onExit : ProcessOutcome → Prop} {pl : LinkP
 
 @[local simp]
 private theorem readSlice_zero_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
 
 @[local simp]
 private theorem word64OfBytesLE_leBytes64_pair_0 (a b : BitVec 64) :
@@ -554,7 +565,7 @@ theorem initiate_epilogue_350 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     {rb0 rb : MachineRegs} {rem : Nat}
     {sretPtr remotePtr localPtr sessPtr idPtr bundlePtr : BitVec 64}
     {Frame Out : SepProp}
-    (hctx : ctx ⊢ CliHrmLoadedCtx pl)
+    (hctx : ctx ⊢ CliHandshakeInitLoadedCtx pl)
     (hsp0 : rb0.sp.toNat % 16 = 0) (hf_le : 7408 ≤ rb0.sp.toNat)
     (hsret_al : sretPtr.toNat % 8 = 0) (hsret_48 : sretPtr.toNat + 48 ≤ 2 ^ 64)
     (hsp : rb.sp = rb0.sp - 7408#64) (hx19 : rb.x19 = sretPtr)
@@ -576,7 +587,7 @@ theorem initiate_epilogue_350 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         Frame)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb',
         ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 7408) ∗ Out) := by
-  have hcode : ctx ⊢ CodeAtomLoaded handshakeInitiateAtom pl := hrm_ctx_initiate hctx
+  have hcode : ctx ⊢ CodeAtomLoaded handshakeInitiateAtom pl := hsInit_ctx_code hctx
   have _ := hsp0; have _ := hf_le; have _ := hsret_al; have _ := hsret_48
   intro spF
   refine reaches_forget_initiateLocals (by sep_frame; exact Entails.rfl) ?_
@@ -647,7 +658,7 @@ private theorem hs_drop_one_elem_err {onExit : ProcessOutcome → Prop} {pl : Li
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {rb0 rb : MachineRegs} {rem pa sa : Nat}
     {spF elemPtr : BitVec 64} {v : List (BitVec 8)}
-    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl)
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHandshakeInitLoadedCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hspF : spF.toNat % 16 = 0) (hrem : m.freeStackNeed ≤ rem)
     (helem : elemPtr.toNat + 24 ≤ 2 ^ 64)
@@ -662,7 +673,7 @@ private theorem hs_drop_one_elem_err {onExit : ProcessOutcome → Prop} {pl : Li
           r.x25 = rb.x25 ∧ r.x26 = rb.x26 ∧ r.x27 = rb.x27 ∧
           r.x28 = rb.x28 ∧ r.x29 = rb.x29 ∧ SimdCsEq rb0 r⌝ ∗
         regsOwn r ∗ StackBelow spF rem ∗ ptsToUninit elemPtr 24 ∗ m.Heap pa sa) := by
-  have hcode : ctx ⊢ CodeAtomLoaded handshakeInitiateAtom pl := hrm_ctx_initiate hctx
+  have hcode : ctx ⊢ CodeAtomLoaded handshakeInitiateAtom pl := hsInit_ctx_code hctx
   have hven := hpl.no_veneers handshakeInitiateAtom.id 0x15b0
   have _ := hspF; have _ := hrem; have _ := helem; have _ := hven
   unfold ReachesAt
@@ -690,7 +701,7 @@ private theorem hs_drop_one_elem_err {onExit : ProcessOutcome → Prop} {pl : Li
 theorem hs_drop_prev_elems_err {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {rb0 : MachineRegs} {rem pa sa : Nat} (spF : BitVec 64)
-    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl)
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHandshakeInitLoadedCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hspF : spF.toNat % 16 = 0) (hrem : m.freeStackNeed ≤ rem) :
     ∀ (rest : List (List (BitVec 8))) (v : List (BitVec 8)) (elemPtr : BitVec 64) (rb : MachineRegs),
@@ -710,7 +721,7 @@ theorem hs_drop_prev_elems_err {onExit : ProcessOutcome → Prop} {pl : LinkPlac
           regsOwn r ∗ StackBelow spF rem ∗
           ptsToUninit elemPtr (24 * (rest.length + 1)) ∗ m.Heap pa sa)
   | [], v, elemPtr, rb, hbnd, _, hsp, hx23, hx22, hsimd => by
-    have hcode : ctx ⊢ CodeAtomLoaded handshakeInitiateAtom pl := hrm_ctx_initiate hctx
+    have hcode : ctx ⊢ CodeAtomLoaded handshakeInitiateAtom pl := hsInit_ctx_code hctx
     unfold ReachesAt; dsimp only [RustVecU8SliceOwn]
     simp only [List.length_nil, Nat.zero_add, Nat.mul_one, sepConj_emp] at hbnd hx22 ⊢
     refine reaches_bind_framed (by sep_frame; exact Entails.rfl)
@@ -724,7 +735,7 @@ theorem hs_drop_prev_elems_err {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     have hsimdOut : SimdCsEq rb0 rOut := simdCsEq_upd hsimd1 rfl
     sym_pack_post [rOut]
   | v2 :: rest2, v, elemPtr, rb, hbnd, hlt, hsp, hx23, hx22, hsimd => by
-    have hcode : ctx ⊢ CodeAtomLoaded handshakeInitiateAtom pl := hrm_ctx_initiate hctx
+    have hcode : ctx ⊢ CodeAtomLoaded handshakeInitiateAtom pl := hsInit_ctx_code hctx
     unfold ReachesAt; dsimp only [RustVecU8SliceOwn]
     have hbnd1 : elemPtr.toNat + 24 ≤ 2 ^ 64 := by simp only [List.length_cons] at hbnd; omega
     refine reaches_bind_framed (by sep_frame; exact Entails.rfl)

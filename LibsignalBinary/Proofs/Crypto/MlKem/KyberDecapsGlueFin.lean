@@ -47,8 +47,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsGlueFin
 
 open Arm64 (leBytes64 word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (CalleeSavedPreserved Dfrac MachineRegs Reaches SepProp StackBelow ptsTo ptsToUninit regsOwn)
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement relocSiteAt)
+open AtomSep (CalleeSavedPreserved Dfrac MachineRegs Reaches SepProp StackBelow ptsTo ptsToUninit regsOwn)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement relocSiteAt)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memcpyUninitSpec_frameX30)
 open LibsignalBinary.Generated.Crypto (
   rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops57compare_ciphertexts_select_shared_secret_in_constant_timeAtom)
@@ -194,7 +194,7 @@ theorem step_decaps_finish {onExit : ProcessOutcome → Prop}
         ptsToUninit (spF + 0x6720#64) 0x1fe0 ∗ ptsTo (spF + 0x8700#64) .full kRejPre ∗
         ptsToUninit (spF + 0x8720#64) 0xd0 ∗ calleeSaveSlot160 sp1 rb0 ∗ Q))
     (by sep_frame) ?_
-  refine Carbon.Reaches_ptsTo_va_bound (by intro h; rw [h] at hct_len; simp at hct_len) fun hct_va => ?_
+  refine AtomSep.Reaches_ptsTo_va_bound (by intro h; rw [h] at hct_len; simp at hct_len) fun hct_va => ?_
   have ha60_part :
       ptsToUninit (spF + 0xa60#64) 0x56a0 =
         (ptsToUninit (spF + 0xa60#64) 0x660 ∗ ptsToUninit (spF + 0x10c0#64) 32 ∗
@@ -292,8 +292,8 @@ theorem step_decaps_finish {onExit : ProcessOutcome → Prop}
       have hφ : 1568 = 1568 ∧ (spF + 0x7770#64).toNat + 1568 ≤ 2 ^ 64 ∧ (spF + 0x6100#64).toNat + 1568 ≤ 2 ^ 64 :=
         ⟨rfl, h7770_va, h6100_va⟩
       rw [hsp1, hx0_1, hx1_1, show rb1.x2.toNat = 1568 by rw [hx2_1]; rfl, hctP,
-          eq_true hφ, Carbon.pure_true, Carbon.emp_sepConj]
-      sep_cancel; exact Carbon.Entails.rfl)
+          eq_true hφ, AtomSep.pure_true, AtomSep.emp_sepConj]
+      sep_cancel; exact AtomSep.Entails.rfl)
     (hcont := fun rb2 hcs2 => ?_)
   dsimp -zeta only [memcpyUninitSpec]
   rw [hsp1, hx0_1, hx1_1]
@@ -359,8 +359,8 @@ theorem step_decaps_finish {onExit : ProcessOutcome → Prop}
     (hpre := by
       dsimp -zeta only [keccak2_136_06SingleSpec]
       have hφ : 1568 < 2 ^ 32 ∧ ctPtr.toNat + 1568 ≤ 2 ^ 64 := ⟨by decide, hct_va64⟩
-      rw [hsp3, hx0_3, hx1_3, hx2_3, hct_len, eq_true hφ, Carbon.pure_true, Carbon.emp_sepConj]
-      sep_cancel; exact Carbon.Entails.rfl)
+      rw [hsp3, hx0_3, hx1_3, hx2_3, hct_len, eq_true hφ, AtomSep.pure_true, AtomSep.emp_sepConj]
+      sep_cancel; exact AtomSep.Entails.rfl)
     (hcont := fun rb4 hcs4 => ?_)
   dsimp -zeta only [keccak2_136_06SingleSpec]
   rw [hsp3, hx0_3, hx1_3, hx2_3]
@@ -429,8 +429,8 @@ theorem step_decaps_finish {onExit : ProcessOutcome → Prop}
         ⟨Or.inl rfl, rfl, rfl, by decide, h38e0_va⟩
       rw [hsp5, hx0_5, hx1_5, hx2_5, hx3_5, hx4_5,
           show (kRejPre ++ hCt).length = 64 by rw [List.length_append, hkRej, hhCt_len],
-          eq_true hφ, Carbon.pure_true, Carbon.emp_sepConj]
-      sep_cancel; exact Carbon.Entails.rfl)
+          eq_true hφ, AtomSep.pure_true, AtomSep.emp_sepConj]
+      sep_cancel; exact AtomSep.Entails.rfl)
     (hcont := fun rb6 hcs6 => ?_)
   dsimp -zeta only [keccak2_136_1fSingleSpec]
   rw [hsp5, hx0_5, hx1_5, hx3_5]
@@ -502,8 +502,8 @@ theorem step_decaps_finish {onExit : ProcessOutcome → Prop}
     (hpre := by
       dsimp -zeta only [keccak2_136_06SingleSpec]
       have hφ : 1568 < 2 ^ 32 ∧ ctPtr.toNat + 1568 ≤ 2 ^ 64 := ⟨by decide, hct_va64⟩
-      rw [hsp7, hx0_7, hx1_7, hx2_7, hct_len, eq_true hφ, Carbon.pure_true, Carbon.emp_sepConj]
-      sep_cancel; exact Carbon.Entails.rfl)
+      rw [hsp7, hx0_7, hx1_7, hx2_7, hct_len, eq_true hφ, AtomSep.pure_true, AtomSep.emp_sepConj]
+      sep_cancel; exact AtomSep.Entails.rfl)
     (hcont := fun rb8 hcs8 => ?_)
   dsimp -zeta only [keccak2_136_06SingleSpec]
   rw [hsp7, hx0_7, hx1_7, hx2_7]
@@ -572,8 +572,8 @@ theorem step_decaps_finish {onExit : ProcessOutcome → Prop}
         ⟨Or.inl rfl, rfl, rfl, by decide, h38e0_va⟩
       rw [hsp9, hx0_9, hx1_9, hx2_9, hx3_9, hx4_9,
           show (kBar ++ hCt).length = 64 by rw [List.length_append, hkBar, hhCt_len],
-          eq_true hφ, Carbon.pure_true, Carbon.emp_sepConj]
-      sep_cancel; exact Carbon.Entails.rfl)
+          eq_true hφ, AtomSep.pure_true, AtomSep.emp_sepConj]
+      sep_cancel; exact AtomSep.Entails.rfl)
     (hcont := fun rb10 hcs10 => ?_)
   dsimp -zeta only [keccak2_136_1fSingleSpec]
   rw [hsp9, hx0_9, hx1_9, hx3_9]
@@ -639,9 +639,9 @@ theorem step_decaps_finish {onExit : ProcessOutcome → Prop}
           32 = 32 ∧ 32 = 32 ∧ 1568#64 = BitVec.ofNat 64 (32 * 49) ∧ 1568#64 = BitVec.ofNat 64 (32 * 49) :=
         ⟨by decide, by decide, rfl, rfl, rfl, rfl, rfl, rfl⟩
       rw [hsp11, hx0_11, hx1_11, hx2_11, hx3_11, hx4_11, hx5_11, hx6_11,
-          hct_len, hctP, hssGood_len, hssRej_len, eq_true hφ, Carbon.pure_true, Carbon.emp_sepConj]
+          hct_len, hctP, hssGood_len, hssRej_len, eq_true hφ, AtomSep.pure_true, AtomSep.emp_sepConj]
       dsimp only [ssGood, ssRej, hCt]
-      sep_cancel; exact Carbon.Entails.rfl)
+      sep_cancel; exact AtomSep.Entails.rfl)
     (hcont := fun rb12 hcs12 => ?_)
   dsimp -zeta only [compareCiphertextsSelectSharedSecretSpec]
   rw [hsp11, hx0_11, hx1_11, hx3_11, hx5_11, hx6_11]

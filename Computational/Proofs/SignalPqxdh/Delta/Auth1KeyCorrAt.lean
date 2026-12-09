@@ -9,10 +9,8 @@ limitations under the License.
 
 module
 
-import Computational.Proofs.SignalPqxdh.Delta.AuthDefs
 import Computational.Proofs.SignalPqxdh.Delta.KeyInd.CorrAt
 public import VCVio.EvalDist.Monad.Basic
-import Computational.Proofs.SignalPqxdh.Delta.Auth.CorrAt
 public import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyAuthDefs
 import Computational.Proofs.SignalPqxdh.Security.Auth1KeyCut_AuthGapDhHopC2
 import Computational.Proofs.SignalPqxdh.Security.Auth1KeyCut_AuthGapDhHopC2b

@@ -31,8 +31,8 @@ namespace LibsignalBinary.Proofs.Spqr.Gf16Unaccel
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Entails MachineRegs regsOwn Reaches)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Entails MachineRegs regsOwn Reaches)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1.reduce (polyReduce)
 open CryptoVerification.LibsignalSpqrV1.unaccelerated (mul polyMul)
 open LibsignalBinary.Proofs.Spqr.Gf16Reduce (
@@ -82,16 +82,10 @@ instance instSepPersistentGf16UnaccelCodeCtx (pl : LinkPlacement) :
     ⌜rb'.x0.truncate 16 =
       mul (rb.x0.truncate 16) (rb.x1.truncate 16)⌝
 
-theorem gf16UnacceleratedMulSpec_frameX16 : gf16UnacceleratedMulSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem gf16UnacceleratedMulSpec_frameX30 : gf16UnacceleratedMulSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private def checkNoRelocInstr (atom : Carbon.ObjLink.CodeAtom) (off : Nat) (inst : Instr) : Bool :=
+private def checkNoRelocInstr (atom : AtomSep.ObjLink.CodeAtom) (off : Nat) (inst : Instr) : Bool :=
   (off % 4 == 0) &&
   decide (off + 4 ≤ atom.bytes.length) &&
-  (Carbon.ObjLink.relocSiteAt atom.relocs off == none) &&
+  (AtomSep.ObjLink.relocSiteAt atom.relocs off == none) &&
   (Nat.max atom.align 4 % 4 == 0) &&
   (Arm64.decode (word32OfBytesLE atom.bytes off) == some inst)
 
@@ -109,7 +103,7 @@ private theorem xtn_ok_96 :
 
 private theorem step_xtn_8b {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx]
-    {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement}
     {rb : MachineRegs} {R : SepProp} {off : Nat} (rn rd : VReg)
     {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ CodeAtomLoaded atom pl)
@@ -119,9 +113,9 @@ private theorem step_xtn_8b {onExit : ProcessOutcome → Prop}
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ R) post := by
   simp only [checkNoRelocInstr, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hok
   rcases hok with ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩
-  refine Carbon.ObjLink.step_atom_pure_noReloc hcode h1 h2 h3 h4
+  refine AtomSep.ObjLink.step_atom_pure_noReloc hcode h1 h2 h3 h4
     h5 (evalPureInstr?_xtn_8b _ rn rd rb) ?_
-  rw [Carbon.atomAddr_add_off_add4]
+  rw [AtomSep.atomAddr_add_off_add4]
   exact hcont
 
 /-- Atom-level `AbiCallOk` for `spqr::encoding::gf::unaccelerated::mul` (`0-sorry`). -/

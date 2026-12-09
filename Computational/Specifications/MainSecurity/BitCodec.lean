@@ -18,16 +18,15 @@ public import VCVio.OracleComp.SimSemantics.SimulateQ
 
 **Trusted in part.** See `Computational/docs/TRUSTED_BASE.md` (§1–§3). `BitCodec`,
 `LawfulBitCodec`, `bitsToNat`, `natToBits`, and the 14 canonical boundary instances are unfolded by
-the promoted abstract word-RAM headlines (`HeadlineAbstract.lean`); `CanonBitCodec` and the
-per-class query-cap helpers `capQ` / `capDec` / `capImpl` / `capQ₀` (used only by the intermediate
-Form-1 `HeadlineRAM.lean` statements) are checked by Lean.
+the promoted abstract word-RAM headlines (`HeadlineClean.lean`, `HeadlineKeygenClean.lean`);
+`CanonBitCodec` and the per-class query-cap helpers `capQ` / `capDec` / `capImpl` / `capQ₀`
+(retained for legacy Form-1 proof bridges in `Proofs/IntermediateSpecs/`) are checked by Lean.
 
 Defines the canonical bit-string codec class `BitCodec`, its prefix round-trip laws
 `LawfulBitCodec` and (weaker) `CanonBitCodec`, 14 canonical boundary instances (`Unit`, `Bool`,
 `Nat`, `Fin`, `BitVec`, `UInt8`, `Option`, `Prod`, `Sum`, `List`, `List.Vector`, and the `unifSpec`
-/ single-oracle / summed-oracle query-answer sigma types), and the per-class query-cap wrapper
-`capQ` (with `capDec`, `capImpl`, `capQ₀`) used only by the intermediate Form-1 `HeadlineRAM.lean`
-statements' adversary maps (not by the promoted `HeadlineAbstract.lean` headlines). These are
+/ single-oracle / summed-oracle query-answer sigma types), and the legacy per-class query-cap wrapper
+`capQ` (with `capDec`, `capImpl`, `capQ₀`) retained for Form-1 proof bridges. These are
 model-independent; the word-RAM cost model (`OracleWordRAM`) reads and writes oracle queries and
 boundary values through the codecs.
 
@@ -59,10 +58,12 @@ def CanonBitCodec (α : Type) [BitCodec α] : Prop :=
   ∀ (x : α) (rest : List Bool), ∃ y : α, BitCodec.decode (BitCodec.encode x ++ rest) = some (y, rest) ∧
     BitCodec.encode y = BitCodec.encode x
 
+/-- Least-significant-bit-first binary representation of a natural number (`0 ↦ []`). -/
 def natToBits : Nat → List Bool
   | 0 => []
   | n + 1 => (decide ((n + 1) % 2 = 1)) :: natToBits ((n + 1) / 2)
 
+/-- Decodes a least-significant-bit-first bit list back to a natural number. -/
 def bitsToNat : List Bool → Nat
   | [] => 0
   | b :: bs => (if b then 1 else 0) + 2 * bitsToNat bs
@@ -99,6 +100,15 @@ instance instBitCodecBitVec (w : Nat) : BitCodec (BitVec w) where
 instance instBitCodecUInt8 : BitCodec UInt8 where
   encode b := BitCodec.encode b.toBitVec
   decode bs := (BitCodec.decode (α := BitVec 8) bs).map fun (v, rest) => (UInt8.ofBitVec v, rest)
+
+/-- Transport of a codec on `α` along `f : β → α`, decoding with `g : α → β`. -/
+@[reducible] def BitCodec.via {α β : Type} [BitCodec α] (f : β → α) (g : α → β) : BitCodec β where
+  encode x := BitCodec.encode (f x)
+  decode bs := (BitCodec.decode (α := α) bs).map fun (a, rest) => (g a, rest)
+
+/-- Canonical `BitCodec` on `UInt32` as its `BitVec 32` (32 bits). -/
+instance instBitCodecUInt32 : BitCodec UInt32 :=
+  BitCodec.via UInt32.toBitVec UInt32.ofBitVec
 
 instance instBitCodecOption {α : Type} [BitCodec α] : BitCodec (Option α) where
   encode | none => [false] | some x => true :: BitCodec.encode x

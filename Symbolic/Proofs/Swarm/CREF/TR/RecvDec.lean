@@ -54,6 +54,8 @@ set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF.TR.RecvDec
 
+open DY.TraceEntryHas (proj)
+
 cref_open
 
 open DY.Libsignal.TripleRatchet (SessionInfo RecvChain findRecvChain setRecvChain recvChainFor
@@ -75,14 +77,12 @@ abbrev PQEntry := DY.ProtocolEvent.ExecEntryT PQXDHEvent
 private theorem append_length {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     (tr.append e).length = tr.length + 1 := by
   simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-theorem run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    ((x >>= f).run tr).1 =
+theorem run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) : ((x >>= f).run tr).1 =
       match (x.run tr).1 with | some a => ((f a).run (x.run tr).2.val).1 | none => none := by
   rw [Traceful.run_bind]; rcases x.run tr with ⟨_ | a, tr1⟩
   · rfl
   · rcases (f a).run tr1.val with ⟨_, _⟩; rfl
-theorem run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    ((x >>= f).run tr).2.val =
+theorem run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) : ((x >>= f).run tr).2.val =
       match (x.run tr).1 with | some a => ((f a).run (x.run tr).2.val).2.val | none => (x.run tr).2.val := by
   rw [Traceful.run_bind]; rcases x.run tr with ⟨_ | a, tr1⟩
   · rfl
@@ -109,8 +109,7 @@ theorem run_bind_pure_val {α : Type} (m : Traceful α) (tr : ExecTrace) :
 private theorem attackerSend_next_eq (tr : ExecTrace) (t : DY.Bytes) :
     (Move.attackerSend t).next tr = tr.append (⟨t⟩ : Network.ExecEntryT) := by
   unfold Move.next Move.act
-  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
 theorem getLocalState_snd (me : Participant) (stH : Nat) (tr : ExecTrace) :
     ((PersistentLocalState.getLocalState me stH : Traceful TRState).run tr).2.val = tr := by
   simp only [DY.PersistentLocalState.getLocalState_eq_1,
@@ -145,9 +144,8 @@ theorem trace_append_at_length {Entry E1 : Type} [DY.TraceEntryHas E1 Entry]
     (tr.append e).at tr.length h = DY.TraceEntryHas.inj e := by
   simp only [DY.Trace.append_eq_1] at h ⊢
   exact trace_snoc_at_length tr (DY.TraceEntryHas.inj e) h
-theorem at?_append_non_entry {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
-    (tr : ExecTrace) (e : E1)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = none)
+theorem at?_append_non_entry {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2] (tr : ExecTrace) (e : E1)
+    (hnone : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = none)
     (i : Nat) : ((tr.append e).at? i : Option E2) = (tr.at? i : Option E2) := by
   by_cases hlt : i < tr.length
   · exact at?_append_of_lt tr e hlt
@@ -156,11 +154,9 @@ theorem at?_append_non_entry {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTy
       have h1 : tr.length < (tr.append e).length := by simp only [append_length]; omega
       have h2 : ¬ tr.length < tr.length := Nat.lt_irrefl _
       simp only [Trace.at?, h1, h2, ↓reduceDIte, trace_append_at_length, hnone]
-    · rw [at?_eq_none_of_le (tr.append e) (by simp only [append_length]; omega),
-          at?_eq_none_of_le tr (by omega)]
-theorem isCurrentSnapshot_append_non_st {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option StEntry) = none)
+    · rw [at?_eq_none_of_le (tr.append e) (by simp only [append_length]; omega), at?_eq_none_of_le tr (by omega)]
+theorem isCurrentSnapshot_append_non_st {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
+    (hnone : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option StEntry) = none)
     (stateIdx : Nat) : isCurrentSnapshot (tr.append e) stateIdx = isCurrentSnapshot tr stateIdx := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]; rw [at?_append_non_entry tr e hnone]
   rcases h : (tr.at? stateIdx : Option StEntry) with _ | s
@@ -173,8 +169,7 @@ theorem isCurrentSnapshot_append_non_st {E : Type} [ExecTraceTypes.Has E]
     have hsum : (stateIdx + 1) + 1 * (tr.length - (stateIdx + 1)) = tr.length := by omega
     have hlast : (tr.at? tr.length : Option StEntry) = none := at?_eq_none_of_le tr (Nat.le_refl _)
     rw [hlen, List.range'_concat, hsum]
-    simp only [List.all_append, List.all_cons, List.all_nil,
-      at?_append_non_entry tr e hnone, hlast, Bool.and_true]
+    simp only [List.all_append, List.all_cons, List.all_nil, at?_append_non_entry tr e hnone, hlast, Bool.and_true]
 theorem getMessageSentAt_attackerSend (tr : ExecTrace) (t : DY.Bytes) :
     ((Move.attackerSend t).next tr).getMessageSentAt tr.length = some t := by
   rw [attackerSend_next_eq, ← Trace.MessageSentAt_eq_getMessageSentAt,
@@ -216,7 +211,7 @@ theorem modelRun_attackerSend {r₀ : ProtocolSetup} {ms₁ : List Move} {msg : 
     exact (Traceful.PreservesReachability_base Network.reachability reachability msg (runTraceMoves r₀ ms₁) hreach hknows).1
 theorem getEventAt_append_non_entry (EventT : Type) [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT EventT)]
     {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
+    (hnone : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
       Option (ProtocolEvent.ExecEntryT EventT)) = none) (i : Nat) :
     (tr.append e).getEventAt EventT i = tr.getEventAt EventT i := by
   simp only [DY.Trace.getEventAt_eq_1, at?_append_non_entry (E2 := ProtocolEvent.ExecEntryT EventT) tr e hnone i]
@@ -241,8 +236,7 @@ theorem matchedPrefix_attackerSend {interpretation : ExternInterpretation} {r₀
     (hm : msg.AttackerKnows (runTraceMoves r₀ ms₁)) :
     MatchedPrefix interpretation r₀ S who g (ms₁ ++ [.attackerSend msg]) τ := by
   have hstep := matchedPrefix_snoc_env (evs := []) hmp (modelRun_attackerSend hmp.2.1 hm) rfl rfl
-    (fun _ h => nomatch h)
-    (fun v hv => by rw [vis_attackerSend rfl, exposures_attackerSend] at hv; cases hv)
+    (fun _ h => nomatch h) (fun v hv => by rw [vis_attackerSend rfl, exposures_attackerSend] at hv; cases hv)
     (by rw [vis_attackerSend rfl, exposures_attackerSend]; exact List.Forall₂.nil)
   rwa [List.append_nil] at hstep
 theorem modelRun_snoc_decrypt {r₀ : ProtocolSetup} {ms₁ : List Move}
@@ -290,19 +284,16 @@ private theorem logEvent_tr_run (ev : TREvent) (tr : ExecTrace) :
 private theorem sendMessage_run (msg : DY.Bytes) (tr : ExecTrace) :
     ((DY.Network.sendMessage msg).run tr).1 = some tr.length ∧
       ((DY.Network.sendMessage msg).run tr).2.val = tr.append (⟨msg⟩ : Network.ExecEntryT) := by
-  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_mk, and_self]
+  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk, and_self]
 private theorem logMessageKeyAndStore_run_snd (me : Participant) (s : SessionInfo)
     (dir : DY.Libsignal.TripleRatchet.KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32)
     (rIdx parentStateIdx : Nat) (st : TRState) (tr : ExecTrace) :
     ((logMessageKeyAndStore me s dir seed pqSalt n rIdx parentStateIdx st).run tr).2.val =
       (tr.append (⟨TREvent.MessageKey s dir seed pqSalt n rIdx parentStateIdx⟩ : ProtocolEvent.ExecEntryT TREvent)).append (⟨⟨me, st⟩⟩ : StEntry) := by
   unfold logMessageKeyAndStore
-  obtain ⟨hl1, hl2⟩ := logEvent_tr_run
-    (TREvent.MessageKey s dir seed pqSalt n rIdx parentStateIdx) tr
+  obtain ⟨hl1, hl2⟩ := logEvent_tr_run (TREvent.MessageKey s dir seed pqSalt n rIdx parentStateIdx) tr
   rw [run_bind_snd, hl1, hl2]; dsimp only
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, Traceful.run_mk]
 @[expose] def logSkippedKeysTr (s : SessionInfo) (pk : DY.Bytes) (rIdx sourceStateIdx : Nat) :
     DY.Bytes → UInt32 → Nat → ExecTrace → ExecTrace
@@ -337,8 +328,7 @@ theorem logSkippedKeysTr_le (s : SessionInfo) (pk : DY.Bytes) (rIdx sourceStateI
     exact Trace.le_trans _ _ _ (Trace.append_le tr _) (ih (kdfCk ck).1 (n + 1) _)
 theorem at?_stEntry_logSkippedKeysTr (s : SessionInfo) (pk : DY.Bytes) (rIdx sourceStateIdx : Nat)
     (ck : DY.Bytes) (n : UInt32) (k : Nat) (tr : ExecTrace) (i : Nat) :
-    ((logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).at? i : Option StEntry) =
-      (tr.at? i : Option StEntry) := by
+    ((logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).at? i : Option StEntry) = (tr.at? i : Option StEntry) := by
   induction k generalizing ck n tr with
   | zero => rfl
   | succ k ih => unfold logSkippedKeysTr; rw [ih, at?_append_non_entry _ _ rfl]
@@ -351,15 +341,13 @@ theorem at?_random_logSkippedKeysTr (s : SessionInfo) (pk : DY.Bytes) (rIdx sour
   | succ k ih => unfold logSkippedKeysTr; rw [ih, at?_append_non_entry _ _ rfl]
 theorem at?_pqEntry_logSkippedKeysTr (s : SessionInfo) (pk : DY.Bytes) (rIdx sourceStateIdx : Nat)
     (ck : DY.Bytes) (n : UInt32) (k : Nat) (tr : ExecTrace) (i : Nat) :
-    ((logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).at? i : Option PQEntry) =
-      (tr.at? i : Option PQEntry) := by
+    ((logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).at? i : Option PQEntry) = (tr.at? i : Option PQEntry) := by
   induction k generalizing ck n tr with
   | zero => rfl
   | succ k ih => unfold logSkippedKeysTr; rw [ih, at?_append_non_entry _ _ rfl]
 theorem at?_trEntry_logSkippedKeysTr_lt (s : SessionInfo) (pk : DY.Bytes) (rIdx sourceStateIdx : Nat)
     (ck : DY.Bytes) (n : UInt32) (k : Nat) (tr : ExecTrace) {i : Nat} (hi : i < tr.length) :
-    ((logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).at? i : Option TREntry) =
-      (tr.at? i : Option TREntry) := by
+    ((logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).at? i : Option TREntry) = (tr.at? i : Option TREntry) := by
   have hle := logSkippedKeysTr_le s pk rIdx sourceStateIdx ck n k tr
   have hi' : i < (logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).length :=
     Nat.lt_of_lt_of_le hi (Trace.length_le _ _ hle)
@@ -394,32 +382,27 @@ theorem at?_trEntry_logSkippedKeysTr_add (s : SessionInfo) (pk : DY.Bytes) (rIdx
 theorem at?_trEntry_logSkippedKeysTr_exists (s : SessionInfo) (pk : DY.Bytes) (rIdx sourceStateIdx : Nat)
     (ck : DY.Bytes) (n : UInt32) (k : Nat) (tr : ExecTrace) {i : Nat}
     (hlo : tr.length ≤ i) (hhi : i < tr.length + k) :
-    ∃ n' seed',
-      ((logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).at? i : Option TREntry) =
+    ∃ n' seed', ((logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).at? i : Option TREntry) =
         some ⟨TREvent.SkippedKeyStored s pk n' seed' rIdx sourceStateIdx⟩ := by
   have hj : i - tr.length < k := by omega
   have hi_eq : i = tr.length + (i - tr.length) := by omega
   rw [hi_eq]; exact ⟨_, _, at?_trEntry_logSkippedKeysTr_add s pk rIdx sourceStateIdx ck n k tr hj⟩
 theorem receiveMessage_run {idx : Nat} {tr : ExecTrace} {t : DY.Bytes}
     (hat : (tr.at? idx : Option Network.ExecEntryT) = some ⟨t⟩) :
-    ((DY.Network.receiveMessage idx).run tr).1 = some t ∧
-      ((DY.Network.receiveMessage idx).run tr).2.val = tr := by
+    ((DY.Network.receiveMessage idx).run tr).1 = some t ∧ ((DY.Network.receiveMessage idx).run tr).2.val = tr := by
   simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1]
   simp only [Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, hat, and_self]
 theorem receiveSignalMsg_run {msgIdx : Nat} {tr : ExecTrace} {t : DY.Bytes} {msg : TRSignalMsg}
-    (hmsg : tr.getMessageSentAt msgIdx = some t)
-    (hparse : parseTrSignalMsg t = some msg)
+    (hmsg : tr.getMessageSentAt msgIdx = some t) (hparse : parseTrSignalMsg t = some msg)
     (hver : msg.version = messageVersion) :
-    ((receiveSignalMsg msgIdx).run tr).1 = some msg ∧
-      ((receiveSignalMsg msgIdx).run tr).2.val = tr := by
+    ((receiveSignalMsg msgIdx).run tr).1 = some msg ∧ ((receiveSignalMsg msgIdx).run tr).2.val = tr := by
   have hms := (Trace.MessageSentAt_eq_getMessageSentAt t msgIdx tr).mpr hmsg
   rw [DY.Trace.MessageSentAt_eq_1] at hms
   obtain ⟨hrm1, hrm2⟩ := receiveMessage_run hms
   unfold receiveSignalMsg; rw [run_bind_fst, run_bind_snd, hrm1, hrm2]; dsimp only
   rw [hparse]; dsimp only
   simp only [_root_.guard, hver, ↓reduceIte, Traceful.run_bind, Traceful.run_pure, and_self]
-theorem verifyMacAndDecrypt_run {st : TRState} {msg : TRSignalMsg} {pqSalt seed ptTerm : DY.Bytes}
-    (tr : ExecTrace)
+theorem verifyMacAndDecrypt_run {st : TRState} {msg : TRSignalMsg} {pqSalt seed ptTerm : DY.Bytes} (tr : ExecTrace)
     (hmac_eq : msg.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg.wire)
     (hdec : DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv
       msg.ciphertext = some ptTerm) :
@@ -434,34 +417,28 @@ theorem verifyMacAndDecrypt_run {st : TRState} {msg : TRSignalMsg} {pqSalt seed 
   let tr2 := ((tr.append (⟨key⟩ : Network.ExecEntryT)).append
     (⟨TREvent.SkippedKeyUsed (st.sessionInfo me) skIdx⟩ : TREntry)).append
     (⟨TREvent.Received me st.peer pk n ptTerm⟩ : TREntry)
-  (tr2.append
-    (⟨TREvent.MessageKey (st.sessionInfo me) .receiver seed pqSalt n rIdx stateIdx⟩ : TREntry)).append
+  (tr2.append (⟨TREvent.MessageKey (st.sessionInfo me) .receiver seed pqSalt n rIdx stateIdx⟩ : TREntry)).append
     (⟨⟨me, { st with spqr := spqr' }⟩⟩ : StEntry)
 theorem decSkippedTr_length (tr : ExecTrace) (me : Participant) (stateIdx skIdx rIdx srcIdx : Nat)
     (st : TRState) (pk seed key pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) :
-    (decSkippedTr tr me stateIdx skIdx rIdx srcIdx st pk seed key pqSalt ptTerm spqr' n).length =
-      tr.length + 5 := by
+    (decSkippedTr tr me stateIdx skIdx rIdx srcIdx st pk seed key pqSalt ptTerm spqr' n).length = tr.length + 5 := by
   unfold decSkippedTr; dsimp only; simp only [append_length]
 theorem decryptSkipped_next_eq {me : Participant} {stateIdx msgIdx skIdx pqIdx rIdx srcIdx : Nat}
     {spqrMsgIdx : UInt32} {wrapped : Bool} {tr : ExecTrace} {st : TRState}
     {t seed key pqSalt ptTerm spqr' : DY.Bytes} {msg : TRSignalMsg}
     (hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 = some st)
-    (hmsg : tr.getMessageSentAt msgIdx = some t)
-    (hparse : parseTrSignalMsg t = some msg)
-    (hver : msg.version = messageVersion)
-    (hsk : (tr.at? skIdx : Option TREntry) =
+    (hmsg : tr.getMessageSentAt msgIdx = some t) (hparse : parseTrSignalMsg t = some msg)
+    (hver : msg.version = messageVersion) (hsk : (tr.at? skIdx : Option TREntry) =
       some ⟨TREvent.SkippedKeyStored (st.sessionInfo me) msg.ratchetKey msg.counter seed rIdx srcIdx⟩)
     (hunused : skippedKeyUsedB tr skIdx = false)
     (hspqr : Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx = some (spqr', key))
-    (hpqSalt : ((tr.append (⟨key⟩ : Network.ExecEntryT)).at? pqIdx : Option Network.ExecEntryT) =
-      some ⟨pqSalt⟩)
+    (hpqSalt : ((tr.append (⟨key⟩ : Network.ExecEntryT)).at? pqIdx : Option Network.ExecEntryT) = some ⟨pqSalt⟩)
     (hmac_eq : msg.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg.wire)
     (hdec : DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv
       msg.ciphertext = some ptTerm)
     (hfind : (findRecvChain st.toDRState.recv msg.ratchetKey).isSome = true) :
     (Move.decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped).next tr =
-      decSkippedTr tr me stateIdx skIdx rIdx srcIdx st msg.ratchetKey seed key pqSalt ptTerm
-        spqr' msg.counter := by
+      decSkippedTr tr me stateIdx skIdx rIdx srcIdx st msg.ratchetKey seed key pqSalt ptTerm spqr' msg.counter := by
   obtain ⟨hrcv1, hrcv2⟩ := receiveSignalMsg_run hmsg hparse hver
   have hge1 : ((DY.getEntry skIdx : Traceful (ProtocolEvent.ExecEntryT TREvent)).run tr).1 =
       some ⟨TREvent.SkippedKeyStored (st.sessionInfo me) msg.ratchetKey msg.counter seed rIdx srcIdx⟩ := by
@@ -488,8 +465,7 @@ theorem decryptSkipped_next_eq {me : Participant} {stateIdx msgIdx skIdx pqIdx r
   rw [run_bind_snd, hv1, hv2]; dsimp only; rw [run_bind_snd, hu1, hu2]; dsimp only
   rw [run_bind_snd, hr1, hr2]; dsimp only
   exact logMessageKeyAndStore_run_snd ..
-theorem at?_random_decSkippedTr (tr : ExecTrace) (me : Participant)
-    (stateIdx skIdx rIdx srcIdx : Nat) (st : TRState)
+theorem at?_random_decSkippedTr (tr : ExecTrace) (me : Participant) (stateIdx skIdx rIdx srcIdx : Nat) (st : TRState)
     (pk seed key pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) (i : Nat) :
     ((decSkippedTr tr me stateIdx skIdx rIdx srcIdx st pk seed key pqSalt ptTerm spqr' n).at? i :
       Option DY.Random.ExecEntryT) = (tr.at? i : Option DY.Random.ExecEntryT) := by
@@ -502,14 +478,12 @@ theorem newRandoms_eq_nil_of_at?_eq (tr tr' : ExecTrace)
   unfold newRandoms; refine List.filterMap_eq_nil_iff.mpr fun i hi => ?_
   have ⟨hlo, _⟩ := mem_newIndices.mp hi
   rw [h i hlo, at?_eq_none_of_le tr hlo]; rfl
-theorem newRandoms_decSkippedTr (tr : ExecTrace) (me : Participant)
-    (stateIdx skIdx rIdx srcIdx : Nat) (st : TRState)
+theorem newRandoms_decSkippedTr (tr : ExecTrace) (me : Participant) (stateIdx skIdx rIdx srcIdx : Nat) (st : TRState)
     (pk seed key pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) :
     newRandoms tr (decSkippedTr tr me stateIdx skIdx rIdx srcIdx st pk seed key pqSalt ptTerm spqr' n) = [] :=
   newRandoms_eq_nil_of_at?_eq tr _ fun _ _ => at?_random_decSkippedTr ..
 theorem receivedPlaintext_decSkippedTr (tr : ExecTrace) (me : Participant)
-    (stateIdx skIdx rIdx srcIdx : Nat) (st : TRState)
-    (pk seed key pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) :
+    (stateIdx skIdx rIdx srcIdx : Nat) (st : TRState) (pk seed key pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) :
     receivedPlaintext tr (decSkippedTr tr me stateIdx skIdx rIdx srcIdx st pk seed key pqSalt ptTerm spqr' n) =
       some ptTerm := by
   unfold decSkippedTr; dsimp only
@@ -531,8 +505,7 @@ theorem receivedPlaintext_decSkippedTr (tr : ExecTrace) (me : Participant)
         receivedPlaintext_append_of_proj (Nat.le_refl _) _ rfl, receivedPlaintext_self]
     simp only [receivedAt, DY.Trace.getEventAt_eq_1, at?_append_self', Option.none_or]
   dsimp only [tr3, tr2, tr1] at h1 h2; simp only [h1, h2, Option.none_or]
-theorem exposures_decSkippedTr (tr : ExecTrace) (me : Participant)
-    (stateIdx skIdx rIdx srcIdx : Nat) (st : TRState)
+theorem exposures_decSkippedTr (tr : ExecTrace) (me : Participant) (stateIdx skIdx rIdx srcIdx : Nat) (st : TRState)
     (pk seed key pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) :
     exposures tr (decSkippedTr tr me stateIdx skIdx rIdx srcIdx st pk seed key pqSalt ptTerm spqr' n) = [] := by
   let tr' := decSkippedTr tr me stateIdx skIdx rIdx srcIdx st pk seed key pqSalt ptTerm spqr' n
@@ -584,8 +557,7 @@ theorem visOf_decryptSkipped {me : Participant} {stateIdx msgIdx skIdx pqIdx rId
     {t seed key pqSalt ptTerm spqr' : DY.Bytes} {msg : TRSignalMsg}
     (hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 = some st)
     (hmsg : tr.getMessageSentAt msgIdx = some t) (hparse : parseTrSignalMsg t = some msg)
-    (hver : msg.version = messageVersion)
-    (hsk : (tr.at? skIdx : Option TREntry) =
+    (hver : msg.version = messageVersion) (hsk : (tr.at? skIdx : Option TREntry) =
       some ⟨TREvent.SkippedKeyStored (st.sessionInfo me) msg.ratchetKey msg.counter seed rIdx srcIdx⟩)
     (hunused : skippedKeyUsedB tr skIdx = false)
     (hspqr : Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx = some (spqr', key))
@@ -600,13 +572,11 @@ theorem visOf_decryptSkipped {me : Participant} {stateIdx msgIdx skIdx pqIdx rId
       receivedPlaintext_decSkippedTr, exposures_decSkippedTr]; rfl
 /-- Shared tail trace of `TripleRatchet.messageDecrypt` after `tr_pre`. -/
 @[expose] def decTailTr (tr_pre : ExecTrace) (me : Participant) (stateIdx : Nat)
-    (st1 : TRState) (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes)
-    (n : UInt32) : ExecTrace :=
+    (st1 : TRState) (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) : ExecTrace :=
   let tr_sk := logSkippedKeysTr (st1.sessionInfo me) pk c.rIdx stateIdx c.chainKey c.index
     (n.toNat - c.index.toNat) tr_pre
   let tr_rcv := tr_sk.append (⟨TREvent.Received me st1.peer pk n ptTerm⟩ : TREntry)
-  (tr_rcv.append
-    (⟨TREvent.MessageKey (st1.sessionInfo me) .receiver seed pqSalt n c.rIdx stateIdx⟩ : TREntry)).append
+  (tr_rcv.append (⟨TREvent.MessageKey (st1.sessionInfo me) .receiver seed pqSalt n c.rIdx stateIdx⟩ : TREntry)).append
     (⟨⟨me, { st1 with recv := setRecvChain st1.recv c', spqr := spqr' }⟩⟩ : StEntry)
 theorem decTailTr_length (tr_pre : ExecTrace) (me : Participant) (stateIdx : Nat)
     (st1 : TRState) (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) :
@@ -614,16 +584,14 @@ theorem decTailTr_length (tr_pre : ExecTrace) (me : Participant) (stateIdx : Nat
       tr_pre.length + (n.toNat - c.index.toNat) + 3 := by
   unfold decTailTr; dsimp only; simp only [append_length, logSkippedKeysTr_length]
 theorem at?_random_decTailTr (tr_pre : ExecTrace) (me : Participant) (stateIdx : Nat)
-    (st1 : TRState) (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes)
-    (n : UInt32) (i : Nat) :
+    (st1 : TRState) (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) (i : Nat) :
     ((decTailTr tr_pre me stateIdx st1 c c' pk seed pqSalt ptTerm spqr' n).at? i :
       Option DY.Random.ExecEntryT) = (tr_pre.at? i : Option DY.Random.ExecEntryT) := by
   unfold decTailTr; dsimp only
   rw [at?_append_non_entry _ _ rfl, at?_append_non_entry _ _ rfl,
       at?_append_non_entry _ _ rfl, at?_random_logSkippedKeysTr]
 theorem at?_pqEntry_decTailTr (tr_pre : ExecTrace) (me : Participant) (stateIdx : Nat)
-    (st1 : TRState) (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes)
-    (n : UInt32) (i : Nat) :
+    (st1 : TRState) (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) (i : Nat) :
     ((decTailTr tr_pre me stateIdx st1 c c' pk seed pqSalt ptTerm spqr' n).at? i :
       Option PQEntry) = (tr_pre.at? i : Option PQEntry) := by
   unfold decTailTr; dsimp only
@@ -640,32 +608,27 @@ theorem at?_trEntry_decTailTr_lt (tr_pre : ExecTrace) (me : Participant) (stateI
       at?_append_of_lt _ _ (by simp only [logSkippedKeysTr_length]; omega),
       at?_trEntry_logSkippedKeysTr_lt _ _ _ _ _ _ _ _ hi]
 theorem receivedPlaintext_logSkippedKeysTr {tr0 tr : ExecTrace} (hle : tr0.length ≤ tr.length)
-    (s : SessionInfo) (pk : DY.Bytes) (rIdx sourceStateIdx : Nat)
-    (ck : DY.Bytes) (n : UInt32) (k : Nat) :
-    receivedPlaintext tr0 (logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr) =
-      receivedPlaintext tr0 tr := by
+    (s : SessionInfo) (pk : DY.Bytes) (rIdx sourceStateIdx : Nat) (ck : DY.Bytes) (n : UInt32) (k : Nat) :
+    receivedPlaintext tr0 (logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr) = receivedPlaintext tr0 tr := by
   induction k generalizing ck n tr with
   | zero => rfl
   | succ k ih =>
     unfold logSkippedKeysTr
     rw [ih (by simp only [append_length]; omega), receivedPlaintext_append hle]
-    have hnone : receivedAt
-        (tr.append (⟨TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx sourceStateIdx⟩ : TREntry))
+    have hnone : receivedAt (tr.append (⟨TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx sourceStateIdx⟩ : TREntry))
         tr.length = none := by simp [receivedAt, DY.Trace.getEventAt_eq_1, at?_append_self']
     rw [hnone, Option.or_none]
 theorem receivedPlaintext_decTailTr {tr0 tr_pre : ExecTrace} (hle : tr0.length ≤ tr_pre.length)
     (hpre : receivedPlaintext tr0 tr_pre = none)
     (me : Participant) (stateIdx : Nat) (st1 : TRState) (c c' : RecvChain)
     (pk seed pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) :
-    receivedPlaintext tr0 (decTailTr tr_pre me stateIdx st1 c c' pk seed pqSalt ptTerm spqr' n) =
-      some ptTerm := by
+    receivedPlaintext tr0 (decTailTr tr_pre me stateIdx st1 c c' pk seed pqSalt ptTerm spqr' n) = some ptTerm := by
   unfold decTailTr; dsimp only
   let tr_sk := logSkippedKeysTr (st1.sessionInfo me) pk c.rIdx stateIdx c.chainKey c.index
     (n.toNat - c.index.toNat) tr_pre
   rw [receivedPlaintext_append_of_proj (by simp only [append_length, logSkippedKeysTr_length]; omega) _ rfl]
   rw [receivedPlaintext_append (by simp only [append_length, logSkippedKeysTr_length]; omega)]
-  have hmk : receivedAt
-      ((tr_sk.append (⟨TREvent.Received me st1.peer pk n ptTerm⟩ : TREntry)).append
+  have hmk : receivedAt ((tr_sk.append (⟨TREvent.Received me st1.peer pk n ptTerm⟩ : TREntry)).append
         (⟨TREvent.MessageKey (st1.sessionInfo me) .receiver seed pqSalt n c.rIdx stateIdx⟩ : TREntry))
       (tr_sk.append (⟨TREvent.Received me st1.peer pk n ptTerm⟩ : TREntry)).length = none := by
     simp only [receivedAt, DY.Trace.getEventAt_eq_1, at?_append_self']
@@ -700,8 +663,7 @@ theorem trExposureAt_decTailTr_ge (tr_pre : ExecTrace) (me : Participant) (state
           (⟨⟨me, { st1 with recv := setRecvChain st1.recv c', spqr := spqr' }⟩⟩ : StEntry)).getEventAt TREvent (tr_pre.length + k) =
           some (TREvent.Received me st1.peer pk n ptTerm) := by
         simp only [DY.Trace.getEventAt_eq_1]
-        rw [at?_append_non_entry _ _ rfl,
-            at?_append_of_lt _ _ (by simp only [append_length]; omega),
+        rw [at?_append_non_entry _ _ rfl, at?_append_of_lt _ _ (by simp only [append_length]; omega),
             ← hlen_sk, Trace.at?_append]
       rw [hev]
     · by_cases h3 : j = tr_pre.length + k + 1
@@ -733,8 +695,7 @@ theorem ensureReceiverChain_run_noRatchet {st : TRState} {pk : DY.Bytes} {c : Re
   let recv := (st.recv ++ [c]).drop ((st.recv.length + 1) - maxReceiverChains)
   let pn := if st.ns = 0 then 0 else st.ns - 1
   ({ st with rk := rk2, dhs, cks, ns := 0, pn, rIdx := st.rIdx + 2, recv }, c)
-theorem dhRatchetStep_run {st : TRState} {pk : DY.Bytes}
-    (tr : ExecTrace) (hlow : x25519LowOrder pk = false) :
+theorem dhRatchetStep_run {st : TRState} {pk : DY.Bytes} (tr : ExecTrace) (hlow : x25519LowOrder pk = false) :
     ((dhRatchetStep st pk).run tr).1 = some (trDhRatchetState st pk tr.length) ∧
       ((dhRatchetStep st pk).run tr).2.val = tr.append (⟨32⟩ : DY.Random.ExecEntryT) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]; unfold trDhRatchetState
@@ -749,8 +710,7 @@ theorem dhRatchetStep_run {st : TRState} {pk : DY.Bytes}
       Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]; exact ⟨rfl, trivial⟩
   rw [run_bind_fst, run_bind_snd, hr.1, hr.2]; dsimp only; rw [Traceful.run_pure]; exact ⟨rfl, rfl⟩
 theorem ensureReceiverChain_run_ratchet {st : TRState} {pk : DY.Bytes}
-    (tr : ExecTrace) (hfind : findRecvChain st.recv pk = none)
-    (hlow : x25519LowOrder pk = false) :
+    (tr : ExecTrace) (hfind : findRecvChain st.recv pk = none) (hlow : x25519LowOrder pk = false) :
     ((ensureReceiverChain st pk).run tr).1 =
       some ((trDhRatchetState st pk tr.length).1, (trDhRatchetState st pk tr.length).2, true) ∧
       ((ensureReceiverChain st pk).run tr).2.val = tr.append (⟨32⟩ : DY.Random.ExecEntryT) := by
@@ -766,8 +726,7 @@ theorem decrypt_next_noRatchet_eq {me : Participant} {stateIdx msgIdx pqIdx : Na
     (hver : msg.version = messageVersion) (hfind : findRecvChain st.recv msg.ratchetKey = some c)
     (hcons : consumeMessageKey c msg.counter = some (seed, c'))
     (hspqr : Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx = some (spqr', key))
-    (hpqSalt : ((tr.append (⟨key⟩ : Network.ExecEntryT)).at? pqIdx : Option Network.ExecEntryT) =
-      some ⟨pqSalt⟩)
+    (hpqSalt : ((tr.append (⟨key⟩ : Network.ExecEntryT)).at? pqIdx : Option Network.ExecEntryT) = some ⟨pqSalt⟩)
     (hmac_eq : msg.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg.wire)
     (hdec : DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv
       msg.ciphertext = some ptTerm) :
@@ -825,23 +784,19 @@ theorem visOf_decrypt_noRatchet {me : Participant} {stateIdx msgIdx pqIdx : Nat}
     (hver : msg.version = messageVersion) (hfind : findRecvChain st.recv msg.ratchetKey = some c)
     (hcons : consumeMessageKey c msg.counter = some (seed, c'))
     (hspqr : Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx = some (spqr', key))
-    (hpqSalt : ((tr.append (⟨key⟩ : Network.ExecEntryT)).at? pqIdx : Option Network.ExecEntryT) =
-      some ⟨pqSalt⟩)
+    (hpqSalt : ((tr.append (⟨key⟩ : Network.ExecEntryT)).at? pqIdx : Option Network.ExecEntryT) = some ⟨pqSalt⟩)
     (hmac_eq : msg.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg.wire)
     (hdec : DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv
       msg.ciphertext = some ptTerm) :
-    (Move.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx false).vis tr =
-      [trEntry .recv t, trEntry .accept ptTerm] := by
+    (Move.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx false).vis tr = [trEntry .recv t, trEntry .accept ptTerm] := by
   have hnext := decrypt_next_noRatchet_eq (wrapped := false) hst hmsg hparse hver hfind hcons hspqr hpqSalt hmac_eq hdec
   have hpre : receivedPlaintext tr (tr.append (⟨key⟩ : Network.ExecEntryT)) = none := by
     rw [receivedPlaintext_append_of_proj (Nat.le_refl _) _ rfl, receivedPlaintext_self]
   rw [vis_decrypt_false hnext, hmsg, newRandoms_decNoRatchet,
       receivedPlaintext_decTailTr (by simp only [append_length]; omega) hpre, exposures_decNoRatchet]; rfl
 /-- Prefix trace of `TripleRatchet.messageDecrypt` in the DH-ratchet case. -/
-@[expose] def decRatchetPreTr (tr : ExecTrace) (me : Participant) (st1 : TRState)
-    (pk key : DY.Bytes) : ExecTrace :=
-  (((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append
-    (⟨key⟩ : Network.ExecEntryT)).append
+@[expose] def decRatchetPreTr (tr : ExecTrace) (me : Participant) (st1 : TRState) (pk key : DY.Bytes) : ExecTrace :=
+  (((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨key⟩ : Network.ExecEntryT)).append
     (⟨TREvent.DHRatchet me st1.peer pk (DY.DiffieHellman.dhPk st1.dhs)⟩ : TREntry)).append
     (⟨TREvent.HonestDH (st1.sessionInfo me) st1.dhs (st1.rIdx - 2)⟩ : TREntry)
 theorem decRatchetPreTr_length (tr : ExecTrace) (me : Participant) (st1 : TRState)
@@ -854,8 +809,7 @@ theorem decrypt_next_ratchet_eq {me : Participant} {stateIdx msgIdx pqIdx : Nat}
     (hmsg : tr.getMessageSentAt msgIdx = some t) (hparse : parseTrSignalMsg t = some msg)
     (hver : msg.version = messageVersion) (hfind : findRecvChain st.recv msg.ratchetKey = none)
     (hlow : x25519LowOrder msg.ratchetKey = false)
-    (hcons : consumeMessageKey (trDhRatchetState st msg.ratchetKey tr.length).2 msg.counter =
-      some (seed, c'))
+    (hcons : consumeMessageKey (trDhRatchetState st msg.ratchetKey tr.length).2 msg.counter = some (seed, c'))
     (hspqr : Spqr.spqrRecv (trDhRatchetState st msg.ratchetKey tr.length).1.spqr
       msg.pqRatchet spqrMsgIdx = some (spqr', key))
     (hpqSalt : (((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append
@@ -923,24 +877,20 @@ theorem newRandoms_decRatchet (tr : ExecTrace) (me : Participant) (stateIdx : Na
   change [tr.length].filterMap
     (fun i => (tr'.at? i : Option DY.Random.ExecEntryT).map fun r => (randTerm i r.length, r.length)) = _
   simp only [List.filterMap_cons, List.filterMap_nil, h0, Option.map_some]
-theorem receivedPlaintext_decRatchetPreTr (tr : ExecTrace) (me : Participant)
-    (st1 : TRState) (pk key : DY.Bytes) :
+theorem receivedPlaintext_decRatchetPreTr (tr : ExecTrace) (me : Participant) (st1 : TRState) (pk key : DY.Bytes) :
     receivedPlaintext tr (decRatchetPreTr tr me st1 pk key) = none := by
   unfold decRatchetPreTr
   rw [receivedPlaintext_append (by simp only [append_length]; omega)]
-  have h3 : receivedAt
-      ((((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨key⟩ : Network.ExecEntryT)).append
+  have h3 : receivedAt ((((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨key⟩ : Network.ExecEntryT)).append
         (⟨TREvent.DHRatchet me st1.peer pk (DY.DiffieHellman.dhPk st1.dhs)⟩ : TREntry)).append
         (⟨TREvent.HonestDH (st1.sessionInfo me) st1.dhs (st1.rIdx - 2)⟩ : TREntry))
       (((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨key⟩ : Network.ExecEntryT)).append
         (⟨TREvent.DHRatchet me st1.peer pk (DY.DiffieHellman.dhPk st1.dhs)⟩ : TREntry)).length = none := by
     simp only [receivedAt, DY.Trace.getEventAt_eq_1, at?_append_self']
   rw [h3, Option.or_none, receivedPlaintext_append (by simp only [append_length]; omega)]
-  have h2 : receivedAt
-      (((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨key⟩ : Network.ExecEntryT)).append
+  have h2 : receivedAt (((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨key⟩ : Network.ExecEntryT)).append
         (⟨TREvent.DHRatchet me st1.peer pk (DY.DiffieHellman.dhPk st1.dhs)⟩ : TREntry))
-      ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append
-        (⟨key⟩ : Network.ExecEntryT)).length = none := by
+      ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨key⟩ : Network.ExecEntryT)).length = none := by
     simp only [receivedAt, DY.Trace.getEventAt_eq_1, at?_append_self']
   rw [h2, Option.or_none, receivedPlaintext_append_of_proj (by simp only [append_length]; omega) _ rfl,
       receivedPlaintext_append_of_proj (Nat.le_refl _) _ rfl, receivedPlaintext_self]
@@ -1020,16 +970,14 @@ theorem visOf_decrypt_ratchet {me : Participant} {stateIdx msgIdx pqIdx : Nat}
 private theorem matchedPrefix_step_whisper {interpretation : ExternInterpretation} {r₀ : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms₁ : List Move} {m : Move}
     {τ rest : List MachineEvent} {vrest : List VisEntry} {me : Participant}
-    {t : DY.Bytes} {body : HwBytes}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms₁ τ)
+    {t : DY.Bytes} {body : HwBytes} (hmp : MatchedPrefix interpretation r₀ S who g ms₁ τ)
     (hrun' : ModelRun r₀ (ms₁ ++ [m])) (hparty : m.party? = some me) (hpath : m.prekeyPath? = none)
     (hwho : who[callCount (runVis r₀ ms₁)]? = some me)
     (ht_rep : t ∈ recvRepresentations interpretation r₀ S g ms₁ body)
     (hvis : m.vis (runTraceMoves r₀ ms₁) = trEntry .recv t :: vrest)
     (hcs_rest : callStarts rest = []) (hnorecv : ∀ v ∈ vrest, v.kind ≠ .recv)
     (hfor_rest : List.Forall₂ (EventMatchesEntry interpretation r₀ S g) rest vrest) :
-    MatchedPrefix interpretation r₀ S who g (ms₁ ++ [m])
-      (τ ++ (.recv (wireWhisperTag :: body) :: rest)) := by
+    MatchedPrefix interpretation r₀ S who g (ms₁ ++ [m]) (τ ++ (.recv (wireWhisperTag :: body) :: rest)) := by
   have hrole := Stage1Wire.roleFaithful_snoc hmp.2.2.1
     (fun p hp => by rw [hparty, Option.some.injEq] at hp; subst hp; exact hwho)
   have hp1 := Stage1Wire.pathFaithful_snoc_of_prekeyPath_none hmp.2.2.2.1 hpath
@@ -1086,8 +1034,7 @@ theorem matchedPrefix_step_decryptSkipped {interpretation : ExternInterpretation
     (hwho : who[callCount (runVis r₀ ms₁)]? = some me)
     (ht_rep : t ∈ recvRepresentations interpretation r₀ S g ms₁ body)
     (hfind : (findRecvChain st.toDRState.recv msg.ratchetKey).isSome = true) :
-    MatchedPrefix interpretation r₀ S who g
-      (ms₁ ++ [.decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx false])
+    MatchedPrefix interpretation r₀ S who g (ms₁ ++ [.decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx false])
       (τ ++ [.recv (wireWhisperTag :: body), .accept outPt]) :=
   matchedPrefix_step_whisper hmp
     (modelRun_snoc_decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx false hmp.2.1 hcur)
@@ -1115,11 +1062,9 @@ theorem matchedPrefix_step_decrypt_noRatchet {interpretation : ExternInterpretat
     (_ht_gam : gamma interpretation S g t = body) (hpt_gam : gamma interpretation S g ptTerm = outPt)
     (hwho : who[callCount (runVis r₀ ms₁)]? = some me)
     (ht_rep : t ∈ recvRepresentations interpretation r₀ S g ms₁ body) :
-    MatchedPrefix interpretation r₀ S who g
-      (ms₁ ++ [.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx false])
+    MatchedPrefix interpretation r₀ S who g (ms₁ ++ [.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx false])
       (τ ++ [.recv (wireWhisperTag :: body), .accept outPt]) :=
-  matchedPrefix_step_whisper hmp
-    (modelRun_snoc_decrypt me stateIdx msgIdx pqIdx spqrMsgIdx false hmp.2.1 hcur)
+  matchedPrefix_step_whisper hmp (modelRun_snoc_decrypt me stateIdx msgIdx pqIdx spqrMsgIdx false hmp.2.1 hcur)
     rfl rfl hwho ht_rep (visOf_decrypt_noRatchet hst hmsg hparse hver hfind hcons hspqr hpqSalt hmac_eq hdec)
     rfl (by simp [trEntry]) (.cons ⟨rfl, by simp [trEntry, eventBytes, hpt_gam]⟩ .nil)
 theorem matchedPrefix_step_decrypt_ratchet {interpretation : ExternInterpretation} {r₀ : ProtocolSetup}
@@ -1133,8 +1078,7 @@ theorem matchedPrefix_step_decrypt_ratchet {interpretation : ExternInterpretatio
       (runTraceMoves r₀ ms₁)).1 = some st)
     (hmsg : (runTraceMoves r₀ ms₁).getMessageSentAt msgIdx = some t)
     (hparse : parseTrSignalMsg t = some msg) (hver : msg.version = messageVersion)
-    (hfind : findRecvChain st.recv msg.ratchetKey = none)
-    (hlow : x25519LowOrder msg.ratchetKey = false)
+    (hfind : findRecvChain st.recv msg.ratchetKey = none) (hlow : x25519LowOrder msg.ratchetKey = false)
     (hcons : consumeMessageKey (trDhRatchetState st msg.ratchetKey (runTraceMoves r₀ ms₁).length).2
       msg.counter = some (seed, c'))
     (hspqr : Spqr.spqrRecv (trDhRatchetState st msg.ratchetKey (runTraceMoves r₀ ms₁).length).1.spqr
@@ -1148,14 +1092,11 @@ theorem matchedPrefix_step_decrypt_ratchet {interpretation : ExternInterpretatio
       msg.ciphertext = some ptTerm)
     (_ht_gam : gamma interpretation S g t = body)
     (hrng_gam : gamma interpretation S g (randTerm (runTraceMoves r₀ ms₁).length 32) = rngBytes)
-    (hpt_gam : gamma interpretation S g ptTerm = outPt)
-    (hwho : who[callCount (runVis r₀ ms₁)]? = some me)
+    (hpt_gam : gamma interpretation S g ptTerm = outPt) (hwho : who[callCount (runVis r₀ ms₁)]? = some me)
     (ht_rep : t ∈ recvRepresentations interpretation r₀ S g ms₁ body) :
-    MatchedPrefix interpretation r₀ S who g
-      (ms₁ ++ [.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx false])
+    MatchedPrefix interpretation r₀ S who g (ms₁ ++ [.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx false])
       (τ ++ [.recv (wireWhisperTag :: body), .rng rngBytes, .accept outPt]) :=
-  matchedPrefix_step_whisper hmp
-    (modelRun_snoc_decrypt me stateIdx msgIdx pqIdx spqrMsgIdx false hmp.2.1 hcur)
+  matchedPrefix_step_whisper hmp (modelRun_snoc_decrypt me stateIdx msgIdx pqIdx spqrMsgIdx false hmp.2.1 hcur)
     rfl rfl hwho ht_rep (visOf_decrypt_ratchet hst hmsg hparse hver hfind hlow hcons hspqr hpqSalt hmac_eq hdec)
     rfl (by simp [trEntry])
     (.cons ⟨rfl, by simp [trEntry, eventBytes, hrng_gam]⟩ (.cons ⟨rfl, by simp [trEntry, eventBytes, hpt_gam]⟩ .nil))

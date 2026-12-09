@@ -17,7 +17,7 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject
 /-!
 # New-key inject with zero X25519 agreement
 
-Proves `closeByStateC_inject_encT_zero`, closing the inject step when a new ratchet key has zero
+Proves `closeByStateCK_inject_encT_zero`, closing the inject step when a new ratchet key has zero
 X25519 agreement so both sides reject.
 -/
 
@@ -67,7 +67,7 @@ private theorem ie0_expectedGhost_senderChain_someC (P : Params PQ PQC) (Inv : P
     exact ⟨epExp (s.mir.epoch Q), vS.chainKey, BitVec.ofNat 32 vS.lastIndex, rfl⟩
 
 /-- Closes `CloseByStateC` when an injected new ratchet key yields zero X25519 agreement. -/
-theorem closeByStateC_inject_encT_zero {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_inject_encT_zero (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -78,9 +78,8 @@ theorem closeByStateC_inject_encT_zero {α : Type} (P : Params PQ PQC) (Inv : �
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -103,11 +102,9 @@ theorem closeByStateC_inject_encT_zero {α : Type} (P : Params PQ PQC) (Inv : �
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   have hM := libX25519Rel_model hX
   have hon_img : ratchetKeyAdmissible P.codec decT encT w = true := by
@@ -134,8 +131,8 @@ theorem closeByStateC_inject_encT_zero {α : Type} (P : Params PQ PQC) (Inv : �
     rw [hinv.hsim.hst_R Q]
     exact expectedGhost_findIdx_none_of_ne P Dh encPt (encT (Dh.dh x₀ Dh.base))
       sC.base Q (s_fig8.st Q) (ec Q) hinv.hsim.hchainsB_none h.senderRatchetKey hsrk_ne_spk hfind
-  refine closeByStateC_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀
-    Q w cont s_R sC s_fig8 ec winBefore epExp hinv hguard ?_ ?_ ?_ ?_ ih
+  refine closeByStateCK_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀
+    Q w E s_R sC s_fig8 ec winBefore epExp hinv hguard ?_ ?_ ?_ ?_ ih
   · intro rc
     exact receive_eq_none_of_encT_zero P Dh encPt encT hX hz Q (s_R.st Q)
       hparty_R hver_R hloc_R hrem_R x_sc ck_prev idx_prev hsc_R

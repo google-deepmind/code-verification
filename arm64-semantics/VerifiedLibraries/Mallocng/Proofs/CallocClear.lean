@@ -19,7 +19,7 @@ covering both:
 1. The single-page fast path (`1 ≤ req ≤ 4095`, `0x38 → 0xc8 .. 0xdc`: epilogue + tail-call
    `memset(ptr, 0, req)`), and
 2. The multi-page `mal0_clear` loop (`4096 ≤ req`, `0x38 → 0x40 .. 0x94 → 0xc4 .. 0xdc`), which
-   materializes `ptsToUninit ptr req` via `Carbon.Reaches.materialize_uninit`, zeroes the trailing
+   materializes `ptsToUninit ptr req` via `AtomSep.Reaches.materialize_uninit`, zeroes the trailing
    partial page `[end - (end & 0xfff), end)`, scans backward across full 4096-byte pages skipping
    already-zero pages (`ldp x5, x3, [x19, #-0x10]; orr x3, x3, x5; cbnz x3, 0x50`), and tail-calls
    `memset(ptr, 0, rem)` on the leading `[ptr, firstPage)` prefix (`0 ≤ rem ≤ 4095`).
@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. `memset` Lifting & BitVec / Byte-Slice Helpers -/
 
@@ -64,8 +64,8 @@ theorem memset_spec_of_uninit_ok {onExit : ProcessOutcome → Prop}
 private theorem bs16_eq_leBytes64_pair {bs16 : List (BitVec 8)} (hlen : bs16.length = 16) :
     bs16 = Arm64.leBytes64 (Arm64.word64OfBytesLE bs16 0) ++
       Arm64.leBytes64 (Arm64.word64OfBytesLE bs16 8) := by
-  have h0 := Carbon.Pure.leBytes64_word64OfBytesLE (xs := bs16) (off := 0) (by omega)
-  have h8 := Carbon.Pure.leBytes64_word64OfBytesLE (xs := bs16) (off := 8) (by omega)
+  have h0 := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs16) (off := 0) (by omega)
+  have h8 := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs16) (off := 8) (by omega)
   have hdrop0 : bs16.drop 0 = bs16 := List.drop_zero
   have htake8 : (bs16.drop 8).take 8 = bs16.drop 8 :=
     List.take_of_length_le (by rw [List.length_drop, hlen]; omega)
@@ -93,20 +93,20 @@ private theorem replicate_append_eq {α : Type} (m n : Nat) (x : α) :
   | succ m ih => simp only [List.replicate_succ, List.cons_append, Nat.succ_add, ih]
 
 private theorem word64_readSlice_pair_0 (w0 w1 : BitVec 64) :
-    Arm64.word64OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 0 16) 0 = w0 := by
+    Arm64.word64OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 0 16) 0 = w0 := by
   have hlen : (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1).length = 16 := rfl
-  rw [Carbon.Pure.readSlice_zero_exact hlen]
+  rw [AtomSep.Pure.readSlice_zero_exact hlen]
   have heq : Arm64.word64OfBytesLE (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 0 =
       Arm64.word64OfBytesLE (Arm64.leBytes64 w0) 0 := rfl
-  rw [heq, Carbon.Pure.word64OfBytesLE_leBytes64]
+  rw [heq, AtomSep.Pure.word64OfBytesLE_leBytes64]
 
 private theorem word64_readSlice_pair_8 (w0 w1 : BitVec 64) :
-    Arm64.word64OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 0 16) 8 = w1 := by
+    Arm64.word64OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 0 16) 8 = w1 := by
   have hlen : (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1).length = 16 := rfl
-  rw [Carbon.Pure.readSlice_zero_exact hlen]
+  rw [AtomSep.Pure.readSlice_zero_exact hlen]
   have heq : Arm64.word64OfBytesLE (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 8 =
       Arm64.word64OfBytesLE (Arm64.leBytes64 w1) 0 := rfl
-  rw [heq, Carbon.Pure.word64OfBytesLE_leBytes64]
+  rw [heq, AtomSep.Pure.word64OfBytesLE_leBytes64]
 
 private theorem and_0xfff_toNat (v : BitVec 64) :
     (v &&& 0xfff#64).toNat = v.toNat % 4096 := by
@@ -268,7 +268,7 @@ theorem step_calloc_tail_c8 {onExit : ProcessOutcome → Prop}
   have hsp'_al : sp'.toNat % 16 = 0 := sp_sub48_aligned16 hsp0 hsp48
   have hsp_back : sp' + 0x30#64 = rb0.sp := by dsimp only [sp']; bv_omega
   have hrb : rb = { rb with sp := sp', x19 := BitVec.ofNat 64 rem, x20 := ptr, x21 := rb0.x21 } := by
-    rw [Carbon.MachineRegs.eta_eq rb, hf.sp_eq, hx19, hx20, hx21]
+    rw [AtomSep.MachineRegs.eta_eq rb, hf.sp_eq, hx19, hx20, hx21]
   have hpre_perm :
       (ctx ∗ regsOwn rb ∗ callocStackFastSep rb0 sp' (cap - 48) ∗
         ptsToUninit ptr rem ∗
@@ -293,11 +293,11 @@ theorem step_calloc_tail_c8 {onExit : ProcessOutcome → Prop}
       |==> StackBelow rb0.sp cap := by
     have hu0 : ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ⊢
         |==> ptsToUninit sp' 16 := by
-      simpa [List.length_append, Carbon.Pure.leBytes64_length] using
+      simpa [List.length_append, AtomSep.Pure.leBytes64_length] using
         ptsTo_uninit_of_full sp' (leBytes64 rb0.x29 ++ leBytes64 rb0.x30)
     have hu1 : ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ⊢
         |==> ptsToUninit (sp' + 0x10#64) 16 := by
-      simpa [List.length_append, Carbon.Pure.leBytes64_length] using
+      simpa [List.length_append, AtomSep.Pure.leBytes64_length] using
         ptsTo_uninit_of_full (sp' + 0x10#64) (leBytes64 rb0.x19 ++ leBytes64 rb0.x20)
     have h48_eq :
         (ptsToUninit sp' 16 ∗ ptsToUninit (sp' + 0x10#64) 16 ∗
@@ -415,7 +415,7 @@ theorem step_calloc_tail_c4 {onExit : ProcessOutcome → Prop}
   have hsp20_u64 : ptsTo (sp' + 0x20#64) .full (leBytes64 rb0.x21) =
       ptsToU64 (sp' + 0x20#64) .full rb0.x21 := rfl
   have hrb : rb = { rb with sp := sp', x19 := BitVec.ofNat 64 rem, x20 := ptr } := by
-    rw [Carbon.MachineRegs.eta_eq rb, hf.sp_eq, hx19, hx20]
+    rw [AtomSep.MachineRegs.eta_eq rb, hf.sp_eq, hx19, hx20]
   have hpre_perm :
       (ctx ∗ regsOwn rb ∗ callocStackLoopSep rb0 sp' (cap - 48) ∗
         ptsTo ptr .full bsRem ∗
@@ -437,7 +437,7 @@ theorem step_calloc_tail_c4 {onExit : ProcessOutcome → Prop}
       |==> ptsToUninit (sp' + 0x20#64) 16 := by
     have h1 : ptsToU64 (sp' + 0x20#64) .full rb0.x21 ⊢ |==> ptsToUninit (sp' + 0x20#64) 8 := by
       unfold ptsToU64
-      simpa [Carbon.Pure.leBytes64_length] using ptsTo_uninit_of_full (sp' + 0x20#64) (leBytes64 rb0.x21)
+      simpa [AtomSep.Pure.leBytes64_length] using ptsTo_uninit_of_full (sp' + 0x20#64) (leBytes64 rb0.x21)
     have h2 : (ptsToUninit (sp' + 0x20#64) 8 ∗ ptsToUninit (sp' + 0x28#64) 8) =
         ptsToUninit (sp' + 0x20#64) 16 := by
       have ha : (sp' + 0x20#64) + BitVec.ofNat 64 8 = sp' + 0x28#64 := by rw [BitVec.add_assoc]; rfl
@@ -545,7 +545,7 @@ theorem step_calloc_memset_50 {onExit : ProcessOutcome → Prop}
   have hrb : rb = { rb with
       sp := sp', x19 := pageStart + BitVec.ofNat 64 len, x2 := BitVec.ofNat 64 len,
       x20 := ptr, x21 := 0x1000#64 } := by
-    rw [Carbon.MachineRegs.eta_eq rb, hf.sp_eq, hx19, hx2, hx20, hx21]
+    rw [AtomSep.MachineRegs.eta_eq rb, hf.sp_eq, hx19, hx2, hx20, hx21]
   rw [hrb]
   sym_steps 2
   refine reaches_bind_regs_calloc fun rb_call hrb_call => ?_
@@ -612,7 +612,7 @@ theorem step_calloc_memset_50 {onExit : ProcessOutcome → Prop}
     dsimp only [pageStart]
     rw [BitVec.add_comm ptr (BitVec.ofNat 64 nextRem), BitVec.add_sub_cancel]
   have hrb_ret : rb_ret = { rb_ret with x0 := pageStart, x20 := ptr } := by
-    rw [Carbon.MachineRegs.eta_eq rb_ret, hx0_ret, hx20_ret]
+    rw [AtomSep.MachineRegs.eta_eq rb_ret, hx0_ret, hx20_ret]
   rw [hrb_ret]
   sym_steps 1
   refine reaches_bind_regs_calloc fun rb_next hrb_next => ?_
@@ -719,7 +719,7 @@ theorem step_calloc_scan_74 {onExit : ProcessOutcome → Prop}
     have hrb : rb = { rb with
         sp := sp', x0 := pageStart, x19 := cur,
         x4 := 0x1000#64 - (pageStart + 0x1000#64), x20 := ptr, x21 := 0x1000#64 } := by
-      rw [Carbon.MachineRegs.eta_eq rb, hf.sp_eq, hx0, hx19, hx4, hx20, hx21]
+      rw [AtomSep.MachineRegs.eta_eq rb, hf.sp_eq, hx0, hx19, hx4, hx20, hx21]
     have hpre_step :
         (ctx ∗ regsOwn rb ∗ callocStackLoopSep rb0 sp' (cap - 48) ∗
           ptsTo ptr .full bsPrefix ∗
@@ -883,7 +883,7 @@ theorem step_calloc_loop_60 {onExit : ProcessOutcome → Prop}
   have hrb : rb = { rb with
       sp := sp', x0 := ptr + BitVec.ofNat 64 rem, x19 := BitVec.ofNat 64 rem,
       x20 := ptr, x21 := 0x1000#64 } := by
-    rw [Carbon.MachineRegs.eta_eq rb, hf.sp_eq, hx0, hx19, hx20, hx21]
+    rw [AtomSep.MachineRegs.eta_eq rb, hf.sp_eq, hx0, hx19, hx20, hx21]
   rw [hrb]
   sym_steps 1
   sym_branch hbls
@@ -981,7 +981,7 @@ theorem step_calloc_clear_38 {onExit : ProcessOutcome → Prop}
   have hreq_lt : req < 2 ^ 64 := by omega
   have hsp'_al : sp'.toNat % 16 = 0 := sp_sub48_aligned16 hsp0 hsp48
   have hrb : rb = { rb with sp := sp', x19 := BitVec.ofNat 64 req, x20 := ptr, x21 := rb0.x21 } := by
-    rw [Carbon.MachineRegs.eta_eq rb, hf.sp_eq, hx19, hx20, hx21]
+    rw [AtomSep.MachineRegs.eta_eq rb, hf.sp_eq, hx19, hx20, hx21]
   rw [hrb]
   sym_steps 1
   sym_branch hbls
@@ -1008,7 +1008,7 @@ theorem step_calloc_clear_38 {onExit : ProcessOutcome → Prop}
         (ptsToUninit ptr req ∗
           (ctx ∗ regsOwn rb_40 ∗ callocStackFastSep rb0 sp' (cap - 48) ∗ R)) := by ac_rfl
     rw [hpre_mat]
-    refine Carbon.Reaches.materialize_uninit ptr req fun bsAll hbsAll => ?_
+    refine AtomSep.Reaches.materialize_uninit ptr req fun bsAll hbsAll => ?_
     have hsp20_split :
         ptsToUninit (sp' + 0x20#64) 16 =
           (ptsToUninit (sp' + 0x20#64) 8 ∗ ptsToUninit (sp' + 0x28#64) 8) := by

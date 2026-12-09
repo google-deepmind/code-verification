@@ -15,7 +15,7 @@ public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Compress -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeLow -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Defs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Prologue -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2P5Loop -- proof-setup: allow-public-import
@@ -26,7 +26,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.InvNtt
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Simd
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Step
 meta import GeneratedLean.CryptoAtoms
-meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Step
 
 /-!
@@ -45,8 +45,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps2P9
 
 open Arm64 (leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Entails MachineRegs Reaches ptsTo regsOwn)
-open Carbon.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded)
+open AtomSep (SepProp Entails MachineRegs Reaches ptsTo regsOwn)
+open AtomSep.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded)
 open CryptoGames.MLKEM (
   Poly16 neonMontgomeryMul16 neonMontgomeryReduce16 neonBarrettReduce16 neonCompressSerialize4
 )
@@ -70,7 +70,7 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Compress (
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeLow (
   neonSerialize4Bytes neonCompressSerialize4_eq_flatten
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase (
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (
   subAtom shiftPl codeAtomLoaded_subslice_noRelocs
   simdAdd4s simdShl4s simdUshr4s dup4x32
   lane32_simdAdd4s lane32_simdShl4s lane32_simdUshr4s
@@ -260,8 +260,8 @@ theorem bv_mul8_succ (c : Nat) :
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.add_mod_mod, Nat.mod_add_mod]; omega
 
 theorem hr32 (a b : BitVec 128) :
-    Carbon.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32 = leBytes128 a ++ leBytes128 b := by
-  unfold Carbon.Pure.readSlice; rw [List.drop_zero]; exact List.take_of_length_le (by simp)
+    AtomSep.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32 = leBytes128 a ++ leBytes128 b := by
+  unfold AtomSep.Pure.readSlice; rw [List.drop_zero]; exact List.take_of_length_le (by simp)
 
 theorem dup8x16_trunc64 (n : Nat) :
     dup8x16 ((BitVec.ofNat 64 n).truncate 16) = dup8x16 (BitVec.ofNat 16 n) := by

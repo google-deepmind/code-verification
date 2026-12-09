@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Assumptions.Clause2SharedRo
+public import Computational.Proofs.SpecLemmas.Assumptions.Clause2SharedRo
 import VCVio.CryptoFoundations.SecExp.Measure
 
 /-!

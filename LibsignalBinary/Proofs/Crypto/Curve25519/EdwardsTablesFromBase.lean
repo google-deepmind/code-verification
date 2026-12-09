@@ -42,13 +42,13 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesFromBase
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails emp
   ptsTo ptsToUninit ptsToU64 ptsToU128
   sepConj sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
   ptsTo_append ptsToUninit_add ptsTo_uninit_of_full bupd_sepConj bupd_intro
 )
-open Carbon.ObjLink (LinkPlacement RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement RODataAtomLoaded)
 open VerifiedLibraries.Common (EdPoint edOnCurve edAdd edSmul fpMul)
 open LibsignalBinary.Generated.Crypto (lanon_77ec82538d828664b8f09b792e1c0ea0_22Atom)
 open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards (
@@ -89,10 +89,10 @@ theorem roData_edD2_ent (pl : LinkPlacement) :
   have hb := roDataAtomLoaded_ptsTo_bounds
     (atom := lanon_77ec82538d828664b8f09b792e1c0ea0_22Atom) (pl := pl) rfl (by decide)
   rw [lanon_22_eq] at hb
-  refine Entails.trans hb (Carbon.pure_sepConj_elim_left fun ⟨_, h48⟩ => ?_)
+  refine Entails.trans hb (AtomSep.pure_sepConj_elim_left fun ⟨_, h48⟩ => ?_)
   have hsz : lanon_77ec82538d828664b8f09b792e1c0ea0_22Atom.size = 40 := rfl
   have h64 : (2 ^ 48 : Nat) ≤ 2 ^ 64 := by decide
-  exact Carbon.pure_sepConj_intro_left (by omega) Entails.rfl
+  exact AtomSep.pure_sepConj_intro_left (by omega) Entails.rfl
 
 theorem ed51Valid_onCurve {pt : Ed51Point} {P : EdPoint} (h : Ed51Valid pt P) :
     edOnCurve P = true := h.2.1
@@ -153,7 +153,7 @@ theorem extractLsb_hi64 (hi lo : BitVec 64) : (hi ++ lo : BitVec 128).extractLsb
 
 theorem ptsToU128_eq_pair64 (p : BitVec 64) (dq : Dfrac) (hi lo : BitVec 64) :
     ptsToU128 p dq (hi ++ lo) = (ptsToU64 p dq lo ∗ ptsToU64 (p + 8#64) dq hi) := by
-  rw [Carbon.ptsToU128_split64, extractLsb_lo64, extractLsb_hi64]
+  rw [AtomSep.ptsToU128_split64, extractLsb_lo64, extractLsb_hi64]
 
 theorem ptsTo_fe51_u64x5 (p : BitVec 64) (dq : Dfrac) (fe : Fe51) :
     ptsTo p dq (fe51Bytes fe) =
@@ -300,11 +300,11 @@ theorem bupd_ptsTo_uninit {p : BitVec 64} {bs : List (BitVec 8)} {n : Nat} (hlen
 
 theorem bupd_u128_uninit (p : BitVec 64) (v : BitVec 128) :
     ptsToU128 p .full v ⊢ |==> ptsToUninit p 16 :=
-  bupd_ptsTo_uninit (Carbon.Pure.leBytes128_length v)
+  bupd_ptsTo_uninit (AtomSep.Pure.leBytes128_length v)
 
 theorem bupd_u64_uninit (p : BitVec 64) (v : BitVec 64) :
     ptsToU64 p .full v ⊢ |==> ptsToUninit p 8 :=
-  bupd_ptsTo_uninit (Carbon.length_leBytes64 v)
+  bupd_ptsTo_uninit (AtomSep.length_leBytes64 v)
 
 theorem bupd_cons {P1 P2 Q1 Q2 : SepProp} (h1 : P1 ⊢ |==> Q1) (h2 : P2 ⊢ |==> Q2) :
     P1 ∗ P2 ⊢ |==> (Q1 ∗ Q2) :=
@@ -339,8 +339,8 @@ theorem wpOps_loadQ_u128_at {callees ab addrIdx rest env P R addr dq v k}
     VDec.IR.wpOps callees ab (.loadQ addrIdx :: rest) env P k := by
   have h := VDec.IR.wpOps_loadQ_at (callees := callees) (allocaBase := ab) (addrIdx := addrIdx)
     (rest := rest) (env := env) (P := P) (R := R) (addr := addr) (dq := dq)
-    (bs := Arm64.leBytes128 v) (k := k) haddr (Carbon.Pure.leBytes128_length v) hent
-  rw [Carbon.Pure.word128OfBytesLE_leBytes128] at h
+    (bs := Arm64.leBytes128 v) (k := k) haddr (AtomSep.Pure.leBytes128_length v) hent
+  rw [AtomSep.Pure.word128OfBytesLE_leBytes128] at h
   exact h hnext
 
 theorem wpOps_loadQ_u64pair_at {callees ab addrIdx rest env P R addr1 addr2 dq lo hi k}
@@ -366,9 +366,9 @@ theorem wpOps_loadPairQ_u128_at {callees ab addrIdx rest env P R addr1 addr2 dq 
     VDec.IR.wpOps callees ab (.loadPairQ addrIdx :: rest) env P k := by
   subst haddr2
   refine VDec.IR.wpOps_step ⟨dq, Arm64.leBytes128 v1, Arm64.leBytes128 v2, R,
-    Carbon.Pure.leBytes128_length v1, Carbon.Pure.leBytes128_length v2,
+    AtomSep.Pure.leBytes128_length v1, AtomSep.Pure.leBytes128_length v2,
     by rw [haddr1]; exact hent, ?_⟩
-  rw [haddr1, Carbon.Pure.word128OfBytesLE_leBytes128, Carbon.Pure.word128OfBytesLE_leBytes128]
+  rw [haddr1, AtomSep.Pure.word128OfBytesLE_leBytes128, AtomSep.Pure.word128OfBytesLE_leBytes128]
   exact hnext
 
 theorem wpOps_loadPairQ_4u64_at {callees ab addrIdx rest env P R a1 a2 a3 a4 dq lo1 hi1 lo2 hi2 k}
@@ -435,7 +435,7 @@ theorem wpOps_storeQ_u128_at {callees ab addrIdx valIdx rest env P R addr oldV n
     VDec.IR.wpOps callees ab (.storeQ addrIdx valIdx :: rest) env P k :=
   VDec.IR.wpOps_bupd
     (Entails.trans hent (Entails.trans (sepConj_mono_left R (bupd_u128_uninit addr oldV))
-      (Carbon.bupd_frame_r _ _)))
+      (AtomSep.bupd_frame_r _ _)))
     (wpOps_storeQ_u128_uninit_at haddr hval Entails.rfl hnext)
 
 theorem wpOps_storePairQ_u128_uninit32_at {callees ab addrIdx v1Idx v2Idx rest env P R addr new1 new2 k}
@@ -478,7 +478,7 @@ theorem wpOps_storePairQ_u128_at {callees ab addrIdx v1Idx v2Idx rest env P R ad
   exact VDec.IR.wpOps_bupd (Entails.trans hent hb)
     (wpOps_storePairQ_u128_uninit16_at haddr1 haddr2 hv1 hv2 Entails.rfl hnext)
 
-theorem irFnOk_abiSret1 {fn : VDec.IR.IRFn} {callees : VDec.IR.CalleeEnv} {s : Carbon.AbiSpec} {retCount : Nat}
+theorem irFnOk_abiSret1 {fn : VDec.IR.IRFn} {callees : VDec.IR.CalleeEnv} {s : AtomSep.AbiSpec} {retCount : Nat}
     (h : ∀ ab sret a0,
       VDec.IR.IRReaches fn callees ab
         (fun rv => VDec.Lift.abiCallPostSret s [.i64 sret, .i64 a0] retCount rv ∗ VDec.IR.allocasUninit ab fn.allocas 0)
@@ -551,10 +551,10 @@ open Lean Meta Elab Tactic
 private meta def bv64Ty : Expr := mkApp (mkConst ``BitVec) (mkNatLit 64)
 private meta def bv128Ty : Expr := mkApp (mkConst ``BitVec) (mkNatLit 128)
 private meta def valTy : Expr := mkConst ``VDec.IR.Val
-private meta def sepPropTy : Expr := mkConst ``Carbon.SepProp
+private meta def sepPropTy : Expr := mkConst ``AtomSep.SepProp
 
 private meta def mkBv64OfNat (n : Nat) : Expr := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit n)
-private meta def mkSepConj (a b : Expr) : Expr := mkApp2 (mkConst ``Carbon.sepConj) a b
+private meta def mkSepConj (a b : Expr) : Expr := mkApp2 (mkConst ``AtomSep.sepConj) a b
 private meta def mkEqRefl (ty e : Expr) : Expr := mkApp2 (mkConst ``Eq.refl [Level.one]) ty e
 private meta def mkEqTrans (ty a b c hab hbc : Expr) : Expr := mkApp6 (mkConst ``Eq.trans [Level.one]) ty a b c hab hbc
 private meta def mkEqSymm (ty a b hab : Expr) : Expr := mkApp4 (mkConst ``Eq.symm [Level.one]) ty a b hab
@@ -581,30 +581,30 @@ private meta def getBv64Lit? (e : Expr) : Option UInt64 :=
 
 private meta partial def canonBv64 (e : Expr) (fuel : Nat := 16) : MetaM (Expr × UInt64 × Bool × Expr) := do
   let e := e.cleanupAnnotations
-  if fuel == 0 then return (e, 0, true, mkApp (mkConst ``Carbon.bv64_canon_zero) e)
+  if fuel == 0 then return (e, 0, true, mkApp (mkConst ``AtomSep.bv64_canon_zero) e)
   if e.isAppOfArity ``HAdd.hAdd 6 then
     let lhs := e.getArg! 4; let rhs := e.getArg! 5
     if let some k := getBv64Lit? rhs then
       let (root, k0, isC, h1) ← canonBv64 lhs (fuel - 1)
       let kSum := k0 + k
-      let hsum := mkApp (mkConst ``Carbon.bv64_rfl) (mkBv64OfNat kSum.toNat)
-      return (root, kSum, isC, mkApp7 (mkConst ``Carbon.bv64_canon_add) lhs root (mkNatLit k0.toNat) rhs (mkNatLit kSum.toNat) h1 hsum)
-    else return (e, 0, false, mkApp (mkConst ``Carbon.bv64_canon_zero) e)
+      let hsum := mkApp (mkConst ``AtomSep.bv64_rfl) (mkBv64OfNat kSum.toNat)
+      return (root, kSum, isC, mkApp7 (mkConst ``AtomSep.bv64_canon_add) lhs root (mkNatLit k0.toNat) rhs (mkNatLit kSum.toNat) h1 hsum)
+    else return (e, 0, false, mkApp (mkConst ``AtomSep.bv64_canon_zero) e)
   if e.isAppOfArity ``HSub.hSub 6 then
     let lhs := e.getArg! 4; let rhs := e.getArg! 5
     if let some k := getBv64Lit? rhs then
       let (root, k0, isC, h1) ← canonBv64 lhs (fuel - 1)
       let kDiff := k0 - k
-      let hdiff := mkApp (mkConst ``Carbon.bv64_rfl) (mkBv64OfNat kDiff.toNat)
-      return (root, kDiff, isC, mkApp7 (mkConst ``Carbon.bv64_canon_sub) lhs root (mkNatLit k0.toNat) rhs (mkNatLit kDiff.toNat) h1 hdiff)
-    else return (e, 0, false, mkApp (mkConst ``Carbon.bv64_canon_zero) e)
-  return (e, 0, true, mkApp (mkConst ``Carbon.bv64_canon_zero) e)
+      let hdiff := mkApp (mkConst ``AtomSep.bv64_rfl) (mkBv64OfNat kDiff.toNat)
+      return (root, kDiff, isC, mkApp7 (mkConst ``AtomSep.bv64_canon_sub) lhs root (mkNatLit k0.toNat) rhs (mkNatLit kDiff.toNat) h1 hdiff)
+    else return (e, 0, false, mkApp (mkConst ``AtomSep.bv64_canon_zero) e)
+  return (e, 0, true, mkApp (mkConst ``AtomSep.bv64_canon_zero) e)
 
 private meta partial def collectSepAtoms (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
   let e := e.cleanupAnnotations
-  if e.isAppOfArity ``Carbon.sepConj 2 then
+  if e.isAppOfArity ``AtomSep.sepConj 2 then
     collectSepAtoms (e.getArg! 1) (collectSepAtoms (e.getArg! 0) acc)
-  else if e.isConstOf ``Carbon.emp then acc else acc.push e
+  else if e.isConstOf ``AtomSep.emp then acc else acc.push e
 
 private meta partial def getEnvElem? (env : Expr) (idx : Nat) : Option Expr :=
   let env := env.cleanupAnnotations
@@ -631,7 +631,7 @@ private meta def matchAddr? (targetAddr cellAddr : Expr) : TacticM (Option Expr)
   let (rootC, offC, constC, hC) ← canonBv64 cellAddr
   if ← withReducible (isDefEq rootT rootC) then
     if offT == offC then
-      return some (mkApp8 (mkConst ``Carbon.bv64_canon_eq) targetAddr cellAddr rootT rootC (mkNatLit offT.toNat) hT hC (mkEqRefl bv64Ty rootT))
+      return some (mkApp8 (mkConst ``AtomSep.bv64_canon_eq) targetAddr cellAddr rootT rootC (mkNatLit offT.toNat) hT hC (mkEqRefl bv64Ty rootT))
     else if constT && constC then return none
   let lctx ← getLCtx
   for decl in lctx do
@@ -652,33 +652,33 @@ private meta def findCell {α : Type} (targetAddr : Expr) (cands : Array (Nat ×
   return none
 
 private meta def pullSingle (P atom : Expr) : MetaM (Expr × Expr) := do
-  let res ← Carbon.pullAtomsToFront P atom (dupPersistent := false)
-  return (res.frameExpr, mkApp3 (mkConst ``Carbon.Entails.of_eq) P (mkSepConj atom res.frameExpr) res.eqProof)
+  let res ← AtomSep.pullAtomsToFront P atom (dupPersistent := false)
+  return (res.frameExpr, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P (mkSepConj atom res.frameExpr) res.eqProof)
 
 private meta def pullPair (P atom1 atom2 : Expr) : MetaM (Expr × Expr) := do
   let pair := mkSepConj atom1 atom2
-  let res ← Carbon.pullAtomsToFront P pair (dupPersistent := false)
+  let res ← AtomSep.pullAtomsToFront P pair (dupPersistent := false)
   let r := res.frameExpr
   let eqFull := mkEqTrans sepPropTy P (mkSepConj pair r) (mkSepConj atom1 (mkSepConj atom2 r))
-    res.eqProof (mkApp3 (mkConst ``Carbon.sepConj_assoc) atom1 atom2 r)
-  return (r, mkApp3 (mkConst ``Carbon.Entails.of_eq) P (mkSepConj atom1 (mkSepConj atom2 r)) eqFull)
+    res.eqProof (mkApp3 (mkConst ``AtomSep.sepConj_assoc) atom1 atom2 r)
+  return (r, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P (mkSepConj atom1 (mkSepConj atom2 r)) eqFull)
 
 private meta def pullTriple (P a1 a2 a3 : Expr) : MetaM (Expr × Expr) := do
   let tri := mkSepConj a1 (mkSepConj a2 a3)
-  let res ← Carbon.pullAtomsToFront P tri (dupPersistent := false)
+  let res ← AtomSep.pullAtomsToFront P tri (dupPersistent := false)
   let r := res.frameExpr
   let rhs1 := mkSepConj a1 (mkSepConj (mkSepConj a2 a3) r)
   let rhs2 := mkSepConj a1 (mkSepConj a2 (mkSepConj a3 r))
   let eq1 := mkEqTrans sepPropTy P (mkSepConj tri r) rhs1 res.eqProof
-    (mkApp3 (mkConst ``Carbon.sepConj_assoc) a1 (mkSepConj a2 a3) r)
+    (mkApp3 (mkConst ``AtomSep.sepConj_assoc) a1 (mkSepConj a2 a3) r)
   let eq2 := mkApp6 (mkConst ``congrArg [Level.one, Level.one]) sepPropTy sepPropTy
     (mkSepConj (mkSepConj a2 a3) r) (mkSepConj a2 (mkSepConj a3 r))
-    (mkApp (mkConst ``Carbon.sepConj) a1) (mkApp3 (mkConst ``Carbon.sepConj_assoc) a2 a3 r)
-  return (r, mkApp3 (mkConst ``Carbon.Entails.of_eq) P rhs2 (mkEqTrans sepPropTy P rhs1 rhs2 eq1 eq2))
+    (mkApp (mkConst ``AtomSep.sepConj) a1) (mkApp3 (mkConst ``AtomSep.sepConj_assoc) a2 a3 r)
+  return (r, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P rhs2 (mkEqTrans sepPropTy P rhs1 rhs2 eq1 eq2))
 
 private meta def pullQuad (P a1 a2 a3 a4 : Expr) : MetaM (Expr × Expr) := do
   let quad := mkSepConj a1 (mkSepConj a2 (mkSepConj a3 a4))
-  let res ← Carbon.pullAtomsToFront P quad (dupPersistent := false)
+  let res ← AtomSep.pullAtomsToFront P quad (dupPersistent := false)
   let r := res.frameExpr
   let t234 := mkSepConj a2 (mkSepConj a3 a4)
   let t34 := mkSepConj a3 a4
@@ -686,16 +686,16 @@ private meta def pullQuad (P a1 a2 a3 a4 : Expr) : MetaM (Expr × Expr) := do
   let rhs2 := mkSepConj a1 (mkSepConj a2 (mkSepConj t34 r))
   let rhs3 := mkSepConj a1 (mkSepConj a2 (mkSepConj a3 (mkSepConj a4 r)))
   let eq1 := mkEqTrans sepPropTy P (mkSepConj quad r) rhs1 res.eqProof
-    (mkApp3 (mkConst ``Carbon.sepConj_assoc) a1 t234 r)
+    (mkApp3 (mkConst ``AtomSep.sepConj_assoc) a1 t234 r)
   let eq2 := mkApp6 (mkConst ``congrArg [Level.one, Level.one]) sepPropTy sepPropTy
     (mkSepConj t234 r) (mkSepConj a2 (mkSepConj t34 r))
-    (mkApp (mkConst ``Carbon.sepConj) a1) (mkApp3 (mkConst ``Carbon.sepConj_assoc) a2 t34 r)
+    (mkApp (mkConst ``AtomSep.sepConj) a1) (mkApp3 (mkConst ``AtomSep.sepConj_assoc) a2 t34 r)
   let eq3 := mkApp6 (mkConst ``congrArg [Level.one, Level.one]) sepPropTy sepPropTy
     (mkSepConj t34 r) (mkSepConj a3 (mkSepConj a4 r))
     (mkLambda `x .default sepPropTy (mkSepConj a1 (mkSepConj a2 (.bvar 0))))
-    (mkApp3 (mkConst ``Carbon.sepConj_assoc) a3 a4 r)
+    (mkApp3 (mkConst ``AtomSep.sepConj_assoc) a3 a4 r)
   let eq12 := mkEqTrans sepPropTy P rhs1 rhs2 eq1 eq2
-  return (r, mkApp3 (mkConst ``Carbon.Entails.of_eq) P rhs3 (mkEqTrans sepPropTy P rhs2 rhs3 eq12 eq3))
+  return (r, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P rhs3 (mkEqTrans sepPropTy P rhs2 rhs3 eq12 eq3))
 
 private meta def collectCells (atoms : Array Expr) (head : Name) (requireFull : Bool) :
     MetaM (Array (Nat × Expr × (Expr × Expr × Expr))) := do
@@ -704,7 +704,7 @@ private meta def collectCells (atoms : Array Expr) (head : Name) (requireFull : 
     let a := atoms[i]!.cleanupAnnotations
     if a.isAppOfArity head 3 then
       let dq := a.getArg! 1
-      if !requireFull || (← withReducible (isDefEq dq (mkConst ``Carbon.Dfrac.full))) then
+      if !requireFull || (← withReducible (isDefEq dq (mkConst ``AtomSep.Dfrac.full))) then
         out := out.push (i, a.getArg! 0, (a, dq, a.getArg! 2))
   return out
 
@@ -712,7 +712,7 @@ private meta def collectUninit (atoms : Array Expr) (wantLen : Nat) : Array (Nat
   let mut out := #[]
   for i in [0 : atoms.size] do
     let a := atoms[i]!.cleanupAnnotations
-    if a.isAppOfArity ``Carbon.ptsToUninit 2 && getNatLit? (a.getArg! 1) == some wantLen then
+    if a.isAppOfArity ``AtomSep.ptsToUninit 2 && getNatLit? (a.getArg! 1) == some wantLen then
       out := out.push (i, a.getArg! 0, a)
   return out
 
@@ -726,7 +726,7 @@ private meta def stepQCore : TacticM Unit := do
   if !ops.isAppOfArity ``List.cons 3 then throwError "ir_step_q: empty ops"
   let op := (ops.getArg! 1).cleanupAnnotations; let rest := ops.getArg! 2
   let atoms := collectSepAtoms P
-  let fullConst := mkConst ``Carbon.Dfrac.full
+  let fullConst := mkConst ``AtomSep.Dfrac.full
   let commit (newEnv newP : Expr) (mkPrf : Expr → Expr) : TacticM Unit := do
     let next ← mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab rest newEnv newP k)
     mvarId.assign (mkPrf next); setGoals [next.mvarId!]
@@ -737,7 +737,7 @@ private meta def stepQCore : TacticM Unit := do
     if let some (_, cellAddr, atom, haddr) ← findCell targetAddr (collectUninit atoms 8) then
       let newV ← extractEnvVal env valIdx ``VDec.IR.Val.as64
       let (frameR, hent) ← pullSingle P atom
-      let newP := mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU64) cellAddr fullConst newV) frameR
+      let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) cellAddr fullConst newV) frameR
       commit env newP fun next => mkAppN (mkConst ``wpOps_store64_uninit_at)
         #[callees, ab, addrIdx, valIdx, rest, env, P, frameR, cellAddr, newV, k, haddr, mkEqRefl bv64Ty newV, hent, next]
       return
@@ -745,14 +745,14 @@ private meta def stepQCore : TacticM Unit := do
   if op.isAppOfArity ``VDec.IR.Op.loadQ 1 then
     let addrIdx := op.getArg! 0
     let targetAddr ← extractEnvVal env addrIdx ``VDec.IR.Val.as64
-    if let some (_, cellAddr, (atom, dq, v), haddr) ← findCell targetAddr (← collectCells atoms ``Carbon.ptsToU128 false) then
+    if let some (_, cellAddr, (atom, dq, v), haddr) ← findCell targetAddr (← collectCells atoms ``AtomSep.ptsToU128 false) then
       let (frameR, hent) ← pullSingle P atom
-      let newP := mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU128) cellAddr dq v) frameR
+      let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) cellAddr dq v) frameR
       commit (mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v) env) newP fun next =>
         mkAppN (mkConst ``wpOps_loadQ_u128_at)
           #[callees, ab, addrIdx, rest, env, P, frameR, cellAddr, dq, v, k, haddr, hent, next]
       return
-    let u64s ← collectCells atoms ``Carbon.ptsToU64 false
+    let u64s ← collectCells atoms ``AtomSep.ptsToU64 false
     if let some (i1, a1, (atom1, dq1, lo), h1) ← findCell targetAddr u64s then
       let t2 ← mkAppM ``HAdd.hAdd #[a1, mkBv64OfNat 8]
       let c2 := u64s.filter fun c => c.1 != i1
@@ -760,8 +760,8 @@ private meta def stepQCore : TacticM Unit := do
         if ← withReducible (isDefEq dq1 dq2) then
           let (frameR, hent) ← pullPair P atom1 atom2
           let packed ← mkAppM ``HAppend.hAppend #[hi, lo]
-          let newP := mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU64) a1 dq1 lo)
-            (mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU64) a2 dq1 hi) frameR)
+          let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a1 dq1 lo)
+            (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a2 dq1 hi) frameR)
           commit (mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) packed) env) newP fun next =>
             mkAppN (mkConst ``wpOps_loadQ_u64pair_at)
               #[callees, ab, addrIdx, rest, env, P, frameR, a1, a2, dq1, lo, hi, k, h1, h2, hent, next]
@@ -770,8 +770,8 @@ private meta def stepQCore : TacticM Unit := do
   if op.isAppOfArity ``VDec.IR.Op.loadPairQ 1 then
     let addrIdx := op.getArg! 0
     let targetAddr ← extractEnvVal env addrIdx ``VDec.IR.Val.as64
-    let u128s ← collectCells atoms ``Carbon.ptsToU128 false
-    let u64s ← collectCells atoms ``Carbon.ptsToU64 false
+    let u128s ← collectCells atoms ``AtomSep.ptsToU128 false
+    let u64s ← collectCells atoms ``AtomSep.ptsToU64 false
     if let some (i1, a1, (atom1, dq1, v1), h1) ← findCell targetAddr u128s then
       let t2 ← mkAppM ``HAdd.hAdd #[a1, mkBv64OfNat 16]
       if let some (_, a2, (atom2, dq2, v2), h2) ← findCell t2 (u128s.filter fun c => c.1 != i1) then
@@ -779,8 +779,8 @@ private meta def stepQCore : TacticM Unit := do
           let (frameR, hent) ← pullPair P atom1 atom2
           let newEnv := mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v2)
             (mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v1) env)
-          let newP := mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU128) a1 dq1 v1)
-            (mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU128) a2 dq1 v2) frameR)
+          let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a1 dq1 v1)
+            (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a2 dq1 v2) frameR)
           commit newEnv newP fun next =>
             mkAppN (mkConst ``wpOps_loadPairQ_u128_at)
               #[callees, ab, addrIdx, rest, env, P, frameR, a1, a2, dq1, v1, v2, k, h1, h2, hent, next]
@@ -793,9 +793,9 @@ private meta def stepQCore : TacticM Unit := do
             let v2 ← mkAppM ``HAppend.hAppend #[hi2, lo2]
             let newEnv := mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v2)
               (mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v1) env)
-            let newP := mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU128) a1 dq1 v1)
-              (mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU64) a2 dq1 lo2)
-                (mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU64) a3 dq1 hi2) frameR))
+            let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a1 dq1 v1)
+              (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a2 dq1 lo2)
+                (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a3 dq1 hi2) frameR))
             commit newEnv newP fun next =>
               mkAppN (mkConst ``wpOps_loadPairQ_u128_2u64_at)
                 #[callees, ab, addrIdx, rest, env, P, frameR, a1, a2, a3, dq1, v1, lo2, hi2, k, h1, h2, h3, hent, next]
@@ -811,9 +811,9 @@ private meta def stepQCore : TacticM Unit := do
               let (frameR, hent) ← pullTriple P atom1 atom2 atom3
               let newEnv := mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v2)
                 (mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v1) env)
-              let newP := mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU64) a1 dq1 lo1)
-                (mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU64) a2 dq1 hi1)
-                  (mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU128) a3 dq1 v2) frameR))
+              let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a1 dq1 lo1)
+                (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a2 dq1 hi1)
+                  (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a3 dq1 v2) frameR))
               commit newEnv newP fun next =>
                 mkAppN (mkConst ``wpOps_loadPairQ_2u64_u128_at)
                   #[callees, ab, addrIdx, rest, env, P, frameR, a1, a2, a3, dq1, lo1, hi1, v2, k, h1, h2, h3, hent, next]
@@ -827,10 +827,10 @@ private meta def stepQCore : TacticM Unit := do
                 let v2 ← mkAppM ``HAppend.hAppend #[hi2, lo2]
                 let newEnv := mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v2)
                   (mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v1) env)
-                let newP := mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU64) a1 dq1 lo1)
-                  (mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU64) a2 dq1 hi1)
-                    (mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU64) a3 dq1 lo2)
-                      (mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU64) a4 dq1 hi2) frameR)))
+                let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a1 dq1 lo1)
+                  (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a2 dq1 hi1)
+                    (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a3 dq1 lo2)
+                      (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a4 dq1 hi2) frameR)))
                 commit newEnv newP fun next =>
                   mkAppN (mkConst ``wpOps_loadPairQ_4u64_at)
                     #[callees, ab, addrIdx, rest, env, P, frameR, a1, a2, a3, a4, dq1, lo1, hi1, lo2, hi2, k,
@@ -843,13 +843,13 @@ private meta def stepQCore : TacticM Unit := do
     let newV ← extractEnvVal env valIdx ``VDec.IR.Val.as128
     if let some (_, cellAddr, atom, haddr) ← findCell targetAddr (collectUninit atoms 16) then
       let (frameR, hent) ← pullSingle P atom
-      let newP := mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU128) cellAddr fullConst newV) frameR
+      let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) cellAddr fullConst newV) frameR
       commit env newP fun next => mkAppN (mkConst ``wpOps_storeQ_u128_uninit_at)
         #[callees, ab, addrIdx, valIdx, rest, env, P, frameR, cellAddr, newV, k, haddr, mkEqRefl bv128Ty newV, hent, next]
       return
-    if let some (_, cellAddr, (atom, _, oldV), haddr) ← findCell targetAddr (← collectCells atoms ``Carbon.ptsToU128 true) then
+    if let some (_, cellAddr, (atom, _, oldV), haddr) ← findCell targetAddr (← collectCells atoms ``AtomSep.ptsToU128 true) then
       let (frameR, hent) ← pullSingle P atom
-      let newP := mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU128) cellAddr fullConst newV) frameR
+      let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) cellAddr fullConst newV) frameR
       commit env newP fun next => mkAppN (mkConst ``wpOps_storeQ_u128_at)
         #[callees, ab, addrIdx, valIdx, rest, env, P, frameR, cellAddr, oldV, newV, k, haddr, mkEqRefl bv128Ty newV, hent, next]
       return
@@ -862,8 +862,8 @@ private meta def stepQCore : TacticM Unit := do
     if let some (_, cellAddr, atom, haddr) ← findCell targetAddr (collectUninit atoms 32) then
       let (frameR, hent) ← pullSingle P atom
       let cellAddr2 ← mkAppM ``HAdd.hAdd #[cellAddr, mkBv64OfNat 16]
-      let newP := mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU128) cellAddr fullConst new1)
-        (mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU128) cellAddr2 fullConst new2) frameR)
+      let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) cellAddr fullConst new1)
+        (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) cellAddr2 fullConst new2) frameR)
       commit env newP fun next => mkAppN (mkConst ``wpOps_storePairQ_u128_uninit32_at)
         #[callees, ab, addrIdx, v1Idx, v2Idx, rest, env, P, frameR, cellAddr, new1, new2, k,
           haddr, mkEqRefl bv128Ty new1, mkEqRefl bv128Ty new2, hent, next]
@@ -873,19 +873,19 @@ private meta def stepQCore : TacticM Unit := do
       let t2 ← mkAppM ``HAdd.hAdd #[a1, mkBv64OfNat 16]
       if let some (_, a2, atom2, h2) ← findCell t2 (u16s.filter fun c => c.1 != i1) then
         let (frameR, hent) ← pullPair P atom1 atom2
-        let newP := mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU128) a1 fullConst new1)
-          (mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU128) a2 fullConst new2) frameR)
+        let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a1 fullConst new1)
+          (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a2 fullConst new2) frameR)
         commit env newP fun next => mkAppN (mkConst ``wpOps_storePairQ_u128_uninit16_at)
           #[callees, ab, addrIdx, v1Idx, v2Idx, rest, env, P, frameR, a1, a2, new1, new2, k,
             h1, h2, mkEqRefl bv128Ty new1, mkEqRefl bv128Ty new2, hent, next]
         return
-    let u128s ← collectCells atoms ``Carbon.ptsToU128 true
+    let u128s ← collectCells atoms ``AtomSep.ptsToU128 true
     if let some (i1, a1, (atom1, _, old1), h1) ← findCell targetAddr u128s then
       let t2 ← mkAppM ``HAdd.hAdd #[a1, mkBv64OfNat 16]
       if let some (_, a2, (atom2, _, old2), h2) ← findCell t2 (u128s.filter fun c => c.1 != i1) then
         let (frameR, hent) ← pullPair P atom1 atom2
-        let newP := mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU128) a1 fullConst new1)
-          (mkSepConj (mkApp3 (mkConst ``Carbon.ptsToU128) a2 fullConst new2) frameR)
+        let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a1 fullConst new1)
+          (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a2 fullConst new2) frameR)
         commit env newP fun next => mkAppN (mkConst ``wpOps_storePairQ_u128_at)
           #[callees, ab, addrIdx, v1Idx, v2Idx, rest, env, P, frameR, a1, a2, old1, old2, new1, new2, k,
             h1, h2, mkEqRefl bv128Ty new1, mkEqRefl bv128Ty new2, hent, next]

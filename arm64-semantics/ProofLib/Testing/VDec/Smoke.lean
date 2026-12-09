@@ -19,7 +19,7 @@ import ProofLib.VDec.IR.Tactics
 Exercises the full verified-decompilation pipeline on a synthetic 10-instruction AArch64 `CodeAtom`
 (16B stack frame, `cmp` + `b.cc`, `.call26`): per-block `FnCert` kernel certificate, `LowIR` proof
 (`ir_enter`, `ir_steps`, `ir_branch_bv`, `wpOps_call1`), `liftFnAtom_abi_sound` transfer to
-`Carbon.AbiCallOk`, strict axiom guard, and negative corrupted-hint rejection.
+`AtomSep.AbiCallOk`, strict axiom guard, and negative corrupted-hint rejection.
 -/
 
 public section
@@ -28,7 +28,7 @@ set_option autoImplicit false
 
 namespace ProofLib.Testing.VDec.Smoke
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift
 
 @[expose] def blk0Bytes : List (BitVec 8) :=
   leBytes32 0xa9bf7bfd#32 ++ leBytes32 0xf100281f#32 ++ leBytes32 0x540000a3#32

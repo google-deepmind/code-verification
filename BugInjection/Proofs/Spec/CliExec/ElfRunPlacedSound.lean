@@ -14,6 +14,7 @@ public import LibsignalBinary.Specifications.SignalSession.CliProcess
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import BugInjection.Proofs.Spec.CliExec.FastState
 public import BugInjection.Proofs.Spec.CliExec.PlacedExecCore
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Spec.CliExec.PrebuildPlaced
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlaced
@@ -34,16 +35,17 @@ set_option autoImplicit false
 namespace Symbolic.BugInjection.Proofs.CliExec.ElfRunPlacedSound
 
 open Arm64 (Memory)
-open Arm64.Process (ElfImage)
-open CryptoVerification.SignalSession (Inputs cliRun filesOf)
+open Arm64.Process (ElfImage ProcessInputs)
+open CryptoVerification.SignalSession (Inputs cliProcessInputs cliRun filesOf)
 open Symbolic.BugInjection.Proofs.CliExec.FastState (FastState)
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecCore (FastReachablePlaced
-  fastRunChunkCachedPlaced fastRunChunkCachedPlaced_eq initFastStateFromBasePlaced)
+  fastRunChunkCachedPlaced fastRunChunkCachedPlaced_eq initFastStateFromBasePlacedProcess)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (initFastStateFromBasePlaced)
 open Symbolic.BugInjection.Proofs.CliExec.PrebuildPlaced (prebuildElfPlaced)
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (ElfCkptReachablePlaced
   ElfFullSpecPlaced MkCkpt addrsOfFullPlaced checkElfFinalChunkPlacedAborted
   checkElfFinalChunkPlacedExited checkElfFinalChunkPlacedExited0 headerElfOfFullPlaced
-  initFastStateFromBasePlaced_congr prebuiltOfFullPlaced)
+  initFastStateFromBasePlacedProcess_congr prebuiltOfFullPlaced)
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlaced (ElfFullValidPlaced)
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSound (
   cliRun_of_fastReachablePlaced
@@ -54,12 +56,12 @@ open Symbolic.BugInjection.Proofs.CliExec.InitPlacedSound (
   initFastStateFromBasePlaced_sound_of_valid)
 
 private theorem reach_of_elfFinalChunkPlaced_aux
-    {elf : ElfImage} {fs : ElfFullSpecPlaced} {inp : Inputs}
+    {elf : ElfImage} {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
     {k : Nat} {src : MkCkpt} {checkF : FastState → Bool}
     (hv : ElfFullValidPlaced elf fs)
-    (hreach : ElfCkptReachablePlaced fs inp src)
+    (hreach : ElfCkptReachablePlaced fs pinputs src)
     (hok : (let pb := prebuiltOfFullPlaced fs
-            match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
+            match initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
             | none => false
             | some fs0 =>
               match fastRunChunkCachedPlaced pb.prog k (src pb fs0) with
@@ -67,18 +69,20 @@ private theorem reach_of_elfFinalChunkPlaced_aux
               | some fsf => checkF fsf) = true) :
     ∃ (fs0 fsf : FastState),
       prebuildElfPlaced elf (addrsOfFullPlaced fs) fs.hooks = some (prebuiltOfFullPlaced fs) ∧
-      initFastStateFromBasePlaced elf (prebuiltOfFullPlaced fs) inp = some fs0 ∧
+      initFastStateFromBasePlacedProcess elf (prebuiltOfFullPlaced fs) pinputs = some fs0 ∧
       FastReachablePlaced (prebuiltOfFullPlaced fs).prog fs0 fsf ∧
       checkF fsf = true := by
   dsimp only at hok
-  cases hinit_h : initFastStateFromBasePlaced (headerElfOfFullPlaced fs) (prebuiltOfFullPlaced fs) inp with
+  cases hinit_h : initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs)
+      (prebuiltOfFullPlaced fs) pinputs with
   | none => rw [hinit_h] at hok; nomatch hok
   | some fs0 =>
     rw [hinit_h] at hok
     dsimp only at hok
-    have hinit_e : initFastStateFromBasePlaced elf (prebuiltOfFullPlaced fs) inp = some fs0 := by
-      rw [initFastStateFromBasePlaced_congr (e1 := elf) (e2 := headerElfOfFullPlaced fs)
-        (prebuiltOfFullPlaced fs) inp
+    have hinit_e :
+        initFastStateFromBasePlacedProcess elf (prebuiltOfFullPlaced fs) pinputs = some fs0 := by
+      rw [initFastStateFromBasePlacedProcess_congr (e1 := elf) (e2 := headerElfOfFullPlaced fs)
+        (prebuiltOfFullPlaced fs) pinputs
         hv.entry_eq hv.phdrVaddr_eq hv.phent_eq hv.phnum_eq hv.brkStart_eq,
         hinit_h]
     cases hrun : fastRunChunkCachedPlaced (prebuiltOfFullPlaced fs).prog k
@@ -92,11 +96,11 @@ private theorem reach_of_elfFinalChunkPlaced_aux
 /-- Transfers an `ElfCkptReachablePlaced` chain and final `.exited 0` chunk check onto
 `cliRun elf realInp` via `ElfFullValidPlaced elf fs`. -/
 theorem cliRun_of_elfFinalChunk
-    {elf : ElfImage} {fs : ElfFullSpecPlaced} {realInp fastInp : Inputs}
+    {elf : ElfImage} {fs : ElfFullSpecPlaced} {realInp : Inputs} {fastInp : ProcessInputs}
     {k : Nat} {src : MkCkpt} {realStdout fastStdout : List (BitVec 8)}
     {outFiles : List (String × List (BitVec 8))}
     (hv : ElfFullValidPlaced elf fs)
-    (hinp : realInp = fastInp)
+    (hinp : cliProcessInputs realInp = fastInp)
     (hstd : realStdout = fastStdout)
     (hreach : ElfCkptReachablePlaced fs fastInp src)
     (hok : checkElfFinalChunkPlacedExited0 fs fastInp k src fastStdout outFiles = true) :
@@ -107,11 +111,11 @@ theorem cliRun_of_elfFinalChunk
   exact cliRun_of_fastReachablePlaced hload hfp hag0 (keepsFrozen_refl _) htot hchk
 
 theorem cliRun_of_elfFinalChunk_exited
-    {elf : ElfImage} {fs : ElfFullSpecPlaced} {realInp fastInp : Inputs}
+    {elf : ElfImage} {fs : ElfFullSpecPlaced} {realInp : Inputs} {fastInp : ProcessInputs}
     {k : Nat} {src : MkCkpt} {code : BitVec 64}
     {realStdout fastStdout : List (BitVec 8)} {outFiles : List (String × List (BitVec 8))}
     (hv : ElfFullValidPlaced elf fs)
-    (hinp : realInp = fastInp)
+    (hinp : cliProcessInputs realInp = fastInp)
     (hstd : realStdout = fastStdout)
     (hreach : ElfCkptReachablePlaced fs fastInp src)
     (hok : checkElfFinalChunkPlacedExited fs fastInp k src code fastStdout outFiles = true) :
@@ -123,10 +127,10 @@ theorem cliRun_of_elfFinalChunk_exited
   exact cliRun_of_fastReachablePlaced_exited hload hfp hag0 (keepsFrozen_refl _) htot hchk
 
 theorem cliRun_of_elfFinalChunk_aborted
-    {elf : ElfImage} {fs : ElfFullSpecPlaced} {realInp fastInp : Inputs}
+    {elf : ElfImage} {fs : ElfFullSpecPlaced} {realInp : Inputs} {fastInp : ProcessInputs}
     {k : Nat} {src : MkCkpt}
     (hv : ElfFullValidPlaced elf fs)
-    (hinp : realInp = fastInp)
+    (hinp : cliProcessInputs realInp = fastInp)
     (hreach : ElfCkptReachablePlaced fs fastInp src)
     (hok : checkElfFinalChunkPlacedAborted fs fastInp k src = true) :
     cliRun elf realInp = some .aborted := by

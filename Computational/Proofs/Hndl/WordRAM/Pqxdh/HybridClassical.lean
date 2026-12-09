@@ -67,9 +67,9 @@ set_option autoImplicit false
 open scoped MeasureTheory
 open Proofs.SignalPqxdh.Security (KeyIndAdvCutoffState KeyIndLazyState LazyTagCacheAgree badKemShCrProbKeyInd1Key badKeyIndFgAny4 badKeyIndFgAny_runKeyIndAdvG3Sim1Key_eq_runKeyIndFgSim1Key evalDist_simulateQ_pqxdhKeyIndAdvTagImpl1Key_true_true_eq_false_false evalDist_simulateQ_testImpl1Key_badKeyIndFgAny_eq_tagImpl1Key_false_false evalDist_simulateQ_testImpl1Key_eq_tagImpl1Key_true_true hasBadKemShCrRecords isKeyIndG3Abort lazyStop lazyStop_mono_pqxdhKeyIndAdvTagImpl1Key_false_false lazyTagCacheAgree_empty map_base_fullKeyInd1KeyShCrImpl_false map_proj_simulateQ pqxdhKeyInd1KeyShCrImpl pqxdhKeyIndAdvG3Impl1Key pqxdhKeyIndAdvTagImpl1Key pqxdhKeyIndAdvTestImpl1Key pqxdhKeyIndShCrImpl1Key randLens relCoupled_pqxdhKeyIndAdvTagImpl1Key_false_false_step relEagerTag_empty resolveLazyBase resolveLazyShCr resolveRespEntry resolveSessionEntry roLens runKeyInd1KeyShCrSim runKeyIndAdvG3Sim1Key runKeyIndAdvG3Sim1Key_shCr runKeyIndShCrSim1Key simulateQ_pqxdhKeyIndAdvG3Impl1Key_withSecbAdv simulateQ_relCoupled_or_stop two_mul_toReal_uniformBool_bind_eq_add_fg validTagState_of_mem_support_simulateQ1Key withAdvRoCache withSecbAdv withShCrRoCache)
 open Proofs.SignalPqxdh.Security.FgGapDh1Key (runKeyIndFgSim1Key)
-open Proofs.SignalPqxdh.Security.PqxdhDelta (evalDist_simulateQ_testImpl1Key_hasBadKemCorrRecords_eq_tagImpl1Key_false_false hasBadKemCorrRecords hasBadKemCorrRecords_runKeyIndAdvG3Sim1Key_eq_runKeyIndShCrSim1Key ki1KeyStop prob_hasBadKemCorrRecords_1Key_le)
+open Proofs.SignalPqxdh.Security.PqxdhDelta (evalDist_simulateQ_testImpl1Key_hasBadKemCorrRecords_eq_tagImpl1Key_false_false hasBadKemCorrRecords hasBadKemCorrRecords_runKeyIndAdvG3Sim1Key_eq_runKeyIndShCrSim1Key ki1KeyStop)
 open SignalPqxdh (BoundedAdv Bytes CryptoWellFormedPrimitivesδ GapDhWithSign GapDhWithSignReal GapDhWithSign_ne_top GapSigEufCma GapSigEufCmaReal GapSigEufCma_ne_top KemDeltaCorrect KemDeltaCorrectReal KemShCr KemShCrReal KemShCr_ne_top KeyIndAdversary KeyIndInitiatorEntry KeyIndRespEntry KeyIndState Primitives PrincipalEntry QueryBudget Setup SpkBundleEntry activeDhCount activeIdCount activeOpkCount activeSendCount activeSendOpkCount activeSpkCount isKeyIndInitStillFresh isKeyIndRespStillFresh keyIndSpec pqxdhKeyIndBoundActiveReal pqxdhKeyIndImpl1KeyRo)
-open SignalPqxdh.Security (abs_sub_boolBias_abort_or_le allHonestEcPksKeyInd allInitDh2sKeyInd badSigNoCollProbKeyInd1Key ecCollProbKeyInd1Key hasBadSigKeyInd hasDuplicateBytes hasDuplicateBytes_append_of_left hasEcPkCollisionKeyInd hasKemPkCollisionKeyInd kemCollProbKeyInd1Key kemDecapsFailureTermReal keyInd1KeyAllTestedClean noPrinPkColl ofReal_pqxdhKeyIndAdvantageBoundActiveδReal pqxdhKeyIndAdvantageBoundActiveδ pqxdhKeyIndAdvantageBoundActiveδReal pqxdhKeyIndAdvantageBoundActiveδ_mono_δ runKeyInd1KeySim)
+open SignalPqxdh.Security (abs_sub_boolBias_abort_or_le allHonestEcPksKeyInd allInitDh2sKeyInd badSigNoCollProbKeyInd1Key ecCollProbKeyInd1Key hasBadSigKeyInd hasDuplicateBytes hasDuplicateBytes_append_of_left hasEcPkCollisionKeyInd hasKemPkCollisionKeyInd kemCollProbKeyInd1Key kemDecapsFailureTermActiveReal keyInd1KeyAllTestedClean noPrinPkColl ofReal_pqxdhKeyIndAdvantageBoundActiveδReal pqxdhKeyIndAdvantageBoundActiveδ pqxdhKeyIndAdvantageBoundActiveδReal pqxdhKeyIndAdvantageBoundActiveδ_mono_δ runKeyInd1KeySim)
 open SignalPqxdh.Security.Abstract (KeyInd1KeyHybridRo pqxdhKeyInd1KeyHybridExpForHandshake)
 open SignalPqxdh.Security.RoKem (KeyIndShCrState)
 
@@ -95,7 +95,7 @@ open Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs
 open Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveShcrEval
   (kemShCrReal_shcrKeyInd1KeyActiveAtomicProg_eq)
 open Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveShcrHop
-  (badKemShCrProbKeyInd1Key_le_kemShCr_active)
+  (badKemShCrProbKeyInd1Key_le_kemShCr_active prob_hasBadKemCorrRecords_1Key_le_active)
 open Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveSigEval
   (gapSigEufCmaReal_sigKeyInd1KeyActiveAtomicProg_eq)
 open Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveSigHop
@@ -526,7 +526,7 @@ private theorem hybridCoupling (S : Setup) (P : Primitives) (maxLen : ℕ)
     hybridAdv3 S P A ≤
       2 * (𝒟[runKeyIndFgSim1Key S P A >>= fun x =>
         pure (badKeyIndFgAny4 P maxLen x.2.2.base x.2.2.advRoLog)] {true}).toReal +
-      2 * (𝒟[runKeyIndShCrSim1Key S P A >>= fun x =>
+      (𝒟[runKeyIndShCrSim1Key S P A >>= fun x =>
         pure (hasBadKemCorrRecords S P x.2.2.initKemRecs x.2.2.recvKemRecs)] {true}).toReal := by
   let initFalse : KeyIndAdvCutoffState S :=
     { shCr := { base := SignalPqxdh.KeyIndState.empty S false }, advRoLog := [] }
@@ -542,6 +542,7 @@ private theorem hybridCoupling (S : Setup) (P : Primitives) (maxLen : ℕ)
       (StateT (KeyIndLazyState S) ProbComp) + pqxdhKeyIndAdvTagImpl1Key false false false S P
   let fullT := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
       (StateT (KeyIndLazyState S) ProbComp) + pqxdhKeyIndAdvTagImpl1Key false false true S P
+  have hUnifTrue : 𝒟[($ᵗ Bool : ProbComp Bool)] {true} = (1 / 2 : ℝ≥0∞) := by simp
   have hRel := (simulateQ_relCoupled_or_stop
       (pqxdhKeyIndAdvTagImpl1Key false false false S P)
       (pqxdhKeyIndAdvTagImpl1Key false false true S P)
@@ -553,7 +554,7 @@ private theorem hybridCoupling (S : Setup) (P : Primitives) (maxLen : ℕ)
       (relCoupled_pqxdhKeyIndAdvTagImpl1Key_false_false_step P)
       A.run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S)
       (lazyTagCacheAgree_empty S)).and_support
-  have hSym := hRel.evalDist_bind_le_sym
+  have hSym := hRel.evalDist_bind_le_sym_half
     (fun p5 => badKeyIndFgAny4 P maxLen p5.2.adv.shCr.base p5.2.adv.advRoLog ||
       hasBadKemCorrRecords S P p5.2.adv.shCr.initKemRecs p5.2.adv.shCr.recvKemRecs)
     (fun p6 => badKeyIndFgAny4 P maxLen p6.2.adv.shCr.base p6.2.adv.advRoLog ||
@@ -564,15 +565,20 @@ private theorem hybridCoupling (S : Setup) (P : Primitives) (maxLen : ℕ)
       rintro p5 p6 ⟨⟨hEq, hAg⟩ | ⟨hs5, hs6⟩, hp5, hp6⟩
       · left
         rw [hEq, finalizeKeyIndHybridG3_eq_of_lazyTagCacheAgree P p6.1 p5.2 p6.2 hAg]
-      · rcases hStop false p5 hp5 hs5 with hb5 | ha5 | hc5
-        · exact Or.inr (Or.inl (by simp [hb5]))
+      · right
+        constructor
+        · rcases hStop false p5 hp5 hs5 with hb5 | ha5 | hc5
+          · exact Or.inl (by simp [hb5])
+          · exact Or.inr (by
+              rw [finalizeKeyIndHybridG3_of_isKeyIndG3Abort S P true p5.1 p5.2.adv.shCr ha5,
+                  hUnifTrue])
+          · exact Or.inl (by simp [hc5])
         · rcases hStop true p6 hp6 hs6 with hb6 | ha6 | hc6
-          · exact Or.inr (Or.inr (by simp [hb6]))
-          · left
-            rw [finalizeKeyIndHybridG3_of_isKeyIndG3Abort S P true p5.1 p5.2.adv.shCr ha5,
-                finalizeKeyIndHybridG3_of_isKeyIndG3Abort S P true p6.1 p6.2.adv.shCr ha6]
-          · exact Or.inr (Or.inr (by simp [hc6]))
-        · exact Or.inr (Or.inl (by simp [hc5])))
+          · exact Or.inl (by simp [hb6])
+          · exact Or.inr (by
+              rw [finalizeKeyIndHybridG3_of_isKeyIndG3Abort S P true p6.1 p6.2.adv.shCr ha6,
+                  hUnifTrue])
+          · exact Or.inl (by simp [hc6]))
   have hOrF := Proofs.SignalPqxdh.Security.PqxdhDelta.KICoupling.evalDist_bind_pure_or_le
     ((simulateQ fullF A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S))
     (fun p5 => badKeyIndFgAny4 P maxLen p5.2.adv.shCr.base p5.2.adv.advRoLog)
@@ -586,6 +592,7 @@ private theorem hybridCoupling (S : Setup) (P : Primitives) (maxLen : ℕ)
           fun p5 => finalizeKeyIndHybridG3 S P true p5.1 p5.2.adv.shCr] {true} ≤
         𝒟[(simulateQ fullT A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
           fun p6 => finalizeKeyIndHybridG3 S P true p6.1 p6.2.adv.shCr] {true} +
+        (1 / 2 : ℝ≥0∞) *
         ((𝒟[(simulateQ fullF A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
             fun p5 => pure (badKeyIndFgAny4 P maxLen p5.2.adv.shCr.base p5.2.adv.advRoLog)] {true} +
           𝒟[(simulateQ fullT A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
@@ -594,14 +601,28 @@ private theorem hybridCoupling (S : Setup) (P : Primitives) (maxLen : ℕ)
             fun p5 => pure (hasBadKemCorrRecords S P p5.2.adv.shCr.initKemRecs p5.2.adv.shCr.recvKemRecs)] {true} +
           𝒟[(simulateQ fullT A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
             fun p6 => pure (hasBadKemCorrRecords S P p6.2.adv.shCr.initKemRecs p6.2.adv.shCr.recvKemRecs)] {true})) := by
-    calc _ ≤ _ := hSym.1
-      _ ≤ _ := add_le_add (add_le_add_right hOrF _) hOrT
-      _ = _ := by ac_rfl
+    calc 𝒟[(simulateQ fullF A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
+            fun p5 => finalizeKeyIndHybridG3 S P true p5.1 p5.2.adv.shCr] {true}
+        ≤ _ := hSym.1
+      _ ≤ 𝒟[(simulateQ fullT A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
+            fun p6 => finalizeKeyIndHybridG3 S P true p6.1 p6.2.adv.shCr] {true} +
+          (1 / 2 : ℝ≥0∞) * (𝒟[(simulateQ fullF A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
+            fun p5 => pure (badKeyIndFgAny4 P maxLen p5.2.adv.shCr.base p5.2.adv.advRoLog)] {true} +
+           𝒟[(simulateQ fullF A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
+            fun p5 => pure (hasBadKemCorrRecords S P p5.2.adv.shCr.initKemRecs p5.2.adv.shCr.recvKemRecs)] {true}) +
+          (1 / 2 : ℝ≥0∞) * (𝒟[(simulateQ fullT A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
+            fun p6 => pure (badKeyIndFgAny4 P maxLen p6.2.adv.shCr.base p6.2.adv.advRoLog)] {true} +
+           𝒟[(simulateQ fullT A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
+            fun p6 => pure (hasBadKemCorrRecords S P p6.2.adv.shCr.initKemRecs p6.2.adv.shCr.recvKemRecs)] {true}) :=
+          add_le_add (add_le_add_right (mul_le_mul_of_nonneg_left hOrF zero_le) _)
+            (mul_le_mul_of_nonneg_left hOrT zero_le)
+      _ = _ := by ring
   have hSym2 :
       𝒟[(simulateQ fullT A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
           fun p6 => finalizeKeyIndHybridG3 S P true p6.1 p6.2.adv.shCr] {true} ≤
         𝒟[(simulateQ fullF A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
           fun p5 => finalizeKeyIndHybridG3 S P true p5.1 p5.2.adv.shCr] {true} +
+        (1 / 2 : ℝ≥0∞) *
         ((𝒟[(simulateQ fullF A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
             fun p5 => pure (badKeyIndFgAny4 P maxLen p5.2.adv.shCr.base p5.2.adv.advRoLog)] {true} +
           𝒟[(simulateQ fullT A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
@@ -615,16 +636,17 @@ private theorem hybridCoupling (S : Setup) (P : Primitives) (maxLen : ℕ)
         ≤ _ := hSym.2
       _ ≤ 𝒟[(simulateQ fullF A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
             fun p5 => finalizeKeyIndHybridG3 S P true p5.1 p5.2.adv.shCr] {true} +
-          (𝒟[(simulateQ fullF A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
+          (1 / 2 : ℝ≥0∞) * (𝒟[(simulateQ fullF A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
             fun p5 => pure (badKeyIndFgAny4 P maxLen p5.2.adv.shCr.base p5.2.adv.advRoLog)] {true} +
            𝒟[(simulateQ fullF A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
             fun p5 => pure (hasBadKemCorrRecords S P p5.2.adv.shCr.initKemRecs p5.2.adv.shCr.recvKemRecs)] {true}) +
-          (𝒟[(simulateQ fullT A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
+          (1 / 2 : ℝ≥0∞) * (𝒟[(simulateQ fullT A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
             fun p6 => pure (badKeyIndFgAny4 P maxLen p6.2.adv.shCr.base p6.2.adv.advRoLog)] {true} +
            𝒟[(simulateQ fullT A.run).run (Proofs.SignalPqxdh.Security.KeyIndLazyState.empty S) >>=
             fun p6 => pure (hasBadKemCorrRecords S P p6.2.adv.shCr.initKemRecs p6.2.adv.shCr.recvKemRecs)] {true}) :=
-          add_le_add (add_le_add_right hOrF _) hOrT
-      _ = _ := by ac_rfl
+          add_le_add (add_le_add_right (mul_le_mul_of_nonneg_left hOrF zero_le) _)
+            (mul_le_mul_of_nonneg_left hOrT zero_le)
+      _ = _ := by ring
   rw [← evalDist_simulateQ_testImpl1Key_hybridG3_eq_tagImpl1Key_false_false false P true A.run,
       ← evalDist_simulateQ_testImpl1Key_hybridG3_eq_tagImpl1Key_false_false true P true A.run,
       ← evalDist_simulateQ_testImpl1Key_badKeyIndFgAny_eq_tagImpl1Key_false_false false P maxLen A.run,
@@ -721,13 +743,30 @@ private theorem hybridCoupling (S : Setup) (P : Primitives) (maxLen : ℕ)
   have hfBad : _ ≠ ⊤ := ENNReal.add_ne_top.mpr ⟨hfBF, hfBT⟩
   have hfCorr : _ ≠ ⊤ := ENNReal.add_ne_top.mpr ⟨hfCF, hfCT⟩
   have hfTot : _ ≠ ⊤ := ENNReal.add_ne_top.mpr ⟨hfBad, hfCorr⟩
-  have h1r := (ENNReal.toReal_le_toReal hfF (ENNReal.add_ne_top.mpr ⟨hfT, hfTot⟩)).mpr hSym1
-  have h2r := (ENNReal.toReal_le_toReal hfT (ENNReal.add_ne_top.mpr ⟨hfF, hfTot⟩)).mpr hSym2
-  rw [ENNReal.toReal_add hfT hfTot, ENNReal.toReal_add hfBad hfCorr,
+  have hfHalf : (1 / 2 : ℝ≥0∞) ≠ ⊤ := by simp
+  have hfHalfTot : (1 / 2 : ℝ≥0∞) *
+      ((𝒟[(simulateQ impl A.run).run initFalse >>= fun p =>
+          pure (badKeyIndFgAny4 P maxLen p.2.shCr.base p.2.advRoLog)] {true} +
+        𝒟[(simulateQ impl A.run).run initTrue >>= fun p =>
+          pure (badKeyIndFgAny4 P maxLen p.2.shCr.base p.2.advRoLog)] {true}) +
+       (𝒟[(simulateQ impl A.run).run initFalse >>= fun p =>
+          pure (hasBadKemCorrRecords S P p.2.shCr.initKemRecs p.2.shCr.recvKemRecs)] {true} +
+        𝒟[(simulateQ impl A.run).run initTrue >>= fun p =>
+          pure (hasBadKemCorrRecords S P p.2.shCr.initKemRecs p.2.shCr.recvKemRecs)] {true})) ≠ ⊤ :=
+    ENNReal.mul_ne_top hfHalf hfTot
+  have hHalfToReal : (1 / 2 : ℝ≥0∞).toReal = (1 / 2 : ℝ) := by norm_num
+  have h1r := (ENNReal.toReal_le_toReal hfF (ENNReal.add_ne_top.mpr ⟨hfT, hfHalfTot⟩)).mpr hSym1
+  have h2r := (ENNReal.toReal_le_toReal hfT (ENNReal.add_ne_top.mpr ⟨hfF, hfHalfTot⟩)).mpr hSym2
+  rw [ENNReal.toReal_add hfT hfHalfTot, ENNReal.toReal_mul, hHalfToReal,
+      ENNReal.toReal_add hfBad hfCorr,
       ENNReal.toReal_add hfBF hfBT, ENNReal.toReal_add hfCF hfCT] at h1r
-  rw [ENNReal.toReal_add hfF hfTot, ENNReal.toReal_add hfBad hfCorr,
+  rw [ENNReal.toReal_add hfF hfHalfTot, ENNReal.toReal_mul, hHalfToReal,
+      ENNReal.toReal_add hfBad hfCorr,
       ENNReal.toReal_add hfBF hfBT, ENNReal.toReal_add hfCF hfCT] at h2r
-  rw [hybridAdv3_eq_abs_sub_branch, hBadSum, hCorrSum]
+  have hFgNonneg : 0 ≤ (𝒟[runKeyIndFgSim1Key S P A >>= fun x =>
+      pure (badKeyIndFgAny4 P maxLen x.2.2.base x.2.2.advRoLog)] {true}).toReal :=
+    ENNReal.toReal_nonneg
+  rw [hybridAdv3_eq_abs_sub_branch]
   exact abs_sub_le_iff.mpr ⟨by linarith, by linarith⟩
 
 /-! ## §3. Headline Classical Security Bound for `KeyInd1KeyHybridRo` -/
@@ -762,7 +801,11 @@ theorem keyInd1KeyHybridRo_le_classical (S : Setup) (P : Primitives)
       prob_badKeyIndFgDh2OrdAt_1Key_le_gapDhWithSign_active S P hP b A hsOrd hpOrd)
     (fun _sOpkOrd hsOrd _opkOrd hoOrd =>
       prob_badKeyIndFgDh4OrdAt_1Key_le_gapDhWithSign_active S b P hP A hsOrd hoOrd)
-  have hCorr := prob_hasBadKemCorrRecords_1Key_le S P δR hδR A.1
+  have hCorr :
+      (𝒟[runKeyIndShCrSim1Key S P A.1 >>= fun x =>
+        pure (hasBadKemCorrRecords S P x.2.2.initKemRecs x.2.2.recvKemRecs)] {true}).toReal ≤
+        (activeSendCount S b.q_on : ℝ) * (activeSpkCount S b.q_on : ℝ) * δR :=
+    prob_hasBadKemCorrRecords_1Key_le_active S P δR hδR b A
   have hGdhEq :
       GapDhWithSignReal P P.isValidDhTriple P.pow8
           ((pqxdhKeyInd1KeyKindCostedSims S).eval.gdh b A) =
@@ -779,9 +822,8 @@ theorem keyInd1KeyHybridRo_le_classical (S : Setup) (P : Primitives)
       (activeOpkCount S b.q_on : ℝ) * (activeSendOpkCount S b.q_on : ℝ) := by
     unfold fgActiveTotalIndexCount; push_cast; ring
   rw [hTot] at hG
-  have hTerm : 2 * ((S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ) * δR) =
-      kemDecapsFailureTermReal S δR := by
-    unfold kemDecapsFailureTermReal; ring
+  have hTerm : (activeSendCount S b.q_on : ℝ) * (activeSpkCount S b.q_on : ℝ) * δR =
+      kemDecapsFailureTermActiveReal S b.q_on δR := rfl
   have hNonneg0 : 0 ≤ hybridAdv0 S P A.1 := ENNReal.toReal_nonneg
   have hNonneg3 : 0 ≤ hybridAdv3 S P A.1 := ENNReal.toReal_nonneg
   have htri := abs_sub_le (hybridAdv0 S P A.1) (hybridAdv3 S P A.1) 0

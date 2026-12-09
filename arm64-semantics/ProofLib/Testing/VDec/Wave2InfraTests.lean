@@ -29,7 +29,7 @@ End-to-end and unit regression tests exercising:
    `IRReaches` (for both `⊢` and `⊢ |==>` invariants).
 3. **`Focus` 32/64-bit slice-lemma unification**: `hent`-first argument order in
    `wpOps_load32_u32_slice`, `wpOps_load64_slice`, `wpOps_store32_slice`.
-4. **Unambiguous `open Carbon VDec.IR`**: `sepExists_sepConj_left` and
+4. **Unambiguous `open AtomSep VDec.IR`**: `sepExists_sepConj_left` and
    `truncate32_zeroExtend64` resolve without ambiguity.
 5. **Universe-polymorphic `wpOps_exists_left_frame` & `ir_exists`** over `Type 1`, plus
    `irFnOk_abiSret7` / `irFnOk_abiSret8`.
@@ -47,7 +47,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.Wave2Infra
 
-open Arm64 Arm64.Process Arm64.Obj Carbon Carbon.ObjLink
+open Arm64 Arm64.Process Arm64.Obj AtomSep AtomSep.ObjLink
 open VDec.IR VDec.Lift VDec.Extract VDec.Extract.RWArray
 
 public abbrev le32 (w : BitVec 32) : List (BitVec 8) :=
@@ -295,11 +295,11 @@ public theorem focus_slice_unification_test (callees : CalleeEnv) (base : BitVec
           (fun rv P => P ⊢ ⌜rv = [Val.i32 (Arm64.word32OfBytesLE bs 4)]⌝ ∗
             ptsTo base dq bs)
           (.ret [0]) env' P' [] ab (fun _ _ => False)) := by
-  ir_steps
+  ir_pure
   refine wpOps_load32_u32_slice (base := base) (off := 4)
     (v := Arm64.word32OfBytesLE bs 4)
     (Entails.of_eq (sepConj_emp _).symm) (by simp) (by omega)
-    (Carbon.Pure.leBytes32_word32OfBytesLE (by omega)).symm ?_
+    (AtomSep.Pure.leBytes32_word32OfBytesLE (by omega)).symm ?_
   apply wpOps.nil
   dsimp only [wpTerm, envGetList, envGet]
   exact pure_sepConj_intro_left rfl (by sep_perm)
@@ -314,18 +314,18 @@ public theorem focus_store32_unification_test (callees : CalleeEnv) (base : BitV
       [Val.i32 v, Val.i64 base] (ptsTo base .full bs)
       (fun env' P' =>
         wpTerm callees (fun _ _ _ => True)
-          (fun _ P => P ⊢ ptsTo base .full (Carbon.Pure.writeSlice bs 4 (Arm64.leBytes32 v)))
+          (fun _ P => P ⊢ ptsTo base .full (AtomSep.Pure.writeSlice bs 4 (Arm64.leBytes32 v)))
           (.ret []) env' P' [] ab (fun _ _ => False)) := by
-  ir_steps
+  ir_pure
   refine wpOps_store32_slice (base := base) (off := 4)
     (oldV := Arm64.word32OfBytesLE bs 4) (newV := v)
     (Entails.of_eq (sepConj_emp _).symm) (by simp) (by simp) (by omega)
-    (Carbon.Pure.leBytes32_word32OfBytesLE (by omega)).symm rfl ?_
+    (AtomSep.Pure.leBytes32_word32OfBytesLE (by omega)).symm rfl ?_
   apply wpOps.nil
   dsimp only [wpTerm, envGetList, envGet]
   sep_perm
 
-/-- With both `Carbon` and `VDec.IR` open, bare `sepExists_sepConj_left` and bare
+/-- With both `AtomSep` and `VDec.IR` open, bare `sepExists_sepConj_left` and bare
     `truncate32_zeroExtend64` resolve unambiguously (while `VDec.IR.*` remain qualified). -/
 public theorem bug43_unambiguous_names_test (x : BitVec 32) (P : Nat → SepProp) (Q : SepProp) :
     (BitVec.zeroExtend 64 x).truncate 32 = x ∧
@@ -443,7 +443,7 @@ public theorem vdec_lift_monadic_test (onExit : ProcessOutcome → Prop) (pl : L
   intro rb ab
   simp [evalMonadicFuel, addIR, evalMonadicOps, evalPureOp, envGetList, envGet,
     addSpec, abiCallPost, Val.as64, regsOfArgs]
-  exact mprog_ret_noalloca (pure_intro rfl)
+  exact mprog_ret_frame (pure_intro rfl)
 
 private theorem addMonadic_eq (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64)
     (x0 x1 : BitVec 64) :
@@ -467,7 +467,7 @@ public theorem vdec_lift_monadic_nontrivial_hpre_and_eq_test (onExit : ProcessOu
   · -- Second subgoal: `readCallArgVals_2` AND `eq := addMonadic_eq` already fired!
     intro rb ab
     simp only [addSpec, abiCallPost, regsOfArgs]
-    exact mprog_ret_noalloca (pure_sepConj_elim_left fun _ => pure_intro rfl)
+    exact mprog_ret_frame (pure_elim fun _ => pure_intro rfl)
 
 /--
 error: vdec_lift ir: option `eq` is only supported by `vdec_lift monadic`
@@ -732,7 +732,7 @@ public theorem tailCall_bupd_test (pl : LinkPlacement) (indTarget p q v0 w0 : Bi
         refine pure_sepConj_elim_left fun hr0 => ?_
         have hdrop : ptsToU64 q .full w0 ⊢ |==> ptsToUninit q 8 := by
           have h := ptsTo_uninit_of_full q (Arm64.leBytes64 w0)
-          simpa [ptsToU64, Carbon.Pure.leBytes64_length] using h
+          simpa [ptsToU64, AtomSep.Pure.leBytes64_length] using h
         refine Entails.trans (sepConj_mono Entails.rfl hdrop) ?_
         refine Entails.trans (bupd_frame_l _ _) ?_
         exact bupd_mono (pure_sepConj_intro_left (by simp [hr0]) (by sep_perm))
@@ -773,8 +773,8 @@ public theorem mprog_fractional_dq_and_sub_test (callees : CalleeEnv)
   refine mprog_load_u32_dq (addr := p32) (dq := dq) (v := v32) (by sep_perm) ?_
   refine mprog_load_u64_dq (addr := p64) (dq := dq) (v := v64) (by sep_perm) ?_
   refine MProgOk.ret ?_
-  simp only [List.headD, Carbon.Pure.word16OfBytesLE_leBytes16,
-    Carbon.Pure.word32OfBytesLE_leBytes32, Carbon.Pure.word64OfBytesLE_leBytes64,
+  simp only [List.headD, AtomSep.Pure.word16OfBytesLE_leBytes16,
+    AtomSep.Pure.word32OfBytesLE_leBytes32, AtomSep.Pure.word64OfBytesLE_leBytes64,
     rwRegionsOwn, regionsOwn]
   exact Entails.trans (pure_sepConj_intro_left trivial (by sep_perm)) (bupd_intro _)
 

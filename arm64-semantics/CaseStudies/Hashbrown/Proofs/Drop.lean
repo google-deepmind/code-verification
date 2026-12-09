@@ -11,29 +11,28 @@ module
 
 public import CaseStudies.Hashbrown.Proofs.AllocShims
 public import CaseStudies.Hashbrown.Proofs.MapSpecs
+import ProofLib.VDec.V2
+import CaseStudies.Hashbrown.Generated.DropDecomp
 
 /-!
 # `hashbrown_drop` Machine Proof & Table Reclamation (`CaseStudies.Hashbrown.Proofs.Drop`)
 
-Proves `hb_drop_ok` (`HashbrownMapOps.drop_ok`) over `hbDropAtom` (`0x225c24..0x225c4c`, 11
-instructions) together with reusable view-shift (`|==>`) reclamation lemmas converting
-`rawMapHdrOwn` and allocated `TableBucketsOwn + mirrorCtrlBytes` slices back into `ptsToUninit`
-for `Drop` and `ReserveRehash`.
+Proves `hb_drop_ok` (`HashbrownMapOps.drop_ok`) over `hbDropAtom` (11 instructions, branch on empty
+vs. allocated table + tail call to `__rust_dealloc`) via VDec V2 + IPM, together with reusable
+view-shift (`|==>`) reclamation lemmas converting `rawMapHdrOwn` and allocated
+`TableBucketsOwn + mirrorCtrlBytes` slices back into `ptsToUninit` for `Drop` and `ReserveRehash`.
 -/
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ABI.V2 AtomSep.IPM AtomSep.ObjLink
 open VerifiedLibraries VerifiedLibraries.Mallocng VerifiedLibraries.RustStd
 open CaseStudies.Hashbrown.Pure
-
-attribute [local simp]
-  freeTablePoolSpec_frameX16 freeTablePoolSpec_frameX30
-  hbDropSpec_frameX16 hbDropSpec_frameX30
+open CaseStudies.Hashbrown.Generated.DropDecomp
 
 /-! ## 1. Reusable Header & Backing-Table Reclamation Lemmas (`|==> ptsToUninit`) -/
 
@@ -194,6 +193,58 @@ private theorem drop_dealloc_base_eq (ctrl : BitVec 64) (buckets : Nat)
   change ctrl.toNat - (buckets - 1) * 16 - 16 = ctrl.toNat - 16 * buckets
   omega
 
+private abbrev hbDropCallSpec (pool : Nat → Nat → Nat → Bool → SepProp)
+    (block : BitVec 64 → Nat → SepProp)
+    (mapPtr : BitVec 64) (entries : List Pure.BucketEntry) (m : CliMap)
+    (netBudget liveUsed : Nat) (sc : Bool) (freeStackNeed : Nat) : CallSpec :=
+  CallSpec.fn1_void (64 + freeStackNeed)
+    (pre := fun x0 =>
+      ⌜x0 = mapPtr ∧ liveTableCost entries ≤ liveUsed ∧ liveUsed ≤ netBudget⌝ ∗
+      U64MapOwn block mapPtr entries m ∗
+      pool netBudget liveUsed (liveTableCount entries) sc)
+    (post := fun _ =>
+      ptsToUninit mapPtr 32 ∗
+      pool netBudget (liveUsed - liveTableCost entries) 0 sc)
+
+private abbrev deallocCallSpec (pool : Nat → Nat → Nat → Bool → SepProp)
+    (block : BitVec 64 → Nat → SepProp)
+    (ptr : BitVec 64) (req netBudget liveUsed liveTables : Nat) (sc : Bool)
+    (freeStackNeed : Nat) : CallSpec :=
+  CallSpec.fn3_void freeStackNeed
+    (pre := fun x0 _ _ =>
+      ⌜x0 = ptr ∧
+        ptr ≠ 0#64 ∧
+        IsSwissTableReq req ∧
+        1 ≤ liveTables ∧
+        Pure.tableAllocCost req ≤ liveUsed ∧
+        liveUsed ≤ netBudget⌝ ∗
+      ptsToUninit ptr req ∗
+      block ptr req ∗
+      pool netBudget liveUsed liveTables sc)
+    (post := fun _ _ _ =>
+      pool netBudget (liveUsed - Pure.tableAllocCost req) (liveTables - 1) sc)
+
+private theorem rawMapHdr_uninit_wand (mapPtr : BitVec 64) (h : RawMapHdr) :
+    ptsTo mapPtr .full (leBytes64 h.ctrl) ⊢
+      ptsTo (mapPtr + 8#64) .full (leBytes64 h.bucketMask) -∗
+      ptsTo (mapPtr + 16#64) .full (leBytes64 h.growthLeft) -∗
+      ptsTo (mapPtr + 24#64) .full (leBytes64 h.items) -∗
+      |==> ptsToUninit mapPtr 32 := by
+  refine sepImp_intro (sepImp_intro (sepImp_intro ?_))
+  refine Entails.trans ?_ (rawMapHdrOwn_to_uninit mapPtr h)
+  dsimp only [rawMapHdrOwn, ptsToU64]; sep_perm
+
+private theorem allocatedTableRaw_uninit_wand (ctrl : BitVec 64)
+    (entries : List Pure.BucketEntry) (ctrlBytes : List (BitVec 8))
+    (hctrl : 16 * entries.length ≤ ctrl.toNat)
+    (hreq64 : Pure.tableAllocBytes entries.length ≤ 2 ^ 64)
+    (hcb_len : ctrlBytes.length = entries.length + 8) :
+    TableBucketsOwn ctrl entries ⊢
+      ptsTo ctrl .full ctrlBytes -∗
+      |==> ptsToUninit (ctrl - BitVec.ofNat 64 (16 * entries.length))
+        (Pure.tableAllocBytes entries.length) :=
+  sepImp_intro (allocatedTableRaw_to_uninit ctrl entries ctrlBytes hctrl hreq64 hcb_len)
+
 /-- Atom-level proof of `hashbrown_drop` (`hbDropAtom`). -/
 theorem hb_drop_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -207,156 +258,129 @@ theorem hb_drop_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hm_ctx : ctx ⊢ m.Ctx) :
     AbiCallOk onExit (pl.atomAddr hbDropAtom.id) ctx
       (hbDropSpec ta.Pool m.Block mapPtr entries mapM netBudget liveUsed sc m.freeStackNeed) := by
-  have hven_drop : pl.veneerAt hbDropAtom.id 0x24 = none := hpl_app.ven_hb_drop
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [hbDropSpec]
-  apply Reaches.assert_pure
-    (φ := rb.x0 = mapPtr ∧ liveTableCost entries ≤ liveUsed ∧ liveUsed ≤ netBudget)
-    (by sep_frame)
-  intro ⟨hx0, hcost_le, hlu_le⟩
-  subst mapPtr
-  conv =>
-    arg 3
-    dsimp only [U64MapOwn]
-    simp only [sepExists_sepConj_left, sepExists_sepConj_right]
-  refine Reaches.exists_left fun h => ?_
-  apply Reaches.assert_pure
-    (φ := rb.x0 ≠ 0#64 ∧ rb.x0.toNat % 8 = 0 ∧ rb.x0.toNat + 32 ≤ 2 ^ 64 ∧
-      Pure.SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
-      Pure.RefinesAssocMap entries mapM)
-    (by sep_frame)
-  intro ⟨_hmap_ne, _hmap_align, _hmap_bnd, hinv, _href⟩
-  by_cases hempty : entries.isEmpty
-  · -- Case 1: unallocated empty map (`entries = []`, `bucketMask = 0`)
-    have hent_nil : entries = [] := List.isEmpty_iff.mp hempty
-    subst hent_nil
-    conv => arg 3; dsimp only [TableBackingOwn]; simp only [List.isEmpty_nil, ↓reduceIte]
-    apply Reaches.assert_pure
-      (φ := True ∧ h.bucketMask = 0#64 ∧ h.growthLeft = 0#64 ∧ h.items = 0#64 ∧
-        h.ctrl ≠ 0#64 ∧ h.ctrl.toNat % 8 = 0 ∧ h.ctrl.toNat + 8 ≤ 2 ^ 64)
-      (by sep_frame)
-    intro ⟨_, hmask0, _⟩
-    dsimp only [rawMapHdrOwn]
-    sym_steps 1
-    sym_branch hbr
-    · -- `cbz x8, +0x28` taken (`x8 = 0`)
-      have hcost0 : liveTableCost ([] : List Pure.BucketEntry) = 0 := rfl
-      have hcnt0 : liveTableCount ([] : List Pure.BucketEntry) = 0 := rfl
-      rw [hcost0, hcnt0, Nat.sub_zero]
-      refine reaches_bupd_replace
-        (A := rawMapHdrOwn rb.x0 .full h)
-        (B := ptsToUninit rb.x0 32)
-        (Pre := ctx ∗ regsOwn { rb with x8 := h.bucketMask } ∗
-          StackBelow rb.sp (64 + m.freeStackNeed) ∗ ta.Pool netBudget liveUsed 0 sc)
-        (by dsimp only [rawMapHdrOwn]; sep_frame)
-        (rawMapHdrOwn_to_uninit rb.x0 h) ?_
-      sym_ret
-    · exfalso
-      simp [hmask0] at hbr
-  · -- Case 2: allocated map (`entries.length = 2^k ≥ 4`, `bucketMask = buckets - 1 ≠ 0`)
-    have hempty_f : entries.isEmpty = false := Bool.eq_false_iff.mpr hempty
-    have hent_ne : entries ≠ [] := fun hnil => hempty (List.isEmpty_iff.mpr hnil)
-    rcases hinv with ⟨hnil, _⟩ | ⟨k, hk2, hk30, hlen_pow, _hitems, _hcap, _hnodup, _hprobe⟩
-    · exact False.elim (hent_ne hnil)
-    have ⟨hb4, hb_max⟩ := pow2_bounds_of_inv hk2 hk30
-    have hbuckets_ge4 : 4 ≤ entries.length := by omega
-    have hbuckets_max : entries.length ≤ 2 ^ 30 := by omega
-    conv => arg 3; dsimp only [TableBackingOwn]; simp only [hempty_f, Bool.false_eq_true, ↓reduceIte]
-    apply Reaches.assert_pure
-      (φ := h.bucketMask = BitVec.ofNat 64 (entries.length - 1) ∧
-        h.growthLeft = BitVec.ofNat 64 h.growthLeft.toNat ∧
-        h.items = BitVec.ofNat 64 h.items.toNat ∧
-        h.ctrl - BitVec.ofNat 64 (16 * entries.length) ≠ 0#64 ∧
-        (h.ctrl - BitVec.ofNat 64 (16 * entries.length)).toNat % 16 = 0 ∧
-        h.ctrl.toNat = (h.ctrl - BitVec.ofNat 64 (16 * entries.length)).toNat + 16 * entries.length ∧
-        (h.ctrl - BitVec.ofNat 64 (16 * entries.length)).toNat + Pure.tableAllocBytes entries.length ≤ USER_VA_LIMIT ∧
-        (h.ctrl - BitVec.ofNat 64 (16 * entries.length)).toNat + Pure.tableAllocBytes entries.length ≤ 2 ^ 64)
-      (by sep_frame)
-    intro ⟨hmask_eq, _, _, halloc_ne, _, hctrl_nat, _, halloc_bnd64⟩
-    have hmask_ne0 : h.bucketMask ≠ 0#64 := by
-      rw [hmask_eq]
-      intro h0
-      have hnat := congrArg BitVec.toNat h0
-      simp only [BitVec.toNat_ofNat] at hnat
-      have hm1 : (entries.length - 1) % 2 ^ 64 = entries.length - 1 := Nat.mod_eq_of_lt (by omega)
-      omega
-    dsimp only [rawMapHdrOwn]
-    sym_steps 1
-    sym_branch hbr
-    · exfalso
-      exact hmask_ne0 (beq_iff_eq.mp hbr)
-    · sym_steps
-      have hcost_eq : liveTableCost entries = Pure.tableAllocCost (Pure.tableAllocBytes entries.length) := by
-        simp [liveTableCost, hempty_f]
-      have hcnt_eq : liveTableCount entries = 1 := by
-        simp [liveTableCount, hempty_f]
-      have hreq_ok : IsSwissTableReq (Pure.tableAllocBytes entries.length) :=
-        ⟨k, hk2, hk30, by rw [hlen_pow]⟩
+  have hvenLoaded : ctx ⊢ AtomVeneersLoaded hbDropAtom pl :=
+    Entails.trans (affine_elim ctx) <|
+      atomVeneersLoaded_of_relocs fun r hr _ => by
+        rw [hbDrop_relocs_eq] at hr
+        simp only [List.mem_singleton] at hr
+        subst hr
+        exact hpl_app.ven_hb_drop
+  refine VDec.V2.liftFn_abiCallOk_decompiled hbDropAtom hbDropMachCFG hbDropHints hbDropIR
+    (hbDropCallSpec ta.Pool m.Block mapPtr entries mapM netBudget liveUsed sc m.freeStackNeed)
+    hdrop_code hvenLoaded hbDrop_decompiled ?_
+    (hchkSpec := by
+      simp only [VDec.V2.checkFnCallSpec, hbDropCallSpec, CallSpec.fn1_void, CallSig.c,
+        hbDropMachCFG, hbDropHints, hbDropIR, Nat.zero_le, decide_true, Bool.and_true,
+        Bool.and_eq_true]
+      exact ⟨by simp [VDec.Lift.FrameLayout.allAllocasNonNull], by decide⟩)
+  v2_start
+  iUnfold [hbDropCallSpec, CallSpec.fn1_void, CallSpec.a64, CallSpec.listGetD, AbiVal.as64,
+    U64MapOwn, rawMapHdrOwn, ptsToU64]
+  iDestruct H1 as %hpre
+  rcases hpre with ⟨hx0, hcost_le, hlu_le⟩
+  subst a0
+  iDestruct H11 as ⟨h, [%hmap_pure [hctrl hmask hgl hitems] hback]⟩
+  iRename H111 to hpool
+  rcases hmap_pure with ⟨_hmap_ne, _hmap_al, _hmap_bnd, hinv, _href⟩
+  wp_steps
+  wp_branch
+  · -- Empty-table branch (`bucketMask == 0`) -> blk 2 (`ret`)
+    intro hzero
+    simp only [VDec.IR.evalCond, VDec.IR.Val.as64] at hzero
+    have hmask0 : h.bucketMask = 0#64 := eq_of_beq hzero
+    cases entries with
+    | nil =>
+      iDestruct (rawMapHdr_uninit_wand mapPtr h) as hw1
+      iApplyWand hw1 hmask as hw2
+      iApplyWand hw2 hgl as hw3
+      iApplyWand hw3 hitems as hbu
+      iMod hbu as huninit
+      wp_steps
+      wp_ret
+    | cons e es =>
+      rcases hinv with ⟨hnil, _⟩ | ⟨k, hk2, hk30, hlen_pow, _⟩
+      · exact absurd hnil (List.cons_ne_nil _ _)
+      · iUnfold [TableBackingOwn]
+        simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+        iDestruct hback as [%hback_pure _ _ _]
+        have ⟨hb4, hb_max⟩ := pow2_bounds_of_inv hk2 hk30
+        have ht := congrArg BitVec.toNat (hmask0.symm.trans hback_pure.1)
+        simp only [BitVec.toNat_ofNat] at ht
+        rw [Nat.mod_eq_of_lt (by omega)] at ht
+        omega
+  · -- Allocated-table branch (`bucketMask ≠ 0`) -> blk 1 (`tailCall __rust_dealloc`)
+    intro hnz
+    simp only [VDec.IR.evalCond, VDec.IR.Val.as64] at hnz
+    by_cases hempty : entries.isEmpty
+    · have hnil : entries = [] := List.isEmpty_iff.mp hempty
+      subst hnil
+      iUnfold [TableBackingOwn]
+      simp only [List.isEmpty_nil, ↓reduceIte]
+      iDestruct hback as [%hback_pure _]
+      simp [hback_pure.2.1] at hnz
+    · have hempty_f : entries.isEmpty = false := Bool.eq_false_iff.mpr hempty
+      have hent_ne : entries ≠ [] := fun hnil => hempty (List.isEmpty_iff.mpr hnil)
+      rcases hinv with ⟨hnil, _⟩ | ⟨k, hk2, hk30, hlen_pow, _⟩
+      · exact absurd hnil hent_ne
+      have ⟨hb4, hb_max⟩ := pow2_bounds_of_inv hk2 hk30
+      iUnfold [TableBackingOwn]
+      rw [hempty_f]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      iDestruct hback as [%hback_pure hblk hbuckets hctrl_bytes]
+      rcases hback_pure with ⟨hmask_eq, _, _, halloc_ne, _, hctrl_nat, _, halloc_bnd64⟩
+      wp_steps
+      iDestruct (rawMapHdr_uninit_wand mapPtr h) as hw1
+      iApplyWand hw1 hmask as hw2
+      iApplyWand hw2 hgl as hw3
+      iApplyWand hw3 hitems as hbu
+      iMod hbu as huninit
       have hcb_len :
           (Pure.mirrorCtrlBytes entries.length (entries.map Pure.BucketEntry.ctrlByte)).length =
             entries.length + 8 :=
         mirrorCtrlBytes_length (by simp) (hlen_pow ▸ pow2_ge4_cases hk2)
-      have htable_uninit :=
-        allocatedTableRaw_to_uninit h.ctrl entries
-          (Pure.mirrorCtrlBytes entries.length (entries.map Pure.BucketEntry.ctrlByte))
-          (by omega) (by unfold Pure.tableAllocBytes at halloc_bnd64 ⊢; omega) hcb_len
-      have hboth_uninit :
-          (rawMapHdrOwn rb.x0 .full h ∗
-            (TableBucketsOwn h.ctrl entries ∗
-              ptsTo h.ctrl .full
-                (Pure.mirrorCtrlBytes entries.length (entries.map Pure.BucketEntry.ctrlByte)))) ⊢
-            |==> (ptsToUninit rb.x0 32 ∗
-              ptsToUninit (h.ctrl - BitVec.ofNat 64 (16 * entries.length))
-                (Pure.tableAllocBytes entries.length)) :=
-        Entails.trans (sepConj_mono (rawMapHdrOwn_to_uninit rb.x0 h) htable_uninit)
-          (bupd_sepConj _ _)
-      rw [hcnt_eq]
-      refine reaches_bupd_replace
-        (A := rawMapHdrOwn rb.x0 .full h ∗
-          (TableBucketsOwn h.ctrl entries ∗
-            ptsTo h.ctrl .full
-              (Pure.mirrorCtrlBytes entries.length (entries.map Pure.BucketEntry.ctrlByte))))
-        (B := ptsToUninit rb.x0 32 ∗
-          ptsToUninit (h.ctrl - BitVec.ofNat 64 (16 * entries.length))
-            (Pure.tableAllocBytes entries.length))
-        (Pre := ctx ∗
-          regsOwn
-            { rb with
-              x0 := (h.ctrl - (h.bucketMask <<< 4)) - 16#64
-              x1 := ((h.bucketMask <<< 4) + h.bucketMask) + 25#64
-              x2 := 8#64
-              x8 := (h.bucketMask <<< 4) + h.bucketMask
-              x9 := h.ctrl - (h.bucketMask <<< 4)
-              x10 := h.bucketMask <<< 4 } ∗
-          StackBelow rb.sp (64 + m.freeStackNeed) ∗
-          m.Block (h.ctrl - BitVec.ofNat 64 (16 * entries.length))
-            (Pure.tableAllocBytes entries.length) ∗
-          ta.Pool netBudget liveUsed 1 sc)
-        (by dsimp only [rawMapHdrOwn]; sep_frame)
-        hboth_uninit ?_
-      rw [hcost_eq]
-      have hcost_le' : Pure.tableAllocCost (Pure.tableAllocBytes entries.length) ≤ liveUsed :=
-        hcost_eq ▸ hcost_le
-      have hx0_alloc :
-          (h.ctrl - (h.bucketMask <<< 4)) - 16#64 =
-            h.ctrl - BitVec.ofNat 64 (16 * entries.length) := by
-        rw [hmask_eq]
-        exact drop_dealloc_base_eq h.ctrl entries.length hbuckets_ge4 (by omega)
-      have hpre_dealloc :
-          (h.ctrl - (h.bucketMask <<< 4)) - 16#64 =
-            h.ctrl - BitVec.ofNat 64 (16 * entries.length) ∧
-          h.ctrl - BitVec.ofNat 64 (16 * entries.length) ≠ 0#64 ∧
-          IsSwissTableReq (Pure.tableAllocBytes entries.length) ∧
-          1 ≤ 1 ∧
-          Pure.tableAllocCost (Pure.tableAllocBytes entries.length) ≤ liveUsed ∧
-          liveUsed ≤ netBudget :=
-        ⟨hx0_alloc, halloc_ne, hreq_ok, Nat.le_refl 1, hcost_le', hlu_le⟩
-      have hdealloc :=
-        rust_dealloc_table_ok m ta (h.ctrl - BitVec.ofNat 64 (16 * entries.length))
-          (Pure.tableAllocBytes entries.length) netBudget liveUsed 1 sc
-          hpl_rs hpl_app hshim_dealloc hrdl_dealloc hm_ctx
-      sym_call hdealloc
+      iDestruct (allocatedTableRaw_uninit_wand h.ctrl entries
+        (Pure.mirrorCtrlBytes entries.length (entries.map Pure.BucketEntry.ctrlByte))
+        (by omega) (by unfold Pure.tableAllocBytes at halloc_bnd64 ⊢; omega) hcb_len) as htw
+      iApplyWand htw hctrl_bytes as htbl_bu
+      iMod htbl_bu as htbl_uninit
+      let allocPtr := h.ctrl - BitVec.ofNat 64 (16 * entries.length)
+      let req := Pure.tableAllocBytes entries.length
+      have hcost_eq : liveTableCost entries = Pure.tableAllocCost req := by
+        simp [liveTableCost, hempty_f, req]
+      have hcnt_eq : liveTableCount entries = 1 := by
+        simp [liveTableCount, hempty_f]
+      have hdeallocV2 :
+          ctx ⊢ FnSpecAt onExit (pl.symAddr rustDeallocSym)
+            (deallocCallSpec ta.Pool m.Block allocPtr req netBudget liveUsed 1 sc m.freeStackNeed) :=
+        fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _) (fun _ => Entails.rfl)
+          (fun _ _ _ => Entails.rfl)
+          (rust_dealloc_table_ok m ta allocPtr req netBudget liveUsed 1 sc
+            hpl_rs hpl_app hshim_dealloc hrdl_dealloc hm_ctx)
+      have hsym0 :
+          VDec.V2.symAddrOfSigs pl hbDropMachCFG.symSigs 0 =
+            pl.symAddr rustDeallocSym := by
+        simp [VDec.V2.symAddrOfSigs, hbDropMachCFG, LinkPlacement.targetBase]
+      iDestruct (hsym0 ▸ hdeallocV2) as #hdeallocSpec
+      rw [hcnt_eq, hcost_eq]
+      refine EnvsEntails.conseq_goal
+        (VDec.V2.wpTerm_tailCall
+          (deallocCallSpec ta.Pool m.Block allocPtr req netBudget liveUsed 1 sc m.freeStackNeed)
+          (by
+            simp [VDec.V2.CallCfg.checkTailCall, VDec.V2.CallCfg.symRetCount,
+              VDec.V2.symSigOfSigs, VDec.V2.symSigMatches, CallSig.fitsCall,
+              deallocCallSpec, CallSpec.fn3_void, CallSig.c, hbDropMachCFG, hbDropHints,
+              RegLoc.gprs, RegLoc.simds]; rfl)) ?_
+      dsimp only [deallocCallSpec, CallSpec.fn3_void, CallSpec.a64, CallSpec.listGetD,
+        AbiVal.as64, VDec.V2.abiValsOfVals, VDec.V2.abiValOfVal, List.map,
+        VDec.IR.envGetList, VDec.IR.envGet, VDec.IR.Val.as64, hbDropIR]
+      iFrame!
+      iSplit
+      · exact ⟨by rw [hmask_eq]; exact drop_dealloc_base_eq h.ctrl entries.length (by omega) (by omega),
+          halloc_ne, ⟨k, hk2, hk30, by dsimp only [req]; rw [hlen_pow]⟩,
+          Nat.le_refl 1, hcost_eq ▸ hcost_le, hlu_le⟩
+      · iIntros _ hpost
+        iModIntro
+        iFrame!
 
 /-- Public symbol-level proof of `hashbrown_drop` matching `HashbrownMapOps.drop_ok`. -/
 @[fn_spec "hashbrown_drop"]

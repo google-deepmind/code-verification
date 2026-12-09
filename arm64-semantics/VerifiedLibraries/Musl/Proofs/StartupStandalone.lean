@@ -77,9 +77,9 @@ namespace VerifiedLibraries.Musl
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
-open Carbon.Process
+open AtomSep
+open AtomSep.ObjLink
+open AtomSep.Process
 
 /-! ## 1. Standalone CRT Context, Globals, & Placement -/
 

@@ -88,38 +88,19 @@ theorem mem_support_mapComp_tlAuthPrim {Γ : List (Ty pqSig)} {t : Ty pqSig}
 
 theorem atomRoCache_embedVal (st : authStateTy.denote) :
     atomRoCache (embedVal authStateTy st) = valRoCache st := by
-  change List.map (embedVal (.prod (B 192) _)) (valRoCache st) = valRoCache st
-  have hid : embedVal (.prod (B 192) (.prod (B 32) (.prod (B 32) (B 32)))) = id := by
-    funext ⟨k, a, b, c⟩
-    rfl
-  simp [hid]
+  simp [atomRoCache, valRoCache, embedVal]
 
 theorem atomRootRoCache_embedVal (st : authStateTy.denote) :
     atomRootRoCache (embedVal authStateTy st) = valRootRoCache st := by
-  change List.map (embedVal (.prod (.prod (B 32) (B 32)) (.prod (B 32) (B 32))))
-    (valRootRoCache st) = valRootRoCache st
-  have hid : embedVal (.prod (.prod (B 32) (B 32)) (.prod (B 32) (B 32))) = id := by
-    funext ⟨⟨k1, k2⟩, v1, v2⟩
-    rfl
-  simp [hid]
+  simp [atomRootRoCache, valRootRoCache, embedVal]
 
 theorem cpaPayloadRoCache_embedVal (p : cpaPayloadTy.denote) :
     cpaPayloadRoCache (embedVal cpaPayloadTy p) = p.2.2.2.2.2.2.2.2.2.2.2.2.1 := by
-  change List.map (embedVal (.prod (B 192) _)) p.2.2.2.2.2.2.2.2.2.2.2.2.1 =
-    p.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hid : embedVal (.prod (B 192) (.prod (B 32) (.prod (B 32) (B 32)))) = id := by
-    funext ⟨k, a, b, c⟩
-    rfl
-  simp [hid]
+  simp [cpaPayloadRoCache, embedVal]
 
 theorem cpaPayloadRootRoCache_embedVal (p : cpaPayloadTy.denote) :
     cpaPayloadRootRoCache (embedVal cpaPayloadTy p) = p.2.2.2.2.2.2.2.2.2.2.2.2.2 := by
-  change List.map (embedVal (.prod (.prod (B 32) (B 32)) (.prod (B 32) (B 32))))
-    p.2.2.2.2.2.2.2.2.2.2.2.2.2 = p.2.2.2.2.2.2.2.2.2.2.2.2.2
-  have hid : embedVal (.prod (.prod (B 32) (B 32)) (.prod (B 32) (B 32))) = id := by
-    funext ⟨⟨k1, k2⟩, v1, v2⟩
-    rfl
-  simp [hid]
+  simp [cpaPayloadRootRoCache, embedVal]
 
 theorem take_eq_of_length_le {α : Type} {l : List α} {K Q : ℕ}
     (hK : l.length ≤ K) (hQ : l.length ≤ Q) :
@@ -593,6 +574,26 @@ theorem cpaSendSlotKB_fuel_eq (S : Setup) (K_on K_ro Q : ℕ) {n : ℕ}
       pl.2.2.2.2.2.2.2.2.2.2.2.2.1 = valRoCache fhst₀.1.1 ∧
       pl.2.2.2.2.2.2.2.2.2.2.2.2.2 = valRootRoCache fhst₀.1.1
 
+local macro "cpa_abort" h:ident : tactic =>
+  `(tactic| (
+      apply support_prf_ret
+      simpa only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
+        Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] using $h:ident))
+
+local macro "cpa_finish_tail" fhst:ident hb:ident hplRo:ident hdr:ident hrk:ident : tactic =>
+  `(tactic| (
+      iterate 2 (apply support_prf_bindV_any; intro _)
+      apply support_prf_bindV; intro res hres
+      obtain ⟨hb', hro', hrt'⟩ := finishCpaC_preserves $fhst:ident _ _ _ _ _
+        (by simp only [ext_step_wk, env_get_succ]; exact $hb:ident) res hres
+      simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
+        Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] at hro' hrt'
+      apply support_prf_ret
+      simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
+        Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, CpaSendSlotPost]
+      exact ⟨hb', hro'.trans ($hplRo:ident).1 ▸ ($hdr:ident).1,
+        hrt'.trans ($hplRo:ident).2 ▸ ($hrk:ident).1⟩))
+
 theorem cpaSendSlotB_preserves (S : Setup) (Q : ℕ) {n : ℕ}
     (opk allowPause : Bool)
     {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
@@ -609,13 +610,9 @@ theorem cpaSendSlotB_preserves (S : Setup) (Q : ℕ) {n : ℕ}
   unfold _root_.SignalPqxdh.Security.ReductionDsl.AuthAead.cpaSendSlotB
   apply support_prf_letV; intro noneDoneVal hNoneDone
   have hAbort : CpaSendSlotPost n allowPause (env.get (h₃.wk fhst)) noneDoneVal := by
-    simp only [hNoneDone, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-      Expr.eval, CpaSendSlotPost]
+    simp only [hNoneDone, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v, Expr.eval, CpaSendSlotPost]
     exact ⟨hb.mono (Nat.le_succ n), .refl _, .refl _⟩
-  apply support_prf_ite
-  · intro _; apply support_prf_ret
-    simpa only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-      Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] using hAbort
+  apply support_prf_ite; · intro _; cpa_abort hAbort
   intro _
   apply support_prf_letV; intro hstVal hhst
   apply support_prf_letV; intro stVal hst
@@ -625,54 +622,24 @@ theorem cpaSendSlotB_preserves (S : Setup) (Q : ℕ) {n : ℕ}
       _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsBase,
       Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero]
   iterate 4 (apply support_prf_letV; intro _ _)
-  apply support_prf_ite
-  · intro _; apply support_prf_ret
-    simpa only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-      Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] using hAbort
-  intro _
-  apply support_prf_ite
-  · intro _; apply support_prf_ret
-    simpa only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-      Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] using hAbort
-  intro _
-  apply support_prf_caseOptV
-  · apply support_prf_ret
-    simpa only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-      Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] using hAbort
-  intro _
-  apply support_prf_letV; intro _ _
-  apply support_prf_bindV_any; intro _
+  apply support_prf_ite; · intro _; cpa_abort hAbort
+  intro _; apply support_prf_ite; · intro _; cpa_abort hAbort
+  intro _; apply support_prf_caseOptV; · cpa_abort hAbort
+  intro _; apply support_prf_letV; intro _ _; apply support_prf_bindV_any; intro _
   apply support_prf_letV; intro isFreshVal _
-  apply support_prf_ite
-  · intro _; apply support_prf_ret
-    simpa only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-      Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] using hAbort
-  intro _
-  apply support_prf_bindV_any; intro _
-  apply support_prf_ite
-  · intro _; apply support_prf_ret
-    simpa only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-      Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] using hAbort
-  intro _
-  iterate 4 (apply support_prf_bindV_any; intro _)
-  apply support_prf_letV; intro _ _
-  iterate 2 (apply support_prf_bindV_any; intro _)
-  apply support_prf_ite
-  · intro _; apply support_prf_ret
-    simpa only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-      Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] using hAbort
-  intro _
-  apply support_prf_bindV_any; intro _
-  apply support_prf_caseOptV
-  · apply support_prf_ret
-    simpa only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-      Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] using hAbort
+  apply support_prf_ite; · intro _; cpa_abort hAbort
+  intro _; apply support_prf_bindV_any; intro _
+  apply support_prf_ite; · intro _; cpa_abort hAbort
+  intro _; iterate 4 (apply support_prf_bindV_any; intro _)
+  apply support_prf_letV; intro _ _; iterate 2 (apply support_prf_bindV_any; intro _)
+  apply support_prf_ite; · intro _; cpa_abort hAbort
+  intro _; apply support_prf_bindV_any; intro _
+  apply support_prf_caseOptV; · cpa_abort hAbort
   intro _
   iterate 2 (apply support_prf_letV; intro _ _)
   iterate 3 (apply support_prf_bindV_any; intro _)
   apply support_prf_letV; intro isIdealVal hisIdeal
-  have hFreshImpIdeal : isFreshVal = true → isIdealVal = true := by
-    intro hf
+  have hFreshImpIdeal : isFreshVal = true → isIdealVal = true := fun hf => by
     simp only [hisIdeal, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.boolOr,
       _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
       Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, hf, ite_true]
@@ -682,11 +649,8 @@ theorem cpaSendSlotB_preserves (S : Setup) (Q : ℕ) {n : ℕ}
   apply support_prf_bindV; intro drOut hdrOut
   have hdr : CacheStepAtMostOne (valRoCache (env.get (h₃.wk fhst)).1.1) drOut.2 ∧
       (isIdealVal = true → drOut.2 = valRoCache (env.get (h₃.wk fhst)).1.1) := by
-    revert hdrOut
-    apply support_prf_ite
-    · intro hid d hd
-      revert hd; apply support_prf_bindV_any; intro _
-      apply support_prf_ret
+    revert hdrOut; apply support_prf_ite
+    · intro _ d hd; revert hd; apply support_prf_bindV_any; intro _; apply support_prf_ret
       simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
         _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asRoCache,
         Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, hst₀]
@@ -695,23 +659,19 @@ theorem cpaSendSlotB_preserves (S : Setup) (Q : ℕ) {n : ℕ}
       have hnid' : isIdealVal = false := by
         simpa only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
           Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] using hnid
-      have hstep := fun hlen => hkdfRoC_step Q _ _ _ hlen d hd
-      have hstep' : CacheStepAtMostOne (valRoCache (env.get (h₃.wk fhst)).1.1) d.2 := by
-        simpa only [ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, hst₀] using
-          hstep (by simp only [ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, hst₀]; exact hRoQ)
-      exact ⟨hstep', fun ht => by simp [hnid'] at ht⟩
-  apply support_prf_letV; intro _ _
-  apply support_prf_letV; intro roCVal hroC
+      exact ⟨by simpa only [ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, hst₀] using
+          hkdfRoC_step Q _ _ _ (by simpa only [ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, hst₀] using hRoQ) d hd,
+        fun ht => by simp [hnid'] at ht⟩
+  apply support_prf_letV; intro _ _; apply support_prf_letV; intro roCVal hroC
   have hroC₀ : roCVal = drOut.2 := by
     simp only [hroC, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
       Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero]
   apply support_prf_bindV; intro rkOut hrkOut
   have hrk : CacheStepAtMostOne (valRootRoCache (env.get (h₃.wk fhst)).1.1) rkOut.2 ∧
       (isIdealVal = true → rkOut.2 = valRootRoCache (env.get (h₃.wk fhst)).1.1) := by
-    revert hrkOut
-    apply support_prf_ite
-    · intro _ r hr
-      revert hr; iterate 2 (apply support_prf_bindV_any; intro _)
+    revert hrkOut; apply support_prf_ite
+    · intro _ r hr; revert hr
+      iterate 2 (apply support_prf_bindV_any; intro _)
       apply support_prf_ret
       simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
         _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asRootRoCache,
@@ -721,11 +681,9 @@ theorem cpaSendSlotB_preserves (S : Setup) (Q : ℕ) {n : ℕ}
       have hnid' : isIdealVal = false := by
         simpa only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
           Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] using hnid
-      have hstep := fun hlen => rootRoC_step Q _ _ _ _ hlen r hr
-      have hstep' : CacheStepAtMostOne (valRootRoCache (env.get (h₃.wk fhst)).1.1) r.2 := by
-        simpa only [ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, hst₀] using
-          hstep (by simp only [ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, hst₀]; exact hRtQ)
-      exact ⟨hstep', fun ht => by simp [hnid'] at ht⟩
+      exact ⟨by simpa only [ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, hst₀] using
+          rootRoC_step Q _ _ _ _ (by simpa only [ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, hst₀] using hRtQ) r hr,
+        fun ht => by simp [hnid'] at ht⟩
   iterate 2 (apply support_prf_letV; intro _ _)
   apply support_prf_letV; intro rootCVal hrootC
   have hrootC₀ : rootCVal = rkOut.2 := by
@@ -733,11 +691,7 @@ theorem cpaSendSlotB_preserves (S : Setup) (Q : ℕ) {n : ℕ}
       Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero]
   apply support_prf_bindV_any; intro _
   iterate 2 (apply support_prf_letV; intro _ _)
-  apply support_prf_bindV_any; intro _
-  apply support_prf_caseOptV
-  · apply support_prf_ret
-    simpa only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-      Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] using hAbort
+  apply support_prf_bindV_any; intro _; apply support_prf_caseOptV; · cpa_abort hAbort
   intro _
   iterate 3 (apply support_prf_letV; intro _ _)
   apply support_prf_letV; intro plVal hpl
@@ -747,55 +701,20 @@ theorem cpaSendSlotB_preserves (S : Setup) (Q : ℕ) {n : ℕ}
       Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, and_self]
   apply support_prf_ite
   · intro hFresh
-    have hFresh' : isFreshVal = true := by
+    have hid := hFreshImpIdeal (by
       simpa only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-        Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] using hFresh
-    have hid := hFreshImpIdeal hFresh'
+        Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] using hFresh)
     apply support_prf_letV; intro _ _
     cases allowPause
     · simp only [Bool.false_eq_true, ↓reduceIte, id_eq]
-      iterate 2 (apply support_prf_bindV_any; intro _)
-      apply support_prf_bindV; intro res hres
-      have hfin := fun hfhst => finishCpaC_preserves (n := n) fhst _ _ _ _ _ hfhst res hres
-      obtain ⟨hb', hro', hrt'⟩ := hfin (by
-        simp only [ext_step_wk, env_get_succ]; exact hb)
-      simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-        Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] at hro' hrt'
-      apply support_prf_ret
-      simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-        Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, CpaSendSlotPost]
-      exact ⟨hb', hro'.trans hplRo.1 ▸ hdr.1, hrt'.trans hplRo.2 ▸ hrk.1⟩
+      cpa_finish_tail fhst hb hplRo hdr hrk
     · apply support_prf_ite
-      · intro _
-        apply support_prf_ret
+      · intro _; apply support_prf_ret
         simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-          Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, CpaSendSlotPost,
-          true_and]
+          Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, CpaSendSlotPost, true_and]
         exact ⟨hplRo.1.trans (hdr.2 hid), hplRo.2.trans (hrk.2 hid)⟩
-      · intro _
-        iterate 2 (apply support_prf_bindV_any; intro _)
-        apply support_prf_bindV; intro res hres
-        have hfin := fun hfhst => finishCpaC_preserves (n := n) fhst _ _ _ _ _ hfhst res hres
-        obtain ⟨hb', hro', hrt'⟩ := hfin (by
-          simp only [ext_step_wk, env_get_succ]; exact hb)
-        simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-          Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] at hro' hrt'
-        apply support_prf_ret
-        simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-          Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, CpaSendSlotPost]
-        exact ⟨hb', hro'.trans hplRo.1 ▸ hdr.1, hrt'.trans hplRo.2 ▸ hrk.1⟩
-  · intro _
-    iterate 2 (apply support_prf_bindV_any; intro _)
-    apply support_prf_bindV; intro res hres
-    have hfin := fun hfhst => finishCpaC_preserves (n := n) fhst _ _ _ _ _ hfhst res hres
-    obtain ⟨hb', hro', hrt'⟩ := hfin (by
-      simp only [ext_step_wk, env_get_succ]; exact hb)
-    simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-      Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero] at hro' hrt'
-    apply support_prf_ret
-    simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
-      Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero, CpaSendSlotPost]
-    exact ⟨hb', hro'.trans hplRo.1 ▸ hdr.1, hrt'.trans hplRo.2 ▸ hrk.1⟩
+      · intro _; cpa_finish_tail fhst hb hplRo hdr hrk
+  · intro _; cpa_finish_tail fhst hb hplRo hdr hrk
 
 
 end Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimCpaBase

@@ -479,1115 +479,500 @@ theorem evalDist_simulateQ_tagImpl1KeyReal_eagerRand_eq {S : SignalPqxdh.Setup} 
     sessions     := st.sessions.map (resolveRandSessionEntry randCache)
     respSessions := st.respSessions.map (resolveRandRespEntry randCache) }
 
-@[simp]
-theorem eraseSessionKeys_resolveRandSessionEntry {S : SignalPqxdh.Setup}
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (s : SignalPqxdh.KeyIndInitiatorEntry S) :
+@[simp] theorem eraseSessionKeys_resolveRandSessionEntry {S : SignalPqxdh.Setup}
+    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey)) (s : SignalPqxdh.KeyIndInitiatorEntry S) :
     eraseSessionKeys (resolveRandSessionEntry randCache s) = eraseSessionKeys s := rfl
 
-@[simp]
-theorem eraseRespKeys_resolveRandRespEntry {S : SignalPqxdh.Setup}
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (r : SignalPqxdh.KeyIndRespEntry S) :
+@[simp] theorem eraseRespKeys_resolveRandRespEntry {S : SignalPqxdh.Setup}
+    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey)) (r : SignalPqxdh.KeyIndRespEntry S) :
     eraseRespKeys (resolveRandRespEntry randCache r) = eraseRespKeys r := rfl
 
-@[simp]
-theorem eraseStateKeysAndCache_resolveRandBase {S : SignalPqxdh.Setup}
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (st : SignalPqxdh.KeyIndState S) :
+@[simp] theorem eraseStateKeysAndCache_resolveRandBase {S : SignalPqxdh.Setup}
+    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey)) (st : SignalPqxdh.KeyIndState S) :
     eraseStateKeysAndCache (resolveRandBase randCache st) = eraseStateKeysAndCache st := by
-  unfold eraseStateKeysAndCache resolveRandBase
-  simp [List.map_map, Function.comp_def]
+  unfold eraseStateKeysAndCache resolveRandBase; simp [List.map_map, Function.comp_def]
 
-private theorem composedClean_eraseStateKeysAndCache_1Key {S : SignalPqxdh.Setup}
-    (P : SignalPqxdh.Primitives) (st : SignalPqxdh.KeyIndState S) :
-    composedClean P (eraseStateKeysAndCache st) = composedClean P st := by
-  unfold composedClean eraseStateKeysAndCache
-  dsimp only
-  rw [List.all_map, List.all_map]
-  have h1 : ((fun s => !s.tested || SignalPqxdh.isKeyIndInitStillFresh P true st.principals
-        st.spkBundles (List.map eraseRespKeys st.respSessions) s) ∘ eraseSessionKeys) =
-      (fun s => !s.tested || SignalPqxdh.isKeyIndInitStillFresh P true st.principals
-        st.spkBundles st.respSessions s) := by
-    funext s; dsimp only [Function.comp_apply]; rw [isKeyIndInitStillFresh_erase]; rfl
-  have h2 : ((fun r => !r.tested || SignalPqxdh.isKeyIndRespStillFresh P true st.principals
-        st.spkBundles (List.map eraseSessionKeys st.sessions) r) ∘ eraseRespKeys) =
-      (fun r => !r.tested || SignalPqxdh.isKeyIndRespStillFresh P true st.principals
-        st.spkBundles st.sessions r) := by
-    funext r; dsimp only [Function.comp_apply]; rw [isKeyIndRespStillFresh_erase]; rfl
-  rw [h1, h2]
-
-theorem composedClean_resolveRandBase {S : SignalPqxdh.Setup}
-    (P : SignalPqxdh.Primitives)
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (st : SignalPqxdh.KeyIndState S) :
+theorem composedClean_resolveRandBase {S : SignalPqxdh.Setup} (P : SignalPqxdh.Primitives)
+    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey)) (st : SignalPqxdh.KeyIndState S) :
     composedClean P (resolveRandBase randCache st) = composedClean P st := by
-  rw [← composedClean_eraseStateKeysAndCache_1Key P (resolveRandBase randCache st),
-      eraseStateKeysAndCache_resolveRandBase,
-      composedClean_eraseStateKeysAndCache_1Key]
+  have hEr : ∀ st₀ : SignalPqxdh.KeyIndState S, composedClean P (eraseStateKeysAndCache st₀) = composedClean P st₀ := fun st₀ => by
+    unfold composedClean eraseStateKeysAndCache; dsimp only; rw [List.all_map, List.all_map]
+    congr 1 <;> [congr 1; congr 1] <;> funext x <;> dsimp [Function.comp_apply]
+    · rw [isKeyIndInitStillFresh_erase]; rfl
+    · rw [isKeyIndRespStillFresh_erase]; rfl
+  rw [← hEr (resolveRandBase randCache st), eraseStateKeysAndCache_resolveRandBase, hEr]
 
-@[simp]
-private theorem keyIndPartner_resolveRandSessionEntry {S : SignalPqxdh.Setup}
-    (P : SignalPqxdh.Primitives)
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (s : SignalPqxdh.KeyIndInitiatorEntry S) (r : SignalPqxdh.KeyIndRespEntry S) :
-    SignalPqxdh.keyIndPartner P (resolveRandSessionEntry randCache s) r =
-      SignalPqxdh.keyIndPartner P s r := rfl
+private theorem find_map_of_pred_eq {α : Type} (f : α → α) (p : α → Bool) (hp : ∀ x, p (f x) = p x) :
+    ∀ l : List α, (l.map f).find? p = (l.find? p).map f
+  | [] => rfl
+  | x :: xs => by simp only [List.map_cons, List.find?_cons, hp]; cases p x <;> [exact find_map_of_pred_eq f p hp xs; rfl]
 
-@[simp]
-private theorem keyIndPartner_resolveRandRespEntry {S : SignalPqxdh.Setup}
-    (P : SignalPqxdh.Primitives)
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (s : SignalPqxdh.KeyIndInitiatorEntry S) (r : SignalPqxdh.KeyIndRespEntry S) :
-    SignalPqxdh.keyIndPartner P s (resolveRandRespEntry randCache r) =
-      SignalPqxdh.keyIndPartner P s r := rfl
+private theorem map_comm_of_comm {α : Type} (f g : α → α) (h : ∀ x, f (g x) = g (f x)) (l : List α) :
+    (l.map g).map f = (l.map f).map g := by
+  rw [List.map_map, List.map_map]; exact List.map_congr_left fun x _ => h x
 
-private theorem find_sid_map_resolveRandSessionEntry {S : SignalPqxdh.Setup}
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (sessions : List (SignalPqxdh.KeyIndInitiatorEntry S)) (sid : SignalPqxdh.SessionId S) :
-    (sessions.map (resolveRandSessionEntry randCache)).find? (fun e => e.sid == sid) =
-      (sessions.find? (fun e => e.sid == sid)).map (resolveRandSessionEntry randCache) := by
-  induction sessions with
-  | nil => rfl
-  | cons s ss ih =>
-    simp only [List.map_cons, List.find?_cons]
-    have hSid : (resolveRandSessionEntry randCache s).sid = s.sid := rfl
-    rw [hSid]
-    cases (s.sid == sid) <;> [exact ih; rfl]
-
-private theorem find_sid_map_resolveRandRespEntry {S : SignalPqxdh.Setup}
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (respSessions : List (SignalPqxdh.KeyIndRespEntry S)) (sid : SignalPqxdh.SessionId S) :
-    (respSessions.map (resolveRandRespEntry randCache)).find? (fun r => r.sid == sid) =
-      (respSessions.find? (fun r => r.sid == sid)).map (resolveRandRespEntry randCache) := by
-  induction respSessions with
-  | nil => rfl
-  | cons r rs ih =>
-    simp only [List.map_cons, List.find?_cons]
-    have hSid : (resolveRandRespEntry randCache r).sid = r.sid := rfl
-    rw [hSid]
-    cases (r.sid == sid) <;> [exact ih; rfl]
-
-private theorem find_partner_map_resolveRandSessionEntry {S : SignalPqxdh.Setup}
-    (P : SignalPqxdh.Primitives)
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (sessions : List (SignalPqxdh.KeyIndInitiatorEntry S))
-    (r : SignalPqxdh.KeyIndRespEntry S) :
-    (sessions.map (resolveRandSessionEntry randCache)).find?
-        (fun s => SignalPqxdh.keyIndPartner P s r) =
-      (sessions.find? (fun s => SignalPqxdh.keyIndPartner P s r)).map
-        (resolveRandSessionEntry randCache) := by
-  induction sessions with
-  | nil => rfl
-  | cons s ss ih =>
-    simp only [List.map_cons, List.find?_cons, keyIndPartner_resolveRandSessionEntry]
-    cases SignalPqxdh.keyIndPartner P s r <;> [exact ih; rfl]
-
-private theorem find_partner_map_resolveRandRespEntry {S : SignalPqxdh.Setup}
-    (P : SignalPqxdh.Primitives)
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (respSessions : List (SignalPqxdh.KeyIndRespEntry S))
-    (s : SignalPqxdh.KeyIndInitiatorEntry S) :
-    (respSessions.map (resolveRandRespEntry randCache)).find?
-        (fun r => SignalPqxdh.keyIndPartner P s r) =
-      (respSessions.find? (fun r => SignalPqxdh.keyIndPartner P s r)).map
-        (resolveRandRespEntry randCache) := by
-  induction respSessions with
-  | nil => rfl
-  | cons r rs ih =>
-    simp only [List.map_cons, List.find?_cons, keyIndPartner_resolveRandRespEntry]
-    cases SignalPqxdh.keyIndPartner P s r <;> [exact ih; rfl]
-
-@[simp]
-private theorem isFreshKeyIndSession_resolveRandBase {S : SignalPqxdh.Setup}
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (st : SignalPqxdh.KeyIndState S) (sid : SignalPqxdh.SessionId S) :
+@[simp] private theorem isFreshKeyIndSession_resolveRandBase {S : SignalPqxdh.Setup}
+    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey)) (st : SignalPqxdh.KeyIndState S) (sid : SignalPqxdh.SessionId S) :
     SignalPqxdh.isKeyIndSessionTestable (resolveRandBase randCache st) sid =
       SignalPqxdh.isKeyIndSessionTestable st sid := by
-  unfold SignalPqxdh.isKeyIndSessionTestable resolveRandBase
-  dsimp only
-  rw [find_sid_map_resolveRandSessionEntry, find_sid_map_resolveRandRespEntry]
+  unfold SignalPqxdh.isKeyIndSessionTestable resolveRandBase; dsimp only
+  rw [find_map_of_pred_eq (resolveRandSessionEntry randCache) (fun e => e.sid == sid) (fun _ => rfl),
+      find_map_of_pred_eq (resolveRandRespEntry randCache) (fun r => r.sid == sid) (fun _ => rfl)]
   cases st.sessions.find? (fun e => e.sid == sid) with
-  | some _ => rfl
-  | none =>
-    cases st.respSessions.find? (fun r => r.sid == sid) <;> rfl
-
-private theorem map_resolveRandSessionEntry_cons {S : SignalPqxdh.Setup}
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (pid : SignalPqxdh.Bytes) (dk : SignalPqxdh.DRKey)
-    (sessions : List (SignalPqxdh.KeyIndInitiatorEntry S))
-    (hRand : ∀ s ∈ sessions,
-      (randCache.find? (fun (x, _) => x == s.drKeyRand.rootKey)).isSome = true)
-    (hNone : randCache.find? (fun (x, _) => x == pid) = none) :
-    sessions.map (resolveRandSessionEntry ((pid, dk) :: randCache)) =
-      sessions.map (resolveRandSessionEntry randCache) := by
-  refine List.map_congr_left (fun s hs => ?_)
-  have h1 := (lookupCacheKey_cons_of_find_none_of_isSome randCache s.drKeyRand.rootKey pid dk
-    (hRand s hs) hNone).1
-  simp [resolveRandSessionEntry, h1]
-
-private theorem map_resolveRandRespEntry_cons {S : SignalPqxdh.Setup}
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (pid : SignalPqxdh.Bytes) (dk : SignalPqxdh.DRKey)
-    (respSessions : List (SignalPqxdh.KeyIndRespEntry S))
-    (hRand : ∀ r ∈ respSessions,
-      (randCache.find? (fun (x, _) => x == r.drKeyRand.rootKey)).isSome = true)
-    (hNone : randCache.find? (fun (x, _) => x == pid) = none) :
-    respSessions.map (resolveRandRespEntry ((pid, dk) :: randCache)) =
-      respSessions.map (resolveRandRespEntry randCache) := by
-  refine List.map_congr_left (fun r hr => ?_)
-  have h1 := (lookupCacheKey_cons_of_find_none_of_isSome randCache r.drKeyRand.rootKey pid dk
-    (hRand r hr) hNone).1
-  simp [resolveRandRespEntry, h1]
-
-private theorem map_comm_resolveRandSessionEntry {S : SignalPqxdh.Setup}
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (f : SignalPqxdh.KeyIndInitiatorEntry S → SignalPqxdh.KeyIndInitiatorEntry S)
-    (hf : ∀ s, resolveRandSessionEntry randCache (f s) = f (resolveRandSessionEntry randCache s))
-    (sessions : List (SignalPqxdh.KeyIndInitiatorEntry S)) :
-    (sessions.map f).map (resolveRandSessionEntry randCache) =
-      (sessions.map (resolveRandSessionEntry randCache)).map f := by
-  rw [List.map_map, List.map_map]
-  exact List.map_congr_left (fun s _ => hf s)
-
-private theorem map_comm_resolveRandRespEntry {S : SignalPqxdh.Setup}
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (f : SignalPqxdh.KeyIndRespEntry S → SignalPqxdh.KeyIndRespEntry S)
-    (hf : ∀ r, resolveRandRespEntry randCache (f r) = f (resolveRandRespEntry randCache r))
-    (respSessions : List (SignalPqxdh.KeyIndRespEntry S)) :
-    (respSessions.map f).map (resolveRandRespEntry randCache) =
-      (respSessions.map (resolveRandRespEntry randCache)).map f := by
-  rw [List.map_map, List.map_map]
-  exact List.map_congr_left (fun r _ => hf r)
+  | some _ => rfl | none => cases st.respSessions.find? (fun r => r.sid == sid) <;> rfl
 
 /-- Well-formedness invariant on `KeyInd1KeyLazyState S` when `eagerRand = true`. -/
-structure WellFormed1KeyLazy {S : SignalPqxdh.Setup} (testReal : Bool)
-    (lst : KeyInd1KeyLazyState S) : Prop where
+structure WellFormed1KeyLazy {S : SignalPqxdh.Setup} (testReal : Bool) (lst : KeyInd1KeyLazyState S) : Prop where
   secb_eq   : lst.base.secb = testReal
-  sess_rand : ∀ s ∈ lst.base.sessions,
-    (lst.randCache.find? (fun (x, _) => x == s.drKeyRand.rootKey)).isSome = true
-  resp_rand : ∀ r ∈ lst.base.respSessions,
-    (lst.randCache.find? (fun (x, _) => x == r.drKeyRand.rootKey)).isSome = true
-  rand_len  : ∀ p ∈ lst.randCache,
-    p.1.length < lst.base.sessions.length + lst.base.respSessions.length
+  sess_rand : ∀ s ∈ lst.base.sessions, (lst.randCache.find? (fun (x, _) => x == s.drKeyRand.rootKey)).isSome = true
+  resp_rand : ∀ r ∈ lst.base.respSessions, (lst.randCache.find? (fun (x, _) => x == r.drKeyRand.rootKey)).isSome = true
+  rand_len  : ∀ p ∈ lst.randCache, p.1.length < lst.base.sessions.length + lst.base.respSessions.length
 
 /-- Coupling relation between `pqxdhKeyIndImpl1KeyReal` and `pqxdhKeyIndTagImpl1KeyReal true`. -/
 def RelEagerTag1Key {S : SignalPqxdh.Setup} (testReal : Bool)
     (st : SignalPqxdh.KeyIndState S) (lst : KeyInd1KeyLazyState S) : Prop :=
   st = resolveRandBase lst.randCache lst.base ∧ WellFormed1KeyLazy testReal lst
 
-private theorem wellFormed1KeyLazy_of_map_sessions {S : SignalPqxdh.Setup} {testReal : Bool}
-    (lst : KeyInd1KeyLazyState S)
-    (f : SignalPqxdh.KeyIndInitiatorEntry S → SignalPqxdh.KeyIndInitiatorEntry S)
-    (hRand : ∀ s, (f s).drKeyRand = s.drKeyRand)
-    (hWF : WellFormed1KeyLazy testReal lst) :
-    WellFormed1KeyLazy testReal
-      { lst with base := { lst.base with sessions := lst.base.sessions.map f } } := by
-  refine ⟨hWF.secb_eq, ?_, hWF.resp_rand, ?_⟩
-  · intro s hs
-    rcases List.mem_map.mp hs with ⟨s0, hs0, rfl⟩
-    rw [hRand]; exact hWF.sess_rand s0 hs0
-  · intro p hp
-    simpa [List.length_map] using hWF.rand_len p hp
-
-private theorem wellFormed1KeyLazy_of_map_respSessions {S : SignalPqxdh.Setup} {testReal : Bool}
-    (lst : KeyInd1KeyLazyState S)
-    (f : SignalPqxdh.KeyIndRespEntry S → SignalPqxdh.KeyIndRespEntry S)
-    (hRand : ∀ r, (f r).drKeyRand = r.drKeyRand)
-    (hWF : WellFormed1KeyLazy testReal lst) :
-    WellFormed1KeyLazy testReal
-      { lst with base := { lst.base with respSessions := lst.base.respSessions.map f } } := by
-  refine ⟨hWF.secb_eq, hWF.sess_rand, ?_, ?_⟩
-  · intro r hr
-    rcases List.mem_map.mp hr with ⟨r0, hr0, rfl⟩
-    rw [hRand]; exact hWF.resp_rand r0 hr0
-  · intro p hp
-    simpa [List.length_map] using hWF.rand_len p hp
+private theorem map_resolveRand_cons {S : SignalPqxdh.Setup} {testReal : Bool}
+    (lst : KeyInd1KeyLazyState S) (hWF : WellFormed1KeyLazy testReal lst)
+    (pid : SignalPqxdh.Bytes) (dk : SignalPqxdh.DRKey)
+    (hNone : lst.randCache.find? (fun (x, _) => x == pid) = none) :
+    lst.base.sessions.map (resolveRandSessionEntry ((pid, dk) :: lst.randCache)) =
+      lst.base.sessions.map (resolveRandSessionEntry lst.randCache) ∧
+    lst.base.respSessions.map (resolveRandRespEntry ((pid, dk) :: lst.randCache)) =
+      lst.base.respSessions.map (resolveRandRespEntry lst.randCache) :=
+  ⟨List.map_congr_left fun s hs => by
+      simp [resolveRandSessionEntry, (lookupCacheKey_cons_of_find_none_of_isSome lst.randCache s.drKeyRand.rootKey pid dk (hWF.sess_rand s hs) hNone).1],
+   List.map_congr_left fun r hr => by
+      simp [resolveRandRespEntry, (lookupCacheKey_cons_of_find_none_of_isSome lst.randCache r.drKeyRand.rootKey pid dk (hWF.resp_rand r hr) hNone).1]⟩
 
 private def IsSimple1KeyQuery {S : SignalPqxdh.Setup} (q : SignalPqxdh.KeyIndQuery S) : Prop :=
-  (∃ u, q = .initPrin u) ∨ (∃ u, q = .corruptIK u) ∨
-  (∃ u j, q = .genSPK u j) ∨ (∃ u j o, q = .genOPK u j o) ∨
-  (∃ u j, q = .revealSpkSk u j) ∨ (∃ sk, q = .registerKey sk) ∨
-  (∃ sec, q = .roQuery sec) ∨ q = .revealDhSecrets
+  (∃ u, q = .initPrin u) ∨ (∃ u, q = .corruptIK u) ∨ (∃ u j, q = .genSPK u j) ∨ (∃ u j o, q = .genOPK u j o) ∨
+  (∃ u j, q = .revealSpkSk u j) ∨ (∃ sk, q = .registerKey sk) ∨ (∃ sec, q = .roQuery sec) ∨ q = .revealDhSecrets
 
-private theorem pqxdhKeyIndImpl1KeyReal_resolveRandBase_of_simple {S : SignalPqxdh.Setup}
-    (P : SignalPqxdh.Primitives)
-    (randCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey))
-    (q : SignalPqxdh.KeyIndQuery S) (hSimple : IsSimple1KeyQuery q)
-    (st : SignalPqxdh.KeyIndState S) :
-    (pqxdhKeyIndImpl1KeyReal S P q).run (resolveRandBase randCache st) =
-      Prod.map id (resolveRandBase randCache) <$> (pqxdhKeyIndImpl1KeyReal S P q).run st ∧
-    (∀ y ∈ support ((pqxdhKeyIndImpl1KeyReal S P q).run st),
-      (y.2.secb, y.2.sessions, y.2.respSessions) = (st.secb, st.sessions, st.respSessions)) := by
-  refine ⟨?_, ?_⟩
-  · rcases hSimple with ⟨u, rfl⟩ | ⟨u, rfl⟩ | ⟨u, j, rfl⟩ | ⟨u, j, o, rfl⟩ |
-      ⟨u, j, rfl⟩ | ⟨sk, rfl⟩ | ⟨sec, rfl⟩ | rfl
-    · unfold pqxdhKeyIndImpl1KeyReal runKeyIndInitPrin1Key resolveRandBase
-      simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      split_ifs <;> simp [StateT.run_pure, StateT.run_set,
-        Prod.map, map_eq_bind_pure_comp, bind_assoc]
-    · unfold pqxdhKeyIndImpl1KeyReal SignalPqxdh.pqxdhKeyIndImpl resolveRandBase
-      simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      cases st.principals.find? (fun (idx, _) => idx == u.val) <;>
-        simp [StateT.run_pure, StateT.run_set, Prod.map]
-    · unfold pqxdhKeyIndImpl1KeyReal SignalPqxdh.pqxdhKeyIndImpl resolveRandBase
-      simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      split_ifs
-      · simp [StateT.run_pure, Prod.map]
-      · cases st.principals.find? (fun (idx, _) => idx == u.val) with
-        | none => simp [StateT.run_pure, Prod.map]
-        | some _ =>
-          simp [StateT.run_bind, StateT.run_set, StateT.run_pure,
-            Prod.map, map_eq_bind_pure_comp, bind_assoc]
-    · unfold pqxdhKeyIndImpl1KeyReal SignalPqxdh.pqxdhKeyIndImpl resolveRandBase
-      simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      split_ifs
-      · simp [StateT.run_pure, Prod.map]
-      · simp [StateT.run_bind, StateT.run_set, StateT.run_pure,
-          Prod.map, map_eq_bind_pure_comp, bind_assoc]
-    · unfold pqxdhKeyIndImpl1KeyReal SignalPqxdh.pqxdhKeyIndImpl resolveRandBase
-      simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      cases st.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) <;>
-        simp [StateT.run_pure, StateT.run_set, Prod.map]
-    · unfold pqxdhKeyIndImpl1KeyReal SignalPqxdh.pqxdhKeyIndImpl resolveRandBase
-      simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      cases SignalPqxdh.registerAdvKey P st.advKeys sk <;>
-        simp [StateT.run_pure, StateT.run_set, Prod.map]
-    · unfold pqxdhKeyIndImpl1KeyReal SignalPqxdh.evalHkdfOrRo resolveRandBase
-      simp [StateT.run_pure, Prod.map]
-    · unfold pqxdhKeyIndImpl1KeyReal resolveRandBase
-      simp [StateT.run_pure, Prod.map]
-  · change PreservesAt (fun s => (s.secb, s.sessions, s.respSessions)) st
-      (pqxdhKeyIndImpl1KeyReal S P q)
-    rcases hSimple with ⟨u, rfl⟩ | ⟨u, rfl⟩ | ⟨u, j, rfl⟩ | ⟨u, j, o, rfl⟩ |
-      ⟨u, j, rfl⟩ | ⟨sk, rfl⟩ | ⟨sec, rfl⟩ | rfl
-    · unfold pqxdhKeyIndImpl1KeyReal runKeyIndInitPrin1Key
-      dsimp only
-      prove_preserves_at
-    all_goals
-      unfold pqxdhKeyIndImpl1KeyReal
-      try unfold SignalPqxdh.pqxdhKeyIndImpl
-      try unfold SignalPqxdh.evalHkdfOrRo
-      dsimp only
-      prove_preserves_at
-
-private theorem evalDist_step_relEagerTag1Key_of_simple {S : SignalPqxdh.Setup}
-    (testReal : Bool) (P : SignalPqxdh.Primitives)
-    (q : SignalPqxdh.KeyIndQuery S) (hSimple : IsSimple1KeyQuery q)
+private theorem evalDist_step_relEagerTag1Key_of_simple {S : SignalPqxdh.Setup} (testReal : Bool)
+    (P : SignalPqxdh.Primitives) (q : SignalPqxdh.KeyIndQuery S) (hSimple : IsSimple1KeyQuery q)
     (lst : KeyInd1KeyLazyState S) (hWF : WellFormed1KeyLazy testReal lst)
     (k1 : SignalPqxdh.KeyIndResponse × SignalPqxdh.KeyIndState S → ProbComp Bool)
     (k2 : SignalPqxdh.KeyIndResponse × KeyInd1KeyLazyState S → ProbComp Bool)
     (hk : ∀ r s1' s2', RelEagerTag1Key testReal s1' s2' → 𝒟[k1 (r, s1')] = 𝒟[k2 (r, s2')]) :
     𝒟[(pqxdhKeyIndImpl1KeyReal S P q).run (resolveRandBase lst.randCache lst.base) >>= k1] =
       𝒟[(pqxdhKeyIndTagImpl1KeyReal true testReal S P q).run lst >>= k2] := by
-  have hBase := pqxdhKeyIndImpl1KeyReal_resolveRandBase_of_simple P lst.randCache q hSimple lst.base
-  have hTag : (pqxdhKeyIndTagImpl1KeyReal true testReal S P q).run lst =
-      ((pqxdhKeyIndImpl1KeyReal S P q).run lst.base >>= fun z =>
-        pure (z.1, { lst with base := z.2 })) := by
+  have hMap : (pqxdhKeyIndImpl1KeyReal S P q).run (resolveRandBase lst.randCache lst.base) =
+      Prod.map id (resolveRandBase lst.randCache) <$> (pqxdhKeyIndImpl1KeyReal S P q).run lst.base := by
+    rcases hSimple with ⟨u, rfl⟩ | ⟨u, rfl⟩ | ⟨u, j, rfl⟩ | ⟨u, j, o, rfl⟩ |
+        ⟨u, j, rfl⟩ | ⟨sk, rfl⟩ | ⟨sec, rfl⟩ | rfl
+    · unfold pqxdhKeyIndImpl1KeyReal runKeyIndInitPrin1Key resolveRandBase; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+      split_ifs <;> simp [StateT.run_pure, StateT.run_set, Prod.map, map_eq_bind_pure_comp, bind_assoc]
+    · unfold pqxdhKeyIndImpl1KeyReal SignalPqxdh.pqxdhKeyIndImpl resolveRandBase; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+      cases lst.base.principals.find? (fun (idx, _) => idx == u.val) <;> simp [StateT.run_pure, StateT.run_set, Prod.map]
+    · unfold pqxdhKeyIndImpl1KeyReal SignalPqxdh.pqxdhKeyIndImpl resolveRandBase; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+      split_ifs
+      · simp [StateT.run_pure, Prod.map]
+      · cases lst.base.principals.find? (fun (idx, _) => idx == u.val) <;>
+          simp [StateT.run_bind, StateT.run_set, StateT.run_pure, Prod.map, map_eq_bind_pure_comp, bind_assoc]
+    · unfold pqxdhKeyIndImpl1KeyReal SignalPqxdh.pqxdhKeyIndImpl resolveRandBase; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+      split_ifs <;> simp [StateT.run_bind, StateT.run_set, StateT.run_pure, Prod.map, map_eq_bind_pure_comp, bind_assoc]
+    · unfold pqxdhKeyIndImpl1KeyReal SignalPqxdh.pqxdhKeyIndImpl resolveRandBase; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+      cases lst.base.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) <;> simp [StateT.run_pure, StateT.run_set, Prod.map]
+    · unfold pqxdhKeyIndImpl1KeyReal SignalPqxdh.pqxdhKeyIndImpl resolveRandBase; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+      cases SignalPqxdh.registerAdvKey P lst.base.advKeys sk <;> simp [StateT.run_pure, StateT.run_set, Prod.map]
+    · unfold pqxdhKeyIndImpl1KeyReal SignalPqxdh.evalHkdfOrRo resolveRandBase; simp [StateT.run_pure, Prod.map]
+    · unfold pqxdhKeyIndImpl1KeyReal resolveRandBase; simp [StateT.run_pure, Prod.map]
+  have hPres : PreservesAt (fun s => (s.secb, s.sessions, s.respSessions)) lst.base (pqxdhKeyIndImpl1KeyReal S P q) := by
     rcases hSimple with ⟨u, rfl⟩ | ⟨u, rfl⟩ | ⟨u, j, rfl⟩ | ⟨u, j, o, rfl⟩ |
         ⟨u, j, rfl⟩ | ⟨sk, rfl⟩ | ⟨sec, rfl⟩ | rfl <;>
-      simp [pqxdhKeyIndTagImpl1KeyReal, tagStepView1KeyReal, runLazy1KeyPost,
-        StateT.run_mk]
-  rw [hBase.1, hTag, bind_map_left, bind_assoc]
+      (unfold pqxdhKeyIndImpl1KeyReal; try unfold runKeyIndInitPrin1Key; try unfold SignalPqxdh.pqxdhKeyIndImpl
+       try unfold SignalPqxdh.evalHkdfOrRo; dsimp only; prove_preserves_at)
+  have hTag : (pqxdhKeyIndTagImpl1KeyReal true testReal S P q).run lst =
+      ((pqxdhKeyIndImpl1KeyReal S P q).run lst.base >>= fun z => pure (z.1, { lst with base := z.2 })) := by
+    rcases hSimple with ⟨u, rfl⟩ | ⟨u, rfl⟩ | ⟨u, j, rfl⟩ | ⟨u, j, o, rfl⟩ |
+        ⟨u, j, rfl⟩ | ⟨sk, rfl⟩ | ⟨sec, rfl⟩ | rfl <;>
+      simp [pqxdhKeyIndTagImpl1KeyReal, tagStepView1KeyReal, runLazy1KeyPost, StateT.run_mk]
+  rw [hMap, hTag, bind_map_left, bind_assoc]
   refine OracleComp.evalDist_bind_congr_of_support _ _ _ fun z hz => ?_
-  have hEq := hBase.2 z hz
-  injection hEq with hSecb hRest
-  injection hRest with hSess hResp
-  refine hk z.1 _ { lst with base := z.2 } ⟨rfl, ?_, ?_, ?_, ?_⟩
-  · dsimp only; rw [hSecb]; exact hWF.secb_eq
-  · dsimp only; rw [hSess]; exact hWF.sess_rand
-  · dsimp only; rw [hResp]; exact hWF.resp_rand
-  · dsimp only; rw [hSess, hResp]; exact hWF.rand_len
+  have hEq := hPres z hz; injection hEq with hSecb hRest; injection hRest with hSess hResp
+  exact hk z.1 _ { lst with base := z.2 }
+    ⟨rfl, hSecb.trans hWF.secb_eq, hSess.symm ▸ hWF.sess_rand, hResp.symm ▸ hWF.resp_rand, by simpa [hSess, hResp] using hWF.rand_len⟩
 
 private theorem pqxdhKeyIndImpl1KeyReal_revealSessionKey_run {S : SignalPqxdh.Setup}
-    (P : SignalPqxdh.Primitives) (sid : SignalPqxdh.SessionId S)
-    (st : SignalPqxdh.KeyIndState S) :
+    (P : SignalPqxdh.Primitives) (sid : SignalPqxdh.SessionId S) (st : SignalPqxdh.KeyIndState S) :
     (pqxdhKeyIndImpl1KeyReal S P (.revealSessionKey sid)).run st =
       match st.sessions.find? (fun e => e.sid == sid) with
-      | some e =>
-        if e.tested then pure (.noneResp, st)
-        else
-          let sessions' := st.sessions.map (fun s =>
-            if s.sid == sid then { s with revealed := true } else s)
-          pure (.drKeyResp e.drKeyReal, { st with sessions := sessions' })
-      | none =>
-        match st.respSessions.find? (fun r => r.sid == sid) with
+      | some e => if e.tested then pure (.noneResp, st) else
+          pure (.drKeyResp e.drKeyReal, { st with sessions := st.sessions.map (fun s => if s.sid == sid then { s with revealed := true } else s) })
+      | none => match st.respSessions.find? (fun r => r.sid == sid) with
         | none => pure (.noneResp, st)
-        | some r =>
-          if r.tested then pure (.noneResp, st)
-          else
-            let resp' := st.respSessions.map (fun x =>
-              if x.sid == sid then { x with revealed := true } else x)
-            pure (.drKeyResp r.drKeyReal, { st with respSessions := resp' }) := by
-  dsimp only [pqxdhKeyIndImpl1KeyReal, SignalPqxdh.pqxdhKeyIndImpl]
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+        | some r => if r.tested then pure (.noneResp, st) else
+            pure (.drKeyResp r.drKeyReal, { st with respSessions := st.respSessions.map (fun x => if x.sid == sid then { x with revealed := true } else x) }) := by
+  dsimp only [pqxdhKeyIndImpl1KeyReal, SignalPqxdh.pqxdhKeyIndImpl]; simp only [StateT.run_bind, StateT.run_get, pure_bind]
   cases st.sessions.find? (fun e => e.sid == sid) with
-  | some e =>
-    dsimp only
-    cases e.tested <;> rfl
-  | none =>
-    dsimp only
-    cases st.respSessions.find? (fun r => r.sid == sid) with
-    | none => rfl
-    | some r =>
-      dsimp only
-      cases r.tested <;> rfl
+  | some e => dsimp only; cases e.tested <;> rfl
+  | none => dsimp only; cases st.respSessions.find? (fun r => r.sid == sid) with | none => rfl | some r => dsimp only; cases r.tested <;> rfl
 
-private theorem evalDist_step_relEagerTag1Key_revealSessionKey {S : SignalPqxdh.Setup}
-    (testReal : Bool) (P : SignalPqxdh.Primitives)
-    (sid : SignalPqxdh.SessionId S)
+private theorem evalDist_step_relEagerTag1Key_revealOrTest {S : SignalPqxdh.Setup} (testReal : Bool)
+    (P : SignalPqxdh.Primitives) (sid : SignalPqxdh.SessionId S) (isTest : Bool)
     (lst : KeyInd1KeyLazyState S) (hWF : WellFormed1KeyLazy testReal lst)
     (k1 : SignalPqxdh.KeyIndResponse × SignalPqxdh.KeyIndState S → ProbComp Bool)
     (k2 : SignalPqxdh.KeyIndResponse × KeyInd1KeyLazyState S → ProbComp Bool)
     (hk : ∀ r s1' s2', RelEagerTag1Key testReal s1' s2' → 𝒟[k1 (r, s1')] = 𝒟[k2 (r, s2')]) :
-    𝒟[(pqxdhKeyIndImpl1KeyReal S P (.revealSessionKey sid)).run
-        (resolveRandBase lst.randCache lst.base) >>= k1] =
-      𝒟[(pqxdhKeyIndTagImpl1KeyReal true testReal S P (.revealSessionKey sid)).run lst >>= k2] := by
-  dsimp only [pqxdhKeyIndTagImpl1KeyReal, tagStepView1KeyReal, StateT.run_mk]
-  simp only [pqxdhKeyIndImpl1KeyReal_revealSessionKey_run, bind_assoc]
-  have hFindS : (resolveRandBase lst.randCache lst.base).sessions.find? (fun e => e.sid == sid) =
-      (lst.base.sessions.find? (fun e => e.sid == sid)).map
-        (resolveRandSessionEntry lst.randCache) :=
-    find_sid_map_resolveRandSessionEntry lst.randCache lst.base.sessions sid
-  have hFindR : (resolveRandBase lst.randCache lst.base).respSessions.find?
-        (fun r => r.sid == sid) =
-      (lst.base.respSessions.find? (fun r => r.sid == sid)).map
-        (resolveRandRespEntry lst.randCache) :=
-    find_sid_map_resolveRandRespEntry lst.randCache lst.base.respSessions sid
-  rw [hFindS, hFindR]
-  cases lst.base.sessions.find? (fun e => e.sid == sid) with
-  | some e =>
-    dsimp only [Option.map]
-    have hT : (resolveRandSessionEntry lst.randCache e).tested = e.tested := rfl
-    have hK : (resolveRandSessionEntry lst.randCache e).drKeyReal = e.drKeyReal := rfl
-    rw [hT, hK]
-    cases e.tested
-    · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, runLazy1KeyPost]
-      refine hk (.drKeyResp e.drKeyReal) _ _ ⟨?_, ?_⟩
-      · unfold resolveRandBase
-        simp only [map_comm_resolveRandSessionEntry lst.randCache
-          (fun s => if s.sid == sid then { s with revealed := true } else s)
-          (fun s => by
-            have hs : (resolveRandSessionEntry lst.randCache s).sid = s.sid := rfl
-            rw [hs]; cases s.sid == sid <;> rfl)]
-      · exact wellFormed1KeyLazy_of_map_sessions lst
-          (fun s => if s.sid == sid then { s with revealed := true } else s)
-          (fun s => by cases s.sid == sid <;> rfl) hWF
-    · simp only [↓reduceIte, pure_bind, runLazy1KeyPost]
-      exact hk .noneResp _ lst ⟨rfl, hWF⟩
-  | none =>
-    dsimp only [Option.map]
-    cases lst.base.respSessions.find? (fun r => r.sid == sid) with
-    | none =>
-      dsimp only [Option.map]
-      simp only [pure_bind, runLazy1KeyPost]
-      exact hk .noneResp _ lst ⟨rfl, hWF⟩
-    | some r =>
-      dsimp only [Option.map]
-      have hT : (resolveRandRespEntry lst.randCache r).tested = r.tested := rfl
-      have hK : (resolveRandRespEntry lst.randCache r).drKeyReal = r.drKeyReal := rfl
-      rw [hT, hK]
-      cases r.tested
-      · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, runLazy1KeyPost]
-        refine hk (.drKeyResp r.drKeyReal) _ _ ⟨?_, ?_⟩
-        · unfold resolveRandBase
-          simp only [map_comm_resolveRandRespEntry lst.randCache
-            (fun x => if x.sid == sid then { x with revealed := true } else x)
-            (fun x => by
-              have hx : (resolveRandRespEntry lst.randCache x).sid = x.sid := rfl
-              rw [hx]; cases x.sid == sid <;> rfl)]
-        · exact wellFormed1KeyLazy_of_map_respSessions lst
-            (fun x => if x.sid == sid then { x with revealed := true } else x)
-            (fun x => by cases x.sid == sid <;> rfl) hWF
-      · simp only [↓reduceIte, pure_bind, runLazy1KeyPost]
-        exact hk .noneResp _ lst ⟨rfl, hWF⟩
-
-private theorem pqxdhKeyIndImpl1KeyReal_testSession_run {S : SignalPqxdh.Setup}
-    (P : SignalPqxdh.Primitives) (sid : SignalPqxdh.SessionId S)
-    (st : SignalPqxdh.KeyIndState S) :
-    (pqxdhKeyIndImpl1KeyReal S P (.testSession sid)).run st =
-      if !SignalPqxdh.isKeyIndSessionTestable st sid then
-        pure (.noneResp, st)
-      else
-        match st.sessions.find? (fun e => e.sid == sid) with
-        | some e =>
-          let sessions' := st.sessions.map (fun s =>
-            if s.sid == sid then { s with tested := true } else s)
-          pure (.drKeyResp (if st.secb then e.drKeyReal else e.drKeyRand),
-                { st with sessions := sessions' })
-        | none =>
-          match st.respSessions.find? (fun r => r.sid == sid) with
-          | none => pure (.noneResp, st)
-          | some r =>
-            let resp' := st.respSessions.map (fun x =>
-              if x.sid == sid then { x with tested := true } else x)
-            pure (.drKeyResp (if st.secb then r.drKeyReal else r.drKeyRand),
-                  { st with respSessions := resp' }) := by
-  dsimp only [pqxdhKeyIndImpl1KeyReal, SignalPqxdh.pqxdhKeyIndImpl]
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  cases !SignalPqxdh.isKeyIndSessionTestable st sid
-  · cases st.sessions.find? (fun e => e.sid == sid) with
-    | some _ => rfl
-    | none =>
-      cases st.respSessions.find? (fun r => r.sid == sid) <;> rfl
-  · rfl
-
-private theorem evalDist_step_relEagerTag1Key_testSession {S : SignalPqxdh.Setup}
-    (testReal : Bool) (P : SignalPqxdh.Primitives)
-    (sid : SignalPqxdh.SessionId S)
-    (lst : KeyInd1KeyLazyState S) (hWF : WellFormed1KeyLazy testReal lst)
-    (k1 : SignalPqxdh.KeyIndResponse × SignalPqxdh.KeyIndState S → ProbComp Bool)
-    (k2 : SignalPqxdh.KeyIndResponse × KeyInd1KeyLazyState S → ProbComp Bool)
-    (hk : ∀ r s1' s2', RelEagerTag1Key testReal s1' s2' → 𝒟[k1 (r, s1')] = 𝒟[k2 (r, s2')]) :
-    𝒟[(pqxdhKeyIndImpl1KeyReal S P (.testSession sid)).run
-        (resolveRandBase lst.randCache lst.base) >>= k1] =
-      𝒟[(pqxdhKeyIndTagImpl1KeyReal true testReal S P (.testSession sid)).run lst >>= k2] := by
-  rw [pqxdhKeyIndImpl1KeyReal_testSession_run]
-  dsimp only [pqxdhKeyIndTagImpl1KeyReal, tagStepView1KeyReal, tagStepTestSession1KeyReal,
-    StateT.run_mk]
-  have hFresh := isFreshKeyIndSession_resolveRandBase lst.randCache lst.base sid
-  have hSecb : (resolveRandBase lst.randCache lst.base).secb = testReal := hWF.secb_eq
-  have hFindS : (resolveRandBase lst.randCache lst.base).sessions.find? (fun e => e.sid == sid) =
-      (lst.base.sessions.find? (fun e => e.sid == sid)).map
-        (resolveRandSessionEntry lst.randCache) :=
-    find_sid_map_resolveRandSessionEntry lst.randCache lst.base.sessions sid
-  have hFindR : (resolveRandBase lst.randCache lst.base).respSessions.find?
-        (fun r => r.sid == sid) =
-      (lst.base.respSessions.find? (fun r => r.sid == sid)).map
-        (resolveRandRespEntry lst.randCache) :=
-    find_sid_map_resolveRandRespEntry lst.randCache lst.base.respSessions sid
-  rw [hFresh, hFindS, hFindR]
-  cases !SignalPqxdh.isKeyIndSessionTestable lst.base sid
-  · simp only [Bool.false_eq_true, ↓reduceIte, bind_assoc]
-    cases hS : lst.base.sessions.find? (fun e => e.sid == sid) with
+    𝒟[(pqxdhKeyIndImpl1KeyReal S P (if isTest then .testSession sid else .revealSessionKey sid)).run (resolveRandBase lst.randCache lst.base) >>= k1] =
+      𝒟[(pqxdhKeyIndTagImpl1KeyReal true testReal S P (if isTest then .testSession sid else .revealSessionKey sid)).run lst >>= k2] := by
+  have hMapS : ∀ (f : SignalPqxdh.KeyIndInitiatorEntry S → SignalPqxdh.KeyIndInitiatorEntry S),
+      (∀ s, resolveRandSessionEntry lst.randCache (f s) = f (resolveRandSessionEntry lst.randCache s)) →
+      (∀ s, (f s).drKeyRand = s.drKeyRand) →
+      RelEagerTag1Key testReal { resolveRandBase lst.randCache lst.base with sessions := (resolveRandBase lst.randCache lst.base).sessions.map f }
+        { lst with base := { lst.base with sessions := lst.base.sessions.map f } } := fun f hcomm hrand =>
+    ⟨by unfold resolveRandBase; simp only [map_comm_of_comm _ f hcomm],
+     ⟨hWF.secb_eq, fun s hs => by rcases List.mem_map.mp hs with ⟨s0, hs0, rfl⟩; rw [hrand]; exact hWF.sess_rand s0 hs0,
+      hWF.resp_rand, fun p hp => by simpa [List.length_map] using hWF.rand_len p hp⟩⟩
+  have hMapR : ∀ (f : SignalPqxdh.KeyIndRespEntry S → SignalPqxdh.KeyIndRespEntry S),
+      (∀ r, resolveRandRespEntry lst.randCache (f r) = f (resolveRandRespEntry lst.randCache r)) →
+      (∀ r, (f r).drKeyRand = r.drKeyRand) →
+      RelEagerTag1Key testReal { resolveRandBase lst.randCache lst.base with respSessions := (resolveRandBase lst.randCache lst.base).respSessions.map f }
+        { lst with base := { lst.base with respSessions := lst.base.respSessions.map f } } := fun f hcomm hrand =>
+    ⟨by unfold resolveRandBase; simp only [map_comm_of_comm _ f hcomm],
+     ⟨hWF.secb_eq, hWF.sess_rand, fun r hr => by rcases List.mem_map.mp hr with ⟨r0, hr0, rfl⟩; rw [hrand]; exact hWF.resp_rand r0 hr0,
+      fun p hp => by simpa [List.length_map] using hWF.rand_len p hp⟩⟩
+  have hFindS := find_map_of_pred_eq (resolveRandSessionEntry lst.randCache) (fun e : SignalPqxdh.KeyIndInitiatorEntry S => e.sid == sid) (fun _ => rfl) lst.base.sessions
+  have hFindR := find_map_of_pred_eq (resolveRandRespEntry lst.randCache) (fun r : SignalPqxdh.KeyIndRespEntry S => r.sid == sid) (fun _ => rfl) lst.base.respSessions
+  cases isTest
+  · change 𝒟[(pqxdhKeyIndImpl1KeyReal S P (.revealSessionKey sid)).run (resolveRandBase lst.randCache lst.base) >>= k1] =
+      𝒟[(pqxdhKeyIndTagImpl1KeyReal true testReal S P (.revealSessionKey sid)).run lst >>= k2]
+    dsimp only [pqxdhKeyIndTagImpl1KeyReal, tagStepView1KeyReal, StateT.run_mk]
+    simp only [pqxdhKeyIndImpl1KeyReal_revealSessionKey_run, resolveRandBase, bind_assoc]; rw [hFindS, hFindR]
+    cases lst.base.sessions.find? (fun e => e.sid == sid) with
     | some e =>
-      dsimp only [Option.map]
-      have hMem : e ∈ lst.base.sessions := List.mem_of_find?_eq_some hS
-      let fS : SignalPqxdh.KeyIndInitiatorEntry S → SignalPqxdh.KeyIndInitiatorEntry S :=
-        fun s => if s.sid == sid then { s with tested := true } else s
-      have hWF' := wellFormed1KeyLazy_of_map_sessions lst fS
-        (fun s => by dsimp only [fS]; cases s.sid == sid <;> rfl) hWF
-      have hStateEq :
-          { resolveRandBase lst.randCache lst.base with
-            sessions := (resolveRandBase lst.randCache lst.base).sessions.map fS } =
-          resolveRandBase lst.randCache { lst.base with sessions := lst.base.sessions.map fS } := by
-        unfold resolveRandBase
-        simp only [map_comm_resolveRandSessionEntry lst.randCache fS
-          (fun s => by
-            dsimp only [fS]
-            have hs : (resolveRandSessionEntry lst.randCache s).sid = s.sid := rfl
-            rw [hs]; cases s.sid == sid <;> rfl)]
-      cases hTr : testReal
-      · have hKey : (if (resolveRandBase lst.randCache lst.base).secb
-            then (resolveRandSessionEntry lst.randCache e).drKeyReal
-            else (resolveRandSessionEntry lst.randCache e).drKeyRand) =
-            lookupCacheKey lst.randCache e.drKeyRand.rootKey := by
-          rw [hSecb, hTr]; rfl
-        rw [hKey]
-        simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, runLazy1KeyPost,
-          randLens1Key, CacheLens.eval, bind_assoc]
-        rw [evalCache_eq_pure_lookupCacheKey_of_isSome _ e.drKeyRand.rootKey (hWF.sess_rand e hMem)]
-        simp only [pure_bind]
-        exact hk (.drKeyResp (lookupCacheKey lst.randCache e.drKeyRand.rootKey)) _ _
-          ⟨hStateEq, hWF'⟩
-      · have hKey : (if (resolveRandBase lst.randCache lst.base).secb
-            then (resolveRandSessionEntry lst.randCache e).drKeyReal
-            else (resolveRandSessionEntry lst.randCache e).drKeyRand) = e.drKeyReal := by
-          rw [hSecb, hTr]; rfl
-        rw [hKey]
-        simp only [↓reduceIte, pure_bind, runLazy1KeyPost]
-        exact hk (.drKeyResp e.drKeyReal) _ _ ⟨hStateEq, hWF'⟩
+      dsimp only [Option.map, resolveRandSessionEntry]; cases e.tested
+      · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, runLazy1KeyPost]
+        simpa only [resolveRandBase] using hk (.drKeyResp e.drKeyReal) _ _
+          (hMapS (fun s => if s.sid == sid then { s with revealed := true } else s)
+            (fun s => by by_cases hs : s.sid = sid <;> simp [resolveRandSessionEntry, hs]) (fun s => by by_cases hs : s.sid = sid <;> simp [hs]))
+      · simp only [↓reduceIte, pure_bind, runLazy1KeyPost]; exact hk .noneResp _ lst ⟨by unfold resolveRandBase; rfl, hWF⟩
     | none =>
       dsimp only [Option.map]
-      cases hR : lst.base.respSessions.find? (fun r => r.sid == sid) with
+      cases lst.base.respSessions.find? (fun r => r.sid == sid) with
+      | none => simp only [pure_bind, runLazy1KeyPost]; exact hk .noneResp _ lst ⟨by unfold resolveRandBase; rfl, hWF⟩
+      | some r =>
+        dsimp only [Option.map, resolveRandRespEntry]; cases r.tested
+        · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, runLazy1KeyPost]
+          simpa only [resolveRandBase] using hk (.drKeyResp r.drKeyReal) _ _
+            (hMapR (fun x => if x.sid == sid then { x with revealed := true } else x)
+              (fun x => by by_cases hx : x.sid = sid <;> simp [resolveRandRespEntry, hx]) (fun x => by by_cases hx : x.sid = sid <;> simp [hx]))
+        · simp only [↓reduceIte, pure_bind, runLazy1KeyPost]; exact hk .noneResp _ lst ⟨by unfold resolveRandBase; rfl, hWF⟩
+  · have hTestRun : ∀ st : SignalPqxdh.KeyIndState S, (pqxdhKeyIndImpl1KeyReal S P (.testSession sid)).run st =
+        if !SignalPqxdh.isKeyIndSessionTestable st sid then pure (.noneResp, st)
+        else match st.sessions.find? (fun e => e.sid == sid) with
+          | some e => pure (.drKeyResp (if st.secb then e.drKeyReal else e.drKeyRand), { st with sessions := st.sessions.map (fun s => if s.sid == sid then { s with tested := true } else s) })
+          | none => match st.respSessions.find? (fun r => r.sid == sid) with
+            | none => pure (.noneResp, st)
+            | some r => pure (.drKeyResp (if st.secb then r.drKeyReal else r.drKeyRand), { st with respSessions := st.respSessions.map (fun x => if x.sid == sid then { x with tested := true } else x) }) := fun st => by
+      dsimp only [pqxdhKeyIndImpl1KeyReal, SignalPqxdh.pqxdhKeyIndImpl]; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+      cases !SignalPqxdh.isKeyIndSessionTestable st sid
+      · cases st.sessions.find? (fun e => e.sid == sid) with | some _ => rfl | none => cases st.respSessions.find? (fun r => r.sid == sid) <;> rfl
+      · rfl
+    change 𝒟[(pqxdhKeyIndImpl1KeyReal S P (.testSession sid)).run (resolveRandBase lst.randCache lst.base) >>= k1] =
+      𝒟[(pqxdhKeyIndTagImpl1KeyReal true testReal S P (.testSession sid)).run lst >>= k2]
+    rw [hTestRun]
+    dsimp only [pqxdhKeyIndTagImpl1KeyReal, tagStepView1KeyReal, tagStepTestSession1KeyReal, StateT.run_mk]
+    rw [isFreshKeyIndSession_resolveRandBase]; change 𝒟[(if _ then _ else _) >>= _] = _
+    cases !SignalPqxdh.isKeyIndSessionTestable lst.base sid
+    · simp only [Bool.false_eq_true, ↓reduceIte, bind_assoc]; dsimp only [resolveRandBase]; rw [hFindS, hFindR]
+      cases hS : lst.base.sessions.find? (fun e => e.sid == sid) with
+      | some e =>
+        have hRel := hMapS (fun s => if s.sid == sid then { s with tested := true } else s)
+          (fun s => by by_cases hs : s.sid = sid <;> simp [resolveRandSessionEntry, hs]) (fun s => by by_cases hs : s.sid = sid <;> simp [hs])
+        cases hTr : testReal
+        · have hsb : lst.base.secb = false := hWF.secb_eq.trans hTr
+          simp only [Option.map, resolveRandSessionEntry, hsb, Bool.false_eq_true, ↓reduceIte,
+            pure_bind, runLazy1KeyPost, randLens1Key, CacheLens.eval, bind_assoc]
+          rw [evalCache_eq_pure_lookupCacheKey_of_isSome _ e.drKeyRand.rootKey (hWF.sess_rand e (List.mem_of_find?_eq_some hS)), pure_bind]
+          simpa only [resolveRandBase, hsb] using hk (.drKeyResp (lookupCacheKey lst.randCache e.drKeyRand.rootKey)) _ _ hRel
+        · have hsb : lst.base.secb = true := hWF.secb_eq.trans hTr
+          simp only [Option.map, resolveRandSessionEntry, hsb, ↓reduceIte, pure_bind, runLazy1KeyPost]
+          simpa only [resolveRandBase, hsb] using hk (.drKeyResp e.drKeyReal) _ _ hRel
       | none =>
         dsimp only [Option.map]
-        simp only [pure_bind, runLazy1KeyPost]
-        exact hk .noneResp _ lst ⟨rfl, hWF⟩
-      | some r =>
-        dsimp only [Option.map]
-        have hMem : r ∈ lst.base.respSessions := List.mem_of_find?_eq_some hR
-        let fR : SignalPqxdh.KeyIndRespEntry S → SignalPqxdh.KeyIndRespEntry S :=
-          fun x => if x.sid == sid then { x with tested := true } else x
-        have hWF' := wellFormed1KeyLazy_of_map_respSessions lst fR
-          (fun x => by dsimp only [fR]; cases x.sid == sid <;> rfl) hWF
-        have hStateEq :
-            { resolveRandBase lst.randCache lst.base with
-              respSessions := (resolveRandBase lst.randCache lst.base).respSessions.map fR } =
-            resolveRandBase lst.randCache
-              { lst.base with respSessions := lst.base.respSessions.map fR } := by
-          unfold resolveRandBase
-          simp only [map_comm_resolveRandRespEntry lst.randCache fR
-            (fun x => by
-              dsimp only [fR]
-              have hx : (resolveRandRespEntry lst.randCache x).sid = x.sid := rfl
-              rw [hx]; cases x.sid == sid <;> rfl)]
-        cases hTr : testReal
-        · have hKey : (if (resolveRandBase lst.randCache lst.base).secb
-              then (resolveRandRespEntry lst.randCache r).drKeyReal
-              else (resolveRandRespEntry lst.randCache r).drKeyRand) =
-              lookupCacheKey lst.randCache r.drKeyRand.rootKey := by
-            rw [hSecb, hTr]; rfl
-          rw [hKey]
-          simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, runLazy1KeyPost,
-            randLens1Key, CacheLens.eval, bind_assoc]
-          rw [evalCache_eq_pure_lookupCacheKey_of_isSome _ r.drKeyRand.rootKey
-            (hWF.resp_rand r hMem)]
-          simp only [pure_bind]
-          exact hk (.drKeyResp (lookupCacheKey lst.randCache r.drKeyRand.rootKey)) _ _
-            ⟨hStateEq, hWF'⟩
-        · have hKey : (if (resolveRandBase lst.randCache lst.base).secb
-              then (resolveRandRespEntry lst.randCache r).drKeyReal
-              else (resolveRandRespEntry lst.randCache r).drKeyRand) = r.drKeyReal := by
-            rw [hSecb, hTr]; rfl
-          rw [hKey]
-          simp only [↓reduceIte, pure_bind, runLazy1KeyPost]
-          exact hk (.drKeyResp r.drKeyReal) _ _ ⟨hStateEq, hWF'⟩
-  · simp only [↓reduceIte, pure_bind, runLazy1KeyPost]
-    exact hk .noneResp _ lst ⟨rfl, hWF⟩
+        cases hR : lst.base.respSessions.find? (fun r => r.sid == sid) with
+        | none => simp only [pure_bind, runLazy1KeyPost]; exact hk .noneResp _ lst ⟨by unfold resolveRandBase; rfl, hWF⟩
+        | some r =>
+          have hRel := hMapR (fun x => if x.sid == sid then { x with tested := true } else x)
+            (fun x => by by_cases hx : x.sid = sid <;> simp [resolveRandRespEntry, hx]) (fun x => by by_cases hx : x.sid = sid <;> simp [hx])
+          cases hTr : testReal
+          · have hsb : lst.base.secb = false := hWF.secb_eq.trans hTr
+            simp only [resolveRandRespEntry, hsb, Bool.false_eq_true, ↓reduceIte,
+              pure_bind, runLazy1KeyPost, randLens1Key, CacheLens.eval, bind_assoc]
+            rw [evalCache_eq_pure_lookupCacheKey_of_isSome _ r.drKeyRand.rootKey (hWF.resp_rand r (List.mem_of_find?_eq_some hR)), pure_bind]
+            simpa only [resolveRandBase, hsb] using hk (.drKeyResp (lookupCacheKey lst.randCache r.drKeyRand.rootKey)) _ _ hRel
+          · have hsb : lst.base.secb = true := hWF.secb_eq.trans hTr
+            simp only [resolveRandRespEntry, hsb, ↓reduceIte, pure_bind, runLazy1KeyPost]
+            simpa only [resolveRandBase, hsb] using hk (.drKeyResp r.drKeyReal) _ _ hRel
+    · simp only [↓reduceIte, pure_bind, runLazy1KeyPost]; exact hk .noneResp _ lst ⟨rfl, hWF⟩
 
-private theorem evalHkdfOrRo_false (P : SignalPqxdh.Primitives)
-    (roCache : List (SignalPqxdh.Bytes × SignalPqxdh.DRKey)) (secrets : SignalPqxdh.Bytes) :
-    SignalPqxdh.evalHkdfOrRo false P roCache secrets = pure (P.hkdfDerive96 secrets, roCache) :=
-  rfl
+private theorem evalDist_step_relEagerTag1Key_respTail {S : SignalPqxdh.Setup} (testReal : Bool)
+    (P : SignalPqxdh.Primitives) (lst : KeyInd1KeyLazyState S) (hWF : WellFormed1KeyLazy testReal lst)
+    (k1 : SignalPqxdh.KeyIndResponse × SignalPqxdh.KeyIndState S → ProbComp Bool)
+    (k2 : SignalPqxdh.KeyIndResponse × KeyInd1KeyLazyState S → ProbComp Bool)
+    (hk : ∀ r s1' s2', RelEagerTag1Key testReal s1' s2' → 𝒟[k1 (r, s1')] = 𝒟[k2 (r, s2')])
+    (r0 : SignalPqxdh.KeyIndRespEntry S) (resp : SignalPqxdh.KeyIndResponse)
+    (updBase : SignalPqxdh.KeyIndState S → SignalPqxdh.KeyIndState S)
+    (hUpdRes : ∀ rc st, updBase (resolveRandBase rc st) = resolveRandBase rc (updBase st))
+    (hUpdSess : (updBase lst.base).sessions = lst.base.sessions)
+    (hUpdResp : (updBase lst.base).respSessions = lst.base.respSessions)
+    (hUpdSecb : (updBase lst.base).secb = lst.base.secb) :
+    let (randTag, pid?) := match lst.base.sessions.find? (fun s => SignalPqxdh.keyIndPartner P s r0) with
+      | some s => (s.drKeyRand, none) | none => (tagDRKey (freshPidBytes lst.base), some (freshPidBytes lst.base))
+    𝒟[(SignalPqxdh.recordKeyIndResp S P r0).run (updBase (resolveRandBase lst.randCache lst.base)) >>= fun p =>
+        k1 (resp, p.2)] =
+      𝒟[runLazy1KeyPost true S (.handshake resp pid?)
+        { lst with base := { updBase lst.base with respSessions := { r0 with drKeyRand := randTag } :: lst.base.respSessions } } >>= k2] := by
+  dsimp only [SignalPqxdh.recordKeyIndResp]; rw [hUpdRes]
+  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  have hFind := find_map_of_pred_eq (resolveRandSessionEntry lst.randCache) (fun s => SignalPqxdh.keyIndPartner P s r0) (fun _ => rfl) lst.base.sessions
+  simp only [resolveRandBase, hUpdSess, hUpdResp, hFind]
+  cases hPart : lst.base.sessions.find? (fun s => SignalPqxdh.keyIndPartner P s r0) with
+  | some s =>
+    have hsMem := List.mem_of_find?_eq_some hPart
+    simp only [Option.map_some, StateT.run_set, pure_bind, runLazy1KeyPost]
+    refine hk _ _ _ ⟨by unfold resolveRandBase; simp only [List.map_cons]; rfl,
+      hUpdSecb.trans hWF.secb_eq, hUpdSess ▸ hWF.sess_rand,
+      fun r hr => by rcases List.mem_cons.mp hr with rfl | hr; exact hWF.sess_rand s hsMem; exact hWF.resp_rand r hr,
+      fun p hp => by simp only [List.length_cons]; have := hWF.rand_len p hp; omega⟩
+  | none =>
+    have hFindPid : lst.randCache.find? (fun (x, _) => x == freshPidBytes lst.base) = none :=
+      find_none_of_length_lt lst.randCache (freshPidBytes lst.base) _ hWF.rand_len (freshPidBytes_length lst.base)
+    simp only [Option.map_none, StateT.run_bind, stateT_run_liftM_1key, StateT.run_set, runLazy1KeyPost,
+      ↓reduceIte, randLens1Key, CacheLens.eval, bind_assoc, pure_bind]
+    rw [evalCache_eq_sample_of_find_none _ _ hFindPid]; simp only [bind_assoc, pure_bind]
+    refine OracleComp.evalDist_bind_congr_of_support _ _ _ fun dk _ => ?_
+    have ⟨hMS, hMR⟩ := map_resolveRand_cons lst hWF (freshPidBytes lst.base) dk hFindPid
+    refine hk _ _ _ ⟨?_, hUpdSecb.trans hWF.secb_eq,
+      fun s hs => find_cons_isSome_of_isSome _ _ _ _ (hWF.sess_rand s (hUpdSess ▸ hs)),
+      fun r hr => by rcases List.mem_cons.mp hr with rfl | hr; simp [tagDRKey_rootKey]; exact find_cons_isSome_of_isSome _ _ _ _ (hWF.resp_rand r hr),
+      fun p hp => by simp only [List.mem_cons, List.length_cons] at hp ⊢; rcases hp with rfl | hp; rw [freshPidBytes_length]; omega; have := hWF.rand_len p hp; omega⟩
+    unfold resolveRandBase; dsimp only [List.map]; rw [hMS, hMR]
+    simp only [resolveRandRespEntry, tagDRKey_rootKey, lookupCacheKey_cons_self]
 
-private theorem evalDist_run_bind_eq_of_run_eq_pure {σ τ α : Type}
-    {m : StateT σ ProbComp α} {resp : α}
-    (hm : ∀ s, m.run s = pure (resp, s))
-    (s1 : σ) (s2 : τ)
-    (k1 : α × σ → ProbComp Bool) (k2 : α × τ → ProbComp Bool)
-    (hk : 𝒟[k1 (resp, s1)] = 𝒟[k2 (resp, s2)]) :
-    𝒟[m.run s1 >>= k1] = 𝒟[k2 (resp, s2)] := by
-  rw [hm s1, pure_bind]
-  exact hk
-
-private theorem evalDist_step_relEagerTag1Key_initiate {S : SignalPqxdh.Setup}
-    (testReal : Bool) (P : SignalPqxdh.Primitives)
-    (sid : SignalPqxdh.SessionId S) (u : Fin S.N_id) (bundle : SignalPqxdh.PreKeyBundleInput)
+private theorem evalDist_step_relEagerTag1Key_initiate {S : SignalPqxdh.Setup} (testReal : Bool)
+    (P : SignalPqxdh.Primitives) (sid : SignalPqxdh.SessionId S) (u : Fin S.N_id) (bundle : SignalPqxdh.PreKeyBundleInput)
     (lst : KeyInd1KeyLazyState S) (hWF : WellFormed1KeyLazy testReal lst)
     (k1 : SignalPqxdh.KeyIndResponse × SignalPqxdh.KeyIndState S → ProbComp Bool)
     (k2 : SignalPqxdh.KeyIndResponse × KeyInd1KeyLazyState S → ProbComp Bool)
     (hk : ∀ r s1' s2', RelEagerTag1Key testReal s1' s2' → 𝒟[k1 (r, s1')] = 𝒟[k2 (r, s2')]) :
-    𝒟[(SignalPqxdh.runKeyIndInitiate false S P sid u bundle).run
-        (resolveRandBase lst.randCache lst.base) >>= k1] =
-      𝒟[(do
-          let (post, base') ← tagStepInitiate1KeyReal S P sid u bundle lst.base
-          runLazy1KeyPost true S post { lst with base := base' }) >>= k2] := by
+    𝒟[(SignalPqxdh.runKeyIndInitiate false S P sid u bundle).run (resolveRandBase lst.randCache lst.base) >>= k1] =
+      𝒟[(do let (post, base') ← tagStepInitiate1KeyReal S P sid u bundle lst.base
+            runLazy1KeyPost true S post { lst with base := base' }) >>= k2] := by
   unfold SignalPqxdh.runKeyIndInitiate tagStepInitiate1KeyReal
   simp only [StateT.run_bind, StateT.run_get, pure_bind, bind_assoc]
   have hAny : (resolveRandBase lst.randCache lst.base).sessions.any (fun e => e.sid == sid) =
-      lst.base.sessions.any (fun e => e.sid == sid) := by
-    unfold resolveRandBase; dsimp only; rw [List.any_map]; rfl
-  have hPrin : (resolveRandBase lst.randCache lst.base).principals = lst.base.principals := rfl
-  have hSpk : (resolveRandBase lst.randCache lst.base).spkBundles = lst.base.spkBundles := rfl
-  have hOpk : (resolveRandBase lst.randCache lst.base).opkEntries = lst.base.opkEntries := rfl
-  have hAdv : (resolveRandBase lst.randCache lst.base).advKeys = lst.base.advKeys := rfl
-  have hRo : (resolveRandBase lst.randCache lst.base).roCache = lst.base.roCache := rfl
-  rw [hAny]
-  cases lst.base.sessions.any (fun e => e.sid == sid)
-  · simp only [Bool.false_eq_true, ↓reduceIte, hPrin]
-    cases lst.base.principals.find? (fun (idx, _) => idx == u.val) with
-    | none =>
-      simp only [StateT.run_pure, pure_bind, runLazy1KeyPost]
-      exact hk .noneResp _ lst ⟨rfl, hWF⟩
-    | some up =>
-      rcases up with ⟨_, uEntry⟩
-      dsimp only
-      rw [hSpk, hOpk, hAdv]
-      cases !SignalPqxdh.koskBundleOk P lst.base.principals lst.base.spkBundles
-          lst.base.opkEntries lst.base.advKeys bundle
-      · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, stateT_run_liftM_1key,
-          bind_assoc, pure_bind]
-        refine OracleComp.evalDist_bind_congr_of_support _ _ _ fun ekASk _ => ?_
-        refine OracleComp.evalDist_bind_congr_of_support _ _ _ fun kemCoins _ => ?_
-        cases !(P.sigVerify (SignalPqxdh.resolveSigPk P lst.base.principals bundle.ikB)
-              (SignalPqxdh.encodeEC bundle.spkB) bundle.spkSig &&
-            P.sigVerify (SignalPqxdh.resolveSigPk P lst.base.principals bundle.ikB)
-              (SignalPqxdh.encodeKEM bundle.pqspkB) bundle.pqspkSig)
-        · simp only [Bool.false_eq_true, ↓reduceIte]
-          cases P.kemEncaps bundle.pqspkB kemCoins with
+      lst.base.sessions.any (fun e => e.sid == sid) := by unfold resolveRandBase; dsimp only; rw [List.any_map]; rfl
+  rw [hAny]; dsimp only [resolveRandBase]
+  cases lst.base.sessions.any (fun e => e.sid == sid); swap
+  · simp only [↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]; exact hk .noneResp _ lst ⟨rfl, hWF⟩
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  cases lst.base.principals.find? (fun (idx, _) => idx == u.val) with
+  | none => simp only [StateT.run_pure, pure_bind, runLazy1KeyPost]; exact hk .noneResp _ lst ⟨rfl, hWF⟩
+  | some up =>
+    rcases up with ⟨_, uEntry⟩; dsimp only
+    by_cases hKosk : SignalPqxdh.koskBundleOk P lst.base.principals lst.base.spkBundles lst.base.opkEntries lst.base.advKeys bundle = true
+    · simp only [hKosk, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, stateT_run_liftM_1key, bind_assoc, pure_bind]
+      refine OracleComp.evalDist_bind_congr_of_support _ _ _ fun ekASk _ =>
+        OracleComp.evalDist_bind_congr_of_support _ _ _ fun kemCoins _ => ?_
+      by_cases hSig : (P.sigVerify (SignalPqxdh.resolveSigPk P lst.base.principals bundle.ikB) (SignalPqxdh.encodeEC bundle.spkB) bundle.spkSig &&
+          P.sigVerify (SignalPqxdh.resolveSigPk P lst.base.principals bundle.ikB) (SignalPqxdh.encodeKEM bundle.pqspkB) bundle.pqspkSig) = true
+      · simp only [hSig, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        cases P.kemEncaps bundle.pqspkB kemCoins with
+        | none => simp only [StateT.run_pure, pure_bind, runLazy1KeyPost]; exact hk .noneResp _ lst ⟨rfl, hWF⟩
+        | some pair =>
+          rcases pair with ⟨ss, kemCt⟩
+          dsimp only [SignalPqxdh.keyIndPartnerRandKey?, SignalPqxdh.evalHkdfOrRo]
+          simp only [Bool.not_false, ↓reduceIte, StateT.run_bind, stateT_run_liftM_1key, pure_bind]
+          rw [find_map_of_pred_eq (resolveRandRespEntry lst.randCache) _ (fun _ => rfl)]
+          cases hPart : lst.base.respSessions.find? _ with
+          | some r =>
+            have hrMem := List.mem_of_find?_eq_some hPart
+            simp only [Option.map_some, StateT.run_bind, StateT.run_set, pure_bind, runLazy1KeyPost]
+            cases SignalPqxdh.findHonestPrincipal P lst.base.principals bundle.ikB <;>
+            · simp only [StateT.run_pure, pure_bind]
+              exact hk _ _ _ ⟨rfl, hWF.secb_eq,
+                fun s hs => by rcases List.mem_cons.mp hs with rfl | hs; exact hWF.resp_rand r hrMem; exact hWF.sess_rand s hs,
+                hWF.resp_rand, fun p hp => by simp only [List.length_cons]; have := hWF.rand_len p hp; omega⟩
           | none =>
-            simp only [StateT.run_pure, pure_bind, runLazy1KeyPost]
-            exact hk .noneResp _ lst ⟨rfl, hWF⟩
-          | some pair =>
-            rcases pair with ⟨ss, kemCt⟩
-            dsimp only [SignalPqxdh.keyIndPartnerRandKey?]
-            rw [hRo, evalHkdfOrRo_false]
-            simp only [StateT.run_bind, stateT_run_liftM_1key, pure_bind]
-            have hRespMap : (resolveRandBase lst.randCache lst.base).respSessions =
-                lst.base.respSessions.map (resolveRandRespEntry lst.randCache) := rfl
-            rw [hRespMap, find_partner_map_resolveRandRespEntry]
-            set s0 : SignalPqxdh.KeyIndInitiatorEntry S := {
-              sid := sid
-              honestPeer := SignalPqxdh.isHonestUncorruptedPeer P lst.base.principals bundle.ikB
-              peerIkPk := bundle.ikB
-              peerSpkPk := bundle.spkB
-              peerOpkPk? := bundle.opkB?.map Prod.snd
-              peerPqspkPk := bundle.pqspkB
-              spkHonest := (SignalPqxdh.checkBundleProvenance P lst.base.principals
-                lst.base.spkBundles lst.base.opkEntries bundle).1
-              opkHonest := (SignalPqxdh.checkBundleProvenance P lst.base.principals
-                lst.base.spkBundles lst.base.opkEntries bundle).2.1
-              pqspkHonest := (SignalPqxdh.checkBundleProvenance P lst.base.principals
-                lst.base.spkBundles lst.base.opkEntries bundle).2.2
-              ekASk := ekASk
-              fresh := (SignalPqxdh.isHonestUncorruptedPeer P lst.base.principals bundle.ikB).isSome
-              drKeyReal := P.hkdfDerive96 (SignalPqxdh.buildSecrets
-                (P.x25519 uEntry.secIKA0 bundle.spkB)
-                (P.x25519 ekASk bundle.ikB)
-                (P.x25519 ekASk bundle.spkB)
-                (bundle.opkB?.map (fun (_, opkPk) => P.x25519 ekASk opkPk)) ss)
-              drKeyRand := P.hkdfDerive96 (SignalPqxdh.buildSecrets
-                (P.x25519 uEntry.secIKA0 bundle.spkB)
-                (P.x25519 ekASk bundle.ikB)
-                (P.x25519 ekASk bundle.spkB)
-                (bundle.opkB?.map (fun (_, opkPk) => P.x25519 ekASk opkPk)) ss)
-              hdr := { ikAPk := uEntry.ikAPk, ekAPk := P.x25519Base ekASk,
-                       spkId := bundle.spkId, opkId? := bundle.opkB?.map Prod.fst,
-                       pqspkId := bundle.pqspkId, kemCt := kemCt }
-              tested := false }
-            cases hPart : lst.base.respSessions.find?
-                (fun r => SignalPqxdh.keyIndPartner P s0 r) with
-            | some r =>
-              have hrMem : r ∈ lst.base.respSessions := List.mem_of_find?_eq_some hPart
-              simp only [Option.map_some, StateT.run_bind, StateT.run_set,
-                pure_bind, runLazy1KeyPost]
-              refine evalDist_run_bind_eq_of_run_eq_pure
-                (fun _ => by
-                  cases SignalPqxdh.findHonestPrincipal P lst.base.principals bundle.ikB <;> rfl)
-                _ _ k1 k2 ?_
-              refine hk _ _ _ ⟨rfl, hWF.secb_eq, ?_, hWF.resp_rand, ?_⟩
-              · intro s hs
-                rcases List.mem_cons.mp hs with rfl | hs
-                · exact hWF.resp_rand r hrMem
-                · exact hWF.sess_rand s hs
-              · intro p hp
-                simp only [List.length_cons]
-                have hlt := hWF.rand_len p hp
-                omega
-            | none =>
-              have hFindPid : lst.randCache.find?
-                  (fun (x, _) => x == freshPidBytes lst.base) = none :=
-                find_none_of_length_lt lst.randCache (freshPidBytes lst.base)
-                  (lst.base.sessions.length + lst.base.respSessions.length)
-                  hWF.rand_len (freshPidBytes_length lst.base)
-              simp only [Option.map_none, StateT.run_bind, stateT_run_liftM_1key, StateT.run_set,
-                runLazy1KeyPost, ↓reduceIte, randLens1Key,
-                CacheLens.eval, bind_assoc, pure_bind]
-              rw [evalCache_eq_sample_of_find_none lst.randCache (freshPidBytes lst.base) hFindPid]
-              simp only [bind_assoc, pure_bind]
-              refine OracleComp.evalDist_bind_congr_of_support _ _ _ fun dk _ => ?_
-              refine evalDist_run_bind_eq_of_run_eq_pure
-                (fun _ => by
-                  cases SignalPqxdh.findHonestPrincipal P lst.base.principals bundle.ikB <;> rfl)
-                _ _ k1 k2 ?_
-              refine hk _ _ _ ⟨?_, hWF.secb_eq, ?_, ?_, ?_⟩
-              · unfold resolveRandBase
-                dsimp only [List.map]
-                rw [map_resolveRandSessionEntry_cons lst.randCache (freshPidBytes lst.base) dk
-                      lst.base.sessions hWF.sess_rand hFindPid,
-                    map_resolveRandRespEntry_cons lst.randCache (freshPidBytes lst.base) dk
-                      lst.base.respSessions hWF.resp_rand hFindPid]
-                dsimp only [resolveRandSessionEntry]
-                simp only [tagDRKey_rootKey, lookupCacheKey_cons_self]
-              · intro s hs
-                rcases List.mem_cons.mp hs with rfl | hs
-                · simp [tagDRKey_rootKey]
-                · exact find_cons_isSome_of_isSome _ _ _ _ (hWF.sess_rand s hs)
-              · intro r hr
-                exact find_cons_isSome_of_isSome _ _ _ _ (hWF.resp_rand r hr)
-              · intro p hp
-                simp only [List.mem_cons, List.length_cons] at hp ⊢
-                rcases hp with rfl | hp
-                · dsimp only; rw [freshPidBytes_length]; omega
-                · have hlt := hWF.rand_len p hp; omega
-        · simp only [↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]
-          exact hk .noneResp _ lst ⟨rfl, hWF⟩
-      · simp only [↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]
-        exact hk .noneResp _ lst ⟨rfl, hWF⟩
-  · simp only [↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]
-    exact hk .noneResp _ lst ⟨rfl, hWF⟩
+            have hFindPid := find_none_of_length_lt lst.randCache (freshPidBytes lst.base) _ hWF.rand_len (freshPidBytes_length lst.base)
+            simp only [Option.map_none, StateT.run_bind, stateT_run_liftM_1key, StateT.run_set, runLazy1KeyPost,
+              ↓reduceIte, randLens1Key, CacheLens.eval, bind_assoc, pure_bind]
+            rw [evalCache_eq_sample_of_find_none _ _ hFindPid]; simp only [bind_assoc, pure_bind]
+            refine OracleComp.evalDist_bind_congr_of_support _ _ _ fun dk _ => ?_
+            have ⟨hMS, hMR⟩ := map_resolveRand_cons lst hWF (freshPidBytes lst.base) dk hFindPid
+            cases SignalPqxdh.findHonestPrincipal P lst.base.principals bundle.ikB <;>
+            · simp only [StateT.run_pure, pure_bind]
+              refine hk _ _ _ ⟨?_, hWF.secb_eq,
+                fun s hs => by rcases List.mem_cons.mp hs with rfl | hs; simp [tagDRKey_rootKey]; exact find_cons_isSome_of_isSome _ _ _ _ (hWF.sess_rand s hs),
+                fun r hr => find_cons_isSome_of_isSome _ _ _ _ (hWF.resp_rand r hr),
+                fun p hp => by simp only [List.mem_cons, List.length_cons] at hp ⊢; rcases hp with rfl | hp; rw [freshPidBytes_length]; omega; have := hWF.rand_len p hp; omega⟩
+              unfold resolveRandBase; dsimp only [List.map]; rw [hMS, hMR]; simp only [resolveRandSessionEntry, tagDRKey_rootKey, lookupCacheKey_cons_self]
+      · simp only [Bool.eq_false_iff.mpr hSig, Bool.not_false, ↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]; exact hk .noneResp _ lst ⟨rfl, hWF⟩
+    · simp only [Bool.eq_false_iff.mpr hKosk, Bool.not_false, ↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]; exact hk .noneResp _ lst ⟨rfl, hWF⟩
 
-private theorem evalDist_step_relEagerTag1Key_acceptOPK {S : SignalPqxdh.Setup}
-    (testReal : Bool) (P : SignalPqxdh.Primitives)
-    (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (hdr : SignalPqxdh.HandshakeHdr)
-    (lst : KeyInd1KeyLazyState S) (hWF : WellFormed1KeyLazy testReal lst)
-    (k1 : SignalPqxdh.KeyIndResponse × SignalPqxdh.KeyIndState S → ProbComp Bool)
-    (k2 : SignalPqxdh.KeyIndResponse × KeyInd1KeyLazyState S → ProbComp Bool)
-    (hk : ∀ r s1' s2', RelEagerTag1Key testReal s1' s2' → 𝒟[k1 (r, s1')] = 𝒟[k2 (r, s2')]) :
-    𝒟[(pqxdhKeyIndImpl1KeyReal S P (.acceptOPK k j o hdr)).run
-        (resolveRandBase lst.randCache lst.base) >>= k1] =
-      𝒟[(pqxdhKeyIndTagImpl1KeyReal true testReal S P (.acceptOPK k j o hdr)).run lst >>= k2] := by
-  dsimp only [pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndTagImpl1KeyReal, tagStepView1KeyReal,
-    SignalPqxdh.pqxdhKeyIndImpl, tagStepAcceptOPK1KeyReal, StateT.run_mk]
-  simp only [StateT.run_bind, StateT.run_get, pure_bind, bind_assoc]
-  have hUsed : (resolveRandBase lst.randCache lst.base).usedRecvOPK = lst.base.usedRecvOPK := rfl
-  have hPrin : (resolveRandBase lst.randCache lst.base).principals = lst.base.principals := rfl
-  have hAdv : (resolveRandBase lst.randCache lst.base).advKeys = lst.base.advKeys := rfl
-  have hSpk : (resolveRandBase lst.randCache lst.base).spkBundles = lst.base.spkBundles := rfl
-  have hOpk : (resolveRandBase lst.randCache lst.base).opkEntries = lst.base.opkEntries := rfl
-  have hKyb : (resolveRandBase lst.randCache lst.base).seenKyberBaseKeys =
-      lst.base.seenKyberBaseKeys := rfl
-  have hRo : (resolveRandBase lst.randCache lst.base).roCache = lst.base.roCache := rfl
-  cases !(hdr.spkId == UInt32.ofNat j.val &&
-          hdr.pqspkId == UInt32.ofNat j.val &&
-          hdr.opkId? == some (UInt32.ofNat o.val) &&
-          hdr.ikAPk.length == 32 &&
-          hdr.ekAPk.length == 32)
-  · simp only [Bool.false_eq_true, ↓reduceIte, hUsed]
-    cases lst.base.usedRecvOPK.contains (k.val, j.val, o.val)
-    · simp only [Bool.false_eq_true, ↓reduceIte, hPrin, hAdv]
-      cases !SignalPqxdh.koskSenderOk P lst.base.principals lst.base.advKeys hdr.ikAPk
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        cases lst.base.principals.find? (fun (idx, _) => idx == k.val) with
-        | none =>
-          simp only [StateT.run_pure, pure_bind, runLazy1KeyPost]
-          exact hk .noneResp _ lst ⟨rfl, hWF⟩
-        | some kp =>
-          rcases kp with ⟨_, kEntry⟩
-          dsimp only
-          rw [hSpk]
-          cases lst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-          | none =>
-            simp only [StateT.run_pure, pure_bind, runLazy1KeyPost]
-            exact hk .noneResp _ lst ⟨rfl, hWF⟩
-          | some bp =>
-            rcases bp with ⟨_, bEntry⟩
-            dsimp only
-            rw [hOpk]
-            cases lst.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
-            | none =>
-              simp only [StateT.run_pure, pure_bind, runLazy1KeyPost]
-              exact hk .noneResp _ lst ⟨rfl, hWF⟩
-            | some op =>
-              rcases op with ⟨_, oEntry⟩
-              dsimp only
-              cases oEntry.consumed
-              · simp only [Bool.false_eq_true, ↓reduceIte, hKyb]
-                let ckyb := SignalPqxdh.checkAndMarkKyberBaseKeySeen lst.base.seenKyberBaseKeys k.val
-                  hdr.pqspkId hdr.spkId hdr.ekAPk
-                let accInp : SignalPqxdh.AcceptKeysInput := {
-                  ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk,
-                  spkBSk := bEntry.spkSk, spkBPk := bEntry.spkPk,
-                  opkBSk? := some oEntry.opkSk, pqspkBSk := bEntry.pqspkSk,
-                  pqspkBPk := bEntry.pqspkPk, trustedPeer := true,
-                  replayOk := ckyb.1, hdr := hdr }
-                cases SignalPqxdh.Model.acceptKeys P accInp with
-                | none =>
-                  simp only [StateT.run_pure, pure_bind, runLazy1KeyPost]
-                  exact hk .noneResp _ lst ⟨rfl, hWF⟩
-                | some _ =>
-                  dsimp only
-                  cases P.kemDecaps bEntry.pqspkSk hdr.kemCt with
-                  | none =>
-                    simp only [StateT.run_pure, pure_bind, runLazy1KeyPost]
-                    exact hk .noneResp _ lst ⟨rfl, hWF⟩
-                  | some ss =>
-                    dsimp only [SignalPqxdh.recordKeyIndResp]
-                    rw [hRo, evalHkdfOrRo_false]
-                    simp only [StateT.run_bind, stateT_run_liftM_1key, StateT.run_set,
-                      StateT.run_get, pure_bind, bind_assoc]
-                    have hSessMap : (resolveRandBase lst.randCache lst.base).sessions =
-                        lst.base.sessions.map (resolveRandSessionEntry lst.randCache) := rfl
-                    rw [hSessMap, find_partner_map_resolveRandSessionEntry]
-                    set r0 : SignalPqxdh.KeyIndRespEntry S := {
-                      sid := .recvOPK k j o, respIkPk := kEntry.ikAPk, spkPk := bEntry.spkPk,
-                      opkPk? := some oEntry.opkPk, pqspkPk := bEntry.pqspkPk, hdr := hdr,
-                      senderHonest :=
-                        (SignalPqxdh.findHonestPrincipal P lst.base.principals hdr.ikAPk).isSome,
-                      drKeyReal := P.hkdfDerive96 (SignalPqxdh.buildSecrets
-                        (P.x25519 bEntry.spkSk hdr.ikAPk)
-                        (P.x25519 kEntry.secIKA0 hdr.ekAPk)
-                        (P.x25519 bEntry.spkSk hdr.ekAPk)
-                        (some (P.x25519 oEntry.opkSk hdr.ekAPk)) ss),
-                      drKeyRand := P.hkdfDerive96 (SignalPqxdh.buildSecrets
-                        (P.x25519 bEntry.spkSk hdr.ikAPk)
-                        (P.x25519 kEntry.secIKA0 hdr.ekAPk)
-                        (P.x25519 bEntry.spkSk hdr.ekAPk)
-                        (some (P.x25519 oEntry.opkSk hdr.ekAPk)) ss) }
-                    cases hPart : lst.base.sessions.find?
-                        (fun s => SignalPqxdh.keyIndPartner P s r0) with
-                    | some s =>
-                      have hsMem : s ∈ lst.base.sessions := List.mem_of_find?_eq_some hPart
-                      simp only [Option.map_some, StateT.run_set,
-                        pure_bind, runLazy1KeyPost]
-                      refine evalDist_run_bind_eq_of_run_eq_pure
-                        (fun _ => by
-                          cases SignalPqxdh.findHonestPrincipal P lst.base.principals hdr.ikAPk <;>
-                            rfl)
-                        _ _ k1 k2 ?_
-                      refine hk _ _ _ ⟨rfl, hWF.secb_eq, hWF.sess_rand, ?_, ?_⟩
-                      · intro r hr
-                        rcases List.mem_cons.mp hr with rfl | hr
-                        · exact hWF.sess_rand s hsMem
-                        · exact hWF.resp_rand r hr
-                      · intro p hp
-                        simp only [List.length_cons]
-                        have hlt := hWF.rand_len p hp
-                        omega
-                    | none =>
-                      have hFindPid : lst.randCache.find?
-                          (fun (x, _) => x == freshPidBytes lst.base) = none :=
-                        find_none_of_length_lt lst.randCache (freshPidBytes lst.base)
-                          (lst.base.sessions.length + lst.base.respSessions.length)
-                          hWF.rand_len (freshPidBytes_length lst.base)
-                      simp only [Option.map_none, StateT.run_bind, stateT_run_liftM_1key,
-                        StateT.run_set, runLazy1KeyPost, ↓reduceIte,
-                        randLens1Key, CacheLens.eval, bind_assoc, pure_bind]
-                      rw [evalCache_eq_sample_of_find_none lst.randCache (freshPidBytes lst.base)
-                            hFindPid]
-                      simp only [bind_assoc, pure_bind]
-                      refine OracleComp.evalDist_bind_congr_of_support _ _ _ fun dk _ => ?_
-                      refine evalDist_run_bind_eq_of_run_eq_pure
-                        (fun _ => by
-                          cases SignalPqxdh.findHonestPrincipal P lst.base.principals hdr.ikAPk <;>
-                            rfl)
-                        _ _ k1 k2 ?_
-                      refine hk _ _ _ ⟨?_, hWF.secb_eq, ?_, ?_, ?_⟩
-                      · unfold resolveRandBase
-                        dsimp only [List.map]
-                        rw [map_resolveRandSessionEntry_cons lst.randCache (freshPidBytes lst.base)
-                              dk lst.base.sessions hWF.sess_rand hFindPid,
-                            map_resolveRandRespEntry_cons lst.randCache (freshPidBytes lst.base)
-                              dk lst.base.respSessions hWF.resp_rand hFindPid]
-                        dsimp only [resolveRandRespEntry]
-                        simp only [tagDRKey_rootKey, lookupCacheKey_cons_self]
-                      · intro s hs
-                        exact find_cons_isSome_of_isSome _ _ _ _ (hWF.sess_rand s hs)
-                      · intro r hr
-                        rcases List.mem_cons.mp hr with rfl | hr
-                        · simp [tagDRKey_rootKey]
-                        · exact find_cons_isSome_of_isSome _ _ _ _ (hWF.resp_rand r hr)
-                      · intro p hp
-                        simp only [List.mem_cons, List.length_cons] at hp ⊢
-                        rcases hp with rfl | hp
-                        · dsimp only; rw [freshPidBytes_length]; omega
-                        · have hlt := hWF.rand_len p hp; omega
-              · simp only [↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]
-                exact hk .noneResp _ lst ⟨rfl, hWF⟩
-      · simp only [↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]
-        exact hk .noneResp _ lst ⟨rfl, hWF⟩
-    · simp only [↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]
-      exact hk .noneResp _ lst ⟨rfl, hWF⟩
-  · simp only [↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]
-    exact hk .noneResp _ lst ⟨rfl, hWF⟩
-
-private theorem evalDist_step_relEagerTag1Key_acceptNoOPK {S : SignalPqxdh.Setup}
-    (testReal : Bool) (P : SignalPqxdh.Primitives)
-    (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (hdr : SignalPqxdh.HandshakeHdr)
-    (lst : KeyInd1KeyLazyState S) (hWF : WellFormed1KeyLazy testReal lst)
-    (k1 : SignalPqxdh.KeyIndResponse × SignalPqxdh.KeyIndState S → ProbComp Bool)
-    (k2 : SignalPqxdh.KeyIndResponse × KeyInd1KeyLazyState S → ProbComp Bool)
-    (hk : ∀ r s1' s2', RelEagerTag1Key testReal s1' s2' → 𝒟[k1 (r, s1')] = 𝒟[k2 (r, s2')]) :
-    𝒟[(pqxdhKeyIndImpl1KeyReal S P (.acceptNoOPK k j l hdr)).run
-        (resolveRandBase lst.randCache lst.base) >>= k1] =
-      𝒟[(pqxdhKeyIndTagImpl1KeyReal true testReal S P (.acceptNoOPK k j l hdr)).run lst >>= k2] := by
-  dsimp only [pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndTagImpl1KeyReal, tagStepView1KeyReal,
-    SignalPqxdh.pqxdhKeyIndImpl, tagStepAcceptNoOPK1KeyReal, StateT.run_mk]
-  simp only [StateT.run_bind, StateT.run_get, pure_bind, bind_assoc]
-  have hUsed : (resolveRandBase lst.randCache lst.base).usedRecvNoOPK =
-      lst.base.usedRecvNoOPK := rfl
-  have hPrin : (resolveRandBase lst.randCache lst.base).principals = lst.base.principals := rfl
-  have hAdv : (resolveRandBase lst.randCache lst.base).advKeys = lst.base.advKeys := rfl
-  have hSpk : (resolveRandBase lst.randCache lst.base).spkBundles = lst.base.spkBundles := rfl
-  have hKyb : (resolveRandBase lst.randCache lst.base).seenKyberBaseKeys =
-      lst.base.seenKyberBaseKeys := rfl
-  have hRo : (resolveRandBase lst.randCache lst.base).roCache = lst.base.roCache := rfl
-  cases !(hdr.spkId == UInt32.ofNat j.val &&
-          hdr.pqspkId == UInt32.ofNat j.val &&
-          hdr.opkId? == none &&
-          hdr.ikAPk.length == 32 &&
-          hdr.ekAPk.length == 32)
-  · simp only [Bool.false_eq_true, ↓reduceIte, hUsed]
-    cases lst.base.usedRecvNoOPK.contains (k.val, j.val, l.val)
-    · simp only [Bool.false_eq_true, ↓reduceIte, hPrin, hAdv]
-      cases !SignalPqxdh.koskSenderOk P lst.base.principals lst.base.advKeys hdr.ikAPk
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        cases lst.base.principals.find? (fun (idx, _) => idx == k.val) with
-        | none =>
-          simp only [StateT.run_pure, pure_bind, runLazy1KeyPost]
-          exact hk .noneResp _ lst ⟨rfl, hWF⟩
-        | some kp =>
-          rcases kp with ⟨_, kEntry⟩
-          dsimp only
-          rw [hSpk]
-          cases lst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-          | none =>
-            simp only [StateT.run_pure, pure_bind, runLazy1KeyPost]
-            exact hk .noneResp _ lst ⟨rfl, hWF⟩
-          | some bp =>
-            rcases bp with ⟨_, bEntry⟩
-            dsimp only
-            rw [hKyb]
-            let ckyb := SignalPqxdh.checkAndMarkKyberBaseKeySeen lst.base.seenKyberBaseKeys k.val
-              hdr.pqspkId hdr.spkId hdr.ekAPk
-            let accInp : SignalPqxdh.AcceptKeysInput := {
-              ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk,
-              spkBSk := bEntry.spkSk, spkBPk := bEntry.spkPk,
-              opkBSk? := none, pqspkBSk := bEntry.pqspkSk,
-              pqspkBPk := bEntry.pqspkPk, trustedPeer := true,
-              replayOk := ckyb.1, hdr := hdr }
-            cases SignalPqxdh.Model.acceptKeys P accInp with
-            | none =>
-              simp only [StateT.run_pure, pure_bind, runLazy1KeyPost]
-              exact hk .noneResp _ lst ⟨rfl, hWF⟩
-            | some _ =>
-              dsimp only
-              cases P.kemDecaps bEntry.pqspkSk hdr.kemCt with
-              | none =>
-                simp only [StateT.run_pure, pure_bind, runLazy1KeyPost]
-                exact hk .noneResp _ lst ⟨rfl, hWF⟩
-              | some ss =>
-                dsimp only [SignalPqxdh.recordKeyIndResp]
-                rw [hRo, evalHkdfOrRo_false]
-                simp only [StateT.run_bind, stateT_run_liftM_1key, StateT.run_set,
-                  StateT.run_get, pure_bind, bind_assoc]
-                have hSessMap : (resolveRandBase lst.randCache lst.base).sessions =
-                    lst.base.sessions.map (resolveRandSessionEntry lst.randCache) := rfl
-                rw [hSessMap, find_partner_map_resolveRandSessionEntry]
-                set r0 : SignalPqxdh.KeyIndRespEntry S := {
-                  sid := .recvNoOPK k j l, respIkPk := kEntry.ikAPk, spkPk := bEntry.spkPk,
-                  opkPk? := none, pqspkPk := bEntry.pqspkPk, hdr := hdr,
-                  senderHonest :=
-                    (SignalPqxdh.findHonestPrincipal P lst.base.principals hdr.ikAPk).isSome,
-                  drKeyReal := P.hkdfDerive96 (SignalPqxdh.buildSecrets
-                    (P.x25519 bEntry.spkSk hdr.ikAPk)
-                    (P.x25519 kEntry.secIKA0 hdr.ekAPk)
-                    (P.x25519 bEntry.spkSk hdr.ekAPk)
-                    none ss),
-                  drKeyRand := P.hkdfDerive96 (SignalPqxdh.buildSecrets
-                    (P.x25519 bEntry.spkSk hdr.ikAPk)
-                    (P.x25519 kEntry.secIKA0 hdr.ekAPk)
-                    (P.x25519 bEntry.spkSk hdr.ekAPk)
-                    none ss) }
-                cases hPart : lst.base.sessions.find?
-                    (fun s => SignalPqxdh.keyIndPartner P s r0) with
-                | some s =>
-                  have hsMem : s ∈ lst.base.sessions := List.mem_of_find?_eq_some hPart
-                  simp only [Option.map_some, StateT.run_set,
-                    pure_bind, runLazy1KeyPost]
-                  refine evalDist_run_bind_eq_of_run_eq_pure
-                    (fun _ => by
-                      cases SignalPqxdh.findHonestPrincipal P lst.base.principals hdr.ikAPk <;>
-                        rfl)
-                    _ _ k1 k2 ?_
-                  refine hk _ _ _ ⟨rfl, hWF.secb_eq, hWF.sess_rand, ?_, ?_⟩
-                  · intro r hr
-                    rcases List.mem_cons.mp hr with rfl | hr
-                    · exact hWF.sess_rand s hsMem
-                    · exact hWF.resp_rand r hr
-                  · intro p hp
-                    simp only [List.length_cons]
-                    have hlt := hWF.rand_len p hp
-                    omega
-                | none =>
-                  have hFindPid : lst.randCache.find?
-                      (fun (x, _) => x == freshPidBytes lst.base) = none :=
-                    find_none_of_length_lt lst.randCache (freshPidBytes lst.base)
-                      (lst.base.sessions.length + lst.base.respSessions.length)
-                      hWF.rand_len (freshPidBytes_length lst.base)
-                  simp only [Option.map_none, StateT.run_bind, stateT_run_liftM_1key,
-                    StateT.run_set, runLazy1KeyPost, ↓reduceIte,
-                    randLens1Key, CacheLens.eval, bind_assoc, pure_bind]
-                  rw [evalCache_eq_sample_of_find_none lst.randCache (freshPidBytes lst.base)
-                        hFindPid]
-                  simp only [bind_assoc, pure_bind]
-                  refine OracleComp.evalDist_bind_congr_of_support _ _ _ fun dk _ => ?_
-                  refine evalDist_run_bind_eq_of_run_eq_pure
-                    (fun _ => by
-                      cases SignalPqxdh.findHonestPrincipal P lst.base.principals hdr.ikAPk <;>
-                        rfl)
-                    _ _ k1 k2 ?_
-                  refine hk _ _ _ ⟨?_, hWF.secb_eq, ?_, ?_, ?_⟩
-                  · unfold resolveRandBase
-                    dsimp only [List.map]
-                    rw [map_resolveRandSessionEntry_cons lst.randCache (freshPidBytes lst.base)
-                          dk lst.base.sessions hWF.sess_rand hFindPid,
-                        map_resolveRandRespEntry_cons lst.randCache (freshPidBytes lst.base)
-                          dk lst.base.respSessions hWF.resp_rand hFindPid]
-                    dsimp only [resolveRandRespEntry]
-                    simp only [tagDRKey_rootKey, lookupCacheKey_cons_self]
-                  · intro s hs
-                    exact find_cons_isSome_of_isSome _ _ _ _ (hWF.sess_rand s hs)
-                  · intro r hr
-                    rcases List.mem_cons.mp hr with rfl | hr
-                    · simp [tagDRKey_rootKey]
-                    · exact find_cons_isSome_of_isSome _ _ _ _ (hWF.resp_rand r hr)
-                  · intro p hp
-                    simp only [List.mem_cons, List.length_cons] at hp ⊢
-                    rcases hp with rfl | hp
-                    · dsimp only; rw [freshPidBytes_length]; omega
-                    · have hlt := hWF.rand_len p hp; omega
-      · simp only [↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]
-        exact hk .noneResp _ lst ⟨rfl, hWF⟩
-    · simp only [↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]
-      exact hk .noneResp _ lst ⟨rfl, hWF⟩
-  · simp only [↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]
-    exact hk .noneResp _ lst ⟨rfl, hWF⟩
-
-private theorem evalDist_step_relEagerTag1Key {S : SignalPqxdh.Setup}
-    (testReal : Bool) (P : SignalPqxdh.Primitives)
-    (q : SignalPqxdh.KeyIndQuery S)
-    (st : SignalPqxdh.KeyIndState S) (lst : KeyInd1KeyLazyState S)
-    (hRel : RelEagerTag1Key testReal st lst)
+private theorem evalDist_step_relEagerTag1Key {S : SignalPqxdh.Setup} (testReal : Bool)
+    (P : SignalPqxdh.Primitives) (q : SignalPqxdh.KeyIndQuery S)
+    (st : SignalPqxdh.KeyIndState S) (lst : KeyInd1KeyLazyState S) (hRel : RelEagerTag1Key testReal st lst)
     (k1 : SignalPqxdh.KeyIndResponse × SignalPqxdh.KeyIndState S → ProbComp Bool)
     (k2 : SignalPqxdh.KeyIndResponse × KeyInd1KeyLazyState S → ProbComp Bool)
     (hk : ∀ r s1' s2', RelEagerTag1Key testReal s1' s2' → 𝒟[k1 (r, s1')] = 𝒟[k2 (r, s2')]) :
     𝒟[(pqxdhKeyIndImpl1KeyReal S P q).run st >>= k1] =
       𝒟[(pqxdhKeyIndTagImpl1KeyReal true testReal S P q).run lst >>= k2] := by
   rcases hRel with ⟨rfl, hWF⟩
+  have hNone : 𝒟[(pure (.noneResp, resolveRandBase lst.randCache lst.base) : ProbComp _) >>= k1] =
+      𝒟[runLazy1KeyPost true S (.done .noneResp) lst >>= k2] := by
+    simp only [pure_bind, runLazy1KeyPost]; exact hk .noneResp _ lst ⟨rfl, hWF⟩
   cases q with
-  | initPrin u =>
-    exact evalDist_step_relEagerTag1Key_of_simple testReal P _ (Or.inl ⟨u, rfl⟩) lst hWF k1 k2 hk
-  | corruptIK u =>
-    exact evalDist_step_relEagerTag1Key_of_simple testReal P _
-      (Or.inr (Or.inl ⟨u, rfl⟩)) lst hWF k1 k2 hk
-  | genSPK u j =>
-    exact evalDist_step_relEagerTag1Key_of_simple testReal P _
-      (Or.inr (Or.inr (Or.inl ⟨u, j, rfl⟩))) lst hWF k1 k2 hk
-  | genOPK u j o =>
-    exact evalDist_step_relEagerTag1Key_of_simple testReal P _
-      (Or.inr (Or.inr (Or.inr (Or.inl ⟨u, j, o, rfl⟩)))) lst hWF k1 k2 hk
-  | revealSpkSk u j =>
-    exact evalDist_step_relEagerTag1Key_of_simple testReal P _
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨u, j, rfl⟩))))) lst hWF k1 k2 hk
-  | registerKey sk =>
-    exact evalDist_step_relEagerTag1Key_of_simple testReal P _
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨sk, rfl⟩)))))) lst hWF k1 k2 hk
-  | roQuery sec =>
-    exact evalDist_step_relEagerTag1Key_of_simple testReal P _
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨sec, rfl⟩))))))) lst hWF k1 k2 hk
-  | revealDhSecrets =>
-    exact evalDist_step_relEagerTag1Key_of_simple testReal P _
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))))) lst hWF k1 k2 hk
-  | revealSessionKey sid =>
-    exact evalDist_step_relEagerTag1Key_revealSessionKey testReal P sid lst hWF k1 k2 hk
-  | testSession sid =>
-    exact evalDist_step_relEagerTag1Key_testSession testReal P sid lst hWF k1 k2 hk
+  | initPrin u => exact evalDist_step_relEagerTag1Key_of_simple testReal P _ (Or.inl ⟨u, rfl⟩) lst hWF k1 k2 hk
+  | corruptIK u => exact evalDist_step_relEagerTag1Key_of_simple testReal P _ (Or.inr (Or.inl ⟨u, rfl⟩)) lst hWF k1 k2 hk
+  | genSPK u j => exact evalDist_step_relEagerTag1Key_of_simple testReal P _ (Or.inr (Or.inr (Or.inl ⟨u, j, rfl⟩))) lst hWF k1 k2 hk
+  | genOPK u j o => exact evalDist_step_relEagerTag1Key_of_simple testReal P _ (Or.inr (Or.inr (Or.inr (Or.inl ⟨u, j, o, rfl⟩)))) lst hWF k1 k2 hk
+  | revealSpkSk u j => exact evalDist_step_relEagerTag1Key_of_simple testReal P _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨u, j, rfl⟩))))) lst hWF k1 k2 hk
+  | registerKey sk => exact evalDist_step_relEagerTag1Key_of_simple testReal P _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨sk, rfl⟩)))))) lst hWF k1 k2 hk
+  | roQuery sec => exact evalDist_step_relEagerTag1Key_of_simple testReal P _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨sec, rfl⟩))))))) lst hWF k1 k2 hk
+  | revealDhSecrets => exact evalDist_step_relEagerTag1Key_of_simple testReal P _ (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))))) lst hWF k1 k2 hk
+  | revealSessionKey sid => exact evalDist_step_relEagerTag1Key_revealOrTest testReal P sid false lst hWF k1 k2 hk
+  | testSession sid => exact evalDist_step_relEagerTag1Key_revealOrTest testReal P sid true lst hWF k1 k2 hk
   | initiateOPK u i bundle =>
-    dsimp only [pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndTagImpl1KeyReal, tagStepView1KeyReal,
-      SignalPqxdh.pqxdhKeyIndImpl, StateT.run_mk]
+    dsimp only [pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndTagImpl1KeyReal, tagStepView1KeyReal, SignalPqxdh.pqxdhKeyIndImpl, StateT.run_mk]
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases bundle.opkB?.isNone
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact evalDist_step_relEagerTag1Key_initiate testReal P (.sendOPK u i) u bundle lst hWF k1 k2
-        hk
-    · simp only [↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]
-      exact hk .noneResp _ lst ⟨rfl, hWF⟩
+    · simp only [Bool.false_eq_true, ↓reduceIte]; exact evalDist_step_relEagerTag1Key_initiate testReal P (.sendOPK u i) u bundle lst hWF k1 k2 hk
+    · simp only [↓reduceIte, StateT.run_pure, pure_bind]; exact hNone
   | initiateNoOPK u i bundle =>
-    dsimp only [pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndTagImpl1KeyReal, tagStepView1KeyReal,
-      SignalPqxdh.pqxdhKeyIndImpl, StateT.run_mk]
+    dsimp only [pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndTagImpl1KeyReal, tagStepView1KeyReal, SignalPqxdh.pqxdhKeyIndImpl, StateT.run_mk]
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases bundle.opkB?.isSome
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact evalDist_step_relEagerTag1Key_initiate testReal P (.sendNoOPK u i) u bundle lst hWF k1
-        k2 hk
-    · simp only [↓reduceIte, StateT.run_pure, pure_bind, runLazy1KeyPost]
-      exact hk .noneResp _ lst ⟨rfl, hWF⟩
+    · simp only [Bool.false_eq_true, ↓reduceIte]; exact evalDist_step_relEagerTag1Key_initiate testReal P (.sendNoOPK u i) u bundle lst hWF k1 k2 hk
+    · simp only [↓reduceIte, StateT.run_pure, pure_bind]; exact hNone
   | acceptOPK k j o hdr =>
-    exact evalDist_step_relEagerTag1Key_acceptOPK testReal P k j o hdr lst hWF k1 k2 hk
+    dsimp only [pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndTagImpl1KeyReal, tagStepView1KeyReal,
+      SignalPqxdh.pqxdhKeyIndImpl, tagStepAcceptOPK1KeyReal, StateT.run_mk]
+    simp only [StateT.run_bind, StateT.run_get, pure_bind, bind_assoc]
+    have hUsed : (resolveRandBase lst.randCache lst.base).usedRecvOPK = lst.base.usedRecvOPK := rfl
+    have hPrin : (resolveRandBase lst.randCache lst.base).principals = lst.base.principals := rfl
+    have hAdv : (resolveRandBase lst.randCache lst.base).advKeys = lst.base.advKeys := rfl
+    have hSpk : (resolveRandBase lst.randCache lst.base).spkBundles = lst.base.spkBundles := rfl
+    have hOpk : (resolveRandBase lst.randCache lst.base).opkEntries = lst.base.opkEntries := rfl
+    have hKyb : (resolveRandBase lst.randCache lst.base).seenKyberBaseKeys = lst.base.seenKyberBaseKeys := rfl
+    cases !(hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
+      hdr.opkId? == some (UInt32.ofNat o.val) && hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32); swap
+    · simp only [↓reduceIte, StateT.run_pure, pure_bind]; exact hNone
+    simp only [Bool.false_eq_true, ↓reduceIte, hUsed]
+    cases lst.base.usedRecvOPK.contains (k.val, j.val, o.val); swap
+    · simp only [↓reduceIte, StateT.run_pure, pure_bind]; exact hNone
+    simp only [Bool.false_eq_true, ↓reduceIte, hPrin, hAdv]
+    cases !SignalPqxdh.koskSenderOk P lst.base.principals lst.base.advKeys hdr.ikAPk; swap
+    · simp only [↓reduceIte, StateT.run_pure, pure_bind]; exact hNone
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    cases lst.base.principals.find? (fun (idx, _) => idx == k.val) with
+    | none => simp only [StateT.run_pure, pure_bind]; exact hNone
+    | some kp =>
+      rcases kp with ⟨_, kEntry⟩; dsimp only; rw [hSpk]
+      cases lst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+      | none => simp only [StateT.run_pure, pure_bind]; exact hNone
+      | some bp =>
+        rcases bp with ⟨_, bEntry⟩; dsimp only; rw [hOpk]
+        cases lst.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
+        | none => simp only [StateT.run_pure, pure_bind]; exact hNone
+        | some op =>
+          rcases op with ⟨_, oEntry⟩; dsimp only
+          cases oEntry.consumed; swap; · simp only [↓reduceIte, StateT.run_pure, pure_bind]; exact hNone
+          simp only [Bool.false_eq_true, ↓reduceIte, hKyb]
+          let ckyb := SignalPqxdh.checkAndMarkKyberBaseKeySeen lst.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId hdr.ekAPk
+          let accInp : SignalPqxdh.AcceptKeysInput := {
+            ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bEntry.spkSk, spkBPk := bEntry.spkPk,
+            opkBSk? := some oEntry.opkSk, pqspkBSk := bEntry.pqspkSk, pqspkBPk := bEntry.pqspkPk,
+            trustedPeer := true, replayOk := ckyb.1, hdr := hdr }
+          cases SignalPqxdh.Model.acceptKeys P accInp with
+          | none => simp only [StateT.run_pure, pure_bind]; exact hNone
+          | some _ =>
+            dsimp only
+            cases P.kemDecaps bEntry.pqspkSk hdr.kemCt with
+            | none => simp only [StateT.run_pure, pure_bind]; exact hNone
+            | some ss =>
+              dsimp only [SignalPqxdh.evalHkdfOrRo]
+              simp only [Bool.not_false, ↓reduceIte]
+              rw [StateT.run_bind, stateT_run_liftM_1key, pure_bind, pure_bind, StateT.run_bind, StateT.run_set, pure_bind, pure_bind, StateT.run_bind, bind_assoc]
+              dsimp only
+              cases hFH : SignalPqxdh.findHonestPrincipal P lst.base.principals hdr.ikAPk <;>
+              · simp only [StateT.run_pure, pure_bind]
+                simpa only [resolveRandBase, hFH] using evalDist_step_relEagerTag1Key_respTail testReal P lst hWF k1 k2 hk
+                  { sid := .recvOPK k j o, respIkPk := kEntry.ikAPk, spkPk := bEntry.spkPk, opkPk? := some oEntry.opkPk,
+                    pqspkPk := bEntry.pqspkPk, hdr := hdr,
+                    senderHonest := (SignalPqxdh.findHonestPrincipal P lst.base.principals hdr.ikAPk).isSome,
+                    drKeyReal := P.hkdfDerive96 (SignalPqxdh.buildSecrets (P.x25519 bEntry.spkSk hdr.ikAPk)
+                      (P.x25519 kEntry.secIKA0 hdr.ekAPk) (P.x25519 bEntry.spkSk hdr.ekAPk) (some (P.x25519 oEntry.opkSk hdr.ekAPk)) ss),
+                    drKeyRand := P.hkdfDerive96 (SignalPqxdh.buildSecrets (P.x25519 bEntry.spkSk hdr.ikAPk)
+                      (P.x25519 kEntry.secIKA0 hdr.ekAPk) (P.x25519 bEntry.spkSk hdr.ekAPk) (some (P.x25519 oEntry.opkSk hdr.ekAPk)) ss) }
+                  _
+                  (fun (st : SignalPqxdh.KeyIndState S) => { st with
+                    opkEntries := st.opkEntries.map (fun (idx, e) => if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e)),
+                    usedRecvOPK := (k.val, j.val, o.val) :: st.usedRecvOPK,
+                    seenKyberBaseKeys := (SignalPqxdh.checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId hdr.ekAPk).2 })
+                  (fun _ _ => rfl) rfl rfl rfl
   | acceptNoOPK k j l hdr =>
-    exact evalDist_step_relEagerTag1Key_acceptNoOPK testReal P k j l hdr lst hWF k1 k2 hk
+    dsimp only [pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndTagImpl1KeyReal, tagStepView1KeyReal,
+      SignalPqxdh.pqxdhKeyIndImpl, tagStepAcceptNoOPK1KeyReal, StateT.run_mk]
+    simp only [StateT.run_bind, StateT.run_get, pure_bind, bind_assoc]
+    have hUsed : (resolveRandBase lst.randCache lst.base).usedRecvNoOPK = lst.base.usedRecvNoOPK := rfl
+    have hPrin : (resolveRandBase lst.randCache lst.base).principals = lst.base.principals := rfl
+    have hAdv : (resolveRandBase lst.randCache lst.base).advKeys = lst.base.advKeys := rfl
+    have hSpk : (resolveRandBase lst.randCache lst.base).spkBundles = lst.base.spkBundles := rfl
+    have hKyb : (resolveRandBase lst.randCache lst.base).seenKyberBaseKeys = lst.base.seenKyberBaseKeys := rfl
+    cases !(hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
+      hdr.opkId? == none && hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32); swap
+    · simp only [↓reduceIte, StateT.run_pure, pure_bind]; exact hNone
+    simp only [Bool.false_eq_true, ↓reduceIte, hUsed]
+    cases lst.base.usedRecvNoOPK.contains (k.val, j.val, l.val); swap
+    · simp only [↓reduceIte, StateT.run_pure, pure_bind]; exact hNone
+    simp only [Bool.false_eq_true, ↓reduceIte, hPrin, hAdv]
+    cases !SignalPqxdh.koskSenderOk P lst.base.principals lst.base.advKeys hdr.ikAPk; swap
+    · simp only [↓reduceIte, StateT.run_pure, pure_bind]; exact hNone
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    cases lst.base.principals.find? (fun (idx, _) => idx == k.val) with
+    | none => simp only [StateT.run_pure, pure_bind]; exact hNone
+    | some kp =>
+      rcases kp with ⟨_, kEntry⟩; dsimp only; rw [hSpk]
+      cases lst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+      | none => simp only [StateT.run_pure, pure_bind]; exact hNone
+      | some bp =>
+        rcases bp with ⟨_, bEntry⟩; dsimp only; rw [hKyb]
+        let ckyb := SignalPqxdh.checkAndMarkKyberBaseKeySeen lst.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId hdr.ekAPk
+        let accInp : SignalPqxdh.AcceptKeysInput := {
+          ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bEntry.spkSk, spkBPk := bEntry.spkPk,
+          opkBSk? := none, pqspkBSk := bEntry.pqspkSk, pqspkBPk := bEntry.pqspkPk,
+          trustedPeer := true, replayOk := ckyb.1, hdr := hdr }
+        cases SignalPqxdh.Model.acceptKeys P accInp with
+        | none => simp only [StateT.run_pure, pure_bind]; exact hNone
+        | some _ =>
+          dsimp only
+          cases P.kemDecaps bEntry.pqspkSk hdr.kemCt with
+          | none => simp only [StateT.run_pure, pure_bind]; exact hNone
+          | some ss =>
+            dsimp only [SignalPqxdh.evalHkdfOrRo]
+            simp only [Bool.not_false, ↓reduceIte]
+            rw [StateT.run_bind, stateT_run_liftM_1key, pure_bind, pure_bind, StateT.run_bind, StateT.run_set, pure_bind, pure_bind, StateT.run_bind, bind_assoc]
+            dsimp only
+            cases hFH : SignalPqxdh.findHonestPrincipal P lst.base.principals hdr.ikAPk <;>
+            · simp only [StateT.run_pure, pure_bind]
+              simpa only [resolveRandBase, hFH] using evalDist_step_relEagerTag1Key_respTail testReal P lst hWF k1 k2 hk
+                { sid := .recvNoOPK k j l, respIkPk := kEntry.ikAPk, spkPk := bEntry.spkPk, opkPk? := none,
+                  pqspkPk := bEntry.pqspkPk, hdr := hdr,
+                  senderHonest := (SignalPqxdh.findHonestPrincipal P lst.base.principals hdr.ikAPk).isSome,
+                  drKeyReal := P.hkdfDerive96 (SignalPqxdh.buildSecrets (P.x25519 bEntry.spkSk hdr.ikAPk)
+                    (P.x25519 kEntry.secIKA0 hdr.ekAPk) (P.x25519 bEntry.spkSk hdr.ekAPk) none ss),
+                  drKeyRand := P.hkdfDerive96 (SignalPqxdh.buildSecrets (P.x25519 bEntry.spkSk hdr.ikAPk)
+                    (P.x25519 kEntry.secIKA0 hdr.ekAPk) (P.x25519 bEntry.spkSk hdr.ekAPk) none ss) }
+                _
+                (fun (st : SignalPqxdh.KeyIndState S) => { st with
+                  usedRecvNoOPK := (k.val, j.val, l.val) :: st.usedRecvNoOPK,
+                  seenKyberBaseKeys := (SignalPqxdh.checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId hdr.ekAPk).2 })
+                (fun _ _ => rfl) rfl rfl rfl
 
 /-- Eager-to-lazy equivalence for `pqxdhKeyIndImpl1KeyReal` under any `resolveRandBase`-invariant observation. -/
 theorem evalDist_simulateQ_pqxdhKeyIndImpl1KeyReal_eq_tagImpl_obs
@@ -1604,26 +989,14 @@ theorem evalDist_simulateQ_pqxdhKeyIndImpl1KeyReal_eq_tagImpl_obs
       𝒟[(simulateQ (kioFullImpl (pqxdhKeyIndImpl1KeyReal S P)) oa).run
           (SignalPqxdh.KeyIndState.empty S secb) >>= fun (a, st) => obs a st] =
       𝒟[(simulateQ (kioFullImpl (pqxdhKeyIndTagImpl1KeyReal true secb S P)) oa).run
-          { base := SignalPqxdh.KeyIndState.empty S secb, randCache := [] } >>=
-          fun (a, lst) => obs a lst.base] := by
-    dsimp only [kioFullImpl]
-    exact CacheLens.evalDist_simulateQ_eq_of_rel
-      (RelEagerTag1Key secb)
-      (pqxdhKeyIndImpl1KeyReal S P)
-      (pqxdhKeyIndTagImpl1KeyReal true secb S P)
-      (evalDist_step_relEagerTag1Key secb P)
-      (fun p => obs p.1 p.2)
-      (fun p => obs p.1 p.2.base)
-      (fun a s1 s2 ⟨hEq, _⟩ => by subst hEq; rw [hObs])
-      oa
-      (SignalPqxdh.KeyIndState.empty S secb)
-      { base := SignalPqxdh.KeyIndState.empty S secb, randCache := [] }
-      ⟨rfl, rfl, by simp [SignalPqxdh.KeyIndState.empty],
-       by simp [SignalPqxdh.KeyIndState.empty], by simp⟩
+          { base := SignalPqxdh.KeyIndState.empty S secb, randCache := [] } >>= fun (a, lst) => obs a lst.base] :=
+    CacheLens.evalDist_simulateQ_eq_of_rel (RelEagerTag1Key secb)
+      (pqxdhKeyIndImpl1KeyReal S P) (pqxdhKeyIndTagImpl1KeyReal true secb S P) (evalDist_step_relEagerTag1Key secb P)
+      (fun p => obs p.1 p.2) (fun p => obs p.1 p.2.base) (fun a _ _ ⟨hEq, _⟩ => by subst hEq; rw [hObs])
+      oa _ _ ⟨rfl, rfl, by simp [SignalPqxdh.KeyIndState.empty], by simp [SignalPqxdh.KeyIndState.empty], by simp⟩
   rw [hStepA]
   exact evalDist_simulateQ_tagImpl1KeyReal_eagerRand_eq secb P oa
-    (CacheLens.IsInvariant.of_cache_indep (randLens1Key S) _ (fun _ _ _ => rfl))
-    { base := SignalPqxdh.KeyIndState.empty S secb, randCache := [] }
+    (CacheLens.IsInvariant.of_cache_indep (randLens1Key S) _ fun _ _ _ => rfl) _
 
 /-- Eager-to-lazy equivalence for `pqxdhKeyIndImpl1KeyReal` at `secb = false` under `composedClean P`. -/
 theorem evalDist_simulateQ_pqxdhKeyIndImpl1KeyReal_false_eq_tagImpl
@@ -1633,11 +1006,9 @@ theorem evalDist_simulateQ_pqxdhKeyIndImpl1KeyReal_false_eq_tagImpl
     𝒟[(simulateQ (kioFullImpl (pqxdhKeyIndImpl1KeyReal S P)) oa).run
         (SignalPqxdh.KeyIndState.empty S false) >>= fun (a, st) => g a (composedClean P st)] =
     𝒟[(simulateQ (kioFullImpl (pqxdhKeyIndTagImpl1KeyReal false false S P)) oa).run
-        (KeyInd1KeyLazyState.empty S) >>=
-        fun (a, lst) => g a (composedClean P lst.base)] :=
+        (KeyInd1KeyLazyState.empty S) >>= fun (a, lst) => g a (composedClean P lst.base)] :=
   evalDist_simulateQ_pqxdhKeyIndImpl1KeyReal_eq_tagImpl_obs false P oa
-    (fun a st => g a (composedClean P st))
-    (fun a rc st => by rw [composedClean_resolveRandBase])
+    (fun a st => g a (composedClean P st)) (fun _ _ _ => by rw [composedClean_resolveRandBase])
 
 /-! ## Driver synchronization invariant -/
 
@@ -1652,675 +1023,289 @@ theorem validTag1KeyCore_empty (S : SignalPqxdh.Setup) (P : SignalPqxdh.Primitiv
     ValidTag1KeyCore P (SignalPqxdh.KeyIndState.empty S secb) :=
   ⟨validLazyRand_empty S P secb, fun _ h => nomatch h⟩
 
-private theorem initRandCases_1Key {S : SignalPqxdh.Setup} (P : SignalPqxdh.Primitives)
-    (st : SignalPqxdh.KeyIndState S) (s : SignalPqxdh.KeyIndInitiatorEntry S)
-    (hTag : s.drKeyRand =
-      match st.respSessions.find? (fun r => SignalPqxdh.keyIndPartner P s r) with
-      | some r => r.drKeyRand
-      | none   => tagDRKey (freshPidBytes st)) :
-    (∃ r0 ∈ st.respSessions, SignalPqxdh.keyIndPartner P s r0 = true ∧
-      s.drKeyRand.rootKey = r0.drKeyRand.rootKey) ∨
-    ((∀ r ∈ st.respSessions, SignalPqxdh.keyIndPartner P s r = false) ∧
-      s.drKeyRand.rootKey.length = st.sessions.length + st.respSessions.length) := by
-  cases hF : st.respSessions.find? (fun r => SignalPqxdh.keyIndPartner P s r) with
-  | some r0 =>
-    rw [hF] at hTag
-    exact Or.inl ⟨r0, List.mem_of_find?_eq_some hF, List.find?_some hF,
-      congrArg (·.rootKey) hTag⟩
-  | none =>
-    rw [hF] at hTag
-    refine Or.inr ⟨fun r hr => Bool.eq_false_iff.mpr (fun hP => List.find?_eq_none.mp hF r hr hP),
-      ?_⟩
-    rw [hTag, tagDRKey_rootKey, freshPidBytes_length]
-
-private theorem respRandCases_1Key {S : SignalPqxdh.Setup} (P : SignalPqxdh.Primitives)
-    (st : SignalPqxdh.KeyIndState S) (r0 : SignalPqxdh.KeyIndRespEntry S) :
-    let randTag := match st.sessions.find? (fun s => SignalPqxdh.keyIndPartner P s r0) with
-      | some s => s.drKeyRand
-      | none   => tagDRKey (freshPidBytes st)
-    let r := { r0 with drKeyRand := randTag }
-    (∃ s0 ∈ st.sessions, SignalPqxdh.keyIndPartner P s0 r = true ∧
-      r.drKeyRand.rootKey = s0.drKeyRand.rootKey) ∨
-    ((∀ s ∈ st.sessions, SignalPqxdh.keyIndPartner P s r = false) ∧
-      r.drKeyRand.rootKey.length = st.sessions.length + st.respSessions.length) := by
-  dsimp only
+private theorem validTag1KeyCore_of_respCons {S : SignalPqxdh.Setup} (P : SignalPqxdh.Primitives)
+    (st st' : SignalPqxdh.KeyIndState S) (hCore : ValidTag1KeyCore P st)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (hdr : SignalPqxdh.HandshakeHdr)
+    (hSpkId : hdr.spkId = UInt32.ofNat j.val) (hPqId : hdr.pqspkId = UInt32.ofNat j.val)
+    (r0 : SignalPqxdh.KeyIndRespEntry S) (hHdr : r0.hdr = hdr) (hBnd : respBundleIdx r0.sid = some (k.val, j.val))
+    (ckyb : Bool × List (ℕ × UInt32 × UInt32 × SignalPqxdh.Bytes))
+    (hCkyb : ckyb = SignalPqxdh.checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId hdr.ekAPk)
+    (hReplay : ckyb.1 = true)
+    (hSess : st'.sessions = st.sessions)
+    (hResp : st'.respSessions = { r0 with drKeyRand := match st.sessions.find? (fun s => SignalPqxdh.keyIndPartner P s r0) with | some s => s.drKeyRand | none => tagDRKey (freshPidBytes st) } :: st.respSessions)
+    (hKybEq : st'.seenKyberBaseKeys = ckyb.2) (hSpkEq : st'.spkBundles = st.spkBundles)
+    (hOpkMono : ∀ x ∈ st.usedRecvOPK, x ∈ st'.usedRecvOPK) (hNoOpkMono : ∀ x ∈ st.usedRecvNoOPK, x ∈ st'.usedRecvNoOPK)
+    (hSidFresh : r0.sid ∉ st.respSessions.map SignalPqxdh.KeyIndRespEntry.sid)
+    (hUsedOpk : ∀ k' j' o', r0.sid = .recvOPK k' j' o' → (k'.val, j'.val, o'.val) ∈ st'.usedRecvOPK)
+    (hUsedNoOpk : ∀ k' j' l', r0.sid = .recvNoOPK k' j' l' → (k'.val, j'.val, l'.val) ∈ st'.usedRecvNoOPK) :
+    ValidTag1KeyCore P st' := by
+  have ⟨hNotKyb, hTriplesEq⟩ := checkAndMarkKyberUsed_eq_imp st.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId hdr.ekAPk hCkyb.symm hReplay
+  have hBndFresh : (respBundleIdx r0.sid, r0.hdr.ekAPk) ∉ st.respSessions.map (fun r' => (respBundleIdx r'.sid, r'.hdr.ekAPk)) := by
+    intro hMem; rcases List.mem_map.mp hMem with ⟨r1, hr1, hPair⟩
+    injection hPair with hIdx hEk; rw [hBnd] at hIdx
+    have hMemK := hCore.rand.resp_kyber_mem r1 hr1 k.val j.val hIdx
+    rw [hEk, hHdr] at hMemK; exact (hPqId ▸ hSpkId ▸ hNotKyb) hMemK
+  refine ⟨validLazyRand_cons_respSession P hCore.rand _ hSess hResp
+    (fun x hx => by rw [hKybEq, hTriplesEq]; exact List.mem_cons_of_mem _ hx)
+    hOpkMono hNoOpkMono hSidFresh hBndFresh
+    (fun k' j' hIdx => by
+      dsimp only at hIdx; rw [hBnd] at hIdx; injection hIdx with hPair; injection hPair with hk' hj'
+      subst hk'; subst hj'; rw [hKybEq, hTriplesEq, hPqId, hSpkId, hHdr]; exact List.mem_cons_self)
+    hUsedOpk hUsedNoOpk ?_, fun p hp => hCore.spkSk_len p (hSpkEq ▸ hp)⟩
   cases hF : st.sessions.find? (fun s => SignalPqxdh.keyIndPartner P s r0) with
-  | some s0 =>
-    have hp : SignalPqxdh.keyIndPartner P s0 r0 = true :=
-      @List.find?_some _ (fun s => SignalPqxdh.keyIndPartner P s r0) _ _ hF
-    exact Or.inl ⟨s0, List.mem_of_find?_eq_some hF, hp, rfl⟩
-  | none =>
-    refine Or.inr ⟨fun s hs => Bool.eq_false_iff.mpr (fun hP => List.find?_eq_none.mp hF s hs hP),
-      ?_⟩
-    dsimp only
-    rw [tagDRKey_rootKey, freshPidBytes_length]
-
-private theorem validTag1KeyCore_of_tagStepInitiate1KeyReal {S : SignalPqxdh.Setup}
-    (P : SignalPqxdh.Primitives) (sid : SignalPqxdh.SessionId S) (u : Fin S.N_id)
-    (bundle : SignalPqxdh.PreKeyBundleInput) (st : SignalPqxdh.KeyIndState S)
-    (hCore : ValidTag1KeyCore P st)
-    {y : Lazy1KeyPost × SignalPqxdh.KeyIndState S}
-    (hy : y ∈ support (tagStepInitiate1KeyReal S P sid u bundle st)) :
-    ValidTag1KeyCore P y.2 := by
-  unfold tagStepInitiate1KeyReal at hy
-  by_cases hAny : st.sessions.any (fun e => e.sid == sid) = true
-  · simp only [hAny, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hy
-    subst hy; exact hCore
-  · have hAnyF : st.sessions.any (fun e => e.sid == sid) = false := Bool.eq_false_iff.mpr hAny
-    simp only [hAnyF, Bool.false_eq_true, ↓reduceIte] at hy
-    cases hP : st.principals.find? (fun (idx, _) => idx == u.val) with
-    | none =>
-      rw [hP] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy
-      subst hy; exact hCore
-    | some up =>
-      rcases up with ⟨_, uEntry⟩
-      rw [hP] at hy; dsimp only at hy
-      cases hKosk : !SignalPqxdh.koskBundleOk P st.principals st.spkBundles
-          st.opkEntries st.advKeys bundle
-      · rw [hKosk] at hy
-        simp only [Bool.false_eq_true, ↓reduceIte, MonadAttach.mem_support_bind] at hy
-        rcases hy with ⟨ekASk, _, kemCoins, _, hy⟩
-        cases hSig : !(P.sigVerify (SignalPqxdh.resolveSigPk P st.principals bundle.ikB)
-              (SignalPqxdh.encodeEC bundle.spkB) bundle.spkSig &&
-            P.sigVerify (SignalPqxdh.resolveSigPk P st.principals bundle.ikB)
-              (SignalPqxdh.encodeKEM bundle.pqspkB) bundle.pqspkSig)
-        · rw [hSig] at hy
-          simp only [Bool.false_eq_true, ↓reduceIte] at hy
-          cases hKem : P.kemEncaps bundle.pqspkB kemCoins with
-          | none =>
-            rw [hKem] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy
-            subst hy; exact hCore
-          | some pair =>
-            rcases pair with ⟨ss, kemCt⟩
-            rw [hKem] at hy; dsimp only at hy
-            simp only [support_pure, Set.mem_singleton_iff] at hy
-            subst hy
-            have hSidFresh : sid ∉ st.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid := by
-              intro hMem
-              rcases List.mem_map.mp hMem with ⟨e, he, heSid⟩
-              have hTrue : st.sessions.any (fun e => e.sid == sid) = true :=
-                List.any_eq_true.mpr ⟨e, he, beq_iff_eq.mpr heSid⟩
-              rw [hAnyF] at hTrue; cases hTrue
-            refine ⟨validLazyRand_cons_session P hCore.rand _ rfl rfl
-              (fun _ h => h) (fun _ h => h) (fun _ h => h) hSidFresh ?_, hCore.spkSk_len⟩
-            refine initRandCases_1Key P st _ ?_
-            dsimp only [SignalPqxdh.keyIndPartner]
-            cases st.respSessions.find? _ <;> rfl
-        · rw [hSig] at hy
-          simp only [↓reduceIte, support_pure, Set.mem_singleton_iff] at hy
-          subst hy; exact hCore
-      · rw [hKosk] at hy
-        simp only [↓reduceIte, support_pure, Set.mem_singleton_iff] at hy
-        subst hy; exact hCore
-
-private theorem validTag1KeyCore_of_tagStepAcceptOPK1KeyReal {S : SignalPqxdh.Setup}
-    (P : SignalPqxdh.Primitives) (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk)
-    (hdr : SignalPqxdh.HandshakeHdr) (st : SignalPqxdh.KeyIndState S)
-    (hCore : ValidTag1KeyCore P st)
-    {y : Lazy1KeyPost × SignalPqxdh.KeyIndState S}
-    (hy : y ∈ support (tagStepAcceptOPK1KeyReal S P k j o hdr st)) :
-    ValidTag1KeyCore P y.2 := by
-  unfold tagStepAcceptOPK1KeyReal at hy
-  cases hHdrOk : (hdr.spkId == UInt32.ofNat j.val &&
-      hdr.pqspkId == UInt32.ofNat j.val &&
-      hdr.opkId? == some (UInt32.ofNat o.val) &&
-      hdr.ikAPk.length == 32 &&
-      hdr.ekAPk.length == 32)
-  · rw [hHdrOk] at hy
-    simp only [Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hy
-    subst hy; exact hCore
-  · rw [hHdrOk] at hy
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hy
-    simp only [Bool.and_eq_true, beq_iff_eq] at hHdrOk
-    have hSpkId : hdr.spkId = UInt32.ofNat j.val := hHdrOk.1.1.1.1
-    have hPqId : hdr.pqspkId = UInt32.ofNat j.val := hHdrOk.1.1.1.2
-    by_cases hUsed : st.usedRecvOPK.contains (k.val, j.val, o.val) = true
-    · simp only [hUsed, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hy
-      subst hy; exact hCore
-    · have hUsedF : st.usedRecvOPK.contains (k.val, j.val, o.val) = false :=
-        Bool.eq_false_iff.mpr hUsed
-      have hNotUsed : (k.val, j.val, o.val) ∉ st.usedRecvOPK :=
-        fun hIn => hUsed (List.contains_iff_mem.mpr hIn)
-      simp only [hUsedF, Bool.false_eq_true, ↓reduceIte] at hy
-      cases hKosk : !SignalPqxdh.koskSenderOk P st.principals st.advKeys hdr.ikAPk
-      · rw [hKosk] at hy
-        simp only [Bool.false_eq_true, ↓reduceIte] at hy
-        cases hK : st.principals.find? (fun (idx, _) => idx == k.val) with
-        | none =>
-          rw [hK] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy
-          subst hy; exact hCore
-        | some kp =>
-          rcases kp with ⟨_, kEntry⟩
-          rw [hK] at hy; dsimp only at hy
-          cases hB : st.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-          | none =>
-            rw [hB] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy
-            subst hy; exact hCore
-          | some bp =>
-            rcases bp with ⟨_, bEntry⟩
-            rw [hB] at hy; dsimp only at hy
-            cases hO : st.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
-            | none =>
-              rw [hO] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy
-              subst hy; exact hCore
-            | some op =>
-              rcases op with ⟨_, oEntry⟩
-              rw [hO] at hy; dsimp only at hy
-              cases hCons : oEntry.consumed
-              · rw [hCons] at hy
-                simp only [Bool.false_eq_true, ↓reduceIte] at hy
-                let ckyb := SignalPqxdh.checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys k.val
-                  hdr.pqspkId hdr.spkId hdr.ekAPk
-                let accInp : SignalPqxdh.AcceptKeysInput := {
-                  ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk,
-                  spkBSk := bEntry.spkSk, spkBPk := bEntry.spkPk,
-                  opkBSk? := some oEntry.opkSk, pqspkBSk := bEntry.pqspkSk,
-                  pqspkBPk := bEntry.pqspkPk, trustedPeer := true,
-                  replayOk := ckyb.1, hdr := hdr }
-                cases hAcc : SignalPqxdh.Model.acceptKeys P accInp with
-                | none =>
-                  have hAcc' := hAcc; dsimp only [accInp, ckyb] at hAcc'
-                  rw [hAcc'] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy
-                  subst hy; exact hCore
-                | some dkAcc =>
-                  have hAcc' := hAcc; dsimp only [accInp, ckyb] at hAcc'
-                  have hReplay : ckyb.1 = true := (acceptKeys_eq_some_imp P accInp hAcc).1
-                  have hKybPair := checkAndMarkKyberUsed_eq_imp st.seenKyberBaseKeys
-                    k.val hdr.pqspkId hdr.spkId hdr.ekAPk rfl hReplay
-                  have hNotKyb : (k.val, hdr.pqspkId, hdr.spkId, hdr.ekAPk) ∉
-                      st.seenKyberBaseKeys := hKybPair.1
-                  have hTriplesEq : ckyb.2 =
-                      (k.val, hdr.pqspkId, hdr.spkId, hdr.ekAPk) :: st.seenKyberBaseKeys :=
-                    hKybPair.2
-                  cases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt with
-                  | none =>
-                    rw [hAcc'] at hy; dsimp only at hy
-                    rw [hDec] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy
-                    subst hy; exact hCore
-                  | some ss =>
-                    rw [hAcc'] at hy; dsimp only at hy
-                    rw [hDec] at hy; dsimp only at hy
-                    simp only [support_pure, Set.mem_singleton_iff] at hy
-                    subst hy
-                    have hSidFresh : (.recvOPK k j o : SignalPqxdh.SessionId S) ∉
-                        st.respSessions.map SignalPqxdh.KeyIndRespEntry.sid := by
-                      intro hMem
-                      rcases List.mem_map.mp hMem with ⟨r1, hr1, hr1Sid⟩
-                      exact hNotUsed (hCore.rand.resp_used_opk r1 hr1 k j o hr1Sid)
-                    have hBndFresh : (respBundleIdx (.recvOPK k j o : SignalPqxdh.SessionId S),
-                        hdr.ekAPk) ∉ st.respSessions.map
-                          (fun r' => (respBundleIdx r'.sid, r'.hdr.ekAPk)) := by
-                      intro hMem
-                      rcases List.mem_map.mp hMem with ⟨r1, hr1, hPair⟩
-                      injection hPair with hIdx hEk
-                      dsimp only [respBundleIdx] at hIdx
-                      have hMemK := hCore.rand.resp_kyber_mem r1 hr1 k.val j.val hIdx
-                      rw [hEk] at hMemK
-                      have hNotKyb' := hNotKyb
-                      rw [hPqId, hSpkId] at hNotKyb'
-                      exact hNotKyb' hMemK
-                    refine ⟨validLazyRand_cons_respSession P hCore.rand _ rfl rfl
-                      (fun x hx => by
-                        dsimp only; change x ∈ ckyb.2
-                        rw [hTriplesEq]; exact List.mem_cons_of_mem _ hx)
-                      (fun x hx => List.mem_cons_of_mem _ hx)
-                      (fun x hx => hx)
-                      hSidFresh hBndFresh
-                      (fun k' j' hIdx => by
-                        dsimp only [respBundleIdx] at hIdx
-                        injection hIdx with hPair; injection hPair with hk' hj'
-                        subst hk'; subst hj'
-                        dsimp only; change _ ∈ ckyb.2
-                        rw [hTriplesEq, hPqId, hSpkId]; exact List.mem_cons_self)
-                      (fun k' j' o' hSid => by
-                        dsimp only at hSid
-                        injection hSid with hk' hj' ho'
-                        subst hk'; subst hj'; subst ho'
-                        exact List.mem_cons_self)
-                      (fun _ _ _ hSid => by cases hSid)
-                      ?_, hCore.spkSk_len⟩
-                    let r0 : SignalPqxdh.KeyIndRespEntry S := {
-                      sid := .recvOPK k j o, respIkPk := kEntry.ikAPk, spkPk := bEntry.spkPk,
-                      opkPk? := some oEntry.opkPk, pqspkPk := bEntry.pqspkPk, hdr := hdr,
-                      senderHonest :=
-                        (SignalPqxdh.findHonestPrincipal P st.principals hdr.ikAPk).isSome,
-                      drKeyReal := P.hkdfDerive96 (SignalPqxdh.buildSecrets
-                        (P.x25519 bEntry.spkSk hdr.ikAPk)
-                        (P.x25519 kEntry.secIKA0 hdr.ekAPk)
-                        (P.x25519 bEntry.spkSk hdr.ekAPk)
-                        (some (P.x25519 oEntry.opkSk hdr.ekAPk)) ss),
-                      drKeyRand := P.hkdfDerive96 (SignalPqxdh.buildSecrets
-                        (P.x25519 bEntry.spkSk hdr.ikAPk)
-                        (P.x25519 kEntry.secIKA0 hdr.ekAPk)
-                        (P.x25519 bEntry.spkSk hdr.ekAPk)
-                        (some (P.x25519 oEntry.opkSk hdr.ekAPk)) ss) }
-                    have hRC := respRandCases_1Key P st r0
-                    dsimp only at hRC
-                    cases hFind : st.sessions.find? (fun s => SignalPqxdh.keyIndPartner P s r0) <;>
-                      (rw [hFind] at hRC; exact hRC)
-              · rw [hCons] at hy
-                simp only [↓reduceIte, support_pure, Set.mem_singleton_iff] at hy
-                subst hy; exact hCore
-      · rw [hKosk] at hy
-        simp only [↓reduceIte, support_pure, Set.mem_singleton_iff] at hy
-        subst hy; exact hCore
-
-private theorem validTag1KeyCore_of_tagStepAcceptNoOPK1KeyReal {S : SignalPqxdh.Setup}
-    (P : SignalPqxdh.Primitives) (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk)
-    (hdr : SignalPqxdh.HandshakeHdr) (st : SignalPqxdh.KeyIndState S)
-    (hCore : ValidTag1KeyCore P st)
-    {y : Lazy1KeyPost × SignalPqxdh.KeyIndState S}
-    (hy : y ∈ support (tagStepAcceptNoOPK1KeyReal S P k j l hdr st)) :
-    ValidTag1KeyCore P y.2 := by
-  unfold tagStepAcceptNoOPK1KeyReal at hy
-  cases hHdrOk : (hdr.spkId == UInt32.ofNat j.val &&
-      hdr.pqspkId == UInt32.ofNat j.val &&
-      hdr.opkId? == none &&
-      hdr.ikAPk.length == 32 &&
-      hdr.ekAPk.length == 32)
-  · rw [hHdrOk] at hy
-    simp only [Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hy
-    subst hy; exact hCore
-  · rw [hHdrOk] at hy
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hy
-    simp only [Bool.and_eq_true, beq_iff_eq] at hHdrOk
-    have hSpkId : hdr.spkId = UInt32.ofNat j.val := hHdrOk.1.1.1.1
-    have hPqId : hdr.pqspkId = UInt32.ofNat j.val := hHdrOk.1.1.1.2
-    by_cases hUsed : st.usedRecvNoOPK.contains (k.val, j.val, l.val) = true
-    · simp only [hUsed, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hy
-      subst hy; exact hCore
-    · have hUsedF : st.usedRecvNoOPK.contains (k.val, j.val, l.val) = false :=
-        Bool.eq_false_iff.mpr hUsed
-      have hNotUsed : (k.val, j.val, l.val) ∉ st.usedRecvNoOPK :=
-        fun hIn => hUsed (List.contains_iff_mem.mpr hIn)
-      simp only [hUsedF, Bool.false_eq_true, ↓reduceIte] at hy
-      cases hKosk : !SignalPqxdh.koskSenderOk P st.principals st.advKeys hdr.ikAPk
-      · rw [hKosk] at hy
-        simp only [Bool.false_eq_true, ↓reduceIte] at hy
-        cases hK : st.principals.find? (fun (idx, _) => idx == k.val) with
-        | none =>
-          rw [hK] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy
-          subst hy; exact hCore
-        | some kp =>
-          rcases kp with ⟨_, kEntry⟩
-          rw [hK] at hy; dsimp only at hy
-          cases hB : st.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-          | none =>
-            rw [hB] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy
-            subst hy; exact hCore
-          | some bp =>
-            rcases bp with ⟨_, bEntry⟩
-            rw [hB] at hy; dsimp only at hy
-            let ckyb := SignalPqxdh.checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys k.val
-              hdr.pqspkId hdr.spkId hdr.ekAPk
-            let accInp : SignalPqxdh.AcceptKeysInput := {
-              ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk,
-              spkBSk := bEntry.spkSk, spkBPk := bEntry.spkPk,
-              opkBSk? := none, pqspkBSk := bEntry.pqspkSk,
-              pqspkBPk := bEntry.pqspkPk, trustedPeer := true,
-              replayOk := ckyb.1, hdr := hdr }
-            cases hAcc : SignalPqxdh.Model.acceptKeys P accInp with
-            | none =>
-              have hAcc' := hAcc; dsimp only [accInp, ckyb] at hAcc'
-              rw [hAcc'] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy
-              subst hy; exact hCore
-            | some dkAcc =>
-              have hAcc' := hAcc; dsimp only [accInp, ckyb] at hAcc'
-              have hReplay : ckyb.1 = true := (acceptKeys_eq_some_imp P accInp hAcc).1
-              have hKybPair := checkAndMarkKyberUsed_eq_imp st.seenKyberBaseKeys
-                k.val hdr.pqspkId hdr.spkId hdr.ekAPk rfl hReplay
-              have hNotKyb : (k.val, hdr.pqspkId, hdr.spkId, hdr.ekAPk) ∉
-                  st.seenKyberBaseKeys := hKybPair.1
-              have hTriplesEq : ckyb.2 =
-                  (k.val, hdr.pqspkId, hdr.spkId, hdr.ekAPk) :: st.seenKyberBaseKeys :=
-                hKybPair.2
-              cases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt with
-              | none =>
-                rw [hAcc'] at hy; dsimp only at hy
-                rw [hDec] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy
-                subst hy; exact hCore
-              | some ss =>
-                rw [hAcc'] at hy; dsimp only at hy
-                rw [hDec] at hy; dsimp only at hy
-                simp only [support_pure, Set.mem_singleton_iff] at hy
-                subst hy
-                have hSidFresh : (.recvNoOPK k j l : SignalPqxdh.SessionId S) ∉
-                    st.respSessions.map SignalPqxdh.KeyIndRespEntry.sid := by
-                  intro hMem
-                  rcases List.mem_map.mp hMem with ⟨r1, hr1, hr1Sid⟩
-                  exact hNotUsed (hCore.rand.resp_used_no_opk r1 hr1 k j l hr1Sid)
-                have hBndFresh : (respBundleIdx (.recvNoOPK k j l : SignalPqxdh.SessionId S),
-                    hdr.ekAPk) ∉ st.respSessions.map
-                      (fun r' => (respBundleIdx r'.sid, r'.hdr.ekAPk)) := by
-                  intro hMem
-                  rcases List.mem_map.mp hMem with ⟨r1, hr1, hPair⟩
-                  injection hPair with hIdx hEk
-                  dsimp only [respBundleIdx] at hIdx
-                  have hMemK := hCore.rand.resp_kyber_mem r1 hr1 k.val j.val hIdx
-                  rw [hEk] at hMemK
-                  have hNotKyb' := hNotKyb
-                  rw [hPqId, hSpkId] at hNotKyb'
-                  exact hNotKyb' hMemK
-                refine ⟨validLazyRand_cons_respSession P hCore.rand _ rfl rfl
-                  (fun x hx => by
-                    dsimp only; change x ∈ ckyb.2
-                    rw [hTriplesEq]; exact List.mem_cons_of_mem _ hx)
-                  (fun x hx => hx)
-                  (fun x hx => List.mem_cons_of_mem _ hx)
-                  hSidFresh hBndFresh
-                  (fun k' j' hIdx => by
-                    dsimp only [respBundleIdx] at hIdx
-                    injection hIdx with hPair; injection hPair with hk' hj'
-                    subst hk'; subst hj'
-                    dsimp only; change _ ∈ ckyb.2
-                    rw [hTriplesEq, hPqId, hSpkId]; exact List.mem_cons_self)
-                  (fun _ _ _ hSid => by nomatch hSid)
-                  (fun k' j' l' hSid => by
-                    dsimp only at hSid
-                    injection hSid with hk' hj' hl'
-                    subst hk'; subst hj'; subst hl'
-                    exact List.mem_cons_self)
-                  ?_, hCore.spkSk_len⟩
-                let r0 : SignalPqxdh.KeyIndRespEntry S := {
-                  sid := .recvNoOPK k j l, respIkPk := kEntry.ikAPk, spkPk := bEntry.spkPk,
-                  opkPk? := none, pqspkPk := bEntry.pqspkPk, hdr := hdr,
-                  senderHonest :=
-                    (SignalPqxdh.findHonestPrincipal P st.principals hdr.ikAPk).isSome,
-                  drKeyReal := P.hkdfDerive96 (SignalPqxdh.buildSecrets
-                    (P.x25519 bEntry.spkSk hdr.ikAPk)
-                    (P.x25519 kEntry.secIKA0 hdr.ekAPk)
-                    (P.x25519 bEntry.spkSk hdr.ekAPk)
-                    none ss),
-                  drKeyRand := P.hkdfDerive96 (SignalPqxdh.buildSecrets
-                    (P.x25519 bEntry.spkSk hdr.ikAPk)
-                    (P.x25519 kEntry.secIKA0 hdr.ekAPk)
-                    (P.x25519 bEntry.spkSk hdr.ekAPk)
-                    none ss) }
-                have hRC := respRandCases_1Key P st r0
-                dsimp only at hRC
-                cases hFind : st.sessions.find? (fun s => SignalPqxdh.keyIndPartner P s r0) <;>
-                  (rw [hFind] at hRC; exact hRC)
-      · rw [hKosk] at hy
-        simp only [↓reduceIte, support_pure, Set.mem_singleton_iff] at hy
-        subst hy; exact hCore
-
-private theorem validTag1KeyCore_of_tagStepTestSession1KeyReal {S : SignalPqxdh.Setup}
-    (testReal : Bool) (P : SignalPqxdh.Primitives) (sid : SignalPqxdh.SessionId S)
-    (st : SignalPqxdh.KeyIndState S) (hCore : ValidTag1KeyCore P st)
-    {y : Lazy1KeyPost × SignalPqxdh.KeyIndState S}
-    (hy : y ∈ support (tagStepTestSession1KeyReal testReal S sid st)) :
-    ValidTag1KeyCore P y.2 := by
-  unfold tagStepTestSession1KeyReal at hy
-  cases hFr : !SignalPqxdh.isKeyIndSessionTestable st sid
-  · rw [hFr] at hy
-    simp only [Bool.false_eq_true, ↓reduceIte] at hy
-    cases hS : st.sessions.find? (fun e => e.sid == sid) with
-    | some _ =>
-      rw [hS] at hy; dsimp only at hy
-      simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-      refine ⟨validLazyRand_of_map_flags P hCore.rand
-        (fun s => if s.sid == sid then { s with tested := true } else s) id
-        rfl (List.map_id _).symm rfl rfl rfl
-        (fun s => by cases s.sid == sid <;> rfl)
-        (fun s => by cases s.sid == sid <;> rfl)
-        (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-        (fun s _ => by cases s.sid == sid <;> rfl), hCore.spkSk_len⟩
-    | none =>
-      rw [hS] at hy; dsimp only at hy
-      cases hR : st.respSessions.find? (fun r => r.sid == sid) with
-      | none =>
-        rw [hR] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-        exact hCore
-      | some _ =>
-        rw [hR] at hy; dsimp only at hy
-        simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-        refine ⟨validLazyRand_of_map_flags P hCore.rand
-          id (fun r => if r.sid == sid then { r with tested := true } else r)
-          (List.map_id _).symm rfl rfl rfl rfl
-          (fun _ => rfl) (fun _ => rfl)
-          (fun r => by cases r.sid == sid <;> rfl)
-          (fun r => by cases r.sid == sid <;> rfl)
-          (fun r => by cases r.sid == sid <;> rfl)
-          (fun _ r => by cases r.sid == sid <;> rfl), hCore.spkSk_len⟩
-  · rw [hFr] at hy
-    simp only [↓reduceIte, support_pure, Set.mem_singleton_iff] at hy
-    subst hy; exact hCore
+  | some s0 => exact Or.inl ⟨s0, List.mem_of_find?_eq_some hF, @List.find?_some _ (fun s => SignalPqxdh.keyIndPartner P s r0) _ _ hF, rfl⟩
+  | none => exact Or.inr ⟨fun s hs => Bool.eq_false_iff.mpr fun hP => List.find?_eq_none.mp hF s hs hP, by dsimp only; rw [tagDRKey_rootKey, freshPidBytes_length]⟩
 
 private theorem eq_fields_of_otherBase1KeyReal {S : SignalPqxdh.Setup}
     (P : SignalPqxdh.Primitives) (q : SignalPqxdh.KeyIndQuery S)
-    (hOther : (∃ u, q = .initPrin u) ∨ (∃ u, q = .corruptIK u) ∨
-              (∃ u j o, q = .genOPK u j o) ∨ (∃ sk, q = .registerKey sk) ∨
-              (∃ sec, q = .roQuery sec) ∨ q = .revealDhSecrets)
-    (st : SignalPqxdh.KeyIndState S)
-    {z : SignalPqxdh.KeyIndResponse × SignalPqxdh.KeyIndState S}
+    (hOther : (∃ u, q = .initPrin u) ∨ (∃ u, q = .corruptIK u) ∨ (∃ u j o, q = .genOPK u j o) ∨
+              (∃ sk, q = .registerKey sk) ∨ (∃ sec, q = .roQuery sec) ∨ q = .revealDhSecrets)
+    (st : SignalPqxdh.KeyIndState S) {z : SignalPqxdh.KeyIndResponse × SignalPqxdh.KeyIndState S}
     (hz : z ∈ support ((pqxdhKeyIndImpl1KeyReal S P q).run st)) :
-    (z.2.sessions, z.2.respSessions, z.2.seenKyberBaseKeys,
-      z.2.usedRecvOPK, z.2.usedRecvNoOPK, z.2.spkBundles) =
-    (st.sessions, st.respSessions, st.seenKyberBaseKeys,
-      st.usedRecvOPK, st.usedRecvNoOPK, st.spkBundles) := by
-  have hPres : PreservesAt
-      (fun s => (s.sessions, s.respSessions, s.seenKyberBaseKeys,
-                 s.usedRecvOPK, s.usedRecvNoOPK, s.spkBundles))
+    (z.2.sessions, z.2.respSessions, z.2.seenKyberBaseKeys, z.2.usedRecvOPK, z.2.usedRecvNoOPK, z.2.spkBundles) =
+    (st.sessions, st.respSessions, st.seenKyberBaseKeys, st.usedRecvOPK, st.usedRecvNoOPK, st.spkBundles) := by
+  have hPres : PreservesAt (fun s => (s.sessions, s.respSessions, s.seenKyberBaseKeys, s.usedRecvOPK, s.usedRecvNoOPK, s.spkBundles))
       st (pqxdhKeyIndImpl1KeyReal S P q) := by
-    rcases hOther with ⟨u, rfl⟩ | ⟨u, rfl⟩ | ⟨u, j, o, rfl⟩ | ⟨sk, rfl⟩ | ⟨sec, rfl⟩ | rfl
-    · unfold pqxdhKeyIndImpl1KeyReal runKeyIndInitPrin1Key
-      dsimp only
-      prove_preserves_at
-    all_goals
-      unfold pqxdhKeyIndImpl1KeyReal
-      try unfold SignalPqxdh.pqxdhKeyIndImpl
-      try unfold SignalPqxdh.evalHkdfOrRo
-      dsimp only
-      prove_preserves_at
+    rcases hOther with ⟨u, rfl⟩ | ⟨u, rfl⟩ | ⟨u, j, o, rfl⟩ | ⟨sk, rfl⟩ | ⟨sec, rfl⟩ | rfl <;>
+      (unfold pqxdhKeyIndImpl1KeyReal; try unfold runKeyIndInitPrin1Key; try unfold SignalPqxdh.pqxdhKeyIndImpl
+       try unfold SignalPqxdh.evalHkdfOrRo; dsimp only; prove_preserves_at)
   exact hPres z hz
 
-private theorem validTag1KeyCore_of_otherBase1KeyReal {S : SignalPqxdh.Setup}
-    (P : SignalPqxdh.Primitives) (q : SignalPqxdh.KeyIndQuery S)
-    (hOther : (∃ u, q = .initPrin u) ∨ (∃ u, q = .corruptIK u) ∨
-              (∃ u j o, q = .genOPK u j o) ∨ (∃ sk, q = .registerKey sk) ∨
-              (∃ sec, q = .roQuery sec) ∨ q = .revealDhSecrets)
-    (st : SignalPqxdh.KeyIndState S) (hCore : ValidTag1KeyCore P st)
-    {z : SignalPqxdh.KeyIndResponse × SignalPqxdh.KeyIndState S}
-    (hz : z ∈ support ((pqxdhKeyIndImpl1KeyReal S P q).run st)) :
-    ValidTag1KeyCore P z.2 ∧ z.2.sessions = st.sessions ∧ z.2.spkBundles = st.spkBundles := by
-  have hEq := eq_fields_of_otherBase1KeyReal P q hOther st hz
-  injection hEq with hSess h1
-  injection h1 with hResp h2
-  injection h2 with hKyb h3
-  injection h3 with hOpk h4
-  injection h4 with hNoOpk hSpk
-  exact ⟨⟨validLazyRand_of_eq_fields P hCore.rand hSess hResp
-    (fun x hx => hKyb ▸ hx) (fun x hx => hOpk ▸ hx) (fun x hx => hNoOpk ▸ hx),
-    fun p hp => hCore.spkSk_len p (hSpk ▸ hp)⟩, hSess, hSpk⟩
-
 private theorem validTag1KeyCore_of_tagStepView1KeyReal {S : SignalPqxdh.Setup}
-    (testReal : Bool) (P : SignalPqxdh.Primitives)
-    (q : SignalPqxdh.KeyIndQuery S) (st : SignalPqxdh.KeyIndState S)
-    (hCore : ValidTag1KeyCore P st)
-    {y : Lazy1KeyPost × SignalPqxdh.KeyIndState S}
-    (hy : y ∈ support (tagStepView1KeyReal testReal S P q st)) :
+    (testReal : Bool) (P : SignalPqxdh.Primitives) (q : SignalPqxdh.KeyIndQuery S)
+    (st : SignalPqxdh.KeyIndState S) (hCore : ValidTag1KeyCore P st)
+    {y : Lazy1KeyPost × SignalPqxdh.KeyIndState S} (hy : y ∈ support (tagStepView1KeyReal testReal S P q st)) :
     ValidTag1KeyCore P y.2 := by
+  have hInit : ∀ (sid : SignalPqxdh.SessionId S) (u : Fin S.N_id) (bundle : SignalPqxdh.PreKeyBundleInput),
+      y ∈ support (tagStepInitiate1KeyReal S P sid u bundle st) → ValidTag1KeyCore P y.2 := fun sid u bundle hy => by
+    unfold tagStepInitiate1KeyReal at hy
+    by_cases hAny : st.sessions.any (fun e => e.sid == sid) = true
+    · simp only [hAny, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    have hAnyF := Bool.eq_false_iff.mpr hAny; simp only [hAnyF, Bool.false_eq_true, ↓reduceIte] at hy
+    rcases hP : st.principals.find? (fun (idx, _) => idx == u.val) with _ | ⟨_, uEntry⟩
+    · rw [hP] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    rw [hP] at hy; dsimp only at hy
+    by_cases hKosk : SignalPqxdh.koskBundleOk P st.principals st.spkBundles st.opkEntries st.advKeys bundle = true
+    swap
+    · simp only [Bool.eq_false_iff.mpr hKosk, Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    simp only [hKosk, Bool.not_true, Bool.false_eq_true, ↓reduceIte, MonadAttach.mem_support_bind] at hy
+    rcases hy with ⟨ekASk, _, kemCoins, _, hy⟩
+    by_cases hSig : (P.sigVerify (SignalPqxdh.resolveSigPk P st.principals bundle.ikB) (SignalPqxdh.encodeEC bundle.spkB) bundle.spkSig &&
+        P.sigVerify (SignalPqxdh.resolveSigPk P st.principals bundle.ikB) (SignalPqxdh.encodeKEM bundle.pqspkB) bundle.pqspkSig) = true
+    swap
+    · simp only [Bool.eq_false_iff.mpr hSig, Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    simp only [hSig, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hy
+    rcases hKem : P.kemEncaps bundle.pqspkB kemCoins with _ | ⟨ss, kemCt⟩
+    · rw [hKem] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    rw [hKem] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
+    refine ⟨validLazyRand_cons_session P hCore.rand _ rfl rfl (fun _ h => h) (fun _ h => h) (fun _ h => h)
+      (fun hMem => by rcases List.mem_map.mp hMem with ⟨e, he, heSid⟩; dsimp only at heSid; have hA : st.sessions.any (fun e => e.sid == sid) = true := List.any_eq_true.mpr ⟨e, he, beq_iff_eq.mpr heSid⟩; rw [hAnyF] at hA; cases hA) ?_, hCore.spkSk_len⟩
+    cases hF : st.respSessions.find? _ with
+    | some r0 => exact Or.inl ⟨r0, List.mem_of_find?_eq_some hF, List.find?_some hF, rfl⟩
+    | none => exact Or.inr ⟨fun r hr => Bool.eq_false_iff.mpr fun hP => List.find?_eq_none.mp hF r hr hP, by simp only [tagDRKey_rootKey, freshPidBytes_length]⟩
+  have hOther : ((∃ u, q = .initPrin u) ∨ (∃ u, q = .corruptIK u) ∨ (∃ u j o, q = .genOPK u j o) ∨
+      (∃ sk, q = .registerKey sk) ∨ (∃ sec, q = .roQuery sec) ∨ q = .revealDhSecrets) →
+      (∀ z ∈ support ((pqxdhKeyIndImpl1KeyReal S P q).run st), ValidTag1KeyCore P z.2) := fun ho z hz => by
+    have hEq := eq_fields_of_otherBase1KeyReal P q ho st hz
+    injection hEq with h1 h2; injection h2 with h3 h4; injection h4 with h5 h6
+    injection h6 with h7 h8; injection h8 with h9 h10
+    exact ⟨validLazyRand_of_eq_fields P hCore.rand h1 h3 (fun _ h => h5 ▸ h) (fun _ h => h7 ▸ h) (fun _ h => h9 ▸ h),
+      fun p hp => hCore.spkSk_len p (h10 ▸ hp)⟩
   cases q with
   | initiateOPK u i bundle =>
-    dsimp only [tagStepView1KeyReal] at hy
-    split_ifs at hy
+    dsimp only [tagStepView1KeyReal] at hy; split_ifs at hy
     · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
-    · exact validTag1KeyCore_of_tagStepInitiate1KeyReal P (.sendOPK u i) u bundle st hCore hy
+    · exact hInit (.sendOPK u i) u bundle hy
   | initiateNoOPK u i bundle =>
-    dsimp only [tagStepView1KeyReal] at hy
-    split_ifs at hy
+    dsimp only [tagStepView1KeyReal] at hy; split_ifs at hy
     · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
-    · exact validTag1KeyCore_of_tagStepInitiate1KeyReal P (.sendNoOPK u i) u bundle st hCore hy
+    · exact hInit (.sendNoOPK u i) u bundle hy
   | acceptOPK k j o hdr =>
-    exact validTag1KeyCore_of_tagStepAcceptOPK1KeyReal P k j o hdr st hCore hy
+    dsimp only [tagStepView1KeyReal] at hy; unfold tagStepAcceptOPK1KeyReal at hy
+    cases hHdrOk : (hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
+      hdr.opkId? == some (UInt32.ofNat o.val) && hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32)
+    · rw [hHdrOk] at hy; simp only [Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    rw [hHdrOk] at hy; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hy
+    simp only [Bool.and_eq_true, beq_iff_eq] at hHdrOk
+    by_cases hUsed : st.usedRecvOPK.contains (k.val, j.val, o.val) = true
+    · simp only [hUsed, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    have hUsedF := Bool.eq_false_iff.mpr hUsed; simp only [hUsedF, Bool.false_eq_true, ↓reduceIte] at hy
+    split_ifs at hy; · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    rcases hK : st.principals.find? (fun (idx, _) => idx == k.val) with _ | ⟨_, kEntry⟩
+    · rw [hK] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    rw [hK] at hy; dsimp only at hy
+    rcases hB : st.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with _ | ⟨_, bEntry⟩
+    · rw [hB] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    rw [hB] at hy; dsimp only at hy
+    rcases hO : st.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with _ | ⟨_, oEntry⟩
+    · rw [hO] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    rw [hO] at hy; dsimp only at hy; split_ifs at hy
+    · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    set ckyb := SignalPqxdh.checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId hdr.ekAPk
+    cases hAcc : SignalPqxdh.Model.acceptKeys P
+        { ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bEntry.spkSk, spkBPk := bEntry.spkPk,
+          opkBSk? := some oEntry.opkSk, pqspkBSk := bEntry.pqspkSk, pqspkBPk := bEntry.pqspkPk,
+          trustedPeer := true, replayOk := ckyb.1, hdr := hdr } with
+    | none => rw [hAcc] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    | some _ =>
+      rw [hAcc] at hy; dsimp only at hy
+      rcases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt with _ | ss
+      · rw [hDec] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+      rw [hDec] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; dsimp only
+      let dk := P.hkdfDerive96 (SignalPqxdh.buildSecrets (P.x25519 bEntry.spkSk hdr.ikAPk)
+        (P.x25519 kEntry.secIKA0 hdr.ekAPk) (P.x25519 bEntry.spkSk hdr.ekAPk) (some (P.x25519 oEntry.opkSk hdr.ekAPk)) ss)
+      let r0 : SignalPqxdh.KeyIndRespEntry S :=
+        { sid := .recvOPK k j o, respIkPk := kEntry.ikAPk, spkPk := bEntry.spkPk,
+          opkPk? := some oEntry.opkPk, pqspkPk := bEntry.pqspkPk, hdr := hdr,
+          senderHonest := (SignalPqxdh.findHonestPrincipal P st.principals hdr.ikAPk).isSome, drKeyReal := dk, drKeyRand := dk }
+      refine validTag1KeyCore_of_respCons P st _ hCore k j hdr hHdrOk.1.1.1.1 hHdrOk.1.1.1.2 r0 rfl rfl
+        ckyb rfl (acceptKeys_eq_some_imp P _ hAcc).1 rfl (by cases st.sessions.find? _ <;> rfl) rfl rfl
+        (fun _ hx => List.mem_cons_of_mem _ hx) (fun _ hx => hx) ?_ ?_ ?_
+      · intro hMem; rcases List.mem_map.mp hMem with ⟨r1, hr1, hr1S⟩; exact hUsed (List.contains_iff_mem.mpr (hCore.rand.resp_used_opk r1 hr1 k j o hr1S))
+      · intro k' j' o' hS; injection hS with h1 h2 h3; subst h1; subst h2; subst h3; exact List.mem_cons_self
+      · intro _ _ _ hS; cases hS
   | acceptNoOPK k j l hdr =>
-    exact validTag1KeyCore_of_tagStepAcceptNoOPK1KeyReal P k j l hdr st hCore hy
+    dsimp only [tagStepView1KeyReal] at hy; unfold tagStepAcceptNoOPK1KeyReal at hy
+    cases hHdrOk : (hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
+      hdr.opkId? == none && hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32)
+    · rw [hHdrOk] at hy; simp only [Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    rw [hHdrOk] at hy; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hy
+    simp only [Bool.and_eq_true, beq_iff_eq] at hHdrOk
+    by_cases hUsed : st.usedRecvNoOPK.contains (k.val, j.val, l.val) = true
+    · simp only [hUsed, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    have hUsedF := Bool.eq_false_iff.mpr hUsed; simp only [hUsedF, Bool.false_eq_true, ↓reduceIte] at hy
+    split_ifs at hy; · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    rcases hK : st.principals.find? (fun (idx, _) => idx == k.val) with _ | ⟨_, kEntry⟩
+    · rw [hK] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    rw [hK] at hy; dsimp only at hy
+    rcases hB : st.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with _ | ⟨_, bEntry⟩
+    · rw [hB] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    rw [hB] at hy; dsimp only at hy
+    set ckyb := SignalPqxdh.checkAndMarkKyberBaseKeySeen st.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId hdr.ekAPk
+    cases hAcc : SignalPqxdh.Model.acceptKeys P
+        { ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bEntry.spkSk, spkBPk := bEntry.spkPk,
+          opkBSk? := none, pqspkBSk := bEntry.pqspkSk, pqspkBPk := bEntry.pqspkPk,
+          trustedPeer := true, replayOk := ckyb.1, hdr := hdr } with
+    | none => rw [hAcc] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    | some _ =>
+      rw [hAcc] at hy; dsimp only at hy
+      rcases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt with _ | ss
+      · rw [hDec] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+      rw [hDec] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; dsimp only
+      let dk := P.hkdfDerive96 (SignalPqxdh.buildSecrets (P.x25519 bEntry.spkSk hdr.ikAPk)
+        (P.x25519 kEntry.secIKA0 hdr.ekAPk) (P.x25519 bEntry.spkSk hdr.ekAPk) none ss)
+      let r0 : SignalPqxdh.KeyIndRespEntry S :=
+        { sid := .recvNoOPK k j l, respIkPk := kEntry.ikAPk, spkPk := bEntry.spkPk,
+          opkPk? := none, pqspkPk := bEntry.pqspkPk, hdr := hdr,
+          senderHonest := (SignalPqxdh.findHonestPrincipal P st.principals hdr.ikAPk).isSome, drKeyReal := dk, drKeyRand := dk }
+      refine validTag1KeyCore_of_respCons P st _ hCore k j hdr hHdrOk.1.1.1.1 hHdrOk.1.1.1.2 r0 rfl rfl
+        ckyb rfl (acceptKeys_eq_some_imp P _ hAcc).1 rfl (by cases st.sessions.find? _ <;> rfl) rfl rfl
+        (fun _ hx => hx) (fun _ hx => List.mem_cons_of_mem _ hx) ?_ ?_ ?_
+      · intro hMem; rcases List.mem_map.mp hMem with ⟨r1, hr1, hr1S⟩; exact hUsed (List.contains_iff_mem.mpr (hCore.rand.resp_used_no_opk r1 hr1 k j l hr1S))
+      · intro _ _ _ hS; cases hS
+      · intro k' j' l' hS; injection hS with h1 h2 h3; subst h1; subst h2; subst h3; exact List.mem_cons_self
   | testSession sid =>
-    exact validTag1KeyCore_of_tagStepTestSession1KeyReal testReal P sid st hCore hy
+    dsimp only [tagStepView1KeyReal] at hy; unfold tagStepTestSession1KeyReal at hy
+    by_cases hT : !SignalPqxdh.isKeyIndSessionTestable st sid
+    · simp only [hT, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    simp only [hT, Bool.false_eq_true, ↓reduceIte] at hy
+    cases testReal <;>
+    · cases hS : st.sessions.find? (fun e => e.sid == sid) with
+      | some _ =>
+        rw [hS] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
+        exact ⟨validLazyRand_of_map_flags P hCore.rand (fun s => if s.sid == sid then { s with tested := true } else s) id
+          rfl (List.map_id _).symm rfl rfl rfl (fun s => by cases s.sid == sid <;> rfl) (fun s => by cases s.sid == sid <;> rfl)
+          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun s _ => by cases s.sid == sid <;> rfl), hCore.spkSk_len⟩
+      | none =>
+        rw [hS] at hy; dsimp only at hy
+        cases hR : st.respSessions.find? (fun r => r.sid == sid) with
+        | none => rw [hR] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+        | some _ =>
+          rw [hR] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
+          exact ⟨validLazyRand_of_map_flags P hCore.rand id (fun r => if r.sid == sid then { r with tested := true } else r)
+            (List.map_id _).symm rfl rfl rfl rfl (fun _ => rfl) (fun _ => rfl)
+            (fun r => by cases r.sid == sid <;> rfl) (fun r => by cases r.sid == sid <;> rfl)
+            (fun r => by cases r.sid == sid <;> rfl) (fun _ r => by cases r.sid == sid <;> rfl), hCore.spkSk_len⟩
   | revealSessionKey sid =>
-    dsimp only [tagStepView1KeyReal] at hy
-    rw [pqxdhKeyIndImpl1KeyReal_revealSessionKey_run] at hy
+    dsimp only [tagStepView1KeyReal] at hy; rw [pqxdhKeyIndImpl1KeyReal_revealSessionKey_run] at hy
     cases hS : st.sessions.find? (fun e => e.sid == sid) with
-    | some e =>
-      rw [hS] at hy; dsimp only at hy
-      split_ifs at hy
-      · simp only [pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
-      · simp only [pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy
-        exact ⟨validLazyRand_of_map_flags P hCore.rand
-          (fun s => if s.sid == sid then { s with revealed := true } else s) id
-          rfl (List.map_id _).symm rfl rfl rfl
-          (fun s => by cases s.sid == sid <;> rfl)
-          (fun s => by cases s.sid == sid <;> rfl)
-          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-          (fun s _ => by cases s.sid == sid <;> rfl), hCore.spkSk_len⟩
+    | some _ =>
+      rw [hS] at hy; dsimp only at hy; split_ifs at hy <;> (simp only [pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy)
+      · exact hCore
+      · exact ⟨validLazyRand_of_map_flags P hCore.rand (fun s => if s.sid == sid then { s with revealed := true } else s) id
+          rfl (List.map_id _).symm rfl rfl rfl (fun s => by cases s.sid == sid <;> rfl) (fun s => by cases s.sid == sid <;> rfl)
+          (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun s _ => by cases s.sid == sid <;> rfl), hCore.spkSk_len⟩
     | none =>
       rw [hS] at hy; dsimp only at hy
       cases hR : st.respSessions.find? (fun r => r.sid == sid) with
-      | none =>
-        rw [hR] at hy; simp only [pure_bind, support_pure, Set.mem_singleton_iff] at hy
-        subst hy; exact hCore
-      | some r =>
-        rw [hR] at hy; dsimp only at hy
-        split_ifs at hy
-        · simp only [pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
-        · simp only [pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy
-          exact ⟨validLazyRand_of_map_flags P hCore.rand
-            id (fun x => if x.sid == sid then { x with revealed := true } else x)
-            (List.map_id _).symm rfl rfl rfl rfl
-            (fun _ => rfl) (fun _ => rfl)
-            (fun x => by cases x.sid == sid <;> rfl)
-            (fun x => by cases x.sid == sid <;> rfl)
-            (fun x => by cases x.sid == sid <;> rfl)
-            (fun _ x => by cases x.sid == sid <;> rfl), hCore.spkSk_len⟩
+      | none => rw [hR] at hy; simp only [pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+      | some _ =>
+        rw [hR] at hy; dsimp only at hy; split_ifs at hy <;> (simp only [pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy)
+        · exact hCore
+        · exact ⟨validLazyRand_of_map_flags P hCore.rand id (fun x => if x.sid == sid then { x with revealed := true } else x)
+            (List.map_id _).symm rfl rfl rfl rfl (fun _ => rfl) (fun _ => rfl)
+            (fun x => by cases x.sid == sid <;> rfl) (fun x => by cases x.sid == sid <;> rfl)
+            (fun x => by cases x.sid == sid <;> rfl) (fun _ x => by cases x.sid == sid <;> rfl), hCore.spkSk_len⟩
   | genSPK u j =>
     dsimp only [tagStepView1KeyReal, pqxdhKeyIndImpl1KeyReal, SignalPqxdh.pqxdhKeyIndImpl] at hy
     simp only [StateT.run_bind, StateT.run_get, pure_bind] at hy
     split_ifs at hy
-    · simp only [StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hy
-      subst hy; exact hCore
-    · cases hP : st.principals.find? (fun (idx, _) => idx == u.val) with
-      | none =>
-        rw [hP] at hy
-        simp only [StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hy
-        subst hy; exact hCore
-      | some up =>
-        rcases up with ⟨_, uEntry⟩
-        rw [hP] at hy; dsimp only at hy
-        simp only [StateT.run_bind, stateT_run_liftM_1key, StateT.run_set, StateT.run_pure,
-          pure_bind, bind_assoc, MonadAttach.mem_support_bind, support_pure,
-          Set.mem_singleton_iff] at hy
-        rcases hy with ⟨spkSk, hSpkSk, rSpk, _, ⟨pqspkPk, pqspkSk⟩, _, rPq, _, rfl⟩
-        refine ⟨validLazyRand_of_eq_fields P hCore.rand rfl rfl
-          (fun _ h => h) (fun _ h => h) (fun _ h => h), ?_⟩
-        intro p hp
-        rcases List.mem_cons.mp hp with rfl | hp
-        · exact length_of_mem_support_sampleScalar32 hSpkSk
-        · exact hCore.spkSk_len p hp
+    · simp only [StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    rcases hP : st.principals.find? (fun (idx, _) => idx == u.val) with _ | ⟨_, uEntry⟩
+    · rw [hP] at hy; simp only [StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    rw [hP] at hy; dsimp only at hy
+    simp only [StateT.run_bind, stateT_run_liftM_1key, StateT.run_set, StateT.run_pure,
+      pure_bind, bind_assoc, MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨spkSk, hSpkSk, _, _, ⟨_, _⟩, _, _, _, rfl⟩
+    exact ⟨validLazyRand_of_eq_fields P hCore.rand rfl rfl (fun _ h => h) (fun _ h => h) (fun _ h => h),
+      fun p hp => (List.mem_cons.mp hp).elim (fun h => h ▸ length_of_mem_support_sampleScalar32 hSpkSk) (hCore.spkSk_len p)⟩
   | revealSpkSk u j =>
     dsimp only [tagStepView1KeyReal, pqxdhKeyIndImpl1KeyReal, SignalPqxdh.pqxdhKeyIndImpl] at hy
     simp only [StateT.run_bind, StateT.run_get, pure_bind] at hy
-    cases hB : st.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) with
-    | none =>
-      rw [hB] at hy
-      simp only [StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hy
-      subst hy; exact hCore
-    | some bp =>
-      rcases bp with ⟨_, bEntry⟩
-      rw [hB] at hy; dsimp only at hy
-      have hRun : (do
-          let spkBundles' := st.spkBundles.map (fun (idx, b) =>
-            if idx == (u.val, j.val) then (idx, { b with revealed := true }) else (idx, b))
-          set { st with spkBundles := spkBundles' }
-          return SignalPqxdh.KeyIndResponse.spkSkResp bEntry.spkSk :
-            StateT (SignalPqxdh.KeyIndState S) ProbComp _).run st =
-          pure (.spkSkResp bEntry.spkSk,
-            { st with spkBundles := st.spkBundles.map (fun (idx, b) =>
-                if idx == (u.val, j.val) then (idx, { b with revealed := true }) else (idx, b)) }) :=
-        rfl
-      rw [hRun] at hy
-      simp only [pure_bind, support_pure, Set.mem_singleton_iff] at hy
-      subst hy
-      refine ⟨validLazyRand_of_eq_fields P hCore.rand rfl rfl
-        (fun _ h => h) (fun _ h => h) (fun _ h => h), ?_⟩
-      intro p hp
-      rcases List.mem_map.mp hp with ⟨⟨idx, b⟩, hb, rfl⟩
-      split_ifs <;> exact hCore.spkSk_len (idx, b) hb
+    rcases hB : st.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) with _ | ⟨_, bEntry⟩
+    · rw [hB] at hy; simp only [StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hCore
+    rw [hB] at hy; simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy
+    exact ⟨validLazyRand_of_eq_fields P hCore.rand rfl rfl (fun _ h => h) (fun _ h => h) (fun _ h => h),
+      fun p hp => by rcases List.mem_map.mp hp with ⟨⟨idx, b⟩, hb, rfl⟩; split_ifs <;> exact hCore.spkSk_len (idx, b) hb⟩
   | initPrin u =>
-    dsimp only [tagStepView1KeyReal] at hy
-    simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
-    rcases hy with ⟨z, hz, rfl⟩
-    exact (validTag1KeyCore_of_otherBase1KeyReal P _ (Or.inl ⟨u, rfl⟩) st hCore hz).1
+    dsimp only [tagStepView1KeyReal] at hy; simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨z, hz, rfl⟩; exact hOther (Or.inl ⟨u, rfl⟩) z hz
   | corruptIK u =>
-    dsimp only [tagStepView1KeyReal] at hy
-    simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
-    rcases hy with ⟨z, hz, rfl⟩
-    exact (validTag1KeyCore_of_otherBase1KeyReal P _ (Or.inr (Or.inl ⟨u, rfl⟩)) st hCore hz).1
+    dsimp only [tagStepView1KeyReal] at hy; simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨z, hz, rfl⟩; exact hOther (Or.inr (Or.inl ⟨u, rfl⟩)) z hz
   | genOPK u j o =>
-    dsimp only [tagStepView1KeyReal] at hy
-    simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
-    rcases hy with ⟨z, hz, rfl⟩
-    exact (validTag1KeyCore_of_otherBase1KeyReal P _
-      (Or.inr (Or.inr (Or.inl ⟨u, j, o, rfl⟩))) st hCore hz).1
+    dsimp only [tagStepView1KeyReal] at hy; simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨z, hz, rfl⟩; exact hOther (Or.inr (Or.inr (Or.inl ⟨u, j, o, rfl⟩))) z hz
   | registerKey sk =>
-    dsimp only [tagStepView1KeyReal] at hy
-    simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
-    rcases hy with ⟨z, hz, rfl⟩
-    exact (validTag1KeyCore_of_otherBase1KeyReal P _
-      (Or.inr (Or.inr (Or.inr (Or.inl ⟨sk, rfl⟩)))) st hCore hz).1
+    dsimp only [tagStepView1KeyReal] at hy; simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨z, hz, rfl⟩; exact hOther (Or.inr (Or.inr (Or.inr (Or.inl ⟨sk, rfl⟩)))) z hz
   | roQuery sec =>
-    dsimp only [tagStepView1KeyReal] at hy
-    simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
-    rcases hy with ⟨z, hz, rfl⟩
-    exact (validTag1KeyCore_of_otherBase1KeyReal P _
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨sec, rfl⟩))))) st hCore hz).1
+    dsimp only [tagStepView1KeyReal] at hy; simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨z, hz, rfl⟩; exact hOther (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨sec, rfl⟩))))) z hz
   | revealDhSecrets =>
-    dsimp only [tagStepView1KeyReal] at hy
-    simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
-    rcases hy with ⟨z, hz, rfl⟩
-    exact (validTag1KeyCore_of_otherBase1KeyReal P _
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))) st hCore hz).1
-
-private theorem runLazy1KeyPost_base_eq {S : SignalPqxdh.Setup}
-    (eagerRand : Bool) (post : Lazy1KeyPost) (lst : KeyInd1KeyLazyState S)
-    {z : SignalPqxdh.KeyIndResponse × KeyInd1KeyLazyState S}
-    (hz : z ∈ support (runLazy1KeyPost eagerRand S post lst)) :
-    z.2.base = lst.base := by
-  cases post with
-  | done _ =>
-    simp only [runLazy1KeyPost, support_pure, Set.mem_singleton_iff] at hz
-    subst hz; rfl
-  | evalRand pid mkR =>
-    simp only [runLazy1KeyPost, randLens1Key, CacheLens.eval, bind_assoc, pure_bind,
-      MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hz
-    rcases hz with ⟨⟨_, _⟩, _, rfl⟩
-    rfl
-  | handshake _ pid? =>
-    cases pid? with
-    | none =>
-      simp only [runLazy1KeyPost, support_pure, Set.mem_singleton_iff] at hz
-      subst hz; rfl
-    | some pid =>
-      cases eagerRand
-      · simp only [runLazy1KeyPost, Bool.false_eq_true, ↓reduceIte, support_pure,
-          Set.mem_singleton_iff] at hz
-        subst hz; rfl
-      · simp only [runLazy1KeyPost, ↓reduceIte, randLens1Key, CacheLens.eval, bind_assoc,
-          pure_bind, MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hz
-        rcases hz with ⟨⟨_, _⟩, _, rfl⟩
-        rfl
+    dsimp only [tagStepView1KeyReal] at hy; simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨z, hz, rfl⟩; exact hOther (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))) z hz
 
 theorem validTag1KeyCore_of_tagImpl1KeyReal {S : SignalPqxdh.Setup}
     (P : SignalPqxdh.Primitives) (eagerRand testReal : Bool)
-    (q : SignalPqxdh.KeyIndQuery S) (lst : KeyInd1KeyLazyState S)
-    (hCore : ValidTag1KeyCore P lst.base)
+    (q : SignalPqxdh.KeyIndQuery S) (lst : KeyInd1KeyLazyState S) (hCore : ValidTag1KeyCore P lst.base)
     {z : SignalPqxdh.KeyIndResponse × KeyInd1KeyLazyState S}
     (hz : z ∈ support ((pqxdhKeyIndTagImpl1KeyReal eagerRand testReal S P q).run lst)) :
     ValidTag1KeyCore P z.2.base := by
-  dsimp only [pqxdhKeyIndTagImpl1KeyReal, StateT.run_mk] at hz
-  rw [MonadAttach.mem_support_bind] at hz
+  dsimp only [pqxdhKeyIndTagImpl1KeyReal, StateT.run_mk] at hz; rw [MonadAttach.mem_support_bind] at hz
   rcases hz with ⟨⟨post, base'⟩, hStep, hPost⟩
-  rw [runLazy1KeyPost_base_eq eagerRand post { lst with base := base' } hPost]
-  exact validTag1KeyCore_of_tagStepView1KeyReal testReal P q lst.base hCore hStep
+  have hBaseEq : z.2.base = base' := by
+    cases post with
+    | done _ => simp only [runLazy1KeyPost, support_pure, Set.mem_singleton_iff] at hPost; subst hPost; rfl
+    | evalRand _ _ => simp only [runLazy1KeyPost, randLens1Key, CacheLens.eval, bind_assoc, pure_bind, MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hPost; rcases hPost with ⟨⟨_, _⟩, _, rfl⟩; rfl
+    | handshake _ pid? =>
+      cases pid? with
+      | none => simp only [runLazy1KeyPost, support_pure, Set.mem_singleton_iff] at hPost; subst hPost; rfl
+      | some _ =>
+        cases eagerRand
+        · simp only [runLazy1KeyPost, Bool.false_eq_true, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hPost; subst hPost; rfl
+        · simp only [runLazy1KeyPost, ↓reduceIte, randLens1Key, CacheLens.eval, bind_assoc, pure_bind, MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hPost; rcases hPost with ⟨⟨_, _⟩, _, rfl⟩; rfl
+  rw [hBaseEq]; exact validTag1KeyCore_of_tagStepView1KeyReal testReal P q lst.base hCore hStep
 
 private def entryEkAPk1Key {S : SignalPqxdh.Setup} :
     SignalPqxdh.KeyIndInitiatorEntry S ⊕ SignalPqxdh.KeyIndRespEntry S → SignalPqxdh.Bytes
@@ -2477,328 +1462,136 @@ private theorem tagStepSync1KeyReal_of_initiate {S : SignalPqxdh.Setup} (P : Sig
     subst hy; exact hNone
 
 private theorem tagStepSync1KeyReal_of_tagStepView {S : SignalPqxdh.Setup}
-    (testReal : Bool) (P : SignalPqxdh.Primitives)
-    (q : SignalPqxdh.KeyIndQuery S) (hNeTest : ∀ sid, q ≠ .testSession sid)
-    (st : SignalPqxdh.KeyIndState S)
-    {y : Lazy1KeyPost × SignalPqxdh.KeyIndState S}
-    (hy : y ∈ support (tagStepView1KeyReal testReal S P q st)) :
+    (testReal : Bool) (P : SignalPqxdh.Primitives) (q : SignalPqxdh.KeyIndQuery S)
+    (hNeTest : ∀ sid, q ≠ .testSession sid) (st : SignalPqxdh.KeyIndState S)
+    {y : Lazy1KeyPost × SignalPqxdh.KeyIndState S} (hy : y ∈ support (tagStepView1KeyReal testReal S P q st)) :
     TagStepSync1KeyReal q st y.1 y.2 := by
-  have hTriv : ∀ {post : Lazy1KeyPost},
-      (∀ pid mkR, post ≠ .evalRand pid mkR) →
-      (∀ bnd (sid : SignalPqxdh.SessionId S),
-        ¬((∃ u i, q = .initiateOPK u i bnd ∧ sid = .sendOPK u i) ∨
-          (∃ u i, q = .initiateNoOPK u i bnd ∧ sid = .sendNoOPK u i))) →
-      (∀ u j', q ≠ .genSPK u j') →
-      TagStepSync1KeyReal q st post st :=
-    fun hNE hNoInit hNoGen =>
-      ⟨hNE, fun e he => ⟨e, he, rfl, rfl, rfl⟩, fun _ _ h => h,
-       fun bnd sid h _ _ => False.elim (hNoInit bnd sid h),
-       fun u j' _ h _ => False.elim (hNoGen u j' h)⟩
+  have hOther : ((∃ u, q = .initPrin u) ∨ (∃ u, q = .corruptIK u) ∨ (∃ u j o, q = .genOPK u j o) ∨
+      (∃ sk, q = .registerKey sk) ∨ (∃ sec, q = .roQuery sec) ∨ q = .revealDhSecrets) →
+      (∀ z ∈ support ((pqxdhKeyIndImpl1KeyReal S P q).run st), TagStepSync1KeyReal q st (.done z.1) z.2) := fun ho z hz => by
+    have hEq := eq_fields_of_otherBase1KeyReal P q ho st hz
+    injection hEq with hSess h1; injection h1 with _ h2; injection h2 with _ h3; injection h3 with _ h4; injection h4 with _ hSpk
+    exact ⟨fun _ _ h => (by cases h), fun e he => ⟨e, hSess.symm ▸ he, rfl, rfl, rfl⟩, fun _ _ h => hSpk.symm ▸ h,
+      fun _ _ h _ _ => (by rcases ho with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | rfl <;> rcases h with ⟨_, _, h, _⟩ | ⟨_, _, h, _⟩ <;> cases h),
+      fun _ _ _ h _ => (by rcases ho with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | rfl <;> cases h)⟩
+  have hNoInitGen : ∀ (post : Lazy1KeyPost) (st' : SignalPqxdh.KeyIndState S),
+      (∀ pid mkR, post ≠ .evalRand pid mkR) → st'.sessions = st.sessions → st'.spkBundles = st.spkBundles →
+      (∀ u i bnd, q ≠ .initiateOPK u i bnd) → (∀ u i bnd, q ≠ .initiateNoOPK u i bnd) → (∀ u j, q ≠ .genSPK u j) →
+      TagStepSync1KeyReal q st post st' := fun post st' hNE hS hB hNI1 hNI2 hNG =>
+    ⟨hNE, fun e he => ⟨e, hS.symm ▸ he, rfl, rfl, rfl⟩, fun _ _ h => hB.symm ▸ h,
+     fun _ _ h _ _ => h.elim (fun ⟨u, i, h, _⟩ => (hNI1 u i _ h).elim) (fun ⟨u, i, h, _⟩ => (hNI2 u i _ h).elim),
+     fun u j _ h _ => (hNG u j h).elim⟩
   cases q with
-  | testSession sid => exact False.elim (hNeTest sid rfl)
+  | testSession sid => exact (hNeTest sid rfl).elim
   | initiateOPK u i bundle =>
-    dsimp only [tagStepView1KeyReal] at hy
-    cases hNoneB : bundle.opkB?.isNone
-    · rw [hNoneB] at hy; simp only [Bool.false_eq_true, ↓reduceIte] at hy
-      exact tagStepSync1KeyReal_of_initiate P (.initiateOPK u i bundle) (.sendOPK u i) u bundle
-        (by
-          rintro bnd' sid' (⟨u', i', h1, rfl⟩ | ⟨u', i', h1, _⟩)
-          · injection h1 with h2 h3; subst h2; subst h3; rfl
-          · cases h1)
-        (fun _ _ h => by cases h) st hy
-    · rw [hNoneB] at hy; simp only [↓reduceIte, support_pure, Set.mem_singleton_iff] at hy; subst hy
-      exact ⟨Lazy1KeyPost.done_ne_evalRand _, fun e he => ⟨e, he, rfl, rfl, rfl⟩,
-        fun _ _ h => h, fun _ _ _ _ h => (by cases h), fun _ _ _ h _ => (by cases h)⟩
+    dsimp only [tagStepView1KeyReal] at hy; split_ifs at hy
+    · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
+      exact ⟨fun _ _ h => (nomatch h), fun e he => ⟨e, he, rfl, rfl, rfl⟩, fun _ _ h => h, fun _ _ _ _ h => (nomatch h), fun _ _ _ h _ => (nomatch h)⟩
+    · exact tagStepSync1KeyReal_of_initiate P (.initiateOPK u i bundle) (.sendOPK u i) u bundle
+        (fun _ _ h => by
+          rcases h with ⟨_, _, h, rfl⟩ | ⟨_, _, h, _⟩
+          · injection h with h1 h2; subst h1; subst h2; rfl
+          · cases h)
+        (fun _ _ h => (nomatch h)) st hy
   | initiateNoOPK u i bundle =>
-    dsimp only [tagStepView1KeyReal] at hy
-    cases hSomeB : bundle.opkB?.isSome
-    · rw [hSomeB] at hy; simp only [Bool.false_eq_true, ↓reduceIte] at hy
-      exact tagStepSync1KeyReal_of_initiate P (.initiateNoOPK u i bundle) (.sendNoOPK u i) u bundle
-        (by
-          rintro bnd' sid' (⟨u', i', h1, _⟩ | ⟨u', i', h1, rfl⟩)
-          · cases h1
-          · injection h1 with h2 h3; subst h2; subst h3; rfl)
-        (fun _ _ h => by cases h) st hy
-    · rw [hSomeB] at hy; simp only [↓reduceIte, support_pure, Set.mem_singleton_iff] at hy; subst hy
-      exact ⟨Lazy1KeyPost.done_ne_evalRand _, fun e he => ⟨e, he, rfl, rfl, rfl⟩,
-        fun _ _ h => h, fun _ _ _ _ h => (by cases h), fun _ _ _ h _ => (by cases h)⟩
+    dsimp only [tagStepView1KeyReal] at hy; split_ifs at hy
+    · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
+      exact ⟨fun _ _ h => (nomatch h), fun e he => ⟨e, he, rfl, rfl, rfl⟩, fun _ _ h => h, fun _ _ _ _ h => (nomatch h), fun _ _ _ h _ => (nomatch h)⟩
+    · exact tagStepSync1KeyReal_of_initiate P (.initiateNoOPK u i bundle) (.sendNoOPK u i) u bundle
+        (fun _ _ h => by
+          rcases h with ⟨_, _, h, _⟩ | ⟨_, _, h, rfl⟩
+          · cases h
+          · injection h with h1 h2; subst h1; subst h2; rfl)
+        (fun _ _ h => (nomatch h)) st hy
   | acceptOPK k j o hdr =>
-    have hNI : ∀ bnd (sid : SignalPqxdh.SessionId S),
-        ¬((∃ u i, (SignalPqxdh.KeyIndQuery.acceptOPK k j o hdr) = .initiateOPK u i bnd ∧
-            sid = .sendOPK u i) ∨
-          (∃ u i, (SignalPqxdh.KeyIndQuery.acceptOPK k j o hdr) = .initiateNoOPK u i bnd ∧
-            sid = .sendNoOPK u i)) :=
-      fun _ _ h => h.elim (fun ⟨_, _, h, _⟩ => by cases h) (fun ⟨_, _, h, _⟩ => by cases h)
-    have hNG : ∀ u j', (SignalPqxdh.KeyIndQuery.acceptOPK k j o hdr) ≠ .genSPK u j' :=
-      fun _ _ h => by cases h
-    dsimp only [tagStepView1KeyReal] at hy
-    unfold tagStepAcceptOPK1KeyReal at hy
-    split_ifs at hy
-    · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-      exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-    · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-      exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-    · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-      exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-    · rcases hK : st.principals.find? (fun (idx, _) => idx == k.val) with _ | ⟨_, kEntry⟩
-      · rw [hK] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-        exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-      · rw [hK] at hy; dsimp only at hy
-        rcases hB : st.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with _ | ⟨_, bEntry⟩
-        · rw [hB] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-          exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-        · rw [hB] at hy; dsimp only at hy
-          rcases hO : st.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
-            _ | ⟨_, oEntry⟩
-          · rw [hO] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-            exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-          · rw [hO] at hy; dsimp only at hy
-            split_ifs at hy
-            · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-              exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-            · rcases hAcc : SignalPqxdh.Model.acceptKeys P _ with _ | accOut
-              · rw [hAcc] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-                exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-              · rw [hAcc] at hy; dsimp only at hy
-                rcases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt with _ | ss
-                · rw [hDec] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-                  exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-                · rw [hDec] at hy; dsimp only at hy
-                  simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-                  exact ⟨Lazy1KeyPost.handshake_ne_evalRand _ _,
-                    fun e he => ⟨e, he, rfl, rfl, rfl⟩,
-                    fun _ _ h => h, fun bnd sid h _ _ => False.elim (hNI bnd sid h),
-                    fun u j' _ h _ => False.elim (hNG u j' h)⟩
+    dsimp only [tagStepView1KeyReal] at hy; unfold tagStepAcceptOPK1KeyReal at hy
+    split_ifs at hy <;> try (simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h))
+    rcases hK : st.principals.find? (fun (idx, _) => idx == k.val) with _ | ⟨_, kEntry⟩
+    · rw [hK] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h)
+    rw [hK] at hy; dsimp only at hy
+    rcases hB : st.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with _ | ⟨_, bEntry⟩
+    · rw [hB] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h)
+    rw [hB] at hy; dsimp only at hy
+    rcases hO : st.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with _ | ⟨_, oEntry⟩
+    · rw [hO] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h)
+    rw [hO] at hy; dsimp only at hy; split_ifs at hy
+    · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h)
+    rcases hAcc : SignalPqxdh.Model.acceptKeys P _ with _ | _
+    · rw [hAcc] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h)
+    rw [hAcc] at hy; dsimp only at hy
+    rcases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt with _ | ss <;>
+      (rw [hDec] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h))
   | acceptNoOPK k j l hdr =>
-    have hNI : ∀ bnd (sid : SignalPqxdh.SessionId S),
-        ¬((∃ u i, (SignalPqxdh.KeyIndQuery.acceptNoOPK k j l hdr) = .initiateOPK u i bnd ∧
-            sid = .sendOPK u i) ∨
-          (∃ u i, (SignalPqxdh.KeyIndQuery.acceptNoOPK k j l hdr) = .initiateNoOPK u i bnd ∧
-            sid = .sendNoOPK u i)) :=
-      fun _ _ h => h.elim (fun ⟨_, _, h, _⟩ => by cases h) (fun ⟨_, _, h, _⟩ => by cases h)
-    have hNG : ∀ u j', (SignalPqxdh.KeyIndQuery.acceptNoOPK k j l hdr) ≠ .genSPK u j' :=
-      fun _ _ h => by cases h
-    dsimp only [tagStepView1KeyReal] at hy
-    unfold tagStepAcceptNoOPK1KeyReal at hy
-    split_ifs at hy
-    · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-      exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-    · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-      exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-    · simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-      exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-    · rcases hK : st.principals.find? (fun (idx, _) => idx == k.val) with _ | ⟨_, kEntry⟩
-      · rw [hK] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-        exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-      · rw [hK] at hy; dsimp only at hy
-        rcases hB : st.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with _ | ⟨_, bEntry⟩
-        · rw [hB] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-          exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-        · rw [hB] at hy; dsimp only at hy
-          rcases hAcc : SignalPqxdh.Model.acceptKeys P _ with _ | accOut
-          · rw [hAcc] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-            exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-          · rw [hAcc] at hy; dsimp only at hy
-            rcases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt with _ | ss
-            · rw [hDec] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-              exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-            · rw [hDec] at hy; dsimp only at hy
-              simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy
-              exact ⟨Lazy1KeyPost.handshake_ne_evalRand _ _,
-                fun e he => ⟨e, he, rfl, rfl, rfl⟩,
-                fun _ _ h => h, fun bnd sid h _ _ => False.elim (hNI bnd sid h),
-                fun u j' _ h _ => False.elim (hNG u j' h)⟩
+    dsimp only [tagStepView1KeyReal] at hy; unfold tagStepAcceptNoOPK1KeyReal at hy
+    split_ifs at hy <;> try (simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h))
+    rcases hK : st.principals.find? (fun (idx, _) => idx == k.val) with _ | ⟨_, kEntry⟩
+    · rw [hK] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h)
+    rw [hK] at hy; dsimp only at hy
+    rcases hB : st.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with _ | ⟨_, bEntry⟩
+    · rw [hB] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h)
+    rw [hB] at hy; dsimp only at hy
+    rcases hAcc : SignalPqxdh.Model.acceptKeys P _ with _ | _
+    · rw [hAcc] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h)
+    rw [hAcc] at hy; dsimp only at hy
+    rcases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt with _ | ss <;>
+      (rw [hDec] at hy; simp only [support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h))
   | revealSessionKey sid =>
-    have hNI : ∀ bnd (sid' : SignalPqxdh.SessionId S),
-        ¬((∃ u i, (SignalPqxdh.KeyIndQuery.revealSessionKey sid) = .initiateOPK u i bnd ∧
-            sid' = .sendOPK u i) ∨
-          (∃ u i, (SignalPqxdh.KeyIndQuery.revealSessionKey sid) = .initiateNoOPK u i bnd ∧
-            sid' = .sendNoOPK u i)) :=
-      fun _ _ h => h.elim (fun ⟨_, _, h, _⟩ => by cases h) (fun ⟨_, _, h, _⟩ => by cases h)
-    have hNG : ∀ u j', (SignalPqxdh.KeyIndQuery.revealSessionKey sid) ≠ .genSPK u j' :=
-      fun _ _ h => by cases h
-    dsimp only [tagStepView1KeyReal] at hy
-    rw [pqxdhKeyIndImpl1KeyReal_revealSessionKey_run] at hy
+    dsimp only [tagStepView1KeyReal] at hy; rw [pqxdhKeyIndImpl1KeyReal_revealSessionKey_run] at hy
     cases hS : st.sessions.find? (fun e => e.sid == sid) with
-    | some e0 =>
-      rw [hS] at hy; dsimp only at hy
-      cases hTestE : e0.tested
-      · rw [hTestE] at hy
-        simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, support_pure,
-          Set.mem_singleton_iff] at hy
-        subst hy
-        exact ⟨Lazy1KeyPost.done_ne_evalRand _,
-          fun e he => ⟨if e.sid == sid then { e with revealed := true } else e,
-            List.mem_map_of_mem he, by split_ifs <;> exact ⟨rfl, rfl, rfl⟩⟩,
-          fun _ _ h => h,
-          fun bnd sid' h _ _ => False.elim (hNI bnd sid' h),
-          fun u j' _ h _ => False.elim (hNG u j' h)⟩
-      · rw [hTestE] at hy
-        simp only [↓reduceIte, pure_bind, support_pure, Set.mem_singleton_iff] at hy
-        subst hy
-        exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
+    | some _ =>
+      rw [hS] at hy; dsimp only at hy; split_ifs at hy <;> (simp only [pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy)
+      · exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h)
+      · exact ⟨fun _ _ h => (nomatch h), fun e he => ⟨if e.sid == sid then { e with revealed := true } else e, List.mem_map_of_mem he, by split_ifs <;> exact ⟨rfl, rfl, rfl⟩⟩,
+          fun _ _ h => h, fun _ _ h _ _ => h.elim (fun ⟨_, _, h, _⟩ => (nomatch h)) (fun ⟨_, _, h, _⟩ => (nomatch h)), fun _ _ _ h _ => (nomatch h)⟩
     | none =>
       rw [hS] at hy; dsimp only at hy
       cases hR : st.respSessions.find? (fun r => r.sid == sid) with
-      | none =>
-        rw [hR] at hy; simp only [pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy
-        exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-      | some r0 =>
-        rw [hR] at hy; dsimp only at hy
-        cases hTestR : r0.tested
-        · rw [hTestR] at hy
-          simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, support_pure,
-            Set.mem_singleton_iff] at hy
-          subst hy
-          exact ⟨Lazy1KeyPost.done_ne_evalRand _, fun e he => ⟨e, he, rfl, rfl, rfl⟩,
-            fun _ _ h => h, fun bnd sid' h _ _ => False.elim (hNI bnd sid' h),
-            fun u j' _ h _ => False.elim (hNG u j' h)⟩
-        · rw [hTestR] at hy
-          simp only [↓reduceIte, pure_bind, support_pure, Set.mem_singleton_iff] at hy
-          subst hy
-          exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
+      | none => rw [hR] at hy; simp only [pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h)
+      | some _ =>
+        rw [hR] at hy; dsimp only at hy; split_ifs at hy <;>
+          (simp only [pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy; exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h))
   | genSPK u j =>
-    have hNI : ∀ bnd (sid : SignalPqxdh.SessionId S),
-        ¬((∃ u' i, (SignalPqxdh.KeyIndQuery.genSPK u j) = .initiateOPK u' i bnd ∧
-            sid = .sendOPK u' i) ∨
-          (∃ u' i, (SignalPqxdh.KeyIndQuery.genSPK u j) = .initiateNoOPK u' i bnd ∧
-            sid = .sendNoOPK u' i)) :=
-      fun _ _ h => h.elim (fun ⟨_, _, h, _⟩ => by cases h) (fun ⟨_, _, h, _⟩ => by cases h)
     dsimp only [tagStepView1KeyReal, pqxdhKeyIndImpl1KeyReal, SignalPqxdh.pqxdhKeyIndImpl] at hy
     simp only [StateT.run_bind, StateT.run_get, pure_bind] at hy
     split_ifs at hy
     · simp only [StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy
-      exact ⟨Lazy1KeyPost.done_ne_evalRand _, fun e he => ⟨e, he, rfl, rfl, rfl⟩,
-        fun _ _ h => h, fun bnd sid h _ _ => False.elim (hNI bnd sid h),
-        fun _ _ _ _ h => (by cases h)⟩
-    · cases hP : st.principals.find? (fun (idx, _) => idx == u.val) with
-      | none =>
-        rw [hP] at hy
-        simp only [StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy
-        exact ⟨Lazy1KeyPost.done_ne_evalRand _, fun e he => ⟨e, he, rfl, rfl, rfl⟩,
-          fun _ _ h => h, fun bnd sid h _ _ => False.elim (hNI bnd sid h),
-          fun _ _ _ _ h => (by cases h)⟩
-      | some up =>
-        rcases up with ⟨_, uEntry⟩
-        rw [hP] at hy; dsimp only at hy
-        simp only [StateT.run_bind, stateT_run_liftM_1key, StateT.run_set, StateT.run_pure,
-          pure_bind, bind_assoc, MonadAttach.mem_support_bind, support_pure,
-          Set.mem_singleton_iff] at hy
-        rcases hy with ⟨spkSk, _, rSpk, _, ⟨pqspkPk, pqspkSk⟩, _, rPq, _, rfl⟩
-        refine ⟨Lazy1KeyPost.done_ne_evalRand _, fun e he => ⟨e, he, rfl, rfl, rfl⟩,
-          fun u' j' h => by simp [List.any_cons, h],
-          fun bnd sid h _ _ => False.elim (hNI bnd sid h),
-          fun u' j' _ h _ => ?_⟩
-        injection h with hu hj; subst hu; subst hj
-        simp [List.any_cons]
+      exact ⟨fun _ _ h => (nomatch h), fun e he => ⟨e, he, rfl, rfl, rfl⟩, fun _ _ h => h, fun _ _ h _ _ => h.elim (fun ⟨_, _, h, _⟩ => (nomatch h)) (fun ⟨_, _, h, _⟩ => (nomatch h)), fun _ _ _ _ h => (nomatch h)⟩
+    rcases hP : st.principals.find? (fun (idx, _) => idx == u.val) with _ | ⟨_, uEntry⟩
+    · rw [hP] at hy; simp only [StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy
+      exact ⟨fun _ _ h => (nomatch h), fun e he => ⟨e, he, rfl, rfl, rfl⟩, fun _ _ h => h, fun _ _ h _ _ => h.elim (fun ⟨_, _, h, _⟩ => (nomatch h)) (fun ⟨_, _, h, _⟩ => (nomatch h)), fun _ _ _ _ h => (nomatch h)⟩
+    rw [hP] at hy; simp only [StateT.run_bind, stateT_run_liftM_1key, StateT.run_set, StateT.run_pure, pure_bind, bind_assoc, MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨_, _, _, _, ⟨_, _⟩, _, _, _, rfl⟩
+    exact ⟨fun _ _ h => (nomatch h), fun e he => ⟨e, he, rfl, rfl, rfl⟩, fun _ _ h => by simp [List.any_cons, h],
+      fun _ _ h _ _ => h.elim (fun ⟨_, _, h, _⟩ => (nomatch h)) (fun ⟨_, _, h, _⟩ => (nomatch h)),
+      fun _ _ _ h _ => by injection h with h1 h2; subst h1; subst h2; simp [List.any_cons]⟩
   | revealSpkSk u j =>
-    have hNI : ∀ bnd (sid : SignalPqxdh.SessionId S),
-        ¬((∃ u' i, (SignalPqxdh.KeyIndQuery.revealSpkSk u j) = .initiateOPK u' i bnd ∧
-            sid = .sendOPK u' i) ∨
-          (∃ u' i, (SignalPqxdh.KeyIndQuery.revealSpkSk u j) = .initiateNoOPK u' i bnd ∧
-            sid = .sendNoOPK u' i)) :=
-      fun _ _ h => h.elim (fun ⟨_, _, h, _⟩ => by cases h) (fun ⟨_, _, h, _⟩ => by cases h)
-    have hNG : ∀ u' j', (SignalPqxdh.KeyIndQuery.revealSpkSk u j) ≠ .genSPK u' j' :=
-      fun _ _ h => by cases h
     dsimp only [tagStepView1KeyReal, pqxdhKeyIndImpl1KeyReal, SignalPqxdh.pqxdhKeyIndImpl] at hy
     simp only [StateT.run_bind, StateT.run_get, pure_bind] at hy
-    cases hB : st.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) with
-    | none =>
-      rw [hB] at hy
-      simp only [StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy
-      exact hTriv (Lazy1KeyPost.done_ne_evalRand _) hNI hNG
-    | some bp =>
-      rcases bp with ⟨_, bEntry⟩
-      rw [hB] at hy; dsimp only at hy
-      have hRun : (do
-          let spkBundles' := st.spkBundles.map (fun (idx, b) =>
-            if idx == (u.val, j.val) then (idx, { b with revealed := true }) else (idx, b))
-          set { st with spkBundles := spkBundles' }
-          return SignalPqxdh.KeyIndResponse.spkSkResp bEntry.spkSk :
-            StateT (SignalPqxdh.KeyIndState S) ProbComp _).run st =
-          pure (.spkSkResp bEntry.spkSk,
-            { st with spkBundles := st.spkBundles.map (fun (idx, b) =>
-                if idx == (u.val, j.val) then (idx, { b with revealed := true }) else (idx, b)) }) :=
-        rfl
-      rw [hRun] at hy
-      simp only [pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy
-      refine ⟨Lazy1KeyPost.done_ne_evalRand _, fun e he => ⟨e, he, rfl, rfl, rfl⟩,
-        fun u' j' h => ?_,
-        fun bnd sid h _ _ => False.elim (hNI bnd sid h),
-        fun u' j' _ h _ => False.elim (hNG u' j' h)⟩
-      exact (list_any_map_cond_fst st.spkBundles (u.val, j.val)
-        (fun x => { x with revealed := true })
-        (fun idx => idx == (u'.val, j'.val))).trans h
+    rcases hB : st.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) with _ | ⟨_, bEntry⟩
+    · rw [hB] at hy; simp only [StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy
+      exact hNoInitGen _ _ (fun _ _ h => nomatch h) rfl rfl (fun _ _ _ h => nomatch h) (fun _ _ _ h => nomatch h) (fun _ _ h => nomatch h)
+    rw [hB] at hy; simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hy; subst hy
+    exact ⟨fun _ _ h => (nomatch h), fun e he => ⟨e, he, rfl, rfl, rfl⟩,
+      fun u' j' h => (list_any_map_cond_fst st.spkBundles (u.val, j.val) (fun x => { x with revealed := true }) (fun idx => idx == (u'.val, j'.val))).trans h,
+      fun _ _ h _ _ => h.elim (fun ⟨_, _, h, _⟩ => (nomatch h)) (fun ⟨_, _, h, _⟩ => (nomatch h)), fun _ _ _ h _ => (nomatch h)⟩
   | initPrin u =>
-    dsimp only [tagStepView1KeyReal] at hy
-    simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
-    rcases hy with ⟨z, hz, rfl⟩
-    have hEq := eq_fields_of_otherBase1KeyReal P _ (Or.inl ⟨u, rfl⟩) st hz
-    injection hEq with hSess h1; injection h1 with _ h2; injection h2 with _ h3
-    injection h3 with _ h4; injection h4 with _ hSpk
-    exact ⟨Lazy1KeyPost.done_ne_evalRand _, fun e he => ⟨e, hSess.symm ▸ he, rfl, rfl, rfl⟩,
-      fun _ _ h => hSpk.symm ▸ h,
-      fun _ _ h _ _ => h.elim (fun ⟨_, _, h, _⟩ => by cases h) (fun ⟨_, _, h, _⟩ => by cases h),
-      fun _ _ _ h _ => (by cases h)⟩
+    dsimp only [tagStepView1KeyReal] at hy; simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨z, hz, rfl⟩; exact hOther (Or.inl ⟨u, rfl⟩) z hz
   | corruptIK u =>
-    dsimp only [tagStepView1KeyReal] at hy
-    simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
-    rcases hy with ⟨z, hz, rfl⟩
-    have hEq := eq_fields_of_otherBase1KeyReal P _ (Or.inr (Or.inl ⟨u, rfl⟩)) st hz
-    injection hEq with hSess h1; injection h1 with _ h2; injection h2 with _ h3
-    injection h3 with _ h4; injection h4 with _ hSpk
-    exact ⟨Lazy1KeyPost.done_ne_evalRand _, fun e he => ⟨e, hSess.symm ▸ he, rfl, rfl, rfl⟩,
-      fun _ _ h => hSpk.symm ▸ h,
-      fun _ _ h _ _ => h.elim (fun ⟨_, _, h, _⟩ => by cases h) (fun ⟨_, _, h, _⟩ => by cases h),
-      fun _ _ _ h _ => (by cases h)⟩
+    dsimp only [tagStepView1KeyReal] at hy; simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨z, hz, rfl⟩; exact hOther (Or.inr (Or.inl ⟨u, rfl⟩)) z hz
   | genOPK u j o =>
-    dsimp only [tagStepView1KeyReal] at hy
-    simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
-    rcases hy with ⟨z, hz, rfl⟩
-    have hEq := eq_fields_of_otherBase1KeyReal P _
-      (Or.inr (Or.inr (Or.inl ⟨u, j, o, rfl⟩))) st hz
-    injection hEq with hSess h1; injection h1 with _ h2; injection h2 with _ h3
-    injection h3 with _ h4; injection h4 with _ hSpk
-    exact ⟨Lazy1KeyPost.done_ne_evalRand _, fun e he => ⟨e, hSess.symm ▸ he, rfl, rfl, rfl⟩,
-      fun _ _ h => hSpk.symm ▸ h,
-      fun _ _ h _ _ => h.elim (fun ⟨_, _, h, _⟩ => by cases h) (fun ⟨_, _, h, _⟩ => by cases h),
-      fun _ _ _ h _ => (by cases h)⟩
+    dsimp only [tagStepView1KeyReal] at hy; simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨z, hz, rfl⟩; exact hOther (Or.inr (Or.inr (Or.inl ⟨u, j, o, rfl⟩))) z hz
   | registerKey sk =>
-    dsimp only [tagStepView1KeyReal] at hy
-    simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
-    rcases hy with ⟨z, hz, rfl⟩
-    have hEq := eq_fields_of_otherBase1KeyReal P _
-      (Or.inr (Or.inr (Or.inr (Or.inl ⟨sk, rfl⟩)))) st hz
-    injection hEq with hSess h1; injection h1 with _ h2; injection h2 with _ h3
-    injection h3 with _ h4; injection h4 with _ hSpk
-    exact ⟨Lazy1KeyPost.done_ne_evalRand _, fun e he => ⟨e, hSess.symm ▸ he, rfl, rfl, rfl⟩,
-      fun _ _ h => hSpk.symm ▸ h,
-      fun _ _ h _ _ => h.elim (fun ⟨_, _, h, _⟩ => by cases h) (fun ⟨_, _, h, _⟩ => by cases h),
-      fun _ _ _ h _ => (by cases h)⟩
+    dsimp only [tagStepView1KeyReal] at hy; simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨z, hz, rfl⟩; exact hOther (Or.inr (Or.inr (Or.inr (Or.inl ⟨sk, rfl⟩)))) z hz
   | roQuery sec =>
-    dsimp only [tagStepView1KeyReal] at hy
-    simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
-    rcases hy with ⟨z, hz, rfl⟩
-    have hEq := eq_fields_of_otherBase1KeyReal P _
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨sec, rfl⟩))))) st hz
-    injection hEq with hSess h1; injection h1 with _ h2; injection h2 with _ h3
-    injection h3 with _ h4; injection h4 with _ hSpk
-    exact ⟨Lazy1KeyPost.done_ne_evalRand _, fun e he => ⟨e, hSess.symm ▸ he, rfl, rfl, rfl⟩,
-      fun _ _ h => hSpk.symm ▸ h,
-      fun _ _ h _ _ => h.elim (fun ⟨_, _, h, _⟩ => by cases h) (fun ⟨_, _, h, _⟩ => by cases h),
-      fun _ _ _ h _ => (by cases h)⟩
+    dsimp only [tagStepView1KeyReal] at hy; simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨z, hz, rfl⟩; exact hOther (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨sec, rfl⟩))))) z hz
   | revealDhSecrets =>
-    dsimp only [tagStepView1KeyReal] at hy
-    simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
-    rcases hy with ⟨z, hz, rfl⟩
-    have hEq := eq_fields_of_otherBase1KeyReal P _
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))) st hz
-    injection hEq with hSess h1; injection h1 with _ h2; injection h2 with _ h3
-    injection h3 with _ h4; injection h4 with _ hSpk
-    exact ⟨Lazy1KeyPost.done_ne_evalRand _, fun e he => ⟨e, hSess.symm ▸ he, rfl, rfl, rfl⟩,
-      fun _ _ h => hSpk.symm ▸ h,
-      fun _ _ h _ _ => h.elim (fun ⟨_, _, h, _⟩ => by cases h) (fun ⟨_, _, h, _⟩ => by cases h),
-      fun _ _ _ h _ => (by cases h)⟩
+    dsimp only [tagStepView1KeyReal] at hy; simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨z, hz, rfl⟩; exact hOther (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))) z hz
 
 /-- Non-test queries commute with `randCache` replacement and preserve `DrvTagSyncInv1KeyReal`. -/
 theorem pqxdhKeyIndTagImpl1KeyReal_non_test_sync {S : SignalPqxdh.Setup} {ℓ : ℕ}

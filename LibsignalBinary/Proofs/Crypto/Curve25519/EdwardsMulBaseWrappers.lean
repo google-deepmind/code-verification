@@ -32,10 +32,10 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulBaseWrappers
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac AbiCallOk Reaches ptsTo
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Common (
   EdPoint clampScalarBytes
 )
@@ -59,7 +59,7 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulPow2 (
   mulByPow2CallOffsets
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulBaseLoop (
-  mulBaseCallOffsets reaches_bind_regs
+  mulBaseCallOffsets
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulBase (
   edwards_basepoint_table_mul_base_atom_ok
@@ -75,6 +75,13 @@ open LibsignalBinary.Generated.Crypto (
   lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom
 )
 
+private theorem reaches_bind_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {C R : SepProp} {rbExp : AtomSep.MachineRegs} {post : BitVec 64 → SepProp}
+    (h : ∀ rbMid : AtomSep.MachineRegs, rbMid = rbExp →
+      Reaches onExit pc (C ∗ AtomSep.regsOwn rbMid ∗ R) post) :
+    Reaches onExit pc (C ∗ AtomSep.regsOwn rbExp ∗ R) post :=
+  h rbExp rfl
+
 private theorem ptsTo_32_ends (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
     (hlen : bs.length = 32) :
     ptsTo ptr dq bs =
@@ -88,7 +95,7 @@ private theorem ptsTo_32_ends (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 
     rfl
   have hm_len : ((bs.drop 1).take 30).length = 30 := by simp [hlen]
   conv => lhs; rw [hdecomp]
-  rw [Carbon.ptsTo_append (by simp [hlen]), Carbon.ptsTo_append (by simp [hlen]), hm_len]
+  rw [AtomSep.ptsTo_append (by simp [hlen]), AtomSep.ptsTo_append (by simp [hlen]), hm_len]
   simp only [List.length_singleton, BitVec.add_assoc]
   rfl
 
@@ -100,8 +107,8 @@ private theorem ptsTo_clampScalarBytes_ends (ptr : BitVec 64) (dq : Dfrac) (bs :
        ptsTo (ptr + 31#64) dq [((bs.getD 31 0#8) &&& 0x7f#8) ||| 0x40#8]) := by
   unfold clampScalarBytes
   have hm_len : ((bs.drop 1).take 30).length = 30 := by simp [hlen]
-  rw [List.append_assoc, Carbon.ptsTo_append (by simp [hlen]),
-      Carbon.ptsTo_append (by simp [hlen]), hm_len]
+  rw [List.append_assoc, AtomSep.ptsTo_append (by simp [hlen]),
+      AtomSep.ptsTo_append (by simp [hlen]), hm_len]
   simp only [List.length_singleton, BitVec.add_assoc]
   rfl
 
@@ -193,9 +200,9 @@ theorem edwards_mul_base_clamped_atom_ok {onExit : ProcessOutcome → Prop} {pl 
   rw [hs_bp, hcl_eq]
   apply reaches_bind_regs; intro rbMid hmid
   refine Reaches.conseq
-    (P' := ctx ∗ Carbon.regsOwn rbMid ∗ Carbon.StackBelow rb.sp 1696 ∗
-           Carbon.ptsToUninit outPtr 160 ∗ ptsTo scalarPtr .full (clampScalarBytes bs))
-    ?_ (fun _ => Carbon.Entails.rfl) ?_
+    (P' := ctx ∗ AtomSep.regsOwn rbMid ∗ AtomSep.StackBelow rb.sp 1696 ∗
+           AtomSep.ptsToUninit outPtr 160 ∗ ptsTo scalarPtr .full (clampScalarBytes bs))
+    ?_ (fun _ => AtomSep.Entails.rfl) ?_
   · rw [ptsTo_clampScalarBytes_ends scalarPtr .full bs hlen]
     have hb0_eq : ∀ (x : BitVec 8),
         BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 x &&& 1065151889656#64))) =

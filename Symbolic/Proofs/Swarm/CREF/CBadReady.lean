@@ -38,10 +38,8 @@ theorem cBadStep_promote_before_c13 {r : ProtocolSetup} {S : OpaqueSymbolSemanti
     (hc₀ : CleanBy interpretation r S who ok g₀ ms₀ acc)
     (ht₀ : t₀ ∈ recvRepresentations interpretation r S g₀ ms₀ p.message)
     (hpt : (τ₂.filter fun e => eventKind e != .rng).head? = some (.accept pt))
-    (hp : parsePreKeyWire (tag :: body) = some p)
-    (hkb : KnownBaseKey interpretation r S g₀ ms₀ p) :
-    (∃ g_clean ms_clean t_clean,
-      CleanBy interpretation r S who ok g_clean ms_clean acc ∧
+    (hp : parsePreKeyWire (tag :: body) = some p) (hkb : KnownBaseKey interpretation r S g₀ ms₀ p) :
+    (∃ g_clean ms_clean t_clean, CleanBy interpretation r S who ok g_clean ms_clean acc ∧
       t_clean ∈ recvRepresentations interpretation r S g_clean ms_clean p.message ∧
       ¬ RecvCollision interpretation r S g_clean ms_clean t_clean ∧
       RecvExcuseFree interpretation r S who ok g_clean ms_clean acc (.recv (tag :: body)) τ₂ p.message t_clean) ∨
@@ -53,18 +51,13 @@ theorem cBadStep_promote_c13 {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g₀ : Ghost} {ms₀ : List Move} {acc mid : List MachineEvent}
     {tag : BitVec 8} {body pt : HwBytes} {p : PreKeyFields} {t₀ : DY.Bytes}
     (hc₀ : CleanBy interpretation r S who ok g₀ ms₀ acc)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r S g₀ ms₀ p.message)
-    (hmid_no_recv : ∀ e ∈ mid, ∀ x, e ≠ .recv x)
-    (hpt : ((mid ++ [MachineEvent.accept pt]).filter fun e => eventKind e != .rng).head? =
-      some (.accept pt))
-    (hp : parsePreKeyWire (tag :: body) = some p)
-    (hkb : KnownBaseKey interpretation r S g₀ ms₀ p)
+    (ht₀ : t₀ ∈ recvRepresentations interpretation r S g₀ ms₀ p.message) (hmid_no_recv : ∀ e ∈ mid, ∀ x, e ≠ .recv x)
+    (hpt : ((mid ++ [MachineEvent.accept pt]).filter fun e => eventKind e != .rng).head? = some (.accept pt))
+    (hp : parsePreKeyWire (tag :: body) = some p) (hkb : KnownBaseKey interpretation r S g₀ ms₀ p)
     (hG2 : CBadG2Hyp interpretation r S who ok acc mid pt tag body p.message) :
-    (∃ g_clean ms_clean,
-      CleanBy interpretation r S who ok g_clean ms_clean
+    (∃ g_clean ms_clean, CleanBy interpretation r S who ok g_clean ms_clean
         (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt]))) ∨
-    CollisionAt interpretation r S who ok
-      (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt])) :=
+    CollisionAt interpretation r S who ok (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt])) :=
   cBadStep_whisper_c13 hc₀ ht₀ hmid_no_recv hpt (Or.inr ⟨p, hp, rfl, hkb⟩) hG2
 
 end Symbolic.Swarm.CREF

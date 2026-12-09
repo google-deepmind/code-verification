@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Object.Reloc
+public import ProofLib.Object.Reloc
 
 /-!
 # Fine-Grained Object-Atom IR & Computable ELF64 Slice Checkers (`ProofLib.Object.Types`)
@@ -26,7 +26,7 @@ public import Arm64.Trusted.Object.Reloc
 
 @[expose] public section
 
-namespace Carbon.ObjLink
+namespace AtomSep.ObjLink
 
 /-! ## Core Object-Atom IR Types -/
 
@@ -632,6 +632,42 @@ def relaxableGotPairAt (atom : CodeAtom) (off : Nat) : Option (BitVec 32 × Relo
         else
           none
 
+/-- Any relocation site returned by `relaxableAdrpAddAt atom off` belongs to `atom.relocs`. -/
+theorem relaxableAdrpAddAt_mem {atom : CodeAtom} {off : Nat} {rd : BitVec 32} {r1 : RelocSite}
+    (h : relaxableAdrpAddAt atom off = some (rd, r1)) : r1 ∈ atom.relocs := by
+  unfold relaxableAdrpAddAt at h
+  cases hrel : relocSiteAt atom.relocs off with
+  | none => simp [hrel] at h
+  | some r =>
+    simp only [hrel] at h
+    by_cases hk : r.kind != .adrpHi21
+    · simp [hk] at h
+    · simp only [hk] at h
+      cases hrel2 : relocSiteAt atom.relocs (off + 4) with
+      | none => simp [hrel2] at h
+      | some r2 =>
+        simp only [hrel2] at h
+        split at h <;> simp at h
+        exact h.2.2 ▸ List.mem_of_find?_eq_some hrel
+
+/-- Any relocation site returned by `relaxableGotPairAt atom off` belongs to `atom.relocs`. -/
+theorem relaxableGotPairAt_mem {atom : CodeAtom} {off : Nat} {rd : BitVec 32} {r1 : RelocSite}
+    (h : relaxableGotPairAt atom off = some (rd, r1)) : r1 ∈ atom.relocs := by
+  unfold relaxableGotPairAt at h
+  cases hrel : relocSiteAt atom.relocs off with
+  | none => simp [hrel] at h
+  | some r =>
+    simp only [hrel] at h
+    by_cases hk : (r.kind != .adrGotPage || r.addend != 0)
+    · simp [hk] at h
+    · simp only [hk] at h
+      cases hrel2 : relocSiteAt atom.relocs (off + 4) with
+      | none => simp [hrel2] at h
+      | some r2 =>
+        simp only [hrel2] at h
+        split at h <;> simp at h
+        exact h.2.2 ▸ List.mem_of_find?_eq_some hrel
+
 /-- Detect an adjacent `(ADRP Xd, :gottprel:sym; LDR Xd, [Xd, :gottprel_lo12:sym])` pair at `off`
     eligible for `ld.lld` Initial-Exec -> Local-Exec TLS relaxation to
     `(MOVZ Xd, #:tprel_g1:sym, LSL #16; MOVK Xd, #:tprel_g0_nc:sym)`. -/
@@ -1186,5 +1222,5 @@ def sortedIntervalsOk (bound : Nat) : List (BitVec 64 × Nat) → Bool
 def rangesDisjointIn (ivs : List (BitVec 64 × Nat)) (bound : Nat := 2 ^ 48) : Bool :=
   sortedIntervalsOk bound (sortIntervals ivs)
 
-end Carbon.ObjLink
+end AtomSep.ObjLink
 end

@@ -32,11 +32,11 @@ namespace LibsignalBinary.Proofs.Protocol.DefsSpecsWire
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit sepExists
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund
@@ -88,15 +88,7 @@ instance instSepPersistentMaxLogOffCtx (pl : LinkPlacement) :
     ptsTo strPtr dq str ∗
     UuidTryParseOutOwn sretPtr (uuidTryParse str)
 
-theorem uuidTryParseCallSpec_frameX16 (stackNeed : Nat)
-    (strPtr sretPtr : BitVec 64) (dq : Dfrac) (str : List (BitVec 8)) :
-    (uuidTryParseCallSpec stackNeed strPtr sretPtr dq str).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem uuidTryParseCallSpec_frameX30 (stackNeed : Nat)
-    (strPtr sretPtr : BitVec 64) (dq : Dfrac) (str : List (BitVec 8)) :
-    (uuidTryParseCallSpec stackNeed strPtr sretPtr dq str).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames uuidTryParseCallSpec
 
 @[expose] def prostRawVecGrowOneCap (oldCap : Nat) : Nat :=
   Nat.max 4 (2 * oldCap)
@@ -148,17 +140,7 @@ theorem uuidTryParseCallSpec_frameX30 (stackNeed : Nat)
     ProstDecodeErrorInnerOwn block rb'.x0 kindBytes 0 [] ∗
     heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)
 
-theorem prostDecodeErrorFromCallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (kindPtr : BitVec 64) (dq : Dfrac)
-    (kindBytes : List (BitVec 8)) (physAvail slotsAvail stackNeed : Nat) :
-    (prostDecodeErrorFromCallSpec heap block kindPtr dq kindBytes physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem prostDecodeErrorFromCallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (kindPtr : BitVec 64) (dq : Dfrac)
-    (kindBytes : List (BitVec 8)) (physAvail slotsAvail stackNeed : Nat) :
-    (prostDecodeErrorFromCallSpec heap block kindPtr dq kindBytes physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostDecodeErrorFromCallSpec
 
 @[expose] def prostDecodeErrorPushCallSpec (heap : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac)
@@ -180,23 +162,7 @@ theorem prostDecodeErrorFromCallSpec_frameX30 (heap : Nat → Nat → SepProp)
     heap (prostPushPhysAfter cap es.length physAvail)
       (prostPushSlotsAfter cap es.length slotsAvail)
 
-theorem prostDecodeErrorPushCallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac)
-    (boxPtr : BitVec 64) (kindBytes : List (BitVec 8))
-    (cap : Nat) (es : List ProstStackEntry) (entry : ProstStackEntry)
-    (physAvail slotsAvail stackNeed : Nat) :
-    (prostDecodeErrorPushCallSpec heap block selfPtr dq boxPtr kindBytes cap es entry
-      physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem prostDecodeErrorPushCallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac)
-    (boxPtr : BitVec 64) (kindBytes : List (BitVec 8))
-    (cap : Nat) (es : List ProstStackEntry) (entry : ProstStackEntry)
-    (physAvail slotsAvail stackNeed : Nat) :
-    (prostDecodeErrorPushCallSpec heap block selfPtr dq boxPtr kindBytes cap es entry
-      physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostDecodeErrorPushCallSpec
 
 @[expose] def VecU8HeaderOwn (addr : BitVec 64) (dq : Dfrac) (cap ptr len : BitVec 64) : SepProp :=
   ptsToU64 addr dq cap ∗ ptsToU64 (addr + 8#64) dq ptr ∗ ptsToU64 (addr + 16#64) dq len
@@ -214,15 +180,7 @@ theorem prostDecodeErrorPushCallSpec_frameX30 (heap : Nat → Nat → SepProp)
   post := fun _ _ =>
     VecU8HeaderOwn vecPtr dq 0#64 bufPtr 0#64 ∗ BytesValOwn sretPtr emptyVtable 1#64 0#64 0#64
 
-theorem bytesFromVecEmptyCallSpec_frameX16 (emptyVtable : BitVec 64) (stackNeed : Nat)
-    (vecPtr bufPtr sretPtr : BitVec 64) (dq : Dfrac) :
-    (bytesFromVecEmptyCallSpec emptyVtable stackNeed vecPtr bufPtr sretPtr dq).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem bytesFromVecEmptyCallSpec_frameX30 (emptyVtable : BitVec 64) (stackNeed : Nat)
-    (vecPtr bufPtr sretPtr : BitVec 64) (dq : Dfrac) :
-    (bytesFromVecEmptyCallSpec emptyVtable stackNeed vecPtr bufPtr sretPtr dq).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bytesFromVecEmptyCallSpec
 
 @[expose] def bytesFromVecEvenCallSpec (evenVtable : BitVec 64) (stackNeed : Nat)
     (vecPtr bufPtr sretPtr len : BitVec 64) (dq : Dfrac) : AbiSpec where
@@ -235,15 +193,7 @@ theorem bytesFromVecEmptyCallSpec_frameX30 (emptyVtable : BitVec 64) (stackNeed 
     VecU8HeaderOwn vecPtr dq len bufPtr len ∗
     BytesValOwn sretPtr evenVtable bufPtr len (bufPtr ||| 1#64)
 
-theorem bytesFromVecEvenCallSpec_frameX16 (evenVtable : BitVec 64) (stackNeed : Nat)
-    (vecPtr bufPtr sretPtr len : BitVec 64) (dq : Dfrac) :
-    (bytesFromVecEvenCallSpec evenVtable stackNeed vecPtr bufPtr sretPtr len dq).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem bytesFromVecEvenCallSpec_frameX30 (evenVtable : BitVec 64) (stackNeed : Nat)
-    (vecPtr bufPtr sretPtr len : BitVec 64) (dq : Dfrac) :
-    (bytesFromVecEvenCallSpec evenVtable stackNeed vecPtr bufPtr sretPtr len dq).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bytesFromVecEvenCallSpec
 
 @[expose] def emptyBytesDropCallSpec (stackNeed : Nat)
     (dataVal slicePtr len : BitVec 64) : AbiSpec where
@@ -251,13 +201,7 @@ theorem bytesFromVecEvenCallSpec_frameX30 (evenVtable : BitVec 64) (stackNeed : 
   pre := fun rb => ⌜rb.x0 = dataVal ∧ rb.x1 = slicePtr ∧ rb.x2 = len⌝
   post := fun _ _ => emp
 
-theorem emptyBytesDropCallSpec_frameX16 (stackNeed : Nat) (dataVal slicePtr len : BitVec 64) :
-    (emptyBytesDropCallSpec stackNeed dataVal slicePtr len).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem emptyBytesDropCallSpec_frameX30 (stackNeed : Nat) (dataVal slicePtr len : BitVec 64) :
-    (emptyBytesDropCallSpec stackNeed dataVal slicePtr len).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames emptyBytesDropCallSpec
 
 @[expose] def promotableEvenDropInlineCallSpec
     (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
@@ -275,19 +219,7 @@ theorem emptyBytesDropCallSpec_frameX30 (stackNeed : Nat) (dataVal slicePtr len 
   post := fun _ _ =>
     heap (physAvail + freePhysRefund (off + len)) slotsAvail
 
-theorem promotableEvenDropInlineCallSpec_frameX16
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (stackNeed : Nat) (dataVal slicePtr : BitVec 64) (off len physAvail slotsAvail : Nat) :
-    (promotableEvenDropInlineCallSpec heap block stackNeed dataVal slicePtr off len
-      physAvail slotsAvail).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem promotableEvenDropInlineCallSpec_frameX30
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (stackNeed : Nat) (dataVal slicePtr : BitVec 64) (off len physAvail slotsAvail : Nat) :
-    (promotableEvenDropInlineCallSpec heap block stackNeed dataVal slicePtr off len
-      physAvail slotsAvail).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames promotableEvenDropInlineCallSpec
 
 structure ProtocolExtWire (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx] (m : MallocngIface onExit pl) : Prop where
@@ -361,23 +293,7 @@ structure ProtocolExtWire (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
   post := fun _ rb' =>
     DecodeVarintSlowPost outerPtr sliceCellPtr dataPtr dqOuter dqData bs errPre errPost rb'
 
-theorem decodeVarintSlowCallSpec_frameX16 (stackNeed : Nat)
-    (outerPtr sliceCellPtr dataPtr : BitVec 64)
-    (dqOuter dqData : Dfrac) (bs : List (BitVec 8))
-    (errPre : SepProp) (errPost : List (BitVec 8) → BitVec 64 → SepProp) :
-    (decodeVarintSlowCallSpec stackNeed outerPtr sliceCellPtr dataPtr dqOuter dqData bs
-      errPre errPost).FrameX16 := by
-  refine ⟨fun _ _ => rfl, fun _ _ _ => ?_⟩
-  cases varintSlow bs <;> rfl
-
-theorem decodeVarintSlowCallSpec_frameX30 (stackNeed : Nat)
-    (outerPtr sliceCellPtr dataPtr : BitVec 64)
-    (dqOuter dqData : Dfrac) (bs : List (BitVec 8))
-    (errPre : SepProp) (errPost : List (BitVec 8) → BitVec 64 → SepProp) :
-    (decodeVarintSlowCallSpec stackNeed outerPtr sliceCellPtr dataPtr dqOuter dqData bs
-      errPre errPost).FrameX30 := by
-  refine ⟨fun _ _ => rfl, fun _ _ _ => ?_⟩
-  cases varintSlow bs <;> rfl
+#derive_abi_frames decodeVarintSlowCallSpec
 
 /-- `40`-byte `spqr::Params<'a>` (`Spqr/Defs.lean:675`, `rfl`-compatible on field words). -/
 @[expose] def SpqrRawParamsOwn (ptr authKeyPtr : BitVec 64) (dqParams dqKey : Dfrac)
@@ -426,26 +342,6 @@ returning `Ok(spqrInitB2A unauth authKey)`. -/
       ptsToU64 sretPtr .full 0#64 ∗
       RustVecU8Own block (sretPtr + 8#64) .full (spqrInitB2A unauth authKey) ∗
       heap physAfter slotsAfter
-
-theorem spqrInitialStateB2ACallSpec_frameX16
-    (spqrInitB2A : Bool → List (BitVec 8) → List (BitVec 8))
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (stackNeed physBudget slotsBudget : Nat)
-    (paramsPtr authKeyPtr sretPtr : BitVec 64) (dqParams dqKey : Dfrac)
-    (unauth : Bool) (authKey : List (BitVec 8)) (physAvail slotsAvail : Nat) :
-    (spqrInitialStateB2ACallSpec spqrInitB2A heap block stackNeed physBudget slotsBudget
-      paramsPtr authKeyPtr sretPtr dqParams dqKey unauth authKey physAvail slotsAvail).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem spqrInitialStateB2ACallSpec_frameX30
-    (spqrInitB2A : Bool → List (BitVec 8) → List (BitVec 8))
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (stackNeed physBudget slotsBudget : Nat)
-    (paramsPtr authKeyPtr sretPtr : BitVec 64) (dqParams dqKey : Dfrac)
-    (unauth : Bool) (authKey : List (BitVec 8)) (physAvail slotsAvail : Nat) :
-    (spqrInitialStateB2ACallSpec spqrInitB2A heap block stackNeed physBudget slotsBudget
-      paramsPtr authKeyPtr sretPtr dqParams dqKey unauth authKey physAvail slotsAvail).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 structure ProtocolExtSpqr (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx] (m : MallocngIface onExit pl)

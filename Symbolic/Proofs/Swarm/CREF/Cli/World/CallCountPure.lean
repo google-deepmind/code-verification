@@ -42,8 +42,7 @@ theorem callStarts_eq_nil_of_no_recv_pt {evs : List MachineEvent}
   obtain ⟨h1, h2⟩ := h e he
   cases hk : eventKind e <;> simp_all
 
-@[simp] theorem callStarts_map_rng (pieces : List HwBytes) :
-    callStarts (pieces.map MachineEvent.rng) = [] :=
+@[simp] theorem callStarts_map_rng (pieces : List HwBytes) : callStarts (pieces.map MachineEvent.rng) = [] :=
   callStarts_eq_nil_of_no_recv_pt fun e he => by
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp he; simp [eventKind]
 
@@ -73,8 +72,7 @@ theorem coinSplit_callStarts_length_eq {τ τhw : List MachineEvent} (h : CoinSp
   | .send _ => .pt c.stdin
   | .recv _ => .recv c.stdin
 
-theorem cliEntryEvents_eq (c : CliCall) :
-    cliEntryEvents c = [cliInputEvent c, .rng c.coins] := by
+theorem cliEntryEvents_eq (c : CliCall) : cliEntryEvents c = [cliInputEvent c, .rng c.coins] := by
   unfold cliEntryEvents cliInputEvent
   cases c.cmd <;> rfl
 

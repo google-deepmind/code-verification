@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 private theorem step_ib_3e8_to_448 {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [SepPersistent ctx]
@@ -141,7 +141,7 @@ private theorem step_ib_3e8_to_448 {onExit : ProcessOutcome → Prop}
     simp [Nat.mod_eq_of_lt (by omega : req + remSlack < 2 ^ 64)]
     dsimp only [remSlack]; omega
   change rb.x0 = p at hx0; change rb.x6 = slotEnd at hx6
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx2, hx4, hx6, hx20, hx23]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx2, hx4, hx6, hx20, hx23]
   sym_steps 7
   have hmff : BitVec.truncate 32 1095216660735#64 = 0xff#32 := rfl
   simp only [tr32_and, tr32_ze64, hmff, and32_ff_ofNat_lt256 (by omega : idx < 256),
@@ -433,7 +433,7 @@ private theorem step_ib_3c4_to_448 {onExit : ProcessOutcome → Prop}
       slotSep g (.userAlloc 0 req off, idx) := by
     dsimp only [slotSep, p, pEnd, slot, slotEnd, remSlack, baseOffUnits, offset16]
     rw [← sepConj_assoc, enframeOuterPrefixSep_merge]
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx1, hx2, hx4, hx6, hx20, hx22, hx23]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx1, hx2, hx4, hx6, hx20, hx22, hx23]
   by_cases hoff0 : off = 0
   · sym_branch hbr0
     · have hp_eq : p = slot := by dsimp only [p]; simp [hoff0]
@@ -550,7 +550,7 @@ private theorem step_ib_3c4_to_448 {onExit : ProcessOutcome → Prop}
 
 theorem mallocImpl_enframe_19c_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx F : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {rb0 rb : MachineRegs} {stackNeed : Nat}
     {g : Pure.GroupDesc} {idx req allocId : Nat}
     {hdr3 : Option (BitVec 8 × BitVec 16)}
@@ -699,17 +699,20 @@ theorem mallocImpl_enframe_19c {onExit : ProcessOutcome → Prop}
         groupSep g ∗ F)
       post := by
   simpa [groupSepAt_gib64] using
-    mallocImpl_enframe_19c_at deps.toAtGib64 hpl hcode hsc_ro hdeps hsp0 hsp_bnd hf hm_al hm_bnd
+    mallocImpl_enframe_19c_at deps.toAtGib64.toCore hpl hcode hsc_ro hdeps hsp0 hsp_bnd hf hm_al hm_bnd
       hga_nz hlast hmp52 hsc_cases hidx_le hidx_len hsl_free hfit0 hrem_lt hva hx20 hx21 hx22 hx23
       hx24 (fun rb' off hcs hr0 hoff hfit' => by
         simpa [groupSepAt_gib64] using hpost rb' off hcs hr0 hoff hfit')
 
-/-- Zero-preserving `sc = 63` specialization of `mallocImpl_enframe_19c_at` (`g.sc = Pure.MMAP_SC`,
-    `g.lastIdx = 0`, `0 < g.mapPages`): keeps the freshly `mmap`-ed slot payload zero-filled
-    (`ptsTo p .full (List.replicate req 0#8)`) instead of weakening it to `ptsToUninit`. -/
-theorem mallocImpl_enframe_19c_zero_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+/-- Zero-preserving single-slot root-`mmap` specialization of `mallocImpl_enframe_19c_at`
+    (`g.sc < 48 ∨ g.sc = Pure.MMAP_SC`, `g.lastIdx = 0`, `0 < g.mapPages`,
+    `g.stride = g.mapPages * 4096 - 16`): covers both individual `mmap` (`sc = 63`) and trimmed
+    single-slot root-`mmap` groups (`sc < 48`), keeping the freshly `mmap`-ed slot payload
+    zero-filled (`ptsTo p .full (List.replicate req 0#8)`) instead of weakening it to
+    `ptsToUninit`. -/
+theorem mallocImpl_enframe_19c_zero_single_mmap_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx F : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {rb0 rb : MachineRegs} {stackNeed : Nat}
     {g : Pure.GroupDesc} {req allocId : Nat}
     {post : BitVec 64 → SepProp}
@@ -723,9 +726,10 @@ theorem mallocImpl_enframe_19c_zero_at {vg : VaGranularity} {onExit : ProcessOut
     (hm_al : g.metaAddr.toNat % 8 = 0)
     (hm_bnd : g.metaAddr.toNat + 40 ≤ USER_VA_LIMIT)
     (hga_nz : g.groupAddr ≠ 0#64)
-    (hsc63 : g.sc = Pure.MMAP_SC)
+    (hsc_or : g.sc < 48 ∨ g.sc = Pure.MMAP_SC)
     (hlast0 : g.lastIdx = 0)
     (hmp_pos : 0 < g.mapPages)
+    (hstr_mp : g.stride = g.mapPages * 4096 - 16)
     (hmp52 : g.mapPages < 2 ^ 52)
     (h0_len : 0 < g.slots.length)
     (hfit0 : req + 4 ≤ g.stride)
@@ -760,12 +764,9 @@ theorem mallocImpl_enframe_19c_zero_at {vg : VaGranularity} {onExit : ProcessOut
       post := by
   have hlast : g.lastIdx < 32 := by omega
   have hsc_cases : g.sc < 48 ∨ (g.sc = Pure.MMAP_SC ∧ g.lastIdx = 0 ∧ 0 < g.mapPages) :=
-    Or.inr ⟨hsc63, hlast0, hmp_pos⟩
+    hsc_or.elim Or.inl (fun hsc63 => Or.inr ⟨hsc63, hlast0, hmp_pos⟩)
   have hsl0 : g.slotAddr 0 = g.groupAddr + 16#64 := by
     unfold Pure.GroupDesc.slotAddr; simp
-  have hg_str : g.stride = g.mapPages * 4096 - 16 := by
-    unfold Pure.GroupDesc.stride Pure.groupStride
-    rw [hsc63]; simp [Pure.MMAP_SC]
   have hstr_sub4 : g.stride - 4 = g.mapPages * 4096 - 20 := by omega
   have huv : USER_VA_LIMIT < 2 ^ 64 := by decide
   have hm1 : (g.lastIdx + 1) * g.stride = g.stride := by rw [hlast0]; simp
@@ -851,6 +852,65 @@ theorem mallocImpl_enframe_19c_zero_at {vg : VaGranularity} {onExit : ProcessOut
   refine Entails.trans ?_ (hpost rb' off hcs hr0 hoff255 hfit')
   rw [hsl_id, ← hg_set]; sep_frame
 
+/-- Zero-preserving `sc = 63` specialization of `mallocImpl_enframe_19c_at` (`g.sc = Pure.MMAP_SC`,
+    `g.lastIdx = 0`, `0 < g.mapPages`): keeps the freshly `mmap`-ed slot payload zero-filled
+    (`ptsTo p .full (List.replicate req 0#8)`) instead of weakening it to `ptsToUninit`. -/
+theorem mallocImpl_enframe_19c_zero_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx F : SepProp} [SepPersistent ctx]
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    {rb0 rb : MachineRegs} {stackNeed : Nat}
+    {g : Pure.GroupDesc} {req allocId : Nat}
+    {post : BitVec 64 → SepProp}
+    (hpl : MallocngPlacement pl)
+    (hcode : ctx ⊢ CodeAtomLoaded mallocng_malloc_libc_malloc_implAtom pl)
+    (hsc_ro : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl)
+    (hdeps : ctx ⊢ deps.Ctx)
+    (hsp0 : rb0.sp.toNat % 16 = 0)
+    (hsp_bnd : 80 ≤ stackNeed ∧ stackNeed ≤ rb0.sp.toNat)
+    (hf : MallocImplFrame rb0 rb)
+    (hm_al : g.metaAddr.toNat % 8 = 0)
+    (hm_bnd : g.metaAddr.toNat + 40 ≤ USER_VA_LIMIT)
+    (hga_nz : g.groupAddr ≠ 0#64)
+    (hsc63 : g.sc = Pure.MMAP_SC)
+    (hlast0 : g.lastIdx = 0)
+    (hmp_pos : 0 < g.mapPages)
+    (hmp52 : g.mapPages < 2 ^ 52)
+    (h0_len : 0 < g.slots.length)
+    (hfit0 : req + 4 ≤ g.stride)
+    (hrem_lt : (g.stride - 4) - req < 2 ^ 31)
+    (hva : g.groupAddr.toNat + 12 + (g.lastIdx + 1) * g.stride ≤ USER_VA_LIMIT)
+    (hx20 : rb.x20 = BitVec.ofNat 64 req)
+    (hx21 : rb.x21 = BitVec.ofNat 64 0)
+    (hx22 : rb.x22 = g.metaAddr)
+    (hx23 : rb.x23 = BitVec.ofNat 64 0)
+    (hx24 : rb.x24 = Arm64.Obj.pageOf (pl.symAddr "__malloc_lock"))
+    (hpost : ∀ (rb' : MachineRegs) (off : Nat),
+      let p := g.slotAddr 0 + BitVec.ofNat 64 (16 * off)
+      let g' := { g with slots := g.slots.set 0 (.userAlloc allocId req off) }
+      CalleeSavedPreserved rb0 rb' →
+      rb'.x0 = p →
+      off ≤ 255 →
+      16 * off + req + 4 ≤ g.stride →
+      (ctx ∗ regsOwn rb' ∗
+        StackBelow rb0.sp stackNeed ∗
+        ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
+        groupSepAt vg g' ∗
+        ptsTo p .full (List.replicate req 0#8) ∗ F) ⊢ |==> post rb0.x30) :
+    Reaches onExit (pl.atomAddr mallocng_malloc_libc_malloc_implAtom.id + 0x19c#64)
+      (ctx ∗ regsOwn rb ∗
+        mallocImplStackSep rb0 (rb0.sp - 0x50#64) stackNeed ∗
+        ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
+        ptsToU64 (g.metaAddr + 16#64) .full g.groupAddr ∗
+        ptsToU64 (g.metaAddr + 32#64) .full (Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages) ∗
+        ptsTo (g.groupAddr + 12#64) .full ([0#8, 0#8] ++ leBytes16 0#16) ∗
+        ptsTo (g.groupAddr + 16#64) .full (List.replicate (g.mapPages * 4096 - 20) 0#8) ∗
+        groupSepEnframeRestAt vg g 0 ∗ F)
+      post :=
+  mallocImpl_enframe_19c_zero_single_mmap_at deps hpl hcode hsc_ro hdeps hsp0 hsp_bnd hf
+    hm_al hm_bnd hga_nz (Or.inr hsc63) hlast0 hmp_pos
+    (by unfold Pure.GroupDesc.stride Pure.groupStride; rw [hsc63]; simp [Pure.MMAP_SC])
+    hmp52 h0_len hfit0 hrem_lt hva hx20 hx21 hx22 hx23 hx24 hpost
+
 /-- `.gib64` specialization of `mallocImpl_enframe_19c_zero_at`. -/
 theorem mallocImpl_enframe_19c_zero {onExit : ProcessOutcome → Prop}
     {ctx F : SepProp} [SepPersistent ctx]
@@ -904,7 +964,7 @@ theorem mallocImpl_enframe_19c_zero {onExit : ProcessOutcome → Prop}
         groupSepEnframeRest g 0 ∗ F)
       post := by
   simpa [groupSepAt_gib64, groupSepEnframeRestAt_gib64] using
-    mallocImpl_enframe_19c_zero_at deps.toAtGib64 hpl hcode hsc_ro hdeps hsp0 hsp_bnd hf hm_al
+    mallocImpl_enframe_19c_zero_at deps.toAtGib64.toCore hpl hcode hsc_ro hdeps hsp0 hsp_bnd hf hm_al
       hm_bnd hga_nz hsc63 hlast0 hmp_pos hmp52 h0_len hfit0 hrem_lt hva hx20 hx21 hx22 hx23 hx24
       (fun rb' off hcs hr0 hoff hfit' => by
         simpa [groupSepAt_gib64] using hpost rb' off hcs hr0 hoff hfit')

@@ -62,31 +62,24 @@ private theorem extractLsb'_zero_bytesToKey32_cons (b : BitVec 8) (acc : BitVec 
   have h256 : i < 256 := by omega
   simp [hi, h256]
 
-private theorem extractLsb'_succ_bytesToKey32_cons (b : BitVec 8) (acc : BitVec 256) (j : Nat)
-    (hj : j + 1 < 32) :
-    ((acc <<< 8) ||| b.zeroExtend 256).extractLsb' (8 * (j + 1)) 8 =
-      acc.extractLsb' (8 * j) 8 :=
+private theorem extractLsb'_succ_bytesToKey32_cons (b : BitVec 8) (acc : BitVec 256) (j : Nat) (hj : j + 1 < 32) :
+    ((acc <<< 8) ||| b.zeroExtend 256).extractLsb' (8 * (j + 1)) 8 = acc.extractLsb' (8 * j) 8 :=
   _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.extractLsb'_succ_bytesToKey32_cons b acc j hj
 
-private theorem extractLsb'_bytesToKey32 (bs : List (BitVec 8)) (j : Nat)
-    (hj : j < bs.length) (h32 : j < 32) :
+private theorem extractLsb'_bytesToKey32 (bs : List (BitVec 8)) (j : Nat) (hj : j < bs.length) (h32 : j < 32) :
     (HKDF.bytesToKey32 bs).extractLsb' (8 * j) 8 = bs[j] := by
   induction bs generalizing j with
   | nil => simp at hj
   | cons b rest ih =>
     cases j with
     | zero =>
-      simpa [HKDF.bytesToKey32] using
-        extractLsb'_zero_bytesToKey32_cons b (HKDF.bytesToKey32 rest)
+      simpa [HKDF.bytesToKey32] using extractLsb'_zero_bytesToKey32_cons b (HKDF.bytesToKey32 rest)
     | succ j =>
-      have hcons : HKDF.bytesToKey32 (b :: rest) =
-          (HKDF.bytesToKey32 rest <<< 8) ||| b.zeroExtend 256 := rfl
-      rw [hcons, extractLsb'_succ_bytesToKey32_cons b (HKDF.bytesToKey32 rest) j h32,
-        List.getElem_cons_succ]
+      have hcons : HKDF.bytesToKey32 (b :: rest) = (HKDF.bytesToKey32 rest <<< 8) ||| b.zeroExtend 256 := rfl
+      rw [hcons, extractLsb'_succ_bytesToKey32_cons b (HKDF.bytesToKey32 rest) j h32, List.getElem_cons_succ]
       exact ih j (by simpa using hj) (by omega)
 
-theorem bytesToKey32_keyToBytes32 (k : BitVec 256) :
-    HKDF.bytesToKey32 (HMAC.keyToBytes32 k) = k := by
+theorem bytesToKey32_keyToBytes32 (k : BitVec 256) : HKDF.bytesToKey32 (HMAC.keyToBytes32 k) = k := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   have hj : i / 8 < 32 := by omega
@@ -98,20 +91,16 @@ theorem bytesToKey32_keyToBytes32 (k : BitVec 256) :
     Bool.true_and, Nat.div_add_mod] at hbyte
   exact hbyte
 
-theorem coinsOf_keyToBytes32 (rc : BitVec 256) :
-    pureCoinsOf (HMAC.keyToBytes32 rc) = rc := by
+theorem coinsOf_keyToBytes32 (rc : BitVec 256) : pureCoinsOf (HMAC.keyToBytes32 rc) = rc := by
   unfold pureCoinsOf
   have hlen1 : 32 ≤ (HMAC.keyToBytes32 rc).length := by simp [HMAC.keyToBytes32]
   have hlen2 : (HMAC.keyToBytes32 rc).length ≤ 32 := by simp [HMAC.keyToBytes32]
-  rw [List.take_append_of_le_length hlen1, List.take_of_length_le hlen2,
-    bytesToKey32_keyToBytes32]
+  rw [List.take_append_of_le_length hlen1, List.take_of_length_le hlen2, bytesToKey32_keyToBytes32]
 
 /-- Address-parametric `pureSerializeRole` over arbitrary protocol addresses `(aA, aB)`. -/
-@[expose] def pureSerializeRoleFor (aA aB : Address) (sender recipient : Role) :
-    Option (List (BitVec 8)) :=
+@[expose] def pureSerializeRoleFor (aA aB : Address) (sender recipient : Role) : Option (List (BitVec 8)) :=
   serializedAddressesFor CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse
-    (addrOfParty aA aB (pureRoleParty sender))
-    (addrOfParty aA aB (pureRoleParty recipient))
+    (addrOfParty aA aB (pureRoleParty sender)) (addrOfParty aA aB (pureRoleParty recipient))
 
 theorem pureSerializeRoleFor_partyAddress (sender recipient : Role) :
     pureSerializeRoleFor (partyAddress .A) (partyAddress .B) sender recipient =
@@ -132,8 +121,7 @@ theorem serializeAddrVal_role_expectedAddrs_pqFor_eq_some (W : PEParams) {aA aB 
   · exact serializedAddressesFor_eq_serializeAddresses hpair.1 hpair.2.1
 
 theorem serializeAddrVal_role_expectedAddrs_pq (W : PEParams) (P : Party) :
-    pureSerializeRole (Role.ofParty P).peer (Role.ofParty P) =
-      (pqxdhSessionParams W).expectedAddrs P := by
+    pureSerializeRole (Role.ofParty P).peer (Role.ofParty P) = (pqxdhSessionParams W).expectedAddrs P := by
   rw [← pureSerializeRoleFor_partyAddress]
   exact serializeAddrVal_role_expectedAddrs_pqFor W (partyAddress .A) (partyAddress .B) P
 
@@ -256,8 +244,7 @@ private theorem mergeBytes_len_le {wt : WireType} {bs v rest : List (BitVec 8)}
         exact ⟨by simp; omega, by simp; omega⟩
 
 private theorem mergeUint32_rest_le {wt : WireType} {bs : List (BitVec 8)}
-    {v : BitVec 32} {rest : List (BitVec 8)}
-    (h : mergeUint32 wt bs = some (v, rest)) : rest.length ≤ bs.length := by
+    {v : BitVec 32} {rest : List (BitVec 8)} (h : mergeUint32 wt bs = some (v, rest)) : rest.length ≤ bs.length := by
   unfold mergeUint32 at h
   split at h
   · cases h
@@ -306,15 +293,13 @@ private theorem mergeField_ct_le {m m' : ProtoSignalMessage} {tag : Nat} {wt : W
     · rw [hm] at h; injection h with h'; injection h' with hm' hr'; subst hm' hr'
       exact ⟨(mergeBytes_len_le hm).2, fun ct hct => Or.inl hct⟩
   | n + 7 =>
-    change (skipField (2 * bs.length + 2) recursionLimit (n + 7) wt bs).map (fun r => (m, r)) =
-      some (m', rest) at h
+    change (skipField (2 * bs.length + 2) recursionLimit (n + 7) wt bs).map (fun r => (m, r)) = some (m', rest) at h
     rcases hs : skipField (2 * bs.length + 2) recursionLimit (n + 7) wt bs with _ | r0
     · simp [hs] at h
     · rw [hs] at h; injection h with h'; injection h' with hm' hr'; subst hm' hr'
       exact ⟨(skipField_and_Group_rest_le _).1 _ _ _ _ _ hs, fun ct hct => Or.inl hct⟩
   | 0 =>
-    change (skipField (2 * bs.length + 2) recursionLimit 0 wt bs).map (fun r => (m, r)) =
-      some (m', rest) at h
+    change (skipField (2 * bs.length + 2) recursionLimit 0 wt bs).map (fun r => (m, r)) = some (m', rest) at h
     rcases hs : skipField (2 * bs.length + 2) recursionLimit 0 wt bs with _ | r0
     · simp [hs] at h
     · rw [hs] at h; injection h with h'; injection h' with hm' hr'; subst hm' hr'

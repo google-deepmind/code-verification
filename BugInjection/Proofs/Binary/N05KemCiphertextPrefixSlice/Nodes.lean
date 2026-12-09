@@ -13,6 +13,8 @@ meta import LibsignalBinary.Proofs.Common.RflKernel
 public import BugInjection.Framework.KeygenShape
 public import BugInjection.Mutants.Natural.Bug05.Witness
 public import BugInjection.Proofs.Binary.N05KemCiphertextPrefixSlice.Files
+import BugInjection.Proofs.Binary.NodesCommon
+import BugInjection.Proofs.Binary.NodesClean38Common
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SetupBridge
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ForwardProj
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SendRecvNoCol
@@ -93,6 +95,10 @@ open Symbolic.BugInjection.NaturalMutants.Witnesses.N05KemCiphertextPrefixSliceC
   (keygenSetup setup trace traceKg)
 open Symbolic.BugInjection.Disproofs.Impl.N05KemCiphertextPrefixSlice.Files
   (n05KgFilesA n05KgFilesB)
+open BugInjection.Proofs.Binary.NodesCommon (pqxdhSerNameBytes_eq)
+open BugInjection.Proofs.Binary.NodesClean38Common
+  (extraLeavesDisjointBool_dup_left gamma_clean38_encMsg_fields noBareRand16_clean38_core
+   not_memoCollisionOnKeygen_clean38_swap16)
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKeccak (forceListBV8_eq)
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKyberLits
   (compKyberCt0 compKyberCt0_length)
@@ -524,17 +530,12 @@ private theorem n05_nocol_lit :
       (coreSingleCands38Lit ++ tailDagCands38Lit) (anchorSfxs38Of ck0Lit) = true := by
   rfl_kernel
 
-private theorem pqxdhSerNameBytes_eq_n05 :
-    pqxdhSerNameBytes = [utf8HwBytes "alice", utf8HwBytes "bob"] := by
-  unfold pqxdhSerNameBytes
-  rw [ofByteArray_toUTF8_eq "alice", ofByteArray_toUTF8_eq "bob"]
-
 set_option maxRecDepth 400000 in
 private theorem n05_extra_lit :
     extraLeavesDisjointBool ((coreSingleCands38Lit ++ tailDagCands38Lit) ++ n05ExtraCandsLit)
       (anchorSfxs38Of ck0Lit) (extraSetupLeavesKg keygenSetup) = true := by
   unfold extraLeavesDisjointBool
-  rw [pqxdhSerNameBytes_eq_n05]
+  rw [pqxdhSerNameBytes_eq]
   rfl_kernel
 
 /-! ## 3. Generic Structural & `InDag` Helpers -/
@@ -550,28 +551,6 @@ private theorem list_eq_three_splits_n05 {α : Type} {a b c x : α} {xs ys : Lis
   · simp at h; obtain ⟨rfl, rfl, rfl, rfl⟩ := h; exact Or.inr (Or.inr ⟨rfl, rfl, rfl⟩)
   · simp at h
 
-private theorem extraLeavesDisjointBool_dup_left_n05 {cs extraCs : List CandEntry}
-    {anchorSfxs : List HwBytes} {extraLeaves : List (Nat × Nat × HwBytes)}
-    (h : extraLeavesDisjointBool (cs ++ extraCs) anchorSfxs extraLeaves = true) :
-    extraLeavesDisjointBool (cs ++ (cs ++ extraCs)) anchorSfxs extraLeaves = true := by
-  unfold extraLeavesDisjointBool at h ⊢
-  simp only [Bool.and_eq_true] at h ⊢
-  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
-  refine ⟨⟨⟨⟨?_, h2⟩, h3⟩, h4⟩, ?_⟩
-  · rw [List.all_eq_true] at h1 ⊢
-    intro e he
-    have h1e := List.all_eq_true.mp (h1 e he)
-    rw [List.all_eq_true]
-    intro c hc
-    rcases List.mem_append.mp hc with hc1 | hc2
-    · exact h1e c (List.mem_append_left _ hc1)
-    · exact h1e c hc2
-  · rw [List.all_eq_true] at h5 ⊢
-    intro c hc
-    rcases List.mem_append.mp hc with hc1 | hc2
-    · exact h5 c (List.mem_append_left _ hc1)
-    · exact h5 c hc2
-
 private theorem n05_nocol :
     noCandCollisionHsBool (allDagCands38 ++ n05ExtraCandsLit) allDagCands38 anchorSfxs38 = true := by
   rw [allDagCands38_eq, anchorSfxs38_eq]
@@ -581,7 +560,7 @@ private theorem n05_extra :
     extraLeavesDisjointBool (allDagCands38 ++ (allDagCands38 ++ n05ExtraCandsLit))
       anchorSfxs38 (extraSetupLeavesKg keygenSetup) = true := by
   rw [allDagCands38_eq, anchorSfxs38_eq]
-  exact extraLeavesDisjointBool_dup_left_n05 n05_extra_lit
+  exact extraLeavesDisjointBool_dup_left n05_extra_lit
 
 private theorem mem_of_idx_n05 : ∀ {α : Type} {xs : List α} (i : Nat) {x : α},
     xs[i]? = some x → x ∈ xs
@@ -828,208 +807,6 @@ private theorem errToOption_kemDecap_ctN05 (tr₁ : ExecTrace) :
   rw [ctN05_view_encap_none]
   rfl
 
-private theorem noBareRand16_clean38_n05 {interp : ExternInterpretation} {ks : KeygenSetup}
-    {g : Ghost}
-    (hA : ks.alice = "alice") (hB : ks.bob = "bob") (hnA : ks.nA = 0) (hnB : ks.nB = 0) :
-    let tr₁ := setupTraceN ks
-    let tr₂ := step0Clean38.next tr₁
-    let o := canonicalOut tr₁
-    let stA := canonicalStA tr₁
-    let pq := tr₂.length + 2
-    NoBareRand16 interp ks g o.ek ∧
-    NoBareRand16 interp ks g o.ct ∧
-    NoBareRand16 interp ks g o.keys.ck ∧
-    NoBareRand16 interp ks g o.keys.pqr ∧
-    NoBareRand16 interp ks g stA.myIk ∧
-    NoBareRand16 interp ks g stA.peerIk ∧
-    NoBareRand16 interp ks g stA.rk ∧
-    NoBareRand16 interp ks g stA.dhs ∧
-    NoBareRand16 interp ks g stA.cks ∧
-    NoBareRand16 interp ks g stA.sid ∧
-    NoBareRand16 interp ks g stA.spqr ∧
-    NoBareRand16 interp ks g (encSt tr₂ stA 64).cks ∧
-    NoBareRand16 interp ks g (encSt tr₂ stA 64).spqr ∧
-    NoBareRand16 interp ks g (encWire tr₂ stA 64 pq) ∧
-    NoBareRand16 interp ks g (encOut tr₂ stA 64 pq) ∧
-    NoBareRand16 interp ks g (randTerm tr₂.length 32) := by
-  intro tr₁ tr₂ o stA pq
-  have hlen1 : tr₁.length = 34 := setupTraceN_length_34 hA hB hnA hnB
-  have hlen2 : tr₂.length = 43 := (step1Clean38_ok_and_next hA hB hnA hnB).1
-  have nr0 : NoBareRand16 interp ks g (randTerm 0 32) := .rand 0 32 (by omega)
-  have nr5 : NoBareRand16 interp ks g (randTerm 5 32) := .rand 5 32 (by omega)
-  have nr10 : NoBareRand16 interp ks g (randTerm 10 32) := .rand 10 32 (by omega)
-  have nrEk : NoBareRand16 interp ks g (randTerm tr₁.length 32) := .rand _ 32 (by omega)
-  have nrE0 : NoBareRand16 interp ks g (randTerm (tr₁.length + 1) 32) := .rand _ 32 (by omega)
-  have nrDhs : NoBareRand16 interp ks g (randTerm (tr₁.length + 2) 32) := .rand _ 32 (by omega)
-  have nrPt : NoBareRand16 interp ks g (randTerm tr₂.length 32) := .rand _ 32 (by omega)
-  have nrC : NoBareRand16 interp ks g (randTerm (tr₂.length + 1) 64) := .rand _ 64 (by omega)
-  have nEk : NoBareRand16 interp ks g o.ek := .dhPk nrEk
-  have nCt : NoBareRand16 interp ks g o.ct := .kemEncap .kemPk_rand16 nrE0
-  have nSs : NoBareRand16 interp ks g
-      (DY.PQKem.kemEncap (DY.PQKem.kemPk (randTerm 16 64)) (randTerm (tr₁.length + 1) 32)).2 :=
-    .kemSS .kemPk_rand16 nrE0
-  have nIkm := noBareRand16_pqxdhIkm (d4 := none) (noBareRand16_agree_dhPk nr10 nr0)
-    (noBareRand16_agree_dhPk nr5 nrEk) (noBareRand16_agree_dhPk nr10 nrEk)
-    (fun _ h => nomatch h) nSs
-  have nRk0 : NoBareRand16 interp ks g o.keys.rk := (noBareRand16_pqxdhKdf nIkm).1
-  have nCk0 : NoBareRand16 interp ks g o.keys.ck := (noBareRand16_pqxdhKdf nIkm).2.1
-  have nPqr0 : NoBareRand16 interp ks g o.keys.pqr := (noBareRand16_pqxdhKdf nIkm).2.2
-  have nMyIk : NoBareRand16 interp ks g stA.myIk := noBareRand16_serializedIk (.dhPk nr0)
-  have nPeerIk : NoBareRand16 interp ks g stA.peerIk := noBareRand16_serializedIk (.dhPk nr5)
-  have nDh4 := noBareRand16_agree_dhPk nr10 nrDhs
-  have nStARk : NoBareRand16 interp ks g stA.rk := (noBareRand16_kdfRk nRk0 nDh4).1
-  have nCks0 : NoBareRand16 interp ks g stA.cks := (noBareRand16_kdfRk nRk0 nDh4).2
-  have nSid : NoBareRand16 interp ks g stA.sid := .concat (.dhPk nrDhs) nRk0
-  have nSpqr0 : NoBareRand16 interp ks g stA.spqr := .spqrInit nPqr0 (.lit _)
-  have nCks1 : NoBareRand16 interp ks g (encSt tr₂ stA 64).cks := (noBareRand16_kdfCk nCks0).1
-  have nSpqr1 : NoBareRand16 interp ks g (encSt tr₂ stA 64).spqr := .spqrSendState nSpqr0 nrC
-  have nEncSalt : NoBareRand16 interp ks g (encSalt tr₂ stA 64 pq) := by
-    rw [encSalt_self]
-    change NoBareRand16 interp ks g (DY.Spqr.spqrSend (DY.Spqr.spqrInit o.keys.pqr _) _).2.1
-    rw [spqrSend_spqrInit_key]
-    exact .spqrChainKey nPqr0 (.lit _) (.lit _)
-  have nSeed0 : NoBareRand16 interp ks g (kdfCk stA.cks).2 := (noBareRand16_kdfCk nCks0).2
-  have nAkCk := (noBareRand16_trMsgKeys nEncSalt nSeed0).1
-  have nAkMk := (noBareRand16_trMsgKeys nEncSalt nSeed0).2.1
-  have nAkIv := (noBareRand16_trMsgKeys nEncSalt nSeed0).2.2
-  have nWire : NoBareRand16 interp ks g (encWire tr₂ stA 64 pq) :=
-    .trWire _ _ _ _ (.dhPk nrDhs) (.sym nAkCk nAkIv nrPt) (.spqrSendMsg nSpqr0 nrC)
-  have nMac : NoBareRand16 interp ks g (encMac tr₂ stA 64 pq) :=
-    noBareRand16_computeMac nAkMk nMyIk nPeerIk nWire
-  have nOut : NoBareRand16 interp ks g (encOut tr₂ stA 64 pq) := .concat nWire nMac
-  exact ⟨nEk, nCt, nCk0, nPqr0, nMyIk, nPeerIk, nStARk, nrDhs, nCks0, nSid, nSpqr0,
-    nCks1, nSpqr1, nWire, nOut, nrPt⟩
-
-private theorem noBareRand16_concatPrefixes_n05 {interp : ExternInterpretation} {ks : KeygenSetup}
-    {g : Ghost} :
-    ∀ {ps : List DY.Bytes} {tail : DY.Bytes},
-      (∀ p ∈ ps, NoBareRand16 interp ks g p) → NoBareRand16 interp ks g tail →
-      NoBareRand16 interp ks g (_root_.Comparse.concatPrefixes ps tail)
-  | [], _, _, ht => by rw [concatPrefixes_nil]; exact ht
-  | p :: ps, tail, hps, ht => by
-    rw [concatPrefixes_cons]
-    exact .concat (hps p List.mem_cons_self)
-      (noBareRand16_concatPrefixes_n05 (fun q hq => hps q (List.mem_cons_of_mem _ hq)) ht)
-
-private theorem noBareRand16_trStateProxyRoots_n05 {interp : ExternInterpretation}
-    {ks : KeygenSetup} {g : Ghost}
-    (hA : ks.alice = "alice") (hB : ks.bob = "bob") (hnA : ks.nA = 0) (hnB : ks.nB = 0) :
-    let tr₁ := setupTraceN ks
-    let tr₂ := step0Clean38.next tr₁
-    let sts : List (DY.PersistentLocalState.LocalState TRState) :=
-      [⟨"alice", canonicalStA tr₁⟩, ⟨"alice", encSt tr₂ (canonicalStA tr₁) 64⟩]
-    (∀ ls ∈ sts, ∀ p ∈ trStateProxyRoots ls, NoBareRand16 interp ks g p) ∧
-    (∀ ls ∈ sts,
-      NoBareRand16 interp ks g (stateAnchorPair ls).1 ∧
-      NoBareRand16 interp ks g (stateAnchorPair ls).2) := by
-  intro tr₁ tr₂ sts
-  obtain ⟨_, _, nCk0, _, nMyIk, nPeerIk, nStARk, nDhs, nCks0, nSid, nSpqr0, nCks1, nSpqr1, _, _, _⟩ :=
-    noBareRand16_clean38_n05 (interp := interp) (ks := ks) (g := g) hA hB hnA hnB
-  have hbool : ∀ b, ∀ p ∈ (_root_.Comparse.NonExtensibleMessageFormat.bool (Bytes := DY.Bytes)).serialize b,
-      NoBareRand16 interp ks g p := by
-    intro b p hp
-    obtain ⟨ba, _, hser⟩ := bool_serialize_singleton b
-    rw [hser, List.mem_singleton] at hp; subst hp; exact .lit ba
-  have hnat : ∀ n, ∀ p ∈ (_root_.Comparse.NonExtensibleMessageFormat.slowNat (Bytes := DY.Bytes)).serialize n,
-      NoBareRand16 interp ks g p := by
-    intro n
-    induction n with
-    | zero => intro p hp; rw [slowNat_serialize_zero] at hp; exact hbool false p hp
-    | succ n ih =>
-      intro p hp; rw [slowNat_serialize_succ] at hp
-      rcases List.mem_append.mp hp with hb | hn
-      · exact hbool true p hb
-      · exact ih p hn
-  have hu32 : ∀ u : UInt32,
-      ∀ p ∈ (_root_.Comparse.NonExtensibleMessageFormat.uint32 (Bytes := DY.Bytes)).serialize u,
-      NoBareRand16 interp ks g p := by
-    intro u p hp
-    obtain ⟨ba, _, hser⟩ := uint32_serialize_singleton u
-    rw [hser, List.mem_singleton] at hp; subst hp; exact .lit ba
-  have nEmpty : NoBareRand16 interp ks g (_root_.Comparse.BytesLike.empty (Bytes := DY.Bytes)) :=
-    .lit ByteArray.empty
-  have nPk10 : NoBareRand16 interp ks g (DY.DiffieHellman.dhPk (randTerm 10 32)) :=
-    .dhPk (.rand 10 32 (by omega))
-  have nTail : NoBareRand16 interp ks g (recvTailTerm (recvChain1 tr₁)) := by
-    unfold recvTailTerm
-    refine noBareRand16_concatPrefixes_n05 ?_ nEmpty
-    intro p hp
-    rcases List.mem_append.mp hp with h1 | h2
-    · exact hu32 _ p h1
-    · exact hnat _ p h2
-  have nStr : ∀ s : String,
-      ∀ p ∈ (_root_.Comparse.NonExtensibleMessageFormat.slowString (Bytes := DY.Bytes)).serialize s,
-      NoBareRand16 interp ks g p := by
-    intro s p hp
-    rw [slowString_serialize_eq] at hp
-    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with hn | rfl
-    · exact hnat _ p hn
-    · exact .lit _
-  constructor
-  · intro ls hls p hp
-    rcases List.mem_cons.mp hls with rfl | hls'
-    · unfold trStateProxyRoots at hp
-      dsimp only [stateAnchorPair, canonicalStA, iniAliceStartState, List.getLast?] at hp
-      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.flatMap_cons,
-        List.flatMap_nil, List.append_nil, or_assoc] at hp
-      rcases hp with h | h | h | h | rfl | rfl | rfl | rfl | rfl | h | h | rfl | h |
-        rfl | rfl | rfl | rfl | rfl | rfl | h | h
-      · exact hbool true _ h
-      · exact hbool false _ h
-      · exact nStr _ _ h
-      · exact nStr _ _ h
-      · exact nMyIk
-      · exact nPeerIk
-      · exact nStARk
-      · exact nDhs
-      · exact nCks0
-      · exact hu32 _ _ h
-      · exact hu32 _ _ h
-      · exact nSid
-      · exact hnat _ _ h
-      · exact nSpqr0
-      · exact nEmpty
-      · exact nCk0
-      · exact nTail
-      · exact nPk10
-      · exact nCk0
-      · exact hu32 _ _ h
-      · exact hnat _ _ h
-    · rcases List.mem_cons.mp hls' with rfl | hnil; swap; · cases hnil
-      unfold trStateProxyRoots at hp
-      dsimp only [stateAnchorPair, encSt, canonicalStA, iniAliceStartState, List.getLast?] at hp
-      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.flatMap_cons,
-        List.flatMap_nil, List.append_nil, or_assoc] at hp
-      rcases hp with h | h | h | h | rfl | rfl | rfl | rfl | rfl | h | h | rfl | h |
-        rfl | rfl | rfl | rfl | rfl | rfl | h | h
-      · exact hbool true _ h
-      · exact hbool false _ h
-      · exact nStr _ _ h
-      · exact nStr _ _ h
-      · exact nMyIk
-      · exact nPeerIk
-      · exact nStARk
-      · exact nDhs
-      · exact nCks1
-      · exact hu32 _ _ h
-      · exact hu32 _ _ h
-      · exact nSid
-      · exact hnat _ _ h
-      · exact nSpqr1
-      · exact nEmpty
-      · exact nCk0
-      · exact nTail
-      · exact nPk10
-      · exact nCk0
-      · exact hu32 _ _ h
-      · exact hnat _ _ h
-  · intro ls hls
-    rcases List.mem_cons.mp hls with rfl | hls'
-    · exact ⟨nCk0, nTail⟩
-    · rcases List.mem_cons.mp hls' with rfl | hnil; swap; · cases hnil
-      exact ⟨nCk0, nTail⟩
-
 /-! ## 5. Main `SpecHalf` Disproof (`spec_half_keygen`) -/
 
 /-- `N05KemCiphertextPrefixSliceCli.traceKg` admits no valid symbolic explanation or collision
@@ -1133,34 +910,20 @@ theorem spec_half_keygen (elf : ElfImage) :
         simp [extraSetupLeavesKg, hnB]
       have hSpqrSwap := realSpqrSemantics_swap16Sem interp keygenSetup
       have hCoreSwap := inDag_core38 (newPts := []) hc hreal hSpqrSwap hPinsSwap
-      obtain ⟨hNB_ek, hNB_ct, _, hNB_pqr0, hNB_myIk, hNB_peerIk, _, hNB_dhs, _, _, _, _, _,
-        hNB_wire, hNB_out, hNB_pt⟩ :=
-        noBareRand16_clean38_n05 (interp := interp) (ks := keygenSetup) (g := g) hA hB hnA hnB
-      obtain ⟨hnb_roots, hnb_anc⟩ :=
-        noBareRand16_trStateProxyRoots_n05 (interp := interp) (ks := keygenSetup) (g := g)
-          hA hB hnA hnB
+      obtain ⟨hNB_ek, hNB_ct, _, _, hNB_pqr0, hNB_myIk, hNB_peerIk, _, hNB_dhs, _, _, _, _, _,
+        hNB_wire, hNB_mac, hNB_out, hNB_pt⟩ :=
+        noBareRand16_clean38_core (interp := interp) (ks := keygenSetup) (g := g) hA hB hnA hnB
       let x₀ : PreKeyRepKg := ⟨o.ek, ctN05Term tr₁, encOut tr₂ stA 64 45⟩
       have hNB_ctN05 : NoBareRand16 interp keygenSetup g (ctN05Term tr₁) :=
         .concat hNB_ct (noBareRand16_litOf [0x42#8])
-      have hγ_ek : gamma interp S g o.ek = pkEkVal38 := by
-        rw [gamma_swap16_eq h16 hNB_ek, (gamma_o_ek_ct_real hreal hPinsSwap).1, pkEkVal38_eq]
-      have hγ_ct0 : gamma interp S g o.ct = compKyberCt0 := by
-        rw [gamma_swap16_eq h16 hNB_ct]; exact (gamma_o_ek_ct_real hreal hPinsSwap).2
+      obtain ⟨hγ_ek, hγ_ct0, _, _, hγ_out, hpubA, _, _, _⟩ :=
+        gamma_clean38_encMsg_fields hc hreal hcompat' hw hPinsSwap
       have hγ_ctN05 : gamma interp S g (ctN05Term tr₁) = compKyberCt0 ++ [0x42#8] := by
         dsimp only [ctN05Term]
         rw [Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.gamma_concat, hγ_ct0,
             Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.gamma_litOf_eq]
       have dEncOut38 :=
         hCoreSwap.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-      have hγ_out : gamma interp S g (encOut tr₂ stA 64 45) = encOutVal38 := by
-        rw [h45, gamma_swap16_eq h16 hNB_out, dEncOut38.1, encOutVal38_eq]
-      have hpubA : pubBytes interp (keygenIkSec keygenSetup.coinsA) = pk0Val38 := by
-        have hikA : keygenIkSec keygenSetup.coinsA = hbAliceId :=
-          hcompat'.2.2.2.2.2.2.2.2.1.trans hw.haliceId
-        rw [hikA]
-        unfold pubBytes
-        rw [interp_x25519Pub_real hreal hbAliceId_len32]
-        exact pk0Val38_eq.symm
       have hx₀_mem : x₀ ∈ preKeyRepresentationsOnKeygen interp keygenSetup S g
           (runTraceN keygenSetup ssClean38) (tag :: body) := by
         obtain ⟨hk_ek, hk_ct, hk_encOut⟩ := attackerKnows_clean38 hA hB hnA hnB
@@ -1196,116 +959,16 @@ theorem spec_half_keygen (elf : ElfImage) :
           have hle : c.shapeTag ≤ 42 :=
             of_decide_eq_true (List.all_eq_true.mp allDagCands38_tag_le_42 c hc)
           exact shapeFn38_eq_shapeFnN05_le42 interp Ssw gsw tr₁ tr₂ 64 c.shapeTag hle
-        have hProxyAll38 := listCovers_proxyRoots38 (newPts := []) hc hreal hSpqrSwap hPinsSwap
-        have hProxyAll : ListCovers (pts ++ []) sfN05 allDagCands38
-            ((proxyRoots38 tr₁ tr₂ 64).flatMap fun t => (gamma' interp Ssw gsw t).memo) :=
-          listCovers_change_shapeFn hsf_eq hProxyAll38
-        have hv0 := stepView_step0Clean38 hA hB hnA hnB
-        have hv1 := stepView_step1Clean38 hA hB hnA hnB
-        let recvE0 : VisEntry :=
-          { kind := .recv
-            terms := [DY.DiffieHellman.dhPk (randTerm 10 32),
-              DY.Signature.sign (randTerm 5 32) (randTerm 11 64)
-                (encodeEC (DY.DiffieHellman.dhPk (randTerm 10 32))),
-              DY.PQKem.kemPk (randTerm 16 64),
-              DY.Signature.sign (randTerm 5 32) (randTerm 17 64)
-                (encodeKEM (DY.PQKem.kemPk (randTerm 16 64)))]
-            layout := .bundle
-            anchor := none }
-        have hsends_eq : ((visClean38 tr₁).filter (·.kind == .send)).flatMap (·.terms) =
-            [o.ek, o.ct, encOut tr₂ stA 64 45] := by
-          unfold visClean38
-          rw [hv0, hv1, List.filter_append]
-          have hf0 : ((recvE0 ::
-              (rngEntry (randTerm 34 32) :: kyberCoinEntries (randTerm 35 32) ++
-                [{ rngEntry (randTerm 36 32) with anchor := eventIdx isAliceDone tr₁ tr₂ }])).filter
-              (·.kind == .send)) = [] := by
-            rw [List.filter_eq_nil_iff]
-            intro v hv
-            rcases List.mem_cons.mp hv with rfl | hv'
-            · decide
-            · rcases List.mem_append.mp hv' with hv1' | hv2'
-              · rcases List.mem_cons.mp hv1' with rfl | hkc
-                · decide
-                · obtain ⟨j, _, rfl⟩ := List.mem_map.mp hkc; simp
-              · simp only [List.mem_singleton] at hv2'; subst hv2'; simp [rngEntry]
-          change ((recvE0 :: _).filter (·.kind == .send) ++ _).flatMap _ = _
-          rw [hf0, List.nil_append]; rfl
-        have hpts_eq : plaintextTermsKg (visClean38 tr₁) = [randTerm tr₂.length 32] := by
-          unfold plaintextTermsKg visClean38
-          rw [hv0, hv1, List.filter_append]
-          have hf0 : ((recvE0 ::
-              (rngEntry (randTerm 34 32) :: kyberCoinEntries (randTerm 35 32) ++
-                [{ rngEntry (randTerm 36 32) with anchor := eventIdx isAliceDone tr₁ tr₂ }])).filter
-              (·.kind == .pt)) = [] := by
-            rw [List.filter_eq_nil_iff]
-            intro v hv
-            rcases List.mem_cons.mp hv with rfl | hv'
-            · decide
-            · rcases List.mem_append.mp hv' with hv1' | hv2'
-              · rcases List.mem_cons.mp hv1' with rfl | hkc
-                · decide
-                · obtain ⟨j, _, rfl⟩ := List.mem_map.mp hkc; simp
-              · simp only [List.mem_singleton] at hv2'; subst hv2'; simp [rngEntry]
-          change ((recvE0 :: _).filter (·.kind == .pt) ++ _).flatMap _ = _
-          rw [hf0, List.nil_append, hlen2]; rfl
-        have hProxySub : ListCovers (pts ++ []) sfN05 allDagCands38
-            (([o.ek, o.ct, encOut tr₂ stA 64 45] ++
-              ([⟨"alice", stA⟩, ⟨"alice", encSt tr₂ stA 64⟩] :
-                List (DY.PersistentLocalState.LocalState TRState)).flatMap trStateProxyRoots ++
-              [randTerm tr₂.length 32]).flatMap fun t => (gamma' interp Ssw gsw t).memo) := by
-          intro entry hentry
-          obtain ⟨t, ht, hmt⟩ := List.mem_flatMap.mp hentry
-          refine hProxyAll entry (List.mem_flatMap.mpr ⟨t, ?_, hmt⟩)
-          rcases List.mem_append.mp ht with ht12 | ht3
-          · rcases List.mem_append.mp ht12 with ht1 | ht2
-            · simp only [List.mem_cons, List.not_mem_nil, or_false] at ht1
-              rcases ht1 with rfl | rfl | rfl
-              · dsimp only [proxyRoots38, o, tr₁]; simp
-              · dsimp only [proxyRoots38, o, tr₁]; simp
-              · rw [h45]; dsimp only [proxyRoots38, stA, tr₁, tr₂]; simp
-            · obtain ⟨ls, hls, hpls⟩ := List.mem_flatMap.mp ht2
-              exact trStateProxyRoots_sub_proxyRoots38 tr₁ tr₂ 64 hls t hpls
-          · rw [List.mem_singleton] at ht3; subst ht3
-            dsimp only [proxyRoots38, tr₁, tr₂]; simp
         have hNoMemo : ∀ (newTerms : List DY.Bytes),
             (∀ t ∈ newTerms, NoBareRand16 interp keygenSetup g t) →
             (∀ t ∈ newTerms, ListCovers (pts ++ []) sfN05 csAll
               (gamma' interp Ssw gsw t).memo) →
             ¬ DY.Libsignal.Composed.Refinement.Keygen.MemoCollisionOnKeygen interp keygenSetup S g
                 (fun u => u.AttackerKnows (runTraceN keygenSetup ssClean38))
-                (runTraceN keygenSetup ssClean38) (visClean38 tr₁) newTerms [] := by
-          intro newTerms hNB_new hCov_new
-          refine not_memoCollisionOnKeygen_of_candHsBool_swap16 (newPts := []) (shapeFn := sfN05)
-            h16 h16_in (storedStatesN_clean38 hA hB hnA hnB) hsends_eq hpts_eq
-            hNB_new (listCovers_flatMap_of_forall hCov_new)
-            (fun t ht => by
-              simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-              rcases ht with rfl | rfl | rfl
-              · exact hNB_ek
-              · exact hNB_ct
-              · rw [h45]; exact hNB_out)
-            (fun t ht => by rw [List.mem_singleton] at ht; subst ht; exact hNB_pt)
-            hnb_roots hnb_anc ?_ hProxySub
-            (anchors_mem_anchorSfxs38 hc hreal hSpqrSwap hPinsSwap) n05_nocol n05_extra
-          intro i ls hget
-          rcases pqxdhState_clean38_cases hA hB hnA hnB i ls hget with
-            rfl | rfl | rfl | rfl | rfl | rfl
-          · refine Or.inl ⟨.rand 0 32 (by omega), fun entry hentry =>
-              hProxyAll entry (List.mem_flatMap.mpr ⟨_, by dsimp only [proxyRoots38]; simp, hentry⟩)⟩
-          · refine Or.inl ⟨.rand 5 32 (by omega), fun entry hentry =>
-              hProxyAll entry (List.mem_flatMap.mpr ⟨_, by dsimp only [proxyRoots38]; simp, hentry⟩)⟩
-          · refine Or.inl ⟨.rand 10 32 (by omega), fun entry hentry =>
-              hProxyAll entry (List.mem_flatMap.mpr ⟨_, by dsimp only [proxyRoots38]; simp, hentry⟩)⟩
-          · refine Or.inr ⟨Or.inr rfl, 16, 64, by decide, rfl, h16 ▸ h16_in⟩
-          · refine Or.inr ⟨Or.inl rfl, 22, 32, by decide, rfl, ?_⟩
-            have h22 : g.σ 22 32 = keygenSpkSec keygenSetup.coinsA := by
-              simp [g, cleanGhost38Kg, KeygenSetup.fresh, hnB]
-            rw [h22]; simp [extraSetupLeavesKg, hnB]
-          · refine Or.inr ⟨Or.inl rfl, 28, 64, by decide, rfl, ?_⟩
-            have h28 : g.σ 28 64 = keygenLrKyberSeed keygenSetup.coinsA := by
-              simp [g, cleanGhost38Kg, KeygenSetup.fresh, hnB]
-            rw [h28]; simp [extraSetupLeavesKg, hnB]
+                (runTraceN keygenSetup ssClean38) (visClean38 tr₁) newTerms [] :=
+          fun _ hNB_new hCov_new =>
+            not_memoCollisionOnKeygen_clean38_swap16 hc hreal hA hB hnA hnB hPinsSwap
+              hsf_eq hNB_new hCov_new n05_nocol n05_extra
         -- Lift core `InDag` entries from `sf38` / `allDagCands38` to `sfN05` / `csAll`
         have lift38 : ∀ {t : DY.Bytes} {bs : HwBytes},
             InDag interp Ssw gsw (pts ++ []) sf38 allDagCands38 t bs →
@@ -1635,20 +1298,7 @@ theorem spec_half_keygen (elf : ElfImage) :
               rw [h45, gamma_swap16_eq h16 hNB_wire, dEncWire.1, sentWireInner_eq]
             have hγ_mac : gamma interp S g (encParsedMsg tr₂ stA 64 45).mac = encHmacLit.take 8 := by
               change gamma interp S g (encMac tr₂ stA 64 45) = _
-              have hNB_mac : NoBareRand16 interp keygenSetup g (encMac tr₂ stA 64 45) := by
-                have hNB_seed0 := (noBareRand16_kdfCk
-                  (noBareRand16_clean38_n05 (interp := interp) (ks := keygenSetup) (g := g)
-                    hA hB hnA hnB).2.2.2.2.2.2.2.2.1).2
-                have hNB_salt0 : NoBareRand16 interp keygenSetup g (encSalt tr₂ stA 64 45) := by
-                  rw [h45, encSalt_self]
-                  change NoBareRand16 interp keygenSetup g
-                    (DY.Spqr.spqrSend (DY.Spqr.spqrInit o.keys.pqr _) _).2.1
-                  rw [spqrSend_spqrInit_key]
-                  exact hNB_encSalt
-                have hNB_akMk := (noBareRand16_trMsgKeys hNB_salt0 hNB_seed0).2.1
-                exact noBareRand16_computeMac hNB_akMk hNB_myIk hNB_peerIk
-                  (by rw [h45]; exact hNB_wire)
-              rw [gamma_swap16_eq h16 hNB_mac, h45, dEncMac.1]
+              rw [h45, gamma_swap16_eq h16 hNB_mac, dEncMac.1]
               unfold Symbolic.BugInjection.Proofs.RealPrims.PreKey3CallSpec.encMacFast
               rw [encHmacFast_eq_n05]
             rw [gamma_computeMac_trMsgKeys_real S g hreal, hγ_seed, hγ_myIk, hγ_peerIk,

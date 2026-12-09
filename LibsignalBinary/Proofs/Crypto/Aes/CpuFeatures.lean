@@ -11,6 +11,7 @@ module
 
 public import LibsignalBinary.Proofs.Crypto.Aes.Base
 public import ProofLib.Process.ElfInit
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Verification of `cpufeatures::aarch64::getauxval_hwcap` (`Crypto.Aes.CpuFeatures`)
@@ -26,16 +27,16 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures
 
 open Arm64 Arm64.Process
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk Reaches
   regsOwn StackBelow ptsTo ptsToU8 ptsToU64 emp Entails
   step_atom_tail_jump26_conseq
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement CodeAtomLoaded RWDataAtomInit relocSiteAt
   rwDataAtomInit_realizes_bytes
 )
-open Carbon.Process (
+open AtomSep.Process (
   ExecveStackLayout execveAuxvEntries
 )
 open VerifiedLibraries.MuslRust (
@@ -116,8 +117,8 @@ theorem getauxval_hwcap_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
         ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗
         ErrnoOwn)) (by sep_perm) ?_
     refine Entails.trans
-      (Carbon.sepConj_mono_left _
-        (Carbon.pure_intro (And.intro h16_ne23 (And.intro h16_ne0 (And.intro hnz hbnd))))) ?_
+      (AtomSep.sepConj_mono_left _
+        (AtomSep.pure_intro (And.intro h16_ne23 (And.intro h16_ne0 (And.intro hnz hbnd))))) ?_
     sep_perm
   refine Reaches.mono_pre hpre_align ?_
   refine step_atom_tail_jump26_conseq
@@ -184,16 +185,16 @@ theorem aesHwcapDetectByte_eq_one_of_ne_zero {hwcap : BitVec 64}
 theorem AesHwStorageInv_of_ff (pl : LinkPlacement) :
     ptsToU8 (pl.symAddr featuresAesStorageSym) .full 0xff#8 ⊢ AesHwStorageInv pl := by
   unfold AesHwStorageInv
-  refine Entails.trans ?_ (Carbon.sepExists_intro
+  refine Entails.trans ?_ (AtomSep.sepExists_intro
     (fun b => ptsToU8 (pl.symAddr featuresAesStorageSym) .full b ∗ ⌜b = 0xff#8 ∨ b = 1#8⌝) 0xff#8)
-  exact Carbon.pure_sepConj_intro_right (Or.inl rfl) Entails.rfl
+  exact AtomSep.pure_sepConj_intro_right (Or.inl rfl) Entails.rfl
 
 theorem AesHwStorageInv_of_one (pl : LinkPlacement) :
     ptsToU8 (pl.symAddr featuresAesStorageSym) .full 1#8 ⊢ AesHwStorageInv pl := by
   unfold AesHwStorageInv
-  refine Entails.trans ?_ (Carbon.sepExists_intro
+  refine Entails.trans ?_ (AtomSep.sepExists_intro
     (fun b => ptsToU8 (pl.symAddr featuresAesStorageSym) .full b ∗ ⌜b = 0xff#8 ∨ b = 1#8⌝) 1#8)
-  exact Carbon.pure_sepConj_intro_right (Or.inr rfl) Entails.rfl
+  exact AtomSep.pure_sepConj_intro_right (Or.inr rfl) Entails.rfl
 
 /-- Initial `RWDataAtomInit` ownership of `features_aes::STORAGE` (`[0xff#8]`) establishes `AesHwStorageInv pl`. -/
 theorem AesHwStorageInv_init {pl : LinkPlacement}
@@ -205,7 +206,7 @@ theorem AesHwStorageInv_init {pl : LinkPlacement}
   refine Entails.trans (rwDataAtomInit_realizes_bytes
     rNvNtNtNtCsb7bNH8B6C8Z_3aes5armv88features12features_aes7STORAGEAtom pl) ?_
   have hbytes :
-      Carbon.realizeRODataBytes
+      AtomSep.realizeRODataBytes
         rNvNtNtNtCsb7bNH8B6C8Z_3aes5armv88features12features_aes7STORAGEAtom pl = [0xff#8] := rfl
   rw [hbytes, ← hsym]
   exact AesHwStorageInv_of_ff pl
@@ -229,14 +230,6 @@ theorem lookupAuxvFirst_execveAuxvEntries_0x1b {inputs : ProcessInputs}
   stackNeed := 32
   pre := fun _ => ErrnoOwn
   post := fun _ rb' => ⌜rb'.x0 = hwcapVal⌝ ∗ ErrnoOwn
-
-theorem getauxvalHwcapPersSpec_frameX16 (hwcapVal : BitVec 64) :
-    (getauxvalHwcapPersSpec hwcapVal).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem getauxvalHwcapPersSpec_frameX30 (hwcapVal : BitVec 64) :
-    (getauxvalHwcapPersSpec hwcapVal).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Persistent-auxv `AbiCallOk` for `getauxval_hwcap`, absorbing `.discarded` `libc.auxv` and
     `encodeAuxvPairs pairs` from `ctx` so only `ErrnoOwn` is threaded in `pre`/`post`. -/
@@ -263,24 +256,24 @@ theorem getauxval_hwcap_pers_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
           (getauxvalHwcapSpec (pl.symAddr "__libc") auxvPtr .discarded .discarded pairs).pre rb) := by
     dsimp only [getauxvalHwcapSpec]
     have hc1 : ctx ⊢ ctx ∗ ptsToU64 (pl.symAddr "__libc" + 8#64) .discarded auxvPtr :=
-      Entails.trans (Entails.of_eq (Carbon.pers_dup ctx)) (Carbon.sepConj_mono_right ctx hauxv_ptr)
+      Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (AtomSep.sepConj_mono_right ctx hauxv_ptr)
     have hc2 :
         ctx ⊢ ctx ∗ ptsToU64 (pl.symAddr "__libc" + 8#64) .discarded auxvPtr ∗
           ptsTo auxvPtr .discarded (encodeAuxvPairs pairs) := by
-      refine Entails.trans (Entails.of_eq (Carbon.pers_dup ctx)) ?_
-      refine Entails.trans (Carbon.sepConj_mono hc1 hauxv_mem) ?_
+      refine Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) ?_
+      refine Entails.trans (AtomSep.sepConj_mono hc1 hauxv_mem) ?_
       sep_perm
-    refine Entails.trans (Carbon.sepConj_mono_left _ hc2) ?_
+    refine Entails.trans (AtomSep.sepConj_mono_left _ hc2) ?_
     have hp :
         ErrnoOwn ⊢ ⌜(∀ p ∈ pairs, p.1 ≠ 0#64) ∧
           auxvPtr.toNat + (pairs.length + 1) * 16 ≤ 2 ^ 64⌝ ∗ ErrnoOwn :=
-      Carbon.pure_sepConj_intro_left ⟨htags, hbnd⟩ Entails.rfl
+      AtomSep.pure_sepConj_intro_left ⟨htags, hbnd⟩ Entails.rfl
     refine Entails.trans
-      (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ hp))) ?_
+      (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ hp))) ?_
     sep_perm
   refine Reaches.conseq hpre (fun _ => ?_) (hbase rb 32 hsp (Nat.le_refl 32))
-  refine Carbon.sepConj_mono_right _ (Carbon.sepExists_mono fun rb' => ?_)
-  refine Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ ?_))
+  refine AtomSep.sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' => ?_)
+  refine AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ ?_))
   dsimp only [getauxvalHwcapSpec]
   rw [hval]
   sep_cancel
@@ -291,16 +284,6 @@ theorem getauxval_hwcap_pers_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
   stackNeed := hwcapStackNeed
   pre := fun _ => hwcapPre
   post := fun _ rb' => ⌜rb'.x0 = hwcapVal⌝ ∗ hwcapPost
-
-theorem hwcapCalleeSpec_frameX16 (hwcapVal : BitVec 64) (hwcapStackNeed : Nat)
-    (hwcapPre hwcapPost : SepProp) :
-    (hwcapCalleeSpec hwcapVal hwcapStackNeed hwcapPre hwcapPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem hwcapCalleeSpec_frameX30 (hwcapVal : BitVec 64) (hwcapStackNeed : Nat)
-    (hwcapPre hwcapPost : SepProp) :
-    (hwcapCalleeSpec hwcapVal hwcapStackNeed hwcapPre hwcapPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- AAPCS64 contract for `features_aes::init_get::init_inner`: calls `getauxval_hwcap`, computes
     `b := aesHwcapDetectByte hwcapVal`, stores `b` into `features_aes::STORAGE`, and returns `b.zeroExtend 64` in `x0`. -/
@@ -314,16 +297,6 @@ theorem hwcapCalleeSpec_frameX30 (hwcapVal : BitVec 64) (hwcapStackNeed : Nat)
     ⌜rb'.x0 = (aesHwcapDetectByte hwcapVal).zeroExtend 64⌝ ∗
     ptsToU8 (pl.symAddr featuresAesStorageSym) .full (aesHwcapDetectByte hwcapVal) ∗
     hwcapPost
-
-theorem featuresAesInitInnerSpec_frameX16 (pl : LinkPlacement) (oldVal : BitVec 8)
-    (hwcapVal : BitVec 64) (hwcapStackNeed : Nat) (hwcapPre hwcapPost : SepProp) :
-    (featuresAesInitInnerSpec pl oldVal hwcapVal hwcapStackNeed hwcapPre hwcapPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem featuresAesInitInnerSpec_frameX30 (pl : LinkPlacement) (oldVal : BitVec 8)
-    (hwcapVal : BitVec 64) (hwcapStackNeed : Nat) (hwcapPre hwcapPost : SepProp) :
-    (featuresAesInitInnerSpec pl oldVal hwcapVal hwcapStackNeed hwcapPre hwcapPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C : SepProp} {φ : Prop} {R : SepProp} {post : BitVec 64 → SepProp}
@@ -366,7 +339,7 @@ theorem features_aes_init_inner_atom_ok {onExit : ProcessOutcome → Prop} {pl :
   · by_cases hz : (hwcapVal &&& 0x18#64) = 0#64 <;> simp [aesHwcapDetectByte, hz]
   · by_cases hz : (hwcapVal &&& 0x18#64) = 0#64 <;>
       · simp [aesHwcapDetectByte, hz]
-        exact Entails.trans (Carbon.sepConj_elim_right _ _) (Carbon.bupd_intro _)
+        exact Entails.trans (AtomSep.sepConj_elim_right _ _) (AtomSep.bupd_intro _)
 
 /-- Symbol-addressed `AbiCallOk` for `features_aes::init_get::init_inner` (`0-sorry`). -/
 theorem features_aes_init_inner_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -403,13 +376,7 @@ theorem features_aes_init_inner_sym_ok {onExit : ProcessOutcome → Prop} {pl : 
     ptsToU8 (pl.symAddr featuresAesStorageSym) .full 1#8 ∗
     ErrnoOwn
 
-theorem featuresAesInitInnerHwSpec_frameX16 (pl : LinkPlacement) (oldVal : BitVec 8) :
-    (featuresAesInitInnerHwSpec pl oldVal).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem featuresAesInitInnerHwSpec_frameX30 (pl : LinkPlacement) (oldVal : BitVec 8) :
-    (featuresAesInitInnerHwSpec pl oldVal).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames featuresAesInitInnerHwSpec
 
 /-- Concrete `AT_HWCAP = 0x2319fb#64` `AbiCallOk` for `features_aes::init_get::init_inner` (`0-sorry`). -/
 theorem features_aes_init_inner_hw_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

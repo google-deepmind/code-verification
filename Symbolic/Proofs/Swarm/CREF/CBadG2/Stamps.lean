@@ -75,9 +75,7 @@ private theorem cbadG2_visOf_visStampsLt {i : ExternInterpretation} {S : OpaqueS
 
 private theorem cbadG2_runMoves_visStampsLt {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ts : Nat} :
-    ∀ (L : List Move) (tr : ExecTrace),
-      OpkNetOK tr →
-      (runMoves L tr).1.length ≤ ts →
+    ∀ (L : List Move) (tr : ExecTrace), OpkNetOK tr → (runMoves L tr).1.length ≤ ts →
       TraceEntriesLt i S g ts (runMoves L tr).1 →
       ∀ v ∈ (runMoves L tr).2, VisStampsLt i S g ts v
   | [], _, _, _, _, _, hv => by cases hv
@@ -110,8 +108,7 @@ private theorem cbadG2_setupTrace_length_pos (r : ProtocolSetup) : 0 < (setupTra
   _root_.Symbolic.Swarm.CREF.TR.FreshSigma.setupTrace_length_pos r
 
 theorem cbadG2_stampsLt_setupPublic {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {r₀ : ProtocolSetup} {ms : List Move} {ts : Nat}
-    (hts : (runTraceMoves r₀ ms).length ≤ ts)
+    {r₀ : ProtocolSetup} {ms : List Move} {ts : Nat} (hts : (runTraceMoves r₀ ms).length ≤ ts)
     (htr : TraceEntriesLt i S g ts (runTraceMoves r₀ ms)) (k : Nat) :
     StampsLt i S g ts (setupPublic r₀ k) := by
   have hsetup_le : (setupTrace r₀).length ≤ ts :=
@@ -129,8 +126,7 @@ section Closure
 variable {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
   {ms : List Move} {n : Nat}
 
-theorem cbadG2_stampsLt_skippedSeeds {c : RecvChain} {ctr : UInt32}
-    (hc : ChainStampsLt interpretation S g n c) :
+theorem cbadG2_stampsLt_skippedSeeds {c : RecvChain} {ctr : UInt32} (hc : ChainStampsLt interpretation S g n c) :
     ∀ u ∈ skippedSeeds c ctr, StampsLt interpretation S g n u := by
   intro u hu
   unfold skippedSeeds at hu
@@ -138,14 +134,12 @@ theorem cbadG2_stampsLt_skippedSeeds {c : RecvChain} {ctr : UInt32}
   exact (stampsLt_kdfCk (stampsLt_chainKeyAt j hc.2)).2
 
 theorem cbadG2_stampsLt_saltTerms {peerIk myIk : DY.Bytes} {msg : TRSignalMsg}
-    {seed salt : DY.Bytes}
-    (hpeer : StampsLt interpretation S g n peerIk) (hmy : StampsLt interpretation S g n myIk)
+    {seed salt : DY.Bytes} (hpeer : StampsLt interpretation S g n peerIk) (hmy : StampsLt interpretation S g n myIk)
     (hmsg : TRSignalMsgStampsLt interpretation S g n msg)
     (hseed : StampsLt interpretation S g n seed) (hsalt : StampsLt interpretation S g n salt) :
     ∀ u ∈ [(trMsgKeys salt seed).cipherKey, (trMsgKeys salt seed).macKey, (trMsgKeys salt seed).iv,
         computeMac (trMsgKeys salt seed).macKey peerIk myIk msg.wire] ++
-        (DY.SymEnc.symDec (trMsgKeys salt seed).cipherKey (trMsgKeys salt seed).iv
-          msg.ciphertext).toList,
+        (DY.SymEnc.symDec (trMsgKeys salt seed).cipherKey (trMsgKeys salt seed).iv msg.ciphertext).toList,
       StampsLt interpretation S g n u := by
   obtain ⟨hck, hmk, hiv⟩ := stampsLt_trMsgKeys hsalt hseed
   intro u hu
@@ -155,8 +149,7 @@ theorem cbadG2_stampsLt_saltTerms {peerIk myIk : DY.Bytes} {msg : TRSignalMsg}
   · exact hmk
   · exact hiv
   · exact stampsLt_computeMac hmk hpeer hmy hmsg.1
-  · cases hdec : DY.SymEnc.symDec (trMsgKeys salt seed).cipherKey (trMsgKeys salt seed).iv
-        msg.ciphertext with
+  · cases hdec : DY.SymEnc.symDec (trMsgKeys salt seed).cipherKey (trMsgKeys salt seed).iv msg.ciphertext with
     | none => rw [hdec] at hu; cases hu
     | some m =>
       rw [hdec] at hu
@@ -173,10 +166,8 @@ theorem cbadG2_stampsLt_getMessageSentAt_of_entries {tr : ExecTrace}
     have hlt := TR.FreshSigma.traceEntriesLt_at?_net htr h'
     cases e; simp [h'] at hu; subst hu; exact hlt
 
-theorem cbadG2_stampsLt_skippedLogged_of_entries {tr : ExecTrace}
-    (htr : TraceEntriesLt interpretation S g n tr) :
-    ∀ i s pk ctr seed rIdx src,
-      i < tr.length →
+theorem cbadG2_stampsLt_skippedLogged_of_entries {tr : ExecTrace} (htr : TraceEntriesLt interpretation S g n tr) :
+    ∀ i s pk ctr seed rIdx src, i < tr.length →
       tr.getEventAt TREvent i = some (.SkippedKeyStored s pk ctr seed rIdx src) →
       StampsLt interpretation S g n seed ∧ StampsLt interpretation S g n pk := by
   intro i s pk ctr seed rIdx src _ hget
@@ -211,8 +202,7 @@ theorem cbadG2_honestKeysFrom_sent : ∀ (ms : List Move) (tr : ExecTrace) (u : 
       all_goals exact hu
     · exact cbadG2_honestKeysFrom_sent ms (m.next tr) u hu
 
-theorem cbadG2_stampsLt_honestSalts_of_entries
-    (htr : TraceEntriesLt interpretation S g n (runTraceMoves r ms)) :
+theorem cbadG2_stampsLt_honestSalts_of_entries (htr : TraceEntriesLt interpretation S g n (runTraceMoves r ms)) :
     ∀ s ∈ honestSalts r ms, StampsLt interpretation S g n s := by
   intro s hs
   unfold honestSalts at hs
@@ -233,23 +223,19 @@ theorem cbadG2_stateStampsLt_availableStates {tr : ExecTrace}
   exact TR.FreshSigma.traceEntriesLt_at?_st htr hat
 
 theorem cbadG2_stampsLt_ownKeys {tr : ExecTrace}
-    (hstates : ∀ st ∈ availableStates r tr, StateStampsLt interpretation S g n st)
-    (st : TRState) {msg : TRSignalMsg}
+    (hstates : ∀ st ∈ availableStates r tr, StateStampsLt interpretation S g n st) (st : TRState) {msg : TRSignalMsg}
     (hmsg : TRSignalMsgStampsLt interpretation S g n msg) :
     ∀ k ∈ ownKeys r tr st msg, StampsLt interpretation S g n k := by
   intro k hk
   unfold ownKeys at hk
   obtain ⟨st', hst', rfl⟩ := List.mem_map.mp hk
   have hst'' := hstates st' (List.mem_filter.mp hst').1
-  exact (TR.FreshSigma.stampsLt_spqrRecvKey_pack interpretation S g n _).mpr
-    ⟨hst''.2.2.2.2.2.1, hmsg.2.2.2.2⟩
+  exact (TR.FreshSigma.stampsLt_spqrRecvKey_pack interpretation S g n _).mpr ⟨hst''.2.2.2.2.2.1, hmsg.2.2.2.2⟩
 
-theorem cbadG2_stampsLt_whisperTrials {tr : ExecTrace}
-    (htr : TraceEntriesLt interpretation S g n tr)
+theorem cbadG2_stampsLt_whisperTrials {tr : ExecTrace} (htr : TraceEntriesLt interpretation S g n tr)
     (hstates : ∀ st ∈ availableStates r tr, StateStampsLt interpretation S g n st)
     {msg : TRSignalMsg} (hmsg : TRSignalMsgStampsLt interpretation S g n msg) :
-    ∀ ctx ∈ whisperTrials interpretation r S g tr msg,
-      StampsLt interpretation S g n ctx.peerIk ∧
+    ∀ ctx ∈ whisperTrials interpretation r S g tr msg, StampsLt interpretation S g n ctx.peerIk ∧
       StampsLt interpretation S g n ctx.myIk ∧
       (∀ u ∈ ctx.extra, StampsLt interpretation S g n u) ∧
       (∀ k ∈ ctx.ownSalts, StampsLt interpretation S g n k) ∧
@@ -275,8 +261,7 @@ theorem cbadG2_stampsLt_whisperTrials {tr : ExecTrace}
               cases hlo : DY.Libsignal.TripleRatchet.x25519LowOrder msg.ratchetKey with
               | true => simp [hfind, hlo] at hc_fresh
               | false =>
-                simp only [hfind, hlo, Bool.false_eq_true, ↓reduceIte,
-                  List.mem_singleton] at hc_fresh ⊢
+                simp only [hfind, hlo, Bool.false_eq_true, ↓reduceIte, List.mem_singleton] at hc_fresh ⊢
                 subst hc_fresh; rfl
           exact stampsLt_recvChainFor hst hmsg.2.2.1 hrc
       revert hctx_c
@@ -338,8 +323,7 @@ theorem cbadG2_stamps_of_base (htr : TraceEntriesLt interpretation S g n (runTra
   have hsalts := cbadG2_stampsLt_honestSalts_of_entries htr
   have htrials := fun (msg : TRSignalMsg) (hmsg : TRSignalMsgStampsLt interpretation S g n msg) =>
     cbadG2_stampsLt_whisperTrials (r := r) htr hstates hmsg
-  refine ⟨htr, hvis, hpre, hbob, hstates, hsalts,
-    cbadG2_stampsLt_skippedLogged_of_entries htr,
+  refine ⟨htr, hvis, hpre, hbob, hstates, hsalts, cbadG2_stampsLt_skippedLogged_of_entries htr,
     fun st _ hmsg => cbadG2_stampsLt_ownKeys hstates st hmsg,
     htrials, ?_⟩
   intro t msg ht hp u hu
@@ -363,8 +347,7 @@ theorem cbadG2_stamps_of_base (htr : TraceEntriesLt interpretation S g n (runTra
 /-- Every prefix `ms.take i` of a `MatchedPrefix` satisfies `CBadStamps` at
 `n ≥ (runTraceMoves r ms).length`. -/
 theorem cbadG2_stamps_of_matched_take {who : List Participant} {τ : List MachineEvent}
-    (hmp : MatchedPrefix interpretation r S who g ms τ) (hn : (runTraceMoves r ms).length ≤ n)
-    (i : Nat) :
+    (hmp : MatchedPrefix interpretation r S who g ms τ) (hn : (runTraceMoves r ms).length ≤ n) (i : Nat) :
     CBadStamps interpretation r S g (ms.take i) n := by
   have hrun : ModelRun r ms := hmp.2.1
   have hreach : (runTraceMoves r (ms.take i)).Reachable reachability := hrun.2.2.1.2.2 i

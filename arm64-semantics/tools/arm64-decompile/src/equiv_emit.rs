@@ -2209,8 +2209,8 @@ pub fn emit_equiv_module(
     let mut opens: Vec<&str> = vec![
         "Arm64",
         "Arm64.Process",
-        "Carbon",
-        "Carbon.ObjLink",
+        "AtomSep",
+        "AtomSep.ObjLink",
         "VDec.IR",
         "VDec.Lift",
         "VDec.Extract",
@@ -3435,6 +3435,7 @@ mod tests {
                     sym: 0,
                     args: vec![0],
                     ret_count: 1,
+                vret_count: 0,
                 }],
                 term: Term::Ret(vec![0]),
             }],
@@ -3462,6 +3463,8 @@ mod tests {
             },
             arg_count: 1,
             ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -3607,6 +3610,8 @@ mod tests {
             },
             arg_count: 1,
             ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -3623,6 +3628,7 @@ mod tests {
                         sym: 0,
                         args: vec![0],
                         ret_count: 1,
+                vret_count: 0,
                     }],
                     term: Term::CondBr {
                         cond: Cond::NeZero64(0),

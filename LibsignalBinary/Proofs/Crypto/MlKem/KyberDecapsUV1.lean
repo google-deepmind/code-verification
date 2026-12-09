@@ -59,11 +59,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsUV1
 
 open Arm64 (leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails MachineRegs Reaches SepProp StackBelow pers_dup ptsTo ptsToU128 ptsToUninit
   regsOwn sepConj_assoc sepConj_elim_right sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right
 )
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded)
 open CryptoGames.MLKEM (
   Poly Poly16 zeroPoly polyAdd polyInvNtt vecDotNtt bytesToPoly16 compressAndEncode
   neonInvNttStage16 neonInvNttMontgomery16
@@ -124,8 +124,8 @@ attribute [local irreducible] Kyber1024LoadedCtx CodeAtomLoaded RODataAtomLoaded
 
 private theorem extract_v_ctx (pl : LinkPlacement) :
     Kyber1024LoadedCtx pl ⊢ vCodeCtx pl ∗ Kyber1024LoadedCtx pl := by
-  refine Entails.trans (Carbon.extract_pers (ctx_decNeon pl)) ?_
-  refine Entails.trans (sepConj_mono_right _ (Carbon.extract_pers (ctx_zeta pl))) ?_
+  refine Entails.trans (AtomSep.extract_pers (ctx_decNeon pl)) ?_
+  refine Entails.trans (sepConj_mono_right _ (AtomSep.extract_pers (ctx_zeta pl))) ?_
   dsimp only [vCodeCtx]; exact Entails.of_eq (by sep_perm)
 end ExtractCtx
 
@@ -216,7 +216,7 @@ private theorem step_dec_v_l2_prep {onExit : ProcessOutcome → Prop} {pl : Link
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_zero]
   rw [hpc_in, show rb = { rb with sp := spF } by cases rb; dsimp only at hrsp; subst hrsp; rfl]
   refine Reaches.mono_pre
-    (Carbon.extract_pers ((by sep_cancel : _ ⊢ CodeAtomLoaded kyberDecapsNeonAtom pl).trans
+    (AtomSep.extract_pers ((by sep_cancel : _ ⊢ CodeAtomLoaded kyberDecapsNeonAtom pl).trans
       (codeAtomLoaded_subAtom decVL2PrepAtom_ok))) ?_
   ntt768_chunk_steps to 0x2c
   simp only [hadd_norm, BitVec.add_assoc, BitVec.reduceAdd]
@@ -258,7 +258,7 @@ private theorem step_dec_v_l4_prep {onExit : ProcessOutcome → Prop} {pl : Link
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_zero]
   rw [hpc_in, show rb = { rb with sp := spF } by cases rb; dsimp only at hrsp; subst hrsp; rfl]
   refine Reaches.mono_pre
-    (Carbon.extract_pers ((by sep_cancel : _ ⊢ CodeAtomLoaded kyberDecapsNeonAtom pl).trans
+    (AtomSep.extract_pers ((by sep_cancel : _ ⊢ CodeAtomLoaded kyberDecapsNeonAtom pl).trans
       (codeAtomLoaded_subAtom decVL4PrepAtom_ok))) ?_
   ntt768_chunk_steps to 0x28
   simp only [hadd_norm, BitVec.add_assoc, BitVec.reduceAdd]
@@ -336,7 +336,7 @@ private theorem step_dec_ser5_prep {onExit : ProcessOutcome → Prop} {pl : Link
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_zero]
   rw [hpc_in, show rb = { rb with sp := spF } by cases rb; dsimp only at hrsp; subst hrsp; rfl]
   refine Reaches.mono_pre
-    (Carbon.extract_pers ((by sep_cancel : _ ⊢ Kyber1024LoadedCtx pl).trans (ctx_ser5Prep pl))) ?_
+    (AtomSep.extract_pers ((by sep_cancel : _ ⊢ Kyber1024LoadedCtx pl).trans (ctx_ser5Prep pl))) ?_
   ntt768_chunk_steps to 0x48
   simp only [hadd_norm, BitVec.add_assoc, BitVec.reduceAdd, cst8_off130_word64]
   refine bind_regs_code fun rb' hrb' => ?_
@@ -513,7 +513,7 @@ private theorem step_decaps_v_invntt {onExit : ProcessOutcome → Prop} {pl : Li
     (bs := leBytes128 0x01000100010001000302030203020302#128) ?_
   refine forget_ptsTo_at (addr := spF + 0xa0#64)
     (bs := leBytes128 0x01000100050405040302030207060706#128) ?_
-  rw [Carbon.Pure.leBytes128_length, Carbon.Pure.leBytes128_length]
+  rw [AtomSep.Pure.leBytes128_length, AtomSep.Pure.leBytes128_length]
   refine merge_uninit_sp spF 0x90 16 16 0xa0 32 rfl rfl (by decide) ?_
   have h930_split : ptsToUninit (spF + 0x930#64) 208 =
       (ptsToUninit (spF + 0x930#64) 96 ∗ uninitSlots spF 0x990 16 7) := by
@@ -702,14 +702,14 @@ theorem step_decaps_v_and_c2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (Entails.of_eq (by sep_perm)) ?_
   refine forget_ptsTo_at (addr := spF + 0x990#64) (bs := leBytes128 (dup8x16 20159#16)) ?_
   refine forget_ptsTo_at (addr := spF + 0x9e0#64) (bs := leBytes128 (dup8x16 3329#16)) ?_
-  rw [Carbon.Pure.leBytes128_length, Carbon.Pure.leBytes128_length]
+  rw [AtomSep.Pure.leBytes128_length, AtomSep.Pure.leBytes128_length]
   refine merge_uninit_sp spF 0x9e0 16 16 0x9f0 32 rfl rfl (by decide) ?_
   refine merge_uninit_sp spF 0x9a0 64 32 0x9e0 96 rfl rfl (by decide) ?_
   refine merge_uninit_sp spF 0x990 16 96 0x9a0 112 rfl rfl (by decide) ?_
   refine merge_uninit_sp spF 0x930 96 112 0x990 208 rfl rfl (by decide) ?_
   -- 3. `+0xe310 .. +0xe39c` (`decVPost_spec`)
   have hcode : Kyber1024LoadedCtx pl ⊢ CodeAtomLoaded kyberDecapsNeonAtom pl ∗ Kyber1024LoadedCtx pl :=
-    Carbon.extract_pers (ctx_decNeon pl)
+    AtomSep.extract_pers (ctx_decNeon pl)
   refine Reaches.mono_pre (Entails.trans (Entails.of_eq (by sep_perm)) (sepConj_mono_left _ hcode)) ?_
   refine Reaches.mono_pre (Entails.of_eq (by sep_perm))
     (decVPost_spec onExit pl (spF + 0x7f70#64) (spF + 0x8170#64) (spF + 0x6750#64) .full .full

@@ -1035,11 +1035,55 @@ theorem fits_u32OfNat_ioW {w n : ℕ} (hw : 64 ≤ w) (hn : Fits w n) :
     exact hstep w hw
   exact lt_of_le_of_lt (Nat.mul_le_mul_left _ hle) hstep
 
+/-- Generic `Option Pt` predicate lift. -/
+@[expose] def optPtPred {Pt : Type} (PtPre : Pt → Prop) (op : Option Pt) : Prop :=
+  match op with
+  | none => True
+  | some p => PtPre p
+
 /-- Point-encoding `Option Pt` bit-length bound. -/
 @[expose] def optPtBitsLe {Pt : Type} [BitCodec Pt] (ptCap : ℕ) (op : Option Pt) : Prop :=
   match op with
   | none => True
   | some p => (BitCodec.encode p).length ≤ ptCap
+
+private theorem bits_le_succ_nat (n : ℕ) : ReductionDsl.bits n ≤ n + 1 := by
+  change Nat.log 2 n + 1 ≤ n + 1
+  exact Nat.add_le_add_right (Nat.log_le_self 2 n) 1
+
+/-- Parametric helper for `.caseOpt optPt (pkLitExpr dummyKey) (opPtEncPk (.var .zero))`
+under an arbitrary point precondition `PtPre`. -/
+theorem srkExpr_sessOK_gen {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
+    (hw : 64 ≤ w) {PtPre : Pt → Prop} {Bo bPkLit bPkOf bPtEnc : ℕ}
+    (eOpt : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ (.opt PtT))
+    (heOpt : SessOK w (aEnc ℓ Pt) A Wd P (liftReE C K Dh encPt encT decT lam I hw0 eOpt)
+      (fun _ op => optPtPred PtPre op) Bo)
+    (hPkLit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.pbytesLit 32 (vecU8 dummyKey.bytes))) () ≤ bPkLit)
+    (hPkOf : Wd.f (pureOpSite C K Dh encPt encT decT lam .pkOfPbytes) (vecU8 dummyKey.bytes) ≤ bPkOf)
+    (hPtEnc : ∀ p : Pt, PtPre p → Wd.q (ptEncTag C K Dh encPt encT decT lam I) p ≤ bPtEnc) :
+    SessOK w (aEnc ℓ Pt) A Wd P
+      (liftReE C K Dh encPt encT decT lam I hw0
+        (.caseOpt eOpt (pkLitExpr ℓ Pt C Dh encPt encT lam dummyKey)
+          (opPtEncPk ℓ Pt C Dh encPt encT lam (.var .zero))))
+      (fun _ _ => True) (Bo + max (bPkLit + bPkOf) bPtEnc) := by
+  let PSome : Env (PtT :: Γ) → Prop := fun ρ' => P (envTl ρ') ∧ PtPre (envHd ρ' : Pt)
+  have hNone := (pkLitExpr_sessOK (I := I) (A := A) (Wd := Wd) hw dummyKey hPkLit hPkOf
+    (P := fun ρ => P ρ ∧ optPtPred PtPre none)).conseq
+    (fun _ h => h) (fun _ _ _ _ => trivial) (le_max_left _ bPtEnc)
+  have hSome : SessOK w (aEnc ℓ Pt) A Wd PSome
+      (liftReE C K Dh encPt encT decT lam I hw0 (opPtEncPk ℓ Pt C Dh encPt encT lam (.var .zero)))
+      (fun _ _ => True) (max (bPkLit + bPkOf) bPtEnc) := by
+    dsimp only [opPtEncPk]
+    exact (liftReE_op_ptEncPk (liftReE_var PSome .zero) (Bq := bPtEnc) (Q := fun _ _ => True)
+      (fun ρ' p hP hp _ => by
+        rcases ρ' with _ | ⟨p0, _⟩
+        have heq : p = p0 := hp
+        rw [heq]; exact hPtEnc p0 hP.2)
+      (fun _ _ pk _ _ _ _ => ⟨valFitsW_pk hw pk, trivial⟩)).conseq
+      (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
+  exact (liftReE_caseOpt (Qa := fun (_ : Env Γ) (p : Pt) => PtPre p)
+    heOpt (fun _ p _ hp => hp) hNone hSome).conseq
+    (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
 
 /-- Shared helper for `.caseOpt optPt (pkLitExpr dummyKey) (opPtEncPk (.var .zero))`
 appearing in both `aeadEncExpr` and `aeadDecExpr`. -/
@@ -1056,36 +1100,18 @@ theorem srkExpr_sessOK {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
       (liftReE C K Dh encPt encT decT lam I hw0
         (.caseOpt eOpt (pkLitExpr ℓ Pt C Dh encPt encT lam dummyKey)
           (opPtEncPk ℓ Pt C Dh encPt encT lam (.var .zero))))
-      (fun _ _ => True) (Bo + max (bPkLit + bPkOf) bPtEnc) := by
-  let PSome : Env (PtT :: Γ) → Prop := fun ρ' => P (envTl ρ') ∧ (BitCodec.encode (envHd ρ' : Pt)).length ≤ ptCap
-  have hNone := (pkLitExpr_sessOK (I := I) (A := A) (Wd := Wd) hw dummyKey hPkLit hPkOf
-    (P := fun ρ => P ρ ∧ optPtBitsLe (Pt := Pt) ptCap none)).conseq
-    (fun _ h => h) (fun _ _ _ _ => trivial) (le_max_left _ bPtEnc)
-  have hSome : SessOK w (aEnc ℓ Pt) A Wd PSome
-      (liftReE C K Dh encPt encT decT lam I hw0 (opPtEncPk ℓ Pt C Dh encPt encT lam (.var .zero)))
-      (fun _ _ => True) (max (bPkLit + bPkOf) bPtEnc) := by
-    dsimp only [opPtEncPk]
-    exact (liftReE_op_ptEncPk (liftReE_var PSome .zero) (Bq := bPtEnc) (Q := fun _ _ => True)
-      (fun ρ' p hP hp _ => by
-        rcases ρ' with _ | ⟨p0, _⟩
-        have heq : p = p0 := hp
-        rw [heq]; exact hPtEnc p0 hP.2)
-      (fun _ _ pk _ _ _ _ => ⟨valFitsW_pk hw pk, trivial⟩)).conseq
-      (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-  exact (liftReE_caseOpt (Qa := fun (_ : Env Γ) (p : Pt) => (BitCodec.encode p).length ≤ ptCap)
-    heOpt (fun _ p _ hp => hp) hNone hSome).conseq
-    (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
+      (fun _ _ => True) (Bo + max (bPkLit + bPkOf) bPtEnc) :=
+  srkExpr_sessOK_gen hw (PtPre := fun p => (BitCodec.encode p).length ≤ ptCap) eOpt
+    (heOpt.conseq (fun _ h => h) (fun _ op _ hop => by cases op <;> exact hop) le_rfl)
+    hPkLit hPkOf hPtEnc
 
-/-- **`aeadEncExpr` (`fsSend` payload encryption):** wraps `deriveMsgKeys`, `aes256CbcEnc`,
-optional `ptEncPk` (`dummyKey` fallback), `signalMsgEncode`, `bytesLen`/`bytesTake`/
-`bytesDrop`/`bytesTakeK`/`bytesToU64Le`. Tight postcondition: serialized length `≤ rawCap` and
-copied salt equals input `saltBv`. -/
-theorem aeadEncExpr_fits (hw : 64 ≤ w)
-    {ptCap pqCap adCap ctCap rawCap : ℕ}
+/-- Parametric core **`aeadEncExpr`** certificate (arbitrary `PtPre` & `IdxPre`, tight `min` I/O bound). -/
+theorem aeadEncExpr_core (hw : 64 ≤ w)
+    {PtPre : Pt → Prop} {IdxPre : ℕ → Prop} {pqCap adCap ctCap rawCap : ℕ}
     (hRawFits : Fits w (9 * rawCap + 1))
     (hCtFits : Fits w (9 * ctCap + 1))
-    (hIoBytes : Fits w (opFitsK * w * (1 + ((rawCap + 31) / 32 + 1) + (w + 1) +
-      ((rawCap + 31) / 32 + 1) + 4)))
+    (hIoBytes : Fits w (opFitsK * w * (1 + ((rawCap + 31) / 32 + 1) +
+      (min (w / 256) ((rawCap + 1) / 256) + 1) + ((rawCap + 31) / 32 + 1) + 4)))
     {bU32Lit bDerive bAesEnc bPkLit bPkOf bPtEnc bU8Lit bU32OfNat bSigEnc
       bBLen bBTake bBDrop bBTakeK bToU64 : ℕ}
     (hU32Lit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.u32Lit 0#32)) () ≤ bU32Lit)
@@ -1095,10 +1121,9 @@ theorem aeadEncExpr_fits (hw : 64 ≤ w)
       ct.length ≤ ctCap)
     (hPkLit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.pbytesLit 32 (vecU8 dummyKey.bytes))) () ≤ bPkLit)
     (hPkOf : Wd.f (pureOpSite C K Dh encPt encT decT lam .pkOfPbytes) (vecU8 dummyKey.bytes) ≤ bPkOf)
-    (hPtEnc : ∀ p : Pt, (BitCodec.encode p).length ≤ ptCap →
-      Wd.q (ptEncTag C K Dh encPt encT decT lam I) p ≤ bPtEnc)
+    (hPtEnc : ∀ p : Pt, PtPre p → Wd.q (ptEncTag C K Dh encPt encT decT lam I) p ≤ bPtEnc)
     (hU8Lit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.u8Lit currentVersion)) () ≤ bU8Lit)
-    (hU32OfNat : ∀ n : ℕ, Fits w n →
+    (hU32OfNat : ∀ n : ℕ, Fits w n → IdxPre n →
       Wd.f (pureOpSite C K Dh encPt encT decT lam .u32OfNat) n ≤ bU32OfNat)
     (hSigEncW : ∀ hdr ct pq ad? idS idR mk,
       ct.length ≤ ctCap → pq.length ≤ pqCap → optBytesLen ad? ≤ adCap →
@@ -1119,7 +1144,8 @@ theorem aeadEncExpr_fits (hw : 64 ≤ w)
     SessOK w (aEnc ℓ Pt) A Wd
       (fun ρ : Env [.prod BV256 (.prod (.prod (.prod .nat fig8HdrT) lpubT) PlainT), .prod IdKey IdKey] =>
         let ad := (envHd ρ).2.1
-        optPtBitsLe ptCap ad.1.2.2 ∧ ad.2.2.1.length ≤ pqCap ∧ optBytesLen ad.2.2.2.2 ≤ adCap)
+        IdxPre (ad.1.1 - 1) ∧ optPtPred PtPre ad.1.2.2 ∧
+        ad.2.2.1.length ≤ pqCap ∧ optBytesLen ad.2.2.2.2 ≤ adCap)
       (liftReE C K Dh encPt encT decT lam I hw0 (aeadEncExpr ℓ Pt C Dh encPt encT lam))
       (fun ρ res => res.1.1.length ≤ rawCap ∧ res.2 = (envHd ρ).2.1.2.2.2.1)
       (bU32Lit + bDerive + bAesEnc + bU8Lit + max (bPkLit + bPkOf) bPtEnc +
@@ -1129,10 +1155,15 @@ theorem aeadEncExpr_fits (hw : 64 ≤ w)
   let mksT : Ty (atomicSig ℓ Pt) := .prod BV256 (.prod BV256 (.prod BV128 U32))
   let P0 : Env [argT, .prod IdKey IdKey] → Prop := fun ρ =>
     let ad := (envHd ρ).2.1
-    optPtBitsLe ptCap ad.1.2.2 ∧ ad.2.2.1.length ≤ pqCap ∧ optBytesLen ad.2.2.2.2 ≤ adCap
+    IdxPre (ad.1.1 - 1) ∧ optPtPred PtPre ad.1.2.2 ∧
+    ad.2.2.1.length ≤ pqCap ∧ optBytesLen ad.2.2.2.2 ≤ adCap
   let P1 : Env (mksT :: [argT, .prod IdKey IdKey]) → Prop := fun ρ' => P0 (envTl ρ') ∧ True
   let P2 : Env (B 32 :: mksT :: [argT, .prod IdKey IdKey]) → Prop :=
     fun ρ'' => P1 (envTl ρ'') ∧ (envHd ρ'').length ≤ rawCap
+  have hbitsMin : ∀ n : ℕ, Fits w n → n ≤ rawCap →
+      ReductionDsl.bits n / 256 ≤ min (w / 256) ((rawCap + 1) / 256) := fun n hn hle =>
+    Nat.le_min.mpr ⟨Nat.div_le_div_right (bits_le_of_fits (by omega) hn),
+      Nat.div_le_div_right ((bits_le_succ_nat n).trans (Nat.add_le_add_right hle 1))⟩
   have hmU32Lit : SessOK w (aEnc ℓ Pt) A Wd P0
       (liftReE C K Dh encPt encT decT lam I hw0
         (Expr.op (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam) (Sum.inl (Sum.inl (.u32Lit 0#32))) .unit))
@@ -1192,11 +1223,11 @@ theorem aeadEncExpr_fits (hw : 64 ≤ w)
     have hopt : SessOK w (aEnc ℓ Pt) A Wd P1
         (liftReE C K Dh encPt encT decT lam I hw0
           (.snd (.snd (.fst (.fst (.snd (.var (.succ .zero))))))))
-        (fun _ op => optPtBitsLe ptCap op) 0 :=
+        (fun _ op => optPtPred PtPre op) 0 :=
       liftReE_of_qFree _ rfl (fun _ _ _ => trivial)
-        (fun ρ' hP _ => by rcases ρ' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hP.1.1)
+        (fun ρ' hP _ => by rcases ρ' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hP.1.2.1)
         (fun _ _ _ => le_rfl)
-    exact (srkExpr_sessOK hw _ hopt hPkLit hPkOf hPtEnc).conseq
+    exact (srkExpr_sessOK_gen hw _ hopt hPkLit hPkOf hPtEnc).conseq
       (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
   have hu8 : SessOK w (aEnc ℓ Pt) A Wd P1
       (liftReE C K Dh encPt encT decT lam I hw0
@@ -1215,12 +1246,17 @@ theorem aeadEncExpr_fits (hw : 64 ≤ w)
           (Sum.inl (Sum.inl .u32OfNat))
           (.sub (.fst (.fst (.fst (.snd (.var (.succ .zero)))))) (.nat 1))))
       (fun _ _ => True) bU32OfNat := by
-    have hsub := liftReE_sub (liftReE_fst (liftReE_fst (liftReE_fst (liftReE_snd
-      (liftReE_var (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0) P1 (.succ .zero))))))
-      (liftReE_nat P1 1 (lt_of_lt_of_le (by norm_num : 1 < 2 ^ 64)
-        (Nat.pow_le_pow_right (by omega) hw)))
+    have hsub : SessOK w (aEnc ℓ Pt) A Wd P1
+        (liftReE C K Dh encPt encT decT lam I hw0
+          (.sub (.fst (.fst (.fst (.snd (.var (.succ .zero)))))) (.nat 1)))
+        (fun _ n => IdxPre n) 0 :=
+      liftReE_of_qFree _ rfl
+        (fun _ _ _ => ⟨trivial, lt_of_lt_of_le (by norm_num : 1 < 2 ^ 64)
+          (Nat.pow_le_pow_right (by omega) hw)⟩)
+        (fun ρ' hP _ => by rcases ρ' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hP.1.1)
+        (fun _ _ _ => le_rfl)
     exact (liftReE_op_atomicPure .u32OfNat hsub (Q := fun _ _ => True) (Bo := bU32OfNat)
-      (fun _ n _ _ hn => ⟨valFitsW_u32 hw _, fits_u32OfNat_ioW hw hn, hU32OfNat n hn, trivial⟩)).conseq
+      (fun _ n _ hidx hn => ⟨valFitsW_u32 hw _, fits_u32OfNat_ioW hw hn, hU32OfNat n hn hidx, trivial⟩)).conseq
       (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
   have hids : SessOK w (aEnc ℓ Pt) A Wd P1
       (liftReE C K Dh encPt encT decT lam I hw0
@@ -1234,22 +1270,21 @@ theorem aeadEncExpr_fits (hw : 64 ≤ w)
     have h2 : Fits w 2 := lt_of_lt_of_le (by norm_num : 2 < 2 ^ 64) (Nat.pow_le_pow_right (by omega) hw)
     have h1 : Fits w 1 := lt_of_lt_of_le (by norm_num : 1 < 2 ^ 64) (Nat.pow_le_pow_right (by omega) hw)
     refine ⟨⟨⟨h2, trivial⟩, h1⟩, ?_⟩
-    by_cases he : a.2.1.1.2.1 % 2 = 1
-    · change (if decide (a.2.1.1.2.1 % 2 = 1) = true then True else True ∧ True); simp [he]
-    · change (if decide (a.2.1.1.2.1 % 2 = 1) = true then True else True ∧ True); simp [he]
+    by_cases he : a.2.1.1.2.1 % 2 = 1 <;>
+      (change (if decide (a.2.1.1.2.1 % 2 = 1) = true then True else True ∧ True); simp [he])
   have hpq : SessOK w (aEnc ℓ Pt) A Wd P1
       (liftReE C K Dh encPt encT decT lam I hw0
         (.fst (.snd (.snd (.fst (.snd (.var (.succ .zero))))))))
       (fun _ (pq : List (BitVec 8)) => pq.length ≤ pqCap) 0 :=
     liftReE_of_qFree _ rfl (fun _ _ _ => trivial)
-      (fun ρ' hP _ => by rcases ρ' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hP.1.2.1)
+      (fun ρ' hP _ => by rcases ρ' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hP.1.2.2.1)
       (fun _ _ _ => le_rfl)
   have had : SessOK w (aEnc ℓ Pt) A Wd P1
       (liftReE C K Dh encPt encT decT lam I hw0
         (.snd (.snd (.snd (.snd (.fst (.snd (.var (.succ .zero)))))))))
       (fun _ (ad? : Option (List (BitVec 8))) => optBytesLen ad? ≤ adCap) 0 :=
     liftReE_of_qFree _ rfl (fun _ _ _ => trivial)
-      (fun ρ' hP _ => by rcases ρ' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hP.1.2.2)
+      (fun ρ' hP _ => by rcases ρ' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hP.1.2.2.2)
       (fun _ _ _ => le_rfl)
   have hshdr := liftReE_pair hu8 (liftReE_pair hsrk (liftReE_pair hctr
     (liftReE_fst (liftReE_snd (liftReE_fst (liftReE_snd
@@ -1314,7 +1349,7 @@ theorem aeadEncExpr_fits (hw : 64 ≤ w)
           subst hrawEq
           have hle : raw.length ≤ rawCap := hP.2
           have hrlFits : Fits w raw.length := lt_of_le_of_lt (by omega : raw.length ≤ 9 * rawCap + 1) hRawFits
-          have hbits : ReductionDsl.bits raw.length ≤ w := bits_le_of_fits (by omega) hrlFits
+          have hbm := hbitsMin raw.length hrlFits hle
           have hd := Nat.div_le_div_right (c := 32) (by omega : raw.length + 31 ≤ rawCap + 31)
           have hio : Fits w (opFitsK * w * ((atomicFig8Ops ℓ Pt C Dh encPt encT lam).ioW
               (Sum.inl (Sum.inl (.bytesLen 32))) raw + 1)) := by
@@ -1324,8 +1359,7 @@ theorem aeadEncExpr_fits (hw : 64 ≤ w)
           exact ⟨hrlFits, hio, hBLen raw hle, rfl⟩)).conseq
         (fun _ h => h) (fun _ _ _ h => h) (by omega)
     have h8 := liftReE_nat (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0) P2 8
-      (lt_of_lt_of_le (by norm_num : 8 < 2 ^ 64)
-        (Nat.pow_le_pow_right (by omega) hw))
+      (lt_of_lt_of_le (by norm_num : 8 < 2 ^ 64) (Nat.pow_le_pow_right (by omega) hw))
     exact (liftReE_sub hbl h8).conseq (fun _ h => h)
       (fun _ _ _ ⟨_, _, h1, h2, hsub⟩ => by rw [hsub, h1, h2]) (by omega)
   have hser : SessOK w (aEnc ℓ Pt) A Wd P2
@@ -1340,11 +1374,9 @@ theorem aeadEncExpr_fits (hw : 64 ≤ w)
         rcases ρ' with _ | ⟨raw0, _⟩
         have hrawEq : p.2 = raw0 := hp.2
         have hrawLe : p.2.length ≤ rawCap := hrawEq ▸ hP.2
-        have hnLe : p.1 ≤ rawCap := by
-          rw [hp.1]
-          exact (Nat.sub_le _ _).trans hP.2
+        have hnLe : p.1 ≤ rawCap := by rw [hp.1]; exact (Nat.sub_le _ _).trans hP.2
         have htLe : (p.2.take p.1).length ≤ rawCap := le_trans (List.length_take_le' _ _) hrawLe
-        have hbits : ReductionDsl.bits p.1 ≤ w := bits_le_of_fits (by omega) hfp.1
+        have hbm := hbitsMin p.1 hfp.1 hnLe
         have hd1 := Nat.div_le_div_right (c := 32) (by omega : p.2.length + 31 ≤ rawCap + 31)
         have hd2 := Nat.div_le_div_right (c := 32) (by omega : (p.2.take p.1).length + 31 ≤ rawCap + 31)
         have hio : Fits w (opFitsK * w * ((atomicFig8Ops ℓ Pt C Dh encPt encT lam).ioW
@@ -1368,13 +1400,12 @@ theorem aeadEncExpr_fits (hw : 64 ≤ w)
         rcases ρ' with _ | ⟨raw0, _⟩
         have hrawEq : p.2 = raw0 := hp.2
         have hrawLe : p.2.length ≤ rawCap := hrawEq ▸ hP.2
-        have hnEq : p.1 = p.2.length - 8 := by
-          have hp1 : p.1 = raw0.length - 8 := hp.1
-          rw [hp1, hrawEq]
+        have hnEq : p.1 = p.2.length - 8 := by have hp1 : p.1 = raw0.length - 8 := hp.1; rw [hp1, hrawEq]
+        have hnLe : p.1 ≤ rawCap := by rw [hnEq]; exact (Nat.sub_le _ _).trans hrawLe
         have hdropLe : (p.2.drop p.1).length ≤ 8 := by rw [List.length_drop, hnEq]; omega
         have h8Fit : Fits w (9 * 8 + 1) :=
           lt_of_lt_of_le (by norm_num : 9 * 8 + 1 < 2 ^ 64) (Nat.pow_le_pow_right (by omega) hw)
-        have hbits : ReductionDsl.bits p.1 ≤ w := bits_le_of_fits (by omega) hfp.1
+        have hbm := hbitsMin p.1 hfp.1 hnLe
         have hd1 := Nat.div_le_div_right (c := 32) (by omega : p.2.length + 31 ≤ rawCap + 31)
         have hio : Fits w (opFitsK * w * ((atomicFig8Ops ℓ Pt C Dh encPt encT lam).ioW
             (Sum.inl (Sum.inl (.bytesDrop 32))) p + 1)) := by
@@ -1436,6 +1467,194 @@ theorem aeadEncExpr_fits (hw : 64 ≤ w)
       res.1.1.length ≤ rawCap ∧ res.2 = (envHd ρ).2.1.2.2.2.1)
     hmMks hlet1).conseq (fun _ h => h) (fun _ _ _ h => h) (by omega)
 
+/-- **`aeadEncExpr` (`fsSend` payload encryption):** wraps `deriveMsgKeys`, `aes256CbcEnc`,
+optional `ptEncPk` (`dummyKey` fallback), `signalMsgEncode`, `bytesLen`/`bytesTake`/
+`bytesDrop`/`bytesTakeK`/`bytesToU64Le`. Tight postcondition: serialized length `≤ rawCap` and
+copied salt equals input `saltBv`. -/
+theorem aeadEncExpr_fits (hw : 64 ≤ w)
+    {ptCap pqCap adCap ctCap rawCap : ℕ}
+    (hRawFits : Fits w (9 * rawCap + 1))
+    (hCtFits : Fits w (9 * ctCap + 1))
+    (hIoBytes : Fits w (opFitsK * w * (1 + ((rawCap + 31) / 32 + 1) + (w + 1) +
+      ((rawCap + 31) / 32 + 1) + 4)))
+    {bU32Lit bDerive bAesEnc bPkLit bPkOf bPtEnc bU8Lit bU32OfNat bSigEnc
+      bBLen bBTake bBDrop bBTakeK bToU64 : ℕ}
+    (hU32Lit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.u32Lit 0#32)) () ≤ bU32Lit)
+    (hDerive : ∀ x, Wd.q (symTag C K Dh encPt encT decT lam I .deriveMsgKeys) x ≤ bDerive)
+    (hAesEncW : ∀ x, Wd.q (symTag C K Dh encPt encT decT lam I .aes256CbcEnc) x ≤ bAesEnc)
+    (hAesEncA : ∀ x ct, A (symTag C K Dh encPt encT decT lam I .aes256CbcEnc) x ct →
+      ct.length ≤ ctCap)
+    (hPkLit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.pbytesLit 32 (vecU8 dummyKey.bytes))) () ≤ bPkLit)
+    (hPkOf : Wd.f (pureOpSite C K Dh encPt encT decT lam .pkOfPbytes) (vecU8 dummyKey.bytes) ≤ bPkOf)
+    (hPtEnc : ∀ p : Pt, (BitCodec.encode p).length ≤ ptCap →
+      Wd.q (ptEncTag C K Dh encPt encT decT lam I) p ≤ bPtEnc)
+    (hU8Lit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.u8Lit currentVersion)) () ≤ bU8Lit)
+    (hU32OfNat : ∀ n : ℕ, Fits w n →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam .u32OfNat) n ≤ bU32OfNat)
+    (hSigEncW : ∀ hdr ct pq ad? idS idR mk,
+      ct.length ≤ ctCap → pq.length ≤ pqCap → optBytesLen ad? ≤ adCap →
+      Wd.q (symTag C K Dh encPt encT decT lam I .signalMsgEncode)
+        (hdr, (ct, (pq, (ad?, (idS, (idR, mk)))))) ≤ bSigEnc)
+    (hSigEncA : ∀ x raw, A (symTag C K Dh encPt encT decT lam I .signalMsgEncode) x raw →
+      raw.length ≤ rawCap)
+    (hBLen : ∀ raw : List (BitVec 8), raw.length ≤ rawCap →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesLen 32)) raw ≤ bBLen)
+    (hBTake : ∀ (n : ℕ) (raw : List (BitVec 8)), n ≤ rawCap → raw.length ≤ rawCap →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesTake 32)) (n, raw) ≤ bBTake)
+    (hBDrop : ∀ (n : ℕ) (raw : List (BitVec 8)), n = raw.length - 8 → raw.length ≤ rawCap →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesDrop 32)) (n, raw) ≤ bBDrop)
+    (hBTakeK : ∀ bs : List (BitVec 8), bs.length ≤ 8 →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesTakeK 32 8)) bs ≤ bBTakeK)
+    (hToU64 : ∀ bs : List (BitVec 8), bs.length ≤ 8 →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam .bytesToU64Le) bs ≤ bToU64) :
+    SessOK w (aEnc ℓ Pt) A Wd
+      (fun ρ : Env [.prod BV256 (.prod (.prod (.prod .nat fig8HdrT) lpubT) PlainT), .prod IdKey IdKey] =>
+        let ad := (envHd ρ).2.1
+        optPtBitsLe ptCap ad.1.2.2 ∧ ad.2.2.1.length ≤ pqCap ∧ optBytesLen ad.2.2.2.2 ≤ adCap)
+      (liftReE C K Dh encPt encT decT lam I hw0 (aeadEncExpr ℓ Pt C Dh encPt encT lam))
+      (fun ρ res => res.1.1.length ≤ rawCap ∧ res.2 = (envHd ρ).2.1.2.2.2.1)
+      (bU32Lit + bDerive + bAesEnc + bU8Lit + max (bPkLit + bPkOf) bPtEnc +
+        bU32OfNat + bSigEnc + bBLen + bBTake + bBLen + bBDrop + bBTakeK + bToU64) :=
+  (aeadEncExpr_core hw (PtPre := fun p => (BitCodec.encode p).length ≤ ptCap) (IdxPre := fun _ => True)
+    hRawFits hCtFits (lt_of_le_of_lt (Nat.mul_le_mul_left _ (by
+      have : min (w / 256) ((rawCap + 1) / 256) ≤ w / 256 := Nat.min_le_left _ _
+      omega)) hIoBytes)
+    hU32Lit hDerive hAesEncW hAesEncA hPkLit hPkOf hPtEnc hU8Lit (fun n hn _ => hU32OfNat n hn)
+    hSigEncW hSigEncA hBLen hBTake hBDrop hBTakeK hToU64).conseq
+    (fun ρ h => ⟨trivial, by have h1 := h.1; revert h1; cases (envHd ρ).2.1.1.2.2 <;> exact id, h.2.1, h.2.2⟩)
+    (fun _ _ _ h => h) le_rfl
+
+/-- Parametric core **`fsSendExpr`** certificate (arbitrary `PtPre` & `IdxPre`). -/
+theorem fsSendExpr_core (hw : 64 ≤ w)
+    {PtPre : Pt → Prop} {IdxPre : ℕ → Prop} {pqCap adCap ctCap rawCap : ℕ}
+    (hRawFits : Fits w (9 * rawCap + 1))
+    (hCtFits : Fits w (9 * ctCap + 1))
+    (hIoBytes : Fits w (opFitsK * w * (1 + ((rawCap + 31) / 32 + 1) +
+      (min (w / 256) ((rawCap + 1) / 256) + 1) + ((rawCap + 31) / 32 + 1) + 4)))
+    {bLitC bLitM bHmac bU32Lit bDerive bAesEnc bPkLit bPkOf bPtEnc bU8Lit bU32OfNat bSigEnc
+      bBLen bBTake bBDrop bBTakeK bToU64 : ℕ}
+    (hLitC : Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesLit 1 [chainKeySeed])) () ≤ bLitC)
+    (hLitM : Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesLit 1 [messageKeySeed])) () ≤ bLitM)
+    (hHmac : ∀ (k : BitVec 256) (s : List (BitVec 8)), s.length = 1 →
+      Wd.q (symTag C K Dh encPt encT decT lam I (.hmacSha256Op 1)) (k, s) ≤ bHmac)
+    (hU32Lit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.u32Lit 0#32)) () ≤ bU32Lit)
+    (hDerive : ∀ x, Wd.q (symTag C K Dh encPt encT decT lam I .deriveMsgKeys) x ≤ bDerive)
+    (hAesEncW : ∀ x, Wd.q (symTag C K Dh encPt encT decT lam I .aes256CbcEnc) x ≤ bAesEnc)
+    (hAesEncA : ∀ x ct, A (symTag C K Dh encPt encT decT lam I .aes256CbcEnc) x ct →
+      ct.length ≤ ctCap)
+    (hPkLit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.pbytesLit 32 (vecU8 dummyKey.bytes))) () ≤ bPkLit)
+    (hPkOf : Wd.f (pureOpSite C K Dh encPt encT decT lam .pkOfPbytes) (vecU8 dummyKey.bytes) ≤ bPkOf)
+    (hPtEnc : ∀ p : Pt, PtPre p → Wd.q (ptEncTag C K Dh encPt encT decT lam I) p ≤ bPtEnc)
+    (hU8Lit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.u8Lit currentVersion)) () ≤ bU8Lit)
+    (hU32OfNat : ∀ n : ℕ, Fits w n → IdxPre n →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam .u32OfNat) n ≤ bU32OfNat)
+    (hSigEncW : ∀ hdr ct pq ad? idS idR mk,
+      ct.length ≤ ctCap → pq.length ≤ pqCap → optBytesLen ad? ≤ adCap →
+      Wd.q (symTag C K Dh encPt encT decT lam I .signalMsgEncode)
+        (hdr, (ct, (pq, (ad?, (idS, (idR, mk)))))) ≤ bSigEnc)
+    (hSigEncA : ∀ x raw, A (symTag C K Dh encPt encT decT lam I .signalMsgEncode) x raw →
+      raw.length ≤ rawCap)
+    (hBLen : ∀ raw : List (BitVec 8), raw.length ≤ rawCap →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesLen 32)) raw ≤ bBLen)
+    (hBTake : ∀ (n : ℕ) (raw : List (BitVec 8)), n ≤ rawCap → raw.length ≤ rawCap →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesTake 32)) (n, raw) ≤ bBTake)
+    (hBDrop : ∀ (n : ℕ) (raw : List (BitVec 8)), n = raw.length - 8 → raw.length ≤ rawCap →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesDrop 32)) (n, raw) ≤ bBDrop)
+    (hBTakeK : ∀ bs : List (BitVec 8), bs.length ≤ 8 →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesTakeK 32 8)) bs ≤ bBTakeK)
+    (hToU64 : ∀ bs : List (BitVec 8), bs.length ≤ 8 →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam .bytesToU64Le) bs ≤ bToU64) :
+    SessOK w (aEnc ℓ Pt) A Wd
+      (fun ρ : Env [.prod fsSendStT (.prod fig8HdrT (.prod lpubT PlainT)), .prod IdKey IdKey] =>
+        let (ss, hdr, pub, _) := envHd ρ
+        Fits w (ss.2 + 1) ∧ IdxPre ss.2 ∧ optPtPred PtPre hdr.2 ∧
+        pub.2.1.length ≤ pqCap ∧ optBytesLen pub.2.2.2 ≤ adCap)
+      (liftReE C K Dh encPt encT decT lam I hw0 (fsSendExpr ℓ Pt C Dh encPt encT lam))
+      (fun ρ res =>
+        res.1.2 = (envHd ρ).1.2 + 1 ∧ res.2.1 = (envHd ρ).1.2 + 1 ∧
+        res.2.2.1.1.length ≤ rawCap ∧ res.2.2.2 = (envHd ρ).2.2.1.2.2.1)
+      (bLitC + bLitM + 2 * bHmac +
+        (bU32Lit + bDerive + bAesEnc + bU8Lit + max (bPkLit + bPkOf) bPtEnc +
+          bU32OfNat + bSigEnc + bBLen + bBTake + bBLen + bBDrop + bBTakeK + bToU64)) := by
+  dsimp only [fsSendExpr]
+  let inT : Ty (atomicSig ℓ Pt) := .prod fsSendStT (.prod fig8HdrT (.prod lpubT PlainT))
+  let P0 : Env [inT, .prod IdKey IdKey] → Prop := fun ρ =>
+    let (ss, hdr, pub, _) := envHd ρ
+    Fits w (ss.2 + 1) ∧ IdxPre ss.2 ∧ optPtPred PtPre hdr.2 ∧
+    pub.2.1.length ≤ pqCap ∧ optBytesLen pub.2.2.2 ≤ adCap
+  let P1 : Env (.prod BV256 BV256 :: [inT, .prod IdKey IdKey]) → Prop := fun ρ' => P0 (envTl ρ') ∧ True
+  have hck := chainGenExpr_sessOK hw (.fst (.fst (.var .zero)))
+    ((liftReE_fst (liftReE_fst (liftReE_var (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0) P0
+      (.zero : Var [inT, .prod IdKey IdKey] inT)))).conseq (fun _ h => h)
+      (fun _ _ _ _ => trivial) le_rfl)
+    hLitC hLitM hHmac
+  have hi1 : SessOK w (aEnc ℓ Pt) A Wd P1
+      (liftReE C K Dh encPt encT decT lam I hw0 (.add (.snd (.fst (.var (.succ .zero)))) (.nat 1)))
+      (fun ρ' n => n = (envHd (envTl ρ')).1.2 + 1) 0 :=
+    liftReE_of_qFree _ rfl
+      (fun ρ' hP _ => by
+        rcases ρ' with _ | ⟨_, _ | ⟨⟨ss, _⟩, _⟩⟩
+        exact ⟨trivial, lt_of_lt_of_le (by norm_num : 1 < 2 ^ 64)
+          (Nat.pow_le_pow_right (by omega) hw), hP.1.1⟩)
+      (fun ρ' _ _ => by rcases ρ' with _ | ⟨_, _ | ⟨⟨ss, _⟩, _⟩⟩; rfl)
+      (fun _ _ _ => le_rfl)
+  have hencArg : SessOK w (aEnc ℓ Pt) A Wd P1
+      (liftReE C K Dh encPt encT decT lam I hw0
+        (.pair (.snd (.var .zero))
+          (.pair (.pair (.pair (.add (.snd (.fst (.var (.succ .zero)))) (.nat 1))
+            (.fst (.snd (.var (.succ .zero))))) (.fst (.snd (.snd (.var (.succ .zero))))))
+            (.snd (.snd (.snd (.var (.succ .zero))))))))
+      (fun ρ' a =>
+        IdxPre (a.2.1.1.1 - 1) ∧ optPtPred PtPre a.2.1.1.2.2 ∧ a.2.1.2.2.1.length ≤ pqCap ∧
+        optBytesLen a.2.1.2.2.2.2 ≤ adCap ∧
+        a.2.1.2.2.2.1 = (envHd (envTl ρ')).2.2.1.2.2.1) 0 := by
+    refine liftReE_of_qFree _ rfl ?_ ?_ (fun _ _ _ => le_rfl)
+    · intro ρ' hP _
+      rcases ρ' with _ | ⟨_, _ | ⟨⟨ss, _⟩, _⟩⟩
+      exact ⟨trivial, ⟨⟨⟨⟨trivial, lt_of_lt_of_le (by norm_num : 1 < 2 ^ 64)
+        (Nat.pow_le_pow_right (by omega) hw), hP.1.1⟩, trivial⟩, trivial⟩, trivial⟩⟩
+    · intro ρ' hP _
+      rcases ρ' with _ | ⟨_, _ | ⟨⟨ss, hdr, pub, m⟩, _⟩⟩
+      change IdxPre (ss.2 + 1 - 1) ∧ optPtPred PtPre hdr.2 ∧
+        pub.2.1.length ≤ pqCap ∧ optBytesLen pub.2.2.2 ≤ adCap ∧ pub.2.2.1 = pub.2.2.1
+      exact ⟨by simpa [Nat.add_sub_cancel] using hP.1.2.1, hP.1.2.2.1, hP.1.2.2.2.1, hP.1.2.2.2.2, rfl⟩
+  have hae := aeadEncExpr_core (I := I) (A := A) (Wd := Wd) hw (PtPre := PtPre) (IdxPre := IdxPre)
+    hRawFits hCtFits hIoBytes hU32Lit hDerive hAesEncW hAesEncA hPkLit hPkOf hPtEnc hU8Lit hU32OfNat
+    hSigEncW hSigEncA hBLen hBTake hBDrop hBTakeK hToU64
+  have hct : SessOK w (aEnc ℓ Pt) A Wd P1
+      (liftReE C K Dh encPt encT decT lam I hw0
+        (appAux ℓ Pt C Dh encPt encT lam (aeadEncExpr ℓ Pt C Dh encPt encT lam)
+          (.pair (.snd (.var .zero))
+            (.pair (.pair (.pair (.add (.snd (.fst (.var (.succ .zero)))) (.nat 1))
+              (.fst (.snd (.var (.succ .zero))))) (.fst (.snd (.snd (.var (.succ .zero))))))
+              (.snd (.snd (.snd (.var (.succ .zero)))))))
+          (.succ (.succ .zero))))
+      (fun ρ' res => res.1.1.length ≤ rawCap ∧ res.2 = (envHd (envTl ρ')).2.2.1.2.2.1)
+      (0 + (bU32Lit + bDerive + bAesEnc + bU8Lit + max (bPkLit + bPkOf) bPtEnc +
+        bU32OfNat + bSigEnc + bBLen + bBTake + bBLen + bBDrop + bBTakeK + bToU64)) :=
+    liftReE_appAux
+      (a := .prod BV256 (.prod (.prod (.prod .nat fig8HdrT) lpubT) PlainT))
+      (b := wireSaltCtT)
+      (Paux := fun a _ =>
+        IdxPre (a.2.1.1.1 - 1) ∧ optPtPred PtPre a.2.1.1.2.2 ∧ a.2.1.2.2.1.length ≤ pqCap ∧
+        optBytesLen a.2.1.2.2.2.2 ≤ adCap)
+      (Qaux := fun a _ res => res.1.1.length ≤ rawCap ∧ res.2 = a.2.1.2.2.2.1)
+      (aeadEncExpr ℓ Pt C Dh encPt encT lam) _ (.succ (.succ .zero))
+      hencArg hae
+      (fun _ x _ hx => ⟨hx.1, hx.2.1, hx.2.2.1, hx.2.2.2.1⟩)
+      (fun _ x y _ hx hy => ⟨hy.1, hy.2.trans hx.2.2.2.2⟩)
+  have hres := liftReE_pair
+    (liftReE_pair (liftReE_fst (liftReE_var (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0) P1 .zero)) hi1)
+    (liftReE_pair hi1 hct)
+  exact (liftReE_letE
+    (Qb := fun (ρ : Env [inT, .prod IdKey IdKey])
+        (res : (Ty.prod fsSendStT (lctT (ℓ := ℓ) (Pt := Pt))).denote) =>
+      res.1.2 = (envHd ρ).1.2 + 1 ∧ res.2.1 = (envHd ρ).1.2 + 1 ∧
+      res.2.2.1.1.length ≤ rawCap ∧ res.2.2.2 = (envHd ρ).2.2.1.2.2.1)
+    hck (hres.conseq (fun _ h => h)
+      (fun _ _ _ ⟨⟨_, h1⟩, h2, h3, h4⟩ => ⟨h1, h2, h3, h4⟩) le_rfl)).conseq
+    (fun _ h => h) (fun _ _ _ h => h) (by omega)
+
 theorem fsSendExpr_fits (hw : 64 ≤ w)
     {ptCap pqCap adCap ctCap rawCap : ℕ}
     (hRawFits : Fits w (9 * rawCap + 1))
@@ -1487,83 +1706,15 @@ theorem fsSendExpr_fits (hw : 64 ≤ w)
         res.2.2.1.1.length ≤ rawCap ∧ res.2.2.2 = (envHd ρ).2.2.1.2.2.1)
       (bLitC + bLitM + 2 * bHmac +
         (bU32Lit + bDerive + bAesEnc + bU8Lit + max (bPkLit + bPkOf) bPtEnc +
-          bU32OfNat + bSigEnc + bBLen + bBTake + bBLen + bBDrop + bBTakeK + bToU64)) := by
-  dsimp only [fsSendExpr]
-  let inT : Ty (atomicSig ℓ Pt) := .prod fsSendStT (.prod fig8HdrT (.prod lpubT PlainT))
-  let P0 : Env [inT, .prod IdKey IdKey] → Prop := fun ρ =>
-    let (ss, hdr, pub, _) := envHd ρ
-    Fits w (ss.2 + 1) ∧ optPtBitsLe ptCap hdr.2 ∧
-    pub.2.1.length ≤ pqCap ∧ optBytesLen pub.2.2.2 ≤ adCap
-  let P1 : Env (.prod BV256 BV256 :: [inT, .prod IdKey IdKey]) → Prop := fun ρ' => P0 (envTl ρ') ∧ True
-  have hck := chainGenExpr_sessOK hw (.fst (.fst (.var .zero)))
-    ((liftReE_fst (liftReE_fst (liftReE_var (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0) P0
-      (.zero : Var [inT, .prod IdKey IdKey] inT)))).conseq (fun _ h => h)
-      (fun _ _ _ _ => trivial) le_rfl)
-    hLitC hLitM hHmac
-  have hi1 : SessOK w (aEnc ℓ Pt) A Wd P1
-      (liftReE C K Dh encPt encT decT lam I hw0 (.add (.snd (.fst (.var (.succ .zero)))) (.nat 1)))
-      (fun ρ' n => n = (envHd (envTl ρ')).1.2 + 1) 0 :=
-    liftReE_of_qFree _ rfl
-      (fun ρ' hP _ => by
-        rcases ρ' with _ | ⟨_, _ | ⟨⟨ss, _⟩, _⟩⟩
-        exact ⟨trivial, lt_of_lt_of_le (by norm_num : 1 < 2 ^ 64)
-          (Nat.pow_le_pow_right (by omega) hw), hP.1.1⟩)
-      (fun ρ' _ _ => by rcases ρ' with _ | ⟨_, _ | ⟨⟨ss, _⟩, _⟩⟩; rfl)
-      (fun _ _ _ => le_rfl)
-  have hencArg : SessOK w (aEnc ℓ Pt) A Wd P1
-      (liftReE C K Dh encPt encT decT lam I hw0
-        (.pair (.snd (.var .zero))
-          (.pair (.pair (.pair (.add (.snd (.fst (.var (.succ .zero)))) (.nat 1))
-            (.fst (.snd (.var (.succ .zero))))) (.fst (.snd (.snd (.var (.succ .zero))))))
-            (.snd (.snd (.snd (.var (.succ .zero))))))))
-      (fun ρ' a =>
-        optPtBitsLe ptCap a.2.1.1.2.2 ∧ a.2.1.2.2.1.length ≤ pqCap ∧
-        optBytesLen a.2.1.2.2.2.2 ≤ adCap ∧
-        a.2.1.2.2.2.1 = (envHd (envTl ρ')).2.2.1.2.2.1) 0 := by
-    refine liftReE_of_qFree _ rfl ?_ ?_ (fun _ _ _ => le_rfl)
-    · intro ρ' hP _
-      rcases ρ' with _ | ⟨_, _ | ⟨⟨ss, _⟩, _⟩⟩
-      exact ⟨trivial, ⟨⟨⟨⟨trivial, lt_of_lt_of_le (by norm_num : 1 < 2 ^ 64)
-        (Nat.pow_le_pow_right (by omega) hw), hP.1.1⟩, trivial⟩, trivial⟩, trivial⟩⟩
-    · intro ρ' hP _
-      rcases ρ' with _ | ⟨_, _ | ⟨⟨ss, hdr, pub, m⟩, _⟩⟩
-      exact ⟨hP.1.2.1, hP.1.2.2.1, hP.1.2.2.2, rfl⟩
-  have hae := aeadEncExpr_fits (I := I) (A := A) (Wd := Wd) hw hRawFits hCtFits hIoBytes
-    hU32Lit hDerive hAesEncW hAesEncA hPkLit hPkOf hPtEnc hU8Lit hU32OfNat
-    hSigEncW hSigEncA hBLen hBTake hBDrop hBTakeK hToU64
-  have hct : SessOK w (aEnc ℓ Pt) A Wd P1
-      (liftReE C K Dh encPt encT decT lam I hw0
-        (appAux ℓ Pt C Dh encPt encT lam (aeadEncExpr ℓ Pt C Dh encPt encT lam)
-          (.pair (.snd (.var .zero))
-            (.pair (.pair (.pair (.add (.snd (.fst (.var (.succ .zero)))) (.nat 1))
-              (.fst (.snd (.var (.succ .zero))))) (.fst (.snd (.snd (.var (.succ .zero))))))
-              (.snd (.snd (.snd (.var (.succ .zero)))))))
-          (.succ (.succ .zero))))
-      (fun ρ' res => res.1.1.length ≤ rawCap ∧ res.2 = (envHd (envTl ρ')).2.2.1.2.2.1)
-      (0 + (bU32Lit + bDerive + bAesEnc + bU8Lit + max (bPkLit + bPkOf) bPtEnc +
-        bU32OfNat + bSigEnc + bBLen + bBTake + bBLen + bBDrop + bBTakeK + bToU64)) :=
-    liftReE_appAux
-      (a := .prod BV256 (.prod (.prod (.prod .nat fig8HdrT) lpubT) PlainT))
-      (b := wireSaltCtT)
-      (Paux := fun a _ =>
-        optPtBitsLe ptCap a.2.1.1.2.2 ∧ a.2.1.2.2.1.length ≤ pqCap ∧
-        optBytesLen a.2.1.2.2.2.2 ≤ adCap)
-      (Qaux := fun a _ res => res.1.1.length ≤ rawCap ∧ res.2 = a.2.1.2.2.2.1)
-      (aeadEncExpr ℓ Pt C Dh encPt encT lam) _ (.succ (.succ .zero))
-      hencArg hae
-      (fun _ x _ hx => ⟨hx.1, hx.2.1, hx.2.2.1⟩)
-      (fun _ x y _ hx hy => ⟨hy.1, hy.2.trans hx.2.2.2⟩)
-  have hres := liftReE_pair
-    (liftReE_pair (liftReE_fst (liftReE_var (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0) P1 .zero)) hi1)
-    (liftReE_pair hi1 hct)
-  exact (liftReE_letE
-    (Qb := fun (ρ : Env [inT, .prod IdKey IdKey])
-        (res : (Ty.prod fsSendStT (lctT (ℓ := ℓ) (Pt := Pt))).denote) =>
-      res.1.2 = (envHd ρ).1.2 + 1 ∧ res.2.1 = (envHd ρ).1.2 + 1 ∧
-      res.2.2.1.1.length ≤ rawCap ∧ res.2.2.2 = (envHd ρ).2.2.1.2.2.1)
-    hck (hres.conseq (fun _ h => h)
-      (fun _ _ _ ⟨⟨_, h1⟩, h2, h3, h4⟩ => ⟨h1, h2, h3, h4⟩) le_rfl)).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (by omega)
+          bU32OfNat + bSigEnc + bBLen + bBTake + bBLen + bBDrop + bBTakeK + bToU64)) :=
+  (fsSendExpr_core hw (PtPre := fun p => (BitCodec.encode p).length ≤ ptCap) (IdxPre := fun _ => True)
+    hRawFits hCtFits (lt_of_le_of_lt (Nat.mul_le_mul_left _ (by
+      have : min (w / 256) ((rawCap + 1) / 256) ≤ w / 256 := Nat.min_le_left _ _
+      omega)) hIoBytes)
+    hLitC hLitM hHmac hU32Lit hDerive hAesEncW hAesEncA hPkLit hPkOf hPtEnc hU8Lit
+    (fun n hn _ => hU32OfNat n hn) hSigEncW hSigEncA hBLen hBTake hBDrop hBTakeK hToU64).conseq
+    (fun ρ h => ⟨h.1, trivial, by have h1 := h.2.1; revert h1; cases (envHd ρ).2.1.2 <;> exact id, h.2.2.1, h.2.2.2⟩)
+    (fun _ _ _ h => h) le_rfl
 
 -- Large compound payload-decryption AST (`signalMsgParse`, `signalMsgVerifyMac`, 6 header checks, `aes256CbcDec`; ~400k heartbeats).
 

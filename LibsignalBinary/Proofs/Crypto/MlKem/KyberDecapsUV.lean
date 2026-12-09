@@ -46,11 +46,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsUV
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails MachineRegs Reaches SepProp StackBelow
   ptsTo ptsTo_append ptsToUninit regsOwn sepConj_assoc
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.MLKEM (
   Poly Poly16 zeroPoly polyAdd polyInvNtt vecDotNtt
   bytesToPoly16 compressAndEncode decodeAndDecompress

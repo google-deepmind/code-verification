@@ -440,19 +440,33 @@ pub(crate) fn emit_switch_tv_tactics(
     mut arm_exact: impl FnMut(usize) -> String,
 ) {
     if cases.is_empty() {
-        lines.push("simp [VDec.Extract.lookupSwitch]".to_string());
+        lines.push("simp only [VDec.Extract.lookupSwitch]".to_string());
+        lines.push("try rfl".to_string());
         return;
+    }
+    if lines.last().map(|s| s.as_str()) != Some("try dsimp only") {
+        lines.push("try dsimp (config := { zetaDelta := true }) only [Val.as64]".to_string());
     }
     lines.push("rw [eq_comm]".to_string());
     lines.push("split".to_string());
-    for &(_, tgt, ref _jargs) in cases {
+    for &(k, tgt, ref _jargs) in cases {
         lines.push(format!(
-            "· simp (config := {{ zetaDelta := true }}) only [VDec.Extract.lookupSwitch, Val.as64, beq_iff_eq, ↓reduceIte, *]; try exact ({}).symm",
+            "· try (rename_i hsw_eq; rw [show (_ : BitVec 64) = 0x{:x}#64 from hsw_eq])",
+            k
+        ));
+        lines.push(format!(
+            "  simp only [VDec.Extract.lookupSwitch]; try exact ({}).symm",
             arm_exact(tgt)
         ));
     }
-    lines.push("· simp only [imp_false] at *".to_string());
-    lines.push("  simp (config := { zetaDelta := true }) only [VDec.Extract.lookupSwitch, Val.as64, beq_iff_eq, ↓reduceIte, *]".to_string());
+    let hnames: Vec<String> = (0..cases.len()).map(|i| format!("hsw_{}", i)).collect();
+    lines.push(format!("· rename_i {}", hnames.join(" ")));
+    lines.push(format!("  simp only [imp_false] at {}", hnames.join(" ")));
+    lines.push(format!(
+        "  simp only [VDec.Extract.lookupSwitch, beq_iff_eq, ↓reduceIte, {}]",
+        hnames.join(", ")
+    ));
+    lines.push("  try rfl".to_string());
 }
 
 pub(crate) fn cond_var_db(cond: &Cond) -> usize {
@@ -1909,6 +1923,55 @@ pub(crate) fn emit_pure_op(op: &PureOp, args: &[usize], env: &[(String, ParamTy)
                 ),
             ))
         }
+        PureOp::SimdPackSingle { w, idx } => {
+            let w_str = match w {
+                MemWidth::B8 => ".B8",
+                MemWidth::H16 => ".H16",
+                MemWidth::W32 => ".W32",
+                MemWidth::X64 => ".X64",
+            };
+            let elems: Vec<String> = args.iter().map(|&db| get128(db)).collect::<Result<_>>()?;
+            let bits = format!(
+                "VDec.IR.evalSimdPackSingleBits {} {} [{}]",
+                w_str,
+                idx,
+                elems.join(", ")
+            );
+            let total = args.len() * w.bytes();
+            if total <= 4 {
+                Ok((ParamTy::I32, format!("({}).truncate 32", bits)))
+            } else if total <= 8 {
+                Ok((ParamTy::I64, format!("({}).truncate 64", bits)))
+            } else {
+                Ok((ParamTy::V128, bits))
+            }
+        }
+        PureOp::SimdSetLaneFromChunk { w, idx, s } => {
+            let a = expect_args(op, args, 2)?;
+            let w_str = match w {
+                MemWidth::B8 => ".B8",
+                MemWidth::H16 => ".H16",
+                MemWidth::W32 => ".W32",
+                MemWidth::X64 => ".X64",
+            };
+            let (raw_name, raw_ty) = lookup_env(env, a[1])?;
+            let raw128 = match raw_ty {
+                ParamTy::I32 | ParamTy::I64 => format!("({}.zeroExtend 128)", raw_name),
+                ParamTy::V128 => raw_name.to_string(),
+                ParamTy::Flags => "0#128".to_string(),
+            };
+            Ok((
+                ParamTy::V128,
+                format!(
+                    "VDec.IR.evalSimdSetLaneFromChunkVal {} {} {} {} {}",
+                    w_str,
+                    idx,
+                    s,
+                    get128(a[0])?,
+                    raw128
+                ),
+            ))
+        }
     }
 }
 
@@ -2255,9 +2318,9 @@ fn emit_state_section(fn_name: &str, ir: &IrFn, plan: &PurePlan) -> Result<Strin
         RetShape::PairI64 => "Option (BitVec 64 × BitVec 64 × List RWRegion)",
     };
     let map_fn = match plan.ret_shape {
-        RetShape::Void => "(fun rw' => ([], rw'))",
-        RetShape::SingleI64 => "(fun p => ([.i64 p.1], p.2))",
-        RetShape::PairI64 => "(fun p => ([.i64 p.1, .i64 p.2.1], p.2.2))",
+        RetShape::Void => "(fun rw' => (([] : List Val), rw'))",
+        RetShape::SingleI64 => "(fun p => ([Val.i64 p.1], p.2))",
+        RetShape::PairI64 => "(fun p => ([Val.i64 p.1, Val.i64 p.2.1], p.2.2))",
     };
 
     writeln!(s, "/-! ## Extracted Readable Shallow View (`--emit-pure`) -/\n").unwrap();
@@ -3368,12 +3431,12 @@ fn emit_cyclic_section(
         (true, RetShape::PairI64) => "Option (BitVec 64 × BitVec 64 × List RWRegion)",
     };
     let map_fn = match (is_state, plan.ret_shape) {
-        (false, RetShape::SingleI64) => "(fun r => [.i64 r])",
-        (false, RetShape::PairI64) => "(fun p => [.i64 p.1, .i64 p.2])",
+        (false, RetShape::SingleI64) => "(fun r => [Val.i64 r])",
+        (false, RetShape::PairI64) => "(fun p => [Val.i64 p.1, Val.i64 p.2])",
         (false, RetShape::Void) => unreachable!(),
-        (true, RetShape::Void) => "(fun rw' => ([], rw'))",
-        (true, RetShape::SingleI64) => "(fun p => ([.i64 p.1], p.2))",
-        (true, RetShape::PairI64) => "(fun p => ([.i64 p.1, .i64 p.2.1], p.2.2))",
+        (true, RetShape::Void) => "(fun rw' => (([] : List Val), rw'))",
+        (true, RetShape::SingleI64) => "(fun p => ([Val.i64 p.1], p.2))",
+        (true, RetShape::PairI64) => "(fun p => ([Val.i64 p.1, Val.i64 p.2.1], p.2.2))",
     };
     let eval_fuel = if is_state {
         "evalStateFuel"
@@ -5082,11 +5145,11 @@ fn emit_acyclic_sharded_section(
         _ => unreachable!(),
     };
     let map_fn = match (is_state, plan.ret_shape) {
-        (true, RetShape::Void) => "(fun rw' => ([], rw'))",
-        (true, RetShape::SingleI64) => "(fun p => ([.i64 p.1], p.2))",
-        (true, RetShape::PairI64) => "(fun p => ([.i64 p.1, .i64 p.2.1], p.2.2))",
-        (false, RetShape::SingleI64) => "(fun r => [.i64 r])",
-        (false, RetShape::PairI64) => "(fun p => [.i64 p.1, .i64 p.2])",
+        (true, RetShape::Void) => "(fun rw' => (([] : List Val), rw'))",
+        (true, RetShape::SingleI64) => "(fun p => ([Val.i64 p.1], p.2))",
+        (true, RetShape::PairI64) => "(fun p => ([Val.i64 p.1, Val.i64 p.2.1], p.2.2))",
+        (false, RetShape::SingleI64) => "(fun r => [Val.i64 r])",
+        (false, RetShape::PairI64) => "(fun p => [Val.i64 p.1, Val.i64 p.2])",
         (false, RetShape::Void) => unreachable!(),
     };
     let fmt_rhs = |expr: &str| -> String {
@@ -6014,8 +6077,8 @@ pub fn emit_pure_section_with_sharding(
         _ => unreachable!(),
     };
     let map_fn = match plan.ret_shape {
-        RetShape::SingleI64 => "(fun r => [.i64 r])",
-        RetShape::PairI64 => "(fun p => [.i64 p.1, .i64 p.2])",
+        RetShape::SingleI64 => "(fun r => [Val.i64 r])",
+        RetShape::PairI64 => "(fun p => [Val.i64 p.1, Val.i64 p.2])",
         RetShape::Void => unreachable!(),
     };
     let mut s = String::new();
@@ -6721,7 +6784,7 @@ mod tests {
             "theorem parse_2d_extractState :",
             "extractState parse_2dIR = some parse_2dStateProg := by",
             "evalStateFuel parse_2dIR symAddr ro (fuel + 1) 1 [.i64 p0, .i32 p1] rw =",
-            "(parse_2dPureBlk1 ro p0 p1 rw).map (fun p => ([.i64 p.1], p.2)) := by",
+            "(parse_2dPureBlk1 ro p0 p1 rw).map (fun p => ([Val.i64 p.1], p.2)) := by",
             "rw [evalStateFuel_succ_blk (blk := parse_2d_ir_1) rfl]",
             "ir_state_blk_store",
             "ir_state_blk_load",
@@ -6732,7 +6795,7 @@ mod tests {
             "exact parse_2dPureBlk2_eq symAddr ro fuel _",
             "theorem parse_2dPure_eq (symAddr : SymId → BitVec 64) (ro : List ReadRegion) (a0 : BitVec 64) (a1 : BitVec 64) (rw : List RWRegion) :",
             "evalState parse_2dStateProg symAddr ro [.i64 a0, .i64 a1] rw =",
-            "(parse_2dPure ro a0 a1 rw).map (fun p => ([.i64 p.1], p.2)) :=",
+            "(parse_2dPure ro a0 a1 rw).map (fun p => ([Val.i64 p.1], p.2)) :=",
             "parse_2dPureBlk0_eq symAddr ro 1 a0 a1 rw",
             "theorem parse_2dPure_eq_some (symAddr : SymId → BitVec 64) (ro : List ReadRegion) (a0 : BitVec 64) (a1 : BitVec 64) (rw : List RWRegion) {r : BitVec 64} {rw' : List RWRegion}",
             "(h : parse_2dPure ro a0 a1 rw = some (r, rw')) :",
@@ -6813,14 +6876,14 @@ mod tests {
             "@[expose] def rdn_to_ymdPure (symAddr : SymId → BitVec 64) (ro : List ReadRegion) (a0 : BitVec 64) (a1 : BitVec 64) (a2 : BitVec 64) (a3 : BitVec 64) (rw : List RWRegion) : Option (List RWRegion) :=",
             "@[expose] def rdn_to_ymdStateProg : StateProg :=",
             "extractState rdn_to_ymdIR = some rdn_to_ymdStateProg := by",
-            "(rdn_to_ymdPureBlk0 symAddr ro p0 p1 p2 p3 rw).map (fun rw' => ([], rw')) := by",
+            "(rdn_to_ymdPureBlk0 symAddr ro p0 p1 p2 p3 rw).map (fun rw' => (([] : List Val), rw')) := by",
             "try rw [show 2 % 64 = 2 from rfl]",
             "ir_state_blk_load",
             "ir_state_blk_store",
             "ir_state_blk_ret",
             "theorem rdn_to_ymdPure_eq (symAddr : SymId → BitVec 64) (ro : List ReadRegion) (a0 : BitVec 64) (a1 : BitVec 64) (a2 : BitVec 64) (a3 : BitVec 64) (rw : List RWRegion) :",
             "evalState rdn_to_ymdStateProg symAddr ro [.i64 a0, .i64 a1, .i64 a2, .i64 a3] rw =",
-            "(rdn_to_ymdPure symAddr ro a0 a1 a2 a3 rw).map (fun rw' => ([], rw')) :=",
+            "(rdn_to_ymdPure symAddr ro a0 a1 a2 a3 rw).map (fun rw' => (([] : List Val), rw')) :=",
             "theorem rdn_to_ymdPure_eq_some (symAddr : SymId → BitVec 64) (ro : List ReadRegion) (a0 : BitVec 64) (a1 : BitVec 64) (a2 : BitVec 64) (a3 : BitVec 64) (rw : List RWRegion) {rw' : List RWRegion}",
             "(h : rdn_to_ymdPure symAddr ro a0 a1 a2 a3 rw = some rw') :",
             "evalState rdn_to_ymdStateProg symAddr ro [.i64 a0, .i64 a1, .i64 a2, .i64 a3] rw = some ([], rw') := by",
@@ -7182,7 +7245,7 @@ mod tests {
             "let bs4 ← readMemRegions16 mem p0",
             "let v5 : BitVec 64 := Arm64.word64OfBytesLE (bs4.drop 8) 0",
             "some (v3, v5)",
-            "(pair_readPureBlk0 symAddr mem p0).map (fun p => [.i64 p.1, .i64 p.2]) := by",
+            "(pair_readPureBlk0 symAddr mem p0).map (fun p => [Val.i64 p.1, Val.i64 p.2]) := by",
             "ir_pure_blk_loadPair64",
             "theorem pair_readPure_eq_some (symAddr : SymId → BitVec 64) (mem : List ReadRegion) (a0 : BitVec 64) {r0 r1 : BitVec 64}",
             "(h : pair_readPure symAddr mem a0 = some (r0, r1)) :",
@@ -7228,7 +7291,7 @@ mod tests {
             "let v3 : BitVec 64 := Arm64.word64OfBytesLE (bs2.drop 8) 0",
             "let rw ← writeRWRegions rw p1 (Arm64.leBytes64 v3 ++ Arm64.leBytes64 v2)",
             "some (v3, v2, rw)",
-            "(swap_pairPureBlk0 ro p0 p1 rw).map (fun p => ([.i64 p.1, .i64 p.2.1], p.2.2)) := by",
+            "(swap_pairPureBlk0 ro p0 p1 rw).map (fun p => ([Val.i64 p.1, Val.i64 p.2.1], p.2.2)) := by",
             "ir_state_blk_loadPair64",
             "ir_state_blk_storePair64",
             "theorem swap_pairPure_eq_some (symAddr : SymId → BitVec 64) (ro : List ReadRegion) (a0 : BitVec 64) (a1 : BitVec 64) (rw : List RWRegion) {r0 r1 : BitVec 64} {rw' : List RWRegion}",
@@ -7304,7 +7367,7 @@ mod tests {
             "some (p0, p1)",
             "ir_pure_blk_loadPair64",
             "ir_pure_blk_loadD",
-            "(hb_probePureFuelBlk0 mem fuel p0 p1).map (fun p => [.i64 p.1, .i64 p.2])",
+            "(hb_probePureFuelBlk0 mem fuel p0 p1).map (fun p => [Val.i64 p.1, Val.i64 p.2])",
             "theorem hb_probePureFuel_eq_some (symAddr : SymId → BitVec 64) (mem : List ReadRegion) (fuel : Nat) (a0 : BitVec 64) (a1 : BitVec 64) {r0 r1 : BitVec 64}",
             "(h : hb_probePureFuel mem fuel a0 a1 = some (r0, r1)) :",
             "evalPureFuel hb_probeIR symAddr mem fuel hb_probeIR.entry [.i64 a0, .i64 a1] = some [.i64 r0, .i64 r1] := by",
@@ -7362,7 +7425,7 @@ mod tests {
             "some (p0, p1, rw)",
             "ir_state_blk_loadD",
             "ir_state_blk_storePair64",
-            "(hb_rmPureFuelBlk0 ro fuel p0 p1 rw).map (fun p => ([.i64 p.1, .i64 p.2.1], p.2.2))",
+            "(hb_rmPureFuelBlk0 ro fuel p0 p1 rw).map (fun p => ([Val.i64 p.1, Val.i64 p.2.1], p.2.2))",
             "theorem hb_rmPureFuel_eq_some (symAddr : SymId → BitVec 64) (ro : List ReadRegion) (fuel : Nat) (a0 : BitVec 64) (a1 : BitVec 64) (rw : List RWRegion) {r0 r1 : BitVec 64} {rw' : List RWRegion}",
             "(h : hb_rmPureFuel ro fuel a0 a1 rw = some (r0, r1, rw')) :",
             "evalStateFuel hb_rmIR symAddr ro fuel hb_rmIR.entry [.i64 a0, .i64 a1] rw = some ([.i64 r0, .i64 r1], rw') := by",
@@ -7387,5 +7450,62 @@ mod tests {
         };
         let err = emit_pure_section("has_undef", &ir).err().unwrap();
         assert!(err.to_string().contains("Undef64"), "unexpected error: {}", err);
+    }
+
+    #[test]
+    fn multiway_switch_sharded_pure_avoids_wildcard_simp_and_postponed_dot_val() {
+        // 32-way switch block with read-only memory load, mirroring a large jump-table
+        // dispatcher whose `Blk0Step_eq` binds 32 `(k_b*, hk_b*)` continuation pairs.
+        let n_arms = 32usize;
+        let mut blocks = Vec::with_capacity(n_arms + 1);
+        let cases: Vec<(u64, usize, Vec<usize>)> =
+            (0..n_arms).map(|i| (i as u64, i + 1, vec![1])).collect();
+        blocks.push(BasicBlock {
+            id: 0,
+            params: vec![ParamTy::I64, ParamTy::I64],
+            ops: vec![Op::Load {
+                width: crate::decode::MemWidth::H16,
+                signed: false,
+                out64: false,
+                addr: 0,
+            }],
+            term: Term::Switch { scrut: 0, cases },
+        });
+        for i in 0..n_arms {
+            blocks.push(BasicBlock {
+                id: i + 1,
+                params: vec![ParamTy::I64],
+                ops: vec![Op::Pure(PureOp::Const64(i as u64), vec![])],
+                term: Term::Ret(vec![0]),
+            });
+        }
+        let ir = IrFn {
+            entry: 0,
+            params: vec![ParamTy::I64, ParamTy::I64],
+            ret_tys: vec![ParamTy::I64],
+            allocas: vec![],
+            blocks,
+        };
+        let out = emit_pure_section_with_sharding("bigSwitch", &ir, true).unwrap();
+        let blk0 = out.shard_blks.get(&0).expect("missing shard block 0");
+        assert!(
+            !blk0.contains(", *]"),
+            "switch TV proof must not pass wildcard `*` to simp (re-ingests all hk_b* hypotheses):\n{}",
+            blk0
+        );
+        assert!(
+            !blk0.contains("at *"),
+            "switch TV proof must not run `simp ... at *` across continuation hypotheses:\n{}",
+            blk0
+        );
+        assert!(
+            !blk0.contains("[.i64 r]"),
+            "switch step theorem must qualify `Val.i64` inside Option.map to avoid exponential MVar postponement:\n{}",
+            blk0
+        );
+        assert!(blk0.contains("(fun r => [Val.i64 r])"));
+        assert!(blk0.contains("rename_i hsw_0 hsw_1 "));
+        assert!(blk0.contains("simp only [VDec.Extract.lookupSwitch, beq_iff_eq, ↓reduceIte, hsw_0, hsw_1, "));
+        assert!(blk0.contains("try rfl"));
     }
 }

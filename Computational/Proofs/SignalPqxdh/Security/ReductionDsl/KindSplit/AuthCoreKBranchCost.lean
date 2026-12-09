@@ -82,49 +82,7 @@ private theorem hs_bits_mono {x y : ℕ} (h : x ≤ y) : bits x ≤ bits y := by
   unfold bits
   exact Nat.add_le_add_right (Nat.log_mono_right h) 1
 
-local macro "hs_size_simp" : tactic => `(tactic| (
-  simp (config := { maxSteps := 1000000 }) only [
-    sendKC, recvKB, shcrFinishSendKC, shcrSendKC, shcrAcceptKB, shcrResumeKC,
-    AuthCoreKArmsHs.sendKC, AuthCoreKArmsHs.recvTailKC, AuthCoreKArmsHs.recvKB,
-    AuthCoreKArmsHs.shcrFinishSendKC, AuthCoreKArmsHs.shcrSendKC,
-    AuthCoreKArmsHs.shcrAcceptKB, AuthCoreKArmsHs.shcrResumeKC,
-    shcrFinC, onBase, preCheckC, checkSigsC, sendGuardE,
-    findHonestC, isAdvRegC, isGameSpkC, isGameOpkC, koskBundleOkC, koskSenderOkC,
-    resolveSigPkC, honestPeerC, hkdfOrRoC, rootRoC,
-    scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen, scMk, scUpd,
-    pdSid, pdBu, pdM0, pdM1, pdUI,
-    stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS, stUsedO, stUsedN, stKyb,
-    stSOE, stSNE, stROE, stRNE, stRo, stRoot, stAdv, stMk, stUpd,
-    seSid, sePeerIk, sePeerSpk, sePeerOpk, sePeerPqspk, seSpkHon, seOpkHon, sePqspkHon,
-    seEkASk, seEphASk, seFresh, seChal, seMk,
-    pmHdr, pmEphAPk, pmPqMsg, pmAeadCt, pmMk, pmUpd,
-    peSecIKA0, peIkAPk, peSecIKAsign, peIkSignPk, peCorrupted, peMk, peUpd,
-    sbSpkSk, sbSpkPk, sbSpkSig, sbPqspkSk, sbPqspkPk, sbPqspkSig, sbRevealed, sbMk,
-    oeOpkSk, oeOpkPk, oeConsumed, oeMk, oeUpd,
-    buIkB, buSpkId, buSpkB, buSpkSig, buOpkB, buPqspkId, buPqspkB, buPqspkSig, buMk, buUpd,
-    hdIkAPk, hdEkAPk, hdSpkId, hdOpkId, hdPqspkId, hdKemCt, hdMk, hdUpd,
-    aNone, aInitPrin, aPk, aCorr, aBundle, aSendFresh, aSendUnfresh, aRecvHonest, aRecvUnfresh,
-    aDrKey, aRootKdf, rs, firstMsgADE, bytes2Eq, emptyAuthStE,
-    isSomeE, getDBytes, optFst, optSnd, dhOptNZ, guardE, kyberCheckE,
-    natEq, nat2Eq, nat3Eq, optBytesEq, optU32Eq, sidEq, kyberEq, nonZero32, buildSecretsE, eLet2,
-    Expr.litUnit, Expr.litBool, Expr.litNat, Expr.noneE, Expr.someE, Expr.boolNot, Expr.boolAnd,
-    Expr.boolOr, Expr.listNil, Expr.listCons, Expr.findBounded, Expr.anyBounded, Expr.mapBounded,
-    Comp.iteC, Comp.caseOptC, Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM,
-    Comp.foldBoundedM,
-    v, Comp.letC, bindV, letV, caseOptV, caseSumV, findMV, anyMV, mapMV, foldMV,
-    eLet, eCaseOpt, eCaseSum, eFind, eAny, eMap,
-    Expr.litBytes, Expr.bytesAppend, Expr.bytesCons, Expr.bytesWiden,
-    Expr.bytesTakeK, Expr.bytesDrop, Expr.bytesLen, Expr.bytesBeq, Expr.bytesVarint,
-    Expr.u32OfNat, Expr.u32Beq,
-    Comp.sampleBool, Comp.sampleBytes32, Comp.sampleRandom64, Comp.sampleDrKey96,
-    Comp.sampleIndex, Comp.queryPrim, encEC, encKEM, Comp.size, Expr.size,
-    bits_0, bits_1, bits_2, bits_3, bits_32, bits_33,
-    ↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, Bool.not_true, Bool.not_false]
-  dsimp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum,
-    _root_.SignalPqxdh.LegacyCosted.pqBytesOps, _root_.SignalPqxdh.LegacyCosted.pqU32Ops, Sum.elim]
-))
-
-local macro "hs_lit_simp" : tactic => `(tactic| (
+local macro "hs_ast_simp" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
   simp (config := { maxSteps := 1000000 }) only [
     sendKC, recvKB, shcrFinishSendKC, shcrSendKC, shcrAcceptKB, shcrResumeKC,
     AuthCoreKArmsHs.sendKC, AuthCoreKArmsHs.recvTailKC, AuthCoreKArmsHs.recvKB,
@@ -160,11 +118,19 @@ local macro "hs_lit_simp" : tactic => `(tactic| (
     Expr.u32OfNat, Expr.u32Beq,
     Comp.sampleBool, Comp.sampleBytes32, Comp.sampleRandom64, Comp.sampleDrKey96,
     Comp.sampleIndex, Comp.queryPrim, encEC, encKEM,
-    compLitSize, exprLitSize, pqOpLitSize,
-    List.length_nil, List.length_cons, List.length_replicate, F_X25519_length,
-    Nat.add_zero, Nat.zero_add,
-    ↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, Bool.not_true, Bool.not_false]
+    ↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, Bool.not_true, Bool.not_false, $extra,*]
 ))
+
+local macro "hs_size_simp" : tactic => `(tactic| (
+  hs_ast_simp [Comp.size, Expr.size, bits_0, bits_1, bits_2, bits_3, bits_32, bits_33]
+  dsimp only [_root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.ReductionDsl.Ops.sum,
+    _root_.SignalPqxdh.LegacyCosted.pqBytesOps, _root_.SignalPqxdh.LegacyCosted.pqU32Ops, Sum.elim]
+))
+
+local macro "hs_lit_simp" : tactic => `(tactic|
+  hs_ast_simp [compLitSize, exprLitSize, pqOpLitSize,
+    List.length_nil, List.length_cons, List.length_replicate, F_X25519_length,
+    Nat.add_zero, Nat.zero_add])
 
 @[local simp] private theorem sampR64W_drKey96 :
     sampR64W (I := pqPrimIface) rfl .drKey96 = 0 := rfl
@@ -208,7 +174,7 @@ private theorem resolveSigPkC_r64 (S : Setup) (K : ℕ) {Γ Δ : List (Ty pqSig)
 theorem sendKC_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (sendKC S K_on K_ro opk (Δ := Δ) st x).cost ≤
-      90200 + 3570 * K_on + 1030 * min K_on S.N_dh + 531 * K_ro := by
+      90400 + 3570 * K_on + 1030 * min K_on S.N_dh + 531 * K_ro := by
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
   cases opk <;>
   · simp only [sendKC, AuthCoreKArmsHs.sendKC,
@@ -261,50 +227,28 @@ theorem sendKC_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ�
     compLitSize (sendKC S K_on K_ro opk (Δ := Δ) st x) ≤ 3000 := by
   cases opk <;> · hs_lit_simp; omega
 
-@[local simp] private theorem recvTailKC_true_costUB (S : Setup) (K_on K_ro : ℕ)
+set_option linter.unusedSimpArgs false in
+@[local simp] private theorem recvTailKC_costUB (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)} (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy)
     (kE : Var Γ₃ principalEntryTy) (bE : Var Γ₄ spkBundleEntryTy)
     (oSk? : Expr pqxdhOps Δ (.opt (B 32)))
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
-    (AuthCoreKArmsHs.recvTailKC S K_on K_ro true st x kE bE oSk?).costUB =
-      oSk?.costUB + 74960 + 140 * K_on + 206 * min K_on S.N_dh + 531 * K_ro := by
-  simp only [AuthCoreKArmsHs.recvTailKC, findHonestC_costUB, hkdfOrRoC_true_costUB, rootRoC_costUB,
-    firstMsgADE_costUB, buildSecretsE_costUB, kyberCheckE_costUB,
-    bindV, letV, caseOptV, eMap, eCaseOpt, Comp.costUB_letC,
-    nat3Eq, nat2Eq, natEq, getDBytes,
-    stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS, stUsedO, stUsedN, stKyb,
-    stSOE, stSNE, stROE, stRNE, stAdv, stMk, stUpd,
-    pmHdr, pmEphAPk, pmPqMsg, pmAeadCt,
-    peSecIKA0, peIkAPk, sbSpkSk, sbPqspkSk,
-    oeOpkSk, oeOpkPk, oeMk, oeUpd,
-    hdIkAPk, hdEkAPk, hdSpkId, hdPqspkId, hdKemCt,
-    aNone, aRecvHonest, aRecvUnfresh, rs,
-    costUB_litBytes, costUB_queryPrim,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.authMaxWireLen_val,
-    _root_.SignalPqxdh.LegacyCosted.Ty.wd, PNat.val_ofNat, List.length_nil,
-    ite_true, costUB_v, Comp.costUB, Expr.costUB]
-  omega
-
-@[local simp] private theorem recvTailKC_false_costUB (S : Setup) (K_on K_ro : ℕ)
-    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)} (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy)
-    (kE : Var Γ₃ principalEntryTy) (bE : Var Γ₄ spkBundleEntryTy)
-    (oSk? : Expr pqxdhOps Δ (.opt (B 32)))
-    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
-    (AuthCoreKArmsHs.recvTailKC S K_on K_ro false st x kE bE oSk?).costUB =
-      oSk?.costUB + 74820 + 100 * K_on + 206 * min K_on S.N_dh + 531 * K_ro := by
-  simp only [AuthCoreKArmsHs.recvTailKC, findHonestC_costUB, hkdfOrRoC_true_costUB, rootRoC_costUB,
-    firstMsgADE_costUB, buildSecretsE_costUB, kyberCheckE_costUB,
-    bindV, letV, caseOptV, eCaseOpt, Comp.costUB_letC,
-    stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS, stUsedO, stUsedN, stKyb,
-    stSOE, stSNE, stROE, stRNE, stAdv, stMk, stUpd,
-    pmHdr, pmEphAPk, pmPqMsg, pmAeadCt,
-    peSecIKA0, peIkAPk, sbSpkSk, sbPqspkSk,
-    hdIkAPk, hdEkAPk, hdSpkId, hdPqspkId, hdKemCt,
-    aNone, aRecvHonest, aRecvUnfresh, rs,
-    costUB_queryPrim, _root_.SignalPqxdh.LegacyCosted.Ty.wd, PNat.val_ofNat,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.authMaxWireLen_val,
-    Bool.false_eq_true, ite_false, costUB_v, Comp.costUB, Expr.costUB]
-  omega
+    (AuthCoreKArmsHs.recvTailKC S K_on K_ro opk st x kE bE oSk?).costUB =
+      oSk?.costUB + (if opk then 75270 else 75130) + (if opk then 140 else 100) * K_on +
+        206 * min K_on S.N_dh + 531 * K_ro := by
+  cases opk <;>
+  · simp only [AuthCoreKArmsHs.recvTailKC, findHonestC_costUB, hkdfOrRoC_true_costUB, rootRoC_costUB,
+      firstMsgADE_costUB, buildSecretsE_costUB, kyberCheckE_costUB,
+      bindV, letV, caseOptV, eMap, eCaseOpt, Comp.costUB_letC, nat3Eq, nat2Eq, natEq, getDBytes,
+      stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS, stUsedO, stUsedN, stKyb,
+      stSOE, stSNE, stROE, stRNE, stAdv, stMk, stUpd, pmHdr, pmEphAPk, pmPqMsg, pmAeadCt,
+      peSecIKA0, peIkAPk, sbSpkSk, sbPqspkSk, oeOpkSk, oeOpkPk, oeMk, oeUpd,
+      hdIkAPk, hdEkAPk, hdSpkId, hdPqspkId, hdKemCt, aNone, aRecvHonest, aRecvUnfresh, rs,
+      costUB_litBytes, costUB_queryPrim,
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.authMaxWireLen_val,
+      _root_.SignalPqxdh.LegacyCosted.Ty.wd, PNat.val_ofNat, List.length_nil,
+      Bool.false_eq_true, ite_true, ite_false, costUB_v, Comp.costUB, Expr.costUB]
+    omega
 
 @[local simp] private theorem recvTailKC_r64 (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)} (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy)
@@ -315,52 +259,34 @@ theorem sendKC_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ�
   cases opk <;> simp [AuthCoreKArmsHs.recvTailKC, findHonestC_r64, hkdfOrRoC_true_r64, rootRoC_r64,
     bindV, letV, caseOptV, Comp.queries_letC, Comp.queryPrim, Comp.queries]
 
-@[local simp] private theorem recvTailKC_true_queries (S : Setup) (K_on K_ro : ℕ)
+set_option linter.unusedSimpArgs false in
+@[local simp] private theorem recvTailKC_queries (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)} (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy)
     (kE : Var Γ₃ principalEntryTy) (bE : Var Γ₄ spkBundleEntryTy)
     (oSk? : Expr pqxdhOps Δ (.opt (B 32)))
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
-    (AuthCoreKArmsHs.recvTailKC S K_on K_ro true st x kE bE oSk?).queries primW primWS =
-      13 + 2 * min K_on S.N_dh := by
-  simp only [AuthCoreKArmsHs.recvTailKC, findHonestC_queries, hkdfOrRoC_true_queries, rootRoC_queries,
-    bindV, letV, caseOptV, Comp.queries_letC, Comp.queryPrim, primW, Comp.queries, ite_true]
-  omega
+    (AuthCoreKArmsHs.recvTailKC S K_on K_ro opk st x kE bE oSk?).queries primW primWS =
+      (if opk then 13 else 12) + 2 * min K_on S.N_dh := by
+  cases opk <;>
+  · simp only [AuthCoreKArmsHs.recvTailKC, findHonestC_queries, hkdfOrRoC_true_queries, rootRoC_queries,
+      bindV, letV, caseOptV, Comp.queries_letC, Comp.queryPrim, primW, Comp.queries,
+      Bool.false_eq_true, ite_true, ite_false]
+    omega
 
-@[local simp] private theorem recvTailKC_false_queries (S : Setup) (K_on K_ro : ℕ)
-    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)} (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy)
-    (kE : Var Γ₃ principalEntryTy) (bE : Var Γ₄ spkBundleEntryTy)
-    (oSk? : Expr pqxdhOps Δ (.opt (B 32)))
-    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
-    (AuthCoreKArmsHs.recvTailKC S K_on K_ro false st x kE bE oSk?).queries primW primWS =
-      12 + 2 * min K_on S.N_dh := by
-  simp only [AuthCoreKArmsHs.recvTailKC, findHonestC_queries, hkdfOrRoC_true_queries, rootRoC_queries,
-    bindV, letV, caseOptV, Comp.queries_letC, Comp.queryPrim, primW, Comp.queries,
-    Bool.false_eq_true, ite_false]
-  omega
-
-@[local simp] private theorem recvKB_true_costUB (S : Setup) (K_on K_ro : ℕ)
+set_option linter.unusedSimpArgs false in
+@[local simp] private theorem recvKB_costUB (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List (Ty pqSig)} (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (AuthCoreKArmsHs.recvKB S K_on K_ro true (Δ := Δ) st x).costUB =
-      75293 + 286 * K_on + 412 * min K_on S.N_dh + 531 * K_ro := by
-  simp only [AuthCoreKArmsHs.recvKB, recvTailKC_true_costUB, koskSenderOkC_costUB, optU32Eq_costUB,
-    bindV, letV, caseOptV, eFind, eAny, Comp.costUB_letC, nat3Eq, nat2Eq, natEq,
-    stPrin, stSpks, stOpks, stUsedO, pmHdr, pmEphAPk, oeOpkSk, oeConsumed,
-    hdIkAPk, hdEkAPk, hdSpkId, hdOpkId, hdPqspkId, aNone, rs,
-    costUB_bytesLen, costUB_u32OfNat, costUB_u32Beq,
-    PNat.val_ofNat, bits_32, ite_true, costUB_v, Comp.costUB, Expr.costUB]
-  omega
-
-@[local simp] private theorem recvKB_false_costUB (S : Setup) (K_on K_ro : ℕ)
-    {Γ₁ Γ₂ Δ : List (Ty pqSig)} (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (AuthCoreKArmsHs.recvKB S K_on K_ro false (Δ := Δ) st x).costUB =
-      75123 + 221 * K_on + 412 * min K_on S.N_dh + 531 * K_ro := by
-  simp only [AuthCoreKArmsHs.recvKB, recvTailKC_false_costUB, koskSenderOkC_costUB, optU32Eq_costUB,
-    bindV, letV, caseOptV, eFind, eAny, Comp.costUB_letC, nat3Eq, nat2Eq, natEq,
-    stPrin, stSpks, stUsedN, pmHdr, pmEphAPk,
-    hdIkAPk, hdEkAPk, hdSpkId, hdOpkId, hdPqspkId, aNone, rs,
-    costUB_bytesLen, costUB_u32OfNat, costUB_u32Beq,
-    PNat.val_ofNat, bits_32, Bool.false_eq_true, ite_false, costUB_v, Comp.costUB, Expr.costUB]
-  omega
+    (AuthCoreKArmsHs.recvKB S K_on K_ro opk (Δ := Δ) st x).costUB =
+      (if opk then 75603 else 75433) + (if opk then 286 else 221) * K_on +
+        412 * min K_on S.N_dh + 531 * K_ro := by
+  cases opk <;>
+  · simp only [AuthCoreKArmsHs.recvKB, recvTailKC_costUB, koskSenderOkC_costUB, optU32Eq_costUB,
+      bindV, letV, caseOptV, eFind, eAny, Comp.costUB_letC, nat3Eq, nat2Eq, natEq,
+      stPrin, stSpks, stOpks, stUsedO, stUsedN, pmHdr, pmEphAPk, oeOpkSk, oeConsumed,
+      hdIkAPk, hdEkAPk, hdSpkId, hdOpkId, hdPqspkId, aNone, rs,
+      costUB_bytesLen, costUB_u32OfNat, costUB_u32Beq,
+      PNat.val_ofNat, bits_32, Bool.false_eq_true, ite_true, ite_false, costUB_v, Comp.costUB, Expr.costUB]
+    omega
 
 @[local simp] private theorem recvKB_r64 (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List (Ty pqSig)} (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
@@ -368,40 +294,34 @@ theorem sendKC_litSize_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ�
   cases opk <;> simp [AuthCoreKArmsHs.recvKB, koskSenderOkC_r64, recvTailKC_r64,
     bindV, letV, caseOptV, Comp.queries_letC, Comp.queries]
 
-@[local simp] private theorem recvKB_true_queries (S : Setup) (K_on K_ro : ℕ)
-    {Γ₁ Γ₂ Δ : List (Ty pqSig)} (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (AuthCoreKArmsHs.recvKB S K_on K_ro true (Δ := Δ) st x).queries primW primWS = 14 + 4 * min K_on S.N_dh := by
-  simp only [AuthCoreKArmsHs.recvKB, recvTailKC_true_queries, koskSenderOkC_queries,
-    bindV, letV, caseOptV, Comp.queries_letC, Comp.queries, ite_true]
-  omega
-
-@[local simp] private theorem recvKB_false_queries (S : Setup) (K_on K_ro : ℕ)
-    {Γ₁ Γ₂ Δ : List (Ty pqSig)} (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (AuthCoreKArmsHs.recvKB S K_on K_ro false (Δ := Δ) st x).queries primW primWS = 13 + 4 * min K_on S.N_dh := by
-  simp only [AuthCoreKArmsHs.recvKB, recvTailKC_false_queries, koskSenderOkC_queries,
-    bindV, letV, caseOptV, Comp.queries_letC, Comp.queries, Bool.false_eq_true, ite_false]
-  omega
-
 set_option linter.unusedSimpArgs false in
+@[local simp] private theorem recvKB_queries (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
+    {Γ₁ Γ₂ Δ : List (Ty pqSig)} (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
+    (AuthCoreKArmsHs.recvKB S K_on K_ro opk (Δ := Δ) st x).queries primW primWS =
+      (if opk then 14 else 13) + 4 * min K_on S.N_dh := by
+  cases opk <;>
+  · simp only [AuthCoreKArmsHs.recvKB, recvTailKC_queries, koskSenderOkC_queries,
+      bindV, letV, caseOptV, Comp.queries_letC, Comp.queries, Bool.false_eq_true, ite_true, ite_false]
+    omega
+
 theorem recvKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (recvKB S K_on K_ro opk (Δ := Δ) st x).cost ≤
-      75400 + 300 * K_on + 412 * min K_on S.N_dh + 531 * K_ro := by
+      75700 + 300 * K_on + 412 * min K_on S.N_dh + 531 * K_ro := by
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
-  cases opk <;> · simp only [recvKB, recvKB_true_costUB, recvKB_false_costUB]; omega
+  cases opk <;> · simp only [recvKB, recvKB_costUB, Bool.false_eq_true, ite_true, ite_false]; omega
 
 theorem recvKB_r64_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (recvKB S K_on K_ro opk (Δ := Δ) st x).queries (fun _ => 0) (sampR64W rfl) ≤ 2 := by
   rw [recvKB, recvKB_r64]; omega
 
-set_option linter.unusedSimpArgs false in
 theorem recvKB_queries_prim_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (recvKB S K_on K_ro opk (Δ := Δ) st x).queries primIfacePrimQueryWeight samplerZeroQueryWeight ≤
       20 + 4 * min K_on S.N_dh := by
   change (recvKB S K_on K_ro opk (Δ := Δ) st x).queries primW primWS ≤ 20 + 4 * min K_on S.N_dh
-  cases opk <;> · simp only [recvKB, recvKB_true_queries, recvKB_false_queries]; omega
+  cases opk <;> · simp only [recvKB, recvKB_queries, Bool.false_eq_true, ite_true, ite_false]; omega
 
 set_option linter.unusedSimpArgs false in
 theorem recvKB_size_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
@@ -561,16 +481,15 @@ set_option linter.unusedSimpArgs false in
 theorem shcrAcceptKB_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (shcrAcceptKB S K_on K_ro opk (Δ := Δ) s x).cost ≤
-      80300 + 370 * K_on + 412 * min K_on S.N_dh + 531 * K_ro := by
+      80700 + 370 * K_on + 412 * min K_on S.N_dh + 531 * K_ro := by
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
   cases opk <;>
-  · simp only [shcrAcceptKB, AuthCoreKArmsHs.shcrAcceptKB,
-      onBase_costUB, recvKB_true_costUB, recvKB_false_costUB,
+  · simp only [shcrAcceptKB, AuthCoreKArmsHs.shcrAcceptKB, onBase_costUB, recvKB_costUB,
       bindV, letV, caseOptV, eFind, Comp.costUB_letC, nat2Eq, natEq,
       stSpks, pmHdr, sbPqspkSk, sbPqspkPk, hdKemCt,
       scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scMk, scUpd,
       costUB_queryPrim, _root_.SignalPqxdh.LegacyCosted.Ty.wd, PNat.val_ofNat,
-      costUB_v, Comp.costUB, Expr.costUB]
+      Bool.false_eq_true, ite_true, ite_false, costUB_v, Comp.costUB, Expr.costUB]
     omega
 
 theorem shcrAcceptKB_r64_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
@@ -588,9 +507,9 @@ theorem shcrAcceptKB_queries_prim_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
         primIfacePrimQueryWeight samplerZeroQueryWeight ≤ 22 + 4 * min K_on S.N_dh := by
   change (shcrAcceptKB S K_on K_ro opk (Δ := Δ) s x).queries primW primWS ≤ 22 + 4 * min K_on S.N_dh
   cases opk <;>
-  · simp only [shcrAcceptKB, AuthCoreKArmsHs.shcrAcceptKB,
-      onBase_queries, recvKB_true_queries, recvKB_false_queries,
-      bindV, letV, caseOptV, Comp.queries_letC, Comp.queryPrim, primW, Comp.queries]
+  · simp only [shcrAcceptKB, AuthCoreKArmsHs.shcrAcceptKB, onBase_queries, recvKB_queries,
+      bindV, letV, caseOptV, Comp.queries_letC, Comp.queryPrim, primW, Comp.queries,
+      Bool.false_eq_true, ite_true, ite_false]
     omega
 
 set_option linter.unusedSimpArgs false in

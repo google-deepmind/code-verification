@@ -17,8 +17,13 @@ public import LibsignalBinary.Proofs.Spqr.ProtoPBDefs -- proof-setup: allow-publ
 public import LibsignalBinary.Proofs.Spqr.ProtoCodecDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ProtoVarintBase -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Spqr.ProtoVarint
-import LibsignalBinary.Proofs.Spqr.ProtoVarintBytes
+import LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgABase
 import LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgBBase
+import LibsignalBinary.Proofs.Spqr.ProtoEncodeV2Defs
+import LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgV2Defs
+import GeneratedLean.VDec.SpqrEncEkSentCt1Decomp
+import ProofLib.ABI.V2
+import ProofLib.VDec.V2
 
 /-!
 # SPQR v1.6.0 `unchunked::EkSentCt1Received::encode` (`ProtoEncodeMsgCBase`)
@@ -26,28 +31,26 @@ import LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgBBase
 Shared 64-byte stack-frame, `u64` / `Option<Authenticator>` / `bytes` field helpers, and the
 pre-reserved `AbiCallOk` contract for `prost::encoding::message::encode` on
 `pqrpb::v1_state::unchunked::EkSentCt1Received` (`msgEncUcEkSentCt1RecvAtom`, hardcoded tag
-`1#32`) for `LibsignalBinary`.
+`1#32`) for `LibsignalBinary`, proved via `ProofLib.VDec.V2`.
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgCBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU64 ptsToUninit StackBelow regsOwn Reaches
-  sepExists_intro pure_sepConj_intro_left
+  addPState subPState
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ABI.V2 (CallSpec CallSig FnSpecAt fnSpecAt_of_abiCallOk)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
 open CryptoVerification.LibsignalSpqrV1 (ProtoAuthenticator V1State)
 open CryptoVerification.LibsignalSpqrV1.Proto (
-  encodeVarint encodeKey encodeUint64Field encodeBytesUncond encodeBytesField
-  encodeMessage encodeOptMessage
+  encodeVarint encodeKey encodeUint64Field encodeBytesField encodeMessage encodeOptMessage
 )
 open LibsignalBinary.Proofs.Spqr.Defs (
   vecNoneNicheWord SpqrByteVecOwn ProtoAuthenticatorOwn
@@ -60,24 +63,44 @@ open LibsignalBinary.Proofs.Spqr.ProtoVarintBase (
   encLenUcEkSentCt1RecvAtom msgEncAuthenticatorAtom
   msgEncUcEkSentCt1RecvAtom msgEncUcCt1SentAtom
   ProtoEncodePlacement ProtoEncodeCodeCtx
-  veneer_none_of_all SpqrByteVecCapOwn uninit_split_at ptsTo_append_at
-  prostMsgEncodeFixedTagCapSpec
+  veneer_none_of_all SpqrByteVecCapOwn uninit_split_at
+  prostEncodeVarintCapSpec prostMsgEncodeFixedTagCapSpec
 )
 open LibsignalBinary.Proofs.Spqr.ProtoVarint (
-  bv64_ofNat_add_one encodeVarint_len_pos reaches_perm_from_2nd
-  prost_encode_varint_cap_atom_ok
+  encodeVarint_len_pos bv64_cap_ne_len reaches_perm_from_2nd prost_encode_varint_cap_atom_ok
 )
-open LibsignalBinary.Proofs.Spqr.ProtoVarintBytes (
-  bv64_ofNat_eq_zero_iff bv64_ofNat_ne_zero_iff bv64_sub_lt_iff bv64_add_ofNat
-  reaches_perm_after_2
-  VecElemTail unpack_vec_elem vecElemTail_pos pack_vec_elem pack_byteVecCapOwn
+open LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgABase (
+  list_nil_of_bv64_len_eq_zero bv64_dst_bound bv64_len_toNat
+  bytesField_split VecCapFacts spqrByteVecCapOwn_close_byte
+  spqrByteVecCapOwn_close_slice VecBody vecBody_of_pos
 )
 open LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgBBase (
-  ctx_code_encode_varint bv64_cap_ne_len encodeKey_pos encodeMessage_len_eq
-  reaches_cap_bounds store_byte_cap_close
+  ctx_code_encode_varint encodeMessage_len_eq
 )
+open LibsignalBinary.Proofs.Spqr.ProtoEncodeV2Defs (
+  liftFn_abiCallOk_liveVen_deadBlocks memcpyUninitV2Spec fnSpecAt_memcpyUninit
+  encLenV2Spec ofNat_add_one sub_eq_cap_ne_len sub_hi_false cmn1_ofNat_eq_false
+  ptsToU64_open ptsToU64_close
+)
+open LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgV2Defs (
+  uninit_len_toNat cmn1_niche_eq_true
+  vecCap_open vecCap_close_u8 vecCap_close_slice vecOwn_open vecOwn_close
+  encodeVarintV2Spec msgEncodeFixedV2Spec
+  fnSpecAt_encLen fnSpecAt_encodeVarint fnSpecAt_msgEncodeFixed
+)
+open GeneratedLean.VDec.SpqrEncEkSentCt1Decomp (
+  spqrEncEkSentCt1MachCFG spqrEncEkSentCt1Hints spqrEncEkSentCt1IR spqrEncEkSentCt1_decompiled
+  spqrEncEkSentCt1_ir_0 spqrEncEkSentCt1_ir_1 spqrEncEkSentCt1_ir_2 spqrEncEkSentCt1_ir_3
+  spqrEncEkSentCt1_ir_4 spqrEncEkSentCt1_ir_5 spqrEncEkSentCt1_ir_6 spqrEncEkSentCt1_ir_7
+  spqrEncEkSentCt1_ir_8 spqrEncEkSentCt1_ir_9 spqrEncEkSentCt1_ir_10 spqrEncEkSentCt1_ir_11
+  spqrEncEkSentCt1_ir_12 spqrEncEkSentCt1_ir_13 spqrEncEkSentCt1_ir_14
+)
+open VDec.IR (BlockId Val)
+open VDec.V2 (CallCfg wpBlock wpBlock_step)
 
 /-! ## 1. 64-Byte Stack Frame, Callee-Saved Helpers, & Pure Field Lemmas -/
+
+public section
 
 theorem ctx_code_msg_uc_ek_ct1 {pl : LinkPlacement} {ctx : SepProp}
     (hctx : ctx ⊢ ProtoEncodeCodeCtx pl) :
@@ -209,10 +232,482 @@ theorem msgCSavedRegs_epilogue {rb rCur rRet : MachineRegs}
   ptsTo (rb.sp - 64#64 + 32#64) .full (leBytes64 rb.x22 ++ leBytes64 rb.x21) ∗
   ptsTo (rb.sp - 64#64 + 48#64) .full (leBytes64 rb.x20 ++ leBytes64 rb.x19)
 
-/-! ## 2. `unchunked::EkSentCt1Received::encode` (`prost_msg_encode_uc_ek_sent_ct1_recv_cap_with_deps_ok`) -/
+end
 
-set_option maxHeartbeats 400000 in
-theorem prost_msg_encode_uc_ek_sent_ct1_recv_cap_with_deps_ok
+/-! ## 2. Modular Block-Cluster WP Proofs (`spqrEncEkSentCt1`) -/
+
+private def deadEkBlocks : List BlockId := [15, 16, 17, 18, 19, 20, 21, 22]
+
+private theorem ek_live_blks :
+    ∀ b < 15, (spqrEncEkSentCt1IR.markDeadBlocks deadEkBlocks).blocks[b]? =
+      spqrEncEkSentCt1IR.blocks[b]? := by
+  intro b hb
+  match b, hb with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _
+  | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ => rfl
+  | _ + 15, hb => omega
+
+private def ekFields (block : BitVec 64 → Nat → SepProp) (msgPtr : BitVec 64)
+    (dq : Dfrac) (u : V1State.Unchunked.EkSentCt1Received) : SepProp :=
+  SpqrByteVecOwn block msgPtr dq u.dk ∗
+  SpqrByteVecOwn block (msgPtr + 0x18#64) dq u.ct1 ∗
+  OptProtoAuthenticatorOwn block (msgPtr + 0x30#64) dq u.auth ∗
+  ptsToU64 (msgPtr + 0x60#64) dq u.epoch
+
+private theorem ek_blk10_wp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {block : BitVec 64 → Nat → SepProp} {allocaBase : VDec.IR.AllocaId → BitVec 64}
+    {msgPtr vecPtr bufPtr : BitVec 64} {dq : Dfrac}
+    {u : V1State.Unchunked.EkSentCt1Received} {cap : Nat} {bs5 outFull : List (BitVec 8)}
+    (rv : BitVec 64)
+    (hvarint : ctx ⊢ CodeAtomLoaded LibsignalBinary.Proofs.Spqr.ProtoVarintBase.encodeVarintAtom pl)
+    (hmemcpy : ∀ srcBs : List (BitVec 8),
+      AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs))
+    (hvf : VecCapFacts vecPtr bufPtr cap) (hmsg104 : msgPtr.toNat + 104 ≤ 2 ^ 64)
+    (hfit : bs5.length + (encodeBytesField 4#32 u.ct1).length ≤ cap)
+    (hout5 : bs5 ++ encodeBytesField 4#32 u.ct1 = outFull) :
+    (□ ctx ∗ ekFields block msgPtr dq u ∗ SpqrByteVecCapOwn vecPtr bufPtr cap bs5) ⊢
+      wpBlock onExit
+        (CallCfg.ofFn pl (spqrEncEkSentCt1MachCFG.markDeadBlocks deadEkBlocks)
+          spqrEncEkSentCt1Hints 112 .sysv)
+        (spqrEncEkSentCt1IR.markDeadBlocks deadEkBlocks) allocaBase
+        (fun _ => UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u ∗ SpqrByteVecCapOwn vecPtr bufPtr cap outFull)
+        10 [.i64 msgPtr, .i64 rv, .i64 vecPtr]
+        (fun _ => UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u ∗ SpqrByteVecCapOwn vecPtr bufPtr cap outFull) := by
+  rcases hvf with ⟨hv24, hc63, hbne, hbbd⟩
+  have hvf : VecCapFacts vecPtr bufPtr cap := ⟨hv24, hc63, hbne, hbbd⟩
+  have hkey4 : encodeKey 4#32 .lengthDelimited = [0x22#8] := by decide
+  dsimp only [ekFields]
+  iStart as [#hctx [[hdk [hct1 [hauthO hepoch]]] hvec]]
+  iDestruct (vecOwn_open block (msgPtr + 0x18#64) dq u.ct1) with [hct1] as ⟨%cap_ct, %ptr_ct, %hp_ct, hctC, hctP, hctL, hctB⟩
+  rcases hp_ct with ⟨hct24, hct_le, hct63, hctNe, hctBd⟩
+  have hoff20 : msgPtr + 0x18#64 + 8#64 = msgPtr + 0x20#64 := by rw [BitVec.add_assoc]; rfl
+  have hoff28 : msgPtr + 0x18#64 + 16#64 = msgPtr + 0x28#64 := by rw [BitVec.add_assoc]; rfl
+  rw [hoff20, hoff28]
+  iApply (wpBlock_step (ek_live_blks 10 (by omega)))
+  dsimp only [spqrEncEkSentCt1_ir_10]
+  wp_steps
+  wp_branch hct0
+  · have hnil : u.ct1 = [] := list_nil_of_bv64_len_eq_zero (by omega) (by simpa using hct0)
+    rw [hnil, encodeBytesField_nil, List.append_nil] at hout5
+    rw [← hoff20, ← hoff28]
+    iDestruct (vecOwn_close block (msgPtr + 0x18#64) ptr_ct dq cap_ct u.ct1 ⟨hct24, hct_le, hct63, hctNe, hctBd⟩)
+      with [hctC hctP hctL hctB] as hct1
+    iApply (wpBlock_step (ek_live_blks 14 (by omega)))
+    dsimp only [spqrEncEkSentCt1_ir_14]
+    wp_steps; wp_ret_raw
+    dsimp only [UnchunkedEkSentCt1ReceivedPBOwn]; rw [hout5]; iFrame!
+  · have hne : u.ct1 ≠ [] := fun h => by simp [h] at hct0
+    rcases bytesField_split hkey4 hne (curBs := bs5) (rem := 0) (cap := cap) (by omega) with ⟨hpos, henc, hfit_s⟩
+    iDestruct (vecCap_open (by omega)) with [hvec] as [_ [hvCap [hvBuf [hvLen [hbuf hu]]]]]
+    iApply (wpBlock_step (ek_live_blks 11 (by omega)))
+    dsimp only [spqrEncEkSentCt1_ir_11]
+    wp_steps
+    wp_branch hceq
+    · exact False.elim (sub_eq_cap_ne_len (by omega) hc63 hceq)
+    iApply (wpBlock_step (ek_live_blks 12 (by omega)))
+    dsimp only [spqrEncEkSentCt1_ir_12]
+    rw [uninit_split_at bufPtr bs5.length 1 cap (by omega) hbbd]
+    iDestruct hu as [hu1 huRest]
+    wp_steps
+    rw [ofNat_add_one]
+    iDestruct (vecCap_close_u8 bs5 0x22#8 hvf (by omega))
+      with [hvCap hvBuf hvLen hbuf hu1 huRest] as hvec
+    wp_call (encodeVarintV2Spec (BitVec.ofNat 64 u.ct1.length) vecPtr bufPtr cap (bs5 ++ [0x22#8]))
+    iSplit
+    · iApply (fnSpecAt_encodeVarint (prost_encode_varint_cap_atom_ok
+        (BitVec.ofNat 64 u.ct1.length) vecPtr bufPtr cap (bs5 ++ [0x22#8]) hvarint))
+      iExact #hctx
+    iSplitL [hvec]
+    · dsimp only [encodeVarintV2Spec, CallSpec.fn2]; iFrame!
+    dsimp only [encodeVarintV2Spec, CallSpec.fn2]
+    iIntros %rv2 hvec
+    let midBs := (bs5 ++ [0x22#8]) ++ encodeVarint (BitVec.ofNat 64 u.ct1.length)
+    have hmid_len : midBs.length = bs5.length + 1 + (encodeVarint (BitVec.ofNat 64 u.ct1.length)).length := by
+      dsimp only [midBs]; simp only [List.length_append, List.length_singleton]
+    iDestruct (vecCap_open (bs := midBs) (by omega)) with [hvec] as [_ [hvCap [hvBuf [hvLen [hbuf hu]]]]]
+    wp_steps
+    wp_branch hhi
+    · exact False.elim (sub_hi_false (by omega) hc63 hhi)
+    have hbody := vecBody_of_pos block ptr_ct dq cap_ct u.ct1 hpos hct_le
+    rw [hbody, uninit_split_at bufPtr midBs.length u.ct1.length cap (by omega) hbbd,
+      uninit_len_toNat hct_le hct63]
+    iDestruct hu as [huSlice huRest]
+    iDestruct hctB as [hctData hctTail]
+    iApply (wpBlock_step (ek_live_blks 13 (by omega)))
+    dsimp only [spqrEncEkSentCt1_ir_13]
+    wp_steps
+    wp_call (memcpyUninitV2Spec dq u.ct1)
+    iSplit
+    · iApply (fnSpecAt_memcpyUninit (hmemcpy u.ct1)); iExact #hctx
+    iSplitL [huSlice hctData]
+    · dsimp only [memcpyUninitV2Spec, CallSpec.fn3, CallSpec.a64, AtomSep.ABI.V2.AbiVal.as64]
+      iFrame!
+    dsimp only [memcpyUninitV2Spec, CallSpec.fn3]
+    iIntros %rv3 [hDst [hctData _]]
+    wp_steps; wp_jump
+    iDestruct (vecCap_close_slice midBs u.ct1 (by omega) hvf (by omega))
+      with [hvCap hvBuf hvLen hbuf hDst huRest] as hvec
+    have hctB_back : (ptsTo ptr_ct dq u.ct1 ∗
+        (if dq = .full then ptsToUninit (ptr_ct + BitVec.ofNat 64 u.ct1.length) (cap_ct - u.ct1.length) ∗
+          block ptr_ct cap_ct else emp)) ⊢ VecBody block ptr_ct dq cap_ct u.ct1 := by
+      rw [hbody]; exact Entails.rfl
+    iDestruct (hctB_back) with [hctData hctTail] as hctB
+    rw [← hoff20, ← hoff28]
+    iDestruct (vecOwn_close block (msgPtr + 0x18#64) ptr_ct dq cap_ct u.ct1 ⟨hct24, hct_le, hct63, hctNe, hctBd⟩)
+      with [hctC hctP hctL hctB] as hct1
+    iApply (wpBlock_step (ek_live_blks 14 (by omega)))
+    dsimp only [spqrEncEkSentCt1_ir_14]
+    wp_steps; wp_ret_raw
+    have hout_eq : midBs ++ u.ct1 = outFull := by
+      simp only [midBs, henc, List.append_assoc] at hout5 ⊢; exact hout5
+    dsimp only [UnchunkedEkSentCt1ReceivedPBOwn]; rw [hout_eq]; iFrame!
+
+private theorem ek_blk6_wp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {block : BitVec 64 → Nat → SepProp} {allocaBase : VDec.IR.AllocaId → BitVec 64}
+    {msgPtr vecPtr bufPtr : BitVec 64} {dq : Dfrac}
+    {u : V1State.Unchunked.EkSentCt1Received} {cap : Nat} {bs4 outFull : List (BitVec 8)}
+    (rv : BitVec 64)
+    (hvarint : ctx ⊢ CodeAtomLoaded LibsignalBinary.Proofs.Spqr.ProtoVarintBase.encodeVarintAtom pl)
+    (hmemcpy : ∀ srcBs : List (BitVec 8),
+      AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs))
+    (hvf : VecCapFacts vecPtr bufPtr cap) (hmsg104 : msgPtr.toNat + 104 ≤ 2 ^ 64)
+    (hfit : bs4.length + (encodeBytesField 3#32 u.dk).length + (encodeBytesField 4#32 u.ct1).length ≤ cap)
+    (hout4 : bs4 ++ encodeBytesField 3#32 u.dk ++ encodeBytesField 4#32 u.ct1 = outFull) :
+    (□ ctx ∗ ekFields block msgPtr dq u ∗ SpqrByteVecCapOwn vecPtr bufPtr cap bs4) ⊢
+      wpBlock onExit
+        (CallCfg.ofFn pl (spqrEncEkSentCt1MachCFG.markDeadBlocks deadEkBlocks)
+          spqrEncEkSentCt1Hints 112 .sysv)
+        (spqrEncEkSentCt1IR.markDeadBlocks deadEkBlocks) allocaBase
+        (fun _ => UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u ∗ SpqrByteVecCapOwn vecPtr bufPtr cap outFull)
+        6 [.i64 msgPtr, .i64 vecPtr, .i64 rv]
+        (fun _ => UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u ∗ SpqrByteVecCapOwn vecPtr bufPtr cap outFull) := by
+  rcases hvf with ⟨hv24, hc63, hbne, hbbd⟩
+  have hvf : VecCapFacts vecPtr bufPtr cap := ⟨hv24, hc63, hbne, hbbd⟩
+  have hkey3 : encodeKey 3#32 .lengthDelimited = [0x1a#8] := by decide
+  let bs5 := bs4 ++ encodeBytesField 3#32 u.dk
+  dsimp only [ekFields]
+  iStart as [#hctx [[hdk [hct1 [hauthO hepoch]]] hvec]]
+  iDestruct (vecOwn_open block msgPtr dq u.dk) with [hdk] as ⟨%cap_dk, %ptr_dk, %hp_dk, hdkC, hdkP, hdkL, hdkB⟩
+  rcases hp_dk with ⟨hdk24, hdk_le, hdk63, hdkNe, hdkBd⟩
+  iApply (wpBlock_step (ek_live_blks 6 (by omega)))
+  dsimp only [spqrEncEkSentCt1_ir_6]
+  wp_steps
+  wp_branch hdk0
+  · have hnil : u.dk = [] := list_nil_of_bv64_len_eq_zero (by omega) (by simpa using hdk0)
+    have hbs5_eq : bs4 = bs5 := by dsimp only [bs5]; rw [hnil, encodeBytesField_nil, List.append_nil]
+    iDestruct (vecOwn_close block msgPtr ptr_dk dq cap_dk u.dk ⟨hdk24, hdk_le, hdk63, hdkNe, hdkBd⟩)
+      with [hdkC hdkP hdkL hdkB] as hdk
+    rw [hbs5_eq]
+    iApply (ek_blk10_wp (bs5 := bs5) (outFull := outFull) rv hvarint hmemcpy hvf hmsg104
+      (by dsimp only [bs5]; rw [hnil, encodeBytesField_nil] at hfit ⊢; simpa using hfit) hout4)
+    dsimp only [ekFields]; iFrame!
+  · have hne : u.dk ≠ [] := fun h => by simp [h] at hdk0
+    rcases bytesField_split hkey3 hne (curBs := bs4) (rem := (encodeBytesField 4#32 u.ct1).length)
+      (cap := cap) (by omega) with ⟨hpos, henc, hfit_s⟩
+    iDestruct (vecCap_open (by omega)) with [hvec] as [_ [hvCap [hvBuf [hvLen [hbuf hu]]]]]
+    iApply (wpBlock_step (ek_live_blks 7 (by omega)))
+    dsimp only [spqrEncEkSentCt1_ir_7]
+    wp_steps
+    wp_branch hceq
+    · exact False.elim (sub_eq_cap_ne_len (by omega) hc63 hceq)
+    iApply (wpBlock_step (ek_live_blks 8 (by omega)))
+    dsimp only [spqrEncEkSentCt1_ir_8]
+    rw [uninit_split_at bufPtr bs4.length 1 cap (by omega) hbbd]
+    iDestruct hu as [hu1 huRest]
+    wp_steps
+    rw [ofNat_add_one]
+    iDestruct (vecCap_close_u8 bs4 0x1a#8 hvf (by omega))
+      with [hvCap hvBuf hvLen hbuf hu1 huRest] as hvec
+    wp_call (encodeVarintV2Spec (BitVec.ofNat 64 u.dk.length) vecPtr bufPtr cap (bs4 ++ [0x1a#8]))
+    iSplit
+    · iApply (fnSpecAt_encodeVarint (prost_encode_varint_cap_atom_ok
+        (BitVec.ofNat 64 u.dk.length) vecPtr bufPtr cap (bs4 ++ [0x1a#8]) hvarint))
+      iExact #hctx
+    iSplitL [hvec]
+    · dsimp only [encodeVarintV2Spec, CallSpec.fn2]; iFrame!
+    dsimp only [encodeVarintV2Spec, CallSpec.fn2]
+    iIntros %rv2 hvec
+    let midBs := (bs4 ++ [0x1a#8]) ++ encodeVarint (BitVec.ofNat 64 u.dk.length)
+    have hmid_len : midBs.length = bs4.length + 1 + (encodeVarint (BitVec.ofNat 64 u.dk.length)).length := by
+      dsimp only [midBs]; simp only [List.length_append, List.length_singleton]
+    iDestruct (vecCap_open (bs := midBs) (by omega)) with [hvec] as [_ [hvCap [hvBuf [hvLen [hbuf hu]]]]]
+    wp_steps
+    wp_branch hhi
+    · exact False.elim (sub_hi_false (by omega) hc63 hhi)
+    have hbody := vecBody_of_pos block ptr_dk dq cap_dk u.dk hpos hdk_le
+    rw [hbody, uninit_split_at bufPtr midBs.length u.dk.length cap (by omega) hbbd,
+      uninit_len_toNat hdk_le hdk63]
+    iDestruct hu as [huSlice huRest]
+    iDestruct hdkB as [hdkData hdkTail]
+    iApply (wpBlock_step (ek_live_blks 9 (by omega)))
+    dsimp only [spqrEncEkSentCt1_ir_9]
+    wp_steps
+    wp_call (memcpyUninitV2Spec dq u.dk)
+    iSplit
+    · iApply (fnSpecAt_memcpyUninit (hmemcpy u.dk)); iExact #hctx
+    iSplitL [huSlice hdkData]
+    · dsimp only [memcpyUninitV2Spec, CallSpec.fn3, CallSpec.a64, AtomSep.ABI.V2.AbiVal.as64]
+      iFrame!
+    dsimp only [memcpyUninitV2Spec, CallSpec.fn3]
+    iIntros %rv3 [hDst [hdkData _]]
+    wp_steps; wp_jump
+    iDestruct (vecCap_close_slice midBs u.dk (by omega) hvf (by omega))
+      with [hvCap hvBuf hvLen hbuf hDst huRest] as hvec
+    have hdkB_back : (ptsTo ptr_dk dq u.dk ∗
+        (if dq = .full then ptsToUninit (ptr_dk + BitVec.ofNat 64 u.dk.length) (cap_dk - u.dk.length) ∗
+          block ptr_dk cap_dk else emp)) ⊢ VecBody block ptr_dk dq cap_dk u.dk := by
+      rw [hbody]; exact Entails.rfl
+    iDestruct (hdkB_back) with [hdkData hdkTail] as hdkB
+    iDestruct (vecOwn_close block msgPtr ptr_dk dq cap_dk u.dk ⟨hdk24, hdk_le, hdk63, hdkNe, hdkBd⟩)
+      with [hdkC hdkP hdkL hdkB] as hdk
+    have hbs5_eq : midBs ++ u.dk = bs5 := by
+      dsimp only [midBs, bs5]; rw [henc]; simp only [List.append_assoc]
+    rw [hbs5_eq]
+    iApply (ek_blk10_wp (bs5 := bs5) (outFull := outFull) rv3 hvarint hmemcpy hvf hmsg104
+      (by dsimp only [bs5]; rw [List.length_append]; omega) hout4)
+    dsimp only [ekFields]; iFrame!
+
+private theorem ek_blk4_wp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {block : BitVec 64 → Nat → SepProp} {allocaBase : VDec.IR.AllocaId → BitVec 64}
+    {msgPtr vecPtr bufPtr : BitVec 64} {dq : Dfrac}
+    {u : V1State.Unchunked.EkSentCt1Received} {cap : Nat} {bs3 outFull : List (BitVec 8)}
+    (hvarint : ctx ⊢ CodeAtomLoaded LibsignalBinary.Proofs.Spqr.ProtoVarintBase.encodeVarintAtom pl)
+    (hauth : ∀ (a : ProtoAuthenticator) (curBs : List (BitVec 8)),
+      AbiCallOk onExit (pl.atomAddr msgEncAuthenticatorAtom.id) ctx
+        (prostMsgEncodeFixedTagCapSpec (msgPtr + 0x30#64) vecPtr bufPtr
+          (ProtoAuthenticatorOwn block (msgPtr + 0x30#64) dq a)
+          (encodeMessage ProtoAuthenticator.encodeRaw 2#32 a) cap curBs 112))
+    (hmemcpy : ∀ srcBs : List (BitVec 8),
+      AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs))
+    (hvf : VecCapFacts vecPtr bufPtr cap) (hmsg104 : msgPtr.toNat + 104 ≤ 2 ^ 64)
+    (hfit : bs3.length + (encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth).length +
+      (encodeBytesField 3#32 u.dk).length + (encodeBytesField 4#32 u.ct1).length ≤ cap)
+    (hout3 : bs3 ++ encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth ++
+      encodeBytesField 3#32 u.dk ++ encodeBytesField 4#32 u.ct1 = outFull) :
+    (□ ctx ∗ ekFields block msgPtr dq u ∗ SpqrByteVecCapOwn vecPtr bufPtr cap bs3) ⊢
+      wpBlock onExit
+        (CallCfg.ofFn pl (spqrEncEkSentCt1MachCFG.markDeadBlocks deadEkBlocks)
+          spqrEncEkSentCt1Hints 112 .sysv)
+        (spqrEncEkSentCt1IR.markDeadBlocks deadEkBlocks) allocaBase
+        (fun _ => UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u ∗ SpqrByteVecCapOwn vecPtr bufPtr cap outFull)
+        4 [.i64 msgPtr, .i64 vecPtr]
+        (fun _ => UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u ∗ SpqrByteVecCapOwn vecPtr bufPtr cap outFull) := by
+  let bs4 := bs3 ++ encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth
+  dsimp only [ekFields]
+  iStart as [#hctx [[hdk [hct1 [hauthO hepoch]]] hvec]]
+  cases hu_auth : u.auth with
+  | none =>
+    dsimp only [OptProtoAuthenticatorOwn]
+    iDestruct hauthO as ⟨%tail, %htail, hniche, htailP⟩
+    iDestruct (ptsToU64_open (msgPtr + 0x30#64) dq vecNoneNicheWord) with [hniche] as hniche
+    iApply (wpBlock_step (ek_live_blks 4 (by omega)))
+    dsimp only [spqrEncEkSentCt1_ir_4]
+    wp_steps
+    wp_branch heq
+    · have hbs4_eq : bs3 = bs4 := by dsimp only [bs4]; rw [hu_auth]; simp [encodeOptMessage]
+      iDestruct (ptsToU64_close (msgPtr + 0x30#64) dq vecNoneNicheWord) with [hniche] as hniche
+      rw [hbs4_eq]
+      iApply (ek_blk6_wp (bs4 := bs4) (outFull := outFull) _ hvarint hmemcpy hvf hmsg104
+        (by dsimp only [bs4]; rw [hu_auth] at hfit ⊢; simpa [encodeOptMessage] using hfit) hout3)
+      dsimp only [ekFields]; rw [hu_auth]; dsimp only [OptProtoAuthenticatorOwn]
+      rw [show msgPtr + BitVec.ofNat 64 (48 + 8) = msgPtr + 0x30#64 + 8#64 by rw [BitVec.add_assoc]; rfl]
+      iFrame!
+      iExists tail; iFrame!
+    · exfalso; exact absurd cmn1_niche_eq_true (by simp [heq])
+  | some a =>
+    dsimp only [OptProtoAuthenticatorOwn, ProtoAuthenticatorOwn]
+    iDestruct hauthO as [%ha48 [hrk hmk]]
+    iDestruct (vecOwn_open block (msgPtr + 0x30#64) dq a.rootKey) with [hrk] as ⟨%cap_r, %ptr_r, %hpr, hrC, hrP, hrL, hrB⟩
+    iApply (wpBlock_step (ek_live_blks 4 (by omega)))
+    dsimp only [spqrEncEkSentCt1_ir_4]
+    wp_steps
+    wp_branch heq
+    · exfalso; exact cmn1_ofNat_eq_false hpr.2.2.1 heq
+    rw [show msgPtr + BitVec.ofNat 64 (48 + 8) = msgPtr + 0x30#64 + 8#64 by rw [BitVec.add_assoc]; rfl,
+      show msgPtr + BitVec.ofNat 64 (48 + 16) = msgPtr + 0x30#64 + 16#64 by rw [BitVec.add_assoc]; rfl]
+    iDestruct (vecOwn_close block (msgPtr + 0x30#64) ptr_r dq cap_r a.rootKey hpr)
+      with [hrC hrP hrL hrB] as hrk
+    iApply (wpBlock_step (ek_live_blks 5 (by omega)))
+    dsimp only [spqrEncEkSentCt1_ir_5]
+    wp_steps
+    wp_call (msgEncodeFixedV2Spec (msgPtr + 0x30#64) vecPtr bufPtr
+      (ProtoAuthenticatorOwn block (msgPtr + 0x30#64) dq a)
+      (encodeMessage ProtoAuthenticator.encodeRaw 2#32 a) cap bs3 112)
+    iSplit
+    · iApply (fnSpecAt_msgEncodeFixed (hauth a bs3)); iExact #hctx
+    iSplitL [hrk hmk hvec]
+    · have hfitA : bs3.length + (encodeMessage ProtoAuthenticator.encodeRaw 2#32 a).length ≤ cap := by
+        rw [hu_auth] at hfit; simp only [encodeOptMessage] at hfit; omega
+      rw [show msgPtr + BitVec.ofNat 64 (48 + 24) = msgPtr + 0x30#64 + 24#64 by rw [BitVec.add_assoc]; rfl]
+      dsimp only [msgEncodeFixedV2Spec, CallSpec.fn2, CallSpec.a64, AtomSep.ABI.V2.AbiVal.as64,
+        ProtoAuthenticatorOwn]
+      iFrame!
+    dsimp only [msgEncodeFixedV2Spec, CallSpec.fn2]
+    iIntros %rvA [hauthA hvec]
+    wp_steps; wp_jump
+    have hbs4_eq : bs3 ++ encodeMessage ProtoAuthenticator.encodeRaw 2#32 a = bs4 := by
+      dsimp only [bs4]; rw [hu_auth]; rfl
+    rw [hbs4_eq]
+    iApply (ek_blk6_wp (bs4 := bs4) (outFull := outFull) rvA hvarint hmemcpy hvf hmsg104
+      (by dsimp only [bs4]; rw [hu_auth] at hfit ⊢; simp only [encodeOptMessage, List.length_append] at hfit ⊢; omega)
+      hout3)
+    dsimp only [ekFields]; rw [hu_auth]; dsimp only [OptProtoAuthenticatorOwn]; iFrame!
+
+private theorem ek_blk0_wp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {block : BitVec 64 → Nat → SepProp} {allocaBase : VDec.IR.AllocaId → BitVec 64}
+    {msgPtr vecPtr bufPtr : BitVec 64} {dq : Dfrac}
+    {u : V1State.Unchunked.EkSentCt1Received} {cap : Nat} {bs : List (BitVec 8)}
+    (hvarint : ctx ⊢ CodeAtomLoaded LibsignalBinary.Proofs.Spqr.ProtoVarintBase.encodeVarintAtom pl)
+    (henc_len : AbiCallOk onExit (pl.atomAddr encLenUcEkSentCt1RecvAtom.id) ctx
+      (prostEncodedLenSpec msgPtr (UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u)
+        (V1State.Unchunked.EkSentCt1Received.encodedLen u) 16))
+    (hauth : ∀ (a : ProtoAuthenticator) (curBs : List (BitVec 8)),
+      AbiCallOk onExit (pl.atomAddr msgEncAuthenticatorAtom.id) ctx
+        (prostMsgEncodeFixedTagCapSpec (msgPtr + 0x30#64) vecPtr bufPtr
+          (ProtoAuthenticatorOwn block (msgPtr + 0x30#64) dq a)
+          (encodeMessage ProtoAuthenticator.encodeRaw 2#32 a) cap curBs 112))
+    (hmemcpy : ∀ srcBs : List (BitVec 8),
+      AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs))
+    (hfit : bs.length + (encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u).length ≤ cap) :
+    (□ ctx ∗ UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u ∗ SpqrByteVecCapOwn vecPtr bufPtr cap bs) ⊢
+      wpBlock onExit
+        (CallCfg.ofFn pl (spqrEncEkSentCt1MachCFG.markDeadBlocks deadEkBlocks)
+          spqrEncEkSentCt1Hints 112 .sysv)
+        (spqrEncEkSentCt1IR.markDeadBlocks deadEkBlocks) allocaBase
+        (fun _ => UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u ∗
+          SpqrByteVecCapOwn vecPtr bufPtr cap
+            (bs ++ encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u))
+        0 [.i64 msgPtr, .i64 vecPtr]
+        (fun _ => UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u ∗
+          SpqrByteVecCapOwn vecPtr bufPtr cap
+            (bs ++ encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u)) := by
+  iStart as [#hctx [huOwn hvec]]
+  have hmsg_len := encodeMessage_len_eq V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u
+  have hkey1 : encodeKey 1#32 .lengthDelimited = [0x0a#8] := by decide
+  have hkey1v : encodeKey 1#32 .varint = [0x08#8] := by decide
+  have hmsg_eq : encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u =
+      [0x0a#8] ++ encodeVarint (BitVec.ofNat 64 (V1State.Unchunked.EkSentCt1Received.encodedLen u)) ++
+        V1State.Unchunked.EkSentCt1Received.encodeRaw u := by
+    unfold encodeMessage; rw [hkey1]; rfl
+  have hraw_def : V1State.Unchunked.EkSentCt1Received.encodeRaw u =
+      encodeUint64Field 1#32 u.epoch ++ encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth ++
+        encodeBytesField 3#32 u.dk ++ encodeBytesField 4#32 u.ct1 := rfl
+  have hvpos_raw := encodeVarint_len_pos (BitVec.ofNat 64 (V1State.Unchunked.EkSentCt1Received.encodedLen u))
+  let bs1 := bs ++ [0x0a#8]
+  let bs2 := bs1 ++ encodeVarint (BitVec.ofNat 64 (V1State.Unchunked.EkSentCt1Received.encodedLen u))
+  let bs3 := bs2 ++ encodeUint64Field 1#32 u.epoch
+  let outFull := bs ++ encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u
+  have hlen_parts : bs.length + 1 +
+      (encodeVarint (BitVec.ofNat 64 (V1State.Unchunked.EkSentCt1Received.encodedLen u))).length +
+      (encodeUint64Field 1#32 u.epoch).length +
+      (encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth).length +
+      (encodeBytesField 3#32 u.dk).length + (encodeBytesField 4#32 u.ct1).length ≤ cap := by
+    rw [hkey1, List.length_singleton] at hmsg_len
+    dsimp only [V1State.Unchunked.EkSentCt1Received.encodedLen]
+    have hrl : (V1State.Unchunked.EkSentCt1Received.encodeRaw u).length =
+        (encodeUint64Field 1#32 u.epoch).length +
+          (encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth).length +
+          (encodeBytesField 3#32 u.dk).length + (encodeBytesField 4#32 u.ct1).length := by
+      rw [hraw_def]; simp only [List.length_append]
+    omega
+  have hout3 : bs3 ++ encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth ++
+      encodeBytesField 3#32 u.dk ++ encodeBytesField 4#32 u.ct1 = outFull := by
+    dsimp only [bs3, bs2, bs1, outFull]; rw [hmsg_eq, hraw_def]; simp only [List.append_assoc]
+  iDestruct (vecCap_open (by omega)) with [hvec] as [%hpv [hvCap [hvBuf [hvLen [hbuf hu]]]]]
+  rcases hpv with ⟨hvf, hle0⟩
+  rcases hvf with ⟨hv24, hc63, hbne, hbbd⟩
+  have hvf : VecCapFacts vecPtr bufPtr cap := ⟨hv24, hc63, hbne, hbbd⟩
+  iApply (wpBlock_step (ek_live_blks 0 (by omega)))
+  dsimp only [spqrEncEkSentCt1_ir_0]
+  wp_steps
+  wp_branch hceq0
+  · exact False.elim (sub_eq_cap_ne_len (by omega) hc63 hceq0)
+  iApply (wpBlock_step (ek_live_blks 1 (by omega)))
+  dsimp only [spqrEncEkSentCt1_ir_1]
+  rw [uninit_split_at bufPtr bs.length 1 cap (by omega) hbbd]
+  iDestruct hu as [hu1 huRest]
+  wp_steps
+  rw [ofNat_add_one]
+  iDestruct (vecCap_close_u8 bs 0x0a#8 hvf (by omega))
+    with [hvCap hvBuf hvLen hbuf hu1 huRest] as hvec
+  wp_call (encLenV2Spec msgPtr (UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u)
+    (V1State.Unchunked.EkSentCt1Received.encodedLen u) 16)
+  iSplit
+  · iApply (fnSpecAt_encLen henc_len); iExact #hctx
+  iSplitL [huOwn]
+  · dsimp only [encLenV2Spec, CallSpec.fn1]; iFrame!
+    have hlt : V1State.Unchunked.EkSentCt1Received.encodedLen u < 2 ^ 63 := by
+      change (V1State.Unchunked.EkSentCt1Received.encodeRaw u).length < 2 ^ 63; omega
+    omega
+  dsimp only [encLenV2Spec, CallSpec.fn1, CallSpec.a64, AtomSep.ABI.V2.AbiVal.as64]
+  iIntros %rvLen [%hrvLen huOwn]; subst rvLen
+  wp_steps
+  wp_call (encodeVarintV2Spec (BitVec.ofNat 64 (V1State.Unchunked.EkSentCt1Received.encodedLen u)) vecPtr bufPtr cap bs1)
+  iSplit
+  · iApply (fnSpecAt_encodeVarint (prost_encode_varint_cap_atom_ok _ vecPtr bufPtr cap bs1 hvarint))
+    iExact #hctx
+  iSplitL [hvec]
+  · dsimp only [encodeVarintV2Spec, CallSpec.fn2]; iFrame!
+    dsimp only [bs1]; simp only [List.length_append, List.length_singleton]; omega
+  dsimp only [encodeVarintV2Spec, CallSpec.fn2]
+  iIntros %rv1 hvec
+  dsimp only [UnchunkedEkSentCt1ReceivedPBOwn]
+  iDestruct huOwn as [%hmsg104 [hdk [hct1 [hauthO hepoch]]]]
+  iDestruct (ptsToU64_open (msgPtr + 0x60#64) dq u.epoch) with [hepoch] as hepoch
+  wp_steps
+  iDestruct (ptsToU64_close (msgPtr + 0x60#64) dq u.epoch) with [hepoch] as hepoch
+  wp_branch hep0
+  · have he0 : u.epoch = 0#64 := by simpa using hep0
+    have hbs3_eq : bs2 = bs3 := by dsimp only [bs3]; rw [he0, encodeUint64Field_zero, List.append_nil]
+    rw [show bs1 ++ encodeVarint (BitVec.ofNat 64 (V1State.Unchunked.EkSentCt1Received.encodedLen u)) = bs3 from hbs3_eq]
+    iApply (ek_blk4_wp (bs3 := bs3) (outFull := outFull) hvarint hauth hmemcpy hvf hmsg104
+      (by dsimp only [bs3, bs2, bs1]; rw [he0, encodeUint64Field_zero] at hlen_parts ⊢; simp only [List.length_append, List.length_singleton] at hlen_parts ⊢; omega)
+      hout3)
+    dsimp only [ekFields]; iFrame!
+  · have he_ne : u.epoch ≠ 0#64 := by simpa using hep0
+    have henc_ep : encodeUint64Field 1#32 u.epoch = [0x08#8] ++ encodeVarint u.epoch := by
+      rw [encodeUint64Field_nonzero he_ne, hkey1v]
+    have hvpos_ep := encodeVarint_len_pos u.epoch
+    have hfit_ep : bs2.length + 1 + (encodeVarint u.epoch).length ≤ cap := by
+      dsimp only [bs2, bs1]; rw [henc_ep] at hlen_parts
+      simp only [List.length_append, List.length_singleton] at hlen_parts ⊢; omega
+    have hbs2_lt : bs2.length < cap := by omega
+    iDestruct (vecCap_open (bs := bs2) (by omega)) with [hvec] as [_ [hvCap [hvBuf [hvLen [hbuf hu]]]]]
+    iApply (wpBlock_step (ek_live_blks 2 (by omega)))
+    dsimp only [spqrEncEkSentCt1_ir_2]
+    wp_steps
+    wp_branch hceq
+    · exact False.elim (sub_eq_cap_ne_len hbs2_lt hc63 hceq)
+    iApply (wpBlock_step (ek_live_blks 3 (by omega)))
+    dsimp only [spqrEncEkSentCt1_ir_3]
+    rw [uninit_split_at bufPtr bs2.length 1 cap (by omega) hbbd]
+    iDestruct hu as [hu1 huRest]
+    wp_steps
+    rw [ofNat_add_one]
+    iDestruct (vecCap_close_u8 bs2 0x08#8 hvf (by omega))
+      with [hvCap hvBuf hvLen hbuf hu1 huRest] as hvec
+    wp_call (encodeVarintV2Spec u.epoch vecPtr bufPtr cap (bs2 ++ [0x08#8]))
+    iSplit
+    · iApply (fnSpecAt_encodeVarint (prost_encode_varint_cap_atom_ok u.epoch vecPtr bufPtr cap (bs2 ++ [0x08#8]) hvarint))
+      iExact #hctx
+    iSplitL [hvec]
+    · dsimp only [encodeVarintV2Spec, CallSpec.fn2]; iFrame!
+    dsimp only [encodeVarintV2Spec, CallSpec.fn2]
+    iIntros %rvE hvec
+    wp_steps; wp_jump
+    have hbs3_eq : (bs2 ++ [0x08#8]) ++ encodeVarint u.epoch = bs3 := by
+      dsimp only [bs3]; rw [henc_ep, List.append_assoc]
+    rw [hbs3_eq]
+    iApply (ek_blk4_wp (bs3 := bs3) (outFull := outFull) hvarint hauth hmemcpy hvf hmsg104
+      (by dsimp only [bs3, bs2, bs1]; simp only [List.length_append, List.length_singleton] at hlen_parts ⊢; omega)
+      hout3)
+    dsimp only [ekFields]; iFrame!
+
+public theorem prost_msg_encode_uc_ek_sent_ct1_recv_cap_with_deps_ok
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (block : BitVec 64 → Nat → SepProp)
     (msgPtr vecPtr bufPtr : BitVec 64) (dq : Dfrac)
@@ -234,485 +729,52 @@ theorem prost_msg_encode_uc_ek_sent_ct1_recv_cap_with_deps_ok
         (encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u) cap bs 176) := by
   have hcode := ctx_code_msg_uc_ek_ct1 hctx
   have hvarint := ctx_code_encode_varint hctx
-  have hv44 := veneer_none_of_all hpl.ven_msg_enc_uc_ekct1 (off := 0x44)
-  have hv4c := veneer_none_of_all hpl.ven_msg_enc_uc_ekct1 (off := 0x4c)
-  have hv80 := veneer_none_of_all hpl.ven_msg_enc_uc_ekct1 (off := 0x80)
-  have hv98 := veneer_none_of_all hpl.ven_msg_enc_uc_ekct1 (off := 0x98)
-  have hvd4 := veneer_none_of_all hpl.ven_msg_enc_uc_ekct1 (off := 0xd4)
-  have hvfc := veneer_none_of_all hpl.ven_msg_enc_uc_ekct1 (off := 0xfc)
-  have hv140 := veneer_none_of_all hpl.ven_msg_enc_uc_ekct1 (off := 0x140)
-  have hv168 := veneer_none_of_all hpl.ven_msg_enc_uc_ekct1 (off := 0x168)
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [prostMsgEncodeFixedTagCapSpec]
-  refine Reaches.mono_pre
-    (show _ ⊢ ⌜rb.x0 = msgPtr ∧ rb.x1 = vecPtr ∧
-        bs.length +
-          (encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u).length ≤ cap⌝ ∗
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp 176 ∗
+  have hven : ∀ off ∈ (spqrEncEkSentCt1MachCFG.markDeadBlocks deadEkBlocks).liveCallOffsets,
+      pl.veneerAt msgEncUcEkSentCt1RecvAtom.id off = none := fun off hoff => by
+    have hmem : off ∈ LibsignalBinary.Proofs.Spqr.ProtoVarintBase.msgEncUcEkSentCt1RecvOffs := by
+      revert off hoff; decide +kernel
+    exact veneer_none_of_all hpl.ven_msg_enc_uc_ekct1 hmem
+  let ekSpec : CallSpec :=
+    msgEncodeFixedV2Spec msgPtr vecPtr bufPtr
+      (UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u)
+      (encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u) cap bs 176
+  refine AbiCallOk.conseq (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+    (liftFn_abiCallOk_liveVen_deadBlocks msgEncUcEkSentCt1RecvAtom spqrEncEkSentCt1MachCFG
+      spqrEncEkSentCt1Hints spqrEncEkSentCt1IR ekSpec deadEkBlocks 112 hcode hven
+      spqrEncEkSentCt1_decompiled ?_
+      (hstack := rfl)
+      (hnoGot := by decide +kernel)
+      (hentry0 := by decide +kernel)
+      (hchkShape := by dsimp only [ekSpec, msgEncodeFixedV2Spec, CallSpec.fn2, CallSig.c]; decide +kernel)
+      (hstrong := by decide +kernel))
+  intro ab args hm
+  dsimp only [ekSpec, msgEncodeFixedV2Spec, CallSpec.fn2, CallSig.c] at hm ⊢
+  rw [show AtomSep.ABI.V2.RegLoc.gprs 2 = [.x 0, .x 1] from rfl] at hm
+  obtain ⟨x0, x1, rfl⟩ : ∃ x0 x1, args = [.i64 x0, .i64 x1] := by
+    rcases args with _ | ⟨v0, _ | ⟨v1, _ | _⟩⟩
+    · exact False.elim hm
+    · exact False.elim hm.2
+    · rcases v0 with _ | x0 | _ | _ <;> try exact False.elim hm.1
+      rcases v1 with _ | x1 | _ | _ <;> try exact False.elim hm.2.1
+      exact ⟨x0, x1, rfl⟩
+    · exact False.elim hm.2.2
+  rw [show (spqrEncEkSentCt1IR.markDeadBlocks deadEkBlocks).allocas = [] from rfl,
+    show (spqrEncEkSentCt1IR.markDeadBlocks deadEkBlocks).entry = 0 from rfl]
+  dsimp only [VDec.V2.abiValsOfVals, VDec.V2.abiValOfVal, List.map, CallSpec.listGetD,
+    CallSpec.a64, AtomSep.ABI.V2.AbiVal.as64, VDec.IR.allocasUninit]
+  rw [show (fun retVals : List Val =>
+        (UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u ∗
+          SpqrByteVecCapOwn vecPtr bufPtr cap
+            (bs ++ encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u)) ∗ emp) =
+      (fun _ =>
         UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u ∗
-        SpqrByteVecCapOwn vecPtr bufPtr cap bs) by sep_perm)
-    (Reaches.pure_left fun ⟨hx0, hx1, hfit⟩ => ?_)
-  have hmsg_len := encodeMessage_len_eq V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u
-  have hraw_len_eq :
-      (V1State.Unchunked.EkSentCt1Received.encodeRaw u).length =
-        V1State.Unchunked.EkSentCt1Received.encodedLen u := rfl
-  rw [hraw_len_eq] at hmsg_len
-  have hkey1 : encodeKey 1#32 .lengthDelimited = [10#8] := by decide
-  have hpos_cap : 1 ≤ cap := by
-    have := encodeKey_pos 1#32 .lengthDelimited; omega
-  have hc0 : cap ≠ 0 := by omega
-  conv => arg 3; arg 2; arg 1; rw [show rb = { rb with x0 := msgPtr, x1 := vecPtr } by
-    cases rb; dsimp at hx0 hx1; subst hx0 hx1; rfl]
-  refine reaches_cap_bounds hpos_cap (by sep_frame; exact Entails.rfl)
-    fun hvec24 _ hcap63 hbufNe hbufBd => ?_
-  sym_stack_alloc 64
-  sym_open_inv SpqrByteVecCapOwn as ⟨_, _, _, _, _⟩
-  simp only [hc0, ↓reduceIte]
-  sym_steps; sym_branch hbeq0
-  · exfalso
-    have hbs_lt : bs.length < cap := by
-      have := encodeKey_pos 1#32 .lengthDelimited; omega
-    exact bv64_cap_ne_len hbs_lt (by omega) (by simpa using hbeq0)
-  · rw [uninit_split_at bufPtr bs.length 1 cap (by
-      have := encodeKey_pos 1#32 .lengthDelimited; omega) hbufBd]
-    sym_steps
-    rw [bv64_ofNat_add_one (by
-      have := encodeKey_pos 1#32 .lengthDelimited; omega : bs.length + 1 < 2 ^ 64)]
-    sep_rw [store_byte_cap_close vecPtr bufPtr cap bs 10#8
-      hvec24 (by have := encodeKey_pos 1#32 .lengthDelimited; omega) hcap63 hbufNe hbufBd]
-    have hs0 : MsgCSavedRegs rb { rb with
-        x0 := msgPtr, x1 := BitVec.ofNat 64 bs.length,
-        x8 := bufPtr, x9 := BitVec.zeroExtend 64 (BitVec.truncate 32 10#64),
-        x10 := BitVec.ofNat 64 (bs.length + 1),
-        x19 := vecPtr, x20 := msgPtr,
-        x29 := rb.sp - 64#64, sp := rb.sp - 64#64,
-        pstate := Carbon.subPState (BitVec.ofNat 64 cap) (BitVec.ofNat 64 bs.length) } := ⟨rfl, {}⟩
-    have hpure_len : msgPtr = msgPtr ∧
-        V1State.Unchunked.EkSentCt1Received.encodedLen u < 2 ^ 63 := by
-      refine ⟨rfl, ?_⟩
-      have : V1State.Unchunked.EkSentCt1Received.encodedLen u =
-        (V1State.Unchunked.EkSentCt1Received.encodeRaw u).length := rfl
-      omega
-    sym_call henc_len
-    have hcs_len : CalleeSavedPreserved _ _ := ‹_›
-    have hs_len := msgCSavedRegs_after_call hs0 hcs_len
-    sym_open_inv as ⟨hx0_len⟩
-    sym_steps
-    have hcall_l := prost_encode_varint_cap_atom_ok (onExit := onExit)
-      (BitVec.ofNat 64 (V1State.Unchunked.EkSentCt1Received.encodedLen u))
-      vecPtr bufPtr cap (bs ++ [10#8]) hvarint
-    have hpure_l :
-        _ ∧ vecPtr = vecPtr ∧
-        bs.length + 1 +
-          (encodeVarint (BitVec.ofNat 64 (V1State.Unchunked.EkSentCt1Received.encodedLen u))).length ≤ cap :=
-      ⟨hx0_len, rfl, by rw [hkey1] at hmsg_len; simp at hmsg_len; omega⟩
-    sym_call hcall_l
-    have hcs_l : CalleeSavedPreserved _ _ := ‹_›
-    have hs_l := msgCSavedRegs_after_call hs_len hcs_l
-    generalize hbs0_def :
-        (bs ++ [10#8]) ++
-          encodeVarint (BitVec.ofNat 64 (V1State.Unchunked.EkSentCt1Received.encodedLen u)) = bs0
-    let bs1 := bs0 ++ encodeUint64Field 1#32 u.epoch
-    let bs2 := bs1 ++ encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth
-    let bs3 := bs2 ++ encodeBytesField 3#32 u.dk
-    let bs4 := bs3 ++ encodeBytesField 4#32 u.ct1
-    have hraw_def : V1State.Unchunked.EkSentCt1Received.encodeRaw u =
-        encodeUint64Field 1#32 u.epoch ++
-          encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth ++
-          encodeBytesField 3#32 u.dk ++
-          encodeBytesField 4#32 u.ct1 := rfl
-    have hbs4_eq : bs4 =
-        bs ++ encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u := by
-      simp [bs4, bs3, bs2, bs1, ← hbs0_def, encodeMessage, hkey1, hraw_def,
-        V1State.Unchunked.EkSentCt1Received.encodedLen, List.append_assoc]
-    have hbs4_le : bs4.length ≤ cap := by rw [hbs4_eq, List.length_append]; exact hfit
-    have hbs3_le : bs3.length + (encodeBytesField 4#32 u.ct1).length ≤ cap := by
-      simpa [bs4, List.length_append] using hbs4_le
-    have hbs2_le : bs2.length + (encodeBytesField 3#32 u.dk).length ≤ cap := by
-      have : bs2.length + (encodeBytesField 3#32 u.dk).length ≤ bs3.length := by
-        simp [bs3, List.length_append]
-      omega
-    have hbs1_le : bs1.length +
-        (encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth).length ≤ cap := by
-      have : bs1.length +
-          (encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth).length ≤ bs2.length := by
-        simp [bs2, List.length_append]
-      omega
-    have hbs0_le : bs0.length + (encodeUint64Field 1#32 u.epoch).length ≤ cap := by
-      have : bs0.length + (encodeUint64Field 1#32 u.epoch).length ≤ bs1.length := by
-        simp [bs1, List.length_append]
-      omega
-    sym_open_inv [UnchunkedEkSentCt1ReceivedPBOwn] as ⟨hmsg104⟩
-    -- Join at +0x84 after field 1 (epoch : u64)
-    suffices h_at_84 : ∀ {r1 : MachineRegs},
-        MsgCSavedRegs rb r1 → r1.x19 = vecPtr → r1.x20 = msgPtr →
-        Reaches onExit (pl.atomAddr msgEncUcEkSentCt1RecvAtom.id + 0x84#64)
-          (ctx ∗ regsOwn r1 ∗ MsgCStackFrame rb 112 ∗
-            SpqrByteVecOwn block msgPtr dq u.dk ∗
-            SpqrByteVecOwn block (msgPtr + 0x18#64) dq u.ct1 ∗
-            OptProtoAuthenticatorOwn block (msgPtr + 0x30#64) dq u.auth ∗
-            ptsToU64 (msgPtr + 0x60#64) dq u.epoch ∗
-            SpqrByteVecCapOwn vecPtr bufPtr cap bs1)
-          _ by
-      sym_steps; sym_branch hcbz1
-      · have hz : u.epoch = 0#64 := by simpa using hcbz1
-        have he1 : bs0 = bs1 := by simp [bs1, hz, encodeUint64Field_zero]
-        apply reaches_perm_from_2nd
-        · exact h_at_84 (msgCSavedRegs_step hs_l) rfl rfl
-        · rw [he1]; dsimp only [MsgCStackFrame]; sep_perm
-      · have hnz : u.epoch ≠ 0#64 := by simpa using hcbz1
-        have he1 : encodeUint64Field 1#32 u.epoch = [8#8] ++ encodeVarint u.epoch := by
-          rw [encodeUint64Field_nonzero hnz]; rfl
-        have hv_pos := encodeVarint_len_pos u.epoch
-        have hbs0_lt : bs0.length < cap := by rw [he1] at hbs0_le; simp at hbs0_le; omega
-        generalize hb0_gen : bs0 = b0Atom
-        rw [hb0_gen] at hbs0_lt hbs0_le
-        sym_open_inv SpqrByteVecCapOwn as ⟨_, _, _, _, _⟩
-        simp only [hc0, ↓reduceIte]
-        sym_steps; sym_branch hbeq1
-        · exfalso
-          exact bv64_cap_ne_len hbs0_lt (by omega) (by simpa using hbeq1)
-        · rw [uninit_split_at bufPtr b0Atom.length 1 cap (by omega) hbufBd]
-          sym_steps
-          rw [bv64_ofNat_add_one (by omega : b0Atom.length + 1 < 2 ^ 64)]
-          sep_rw [store_byte_cap_close vecPtr bufPtr cap b0Atom 8#8
-            hvec24 (by omega) hcap63 hbufNe hbufBd]
-          have hcall_u1 := prost_encode_varint_cap_atom_ok (onExit := onExit)
-            u.epoch vecPtr bufPtr cap (b0Atom ++ [8#8]) hvarint
-          have hfit_u1 : b0Atom.length + 1 + (encodeVarint u.epoch).length ≤ cap := by
-            rw [he1] at hbs0_le; simp at hbs0_le; omega
-          sym_call hcall_u1
-          have hcs_u1 : CalleeSavedPreserved _ _ := ‹_›
-          have hs_u1 := msgCSavedRegs_after_call hs_l hcs_u1
-          have hbs1_eq : (b0Atom ++ [8#8]) ++ encodeVarint u.epoch = bs1 := by
-            simp [bs1, ← hb0_gen, he1, List.append_assoc]
-          apply reaches_perm_from_2nd
-          · exact h_at_84 (msgCSavedRegs_step hs_u1) rfl rfl
-          · rw [hbs1_eq]; dsimp only [MsgCStackFrame]; sep_perm
-    intro r1 hs1 hx19_1 hx20_1
-    -- Join at +0x9c after field 2 (auth : Option ProtoAuthenticator)
-    suffices h_at_9c : ∀ {r2 : MachineRegs},
-        MsgCSavedRegs rb r2 → r2.x19 = vecPtr → r2.x20 = msgPtr →
-        Reaches onExit (pl.atomAddr msgEncUcEkSentCt1RecvAtom.id + 0x9c#64)
-          (ctx ∗ regsOwn r2 ∗ MsgCStackFrame rb 112 ∗
-            SpqrByteVecOwn block msgPtr dq u.dk ∗
-            SpqrByteVecOwn block (msgPtr + 0x18#64) dq u.ct1 ∗
-            OptProtoAuthenticatorOwn block (msgPtr + 0x30#64) dq u.auth ∗
-            ptsToU64 (msgPtr + 0x60#64) dq u.epoch ∗
-            SpqrByteVecCapOwn vecPtr bufPtr cap bs2)
-          _ by
-      dsimp only [MsgCStackFrame]
-      have hsp1 := hs1.1
-      conv => arg 3; arg 2; arg 1; rw [show r1 = { r1 with
-          x19 := vecPtr, x20 := msgPtr, sp := rb.sp - 64#64 } by
-        cases r1; dsimp at hx19_1 hx20_1 hsp1; subst hx19_1 hx20_1 hsp1; rfl]
-      cases hopt : u.auth with
-      | none =>
-        dsimp only [OptProtoAuthenticatorOwn]
-        sym_open_inv as ⟨tail, ha48, htail40⟩
-        sym_steps to 0x9c
-        have hnone_close :
-            (ptsToU64 (msgPtr + 0x30#64) dq vecNoneNicheWord ∗
-              ptsTo ((msgPtr + 0x30#64) + 8#64) dq tail) ⊢
-            OptProtoAuthenticatorOwn block (msgPtr + 0x30#64) dq none := by
-          dsimp only [OptProtoAuthenticatorOwn]
-          refine Entails.trans ?_ (sepExists_intro _ tail)
-          exact pure_sepConj_intro_left ⟨ha48, htail40⟩ (by sep_perm)
-        have hoff38 : (msgPtr + 0x30#64) + 8#64 = msgPtr + 0x38#64 := by rw [BitVec.add_assoc]; rfl
-        rw [hoff38] at hnone_close
-        sep_rw [hnone_close]
-        have he2 : bs1 = bs2 := by simp [bs2, hopt, encodeOptMessage]
-        apply reaches_perm_after_1
-        · exact h_at_9c (msgCSavedRegs_step hs1) rfl rfl
-        · simp only [hopt, he2, MsgCStackFrame]; sep_perm
-      | some a =>
-        dsimp only [OptProtoAuthenticatorOwn, ProtoAuthenticatorOwn]
-        sym_open_inv as ⟨ha48⟩
-        rw [unpack_vec_elem block (msgPtr + 0x30#64) dq a.rootKey]
-        sym_open_inv as ⟨rkCap, rkPtr, hrk24, hrk_le, hrk63, hrkNe, hrkBd⟩
-        have hoff_rk8 : (msgPtr + 0x30#64) + 8#64 = msgPtr + 0x38#64 := by rw [BitVec.add_assoc]; rfl
-        have hoff_rk16 : (msgPtr + 0x30#64) + 16#64 = msgPtr + 0x40#64 := by rw [BitVec.add_assoc]; rfl
-        rw [hoff_rk8, hoff_rk16]
-        sym_steps; sym_branch hcmn
-        · exfalso
-          have hfalse := cmn_one_ofNat_eq_zero_false hrk63
-          simp_all
-        · sym_steps
-          rw [← hoff_rk8, ← hoff_rk16]
-          have hrk_pack := pack_vec_elem block (msgPtr + 0x30#64) rkPtr dq rkCap a.rootKey
-            hrk24 hrk_le hrk63 hrkNe hrkBd
-          sep_rw [hrk_pack]
-          have hauth_pack :
-              (SpqrByteVecOwn block (msgPtr + 0x30#64) dq a.rootKey ∗
-                SpqrByteVecOwn block ((msgPtr + 0x30#64) + 24#64) dq a.macKey) ⊢
-              ProtoAuthenticatorOwn block (msgPtr + 0x30#64) dq a := by
-            unfold ProtoAuthenticatorOwn
-            exact pure_sepConj_intro_left ha48 (by sep_perm)
-          sep_rw [hauth_pack]
-          have hcall_a := hauth a bs1
-          have hpure_a :
-              msgPtr + 0x30#64 = msgPtr + 0x30#64 ∧ vecPtr = vecPtr ∧
-              bs1.length + (encodeMessage ProtoAuthenticator.encodeRaw 2#32 a).length ≤ cap := by
-            refine ⟨rfl, rfl, ?_⟩
-            simpa [hopt, encodeOptMessage] using hbs1_le
-          sym_call hcall_a
-          have hcs_a : CalleeSavedPreserved _ _ := ‹_›
-          have hs_a := msgCSavedRegs_after_call hs1 hcs_a
-          have hbs2_eq : bs1 ++ encodeMessage ProtoAuthenticator.encodeRaw 2#32 a = bs2 := by
-            simp [bs2, hopt, encodeOptMessage]
-          apply reaches_perm_from_2nd
-          · exact h_at_9c (msgCSavedRegs_step hs_a) rfl rfl
-          · simp only [hopt, hbs2_eq, MsgCStackFrame, OptProtoAuthenticatorOwn]; sep_perm
-    intro r2 hs2 hx19_2 hx20_2
-    -- Join at +0x108 after field 3 (dk : Vec<u8> at +0x00, tag 3 = 0x1a)
-    suffices h_at_108 : ∀ {r3 : MachineRegs},
-        MsgCSavedRegs rb r3 → r3.x19 = vecPtr → r3.x20 = msgPtr →
-        Reaches onExit (pl.atomAddr msgEncUcEkSentCt1RecvAtom.id + 0x108#64)
-          (ctx ∗ regsOwn r3 ∗ MsgCStackFrame rb 112 ∗
-            SpqrByteVecOwn block msgPtr dq u.dk ∗
-            SpqrByteVecOwn block (msgPtr + 0x18#64) dq u.ct1 ∗
-            OptProtoAuthenticatorOwn block (msgPtr + 0x30#64) dq u.auth ∗
-            ptsToU64 (msgPtr + 0x60#64) dq u.epoch ∗
-            SpqrByteVecCapOwn vecPtr bufPtr cap bs3)
-          _ by
-      dsimp only [MsgCStackFrame]
-      have hsp2 := hs2.1
-      conv => arg 3; arg 2; arg 1; rw [show r2 = { r2 with
-          x19 := vecPtr, x20 := msgPtr, sp := rb.sp - 64#64 } by
-        cases r2; dsimp at hx19_2 hx20_2 hsp2; subst hx19_2 hx20_2 hsp2; rfl]
-      rw [unpack_vec_elem block msgPtr dq u.dk]
-      sym_open_inv as ⟨dkCap, dkPtr, hdk24, hdk_le, hdk63, hdkNe, hdkBd⟩
-      sym_steps; sym_branch hcbz_dk
-      · have hlen0 : u.dk.length = 0 :=
-          (bv64_ofNat_eq_zero_iff (by omega : u.dk.length < 2 ^ 64)).mp (by simpa using hcbz_dk)
-        have hdknil : u.dk = [] := List.eq_nil_of_length_eq_zero hlen0
-        have he3 : bs2 = bs3 := by simp [bs3, hdknil, encodeBytesField_nil]
-        have hdk_pack := pack_vec_elem block msgPtr dkPtr dq dkCap u.dk
-          hdk24 hdk_le hdk63 hdkNe hdkBd
-        sep_rw [hdk_pack]
-        apply reaches_perm_after_1
-        · exact h_at_108 (msgCSavedRegs_step hs2) rfl rfl
-        · rw [he3]; dsimp only [MsgCStackFrame]; sep_perm
-      · have hdk_pos : 1 ≤ u.dk.length :=
-          (bv64_ofNat_ne_zero_iff (by omega : u.dk.length < 2 ^ 64)).mp (by simpa using hcbz_dk)
-        have he3 : encodeBytesField 3#32 u.dk =
-            [26#8] ++ encodeVarint (BitVec.ofNat 64 u.dk.length) ++ u.dk := by
-          rw [encodeBytesField_pos hdk_pos]; rfl
-        have hv_pos := encodeVarint_len_pos (BitVec.ofNat 64 u.dk.length)
-        have hbs2_lt : bs2.length < cap := by
-          rw [he3] at hbs2_le; simp [List.length_append] at hbs2_le; omega
-        generalize hb2_gen : bs2 = b2Atom
-        rw [hb2_gen] at hbs2_lt hbs2_le
-        sym_open_inv SpqrByteVecCapOwn as ⟨_, _, _, _, _⟩
-        simp only [hc0, ↓reduceIte]
-        sym_steps; sym_branch hbeq_dk
-        · exfalso
-          exact bv64_cap_ne_len hbs2_lt (by omega) (by simpa using hbeq_dk)
-        · rw [uninit_split_at bufPtr b2Atom.length 1 cap (by omega) hbufBd]
-          sym_steps
-          rw [bv64_ofNat_add_one (by omega : b2Atom.length + 1 < 2 ^ 64)]
-          sep_rw [store_byte_cap_close vecPtr bufPtr cap b2Atom 26#8
-            hvec24 (by omega) hcap63 hbufNe hbufBd]
-          have hcall_dk := prost_encode_varint_cap_atom_ok (onExit := onExit)
-            (BitVec.ofNat 64 u.dk.length) vecPtr bufPtr cap (b2Atom ++ [26#8]) hvarint
-          have hfit_dk :
-              b2Atom.length + 1 + (encodeVarint (BitVec.ofNat 64 u.dk.length)).length ≤ cap := by
-            rw [he3] at hbs2_le; simp at hbs2_le; omega
-          sym_call hcall_dk
-          have hcs_dk : CalleeSavedPreserved _ _ := ‹_›
-          have hs_dk := msgCSavedRegs_after_call hs2 hcs_dk
-          generalize hmid_def :
-              (b2Atom ++ [26#8]) ++ encodeVarint (BitVec.ofNat 64 u.dk.length) = midDk
-          have hmid_fit : midDk.length + u.dk.length ≤ cap := by
-            rw [← hmid_def]; rw [he3] at hbs2_le
-            simp at hbs2_le ⊢; omega
-          sym_open_inv SpqrByteVecCapOwn as ⟨_, hmid_le, _, _, _⟩
-          simp only [hc0, ↓reduceIte]
-          sym_steps; sym_branch hhi_dk
-          · exfalso
-            have hlt := (bv64_sub_lt_iff hmid_le hcap63 (by omega : u.dk.length < 2 ^ 63)).mp
-              (by simpa using hhi_dk)
-            omega
-          · rw [vecElemTail_pos block dkPtr dq dkCap u.dk (by omega)]
-            rw [uninit_split_at bufPtr midDk.length u.dk.length cap hmid_fit hbufBd]
-            sym_steps
-            have hm_dk := hmemcpy u.dk
-            have hpure_mdk :
-                u.dk.length = (BitVec.ofNat 64 u.dk.length).toNat ∧
-                (bufPtr + BitVec.ofNat 64 midDk.length).toNat +
-                  (BitVec.ofNat 64 u.dk.length).toNat ≤ 2 ^ 64 ∧
-                dkPtr.toNat + (BitVec.ofNat 64 u.dk.length).toNat ≤ 2 ^ 64 := by
-              have hv64 : u.dk.length < 2 ^ 64 := by omega
-              have hm64 : midDk.length < 2 ^ 64 := by omega
-              have hadd : (bufPtr + BitVec.ofNat 64 midDk.length).toNat =
-                  bufPtr.toNat + midDk.length := by
-                rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hm64,
-                  Nat.mod_eq_of_lt (by omega : bufPtr.toNat + midDk.length < 2 ^ 64)]
-              refine ⟨?_, ?_, ?_⟩
-              · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64]
-              · rw [hadd, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64]; omega
-              · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64]; omega
-            sym_call hm_dk
-            have hcs_mdk : CalleeSavedPreserved _ _ := ‹_›
-            have hs_mdk := msgCSavedRegs_after_call hs_dk hcs_mdk
-            sym_open_inv as ⟨_⟩
-            sym_steps to 0x108
-            have hpts := ptsTo_append_at bufPtr midDk u.dk (by omega)
-            sep_rw [Entails.of_eq hpts]
-            rw [bv64_add_ofNat midDk.length u.dk.length]
-            have hbs3_eq : midDk ++ u.dk = bs3 := by
-              simp [bs3, ← hb2_gen, ← hmid_def, he3, List.append_assoc]
-            have hml : bs3.length = midDk.length + u.dk.length := by
-              rw [← hbs3_eq, List.length_append]
-            rw [← hml, hbs3_eq]
-            have htail_eq := (vecElemTail_pos block dkPtr dq dkCap u.dk (by omega)).symm
-            sep_rw [Entails.of_eq htail_eq]
-            have hdk_pack := pack_vec_elem block msgPtr dkPtr dq dkCap u.dk
-              hdk24 hdk_le hdk63 hdkNe hdkBd
-            sep_rw [hdk_pack]
-            have hcap_close := pack_byteVecCapOwn vecPtr bufPtr cap bs3
-              hpos_cap hvec24 (by omega) hcap63 hbufNe hbufBd
-            sep_rw [hcap_close]
-            apply reaches_perm_after_2
-            · exact h_at_108 (msgCSavedRegs_step hs_mdk) rfl rfl
-            · dsimp only [MsgCStackFrame]; sep_perm
-    intro r3 hs3 hx19_3 hx20_3
-    -- Field 4 (ct1 : Vec<u8> at +0x18, tag 4 = 0x22) -> epilogue -> ret
-    dsimp only [MsgCStackFrame]
-    have hsp3 := hs3.1
-    conv => arg 3; arg 2; arg 1; rw [show r3 = { r3 with
-        x19 := vecPtr, x20 := msgPtr, sp := rb.sp - 64#64 } by
-      cases r3; dsimp at hx19_3 hx20_3 hsp3; subst hx19_3 hx20_3 hsp3; rfl]
-    rw [unpack_vec_elem block (msgPtr + 0x18#64) dq u.ct1]
-    sym_open_inv as ⟨ctCap, ctPtr, hct24, hct_le, hct63, hctNe, hctBd⟩
-    have hoff20 : (msgPtr + 0x18#64) + 8#64 = msgPtr + 0x20#64 := by rw [BitVec.add_assoc]; rfl
-    have hoff28 : (msgPtr + 0x18#64) + 16#64 = msgPtr + 0x28#64 := by rw [BitVec.add_assoc]; rfl
-    rw [hoff20, hoff28]
-    sym_steps; sym_branch hcbz_ct
-    · have hlen0 : u.ct1.length = 0 :=
-        (bv64_ofNat_eq_zero_iff (by omega : u.ct1.length < 2 ^ 64)).mp (by simpa using hcbz_ct)
-      have hctnil : u.ct1 = [] := List.eq_nil_of_length_eq_zero hlen0
-      sym_steps
-      have hcs_fields := hs3.2; cases hcs_fields
-      sym_stack_free
-      sym_ret
-      refine Entails.trans ?_ (Carbon.bupd_intro _)
-      rw [← hoff20, ← hoff28]
-      have hct_pack := pack_vec_elem block (msgPtr + 0x18#64) ctPtr dq ctCap u.ct1
-        hct24 hct_le hct63 hctNe hctBd
-      sep_rw [hct_pack]
-      have hu_close :
-          (SpqrByteVecOwn block msgPtr dq u.dk ∗
-            SpqrByteVecOwn block (msgPtr + 0x18#64) dq u.ct1 ∗
-            OptProtoAuthenticatorOwn block (msgPtr + 0x30#64) dq u.auth ∗
-            ptsToU64 (msgPtr + 0x60#64) dq u.epoch) ⊢
-          UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u :=
-        pure_sepConj_intro_left hmsg104 (by sep_perm)
-      sep_rw [hu_close]
-      have hb_final : bs3 =
-          bs ++ encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u := by
-        have : bs3 = bs4 := by simp [bs4, hctnil, encodeBytesField_nil]
-        exact this.trans hbs4_eq
-      rw [hb_final]
-      sep_frame
-    · have hct_pos : 1 ≤ u.ct1.length :=
-        (bv64_ofNat_ne_zero_iff (by omega : u.ct1.length < 2 ^ 64)).mp (by simpa using hcbz_ct)
-      have he4 : encodeBytesField 4#32 u.ct1 =
-          [34#8] ++ encodeVarint (BitVec.ofNat 64 u.ct1.length) ++ u.ct1 := by
-        rw [encodeBytesField_pos hct_pos]; rfl
-      have hv_pos := encodeVarint_len_pos (BitVec.ofNat 64 u.ct1.length)
-      have hbs3_lt : bs3.length < cap := by
-        rw [he4] at hbs3_le; simp [List.length_append] at hbs3_le; omega
-      generalize hb3_gen : bs3 = b3Atom
-      rw [hb3_gen] at hbs3_lt hbs3_le
-      sym_open_inv SpqrByteVecCapOwn as ⟨_, _, _, _, _⟩
-      simp only [hc0, ↓reduceIte]
-      sym_steps; sym_branch hbeq_ct
-      · exfalso
-        exact bv64_cap_ne_len hbs3_lt (by omega) (by simpa using hbeq_ct)
-      · rw [uninit_split_at bufPtr b3Atom.length 1 cap (by omega) hbufBd]
-        sym_steps
-        rw [bv64_ofNat_add_one (by omega : b3Atom.length + 1 < 2 ^ 64)]
-        sep_rw [store_byte_cap_close vecPtr bufPtr cap b3Atom 34#8
-          hvec24 (by omega) hcap63 hbufNe hbufBd]
-        have hcall_ct := prost_encode_varint_cap_atom_ok (onExit := onExit)
-          (BitVec.ofNat 64 u.ct1.length) vecPtr bufPtr cap (b3Atom ++ [34#8]) hvarint
-        have hfit_ct :
-            b3Atom.length + 1 + (encodeVarint (BitVec.ofNat 64 u.ct1.length)).length ≤ cap := by
-          rw [he4] at hbs3_le; simp at hbs3_le; omega
-        sym_call hcall_ct
-        have hcs_ct : CalleeSavedPreserved _ _ := ‹_›
-        have hs_ct := msgCSavedRegs_after_call hs3 hcs_ct
-        generalize hmid_def :
-            (b3Atom ++ [34#8]) ++ encodeVarint (BitVec.ofNat 64 u.ct1.length) = midCt
-        have hmid_fit : midCt.length + u.ct1.length ≤ cap := by
-          rw [← hmid_def]; rw [he4] at hbs3_le
-          simp at hbs3_le ⊢; omega
-        sym_open_inv SpqrByteVecCapOwn as ⟨_, hmid_le, _, _, _⟩
-        simp only [hc0, ↓reduceIte]
-        sym_steps; sym_branch hhi_ct
-        · exfalso
-          have hlt := (bv64_sub_lt_iff hmid_le hcap63 (by omega : u.ct1.length < 2 ^ 63)).mp
-            (by simpa using hhi_ct)
-          omega
-        · rw [vecElemTail_pos block ctPtr dq ctCap u.ct1 (by omega)]
-          rw [uninit_split_at bufPtr midCt.length u.ct1.length cap hmid_fit hbufBd]
-          sym_steps
-          have hm_ct := hmemcpy u.ct1
-          have hpure_mct :
-              u.ct1.length = (BitVec.ofNat 64 u.ct1.length).toNat ∧
-              (bufPtr + BitVec.ofNat 64 midCt.length).toNat +
-                (BitVec.ofNat 64 u.ct1.length).toNat ≤ 2 ^ 64 ∧
-              ctPtr.toNat + (BitVec.ofNat 64 u.ct1.length).toNat ≤ 2 ^ 64 := by
-            have hv64 : u.ct1.length < 2 ^ 64 := by omega
-            have hm64 : midCt.length < 2 ^ 64 := by omega
-            have hadd : (bufPtr + BitVec.ofNat 64 midCt.length).toNat =
-                bufPtr.toNat + midCt.length := by
-              rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hm64,
-                Nat.mod_eq_of_lt (by omega : bufPtr.toNat + midCt.length < 2 ^ 64)]
-            refine ⟨?_, ?_, ?_⟩
-            · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64]
-            · rw [hadd, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64]; omega
-            · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64]; omega
-          sym_call hm_ct
-          have hcs_mct : CalleeSavedPreserved _ _ := ‹_›
-          have hs_mct := msgCSavedRegs_after_call hs_ct hcs_mct
-          sym_open_inv as ⟨_⟩
-          sym_steps
-          have hcs_fields := hs_mct.2; cases hcs_fields
-          sym_stack_free
-          sym_ret
-          refine Entails.trans ?_ (Carbon.bupd_intro _)
-          have hpts := ptsTo_append_at bufPtr midCt u.ct1 (by omega)
-          sep_rw [Entails.of_eq hpts]
-          rw [bv64_add_ofNat midCt.length u.ct1.length]
-          have hb_final : midCt ++ u.ct1 =
-              bs ++ encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u := by
-            have : midCt ++ u.ct1 = bs4 := by
-              simp [bs4, ← hb3_gen, ← hmid_def, he4, List.append_assoc]
-            exact this.trans hbs4_eq
-          have hml : (bs ++ encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u).length =
-              midCt.length + u.ct1.length := by
-            rw [← hb_final, List.length_append]
-          rw [← hml, hb_final, ← hoff20, ← hoff28]
-          have htail_eq := (vecElemTail_pos block ctPtr dq ctCap u.ct1 (by omega)).symm
-          sep_rw [Entails.of_eq htail_eq]
-          have hct_pack := pack_vec_elem block (msgPtr + 0x18#64) ctPtr dq ctCap u.ct1
-            hct24 hct_le hct63 hctNe hctBd
-          sep_rw [hct_pack]
-          have hu_close :
-              (SpqrByteVecOwn block msgPtr dq u.dk ∗
-                SpqrByteVecOwn block (msgPtr + 0x18#64) dq u.ct1 ∗
-                OptProtoAuthenticatorOwn block (msgPtr + 0x30#64) dq u.auth ∗
-                ptsToU64 (msgPtr + 0x60#64) dq u.epoch) ⊢
-              UnchunkedEkSentCt1ReceivedPBOwn block msgPtr dq u :=
-            pure_sepConj_intro_left hmsg104 (by sep_perm)
-          sep_rw [hu_close]
-          have hcap_close := pack_byteVecCapOwn vecPtr bufPtr cap
-            (bs ++ encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u)
-            hpos_cap hvec24 (by rw [hml]; exact hmid_fit) hcap63 hbufNe hbufBd
-          sep_rw [hcap_close]
-          sep_frame
+        SpqrByteVecCapOwn vecPtr bufPtr cap
+          (bs ++ encodeMessage V1State.Unchunked.EkSentCt1Received.encodeRaw 1#32 u))
+      by funext _; exact AtomSep.sepConj_emp _]
+  simp only [AtomSep.sepConj_emp]
+  iStart as [#hctx [%hp [huOwn hvec]]]
+  rcases hp with ⟨hx0, hx1, hfit⟩; subst x0 x1
+  iApply (ek_blk0_wp hvarint henc_len hauth hmemcpy hfit)
+  iFrame!
 
 end LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgCBase

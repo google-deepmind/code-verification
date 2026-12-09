@@ -907,16 +907,30 @@ theorem fgAuthStepCoupling_dh1_recvNoOPK (S : Setup) (b : QueryBudget) (P : Prim
                 cases P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
                 | none =>
                   simp only [StateT.run_pure, pure_bind]
-                  exact fgAuthStepCoupling_dh1_unchanged_resp S b P hP uIdx bIdx uSk vSk huSk hvSk
-                    rem hst st rRec hDead hInv0 .noneResp k1 k2 hCont
+                  apply hCont .noneResp
+                  · rw [deadAuthDh1_eq_of_principals uIdx rfl]; exact hDead
+                  · exact ⟨⟨hBaseRel.secb_eq, hBaseRel.principals_eq, hBaseRel.spkBundles_eq,
+                      hBaseRel.opkEntries_eq, hBaseRel.sessions_eq, hBaseRel.usedSendSessions_eq,
+                      hBaseRel.usedRecvOPK_eq, hBaseRel.usedRecvNoOPK_eq,
+                      hBaseRel.usedKyberTriples_eq⟩,
+                      by dsimp; rw [hRespEq], hAdvEq, hCache', hRootCache',
+                      by dsimp; omega, by dsimp; omega, by dsimp; omega,
+                      validAuthEcFg_of_fields_eq hValidEc, hPrins, hSpks, hOpks, hSess⟩
                 | some spqr =>
                   rcases spqr with ⟨_pqrStB, spqrSalt?⟩; dsimp only
                   cases P.aeadDec (P.deriveMsgKeys (P.chainKdfSeed ck1_0) spqrSalt?) (firstMsgAD
                     msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt with
                   | none =>
                     simp only [StateT.run_pure, pure_bind]
-                    exact fgAuthStepCoupling_dh1_unchanged_resp S b P hP uIdx bIdx uSk vSk huSk hvSk
-                      rem hst st rRec hDead hInv0 .noneResp k1 k2 hCont
+                    apply hCont .noneResp
+                    · rw [deadAuthDh1_eq_of_principals uIdx rfl]; exact hDead
+                    · exact ⟨⟨hBaseRel.secb_eq, hBaseRel.principals_eq, hBaseRel.spkBundles_eq,
+                        hBaseRel.opkEntries_eq, hBaseRel.sessions_eq, hBaseRel.usedSendSessions_eq,
+                        hBaseRel.usedRecvOPK_eq, hBaseRel.usedRecvNoOPK_eq,
+                        hBaseRel.usedKyberTriples_eq⟩,
+                        by dsimp; rw [hRespEq], hAdvEq, hCache', hRootCache',
+                        by dsimp; omega, by dsimp; omega, by dsimp; omega,
+                        validAuthEcFg_of_fields_eq hValidEc, hPrins, hSpks, hOpks, hSess⟩
                   | some pt =>
                     dsimp only; simp only [pure_bind]
                     cases findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
@@ -1123,16 +1137,30 @@ theorem fgAuthStepCoupling_dh1_recvOPK (S : Setup) (b : QueryBudget) (P : Primit
                     cases P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
                     | none =>
                       simp only [StateT.run_pure, pure_bind]
-                      exact fgAuthStepCoupling_dh1_unchanged_resp S b P hP uIdx bIdx uSk vSk huSk
-                        hvSk rem hst st rRec hDead hInv0 .noneResp k1 k2 hCont
+                      apply hCont .noneResp
+                      · rw [deadAuthDh1_eq_of_principals uIdx rfl]; exact hDead
+                      · exact ⟨⟨hBaseRel.secb_eq, hBaseRel.principals_eq, hBaseRel.spkBundles_eq,
+                          hBaseRel.opkEntries_eq, hBaseRel.sessions_eq, hBaseRel.usedSendSessions_eq,
+                          hBaseRel.usedRecvOPK_eq, hBaseRel.usedRecvNoOPK_eq,
+                          hBaseRel.usedKyberTriples_eq⟩,
+                          by dsimp; rw [hRespEq], hAdvEq, hCache', hRootCache',
+                          by dsimp; omega, by dsimp; omega, by dsimp; omega,
+                          validAuthEcFg_of_fields_eq hValidEc, hPrins, hSpks, hOpks, hSess⟩
                     | some spqr =>
                       rcases spqr with ⟨_pqrStB, spqrSalt?⟩; dsimp only
                       cases P.aeadDec (P.deriveMsgKeys (P.chainKdfSeed ck1_0) spqrSalt?) (firstMsgAD
                         msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt with
                       | none =>
                         simp only [StateT.run_pure, pure_bind]
-                        exact fgAuthStepCoupling_dh1_unchanged_resp S b P hP uIdx bIdx uSk vSk huSk
-                          hvSk rem hst st rRec hDead hInv0 .noneResp k1 k2 hCont
+                        apply hCont .noneResp
+                        · rw [deadAuthDh1_eq_of_principals uIdx rfl]; exact hDead
+                        · exact ⟨⟨hBaseRel.secb_eq, hBaseRel.principals_eq, hBaseRel.spkBundles_eq,
+                            hBaseRel.opkEntries_eq, hBaseRel.sessions_eq, hBaseRel.usedSendSessions_eq,
+                            hBaseRel.usedRecvOPK_eq, hBaseRel.usedRecvNoOPK_eq,
+                            hBaseRel.usedKyberTriples_eq⟩,
+                            by dsimp; rw [hRespEq], hAdvEq, hCache', hRootCache',
+                            by dsimp; omega, by dsimp; omega, by dsimp; omega,
+                            validAuthEcFg_of_fields_eq hValidEc, hPrins, hSpks, hOpks, hSess⟩
                       | some pt =>
                         dsimp only; simp only [pure_bind]
                         cases findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
@@ -1353,8 +1381,15 @@ theorem fgAuthStepCoupling_dh1_send (S : Setup) (b : QueryBudget) (P : Primitive
                 cases P.spqrInitSend drKey.pqrKey spqrCoins with
                 | none =>
                   simp only [pure_bind]
-                  exact fgAuthStepCoupling_dh1_unchanged S b P hP uIdx bIdx uSk vSk huSk hvSk rem
-                    hst st hDead hInv0 .noneResp k1 k2 hCont
+                  apply hCont .noneResp
+                  · rw [deadAuthDh1_eq_of_principals uIdx rfl]; exact hDead
+                  · exact ⟨⟨hBaseRel.secb_eq, hBaseRel.principals_eq, hBaseRel.spkBundles_eq,
+                      hBaseRel.opkEntries_eq, hBaseRel.sessions_eq, hBaseRel.usedSendSessions_eq,
+                      hBaseRel.usedRecvOPK_eq, hBaseRel.usedRecvNoOPK_eq,
+                      hBaseRel.usedKyberTriples_eq⟩,
+                      hRespEq, hAdvEq, hCache', hRootCache',
+                      by dsimp; omega, by dsimp; omega, by dsimp; omega,
+                      validAuthEcFg_of_fields_eq hValidEc, hPrins, hSpks, hOpks, hSess⟩
                 | some spqr =>
                   rcases spqr with ⟨_pqrStA, spqrSalt?, pqRatchetMsg⟩; dsimp only
                   simp only [pure_bind]; rw [findHonestPrincipal_erasePrincipalsFg]

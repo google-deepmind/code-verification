@@ -19,7 +19,7 @@ import ProofLib.Sep.Tactics
 
 Proves exact behavioral equivalence between `clang -O1` (26 insns, diamond merge) and `clang -O3`
 (31 insns, tail-duplicated with backward branch) on `widget_classify` purely in Lean via
-`VDec.Extract` (`--emit-pure`), transferring one shared `Carbon.AbiSpec` (`widgetClassifySpec`) to
+`VDec.Extract` (`--emit-pure`), transferring one shared `AtomSep.AbiSpec` (`widgetClassifySpec`) to
 both compiled binaries without any CFG-simulation adapter.
 -/
 
@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.CrossOpt
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 private theorem condHolds_eq_subPState {w : Nat} (a b : BitVec w) :
     Arm64.ConditionHolds .EQ (subPState a b) = (a == b) := by

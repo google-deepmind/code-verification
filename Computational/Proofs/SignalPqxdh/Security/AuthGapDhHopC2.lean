@@ -400,14 +400,21 @@ theorem authHybridExtends_runAuthHybridSendKosk {S : Setup} (stage : AuthHybridS
       rcases drRo with ⟨drKey, roCache'⟩
       refine authHybridExtends_ite_bind2 P hst hy (fun rkRo y hy => ?_)
       rcases rkRo with ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
-      refine authHybridExtends_ite_bind3 P hst hy (fun mkCk y hy => ?_)
+      rw [StateT.run_bind, StateT.run_set, pure_bind] at hy
+      let hstC : AuthHybridState S :=
+        { hst with base := { hst.base with roCache := roCache', rootRoCache := rootRoCache' } }
+      refine AuthHybridExtends.trans
+        (⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+          List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _⟩ :
+          AuthHybridExtends P hst hstC) ?_
+      refine authHybridExtends_ite_bind3 P hstC hy (fun mkCk y hy => ?_)
       rcases mkCk with ⟨mkSeed, ck1_1⟩
       cases hSpqr : P.spqrInitSend drKey.pqrKey spqrCoins with
       | none =>
-        rw [hSpqr] at hy; exact authHybridExtends_pure_noneResp P hst hy
+        rw [hSpqr] at hy; exact authHybridExtends_pure_noneResp P hstC hy
       | some spqrOut =>
         rcases spqrOut with ⟨_, spqrSalt?, pqRatchetMsg⟩; rw [hSpqr] at hy; dsimp only at hy
-        refine authHybridExtends_ite_bind4 P hst hy (fun deriveMessageKeys y hy => ?_)
+        refine authHybridExtends_ite_bind4 P hstC hy (fun deriveMessageKeys y hy => ?_)
         rw [StateT.run_bind, StateT.run_set, pure_bind] at hy
         have hInitSub :
             hst.initKemRecs.Sublist

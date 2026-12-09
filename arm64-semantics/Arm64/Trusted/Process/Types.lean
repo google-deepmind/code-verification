@@ -10,7 +10,8 @@ limitations under the License.
 module
 
 public import Arm64.Trusted.Linux.Program
-public import Arm64.Trusted.Object.Reloc
+public import Arm64.Trusted.Pure.Align
+public import Arm64.Trusted.Pure.Bytes
 
 /-!
 # ELF Process Types (`Arm64.Trusted.Process.Types`)
@@ -142,12 +143,6 @@ def defaultStackTop : BitVec 64 := 0x00007fffffff0000#64
     `include/uapi/linux/resource.h`). -/
 def defaultStackSize : Nat := 2048 * Obj.pageSize
 
-/-- Default deterministic anonymous `mmap` base (`0x0000_6000_0000_0000`), placed well above
-    fixed `ET_EXEC` segments and `brk` heap and well below the user stack. Returning successive
-    64 KiB slots allows multiple anonymous `mmap` calls when `inputs.init.oracle` is not overridden. -/
-def defaultOracle : Oracle :=
-  { mmap := fun n => 0x0000600000000000#64 + BitVec.ofNat 64 (n * (16 * Obj.pageSize)) }
-
 /-- Nondeterministic kernel, hardware, and environment choices made at Linux `execve(2)`
     process-initialization time (`fs/exec.c` `bprm_mm_init` + `setup_arg_pages`,
     `fs/binfmt_elf.c` `load_elf_binary` + `create_elf_tables`, `arch/arm64/include/asm/elf.h`
@@ -166,8 +161,9 @@ def defaultOracle : Oracle :=
     - `physMemAvail`: available physical RAM budget in bytes (`1 GiB = 2 ^ 30` by default) for
       dynamic writable anonymous mappings (`Perm.rw`) on top of initial `PT_LOAD` segments and
       the mapped user stack `[stackTop - stackSize, stackTop)`,
-    - `oracle`: nondeterministic kernel syscall and hardware store-exclusive (`exclFails`)
-      oracle copied into `State.oracle` and `State.exclFails` by `ElfImage.loadState`. -/
+    - `exclFails`: finite schedule of spurious hardware store-exclusive
+      (`STXR*`/`STLXR*`/`STXP`/`STLXP`) failures copied into `State.exclFails` by
+      `ElfImage.loadState`. -/
 structure ProcessInit where
   /-- Auxiliary vector configuration (`AT_RANDOM`, `AT_HWCAP`, credentials, extra tags). -/
   auxv         : AuxvConfig := {}
@@ -184,14 +180,11 @@ structure ProcessInit where
       writable (`Perm.rw`) page allocations after `PT_LOAD` segments and the user stack are
       mapped by `ElfImage.loadState`. -/
   physMemAvail : Nat := 2 ^ 30
-  /-- Nondeterministic kernel and hardware oracle (`mmap`, `getrandom`, `clock_gettime`,
-      and `exclFails` for spurious `STXR*`/`STLXR*`/`STXP`/`STLXP` store-exclusive failures,
-      copied into `State.exclFails` by `ElfImage.loadState`). Defaults to `defaultOracle`
-      (`exclFails = []`, under which store-exclusives never fail spuriously); whole-binary
-      `ElfSafe`/`ElfCorrect` statements that exercise store-exclusive retry loops must quantify
-      over `inputs.init.oracle` (or `inputs.init.oracle.exclFails`) rather than leaving it
-      at its default. -/
-  oracle       : Oracle := defaultOracle
+  /-- Finite schedule of spurious hardware store-exclusive (`STXR*`/`STLXR*`/`STXP`/`STLXP`)
+      failures copied into `State.exclFails` by `ElfImage.loadState`. Defaults to `[]` (no
+      spurious failures); whole-binary `ElfSafe`/`ElfCorrect` statements quantify universally
+      over `inputs.init` (leaving `inputs.init.exclFails` unconstrained). -/
+  exclFails    : List Bool := []
   deriving Inhabited
 
 /-- Complete system inputs to a Linux AArch64 ELF process, separating caller-supplied /
@@ -201,8 +194,8 @@ structure ProcessInit where
       (`stdin`), and initial working-directory filesystem (`files`, `dirs`).
     - Nondeterministic kernel/environment init record (`init : ProcessInit`): auxiliary-vector
       parameters (`init.auxv`), initial stack geometry (`init.stackTop`, `init.stackSize`),
-      available physical memory (`init.physMemAvail`), and syscall/hardware oracle
-      (`init.oracle`, including `init.oracle.exclFails`). -/
+      available physical memory (`init.physMemAvail`), and store-exclusive failure schedule
+      (`init.exclFails`). -/
 structure ProcessInputs where
   /-- Command-line argument byte strings (`argv[0..argc-1]`, without trailing NULs). -/
   argv   : List (List (BitVec 8)) := [bytesOfString "prog"]
@@ -217,7 +210,7 @@ structure ProcessInputs where
   /-- Initial relative directory paths present in `State.fs`. -/
   dirs   : List String := []
   /-- Kernel/hardware/environment process-initialization choices (`auxv`, `stackTop`,
-      `stackSize`, `physMemAvail`, `oracle`). -/
+      `stackSize`, `physMemAvail`, `exclFails`). -/
   init   : ProcessInit := {}
   deriving Inhabited
 
@@ -235,8 +228,8 @@ abbrev stackSize (i : ProcessInputs) : Nat := i.init.stackSize
 /-- Reducible forwarding accessor for `i.init.physMemAvail`. -/
 abbrev physMemAvail (i : ProcessInputs) : Nat := i.init.physMemAvail
 
-/-- Reducible forwarding accessor for `i.init.oracle`. -/
-abbrev oracle (i : ProcessInputs) : Oracle := i.init.oracle
+/-- Reducible forwarding accessor for `i.init.exclFails`. -/
+abbrev exclFails (i : ProcessInputs) : List Bool := i.init.exclFails
 
 /-- Construct `ProcessInputs` from `String` arguments/environment and `stdin` bytes. -/
 def ofStrings (argv : List String := ["prog"]) (envp : List String := [])
@@ -295,7 +288,6 @@ def traceStreamBytes (stream : OutputStream) (trace : List TraceEvent) : List (B
   trace.filterMap fun ev =>
     match ev with
     | .writeByte s b => if s == stream then some b else none
-    | .userDefined _ _ => none
     | .fileChanged _ => none
 
 /-- Project the observable `ProcessOutcome` from a terminated `.Exited code` state `sf`. -/

@@ -29,8 +29,8 @@ namespace VerifiedLibraries.Musl
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- Persistent code and GOT context required by `libc_start_initAtom`. -/
 def libcStartInitCtx (pl : LinkPlacement) : SepProp :=

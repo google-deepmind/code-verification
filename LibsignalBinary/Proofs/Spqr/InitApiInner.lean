@@ -28,14 +28,14 @@ namespace LibsignalBinary.Proofs.Spqr.InitApiInner
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU64 ptsToUninit regsOwn StackBelow Reaches
   ptsTo_append ptsToUninit_add sepConj_assoc
   sepConj_mono_left sepConj_mono_right
   sepExists_intro sepExists_sepConj_left pure_sepConj_intro_left bupd_intro
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30)

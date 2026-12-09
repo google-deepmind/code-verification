@@ -29,8 +29,8 @@ namespace LibsignalBinary.Proofs.Crypto.Sha2.HaclUpdateDefs
 
 open Arm64 (Instr Reg word32OfBytesLE rev32_64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Entails MachineRegs Reaches CodeAtomLoaded regsOwn)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (SepProp Entails MachineRegs Reaches CodeAtomLoaded regsOwn)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Ref
   (sha256K beU32OfBytes
    sha256SmallSigma0 sha256SmallSigma1 sha256BigSigma0 sha256BigSigma1
@@ -645,9 +645,9 @@ private theorem getD_take_of_lt {α : Type} (xs : List α) (len k : Nat) (d : α
   rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hk]
 
 theorem word32_readSlice_eq (block : List (BitVec 8)) (off len sub : Nat) (hbnd : sub + 4 ≤ len) :
-    word32OfBytesLE (Carbon.Pure.readSlice block off len) sub =
+    word32OfBytesLE (AtomSep.Pure.readSlice block off len) sub =
       word32OfBytesLE block (off + sub) := by
-  unfold Carbon.Pure.readSlice word32OfBytesLE
+  unfold AtomSep.Pure.readSlice word32OfBytesLE
   rw [getD_take_of_lt _ len (sub + 3) 0#8 (by omega), getD_take_of_lt _ len (sub + 2) 0#8 (by omega),
       getD_take_of_lt _ len (sub + 1) 0#8 (by omega), getD_take_of_lt _ len sub 0#8 (by omega)]
   simp only [List.getD_eq_getElem?_getD, List.getElem?_drop, Nat.add_assoc]
@@ -656,7 +656,7 @@ theorem sha256W_init_readSlice (block : List (BitVec 8)) (off len sub i : Nat)
     (hblock : block.length = 64) (hi : i < 16 := by decide)
     (hoff : 4 * i = off + sub := by decide) (hbnd : sub + 4 ≤ len := by decide) :
     BitVec.truncate 32
-      (rev32_64 (BitVec.zeroExtend 64 (word32OfBytesLE (Carbon.Pure.readSlice block off len) sub))) =
+      (rev32_64 (BitVec.zeroExtend 64 (word32OfBytesLE (AtomSep.Pure.readSlice block off len) sub))) =
       sha256W block i := by
   rw [word32_readSlice_eq block off len sub hbnd]
   exact sha256W_init_off block (off + sub) i hblock hi hoff
@@ -676,7 +676,7 @@ theorem with_cur_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     Reaches onExit pc (A ∗ regsOwn rbCur ∗ Rest) post :=
   k rbCur (fun _ => rfl)
 
-@[expose] def subAtom (idx : Nat) (bs : List (BitVec 8)) : Carbon.ObjLink.CodeAtom :=
+@[expose] def subAtom (idx : Nat) (bs : List (BitVec 8)) : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "hacl_sha256_update_seg", idx := idx }, align := 4, bytes := bs, relocs := [] }
 
 @[expose] def shiftPl (pl : LinkPlacement) (base : BitVec 64) : LinkPlacement :=
@@ -686,33 +686,33 @@ private theorem realizesWords_empty_relocs (idx : Nat) (bs : List (BitVec 8))
     (pl : LinkPlacement) (base : BitVec 64) (k : Nat) :
     ∀ (off : Nat) (restA restS : List (BitVec 8)),
       (∀ j < k, word32OfBytesLE restS (4 * j) = word32OfBytesLE restA (4 * j)) →
-      Carbon.ObjLink.codeAtomRealizesWords (subAtom idx bs) pl base k off restA restS = true := by
+      AtomSep.ObjLink.codeAtomRealizesWords (subAtom idx bs) pl base k off restA restS = true := by
   match k with
   | 0 => intros; rfl
   | 1 =>
     intro off restA restS h
     have h0 : word32OfBytesLE restS 0 = word32OfBytesLE restA 0 := h 0 (by omega)
-    unfold Carbon.ObjLink.codeAtomRealizesWords
-    simp [subAtom, Carbon.ObjLink.relocSiteAt, h0]
+    unfold AtomSep.ObjLink.codeAtomRealizesWords
+    simp [subAtom, AtomSep.ObjLink.relocSiteAt, h0]
   | k' + 2 =>
     intro off restA restS h
     have h0 : word32OfBytesLE restS 0 = word32OfBytesLE restA 0 := h 0 (by omega)
     have hrec := realizesWords_empty_relocs idx bs pl base (k' + 1) (off + 4)
       (restA.drop 4) (restS.drop 4) fun j hj => by
-        rw [Carbon.ObjLink.word32OfBytesLE_drop, Carbon.ObjLink.word32OfBytesLE_drop]
+        rw [AtomSep.ObjLink.word32OfBytesLE_drop, AtomSep.ObjLink.word32OfBytesLE_drop]
         simpa [Nat.mul_add, Nat.add_comm 4] using h (j + 1) (by omega)
-    unfold Carbon.ObjLink.codeAtomRealizesWords
-    simpa [subAtom, Carbon.ObjLink.relaxableAdrpAddAt, Carbon.ObjLink.relaxableGotPairAt,
-      Carbon.ObjLink.relaxableTlsIePairAt, Carbon.ObjLink.relocSiteAt, h0] using hrec
+    unfold AtomSep.ObjLink.codeAtomRealizesWords
+    simpa [subAtom, AtomSep.ObjLink.relaxableAdrpAddAt, AtomSep.ObjLink.relaxableGotPairAt,
+      AtomSep.ObjLink.relaxableTlsIePairAt, AtomSep.ObjLink.relocSiteAt, h0] using hrec
 
-private theorem relocSiteAt_none_of_all_ge {relocs : List Carbon.ObjLink.RelocSite} {bound off : Nat}
+private theorem relocSiteAt_none_of_all_ge {relocs : List AtomSep.ObjLink.RelocSite} {bound off : Nat}
     (hall : relocs.all (fun r => decide (bound ≤ r.offset)) = true) (hoff : off < bound) :
-    Carbon.ObjLink.relocSiteAt relocs off = none := by
-  unfold Carbon.ObjLink.relocSiteAt; rw [List.find?_eq_none]; intro r hr
+    AtomSep.ObjLink.relocSiteAt relocs off = none := by
+  unfold AtomSep.ObjLink.relocSiteAt; rw [List.find?_eq_none]; intro r hr
   have hge : bound ≤ r.offset := of_decide_eq_true ((List.all_eq_true.mp hall) r hr)
   simp only [beq_iff_eq]; omega
 
-theorem codeAtomLoaded_subslice_noRelocs {atom : Carbon.ObjLink.CodeAtom}
+theorem codeAtomLoaded_subslice_noRelocs {atom : AtomSep.ObjLink.CodeAtom}
     {pl : LinkPlacement} {idx : Nat} {bs : List (BitVec 8)} {start len : Nat}
     (hbs : bs = (atom.bytes.drop start).take len)
     (hlen4 : len % 4 = 0 := by decide) (hstart4 : start % 4 = 0 := by decide)
@@ -721,22 +721,22 @@ theorem codeAtomLoaded_subslice_noRelocs {atom : Carbon.ObjLink.CodeAtom}
     (hrel : atom.relocs.all (fun r => decide (start + len ≤ r.offset)) = true := by decide) :
     CodeAtomLoaded atom pl ⊢
       CodeAtomLoaded (subAtom idx bs) (shiftPl pl (pl.atomAddr atom.id + BitVec.ofNat 64 start)) := by
-  unfold CodeAtomLoaded; apply Carbon.sepExists_elim; intro slice
-  apply Carbon.pure_sepConj_elim_left; intro hreal
-  have hb := Carbon.ObjLink.codeAtomRealizesSlice_bounds hreal
+  unfold CodeAtomLoaded; apply AtomSep.sepExists_elim; intro slice
+  apply AtomSep.pure_sepConj_elim_left; intro hreal
+  have hb := AtomSep.ObjLink.codeAtomRealizesSlice_bounds hreal
   have hbs_len : bs.length = len := by rw [hbs, List.length_take, List.length_drop]; omega
   let subSlice := (slice.drop start).take len
   have hsub_len : subSlice.length = len := by
     dsimp [subSlice]; rw [List.length_take, List.length_drop]; omega
-  apply Carbon.Entails.trans
-    (Carbon.ObjLink.codeAt_subslice (off := start) (len := len) (by omega) (by omega))
-  refine Carbon.Entails.trans ?_ (Carbon.sepExists_intro _ subSlice)
-  refine Carbon.pure_sepConj_intro_left ?_ (Entails.refl _)
-  unfold Carbon.ObjLink.codeAtomRealizesSlice
+  apply AtomSep.Entails.trans
+    (AtomSep.ObjLink.codeAt_subslice (off := start) (len := len) (by omega) (by omega))
+  refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ subSlice)
+  refine AtomSep.pure_sepConj_intro_left ?_ (Entails.refl _)
+  unfold AtomSep.ObjLink.codeAtomRealizesSlice
   have hbase_al : (pl.atomAddr atom.id + BitVec.ofNat 64 start).toNat % 4 = 0 :=
-    Carbon.ObjLink.atomOffset_align4 hb.2.2.1 hstart4 halign
+    AtomSep.ObjLink.atomOffset_align4 hb.2.2.1 hstart4 halign
   have hwords :
-      Carbon.ObjLink.codeAtomRealizesWords (subAtom idx bs)
+      AtomSep.ObjLink.codeAtomRealizesWords (subAtom idx bs)
         (shiftPl pl (pl.atomAddr atom.id + BitVec.ofNat 64 start))
         (pl.atomAddr atom.id + BitVec.ofNat 64 start) (bs.length / 4) 0 bs subSlice = true := by
     apply realizesWords_empty_relocs; intro j hj
@@ -746,7 +746,7 @@ theorem codeAtomLoaded_subslice_noRelocs {atom : Carbon.ObjLink.CodeAtom}
     have h2 : word32OfBytesLE bs (4 * j) = word32OfBytesLE atom.bytes (start + 4 * j) := by
       rw [hbs]; exact word32_readSlice_eq atom.bytes start len (4 * j) hj4
     have hnone := relocSiteAt_none_of_all_ge hrel (off := start + 4 * j) (by omega)
-    have h3 := Carbon.ObjLink.codeAtomRealizesSlice_noReloc hreal (by omega) (by omega) hnone
+    have h3 := AtomSep.ObjLink.codeAtomRealizesSlice_noReloc hreal (by omega) (by omega) hnone
     rw [h1, h2, h3]
   have hb48 : (pl.atomAddr atom.id + BitVec.ofNat 64 start).toNat + bs.length ≤ 2 ^ 48 := by
     rw [BitVec.toNat_add_of_lt]
@@ -821,14 +821,14 @@ theorem WordTree.word32_eq_get {t : WordTree} (hwf : t.Wf = true) (idx : Nat) (h
       exact ihR hwfR (idx - l.size) (by omega)
 
 theorem step_seg_pure_tree {onExit : ProcessOutcome → Prop} {R : SepProp}
-    {atom : Carbon.ObjLink.CodeAtom} {t : WordTree} {pl : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {t : WordTree} {pl : LinkPlacement}
     {sz idx off off4 : Nat} {w : BitVec 32}
     {inst : Instr} {rb rb' : MachineRegs} {post : BitVec 64 → SepProp}
     (ht_bytes : t.toBytes = atom.bytes) (ht_wf : t.Wf = true) (ht_sz : t.size = sz)
     (hnorel : atom.relocs = []) (hal_atom : Nat.max atom.align 4 % 4 = 0)
     (hidx : Nat.ble (idx + 1) sz = true) (hoff : 4 * idx = off) (hoff4 : off + 4 = off4)
     (hw : t.get idx = w) (hdec : Arm64.decode w = some inst)
-    (heval : Carbon.evalPureInstr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
+    (heval : AtomSep.evalPureInstr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
       some ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64, rb'))
     (hcont : Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off4)
       (CodeAtomLoaded atom pl ∗ regsOwn rb' ∗ R) post) :
@@ -836,12 +836,12 @@ theorem step_seg_pure_tree {onExit : ProcessOutcome → Prop} {R : SepProp}
       (CodeAtomLoaded atom pl ∗ regsOwn rb ∗ R) post := by
   have hlt : idx < t.size := by rw [ht_sz]; exact Nat.le_of_ble_eq_true hidx
   have hlen : atom.bytes.length = 4 * t.size := by rw [← ht_bytes, t.length_toBytes]
-  have hrel_none : Carbon.ObjLink.relocSiteAt atom.relocs off = none := by rw [hnorel]; rfl
+  have hrel_none : AtomSep.ObjLink.relocSiteAt atom.relocs off = none := by rw [hnorel]; rfl
   have hw0 : word32OfBytesLE atom.bytes off = w := by
     rw [← ht_bytes, ← hoff, t.word32_eq_get ht_wf idx hlt]; exact hw
   have hdec' : Arm64.decode (word32OfBytesLE atom.bytes off) = some inst := by rw [hw0]; exact hdec
-  refine Carbon.ObjLink.step_atom_pure_noReloc (Entails.refl _) (by omega)
+  refine AtomSep.ObjLink.step_atom_pure_noReloc (Entails.refl _) (by omega)
     (by omega) hrel_none hal_atom hdec' heval ?_
-  rw [Carbon.atomAddr_add_off_add4, hoff4]; exact hcont
+  rw [AtomSep.atomAddr_add_off_add4, hoff4]; exact hcont
 
 end LibsignalBinary.Proofs.Crypto.Sha2.HaclUpdateDefs

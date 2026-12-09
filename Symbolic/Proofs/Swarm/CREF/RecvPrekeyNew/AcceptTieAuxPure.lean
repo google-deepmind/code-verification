@@ -38,6 +38,10 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.CliPure
 
+open CryptoGames.HKDF (bytesToKey32)
+open CryptoGames.HMAC (keyToBytes32)
+open DY.Libsignal.TripleRatchet (spqrB2A)
+
 cref_open
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoVerification CryptoVerification.LibsignalTripleRatchet
@@ -50,8 +54,7 @@ open ByteSpecs (hmacWith)
 @[expose] def AcceptRecTie (r : ProtocolSetup) (p : PreKeyFields) (baseKey : HwBytes)
     (st' : SessionState HwBytes) (sm : StateAndMessage) : Prop :=
   baseKey = p.baseKey.take 33 ∧
-  ∃ f248 : BitVec 32,
-    TR.Pure.slots_RecordInScopeP
+  ∃ f248 : BitVec 32, TR.Pure.slots_RecordInScopeP
       ⟨some { state := st', pendingPreKey := none, pendingKyberPreKey := none,
               aliceBaseKey := p.baseKey.take 33, remoteRegistrationId := f248,
               localRegistrationId := r.regIdB }⟩ ∧
@@ -77,9 +80,7 @@ message. -/
   let dh2 := TR.dhAgreeBytes interpretation ikBskBytes ek
   let dh3 := TR.dhAgreeBytes interpretation spkBytes ek
   let dh4 := p.preKeyId.map (fun _ => TR.dhAgreeBytes interpretation (secretBytes r 6) ek)
-  ∃ ct_wire : HwBytes,
-    st0.sessionVersion = 4#32 ∧
-    st0.receiverChains = [] ∧
+  ∃ ct_wire : HwBytes, st0.sessionVersion = 4#32 ∧ st0.receiverChains = [] ∧
     p.kyberCiphertext = some (kyberKey ct_wire) ∧
     ct_wire.length = 1568 ∧
     (((p.baseKey.take 33).drop 1).length = 32 ∧
@@ -89,17 +90,13 @@ message. -/
     (p.inner.serialized = p.message ∧ p.message.length ≥ 8) ∧
     st0.remoteIdentity =
       some ⟨⟨List.Vector.ofFn (fun i => (pubBytes interpretation (secretBytes r 0)).getD i.val 0#8)⟩⟩ ∧
-    st0.localIdentity =
-      ⟨⟨List.Vector.ofFn (fun i => (pubBytes interpretation (secretBytes r 1)).getD i.val 0#8)⟩⟩ ∧
+    st0.localIdentity = ⟨⟨List.Vector.ofFn (fun i => (pubBytes interpretation (secretBytes r 1)).getD i.val 0#8)⟩⟩ ∧
     (let ss := (kyberDecapsBytes interpretation r ct_wire).getD []
      let (rk, ck, pqr) := TR.pqxdhKdfBytes F (TR.pqxdhIkmBytes dh1 dh2 dh3 dh4 ss)
-     st0.rootKey = CryptoGames.HKDF.bytesToKey32 rk ∧
-       (∃ pubKp, st0.senderChain =
-         some ⟨⟨pubKp, ⟨List.Vector.ofFn (fun i =>
+     st0.rootKey = bytesToKey32 rk ∧ (∃ pubKp, st0.senderChain = some ⟨⟨pubKp, ⟨List.Vector.ofFn (fun i =>
            (DY.Libsignal.TripleRatchet.Refinement.clamp spkBytes).getD i.val 0#8)⟩⟩,
-           ⟨CryptoGames.HKDF.bytesToKey32 ck, 0#32⟩⟩) ∧
-       st0.pqRatchetState =
-         Symbolic.Swarm.SHARED.SpqrBytes.spqrInitOf interpretation pqr [1#8])
+           ⟨bytesToKey32 ck, 0#32⟩⟩) ∧
+       st0.pqRatchetState = Symbolic.Swarm.SHARED.SpqrBytes.spqrInitOf interpretation pqr [1#8])
 
 unseal DY.Bytes in
 private instance subSpqrInitAux (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
@@ -117,8 +114,8 @@ theorem gamma_spqrInit_aux (interpretation : ExternInterpretation) (S : OpaqueSy
   rw [DY.Bytes.rec_eq (concretizeSpqrInit S) (concretizeAll interpretation S g)]; rfl
 
 theorem gamma_spqrParams_b2a_aux (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    gamma interpretation S g DY.Libsignal.TripleRatchet.spqrB2A = [1#8] := by
-  unfold DY.Libsignal.TripleRatchet.spqrB2A DY.Spqr.encodeSpqrDirectionParams
+    gamma interpretation S g spqrB2A = [1#8] := by
+  unfold spqrB2A DY.Spqr.encodeSpqrDirectionParams
   rw [TR.gamma_lit]
   rfl
 
@@ -131,12 +128,10 @@ private theorem tieAux_ofFn_getD_toList (l : List (BitVec 8)) (hl : l.length = 3
     simp [List.getD_eq_getElem?_getD, h2]
 
 private theorem pubBytes_eq_x25519 (interpretation : ExternInterpretation) (b : List (BitVec 8)) :
-    pubBytes interpretation b =
-      (interpretation x25519PublicKeySymbol [clamp b]).getD [] := rfl
+    pubBytes interpretation b = (interpretation x25519PublicKeySymbol [clamp b]).getD [] := rfl
 
 private theorem identityKey_serialize_ofFn_eq_serializedKey_ecKey
-    (interpretation : ExternInterpretation) (b : List (BitVec 8))
-    (hb : (pubBytes interpretation b).length = 32) :
+    (interpretation : ExternInterpretation) (b : List (BitVec 8)) (hb : (pubBytes interpretation b).length = 32) :
     IdentityKey.serialize ⟨⟨List.Vector.ofFn (fun i => (pubBytes interpretation b).getD i.val 0#8)⟩⟩ =
       TR.serializedKey ((ecKey (pubBytes interpretation b)).drop 1) := by
   unfold IdentityKey.serialize PublicKey.serialize TR.serializedKey ecKey
@@ -145,8 +140,7 @@ private theorem identityKey_serialize_ofFn_eq_serializedKey_ecKey
   exact tieAux_ofFn_getD_toList (pubBytes interpretation b) hb
 
 private theorem gamma_pqxdhKdf_eq (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {keys : PQXDH.HandshakeKeys} {ikm : DY.Bytes} {ikmB : HwBytes}
-    (hkeys : keys = PQXDH.pqxdhKdf ikm)
+    {keys : PQXDH.HandshakeKeys} {ikm : DY.Bytes} {ikmB : HwBytes} (hkeys : keys = PQXDH.pqxdhKdf ikm)
     (hikm : gamma interpretation S g ikm = ikmB) :
     let F := sha256CompressFunction interpretation
     let prk := hmacWith F (List.replicate 32 0#8) ikmB
@@ -160,30 +154,18 @@ private theorem stateRel_of_fields {interpretation : ExternInterpretation} {S : 
     {st : DY.Libsignal.TripleRatchet.TRState}
     {s : Session (List (BitVec 8))}
     {st0 : SessionState HwBytes}
-    {sc : SenderChain}
-    (hs : s.state = st0)
-    (hver : st0.sessionVersion = 4#32)
-    (hpn : st.pn = 0)
-    (hns : st.ns = 0)
-    (hrecv : st.recv = [])
-    (hpc : st0.previousCounter = 0)
-    (hrc : st0.receiverChains = [])
-    (hsc : st0.senderChain = some sc)
-    (hck_idx : sc.chainKey.index = 0#32)
-    (hloc : st0.localIdentity.serialize =
+    {sc : SenderChain} (hs : s.state = st0) (hver : st0.sessionVersion = 4#32) (hpn : st.pn = 0) (hns : st.ns = 0)
+    (hrecv : st.recv = []) (hpc : st0.previousCounter = 0) (hrc : st0.receiverChains = [])
+    (hsc : st0.senderChain = some sc) (hck_idx : sc.chainKey.index = 0#32) (hloc : st0.localIdentity.serialize =
       TR.serializedKey ((gamma interpretation S g st.myIk).drop 1))
     (hrem : (st0.remoteIdentity.map IdentityKey.serialize).getD [] =
       TR.serializedKey ((gamma interpretation S g st.peerIk).drop 1))
-    (hrk : CryptoGames.HMAC.keyToBytes32 st0.rootKey =
-      gamma interpretation S g st.rk)
-    (hpub : sc.ratchetKey.publicKey.serialize =
-      TR.serializedKey ((interpretation x25519PublicKeySymbol
-        [DY.Libsignal.TripleRatchet.Refinement.clamp
+    (hrk : keyToBytes32 st0.rootKey = gamma interpretation S g st.rk) (hpub : sc.ratchetKey.publicKey.serialize =
+      TR.serializedKey ((interpretation x25519PublicKeySymbol [DY.Libsignal.TripleRatchet.Refinement.clamp
           (gamma interpretation S g st.dhs)]).getD []))
     (hpriv : sc.ratchetKey.privateKey.bytes.toList =
       DY.Libsignal.TripleRatchet.Refinement.clamp (gamma interpretation S g st.dhs))
-    (hck : CryptoGames.HMAC.keyToBytes32 sc.chainKey.key =
-      gamma interpretation S g st.cks)
+    (hck : keyToBytes32 sc.chainKey.key = gamma interpretation S g st.cks)
     (hpq : st0.pqRatchetState = gamma interpretation S g st.spqr) :
     TR.StateRel interpretation S g st (sessionToRecordRec s) := by
   refine ⟨rfl, ?_⟩
@@ -198,25 +180,19 @@ private theorem stateRel_of_fields {interpretation : ExternInterpretation} {S : 
 set_option maxHeartbeats 800000 in
 /-- Bob's pre-decrypt `SessionState` satisfying `AcceptSt0ModelInvs` is `TR.StateRel`-related to the
 symbolic `bobStart` initial state. -/
-theorem rpkTie_stateRel_init {interpretation : ExternInterpretation}
-    (hEq : ExternCryptoLawsHold interpretation)
+theorem rpkTie_stateRel_init {interpretation : ExternInterpretation} (hEq : ExternCryptoLawsHold interpretation)
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {S : OpaqueSymbolSemantics}
     (hInit : S.init = Symbolic.Swarm.SHARED.SpqrBytes.spqrInitOf interpretation)
     {g : Ghost} (hCompat : GhostAndSemMatchSetup interpretation r S g)
-    {b : HwBytes} {p : PreKeyFields}
-    (hp : parsePreKeyWire b = some p)
+    {b : HwBytes} {p : PreKeyFields} (hp : parsePreKeyWire b = some p)
     {ms : List Move} {x : PreKeyRep} (hx : x ∈ preKeyRepresentations interpretation r S g ms b)
     (hnk : ¬ KyberMismatchOn interpretation r S g p x)
     {keys : PQXDH.HandshakeKeys} (hkeys : TR.bobKeys r p x = some keys)
-    {st0 : SessionState HwBytes}
-    (hinv : AcceptSt0ModelInvs interpretation r p st0)
-    (hpub : ∀ sc, st0.senderChain = some sc →
-      sc.ratchetKey.publicKey.serialize = TR.serializedKey ((interpretation
+    {st0 : SessionState HwBytes} (hinv : AcceptSt0ModelInvs interpretation r p st0)
+    (hpub : ∀ sc, st0.senderChain = some sc → sc.ratchetKey.publicKey.serialize = TR.serializedKey ((interpretation
         x25519PublicKeySymbol
         [DY.Libsignal.TripleRatchet.Refinement.clamp (secretBytes r 2)]).getD []))
-    (hpc : st0.previousCounter = 0)
-    (rt : DY.Bytes) (s : Session (List (BitVec 8)))
-    (hs : s.state = st0) :
+    (hpc : st0.previousCounter = 0) (rt : DY.Bytes) (s : Session (List (BitVec 8))) (hs : s.state = st0) :
     TR.StateRel interpretation S g
       { peer := r.alice, myIk := PQXDH.serializedIk (DY.DiffieHellman.dhPk (setupSecret r 1)),
         peerIk := PQXDH.serializedIk (setupPublic r 0), rk := keys.rk, dhs := setupSecret r 2,
@@ -224,27 +200,22 @@ theorem rpkTie_stateRel_init {interpretation : ExternInterpretation}
         sid := DY.Concat.concat (DY.X25519.normalizeX25519Key rt) keys.rk,
         initiator := false,
         rIdx := 0, recv := [],
-        spqr := DY.Spqr.spqrInit keys.pqr DY.Libsignal.TripleRatchet.spqrB2A }
+        spqr := DY.Spqr.spqrInit keys.pqr spqrB2A }
       (sessionToRecordRec s) := by
   have hNe : r.alice ≠ r.bob := hwf.1
   obtain ⟨ct_wire, hst0_ver, hst0_rc, hct_eq, hct_len, _hbase_ok, _hmsg_eq,
     hik_eq, hloc_eq, hst0_rk, ⟨pubKp, hst0_sc⟩, hst0_pq⟩ := hinv
-  obtain ⟨hek_gamma, hct_gamma, _hFaith⟩ :=
-    TR.rep_ek_ct_gamma interpretation r S g ms b p ct_wire x hp hct_eq hx
+  obtain ⟨hek_gamma, hct_gamma, _hFaith⟩ := TR.rep_ek_ct_gamma interpretation r S g ms b p ct_wire x hp hct_eq hx
   obtain ⟨ss, hdec, hss_gamma⟩ :=
-    TR.gamma_kemSS_of_not_implicitReject interpretation r S g p x ct_wire
-      hCompat hNe hnk hct_eq hct_len hct_gamma
+    TR.gamma_kemSS_of_not_implicitReject interpretation r S g p x ct_wire hCompat hNe hnk hct_eq hct_len hct_gamma
   obtain ⟨_, hs1, hs2, _, hs6⟩ := TR.gamma_setupSecret interpretation r S g hCompat hNe
   obtain ⟨hp0, _, _⟩ := TR.gamma_setupPublic_0_2_6 interpretation r S g hCompat hNe
   let opk : Option DY.Bytes := p.preKeyId.map (fun _ => setupSecret r 6)
-  have hkeys_eq :
-      keys = PQXDH.pqxdhKdf (PQXDH.pqxdhIkm
-        (PQXDH.agree (setupPublic r 0) (setupSecret r 2))
+  have hkeys_eq : keys = PQXDH.pqxdhKdf (PQXDH.pqxdhIkm (PQXDH.agree (setupPublic r 0) (setupSecret r 2))
         (PQXDH.agree x.ek (setupSecret r 1))
         (PQXDH.agree x.ek (setupSecret r 2))
         (opk.map (PQXDH.agree x.ek ·)) ss) ∧
-      Option.map (gamma interpretation S g) (Option.map (PQXDH.agree x.ek ·) opk) =
-        p.preKeyId.map (fun _ =>
+      Option.map (gamma interpretation S g) (Option.map (PQXDH.agree x.ek ·) opk) = p.preKeyId.map (fun _ =>
           TR.dhAgreeBytes interpretation (secretBytes r 6) (TR.ekBytes p)) := by
     unfold TR.bobKeys at hkeys
     dsimp only [opk] at hkeys ⊢
@@ -256,40 +227,31 @@ theorem rpkTie_stateRel_init {interpretation : ExternInterpretation}
     | some kid =>
       rw [hid] at hkeys
       by_cases hcond : (r.withOpk && kid == r.opkId) = true
-      · simp only [hcond, ↓reduceIte, Option.map, Bind.bind, Option.bind, Pure.pure,
-          Option.some.injEq] at hkeys ⊢
+      · simp only [hcond, ↓reduceIte, Option.map, Bind.bind, Option.bind, Pure.pure, Option.some.injEq] at hkeys ⊢
         have hw : r.withOpk = true := (Bool.and_eq_true _ _).mp hcond |>.1
         refine ⟨hkeys.symm, ?_⟩
         rw [TR.gamma_agree interpretation hEq, hs6 hw, hek_gamma]
         rfl
       · simp only [hcond, Bool.false_eq_true, ↓reduceIte, Bind.bind, Option.bind] at hkeys
         cases hkeys
-  have hikm_gamma :
-      gamma interpretation S g
-        (PQXDH.pqxdhIkm
-          (PQXDH.agree (setupPublic r 0) (setupSecret r 2))
+  have hikm_gamma : gamma interpretation S g (PQXDH.pqxdhIkm (PQXDH.agree (setupPublic r 0) (setupSecret r 2))
           (PQXDH.agree x.ek (setupSecret r 1))
           (PQXDH.agree x.ek (setupSecret r 2))
           (opk.map (PQXDH.agree x.ek ·)) ss) =
-      TR.pqxdhIkmBytes
-        (TR.dhAgreeBytes interpretation (secretBytes r 2) (pubBytes interpretation (secretBytes r 0)))
+      TR.pqxdhIkmBytes (TR.dhAgreeBytes interpretation (secretBytes r 2) (pubBytes interpretation (secretBytes r 0)))
         (TR.dhAgreeBytes interpretation (secretBytes r 1) (TR.ekBytes p))
         (TR.dhAgreeBytes interpretation (secretBytes r 2) (TR.ekBytes p))
         (p.preKeyId.map (fun _ => TR.dhAgreeBytes interpretation (secretBytes r 6) (TR.ekBytes p)))
         ((kyberDecapsBytes interpretation r ct_wire).getD []) := by
-    rw [TR.gamma_pqxdhIkm, hkeys_eq.2,
-      TR.gamma_agree interpretation hEq _ _ (setupPublic r 0) (setupSecret r 2),
+    rw [TR.gamma_pqxdhIkm, hkeys_eq.2, TR.gamma_agree interpretation hEq _ _ (setupPublic r 0) (setupSecret r 2),
       TR.gamma_agree interpretation hEq _ _ x.ek (setupSecret r 1),
       TR.gamma_agree interpretation hEq _ _ x.ek (setupSecret r 2),
       hp0, hs1, hs2, hek_gamma, hss_gamma]
     rfl
-  obtain ⟨hrk_gamma, hck_gamma, hpqr_gamma⟩ :=
-    gamma_pqxdhKdf_eq interpretation S g hkeys_eq.1 hikm_gamma
+  obtain ⟨hrk_gamma, hck_gamma, hpqr_gamma⟩ := gamma_pqxdhKdf_eq interpretation S g hkeys_eq.1 hikm_gamma
   rw [← hck_gamma] at hst0_sc
-  have hpub0_len : (pubBytes interpretation (secretBytes r 0)).length = 32 :=
-    hEq.x25519_public_key_length _
-  have hpub1_len : (pubBytes interpretation (secretBytes r 1)).length = 32 :=
-    hEq.x25519_public_key_length _
+  have hpub0_len : (pubBytes interpretation (secretBytes r 0)).length = 32 := hEq.x25519_public_key_length _
+  have hpub1_len : (pubBytes interpretation (secretBytes r 1)).length = 32 := hEq.x25519_public_key_length _
   have hsec2_len : (secretBytes r 2).length = 32 := by
     rw [(TR.secretBytes_eq r hNe).2.2.1]
     exact hwf.2.1 (10, 32) (by rw [TR.setupRandomsAt_eq r hNe]; cases r.withOpk <;> simp)
@@ -299,49 +261,30 @@ theorem rpkTie_stateRel_init {interpretation : ExternInterpretation}
     rw [hrk_gamma]; exact TR.length_hmacWith _ _ _
   have hck_len : (gamma interpretation S g keys.ck).length = 32 := by
     rw [hck_gamma]; exact TR.length_hmacWith _ _ _
-  have hloc_ser :
-      st0.localIdentity.serialize =
-        TR.serializedKey ((gamma interpretation S g
+  have hloc_ser : st0.localIdentity.serialize = TR.serializedKey ((gamma interpretation S g
           (PQXDH.serializedIk (DY.DiffieHellman.dhPk (setupSecret r 1)))).drop 1) := by
     rw [hloc_eq, TR.gamma_serializedIk, TR.gamma_dhPk, hs1, ← pubBytes_eq_x25519]
-    exact identityKey_serialize_ofFn_eq_serializedKey_ecKey
-      interpretation (secretBytes r 1) hpub1_len
-  have hrem_ser :
-      (st0.remoteIdentity.map IdentityKey.serialize).getD [] =
-        TR.serializedKey ((gamma interpretation S g
+    exact identityKey_serialize_ofFn_eq_serializedKey_ecKey interpretation (secretBytes r 1) hpub1_len
+  have hrem_ser : (st0.remoteIdentity.map IdentityKey.serialize).getD [] = TR.serializedKey ((gamma interpretation S g
           (PQXDH.serializedIk (setupPublic r 0))).drop 1) := by
     rw [hik_eq, Option.map_some, Option.getD_some, TR.gamma_serializedIk, hp0]
-    exact identityKey_serialize_ofFn_eq_serializedKey_ecKey
-      interpretation (secretBytes r 0) hpub0_len
-  have hrk_ser :
-      CryptoGames.HMAC.keyToBytes32 st0.rootKey =
-        gamma interpretation S g keys.rk := by
+    exact identityKey_serialize_ofFn_eq_serializedKey_ecKey interpretation (secretBytes r 0) hpub0_len
+  have hrk_ser : keyToBytes32 st0.rootKey = gamma interpretation S g keys.rk := by
     rw [hst0_rk, ← hrk_gamma,
       Proofs.libsignal.RngG.CliPure.DecCrypto.keyToBytes32_bytesToKey32_of_length_eq_32 _ hrk_len]
-  have hpub_ser :
-      pubKp.serialize =
-        TR.serializedKey ((interpretation x25519PublicKeySymbol
-          [DY.Libsignal.TripleRatchet.Refinement.clamp
-            (gamma interpretation S g (setupSecret r 2))]).getD []) := by
+  have hpub_ser : pubKp.serialize = TR.serializedKey ((interpretation x25519PublicKeySymbol
+          [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma interpretation S g (setupSecret r 2))]).getD []) := by
     have hpub0 := hpub _ hst0_sc
     rw [hs2]
     exact hpub0
-  have hpriv_ser :
-      (List.Vector.ofFn (n := 32) (fun i =>
+  have hpriv_ser : (List.Vector.ofFn (n := 32) (fun i =>
         (DY.Libsignal.TripleRatchet.Refinement.clamp (secretBytes r 2)).getD i.val 0#8)).toList =
-        DY.Libsignal.TripleRatchet.Refinement.clamp
-          (gamma interpretation S g (setupSecret r 2)) := by
-    rw [tieAux_ofFn_getD_toList (DY.Libsignal.TripleRatchet.Refinement.clamp (secretBytes r 2)) hclamp2_len,
-      hs2]
-  have hck_ser :
-      CryptoGames.HMAC.keyToBytes32
-        (CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g keys.ck)) =
+        DY.Libsignal.TripleRatchet.Refinement.clamp (gamma interpretation S g (setupSecret r 2)) := by
+    rw [tieAux_ofFn_getD_toList (DY.Libsignal.TripleRatchet.Refinement.clamp (secretBytes r 2)) hclamp2_len, hs2]
+  have hck_ser : keyToBytes32 (bytesToKey32 (gamma interpretation S g keys.ck)) =
         gamma interpretation S g keys.ck := by
     rw [Proofs.libsignal.RngG.CliPure.DecCrypto.keyToBytes32_bytesToKey32_of_length_eq_32 _ hck_len]
-  have hpq_ser :
-      st0.pqRatchetState =
-        gamma interpretation S g
-          (DY.Spqr.spqrInit keys.pqr DY.Libsignal.TripleRatchet.spqrB2A) := by
+  have hpq_ser : st0.pqRatchetState = gamma interpretation S g (DY.Spqr.spqrInit keys.pqr spqrB2A) := by
     rw [hst0_pq, ← hpqr_gamma, gamma_spqrInit_aux, gamma_spqrParams_b2a_aux, hInit]
   exact stateRel_of_fields hs hst0_ver rfl rfl rfl hpc hst0_rc hst0_sc rfl
     hloc_ser hrem_ser hrk_ser hpub_ser hpriv_ser hck_ser hpq_ser

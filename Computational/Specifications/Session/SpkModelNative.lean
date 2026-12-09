@@ -17,7 +17,7 @@ public import Computational.Specifications.Session.SpkHop2Red
 **Trusted: definitions used by the statement.** Defines the sampled portion `SampledSessionKey` of
 the initial session state when Bob's signed-pre-key coins `s` are fixed, `initKeysOfSampled`, and
 the hop-2 epoch-0 chain forgery bound `epoch0ChainForgeryTerm`, without importing
-`Reductions/ReductionDsl/`. See `Computational/docs/TRUSTED_BASE.md`.
+`Proofs/ReductionDsl/`. See `Computational/docs/TRUSTED_BASE.md`.
 -/
 
 @[expose] public section

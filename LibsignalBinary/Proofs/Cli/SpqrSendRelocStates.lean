@@ -29,7 +29,7 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendRelocStates
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Entails Dfrac Reaches ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit emp
   sepConj_mono sepExists_intro sepExists_elim
   pure_sepConj_elim_left pure_sepConj_intro_left
@@ -504,8 +504,8 @@ private theorem polyEncoderTag64Own_iff (block : BitVec 64 → Nat → SepProp)
       apply Entails.trans _ (sepExists_intro _ pad1)
       exact pure_intro_left ⟨hb_enc, hp1⟩
     · unfold PolyEncoderTag64Own PolyEncoderBodyOwn; simp only [hs, BitVec.add_assoc]
-      rw [Carbon.sepConj_comm, Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro pad1
-      simp only [Carbon.sepConj_assoc]; apply pure_sepConj_elim_left; rintro ⟨_, hp1⟩
+      rw [AtomSep.sepConj_comm, AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro pad1
+      simp only [AtomSep.sepConj_assoc]; apply pure_sepConj_elim_left; rintro ⟨_, hp1⟩
       apply Entails.trans _ (sepExists_intro _ pad1)
       refine Entails.trans ?_ (pure_intro_left ⟨h190, hp1⟩); sep_perm
   | polys polys =>
@@ -519,8 +519,8 @@ private theorem polyEncoderTag64Own_iff (block : BitVec 64 → Nat → SepProp)
       apply Entails.trans _ (sepExists_intro _ pad1)
       exact pure_intro_left ⟨hb_enc, hp1⟩
     · unfold PolyEncoderTag64Own PolyEncoderBodyOwn; simp only [hs, BitVec.add_assoc]
-      rw [Carbon.sepConj_comm, Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro pad1
-      simp only [Carbon.sepConj_assoc]; apply pure_sepConj_elim_left; rintro ⟨_, hp1⟩
+      rw [AtomSep.sepConj_comm, AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro pad1
+      simp only [AtomSep.sepConj_assoc]; apply pure_sepConj_elim_left; rintro ⟨_, hp1⟩
       apply Entails.trans _ (sepExists_intro _ pad1)
       refine Entails.trans ?_ (pure_intro_left ⟨h190, hp1⟩); sep_perm
 theorem statesOwn_iff_tag_and_body {F : ShaCompress}
@@ -544,9 +544,9 @@ theorem statesOwn_iff_tag_and_body {F : ShaCompress}
       refine Entails.trans ?_ (pure_intro_left ⟨hb8, ht⟩)
       simp only [BitVec.add_assoc]; sep_perm
     · unfold StatesOwn StatesBodyOwn statesTagWord; dsimp only
-      rw [Carbon.sepConj_comm, Carbon.sepExists_sepConj_left]
+      rw [AtomSep.sepConj_comm, AtomSep.sepExists_sepConj_left]
       apply sepExists_elim; intro tail
-      rw [Carbon.sepConj_assoc]; apply pure_sepConj_elim_left; rintro ⟨_, ht⟩
+      rw [AtomSep.sepConj_assoc]; apply pure_sepConj_elim_left; rintro ⟨_, ht⟩
       apply Entails.trans _ (sepExists_intro _ tail)
       refine Entails.trans ?_ (pure_intro_left ⟨hbnd, ht⟩)
       simp only [BitVec.add_assoc]; sep_perm
@@ -556,10 +556,10 @@ theorem statesOwn_iff_tag_and_body {F : ShaCompress}
     · unfold StatesOwn StatesBodyOwn statesTagWord; dsimp only
       apply pure_sepConj_elim_left; intro _
       refine Entails.trans (sepConj_mono hiff.1 Entails.rfl) ?_
-      rw [Carbon.sepConj_assoc]; refine sepConj_mono Entails.rfl ?_
+      rw [AtomSep.sepConj_assoc]; refine sepConj_mono Entails.rfl ?_
       simp only [BitVec.add_assoc]; exact pure_intro_left hb8
     · unfold StatesOwn StatesBodyOwn statesTagWord; dsimp only
-      rw [Carbon.sepConj_comm, Carbon.sepConj_assoc]
+      rw [AtomSep.sepConj_comm, AtomSep.sepConj_assoc]
       apply pure_sepConj_elim_left; intro _
       refine pure_sepConj_intro_left hbnd ?_
       simp only [BitVec.add_assoc]

@@ -52,6 +52,8 @@ set_option autoImplicit false
 namespace Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure
 open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPureRcv
 
+open DY.Libsignal.TripleRatchet (trHonestWireMsg)
+
 cref_open
 cref_open_tr
 
@@ -76,13 +78,10 @@ open Symbolic.Swarm.CREF.TR.G1
 /-- Excludes `G1cOwnKeyCaseB3` for any `SkippedKeyStored` seed not known to the attacker. -/
 theorem attackerBuiltSeed_false_skipped_stage1
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (g : Ghost) (ms : List Move)
-    (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (s : SessionInfo) (st₀ : TRState)
-    (pk mkSeed k_own : DY.Bytes) (rIdx srcIdx skIdx : Nat)
-    (hreach : (runTraceMoves r₀ ms).Reachable reachability)
+    (g : Ghost) (ms : List Move) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (s : SessionInfo) (st₀ : TRState)
+    (pk mkSeed k_own : DY.Bytes) (rIdx srcIdx skIdx : Nat) (hreach : (runTraceMoves r₀ ms).Reachable reachability)
     (hKem32 : TR.G1.Spine.AliceKemLen32 interpretation S g (runTraceMoves r₀ ms))
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hlog : (runTraceMoves r₀ ms).EventLoggedAt
+    (hparse₀ : parseTrSignalMsg t₀ = some msg₀) (hlog : (runTraceMoves r₀ ms).EventLoggedAt
       (TREvent.SkippedKeyStored s pk msg₀.counter mkSeed rIdx srcIdx) skIdx)
     (hnk : ¬mkSeed.AttackerKnows (runTraceMoves r₀ ms))
     (hCase : TR.G1.G1cOwnKeyCaseB3 interpretation r₀ S g ms msg₀ st₀ mkSeed k_own) :
@@ -94,23 +93,18 @@ theorem attackerBuiltSeed_false_skipped_stage1
     hmac_wire_attackerKnows_inv_memo_kdf interpretation r₀ S g ms hreach t₀ msg₀ hparse₀
       salt₁ mkSeed st₀.peerIk st₀.myIk inp₀ hseed_kdf hmac₀ hinp_ak hsh
   have hv := spineRkK_and_ikmHolesK (spineRkK_of_skippedKeyStored r₀ ms hreach hlog)
-  exact TR.G1.Spine.false_of_oneSidedPeelAK interpretation S g hreach
-    (TR.G1.Spine.spineDown_good hreach)
+  exact TR.G1.Spine.false_of_oneSidedPeelAK interpretation S g hreach (TR.G1.Spine.spineDown_good hreach)
     (fun h => ikmHolesKemK_of_loggedIkmRk interpretation S g hreach hKem32 h)
     (seedSepAK_good_of_reachable interpretation S g hreach hKem32 t₀ mkSeed)
     hv (good_of_skippedKeyStored hreach hlog) hnk hseed₀_ak hmemo₀
     (fun _ he => he) hseed₀_sh
 
 /-- MAC tag case split for a `SkippedKeyStored` seed when `gamma pk = gamma msg₀.ratchetKey`. -/
-theorem g1a_case_split_byteSkippedSeed_stage1
-    (interpretation : ExternInterpretation)
+theorem g1a_case_split_byteSkippedSeed_stage1 (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
-    (b : HwBytes) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
-    (hreach : (runTraceMoves r₀ ms).Reachable reachability)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hver₀ : msg₀.version = messageVersion)
-    (hNotCol : ¬ RecvCollision interpretation r₀ S g ms t₀)
+    (b : HwBytes) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (hreach : (runTraceMoves r₀ ms).Reachable reachability)
+    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
+    (hver₀ : msg₀.version = messageVersion) (hNotCol : ¬ RecvCollision interpretation r₀ S g ms t₀)
     (p₀ : Participant) (st₀ : TRState) (hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms))
     (pk mkSeed : DY.Bytes) (rIdx srcIdx skIdx : Nat)
     (hfind₀ : (TripleRatchet.findRecvChain st₀.toDRState.recv pk).isSome = true)
@@ -118,98 +112,29 @@ theorem g1a_case_split_byteSkippedSeed_stage1
       (TREvent.SkippedKeyStored (st₀.sessionInfo p₀) pk msg₀.counter mkSeed rIdx srcIdx) skIdx)
     (hγ_rk : gamma interpretation S g pk = gamma interpretation S g msg₀.ratchetKey)
     (k_own : DY.Bytes) (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀)
-    (hMacBytes : b.drop (b.length - 8) =
-      gamma interpretation S g
+    (hMacBytes : b.drop (b.length - 8) = gamma interpretation S g
         (computeMac (trMsgKeys k_own mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire)) :
     mkSeed.AttackerKnows (runTraceMoves r₀ ms) ∨
     G1bHonestSendCaseB3 interpretation r₀ S g ms msg₀ st₀ mkSeed k_own ∨
-    G1cOwnKeyCaseB3 interpretation r₀ S g ms msg₀ st₀ mkSeed k_own := by
-  have hno : notOpaqueHeaded msg₀.mac := notOpaqueHeaded_mac_of_parseTrSignalMsg hparse₀
-  have hNotMemo := not_memoCollisionOn_of_not_recvCollision interpretation r₀ S g ms t₀ msg₀
-    hparse₀ hNotCol
-  have hNotOwn := not_ownSaltMacCollision_of_not_recvCollision interpretation r₀ S g ms t₀ msg₀
-    hparse₀ hNotCol
-  obtain ⟨hns_mac, hpt_mac⟩ :=
-    g1_rep_of_recvRepresentations interpretation r₀ S g ms b t₀ msg₀ ht₀ hparse₀
-  by_cases hSeedKnows : mkSeed.AttackerKnows (runTraceMoves r₀ ms)
-  · exact Or.inl hSeedKnows
-  · have ht₀_knows : t₀.AttackerKnows (runTraceMoves r₀ ms) := ht₀.1
-    have hmac₀_gamma : gamma interpretation S g msg₀.mac = b.drop (b.length - 8) :=
-      (ht₀.2.2.2 msg₀ hparse₀).2.1
-    have hmac₀_knows : msg₀.mac.AttackerKnows (runTraceMoves r₀ ms) :=
-      attackerKnows_mac_of_parseTrSignalMsg ht₀_knows hparse₀
-    let ctx : TrialCtx :=
-      { peerIk := st₀.peerIk, myIk := st₀.myIk, extra := [],
-        ownSalts := ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀, seed? := some mkSeed }
-    have hctx : ctx ∈ whisperTrials interpretation r₀ S g (runTraceMoves r₀ ms) msg₀ :=
-      Stage1Trials.whisperTrials_mem_of_skippedKeyStored_owner
-        hver₀ hst₀ hfind₀ ⟨p₀, rfl⟩ hlog hγ_rk
-    have hmac_ctx : gamma interpretation S g
-        (computeMac (trMsgKeys k_own mkSeed).macKey ctx.peerIk ctx.myIk msg₀.wire) =
-      gamma interpretation S g msg₀.mac := by
-      change gamma interpretation S g
-        (computeMac (trMsgKeys k_own mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire) =
-        gamma interpretation S g msg₀.mac
-      rw [← hMacBytes, hmac₀_gamma]
-    obtain ⟨salt₁, hsalt₁, hTripleEq⟩ :=
-      Stage1Trials.exists_honestSalt_of_not_ownSaltMacCollision
-        hctx rfl hk_own hSeedKnows hmac_ctx hNotOwn
-    have hmk_eq : gamma interpretation S g (trMsgKeys salt₁ mkSeed).macKey =
-        gamma interpretation S g (trMsgKeys k_own mkSeed).macKey := hTripleEq.2.1
-    have hcmac_eq : gamma interpretation S g
-        (computeMac (trMsgKeys salt₁ mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire) =
-        gamma interpretation S g
-          (computeMac (trMsgKeys k_own mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire) :=
-      gamma_computeMac_congr_macKey interpretation S g _ _ _ _ _ hmk_eq
-    have hMacEq : gamma interpretation S g msg₀.mac =
-        gamma interpretation S g
-          (computeMac (trMsgKeys salt₁ mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire) :=
-      hmac₀_gamma.trans (hMacBytes.trans hcmac_eq.symm)
-    have hShMac : (gamma' interpretation S g msg₀.mac).shape =
-        (gamma' interpretation S g
-          (computeMac (trMsgKeys salt₁ mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire)).shape :=
-      noSelfMemo_skipped interpretation r₀ S g ms t₀ msg₀ hparse₀ hver₀ hns_mac hno hNotMemo
-        p₀ st₀ hst₀ salt₁ hsalt₁ pk mkSeed rIdx srcIdx skIdx hfind₀ hγ_rk hlog hpt_mac hMacEq
-    let rhsHmac := hmac (trMsgKeys salt₁ mkSeed).macKey
-      (Concat.concat st₀.peerIk (Concat.concat st₀.myIk msg₀.wire))
-    have hview : DY.Bytes.view? (gamma' interpretation S g msg₀.mac).shape DY.Trunc.Trunc8.SubF =
-        some { input := (gamma' interpretation S g rhsHmac).shape } := by
-      rw [hShMac]
-      unfold DY.Libsignal.TripleRatchet.computeMac
-      rw [shape_trunc8_tr]
-      exact DY.BytesView.view_pack (SubF := DY.Trunc.Trunc8.SubF) _
-    obtain ⟨inp₀, hmac_eq, hshape_eq⟩ :=
-      (view?_trunc8_shape_eq_some_iff interpretation S g msg₀.mac
-        (gamma' interpretation S g rhsHmac).shape).mp hview
-    have hmac_knows : (Trunc.trunc8 inp₀).AttackerKnows (runTraceMoves r₀ ms) := by
-      rwa [hmac_eq] at hmac₀_knows
-    rcases macKdfSafe_c_trunc8_inv r₀ ms inp₀ hreach hmac_knows with
-      hinp_knows | ⟨pqSalt_s, seed_s, myIk_s, peerIk_s, a_s, ns_s, pn_s, m_s, pqMsg_s, hinp_eq⟩
-    · exact Or.inr (Or.inr ⟨salt₁, inp₀, hsalt₁, hTripleEq, hmac_eq, hinp_knows, hshape_eq⟩)
-    · subst hinp_eq
-      exact Or.inr (Or.inl ⟨salt₁, hsalt₁, hTripleEq,
-        pqSalt_s, seed_s, myIk_s, peerIk_s, a_s, m_s, pqMsg_s, ns_s, pn_s,
-        hmac_eq, hmac_knows, hshape_eq⟩)
+    G1cOwnKeyCaseB3 interpretation r₀ S g ms msg₀ st₀ mkSeed k_own :=
+  g1a_case_split_byteSkippedSeed interpretation r₀ S g ms b t₀ msg₀ hreach ht₀ hparse₀ hver₀
+    hNotCol p₀ st₀ hst₀ pk mkSeed rIdx srcIdx skIdx hfind₀ hlog hγ_rk k_own hk_own hMacBytes
 
 theorem recv_mac_authentic_or_seed_known_skipped_stage1
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g' : Ghost) (ms₁ : List Move) (body ptext : HwBytes)
     (m : SignalMessage) (p₀ : Participant) (st₀_src : TRState)
-    (t₀ seed k_own : DY.Bytes) (msg₀ : TRSignalMsg) (rIdx srcIdx skIdx : Nat)
-    (hIk : TR.G1.AvailableIkShapeId r₀ ms₁)
+    (t₀ seed k_own : DY.Bytes) (msg₀ : TRSignalMsg) (rIdx srcIdx skIdx : Nat) (hIk : TR.G1.AvailableIkShapeId r₀ ms₁)
     (hreach : (runTraceMoves r₀ ms₁).Reachable reachability)
     (hKem32 : TR.G1.Spine.AliceKemLen32 interpretation S g' (runTraceMoves r₀ ms₁))
     (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g' ms₁ body)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hver₀ : msg₀.version = messageVersion)
-    (hNotCol : ¬RecvCollision interpretation r₀ S g' ms₁ t₀)
+    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g' ms₁ body) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
+    (hver₀ : msg₀.version = messageVersion) (hNotCol : ¬RecvCollision interpretation r₀ S g' ms₁ t₀)
     (hst₀_src : st₀_src ∈ availableStates r₀ (runTraceMoves r₀ ms₁))
     (hfind₀ : (TripleRatchet.findRecvChain st₀_src.toDRState.recv msg₀.ratchetKey).isSome = true)
     (hlog : (runTraceMoves r₀ ms₁).EventLoggedAt
       (TREvent.SkippedKeyStored (st₀_src.sessionInfo p₀) msg₀.ratchetKey msg₀.counter seed rIdx srcIdx) skIdx)
-    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms₁) st₀_src msg₀)
-    (hMacBytes : body.drop (body.length - 8) =
+    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms₁) st₀_src msg₀) (hMacBytes : body.drop (body.length - 8) =
       gamma interpretation S g' (computeMac (trMsgKeys k_own seed).macKey st₀_src.peerIk st₀_src.myIk msg₀.wire))
     (hDecOk : interpretation aesCbcDecryptSymbol
       [m.ciphertext, gamma interpretation S g' (trMsgKeys k_own seed).cipherKey,
@@ -223,10 +148,9 @@ theorem recv_mac_authentic_or_seed_known_skipped_stage1
         hreach ht₀ hparse₀ hver₀ hNotCol p₀ st₀_src hst₀_src hfind₀ seed rIdx srcIdx skIdx hlog k_own hk_own hMacBytes with
       hSeedK' | hG1b | hG1c
     · exact False.elim (hSeedK hSeedK')
-    · obtain ⟨salt₁, hsalt₁, hTripleEq,
-        pqSalt_s, seed_s, myIk_s, peerIk_s, a_s, m_s, pqMsg_s, ns_s, pn_s,
+    · obtain ⟨salt₁, hsalt₁, hTripleEq, pqSalt_s, seed_s, myIk_s, peerIk_s, a_s, m_s, pqMsg_s, ns_s, pn_s,
         hmac_eq, htrunc_ak, hsh_inp⟩ := hG1b
-      let wire_s := DY.Libsignal.TripleRatchet.trHonestWireMsg (DY.DiffieHellman.dhPk a_s) ns_s pn_s
+      let wire_s := trHonestWireMsg (DY.DiffieHellman.dhPk a_s) ns_s pn_s
         (SymEnc.symEnc (trMsgKeys pqSalt_s seed_s).cipherKey (trMsgKeys pqSalt_s seed_s).iv m_s) pqMsg_s
       let inp₀ := DY.Libsignal.TripleRatchet.hmac (trMsgKeys pqSalt_s seed_s).macKey
         (Concat.concat myIk_s (Concat.concat peerIk_s wire_s))
@@ -237,29 +161,22 @@ theorem recv_mac_authentic_or_seed_known_skipped_stage1
           t₀ msg₀ (st₀_src.sessionInfo p₀) st₀_src msg₀.ratchetKey seed k_own rIdx srcIdx skIdx
           hreach hKem32 hparse₀ hlog hSeedK
           ⟨salt₁, inp₀, hsalt₁, hTripleEq, hmac_eq, hinp_ak, hsh_inp⟩)
-      · have hmac_eq' : msg₀.mac =
-            computeMac (trMsgKeys pqSalt' seed').macKey myIk' peerIk'
-              (DY.Libsignal.TripleRatchet.trHonestWireMsg (DY.DiffieHellman.dhPk a') ns' pn'
+      · have hmac_eq' : msg₀.mac = computeMac (trMsgKeys pqSalt' seed').macKey myIk' peerIk'
+              (trHonestWireMsg (DY.DiffieHellman.dhPk a') ns' pn'
                 (SymEnc.symEnc (trMsgKeys pqSalt' seed').cipherKey (trMsgKeys pqSalt' seed').iv m')
                 pqMsg') := by
           unfold DY.Libsignal.TripleRatchet.computeMac
           rw [← hinp_eq]
           exact hmac_eq
-        have hsh_inp' :
-            (gamma' interpretation S g'
-              (DY.Libsignal.TripleRatchet.hmac (trMsgKeys pqSalt' seed').macKey
-                (Concat.concat myIk' (Concat.concat peerIk'
-                  (DY.Libsignal.TripleRatchet.trHonestWireMsg (DY.DiffieHellman.dhPk a') ns' pn'
+        have hsh_inp' : (gamma' interpretation S g' (DY.Libsignal.TripleRatchet.hmac (trMsgKeys pqSalt' seed').macKey
+                (Concat.concat myIk' (Concat.concat peerIk' (trHonestWireMsg (DY.DiffieHellman.dhPk a') ns' pn'
                     (SymEnc.symEnc (trMsgKeys pqSalt' seed').cipherKey (trMsgKeys pqSalt' seed').iv m')
                     pqMsg'))))).shape =
-            (gamma' interpretation S g'
-              (DY.Libsignal.TripleRatchet.hmac (trMsgKeys salt₁ seed).macKey
+            (gamma' interpretation S g' (DY.Libsignal.TripleRatchet.hmac (trMsgKeys salt₁ seed).macKey
                 (Concat.concat st₀_src.peerIk (Concat.concat st₀_src.myIk msg₀.wire)))).shape := by
           rw [← hinp_eq]
           exact hsh_inp
-        have ht'_kn' :
-            (Concat.concat
-              (DY.Libsignal.TripleRatchet.trHonestWireMsg (DY.DiffieHellman.dhPk a') ns' pn'
+        have ht'_kn' : (Concat.concat (trHonestWireMsg (DY.DiffieHellman.dhPk a') ns' pn'
                 (SymEnc.symEnc (trMsgKeys pqSalt' seed').cipherKey (trMsgKeys pqSalt' seed').iv m')
                 pqMsg')
               msg₀.mac).AttackerKnows (runTraceMoves r₀ ms₁) := by
@@ -267,15 +184,13 @@ theorem recv_mac_authentic_or_seed_known_skipped_stage1
           exact ht'_ak
         obtain ⟨hpq_sh, hseed_sh, hmyIk_sh, hpeerIk_sh, hwire_sh⟩ :=
           TR.G1.shape_inp_honest_inj interpretation S g' hsh_inp'
-        obtain ⟨hrk_sh, hctr_eq, hsh_ct, hsh_pq⟩ :
-            (gamma' interpretation S g' (DY.DiffieHellman.dhPk a')).shape =
+        obtain ⟨hrk_sh, hctr_eq, hsh_ct, hsh_pq⟩ : (gamma' interpretation S g' (DY.DiffieHellman.dhPk a')).shape =
               (gamma' interpretation S g' msg₀.ratchetKey).shape ∧
             ns' = msg₀.counter ∧
             (gamma' interpretation S g'
               (SymEnc.symEnc (trMsgKeys pqSalt' seed').cipherKey (trMsgKeys pqSalt' seed').iv m')).shape =
               (gamma' interpretation S g' msg₀.ciphertext).shape ∧
-            (gamma' interpretation S g' pqMsg').shape =
-              (gamma' interpretation S g' msg₀.pqRatchet).shape := by
+            (gamma' interpretation S g' pqMsg').shape = (gamma' interpretation S g' msg₀.pqRatchet).shape := by
           unfold parseTrSignalMsg at hparse₀
           cases hsp : Concat.split t₀ (t₀.length - Trunc.trunc8Length) with
           | none => rw [hsp] at hparse₀; cases hparse₀
@@ -314,15 +229,14 @@ theorem recv_mac_authentic_or_seed_known_skipped_stage1
         have hpeerIk_eq : peerIk' = st₀_src.myIk := by
           rw [← hpeerIk_s] at hpeerIk_sh ⊢
           exact TR.G1.eq_of_shape_eq_of_shapeId (hIk st_s hst_s).2 (hIk st₀_src hst₀_src).1 hpeerIk_sh
-        have hDecOk_salt₁ : interpretation aesCbcDecryptSymbol
-            [m.ciphertext,
+        have hDecOk_salt₁ : interpretation aesCbcDecryptSymbol [m.ciphertext,
              gamma interpretation S g' (trMsgKeys salt₁ seed).cipherKey,
              (gamma interpretation S g' (trMsgKeys salt₁ seed).iv).take 16] = some ptext := by
           rw [hTripleEq.1, hTripleEq.2.2]
           exact hDecOk
         refine ⟨salt₁, hsalt₁, hTripleEq, ?_⟩
         let ct_s := SymEnc.symEnc (trMsgKeys pqSalt' seed').cipherKey (trMsgKeys pqSalt' seed').iv m'
-        let wire_s' := DY.Libsignal.TripleRatchet.trHonestWireMsg (DY.DiffieHellman.dhPk a') ns' pn' ct_s pqMsg'
+        let wire_s' := trHonestWireMsg (DY.DiffieHellman.dhPk a') ns' pn' ct_s pqMsg'
         let t' := Concat.concat wire_s' msg₀.mac
         let msg' : TRSignalMsg :=
           { wire := wire_s'
@@ -364,14 +278,11 @@ theorem recv_mac_authentic_or_seed_known_skipped_stage1
           subst hmsg_eq
           refine ⟨hwire_take, hmac₀_drop, hmac₀_ns, fun parsed hparsed => ?_⟩
           obtain ⟨hct_m, hrk_m, hpq_m, hctr_m, hver_m⟩ := htry₀ parsed hparsed
-          refine ⟨hct_gamma_eq.trans hct_m,
-                  hrk_gamma_eq.trans hrk_m,
-                  hpqMsg_gamma_eq.trans hpq_m,
+          refine ⟨hct_gamma_eq.trans hct_m, hrk_gamma_eq.trans hrk_m, hpqMsg_gamma_eq.trans hpq_m,
                   by dsimp only [msg']; rw [hctr_eq, hctr_m],
                   by dsimp only [msg']; rw [hver_eq, hver_m]⟩
         obtain ⟨hct₀_parsed, _, _, _, _⟩ := htry₀ m htry
-        have hct_parsed : gamma interpretation S g' ct_s = m.ciphertext :=
-          hct_gamma_eq.trans hct₀_parsed
+        have hct_parsed : gamma interpretation S g' ct_s = m.ciphertext := hct_gamma_eq.trans hct₀_parsed
         have hm_ptext : gamma interpretation S g' m' = ptext :=
           TR.G1.gamma_m_eq_ptext_of_decOk interpretation hEq S g' hpq_gamma hseed_gamma hct_parsed hDecOk_salt₁
         refine ⟨t', msg', m', pqSalt', ht'_mem, ht'_kn', hpq_ak,
@@ -387,8 +298,7 @@ theorem recv_mac_authentic_or_seed_known_skipped_stage1
         hreach hKem32 hparse₀ hlog hSeedK hG1c)
 
 /-- When `msg₀.ratchetKey` is an X25519 variant on the `ProvB` branch, the skipped seed is attacker-known. -/
-theorem slotG2_seed_known_of_provB_variant_stage1
-    (interpretation : ExternInterpretation)
+theorem slotG2_seed_known_of_provB_variant_stage1 (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
     (body : HwBytes) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (p_src : Participant) (st_src : TRState)
     (pk seed k_own : DY.Bytes) (rIdx srcIdx skIdx : Nat) (y : DY.X25519.Variant.SubF DY.Bytes)
@@ -402,8 +312,7 @@ theorem slotG2_seed_known_of_provB_variant_stage1
     (hlog : (runTraceMoves r₀ ms).EventLoggedAt
       (TREvent.SkippedKeyStored (st_src.sessionInfo p_src) pk msg₀.counter seed rIdx srcIdx) skIdx)
     (hγ_rk : gamma interpretation S g pk = gamma interpretation S g msg₀.ratchetKey)
-    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st_src msg₀)
-    (hMacBytes : body.drop (body.length - 8) =
+    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st_src msg₀) (hMacBytes : body.drop (body.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st_src.peerIk st_src.myIk msg₀.wire))
     (hVar₀ : msg₀.ratchetKey.view? DY.X25519.Variant.SubF = some y) :
     seed.AttackerKnows (runTraceMoves r₀ ms) := by
@@ -415,7 +324,7 @@ theorem slotG2_seed_known_of_provB_variant_stage1
     · exact hSeedK'
     · obtain ⟨salt₁, hsalt₁, hTripleEq, pqSalt_s, seed_s, myIk_s, peerIk_s, a_s, m_s, pqMsg_s, ns_s, pn_s,
         hmac_eq, htrunc_ak, hsh_inp⟩ := hG1b
-      let wire_s := DY.Libsignal.TripleRatchet.trHonestWireMsg (DY.DiffieHellman.dhPk a_s) ns_s pn_s
+      let wire_s := trHonestWireMsg (DY.DiffieHellman.dhPk a_s) ns_s pn_s
         (SymEnc.symEnc (trMsgKeys pqSalt_s seed_s).cipherKey (trMsgKeys pqSalt_s seed_s).iv m_s) pqMsg_s
       let inp₀ := DY.Libsignal.TripleRatchet.hmac (trMsgKeys pqSalt_s seed_s).macKey
         (Concat.concat myIk_s (Concat.concat peerIk_s wire_s))
@@ -426,20 +335,15 @@ theorem slotG2_seed_known_of_provB_variant_stage1
           t₀ msg₀ (st_src.sessionInfo p_src) st_src pk seed k_own rIdx srcIdx skIdx
           hreach hKem32 hparse₀ hlog hSeedK
           ⟨salt₁, inp₀, hsalt₁, hTripleEq, hmac_eq, hinp_ak, hsh_inp⟩)
-      · have hsh_inp' :
-            (gamma' interpretation S g
-              (DY.Libsignal.TripleRatchet.hmac (trMsgKeys pqSalt' seed').macKey
-                (Concat.concat myIk' (Concat.concat peerIk'
-                  (DY.Libsignal.TripleRatchet.trHonestWireMsg (DY.DiffieHellman.dhPk a') ns' pn'
+      · have hsh_inp' : (gamma' interpretation S g (DY.Libsignal.TripleRatchet.hmac (trMsgKeys pqSalt' seed').macKey
+                (Concat.concat myIk' (Concat.concat peerIk' (trHonestWireMsg (DY.DiffieHellman.dhPk a') ns' pn'
                     (SymEnc.symEnc (trMsgKeys pqSalt' seed').cipherKey (trMsgKeys pqSalt' seed').iv m') pqMsg'))))).shape =
-            (gamma' interpretation S g
-              (DY.Libsignal.TripleRatchet.hmac (trMsgKeys salt₁ seed).macKey
+            (gamma' interpretation S g (DY.Libsignal.TripleRatchet.hmac (trMsgKeys salt₁ seed).macKey
                 (Concat.concat st_src.peerIk (Concat.concat st_src.myIk msg₀.wire)))).shape := by
           rw [← hinp_eq]; exact hsh_inp
         obtain ⟨_hpq_sh, _hseed_sh, _hmyIk_sh, _hpeerIk_sh, hwire_sh⟩ :=
           TR.G1.shape_inp_honest_inj interpretation S g hsh_inp'
-        have hrk_sh :
-            (gamma' interpretation S g (DY.DiffieHellman.dhPk a')).shape =
+        have hrk_sh : (gamma' interpretation S g (DY.DiffieHellman.dhPk a')).shape =
             (gamma' interpretation S g msg₀.ratchetKey).shape := by
           unfold parseTrSignalMsg at hparse₀
           cases hsp : Concat.split t₀ (t₀.length - Trunc.trunc8Length) with

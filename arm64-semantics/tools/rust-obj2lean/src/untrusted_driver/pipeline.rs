@@ -8,7 +8,7 @@
 //! Export pipeline and CLI dispatch for `rust-obj2lean` (`[OUTSIDE TCB]`).
 //!
 //! # Purpose & Trust Role
-//! - **Trust Role:** `[OUTSIDE TCB]`. Sequences object extraction, fine-grained `Carbon.ObjLink`
+//! - **Trust Role:** `[OUTSIDE TCB]`. Sequences object extraction, fine-grained `AtomSep.ObjLink`
 //!   atom emission ([`crate::untrusted_atoms`]), optional ELF64 placement witness generation,
 //!   and optional pre-link `Obj.ExtractedObj` emission ([`crate::trusted_extractor`]).
 //! - **Purpose:**
@@ -30,6 +30,7 @@ use crate::trusted_common::sha256_hex;
 use crate::untrusted_atoms::{
     ElfPlacementOptions, EmitAtomsOptions, ExtractOptions, emit_atoms_module,
     emit_elf_placement_module, extract_atoms_from_objects, match_elf_placement,
+    match_elf_placement_with_opts,
 };
 use crate::untrusted_driver::{
     self, Cli, CommandName, ExportConfig, Toolchain, apply_module_prefix_override,
@@ -92,7 +93,7 @@ pub fn generate_config(cfg: &ExportConfig, tc: &mut Toolchain) -> Result<Vec<Gen
     let emission = emit_atoms_module(
         &EmitAtomsOptions {
             license_header: cfg.license_header.clone(),
-            title: format!("{} — Carbon.ObjLink Atoms", cfg.title),
+            title: format!("{} — AtomSep.ObjLink Atoms", cfg.title),
             provenance: ex.provenance.clone(),
             namespace: ns.clone(),
             bin_file_name: Some(bin_file_name),
@@ -335,6 +336,7 @@ fn run_place_elf(
     placement_namespace: Option<&str>,
     units: &[String],
     require_exports: &[String],
+    carve_unwind_tables: bool,
     check: bool,
 ) -> Result<bool> {
     use std::collections::{BTreeMap, BTreeSet};
@@ -433,7 +435,13 @@ fn run_place_elf(
 
     let unit_refs: Vec<(String, &crate::trusted_common::ObjObject)> =
         all_objects.iter().map(|(n, o)| (n.clone(), o)).collect();
-    let witness = match_elf_placement(&combined, &unit_refs, &elf_bytes, &req_exports)?;
+    let witness = match_elf_placement_with_opts(
+        &combined,
+        &unit_refs,
+        &elf_bytes,
+        &req_exports,
+        carve_unwind_tables,
+    )?;
     let placement_dir = out_path.parent().unwrap_or_else(|| Path::new("."));
     let elf_rel = relative_display(&elf_path, placement_dir);
     prov.push(("ELF binary".into(), format!("`{elf_rel}` sha256 {actual_sha}")));
@@ -490,6 +498,7 @@ pub fn cli_main() -> ExitCode {
         placement_namespace,
         units,
         require_exports,
+        carve_unwind_tables,
         check,
     }) = &cli.command
     {
@@ -501,6 +510,7 @@ pub fn cli_main() -> ExitCode {
             placement_namespace.as_deref(),
             units,
             require_exports,
+            *carve_unwind_tables,
             cli.check || *check,
         ) {
             Ok(true) => ExitCode::SUCCESS,

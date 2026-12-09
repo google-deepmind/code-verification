@@ -31,14 +31,14 @@ namespace LibsignalBinary.Proofs.Cli.Coins
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   CodeAtomLoaded RWDataAtomInit BssDataAtomInit StackBelow Reaches
   regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsToUninit_add rwDataAtomInit_realizes_bytes
   sepConj_mono
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (
   memcpyAtom memsetAtom memcpyUninitSpec memsetUninitSpec
   memcpy_uninit_sym_ok memset_uninit_sym_ok
@@ -163,7 +163,7 @@ theorem leBytes32_coinsDrawU32 (tape : List (BitVec 8)) :
     leBytes32 (coinsDrawU32 tape).1 = (coinsDraw tape 4).1 := by
   have hlen := coinsDraw_fst_length tape 4
   dsimp only [coinsDrawU32]
-  rw [Carbon.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero,
+  rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero,
       List.take_of_length_le (by omega)]
 
 /-- Ownership of the two writable `coins` globals (`NEXT` and `LEFT`). -/
@@ -211,8 +211,8 @@ theorem coinsState_empty_of_writableInit (pl : LinkPlacement) (dqTape : Dfrac) :
   unfold CoinsState
   have h1 : (1#64 : BitVec 64).toNat + ([] : List (BitVec 8)).length ≤ 2 ^ 64 := by decide
   have h0 : ([] : List (BitVec 8)).length < 2 ^ 64 := by decide
-  simp only [Carbon.ptsTo_nil]
-  exact Carbon.pure_sepConj_intro_left ⟨h0, h1⟩ (by sep_cancel)
+  simp only [AtomSep.ptsTo_nil]
+  exact AtomSep.pure_sepConj_intro_left ⟨h0, h1⟩ (by sep_cancel)
 
 /-- Pure assembly of `CoinsState` after storing `(basePtr, tape.length)` into `NEXT` and `LEFT`
 (`coins::install`). -/
@@ -222,7 +222,7 @@ theorem coinsState_of_install (pl : LinkPlacement) (dqTape : Dfrac)
     (CoinsGlobalsOwn pl basePtr tape.length ∗ ptsTo basePtr dqTape tape) ⊢
       CoinsState pl dqTape basePtr tape := by
   unfold CoinsState
-  exact Carbon.pure_sepConj_intro_left ⟨hlt, hbnd⟩ Entails.rfl
+  exact AtomSep.pure_sepConj_intro_left ⟨hlt, hbnd⟩ Entails.rfl
 
 /-! ## 3. `signal_session_coins_fill` (`signal_session_coins_fillAtom`) -/
 
@@ -242,16 +242,6 @@ theorem coinsState_of_install (pl : LinkPlacement) (dqTape : Dfrac)
     ptsTo nextPtr dqTape (tape.take nowLen) ∗
     CoinsState pl dqTape (nextPtr + BitVec.ofNat 64 nowLen) (tape.drop nowLen)
 
-theorem coinsFillUninitSpec_frameX16 (pl : LinkPlacement) (dqTape : Dfrac)
-    (dstPtr nextPtr : BitVec 64) (len : Nat) (tape : List (BitVec 8)) :
-    (coinsFillUninitSpec pl dqTape dstPtr nextPtr len tape).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem coinsFillUninitSpec_frameX30 (pl : LinkPlacement) (dqTape : Dfrac)
-    (dstPtr nextPtr : BitVec 64) (len : Nat) (tape : List (BitVec 8)) :
-    (coinsFillUninitSpec pl dqTape dstPtr nextPtr len tape).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- `AbiSpec` for `signal_session_coins_fill(dst, len)` overwriting `ptsTo dstPtr .full oldDst`. -/
 @[expose] def coinsFillSpec (pl : LinkPlacement) (dqTape : Dfrac)
     (dstPtr nextPtr : BitVec 64) (oldDst tape : List (BitVec 8)) : AbiSpec where
@@ -267,16 +257,6 @@ theorem coinsFillUninitSpec_frameX30 (pl : LinkPlacement) (dqTape : Dfrac)
     ptsTo dstPtr .full (coinsDraw tape oldDst.length).1 ∗
     ptsTo nextPtr dqTape (tape.take nowLen) ∗
     CoinsState pl dqTape (nextPtr + BitVec.ofNat 64 nowLen) (tape.drop nowLen)
-
-theorem coinsFillSpec_frameX16 (pl : LinkPlacement) (dqTape : Dfrac)
-    (dstPtr nextPtr : BitVec 64) (oldDst tape : List (BitVec 8)) :
-    (coinsFillSpec pl dqTape dstPtr nextPtr oldDst tape).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem coinsFillSpec_frameX30 (pl : LinkPlacement) (dqTape : Dfrac)
-    (dstPtr nextPtr : BitVec 64) (oldDst tape : List (BitVec 8)) :
-    (coinsFillSpec pl dqTape dstPtr nextPtr oldDst tape).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- `signal_session_coins_fillAtom` satisfies `coinsFillUninitSpec` (`0-sorry`). -/
 theorem coins_fill_uninit_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -354,15 +334,7 @@ ignores `x0` (`&mut Coins` ZST), reads `(dstPtr, len)` from `(x1, x2)`, and fill
     ptsTo nextPtr dqTape (tape.take nowLen) ∗
     CoinsState pl dqTape (nextPtr + BitVec.ofNat 64 nowLen) (tape.drop nowLen)
 
-theorem ratchetCoinsFillBytesUninitSpec_frameX16 (pl : LinkPlacement) (dqTape : Dfrac)
-    (dstPtr nextPtr : BitVec 64) (len : Nat) (tape : List (BitVec 8)) :
-    (ratchetCoinsFillBytesUninitSpec pl dqTape dstPtr nextPtr len tape).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem ratchetCoinsFillBytesUninitSpec_frameX30 (pl : LinkPlacement) (dqTape : Dfrac)
-    (dstPtr nextPtr : BitVec 64) (len : Nat) (tape : List (BitVec 8)) :
-    (ratchetCoinsFillBytesUninitSpec pl dqTape dstPtr nextPtr len tape).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames ratchetCoinsFillBytesUninitSpec
 
 /-- `<Coins as RngCore>::fill_bytes` (`ratchetFillBytesAtom`) satisfies
 `ratchetCoinsFillBytesUninitSpec` (`0-sorry`). -/
@@ -410,15 +382,7 @@ and returns the little-endian `u32` zero-extended in `x0` (`stackNeed := 112` = 
     ptsTo nextPtr dqTape (tape.take nowLen) ∗
     CoinsState pl dqTape (nextPtr + BitVec.ofNat 64 nowLen) (tape.drop nowLen)
 
-theorem ratchetCoinsNextU32Spec_frameX16 (pl : LinkPlacement) (dqTape : Dfrac)
-    (nextPtr : BitVec 64) (tape : List (BitVec 8)) :
-    (ratchetCoinsNextU32Spec pl dqTape nextPtr tape).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem ratchetCoinsNextU32Spec_frameX30 (pl : LinkPlacement) (dqTape : Dfrac)
-    (nextPtr : BitVec 64) (tape : List (BitVec 8)) :
-    (ratchetCoinsNextU32Spec pl dqTape nextPtr tape).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames ratchetCoinsNextU32Spec
 
 /-- `<Coins as RngCore>::next_u32` (`ratchetNextU32Atom`) satisfies `ratchetCoinsNextU32Spec`
 (`0-sorry`). -/
@@ -545,16 +509,6 @@ present, else consumes one byte from `rem` and looks up `(table[b >>> 4], table[
     BytesToHexCharsOwn iterPtr (curPtr + BitVec.ofNat 64 adv) tablePtr
       dqSlice dqTab table rem' cached'
 
-theorem hexNextSpec_frameX16 (iterPtr curPtr tablePtr : BitVec 64)
-    (dqSlice dqTab : Dfrac) (table rem : List (BitVec 8)) (cached : Option (BitVec 8)) :
-    (hexNextSpec iterPtr curPtr tablePtr dqSlice dqTab table rem cached).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem hexNextSpec_frameX30 (iterPtr curPtr tablePtr : BitVec 64)
-    (dqSlice dqTab : Dfrac) (table rem : List (BitVec 8)) (cached : Option (BitVec 8)) :
-    (hexNextSpec iterPtr curPtr tablePtr dqSlice dqTab table rem cached).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- `<BytesToHexChars as Iterator>::next` (`hexNextAtom`) satisfies `hexNextSpec` (`0-sorry`). -/
 theorem hex_next_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (iterPtr curPtr tablePtr : BitVec 64)
@@ -602,16 +556,6 @@ writing `(len, Some(len))` (`24` bytes: `[len, 1, len]`) to `sretPtr` (`x8`). -/
     ptsToU64 (sretPtr + 16#64) .full n ∗
     BytesToHexCharsOwn iterPtr curPtr tablePtr dqSlice dqTab table rem cached
 
-theorem hexSizeHintSpec_frameX16 (sretPtr iterPtr curPtr tablePtr : BitVec 64)
-    (dqSlice dqTab : Dfrac) (table rem : List (BitVec 8)) (cached : Option (BitVec 8)) :
-    (hexSizeHintSpec sretPtr iterPtr curPtr tablePtr dqSlice dqTab table rem cached).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem hexSizeHintSpec_frameX30 (sretPtr iterPtr curPtr tablePtr : BitVec 64)
-    (dqSlice dqTab : Dfrac) (table rem : List (BitVec 8)) (cached : Option (BitVec 8)) :
-    (hexSizeHintSpec sretPtr iterPtr curPtr tablePtr dqSlice dqTab table rem cached).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- `<BytesToHexChars as Iterator>::size_hint` (`hexSizeHintAtom`) satisfies `hexSizeHintSpec`
 (`0-sorry`). -/
 theorem hex_size_hint_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -634,5 +578,120 @@ theorem hex_size_hint_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   rw [hpl.sym_hex_size_hint]
   exact AbiCallOk.mono_ctx (Entails.trans hctx (by unfold CoinsCodeCtx; sep_cancel))
     (hex_size_hint_atom_ok onExit pl sretPtr iterPtr curPtr tablePtr dqSlice dqTab table rem cached)
+
+/-! ## 5. Shared Tape-Advance & Stride-4 Draw Helpers -/
+
+@[expose] def coinsDw (tape : List (BitVec 8)) (bOff j : Nat) : BitVec 32 :=
+  (coinsDrawU32 (tape.drop (bOff + 4 * j))).1
+
+@[expose] def coinsTb (tape : List (BitVec 8)) (bOff j : Nat) : BitVec 8 :=
+  tape.getD (bOff + 4 * j) 0#8
+
+theorem drawWord_truncate8 (tape : List (BitVec 8)) (off : Nat) :
+    (coinsDrawU32 (tape.drop off)).1.truncate 8 = tape.getD off 0#8 := by
+  unfold coinsDrawU32 coinsDraw word32OfBytesLE; dsimp only
+  have hget0 : ((tape.drop off).take (min (tape.drop off).length 4) ++
+      List.replicate (4 - min (tape.drop off).length 4) 0#8).getD 0 0#8 =
+      tape.getD off 0#8 := by
+    cases hts : tape.drop off with
+    | nil =>
+      have hle : tape.length ≤ off := List.drop_eq_nil_iff.mp hts
+      simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none hle]
+    | cons b rest =>
+      have hmin : min (b :: rest).length 4 = min rest.length 3 + 1 := by simp; omega
+      have hget : tape.getD off 0#8 = b := by
+        have h1 : (tape.drop off).getD 0 0#8 = tape.getD off 0#8 := by simp [List.getD_eq_getElem?_getD]
+        rw [← h1, hts]; rfl
+      rw [hmin, hget]; rfl
+  rw [hget0]
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.truncate, BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
+  rw [BitVec.getLsbD_eq_getElem (by omega), BitVec.getElem_append]
+  simp [hi]
+
+theorem coinsDw_truncate8 (tape : List (BitVec 8)) (bOff j : Nat) :
+    (coinsDw tape bOff j).truncate 8 = tape.getD (bOff + 4 * j) 0#8 :=
+  drawWord_truncate8 tape (bOff + 4 * j)
+
+theorem tape_take_min_append (tape : List (BitVec 8)) (m step : Nat) :
+    tape.take (Nat.min m tape.length) ++
+      (tape.drop m).take (Nat.min (tape.drop m).length step) =
+      tape.take (Nat.min (m + step) tape.length) := by
+  have h1 : tape.take (Nat.min m tape.length) = tape.take m := by rw [List.take_eq_take_iff]; simp
+  have h2 : (tape.drop m).take (Nat.min (tape.drop m).length step) = (tape.drop m).take step := by
+    rw [List.take_eq_take_iff]; simp [Nat.min_comm]
+  have h3 : tape.take (Nat.min (m + step) tape.length) = tape.take (m + step) := by
+    rw [List.take_eq_take_iff]; simp
+  rw [h1, h2, h3]
+  have hsplit : tape.take (m + step) = (tape.take (m + step)).take m ++ (tape.take (m + step)).drop m :=
+    (List.take_append_drop m (tape.take (m + step))).symm
+  rw [hsplit, List.take_take, Nat.min_eq_left (by omega), List.drop_take,
+    show m + step - m = step by omega]
+
+theorem coins_advance_merge (pl : LinkPlacement) (nextPtr : BitVec 64) (dqTape : Dfrac)
+    (tape : List (BitVec 8)) (m step : Nat) (hstep : m + step ≤ 2 ^ 64) :
+    (ptsTo nextPtr dqTape (tape.take (Nat.min m tape.length)) ∗
+     ptsTo (nextPtr + BitVec.ofNat 64 (Nat.min m tape.length)) dqTape
+       ((tape.drop m).take (Nat.min (tape.drop m).length step)) ∗
+     CoinsState pl dqTape
+       ((nextPtr + BitVec.ofNat 64 (Nat.min m tape.length)) +
+         BitVec.ofNat 64 (Nat.min (tape.drop m).length step))
+       ((tape.drop m).drop (Nat.min (tape.drop m).length step))) =
+    (ptsTo nextPtr dqTape (tape.take (Nat.min (m + step) tape.length)) ∗
+     CoinsState pl dqTape
+       (nextPtr + BitVec.ofNat 64 (Nat.min (m + step) tape.length))
+       (tape.drop (m + step))) := by
+  have hlen1 : (tape.take (Nat.min m tape.length)).length = Nat.min m tape.length := by
+    rw [List.length_take, Nat.min_eq_left (Nat.min_le_right _ _)]
+  have hlen2 : ((tape.drop m).take (Nat.min (tape.drop m).length step)).length =
+      Nat.min (tape.drop m).length step := by
+    rw [List.length_take, Nat.min_eq_left (Nat.min_le_left _ _)]
+  have hsum : Nat.min m tape.length + Nat.min (tape.drop m).length step =
+      Nat.min (m + step) tape.length := by
+    rw [List.length_drop]; simp only [Nat.min_def]; split <;> split <;> split <;> omega
+  have hdrop : (tape.drop m).drop (Nat.min (tape.drop m).length step) = tape.drop (m + step) := by
+    rw [List.drop_drop]; simp only [Nat.min_def]
+    split
+    · rw [List.drop_eq_nil_of_le (by simp; omega), List.drop_eq_nil_of_le (by simp at *; omega)]
+    · rfl
+  have hptr : (nextPtr + BitVec.ofNat 64 (Nat.min m tape.length)) +
+      BitVec.ofNat 64 (Nat.min (tape.drop m).length step) =
+      nextPtr + BitVec.ofNat 64 (Nat.min (m + step) tape.length) := by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, hsum]
+  have hpts : (ptsTo nextPtr dqTape (tape.take (Nat.min m tape.length)) ∗
+      ptsTo (nextPtr + BitVec.ofNat 64 (Nat.min m tape.length)) dqTape
+        ((tape.drop m).take (Nat.min (tape.drop m).length step))) =
+      ptsTo nextPtr dqTape (tape.take (Nat.min (m + step) tape.length)) := by
+    have hsum_le : (tape.take (Nat.min m tape.length)).length +
+        ((tape.drop m).take (Nat.min (tape.drop m).length step)).length ≤ 2 ^ 64 := by
+      rw [hlen1, hlen2, hsum]; exact Nat.le_trans (Nat.min_le_left _ _) hstep
+    have h := AtomSep.ptsTo_append (addr := nextPtr) (dq := dqTape)
+      (bs1 := tape.take (Nat.min m tape.length))
+      (bs2 := (tape.drop m).take (Nat.min (tape.drop m).length step)) hsum_le
+    rw [hlen1, tape_take_min_append] at h; exact h.symm
+  rw [← AtomSep.sepConj_assoc, hpts, hptr, hdrop]
+
+theorem reaches_coins_merge {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {P R : SepProp} {post : BitVec 64 → SepProp}
+    (pl : LinkPlacement) (nextPtr : BitVec 64) (dqTape : Dfrac)
+    (tape : List (BitVec 8)) (m step m' : Nat) (hm' : m + step = m') (hstep : m' ≤ 2 ^ 64)
+    (hperm : P ⊢
+      (ptsTo nextPtr dqTape (tape.take (Nat.min m tape.length)) ∗
+       ptsTo (nextPtr + BitVec.ofNat 64 (Nat.min m tape.length)) dqTape
+         ((tape.drop m).take (Nat.min (tape.drop m).length step)) ∗
+       CoinsState pl dqTape
+         (nextPtr + BitVec.ofNat 64 (Nat.min m tape.length + Nat.min (tape.drop m).length step))
+         ((tape.drop m).drop (Nat.min (tape.drop m).length step))) ∗ R)
+    (hk : Reaches onExit pc
+      (ptsTo nextPtr dqTape (tape.take (Nat.min m' tape.length)) ∗
+       CoinsState pl dqTape
+         (nextPtr + BitVec.ofNat 64 (Nat.min m' tape.length))
+         (tape.drop m') ∗ R) post) :
+    Reaches onExit pc P post := by
+  subst hm'
+  refine Reaches.mono_pre hperm ?_
+  rw [BitVec.ofNat_add, ← BitVec.add_assoc, coins_advance_merge pl nextPtr dqTape tape m step hstep,
+    AtomSep.sepConj_assoc]
+  exact hk
 
 end LibsignalBinary.Proofs.Cli.Coins

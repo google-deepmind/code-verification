@@ -89,6 +89,7 @@ abbrev ProvFnType :=
   let dhRatchet := P.x25519 ephASk bundle.spkB
   let ((rk1, ck1_0), rootRoCache') ← liftM (evalRootKdfOrRo true P st.rootRoCache drKey.rootKey
     dhRatchet)
+  set { st with roCache := roCache', rootRoCache := rootRoCache' }
   let mkSeed := P.chainKdfSeed ck1_0
   let ck1_1 := P.chainKdfNext ck1_0
   let some (_pqrStA, spqrSalt?, pqRatchetMsg) := P.spqrInitSend drKey.pqrKey spqrCoins
@@ -371,6 +372,7 @@ theorem simulateQ_evalRootKdfOrRoPrim (useRo : Bool) (P : Primitives)
   let dhRatchet := P.x25519 ephASk bundle.spkB
   let ((rk1, ck1_0), rootRoCache') ←
     liftM (evalRootKdfOrRo true P st.rootRoCache drKey.rootKey dhRatchet)
+  set { st with roCache := roCache', rootRoCache := rootRoCache' }
   let mkSeed := P.chainKdfSeed ck1_0
   let ck1_1 := P.chainKdfNext ck1_0
   let some (_pqrStA, spqrSalt?, pqRatchetMsg) := P.spqrInitSend drKey.pqrKey spqrCoins
@@ -464,6 +466,7 @@ theorem simulateQ_evalRootKdfOrRoPrim (useRo : Bool) (P : Primitives)
     let dhRatchet := P.x25519 bEntry.spkSk msg.ephAPk
     let ((rk1, ck1_0), rootRoCache') ←
       liftM (evalRootKdfOrRo true P st.rootRoCache drKey.rootKey dhRatchet)
+    set { st with roCache := roCache', rootRoCache := rootRoCache' }
     let mkSeed := P.chainKdfSeed ck1_0
     let ck1_1 := P.chainKdfNext ck1_0
     let some (_pqrStB, spqrSalt?) := P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg
@@ -518,6 +521,7 @@ theorem simulateQ_evalRootKdfOrRoPrim (useRo : Bool) (P : Primitives)
     let dhRatchet := P.x25519 bEntry.spkSk msg.ephAPk
     let ((rk1, ck1_0), rootRoCache') ←
       liftM (evalRootKdfOrRo true P st.rootRoCache drKey.rootKey dhRatchet)
+    set { st with roCache := roCache', rootRoCache := rootRoCache' }
     let mkSeed := P.chainKdfSeed ck1_0
     let ck1_1 := P.chainKdfNext ck1_0
     let some (_pqrStB, spqrSalt?) := P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg
@@ -631,21 +635,22 @@ theorem pqxdhAuthSimImpl_commutes_projAuthSim (S : Setup) (P : Primitives)
               dsimp only
               apply CommutesRel.liftM_bind; rintro ⟨drKey, roCache'⟩
               apply CommutesRel.liftM_bind; rintro ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+              apply CommutesRel.set_bind; · rfl
               cases P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
-              | none => exact CommutesRel.pure _ st _
+              | none => exact CommutesRel.pure _ _ _
               | some spqr =>
                 rcases spqr with ⟨_, spqrSalt?⟩; dsimp only
                 cases P.aeadDec (P.deriveMsgKeys (P.chainKdfSeed ck1_0) spqrSalt?)
                   (firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt with
-                | none => exact CommutesRel.pure _ st _
+                | none => exact CommutesRel.pure _ _ _
                 | some pt =>
                   dsimp only
                   cases findHonestPrincipal P st.principals msg.hdr.ikAPk with
-                  | none => exact CommutesRel.set_bind _ st _ _ rfl (CommutesRel.pure _ _ _)
+                  | none => exact CommutesRel.set_bind _ _ _ _ rfl (CommutesRel.pure _ _ _)
                   | some sp =>
                     rcases sp with ⟨_, senderEntry⟩; dsimp only
                     cases !senderEntry.corrupted <;>
-                      exact CommutesRel.set_bind _ st _ _ rfl (CommutesRel.pure _ _ _)
+                      exact CommutesRel.set_bind _ _ _ _ rfl (CommutesRel.pure _ _ _)
           · have hctb : (msg.hdr.kemCt.length != kyberCtLen) = true := by simp [hct]
             rw [hP.kemDecaps_len_reject _ _ hct]
             simp only [hctb, ↓reduceIte]
@@ -676,21 +681,22 @@ theorem pqxdhAuthSimImpl_commutes_projAuthSim (S : Setup) (P : Primitives)
             dsimp only
             apply CommutesRel.liftM_bind; rintro ⟨drKey, roCache'⟩
             apply CommutesRel.liftM_bind; rintro ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+            apply CommutesRel.set_bind; · rfl
             cases P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
-            | none => exact CommutesRel.pure _ st _
+            | none => exact CommutesRel.pure _ _ _
             | some spqr =>
               rcases spqr with ⟨_, spqrSalt?⟩; dsimp only
               cases P.aeadDec (P.deriveMsgKeys (P.chainKdfSeed ck1_0) spqrSalt?)
                 (firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt with
-              | none => exact CommutesRel.pure _ st _
+              | none => exact CommutesRel.pure _ _ _
               | some pt =>
                 dsimp only
                 cases findHonestPrincipal P st.principals msg.hdr.ikAPk with
-                | none => exact CommutesRel.set_bind _ st _ _ rfl (CommutesRel.pure _ _ _)
+                | none => exact CommutesRel.set_bind _ _ _ _ rfl (CommutesRel.pure _ _ _)
                 | some sp =>
                   rcases sp with ⟨_, senderEntry⟩; dsimp only
                   cases !senderEntry.corrupted <;>
-                    exact CommutesRel.set_bind _ st _ _ rfl (CommutesRel.pure _ _ _)
+                    exact CommutesRel.set_bind _ _ _ _ rfl (CommutesRel.pure _ _ _)
         · have hctb : (msg.hdr.kemCt.length != kyberCtLen) = true := by simp [hct]
           rw [hP.kemDecaps_len_reject _ _ hct]
           simp only [hctb, ↓reduceIte]
@@ -826,6 +832,7 @@ theorem simulateQ_runAuthSendSimPrim (S : Setup) (P : Primitives)
                     simulateQ_primQ_x25519, pure_bind,
                     simulateQ_evalRootKdfOrRoPrim]
                 congr 1; ext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+                simp only [StateT.run_set, pure_bind, simulateQ_pure]
                 rw [simulateQ_primQ_chainKdfSeed, pure_bind,
                     simulateQ_primQ_chainKdfNext, pure_bind,
                     simulateQ_primQ_spqrInitSend, pure_bind]
@@ -955,6 +962,7 @@ theorem simulateQ_pqxdhAuthSimImplPrim (S : Setup) (P : Primitives)
             rw [simulateQ_primQ_x25519, pure_bind,
                 simulateQ_evalRootKdfOrRoPrim]
             congr 1; ext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+            simp only [StateT.run_set, pure_bind, simulateQ_pure]
             rw [simulateQ_primQ_chainKdfSeed, pure_bind,
                 simulateQ_primQ_chainKdfNext, pure_bind,
                 simulateQ_primQ_spqrInitRecv, pure_bind]
@@ -1029,6 +1037,7 @@ theorem simulateQ_pqxdhAuthSimImplPrim (S : Setup) (P : Primitives)
           rw [simulateQ_primQ_x25519, pure_bind,
               simulateQ_evalRootKdfOrRoPrim]
           congr 1; ext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+          simp only [StateT.run_set, pure_bind, simulateQ_pure]
           rw [simulateQ_primQ_chainKdfSeed, pure_bind,
               simulateQ_primQ_chainKdfNext, pure_bind,
               simulateQ_primQ_spqrInitRecv, pure_bind]

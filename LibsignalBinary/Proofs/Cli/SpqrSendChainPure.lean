@@ -32,7 +32,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.SpqrSendChainPure
 
 open Arm64.Process (ProcessOutcome)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (

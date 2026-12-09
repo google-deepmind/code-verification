@@ -25,7 +25,7 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon.Testing.StructPackFixtures
+namespace AtomSep.Testing.StructPackFixtures
 
 open Arm64
 
@@ -76,6 +76,6 @@ def packWidgetPostHoc (id : BitVec 32) (val : BitVec 64) (mode : BitVec 8) :
 
 #abi_struct_pack packWidgetPostHoc
 
-end Carbon.Testing.StructPackFixtures
+end AtomSep.Testing.StructPackFixtures
 
 end

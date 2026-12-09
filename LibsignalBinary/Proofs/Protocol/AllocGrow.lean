@@ -15,6 +15,7 @@ public import VerifiedLibraries.RustStd
 public import VerifiedLibraries.MuslRust
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import GeneratedLean.ProtocolAtoms -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Runtime.AllocShims
@@ -25,15 +26,16 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.AllocGrow
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches regsOwn emp ptsTo ptsToU64 ptsToUninit ptsTo_nil ptsTo_append ptsToUninit_add ptsToUninit_zero ptsTo_uninit_of_full sepExists_intro sepExists_elim sepExists_sepConj_left sepExists_sepConj_right pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc emp_sepConj sepConj_emp sepConj_mono_left sepConj_mono_right bupd_mono bupd_frame_r false_elim)
-open Carbon.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded RelocSite)
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches regsOwn emp ptsTo ptsToU64 ptsToUninit ptsTo_nil ptsTo_append ptsToUninit_add ptsToUninit_zero ptsTo_uninit_of_full sepExists_intro sepExists_elim sepExists_sepConj_left sepExists_sepConj_right pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc emp_sepConj sepConj_emp sepConj_mono_left sepConj_mono_right bupd_mono bupd_frame_r false_elim)
+open AtomSep.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded RelocSite)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memcpy_uninit_sym_ok)
 open VerifiedLibraries.RustStd (rustAllocSym rustReallocSym rustDeallocSym rustNoAllocShimSym rustNoAllocShimSpec rdlAllocSpec rdlReallocGrowSpec finishGrowFreshSpec finishGrowReallocSpec doReserveFreshSpec doReserveGrowSpec finish_grow_fresh_atom_ok finish_grow_realloc_atom_ok do_reserve_fresh_atom_ok do_reserve_grow_atom_ok rawVecGrowCapGen rawVecGrowCapGen_ge_req rawVecGrowCapGen_pos)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.AllocShims (rust_no_alloc_shim_in_runtime_ctx rust_alloc_in_runtime_ctx rust_realloc_in_runtime_ctx rust_dealloc_block_in_runtime_ctx)
-open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolAllocDropCtx ProtocolRatchetPqxdhCtx)
+open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolAllocDropCtx ProtocolPqxdhCanonCtx)
+open LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (ProtocolRatchetCoreCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustBoxSliceOwn RustVecU8Own RustVecU8SliceOwn RustVecVecU8Own)
 open LibsignalBinary.Generated.Protocol (rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsaH01afIOROt_18libsignal_protocolAtom rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsaH01afIOROt_18libsignal_protocolAtom rNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainE8grow_oneBUAtom rNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorE8grow_oneBQAtom rNvMs_NtCshlmZ2E5RoO1_5alloc3vecINtB4_3VechE15append_elementsCsaH01afIOROt_18libsignal_protocolAtom rNvMs_NtCshlmZ2E5RoO1_5alloc3vecINtB4_3VechE16into_boxed_sliceCsaH01afIOROt_18libsignal_protocolAtom rNvMs1_NtCshlmZ2E5RoO1_5alloc5boxedINtB5_3BoxShE21try_clone_from_ref_inCsaH01afIOROt_18libsignal_protocolAtom rNvXsa_NtCshlmZ2E5RoO1_5alloc3vecINtB5_3VecIBw_hEENtNtCs2kXltWtc1W_4core5clone5Clone5cloneCsaH01afIOROt_18libsignal_protocolAtom)
 abbrev protoFinishGrowAtom := rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsaH01afIOROt_18libsignal_protocolAtom
@@ -50,7 +52,7 @@ abbrev vecVecU8CloneAtom := rNvXsa_NtCshlmZ2E5RoO1_5alloc3vecINtB5_3VecIBw_hEENt
 /-! ## 1. Shared Helpers & COMDAT-Twin Reduction (`finish_grow` & `do_reserve_and_handle`) -/
 private theorem max_malloc_req_lt_pow63 : MAX_MALLOC_REQ < 2 ^ 63 := by decide
 private theorem pure_eq_true {P : Prop} (h : P) : (⌜P⌝ : SepProp) = ⌜True⌝ :=
-  congrArg Carbon.pure (propext ⟨fun _ => trivial, fun _ => h⟩)
+  congrArg AtomSep.pure (propext ⟨fun _ => trivial, fun _ => h⟩)
 private theorem reaches_contradict_false {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {R : SepProp} {post : BitVec 64 → SepProp} (hf : R ⊢ ⌜False⌝) : Reaches onExit pc R post :=
   Reaches.mono_pre (Entails.trans hf (false_elim (⌜False⌝ ∗ emp))) (Reaches.pure_left False.elim)
 private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {A B C rest : SepProp} {P : Prop} {post : BitVec 64 → SepProp} (hk : P → Reaches onExit pc (A ∗ B ∗ C ∗ rest) post) : Reaches onExit pc (A ∗ B ∗ C ∗ ⌜P⌝ ∗ rest) post := by have h : (A ∗ B ∗ C ∗ ⌜P⌝ ∗ rest) = (⌜P⌝ ∗ (A ∗ B ∗ C ∗ rest)) := (by sep_perm); rw [h]; exact Reaches.pure_left hk
@@ -107,64 +109,64 @@ private def twinRelocOk (o1 o2 : Option RelocSite) : Bool :=
   | _, _ => false
 private def twinWordsOk (a1 a2 : CodeAtom) : Nat → Nat → Bool
   | 0, _ => true
-  | 1, off => twinRelocOk (Carbon.ObjLink.relocSiteAt a1.relocs off) (Carbon.ObjLink.relocSiteAt a2.relocs off)
+  | 1, off => twinRelocOk (AtomSep.ObjLink.relocSiteAt a1.relocs off) (AtomSep.ObjLink.relocSiteAt a2.relocs off)
   | k + 2, off =>
-    match Carbon.ObjLink.relaxableAdrpAddAt a1 off, Carbon.ObjLink.relaxableAdrpAddAt a2 off with
+    match AtomSep.ObjLink.relaxableAdrpAddAt a1 off, AtomSep.ObjLink.relaxableAdrpAddAt a2 off with
     | none, none =>
-      match Carbon.ObjLink.relaxableGotPairAt a1 off, Carbon.ObjLink.relaxableGotPairAt a2 off with
+      match AtomSep.ObjLink.relaxableGotPairAt a1 off, AtomSep.ObjLink.relaxableGotPairAt a2 off with
       | none, none =>
-        match Carbon.ObjLink.relaxableTlsIePairAt a1 off, Carbon.ObjLink.relaxableTlsIePairAt a2 off with
+        match AtomSep.ObjLink.relaxableTlsIePairAt a1 off, AtomSep.ObjLink.relaxableTlsIePairAt a2 off with
         | none, none =>
-          twinRelocOk (Carbon.ObjLink.relocSiteAt a1.relocs off) (Carbon.ObjLink.relocSiteAt a2.relocs off) &&
+          twinRelocOk (AtomSep.ObjLink.relocSiteAt a1.relocs off) (AtomSep.ObjLink.relocSiteAt a2.relocs off) &&
           twinWordsOk a1 a2 (k + 1) (off + 4)
         | _, _ => false
       | _, _ => false
     | _, _ => false
 termination_by structural n => n
-private theorem twinWord_realizes_eq {id1 : Carbon.ObjLink.AtomId} (id2 : Carbon.ObjLink.AtomId) {pl : LinkPlacement} {pc : BitVec 64} {off : Nat} {w0 wElf : BitVec 32} {o1 o2 : Option RelocSite} (hven : pl.veneerAt id1 off = none) : twinRelocOk o1 o2 = true →
-    (match o1 with | none => wElf == w0 | some r => Carbon.ObjLink.singleRelocRealizesWord id1 pl pc off w0 wElf r) = (match o2 with | none => wElf == w0 | some r => Carbon.ObjLink.singleRelocRealizesWord id2 (twinPl pl) pc off w0 wElf r) := by
+private theorem twinWord_realizes_eq {id1 : AtomSep.ObjLink.AtomId} (id2 : AtomSep.ObjLink.AtomId) {pl : LinkPlacement} {pc : BitVec 64} {off : Nat} {w0 wElf : BitVec 32} {o1 o2 : Option RelocSite} (hven : pl.veneerAt id1 off = none) : twinRelocOk o1 o2 = true →
+    (match o1 with | none => wElf == w0 | some r => AtomSep.ObjLink.singleRelocRealizesWord id1 pl pc off w0 wElf r) = (match o2 with | none => wElf == w0 | some r => AtomSep.ObjLink.singleRelocRealizesWord id2 (twinPl pl) pc off w0 wElf r) := by
   intro hok; cases o1 <;> cases o2 <;> simp only [twinRelocOk] at hok ⊢
   · contradiction
   · contradiction
   · rename_i r1 r2; simp only [Bool.and_eq_true, beq_iff_eq] at hok
     rcases hok with ⟨⟨⟨⟨hk1, hk2⟩, ha1⟩, ha2⟩, htgt⟩
-    unfold Carbon.ObjLink.singleRelocRealizesWord; rw [hk1, hk2, ha1, ha2, hven]; dsimp only [twinPl]
+    unfold AtomSep.ObjLink.singleRelocRealizesWord; rw [hk1, hk2, ha1, ha2, hven]; dsimp only [twinPl]
     rcases rt1 : r1.target with ⟨idA, offA⟩ | ⟨s1, w1⟩ <;> rcases rt2 : r2.target with ⟨idB, offB⟩ | ⟨s2, w2⟩ <;> rw [rt1, rt2] at htgt
     · cases offA <;> cases offB <;> simp only [Bool.and_eq_true, beq_iff_eq] at htgt <;> try contradiction
       rcases htgt with ⟨rfl, rfl⟩
-      simp [Carbon.ObjLink.LinkPlacement.isUndefWeakTarget, Carbon.ObjLink.LinkPlacement.resolveTarget, Carbon.ObjLink.LinkPlacement.targetBase]
+      simp [AtomSep.ObjLink.LinkPlacement.isUndefWeakTarget, AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase]
     · cases offA <;> cases w2 <;> simp only [Bool.and_eq_true, beq_iff_eq] at htgt <;> try contradiction
       rcases htgt with ⟨rfl, rfl⟩
-      simp [Carbon.ObjLink.LinkPlacement.isUndefWeakTarget, Carbon.ObjLink.LinkPlacement.resolveTarget, Carbon.ObjLink.LinkPlacement.targetBase]
+      simp [AtomSep.ObjLink.LinkPlacement.isUndefWeakTarget, AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase]
     · simp at htgt
     · cases w1 <;> cases w2 <;> simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at htgt <;> try contradiction
       rcases htgt with ⟨rfl, hne⟩
-      simp [Carbon.ObjLink.LinkPlacement.isUndefWeakTarget, Carbon.ObjLink.LinkPlacement.resolveTarget, Carbon.ObjLink.LinkPlacement.targetBase, beq_eq_false_iff_ne.mpr hne]
-private theorem twinWords_realizes_eq (a1 a2 : CodeAtom) (pl : LinkPlacement) (hno_ven : ∀ off, pl.veneerAt a1.id off = none) (base : BitVec 64) : ∀ (n off : Nat) (r1 r2 : List (BitVec 8)), twinWordsOk a1 a2 n off = true → Carbon.ObjLink.codeAtomRealizesWords a1 pl base n off r1 r2 =
-    Carbon.ObjLink.codeAtomRealizesWords a2 (twinPl pl) base n off r1 r2
+      simp [AtomSep.ObjLink.LinkPlacement.isUndefWeakTarget, AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase, beq_eq_false_iff_ne.mpr hne]
+private theorem twinWords_realizes_eq (a1 a2 : CodeAtom) (pl : LinkPlacement) (hno_ven : ∀ off, pl.veneerAt a1.id off = none) (base : BitVec 64) : ∀ (n off : Nat) (r1 r2 : List (BitVec 8)), twinWordsOk a1 a2 n off = true → AtomSep.ObjLink.codeAtomRealizesWords a1 pl base n off r1 r2 =
+    AtomSep.ObjLink.codeAtomRealizesWords a2 (twinPl pl) base n off r1 r2
   | 0, _, _, _, _ => rfl
   | 1, off, _, _, hok => by
-    simp only [twinWordsOk] at hok; simp only [Carbon.ObjLink.codeAtomRealizesWords]
+    simp only [twinWordsOk] at hok; simp only [AtomSep.ObjLink.codeAtomRealizesWords]
     exact twinWord_realizes_eq a2.id (hno_ven off) hok
   | k + 2, off, r1, r2, hok => by
-    simp only [twinWordsOk] at hok; simp only [Carbon.ObjLink.codeAtomRealizesWords]
-    cases had1 : Carbon.ObjLink.relaxableAdrpAddAt a1 off <;> cases had2 : Carbon.ObjLink.relaxableAdrpAddAt a2 off <;>
+    simp only [twinWordsOk] at hok; simp only [AtomSep.ObjLink.codeAtomRealizesWords]
+    cases had1 : AtomSep.ObjLink.relaxableAdrpAddAt a1 off <;> cases had2 : AtomSep.ObjLink.relaxableAdrpAddAt a2 off <;>
       simp only [had1, had2] at hok ⊢ <;> try contradiction
-    cases hg1 : Carbon.ObjLink.relaxableGotPairAt a1 off <;> cases hg2 : Carbon.ObjLink.relaxableGotPairAt a2 off <;>
+    cases hg1 : AtomSep.ObjLink.relaxableGotPairAt a1 off <;> cases hg2 : AtomSep.ObjLink.relaxableGotPairAt a2 off <;>
       simp only [hg1, hg2] at hok ⊢ <;> try contradiction
-    cases ht1 : Carbon.ObjLink.relaxableTlsIePairAt a1 off <;> cases ht2 : Carbon.ObjLink.relaxableTlsIePairAt a2 off <;>
+    cases ht1 : AtomSep.ObjLink.relaxableTlsIePairAt a1 off <;> cases ht2 : AtomSep.ObjLink.relaxableTlsIePairAt a2 off <;>
       simp only [ht1, ht2, Bool.and_eq_true] at hok ⊢ <;> try contradiction
     exact congr (congrArg (· && ·) (twinWord_realizes_eq a2.id (hno_ven off) hok.1)) (twinWords_realizes_eq a1 a2 pl hno_ven base (k + 1) (off + 4) (List.drop 4 r1) (List.drop 4 r2) hok.2)
 private theorem codeAtomLoaded_twin (a1 a2 : CodeAtom) {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) (haddr : pl.atomAddr a1.id = (twinPl pl).atomAddr a2.id) (hbytes : a1.bytes = a2.bytes) (halign : a1.align = a2.align) (hrel2 : a2.relocs.all (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ a2.bytes.length)) = true)
     (hwords : twinWordsOk a1 a2 (a1.bytes.length / 4) 0 = true) : CodeAtomLoaded a1 pl ⊢ CodeAtomLoaded a2 (twinPl pl) := by
   unfold CodeAtomLoaded; apply sepExists_elim; intro slice; apply pure_sepConj_elim_left; intro hreal1
-  have hreal2 : Carbon.ObjLink.codeAtomRealizesSlice a2 (twinPl pl) slice = true := by
-    unfold Carbon.ObjLink.codeAtomRealizesSlice at hreal1 ⊢; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hreal1 ⊢
+  have hreal2 : AtomSep.ObjLink.codeAtomRealizesSlice a2 (twinPl pl) slice = true := by
+    unfold AtomSep.ObjLink.codeAtomRealizesSlice at hreal1 ⊢; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hreal1 ⊢
     rcases hreal1 with ⟨⟨⟨⟨⟨hm4, hsl⟩, hal⟩, hbnd⟩, _⟩, hw1⟩
     have hw2 := hw1; rw [twinWords_realizes_eq a1 a2 pl (hpl.no_veneers a1.id) (pl.atomAddr a1.id) (a1.bytes.length / 4) 0 a1.bytes slice hwords, haddr, hbytes] at hw2; rw [hbytes] at hm4 hsl; rw [haddr, halign] at hal; rw [haddr, hbytes] at hbnd
     exact ⟨⟨⟨⟨⟨hm4, hsl⟩, hal⟩, hbnd⟩, hrel2⟩, hw2⟩
   rw [haddr]
-  exact Entails.trans (pure_sepConj_intro_left hreal2 Entails.rfl) (sepExists_intro (fun s => ⌜Carbon.ObjLink.codeAtomRealizesSlice a2 (twinPl pl) s = true⌝ ∗ Carbon.codeAt ((twinPl pl).atomAddr a2.id) s) slice)
+  exact Entails.trans (pure_sepConj_intro_left hreal2 Entails.rfl) (sepExists_intro (fun s => ⌜AtomSep.ObjLink.codeAtomRealizesSlice a2 (twinPl pl) s = true⌝ ∗ AtomSep.codeAt ((twinPl pl).atomAddr a2.id) s) slice)
 set_option maxRecDepth 4096 in
 private theorem fg_twin_loaded {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) : CodeAtomLoaded protoFinishGrowAtom pl ⊢ CodeAtomLoaded stdFinishGrowAtom (twinPl pl) :=
   codeAtomLoaded_twin protoFinishGrowAtom stdFinishGrowAtom hpl (twinPl_addr_fg pl).symm (by decide) (by decide) (by decide) (by decide)
@@ -172,16 +174,6 @@ set_option maxRecDepth 4096 in
 private theorem dr_twin_loaded {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) : CodeAtomLoaded protoDoReserveAtom pl ⊢ CodeAtomLoaded stdDoReserveAtom (twinPl pl) :=
   codeAtomLoaded_twin protoDoReserveAtom stdDoReserveAtom hpl (twinPl_addr_dr pl).symm (by decide) (by decide) (by decide) (by decide)
 /-! ## 2. `RawVecInner::finish_grow` & `do_reserve_and_handle` -/
-theorem protoFinishGrowFreshSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (outPtr : BitVec 64) (pa sa sn : Nat) : (finishGrowFreshSpec heap block outPtr pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem protoFinishGrowFreshSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (outPtr : BitVec 64) (pa sa sn : Nat) : (finishGrowFreshSpec heap block outPtr pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem protoFinishGrowReallocSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8)) (pa sa sn : Nat) : (finishGrowReallocSpec heap block outPtr oldPtr bs pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem protoFinishGrowReallocSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8)) (pa sa sn : Nat) : (finishGrowReallocSpec heap block outPtr oldPtr bs pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem protoDoReserveFreshSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64) (ea es pa sa sn : Nat) : (doReserveFreshSpec heap block selfPtr oldPtr ea es pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem protoDoReserveFreshSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64) (ea es pa sa sn : Nat) : (doReserveFreshSpec heap block selfPtr oldPtr ea es pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem protoDoReserveGrowSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64) (ea es oc : Nat) (bs : List (BitVec 8)) (pa sa sn : Nat) : (doReserveGrowSpec heap block selfPtr oldPtr ea es oc bs pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem protoDoReserveGrowSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64) (ea es oc : Nat) (bs : List (BitVec 8)) (pa sa sn : Nat) : (doReserveGrowSpec heap block selfPtr oldPtr ea es oc bs pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 theorem proto_finish_grow_fresh_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (outPtr : BitVec 64) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr protoFinishGrowAtom.id) ctx (finishGrowFreshSpec m.Heap m.Block outPtr physAvail slotsAvail m.mallocStackNeed) := by
   rw [← twinPl_addr_fg pl]
@@ -227,8 +219,7 @@ theorem proto_do_reserve_grow_sym_ok {onExit : ProcessOutcome → Prop} {pl : Li
       ptsToU64 selfPtr .full 4#64 ∗ ptsToU64 (selfPtr + 8#64) .full newPtr ∗
       ptsToUninit newPtr newReq ∗ block newPtr newReq ∗
       heap (physAvail - mallocPhysCost newReq) (slotsAvail - mallocSlotsCost newReq)
-theorem rawVecGrowOneFreshSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64) (es pa sa sn : Nat) : (rawVecGrowOneFreshSpec heap block selfPtr oldPtr es pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem rawVecGrowOneFreshSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64) (es pa sa sn : Nat) : (rawVecGrowOneFreshSpec heap block selfPtr oldPtr es pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rawVecGrowOneFreshSpec
 @[expose] def rawVecGrowOneGrowSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64) (elemSize oldCap : Nat) (bs : List (BitVec 8)) (physAvail slotsAvail reallocStackNeed : Nat) : AbiSpec where
   stackNeed := 112 + reallocStackNeed
   pre := fun rb =>
@@ -247,8 +238,7 @@ theorem rawVecGrowOneFreshSpec_frameX30 (heap : Nat → Nat → SepProp) (block 
       ptsTo newPtr .full bs ∗ ptsToUninit (newPtr + BitVec.ofNat 64 bs.length) (newReq - bs.length) ∗
       block newPtr newReq ∗
       heap (physAvail - reallocPhysCost newReq + freePhysRefund oldReq) (slotsAvail - reallocSlotsCost newReq)
-theorem rawVecGrowOneGrowSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64) (es oc : Nat) (bs : List (BitVec 8)) (pa sa sn : Nat) : (rawVecGrowOneGrowSpec heap block selfPtr oldPtr es oc bs pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem rawVecGrowOneGrowSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64) (es oc : Nat) (bs : List (BitVec 8)) (pa sa sn : Nat) : (rawVecGrowOneGrowSpec heap block selfPtr oldPtr es oc bs pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rawVecGrowOneGrowSpec
 private theorem grow_one_cap_reg {elemSize oldCap : Nat} (hsz : 1 ≤ elemSize) (hmax : elemSize * rawVecGrowOneCap oldCap ≤ MAX_MALLOC_REQ) : (let dbl := if (BitfieldOp.UBFM == BitfieldOp.UBFM && decide True) = true then BitVec.ofNat 64 oldCap <<< 1 else (BitVec.ofNat 64 oldCap &&& BitVec.ofNat 64 (Nat.shiftLeft 1 63 - 1)) <<< 1
     if decide (4#64 < dbl) = true then dbl else BitVec.zeroExtend 64 (BitVec.truncate 32 4#64)) = BitVec.ofNat 64 (rawVecGrowOneCap oldCap) := by
   have hcap_le : rawVecGrowOneCap oldCap ≤ elemSize * rawVecGrowOneCap oldCap := (by simpa using Nat.mul_le_mul_right (rawVecGrowOneCap oldCap) hsz); have hlt := max_malloc_req_lt_pow63; have hdbl_lt : 2 * oldCap < 2 ^ 64 := (by have : 2 * oldCap ≤ rawVecGrowOneCap oldCap := Nat.le_max_left _ _; omega)
@@ -269,7 +259,7 @@ private theorem grow_one_realloc_facts {sz oldCap : Nat} (hsz : 8 ≤ sz) (hold1
 set_option hygiene false in
 local macro "prove_grow_one_fresh" atom:ident szBv:term : tactic => `(tactic| {
   have hcode : ctx ⊢ CodeAtomLoaded $atom pl := Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel)
-  have hven_fg := hpl.no_veneers (Carbon.ObjLink.CodeAtom.id $atom) 0x38
+  have hven_fg := hpl.no_veneers (AtomSep.ObjLink.CodeAtom.id $atom) 0x38
   apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [rawVecGrowOneFreshSpec]
   refine reaches_pure_4th fun ⟨hx0, _hself16, hreqMax, hphys, hslots⟩ => ?_
   subst hx0; sep_rw [Entails.of_eq (ptsToU64_pair_eq rb.x0 0#64 oldPtr)]
@@ -281,7 +271,7 @@ local macro "prove_grow_one_fresh" atom:ident szBv:term : tactic => `(tactic| {
 set_option hygiene false in
 local macro "prove_grow_one_grow" atom:ident sz:num szBv:term : tactic => `(tactic| {
   have hcode : ctx ⊢ CodeAtomLoaded $atom pl := Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel)
-  have hven_fg := hpl.no_veneers (Carbon.ObjLink.CodeAtom.id $atom) 0x38
+  have hven_fg := hpl.no_veneers (AtomSep.ObjLink.CodeAtom.id $atom) 0x38
   apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [rawVecGrowOneGrowSpec]
   refine reaches_pure_4th fun ⟨hx0, _hself16, hold1, holdNe, hbsOld, hreqMax, hphys, hslots⟩ => ?_
   subst hx0; obtain ⟨ho, hc, holdBvNe, hleReq, h8Req⟩ := grow_one_realloc_facts (by decide : 8 ≤ $sz) hold1 hreqMax
@@ -362,16 +352,13 @@ theorem rustVecU8CapOwn_to_own {block : BitVec 64 → Nat → SepProp} {hdrPtr :
     ptsTo otherPtr dq other ∗
     heap (vecAppendPhysAfter cap bs.length other.length physAvail)
       (vecAppendSlotsAfter cap bs.length other.length slotsAvail)
-theorem vecAppendElementsSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr otherPtr : BitVec 64) (dq : Dfrac) (cap : Nat) (bs other : List (BitVec 8)) (pa sa sn : Nat) :
-    (vecAppendElementsSpec heap block selfPtr otherPtr dq cap bs other pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem vecAppendElementsSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr otherPtr : BitVec 64) (dq : Dfrac) (cap : Nat) (bs other : List (BitVec 8)) (pa sa sn : Nat) :
-    (vecAppendElementsSpec heap block selfPtr otherPtr dq cap bs other pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames vecAppendElementsSpec
 private theorem pack_rustVecU8CapOwn {block : BitVec 64 → Nat → SepProp} {ptr bufPtr : BitVec 64} {cap : Nat} {bs : List (BitVec 8)} (hp : ptr.toNat + 24 ≤ 2 ^ 64 ∧ bs.length ≤ cap ∧ cap < 2 ^ 63 ∧ bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64) : (ptsToU64 ptr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (ptr + 8#64) .full bufPtr ∗
     ptsToU64 (ptr + 16#64) .full (BitVec.ofNat 64 bs.length) ∗ (if cap = 0 then emp else ptsTo bufPtr .full bs ∗ ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap)) ⊢ RustVecU8CapOwn block ptr .full cap bs := by dsimp only [RustVecU8CapOwn]; refine Entails.trans ?_ (sepExists_intro _ bufPtr); rw [pure_eq_true hp]; simp only [↓reduceIte]; sep_frame
 theorem vec_append_elements_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr otherPtr : BitVec 64) (dq : Dfrac) (cap : Nat) (bs other : List (BitVec 8)) (physAvail slotsAvail : Nat)
-    (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr vecAppendElementsAtom.id) ctx (vecAppendElementsSpec m.Heap m.Block selfPtr otherPtr dq cap bs other physAvail slotsAvail
+    (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hcanon : ctx ⊢ ProtocolPqxdhCanonCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr vecAppendElementsAtom.id) ctx (vecAppendElementsSpec m.Heap m.Block selfPtr otherPtr dq cap bs other physAvail slotsAvail
     (112 + Nat.max m.mallocStackNeed (Nat.max 64 m.reallocStackNeed))) := by
-  have hcode : ctx ⊢ CodeAtomLoaded vecAppendElementsAtom pl := Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel); have hven_memcpy := hpl.no_veneers vecAppendElementsAtom.id 0x3c; have hven_dr := hpl.no_veneers vecAppendElementsAtom.id 0x70
+  have hcode : ctx ⊢ CodeAtomLoaded vecAppendElementsAtom pl := Entails.trans hcanon (by unfold ProtocolPqxdhCanonCtx; sep_cancel); have hven_memcpy := hpl.no_veneers vecAppendElementsAtom.id 0x3c; have hven_dr := hpl.no_veneers vecAppendElementsAtom.id 0x70
   have hmemcpy : AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq other) := AbiCallOk.mono_ctx (Entails.trans hrt (by unfold RuntimeLoadedCtx; sep_cancel)) (memcpy_uninit_sym_ok dq other hpl.runtime.sym_memcpy); apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [vecAppendElementsSpec]
   refine reaches_pure_4th fun ⟨hx0, hx1, hx2, hother63, hotherBnd, hbud⟩ => ?_; subst hx0 hx1
   conv in RustVecU8CapOwn _ _ _ cap bs => dsimp only [RustVecU8CapOwn]
@@ -425,8 +412,8 @@ theorem vec_append_elements_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
       simp only [vecAppendCapAfter, vecAppendPhysAfter, vecAppendSlotsAfter, hfit, ↓reduceIte]; have hpack := pack_rustVecU8CapOwn (block := m.Block) (ptr := rb.x0) (bufPtr := bufPtr) (cap := cap) (bs := bs ++ other) ⟨hself24, by rw [List.length_append]; exact hfit, hcap63, hbufNe, hbufBnd⟩
       simp only [hc_ne0, ↓reduceIte, List.length_append] at hpack; have happ_pts := (ptsTo_append (addr := bufPtr) (dq := .full) (bs1 := bs) (bs2 := other) (by omega)).symm; sep_rw [Entails.of_eq happ_pts]; sep_rw [hpack]; sep_frame
 theorem vec_append_elements_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {sym : String} (m : MallocngIface onExit pl) (selfPtr otherPtr : BitVec 64) (dq : Dfrac) (cap : Nat) (bs other : List (BitVec 8))
-    (physAvail slotsAvail : Nat) (hsym : pl.symAddr sym = pl.atomAddr vecAppendElementsAtom.id) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr sym) ctx
-    (vecAppendElementsSpec m.Heap m.Block selfPtr otherPtr dq cap bs other physAvail slotsAvail (112 + Nat.max m.mallocStackNeed (Nat.max 64 m.reallocStackNeed))) := by rw [hsym]; exact vec_append_elements_atom_ok m selfPtr otherPtr dq cap bs other physAvail slotsAvail hpl hctx hrt hm
+    (physAvail slotsAvail : Nat) (hsym : pl.symAddr sym = pl.atomAddr vecAppendElementsAtom.id) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hcanon : ctx ⊢ ProtocolPqxdhCanonCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr sym) ctx
+    (vecAppendElementsSpec m.Heap m.Block selfPtr otherPtr dq cap bs other physAvail slotsAvail (112 + Nat.max m.mallocStackNeed (Nat.max 64 m.reallocStackNeed))) := by rw [hsym]; exact vec_append_elements_atom_ok m selfPtr otherPtr dq cap bs other physAvail slotsAvail hpl hctx hcanon hrt hm
 /-! ## 5. `Vec<u8>::into_boxed_slice` & `Box<[u8]>::try_clone_from_ref_in` -/
 @[expose] def BoxSliceRetOwn (block : BitVec 64 → Nat → SepProp) (retPtr retLen : BitVec 64) (bs : List (BitVec 8)) : SepProp :=
   ⌜bs.length < 2 ^ 63 ∧ retPtr ≠ 0#64 ∧ retPtr.toNat + bs.length ≤ 2 ^ 64 ∧ retLen = BitVec.ofNat 64 bs.length⌝ ∗
@@ -453,11 +440,7 @@ private theorem reaches_reclaim_vecHdr24 {onExit : ProcessOutcome → Prop} {pc 
   post := fun _ rb' =>
     ⌜rb'.x0 ≠ 0#64 ∧ rb'.x0.toNat + bs.length ≤ 2 ^ 64⌝ ∗
     ptsTo rb'.x0 .full bs ∗ block rb'.x0 bs.length ∗ heap physAvail slotsAvail
-theorem rdlReallocShrinkSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (oldPtr : BitVec 64) (bs : List (BitVec 8)) (oc pa sa sn : Nat) : (rdlReallocShrinkSpec heap block oldPtr bs oc pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem rdlReallocShrinkSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (oldPtr : BitVec 64) (bs : List (BitVec 8)) (oc pa sa sn : Nat) : (rdlReallocShrinkSpec heap block oldPtr bs oc pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 @[expose] def vecIntoBoxedSliceExactSpec (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (bs : List (BitVec 8)) : AbiSpec := { stackNeed := 32, pre := fun rb => ⌜rb.x0 = selfPtr⌝ ∗ RustVecU8CapOwn block selfPtr .full bs.length bs, post := fun _ rb' => ptsToUninit selfPtr 24 ∗ BoxSliceRetOwn block rb'.x0 rb'.x1 bs }
-theorem vecIntoBoxedSliceExactSpec_frameX16 (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (bs : List (BitVec 8)) : (vecIntoBoxedSliceExactSpec block selfPtr bs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem vecIntoBoxedSliceExactSpec_frameX30 (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (bs : List (BitVec 8)) : (vecIntoBoxedSliceExactSpec block selfPtr bs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 theorem vec_into_boxed_slice_exact_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (bs : List (BitVec 8)) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) :
     AbiCallOk onExit (pl.atomAddr vecIntoBoxedSliceAtom.id) ctx (vecIntoBoxedSliceExactSpec block selfPtr bs) := by
   have hcode : ctx ⊢ CodeAtomLoaded vecIntoBoxedSliceAtom pl := Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel); apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [vecIntoBoxedSliceExactSpec, RustVecU8CapOwn]; refine reaches_pure_4th fun hx0 => ?_; subst hx0
@@ -471,8 +454,6 @@ theorem vec_into_boxed_slice_exact_sym_ok {onExit : ProcessOutcome → Prop} {pl
   stackNeed := 32 + subStackNeed
   pre := fun rb => ⌜rb.x0 = selfPtr⌝ ∗ RustVecU8Own block selfPtr .full bs ∗ heap physAvail slotsAvail
   post := fun _ rb' => ptsToUninit selfPtr 24 ∗ BoxSliceRetOwn block rb'.x0 rb'.x1 bs ∗ heap physAvail slotsAvail
-theorem vecIntoBoxedSliceSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (bs : List (BitVec 8)) (pa sa sn : Nat) : (vecIntoBoxedSliceSpec heap block selfPtr bs pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem vecIntoBoxedSliceSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (bs : List (BitVec 8)) (pa sa sn : Nat) : (vecIntoBoxedSliceSpec heap block selfPtr bs pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 theorem vec_into_boxed_slice_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (bs : List (BitVec 8)) (physAvail slotsAvail shrinkStackNeed : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) (hshrink : ∀ (bufPtr : BitVec 64) (cap : Nat), 0 < bs.length → bs.length < cap → AbiCallOk onExit (pl.symAddr rustReallocSym) ctx (rdlReallocShrinkSpec m.Heap m.Block bufPtr bs cap physAvail slotsAvail shrinkStackNeed)) :
     AbiCallOk onExit (pl.atomAddr vecIntoBoxedSliceAtom.id) ctx (vecIntoBoxedSliceSpec m.Heap m.Block selfPtr bs physAvail slotsAvail (Nat.max m.freeStackNeed shrinkStackNeed)) := by
@@ -512,8 +493,7 @@ theorem vec_into_boxed_slice_empty_atom_ok {onExit : ProcessOutcome → Prop} {p
     BoxSliceRetOwn block rb'.x0 rb'.x1 bs ∗ ptsTo slicePtr dq bs ∗
     heap (if bs.length = 0 then physAvail else physAvail - mallocPhysCost bs.length)
       (if bs.length = 0 then slotsAvail else slotsAvail - mallocSlotsCost bs.length)
-theorem boxSliceTryCloneSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa sn : Nat) : (boxSliceTryCloneSpec heap block slicePtr dq bs pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem boxSliceTryCloneSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa sn : Nat) : (boxSliceTryCloneSpec heap block slicePtr dq bs pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames boxSliceTryCloneSpec
 theorem box_slice_try_clone_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (physAvail slotsAvail : Nat)
     (hpl : ProtocolPlacementCore pl) (hcode : ctx ⊢ CodeAtomLoaded boxSliceTryCloneAtom pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr boxSliceTryCloneAtom.id) ctx (boxSliceTryCloneSpec m.Heap m.Block slicePtr dq bs physAvail slotsAvail m.mallocStackNeed) := by
   have hven_shim := hpl.no_veneers boxSliceTryCloneAtom.id 0x1c; have hven_alloc := hpl.no_veneers boxSliceTryCloneAtom.id 0x28; have hven_mc := hpl.no_veneers boxSliceTryCloneAtom.id 0x3c; have hshim := rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) hpl.runtime hrt
@@ -531,10 +511,10 @@ theorem box_slice_try_clone_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     · sym_steps; rw [hn_tn]; apply Reaches.assert_pure (φ := rb_ret.x0 ≠ 0#64 ∧ rb_ret.x0.toNat % 16 = 0 ∧ rb_ret.x0.toNat + bs.length ≤ USER_VA_LIMIT ∧ rb_ret.x0.toNat + bs.length ≤ 2 ^ 64) (by sep_frame); rintro ⟨hnewNe, _, _, hnewBnd⟩
       have hpure_mc : bs.length = (BitVec.ofNat 64 bs.length).toNat ∧ rb_ret.x0.toNat + (BitVec.ofNat 64 bs.length).toNat ≤ 2 ^ 64 ∧ rb.x0.toNat + (BitVec.ofNat 64 bs.length).toNat ≤ 2 ^ 64 := (by rw [hn_tn]; exact ⟨rfl, hnewBnd, hslBnd⟩); sym_call hmemcpy; sym_steps; sym_stack_free; sym_ret
       dsimp only [BoxSliceRetOwn]; rw [pure_eq_true ⟨hn63, hnewNe, hnewBnd, rfl⟩]; simp only [hn_ne0, ↓reduceIte]; sep_frame
-theorem box_slice_try_clone_ratchet_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
+theorem box_slice_try_clone_ratchet_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolRatchetCoreCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr boxSliceTryCloneAtom.id) ctx (boxSliceTryCloneSpec m.Heap m.Block slicePtr dq bs physAvail slotsAvail m.mallocStackNeed) :=
   box_slice_try_clone_atom_ok m slicePtr dq bs physAvail slotsAvail hpl
-    (Entails.trans hctx (by unfold ProtocolRatchetPqxdhCtx; sep_cancel)) hrt hm
+    (Entails.trans hctx (by unfold ProtocolRatchetCoreCtx; sep_cancel)) hrt hm
 theorem box_slice_try_clone_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {sym : String} (m : MallocngIface onExit pl) (slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (physAvail slotsAvail : Nat) (hsym : pl.symAddr sym = pl.atomAddr boxSliceTryCloneAtom.id)
     (hpl : ProtocolPlacementCore pl) (hcode : ctx ⊢ CodeAtomLoaded boxSliceTryCloneAtom pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr sym) ctx (boxSliceTryCloneSpec m.Heap m.Block slicePtr dq bs physAvail slotsAvail m.mallocStackNeed) := by rw [hsym]; exact box_slice_try_clone_atom_ok m slicePtr dq bs physAvail slotsAvail hpl hcode hrt hm
 /-! ## 6. `<Vec<Vec<u8>> as Clone>::clone` (`vecVecU8CloneAtom`) -/
@@ -549,8 +529,6 @@ theorem box_slice_try_clone_sym_ok {onExit : ProcessOutcome → Prop} {pl : Link
 @[expose] def vecVecU8CloneSlotsCost (vecs : List (List (BitVec 8))) : Nat :=
   if vecs.length = 0 then 0 else mallocSlotsCost (24 * vecs.length) + vecSliceCloneSlotsCost vecs
 @[expose] def vecVecU8CloneEmptySpec (outPtr srcBufPtr : BitVec 64) : AbiSpec := { stackNeed := 96, pre := fun rb => ⌜rb.x0 = outPtr ∧ rb.x1 = srcBufPtr ∧ rb.x2 = 0#64 ∧ outPtr.toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsToUninit outPtr 24, post := fun _ _ => ptsToU64 outPtr .full 0#64 ∗ ptsToU64 (outPtr + 8#64) .full 8#64 ∗ ptsToU64 (outPtr + 16#64) .full 0#64 }
-theorem vecVecU8CloneEmptySpec_frameX16 (outPtr srcBufPtr : BitVec 64) : (vecVecU8CloneEmptySpec outPtr srcBufPtr).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem vecVecU8CloneEmptySpec_frameX30 (outPtr srcBufPtr : BitVec 64) : (vecVecU8CloneEmptySpec outPtr srcBufPtr).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 theorem vec_vec_u8_clone_empty_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (outPtr srcBufPtr : BitVec 64) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) : AbiCallOk onExit (pl.atomAddr vecVecU8CloneAtom.id) ctx (vecVecU8CloneEmptySpec outPtr srcBufPtr) := by
   have hcode : ctx ⊢ CodeAtomLoaded vecVecU8CloneAtom pl := Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel); apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [vecVecU8CloneEmptySpec]; refine reaches_pure_4th fun ⟨hx0, hx1, hx2, _hout24⟩ => ?_
   subst hx0 hx1; sym_stack_alloc 96; sym_steps; rw [hx2]; sym_branch hbr0; sym_steps; sym_stack_free; rw [← ptsToU64_pair_eq]; sym_ret
@@ -567,8 +545,6 @@ theorem vec_vec_u8_clone_empty_sym_ok {onExit : ProcessOutcome → Prop} {pl : L
   post := fun _ _ =>
     RustVecVecU8Own dstBlock outPtr .full vecs ∗ RustVecU8SliceOwn srcBlock srcBufPtr dq vecs ∗
     heap (physAvail - vecVecU8ClonePhysCost vecs) (slotsAvail - vecVecU8CloneSlotsCost vecs)
-theorem vecVecU8CloneSpec_frameX16 (heap : Nat → Nat → SepProp) (dstBlock srcBlock : BitVec 64 → Nat → SepProp) (outPtr srcBufPtr : BitVec 64) (dq : Dfrac) (vecs : List (List (BitVec 8))) (pa sa sn : Nat) : (vecVecU8CloneSpec heap dstBlock srcBlock outPtr srcBufPtr dq vecs pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem vecVecU8CloneSpec_frameX30 (heap : Nat → Nat → SepProp) (dstBlock srcBlock : BitVec 64 → Nat → SepProp) (outPtr srcBufPtr : BitVec 64) (dq : Dfrac) (vecs : List (List (BitVec 8))) (pa sa sn : Nat) : (vecVecU8CloneSpec heap dstBlock srcBlock outPtr srcBufPtr dq vecs pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 private def SimdCsEq (r0 r : MachineRegs) : Prop :=
   r.simd.v8.truncate 64 = r0.simd.v8.truncate 64 ∧ r.simd.v9.truncate 64 = r0.simd.v9.truncate 64 ∧
     r.simd.v10.truncate 64 = r0.simd.v10.truncate 64 ∧ r.simd.v11.truncate 64 = r0.simd.v11.truncate 64 ∧

@@ -14,7 +14,7 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs -- proof-setup:
 public import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopKeccakBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedDefs -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKeccak45 -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKeccak -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSampleNttBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec -- proof-setup: allow-public-import
@@ -22,8 +22,6 @@ import GeneratedLean.CryptoAtoms
 import LibsignalBinary.Proofs.Crypto.MlKem.SimdEval
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSubBase
-import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKeccak01
-import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKeccak23
 import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSampleNttRules
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKpStep
@@ -54,8 +52,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSampleNttAbsorb
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (MachineRegs SepProp Reaches StackBelow regsOwn ptsTo ptsToUninit ptsTo_append)
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (MachineRegs SepProp Reaches StackBelow regsOwn ptsTo ptsToUninit ptsTo_append)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
 )
@@ -72,15 +70,15 @@ open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedDefs (
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSubBase (
   generateKeypairAtom_len reaches_enter_named_subAtom
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKeccak01 (
+open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKeccak (
   kp0Regs kp0EntryStack kp0ExitStack step_kp0_loop
   kp1Regs kp1EntryStack kp1ExitStack step_kp1_loop
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKeccak23 (
+open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKeccak (
   kp2Regs kp2EntryStack kp2ExitStack step_kp2_loop
   kp3Regs kp3EntryStack kp3ExitStack step_kp3_loop
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKeccak45 (
+open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKeccak (
   kp4Regs kp4EntryStack kp4ExitStack step_kp4_loop
   kp5Regs kp5EntryStack kp5ExitStack step_kp5_loop
 )
@@ -276,11 +274,11 @@ private theorem step_kp_absorb_setup {onExit : ProcessOutcome → Prop} {pl : Li
       ((FromSeedLoadedCtx pl ∗ regsOwn (kpOuterRegs rbP pl sp (BitVec.ofNat 64 c)) ∗
         StackBelow sp remCap ∗ ptsToUninit (sp + 0x4410#64) 1632 ∗
         ptsToUninit (sp + 0x7190#64) 16 ∗ ptsToUninit (sp + 0x71a0#64) 8) ∗ Rest) post := by
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
   kp_pull_fast (FromSeedLoadedCtx pl)
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (ctx_genKp pl)) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (ctx_genKp pl)) ?_
   kp_pull_fast (CodeAtomLoaded generateKeypairAtom pl ∗ regsOwn _)
-  rw [Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_assoc]
   refine reaches_enter_named_subAtom (start := 0x02d0) (len := 0x0020)
     absSetupSub rfl generateKeypairAtom_len (by decide +kernel) fun pl' hlink => ?_
   rcases rbP with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
@@ -288,7 +286,7 @@ private theorem step_kp_absorb_setup {onExit : ProcessOutcome → Prop} {pl : Li
   dsimp only [kpOuterRegs]
   kp_sub_steps to 0x20
   kp_exit_sub_fast absSetupSub hlink 0x02f0
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   have hadd_all : ∀ a b : BitVec 64, Add.add a b = a + b := fun _ _ => rfl
   have hadd_4410 : (sp + 16384#64) + 1040#64 = sp + 0x4410#64 := by simp only [BitVec.add_assoc, BitVec.reduceAdd]
   simp only [hadd_all, hadd_4410,
@@ -302,7 +300,7 @@ private theorem step_kp_absorb_setup {onExit : ProcessOutcome → Prop} {pl : Li
       (bs1 := leBytes64 0#64) (bs2 := leBytes64 0#64) (by simp)).symm
   sep_rw [zeros_1632_to_rej3 sp]; sep_rw [hs_7190]
   kp_pull_fast (FromSeedLoadedCtx pl ∗ regsOwn _)
-  rw [Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_assoc]
   refine FromSeedSubBase.bind_regs fun rbM hrbM => ?_
   have hcont' := hcont rbM
   rw [show kpMidGprRegs rbM pl sp c = rbM by rw [hrbM]; rfl] at hcont'
@@ -314,7 +312,7 @@ private theorem step_kp_absorb_setup {onExit : ProcessOutcome → Prop} {pl : Li
 private theorem bupd_pair2 {P1 P2 Q1 Q2 : SepProp}
     (h1 : P1 ⊢ |==> Q1) (h2 : P2 ⊢ |==> Q2) :
     (P1 ∗ P2) ⊢ |==> (Q1 ∗ Q2) :=
-  (Carbon.sepConj_mono h1 h2).trans (Carbon.bupd_sepConj Q1 Q2)
+  (AtomSep.sepConj_mono h1 h2).trans (AtomSep.bupd_sepConj Q1 Q2)
 
 private theorem demote_2c48_bupd (sp : BitVec 64) :
     (ptsTo (sp + 0x2c48#64) .full (leBytes128 0#128) ∗
@@ -381,8 +379,8 @@ private theorem reaches_demote_2c48 {onExit : ProcessOutcome → Prop} {pc : Bit
         ptsTo (sp + 0x2cf8#64) .full (leBytes128 0#128) ∗
         ptsTo (sp + 0x2d08#64) .full (leBytes128 0#128)) ∗ R) post :=
   Reaches.bupd_left
-    ((Carbon.sepConj_mono (demote_2c48_bupd sp) (Carbon.Entails.refl R)).trans
-      (Carbon.bupd_frame_r _ R))
+    ((AtomSep.sepConj_mono (demote_2c48_bupd sp) (AtomSep.Entails.refl R)).trans
+      (AtomSep.bupd_frame_r _ R))
     hcont
 
 local macro "close_init_lane" rho:term:max hc:term:max : tactic => `(tactic|
@@ -430,7 +428,7 @@ theorem step_kp_absorb {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         ptsToUninit (sp + 0x00b0#64) 0x00d0 ∗ ptsToUninit (sp + 0x01d0#64) 0x0700 ∗
         ptsToUninit (sp + 0x2c48#64) 0x00d0 ∗ ptsToUninit (sp + 0x4410#64) 1632 ∗
         ptsToUninit (sp + 0x7190#64) 16 ∗ ptsToUninit (sp + 0x71a0#64) 8) ∗ Rest) post := by
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
   kp_pull_fast (FromSeedLoadedCtx pl ∗ regsOwn (kpOuterRegs rbP pl sp (BitVec.ofNat 64 c)) ∗
     StackBelow sp remCap ∗ ptsToUninit (sp + 0x4410#64) 1632 ∗
     ptsToUninit (sp + 0x7190#64) 16 ∗ ptsToUninit (sp + 0x71a0#64) 8)
@@ -454,17 +452,17 @@ theorem step_kp_absorb {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         uninit_split_at sp 0x2ce8 16 0x20, uninit_split_at sp 0x2cf8 16 16]
   sep_rw [hu_2c48]
   unfold kpConstLowSlots kpConstHighSlots rhoDupSlots
-  simp only [genSlots16, Nat.reduceAdd, Carbon.sepConj_emp, Carbon.sepConj_assoc]
+  simp only [genSlots16, Nat.reduceAdd, AtomSep.sepConj_emp, AtomSep.sepConj_assoc]
   kp_pull_fast (FromSeedLoadedCtx pl)
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (ctx_keccakRc pl)) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (ctx_keccakRc pl)) ?_
   kp_pull_fast (FromSeedLoadedCtx pl)
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (ctx_genKp pl)) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (ctx_genKp pl)) ?_
   rcases rbM with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
     ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩⟩
   dsimp only [kpMidGprRegs]
   -- 1. Glue 0 (`+0x02f4 .. +0x0384`) + `KP#0` (`+0x0384 .. +0x0690`)
   kp_pull_fast (CodeAtomLoaded generateKeypairAtom pl ∗ regsOwn _)
-  rw [Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_assoc]
   refine reaches_enter_named_subAtom (start := 0x02f4) (len := 0x0090)
     glue0Sub rfl generateKeypairAtom_len (by decide +kernel) fun pl0 hlink0 => ?_
   kp_focus_offs sp [0x70, 0x180, 0x190, 0x1a0, 0x1b0, 0x1c0, 0x670, 0x8a0, 0x8b0]
@@ -492,7 +490,7 @@ theorem step_kp_absorb {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   dsimp only [kp0Regs, kp0ExitStack]; keccak_open_scratches
   -- 2. Glue 1 (`+0x0690 .. +0x0750`) + `KP#1` (`+0x0750 .. +0x0a70`)
   kp_pull_fast (CodeAtomLoaded generateKeypairAtom pl ∗ regsOwn _)
-  rw [Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_assoc]
   refine reaches_enter_named_subAtom (start := 0x0690) (len := 0x00c0)
     glue1Sub rfl generateKeypairAtom_len (by decide +kernel) fun pl1 hlink1 => ?_
   kp_focus_offs sp [0x60, 0x180, 0x190, 0x1a0, 0x1b0, 0x1c0, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x4e0, 0x5f0, 0x650, 0x660, 0x680, 0x690, 0x750, 0x850, 0x890, 0x8b0]
@@ -519,7 +517,7 @@ theorem step_kp_absorb {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   dsimp only [kp1Regs, kp1ExitStack]; keccak_open_scratches
   -- 3. Glue 2 (`+0x0a70 .. +0x0b2c`) + `KP#2` (`+0x0b2c .. +0x0e58`)
   kp_pull_fast (CodeAtomLoaded generateKeypairAtom pl ∗ regsOwn _)
-  rw [Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_assoc]
   refine reaches_enter_named_subAtom (start := 0x0a70) (len := 0x00bc)
     glue2Sub rfl generateKeypairAtom_len (by decide +kernel) fun pl2 hlink2 => ?_
   kp_focus_offs sp [0x98, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x4d0, 0x4e0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x650, 0x660, 0x670, 0x680, 0x690, 0x740, 0x750, 0x780, 0x790, 0x7e0, 0x840, 0x850, 0x870, 0x890, 0x8a0, 0x2c48, 0x2c58, 0x2c68, 0x2c78, 0x2c88, 0x2c98, 0x2ca8, 0x2cb8, 0x2cc8, 0x2cd8, 0x2ce8, 0x2cf8, 0x2d08]
@@ -542,7 +540,7 @@ theorem step_kp_absorb {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   dsimp only [kp2Regs, kp2ExitStack]; keccak_open_scratches
   -- 4. Glue 3 (`+0x0e58 .. +0x0ecc`) + `KP#3` (`+0x0ecc .. +0x11f4`)
   kp_pull_fast (CodeAtomLoaded generateKeypairAtom pl ∗ regsOwn _)
-  rw [Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_assoc]
   refine reaches_enter_named_subAtom (start := 0x0e58) (len := 0x0074)
     glue3Sub rfl generateKeypairAtom_len (by decide +kernel) fun pl3 hlink3 => ?_
   kp_focus_offs sp [0x170, 0x1d0, 0x1e0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x240, 0x250, 0x260, 0x270, 0x280, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x720, 0x740, 0x760, 0x780, 0x7f0]
@@ -566,7 +564,7 @@ theorem step_kp_absorb {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   dsimp only [kp3Regs, kp3ExitStack]; keccak_open_scratches
   -- 5. Glue 4 (`+0x11f4 .. +0x12a0`) + `KP#4` (`+0x12a0 .. +0x15d0`)
   kp_pull_fast (CodeAtomLoaded generateKeypairAtom pl ∗ regsOwn _)
-  rw [Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_assoc]
   refine reaches_enter_named_subAtom (start := 0x11f4) (len := 0x00ac)
     glue4Sub rfl generateKeypairAtom_len (by decide +kernel) fun pl4 hlink4 => ?_
   kp_focus_offs sp [0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x430, 0x440, 0x450, 0x460, 0x470, 0x480, 0x490, 0x4a0, 0x4b0, 0x4c0, 0x4d0, 0x4e0, 0x580, 0x590, 0x5a0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x750, 0x790, 0x7a0, 0x7b0, 0x7c0, 0x7d0, 0x7e0, 0x820, 0x830, 0x840, 0x850, 0x870, 0x890, 0x8b0, 0x8c0]
@@ -588,7 +586,7 @@ theorem step_kp_absorb {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   dsimp only [kp4Regs, kp4ExitStack]; keccak_open_scratches
   -- 6. Glue 5 (`+0x15d0 .. +0x1664`) + `KP#5` (`+0x1664 .. +0x198c`)
   kp_pull_fast (CodeAtomLoaded generateKeypairAtom pl ∗ regsOwn _)
-  rw [Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_assoc]
   refine reaches_enter_named_subAtom (start := 0x15d0) (len := 0x0094)
     glue5Sub rfl generateKeypairAtom_len (by decide +kernel) fun pl5 hlink5 => ?_
   kp_focus_offs sp [0xb0, 0xc0, 0xd0, 0xe0, 0xf0, 0x100, 0x110, 0x120, 0x130, 0x140, 0x150, 0x160, 0x500, 0x510, 0x520, 0x530, 0x540, 0x550, 0x5a0, 0x6b0, 0x6c0, 0x6e0, 0x6f0, 0x700, 0x710, 0x770, 0x7a0, 0x860]
@@ -597,7 +595,7 @@ theorem step_kp_absorb {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   kp_exit_sub_fast glue5Sub hlink5 0x1664
   subst hR_bg5
   kp_pull_fast (FromSeedLoadedCtx pl ∗ regsOwn _)
-  rw [Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_assoc]
   refine FromSeedSubBase.bind_regs fun rb5 hrb5 => ?_
   have hrb5_mid : rb5 = kpMidGprRegs rb5 pl sp c := by rw [hrb5]; rfl
   subst hrb5
@@ -617,8 +615,8 @@ theorem step_kp_absorb {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   refine step_kp5_loop _ _ sC2 sC2 hsp16 fun rbS5 => ?_
   generalize hsC3 : keccakF1600 sC2 = sC3
   dsimp only [kp5ExitStack]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   kp_pull_fast
     (ptsTo (sp + 0x2c48#64) .full (leBytes128 0#128) ∗
      ptsTo (sp + 0x2c58#64) .full (leBytes128 0#128) ∗

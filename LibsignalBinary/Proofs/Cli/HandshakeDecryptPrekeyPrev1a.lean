@@ -45,11 +45,11 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails
   ptsTo Reaches pure_sepConj_elim_left pure_sepConj_intro_left sepConj_mono_right
 )
-open Carbon.ObjLink (AtomId LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (AtomId LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoVerification.LibsignalProtoCodec (
@@ -185,10 +185,10 @@ theorem handshake_decode_varint_some_ok {onExit : ProcessOutcome → Prop} {pl :
           LibsignalBinary.Proofs.Protocol.DefsSpecsWire.DecodeVarintSlowPost]
         cases CryptoVerification.LibsignalTripleRatchet.varintSlow bs with
         | some p => exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-            (sepConj_mono_right _ (Carbon.sepConj_elim_right _ _))))
+            (sepConj_mono_right _ (AtomSep.sepConj_elim_right _ _))))
         | none =>
           refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-            (Carbon.sepExists_mono fun padBs => sepConj_mono_right _ ?_)))
+            (AtomSep.sepExists_mono fun padBs => sepConj_mono_right _ ?_)))
           rw [inner0_wire_eq_proto]; exact Entails.rfl)
       hslow)
     herr_from
@@ -225,17 +225,7 @@ theorem handshake_decode_varint_some_ok {onExit : ProcessOutcome → Prop} {pl :
       (dataPtr + BitVec.ofNat 64 (encodeVarint val).length) rest ∗
     ptsTo dataPtr dq bs ∗ m.Heap physAvail slotsAvail
 
-@[simp] theorem handshakeDecodeVarintEncodeSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (val : BitVec 64) (rest : List (BitVec 8)) (pa sa : Nat) :
-    (handshakeDecodeVarintEncodeSpec m bufPtrPtr slicePtr dataPtr dq val rest pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem handshakeDecodeVarintEncodeSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (val : BitVec 64) (rest : List (BitVec 8)) (pa sa : Nat) :
-    (handshakeDecodeVarintEncodeSpec m bufPtrPtr slicePtr dataPtr dq val rest pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames handshakeDecodeVarintEncodeSpec
 
 theorem handshake_decode_varint_encode_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

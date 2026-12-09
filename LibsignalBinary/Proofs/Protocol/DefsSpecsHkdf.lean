@@ -33,11 +33,11 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.DefsSpecsHkdf
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac AbiSpec AbiCallOk
   emp ptsTo ptsToU8 ptsToU64 ptsToUninit
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Common (p25519 edOrderL leBytesToNat edZero edSmul)
 open CryptoGames.HKDF (hkdfExpand)
 open CryptoGames.MLKEM (Kyber1024DecapsTerminates)
@@ -102,19 +102,7 @@ abbrev sessionRemoteIkAtom :=
     ptsTo okmPtr .full (hkdfExpand F prk info okmLen) ∗
     shaInv
 
-@[simp] theorem hkdfExpandMultiInfoSpec_frameX16 (F : ShaCompress) (shaInv : SepProp)
-    (hkdfPtr infoCellPtr infoPtr okmPtr : BitVec 64)
-    (dqHkdf dqCell dqInfo : Dfrac) (prk info : List (BitVec 8)) (okmLen : Nat) :
-    (hkdfExpandMultiInfoSpec F shaInv hkdfPtr infoCellPtr infoPtr okmPtr
-      dqHkdf dqCell dqInfo prk info okmLen).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem hkdfExpandMultiInfoSpec_frameX30 (F : ShaCompress) (shaInv : SepProp)
-    (hkdfPtr infoCellPtr infoPtr okmPtr : BitVec 64)
-    (dqHkdf dqCell dqInfo : Dfrac) (prk info : List (BitVec 8)) (okmLen : Nat) :
-    (hkdfExpandMultiInfoSpec F shaInv hkdfPtr infoCellPtr infoPtr okmPtr
-      dqHkdf dqCell dqInfo prk info okmLen).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames hkdfExpandMultiInfoSpec
 
 /-! ## 2. `PublicKey::is_canonical` (`P011`) -/
 
@@ -135,13 +123,7 @@ a torsion-free Edwards point and `leBytesToNat pk.bytes.toList < p25519`. -/
     ⌜rb'.x0.truncate 32 = (if publicKeyIsCanonicalPure pk then 1#32 else 0#32)⌝ ∗
     PublicKeyAt pkPtr dq pk
 
-@[simp] theorem publicKeyIsCanonicalSpec_frameX16 (pkPtr : BitVec 64) (dq : Dfrac) (pk : PublicKey) :
-    (publicKeyIsCanonicalSpec pkPtr dq pk).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem publicKeyIsCanonicalSpec_frameX30 (pkPtr : BitVec 64) (dq : Dfrac) (pk : PublicKey) :
-    (publicKeyIsCanonicalSpec pkPtr dq pk).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames publicKeyIsCanonicalSpec
 
 /-! ## 3. Shared `SessionState` Contracts (`P064` `with_sender_chain`, `P066` `remote_identity_key`) -/
 
@@ -224,21 +206,7 @@ a torsion-free Edwards point and `leBytesToNat pk.bytes.toList < p25519`. -/
       ChainKeyAt ckPtr dqCk ck ∗
       heap pa sa
 
-@[simp] theorem sessionStateWithSenderChainSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr selfPtr ourKpPtr ckPtr : BitVec 64)
-    (dqKp dqCk : Dfrac) (sd : ProtoSessionData) (ourKp : KeyPair) (ck : ChainKey)
-    (pa sa pn sln sn : Nat) :
-    (sessionStateWithSenderChainSpec heap block sretPtr selfPtr ourKpPtr ckPtr
-      dqKp dqCk sd ourKp ck pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionStateWithSenderChainSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr selfPtr ourKpPtr ckPtr : BitVec 64)
-    (dqKp dqCk : Dfrac) (sd : ProtoSessionData) (ourKp : KeyPair) (ck : ChainKey)
-    (pa sa pn sln sn : Nat) :
-    (sessionStateWithSenderChainSpec heap block sretPtr selfPtr ourKpPtr ckPtr
-      dqKp dqCk sd ourKp ck pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionStateWithSenderChainSpec
 
 /-- `SessionState::remote_identity_key` (`rfl`-identical to `Cli.ExtDepsProtocol2.sessionStateRemoteIkSpec`). -/
 @[expose] def sessionStateRemoteIkSpec (block : BitVec 64 → Nat → SepProp)
@@ -255,15 +223,7 @@ a torsion-free Edwards point and `leBytesToNat pk.bytes.toList < p25519`. -/
     RemoteIkResultOwn block sretPtr .full res ∗
     SessionStructureOwn block selfPtr dq sd
 
-@[simp] theorem sessionStateRemoteIkSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) (sn : Nat) :
-    (sessionStateRemoteIkSpec block sretPtr selfPtr dq sd sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionStateRemoteIkSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) (sn : Nat) :
-    (sessionStateRemoteIkSpec block sretPtr selfPtr dq sd sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionStateRemoteIkSpec
 
 /-! ## 4. Terminating `ML-KEM-1024` Decaps & `subtle::black_box::<u8>` -/
 
@@ -283,17 +243,7 @@ a torsion-free Edwards point and `leBytesToNat pk.bytes.toList < p25519`. -/
   post := fun _ _ =>
     ptsTo dkPtr dqDk dk ∗ ptsTo ctPtr dqCt ct ∗ ptsTo sretPtr .full (kyberDecaps dk ct)
 
-@[simp] theorem kyberDecapsTermCallSpec_frameX16
-    (kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8))
-    (sn : Nat) (dkPtr ctPtr sretPtr : BitVec 64) (dqDk dqCt : Dfrac) (dk ct : List (BitVec 8)) :
-    (kyberDecapsTermCallSpec kyberDecaps sn dkPtr ctPtr sretPtr dqDk dqCt dk ct).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kyberDecapsTermCallSpec_frameX30
-    (kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8))
-    (sn : Nat) (dkPtr ctPtr sretPtr : BitVec 64) (dqDk dqCt : Dfrac) (dk ct : List (BitVec 8)) :
-    (kyberDecapsTermCallSpec kyberDecaps sn dkPtr ctPtr sretPtr dqDk dqCt dk ct).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kyberDecapsTermCallSpec
 
 /-- `subtle::black_box::<u8>` (`rfl`-identical to `Protocol.CoreCurve.subtleBlackBoxU8Spec`). -/
 @[expose] def subtleBlackBoxU8Spec : AbiSpec :=
@@ -301,11 +251,7 @@ a torsion-free Edwards point and `leBytesToNat pk.bytes.toList < p25519`. -/
     pre := fun _ => emp
     post := fun rb rb' => ⌜rb'.x0 = (rb.x0.truncate 8).zeroExtend 64⌝ }
 
-@[simp] theorem subtleBlackBoxU8Spec_frameX16 : subtleBlackBoxU8Spec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem subtleBlackBoxU8Spec_frameX30 : subtleBlackBoxU8Spec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames subtleBlackBoxU8Spec
 
 /-- Supplemental external crypto/wire helpers (`subtle::black_box::<u8>` and terminating
 `kyber1024::decapsulate`). -/

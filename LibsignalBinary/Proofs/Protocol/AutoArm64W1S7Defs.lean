@@ -40,14 +40,14 @@ namespace LibsignalBinary.Proofs.Protocol.AutoArm64W1S7Defs
 
 open Arm64 (USER_VA_LIMIT leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn Reaches
   sepExists sepExists_intro sepExists_elim sepExists_mono sepExists_sepConj_left
   sepConj_mono_left sepConj_mono_right sepConj_assoc sepConj_emp
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost
@@ -448,15 +448,7 @@ variable (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp
         ProstDecodeErr0Own block boxPtr ∗ ptsTo dataPtr dq bs ∗
         errHeap 0 (physAvail - err72P) (slotsAvail - err72S)
 
-@[simp] theorem uSubDecodeVarintSliceSpec_frameX16 (msn ep es e72p e72s : Nat)
-    (sp dp : BitVec 64) (dq : Dfrac) (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (uSubDecodeVarintSliceSpec heap block errHeap msn ep es e72p e72s sp dp dq bs cur pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases decodeVarint cur <;> rfl⟩
-
-@[simp] theorem uSubDecodeVarintSliceSpec_frameX30 (msn ep es e72p e72s : Nat)
-    (sp dp : BitVec 64) (dq : Dfrac) (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (uSubDecodeVarintSliceSpec heap block errHeap msn ep es e72p e72s sp dp dq bs cur pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases decodeVarint cur <;> rfl⟩
+#derive_abi_frames uSubDecodeVarintSliceSpec
 
 @[expose] def uSubDecodeVarintSlowSpec (mallocSN errP errS err72P err72S : Nat)
     (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (bs cur : List (BitVec 8))
@@ -481,15 +473,7 @@ variable (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp
       ptsTo dataPtr dq bs ∗ ProstDecodeErr0Own block rb'.x1 ∗
       errHeap 0 (physAvail - err72P) (slotsAvail - err72S)
 
-@[simp] theorem uSubDecodeVarintSlowSpec_frameX16 (msn ep es e72p e72s : Nat)
-    (bp sp dp : BitVec 64) (dq : Dfrac) (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (uSubDecodeVarintSlowSpec heap block errHeap msn ep es e72p e72s bp sp dp dq bs cur pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases decodeVarint cur <;> rfl⟩
-
-@[simp] theorem uSubDecodeVarintSlowSpec_frameX30 (msn ep es e72p e72s : Nat)
-    (bp sp dp : BitVec 64) (dq : Dfrac) (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (uSubDecodeVarintSlowSpec heap block errHeap msn ep es e72p e72s bp sp dp dq bs cur pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases decodeVarint cur <;> rfl⟩
+#derive_abi_frames uSubDecodeVarintSlowSpec
 
 @[expose] def uSubInt32MergeSpec (mallocSN errP errS err72P err72S : Nat)
     (wt : WireType) (valPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
@@ -515,15 +499,7 @@ variable (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp
       ptsTo dataPtr dq bs ∗ ProstDecodeErr0Own block rb'.x0 ∗
       errHeap 0 (physAvail - err72P) (slotsAvail - err72S)
 
-@[simp] theorem uSubInt32MergeSpec_frameX16 (msn ep es e72p e72s : Nat) (wt : WireType)
-    (vp bp sp dp : BitVec 64) (dq : Dfrac) (ov : BitVec 32) (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (uSubInt32MergeSpec heap block errHeap msn ep es e72p e72s wt vp bp sp dp dq ov bs cur pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeInt32 wt cur <;> rfl⟩
-
-@[simp] theorem uSubInt32MergeSpec_frameX30 (msn ep es e72p e72s : Nat) (wt : WireType)
-    (vp bp sp dp : BitVec 64) (dq : Dfrac) (ov : BitVec 32) (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (uSubInt32MergeSpec heap block errHeap msn ep es e72p e72s wt vp bp sp dp dq ov bs cur pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeInt32 wt cur <;> rfl⟩
+#derive_abi_frames uSubInt32MergeSpec
 
 @[expose] def uSubUint64MergeSpec (mallocSN errP errS err72P err72S : Nat)
     (wt : WireType) (valPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
@@ -549,15 +525,7 @@ variable (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp
       ptsTo dataPtr dq bs ∗ ProstDecodeErr0Own block rb'.x0 ∗
       errHeap 0 (physAvail - err72P) (slotsAvail - err72S)
 
-@[simp] theorem uSubUint64MergeSpec_frameX16 (msn ep es e72p e72s : Nat) (wt : WireType)
-    (vp bp sp dp : BitVec 64) (dq : Dfrac) (ov : BitVec 64) (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (uSubUint64MergeSpec heap block errHeap msn ep es e72p e72s wt vp bp sp dp dq ov bs cur pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeUint64 wt cur <;> rfl⟩
-
-@[simp] theorem uSubUint64MergeSpec_frameX30 (msn ep es e72p e72s : Nat) (wt : WireType)
-    (vp bp sp dp : BitVec 64) (dq : Dfrac) (ov : BitVec 64) (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (uSubUint64MergeSpec heap block errHeap msn ep es e72p e72s wt vp bp sp dp dq ov bs cur pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeUint64 wt cur <;> rfl⟩
+#derive_abi_frames uSubUint64MergeSpec
 
 @[expose] def uSubBytesMergeSpec (mallocSN reallocSN freeSN errPushP errPushS : Nat)
     (bytesP bytesS : WireType → List (BitVec 8) → Nat) (wt : WireType)
@@ -584,17 +552,7 @@ variable (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp
       ptsTo dataPtr dq bs ∗ ProstDecodeErr0Own block rb'.x0 ∗
       errHeap 0 (physAvail - bytesP wt cur + errPushP) (slotsAvail - bytesS wt cur + errPushS)
 
-@[simp] theorem uSubBytesMergeSpec_frameX16 (msn rsn fsn epp eps : Nat)
-    (bp bsF : WireType → List (BitVec 8) → Nat) (wt : WireType)
-    (vp bpp sp dp : BitVec 64) (dq : Dfrac) (obs bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (uSubBytesMergeSpec heap block errHeap msn rsn fsn epp eps bp bsF wt vp bpp sp dp dq obs bs cur pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeBytes wt cur <;> rfl⟩
-
-@[simp] theorem uSubBytesMergeSpec_frameX30 (msn rsn fsn epp eps : Nat)
-    (bp bsF : WireType → List (BitVec 8) → Nat) (wt : WireType)
-    (vp bpp sp dp : BitVec 64) (dq : Dfrac) (obs bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (uSubBytesMergeSpec heap block errHeap msn rsn fsn epp eps bp bsF wt vp bpp sp dp dq obs bs cur pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeBytes wt cur <;> rfl⟩
+#derive_abi_frames uSubBytesMergeSpec
 
 @[expose] def uSubSkipFieldSpec (mallocSN errP errS err72P err72S : Nat)
     (wt : WireType) (tag subDepth : Nat) (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
@@ -619,15 +577,7 @@ variable (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp
       ptsTo dataPtr dq bs ∗ ProstDecodeErr0Own block rb'.x0 ∗
       errHeap 0 (physAvail - err72P) (slotsAvail - err72S)
 
-@[simp] theorem uSubSkipFieldSpec_frameX16 (msn ep es e72p e72s : Nat) (wt : WireType) (tag sd : Nat)
-    (bpp sp dp : BitVec 64) (dq : Dfrac) (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (uSubSkipFieldSpec heap block errHeap msn ep es e72p e72s wt tag sd bpp sp dp dq bs cur pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases skipUnknownAt sd tag wt cur <;> rfl⟩
-
-@[simp] theorem uSubSkipFieldSpec_frameX30 (msn ep es e72p e72s : Nat) (wt : WireType) (tag sd : Nat)
-    (bpp sp dp : BitVec 64) (dq : Dfrac) (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (uSubSkipFieldSpec heap block errHeap msn ep es e72p e72s wt tag sd bpp sp dp dq bs cur pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases skipUnknownAt sd tag wt cur <;> rfl⟩
+#derive_abi_frames uSubSkipFieldSpec
 
 @[expose] def uGrow104FreshSpec (mallocSN growP growS : Nat) (selfPtr oldPtr : BitVec 64)
     (physAvail slotsAvail : Nat) : AbiSpec where
@@ -641,11 +591,7 @@ variable (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp
       ptsToU64 selfPtr .full 4#64 ∗ ptsToU64 (selfPtr + 8#64) .full newPtr ∗
       ptsToUninit newPtr 416 ∗ block newPtr 416 ∗ heap (physAvail - growP) (slotsAvail - growS)
 
-@[simp] theorem uGrow104FreshSpec_frameX16 (msn gp gs : Nat) (sp op : BitVec 64) (pa sa : Nat) :
-    (uGrow104FreshSpec heap block msn gp gs sp op pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem uGrow104FreshSpec_frameX30 (msn gp gs : Nat) (sp op : BitVec 64) (pa sa : Nat) :
-    (uGrow104FreshSpec heap block msn gp gs sp op pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames uGrow104FreshSpec
 
 @[expose] def uGrow104GrowSpec (reallocSN lenCap : Nat) (mode : ChainCapMode) (growP growS : Nat)
     (selfPtr oldPtr : BitVec 64) (bs : List (BitVec 8)) (oldCap physAvail slotsAvail : Nat) : AbiSpec where
@@ -666,13 +612,7 @@ variable (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp
       ptsTo newPtr .full bs ∗ ptsToUninit (newPtr + BitVec.ofNat 64 bs.length) (newReq - bs.length) ∗
       block newPtr newReq ∗ heap (physAvail - growP) (slotsAvail - growS)
 
-@[simp] theorem uGrow104GrowSpec_frameX16 (rsn lc : Nat) (mode : ChainCapMode) (gp gs : Nat)
-    (sp op : BitVec 64) (bs : List (BitVec 8)) (oc pa sa : Nat) :
-    (uGrow104GrowSpec heap block rsn lc mode gp gs sp op bs oc pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem uGrow104GrowSpec_frameX30 (rsn lc : Nat) (mode : ChainCapMode) (gp gs : Nat)
-    (sp op : BitVec 64) (bs : List (BitVec 8)) (oc pa sa : Nat) :
-    (uGrow104GrowSpec heap block rsn lc mode gp gs sp op bs oc pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames uGrow104GrowSpec
 
 end USpecs
 
@@ -1301,18 +1241,6 @@ end OfMallocng
         E.ErrHeap 1 ((physAvail - E.chainMergeP mode depth wt ch bs) + E.errPushP)
           ((slotsAvail - E.chainMergeS mode depth wt ch bs) + E.errPushS)
 
-@[simp] theorem uChainMergeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (E : ProtoMergeEnv onExit pl ctx) (mode : ChainCapMode)
-    (wt : WireType) (depth : Nat) (cp bp sp dp : BitVec 64) (dq : Dfrac) (ch : ProtoChainData)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (uChainMergeSpec E mode wt depth cp bp sp dp dq ch bs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases LibsignalBinary.Proofs.Protocol.SessionMerge1a.mergeChain depth wt ch bs <;> rfl⟩
-
-@[simp] theorem uChainMergeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (E : ProtoMergeEnv onExit pl ctx) (mode : ChainCapMode)
-    (wt : WireType) (depth : Nat) (cp bp sp dp : BitVec 64) (dq : Dfrac) (ch : ProtoChainData)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (uChainMergeSpec E mode wt depth cp bp sp dp dq ch bs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases LibsignalBinary.Proofs.Protocol.SessionMerge1a.mergeChain depth wt ch bs <;> rfl⟩
+#derive_abi_frames uChainMergeSpec
 
 end LibsignalBinary.Proofs.Protocol.AutoArm64W1S7Defs

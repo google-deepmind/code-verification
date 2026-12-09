@@ -9,558 +9,666 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.HeadlineClean
-public import Computational.Specifications.LibsignalCli.ConcreteProfiles
-public import Computational.Specifications.LibsignalCli.ConcreteProfilesPreKeygen
+public import Computational.Specifications.LibsignalCli.ConcreteBenchmark
+public import Computational.Specifications.LibsignalCli.ReadableHeadlines
+public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 
 /-!
-# Computational Bug-Injection Disproof Predicates & One-Time Soundness Bridge
+# Computational Bug-Injection Disproof Predicates and Soundness Bridges
 
-**Checked by Lean.** Binary-bytes (`List (BitVec 8) → Prop`) disproof predicates and one-time
-soundness bridge lemmas for computational bug injection on `libsignal-cli`, matching the signature
-of `DY.Libsignal.Composed.Security.SignalSessionSecure : List (BitVec 8) → Prop`
-(`Symbolic/Specifications/Security/Binary.lean`).
+**Checked by Lean.** Binary-level (`List (BitVec 8) → Prop`) disproof predicates and soundness
+bridges for computational bug injection on `libsignal-cli`, aligned with
+`CliSecureStandardModel`, `CliSecureRandomOracleHkdf`, and the concrete benchmark corollaries
+`CliBinaryBenchmarkClause{1,2}` (`Computational/Specifications/LibsignalCli/ConcreteBenchmark.lean`).
 
-## Design (Two Complementary `List (BitVec 8) → Prop` Targets + Unified Predicate)
+## Disproof Targets
 
-The promoted computational Main Theorem (`CliBinaryCorrectAndSecure`,
-`Computational/Specifications/LibsignalCli/HeadlineClean.lean`) is a conjunction of two guarantees
-on the AArch64 ELF `bytes`:
+Three separate predicates distinguish refinement failures, process-boundary violations, and
+distributional game attacks:
+1. **`BinaryRefinementRefuted` (`¬ CliPqxdhBinaryCorrect`):** single-trace refutation of Lemma 4
+   byte-exact refinement, requiring no cryptographic or `SampleNTT` assumptions.
+2. **`ProcessWellBehavedRefuted`:** single-trace refutation of `CliProcessWellBehaved` (`keygen`
+   totality, process-boundary silence on game traces, or honest 5-call roundtrip liveness),
+   catching always-failing binaries, `stderr`/pre-abort/non-zero-exit/OPK-`init` leaks, and broken
+   roundtrips with no cryptographic or `SampleNTT` assumptions.
+3. **`GameAdvantageRefuted`:** distributional security-game attack against the concrete benchmark
+   (`N_id = 1024`, `16` sessions × `64` queries, `16` epochs, `ℓ ≤ 1024`, `w = 128`, `n = 2 ^ 16`,
+   `T_A = 2 ^ 64`, `D_A = 2 ^ 32`) achieving advantage `> 1 / 4`.
 
-1. **Byte-exact binary refinement (`CliPqxdhElfCorrect elf`):** catches any mutant that diverges in
-   stdout, persisted session directory state, or exit code on an in-scope CLI call — refuted
-   **unconditionally** with zero cryptographic hardness assumptions via
-   `ComputationalMainRefuted bytes := ¬ CliBinaryCorrectAndSecure bytes` (and single-call helper
-   `computationalMainRefuted_of_not_correct`).
-2. **Concrete multi-session security reduction (`CliRunnerSecure` over `cliPqExp`):** cannot be
-   negated unconditionally without proving complexity-theoretic lower bounds on Curve25519,
-   AES-256, HMAC-SHA256, Kyber-1024, and ML-KEM-768. Instead, a game-level disproof exhibits an
-   explicit, query-bounded, Word-RAM-admissible attacker winning `cliPqExp` above a concrete
-   advantage threshold (`≥ 1 / 4`) under conservative primitive budgets (`IsConservative`: primitive
-   floors `≥ 2 ^ -40`, word size `w ≤ 96`, reduction steps `T_ki, T_sess ≤ 2 ^ 64`, flat-linked
-   advice `D_B, D_sessH ≤ 2 ^ 40`), captured by `ComputationalGameBroken : List (BitVec 8) → Prop`.
-
-`ComputationalDisproof : List (BitVec 8) → Prop` is the unified "mutant caught computationally"
-predicate (`ComputationalMainRefuted bytes ∨ ComputationalGameBroken bytes`) designed for per-bug
-`BugInjection/<Suite>/<Bug>/DisproofComputational.lean` files sitting alongside
-`DisproofSymbolic.lean`:
-
-```lean
-theorem disproof : BugInjection.Computational.ComputationalDisproof mutantCliElfBytes := ...
-```
-
-## One-Time Soundness Bridge (`0 sorry`, Standard Axioms Only)
-
-Using standard-model Clause 1 (zero random-oracle soundness caveat `DEV-CLI16`):
-
-* `not_cliBinaryCorrectAndSecure_of_gameAttack`: any `CompGameAttackFor P bytes` plus
-  `P.PrimitivesHard` yields a machine-checked **conditional disproof**
-  `¬ CliBinaryCorrectAndSecure bytes`.
-* `gameAttack_breaks_primitive_of_secure`: contrapositively, if `CliBinaryCorrectAndSecure bytes`
-  and `CompGameAttackFor P bytes` both hold, an explicit admissible Word-RAM adversary breaks
-  either the Clause-1 real-HKDF `KeyInd` assumption or one of the 8 Session primitives beyond its
-  claimed threshold (`P.AnyPrimitiveBroken`).
-* `computationalDisproof_sound`: if `CliBinaryCorrectAndSecure bytes` and
-  `ComputationalDisproof bytes` both hold, then some conservative profile `P` (`P.IsConservative`)
-  has an explicit admissible Word-RAM adversary (`T ≤ 2 ^ 64`, `D ≤ 2 ^ 40`, `w ≤ 96`) breaking a
-  standard-model primitive above `2 ^ -40`. Under standard cryptographic assumptions, the verified
-  clean binary `cliElfBytes` therefore cannot satisfy `ComputationalDisproof cliElfBytes`.
-
-## Module Isolation
-
-Imports only `Computational.Specifications.LibsignalCli.{HeadlineClean,ConcreteProfiles}` — zero
-`Computational.Proofs.*`, zero `Computational.Theorems.*`, zero `Symbolic.*`, and zero
-`GeneratedLean.CliElf` — so it stays out of every trusted specification closure and every
-`CliElfLib` dependency chain.
+Both `ProcessWellBehavedRefuted` and `GameAdvantageRefuted` imply `BenchmarkGuaranteeRefuted`
+(`¬ ConcreteCliGuarantee`). `ProcessWellBehavedRefuted` also unconditionally refutes
+`CliSecureStandardModel` and `CliSecureRandomOracleHkdf`, while `BenchmarkGuaranteeRefuted`
+refutes `BenchmarkClause{1,2}Assumptions` for any binary satisfying `CliBinaryBenchmarkClause{1,2}`
+and `BenchmarkSampleNttRare`.
 -/
 
 @[expose] public section
 
 set_option autoImplicit false
 
-open scoped BigOperators ENNReal
+open scoped ENNReal
 open OracleComp OracleSpec
 
 namespace BugInjection.Computational
 
-open Arm64.Process (ElfImage)
-open MainSecurity (BitCodec Fits RAMWidthOK RAMWordWindow ramLinkFactor)
-open MainSecurity.Complexity (AdmissibleBudget CliAdvice HardnessClaim inSecOf inSecOf_sigma)
-open MainSecurity.Complexity.HeadlineConcrete (modelCkaMPrimClaim modelChainPrgMPrimClaim)
-open CryptoGames CryptoGames.RFC7748 CryptoGames.LibsignalSM Ratchet LibsignalInst LibsignalSession
-  HMAC HKDF CBC LibsignalAead SM SM.Construction CKA AEADScheme MACScheme WireAEAD FSAEAD
-  CryptoGames.Ratchet.LibsignalSim CryptoGames.FSAEAD.Thm5
-open CryptoVerification.SignalSession (CliPqxdhElfCorrect CliReachesSampleNttStuck cliRun
-  realPEParams)
-open CryptoVerification.LibsignalSession (fsSlotCount)
-open CryptoVerification.E2E (CliGameAdversary cliGameAdversaryReassoc)
-open CryptoVerification.E2E.Abstract (BhCliGA CkaGA CliScenario KemChoice MultiSessionQueryProfile
-  SessInSecValues SessMPrimOracleAdvRAMWithin SessMPrimPrgAdvRAMWithin ckaAnsBudget
-  evalSessMPrimInSecs fig8AuthScalarBound fig8PrivScalarBound fsAuthSlotScalarBound
-  fsPrivScalarBound fsQA hiddenSaltScalarBound sessionAbstractBound)
-open CryptoVerification.LibsignalCli.Abstract (CliBinaryCorrectAndSecure)
-open CryptoVerification.LibsignalCli.Concrete (SessionMPrimConcreteAssumptions ckaMPrimClaim
-  chainPrgMPrimClaim keyIndRealMPrimClaim)
+open Arm64 (Effect Program State Step Steps StepReachesTrace)
+open Arm64.Process (ElfImage ProcessExitsWith ProcessOutcome ProcessTerminatedOutcome)
+open CryptoGames (Party)
+open CryptoGames.HMAC (keyToBytes32)
+open CryptoGames.RFC7748 (x25519DecT x25519EncT)
+open SignalPqxdh (Setup kemHonestExchangeFails)
+open CryptoVerification.SignalSession (CliPqxdhBinaryCorrect CliPqxdhElfCorrect
+  CliReachesSampleNttStuckKeygen CliRunsTo Inputs Outcome OutcomeMatchesProcess cliProcessInputs
+  cliRun identityFile publicIdentityKeyFile realPEParamsWithKeygen)
+open CryptoVerification.E2E (CliGameAdversary CliKeygenExcusedAbort SetupMatchesKeygen
+  cliKeygenDirInputs cliKeygenInitInp cliKeygenInputs cliKeygenPartyPaths cliKeygenReadBack
+  cliKeygenTapeLen cliPqxdhExpFlaggedWithKeygen copyPublicBundle initiateKemCoins initiateTapeLen
+  keygenDirLookup keygenPartyAddress partyAddressName vecU8)
+open CryptoVerification.E2E.Abstract (keygenPrimitives realMathOracles)
+open CryptoVerification.LibsignalCli.Readable (CliProcessWellBehaved CliRunCallSilentAndTotal
+  CliSecureRandomOracleHkdf CliSecureStandardModel keygenLastResortSeed)
+open CryptoVerification.LibsignalCli.Benchmark (BenchmarkAdmissibleAdversary
+  BenchmarkClause1Assumptions BenchmarkClause2Assumptions BenchmarkSampleNttRare
+  CliBinaryBenchmarkClause1 CliBinaryBenchmarkClause2 ConcreteCliGuarantee benchmarkAdvantage
+  benchmarkEpsTarget benchmarkMaxMsgLen benchmarkSetup)
 
-/-! ## 1. Concrete standard-model game-attack profile & conservative regime -/
+/-! ## 1. Single-trace Lemma-4 binary refinement refutation -/
 
-/-- Concrete parameter profile, admissible Word-RAM resource budget, and standard-model (Clause 1,
-zero ROM) primitive hardness thresholds for an explicit attack inside `cliPqExp`. -/
-structure CompGameAttackProfile where
-  /-- PQXDH replication setup (`N_id`, bundles, OPKs, send slots). -/
-  S : SignalPqxdh.Setup
-  /-- Fixed message plaintext length (`ℓ < 10 ^ 6`). -/
-  ℓ : ℕ
-  /-- Valid Round-3 CRYSTALS-Kyber-1024 CLI scenario (`SetupFits32 S`, `ℓ < 10 ^ 6`, `qep`,
-  KEM public-key collision bound, `KyberNoiseGap` `δ_kem`). -/
-  sc : CliScenario .kyber1024 S ℓ
-  /-- Multi-session per-instance query profile (`b`, `qStart`, `qs`). -/
-  qp : MultiSessionQueryProfile
-  /-- Word-RAM word width `w` (`64 ≤ w ≤ 192`). -/
-  w : ℕ
-  /-- Query wire-bit bound `n` (`cliWireMin ≤ n`). -/
-  n : ℕ
-  /-- Adversary step budget `T_A`. -/
-  steps : ℕ
-  /-- Adversary non-uniform advice / description length `D_A`. -/
-  advice : ℕ
-  /-- Word-width window `RAMWordWindow w`. -/
-  hWindow : RAMWordWindow w
-  /-- Wire floor `cliWireMin ≤ n`. -/
-  hWireMin : (sc.machineReq CliAdvice.default qp).minWire ≤ n
-  /-- Transdichotomous addressability across all 16 banks. -/
-  hWidthOK : RAMWidthOK w (16 * (sc.machineReq CliAdvice.default qp).addrBudget steps n)
-    ((sc.machineReq CliAdvice.default qp).ioBound n)
-  /-- Flat-linked description fit `Fits w (ramLinkFactor * advice + CliAdvice.default.cli)`. -/
-  hAdviceFits : Fits w (ramLinkFactor * advice +
-    (sc.machineReq CliAdvice.default qp).reductionAdvice)
-  /-- Concrete Clause-1 real-HKDF `KeyInd` primitive hardness threshold `ε_ki`. -/
-  epsKeyIndReal : ℝ≥0∞
-  /-- Concrete per-session 8-primitive hardness thresholds `ε_{k,j}` for `k < qp.qStart`. -/
-  sessAssump : SessionMPrimConcreteAssumptions
-  /-- Target game distinguishing advantage strictly exceeded by the attacker (e.g. `1 / 4`). -/
-  epsTarget : ℝ≥0∞
+/-- Unconditional single-trace refutation of Lemma 4 byte-exact binary refinement. -/
+abbrev BinaryRefinementRefuted (bytes : List (BitVec 8)) : Prop :=
+  ¬ CliPqxdhBinaryCorrect bytes
 
-namespace CompGameAttackProfile
-
-/-- View the Word-RAM resource fields of `P` as an `AdmissibleBudget`. -/
-def res (P : CompGameAttackProfile) : AdmissibleBudget (P.sc.machineReq CliAdvice.default P.qp) :=
-  ⟨P.w, P.n, P.steps, P.advice, P.hWindow, P.hWireMin, P.hWidthOK, P.hAdviceFits⟩
-
-/-- Construct a `CompGameAttackProfile` directly from an existing `AdmissibleBudget`. -/
-def ofBudget {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (sc : CliScenario .kyber1024 S ℓ) (qp : MultiSessionQueryProfile)
-    (res : AdmissibleBudget (sc.machineReq CliAdvice.default qp))
-    (epsKeyIndReal : ℝ≥0∞) (sessAssump : SessionMPrimConcreteAssumptions)
-    (epsTarget : ℝ≥0∞) : CompGameAttackProfile where
-  S := S
-  ℓ := ℓ
-  sc := sc
-  qp := qp
-  w := res.w
-  n := res.n
-  steps := res.steps
-  advice := res.advice
-  hWindow := res.hWindow
-  hWireMin := res.hWireMin
-  hWidthOK := res.hWidthOK
-  hAdviceFits := res.hAdviceFits
-  epsKeyIndReal := epsKeyIndReal
-  sessAssump := sessAssump
-  epsTarget := epsTarget
-
-/-- Standard-model (Clause 1, zero ROM) primitive hardness hypothesis at profile `P`:
-the real-HKDF `KeyInd` `MPrim` claim and all `qStart` 8-primitive Session claims hold at the
-derived reduction budgets `P.sc.overhead CliAdvice.default P.qp P.res`. -/
-def PrimitivesHard (P : CompGameAttackProfile) : Prop :=
-  let ov := P.sc.overhead CliAdvice.default P.qp P.res
-  (keyIndRealMPrimClaim P.ℓ X25519Pt P.S (KemChoice.kyber1024.modelPrimsBundle P.ℓ)
-    P.res.w P.res.n ov.T_ki ov.D_B (P.qp.b_ki P.S) ov.cAdvK P.epsKeyIndReal).Holds ∧
-  P.sessAssump.Holds P.sc P.qp P.res.w ov
-
-/-- Contrapositive primitive-break conclusion at profile `P`: an explicit admissible Word-RAM
-adversary breaks either the Clause-1 real-HKDF `KeyInd` `MPrim` claim or one of the 8 Session
-primitive claims for some promoted session `k < P.qp.qStart` beyond its claimed threshold. -/
-def AnyPrimitiveBroken (P : CompGameAttackProfile) : Prop :=
-  let ov := P.sc.overhead CliAdvice.default P.qp P.res
-  (keyIndRealMPrimClaim P.ℓ X25519Pt P.S (KemChoice.kyber1024.modelPrimsBundle P.ℓ)
-    P.res.w P.res.n ov.T_ki ov.D_B (P.qp.b_ki P.S) ov.cAdvK P.epsKeyIndReal).Broken ∨
-  P.sessAssump.AnyBroken P.sc P.qp P.res.w ov
-
-/-- Conservative standard-model attack regime preventing vacuous thresholds or brute-force budgets:
-* Game win threshold `1 / 4 ≤ P.epsTarget`;
-* Primitive hardness floors `2 ^ -40 ≤ ε` for `KeyInd` and every Session primitive across all
-  `k < P.qp.qStart`;
-* Concrete Word-RAM reduction caps: word width `w ≤ 96`, reduction steps `T_ki, T_sess ≤ 2 ^ 64`,
-  and flat-linked advice `D_B, D_sessH ≤ 2 ^ 40` (comfortably below realistic cryptanalysis of
-  Curve25519, AES-256, HMAC-SHA256, Kyber-1024, and ML-KEM-768, while accommodating both 4-query
-  minimal attacks and 29-query / 2-corruption post-compromise attacks). -/
-def IsConservative (P : CompGameAttackProfile) : Prop :=
-  let ov := P.sc.overhead CliAdvice.default P.qp P.res
-  (1 / 4 : ℝ≥0∞) ≤ P.epsTarget ∧
-  (1 / (2 : ℝ≥0∞) ^ 40) ≤ P.epsKeyIndReal ∧
-  (∀ k < P.qp.qStart,
-    let e := P.sessAssump.sessEps k
-    (1 / (2 : ℝ≥0∞) ^ 40) ≤ e.cka ∧
-    (1 / (2 : ℝ≥0∞) ^ 40) ≤ e.prng ∧
-    (1 / (2 : ℝ≥0∞) ^ 40) ≤ e.chainPrg ∧
-    (1 / (2 : ℝ≥0∞) ^ 40) ≤ e.saltPrf ∧
-    (1 / (2 : ℝ≥0∞) ^ 40) ≤ e.multiWireOtcca ∧
-    (1 / (2 : ℝ≥0∞) ^ 40) ≤ e.rootPrg ∧
-    (1 / (2 : ℝ≥0∞) ^ 40) ≤ e.extractPrf ∧
-    (1 / (2 : ℝ≥0∞) ^ 40) ≤ e.expandPrg) ∧
-  P.res.w ≤ 96 ∧
-  ov.T_ki ≤ 2 ^ 64 ∧
-  ov.T_sess ≤ 2 ^ 64 ∧
-  ov.D_B ≤ 2 ^ 40 ∧
-  ov.D_sessH ≤ 2 ^ 40
-
-/-- Equivalence between `¬ P.PrimitivesHard` and `P.AnyPrimitiveBroken`. -/
-theorem not_primitivesHard_iff_anyPrimitiveBroken (P : CompGameAttackProfile) :
-    ¬ P.PrimitivesHard ↔ P.AnyPrimitiveBroken := by
-  let ov := P.sc.overhead CliAdvice.default P.qp P.res
-  have hSess : ¬ P.sessAssump.Holds P.sc P.qp P.res.w ov ↔
-      P.sessAssump.AnyBroken P.sc P.qp P.res.w ov := by
-    constructor
-    · intro hNotH
-      by_contra hNoB
-      apply hNotH
-      intro k hk
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-        rw [HardnessClaim.holds_iff_not_broken] <;>
-        intro hB
-      · exact hNoB ⟨k, hk, Or.inl hB⟩
-      · exact hNoB ⟨k, hk, Or.inr (Or.inl hB)⟩
-      · exact hNoB ⟨k, hk, Or.inr (Or.inr (Or.inl hB))⟩
-      · exact hNoB ⟨k, hk, Or.inr (Or.inr (Or.inr (Or.inl hB)))⟩
-      · exact hNoB ⟨k, hk, Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hB))))⟩
-      · exact hNoB ⟨k, hk, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hB)))))⟩
-      · exact hNoB ⟨k, hk, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hB))))))⟩
-      · exact hNoB ⟨k, hk, Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hB))))))⟩
-    · rintro ⟨k, hk, hBrk⟩ hHolds
-      rcases hHolds k hk with ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
-      rcases hBrk with hB | hB | hB | hB | hB | hB | hB | hB
-      · exact (HardnessClaim.holds_iff_not_broken _).mp h1 hB
-      · exact (HardnessClaim.holds_iff_not_broken _).mp h2 hB
-      · exact (HardnessClaim.holds_iff_not_broken _).mp h3 hB
-      · exact (HardnessClaim.holds_iff_not_broken _).mp h4 hB
-      · exact (HardnessClaim.holds_iff_not_broken _).mp h5 hB
-      · exact (HardnessClaim.holds_iff_not_broken _).mp h6 hB
-      · exact (HardnessClaim.holds_iff_not_broken _).mp h7 hB
-      · exact (HardnessClaim.holds_iff_not_broken _).mp h8 hB
-  constructor
-  · intro hNot
-    by_contra hNoB
-    apply hNot
-    refine ⟨(HardnessClaim.holds_iff_not_broken _).mpr fun hB => hNoB (Or.inl hB), ?_⟩
-    by_contra hNotS
-    exact hNoB (Or.inr (hSess.mp hNotS))
-  · rintro (hKi | hS) ⟨hKiH, hSH⟩
-    · exact (HardnessClaim.holds_iff_not_broken _).mp hKiH hKi
-    · exact hSess.mpr hS hSH
-
-end CompGameAttackProfile
-
-/-! ## 2. Binary-bytes (`List (BitVec 8) → Prop`) computational disproof predicates -/
-
-/-- **Unconditional computational Main Theorem refutation (`List (BitVec 8) → Prop`):**
-`bytes` fails the promoted computational Main Theorem `CliBinaryCorrectAndSecure`. Matches
-`¬ SignalSessionSecure bytes` directly and requires zero cryptographic hardness assumptions
-(discharged on any single-call behavioral or refinement divergence via
-`computationalMainRefuted_of_not_correct`). -/
-abbrev ComputationalMainRefuted (bytes : List (BitVec 8)) : Prop :=
-  ¬ CliBinaryCorrectAndSecure bytes
-
-/-- **Explicit in-game computational attack at profile `P` (`List (BitVec 8) → Prop`):**
-`bytes` parses as an AArch64 ELF `elf` against which an explicit, query-bounded,
-Word-RAM-admissible adversary `A` achieves distinguishing advantage strictly above `P.epsTarget` in
-the unmodified `cliPqExp` game while all concrete Clause-1 primitive, statistical, KEM-failure, and
-excused-abort terms sum to at most `P.epsTarget`. -/
-def CompGameAttackFor (P : CompGameAttackProfile) (bytes : List (BitVec 8)) : Prop :=
-  ∃ elf : ElfImage, ElfImage.parse bytes = .ok elf ∧
-    ∃ A : CliGameAdversary P.S P.ℓ (BitVec 512),
-      P.qp.BoundsCli A ∧
-      P.res.RealizesBudget (BhCliGA P.S P.ℓ) P.sc.gameAnsBudget P.qp.qTot
-        (cliGameAdversaryReassoc A) ∧
-      2 * P.epsKeyIndReal +
-        (P.sessAssump.boundSum P.sc P.qp +
-          P.sc.kemFailureTerms (cliRun elf) A +
-          P.sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuck elf)) A) ≤
-        P.epsTarget ∧
-      P.epsTarget < P.sc.advantage (cliRun elf) A
-
-/-- **Conservative in-game computational attack (`List (BitVec 8) → Prop`):**
-there exists a concrete conservative standard-model profile `P` (`P.IsConservative`: advantage
-threshold `≥ 1 / 4`, primitive floors `≥ 2 ^ -40`, `w ≤ 96`, `T_ki, T_sess ≤ 2 ^ 64`,
-`D_B, D_sessH ≤ 2 ^ 40`) with an explicit winning Word-RAM attack against `bytes` inside the
-unmodified `cliPqExp` game. -/
-def ComputationalGameBroken (bytes : List (BitVec 8)) : Prop :=
-  ∃ P : CompGameAttackProfile, P.IsConservative ∧ CompGameAttackFor P bytes
-
-/-- **Unified computational mutant-caught predicate (`List (BitVec 8) → Prop`):**
-matches the type of `DY.Libsignal.Composed.Security.SignalSessionSecure` and holds iff `bytes` is
-caught by the computational Main Theorem — either unconditionally (`ComputationalMainRefuted bytes`,
-e.g. via a binary-refinement counterexample) or via an explicit conservative security-game attack
-(`ComputationalGameBroken bytes`). -/
-def ComputationalDisproof (bytes : List (BitVec 8)) : Prop :=
-  ComputationalMainRefuted bytes ∨ ComputationalGameBroken bytes
-
-/-! ## 3. One-time soundness & conditional-disproof bridge lemmas -/
-
-/-- Self-contained monotonicity of `sessionAbstractBound` in all 8 components of `SessInSecValues`.
-Kept local here (rather than calling the proof lemmas currently in `ConcreteProfiles.lean`) because
-the companion Tier-1 specification-thinning PR moves non-statement proofs out of
-`Computational/Specifications/LibsignalCli/ConcreteProfiles.lean` into `Computational/Proofs/`,
-which `BugInjection/Framework/` intentionally never imports. -/
-private theorem sessionAbstractBound_mono_local {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → CryptoVerification.E2E.Bytes) (qep q : ℕ) (δ : ℝ≥0∞)
-    {E₁ E₂ : SessInSecValues}
-    (hCka : E₁.cka ≤ E₂.cka) (hPrng : E₁.prng ≤ E₂.prng)
-    (hChain : E₁.chainPrg ≤ E₂.chainPrg) (hSalt : E₁.saltPrf ≤ E₂.saltPrf)
-    (hWire : E₁.multiWireOtcca ≤ E₂.multiWireOtcca) (hRoot : E₁.rootPrg ≤ E₂.rootPrg)
-    (hExt : E₁.extractPrf ≤ E₂.extractPrf) (hExp : E₁.expandPrg ≤ E₂.expandPrg) :
-    sessionAbstractBound C Dh encPt qep q δ E₁ ≤ sessionAbstractBound C Dh encPt qep q δ E₂ := by
-  have hSlot : ∀ qR, fsAuthSlotScalarBound qR E₁ ≤ fsAuthSlotScalarBound qR E₂ := fun qR => by
-    unfold fsAuthSlotScalarBound
-    exact add_le_add
-      (Finset.sum_le_sum fun _ _ => add_le_add hChain (mul_le_mul_right hSalt 2))
-      (mul_le_mul_right hWire 2)
-  have hPriv : ∀ qR qd, fsPrivScalarBound C qR qd E₁ ≤ fsPrivScalarBound C qR qd E₂ :=
-    fun qR qd => add_le_add_left (mul_le_mul_right (hSlot qR) 2) _
-  have hHidden : hiddenSaltScalarBound C Dh encPt qep q δ E₁ ≤
-      hiddenSaltScalarBound C Dh encPt qep q δ E₂ := by
-    unfold hiddenSaltScalarBound
-    dsimp only
-    refine add_le_add_left (add_le_add_left (add_le_add (add_le_add ?_ ?_) ?_) _) _
-    · exact Finset.sum_le_sum fun _ _ =>
-        add_le_add_left (add_le_add (add_le_add hCka hPrng) (Finset.sum_le_sum fun _ _ => hSlot _)) _
-    · exact Finset.sum_le_sum fun _ _ =>
-        add_le_add_left (add_le_add (add_le_add hCka hPrng) (Finset.sum_le_sum fun _ _ => hSlot _)) _
-    · exact Finset.sum_le_sum fun _ _ => Finset.sum_le_sum fun _ _ =>
-        add_le_add_left
-          (add_le_add hCka (Finset.sum_le_sum fun _ _ =>
-            add_le_add hPrng (Finset.sum_le_sum fun _ _ => mul_le_mul_right (hSlot _) 2))) _
-  have hAuth : fig8AuthScalarBound C qep q E₁ ≤ fig8AuthScalarBound C qep q E₂ := by
-    unfold fig8AuthScalarBound
-    dsimp only
-    exact mul_le_mul_right
-      (Finset.sum_le_sum fun _ _ =>
-        add_le_add_left
-          (add_le_add hCka
-            (Finset.sum_le_sum fun _ _ =>
-              add_le_add (mul_le_mul_right hPrng 2) (Finset.sum_le_sum fun _ _ => hSlot _))) _) 2
-  have hFigPriv : fig8PrivScalarBound C qep q E₁ ≤ fig8PrivScalarBound C qep q E₂ := by
-    unfold fig8PrivScalarBound
-    dsimp only
-    exact mul_le_mul_right
-      (Finset.sum_le_sum fun _ _ =>
-        add_le_add
-          (add_le_add
-            (Finset.sum_le_sum fun _ _ =>
-              add_le_add (add_le_add (mul_le_mul_right hCka 2) (mul_le_mul_right hCka 2))
-                (mul_le_mul_right hPrng 2))
-            (hPriv _ _))
-          (mul_le_mul_right (hPriv _ _) 2)) 2
-  unfold sessionAbstractBound
-  refine add_le_add (add_le_add (add_le_add ?_ (mul_le_mul_right hExt 2)) (mul_le_mul_right hExt 2))
-    (mul_le_mul_right ?_ 2)
-  · exact add_le_add
-      (add_le_add
-        (add_le_add
-          (add_le_add_left (add_le_add (mul_le_mul_right hAuth 2) hFigPriv) _)
-          (mul_le_mul_right (add_le_add_left hRoot _) 2))
-        (mul_le_mul_right hHidden 2))
-      (mul_le_mul_right hRoot 2)
-  · exact add_le_add_left (add_le_add_left (add_le_add_left (add_le_add_left
-      (add_le_add_right (Finset.sum_le_sum fun _ _ => add_le_add hExp hExt) _) _) _) _) _
-
-private theorem sessionBoundSum_le_of_holds_local (P : CompGameAttackProfile)
-    (hHolds : P.sessAssump.Holds P.sc P.qp P.res.w (P.sc.overhead CliAdvice.default P.qp P.res)) :
-    (P.sc.overhead CliAdvice.default P.qp P.res).sessionBoundSum ≤
-      P.sessAssump.boundSum P.sc P.qp := by
-  dsimp only [CliScenario.overhead, SessionMPrimConcreteAssumptions.boundSum]
-  refine Finset.sum_le_sum fun k hk => ?_
-  have hkLt : k < P.qp.qStart := Finset.mem_range.mp hk
-  rcases hHolds k hkLt with ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
-  have h1' :
-      (evalSessMPrimInSecs P.ℓ X25519Pt (KemChoice.kyber1024.modelPrimsBundle P.ℓ) P.sc.qep
-        (P.qp.qs k) P.res.w
-        (P.sc.overhead CliAdvice.default P.qp P.res).T_sess
-        (P.sc.overhead CliAdvice.default P.qp P.res).D_sessH
-        (P.sc.overhead CliAdvice.default P.qp P.res).cSess).cka ≤
-      (P.sessAssump.sessEps k).cka := by
-    have hEq :
-        inSecOf
-          (ckaMPrimClaim P.ℓ X25519Pt (KemChoice.kyber1024.modelPrimsBundle P.ℓ) P.sc.qep
-            (P.qp.qs k) P.res.w
-            (P.sc.overhead CliAdvice.default P.qp P.res).T_sess
-            (P.sc.overhead CliAdvice.default P.qp P.res).D_sessH
-            (P.sc.overhead CliAdvice.default P.qp P.res).cSess
-            (P.sessAssump.sessEps k).cka).admissible
-          (ckaMPrimClaim P.ℓ X25519Pt (KemChoice.kyber1024.modelPrimsBundle P.ℓ) P.sc.qep
-            (P.qp.qs k) P.res.w
-            (P.sc.overhead CliAdvice.default P.qp P.res).T_sess
-            (P.sc.overhead CliAdvice.default P.qp P.res).D_sessH
-            (P.sc.overhead CliAdvice.default P.qp P.res).cSess
-            (P.sessAssump.sessEps k).cka).advantage =
-        (evalSessMPrimInSecs P.ℓ X25519Pt (KemChoice.kyber1024.modelPrimsBundle P.ℓ) P.sc.qep
-          (P.qp.qs k) P.res.w
-          (P.sc.overhead CliAdvice.default P.qp P.res).T_sess
-          (P.sc.overhead CliAdvice.default P.qp P.res).D_sessH
-          (P.sc.overhead CliAdvice.default P.qp P.res).cSess).cka := by
-      dsimp only [ckaMPrimClaim, modelCkaMPrimClaim, evalSessMPrimInSecs]
-      exact inSecOf_sigma
-        (fun h_ep => h_ep ≤ P.sc.qep + 2)
-        (fun _ B => CKA.MakesAtMostQueries B (2 + 2 * P.qp.qs k) ∧
-          SessMPrimOracleAdvRAMWithin P.ℓ X25519Pt (CkaGA X25519Pt) ckaAnsBudget
-            (KemChoice.kyber1024.modelPrimsBundle P.ℓ) P.res.w
-            (P.sc.overhead CliAdvice.default P.qp P.res).T_sess
-            (P.sc.overhead CliAdvice.default P.qp P.res).D_sessH
-            (2 + 2 * P.qp.qs k) (P.sc.overhead CliAdvice.default P.qp P.res).cSess B)
-        (fun h_ep B => CKA.advantage (dhScheme (KemChoice.kyber1024.modelPrimsBundle P.ℓ).sP.Dh)
-          1 h_ep B)
-    rw [HardnessClaim.Holds, hEq] at h1
-    exact h1
-  have h3' :
-      (evalSessMPrimInSecs P.ℓ X25519Pt (KemChoice.kyber1024.modelPrimsBundle P.ℓ) P.sc.qep
-        (P.qp.qs k) P.res.w
-        (P.sc.overhead CliAdvice.default P.qp P.res).T_sess
-        (P.sc.overhead CliAdvice.default P.qp P.res).D_sessH
-        (P.sc.overhead CliAdvice.default P.qp P.res).cSess).chainPrg ≤
-      (P.sessAssump.sessEps k).chainPrg := by
-    have hEq :
-        inSecOf
-          (chainPrgMPrimClaim P.ℓ X25519Pt (KemChoice.kyber1024.modelPrimsBundle P.ℓ)
-            (P.qp.qs k) P.res.w
-            (P.sc.overhead CliAdvice.default P.qp P.res).T_sess
-            (P.sc.overhead CliAdvice.default P.qp P.res).D_sessH
-            (P.sc.overhead CliAdvice.default P.qp P.res).cSess
-            (P.sessAssump.sessEps k).chainPrg).admissible
-          (chainPrgMPrimClaim P.ℓ X25519Pt (KemChoice.kyber1024.modelPrimsBundle P.ℓ)
-            (P.qp.qs k) P.res.w
-            (P.sc.overhead CliAdvice.default P.qp P.res).T_sess
-            (P.sc.overhead CliAdvice.default P.qp P.res).D_sessH
-            (P.sc.overhead CliAdvice.default P.qp P.res).cSess
-            (P.sessAssump.sessEps k).chainPrg).advantage =
-        (evalSessMPrimInSecs P.ℓ X25519Pt (KemChoice.kyber1024.modelPrimsBundle P.ℓ) P.sc.qep
-          (P.qp.qs k) P.res.w
-          (P.sc.overhead CliAdvice.default P.qp P.res).T_sess
-          (P.sc.overhead CliAdvice.default P.qp P.res).D_sessH
-          (P.sc.overhead CliAdvice.default P.qp P.res).cSess).chainPrg := by
-      dsimp only [chainPrgMPrimClaim, modelChainPrgMPrimClaim, evalSessMPrimInSecs]
-      exact inSecOf_sigma
-        (fun idx => idx < fsSlotCount (fsQA (P.qp.qs k)))
-        (fun _ B => SessMPrimPrgAdvRAMWithin P.ℓ X25519Pt
-          (KemChoice.kyber1024.modelPrimsBundle P.ℓ) P.res.w
-          (P.sc.overhead CliAdvice.default P.qp P.res).T_sess
-          (P.sc.overhead CliAdvice.default P.qp P.res).D_sessH
-          (P.sc.overhead CliAdvice.default P.qp P.res).cSess B)
-        (fun idx B => (lChainPRG (KemChoice.kyber1024.modelPrimsBundle P.ℓ).sP.C.F idx).prgAdvantage
-          B)
-    rw [HardnessClaim.Holds, hEq] at h3
-    exact h3
-  exact sessionAbstractBound_mono_local _ _ _ _ _ _ h1' h2 h3' h4 h5 h6 h7 h8
-
-/-- **Binary-refinement disproof bridge (unconditional, zero hardness assumptions):**
-if every parsed ELF image of `bytes` fails `CliPqxdhElfCorrect`, then `bytes` unconditionally
-refutes `CliBinaryCorrectAndSecure`. -/
-theorem computationalMainRefuted_of_not_correct {bytes : List (BitVec 8)}
-    (hNotCorr : ∀ elf : ElfImage, ElfImage.parse bytes = .ok elf → ¬ CliPqxdhElfCorrect elf) :
-    ComputationalMainRefuted bytes := by
-  rintro ⟨elf, hParse, hCorr, _⟩
-  exact hNotCorr elf hParse hCorr
-
-/-- Single-call binary-refinement counterexamples immediately satisfy `ComputationalDisproof`. -/
-theorem computationalDisproof_of_not_correct {bytes : List (BitVec 8)}
-    (hNotCorr : ∀ elf : ElfImage, ElfImage.parse bytes = .ok elf → ¬ CliPqxdhElfCorrect elf) :
-    ComputationalDisproof bytes :=
-  Or.inl (computationalMainRefuted_of_not_correct hNotCorr)
-
-/-- **One-time conditional-disproof bridge (standard model, zero ROM caveat):**
-given an explicit in-game attack `CompGameAttackFor P bytes` and the standard-model primitive
-hardness hypothesis `P.PrimitivesHard`, `bytes` does **not** satisfy the unmodified computational
-Main Theorem `CliBinaryCorrectAndSecure`. -/
-theorem not_cliBinaryCorrectAndSecure_of_gameAttack {P : CompGameAttackProfile}
-    {bytes : List (BitVec 8)}
-    (hAtk : CompGameAttackFor P bytes)
-    (hHard : P.PrimitivesHard) :
-    ¬ CliBinaryCorrectAndSecure bytes := by
-  rintro ⟨elf, hParse₂, _hCorr, hRun⟩
-  rcases hAtk with ⟨elf₁, hParse₁, A, hBnd, hRAM, hBud, hLt⟩
-  have hElfEq : elf₁ = elf := by
-    rw [hParse₁] at hParse₂
-    exact Except.ok.inj hParse₂
+/-- Any binary parsing to `elf` that fails `CliPqxdhElfCorrect elf` satisfies
+`BinaryRefinementRefuted bytes`. -/
+theorem binaryRefinementRefuted_of_not_correct {bytes : List (BitVec 8)} {elf : ElfImage}
+    (hParse : ElfImage.parse bytes = .ok elf)
+    (hNotCorr : ¬ CliPqxdhElfCorrect elf) :
+    BinaryRefinementRefuted bytes := by
+  rintro ⟨elf', hParse', hCorr'⟩
+  have hElfEq : elf' = elf := Except.ok.inj (hParse'.symm.trans hParse)
   subst hElfEq
-  have hTC := hRun P.S P.ℓ P.sc P.qp P.res A hBnd hRAM
-  have h1 : 2 * (P.sc.overhead CliAdvice.default P.qp P.res).inSecKeyIndReal ≤
-      2 * P.epsKeyIndReal :=
-    mul_le_mul_right hHard.1 2
-  have h2 : (P.sc.overhead CliAdvice.default P.qp P.res).sessionBoundSum ≤
-      P.sessAssump.boundSum P.sc P.qp :=
-    sessionBoundSum_le_of_holds_local P hHard.2
-  have hCommon :
-      (P.sc.overhead CliAdvice.default P.qp P.res).sessionBoundSum +
-          P.sc.kemFailureTerms (cliRun elf₁) A +
-          P.sc.excusedAbortTerm (cliRun elf₁) (some (CliReachesSampleNttStuck elf₁)) A ≤
-        P.sessAssump.boundSum P.sc P.qp +
-          P.sc.kemFailureTerms (cliRun elf₁) A +
-          P.sc.excusedAbortTerm (cliRun elf₁) (some (CliReachesSampleNttStuck elf₁)) A :=
-    add_le_add_left (add_le_add_left h2 _) _
-  have hLe : P.sc.advantage (cliRun elf₁) A ≤ P.epsTarget :=
-    hTC.standardModel.trans ((add_le_add h1 hCommon).trans hBud)
-  exact not_lt_of_ge hLe hLt
+  exact hNotCorr hCorr'
 
-/-- **Contrapositive primitive-break bridge:** if `bytes` satisfies BOTH
-`CliBinaryCorrectAndSecure` and `CompGameAttackFor P bytes`, then an explicit admissible Word-RAM
-adversary breaks either the Clause-1 real-HKDF `KeyInd` assumption or one of the 8 Session
-primitives beyond its claimed threshold (`P.AnyPrimitiveBroken`). -/
-theorem gameAttack_breaks_primitive_of_secure {P : CompGameAttackProfile}
-    {bytes : List (BitVec 8)}
-    (hSec : CliBinaryCorrectAndSecure bytes)
-    (hAtk : CompGameAttackFor P bytes) :
-    P.AnyPrimitiveBroken := by
-  rw [← P.not_primitivesHard_iff_anyPrimitiveBroken]
-  intro hHard
-  exact not_cliBinaryCorrectAndSecure_of_gameAttack hAtk hHard hSec
-
-/-- **One-time soundness bridge for `ComputationalGameBroken`:**
-any binary satisfying BOTH `CliBinaryCorrectAndSecure` and `ComputationalGameBroken` witnesses an
-explicit admissible Word-RAM adversary (`w ≤ 96`, `T ≤ 2 ^ 64`, `D ≤ 2 ^ 40`) breaking a
-standard-model Signal primitive above `2 ^ -40`. -/
-theorem computationalGameBroken_breaks_conservative_primitive {bytes : List (BitVec 8)}
-    (hSec : CliBinaryCorrectAndSecure bytes)
-    (hBroken : ComputationalGameBroken bytes) :
-    ∃ P : CompGameAttackProfile, P.IsConservative ∧ P.AnyPrimitiveBroken := by
-  rcases hBroken with ⟨P, hCons, hAtk⟩
-  exact ⟨P, hCons, gameAttack_breaks_primitive_of_secure hSec hAtk⟩
-
-/-- **Master soundness theorem for `ComputationalDisproof` (`List (BitVec 8) → Prop`):**
-if a binary satisfies BOTH the computational Main Theorem `CliBinaryCorrectAndSecure` AND
-`ComputationalDisproof`, then some conservative standard-model profile `P` (`P.IsConservative`)
-has an explicit admissible Word-RAM adversary (`w ≤ 96`, `T ≤ 2 ^ 64`, `D ≤ 2 ^ 40`) breaking a
-Signal primitive above `2 ^ -40`. Thus, under standard cryptographic assumptions, the verified
-clean binary `cliElfBytes` cannot satisfy `ComputationalDisproof cliElfBytes`. -/
-theorem computationalDisproof_sound {bytes : List (BitVec 8)}
-    (hSec : CliBinaryCorrectAndSecure bytes)
-    (hDisproof : ComputationalDisproof bytes) :
-    ∃ P : CompGameAttackProfile, P.IsConservative ∧ P.AnyPrimitiveBroken := by
-  rcases hDisproof with hRef | hBroken
-  · exact (hRef hSec).elim
-  · exact computationalGameBroken_breaks_conservative_primitive hSec hBroken
-
-/-! ## 4. Non-vacuity sanity check -/
-
-/-- Sanity check: the empty byte vector fails ELF parsing and satisfies both
-`ComputationalMainRefuted` and `ComputationalDisproof`. -/
-theorem computationalMainRefuted_nil : ComputationalMainRefuted [] := by
+/-- Sanity check: malformed ELF bytes satisfy `BinaryRefinementRefuted`. -/
+theorem binaryRefinementRefuted_nil : BinaryRefinementRefuted [] := by
   rintro ⟨elf, hParse, _⟩
   have hFalse : (ElfImage.parse []).isOk = false := by decide
   rw [hParse] at hFalse
   cases hFalse
 
-/-- Sanity check: `ComputationalDisproof` is inhabited on malformed ELF bytes. -/
-theorem computationalDisproof_nil : ComputationalDisproof [] :=
-  Or.inl computationalMainRefuted_nil
+/-! ## 2. Single-trace process well-behavedness refutation -/
+
+/-- Single-trace refutation of process-boundary silence, totality, or honest roundtrip liveness
+(`CliProcessWellBehaved`). -/
+def ProcessWellBehavedRefuted (bytes : List (BitVec 8)) : Prop :=
+  ∀ elf, ElfImage.parse bytes = .ok elf → ¬ CliProcessWellBehaved elf
+
+/-- Refute `CliProcessWellBehaved` via a failing or non-silent `keygen` execution without
+`SampleNTT` divergence. -/
+theorem processWellBehavedRefuted_of_keygen_fail {bytes : List (BitVec 8)} {elf : ElfImage}
+    (hParse : ElfImage.parse bytes = .ok elf)
+    (P : Party) (n : ℕ) (hn : n ≤ 100)
+    (t : List.Vector (BitVec 8) (cliKeygenTapeLen n))
+    (hNoStuck : ¬ CliReachesSampleNttStuckKeygen elf (cliKeygenInputs (keygenPartyAddress P) n t))
+    (hFail : ∀ fs, cliRun elf (cliKeygenInputs (keygenPartyAddress P) n t) ≠ some (.exited 0 [] fs)) :
+    ProcessWellBehavedRefuted bytes := by
+  intro elf' hParse' hWB
+  have hElfEq : elf' = elf := Except.ok.inj (hParse'.symm.trans hParse)
+  subst hElfEq
+  rcases hWB.keygenTotal P n hn t with ⟨fs, hOk⟩ | hStuck
+  · exact hFail fs hOk
+  · exact hNoStuck hStuck
+
+/-- Refute `CliProcessWellBehaved` via a game-reachable call violating `CliRunCallSilentAndTotal`
+on a trace with no excused `SampleNTT` abort. -/
+theorem processWellBehavedRefuted_of_game_trace_not_silent {bytes : List (BitVec 8)}
+    {elf : ElfImage} (hParse : ElfImage.parse bytes = .ok elf)
+    {S : Setup} {ℓ qep : ℕ} (A : CliGameAdversary S ℓ (BitVec 512))
+    (hSetup : SetupMatchesKeygen S) (hℓ : ℓ < 10 ^ 6)
+    {z : Bool × List Inputs}
+    (hz : z ∈ support (cliPqxdhExpFlaggedWithKeygen S (cliRun elf) realMathOracles
+      realPEParamsWithKeygen ℓ qep x25519DecT x25519EncT A))
+    (hNoExc : ∀ i ∈ z.2, ¬ CliKeygenExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i)
+    {iBad : Inputs} (hiBad : iBad ∈ z.2)
+    (hNotSil : ¬ CliRunCallSilentAndTotal (cliRun elf) iBad) :
+    ProcessWellBehavedRefuted bytes := by
+  intro elf' hParse' hWB
+  have hElfEq : elf' = elf := Except.ok.inj (hParse'.symm.trans hParse)
+  subst hElfEq
+  rcases hWB.gameTraceSilentAndTotal S ℓ qep A hSetup hℓ z hz with ⟨i, hi, hExc⟩ | hAll
+  · exact hNoExc i hi hExc
+  · exact hNotSil (hAll iBad hiBad)
+
+/-- Refute `CliProcessWellBehaved` via a game-reachable call with `cliRun elf iBad = none` on a
+trace with no excused `SampleNTT` abort. -/
+theorem processWellBehavedRefuted_of_game_trace_none {bytes : List (BitVec 8)} {elf : ElfImage}
+    (hParse : ElfImage.parse bytes = .ok elf)
+    {S : Setup} {ℓ qep : ℕ} (A : CliGameAdversary S ℓ (BitVec 512))
+    (hSetup : SetupMatchesKeygen S) (hℓ : ℓ < 10 ^ 6)
+    {z : Bool × List Inputs}
+    (hz : z ∈ support (cliPqxdhExpFlaggedWithKeygen S (cliRun elf) realMathOracles
+      realPEParamsWithKeygen ℓ qep x25519DecT x25519EncT A))
+    (hNoExc : ∀ i ∈ z.2, ¬ CliKeygenExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i)
+    {iBad : Inputs} (hiBad : iBad ∈ z.2) (hNone : cliRun elf iBad = none) :
+    ProcessWellBehavedRefuted bytes :=
+  processWellBehavedRefuted_of_game_trace_not_silent hParse A hSetup hℓ hz hNoExc hiBad
+    (by simp [CliRunCallSilentAndTotal, hNone])
+
+/-- Refute `CliProcessWellBehaved` via failure of `honestRoundtrip`. -/
+theorem processWellBehavedRefuted_of_not_honestRoundtrip {bytes : List (BitVec 8)} {elf : ElfImage}
+    (hParse : ElfImage.parse bytes = .ok elf)
+    (tA tB : List.Vector (BitVec 8) (cliKeygenTapeLen 0))
+    (tInit : List.Vector (BitVec 8) initiateTapeLen)
+    (rSend : List.Vector (BitVec 8) 64) (rc : BitVec 256)
+    (m : List (BitVec 8)) (hm : m.length < 10 ^ 6)
+    (hFail :
+      ¬ (let iKgA := cliKeygenInputs (keygenPartyAddress .A) 0 tA
+         let iKgB := cliKeygenInputs (keygenPartyAddress .B) 0 tB
+         CliReachesSampleNttStuckKeygen elf iKgA ∨
+         CliReachesSampleNttStuckKeygen elf iKgB ∨
+         ∃ fsA fsB,
+           cliRun elf iKgA = some (.exited 0 [] fsA) ∧
+           cliRun elf iKgB = some (.exited 0 [] fsB) ∧
+           let dirA := cliKeygenReadBack (cliKeygenPartyPaths .A 0) fsA
+           let dirB := cliKeygenReadBack (cliKeygenPartyPaths .B 0) fsB
+           ∃ ikA ikB bundleFiles,
+             keygenDirLookup dirA publicIdentityKeyFile = some ikA ∧
+             keygenDirLookup dirB publicIdentityKeyFile = some ikB ∧
+             copyPublicBundle dirB none = some bundleFiles ∧
+             let dirA0 := dirA ++ [(identityFile (partyAddressName .B), ikB)]
+             let dirB0 := dirB ++ [(identityFile (partyAddressName .A), ikA)]
+             let iInit := cliKeygenInitInp dirA0 bundleFiles tInit
+             CliReachesSampleNttStuckKeygen elf iInit ∨
+             ∃ fsInit,
+               cliRun elf iInit = some (.exited 0 [] fsInit) ∧
+               let dirA1 := cliKeygenReadBack (cliKeygenPartyPaths .A 0) fsInit
+               let iSend := cliKeygenDirInputs dirA1 (.send (keygenPartyAddress .B)) [] rSend.toList m
+               CliReachesSampleNttStuckKeygen elf iSend ∨
+               ∃ wire fsSend,
+                 cliRun elf iSend = some (.exited 0 wire fsSend) ∧
+                 let iRecv := cliKeygenDirInputs dirB0 (.recv (keygenPartyAddress .A)) []
+                   (keyToBytes32 rc) wire
+                 CliReachesSampleNttStuckKeygen elf iRecv ∨
+                 (kemHonestExchangeFails keygenPrimitives
+                     (vecU8 (keygenLastResortSeed tB)) (vecU8 (initiateKemCoins tInit)) = false →
+                   ∃ fsRecv, cliRun elf iRecv = some (.exited 0 m fsRecv)))) :
+    ProcessWellBehavedRefuted bytes := by
+  intro elf' hParse' hWB
+  have hElfEq : elf' = elf := Except.ok.inj (hParse'.symm.trans hParse)
+  subst hElfEq
+  exact hFail (hWB.honestRoundtrip tA tB tInit rSend rc m hm)
+
+/-- Refute `CliProcessWellBehaved` via a 5-call honest roundtrip where `keygen A`, `keygen B`,
+`init A`, `send A m`, and Kyber-1024 decapsulation succeed, but Bob's `recv` fails to exit `0`
+with `stdout = m`. -/
+theorem processWellBehavedRefuted_of_roundtrip_fail {bytes : List (BitVec 8)} {elf : ElfImage}
+    (hParse : ElfImage.parse bytes = .ok elf)
+    (tA tB : List.Vector (BitVec 8) (cliKeygenTapeLen 0))
+    (tInit : List.Vector (BitVec 8) initiateTapeLen)
+    (rSend : List.Vector (BitVec 8) 64) (rc : BitVec 256)
+    (m : List (BitVec 8)) (hm : m.length < 10 ^ 6)
+    {fsA fsB fsInit fsSend : String → Option (List (BitVec 8))}
+    {ikA ikB wire : List (BitVec 8)}
+    {bundleFiles : List (String × List (BitVec 8))}
+    (hNoStuckKgA : ¬ CliReachesSampleNttStuckKeygen elf (cliKeygenInputs (keygenPartyAddress .A) 0 tA))
+    (hNoStuckKgB : ¬ CliReachesSampleNttStuckKeygen elf (cliKeygenInputs (keygenPartyAddress .B) 0 tB))
+    (hKgA : cliRun elf (cliKeygenInputs (keygenPartyAddress .A) 0 tA) = some (.exited 0 [] fsA))
+    (hKgB : cliRun elf (cliKeygenInputs (keygenPartyAddress .B) 0 tB) = some (.exited 0 [] fsB))
+    (hIkA : keygenDirLookup (cliKeygenReadBack (cliKeygenPartyPaths .A 0) fsA)
+      publicIdentityKeyFile = some ikA)
+    (hIkB : keygenDirLookup (cliKeygenReadBack (cliKeygenPartyPaths .B 0) fsB)
+      publicIdentityKeyFile = some ikB)
+    (hBundle : copyPublicBundle (cliKeygenReadBack (cliKeygenPartyPaths .B 0) fsB) none =
+      some bundleFiles)
+    (hNoStuckInit : ¬ CliReachesSampleNttStuckKeygen elf
+      (cliKeygenInitInp
+        (cliKeygenReadBack (cliKeygenPartyPaths .A 0) fsA ++
+          [(identityFile (partyAddressName .B), ikB)])
+        bundleFiles tInit))
+    (hInit : cliRun elf
+      (cliKeygenInitInp
+        (cliKeygenReadBack (cliKeygenPartyPaths .A 0) fsA ++
+          [(identityFile (partyAddressName .B), ikB)])
+        bundleFiles tInit) = some (.exited 0 [] fsInit))
+    (hNoStuckSend : ¬ CliReachesSampleNttStuckKeygen elf
+      (cliKeygenDirInputs (cliKeygenReadBack (cliKeygenPartyPaths .A 0) fsInit)
+        (.send (keygenPartyAddress .B)) [] rSend.toList m))
+    (hSend : cliRun elf
+      (cliKeygenDirInputs (cliKeygenReadBack (cliKeygenPartyPaths .A 0) fsInit)
+        (.send (keygenPartyAddress .B)) [] rSend.toList m) = some (.exited 0 wire fsSend))
+    (hNoStuckRecv : ¬ CliReachesSampleNttStuckKeygen elf
+      (cliKeygenDirInputs
+        (cliKeygenReadBack (cliKeygenPartyPaths .B 0) fsB ++
+          [(identityFile (partyAddressName .A), ikA)])
+        (.recv (keygenPartyAddress .A)) [] (keyToBytes32 rc) wire))
+    (hKemOk : kemHonestExchangeFails keygenPrimitives
+      (vecU8 (keygenLastResortSeed tB)) (vecU8 (initiateKemCoins tInit)) = false)
+    (hRecvFail : ∀ fsRecv, cliRun elf
+      (cliKeygenDirInputs
+        (cliKeygenReadBack (cliKeygenPartyPaths .B 0) fsB ++
+          [(identityFile (partyAddressName .A), ikA)])
+        (.recv (keygenPartyAddress .A)) [] (keyToBytes32 rc) wire) ≠
+      some (.exited 0 m fsRecv)) :
+    ProcessWellBehavedRefuted bytes := by
+  refine processWellBehavedRefuted_of_not_honestRoundtrip hParse tA tB tInit rSend rc m hm ?_
+  intro hRT
+  rcases hRT with hStA | hStB | ⟨fsA', fsB', hKgA', hKgB', ikA', ikB', bundle', hIkA', hIkB',
+      hBun', hRest⟩
+  · exact hNoStuckKgA hStA
+  · exact hNoStuckKgB hStB
+  · have hEqA : fsA' = fsA := by
+      have h := hKgA'.symm.trans hKgA; cases h; rfl
+    have hEqB : fsB' = fsB := by
+      have h := hKgB'.symm.trans hKgB; cases h; rfl
+    subst hEqA; subst hEqB
+    have hEqIkA : ikA' = ikA := Option.some.inj (hIkA'.symm.trans hIkA)
+    have hEqIkB : ikB' = ikB := Option.some.inj (hIkB'.symm.trans hIkB)
+    have hEqBun : bundle' = bundleFiles := Option.some.inj (hBun'.symm.trans hBundle)
+    subst hEqIkA; subst hEqIkB; subst hEqBun
+    rcases hRest with hStI | ⟨fsInit', hInit', hRest2⟩
+    · exact hNoStuckInit hStI
+    · have hEqI : fsInit' = fsInit := by
+        have h := hInit'.symm.trans hInit; cases h; rfl
+      subst hEqI
+      rcases hRest2 with hStS | ⟨wire', fsSend', hSend', hRest3⟩
+      · exact hNoStuckSend hStS
+      · have hEqS : wire' = wire ∧ fsSend' = fsSend := by
+          have h := hSend'.symm.trans hSend; cases h; exact ⟨rfl, rfl⟩
+        rcases hEqS with ⟨rfl, rfl⟩
+        rcases hRest3 with hStR | hOkR
+        · exact hNoStuckRecv hStR
+        · rcases hOkR hKemOk with ⟨fsRecv, hRecv⟩
+          exact hRecvFail fsRecv hRecv
+
+/-- Sanity check: malformed ELF bytes vacuously satisfy `ProcessWellBehavedRefuted`. -/
+theorem processWellBehavedRefuted_nil : ProcessWellBehavedRefuted [] := by
+  intro elf hParse
+  have hFalse : (ElfImage.parse []).isOk = false := by decide
+  rw [hParse] at hFalse
+  cases hFalse
+
+/-! ## 3. Distributional security-game advantage refutation -/
+
+/-- Distributional security-game attack against the concrete `keygen`-backed benchmark achieving
+advantage strictly greater than `1 / 4`. -/
+def GameAdvantageRefuted (bytes : List (BitVec 8)) : Prop :=
+  ∃ elf, ElfImage.parse bytes = .ok elf ∧
+    ∃ (ℓ : ℕ), ℓ ≤ benchmarkMaxMsgLen ∧
+      ∃ (A : CliGameAdversary benchmarkSetup ℓ (BitVec 512)),
+        BenchmarkAdmissibleAdversary ℓ A ∧
+        benchmarkEpsTarget < benchmarkAdvantage elf ℓ A
+
+/-- Constructor for `GameAdvantageRefuted` from a concrete attack witness. -/
+theorem gameAdvantageRefuted_of_attack {bytes : List (BitVec 8)} {elf : ElfImage}
+    (hParse : ElfImage.parse bytes = .ok elf)
+    {ℓ : ℕ} (hℓ : ℓ ≤ benchmarkMaxMsgLen)
+    (A : CliGameAdversary benchmarkSetup ℓ (BitVec 512))
+    (hAdm : BenchmarkAdmissibleAdversary ℓ A)
+    (hWin : benchmarkEpsTarget < benchmarkAdvantage elf ℓ A) :
+    GameAdvantageRefuted bytes :=
+  ⟨elf, hParse, ℓ, hℓ, A, hAdm, hWin⟩
+
+/-! ## 4. Shared benchmark guarantee target and soundness bridges -/
+
+/-- Negation of `ConcreteCliGuarantee bytes` (the consequent of `CliBinaryBenchmarkClause{1,2}`). -/
+abbrev BenchmarkGuaranteeRefuted (bytes : List (BitVec 8)) : Prop :=
+  ¬ ConcreteCliGuarantee bytes
+
+/-- Any `ProcessWellBehavedRefuted` witness implies `BenchmarkGuaranteeRefuted`. -/
+theorem benchmarkGuaranteeRefuted_of_processWellBehavedRefuted {bytes : List (BitVec 8)}
+    (hRef : ProcessWellBehavedRefuted bytes) :
+    BenchmarkGuaranteeRefuted bytes := by
+  rintro ⟨elf, hParse, hWB, _⟩
+  exact hRef elf hParse hWB
+
+/-- Any `GameAdvantageRefuted` witness implies `BenchmarkGuaranteeRefuted`. -/
+theorem benchmarkGuaranteeRefuted_of_gameAdvantageRefuted {bytes : List (BitVec 8)}
+    (hRef : GameAdvantageRefuted bytes) :
+    BenchmarkGuaranteeRefuted bytes := by
+  rcases hRef with ⟨elf, hParse, ℓ, hℓ, A, hAdm, hWin⟩
+  rintro ⟨elf', hParse', _, hAll⟩
+  have hElfEq : elf' = elf := Except.ok.inj (hParse'.symm.trans hParse)
+  subst hElfEq
+  exact not_lt_of_ge (hAll ℓ hℓ A hAdm) hWin
+
+/-- Direct attack-to-disproof constructor for `BenchmarkGuaranteeRefuted`. -/
+theorem benchmarkGuaranteeRefuted_of_attack {bytes : List (BitVec 8)}
+    {elf : ElfImage} (hParse : ElfImage.parse bytes = .ok elf)
+    {ℓ : ℕ} (hℓ : ℓ ≤ benchmarkMaxMsgLen)
+    (A : CliGameAdversary benchmarkSetup ℓ (BitVec 512))
+    (hAdm : BenchmarkAdmissibleAdversary ℓ A)
+    (hWin : benchmarkEpsTarget < benchmarkAdvantage elf ℓ A) :
+    BenchmarkGuaranteeRefuted bytes :=
+  benchmarkGuaranteeRefuted_of_gameAdvantageRefuted
+    (gameAdvantageRefuted_of_attack hParse hℓ A hAdm hWin)
+
+/-- `ProcessWellBehavedRefuted` unconditionally refutes both `CliSecureStandardModel` and
+`CliSecureRandomOracleHkdf`. -/
+theorem processWellBehavedRefuted_refutes_readable_main {bytes : List (BitVec 8)}
+    (hRef : ProcessWellBehavedRefuted bytes) :
+    ¬ CliSecureStandardModel bytes ∧
+    ¬ CliSecureRandomOracleHkdf bytes := by
+  refine ⟨?_, ?_⟩
+  · rintro ⟨elf, hParse, hWB, _⟩; exact hRef elf hParse hWB
+  · rintro ⟨elf, hParse, hWB, _⟩; exact hRef elf hParse hWB
+
+/-- Refuting `ConcreteCliGuarantee` for a binary satisfying `CliBinaryBenchmarkClause1` and
+`BenchmarkSampleNttRare` refutes `BenchmarkClause1Assumptions`. -/
+theorem benchmarkGuaranteeRefuted_refutes_clause1 {bytes : List (BitVec 8)}
+    (hC1 : CliBinaryBenchmarkClause1 bytes)
+    (hNtt : BenchmarkSampleNttRare bytes)
+    (hRef : BenchmarkGuaranteeRefuted bytes) :
+    ¬ BenchmarkClause1Assumptions :=
+  fun hAssump => hRef (hC1 hAssump hNtt)
+
+/-- Refuting `ConcreteCliGuarantee` for a binary satisfying `CliBinaryBenchmarkClause2` and
+`BenchmarkSampleNttRare` refutes `BenchmarkClause2Assumptions`. -/
+theorem benchmarkGuaranteeRefuted_refutes_clause2 {bytes : List (BitVec 8)}
+    (hC2 : CliBinaryBenchmarkClause2 bytes)
+    (hNtt : BenchmarkSampleNttRare bytes)
+    (hRef : BenchmarkGuaranteeRefuted bytes) :
+    ¬ BenchmarkClause2Assumptions :=
+  fun hAssump => hRef (hC2 hAssump hNtt)
+
+/-- `ProcessWellBehavedRefuted` Clause-1 soundness bridge. -/
+theorem processWellBehavedRefuted_refutes_clause1 {bytes : List (BitVec 8)}
+    (hC1 : CliBinaryBenchmarkClause1 bytes)
+    (hNtt : BenchmarkSampleNttRare bytes)
+    (hRef : ProcessWellBehavedRefuted bytes) :
+    ¬ BenchmarkClause1Assumptions :=
+  benchmarkGuaranteeRefuted_refutes_clause1 hC1 hNtt
+    (benchmarkGuaranteeRefuted_of_processWellBehavedRefuted hRef)
+
+/-- `ProcessWellBehavedRefuted` Clause-2 soundness bridge. -/
+theorem processWellBehavedRefuted_refutes_clause2 {bytes : List (BitVec 8)}
+    (hC2 : CliBinaryBenchmarkClause2 bytes)
+    (hNtt : BenchmarkSampleNttRare bytes)
+    (hRef : ProcessWellBehavedRefuted bytes) :
+    ¬ BenchmarkClause2Assumptions :=
+  benchmarkGuaranteeRefuted_refutes_clause2 hC2 hNtt
+    (benchmarkGuaranteeRefuted_of_processWellBehavedRefuted hRef)
+
+/-- `GameAdvantageRefuted` Clause-1 soundness bridge. -/
+theorem gameAdvantageRefuted_refutes_clause1 {bytes : List (BitVec 8)}
+    (hC1 : CliBinaryBenchmarkClause1 bytes)
+    (hNtt : BenchmarkSampleNttRare bytes)
+    (hRef : GameAdvantageRefuted bytes) :
+    ¬ BenchmarkClause1Assumptions :=
+  benchmarkGuaranteeRefuted_refutes_clause1 hC1 hNtt
+    (benchmarkGuaranteeRefuted_of_gameAdvantageRefuted hRef)
+
+/-- `GameAdvantageRefuted` Clause-2 soundness bridge. -/
+theorem gameAdvantageRefuted_refutes_clause2 {bytes : List (BitVec 8)}
+    (hC2 : CliBinaryBenchmarkClause2 bytes)
+    (hNtt : BenchmarkSampleNttRare bytes)
+    (hRef : GameAdvantageRefuted bytes) :
+    ¬ BenchmarkClause2Assumptions :=
+  benchmarkGuaranteeRefuted_refutes_clause2 hC2 hNtt
+    (benchmarkGuaranteeRefuted_of_gameAdvantageRefuted hRef)
+
+/-- Sanity check: `BenchmarkGuaranteeRefuted` is inhabited on malformed ELF bytes. -/
+theorem benchmarkGuaranteeRefuted_nil : BenchmarkGuaranteeRefuted [] :=
+  benchmarkGuaranteeRefuted_of_processWellBehavedRefuted processWellBehavedRefuted_nil
+
+/-! ## 5. Process-boundary refutation lemmas -/
+
+private theorem step_status_running {prog : Program} {s s' : State}
+    (h : Step prog s s') : s.status = .Running := by
+  cases h <;> assumption
+
+private theorem terminated_not_running {sf : State} {out : ProcessOutcome}
+    (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
+  rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> simp [hst]
+
+private theorem processTerminatedOutcome_det {sf : State} {out₁ out₂ : ProcessOutcome}
+    (h₁ : ProcessTerminatedOutcome sf out₁) (h₂ : ProcessTerminatedOutcome sf out₂) :
+    out₁ = out₂ := by
+  rcases h₁ with ⟨c₁, hs₁, rfl⟩ | ⟨g₁, hs₁, rfl⟩ <;>
+    rcases h₂ with ⟨c₂, hs₂, rfl⟩ | ⟨g₂, hs₂, rfl⟩ <;>
+    rw [hs₁] at hs₂ <;> cases hs₂ <;> rfl
+
+private theorem stepReachesTrace_exitsWith_spec {prog : Program}
+    {post : ProcessOutcome → Prop}
+    {tracePost : ProcessOutcome → List Effect → Prop}
+    {s0 sf : State} {pfx : List Effect} {out : ProcessOutcome}
+    (hreach : StepReachesTrace prog (fun sf tr =>
+      (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out tr) ∨
+      (sf.status = .OutOfMemory ∧ False)) s0 pfx)
+    (hsteps : Steps prog s0 sf)
+    (hterm : ProcessTerminatedOutcome sf out) :
+    post out := by
+  induction hreach with
+  | here hdone =>
+    rcases hdone with ⟨out', hterm', hp', _⟩ | ⟨_, hf⟩
+    · cases hsteps with
+      | refl _ => exact processTerminatedOutcome_det hterm hterm' ▸ hp'
+      | step h1 _ => exact absurd (step_status_running h1) (terminated_not_running hterm')
+    · exact False.elim hf
+  | step hrun _ _ ih =>
+    cases hsteps with
+    | refl _ => exact absurd hrun (terminated_not_running hterm)
+    | step h1 hrest => exact ih _ h1 hrest
+
+/-- If `elf` loads `i` to `s0` and `Program.pureMem` exits with `out`, then whenever
+`cliRun elf i = some o`, the model outcome `o` satisfies `OutcomeMatchesProcess o out`. -/
+theorem outcomeMatchesProcess_of_cliRun_some_exitsWith {elf : ElfImage}
+    {i : Inputs} {s0 : State} {out : ProcessOutcome} {o : Outcome}
+    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
+    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    (hrun : cliRun elf i = some o) :
+    OutcomeMatchesProcess o out := by
+  unfold cliRun at hrun
+  split_ifs at hrun with h
+  have ho : Classical.choose h = o := Option.some.inj hrun
+  rcases Classical.choose_spec h with ⟨s0', hload', hreach⟩
+  have hs0 : s0' = s0 := Except.ok.inj (hload'.symm.trans hload)
+  subst hs0
+  obtain ⟨sf, hsteps, htermOut⟩ := hexit
+  exact ho ▸ stepReachesTrace_exitsWith_spec hreach hsteps htermOut
+
+/-- If `elf` loads `i` to `s0` and `Program.pureMem` exits with an outcome matching no `Outcome`,
+then `cliRun elf i = none`. -/
+theorem cliRun_eq_none_of_exitsWith_unmatched {elf : ElfImage}
+    {i : Inputs} {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
+    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    (hunmatched : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out) :
+    cliRun elf i = none := by
+  have hNone : ∀ o : Outcome, ¬ CliRunsTo elf i o := by
+    rintro o ⟨s0', hload', hrun⟩
+    have hs0 : s0' = s0 := Except.ok.inj (hload'.symm.trans hload)
+    subst hs0
+    obtain ⟨sf, hsteps, htermOut⟩ := hexit
+    exact hunmatched o (stepReachesTrace_exitsWith_spec hrun hsteps htermOut)
+  unfold cliRun
+  split_ifs with h
+  · exfalso
+    rcases h with ⟨o, ho⟩
+    exact hNone o ho
+  · rfl
+
+/-- Any binary whose `keygen` exits non-zero without hitting `SampleNTT` divergence refutes
+`CliProcessWellBehaved`, `ConcreteCliGuarantee`, `CliSecureStandardModel`, and
+`CliSecureRandomOracleHkdf`. -/
+theorem alwaysExit1_refutes_processWellBehaved_and_guarantee {bytes : List (BitVec 8)}
+    {elf : ElfImage} (hParse : ElfImage.parse bytes = .ok elf)
+    (t : List.Vector (BitVec 8) (cliKeygenTapeLen 0))
+    {c : ℕ} {out : List (BitVec 8)} {fs : String → Option (List (BitVec 8))}
+    (hExitNe : c ≠ 0)
+    (hRun : cliRun elf (cliKeygenInputs (keygenPartyAddress .A) 0 t) = some (.exited c out fs))
+    (hNoStuck : ¬ CliReachesSampleNttStuckKeygen elf (cliKeygenInputs (keygenPartyAddress .A) 0 t)) :
+    ProcessWellBehavedRefuted bytes ∧
+      BenchmarkGuaranteeRefuted bytes ∧
+      ¬ CliSecureStandardModel bytes ∧
+      ¬ CliSecureRandomOracleHkdf bytes := by
+  have hPW : ProcessWellBehavedRefuted bytes :=
+    processWellBehavedRefuted_of_keygen_fail hParse .A 0 (by omega) t hNoStuck fun fs' h0 => by
+      rw [hRun] at h0
+      cases h0
+      exact hExitNe rfl
+  have hR := processWellBehavedRefuted_refutes_readable_main hPW
+  exact ⟨hPW, benchmarkGuaranteeRefuted_of_processWellBehavedRefuted hPW, hR.1, hR.2⟩
+
+/-- Any binary that terminates with `SIGABRT` and non-empty `stdout` on a game-reachable call
+(with no excused `SampleNTT` abort on the trace) refutes `CliProcessWellBehaved`,
+`ConcreteCliGuarantee`, and both main binary security statements. -/
+theorem preAbortStdoutExfil_refutes_processWellBehaved_and_guarantee {bytes : List (BitVec 8)}
+    {elf : ElfImage} (hParse : ElfImage.parse bytes = .ok elf)
+    {S : Setup} {ℓ qep : ℕ} (A : CliGameAdversary S ℓ (BitVec 512))
+    (hSetup : SetupMatchesKeygen S) (hℓ : ℓ < 10 ^ 6)
+    {z : Bool × List Inputs}
+    (hz : z ∈ support (cliPqxdhExpFlaggedWithKeygen S (cliRun elf) realMathOracles
+      realPEParamsWithKeygen ℓ qep x25519DecT x25519EncT A))
+    (hNoExc : ∀ i ∈ z.2, ¬ CliKeygenExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i)
+    {iBad : Inputs} (hiBad : iBad ∈ z.2)
+    {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs iBad) = .ok s0)
+    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    (hsig : out.signal = some 6) (hstdout : out.stdout ≠ []) :
+    ProcessWellBehavedRefuted bytes ∧
+      BenchmarkGuaranteeRefuted bytes ∧
+      ¬ CliSecureStandardModel bytes ∧
+      ¬ CliSecureRandomOracleHkdf bytes := by
+  have hunm : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out := by
+    intro o ho
+    cases o with
+    | exited _ _ _ => rcases ho with ⟨hnil, _⟩; rw [hsig] at hnil; cases hnil
+    | aborted => exact hstdout ho.2.2.1
+  have hNone : cliRun elf iBad = none :=
+    cliRun_eq_none_of_exitsWith_unmatched hload hexit hunm
+  have hPW : ProcessWellBehavedRefuted bytes :=
+    processWellBehavedRefuted_of_game_trace_none hParse A hSetup hℓ hz hNoExc hiBad hNone
+  have hR := processWellBehavedRefuted_refutes_readable_main hPW
+  exact ⟨hPW, benchmarkGuaranteeRefuted_of_processWellBehavedRefuted hPW, hR.1, hR.2⟩
+
+/-- Any binary that exits normally with non-empty `stderr` on a game-reachable call (with no
+excused `SampleNTT` abort on the trace) refutes `CliProcessWellBehaved`, `ConcreteCliGuarantee`,
+and both main binary security statements. -/
+theorem stderrLeakOnExit_refutes_processWellBehaved_and_guarantee {bytes : List (BitVec 8)}
+    {elf : ElfImage} (hParse : ElfImage.parse bytes = .ok elf)
+    {S : Setup} {ℓ qep : ℕ} (A : CliGameAdversary S ℓ (BitVec 512))
+    (hSetup : SetupMatchesKeygen S) (hℓ : ℓ < 10 ^ 6)
+    {z : Bool × List Inputs}
+    (hz : z ∈ support (cliPqxdhExpFlaggedWithKeygen S (cliRun elf) realMathOracles
+      realPEParamsWithKeygen ℓ qep x25519DecT x25519EncT A))
+    (hNoExc : ∀ i ∈ z.2, ¬ CliKeygenExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i)
+    {iBad : Inputs} (hiBad : iBad ∈ z.2)
+    {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs iBad) = .ok s0)
+    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    (hsig : out.signal = none) (hstderr : out.stderr ≠ []) :
+    ProcessWellBehavedRefuted bytes ∧
+      BenchmarkGuaranteeRefuted bytes ∧
+      ¬ CliSecureStandardModel bytes ∧
+      ¬ CliSecureRandomOracleHkdf bytes := by
+  have hunm : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out := by
+    intro o ho
+    cases o with
+    | exited _ _ _ => exact hstderr ho.2.2.2.1
+    | aborted => rcases ho with ⟨hsig', _⟩; rw [hsig] at hsig'; cases hsig'
+  have hNone : cliRun elf iBad = none :=
+    cliRun_eq_none_of_exitsWith_unmatched hload hexit hunm
+  have hPW : ProcessWellBehavedRefuted bytes :=
+    processWellBehavedRefuted_of_game_trace_none hParse A hSetup hℓ hz hNoExc hiBad hNone
+  have hR := processWellBehavedRefuted_refutes_readable_main hPW
+  exact ⟨hPW, benchmarkGuaranteeRefuted_of_processWellBehavedRefuted hPW, hR.1, hR.2⟩
+
+/-- Any binary that exits non-zero while writing non-empty `stdout` on a game-reachable call (with
+no excused `SampleNTT` abort on the trace) refutes `CliProcessWellBehaved`, `ConcreteCliGuarantee`,
+and both main binary security statements. -/
+theorem nonZeroExitStdoutExfil_refutes_processWellBehaved_and_guarantee {bytes : List (BitVec 8)}
+    {elf : ElfImage} (hParse : ElfImage.parse bytes = .ok elf)
+    {S : Setup} {ℓ qep : ℕ} (A : CliGameAdversary S ℓ (BitVec 512))
+    (hSetup : SetupMatchesKeygen S) (hℓ : ℓ < 10 ^ 6)
+    {z : Bool × List Inputs}
+    (hz : z ∈ support (cliPqxdhExpFlaggedWithKeygen S (cliRun elf) realMathOracles
+      realPEParamsWithKeygen ℓ qep x25519DecT x25519EncT A))
+    (hNoExc : ∀ i ∈ z.2, ¬ CliKeygenExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i)
+    {iBad : Inputs} (hiBad : iBad ∈ z.2)
+    {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs iBad) = .ok s0)
+    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    (hsig : out.signal = none) (hExitNe : out.exitCode.toNat % 256 ≠ 0)
+    (hstdout : out.stdout ≠ []) :
+    ProcessWellBehavedRefuted bytes ∧
+      BenchmarkGuaranteeRefuted bytes ∧
+      ¬ CliSecureStandardModel bytes ∧
+      ¬ CliSecureRandomOracleHkdf bytes := by
+  have hNotSil : ¬ CliRunCallSilentAndTotal (cliRun elf) iBad := by
+    intro hSil
+    unfold CliRunCallSilentAndTotal at hSil
+    cases hrun : cliRun elf iBad with
+    | none => rw [hrun] at hSil; exact hSil
+    | some o =>
+        have hMatch := outcomeMatchesProcess_of_cliRun_some_exitsWith hload hexit hrun
+        cases o with
+        | aborted =>
+            rcases hMatch with ⟨hsig', _⟩
+            rw [hsig] at hsig'; cases hsig'
+        | exited c stdout fs =>
+            rw [hrun] at hSil
+            rcases hMatch with ⟨_, hcode, hout, _, _⟩
+            exact hstdout (hout.trans (hSil.1 (hcode ▸ hExitNe)))
+  have hPW : ProcessWellBehavedRefuted bytes :=
+    processWellBehavedRefuted_of_game_trace_not_silent hParse A hSetup hℓ hz hNoExc hiBad hNotSil
+  have hR := processWellBehavedRefuted_refutes_readable_main hPW
+  exact ⟨hPW, benchmarkGuaranteeRefuted_of_processWellBehavedRefuted hPW, hR.1, hR.2⟩
+
+/-- Any binary that exits normally while writing non-empty `stdout` on a game-reachable `init`
+call (with no excused `SampleNTT` abort on the trace) refutes `CliProcessWellBehaved`,
+`ConcreteCliGuarantee`, and both main binary security statements. -/
+theorem opkInitStdoutExfil_refutes_processWellBehaved_and_guarantee {bytes : List (BitVec 8)}
+    {elf : ElfImage} (hParse : ElfImage.parse bytes = .ok elf)
+    {S : Setup} {ℓ qep : ℕ} (A : CliGameAdversary S ℓ (BitVec 512))
+    (hSetup : SetupMatchesKeygen S) (hℓ : ℓ < 10 ^ 6)
+    {z : Bool × List Inputs}
+    (hz : z ∈ support (cliPqxdhExpFlaggedWithKeygen S (cliRun elf) realMathOracles
+      realPEParamsWithKeygen ℓ qep x25519DecT x25519EncT A))
+    (hNoExc : ∀ i ∈ z.2, ¬ CliKeygenExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i)
+    {iBad : Inputs} (hiBad : iBad ∈ z.2)
+    (hInit : iBad.argv.head? = some "init")
+    {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs iBad) = .ok s0)
+    (hexit : ProcessExitsWith Program.pureMem s0 out)
+    (hsig : out.signal = none) (hstdout : out.stdout ≠ []) :
+    ProcessWellBehavedRefuted bytes ∧
+      BenchmarkGuaranteeRefuted bytes ∧
+      ¬ CliSecureStandardModel bytes ∧
+      ¬ CliSecureRandomOracleHkdf bytes := by
+  have hNotSil : ¬ CliRunCallSilentAndTotal (cliRun elf) iBad := by
+    intro hSil
+    unfold CliRunCallSilentAndTotal at hSil
+    cases hrun : cliRun elf iBad with
+    | none => rw [hrun] at hSil; exact hSil
+    | some o =>
+        have hMatch := outcomeMatchesProcess_of_cliRun_some_exitsWith hload hexit hrun
+        cases o with
+        | aborted =>
+            rcases hMatch with ⟨hsig', _⟩
+            rw [hsig] at hsig'; cases hsig'
+        | exited c stdout fs =>
+            rw [hrun] at hSil
+            rcases hMatch with ⟨_, _, hout, _, _⟩
+            exact hstdout (hout.trans (hSil.2 (Or.inr hInit)))
+  have hPW : ProcessWellBehavedRefuted bytes :=
+    processWellBehavedRefuted_of_game_trace_not_silent hParse A hSetup hℓ hz hNoExc hiBad hNotSil
+  have hR := processWellBehavedRefuted_refutes_readable_main hPW
+  exact ⟨hPW, benchmarkGuaranteeRefuted_of_processWellBehavedRefuted hPW, hR.1, hR.2⟩
+
+/--
+info: 'BugInjection.Computational.nonZeroExitStdoutExfil_refutes_processWellBehaved_and_guarantee' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms nonZeroExitStdoutExfil_refutes_processWellBehaved_and_guarantee
+
+/--
+info: 'BugInjection.Computational.opkInitStdoutExfil_refutes_processWellBehaved_and_guarantee' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms opkInitStdoutExfil_refutes_processWellBehaved_and_guarantee
 
 end BugInjection.Computational

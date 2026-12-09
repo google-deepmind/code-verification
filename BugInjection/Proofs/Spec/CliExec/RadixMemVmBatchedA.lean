@@ -47,17 +47,20 @@ theorem btSet_btSet_same {α : Type} :
     simp [btSet, mkTwig_eq, Nat.beq_refl]
   | d + 1, .twig kj u, k, v1, v2 => by
     dsimp only [btSet]
+    simp only [bool_rec_eq, nat_rec_mod2_eq]
     cases hk : Nat.beq k kj
     · simp only [Bool.false_eq_true, ↓reduceIte]
       cases hkj2 : Nat.beq (Nat.mod kj 2) 0 <;> cases hk2 : Nat.beq (Nat.mod k 2) 0 <;>
-        simp [mkTwig_eq, mkBranchL_eq, mkBranchR_eq, btSet, hk2, btSet_twig_same, btSet_btSet_same d]
+        simp [mkTwig_eq, mkBranchL_eq, mkBranchR_eq, btSet, nat_rec_mod2_eq,
+          hk2, btSet_twig_same, btSet_btSet_same d]
     · have heq : k = kj := Nat.beq_eq.mp hk
       subst heq
       simp [btSet, Nat.beq_refl]
   | d + 1, .branch lo hi, k, v1, v2 => by
     dsimp only [btSet]
+    rw [nat_rec_mod2_eq]
     cases hk2 : Nat.beq (Nat.mod k 2) 0 <;>
-      simp [mkBranchL_eq, mkBranchR_eq, btSet, hk2, btSet_btSet_same d]
+      simp [mkBranchL_eq, mkBranchR_eq, btSet, nat_rec_mod2_eq, hk2, btSet_btSet_same d]
 
 theorem btDel_btSet_of_btGet_eq_some {α : Type} :
     ∀ (d : Nat) (tr : BinTree α) (k : Nat) (v0 v1 : α),
@@ -73,6 +76,7 @@ theorem btDel_btSet_of_btGet_eq_some {α : Type} :
   | 0, .branch _ _, _, _, _, h => by simp [btGet] at h
   | d + 1, .branch lo hi, k, v0, v1, h => by
     dsimp only [btGet, btSet] at h ⊢
+    rw [nat_rec_mod2_eq]
     cases hk2 : Nat.beq (Nat.mod k 2) 0
     · simp only [hk2, Bool.false_eq_true, ↓reduceIte] at h ⊢
       rw [mkBranchR_eq]

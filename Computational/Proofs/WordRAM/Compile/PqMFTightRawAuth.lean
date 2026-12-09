@@ -121,7 +121,7 @@ open Computational.Proofs.WordRAM.Native.PqQuerySer (PqIfaceQuerySer pqAuthPrimQ
 
 /-! ## §1. Generic 1-Stage & 2-Stage `Auth` `RawStats` Builders -/
 
-private abbrev PhaseCanonStats {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+abbrev PhaseCanonStats {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {Γ0 Γ1 : List (Ty pqAtomicSig)} {t0 t1 : Ty pqAtomicSig} (Ksz Kn Klen : Nat)
     (c0 : Comp pqAtomicOps I Γ0 t0) (c1 : Comp pqAtomicOps I Γ1 t1) : Prop :=
   compSamps c1 = compSamps c0 ∧ compQueries c1 = compQueries c0 ∧
@@ -177,7 +177,7 @@ private theorem phase_raw_pqAuthG {ιT ιW : Type} {T : OracleSpec ιT}
   simp only [pqAuthTightCompLen_reSampC, compSamps_reSampC, compQueries_reSampC] at h
   exact h
 
-private theorem generic_auth_raw1 {ιT ιW κ : Type} {T : OracleSpec ιT}
+theorem generic_auth_raw1 {ιT ιW κ : Type} {T : OracleSpec ιT}
     {I : Iface pqAtomicSig T} {W : OracleSpec ιW}
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)] {B : PqIfaceAnsBridge I W}
     {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G} {rIn aIn aOut out : Ty pqAtomicSig}
@@ -250,7 +250,7 @@ private theorem generic_auth_raw1 {ιT ιW κ : Type} {T : OracleSpec ιT}
     (by dsimp only [EC, reSampR]; omega) (by dsimp only [EC, reSampR]; omega)
     (by dsimp only [EC, reSampR]; omega)
 
-private theorem generic_auth_raw2 {ιT ιW κ : Type} {T : OracleSpec ιT}
+theorem generic_auth_raw2 {ιT ιW κ : Type} {T : OracleSpec ιT}
     {I : Iface pqAtomicSig T} {W : OracleSpec ιW}
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)] {B : PqIfaceAnsBridge I W}
     {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G} {rIn aIn aOut ch rIn2 out : Ty pqAtomicSig}

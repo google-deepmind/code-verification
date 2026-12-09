@@ -48,11 +48,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsTop
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches SepProp StackBelow
   ptsTo ptsTo_append ptsToUninit regsOwn sepConj_assoc sepExists_intro
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open CryptoGames.MLKEM (
   Kyber1024DecapsTerminates kyber1024DecapsVec
   Poly zeroPoly byteDecodeMod compressAndEncode decodeAndDecompress
@@ -430,7 +430,7 @@ theorem kyber_decapsulate_neon_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       (rb0 := rb0) (rb := rb8) (sp1 := sp1) (spF := spF) (sretPtr := sretPtr) (ctPtr := ctPtr)
       (Q := ptsTo skPtr dqSk sk.toList)
       hkBar'_len hctP_len hkRej_len hsp0_ge hsp0_al rfl rfl hsp8 hx29_8 hx22_8)
-  refine Carbon.sepConj_mono_right _ (Carbon.sepExists_mono fun rb' => ?_)
+  refine AtomSep.sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' => ?_)
   rw [hpure]
   sep_frame
 

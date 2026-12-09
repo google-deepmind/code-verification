@@ -12,6 +12,8 @@ module
 /-!
 # External Stub Symbols and Wire Constants
 
+**Trusted: definitions used by the statement.**
+
 ELF symbol names for hooked cryptographic primitives in `signal-session` and wire-framing tag and
 length constants.
 -/

@@ -33,12 +33,12 @@ namespace LibsignalBinary.Proofs.Spqr.KdfConcat
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs StackBelow
   emp ptsTo ptsToU64 ptsToUninit ptsTo_nil ptsTo_append ptsToUninit_zero ptsToUninit_add
   regsOwn Reaches bupd_intro sepExists_intro pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (
@@ -95,20 +95,20 @@ theorem spqrExactByteVecOwn_to_vec {block : BitVec 64 → Nat → SepProp}
     {hdrPtr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} :
     SpqrExactByteVecOwn block hdrPtr dq bs ⊢ SpqrByteVecOwn block hdrPtr dq bs := by
   unfold SpqrExactByteVecOwn SpqrByteVecOwn
-  apply Carbon.sepExists_elim
+  apply AtomSep.sepExists_elim
   intro bufPtr
   refine Entails.trans ?_ (sepExists_intro _ bs.length)
   refine Entails.trans ?_ (sepExists_intro _ bufPtr)
   by_cases hz : bs.length = 0
   · simp only [hz, ↓reduceIte]
-    apply Carbon.pure_sepConj_elim_left; intro ⟨h1, h2, h3, h4⟩
+    apply AtomSep.pure_sepConj_elim_left; intro ⟨h1, h2, h3, h4⟩
     exact pure_sepConj_intro_left ⟨h1, Nat.le_refl _, h2, h3, h4⟩ (by sep_cancel)
   · by_cases hdq : dq = .full
     · simp only [hz, hdq, ↓reduceIte, Nat.sub_self, ptsToUninit_zero]
-      apply Carbon.pure_sepConj_elim_left; intro ⟨h1, h2, h3, h4⟩
+      apply AtomSep.pure_sepConj_elim_left; intro ⟨h1, h2, h3, h4⟩
       exact pure_sepConj_intro_left ⟨h1, Nat.le_refl _, h2, h3, h4⟩ (by sep_cancel)
     · simp only [hz, hdq, ↓reduceIte]
-      apply Carbon.pure_sepConj_elim_left; intro ⟨h1, h2, h3, h4⟩
+      apply AtomSep.pure_sepConj_elim_left; intro ⟨h1, h2, h3, h4⟩
       exact pure_sepConj_intro_left ⟨h1, Nat.le_refl _, h2, h3, h4⟩ (by sep_cancel)
 
 theorem max_malloc_req_lt_pow63 : MAX_MALLOC_REQ < 2 ^ 63 := by decide
@@ -144,15 +144,15 @@ theorem ofNat64_sub {a b : Nat} (hle : b ≤ a) (ha : a < 2 ^ 64) :
   exact hle
 
 @[local simp] theorem readSlice_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice Arm64.leBytes64; rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice Arm64.leBytes64; rfl
 
 theorem ldp_pair_fst (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
   rw [readSlice_leBytes64_pair]; simp
 
 theorem ldp_pair_snd (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
   rw [readSlice_leBytes64_pair]; simp
 
 theorem reaches_pull_pure_mid4 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -175,7 +175,7 @@ theorem pack_exact_sret {block : BitVec 64 → Nat → SepProp}
       (if bs.length = 0 then emp else ptsTo bufPtr .full bs ∗ block bufPtr bs.length)) ⊢
     SpqrExactByteVecOwn block sret .full bs := by
   unfold SpqrExactByteVecOwn
-  rw [Carbon.Pure.leBytes128_append, ← ptsToU64_pair_eq, Carbon.sepConj_assoc]
+  rw [AtomSep.Pure.leBytes128_append, ← ptsToU64_pair_eq, AtomSep.sepConj_assoc]
   change (ptsToU64 sret .full (BitVec.ofNat 64 bs.length) ∗
       ptsToU64 (sret + 8#64) .full bufPtr ∗
       ptsToU64 (sret + 16#64) .full (BitVec.ofNat 64 bs.length) ∗ _) ⊢ _
@@ -222,17 +222,7 @@ theorem pack_exact_sret {block : BitVec 64 → Nat → SepProp}
     ptsTo p1 dq1 s1 ∗
     heap (physAvail - optAllocPhysCost tot) (slotsAvail - optAllocSlotsCost tot)
 
-theorem sliceConcat2ExactSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sret slicesPtr p0 p1 : BitVec 64)
-    (dqArr dq0 dq1 : Dfrac) (s0 s1 : List (BitVec 8)) (pa sa asn : Nat) :
-    (sliceConcat2ExactSpec heap block sret slicesPtr p0 p1 dqArr dq0 dq1 s0 s1 pa sa asn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sliceConcat2ExactSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sret slicesPtr p0 p1 : BitVec 64)
-    (dqArr dq0 dq1 : Dfrac) (s0 s1 : List (BitVec 8)) (pa sa asn : Nat) :
-    (sliceConcat2ExactSpec heap block sret slicesPtr p0 p1 dqArr dq0 dq1 s0 s1 pa sa asn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sliceConcat2ExactSpec
 
 /-- `SpqrByteVecOwn` `AbiSpec` for `<[&[u8]] as Concat<u8>>::concat` over 2 slices `[s0, s1]`. -/
 @[expose] def sliceConcat2Spec (heap : Nat → Nat → SepProp)
@@ -252,18 +242,6 @@ theorem sliceConcat2ExactSpec_frameX30 (heap : Nat → Nat → SepProp)
     ptsTo p0 dq0 s0 ∗
     ptsTo p1 dq1 s1 ∗
     heap (physAvail - optAllocPhysCost tot) (slotsAvail - optAllocSlotsCost tot)
-
-theorem sliceConcat2Spec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sret slicesPtr p0 p1 : BitVec 64)
-    (dqArr dq0 dq1 : Dfrac) (s0 s1 : List (BitVec 8)) (pa sa asn : Nat) :
-    (sliceConcat2Spec heap block sret slicesPtr p0 p1 dqArr dq0 dq1 s0 s1 pa sa asn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sliceConcat2Spec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sret slicesPtr p0 p1 : BitVec 64)
-    (dqArr dq0 dq1 : Dfrac) (s0 s1 : List (BitVec 8)) (pa sa asn : Nat) :
-    (sliceConcat2Spec heap block sret slicesPtr p0 p1 dqArr dq0 dq1 s0 s1 pa sa asn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 set_option maxHeartbeats 400000 in
 private theorem slice_concat2_nil_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

@@ -34,7 +34,7 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsProst2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU64 ptsToUninit regsOwn StackBelow Reaches
   sepExists sepExists_intro
@@ -43,7 +43,7 @@ open Carbon (
   sepConj_mono_left sepConj_mono_right
   sepConj_assoc bupd_frame_l bupd_frame_r ptsTo_uninit_of_full ptsTo_append ptsToUninit_add
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoVerification.LibsignalProtoCodec (decodeVarint decodeVarintAux)
@@ -117,7 +117,7 @@ theorem ptsToU64_pair_eq (p a b : BitVec 64) :
 
 theorem slice16_to_uninit (slicePtr a b : BitVec 64) :
     (ptsToU64 slicePtr .full a ∗ ptsToU64 (slicePtr + 8#64) .full b) ⊢
-      Carbon.bupd (ptsToUninit slicePtr 16) := by
+      AtomSep.bupd (ptsToUninit slicePtr 16) := by
   rw [← ptsToU64_pair_eq]
   have hl16 : (leBytes64 a ++ leBytes64 b).length = 16 := by simp [leBytes64]
   rw [← hl16]
@@ -212,7 +212,7 @@ theorem reaches_forget_ptsTo_from_2nd {onExit : ProcessOutcome → Prop} {pc : B
 
 theorem reaches_bupd_from_2nd {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx : SepProp} {r : MachineRegs} {rest P Q F : SepProp} {post : BitVec 64 → SepProp}
-    (hbupd : P ⊢ Carbon.bupd Q) (hextract : rest ⊢ P ∗ F)
+    (hbupd : P ⊢ AtomSep.bupd Q) (hextract : rest ⊢ P ∗ F)
     (hk : Reaches onExit pc (ctx ∗ regsOwn r ∗ (Q ∗ F)) post) :
     Reaches onExit pc (ctx ∗ regsOwn r ∗ rest) post := by
   refine Reaches.mono_pre (sepConj_mono_right _ (sepConj_mono_right _ hextract)) ?_
@@ -706,7 +706,7 @@ theorem slice_err_at_240 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     ptsToU64_pair_eq sretPtr 1#64]
   sym_ret
   have _ := hpad8
-  refine Entails.trans ?_ (Carbon.bupd_intro _)
+  refine Entails.trans ?_ (AtomSep.bupd_intro _)
   refine Entails.trans ?_ (sepExists_intro _ rb_ret.x0)
   refine Entails.trans ?_ (sepExists_intro _ pad8)
   sep_frame

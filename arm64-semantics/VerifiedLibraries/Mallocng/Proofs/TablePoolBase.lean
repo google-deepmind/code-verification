@@ -35,8 +35,8 @@ namespace VerifiedLibraries.Mallocng
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 /-! ## 1. `SwissTable` Surplus, Pool Small-Group Predicates, & List Sum Helpers -/

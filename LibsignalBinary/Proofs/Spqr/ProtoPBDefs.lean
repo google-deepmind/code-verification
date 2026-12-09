@@ -34,7 +34,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.ProtoPBDefs
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac ptsTo ptsToU64
 )
 open CryptoVerification.LibsignalSpqrV1 (

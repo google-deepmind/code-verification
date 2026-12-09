@@ -10,49 +10,6 @@ limitations under the License.
 module
 
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperShiftedFS2 -- proof-setup: allow-public-import
-import Computational.Proofs.CryptoGames.FSAEAD.HybridLazy
-import Computational.Proofs.CryptoGames.FSAEAD.Theorem5On
-import Computational.Proofs.CryptoGames.FSAEAD.Theorem5Start
-import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePRNG
-import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma10Aux
-import Computational.Proofs.E2E.RefuseCorrB0Core
-import Computational.Proofs.E2E.Relabel.GameEq
-import Computational.Proofs.E2E.SpkHop1A
-import Computational.Proofs.HeadlineV1.CouplingV1
-import Computational.Proofs.HeadlineV1.SignedRefineC
-import Computational.Proofs.ReductionDsl.AtomicTablesHonest
-import Computational.Proofs.ReductionDsl.Fig8Atomic
-import Computational.Proofs.ReductionDsl.Fig8ExcessCosts
-import Computational.Proofs.ReductionDsl.Fig8SourceCosts
-import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
-import Computational.Proofs.ReductionDsl.LibsignalBoundDDHChain
-import Computational.Proofs.ReductionDsl.MacroLift
-import Computational.Proofs.ReductionDsl.PureAuxMacroLift
-import Computational.Proofs.ReductionDsl.SM.DeliverForge
-import Computational.Proofs.ReductionDsl.SM.Engine
-import Computational.Proofs.ReductionDsl.SM.GameCosted
-import Computational.Proofs.ReductionDsl.SM.RedCKA
-import Computational.Proofs.ReductionDsl.SM.RedFS
-import Computational.Proofs.ReductionDsl.SM.RedPRNG
-import Computational.Proofs.ReductionDsl.SM.Theorem1
-import Computational.Proofs.ReductionDsl.Soundness
-import Computational.Proofs.SessionCostedFig8.Bundles
-import Computational.Proofs.SessionCostedFig8.ProgSizeBounds
-import Computational.Proofs.SpecLemmas.Reductions.Primitives.CKA.CostedTables
-import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables
-import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.EtM
-import Mathlib.Data.FinEnum
-import Mathlib.Data.Fintype.BigOperators
-import Mathlib.Data.List.Dedup
-import ToMathlib.Control.StateT
-import VCVio.CryptoFoundations.SecExp
-import VCVio.EvalDist.EvalDistEq
-import VCVio.OracleComp.Constructions.SampleableType.Measure
-import VCVio.OracleComp.EvalDist.AnswerMeasure
-import VCVio.OracleComp.QueryTracking.QueryBound
-import VCVio.OracleComp.SimSemantics.Append
-import VCVio.OracleComp.SimSemantics.StateT.StateProjection
-import VCVio.ProgramLogic.Unary.HoareTriple
 
 /-!
 # Shifted-Paper Lemma 11 at `Δ = 2`, Part 2
@@ -132,6 +89,47 @@ theorem stepLFixedDFShiftedDir2Paper_corr (cka : CKAScheme KC Γ CCoins T I)
     implEDFShiftedPaper_corr_congr l (hooksLocalFixed cka prng fs mo j k_fs)
       (hooksLocalFixed cka prng fs (moAuth mo) j k_fs) rfl]
 
+private theorem shiftLe_vRecv_b1 (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (mo : Mode) {j : ℕ}
+    (P : Party) (c : Header T × E) (esL : EStateL Γ T Sig SS RS M E K I)
+    (failProp : ℕ → Prop) [∀ t', Decidable (failProp t')]
+    (hle : esL.h.sessions.length ≤ j) (hinv : TabSessInv mo esL.h) :
+    ShiftLe mo j (fun r => r.2.h)
+      (simulateQ lImpl
+        ((liftH (vRecv (hooksLocal cka prng fs mo) esL.g P (esL.g.st P) c none) >>=
+          fun res_vr => recvB1Post (hooksLocal cka prng fs mo) mo.tStar (moAuth mo).cfg P failProp
+            esL.g res_vr).run esL))
+      (fun k_fs => simulateQ lImpl
+        ((liftH (vRecv (hooksLocalFixed cka prng fs mo j k_fs) esL.g P (esL.g.st P) c none) >>=
+          fun res_vr => recvB1Post (hooksLocalFixed cka prng fs mo j k_fs) mo.tStar
+            (moAuth mo).cfg P failProp esL.g res_vr).run esL)) := by
+  simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind]
+  refine (shiftLe_vRecv cka prng fs mo esL.g P (esL.g.st P) c none hle hinv).post mo _ ?_
+  intro a b hb; rcases a with ⟨res_vr, h'⟩; cases res_vr with
+  | none =>
+    simp only [recvB1Post, abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
+      simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩
+  | some res_vr' =>
+    cases res_vr' with
+    | none =>
+      simp only [recvB1Post, StateT.run_pure, simulateQ_pure, support_pure,
+        Set.mem_singleton_iff] at hb
+      subst hb; exact ⟨rfl, rfl⟩
+    | some val =>
+      rcases val with ⟨st', t', i', m'⟩; simp only [recvB1Post] at hb
+      split at hb
+      · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
+        subst hb; exact ⟨rfl, rfl⟩
+      · split at hb
+        · simp only [commitE, hooksLocal, run_liftH, StateT.run_bind, StateT.run_pure, pure_bind,
+            StateT.run_modify, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
+          subst hb; exact ⟨rfl, rfl⟩
+        · split at hb
+          · simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
+              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩
+          · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
+            subst hb; exact ⟨rfl, rfl⟩
+
 set_option maxHeartbeats 400000 in
 theorem shiftLe_stepLDFShiftedDir2Paper (cka : CKAScheme KC Γ CCoins T I)
     (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep l : ℕ)
@@ -150,77 +148,41 @@ theorem shiftLe_stepLDFShiftedDir2Paper (cka : CKAScheme KC Γ CCoins T I)
   · simp only [stepLDFShiftedDir2Paper, stepLFixedDFShiftedDir2Paper, implEDFShiftedPaper_q3_moAuth]
     exact shiftLe_stepL cka prng fs Δcka qep mo (.inr (.inl (.inl (.inr q3)))) hle hinv
   · simp only [stepLDFShiftedDir2Paper, stepLFixedDFShiftedDir2Paper, implEDFShiftedB1,
-      QueryImpl.add_apply, injectEB1, StateT.run_bind, StateT.run_get, pure_bind]
-    split
-    · simp only [StateT.run_pure, simulateQ_pure]; exact ShiftLe.pure mo _ hle hinv
-    · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind]
-      refine (shiftLe_vRecv cka prng fs mo esL.g P (esL.g.st P) c none hle hinv).post mo _ ?_
-      intro a b hb; rcases a with ⟨res_vr, h'⟩; cases res_vr with
-      | none =>
-        simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-          simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-        subst hb; exact ⟨rfl, rfl⟩
-      | some res_vr' =>
-        cases res_vr' with
-        | none =>
-          simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-          subst hb; exact ⟨rfl, rfl⟩
-        | some val =>
-          rcases val with ⟨st', t', i', m'⟩; simp only at hb
-          split at hb
-          · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-            subst hb; exact ⟨rfl, rfl⟩
-          · split at hb
-            · simp only [commitE, hooksLocal, run_liftH, StateT.run_bind,
-                StateT.run_pure, pure_bind, StateT.run_modify, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hb
-              subst hb; exact ⟨rfl, rfl⟩
-            · split at hb
-              · simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-                  simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-                subst hb; exact ⟨rfl, rfl⟩
-              · simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                  Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩
+      QueryImpl.add_apply]
+    by_cases hguard : (esL.abort || esL.g.win || (esL.g.inTransit P.other c).isSome ||
+        !esL.g.safeInj 2) = true
+    · simp only [injectEB1, StateT.run_bind, StateT.run_get, pure_bind, hguard, ↓reduceIte,
+        StateT.run_pure, simulateQ_pure]
+      exact ShiftLe.pure mo _ hle hinv
+    · have hguardL := Bool.eq_false_iff.mpr hguard
+      simp only [injectEB1_run_eq _ qep mo.tStar _ P c esL hguardL]
+      exact shiftLe_vRecv_b1 cka prng fs mo P c esL (fun t' => qep + 1 < t') hle hinv
   · rw [← shiftLe_moAuth]
     simp only [stepLDFShiftedDir2Paper_corr, stepLFixedDFShiftedDir2Paper_corr]
     exact shiftLe_stepLDFShiftedPaper cka prng fs Δcka qep l (moAuth mo)
       (.inr (.inl (.inr P))) hle hinv
   · simp only [stepLDFShiftedDir2Paper, stepLFixedDFShiftedDir2Paper, implEDFShiftedB1,
-      QueryImpl.add_apply, deliverForgeEB1, StateT.run_bind, StateT.run_get, pure_bind]
-    split
-    · simp only [StateT.run_pure, simulateQ_pure]; exact ShiftLe.pure mo _ hle hinv
-    · split
-      · simp only [StateT.run_pure, simulateQ_pure]; exact ShiftLe.pure mo _ hle hinv
-      · split
-        · simp only [StateT.run_pure, simulateQ_pure]; exact ShiftLe.pure mo _ hle hinv
-        · simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind]
-          refine (shiftLe_vRecv cka prng fs mo esL.g P (esL.g.st P) c' none hle hinv).post mo _ ?_
-          intro a b hb; rcases a with ⟨res_vr, h'⟩; cases res_vr with
-          | none =>
-            simp only [abortE, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-            subst hb; exact ⟨rfl, rfl⟩
-          | some res_vr' =>
-            cases res_vr' with
-            | none =>
-              simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩
-            | some val =>
-              rcases val with ⟨st', t', i', m'⟩; simp only at hb
-              split at hb
-              · simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                  Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩
-              · split at hb
-                · simp only [commitE, hooksLocal, run_liftH, StateT.run_bind,
-                    StateT.run_pure, pure_bind, StateT.run_modify, simulateQ_pure, support_pure,
-                    Set.mem_singleton_iff] at hb
-                  subst hb; exact ⟨rfl, rfl⟩
-                · split at hb
-                  · simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-                      simulateQ_pure, support_pure, Set.mem_singleton_iff] at hb
-                    subst hb; exact ⟨rfl, rfl⟩
-                  · simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                      Set.mem_singleton_iff] at hb; subst hb; exact ⟨rfl, rfl⟩
+      QueryImpl.add_apply]
+    by_cases habw : (esL.abort || esL.g.win) = true
+    · simp only [deliverForgeEB1, StateT.run_bind, StateT.run_get, pure_bind, habw, ↓reduceIte,
+        StateT.run_pure, simulateQ_pure]
+      exact ShiftLe.pure mo _ hle hinv
+    · have habwL := Bool.eq_false_iff.mpr habw
+      cases htr : esL.g.inTransit P.other c with
+      | none =>
+        simp only [deliverForgeEB1, StateT.run_bind, StateT.run_get, pure_bind, habwL, htr,
+          Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure]
+        exact ShiftLe.pure mo _ hle hinv
+      | some r_in =>
+        by_cases hguard :
+            ((esL.g.inTransit P.other c').isSome || esL.g.comp.contains r_in.pos || c.1 != c'.1) = true
+        · simp only [deliverForgeEB1, StateT.run_bind, StateT.run_get, pure_bind, habwL, htr,
+            hguard, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure]
+          exact ShiftLe.pure mo _ hle hinv
+        · have hguardL := Bool.eq_false_iff.mpr hguard
+          simp only [deliverForgeEB1_run_eq _ qep mo.tStar _ P c c' r_in esL habwL htr hguardL]
+          exact shiftLe_vRecv_b1 cka prng fs mo P c' esL
+            (fun t' => (decide (qep + 1 < t') || t' != r_in.pos.epoch) = true) hle hinv
 
 theorem evalDist_runLocAtDFShiftedDir2Paper_le_fixed (cka : CKAScheme KC Γ CCoins T I)
     (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep l : ℕ)
@@ -229,19 +191,18 @@ theorem evalDist_runLocAtDFShiftedDir2Paper_le_fixed (cka : CKAScheme KC Γ CCoi
     (hle : esL.h.sessions.length ≤ j) (hinv : TabSessInv mo esL.h) :
     𝒟[runLocAtDFShiftedDir2Paper cka prng fs Δcka qep l mo j oa esL] {true} ≤
       𝒟[($ᵗ K : ProbComp K) >>= fun k_fs =>
-        runLocAtFixedDFShiftedDir2Paper cka prng fs Δcka qep l mo j k_fs oa esL] {true} := by
-  induction oa using OracleComp.inductionOn generalizing esL with
-  | pure b' =>
-    simp only [runLocAtDFShiftedDir2Paper_pure, runLocAtFixedDFShiftedDir2Paper_pure,
-      OracleComp.evalDist_bind_const, le_rfl]
-  | query_bind q k ih =>
-    simp only [runLocAtDFShiftedDir2Paper_query_bind, runLocAtFixedDFShiftedDir2Paper_query_bind]
-    refine shiftLe_stepLDFShiftedDir2Paper cka prng fs Δcka qep l mo q hle hinv
-      (fun r => runLocAtDFShiftedDir2Paper cka prng fs Δcka qep l mo j (k r.1) r.2)
-      (fun k_fs r => runLocAtFixedDFShiftedDir2Paper cka prng fs Δcka qep l mo j k_fs (k r.1) r.2)
-      (fun r hlt k_fs => (evalDist_runLocAtDFShiftedDir2Paper_eq_fixed_of_lt cka prng fs Δcka qep l
-        mo k_fs (k r.1) hlt).le)
-      (fun r hle' hinv' => ih r.1 hle' hinv')
+        runLocAtFixedDFShiftedDir2Paper cka prng fs Δcka qep l mo j k_fs oa esL] {true} :=
+  evalDist_runLocAtDFG_le_fixed Δcka mo
+    (implEDFShiftedB1 l (hooksLocal cka prng fs mo) (2 + Δcka) qep fs.maxSkip mo.tStar
+      (moAuth mo).cfg (moAuth mo).policy)
+    (fun k => implEDFShiftedB1 l (hooksLocalFixed cka prng fs mo j k) (2 + Δcka) qep fs.maxSkip
+      mo.tStar (moAuth mo).cfg (moAuth mo).policy)
+    (moAuth mo).policy
+    (fun k q _ hlt => stepLFixedDFShiftedDir2Paper_eq_of_lt cka prng fs Δcka qep l mo k q hlt)
+    (fun q esL' _ hr => mem_support_stepLDFShiftedDir2Paper_sessions_le cka prng fs Δcka qep l mo
+      q esL' hr)
+    (fun q _ hle' hinv' => shiftLe_stepLDFShiftedDir2Paper cka prng fs Δcka qep l mo q hle' hinv')
+    oa hle hinv
 
 theorem localAuthAtDFShiftedDir2Paper_le_localAuthAtFixedDFShiftedDir2Paper
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
@@ -249,26 +210,19 @@ theorem localAuthAtDFShiftedDir2Paper_le_localAuthAtFixedDFShiftedDir2Paper
     (t : ℕ) (A : SchemeAdversaryDF Γ T Sig SS RS M CCoins E) :
     𝒟[localAuthAtDFShiftedDir2Paper cka prng fs lam Δcka qep j l tL t A] {true} ≤
       𝒟[($ᵗ K : ProbComp K) >>= fun k_fs =>
-        localAuthAtFixedDFShiftedDir2Paper cka prng fs lam Δcka qep j l k_fs tL t A] {true} := by
-  let mo : Mode := ⟨false, tL, t⟩
-  dsimp only [localAuthAtDFShiftedDir2Paper, localAuthAtFixedDFShiftedDir2Paper]
-  refine shiftLe_initLocal cka prng fs lam mo (Nat.zero_le j) (fun _ _ => rfl)
-    (fun r => match r.1 with
-      | none => pure false
-      | some (vA, vB) => runLocAtDFShiftedDir2Paper cka prng fs Δcka qep l mo j A
-          { g := { st := fun P => match P with | .A => vA | .B => vB, b := false }, h := r.2 })
-    (fun k_fs r => match r.1 with
-      | none => pure false
-      | some (vA, vB) => runLocAtFixedDFShiftedDir2Paper cka prng fs Δcka qep l mo j k_fs A
-          { g := { st := fun P => match P with | .A => vA | .B => vB, b := false }, h := r.2 })
-    ?_ ?_
-  · rintro ⟨_ | ⟨vA, vB⟩, h⟩ hlt k_fs
-    · exact le_rfl
-    · exact (evalDist_runLocAtDFShiftedDir2Paper_eq_fixed_of_lt cka prng fs Δcka qep l mo k_fs A
-        hlt).le
-  · rintro ⟨_ | ⟨vA, vB⟩, h⟩ hle hinv
-    · simp
-    · exact evalDist_runLocAtDFShiftedDir2Paper_le_fixed cka prng fs Δcka qep l mo A hle hinv
+        localAuthAtFixedDFShiftedDir2Paper cka prng fs lam Δcka qep j l k_fs tL t A] {true} :=
+  localAuthAtDFG_le_localAuthAtFixedDFG cka prng fs lam Δcka ⟨false, tL, t⟩
+    (implEDFShiftedB1 l (hooksLocal cka prng fs ⟨false, tL, t⟩) (2 + Δcka) qep fs.maxSkip t
+      (moAuth ⟨false, tL, t⟩).cfg (moAuth ⟨false, tL, t⟩).policy)
+    (fun k => implEDFShiftedB1 l (hooksLocalFixed cka prng fs ⟨false, tL, t⟩ j k) (2 + Δcka) qep
+      fs.maxSkip t (moAuth ⟨false, tL, t⟩).cfg (moAuth ⟨false, tL, t⟩).policy)
+    (moAuth ⟨false, tL, t⟩).policy j
+    (fun k q _ hlt => stepLFixedDFShiftedDir2Paper_eq_of_lt cka prng fs Δcka qep l ⟨false, tL, t⟩
+      k q hlt)
+    (fun q esL' _ hr => mem_support_stepLDFShiftedDir2Paper_sessions_le cka prng fs Δcka qep l
+      ⟨false, tL, t⟩ q esL' hr)
+    (fun q _ hle' hinv' => shiftLe_stepLDFShiftedDir2Paper cka prng fs Δcka qep l ⟨false, tL, t⟩
+      q hle' hinv') A
 
 @[expose] def stepFDFShiftedDir2Paper (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep l : ℕ) (mo : Mode) (j : ℕ)
@@ -306,10 +260,68 @@ theorem evalDist_runFDFShiftedDir2Paper_eq_one_of_win (cka : CKAScheme KC Γ CCo
     (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep l : ℕ)
     (mo : Mode) (j : ℕ) (oa : SMCompDF Γ T Sig SS RS M CCoins E Bool)
     (esF : EStateF Γ T Sig SS RS M E K I) (st : FSGameState SS RS T M E) (hwin : st.win = true) :
-    𝒟[runFDFShiftedDir2Paper cka prng fs Δcka qep l mo j oa esF st] {true} = 1 := by
-  unfold runFDFShiftedDir2Paper
-  refine evalDist_bind_eq_one _ _ fun r hr => ?_
-  rw [simulateQ_implFS_preserves_win fs _ st hwin r hr]; simp
+    𝒟[runFDFShiftedDir2Paper cka prng fs Δcka qep l mo j oa esF st] {true} = 1 :=
+  evalDist_runFDFG_eq_one_of_win fs
+    (implEDFShiftedB1 l (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep fs.maxSkip mo.tStar
+      (moAuth mo).cfg (moAuth mo).policy) oa esF st hwin
+
+private theorem lhsDead_vRecv_post_b1 (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (j : ℕ) (k_fs : K)
+    (P : Party) (c : Header T × E) (rec : Option (Record M (Header T × E)))
+    (esL : EStateL Γ T Sig SS RS M E K I)
+    (hab : esL.abort = false) (hwin : esL.g.win = false)
+    (hid : ∀ Q, (esL.g.st Q).id = Q) (hR : RWrongSession (moAuth mo) j esL)
+    (failProp : ℕ → Prop) [∀ t', Decidable (failProp t')]
+    {out : Option (Option (VP Γ T Sig (SS × Option ℕ) (RS × Option ℕ) × ℕ × ℕ × M)) × LState T Sig K I}
+    (hout : out ∈ support (simulateQ lImpl
+      ((vRecv (hooksLocalFixed cka prng fs mo j k_fs) esL.g P (esL.g.st P) c rec).run esL.h)))
+    {r : Option (SM.RecvResult M) × EStateL Γ T Sig SS RS M E K I}
+    (hr : r ∈ support (simulateQ lImpl
+      ((recvB1Post (hooksLocalFixed cka prng fs mo j k_fs) mo.tStar (moAuth mo).cfg P failProp
+        esL.g out.1).run { esL with h := out.2 }))) :
+    LHSDead Δcka (moAuth mo) j r.2 := by
+  cases hout1 : out.1 with
+  | none =>
+    rw [hout1] at hr
+    simp only [recvB1Post, abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
+      simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+    subst hr; exact LHSDead.of_abort Δcka (moAuth mo) j rfl
+  | some o1 =>
+    cases o1 with
+    | none =>
+      rw [hout1] at hr
+      simp only [recvB1Post, StateT.run_pure, simulateQ_pure, support_pure,
+        Set.mem_singleton_iff] at hr
+      subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
+    | some val =>
+      rcases val with ⟨vp', t', i', m'⟩; rw [hout1] at hr
+      simp only [recvB1Post, Mode.cfg, ↓reduceIte, SM.Config.auth] at hr
+      obtain ⟨hid', hR', hlast⟩ :=
+        vRecv_LFixed_preserves_RWrongSession cka prng fs mo j k_fs esL.g P (esL.g.st P)
+          c rec esL.h (hid P) (fun hPR => hPR ▸ hR) out hout vp' t' i' m' hout1
+      split at hr
+      · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+        subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
+      · split at hr
+        · simp only [commitE, hooksLocalFixed, run_liftH, StateT.run_bind, StateT.run_pure,
+            pure_bind, StateT.run_modify, simulateQ_pure, support_pure,
+            Set.mem_singleton_iff] at hr
+          subst hr
+          refine Or.inr ⟨hab, hwin, fun Q => ?_, ?_⟩
+          · by_cases hQP : Q = P
+            · subst hQP; simp [Function.update_self, hid']
+            · simp [GameState.accept, GameState.delete, Function.update_of_ne hQP, hid]
+          · unfold RWrongSession at hR ⊢
+            by_cases hRP : Party.receiverOf (moAuth mo).tStar = P
+            · simp only [hRP, Function.update_self]; exact hR' hRP.symm
+            · simp only [GameState.accept, GameState.delete, Function.update_of_ne hRP]; exact hR
+        · by_cases ht_eq : (t' == mo.tStar) = true
+          · simp only [ht_eq, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind,
+              StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+            subst hr; exact LHSDead.of_win_ne Δcka (moAuth mo) j rfl (hlast (beq_iff_eq.mp ht_eq))
+          · simp only [ht_eq, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure,
+              support_pure, Set.mem_singleton_iff] at hr
+            subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
 
 set_option maxHeartbeats 400000 in
 theorem stepLFixedDFShiftedDir2Paper_preserves_LHSDead (cka : CKAScheme KC Γ CCoins T I)
@@ -331,62 +343,16 @@ theorem stepLFixedDFShiftedDir2Paper_preserves_LHSDead (cka : CKAScheme KC Γ CC
         StateT.run_bind, StateT.run_get, pure_bind, habw, ↓reduceIte, StateT.run_pure,
         simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
       subst hr; exact Or.inl ⟨habw, hout⟩
-    · have habw : (esL.abort || esL.g.win) = false := by simp [hab, hwin]
-      have hdelWin : ((moAuth mo).cfg : Config M).deliverWin = false := rfl
-      simp only [stepLFixedDFShiftedDir2Paper, implEDFShiftedB1, QueryImpl.add_apply, deliverE,
-        StateT.run_bind, StateT.run_get, pure_bind, habw, Bool.false_eq_true, ↓reduceIte, hdelWin,
-        Bool.false_and] at hr
+    · simp only [stepLFixedDFShiftedDir2Paper, implEDFShiftedB1, QueryImpl.add_apply, deliverE,
+        moAuth, Mode.cfg, SM.Config.auth, StateT.run_bind, StateT.run_get, pure_bind,
+        hab, hwin, Bool.false_or, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hr
       cases hint : esL.g.inTransit P.other c with
       | none =>
         simp only [hint, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
         subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
       | some rec =>
-        simp only [hint, run_liftH, StateT.run_bind, simulateQ_bind, pure_bind,
-          bind_assoc, MonadAttach.mem_support_bind] at hr
-        obtain ⟨out, hout, hr⟩ := hr
-        cases hout1 : out.1 with
-        | none =>
-          rw [hout1] at hr
-          simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-            simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-          subst hr; exact LHSDead.of_abort Δcka (moAuth mo) j rfl
-        | some o1 =>
-          cases o1 with
-          | none =>
-            rw [hout1] at hr
-            simp only [StateT.run_pure, simulateQ_pure,
-              support_pure, Set.mem_singleton_iff] at hr
-            subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
-          | some val =>
-            rcases val with ⟨vp', t', i', m'⟩; rw [hout1] at hr
-            simp only [commitE, hooksLocalFixed, run_liftH, StateT.run_bind, StateT.run_pure,
-              pure_bind, StateT.run_modify,
-              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-            subst hr
-            obtain ⟨hid', hR', _⟩ :=
-              vRecv_LFixed_preserves_RWrongSession cka prng fs mo j k_fs esL.g P (esL.g.st P)
-                c (some rec) esL.h (hid P) (fun hPR => hPR ▸ hR) out hout vp' t' i' m' hout1
-            refine Or.inr ⟨hab, hwin, fun Q => ?_, ?_⟩
-            · by_cases hQP : Q = P
-              · subst hQP; simp [Function.update_self, hid']
-              · simp [GameState.accept, GameState.delete, Function.update_of_ne hQP, hid]
-            · unfold RWrongSession at hR ⊢
-              by_cases hRP : Party.receiverOf (moAuth mo).tStar = P
-              · simp only [hRP, Function.update_self]; exact hR' hRP.symm
-              · simp only [GameState.accept, GameState.delete, Function.update_of_ne hRP]; exact hR
-  · rcases hdead with ⟨habw, hout⟩ | ⟨hab, hwin, hid, hR⟩
-    · simp only [stepLFixedDFShiftedDir2Paper, implEDFShiftedB1, QueryImpl.add_apply, injectEB1,
-        StateT.run_bind, StateT.run_get, pure_bind, habw, Bool.true_or, ↓reduceIte,
-        StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-      subst hr; exact Or.inl ⟨habw, hout⟩
-    · have hinjFull : ((moAuth mo).cfg : Config M).injectFull = fun t => t == mo.tStar := rfl
-      simp only [stepLFixedDFShiftedDir2Paper, implEDFShiftedB1, QueryImpl.add_apply, injectEB1,
-        StateT.run_bind, StateT.run_get, pure_bind, hab, hwin, Bool.false_or] at hr
-      split at hr
-      · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-        subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
-      · simp only [run_liftH, StateT.run_bind, simulateQ_bind, pure_bind,
-          bind_assoc, MonadAttach.mem_support_bind] at hr
+        simp only [hint, run_liftH, StateT.run_bind, simulateQ_bind, pure_bind, bind_assoc,
+          MonadAttach.mem_support_bind] at hr
         obtain ⟨out, hout, hr⟩ := hr
         cases hout1 : out.1 with
         | none =>
@@ -401,36 +367,39 @@ theorem stepLFixedDFShiftedDir2Paper_preserves_LHSDead (cka : CKAScheme KC Γ CC
             simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
             subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
           | some val =>
-            rcases val with ⟨vp', t', i', m'⟩; rw [hout1] at hr; simp only at hr
-            obtain ⟨hid', hR', hlast⟩ :=
+            rcases val with ⟨vp', t', i', m'⟩; rw [hout1] at hr
+            obtain ⟨hid', hR', _⟩ :=
               vRecv_LFixed_preserves_RWrongSession cka prng fs mo j k_fs esL.g P (esL.g.st P)
-                c none esL.h (hid P) (fun hPR => hPR ▸ hR) out hout vp' t' i' m' hout1
-            split at hr
-            · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-              subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
-            · split at hr
-              · simp only [commitE, hooksLocalFixed, run_liftH, StateT.run_bind, StateT.run_pure,
-                  pure_bind, StateT.run_modify, simulateQ_pure, support_pure,
-                  Set.mem_singleton_iff] at hr
-                subst hr
-                refine Or.inr ⟨hab, hwin, fun Q => ?_, ?_⟩
-                · by_cases hQP : Q = P
-                  · subst hQP; simp [Function.update_self, hid']
-                  · simp [GameState.accept, GameState.delete, Function.update_of_ne hQP, hid]
-                · unfold RWrongSession at hR ⊢
-                  by_cases hRP : Party.receiverOf (moAuth mo).tStar = P
-                  · simp only [hRP, Function.update_self]; exact hR' hRP.symm
-                  · simp only [GameState.accept, GameState.delete, Function.update_of_ne hRP]
-                    exact hR
-              · simp only [hinjFull] at hr
-                by_cases ht_eq : (t' == mo.tStar) = true
-                · simp only [ht_eq, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind,
-                    StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-                  subst hr
-                  exact LHSDead.of_win_ne Δcka (moAuth mo) j rfl (hlast (beq_iff_eq.mp ht_eq))
-                · simp only [ht_eq, Bool.false_eq_true, ↓reduceIte, StateT.run_pure,
-                    simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-                  subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
+                c (some rec) esL.h (hid P) (fun hPR => hPR ▸ hR) out hout vp' t' i' m' hout1
+            simp only [commitE, hooksLocalFixed, run_liftH, StateT.run_bind, StateT.run_pure,
+              pure_bind, StateT.run_modify, simulateQ_pure, support_pure,
+              Set.mem_singleton_iff] at hr
+            subst hr
+            refine Or.inr ⟨hab, hwin, fun Q => ?_, ?_⟩
+            · by_cases hQP : Q = P
+              · subst hQP; simp [Function.update_self, hid']
+              · simp [GameState.accept, GameState.delete, Function.update_of_ne hQP, hid]
+            · unfold RWrongSession at hR ⊢
+              by_cases hRP : Party.receiverOf (moAuth mo).tStar = P
+              · simp only [hRP, Function.update_self]; exact hR' hRP.symm
+              · simp only [GameState.accept, GameState.delete, Function.update_of_ne hRP]; exact hR
+  · rcases hdead with ⟨habw, hout⟩ | ⟨hab, hwin, hid, hR⟩
+    · simp only [stepLFixedDFShiftedDir2Paper, implEDFShiftedB1, QueryImpl.add_apply, injectEB1,
+        StateT.run_bind, StateT.run_get, pure_bind, habw, Bool.true_or, ↓reduceIte,
+        StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+      subst hr; exact Or.inl ⟨habw, hout⟩
+    · simp only [stepLFixedDFShiftedDir2Paper, implEDFShiftedB1, QueryImpl.add_apply] at hr
+      by_cases hguard : (esL.abort || esL.g.win || (esL.g.inTransit P.other c).isSome ||
+          !esL.g.safeInj 2) = true
+      · simp only [injectEB1, StateT.run_bind, StateT.run_get, pure_bind, hguard, ↓reduceIte,
+          StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+        subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
+      · rw [injectEB1_run_eq _ qep mo.tStar _ P c esL (Bool.eq_false_iff.mpr hguard)] at hr
+        simp only [run_liftH, StateT.run_bind, simulateQ_bind, pure_bind, bind_assoc,
+          MonadAttach.mem_support_bind] at hr
+        obtain ⟨out, hout, hr⟩ := hr
+        exact lhsDead_vRecv_post_b1 cka prng fs Δcka mo j k_fs P c none esL hab hwin hid hR
+          (fun t' => qep + 1 < t') hout hr
   · rw [stepLFixedDFShiftedDir2Paper_corr] at hr
     exact stepLFixedDFShiftedPaper_preserves_LHSDead cka prng fs Δcka qep l (moAuth mo) rfl j k_fs
       (.inr (.inl (.inr P))) esL hdead r hr
@@ -439,79 +408,38 @@ theorem stepLFixedDFShiftedDir2Paper_preserves_LHSDead (cka : CKAScheme KC Γ CC
         deliverForgeEB1, StateT.run_bind, StateT.run_get, pure_bind, habw, ↓reduceIte,
         StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
       subst hr; exact Or.inl ⟨habw, hout⟩
-    · have hinjFull : ((moAuth mo).cfg : Config M).injectFull = fun t => t == mo.tStar := rfl
-      simp only [stepLFixedDFShiftedDir2Paper, implEDFShiftedB1, QueryImpl.add_apply,
-        deliverForgeEB1, StateT.run_bind, StateT.run_get, pure_bind, hab, hwin, Bool.false_or,
-        Bool.false_eq_true, ↓reduceIte] at hr
-      split at hr
-      · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+    · simp only [stepLFixedDFShiftedDir2Paper, implEDFShiftedB1, QueryImpl.add_apply] at hr
+      have habwL : (esL.abort || esL.g.win) = false := by simp [hab, hwin]
+      cases htr : esL.g.inTransit P.other c with
+      | none =>
+        simp only [deliverForgeEB1, StateT.run_bind, StateT.run_get, pure_bind, habwL, htr,
+          Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure, support_pure,
+          Set.mem_singleton_iff] at hr
         subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
-      · split at hr
-        · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+      | some r_in =>
+        by_cases hguard :
+            ((esL.g.inTransit P.other c').isSome || esL.g.comp.contains r_in.pos || c.1 != c'.1) = true
+        · simp only [deliverForgeEB1, StateT.run_bind, StateT.run_get, pure_bind, habwL, htr,
+            hguard, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure, support_pure,
+            Set.mem_singleton_iff] at hr
           subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
-        · simp only [run_liftH, StateT.run_bind, simulateQ_bind, pure_bind,
-            bind_assoc, MonadAttach.mem_support_bind] at hr
+        · rw [deliverForgeEB1_run_eq _ qep mo.tStar _ P c c' r_in esL habwL htr
+            (Bool.eq_false_iff.mpr hguard)] at hr
+          simp only [run_liftH, StateT.run_bind, simulateQ_bind, pure_bind, bind_assoc,
+            MonadAttach.mem_support_bind] at hr
           obtain ⟨out, hout, hr⟩ := hr
-          cases hout1 : out.1 with
-          | none =>
-            rw [hout1] at hr
-            simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-              simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-            subst hr; exact LHSDead.of_abort Δcka (moAuth mo) j rfl
-          | some o1 =>
-            cases o1 with
-            | none =>
-              rw [hout1] at hr
-              simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-              subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
-            | some val =>
-              rcases val with ⟨vp', t', i', m'⟩; rw [hout1] at hr; simp only at hr
-              obtain ⟨hid', hR', hlast⟩ :=
-                vRecv_LFixed_preserves_RWrongSession cka prng fs mo j k_fs esL.g P (esL.g.st P)
-                  c' none esL.h (hid P) (fun hPR => hPR ▸ hR) out hout vp' t' i' m' hout1
-              split at hr
-              · simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                  Set.mem_singleton_iff] at hr; subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
-              · split at hr
-                · simp only [commitE, hooksLocalFixed, run_liftH, StateT.run_bind, StateT.run_pure,
-                    pure_bind, StateT.run_modify, simulateQ_pure, support_pure,
-                    Set.mem_singleton_iff] at hr
-                  subst hr
-                  refine Or.inr ⟨hab, hwin, fun Q => ?_, ?_⟩
-                  · by_cases hQP : Q = P
-                    · subst hQP; simp [Function.update_self, hid']
-                    · simp [GameState.accept, GameState.delete, Function.update_of_ne hQP, hid]
-                  · unfold RWrongSession at hR ⊢
-                    by_cases hRP : Party.receiverOf (moAuth mo).tStar = P
-                    · simp only [hRP, Function.update_self]; exact hR' hRP.symm
-                    · simp only [GameState.accept, GameState.delete, Function.update_of_ne hRP]
-                      exact hR
-                · simp only [hinjFull] at hr
-                  by_cases ht_eq : (t' == mo.tStar) = true
-                  · simp only [ht_eq, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind,
-                      StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-                    subst hr
-                    exact LHSDead.of_win_ne Δcka (moAuth mo) j rfl (hlast (beq_iff_eq.mp ht_eq))
-                  · simp only [ht_eq, Bool.false_eq_true, ↓reduceIte, StateT.run_pure,
-                      simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-                    subst hr; exact Or.inr ⟨hab, hwin, hid, hR⟩
+          exact lhsDead_vRecv_post_b1 cka prng fs Δcka mo j k_fs P c' none esL hab hwin hid hR
+            (fun t' => (decide (qep + 1 < t') || t' != r_in.pos.epoch) = true) hout hr
 
 theorem evalDist_runLocAtFixedDFShiftedDir2Paper_eq_zero_of_dead (cka : CKAScheme KC Γ CCoins T I)
     (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep l : ℕ)
     (mo : Mode) (j : ℕ) (k_fs : K) (oa : SMCompDF Γ T Sig SS RS M CCoins E Bool)
     (esL : EStateL Γ T Sig SS RS M E K I) (hdead : LHSDead Δcka (moAuth mo) j esL) :
-    𝒟[runLocAtFixedDFShiftedDir2Paper cka prng fs Δcka qep l mo j k_fs oa esL] {true} = 0 := by
-  induction oa using OracleComp.inductionOn generalizing esL with
-  | pure b' =>
-    rw [runLocAtFixedDFShiftedDir2Paper_pure]
-    rcases hdead with ⟨_, hout⟩ | ⟨_, hwin, _, _⟩
-    · simp [hout]
-    · simp [authOut, hwin]
-  | query_bind q k ih =>
-    rw [runLocAtFixedDFShiftedDir2Paper_query_bind]
-    exact evalDist_bind_eq_zero _ _ fun r hr => ih r.1 r.2
-      (stepLFixedDFShiftedDir2Paper_preserves_LHSDead cka prng fs Δcka qep l mo j k_fs q esL
-        hdead r hr)
+    𝒟[runLocAtFixedDFShiftedDir2Paper cka prng fs Δcka qep l mo j k_fs oa esL] {true} = 0 :=
+  evalDist_runLocAtFixedDFG_eq_zero_of_dead Δcka (moAuth mo)
+    (implEDFShiftedB1 l (hooksLocalFixed cka prng fs mo j k_fs) (2 + Δcka) qep fs.maxSkip mo.tStar
+      (moAuth mo).cfg (moAuth mo).policy)
+    j (stepLFixedDFShiftedDir2Paper_preserves_LHSDead cka prng fs Δcka qep l mo j k_fs) oa esL hdead
 
 omit [SampleableType KR] [SampleableType KC] in
 theorem evalDist_runLocAtFixedDFShiftedDir2Paper_eq_zero_of_not_validGuess
@@ -519,12 +447,11 @@ theorem evalDist_runLocAtFixedDFShiftedDir2Paper_eq_zero_of_not_validGuess
     (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep l : ℕ) (mo : Mode) (j : ℕ) (k_fs : K)
     (hvg : lastLeakGuessAdmissible (2 + Δcka) mo.tL mo.tStar = false)
     (oa : SMCompDF Γ T Sig SS RS M CCoins E Bool) (esL : EStateL Γ T Sig SS RS M E K I) :
-    𝒟[runLocAtFixedDFShiftedDir2Paper cka prng fs Δcka qep l mo j k_fs oa esL] {true} = 0 := by
-  unfold runLocAtFixedDFShiftedDir2Paper
-  refine evalDist_bind_eq_zero _ _ fun r _ => ?_
-  have h : authOut (2 + Δcka) (moAuth mo).policy r.2 = false := by
-    simp [authOut, Mode.policy, authLosingConditionsAvoided, hvg]
-  simp [h]
+    𝒟[runLocAtFixedDFShiftedDir2Paper cka prng fs Δcka qep l mo j k_fs oa esL] {true} = 0 :=
+  evalDist_runLocAtFixedDFG_eq_zero_of_not_validGuess Δcka
+    (implEDFShiftedB1 l (hooksLocalFixed cka prng fs mo j k_fs) (2 + Δcka) qep fs.maxSkip mo.tStar
+      (moAuth mo).cfg (moAuth mo).policy)
+    (moAuth mo).policy j hvg oa esL
 
 omit [SampleableType KR] [SampleableType KC] in
 theorem stepFDFShiftedDir2Paper_inl (cka : CKAScheme KC Γ CCoins T I)
@@ -1010,6 +937,165 @@ theorem leComp_injectTailB1 (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG K
       s₁L s₁F hidL' hidF' hγ' hroot' hTcurL' hTcurF' htcurL' htcurF' hvSL' hvSF' hvR_other'
       (Or.inr (Or.inr ⟨ht_star, hsomeL, hsomeF⟩))
 
+private theorem leComp_vRecv_injectTailB1 (cka : CKAScheme KC Γ CCoins T I)
+    (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ)
+    (mo : Mode) (j : ℕ) (k_fs : K) (hΔ : Δcka = 0) (P : Party) (c : Header T × E)
+    {esL : EStateL Γ T Sig SS RS M E K I} {esF : EStateF Γ T Sig SS RS M E K I}
+    {st : FSGameState SS RS T M E} (hs : SyncLFS fs Δcka qep (moAuth mo) j k_fs esL esF st)
+    (hin : esL.g.inTransit P.other c = none) :
+    LeComp (StepRelFS fs Δcka qep (moAuth mo) j k_fs)
+      (simulateQ lImpl
+        ((liftH (vRecv (hooksLocalFixed cka prng fs mo j k_fs) esL.g P (esL.g.st P) c none) >>=
+          fun res_vr => recvB1Post (hooksLocalFixed cka prng fs mo j k_fs) mo.tStar
+            (moAuth mo).cfg P (fun t' => qep + 1 < t') esL.g res_vr).run esL))
+      ((simulateQ (implFS fs)
+        ((liftH (vRecv (hooksFS cka prng fs Δcka mo j) esF.g P (esF.g.st P) c none) >>=
+          fun res_vr => recvB1Post (hooksFS cka prng fs Δcka mo j) mo.tStar
+            (moAuth mo).cfg P (fun t' => qep + 1 < t') esF.g res_vr).run esF)).run st) := by
+  have hcond_eq :
+      ((esF.g.st P).id.sendsIn c.1.1 || decide ((esF.g.st P).tcur + 1 < c.1.1)) =
+        ((esL.g.st P).id.sendsIn c.1.1 || decide ((esL.g.st P).tcur + 1 < c.1.1)) := by
+    rw [hs.hidF P, hs.hidL P, ← hs.htcur P]
+  by_cases hcondL :
+      ((esL.g.st P).id.sendsIn c.1.1 || decide ((esL.g.st P).tcur + 1 < c.1.1)) = true
+  · have hcondF :
+        ((esF.g.st P).id.sendsIn c.1.1 || decide ((esF.g.st P).tcur + 1 < c.1.1)) = true :=
+      hcond_eq.trans hcondL
+    dsimp only [vRecv]
+    simp only [hcondL, hcondF, ↓reduceIte, StateT.run_bind, run_liftH, StateT.run_pure,
+      pure_bind, recvB1Post, simulateQ_pure]
+    exact LeComp.pure (Or.inr (Or.inr ⟨rfl, hs⟩))
+  · have hcondL_f :
+        ((esL.g.st P).id.sendsIn c.1.1 || decide ((esL.g.st P).tcur + 1 < c.1.1)) = false :=
+      Bool.eq_false_iff.mpr hcondL
+    have hcondF_f :
+        ((esF.g.st P).id.sendsIn c.1.1 || decide ((esF.g.st P).tcur + 1 < c.1.1)) = false :=
+      hcond_eq.trans hcondL_f
+    have hsends_f : P.sendsIn c.1.1 = false := by
+      have h := hcondL_f; rw [hs.hidL P, Bool.or_eq_false_iff] at h; exact h.1
+    have ht_le : c.1.1 ≤ (esL.g.st P).tcur + 1 := by
+      have h := hcondL_f; rw [Bool.or_eq_false_iff, decide_eq_false_iff_not] at h; omega
+    have hPother_s : P.other = Party.senderOf c.1.1 := by
+      have hother_sends : P.other.sendsIn c.1.1 = true := by
+        cases P <;> cases h : Nat.beq (c.1.1 % 2) 1 <;> simp_all [Party.other, Party.sendsIn]
+      exact eq_senderOf_of_sendsIn hother_sends
+    have hP_recv : P = Party.receiverOf c.1.1 := by
+      unfold Party.receiverOf; rw [← hPother_s]; cases P <;> rfl
+    by_cases heq : c.1.1 = (esL.g.st P).tcur + 1
+    · have heqF : c.1.1 = (esF.g.st P).tcur + 1 := by rw [← hs.htcur P]; exact heq
+      cases hTn : c.1.2 with
+      | none =>
+        have hvL : vRecv (hooksLocalFixed cka prng fs mo j k_fs) esL.g P (esL.g.st P) c none =
+            pure (some none) := by simp [vRecv, heq, hTn]
+        have hvF : vRecv (hooksFS cka prng fs Δcka mo j) esF.g P (esF.g.st P) c none =
+            pure (some none) := by simp [vRecv, heqF, hTn]
+        simp only [hvL, hvF, run_liftH, StateT.run_bind, StateT.run_pure, pure_bind, recvB1Post,
+          simulateQ_pure]
+        exact LeComp.pure (Or.inr (Or.inr ⟨rfl, hs⟩))
+      | some Tc =>
+        have hvRecvL := vRecv_eq_bind_vRecvTail_of_eq (hooksLocalFixed cka prng fs mo j k_fs)
+          esL.g P (esL.g.st P) c none Tc hcondL_f heq hTn
+        have hvRecvF := vRecv_eq_bind_vRecvTail_of_eq (hooksFS cka prng fs Δcka mo j)
+          esF.g P (esF.g.st P) c none Tc hcondF_f heqF hTn
+        simp only [hvRecvL, hvRecvF, run_liftH, StateT.run_bind, bind_assoc, simulateQ_bind]
+        rw [← hs.hγ P, ← hs.hroot P]
+        refine LeComp.bind (leComp_startRecv cka prng fs Δcka mo j k_fs esL.g esF.g P c.1.1
+          (esL.g.st P).γ (esL.g.st P).root Tc hs.hbs st) ?_
+        intro rL rF ⟨hr_st, hr_cL, hr_cF, hr_tr, hr_cnt, hr_sc, hr_ex, hr_bs, hcases⟩
+        rw [hr_st]
+        rcases hcases with ⟨hL_none, hF_none⟩ | ⟨hL_snone, hF_snone, hr_sess⟩ |
+          ⟨σ', kL, kF, idx?, ext, hL_some, hF_some, hext_eq, h_eq_j, h_ne_j, h_ne_t, h_origin⟩
+        · simp only [hL_none, hF_none, StateT.run_pure, pure_bind, recvB1Post, abortE,
+            simulateQ_pure]
+          exact LeComp.pure (Or.inl (lhsDead_of_abort Δcka (moAuth mo) j _))
+        · simp only [hL_snone, hF_snone, StateT.run_pure, pure_bind, recvB1Post, simulateQ_pure]
+          exact LeComp.pure (Or.inr (Or.inr ⟨rfl,
+            syncLFS_with_book fs Δcka qep (moAuth mo) j k_fs hs rL.2 rF.1.2 hr_bs hr_cL
+              (fun _ _ => hr_sess) hr_ex hr_cnt hr_tr hr_sc⟩))
+        · simp only [hL_some, hF_some]
+          have hs₁ : SyncLFS fs Δcka qep (moAuth mo) j k_fs
+              { esL with h := rL.2 } { esF with h := rF.1.2 } st := by
+            refine syncLFS_with_book fs Δcka qep (moAuth mo) j k_fs hs rL.2 rF.1.2 hr_bs hr_cL ?_
+              hr_ex hr_cnt hr_tr hr_sc
+            intro h1 h2
+            rcases h_origin with ⟨_, _, _, hsess⟩ | ⟨_, hnot, _, _⟩
+            · exact hsess
+            · exact absurd ⟨h1, h2⟩ hnot
+          let s₁L : PartyState Γ T Sig (SS × Option ℕ) (RS × Option ℕ) :=
+            { esL.g.st P with tcur := c.1.1, γ := (cka.receive (esL.g.st P).γ Tc).1, root := σ',
+                              vR := Function.update (esL.g.st P).vR c.1.1
+                                (some (fs.initReceiver kL, idx?)) }
+          let s₁F : VP Γ T Sig (Option SS) (Option RS) :=
+            { esF.g.st P with tcur := c.1.1, γ := (cka.receive (esL.g.st P).γ Tc).1, root := σ',
+                              vR := Function.update (esF.g.st P).vR c.1.1
+                                (some (if ext then none else some (fs.initReceiver kF))) }
+          have hvR_c :
+              (s₁L.vR c.1.1 = none ∧ s₁F.vR c.1.1 = none) ∨
+              (∃ rs idx₀, s₁L.vR c.1.1 = some (rs, idx₀) ∧
+                s₁F.vR c.1.1 = some (some rs) ∧ idx₀ ≠ some j) ∨
+              (c.1.1 = (moAuth mo).tStar ∧
+                s₁L.vR c.1.1 = some (st.receiverState, some j) ∧ s₁F.vR c.1.1 = some none) := by
+            by_cases hj : idx? = some j
+            · obtain ⟨hkL, ht_star⟩ := h_eq_j hj; right; right
+              have hlt_tstar : (esL.g.st (Party.receiverOf mo.tStar)).tcur < mo.tStar := by
+                rw [← ht_star, ← hP_recv]; omega
+              have hrs_init : st.receiverState = fs.initReceiver k_fs :=
+                (hs.hvR_target_lt hlt_tstar).2.2
+              have hext_true : ext = true := by rw [hext_eq, hj, beq_self_eq_true]
+              refine ⟨ht_star, ?_, ?_⟩
+              · dsimp only [s₁L]; rw [Function.update_self, hj, hkL, hrs_init]
+              · dsimp only [s₁F]; rw [Function.update_self, hext_true]; rfl
+            · right; left
+              have hkL : kL = kF := h_ne_j hj
+              have hext_false : ext = false := by rw [hext_eq, beq_eq_false_iff_ne]; exact hj
+              refine ⟨fs.initReceiver kL, idx?, ?_, ?_, hj⟩
+              · dsimp only [s₁L]; rw [Function.update_self]
+              · dsimp only [s₁F]; rw [Function.update_self, hext_false, hkL]; rfl
+          convert leComp_injectTailB1 cka prng fs Δcka qep (moAuth mo) j k_fs rfl hΔ P c hs₁ hin
+            hsends_f ht_le s₁L s₁F (hs.hidL P) (hs.hidF P) rfl rfl rfl rfl
+            (by dsimp only [s₁L]; omega) (by dsimp only [s₁F]; have := hs.htcur P; omega) rfl rfl
+            (fun t' ht' => ⟨by dsimp only [s₁L]; rw [Function.update_of_ne ht'],
+                            by dsimp only [s₁F]; rw [Function.update_of_ne ht']⟩)
+            hvR_c using 1
+          · dsimp only [injectTailB1, s₁L]
+            simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind,
+              simulateQ_pure]
+            congr 1
+          · dsimp only [injectTailB1, s₁F]
+            simp only [StateT.run_bind, run_liftH, bind_assoc, simulateQ_bind]
+            congr 2
+    · have heqF : c.1.1 ≠ (esF.g.st P).tcur + 1 := by rw [← hs.htcur P]; exact heq
+      have ht_le_cur : c.1.1 ≤ (esL.g.st P).tcur := by omega
+      have hvRecvL := vRecv_eq_vRecvTail_of_ne (hooksLocalFixed cka prng fs mo j k_fs)
+        esL.g P (esL.g.st P) c none hcondL_f heq
+      have hvRecvF := vRecv_eq_vRecvTail_of_ne (hooksFS cka prng fs Δcka mo j)
+        esF.g P (esF.g.st P) c none hcondF_f heqF
+      have hvR_c :
+          ((esL.g.st P).vR c.1.1 = none ∧ (esF.g.st P).vR c.1.1 = none) ∨
+          (∃ rs idx₀, (esL.g.st P).vR c.1.1 = some (rs, idx₀) ∧
+            (esF.g.st P).vR c.1.1 = some (some rs) ∧ idx₀ ≠ some j) ∨
+          (c.1.1 = (moAuth mo).tStar ∧
+            (esL.g.st P).vR c.1.1 = some (st.receiverState, some j) ∧
+            (esF.g.st P).vR c.1.1 = some none) := by
+        by_cases ht_star : c.1.1 = mo.tStar
+        · right; right
+          have hP_tstar : P = Party.receiverOf mo.tStar := ht_star ▸ hP_recv
+          have hge : mo.tStar ≤ (esL.g.st (Party.receiverOf mo.tStar)).tcur := by
+            rw [← hP_tstar, ← ht_star]; exact ht_le_cur
+          obtain ⟨_, h1, h2⟩ := hs.hvR_target_ge hge
+          exact ⟨ht_star, ht_star ▸ hP_tstar ▸ h1, ht_star ▸ hP_tstar ▸ h2⟩
+        · rcases hs.hvR_other P c.1.1 (fun h => ht_star (congrArg Prod.snd h)) with h1 | h2
+          · exact Or.inl h1
+          · exact Or.inr (Or.inl h2)
+      convert leComp_injectTailB1 cka prng fs Δcka qep (moAuth mo) j k_fs rfl hΔ P c hs hin
+        hsends_f ht_le (esL.g.st P) (esF.g.st P) (hs.hidL P) (hs.hidF P) (hs.hγ P) (hs.hroot P)
+        rfl rfl (by omega) (by have := hs.htcur P; omega) rfl rfl (fun _ _ => ⟨rfl, rfl⟩)
+        hvR_c using 1
+      · dsimp only [injectTailB1]; simp only [hvRecvL, StateT.run_bind, run_liftH, bind_assoc]
+        congr 2
+      · dsimp only [injectTailB1]; simp only [hvRecvF, StateT.run_bind, run_liftH, bind_assoc]
+        congr 3
+
 set_option maxHeartbeats 400000 in
 theorem leComp_injectE_dir2 (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (mo : Mode) (j : ℕ) (k_fs : K)
@@ -1024,163 +1110,77 @@ theorem leComp_injectE_dir2 (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG K
         ((injectEB1 (hooksFS cka prng fs Δcka mo j) qep mo.tStar (moAuth mo).cfg q).run
           esF)).run st) := by
   rcases q with ⟨P, c⟩
-  unfold injectEB1
-  rw [StateT.run_bind, StateT.run_get, pure_bind, StateT.run_bind, StateT.run_get, pure_bind]
-  simp only [hs.habortL, hs.habortF, hs.hwinL, hs.hwinF, Bool.false_or]
   have hin_eq : esF.g.inTransit P.other c = esL.g.inTransit P.other c := by
     simp only [GameState.inTransit, hs.htrans]
   have hsafe_eq : esF.g.safeInj 2 = esL.g.safeInj 2 := by
     simp only [GameState.safeInj, hs.htL, hs.hepoch]
-  rw [hin_eq, hsafe_eq]
-  cases hin : esL.g.inTransit P.other c with
-  | some r =>
-    simp only [Option.isSome_some, Bool.true_or, ↓reduceIte, StateT.run_pure, simulateQ_pure]
+  by_cases hguard : (esL.abort || esL.g.win || (esL.g.inTransit P.other c).isSome ||
+      !esL.g.safeInj 2) = true
+  · unfold injectEB1; simp only [StateT.run_bind, StateT.run_get, pure_bind,
+      hs.habortL, hs.habortF, hs.hwinL, hs.hwinF, hin_eq, hsafe_eq]
+    have hguard' : ((esL.g.inTransit P.other c).isSome || !esL.g.safeInj 2) = true := by
+      simpa [hs.habortL, hs.hwinL] using hguard
+    simp only [Bool.false_or, hguard', ↓reduceIte, StateT.run_pure, simulateQ_pure]
     exact LeComp.pure (Or.inr (Or.inr ⟨rfl, hs⟩))
-  | none =>
-    simp only [Option.isSome_none, Bool.false_or]
-    by_cases hsafe : esL.g.safeInj 2 = true
-    · simp only [hsafe, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      have hcond_eq :
-          ((esF.g.st P).id.sendsIn c.1.1 || decide ((esF.g.st P).tcur + 1 < c.1.1)) =
-            ((esL.g.st P).id.sendsIn c.1.1 || decide ((esL.g.st P).tcur + 1 < c.1.1)) := by
-        rw [hs.hidF P, hs.hidL P, ← hs.htcur P]
-      by_cases hcondL :
-          ((esL.g.st P).id.sendsIn c.1.1 || decide ((esL.g.st P).tcur + 1 < c.1.1)) = true
-      · have hcondF :
-            ((esF.g.st P).id.sendsIn c.1.1 || decide ((esF.g.st P).tcur + 1 < c.1.1)) = true :=
-          hcond_eq.trans hcondL
-        dsimp only [vRecv]
-        simp only [hcondL, hcondF, ↓reduceIte, StateT.run_bind, run_liftH, StateT.run_pure,
-          pure_bind, simulateQ_pure]
-        exact LeComp.pure (Or.inr (Or.inr ⟨rfl, hs⟩))
-      · have hcondL_f :
-            ((esL.g.st P).id.sendsIn c.1.1 || decide ((esL.g.st P).tcur + 1 < c.1.1)) = false :=
-          Bool.eq_false_iff.mpr hcondL
-        have hcondF_f :
-            ((esF.g.st P).id.sendsIn c.1.1 || decide ((esF.g.st P).tcur + 1 < c.1.1)) = false :=
-          hcond_eq.trans hcondL_f
-        have hsends_f : P.sendsIn c.1.1 = false := by
-          have h := hcondL_f; rw [hs.hidL P, Bool.or_eq_false_iff] at h; exact h.1
-        have ht_le : c.1.1 ≤ (esL.g.st P).tcur + 1 := by
-          have h := hcondL_f; rw [Bool.or_eq_false_iff, decide_eq_false_iff_not] at h; omega
-        have hPother_s : P.other = Party.senderOf c.1.1 := by
-          have hother_sends : P.other.sendsIn c.1.1 = true := by
-            cases P <;> cases h : Nat.beq (c.1.1 % 2) 1 <;> simp_all [Party.other, Party.sendsIn]
-          exact eq_senderOf_of_sendsIn hother_sends
-        have hP_recv : P = Party.receiverOf c.1.1 := by
-          unfold Party.receiverOf; rw [← hPother_s]; cases P <;> rfl
-        by_cases heq : c.1.1 = (esL.g.st P).tcur + 1
-        · have heqF : c.1.1 = (esF.g.st P).tcur + 1 := by rw [← hs.htcur P]; exact heq
-          cases hTn : c.1.2 with
-          | none =>
-            have hvL : vRecv (hooksLocalFixed cka prng fs mo j k_fs) esL.g P (esL.g.st P) c none =
-                pure (some none) := by simp [vRecv, heq, hTn]
-            have hvF : vRecv (hooksFS cka prng fs Δcka mo j) esF.g P (esF.g.st P) c none =
-                pure (some none) := by simp [vRecv, heqF, hTn]
-            simp only [hvL, hvF, run_liftH, StateT.run_bind, StateT.run_pure, pure_bind,
-              simulateQ_pure]
-            exact LeComp.pure (Or.inr (Or.inr ⟨rfl, hs⟩))
-          | some Tc =>
-            have hvRecvL := vRecv_eq_bind_vRecvTail_of_eq (hooksLocalFixed cka prng fs mo j k_fs)
-              esL.g P (esL.g.st P) c none Tc hcondL_f heq hTn
-            have hvRecvF := vRecv_eq_bind_vRecvTail_of_eq (hooksFS cka prng fs Δcka mo j)
-              esF.g P (esF.g.st P) c none Tc hcondF_f heqF hTn
-            simp only [hvRecvL, hvRecvF, run_liftH, StateT.run_bind, bind_assoc, simulateQ_bind]
-            rw [← hs.hγ P, ← hs.hroot P]
-            refine LeComp.bind (leComp_startRecv cka prng fs Δcka mo j k_fs esL.g esF.g P c.1.1
-              (esL.g.st P).γ (esL.g.st P).root Tc hs.hbs st) ?_
-            intro rL rF ⟨hr_st, hr_cL, hr_cF, hr_tr, hr_cnt, hr_sc, hr_ex, hr_bs, hcases⟩
-            rw [hr_st]
-            rcases hcases with ⟨hL_none, hF_none⟩ | ⟨hL_snone, hF_snone, hr_sess⟩ |
-              ⟨σ', kL, kF, idx?, ext, hL_some, hF_some, hext_eq, h_eq_j, h_ne_j, h_ne_t, h_origin⟩
-            · simp only [hL_none, hF_none, StateT.run_pure, pure_bind, abortE, simulateQ_pure]
-              exact LeComp.pure (Or.inl (lhsDead_of_abort Δcka (moAuth mo) j _))
-            · simp only [hL_snone, hF_snone, StateT.run_pure, pure_bind, simulateQ_pure]
-              exact LeComp.pure (Or.inr (Or.inr ⟨rfl,
-                syncLFS_with_book fs Δcka qep (moAuth mo) j k_fs hs rL.2 rF.1.2 hr_bs hr_cL
-                  (fun _ _ => hr_sess) hr_ex hr_cnt hr_tr hr_sc⟩))
-            · simp only [hL_some, hF_some]
-              have hs₁ : SyncLFS fs Δcka qep (moAuth mo) j k_fs
-                  { esL with h := rL.2 } { esF with h := rF.1.2 } st := by
-                refine syncLFS_with_book fs Δcka qep (moAuth mo) j k_fs hs rL.2 rF.1.2 hr_bs
-                  hr_cL ?_ hr_ex hr_cnt hr_tr hr_sc
-                intro h1 h2
-                rcases h_origin with ⟨_, _, _, hsess⟩ | ⟨_, hnot, _, _⟩
-                · exact hsess
-                · exact absurd ⟨h1, h2⟩ hnot
-              let s₁L : PartyState Γ T Sig (SS × Option ℕ) (RS × Option ℕ) :=
-                { esL.g.st P with tcur := c.1.1, γ := (cka.receive (esL.g.st P).γ Tc).1, root := σ',
-                                  vR := Function.update (esL.g.st P).vR c.1.1
-                                    (some (fs.initReceiver kL, idx?)) }
-              let s₁F : VP Γ T Sig (Option SS) (Option RS) :=
-                { esF.g.st P with tcur := c.1.1, γ := (cka.receive (esL.g.st P).γ Tc).1, root := σ',
-                                  vR := Function.update (esF.g.st P).vR c.1.1
-                                    (some (if ext then none else some (fs.initReceiver kF))) }
-              have hvR_c :
-                  (s₁L.vR c.1.1 = none ∧ s₁F.vR c.1.1 = none) ∨
-                  (∃ rs idx₀, s₁L.vR c.1.1 = some (rs, idx₀) ∧
-                    s₁F.vR c.1.1 = some (some rs) ∧ idx₀ ≠ some j) ∨
-                  (c.1.1 = (moAuth mo).tStar ∧
-                    s₁L.vR c.1.1 = some (st.receiverState, some j) ∧ s₁F.vR c.1.1 = some none) := by
-                by_cases hj : idx? = some j
-                · obtain ⟨hkL, ht_star⟩ := h_eq_j hj; right; right
-                  have hlt_tstar : (esL.g.st (Party.receiverOf mo.tStar)).tcur < mo.tStar := by
-                    rw [← ht_star, ← hP_recv]; omega
-                  have hrs_init : st.receiverState = fs.initReceiver k_fs :=
-                    (hs.hvR_target_lt hlt_tstar).2.2
-                  have hext_true : ext = true := by rw [hext_eq, hj, beq_self_eq_true]
-                  refine ⟨ht_star, ?_, ?_⟩
-                  · dsimp only [s₁L]; rw [Function.update_self, hj, hkL, hrs_init]
-                  · dsimp only [s₁F]; rw [Function.update_self, hext_true]; rfl
-                · right; left
-                  have hkL : kL = kF := h_ne_j hj
-                  have hext_false : ext = false := by rw [hext_eq, beq_eq_false_iff_ne]; exact hj
-                  refine ⟨fs.initReceiver kL, idx?, ?_, ?_, hj⟩
-                  · dsimp only [s₁L]; rw [Function.update_self]
-                  · dsimp only [s₁F]; rw [Function.update_self, hext_false, hkL]; rfl
-              convert leComp_injectTailB1 cka prng fs Δcka qep (moAuth mo) j k_fs rfl hΔ P c hs₁ hin
-                hsends_f ht_le s₁L s₁F (hs.hidL P) (hs.hidF P) rfl rfl rfl rfl
-                (by dsimp only [s₁L]; omega) (by dsimp only [s₁F]; have := hs.htcur P; omega) rfl
-                rfl (fun t' ht' => ⟨by dsimp only [s₁L]; rw [Function.update_of_ne ht'],
-                                    by dsimp only [s₁F]; rw [Function.update_of_ne ht']⟩)
-                hvR_c using 1
-              · dsimp only [injectTailB1, s₁L]
-                simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind,
-                  simulateQ_pure]; congr 1
-              · dsimp only [injectTailB1, s₁F]
-                simp only [StateT.run_bind, run_liftH, bind_assoc, simulateQ_bind]; congr 1
-        · have heqF : c.1.1 ≠ (esF.g.st P).tcur + 1 := by rw [← hs.htcur P]; exact heq
-          have ht_le_cur : c.1.1 ≤ (esL.g.st P).tcur := by omega
-          have hvRecvL := vRecv_eq_vRecvTail_of_ne (hooksLocalFixed cka prng fs mo j k_fs)
-            esL.g P (esL.g.st P) c none hcondL_f heq
-          have hvRecvF := vRecv_eq_vRecvTail_of_ne (hooksFS cka prng fs Δcka mo j)
-            esF.g P (esF.g.st P) c none hcondF_f heqF
-          have hvR_c :
-              ((esL.g.st P).vR c.1.1 = none ∧ (esF.g.st P).vR c.1.1 = none) ∨
-              (∃ rs idx₀, (esL.g.st P).vR c.1.1 = some (rs, idx₀) ∧
-                (esF.g.st P).vR c.1.1 = some (some rs) ∧ idx₀ ≠ some j) ∨
-              (c.1.1 = (moAuth mo).tStar ∧
-                (esL.g.st P).vR c.1.1 = some (st.receiverState, some j) ∧
-                (esF.g.st P).vR c.1.1 = some none) := by
-            by_cases ht_star : c.1.1 = mo.tStar
-            · right; right
-              have hP_tstar : P = Party.receiverOf mo.tStar := ht_star ▸ hP_recv
-              have hge : mo.tStar ≤ (esL.g.st (Party.receiverOf mo.tStar)).tcur := by
-                rw [← hP_tstar, ← ht_star]; exact ht_le_cur
-              obtain ⟨_, h1, h2⟩ := hs.hvR_target_ge hge
-              exact ⟨ht_star, ht_star ▸ hP_tstar ▸ h1, ht_star ▸ hP_tstar ▸ h2⟩
-            · rcases hs.hvR_other P c.1.1 (fun h => ht_star (congrArg Prod.snd h)) with h1 | h2
-              · exact Or.inl h1
-              · exact Or.inr (Or.inl h2)
-          convert leComp_injectTailB1 cka prng fs Δcka qep (moAuth mo) j k_fs rfl hΔ P c hs hin
-            hsends_f ht_le (esL.g.st P) (esF.g.st P) (hs.hidL P) (hs.hidF P) (hs.hγ P)
-            (hs.hroot P) rfl rfl (by omega) (by have := hs.htcur P; omega) rfl rfl
-            (fun _ _ => ⟨rfl, rfl⟩) hvR_c using 1
-          · dsimp only [injectTailB1]; simp only [hvRecvL, StateT.run_bind]; congr 2
-          · dsimp only [injectTailB1]; simp only [hvRecvF, StateT.run_bind]; congr 3
-    · have hsafe_f : esL.g.safeInj 2 = false := Bool.eq_false_iff.mpr hsafe
-      simp only [hsafe_f, Bool.not_false, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-      exact LeComp.pure (Or.inr (Or.inr ⟨rfl, hs⟩))
+  · have hguardL := Bool.eq_false_iff.mpr hguard
+    have hguardF : (esF.abort || esF.g.win || (esF.g.inTransit P.other c).isSome ||
+        !esF.g.safeInj 2) = false := by
+      rw [hs.habortF, hs.hwinF, hin_eq, hsafe_eq]
+      simpa [hs.habortL, hs.hwinL] using hguardL
+    rw [injectEB1_run_eq _ qep mo.tStar _ P c esL hguardL,
+        injectEB1_run_eq _ qep mo.tStar _ P c esF hguardF]
+    have hin : esL.g.inTransit P.other c = none := by
+      simp only [Bool.or_eq_false_iff] at hguardL
+      cases h : esL.g.inTransit P.other c with
+      | none => rfl | some _ => simp [h] at hguardL
+    exact leComp_vRecv_injectTailB1 cka prng fs Δcka qep mo j k_fs hΔ P c hs hin
+
+private theorem vRecv_deliverForgeB1_eq_injectB1 {ι : Type} {tspec : OracleSpec.{0, 0} ι}
+    {Γv Sv SSv RSv HS : Type} (qep : ℕ) (mo : Mode)
+    (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
+    (P : Party) (c' : Header T × E) (r : Record M (Header T × E)) (hr_ep : r.pos.epoch = c'.1.1)
+    (es : EState (VP Γv T Sv SSv RSv) M (Header T × E) HS) :
+    ((liftH (vRecv hk es.g P (es.g.st P) c' none) >>=
+      fun res_vr => recvB1Post hk mo.tStar (moAuth mo).cfg P
+        (fun t' => (decide (qep + 1 < t') || t' != r.pos.epoch) = true) es.g res_vr).run es) =
+    ((liftH (vRecv hk es.g P (es.g.st P) c' none) >>=
+      fun res_vr => recvB1Post hk mo.tStar (moAuth mo).cfg P
+        (fun t' => qep + 1 < t') es.g res_vr).run es) := by
+  by_cases hcond : ((es.g.st P).id.sendsIn c'.1.1 || decide ((es.g.st P).tcur + 1 < c'.1.1)) = true
+  · simp [vRecv, hcond, recvB1Post]
+  · have hcf := Bool.eq_false_iff.mpr hcond
+    have htail : ∀ s₁ es₁,
+        ((liftH (vRecvTail hk es.g P s₁ c' none) >>=
+          fun res_vr => recvB1Post hk mo.tStar (moAuth mo).cfg P
+            (fun t' => (decide (qep + 1 < t') || t' != r.pos.epoch) = true) es.g res_vr).run es₁) =
+        ((liftH (vRecvTail hk es.g P s₁ c' none) >>=
+          fun res_vr => recvB1Post hk mo.tStar (moAuth mo).cfg P
+            (fun t' => qep + 1 < t') es.g res_vr).run es₁) := by
+      intro s₁ es₁; dsimp only [vRecvTail]
+      cases s₁.vR c'.1.1 with
+      | none => rfl
+      | some v =>
+        simp only [StateT.run_bind, run_liftH, bind_assoc]
+        congr 1; funext ⟨res, h'⟩
+        rcases res with _ | _ | ⟨v', i, m⟩
+        · rfl
+        · rfl
+        · have hne_ep : (c'.1.1 != r.pos.epoch) = false := by simp [hr_ep]
+          simp only [StateT.run_pure, pure_bind, recvB1Post, hne_ep, Bool.or_false,
+            decide_eq_true_eq]
+    by_cases heq : c'.1.1 = (es.g.st P).tcur + 1
+    · cases hTn : c'.1.2 with
+      | none => simp [vRecv, heq, hTn, recvB1Post]
+      | some Tc =>
+        rw [vRecv_eq_bind_vRecvTail_of_eq hk es.g P (es.g.st P) c' none Tc hcf heq hTn]
+        simp only [run_liftH, StateT.run_bind, bind_assoc]
+        congr 1; funext ⟨res, h'⟩
+        rcases res with _ | _ | ⟨γ', σ', rs⟩
+        · rfl
+        · rfl
+        · simpa only [StateT.run_bind, run_liftH, bind_assoc] using htail _ { es with h := h' }
+    · rw [vRecv_eq_vRecvTail_of_ne hk es.g P (es.g.st P) c' none hcf heq]
+      exact htail (es.g.st P) es
 
 set_option maxHeartbeats 400000 in
 theorem leComp_deliverForgeE_dir2 (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
@@ -1196,189 +1196,42 @@ theorem leComp_deliverForgeE_dir2 (cka : CKAScheme KC Γ CCoins T I) (prng : PRF
         ((deliverForgeEB1 (hooksFS cka prng fs Δcka mo j) qep mo.tStar (moAuth mo).cfg q).run
           esF)).run st) := by
   rcases q with ⟨P, c, c'⟩
-  unfold deliverForgeEB1
-  rw [StateT.run_bind, StateT.run_get, pure_bind, StateT.run_bind, StateT.run_get, pure_bind]
-  simp only [hs.habortL, hs.habortF, hs.hwinL, hs.hwinF, Bool.false_or, Bool.false_eq_true,
-    ↓reduceIte]
+  have habwL : (esL.abort || esL.g.win) = false := by simp [hs.habortL, hs.hwinL]
+  have habwF : (esF.abort || esF.g.win) = false := by simp [hs.habortF, hs.hwinF]
   have hin_c_eq : esF.g.inTransit P.other c = esL.g.inTransit P.other c := by
     simp only [GameState.inTransit, hs.htrans]
   have hin_c'_eq : esF.g.inTransit P.other c' = esL.g.inTransit P.other c' := by
     simp only [GameState.inTransit, hs.htrans]
-  rw [hin_c_eq]
   cases hin_c : esL.g.inTransit P.other c with
   | none =>
-    simp only [StateT.run_pure, simulateQ_pure]
+    unfold deliverForgeEB1; simp only [StateT.run_bind, StateT.run_get, pure_bind, habwL, habwF,
+      hin_c_eq, hin_c, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure]
     exact LeComp.pure (Or.inr (Or.inr ⟨rfl, hs⟩))
   | some r =>
-    dsimp only; rw [hin_c'_eq, ← hs.hcomp]
+    have hin_cF : esF.g.inTransit P.other c = some r := hin_c_eq.trans hin_c
     by_cases hguard :
         ((esL.g.inTransit P.other c').isSome || esL.g.comp.contains r.pos || c.1 != c'.1) = true
-    · simp only [hguard, ↓reduceIte, StateT.run_pure, simulateQ_pure]
+    · unfold deliverForgeEB1; simp only [StateT.run_bind, StateT.run_get, pure_bind, habwL, habwF,
+        hin_cF, hin_c, hin_c'_eq, ← hs.hcomp, hguard, Bool.false_eq_true, ↓reduceIte,
+        StateT.run_pure, simulateQ_pure]
       exact LeComp.pure (Or.inr (Or.inr ⟨rfl, hs⟩))
-    · simp only [hguard, Bool.false_eq_true, ↓reduceIte]
-      simp only [Bool.not_eq_true, Bool.or_eq_false_iff, bne_eq_false_iff_eq] at hguard
-      rcases hguard with ⟨⟨htrans0, _⟩, hhdr⟩
+    · have hguardL := Bool.eq_false_iff.mpr hguard
+      have hguardF :
+          ((esF.g.inTransit P.other c').isSome || esF.g.comp.contains r.pos || c.1 != c'.1) = false := by
+        rw [hin_c'_eq, ← hs.hcomp]; exact hguardL
+      rw [deliverForgeEB1_run_eq _ qep mo.tStar _ P c c' r esL habwL hin_c hguardL,
+          deliverForgeEB1_run_eq _ qep mo.tStar _ P c c' r esF habwF hin_cF hguardF]
+      simp only [Bool.or_eq_false_iff, bne_eq_false_iff_eq] at hguardL
+      rcases hguardL with ⟨⟨htrans0, _⟩, hhdr⟩
       have hin : esL.g.inTransit P.other c' = none := by
         cases h : esL.g.inTransit P.other c' with
-        | none => rfl
-        | some _ => simp [h] at htrans0
-      obtain ⟨hmem, hct, hpos_eq, _, _, _⟩ :=
+        | none => rfl | some _ => simp [h] at htrans0
+      obtain ⟨_, _, hpos_eq, _, _, _⟩ :=
         inTransit_some_props fs Δcka qep (moAuth mo) hs P c r hin_c
-      have hr_ep : r.pos.epoch = c'.1.1 := by
-        have h1 : r.pos.epoch = c.1.1 := by rw [hpos_eq]
-        rw [h1, hhdr]
-      have hcond_eq :
-          ((esF.g.st P).id.sendsIn c'.1.1 || decide ((esF.g.st P).tcur + 1 < c'.1.1)) =
-            ((esL.g.st P).id.sendsIn c'.1.1 || decide ((esL.g.st P).tcur + 1 < c'.1.1)) := by
-        rw [hs.hidF P, hs.hidL P, ← hs.htcur P]
-      by_cases hcondL :
-          ((esL.g.st P).id.sendsIn c'.1.1 || decide ((esL.g.st P).tcur + 1 < c'.1.1)) = true
-      · have hcondF :
-            ((esF.g.st P).id.sendsIn c'.1.1 || decide ((esF.g.st P).tcur + 1 < c'.1.1)) = true :=
-          hcond_eq.trans hcondL
-        dsimp only [vRecv]
-        simp only [hcondL, hcondF, ↓reduceIte, StateT.run_bind, run_liftH, StateT.run_pure,
-          pure_bind, simulateQ_pure]
-        exact LeComp.pure (Or.inr (Or.inr ⟨rfl, hs⟩))
-      · have hcondL_f :
-            ((esL.g.st P).id.sendsIn c'.1.1 || decide ((esL.g.st P).tcur + 1 < c'.1.1)) = false :=
-          Bool.eq_false_iff.mpr hcondL
-        have hcondF_f :
-            ((esF.g.st P).id.sendsIn c'.1.1 || decide ((esF.g.st P).tcur + 1 < c'.1.1)) = false :=
-          hcond_eq.trans hcondL_f
-        have hsends_f : P.sendsIn c'.1.1 = false := by
-          have h := hcondL_f; rw [hs.hidL P, Bool.or_eq_false_iff] at h; exact h.1
-        have ht_le : c'.1.1 ≤ (esL.g.st P).tcur + 1 := by
-          have h := hcondL_f; rw [Bool.or_eq_false_iff, decide_eq_false_iff_not] at h; omega
-        have hPother_s : P.other = Party.senderOf c'.1.1 := by
-          have hother_sends : P.other.sendsIn c'.1.1 = true := by
-            revert hsends_f
-            cases P <;> cases h : Nat.beq (c'.1.1 % 2) 1 <;> simp [Party.other, Party.sendsIn]
-          exact eq_senderOf_of_sendsIn hother_sends
-        have hP_recv : P = Party.receiverOf c'.1.1 := by
-          unfold Party.receiverOf; rw [← hPother_s]; cases P <;> rfl
-        by_cases heq : c'.1.1 = (esL.g.st P).tcur + 1
-        · have heqF : c'.1.1 = (esF.g.st P).tcur + 1 := by rw [← hs.htcur P]; exact heq
-          cases hTn : c'.1.2 with
-          | none =>
-            have hvL : vRecv (hooksLocalFixed cka prng fs mo j k_fs) esL.g P (esL.g.st P) c' none =
-                pure (some none) := by simp [vRecv, heq, hTn]
-            have hvF : vRecv (hooksFS cka prng fs Δcka mo j) esF.g P (esF.g.st P) c' none =
-                pure (some none) := by simp [vRecv, heqF, hTn]
-            simp only [hvL, hvF, run_liftH, StateT.run_bind, StateT.run_pure, pure_bind,
-              simulateQ_pure]
-            exact LeComp.pure (Or.inr (Or.inr ⟨rfl, hs⟩))
-          | some Tc =>
-            have hvRecvL := vRecv_eq_bind_vRecvTail_of_eq (hooksLocalFixed cka prng fs mo j k_fs)
-              esL.g P (esL.g.st P) c' none Tc hcondL_f heq hTn
-            have hvRecvF := vRecv_eq_bind_vRecvTail_of_eq (hooksFS cka prng fs Δcka mo j)
-              esF.g P (esF.g.st P) c' none Tc hcondF_f heqF hTn
-            simp only [hvRecvL, hvRecvF, run_liftH, StateT.run_bind, bind_assoc, simulateQ_bind]
-            rw [← hs.hγ P, ← hs.hroot P]
-            refine LeComp.bind (leComp_startRecv cka prng fs Δcka mo j k_fs esL.g esF.g P c'.1.1
-              (esL.g.st P).γ (esL.g.st P).root Tc hs.hbs st) ?_
-            intro rL rF ⟨hr_st, hr_cL, hr_cF, hr_tr, hr_cnt, hr_sc, hr_ex, hr_bs, hcases⟩
-            rw [hr_st]
-            rcases hcases with ⟨hL_none, hF_none⟩ | ⟨hL_snone, hF_snone, hr_sess⟩ |
-              ⟨σ', kL, kF, idx?, ext, hL_some, hF_some, hext_eq, h_eq_j, h_ne_j, h_ne_t, h_origin⟩
-            · simp only [hL_none, hF_none, StateT.run_pure, pure_bind, abortE, simulateQ_pure]
-              exact LeComp.pure (Or.inl (lhsDead_of_abort Δcka (moAuth mo) j _))
-            · simp only [hL_snone, hF_snone, StateT.run_pure, pure_bind, simulateQ_pure]
-              exact LeComp.pure (Or.inr (Or.inr ⟨rfl,
-                syncLFS_with_book fs Δcka qep (moAuth mo) j k_fs hs rL.2 rF.1.2 hr_bs hr_cL
-                  (fun _ _ => hr_sess) hr_ex hr_cnt hr_tr hr_sc⟩))
-            · simp only [hL_some, hF_some]
-              have hs₁ : SyncLFS fs Δcka qep (moAuth mo) j k_fs
-                  { esL with h := rL.2 } { esF with h := rF.1.2 } st := by
-                refine syncLFS_with_book fs Δcka qep (moAuth mo) j k_fs hs rL.2 rF.1.2 hr_bs
-                  hr_cL ?_ hr_ex hr_cnt hr_tr hr_sc
-                intro h1 h2
-                rcases h_origin with ⟨_, _, _, hsess⟩ | ⟨_, hnot, _, _⟩
-                · exact hsess
-                · exact absurd ⟨h1, h2⟩ hnot
-              let s₁L : PartyState Γ T Sig (SS × Option ℕ) (RS × Option ℕ) :=
-                { esL.g.st P with
-                  tcur := c'.1.1, γ := (cka.receive (esL.g.st P).γ Tc).1, root := σ',
-                  vR := Function.update (esL.g.st P).vR c'.1.1 (some (fs.initReceiver kL, idx?)) }
-              let s₁F : VP Γ T Sig (Option SS) (Option RS) :=
-                { esF.g.st P with
-                  tcur := c'.1.1, γ := (cka.receive (esL.g.st P).γ Tc).1, root := σ',
-                  vR := Function.update (esF.g.st P).vR c'.1.1
-                    (some (if ext then none else some (fs.initReceiver kF))) }
-              have hvR_c :
-                  (s₁L.vR c'.1.1 = none ∧ s₁F.vR c'.1.1 = none) ∨
-                  (∃ rs idx₀, s₁L.vR c'.1.1 = some (rs, idx₀) ∧
-                    s₁F.vR c'.1.1 = some (some rs) ∧ idx₀ ≠ some j) ∨
-                  (c'.1.1 = (moAuth mo).tStar ∧
-                    s₁L.vR c'.1.1 = some (st.receiverState, some j) ∧
-                    s₁F.vR c'.1.1 = some none) := by
-                by_cases hj : idx? = some j
-                · obtain ⟨hkL, ht_star⟩ := h_eq_j hj; right; right
-                  have hlt_tstar : (esL.g.st (Party.receiverOf mo.tStar)).tcur < mo.tStar := by
-                    rw [← ht_star, ← hP_recv]; omega
-                  have hrs_init : st.receiverState = fs.initReceiver k_fs :=
-                    (hs.hvR_target_lt hlt_tstar).2.2
-                  have hext_true : ext = true := by rw [hext_eq, hj, beq_self_eq_true]
-                  refine ⟨ht_star, ?_, ?_⟩
-                  · dsimp only [s₁L]; rw [Function.update_self, hj, hkL, hrs_init]
-                  · dsimp only [s₁F]; rw [Function.update_self, hext_true]; rfl
-                · right; left
-                  have hkL : kL = kF := h_ne_j hj
-                  have hext_false : ext = false := by rw [hext_eq, beq_eq_false_iff_ne]; exact hj
-                  refine ⟨fs.initReceiver kL, idx?, ?_, ?_, hj⟩
-                  · dsimp only [s₁L]; rw [Function.update_self]
-                  · dsimp only [s₁F]; rw [Function.update_self, hext_false, hkL]; rfl
-              have htailL := deliverForgeTailB1_eq_injectTailB1 qep (moAuth mo)
-                (hooksLocalFixed cka prng fs (moAuth mo) j k_fs) P c' r hr_ep s₁L
-                { esL with h := rL.2 }
-              have htailF := deliverForgeTailB1_eq_injectTailB1 qep (moAuth mo)
-                (hooksFS cka prng fs Δcka (moAuth mo) j) P c' r hr_ep s₁F { esF with h := rF.1.2 }
-              convert leComp_injectTailB1 cka prng fs Δcka qep (moAuth mo) j k_fs rfl hΔ P c' hs₁
-                hin hsends_f ht_le s₁L s₁F (hs.hidL P) (hs.hidF P) rfl rfl rfl rfl
-                (by dsimp only [s₁L]; omega) (by dsimp only [s₁F]; have := hs.htcur P; omega) rfl
-                rfl (fun t' ht' => ⟨by dsimp only [s₁L]; rw [Function.update_of_ne ht'],
-                                    by dsimp only [s₁F]; rw [Function.update_of_ne ht']⟩)
-                hvR_c using 1
-              · rw [← htailL]; dsimp only [deliverForgeTailB1, s₁L]
-                simp only [StateT.run_bind, run_liftH, bind_assoc, pure_bind, simulateQ_bind,
-                  simulateQ_pure]; congr 1
-              · rw [← htailF]; dsimp only [deliverForgeTailB1, s₁F]
-                simp only [StateT.run_bind, run_liftH, bind_assoc, simulateQ_bind]; congr 1
-        · have heqF : c'.1.1 ≠ (esF.g.st P).tcur + 1 := by rw [← hs.htcur P]; exact heq
-          have ht_le_cur : c'.1.1 ≤ (esL.g.st P).tcur := by omega
-          have hvRecvL := vRecv_eq_vRecvTail_of_ne (hooksLocalFixed cka prng fs mo j k_fs)
-            esL.g P (esL.g.st P) c' none hcondL_f heq
-          have hvRecvF := vRecv_eq_vRecvTail_of_ne (hooksFS cka prng fs Δcka mo j)
-            esF.g P (esF.g.st P) c' none hcondF_f heqF
-          have hvR_c :
-              ((esL.g.st P).vR c'.1.1 = none ∧ (esF.g.st P).vR c'.1.1 = none) ∨
-              (∃ rs idx₀, (esL.g.st P).vR c'.1.1 = some (rs, idx₀) ∧
-                (esF.g.st P).vR c'.1.1 = some (some rs) ∧ idx₀ ≠ some j) ∨
-              (c'.1.1 = (moAuth mo).tStar ∧
-                (esL.g.st P).vR c'.1.1 = some (st.receiverState, some j) ∧
-                (esF.g.st P).vR c'.1.1 = some none) := by
-            by_cases ht_star : c'.1.1 = mo.tStar
-            · right; right
-              have hP_tstar : P = Party.receiverOf mo.tStar := ht_star ▸ hP_recv
-              have hge : mo.tStar ≤ (esL.g.st (Party.receiverOf mo.tStar)).tcur := by
-                rw [← hP_tstar, ← ht_star]; exact ht_le_cur
-              obtain ⟨_, h1, h2⟩ := hs.hvR_target_ge hge
-              exact ⟨ht_star, ht_star ▸ hP_tstar ▸ h1, ht_star ▸ hP_tstar ▸ h2⟩
-            · rcases hs.hvR_other P c'.1.1 (fun h => ht_star (congrArg Prod.snd h)) with h1 | h2
-              · exact Or.inl h1
-              · exact Or.inr (Or.inl h2)
-          have htailL := deliverForgeTailB1_eq_injectTailB1 qep (moAuth mo)
-            (hooksLocalFixed cka prng fs (moAuth mo) j k_fs) P c' r hr_ep (esL.g.st P) esL
-          have htailF := deliverForgeTailB1_eq_injectTailB1 qep (moAuth mo)
-            (hooksFS cka prng fs Δcka (moAuth mo) j) P c' r hr_ep (esF.g.st P) esF
-          convert leComp_injectTailB1 cka prng fs Δcka qep (moAuth mo) j k_fs rfl hΔ P c' hs hin
-            hsends_f ht_le (esL.g.st P) (esF.g.st P) (hs.hidL P) (hs.hidF P) (hs.hγ P)
-            (hs.hroot P) rfl rfl (by omega) (by have := hs.htcur P; omega) rfl rfl
-            (fun _ _ => ⟨rfl, rfl⟩) hvR_c using 1
-          · rw [← htailL]; dsimp only [deliverForgeTailB1]; simp only [hvRecvL, StateT.run_bind]
-            congr 2
-          · rw [← htailF]; dsimp only [deliverForgeTailB1]; simp only [hvRecvF, StateT.run_bind]
-            congr 3
+      have hr_ep : r.pos.epoch = c'.1.1 := by rw [hpos_eq, hhdr]
+      rw [vRecv_deliverForgeB1_eq_injectB1 qep mo _ P c' r hr_ep esL,
+          vRecv_deliverForgeB1_eq_injectB1 qep mo _ P c' r hr_ep esF]
+      exact leComp_vRecv_injectTailB1 cka prng fs Δcka qep mo j k_fs hΔ P c' hs hin
 
 theorem leComp_stepLFixedDFShiftedDir2Paper_stepFDFShiftedDir2Paper
     (cka : CKAScheme KC Γ CCoins T I)
@@ -1414,27 +1267,16 @@ theorem runLocAtFixedDFShiftedDir2Paper_le_runFDFShiftedDir2Paper (cka : CKASche
     {esL : EStateL Γ T Sig SS RS M E K I} {esF : EStateF Γ T Sig SS RS M E K I}
     {st : FSGameState SS RS T M E} (hs : SyncLFS fs Δcka qep (moAuth mo) j k_fs esL esF st) :
     𝒟[runLocAtFixedDFShiftedDir2Paper cka prng fs Δcka qep l mo j k_fs oa esL] {true} ≤
-      𝒟[runFDFShiftedDir2Paper cka prng fs Δcka qep l mo j oa esF st] {true} := by
-  induction oa using OracleComp.inductionOn generalizing esL esF st with
-  | pure b' =>
-    have hout : (authOut (2 + Δcka) (moAuth mo).policy esL && (esL.h.lastIdx == some j)) =
-        false := by
-      simp [authOut, hs.hwinL]
-    simp only [runLocAtFixedDFShiftedDir2Paper, simulateQ_pure, StateT.run_pure, pure_bind, hout]
-    have hzero : 𝒟[(pure false : ProbComp Bool)] {true} = 0 := by simp
-    rw [hzero]; exact zero_le
-  | query_bind q k ih =>
-    rw [runLocAtFixedDFShiftedDir2Paper_query_bind, runFDFShiftedDir2Paper_query_bind]
-    refine leComp_stepLFixedDFShiftedDir2Paper_stepFDFShiftedDir2Paper cka prng fs Δcka qep l mo j
-      k_fs hΔ hvg q hs
-      (fun rL => runLocAtFixedDFShiftedDir2Paper cka prng fs Δcka qep l mo j k_fs (k rL.1) rL.2)
-      (fun rF => runFDFShiftedDir2Paper cka prng fs Δcka qep l mo j (k rF.1.1) rF.1.2 rF.2) ?_
-    rintro rL rF (hdead | hwin | ⟨heq_ans, hs'⟩)
-    · rw [evalDist_runLocAtFixedDFShiftedDir2Paper_eq_zero_of_dead cka prng fs Δcka qep l mo j k_fs
-        (k rL.1) rL.2 hdead]; exact zero_le
-    · rw [evalDist_runFDFShiftedDir2Paper_eq_one_of_win cka prng fs Δcka qep l mo j (k rF.1.1)
-        rF.1.2 rF.2 hwin]; exact prob_le_one
-    · rw [heq_ans]; exact ih rF.1.1 hs'
+      𝒟[runFDFShiftedDir2Paper cka prng fs Δcka qep l mo j oa esF st] {true} :=
+  runLocAtFixedDFG_le_runFDFG fs Δcka qep (moAuth mo)
+    (implEDFShiftedB1 l (hooksLocalFixed cka prng fs mo j k_fs) (2 + Δcka) qep fs.maxSkip mo.tStar
+      (moAuth mo).cfg (moAuth mo).policy)
+    (implEDFShiftedB1 l (hooksFS cka prng fs Δcka mo j) (2 + Δcka) qep fs.maxSkip mo.tStar
+      (moAuth mo).cfg (moAuth mo).policy)
+    j k_fs (stepLFixedDFShiftedDir2Paper_preserves_LHSDead cka prng fs Δcka qep l mo j k_fs)
+    (fun q _ _ _ hs' => leComp_stepLFixedDFShiftedDir2Paper_stepFDFShiftedDir2Paper cka prng fs
+      Δcka qep l mo j k_fs hΔ hvg q hs')
+    oa hs
 
 @[expose] def runFSDFShiftedDir2Paper (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (Δcka qep l : ℕ) (mo : Mode)
@@ -1455,55 +1297,44 @@ theorem localAuthAtFixedDFShiftedDir2Paper_le_runFSDFShiftedDir2Paper
         (runFSDFShiftedDir2Paper cka prng fs lam Δcka qep l ⟨false, tL, t⟩ j false A)).run
           (FSAEAD.initState fs k_fs b_fs) >>= fun z => pure z.2.win] {true} := by
   subst hΔ
-  by_cases hvg : lastLeakGuessAdmissible 2 tL t = true
-  · unfold localAuthAtFixedDFShiftedDir2Paper runFSDFShiftedDir2Paper engRunDFShiftedDir2Paper
-    simp only [simulateQ_bind, StateT.run_bind, bind_assoc]
-    refine leComp_init cka prng fs lam 0 qep ⟨false, tL, t⟩ j k_fs b_fs _ _ ?_
-    rintro ⟨vsL, hL⟩ ⟨⟨vsF, hF⟩, stF⟩ ⟨vAL, vBL, vAF, vBF, rfl, rfl, hdead | hs⟩
-    · let esL₀ : EStateL Γ T Sig SS RS M E K I :=
-        { g := { st := fun P => match P with | .A => vAL | .B => vBL, b := false }, h := hL }
-      have hdead' : LHSDead 0 (moAuth ⟨false, tL, t⟩) j esL₀ := by
-        rcases hdead with ⟨habw, _⟩ | ⟨hab, hwin, hid, hR⟩
-        · cases habw
-        · exact Or.inr ⟨hab, hwin, hid, hR⟩
-      exact le_of_eq_of_le (evalDist_runLocAtFixedDFShiftedDir2Paper_eq_zero_of_dead cka prng fs
-        0 qep l ⟨false, tL, t⟩ j k_fs A esL₀ hdead') zero_le
-    · refine le_trans (runLocAtFixedDFShiftedDir2Paper_le_runFDFShiftedDir2Paper cka prng fs 0
-        qep l ⟨false, tL, t⟩ j k_fs rfl hvg A { hs with })
-        (le_of_eq (congrArg (fun p => 𝒟[p] {true}) ?_))
-      simp only [runFDFShiftedDir2Paper, implEDFShiftedB1, implEDFShiftedDir2Paper, simulateQ_bind,
-        simulateQ_pure, StateT.run_bind, StateT.run_pure, bind_assoc, pure_bind]; rfl
-  · have hvg_f : lastLeakGuessAdmissible 2 tL t = false := Bool.eq_false_iff.mpr hvg
-    have hzero :
-        𝒟[localAuthAtFixedDFShiftedDir2Paper cka prng fs lam 0 qep j l k_fs tL t A] {true} =
-          0 := by
-      unfold localAuthAtFixedDFShiftedDir2Paper
-      refine evalDist_bind_eq_zero _ _ fun r _ => ?_
-      rcases r with ⟨_ | ⟨vA, vB⟩, h⟩
-      · simp
-      · exact evalDist_runLocAtFixedDFShiftedDir2Paper_eq_zero_of_not_validGuess cka prng fs 0
-          qep l ⟨false, tL, t⟩ j k_fs hvg_f A _
-    rw [hzero]; exact zero_le
+  have hfs : runFSDFShiftedDir2Paper cka prng fs lam 0 qep l ⟨false, tL, t⟩ j false A = (do
+      let (vpOpt, h₁) ← (initFS cka prng fs lam ⟨false, tL, t⟩ j).run {}
+      match vpOpt with
+      | none => pure none
+      | some (vpA, vpB) => do
+        let g₀ : Ctx Γ T Sig (Option SS) (Option RS) M E :=
+          { st := fun | .A => vpA | .B => vpB, b := false }
+        let res ← (simulateQ (implEDFShiftedB1 l (hooksFS cka prng fs 0 ⟨false, tL, t⟩ j) 2 qep
+          fs.maxSkip t (moAuth ⟨false, tL, t⟩).cfg (moAuth ⟨false, tL, t⟩).policy) A).run
+          { g := g₀, h := h₁, abort := false }
+        pure (some res)) := by
+    simp only [runFSDFShiftedDir2Paper, engRunDFShiftedDir2Paper, implEDFShiftedDir2Paper,
+      implEDFShiftedB1]
+    congr 1; funext ⟨vp, h⟩; cases vp with
+    | none => rfl
+    | some vAB => rcases vAB with ⟨vA, vB⟩; rfl
+  rw [hfs]
+  exact localAuthAtFixedDFG_le_runFSDFG cka prng fs lam 0 qep (moAuth ⟨false, tL, t⟩)
+    ⟨false, tL, t⟩ j k_fs b_fs
+    (implEDFShiftedB1 l (hooksLocalFixed cka prng fs ⟨false, tL, t⟩ j k_fs) 2 qep fs.maxSkip t
+      (moAuth ⟨false, tL, t⟩).cfg (moAuth ⟨false, tL, t⟩).policy)
+    (implEDFShiftedB1 l (hooksFS cka prng fs 0 ⟨false, tL, t⟩ j) 2 qep fs.maxSkip t
+      (moAuth ⟨false, tL, t⟩).cfg (moAuth ⟨false, tL, t⟩).policy)
+    rfl rfl
+    (stepLFixedDFShiftedDir2Paper_preserves_LHSDead cka prng fs 0 qep l ⟨false, tL, t⟩ j k_fs)
+    (fun hvg q _ _ _ hs => leComp_stepLFixedDFShiftedDir2Paper_stepFDFShiftedDir2Paper cka prng fs
+      0 qep l ⟨false, tL, t⟩ j k_fs rfl hvg q hs) A
 
 theorem localAuthAtDFShiftedDir2Paper_le_fsWinDFShiftedDir2Paper (cka : CKAScheme KC Γ CCoins T I)
     (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I)
     (qep j l t : ℕ) (A : SchemeAdversaryDF Γ T Sig SS RS M CCoins E) :
     𝒟[localAuthAtDFShiftedDir2Paper cka prng fs lam 0 qep j l (some (l - 1)) t A] {true} ≤
-      FSAEAD.advantage fs (redFSAuthDFShiftedDir2Paper cka prng fs lam qep j l t A) := by
-  have hred : redFSAuthDFShiftedDir2Paper cka prng fs lam qep j l t A =
-      (runFSDFShiftedDir2Paper cka prng fs lam 0 qep l ⟨false, some (l - 1), t⟩ j false A >>=
-        fun _ => sampleT Bool) := rfl
-  rw [hred, advantage_bind_sampleT_bool]
-  refine le_trans (localAuthAtDFShiftedDir2Paper_le_localAuthAtFixedDFShiftedDir2Paper cka prng fs
-    lam 0 qep j l (some (l - 1)) t A) ?_
-  unfold fsWin
-  rw [← OracleComp.evalDist_bind_const ($ᵗ Bool)
-        (($ᵗ K : ProbComp K) >>= fun k_fs =>
-          localAuthAtFixedDFShiftedDir2Paper cka prng fs lam 0 qep j l k_fs (some (l - 1)) t A)]
-  refine evalDist_bind_mono ($ᵗ Bool) _ _ fun b_fs _ =>
-    evalDist_bind_mono ($ᵗ K) _ _ fun k_fs _ =>
-      localAuthAtFixedDFShiftedDir2Paper_le_runFSDFShiftedDir2Paper cka prng fs lam 0 qep j l k_fs
-        b_fs (some (l - 1)) t rfl A
+      FSAEAD.advantage fs (redFSAuthDFShiftedDir2Paper cka prng fs lam qep j l t A) :=
+  localAuthAtDFG_le_fsWinDFG fs _ _ _
+    (localAuthAtDFShiftedDir2Paper_le_localAuthAtFixedDFShiftedDir2Paper cka prng fs lam 0 qep j l
+      (some (l - 1)) t A)
+    (fun k_fs b_fs => localAuthAtFixedDFShiftedDir2Paper_le_runFSDFShiftedDir2Paper cka prng fs lam
+      0 qep j l k_fs b_fs (some (l - 1)) t rfl A)
 
 end AuthL11ShiftedDir2Paper
 

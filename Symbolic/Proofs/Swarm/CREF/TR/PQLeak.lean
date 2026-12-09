@@ -46,6 +46,8 @@ set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF.TR
 
+open DY.Libsignal.PQXDH (KeyKind opkUsedB)
+
 cref_open
 open DY.Libsignal.TripleRatchet
 open CryptoProofLib.Refinement (ExternInterpretation)
@@ -59,8 +61,7 @@ open DY.Libsignal.PQXDH (PQXDHEvent)
 
 theorem exposures_append_pq_pair (tr : ExecTrace) (ev : PQXDHEvent) (msg : DY.Bytes) (pq : Bool)
     (hk : pqLeakKind ev = some pq) :
-    exposures tr ((tr.append (EvE ev)).append (NetE msg)) =
-      [⟨.leak, [msg], .leakPq pq, some tr.length⟩] := by
+    exposures tr ((tr.append (EvE ev)).append (NetE msg)) = [⟨.leak, [msg], .leakPq pq, some tr.length⟩] := by
   unfold exposures
   rw [newIndices_append_pair]
   have hlt : tr.length < (tr.append (EvE ev)).length := by simp [length_append']
@@ -75,11 +76,9 @@ theorem exposures_append_pq_pair (tr : ExecTrace) (ev : PQXDHEvent) (msg : DY.By
       rw [show tr.length + 1 = (tr.append (EvE ev)).length from by
         simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]]
       exact at?_append_length _ _
-  have hmsg : ((tr.append (EvE ev)).append (NetE msg)).getMessageSentAt (tr.length + 1) =
-      some msg := by
+  have hmsg : ((tr.append (EvE ev)).append (NetE msg)).getMessageSentAt (tr.length + 1) = some msg := by
     simp only [DY.Trace.getMessageSentAt_eq_1, hA1, proj_inj_eq]
-  have hpq0 : ((tr.append (EvE ev)).append (NetE msg)).getEventAt PQXDHEvent tr.length =
-      some ev := by
+  have hpq0 : ((tr.append (EvE ev)).append (NetE msg)).getEventAt PQXDHEvent tr.length = some ev := by
     simp only [DY.Trace.getEventAt_eq_1, hA0, proj_inj_eq]
   have hpq1 : ((tr.append (EvE ev)).append (NetE msg)).getEventAt PQXDHEvent (tr.length + 1) =
       none := by
@@ -116,8 +115,7 @@ private theorem run_discard_snd {α : Type} (x : Traceful α) (tr : ExecTrace) :
   rcases x.run tr with ⟨_ | a, t⟩ <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 /-- The key a compromise move reads (by kind) and the event it logs. -/
-@[expose] def compromiseShape : Move → Option (Participant × Nat × DY.Libsignal.PQXDH.KeyKind ×
-    (DY.Bytes → PQXDHEvent))
+@[expose] def compromiseShape : Move → Option (Participant × Nat × KeyKind × (DY.Bytes → PQXDHEvent))
   | .compromiseIK p i => some (p, i, .identity, fun sk => .CompromisedIK p (DY.DiffieHellman.dhPk sk))
   | .compromiseSPK b i =>
     some (b, i, .signedPrekey, fun sk => .CompromisedSPK b (DY.DiffieHellman.dhPk sk))
@@ -127,11 +125,9 @@ private theorem run_discard_snd {α : Type} (x : Traceful α) (tr : ExecTrace) :
   | _ => none
 
 theorem compromise_next {m : Move} {p : Participant} {i : Nat}
-    {kind : DY.Libsignal.PQXDH.KeyKind} {mk : DY.Bytes → PQXDHEvent} {tr : ExecTrace}
-    {sk : DY.Bytes} (hm : compromiseShape m = some (p, i, kind, mk))
-    (hst : tr.at? i = some (StE p { kind, sk }))
-    (hguard : m = .compromiseOPK p i →
-      DY.Libsignal.PQXDH.opkUsedB tr p (DY.DiffieHellman.dhPk sk) = false := by exact nofun) :
+    {kind : KeyKind} {mk : DY.Bytes → PQXDHEvent} {tr : ExecTrace}
+    {sk : DY.Bytes} (hm : compromiseShape m = some (p, i, kind, mk)) (hst : tr.at? i = some (StE p { kind, sk }))
+    (hguard : m = .compromiseOPK p i → opkUsedB tr p (DY.DiffieHellman.dhPk sk) = false := by exact nofun) :
     m.next tr = (tr.append (EvE (mk sk))).append (NetE sk) := by
   cases m <;> simp only [compromiseShape, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at hm <;>
     obtain ⟨rfl, rfl, rfl, rfl⟩ := hm <;>
@@ -143,16 +139,14 @@ theorem compromise_next {m : Move} {p : Participant} {i : Nat}
   · unfold DY.Libsignal.PQXDH.compromisePQSPK
     exact (Runs.bind (Runs.getKey hst) (Runs.bind (Runs.logEvent _ _) (Runs.sendMessage _ _))).2
   · unfold DY.Libsignal.PQXDH.compromiseOPK
-    exact (Runs.bind (Runs.getKey hst) (Runs.bind
-      (Runs.requireTracePredicate (by simp [hguard rfl]))
+    exact (Runs.bind (Runs.getKey hst) (Runs.bind (Runs.requireTracePredicate (by simp [hguard rfl]))
       (Runs.bind (Runs.logEvent _ _) (Runs.sendMessage _ _)))).2
 
 theorem compromise_vis {m : Move} {p : Participant} {i : Nat}
-    {kind : DY.Libsignal.PQXDH.KeyKind} {mk : DY.Bytes → PQXDHEvent} {tr : ExecTrace}
+    {kind : KeyKind} {mk : DY.Bytes → PQXDHEvent} {tr : ExecTrace}
     {sk : DY.Bytes} {pq : Bool} (hm : compromiseShape m = some (p, i, kind, mk))
     (hst : tr.at? i = some (StE p { kind, sk })) (hk : pqLeakKind (mk sk) = some pq)
-    (hguard : m = .compromiseOPK p i →
-      DY.Libsignal.PQXDH.opkUsedB tr p (DY.DiffieHellman.dhPk sk) = false := by exact nofun) :
+    (hguard : m = .compromiseOPK p i → opkUsedB tr p (DY.DiffieHellman.dhPk sk) = false := by exact nofun) :
     m.vis tr = [⟨.leak, [sk], .leakPq pq, some tr.length⟩] := by
   have hnext := compromise_next hm hst hguard
   cases m <;> simp only [compromiseShape, reduceCtorEq] at hm <;>
@@ -162,8 +156,7 @@ theorem compromise_vis {m : Move} {p : Participant} {i : Nat}
 theorem compromise_isSetup {m : Move} (hm : IsCompromiseMove m) : m.isSetup = false := by
   cases m <;> cases hm <;> rfl
 
-theorem compromise_anchored {m : Move} (hm : IsCompromiseMove m) (tr : ExecTrace) :
-    m.LogsSessionCompletion tr := by
+theorem compromise_anchored {m : Move} (hm : IsCompromiseMove m) (tr : ExecTrace) : m.LogsSessionCompletion tr := by
   cases m <;> cases hm <;> trivial
 
 theorem compromise_reachable {m : Move} (hm : IsCompromiseMove m) {tr : ExecTrace}
@@ -248,19 +241,12 @@ theorem setupPublic_8_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) (hOpk : r
   obtain ⟨_, _, _, _, hs6⟩ := setupSecret_eq r hNe
   rw [hs6 hOpk]
   have hlen5 : (setupTr5 r.alice r.bob).length = 26 := by
-    simp only [setupTr5, setupTr4, setupTr3, setupTr2, setupTr1,
-      DY.Trace.append_eq_1,
-      DY.Trace.length_eq_1,
+    simp only [setupTr5, setupTr4, setupTr3, setupTr2, setupTr1, DY.Trace.append_eq_1, DY.Trace.length_eq_1,
       DY.Trace.length_eq_2]
-  have hr26 : List.range' 0 (26 - 0) =
-      [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25] := rfl
+  have hr26 : List.range' 0 (26 - 0) = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25] := rfl
   rw [setupPublic, setupSent, setupTrace_eq r hNe]
-  simp only [hOpk, ↓reduceIte, newIndices,
-    DY.Trace.length_eq_1, hlen5, hr26,
-    List.filterMap_cons, List.filterMap_nil]
-  simp [DY.Trace.getMessageSentAt_eq_1,
-    setupTr5, setupTr4, setupTr3, setupTr2, setupTr1,
-    DY.Trace.append_eq_1,
+  simp only [hOpk, ↓reduceIte, newIndices, DY.Trace.length_eq_1, hlen5, hr26, List.filterMap_cons, List.filterMap_nil]
+  simp [DY.Trace.getMessageSentAt_eq_1, setupTr5, setupTr4, setupTr3, setupTr2, setupTr1, DY.Trace.append_eq_1,
     DY.Trace.at?, DY.Trace.at_eq_2,
     DY.Trace.length_eq_1,
     DY.Trace.length_eq_2]
@@ -283,20 +269,15 @@ preserving `MatchedPrefix` and satisfying `AppendsOnlyExposure`. -/
 theorem setupLeak_step {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {g : Ghost}
     {ms : List Move} {acc : List MachineEvent} {used : Bool} {k : HwBytes}
-    (hne : r.alice ≠ r.bob) (hmp : MatchedPrefix interpretation r S who g ms acc)
-    (hleak : SetupLeak r used k)
-    (hopk_unused : r.withOpk = true → used = false →
-      DY.Libsignal.PQXDH.opkUsedB (runTraceMoves r ms) r.bob (setupPublic r 8) = false) :
-    ∃ m, IsCompromiseMove m ∧
-      MatchedPrefix interpretation r S who g (ms ++ [m]) (acc ++ [.leak k]) ∧
+    (hne : r.alice ≠ r.bob) (hmp : MatchedPrefix interpretation r S who g ms acc) (hleak : SetupLeak r used k)
+    (hopk_unused : r.withOpk = true → used = false → opkUsedB (runTraceMoves r ms) r.bob (setupPublic r 8) = false) :
+    ∃ m, IsCompromiseMove m ∧ MatchedPrefix interpretation r S who g (ms ++ [m]) (acc ++ [.leak k]) ∧
       AppendsOnlyExposure (runTraceMoves r ms) (runTraceMoves r (ms ++ [m])) := by
   obtain ⟨hst4, hst9, hst13, hst19, hst24⟩ := runTrace_state_entries r hne ms
   obtain ⟨hg0, hg1, hg2, _, hg6⟩ := gamma_setupSecret interpretation r S g hmp.1 hne
-  have hexp : ∀ m, IsCompromiseMove m → ∀ {p i kind mk sk},
-      compromiseShape m = some (p, i, kind, mk) →
+  have hexp : ∀ m, IsCompromiseMove m → ∀ {p i kind mk sk}, compromiseShape m = some (p, i, kind, mk) →
       (runTraceMoves r ms).at? i = some (StE p { kind, sk }) →
-      (m = .compromiseOPK p i →
-        DY.Libsignal.PQXDH.opkUsedB (runTraceMoves r ms) p (DY.DiffieHellman.dhPk sk) = false) →
+      (m = .compromiseOPK p i → opkUsedB (runTraceMoves r ms) p (DY.DiffieHellman.dhPk sk) = false) →
       AppendsOnlyExposure (runTraceMoves r ms) (runTraceMoves r (ms ++ [m])) := by
     intro m _ p i kind mk sk hm hst hguard
     rw [runTrace_snoc, compromise_next hm hst hguard]
@@ -329,8 +310,7 @@ theorem setupLeak_step {interpretation : ExternInterpretation} {r : ProtocolSetu
       hexp _ trivial rfl hst19 nofun⟩
     rw [compromise_vis rfl hst19 rfl]
     exact .cons ⟨rfl, rfl⟩ .nil
-  · have hopk_guard : DY.Libsignal.PQXDH.opkUsedB (runTraceMoves r ms) r.bob
-        (DY.DiffieHellman.dhPk (setupSecret r 6)) = false := by
+  · have hopk_guard : opkUsedB (runTraceMoves r ms) r.bob (DY.DiffieHellman.dhPk (setupSecret r 6)) = false := by
       rw [← setupPublic_8_eq r hne hopk]
       exact hopk_unused hopk hused
     refine ⟨.compromiseOPK r.bob 24, trivial,

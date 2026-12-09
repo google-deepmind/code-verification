@@ -35,13 +35,13 @@ namespace LibsignalBinary.Proofs.Cli.MainRunDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk
   ValidRelFilePath cStringOfBytes
   emp ptsTo ptsToU64 ptsToUninit ptsTo_nil ptsTo_append
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoGames.LibsignalSession (PublicKey SignalMessage SignalProtocolError)
@@ -302,6 +302,159 @@ variants (`call ≠ .keygen` jumps directly over all `1,343` `Keygen` instructio
               oneTime := cOpk, sessions := cSess }, pt)
       | _ => .err
 
+/-- Precondition domain `cliRunDomWith ops hops` for `libsignal_cli::run`, parameterized by
+`ops.signalMsgTryFromDom`, `ops.signalMsgTryFromEval`, and `ops.allowPksmTryFrom`.
+Definitionally equal to `cliRunDom hops` on `.keygen`, `.init`, `.send`, and non-`2`/`3` inputs. -/
+@[expose] def cliRunDomWith (ops : CliProtocolModelOps) (hops : CliHrmModelOps)
+    (entries : FsPath → Option FsEntry) (call : CliCallVal) (st : StoresState)
+    (input tape : List (BitVec 8)) : Prop :=
+  DirValidRead entries [] st.identityOwn addressFileBytes ∧
+  match call with
+  | .keygen _ _ _ => False
+  | .init rName rDev bundleDir =>
+    match resolveOwnAddress? entries st.identityOwn with
+    | none => True
+    | some (lName, lDev) =>
+      BundleAllValidRead entries bundleDir ∧
+      (∀ b, readBundleData? entries bundleDir rDev = some b →
+        hops.initDom entries rName rDev lName lDev st.identityOwn st.identityPeers st.sessions b tape)
+  | .send rName rDev =>
+    match resolveOwnAddress? entries st.identityOwn with
+    | none => True
+    | some (lName, lDev) =>
+      hops.encDom entries input rName rDev lName lDev st.identityOwn st.identityPeers st.sessions tape ∧
+      (∀ cm c1 c2 c3,
+        hops.encEval entries input rName rDev lName lDev st.identityOwn st.identityPeers st.sessions tape =
+          .ok (cm, c1, c2, c3) →
+        cmSerializedLen cm ≤ input.length + 65536)
+  | .recv rName rDev =>
+    match resolveOwnAddress? entries st.identityOwn with
+    | none => True
+    | some (lName, lDev) =>
+      match input with
+      | 2#8 :: body =>
+        ops.signalMsgTryFromDom body ∧
+        ∀ sm, ops.signalMsgTryFromEval body = .ok sm →
+          hops.decSignalDom entries sm rName rDev lName lDev
+            st.identityOwn st.identityPeers st.sessions tape
+      | 3#8 :: body =>
+        ops.allowPksmTryFrom ∧
+        ∀ pm, pksmParse body = some pm →
+          hops.decPrekeyDom entries pm rName rDev lName lDev
+            st.identityOwn st.identityPeers st.signed
+            st.kyberOneTime st.kyberLastResort st.oneTime st.sessions tape
+      | _ => True
+
+/-- Pure evaluation `cliRunEvalWith ops hops` for `libsignal_cli::run`, parameterized by
+`ops.signalMsgTryFromEval`. Definitionally equal to `cliRunEval hops` except on `2#8 :: body`. -/
+@[expose] def cliRunEvalWith (ops : CliProtocolModelOps) (hops : CliHrmModelOps)
+    (entries : FsPath → Option FsEntry) (call : CliCallVal) (st : StoresState)
+    (input tape : List (BitVec 8)) : HrmEval (StoresState × List (BitVec 8)) :=
+  match call with
+  | .keygen _ _ _ => .err
+  | .init rName rDev bundleDir =>
+    match resolveOwnAddress? entries st.identityOwn with
+    | none => .err
+    | some (lName, lDev) =>
+      match readBundleData? entries bundleDir rDev with
+      | none => .err
+      | some b =>
+        match hops.initEval entries rName rDev lName lDev
+            st.identityOwn st.identityPeers st.sessions b tape with
+        | .panic => .panic
+        | .err => .err
+        | .ok (cIdOwn, cIdPeers, cSess) =>
+          .ok ({ st with identityOwn := cIdOwn, identityPeers := cIdPeers, sessions := cSess }, [])
+  | .send rName rDev =>
+    match resolveOwnAddress? entries st.identityOwn with
+    | none => .err
+    | some (lName, lDev) =>
+      match hops.encEval entries input rName rDev lName lDev
+          st.identityOwn st.identityPeers st.sessions tape with
+      | .panic => .panic
+      | .err => .err
+      | .ok (cm, cIdOwn, cIdPeers, cSess) =>
+        .ok ({ st with identityOwn := cIdOwn, identityPeers := cIdPeers, sessions := cSess },
+          encodeSendWire cm)
+  | .recv rName rDev =>
+    match resolveOwnAddress? entries st.identityOwn with
+    | none => .err
+    | some (lName, lDev) =>
+      match input with
+      | 2#8 :: body =>
+        match ops.signalMsgTryFromEval body with
+        | .error _ => .err
+        | .ok sm =>
+          match hops.decSignalEval entries sm rName rDev lName lDev
+              st.identityOwn st.identityPeers st.sessions tape with
+          | .panic => .panic
+          | .err => .err
+          | .ok (pt, cIdOwn, cIdPeers, cSess) =>
+            .ok ({ st with identityOwn := cIdOwn, identityPeers := cIdPeers, sessions := cSess }, pt)
+      | 3#8 :: body =>
+        match pksmParse body with
+        | none => .err
+        | some pm =>
+          match hops.decPrekeyEval entries pm rName rDev lName lDev
+              st.identityOwn st.identityPeers st.signed
+              st.kyberOneTime st.kyberLastResort st.oneTime st.sessions tape with
+          | .panic => .panic
+          | .err => .err
+          | .ok (pt, cIdOwn, cIdPeers, cKpkOt, cKpkLr, cOpk, cSess) =>
+            .ok ({ st with
+              identityOwn := cIdOwn, identityPeers := cIdPeers,
+              kyberOneTime := cKpkOt, kyberLastResort := cKpkLr,
+              oneTime := cOpk, sessions := cSess }, pt)
+      | _ => .err
+
+theorem cliRunDom_to_with {ops : CliProtocolModelOps} {hops : CliHrmModelOps}
+    (htfDom : ∀ bs, ops.signalMsgTryFromDom bs)
+    (htfEval : ops.signalMsgTryFromEval = SignalMessage.tryFrom protoSignalCodec)
+    (hpksm : ops.allowPksmTryFrom)
+    {entries : FsPath → Option FsEntry} {call : CliCallVal} {st : StoresState}
+    {input tape : List (BitVec 8)}
+    (h : cliRunDom hops entries call st input tape) :
+    cliRunDomWith ops hops entries call st input tape := by
+  refine ⟨h.1, ?_⟩
+  have h2 := h.2
+  cases call with
+  | keygen _ _ _ | init _ _ _ | send _ _ => exact h2
+  | recv rName rDev =>
+    dsimp only at h2 ⊢
+    cases hme : resolveOwnAddress? entries st.identityOwn with
+    | none => exact trivial
+    | some p =>
+      rcases p with ⟨lName, lDev⟩
+      rw [hme] at h2
+      dsimp only at h2 ⊢
+      split
+      · rename_i body; refine ⟨htfDom body, ?_⟩; rw [htfEval]; exact h2
+      · exact ⟨hpksm, h2⟩
+      · exact trivial
+
+theorem cliRunEvalWith_eq {ops : CliProtocolModelOps} {hops : CliHrmModelOps}
+    (htfEval : ops.signalMsgTryFromEval = SignalMessage.tryFrom protoSignalCodec) :
+    cliRunEvalWith ops hops = cliRunEval hops := by
+  funext entries call st input tape
+  cases call with
+  | keygen _ _ _ | init _ _ _ | send _ _ => rfl
+  | recv rName rDev =>
+    dsimp only [cliRunEvalWith, cliRunEval]
+    cases resolveOwnAddress? entries st.identityOwn with
+    | none => rfl
+    | some p =>
+      cases input with
+      | nil => rfl
+      | cons b body =>
+        dsimp only
+        rw [htfEval]
+
+theorem cliRunEvalWith_of_me_none (ops : CliProtocolModelOps) (hops : CliHrmModelOps)
+    (entries : FsPath → Option FsEntry) (call : CliCallVal) (st : StoresState)
+    (input tape : List (BitVec 8)) (hme : resolveOwnAddress? entries st.identityOwn = none) :
+    cliRunEvalWith ops hops entries call st input tape = .err := by
+  cases call <;> simp [cliRunEvalWith, hme]
+
 /-! ## 2. Generous Heap & Stack Budgets (`spec-simplicity` Rule 6) -/
 
 @[expose] def CLI_RUN_FIXED_PHYS : Nat :=
@@ -407,17 +560,7 @@ theorem optAllocPhysCost_le_bound {req bound : Nat} (hle : req ≤ bound) :
     ptsTo dirPtr dqDir dirBytes ∗ ptsTo namePtr dqName nameBytes ∗
     m.Heap (physAvail - PATH_PHYS) (slotsAvail - PATH_SLOTS)
 
-@[simp] theorem storesPathSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr dirPtr namePtr : BitVec 64) (dqD dqN : Dfrac)
-    (d n : List (BitVec 8)) (pa sa : Nat) :
-    (storesPathSpec m sretPtr dirPtr namePtr dqD dqN d n pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem storesPathSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr dirPtr namePtr : BitVec 64) (dqD dqN : Dfrac)
-    (d n : List (BitVec 8)) (pa sa : Nat) :
-    (storesPathSpec m sretPtr dirPtr namePtr dqD dqN d n pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames storesPathSpec
 
 /-- Allocation length for `libsignal_cli::address` (`rfl`-aligned with `Cli.ParseFmt.cliAddressAllocLen`). -/
 @[expose] def cliAddressAllocLen (bs : List (BitVec 8)) : Nat :=
@@ -442,17 +585,7 @@ theorem optAllocPhysCost_le_bound {req bound : Nat} (hle : req ≤ bound) :
     ptsTo strPtr dqStr bs ∗
     m.Heap (physAvail - optAllocPhysCost allocLen) (slotsAvail - optAllocSlotsCost allocLen)
 
-@[simp] theorem cliAddressSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr strPtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (cliAddressSpec m sretPtr strPtr dq bs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cliAddressSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr strPtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (cliAddressSpec m sretPtr strPtr dq bs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliAddressSpec
 
 /-- `<kem::Key<Public>>::deserialize` (`rfl`-aligned with `Cli.ParseFmt1.kemPublicKeyDeserializeSpec`). -/
 @[expose] def kemPublicKeyDeserializeSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -469,17 +602,7 @@ theorem optAllocPhysCost_le_bound {req bound : Nat} (hle : req ≤ bound) :
     ptsTo slicePtr dqSlice bs ∗
     m.Heap (physAvail - mallocPhysCost 1568) (slotsAvail - mallocSlotsCost 1568)
 
-@[simp] theorem kemPublicKeyDeserializeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (kemPublicKeyDeserializeSpec m sretPtr slicePtr dq bs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kemPublicKeyDeserializeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (kemPublicKeyDeserializeSpec m sretPtr slicePtr dq bs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kemPublicKeyDeserializeSpec
 
 /-- Intra-crate `Parse` and `Stores` leaf contracts consumed by `Cli/MainRun.lean`
 (`split_id`, `split_signed`, and `read_bundle::{closure#0}` are proved directly inside
@@ -516,7 +639,7 @@ theorem ptsTo_split_u64 {p : BitVec 64} {bs : List (BitVec 8)}
     ptsTo p .full bs =
       (ptsToU64 p .full (word64OfBytesLE bs 0) ∗ ptsTo (p + 8#64) .full (bs.drop 8)) := by
   have htake : leBytes64 (word64OfBytesLE bs 0) = bs.take 8 := by
-    simpa using Carbon.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) h8
+    simpa using AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) h8
   conv_lhs => rw [← List.take_append_drop 8 bs]
   have hlen : (bs.take 8).length + (bs.drop 8).length ≤ 2 ^ 64 := by
     rw [← List.length_append, List.take_append_drop]; omega

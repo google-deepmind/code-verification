@@ -31,11 +31,11 @@ namespace LibsignalBinary.Proofs.Cli.StoresSessionPreKey1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp
+open AtomSep (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToU128_split64
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc
   sepConj_elim_right sepConj_mono sepConj_mono_left sepConj_mono_right pers_dup bupd_intro)
-open Carbon.ObjLink (LinkPlacement CodeAtom ObjDataAtom CodeAtomLoaded RODataAtomLoaded
+open AtomSep.ObjLink (LinkPlacement CodeAtom ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice roDataAtomLoaded_extract_subslice roDataAtomLoaded_extract_abs64)
 open CryptoVerification.RecordCodecs (SignedPreKeyRecordStructure)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -105,13 +105,13 @@ theorem pers_pair {ctx A B : SepProp} [SepPersistent ctx] (ha : ctx ⊢ A) (hb :
 theorem dyn_future_vtable_of_rodata (pl : LinkPlacement) (vtAtom : ObjDataAtom)
     (pollAtom : CodeAtom) (futSize : Nat)
     (halign : Nat.max vtAtom.align 1 = 8 := by decide) (hsz : vtAtom.size = 32 := by decide)
-    (hok : Carbon.ObjLink.checkRODataRelocs vtAtom = true := by decide)
-    (hrel0 : Carbon.ObjLink.relocSiteAt vtAtom.relocs 0x00 =
+    (hok : AtomSep.ObjLink.checkRODataRelocs vtAtom = true := by decide)
+    (hrel0 : AtomSep.ObjLink.relocSiteAt vtAtom.relocs 0x00 =
       some { offset := 0x00, kind := .abs64, target := .atom cliDropGlueGetIdentityClosureAtom.id 0, addend := 0 } := by decide)
-    (hrel18 : Carbon.ObjLink.relocSiteAt vtAtom.relocs 0x18 =
+    (hrel18 : AtomSep.ObjLink.relocSiteAt vtAtom.relocs 0x18 =
       some { offset := 0x18, kind := .abs64, target := .atom pollAtom.id 0, addend := 0 } := by decide)
-    (hb8 : Carbon.Pure.readSlice (Carbon.ObjLink.realizeRODataBytes vtAtom pl) 0x08 8 = leBytes64 (BitVec.ofNat 64 futSize) := by rfl)
-    (hb10 : Carbon.Pure.readSlice (Carbon.ObjLink.realizeRODataBytes vtAtom pl) 0x10 8 = leBytes64 8#64 := by rfl) :
+    (hb8 : AtomSep.Pure.readSlice (AtomSep.ObjLink.realizeRODataBytes vtAtom pl) 0x08 8 = leBytes64 (BitVec.ofNat 64 futSize) := by rfl)
+    (hb10 : AtomSep.Pure.readSlice (AtomSep.ObjLink.realizeRODataBytes vtAtom pl) 0x10 8 = leBytes64 8#64 := by rfl) :
     RODataAtomLoaded vtAtom pl ⊢ DynFutureVtableLoaded pl vtAtom pollAtom futSize := by
   have hb := roDataAtomLoaded_bounds vtAtom pl; rw [halign, hsz] at hb
   have h0 := roDataAtomLoaded_extract_abs64 vtAtom pl 0x00 (.atom cliDropGlueGetIdentityClosureAtom.id 0) 0 hok hrel0
@@ -149,7 +149,7 @@ theorem dirGetOpt_length_le_file_cap {entries : FsPath → Option FsEntry}
     (hget : dirGetOpt entries dirBytes changed nameBytes = some bs) : bs.length ≤ FILE_CAP := by
   unfold DirValidRead at hvalid; unfold dirGetOpt at hget
   cases hlk : StoresDefs.dirLookup changed nameBytes <;> rw [hlk] at hvalid hget
-  · cases hent : entries (normalizePath (Carbon.cStringOfBytes (StoresDefs.dirEffectivePath dirBytes nameBytes))) <;> rw [hent] at hget
+  · cases hent : entries (normalizePath (AtomSep.cStringOfBytes (StoresDefs.dirEffectivePath dirBytes nameBytes))) <;> rw [hent] at hget
     · simp at hget; subst hget; decide
     · rename_i e; cases e with
       | dir => simp at hget
@@ -165,10 +165,10 @@ theorem reaches_materialize_uninit {onExit : ProcessOutcome → Prop} {pc : BitV
 
 theorem leBytes64_word64_exact {xs : List (BitVec 8)} (h : xs.length = 8) :
     leBytes64 (word64OfBytesLE xs 0) = xs := by
-  rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
+  rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
 theorem leBytes128_word128_exact {xs : List (BitVec 8)} (h : xs.length = 16) :
     leBytes128 (word128OfBytesLE xs 0) = xs := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
 theorem ptsToU64_pair_eq (addr v0 v1 : BitVec 64) :
     (ptsToU64 addr .full v0 ∗ ptsToU64 (addr + 8#64) .full v1) =
       ptsTo addr .full (leBytes64 v0 ++ leBytes64 v1) := by
@@ -194,14 +194,14 @@ theorem split_ptsTo_word64 (p : BitVec 64) {bs : List (BitVec 8)} {n : Nat}
     (hlen : bs.length = 8 + n) (hbnd : 8 + n ≤ 2 ^ 64 := by decide) :
     ptsTo p .full bs = (ptsToU64 p .full (word64OfBytesLE bs 0) ∗ ptsTo (p + 8#64) .full (bs.drop 8)) := by
   have hbs : bs = bs.take 8 ++ bs.drop 8 := (List.take_append_drop 8 bs).symm
-  have hw : leBytes64 (word64OfBytesLE bs 0) = bs.take 8 := by rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero]
+  have hw : leBytes64 (word64OfBytesLE bs 0) = bs.take 8 := by rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero]
   have happ := ptsTo_append (addr := p) (dq := .full) (bs1 := bs.take 8) (bs2 := bs.drop 8) (by simp [hlen]; omega)
   unfold ptsToU64; rw [← hbs, show (bs.take 8).length = 8 by simp [hlen], ← hw] at happ; exact happ
 theorem split_ptsTo_word128 (p : BitVec 64) {bs : List (BitVec 8)} {n : Nat}
     (hlen : bs.length = 16 + n) (hbnd : 16 + n ≤ 2 ^ 64 := by decide) :
     ptsTo p .full bs = (ptsToU128 p .full (word128OfBytesLE bs 0) ∗ ptsTo (p + 16#64) .full (bs.drop 16)) := by
   have hbs : bs = bs.take 16 ++ bs.drop 16 := (List.take_append_drop 16 bs).symm
-  have hw : leBytes128 (word128OfBytesLE bs 0) = bs.take 16 := by rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero]
+  have hw : leBytes128 (word128OfBytesLE bs 0) = bs.take 16 := by rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero]
   have happ := ptsTo_append (addr := p) (dq := .full) (bs1 := bs.take 16) (bs2 := bs.drop 16) (by simp [hlen]; omega)
   unfold ptsToU128; rw [← hbs, show (bs.take 16).length = 16 by simp [hlen], ← hw] at happ; exact happ
 
@@ -256,8 +256,8 @@ theorem Relocatable.congr {sz : Nat} {P Q : BitVec 64 → SepProp}
 theorem Relocatable.frame_const {sz : Nat} {P : BitVec 64 → SepProp} (R : SepProp)
     (hP : Relocatable sz P) : Relocatable sz (fun p => P p ∗ R) := by
   intro ptr hptr; refine Entails.trans (sepConj_mono (hP ptr hptr) Entails.rfl) ?_
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bs
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro H
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bs
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro H
   let φ := bs.length = sz ∧ ∀ dst : BitVec 64, dst.toNat + sz ≤ 2 ^ 64 → (ptsTo dst .full bs ∗ H) ⊢ P dst
   refine Entails.trans (by sep_perm : ((⌜φ⌝ ∗ ptsTo ptr .full bs ∗ H) ∗ R) ⊢ ⌜φ⌝ ∗ (ptsTo ptr .full bs ∗ (H ∗ R))) ?_
   apply pure_sepConj_elim_left; rintro ⟨hlen, hrec⟩
@@ -289,10 +289,10 @@ theorem Relocatable.seq {n1 n2 : Nat} {P1 P2 : BitVec 64 → SepProp}
     Relocatable (n1 + n2) (fun p => P1 p ∗ P2 (p + BitVec.ofNat 64 n1)) := by
   intro ptr hptr
   refine Entails.trans (sepConj_mono (h1 ptr (by omega)) (h2 (ptr + BitVec.ofNat 64 n1) (add_ofNat_bound hptr))) ?_
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bs1
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro H1
-  rw [Carbon.sepConj_comm, Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bs2
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro H2
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bs1
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro H1
+  rw [AtomSep.sepConj_comm, AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bs2
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro H2
   let φ1 := bs1.length = n1 ∧ ∀ dst : BitVec 64, dst.toNat + n1 ≤ 2 ^ 64 → (ptsTo dst .full bs1 ∗ H1) ⊢ P1 dst
   let φ2 := bs2.length = n2 ∧ ∀ dst : BitVec 64, dst.toNat + n2 ≤ 2 ^ 64 → (ptsTo dst .full bs2 ∗ H2) ⊢ P2 dst
   refine Entails.trans (by sep_perm : ((⌜φ2⌝ ∗ ptsTo (ptr + BitVec.ofNat 64 n1) .full bs2 ∗ H2) ∗ (⌜φ1⌝ ∗ ptsTo ptr .full bs1 ∗ H1)) ⊢
@@ -348,8 +348,8 @@ theorem HeadRelocatable.of_word_tail {nTail : Nat} (okW0 : BitVec 64 → Prop)
       ((ptsToU64 p .full w0 ∗ Q (p + 8#64)) ⊢ P p) ∧ (P p ⊢ ptsToU64 p .full w0 ∗ Q (p + 8#64))) :
     HeadRelocatable (8 + nTail) okW0 P := by
   intro ptr hptr; refine Entails.trans (hPQ ptr hptr).2 (Entails.trans (sepConj_mono_right _ (hQ (ptr + 8#64) (add_ofNat_bound hptr))) ?_)
-  rw [Carbon.sepConj_comm, Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bs
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro H
+  rw [AtomSep.sepConj_comm, AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bs
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro H
   let φ := bs.length = nTail ∧ ∀ dst : BitVec 64, dst.toNat + nTail ≤ 2 ^ 64 → (ptsTo dst .full bs ∗ H) ⊢ Q dst
   refine Entails.trans (by sep_perm : ((⌜φ⌝ ∗ ptsTo (ptr + 8#64) .full bs ∗ H) ∗ ptsToU64 ptr .full w0) ⊢
     ⌜φ⌝ ∗ (ptsToU64 ptr .full w0 ∗ ptsTo (ptr + 8#64) .full bs ∗ H)) ?_
@@ -386,8 +386,8 @@ theorem headRelocatable_vecPrefix {nRest : Nat} {Q : BitVec 64 → SepProp}
     HeadRelocatable (24 + nRest) (fun w => w ≠ vecNoneNicheWord ∧ w ≠ resultOkNeg2Word)
       (fun p => RustVecU8Own block p .full bs ∗ Q (p + 24#64)) := by
   intro ptr hptr; dsimp only; unfold RustVecU8Own
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro cap
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bufPtr
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro cap
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bufPtr
   rw [sepConj_assoc]; apply pure_sepConj_elim_left; rintro ⟨_, hle, h63, hne0, hbuf⟩
   let R := if cap = 0 then emp else ptsTo bufPtr .full bs ∗
     (if Dfrac.full = Dfrac.full then ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap else emp)
@@ -487,10 +487,7 @@ theorem headRelocatable_signedPreKeyRecordStructureOwn (block : BitVec 64 → Na
     ptsToU64 selfPtr .full w0
   post := fun _ _ => ptsToU64 selfPtr .full w0
 
-theorem dropGlueSpeCopyWordSpec_frameX16 (selfPtr w0 : BitVec 64) :
-    (dropGlueSpeCopyWordSpec selfPtr w0).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem dropGlueSpeCopyWordSpec_frameX30 (selfPtr w0 : BitVec 64) :
-    (dropGlueSpeCopyWordSpec selfPtr w0).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueSpeCopyWordSpec
 
 private theorem jt_pc_27 (jtStart : BitVec 64) :
     jtStart + 64#64 + BitVec.zeroExtend 64 (BitVec.truncate 32 27#64) <<< 2 = jtStart + 0xac#64 := by bv_omega
@@ -550,13 +547,6 @@ theorem cli_drop_glue_spe_copy_word_ok {onExit : ProcessOutcome → Prop} {pl : 
     BoxedFuture24AddrOwn m.Block rb'.x0 selfPtr addrPtr 0#8 ∗
     m.Heap (physAvail - mallocPhysCost 24) (slotsAvail - mallocSlotsCost 24)
 
-theorem loadSessionSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (selfPtr addrPtr : BitVec 64) (pa sa : Nat) :
-    (loadSessionSpec m selfPtr addrPtr pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem loadSessionSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (selfPtr addrPtr : BitVec 64) (pa sa : Nat) :
-    (loadSessionSpec m selfPtr addrPtr pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 theorem session_files_load_session_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
@@ -597,13 +587,6 @@ theorem session_files_load_session_atom_ok {onExit : ProcessOutcome → Prop} {p
     ⌜rb'.x1 = pl.atomAddr storeSessionVtableAtom.id⌝ ∗
     BoxedFuture32Ptr3Own m.Block rb'.x0 selfPtr addrPtr recPtr 0#8 ∗
     m.Heap (physAvail - mallocPhysCost 32) (slotsAvail - mallocSlotsCost 32)
-
-theorem storeSessionSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (s a r : BitVec 64) (pa sa : Nat) :
-    (storeSessionSpec m s a r pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem storeSessionSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (s a r : BitVec 64) (pa sa : Nat) :
-    (storeSessionSpec m s a r pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 theorem session_files_store_session_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
@@ -675,12 +658,6 @@ local macro "prove_boxed16_id_trait" fnAtom:ident "," specDef:ident : tactic =>
 
 abbrev getSignedPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) := boxedFuture16IdTraitSpec m getSignedPreKeyVtableAtom
-theorem getSignedPreKeySpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (s : BitVec 64) (id : BitVec 32) (pa sa : Nat) :
-    (getSignedPreKeySpec m s id pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem getSignedPreKeySpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (s : BitVec 64) (id : BitVec 32) (pa sa : Nat) :
-    (getSignedPreKeySpec m s id pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 theorem signed_pre_key_files_get_signed_pre_key_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
@@ -697,12 +674,6 @@ theorem signed_pre_key_files_get_signed_pre_key_atom_ok {onExit : ProcessOutcome
 
 abbrev getPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) := boxedFuture16IdTraitSpec m getPreKeyVtableAtom
-theorem getPreKeySpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (s : BitVec 64) (id : BitVec 32) (pa sa : Nat) :
-    (getPreKeySpec m s id pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem getPreKeySpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (s : BitVec 64) (id : BitVec 32) (pa sa : Nat) :
-    (getPreKeySpec m s id pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 theorem one_time_pre_key_files_get_pre_key_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
@@ -719,12 +690,6 @@ theorem one_time_pre_key_files_get_pre_key_atom_ok {onExit : ProcessOutcome → 
 
 abbrev removePreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) := boxedFuture16IdTraitSpec m removePreKeyVtableAtom
-theorem removePreKeySpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (s : BitVec 64) (id : BitVec 32) (pa sa : Nat) :
-    (removePreKeySpec m s id pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem removePreKeySpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (s : BitVec 64) (id : BitVec 32) (pa sa : Nat) :
-    (removePreKeySpec m s id pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 theorem one_time_pre_key_files_remove_pre_key_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}

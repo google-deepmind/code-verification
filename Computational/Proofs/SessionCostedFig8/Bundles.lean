@@ -16,6 +16,9 @@ public import Computational.Proofs.ReductionDsl.SM.Theorem1 -- proof-setup: allo
 import Computational.Proofs.ReductionDsl.SM.RedCKA
 import Computational.Proofs.ReductionDsl.SM.RedPRNG
 import Computational.Proofs.ReductionDsl.SM.RedFS
+import Computational.Proofs.SessionCostedFig8.BundlesAdapters
+import Computational.Proofs.SessionCostedFig8.BundlesCompilers
+import Computational.Proofs.SessionCostedFig8.BundlesAuxSize
 public import Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs -- proof-setup: allow-public-import
 public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase
 public import Computational.Proofs.ReductionDsl.SM.DeliverForge -- proof-setup: allow-public-import
@@ -174,17 +177,13 @@ local notation "O₂" => atomicFig8Ops ℓ Pt C Dh encPt encT lam
 
 theorem fig8SplitIn_eval :
     (fig8SplitIn ℓ Pt C Dh encPt encT idOf lam).eval (.cons () .nil) = ((), (idOf .A, idOf .B)) := by
-  simp [fig8SplitIn, Expr.eval]
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8SplitIn_eval
 
 theorem fig8SplitIn_cost : (fig8SplitIn ℓ Pt C Dh encPt encT idOf lam).cost ≤ 200 := by
-  have hA := idKeyLitExpr_cost ℓ Pt C Dh encPt encT lam (Γ := [.unit]) (idOf .A)
-  have hB := idKeyLitExpr_cost ℓ Pt C Dh encPt encT lam (Γ := [.unit]) (idOf .B)
-  simp only [fig8SplitIn, Expr.cost]
-  omega
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8SplitIn_cost
 
 theorem fig8SplitIn_size : (fig8SplitIn ℓ Pt C Dh encPt encT idOf lam).size ≤ 75 := by
-  simp only [fig8SplitIn, idKeyLitExpr_size, Expr.size]
-  omega
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8SplitIn_size
 
 @[expose] def fig8AdaptQ : Expr O₂ [(fig8SmCodec ℓ Pt).Q] (fig8SrcQT ℓ Pt) :=
   .caseSum (.var .zero)
@@ -198,10 +197,10 @@ theorem fig8SplitIn_size : (fig8SplitIn ℓ Pt C Dh encPt encT idOf lam).size �
           (.inr (.var .zero)))))
 
 theorem fig8AdaptQ_cost : (fig8AdaptQ ℓ Pt C Dh encPt encT lam).cost ≤ 35 := by
-  simp only [fig8AdaptQ, Expr.cost]; omega
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptQ_cost
 
 theorem fig8AdaptQ_size : (fig8AdaptQ ℓ Pt C Dh encPt encT lam).size ≤ 45 := by
-  simp only [fig8AdaptQ, Expr.size]; omega
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptQ_size
 
 @[expose] def fig8AdaptR : Expr O₂ [fig8SrcRT ℓ Pt, (fig8SmCodec ℓ Pt).Q] (fig8SmCodec ℓ Pt).R :=
   let r0 {Γ} : Expr O₂ (fig8SrcRT ℓ Pt :: Γ) (fig8SrcRT ℓ Pt) := .var .zero
@@ -244,10 +243,10 @@ theorem fig8AdaptQ_size : (fig8AdaptQ ℓ Pt C Dh encPt encT lam).size ≤ 45 :=
           (.letE (.var (.succ (.succ (.succ (.succ .zero))))) onCr))))
 
 theorem fig8AdaptR_cost : (fig8AdaptR ℓ Pt C Dh encPt encT lam).cost ≤ 120 := by
-  simp only [fig8AdaptR, Expr.cost]; omega
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptR_cost
 
 theorem fig8AdaptR_size : (fig8AdaptR ℓ Pt C Dh encPt encT lam).size ≤ 150 := by
-  simp only [fig8AdaptR, Expr.size]; omega
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptR_size
 
 @[expose] def fig8AdaptQDF : Expr O₂ [(fig8SmCodecDF ℓ Pt).Q] (fig8SrcQDFT ℓ Pt) :=
   .caseSum (.var .zero)
@@ -263,10 +262,10 @@ theorem fig8AdaptR_size : (fig8AdaptR ℓ Pt C Dh encPt encT lam).size ≤ 150 :
             (.inr (.var .zero))))))
 
 theorem fig8AdaptQDF_cost : (fig8AdaptQDF ℓ Pt C Dh encPt encT lam).cost ≤ 45 := by
-  simp only [fig8AdaptQDF, Expr.cost]; omega
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptQDF_cost
 
 theorem fig8AdaptQDF_size : (fig8AdaptQDF ℓ Pt C Dh encPt encT lam).size ≤ 60 := by
-  simp only [fig8AdaptQDF, Expr.size]; omega
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptQDF_size
 
 @[expose] def fig8AdaptRDF : Expr O₂ [fig8SrcRDFT ℓ Pt, (fig8SmCodecDF ℓ Pt).Q] (fig8SmCodecDF ℓ Pt).R :=
   let rTop {Γ} : Expr O₂ (fig8SrcRDFT ℓ Pt :: Γ) (fig8SrcRDFT ℓ Pt) := .var .zero
@@ -322,35 +321,10 @@ theorem fig8AdaptQDF_size : (fig8AdaptQDF ℓ Pt C Dh encPt encT lam).size ≤ 6
             (.letE (.var (.succ (.succ (.succ (.succ (.succ .zero)))))) onDf)))))
 
 theorem fig8AdaptRDF_cost : (fig8AdaptRDF ℓ Pt C Dh encPt encT lam).cost ≤ 155 := by
-  simp only [fig8AdaptRDF, Expr.cost]; omega
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptRDF_cost
 
 theorem fig8AdaptRDF_size : (fig8AdaptRDF ℓ Pt C Dh encPt encT lam).size ≤ 200 := by
-  simp only [fig8AdaptRDF, Expr.size]; omega
-
-omit [DecidableEq Pt] [Zero Pt] in
-private theorem fig8StOfV_toVal_ckaPsTy
-    (ps : (ckaPsTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-      (BitVec 256) (BitVec 256) (BitVec 256)
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)).denote) :
-    fig8StOfV (toVal (fSortCKA ℓ Pt) (toDenCKA ℓ Pt)
-      (ckaPsTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-        (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)) ps) =
-      ckaPsDec ps := by
-  rcases ps with ⟨p, rk, vs?, vrTbl, γ, cur?, tc⟩
-  dsimp only [toVal, fSortCKA, toDenCKA, fig8StOfV, ckaPsDec]
-  rw [boolToParty_eq_partyDec, ckaStOfV_ckaStV]
-  have hvs : Option.map (fsSendStOfV (ℓ := ℓ) (Pt := Pt))
-      (Option.map (fun x => fsSendStV (ℓ := ℓ) (Pt := Pt) x) vs?) = vs? := by
-    cases vs? <;> simp
-  have hvr : (fun t => Option.map (fsRecvStOfV (ℓ := ℓ) (Pt := Pt))
-      (Option.map (fun x => fsRecvStV (ℓ := ℓ) (Pt := Pt) x) (vrTbl t))) = vrTbl := by
-    funext t; cases vrTbl t <;> simp
-  have hcur : Option.map (fun x => x) cur? = cur? := by
-    cases cur? <;> rfl
-  rw [hvs, hvr, hcur]
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptRDF_size
 
 @[expose, reducible] def smToFig8Adapters :
     PureAuxAdapters (fSortSM ℓ Pt) O₂
@@ -438,21 +412,6 @@ private def decodeSrcR
     | .inr r => r.map (fig8StOfV (ℓ := ℓ) (Pt := Pt))
     | _ => none
 
-private theorem fig8SmCodec_rdec_adaptR
-    (t : (CryptoGames.SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
-      (BitVec 256) (Fig8C Pt)).Domain)
-    (r₂ : (fig8SrcRT ℓ Pt).denote) :
-    (fig8SmCodec ℓ Pt).rdec t
-      ((fig8AdaptR ℓ Pt C Dh encPt encT lam).eval
-        (.cons r₂ (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))) =
-      decodeSrcR ℓ Pt t r₂ := by
-  rcases t with (((⟨p, ⟨pub, m⟩, r⟩ | ⟨p, ⟨pub0, m0⟩, ⟨pub1, m1⟩, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p
-  · rcases r₂ with (((r | _) | _) | _) | _ <;> rfl
-  · rcases r₂ with (((_ | r) | _) | _) | _ <;> rfl
-  · rcases r₂ with ((_ | r) | _) | _ <;> rfl
-  · rcases r₂ with (_ | r) | _ <;> rfl
-  · rcases r₂ with _ | r <;> rfl
-
 private def decodeSrcRDF
     (t : (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
       (BitVec 256) (Fig8C Pt)).Domain)
@@ -477,23 +436,6 @@ private def decodeSrcRDF
         fun x => (lpubOfV (ℓ := ℓ) (Pt := Pt) x.1, x.2))
     | .inl _ => none
 
-private theorem fig8SmCodecDF_rdec_adaptRDF
-    (t : (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
-      (BitVec 256) (Fig8C Pt)).Domain)
-    (r₂ : (fig8SrcRDFT ℓ Pt).denote) :
-    (fig8SmCodecDF ℓ Pt).rdec t
-      ((fig8AdaptRDF ℓ Pt C Dh encPt encT lam).eval
-        (.cons r₂ (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))) =
-      decodeSrcRDF ℓ Pt t r₂ := by
-  rcases t with
-    ((((⟨p, ⟨pub, m⟩, r⟩ | ⟨p, ⟨pub0, m0⟩, ⟨pub1, m1⟩, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p) | ⟨p, c1, c2⟩
-  · rcases r₂ with ((((r | _) | _) | _) | _) | _ <;> rfl
-  · rcases r₂ with ((((_ | r) | _) | _) | _) | _ <;> rfl
-  · rcases r₂ with (((_ | r) | _) | _) | _ <;> rfl
-  · rcases r₂ with ((_ | r) | _) | _ <;> rfl
-  · rcases r₂ with (_ | r) | _ <;> rfl
-  · rcases r₂ with _ | r <;> rfl
-
 theorem fig8AdaptQ_eval_sm
     (t : (CryptoGames.SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
       (BitVec 256) (Fig8C Pt)).Domain) :
@@ -503,17 +445,7 @@ theorem fig8AdaptQ_eval_sm
           (BitVec 256) Unit (Fig8C Pt)).Q
         ((smCodec Unit (Fig8St Pt) Unit (LibsignalMsgPublicPart × Plain ℓ)
           (BitVec 256) Unit (Fig8C Pt)).qenc t) := by
-  rcases t with (((⟨p, ⟨pub, m⟩, r⟩ | ⟨p, ⟨pub0, m0⟩, ⟨pub1, m1⟩, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p
-  · dsimp only [fig8AdaptQ, fig8SmCodec, smCodec, toVal, toDenSM, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; cases r <;> rfl
-  · dsimp only [fig8AdaptQ, fig8SmCodec, smCodec, toVal, toDenSM, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; cases r <;> rfl
-  · dsimp only [fig8AdaptQ, fig8SmCodec, smCodec, toVal, toDenSM, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; rfl
-  · dsimp only [fig8AdaptQ, fig8SmCodec, smCodec, toVal, toDenSM, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; rfl
-  · dsimp only [fig8AdaptQ, fig8SmCodec, smCodec, toVal, toDenSM, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; rfl
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptQ_eval_sm
 
 theorem fig8AdaptR_eval_sm
     (t : (CryptoGames.SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
@@ -528,15 +460,7 @@ theorem fig8AdaptR_eval_sm
           (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))) =
       (smCodec Unit (Fig8St Pt) Unit (LibsignalMsgPublicPart × Plain ℓ)
         (BitVec 256) Unit (Fig8C Pt)).rdec t r₁ := by
-  rw [fig8SmCodec_rdec_adaptR]
-  rcases t with (((_ | _) | _) | _) | _ <;> rcases r₁ with ((((r | r) | r) | r) | r) <;> try rfl
-  · cases r <;> simp [decodeSrcR, toVal, toDenSM, fig8CtOfV_fig8CtV]
-  · cases r <;> simp [decodeSrcR, toVal, toDenSM, fig8CtOfV_fig8CtV]
-  · rcases r with _ | ⟨⟨⟩ | ⟨_, _, _ | ⟨_, _⟩⟩⟩ <;>
-      simp [decodeSrcR, toVal, toDenSM, ReductionDsl.smRrDec, CryptoGames.SM.smRrDec]
-  · rcases r with _ | ⟨⟨⟩ | ⟨_, _, _ | ⟨_, _⟩⟩⟩ <;>
-      simp [decodeSrcR, toVal, toDenSM, ReductionDsl.smRrDec, CryptoGames.SM.smRrDec]
-  · cases r <;> simp [decodeSrcR, toVal, toDenSM, fig8StOfV_fig8StV]
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptR_eval_sm
 
 theorem fig8AdaptQDF_eval_sm
     (t : (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
@@ -547,20 +471,7 @@ theorem fig8AdaptQDF_eval_sm
           (BitVec 256) Unit (Fig8C Pt)).Q
         ((smCodecDF Unit (Fig8St Pt) Unit (LibsignalMsgPublicPart × Plain ℓ)
           (BitVec 256) Unit (Fig8C Pt)).qenc t) := by
-  rcases t with
-    ((((⟨p, ⟨pub, m⟩, r⟩ | ⟨p, ⟨pub0, m0⟩, ⟨pub1, m1⟩, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p) | ⟨p, c1, c2⟩
-  · dsimp only [fig8AdaptQDF, fig8SmCodecDF, smCodecDF, smCodec, toVal, toDenSM, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; cases r <;> rfl
-  · dsimp only [fig8AdaptQDF, fig8SmCodecDF, smCodecDF, smCodec, toVal, toDenSM, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; cases r <;> rfl
-  · dsimp only [fig8AdaptQDF, fig8SmCodecDF, smCodecDF, smCodec, toVal, toDenSM, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; rfl
-  · dsimp only [fig8AdaptQDF, fig8SmCodecDF, smCodecDF, smCodec, toVal, toDenSM, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; rfl
-  · dsimp only [fig8AdaptQDF, fig8SmCodecDF, smCodecDF, smCodec, toVal, toDenSM, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; rfl
-  · dsimp only [fig8AdaptQDF, fig8SmCodecDF, smCodecDF, smCodec, toVal, toDenSM, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; rfl
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptQDF_eval_sm
 
 theorem fig8AdaptRDF_eval_sm
     (t : (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
@@ -575,18 +486,7 @@ theorem fig8AdaptRDF_eval_sm
           (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))) =
       (smCodecDF Unit (Fig8St Pt) Unit (LibsignalMsgPublicPart × Plain ℓ)
         (BitVec 256) Unit (Fig8C Pt)).rdec t r₁ := by
-  rw [fig8SmCodecDF_rdec_adaptRDF]
-  rcases t with ((((_ | _) | _) | _) | _) | _ <;>
-    rcases r₁ with (((((r | r) | r) | r) | r) | r) <;> try rfl
-  · cases r <;> simp [decodeSrcRDF, decodeSrcR, toVal, toDenSM, fig8CtOfV_fig8CtV]
-  · cases r <;> simp [decodeSrcRDF, decodeSrcR, toVal, toDenSM, fig8CtOfV_fig8CtV]
-  · rcases r with _ | ⟨⟨⟩ | ⟨_, _, _ | ⟨_, _⟩⟩⟩ <;>
-      simp [decodeSrcRDF, decodeSrcR, toVal, toDenSM, ReductionDsl.smRrDec, CryptoGames.SM.smRrDec]
-  · rcases r with _ | ⟨⟨⟩ | ⟨_, _, _ | ⟨_, _⟩⟩⟩ <;>
-      simp [decodeSrcRDF, decodeSrcR, toVal, toDenSM, ReductionDsl.smRrDec, CryptoGames.SM.smRrDec]
-  · cases r <;> simp [decodeSrcRDF, decodeSrcR, toVal, toDenSM, fig8StOfV_fig8StV]
-  · rcases r with _ | ⟨⟨⟩ | ⟨_, _, _ | ⟨_, _⟩⟩⟩ <;>
-      simp [decodeSrcRDF, toVal, toDenSM, ReductionDsl.smRrDec, CryptoGames.SM.smRrDec]
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptRDF_eval_sm
 
 theorem fig8AdaptQ_eval_cka
     (t : (CryptoGames.SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
@@ -601,17 +501,7 @@ theorem fig8AdaptQ_eval_cka
           (BitVec 256) (BitVec 256) (BitVec 256)
           (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
           (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)).qenc t) := by
-  rcases t with (((⟨p, ⟨pub, m⟩, r⟩ | ⟨p, ⟨pub0, m0⟩, ⟨pub1, m1⟩, r⟩) | ⟨p, ⟨ep, t?⟩, c⟩) | ⟨p, ⟨ep, t?⟩, c⟩) | p
-  · dsimp only [fig8AdaptQ, fig8SmCodec, ckaSMCodec, toVal, toDenCKA, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; cases r <;> rfl
-  · dsimp only [fig8AdaptQ, fig8SmCodec, ckaSMCodec, toVal, toDenCKA, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; cases r <;> rfl
-  · dsimp only [fig8AdaptQ, fig8SmCodec, ckaSMCodec, fig8CtV, toVal, toDenCKA, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; cases t? <;> rfl
-  · dsimp only [fig8AdaptQ, fig8SmCodec, ckaSMCodec, fig8CtV, toVal, toDenCKA, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; cases t? <;> rfl
-  · dsimp only [fig8AdaptQ, fig8SmCodec, ckaSMCodec, toVal, toDenCKA, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; rfl
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptQ_eval_cka
 
 theorem fig8AdaptR_eval_cka
     (t : (CryptoGames.SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
@@ -632,18 +522,7 @@ theorem fig8AdaptR_eval_cka
         (BitVec 256) (BitVec 256) (BitVec 256)
         (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
         (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)).rdec t r₁ := by
-  rw [fig8SmCodec_rdec_adaptR]
-  rcases t with (((_ | _) | _) | _) | _ <;> rcases r₁ with ((((r | r) | r) | r) | r) <;> try rfl
-  · rcases r with _ | ⟨⟨ep, t?⟩, c⟩ <;> [rfl; (cases t? <;> simp [decodeSrcR, fig8CtOfV, toVal, toDenCKA])]
-  · rcases r with _ | ⟨⟨ep, t?⟩, c⟩ <;> [rfl; (cases t? <;> simp [decodeSrcR, fig8CtOfV, toVal, toDenCKA])]
-  · rcases r with _ | ⟨⟨⟩ | ⟨_, _, _ | ⟨_, _⟩⟩⟩ <;>
-      simp [decodeSrcR, toVal, toDenCKA, ReductionDsl.smRrDec, CryptoGames.SM.smRrDec]
-  · rcases r with _ | ⟨⟨⟩ | ⟨_, _, _ | ⟨_, _⟩⟩⟩ <;>
-      simp [decodeSrcR, toVal, toDenCKA, ReductionDsl.smRrDec, CryptoGames.SM.smRrDec]
-  · rcases r with _ | ps
-    · rfl
-    · dsimp only [decodeSrcR, ckaSMCodec, Option.map]
-      exact congrArg some (fig8StOfV_toVal_ckaPsTy ℓ Pt ps)
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptR_eval_cka
 
 theorem fig8AdaptQDF_eval_cka
     (t : (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
@@ -658,21 +537,7 @@ theorem fig8AdaptQDF_eval_cka
           (BitVec 256) (BitVec 256) (BitVec 256)
           (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
           (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)).qenc t) := by
-  rcases t with
-    ((((⟨p, ⟨pub, m⟩, r⟩ | ⟨p, ⟨pub0, m0⟩, ⟨pub1, m1⟩, r⟩) | ⟨p, ⟨ep, t?⟩, c⟩) | ⟨p, ⟨ep, t?⟩, c⟩) | p) |
-      ⟨p, ⟨⟨ep1, t1?⟩, c1⟩, ⟨⟨ep2, t2?⟩, c2⟩⟩
-  · dsimp only [fig8AdaptQDF, fig8SmCodecDF, ckaSMCodecDF, ckaSMCodec, toVal, toDenCKA, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; cases r <;> rfl
-  · dsimp only [fig8AdaptQDF, fig8SmCodecDF, ckaSMCodecDF, ckaSMCodec, toVal, toDenCKA, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; cases r <;> rfl
-  · dsimp only [fig8AdaptQDF, fig8SmCodecDF, ckaSMCodecDF, ckaSMCodec, fig8CtV, toVal, toDenCKA, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; cases t? <;> rfl
-  · dsimp only [fig8AdaptQDF, fig8SmCodecDF, ckaSMCodecDF, ckaSMCodec, fig8CtV, toVal, toDenCKA, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; cases t? <;> rfl
-  · dsimp only [fig8AdaptQDF, fig8SmCodecDF, ckaSMCodecDF, ckaSMCodec, toVal, toDenCKA, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; rfl
-  · dsimp only [fig8AdaptQDF, fig8SmCodecDF, ckaSMCodecDF, ckaSMCodec, fig8CtV, toVal, toDenCKA, Expr.eval, Env.get]
-    rw [partyToBool_eq_partyEnc]; cases t1? <;> cases t2? <;> rfl
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptQDF_eval_cka
 
 theorem fig8AdaptRDF_eval_cka
     (t : (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
@@ -693,21 +558,7 @@ theorem fig8AdaptRDF_eval_cka
         (BitVec 256) (BitVec 256) (BitVec 256)
         (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
         (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)).rdec t r₁ := by
-  rw [fig8SmCodecDF_rdec_adaptRDF]
-  rcases t with ((((_ | _) | _) | _) | _) | _ <;>
-    rcases r₁ with (((((r | r) | r) | r) | r) | r) <;> try rfl
-  · rcases r with _ | ⟨⟨ep, t?⟩, c⟩ <;> [rfl; (cases t? <;> simp [decodeSrcRDF, decodeSrcR, fig8CtOfV, toVal, toDenCKA])]
-  · rcases r with _ | ⟨⟨ep, t?⟩, c⟩ <;> [rfl; (cases t? <;> simp [decodeSrcRDF, decodeSrcR, fig8CtOfV, toVal, toDenCKA])]
-  · rcases r with _ | ⟨⟨⟩ | ⟨_, _, _ | ⟨_, _⟩⟩⟩ <;>
-      simp [decodeSrcRDF, decodeSrcR, toVal, toDenCKA, ReductionDsl.smRrDec, CryptoGames.SM.smRrDec]
-  · rcases r with _ | ⟨⟨⟩ | ⟨_, _, _ | ⟨_, _⟩⟩⟩ <;>
-      simp [decodeSrcRDF, decodeSrcR, toVal, toDenCKA, ReductionDsl.smRrDec, CryptoGames.SM.smRrDec]
-  · rcases r with _ | ps
-    · rfl
-    · dsimp only [decodeSrcRDF, decodeSrcR, ckaSMCodecDF, ckaSMCodec, Option.map]
-      exact congrArg some (fig8StOfV_toVal_ckaPsTy ℓ Pt ps)
-  · rcases r with _ | ⟨⟨⟩ | ⟨_, _, _ | ⟨_, _⟩⟩⟩ <;>
-      simp [decodeSrcRDF, toVal, toDenCKA, ReductionDsl.smRrDec, CryptoGames.SM.smRrDec]
+  apply Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptRDF_eval_cka
 
 end SortAndAdapters
 
@@ -1007,7 +858,7 @@ theorem smRrEnc_eq_toVal_smRrEnc (rr : CryptoGames.SM.RecvResult (LibsignalMsgPu
         (CryptoGames.SM.smRrTy Unit (Fig8St Pt) Unit (LibsignalMsgPublicPart × Plain ℓ)
           (BitVec 256) Unit (Fig8C Pt))
         (CryptoGames.SM.smRrEnc rr) := by
-  rcases rr with _ | ⟨t, i, _ | ⟨pub, m⟩⟩ <;> rfl
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.smRrEnc_eq_toVal_smRrEnc
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem fsRrEnc_eq_toVal_fsHdrRrEnc
@@ -1020,19 +871,11 @@ theorem fsRrEnc_eq_toVal_fsHdrRrEnc
           (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
           (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
         (fsHdrRrEnc rr) := by
-  rcases rr with _ | ⟨i, _ | ⟨pub, m⟩⟩ <;> rfl
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.fsRrEnc_eq_toVal_fsHdrRrEnc
 
 theorem sampBV256Atomic_evalDistEq :
     sampBV256Atomic =ᵈ ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) := by
-  simpa only [id_map] using
-    @SampleableType.map_uniformSample_evalDistEq_of_bijective
-      (BitVec 256) (BitVec 256) inferInstance inferInstance
-      id Function.bijective_id
-
-omit [Zero Pt] [SampleableType Pt] in
-private theorem fig8C_beq_eq_dec (c1 c2 : Fig8C Pt) :
-    (c1 == c2) = @BEq.beq (Fig8C Pt) instBEqOfDecidableEq c1 c2 :=
-  Bool.eq_iff_iff.mpr (beq_iff_eq.trans decide_eq_true_iff.symm)
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.sampBV256Atomic_evalDistEq
 
 omit [SampleableType Pt] in
 theorem smOpMacro_eval (o : SMOp)
@@ -1042,27 +885,7 @@ theorem smOpMacro_eval (o : SMOp)
         (.cons (idOf .A, idOf .B) .nil)) =
       toVal (fSortSM ℓ Pt) (toDenSM ℓ Pt) ((fig8SmOpsShallow ℓ Pt).cod o)
         ((fig8SmOpsShallow ℓ Pt).eval o z) := by
-  cases o with
-  | init | send | receive _ | injOK | stOK | relabelSt => rfl
-  | eqMsg =>
-    rcases z with ⟨⟨p1, m1⟩, ⟨p2, m2⟩⟩
-    exact eqMExpr_eval ℓ Pt C Dh encPt encT lam idOf (p1, m1) (p2, m2)
-  | eqCt =>
-    rcases z with ⟨c1, c2⟩
-    dsimp only [smOpMacro, fig8SmOpsShallow, smOps, toVal, toDenSM]
-    rw [smEqCtExpr_eval ℓ Pt C Dh encPt encT lam idOf c1 c2, fig8C_beq_eq_dec]
-  | blank =>
-    rcases z with ⟨p, m⟩
-    exact smBlankExpr_eval ℓ Pt C Dh encPt encT lam idOf (p, m)
-
-private theorem liftP_congr {ι : Type} {T : OracleSpec.{0, 0} ι} {S₁' S₂' : Sig}
-    (I₂ : Iface S₂' T) (I₁ : Iface S₁' T) (hFwdU : ∀ n, I₂.fwdU n = I₁.fwdU n)
-    {α : Type} (p : ProbComp α) : I₂.liftP p = I₁.liftP p := by
-  unfold Iface.liftP
-  rw [funext hFwdU]
-
-private theorem env_get_zero {S' : Sig} {a : Ty S'} {Γ : List (Ty S')}
-    (x : a.denote) (ρ : Env Γ) : (Env.cons x ρ).get .zero = x := rfl
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.smOpMacro_eval
 
 theorem smPureAuxBundle_samp_eval
     (s : SMSamp)
@@ -1080,12 +903,7 @@ theorem smPureAuxBundle_samp_eval
           (BitVec 256) Unit (Fig8C Pt)).liftP
           ((smIface Unit (Fig8St Pt) Unit (LibsignalMsgPublicPart × Plain ℓ)
             (BitVec 256) Unit (Fig8C Pt)).smp.samp s z) := by
-  cases s with
-  | bit =>
-    change (fig8SmIface ℓ Pt).liftP ($ᵗ Bool) = (id : Bool → Bool) <$> _
-    rw [id_map]
-    exact liftP_congr (fig8SmIface ℓ Pt) _ (fun _ => rfl) _
-  | key | coins | rcoins => rfl
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.smPureAuxBundle_samp_eval
 
 theorem smDFPureAuxBundle_samp_eval
     (s : SMSamp)
@@ -1103,12 +921,7 @@ theorem smDFPureAuxBundle_samp_eval
           (BitVec 256) Unit (Fig8C Pt)).liftP
           ((smIfaceDF Unit (Fig8St Pt) Unit (LibsignalMsgPublicPart × Plain ℓ)
             (BitVec 256) Unit (Fig8C Pt)).smp.samp s z) := by
-  cases s with
-  | bit =>
-    change (fig8SmIfaceDF ℓ Pt).liftP ($ᵗ Bool) = (id : Bool → Bool) <$> _
-    rw [id_map]
-    exact liftP_congr (fig8SmIfaceDF ℓ Pt) _ (fun _ => rfl) _
-  | key | coins | rcoins => rfl
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.smDFPureAuxBundle_samp_eval
 
 theorem smPureAuxBundle_query_eval
     (g : (smIface Unit (Fig8St Pt) Unit (LibsignalMsgPublicPart × Plain ℓ)
@@ -1132,31 +945,7 @@ theorem smPureAuxBundle_query_eval
               (BitVec 256) Unit (Fig8C Pt)).enc g z)) :
             OracleComp (unifSpec + CryptoGames.SM.spec (Fig8St Pt)
               (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) _)) := by
-  cases g with
-  | tr =>
-    rcases z with ⟨p, ⟨pub, m⟩, _ | r⟩ <;>
-      (dsimp only [smPureAuxBundle, Comp.eval, Expr.eval, Option.map, fig8SmIface,
-        smIface, toVal, toDenSM]
-       simp only [env_get_zero, Functor.map_map]
-       rw [boolToParty_eq_partyDec, lpubOfV_lpubV])
-  | ch =>
-    rcases z with ⟨p, ⟨pub0, m0⟩, ⟨pub1, m1⟩, _ | r⟩ <;>
-      (dsimp only [smPureAuxBundle, Comp.eval, Expr.eval, Option.map, fig8SmIface,
-        smIface, toVal, toDenSM]
-       simp only [env_get_zero, Functor.map_map]
-       rw [boolToParty_eq_partyDec, lpubOfV_lpubV pub0, lpubOfV_lpubV pub1])
-  | dl | ij =>
-    rcases z with ⟨p, c⟩
-    dsimp only [smPureAuxBundle, Comp.eval, Expr.eval, fig8SmIface, smIface,
-      toVal, toDenSM]
-    simp only [env_get_zero, Functor.map_map]
-    rw [boolToParty_eq_partyDec, fig8CtOfV_fig8CtV]
-    congr 1; funext r; cases r <;> simp [toVal, toDenSM, smRrEnc_eq_toVal_smRrEnc]
-  | cr =>
-    dsimp only [smPureAuxBundle, Comp.eval, Expr.eval, fig8SmIface, smIface,
-      toVal, toDenSM]
-    simp only [env_get_zero, Functor.map_map]
-    rw [boolToParty_eq_partyDec]
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.smPureAuxBundle_query_eval
 
 theorem smDFPureAuxBundle_query_eval
     (g : (smIfaceDF Unit (Fig8St Pt) Unit (LibsignalMsgPublicPart × Plain ℓ)
@@ -1180,38 +969,7 @@ theorem smDFPureAuxBundle_query_eval
               (BitVec 256) Unit (Fig8C Pt)).enc g z)) :
             OracleComp (unifSpec + CryptoGames.SM.specDF (Fig8St Pt)
               (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) _)) := by
-  cases g with
-  | tr =>
-    rcases z with ⟨p, ⟨pub, m⟩, _ | r⟩ <;>
-      (dsimp only [smDFPureAuxBundle, Comp.eval, Expr.eval, Option.map, fig8SmIfaceDF,
-        smIfaceDF, toVal, toDenSM]
-       simp only [env_get_zero, Functor.map_map]
-       rw [boolToParty_eq_partyDec, lpubOfV_lpubV])
-  | ch =>
-    rcases z with ⟨p, ⟨pub0, m0⟩, ⟨pub1, m1⟩, _ | r⟩ <;>
-      (dsimp only [smDFPureAuxBundle, Comp.eval, Expr.eval, Option.map, fig8SmIfaceDF,
-        smIfaceDF, toVal, toDenSM]
-       simp only [env_get_zero, Functor.map_map]
-       rw [boolToParty_eq_partyDec, lpubOfV_lpubV pub0, lpubOfV_lpubV pub1])
-  | dl | ij =>
-    rcases z with ⟨p, c⟩
-    dsimp only [smDFPureAuxBundle, Comp.eval, Expr.eval, fig8SmIfaceDF, smIfaceDF,
-      toVal, toDenSM]
-    simp only [env_get_zero, Functor.map_map]
-    rw [boolToParty_eq_partyDec, fig8CtOfV_fig8CtV]
-    congr 1; funext r; cases r <;> simp [toVal, toDenSM, smRrEnc_eq_toVal_smRrEnc]
-  | cr =>
-    dsimp only [smDFPureAuxBundle, Comp.eval, Expr.eval, fig8SmIfaceDF, smIfaceDF,
-      toVal, toDenSM]
-    simp only [env_get_zero, Functor.map_map]
-    rw [boolToParty_eq_partyDec]
-  | df =>
-    rcases z with ⟨p, c1, c2⟩
-    dsimp only [smDFPureAuxBundle, Comp.eval, Expr.eval, fig8SmIfaceDF, smIfaceDF,
-      toVal, toDenSM]
-    simp only [env_get_zero, Functor.map_map]
-    rw [boolToParty_eq_partyDec, fig8CtOfV_fig8CtV c1, fig8CtOfV_fig8CtV c2]
-    congr 1; funext r; cases r <;> simp [toVal, toDenSM, smRrEnc_eq_toVal_smRrEnc]
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.smDFPureAuxBundle_query_eval
 
 omit [SampleableType Pt] in
 theorem ckaOpMacro_eval (B0 : ℕ) (o : CKAOp)
@@ -1223,47 +981,7 @@ theorem ckaOpMacro_eval (B0 : ℕ) (o : CKAOp)
       toVal (fSortCKA ℓ Pt) (toDenCKA ℓ Pt)
         ((fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0).cod o)
         ((fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0).eval o z) := by
-  cases o with
-  | ckaInitA => exact ckaInitAExpr_eval ℓ Pt C Dh encPt encT lam idOf z
-  | ckaInitB => exact ckaInitBExpr_eval ℓ Pt C Dh encPt encT lam idOf z
-  | prngInit => exact prngInitExpr_eval ℓ Pt C Dh encPt encT lam idOf z
-  | lamI => exact lamIExpr_eval ℓ Pt C Dh encPt encT lam idOf
-  | ckaSend =>
-    rcases z with ⟨γ, x⟩
-    exact ckaSendExpr_eval ℓ Pt C Dh encPt encT lam idOf γ x
-  | ckaReceive =>
-    rcases z with ⟨γ, t⟩
-    exact ckaRecvExpr_eval ℓ Pt C Dh encPt encT lam idOf γ t
-  | prngUp =>
-    rcases z with ⟨σ, I⟩
-    exact prngUpExpr_eval ℓ Pt C Dh encPt encT lam idOf σ I
-  | fsInitSender => rfl
-  | fsInitReceiver => exact fsInitRecvExpr_eval ℓ Pt C Dh encPt encT lam idOf B0 z
-  | fsSend =>
-    rcases z with ⟨ss, ⟨ep, _ | T⟩, p, m⟩
-    · exact fsSendExpr_eval ℓ Pt C Dh encPt encT lam idOf B0 ss (ep, none) p m
-    · exact fsSendExpr_eval ℓ Pt C Dh encPt encT lam idOf B0 ss (ep, some T) p m
-  | fsReceive B =>
-    rcases z with ⟨rs, ⟨ep, _ | T⟩, c⟩
-    · have hr := fsRecvExpr_eval ℓ Pt C Dh encPt encT lam idOf B0 B rs (ep, none) c
-      dsimp only [ckaOpMacro, fig8CkaOpsShallow, ckaSchemeOps, ckaOps, toVal, toDenCKA, Option.map]
-      rw [hr]
-      rcases (fsAtomicB C ℓ encT idOf B0).receive rs (ep, none) c with _ | ⟨rs', idx, p, m⟩ <;> rfl
-    · have hr := fsRecvExpr_eval ℓ Pt C Dh encPt encT lam idOf B0 B rs (ep, some T) c
-      dsimp only [ckaOpMacro, fig8CkaOpsShallow, ckaSchemeOps, ckaOps, toVal, toDenCKA, Option.map]
-      rw [hr]
-      rcases (fsAtomicB C ℓ encT idOf B0).receive rs (ep, some T) c with _ | ⟨rs', idx, p, m⟩ <;> rfl
-  | eqT | eqI =>
-    rcases z with ⟨a, b⟩
-    exact eqPtExpr_eval ℓ Pt C Dh encPt encT lam idOf a b
-  | eqM =>
-    rcases z with ⟨⟨p1, m1⟩, ⟨p2, m2⟩⟩
-    exact eqMExpr_eval ℓ Pt C Dh encPt encT lam idOf (p1, m1) (p2, m2)
-  | eqE =>
-    rcases z with ⟨e1, e2⟩
-    exact eqEExpr_eval ℓ Pt C Dh encPt encT lam idOf e1 e2
-  | defaultE =>
-    exact defaultEExpr_eval ℓ Pt C Dh encPt encT lam idOf
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.ckaOpMacro_eval
 
 theorem ckaPureAuxBundle_samp_eval_atomic (B0 : ℕ) (s : CKASamp)
     (z : ((ckaIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
@@ -1289,8 +1007,7 @@ theorem ckaPureAuxBundle_samp_eval_atomic (B0 : ℕ) (s : CKASamp)
             (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
             (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
             sampBV256Atomic sampBV256Atomic sampBV256Atomic ($ᵗ Pt) sampBV256Atomic).smp.samp s z) := by
-  cases s <;>
-    exact (liftP_congr (ckaTargetIface ℓ Pt) _ (fun _ => rfl) _).trans (id_map _).symm
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.ckaPureAuxBundle_samp_eval_atomic
 
 theorem ckaPureAuxBundle_samp_coinSimEquiv (B0 : ℕ) (s : CKASamp)
     (z : ((ckaIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
@@ -1317,15 +1034,7 @@ theorem ckaPureAuxBundle_samp_coinSimEquiv (B0 : ℕ) (s : CKASamp)
             (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
             (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
             ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))).smp.samp s z)) := by
-  cases s with
-  | bit | i =>
-    apply CoinSimEquiv.of_eq
-    exact (liftP_congr (ckaTargetIface ℓ Pt) _ (fun _ => rfl) _).trans (id_map _).symm
-  | kr | kc | ccoins | k =>
-    change CoinSimEquiv (ckaTargetIface ℓ Pt).fwdU
-      ((ckaTargetIface ℓ Pt).liftP sampBV256Atomic) (id <$> _)
-    rw [id_map, ← liftP_congr (ckaTargetIface ℓ Pt) _ (fun _ => rfl)]
-    exact coinSimEquiv_liftP (ckaTargetIface ℓ Pt) sampBV256Atomic_evalDistEq
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.ckaPureAuxBundle_samp_coinSimEquiv
 
 theorem prngPureAuxBundle_samp_eval_atomic (B0 : ℕ) (s : CKASamp)
     (z : ((prngIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
@@ -1351,8 +1060,7 @@ theorem prngPureAuxBundle_samp_eval_atomic (B0 : ℕ) (s : CKASamp)
             (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
             (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
             sampBV256Atomic sampBV256Atomic sampBV256Atomic ($ᵗ Pt) sampBV256Atomic).smp.samp s z) := by
-  cases s <;>
-    exact (liftP_congr (prngTargetIface ℓ Pt) _ (fun _ => rfl) _).trans (id_map _).symm
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.prngPureAuxBundle_samp_eval_atomic
 
 theorem prngPureAuxBundle_samp_coinSimEquiv (B0 : ℕ) (s : CKASamp)
     (z : ((prngIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
@@ -1379,15 +1087,7 @@ theorem prngPureAuxBundle_samp_coinSimEquiv (B0 : ℕ) (s : CKASamp)
             (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
             (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
             ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))).smp.samp s z)) := by
-  cases s with
-  | bit | i =>
-    apply CoinSimEquiv.of_eq
-    exact (liftP_congr (prngTargetIface ℓ Pt) _ (fun _ => rfl) _).trans (id_map _).symm
-  | kr | kc | ccoins | k =>
-    change CoinSimEquiv (prngTargetIface ℓ Pt).fwdU
-      ((prngTargetIface ℓ Pt).liftP sampBV256Atomic) (id <$> _)
-    rw [id_map, ← liftP_congr (prngTargetIface ℓ Pt) _ (fun _ => rfl)]
-    exact coinSimEquiv_liftP (prngTargetIface ℓ Pt) sampBV256Atomic_evalDistEq
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.prngPureAuxBundle_samp_coinSimEquiv
 
 theorem fsPureAuxBundle_samp_eval_atomic (B0 : ℕ) (s : CKASamp)
     (z : ((fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
@@ -1413,8 +1113,7 @@ theorem fsPureAuxBundle_samp_eval_atomic (B0 : ℕ) (s : CKASamp)
             (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
             (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
             sampBV256Atomic sampBV256Atomic sampBV256Atomic ($ᵗ Pt) sampBV256Atomic).smp.samp s z) := by
-  cases s <;>
-    exact (liftP_congr (fsaeadHeaderIface ℓ Pt) _ (fun _ => rfl) _).trans (id_map _).symm
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.fsPureAuxBundle_samp_eval_atomic
 
 theorem fsPureAuxBundle_samp_coinSimEquiv (B0 : ℕ) (s : CKASamp)
     (z : ((fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
@@ -1441,15 +1140,7 @@ theorem fsPureAuxBundle_samp_coinSimEquiv (B0 : ℕ) (s : CKASamp)
             (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
             (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
             ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))).smp.samp s z)) := by
-  cases s with
-  | bit | i =>
-    apply CoinSimEquiv.of_eq
-    exact (liftP_congr (fsaeadHeaderIface ℓ Pt) _ (fun _ => rfl) _).trans (id_map _).symm
-  | kr | kc | ccoins | k =>
-    change CoinSimEquiv (fsaeadHeaderIface ℓ Pt).fwdU
-      ((fsaeadHeaderIface ℓ Pt).liftP sampBV256Atomic) (id <$> _)
-    rw [id_map, ← liftP_congr (fsaeadHeaderIface ℓ Pt) _ (fun _ => rfl)]
-    exact coinSimEquiv_liftP (fsaeadHeaderIface ℓ Pt) sampBV256Atomic_evalDistEq
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.fsPureAuxBundle_samp_coinSimEquiv
 
 theorem ckaPureAuxBundle_query_eval (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
     (g : (ckaIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
@@ -1481,23 +1172,7 @@ theorem ckaPureAuxBundle_query_eval (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
               sampBV sampBV sampBV ($ᵗ Pt) sampBV).enc g z)) :
             OracleComp (unifSpec + CryptoGames.CKA.spec
               (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt) _)) := by
-  cases g with
-  | send | chall | receive =>
-    dsimp only [ckaPureAuxBundle, Comp.eval, Expr.eval, ckaTargetIface, ckaIface,
-      toVal, toDenCKA]
-    simp only [env_get_zero, Functor.map_map]
-    congr 1; funext r; cases r <;> rfl
-  | sendBad =>
-    rcases z with ⟨p, r⟩
-    dsimp only [ckaPureAuxBundle, Comp.eval, Expr.eval, ckaTargetIface, ckaIface,
-      toVal, toDenCKA]
-    simp only [env_get_zero, Functor.map_map]
-    congr 1; funext x; cases x <;> rfl
-  | corr =>
-    dsimp only [ckaPureAuxBundle, Comp.eval, Expr.eval, ckaTargetIface, ckaIface,
-      toVal, toDenCKA]
-    simp only [env_get_zero, Functor.map_map]
-    rw [boolToParty_eq_partyDec]
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.ckaPureAuxBundle_query_eval
 
 theorem prngPureAuxBundle_query_eval (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
     (g : (prngIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
@@ -1527,18 +1202,7 @@ theorem prngPureAuxBundle_query_eval (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
               (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
               sampBV sampBV sampBV ($ᵗ Pt) sampBV).enc g z)) :
             OracleComp (unifSpec + CryptoGames.PRFPRNG.spec (BitVec 256) Pt (BitVec 256)) _)) := by
-  cases g with
-  | process | challPrng =>
-    cases z <;>
-      (dsimp only [prngPureAuxBundle, Comp.eval, Expr.eval, Option.map, prngTargetIface,
-        prngIface, toVal, toDenCKA]
-       simp only [env_get_zero, Functor.map_map]
-       congr 1; funext r; cases r <;> rfl)
-  | challPrf | corr =>
-    dsimp only [prngPureAuxBundle, Comp.eval, Expr.eval, prngTargetIface, prngIface,
-      toVal, toDenCKA]
-    simp only [env_get_zero, Functor.map_map]
-    congr 1; funext r; cases r <;> rfl
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.prngPureAuxBundle_query_eval
 
 theorem fsPureAuxBundle_query_eval (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
     (g : (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
@@ -1574,34 +1238,7 @@ theorem fsPureAuxBundle_query_eval (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
               (RatchetReceiverState (BitVec 256) (BitVec 256))
               (CryptoGames.SM.Construction.Header Pt) (LibsignalMsgPublicPart × Plain ℓ)
               (ℕ × LibsignalCiphertextWithSalt32)) _)) := by
-  cases g with
-  | tr =>
-    rcases z with ⟨⟨ep, _ | T⟩, pub, m⟩ <;>
-      (dsimp only [fsPureAuxBundle, Comp.eval, Expr.eval, Option.map, fsaeadHeaderIface,
-        fsaeadHeaderAdIface, toVal, toDenCKA]
-       simp only [env_get_zero, Functor.map_map]
-       rw [lpubOfV_lpubV])
-  | ch =>
-    rcases z with ⟨⟨ep, _ | T⟩, ⟨pub0, m0⟩, ⟨pub1, m1⟩⟩ <;>
-      (dsimp only [fsPureAuxBundle, Comp.eval, Expr.eval, Option.map, fsaeadHeaderIface,
-        fsaeadHeaderAdIface, toVal, toDenCKA]
-       simp only [env_get_zero, Functor.map_map]
-       rw [lpubOfV_lpubV pub0, lpubOfV_lpubV pub1])
-  | cs =>
-    dsimp only [fsPureAuxBundle, Comp.eval, Expr.eval, fsaeadHeaderIface,
-      fsaeadHeaderAdIface, toVal, toDenCKA]
-    simp only [Functor.map_map]
-  | cr =>
-    dsimp only [fsPureAuxBundle, Comp.eval, Expr.eval, fsaeadHeaderIface,
-      fsaeadHeaderAdIface, toVal, toDenCKA]
-    simp only [Functor.map_map]
-  | dl | ij =>
-    rcases z with ⟨⟨ep, _ | T⟩, c⟩ <;>
-      (dsimp only [fsPureAuxBundle, Comp.eval, Expr.eval, Option.map, fsaeadHeaderIface,
-        fsaeadHeaderAdIface, toVal, toDenCKA]
-       simp only [env_get_zero, Functor.map_map]
-       rw [lctOfV_lctV]
-       congr 1; funext r; rcases r with _ | (_ | ⟨idx, _ | ⟨pub, m⟩⟩) <;> rfl)
+  apply Computational.Proofs.SessionCostedFig8.BundlesCompilers.fsPureAuxBundle_query_eval
 
 @[expose] def compileSmAtomic
     (R : CostedReduction (fig8SmOpsShallow ℓ Pt)
@@ -1852,47 +1489,6 @@ end ConcreteInstances
 
 section QuerySubsumesLiftP
 
-private theorem querySubsumes_pure_liftP_of_mem_support
-    {κ : Type} {G : OracleSpec.{0, 0} κ} {S₁' : Sig}
-    (I₁ : Iface S₁' (unifSpec + G))
-    (hFwd₁ : ∀ n, I₁.fwdU n = liftM (OracleSpec.query (spec := unifSpec + G) (.inl n)))
-    {β γ : Type} (f : β → γ) (p₂ : ProbComp β) {y : β} (hy : y ∈ support p₂) :
-    QuerySubsumes (pure (f y) : OracleComp (unifSpec + G) γ) (f <$> I₁.liftP p₂) := by
-  induction p₂ using OracleComp.inductionOn with
-  | pure b =>
-    simp only [support_pure, Set.mem_singleton_iff] at hy
-    subst hy
-    simp only [Iface.liftP, simulateQ_pure, map_pure]
-    exact .ret (f y)
-  | query_bind n mx ih =>
-    rw [mem_support_bind_iff] at hy
-    obtain ⟨u, _, hy⟩ := hy
-    have hStep : f <$> I₁.liftP (liftM (OracleSpec.query n) >>= mx) =
-        liftM (OracleSpec.query (spec := unifSpec + G) (.inl n)) >>= fun v => f <$> I₁.liftP (mx v) := by
-      simp [Iface.liftP, hFwd₁, map_bind]
-    rw [hStep]
-    exact .coin_r _ n _ u (ih u hy)
-
-private theorem querySubsumes_liftP_of_forall_mem_support
-    {κ : Type} {G : OracleSpec.{0, 0} κ} {S₂' : Sig}
-    (I₂ : Iface S₂' (unifSpec + G))
-    (hFwd₂ : ∀ n, I₂.fwdU n = liftM (OracleSpec.query (spec := unifSpec + G) (.inl n)))
-    {β γ : Type} (f : β → γ) (p₁ : ProbComp β)
-    {oa₂ : OracleComp (unifSpec + G) γ}
-    (h : ∀ x ∈ support p₁, QuerySubsumes (pure (f x)) oa₂) :
-    QuerySubsumes (f <$> I₂.liftP p₁) oa₂ := by
-  induction p₁ using OracleComp.inductionOn with
-  | pure b =>
-    simp only [Iface.liftP, simulateQ_pure, map_pure]
-    exact h b (by simp)
-  | query_bind n mx ih =>
-    have hStep : f <$> I₂.liftP (liftM (OracleSpec.query n) >>= mx) =
-        liftM (OracleSpec.query (spec := unifSpec + G) (.inl n)) >>= fun u => f <$> I₂.liftP (mx u) := by
-      simp [Iface.liftP, hFwd₂, map_bind]
-    rw [hStep]
-    exact .coin_l n _ oa₂ fun u => ih u fun x hx =>
-      h x (by rw [mem_support_bind_iff]; exact ⟨u, by simp, hx⟩)
-
 theorem querySubsumes_liftP_of_support_subset
     {κ : Type} {G : OracleSpec.{0, 0} κ} {S₁' S₂' : Sig}
     (I₂ : Iface S₂' (unifSpec + G)) (I₁ : Iface S₁' (unifSpec + G))
@@ -1900,9 +1496,8 @@ theorem querySubsumes_liftP_of_support_subset
     (hFwd₁ : ∀ n, I₁.fwdU n = liftM (OracleSpec.query (spec := unifSpec + G) (.inl n)))
     {β : Type} {p₁ p₂ : ProbComp β} (hsup : ∀ x ∈ support p₁, x ∈ support p₂) :
     QuerySubsumes (I₂.liftP p₁) ((fun x => x) <$> I₁.liftP p₂) := by
-  have h := querySubsumes_liftP_of_forall_mem_support I₂ hFwd₂ id p₁ fun x hx =>
-    querySubsumes_pure_liftP_of_mem_support I₁ hFwd₁ id p₂ (hsup x hx)
-  rwa [id_map] at h
+  exact Computational.Proofs.SessionCostedFig8.BundlesAuxSize.querySubsumes_liftP_of_support_subset
+    I₂ I₁ hFwd₂ hFwd₁ hsup
 
 theorem fsPureAuxBundle_samp_querySubsumes
     (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -1933,19 +1528,7 @@ theorem fsPureAuxBundle_samp_querySubsumes
             (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
             (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
             ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))).smp.samp s z)) := by
-  cases s with
-  | bit | i =>
-    apply QuerySubsumes.of_eq
-    exact (liftP_congr (fsaeadHeaderIface ℓ Pt) _ (fun _ => rfl) _).trans (id_map _).symm
-  | kr | kc | ccoins | k =>
-    exact
-      querySubsumes_liftP_of_support_subset (fsaeadHeaderIface ℓ Pt)
-        (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-          (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-          (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-          (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-          ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-        (fun _ => rfl) (fun _ => rfl) (fun _ _ => by simp)
+  apply Computational.Proofs.SessionCostedFig8.BundlesAuxSize.fsPureAuxBundle_samp_querySubsumes
 
 end QuerySubsumesLiftP
 
@@ -1953,15 +1536,14 @@ section PureAuxSize
 
 @[simp] theorem callPureMacroAux_size {S₁ S₂ : Sig} (f : S₁.Base → Ty S₂) (auxT : Ty S₂)
     (Γ : List (Ty S₁)) {O₂ : Ops S₂} {a b : Ty S₂} (e : Expr O₂ [a, auxT] b) :
-    (callPureMacroAux f auxT Γ e).size = e.size :=
-  Expr.renameM_size _ e
+    (callPureMacroAux f auxT Γ e).size = e.size := by
+  apply Computational.Proofs.SessionCostedFig8.BundlesAuxSize.callPureMacroAux_size
 
 @[simp] theorem callAdaptR_size {S₂ : Sig} {O₂ : Ops S₂} {r₁T q₂T r₂T a b c d e : Ty S₂}
     (adR : Expr O₂ [r₁T, q₂T] r₂T) :
-    (callAdaptR (a := a) (b := b) (c := c) (d := d) (e := e) adR).size = adR.size :=
-  Expr.renameM_size _ adR
+    (callAdaptR (a := a) (b := b) (c := c) (d := d) (e := e) adR).size = adR.size := by
+  apply Computational.Proofs.SessionCostedFig8.BundlesAuxSize.callAdaptR_size
 
-/-- Weighted AST node/bit size of `Expr O Γ t` with custom per-operator size weight `opS`. -/
 @[expose] def exprSizeW {S : Sig} {O : Ops S} (opS : O.Op → ℕ) :
     {Γ : List (Ty S)} → {t : Ty S} → Expr O Γ t → ℕ
   | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .none | _, _, .nil => 1
@@ -1998,18 +1580,32 @@ section PureAuxSize
   | _, _, .foldM K l z f =>
     exprSizeW opS l + exprSizeW opS z + compSizeW opS sS qS f + bits K + 1
 
+private theorem exprSizeW_eq_aux {S : Sig} {O : Ops S} (opS : O.Op → ℕ)
+    {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) :
+    exprSizeW opS e = Computational.Proofs.SessionCostedFig8.BundlesAuxSize.exprSizeW opS e := by
+  induction e <;> simp only [exprSizeW,
+    Computational.Proofs.SessionCostedFig8.BundlesAuxSize.exprSizeW, *]
+
+private theorem compSizeW_eq_aux {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} (opS : O.Op → ℕ) (sS : I.smp.Samp → ℕ) (qS : I.Tag → ℕ)
+    {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
+    compSizeW opS sS qS c =
+      Computational.Proofs.SessionCostedFig8.BundlesAuxSize.compSizeW opS sS qS c := by
+  induction c <;> simp only [compSizeW,
+    Computational.Proofs.SessionCostedFig8.BundlesAuxSize.compSizeW, exprSizeW_eq_aux, *]
+
 @[simp] theorem exprSizeW_renameM {S : Sig} {O : Ops S} (opS : O.Op → ℕ)
     {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, ReductionDsl.Var Γ u → ReductionDsl.Var Δ u)
     {t : Ty S} (e : Expr O Γ t) :
     exprSizeW opS (Expr.renameM ξ e) = exprSizeW opS e := by
-  induction e generalizing Δ <;> simp [Expr.renameM, exprSizeW, *]
+  simp only [exprSizeW_eq_aux]; exact Computational.Proofs.SessionCostedFig8.BundlesAuxSize.exprSizeW_renameM opS ξ e
 
 @[simp] theorem compSizeW_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (opS : O.Op → ℕ) (sS : I.smp.Samp → ℕ) (qS : I.Tag → ℕ)
     {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, ReductionDsl.Var Γ u → ReductionDsl.Var Δ u)
     {t : Ty S} (c : Comp O I Γ t) :
     compSizeW opS sS qS (Comp.renameM ξ c) = compSizeW opS sS qS c := by
-  induction c generalizing Δ <;> simp [Comp.renameM, compSizeW, *]
+  simp only [compSizeW_eq_aux]; exact Computational.Proofs.SessionCostedFig8.BundlesAuxSize.compSizeW_renameM opS sS qS ξ c
 
 theorem compilePureAuxExpr_size_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -2017,24 +1613,7 @@ theorem compilePureAuxExpr_size_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : O
     (opS : O₁.Op → ℕ) (hOp : ∀ o, (M.opMacro o).size + 1 ≤ opS o)
     {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t) :
     (compilePureAuxExpr M e).size ≤ exprSizeW opS e := by
-  induction e with
-  | var _ | unit | bool _ | nat _ | none | nil =>
-    simp only [compilePureAuxExpr, Expr.size, exprSizeW]; omega
-  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
-  | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2 | appendL _ _ _ ih1 ih2
-  | tget _ _ ih1 ih2 | letE _ _ ih1 ih2 =>
-    simp only [compilePureAuxExpr, Expr.size, exprSizeW]; omega
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
-  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-    simp only [compilePureAuxExpr, Expr.size, exprSizeW]; omega
-  | ite _ _ _ ihc iha ihb | caseOpt _ _ _ ihc iha ihb | caseSum _ _ _ ihc iha ihb
-  | foldrB _ _ _ _ ihc iha ihb | tset _ _ _ ihc iha ihb =>
-    simp only [compilePureAuxExpr, Expr.size, exprSizeW]; omega
-  | op o _ iha =>
-    have ho := hOp o
-    simp only [compilePureAuxExpr, Expr.size, callPureMacroAux_size, exprSizeW]; omega
-  | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp | mapB _ _ _ ihl ihp =>
-    simp only [compilePureAuxExpr, Expr.size, exprSizeW]; omega
+  simp only [exprSizeW_eq_aux]; exact Computational.Proofs.SessionCostedFig8.BundlesAuxSize.compilePureAuxExpr_size_le M opS hOp e
 
 theorem compilePureAuxComp_size_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -2045,34 +1624,7 @@ theorem compilePureAuxComp_size_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : O
     (hQuery : ∀ g, (M.queryMacro g).size + 2 ≤ qS g)
     {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t) :
     (compilePureAuxComp M c).size ≤ compSizeW opS sS qS c := by
-  induction c with
-  | ret e =>
-    have he := compilePureAuxExpr_size_le M opS hOp e
-    simp only [compilePureAuxComp, Comp.size, compSizeW]; omega
-  | bind _ _ ihc ihk =>
-    simp only [compilePureAuxComp, Comp.size, compSizeW]; omega
-  | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
-    have hb := compilePureAuxExpr_size_le M opS hOp b
-    simp only [compilePureAuxComp, Comp.size, compSizeW]; omega
-  | sample s e =>
-    have he := compilePureAuxExpr_size_le M opS hOp e
-    have hs := hSamp s
-    simp only [compilePureAuxComp, Comp.size, callMacroAux_size, compSizeW]; omega
-  | query g e =>
-    have he := compilePureAuxExpr_size_le M opS hOp e
-    have hq := hQuery g
-    simp only [compilePureAuxComp, Comp.size, callMacroAux_size, compSizeW]; omega
-  | iter _ e _ ihb | findM _ e _ ihb | anyM _ e _ ihb | mapM _ e _ ihb =>
-    have he := compilePureAuxExpr_size_le M opS hOp e
-    simp only [compilePureAuxComp, Comp.size, compSizeW]; omega
-  | consumeFirstM _ l _ mk ihp =>
-    have hl := compilePureAuxExpr_size_le M opS hOp l
-    have hmk := compilePureAuxExpr_size_le M opS hOp mk
-    simp only [compilePureAuxComp, Comp.size, compSizeW]; omega
-  | foldM _ l z _ ihf =>
-    have hl := compilePureAuxExpr_size_le M opS hOp l
-    have hz := compilePureAuxExpr_size_le M opS hOp z
-    simp only [compilePureAuxComp, Comp.size, compSizeW]; omega
+  simp only [compSizeW_eq_aux]; exact Computational.Proofs.SessionCostedFig8.BundlesAuxSize.compilePureAuxComp_size_le M opS sS qS hOp hSamp hQuery c
 
 theorem compilePureAuxRed_size_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι κ : Type} {T : OracleSpec ι} {G : OracleSpec κ}
@@ -2090,40 +1642,13 @@ theorem compilePureAuxRed_size_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Op
       compSizeW opS sS qS R.init + compSizeW opS sS qS R.handle + compSizeW opS sS qS R.finish +
         A.splitIn.size + A.adaptAIn.size + A.adaptQ.size + A.adaptR.size +
         A.adaptAOut.size + A.adaptOut.size + 74 := by
-  have hi := compilePureAuxComp_size_le M opS sS qS hOp hSamp hQuery R.init
-  have hh := compilePureAuxComp_size_le M opS sS qS hOp hSamp hQuery R.handle
-  have hf := compilePureAuxComp_size_le M opS sS qS hOp hSamp hQuery R.finish
-  simp only [CostedReduction.size, compilePureAuxRed, Comp.size, Comp.renameM_size,
-    Expr.renameM_size, callAdaptR_size, Expr.size]
-  omega
+  simp only [compSizeW_eq_aux]; exact Computational.Proofs.SessionCostedFig8.BundlesAuxSize.compilePureAuxRed_size_le M A R opS sS qS hOp hSamp hQuery
 
 theorem exprSizeW_le_mul_size {S : Sig} {O : Ops S} (opS : O.Op → ℕ)
     (K : ℕ) (hK : 2 ≤ K) (hOp : ∀ o, opS o ≤ K)
     {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) :
     exprSizeW opS e ≤ K * e.size := by
-  induction e with
-  | var _ | unit | bool _ | none | nil =>
-    simp only [exprSizeW, Expr.size]; omega
-  | nat _ =>
-    simp only [exprSizeW, Expr.size]; nlinarith
-  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
-  | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2 | appendL _ _ _ ih1 ih2
-  | tget _ _ ih1 ih2 | letE _ _ ih1 ih2 =>
-    simp only [exprSizeW, Expr.size]; nlinarith
-  | mulK k _ ih | divK k _ ih | modK k _ ih =>
-    have hk := _root_.ReductionDsl.one_le_bits k
-    simp only [exprSizeW, Expr.size]; nlinarith
-  | not _ ih | fst _ ih | snd _ ih
-  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-    simp only [exprSizeW, Expr.size]; nlinarith
-  | ite _ _ _ ihc iha ihb | caseOpt _ _ _ ihc iha ihb | caseSum _ _ _ ihc iha ihb
-  | foldrB _ _ _ _ ihc iha ihb | tset _ _ _ ihc iha ihb =>
-    simp only [exprSizeW, Expr.size]; nlinarith
-  | op o _ iha =>
-    have ho := hOp o
-    simp only [exprSizeW, Expr.size]; nlinarith
-  | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp | mapB _ _ _ ihl ihp =>
-    simp only [exprSizeW, Expr.size]; nlinarith
+  simp only [exprSizeW_eq_aux]; exact Computational.Proofs.SessionCostedFig8.BundlesAuxSize.exprSizeW_le_mul_size opS K hK hOp e
 
 theorem compSizeW_le_mul_size {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     (opS : O.Op → ℕ) (sS : I.smp.Samp → ℕ) (qS : I.Tag → ℕ)
@@ -2131,34 +1656,7 @@ theorem compSizeW_le_mul_size {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec 
     (hOp : ∀ o, opS o ≤ K) (hSamp : ∀ s, sS s ≤ K) (hQuery : ∀ g, qS g ≤ K)
     {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
     compSizeW opS sS qS c ≤ K * c.size := by
-  induction c with
-  | ret e =>
-    have he := exprSizeW_le_mul_size opS K hK hOp e
-    simp only [compSizeW, Comp.size]; nlinarith
-  | bind _ _ ihc ihk =>
-    simp only [compSizeW, Comp.size]; nlinarith
-  | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
-    have hb := exprSizeW_le_mul_size opS K hK hOp b
-    simp only [compSizeW, Comp.size]; nlinarith
-  | sample s e =>
-    have he := exprSizeW_le_mul_size opS K hK hOp e
-    have hs := hSamp s
-    simp only [compSizeW, Comp.size]; nlinarith
-  | query g e =>
-    have he := exprSizeW_le_mul_size opS K hK hOp e
-    have hq := hQuery g
-    simp only [compSizeW, Comp.size]; nlinarith
-  | iter _ e _ ihb | findM _ e _ ihb | anyM _ e _ ihb | mapM _ e _ ihb =>
-    have he := exprSizeW_le_mul_size opS K hK hOp e
-    simp only [compSizeW, Comp.size]; nlinarith
-  | consumeFirstM _ l _ mk ihp =>
-    have hl := exprSizeW_le_mul_size opS K hK hOp l
-    have hmk := exprSizeW_le_mul_size opS K hK hOp mk
-    simp only [compSizeW, Comp.size]; nlinarith
-  | foldM _ l z _ ihf =>
-    have hl := exprSizeW_le_mul_size opS K hK hOp l
-    have hz := exprSizeW_le_mul_size opS K hK hOp z
-    simp only [compSizeW, Comp.size]; nlinarith
+  simp only [compSizeW_eq_aux]; exact Computational.Proofs.SessionCostedFig8.BundlesAuxSize.compSizeW_le_mul_size opS sS qS K hK hOp hSamp hQuery c
 
 @[expose] def smOpS : SMOp → ℕ := fun _ => 125
 @[expose] def smSampS : SMSamp → ℕ := fun _ => 10
@@ -2175,34 +1673,13 @@ theorem smOpMacro_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (lam : Pt) (o : SMOp) :
     (smOpMacro ℓ Pt C Dh encPt encT lam o).size + 1 ≤ smOpS o := by
-  have h1 := eqMExpr_size ℓ Pt C Dh encPt encT lam
-  have h2 := smEqCtExpr_size ℓ Pt C Dh encPt encT lam
-  have h3 := smBlankExpr_size ℓ Pt C Dh encPt encT lam
-  cases o <;> simp only [smOpMacro, smOpS, Expr.size] <;> omega
+  apply Computational.Proofs.SessionCostedFig8.BundlesAuxSize.smOpMacro_size_le
 
 theorem ckaOpMacro_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (o : CKAOp) :
     (ckaOpMacro ℓ Pt C Dh encPt encT idOf lam B0 o).size + 1 ≤ ckaOpS B0 o := by
-  have h1 := ckaInitAExpr_size ℓ Pt C Dh encPt encT lam
-  have h2 := ckaInitBExpr_size ℓ Pt C Dh encPt encT lam
-  have h3 := ckaSendExpr_size ℓ Pt C Dh encPt encT lam
-  have h4 := ckaRecvExpr_size ℓ Pt C Dh encPt encT lam
-  have h5 := prngInitExpr_size ℓ Pt C Dh encPt encT lam
-  have h6 := prngUpExpr_size ℓ Pt C Dh encPt encT lam
-  have h7 := fsInitSendExpr_size ℓ Pt C Dh encPt encT lam
-  have h8 := fsInitRecvExpr_size ℓ Pt C Dh encPt encT lam
-  have h9 := fsSendExpr_size ℓ Pt C Dh encPt encT lam
-  have h10 := eqPtExpr_size ℓ Pt C Dh encPt encT lam
-  have h11 := eqMExpr_size ℓ Pt C Dh encPt encT lam
-  have h12 := eqEExpr_size ℓ Pt C Dh encPt encT lam
-  have h13 := lamIExpr_size ℓ Pt C Dh encPt encT lam
-  have h14 := defaultEExpr_size ℓ Pt C Dh encPt encT lam
-  cases o with
-  | fsReceive B =>
-    have h15 := fsRecvExpr_size ℓ Pt C Dh encPt encT lam B0 B
-    simp only [ckaOpMacro, ckaOpS]; omega
-  | _ => simp only [ckaOpMacro, ckaOpS]; omega
+  apply Computational.Proofs.SessionCostedFig8.BundlesAuxSize.ckaOpMacro_size_le
 
 end PureAuxSize
 

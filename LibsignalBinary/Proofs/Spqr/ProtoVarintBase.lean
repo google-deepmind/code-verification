@@ -41,7 +41,7 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoVarintBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU8 ptsToU64 ptsToUninit Reaches
   pers_dup sepConj_mono sepConj_mono_right sepConj_elim_left
@@ -49,7 +49,7 @@ open Carbon (
   pure_sepConj_intro_left pure_sepConj_elim_left
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_add
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement AtomId CodeAtom ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice
 )
@@ -471,13 +471,6 @@ theorem ptsTo_append_at (bufPtr : BitVec 64) (bs extra : List (BitVec 8))
     ptsToU64 (sretPtr + 8#64) .full 1#64 ∗ ptsToU64 (sretPtr + 16#64) .full 0#64 ∗
     ptsToU64 (sretPtr + 24#64) .full 0#64
 
-theorem spqrBytesFromVecEmptySpec_frameX16 (vtEmpty vecHdrPtr bufPtr sretPtr : BitVec 64)
-    (sn : Nat) : (spqrBytesFromVecEmptySpec vtEmpty vecHdrPtr bufPtr sretPtr sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem spqrBytesFromVecEmptySpec_frameX30 (vtEmpty vecHdrPtr bufPtr sretPtr : BitVec 64)
-    (sn : Nat) : (spqrBytesFromVecEmptySpec vtEmpty vecHdrPtr bufPtr sretPtr sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Abstract `Bytes::from<Vec<u8>>` contract on an even-aligned full `Vec<u8>` (`cap = len ≠ 0`). -/
 @[expose] def spqrBytesFromVecEvenSpec (vtEven vecHdrPtr bufPtr sretPtr len : BitVec 64)
     (stackNeed : Nat) : AbiSpec where
@@ -493,23 +486,11 @@ theorem spqrBytesFromVecEmptySpec_frameX30 (vtEmpty vecHdrPtr bufPtr sretPtr : B
     ptsToU64 (sretPtr + 8#64) .full bufPtr ∗ ptsToU64 (sretPtr + 16#64) .full len ∗
     ptsToU64 (sretPtr + 24#64) .full (bufPtr ||| 1#64)
 
-theorem spqrBytesFromVecEvenSpec_frameX16 (vtEven vecHdrPtr bufPtr sretPtr len : BitVec 64)
-    (sn : Nat) : (spqrBytesFromVecEvenSpec vtEven vecHdrPtr bufPtr sretPtr len sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem spqrBytesFromVecEvenSpec_frameX30 (vtEven vecHdrPtr bufPtr sretPtr len : BitVec 64)
-    (sn : Nat) : (spqrBytesFromVecEvenSpec vtEven vecHdrPtr bufPtr sretPtr len sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Abstract `STATIC_VTABLE.drop` contract on empty `Bytes` (`data = 0, ptr = 1, len = 0`). -/
 @[expose] def spqrBytesDropEmptySpec (stackNeed : Nat) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb => ⌜rb.x0 = 0#64 ∧ rb.x1 = 1#64 ∧ rb.x2 = 0#64⌝
   post := fun _ _ => emp
-
-theorem spqrBytesDropEmptySpec_frameX16 (sn : Nat) : (spqrBytesDropEmptySpec sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem spqrBytesDropEmptySpec_frameX30 (sn : Nat) : (spqrBytesDropEmptySpec sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Abstract `PROMOTABLE_EVEN_VTABLE.drop` contract at `off = cap, len = 0`. -/
 @[expose] def spqrBytesDropEvenSpec (heap : Nat → Nat → SepProp)
@@ -522,15 +503,6 @@ theorem spqrBytesDropEmptySpec_frameX30 (sn : Nat) : (spqrBytesDropEmptySpec sn)
       1 ≤ cap ∧ cap < 2 ^ 63 ∧ bufPtr.toNat + cap ≤ 2 ^ 64⌝ ∗
     ptsToUninit bufPtr cap ∗ block bufPtr cap ∗ heap physAvail slotsAvail
   post := fun _ _ => heap (physAvail + freePhysRefund cap) slotsAvail
-
-theorem spqrBytesDropEvenSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bufPtr : BitVec 64) (cap pa sa sn : Nat) :
-    (spqrBytesDropEvenSpec heap block bufPtr cap pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem spqrBytesDropEvenSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bufPtr : BitVec 64) (cap pa sa sn : Nat) :
-    (spqrBytesDropEvenSpec heap block bufPtr cap pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Parameterized `Bytes::from<Vec<u8>>` + vtable-drop dependency bundle for `bytes::merge`. -/
 structure SpqrBytesFromVecDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -561,14 +533,7 @@ structure SpqrBytesFromVecDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlac
     SpqrByteVecCapOwn vecPtr bufPtr cap bs
   post := fun _ _ => SpqrByteVecCapOwn vecPtr bufPtr cap (bs ++ encodeVarint val)
 
-theorem prostEncodeVarintCapSpec_frameX16 (val vecPtr bufPtr : BitVec 64)
-    (cap : Nat) (bs : List (BitVec 8)) :
-    (prostEncodeVarintCapSpec val vecPtr bufPtr cap bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem prostEncodeVarintCapSpec_frameX30 (val vecPtr bufPtr : BitVec 64)
-    (cap : Nat) (bs : List (BitVec 8)) :
-    (prostEncodeVarintCapSpec val vecPtr bufPtr cap bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostEncodeVarintCapSpec
 
 /-- Pre-reserved `bytes::encode_repeated(tag @ w0, slicePtr @ x1, sliceLen @ x2, vecPtr @ x3)`. -/
 @[expose] def prostBytesEncodeRepeatedCapSpec (block : BitVec 64 → Nat → SepProp)
@@ -586,17 +551,6 @@ theorem prostEncodeVarintCapSpec_frameX30 (val vecPtr bufPtr : BitVec 64)
     SpqrByteVecSliceOwn block slicePtr dq vss ∗
     SpqrByteVecCapOwn vecPtr bufPtr cap (bs ++ encodeRepeatedBytes tag vss)
 
-theorem prostBytesEncodeRepeatedCapSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (tag : BitVec 32) (slicePtr vecPtr bufPtr : BitVec 64) (dq : Dfrac)
-    (vss : List (List (BitVec 8))) (cap : Nat) (bs : List (BitVec 8)) :
-    (prostBytesEncodeRepeatedCapSpec block tag slicePtr vecPtr bufPtr dq vss cap bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem prostBytesEncodeRepeatedCapSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (tag : BitVec 32) (slicePtr vecPtr bufPtr : BitVec 64) (dq : Dfrac)
-    (vss : List (List (BitVec 8))) (cap : Nat) (bs : List (BitVec 8)) :
-    (prostBytesEncodeRepeatedCapSpec block tag slicePtr vecPtr bufPtr dq vss cap bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Pre-reserved `ChainParams::encode(tag @ w0, maxJump @ w1, maxOooKeys @ w2, vecPtr @ x3)`. -/
 @[expose] def prostMsgEncodeChainParamsCapSpec (tag : BitVec 32) (p : ChainParamsPB)
     (vecPtr bufPtr : BitVec 64) (cap : Nat) (bs : List (BitVec 8)) : AbiSpec where
@@ -610,14 +564,7 @@ theorem prostBytesEncodeRepeatedCapSpec_frameX30 (block : BitVec 64 → Nat → 
   post := fun _ _ =>
     SpqrByteVecCapOwn vecPtr bufPtr cap (bs ++ encodeMessage ChainParamsPB.encodeRaw tag p)
 
-theorem prostMsgEncodeChainParamsCapSpec_frameX16 (tag : BitVec 32) (p : ChainParamsPB)
-    (vecPtr bufPtr : BitVec 64) (cap : Nat) (bs : List (BitVec 8)) :
-    (prostMsgEncodeChainParamsCapSpec tag p vecPtr bufPtr cap bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem prostMsgEncodeChainParamsCapSpec_frameX30 (tag : BitVec 32) (p : ChainParamsPB)
-    (vecPtr bufPtr : BitVec 64) (cap : Nat) (bs : List (BitVec 8)) :
-    (prostMsgEncodeChainParamsCapSpec tag p vecPtr bufPtr cap bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostMsgEncodeChainParamsCapSpec
 
 /-- Generic pre-reserved `message::encode` with hardcoded field tag (`x0 = msgPtr, x1 = vecPtr`). -/
 @[expose] def prostMsgEncodeFixedTagCapSpec (msgPtr vecPtr bufPtr : BitVec 64)
@@ -629,14 +576,7 @@ theorem prostMsgEncodeChainParamsCapSpec_frameX30 (tag : BitVec 32) (p : ChainPa
     ownPred ∗ SpqrByteVecCapOwn vecPtr bufPtr cap bs
   post := fun _ _ => ownPred ∗ SpqrByteVecCapOwn vecPtr bufPtr cap (bs ++ outBytes)
 
-theorem prostMsgEncodeFixedTagCapSpec_frameX16 (msgPtr vecPtr bufPtr : BitVec 64)
-    (ownPred : SepProp) (outBytes : List (BitVec 8)) (cap : Nat) (bs : List (BitVec 8)) (sn : Nat) :
-    (prostMsgEncodeFixedTagCapSpec msgPtr vecPtr bufPtr ownPred outBytes cap bs sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem prostMsgEncodeFixedTagCapSpec_frameX30 (msgPtr vecPtr bufPtr : BitVec 64)
-    (ownPred : SepProp) (outBytes : List (BitVec 8)) (cap : Nat) (bs : List (BitVec 8)) (sn : Nat) :
-    (prostMsgEncodeFixedTagCapSpec msgPtr vecPtr bufPtr ownPred outBytes cap bs sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostMsgEncodeFixedTagCapSpec
 
 /-- Generic pre-reserved `message::encode` with dynamic field tag (`w0 = tag, x1 = msgPtr, x2 = vecPtr`). -/
 @[expose] def prostMsgEncodeDynTagCapSpec (tag : BitVec 32) (msgPtr vecPtr bufPtr : BitVec 64)
@@ -649,14 +589,7 @@ theorem prostMsgEncodeFixedTagCapSpec_frameX30 (msgPtr vecPtr bufPtr : BitVec 64
     ownPred ∗ SpqrByteVecCapOwn vecPtr bufPtr cap bs
   post := fun _ _ => ownPred ∗ SpqrByteVecCapOwn vecPtr bufPtr cap (bs ++ outBytes)
 
-theorem prostMsgEncodeDynTagCapSpec_frameX16 (tag : BitVec 32) (msgPtr vecPtr bufPtr : BitVec 64)
-    (ownPred : SepProp) (outBytes : List (BitVec 8)) (cap : Nat) (bs : List (BitVec 8)) (sn : Nat) :
-    (prostMsgEncodeDynTagCapSpec tag msgPtr vecPtr bufPtr ownPred outBytes cap bs sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem prostMsgEncodeDynTagCapSpec_frameX30 (tag : BitVec 32) (msgPtr vecPtr bufPtr : BitVec 64)
-    (ownPred : SepProp) (outBytes : List (BitVec 8)) (cap : Nat) (bs : List (BitVec 8)) (sn : Nat) :
-    (prostMsgEncodeDynTagCapSpec tag msgPtr vecPtr bufPtr ownPred outBytes cap bs sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostMsgEncodeDynTagCapSpec
 
 /-! ## 5. Pure `encodedLen` Models & `LibsignalSpqrV1.Proto` Bridge Theorems -/
 

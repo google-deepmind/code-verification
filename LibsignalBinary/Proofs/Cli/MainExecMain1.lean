@@ -15,13 +15,13 @@ public import LibsignalBinary.Proofs.Cli.MainExecDefs
 public import LibsignalBinary.Proofs.Cli.MainExecParse1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.MainExecParse3 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.MainExecParse5 -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.MainExecCommit1 -- proof-setup: allow-public-import
 public import GeneratedLean.CliAtoms -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout
 import LibsignalBinary.Proofs.Cli.IoBase
 import LibsignalBinary.Proofs.Cli.IoDefs
 import LibsignalBinary.Proofs.Cli.StoresDrop1
 import LibsignalBinary.Proofs.Cli.MainExecParse2
-import LibsignalBinary.Proofs.Cli.MainExecCommit1
 import LibsignalBinary.Proofs.Cli.MainExecCommit
 
 /-!
@@ -40,22 +40,21 @@ namespace LibsignalBinary.Proofs.Cli.MainExecMain1
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails AbiCallOk CodeAtomLoaded RODataAtomLoaded MachineRegs
   StackBelow CalleeSavedPreserved Reaches emp ptsTo ptsToU64 ptsToUninit regsOwn fdCredit
   fsEntries stdoutStream pure_sepConj_elim_left pure_sepConj_intro_left sepConj_mono
   sepConj_mono_left sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement ObjDataAtom roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice)
 open VerifiedLibraries.Mallocng (MallocngIface)
-open LibsignalBinary.Proofs.Cli.Base (CliLoadedCtx)
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (DirEntrySliceOwn DirOwn StoresState StoresOwn)
 open LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout (
   identitiesDirBytes sessionsDirBytes signedPreKeysDirBytes oneTimePreKeysDirBytes
   oneTimeKyberDirBytes lastResortKyberDirBytes
 )
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliMainDataCtx CliMainDataCtxPart1 CliHrmLoadedCtx)
-open LibsignalBinary.Proofs.Cli.HrmSpecs (DirChanges cliAllLoadedCtx_to_hrm)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliMainDataCtx CliMainDataCtxPart1 CliMainCoreLoadedCtx)
+open LibsignalBinary.Proofs.Cli.HrmSpecs (DirChanges cliAllLoadedCtx_to_mainCore)
 open LibsignalBinary.Proofs.Cli.IoBase (IoLoadedCtx write_stdout_sym_ok writeStdoutSpec_frameX16 writeStdoutSpec_frameX30)
 open LibsignalBinary.Proofs.Cli.IoDefs (
   RustVecU8Buf readSavedFrame reaches_inspect_regs reaches_bupd_focus reaches_extract_pure reaches_dealloc_vec_buf
@@ -64,16 +63,16 @@ open LibsignalBinary.Proofs.Cli.ParseAlloc (ptsToU64_pair_eq)
 open LibsignalBinary.Proofs.Cli.StoresDrop1 (freeBlockNoRefundSpec_frameX16 freeBlockNoRefundSpec_frameX30
   dealloc_no_refund_in_runtime_ctx reaches_forget_ptsTo reaches_merge_uninit ofNat64_eq_zero_iff)
 open LibsignalBinary.Proofs.Cli.MainExecDefs (pubDirBytes CommitDirValid commitDirChanges totalStoresEntries
-  commitStoresEntries CommitStoresValid COMMIT_ENTRY_PHYS COMMIT_ENTRY_SLOTS COMMIT_PHYS COMMIT_SLOTS
+  commitStoresEntries CommitStoresValid CommitStoresValidBounded COMMIT_ENTRY_PHYS COMMIT_ENTRY_SLOTS COMMIT_PHYS COMMIT_SLOTS
   DirHeapOwn MainCalleeDeps MainSimdPreserved mainStackNeed)
 open LibsignalBinary.Proofs.Cli.MainExecParse1 (MainCstrBufOwn)
 open LibsignalBinary.Proofs.Cli.MainExecParse2 (mainSimdPreserved_step)
 open LibsignalBinary.Proofs.Cli.MainExecParse3 (mainStackRem spF_props main_ret_exit_epilogue)
 open LibsignalBinary.Proofs.Cli.MainExecParse5 (VecHeapOwn vecHeapOwn_dealloc)
-open LibsignalBinary.Proofs.Cli.MainExecCommit1 (reaches_bind_ctx getLsbD_63_false_of_lt FreeLoopRegs
-  main_commit_free_dir_at_ac0 main_commit_dir_empty_loop)
+open LibsignalBinary.Proofs.Cli.MainExecCommit1 (CommitEnv CommitDirKeyOk reaches_bind_ctx
+  getLsbD_63_false_of_lt FreeLoopRegs main_commit_free_dir_at_ac0_gen main_commit_dir_empty_loop_gen)
 open LibsignalBinary.Proofs.Cli.MainExecCommit (reaches_inspect_any reaches_rw2 reaches_ent1 reaches_forget_dirHdr40
-  dirOwn_open_hdr4 main_commit_after_loop_a70 main_commit_dir_nonempty_loop)
+  dirOwn_open_hdr4 main_commit_after_loop_a70_gen main_commit_dir_nonempty_loop_gen)
 open LibsignalBinary.Generated.Cli (mainAtom cst8Atom
   lanon_003f00a79e91920624d59726495b7b90_46Atom lanon_003f00a79e91920624d59726495b7b90_47Atom
   lanon_003f00a79e91920624d59726495b7b90_48Atom lanon_003f00a79e91920624d59726495b7b90_49Atom
@@ -95,7 +94,7 @@ theorem rodata_extract {pl : LinkPlacement} {ctx : SepProp} (atom : ObjDataAtom)
     (ctx ⊢ ptsTo (pl.atomAddr atom.id) .discarded bs) := by
   constructor
   · refine Entails.trans hctx (Entails.trans (roDataAtomLoaded_bounds atom pl) ?_)
-    rw [← Carbon.sepConj_emp (P := ⌜_⌝), ← Carbon.sepConj_emp (P := ⌜(pl.atomAddr atom.id).toNat + bs.length ≤ 2 ^ 64⌝)]
+    rw [← AtomSep.sepConj_emp (P := ⌜_⌝), ← AtomSep.sepConj_emp (P := ⌜(pl.atomAddr atom.id).toNat + bs.length ≤ 2 ^ 64⌝)]
     exact pure_sepConj_elim_left fun ⟨_, hb⟩ => pure_sepConj_intro_left (by omega) Entails.rfl
   · have hsl := Entails.trans hctx (roDataAtomLoaded_extract_slice (off := 0) (len := bs.length) hsub hnorel hlen)
     dsimp only [List.drop] at hsl; rw [BitVec.add_zero, htake] at hsl; exact hsl
@@ -110,7 +109,7 @@ private theorem save_slots_repack (spF w0 w1 w2 w3 : BitVec 64) :
   rw [show (spF + 0x18#64) + 8#64 = spF + 0x20#64 by rw [BitVec.add_assoc]; rfl,
       show (spF + 0x20#64) + 8#64 = spF + 0x28#64 by rw [BitVec.add_assoc]; rfl,
       show (spF + 0x28#64) + 8#64 = spF + 0x30#64 by rw [BitVec.add_assoc]; rfl]
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
 
 private theorem dirHeapOwn_nil (block : BitVec 64 → Nat → SepProp) (dirCap : Nat) (bufPtr : BitVec 64) :
     DirHeapOwn block dirCap bufPtr [] ⊢
@@ -119,7 +118,7 @@ private theorem dirHeapOwn_nil (block : BitVec 64 → Nat → SepProp) (dirCap :
   apply pure_sepConj_elim_left; intro _
   by_cases hc : dirCap = 0 <;>
     simp only [hc, ↓reduceIte, List.length_nil, Nat.mul_zero, Nat.sub_zero,
-      BitVec.add_zero, Carbon.emp_sepConj] <;> exact Entails.rfl
+      BitVec.add_zero, AtomSep.emp_sepConj] <;> exact Entails.rfl
 
 private theorem dirHeapOwn_cons_open (block : BitVec 64 → Nat → SepProp)
     {dirCap : Nat} (hne : dirCap ≠ 0) (bufPtr : BitVec 64)
@@ -146,7 +145,7 @@ private theorem reaches_close_dirHeap {onExit : ProcessOutcome → Prop} {pc : B
   refine Reaches.mono_pre (Entails.trans hperm (sepConj_mono_left Frame ?_)) hcont
   unfold DirHeapOwn; simp only [hne, ↓reduceIte]; exact pure_sepConj_intro_left hp Entails.rfl
 
-private theorem lsl48_len {n : Nat} (hn : n ≤ 16) :
+private theorem lsl48_len {n : Nat} (hn : n ≤ 256) :
     (BitVec.ofNat 64 n + (BitVec.ofNat 64 n <<< 1)) <<< 4 = BitVec.ofNat 64 (48 * n) := by
   apply BitVec.eq_of_toNat_eq
   have h1 : (BitVec.ofNat 64 n <<< 1).toNat = 2 * n := by
@@ -166,24 +165,27 @@ private theorem cmn1_ne_zero {cap : Nat} (hc : cap < 2 ^ 63) :
 private theorem commit_phys_def : COMMIT_PHYS = 6 * COMMIT_ENTRY_PHYS := rfl
 private theorem commit_slots_def : COMMIT_SLOTS = 6 * COMMIT_ENTRY_SLOTS := rfl
 
-attribute [local irreducible] COMMIT_ENTRY_PHYS COMMIT_ENTRY_SLOTS COMMIT_PHYS COMMIT_SLOTS
+@[expose] def CommitStoresKeyOk (KeyOk : Nat → List (BitVec 8) → Prop) (st : StoresState) : Prop :=
+  CommitDirKeyOk KeyOk 0 st.identityOwn ∧ CommitDirKeyOk KeyOk 10 st.identityPeers ∧
+  CommitDirKeyOk KeyOk 15 st.signed ∧ CommitDirKeyOk KeyOk 23 st.kyberOneTime ∧
+  CommitDirKeyOk KeyOk 26 st.kyberLastResort ∧ CommitDirKeyOk KeyOk 17 st.oneTime ∧
+  CommitDirKeyOk KeyOk 8 st.sessions ∧ CommitDirKeyOk KeyOk 6 st.pubDir
 
 set_option maxHeartbeats 400000 in
-private theorem main_commit_one_dir {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
-    {rd re rp rs rstk abortEnv} (deps : MainCalleeDeps onExit pl ctx m rd re rp rs rstk abortEnv)
+private theorem main_commit_one_dir_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (E : CommitEnv onExit pl ctx)
     {rb0 : MachineRegs} (rb : MachineRegs) {cstrBufPtr storesBase : BitVec 64}
     (dirPtr pathPtr : BitVec 64) (idx : Nat) {pairsLen : Nat} (pathLen pa sa : Nat)
     {dirBytes : List (BitVec 8)} {entries : FsPath → Option FsEntry} {changed : DirChanges}
     {rest : SepProp} {post : BitVec 64 → SepProp}
-    (hsp0_al : rb0.sp.toNat % 16 = 0) (hsp0_bnd : mainStackNeed m rstk ≤ rb0.sp.toNat)
+    (hsp0_al : rb0.sp.toNat % 16 = 0) (hsp0_bnd : 1248 ≤ rb0.sp.toNat)
     (hidx : idx < 8) (hdir : storesBase + BitVec.ofNat 64 idx * 40#64 = dirPtr)
-    (hlen_le : changed.length ≤ 16)
+    (hlen_le : changed.length ≤ 256)
     (hpath : (pathLen = 0 ∧ dirBytes = []) ∨
       (1 ≤ dirBytes.length ∧ dirBytes.length ≤ 32 ∧ pathLen = dirBytes.length ∧
         (ctx ⊢ ⌜pathPtr.toNat + dirBytes.length ≤ 2 ^ 64⌝) ∧ (ctx ⊢ ptsTo pathPtr .discarded dirBytes)))
-    (hval : CommitDirValid dirBytes entries changed)
-    (hphys : changed.length * COMMIT_ENTRY_PHYS ≤ pa) (hslots : changed.length * COMMIT_ENTRY_SLOTS ≤ sa)
+    (hval : CommitDirValid dirBytes entries changed) (hkeys : CommitDirKeyOk E.KeyOk dirBytes.length changed)
+    (hphys : changed.length * E.entryPhys ≤ pa) (hslots : changed.length * E.entrySlots ≤ sa)
     (hsp : rb.sp = rb0.sp - 1248#64) (h19 : rb.x19 = cstrBufPtr)
     (h23 : rb.x23 = BitVec.ofNat 64 idx) (h24 : rb.x24 = BitVec.ofNat 64 pairsLen)
     (h25 : rb.x25 = storesBase) (h26 : rb.x26 = 40#64)
@@ -192,23 +194,21 @@ private theorem main_commit_one_dir {onExit : ProcessOutcome → Prop} {pl : Lin
       rb'.x23 = BitVec.ofNat 64 (idx + 1) → rb'.x24 = BitVec.ofNat 64 pairsLen →
       rb'.x25 = storesBase → rb'.x26 = 40#64 → rb'.x29 = rb0.sp - 96#64 → MainSimdPreserved rb0 rb' →
       Reaches onExit (pl.atomAddr mainAtom.id + 0xad8#64)
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗ fdCredit 1 ∗
+        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
           fsEntries .full (commitDirChanges dirBytes entries changed) ∗
           ptsToUninit ((rb0.sp - 1248#64) + 0x18#64) 32 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗
           ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗ ptsToUninit dirPtr 40 ∗
-          m.Heap (pa - changed.length * COMMIT_ENTRY_PHYS) (sa - changed.length * COMMIT_ENTRY_SLOTS) ∗ rest) post) :
+          E.alloc.Heap (pa - changed.length * E.entryPhys) (sa - changed.length * E.entrySlots) ∗ rest) post) :
     Reaches onExit (pl.atomAddr mainAtom.id + 0x8bc#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗ fdCredit 1 ∗
+      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
         fsEntries .full entries ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x18#64) 32 ∗
         ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗ ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
-        DirOwn m.Block dirPtr pathPtr pathLen .full changed ∗
-        m.Heap pa sa ∗ rest) post := by
-  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl :=
-    Entails.trans (cliAllLoadedCtx_to_hrm deps.loadedCtx) (by unfold CliHrmLoadedCtx CliLoadedCtx; sep_cancel)
-  obtain ⟨_, hspF_al, _, _, _⟩ := spF_props m rstk hsp0_al hsp0_bnd
+        DirOwn E.alloc.Block dirPtr pathPtr pathLen .full changed ∗
+        E.alloc.Heap pa sa ∗ rest) post := by
+  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := E.hmain
   refine Reaches.mono_pre (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl
     (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl
-      (sepConj_mono Entails.rfl (sepConj_mono_left _ (dirOwn_open_hdr4 m.Block dirPtr pathPtr pathLen changed)))))))))) ?_
+      (sepConj_mono Entails.rfl (sepConj_mono_left _ (dirOwn_open_hdr4 E.alloc.Block dirPtr pathPtr pathLen changed)))))))))) ?_
   sym_open_inv as ⟨dirCap, bufPtr, hle_cap, hc63, h48, hbuf_nz, hbuf_al, hbuf_bnd⟩
   let rb_in : MachineRegs :=
     { rb with sp := rb0.sp - 1248#64, x19 := cstrBufPtr, x23 := BitVec.ofNat 64 idx,
@@ -225,18 +225,18 @@ private theorem main_commit_one_dir {onExit : ProcessOutcome → Prop} {pl : Lin
       subst hch_nil
       refine reaches_forget_dirHdr40 dirPtr (BitVec.ofNat 64 dirCap)
         bufPtr 0#64 pathPtr (BitVec.ofNat 64 pathLen) (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_ent1 (dirHeapOwn_nil m.Block dirCap bufPtr) (by sep_frame; exact Entails.rfl) ?_
+      refine reaches_ent1 (dirHeapOwn_nil E.alloc.Block dirCap bufPtr) (by sep_frame; exact Entails.rfl) ?_
       refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rbAc hrbAc => ?_
       refine Reaches.mono_pre
-        (P' := ctx ∗ regsOwn rbAc ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗
-          (if dirCap = 0 then emp else ptsToUninit bufPtr (48 * dirCap) ∗ m.Block bufPtr (48 * dirCap)) ∗
-          m.Heap pa sa ∗ (fdCredit 1 ∗ fsEntries .full entries ∗
+        (P' := ctx ∗ regsOwn rbAc ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗
+          (if dirCap = 0 then emp else ptsToUninit bufPtr (48 * dirCap) ∗ E.alloc.Block bufPtr (48 * dirCap)) ∗
+          E.alloc.Heap pa sa ∗ (fdCredit 1 ∗ fsEntries .full entries ∗
             ptsToUninit ((rb0.sp - 1248#64) + 0x18#64) 32 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗
             ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗ ptsToUninit dirPtr 40 ∗ rest))
         (by sep_perm) ?_
       have hregsAc : FreeLoopRegs rb0 (rb0.sp - 1248#64) cstrBufPtr bufPtr (idx + 1) pairsLen dirCap storesBase rbAc := by
         rw [hrbAc]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hsimd⟩
-      exact main_commit_free_dir_at_ac0 deps hsp0_al hsp0_bnd hc63 hbuf_nz hregsAc
+      exact main_commit_free_dir_at_ac0_gen E hsp0_al hsp0_bnd hc63 hbuf_nz hregsAc
         (fun rb' hsp' h19' h23' h24' h25' h26' h29' hsimd' => by
           have hk' := hk rb' hsp' h19' h23' h24' h25' h26' h29' hsimd'
           rw [List.length_nil, Nat.zero_mul, Nat.zero_mul, Nat.sub_zero, Nat.sub_zero] at hk'
@@ -249,39 +249,39 @@ private theorem main_commit_one_dir {onExit : ProcessOutcome → Prop} {pl : Lin
         have hcap_ne : dirCap ≠ 0 := by omega
         have hu32 : ptsToUninit ((rb0.sp - 1248#64) + 0x18#64) 32 =
             (ptsToUninit ((rb0.sp - 1248#64) + 0x18#64) 16 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x28#64) 16) := by
-          rw [Carbon.ptsToUninit_add (m := 16) (n := 16) (by decide), BitVec.add_assoc]; rfl
+          rw [AtomSep.ptsToUninit_add (m := 16) (n := 16) (by decide), BitVec.add_assoc]; rfl
         sym_steps 3; sym_branch hbr_plen0
         · rcases hpath with ⟨hplen0, hdir_nil⟩ | ⟨hd_pos, _, hplen_eq, _, _⟩
           · subst hplen0 hdir_nil; rw [hu32]; sym_steps 3
             refine reaches_forget_dirHdr40 dirPtr (BitVec.ofNat 64 dirCap)
               bufPtr (BitVec.ofNat 64 (kv :: chRest).length) pathPtr 0#64 (by sep_frame; exact Entails.rfl) ?_
-            refine reaches_ent1 (dirHeapOwn_cons_open m.Block hcap_ne bufPtr kv chRest)
+            refine reaches_ent1 (dirHeapOwn_cons_open E.alloc.Block hcap_ne bufPtr kv chRest)
               (by sep_frame; exact Entails.rfl) ?_
             refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rbE0 hrbE0 => ?_
             refine reaches_ent1 (A := ctx) Entails.rfl (by sep_frame; exact Entails.rfl) ?_
             refine reaches_bind_ctx
-              (main_commit_dir_empty_loop deps hsp0_al hsp0_bnd kv chRest bufPtr entries pa sa rbE0
-                hlen_le (by omega) hval hphys hslots (by rw [hrbE0]) (by rw [hrbE0]) (by rw [hrbE0])
+              (main_commit_dir_empty_loop_gen E hsp0_al hsp0_bnd kv chRest bufPtr entries pa sa rbE0
+                hlen_le (by omega) hval hkeys hphys hslots (by rw [hrbE0]) (by rw [hrbE0]) (by rw [hrbE0])
                 (by rw [hrbE0]) (by rw [hrbE0]) (by rw [hrbE0]; exact lsl48_len hlen_le)
                 (by rw [hrbE0]) (by rw [hrbE0]; exact hsimd))
               (by sep_frame; exact Entails.rfl) ?_
             sym_open_inv as ⟨rbA7, hsp7, h197, h207, h247, h297, hsimd7⟩
             refine reaches_rw2 (save_slots_repack (rb0.sp - 1248#64) (BitVec.ofNat 64 dirCap)
               bufPtr storesBase (BitVec.ofNat 64 (idx + 1))) (by sep_frame; exact Entails.rfl) ?_
-            refine reaches_close_dirHeap m.Block hcap_ne ⟨hle_cap, hc63, h48, hbuf_nz, hbuf_al, hbuf_bnd⟩
+            refine reaches_close_dirHeap E.alloc.Block hcap_ne ⟨hle_cap, hc63, h48, hbuf_nz, hbuf_al, hbuf_bnd⟩
               (by sep_frame; exact Entails.rfl) ?_
             refine Reaches.mono_pre
-              (P' := ctx ∗ regsOwn rbA7 ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗
+              (P' := ctx ∗ regsOwn rbA7 ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗
                 ptsTo ((rb0.sp - 1248#64) + 0x18#64) .full (leBytes64 (BitVec.ofNat 64 dirCap)) ∗
                 ptsTo ((rb0.sp - 1248#64) + 0x20#64) .full (leBytes64 bufPtr ++ leBytes64 storesBase) ∗
                 ptsTo ((rb0.sp - 1248#64) + 0x30#64) .full (leBytes64 (BitVec.ofNat 64 (idx + 1))) ∗
-                DirHeapOwn m.Block dirCap bufPtr (kv :: chRest) ∗
-                m.Heap (pa - (kv :: chRest).length * COMMIT_ENTRY_PHYS) (sa - (kv :: chRest).length * COMMIT_ENTRY_SLOTS) ∗
+                DirHeapOwn E.alloc.Block dirCap bufPtr (kv :: chRest) ∗
+                E.alloc.Heap (pa - (kv :: chRest).length * E.entryPhys) (sa - (kv :: chRest).length * E.entrySlots) ∗
                 (fdCredit 1 ∗ fsEntries .full (commitDirChanges [] entries (kv :: chRest)) ∗
                   ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗ ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
                   ptsToUninit dirPtr 40 ∗ rest))
               (by sep_perm) ?_
-            exact main_commit_after_loop_a70 deps hsp0_al hsp0_bnd hlen_pos hlen_le hsp7 h197 h207 h247 h297 hsimd7
+            exact main_commit_after_loop_a70_gen E hsp0_al hsp0_bnd hlen_pos hlen_le hsp7 h197 h207 h247 h297 hsimd7
               (fun rb' hsp' h19' h23' h24' h25' h26' h29' hsimd' =>
                 Reaches.mono_pre (by sep_perm) (hk rb' hsp' h19' h23' h24' h25' h26' h29' hsimd'))
           · subst hplen_eq; exact absurd ((ofNat64_eq_zero_iff (by omega)).mp hbr_plen0) (by omega)
@@ -293,18 +293,18 @@ private theorem main_commit_one_dir {onExit : ProcessOutcome → Prop} {pl : Lin
             · exfalso; rw [getLsbD_63_false_of_lt (by omega)] at hbr_tbnz; simp at hbr_tbnz
             · have hu16 : ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 =
                   (ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 8 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x48#64) 8) := by
-                rw [Carbon.ptsToUninit_add (m := 8) (n := 8) (by decide), BitVec.add_assoc]; rfl
+                rw [AtomSep.ptsToUninit_add (m := 8) (n := 8) (by decide), BitVec.add_assoc]; rfl
               rw [hu32, hu16]; sym_steps 5
               refine reaches_forget_dirHdr40 dirPtr (BitVec.ofNat 64 dirCap)
                 bufPtr (BitVec.ofNat 64 (kv :: chRest).length) pathPtr (BitVec.ofNat 64 dirBytes.length)
                 (by sep_frame; exact Entails.rfl) ?_
-              refine reaches_ent1 (dirHeapOwn_cons_open m.Block hcap_ne bufPtr kv chRest)
+              refine reaches_ent1 (dirHeapOwn_cons_open E.alloc.Block hcap_ne bufPtr kv chRest)
                 (by sep_frame; exact Entails.rfl) ?_
               refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rbN0 hrbN0 => ?_
               refine reaches_ent1 (A := ctx) Entails.rfl (by sep_frame; exact Entails.rfl) ?_
               refine reaches_bind_ctx
-                (main_commit_dir_nonempty_loop deps hsp0_al hsp0_bnd hd_pos hd_le hpath_bnd hctx_pbytes
-                  kv chRest bufPtr entries pa sa rbN0 hlen_le (by omega) hval hphys hslots
+                (main_commit_dir_nonempty_loop_gen E hsp0_al hsp0_bnd hd_pos hd_le hpath_bnd hctx_pbytes
+                  kv chRest bufPtr entries pa sa rbN0 hlen_le (by omega) hval hkeys hphys hslots
                   ⟨by rw [hrbN0], by rw [hrbN0], by rw [hrbN0], by rw [hrbN0], by rw [hrbN0],
                    by rw [hrbN0], by rw [hrbN0]; exact hsimd⟩
                   (by rw [hrbN0]; exact lsl48_len hlen_le) (by rw [hrbN0]))
@@ -315,20 +315,20 @@ private theorem main_commit_one_dir {onExit : ProcessOutcome → Prop} {pl : Lin
                 (by sep_frame; exact Entails.rfl) ?_
               refine reaches_rw2 (save_slots_repack (rb0.sp - 1248#64) (BitVec.ofNat 64 dirCap)
                 bufPtr storesBase (BitVec.ofNat 64 (idx + 1))) (by sep_frame; exact Entails.rfl) ?_
-              refine reaches_close_dirHeap m.Block hcap_ne ⟨hle_cap, hc63, h48, hbuf_nz, hbuf_al, hbuf_bnd⟩
+              refine reaches_close_dirHeap E.alloc.Block hcap_ne ⟨hle_cap, hc63, h48, hbuf_nz, hbuf_al, hbuf_bnd⟩
                 (by sep_frame; exact Entails.rfl) ?_
               refine Reaches.mono_pre
-                (P' := ctx ∗ regsOwn rbA7 ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗
+                (P' := ctx ∗ regsOwn rbA7 ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗
                   ptsTo ((rb0.sp - 1248#64) + 0x18#64) .full (leBytes64 (BitVec.ofNat 64 dirCap)) ∗
                   ptsTo ((rb0.sp - 1248#64) + 0x20#64) .full (leBytes64 bufPtr ++ leBytes64 storesBase) ∗
                   ptsTo ((rb0.sp - 1248#64) + 0x30#64) .full (leBytes64 (BitVec.ofNat 64 (idx + 1))) ∗
-                  DirHeapOwn m.Block dirCap bufPtr (kv :: chRest) ∗
-                  m.Heap (pa - (kv :: chRest).length * COMMIT_ENTRY_PHYS) (sa - (kv :: chRest).length * COMMIT_ENTRY_SLOTS) ∗
+                  DirHeapOwn E.alloc.Block dirCap bufPtr (kv :: chRest) ∗
+                  E.alloc.Heap (pa - (kv :: chRest).length * E.entryPhys) (sa - (kv :: chRest).length * E.entrySlots) ∗
                   (fdCredit 1 ∗ fsEntries .full (commitDirChanges dirBytes entries (kv :: chRest)) ∗
                     ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗ ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
                     ptsToUninit dirPtr 40 ∗ rest))
                 (by sep_perm) ?_
-              exact main_commit_after_loop_a70 deps hsp0_al hsp0_bnd hlen_pos hlen_le hsp7 h197 h207 h247 h297 hsimd7
+              exact main_commit_after_loop_a70_gen E hsp0_al hsp0_bnd hlen_pos hlen_le hsp7 h197 h207 h247 h297 hsimd7
                 (fun rb' hsp' h19' h23' h24' h25' h26' h29' hsimd' =>
                   Reaches.mono_pre (by sep_perm) (hk rb' hsp' h19' h23' h24' h25' h26' h29' hsimd'))
 
@@ -370,22 +370,196 @@ private theorem reaches_merge_uninit_8x40 {onExit : ProcessOutcome → Prop} {pc
   have heq : (ptsToUninit p 40 ∗ ptsToUninit (p + 40#64) 40 ∗ ptsToUninit (p + 80#64) 40 ∗
       ptsToUninit (p + 120#64) 40 ∗ ptsToUninit (p + 160#64) 40 ∗ ptsToUninit (p + 200#64) 40 ∗
       ptsToUninit (p + 240#64) 40 ∗ ptsToUninit (p + 280#64) 40) = ptsToUninit p 320 := by
-    rw [Carbon.ptsToUninit_add (addr := p) (m := 40) (n := 280) (by omega),
-        Carbon.ptsToUninit_add (addr := p + 40#64) (m := 40) (n := 240) (by bv_omega),
+    rw [AtomSep.ptsToUninit_add (addr := p) (m := 40) (n := 280) (by omega),
+        AtomSep.ptsToUninit_add (addr := p + 40#64) (m := 40) (n := 240) (by bv_omega),
         show (p + 40#64) + 40#64 = p + 80#64 by rw [BitVec.add_assoc]; rfl,
-        Carbon.ptsToUninit_add (addr := p + 80#64) (m := 40) (n := 200) (by bv_omega),
+        AtomSep.ptsToUninit_add (addr := p + 80#64) (m := 40) (n := 200) (by bv_omega),
         show (p + 80#64) + 40#64 = p + 120#64 by rw [BitVec.add_assoc]; rfl,
-        Carbon.ptsToUninit_add (addr := p + 120#64) (m := 40) (n := 160) (by bv_omega),
+        AtomSep.ptsToUninit_add (addr := p + 120#64) (m := 40) (n := 160) (by bv_omega),
         show (p + 120#64) + 40#64 = p + 160#64 by rw [BitVec.add_assoc]; rfl,
-        Carbon.ptsToUninit_add (addr := p + 160#64) (m := 40) (n := 120) (by bv_omega),
+        AtomSep.ptsToUninit_add (addr := p + 160#64) (m := 40) (n := 120) (by bv_omega),
         show (p + 160#64) + 40#64 = p + 200#64 by rw [BitVec.add_assoc]; rfl,
-        Carbon.ptsToUninit_add (addr := p + 200#64) (m := 40) (n := 80) (by bv_omega),
+        AtomSep.ptsToUninit_add (addr := p + 200#64) (m := 40) (n := 80) (by bv_omega),
         show (p + 200#64) + 40#64 = p + 240#64 by rw [BitVec.add_assoc]; rfl,
-        Carbon.ptsToUninit_add (addr := p + 240#64) (m := 40) (n := 40) (by bv_omega),
+        AtomSep.ptsToUninit_add (addr := p + 240#64) (m := 40) (n := 40) (by bv_omega),
         show (p + 240#64) + 40#64 = p + 280#64 by rw [BitVec.add_assoc]; rfl]
   rw [heq] at hperm; exact Reaches.mono_pre hperm hcont
 
 set_option maxHeartbeats 400000 in
+/-- Allocator-parametric `Stores::commit` (`+0x8ac .. +0xf74`) across all 8 `Dir`s (`0..7`) over
+any `CommitEnv` (`MallocngIface` or pooled `.gib2` `DeserHeap0`), charging exact per-entry cost
+`totalStoresEntries st' * E.entryPhys` / `totalStoresEntries st' * E.entrySlots`. -/
+theorem main_stores_commit_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (E : CommitEnv onExit pl ctx)
+    {rb0 rb : MachineRegs} {cstrBufPtr : BitVec 64} {pairsLen pa sa maxEntries : Nat}
+    {entries : FsPath → Option FsEntry} {st' : StoresState} {rest : SepProp} {post : BitVec 64 → SepProp}
+    (hsp0_al : rb0.sp.toNat % 16 = 0) (hsp0_bnd : 1248 ≤ rb0.sp.toNat)
+    (hval : CommitStoresValidBounded maxEntries entries st')
+    (hdir_le : st'.identityOwn.length ≤ 256 ∧ st'.identityPeers.length ≤ 256 ∧
+      st'.signed.length ≤ 256 ∧ st'.kyberOneTime.length ≤ 256 ∧
+      st'.kyberLastResort.length ≤ 256 ∧ st'.oneTime.length ≤ 256 ∧
+      st'.sessions.length ≤ 256 ∧ st'.pubDir.length ≤ 256)
+    (hkeys : CommitStoresKeyOk E.KeyOk st')
+    (hphys : totalStoresEntries st' * E.entryPhys ≤ pa) (hslots : totalStoresEntries st' * E.entrySlots ≤ sa)
+    (hsp : rb.sp = rb0.sp - 1248#64) (h19 : rb.x19 = cstrBufPtr)
+    (h24 : rb.x24 = BitVec.ofNat 64 pairsLen) (h25 : rb.x25 = (rb0.sp - 1248#64) + 0x1c8#64)
+    (h29 : rb.x29 = rb0.sp - 96#64) (hsimd : MainSimdPreserved rb0 rb)
+    (hk : ∀ rb' : MachineRegs, rb'.sp = rb0.sp - 1248#64 → rb'.x19 = cstrBufPtr →
+      rb'.x22 = 0#64 → rb'.x24 = BitVec.ofNat 64 pairsLen → rb'.x29 = rb0.sp - 96#64 →
+      MainSimdPreserved rb0 rb' →
+      Reaches onExit (pl.atomAddr mainAtom.id + 0xf74#64)
+        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+          fsEntries .full (commitStoresEntries entries st') ∗
+          ptsToUninit ((rb0.sp - 1248#64) + 0x18#64) 32 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗
+          ptsToUninit ((rb0.sp - 1248#64) + 0x58#64) 8 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x1c8#64) 320 ∗
+          ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
+          E.alloc.Heap (pa - totalStoresEntries st' * E.entryPhys) (sa - totalStoresEntries st' * E.entrySlots) ∗ rest) post) :
+    Reaches onExit (pl.atomAddr mainAtom.id + 0x8ac#64)
+      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+        fsEntries .full entries ∗
+        ptsToUninit ((rb0.sp - 1248#64) + 0x18#64) 32 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗
+        ptsToUninit ((rb0.sp - 1248#64) + 0x58#64) 8 ∗
+        StoresOwn pl E.alloc.Block ((rb0.sp - 1248#64) + 0x1c8#64) .full st' ∗
+        ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗ E.alloc.Heap pa sa ∗ rest) post := by
+  have hrm := cliAllLoadedCtx_to_mainCore E.hctx
+  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := E.hmain
+  have hmd1 : ctx ⊢ CliMainDataCtxPart1 pl :=
+    Entails.trans hrm (by unfold CliMainCoreLoadedCtx CliMainDataCtx; sep_cancel)
+  have hr1 := rodata_extract Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_51Atom identitiesDirBytes
+    (Entails.trans hmd1 (by unfold CliMainDataCtxPart1; sep_cancel))
+  have hr2 := rodata_extract Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_46Atom signedPreKeysDirBytes
+    (Entails.trans hmd1 (by unfold CliMainDataCtxPart1; sep_cancel))
+  have hr3 := rodata_extract Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_48Atom oneTimeKyberDirBytes
+    (Entails.trans hmd1 (by unfold CliMainDataCtxPart1; sep_cancel))
+  have hr4 := rodata_extract Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_49Atom lastResortKyberDirBytes
+    (Entails.trans hmd1 (by unfold CliMainDataCtxPart1; sep_cancel))
+  have hr5 := rodata_extract Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_47Atom oneTimePreKeysDirBytes
+    (Entails.trans hmd1 (by unfold CliMainDataCtxPart1; sep_cancel))
+  have hr6 := rodata_extract Generated.Cli.cst8Atom sessionsDirBytes
+    (Entails.trans hmd1 (by unfold CliMainDataCtxPart1; sep_cancel))
+  have hr7 := rodata_extract Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_53Atom pubDirBytes
+    (Entails.trans hmd1 (by unfold CliMainDataCtxPart1; sep_cancel))
+  rcases hval with ⟨_, hv0, hv1, hv2, hv3, hv4, hv5, hv6, hv7⟩
+  rcases hdir_le with ⟨hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7⟩
+  rcases hkeys with ⟨hk0, hk1, hk2, hk3, hk4, hk5, hk6, hk7⟩
+  dsimp only [totalStoresEntries] at hphys hslots ⊢
+  simp only [Nat.add_mul] at hphys hslots ⊢
+  unfold StoresOwn; sym_open_inv as ⟨hstores_bnd⟩
+  let rb_in : MachineRegs :=
+    { rb with sp := rb0.sp - 1248#64, x19 := cstrBufPtr, x24 := BitVec.ofNat 64 pairsLen,
+              x25 := (rb0.sp - 1248#64) + 0x1c8#64, x29 := rb0.sp - 96#64 }
+  have hrb_eq : rb = rb_in := by cases rb; dsimp only [rb_in] at hsp h19 h24 h25 h29 ⊢; subst hsp h19 h24 h25 h29; rfl
+  rw [show regsOwn rb = regsOwn rb_in from congrArg regsOwn hrb_eq]; clear hrb_eq
+  sym_steps 4
+  refine reaches_forget_ptsTo ((rb0.sp - 1248#64) + 0x58#64) 8 (by sep_frame; exact Entails.rfl) rfl ?_
+  refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun r0 hr0 => reaches_ctx_front ?_
+  refine reaches_perm
+    (main_commit_one_dir_gen E r0 (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
+      ((rb0.sp - 1248#64) + 0x1c8#64) 1#64 0 0 pa sa hsp0_al hsp0_bnd (by decide) (by simp) hl0 (.inl ⟨rfl, rfl⟩) hv0 hk0
+      (by omega) (by omega)
+      (by rw [hr0]) (by rw [hr0]) (by rw [hr0]) (by rw [hr0]) (by rw [hr0]) (by rw [hr0]; rfl) (by rw [hr0])
+      (by rw [hr0]; exact hsimd) fun r1 hs1 h19_1 h23_1 h24_1 h25_1 h26_1 h29_1 hsm1 => ?_)
+    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
+  refine step_ad8_lt7 hcode (by decide) h23_1 hsm1 fun r1' hs1' h19_1' h23_1' h24_1' h25_1' h26_1' h29_1' hsm1' => ?_
+  refine reaches_perm
+    (main_commit_one_dir_gen E r1' (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
+      (((rb0.sp - 1248#64) + 0x1c8#64) + 40#64) (pl.atomAddr Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 1 10
+      (pa - st'.identityOwn.length * E.entryPhys) (sa - st'.identityOwn.length * E.entrySlots)
+      hsp0_al hsp0_bnd (by decide) rfl hl1 (.inr ⟨by decide, by decide, by decide, hr1.1, hr1.2⟩) hv1 hk1
+      (by omega) (by omega)
+      (hs1'.trans hs1) (h19_1'.trans h19_1) h23_1' (h24_1'.trans h24_1) (h25_1'.trans h25_1) (h26_1'.trans h26_1) (h29_1'.trans h29_1) hsm1'
+      fun r2 hs2 h19_2 h23_2 h24_2 h25_2 h26_2 h29_2 hsm2 => ?_)
+    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
+  refine step_ad8_lt7 hcode (by decide) h23_2 hsm2 fun r2' hs2' h19_2' h23_2' h24_2' h25_2' h26_2' h29_2' hsm2' => ?_
+  refine reaches_perm
+    (main_commit_one_dir_gen E r2' (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
+      (((rb0.sp - 1248#64) + 0x1c8#64) + 80#64) (pl.atomAddr Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 2 15
+      (pa - st'.identityOwn.length * E.entryPhys - st'.identityPeers.length * E.entryPhys)
+      (sa - st'.identityOwn.length * E.entrySlots - st'.identityPeers.length * E.entrySlots)
+      hsp0_al hsp0_bnd (by decide) rfl hl2 (.inr ⟨by decide, by decide, by decide, hr2.1, hr2.2⟩) hv2 hk2
+      (by omega) (by omega)
+      (hs2'.trans hs2) (h19_2'.trans h19_2) h23_2' (h24_2'.trans h24_2) (h25_2'.trans h25_2) (h26_2'.trans h26_2) (h29_2'.trans h29_2) hsm2'
+      fun r3 hs3 h19_3 h23_3 h24_3 h25_3 h26_3 h29_3 hsm3 => ?_)
+    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
+  refine step_ad8_lt7 hcode (by decide) h23_3 hsm3 fun r3' hs3' h19_3' h23_3' h24_3' h25_3' h26_3' h29_3' hsm3' => ?_
+  refine reaches_perm
+    (main_commit_one_dir_gen E r3' (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
+      (((rb0.sp - 1248#64) + 0x1c8#64) + 120#64) (pl.atomAddr Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 3 23
+      (pa - st'.identityOwn.length * E.entryPhys - st'.identityPeers.length * E.entryPhys - st'.signed.length * E.entryPhys)
+      (sa - st'.identityOwn.length * E.entrySlots - st'.identityPeers.length * E.entrySlots - st'.signed.length * E.entrySlots)
+      hsp0_al hsp0_bnd (by decide) rfl hl3 (.inr ⟨by decide, by decide, by decide, hr3.1, hr3.2⟩) hv3 hk3
+      (by omega) (by omega)
+      (hs3'.trans hs3) (h19_3'.trans h19_3) h23_3' (h24_3'.trans h24_3) (h25_3'.trans h25_3) (h26_3'.trans h26_3) (h29_3'.trans h29_3) hsm3'
+      fun r4 hs4 h19_4 h23_4 h24_4 h25_4 h26_4 h29_4 hsm4 => ?_)
+    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
+  refine step_ad8_lt7 hcode (by decide) h23_4 hsm4 fun r4' hs4' h19_4' h23_4' h24_4' h25_4' h26_4' h29_4' hsm4' => ?_
+  refine reaches_perm
+    (main_commit_one_dir_gen E r4' (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
+      (((rb0.sp - 1248#64) + 0x1c8#64) + 160#64) (pl.atomAddr Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 4 26
+      (pa - st'.identityOwn.length * E.entryPhys - st'.identityPeers.length * E.entryPhys - st'.signed.length * E.entryPhys - st'.kyberOneTime.length * E.entryPhys)
+      (sa - st'.identityOwn.length * E.entrySlots - st'.identityPeers.length * E.entrySlots - st'.signed.length * E.entrySlots - st'.kyberOneTime.length * E.entrySlots)
+      hsp0_al hsp0_bnd (by decide) rfl hl4 (.inr ⟨by decide, by decide, by decide, hr4.1, hr4.2⟩) hv4 hk4
+      (by omega) (by omega)
+      (hs4'.trans hs4) (h19_4'.trans h19_4) h23_4' (h24_4'.trans h24_4) (h25_4'.trans h25_4) (h26_4'.trans h26_4) (h29_4'.trans h29_4) hsm4'
+      fun r5 hs5 h19_5 h23_5 h24_5 h25_5 h26_5 h29_5 hsm5 => ?_)
+    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
+  refine step_ad8_lt7 hcode (by decide) h23_5 hsm5 fun r5' hs5' h19_5' h23_5' h24_5' h25_5' h26_5' h29_5' hsm5' => ?_
+  refine reaches_perm
+    (main_commit_one_dir_gen E r5' (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
+      (((rb0.sp - 1248#64) + 0x1c8#64) + 200#64) (pl.atomAddr Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 5 17
+      (pa - st'.identityOwn.length * E.entryPhys - st'.identityPeers.length * E.entryPhys - st'.signed.length * E.entryPhys - st'.kyberOneTime.length * E.entryPhys - st'.kyberLastResort.length * E.entryPhys)
+      (sa - st'.identityOwn.length * E.entrySlots - st'.identityPeers.length * E.entrySlots - st'.signed.length * E.entrySlots - st'.kyberOneTime.length * E.entrySlots - st'.kyberLastResort.length * E.entrySlots)
+      hsp0_al hsp0_bnd (by decide) rfl hl5 (.inr ⟨by decide, by decide, by decide, hr5.1, hr5.2⟩) hv5 hk5
+      (by omega) (by omega)
+      (hs5'.trans hs5) (h19_5'.trans h19_5) h23_5' (h24_5'.trans h24_5) (h25_5'.trans h25_5) (h26_5'.trans h26_5) (h29_5'.trans h29_5) hsm5'
+      fun r6 hs6 h19_6 h23_6 h24_6 h25_6 h26_6 h29_6 hsm6 => ?_)
+    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
+  refine step_ad8_lt7 hcode (by decide) h23_6 hsm6 fun r6' hs6' h19_6' h23_6' h24_6' h25_6' h26_6' h29_6' hsm6' => ?_
+  refine reaches_perm
+    (main_commit_one_dir_gen E r6' (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
+      (((rb0.sp - 1248#64) + 0x1c8#64) + 240#64) (pl.atomAddr Generated.Cli.cst8Atom.id) 6 8
+      (pa - st'.identityOwn.length * E.entryPhys - st'.identityPeers.length * E.entryPhys - st'.signed.length * E.entryPhys - st'.kyberOneTime.length * E.entryPhys - st'.kyberLastResort.length * E.entryPhys - st'.oneTime.length * E.entryPhys)
+      (sa - st'.identityOwn.length * E.entrySlots - st'.identityPeers.length * E.entrySlots - st'.signed.length * E.entrySlots - st'.kyberOneTime.length * E.entrySlots - st'.kyberLastResort.length * E.entrySlots - st'.oneTime.length * E.entrySlots)
+      hsp0_al hsp0_bnd (by decide) rfl hl6 (.inr ⟨by decide, by decide, by decide, hr6.1, hr6.2⟩) hv6 hk6
+      (by omega) (by omega)
+      (hs6'.trans hs6) (h19_6'.trans h19_6) h23_6' (h24_6'.trans h24_6) (h25_6'.trans h25_6) (h26_6'.trans h26_6) (h29_6'.trans h29_6) hsm6'
+      fun r7 hs7 h19_7 h23_7 h24_7 h25_7 h26_7 h29_7 hsm7 => ?_)
+    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
+  refine step_ad8_lt7 hcode (by decide) h23_7 hsm7 fun r7' hs7' h19_7' h23_7' h24_7' h25_7' h26_7' h29_7' hsm7' => ?_
+  refine reaches_perm
+    (main_commit_one_dir_gen E r7' (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
+      (((rb0.sp - 1248#64) + 0x1c8#64) + 280#64) (pl.atomAddr Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_53Atom.id) 7 6
+      (pa - st'.identityOwn.length * E.entryPhys - st'.identityPeers.length * E.entryPhys - st'.signed.length * E.entryPhys - st'.kyberOneTime.length * E.entryPhys - st'.kyberLastResort.length * E.entryPhys - st'.oneTime.length * E.entryPhys - st'.sessions.length * E.entryPhys)
+      (sa - st'.identityOwn.length * E.entrySlots - st'.identityPeers.length * E.entrySlots - st'.signed.length * E.entrySlots - st'.kyberOneTime.length * E.entrySlots - st'.kyberLastResort.length * E.entrySlots - st'.oneTime.length * E.entrySlots - st'.sessions.length * E.entrySlots)
+      hsp0_al hsp0_bnd (by decide) rfl hl7 (.inr ⟨by decide, by decide, by decide, hr7.1, hr7.2⟩) hv7 hk7
+      (by omega) (by omega)
+      (hs7'.trans hs7) (h19_7'.trans h19_7) h23_7' (h24_7'.trans h24_7) (h25_7'.trans h25_7) (h26_7'.trans h26_7) (h29_7'.trans h29_7) hsm7'
+      fun r8 hs8 h19_8 h23_8 h24_8 _ _ h29_8 hsm8 => ?_)
+    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
+  have hr8_eq : r8 = { r8 with sp := rb0.sp - 1248#64, x19 := cstrBufPtr, x23 := 8#64,
+                               x24 := BitVec.ofNat 64 pairsLen, x29 := rb0.sp - 96#64 } := by
+    cases r8; dsimp only at hs8 h19_8 h23_8 h24_8 h29_8 ⊢; subst hs8 h19_8 h23_8 h24_8 h29_8; rfl
+  rw [show regsOwn r8 = regsOwn _ from congrArg regsOwn hr8_eq]; clear hr8_eq
+  sym_steps 1; sym_branch hbr_done; sym_steps 3; sym_branch hbr_c60
+  refine reaches_inspect_regs fun rbFin hrbFin => ?_
+  have hpa_fin : pa - totalStoresEntries st' * E.entryPhys ≤
+      pa - st'.identityOwn.length * E.entryPhys - st'.identityPeers.length * E.entryPhys -
+        st'.signed.length * E.entryPhys - st'.kyberOneTime.length * E.entryPhys -
+        st'.kyberLastResort.length * E.entryPhys - st'.oneTime.length * E.entryPhys -
+        st'.sessions.length * E.entryPhys - st'.pubDir.length * E.entryPhys := by
+    dsimp only [totalStoresEntries]; simp only [Nat.add_mul]; omega
+  have hsa_fin : sa - totalStoresEntries st' * E.entrySlots ≤
+      sa - st'.identityOwn.length * E.entrySlots - st'.identityPeers.length * E.entrySlots -
+        st'.signed.length * E.entrySlots - st'.kyberOneTime.length * E.entrySlots -
+        st'.kyberLastResort.length * E.entrySlots - st'.oneTime.length * E.entrySlots -
+        st'.sessions.length * E.entrySlots - st'.pubDir.length * E.entrySlots := by
+    dsimp only [totalStoresEntries]; simp only [Nat.add_mul]; omega
+  refine reaches_merge_uninit_8x40 ((rb0.sp - 1248#64) + 0x1c8#64) hstores_bnd
+    (by sep_frame; exact Entails.rfl) ?_
+  refine reaches_ent1 (E.alloc.Heap_mono hpa_fin hsa_fin) (by sep_frame; exact Entails.rfl) ?_
+  exact reaches_perm (hk rbFin (by rw [hrbFin]) (by rw [hrbFin]) (by rw [hrbFin]; rfl) (by rw [hrbFin]) (by rw [hrbFin])
+    (by rw [hrbFin]; exact hsm8)) (by sep_perm)
+
 /-- Executes `Stores::commit` (`+0x8ac .. +0xf74`) across all 8 `Dir`s (`0..7`), updating
 `fsEntries` to `commitStoresEntries entries st'` and reclaiming the 320-byte `Stores` stack slot. -/
 theorem main_stores_commit {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -416,150 +590,33 @@ theorem main_stores_commit {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         ptsToUninit ((rb0.sp - 1248#64) + 0x58#64) 8 ∗
         StoresOwn pl m.Block ((rb0.sp - 1248#64) + 0x1c8#64) .full st' ∗
         ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗ m.Heap pa sa ∗ rest) post := by
-  have hrm := cliAllLoadedCtx_to_hrm deps.loadedCtx
-  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := Entails.trans hrm (by unfold CliHrmLoadedCtx CliLoadedCtx; sep_cancel)
-  have hmd1 : ctx ⊢ CliMainDataCtxPart1 pl :=
-    Entails.trans hrm (by unfold CliHrmLoadedCtx CliMainDataCtx; sep_cancel)
-  have hr1 := rodata_extract Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_51Atom identitiesDirBytes
-    (Entails.trans hmd1 (by unfold CliMainDataCtxPart1; sep_cancel))
-  have hr2 := rodata_extract Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_46Atom signedPreKeysDirBytes
-    (Entails.trans hmd1 (by unfold CliMainDataCtxPart1; sep_cancel))
-  have hr3 := rodata_extract Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_48Atom oneTimeKyberDirBytes
-    (Entails.trans hmd1 (by unfold CliMainDataCtxPart1; sep_cancel))
-  have hr4 := rodata_extract Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_49Atom lastResortKyberDirBytes
-    (Entails.trans hmd1 (by unfold CliMainDataCtxPart1; sep_cancel))
-  have hr5 := rodata_extract Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_47Atom oneTimePreKeysDirBytes
-    (Entails.trans hmd1 (by unfold CliMainDataCtxPart1; sep_cancel))
-  have hr6 := rodata_extract Generated.Cli.cst8Atom sessionsDirBytes
-    (Entails.trans hmd1 (by unfold CliMainDataCtxPart1; sep_cancel))
-  have hr7 := rodata_extract Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_53Atom pubDirBytes
-    (Entails.trans hmd1 (by unfold CliMainDataCtxPart1; sep_cancel))
-  rcases hval with ⟨htot, hv0, hv1, hv2, hv3, hv4, hv5, hv6, hv7⟩
-  dsimp only [totalStoresEntries] at htot
-  rw [commit_phys_def] at hphys; rw [commit_slots_def] at hslots
-  unfold StoresOwn; sym_open_inv as ⟨hstores_bnd⟩
-  let rb_in : MachineRegs :=
-    { rb with sp := rb0.sp - 1248#64, x19 := cstrBufPtr, x24 := BitVec.ofNat 64 pairsLen,
-              x25 := (rb0.sp - 1248#64) + 0x1c8#64, x29 := rb0.sp - 96#64 }
-  have hrb_eq : rb = rb_in := by cases rb; dsimp only [rb_in] at hsp h19 h24 h25 h29 ⊢; subst hsp h19 h24 h25 h29; rfl
-  rw [show regsOwn rb = regsOwn rb_in from congrArg regsOwn hrb_eq]; clear hrb_eq
-  sym_steps 4
-  refine reaches_forget_ptsTo ((rb0.sp - 1248#64) + 0x58#64) 8 (by sep_frame; exact Entails.rfl) rfl ?_
-  refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun r0 hr0 => reaches_ctx_front ?_
-  refine reaches_perm
-    (main_commit_one_dir deps r0 (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
-      ((rb0.sp - 1248#64) + 0x1c8#64) 1#64 0 0 pa sa hsp0_al hsp0_bnd (by decide) (by simp) (by omega) (.inl ⟨rfl, rfl⟩) hv0
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_PHYS (show st'.identityOwn.length ≤ 6 by omega); omega)
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_SLOTS (show st'.identityOwn.length ≤ 6 by omega); omega)
-      (by rw [hr0]) (by rw [hr0]) (by rw [hr0]) (by rw [hr0]) (by rw [hr0]) (by rw [hr0]; rfl) (by rw [hr0])
-      (by rw [hr0]; exact hsimd) fun r1 hs1 h19_1 h23_1 h24_1 h25_1 h26_1 h29_1 hsm1 => ?_)
-    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
-  refine step_ad8_lt7 hcode (by decide) h23_1 hsm1 fun r1' hs1' h19_1' h23_1' h24_1' h25_1' h26_1' h29_1' hsm1' => ?_
-  refine reaches_perm
-    (main_commit_one_dir deps r1' (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
-      (((rb0.sp - 1248#64) + 0x1c8#64) + 40#64) (pl.atomAddr Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 1 10
-      (pa - st'.identityOwn.length * COMMIT_ENTRY_PHYS) (sa - st'.identityOwn.length * COMMIT_ENTRY_SLOTS)
-      hsp0_al hsp0_bnd (by decide) rfl (by omega) (.inr ⟨by decide, by decide, by decide, hr1.1, hr1.2⟩) hv1
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_PHYS (show st'.identityOwn.length + st'.identityPeers.length ≤ 6 by omega); rw [Nat.add_mul] at this; omega)
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_SLOTS (show st'.identityOwn.length + st'.identityPeers.length ≤ 6 by omega); rw [Nat.add_mul] at this; omega)
-      (hs1'.trans hs1) (h19_1'.trans h19_1) h23_1' (h24_1'.trans h24_1) (h25_1'.trans h25_1) (h26_1'.trans h26_1) (h29_1'.trans h29_1) hsm1'
-      fun r2 hs2 h19_2 h23_2 h24_2 h25_2 h26_2 h29_2 hsm2 => ?_)
-    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
-  refine step_ad8_lt7 hcode (by decide) h23_2 hsm2 fun r2' hs2' h19_2' h23_2' h24_2' h25_2' h26_2' h29_2' hsm2' => ?_
-  refine reaches_perm
-    (main_commit_one_dir deps r2' (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
-      (((rb0.sp - 1248#64) + 0x1c8#64) + 80#64) (pl.atomAddr Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 2 15
-      (pa - st'.identityOwn.length * COMMIT_ENTRY_PHYS - st'.identityPeers.length * COMMIT_ENTRY_PHYS)
-      (sa - st'.identityOwn.length * COMMIT_ENTRY_SLOTS - st'.identityPeers.length * COMMIT_ENTRY_SLOTS)
-      hsp0_al hsp0_bnd (by decide) rfl (by omega) (.inr ⟨by decide, by decide, by decide, hr2.1, hr2.2⟩) hv2
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_PHYS (show st'.identityOwn.length + st'.identityPeers.length + st'.signed.length ≤ 6 by omega); simp only [Nat.add_mul] at this; omega)
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_SLOTS (show st'.identityOwn.length + st'.identityPeers.length + st'.signed.length ≤ 6 by omega); simp only [Nat.add_mul] at this; omega)
-      (hs2'.trans hs2) (h19_2'.trans h19_2) h23_2' (h24_2'.trans h24_2) (h25_2'.trans h25_2) (h26_2'.trans h26_2) (h29_2'.trans h29_2) hsm2'
-      fun r3 hs3 h19_3 h23_3 h24_3 h25_3 h26_3 h29_3 hsm3 => ?_)
-    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
-  refine step_ad8_lt7 hcode (by decide) h23_3 hsm3 fun r3' hs3' h19_3' h23_3' h24_3' h25_3' h26_3' h29_3' hsm3' => ?_
-  refine reaches_perm
-    (main_commit_one_dir deps r3' (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
-      (((rb0.sp - 1248#64) + 0x1c8#64) + 120#64) (pl.atomAddr Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 3 23
-      (pa - st'.identityOwn.length * COMMIT_ENTRY_PHYS - st'.identityPeers.length * COMMIT_ENTRY_PHYS - st'.signed.length * COMMIT_ENTRY_PHYS)
-      (sa - st'.identityOwn.length * COMMIT_ENTRY_SLOTS - st'.identityPeers.length * COMMIT_ENTRY_SLOTS - st'.signed.length * COMMIT_ENTRY_SLOTS)
-      hsp0_al hsp0_bnd (by decide) rfl (by omega) (.inr ⟨by decide, by decide, by decide, hr3.1, hr3.2⟩) hv3
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_PHYS (show st'.identityOwn.length + st'.identityPeers.length + st'.signed.length + st'.kyberOneTime.length ≤ 6 by omega); simp only [Nat.add_mul] at this; omega)
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_SLOTS (show st'.identityOwn.length + st'.identityPeers.length + st'.signed.length + st'.kyberOneTime.length ≤ 6 by omega); simp only [Nat.add_mul] at this; omega)
-      (hs3'.trans hs3) (h19_3'.trans h19_3) h23_3' (h24_3'.trans h24_3) (h25_3'.trans h25_3) (h26_3'.trans h26_3) (h29_3'.trans h29_3) hsm3'
-      fun r4 hs4 h19_4 h23_4 h24_4 h25_4 h26_4 h29_4 hsm4 => ?_)
-    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
-  refine step_ad8_lt7 hcode (by decide) h23_4 hsm4 fun r4' hs4' h19_4' h23_4' h24_4' h25_4' h26_4' h29_4' hsm4' => ?_
-  refine reaches_perm
-    (main_commit_one_dir deps r4' (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
-      (((rb0.sp - 1248#64) + 0x1c8#64) + 160#64) (pl.atomAddr Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 4 26
-      (pa - st'.identityOwn.length * COMMIT_ENTRY_PHYS - st'.identityPeers.length * COMMIT_ENTRY_PHYS - st'.signed.length * COMMIT_ENTRY_PHYS - st'.kyberOneTime.length * COMMIT_ENTRY_PHYS)
-      (sa - st'.identityOwn.length * COMMIT_ENTRY_SLOTS - st'.identityPeers.length * COMMIT_ENTRY_SLOTS - st'.signed.length * COMMIT_ENTRY_SLOTS - st'.kyberOneTime.length * COMMIT_ENTRY_SLOTS)
-      hsp0_al hsp0_bnd (by decide) rfl (by omega) (.inr ⟨by decide, by decide, by decide, hr4.1, hr4.2⟩) hv4
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_PHYS (show st'.identityOwn.length + st'.identityPeers.length + st'.signed.length + st'.kyberOneTime.length + st'.kyberLastResort.length ≤ 6 by omega); simp only [Nat.add_mul] at this; omega)
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_SLOTS (show st'.identityOwn.length + st'.identityPeers.length + st'.signed.length + st'.kyberOneTime.length + st'.kyberLastResort.length ≤ 6 by omega); simp only [Nat.add_mul] at this; omega)
-      (hs4'.trans hs4) (h19_4'.trans h19_4) h23_4' (h24_4'.trans h24_4) (h25_4'.trans h25_4) (h26_4'.trans h26_4) (h29_4'.trans h29_4) hsm4'
-      fun r5 hs5 h19_5 h23_5 h24_5 h25_5 h26_5 h29_5 hsm5 => ?_)
-    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
-  refine step_ad8_lt7 hcode (by decide) h23_5 hsm5 fun r5' hs5' h19_5' h23_5' h24_5' h25_5' h26_5' h29_5' hsm5' => ?_
-  refine reaches_perm
-    (main_commit_one_dir deps r5' (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
-      (((rb0.sp - 1248#64) + 0x1c8#64) + 200#64) (pl.atomAddr Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 5 17
-      (pa - st'.identityOwn.length * COMMIT_ENTRY_PHYS - st'.identityPeers.length * COMMIT_ENTRY_PHYS - st'.signed.length * COMMIT_ENTRY_PHYS - st'.kyberOneTime.length * COMMIT_ENTRY_PHYS - st'.kyberLastResort.length * COMMIT_ENTRY_PHYS)
-      (sa - st'.identityOwn.length * COMMIT_ENTRY_SLOTS - st'.identityPeers.length * COMMIT_ENTRY_SLOTS - st'.signed.length * COMMIT_ENTRY_SLOTS - st'.kyberOneTime.length * COMMIT_ENTRY_SLOTS - st'.kyberLastResort.length * COMMIT_ENTRY_SLOTS)
-      hsp0_al hsp0_bnd (by decide) rfl (by omega) (.inr ⟨by decide, by decide, by decide, hr5.1, hr5.2⟩) hv5
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_PHYS (show st'.identityOwn.length + st'.identityPeers.length + st'.signed.length + st'.kyberOneTime.length + st'.kyberLastResort.length + st'.oneTime.length ≤ 6 by omega); simp only [Nat.add_mul] at this; omega)
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_SLOTS (show st'.identityOwn.length + st'.identityPeers.length + st'.signed.length + st'.kyberOneTime.length + st'.kyberLastResort.length + st'.oneTime.length ≤ 6 by omega); simp only [Nat.add_mul] at this; omega)
-      (hs5'.trans hs5) (h19_5'.trans h19_5) h23_5' (h24_5'.trans h24_5) (h25_5'.trans h25_5) (h26_5'.trans h26_5) (h29_5'.trans h29_5) hsm5'
-      fun r6 hs6 h19_6 h23_6 h24_6 h25_6 h26_6 h29_6 hsm6 => ?_)
-    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
-  refine step_ad8_lt7 hcode (by decide) h23_6 hsm6 fun r6' hs6' h19_6' h23_6' h24_6' h25_6' h26_6' h29_6' hsm6' => ?_
-  refine reaches_perm
-    (main_commit_one_dir deps r6' (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
-      (((rb0.sp - 1248#64) + 0x1c8#64) + 240#64) (pl.atomAddr Generated.Cli.cst8Atom.id) 6 8
-      (pa - st'.identityOwn.length * COMMIT_ENTRY_PHYS - st'.identityPeers.length * COMMIT_ENTRY_PHYS - st'.signed.length * COMMIT_ENTRY_PHYS - st'.kyberOneTime.length * COMMIT_ENTRY_PHYS - st'.kyberLastResort.length * COMMIT_ENTRY_PHYS - st'.oneTime.length * COMMIT_ENTRY_PHYS)
-      (sa - st'.identityOwn.length * COMMIT_ENTRY_SLOTS - st'.identityPeers.length * COMMIT_ENTRY_SLOTS - st'.signed.length * COMMIT_ENTRY_SLOTS - st'.kyberOneTime.length * COMMIT_ENTRY_SLOTS - st'.kyberLastResort.length * COMMIT_ENTRY_SLOTS - st'.oneTime.length * COMMIT_ENTRY_SLOTS)
-      hsp0_al hsp0_bnd (by decide) rfl (by omega) (.inr ⟨by decide, by decide, by decide, hr6.1, hr6.2⟩) hv6
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_PHYS (show st'.identityOwn.length + st'.identityPeers.length + st'.signed.length + st'.kyberOneTime.length + st'.kyberLastResort.length + st'.oneTime.length + st'.sessions.length ≤ 6 by omega); simp only [Nat.add_mul] at this; omega)
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_SLOTS (show st'.identityOwn.length + st'.identityPeers.length + st'.signed.length + st'.kyberOneTime.length + st'.kyberLastResort.length + st'.oneTime.length + st'.sessions.length ≤ 6 by omega); simp only [Nat.add_mul] at this; omega)
-      (hs6'.trans hs6) (h19_6'.trans h19_6) h23_6' (h24_6'.trans h24_6) (h25_6'.trans h25_6) (h26_6'.trans h26_6) (h29_6'.trans h29_6) hsm6'
-      fun r7 hs7 h19_7 h23_7 h24_7 h25_7 h26_7 h29_7 hsm7 => ?_)
-    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
-  refine step_ad8_lt7 hcode (by decide) h23_7 hsm7 fun r7' hs7' h19_7' h23_7' h24_7' h25_7' h26_7' h29_7' hsm7' => ?_
-  refine reaches_perm
-    (main_commit_one_dir deps r7' (cstrBufPtr := cstrBufPtr) (pairsLen := pairsLen) (storesBase := (rb0.sp - 1248#64) + 0x1c8#64)
-      (((rb0.sp - 1248#64) + 0x1c8#64) + 280#64) (pl.atomAddr Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_53Atom.id) 7 6
-      (pa - st'.identityOwn.length * COMMIT_ENTRY_PHYS - st'.identityPeers.length * COMMIT_ENTRY_PHYS - st'.signed.length * COMMIT_ENTRY_PHYS - st'.kyberOneTime.length * COMMIT_ENTRY_PHYS - st'.kyberLastResort.length * COMMIT_ENTRY_PHYS - st'.oneTime.length * COMMIT_ENTRY_PHYS - st'.sessions.length * COMMIT_ENTRY_PHYS)
-      (sa - st'.identityOwn.length * COMMIT_ENTRY_SLOTS - st'.identityPeers.length * COMMIT_ENTRY_SLOTS - st'.signed.length * COMMIT_ENTRY_SLOTS - st'.kyberOneTime.length * COMMIT_ENTRY_SLOTS - st'.kyberLastResort.length * COMMIT_ENTRY_SLOTS - st'.oneTime.length * COMMIT_ENTRY_SLOTS - st'.sessions.length * COMMIT_ENTRY_SLOTS)
-      hsp0_al hsp0_bnd (by decide) rfl (by omega) (.inr ⟨by decide, by decide, by decide, hr7.1, hr7.2⟩) hv7
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_PHYS htot; simp only [Nat.add_mul] at this; omega)
-      (by have := Nat.mul_le_mul_right COMMIT_ENTRY_SLOTS htot; simp only [Nat.add_mul] at this; omega)
-      (hs7'.trans hs7) (h19_7'.trans h19_7) h23_7' (h24_7'.trans h24_7) (h25_7'.trans h25_7) (h26_7'.trans h26_7) (h29_7'.trans h29_7) hsm7'
-      fun r8 hs8 h19_8 h23_8 h24_8 _ _ h29_8 hsm8 => ?_)
-    (sepConj_mono Entails.rfl (by sep_frame; exact Entails.rfl))
-  have hr8_eq : r8 = { r8 with sp := rb0.sp - 1248#64, x19 := cstrBufPtr, x23 := 8#64,
-                               x24 := BitVec.ofNat 64 pairsLen, x29 := rb0.sp - 96#64 } := by
-    cases r8; dsimp only at hs8 h19_8 h23_8 h24_8 h29_8 ⊢; subst hs8 h19_8 h23_8 h24_8 h29_8; rfl
-  rw [show regsOwn r8 = regsOwn _ from congrArg regsOwn hr8_eq]; clear hr8_eq
-  sym_steps 1; sym_branch hbr_done; sym_steps 3; sym_branch hbr_c60
-  refine reaches_inspect_regs fun rbFin hrbFin => ?_
-  have hpa_fin : pa - COMMIT_PHYS ≤
-      pa - st'.identityOwn.length * COMMIT_ENTRY_PHYS - st'.identityPeers.length * COMMIT_ENTRY_PHYS -
-        st'.signed.length * COMMIT_ENTRY_PHYS - st'.kyberOneTime.length * COMMIT_ENTRY_PHYS -
-        st'.kyberLastResort.length * COMMIT_ENTRY_PHYS - st'.oneTime.length * COMMIT_ENTRY_PHYS -
-        st'.sessions.length * COMMIT_ENTRY_PHYS - st'.pubDir.length * COMMIT_ENTRY_PHYS := by
-    rw [commit_phys_def]; have := Nat.mul_le_mul_right COMMIT_ENTRY_PHYS htot; simp only [Nat.add_mul] at this; omega
-  have hsa_fin : sa - COMMIT_SLOTS ≤
-      sa - st'.identityOwn.length * COMMIT_ENTRY_SLOTS - st'.identityPeers.length * COMMIT_ENTRY_SLOTS -
-        st'.signed.length * COMMIT_ENTRY_SLOTS - st'.kyberOneTime.length * COMMIT_ENTRY_SLOTS -
-        st'.kyberLastResort.length * COMMIT_ENTRY_SLOTS - st'.oneTime.length * COMMIT_ENTRY_SLOTS -
-        st'.sessions.length * COMMIT_ENTRY_SLOTS - st'.pubDir.length * COMMIT_ENTRY_SLOTS := by
-    rw [commit_slots_def]; have := Nat.mul_le_mul_right COMMIT_ENTRY_SLOTS htot; simp only [Nat.add_mul] at this; omega
-  refine reaches_merge_uninit_8x40 ((rb0.sp - 1248#64) + 0x1c8#64) hstores_bnd
-    (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_ent1 (m.Heap_mono hpa_fin hsa_fin) (by sep_frame; exact Entails.rfl) ?_
-  exact reaches_perm (hk rbFin (by rw [hrbFin]) (by rw [hrbFin]) (by rw [hrbFin]; rfl) (by rw [hrbFin]) (by rw [hrbFin])
-    (by rw [hrbFin]; exact hsm8)) (by sep_perm)
+  have htot : totalStoresEntries st' ≤ 6 := hval.1
+  have hdir_le : st'.identityOwn.length ≤ 256 ∧ st'.identityPeers.length ≤ 256 ∧
+      st'.signed.length ≤ 256 ∧ st'.kyberOneTime.length ≤ 256 ∧
+      st'.kyberLastResort.length ≤ 256 ∧ st'.oneTime.length ≤ 256 ∧
+      st'.sessions.length ≤ 256 ∧ st'.pubDir.length ≤ 256 := by
+    dsimp only [totalStoresEntries] at htot; refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
+  have hp_le : totalStoresEntries st' * COMMIT_ENTRY_PHYS ≤ COMMIT_PHYS := by
+    rw [commit_phys_def]; exact Nat.mul_le_mul_right COMMIT_ENTRY_PHYS htot
+  have hs_le : totalStoresEntries st' * COMMIT_ENTRY_SLOTS ≤ COMMIT_SLOTS := by
+    rw [commit_slots_def]; exact Nat.mul_le_mul_right COMMIT_ENTRY_SLOTS htot
+  have hgen := main_stores_commit_gen (pa := pa) (sa := sa) (entries := entries) (rest := rest)
+    (CommitEnv.ofMainCalleeDeps deps) hsp0_al
+    (by dsimp [mainStackNeed] at hsp0_bnd; omega) hval hdir_le
+    (by
+      rw [CommitEnv.ofMainCalleeDeps_KeyOk]
+      exact ⟨fun _ _ => trivial, fun _ _ => trivial, fun _ _ => trivial, fun _ _ => trivial,
+        fun _ _ => trivial, fun _ _ => trivial, fun _ _ => trivial, fun _ _ => trivial⟩)
+    (by rw [CommitEnv.ofMainCalleeDeps_entryPhys]; omega)
+    (by rw [CommitEnv.ofMainCalleeDeps_entrySlots]; omega)
+    hsp h19 h24 h25 h29 hsimd fun rb' hs' h19' h22' h24' h29' hsm' => by
+      rw [CommitEnv.ofMainCalleeDeps_Heap, CommitEnv.ofMainCalleeDeps_remCap,
+        CommitEnv.ofMainCalleeDeps_entryPhys, CommitEnv.ofMainCalleeDeps_entrySlots]
+      exact reaches_ent1 (m.Heap_mono (Nat.sub_le_sub_left hp_le pa) (Nat.sub_le_sub_left hs_le sa))
+        (by sep_frame; exact Entails.rfl)
+        (reaches_perm (hk rb' hs' h19' h22' h24' h29' hsm') (by sep_perm))
+  simpa only [CommitEnv.ofMainCalleeDeps_Heap, CommitEnv.ofMainCalleeDeps_Block,
+    CommitEnv.ofMainCalleeDeps_remCap] using hgen
 
 /-! ## 2. Post-Commit `write_stdout`, Buffer Cleanup, & Exit `0` (`+0xf74 .. +0xfc0 -> +0xb70`) -/
 
@@ -578,20 +635,20 @@ private theorem reaches_forget_post_frame1152 {onExit : ProcessOutcome → Prop}
       ptsTo (spF + 0x38#64) .full (leBytes64 w3) ∗ ptsToUninit (spF + 0x40#64) 16 ∗
       ptsTo (spF + 0x50#64) .full (leBytes64 w4) ∗ ptsToUninit (spF + 0x58#64) 1064) ⊢
       |==> ptsToUninit spF 1152 := by
-    rw [Carbon.ptsToUninit_add (addr := spF) (m := 24) (n := 1128) (by omega),
-        Carbon.ptsToUninit_add (addr := spF + 0x18#64) (m := 32) (n := 1096) (by bv_omega),
+    rw [AtomSep.ptsToUninit_add (addr := spF) (m := 24) (n := 1128) (by omega),
+        AtomSep.ptsToUninit_add (addr := spF + 0x18#64) (m := 32) (n := 1096) (by bv_omega),
         show (spF + 0x18#64) + 32#64 = spF + 0x38#64 by rw [BitVec.add_assoc]; rfl,
-        Carbon.ptsToUninit_add (addr := spF + 0x38#64) (m := 8) (n := 1088) (by bv_omega),
+        AtomSep.ptsToUninit_add (addr := spF + 0x38#64) (m := 8) (n := 1088) (by bv_omega),
         show (spF + 0x38#64) + 8#64 = spF + 0x40#64 by rw [BitVec.add_assoc]; rfl,
-        Carbon.ptsToUninit_add (addr := spF + 0x40#64) (m := 16) (n := 1072) (by bv_omega),
+        AtomSep.ptsToUninit_add (addr := spF + 0x40#64) (m := 16) (n := 1072) (by bv_omega),
         show (spF + 0x40#64) + 16#64 = spF + 0x50#64 by rw [BitVec.add_assoc]; rfl,
-        Carbon.ptsToUninit_add (addr := spF + 0x50#64) (m := 8) (n := 1064) (by bv_omega),
+        AtomSep.ptsToUninit_add (addr := spF + 0x50#64) (m := 8) (n := 1064) (by bv_omega),
         show (spF + 0x50#64) + 8#64 = spF + 0x58#64 by rw [BitVec.add_assoc]; rfl]
     change _ ⊢ |==> (ptsToUninit spF 24 ∗ (ptsToUninit (spF + 0x18#64) 32 ∗
       (ptsToUninit (spF + 0x38#64) (leBytes64 w3).length ∗ (ptsToUninit (spF + 0x40#64) 16 ∗
       (ptsToUninit (spF + 0x50#64) (leBytes64 w4).length ∗ ptsToUninit (spF + 0x58#64) 1064)))))
-    rw [Carbon.ptsToUninit_add (addr := spF) (m := 8) (n := 16) (by omega),
-        Carbon.ptsToUninit_add (addr := spF + 8#64) (m := 8) (n := 8) (by bv_omega),
+    rw [AtomSep.ptsToUninit_add (addr := spF) (m := 8) (n := 16) (by omega),
+        AtomSep.ptsToUninit_add (addr := spF + 8#64) (m := 8) (n := 8) (by bv_omega),
         show (spF + 8#64) + 8#64 = spF + 0x10#64 by rw [BitVec.add_assoc]; rfl]
     change _ ⊢ |==> ((ptsToUninit spF (leBytes64 w0).length ∗
       (ptsToUninit (spF + 0x08#64) (leBytes64 w1).length ∗
@@ -621,10 +678,9 @@ private theorem main_post_stdout_at_fac {onExit : ProcessOutcome → Prop} {pl :
         ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗ ptsTo ((rb0.sp - 1248#64) + 0x50#64) .full (leBytes64 stdinPtr) ∗
         ptsToUninit ((rb0.sp - 1248#64) + 0x58#64) 1064 ∗ readSavedFrame rb0 ∗ MainCstrBufOwn m.Block cstrBufPtr pairs ∗
         RustVecU8Buf m.Block stdinCap stdinPtr stdinBs ∗ m.Heap pa sa ∗ rest)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ Carbon.sepExists fun rb' =>
+      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ AtomSep.sepExists fun rb' =>
         ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (mainStackNeed m rstk) ∗ postRes rb') := by
-  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl :=
-    Entails.trans (cliAllLoadedCtx_to_hrm deps.loadedCtx) (by unfold CliHrmLoadedCtx CliLoadedCtx; sep_cancel)
+  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := deps.mainCode
   have hven_fbc := deps.placement.hrm.no_veneers mainAtom.id 0xfbc
   obtain ⟨_, hspF_al, _, _, hspF_bnd⟩ := spF_props m rstk hsp0_al hsp0_bnd
   let rb_in : MachineRegs :=
@@ -694,12 +750,12 @@ theorem main_post_commit_stdout_ok {onExit : ProcessOutcome → Prop} {pl : Link
         readSavedFrame rb0 ∗ MainCstrBufOwn m.Block cstrBufPtr pairs ∗
         VecHeapOwn m.Block outCap outPtr out ∗ RustVecU8Buf m.Block stdinCap stdinPtr stdinBs ∗
         stdoutStream prevOut ∗ m.Heap pa sa ∗ rest)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ Carbon.sepExists fun rb' =>
+      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ AtomSep.sepExists fun rb' =>
         ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗
           StackBelow rb0.sp (mainStackNeed m rstk) ∗ postRes rb') := by
-  have hrm := cliAllLoadedCtx_to_hrm deps.loadedCtx
-  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := Entails.trans hrm (by unfold CliHrmLoadedCtx CliLoadedCtx; sep_cancel)
-  have hio_ctx : ctx ⊢ IoLoadedCtx pl := Entails.trans hrm (by unfold CliHrmLoadedCtx; sep_cancel)
+  have hrm := cliAllLoadedCtx_to_mainCore deps.loadedCtx
+  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := deps.mainCode
+  have hio_ctx : ctx ⊢ IoLoadedCtx pl := Entails.trans hrm (by unfold CliMainCoreLoadedCtx; sep_cancel)
   have hven_f88 := deps.placement.hrm.no_veneers mainAtom.id 0xf88
   have hven_fa8 := deps.placement.hrm.no_veneers mainAtom.id 0xfa8
   obtain ⟨_, hspF_al, _, _, _⟩ := spF_props m rstk hsp0_al hsp0_bnd
@@ -712,19 +768,19 @@ theorem main_post_commit_stdout_ok {onExit : ProcessOutcome → Prop} {pl : Link
   by_cases hout0 : outCap = 0
   · subst hout0
     refine reaches_extract_pure (by sep_frame; exact Entails.rfl)
-      (by unfold VecHeapOwn; simp only [↓reduceIte, Carbon.sepConj_emp]; exact Entails.rfl :
+      (by unfold VecHeapOwn; simp only [↓reduceIte, AtomSep.sepConj_emp]; exact Entails.rfl :
         VecHeapOwn m.Block 0 outPtr out ⊢ ⌜out.length ≤ 0 ∧ 0 < 2 ^ 63 ∧ outPtr ≠ 0#64 ∧ outPtr.toNat + 0 ≤ 2 ^ 64⌝)
       fun ⟨hout_le0, _, _, hout_bnd⟩ => ?_
     have hout_nil : out = [] := List.eq_nil_of_length_eq_zero (by omega)
     subst hout_nil
     rw [show stdoutStream prevOut = (ptsTo outPtr .full [] ∗ stdoutStream prevOut) by
-      simp [Carbon.ptsTo_nil, Carbon.emp_sepConj]]
+      simp [AtomSep.ptsTo_nil, AtomSep.emp_sepConj]]
     sym_steps 2; sym_branch hbr_w22; sym_steps 2
     have hx1_tn : (0#64 : BitVec 64).toNat = ([] : List (BitVec 8)).length := rfl
     sym_call (AbiCallOk.mono_ctx hio_ctx (write_stdout_sym_ok outPtr .full [] prevOut deps.placement.io Entails.rfl))
     have hsimd_ws := mainSimdPreserved_step hsimd hcs
     sym_open_inv as ⟨hx0_ws⟩; rw [hx0_ws]; sym_steps 4; sym_branch hbr_out0
-    rw [Carbon.ptsTo_nil, Carbon.emp_sepConj]
+    rw [AtomSep.ptsTo_nil, AtomSep.emp_sepConj]
     refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rbFac hrbFac => ?_
     exact reaches_perm
       (main_post_stdout_at_fac (rb := rbFac) (cstrBufPtr := cstrBufPtr) (stdinPtr := stdinPtr)

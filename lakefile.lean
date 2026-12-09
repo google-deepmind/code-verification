@@ -35,7 +35,7 @@ def exportConfigs : Array FilePath := #[
   "LibsignalBinary/Proofs/Build/panic_hook.toml"
 ]
 
-/-- Inputs of the `libsignal-cli` `Carbon.ObjLink` exports and `place-elf` witness, relative to the
+/-- Inputs of the `libsignal-cli` `AtomSep.ObjLink` exports and `place-elf` witness, relative to the
 repository root. -/
 def rustExportInputs : Array FilePath := (#[
   "LibsignalBinary/Proofs/Build/build_atoms.sh",
@@ -596,6 +596,12 @@ target rustExports pkg : Array FilePath := Job.async do
     let mutantImageRel := generatedLeanSrcDir / "GeneratedLean" / "BugInjectionMutantImage.lean"
     if ← (pkg.dir / mutantImageRel).pathExists then
       bugRelOutputs := bugRelOutputs.push mutantImageRel
+    let mutantAtomsRel := generatedLeanSrcDir / "GeneratedLean" / "BugInjectionMutantAtoms.lean"
+    if ← (pkg.dir / mutantAtomsRel).pathExists then
+      bugRelOutputs := bugRelOutputs.push mutantAtomsRel
+    let mutantPlacementRel := generatedLeanSrcDir / "GeneratedLean" / "BugInjectionMutantPlacement.lean"
+    if ← (pkg.dir / mutantPlacementRel).pathExists then
+      bugRelOutputs := bugRelOutputs.push mutantPlacementRel
     let bugVdecDir := pkg.dir / generatedLeanSrcDir / "GeneratedLean" / "VDec"
     if ← bugVdecDir.pathExists then
       let mut vdecNames : Array String := #[]
@@ -740,6 +746,7 @@ lean_lib LibsignalSymbolic where
     `Symbolic.Specifications.Model.PQXDH,
     `Symbolic.Specifications.Model.Composed,
     `Symbolic.Specifications.Model.Instance,
+    `Symbolic.Specifications.Security.Queries,
     `Symbolic.Specifications.Security.Model]
 
 /-- Kernel-checked explanation-tightness tests of the `LibsignalSymbolic` security queries
@@ -778,6 +785,12 @@ lean_lib LibsignalRefinement where
     `Symbolic.Specifications.Refinement.Concretization,
     `Symbolic.Specifications.Refinement.ModelTraces,
     `Symbolic.Specifications.Refinement.CliAddresses,
+    `Symbolic.Specifications.Refinement.Statement.KeygenTape,
+    `Symbolic.Specifications.Refinement.Statement.Boot,
+    `Symbolic.Specifications.Refinement.Statement.Traces,
+    `Symbolic.Specifications.Refinement.Statement.Matching,
+    `Symbolic.Specifications.Refinement.Statement.Collisions,
+    `Symbolic.Specifications.Refinement.Statement.Security,
     `Symbolic.Specifications.Refinement.Statement,
     `Symbolic.Specifications.Security.AsmSecure,
     `Symbolic.Specifications.Refinement.RefinementPreservation
@@ -785,8 +798,7 @@ lean_lib LibsignalRefinement where
 
 /-- The bug-injection framework (`BugInjection/README.md`): the split lemma, CLI witness shapes,
 machine-free `(S)` spec halves (`BugInjection/Proofs/Spec/`), recorded witnesses, and non-vacuity
-checks for all 31 proved bugs plus the 2 open CV2F★ historical witnesses. No `sorry`; a default
-target. -/
+checks for all 33 proved bugs. No `sorry`; a default target. -/
 @[default_target]
 lean_lib BugInjection where
   roots := #[
@@ -797,8 +809,7 @@ lean_lib BugInjection where
     `BugInjection.Framework.CliSatisfiable,
     `BugInjection.Framework.ComputationalDisproof,
     `BugInjection.Framework.KeygenShape,
-    `BugInjection.Framework.KeygenSatisfiable,
-    `BugInjection.Framework.KeygenMutants
+    `BugInjection.Framework.KeygenSatisfiable
   ]
   globs := #[
     .submodules `BugInjection.Framework,
@@ -873,47 +884,90 @@ lean_lib BugInjection where
 
 /-- Per-mutant disproof obligations and binary execution proofs (`BugInjection/README.md`,
 `BugInjection/PIPELINE.md`): each bug's `DisproofSymbolic.lean` refutes Theorem 1 on the patched
-`libsignal-cli` ELF (`¬ SignalSessionSecure mutantCliElfBytes`, `0` `sorry` across all 31 proved
-bugs, plus 2 open CV2F★ historical carriers whose `(S)`/`(I)` proofs are left as `sorry`). Each
-file builds only against its bug's extracted mutant binary (`CV_BUG_INJECTION=<bug>`, prepared by
-`scripts/bug_injection.py disproof`). Not a default target, and nothing else imports these files. -/
+`libsignal-cli` ELF (`¬ SignalSessionSecure mutantCliElfBytes`, `0` `sorry` across all 33 proved
+bugs). Each file builds only against its bug's extracted mutant binary (`CV_BUG_INJECTION=<bug>`,
+prepared by `scripts/bug_injection.py disproof`). Not a default target, and nothing else imports
+these files. -/
 lean_lib BugInjectionDisproofs where
   roots := #[]
   globs := #[
     .submodules `BugInjection.Proofs.Binary,
+    .submodules `BugInjection.Proofs.Computational,
     .one `BugInjection.Historical.SmallSubgroup.DisproofSymbolic,
+    .one `BugInjection.Historical.SmallSubgroup.DisproofComputational,
     .one `BugInjection.Historical.WeakState.DisproofSymbolic,
+    .one `BugInjection.Historical.WeakState.DisproofComputational,
     .one `BugInjection.Historical.WrongReceiverUks.DisproofSymbolic,
+    .one `BugInjection.Historical.WrongReceiverUks.DisproofComputational,
     .one `BugInjection.Historical.WrongSenderUks.DisproofSymbolic,
+    .one `BugInjection.Historical.WrongSenderUks.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug01.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug01.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug02.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug02.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug03.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug03.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug04.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug04.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug05.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug05.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug06.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug06.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug07.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug07.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug08.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug08.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug09.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug09.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug10.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug10.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug11.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug11.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug12.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug12.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug13.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug13.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug14.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug14.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug15.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug15.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug16.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug16.DisproofComputational,
     .one `BugInjection.Mutants.Synthetic.Bug17.DisproofSymbolic,
+    .one `BugInjection.Mutants.Synthetic.Bug17.DisproofComputational,
+    .one `BugInjection.Mutants.Natural.Bug01.DisproofComputational,
     .one `BugInjection.Mutants.Natural.Bug02.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug02.DisproofComputational,
     .one `BugInjection.Mutants.Natural.Bug03.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug03.DisproofComputational,
     .one `BugInjection.Mutants.Natural.Bug05.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug05.DisproofComputational,
+    .one `BugInjection.Mutants.Natural.Bug06.DisproofComputational,
     .one `BugInjection.Mutants.Natural.Bug08.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug08.DisproofComputational,
+    .one `BugInjection.Mutants.Natural.Bug16.DisproofComputational,
+    .one `BugInjection.Mutants.Natural.Bug17.DisproofComputational,
     .one `BugInjection.Mutants.Natural.Bug18.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug18.DisproofComputational,
     .one `BugInjection.Mutants.Natural.Bug19.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug19.DisproofComputational,
     .one `BugInjection.Mutants.Natural.Bug20.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug20.DisproofComputational,
+    .one `BugInjection.Mutants.Natural.Bug21.DisproofComputational,
     .one `BugInjection.Mutants.Natural.Bug22.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug22.DisproofComputational,
     .one `BugInjection.Mutants.Natural.Bug25.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug25.DisproofComputational,
     .one `BugInjection.Mutants.Natural.Bug31.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug31.DisproofComputational,
     .one `BugInjection.Mutants.Natural.Bug33.DisproofSymbolic,
-    .one `BugInjection.Mutants.Natural.Bug39.DisproofSymbolic
+    .one `BugInjection.Mutants.Natural.Bug33.DisproofComputational,
+    .one `BugInjection.Mutants.Natural.Bug34.DisproofComputational,
+    .one `BugInjection.Mutants.Natural.Bug35.DisproofComputational,
+    .one `BugInjection.Mutants.Natural.Bug37.DisproofComputational,
+    .one `BugInjection.Mutants.Natural.Bug38.DisproofComputational,
+    .one `BugInjection.Mutants.Natural.Bug39.DisproofSymbolic,
+    .one `BugInjection.Mutants.Natural.Bug39.DisproofComputational
   ]
   leanOptions := #[⟨`warningAsError, false⟩]
 
@@ -940,7 +994,10 @@ lean_lib GeneratedLean where
   -- `.GeneratedLean`, except in a bug-injection build (see `bugInjection`).
   srcDir := generatedLeanSrcDir
   roots := generatedLeanModules
-  globs := (generatedLeanModules.map Glob.one).push (.submodules `GeneratedLean.VDec)
+  globs := (generatedLeanModules.map Glob.one).push (.submodules `GeneratedLean.VDec) ++
+    (if (bugInjection ()).isSome then
+      #[.one `GeneratedLean.BugInjectionMutantAtoms, .one `GeneratedLean.BugInjectionMutantPlacement]
+    else #[])
 
 /-- Computational (game-based) specifications (`Computational/Specifications/`), proofs
 (`Computational/Proofs/`), and Lemmas 1–3 (`Computational/Theorems/Lemmas.lean`), rooted at

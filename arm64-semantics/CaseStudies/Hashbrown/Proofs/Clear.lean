@@ -10,11 +10,13 @@ limitations under the License.
 module
 
 public import CaseStudies.Hashbrown.Proofs.MapSpecs
+import ProofLib.VDec.V2
+import CaseStudies.Hashbrown.Generated.ClearDecomp
 
 /-!
 # Machine Verification of `hashbrown_clear` (`CaseStudies.Hashbrown.Proofs.Clear`)
 
-Verifies `hashbrown_clear(&mut map)` against `hbClearSpec`:
+Verifies `hashbrown_clear(&mut map)` against `hbClearSpec` via VDec V2 + IPM:
 - Fast path (`items == 0`): returns immediately without calling `memset`, preserving `entries`
   unchanged (`m = []` since `entries.countP BucketEntry.isFull = 0`).
 - Non-empty path (`items ≠ 0`): calls `memset(ctrl, 0xff, bucket_mask + 9)` on the allocated
@@ -24,13 +26,14 @@ Verifies `hashbrown_clear(&mut map)` against `hbClearSpec`:
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ABI.V2 AtomSep.IPM AtomSep.ObjLink
 open VerifiedLibraries VerifiedLibraries.MuslRust
 open CaseStudies.Hashbrown.Pure
+open CaseStudies.Hashbrown.Generated.ClearDecomp
 
 /-! ## 1. Pure & Spatial Helper Lemmas -/
 
@@ -196,17 +199,16 @@ private theorem tableBucketsPrefixOwn_to_empty (ctrl : BitVec 64)
   | 0, _ => bupd_intro emp
   | n + 1, hn => by
     unfold TableBucketsPrefixOwn
-    have ih := tableBucketsPrefixOwn_to_empty ctrl entries buckets n (by omega)
-    have hslot0 := bucketSlotOwn_to_uninit (bucketSlotAddr ctrl n) (entries[n]?.getD .empty)
     have hrep : ((List.replicate buckets BucketEntry.empty)[n]?).getD .empty = .empty := by
       rw [List.getElem?_replicate]
       simp [show n < buckets by omega]
     rw [hrep]
+    iStart
+    iMod (tableBucketsPrefixOwn_to_empty ctrl entries buckets n (by omega)) as hpref'
+    iMod (bucketSlotOwn_to_uninit (bucketSlotAddr ctrl n) (entries[n]?.getD .empty)) as hslot'
+    iModIntro
     dsimp only [BucketSlotOwn]
-    exact Entails.trans
-      (Entails.trans (sepConj_mono_left _ ih) (bupd_frame_r _ _))
-      (Entails.trans (bupd_mono (sepConj_mono_right _ hslot0))
-        (Entails.trans (bupd_mono (bupd_frame_l _ _)) (Entails.of_eq (bupd_trans _))))
+    iFrame!
 
 private theorem tableBucketsOwn_to_empty (ctrl : BitVec 64) (entries : List BucketEntry) :
     TableBucketsOwn ctrl entries ⊢
@@ -215,7 +217,26 @@ private theorem tableBucketsOwn_to_empty (ctrl : BitVec 64) (entries : List Buck
   rw [List.length_replicate]
   exact tableBucketsPrefixOwn_to_empty ctrl entries entries.length entries.length (Nat.le_refl _)
 
-/-! ## 2. Machine Proofs (`hb_clear_atom_ok` & `hb_clear_ok`) -/
+/-! ## 2. V2 Call Specs & Machine Proofs (`hb_clear_atom_ok` & `hb_clear_ok`) -/
+
+private abbrev memsetCallSpec (oldBs : List (BitVec 8)) : CallSpec :=
+  CallSpec.fn3 0
+    (pre := fun dst _ n =>
+      ⌜oldBs.length = n.toNat ∧ dst.toNat + n.toNat ≤ 2 ^ 64⌝ ∗
+      ptsTo dst .full oldBs)
+    (post := fun dst c n ret =>
+      ptsTo dst .full (List.replicate n.toNat (c.truncate 8)) ∗
+      ⌜ret = dst⌝)
+
+private abbrev hbClearCallSpec (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64)
+    (entries : List BucketEntry) (m : CliMap) : CallSpec :=
+  CallSpec.fn1 64
+    (pre := fun x0 => ⌜x0 = mapPtr⌝ ∗ U64MapOwn block mapPtr entries m)
+    (post := fun _ _ =>
+      ∃ₛ entries' : List BucketEntry,
+        ⌜entries'.length = entries.length ∧
+          entries'.countP BucketEntry.isDeleted ≤ entries.countP BucketEntry.isDeleted⌝ ∗
+        U64MapOwn block mapPtr entries' [])
 
 /-- Atom-level contract for `hbClearAtom` (`hashbrown_clear`). -/
 theorem hb_clear_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -227,382 +248,142 @@ theorem hb_clear_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hmemset : ∀ oldBs : List (BitVec 8),
       AbiCallOk onExit (pl.symAddr "memset") ctx (MuslRust.memsetSpec oldBs)) :
     AbiCallOk onExit (pl.atomAddr hbClearAtom.id) ctx (hbClearSpec block mapPtr entries m) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [hbClearSpec]
-  unfold U64MapOwn
-  have hpure1 :
-      (ctx ∗
-        regsOwn rb ∗
-        StackBelow rb.sp 64 ∗
-        (⌜rb.x0 = mapPtr⌝ ∗
-          ∃ₛ h : RawMapHdr,
-            ⌜mapPtr ≠ 0#64 ∧
-              mapPtr.toNat % 8 = 0 ∧
-              mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-              SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
-              RefinesAssocMap entries m⌝ ∗
-            rawMapHdrOwn mapPtr .full h ∗
-            TableBackingOwn block h entries)) =
-      (⌜rb.x0 = mapPtr⌝ ∗
-        (∃ₛ h : RawMapHdr,
-          ⌜mapPtr ≠ 0#64 ∧
-            mapPtr.toNat % 8 = 0 ∧
-            mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-            SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
-            RefinesAssocMap entries m⌝ ∗
-          (ctx ∗
-            regsOwn rb ∗
-            StackBelow rb.sp 64 ∗
-            rawMapHdrOwn mapPtr .full h ∗
-            TableBackingOwn block h entries))) := by
-    have h1 :
-        (ctx ∗
-          regsOwn rb ∗
-          StackBelow rb.sp 64 ∗
-          (⌜rb.x0 = mapPtr⌝ ∗
-            ∃ₛ h : RawMapHdr,
-              ⌜mapPtr ≠ 0#64 ∧
-                mapPtr.toNat % 8 = 0 ∧
-                mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-                SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
-                RefinesAssocMap entries m⌝ ∗
-              rawMapHdrOwn mapPtr .full h ∗
-              TableBackingOwn block h entries)) =
-        (⌜rb.x0 = mapPtr⌝ ∗
-          ((ctx ∗ regsOwn rb ∗ StackBelow rb.sp 64) ∗
-            ∃ₛ h : RawMapHdr,
-              ⌜mapPtr ≠ 0#64 ∧
-                mapPtr.toNat % 8 = 0 ∧
-                mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-                SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
-                RefinesAssocMap entries m⌝ ∗
-              rawMapHdrOwn mapPtr .full h ∗
-              TableBackingOwn block h entries)) := by ac_rfl
-    rw [h1, sepExists_sepConj_right]
-    congr 1
-    apply sepExists_congr; intro h
-    ac_rfl
-  rw [hpure1]
-  refine Reaches.pure_left fun hx0 => ?_
-  refine Reaches.exists_left fun h => ?_
-  refine Reaches.pure_left fun ⟨hmap_ne, hmap_al, hmap_bnd, hinv, _href⟩ => ?_
-  have hrb : rb = { rb with x0 := mapPtr } := by
-    cases rb; simp at hx0; subst hx0; rfl
-  have h8_lt : mapPtr.toNat + 8 < 2 ^ 64 := by omega
-  have h8_al : (mapPtr + 8#64).toNat % 8 = 0 := by
-    rw [BitVec.toNat_add]
-    have c : (8#64 : BitVec 64).toNat = 8 := rfl
-    rw [c, Nat.mod_eq_of_lt h8_lt]; omega
-  have h8_bnd : (mapPtr + 8#64).toNat + 8 ≤ 2 ^ 64 := by
-    rw [BitVec.toNat_add]
-    have c : (8#64 : BitVec 64).toNat = 8 := rfl
-    rw [c, Nat.mod_eq_of_lt h8_lt]; omega
-  have h16_lt : mapPtr.toNat + 16 < 2 ^ 64 := by omega
-  have h16_al : (mapPtr + 16#64).toNat % 8 = 0 := by
-    rw [BitVec.toNat_add]
-    have c : (16#64 : BitVec 64).toNat = 16 := rfl
-    rw [c, Nat.mod_eq_of_lt h16_lt]; omega
-  have h16_bnd16 : (mapPtr + 16#64).toNat + 16 ≤ 2 ^ 64 := by
-    rw [BitVec.toNat_add]
-    have c : (16#64 : BitVec 64).toNat = 16 := rfl
-    rw [c, Nat.mod_eq_of_lt h16_lt]; omega
-  have h24_lt : mapPtr.toNat + 24 < 2 ^ 64 := by omega
-  have h24_al : (mapPtr + 24#64).toNat % 8 = 0 := by
-    rw [BitVec.toNat_add]
-    have c : (24#64 : BitVec 64).toNat = 24 := rfl
-    rw [c, Nat.mod_eq_of_lt h24_lt]; omega
-  have h24_bnd : (mapPtr + 24#64).toNat + 8 ≤ 2 ^ 64 := by
-    rw [BitVec.toNat_add]
-    have c : (24#64 : BitVec 64).toNat = 24 := rfl
-    rw [c, Nat.mod_eq_of_lt h24_lt]; omega
-  conv => arg 3; rw [hrb]
-  unfold rawMapHdrOwn
-  -- Step `0x00: ldr x8, [x0, #0x18]` up to `0x04: cbz x8, 0x5c`
-  sym_step
-  sym_branch hitems_zero
-  · -- Fast path: `h.items == 0#64` (`PC = +0x5c: ret`)
-    have hitems0 : h.items = 0#64 := eq_of_beq hitems_zero
+  have hvenLoaded : ctx ⊢ AtomVeneersLoaded hbClearAtom pl :=
+    Entails.trans (affine_elim ctx) <|
+      atomVeneersLoaded_of_relocs fun r hr _ => by
+        rw [hbClear_relocs_eq] at hr
+        simp only [List.mem_singleton] at hr
+        subst hr
+        exact hven
+  have hmemsetV2 : ∀ oldBs : List (BitVec 8),
+      ctx ⊢ FnSpecAt onExit (pl.symAddr "memset") (memsetCallSpec oldBs) := fun oldBs =>
+    fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _) (fun _ => Entails.rfl)
+      (fun _ _ _ => Entails.rfl) (hmemset oldBs)
+  refine VDec.V2.liftFn_abiCallOk_decompiled hbClearAtom hbClearMachCFG hbClearHints hbClearIR
+    (hbClearCallSpec block mapPtr entries m) hcode hvenLoaded hbClear_decompiled ?_
+    (hchkSpec := by dsimp only [hbClearCallSpec, CallSpec.fn1]; decide)
+  v2_start
+  iUnfold [hbClearCallSpec, CallSpec.fn1, CallSpec.a64, CallSpec.listGetD, AbiVal.as64,
+    U64MapOwn, rawMapHdrOwn, ptsToU64]
+  iDestruct H1 as %hx0
+  iDestruct H11 as ⟨h, [%hmap_pure [hctrl hmask hgl hitems] hback]⟩
+  subst hx0
+  rcases hmap_pure with ⟨hmap_ne, hmap_al, hmap_bnd, hinv, href⟩
+  wp_steps
+  wp_branch
+  · -- Fast path: `items == 0` -> blk 5 (`ret`)
+    intro hzero
+    wp_steps
+    wp_ret
+    simp only [VDec.IR.evalCond, VDec.IR.Val.as64] at hzero
+    have hit0 : h.items.toNat = 0 := by
+      have : h.items = 0#64 := eq_of_beq hzero
+      simp [this]
     have hcnt0 : entries.countP BucketEntry.isFull = 0 := by
-      rcases hinv with ⟨rfl, _, _⟩ | ⟨_, _, _, _, hitems_eq, _⟩
+      rcases hinv with ⟨rfl, _, _⟩ | ⟨_, _, _, _, hcnt, _⟩
       · rfl
-      · rw [hitems0] at hitems_eq; exact hitems_eq.symm
-    have href_nil : RefinesAssocMap entries [] := refinesAssocMap_nil_of_countP_zero hcnt0
-    refine Reaches.mono_post
-      (post' := fun pc' =>
-        ⌜pc' = rb.x30⌝ ∗
-          ∃ₛ rb', ⌜CalleeSavedPreserved { rb with x0 := mapPtr } rb'⌝ ∗
-            regsOwn rb' ∗
-            StackBelow rb.sp 64 ∗
-            ptsToU64 mapPtr .full h.ctrl ∗
-            ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
-            ptsToU64 (mapPtr + 16#64) .full h.growthLeft ∗
-            ptsToU64 (mapPtr + 24#64) .full h.items ∗
-            TableBackingOwn block h entries)
-      ?_ ?_
-    · intro pc'
-      refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
-      have hcs : CalleeSavedPreserved { rb with x0 := mapPtr } rb' = CalleeSavedPreserved rb rb' := by
-        rw [← hrb]
-      rw [hcs]
-      have hfold :
-          (⌜CalleeSavedPreserved rb rb'⌝ ∗
-            regsOwn rb' ∗
-            StackBelow rb.sp 64 ∗
-            ptsToU64 mapPtr .full h.ctrl ∗
-            ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
-            ptsToU64 (mapPtr + 16#64) .full h.growthLeft ∗
-            ptsToU64 (mapPtr + 24#64) .full h.items ∗
-            TableBackingOwn block h entries) =
-          (⌜CalleeSavedPreserved rb rb'⌝ ∗
-            regsOwn rb' ∗
-            StackBelow rb.sp 64 ∗
-            (rawMapHdrOwn mapPtr .full h ∗ TableBackingOwn block h entries)) := by
-        unfold rawMapHdrOwn; ac_rfl
-      rw [hfold]
-      have hu64 : rawMapHdrOwn mapPtr .full h ∗ TableBackingOwn block h entries ⊢
-          ∃ₛ entries' : List BucketEntry,
-            ⌜entries'.length = entries.length ∧
-              entries'.countP BucketEntry.isDeleted ≤ entries.countP BucketEntry.isDeleted⌝ ∗
-            ∃ₛ h' : RawMapHdr,
-              ⌜mapPtr ≠ 0#64 ∧
-                mapPtr.toNat % 8 = 0 ∧
-                mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-                SwissTableInv entries' h'.growthLeft.toNat h'.items.toNat ∧
-                RefinesAssocMap entries' []⌝ ∗
-              rawMapHdrOwn mapPtr .full h' ∗
-              TableBackingOwn block h' entries' := by
-        refine Entails.trans ?_
-          (sepExists_intro (Φ := fun entries' =>
-            ⌜entries'.length = entries.length ∧
-              entries'.countP BucketEntry.isDeleted ≤ entries.countP BucketEntry.isDeleted⌝ ∗
-            ∃ₛ h' : RawMapHdr,
-              ⌜mapPtr ≠ 0#64 ∧
-                mapPtr.toNat % 8 = 0 ∧
-                mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-                SwissTableInv entries' h'.growthLeft.toNat h'.items.toNat ∧
-                RefinesAssocMap entries' []⌝ ∗
-              rawMapHdrOwn mapPtr .full h' ∗
-              TableBackingOwn block h' entries') entries)
-        refine pure_sepConj_intro_left ⟨rfl, Nat.le_refl _⟩ ?_
-        refine Entails.trans ?_
-          (sepExists_intro (Φ := fun h' =>
-            ⌜mapPtr ≠ 0#64 ∧
-              mapPtr.toNat % 8 = 0 ∧
-              mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-              SwissTableInv entries h'.growthLeft.toNat h'.items.toNat ∧
-              RefinesAssocMap entries []⌝ ∗
-            rawMapHdrOwn mapPtr .full h' ∗
-            TableBackingOwn block h' entries) h)
-        exact pure_sepConj_intro_left ⟨hmap_ne, hmap_al, hmap_bnd, hinv, href_nil⟩ Entails.rfl
-      exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ hu64))
-    · sym_ret
-  · -- Non-empty path: `(h.items == 0#64) = false` (`PC = +0x08`)
-    have hitems_ne : h.items.toNat ≠ 0 := by
-      intro hz
-      have hbv0 : h.items = 0#64 := BitVec.eq_of_toNat_eq hz
-      rw [hbv0] at hitems_zero
-      simp at hitems_zero
-    obtain ⟨k, hk2, hk30, hlen_pow2⟩ := allocated_of_items_ne_zero hinv hitems_ne
-    have hbuckets_lo : 4 ≤ 2 ^ k := by
+      · omega
+    iExists entries
+    iSplit
+    · exact ⟨rfl, Nat.le_refl _⟩
+    · iExists h
+      iSplit
+      · exact ⟨hmap_ne, hmap_al, hmap_bnd, hinv, refinesAssocMap_nil_of_countP_zero hcnt0⟩
+      · iFrame!
+  · -- Non-empty path: `items ≠ 0` -> blk 1 -> blk 2 (`memset`) -> blk 4 (`storePair64`) -> blk 5
+    intro hnz
+    simp only [VDec.IR.evalCond, VDec.IR.Val.as64] at hnz
+    have hit_ne : h.items.toNat ≠ 0 := by
+      intro h0
+      have : h.items = 0#64 := BitVec.eq_of_toNat_eq h0
+      simp [this] at hnz
+    obtain ⟨k, hk2, hk30, hlen_pow2⟩ := allocated_of_items_ne_zero hinv hit_ne
+    have hpow_lo : 4 ≤ 2 ^ k := by
       have := Nat.pow_le_pow_right (by omega : 0 < 2) hk2
       omega
-    have hbuckets_hi : 2 ^ k ≤ 2 ^ 30 := Nat.pow_le_pow_right (by omega : 0 < 2) hk30
-    have hnonempty : entries.isEmpty = false := by
+    have hpow_hi : 2 ^ k ≤ 2 ^ 30 := Nat.pow_le_pow_right (by omega : 0 < 2) hk30
+    have hne_empty : entries.isEmpty = false := by
       cases entries with
       | nil => simp at hlen_pow2; omega
       | cons _ _ => rfl
-    conv =>
-      arg 3
-      unfold TableBackingOwn
-      rw [hnonempty]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-    have hpure_back : ∀ r0 : MachineRegs,
-        (ctx ∗
-          regsOwn r0 ∗
-          ptsToU64 (mapPtr + 24#64) .full h.items ∗
-          StackBelow rb.sp 64 ∗
-          ptsToU64 mapPtr .full h.ctrl ∗
-          ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
-          ptsToU64 (mapPtr + 16#64) .full h.growthLeft ∗
-          (⌜h.bucketMask = BitVec.ofNat 64 (entries.length - 1) ∧
-            h.growthLeft = BitVec.ofNat 64 h.growthLeft.toNat ∧
-            h.items = BitVec.ofNat 64 h.items.toNat ∧
-            h.ctrl - BitVec.ofNat 64 (16 * entries.length) ≠ 0#64 ∧
-            (h.ctrl - BitVec.ofNat 64 (16 * entries.length)).toNat % 16 = 0 ∧
-            h.ctrl.toNat =
-              (h.ctrl - BitVec.ofNat 64 (16 * entries.length)).toNat + 16 * entries.length ∧
-            (h.ctrl - BitVec.ofNat 64 (16 * entries.length)).toNat +
-              tableAllocBytes entries.length ≤ USER_VA_LIMIT ∧
-            (h.ctrl - BitVec.ofNat 64 (16 * entries.length)).toNat +
-              tableAllocBytes entries.length ≤ 2 ^ 64⌝ ∗
-            block (h.ctrl - BitVec.ofNat 64 (16 * entries.length)) (tableAllocBytes entries.length) ∗
-            TableBucketsOwn h.ctrl entries ∗
-            ptsTo h.ctrl .full (mirrorCtrlBytes entries.length (entries.map BucketEntry.ctrlByte)))) =
-        (⌜h.bucketMask = BitVec.ofNat 64 (entries.length - 1) ∧
-          h.growthLeft = BitVec.ofNat 64 h.growthLeft.toNat ∧
-          h.items = BitVec.ofNat 64 h.items.toNat ∧
-          h.ctrl - BitVec.ofNat 64 (16 * entries.length) ≠ 0#64 ∧
-          (h.ctrl - BitVec.ofNat 64 (16 * entries.length)).toNat % 16 = 0 ∧
-          h.ctrl.toNat =
-            (h.ctrl - BitVec.ofNat 64 (16 * entries.length)).toNat + 16 * entries.length ∧
-          (h.ctrl - BitVec.ofNat 64 (16 * entries.length)).toNat +
-            tableAllocBytes entries.length ≤ USER_VA_LIMIT ∧
-          (h.ctrl - BitVec.ofNat 64 (16 * entries.length)).toNat +
-            tableAllocBytes entries.length ≤ 2 ^ 64⌝ ∗
-          (ctx ∗
-            regsOwn r0 ∗
-            StackBelow rb.sp 64 ∗
-            ptsToU64 mapPtr .full h.ctrl ∗
-            ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
-            ptsToU64 (mapPtr + 16#64) .full h.growthLeft ∗
-            ptsToU64 (mapPtr + 24#64) .full h.items ∗
-            block (h.ctrl - BitVec.ofNat 64 (16 * entries.length)) (tableAllocBytes entries.length) ∗
-            TableBucketsOwn h.ctrl entries ∗
-            ptsTo h.ctrl .full (mirrorCtrlBytes entries.length (entries.map BucketEntry.ctrlByte)))) :=
-      fun _ => by ac_rfl
-    rw [hpure_back]
-    refine Reaches.pure_left fun ⟨hbmask, _hgl_bv, _hit_bv, halloc_ne, halloc_al, hctrl_nat, halloc_uva, halloc_u64⟩ => ?_
-    have hmask_ne : (h.bucketMask == 0#64) = false := by
-      rw [hbmask, hlen_pow2]
-      apply beq_false_of_ne
-      intro heq
-      have ht := congrArg BitVec.toNat heq
+    iUnfold [TableBackingOwn]
+    rw [hne_empty]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    iDestruct hback as [%hback_pure hblk hbuckets hctrl_bytes]
+    rcases hback_pure with
+      ⟨hbmask, _hgl_bv, _hit_bv, halloc_ne, halloc_al, hctrl_nat, halloc_uva, halloc_u64⟩
+    wp_steps
+    wp_branch
+    · -- Unreachable branch: `bucketMask == 0` impossible since `buckets = 2^k ≥ 4`
+      intro hbmask0
+      simp only [VDec.IR.evalCond, VDec.IR.Val.as64] at hbmask0
+      have h0 : h.bucketMask = 0#64 := eq_of_beq hbmask0
+      rw [hbmask, hlen_pow2] at h0
+      have ht := congrArg BitVec.toNat h0
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht
       change 2 ^ k - 1 = 0 at ht
       omega
-    have hctrl_bnd : h.ctrl.toNat + (2 ^ k + 8) ≤ 2 ^ 64 := by
-      unfold tableAllocBytes at halloc_u64
-      rw [hlen_pow2] at hctrl_nat halloc_u64
-      omega
-    have hmir_len :
-        (mirrorCtrlBytes entries.length (entries.map BucketEntry.ctrlByte)).length = 2 ^ k + 8 := by
-      rw [hlen_pow2]
-      exact mirrorCtrlBytes_length_of_pow2 hk2 (by simp [hlen_pow2])
-    have hx2_eq : h.bucketMask + 9#64 = BitVec.ofNat 64 (2 ^ k + 8) := by
-      rw [hbmask, hlen_pow2]
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-      change ((2 ^ k - 1) % 2 ^ 64 + 9) % 2 ^ 64 = (2 ^ k + 8) % 2 ^ 64
-      omega
-    have hx2_nat : (h.bucketMask + 9#64).toNat = 2 ^ k + 8 := by
-      rw [hx2_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    -- Merge `ptsToU64 (mapPtr + 16#64)` and `ptsToU64 (mapPtr + 24#64)` into a 16-byte slice for `stp`
-    have h16_add8 : (mapPtr + 16#64) + 8#64 = mapPtr + 24#64 := by
-      rw [BitVec.add_assoc]; rfl
-    have hlen8 : ∀ v : BitVec 64, (leBytes64 v).length = 8 := fun _ => rfl
-    have hmerge16 :
-        (ptsToU64 (mapPtr + 16#64) .full h.growthLeft ∗
-          ptsToU64 (mapPtr + 24#64) .full h.items) =
-        ptsTo (mapPtr + 16#64) .full (leBytes64 h.growthLeft ++ leBytes64 h.items) := by
-      unfold ptsToU64
-      rw [ptsTo_append (by simp [hlen8]), hlen8]
-      change (ptsTo (mapPtr + 16#64) .full (leBytes64 h.growthLeft) ∗
-        ptsTo (mapPtr + 24#64) .full (leBytes64 h.items)) = _
-      rw [← h16_add8]
-    -- Upgrade `TableBucketsOwn h.ctrl entries` to `TableBucketsOwn h.ctrl (List.replicate entries.length .empty)`
-    let entries' := List.replicate entries.length BucketEntry.empty
-    let newGl := BitVec.ofNat 64 (fullCapacity (2 ^ k))
-    let h' : RawMapHdr :=
-      { ctrl := h.ctrl, bucketMask := h.bucketMask, growthLeft := newGl, items := 0#64 }
-    have hupd_buckets : ∀ r0 : MachineRegs,
-        (ctx ∗
-          regsOwn r0 ∗
-          StackBelow rb.sp 64 ∗
-          ptsToU64 mapPtr .full h.ctrl ∗
-          ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
-          ptsToU64 (mapPtr + 16#64) .full h.growthLeft ∗
-          ptsToU64 (mapPtr + 24#64) .full h.items ∗
-          block (h.ctrl - BitVec.ofNat 64 (16 * entries.length)) (tableAllocBytes entries.length) ∗
-          TableBucketsOwn h.ctrl entries ∗
-          ptsTo h.ctrl .full (mirrorCtrlBytes entries.length (entries.map BucketEntry.ctrlByte))) ⊢
-        |==>
-        (ctx ∗
-          regsOwn r0 ∗
-          StackBelow rb.sp 64 ∗
-          ptsToU64 mapPtr .full h.ctrl ∗
-          ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
-          ptsTo (mapPtr + 16#64) .full (leBytes64 h.growthLeft ++ leBytes64 h.items) ∗
-          block (h.ctrl - BitVec.ofNat 64 (16 * entries.length)) (tableAllocBytes entries.length) ∗
-          TableBucketsOwn h.ctrl entries' ∗
-          ptsTo h.ctrl .full (mirrorCtrlBytes entries.length (entries.map BucketEntry.ctrlByte))) := by
-      intro r0
-      have hassoc1 :
-          (ctx ∗
-            regsOwn r0 ∗
-            StackBelow rb.sp 64 ∗
-            ptsToU64 mapPtr .full h.ctrl ∗
-            ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
-            ptsToU64 (mapPtr + 16#64) .full h.growthLeft ∗
-            ptsToU64 (mapPtr + 24#64) .full h.items ∗
-            block (h.ctrl - BitVec.ofNat 64 (16 * entries.length)) (tableAllocBytes entries.length) ∗
-            TableBucketsOwn h.ctrl entries ∗
-            ptsTo h.ctrl .full (mirrorCtrlBytes entries.length (entries.map BucketEntry.ctrlByte))) =
-          (TableBucketsOwn h.ctrl entries ∗
-            (ctx ∗
-              regsOwn r0 ∗
-              StackBelow rb.sp 64 ∗
-              ptsToU64 mapPtr .full h.ctrl ∗
-              ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
-              (ptsToU64 (mapPtr + 16#64) .full h.growthLeft ∗
-                ptsToU64 (mapPtr + 24#64) .full h.items) ∗
-              block (h.ctrl - BitVec.ofNat 64 (16 * entries.length)) (tableAllocBytes entries.length) ∗
-              ptsTo h.ctrl .full (mirrorCtrlBytes entries.length (entries.map BucketEntry.ctrlByte)))) := by
-        ac_rfl
-      have hassoc2 :
-          (TableBucketsOwn h.ctrl entries' ∗
-            (ctx ∗
-              regsOwn r0 ∗
-              StackBelow rb.sp 64 ∗
-              ptsToU64 mapPtr .full h.ctrl ∗
-              ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
-              ptsTo (mapPtr + 16#64) .full (leBytes64 h.growthLeft ++ leBytes64 h.items) ∗
-              block (h.ctrl - BitVec.ofNat 64 (16 * entries.length)) (tableAllocBytes entries.length) ∗
-              ptsTo h.ctrl .full (mirrorCtrlBytes entries.length (entries.map BucketEntry.ctrlByte)))) =
-          (ctx ∗
-            regsOwn r0 ∗
-            StackBelow rb.sp 64 ∗
-            ptsToU64 mapPtr .full h.ctrl ∗
-            ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
-            ptsTo (mapPtr + 16#64) .full (leBytes64 h.growthLeft ++ leBytes64 h.items) ∗
-            block (h.ctrl - BitVec.ofNat 64 (16 * entries.length)) (tableAllocBytes entries.length) ∗
-            TableBucketsOwn h.ctrl entries' ∗
-            ptsTo h.ctrl .full (mirrorCtrlBytes entries.length (entries.map BucketEntry.ctrlByte))) := by
-        ac_rfl
-      rw [hassoc1, hmerge16, ← hassoc2]
-      exact Entails.trans
-        (sepConj_mono_left _ (tableBucketsOwn_to_empty h.ctrl entries))
-        (bupd_frame_r _ _)
-    refine Reaches.bupd_left (hupd_buckets _) ?_
-    refine Reaches.mono_post
-      (post' := fun pc' =>
-        ⌜pc' = rb.x30⌝ ∗
-          ∃ₛ rb', ⌜CalleeSavedPreserved { rb with x0 := mapPtr } rb'⌝ ∗
-            regsOwn rb' ∗
-            StackBelow rb.sp 64 ∗
-            ptsToU64 mapPtr .full h.ctrl ∗
-            ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
-            ptsTo (mapPtr + 16#64) .full (leBytes64 newGl ++ leBytes64 0#64) ∗
-            block (h.ctrl - BitVec.ofNat 64 (16 * entries.length)) (tableAllocBytes entries.length) ∗
-            TableBucketsOwn h.ctrl entries' ∗
-            ptsTo h.ctrl .full (List.replicate (2 ^ k + 8) TAG_EMPTY))
-      ?_ ?_
-    · intro pc'
-      refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
-      have hcs : CalleeSavedPreserved { rb with x0 := mapPtr } rb' = CalleeSavedPreserved rb rb' := by
-        rw [← hrb]
-      rw [hcs]
-      have hsplit16 :
-          ptsTo (mapPtr + 16#64) .full (leBytes64 newGl ++ leBytes64 0#64) =
-          (ptsToU64 (mapPtr + 16#64) .full newGl ∗ ptsToU64 (mapPtr + 24#64) .full 0#64) := by
-        unfold ptsToU64
-        rw [ptsTo_append (by simp [hlen8]), hlen8]
-        change (ptsTo (mapPtr + 16#64) .full (leBytes64 newGl) ∗
-          ptsTo ((mapPtr + 16#64) + 8#64) .full (leBytes64 0#64)) =
-          (ptsTo (mapPtr + 16#64) .full (leBytes64 newGl) ∗
-            ptsTo (mapPtr + 24#64) .full (leBytes64 0#64))
-        rw [h16_add8]
-      rw [hsplit16]
+    · -- Main branch: blk 2 (`memset`) -> blk 4 (`storePair64`) -> blk 5 (`ret`)
+      intro _
+      wp_steps
+      let oldBs := mirrorCtrlBytes entries.length (entries.map BucketEntry.ctrlByte)
+      have hsym0 :
+          (VDec.V2.CallCfg.ofFn pl hbClearMachCFG hbClearHints
+            ((CallSig.c 1 1 64).stackNeed - hbClearHints.layout.frameSize)
+            (CallSig.c 1 1 64).flavor).symAddr 0 = pl.symAddr "memset" := by
+        simp [VDec.V2.CallCfg.ofFn, VDec.V2.symAddrOfSigs, hbClearMachCFG]
+      iDestruct (hsym0 ▸ hmemsetV2 oldBs) as #hmemsetSpec
+      have hctrl_bnd : h.ctrl.toNat + (2 ^ k + 8) ≤ 2 ^ 64 := by
+        unfold tableAllocBytes at halloc_u64
+        rw [hlen_pow2] at hctrl_nat halloc_u64
+        omega
+      have hmir_len : oldBs.length = 2 ^ k + 8 := by
+        dsimp only [oldBs]
+        rw [hlen_pow2]
+        exact mirrorCtrlBytes_length_of_pow2 hk2 (by simp [hlen_pow2])
+      have hx2_eq : h.bucketMask + 9#64 = BitVec.ofNat 64 (2 ^ k + 8) := by
+        rw [hbmask, hlen_pow2]
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+        change ((2 ^ k - 1) % 2 ^ 64 + 9) % 2 ^ 64 = (2 ^ k + 8) % 2 ^ 64
+        omega
+      have hx2_nat : (h.bucketMask + 9#64).toNat = 2 ^ k + 8 := by
+        rw [hx2_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      wp_call (memsetCallSpec oldBs)
+      iDestruct hCallPost as [hctrl_post _]
+      wp_steps
+      wp_jump
+      wp_steps
+      have h16_add8 : (a0 + 16#64) + 8#64 = a0 + 24#64 := by
+        rw [BitVec.add_assoc]; rfl
+      refine EnvsEntails.conseq_goal
+        (VDec.V2.wpOps_storePair64_full (oldBs1 := leBytes64 h.growthLeft)
+          (oldBs2 := leBytes64 h.items) (by simp) (by simp)) ?_
+      dsimp only [VDec.IR.envGet, VDec.IR.Val.as64]
+      rw [h16_add8]
+      iFrame [hgl hitems]
+      iIntros [hgl' hitems']
+      wp_steps
+      wp_jump
+      wp_steps
+      iMod (tableBucketsOwn_to_empty h.ctrl entries) as hbuckets'
+      wp_ret
+      let entries' := List.replicate entries.length BucketEntry.empty
+      let newGl := BitVec.ofNat 64 (fullCapacity (2 ^ k))
+      let h' : RawMapHdr :=
+        { ctrl := h.ctrl, bucketMask := h.bucketMask, growthLeft := newGl, items := 0#64 }
+      have hnewGl_eq :
+          (if ConditionHolds CondCode.CC (VDec.IR.Val.flags (subPState h.bucketMask 8#64)).asFlags = true then
+             h.bucketMask
+           else (h.bucketMask + 1#64) >>> 3 <<< 3 - (h.bucketMask + 1#64) >>> 3) = newGl := by
+        have hcc : ConditionHolds CondCode.CC (VDec.IR.Val.flags (subPState h.bucketMask 8#64)).asFlags =
+            BitVec.ult h.bucketMask 8#64 := by
+          dsimp only [VDec.IR.Val.asFlags]
+          rw [conditionHolds_CC_subPState]
+          apply Bool.eq_iff_iff.mpr
+          simp [BitVec.lt_def, BitVec.ult]
+        rw [hcc, hbmask, hlen_pow2]
+        exact clear_growthLeft_bv_eq hk2 hk30
       have hent_len : entries'.length = entries.length := List.length_replicate
       have hent_nonempty : entries'.isEmpty = false := by
         cases hrep : entries' with
@@ -625,102 +406,31 @@ theorem hb_clear_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         have h0 : (0#64 : BitVec 64).toNat = 0 := rfl
         rw [hlen_pow2, hnewGl_nat, h0]
         exact swissTableInv_replicate_empty hk2 hk30
-      have href_new : RefinesAssocMap entries' [] := refinesAssocMap_replicate_empty entries.length
-      have hdel_le : entries'.countP BucketEntry.isDeleted ≤ entries.countP BucketEntry.isDeleted := by
+      have htag_ff : BitVec.truncate 8 (BitVec.zeroExtend 64 255#32) = TAG_EMPTY := rfl
+      iDestruct (congrArg (fun v => ptsTo (a0 + 16#64) .full (leBytes64 v)) hnewGl_eq) as hgl''
+      iDestruct (congrArg (fun bs => ptsTo h.ctrl .full bs)
+        (by rw [hx2_nat, htag_ff]; exact hmir_new :
+          List.replicate (h.bucketMask + 9#64).toNat (BitVec.truncate 8 (BitVec.zeroExtend 64 255#32)) =
+          mirrorCtrlBytes entries'.length (entries'.map BucketEntry.ctrlByte))) as hctrl_new
+      iExists entries'
+      iSplit
+      · refine ⟨hent_len, ?_⟩
         dsimp only [entries']
         simp [List.countP_replicate, BucketEntry.isDeleted]
-      have hback_eq :
-          (block (h.ctrl - BitVec.ofNat 64 (16 * entries.length)) (tableAllocBytes entries.length) ∗
-            TableBucketsOwn h.ctrl entries' ∗
-            ptsTo h.ctrl .full (List.replicate (2 ^ k + 8) TAG_EMPTY)) ⊢
-          TableBackingOwn block h' entries' := by
-        unfold TableBackingOwn
+      · iExists h'
         rw [hent_nonempty]
         simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [hent_len, hmir_new, hent_len]
-        refine pure_sepConj_intro_left ?_ Entails.rfl
-        dsimp only [h']
-        refine ⟨hbmask, ?_, rfl, halloc_ne, halloc_al, hctrl_nat, halloc_uva, halloc_u64⟩
-        rw [hnewGl_nat]
-      have hfold :
-          (⌜CalleeSavedPreserved rb rb'⌝ ∗
-            regsOwn rb' ∗
-            StackBelow rb.sp 64 ∗
-            ptsToU64 mapPtr .full h.ctrl ∗
-            ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
-            (ptsToU64 (mapPtr + 16#64) .full newGl ∗ ptsToU64 (mapPtr + 24#64) .full 0#64) ∗
-            block (h.ctrl - BitVec.ofNat 64 (16 * entries.length)) (tableAllocBytes entries.length) ∗
-            TableBucketsOwn h.ctrl entries' ∗
-            ptsTo h.ctrl .full (List.replicate (2 ^ k + 8) TAG_EMPTY)) =
-          (⌜CalleeSavedPreserved rb rb'⌝ ∗
-            regsOwn rb' ∗
-            StackBelow rb.sp 64 ∗
-            (rawMapHdrOwn mapPtr .full h' ∗
-              (block (h.ctrl - BitVec.ofNat 64 (16 * entries.length)) (tableAllocBytes entries.length) ∗
-                TableBucketsOwn h.ctrl entries' ∗
-                ptsTo h.ctrl .full (List.replicate (2 ^ k + 8) TAG_EMPTY)))) := by
-        unfold rawMapHdrOwn; dsimp only [h']; ac_rfl
-      rw [hfold]
-      have hu64 :
-          (rawMapHdrOwn mapPtr .full h' ∗
-            (block (h.ctrl - BitVec.ofNat 64 (16 * entries.length)) (tableAllocBytes entries.length) ∗
-              TableBucketsOwn h.ctrl entries' ∗
-              ptsTo h.ctrl .full (List.replicate (2 ^ k + 8) TAG_EMPTY))) ⊢
-          ∃ₛ e2 : List BucketEntry,
-            ⌜e2.length = entries.length ∧
-              e2.countP BucketEntry.isDeleted ≤ entries.countP BucketEntry.isDeleted⌝ ∗
-            ∃ₛ hdr2 : RawMapHdr,
-              ⌜mapPtr ≠ 0#64 ∧
-                mapPtr.toNat % 8 = 0 ∧
-                mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-                SwissTableInv e2 hdr2.growthLeft.toNat hdr2.items.toNat ∧
-                RefinesAssocMap e2 []⌝ ∗
-              rawMapHdrOwn mapPtr .full hdr2 ∗
-              TableBackingOwn block hdr2 e2 := by
-        refine Entails.trans (sepConj_mono_right _ hback_eq) ?_
-        refine Entails.trans ?_
-          (sepExists_intro (Φ := fun e2 =>
-            ⌜e2.length = entries.length ∧
-              e2.countP BucketEntry.isDeleted ≤ entries.countP BucketEntry.isDeleted⌝ ∗
-            ∃ₛ hdr2 : RawMapHdr,
-              ⌜mapPtr ≠ 0#64 ∧
-                mapPtr.toNat % 8 = 0 ∧
-                mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-                SwissTableInv e2 hdr2.growthLeft.toNat hdr2.items.toNat ∧
-                RefinesAssocMap e2 []⌝ ∗
-              rawMapHdrOwn mapPtr .full hdr2 ∗
-              TableBackingOwn block hdr2 e2) entries')
-        refine pure_sepConj_intro_left ⟨hent_len, hdel_le⟩ ?_
-        refine Entails.trans ?_
-          (sepExists_intro (Φ := fun hdr2 =>
-            ⌜mapPtr ≠ 0#64 ∧
-              mapPtr.toNat % 8 = 0 ∧
-              mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-              SwissTableInv entries' hdr2.growthLeft.toNat hdr2.items.toNat ∧
-              RefinesAssocMap entries' []⌝ ∗
-            rawMapHdrOwn mapPtr .full hdr2 ∗
-            TableBackingOwn block hdr2 entries') h')
-        exact pure_sepConj_intro_left ⟨hmap_ne, hmap_al, hmap_bnd, hinv_new, href_new⟩ Entails.rfl
-      exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ hu64))
-    · -- Symbolic execution of `0x08..0x5c`
-      sym_stack_alloc 32
-      sym_steps
-      sym_call hmemset
-      sym_steps
-      sym_stack_free
-      sym_ret
-      have hubfm1 : (BitfieldOp.UBFM == BitfieldOp.UBFM && decide True) = true := rfl
-      have hubfm2 : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
-      have htag_ff :
-          BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 255#64)) = TAG_EMPTY := rfl
-      have hdec_lt : ∀ a b : BitVec 64, decide (a < b) = BitVec.ult a b := by
-        intro a b
-        apply Bool.eq_iff_iff.mpr
-        simp [BitVec.lt_def, BitVec.ult]
-      rw [hubfm1, hubfm2]
-      simp only [↓reduceIte]
-      rw [hx2_nat, htag_ff, hdec_lt, hbmask, hlen_pow2, clear_growthLeft_bv_eq hk2 hk30]
-      exact Entails.trans (sepConj_elim_right ctx _) (bupd_intro _)
+        iSplit
+        · exact ⟨hmap_ne, hmap_al, hmap_bnd, hinv_new, refinesAssocMap_replicate_empty entries.length⟩
+        · iSplitL [hctrl hmask hgl'' hitems']
+          · iFrame!
+          · iSplit
+            · dsimp only [h']
+              rw [hent_len]
+              exact ⟨hbmask, by rw [hnewGl_nat], rfl, halloc_ne, halloc_al,
+                hctrl_nat, halloc_uva, halloc_u64⟩
+            · rw [hent_len]
+              iFrame!
 
 /-- Symbol-level contract for `hashbrown_clear` matching `HashbrownMapOps.clear_ok`. -/
 @[fn_spec "hashbrown_clear"]

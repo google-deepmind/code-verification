@@ -52,19 +52,15 @@ open Symbolic.Swarm.CREF.TR.RecvDec
 theorem ini_aliceStart_eq_of_iniStep {interpretation : ExternInterpretation} {r : ProtocolSetup}
     (hwf : ProtocolSetupWF r) {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
     {g : Ghost} {ms₀ pre post : List Move} {m : Move} {acc : List MachineEvent}
-    {bundle : HwBytes} {ds : List HwBytes}
-    (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc
+    {bundle : HwBytes} {ds : List HwBytes} (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc
       (.recv bundle :: ds.map MachineEvent.rng))
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
-    (hstep_m : IniStep r.alice (.recv bundle :: ds.map MachineEvent.rng)
-      (runMoves pre (runTraceMoves r ms₀)).1 m)
-    (hvis_m : List.Forall₂ (EventMatchesEntry interpretation r S g)
-      (.recv bundle :: ds.map MachineEvent.rng)
+    (hstep_m : IniStep r.alice (.recv bundle :: ds.map MachineEvent.rng) (runMoves pre (runTraceMoves r ms₀)).1 m)
+    (hvis_m : List.Forall₂ (EventMatchesEntry interpretation r S g) (.recv bundle :: ds.map MachineEvent.rng)
       (m.vis (runMoves pre (runTraceMoves r ms₀)).1))
     (hex : ExplainsMoves interpretation r S who ok g (ms₀ ++ (pre ++ m :: post))
       (acc ++ (.recv bundle :: ds.map MachineEvent.rng)))
-    (hok : ok (callStarts acc).length = true)
-    (hds_lens : ds.map List.length = initiateFullDrawLengths) :
+    (hok : ok (callStarts acc).length = true) (hds_lens : ds.map List.length = initiateFullDrawLengths) :
     ∃ (bh : DY.Libsignal.PQXDH.BundleHandles) (shown : Nat),
       35 ≤ shown ∧ m = .aliceStart r.alice r.bob 4 6 bh shown := by
   let tr := (runMoves pre (runTraceMoves r ms₀)).1
@@ -104,8 +100,7 @@ theorem ini_aliceStart_eq_of_iniStep {interpretation : ExternInterpretation} {r 
       rcases hstep_m.1 with h | h
       · cases h
       · exact Option.some.inj h
-    have hb : b = r.bob :=
-      hB.run.2.2.2.2.2.1 (.aliceStart a b idStateIdx regIdxB bh shown) (by simp)
+    have hb : b = r.bob := hB.run.2.2.2.2.2.1 (.aliceStart a b idStateIdx regIdxB bh shown) (by simp)
     subst ha hb
     have hexp : exposures tr ((Move.aliceStart r.alice r.bob idStateIdx regIdxB bh shown).next tr) = [] :=
       exposures_nil_of_not_leakKind rfl (fun hc => nomatch hc)
@@ -138,8 +133,7 @@ theorem ini_aliceStart_eq_of_iniStep {interpretation : ExternInterpretation} {r 
       omega
     · rw [htr_eq] at hstA hregB
       have hid4 : idStateIdx = 4 := iniP_alice_st_idx_eq_4 hNe hnoSetup hstA
-      have hreg6 : regIdxB = 6 := iniP_bob_id_idx_eq_6 hNe hnoSetup
-        ((DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hregB)
+      have hreg6 : regIdxB = 6 := iniP_bob_id_idx_eq_6 hNe hnoSetup ((DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hregB)
       subst hid4 hreg6; exact ⟨bh, shown, hshown, rfl⟩
   | _ => exact False.elim hrk
 
@@ -163,8 +157,7 @@ private theorem ini_movesAnchored_aliceStart_to_35 (pre' post : List Move)
   | cons m pre' ih => exact ⟨h.1, ih (m.next tr) h.2⟩
 
 private theorem ini_compromises_aliceStart_eq_35 (pre' post : List Move)
-    (a b : Participant) (idStateIdx regIdxB : Nat)
-    (bh : PQXDH.BundleHandles) (shown : Nat) (tr : ExecTrace) :
+    (a b : Participant) (idStateIdx regIdxB : Nat) (bh : PQXDH.BundleHandles) (shown : Nat) (tr : ExecTrace) :
     compromisesCurrentFrom tr (pre' ++ Move.aliceStart a b idStateIdx regIdxB bh shown :: post) =
       compromisesCurrentFrom tr (pre' ++ Move.aliceStart a b idStateIdx regIdxB bh 35 :: post) := by
   induction pre' generalizing tr with
@@ -172,8 +165,7 @@ private theorem ini_compromises_aliceStart_eq_35 (pre' post : List Move)
   | cons m pre' ih =>
     cases m <;> dsimp only [List.cons_append, compromisesCurrentFrom, Move.next, Move.act] <;> rw [ih]
 
-private theorem ini_ownSalts_aliceStart_eq_35 (pre' post : List Move)
-    (a b : Participant) (idStateIdx regIdxB : Nat)
+private theorem ini_ownSalts_aliceStart_eq_35 (pre' post : List Move) (a b : Participant) (idStateIdx regIdxB : Nat)
     (bh : PQXDH.BundleHandles) (shown : Nat) (tr : ExecTrace) :
     ownSaltsFrom tr (pre' ++ Move.aliceStart a b idStateIdx regIdxB bh shown :: post) =
       ownSaltsFrom tr (pre' ++ Move.aliceStart a b idStateIdx regIdxB bh 35 :: post) := by
@@ -183,8 +175,7 @@ private theorem ini_ownSalts_aliceStart_eq_35 (pre' post : List Move)
     cases m <;> dsimp only [List.cons_append, ownSaltsFrom, Move.next, Move.act] <;> rw [ih]
 
 private theorem ini_runMoves_take_aliceStart_eq_35 (pre' post : List Move)
-    (a b : Participant) (idStateIdx regIdxB : Nat)
-    (bh : PQXDH.BundleHandles) (shown k : Nat) (tr : ExecTrace) :
+    (a b : Participant) (idStateIdx regIdxB : Nat) (bh : PQXDH.BundleHandles) (shown k : Nat) (tr : ExecTrace) :
     (runMoves (List.take k (pre' ++ Move.aliceStart a b idStateIdx regIdxB bh shown :: post)) tr).1 =
       (runMoves (List.take k (pre' ++ Move.aliceStart a b idStateIdx regIdxB bh 35 :: post)) tr).1 := by
   induction pre' generalizing tr k with
@@ -195,21 +186,18 @@ private theorem ini_runMoves_take_aliceStart_eq_35 (pre' post : List Move)
     | succ k => exact ih k (m.next tr)
 
 private theorem ini_peerFaithful_aliceStart_to_35 {r : ProtocolSetup} (pre' post : List Move)
-    (a b : Participant) (idStateIdx regIdxB : Nat)
-    (bh : PQXDH.BundleHandles) (shown : Nat)
+    (a b : Participant) (idStateIdx regIdxB : Nat) (bh : PQXDH.BundleHandles) (shown : Nat)
     (hp : PeerFaithful r (pre' ++ Move.aliceStart a b idStateIdx regIdxB bh shown :: post)) :
     PeerFaithful r (pre' ++ Move.aliceStart a b idStateIdx regIdxB bh 35 :: post) := by
   intro m hm
   rcases List.mem_append.mp hm with hm1 | hm2
   · exact hp m (List.mem_append_left _ hm1)
   · rcases List.mem_cons.mp hm2 with rfl | hm3
-    · exact hp (.aliceStart a b idStateIdx regIdxB bh shown)
-        (List.mem_append_right _ List.mem_cons_self)
+    · exact hp (.aliceStart a b idStateIdx regIdxB bh shown) (List.mem_append_right _ List.mem_cons_self)
     · exact hp m (List.mem_append_right _ (List.mem_cons_of_mem _ hm3))
 
 private theorem ini_stateFaithful_aliceStart_to_35 {r : ProtocolSetup} (pre' post : List Move)
-    (a b : Participant) (idStateIdx regIdxB : Nat)
-    (bh : PQXDH.BundleHandles) (shown : Nat)
+    (a b : Participant) (idStateIdx regIdxB : Nat) (bh : PQXDH.BundleHandles) (shown : Nat)
     (hs : StateFaithful r (pre' ++ Move.aliceStart a b idStateIdx regIdxB bh shown :: post)) :
     StateFaithful r (pre' ++ Move.aliceStart a b idStateIdx regIdxB bh 35 :: post) := by
   have hget : ∀ (k : Nat) (m : Move) (p : Participant) (s : Nat) (b' : Bool),
@@ -236,8 +224,7 @@ private theorem ini_stateFaithful_aliceStart_to_35 {r : ProtocolSetup} (pre' pos
   exact hs i j mi mj p k b' hij hi' hj' hli (htr_i ▸ hoki) hlj
 
 private theorem ini_modelRun_aliceStart_to_35 {r : ProtocolSetup} (pre' post : List Move)
-    (a b : Participant) (idStateIdx regIdxB : Nat)
-    (bh : PQXDH.BundleHandles) {shown : Nat} (hshown : 35 ≤ shown)
+    (a b : Participant) (idStateIdx regIdxB : Nat) (bh : PQXDH.BundleHandles) {shown : Nat} (hshown : 35 ≤ shown)
     (hrun : ModelRun r (pre' ++ Move.aliceStart a b idStateIdx regIdxB bh shown :: post)) :
     ModelRun r (pre' ++ Move.aliceStart a b idStateIdx regIdxB bh 35 :: post) := by
   refine ⟨hrun.1, fun m hm => ?_, ?_⟩
@@ -266,8 +253,7 @@ private theorem ini_modelRun_aliceStart_to_35 {r : ProtocolSetup} (pre' post : L
 private theorem ini_matchedPrefix_mid_aliceStart_35 {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms₀ pre post : List Move}
     {acc blk : List MachineEvent} {a b : Participant} {idStateIdx regIdxB : Nat}
-    {bh : PQXDH.BundleHandles} {shown : Nat} (hshown : 35 ≤ shown)
-    (hm_full : MatchedPrefix interpretation r S who g
+    {bh : PQXDH.BundleHandles} {shown : Nat} (hshown : 35 ≤ shown) (hm_full : MatchedPrefix interpretation r S who g
       (ms₀ ++ (pre ++ Move.aliceStart a b idStateIdx regIdxB bh shown :: post)) (acc ++ blk))
     (hpost : MovesFrom InvisibleNoEffect
       ((Move.aliceStart a b idStateIdx regIdxB bh 35).next (runMoves pre (runTraceMoves r ms₀)).1) post) :
@@ -297,8 +283,7 @@ private theorem ini_matchedPrefix_mid_aliceStart_35 {interpretation : ExternInte
   have htr_eq : runTraceMoves r (ms₁ ++ [Move.aliceStart a b idStateIdx regIdxB bh 35]) =
       runTraceMoves r (ms₁ ++ [Move.aliceStart a b idStateIdx regIdxB bh shown]) := by
     simpa using (ini_runTrace_aliceStart_eq_35 r ms₁ [] [] a b idStateIdx regIdxB bh shown).symm
-  refine ⟨hm_shown.1,
-    ini_modelRun_aliceStart_to_35 ms₁ [] a b idStateIdx regIdxB bh hshown hm_shown.2.1,
+  refine ⟨hm_shown.1, ini_modelRun_aliceStart_to_35 ms₁ [] a b idStateIdx regIdxB bh hshown hm_shown.2.1,
     ?_, ?_, ?_, ?_⟩
   · have hrf_pre : RoleFaithful r who ms₁ := roleFaithful_prefix hm_shown.2.2.1
     have hwho_a : who[callCount (runVis r ms₁)]? = some a := by
@@ -332,8 +317,7 @@ private theorem ini_matchedPrefix_mid_aliceStart_35 {interpretation : ExternInte
 
 /-- Canonical 34-piece hardware RNG draw list extracted from a 192-byte CLI `coins` buffer. -/
 @[expose] def initiateDrawsOfCoins (coins : HwBytes) : List HwBytes :=
-  [coins.take 32] ++ (List.range 32).map (fun i => (coins.drop (32 + 4 * i)).take 4) ++
-    [(coins.drop 160).take 32]
+  [coins.take 32] ++ (List.range 32).map (fun i => (coins.drop (32 + 4 * i)).take 4) ++ [(coins.drop 160).take 32]
 
 private theorem take_append_take_drop :
     ∀ (m n : Nat) (bs : HwBytes), bs.take m ++ (bs.drop m).take n = bs.take (m + n)
@@ -343,8 +327,7 @@ private theorem take_append_take_drop :
     simp only [List.take_succ_cons, List.drop_succ_cons, List.cons_append, Nat.succ_add]
     exact congrArg (b :: ·) (take_append_take_drop m n bs)
 
-private theorem flatten_four_byte_slices :
-    ∀ (k : Nat) (bs : HwBytes),
+private theorem flatten_four_byte_slices : ∀ (k : Nat) (bs : HwBytes),
       ((List.range k).map (fun i => (bs.drop (4 * i)).take 4)).flatten = bs.take (4 * k)
   | 0, bs => by simp
   | k + 1, bs => by
@@ -358,8 +341,7 @@ theorem initiateDrawsOfCoins_lengths {coins : HwBytes} (hlen : coins.length = 19
   simp only [List.map_append, List.map_cons, List.map_nil, List.map_map, Function.comp_def]
   have h0 : (coins.take 32).length = 32 := by simp [hlen]
   have h33 : ((coins.drop 160).take 32).length = 32 := by simp [hlen]
-  have hmid : (List.range 32).map (fun i => ((coins.drop (32 + 4 * i)).take 4).length) =
-      List.replicate 32 4 := by
+  have hmid : (List.range 32).map (fun i => ((coins.drop (32 + 4 * i)).take 4).length) = List.replicate 32 4 := by
     apply List.ext_getElem
     · simp
     · intro i hi1 _
@@ -403,8 +385,7 @@ theorem coinSplit_initiate_step (bundle coins : HwBytes) (ds : List HwBytes)
   .keep (fun _ h => by cases h) (by simpa using (CoinSplit.split hne hpre CoinSplit.nil))
 
 theorem coinSplit_initiate_full {coins : HwBytes} (bundle : HwBytes) (hlen : coins.length = 192) :
-    CoinSplit [.recv bundle, .rng coins]
-      (.recv bundle :: (initiateDrawsOfCoins coins).map MachineEvent.rng) :=
+    CoinSplit [.recv bundle, .rng coins] (.recv bundle :: (initiateDrawsOfCoins coins).map MachineEvent.rng) :=
   coinSplit_initiate_step bundle coins (initiateDrawsOfCoins coins)
     (initiateDrawsOfCoins_nonempty hlen) ⟨[], by rw [initiateDrawsOfCoins_flatten hlen, List.append_nil]⟩
 
@@ -413,28 +394,21 @@ theorem coinSplit_initiate_full {coins : HwBytes} (bundle : HwBytes) (hlen : coi
 /-- Steps `Clean`, `PureCRel`, and `COpkRelC` across an accepted `session_initiate` call. -/
 theorem ini_ok_pure_step (interpretation : ExternInterpretation)
     (hext : ExternContractsHoldCli interpretation) (r : ProtocolSetup) (hwf : ProtocolSetupWF r)
-    (S : OpaqueSymbolSemantics) (hSeq : S = compSemOf interpretation r)
-    (who : List Participant) (ok : Nat → Bool)
+    (S : OpaqueSymbolSemantics) (hSeq : S = compSemOf interpretation r) (who : List Participant) (ok : Nat → Bool)
     (records : Participant → Option HwBytes) (sent accepted : List HwBytes) (opkUsed : Bool)
     (acc : List MachineEvent) (bundle : HwBytes) (ds : List HwBytes) (recState : HwBytes)
     (hclean₀ : ∃ g₀ ms₀, Clean interpretation r S who ok g₀ ms₀ acc)
     (hrel : PureCRel interpretation r S who ok records sent accepted acc)
-    (hopk : COpkRelC interpretation r S who ok opkUsed acc)
-    (hwho_cs : who[(callStarts acc).length]? = some r.alice)
-    (hhon : HonestBundle interpretation r bundle)
-    (hbin : IniOkBin bundle ds)
+    (hopk : COpkRelC interpretation r S who ok opkUsed acc) (hwho_cs : who[(callStarts acc).length]? = some r.alice)
+    (hhon : HonestBundle interpretation r bundle) (hbin : IniOkBin bundle ds)
     (hV1 : AliceInitiatedV1PostPure interpretation r bundle ds recState) :
     let records' := fun q => if q = r.alice then some recState else records q
     (callStarts (.recv bundle :: ds.map MachineEvent.rng)).length = 1 ∧
-    (∃ g ms, MatchedPrefix interpretation r S who g ms
-      (acc ++ (.recv bundle :: ds.map MachineEvent.rng))) ∧
-    (ok (callStarts acc).length = true →
-      (∃ g ms, Clean interpretation r S who ok g ms
+    (∃ g ms, MatchedPrefix interpretation r S who g ms (acc ++ (.recv bundle :: ds.map MachineEvent.rng))) ∧
+    (ok (callStarts acc).length = true → (∃ g ms, Clean interpretation r S who ok g ms
         (acc ++ (.recv bundle :: ds.map MachineEvent.rng))) ∧
-      PureCRel interpretation r S who ok records' sent accepted
-        (acc ++ (.recv bundle :: ds.map MachineEvent.rng)) ∧
-      COpkRelC interpretation r S who ok opkUsed
-        (acc ++ (.recv bundle :: ds.map MachineEvent.rng))) := by
+      PureCRel interpretation r S who ok records' sent accepted (acc ++ (.recv bundle :: ds.map MachineEvent.rng)) ∧
+      COpkRelC interpretation r S who ok opkUsed (acc ++ (.recv bundle :: ds.map MachineEvent.rng))) := by
   subst hSeq
   intro records'
   let S0 := compSemOf interpretation r
@@ -442,21 +416,17 @@ theorem ini_ok_pure_step (interpretation : ExternInterpretation)
     rw [ini_callStarts_blk bundle ds]; rfl
   obtain ⟨g₀, ms₀, hc₀⟩ := hclean₀
   obtain ⟨ms_opk, bh₀, g₀', -, -, -, hm₀'⟩ :=
-    ini_matchedPrefix_initOk interpretation hext r hwf who g₀ ms₀ acc bundle ds
-      hc₀.matched hwho_cs hhon hbin
+    ini_matchedPrefix_initOk interpretation hext r hwf who g₀ ms₀ acc bundle ds hc₀.matched hwho_cs hhon hbin
   refine ⟨hcs_blk, ⟨g₀', _, hm₀'⟩, fun hok_j => ?_⟩
-  have hbka' : BobRecordBaseKeyInAccepted r records' accepted :=
-    ini_ok_bka hwf recState hrel.bka
+  have hbka' : BobRecordBaseKeyInAccepted r records' accepted := ini_ok_bka hwf recState hrel.bka
   have hbkn' : PureBobKyberNone r records' := by
     intro rr hrr
     dsimp only [records'] at hrr
     simp only [hwf.1.symm, ↓reduceIte] at hrr
     exact hrel.bkn rr hrr
-  have hooo' : COooAll records' :=
-    ini_ok_cOOO interpretation r bundle ds recState hV1 hrel.oooAll
+  have hooo' : COooAll records' := ini_ok_cOOO interpretation r bundle ds recState hV1 hrel.oooAll
   obtain ⟨ms_opk_cl, bh_cl, g_cl, -, -, -, hc_cl⟩ :=
-    ini_clean_initOk interpretation hext r hwf who ok g₀ ms₀ acc bundle ds
-      hc₀ hwho_cs hok_j hhon hbin
+    ini_clean_initOk interpretation hext r hwf who ok g₀ ms₀ acc bundle ds hc₀ hwho_cs hok_j hhon hbin
   have hhead : ∀ e ∈ (MachineEvent.recv bundle :: ds.map MachineEvent.rng).head?,
       eventKind e = .recv ∨ eventKind e = .pt := by
     intro e he; simp only [List.head?_cons, Option.mem_def, Option.some.injEq] at he
@@ -464,17 +434,14 @@ theorem ini_ok_pure_step (interpretation : ExternInterpretation)
   have hbi : IniBlockShape (.recv bundle :: ds.map MachineEvent.rng) := by
     refine ⟨⟨bundle, rfl⟩, fun e he => ?_⟩
     simp only [List.tail_cons, List.mem_map] at he; obtain ⟨d, _, rfl⟩ := he; rfl
-  refine ⟨⟨g_cl, _, hc_cl⟩,
-    ⟨hooo', TR.sendsFit_append hrel.sendsFit (ini_sendsFit bundle ds), hbka', hbkn',
+  refine ⟨⟨g_cl, _, hc_cl⟩, ⟨hooo', TR.sendsFit_append hrel.sendsFit (ini_sendsFit bundle ds), hbka', hbkn',
       fun g ms hcl => ?_⟩,
-    cOpkRelC_of_no_accept hopk (fun h => h) hhead ini_prefix_reachable
-      (ini_no_accept_in_blk bundle ds)⟩
+    cOpkRelC_of_no_accept hopk (fun h => h) hhead ini_prefix_reachable (ini_no_accept_in_blk bundle ds)⟩
   obtain ⟨ms_p, δ, rfl, hpre_mp, hmatch⟩ :=
     matchedPrefix_split hcl.matched hhead (ini_prefix_reachable g ms hcl.matched)
   have hB : XplBlock interpretation r S0 who g ms_p δ acc (.recv bundle :: ds.map MachineEvent.rng) :=
     ⟨hpre_mp, hcl.matched.2.1, hmatch⟩
-  have hcl_pre : Clean interpretation r S0 who ok g ms_p acc :=
-    clean_prefix hpre_mp.2.2.2.2.2.length_eq hcl
+  have hcl_pre : Clean interpretation r S0 who ok g ms_p acc := clean_prefix hpre_mp.2.2.2.2.2.length_eq hcl
   obtain ⟨hrelAt₀, hbks₀⟩ := hrel.clean g ms_p hcl_pre
   have hne : (MachineEvent.recv bundle :: ds.map MachineEvent.rng) ≠ [] := List.cons_ne_nil _ _
   have htail : ∀ e ∈ (MachineEvent.recv bundle :: ds.map MachineEvent.rng).tail,
@@ -484,15 +451,12 @@ theorem ini_ok_pure_step (interpretation : ExternInterpretation)
   obtain ⟨pre, m, post, rfl, hpre, ⟨hs, ha, hvis_m⟩, hpost⟩ := xpl_oneMove hB hhead hne htail
   have hdf : DeltaFaithful r.alice (runTraceMoves r ms_p) (pre ++ m :: post) :=
     ini_deltaFaithful_of_explains hB hcl.1 hwho_cs
-  have hact_m : ActorIn r.alice m :=
-    actorIn_of_vis_ne_nil hdf (vis_ne_nil_of_forall₂ hvis_m hne)
+  have hact_m : ActorIn r.alice m := actorIn_of_vis_ne_nil hdf (vis_ne_nil_of_forall₂ hvis_m hne)
   have hstep_m : IniStep r.alice (.recv bundle :: ds.map MachineEvent.rng)
       (runMoves pre (runTraceMoves r ms_p)).1 m :=
     xplStep_ini hs ha hvis_m hbi hact_m
-  obtain ⟨bh, shown, hshown, rfl⟩ :=
-    ini_aliceStart_eq_of_iniStep hwf hB hpre hstep_m hvis_m hcl.1 hok_j hbin.lens
-  have hm_mid35 : MatchedPrefix interpretation r S0 who g
-      (ms_p ++ pre ++ [.aliceStart r.alice r.bob 4 6 bh 35])
+  obtain ⟨bh, shown, hshown, rfl⟩ := ini_aliceStart_eq_of_iniStep hwf hB hpre hstep_m hvis_m hcl.1 hok_j hbin.lens
+  have hm_mid35 : MatchedPrefix interpretation r S0 who g (ms_p ++ pre ++ [.aliceStart r.alice r.bob 4 6 bh 35])
       (acc ++ (.recv bundle :: ds.map MachineEvent.rng)) :=
     ini_matchedPrefix_mid_aliceStart_35 hshown hcl.matched hpost
   have hrelAt35 := ini_ok_step_pureCRelAt interpretation hext r hwf

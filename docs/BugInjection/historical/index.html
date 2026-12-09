@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Historical libsignal Vulnerabilities | Bug-Injection Catalog</title>
-  <meta name="description" content="Plain-language walkthroughs, ported Rust diffs, CLI attack witnesses, and Lean ELF-direct disproofs for the four registered historical libsignal vulnerabilities: 2 proved Cheval, Jacomme, and Richards (2026) disproofs and 2 open CV2F* ACM CCS '26 UKS entries.">
+  <meta name="description" content="Plain-language walkthroughs, ported Rust diffs, CLI attack witnesses, and Lean ELF-direct disproofs for all four registered historical libsignal vulnerabilities: 2 Cheval, Jacomme, and Richards (2026) disproofs and 2 CV2F* ACM CCS '26 UKS disproofs (all 4 proved, 0 sorry).">
   <link rel="stylesheet" href="../synthetic/styles.css">
 </head>
 <body>
@@ -27,7 +27,7 @@
         <li><a class="nav-link" href="small-subgroup.html"><span class="nav-num">#1</span><span>SmallSubgroup (<code>5293caa6</code>)</span></a></li>
         <li><a class="nav-link" href="weak-state.html"><span class="nav-num">#2</span><span>WeakState (<code>cd361186</code>)</span></a></li>
       </ul>
-      <div class="nav-group-label" style="margin-top:0.95rem;">Open CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
+      <div class="nav-group-label" style="margin-top:0.95rem;">Proved CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
       <ul class="nav-list">
         <li><a class="nav-link" href="wrong-receiver-uks.html"><span class="nav-num">#3</span><span>WrongReceiverUks (<code>98794de7</code>)</span></a></li>
         <li><a class="nav-link" href="wrong-sender-uks.html"><span class="nav-num">#4</span><span>WrongSenderUks (<code>81afdfe2</code>)</span></a></li>
@@ -40,7 +40,7 @@
       <div class="sidebar-brand">
         <a href="index.html">
           <div class="sidebar-title">libsignal Historical Bugs</div>
-          <div class="sidebar-subtitle">2 Proved Cheval &rsquo;26 &amp; 2 Open CV2F&starf; CCS &rsquo;26</div>
+          <div class="sidebar-subtitle">4 Proved (Cheval &rsquo;26 &amp; CV2F&starf; CCS &rsquo;26)</div>
         </a>
       </div>
       <div class="nav-group-label">Start Here</div>
@@ -55,7 +55,7 @@
         <li><a class="nav-link" href="small-subgroup.html"><span class="nav-num">#1</span><span>SmallSubgroup (<code>5293caa6</code>)</span></a></li>
         <li><a class="nav-link" href="weak-state.html"><span class="nav-num">#2</span><span>WeakState (<code>cd361186</code>)</span></a></li>
       </ul>
-      <div class="nav-group-label" style="margin-top:0.95rem;">Open CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
+      <div class="nav-group-label" style="margin-top:0.95rem;">Proved CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
       <ul class="nav-list">
         <li><a class="nav-link" href="wrong-receiver-uks.html"><span class="nav-num">#3</span><span>WrongReceiverUks (<code>98794de7</code>)</span></a></li>
         <li><a class="nav-link" href="wrong-sender-uks.html"><span class="nav-num">#4</span><span>WrongSenderUks (<code>81afdfe2</code>)</span></a></li>
@@ -71,7 +71,7 @@
         <div class="breadcrumb"><a href="../index.html">Bug Injection</a> &rsaquo; Historical Vulnerabilities</div>
         <h1>Historical <code>libsignal</code> Vulnerabilities</h1>
         <p class="lead">
-          To test whether our formal security theorem catches real, subtle protocol bugs—not just synthetic probes we authored ourselves—we reintroduced the two historical <code>libsignal</code> implementation vulnerabilities reported by Cheval, Jacomme, and Richards (IEEE S&amp;P 2026; <a href="https://eprint.iacr.org/2026/727" target="_blank" rel="noopener">ePrint 2026/727</a>). For each bug, we reverse-applied its upstream Signal fix commit onto <code>libsignal v0.105.4</code>, compiled the patched <code>libsignal-cli</code> AArch64 ELF binary (<code>mutantCliElfBytes</code>), and proved <code>&not; SignalSessionSecure mutantCliElfBytes</code> in Lean with zero <code>sorry</code>s and only Lean&rsquo;s three standard axioms.
+          To test whether our formal security theorem catches real, subtle protocol bugs—not just synthetic probes we authored ourselves—we reintroduced four historical <code>libsignal</code> implementation vulnerabilities: the two bugs reported by Cheval, Jacomme, and Richards (IEEE S&amp;P 2026; <a href="https://eprint.iacr.org/2026/727" target="_blank" rel="noopener">ePrint 2026/727</a>) and the two Unknown Key-Share (UKS) address-binding bugs reported in <em>CV2F&starf;</em> (Blanchet, Fromherz, Jacomme, Lipp, and Mera, ACM CCS &rsquo;26; <a href="https://hal.science/hal-05741445" target="_blank" rel="noopener">hal-05741445</a>). For each bug, we reverse-applied its upstream Signal fix commit onto <code>libsignal v0.105.4</code>, compiled the patched <code>libsignal-cli</code> AArch64 ELF binary (<code>mutantCliElfBytes</code>), and proved <code>&not; SignalSessionSecure mutantCliElfBytes</code> in Lean with zero <code>sorry</code>s and only Lean&rsquo;s three standard axioms.
         </p>
         <p>
           Unlike the <a href="../synthetic/index.html">Synthetic Spec-Audit Mutants</a> (white-box probes measuring specification coverage) and the <a href="../natural/index.html">Spec-Blind Natural Mutants</a> (46 newly authored safe-Rust patches modeled on 2024&ndash;2026 Signal fixes), these historical bugs replay verbatim production vulnerabilities that once shipped in <code>signalapp/libsignal</code> before being patched upstream.
@@ -84,15 +84,15 @@
           </div>
           <div class="meta-item">
             <span class="meta-label">Proved Historical Bugs</span>
-            <span class="meta-value">2 Cheval &rsquo;26 Bugs<br><span class="tag tag-accent"><code>5293caa6</code> &amp; <code>cd361186</code></span></span>
+            <span class="meta-value">4 / 4 Historical Bugs<br><span class="tag tag-accent">Cheval &rsquo;26 &amp; CV2F&starf; CCS &rsquo;26</span></span>
           </div>
           <div class="meta-item">
             <span class="meta-label">Symbolic Disproof Status</span>
-            <span class="meta-value">2 / 2 ELF-Direct Disproofs<br><span class="tag tag-verified">Machine-Checked (0 sorry)</span></span>
+            <span class="meta-value">4 / 4 ELF-Direct Disproofs<br><span class="tag tag-verified">Machine-Checked (0 sorry)</span></span>
           </div>
           <div class="meta-item">
-            <span class="meta-label">Open Registry Additions</span>
-            <span class="meta-value">2 CV2F&starf; CCS &rsquo;26 UKS<br><span class="tag tag-conditional">Witnesses Checked (Open)</span></span>
+            <span class="meta-label">Upstream Fix Commits</span>
+            <span class="meta-value"><code>5293caa6</code> &middot; <code>cd361186</code><br><code>98794de7</code> &middot; <code>81afdfe2</code></span>
           </div>
         </div>
 
@@ -127,7 +127,7 @@
 
         <h2 id="how-disproofs-work"><span class="sec-num">Part 2</span> How Each ELF-Direct Disproof Works</h2>
         <p>
-          For clean <code>libsignal v0.105.4</code>, <code>signal_session_secure : SignalSessionSecure cliElfBytes</code> (<code>Symbolic/Theorems/Security.lean</code>) is proved unconditionally at the real cryptographic primitives. For each historical bug, we prove the exact negation <code>&not; SignalSessionSecure mutantCliElfBytes</code> by splitting the argument into two independent halves via <code>BugInjection/Framework/CliShapePlaced.lean</code> and <code>BugInjection/Framework/Split.lean</code>:
+          For clean <code>libsignal v0.105.4</code>, <code>signal_session_secure : SignalSessionSecure cliElfBytes</code> (<code>Symbolic/Theorems/Security.lean</code>) is proved unconditionally at the real cryptographic primitives. For each historical bug, we prove the exact negation <code>&not; SignalSessionSecure mutantCliElfBytes</code> by splitting the argument into two independent halves via <code>BugInjection/Framework/KeygenShape.lean</code> and <code>BugInjection/Framework/Split.lean</code>:
         </p>
 
         <div class="catch-steps">
@@ -137,7 +137,7 @@
               <span class="tag tag-verified">Built in Default Lake Build</span>
             </div>
             <p>
-              Given the recorded CLI witness trace <code>trace</code> and pinned setup <code>setup</code> (<code>Witness.lean</code>), <code>SpecHalf</code> proves that for every valid real-primitive extern interpretation and protocol setup satisfying <code>CliSetupMatchesRealPinned setup</code> and real SPQR V1 semantics (<code>withRealSpqr</code>), neither a valid symbolic run (<code>Explains</code>) nor any cryptographic collision excuse (<code>CollisionAfterExplainedPrefix</code> / <code>NextEventCollides</code>) can account for <code>trace</code>. A companion theorem <code>nonvacuous : &exist; i r, fits i r</code> (<code>NonVacuity.lean</code>) ensures the premise cannot hold vacuously.
+              Given the recorded CLI witness trace <code>traceKg</code> and directory-opaque <code>keygen</code> setup <code>keygenSetup</code> (<code>Witness.lean</code>), <code>SpecHalf</code> proves that for every valid real-primitive extern interpretation and <code>keygen</code> boot satisfying <code>KeygenFitsPinned</code> under the closed 11-field <code>realOpaqueSem</code> (real SPQR V1, Kyber-1024, XEdDSA, and <code>vk := pubBytes interp</code>; zero existential <code>SetupSymbolSemantics</code>), neither a valid symbolic run (<code>ExplainsKeygen</code>) nor any cryptographic collision excuse (<code>CollisionAfterExplainedPrefixKeygen</code> / <code>NextEventCollidesKeygen</code>) can account for <code>traceKg</code>. A companion theorem <code>nonvacuous</code> (<code>NonVacuity.lean</code>) ensures the premise cannot hold vacuously.
             </p>
           </div>
 
@@ -147,7 +147,7 @@
               <span class="tag tag-verified">Zero-Hook Mutant ELF Replay</span>
             </div>
             <p>
-              Under <code>CV_BUG_INJECTION=&lt;bug&gt;</code>, the mutant <code>libsignal-cli</code> binary is linked with the exact stock <code>ld.lld</code> recipe used for <code>cliElfBytes</code> and pinned by SHA-256 via <code>file_bytes%</code> (<code>mutantCliElfBytes</code>). <code>ImplHalf</code> steps the parsed AArch64 ELF directly from loaded memory (zero hooks, zero patches) across all recorded CLI calls and proves <code>CoinsFresh</code>, reproducing <code>trace</code> and refuting <code>SignalSessionSecure mutantCliElfBytes</code> with <code>0 sorry</code>.
+              Under <code>CV_BUG_INJECTION=&lt;bug&gt;</code>, the mutant <code>libsignal-cli</code> binary is linked with the exact stock <code>ld.lld</code> recipe used for <code>cliElfBytes</code> and pinned by SHA-256 via <code>file_bytes%</code> (<code>mutantCliElfBytes</code>). <code>ImplHalf</code> steps the parsed AArch64 ELF directly from loaded memory (zero hooks, zero patches) across Alice and Bob&rsquo;s <code>keygen</code> boots and all recorded CLI calls and proves <code>CoinsFreshKeygen</code>, reproducing <code>traceKg</code> and refuting <code>SignalSessionSecure mutantCliElfBytes</code> with <code>0 sorry</code>.
             </p>
           </div>
 
@@ -157,36 +157,36 @@
               <span class="tag tag-accent">Refinement vs. Game-Based Security</span>
             </div>
             <p>
-              Both historical bugs violate the <code>Computational</code> binary functional refinement predicate <code>CliPqxdhBinaryCorrect</code> (proved for clean <code>cliElfBytes</code> by <code>libsignal_cli_pq_binary_correct</code> in <code>Computational/Theorems/Main.lean</code>): <code>SmallSubgroup</code> violates <code>Model.acceptKeys</code>&rsquo;s <code>isCanonicalRef</code> check, and <code>WeakState</code> violates <code>CliSpecPqxdhNoMatchOrExcusedAbort</code>&rsquo;s no-fallback rule (<code>{ st with session := none }</code>). By contrast, directly refuting the game-based computational security theorem <code>libsignal_cli_pq_secure_elf_binary</code> requires exhibiting an adversary that defeats <em>every</em> cost-bounded reduction, which amounts to proving the underlying hardness assumptions themselves.
+              All four historical bugs violate the <code>Computational</code> binary functional refinement predicate <code>CliPqxdhBinaryCorrect</code> (proved for clean <code>cliElfBytes</code> by <code>libsignal_cli_pq_binary_correct</code> in <code>Computational/Theorems/Main.lean</code>): <code>SmallSubgroup</code> violates <code>Model.acceptKeys</code>&rsquo;s <code>isCanonicalRef</code> check, <code>WeakState</code> violates <code>CliSpecPqxdhNoMatchOrExcusedAbort</code>&rsquo;s no-fallback rule (<code>{ st with session := none }</code>), and both UKS bugs violate <code>SignalMessage.new</code> / <code>SignalMessage.verifyMacWithAddresses</code>&rsquo;s 36-byte address binding. By contrast, directly refuting the game-based computational security theorem <code>libsignal_cli_pq_secure_elf_binary</code> requires exhibiting an adversary that defeats <em>every</em> cost-bounded reduction, which amounts to proving the underlying hardness assumptions themselves.
             </p>
           </div>
         </div>
 
-        <h2 id="open-registry"><span class="sec-num">Part 3</span> Open Historical UKS Vulnerabilities (CV2F&starf; CCS &rsquo;26, 2 Entries)</h2>
+        <h2 id="cv2fstar26"><span class="sec-num">Part 3</span> Proved Historical UKS Vulnerabilities (CV2F&starf; CCS &rsquo;26, 2 / 2)</h2>
         <p>
-          In addition to the two proved Cheval et al. (2026) bugs above, <code>BugInjection/Historical/bugs.toml</code> registers the two historical Unknown Key-Share (UKS) address-binding bugs from <em>CV2F&starf;</em> (Blanchet, Fromherz, Jacomme, Lipp, and Mera, ACM CCS &rsquo;26; <a href="https://hal.science/hal-05741445" target="_blank" rel="noopener">hal-05741445</a>). Their ported <code>v0.105.4</code> patches, live 2-call CLI witnesses, kernel-checked <code>NonVacuity.lean</code> proofs, and typechecked disproof carriers are checked in on <code>main</code>, while their specification and binary disproof proofs remain open (<code>sorry</code>). Click either card below for the ported Rust diff, exact byte-level witness trace, specification diagram, honest 2-party scope caveat, and verified Lean references:
+          In addition to the two Cheval et al. (2026) bugs above, <code>BugInjection/Historical/bugs.toml</code> registers and proves the two historical Unknown Key-Share (UKS) address-binding bugs from <em>CV2F&starf;</em> (Blanchet, Fromherz, Jacomme, Lipp, and Mera, ACM CCS &rsquo;26; <a href="https://hal.science/hal-05741445" target="_blank" rel="noopener">hal-05741445</a>). Both carry ported <code>v0.105.4</code> patches, live 2-call CLI witnesses, kernel-checked <code>NonVacuity.lean</code> proofs, machine-free specification refutations, and 0-hook direct-ELF binary disproofs (<code>0 sorry</code>, standard Lean axioms only). Click either card below for the ported Rust diff, exact byte-level witness trace, specification diagram, honest 2-party scope caveat, and verified Lean proof inventory:
         </p>
 
         <div class="issue-directory">
           <a class="issue-card" href="wrong-receiver-uks.html">
             <div class="issue-card-top">
               <span class="issue-card-num">Historical #3 &middot; cv2fstar26-wrong-receiver-uks &middot; Upstream fix 98794de7</span>
-              <span class="tag tag-conditional">Open (sorry) &middot; Witness Checked</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
             </div>
             <div class="issue-card-title">Wrong-Receiver UKS: Omitted Endpoint Address Binding in Inner SignalMessage MAC (CV2F&starf; &sect;5.4.1)</div>
             <p>
-              Reverting upstream commit <code>98794de74509</code> restores pre-<code>v0.91.0</code> behavior: <code>SignalMessage::new</code> sets <code>addresses = None</code> (omitting protobuf field 6 completely, yielding <code>1,758 B</code> CLI <code>stdout</code> / <code>1,757 B</code> body vs. <code>1,797 B</code> clean <code>stdout</code> / <code>1,796 B</code> body) and <code>verify_mac_with_addresses</code> skips address verification. Caught on the send side by <code>GhostWF</code> + <code>trWireBytes</code> in <code>Symbolic</code> (with <code>NonVacuity.lean</code> checked and specification/binary proofs open), and on both send and receive by <code>CliPqxdhBinaryCorrect</code> in <code>Computational</code>.
+              Reverting upstream commit <code>98794de74509</code> restores pre-<code>v0.91.0</code> behavior: <code>SignalMessage::new</code> sets <code>addresses = None</code> (omitting protobuf field 6 completely, yielding <code>1,758 B</code> CLI <code>stdout</code> / <code>1,757 B</code> body vs. <code>1,797 B</code> clean <code>stdout</code> / <code>1,796 B</code> body) and <code>verify_mac_with_addresses</code> skips address verification. Refuted with <code>0 sorry</code> on the send side via <code>GhostWFKeygen</code> + <code>trWireBytes</code> in <code>Symbolic</code>, and caught on both send and receive by <code>CliPqxdhBinaryCorrect</code> in <code>Computational</code>.
             </p>
           </a>
 
           <a class="issue-card" href="wrong-sender-uks.html">
             <div class="issue-card-top">
               <span class="issue-card-num">Historical #4 &middot; cv2fstar26-wrong-sender-uks &middot; Upstream fix 81afdfe2</span>
-              <span class="tag tag-conditional">Open (sorry) &middot; Witness Checked</span>
+              <span class="tag tag-verified">Refuted (0 sorry)</span>
             </div>
             <div class="issue-card-title">Wrong-Sender UKS: Recipient-Only Field 6 Omits Sender Address Under Malicious Server (CV2F&starf; &sect;5.4.2)</div>
             <p>
-              Reverting upstream commit <code>81afdfe2fa58</code> restores the intermediate post-<code>98794de7</code> state in which <code>SignalMessage::serialize_addresses</code> writes and verifies only the 18-byte recipient address in protobuf field 6, omitting the 18-byte sender address (<code>1,778 B</code> CLI <code>stdout</code> / <code>1,777 B</code> body vs. <code>1,797 B</code> clean <code>stdout</code>). Caught on the send side by <code>GhostWF</code>&rsquo;s 36-byte <code>serializeAddresses</code> requirement in <code>Symbolic</code> (<code>NonVacuity.lean</code> checked, specification/binary proofs open), and on both send and receive by <code>CliPqxdhBinaryCorrect</code> in <code>Computational</code>.
+              Reverting upstream commit <code>81afdfe2fa58</code> restores the intermediate post-<code>98794de7</code> state in which <code>SignalMessage::serialize_addresses</code> writes and verifies only the 18-byte recipient address in protobuf field 6, omitting the 18-byte sender address (<code>1,778 B</code> CLI <code>stdout</code> / <code>1,777 B</code> body vs. <code>1,797 B</code> clean <code>stdout</code>). Refuted with <code>0 sorry</code> on the send side via <code>GhostWFKeygen</code>&rsquo;s 36-byte <code>serializeAddresses</code> requirement in <code>Symbolic</code>, and caught on both send and receive by <code>CliPqxdhBinaryCorrect</code> in <code>Computational</code>.
             </p>
           </a>
         </div>
@@ -196,11 +196,11 @@
           <div class="tech-details-body">
             <ul>
               <li><strong>Registry &amp; overview:</strong> <code>BugInjection/Historical/bugs.toml</code>, <code>BugInjection/Historical/README.md</code>, and <code>BugInjection/README.md</code>.</li>
-              <li><strong>Disproof split framework:</strong> <code>BugInjection/Framework/Split.lean</code> (<code>RefinementShape</code>, <code>SpecHalf</code>, <code>ImplHalf</code>) and <code>BugInjection/Framework/CliShapePlaced.lean</code> (<code>cliCompShapeRealSpec</code>, <code>cliCompShapeReal</code>).</li>
+              <li><strong>Disproof split framework:</strong> <code>BugInjection/Framework/Split.lean</code> (<code>RefinementShape</code>, <code>SpecHalf</code>, <code>ImplHalf</code>) and <code>BugInjection/Framework/KeygenShape.lean</code> (<code>cliCompShapeKeygen</code>, <code>KeygenFitsPinned</code>).</li>
               <li><strong>SmallSubgroup (proved, <code>0 sorry</code>):</strong> <code>BugInjection/Historical/SmallSubgroup/{witness.json,Witness.lean,NonVacuity.lean,DisproofSymbolic.lean}</code>, <code>BugInjection/Proofs/Spec/Cheval26SmallSubgroupHighBitComp443/RealDisproof.lean</code>, and <code>BugInjection/Proofs/Binary/Cheval26SmallSubgroupHighBitCli.lean</code>.</li>
               <li><strong>WeakState (proved, <code>0 sorry</code>):</strong> <code>BugInjection/Historical/WeakState/{witness.json,Witness.lean,NonVacuity.lean,DisproofSymbolic.lean}</code>, <code>BugInjection/Proofs/Spec/Cheval26WeakStateIdx1/RealBsc.lean</code>, and <code>BugInjection/Proofs/Binary/Cheval26WeakStateIdx1Cli.lean</code>.</li>
-              <li><strong>WrongReceiverUks (open, witness &amp; non-vacuity checked):</strong> <code>BugInjection/Historical/WrongReceiverUks/{witness.json,Witness.lean,NonVacuity.lean,DisproofSymbolic.lean}</code>, <code>BugInjection/Proofs/Binary/Cv2fstar26WrongReceiverUksCli.lean</code>, and <code>BugInjection/Proofs/Binary/WrongReceiverUks/{Nodes.lean,NodesPlaced.lean}</code> (<code>sorry</code>).</li>
-              <li><strong>WrongSenderUks (open, witness &amp; non-vacuity checked):</strong> <code>BugInjection/Historical/WrongSenderUks/{witness.json,Witness.lean,NonVacuity.lean,DisproofSymbolic.lean}</code>, <code>BugInjection/Proofs/Binary/Cv2fstar26WrongSenderUksCli.lean</code>, and <code>BugInjection/Proofs/Binary/WrongSenderUks/{Nodes.lean,NodesPlaced.lean}</code> (<code>sorry</code>).</li>
+              <li><strong>WrongReceiverUks (proved, <code>0 sorry</code>):</strong> <code>BugInjection/Historical/WrongReceiverUks/{witness.json,Witness.lean,NonVacuity.lean,DisproofSymbolic.lean}</code>, <code>BugInjection/Proofs/Spec/Cv2fstar26WrongReceiverUks/Top.lean</code>, <code>BugInjection/Proofs/Binary/Cv2fstar26WrongReceiverUksCli.lean</code>, and <code>BugInjection/Proofs/Binary/WrongReceiverUks/</code>.</li>
+              <li><strong>WrongSenderUks (proved, <code>0 sorry</code>):</strong> <code>BugInjection/Historical/WrongSenderUks/{witness.json,Witness.lean,NonVacuity.lean,DisproofSymbolic.lean}</code>, <code>BugInjection/Proofs/Spec/Cv2fstar26WrongSenderUks/Top.lean</code>, <code>BugInjection/Proofs/Binary/Cv2fstar26WrongSenderUksCli.lean</code>, and <code>BugInjection/Proofs/Binary/WrongSenderUks/</code>.</li>
             </ul>
           </div>
         </details>

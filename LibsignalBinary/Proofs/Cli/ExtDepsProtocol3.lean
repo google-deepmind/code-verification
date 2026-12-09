@@ -36,18 +36,18 @@ namespace LibsignalBinary.Proofs.Cli.ExtDepsProtocol3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails MachineRegs AbiSpec Reaches
   regsOwn emp ptsTo ptsToU64 ptsToUninit
   sepExists_intro pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoGames.HKDF (Salt)
 open CryptoGames.MLKEM (Kyber1024EncapsTerminates Kyber1024DecapsTerminates)
 open CryptoGames.LibsignalSession (
   ShaCompress SignalProtocolError PublicKey PrivateKey IdentityKey KeyPair ChainKey
-  MessageType MessageKeys RatchetState OutgoingTripleRatchet TripleRatchet
+  MessageType MessageKeys MessageKeyGenerator RatchetState OutgoingTripleRatchet TripleRatchet
 )
 open CryptoVerification.LibsignalSpqrV1 (
   Params Error MlKem spqrDeps spqrHkdfWith initialState recv recvKeyToSalt?
@@ -93,19 +93,7 @@ open LibsignalBinary.Generated.Cli (
     let (rk, ck, pqrKey) := deriveKeys secretsBs
     HandshakeKeysAt sretPtr .full rk ck pqrKey ∗ ptsTo secretsPtr dqSec secretsBs ∗ heap pa sa
 
-@[simp] theorem handshakeKeysDeriveSpec_frameX16
-    (deriveKeys : List (BitVec 8) → List (BitVec 8) × ChainKey × List (BitVec 8))
-    (heap : Nat → Nat → SepProp)
-    (sretPtr secretsPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa sn : Nat) :
-    (handshakeKeysDeriveSpec deriveKeys heap sretPtr secretsPtr dq bs pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem handshakeKeysDeriveSpec_frameX30
-    (deriveKeys : List (BitVec 8) → List (BitVec 8) × ChainKey × List (BitVec 8))
-    (heap : Nat → Nat → SepProp)
-    (sretPtr secretsPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa sn : Nat) :
-    (handshakeKeysDeriveSpec deriveKeys heap sretPtr secretsPtr dq bs pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames handshakeKeysDeriveSpec
 
 /-- `ratchet::spqr_chain_params` (`rfl`-aligned with `Protocol.SessionMutators.spqrChainParamsSpec`). -/
 @[expose] def spqrChainParamsSpec (selfConn : Bool) : AbiSpec :=
@@ -114,11 +102,7 @@ open LibsignalBinary.Generated.Cli (
     post := fun _ rb' =>
       ⌜rb'.x0 = (if selfConn then 0xffffffff#64 else 25000#64) ∧ rb'.x1 = 2000#64⌝ }
 
-@[simp] theorem spqrChainParamsSpec_frameX16 (selfConn : Bool) :
-    (spqrChainParamsSpec selfConn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem spqrChainParamsSpec_frameX30 (selfConn : Bool) :
-    (spqrChainParamsSpec selfConn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrChainParamsSpec
 
 /-- Terminating `AbiSpec` for `ratchet::initialize_bob_session(params @ x0, ourRatchetKp @ x1, sret @ x8 : 344 B)`
 when `Kyber1024DecapsTerminates kpkSec` (or pre-decaps validation fails before calling `decapsulate`). -/
@@ -134,13 +118,16 @@ when `Kyber1024DecapsTerminates kpkSec` (or pre-decaps validation fails before c
     (theirIk : IdentityKey) (theirEk : PublicKey)
     (kpkPub kpkSec ctBs : List (BitVec 8))
     (ourOpkKp : Option KeyPair) (selfSess : Bool) (ourRatchetKp : KeyPair)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
+    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
+    (bobPre : IdentityKey → PrivateKey → KeyPair → IdentityKey → PublicKey →
+      List (BitVec 8) → Option KeyPair → Prop := fun _ _ _ _ _ _ _ => True) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     ⌜rb.x8 = sretPtr ∧ rb.x0 = paramsPtr ∧ rb.x1 = ourRatchetKpPtr ∧
       sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 344 ≤ 2 ^ 64 ∧
       (bobPreDecapsOk ourIk ourIdSk ourSpkKp theirIk theirEk ctBs ourOpkKp = true →
         Kyber1024DecapsTerminates kpkSec) ∧
+      bobPre ourIk ourIdSk ourSpkKp theirIk theirEk ctBs ourOpkKp ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 344 ∗
     RecipientParamsOwn block paramsPtr ctBoxPtr dqP
@@ -159,27 +146,7 @@ when `Kyber1024DecapsTerminates kpkSec` (or pre-decaps validation fails before c
       KeyPairAt ourRatchetKpPtr dqRkp ourRatchetKp ∗
       heap pa sa
 
-@[simp] theorem initializeBobSessionSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (bobPreDecapsOk : IdentityKey → PrivateKey → KeyPair → IdentityKey → PublicKey → List (BitVec 8) → Option KeyPair → Bool)
-    (bobEval : IdentityKey → PrivateKey → KeyPair → IdentityKey → PublicKey → List (BitVec 8) → List (BitVec 8) → List (BitVec 8) → Option KeyPair → Bool → KeyPair → Except SignalProtocolError ProtoSessionData)
-    (sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr : BitVec 64) (dqP dqCt dqRkp : Dfrac)
-    (ourIk : IdentityKey) (ourIdSk : PrivateKey) (ourSpkKp : KeyPair) (theirIk : IdentityKey) (theirEk : PublicKey)
-    (kpkPub kpkSec ctBs : List (BitVec 8)) (ourOpkKp : Option KeyPair) (selfSess : Bool) (ourRatchetKp : KeyPair)
-    (pa sa pn sln sn : Nat) :
-    (initializeBobSessionSpec heap block bobPreDecapsOk bobEval sretPtr paramsPtr ctBoxPtr
-      ourRatchetKpPtr dqP dqCt dqRkp ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
-      ourOpkKp selfSess ourRatchetKp pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem initializeBobSessionSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (bobPreDecapsOk : IdentityKey → PrivateKey → KeyPair → IdentityKey → PublicKey → List (BitVec 8) → Option KeyPair → Bool)
-    (bobEval : IdentityKey → PrivateKey → KeyPair → IdentityKey → PublicKey → List (BitVec 8) → List (BitVec 8) → List (BitVec 8) → Option KeyPair → Bool → KeyPair → Except SignalProtocolError ProtoSessionData)
-    (sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr : BitVec 64) (dqP dqCt dqRkp : Dfrac)
-    (ourIk : IdentityKey) (ourIdSk : PrivateKey) (ourSpkKp : KeyPair) (theirIk : IdentityKey) (theirEk : PublicKey)
-    (kpkPub kpkSec ctBs : List (BitVec 8)) (ourOpkKp : Option KeyPair) (selfSess : Bool) (ourRatchetKp : KeyPair)
-    (pa sa pn sln sn : Nat) :
-    (initializeBobSessionSpec heap block bobPreDecapsOk bobEval sretPtr paramsPtr ctBoxPtr
-      ourRatchetKpPtr dqP dqCt dqRkp ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
-      ourOpkKp selfSess ourRatchetKp pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames initializeBobSessionSpec
 
 /-- `RootKey::create_chain(rkPtr @ x0 : 32 B, theirRk @ x1, ourPriv @ x2, sret @ x8 : 72 B)`. -/
 @[expose] def rootKeyCreateChainSpec (heap : Nat → Nat → SepProp)
@@ -209,19 +176,7 @@ when `Kyber1024DecapsTerminates kpkSec` (or pre-decaps validation fails before c
       PrivateKeyAt ourPrivPtr dqPriv ourPriv ∗
       heap pa sa
 
-@[simp] theorem rootKeyCreateChainSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (createChainEval : List (BitVec 8) → PublicKey → PrivateKey → Except SignalProtocolError (List (BitVec 8) × ChainKey))
-    (sretPtr rkPtr theirRkPtr ourPrivPtr : BitVec 64) (dqRk dqTrk dqPriv : Dfrac)
-    (rk : List (BitVec 8)) (theirRk : PublicKey) (ourPriv : PrivateKey) (pa sa pn sln sn : Nat) :
-    (rootKeyCreateChainSpec heap block createChainEval sretPtr rkPtr theirRkPtr ourPrivPtr
-      dqRk dqTrk dqPriv rk theirRk ourPriv pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rootKeyCreateChainSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (createChainEval : List (BitVec 8) → PublicKey → PrivateKey → Except SignalProtocolError (List (BitVec 8) × ChainKey))
-    (sretPtr rkPtr theirRkPtr ourPrivPtr : BitVec 64) (dqRk dqTrk dqPriv : Dfrac)
-    (rk : List (BitVec 8)) (theirRk : PublicKey) (ourPriv : PrivateKey) (pa sa pn sln sn : Nat) :
-    (rootKeyCreateChainSpec heap block createChainEval sretPtr rkPtr theirRkPtr ourPrivPtr
-      dqRk dqTrk dqPriv rk theirRk ourPriv pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rootKeyCreateChainSpec
 
 /-- `ChainKey::to_pb` (`rfl`-aligned with `Protocol.SessionMutators.chainKeyToPbSpec`). -/
 @[expose] def chainKeyToPbSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
@@ -237,17 +192,7 @@ when `Kyber1024DecapsTerminates kpkSec` (or pre-decaps validation fails before c
       ChainKeyAt ckPtr dq ck ∗
       heap (physAvail - mallocPhysCost 32) (slotsAvail - mallocSlotsCost 32) }
 
-@[simp] theorem chainKeyToPbSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr ckPtr : BitVec 64) (dq : Dfrac)
-    (ck : ChainKey) (pa sa sn : Nat) :
-    (chainKeyToPbSpec heap block sretPtr ckPtr dq ck pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem chainKeyToPbSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr ckPtr : BitVec 64) (dq : Dfrac)
-    (ck : ChainKey) (pa sa sn : Nat) :
-    (chainKeyToPbSpec heap block sretPtr ckPtr dq ck pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainKeyToPbSpec
 
 /-- Pure `MessageKeyGenerator::generate_keys` across both `Keys` and `Seed` variants. -/
 @[expose] def evalMkgGenerateKeys (F : ShaCompress) (v : MessageKeyGenVal)
@@ -279,19 +224,7 @@ when `Kyber1024DecapsTerminates kpkSec` (or pre-decaps validation fails before c
       MessageKeysAt sretPtr .full (evalMkgGenerateKeys F v salt) ∗
       ptsToUninit selfPtr 0x58 ∗ ptsToUninit pqOptPtr 24 ∗ heap pa sa
 
-@[simp] theorem mkgGenerateKeysSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr pqOptPtr sretPtr : BitVec 64) (v : MessageKeyGenVal)
-    (pqKey : Option (List (BitVec 8))) (salt : Salt) (pa sa sn : Nat) :
-    (mkgGenerateKeysSpec F heap block selfPtr pqOptPtr sretPtr v pqKey salt pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem mkgGenerateKeysSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr pqOptPtr sretPtr : BitVec 64) (v : MessageKeyGenVal)
-    (pqKey : Option (List (BitVec 8))) (salt : Salt) (pa sa sn : Nat) :
-    (mkgGenerateKeysSpec F heap block selfPtr pqOptPtr sretPtr v pqKey salt pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mkgGenerateKeysSpec
 
 /-- `RatchetState::find_receiver_chain_key(rs @ x0, theirEk @ x1, sret @ x8 : 40 B)`. -/
 @[expose] def ratchetFindRecvChainKeySpec (block : BitVec 64 → Nat → SepProp)
@@ -309,17 +242,7 @@ when `Kyber1024DecapsTerminates kpkSec` (or pre-decaps validation fails before c
     RatchetStateOwn block rsPtr dqRs rs ∗
     PublicKeyAt theirEkPtr dqEk theirEk
 
-@[simp] theorem ratchetFindRecvChainKeySpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr rsPtr theirEkPtr : BitVec 64) (dqRs dqEk : Dfrac)
-    (rs : RatchetState) (theirEk : PublicKey) (sn : Nat) :
-    (ratchetFindRecvChainKeySpec block sretPtr rsPtr theirEkPtr dqRs dqEk rs theirEk sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem ratchetFindRecvChainKeySpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr rsPtr theirEkPtr : BitVec 64) (dqRs dqEk : Dfrac)
-    (rs : RatchetState) (theirEk : PublicKey) (sn : Nat) :
-    (ratchetFindRecvChainKeySpec block sretPtr rsPtr theirEkPtr dqRs dqEk rs theirEk sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames ratchetFindRecvChainKeySpec
 
 /-- `RatchetState::consume_message_key(rs @ x0, theirEk @ x1, ck @ x2, counter @ w3,
 msgType @ w4, addr @ x5/x6, sret @ x8 : 88 B)`. -/
@@ -328,7 +251,12 @@ msgType @ w4, addr @ x5/x6, sret @ x8 : 88 B)`. -/
     (sretPtr rsPtr theirEkPtr ckPtr addrStrPtr : BitVec 64) (dqEk dqCk dqAddr : Dfrac)
     (rs : RatchetState) (theirEk : PublicKey) (ck : ChainKey)
     (counter : BitVec 32) (msgType : MessageType) (addrStr : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
+    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
+    (consumeMk : ShaCompress → PublicKey → ChainKey → BitVec 32 → MessageType → RatchetState →
+      Except SignalProtocolError MessageKeyGenerator × RatchetState :=
+      RatchetState.consumeMessageKey)
+    (consumeMkDom : PublicKey → ChainKey → BitVec 32 → MessageType → RatchetState → Prop :=
+      fun _ _ _ _ _ => True) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     ⌜rb.x8 = sretPtr ∧ rb.x0 = rsPtr ∧ rb.x1 = theirEkPtr ∧ rb.x2 = ckPtr ∧
@@ -337,6 +265,7 @@ msgType @ w4, addr @ x5/x6, sret @ x8 : 88 B)`. -/
       sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 0x58 ≤ 2 ^ 64 ∧
       addrStr.length < 2 ^ 63 ∧ addrStrPtr.toNat + addrStr.length ≤ 2 ^ 64 ∧
       dqCk = .full ∧ ChainsOk rs ∧ rs.maxForwardJumps ≤ 25000 ∧
+      consumeMkDom theirEk ck counter msgType rs ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 0x58 ∗
     RatchetStateOwn block rsPtr .full rs ∗
@@ -344,10 +273,10 @@ msgType @ w4, addr @ x5/x6, sret @ x8 : 88 B)`. -/
     ChainKeyAt ckPtr dqCk ck ∗
     ptsTo addrStrPtr dqAddr addrStr ∗
     heap physAvail slotsAvail ∗
-    (if (RatchetState.consumeMessageKey F theirEk ck counter msgType rs).1 = .error .panic then
+    (if (consumeMk F theirEk ck counter msgType rs).1 = .error .panic then
        abortPre else emp)
   post := fun _ _ =>
-    let (res, rs') := RatchetState.consumeMessageKey F theirEk ck counter msgType rs
+    let (res, rs') := consumeMk F theirEk ck counter msgType rs
     if res = .error .panic then ⌜False⌝
     else
       ∃ₛ pa sa : Nat,
@@ -359,23 +288,142 @@ msgType @ w4, addr @ x5/x6, sret @ x8 : 88 B)`. -/
         ptsTo addrStrPtr dqAddr addrStr ∗
         heap pa sa
 
-@[simp] theorem ratchetConsumeMessageKeySpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (abortPre : SepProp)
-    (sretPtr rsPtr theirEkPtr ckPtr addrStrPtr : BitVec 64) (dqEk dqCk dqAddr : Dfrac)
-    (rs : RatchetState) (theirEk : PublicKey) (ck : ChainKey)
-    (counter : BitVec 32) (msgType : MessageType) (addrStr : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (ratchetConsumeMessageKeySpec F heap block abortPre sretPtr rsPtr theirEkPtr ckPtr addrStrPtr
-      dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames ratchetConsumeMessageKeySpec
 
-@[simp] theorem ratchetConsumeMessageKeySpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (abortPre : SepProp)
-    (sretPtr rsPtr theirEkPtr ckPtr addrStrPtr : BitVec 64) (dqEk dqCk dqAddr : Dfrac)
-    (rs : RatchetState) (theirEk : PublicKey) (ck : ChainKey)
-    (counter : BitVec 32) (msgType : MessageType) (addrStr : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (ratchetConsumeMessageKeySpec F heap block abortPre sretPtr rsPtr theirEkPtr ckPtr addrStrPtr
-      dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private theorem rt3_exec_pure {σ α : Type} (a : α) (s : σ) :
+    CryptoGames.LibsignalSession.Mut.exec
+      (pure a : CryptoGames.LibsignalSession.Mut σ α) s = (.ok a, s) := rfl
+
+private theorem rt3_exec_throw {σ α : Type} (e : SignalProtocolError) (s : σ) :
+    CryptoGames.LibsignalSession.Mut.exec
+      (throw e : CryptoGames.LibsignalSession.Mut σ α) s = (.error e, s) := rfl
+
+private theorem rt3_exec_get {σ : Type} (s : σ) :
+    CryptoGames.LibsignalSession.Mut.exec
+      (get : CryptoGames.LibsignalSession.Mut σ σ) s = (.ok s, s) := rfl
+
+private theorem rt3_exec_set {σ : Type} (s' s : σ) :
+    CryptoGames.LibsignalSession.Mut.exec
+      (set s' : CryptoGames.LibsignalSession.Mut σ Unit) s = (.ok (), s') := rfl
+
+private theorem rt3_exec_liftE {σ α : Type} (r : Except SignalProtocolError α) (s : σ) :
+    CryptoGames.LibsignalSession.Mut.exec
+      (CryptoGames.LibsignalSession.liftE r : CryptoGames.LibsignalSession.Mut σ α) s =
+      (r, s) := by
+  cases r <;> rfl
+
+private theorem rt3_exec_bind {σ α β : Type}
+    (m : CryptoGames.LibsignalSession.Mut σ α)
+    (f : α → CryptoGames.LibsignalSession.Mut σ β) (s : σ) :
+    CryptoGames.LibsignalSession.Mut.exec (m >>= f) s =
+      match CryptoGames.LibsignalSession.Mut.exec m s with
+      | (.ok a, s') => CryptoGames.LibsignalSession.Mut.exec (f a) s'
+      | (.error e, s') => (.error e, s') := by
+  unfold CryptoGames.LibsignalSession.Mut.exec
+  simp only [Bind.bind, ExceptT.bind, ExceptT.mk]
+  unfold ExceptT.run StateT.run StateT.bind ExceptT.bindCont
+  rcases m s with ⟨res, s'⟩
+  cases res <;> rfl
+
+private theorem takeSkippedKey_seed_len_lt {their : PublicKey} {ctr : BitVec 32}
+    {rs : RatchetState} {mkg : MessageKeyGenerator} {rs' : RatchetState}
+    (hseed : ∀ rc ∈ rs.receiverChains, ∀ g ∈ rc.messageKeys, g.seed.length < 2 ^ 61)
+    (hok : CryptoGames.LibsignalSession.Mut.exec
+      (RatchetState.takeSkippedKey their ctr) rs = (.ok (some mkg), rs')) :
+    mkg.seed.length < 2 ^ 61 := by
+  unfold RatchetState.takeSkippedKey at hok
+  rw [rt3_exec_bind, rt3_exec_get] at hok; dsimp only at hok
+  cases hci : rs.findReceiverChainIndex their <;> rw [hci] at hok <;> dsimp only at hok
+  · rw [rt3_exec_pure] at hok; nomatch hok
+  · rename_i ci
+    cases hch : rs.receiverChains[ci]? <;> rw [hch] at hok <;> dsimp only at hok
+    · rw [rt3_exec_throw] at hok; nomatch hok
+    · rename_i ch
+      cases hpos : ch.messageKeys.findIdx? (fun mk => mk.counter == ctr) <;>
+        rw [hpos] at hok <;> dsimp only at hok
+      · rw [rt3_exec_pure] at hok; nomatch hok
+      · rename_i pos
+        cases hkey : ch.messageKeys[pos]? <;> rw [hkey] at hok <;> dsimp only at hok
+        · rw [rt3_exec_throw] at hok; nomatch hok
+        · rename_i key
+          rw [rt3_exec_bind, rt3_exec_set] at hok; dsimp only at hok
+          rw [rt3_exec_pure] at hok
+          injection hok with h1 _
+          injection h1 with h2
+          injection h2 with hmkg
+          subst hmkg
+          exact hseed ch (List.mem_of_getElem? hch) key (List.mem_of_getElem? hkey)
+
+private theorem rt3_flatMap_toBEBytes4_length :
+    ∀ l : List (BitVec 32), (l.flatMap (CryptoGames.HMAC.toBEBytes 4)).length = 4 * l.length
+  | [] => rfl
+  | hd :: tl => by
+    simp only [List.flatMap_cons, List.length_append, List.length_cons,
+      rt3_flatMap_toBEBytes4_length tl]
+    have h4 : (CryptoGames.HMAC.toBEBytes 4 hd).length = 4 := rfl
+    omega
+
+theorem consumeMessageKey_seed_len_lt (F : ShaCompress) (theirEk : PublicKey) (ck : ChainKey)
+    (counter : BitVec 32) (msgType : MessageType) {rs rs' : RatchetState}
+    {mkg : MessageKeyGenerator}
+    (hseed : ∀ rc ∈ rs.receiverChains, ∀ g ∈ rc.messageKeys, g.seed.length < 2 ^ 61)
+    (hok : RatchetState.consumeMessageKey F theirEk ck counter msgType rs = (.ok mkg, rs')) :
+    mkg.seed.length < 2 ^ 61 := by
+  change CryptoGames.LibsignalSession.Mut.exec
+    (RatchetState.consumeMessageKey F theirEk ck counter msgType) rs = (.ok mkg, rs') at hok
+  unfold RatchetState.consumeMessageKey at hok
+  dsimp only at hok
+  by_cases hlt : counter < ck.index
+  · simp only [hlt, ↓reduceIte] at hok; rw [rt3_exec_bind] at hok
+    cases hts : CryptoGames.LibsignalSession.Mut.exec
+        (RatchetState.takeSkippedKey theirEk counter) rs with
+    | mk res st1 =>
+      rw [hts] at hok
+      cases res with
+      | error _ => nomatch hok
+      | ok opt =>
+        cases opt with
+        | none => dsimp only at hok; rw [rt3_exec_bind, rt3_exec_throw] at hok; nomatch hok
+        | some k =>
+          dsimp only at hok; rw [rt3_exec_pure] at hok
+          injection hok with h1 _
+          injection h1 with hk
+          subst hk
+          exact takeSkippedKey_seed_len_lt hseed hts
+  · simp only [hlt, ↓reduceIte] at hok; rw [rt3_exec_bind, rt3_exec_get] at hok; dsimp only at hok
+    by_cases hj : rs.maxForwardJumps < (counter - ck.index).toNat
+    · simp only [hj, ↓reduceIte] at hok; rw [rt3_exec_bind, rt3_exec_throw] at hok; nomatch hok
+    · simp only [hj, ↓reduceIte] at hok; rw [rt3_exec_bind] at hok
+      cases hadv : CryptoGames.LibsignalSession.Mut.exec
+          (RatchetState.advanceChain F theirEk counter (counter - ck.index).toNat ck) rs with
+      | mk ares st1 =>
+        rw [hadv] at hok
+        cases ares with
+        | error _ => nomatch hok
+        | ok ck' =>
+          dsimp only at hok; rw [rt3_exec_bind, rt3_exec_liftE] at hok
+          cases hnxt : ck'.nextChainKey F with
+          | error _ => rw [hnxt] at hok; nomatch hok
+          | ok nck =>
+            rw [hnxt] at hok; dsimp only at hok; rw [rt3_exec_bind] at hok
+            cases hset : CryptoGames.LibsignalSession.Mut.exec
+                (RatchetState.setReceiverChainKey theirEk nck) st1 with
+            | mk sres st2 =>
+              rw [hset] at hok
+              cases sres with
+              | error _ => nomatch hok
+              | ok _ =>
+                dsimp only at hok; rw [rt3_exec_pure] at hok
+                injection hok with h1 _
+                injection h1 with hk
+                subst hk
+                have hlen32 : (ck'.messageKeys F).seed.length = 32 := by
+                  unfold ChainKey.messageKeys CryptoGames.Ratchet.chainHmac
+                    CryptoGames.HMAC.hmacWith
+                  dsimp only
+                  unfold CryptoGames.HMAC.sha256With
+                  rw [rt3_flatMap_toBEBytes4_length, List.Vector.toList_length]
+                rw [hlen32]; decide
 
 /-- `OutgoingTripleRatchet::from_session_state(statePtr @ x0, sret @ x8 : 200 B)`. -/
 @[expose] def otrFromSessionStateSpec (heap : Nat → Nat → SepProp)
@@ -396,19 +444,7 @@ msgType @ w4, addr @ x5/x6, sret @ x8 : 88 B)`. -/
       OutgoingTripleRatchetResultOwn block sretPtr .full (otrExtract sd) ∗
       SessionStructureOwn block statePtr .full (otrSessionAfter sd) ∗ heap pa sa
 
-@[simp] theorem otrFromSessionStateSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (otrExtract : ProtoSessionData → Except SignalProtocolError (OutgoingTripleRatchet (List (BitVec 8))))
-    (otrSessionAfter : ProtoSessionData → ProtoSessionData)
-    (sretPtr statePtr : BitVec 64) (sd : ProtoSessionData) (pa sa pn sln sn : Nat) :
-    (otrFromSessionStateSpec heap block otrExtract otrSessionAfter sretPtr statePtr sd pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem otrFromSessionStateSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (otrExtract : ProtoSessionData → Except SignalProtocolError (OutgoingTripleRatchet (List (BitVec 8))))
-    (otrSessionAfter : ProtoSessionData → ProtoSessionData)
-    (sretPtr statePtr : BitVec 64) (sd : ProtoSessionData) (pa sa pn sln sn : Nat) :
-    (otrFromSessionStateSpec heap block otrExtract otrSessionAfter sretPtr statePtr sd pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames otrFromSessionStateSpec
 
 /-- `applyOtrChain` (`rfl`-aligned with `Protocol.SessionMutators.applyOtrChain`). -/
 @[expose] def applyOtrChain (ck : ChainKey) (oldSc : Option ProtoChainData) : ProtoChainData :=
@@ -445,19 +481,7 @@ msgType @ w4, addr @ x5/x6, sret @ x8 : 88 B)`. -/
       SessionStructureOwn block statePtr .full (applyOtrProto otr sd) ∗
       heap (physAvail - mallocPhysCost 32) (slotsAvail - mallocSlotsCost 32) }
 
-@[simp] theorem otrApplyToSessionStateSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (otrPtr statePtr : BitVec 64)
-    (otr : OutgoingTripleRatchet (List (BitVec 8))) (sd : ProtoSessionData)
-    (pa sa an fn : Nat) :
-    (otrApplyToSessionStateSpec heap block otrPtr statePtr otr sd pa sa an fn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem otrApplyToSessionStateSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (otrPtr statePtr : BitVec 64)
-    (otr : OutgoingTripleRatchet (List (BitVec 8))) (sd : ProtoSessionData)
-    (pa sa an fn : Nat) :
-    (otrApplyToSessionStateSpec heap block otrPtr statePtr otr sd pa sa an fn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames otrApplyToSessionStateSpec
 
 /-- `TripleRatchet::from_session_state(statePtr @ x0, selfSession @ w1, sret @ x8 : 264 B)`. -/
 @[expose] def trFromSessionStateSpec (heap : Nat → Nat → SepProp)
@@ -479,17 +503,7 @@ msgType @ w4, addr @ x5/x6, sret @ x8 : 88 B)`. -/
       TripleRatchetResultOwn block sretPtr .full (trExtract sd selfSession) ∗
       SessionStructureOwn block statePtr .full (trSessionAfter sd) ∗ heap pa sa
 
-@[simp] theorem trFromSessionStateSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (trExtract : ProtoSessionData → Bool → Except SignalProtocolError (TripleRatchet (List (BitVec 8))))
-    (trSessionAfter : ProtoSessionData → ProtoSessionData) (sretPtr statePtr : BitVec 64)
-    (sd : ProtoSessionData) (selfSession : Bool) (pa sa pn sln sn : Nat) :
-    (trFromSessionStateSpec heap block trExtract trSessionAfter sretPtr statePtr sd selfSession pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem trFromSessionStateSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (trExtract : ProtoSessionData → Bool → Except SignalProtocolError (TripleRatchet (List (BitVec 8))))
-    (trSessionAfter : ProtoSessionData → ProtoSessionData) (sretPtr statePtr : BitVec 64)
-    (sd : ProtoSessionData) (selfSession : Bool) (pa sa pn sln sn : Nat) :
-    (trFromSessionStateSpec heap block trExtract trSessionAfter sretPtr statePtr sd selfSession pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames trFromSessionStateSpec
 
 /-- Pure update of `ProtoSessionData` by `TripleRatchet::apply_to_session_state`. -/
 @[expose] def applyTrProto (tr : TripleRatchet (List (BitVec 8))) (sd : ProtoSessionData) : ProtoSessionData :=
@@ -514,15 +528,7 @@ msgType @ w4, addr @ x5/x6, sret @ x8 : 88 B)`. -/
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
       ptsToUninit trPtr 264 ∗ SessionStructureOwn block statePtr .full (applyTrProto tr sd) ∗ heap pa sa
 
-@[simp] theorem trApplyToSessionStateSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (trPtr statePtr : BitVec 64)
-    (tr : TripleRatchet (List (BitVec 8))) (sd : ProtoSessionData) (pa sa pn sln sn : Nat) :
-    (trApplyToSessionStateSpec heap block trPtr statePtr tr sd pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem trApplyToSessionStateSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (trPtr statePtr : BitVec 64)
-    (tr : TripleRatchet (List (BitVec 8))) (sd : ProtoSessionData) (pa sa pn sln sn : Nat) :
-    (trApplyToSessionStateSpec heap block trPtr statePtr tr sd pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames trApplyToSessionStateSpec
 
 /-! ## 2. `RawVec::grow_one`, `format_inner`, `Crypto`, & `Spqr` `AbiSpec`s -/
 
@@ -552,15 +558,7 @@ msgType @ w4, addr @ x5/x6, sret @ x8 : 88 B)`. -/
       ptsToUninit (newBufPtr + BitVec.ofNat 64 usedBytes.length) (elemSize * newCap - usedBytes.length) ∗
       block newBufPtr (elemSize * newCap) ∗ heap pa sa
 
-@[simp] theorem rawVecGrowOneSpec_frameX16 (elemSize : Nat) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (hdrPtr oldBufPtr : BitVec 64) (cap : Nat)
-    (usedBytes : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (rawVecGrowOneSpec elemSize heap block hdrPtr oldBufPtr cap usedBytes pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rawVecGrowOneSpec_frameX30 (elemSize : Nat) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (hdrPtr oldBufPtr : BitVec 64) (cap : Nat)
-    (usedBytes : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (rawVecGrowOneSpec elemSize heap block hdrPtr oldBufPtr cap usedBytes pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rawVecGrowOneSpec
 
 /-- `alloc::fmt::format::format_inner` on `SpqrError` (`rfl`-aligned with `SpqrSendExtDeps`). -/
 @[expose] def allocFmtFormatInnerErrSpec (pl : LinkPlacement)
@@ -582,15 +580,7 @@ msgType @ w4, addr @ x5/x6, sret @ x8 : 88 B)`. -/
       ptsTo argsPtr .full (leBytes64 errPtr ++ leBytes64 (pl.symAddr spqrErrorFmtSym)) ∗
       SpqrErrorOwn errPtr dqErr err ∗ heap physAfter slotsAfter
 
-@[simp] theorem allocFmtFormatInnerErrSpec_frameX16 (pl : LinkPlacement) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (piecesPtr argsPtr errPtr sretPtr : BitVec 64)
-    (dqErr : Dfrac) (err : Error) (pa sa pn sln sn : Nat) :
-    (allocFmtFormatInnerErrSpec pl heap block piecesPtr argsPtr errPtr sretPtr dqErr err pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem allocFmtFormatInnerErrSpec_frameX30 (pl : LinkPlacement) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (piecesPtr argsPtr errPtr sretPtr : BitVec 64)
-    (dqErr : Dfrac) (err : Error) (pa sa pn sln sn : Nat) :
-    (allocFmtFormatInnerErrSpec pl heap block piecesPtr argsPtr errPtr sretPtr dqErr err pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames allocFmtFormatInnerErrSpec
 
 /-- `alloc::fmt::format::format_inner` on `<&str as core::fmt::Display>::fmt`. -/
 @[expose] def allocFmtFormatInnerStrSpec (pl : LinkPlacement)
@@ -619,15 +609,7 @@ msgType @ w4, addr @ x5/x6, sret @ x8 : 88 B)`. -/
       ptsTo valPtr dqVal (leBytes64 strPtr ++ leBytes64 (BitVec.ofNat 64 strBs.length)) ∗
       ptsTo strPtr dqStr strBs ∗ heap physAfter slotsAfter
 
-@[simp] theorem allocFmtFormatInnerStrSpec_frameX16 (pl : LinkPlacement) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pp ap vp sp fp sr : BitVec 64)
-    (dv ds : Dfrac) (sb : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (allocFmtFormatInnerStrSpec pl heap block pp ap vp sp fp sr dv ds sb pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem allocFmtFormatInnerStrSpec_frameX30 (pl : LinkPlacement) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pp ap vp sp fp sr : BitVec 64)
-    (dv ds : Dfrac) (sb : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (allocFmtFormatInnerStrSpec pl heap block pp ap vp sp fp sr dv ds sb pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames allocFmtFormatInnerStrSpec
 
 /-- `libcrux_ml_kem::mlkem1024::kyber::encapsulate(pk @ x0 : 1568 B, coins @ x1 : 32 B, sret @ x8 : 1600 B)`
 when `Kyber1024EncapsTerminates pkBs`. -/
@@ -645,15 +627,7 @@ when `Kyber1024EncapsTerminates pkBs`. -/
     let (ctBs, ssBs) := kyberEncaps pkBs coinsBs
     ptsTo sretPtr .full (ctBs ++ ssBs) ∗ ptsTo pkPtr dqPk pkBs ∗ ptsTo coinsPtr dqCoins coinsBs
 
-@[simp] theorem kyber1024EncapsulateSpec_frameX16
-    (kyberEncaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8) × List (BitVec 8))
-    (sretPtr pkPtr coinsPtr : BitVec 64) (dqPk dqCoins : Dfrac) (pkBs coinsBs : List (BitVec 8)) (sn : Nat) :
-    (kyber1024EncapsulateSpec kyberEncaps sretPtr pkPtr coinsPtr dqPk dqCoins pkBs coinsBs sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kyber1024EncapsulateSpec_frameX30
-    (kyberEncaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8) × List (BitVec 8))
-    (sretPtr pkPtr coinsPtr : BitVec 64) (dqPk dqCoins : Dfrac) (pkBs coinsBs : List (BitVec 8)) (sn : Nat) :
-    (kyber1024EncapsulateSpec kyberEncaps sretPtr pkPtr coinsPtr dqPk dqCoins pkBs coinsBs sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kyber1024EncapsulateSpec
 
 /-- `libcrux_ml_kem::mlkem1024::kyber::encapsulate(pk @ x0 : 1568 B, coins @ x1 : 32 B, sret @ x8 : 1600 B)`
 when `¬ Kyber1024EncapsTerminates pkBs` (`rfl`-aligned with `SampleNttDivKyber.kyber1024EncapsulateStuckSpec`). -/
@@ -667,15 +641,7 @@ when `¬ Kyber1024EncapsTerminates pkBs` (`rfl`-aligned with `SampleNttDivKyber.
     ptsToUninit sretPtr 1600 ∗ ptsTo pkPtr dqPk pkBs ∗ ptsTo coinsPtr dqCoins coinsBs
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem kyber1024EncapsStuckSpec_frameX16
-    (sretPtr pkPtr coinsPtr : BitVec 64) (dqPk dqCoins : Dfrac) (pkBs coinsBs : List (BitVec 8)) (sn : Nat) :
-    (kyber1024EncapsStuckSpec sretPtr pkPtr coinsPtr dqPk dqCoins pkBs coinsBs sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kyber1024EncapsStuckSpec_frameX30
-    (sretPtr pkPtr coinsPtr : BitVec 64) (dqPk dqCoins : Dfrac) (pkBs coinsBs : List (BitVec 8)) (sn : Nat) :
-    (kyber1024EncapsStuckSpec sretPtr pkPtr coinsPtr dqPk dqCoins pkBs coinsBs sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kyber1024EncapsStuckSpec
 
 /-- `x25519_dalek::StaticSecret::drop` (`rfl`-aligned with `Protocol.DefsSpecsCrypto.x25519Drop32CallSpec`). -/
 @[expose] def x25519Drop32CallSpec (stackNeed : Nat) (ptr : BitVec 64) (bs : List (BitVec 8)) : AbiSpec where
@@ -683,11 +649,7 @@ when `¬ Kyber1024EncapsTerminates pkBs` (`rfl`-aligned with `SampleNttDivKyber.
   pre := fun rb => ⌜rb.x0 = ptr ∧ bs.length = 32 ∧ ptr.toNat + 32 ≤ 2 ^ 64⌝ ∗ ptsTo ptr .full bs
   post := fun _ _ => ptsToUninit ptr 32
 
-@[simp] theorem x25519Drop32CallSpec_frameX16 (sn : Nat) (ptr : BitVec 64) (bs : List (BitVec 8)) :
-    (x25519Drop32CallSpec sn ptr bs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem x25519Drop32CallSpec_frameX30 (sn : Nat) (ptr : BitVec 64) (bs : List (BitVec 8)) :
-    (x25519Drop32CallSpec sn ptr bs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames x25519Drop32CallSpec
 
 /-- Pure `spqr::initial_state` result (`rfl`-aligned with `Spqr.StatesRecvDefs.initialStateRes`). -/
 @[expose] def spqrInitialStateRes (F : ShaCompress) (K : MlKem) (params : Params) :
@@ -716,19 +678,7 @@ when `¬ Kyber1024EncapsTerminates pkBs` (`rfl`-aligned with `SampleNttDivKyber.
       SpqrParamsOwn paramsPtr authKeyPtr dqParams dqKey params ∗
       heap physAfter slotsAfter ∗ extraPost
 
-@[simp] theorem spqrInitialStateSpec_frameX16 (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (paramsPtr authKeyPtr sretPtr : BitVec 64) (dqP dqK : Dfrac) (params : Params)
-    (ePre ePost : SepProp) (pa sa pn sln sn : Nat) :
-    (spqrInitialStateSpec F K heap block paramsPtr authKeyPtr sretPtr dqP dqK params
-      ePre ePost pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem spqrInitialStateSpec_frameX30 (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (paramsPtr authKeyPtr sretPtr : BitVec 64) (dqP dqK : Dfrac) (params : Params)
-    (ePre ePost : SepProp) (pa sa pn sln sn : Nat) :
-    (spqrInitialStateSpec F K heap block paramsPtr authKeyPtr sretPtr dqP dqK params
-      ePre ePost pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrInitialStateSpec
 
 /-- `spqr::recv` (tightened to `stateBs.length ≤ 300000`, `stateValid stateBs`, and `msgBs.length ≤ 2097152`). -/
 @[expose] def spqrRecvSpec (F : ShaCompress) (K : MlKem)
@@ -757,22 +707,6 @@ when `¬ Kyber1024EncapsTerminates pkBs` (`rfl`-aligned with `SampleNttDivKyber.
       RustVecU8Own block stateVecPtr dqSt stateBs ∗ RustVecU8Own block msgVecPtr dqMsg msgBs ∗
       heap physAfter slotsAfter ∗ extraPost
 
-@[simp] theorem spqrRecvSpec_frameX16 (F : ShaCompress) (K : MlKem)
-    (stateValid : List (BitVec 8) → Prop)
-    (recvTerminates : List (BitVec 8) → List (BitVec 8) → Prop)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (stateVecPtr msgVecPtr sretPtr : BitVec 64) (dqSt dqMsg : Dfrac)
-    (stateBs msgBs : List (BitVec 8)) (ePre ePost : SepProp) (pa sa pn sln sn : Nat) :
-    (spqrRecvSpec F K stateValid recvTerminates heap block stateVecPtr msgVecPtr sretPtr dqSt dqMsg
-      stateBs msgBs ePre ePost pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem spqrRecvSpec_frameX30 (F : ShaCompress) (K : MlKem)
-    (stateValid : List (BitVec 8) → Prop)
-    (recvTerminates : List (BitVec 8) → List (BitVec 8) → Prop)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (stateVecPtr msgVecPtr sretPtr : BitVec 64) (dqSt dqMsg : Dfrac)
-    (stateBs msgBs : List (BitVec 8)) (ePre ePost : SepProp) (pa sa pn sln sn : Nat) :
-    (spqrRecvSpec F K stateValid recvTerminates heap block stateVecPtr msgVecPtr sretPtr dqSt dqMsg
-      stateBs msgBs ePre ePost pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrRecvSpec
 
 end LibsignalBinary.Proofs.Cli.ExtDepsProtocol3

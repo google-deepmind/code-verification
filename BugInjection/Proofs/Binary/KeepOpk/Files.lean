@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.KeepOpk.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `KeepOpk`. -/
@@ -19,11 +21,25 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.KeepOpk.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.KeepOpk.FastInputs (
-  koFastKgInpA koKgFilesA koFastKgInpB koKgFilesB koFastInp0 koFiles0
-  koFastInp1 koFiles1 koFastOut1 koFastInp2 koFiles2 koFastOut2
-  koFastInp3 koFiles3 koFastInp4 koFiles4 koFastOut4 koFastInp5
-  koFiles5 koFastOut5
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.KeepOpk.FastInputs (
+  koFastKgInpARaw koFastKgInpBRaw koFastInp0Raw koFastInp1Raw koFastInp2Raw koFastInp3Raw
+  koFastInp4Raw koFastInp5Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.KeepOpk.FastInputs (
+  koKgFilesA koKgFilesB koFiles0 koFiles1 koFastOut1 koFiles2 koFastOut2 koFiles3 koFiles4
+  koFastOut4 koFiles5 koFastOut5
+)
+
+def koFastKgInpA : Inputs := toCliInputs koFastKgInpARaw
+def koFastKgInpB : Inputs := toCliInputs koFastKgInpBRaw
+def koFastInp0 : Inputs := toCliInputs koFastInp0Raw
+def koFastInp1 : Inputs := toCliInputs koFastInp1Raw
+def koFastInp2 : Inputs := toCliInputs koFastInp2Raw
+def koFastInp3 : Inputs := toCliInputs koFastInp3Raw
+def koFastInp4 : Inputs := toCliInputs koFastInp4Raw
+def koFastInp5 : Inputs := toCliInputs koFastInp5Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.KeepOpk.Files

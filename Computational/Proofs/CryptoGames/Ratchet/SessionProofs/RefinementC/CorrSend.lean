@@ -887,8 +887,8 @@ theorem c8_epListB_getLast {n : ℕ} (hn : 1 ≤ n) :
   rw [hraw, List.drop_append_of_le_length (by simp; omega)]
   simp
 
-/-- One-step `CloseByStateC` reduction for `corr` queries. -/
-theorem closeByStateC_corr_step {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+/-- One-step `CloseByStateCK` reduction for `corr` queries. -/
+theorem closeByStateCK_corr_step (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -899,9 +899,8 @@ theorem closeByStateC_corr_step {α : Type} (P : Params PQ PQC) (Inv : ℕ → P
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party)
-    (cont : Option (GhostState PQ) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (GhostState PQ)))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -911,11 +910,8 @@ theorem closeByStateC_corr_step {α : Type} (P : Params PQ PQC) (Inv : ℕ → P
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
-        ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inr Q))) >>= cont)
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl' ec' winBefore') :
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inr Q) E
       s_R sC s_fig8 false ec winBefore := by
   set s := sC.base
   have hD0 := stepR_D0_eq_of_simInvC P (InvB Inv q r) ℓ Dh encPt encT decT lam qep q r x₀
@@ -947,7 +943,7 @@ theorem closeByStateC_corr_step {α : Type} (P : Params PQ PQC) (Inv : ℕ → P
       dsimp only [s] at *
       rw [hstop, ite_eq_right Bool.false_ne_true, hwin_mir, Bool.false_or, hguard, ite_eq_left rfl,
           pure_bind, updateAllEagerCoins_self_unused sC.base.mir ec hinv.hsim.hec, pure_bind]
-    exact closeByStateC_inr_same_amb_pure P ℓ Dh encPt encT decT idOf lam qep q δ post (.inr Q) cont
+    exact closeByStateCK_inr_same_amb_pure P ℓ Dh encPt encT decT idOf lam qep q δ (.inr Q) E
       s_R s_R sC sC s_fig8 s_fig8 false false ec ec winBefore none hD0 hstepR (hstepSim none)
       (fun idx _ => hstepSim (some idx)) rfl le_rfl
       (ih none s_R sC s_fig8 false ec winBefore epExp (c7_simInvCX_mono_r hinv (Nat.sub_le r 1)))
@@ -1010,8 +1006,8 @@ theorem closeByStateC_corr_step {α : Type} (P : Params PQ PQC) (Inv : ℕ → P
       rw [hsimCorr, pure_bind, hupd_ec, pure_bind]
     have hrem : remWin qep s'.mir ≤ remWin qep s.mir := by
       simp [remWin, s', winCount_afterCorr_eq]
-    refine closeByStateC_inr_same_amb_pure P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (.inr Q) cont s_R s_R' sC sC' s_fig8 s_fig8' false false ec ec winBefore (some (s_R.st Q))
+    refine closeByStateCK_inr_same_amb_pure P ℓ Dh encPt encT decT idOf lam qep q δ
+      (.inr Q) E s_R s_R' sC sC' s_fig8 s_fig8' false false ec ec winBefore (some (s_R.st Q))
       hD0 hstepR (hstepSim none) (fun idx _ => hstepSim (some idx)) rfl hrem ?_
     refine ih (some (s_R.st Q)) s_R' sC' s_fig8' false ec winBefore epExp ?_
     refine ⟨

@@ -17,7 +17,6 @@ import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeBucketPRNGHop2St
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeBucketPRNGHop2StepHooks2
 import VCVio.OracleComp.EvalDist.Measure
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeBucketPRNGHop2TopHooks
-import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeBucketPRNGHop2Top
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeBucketPRNGForgedTop
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeBucketPRNGInactive
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeBucketPRNGMainTopZero
@@ -2816,1337 +2815,6 @@ private theorem prng_ico_telescope_with_loss [DecidableEq I]
           𝒟[PRFPRNG.branch prng true (B (a + k + 1))] {true} := by ac_rfl
 
 
-private theorem resolveCorrRoot_eq_of_syncTopRaw_main
-    {prng : PRFPRNG KR Sig I K} {Δcka qep : ℕ} {tL : Option ℕ}
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    (hsync : SyncTopRaw prng Δcka qep tL esP sp esL) (P : Party) (s : Sig)
-    (hres : resolveCorrRoot esP.h (esL.g.epoch P) (esP.g.st P).root = some s) :
-    s = (esL.g.st P).root := by
-  cases hrP : (esP.g.st P).root with
-  | some σ0 =>
-    rw [hrP, resolveCorrRoot] at hres
-    exact (hsync.vp_rel P).root_eq s (Option.some.inj hres ▸ hrP)
-  | none =>
-    rw [hrP, resolveCorrRoot] at hres
-    cases hcr : esP.h.corrRoot with
-    | none => simp [hcr] at hres
-    | some p =>
-      rcases p with ⟨eC, σC⟩; rw [hcr] at hres; dsimp only at hres
-      split at hres
-      · rename_i h_eq; rw [beq_iff_eq] at h_eq; injection hres with hs
-        exact hs.symm.trans ((hsync.corrRoot_rel eC σC hcr).2.1 P h_eq)
-      · cases hres
-
-private theorem postLeak_epMgmt_of_sendsIn_false_main {St Msg C : Type}
-    {Δ qep : ℕ} {P : Party} {bad : Bool} {g s₁ : SM.GameState St Msg C}
-    (hns : P.sendsIn (g.epoch P + 1) = false) (hep : g.epMgmt Δ qep P bad = some s₁) :
-    s₁ = g := by
-  unfold SM.GameState.epMgmt at hep; simp only [hns, Bool.false_eq_true, ↓reduceIte] at hep
-  split at hep <;> simp at hep; exact hep.symm
-
-private theorem run_commitE_PRNGBucketMain
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
-    (s : Ctx Γ T (Option Sig) SS RS M E) (P : Party)
-    (old new : VP Γ T (Option Sig) SS RS) (pos : SM.Pos)
-    (es : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)) :
-    (commitE (hooksPRNGBucketMain cka prng fs Δcka qep tL par t) s P old new pos).run es =
-      pure (some (s.accept P new pos), es) := by
-  simp [commitE, hooksPRNGBucketMain, hooksPRNGBucketMainGen, hooksPRNGBucketHybridGen]
-
-private theorem run_commitE_LocalBucketMain
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
-    (s : Ctx Γ T Sig SS RS M E) (P : Party)
-    (old new : VP Γ T Sig SS RS) (pos : SM.Pos)
-    (es : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)) :
-    (commitE (hooksLocalBucketMain cka prng fs Δcka qep tL par) s P old new pos).run es =
-      pure (some (s.accept P new pos), es) := by
-  simp [commitE, hooksLocalBucketMain, hooksLocalBucket]
-
-private def StartRecvPostBucketTopMain
-    (fs : FSAEADScheme K SS RS (Header T) M E) (qep e : ℕ) (tn0 : T)
-    (hP : PRNGBucketState T Sig K I) (sp : PRFPRNG.GameState Sig I K)
-    (hL : LocalBucketState T Sig K I)
-    (rP : (Option (Option (Γ × Option Sig × RS)) × PRNGBucketState T Sig K I) ×
-      PRFPRNG.GameState Sig I K)
-    (rL : Option (Option (Γ × Sig × RS)) × LocalBucketState T Sig K I) : Prop :=
-  rP.1.1 = none ∨
-  (rP.1.1 = some none ∧ rL.1 = some none ∧ rP.1.2 = hP ∧ rP.2 = sp ∧ rL.2 = hL) ∨
-  ∃ γ' σP σL k,
-    rP.1.1 = some (some (γ', σP, fs.initReceiver k)) ∧
-    rL.1 = some (some (γ', σL, fs.initReceiver k)) ∧
-    (∀ s, σP = some s → s = σL) ∧ rP.2.σ = sp.σ ∧ rP.2.b = true ∧
-    rP.1.2.cache = hP.cache ∧ rP.1.2.corrRoot = hP.corrRoot ∧ rP.1.2.lc = hP.lc ∧
-    rL.2.cache = hL.cache ∧ rL.2.lc = hL.lc ∧
-    (∀ t', t' < qep + 1 → rP.1.2.fTable t' = rL.2.fTable t') ∧ rP.2.table = rL.2.fTable (qep + 1) ∧
-    (∀ σp σl kc, hP.cache (e + 1) = some (tn0, σp, kc) → hL.cache (e + 1) = some (tn0, σl, kc) →
-      σP = resolveCorrRoot hP (e + 1) σp ∧ σL = σl)
-
-private theorem leComp_startRecvBucketTopMain
-    [DecidableEq T] [DecidableEq I] [SampleableType KR] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
-    {e : ℕ} {P : Party} {tn0 : T}
-    {gP : SM.GameState (VP Γ T (Option Sig) SS RS) M (Header T × E)}
-    {gL : SM.GameState (VP Γ T Sig SS RS) M (Header T × E)}
-    {vpP : VP Γ T (Option Sig) SS RS} {vpL : VP Γ T Sig SS RS}
-    {hP : PRNGBucketState T Sig K I} {sp : PRFPRNG.GameState Sig I K}
-    {hL : LocalBucketState T Sig K I}
-    (hvp : RelVPBucket e P vpP vpL)
-    (hcache : ∀ t', RelCacheBucket (hP.cache t') (hL.cache t'))
-    (hft : ∀ t', t' < qep + 1 → hP.fTable t' = hL.fTable t')
-    (htop : sp.table = hL.fTable (qep + 1)) (hb : sp.b = true)
-    (hcr_cache : ∀ eC σC, hP.corrRoot = some (eC, σC) →
-      ∀ Tc σl k, hL.cache eC = some (Tc, σl, k) → σC = σl) :
-    AuthL11.LeComp (StartRecvPostBucketTopMain fs qep e tn0 hP sp hL)
-      ((simulateQ (AuthL11.pImpl prng)
-        (((hooksPRNGBucketMain cka prng fs Δcka qep tL par (qep + 1)).startRecv
-          gP P (e + 1) vpP.γ vpP.root tn0).run hP)).run sp)
-      (simulateQ AuthL11.lImpl
-        (((hooksLocalBucketMain cka prng fs Δcka qep tL par).startRecv
-          gL P (e + 1) vpL.γ vpL.root tn0).run hL)) := by
-  unfold hooksPRNGBucketMain hooksPRNGBucketMainGen hooksLocalBucketMain; dsimp only
-  rw [hvp.γ_eq]
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  have hoff :
-      AuthL11.LeComp (StartRecvPostBucketTopMain fs qep e tn0 hP sp hL)
-        ((simulateQ (AuthL11.pImpl prng)
-          (StateT.run (if !(qep + 1 < e + 1) && inStage2BucketGen (3 + Δcka) tL par (e + 1) &&
-                (tL.isSome && decide (e + 1 = healEpoch tL)) then
-              (pure none : HM (PRFPRNG.spec Sig I K) (PRNGBucketState T Sig K I)
-                (Option (Option (Γ × Option Sig × RS))))
-            else
-              pure (some none)) hP)).run sp)
-        (simulateQ AuthL11.lImpl
-          (StateT.run (if !(qep + 1 < e + 1) && inStage2Bucket Δcka tL par (e + 1) &&
-                (tL.isSome && decide (e + 1 = healEpoch tL)) then
-              (pure none : HM AuthL11.nilSpec (LocalBucketState T Sig K I)
-                (Option (Option (Γ × Sig × RS))))
-            else
-              pure (some none)) hL)) := by
-    change AuthL11.LeComp (StartRecvPostBucketTopMain fs qep e tn0 hP sp hL)
-      ((simulateQ (AuthL11.pImpl prng)
-        (StateT.run (if !(qep + 1 < e + 1) && inStage2Bucket Δcka tL par (e + 1) &&
-              (tL.isSome && decide (e + 1 = healEpoch tL)) then
-            (pure none : HM (PRFPRNG.spec Sig I K) (PRNGBucketState T Sig K I)
-              (Option (Option (Γ × Option Sig × RS))))
-          else
-            pure (some none)) hP)).run sp) _
-    by_cases hc_abort : (!(qep + 1 < e + 1) && inStage2Bucket Δcka tL par (e + 1) &&
-        (tL.isSome && decide (e + 1 = healEpoch tL))) = true
-    · simp only [hc_abort, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-    · simp only [hc_abort, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩))
-  rcases hcache (e + 1) with ⟨hcP, hcL⟩ | ⟨Tc, σp, σl, k, hcP, hcL, hσ_rel⟩
-  · conv => arg 2; rw [hcP]
-    conv => arg 3; rw [hcL]
-    exact hoff
-  · conv => arg 2; rw [hcP]
-    conv => arg 3; rw [hcL]
-    by_cases hTc : Tc = tn0
-    · subst hTc
-      conv => arg 2; simp only [↓reduceIte, StateT.run_pure, simulateQ_pure]
-      conv => arg 3; simp only [↓reduceIte, StateT.run_pure, simulateQ_pure]
-      refine AuthL11.LeComp.pure (Or.inr (Or.inr ⟨(cka.receive vpL.γ Tc).1,
-        resolveCorrRoot hP (e + 1) σp, σl, k, rfl, rfl, ?_, rfl, hb, rfl, rfl, rfl, rfl, rfl, hft, htop,
-        fun σp' σl' kc hp hl => by rw [hcP] at hp; rw [hcL] at hl; cases hp; cases hl; exact ⟨rfl, rfl⟩⟩))
-      intro s hs; cases σp with
-      | some s0 => simp only [resolveCorrRoot, Option.some.injEq] at hs; subst s; exact hσ_rel s0 rfl
-      | none =>
-        cases hcr : hP.corrRoot with
-        | none => simp [resolveCorrRoot, hcr] at hs
-        | some ec =>
-          rcases ec with ⟨eC, σC⟩; simp only [resolveCorrRoot, hcr] at hs
-          by_cases heq : (e + 1 == eC) = true
-          · simp only [heq, ↓reduceIte, Option.some.injEq] at hs
-            have heq' := eq_of_beq heq; subst heq'
-            exact hs.symm.trans (hcr_cache (e + 1) σC hcr Tc σl k hcL)
-          · simp [heq] at hs
-    · conv => arg 2; simp only [hTc, ↓reduceIte]
-      conv => arg 3; simp only [hTc, ↓reduceIte]
-      exact hoff
-
-private theorem leComp_vRecvBucketTopMain
-    [DecidableEq T] [DecidableEq I] [SampleableType KR] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
-    {e : ℕ} {P : Party}
-    {gP : SM.GameState (VP Γ T (Option Sig) SS RS) M (Header T × E)}
-    {gL : SM.GameState (VP Γ T Sig SS RS) M (Header T × E)}
-    {vpP : VP Γ T (Option Sig) SS RS} {vpL : VP Γ T Sig SS RS}
-    {c : Header T × E} {rec : Option (SM.Record M (Header T × E))}
-    {hP : PRNGBucketState T Sig K I} {sp : PRFPRNG.GameState Sig I K}
-    {hL : LocalBucketState T Sig K I}
-    (hvp : RelVPBucket e P vpP vpL)
-    (hcache : ∀ t', RelCacheBucket (hP.cache t') (hL.cache t'))
-    (hft : ∀ t', t' < qep + 1 → hP.fTable t' = hL.fTable t')
-    (htop : sp.table = hL.fTable (qep + 1)) (hb : sp.b = true)
-    (hcr_cache : ∀ eC σC, hP.corrRoot = some (eC, σC) →
-      ∀ Tc σl k, hL.cache eC = some (Tc, σl, k) → σC = σl) :
-    AuthL11.LeComp (VRecvRelBucketTop qep e P c vpP vpL hP sp hL)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((vRecv (hooksPRNGBucketMain cka prng fs Δcka qep tL par (qep + 1))
-          gP P vpP c rec).run hP)).run sp)
-      (simulateQ AuthL11.lImpl
-        ((vRecv (hooksLocalBucketMain cka prng fs Δcka qep tL par)
-          gL P vpL c rec).run hL)) := by
-  unfold vRecv; dsimp only; rw [hvp.id_P, hvp.tcur_P, hvp.id_L, hvp.tcur_L]
-  by_cases hguard : (P.sendsIn c.1.1 || decide (e + 1 < c.1.1)) = true
-  · simp only [hguard, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-    exact AuthL11.LeComp.pure (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hb, rfl, hft, htop⟩))
-  · simp only [hguard, Bool.false_eq_true, ↓reduceIte]
-    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hguard
-    have hns : P.sendsIn c.1.1 = false := Bool.eq_false_iff.mpr hguard.1
-    have htle : c.1.1 ≤ e + 1 := Nat.le_of_not_lt hguard.2
-    by_cases hnew : c.1.1 = e + 1
-    · simp only [hnew, ↓reduceIte]
-      have hmax : max e (e + 1) = e + 1 := Nat.max_eq_right (Nat.le_succ e)
-      cases hTn : c.1.2 with
-      | none =>
-        simp only [pure_bind, StateT.run_pure, simulateQ_pure]
-        exact AuthL11.LeComp.pure (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hb, rfl, hft, htop⟩))
-      | some Tn =>
-        simp only [StateT.run_bind, simulateQ_bind]
-        have hns_e1 : P.sendsIn (e + 1) = false := hnew ▸ hns
-        refine (leComp_startRecvBucketTopMain cka prng fs Δcka qep tL par hvp hcache hft htop
-          hb hcr_cache).bind ?_
-        rintro ⟨⟨res_srP, hP1⟩, sp1⟩ ⟨res_srL, hL1⟩ hsr
-        rcases hsr with hnone | ⟨hP_none, hL_none, rfl, rfl, rfl⟩ |
-          ⟨γ', σP, σL, k, hP_some, hL_some, hσ_rel, hσ1, hb1, hcP1, hcr1, hlcP1, hcL1, hlcL1,
-            hft1, htop1, hcache_hit⟩
-        · dsimp only at hnone; subst hnone
-          simp only [pure_bind, StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-        · dsimp only at hP_none hL_none; subst hP_none hL_none
-          simp only [pure_bind, StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hb, rfl, hft, htop⟩))
-        · dsimp only at hP_some hL_some; subst hP_some hL_some
-          simp only [pure_bind, Function.update_self, hooksPRNGBucketMain,
-            hooksPRNGBucketMainGen, hooksPRNGBucketHybridGen, hooksLocalBucketMain, hooksLocalBucket]
-          cases hfs : fs.receive (fs.initReceiver k) c.1 c.2 with
-          | none =>
-            simp only [StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure
-              (Or.inr (Or.inl ⟨rfl, rfl, hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1, hft1, htop1⟩))
-          | some out =>
-            rcases out with ⟨rs', i', m'⟩
-            simp only [StateT.run_pure, simulateQ_pure]; refine AuthL11.LeComp.pure ?_
-            dsimp only [VRecvRelBucketTop]; rw [hnew, hmax]
-            refine Or.inr (Or.inr ⟨_, _, i', m', rfl, rfl, le_rfl, hns_e1, ?_,
-              hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1, hft1, htop1, fun hle_e => by omega, ?_⟩)
-            · refine ⟨rfl, rfl, rfl, rfl, rfl, hvp.Tcur_eq, hvp.vS_eq, ?_, hσ_rel⟩
-              intro t'; dsimp only; rw [Function.update_idem, Function.update_idem]
-              by_cases ht' : t' = e + 1
-              · subst ht'; simp only [Function.update_self]
-              · simp only [Function.update_of_ne ht', hvp.vR_eq t']
-            · intro _; refine ⟨⟨Tn, hTn⟩, fun tn0 σp σl kc htn0 hcP_eq hcL_eq => ?_⟩
-              rw [hTn] at htn0; cases htn0; exact hcache_hit σp σl kc hcP_eq hcL_eq
-    · simp only [hnew, ↓reduceIte, pure_bind]
-      have htle_e : c.1.1 ≤ e := Nat.le_of_lt_succ (Nat.lt_of_le_of_ne htle hnew)
-      have hmax : max e c.1.1 = e := Nat.max_eq_left htle_e
-      rcases hvRL : vpL.vR c.1.1 with _ | rs
-      · have hvRP : vpP.vR c.1.1 = none := (hvp.vR_eq c.1.1).trans hvRL
-        simp only [hvRP, StateT.run_pure, simulateQ_pure]
-        exact AuthL11.LeComp.pure (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hb, rfl, hft, htop⟩))
-      · have hvRP : vpP.vR c.1.1 = some rs := (hvp.vR_eq c.1.1).trans hvRL
-        simp only [hvRP, hooksPRNGBucketMain, hooksPRNGBucketMainGen, hooksPRNGBucketHybridGen,
-          hooksLocalBucketMain, hooksLocalBucket, pure_bind]
-        cases hfs : fs.receive rs c.1 c.2 with
-        | none =>
-          simp only [StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hb, rfl, hft, htop⟩))
-        | some out =>
-          rcases out with ⟨rs', i', m'⟩
-          simp only [StateT.run_pure, simulateQ_pure]
-          refine AuthL11.LeComp.pure (Or.inr (Or.inr ⟨_, _, i', m', rfl, rfl, htle, hns, ?_,
-            rfl, rfl, rfl, rfl, rfl, hb, rfl, hft, htop,
-            fun _ => ⟨rfl, rfl, rfl⟩, fun heq => False.elim (hnew heq)⟩))
-          rw [hmax]
-          refine ⟨hvp.id_P, hvp.tcur_P, hvp.id_L, hvp.tcur_L, hvp.γ_eq, hvp.Tcur_eq, hvp.vS_eq,
-            ?_, hvp.root_eq⟩
-          intro t'; dsimp only
-          by_cases ht' : t' = c.1.1
-          · subst ht'; simp only [Function.update_self]
-          · simp only [Function.update_of_ne ht', hvp.vR_eq t']
-
-private theorem leComp_transmitEBucketMain_top
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
-    (arg : Party × M × Option CCoins)
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    (hsync : SyncTopRaw prng Δcka qep tL esP sp esL) :
-    AuthL11.LeComp (StepRelTopRaw prng Δcka qep tL)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((transmitEBucket (hooksPRNGBucketMain cka prng fs Δcka qep tL par (qep + 1))
-          (2 + Δcka) qep arg).run esP)).run sp)
-      (simulateQ AuthL11.lImpl
-        ((transmitEBucket (hooksLocalBucketMain cka prng fs Δcka qep tL par)
-          (2 + Δcka) qep arg).run esL)) := by
-  change AuthL11.LeComp (StepRelTopRaw prng Δcka qep tL)
-    ((simulateQ (AuthL11.pImpl prng)
-      ((transmitEBucket (hooksPRNGBucketHybrid cka prng fs Δcka qep tL par (qep + 1))
-        (2 + Δcka) qep arg).run esP)).run sp)
-    (simulateQ AuthL11.lImpl
-      ((transmitEBucket (hooksLocalBucket cka prng fs Δcka qep tL par)
-        (2 + Δcka) qep arg).run esL))
-  rcases arg with ⟨P, m, r_coins⟩; unfold transmitEBucket
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  rw [hsync.abortP, hsync.abortL, AuthL11.eraseSt_win hsync.g_eq]
-  by_cases habw : (false || esL.g.win) = true
-  · simp only [habw, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-    exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-  · simp only [habw, Bool.false_eq_true, ↓reduceIte]
-    rcases AuthL11.epMgmt_sync hsync.g_eq (2 + Δcka) qep P r_coins.isSome with ⟨h1, h2⟩ |
-      ⟨s₁P, s₁L, h1, h2, hs₁_er, hs₁P_st, hs₁L_st, hs₁_trans, hs₁_ep_fn, hs₁_comp_imp⟩
-    · simp only [h1, h2, StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-    · obtain ⟨hs₁_qep, he1_qep⟩ := epMgmt_le_qep hsync.epoch_le_qep h2
-      simp only [h1, h2, hs₁P_st, hs₁L_st, StateT.run_bind, AuthL11.run_liftH, simulateQ_bind,
-        bind_assoc]
-      have hheq : P.sendsIn (esL.g.epoch P + 1) = true →
-          esL.g.epoch P = esL.g.epoch P.other :=
-        AuthL11.epoch_eq_other_of_sendsIn_succ hsync.epoch_le hsync.epoch_sends
-      have he_lt : P.sendsIn (esL.g.epoch P + 1) = true → esL.g.epoch P + 1 < qep + 1 := by
-        intro hsends; have := he1_qep hsends; omega
-      have hpl_cr : P.sendsIn (esL.g.epoch P + 1) = true →
-          esP.h.corrRoot.isSome = true → postLeak tL s₁L = true :=
-        fun _ hcr => postLeak_epMgmt (hsync.corrRoot_pl hcr) h2
-      have hσ_res : P.sendsIn (esL.g.epoch P + 1) = true →
-          ∀ s, resolveCorrRoot esP.h (esL.g.epoch P) (esP.g.st P).root = some s →
-            s = (esL.g.st P).root :=
-        fun _ s hres => resolveCorrRoot_eq_of_syncTopRaw_main hsync P s hres
-      have hσ_sp : P.sendsIn (esL.g.epoch P + 1) = true →
-          (postLeak tL s₁L = false ∨ resolveCorrRoot esP.h (esL.g.epoch P) (esP.g.st P).root = none) →
-          esP.h.corrRoot = none ∧ sp.σ = (esL.g.st P).root := by
-        intro hsends hdisj
-        have hmax : esL.g.epoch P = max (esL.g.epoch .A) (esL.g.epoch .B) :=
-          (AuthL11.max_epoch_eq_of_eq (hheq hsends)).symm
-        rcases hdisj with hpl_s1 | hres_none
-        · have hpl0 : postLeak tL esL.g = false := Bool.eq_false_iff.mpr fun ht => by
-            rw [postLeak_epMgmt ht h2] at hpl_s1; cases hpl_s1
-          have hcr0 : esP.h.corrRoot = none := Option.not_isSome_iff_eq_none.mp fun hcr => by
-            rw [hsync.corrRoot_pl hcr] at hpl0; cases hpl0
-          exact ⟨hcr0, ((hsync.pl_false_max hpl0).1 P hmax).symm⟩
-        · rcases hsync.root_max P hmax with hrP_some | hcr_max | ⟨_, hcr0, hroot_sp⟩
-          · rw [hrP_some, resolveCorrRoot] at hres_none; cases hres_none
-          · cases hrP : (esP.g.st P).root with
-            | some _ => rw [hrP, resolveCorrRoot] at hres_none; cases hres_none
-            | none => simp [hrP, resolveCorrRoot, hcr_max, ← hmax] at hres_none
-          · exact ⟨hcr0, hroot_sp.symm⟩
-      refine (leComp_vSendBucketTop cka prng fs Δcka qep tL par (eraseSt_postLeak hs₁_er)
-        (hsync.vp_rel P) hsync.cache_rel hsync.fTable_lt hsync.table_top hsync.sp_b
-        he_lt hpl_cr hσ_res hσ_sp).bind ?_
-      rintro ⟨⟨res_vsP, hP1⟩, sp1⟩ ⟨res_vsL, hL1⟩ hvs
-      rcases hvs with hnone | ⟨vpP', vpL', c, hP_eq, hL_eq, hc_hdr, hvp', hc_rel, hb1,
-        hft1, htop1, hsends_props, hns_props⟩
-      · dsimp only at hnone; subst hnone
-        simp only [pure_bind, abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-          simulateQ_pure]
-        exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-      · dsimp only at hP_eq hL_eq; subst hP_eq hL_eq
-        simp only [pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure]
-        refine AuthL11.LeComp.pure ?_
-        have hrec_eq : (⟨⟨P, s₁P.epoch P, s₁P.idx P + 1⟩, m, c⟩ : Record M (Header T × E)) =
-            ⟨⟨P, s₁L.epoch P, s₁L.idx P + 1⟩, m, c⟩ := by
-          rw [AuthL11.eraseSt_epoch hs₁_er, AuthL11.eraseSt_idx hs₁_er]
-        let recL : Record M (Header T × E) := ⟨⟨P, s₁L.epoch P, s₁L.idx P + 1⟩, m, c⟩
-        rw [hrec_eq]
-        have hs₁_ep : s₁L.epoch P = if P.sendsIn (esL.g.epoch P + 1) then esL.g.epoch P + 1
-            else esL.g.epoch P := by rw [hs₁_ep_fn]; split <;> simp
-        have hs₁_ep_other : ∀ Q, Q ≠ P → s₁L.epoch Q = esL.g.epoch Q := by
-          intro Q hQ; rw [hs₁_ep_fn]; split <;> simp [Function.update_of_ne hQ]
-        have hs₁_comp := hs₁_comp_imp hsync.comp_inv
-        have her_rec : AuthL11.eraseSt (s₁P.record (2 + Δcka) P vpP' recL false) =
-            AuthL11.eraseSt (s₁L.record (2 + Δcka) P vpL' recL false) :=
-          AuthL11.eraseSt_record hs₁_er (2 + Δcka) P vpP' vpL' recL false
-        have hvp_rec : ∀ Q, RelVPBucket ((s₁L.record (2 + Δcka) P vpL' recL false).epoch Q) Q
-            ((s₁P.record (2 + Δcka) P vpP' recL false).st Q)
-            ((s₁L.record (2 + Δcka) P vpL' recL false).st Q) := by
-          intro Q; dsimp only [SM.GameState.record]
-          by_cases hQ : Q = P
-          · subst Q; simp only [Function.update_self, hs₁_ep]; exact hvp'
-          · simp only [Function.update_of_ne hQ, hs₁_ep_other Q hQ, hs₁P_st, hs₁L_st]; exact hsync.vp_rel Q
-        have htr_ep : ∀ r ∈ (s₁L.record (2 + Δcka) P vpL' recL false).trans,
-            r.pos.epoch ≤ (s₁L.record (2 + Δcka) P vpL' recL false).epoch r.pos.sender ∧
-              r.ct.1.1 = r.pos.epoch := by
-          intro r hr; dsimp only [SM.GameState.record] at hr ⊢
-          rcases List.mem_cons.mp hr with rfl | hr'
-          · exact ⟨le_rfl, by dsimp only [recL]; rw [hc_hdr, hs₁_ep]⟩
-          · obtain ⟨h_le, h_eq⟩ := hsync.trans_epoch r (hs₁_trans ▸ hr')
-            refine ⟨?_, h_eq⟩
-            by_cases hQ : r.pos.sender = P
-            · rw [hQ, hs₁_ep]; rw [hQ] at h_le; split <;> omega
-            · rw [hs₁_ep_other _ hQ]; exact h_le
-        by_cases hsends : P.sendsIn (esL.g.epoch P + 1) = true
-        · obtain ⟨hpl_f, hpl_t, ⟨T', k, hT', hcP_self, hcL_self⟩, hcP_other, hcL_other,
-            hlcP1, hlcL1⟩ := hsends_props hsends
-          have heq_other := hheq hsends
-          have hmax_old : max (esL.g.epoch .A) (esL.g.epoch .B) = esL.g.epoch P :=
-            AuthL11.max_epoch_eq_of_eq heq_other
-          have hs₁_ep_eq : s₁L.epoch = Function.update esL.g.epoch P (esL.g.epoch P + 1) := by
-            rw [hs₁_ep_fn]; simp [hsends]
-          have hmax_new : max (s₁L.epoch .A) (s₁L.epoch .B) = esL.g.epoch P + 1 := by
-            rw [hs₁_ep_eq, AuthL11.max_epoch_update_succ heq_other]
-          have hQ_e1 : ∀ Q, s₁L.epoch Q = esL.g.epoch P + 1 → Q = P := by
-            intro Q hQ; rw [hs₁_ep_eq] at hQ
-            by_cases hQP : Q = P
-            · exact hQP
-            · rw [Function.update_of_ne hQP] at hQ
-              cases Q <;> cases P <;> simp [Party.other] at hQP heq_other hQ <;> omega
-          refine Or.inr ⟨rfl, ⟨hsync.abortP, hsync.abortL, her_rec, hvp_rec, hc_rel, hft1, htop1, hb1,
-            hs₁_qep, AuthL11.comp_inv_record s₁L (2 + Δcka) P vpL' _ false rfl hs₁_comp, htr_ep,
-            ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-            ⟨by dsimp only; rw [hlcP1, hlcL1, hsync.lc_inv.1], fun e he => by
-              dsimp only at he; rw [hlcL1] at he
-              split at he
-              · injection he with he; subst he; exact hsync.epoch_le_qep P
-              · exact hsync.lc_inv.2 e he⟩⟩⟩
-          · intro Q hns_Q hpos_Q Tc hTc
-            dsimp only [SM.GameState.record] at hns_Q hpos_Q hTc ⊢
-            by_cases hQ : Q = P
-            · subst Q; simp only [Function.update_self, hs₁_ep, hsends, ↓reduceIte] at hTc ⊢
-              rw [hT'] at hTc; cases hTc; exact ⟨vpL'.root, k, hcL_self⟩
-            · simp only [Function.update_of_ne hQ, hs₁_ep_other Q hQ, hs₁L_st] at hns_Q hpos_Q hTc ⊢
-              have hne : esL.g.epoch Q ≠ esL.g.epoch P + 1 := by
-                cases Q <;> cases P <;> simp [Party.other] at hQ heq_other ⊢ <;> omega
-              rw [hcL_other _ hne]; exact hsync.vp_curCka Q hns_Q hpos_Q Tc hTc
-          · intro r hr hpos_r Tc hTc
-            dsimp only [SM.GameState.record] at hr ⊢
-            rcases List.mem_cons.mp hr with rfl | hr'
-            · dsimp only at hTc ⊢; rw [hc_hdr] at hTc; dsimp only at hTc
-              rw [hs₁_ep, hsends]; simp only [↓reduceIte]; rw [hT'] at hTc; cases hTc
-              exact ⟨vpL'.root, k, hcL_self⟩
-            · have hr_mem : r ∈ esL.g.trans := hs₁_trans ▸ hr'
-              have hr_le := (hsync.trans_epoch r hr_mem).1
-              have hne : r.pos.epoch ≠ esL.g.epoch P + 1 := by
-                cases hS : r.pos.sender <;> cases P <;>
-                  simp [Party.other, hS] at heq_other hr_le ⊢ <;> omega
-              rw [hcL_other _ hne]; exact hsync.trans_cache r hr_mem hpos_r Tc hTc
-          · intro Q; dsimp only [SM.GameState.record]; rw [hs₁_ep_eq]
-            cases Q <;> cases P <;> simp [Party.other] at heq_other ⊢ <;> omega
-          · intro Q hlt_Q; dsimp only [SM.GameState.record] at hlt_Q ⊢; rw [hs₁_ep_eq] at hlt_Q ⊢
-            by_cases hQ : Q = P
-            · subst Q; simp only [Function.update_self]; exact hsends
-            · cases Q <;> cases P <;> simp [Party.other] at hQ heq_other hlt_Q <;> omega
-          · intro Q1 Q2 heq_ep; dsimp only [SM.GameState.record] at heq_ep ⊢
-            have hQ12 : Q1 = Q2 := by
-              rw [hs₁_ep_eq] at heq_ep
-              cases Q1 <;> cases Q2 <;> cases P <;> simp [Party.other] at heq_other heq_ep ⊢ <;> omega
-            subst hQ12; rfl
-          · intro Q Tc σc k0 hc_eq; dsimp only [SM.GameState.record] at hc_eq ⊢
-            by_cases hQ : Q = P
-            · subst Q; simp only [Function.update_self]; rw [hs₁_ep, hsends] at hc_eq
-              simp only [↓reduceIte] at hc_eq; rw [hcL_self] at hc_eq; injection hc_eq with hc_eq
-              exact (Prod.mk.inj (Prod.mk.inj hc_eq).2).1.symm
-            · simp only [Function.update_of_ne hQ, hs₁L_st]; rw [hs₁_ep_other Q hQ] at hc_eq
-              have hne : esL.g.epoch Q ≠ esL.g.epoch P + 1 := by
-                cases Q <;> cases P <;> simp [Party.other] at hQ heq_other ⊢ <;> omega
-              rw [hcL_other _ hne] at hc_eq; exact hsync.cache_rootL Q Tc σc k0 hc_eq
-          · intro hcr1_none Q Tc σp k0 hc_eq
-            dsimp only [SM.GameState.record] at hcr1_none hc_eq ⊢
-            have hcr0_none : esP.h.corrRoot = none := by
-              cases hpl_s1 : postLeak tL s₁L
-              · have hpl0 : postLeak tL esL.g = false := Bool.eq_false_iff.mpr fun ht => by
-                  rw [postLeak_epMgmt ht h2] at hpl_s1; cases hpl_s1
-                exact Option.not_isSome_iff_eq_none.mp fun hcr => by
-                  rw [hsync.corrRoot_pl hcr] at hpl0; cases hpl0
-              · rcases (hpl_t hpl_s1).2 with hcr_eq | ⟨hcr0, _⟩
-                · exact hcr_eq.symm.trans hcr1_none
-                · exact hcr0
-            by_cases hQ : Q = P
-            · subst Q; simp only [Function.update_self]; rw [hs₁_ep, hsends] at hc_eq
-              simp only [↓reduceIte] at hc_eq; rw [hcP_self] at hc_eq; injection hc_eq with hc_eq
-              exact (Prod.mk.inj (Prod.mk.inj hc_eq).2).1
-            · simp only [Function.update_of_ne hQ, hs₁P_st]; rw [hs₁_ep_other Q hQ] at hc_eq
-              have hne : esL.g.epoch Q ≠ esL.g.epoch P + 1 := by
-                cases Q <;> cases P <;> simp [Party.other] at hQ heq_other ⊢ <;> omega
-              rw [hcP_other _ hne] at hc_eq; exact hsync.cache_rootP_none hcr0_none Q Tc σp k0 hc_eq
-          · intro hcr1_some; dsimp only [SM.GameState.record] at hcr1_some ⊢
-            cases hpl_s1 : postLeak tL s₁L
-            · rw [(hpl_f hpl_s1).2.2] at hcr1_some; cases hcr1_some
-            · exact hpl_s1
-          · intro eC σC hcr1_eq; dsimp only [SM.GameState.record] at hcr1_eq ⊢
-            have hpl_s1 : postLeak tL s₁L = true := by
-              cases hp : postLeak tL s₁L
-              · rw [(hpl_f hp).2.2] at hcr1_eq; cases hcr1_eq
-              · rfl
-            rw [hmax_new]
-            rcases (hpl_t hpl_s1).2 with hcr_eq | ⟨_, hcr_new⟩
-            · rw [hcr_eq] at hcr1_eq
-              obtain ⟨heC_le, heC_root, heC_cache⟩ := hsync.corrRoot_rel eC σC hcr1_eq
-              rw [hmax_old] at heC_le
-              refine ⟨by omega, fun Q hQ_ep => ?_, fun Tc σl k0 hc_eq => ?_⟩
-              · have hQP : Q ≠ P := by intro rfl; rw [hs₁_ep, hsends] at hQ_ep; simp at hQ_ep; omega
-                simp only [Function.update_of_ne hQP, hs₁L_st]
-                rw [hs₁_ep_other Q hQP] at hQ_ep; exact heC_root Q hQ_ep
-              · rw [hcL_other eC (by omega)] at hc_eq; exact heC_cache Tc σl k0 hc_eq
-            · rw [hcr_new] at hcr1_eq; injection hcr1_eq with hpair
-              rcases Prod.mk.inj hpair with ⟨rfl, rfl⟩
-              refine ⟨by omega, fun Q hQ_ep => ?_, fun Tc σl k0 hc_eq => ?_⟩
-              · have hQP : Q ≠ P := by intro rfl; rw [hs₁_ep, hsends] at hQ_ep; simp at hQ_ep
-                simp only [Function.update_of_ne hQP, hs₁L_st]
-                rw [hs₁_ep_other Q hQP] at hQ_ep; exact hsync.same_epoch_rootL P Q hQ_ep.symm
-              · rw [hcL_other _ (by omega)] at hc_eq
-                exact (hsync.cache_rootL P Tc σl k0 hc_eq).symm
-          · intro Q hge his; dsimp only [SM.GameState.record] at hge his ⊢
-            cases hpl_s1 : postLeak tL s₁L
-            · by_cases hQ : Q = P
-              · subst Q; simp only [Function.update_self] at his
-                rw [hs₁_ep, hsends] at hge; simp only [↓reduceIte] at hge
-                have hnlt : ¬ (esL.g.epoch P + 1 < healEpoch tL) := by omega
-                simp [(hpl_f hpl_s1).1, hnlt] at his
-              · simp only [Function.update_of_ne hQ, hs₁P_st] at his; rw [hs₁_ep_other Q hQ] at hge
-                have := postLeak_epMgmt (hsync.root_ge_tH_pl Q hge his) h2
-                rw [hpl_s1] at this; cases this
-            · exact hpl_s1
-          · intro hcr1_none Q0 hge his
-            dsimp only [SM.GameState.record] at hcr1_none hge his ⊢
-            have hpl_s1 : postLeak tL s₁L = true := by
-              cases hp : postLeak tL s₁L
-              · by_cases hQ0 : Q0 = P
-                · subst Q0; simp only [Function.update_self] at his
-                  rw [hs₁_ep, hsends] at hge; simp only [↓reduceIte] at hge
-                  have hnlt : ¬ (esL.g.epoch P + 1 < healEpoch tL) := by omega
-                  simp [(hpl_f hp).1, hnlt] at his
-                · simp only [Function.update_of_ne hQ0, hs₁P_st] at his; rw [hs₁_ep_other Q0 hQ0] at hge
-                  have := postLeak_epMgmt (hsync.root_ge_tH_pl Q0 hge his) h2
-                  rw [hp] at this; cases this
-              · rfl
-            have hvpP_some : vpP'.root = some vpL'.root := (hpl_t hpl_s1).1
-            rw [hmax_new]
-            refine ⟨fun Q hQ => ?_, fun Tc σl k0 hc_eq => ?_⟩
-            · rw [hQ_e1 Q hQ]; simp only [Function.update_self]; exact hvpP_some
-            · rw [hcL_self] at hc_eq; injection hc_eq with hc_eq
-              rcases Prod.mk.inj hc_eq with ⟨rfl, hrest⟩
-              rcases Prod.mk.inj hrest with ⟨rfl, _⟩
-              exact ⟨k, by rw [hcP_self, hvpP_some]⟩
-          · intro Q hQ_max; dsimp only [SM.GameState.record] at hQ_max ⊢
-            rw [hmax_new] at hQ_max ⊢; rw [hQ_e1 Q hQ_max]; simp only [Function.update_self]
-            cases hpl_s1 : postLeak tL s₁L
-            · obtain ⟨hvpP_r, hsp_σ, hcr_n⟩ := hpl_f hpl_s1
-              by_cases hlt : esL.g.epoch P + 1 < healEpoch tL
-              · exact Or.inl (by simp [hvpP_r, hlt])
-              · exact Or.inr (Or.inr ⟨by simp [hvpP_r, hlt], hcr_n, hsp_σ.symm⟩)
-            · exact Or.inl (hpl_t hpl_s1).1
-          · intro Tc σc k0 hc_max; dsimp only [SM.GameState.record] at hc_max ⊢
-            rw [hmax_new] at hc_max ⊢; rw [hcL_self] at hc_max; injection hc_max with hc_max
-            rcases Prod.mk.inj hc_max with ⟨rfl, hrest⟩
-            rcases Prod.mk.inj hrest with ⟨rfl, _⟩
-            cases hpl_s1 : postLeak tL s₁L
-            · obtain ⟨hvpP_r, hsp_σ, hcr_n⟩ := hpl_f hpl_s1
-              by_cases hlt : esL.g.epoch P + 1 < healEpoch tL
-              · exact Or.inl ⟨k, by rw [hcP_self]; simp [hvpP_r, hlt]⟩
-              · exact Or.inr (Or.inr ⟨hcr_n, hsp_σ.symm⟩)
-            · exact Or.inl ⟨k, by rw [hcP_self, (hpl_t hpl_s1).1]⟩
-          · intro hpl_s1; dsimp only [SM.GameState.record] at hpl_s1
-            have hsp_σ := (hpl_f hpl_s1).2.1
-            refine ⟨fun Q hQ => ?_, fun Tc σc k0 hc => ?_⟩
-            · dsimp only [SM.GameState.record] at hQ ⊢; rw [hmax_new] at hQ
-              rw [hQ_e1 Q hQ]; simp only [Function.update_self]; exact hsp_σ.symm
-            · dsimp only [SM.GameState.record] at hc; rw [hmax_new, hcL_self] at hc
-              injection hc with hc
-              exact (Prod.mk.inj (Prod.mk.inj hc).2).1.symm.trans hsp_σ.symm
-        · have hns : P.sendsIn (esL.g.epoch P + 1) = false := Bool.eq_false_iff.mpr hsends
-          obtain ⟨hhP1, hsp_eq, hhL1, hvpP_r, hvpL_r, hcur_eq⟩ := hns_props hns
-          dsimp only at hhP1 hsp_eq hhL1; subst hhP1 hsp_eq hhL1
-          have hs₁L_eq : s₁L = esL.g := postLeak_epMgmt_of_sendsIn_false_main hns h2
-          subst hs₁L_eq
-          have hrP_rec : ∀ Q, ((s₁P.record (2 + Δcka) P vpP' recL false).st Q).root =
-              (esP.g.st Q).root := by
-            intro Q; dsimp only [SM.GameState.record]
-            by_cases hQ : Q = P
-            · subst Q; simp only [Function.update_self, hvpP_r]
-            · simp only [Function.update_of_ne hQ, hs₁P_st]
-          have hrL_rec : ∀ Q, ((esL.g.record (2 + Δcka) P vpL' recL false).st Q).root =
-              (esL.g.st Q).root := by
-            intro Q; dsimp only [SM.GameState.record]
-            by_cases hQ : Q = P
-            · subst Q; simp only [Function.update_self, hvpL_r]
-            · simp only [Function.update_of_ne hQ]
-          refine Or.inr ⟨rfl, ⟨hsync.abortP, hsync.abortL, her_rec, hvp_rec, hc_rel, hft1, htop1, hb1,
-            hs₁_qep, AuthL11.comp_inv_record esL.g (2 + Δcka) P vpL' _ false rfl hs₁_comp, htr_ep,
-            ?_, ?_, hsync.epoch_le, hsync.epoch_sends,
-            fun Q1 Q2 heq => by dsimp only at heq ⊢; rw [hrL_rec Q1, hrL_rec Q2]; exact hsync.same_epoch_rootL Q1 Q2 heq,
-            fun Q Tc σc k0 hc => by dsimp only at hc ⊢; rw [hrL_rec Q]; exact hsync.cache_rootL Q Tc σc k0 hc,
-            fun hcr Q Tc σp k0 hc => by dsimp only at hcr hc ⊢; rw [hrP_rec Q]; exact hsync.cache_rootP_none hcr Q Tc σp k0 hc,
-            hsync.corrRoot_pl,
-            fun eC σC hcr => by
-              obtain ⟨h1, h2, h3⟩ := hsync.corrRoot_rel eC σC hcr
-              exact ⟨h1, fun Q hQ => by dsimp only at hQ ⊢; rw [hrL_rec Q]; exact h2 Q hQ, h3⟩,
-            fun Q hge his => by dsimp only at hge his ⊢; rw [hrP_rec Q] at his; exact hsync.root_ge_tH_pl Q hge his,
-            fun hcr Q0 hge his => by
-              dsimp only at hcr hge his ⊢; rw [hrP_rec Q0] at his
-              obtain ⟨hm1, hm2⟩ := hsync.some_mono_max hcr Q0 hge his
-              exact ⟨fun Q hQ => by rw [hrP_rec Q, hrL_rec Q]; exact hm1 Q hQ, hm2⟩,
-            fun Q hQ => by dsimp only at hQ ⊢; rw [hrP_rec Q, hrL_rec Q]; exact hsync.root_max Q hQ,
-            hsync.cache_max,
-            fun hpl => by
-              obtain ⟨hp1, hp2⟩ := hsync.pl_false_max hpl
-              exact ⟨fun Q hQ => by dsimp only at hQ ⊢; rw [hrL_rec Q]; exact hp1 Q hQ, hp2⟩,
-            hsync.lc_inv⟩⟩
-          · intro Q hns_Q hpos_Q Tc hTc; dsimp only [SM.GameState.record] at hns_Q hpos_Q hTc ⊢
-            by_cases hQ : Q = P
-            · subst Q; simp only [Function.update_self] at hTc
-              rw [hcur_eq] at hTc; exact hsync.vp_curCka P hns hpos_Q Tc hTc
-            · simp only [Function.update_of_ne hQ] at hTc
-              exact hsync.vp_curCka Q hns_Q hpos_Q Tc hTc
-          · intro r hr hpos_r Tc hTc; dsimp only [SM.GameState.record] at hr ⊢
-            rcases List.mem_cons.mp hr with rfl | hr'
-            · dsimp only at hpos_r hTc ⊢; rw [hc_hdr] at hTc; dsimp only at hTc
-              rw [hcur_eq] at hTc; exact hsync.vp_curCka P hns hpos_r Tc hTc
-            · exact hsync.trans_cache r hr' hpos_r Tc hTc
-
-private theorem leComp_deliverEMain_top [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (arg : Party × (Header T × E))
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    (hsync : SyncTopRaw prng Δcka qep tL esP sp esL) :
-    AuthL11.LeComp (StepRelTopRaw prng Δcka qep tL)
-      ((simulateQ (AuthL11.pImpl prng) ((deliverE
-        (hooksPRNGBucketMain cka prng fs Δcka qep tL par (qep + 1)) fs.maxSkip
-        (bucketAuthCfg Δcka tL par) arg).run esP)).run sp)
-      (simulateQ AuthL11.lImpl ((deliverE (hooksLocalBucketMain cka prng fs Δcka qep tL par) fs.maxSkip
-        (bucketAuthCfg Δcka tL par) arg).run esL)) := by
-  rcases arg with ⟨P, c⟩; unfold deliverE; simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  rw [hsync.abortP, hsync.abortL, AuthL11.eraseSt_win hsync.g_eq, AuthL11.eraseSt_inTransit hsync.g_eq]
-  by_cases habw : (false || esL.g.win) = true
-  · simp only [habw, ↓reduceIte, StateT.run_pure, simulateQ_pure]; exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-  · simp only [habw, Bool.false_eq_true, ↓reduceIte]
-    cases htr : esL.g.inTransit P.other c with
-    | none => simp only [StateT.run_pure, simulateQ_pure]; exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-    | some r =>
-      have hr_mem : r ∈ esL.g.trans ∧ r.pos.sender = P.other ∧ r.ct = c := by
-        unfold SM.GameState.inTransit at htr
-        have hfind := List.find?_some htr
-        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hfind
-        exact ⟨List.mem_of_find?_eq_some htr, hfind.1, hfind.2⟩
-      have hmust_eq : esP.g.mustBeCorrect fs.maxSkip P r = esL.g.mustBeCorrect fs.maxSkip P r := by
-        simp [SM.GameState.mustBeCorrect, AuthL11.eraseSt_comp hsync.g_eq,
-          AuthL11.eraseSt_maxAcc hsync.g_eq]
-      simp only [hmust_eq, StateT.run_bind, AuthL11.run_liftH, simulateQ_bind, bind_assoc]
-      refine (leComp_vRecvBucketTopMain cka prng fs Δcka qep tL par
-        (hsync.vp_rel P) hsync.cache_rel hsync.fTable_lt hsync.table_top hsync.sp_b
-        (fun eC σC hcr => (hsync.corrRoot_rel eC σC hcr).2.2)).bind ?_
-      rintro ⟨⟨res_vrP, hP1⟩, sp1⟩ ⟨res_vrL, hL1⟩ hvr
-      rcases hvr with hnone | ⟨hP_none, hL_none, hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1, hft1, htop1⟩ |
-        ⟨vpP', vpL', i', m', hP_some, hL_some, htle, hns, hvp', hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1,
-          hft1, htop1, hroot_le, hnew_hit⟩
-      · dsimp only at hnone; subst hnone
-        simp only [pure_bind, abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-          simulateQ_pure]
-        exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-      · dsimp only at hP_none hL_none; subst hP_none hL_none
-        simp only [StateT.run_pure, simulateQ_pure, pure_bind]
-        have hs1 := syncTopRaw_h_step hsync hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htop1
-        by_cases hmust : ((bucketAuthCfg Δcka tL par : SM.Config M).deliverWin &&
-            esL.g.mustBeCorrect fs.maxSkip P r) = true
-        · simp only [hmust, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind,
-            StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr ⟨rfl, syncTopRaw_set_win hs1⟩)
-        · simp only [hmust, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hs1⟩)
-      · dsimp only at hP_some hL_some; subst hP_some hL_some
-        simp only [pure_bind, StateT.run_bind, run_commitE_PRNGBucketMain, run_commitE_LocalBucketMain,
-          StateT.run_pure, StateT.run_modify, simulateQ_pure]
-        rw [AuthL11.eraseSt_chall hsync.g_eq]
-        have hr_ep := hsync.trans_epoch r hr_mem.1
-        have hr_pos_ep : r.pos.epoch = c.1.1 := by rw [← hr_ep.2, hr_mem.2.2]
-        have hs_acc := syncTopRaw_of_vRecv_accept hsync hr_pos_ep htle hns hvp'
-          hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htop1 hroot_le hnew_hit (fun hnew => by
-            refine ⟨by rw [← hr_pos_ep, ← hr_mem.2.1]; exact hr_ep.1, fun tn0 htn0 => ?_⟩
-            have hct2 : r.ct.1.2 = some tn0 := by rw [hr_mem.2.2]; exact htn0
-            rw [← hnew, ← hr_pos_ep]
-            exact hsync.trans_cache r hr_mem.1 (by omega) tn0 hct2)
-        by_cases hwin_cond : (((bucketAuthCfg Δcka tL par : SM.Config M).deliverWin &&
-            esL.g.mustBeCorrect fs.maxSkip P r) &&
-            !decide ((c.1.1, i', m') = (r.pos.epoch, r.pos.idx, r.msg))) = true
-        · simp only [hwin_cond, ↓reduceIte]
-          exact AuthL11.LeComp.pure (Or.inr ⟨rfl, syncTopRaw_set_win hs_acc⟩)
-        · simp only [hwin_cond, Bool.false_eq_true, ↓reduceIte]
-          exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hs_acc⟩)
-
-private theorem leComp_injectEMain_top
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
-    (arg : Party × (Header T × E))
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    (hsync : SyncTopRaw prng Δcka qep tL esP sp esL) :
-    AuthL11.LeComp (StepRelTopRaw prng Δcka qep tL)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((injectE (hooksPRNGBucketMain cka prng fs Δcka qep tL par (qep + 1))
-          (2 + Δcka) qep (bucketAuthCfg Δcka tL par) arg).run esP)).run sp)
-      (simulateQ AuthL11.lImpl
-        ((injectE (hooksLocalBucketMain cka prng fs Δcka qep tL par)
-          (2 + Δcka) qep (bucketAuthCfg Δcka tL par) arg).run esL)) := by
-  rcases arg with ⟨P, c⟩
-  unfold injectE
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  rw [hsync.abortP, hsync.abortL, AuthL11.eraseSt_win hsync.g_eq,
-    AuthL11.eraseSt_inTransit hsync.g_eq, AuthL11.eraseSt_safeInj hsync.g_eq]
-  by_cases hguard : (false || esL.g.win || (esL.g.inTransit P.other c).isSome ||
-      !esL.g.safeInj (2 + Δcka)) = true
-  · simp only [hguard, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-    exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-  · simp only [hguard, Bool.false_eq_true, ↓reduceIte,
-      StateT.run_bind, AuthL11.run_liftH, simulateQ_bind, bind_assoc]
-    have hsafe : esL.g.safeInj (2 + Δcka) = true := by
-      simp only [Bool.or_eq_true, Bool.not_eq_true', not_or] at hguard
-      exact Bool.eq_true_of_not_eq_false hguard.2
-    refine (leComp_vRecvBucketTopMain cka prng fs Δcka qep tL par
-      (hsync.vp_rel P) hsync.cache_rel hsync.fTable_lt hsync.table_top hsync.sp_b
-      (fun eC σC hcr => (hsync.corrRoot_rel eC σC hcr).2.2)).bind ?_
-    rintro ⟨⟨res_vrP, hP1⟩, sp1⟩ ⟨res_vrL, hL1⟩ hvr
-    rcases hvr with hnone | ⟨hP_none, hL_none, hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1, hft1, htop1⟩ |
-      ⟨vpP', vpL', i', m', hP_some, hL_some, htle, hns, hvp', hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1,
-        hft1, htop1, hroot_le, hnew_hit⟩
-    · dsimp only at hnone; subst hnone
-      simp only [pure_bind, abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-        simulateQ_pure]
-      exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-    · dsimp only at hP_none hL_none; subst hP_none hL_none
-      simp only [pure_bind, StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure (Or.inr ⟨rfl, syncTopRaw_h_step hsync hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htop1⟩)
-    · dsimp only at hP_some hL_some; subst hP_some hL_some
-      simp only [StateT.run_pure, simulateQ_pure, pure_bind]
-      have hs1 := syncTopRaw_h_step hsync hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htop1
-      by_cases hqep : qep + 1 < c.1.1
-      · simp only [hqep, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-        exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hs1⟩)
-      · simp only [hqep, ↓reduceIte]
-        rw [AuthL11.eraseSt_trivial hsync.g_eq]
-        by_cases htriv : esL.g.trivial (2 + Δcka) ⟨P.other, c.1.1, i'⟩ = true
-        · have hne_e1 : c.1.1 ≠ esL.g.epoch P + 1 := by
-            intro heq; rw [heq] at htriv
-            have htf := AuthL11.trivial_false_of_safeInj esL.g (2 + Δcka) P i' hsafe hsync.comp_inv
-            rw [htf] at htriv; cases htriv
-          simp only [htriv, ↓reduceIte, StateT.run_bind, run_commitE_PRNGBucketMain,
-            run_commitE_LocalBucketMain, StateT.run_pure, StateT.run_modify, pure_bind, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr ⟨rfl,
-            syncTopRaw_of_vRecv_accept hsync rfl htle hns hvp' hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htop1
-              hroot_le hnew_hit (fun heq => False.elim (hne_e1 heq))⟩)
-        · simp only [htriv, Bool.false_eq_true, ↓reduceIte]
-          by_cases hfull : (bucketAuthCfg Δcka tL par : SM.Config M).injectFull c.1.1 = true
-          · simp only [hfull, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind,
-              StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure (Or.inr ⟨rfl, syncTopRaw_set_win hs1⟩)
-          · simp only [hfull, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hs1⟩)
-
-private theorem leComp_deliverForgeEMain_top
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
-    (arg : Party × (Header T × E) × (Header T × E))
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    (hsync : SyncTopRaw prng Δcka qep tL esP sp esL) :
-    AuthL11.LeComp (StepRelTopRaw prng Δcka qep tL)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((deliverForgeE (hooksPRNGBucketMain cka prng fs Δcka qep tL par (qep + 1))
-          (2 + Δcka) qep (bucketAuthCfg Δcka tL par) arg).run esP)).run sp)
-      (simulateQ AuthL11.lImpl
-        ((deliverForgeE (hooksLocalBucketMain cka prng fs Δcka qep tL par)
-          (2 + Δcka) qep (bucketAuthCfg Δcka tL par) arg).run esL)) := by
-  rcases arg with ⟨P, c, c'⟩
-  unfold deliverForgeE
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  rw [hsync.abortP, hsync.abortL, AuthL11.eraseSt_win hsync.g_eq,
-    AuthL11.eraseSt_inTransit hsync.g_eq, AuthL11.eraseSt_comp hsync.g_eq]
-  by_cases habw : (false || esL.g.win) = true
-  · simp only [habw, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-    exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-  · simp only [habw, Bool.false_eq_true, ↓reduceIte]
-    cases htr : esL.g.inTransit P.other c with
-    | none =>
-      simp only [StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-    | some r =>
-      rw [AuthL11.eraseSt_inTransit hsync.g_eq]
-      by_cases hrej : ((esL.g.inTransit P.other c').isSome || esL.g.comp.contains r.pos ||
-          (c.1 != c'.1)) = true
-      · simp only [hrej, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-        exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-      · simp only [hrej, Bool.false_eq_true, ↓reduceIte,
-          StateT.run_bind, AuthL11.run_liftH, simulateQ_bind, bind_assoc]
-        have hhdr_eq : c.1 = c'.1 := by
-          simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, Decidable.not_not] at hrej
-          exact hrej.2
-        have hr_mem : r ∈ esL.g.trans ∧ r.pos.sender = P.other ∧ r.ct = c := by
-          unfold SM.GameState.inTransit at htr
-          have hfind := List.find?_some htr
-          simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hfind
-          exact ⟨List.mem_of_find?_eq_some htr, hfind.1, hfind.2⟩
-        refine (leComp_vRecvBucketTopMain cka prng fs Δcka qep tL par
-          (hsync.vp_rel P) hsync.cache_rel hsync.fTable_lt hsync.table_top hsync.sp_b
-          (fun eC σC hcr => (hsync.corrRoot_rel eC σC hcr).2.2)).bind ?_
-        rintro ⟨⟨res_vrP, hP1⟩, sp1⟩ ⟨res_vrL, hL1⟩ hvr
-        rcases hvr with hnone | ⟨hP_none, hL_none, hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1, hft1, htop1⟩ |
-          ⟨vpP', vpL', i', m', hP_some, hL_some, htle, hns, hvp', hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1,
-            hft1, htop1, hroot_le, hnew_hit⟩
-        · dsimp only at hnone; subst hnone
-          simp only [pure_bind, abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-            simulateQ_pure]
-          exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-        · dsimp only at hP_none hL_none; subst hP_none hL_none
-          simp only [pure_bind, StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr ⟨rfl, syncTopRaw_h_step hsync hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htop1⟩)
-        · dsimp only at hP_some hL_some; subst hP_some hL_some
-          simp only [StateT.run_pure, simulateQ_pure, pure_bind]
-          have hs1 := syncTopRaw_h_step hsync hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htop1
-          by_cases hbad_ep : (decide (qep + 1 < c'.1.1) || (c'.1.1 != r.pos.epoch)) = true
-          · simp only [hbad_ep, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hs1⟩)
-          · simp only [hbad_ep, Bool.false_eq_true, ↓reduceIte]
-            rw [AuthL11.eraseSt_trivial hsync.g_eq]
-            by_cases htriv : esL.g.trivial (2 + Δcka) ⟨P.other, c'.1.1, i'⟩ = true
-            · simp only [htriv, ↓reduceIte, StateT.run_bind, run_commitE_PRNGBucketMain,
-                run_commitE_LocalBucketMain, StateT.run_pure, StateT.run_modify, pure_bind,
-                simulateQ_pure]
-              have hr_ep := hsync.trans_epoch r hr_mem.1
-              have hc'_ep : c'.1.1 = r.pos.epoch := by
-                simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, Decidable.not_not] at hbad_ep
-                exact hbad_ep.2
-              exact AuthL11.LeComp.pure (Or.inr ⟨rfl,
-                syncTopRaw_of_vRecv_accept hsync rfl htle hns hvp' hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htop1
-                  hroot_le hnew_hit (fun hnew => by
-                    refine ⟨by rw [hc'_ep, ← hr_mem.2.1]; exact hr_ep.1, fun tn0 htn0 => ?_⟩
-                    have hct2 : r.ct.1.2 = some tn0 := by
-                      rw [hr_mem.2.2, hhdr_eq]; exact htn0
-                    rw [← hnew, hc'_ep]
-                    exact hsync.trans_cache r hr_mem.1 (by omega) tn0 hct2)⟩)
-            · simp only [htriv, Bool.false_eq_true, ↓reduceIte]
-              by_cases hfull : (bucketAuthCfg Δcka tL par : SM.Config M).injectFull c'.1.1 = true
-              · simp only [hfull, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind,
-                  StateT.run_pure, simulateQ_pure]
-                exact AuthL11.LeComp.pure (Or.inr ⟨rfl, syncTopRaw_set_win hs1⟩)
-              · simp only [hfull, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-                exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hs1⟩)
-
-private theorem leComp_corrEPaperBucketMain_top
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (P : Party)
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    (hsync : SyncTopRaw prng Δcka qep tL esP sp esL) :
-    AuthL11.LeComp (StepRelTopRaw prng Δcka qep tL)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((corrEPaperBucket (hooksPRNGBucketMain cka prng fs Δcka qep tL par (qep + 1)) P).run esP)).run sp)
-      (simulateQ AuthL11.lImpl
-        ((corrEPaperBucket (hooksLocalBucketMain cka prng fs Δcka qep tL par) P).run esL)) := by
-  change AuthL11.LeComp (StepRelTopRaw prng Δcka qep tL)
-    ((simulateQ (AuthL11.pImpl prng)
-      ((corrEPaperBucket (hooksPRNGBucketHybrid cka prng fs Δcka qep tL par (qep + 1)) P).run esP)).run sp)
-    (simulateQ AuthL11.lImpl
-      ((corrEPaperBucket (hooksLocalBucket cka prng fs Δcka qep tL par) P).run esL))
-  unfold corrEPaperBucket; simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  rw [hsync.abortP, hsync.abortL, AuthL11.eraseSt_win hsync.g_eq, AuthL11.eraseSt_corrAllowedPaper hsync.g_eq P]
-  by_cases hguard : (false || esL.g.win || !esL.g.corrAllowedPaper P) = true
-  · simp only [hguard, ↓reduceIte, StateT.run_pure, simulateQ_pure]; exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-  · simp only [hguard, Bool.false_eq_true, ↓reduceIte]
-    rcases sp with ⟨σ_sp, b_sp, corr_sp, prng_sp, prf_sp, table_sp⟩
-    have hb_eq : b_sp = true := hsync.sp_b; subst hb_eq
-    have hac_er := AuthL11.eraseSt_afterCorr hsync.g_eq P
-    have hvp := hsync.vp_rel P
-    have hep_eq : esP.g.epoch = esL.g.epoch := AuthL11.eraseSt_epoch hsync.g_eq
-    have hpl_eq : postLeak tL esP.g = postLeak tL esL.g := eraseSt_postLeak hsync.g_eq
-    have hps_eq : realParty (esP.g.st P) (esP.g.st P).γ (esL.g.st P).root (esP.g.st P).vS (esP.g.st P).vR =
-        realParty (esL.g.st P) (esL.g.st P).γ (esL.g.st P).root (esL.g.st P).vS (esL.g.st P).vR := by
-      dsimp only [realParty]
-      rw [hvp.id_P, hvp.id_L, hvp.γ_eq, hvp.Tcur_eq, hvp.tcur_P, hvp.tcur_L, hvp.vS_eq, funext hvp.vR_eq]
-    have hcomp_ac := AuthL11.comp_inv_afterCorr esL.g (2 + Δcka) (by omega) P
-      (fun r hr => (hsync.trans_epoch r hr).1) hsync.comp_inv
-    simp only [StateT.run_bind, AuthL11.run_liftH, simulateQ_bind, bind_assoc,
-      hooksPRNGBucketHybrid, hooksPRNGBucketHybridGen, hooksLocalBucket,
-      StateT.run_get, pure_bind]
-    rw [hvp.tcur_P, hvp.tcur_L, hep_eq, hpl_eq]
-    cases hres : resolveCorrRoot esP.h (esL.g.epoch P) (esP.g.st P).root with
-    | some σ =>
-      have hσ_eq := resolveCorrRoot_eq_of_syncTopRaw_main hsync P σ hres; subst hσ_eq
-      simp only [hsync.lc_inv.1]
-      by_cases hcond : (!(decide (esL.g.epoch P < healEpoch tL)) && esP.h.corrRoot.isNone) = true
-      · have hcond' := hcond
-        simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
-          Option.isNone_iff_eq_none, not_lt] at hcond'
-        obtain ⟨hge, hcr_none⟩ := hcond'
-        have his : ((esP.g.st P).root).isSome = true := by
-          cases hr : (esP.g.st P).root <;> simp [resolveCorrRoot, hr, hcr_none] at hres ⊢
-        have hpl_true : postLeak tL esL.g = true := hsync.root_ge_tH_pl P hge his
-        obtain ⟨hm1, hm2⟩ := hsync.some_mono_max hcr_none P hge his
-        have hpl_ac : postLeak tL (esL.g.afterCorr P) = true := postLeak_afterCorr_of_ge_healEpoch hge
-        have he_le_max : esL.g.epoch P ≤ max ((esL.g.afterCorr P).epoch .A) ((esL.g.afterCorr P).epoch .B) := by
-          dsimp only [SM.GameState.afterCorr, SM.GameState.leak]; cases P <;> omega
-        simp only [hcond, hpl_true, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-          StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, pure_bind]
-        refine AuthL11.LeComp.pure (Or.inr ⟨congrArg some hps_eq,
-          ⟨hsync.abortP, hsync.abortL, hac_er, hsync.vp_rel, hsync.cache_rel, hsync.fTable_lt,
-            hsync.table_top, rfl, hsync.epoch_le_qep, hcomp_ac,
-            hsync.trans_epoch, hsync.vp_curCka, hsync.trans_cache, hsync.epoch_le, hsync.epoch_sends,
-            hsync.same_epoch_rootL, hsync.cache_rootL,
-            fun hcr => (by dsimp only at hcr; cases hcr), fun _ => hpl_ac,
-            fun eC σC hcr => (by
-              dsimp only at hcr; injection hcr with hpair; rcases Prod.mk.inj hpair with ⟨rfl, rfl⟩
-              exact ⟨he_le_max, fun Q hQ => hsync.same_epoch_rootL P Q hQ.symm,
-                fun Tc σl k hc => (hsync.cache_rootL P Tc σl k hc).symm⟩),
-            fun _ _ _ => hpl_ac, fun hcr => (by dsimp only at hcr; cases hcr),
-            fun Q hQ => Or.inl (hm1 Q hQ), fun Tc σc k hc => Or.inl (hm2 Tc σc k hc),
-            fun hpl => (by rw [hpl_ac] at hpl; cases hpl), hsync.lc_inv⟩⟩)
-      · simp only [hcond, Bool.false_eq_true, ↓reduceIte]
-        by_cases hlc_c : ((!postLeak tL esL.g && esL.h.lc.isNone) &&
-            !(decide (esL.g.epoch P < healEpoch tL))) = true
-        · simp only [hlc_c, ↓reduceIte, StateT.run_bind, StateT.run_modify,
-            StateT.run_pure, simulateQ_pure, pure_bind]
-          exact AuthL11.LeComp.pure (Or.inr ⟨congrArg some hps_eq,
-            ⟨hsync.abortP, hsync.abortL, hac_er, hsync.vp_rel, hsync.cache_rel, hsync.fTable_lt,
-              hsync.table_top, rfl, hsync.epoch_le_qep, hcomp_ac,
-              hsync.trans_epoch, hsync.vp_curCka, hsync.trans_cache, hsync.epoch_le, hsync.epoch_sends,
-              hsync.same_epoch_rootL, hsync.cache_rootL, hsync.cache_rootP_none,
-              fun hcr => postLeak_afterCorr_mono (hsync.corrRoot_pl hcr), hsync.corrRoot_rel,
-              fun Q hge his => postLeak_afterCorr_mono (hsync.root_ge_tH_pl Q hge his),
-              hsync.some_mono_max, hsync.root_max, hsync.cache_max,
-              fun hpl => hsync.pl_false_max (Bool.eq_false_iff.mpr fun ht => (by
-                rw [postLeak_afterCorr_mono ht] at hpl; cases hpl)),
-              ⟨rfl, fun e he => (by
-                dsimp only at he; injection he with he; subst he; exact hsync.epoch_le_qep P)⟩⟩⟩)
-        · simp only [hlc_c, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_modify,
-            StateT.run_pure, simulateQ_pure, pure_bind]
-          exact AuthL11.LeComp.pure (Or.inr ⟨congrArg some hps_eq,
-            ⟨hsync.abortP, hsync.abortL, hac_er, hsync.vp_rel, hsync.cache_rel, hsync.fTable_lt,
-              hsync.table_top, rfl, hsync.epoch_le_qep, hcomp_ac,
-              hsync.trans_epoch, hsync.vp_curCka, hsync.trans_cache, hsync.epoch_le, hsync.epoch_sends,
-              hsync.same_epoch_rootL, hsync.cache_rootL, hsync.cache_rootP_none,
-              fun hcr => postLeak_afterCorr_mono (hsync.corrRoot_pl hcr), hsync.corrRoot_rel,
-              fun Q hge his => postLeak_afterCorr_mono (hsync.root_ge_tH_pl Q hge his),
-              hsync.some_mono_max, hsync.root_max, hsync.cache_max,
-              fun hpl => hsync.pl_false_max (Bool.eq_false_iff.mpr fun ht => (by
-                rw [postLeak_afterCorr_mono ht] at hpl; cases hpl)), hsync.lc_inv⟩⟩)
-    | none =>
-      simp only [hsync.lc_inv.1]
-      by_cases hcond : ((!postLeak tL esL.g && esP.h.corrRoot.isNone &&
-          !(decide (esL.g.epoch P < healEpoch tL))) &&
-          (esL.g.epoch P == max (esL.g.epoch .A) (esL.g.epoch .B))) = true
-      · have hcond' := hcond
-        simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
-          Option.isNone_iff_eq_none, not_lt, beq_iff_eq] at hcond'
-        rcases hcond' with ⟨⟨⟨hpl0, hcr_none⟩, hge⟩, he_max⟩
-        have hpl_ac : postLeak tL (esL.g.afterCorr P) = true := postLeak_afterCorr_of_ge_healEpoch hge
-        have hge_dec : decide (esL.g.epoch P < healEpoch tL) = false := decide_eq_false (not_lt.mpr hge)
-        simp only [hcond, ↓reduceIte, StateT.run_bind, simulateQ_bind, simulateQ_pImpl_liftPBucket,
-          AuthL11.simulateQ_pImpl_corrQuery, AuthL11.run_corrImpl, bind_assoc]
-        cases prf_sp
-        · have hσ_eq : σ_sp = (esL.g.st P).root := ((hsync.pl_false_max hpl0).1 P he_max).symm
-          subst hσ_eq
-          cases hlc_n : esL.h.lc.isNone
-          · simp only [hpl0, hge_dec, Bool.not_false, Bool.true_and, Bool.and_true,
-              Bool.false_eq_true, ↓reduceIte, pure_bind, StateT.run_bind, StateT.run_modify,
-              StateT.run_pure, simulateQ_pure]
-            refine AuthL11.LeComp.pure (Or.inr ⟨congrArg some hps_eq,
-              ⟨hsync.abortP, hsync.abortL, hac_er, hsync.vp_rel, hsync.cache_rel, hsync.fTable_lt,
-                hsync.table_top, rfl, hsync.epoch_le_qep, hcomp_ac,
-                hsync.trans_epoch, hsync.vp_curCka, hsync.trans_cache, hsync.epoch_le, hsync.epoch_sends,
-                hsync.same_epoch_rootL, hsync.cache_rootL,
-                fun hcr => (by dsimp only at hcr; cases hcr), fun _ => hpl_ac,
-                fun eC σC hcr => (by
-                  dsimp only at hcr; injection hcr with hpair; rcases Prod.mk.inj hpair with ⟨rfl, rfl⟩
-                  exact ⟨(by dsimp only [SM.GameState.afterCorr, SM.GameState.leak]; omega),
-                    fun Q hQ => hsync.same_epoch_rootL P Q hQ.symm,
-                    fun Tc σl k hc => (hsync.cache_rootL P Tc σl k hc).symm⟩),
-                fun _ _ _ => hpl_ac, fun hcr => (by dsimp only at hcr; cases hcr),
-                fun Q hQ => Or.inr (Or.inl (by
-                  dsimp only [SM.GameState.afterCorr, SM.GameState.leak] at hQ ⊢
-                  rw [he_max, hsync.same_epoch_rootL P Q (he_max.trans hQ.symm)])),
-                fun Tc σc k hc => Or.inr (Or.inl (by
-                  dsimp only [SM.GameState.afterCorr, SM.GameState.leak] at hc ⊢
-                  rw [he_max, (hsync.cache_rootL P Tc σc k (he_max.symm ▸ hc)).symm])),
-                fun hpl => (by rw [hpl_ac] at hpl; cases hpl), hsync.lc_inv⟩⟩)
-          · simp only [hpl0, hge_dec, Bool.not_false, Bool.and_true,
-              Bool.false_eq_true, ↓reduceIte, pure_bind, StateT.run_bind, StateT.run_modify,
-              StateT.run_pure, simulateQ_pure]
-            refine AuthL11.LeComp.pure (Or.inr ⟨congrArg some hps_eq,
-              ⟨hsync.abortP, hsync.abortL, hac_er, hsync.vp_rel, hsync.cache_rel, hsync.fTable_lt,
-                hsync.table_top, rfl, hsync.epoch_le_qep, hcomp_ac,
-                hsync.trans_epoch, hsync.vp_curCka, hsync.trans_cache, hsync.epoch_le, hsync.epoch_sends,
-                hsync.same_epoch_rootL, hsync.cache_rootL,
-                fun hcr => (by dsimp only at hcr; cases hcr), fun _ => hpl_ac,
-                fun eC σC hcr => (by
-                  dsimp only at hcr; injection hcr with hpair; rcases Prod.mk.inj hpair with ⟨rfl, rfl⟩
-                  exact ⟨(by dsimp only [SM.GameState.afterCorr, SM.GameState.leak]; omega),
-                    fun Q hQ => hsync.same_epoch_rootL P Q hQ.symm,
-                    fun Tc σl k hc => (hsync.cache_rootL P Tc σl k hc).symm⟩),
-                fun _ _ _ => hpl_ac, fun hcr => (by dsimp only at hcr; cases hcr),
-                fun Q hQ => Or.inr (Or.inl (by
-                  dsimp only [SM.GameState.afterCorr, SM.GameState.leak] at hQ ⊢
-                  rw [he_max, hsync.same_epoch_rootL P Q (he_max.trans hQ.symm)])),
-                fun Tc σc k hc => Or.inr (Or.inl (by
-                  dsimp only [SM.GameState.afterCorr, SM.GameState.leak] at hc ⊢
-                  rw [he_max, (hsync.cache_rootL P Tc σc k (he_max.symm ▸ hc)).symm])),
-                fun hpl => (by rw [hpl_ac] at hpl; cases hpl),
-                ⟨rfl, fun e he => (by
-                  dsimp only at he; injection he with he; subst he; exact hsync.epoch_le_qep P)⟩⟩⟩)
-        · simp only [↓reduceIte, pure_bind, abortE, StateT.run_bind, StateT.run_modify,
-            StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-      · simp only [hcond, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure,
-          pure_bind, abortE, StateT.run_bind, StateT.run_modify]
-        exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-
-private theorem leComp_implEDFPaperBucketRawMain_top
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (q : (AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Domain)
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    (hsync : SyncTopRaw prng Δcka qep tL esP sp esL) :
-    AuthL11.LeComp (StepRelTopRaw prng Δcka qep tL)
-      ((simulateQ (AuthL11.pImpl prng) ((implEDFPaperBucketRaw
-        (hooksPRNGBucketMain cka prng fs Δcka qep tL par (qep + 1))
-        (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) q).run esP)).run sp)
-      (simulateQ AuthL11.lImpl ((implEDFPaperBucketRaw
-        (hooksLocalBucketMain cka prng fs Δcka qep tL par)
-        (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) q).run esL)) := by
-  rcases q with n | (((((arg | arg) | arg) | arg) | P) | df)
-  · simp [implEDFPaperBucketRaw, coinsE, AuthL11.pImpl, AuthL11.lImpl, StateT.run_lift,
-      simulateQ_bind, simulateQ_query, map_eq_bind_pure_comp, bind_assoc]
-    exact AuthL11.LeComp.sample_bind _ fun u _ => AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-  · exact leComp_transmitEBucketMain_top cka prng fs Δcka qep tL par arg hsync
-  · simp only [implEDFPaperBucketRaw, QueryImpl.add_apply, challEBucket, StateT.run_pure, simulateQ_pure]
-    exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-  · exact leComp_deliverEMain_top cka prng fs Δcka qep tL par arg hsync
-  · exact leComp_injectEMain_top cka prng fs Δcka qep tL par arg hsync
-  · exact leComp_corrEPaperBucketMain_top cka prng fs Δcka qep tL par P hsync
-  · exact leComp_deliverForgeEMain_top cka prng fs Δcka qep tL par df hsync
-
-private def StepRelBucketTopMain (prng : PRFPRNG KR Sig I K) (Δcka qep : ℕ) (tL : Option ℕ) {α : Type}
-    (x : (α × (EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ)) ×
-      PRFPRNG.GameState Sig I K)
-    (y : α × (EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ)) : Prop :=
-  x.1.2.1.abort = true ∨ (x.1.1 = y.1 ∧ x.1.2.2 = y.2.2 ∧ SyncTopRaw prng Δcka qep tL x.1.2.1 x.2 y.2.1)
-
-private def stepPBucketTopMain [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (q : (AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Domain)
-    (stP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ)
-    (sp : PRFPRNG.GameState Sig I K) :
-    ProbComp (((AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Range q ×
-      (EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ)) ×
-      PRFPRNG.GameState Sig I K) :=
-  (simulateQ (AuthL11.pImpl prng) ((withWinEpDF (fun c => c.1.1) (fun es => es.g.win)
-    (implEDFPaperBucketRaw (hooksPRNGBucketMain cka prng fs Δcka qep tL par (qep + 1))
-      (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par)) q).run stP)).run sp
-
-private def stepLBucketTopMain [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (q : (AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Domain)
-    (stL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ) :
-    ProbComp ((AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Range q ×
-      (EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ)) :=
-  simulateQ AuthL11.lImpl ((withWinEpDF (fun c => c.1.1) (fun es => es.g.win)
-    (implEDFPaperBucketRaw (hooksLocalBucketMain cka prng fs Δcka qep tL par)
-      (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par)) q).run stL)
-
-private theorem leComp_stepPBucketTopMain_stepLBucketTopMain
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (q : (AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Domain)
-    {stP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ}
-    {sp : PRFPRNG.GameState Sig I K}
-    {stL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ}
-    (hwinEp : stP.2 = stL.2) (hsync : SyncTopRaw prng Δcka qep tL stP.1 sp stL.1) :
-    AuthL11.LeComp (StepRelBucketTopMain prng Δcka qep tL)
-      (stepPBucketTopMain cka prng fs Δcka qep tL par q stP sp)
-      (stepLBucketTopMain cka prng fs Δcka qep tL par q stL) := by
-  rcases stP with ⟨esP, winEpP⟩; rcases stL with ⟨esL, winEpL⟩
-  dsimp only at hwinEp hsync; subst hwinEp
-  unfold stepPBucketTopMain stepLBucketTopMain withWinEpDF
-  simp only [StateT.run_mk, simulateQ_bind, StateT.run_bind, simulateQ_pure, StateT.run_pure]
-  refine (leComp_implEDFPaperBucketRawMain_top cka prng fs Δcka qep tL par q hsync).bind ?_
-  rintro ⟨⟨uP, esP'⟩, sp'⟩ ⟨uL, esL'⟩ (hab | ⟨hu, hsync'⟩)
-  · exact AuthL11.LeComp.pure (Or.inl hab)
-  · dsimp only at hu; subst hu
-    rw [AuthL11.eraseSt_win hsync.g_eq, AuthL11.eraseSt_win hsync'.g_eq]
-    exact AuthL11.LeComp.pure (Or.inr ⟨rfl, rfl, hsync'⟩)
-
-private theorem stepPBucketTopMain_abort
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
-    (q : (AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Domain)
-    (stP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ)
-    (sp : PRFPRNG.GameState Sig I K) (hab : stP.1.abort = true) :
-    ∀ r ∈ support (stepPBucketTopMain cka prng fs Δcka qep tL par q stP sp),
-      r.1.2.1.abort = true := by
-  intro r hr; rcases stP with ⟨esP, winEpP⟩; dsimp only at hab
-  rcases q with n | (((((q | q) | q) | q) | P) | df)
-  · simp [stepPBucketTopMain, withWinEpDF, implEDFPaperBucketRaw,
-      coinsE, AuthL11.pImpl, StateT.run_lift, simulateQ_bind, simulateQ_query,
-      map_eq_bind_pure_comp, bind_assoc] at hr
-    rcases hr with ⟨_, _, rfl⟩; exact hab
-  · simp [stepPBucketTopMain, withWinEpDF, implEDFPaperBucketRaw, transmitEBucket, hab] at hr
-    rcases hr with rfl; exact hab
-  · simp [stepPBucketTopMain, withWinEpDF, implEDFPaperBucketRaw, challEBucket] at hr
-    rcases hr with rfl; exact hab
-  all_goals
-    simp [stepPBucketTopMain, withWinEpDF, implEDFPaperBucketRaw,
-      deliverE, injectE, corrEPaperBucket, deliverForgeE, hab] at hr
-    rcases hr with rfl; exact hab
-
-private def runPBucketTopMain
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
-    (oa : AuthL11.SMCompDF Γ T Sig SS RS M CCoins E Bool)
-    (stP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ)
-    (sp : PRFPRNG.GameState Sig I K) : ProbComp Bool := do
-  let r ← (simulateQ (AuthL11.pImpl prng)
-    ((simulateQ (withWinEpDF (fun c => c.1.1) (fun es => es.g.win)
-      (implEDFPaperBucketRaw (hooksPRNGBucketMain cka prng fs Δcka qep tL par (qep + 1))
-        (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par))) oa).run stP)).run sp
-  pure (authOutBucketPaperAt (2 + Δcka) tL (qep + 1) r.1.2)
-
-private def runLBucketTopMainNone
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
-    (oa : AuthL11.SMCompDF Γ T Sig SS RS M CCoins E Bool)
-    (stL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ) :
-    ProbComp Bool := do
-  let r ← simulateQ AuthL11.lImpl
-    ((simulateQ (withWinEpDF (fun c => c.1.1) (fun es => es.g.win)
-      (implEDFPaperBucketRaw (hooksLocalBucketMain cka prng fs Δcka qep tL par)
-        (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par))) oa).run stL)
-  pure (authOutBucketPaper (2 + Δcka) tL r.2 && decide (r.2.1.h.lc = none))
-
-private theorem runPBucketTopMain_pure
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par b : Bool)
-    (stP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ)
-    (sp : PRFPRNG.GameState Sig I K) :
-    runPBucketTopMain cka prng fs Δcka qep tL par (pure b) stP sp =
-      pure (authOutBucketPaperAt (2 + Δcka) tL (qep + 1) stP) := by simp [runPBucketTopMain]
-
-private theorem runLBucketTopMainNone_pure
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par b : Bool)
-    (stL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ) :
-    runLBucketTopMainNone cka prng fs Δcka qep tL par (pure b) stL =
-      pure (authOutBucketPaper (2 + Δcka) tL stL && decide (stL.1.h.lc = none)) := by
-  simp [runLBucketTopMainNone]
-
-private theorem runPBucketTopMain_query_bind
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
-    (q : (AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Domain)
-    (k : (AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Range q →
-      AuthL11.SMCompDF Γ T Sig SS RS M CCoins E Bool)
-    (stP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ)
-    (sp : PRFPRNG.GameState Sig I K) :
-    runPBucketTopMain cka prng fs Δcka qep tL par (liftM (OracleSpec.query q) >>= k) stP sp =
-      stepPBucketTopMain cka prng fs Δcka qep tL par q stP sp >>= fun r =>
-        runPBucketTopMain cka prng fs Δcka qep tL par (k r.1.1) r.1.2 r.2 := by
-  simp [runPBucketTopMain, stepPBucketTopMain, simulateQ_bind, StateT.run_bind,
-    map_eq_bind_pure_comp, bind_assoc]
-
-private theorem runLBucketTopMainNone_query_bind
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
-    (q : (AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Domain)
-    (k : (AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Range q →
-      AuthL11.SMCompDF Γ T Sig SS RS M CCoins E Bool)
-    (stL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ) :
-    runLBucketTopMainNone cka prng fs Δcka qep tL par (liftM (OracleSpec.query q) >>= k) stL =
-      stepLBucketTopMain cka prng fs Δcka qep tL par q stL >>= fun r =>
-        runLBucketTopMainNone cka prng fs Δcka qep tL par (k r.1) r.2 := by
-  simp [runLBucketTopMainNone, stepLBucketTopMain, simulateQ_bind, StateT.run_bind,
-    map_eq_bind_pure_comp, bind_assoc]
-
-private theorem runPBucketTopMain_abort
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
-    (oa : AuthL11.SMCompDF Γ T Sig SS RS M CCoins E Bool)
-    {stP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ}
-    {sp : PRFPRNG.GameState Sig I K} (hab : stP.1.abort = true) :
-    𝒟[runPBucketTopMain cka prng fs Δcka qep tL par oa stP sp] {true} = 0 := by
-  induction oa using OracleComp.inductionOn generalizing stP sp with
-  | pure b =>
-    rw [runPBucketTopMain_pure]
-    rcases stP with ⟨esP, winEpP⟩; dsimp only at hab
-    cases winEpP <;> simp [authOutBucketPaperAt, authOutBucketPaper, authOutBucket, authOut, hab]
-  | query_bind q k ih =>
-    rw [runPBucketTopMain_query_bind]
-    exact AuthL11.evalDist_bind_eq_zero _ _ fun r hr =>
-      ih r.1.1 (stepPBucketTopMain_abort cka prng fs Δcka qep tL par q stP sp hab r hr)
-
-private theorem runPBucketTopMain_le_runLBucketTopMainNone
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
-    (oa : AuthL11.SMCompDF Γ T Sig SS RS M CCoins E Bool)
-    {stP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ}
-    {sp : PRFPRNG.GameState Sig I K}
-    {stL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ}
-    (hwinEp : stP.2 = stL.2) (hsync : SyncTopRaw prng Δcka qep tL stP.1 sp stL.1) :
-    𝒟[runPBucketTopMain cka prng fs Δcka qep tL par oa stP sp] {true} ≤
-      𝒟[runLBucketTopMainNone cka prng fs Δcka qep tL par oa stL] {true} := by
-  induction oa using OracleComp.inductionOn generalizing stP sp stL with
-  | pure b' =>
-    rw [runPBucketTopMain_pure, runLBucketTopMainNone_pure]
-    rcases stP with ⟨esP, winEpP⟩; rcases stL with ⟨esL, winEpL⟩
-    dsimp only at hwinEp hsync; subst hwinEp
-    have houtBase : authOutBucketPaper (2 + Δcka) tL (esP, winEpP) =
-        authOutBucketPaper (2 + Δcka) tL (esL, winEpP) := by
-      cases winEpP with
-      | none => rfl
-      | some tWin =>
-        simp only [authOutBucketPaper, authOutBucket, authOut]
-        rw [hsync.abortP, hsync.abortL, AuthL11.eraseSt_win hsync.g_eq,
-          AuthL11.eraseSt_authOK hsync.g_eq (2 + Δcka) tL tWin]
-    have hout_eq : authOutBucketPaperAt (2 + Δcka) tL (qep + 1) (esP, winEpP) =
-        (authOutBucketPaper (2 + Δcka) tL (esL, winEpP) && decide (esL.h.lc = none)) := by
-      unfold authOutBucketPaperAt
-      rw [houtBase, hsync.lc_inv.1]
-      cases hlc : esL.h.lc with
-      | none => simp
-      | some e =>
-        simp [Nat.not_le.mpr (Nat.lt_succ_of_le (hsync.lc_inv.2 e hlc))]
-    rw [hout_eq]
-  | query_bind q k ih =>
-    rw [runPBucketTopMain_query_bind, runLBucketTopMainNone_query_bind]
-    refine leComp_stepPBucketTopMain_stepLBucketTopMain cka prng fs Δcka qep tL par q
-      hwinEp hsync _ _ ?_
-    rintro ⟨⟨uP, stP'⟩, sp'⟩ ⟨uL, stL'⟩ (hab | ⟨hu, hwinEp', hsync'⟩)
-    · rw [runPBucketTopMain_abort cka prng fs Δcka qep tL par (k uP) hab]; exact zero_le
-    · dsimp only at hu; subst hu; exact ih uP hwinEp' hsync'
-
-private theorem syncTopRaw_init_main
-    (prng : PRFPRNG KR Sig I K) (Δcka qep : ℕ) (tL : Option ℕ)
-    (γA γB : Γ) (ss : SS) (rs : RS) (σP : Option Sig) (σL : Sig)
-    (hP0 : PRNGBucketState T Sig K I) (sp0 : PRFPRNG.GameState Sig I K)
-    (hL0 : LocalBucketState T Sig K I) (hσ_rel : ∀ s, σP = some s → s = σL)
-    (hσP_eq : σP = if 0 < healEpoch tL then some σL else none)
-    (hsp_σ : sp0.σ = σL) (hcr0 : hP0.corrRoot = none) (hb0 : sp0.b = true)
-    (hcP0 : hP0.cache = fun _ => none) (hlcP0 : hP0.lc = none)
-    (hcL0 : hL0.cache = fun _ => none) (hlcL0 : hL0.lc = none)
-    (hft0 : ∀ t', t' < qep + 1 → hP0.fTable t' = hL0.fTable t')
-    (htop0 : sp0.table = hL0.fTable (qep + 1)) :
-    SyncTopRaw (M := M) (E := E) prng Δcka qep tL
-      { g := { st := fun P => match P with | .A => (mkParties γA γB σP ss rs).1 | .B => (mkParties γA γB σP ss rs).2, b := false }, h := hP0 } sp0
-      { g := { st := fun P => match P with | .A => (mkParties γA γB σL ss rs).1 | .B => (mkParties γA γB σL ss rs).2, b := false }, h := hL0 } := by
-  refine ⟨rfl, rfl, rfl,
-    fun P => (by cases P <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, hσ_rel⟩),
-    fun t' => (by rw [hcP0, hcL0]; exact Or.inl ⟨rfl, rfl⟩),
-    hft0, htop0, hb0, fun _ => (by simp),
-    fun _ hpos => (by cases hpos), fun _ hr => (by cases hr),
-    fun _ _ hpos => (by simp at hpos), fun _ hr => (by cases hr),
-    fun _ => (by simp), fun _ hlt => (by simp at hlt),
-    fun P Q _ => (by cases P <;> cases Q <;> rfl),
-    fun _ _ _ _ hc => (by dsimp only at hc; rw [hcL0] at hc; cases hc),
-    fun _ _ _ _ _ hc => (by dsimp only at hc; rw [hcP0] at hc; cases hc),
-    fun hcr => (by dsimp only at hcr; rw [hcr0] at hcr; cases hcr),
-    fun _ _ hcr => (by dsimp only at hcr; rw [hcr0] at hcr; cases hcr),
-    fun P hge his => ?_, fun _ P hge his => ?_, fun P _ => ?_,
-    fun _ _ _ hc => (by dsimp only at hc; rw [hcL0] at hc; cases hc),
-    fun _ => ⟨fun P _ => (by cases P <;> exact hsp_σ.symm),
-      fun _ _ _ hc => (by dsimp only at hc; rw [hcL0] at hc; cases hc)⟩,
-    ⟨by dsimp only; rw [hlcP0, hlcL0], fun _ he => by dsimp only at he; rw [hlcL0] at he; cases he⟩⟩
-  · dsimp only at hge; have hnlt : ¬ (0 < healEpoch tL) := by omega
-    cases P <;> simp [mkParties, hσP_eq, hnlt] at his
-  · dsimp only at hge; have hnlt : ¬ (0 < healEpoch tL) := by omega
-    cases P <;> simp [mkParties, hσP_eq, hnlt] at his
-  · by_cases hlt : 0 < healEpoch tL
-    · exact Or.inl (by cases P <;> simp [mkParties, hσP_eq, hlt])
-    · exact Or.inr (Or.inr ⟨by cases P <;> simp [mkParties, hσP_eq, hlt],
-        hcr0, by cases P <;> exact hsp_σ.symm⟩)
-
-private theorem prng_branch_true_redPRNGAuthDFPaperBucketHybridMain_top_le_lcEq
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (Δcka qep : ℕ)
-    (tL : Option ℕ) (par : Bool) (_htH : healEpoch tL ≤ qep + 1)
-    (A : SchemeAdversaryDF Γ T Sig SS RS M CCoins E) :
-    𝒟[PRFPRNG.branch prng true
-        (redPRNGAuthDFPaperBucketMain cka prng fs lam Δcka qep tL par (qep + 1) A)] {true} ≤
-      𝒟[localAuthDFPaperBucketMainLcEq cka prng fs lam Δcka qep tL par (some (qep + 1)) A] {true} +
-      𝒟[localAuthDFPaperBucketMainLcEq cka prng fs lam Δcka qep tL par none A] {true} := by
-  refine le_trans ?_ le_add_self
-  have hpImpl : (QueryImpl.ofLift unifSpec ProbComp).liftTarget
-      (StateT (PRFPRNG.GameState Sig I K) ProbComp) + prng.oracleImpl = AuthL11.pImpl prng := rfl
-  unfold PRFPRNG.branch redPRNGAuthDFPaperBucketMain
-    localAuthDFPaperBucketMainLcEq engRunDFPaperBucket initPRNGBucketHybrid initLocalBucket
-  simp only [hpImpl, StateT.run'_eq, map_eq_bind_pure_comp,
-    StateT.run_bind, simulateQ_bind, bind_assoc,
-    AuthL11.simulateQ_pImpl_run_lift_sampleT, AuthL11.simulateQ_lImpl_run_lift_sampleT, pure_bind]
-  refine AuthL11.evalDist_bind_mono ($ᵗ KR) _ _ fun kr _ => ?_
-  refine AuthL11.evalDist_bind_mono ($ᵗ KC) _ _ fun kc _ => ?_
-  have hroot0 := leComp_rootBucketTop (T := T) prng (3 + Δcka) qep tL par 0 false lam none (prng.init kr)
-    ({} : PRNGBucketState T Sig K I) { σ := prng.init kr, b := true }
-    ({} : LocalBucketState T Sig K I) (by omega) (Nat.zero_lt_succ qep) rfl (fun _ _ => rfl) rfl
-    (by simp) (fun _ h => by simp [resolveCorrRoot] at h) (fun _ => ⟨rfl, rfl⟩)
-  refine hroot0 _ _ ?_
-  rintro ⟨⟨res0, hP0⟩, sp0⟩ ⟨⟨σL, kL⟩, hL0⟩ hrel0
-  rcases hrel0 with hnone | ⟨σP, σL', k', hres_eq, hL_eq, hσ_rel, hpl_f, _, hb0, hcP0, hlcP0, hcL0, hlcL0, hft0, htop0⟩
-  · dsimp only at hnone; subst hnone; simp
-  · dsimp only at hres_eq hL_eq; injection hL_eq with hσL_eq hk_eq; subst hres_eq hσL_eq hk_eq
-    obtain ⟨hσP_eq, hsp_σ, hcr0⟩ := hpl_f rfl
-    simp only [StateT.run_pure, simulateQ_pure, StateT.run_bind, simulateQ_bind,
-      pure_bind, bind_assoc, Function.comp_apply]
-    exact runPBucketTopMain_le_runLBucketTopMainNone (stP := (_, none)) (stL := (_, none))
-      cka prng fs Δcka qep tL par A rfl
-      (syncTopRaw_init_main prng Δcka qep tL (cka.initA kc) (cka.initB kc)
-        (fs.initSender kL) (fs.initReceiver kL) σP σL hP0 sp0 hL0
-        hσ_rel hσP_eq hsp_σ hcr0 hb0 hcP0 hlcP0 hcL0 hlcL0 hft0 htop0)
-
-
 private theorem T1_gate_split [DecidableEq T] [DecidableEq M] [DecidableEq E] (Δ : ℕ) (tL : Option ℕ) (t : ℕ)
     (st : BSt Γ T Sig SS RS M E I K) :
     authOutBucketPaperAt Δ tL t st =
@@ -5659,1435 +4327,7 @@ private theorem other_senderOf_eq_receiverOf_n2 (n : ℕ) :
   simp [Party.senderOf, Party.receiverOf, Party.other]
 
 
-/-! ### Part 2: `SyncMainLcEq` Coupling for `T1_lcSlice_le_local` -/
-
-private theorem leComp_lookupBucketF_lcEq_ne
-    [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
-    (prng : PRFPRNG KR Sig I K) (t t0 : ℕ) (ik : I)
-    (hP : PRNGBucketState T Sig K I) (sp : PRFPRNG.GameState Sig I K)
-    (hL : LocalBucketState T Sig K I)
-    (hft : ∀ t', t' ≠ t → hP.fTable t' = hL.fTable t') (hne : t0 ≠ t) :
-    AuthL11.LeComp (fun rP rL =>
-        rP.1.1 = rL.1 ∧ rP.2 = sp ∧
-        rP.1.2.cache = hP.cache ∧ rP.1.2.corrRoot = hP.corrRoot ∧ rP.1.2.lc = hP.lc ∧
-        rL.2.cache = hL.cache ∧ rL.2.lc = hL.lc ∧
-        (∀ t', t' ≠ t → rP.1.2.fTable t' = rL.2.fTable t') ∧
-        rL.2.fTable t = hL.fTable t)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((lookupPRNGBucketF (T := T) (Sig := Sig) t0 ik).run hP)).run sp)
-      (simulateQ AuthL11.lImpl
-        ((lookupLocalBucketF (T := T) (Sig := Sig) t0 ik).run hL)) := by
-  unfold lookupPRNGBucketF lookupLocalBucketF
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  rw [hft t0 hne]
-  cases hlk : (hL.fTable t0).lookup ik with
-  | some k =>
-    simp only [StateT.run_pure, simulateQ_pure]
-    exact AuthL11.LeComp.pure ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hft, rfl⟩
-  | none =>
-    simp only [StateT.run_bind, simulateQ_bind, AuthL11.simulateQ_pImpl_run_lift_sampleT,
-      AuthL11.simulateQ_lImpl_run_lift_sampleT, bind_assoc]
-    refine AuthL11.LeComp.sample_bind ($ᵗ K) fun k _ => ?_
-    simp only [pure_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure]
-    refine AuthL11.LeComp.pure ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun t' ht' => ?_, ?_⟩
-    · by_cases heq : t' = t0
-      · subst heq; simp
-      · simp [heq, hft t' ht']
-    · simp [hne.symm]
-
-private theorem leComp_challPrf_lookupLocalBucketF
-    [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
-    (prng : PRFPRNG KR Sig I K) (t : ℕ) (ik : I)
-    (sp : PRFPRNG.GameState Sig I K) (hL : LocalBucketState T Sig K I)
-    (hb : sp.b = true) (htab : sp.table = hL.fTable t) :
-    AuthL11.LeComp
-      (fun (r1 : Option (Sig × K) × PRFPRNG.GameState Sig I K)
-           (r2 : K × LocalBucketState T Sig K I) =>
-        r1.1 = none ∨
-        (r1.1 = some ((prng.up sp.σ ik).1, r2.1) ∧
-          r2.2.cache = hL.cache ∧ r2.2.lc = hL.lc ∧
-          r1.2.σ = sp.σ ∧ r1.2.b = true ∧
-          (∀ t', t' ≠ t → r2.2.fTable t' = hL.fTable t') ∧
-          r1.2.table = r2.2.fTable t))
-      ((PRFPRNG.challPrfImpl prng ik).run sp)
-      (simulateQ AuthL11.lImpl
-        ((lookupLocalBucketF (T := T) (Sig := Sig) t ik).run hL)) := by
-  rw [AuthL11.run_challPrfImpl]
-  by_cases hbad : (sp.corr || sp.prng) = true
-  · simp only [hbad, ↓reduceIte]
-    exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-  · unfold lookupLocalBucketF
-    simp only [hbad, hb, Bool.false_eq_true, ↓reduceIte, htab,
-      StateT.run_bind, StateT.run_get, pure_bind]
-    cases hlk : (hL.fTable t).lookup ik with
-    | some k =>
-      simp only [StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure (Or.inr ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, rfl⟩)
-    | none =>
-      simp only [StateT.run_bind, simulateQ_bind,
-        AuthL11.simulateQ_lImpl_run_lift_sampleT, bind_assoc]
-      refine AuthL11.LeComp.sample_bind ($ᵗ K) fun k _ => ?_
-      simp only [pure_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure]
-      refine AuthL11.LeComp.pure (Or.inr ⟨rfl, rfl, rfl, rfl, rfl, fun t' ht' => ?_, ?_⟩)
-      · simp [ht']
-      · simp
-
-private theorem leComp_rootBucketLcEq
-    [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
-    (prng : PRFPRNG KR Sig I K) (Δbucket qep : ℕ) (tL : Option ℕ) (par : Bool) (t t0 : ℕ) (pl : Bool)
-    (ik0 : I) (σv0 : Option Sig) (σ0 : Sig) (hP : PRNGBucketState T Sig K I)
-    (sp : PRFPRNG.GameState Sig I K) (hL : LocalBucketState T Sig K I)
-    (hΔ : 2 ≤ Δbucket) (htH : healEpoch tL ≤ t) (ht0 : t0 < qep + 1) (hb : sp.b = true)
-    (hft : ∀ t', t' ≠ t → hP.fTable t' = hL.fTable t') (htab : sp.table = hL.fTable t)
-    (hpl_cr : hP.corrRoot.isSome = true → pl = true)
-    (hσ_res : ∀ s, resolveCorrRoot hP (t0 - 1) σv0 = some s → s = σ0)
-    (hge_t_some : t < t0 → σv0 = some σ0)
-    (hgt_t_mode : t < t0 → pl = true ∨
-      (t0 = t + 1 ∧ (partyPar (Party.senderOf (t + 1)) == par) = false))
-    (hσ_sp : t0 ≤ t → (pl = false ∨ resolveCorrRoot hP (t0 - 1) σv0 = none) →
-      hP.corrRoot = none ∧ sp.σ = σ0) :
-    AuthL11.LeComp (fun rP rL =>
-        rP.1.1 = none ∨
-        ∃ σP σL k, rP.1.1 = some (σP, k) ∧ rL.1 = (σL, k) ∧ (∀ s, σP = some s → s = σL) ∧
-          (t ≤ t0 → σP = some σL) ∧
-          (pl = false → rP.1.2.corrRoot = none ∧
-            (t0 < t → σP = (if t0 < healEpoch tL then some σL else none) ∧ rP.2.σ = σL)) ∧
-          (pl = true → σP = some σL ∧ (rP.1.2.corrRoot = hP.corrRoot ∨
-            (hP.corrRoot = none ∧ rP.1.2.corrRoot = some (t0 - 1, σ0)))) ∧
-          rP.2.b = true ∧ rP.1.2.cache = hP.cache ∧ rP.1.2.lc = hP.lc ∧
-          rL.2.cache = hL.cache ∧ rL.2.lc = hL.lc ∧
-          (∀ t', t' ≠ t → rP.1.2.fTable t' = rL.2.fTable t') ∧
-          rP.2.table = rL.2.fTable t)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((rootPRNGBucketHybrid (T := T) prng Δbucket tL par t t0 pl ik0 σv0).run hP)).run sp)
-      (simulateQ AuthL11.lImpl
-        ((rootLocalBucket (T := T) prng Δbucket qep tL par t0 pl ik0 σ0).run hL)) := by
-  unfold rootPRNGBucketHybrid rootLocalBucket
-  rcases sp with ⟨σ_sp, b_sp, corr_sp, prng_sp, prf_sp, table_sp⟩
-  dsimp only at hb htab hσ_sp; subst hb
-  have hnot_qep_lt : ¬ (qep + 1 < t0) := by omega
-  by_cases ht_lt : t < t0
-  · have hσv0 : σv0 = some σ0 := hge_t_some ht_lt
-    subst hσv0
-    have hres_eq : resolveCorrRoot hP (t0 - 1) (some σ0) = some σ0 := rfl
-    simp only [StateT.run_bind, StateT.run_get, pure_bind, ht_lt, hnot_qep_lt,
-      decide_false, Bool.or_false, ↓reduceIte, hres_eq]
-    rcases hgt_t_mode ht_lt with rfl | ⟨ht0_eq, hpar_f⟩
-    · simp only [StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σ0 ik0).1, (prng.up σ0 ik0).1,
-        (prng.up σ0 ik0).2, rfl, rfl, (fun _ h => Option.some.inj h ▸ rfl),
-        (fun _ => rfl), (by intro h; cases h), (fun _ => ⟨rfl, Or.inl rfl⟩),
-        rfl, rfl, rfl, rfl, rfl, hft, htab⟩)
-    · subst ht0_eq
-      cases pl
-      · have hcr_none : hP.corrRoot = none :=
-          Option.not_isSome_iff_eq_none.mp fun hcr => by cases hpl_cr hcr
-        have his_tH : (tL.isSome && decide (t + 1 = healEpoch tL)) = false := by
-          simp [show t + 1 ≠ healEpoch tL by omega]
-        have hin_f : inStage2BucketGen Δbucket tL par (t + 1) = false := by
-          simp [inStage2BucketGen, hpar_f]
-        simp only [Bool.false_eq_true, his_tH, hin_f, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-        exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σ0 ik0).1, (prng.up σ0 ik0).1,
-          (prng.up σ0 ik0).2, rfl, rfl, (fun _ h => Option.some.inj h ▸ rfl),
-          (fun _ => rfl), (fun _ => ⟨hcr_none, fun h => by omega⟩), (by intro h; cases h),
-          rfl, rfl, rfl, rfl, rfl, hft, htab⟩)
-      · simp only [StateT.run_pure, simulateQ_pure]
-        exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σ0 ik0).1, (prng.up σ0 ik0).1,
-          (prng.up σ0 ik0).2, rfl, rfl, (fun _ h => Option.some.inj h ▸ rfl),
-          (fun _ => rfl), (by intro h; cases h), (fun _ => ⟨rfl, Or.inl rfl⟩),
-          rfl, rfl, rfl, rfl, rfl, hft, htab⟩)
-  · have ht0_le : t0 ≤ t := Nat.le_of_not_lt ht_lt
-    simp only [StateT.run_bind, StateT.run_get, pure_bind, ht_lt, hnot_qep_lt,
-      decide_false, Bool.or_false, ↓reduceIte]
-    cases pl
-    · obtain ⟨hcr_none, hσ0⟩ := hσ_sp ht0_le (Or.inl rfl); subst hσ0
-      simp only [hcr_none, Option.isSome_none, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-      by_cases ht0_eq : t0 = t
-      · subst ht0_eq
-        simp only [↓reduceIte]
-        by_cases his_tH : (tL.isSome && decide (t0 = healEpoch tL)) = true
-        · simp only [his_tH, ↓reduceIte, StateT.run_bind, simulateQ_bind,
-            simulateQ_pImpl_liftPBucket, AuthL11.simulateQ_pImpl_challPrngQuery,
-            AuthL11.run_challPrngImpl_none, AuthL11.simulateQ_lImpl_run_lift_sampleT, bind_assoc]
-          refine AuthL11.LeComp.sample_bind ($ᵗ I) fun ir _ => ?_
-          cases prf_sp
-          · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, bind_assoc]
-            refine AuthL11.LeComp.sample_bind ($ᵗ K) fun kOut _ => ?_
-            simp only [pure_bind, StateT.run_bind, simulateQ_bind, simulateQ_pImpl_liftPBucket,
-              AuthL11.simulateQ_pImpl_corrQuery, AuthL11.run_corrImpl, bind_assoc,
-              Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σ_sp ir).1, (prng.up σ_sp ir).1, kOut,
-              rfl, rfl, (fun _ h => Option.some.inj h ▸ rfl), (fun _ => rfl),
-              (fun _ => ⟨hcr_none, fun h => by omega⟩), (by intro h; cases h),
-              rfl, rfl, rfl, rfl, rfl, hft, htab⟩)
-          · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-        · simp only [his_tH, Bool.false_eq_true, ↓reduceIte]
-          by_cases hin : inStage2BucketGen Δbucket tL par t0 = true
-          · simp only [hin, ↓reduceIte, StateT.run_bind, simulateQ_bind,
-              simulateQ_pImpl_liftPBucket, AuthL11.simulateQ_pImpl_challPrfQuery, bind_assoc]
-            refine (leComp_challPrf_lookupLocalBucketF prng t0 ik0
-              { σ := σ_sp, b := true, corr := corr_sp, prng := prng_sp, prf := prf_sp, table := table_sp }
-              hL rfl htab).bind ?_
-            rintro ⟨res_prf, sp1⟩ ⟨kL, hL1⟩ hprf
-            rcases hprf with hnone | ⟨hres_eq, hcL1, hlcL1, hσ1, hb1, hft1, htab1⟩
-            · dsimp only at hnone; subst hnone
-              simp only [pure_bind, StateT.run_pure, simulateQ_pure]
-              exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-            · dsimp only at hres_eq; subst hres_eq
-              simp only [pure_bind, StateT.run_pure, simulateQ_pure]
-              exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σ_sp ik0).1, (prng.up σ_sp ik0).1, kL,
-                rfl, rfl, (fun _ h => Option.some.inj h ▸ rfl), (fun _ => rfl),
-                (fun _ => ⟨hcr_none, fun h => by omega⟩), (by intro h; cases h),
-                hb1, rfl, rfl, hcL1, hlcL1,
-                fun t' ht' => (hft t' ht').trans (hft1 t' ht').symm, htab1⟩)
-          · simp only [hin, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, simulateQ_bind,
-              simulateQ_pImpl_liftPBucket, AuthL11.simulateQ_pImpl_processQuery,
-              AuthL11.run_processImpl_some, bind_assoc]
-            cases prf_sp
-            · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind,
-                StateT.run_bind, simulateQ_bind, simulateQ_pImpl_liftPBucket,
-                AuthL11.simulateQ_pImpl_corrQuery, AuthL11.run_corrImpl, bind_assoc,
-                simulateQ_pure]
-              exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σ_sp ik0).1, (prng.up σ_sp ik0).1,
-                (prng.up σ_sp ik0).2, rfl, rfl, (fun _ h => Option.some.inj h ▸ rfl),
-                (fun _ => rfl), (fun _ => ⟨hcr_none, fun h => by omega⟩), (by intro h; cases h),
-                rfl, rfl, rfl, rfl, rfl, hft, htab⟩)
-            · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
-              exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-      · have ht0_lt : t0 < t := Nat.lt_of_le_of_ne ht0_le ht0_eq
-        simp only [ht0_eq, ↓reduceIte]
-        by_cases hge_tH : (!(t0 < healEpoch tL)) = true
-        · have hnot_lt_tH : ¬ (t0 < healEpoch tL) := by simpa using hge_tH
-          simp only [hge_tH, ↓reduceIte]
-          by_cases his_tH : (tL.isSome && decide (t0 = healEpoch tL)) = true
-          · simp only [his_tH, ↓reduceIte, StateT.run_bind, simulateQ_bind,
-              simulateQ_pImpl_liftPBucket, AuthL11.simulateQ_pImpl_processQuery,
-              AuthL11.run_processImpl_none, bind_assoc]
-            cases prf_sp
-            · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind,
-                AuthL11.simulateQ_lImpl_run_lift_sampleT, bind_assoc]
-              refine AuthL11.LeComp.sample_bind ($ᵗ I) fun ir _ => ?_
-              simp only [pure_bind, StateT.run_bind, simulateQ_bind,
-                AuthL11.simulateQ_pImpl_run_lift_sampleT, bind_assoc]
-              refine AuthL11.LeComp.sample_bind ($ᵗ K) fun kRand _ => ?_
-              simp only [StateT.run_pure, simulateQ_pure]
-              exact AuthL11.LeComp.pure (Or.inr ⟨none, (prng.up σ_sp ir).1, kRand, rfl, rfl,
-                (fun _ h => by cases h), (fun h => by omega),
-                (fun _ => ⟨hcr_none, fun _ => ⟨by simp [hnot_lt_tH], rfl⟩⟩),
-                (by intro h; cases h), rfl, rfl, rfl, rfl, rfl, hft, htab⟩)
-            · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
-              exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-          · simp only [his_tH, Bool.false_eq_true, ↓reduceIte]
-            by_cases hin : inStage2BucketGen Δbucket tL par t0 = true
-            · simp only [hin, ↓reduceIte, StateT.run_bind, simulateQ_bind,
-                simulateQ_pImpl_liftPBucket, AuthL11.simulateQ_pImpl_processQuery,
-                AuthL11.run_processImpl_some, bind_assoc]
-              cases prf_sp
-              · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind,
-                  StateT.run_bind, simulateQ_bind]
-                refine (leComp_lookupBucketF_lcEq_ne prng t t0 ik0 hP
-                  { σ := (prng.up σ_sp ik0).1, b := true, corr := corr_sp, prng := prng_sp,
-                    prf := false, table := table_sp } hL hft ht0_eq).bind ?_
-                rintro ⟨⟨kP, hP1⟩, sp1⟩ ⟨kL, hL1⟩ ⟨hk, hsp1, hcP1, hcr1, hlcP1, hcL1, hlcL1, hft1, htab1⟩
-                subst hk hsp1; simp only [StateT.run_pure, simulateQ_pure]
-                exact AuthL11.LeComp.pure (Or.inr ⟨none, (prng.up σ_sp ik0).1, kP, rfl, rfl,
-                  (fun _ h => by cases h), (fun h => by omega),
-                  (fun _ => ⟨hcr1.trans hcr_none, fun _ => ⟨by simp [hnot_lt_tH], rfl⟩⟩),
-                  (by intro h; cases h), rfl, hcP1, hlcP1, hcL1, hlcL1, hft1, by rw [htab1, ← htab]⟩)
-              · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
-                exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-            · simp only [hin, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, simulateQ_bind,
-                simulateQ_pImpl_liftPBucket, AuthL11.simulateQ_pImpl_processQuery,
-                AuthL11.run_processImpl_some, bind_assoc]
-              cases prf_sp
-              · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind, simulateQ_pure]
-                exact AuthL11.LeComp.pure (Or.inr ⟨none, (prng.up σ_sp ik0).1, (prng.up σ_sp ik0).2,
-                  rfl, rfl, (fun _ h => by cases h), (fun h => by omega),
-                  (fun _ => ⟨hcr_none, fun _ => ⟨by simp [hnot_lt_tH], rfl⟩⟩),
-                  (by intro h; cases h), rfl, rfl, rfl, rfl, rfl, hft, htab⟩)
-              · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
-                exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-        · have hlt_tH : t0 < healEpoch tL := by simp at hge_tH; exact hge_tH
-          have his_tH : (tL.isSome && decide (t0 = healEpoch tL)) = false := by simp [Nat.ne_of_lt hlt_tH]
-          have hin_false : inStage2BucketGen Δbucket tL par t0 = false := by
-            cases tL with
-            | none => simp [healEpoch] at hlt_tH
-            | some l => simp [healEpoch] at hlt_tH; simp [inStage2BucketGen, lastLeakGuessAdmissible]; omega
-          simp only [hge_tH, his_tH, hin_false, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
-            simulateQ_bind, simulateQ_pImpl_liftPBucket, AuthL11.simulateQ_pImpl_processQuery,
-            AuthL11.run_processImpl_some, bind_assoc]
-          cases prf_sp
-          · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind, StateT.run_bind,
-              simulateQ_bind, simulateQ_pImpl_liftPBucket, AuthL11.simulateQ_pImpl_corrQuery,
-              AuthL11.run_corrImpl, bind_assoc, simulateQ_pure, StateT.run_pure]
-            exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σ_sp ik0).1, (prng.up σ_sp ik0).1,
-              (prng.up σ_sp ik0).2, rfl, rfl, (fun _ h => Option.some.inj h ▸ rfl), (fun h => by omega),
-              (fun _ => ⟨hcr_none, fun _ => ⟨by simp [hlt_tH], rfl⟩⟩), (by intro h; cases h),
-              rfl, rfl, rfl, rfl, rfl, hft, htab⟩)
-          · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-    · simp only [Bool.true_or, ↓reduceIte]
-      cases hres : resolveCorrRoot hP (t0 - 1) σv0 with
-      | some σ =>
-        have hσ_eq : σ = σ0 := hσ_res σ hres; subst hσ_eq
-        simp only [StateT.run_pure, simulateQ_pure]
-        exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σ ik0).1, (prng.up σ ik0).1,
-          (prng.up σ ik0).2, rfl, rfl, (fun _ h => Option.some.inj h ▸ rfl), (fun _ => rfl),
-          (by intro h; cases h), (fun _ => ⟨rfl, Or.inl rfl⟩), rfl, rfl, rfl, rfl, rfl, hft, htab⟩)
-      | none =>
-        obtain ⟨hcr_none, hσ0⟩ := hσ_sp ht0_le (Or.inr hres); subst hσ0
-        simp only [StateT.run_bind, simulateQ_bind, simulateQ_pImpl_liftPBucket,
-          AuthL11.simulateQ_pImpl_corrQuery, AuthL11.run_corrImpl, bind_assoc]
-        cases prf_sp
-        · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, StateT.run_bind,
-            StateT.run_modify, StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σ_sp ik0).1, (prng.up σ_sp ik0).1,
-            (prng.up σ_sp ik0).2, rfl, rfl, (fun _ h => Option.some.inj h ▸ rfl), (fun _ => rfl),
-            (by intro h; cases h), (fun _ => ⟨rfl, Or.inr ⟨hcr_none, rfl⟩⟩),
-            rfl, rfl, rfl, rfl, rfl, hft, htab⟩)
-        · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-
-private def StartSendPostBucketLcEq
-    (fs : FSAEADScheme K SS RS (Header T) M E) (t : ℕ) (tL : Option ℕ) (pl : Bool) (e : ℕ)
-    (σ0 : Sig) (hP : PRNGBucketState T Sig K I) (hL : LocalBucketState T Sig K I)
-    (rP : (Option (Γ × T × Option Sig × SS) × PRNGBucketState T Sig K I) ×
-      PRFPRNG.GameState Sig I K)
-    (rL : Option (Γ × T × Sig × SS) × LocalBucketState T Sig K I) : Prop :=
-  rP.1.1 = none ∨
-  ∃ γ' T' σP σL k,
-    rP.1.1 = some (γ', T', σP, fs.initSender k) ∧ rL.1 = some (γ', T', σL, fs.initSender k) ∧
-    (∀ s, σP = some s → s = σL) ∧
-    (t ≤ e + 1 → σP = some σL) ∧
-    (pl = false → rP.1.2.corrRoot = none ∧
-      (e + 1 < t → σP = (if e + 1 < healEpoch tL then some σL else none) ∧ rP.2.σ = σL)) ∧
-    (pl = true → σP = some σL ∧ (rP.1.2.corrRoot = hP.corrRoot ∨
-      (hP.corrRoot = none ∧ rP.1.2.corrRoot = some (e, σ0)))) ∧
-    rP.2.b = true ∧ (∀ t', RelCacheBucket (rP.1.2.cache t') (rL.2.cache t')) ∧
-    rP.1.2.cache (e + 1) = some (T', σP, k) ∧ (∀ t', t' ≠ e + 1 → rP.1.2.cache t' = hP.cache t') ∧
-    rL.2.cache (e + 1) = some (T', σL, k) ∧ (∀ t', t' ≠ e + 1 → rL.2.cache t' = hL.cache t') ∧
-    rP.1.2.lc = (if pl && hP.lc.isNone && decide (healEpoch tL < e + 1) then some e else hP.lc) ∧
-    rL.2.lc = (if pl && hL.lc.isNone && decide (healEpoch tL < e + 1) then some e else hL.lc) ∧
-    (∀ t', t' ≠ t → rP.1.2.fTable t' = rL.2.fTable t') ∧ rP.2.table = rL.2.fTable t
-
-private theorem leComp_startSendBucketLcEq
-    [DecidableEq T] [DecidableEq I] [SampleableType KR] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
-    {e : ℕ} {P : Party}
-    {gP : SM.GameState (VP Γ T (Option Sig) SS RS) M (Header T × E)}
-    {gL : SM.GameState (VP Γ T Sig SS RS) M (Header T × E)}
-    {vpP : VP Γ T (Option Sig) SS RS} {vpL : VP Γ T Sig SS RS} {r_coins : Option CCoins}
-    {hP : PRNGBucketState T Sig K I} {sp : PRFPRNG.GameState Sig I K}
-    {hL : LocalBucketState T Sig K I}
-    (htH : healEpoch tL ≤ t)
-    (hg_pl : postLeak tL gP = postLeak tL gL) (hvp : RelVPBucket e P vpP vpL)
-    (hcache : ∀ t', RelCacheBucket (hP.cache t') (hL.cache t'))
-    (hft : ∀ t', t' ≠ t → hP.fTable t' = hL.fTable t')
-    (htab : sp.table = hL.fTable t) (hb : sp.b = true) (he_lt : e + 1 < qep + 1)
-    (hpl_cr : hP.corrRoot.isSome = true → postLeak tL gL = true)
-    (hσ_res : ∀ s, resolveCorrRoot hP e vpP.root = some s → s = vpL.root)
-    (hge_t_some : t < e + 1 → vpP.root = some vpL.root)
-    (hgt_t_mode : t < e + 1 → postLeak tL gL = true ∨
-      (e + 1 = t + 1 ∧ (partyPar (Party.senderOf (t + 1)) == par) = false))
-    (hσ_sp : e + 1 ≤ t → (postLeak tL gL = false ∨ resolveCorrRoot hP e vpP.root = none) →
-      hP.corrRoot = none ∧ sp.σ = vpL.root) :
-    AuthL11.LeComp (StartSendPostBucketLcEq fs t tL (postLeak tL gL) e vpL.root hP hL)
-      ((simulateQ (AuthL11.pImpl prng)
-        (((hooksPRNGBucketHybrid cka prng fs Δcka qep tL par t).startSend
-          gP P (e + 1) vpP.γ vpP.root r_coins).run hP)).run sp)
-      (simulateQ AuthL11.lImpl
-        (((hooksLocalBucket cka prng fs Δcka qep tL par).startSend
-          gL P (e + 1) vpL.γ vpL.root r_coins).run hL)) := by
-  let hP0 : PRNGBucketState T Sig K I :=
-    if postLeak tL gL && hP.lc.isNone && decide (healEpoch tL < e + 1) then { hP with lc := some e }
-    else hP
-  let hL0 : LocalBucketState T Sig K I :=
-    if postLeak tL gL && hL.lc.isNone && decide (healEpoch tL < e + 1) then { hL with lc := some e }
-    else hL
-  have hcP0 : hP0.cache = hP.cache := by dsimp only [hP0]; split_ifs <;> rfl
-  have hcr0 : hP0.corrRoot = hP.corrRoot := by dsimp only [hP0]; split_ifs <;> rfl
-  have hft0 : ∀ t', t' ≠ t → hP0.fTable t' = hL0.fTable t' := by
-    intro t' ht'; dsimp only [hP0, hL0]; split_ifs <;> exact hft t' ht'
-  have htab0 : sp.table = hL0.fTable t := by dsimp only [hL0]; split_ifs <;> exact htab
-  have hcL0 : hL0.cache = hL.cache := by dsimp only [hL0]; split_ifs <;> rfl
-  have hres0 : resolveCorrRoot hP0 = resolveCorrRoot hP := by
-    funext ep sv; simp [resolveCorrRoot, hcr0]
-  have hlcP0 : hP0.lc = (if postLeak tL gL && hP.lc.isNone && decide (healEpoch tL < e + 1) then
-      some e else hP.lc) := by dsimp only [hP0]; split_ifs <;> rfl
-  have hlcL0 : hL0.lc = (if postLeak tL gL && hL.lc.isNone && decide (healEpoch tL < e + 1) then
-      some e else hL.lc) := by dsimp only [hL0]; split_ifs <;> rfl
-  have hbody : ∀ (coins : CCoins),
-      AuthL11.LeComp (StartSendPostBucketLcEq fs t tL (postLeak tL gL) e vpL.root hP hL)
-        ((simulateQ (AuthL11.pImpl prng)
-          ((do
-            let c := cka.send vpP.γ coins
-            match ← rootPRNGBucketHybrid prng (3 + Δcka) tL par t (e + 1)
-                (postLeak tL gL) c.2.2 vpP.root with
-            | none => return none
-            | some (σ', kVal) =>
-              modify fun s : PRNGBucketState T Sig K I =>
-                { s with cache := Function.update s.cache (e + 1) (some (c.2.1, σ', kVal)) }
-              return some (c.1, c.2.1, σ', fs.initSender kVal)).run hP0)).run sp)
-        (simulateQ AuthL11.lImpl
-          ((do
-            let c := cka.send vpL.γ coins
-            let (σ', kVal) ← rootLocalBucket prng (3 + Δcka) qep tL par (e + 1)
-              (postLeak tL gL) c.2.2 vpL.root
-            modify fun s : LocalBucketState T Sig K I =>
-              { s with cache := Function.update s.cache (e + 1) (some (c.2.1, σ', kVal)) }
-            return some (c.1, c.2.1, σ', fs.initSender kVal)).run hL0)) := by
-    intro coins
-    rw [hvp.γ_eq]; simp only [StateT.run_bind, simulateQ_bind]
-    refine (leComp_rootBucketLcEq prng (3 + Δcka) qep tL par t (e + 1) (postLeak tL gL)
-      (cka.send vpL.γ coins).2.2 vpP.root vpL.root hP0 sp hL0 (by omega) htH he_lt hb hft0 htab0
-      (fun h => hpl_cr (hcr0 ▸ h)) (fun s hs => hσ_res s (hres0 ▸ hs))
-      hge_t_some hgt_t_mode
-      (fun hle h => by obtain ⟨h1, h2⟩ := hσ_sp hle (hres0 ▸ h); exact ⟨hcr0.trans h1, h2⟩)).bind ?_
-    rintro ⟨⟨res_root, hP1⟩, sp1⟩ ⟨⟨σL, kL⟩, hL1⟩ hroot
-    rcases hroot with hnone | ⟨σP, σL', k, hres_P, hres_L, hσ_rel, hge_some, hpl_f, hpl_t,
-      hb1, hcP1, hlcP1, hcL1, hlcL1, hft1, htab1⟩
-    · dsimp only at hnone; subst hnone
-      simp only [StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-    · dsimp only at hres_P hres_L; cases hres_L; subst hres_P
-      simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure, simulateQ_pure]
-      refine AuthL11.LeComp.pure (Or.inr ⟨(cka.send vpL.γ coins).1, (cka.send vpL.γ coins).2.1,
-        σP, σL, kL, rfl, rfl, hσ_rel, hge_some, hpl_f,
-        (fun hpl => ⟨(hpl_t hpl).1, by rw [hcr0] at hpl_t; exact (hpl_t hpl).2⟩),
-        hb1, ?_, by simp, ?_, by simp, ?_, hlcP1.trans hlcP0, hlcL1.trans hlcL0, hft1, htab1⟩)
-      · intro t'; dsimp only
-        by_cases ht' : t' = e + 1
-        · subst ht'; simp only [Function.update_self]; exact Or.inr ⟨_, σP, σL, kL, rfl, rfl, hσ_rel⟩
-        · rw [Function.update_of_ne ht', Function.update_of_ne ht', hcP1, hcL1, hcP0, hcL0]
-          exact hcache t'
-      · intro t' ht'; dsimp only; rw [Function.update_of_ne ht', hcP1, hcP0]
-      · intro t' ht'; dsimp only; rw [Function.update_of_ne ht', hcL1, hcL0]
-  have hrunP : ∀ {α} (k : HM (PRFPRNG.spec Sig I K) (PRNGBucketState T Sig K I) α),
-      ((do
-        if (postLeak tL gL && hP.lc.isNone && decide (healEpoch tL < e + 1)) = true then
-          modify fun s : PRNGBucketState T Sig K I => { s with lc := some ((e + 1) - 1) }
-        k).run hP) = k.run hP0 := by
-    intro α k; dsimp only [hP0]
-    split_ifs <;> simp only [StateT.run_bind, StateT.run_modify, pure_bind, Nat.add_sub_cancel]
-  have hrunL : ∀ {α} (k : HM AuthL11.nilSpec (LocalBucketState T Sig K I) α),
-      ((do
-        if (postLeak tL gL && hL.lc.isNone && decide (healEpoch tL < e + 1)) = true then
-          modify fun s : LocalBucketState T Sig K I => { s with lc := some ((e + 1) - 1) }
-        k).run hL) = k.run hL0 := by
-    intro α k; dsimp only [hL0]
-    split_ifs <;> simp only [StateT.run_bind, StateT.run_modify, pure_bind, Nat.add_sub_cancel]
-  cases r_coins with
-  | some coins =>
-    unfold hooksPRNGBucketHybrid hooksPRNGBucketHybridGen hooksLocalBucket; dsimp only
-    simp only [hg_pl, StateT.run_bind, StateT.run_get, pure_bind]
-    rw [hrunP, hrunL]
-    exact hbody coins
-  | none =>
-    unfold hooksPRNGBucketHybrid hooksPRNGBucketHybridGen hooksLocalBucket; dsimp only
-    simp only [hg_pl, StateT.run_bind, StateT.run_get, pure_bind]
-    rw [hrunP, hrunL, StateT.run_bind, simulateQ_bind, StateT.run_bind, StateT.run_bind,
-      simulateQ_bind, AuthL11.simulateQ_pImpl_run_lift_sampleT,
-      AuthL11.simulateQ_lImpl_run_lift_sampleT, bind_assoc, bind_assoc]
-    refine AuthL11.LeComp.sample_bind ($ᵗ CCoins) fun coins _ => ?_
-    simp only [pure_bind]; exact hbody coins
-
-private def VSendRelBucketLcEq (t : ℕ) (tL : Option ℕ) (pl : Bool) (e : ℕ) (P : Party)
-    (vpP : VP Γ T (Option Sig) SS RS) (vpL : VP Γ T Sig SS RS)
-    (hP : PRNGBucketState T Sig K I) (sp : PRFPRNG.GameState Sig I K)
-    (hL : LocalBucketState T Sig K I)
-    (rP : (Option (VP Γ T (Option Sig) SS RS × (Header T × E)) × PRNGBucketState T Sig K I) ×
-      PRFPRNG.GameState Sig I K)
-    (rL : Option (VP Γ T Sig SS RS × (Header T × E)) × LocalBucketState T Sig K I) : Prop :=
-  let e' := if P.sendsIn (e + 1) then e + 1 else e
-  rP.1.1 = none ∨
-  ∃ vpP' vpL' c,
-    rP.1.1 = some (vpP', c) ∧ rL.1 = some (vpL', c) ∧ c.1 = (e', vpL'.curCkaMsg) ∧
-    RelVPBucket e' P vpP' vpL' ∧ (∀ t', RelCacheBucket (rP.1.2.cache t') (rL.2.cache t')) ∧
-    rP.2.b = true ∧ (∀ t', t' ≠ t → rP.1.2.fTable t' = rL.2.fTable t') ∧
-    rP.2.table = rL.2.fTable t ∧
-    (P.sendsIn (e + 1) = true →
-      (t ≤ e + 1 → vpP'.root = some vpL'.root) ∧
-      (pl = false → rP.1.2.corrRoot = none ∧
-        (e + 1 < t → vpP'.root = (if e + 1 < healEpoch tL then some vpL'.root else none) ∧
-          rP.2.σ = vpL'.root)) ∧
-      (pl = true → vpP'.root = some vpL'.root ∧
-        (rP.1.2.corrRoot = hP.corrRoot ∨
-          (hP.corrRoot = none ∧ rP.1.2.corrRoot = some (e, vpL.root)))) ∧
-      (∃ T' k, vpL'.curCkaMsg = some T' ∧
-        rP.1.2.cache (e + 1) = some (T', vpP'.root, k) ∧
-        rL.2.cache (e + 1) = some (T', vpL'.root, k)) ∧
-      (∀ t', t' ≠ e + 1 → rP.1.2.cache t' = hP.cache t') ∧
-      (∀ t', t' ≠ e + 1 → rL.2.cache t' = hL.cache t') ∧
-      rP.1.2.lc = (if pl && hP.lc.isNone && decide (healEpoch tL < e + 1) then some e else hP.lc) ∧
-      rL.2.lc = (if pl && hL.lc.isNone && decide (healEpoch tL < e + 1) then some e else hL.lc)) ∧
-    (P.sendsIn (e + 1) = false →
-      rP.1.2 = hP ∧ rP.2 = sp ∧ rL.2 = hL ∧
-      vpP'.root = vpP.root ∧ vpL'.root = vpL.root ∧ vpL'.curCkaMsg = vpL.curCkaMsg)
-
-private theorem leComp_vSendBucketLcEq
-    [DecidableEq T] [DecidableEq I] [Inhabited E]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
-    {e : ℕ} {P : Party}
-    {gP : SM.GameState (VP Γ T (Option Sig) SS RS) M (Header T × E)}
-    {gL : SM.GameState (VP Γ T Sig SS RS) M (Header T × E)}
-    {vpP : VP Γ T (Option Sig) SS RS} {vpL : VP Γ T Sig SS RS} {m : M} {r_coins : Option CCoins}
-    {hP : PRNGBucketState T Sig K I} {sp : PRFPRNG.GameState Sig I K}
-    {hL : LocalBucketState T Sig K I}
-    (htH : healEpoch tL ≤ t)
-    (hg_pl : postLeak tL gP = postLeak tL gL) (hvp : RelVPBucket e P vpP vpL)
-    (hcache : ∀ t', RelCacheBucket (hP.cache t') (hL.cache t'))
-    (hft : ∀ t', t' ≠ t → hP.fTable t' = hL.fTable t')
-    (htab : sp.table = hL.fTable t) (hb : sp.b = true)
-    (he_lt : P.sendsIn (e + 1) = true → e + 1 < qep + 1)
-    (hpl_cr : P.sendsIn (e + 1) = true → hP.corrRoot.isSome = true → postLeak tL gL = true)
-    (hσ_res : P.sendsIn (e + 1) = true →
-      ∀ s, resolveCorrRoot hP e vpP.root = some s → s = vpL.root)
-    (hge_t_some : P.sendsIn (e + 1) = true → t < e + 1 → vpP.root = some vpL.root)
-    (hgt_t_mode : P.sendsIn (e + 1) = true → t < e + 1 → postLeak tL gL = true ∨
-      (e + 1 = t + 1 ∧ (partyPar (Party.senderOf (t + 1)) == par) = false))
-    (hσ_sp : P.sendsIn (e + 1) = true → e + 1 ≤ t →
-      (postLeak tL gL = false ∨ resolveCorrRoot hP e vpP.root = none) →
-      hP.corrRoot = none ∧ sp.σ = vpL.root) :
-    AuthL11.LeComp (VSendRelBucketLcEq t tL (postLeak tL gL) e P vpP vpL hP sp hL)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((vSend (hooksPRNGBucketHybrid cka prng fs Δcka qep tL par t)
-          gP P vpP m none r_coins).run hP)).run sp)
-      (simulateQ AuthL11.lImpl
-        ((vSend (hooksLocalBucket cka prng fs Δcka qep tL par)
-          gL P vpL m none r_coins).run hL)) := by
-  unfold vSend
-  rw [hvp.id_P, hvp.tcur_P, hvp.id_L, hvp.tcur_L]
-  by_cases hsends : P.sendsIn (e + 1) = true
-  · simp only [hsends, ↓reduceIte, StateT.run_bind, simulateQ_bind]
-    refine (leComp_startSendBucketLcEq cka prng fs Δcka qep tL par t htH hg_pl hvp hcache hft htab hb
-      (he_lt hsends) (hpl_cr hsends) (hσ_res hsends) (hge_t_some hsends)
-      (hgt_t_mode hsends) (hσ_sp hsends)).bind ?_
-    rintro ⟨⟨res_ssP, hP1⟩, sp1⟩ ⟨res_ssL, hL1⟩ hss
-    rcases hss with hnone | ⟨γ', T', σP, σL, k, hP_eq, hL_eq, hσ_rel, hge_some, hpl_f, hpl_t, hb1,
-      hc_rel, hcP_self, hcP_other, hcL_self, hcL_other, hlcP1, hlcL1, hft1, htab1⟩
-    · dsimp only at hnone; subst hnone
-      simp only [pure_bind, StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-    · dsimp only at hP_eq hL_eq; subst hP_eq hL_eq
-      simp only [hooksPRNGBucketHybrid, hooksPRNGBucketHybridGen, hooksLocalBucket,
-        pure_bind, StateT.run_pure, simulateQ_pure]
-      refine AuthL11.LeComp.pure (Or.inr ⟨_, _, _, rfl, rfl, (by simp [hsends]), ?_, hc_rel,
-        hb1, hft1, htab1, ?_, (fun hns => by rw [hsends] at hns; cases hns)⟩)
-      · simp only [hsends, ↓reduceIte]
-        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hvp.vR_eq, hσ_rel⟩
-      · intro _
-        exact ⟨hge_some, hpl_f, hpl_t, ⟨T', k, rfl, hcP_self, hcL_self⟩,
-          hcP_other, hcL_other, hlcP1, hlcL1⟩
-  · simp only [hsends, Bool.false_eq_true, ↓reduceIte, pure_bind]
-    have hns : P.sendsIn (e + 1) = false := Bool.eq_false_iff.mpr hsends
-    rcases hvSL : vpL.vS with _ | ss
-    · have hvSP : vpP.vS = none := hvp.vS_eq.trans hvSL
-      simp only [hvSP, hvp.tcur_P, hvp.tcur_L, hvp.Tcur_eq, StateT.run_pure, simulateQ_pure]
-      refine AuthL11.LeComp.pure (Or.inr ⟨_, _, _, rfl, rfl, (by simp [hns]), ?_, hcache, hb,
-        hft, htab, (fun hs => absurd hs hsends), (fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩)⟩)
-      simp only [hns, Bool.false_eq_true, ↓reduceIte]; exact hvp
-    · have hvSP : vpP.vS = some ss := hvp.vS_eq.trans hvSL
-      simp only [hvSP, hooksPRNGBucketHybrid, hooksPRNGBucketHybridGen, hooksLocalBucket,
-        hvp.tcur_P, hvp.tcur_L, hvp.Tcur_eq, pure_bind, StateT.run_pure, simulateQ_pure]
-      refine AuthL11.LeComp.pure (Or.inr ⟨_, _, _, rfl, rfl, (by simp [hns]), ?_, hcache, hb,
-        hft, htab, (fun hs => absurd hs hsends), (fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩)⟩)
-      simp only [hns, Bool.false_eq_true, ↓reduceIte]
-      exact ⟨hvp.id_P, rfl, hvp.id_L, rfl, hvp.γ_eq, rfl, rfl, hvp.vR_eq, hvp.root_eq⟩
-
-private structure SyncMainLcEq
-    (prng : PRFPRNG KR Sig I K) (Δcka qep : ℕ) (tL : Option ℕ) (t : ℕ)
-    (esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I))
-    (sp : PRFPRNG.GameState Sig I K)
-    (esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)) : Prop where
-  abortP : esP.abort = false
-  abortL : esL.abort = false
-  g_eq : AuthL11.eraseSt esP.g = AuthL11.eraseSt esL.g
-  vp_rel : ∀ P, RelVPBucket (esL.g.epoch P) P (esP.g.st P) (esL.g.st P)
-  cache_rel : ∀ t', RelCacheBucket (esP.h.cache t') (esL.h.cache t')
-  fTable_ne : ∀ t0, t0 ≠ t → esP.h.fTable t0 = esL.h.fTable t0
-  table_t : sp.table = esL.h.fTable t
-  sp_b : sp.b = true
-  epoch_le_qep : ∀ P, esL.g.epoch P ≤ qep
-  comp_inv : ∀ pos ∈ esL.g.comp, SM.healedBy esL.g.tL (2 + Δcka) pos.epoch = false
-  trans_epoch : ∀ r ∈ esL.g.trans,
-    r.pos.epoch ≤ esL.g.epoch r.pos.sender ∧ r.ct.1.1 = r.pos.epoch
-  vp_curCka : ∀ P, P.sendsIn (esL.g.epoch P + 1) = false → 0 < esL.g.epoch P →
-    ∀ Tc, (esL.g.st P).curCkaMsg = some Tc →
-      ∃ σc k, esL.h.cache (esL.g.epoch P) = some (Tc, σc, k)
-  trans_cache : ∀ r ∈ esL.g.trans, 0 < r.pos.epoch →
-    ∀ Tc, r.ct.1.2 = some Tc →
-      ∃ σc k, esL.h.cache r.pos.epoch = some (Tc, σc, k)
-  epoch_le : ∀ P, esL.g.epoch P ≤ esL.g.epoch P.other + 1
-  epoch_sends : ∀ P, esL.g.epoch P.other < esL.g.epoch P → P.sendsIn (esL.g.epoch P) = true
-  same_epoch_rootL : ∀ P Q, esL.g.epoch P = esL.g.epoch Q → (esL.g.st P).root = (esL.g.st Q).root
-  cache_rootL : ∀ P Tc σc k, esL.h.cache (esL.g.epoch P) = some (Tc, σc, k) → σc = (esL.g.st P).root
-  cache_rootP_none : esP.h.corrRoot = none →
-    ∀ P Tc σp k, esP.h.cache (esL.g.epoch P) = some (Tc, σp, k) → (esP.g.st P).root = σp
-  corrRoot_pl : esP.h.corrRoot.isSome = true → postLeak tL esL.g = true
-  corrRoot_rel : ∀ eC σC, esP.h.corrRoot = some (eC, σC) →
-    eC ≤ max (esL.g.epoch .A) (esL.g.epoch .B) ∧
-    (∀ P, esL.g.epoch P = eC → σC = (esL.g.st P).root) ∧
-    (∀ Tc σl k, esL.h.cache eC = some (Tc, σl, k) → σC = σl)
-  root_ge_t : ∀ P, t ≤ esL.g.epoch P → (esP.g.st P).root = some (esL.g.st P).root
-  cache_ge_t : ∀ e', t ≤ e' → ∀ Tc σc k, esL.h.cache e' = some (Tc, σc, k) →
-    ∃ k', esP.h.cache e' = some (Tc, some σc, k')
-  root_ge_tH_lt_t_pl : ∀ P, healEpoch tL ≤ esL.g.epoch P → esL.g.epoch P < t →
-    ((esP.g.st P).root).isSome = true → postLeak tL esL.g = true
-  some_mono_max : esP.h.corrRoot = none →
-    ∀ P, healEpoch tL ≤ esL.g.epoch P → ((esP.g.st P).root).isSome = true →
-      (∀ Q, esL.g.epoch Q = max (esL.g.epoch .A) (esL.g.epoch .B) →
-        (esP.g.st Q).root = some (esL.g.st Q).root) ∧
-      (∀ Tc σl k, esL.h.cache (max (esL.g.epoch .A) (esL.g.epoch .B)) = some (Tc, σl, k) →
-        ∃ k', esP.h.cache (max (esL.g.epoch .A) (esL.g.epoch .B)) = some (Tc, some σl, k'))
-  root_max : ∀ P, esL.g.epoch P = max (esL.g.epoch .A) (esL.g.epoch .B) →
-    (esP.g.st P).root = some (esL.g.st P).root ∨
-    esP.h.corrRoot = some (max (esL.g.epoch .A) (esL.g.epoch .B), (esL.g.st P).root) ∨
-    ((esP.g.st P).root = none ∧ esP.h.corrRoot = none ∧ (esL.g.st P).root = sp.σ)
-  cache_max : ∀ Tc σc k,
-    esL.h.cache (max (esL.g.epoch .A) (esL.g.epoch .B)) = some (Tc, σc, k) →
-    (∃ k', esP.h.cache (max (esL.g.epoch .A) (esL.g.epoch .B)) = some (Tc, some σc, k')) ∨
-    esP.h.corrRoot = some (max (esL.g.epoch .A) (esL.g.epoch .B), σc) ∨
-    (esP.h.corrRoot = none ∧ σc = sp.σ)
-  pl_false_max_lt_t : max (esL.g.epoch .A) (esL.g.epoch .B) < t → postLeak tL esL.g = false →
-    (∀ P, esL.g.epoch P = max (esL.g.epoch .A) (esL.g.epoch .B) → (esL.g.st P).root = sp.σ) ∧
-    (∀ Tc σc k, esL.h.cache (max (esL.g.epoch .A) (esL.g.epoch .B)) = some (Tc, σc, k) → σc = sp.σ)
-  lc_eq : esP.h.lc = esL.h.lc
-  pl_false_lc_none : postLeak tL esL.g = false → esP.h.lc = none
-
-private def StepRelLcEqRaw {α : Type}
-    (prng : PRFPRNG KR Sig I K) (Δcka qep : ℕ) (tL : Option ℕ) (t : ℕ)
-    (rP : (α × EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)) ×
-      PRFPRNG.GameState Sig I K)
-    (rL : α × EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)) : Prop :=
-  rP.1.2.abort = true ∨ (rP.1.1 = rL.1 ∧ SyncMainLcEq prng Δcka qep tL t rP.1.2 rP.2 rL.2)
-
-private theorem resolveCorrRoot_eq_of_syncMainLcEq
-    {prng : PRFPRNG KR Sig I K} {Δcka qep : ℕ} {tL : Option ℕ} {t : ℕ}
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    (hsync : SyncMainLcEq prng Δcka qep tL t esP sp esL) (P : Party) (s : Sig)
-    (hres : resolveCorrRoot esP.h (esL.g.epoch P) (esP.g.st P).root = some s) :
-    s = (esL.g.st P).root := by
-  cases hrP : (esP.g.st P).root with
-  | some σ0 =>
-    rw [hrP, resolveCorrRoot] at hres
-    exact (hsync.vp_rel P).root_eq s (Option.some.inj hres ▸ hrP)
-  | none =>
-    rw [hrP, resolveCorrRoot] at hres
-    cases hcr : esP.h.corrRoot with
-    | none => simp [hcr] at hres
-    | some p =>
-      rcases p with ⟨eC, σC⟩; rw [hcr] at hres; dsimp only at hres
-      split at hres
-      · rename_i h_eq; rw [beq_iff_eq] at h_eq; injection hres with hs
-        exact hs.symm.trans ((hsync.corrRoot_rel eC σC hcr).2.1 P h_eq)
-      · cases hres
-
-private theorem syncMainLcEq_h_step
-    {prng : PRFPRNG KR Sig I K} {Δcka qep : ℕ} {tL : Option ℕ} {t : ℕ}
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp sp1 : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    {hP1 : PRNGBucketState T Sig K I} {hL1 : LocalBucketState T Sig K I}
-    (hsync : SyncMainLcEq prng Δcka qep tL t esP sp esL)
-    (hcP1 : hP1.cache = esP.h.cache) (hcr1 : hP1.corrRoot = esP.h.corrRoot)
-    (hlcP1 : hP1.lc = esP.h.lc) (hcL1 : hL1.cache = esL.h.cache) (hlcL1 : hL1.lc = esL.h.lc)
-    (hb1 : sp1.b = true) (hσ1 : sp1.σ = sp.σ)
-    (hft1 : ∀ t', t' ≠ t → hP1.fTable t' = hL1.fTable t')
-    (htab1 : sp1.table = hL1.fTable t) :
-    SyncMainLcEq prng Δcka qep tL t { esP with h := hP1 } sp1 { esL with h := hL1 } :=
-  ⟨hsync.abortP, hsync.abortL, hsync.g_eq, hsync.vp_rel,
-    fun t' => by rw [hcP1, hcL1]; exact hsync.cache_rel t',
-    hft1, htab1, hb1, hsync.epoch_le_qep, hsync.comp_inv, hsync.trans_epoch,
-    fun P h1 h2 Tc h3 => by rw [hcL1]; exact hsync.vp_curCka P h1 h2 Tc h3,
-    fun r hr h1 Tc h2 => by rw [hcL1]; exact hsync.trans_cache r hr h1 Tc h2,
-    hsync.epoch_le, hsync.epoch_sends, hsync.same_epoch_rootL,
-    fun P Tc σc k hc => hsync.cache_rootL P Tc σc k (hcL1 ▸ hc),
-    fun hcr P Tc σp k hc => hsync.cache_rootP_none (hcr1 ▸ hcr) P Tc σp k (hcP1 ▸ hc),
-    fun hcr => hsync.corrRoot_pl (hcr1 ▸ hcr),
-    fun eC σC hcr => by
-      obtain ⟨h1, h2, h3⟩ := hsync.corrRoot_rel eC σC (hcr1 ▸ hcr)
-      exact ⟨h1, h2, fun Tc σl k hc => h3 Tc σl k (hcL1 ▸ hc)⟩,
-    hsync.root_ge_t,
-    fun e' he' Tc σc k hc => by
-      obtain ⟨k', hk'⟩ := hsync.cache_ge_t e' he' Tc σc k (hcL1 ▸ hc)
-      exact ⟨k', by rw [hcP1]; exact hk'⟩,
-    hsync.root_ge_tH_lt_t_pl,
-    fun hcr P hge his => by
-      obtain ⟨h1, h2⟩ := hsync.some_mono_max (hcr1 ▸ hcr) P hge his
-      exact ⟨h1, fun Tc σl k hc => by rw [hcP1]; exact h2 Tc σl k (hcL1 ▸ hc)⟩,
-    fun P hmax => by
-      rcases hsync.root_max P hmax with h1 | h2 | ⟨h3, h4, h5⟩
-      · exact Or.inl h1
-      · exact Or.inr (Or.inl (hcr1.trans h2))
-      · exact Or.inr (Or.inr ⟨h3, hcr1.trans h4, h5.trans hσ1.symm⟩),
-    fun Tc σc k hc => by
-      rcases hsync.cache_max Tc σc k (hcL1 ▸ hc) with ⟨k', h1⟩ | h2 | ⟨h3, h4⟩
-      · exact Or.inl ⟨k', by rw [hcP1]; exact h1⟩
-      · exact Or.inr (Or.inl (hcr1.trans h2))
-      · exact Or.inr (Or.inr ⟨hcr1.trans h3, h4.trans hσ1.symm⟩),
-    fun hlt hpl => ⟨fun P hmax => ((hsync.pl_false_max_lt_t hlt hpl).1 P hmax).trans hσ1.symm,
-      fun Tc σc k hc => ((hsync.pl_false_max_lt_t hlt hpl).2 Tc σc k (hcL1 ▸ hc)).trans hσ1.symm⟩,
-    by rw [hlcP1, hlcL1]; exact hsync.lc_eq,
-    fun hpl => hlcP1.trans (hsync.pl_false_lc_none hpl)⟩
-
-private theorem syncMainLcEq_set_win [DecidableEq T] [DecidableEq M] [DecidableEq E]
-    {prng : PRFPRNG KR Sig I K} {Δcka qep : ℕ} {tL : Option ℕ} {t : ℕ}
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    (hsync : SyncMainLcEq prng Δcka qep tL t esP sp esL) :
-    SyncMainLcEq prng Δcka qep tL t
-      { esP with g := { esP.g with win := true } } sp
-      { esL with g := { esL.g with win := true } } := by
-  have hg := hsync.g_eq
-  refine ⟨hsync.abortP, hsync.abortL, ?_, hsync.vp_rel, hsync.cache_rel, hsync.fTable_ne,
-    hsync.table_t, hsync.sp_b, hsync.epoch_le_qep, hsync.comp_inv, hsync.trans_epoch,
-    hsync.vp_curCka, hsync.trans_cache, hsync.epoch_le, hsync.epoch_sends,
-    hsync.same_epoch_rootL, hsync.cache_rootL, hsync.cache_rootP_none,
-    hsync.corrRoot_pl, hsync.corrRoot_rel, hsync.root_ge_t, hsync.cache_ge_t,
-    hsync.root_ge_tH_lt_t_pl, hsync.some_mono_max,
-    hsync.root_max, hsync.cache_max, hsync.pl_false_max_lt_t, hsync.lc_eq, hsync.pl_false_lc_none⟩
-  simp [AuthL11.eraseSt, AuthL11.eraseSt_epoch hg, AuthL11.eraseSt_idx hg,
-    AuthL11.eraseSt_tL hg, AuthL11.eraseSt_trans hg, AuthL11.eraseSt_chall hg,
-    AuthL11.eraseSt_comp hg, AuthL11.eraseSt_maxAcc hg, AuthL11.eraseSt_b hg,
-    AuthL11.eraseSt_leaks hg, AuthL11.eraseSt_corrs hg]
-
-private theorem run_commitE_PRNGBucketMain_n2
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
-    (s : Ctx Γ T (Option Sig) SS RS M E) (P : Party)
-    (old new : VP Γ T (Option Sig) SS RS) (pos : SM.Pos)
-    (es : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)) :
-    (commitE (hooksPRNGBucketMain cka prng fs Δcka qep tL par t) s P old new pos).run es =
-      pure (some (s.accept P new pos), es) := by
-  simp [commitE, hooksPRNGBucketMain, hooksPRNGBucketMainGen, hooksPRNGBucketHybridGen]
-
-private theorem run_commitE_LocalBucketMain_n2
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
-    (s : Ctx Γ T Sig SS RS M E) (P : Party)
-    (old new : VP Γ T Sig SS RS) (pos : SM.Pos)
-    (es : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)) :
-    (commitE (hooksLocalBucketMain cka prng fs Δcka qep tL par) s P old new pos).run es =
-      pure (some (s.accept P new pos), es) := by
-  simp [commitE, hooksLocalBucketMain, hooksLocalBucket]
-
-private theorem syncMainLcEq_of_vRecv_accept
-    [DecidableEq T] [DecidableEq M] [DecidableEq E]
-    {prng : PRFPRNG KR Sig I K} {Δcka qep : ℕ} {tL : Option ℕ} {t : ℕ}
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp sp1 : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    {hP1 : PRNGBucketState T Sig K I} {hL1 : LocalBucketState T Sig K I}
-    {P : Party} {c : Header T × E}
-    {vpP' : VP Γ T (Option Sig) SS RS} {vpL' : VP Γ T Sig SS RS} {pos : SM.Pos}
-    (hsync : SyncMainLcEq prng Δcka qep tL t esP sp esL)
-    (hpos_ep : pos.epoch = c.1.1) (htle : c.1.1 ≤ esL.g.epoch P + 1) (hns : P.sendsIn c.1.1 = false)
-    (hvp' : RelVPBucket (max (esL.g.epoch P) c.1.1) P vpP' vpL')
-    (hcP1 : hP1.cache = esP.h.cache) (hcr1 : hP1.corrRoot = esP.h.corrRoot)
-    (hlcP1 : hP1.lc = esP.h.lc) (hcL1 : hL1.cache = esL.h.cache) (hlcL1 : hL1.lc = esL.h.lc)
-    (hb1 : sp1.b = true) (hσ1 : sp1.σ = sp.σ)
-    (hft1 : ∀ t', t' ≠ t → hP1.fTable t' = hL1.fTable t')
-    (htab1 : sp1.table = hL1.fTable t)
-    (hroot_le : c.1.1 ≤ esL.g.epoch P →
-      vpP'.root = (esP.g.st P).root ∧ vpL'.root = (esL.g.st P).root ∧
-        vpL'.curCkaMsg = (esL.g.st P).curCkaMsg)
-    (hnew_hit : c.1.1 = esL.g.epoch P + 1 →
-      (∃ tn0, c.1.2 = some tn0) ∧
-        ∀ tn0 σp σl kc, c.1.2 = some tn0 → esP.h.cache (esL.g.epoch P + 1) = some (tn0, σp, kc) →
-          esL.h.cache (esL.g.epoch P + 1) = some (tn0, σl, kc) →
-          vpP'.root = resolveCorrRoot esP.h (esL.g.epoch P + 1) σp ∧ vpL'.root = σl)
-    (hnew_other : c.1.1 = esL.g.epoch P + 1 →
-      c.1.1 ≤ esL.g.epoch P.other ∧
-        ∀ tn0, c.1.2 = some tn0 → ∃ σc kc, esL.h.cache (esL.g.epoch P + 1) = some (tn0, σc, kc)) :
-    SyncMainLcEq prng Δcka qep tL t
-      { esP with g := esP.g.accept P vpP' pos, h := hP1 } sp1
-      { esL with g := esL.g.accept P vpL' pos, h := hL1 } := by
-  have hacc_ep : (esL.g.accept P vpL' pos).epoch =
-      Function.update esL.g.epoch P (max (esL.g.epoch P) c.1.1) := by
-    dsimp only [SM.GameState.accept, SM.GameState.delete]
-    rw [hpos_ep]
-  by_cases hnew : c.1.1 = esL.g.epoch P + 1
-  · have hc_le := (hnew_other hnew).1
-    have heq_other : esL.g.epoch P.other = esL.g.epoch P + 1 := by
-      have := hsync.epoch_le P.other; rw [Party.other_other] at this; omega
-    have hmax_old : max (esL.g.epoch .A) (esL.g.epoch .B) = esL.g.epoch P + 1 := by
-      cases P <;> simp [Party.other] at heq_other ⊢ <;> omega
-    obtain ⟨⟨tn0, htn0⟩, hhit⟩ := hnew_hit hnew
-    obtain ⟨σl, kc, hcL_e1⟩ := (hnew_other hnew).2 tn0 htn0
-    obtain ⟨σp0, hcP_e1, hσ_rel0⟩ : ∃ σp0,
-        esP.h.cache (esL.g.epoch P + 1) = some (tn0, σp0, kc) ∧ (∀ s, σp0 = some s → s = σl) := by
-      rcases hsync.cache_rel (esL.g.epoch P + 1) with ⟨_, hcL_none⟩ | ⟨Tc', σp, σl', k', hcP_eq, hcL_eq', hσ_rel⟩
-      · rw [hcL_e1] at hcL_none; cases hcL_none
-      · rw [hcL_e1] at hcL_eq'; injection hcL_eq' with hcL_eq'
-        rcases Prod.mk.inj hcL_eq' with ⟨hTc', hrest⟩
-        rcases Prod.mk.inj hrest with ⟨hσl', hk'⟩; subst Tc' σl' k'
-        exact ⟨σp, hcP_eq, hσ_rel⟩
-    obtain ⟨hvpP_r, hvpL_r⟩ := hhit tn0 σp0 σl kc htn0 hcP_e1 hcL_e1
-    have hσl_other : σl = (esL.g.st P.other).root :=
-      hsync.cache_rootL P.other tn0 σl kc (heq_other.symm ▸ hcL_e1)
-    have hmax_e1 : max (esL.g.epoch P) c.1.1 = esL.g.epoch P + 1 := by omega
-    have hvpL_other : vpL'.root = (esL.g.st P.other).root := hvpL_r.trans hσl_other
-    have hep_new : ∀ Q, (esL.g.accept P vpL' pos).epoch Q = esL.g.epoch P + 1 := by
-      intro Q; rw [hacc_ep, hmax_e1]
-      by_cases hQ : Q = P
-      · subst Q; simp only [Function.update_self]
-      · simp only [Function.update_of_ne hQ]
-        have hQo : Q = P.other := by cases Q <;> cases P <;> first | rfl | contradiction
-        rw [hQo, heq_other]
-    have hrL_new : ∀ Q, ((esL.g.accept P vpL' pos).st Q).root = (esL.g.st P.other).root := by
-      intro Q; dsimp only [SM.GameState.accept, SM.GameState.delete]
-      by_cases hQ : Q = P
-      · subst Q; simp only [Function.update_self, hvpL_other]
-      · simp only [Function.update_of_ne hQ]
-        have hQo : Q = P.other := by cases Q <;> cases P <;> first | rfl | contradiction
-        rw [hQo]
-    have hrP_new_none : esP.h.corrRoot = none →
-        ∀ Q, ((esP.g.accept P vpP' pos).st Q).root = (esP.g.st P.other).root := by
-      intro hcr Q; dsimp only [SM.GameState.accept, SM.GameState.delete]
-      by_cases hQ : Q = P
-      · subst Q; simp only [Function.update_self]
-        have hres_eq : resolveCorrRoot esP.h (esL.g.epoch P + 1) σp0 = σp0 := by cases σp0 <;> simp [resolveCorrRoot, hcr]
-        rw [hvpP_r, hres_eq, hsync.cache_rootP_none hcr P.other tn0 σp0 kc (heq_other.symm ▸ hcP_e1)]
-      · simp only [Function.update_of_ne hQ]
-        have hQo : Q = P.other := by cases Q <;> cases P <;> first | rfl | contradiction
-        rw [hQo]
-    have hmax_new : max ((esL.g.accept P vpL' pos).epoch .A) ((esL.g.accept P vpL' pos).epoch .B) =
-        max (esL.g.epoch .A) (esL.g.epoch .B) := by rw [hep_new .A, hep_new .B, Nat.max_self, hmax_old]
-    refine ⟨hsync.abortP, hsync.abortL, AuthL11.eraseSt_accept hsync.g_eq P vpP' vpL' pos,
-      ?_, fun t' => by rw [hcP1, hcL1]; exact hsync.cache_rel t', hft1, htab1, hb1,
-      fun Q => by dsimp only; rw [hep_new Q, ← heq_other]; exact hsync.epoch_le_qep P.other,
-      AuthL11.comp_inv_accept esL.g (2 + Δcka) P vpL' pos hsync.comp_inv, ?_, ?_, ?_,
-      fun Q => by dsimp only; rw [hep_new Q, hep_new Q.other]; omega,
-      fun Q hlt => by dsimp only at hlt ⊢; rw [hep_new Q, hep_new Q.other] at hlt; omega,
-      fun Q1 Q2 _ => by dsimp only; rw [hrL_new Q1, hrL_new Q2], ?_, ?_,
-      fun hcr => by dsimp only [SM.GameState.accept, postLeak] at hcr ⊢; rw [hcr1] at hcr; exact hsync.corrRoot_pl hcr,
-      ?_, ?_,
-      fun e' he' Tc σc k hc => by
-        dsimp only at hc ⊢; rw [hcP1]
-        exact hsync.cache_ge_t e' he' Tc σc k (hcL1 ▸ hc),
-      ?_, ?_, ?_, ?_, ?_,
-      by rw [hlcP1, hlcL1]; exact hsync.lc_eq,
-      fun hpl => by dsimp only [SM.GameState.accept, postLeak] at hpl ⊢; exact hlcP1.trans (hsync.pl_false_lc_none hpl)⟩
-    · intro Q; dsimp only; rw [hacc_ep]; dsimp only [SM.GameState.accept]
-      by_cases hQ : Q = P <;> [subst Q; skip]
-      · simp only [Function.update_self]; exact hvp'
-      · simp only [Function.update_of_ne hQ]; exact hsync.vp_rel Q
-    · intro r' hr'; dsimp only at hr' ⊢; rw [hacc_ep]
-      simp only [SM.GameState.accept, SM.GameState.delete, List.mem_filter] at hr'
-      obtain ⟨h1, h2⟩ := hsync.trans_epoch r' hr'.1; refine ⟨?_, h2⟩
-      by_cases hQ : r'.pos.sender = P
-      · rw [hQ, Function.update_self]; rw [hQ] at h1; omega
-      · rw [Function.update_of_ne hQ]; exact h1
-    · intro Q hns_Q hpos_Q Tc hTc; dsimp only at hns_Q hpos_Q hTc ⊢; rw [hcL1]; dsimp only [SM.GameState.accept] at hTc
-      by_cases hQ : Q = P
-      · subst Q; rw [hep_new P, sendsIn_succ_true_of_false P (esL.g.epoch P + 1) (hnew ▸ hns)] at hns_Q; cases hns_Q
-      · rw [hacc_ep] at hns_Q hpos_Q ⊢; simp only [Function.update_of_ne hQ] at hns_Q hpos_Q hTc ⊢
-        exact hsync.vp_curCka Q hns_Q hpos_Q Tc hTc
-    · intro r' hr' hpos_r Tc hTc; dsimp only at hr' ⊢; rw [hcL1]
-      simp only [SM.GameState.accept, SM.GameState.delete, List.mem_filter] at hr'
-      exact hsync.trans_cache r' hr'.1 hpos_r Tc hTc
-    · intro Q Tc σc k hc_eq; dsimp only at hc_eq ⊢; rw [hep_new Q, hcL1] at hc_eq; rw [hrL_new Q]
-      exact hsync.cache_rootL P.other Tc σc k (heq_other.symm ▸ hc_eq)
-    · intro hcr_none Q Tc σp k hc_eq; dsimp only at hcr_none hc_eq ⊢
-      rw [hcr1] at hcr_none; rw [hep_new Q, hcP1] at hc_eq; rw [hrP_new_none hcr_none Q]
-      exact hsync.cache_rootP_none hcr_none P.other Tc σp k (heq_other.symm ▸ hc_eq)
-    · intro eC σC hcr_eq; dsimp only at hcr_eq ⊢; rw [hcr1] at hcr_eq; rw [hmax_new, hcL1]
-      obtain ⟨heC_le, heC_root, heC_cache⟩ := hsync.corrRoot_rel eC σC hcr_eq
-      exact ⟨heC_le, fun Q hQ_ep => by rw [hep_new Q] at hQ_ep; rw [hrL_new Q]; exact heC_root P.other (heq_other.trans hQ_ep), heC_cache⟩
-    · intro Q hge_t; dsimp only at hge_t ⊢; rw [hep_new Q] at hge_t; rw [hrL_new Q]
-      by_cases hQ : Q = P
-      · subst Q; dsimp only [SM.GameState.accept]; simp only [Function.update_self]
-        obtain ⟨k', hcP_some⟩ := hsync.cache_ge_t (esL.g.epoch P + 1) hge_t tn0 σl kc hcL_e1
-        rw [hcP_e1] at hcP_some; injection hcP_some with hcP_some
-        rcases Prod.mk.inj hcP_some with ⟨_, hrest⟩; rcases Prod.mk.inj hrest with ⟨hσp0, _⟩; subst σp0
-        simp [resolveCorrRoot, hvpP_r, hσl_other]
-      · dsimp only [SM.GameState.accept, SM.GameState.delete]; simp only [Function.update_of_ne hQ]
-        have hQo : Q = P.other := by cases Q <;> cases P <;> first | rfl | contradiction
-        rw [hQo]; exact hsync.root_ge_t P.other (heq_other.symm ▸ hge_t)
-    · intro Q hge his_lt his; dsimp only at hge his_lt his ⊢; dsimp only [SM.GameState.accept, postLeak]
-      by_cases hcr_some : esP.h.corrRoot.isSome = true
-      · exact hsync.corrRoot_pl hcr_some
-      · have hcr_none := Option.not_isSome_iff_eq_none.mp hcr_some
-        rw [hep_new Q] at hge his_lt; rw [hrP_new_none hcr_none Q] at his
-        exact hsync.root_ge_tH_lt_t_pl P.other (heq_other.symm ▸ hge) (heq_other.symm ▸ his_lt) his
-    · intro hcr_none Q0 hge his; dsimp only at hcr_none hge his ⊢
-      rw [hcr1] at hcr_none; rw [hep_new Q0] at hge; rw [hrP_new_none hcr_none Q0] at his; rw [hmax_new, hcP1, hcL1]
-      obtain ⟨hm1, hm2⟩ := hsync.some_mono_max hcr_none P.other (heq_other.symm ▸ hge) his
-      exact ⟨fun Q _ => by rw [hrP_new_none hcr_none Q, hrL_new Q]; exact hm1 P.other (heq_other.trans hmax_old.symm), hm2⟩
-    · intro Q hQ_max; dsimp only at hQ_max ⊢; rw [hmax_new] at hQ_max ⊢
-      by_cases hQ : Q = P
-      · subst Q; dsimp only [SM.GameState.accept]; simp only [Function.update_self]
-        rcases hsync.cache_max tn0 σl kc (hmax_old.symm ▸ hcL_e1) with ⟨k', hcP_some⟩ | hcr_max | ⟨hcr_none, hσl_sp⟩
-        · rw [hmax_old, hcP_e1] at hcP_some; injection hcP_some with hcP_some
-          rcases Prod.mk.inj hcP_some with ⟨_, hrest⟩; rcases Prod.mk.inj hrest with ⟨hσp0, _⟩; subst σp0
-          exact Or.inl (by simp [resolveCorrRoot, hvpP_r, hvpL_r])
-        · exact Or.inr (Or.inl (by rw [hcr1, hvpL_r]; exact hcr_max))
-        · cases σp0 with
-          | some s0 => exact Or.inl (by simp [resolveCorrRoot, hvpP_r, hvpL_r, hσ_rel0 s0 rfl])
-          | none => exact Or.inr (Or.inr ⟨by simp [resolveCorrRoot, hvpP_r, hcr_none], hcr1.trans hcr_none, hvpL_r.trans (hσl_sp.trans hσ1.symm)⟩)
-      · dsimp only [SM.GameState.accept, SM.GameState.delete]; simp only [Function.update_of_ne hQ]
-        have hQo : Q = P.other := by cases Q <;> cases P <;> first | rfl | contradiction
-        rw [hQo]; rcases hsync.root_max P.other (heq_other.trans hmax_old.symm) with h1 | h2 | ⟨h3, h4, h5⟩
-        · exact Or.inl h1
-        · exact Or.inr (Or.inl (hcr1.trans h2))
-        · exact Or.inr (Or.inr ⟨h3, hcr1.trans h4, h5.trans hσ1.symm⟩)
-    · intro Tc σc k hc_max; dsimp only at hc_max ⊢; rw [hmax_new, hcL1] at hc_max; rw [hmax_new]
-      rcases hsync.cache_max Tc σc k hc_max with ⟨k', h1⟩ | h2 | ⟨h3, h4⟩
-      · exact Or.inl ⟨k', by rw [hcP1]; exact h1⟩
-      · exact Or.inr (Or.inl (hcr1.trans h2))
-      · exact Or.inr (Or.inr ⟨hcr1.trans h3, h4.trans hσ1.symm⟩)
-    · intro hlt_max hpl; dsimp only at hlt_max; dsimp only [SM.GameState.accept, postLeak] at hpl
-      rw [hmax_new] at hlt_max
-      obtain ⟨hp1, hp2⟩ := hsync.pl_false_max_lt_t hlt_max hpl
-      exact ⟨fun Q _ => by rw [hrL_new Q]; exact (hp1 P.other (heq_other.trans hmax_old.symm)).trans hσ1.symm,
-        fun Tc σc k hc => by dsimp only at hc; rw [hmax_new, hcL1] at hc; exact (hp2 Tc σc k hc).trans hσ1.symm⟩
-  · have htle_e : c.1.1 ≤ esL.g.epoch P := Nat.le_of_lt_succ (Nat.lt_of_le_of_ne htle hnew)
-    have hmax_e : max (esL.g.epoch P) c.1.1 = esL.g.epoch P := Nat.max_eq_left htle_e
-    have hep_old : (esL.g.accept P vpL' pos).epoch = esL.g.epoch := by rw [hacc_ep, hmax_e, Function.update_eq_self]
-    have hrP_old : ∀ Q, ((esP.g.accept P vpP' pos).st Q).root = (esP.g.st Q).root := by
-      intro Q; dsimp only [SM.GameState.accept, SM.GameState.delete]
-      by_cases hQ : Q = P <;> [subst Q; skip] <;> simp [Function.update_self, Function.update_of_ne, (hroot_le htle_e).1, *]
-    have hrL_old : ∀ Q, ((esL.g.accept P vpL' pos).st Q).root = (esL.g.st Q).root := by
-      intro Q; dsimp only [SM.GameState.accept, SM.GameState.delete]
-      by_cases hQ : Q = P <;> [subst Q; skip] <;> simp [Function.update_self, Function.update_of_ne, (hroot_le htle_e).2.1, *]
-    have hcurL_old : ∀ Q, ((esL.g.accept P vpL' pos).st Q).curCkaMsg = (esL.g.st Q).curCkaMsg := by
-      intro Q; dsimp only [SM.GameState.accept, SM.GameState.delete]
-      by_cases hQ : Q = P <;> [subst Q; skip] <;> simp [Function.update_self, Function.update_of_ne, (hroot_le htle_e).2.2, *]
-    refine ⟨hsync.abortP, hsync.abortL, AuthL11.eraseSt_accept hsync.g_eq P vpP' vpL' pos,
-      ?_, fun t' => by rw [hcP1, hcL1]; exact hsync.cache_rel t', hft1, htab1, hb1,
-      fun Q => by dsimp only; rw [hep_old]; exact hsync.epoch_le_qep Q,
-      AuthL11.comp_inv_accept esL.g (2 + Δcka) P vpL' pos hsync.comp_inv,
-      fun r' hr' => by dsimp only at hr' ⊢; rw [hep_old]; simp only [SM.GameState.accept, SM.GameState.delete, List.mem_filter] at hr'; exact hsync.trans_epoch r' hr'.1,
-      fun Q h1 h2 Tc h3 => by dsimp only at h1 h2 h3 ⊢; rw [hep_old] at h1 h2 ⊢; rw [hcurL_old Q] at h3; rw [hcL1]; exact hsync.vp_curCka Q h1 h2 Tc h3,
-      fun r' hr' h1 Tc h2 => by dsimp only at hr' ⊢; rw [hcL1]; simp only [SM.GameState.accept, SM.GameState.delete, List.mem_filter] at hr'; exact hsync.trans_cache r' hr'.1 h1 Tc h2,
-      fun Q => by dsimp only; rw [hep_old]; exact hsync.epoch_le Q,
-      fun Q hlt => by dsimp only at hlt ⊢; rw [hep_old] at hlt ⊢; exact hsync.epoch_sends Q hlt,
-      fun Q1 Q2 heq => by dsimp only at heq ⊢; rw [hep_old] at heq; rw [hrL_old Q1, hrL_old Q2]; exact hsync.same_epoch_rootL Q1 Q2 heq,
-      fun Q Tc σc k hc => by dsimp only at hc ⊢; rw [hep_old, hcL1] at hc; rw [hrL_old Q]; exact hsync.cache_rootL Q Tc σc k hc,
-      fun hcr Q Tc σp k hc => by dsimp only at hcr hc ⊢; rw [hcr1] at hcr; rw [hep_old, hcP1] at hc; rw [hrP_old Q]; exact hsync.cache_rootP_none hcr Q Tc σp k hc,
-      fun hcr => by dsimp only [SM.GameState.accept, postLeak] at hcr ⊢; rw [hcr1] at hcr; exact hsync.corrRoot_pl hcr,
-      ?_,
-      fun Q hge_t => by dsimp only at hge_t ⊢; rw [hep_old] at hge_t; rw [hrP_old Q, hrL_old Q]; exact hsync.root_ge_t Q hge_t,
-      fun e' he' Tc σc k hc => by
-        dsimp only at hc ⊢; rw [hcP1]
-        exact hsync.cache_ge_t e' he' Tc σc k (hcL1 ▸ hc),
-      fun Q hge hlt his => by dsimp only at hge hlt his ⊢; rw [hep_old] at hge hlt; rw [hrP_old Q] at his; exact hsync.root_ge_tH_lt_t_pl Q hge hlt his,
-      ?_, ?_, ?_, ?_,
-      by rw [hlcP1, hlcL1]; exact hsync.lc_eq,
-      fun hpl => by dsimp only [SM.GameState.accept, postLeak] at hpl ⊢; exact hlcP1.trans (hsync.pl_false_lc_none hpl)⟩
-    · intro Q; dsimp only; rw [hep_old]; dsimp only [SM.GameState.accept]
-      by_cases hQ : Q = P <;> [subst Q; skip]
-      · simp only [Function.update_self]; exact hmax_e ▸ hvp'
-      · simp only [Function.update_of_ne hQ]; exact hsync.vp_rel Q
-    · intro eC σC hcr; dsimp only at hcr ⊢; rw [hcr1] at hcr; rw [hep_old, hcL1]
-      obtain ⟨h1, h2, h3⟩ := hsync.corrRoot_rel eC σC hcr
-      exact ⟨h1, fun Q hQ => by rw [hrL_old Q]; exact h2 Q hQ, h3⟩
-    · intro hcr Q0 hge his; dsimp only at hcr hge his ⊢
-      rw [hcr1] at hcr; rw [hep_old] at hge ⊢; rw [hrP_old Q0] at his; rw [hcP1, hcL1]
-      obtain ⟨hm1, hm2⟩ := hsync.some_mono_max hcr Q0 hge his
-      exact ⟨fun Q hQ => by rw [hrP_old Q, hrL_old Q]; exact hm1 Q hQ, hm2⟩
-    · intro Q hQ; dsimp only at hQ ⊢; rw [hep_old] at hQ ⊢; rw [hrP_old Q, hrL_old Q]
-      rcases hsync.root_max Q hQ with h1 | h2 | ⟨h3, h4, h5⟩
-      · exact Or.inl h1
-      · exact Or.inr (Or.inl (hcr1.trans h2))
-      · exact Or.inr (Or.inr ⟨h3, hcr1.trans h4, h5.trans hσ1.symm⟩)
-    · intro Tc σc k hc; dsimp only at hc ⊢; rw [hep_old, hcL1] at hc; rw [hep_old]
-      rcases hsync.cache_max Tc σc k hc with ⟨k', h1⟩ | h2 | ⟨h3, h4⟩
-      · exact Or.inl ⟨k', by rw [hcP1]; exact h1⟩
-      · exact Or.inr (Or.inl (hcr1.trans h2))
-      · exact Or.inr (Or.inr ⟨hcr1.trans h3, h4.trans hσ1.symm⟩)
-    · intro hlt_max hpl; dsimp only at hlt_max; dsimp only [SM.GameState.accept, postLeak] at hpl
-      rw [hep_old] at hlt_max
-      obtain ⟨hp1, hp2⟩ := hsync.pl_false_max_lt_t hlt_max hpl
-      exact ⟨fun Q hQ => by dsimp only at hQ ⊢; rw [hep_old] at hQ; rw [hrL_old Q]; exact (hp1 Q hQ).trans hσ1.symm,
-        fun Tc σc k hc => by dsimp only at hc; rw [hep_old, hcL1] at hc; exact (hp2 Tc σc k hc).trans hσ1.symm⟩
-
-private def StartRecvPostBucketLcEqMain
-    (fs : FSAEADScheme K SS RS (Header T) M E) (t e : ℕ) (tn0 : T)
-    (hP : PRNGBucketState T Sig K I) (sp : PRFPRNG.GameState Sig I K)
-    (hL : LocalBucketState T Sig K I)
-    (rP : (Option (Option (Γ × Option Sig × RS)) × PRNGBucketState T Sig K I) ×
-      PRFPRNG.GameState Sig I K)
-    (rL : Option (Option (Γ × Sig × RS)) × LocalBucketState T Sig K I) : Prop :=
-  rP.1.1 = none ∨
-  (rP.1.1 = some none ∧ rL.1 = some none ∧ rP.1.2 = hP ∧ rP.2 = sp ∧ rL.2 = hL) ∨
-  ∃ γ' σP σL k,
-    rP.1.1 = some (some (γ', σP, fs.initReceiver k)) ∧
-    rL.1 = some (some (γ', σL, fs.initReceiver k)) ∧
-    (∀ s, σP = some s → s = σL) ∧ rP.2.σ = sp.σ ∧ rP.2.b = true ∧
-    rP.1.2.cache = hP.cache ∧ rP.1.2.corrRoot = hP.corrRoot ∧ rP.1.2.lc = hP.lc ∧
-    rL.2.cache = hL.cache ∧ rL.2.lc = hL.lc ∧
-    (∀ t', t' ≠ t → rP.1.2.fTable t' = rL.2.fTable t') ∧ rP.2.table = rL.2.fTable t ∧
-    (∀ σp σl kc, hP.cache (e + 1) = some (tn0, σp, kc) → hL.cache (e + 1) = some (tn0, σl, kc) →
-      σP = resolveCorrRoot hP (e + 1) σp ∧ σL = σl)
-
-private theorem leComp_startRecvBucketLcEqMain
-    [DecidableEq T] [DecidableEq I] [SampleableType KR] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
-    {e : ℕ} {P : Party} {tn0 : T}
-    {gP : SM.GameState (VP Γ T (Option Sig) SS RS) M (Header T × E)}
-    {gL : SM.GameState (VP Γ T Sig SS RS) M (Header T × E)}
-    {vpP : VP Γ T (Option Sig) SS RS} {vpL : VP Γ T Sig SS RS}
-    {hP : PRNGBucketState T Sig K I} {sp : PRFPRNG.GameState Sig I K}
-    {hL : LocalBucketState T Sig K I}
-    (hvp : RelVPBucket e P vpP vpL)
-    (hcache : ∀ t', RelCacheBucket (hP.cache t') (hL.cache t'))
-    (hft : ∀ t', t' ≠ t → hP.fTable t' = hL.fTable t')
-    (htab : sp.table = hL.fTable t) (hb : sp.b = true)
-    (hcr_cache : ∀ eC σC, hP.corrRoot = some (eC, σC) →
-      ∀ Tc σl k, hL.cache eC = some (Tc, σl, k) → σC = σl) :
-    AuthL11.LeComp (StartRecvPostBucketLcEqMain fs t e tn0 hP sp hL)
-      ((simulateQ (AuthL11.pImpl prng)
-        (((hooksPRNGBucketMain cka prng fs Δcka qep tL par t).startRecv
-          gP P (e + 1) vpP.γ vpP.root tn0).run hP)).run sp)
-      (simulateQ AuthL11.lImpl
-        (((hooksLocalBucketMain cka prng fs Δcka qep tL par).startRecv
-          gL P (e + 1) vpL.γ vpL.root tn0).run hL)) := by
-  unfold hooksPRNGBucketMain hooksPRNGBucketMainGen hooksLocalBucketMain; dsimp only
-  rw [hvp.γ_eq]
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  have hoff :
-      AuthL11.LeComp (StartRecvPostBucketLcEqMain fs t e tn0 hP sp hL)
-        ((simulateQ (AuthL11.pImpl prng)
-          (StateT.run (if !(qep + 1 < e + 1) && inStage2BucketGen (3 + Δcka) tL par (e + 1) &&
-                (tL.isSome && decide (e + 1 = healEpoch tL)) then
-              (pure none : HM (PRFPRNG.spec Sig I K) (PRNGBucketState T Sig K I)
-                (Option (Option (Γ × Option Sig × RS))))
-            else
-              pure (some none)) hP)).run sp)
-        (simulateQ AuthL11.lImpl
-          (StateT.run (if !(qep + 1 < e + 1) && inStage2Bucket Δcka tL par (e + 1) &&
-                (tL.isSome && decide (e + 1 = healEpoch tL)) then
-              (pure none : HM AuthL11.nilSpec (LocalBucketState T Sig K I)
-                (Option (Option (Γ × Sig × RS))))
-            else
-              pure (some none)) hL)) := by
-    change AuthL11.LeComp (StartRecvPostBucketLcEqMain fs t e tn0 hP sp hL)
-      ((simulateQ (AuthL11.pImpl prng)
-        (StateT.run (if !(qep + 1 < e + 1) && inStage2Bucket Δcka tL par (e + 1) &&
-              (tL.isSome && decide (e + 1 = healEpoch tL)) then
-            (pure none : HM (PRFPRNG.spec Sig I K) (PRNGBucketState T Sig K I)
-              (Option (Option (Γ × Option Sig × RS))))
-          else
-            pure (some none)) hP)).run sp) _
-    by_cases hc_abort : (!(qep + 1 < e + 1) && inStage2Bucket Δcka tL par (e + 1) &&
-        (tL.isSome && decide (e + 1 = healEpoch tL))) = true
-    · simp only [hc_abort, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-    · simp only [hc_abort, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩))
-  rcases hcache (e + 1) with ⟨hcP, hcL⟩ | ⟨Tc, σp, σl, k, hcP, hcL, hσ_rel⟩
-  · conv => arg 2; rw [hcP]
-    conv => arg 3; rw [hcL]
-    exact hoff
-  · conv => arg 2; rw [hcP]
-    conv => arg 3; rw [hcL]
-    by_cases hTc : Tc = tn0
-    · subst hTc
-      conv => arg 2; simp only [↓reduceIte, StateT.run_pure, simulateQ_pure]
-      conv => arg 3; simp only [↓reduceIte, StateT.run_pure, simulateQ_pure]
-      refine AuthL11.LeComp.pure (Or.inr (Or.inr ⟨(cka.receive vpL.γ Tc).1,
-        resolveCorrRoot hP (e + 1) σp, σl, k, rfl, rfl, ?_, rfl, hb, rfl, rfl, rfl, rfl, rfl, hft, htab,
-        fun σp' σl' kc hp hl => by rw [hcP] at hp; rw [hcL] at hl; cases hp; cases hl; exact ⟨rfl, rfl⟩⟩))
-      intro s hs; cases σp with
-      | some s0 => simp only [resolveCorrRoot, Option.some.injEq] at hs; subst s; exact hσ_rel s0 rfl
-      | none =>
-        cases hcr : hP.corrRoot with
-        | none => simp [resolveCorrRoot, hcr] at hs
-        | some ec =>
-          rcases ec with ⟨eC, σC⟩; simp only [resolveCorrRoot, hcr] at hs
-          by_cases heq : (e + 1 == eC) = true
-          · simp only [heq, ↓reduceIte, Option.some.injEq] at hs
-            have heq' := eq_of_beq heq; subst heq'
-            exact hs.symm.trans (hcr_cache (e + 1) σC hcr Tc σl k hcL)
-          · simp [heq] at hs
-    · conv => arg 2; simp only [hTc, ↓reduceIte]
-      conv => arg 3; simp only [hTc, ↓reduceIte]
-      exact hoff
-
-private def VRecvRelBucketLcEqMain (t e : ℕ) (P : Party) (c : Header T × E)
-    (vpP : VP Γ T (Option Sig) SS RS) (vpL : VP Γ T Sig SS RS)
-    (hP : PRNGBucketState T Sig K I) (sp : PRFPRNG.GameState Sig I K)
-    (hL : LocalBucketState T Sig K I)
-    (rP : (Option (Option (VP Γ T (Option Sig) SS RS × ℕ × ℕ × M)) × PRNGBucketState T Sig K I) ×
-      PRFPRNG.GameState Sig I K)
-    (rL : Option (Option (VP Γ T Sig SS RS × ℕ × ℕ × M)) × LocalBucketState T Sig K I) : Prop :=
-  let t0 := c.1.1
-  rP.1.1 = none ∨
-  (rP.1.1 = some none ∧ rL.1 = some none ∧
-    rP.1.2.cache = hP.cache ∧ rP.1.2.corrRoot = hP.corrRoot ∧ rP.1.2.lc = hP.lc ∧
-    rL.2.cache = hL.cache ∧ rL.2.lc = hL.lc ∧ rP.2.b = true ∧ rP.2.σ = sp.σ ∧
-    (∀ t', t' ≠ t → rP.1.2.fTable t' = rL.2.fTable t') ∧
-    rP.2.table = rL.2.fTable t) ∨
-  ∃ vpP' vpL' i' m',
-    rP.1.1 = some (some (vpP', t0, i', m')) ∧ rL.1 = some (some (vpL', t0, i', m')) ∧
-    t0 ≤ e + 1 ∧ P.sendsIn t0 = false ∧ RelVPBucket (max e t0) P vpP' vpL' ∧
-    rP.1.2.cache = hP.cache ∧ rP.1.2.corrRoot = hP.corrRoot ∧ rP.1.2.lc = hP.lc ∧
-    rL.2.cache = hL.cache ∧ rL.2.lc = hL.lc ∧ rP.2.b = true ∧ rP.2.σ = sp.σ ∧
-    (∀ t', t' ≠ t → rP.1.2.fTable t' = rL.2.fTable t') ∧
-    rP.2.table = rL.2.fTable t ∧
-    (t0 ≤ e → vpP'.root = vpP.root ∧ vpL'.root = vpL.root ∧ vpL'.curCkaMsg = vpL.curCkaMsg) ∧
-    (t0 = e + 1 → (∃ tn0, c.1.2 = some tn0) ∧
-      ∀ tn0 σp σl kc, c.1.2 = some tn0 → hP.cache (e + 1) = some (tn0, σp, kc) →
-        hL.cache (e + 1) = some (tn0, σl, kc) →
-        vpP'.root = resolveCorrRoot hP (e + 1) σp ∧ vpL'.root = σl)
-
-private theorem leComp_vRecvBucketLcEqMain
-    [DecidableEq T] [DecidableEq I] [SampleableType KR] [SampleableType CCoins]
-    [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
-    {e : ℕ} {P : Party}
-    {gP : SM.GameState (VP Γ T (Option Sig) SS RS) M (Header T × E)}
-    {gL : SM.GameState (VP Γ T Sig SS RS) M (Header T × E)}
-    {vpP : VP Γ T (Option Sig) SS RS} {vpL : VP Γ T Sig SS RS}
-    {c : Header T × E} {rec : Option (SM.Record M (Header T × E))}
-    {hP : PRNGBucketState T Sig K I} {sp : PRFPRNG.GameState Sig I K}
-    {hL : LocalBucketState T Sig K I}
-    (hvp : RelVPBucket e P vpP vpL)
-    (hcache : ∀ t', RelCacheBucket (hP.cache t') (hL.cache t'))
-    (hft : ∀ t', t' ≠ t → hP.fTable t' = hL.fTable t')
-    (htab : sp.table = hL.fTable t) (hb : sp.b = true)
-    (hcr_cache : ∀ eC σC, hP.corrRoot = some (eC, σC) →
-      ∀ Tc σl k, hL.cache eC = some (Tc, σl, k) → σC = σl) :
-    AuthL11.LeComp (VRecvRelBucketLcEqMain t e P c vpP vpL hP sp hL)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((vRecv (hooksPRNGBucketMain cka prng fs Δcka qep tL par t)
-          gP P vpP c rec).run hP)).run sp)
-      (simulateQ AuthL11.lImpl
-        ((vRecv (hooksLocalBucketMain cka prng fs Δcka qep tL par)
-          gL P vpL c rec).run hL)) := by
-  unfold vRecv; dsimp only; rw [hvp.id_P, hvp.tcur_P, hvp.id_L, hvp.tcur_L]
-  by_cases hguard : (P.sendsIn c.1.1 || decide (e + 1 < c.1.1)) = true
-  · simp only [hguard, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-    exact AuthL11.LeComp.pure (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hb, rfl, hft, htab⟩))
-  · simp only [hguard, Bool.false_eq_true, ↓reduceIte]
-    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hguard
-    have hns : P.sendsIn c.1.1 = false := Bool.eq_false_iff.mpr hguard.1
-    have htle : c.1.1 ≤ e + 1 := Nat.le_of_not_lt hguard.2
-    by_cases hnew : c.1.1 = e + 1
-    · simp only [hnew, ↓reduceIte]
-      have hmax : max e (e + 1) = e + 1 := Nat.max_eq_right (Nat.le_succ e)
-      cases hTn : c.1.2 with
-      | none =>
-        simp only [pure_bind, StateT.run_pure, simulateQ_pure]
-        exact AuthL11.LeComp.pure (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hb, rfl, hft, htab⟩))
-      | some Tn =>
-        simp only [StateT.run_bind, simulateQ_bind]
-        have hns_e1 : P.sendsIn (e + 1) = false := hnew ▸ hns
-        refine (leComp_startRecvBucketLcEqMain cka prng fs Δcka qep tL par t hvp hcache hft htab
-          hb hcr_cache).bind ?_
-        rintro ⟨⟨res_srP, hP1⟩, sp1⟩ ⟨res_srL, hL1⟩ hsr
-        rcases hsr with hnone | ⟨hP_none, hL_none, rfl, rfl, rfl⟩ |
-          ⟨γ', σP, σL, k, hP_some, hL_some, hσ_rel, hσ1, hb1, hcP1, hcr1, hlcP1, hcL1, hlcL1,
-            hft1, htab1, hcache_hit⟩
-        · dsimp only at hnone; subst hnone
-          simp only [pure_bind, StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-        · dsimp only at hP_none hL_none; subst hP_none hL_none
-          simp only [pure_bind, StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hb, rfl, hft, htab⟩))
-        · dsimp only at hP_some hL_some; subst hP_some hL_some
-          simp only [pure_bind, Function.update_self, hooksPRNGBucketMain,
-            hooksPRNGBucketMainGen, hooksPRNGBucketHybridGen, hooksLocalBucketMain, hooksLocalBucket]
-          cases hfs : fs.receive (fs.initReceiver k) c.1 c.2 with
-          | none =>
-            simp only [StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure
-              (Or.inr (Or.inl ⟨rfl, rfl, hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1, hft1, htab1⟩))
-          | some out =>
-            rcases out with ⟨rs', i', m'⟩
-            simp only [StateT.run_pure, simulateQ_pure]; refine AuthL11.LeComp.pure ?_
-            dsimp only [VRecvRelBucketLcEqMain]; rw [hnew, hmax]
-            refine Or.inr (Or.inr ⟨_, _, i', m', rfl, rfl, le_rfl, hns_e1, ?_,
-              hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1, hft1, htab1, fun hle_e => by omega, ?_⟩)
-            · refine ⟨rfl, rfl, rfl, rfl, rfl, hvp.Tcur_eq, hvp.vS_eq, ?_, hσ_rel⟩
-              intro t'; dsimp only; rw [Function.update_idem, Function.update_idem]
-              by_cases ht' : t' = e + 1
-              · subst ht'; simp only [Function.update_self]
-              · simp only [Function.update_of_ne ht', hvp.vR_eq t']
-            · intro _; refine ⟨⟨Tn, hTn⟩, fun tn0 σp σl kc htn0 hcP_eq hcL_eq => ?_⟩
-              rw [hTn] at htn0; cases htn0; exact hcache_hit σp σl kc hcP_eq hcL_eq
-    · simp only [hnew, ↓reduceIte, pure_bind]
-      have htle_e : c.1.1 ≤ e := Nat.le_of_lt_succ (Nat.lt_of_le_of_ne htle hnew)
-      have hmax : max e c.1.1 = e := Nat.max_eq_left htle_e
-      rcases hvRL : vpL.vR c.1.1 with _ | rs
-      · have hvRP : vpP.vR c.1.1 = none := (hvp.vR_eq c.1.1).trans hvRL
-        simp only [hvRP, StateT.run_pure, simulateQ_pure]
-        exact AuthL11.LeComp.pure (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hb, rfl, hft, htab⟩))
-      · have hvRP : vpP.vS = vpP.vS ∧ vpP.vR c.1.1 = some rs := ⟨rfl, (hvp.vR_eq c.1.1).trans hvRL⟩
-        simp only [hvRP.2, hooksPRNGBucketMain, hooksPRNGBucketMainGen, hooksPRNGBucketHybridGen,
-          hooksLocalBucketMain, hooksLocalBucket, pure_bind]
-        cases hfs : fs.receive rs c.1 c.2 with
-        | none =>
-          simp only [StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hb, rfl, hft, htab⟩))
-        | some out =>
-          rcases out with ⟨rs', i', m'⟩
-          simp only [StateT.run_pure, simulateQ_pure]
-          refine AuthL11.LeComp.pure (Or.inr (Or.inr ⟨_, _, i', m', rfl, rfl, htle, hns, ?_,
-            rfl, rfl, rfl, rfl, rfl, hb, rfl, hft, htab,
-            fun _ => ⟨rfl, rfl, rfl⟩, fun heq => False.elim (hnew heq)⟩))
-          rw [hmax]
-          refine ⟨hvp.id_P, hvp.tcur_P, hvp.id_L, hvp.tcur_L, hvp.γ_eq, hvp.Tcur_eq, hvp.vS_eq,
-            ?_, hvp.root_eq⟩
-          intro t'; dsimp only
-          by_cases ht' : t' = c.1.1
-          · subst ht'; simp only [Function.update_self]
-          · simp only [Function.update_of_ne ht', hvp.vR_eq t']
-
-private theorem leComp_deliverEMain_lcEq [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ) (arg : Party × (Header T × E))
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    (hsync : SyncMainLcEq prng Δcka qep tL t esP sp esL) :
-    AuthL11.LeComp (StepRelLcEqRaw prng Δcka qep tL t)
-      ((simulateQ (AuthL11.pImpl prng) ((deliverE
-        (hooksPRNGBucketMain cka prng fs Δcka qep tL par t) fs.maxSkip
-        (bucketAuthCfg Δcka tL par) arg).run esP)).run sp)
-      (simulateQ AuthL11.lImpl ((deliverE (hooksLocalBucketMain cka prng fs Δcka qep tL par) fs.maxSkip
-        (bucketAuthCfg Δcka tL par) arg).run esL)) := by
-  rcases arg with ⟨P, c⟩; unfold deliverE; simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  rw [hsync.abortP, hsync.abortL, AuthL11.eraseSt_win hsync.g_eq, AuthL11.eraseSt_inTransit hsync.g_eq]
-  by_cases habw : (false || esL.g.win) = true
-  · simp only [habw, ↓reduceIte, StateT.run_pure, simulateQ_pure]; exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-  · simp only [habw, Bool.false_eq_true, ↓reduceIte]
-    cases htr : esL.g.inTransit P.other c with
-    | none => simp only [StateT.run_pure, simulateQ_pure]; exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-    | some r =>
-      have hr_mem : r ∈ esL.g.trans ∧ r.pos.sender = P.other ∧ r.ct = c := by
-        unfold SM.GameState.inTransit at htr
-        have hfind := List.find?_some htr
-        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hfind
-        exact ⟨List.mem_of_find?_eq_some htr, hfind.1, hfind.2⟩
-      have hmust_eq : esP.g.mustBeCorrect fs.maxSkip P r = esL.g.mustBeCorrect fs.maxSkip P r := by
-        simp [SM.GameState.mustBeCorrect, AuthL11.eraseSt_comp hsync.g_eq,
-          AuthL11.eraseSt_maxAcc hsync.g_eq]
-      simp only [hmust_eq, StateT.run_bind, AuthL11.run_liftH, simulateQ_bind, bind_assoc]
-      refine (leComp_vRecvBucketLcEqMain cka prng fs Δcka qep tL par t
-        (hsync.vp_rel P) hsync.cache_rel hsync.fTable_ne hsync.table_t hsync.sp_b
-        (fun eC σC hcr => (hsync.corrRoot_rel eC σC hcr).2.2)).bind ?_
-      rintro ⟨⟨res_vrP, hP1⟩, sp1⟩ ⟨res_vrL, hL1⟩ hvr
-      rcases hvr with hnone | ⟨hP_none, hL_none, hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1, hft1, htab1⟩ |
-        ⟨vpP', vpL', i', m', hP_some, hL_some, htle, hns, hvp', hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1,
-          hft1, htab1, hroot_le, hnew_hit⟩
-      · dsimp only at hnone; subst hnone
-        simp only [pure_bind, abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-          simulateQ_pure]
-        exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-      · dsimp only at hP_none hL_none; subst hP_none hL_none
-        simp only [StateT.run_pure, simulateQ_pure, pure_bind]
-        have hs1 := syncMainLcEq_h_step hsync hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htab1
-        by_cases hmust : ((bucketAuthCfg Δcka tL par : SM.Config M).deliverWin &&
-            esL.g.mustBeCorrect fs.maxSkip P r) = true
-        · simp only [hmust, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind,
-            StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr ⟨rfl, syncMainLcEq_set_win hs1⟩)
-        · simp only [hmust, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hs1⟩)
-      · dsimp only at hP_some hL_some; subst hP_some hL_some
-        simp only [pure_bind, StateT.run_bind, run_commitE_PRNGBucketMain_n2, run_commitE_LocalBucketMain_n2,
-          StateT.run_pure, StateT.run_modify, simulateQ_pure]
-        rw [AuthL11.eraseSt_chall hsync.g_eq]
-        have hr_ep := hsync.trans_epoch r hr_mem.1
-        have hr_pos_ep : r.pos.epoch = c.1.1 := by rw [← hr_ep.2, hr_mem.2.2]
-        have hs_acc := syncMainLcEq_of_vRecv_accept hsync hr_pos_ep htle hns hvp'
-          hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htab1 hroot_le hnew_hit (fun hnew => by
-            refine ⟨by rw [← hr_pos_ep, ← hr_mem.2.1]; exact hr_ep.1, fun tn0 htn0 => ?_⟩
-            have hct2 : r.ct.1.2 = some tn0 := by rw [hr_mem.2.2]; exact htn0
-            rw [← hnew, ← hr_pos_ep]
-            exact hsync.trans_cache r hr_mem.1 (by omega) tn0 hct2)
-        by_cases hwin_cond : (((bucketAuthCfg Δcka tL par : SM.Config M).deliverWin &&
-            esL.g.mustBeCorrect fs.maxSkip P r) &&
-            !decide ((c.1.1, i', m') = (r.pos.epoch, r.pos.idx, r.msg))) = true
-        · simp only [hwin_cond, ↓reduceIte]
-          exact AuthL11.LeComp.pure (Or.inr ⟨rfl, syncMainLcEq_set_win hs_acc⟩)
-        · simp only [hwin_cond, Bool.false_eq_true, ↓reduceIte]
-          exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hs_acc⟩)
-
-private theorem leComp_injectEMain_lcEq
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
-    (arg : Party × (Header T × E))
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    (hsync : SyncMainLcEq prng Δcka qep tL t esP sp esL) :
-    AuthL11.LeComp (StepRelLcEqRaw prng Δcka qep tL t)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((injectE (hooksPRNGBucketMain cka prng fs Δcka qep tL par t)
-          (2 + Δcka) qep (bucketAuthCfg Δcka tL par) arg).run esP)).run sp)
-      (simulateQ AuthL11.lImpl
-        ((injectE (hooksLocalBucketMain cka prng fs Δcka qep tL par)
-          (2 + Δcka) qep (bucketAuthCfg Δcka tL par) arg).run esL)) := by
-  rcases arg with ⟨P, c⟩
-  unfold injectE
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  rw [hsync.abortP, hsync.abortL, AuthL11.eraseSt_win hsync.g_eq,
-    AuthL11.eraseSt_inTransit hsync.g_eq, AuthL11.eraseSt_safeInj hsync.g_eq]
-  by_cases hguard : (false || esL.g.win || (esL.g.inTransit P.other c).isSome ||
-      !esL.g.safeInj (2 + Δcka)) = true
-  · simp only [hguard, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-    exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-  · simp only [hguard, Bool.false_eq_true, ↓reduceIte,
-      StateT.run_bind, AuthL11.run_liftH, simulateQ_bind, bind_assoc]
-    have hsafe : esL.g.safeInj (2 + Δcka) = true := by
-      simp only [Bool.or_eq_true, Bool.not_eq_true', not_or] at hguard
-      exact Bool.eq_true_of_not_eq_false hguard.2
-    refine (leComp_vRecvBucketLcEqMain cka prng fs Δcka qep tL par t
-      (hsync.vp_rel P) hsync.cache_rel hsync.fTable_ne hsync.table_t hsync.sp_b
-      (fun eC σC hcr => (hsync.corrRoot_rel eC σC hcr).2.2)).bind ?_
-    rintro ⟨⟨res_vrP, hP1⟩, sp1⟩ ⟨res_vrL, hL1⟩ hvr
-    rcases hvr with hnone | ⟨hP_none, hL_none, hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1, hft1, htab1⟩ |
-      ⟨vpP', vpL', i', m', hP_some, hL_some, htle, hns, hvp', hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1,
-        hft1, htab1, hroot_le, hnew_hit⟩
-    · dsimp only at hnone; subst hnone
-      simp only [pure_bind, abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-        simulateQ_pure]
-      exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-    · dsimp only at hP_none hL_none; subst hP_none hL_none
-      simp only [pure_bind, StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure (Or.inr ⟨rfl, syncMainLcEq_h_step hsync hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htab1⟩)
-    · dsimp only at hP_some hL_some; subst hP_some hL_some
-      simp only [StateT.run_pure, simulateQ_pure, pure_bind]
-      have hs1 := syncMainLcEq_h_step hsync hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htab1
-      by_cases hqep : qep + 1 < c.1.1
-      · simp only [hqep, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-        exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hs1⟩)
-      · simp only [hqep, ↓reduceIte]
-        rw [AuthL11.eraseSt_trivial hsync.g_eq]
-        by_cases htriv : esL.g.trivial (2 + Δcka) ⟨P.other, c.1.1, i'⟩ = true
-        · have hne_e1 : c.1.1 ≠ esL.g.epoch P + 1 := by
-            intro heq; rw [heq] at htriv
-            have htf := AuthL11.trivial_false_of_safeInj esL.g (2 + Δcka) P i' hsafe hsync.comp_inv
-            rw [htf] at htriv; cases htriv
-          simp only [htriv, ↓reduceIte, StateT.run_bind, run_commitE_PRNGBucketMain_n2,
-            run_commitE_LocalBucketMain_n2, StateT.run_pure, StateT.run_modify, pure_bind, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr ⟨rfl,
-            syncMainLcEq_of_vRecv_accept hsync rfl htle hns hvp' hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htab1
-              hroot_le hnew_hit (fun heq => False.elim (hne_e1 heq))⟩)
-        · simp only [htriv, Bool.false_eq_true, ↓reduceIte]
-          by_cases hfull : (bucketAuthCfg Δcka tL par : SM.Config M).injectFull c.1.1 = true
-          · simp only [hfull, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind,
-              StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure (Or.inr ⟨rfl, syncMainLcEq_set_win hs1⟩)
-          · simp only [hfull, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hs1⟩)
-
-private theorem leComp_deliverForgeEMain_lcEq
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
-    (arg : Party × (Header T × E) × (Header T × E))
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    (hsync : SyncMainLcEq prng Δcka qep tL t esP sp esL) :
-    AuthL11.LeComp (StepRelLcEqRaw prng Δcka qep tL t)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((deliverForgeE (hooksPRNGBucketMain cka prng fs Δcka qep tL par t)
-          (2 + Δcka) qep (bucketAuthCfg Δcka tL par) arg).run esP)).run sp)
-      (simulateQ AuthL11.lImpl
-        ((deliverForgeE (hooksLocalBucketMain cka prng fs Δcka qep tL par)
-          (2 + Δcka) qep (bucketAuthCfg Δcka tL par) arg).run esL)) := by
-  rcases arg with ⟨P, c, c'⟩
-  unfold deliverForgeE
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  rw [hsync.abortP, hsync.abortL, AuthL11.eraseSt_win hsync.g_eq,
-    AuthL11.eraseSt_inTransit hsync.g_eq, AuthL11.eraseSt_comp hsync.g_eq]
-  by_cases habw : (false || esL.g.win) = true
-  · simp only [habw, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-    exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-  · simp only [habw, Bool.false_eq_true, ↓reduceIte]
-    cases htr : esL.g.inTransit P.other c with
-    | none =>
-      simp only [StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-    | some r =>
-      rw [AuthL11.eraseSt_inTransit hsync.g_eq]
-      by_cases hrej : ((esL.g.inTransit P.other c').isSome || esL.g.comp.contains r.pos ||
-          (c.1 != c'.1)) = true
-      · simp only [hrej, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-        exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-      · simp only [hrej, Bool.false_eq_true, ↓reduceIte,
-          StateT.run_bind, AuthL11.run_liftH, simulateQ_bind, bind_assoc]
-        have hhdr_eq : c.1 = c'.1 := by
-          simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, Decidable.not_not] at hrej
-          exact hrej.2
-        have hr_mem : r ∈ esL.g.trans ∧ r.pos.sender = P.other ∧ r.ct = c := by
-          unfold SM.GameState.inTransit at htr
-          have hfind := List.find?_some htr
-          simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hfind
-          exact ⟨List.mem_of_find?_eq_some htr, hfind.1, hfind.2⟩
-        refine (leComp_vRecvBucketLcEqMain cka prng fs Δcka qep tL par t
-          (hsync.vp_rel P) hsync.cache_rel hsync.fTable_ne hsync.table_t hsync.sp_b
-          (fun eC σC hcr => (hsync.corrRoot_rel eC σC hcr).2.2)).bind ?_
-        rintro ⟨⟨res_vrP, hP1⟩, sp1⟩ ⟨res_vrL, hL1⟩ hvr
-        rcases hvr with hnone | ⟨hP_none, hL_none, hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1, hft1, htab1⟩ |
-          ⟨vpP', vpL', i', m', hP_some, hL_some, htle, hns, hvp', hcP1, hcr1, hlcP1, hcL1, hlcL1, hb1, hσ1,
-            hft1, htab1, hroot_le, hnew_hit⟩
-        · dsimp only at hnone; subst hnone
-          simp only [pure_bind, abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-            simulateQ_pure]
-          exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-        · dsimp only at hP_none hL_none; subst hP_none hL_none
-          simp only [pure_bind, StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr ⟨rfl, syncMainLcEq_h_step hsync hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htab1⟩)
-        · dsimp only at hP_some hL_some; subst hP_some hL_some
-          simp only [StateT.run_pure, simulateQ_pure, pure_bind]
-          have hs1 := syncMainLcEq_h_step hsync hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htab1
-          by_cases hbad_ep : (decide (qep + 1 < c'.1.1) || (c'.1.1 != r.pos.epoch)) = true
-          · simp only [hbad_ep, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hs1⟩)
-          · simp only [hbad_ep, Bool.false_eq_true, ↓reduceIte]
-            rw [AuthL11.eraseSt_trivial hsync.g_eq]
-            by_cases htriv : esL.g.trivial (2 + Δcka) ⟨P.other, c'.1.1, i'⟩ = true
-            · simp only [htriv, ↓reduceIte, StateT.run_bind, run_commitE_PRNGBucketMain_n2,
-                run_commitE_LocalBucketMain_n2, StateT.run_pure, StateT.run_modify, pure_bind,
-                simulateQ_pure]
-              have hr_ep := hsync.trans_epoch r hr_mem.1
-              have hc'_ep : c'.1.1 = r.pos.epoch := by
-                simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, Decidable.not_not] at hbad_ep
-                exact hbad_ep.2
-              exact AuthL11.LeComp.pure (Or.inr ⟨rfl,
-                syncMainLcEq_of_vRecv_accept hsync rfl htle hns hvp' hcP1 hcr1 hlcP1 hcL1 hlcL1 hb1 hσ1 hft1 htab1
-                  hroot_le hnew_hit (fun hnew => by
-                    refine ⟨by rw [hc'_ep, ← hr_mem.2.1]; exact hr_ep.1, fun tn0 htn0 => ?_⟩
-                    have hct2 : r.ct.1.2 = some tn0 := by
-                      rw [hr_mem.2.2, hhdr_eq]; exact htn0
-                    rw [← hnew, hc'_ep]
-                    exact hsync.trans_cache r hr_mem.1 (by omega) tn0 hct2)⟩)
-            · simp only [htriv, Bool.false_eq_true, ↓reduceIte]
-              by_cases hfull : (bucketAuthCfg Δcka tL par : SM.Config M).injectFull c'.1.1 = true
-              · simp only [hfull, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind,
-                  StateT.run_pure, simulateQ_pure]
-                exact AuthL11.LeComp.pure (Or.inr ⟨rfl, syncMainLcEq_set_win hs1⟩)
-              · simp only [hfull, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-                exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hs1⟩)
+/-! ### Part 2: `SyncTopRaw` Coupling for `T1_lcSlice_le_local` and `prng_branch_true_redPRNGAuthDFPaperBucketHybridMain_top_le_lcEq` -/
 
 private theorem leComp_corrEPaperBucketMain_lcEq
     [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
@@ -7098,13 +4338,13 @@ private theorem leComp_corrEPaperBucketMain_lcEq
     {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
     {sp : PRFPRNG.GameState Sig I K}
     {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    (hsync : SyncMainLcEq prng Δcka qep tL t esP sp esL) :
-    AuthL11.LeComp (StepRelLcEqRaw prng Δcka qep tL t)
+    (hsync : SyncTopRaw prng Δcka qep tL t esP sp esL) :
+    AuthL11.LeComp (StepRelTopRaw prng Δcka qep tL t)
       ((simulateQ (AuthL11.pImpl prng)
         ((corrEPaperBucket (hooksPRNGBucketMain cka prng fs Δcka qep tL par t) P).run esP)).run sp)
       (simulateQ AuthL11.lImpl
         ((corrEPaperBucket (hooksLocalBucketMain cka prng fs Δcka qep tL par) P).run esL)) := by
-  change AuthL11.LeComp (StepRelLcEqRaw prng Δcka qep tL t)
+  change AuthL11.LeComp (StepRelTopRaw prng Δcka qep tL t)
     ((simulateQ (AuthL11.pImpl prng)
       ((corrEPaperBucket (hooksPRNGBucketHybrid cka prng fs Δcka qep tL par t) P).run esP)).run sp)
     (simulateQ AuthL11.lImpl
@@ -7126,18 +4366,52 @@ private theorem leComp_corrEPaperBucketMain_lcEq
       rw [hvp.id_P, hvp.id_L, hvp.γ_eq, hvp.Tcur_eq, hvp.tcur_P, hvp.tcur_L, hvp.vS_eq, funext hvp.vR_eq]
     have hcomp_ac := AuthL11.comp_inv_afterCorr esL.g (2 + Δcka) (by omega) P
       (fun r hr => (hsync.trans_epoch r hr).1) hsync.comp_inv
-    have hpl_ac_lt_tH : postLeak tL (esL.g.afterCorr P) = false → esL.g.epoch P < healEpoch tL := by
-      intro hpl_ac_f
-      by_contra hge
-      rw [postLeak_afterCorr_of_ge_healEpoch (Nat.le_of_not_lt hge)] at hpl_ac_f
-      cases hpl_ac_f
+    have hpl_back : postLeak tL (esL.g.afterCorr P) = false → postLeak tL esL.g = false :=
+      fun hpl => Bool.eq_false_iff.mpr fun ht => by rw [postLeak_afterCorr_mono ht] at hpl; cases hpl
+    -- Helper to update `corrRoot` and `lc` in `SyncTopRaw` when `postLeak tL (esL.g.afterCorr P) = true`
+    have mkSync_pl_true :
+        ∀ (crP : Option (ℕ × Sig)) (lcP lcL : Option ℕ) (corr' : Bool)
+          (hpl_ac : postLeak tL (esL.g.afterCorr P) = true)
+          (hcr_none_inv : crP = none →
+            ∀ Q Tc σp k, esP.h.cache (esL.g.epoch Q) = some (Tc, σp, k) → (esP.g.st Q).root = σp)
+          (hcr_rel : ∀ eC σC, crP = some (eC, σC) →
+            eC ≤ max ((esL.g.afterCorr P).epoch .A) ((esL.g.afterCorr P).epoch .B) ∧
+            (∀ Q, esL.g.epoch Q = eC → σC = (esL.g.st Q).root) ∧
+            (∀ Tc σl k, esL.h.cache eC = some (Tc, σl, k) → σC = σl))
+          (hsome_mono : crP = none →
+            ∀ Q, healEpoch tL ≤ esL.g.epoch Q → ((esP.g.st Q).root).isSome = true →
+              (∀ R, esL.g.epoch R = max (esL.g.epoch .A) (esL.g.epoch .B) →
+                (esP.g.st R).root = some (esL.g.st R).root) ∧
+              (∀ Tc σl k, esL.h.cache (max (esL.g.epoch .A) (esL.g.epoch .B)) = some (Tc, σl, k) →
+                ∃ k', esP.h.cache (max (esL.g.epoch .A) (esL.g.epoch .B)) = some (Tc, some σl, k')))
+          (hrmax : ∀ Q, esL.g.epoch Q = max (esL.g.epoch .A) (esL.g.epoch .B) →
+            (esP.g.st Q).root = some (esL.g.st Q).root ∨
+            crP = some (max (esL.g.epoch .A) (esL.g.epoch .B), (esL.g.st Q).root) ∨
+            ((esP.g.st Q).root = none ∧ crP = none ∧ (esL.g.st Q).root = σ_sp))
+          (hcmax : ∀ Tc σc k, esL.h.cache (max (esL.g.epoch .A) (esL.g.epoch .B)) = some (Tc, σc, k) →
+            (∃ k', esP.h.cache (max (esL.g.epoch .A) (esL.g.epoch .B)) = some (Tc, some σc, k')) ∨
+            crP = some (max (esL.g.epoch .A) (esL.g.epoch .B), σc) ∨
+            (crP = none ∧ σc = σ_sp))
+          (hlc_eq' : lcP = lcL) (hlc_le' : ∀ e, lcL = some e → e ≤ qep),
+        SyncTopRaw prng Δcka qep tL t
+          { esP with g := esP.g.afterCorr P, h := { esP.h with corrRoot := crP, lc := lcP } }
+          { σ := σ_sp, b := true, corr := corr', prng := prng_sp, prf := prf_sp, table := table_sp }
+          { esL with g := esL.g.afterCorr P, h := { esL.h with lc := lcL } } :=
+      fun crP lcP lcL corr' hpl_ac hcr_none_inv hcr_rel hsome_mono hrmax hcmax hlc_eq' hlc_le' =>
+        ⟨hsync.abortP, hsync.abortL, hac_er, hsync.vp_rel, hsync.cache_rel, hsync.fTable_ne,
+          hsync.table_t, rfl, hsync.epoch_le_qep, hcomp_ac,
+          hsync.trans_epoch, hsync.vp_curCka, hsync.trans_cache, hsync.epoch_le, hsync.epoch_sends,
+          hsync.same_epoch_rootL, hsync.cache_rootL, hcr_none_inv, fun _ => hpl_ac, hcr_rel,
+          hsync.root_ge_t, hsync.cache_ge_t, fun _ _ _ _ => hpl_ac, hsome_mono, hrmax, hcmax,
+          fun _ hpl => (by rw [hpl_ac] at hpl; cases hpl), hlc_eq',
+          fun hpl => (by rw [hpl_ac] at hpl; cases hpl), hlc_le'⟩
     simp only [StateT.run_bind, AuthL11.run_liftH, simulateQ_bind, bind_assoc,
       hooksPRNGBucketHybrid, hooksPRNGBucketHybridGen, hooksLocalBucket,
       StateT.run_get, pure_bind]
     rw [hvp.tcur_P, hvp.tcur_L, hep_eq, hpl_eq]
     cases hres : resolveCorrRoot esP.h (esL.g.epoch P) (esP.g.st P).root with
     | some σ =>
-      have hσ_eq := resolveCorrRoot_eq_of_syncMainLcEq hsync P σ hres; subst hσ_eq
+      have hσ_eq := resolveCorrRoot_eq_of_syncTopRaw hsync P σ hres; subst hσ_eq
       simp only [hsync.lc_eq]
       by_cases hcond : (!(decide (esL.g.epoch P < healEpoch tL)) && esP.h.corrRoot.isNone) = true
       · have hcond' := hcond
@@ -7150,43 +4424,28 @@ private theorem leComp_corrEPaperBucketMain_lcEq
         have hpl_ac : postLeak tL (esL.g.afterCorr P) = true := postLeak_afterCorr_of_ge_healEpoch hge
         have he_le_max : esL.g.epoch P ≤ max ((esL.g.afterCorr P).epoch .A) ((esL.g.afterCorr P).epoch .B) := by
           dsimp only [SM.GameState.afterCorr, SM.GameState.leak]; cases P <;> omega
+        have hcr_rel' : ∀ eC σC, some (esL.g.epoch P, (esL.g.st P).root) = some (eC, σC) →
+            eC ≤ max ((esL.g.afterCorr P).epoch .A) ((esL.g.afterCorr P).epoch .B) ∧
+            (∀ Q, esL.g.epoch Q = eC → σC = (esL.g.st Q).root) ∧
+            (∀ Tc σl k, esL.h.cache eC = some (Tc, σl, k) → σC = σl) := by
+          intro eC σC hcr; injection hcr with hpair; rcases Prod.mk.inj hpair with ⟨rfl, rfl⟩
+          exact ⟨he_le_max, fun Q hQ => hsync.same_epoch_rootL P Q hQ.symm,
+            fun Tc σl k hc => (hsync.cache_rootL P Tc σl k hc).symm⟩
         simp only [hcond, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind]
         by_cases hlc_c : ((!postLeak tL esL.g && esL.h.lc.isNone) &&
             !(decide (esL.g.epoch P < healEpoch tL))) = true
         · simp only [hlc_c, ↓reduceIte, StateT.run_bind, StateT.run_modify,
             StateT.run_pure, simulateQ_pure, pure_bind]
           exact AuthL11.LeComp.pure (Or.inr ⟨congrArg some hps_eq,
-            ⟨hsync.abortP, hsync.abortL, hac_er, hsync.vp_rel, hsync.cache_rel, hsync.fTable_ne,
-              hsync.table_t, rfl, hsync.epoch_le_qep, hcomp_ac,
-              hsync.trans_epoch, hsync.vp_curCka, hsync.trans_cache, hsync.epoch_le, hsync.epoch_sends,
-              hsync.same_epoch_rootL, hsync.cache_rootL,
-              fun hcr => (by dsimp only at hcr; cases hcr), fun _ => hpl_ac,
-              fun eC σC hcr => (by
-                dsimp only at hcr; injection hcr with hpair; rcases Prod.mk.inj hpair with ⟨rfl, rfl⟩
-                exact ⟨he_le_max, fun Q hQ => hsync.same_epoch_rootL P Q hQ.symm,
-                  fun Tc σl k hc => (hsync.cache_rootL P Tc σl k hc).symm⟩),
-              hsync.root_ge_t, hsync.cache_ge_t,
-              fun _ _ _ _ => hpl_ac, fun hcr => (by dsimp only at hcr; cases hcr),
-              fun Q hQ => Or.inl (hm1 Q hQ), fun Tc σc k hc => Or.inl (hm2 Tc σc k hc),
-              fun _ hpl => (by rw [hpl_ac] at hpl; cases hpl), rfl,
-              fun hpl => (by rw [hpl_ac] at hpl; cases hpl)⟩⟩)
+            mkSync_pl_true _ _ _ corr_sp hpl_ac (fun h => by cases h) hcr_rel' (fun h => by cases h)
+              (fun Q hQ => Or.inl (hm1 Q hQ)) (fun Tc σc k hc => Or.inl (hm2 Tc σc k hc))
+              rfl (fun e he => by injection he with he; subst he; exact hsync.epoch_le_qep P)⟩)
         · simp only [hlc_c, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_modify,
             StateT.run_pure, simulateQ_pure, pure_bind]
           exact AuthL11.LeComp.pure (Or.inr ⟨congrArg some hps_eq,
-            ⟨hsync.abortP, hsync.abortL, hac_er, hsync.vp_rel, hsync.cache_rel, hsync.fTable_ne,
-              hsync.table_t, rfl, hsync.epoch_le_qep, hcomp_ac,
-              hsync.trans_epoch, hsync.vp_curCka, hsync.trans_cache, hsync.epoch_le, hsync.epoch_sends,
-              hsync.same_epoch_rootL, hsync.cache_rootL,
-              fun hcr => (by dsimp only at hcr; cases hcr), fun _ => hpl_ac,
-              fun eC σC hcr => (by
-                dsimp only at hcr; injection hcr with hpair; rcases Prod.mk.inj hpair with ⟨rfl, rfl⟩
-                exact ⟨he_le_max, fun Q hQ => hsync.same_epoch_rootL P Q hQ.symm,
-                  fun Tc σl k hc => (hsync.cache_rootL P Tc σl k hc).symm⟩),
-              hsync.root_ge_t, hsync.cache_ge_t,
-              fun _ _ _ _ => hpl_ac, fun hcr => (by dsimp only at hcr; cases hcr),
-              fun Q hQ => Or.inl (hm1 Q hQ), fun Tc σc k hc => Or.inl (hm2 Tc σc k hc),
-              fun _ hpl => (by rw [hpl_ac] at hpl; cases hpl), hsync.lc_eq,
-              fun hpl => (by rw [hpl_ac] at hpl; cases hpl)⟩⟩)
+            mkSync_pl_true _ _ _ corr_sp hpl_ac (fun h => by cases h) hcr_rel' (fun h => by cases h)
+              (fun Q hQ => Or.inl (hm1 Q hQ)) (fun Tc σc k hc => Or.inl (hm2 Tc σc k hc))
+              hsync.lc_eq hsync.lc_le_qep⟩)
       · simp only [hcond, Bool.false_eq_true, ↓reduceIte]
         by_cases hlc_c : ((!postLeak tL esL.g && esL.h.lc.isNone) &&
             !(decide (esL.g.epoch P < healEpoch tL))) = true
@@ -7197,16 +4456,9 @@ private theorem leComp_corrEPaperBucketMain_lcEq
           simp only [hlc_c, ↓reduceIte, StateT.run_bind, StateT.run_modify,
             StateT.run_pure, simulateQ_pure, pure_bind]
           exact AuthL11.LeComp.pure (Or.inr ⟨congrArg some hps_eq,
-            ⟨hsync.abortP, hsync.abortL, hac_er, hsync.vp_rel, hsync.cache_rel, hsync.fTable_ne,
-              hsync.table_t, rfl, hsync.epoch_le_qep, hcomp_ac,
-              hsync.trans_epoch, hsync.vp_curCka, hsync.trans_cache, hsync.epoch_le, hsync.epoch_sends,
-              hsync.same_epoch_rootL, hsync.cache_rootL, hsync.cache_rootP_none,
-              fun hcr => postLeak_afterCorr_mono (hsync.corrRoot_pl hcr), hsync.corrRoot_rel,
-              hsync.root_ge_t, hsync.cache_ge_t,
-              fun Q hge' hlt' his => postLeak_afterCorr_mono (hsync.root_ge_tH_lt_t_pl Q hge' hlt' his),
-              hsync.some_mono_max, hsync.root_max, hsync.cache_max,
-              fun hlt hpl => (by rw [hpl_ac] at hpl; cases hpl),
-              rfl, fun hpl => (by rw [hpl_ac] at hpl; cases hpl)⟩⟩)
+            mkSync_pl_true _ _ _ corr_sp hpl_ac hsync.cache_rootP_none hsync.corrRoot_rel
+              hsync.some_mono_max hsync.root_max hsync.cache_max
+              rfl (fun e he => by injection he with he; subst he; exact hsync.epoch_le_qep P)⟩)
         · simp only [hlc_c, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_modify,
             StateT.run_pure, simulateQ_pure, pure_bind]
           exact AuthL11.LeComp.pure (Or.inr ⟨congrArg some hps_eq,
@@ -7218,11 +4470,8 @@ private theorem leComp_corrEPaperBucketMain_lcEq
               hsync.root_ge_t, hsync.cache_ge_t,
               fun Q hge' hlt' his => postLeak_afterCorr_mono (hsync.root_ge_tH_lt_t_pl Q hge' hlt' his),
               hsync.some_mono_max, hsync.root_max, hsync.cache_max,
-              fun hlt hpl => hsync.pl_false_max_lt_t hlt (Bool.eq_false_iff.mpr fun ht => (by
-                rw [postLeak_afterCorr_mono ht] at hpl; cases hpl)),
-              hsync.lc_eq,
-              fun hpl => hsync.pl_false_lc_none (Bool.eq_false_iff.mpr fun ht => (by
-                rw [postLeak_afterCorr_mono ht] at hpl; cases hpl))⟩⟩)
+              fun hlt hpl => hsync.pl_false_max_lt_t hlt (hpl_back hpl),
+              hsync.lc_eq, fun hpl => hsync.pl_false_lc_none (hpl_back hpl), hsync.lc_le_qep⟩⟩)
     | none =>
       simp only [hsync.lc_eq]
       by_cases hcond : ((!postLeak tL esL.g && esP.h.corrRoot.isNone &&
@@ -7244,454 +4493,45 @@ private theorem leComp_corrEPaperBucketMain_lcEq
         cases prf_sp
         · have hσ_eq : σ_sp = (esL.g.st P).root := ((hsync.pl_false_max_lt_t hlt_t_max hpl0).1 P he_max).symm
           subst hσ_eq
+          have hcr_rel' : ∀ eC σC, some (esL.g.epoch P, (esL.g.st P).root) = some (eC, σC) →
+              eC ≤ max ((esL.g.afterCorr P).epoch .A) ((esL.g.afterCorr P).epoch .B) ∧
+              (∀ Q, esL.g.epoch Q = eC → σC = (esL.g.st Q).root) ∧
+              (∀ Tc σl k, esL.h.cache eC = some (Tc, σl, k) → σC = σl) := by
+            intro eC σC hcr; injection hcr with hpair; rcases Prod.mk.inj hpair with ⟨rfl, rfl⟩
+            exact ⟨by dsimp only [SM.GameState.afterCorr, SM.GameState.leak]; omega,
+              fun Q hQ => hsync.same_epoch_rootL P Q hQ.symm,
+              fun Tc σl k hc => (hsync.cache_rootL P Tc σl k hc).symm⟩
+          have hrmax' : ∀ Q, esL.g.epoch Q = max (esL.g.epoch .A) (esL.g.epoch .B) →
+              (esP.g.st Q).root = some (esL.g.st Q).root ∨
+              some (esL.g.epoch P, (esL.g.st P).root) =
+                some (max (esL.g.epoch .A) (esL.g.epoch .B), (esL.g.st Q).root) ∨
+              ((esP.g.st Q).root = none ∧ some (esL.g.epoch P, (esL.g.st P).root) = none ∧
+                (esL.g.st Q).root = (esL.g.st P).root) := fun Q hQ =>
+            Or.inr (Or.inl (by rw [he_max, hsync.same_epoch_rootL P Q (he_max.trans hQ.symm)]))
+          have hcmax' : ∀ Tc σc k, esL.h.cache (max (esL.g.epoch .A) (esL.g.epoch .B)) = some (Tc, σc, k) →
+              (∃ k', esP.h.cache (max (esL.g.epoch .A) (esL.g.epoch .B)) = some (Tc, some σc, k')) ∨
+              some (esL.g.epoch P, (esL.g.st P).root) = some (max (esL.g.epoch .A) (esL.g.epoch .B), σc) ∨
+              (some (esL.g.epoch P, (esL.g.st P).root) = none ∧ σc = (esL.g.st P).root) := fun Tc σc k hc =>
+            Or.inr (Or.inl (by rw [he_max, (hsync.cache_rootL P Tc σc k (he_max.symm ▸ hc)).symm]))
           cases hlc_n : esL.h.lc.isNone
           · simp only [hpl0, hge_dec, Bool.not_false, Bool.true_and, Bool.and_true,
               Bool.false_eq_true, ↓reduceIte, pure_bind, StateT.run_bind, StateT.run_modify,
               StateT.run_pure, simulateQ_pure]
-            refine AuthL11.LeComp.pure (Or.inr ⟨congrArg some hps_eq,
-              ⟨hsync.abortP, hsync.abortL, hac_er, hsync.vp_rel, hsync.cache_rel, hsync.fTable_ne,
-                hsync.table_t, rfl, hsync.epoch_le_qep, hcomp_ac,
-                hsync.trans_epoch, hsync.vp_curCka, hsync.trans_cache, hsync.epoch_le, hsync.epoch_sends,
-                hsync.same_epoch_rootL, hsync.cache_rootL,
-                fun hcr => (by dsimp only at hcr; cases hcr), fun _ => hpl_ac,
-                fun eC σC hcr => (by
-                  dsimp only at hcr; injection hcr with hpair; rcases Prod.mk.inj hpair with ⟨rfl, rfl⟩
-                  exact ⟨(by dsimp only [SM.GameState.afterCorr, SM.GameState.leak]; omega),
-                    fun Q hQ => hsync.same_epoch_rootL P Q hQ.symm,
-                    fun Tc σl k hc => (hsync.cache_rootL P Tc σl k hc).symm⟩),
-                hsync.root_ge_t, hsync.cache_ge_t,
-                fun _ _ _ _ => hpl_ac, fun hcr => (by dsimp only at hcr; cases hcr),
-                fun Q hQ => Or.inr (Or.inl (by
-                  dsimp only [SM.GameState.afterCorr, SM.GameState.leak] at hQ ⊢
-                  rw [he_max, hsync.same_epoch_rootL P Q (he_max.trans hQ.symm)])),
-                fun Tc σc k hc => Or.inr (Or.inl (by
-                  dsimp only [SM.GameState.afterCorr, SM.GameState.leak] at hc ⊢
-                  rw [he_max, (hsync.cache_rootL P Tc σc k (he_max.symm ▸ hc)).symm])),
-                fun _ hpl => (by rw [hpl_ac] at hpl; cases hpl), hsync.lc_eq,
-                fun hpl => (by rw [hpl_ac] at hpl; cases hpl)⟩⟩)
+            exact AuthL11.LeComp.pure (Or.inr ⟨congrArg some hps_eq,
+              mkSync_pl_true _ _ _ true hpl_ac (fun h => by cases h) hcr_rel' (fun h => by cases h)
+                hrmax' hcmax' hsync.lc_eq hsync.lc_le_qep⟩)
           · simp only [hpl0, hge_dec, Bool.not_false, Bool.and_true,
               Bool.false_eq_true, ↓reduceIte, pure_bind, StateT.run_bind, StateT.run_modify,
               StateT.run_pure, simulateQ_pure]
-            refine AuthL11.LeComp.pure (Or.inr ⟨congrArg some hps_eq,
-              ⟨hsync.abortP, hsync.abortL, hac_er, hsync.vp_rel, hsync.cache_rel, hsync.fTable_ne,
-                hsync.table_t, rfl, hsync.epoch_le_qep, hcomp_ac,
-                hsync.trans_epoch, hsync.vp_curCka, hsync.trans_cache, hsync.epoch_le, hsync.epoch_sends,
-                hsync.same_epoch_rootL, hsync.cache_rootL,
-                fun hcr => (by dsimp only at hcr; cases hcr), fun _ => hpl_ac,
-                fun eC σC hcr => (by
-                  dsimp only at hcr; injection hcr with hpair; rcases Prod.mk.inj hpair with ⟨rfl, rfl⟩
-                  exact ⟨(by dsimp only [SM.GameState.afterCorr, SM.GameState.leak]; omega),
-                    fun Q hQ => hsync.same_epoch_rootL P Q hQ.symm,
-                    fun Tc σl k hc => (hsync.cache_rootL P Tc σl k hc).symm⟩),
-                hsync.root_ge_t, hsync.cache_ge_t,
-                fun _ _ _ _ => hpl_ac, fun hcr => (by dsimp only at hcr; cases hcr),
-                fun Q hQ => Or.inr (Or.inl (by
-                  dsimp only [SM.GameState.afterCorr, SM.GameState.leak] at hQ ⊢
-                  rw [he_max, hsync.same_epoch_rootL P Q (he_max.trans hQ.symm)])),
-                fun Tc σc k hc => Or.inr (Or.inl (by
-                  dsimp only [SM.GameState.afterCorr, SM.GameState.leak] at hc ⊢
-                  rw [he_max, (hsync.cache_rootL P Tc σc k (he_max.symm ▸ hc)).symm])),
-                fun _ hpl => (by rw [hpl_ac] at hpl; cases hpl), rfl,
-                fun hpl => (by rw [hpl_ac] at hpl; cases hpl)⟩⟩)
+            exact AuthL11.LeComp.pure (Or.inr ⟨congrArg some hps_eq,
+              mkSync_pl_true _ _ _ true hpl_ac (fun h => by cases h) hcr_rel' (fun h => by cases h)
+                hrmax' hcmax' rfl (fun e he => by injection he with he; subst he; exact hsync.epoch_le_qep P)⟩)
         · simp only [↓reduceIte, pure_bind, abortE, StateT.run_bind, StateT.run_modify,
             StateT.run_pure, simulateQ_pure]
           exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
       · simp only [hcond, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure,
           pure_bind, abortE, StateT.run_bind, StateT.run_modify]
         exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-
-private theorem postLeak_epMgmt_of_sendsIn_false_n2 {St Msg C : Type}
-    {g s₁ : SM.GameState St Msg C} {Δ qep : ℕ} {P : Party} {bad : Bool}
-    (hns : P.sendsIn (g.epoch P + 1) = false) (hep : g.epMgmt Δ qep P bad = some s₁) :
-    s₁ = g := by
-  unfold SM.GameState.epMgmt at hep; simp only [hns, Bool.false_eq_true, ↓reduceIte] at hep
-  split at hep <;> [cases hep; exact (Option.some.inj hep).symm]
-
-private theorem leComp_transmitEBucketMain_lcEq_sync
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
-    (htH : healEpoch tL ≤ t)
-    (P : Party) (m : M) (r_coins : Option CCoins)
-    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
-    {sp : PRFPRNG.GameState Sig I K}
-    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
-    (hsync : SyncMainLcEq prng Δcka qep tL t esP sp esL)
-    (hsync_mode : P.sendsIn (esL.g.epoch P + 1) = true → t ≤ esL.g.epoch P →
-      ∀ s₁L, esL.g.epMgmt (2 + Δcka) qep P r_coins.isSome = some s₁L →
-        postLeak tL s₁L = true ∨
-          (esL.g.epoch P = t ∧ (partyPar (Party.senderOf (t + 1)) == par) = false)) :
-    AuthL11.LeComp (StepRelLcEqRaw prng Δcka qep tL t)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((transmitEBucket (hooksPRNGBucketMain cka prng fs Δcka qep tL par t)
-          (2 + Δcka) qep (P, m, r_coins)).run esP)).run sp)
-      (simulateQ AuthL11.lImpl
-        ((transmitEBucket (hooksLocalBucketMain cka prng fs Δcka qep tL par)
-          (2 + Δcka) qep (P, m, r_coins)).run esL)) := by
-  change AuthL11.LeComp (StepRelLcEqRaw prng Δcka qep tL t)
-    ((simulateQ (AuthL11.pImpl prng)
-      ((transmitEBucket (hooksPRNGBucketHybrid cka prng fs Δcka qep tL par t)
-        (2 + Δcka) qep (P, m, r_coins)).run esP)).run sp)
-    (simulateQ AuthL11.lImpl
-      ((transmitEBucket (hooksLocalBucket cka prng fs Δcka qep tL par)
-        (2 + Δcka) qep (P, m, r_coins)).run esL))
-  unfold transmitEBucket
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  rw [hsync.abortP, hsync.abortL, AuthL11.eraseSt_win hsync.g_eq]
-  by_cases habw : (false || esL.g.win) = true
-  · simp only [habw, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-    exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-  · simp only [habw, Bool.false_eq_true, ↓reduceIte]
-    rcases AuthL11.epMgmt_sync hsync.g_eq (2 + Δcka) qep P r_coins.isSome with ⟨h1, h2⟩ |
-      ⟨s₁P, s₁L, h1, h2, hs₁_er, hs₁P_st, hs₁L_st, hs₁_trans, hs₁_ep_fn, hs₁_comp_imp⟩
-    · simp only [h1, h2, StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
-    · obtain ⟨hs₁_qep, he1_qep⟩ := epMgmt_le_qep hsync.epoch_le_qep h2
-      simp only [h1, h2, hs₁P_st, hs₁L_st, StateT.run_bind, AuthL11.run_liftH, simulateQ_bind,
-        bind_assoc]
-      have hheq : P.sendsIn (esL.g.epoch P + 1) = true →
-          esL.g.epoch P = esL.g.epoch P.other :=
-        AuthL11.epoch_eq_other_of_sendsIn_succ hsync.epoch_le hsync.epoch_sends
-      have he_lt : P.sendsIn (esL.g.epoch P + 1) = true → esL.g.epoch P + 1 < qep + 1 := by
-        intro hsends; have := he1_qep hsends; omega
-      have hpl_cr : P.sendsIn (esL.g.epoch P + 1) = true →
-          esP.h.corrRoot.isSome = true → postLeak tL s₁L = true :=
-        fun _ hcr => postLeak_epMgmt (hsync.corrRoot_pl hcr) h2
-      have hσ_res : P.sendsIn (esL.g.epoch P + 1) = true →
-          ∀ s, resolveCorrRoot esP.h (esL.g.epoch P) (esP.g.st P).root = some s →
-            s = (esL.g.st P).root :=
-        fun _ s hres => resolveCorrRoot_eq_of_syncMainLcEq hsync P s hres
-      have hge_t_some : P.sendsIn (esL.g.epoch P + 1) = true →
-          t < esL.g.epoch P + 1 → (esP.g.st P).root = some (esL.g.st P).root :=
-        fun _ hlt_t => hsync.root_ge_t P (by omega)
-      have hgt_t_mode : P.sendsIn (esL.g.epoch P + 1) = true →
-          t < esL.g.epoch P + 1 →
-          postLeak tL s₁L = true ∨
-            (esL.g.epoch P + 1 = t + 1 ∧ (partyPar (Party.senderOf (t + 1)) == par) = false) := by
-        intro hsends hlt_t
-        rcases hsync_mode hsends (by omega) s₁L h2 with hpl | ⟨he_eq, hpar_f⟩
-        · exact Or.inl hpl
-        · exact Or.inr ⟨by omega, hpar_f⟩
-      have hσ_sp : P.sendsIn (esL.g.epoch P + 1) = true → esL.g.epoch P + 1 ≤ t →
-          (postLeak tL s₁L = false ∨ resolveCorrRoot esP.h (esL.g.epoch P) (esP.g.st P).root = none) →
-          esP.h.corrRoot = none ∧ sp.σ = (esL.g.st P).root := by
-        intro hsends he1_le_t hdisj
-        have hmax : esL.g.epoch P = max (esL.g.epoch .A) (esL.g.epoch .B) :=
-          (AuthL11.max_epoch_eq_of_eq (hheq hsends)).symm
-        have hlt_max : max (esL.g.epoch .A) (esL.g.epoch .B) < t := by omega
-        rcases hdisj with hpl_s1 | hres_none
-        · have hpl0 : postLeak tL esL.g = false := Bool.eq_false_iff.mpr fun ht => by
-            rw [postLeak_epMgmt ht h2] at hpl_s1; cases hpl_s1
-          have hcr0 : esP.h.corrRoot = none := Option.not_isSome_iff_eq_none.mp fun hcr => by
-            rw [hsync.corrRoot_pl hcr] at hpl0; cases hpl0
-          exact ⟨hcr0, ((hsync.pl_false_max_lt_t hlt_max hpl0).1 P hmax).symm⟩
-        · rcases hsync.root_max P hmax with hrP_some | hcr_max | ⟨_, hcr0, hroot_sp⟩
-          · rw [hrP_some, resolveCorrRoot] at hres_none; cases hres_none
-          · cases hrP : (esP.g.st P).root with
-            | some _ => rw [hrP, resolveCorrRoot] at hres_none; cases hres_none
-            | none => simp [hrP, resolveCorrRoot, hcr_max, ← hmax] at hres_none
-          · exact ⟨hcr0, hroot_sp.symm⟩
-      refine (leComp_vSendBucketLcEq cka prng fs Δcka qep tL par t htH (eraseSt_postLeak hs₁_er)
-        (hsync.vp_rel P) hsync.cache_rel hsync.fTable_ne hsync.table_t hsync.sp_b
-        he_lt hpl_cr hσ_res hge_t_some hgt_t_mode hσ_sp).bind ?_
-      rintro ⟨⟨res_vsP, hP1⟩, sp1⟩ ⟨res_vsL, hL1⟩ hvs
-      rcases hvs with hnone | ⟨vpP', vpL', c, hP_eq, hL_eq, hc_hdr, hvp', hc_rel, hb1,
-        hft1, htab1, hsends_props, hns_props⟩
-      · dsimp only at hnone; subst hnone
-        simp only [pure_bind, abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-          simulateQ_pure]
-        exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-      · dsimp only at hP_eq hL_eq; subst hP_eq hL_eq
-        simp only [pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure]
-        refine AuthL11.LeComp.pure ?_
-        have hrec_eq : (⟨⟨P, s₁P.epoch P, s₁P.idx P + 1⟩, m, c⟩ : Record M (Header T × E)) =
-            ⟨⟨P, s₁L.epoch P, s₁L.idx P + 1⟩, m, c⟩ := by
-          rw [AuthL11.eraseSt_epoch hs₁_er, AuthL11.eraseSt_idx hs₁_er]
-        let recL : Record M (Header T × E) := ⟨⟨P, s₁L.epoch P, s₁L.idx P + 1⟩, m, c⟩
-        rw [hrec_eq]
-        have hs₁_ep : s₁L.epoch P = if P.sendsIn (esL.g.epoch P + 1) then esL.g.epoch P + 1
-            else esL.g.epoch P := by rw [hs₁_ep_fn]; split <;> simp
-        have hs₁_ep_other : ∀ Q, Q ≠ P → s₁L.epoch Q = esL.g.epoch Q := by
-          intro Q hQ; rw [hs₁_ep_fn]; split <;> simp [Function.update_of_ne hQ]
-        have hs₁_comp := hs₁_comp_imp hsync.comp_inv
-        have her_rec : AuthL11.eraseSt (s₁P.record (2 + Δcka) P vpP' recL false) =
-            AuthL11.eraseSt (s₁L.record (2 + Δcka) P vpL' recL false) :=
-          AuthL11.eraseSt_record hs₁_er (2 + Δcka) P vpP' vpL' recL false
-        have hvp_rec : ∀ Q, RelVPBucket ((s₁L.record (2 + Δcka) P vpL' recL false).epoch Q) Q
-            ((s₁P.record (2 + Δcka) P vpP' recL false).st Q)
-            ((s₁L.record (2 + Δcka) P vpL' recL false).st Q) := by
-          intro Q; dsimp only [SM.GameState.record]
-          by_cases hQ : Q = P
-          · subst Q; simp only [Function.update_self, hs₁_ep]; exact hvp'
-          · simp only [Function.update_of_ne hQ, hs₁_ep_other Q hQ, hs₁P_st, hs₁L_st]; exact hsync.vp_rel Q
-        have htr_ep : ∀ r ∈ (s₁L.record (2 + Δcka) P vpL' recL false).trans,
-            r.pos.epoch ≤ (s₁L.record (2 + Δcka) P vpL' recL false).epoch r.pos.sender ∧
-              r.ct.1.1 = r.pos.epoch := by
-          intro r hr; dsimp only [SM.GameState.record] at hr ⊢
-          rcases List.mem_cons.mp hr with rfl | hr'
-          · exact ⟨le_rfl, by dsimp only [recL]; rw [hc_hdr, hs₁_ep]⟩
-          · obtain ⟨h_le, h_eq⟩ := hsync.trans_epoch r (hs₁_trans ▸ hr')
-            refine ⟨?_, h_eq⟩
-            by_cases hQ : r.pos.sender = P
-            · rw [hQ, hs₁_ep]; rw [hQ] at h_le; split <;> omega
-            · rw [hs₁_ep_other _ hQ]; exact h_le
-        by_cases hsends : P.sendsIn (esL.g.epoch P + 1) = true
-        · obtain ⟨hge_some, hpl_f, hpl_t, ⟨T', k, hT', hcP_self, hcL_self⟩, hcP_other, hcL_other,
-            hlcP1, hlcL1⟩ := hsends_props hsends
-          have heq_other := hheq hsends
-          have hmax_old : max (esL.g.epoch .A) (esL.g.epoch .B) = esL.g.epoch P :=
-            AuthL11.max_epoch_eq_of_eq heq_other
-          have hs₁_ep_eq : s₁L.epoch = Function.update esL.g.epoch P (esL.g.epoch P + 1) := by
-            rw [hs₁_ep_fn]; simp [hsends]
-          have hmax_new : max (s₁L.epoch .A) (s₁L.epoch .B) = esL.g.epoch P + 1 := by
-            rw [hs₁_ep_eq, AuthL11.max_epoch_update_succ heq_other]
-          have hQ_e1 : ∀ Q, s₁L.epoch Q = esL.g.epoch P + 1 → Q = P := by
-            intro Q hQ; rw [hs₁_ep_eq] at hQ
-            by_cases hQP : Q = P
-            · exact hQP
-            · rw [Function.update_of_ne hQP] at hQ
-              cases Q <;> cases P <;> simp [Party.other] at hQP heq_other hQ <;> omega
-          refine Or.inr ⟨rfl, ⟨hsync.abortP, hsync.abortL, her_rec, hvp_rec, hc_rel, hft1, htab1, hb1,
-            hs₁_qep, AuthL11.comp_inv_record s₁L (2 + Δcka) P vpL' _ false rfl hs₁_comp, htr_ep,
-            ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-            by dsimp only; rw [hlcP1, hlcL1, hsync.lc_eq],
-            ?_⟩⟩
-          · intro Q hns_Q hpos_Q Tc hTc
-            dsimp only [SM.GameState.record] at hns_Q hpos_Q hTc ⊢
-            by_cases hQ : Q = P
-            · subst Q; simp only [Function.update_self, hs₁_ep, hsends, ↓reduceIte] at hTc ⊢
-              rw [hT'] at hTc; cases hTc; exact ⟨vpL'.root, k, hcL_self⟩
-            · simp only [Function.update_of_ne hQ, hs₁_ep_other Q hQ, hs₁L_st] at hns_Q hpos_Q hTc ⊢
-              have hne : esL.g.epoch Q ≠ esL.g.epoch P + 1 := by
-                cases Q <;> cases P <;> simp [Party.other] at hQ heq_other ⊢ <;> omega
-              rw [hcL_other _ hne]; exact hsync.vp_curCka Q hns_Q hpos_Q Tc hTc
-          · intro r hr hpos_r Tc hTc
-            dsimp only [SM.GameState.record] at hr ⊢
-            rcases List.mem_cons.mp hr with rfl | hr'
-            · dsimp only at hTc ⊢; rw [hc_hdr] at hTc; dsimp only at hTc
-              rw [hs₁_ep, hsends]; simp only [↓reduceIte]; rw [hT'] at hTc; cases hTc
-              exact ⟨vpL'.root, k, hcL_self⟩
-            · have hr_mem : r ∈ esL.g.trans := hs₁_trans ▸ hr'
-              have hr_le := (hsync.trans_epoch r hr_mem).1
-              have hne : r.pos.epoch ≠ esL.g.epoch P + 1 := by
-                cases hS : r.pos.sender <;> cases P <;>
-                  simp [Party.other, hS] at heq_other hr_le ⊢ <;> omega
-              rw [hcL_other _ hne]; exact hsync.trans_cache r hr_mem hpos_r Tc hTc
-          · intro Q; dsimp only [SM.GameState.record]; rw [hs₁_ep_eq]
-            cases Q <;> cases P <;> simp [Party.other] at heq_other ⊢ <;> omega
-          · intro Q hlt_Q; dsimp only [SM.GameState.record] at hlt_Q ⊢; rw [hs₁_ep_eq] at hlt_Q ⊢
-            by_cases hQ : Q = P
-            · subst Q; simp only [Function.update_self]; exact hsends
-            · cases Q <;> cases P <;> simp [Party.other] at hQ heq_other hlt_Q <;> omega
-          · intro Q1 Q2 heq_ep; dsimp only [SM.GameState.record] at heq_ep ⊢
-            have hQ12 : Q1 = Q2 := by
-              rw [hs₁_ep_eq] at heq_ep
-              cases Q1 <;> cases Q2 <;> cases P <;> simp [Party.other] at heq_other heq_ep ⊢ <;> omega
-            subst hQ12; rfl
-          · intro Q Tc σc k0 hc_eq; dsimp only [SM.GameState.record] at hc_eq ⊢
-            by_cases hQ : Q = P
-            · subst Q; simp only [Function.update_self]; rw [hs₁_ep, hsends] at hc_eq
-              simp only [↓reduceIte] at hc_eq; rw [hcL_self] at hc_eq; injection hc_eq with hc_eq
-              exact (Prod.mk.inj (Prod.mk.inj hc_eq).2).1.symm
-            · simp only [Function.update_of_ne hQ, hs₁L_st]; rw [hs₁_ep_other Q hQ] at hc_eq
-              have hne : esL.g.epoch Q ≠ esL.g.epoch P + 1 := by
-                cases Q <;> cases P <;> simp [Party.other] at hQ heq_other ⊢ <;> omega
-              rw [hcL_other _ hne] at hc_eq; exact hsync.cache_rootL Q Tc σc k0 hc_eq
-          · intro hcr1_none Q Tc σp k0 hc_eq
-            dsimp only [SM.GameState.record] at hcr1_none hc_eq ⊢
-            have hcr0_none : esP.h.corrRoot = none := by
-              cases hpl_s1 : postLeak tL s₁L
-              · have hpl0 : postLeak tL esL.g = false := Bool.eq_false_iff.mpr fun ht => by
-                  rw [postLeak_epMgmt ht h2] at hpl_s1; cases hpl_s1
-                exact Option.not_isSome_iff_eq_none.mp fun hcr => by
-                  rw [hsync.corrRoot_pl hcr] at hpl0; cases hpl0
-              · rcases (hpl_t hpl_s1).2 with hcr_eq | ⟨hcr0, _⟩
-                · exact hcr_eq.symm.trans hcr1_none
-                · exact hcr0
-            by_cases hQ : Q = P
-            · subst Q; simp only [Function.update_self]; rw [hs₁_ep, hsends] at hc_eq
-              simp only [↓reduceIte] at hc_eq; rw [hcP_self] at hc_eq; injection hc_eq with hc_eq
-              exact (Prod.mk.inj (Prod.mk.inj hc_eq).2).1
-            · simp only [Function.update_of_ne hQ, hs₁P_st]; rw [hs₁_ep_other Q hQ] at hc_eq
-              have hne : esL.g.epoch Q ≠ esL.g.epoch P + 1 := by
-                cases Q <;> cases P <;> simp [Party.other] at hQ heq_other ⊢ <;> omega
-              rw [hcP_other _ hne] at hc_eq; exact hsync.cache_rootP_none hcr0_none Q Tc σp k0 hc_eq
-          · intro hcr1_some; dsimp only [SM.GameState.record] at hcr1_some ⊢
-            cases hpl_s1 : postLeak tL s₁L
-            · rw [(hpl_f hpl_s1).1] at hcr1_some; cases hcr1_some
-            · exact hpl_s1
-          · intro eC σC hcr1_eq; dsimp only [SM.GameState.record] at hcr1_eq ⊢
-            have hpl_s1 : postLeak tL s₁L = true := by
-              cases hp : postLeak tL s₁L
-              · rw [(hpl_f hp).1] at hcr1_eq; cases hcr1_eq
-              · rfl
-            rw [hmax_new]
-            rcases (hpl_t hpl_s1).2 with hcr_eq | ⟨_, hcr_new⟩
-            · rw [hcr_eq] at hcr1_eq
-              obtain ⟨heC_le, heC_root, heC_cache⟩ := hsync.corrRoot_rel eC σC hcr1_eq
-              rw [hmax_old] at heC_le
-              refine ⟨by omega, fun Q hQ_ep => ?_, fun Tc σl k0 hc_eq => ?_⟩
-              · have hQP : Q ≠ P := by intro rfl; rw [hs₁_ep, hsends] at hQ_ep; simp at hQ_ep; omega
-                simp only [Function.update_of_ne hQP, hs₁L_st]
-                rw [hs₁_ep_other Q hQP] at hQ_ep; exact heC_root Q hQ_ep
-              · rw [hcL_other eC (by omega)] at hc_eq; exact heC_cache Tc σl k0 hc_eq
-            · rw [hcr_new] at hcr1_eq; injection hcr1_eq with hpair
-              rcases Prod.mk.inj hpair with ⟨rfl, rfl⟩
-              refine ⟨by omega, fun Q hQ_ep => ?_, fun Tc σl k0 hc_eq => ?_⟩
-              · have hQP : Q ≠ P := by intro rfl; rw [hs₁_ep, hsends] at hQ_ep; simp at hQ_ep
-                simp only [Function.update_of_ne hQP, hs₁L_st]
-                rw [hs₁_ep_other Q hQP] at hQ_ep; exact hsync.same_epoch_rootL P Q hQ_ep.symm
-              · rw [hcL_other _ (by omega)] at hc_eq
-                exact (hsync.cache_rootL P Tc σl k0 hc_eq).symm
-          · intro Q hge_t; dsimp only [SM.GameState.record] at hge_t ⊢
-            by_cases hQ : Q = P
-            · subst Q; rw [hs₁_ep, hsends] at hge_t; simp only [↓reduceIte] at hge_t
-              simp only [Function.update_self]; exact hge_some hge_t
-            · simp only [Function.update_of_ne hQ, hs₁P_st, hs₁L_st]
-              rw [hs₁_ep_other Q hQ] at hge_t; exact hsync.root_ge_t Q hge_t
-          · intro e' hge_t Tc σc k0 hc_eq
-            dsimp only at hc_eq ⊢
-            by_cases he' : e' = esL.g.epoch P + 1
-            · subst he'; rw [hcL_self] at hc_eq; injection hc_eq with hc_eq
-              rcases Prod.mk.inj hc_eq with ⟨rfl, hrest⟩
-              rcases Prod.mk.inj hrest with ⟨rfl, _⟩
-              exact ⟨k, by rw [hcP_self, hge_some hge_t]⟩
-            · rw [hcL_other e' he'] at hc_eq; rw [hcP_other e' he']
-              exact hsync.cache_ge_t e' hge_t Tc σc k0 hc_eq
-          · intro Q hge hlt his; dsimp only [SM.GameState.record] at hge hlt his ⊢
-            cases hpl_s1 : postLeak tL s₁L
-            · by_cases hQ : Q = P
-              · subst Q; simp only [Function.update_self] at his
-                rw [hs₁_ep, hsends] at hge hlt; simp only [↓reduceIte] at hge hlt
-                have hnlt : ¬ (esL.g.epoch P + 1 < healEpoch tL) := by omega
-                simp [((hpl_f hpl_s1).2 hlt).1, hnlt] at his
-              · simp only [Function.update_of_ne hQ, hs₁P_st] at his; rw [hs₁_ep_other Q hQ] at hge hlt
-                have := postLeak_epMgmt (hsync.root_ge_tH_lt_t_pl Q hge hlt his) h2
-                rw [hpl_s1] at this; cases this
-            · exact hpl_s1
-          · intro hcr1_none Q0 hge his
-            dsimp only [SM.GameState.record] at hcr1_none hge his ⊢
-            have hvpP_some : vpP'.root = some vpL'.root := by
-              by_cases ht_le_e1 : t ≤ esL.g.epoch P + 1
-              · exact hge_some ht_le_e1
-              · have he1_lt : esL.g.epoch P + 1 < t := by omega
-                have hpl_s1 : postLeak tL s₁L = true := by
-                  cases hp : postLeak tL s₁L
-                  · by_cases hQ0 : Q0 = P
-                    · subst Q0; simp only [Function.update_self] at his
-                      rw [hs₁_ep, hsends] at hge; simp only [↓reduceIte] at hge
-                      have hnlt : ¬ (esL.g.epoch P + 1 < healEpoch tL) := by omega
-                      simp [((hpl_f hp).2 he1_lt).1, hnlt] at his
-                    · simp only [Function.update_of_ne hQ0, hs₁P_st] at his
-                      rw [hs₁_ep_other Q0 hQ0] at hge
-                      have hQ0_lt : esL.g.epoch Q0 < t := by
-                        have : esL.g.epoch Q0 ≤ max (esL.g.epoch .A) (esL.g.epoch .B) := by
-                          cases Q0 <;> [exact Nat.le_max_left _ _; exact Nat.le_max_right _ _]
-                        omega
-                      have := postLeak_epMgmt (hsync.root_ge_tH_lt_t_pl Q0 hge hQ0_lt his) h2
-                      rw [hp] at this; cases this
-                  · rfl
-                exact (hpl_t hpl_s1).1
-            rw [hmax_new]
-            refine ⟨fun Q hQ => ?_, fun Tc σl k0 hc_eq => ?_⟩
-            · rw [hQ_e1 Q hQ]; simp only [Function.update_self]; exact hvpP_some
-            · rw [hcL_self] at hc_eq; injection hc_eq with hc_eq
-              rcases Prod.mk.inj hc_eq with ⟨rfl, hrest⟩
-              rcases Prod.mk.inj hrest with ⟨rfl, _⟩
-              exact ⟨k, by rw [hcP_self, hvpP_some]⟩
-          · intro Q hQ_max; dsimp only [SM.GameState.record] at hQ_max ⊢
-            rw [hmax_new] at hQ_max ⊢; rw [hQ_e1 Q hQ_max]; simp only [Function.update_self]
-            by_cases ht_le_e1 : t ≤ esL.g.epoch P + 1
-            · exact Or.inl (hge_some ht_le_e1)
-            · have he1_lt : esL.g.epoch P + 1 < t := by omega
-              cases hpl_s1 : postLeak tL s₁L
-              · have hcr_n := (hpl_f hpl_s1).1
-                obtain ⟨hvpP_r, hsp_σ⟩ := (hpl_f hpl_s1).2 he1_lt
-                by_cases hlt : esL.g.epoch P + 1 < healEpoch tL
-                · exact Or.inl (by simp [hvpP_r, hlt])
-                · exact Or.inr (Or.inr ⟨by simp [hvpP_r, hlt], hcr_n, hsp_σ.symm⟩)
-              · exact Or.inl (hpl_t hpl_s1).1
-          · intro Tc σc k0 hc_max; dsimp only [SM.GameState.record] at hc_max ⊢
-            rw [hmax_new] at hc_max ⊢; rw [hcL_self] at hc_max; injection hc_max with hc_max
-            rcases Prod.mk.inj hc_max with ⟨rfl, hrest⟩
-            rcases Prod.mk.inj hrest with ⟨rfl, _⟩
-            by_cases ht_le_e1 : t ≤ esL.g.epoch P + 1
-            · exact Or.inl ⟨k, by rw [hcP_self, hge_some ht_le_e1]⟩
-            · have he1_lt : esL.g.epoch P + 1 < t := by omega
-              cases hpl_s1 : postLeak tL s₁L
-              · have hcr_n := (hpl_f hpl_s1).1
-                obtain ⟨hvpP_r, hsp_σ⟩ := (hpl_f hpl_s1).2 he1_lt
-                by_cases hlt : esL.g.epoch P + 1 < healEpoch tL
-                · exact Or.inl ⟨k, by rw [hcP_self]; simp [hvpP_r, hlt]⟩
-                · exact Or.inr (Or.inr ⟨hcr_n, hsp_σ.symm⟩)
-              · exact Or.inl ⟨k, by rw [hcP_self, (hpl_t hpl_s1).1]⟩
-          · intro hlt_max hpl_s1; dsimp only [SM.GameState.record] at hlt_max hpl_s1
-            rw [hmax_new] at hlt_max
-            have hsp_σ := ((hpl_f hpl_s1).2 hlt_max).2
-            refine ⟨fun Q hQ => ?_, fun Tc σc k0 hc => ?_⟩
-            · dsimp only [SM.GameState.record] at hQ ⊢; rw [hmax_new] at hQ
-              rw [hQ_e1 Q hQ]; simp only [Function.update_self]; exact hsp_σ.symm
-            · dsimp only [SM.GameState.record] at hc; rw [hmax_new, hcL_self] at hc
-              injection hc with hc
-              exact (Prod.mk.inj (Prod.mk.inj hc).2).1.symm.trans hsp_σ.symm
-          · intro hpl_s1; dsimp only [SM.GameState.record, postLeak] at hpl_s1 ⊢
-            change postLeak tL s₁L = false at hpl_s1
-            have hpl0 : postLeak tL esL.g = false := Bool.eq_false_iff.mpr fun ht => by
-              rw [postLeak_epMgmt ht h2] at hpl_s1; cases hpl_s1
-            rw [hlcP1, hpl_s1]; simp only [Bool.false_and]
-            exact hsync.pl_false_lc_none hpl0
-        · have hns : P.sendsIn (esL.g.epoch P + 1) = false := Bool.eq_false_iff.mpr hsends
-          obtain ⟨hhP1, hsp_eq, hhL1, hvpP_r, hvpL_r, hcur_eq⟩ := hns_props hns
-          dsimp only at hhP1 hsp_eq hhL1; subst hhP1 hsp_eq hhL1
-          have hs₁L_eq : s₁L = esL.g := postLeak_epMgmt_of_sendsIn_false_n2 hns h2
-          subst hs₁L_eq
-          have hrP_rec : ∀ Q, ((s₁P.record (2 + Δcka) P vpP' recL false).st Q).root =
-              (esP.g.st Q).root := by
-            intro Q; dsimp only [SM.GameState.record]
-            by_cases hQ : Q = P
-            · subst Q; simp only [Function.update_self, hvpP_r]
-            · simp only [Function.update_of_ne hQ, hs₁P_st]
-          have hrL_rec : ∀ Q, ((esL.g.record (2 + Δcka) P vpL' recL false).st Q).root =
-              (esL.g.st Q).root := by
-            intro Q; dsimp only [SM.GameState.record]
-            by_cases hQ : Q = P
-            · subst Q; simp only [Function.update_self, hvpL_r]
-            · simp only [Function.update_of_ne hQ]
-          refine Or.inr ⟨rfl, ⟨hsync.abortP, hsync.abortL, her_rec, hvp_rec, hc_rel, hft1, htab1, hb1,
-            hs₁_qep, AuthL11.comp_inv_record esL.g (2 + Δcka) P vpL' _ false rfl hs₁_comp, htr_ep,
-            ?_, ?_, hsync.epoch_le, hsync.epoch_sends,
-            fun Q1 Q2 heq => by dsimp only at heq ⊢; rw [hrL_rec Q1, hrL_rec Q2]; exact hsync.same_epoch_rootL Q1 Q2 heq,
-            fun Q Tc σc k0 hc => by dsimp only at hc ⊢; rw [hrL_rec Q]; exact hsync.cache_rootL Q Tc σc k0 hc,
-            fun hcr Q Tc σp k0 hc => by dsimp only at hcr hc ⊢; rw [hrP_rec Q]; exact hsync.cache_rootP_none hcr Q Tc σp k0 hc,
-            hsync.corrRoot_pl,
-            fun eC σC hcr => by
-              obtain ⟨h1, h2, h3⟩ := hsync.corrRoot_rel eC σC hcr
-              exact ⟨h1, fun Q hQ => by dsimp only at hQ ⊢; rw [hrL_rec Q]; exact h2 Q hQ, h3⟩,
-            fun Q hge_t => by dsimp only at hge_t ⊢; rw [hrP_rec Q, hrL_rec Q]; exact hsync.root_ge_t Q hge_t,
-            hsync.cache_ge_t,
-            fun Q hge hlt his => by dsimp only at hge hlt his ⊢; rw [hrP_rec Q] at his; exact hsync.root_ge_tH_lt_t_pl Q hge hlt his,
-            fun hcr Q0 hge his => by
-              dsimp only at hcr hge his ⊢; rw [hrP_rec Q0] at his
-              obtain ⟨hm1, hm2⟩ := hsync.some_mono_max hcr Q0 hge his
-              exact ⟨fun Q hQ => by rw [hrP_rec Q, hrL_rec Q]; exact hm1 Q hQ, hm2⟩,
-            fun Q hQ => by dsimp only at hQ ⊢; rw [hrP_rec Q, hrL_rec Q]; exact hsync.root_max Q hQ,
-            hsync.cache_max,
-            fun hlt_max hpl => by
-              obtain ⟨hp1, hp2⟩ := hsync.pl_false_max_lt_t hlt_max hpl
-              exact ⟨fun Q hQ => by dsimp only at hQ ⊢; rw [hrL_rec Q]; exact hp1 Q hQ, hp2⟩,
-            hsync.lc_eq, hsync.pl_false_lc_none⟩⟩
-          · intro Q hns_Q hpos_Q Tc hTc; dsimp only [SM.GameState.record] at hns_Q hpos_Q hTc ⊢
-            by_cases hQ : Q = P
-            · subst Q; simp only [Function.update_self] at hTc
-              rw [hcur_eq] at hTc; exact hsync.vp_curCka P hns hpos_Q Tc hTc
-            · simp only [Function.update_of_ne hQ] at hTc
-              exact hsync.vp_curCka Q hns_Q hpos_Q Tc hTc
-          · intro r hr hpos_r Tc hTc; dsimp only [SM.GameState.record] at hr ⊢
-            rcases List.mem_cons.mp hr with rfl | hr'
-            · dsimp only at hpos_r hTc ⊢; rw [hc_hdr] at hTc; dsimp only at hTc
-              rw [hcur_eq] at hTc; exact hsync.vp_curCka P hns hpos_r Tc hTc
-            · exact hsync.trans_cache r hr' hpos_r Tc hTc
 
 private theorem stepPBucketLcEqMain_transmit_doomed
     [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
@@ -7705,7 +4545,7 @@ private theorem stepPBucketLcEqMain_transmit_doomed
     {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
     {s₁P : Ctx Γ T (Option Sig) SS RS M E}
     {s₁L : Ctx Γ T Sig SS RS M E}
-    (hsync : SyncMainLcEq prng Δcka qep tL t esP sp esL)
+    (hsync : SyncTopRaw prng Δcka qep tL t esP sp esL)
     (hwinL : esL.g.win = false)
     (h1 : esP.g.epMgmt (2 + Δcka) qep P r_coins.isSome = some s₁P)
     (h2 : esL.g.epMgmt (2 + Δcka) qep P r_coins.isSome = some s₁L)
@@ -7801,7 +4641,7 @@ private def StepRelBucketLcEqMain [DecidableEq T] [DecidableEq M] [DecidableEq E
       PRFPRNG.GameState Sig I K)
     (y : α × (EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ)) : Prop :=
   DoomedLcEqMain Δcka tL par t x.1.2 ∨
-    (x.1.1 = y.1 ∧ x.1.2.2 = y.2.2 ∧ SyncMainLcEq prng Δcka qep tL t x.1.2.1 x.2 y.2.1)
+    (x.1.1 = y.1 ∧ x.1.2.2 = y.2.2 ∧ SyncTopRaw prng Δcka qep tL t x.1.2.1 x.2 y.2.1)
 
 private def stepLBucketLcEqMain [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -7814,6 +4654,27 @@ private def stepLBucketLcEqMain [DecidableEq T] [DecidableEq I] [DecidableEq M] 
     (implEDFPaperBucketRaw (hooksLocalBucketMain cka prng fs Δcka qep tL par)
       (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par)) q).run stL)
 
+private theorem leComp_vRecvBucketMain_of_sync
+    [DecidableEq T] [DecidableEq I] [SampleableType KR] [SampleableType CCoins]
+    [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
+    {esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I)}
+    {sp : PRFPRNG.GameState Sig I K}
+    {esL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I)}
+    (hsync : SyncTopRaw prng Δcka qep tL t esP sp esL)
+    (P : Party) (c : Header T × E) (rec : Option (SM.Record M (Header T × E))) :
+    AuthL11.LeComp (VRecvRelBucketGen t (esL.g.epoch P) P c
+        (esP.g.st P) (esL.g.st P) esP.h sp esL.h)
+      ((simulateQ (AuthL11.pImpl prng)
+        ((vRecv (hooksPRNGBucketMain cka prng fs Δcka qep tL par t)
+          esP.g P (esP.g.st P) c rec).run esP.h)).run sp)
+      (simulateQ AuthL11.lImpl
+        ((vRecv (hooksLocalBucketMain cka prng fs Δcka qep tL par)
+          esL.g P (esL.g.st P) c rec).run esL.h)) :=
+  leComp_vRecvBucketMain cka prng fs Δcka qep tL par t (hsync.vp_rel P) hsync.cache_rel
+    hsync.fTable_ne hsync.table_t hsync.sp_b (fun eC σC hcr => (hsync.corrRoot_rel eC σC hcr).2.2)
+
 private theorem leComp_stepPBucketLcEqMain_stepLBucketLcEqMain
     [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
     [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -7823,7 +4684,7 @@ private theorem leComp_stepPBucketLcEqMain_stepLBucketLcEqMain
     {stP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ}
     {sp : PRFPRNG.GameState Sig I K}
     {stL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ}
-    (hwinEp : stP.2 = stL.2) (hsync : SyncMainLcEq prng Δcka qep tL t stP.1 sp stL.1) :
+    (hwinEp : stP.2 = stL.2) (hsync : SyncTopRaw prng Δcka qep tL t stP.1 sp stL.1) :
     AuthL11.LeComp (StepRelBucketLcEqMain prng Δcka qep tL par t)
       (stepPBucketLcEqMain cka prng fs Δcka qep tL par t q stP sp)
       (stepLBucketLcEqMain cka prng fs Δcka qep tL par q stL) := by
@@ -7831,7 +4692,7 @@ private theorem leComp_stepPBucketLcEqMain_stepLBucketLcEqMain
   dsimp only at hwinEp hsync; subst hwinEp
   have hraw_lift :
       ∀ (q0 : (AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Domain),
-        AuthL11.LeComp (StepRelLcEqRaw prng Δcka qep tL t)
+        AuthL11.LeComp (StepRelTopRaw prng Δcka qep tL t)
           ((simulateQ (AuthL11.pImpl prng)
             ((implEDFPaperBucketRaw (hooksPRNGBucketMain cka prng fs Δcka qep tL par t)
               (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) q0).run esP)).run sp)
@@ -7865,9 +4726,8 @@ private theorem leComp_stepPBucketLcEqMain_stepLBucketLcEqMain
       rcases AuthL11.epMgmt_sync hsync.g_eq (2 + Δcka) qep P r_coins.isSome with ⟨h1, h2⟩ |
         ⟨s₁P, s₁L, h1, h2, hs₁_er, _, _, _, _, _⟩
       · apply hraw_lift
-        simpa [implEDFPaperBucketRaw] using
-          leComp_transmitEBucketMain_lcEq_sync cka prng fs Δcka qep tL par t htH P m r_coins hsync
-            (fun _ _ _ hs1 => by rw [h2] at hs1; cases hs1)
+        exact leComp_transmitEBucket_topGen cka prng fs Δcka qep tL par t htH P m r_coins hsync
+          (fun _ _ _ hs1 => by rw [h2] at hs1; cases hs1)
       · by_cases hdoom :
             P.sendsIn (esL.g.epoch P + 1) = true ∧
             t ≤ esL.g.epoch P ∧
@@ -7878,8 +4738,7 @@ private theorem leComp_stepPBucketLcEqMain_stepLBucketLcEqMain
             Or.inl (stepPBucketLcEqMain_transmit_doomed cka prng fs Δcka qep tL par t P m r_coins
               hsync hwinL_f h1 h2 hs₁_er hsends ht_le hpl_f hnot_mode rP hrP)
         · apply hraw_lift
-          simp only [implEDFPaperBucketRaw, QueryImpl.add_apply]
-          refine leComp_transmitEBucketMain_lcEq_sync cka prng fs Δcka qep tL par t htH P m r_coins hsync ?_
+          refine leComp_transmitEBucket_topGen cka prng fs Δcka qep tL par t htH P m r_coins hsync ?_
           intro hsends ht_le s₁L' hs1'
           rw [h2] at hs1'; injection hs1' with hs1'; subst hs1'
           cases hp : postLeak tL s₁L
@@ -7891,17 +4750,22 @@ private theorem leComp_stepPBucketLcEqMain_stepLBucketLcEqMain
     simp [implEDFPaperBucketRaw, challEBucket]
     exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
   · apply hraw_lift
-    simpa [implEDFPaperBucketRaw] using
-      leComp_deliverEMain_lcEq cka prng fs Δcka qep tL par t arg hsync
+    exact leComp_deliverE_topGen prng fs Δcka qep tL par t arg hsync
+      (run_commitE_PRNGBucketMain cka prng fs Δcka qep tL par t)
+      (run_commitE_LocalBucketMain cka prng fs Δcka qep tL par)
+      (fun r => leComp_vRecvBucketMain_of_sync cka prng fs Δcka qep tL par t hsync arg.1 arg.2 (some r))
   · apply hraw_lift
-    simpa [implEDFPaperBucketRaw] using
-      leComp_injectEMain_lcEq cka prng fs Δcka qep tL par t arg hsync
+    exact leComp_injectE_topGen prng Δcka qep tL par t arg hsync
+      (run_commitE_PRNGBucketMain cka prng fs Δcka qep tL par t)
+      (run_commitE_LocalBucketMain cka prng fs Δcka qep tL par)
+      (leComp_vRecvBucketMain_of_sync cka prng fs Δcka qep tL par t hsync arg.1 arg.2 none)
   · apply hraw_lift
-    simpa [implEDFPaperBucketRaw] using
-      leComp_corrEPaperBucketMain_lcEq cka prng fs Δcka qep tL par t P hsync
+    exact leComp_corrEPaperBucketMain_lcEq cka prng fs Δcka qep tL par t P hsync
   · apply hraw_lift
-    simpa [implEDFPaperBucketRaw] using
-      leComp_deliverForgeEMain_lcEq cka prng fs Δcka qep tL par t df hsync
+    exact leComp_deliverForgeE_topGen prng Δcka qep tL par t df hsync
+      (run_commitE_PRNGBucketMain cka prng fs Δcka qep tL par t)
+      (run_commitE_LocalBucketMain cka prng fs Δcka qep tL par)
+      (leComp_vRecvBucketMain_of_sync cka prng fs Δcka qep tL par t hsync df.1 df.2.2 none)
 
 private def runLBucketLcEqMain
     [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
@@ -7917,32 +4781,6 @@ private def runLBucketLcEqMain
         (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par))) oa).run stL)
   pure (authOutBucketPaper (2 + Δcka) tL r.2 && decide (r.2.1.h.lc = some t))
 
-private theorem runLBucketLcEqMain_pure
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
-    (b : Bool)
-    (stL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ) :
-    runLBucketLcEqMain cka prng fs Δcka qep tL par t (pure b) stL =
-      pure (authOutBucketPaper (2 + Δcka) tL stL && decide (stL.1.h.lc = some t)) := by
-  simp [runLBucketLcEqMain]
-
-private theorem runLBucketLcEqMain_query_bind
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (t : ℕ)
-    (q : (AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Domain)
-    (k : (AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Range q →
-      AuthL11.SMCompDF Γ T Sig SS RS M CCoins E Bool)
-    (stL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ) :
-    runLBucketLcEqMain cka prng fs Δcka qep tL par t (liftM (OracleSpec.query q) >>= k) stL =
-      stepLBucketLcEqMain cka prng fs Δcka qep tL par q stL >>= fun r =>
-        runLBucketLcEqMain cka prng fs Δcka qep tL par t (k r.1) r.2 := by
-  simp [runLBucketLcEqMain, stepLBucketLcEqMain, simulateQ_bind, StateT.run_bind,
-    map_eq_bind_pure_comp, bind_assoc]
-
 private theorem runPBucketLcEqMain_le_runLBucketLcEqMain
     [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
     [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -7953,12 +4791,11 @@ private theorem runPBucketLcEqMain_le_runLBucketLcEqMain
     {stP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ}
     {sp : PRFPRNG.GameState Sig I K}
     {stL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ}
-    (hwinEp : stP.2 = stL.2) (hsync : SyncMainLcEq prng Δcka qep tL t stP.1 sp stL.1) :
+    (hwinEp : stP.2 = stL.2) (hsync : SyncTopRaw prng Δcka qep tL t stP.1 sp stL.1) :
     𝒟[runPBucketLcEqMain cka prng fs Δcka qep tL par t oa stP sp] {true} ≤
       𝒟[runLBucketLcEqMain cka prng fs Δcka qep tL par t oa stL] {true} := by
   induction oa using OracleComp.inductionOn generalizing stP sp stL with
   | pure b' =>
-    rw [runPBucketLcEqMain_pure, runLBucketLcEqMain_pure]
     rcases stP with ⟨esP, winEpP⟩; rcases stL with ⟨esL, winEpL⟩
     dsimp only at hwinEp hsync; subst hwinEp
     have houtBase : authOutBucketPaper (2 + Δcka) tL (esP, winEpP) =
@@ -7969,71 +4806,20 @@ private theorem runPBucketLcEqMain_le_runLBucketLcEqMain
         simp only [authOutBucketPaper, authOutBucket, authOut]
         rw [hsync.abortP, hsync.abortL, AuthL11.eraseSt_win hsync.g_eq,
           AuthL11.eraseSt_authOK hsync.g_eq (2 + Δcka) tL tWin]
-    rw [houtBase, hsync.lc_eq]
+    simp only [runPBucketLcEqMain, runLBucketLcEqMain, simulateQ_pure, StateT.run_pure,
+      pure_bind, houtBase, hsync.lc_eq, le_refl]
   | query_bind q k ih =>
-    rw [runPBucketLcEqMain_query_bind, runLBucketLcEqMain_query_bind]
+    have hqbL : runLBucketLcEqMain cka prng fs Δcka qep tL par t (liftM (OracleSpec.query q) >>= k) stL =
+        stepLBucketLcEqMain cka prng fs Δcka qep tL par q stL >>= fun r =>
+          runLBucketLcEqMain cka prng fs Δcka qep tL par t (k r.1) r.2 := by
+      simp [runLBucketLcEqMain, stepLBucketLcEqMain, simulateQ_bind, StateT.run_bind,
+        map_eq_bind_pure_comp, bind_assoc]
+    rw [runPBucketLcEqMain_query_bind, hqbL]
     refine leComp_stepPBucketLcEqMain_stepLBucketLcEqMain cka prng fs Δcka qep tL par t htH q
       hwinEp hsync _ _ ?_
     rintro ⟨⟨uP, stP'⟩, sp'⟩ ⟨uL, stL'⟩ (hd | ⟨hu, hwinEp', hsync'⟩)
     · rw [runPBucketLcEqMain_doomed cka prng fs Δcka qep tL par t htH (k uP) hd]; exact zero_le
     · dsimp only at hu; subst hu; exact ih uP hwinEp' hsync'
-
-private theorem syncMainLcEq_init
-    (prng : PRFPRNG KR Sig I K) (Δcka qep : ℕ) (tL : Option ℕ) (t : ℕ)
-    (γA γB : Γ) (ss : SS) (rs : RS) (σP : Option Sig) (σL : Sig)
-    (hP0 : PRNGBucketState T Sig K I) (sp0 : PRFPRNG.GameState Sig I K)
-    (hL0 : LocalBucketState T Sig K I) (hσ_rel : ∀ s, σP = some s → s = σL)
-    (hge_some : t ≤ 0 → σP = some σL)
-    (hlt_props : 0 < t → σP = (if 0 < healEpoch tL then some σL else none) ∧ sp0.σ = σL)
-    (hcr0 : hP0.corrRoot = none) (hb0 : sp0.b = true)
-    (hcP0 : hP0.cache = fun _ => none) (hlcP0 : hP0.lc = none)
-    (hcL0 : hL0.cache = fun _ => none) (hlcL0 : hL0.lc = none)
-    (hft0 : ∀ t', t' ≠ t → hP0.fTable t' = hL0.fTable t')
-    (htab0 : sp0.table = hL0.fTable t) :
-    SyncMainLcEq (M := M) (E := E) prng Δcka qep tL t
-      { g := { st := fun P => match P with | .A => (mkParties γA γB σP ss rs).1 | .B => (mkParties γA γB σP ss rs).2, b := false }, h := hP0 } sp0
-      { g := { st := fun P => match P with | .A => (mkParties γA γB σL ss rs).1 | .B => (mkParties γA γB σL ss rs).2, b := false }, h := hL0 } := by
-  refine ⟨rfl, rfl, rfl,
-    fun P => (by cases P <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, hσ_rel⟩),
-    fun t' => (by rw [hcP0, hcL0]; exact Or.inl ⟨rfl, rfl⟩),
-    hft0, htab0, hb0, fun _ => (by simp),
-    fun _ hpos => (by cases hpos), fun _ hr => (by cases hr),
-    fun _ _ hpos => (by simp at hpos), fun _ hr => (by cases hr),
-    fun _ => (by simp), fun _ hlt => (by simp at hlt),
-    fun P Q _ => (by cases P <;> cases Q <;> rfl),
-    fun _ _ _ _ hc => (by dsimp only at hc; rw [hcL0] at hc; cases hc),
-    fun _ _ _ _ _ hc => (by dsimp only at hc; rw [hcP0] at hc; cases hc),
-    fun hcr => (by dsimp only at hcr; rw [hcr0] at hcr; cases hcr),
-    fun _ _ hcr => (by dsimp only at hcr; rw [hcr0] at hcr; cases hcr),
-    fun P hge => (by dsimp only at hge; cases P <;> exact hge_some hge),
-    fun _ _ _ _ _ hc => (by dsimp only at hc; rw [hcL0] at hc; cases hc),
-    fun P hge hlt his => ?_, fun _ P hge his => ?_, fun P _ => ?_,
-    fun _ _ _ hc => (by dsimp only at hc; rw [hcL0] at hc; cases hc),
-    fun hlt_max _ => ?_,
-    by dsimp only; rw [hlcP0, hlcL0],
-    fun _ => hlcP0⟩
-  · dsimp only at hge hlt; have hnlt : ¬ (0 < healEpoch tL) := by omega
-    cases P <;> simp [mkParties, (hlt_props hlt).1, hnlt] at his
-  · dsimp only at hge
-    by_cases ht0 : t ≤ 0
-    · exact ⟨fun Q _ => (by cases Q <;> exact hge_some ht0),
-        fun _ _ _ hc => (by dsimp only at hc; rw [hcL0] at hc; cases hc)⟩
-    · have hlt : 0 < t := by omega
-      have hnlt : ¬ (0 < healEpoch tL) := by omega
-      cases P <;> simp [mkParties, (hlt_props hlt).1, hnlt] at his
-  · by_cases ht0 : t ≤ 0
-    · exact Or.inl (by cases P <;> exact hge_some ht0)
-    · have hlt : 0 < t := by omega
-      obtain ⟨hσP_eq, hsp_σ⟩ := hlt_props hlt
-      by_cases hltH : 0 < healEpoch tL
-      · exact Or.inl (by cases P <;> simp [mkParties, hσP_eq, hltH])
-      · exact Or.inr (Or.inr ⟨by cases P <;> simp [mkParties, hσP_eq, hltH],
-          hcr0, by cases P <;> exact hsp_σ.symm⟩)
-  · dsimp only at hlt_max
-    have hlt : 0 < t := by simpa using hlt_max
-    have hsp_σ := (hlt_props hlt).2
-    exact ⟨fun P _ => (by cases P <;> exact hsp_σ.symm),
-      fun _ _ _ hc => (by dsimp only at hc; rw [hcL0] at hc; cases hc)⟩
 
 private theorem T1_lcSlice_le_local [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
     [Inhabited E] [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
@@ -8054,7 +4840,7 @@ private theorem T1_lcSlice_le_local [DecidableEq T] [DecidableEq I] [DecidableEq
     AuthL11.simulateQ_pImpl_run_lift_sampleT, AuthL11.simulateQ_lImpl_run_lift_sampleT, pure_bind]
   refine AuthL11.evalDist_bind_mono ($ᵗ KR) _ _ fun kr _ => ?_
   refine AuthL11.evalDist_bind_mono ($ᵗ KC) _ _ fun kc _ => ?_
-  have hroot0 := leComp_rootBucketLcEq (T := T) prng (3 + Δcka) qep tL par t 0 false lam none (prng.init kr)
+  have hroot0 := leComp_rootBucketGen (T := T) prng (3 + Δcka) qep tL par t 0 false lam none (prng.init kr)
     ({} : PRNGBucketState T Sig K I) { σ := prng.init kr, b := true }
     ({} : LocalBucketState T Sig K I) (by omega) htH (Nat.zero_lt_succ qep) rfl (fun _ _ => rfl) rfl
     (by simp) (fun _ h => by simp [resolveCorrRoot] at h)
@@ -8070,7 +4856,197 @@ private theorem T1_lcSlice_le_local [DecidableEq T] [DecidableEq I] [DecidableEq
       pure_bind, bind_assoc, Function.comp_apply]
     exact runPBucketLcEqMain_le_runLBucketLcEqMain (stP := (_, none)) (stL := (_, none))
       cka prng fs Δcka qep tL par t htH A rfl
-      (syncMainLcEq_init prng Δcka qep tL t (cka.initA kc) (cka.initB kc)
+      (syncTopRaw_init prng Δcka qep tL t (cka.initA kc) (cka.initB kc)
+        (fs.initSender kL) (fs.initReceiver kL) σP σL hP0 sp0 hL0
+        hσ_rel hge_some hlt_props hcr0 hb0 hcP0 hlcP0 hcL0 hlcL0 hft0 htab0)
+
+private def runPBucketTopMain
+    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
+    (oa : AuthL11.SMCompDF Γ T Sig SS RS M CCoins E Bool)
+    (stP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ)
+    (sp : PRFPRNG.GameState Sig I K) : ProbComp Bool := do
+  let r ← (simulateQ (AuthL11.pImpl prng)
+    ((simulateQ (withWinEpDF (fun c => c.1.1) (fun es => es.g.win)
+      (implEDFPaperBucketRaw (hooksPRNGBucketMain cka prng fs Δcka qep tL par (qep + 1))
+        (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par))) oa).run stP)).run sp
+  pure (authOutBucketPaperAt (2 + Δcka) tL (qep + 1) r.1.2)
+
+private def runLBucketTopMainNone
+    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
+    (oa : AuthL11.SMCompDF Γ T Sig SS RS M CCoins E Bool)
+    (stL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ) :
+    ProbComp Bool := do
+  let r ← simulateQ AuthL11.lImpl
+    ((simulateQ (withWinEpDF (fun c => c.1.1) (fun es => es.g.win)
+      (implEDFPaperBucketRaw (hooksLocalBucketMain cka prng fs Δcka qep tL par)
+        (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par))) oa).run stL)
+  pure (authOutBucketPaper (2 + Δcka) tL r.2 && decide (r.2.1.h.lc = none))
+
+private theorem runPBucketTopMain_abort
+    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
+    (oa : AuthL11.SMCompDF Γ T Sig SS RS M CCoins E Bool)
+    {stP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ}
+    {sp : PRFPRNG.GameState Sig I K} (hab : stP.1.abort = true) :
+    𝒟[runPBucketTopMain cka prng fs Δcka qep tL par oa stP sp] {true} = 0 := by
+  induction oa using OracleComp.inductionOn generalizing stP sp with
+  | pure b =>
+    rcases stP with ⟨esP, winEpP⟩; dsimp only at hab
+    cases winEpP <;> simp [runPBucketTopMain, authOutBucketPaperAt, authOutBucketPaper, authOutBucket, authOut, hab]
+  | query_bind q k ih =>
+    have hqb : runPBucketTopMain cka prng fs Δcka qep tL par (liftM (OracleSpec.query q) >>= k) stP sp =
+        stepPBucketLcEqMain cka prng fs Δcka qep tL par (qep + 1) q stP sp >>= fun r =>
+          runPBucketTopMain cka prng fs Δcka qep tL par (k r.1.1) r.1.2 r.2 := by
+      simp [runPBucketTopMain, stepPBucketLcEqMain, simulateQ_bind, StateT.run_bind,
+        map_eq_bind_pure_comp, bind_assoc]
+    rw [hqb]
+    exact AuthL11.evalDist_bind_eq_zero _ _ fun r hr => by
+      have heq := stepPBucketLcEqMain_state_eq_of_abort_or_win cka prng fs Δcka qep tL par (qep + 1)
+        q stP sp (Or.inl hab) r hr
+      exact ih r.1.1 (by rw [heq]; exact hab)
+
+private theorem runPBucketTopMain_le_runLBucketTopMainNone
+    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
+    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
+    (htH : healEpoch tL ≤ qep + 1)
+    (oa : AuthL11.SMCompDF Γ T Sig SS RS M CCoins E Bool)
+    {stP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I) × Option ℕ}
+    {sp : PRFPRNG.GameState Sig I K}
+    {stL : EState (VP Γ T Sig SS RS) M (Header T × E) (LocalBucketState T Sig K I) × Option ℕ}
+    (hwinEp : stP.2 = stL.2) (hsync : SyncTopRaw prng Δcka qep tL (qep + 1) stP.1 sp stL.1) :
+    𝒟[runPBucketTopMain cka prng fs Δcka qep tL par oa stP sp] {true} ≤
+      𝒟[runLBucketTopMainNone cka prng fs Δcka qep tL par oa stL] {true} := by
+  induction oa using OracleComp.inductionOn generalizing stP sp stL with
+  | pure b' =>
+    rcases stP with ⟨esP, winEpP⟩; rcases stL with ⟨esL, winEpL⟩
+    dsimp only at hwinEp hsync; subst hwinEp
+    have houtBase : authOutBucketPaper (2 + Δcka) tL (esP, winEpP) =
+        authOutBucketPaper (2 + Δcka) tL (esL, winEpP) := by
+      cases winEpP with
+      | none => rfl
+      | some tWin =>
+        simp only [authOutBucketPaper, authOutBucket, authOut]
+        rw [hsync.abortP, hsync.abortL, AuthL11.eraseSt_win hsync.g_eq,
+          AuthL11.eraseSt_authOK hsync.g_eq (2 + Δcka) tL tWin]
+    have hout_eq : authOutBucketPaperAt (2 + Δcka) tL (qep + 1) (esP, winEpP) =
+        (authOutBucketPaper (2 + Δcka) tL (esL, winEpP) && decide (esL.h.lc = none)) := by
+      unfold authOutBucketPaperAt
+      rw [houtBase, hsync.lc_eq]
+      cases hlc : esL.h.lc with
+      | none => simp
+      | some e => simp [Nat.not_le.mpr (Nat.lt_succ_of_le (hsync.lc_le_qep e hlc))]
+    simp only [runPBucketTopMain, runLBucketTopMainNone, simulateQ_pure, StateT.run_pure, pure_bind, hout_eq]
+    exact le_rfl
+  | query_bind q k ih =>
+    have hqbP : runPBucketTopMain cka prng fs Δcka qep tL par (liftM (OracleSpec.query q) >>= k) stP sp =
+        stepPBucketLcEqMain cka prng fs Δcka qep tL par (qep + 1) q stP sp >>= fun r =>
+          runPBucketTopMain cka prng fs Δcka qep tL par (k r.1.1) r.1.2 r.2 := by
+      simp [runPBucketTopMain, stepPBucketLcEqMain, simulateQ_bind, StateT.run_bind,
+        map_eq_bind_pure_comp, bind_assoc]
+    have hqbL : runLBucketTopMainNone cka prng fs Δcka qep tL par (liftM (OracleSpec.query q) >>= k) stL =
+        stepLBucketLcEqMain cka prng fs Δcka qep tL par q stL >>= fun r =>
+          runLBucketTopMainNone cka prng fs Δcka qep tL par (k r.1) r.2 := by
+      simp [runLBucketTopMainNone, stepLBucketLcEqMain, simulateQ_bind, StateT.run_bind,
+        map_eq_bind_pure_comp, bind_assoc]
+    rw [hqbP, hqbL]
+    have hstep_raw : AuthL11.LeComp
+        (fun x y => x.1.2.1.abort = true ∨
+          (x.1.1 = y.1 ∧ x.1.2.2 = y.2.2 ∧ SyncTopRaw prng Δcka qep tL (qep + 1) x.1.2.1 x.2 y.2.1))
+        (stepPBucketLcEqMain cka prng fs Δcka qep tL par (qep + 1) q stP sp)
+        (stepLBucketLcEqMain cka prng fs Δcka qep tL par q stL) := by
+      rcases stP with ⟨esP, winEpP⟩; rcases stL with ⟨esL, winEpL⟩
+      dsimp only at hwinEp hsync; subst hwinEp
+      unfold stepPBucketLcEqMain stepLBucketLcEqMain withWinEpDF
+      simp only [StateT.run_mk, simulateQ_bind, StateT.run_bind, simulateQ_pure, StateT.run_pure]
+      have hraw : AuthL11.LeComp (StepRelTopRaw prng Δcka qep tL (qep + 1))
+          ((simulateQ (AuthL11.pImpl prng)
+            ((implEDFPaperBucketRaw (hooksPRNGBucketMain cka prng fs Δcka qep tL par (qep + 1))
+              (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) q).run esP)).run sp)
+          (simulateQ AuthL11.lImpl
+            ((implEDFPaperBucketRaw (hooksLocalBucketMain cka prng fs Δcka qep tL par)
+              (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) q).run esL)) := by
+        rcases q with n | (((((arg | arg) | arg) | arg) | P) | df)
+        · simp [implEDFPaperBucketRaw, coinsE, AuthL11.pImpl, AuthL11.lImpl, StateT.run_lift,
+            simulateQ_bind, simulateQ_query, map_eq_bind_pure_comp, bind_assoc]
+          exact AuthL11.LeComp.sample_bind _ fun u _ => AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
+        · rcases arg with ⟨P, m, r_coins⟩
+          exact leComp_transmitEBucket_topGen cka prng fs Δcka qep tL par (qep + 1) htH P m r_coins hsync
+            (fun _ ht_le => absurd (hsync.epoch_le_qep P) (by omega))
+        · simp [implEDFPaperBucketRaw, challEBucket]
+          exact AuthL11.LeComp.pure (Or.inr ⟨rfl, hsync⟩)
+        · exact leComp_deliverE_topGen prng fs Δcka qep tL par (qep + 1) arg hsync
+            (run_commitE_PRNGBucketMain cka prng fs Δcka qep tL par (qep + 1))
+            (run_commitE_LocalBucketMain cka prng fs Δcka qep tL par)
+            (fun r => leComp_vRecvBucketMain_of_sync cka prng fs Δcka qep tL par (qep + 1) hsync arg.1 arg.2 (some r))
+        · exact leComp_injectE_topGen prng Δcka qep tL par (qep + 1) arg hsync
+            (run_commitE_PRNGBucketMain cka prng fs Δcka qep tL par (qep + 1))
+            (run_commitE_LocalBucketMain cka prng fs Δcka qep tL par)
+            (leComp_vRecvBucketMain_of_sync cka prng fs Δcka qep tL par (qep + 1) hsync arg.1 arg.2 none)
+        · exact leComp_corrEPaperBucketMain_lcEq cka prng fs Δcka qep tL par (qep + 1) P hsync
+        · exact leComp_deliverForgeE_topGen prng Δcka qep tL par (qep + 1) df hsync
+            (run_commitE_PRNGBucketMain cka prng fs Δcka qep tL par (qep + 1))
+            (run_commitE_LocalBucketMain cka prng fs Δcka qep tL par)
+            (leComp_vRecvBucketMain_of_sync cka prng fs Δcka qep tL par (qep + 1) hsync df.1 df.2.2 none)
+      refine hraw.bind ?_
+      rintro ⟨⟨uP, esP'⟩, sp'⟩ ⟨uL, esL'⟩ (hab | ⟨hu, hsync'⟩)
+      · exact AuthL11.LeComp.pure (Or.inl hab)
+      · dsimp only at hu; subst hu
+        rw [AuthL11.eraseSt_win hsync.g_eq, AuthL11.eraseSt_win hsync'.g_eq]
+        exact AuthL11.LeComp.pure (Or.inr ⟨rfl, rfl, hsync'⟩)
+    refine hstep_raw _ _ ?_
+    rintro ⟨⟨uP, stP'⟩, sp'⟩ ⟨uL, stL'⟩ (hab | ⟨hu, hwinEp', hsync'⟩)
+    · rw [runPBucketTopMain_abort cka prng fs Δcka qep tL par (k uP) hab]; exact zero_le
+    · dsimp only at hu; subst hu; exact ih uP hwinEp' hsync'
+
+private theorem prng_branch_true_redPRNGAuthDFPaperBucketHybridMain_top_le_lcEq
+    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
+    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
+    [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (Δcka qep : ℕ)
+    (tL : Option ℕ) (par : Bool) (htH : healEpoch tL ≤ qep + 1)
+    (A : SchemeAdversaryDF Γ T Sig SS RS M CCoins E) :
+    𝒟[PRFPRNG.branch prng true
+        (redPRNGAuthDFPaperBucketMain cka prng fs lam Δcka qep tL par (qep + 1) A)] {true} ≤
+      𝒟[localAuthDFPaperBucketMainLcEq cka prng fs lam Δcka qep tL par (some (qep + 1)) A] {true} +
+      𝒟[localAuthDFPaperBucketMainLcEq cka prng fs lam Δcka qep tL par none A] {true} := by
+  refine le_trans ?_ le_add_self
+  have hpImpl : (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+      (StateT (PRFPRNG.GameState Sig I K) ProbComp) + prng.oracleImpl = AuthL11.pImpl prng := rfl
+  unfold PRFPRNG.branch redPRNGAuthDFPaperBucketMain
+    localAuthDFPaperBucketMainLcEq engRunDFPaperBucket initPRNGBucketHybrid initLocalBucket
+  simp only [hpImpl, StateT.run'_eq, map_eq_bind_pure_comp,
+    StateT.run_bind, simulateQ_bind, bind_assoc,
+    AuthL11.simulateQ_pImpl_run_lift_sampleT, AuthL11.simulateQ_lImpl_run_lift_sampleT, pure_bind]
+  refine AuthL11.evalDist_bind_mono ($ᵗ KR) _ _ fun kr _ => ?_
+  refine AuthL11.evalDist_bind_mono ($ᵗ KC) _ _ fun kc _ => ?_
+  have hroot0 := leComp_rootBucketGen (T := T) prng (3 + Δcka) qep tL par (qep + 1) 0 false lam none (prng.init kr)
+    ({} : PRNGBucketState T Sig K I) { σ := prng.init kr, b := true }
+    ({} : LocalBucketState T Sig K I) (by omega) htH (Nat.zero_lt_succ qep) rfl (fun _ _ => rfl) rfl
+    (by simp) (fun _ h => by simp [resolveCorrRoot] at h)
+    (fun hlt => by omega) (fun hlt => by omega) (fun _ _ => ⟨rfl, rfl⟩)
+  refine hroot0 _ _ ?_
+  rintro ⟨⟨res0, hP0⟩, sp0⟩ ⟨⟨σL, kL⟩, hL0⟩ hrel0
+  rcases hrel0 with hnone |
+    ⟨σP, σL', k', hres_eq, hL_eq, hσ_rel, hge_some, hpl_f, _, hb0, hcP0, hlcP0, hcL0, hlcL0, hft0, htab0⟩
+  · dsimp only at hnone; subst hnone; simp
+  · dsimp only at hres_eq hL_eq; injection hL_eq with hσL_eq hk_eq; subst hres_eq hσL_eq hk_eq
+    obtain ⟨hcr0, hlt_props⟩ := hpl_f rfl
+    simp only [StateT.run_pure, simulateQ_pure, StateT.run_bind, simulateQ_bind,
+      pure_bind, bind_assoc, Function.comp_apply]
+    exact runPBucketTopMain_le_runLBucketTopMainNone (stP := (_, none)) (stL := (_, none))
+      cka prng fs Δcka qep tL par htH A rfl
+      (syncTopRaw_init prng Δcka qep tL (qep + 1) (cka.initA kc) (cka.initB kc)
         (fs.initSender kL) (fs.initReceiver kL) σP σL hP0 sp0 hL0
         hσ_rel hge_some hlt_props hcr0 hb0 hcP0 hlcP0 hcL0 hlcL0 hft0 htab0)
 
@@ -8099,14 +5075,7 @@ private theorem resolveCorrRoot_eq_of_corrRoot_eq {h1 h2 : PRNGBucketState T Sig
     resolveCorrRoot h1 ep σv = resolveCorrRoot h2 ep σv := by
   cases σv <;> simp [resolveCorrRoot, hcr]
 
-private theorem ltOpt_of_ge_healEpoch {tL : Option ℕ} {e : ℕ} (hge : healEpoch tL ≤ e) :
-    ltOpt tL e = true := by
-  cases tL with
-  | none => rfl
-  | some l =>
-    simp only [healEpoch] at hge
-    simp only [ltOpt, decide_eq_true_eq]
-    omega
+
 
 private theorem RelStepRoot.eq_of_ne_t_df {tH t : ℕ} {σR_sp : Option Sig} {e : ℕ} {rL rR : Option Sig}
     (hne : e ≠ t) (h : RelStepRoot tH t σR_sp e rL rR) : rL = rR := by
@@ -8311,376 +5280,6 @@ private structure SyncMainDF (Δcka : ℕ) (tL : Option ℕ) (par : Bool) (t : �
   raw : SyncStepMainDF Δcka tL par t stL.1 spL stR.1 spR
 
 /-! ### 3. `PRFPRNG`, `lookupPRNGBucketF`, and `rootPRNGBucketHybrid` Coupling (with `lc` Preservation) -/
-
-private theorem leComp_lookupBucketF_main
-    [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
-    (prng : PRFPRNG KR Sig I K) (t t0 : ℕ) (ik : I)
-    (hL hR : PRNGBucketState T Sig K I) (spL spR : PRFPRNG.GameState Sig I K)
-    (hne : t0 ≠ t)
-    (hft : ∀ t', t' ≠ t → hL.fTable t' = hR.fTable t') :
-    AuthL11.LeComp
-      (fun (r1 : (K × PRNGBucketState T Sig K I) × PRFPRNG.GameState Sig I K)
-           (r2 : (K × PRNGBucketState T Sig K I) × PRFPRNG.GameState Sig I K) =>
-        r1.1.1 = r2.1.1 ∧
-        r1.1.2.cache = hL.cache ∧ r2.1.2.cache = hR.cache ∧
-        r1.1.2.corrRoot = hL.corrRoot ∧ r2.1.2.corrRoot = hR.corrRoot ∧
-        r1.1.2.lc = hL.lc ∧ r2.1.2.lc = hR.lc ∧
-        r1.2 = spL ∧ r2.2 = spR ∧
-        (∀ t', t' ≠ t → r1.1.2.fTable t' = r2.1.2.fTable t') ∧
-        r2.1.2.fTable t = hR.fTable t)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((lookupPRNGBucketF (T := T) (Sig := Sig) t0 ik).run hL)).run spL)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((lookupPRNGBucketF (T := T) (Sig := Sig) t0 ik).run hR)).run spR) := by
-  unfold lookupPRNGBucketF
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  rw [hft t0 hne]
-  cases hlk : (hR.fTable t0).lookup ik with
-  | some k =>
-    simp only [StateT.run_pure, simulateQ_pure]
-    exact AuthL11.LeComp.pure ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hft, rfl⟩
-  | none =>
-    simp only [StateT.run_bind, simulateQ_bind, AuthL11.simulateQ_pImpl_run_lift_sampleT,
-      bind_assoc]
-    refine AuthL11.LeComp.sample_bind ($ᵗ K) fun k _ => ?_
-    simp only [pure_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure]
-    refine AuthL11.LeComp.pure ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun t' ht' => ?_, ?_⟩
-    · by_cases heq : t' = t0
-      · subst heq; simp
-      · simp [heq, hft t' ht']
-    · simp [hne.symm]
-
-private theorem leComp_challPrf_lookupF_main
-    [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
-    (prng : PRFPRNG KR Sig I K) (t : ℕ) (ik : I)
-    (hR : PRNGBucketState T Sig K I) (spL spR : PRFPRNG.GameState Sig I K)
-    (hbL : spL.b = true)
-    (htab : spL.table = hR.fTable t) :
-    AuthL11.LeComp
-      (fun (r1 : Option (Sig × K) × PRFPRNG.GameState Sig I K)
-           (r2 : (K × PRNGBucketState T Sig K I) × PRFPRNG.GameState Sig I K) =>
-        r1.1 = none ∨
-        (r1.1 = some ((prng.up spL.σ ik).1, r2.1.1) ∧
-          r2.1.2.cache = hR.cache ∧ r2.1.2.corrRoot = hR.corrRoot ∧
-          r2.1.2.lc = hR.lc ∧ r2.2 = spR ∧
-          r1.2.σ = spL.σ ∧ r1.2.b = true ∧
-          (∀ t', t' ≠ t → r2.1.2.fTable t' = hR.fTable t') ∧
-          r1.2.table = r2.1.2.fTable t))
-      ((PRFPRNG.challPrfImpl prng ik).run spL)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((lookupPRNGBucketF (T := T) (Sig := Sig) t ik).run hR)).run spR) := by
-  rw [AuthL11.run_challPrfImpl]
-  by_cases hbadL : (spL.corr || spL.prng) = true
-  · simp only [hbadL, ↓reduceIte]
-    exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-  · unfold lookupPRNGBucketF
-    simp only [hbadL, hbL, Bool.false_eq_true, ↓reduceIte, htab,
-      StateT.run_bind, StateT.run_get, pure_bind]
-    cases hlk : (hR.fTable t).lookup ik with
-    | some k =>
-      simp only [StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure (Or.inr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, rfl⟩)
-    | none =>
-      simp only [StateT.run_bind, simulateQ_bind,
-        AuthL11.simulateQ_pImpl_run_lift_sampleT, bind_assoc]
-      refine AuthL11.LeComp.sample_bind ($ᵗ K) fun k _ => ?_
-      simp only [pure_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure]
-      refine AuthL11.LeComp.pure (Or.inr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun t' ht' => ?_, ?_⟩)
-      · simp [ht']
-      · simp
-
-private theorem leComp_rootSend_main_pre
-    [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
-    {Δbucket : ℕ} {par : Bool}
-    (prng : PRFPRNG KR Sig I K) (tL : Option ℕ) (t eMax : ℕ) (ik0 : I)
-    (rL0 rR0 : Option Sig)
-    (hL hR : PRNGBucketState T Sig K I) (spL spR : PRFPRNG.GameState Sig I K)
-    (htH : healEpoch tL ≤ t)
-    (hr0 : RelStepRoot (healEpoch tL) t (spPinStep Δbucket tL par t eMax spR.σ) eMax rL0 rR0)
-    (hcrL : hL.corrRoot = none) (hcrR : hR.corrRoot = none)
-    (hft : ∀ t0, t0 ≠ t → hL.fTable t0 = hR.fTable t0)
-    (htab : spL.table = hR.fTable t)
-    (hbL : spL.b = true) (hbR : spR.b = false)
-    (hσ_lt : eMax < t → spL.σ = spR.σ)
-    (hprfR_le : eMax ≤ t → spR.prf = false)
-    (hprngR : spR.prng = false)
-    (hcorrR : healEpoch tL ≤ eMax →
-      (eMax ≤ t ∨ inStage2BucketGen Δbucket tL par (t + 1) = true) → spR.corr = false) :
-    AuthL11.LeComp
-      (fun (r1 : (Option (Option Sig × K) × PRNGBucketState T Sig K I) × PRFPRNG.GameState Sig I K)
-           (r2 : (Option (Option Sig × K) × PRNGBucketState T Sig K I) × PRFPRNG.GameState Sig I K) =>
-        r1.1.1 = none ∨
-        ∃ rL' rR' kVal,
-          r1.1.1 = some (rL', kVal) ∧ r2.1.1 = some (rR', kVal) ∧
-          RelStepRoot (healEpoch tL) t (spPinStep Δbucket tL par t (eMax + 1) r2.2.σ) (eMax + 1) rL' rR' ∧
-          (t ≤ eMax →
-            spPinStep Δbucket tL par t (eMax + 1) r2.2.σ = spPinStep Δbucket tL par t eMax spR.σ ∨
-            spPinStep Δbucket tL par t (eMax + 1) r2.2.σ = none) ∧
-          r1.1.2.cache = hL.cache ∧ r2.1.2.cache = hR.cache ∧
-          r1.1.2.corrRoot = none ∧ r2.1.2.corrRoot = none ∧
-          r1.1.2.lc = hL.lc ∧ r2.1.2.lc = hR.lc ∧
-          (∀ t0, t0 ≠ t → r1.1.2.fTable t0 = r2.1.2.fTable t0) ∧
-          r1.2.table = r2.1.2.fTable t ∧
-          r1.2.b = true ∧ r2.2.b = false ∧
-          (eMax + 1 < t → r1.2.σ = r2.2.σ) ∧
-          (eMax + 1 ≤ t → r2.2.prf = false) ∧
-          r2.2.prng = false ∧
-          (healEpoch tL ≤ eMax + 1 →
-            (eMax + 1 ≤ t ∨ inStage2BucketGen Δbucket tL par (t + 1) = true) → r2.2.corr = false))
-      ((simulateQ (AuthL11.pImpl prng)
-        ((rootPRNGBucketHybrid (T := T) prng Δbucket tL par t (eMax + 1) false ik0 rL0).run hL)).run spL)
-      ((simulateQ (AuthL11.pImpl prng)
-        ((rootPRNGBucketHybrid (T := T) prng Δbucket tL par (t + 1) (eMax + 1) false ik0 rR0).run hR)).run spR) := by
-  rcases spL with ⟨σL, bL, corrL, prngL, prfL, tabL⟩
-  rcases spR with ⟨σR, bR, corrR, prngR, prfR, tabR⟩
-  dsimp only at hr0 htab hbL hbR hσ_lt hprfR_le hprngR hcorrR
-  subst hbL hbR hprngR htab
-  have hresL0 : resolveCorrRoot hL eMax rL0 = rL0 := resolveCorrRoot_of_corrRoot_none hcrL eMax rL0
-  have hresR0 : resolveCorrRoot hR eMax rR0 = rR0 := resolveCorrRoot_of_corrRoot_none hcrR eMax rR0
-  have hisSomeL : (false || hL.corrRoot.isSome) = false := by simp [hcrL]
-  have hisSomeR : (false || hR.corrRoot.isSome) = false := by simp [hcrR]
-  by_cases ht_lt : t < eMax + 1
-  · by_cases heq_t1 : eMax + 1 = t + 1
-    · have heMax_eq : eMax = t := by omega
-      subst heMax_eq
-      have hcorrR0 : corrR = false := hcorrR htH (Or.inl le_rfl)
-      have hprfR0 : prfR = false := hprfR_le le_rfl
-      subst hcorrR0 hprfR0
-      have hpin0 : spPinStep Δbucket tL par eMax eMax σR = some σR := by simp [spPinStep]
-      have hrL0_eq : rL0 = some σR := by
-        rcases hr0 with ⟨h, _⟩ | ⟨_, h, _⟩ | ⟨_, ⟨σ, hrL, hpin_eq⟩, _⟩ | ⟨h, _⟩
-        · omega
-        · omega
-        · rw [hpin0] at hpin_eq
-          rcases hpin_eq with h1 | h2
-          · cases h1; exact hrL
-          · cases h2
-        · omega
-      have hnlt_t1 : ¬ (eMax + 1 < eMax + 1) := by omega
-      have his_tH_false : (tL.isSome && decide (eMax + 1 = healEpoch tL)) = false := by
-        simp [show eMax + 1 ≠ healEpoch tL by omega]
-      unfold rootPRNGBucketHybrid
-      dsimp only
-      simp only [StateT.run_bind, StateT.run_get, pure_bind, Nat.add_sub_cancel,
-        ht_lt, hnlt_t1, hisSomeR, Bool.false_eq_true, ↓reduceIte,
-        his_tH_false, hrL0_eq]
-      by_cases hin : inStage2BucketGen Δbucket tL par (eMax + 1) = true
-      · simp only [hin, ↓reduceIte, StateT.run_pure, simulateQ_pure,
-          StateT.run_bind, simulateQ_bind, bind_assoc, simulateQ_pImpl_liftPBucket,
-          AuthL11.simulateQ_pImpl_challPrfQuery, AuthL11.run_challPrfImpl,
-          Bool.or_self, Bool.false_eq_true, pure_bind]
-        exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σR ik0).1, some (prng.up σR ik0).1,
-          (prng.up σR ik0).2, rfl, rfl,
-          Or.inr (Or.inr (Or.inr ⟨by omega, (prng.up σR ik0).1, rfl, rfl⟩)),
-          (fun _ => Or.inl (by simp [spPinStep, hin])),
-          rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
-          fun h => by omega, fun h => by omega, rfl, fun _ _ => rfl⟩)
-      · have hin_f : inStage2BucketGen Δbucket tL par (eMax + 1) = false :=
-          Bool.eq_false_iff.mpr hin
-        simp only [hin_f, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure,
-          StateT.run_bind, simulateQ_bind, bind_assoc, simulateQ_pImpl_liftPBucket,
-          AuthL11.simulateQ_pImpl_processQuery, AuthL11.run_processImpl_some,
-          AuthL11.simulateQ_pImpl_corrQuery, AuthL11.run_corrImpl, pure_bind]
-        exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σR ik0).1, some (prng.up σR ik0).1,
-          (prng.up σR ik0).2, rfl, rfl,
-          Or.inr (Or.inr (Or.inr ⟨by omega, (prng.up σR ik0).1, rfl, rfl⟩)),
-          (fun _ => Or.inr (by simp [spPinStep, hin_f])),
-          rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
-          fun h => by omega, fun _ => rfl, rfl,
-          (fun _ h => by
-            rcases h with h1 | h2
-            · omega
-            · cases h2)⟩)
-    · have ht1_lt : t + 1 < eMax + 1 := by omega
-      obtain ⟨σ0, hrL0_eq, hrR0_eq⟩ : ∃ σ0, rL0 = some σ0 ∧ rR0 = some σ0 := by
-        rcases hr0 with ⟨h, _⟩ | ⟨_, h, _⟩ | ⟨h, _⟩ | ⟨_, h⟩
-        · omega
-        · omega
-        · omega
-        · exact h
-      unfold rootPRNGBucketHybrid
-      dsimp only
-      simp only [StateT.run_bind, StateT.run_get, pure_bind, Nat.add_sub_cancel,
-        ht_lt, ht1_lt, ↓reduceIte, hrL0_eq, hrR0_eq]
-      exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σ0 ik0).1, some (prng.up σ0 ik0).1,
-        (prng.up σ0 ik0).2, rfl, rfl,
-        Or.inr (Or.inr (Or.inr ⟨ht_lt, (prng.up σ0 ik0).1, rfl, rfl⟩)),
-        (fun _ => Or.inl (by
-          simp [spPinStep, show ¬ eMax < t by omega, show ¬ eMax ≤ t by omega])),
-        rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
-        fun h => by omega, fun h => by omega, rfl,
-        (fun _ h => hcorrR (by omega) (Or.inr (h.resolve_left (by omega))))⟩)
-  · have heMax_lt_t : eMax < t := by omega
-    have hprfR := hprfR_le (Nat.le_of_lt heMax_lt_t)
-    have hσ_eq := hσ_lt heMax_lt_t
-    subst hprfR hσ_eq
-    have hnlt_t1 : ¬ (t + 1 < eMax + 1) := by omega
-    have hne_t1 : ¬ (eMax + 1 = t + 1) := by omega
-    unfold rootPRNGBucketHybrid
-    dsimp only
-    simp only [StateT.run_bind, StateT.run_get, pure_bind, Nat.add_sub_cancel,
-      ht_lt, hnlt_t1, hne_t1, hisSomeL, hisSomeR, Bool.false_eq_true, ↓reduceIte]
-    by_cases heq_t : eMax + 1 = t
-    · have hge_tH : (!(eMax + 1 < healEpoch tL)) = true := by simp; omega
-      simp only [heq_t, ↓reduceIte]
-      have hge_t : (!(t < healEpoch tL)) = true := by rw [← heq_t]; exact hge_tH
-      have his_eq : (tL.isSome && decide (t = healEpoch tL)) =
-          (tL.isSome && decide (eMax + 1 = healEpoch tL)) := by rw [heq_t]
-      by_cases his_tH : (tL.isSome && decide (eMax + 1 = healEpoch tL)) = true
-      · have his_t : (tL.isSome && decide (t = healEpoch tL)) = true := his_eq.trans his_tH
-        simp only [hge_t, his_t, ↓reduceIte,
-          StateT.run_bind, simulateQ_bind, bind_assoc, simulateQ_pImpl_liftPBucket,
-          AuthL11.simulateQ_pImpl_challPrngQuery,
-          AuthL11.simulateQ_pImpl_processQuery,
-          AuthL11.run_challPrngImpl_none, AuthL11.run_processImpl_none,
-          Bool.false_eq_true, pure_bind]
-        refine AuthL11.LeComp.sample_bind ($ᵗ I) fun Ir _ => ?_
-        cases prfL
-        · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, bind_assoc,
-            AuthL11.simulateQ_pImpl_run_lift_sampleT]
-          refine AuthL11.LeComp.sample_bind ($ᵗ K) fun kRand _ => ?_
-          simp only [StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σL Ir).1, none, kRand, rfl, rfl,
-            Or.inr (Or.inr (Or.inl ⟨rfl, ⟨(prng.up σL Ir).1, rfl, Or.inl (by simp [spPinStep])⟩, rfl⟩)),
-            fun h => by omega, rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
-            fun h => by omega, fun _ => rfl, rfl, fun _ _ => rfl⟩)
-        · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-      · have his_t_false : (tL.isSome && decide (t = healEpoch tL)) = false :=
-          his_eq.trans (Bool.eq_false_iff.mpr his_tH)
-        have hcorrR0 : corrR = false := by
-          apply hcorrR _ (Or.inl (Nat.le_of_lt heMax_lt_t))
-          cases tL with
-          | none => simp [healEpoch]
-          | some l =>
-            simp only [Option.isSome_some, Bool.true_and, decide_eq_true_eq] at his_tH
-            omega
-        simp only [hge_t, his_t_false, Bool.false_eq_true, ↓reduceIte]
-        by_cases hin : inStage2BucketGen Δbucket tL par t = true
-        · simp only [hin, ↓reduceIte,
-            StateT.run_bind, simulateQ_bind, bind_assoc, simulateQ_pImpl_liftPBucket,
-            AuthL11.simulateQ_pImpl_challPrfQuery,
-            AuthL11.simulateQ_pImpl_processQuery, AuthL11.run_processImpl_some,
-            Bool.false_eq_true, pure_bind]
-          refine (leComp_challPrf_lookupF_main prng t ik0 hR
-            { σ := σL, b := true, corr := corrL, prng := prngL, prf := prfL, table := hR.fTable t }
-            { σ := (prng.up σL ik0).1, b := false, corr := corrR, prng := false, prf := false,
-              table := tabR }
-            rfl rfl).bind ?_
-          rintro ⟨resL, spL1⟩ ⟨⟨kOut, hR1⟩, spR1⟩ hrel
-          rcases hrel with hnone | ⟨hresL, hcR1, hcrR1, hlcR1, hspR1, hσL1, hbL1, hft1, htab1⟩
-          · dsimp only at hnone; subst hnone
-            simp only [StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-          · dsimp only at hresL hcR1 hcrR1 hlcR1 hspR1 hσL1 hbL1 hft1 htab1
-            subst hresL hspR1
-            simp only [StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σL ik0).1, none, kOut, rfl, rfl,
-              Or.inr (Or.inr (Or.inl ⟨rfl, ⟨(prng.up σL ik0).1, rfl, Or.inl (by simp [spPinStep])⟩, rfl⟩)),
-              fun h => by omega, rfl, hcR1, hcrL, hcrR1.trans hcrR, rfl, hlcR1,
-              fun t0 ht0 => (hft t0 ht0).trans (hft1 t0 ht0).symm, htab1, hbL1, rfl,
-              fun h => by omega, fun _ => rfl, rfl, fun _ _ => hcorrR0⟩)
-        · simp only [hin, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_bind, simulateQ_bind, bind_assoc, simulateQ_pImpl_liftPBucket,
-            AuthL11.simulateQ_pImpl_processQuery, AuthL11.run_processImpl_some, pure_bind]
-          cases prfL
-          · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind,
-              StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σL ik0).1, none, (prng.up σL ik0).2,
-              rfl, rfl,
-              Or.inr (Or.inr (Or.inl ⟨rfl, ⟨(prng.up σL ik0).1, rfl, Or.inl (by simp [spPinStep])⟩, rfl⟩)),
-              fun h => by omega, rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
-              fun h => by omega, fun _ => rfl, rfl, fun _ _ => hcorrR0⟩)
-          · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-    · have heMax1_lt_t : eMax + 1 < t := by omega
-      simp only [heq_t, ↓reduceIte]
-      by_cases hge_tH : (!(eMax + 1 < healEpoch tL)) = true
-      · simp only [hge_tH, ↓reduceIte]
-        have hge_tH_prop : healEpoch tL ≤ eMax + 1 := by
-          simp only [Bool.not_eq_true', decide_eq_false_iff_not] at hge_tH; omega
-        by_cases his_tH : (tL.isSome && decide (eMax + 1 = healEpoch tL)) = true
-        · simp only [his_tH, ↓reduceIte,
-            StateT.run_bind, simulateQ_bind, bind_assoc, simulateQ_pImpl_liftPBucket,
-            AuthL11.simulateQ_pImpl_processQuery,
-            AuthL11.run_processImpl_none, Bool.false_eq_true, pure_bind]
-          cases prfL
-          · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, bind_assoc]
-            refine AuthL11.LeComp.sample_bind ($ᵗ I) fun Ir _ => ?_
-            simp only [pure_bind, StateT.run_bind, simulateQ_bind,
-              AuthL11.simulateQ_pImpl_run_lift_sampleT, bind_assoc]
-            refine AuthL11.LeComp.sample_bind ($ᵗ K) fun kRand _ => ?_
-            simp only [StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure (Or.inr ⟨none, none, kRand, rfl, rfl,
-              Or.inr (Or.inl ⟨hge_tH_prop, heMax1_lt_t, rfl, rfl⟩),
-              fun h => by omega, rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
-              fun _ => rfl, fun _ => rfl, rfl, fun _ _ => rfl⟩)
-          · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
-            exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-        · have hcorrR0 : corrR = false := by
-            apply hcorrR _ (Or.inl (Nat.le_of_lt heMax_lt_t))
-            cases tL with
-            | none => simp [healEpoch]
-            | some l =>
-              simp only [Option.isSome_some, Bool.true_and, decide_eq_true_eq] at his_tH
-              omega
-          simp only [his_tH, Bool.false_eq_true, ↓reduceIte]
-          by_cases hin : inStage2BucketGen Δbucket tL par (eMax + 1) = true
-          · simp only [hin, ↓reduceIte,
-              StateT.run_bind, simulateQ_bind, bind_assoc, simulateQ_pImpl_liftPBucket,
-              AuthL11.simulateQ_pImpl_processQuery, AuthL11.run_processImpl_some,
-              Bool.false_eq_true, pure_bind]
-            cases prfL
-            · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind,
-                StateT.run_bind, simulateQ_bind]
-              refine (leComp_lookupBucketF_main prng t (eMax + 1) ik0 hL hR
-                { σ := (prng.up σL ik0).1, b := true, corr := corrL, prng := prngL,
-                  prf := false, table := hR.fTable t }
-                { σ := (prng.up σL ik0).1, b := false, corr := corrR, prng := false,
-                  prf := false, table := tabR }
-                heq_t hft).bind ?_
-              rintro ⟨⟨kL, hL1⟩, spL1⟩ ⟨⟨kR, hR1⟩, spR1⟩
-                ⟨hk_eq, hcL1, hcR1, hcrL1, hcrR1, hlcL1, hlcR1, hspL1, hspR1, hft1, htab1⟩
-              dsimp only at hk_eq hcL1 hcR1 hcrL1 hcrR1 hlcL1 hlcR1 hspL1 hspR1 hft1 htab1
-              subst hk_eq hspL1 hspR1
-              simp only [StateT.run_pure, simulateQ_pure]
-              exact AuthL11.LeComp.pure (Or.inr ⟨none, none, kL, rfl, rfl,
-                Or.inr (Or.inl ⟨hge_tH_prop, heMax1_lt_t, rfl, rfl⟩),
-                fun h => by omega, hcL1, hcR1, hcrL1.trans hcrL, hcrR1.trans hcrR,
-                hlcL1, hlcR1, hft1, htab1.symm, rfl, rfl,
-                fun _ => rfl, fun _ => rfl, rfl, fun _ _ => hcorrR0⟩)
-            · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
-              exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-          · simp only [hin, Bool.false_eq_true, ↓reduceIte,
-              StateT.run_bind, simulateQ_bind, bind_assoc, simulateQ_pImpl_liftPBucket,
-              AuthL11.simulateQ_pImpl_processQuery, AuthL11.run_processImpl_some,
-              Bool.false_eq_true, pure_bind]
-            cases prfL
-            · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind,
-                StateT.run_pure, simulateQ_pure]
-              exact AuthL11.LeComp.pure (Or.inr ⟨none, none, (prng.up σL ik0).2, rfl, rfl,
-                Or.inr (Or.inl ⟨hge_tH_prop, heMax1_lt_t, rfl, rfl⟩),
-                fun h => by omega, rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
-                fun _ => rfl, fun _ => rfl, rfl, fun _ _ => hcorrR0⟩)
-            · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
-              exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-      · have hlt_tH : eMax + 1 < healEpoch tL := by
-          by_contra hle; exact hge_tH (by simp [hle])
-        simp only [hge_tH, Bool.false_eq_true, ↓reduceIte,
-          StateT.run_bind, simulateQ_bind, bind_assoc, simulateQ_pImpl_liftPBucket,
-          AuthL11.simulateQ_pImpl_processQuery, AuthL11.run_processImpl_some,
-          Bool.false_eq_true, pure_bind]
-        cases prfL
-        · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind,
-            AuthL11.simulateQ_pImpl_corrQuery, AuthL11.run_corrImpl,
-            StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σL ik0).1, some (prng.up σL ik0).1,
-            (prng.up σL ik0).2, rfl, rfl,
-            Or.inl ⟨hlt_tH, (prng.up σL ik0).1, rfl, rfl⟩,
-            fun h => by omega, rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
-            fun _ => rfl, fun _ => rfl, rfl, fun h _ => by omega⟩)
-        · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
-          exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
 
 private theorem run_rootSend_main_post
     [DecidableEq I] [SampleableType K]
@@ -9692,10 +6291,11 @@ private theorem leComp_startSend_sends_main_df
         have hrP : RelStepRoot (healEpoch tL) t
             (spPinStep (3 + Δcka) tL par t eMax spR.σ) eMax (esL.g.st P).root (esR.g.st P).root := by
           simpa [he_eq_max] using hm.vp_root P
-        refine (leComp_rootSend_main_pre (T := T) (Δbucket := 3 + Δcka) (par := par)
+        refine (leComp_rootSend_step (T := T) (Δbucket := 3 + Δcka) (par := par)
           prng tL t eMax ck.2.2 (esL.g.st P).root (esR.g.st P).root esL.h esR.h spL spR
           htLo hrP hm.corrRootL hm.corrRootR hm.fTable_ne hm.table_t
-          hm.spL_b hm.spR_b hm.sp_σ_lt hm.spR_prf_le hm.spR_prng hm.spR_corr).bind ?_
+          hm.spL_b hm.spR_b hm.sp_σ_lt (fun h => hm.spR_prf_le (by rcases h with h1 | ⟨h1, _⟩ <;> omega))
+          hm.spR_prng hm.spR_corr).bind ?_
         rintro ⟨⟨resL, hL1⟩, spL1⟩ ⟨⟨resR, hR1⟩, spR1⟩ hrel
         rcases hrel with hnone |
           ⟨rL', rR', kVal, hresL, hresR, hr_new, hσR_ge, hcL1, hcR1, hcrL1, hcrR1,
@@ -10479,13 +7079,13 @@ private theorem leComp_corrEPaperBucket_main_df
             · subst P'
               refine ⟨esL.g.epoch Q_corr.other, List.mem_cons_self, ?_⟩
               rw [hep_eq, hep_eC1, heC1_eq_t]
-              exact ltOpt_of_ge_healEpoch htLo
+              exact ltOpt_of_healEpoch_le htLo
             · have hP'_Qc : P' = Q_corr := by
                 cases P' <;> cases Q_corr <;> first | exact False.elim (hP' rfl) | rfl
               subst P'
               have hmemL : (Q_corr, eC) ∈ esL.g.corrs := by
                 rw [AuthL11.eraseSt_corrs hsync.g_eq]; exact hmem_corr
-              exact ⟨eC, List.mem_cons_of_mem _ hmemL, ltOpt_of_ge_healEpoch htH_eC⟩
+              exact ⟨eC, List.mem_cons_of_mem _ hmemL, ltOpt_of_healEpoch_le htH_eC⟩
 
 /-! ### 5. Full Oracle Dispatcher `stepPMainDF`, `leComp_stepPMainDF`, and Initial `SyncMainDF` -/
 
@@ -10697,203 +7297,6 @@ private theorem support_lookupPRNGBucketF_lc_n3
       support_pure, Set.mem_singleton_iff] at hr2
     subst hr2; rfl
 
-private theorem support_rootPRNGBucketHybrid_lc_n3
-    [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
-    (prng : PRFPRNG KR Sig I K) (Δbucket : ℕ) (tL : Option ℕ) (par : Bool) (m t0 : ℕ) (pl : Bool)
-    (ik0 : I) (σv0 : Option Sig)
-    (h0 : PRNGBucketState T Sig K I) (sp0 : PRFPRNG.GameState Sig I K)
-    {r : (Option (Option Sig × K) × PRNGBucketState T Sig K I) × PRFPRNG.GameState Sig I K}
-    (hr : r ∈ support ((simulateQ (AuthL11.pImpl prng)
-      ((rootPRNGBucketHybrid prng Δbucket tL par m t0 pl ik0 σv0).run h0)).run sp0)) :
-    r.1.2.lc = h0.lc := by
-  unfold rootPRNGBucketHybrid at hr
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hr
-  by_cases hc1 : m < t0
-  · simp only [hc1, ↓reduceIte] at hr
-    cases hres : resolveCorrRoot h0 (t0 - 1) σv0 with
-    | none =>
-      rw [hres] at hr
-      simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-      subst hr; rfl
-    | some σ =>
-      rw [hres] at hr
-      simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-      subst hr; rfl
-  · simp only [hc1, ↓reduceIte] at hr
-    by_cases hc2 : (pl || h0.corrRoot.isSome) = true
-    · simp only [hc2, ↓reduceIte] at hr
-      cases hres : resolveCorrRoot h0 (t0 - 1) σv0 with
-      | some σ =>
-        rw [hres] at hr
-        simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-        subst hr; rfl
-      | none =>
-        rw [hres] at hr
-        simp only [StateT.run_bind, simulateQ_bind] at hr
-        rw [MonadAttach.mem_support_bind] at hr
-        rcases hr with ⟨⟨⟨o, hq⟩, sp1⟩, hq_mem, hr2⟩
-        have hhq := mem_support_liftM_hm_pImpl prng _ h0 sp0 hq_mem
-        dsimp only at hhq hr2; rw [hhq] at hr2
-        cases o with
-        | none =>
-          simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
-          subst hr2; rfl
-        | some σ =>
-          simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure,
-            simulateQ_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hr2
-          subst hr2; rfl
-    · simp only [hc2, Bool.false_eq_true, ↓reduceIte] at hr
-      by_cases hc3 : t0 = m
-      · subst hc3
-        simp only [↓reduceIte] at hr
-        by_cases hc3a : (tL.isSome && decide (t0 = healEpoch tL)) = true
-        · simp only [hc3a, ↓reduceIte, StateT.run_bind, simulateQ_bind] at hr
-          rw [MonadAttach.mem_support_bind] at hr
-          rcases hr with ⟨⟨⟨o1, hq1⟩, sp1⟩, hq1_mem, hr2⟩
-          have hhq1 := mem_support_liftM_hm_pImpl prng _ h0 sp0 hq1_mem
-          dsimp only at hhq1 hr2; rw [hhq1] at hr2
-          cases o1 with
-          | none =>
-            simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
-            subst hr2; rfl
-          | some kOut =>
-            simp only [StateT.run_bind, simulateQ_bind] at hr2
-            rw [MonadAttach.mem_support_bind] at hr2
-            rcases hr2 with ⟨⟨⟨o2, hq2⟩, sp2⟩, hq2_mem, hr3⟩
-            have hhq2 := mem_support_liftM_hm_pImpl prng _ h0 sp1 hq2_mem
-            dsimp only at hhq2 hr3; rw [hhq2] at hr3
-            cases o2 with
-            | none =>
-              simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hr3
-              subst hr3; rfl
-            | some σOut =>
-              simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hr3
-              subst hr3; rfl
-        · simp only [hc3a, Bool.false_eq_true, ↓reduceIte] at hr
-          by_cases hc3b : inStage2BucketGen Δbucket tL par t0 = true
-          · simp only [hc3b, ↓reduceIte, StateT.run_bind, simulateQ_bind] at hr
-            rw [MonadAttach.mem_support_bind] at hr
-            rcases hr with ⟨⟨⟨o1, hq1⟩, sp1⟩, hq1_mem, hr2⟩
-            have hhq1 := mem_support_liftM_hm_pImpl prng _ h0 sp0 hq1_mem
-            dsimp only at hhq1 hr2; rw [hhq1] at hr2
-            cases o1 with
-            | none =>
-              simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hr2
-              subst hr2; rfl
-            | some sk =>
-              simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hr2
-              subst hr2; rfl
-          · simp only [hc3b, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, simulateQ_bind] at hr
-            rw [MonadAttach.mem_support_bind] at hr
-            rcases hr with ⟨⟨⟨o1, hq1⟩, sp1⟩, hq1_mem, hr2⟩
-            have hhq1 := mem_support_liftM_hm_pImpl prng _ h0 sp0 hq1_mem
-            dsimp only at hhq1 hr2; rw [hhq1] at hr2
-            cases o1 with
-            | none =>
-              simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hr2
-              subst hr2; rfl
-            | some kOut =>
-              simp only [StateT.run_bind, simulateQ_bind] at hr2
-              rw [MonadAttach.mem_support_bind] at hr2
-              rcases hr2 with ⟨⟨⟨o2, hq2⟩, sp2⟩, hq2_mem, hr3⟩
-              have hhq2 := mem_support_liftM_hm_pImpl prng _ h0 sp1 hq2_mem
-              dsimp only at hhq2 hr3; rw [hhq2] at hr3
-              cases o2 with
-              | none =>
-                simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                  Set.mem_singleton_iff] at hr3
-                subst hr3; rfl
-              | some σOut =>
-                simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                  Set.mem_singleton_iff] at hr3
-                subst hr3; rfl
-      · simp only [hc3, ↓reduceIte] at hr
-        by_cases hc4 : (!(decide (t0 < healEpoch tL))) = true
-        · simp only [hc4, ↓reduceIte] at hr
-          by_cases hc4a : (tL.isSome && decide (t0 = healEpoch tL)) = true
-          · simp only [hc4a, ↓reduceIte, StateT.run_bind, simulateQ_bind] at hr
-            rw [MonadAttach.mem_support_bind] at hr
-            rcases hr with ⟨⟨⟨o1, hq1⟩, sp1⟩, hq1_mem, hr2⟩
-            have hhq1 := mem_support_liftM_hm_pImpl prng _ h0 sp0 hq1_mem
-            dsimp only at hhq1 hr2; rw [hhq1] at hr2
-            cases o1 with
-            | none =>
-              simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hr2
-              subst hr2; rfl
-            | some _ =>
-              simp only [StateT.run_bind, simulateQ_bind,
-                AuthL11.simulateQ_pImpl_run_lift_sampleT, bind_assoc] at hr2
-              rw [MonadAttach.mem_support_bind] at hr2
-              rcases hr2 with ⟨kSample, _, hr3⟩
-              simp only [pure_bind, StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hr3
-              subst hr3; rfl
-          · simp only [hc4a, Bool.false_eq_true, ↓reduceIte] at hr
-            by_cases hc4b : inStage2BucketGen Δbucket tL par t0 = true
-            · simp only [hc4b, ↓reduceIte, StateT.run_bind, simulateQ_bind] at hr
-              rw [MonadAttach.mem_support_bind] at hr
-              rcases hr with ⟨⟨⟨o1, hq1⟩, sp1⟩, hq1_mem, hr2⟩
-              have hhq1 := mem_support_liftM_hm_pImpl prng _ h0 sp0 hq1_mem
-              dsimp only at hhq1 hr2; rw [hhq1] at hr2
-              cases o1 with
-              | none =>
-                simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                  Set.mem_singleton_iff] at hr2
-                subst hr2; rfl
-              | some _ =>
-                simp only [StateT.run_bind, simulateQ_bind] at hr2
-                rw [MonadAttach.mem_support_bind] at hr2
-                rcases hr2 with ⟨rl, hrl1, hr3⟩
-                simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                  Set.mem_singleton_iff] at hr3
-                subst hr3
-                exact support_lookupPRNGBucketF_lc_n3 prng t0 ik0 h0 sp1 hrl1
-            · simp only [hc4b, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, simulateQ_bind] at hr
-              rw [MonadAttach.mem_support_bind] at hr
-              rcases hr with ⟨⟨⟨o1, hq1⟩, sp1⟩, hq1_mem, hr2⟩
-              have hhq1 := mem_support_liftM_hm_pImpl prng _ h0 sp0 hq1_mem
-              dsimp only at hhq1 hr2; rw [hhq1] at hr2
-              cases o1 with
-              | none =>
-                simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                  Set.mem_singleton_iff] at hr2
-                subst hr2; rfl
-              | some _ =>
-                simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                  Set.mem_singleton_iff] at hr2
-                subst hr2; rfl
-        · simp only [hc4, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, simulateQ_bind] at hr
-          rw [MonadAttach.mem_support_bind] at hr
-          rcases hr with ⟨⟨⟨o1, hq1⟩, sp1⟩, hq1_mem, hr2⟩
-          have hhq1 := mem_support_liftM_hm_pImpl prng _ h0 sp0 hq1_mem
-          dsimp only at hhq1 hr2; rw [hhq1] at hr2
-          cases o1 with
-          | none =>
-            simp only [StateT.run_pure, simulateQ_pure, support_pure,
-              Set.mem_singleton_iff] at hr2
-            subst hr2; rfl
-          | some kOut =>
-            simp only [StateT.run_bind, simulateQ_bind] at hr2
-            rw [MonadAttach.mem_support_bind] at hr2
-            rcases hr2 with ⟨⟨⟨o2, hq2⟩, sp2⟩, hq2_mem, hr3⟩
-            have hhq2 := mem_support_liftM_hm_pImpl prng _ h0 sp1 hq2_mem
-            dsimp only at hhq2 hr3; rw [hhq2] at hr3
-            cases o2 with
-            | none =>
-              simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hr3
-              subst hr3; rfl
-            | some σOut =>
-              simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hr3
-              subst hr3; rfl
-
 private theorem support_vSend_main_lc_pres [DecidableEq T] [DecidableEq I] [Inhabited E]
     [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
@@ -10907,83 +7310,10 @@ private theorem support_vSend_main_lc_pres [DecidableEq T] [DecidableEq I] [Inha
     (hr : r ∈ support ((simulateQ (AuthL11.pImpl prng)
       ((vSend (hooksPRNGBucketMain cka prng fs Δcka qep tL par m) ctx P vp msg none r0).run h)).run sp)) :
     r.1.2.lc = some e0 := by
-  unfold vSend at hr
-  dsimp only at hr
-  by_cases hs : vp.id.sendsIn (vp.tcur + 1) = true
-  · simp only [hs, ↓reduceIte, StateT.run_bind, simulateQ_bind] at hr
-    rw [MonadAttach.mem_support_bind] at hr
-    rcases hr with ⟨⟨⟨o, h1⟩, sp1⟩, hrs1, hr2⟩
-    have hss : h1.lc = some e0 := by
-      unfold hooksPRNGBucketMain hooksPRNGBucketMainGen hooksPRNGBucketHybridGen at hrs1
-      dsimp only at hrs1
-      simp only [StateT.run_bind, StateT.run_get, pure_bind, hlc, Option.isNone_some,
-        Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hrs1
-      have hbody : ∀ (coins : CCoins)
-          (hrs2 : ((o, h1), sp1) ∈ support ((simulateQ (AuthL11.pImpl prng)
-            ((do
-              let c := cka.send vp.γ coins
-              match ← rootPRNGBucketHybrid prng (3 + Δcka) tL par m (vp.tcur + 1)
-                  (postLeak tL ctx) c.2.2 vp.root with
-              | none => return none
-              | some (σ', kVal) =>
-                modify fun s : PRNGBucketState T Sig K I =>
-                  { s with cache := Function.update s.cache (vp.tcur + 1) (some (c.2.1, σ', kVal)) }
-                return some (c.1, c.2.1, σ', fs.initSender kVal)).run h)).run sp)),
-          h1.lc = some e0 := by
-        intro coins hrs2
-        simp only [StateT.run_bind, simulateQ_bind] at hrs2
-        rw [MonadAttach.mem_support_bind] at hrs2
-        rcases hrs2 with ⟨⟨⟨oroot, hroot⟩, sproot⟩, hrr1, hrb2⟩
-        have hrlc : hroot.lc = h.lc :=
-          support_rootPRNGBucketHybrid_lc_n3 prng (3 + Δcka) tL par m (vp.tcur + 1)
-            (postLeak tL ctx) (cka.send vp.γ coins).2.2 vp.root h sp hrr1
-        cases oroot with
-        | none =>
-          simp only [StateT.run_pure, simulateQ_pure, support_pure,
-            Set.mem_singleton_iff] at hrb2
-          have hh1 : h1 = hroot := (Prod.mk.inj (Prod.mk.inj hrb2).1).2
-          exact (congrArg PRNGBucketState.lc hh1).trans (hrlc.trans hlc)
-        | some sk =>
-          rcases sk with ⟨σ', kVal⟩
-          simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure,
-            simulateQ_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hrb2
-          have hh1 : h1 =
-              { hroot with cache := Function.update hroot.cache (vp.tcur + 1) (some ((cka.send vp.γ coins).2.1, σ', kVal)) } :=
-            (Prod.mk.inj (Prod.mk.inj hrb2).1).2
-          rw [hh1]
-          exact hrlc.trans hlc
-      cases r0 with
-      | some coins =>
-        exact hbody coins hrs1
-      | none =>
-        rw [StateT.run_bind, simulateQ_bind, StateT.run_bind,
-          AuthL11.simulateQ_pImpl_run_lift_sampleT, bind_assoc, MonadAttach.mem_support_bind] at hrs1
-        rcases hrs1 with ⟨coins, _, hrs2⟩
-        rw [pure_bind] at hrs2
-        exact hbody coins hrs2
-    cases o with
-    | none =>
-      simp only [pure_bind, StateT.run_pure, simulateQ_pure, support_pure,
-        Set.mem_singleton_iff] at hr2
-      subst hr2; exact hss
-    | some quad =>
-      rcases quad with ⟨γ', T', σ', ss'⟩
-      simp only [hooksPRNGBucketMain, hooksPRNGBucketMainGen, hooksPRNGBucketHybridGen,
-        pure_bind, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
-      subst hr2; exact hss
-  · simp only [Bool.eq_false_iff.mpr hs, Bool.false_eq_true, ↓reduceIte, pure_bind] at hr
-    cases hvs : vp.vS with
-    | none =>
-      rw [hvs] at hr
-      simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-      subst hr; exact hlc
-    | some ss =>
-      rw [hvs] at hr
-      simp only [hooksPRNGBucketMain, hooksPRNGBucketMainGen, hooksPRNGBucketHybridGen,
-        pure_bind, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-      subst hr; exact hlc
+  have h1 := (support_vSend_main_props cka prng fs Δcka qep tL par m ctx P vp msg r0 h sp hr).1
+  simpa [hlc] using h1
 
-private theorem support_vRecv_main_props [DecidableEq T] [DecidableEq I]
+private theorem support_vRecv_main_props [DecidableEq T] [DecidableEq I] [Inhabited E]
     [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (m : ℕ)
@@ -10997,109 +7327,13 @@ private theorem support_vRecv_main_props [DecidableEq T] [DecidableEq I]
     r.1.2 = h ∧
       ∀ vp' t' i' m', r.1.1 = some (some (vp', t', i', m')) →
         t' = c.1.1 ∧ vp'.id = vp.id ∧ vp'.tcur = max vp.tcur c.1.1 := by
-  unfold vRecv at hr
-  dsimp only at hr
-  by_cases hg : (vp.id.sendsIn c.1.1 || decide (vp.tcur + 1 < c.1.1)) = true
-  · simp only [hg, ↓reduceIte, StateT.run_pure, simulateQ_pure, support_pure,
-      Set.mem_singleton_iff] at hr
-    subst hr; exact ⟨rfl, by intro _ _ _ _ h0; cases h0⟩
-  · simp only [hg, Bool.false_eq_true, ↓reduceIte] at hr
-    by_cases hn : c.1.1 = vp.tcur + 1
-    · simp only [hn, ↓reduceIte] at hr
-      cases htn : c.1.2 with
-      | none =>
-        rw [htn] at hr
-        simp only [] at hr
-        subst hr; exact ⟨rfl, by intro _ _ _ _ h0; cases h0⟩
-      | some tn0 =>
-        rw [htn] at hr
-        simp only [StateT.run_bind, simulateQ_bind] at hr
-        rw [MonadAttach.mem_support_bind] at hr
-        rcases hr with ⟨⟨⟨sr, h1⟩, sp1⟩, hsr, hr2⟩
-        have hh1 : h1 = h := by
-          unfold hooksPRNGBucketMain hooksPRNGBucketMainGen at hsr
-          dsimp only at hsr
-          simp only [StateT.run_bind, StateT.run_get, pure_bind] at hsr
-          cases hc : h.cache (vp.tcur + 1) with
-          | none =>
-            rw [hc] at hsr; dsimp only at hsr
-            split_ifs at hsr <;>
-              simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hsr <;>
-              exact (Prod.mk.inj (Prod.mk.inj hsr).1).2
-          | some entry =>
-            rcases entry with ⟨tCached, σc, kVal⟩
-            rw [hc] at hsr; dsimp only at hsr
-            by_cases hTc : tCached = tn0
-            · subst hTc
-              simp only [↓reduceIte, StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hsr
-              exact (Prod.mk.inj (Prod.mk.inj hsr).1).2
-            · simp only [hTc, ↓reduceIte] at hsr
-              split_ifs at hsr <;>
-                simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                  Set.mem_singleton_iff] at hsr <;>
-                exact (Prod.mk.inj (Prod.mk.inj hsr).1).2
-        subst hh1
-        cases sr with
-        | none =>
-          simp only [] at hr2
-          subst hr2; exact ⟨rfl, by intro _ _ _ _ h0; cases h0⟩
-        | some opt_sr =>
-          cases opt_sr with
-          | none =>
-            simp only [] at hr2
-            subst hr2; exact ⟨rfl, by intro _ _ _ _ h0; cases h0⟩
-          | some gsr =>
-            rcases gsr with ⟨γ', σ', rs⟩
-            simp only [Function.update_self, hooksPRNGBucketMain, hooksPRNGBucketMainGen,
-              hooksPRNGBucketHybridGen, pure_bind] at hr2
-            cases hfs : fs.receive rs c.1 c.2 with
-            | none =>
-              rw [hfs] at hr2
-              simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hr2
-              subst hr2; exact ⟨rfl, by intro _ _ _ _ h0; cases h0⟩
-            | some out =>
-              rcases out with ⟨rs', i', m'⟩
-              rw [hfs] at hr2
-              simp only [StateT.run_pure, simulateQ_pure, support_pure,
-                Set.mem_singleton_iff] at hr2
-              subst hr2
-              refine ⟨rfl, fun vp' t' i1 m1 h0 => ?_⟩
-              simp only [Option.some.injEq, Prod.mk.injEq] at h0
-              rcases h0 with ⟨rfl, rfl, rfl, rfl⟩
-              exact ⟨hn.symm, rfl, by simp [hn]⟩
-    · simp only [hn, ↓reduceIte, pure_bind] at hr
-      have hle_tcur : c.1.1 ≤ vp.tcur := by
-        simp only [Bool.or_eq_true, decide_eq_true_eq] at hg
-        omega
-      cases hvr : vp.vR c.1.1 with
-      | none =>
-        rw [hvr] at hr
-        simp only [StateT.run_pure, simulateQ_pure, support_pure,
-          Set.mem_singleton_iff] at hr
-        subst hr; exact ⟨rfl, by intro _ _ _ _ h0; cases h0⟩
-      | some rs =>
-        rw [hvr] at hr
-        simp only [hooksPRNGBucketMain, hooksPRNGBucketMainGen, hooksPRNGBucketHybridGen,
-          pure_bind] at hr
-        cases hfs : fs.receive rs c.1 c.2 with
-        | none =>
-          rw [hfs] at hr
-          simp only [StateT.run_pure, simulateQ_pure, support_pure,
-            Set.mem_singleton_iff] at hr
-          subst hr; exact ⟨rfl, by intro _ _ _ _ h0; cases h0⟩
-        | some out =>
-          rcases out with ⟨rs', i', m'⟩
-          rw [hfs] at hr
-          simp only [StateT.run_pure, simulateQ_pure, support_pure,
-            Set.mem_singleton_iff] at hr
-          subst hr
-          refine ⟨rfl, fun vp' t' i1 m1 h0 => ?_⟩
-          simp only [Option.some.injEq, Prod.mk.injEq] at h0
-          rcases h0 with ⟨rfl, rfl, rfl, rfl⟩
-          exact ⟨rfl, rfl, (Nat.max_eq_left hle_tcur).symm⟩
+  obtain ⟨ans, hrun, hprops⟩ := vRecv_main_run cka prng fs Δcka qep tL par m g P vp c rec h
+  rw [hrun] at hr
+  simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr
+  subst hr
+  refine ⟨rfl, fun vp' t' i' m' heq => ?_⟩
+  obtain ⟨h1, _, _, h4, h5⟩ := hprops vp' t' i' m' heq
+  exact ⟨h1, h4, h5⟩
 
 private theorem support_reveal_main_lc_pres [DecidableEq T] [DecidableEq I]
     [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -11112,43 +7346,9 @@ private theorem support_reveal_main_lc_pres [DecidableEq T] [DecidableEq I]
     (hr : r ∈ support ((simulateQ (AuthL11.pImpl prng)
       (((hooksPRNGBucketMain cka prng fs Δcka qep tL par m).reveal ctx P vp).run h)).run sp)) :
     r.1.1 = none ∨ r.1.2.lc = some e0 := by
-  unfold hooksPRNGBucketMain hooksPRNGBucketMainGen hooksPRNGBucketHybridGen at hr
-  dsimp only at hr
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hr
-  cases hres : resolveCorrRoot h vp.tcur vp.root with
-  | some σ =>
-    rw [hres] at hr; dsimp only at hr
-    by_cases hc1 : (!(decide (vp.tcur < healEpoch tL)) && h.corrRoot.isNone) = true
-    · simp only [hc1, ↓reduceIte, StateT.run_bind, StateT.run_modify, pure_bind,
-        hlc, Option.isNone_some, Bool.and_false, Bool.false_and, Bool.false_eq_true,
-        StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-      subst hr; exact Or.inr rfl
-    · simp only [hc1, Bool.false_eq_true, ↓reduceIte,
-        hlc, Option.isNone_some, Bool.and_false, Bool.false_and,
-        StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-      subst hr; exact Or.inr hlc
-  | none =>
-    rw [hres] at hr; dsimp only at hr
-    by_cases hc1 : ((!postLeak tL ctx && h.corrRoot.isNone && !(decide (vp.tcur < healEpoch tL))) &&
-        (vp.tcur == max (ctx.epoch .A) (ctx.epoch .B))) = true
-    · simp only [hc1, ↓reduceIte, StateT.run_bind, simulateQ_bind] at hr
-      rw [MonadAttach.mem_support_bind] at hr
-      rcases hr with ⟨⟨⟨o, hq⟩, sp1⟩, hq_mem, hr2⟩
-      have hhq := mem_support_liftM_hm_pImpl prng _ h sp hq_mem
-      dsimp only at hhq hr2; rw [hhq] at hr2
-      cases o with
-      | none =>
-        simp only [StateT.run_pure, simulateQ_pure, support_pure,
-          Set.mem_singleton_iff] at hr2
-        subst hr2; exact Or.inl rfl
-      | some σOut =>
-        simp only [StateT.run_bind, StateT.run_modify, pure_bind, hlc, Option.isNone_some,
-          Bool.false_eq_true, ↓reduceIte,
-          StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr2
-        subst hr2; exact Or.inr rfl
-    · simp only [hc1, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, simulateQ_pure,
-        support_pure, Set.mem_singleton_iff] at hr
-      subst hr; exact Or.inl rfl
+  rcases support_reveal_main_lc cka prng fs Δcka qep tL par m ctx P vp h sp hr with h1 | h2
+  · exact Or.inl h1
+  · exact Or.inr (by simpa [hlc] using h2)
 
 private theorem epMgmt_corrs_leaks_sub_df {St Msg C : Type}
     {s s₁ : GameState St Msg C} {Δ qep : ℕ} {P : Party} {bad : Bool}
@@ -11174,63 +7374,6 @@ private theorem run_commitE_mainDF
     (commitE (hooksPRNGBucketMain cka prng fs Δcka qep tL par m) s P old new pos).run es =
       pure (some (s.accept P new pos), es) :=
   run_commitE_PRNGBucket cka prng fs Δcka qep tL par m s P old new pos es
-
-private theorem stepPMainDF_state_eq_of_abort_or_win
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (m : ℕ)
-    (q : (AuthL11.SMSpecDF Γ T Sig SS RS M CCoins E).Domain)
-    (es : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketState T Sig K I))
-    (winEp : Option ℕ) (sp : PRFPRNG.GameState Sig I K)
-    (haw : es.abort = true ∨ es.g.win = true) :
-    ∀ r ∈ support (stepPMainDF cka prng fs Δcka qep tL par m q (es, winEp) sp),
-      r.1.2 = (es, winEp) := by
-  intro r hr
-  have hor : (es.abort || es.g.win) = true := by rcases haw with h | h <;> simp [h]
-  have hno_flip : (!es.g.win && es.g.win) = false := by cases es.g.win <;> simp
-  unfold stepPMainDF implEDFPaperBucket withWinEpDF at hr
-  simp only [StateT.run_mk, StateT.run_bind, simulateQ_bind, MonadAttach.mem_support_bind] at hr
-  rcases hr with ⟨r0, hr0, hr_end⟩
-  simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr_end
-  subst hr_end
-  have hes_eq : r0.1.2 = es := by
-    rcases q with n | (((((arg | arg) | arg) | arg) | P) | df)
-    · simp [implEDFPaperBucketRaw, coinsE, AuthL11.pImpl, StateT.run_lift, simulateQ_bind,
-        simulateQ_query, map_eq_bind_pure_comp, bind_assoc] at hr0
-      rcases hr0 with ⟨_, _, rfl⟩; rfl
-    · rcases arg with ⟨P, msg, r_coins⟩
-      simp only [implEDFPaperBucketRaw, QueryImpl.add_apply, transmitEBucket,
-        StateT.run_bind, StateT.run_get, pure_bind, hor, ↓reduceIte,
-        StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr0
-      subst hr0; rfl
-    · simp [implEDFPaperBucketRaw, challEBucket] at hr0
-      subst hr0; rfl
-    · rcases arg with ⟨P, c⟩
-      simp only [implEDFPaperBucketRaw, QueryImpl.add_apply, deliverE,
-        StateT.run_bind, StateT.run_get, pure_bind, hor, ↓reduceIte,
-        StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr0
-      subst hr0; rfl
-    · rcases arg with ⟨P, c⟩
-      have hg : (es.abort || es.g.win || (es.g.inTransit P.other c).isSome ||
-          !es.g.safeInj (2 + Δcka)) = true := by simp [hor]
-      simp only [implEDFPaperBucketRaw, QueryImpl.add_apply, injectE,
-        StateT.run_bind, StateT.run_get, pure_bind, hg, ↓reduceIte,
-        StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr0
-      subst hr0; rfl
-    · have hg : (es.abort || es.g.win || !es.g.corrAllowedPaper P) = true := by simp [hor]
-      simp only [implEDFPaperBucketRaw, QueryImpl.add_apply, corrEPaperBucket,
-        StateT.run_bind, StateT.run_get, pure_bind, hg, ↓reduceIte,
-        StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr0
-      subst hr0; rfl
-    · rcases df with ⟨P, c, c'⟩
-      simp only [implEDFPaperBucketRaw, QueryImpl.add_apply, deliverForgeE,
-        StateT.run_bind, StateT.run_get, pure_bind, hor, ↓reduceIte,
-        StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr0
-      subst hr0; rfl
-  rw [hes_eq]
-  simp [hno_flip]
 
 private theorem mem_support_liftH_pImpl
     [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
@@ -11531,7 +7674,7 @@ private theorem stepPMainDF_doomed
   intro r hr
   rcases st with ⟨es, winEp⟩
   by_cases haw : es.abort = true ∨ es.g.win = true
-  · rw [stepPMainDF_state_eq_of_abort_or_win cka prng fs Δcka qep tL par m q es winEp sp haw r hr]
+  · rw [stepPBucketLcEqMain_state_eq_of_abort_or_win cka prng fs Δcka qep tL par m q (es, winEp) sp haw r hr]
     exact hd
   · have hab_f : es.abort = false := by cases h : es.abort <;> simp_all
     have hwin_f : es.g.win = false := by cases h : es.g.win <;> simp_all
@@ -11716,10 +7859,10 @@ private theorem T1_gatedSucc_le [DecidableEq T] [DecidableEq I] [DecidableEq M] 
     prng tL t lam (prng.init kr) htH)) _ _ ?_
   rintro ⟨⟨resL, hL0⟩, spL0⟩ ⟨⟨resR, hR0⟩, spR0⟩ ⟨hmemL, hmemR, hrel0⟩
   have hlcL0 : hL0.lc = none :=
-    support_rootPRNGBucketHybrid_lc_n3 prng (3 + Δcka) tL par t 0 false lam none
+    support_rootPRNGBucketHybrid_lc prng (3 + Δcka) tL par t 0 false lam none
       {} { σ := prng.init kr, b := true } hmemL
   have hlcR0 : hR0.lc = none :=
-    support_rootPRNGBucketHybrid_lc_n3 prng (3 + Δcka) tL par (t + 1) 0 false lam none
+    support_rootPRNGBucketHybrid_lc prng (3 + Δcka) tL par (t + 1) 0 false lam none
       {} { σ := prng.init kr, b := false } hmemR
   rcases hrel0 with hnone |
     ⟨rL0, rR0, kVal, hresL, hresR, hr0, hcL0, hcR0, hcrL0, hcrR0, hft0, htab0,

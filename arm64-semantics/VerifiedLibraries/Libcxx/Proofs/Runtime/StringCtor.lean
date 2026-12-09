@@ -50,7 +50,7 @@ public section
 
 namespace VerifiedLibraries.Libcxx
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.CxxAbi
 open VerifiedLibraries.MuslRust
 
@@ -166,10 +166,10 @@ private theorem sso_bytes24_split {p : BitVec 64} {dq : Dfrac}
     simp only [ssoBytes24, List.length_append, List.length_cons, List.length_nil]; omega
   have h128 : Arm64.leBytes128 (Arm64.word128OfBytesLE (ssoBytes24 bs slack) 0) =
       (ssoBytes24 bs slack).take 16 := by
-    simpa using Carbon.Pure.leBytes128_word128OfBytesLE (xs := ssoBytes24 bs slack) (off := 0) (by omega)
+    simpa using AtomSep.Pure.leBytes128_word128OfBytesLE (xs := ssoBytes24 bs slack) (off := 0) (by omega)
   have h64 : Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoBytes24 bs slack) 16) =
       (ssoBytes24 bs slack).drop 16 := by
-    have h := Carbon.Pure.leBytes64_word64OfBytesLE (xs := ssoBytes24 bs slack) (off := 16) (by omega)
+    have h := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := ssoBytes24 bs slack) (off := 16) (by omega)
     have htake : ((ssoBytes24 bs slack).drop 16).take 8 = (ssoBytes24 bs slack).drop 16 :=
       List.take_of_length_le (by simp [hall_len])
     simpa [htake] using h
@@ -282,17 +282,7 @@ private theorem libcxxStringAt_unfold (block : BitVec 64 → Nat → SepProp)
     heap (physAvail - libcxxStringInitPhysCost bs.length)
          (slotsAvail - libcxxStringInitSlotsCost bs.length)
 
-@[simp] theorem libcxxStringInitCopyCtorExternalExactSpec_frameX16
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)
-    (bs : List (BitVec 8)) (physAvail slotsAvail newStack : Nat) :
-    (libcxxStringInitCopyCtorExternalExactSpec heap block dq bs physAvail slotsAvail newStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringInitCopyCtorExternalExactSpec_frameX30
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)
-    (bs : List (BitVec 8)) (physAvail slotsAvail newStack : Nat) :
-    (libcxxStringInitCopyCtorExternalExactSpec heap block dq bs physAvail slotsAvail newStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringInitCopyCtorExternalExactSpec
 
 /-- Unified AAPCS64 contract for `__init_copy_ctor_external(const char*, size_t)`
     (`stackNeed := newStack + 48`), returning `LibcxxStringAt block rb.x0 bs`. -/
@@ -312,17 +302,7 @@ private theorem libcxxStringAt_unfold (block : BitVec 64 → Nat → SepProp)
     heap (physAvail - libcxxStringInitPhysCost bs.length)
          (slotsAvail - libcxxStringInitSlotsCost bs.length)
 
-@[simp] theorem libcxxStringInitCopyCtorExternalSpec_frameX16
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)
-    (bs : List (BitVec 8)) (physAvail slotsAvail newStack : Nat) :
-    (libcxxStringInitCopyCtorExternalSpec heap block dq bs physAvail slotsAvail newStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringInitCopyCtorExternalSpec_frameX30
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)
-    (bs : List (BitVec 8)) (physAvail slotsAvail newStack : Nat) :
-    (libcxxStringInitCopyCtorExternalSpec heap block dq bs physAvail slotsAvail newStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringInitCopyCtorExternalSpec
 
 /-- Long-mode AAPCS64 specialization of `__init_copy_ctor_external(const char*, size_t)`
     (`22 < bs.length`), returning `∃ dataPtr, LibcxxStringLongAt ... (alignAllocSize bs.length) dataPtr`. -/
@@ -344,17 +324,7 @@ private theorem libcxxStringAt_unfold (block : BitVec 64 → Nat → SepProp)
     heap (physAvail - Mallocng.Pure.mallocPhysCost (Pure.alignAllocSize bs.length))
          (slotsAvail - Mallocng.Pure.mallocSlotsCost (Pure.alignAllocSize bs.length))
 
-@[simp] theorem libcxxStringInitCopyCtorExternalLongSpec_frameX16
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)
-    (bs : List (BitVec 8)) (physAvail slotsAvail newStack : Nat) :
-    (libcxxStringInitCopyCtorExternalLongSpec heap block dq bs physAvail slotsAvail newStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringInitCopyCtorExternalLongSpec_frameX30
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)
-    (bs : List (BitVec 8)) (physAvail slotsAvail newStack : Nat) :
-    (libcxxStringInitCopyCtorExternalLongSpec heap block dq bs physAvail slotsAvail newStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringInitCopyCtorExternalLongSpec
 
 /-- `std_1_basic_string_init_copy_ctor_externalAtom` (31 insns) satisfies the exact-mode contract. -/
 theorem libcxx_string_init_copy_ctor_external_exact_atom_ok
@@ -589,17 +559,7 @@ theorem libcxx_string_init_copy_ctor_external_long_atom_ok
     heap (physAvail - libcxxStringInitPhysCost bs.length)
          (slotsAvail - libcxxStringInitSlotsCost bs.length)
 
-@[simp] theorem libcxxStringCopyCtorRoSpec_frameX16
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)
-    (bs : List (BitVec 8)) (physAvail slotsAvail calleeStack : Nat) :
-    (libcxxStringCopyCtorRoSpec heap block dq bs physAvail slotsAvail calleeStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringCopyCtorRoSpec_frameX30
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)
-    (bs : List (BitVec 8)) (physAvail slotsAvail calleeStack : Nat) :
-    (libcxxStringCopyCtorRoSpec heap block dq bs physAvail slotsAvail calleeStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringCopyCtorRoSpec
 
 /-- Owning AAPCS64 contract for `basic_string(const basic_string&)` and
     `basic_string(const basic_string&, const allocator&)`, copying from `LibcxxStringAt`. -/
@@ -617,17 +577,7 @@ theorem libcxx_string_init_copy_ctor_external_long_atom_ok
     heap (physAvail - libcxxStringInitPhysCost bs.length)
          (slotsAvail - libcxxStringInitSlotsCost bs.length)
 
-@[simp] theorem libcxxStringCopyCtorSpec_frameX16
-    (heap : Nat → Nat → SepProp) (dstBlock srcBlock : BitVec 64 → Nat → SepProp)
-    (bs : List (BitVec 8)) (physAvail slotsAvail calleeStack : Nat) :
-    (libcxxStringCopyCtorSpec heap dstBlock srcBlock bs physAvail slotsAvail calleeStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringCopyCtorSpec_frameX30
-    (heap : Nat → Nat → SepProp) (dstBlock srcBlock : BitVec 64 → Nat → SepProp)
-    (bs : List (BitVec 8)) (physAvail slotsAvail calleeStack : Nat) :
-    (libcxxStringCopyCtorSpec heap dstBlock srcBlock bs physAvail slotsAvail calleeStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringCopyCtorSpec
 
 private theorem sso_pack_at (block : BitVec 64 → Nat → SepProp) (p : BitVec 64)
     {bs : List (BitVec 8)} (hlen : bs.length ≤ 22) :
@@ -1035,17 +985,7 @@ theorem libcxx_string_copy_ctor_alloc_composed_atom_ok {onExit : ProcessOutcome 
     heap (physAvail - libcxxStringInitPhysCost bs.length)
          (slotsAvail - libcxxStringInitSlotsCost bs.length)
 
-@[simp] theorem libcxxStringInitPtrLenSpec_frameX16
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)
-    (bs : List (BitVec 8)) (physAvail slotsAvail newStack : Nat) :
-    (libcxxStringInitPtrLenSpec heap block dq bs physAvail slotsAvail newStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringInitPtrLenSpec_frameX30
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)
-    (bs : List (BitVec 8)) (physAvail slotsAvail newStack : Nat) :
-    (libcxxStringInitPtrLenSpec heap block dq bs physAvail slotsAvail newStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringInitPtrLenSpec
 
 /-- `string_std_1_basic_string_init_s3Atom` (`__init(const char*, size_t)`, 35 insns). -/
 theorem libcxx_string_init_ptr_len_atom_ok
@@ -1221,11 +1161,7 @@ theorem libcxx_string_init_ptr_len_sym_ok {onExit : ProcessOutcome → Prop} {pl
   post := fun rb rb' =>
     ⌜rb'.x0 = BitVec.ofNat 64 s.length⌝ ∗ ptsTo rb.x0 dq (s ++ [0#8])
 
-@[simp] theorem cstrStrlenSpec_frameX16 (dq : Dfrac) (s : List (BitVec 8)) (stackNeed : Nat) :
-    (cstrStrlenSpec dq s stackNeed).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cstrStrlenSpec_frameX30 (dq : Dfrac) (s : List (BitVec 8)) (stackNeed : Nat) :
-    (cstrStrlenSpec dq s stackNeed).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cstrStrlenSpec
 
 /-- Parametric AAPCS64 contract for `basic_string<char>::__assign_external(const char*, size_t)`
     overwriting `LibcxxStringAt block rb.x0 oldBs` with `newBs` and returning `this` (`rb.x0`). -/
@@ -1239,15 +1175,7 @@ theorem libcxx_string_init_ptr_len_sym_ok {onExit : ProcessOutcome → Prop} {pl
   post := fun rb rb' =>
     ⌜rb'.x0 = rb.x0⌝ ∗ LibcxxStringAt block rb.x0 newBs ∗ ptsTo rb.x1 dq newBs ∗ heapPost
 
-@[simp] theorem libcxxStringAssignExternalPtrLenSpec_frameX16 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) (oldBs newBs : List (BitVec 8)) (stackNeed : Nat) :
-    (libcxxStringAssignExternalPtrLenSpec heapPre heapPost block dq oldBs newBs stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringAssignExternalPtrLenSpec_frameX30 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) (oldBs newBs : List (BitVec 8)) (stackNeed : Nat) :
-    (libcxxStringAssignExternalPtrLenSpec heapPre heapPost block dq oldBs newBs stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringAssignExternalPtrLenSpec
 
 /-- AAPCS64 contract for `basic_string<char>::__assign_external(const char*)` and
     `basic_string<char>::assign(const char*)`, returning `this` (`rb.x0`). -/
@@ -1262,15 +1190,7 @@ theorem libcxx_string_init_ptr_len_sym_ok {onExit : ProcessOutcome → Prop} {pl
     ⌜rb'.x0 = rb.x0⌝ ∗
     LibcxxStringAt block rb.x0 newBs ∗ ptsTo rb.x1 dq (newBs ++ [0#8]) ∗ heapPost
 
-@[simp] theorem libcxxStringAssignCstrSpec_frameX16 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) (oldBs newBs : List (BitVec 8)) (stackNeed : Nat) :
-    (libcxxStringAssignCstrSpec heapPre heapPost block dq oldBs newBs stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringAssignCstrSpec_frameX30 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) (oldBs newBs : List (BitVec 8)) (stackNeed : Nat) :
-    (libcxxStringAssignCstrSpec heapPre heapPost block dq oldBs newBs stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringAssignCstrSpec
 
 /-- `string_std_1_basic_string_assign_s49Atom` (`assign(const char*)`, 1 insn):
     polymorphic `b __assign_external(const char*)` tail-call trampoline. -/

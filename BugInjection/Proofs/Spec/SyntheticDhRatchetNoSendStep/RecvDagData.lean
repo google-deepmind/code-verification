@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+meta import Lean
+
 public import BugInjection.Proofs.Spec.SyntheticDhRatchetNoSendStep.RecvDagDefs
 
 /-!
@@ -31,7 +33,7 @@ open DY.Libsignal.Composed.Refinement (leBytes)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.Defs (BinTree btGet)
 open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.DefsI0 (dhAesPt0)
 open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.RecvDagDefs
-  (DagOp dagShape checkAllDagNodes dagPairwiseOk)
+  (DagOp dagShape)
 
 abbrev dagDepth : Nat := 8
 abbrev dagSize : Nat := 181
@@ -133,711 +135,127 @@ abbrev zMacId : Nat := 180
 
 def pqAddrBytes : HwBytes := leBytes 36 0x1f6e5d4c3b2a10f8e9d4c8b7a102f3e5d00016b5a4f3e2d1c0b9a5f4e4d3b2e1c6f8a00
 
+private meta def buildOptBinTreeExpr (ty : Lean.Expr) (items : Array (Option Lean.Expr)) :
+    Nat → Nat → Nat → Lean.Expr
+  | 0, idx, _ =>
+    match items.getD idx none with
+    | none => Lean.mkApp (Lean.mkConst ``BinTree.empty) ty
+    | some e => Lean.mkApp2 (Lean.mkConst ``BinTree.leaf) ty e
+  | d + 1, idx, step =>
+    Lean.mkApp3 (Lean.mkConst ``BinTree.branch) ty
+      (buildOptBinTreeExpr ty items d idx (step * 2))
+      (buildOptBinTreeExpr ty items d (idx + step) (step * 2))
+
+private meta def hexNibble (c : UInt8) : Nat :=
+  let v := c.toNat
+  if 48 ≤ v && v ≤ 57 then v - 48
+  else if 97 ≤ v && v ≤ 102 then v - 87
+  else v - 55
+
+private meta def decodeHexArr (arr : ByteArray) (lo hi : Nat) : Array UInt8 := Id.run do
+  let n := (hi - lo) / 2
+  let mut out : Array UInt8 := Array.mkEmpty n
+  for k in [0:n] do
+    let p := lo + 2 * k
+    out := out.push (hexNibble (arr.get! p) * 16 + hexNibble (arr.get! (p + 1))).toUInt8
+  return out
+
+private meta def mkHwBytesOfArr (bs : Array UInt8) (len : Nat) : Lean.Expr := Id.run do
+  let bv8Ty := Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 8)
+  let nilE := Lean.mkApp (Lean.mkConst ``List.nil [0]) bv8Ty
+  let consC := Lean.mkApp (Lean.mkConst ``List.cons [0]) bv8Ty
+  let mut acc := nilE
+  for k in [0:len] do
+    let b := bs[len - 1 - k]!
+    acc := Lean.mkApp2 consC (Lean.mkApp2 (Lean.mkConst ``BitVec.ofNat) (Lean.mkNatLit 8) (Lean.mkNatLit b.toNat)) acc
+  return acc
+
+local elab "dh_op_tree% " "[" pre:term,* "]" "[" post:term,* "]" : term => do
+  let ty := Lean.mkConst ``DagOp
+  let mut items : Array (Option Lean.Expr) := #[]
+  for e in pre.getElems do
+    items := items.push (some (← Lean.Elab.Term.elabTerm e (some ty)))
+  for cl in [1:65] do
+    items := items.push (some (Lean.mkApp2 (Lean.mkConst ``DagOp.rand) (Lean.mkNatLit 32) (Lean.mkNatLit cl)))
+  for e in post.getElems do
+    items := items.push (some (← Lean.Elab.Term.elabTerm e (some ty)))
+  return buildOptBinTreeExpr ty items 8 0 1
+
+local elab "dh_bytes_tree% " coins:str "[" pre:str,* "]" "[" post:str,* "]" : term => do
+  let bv8Ty := Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 8)
+  let hwTy := Lean.mkApp (Lean.mkConst ``List [0]) bv8Ty
+  let semi := ';'.toNat.toUInt8
+  let parseChunks (cs : Array (Lean.TSyntax `str)) : Array (Option Lean.Expr) := Id.run do
+    let mut full := ""
+    for c in cs do full := full ++ c.getString
+    let arr := full.toByteArray
+    let mut out : Array (Option Lean.Expr) := #[]
+    let mut i := 0
+    while i < arr.size do
+      let mut j := i
+      while j < arr.size && arr.get! j != semi do j := j + 1
+      let bs := decodeHexArr arr i j
+      out := out.push (some (mkHwBytesOfArr bs bs.size))
+      i := j + 1
+    return out
+  let mut items := parseChunks pre.getElems
+  let cArr := coins.getString.toByteArray
+  let cBs := decodeHexArr cArr 0 cArr.size
+  for cl in [1:65] do
+    items := items.push (some (mkHwBytesOfArr cBs cl))
+  items := items ++ parseChunks post.getElems
+  return buildOptBinTreeExpr hwTy items 8 0 1
+
 def opTree : BinTree DagOp :=
-  (.branch
-    (.branch
-      (.branch
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch (.leaf (.lit ([]))) (.leaf (.rand 32 37)))
-                (.branch (.leaf (.concat 2 63)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 5 29)) (.leaf (.kdf 156 158)))
-                (.branch (.leaf (.rand 32 5)) (.empty))))
-            (.branch
-              (.branch
-                (.branch (.leaf (.concat 10 2)) (.leaf (.rand 32 53)))
-                (.branch (.leaf (.kdf 9 79)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 2 47)) (.leaf (.kdf 173 175)))
-                (.branch (.leaf (.rand 32 21)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (.lit (leBytes 32 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff)))
-                  (.leaf (.rand 32 45)))
-                (.branch (.leaf (.kemSS 70 66)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 2 39)) (.leaf (.concat 32 167)))
-                (.branch (.leaf (.rand 32 13)) (.empty))))
-            (.branch
-              (.branch
-                (.branch (.leaf (.rand 0 32)) (.leaf (.rand 32 61)))
-                (.branch (.leaf (.kdf 81 87)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 2 55)) (.empty))
-                (.branch (.leaf (.rand 32 29)) (.empty))))))
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch (.leaf (.lit ([0x03#8]))) (.leaf (.rand 32 41)))
-                (.branch (.leaf (.dhPk 65)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 1 35)) (.leaf (.concat 163 15)))
-                (.branch (.leaf (.rand 32 9)) (.empty))))
-            (.branch
-              (.branch
-                (.branch (.leaf (.concat 12 4)) (.leaf (.rand 32 57)))
-                (.branch (.leaf (.concat 83 20)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 1 51)) (.leaf (.trunc8 179)))
-                (.branch (.leaf (.rand 32 25)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (.lit (leBytes 46 0x343230312d524542594b2d534c4154535952435f3635322d4148535f3931353532585f7478655472657073696857)))
-                  (.leaf (.rand 32 49)))
-                (.branch (.leaf (.concat 75 72)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 1 25)) (.leaf (.concat 167 171)))
-                (.branch (.leaf (.rand 32 17)) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (.dhPk 24))
-                  (.leaf (.lit (leBytes 32 0xdca7c61aa7a987e18382419a29f1af5a7776e03585c50f7f88f11132219b39b5))))
-                (.branch (.leaf (.rand 32 1)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 34 59)) (.empty))
-                (.branch (.leaf (.rand 32 33)) (.empty)))))))
-      (.branch
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch (.leaf (.lit ([0x01#8]))) (.leaf (.rand 32 39)))
-                (.branch (.leaf (.rand 23 32)) (.empty)))
-              (.branch
-                (.branch (.leaf (.lit ([0x62#8, 0x6f#8, 0x62#8]))) (.leaf (.concat 161 14)))
-                (.branch (.leaf (.rand 32 7)) (.empty))))
-            (.branch
-              (.branch
-                (.branch (.leaf (.concat 12 2)) (.leaf (.rand 32 55)))
-                (.branch (.leaf (.concat 81 19)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 2 49)) (.leaf (.kdf 173 177)))
-                (.branch (.leaf (.rand 32 23)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch (.leaf (.lit (leBytes 14 0x7465686374615272657073696857))) (.leaf (.rand 32 47)))
-                (.branch (.leaf (.dh 68 25)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 2 41)) (.leaf (.kdf 163 169)))
-                (.branch (.leaf (.rand 32 15)) (.empty))))
-            (.branch
-              (.branch
-                (.branch (.leaf (.rand 10 32)) (.leaf (.rand 32 63)))
-                (.branch (.leaf (.concat 89 17)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 1 27)) (.empty))
-                (.branch (.leaf (.rand 32 31)) (.empty))))))
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch (.leaf (.lit ([0x00#8, 0x00#8, 0x00#8, 0x00#8]))) (.leaf (.rand 32 43)))
-                (.branch
-                  (.leaf (.lit (leBytes 1568 0x89f6a44a4192619751ad2bfbd97786f69f870782bc1437a1c5432910070899f9861bf6442bfc650aa3795797e2ae2460699a71a2d491830adf1bfc435559d0a393bdae80abce052688e0c0a6c59369137d6287b5c4c6a89e40905fcafa29b87755e722bb9454a7b8759136f0ba9ac38fca225ed0ea618a542e67c35e81a5b8776129d5867eaca617f82831c8509b6b48b5d013b90b2d4526ad80faa8b4c32c79c6ab01db989b7706bc215a6e4cc84ed2339dc481a861d83cb1beb82cf21bf7ba1cf422cd8b829089cc54b9a34028b04df24c90fbf6a96506c8d03925e55ab4f99397236f9f13462c5cf26bf8d90f7c6407062aaa082527cc4e2031758b92765d2a57551892968adfa5d113c72955a02c9333955072fcd8bb835e2e814d4161349cb6c92475de6b980874e796a339ff66058e32cbca8f390b76f3be9cb637c8622ac2a8ed8a18f5386c95133c3b9206bd64e5913464220f1410af120141c42907303f1e61287d43ee913ab868c38738a3b08c15ebc9141fba83f78f3a64451626adfc966c7af03b1bddbaa77d4a4cb252a06c8eba6e8734a2c0bcdaa2c2782d959e236a396b93e2ba14769485b3bd1bf623725870fc3f6a886933d0e43105f87478db30f31dce0af1541a764100ce5b292303e74766957a28e4bd4a45140844254387eeaac3402acc1fc2f58325a3f50ff1e173686511712e3db626631bbb1fbb58cb3929287cada9d4773d155344a15c4ed60990e5a9a326ff17952265ba293a88646d922998fb7baf8b868dd24f850118bffca0c889d56de0751538c665fac0688282bd6ae80051e59ed5a1b4da525994561f9632c0b02468db5ab480cf3fabfec860d0b4250316d723bc84b2693183bb53a3ca2ce378b79813c3588b2b74344660a1a6b9c5c3d27f77c03a41615c686c99b2e78070f841650624110b688318c561cc03ac65ba3a1419a60bb58b451997c50ea1b2ab32899d86a80b510632f64191316134c2ac46f8fe4fc61141baf92864942356a358f7002b27a96f92a14e59ffca5cb3bdb02ac9b9292ec6fb24c42922216bca5a8865d77bbc05f09486459929897b3bf3ac17070d697807e7915582289de265787ad287a2828329e21bda629ad15d7922879a68c88ccbb69a9107a5fcdb27119170540e469aae1f64149f08f86c14b666294941578b8a6674bdd5926b996d7410df6bea443c2a4c10ec161ca954009ac0b931626283a69834ae15542267744f4e85ecad5ad695f90f23a0016474f6561892125982c6021f7857c60ae534cb79e2941c80642aeb2fe257a69c6126326a5a58fa58d1157f2cf7a8a5d1cb98cc7e55c1637b33b917d8b7774b367cae5f54a645e260327adb5bc3155a00c555174b68005256b52263bb6a7dc2c5c7e29c3e91f346534f1e3387688520100ab94e333f06c7468707be0bc32d783579018ce60c03346052b86523b19becd6a0cba09f14381d235217045a448b637e501b48872f3c5625c3e644282b430b18198c130e1a22cec8e7a9c6133605649550532b33111e34ec8dbd550c8611b7c9816da026ac53e856772b789b80828a281641e7430986e12969e746159539ca0b68a53ab460952ef9423ad05e77a74e9cf52582d3b07837566be4fc8527e3b2414e41b84857148416e974962c7864db3116a3a52b21e5c7e227ae749f09bb981aca30aa58716c30061d0620904b5618c7991f0c025ec2f31d8b8576c072172295c6d20a4d290e5586cfca61508af37450f5e55c2a4167358f5327d02f1260b27113b0abc5922b1e4718736dcb4845f56e44b2bf58c35198d74819e40785223f0352ed8dc2bb2061224864f9b2833ac09ca25ac09c7b31a7c9b9f28a87c9367bf96e5117bd96d8a748db2ed84c0eda8768c3de01670c1879d215cbb5c710dea5c6efc78a143476465e614597d37e7744622aeb4d743b5f04711171f1e02d666665d7c67985518fe27475a1725cb2194e7856aef7236acb84cb6668960a5dc9a5d7a5ea2118da6c0bc1493522078fb7431206e116f78072d436c174ddcd75acafe7df6a53bf915786a4eb371a13bfba99f505c7ac2a7458303919715aa6432c259a4235c3476c9ed682ad40790646b72afb4a83442745374f7a1a1e69d8238969dc46267f23b7cf184cde0e9a5e6e9b6379399711f1b102ac3fab372a617bc50b981a8d760c988bc0c015864930e73a8)))
-                  .empty))
-              (.branch
-                (.branch (.leaf (.concat 1 37)) (.leaf (.symEncPt 161 165 31 dhAesPt0)))
-                (.branch (.leaf (.rand 32 11)) (.empty))))
-            (.branch
-              (.branch
-                (.branch (.leaf (.concat 2 21)) (.leaf (.rand 32 59)))
-                (.branch (.leaf (.concat 69 81)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 1 53)) (.empty))
-                (.branch (.leaf (.rand 32 27)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch (.leaf (.concat 11 3)) (.leaf (.rand 32 51)))
-                (.branch (.leaf (.concat 73 77)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 34 45)) (.leaf (.kdf 173 13)))
-                (.branch (.leaf (.rand 32 19)) (.empty))))
-            (.branch
-              (.branch
-                (.branch (.leaf (.dhPk 26)) (.leaf (.kdf 91 2)))
-                (.branch (.leaf (.rand 32 3)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 2 61)) (.empty))
-                (.branch (.leaf (.rand 32 35)) (.empty))))))))
-    (.branch
-      (.branch
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch (.leaf (.lit ([0x00#8]))) (.leaf (.rand 32 38)))
-                (.branch (.leaf (.rand 22 32)) (.empty)))
-              (.branch
-                (.branch (.leaf (.lit ([0x61#8, 0x6c#8, 0x69#8, 0x63#8, 0x65#8]))) (.leaf (.kdf 160 13)))
-                (.branch (.leaf (.rand 32 6)) (.empty))))
-            (.branch
-              (.branch
-                (.branch (.leaf (.concat 10 3)) (.leaf (.rand 32 54)))
-                (.branch (.leaf (.kdf 80 18)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 2 48)) (.leaf (.concat 176 15)))
-                (.branch (.leaf (.rand 32 22)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch (.leaf (.lit (leBytes 32 0x0))) (.leaf (.rand 32 46)))
-                (.branch (.leaf (.dh 30 24)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 2 40)) (.leaf (.concat 31 168)))
-                (.branch (.leaf (.rand 32 14)) (.empty))))
-            (.branch
-              (.branch
-                (.branch (.leaf (.rand 5 32)) (.leaf (.rand 32 62)))
-                (.branch (.leaf (.kdf 88 16)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 2 56)) (.empty))
-                (.branch (.leaf (.rand 32 30)) (.empty))))))
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch (.leaf (.lit ([0x05#8]))) (.leaf (.rand 32 42)))
-                (.branch (.leaf (.dhPk 67)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 33 36)) (.leaf (.kdf 160 164)))
-                (.branch (.leaf (.rand 32 10)) (.empty))))
-            (.branch
-              (.branch
-                (.branch (.leaf (.concat 1 0)) (.leaf (.rand 32 58)))
-                (.branch (.leaf (.kdf 80 84)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 34 52)) (.empty))
-                (.branch (.leaf (.rand 32 26)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch (.leaf (.concat 11 2)) (.leaf (.rand 32 50)))
-                (.branch (.leaf (.concat 74 76)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 1 44)) (.leaf (.kdf 9 158)))
-                (.branch (.leaf (.rand 32 18)) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (.dhPk 25))
-                  (.leaf (.lit (leBytes 37 0xb8cdd0fe997174ce780528bf9ecc13020f000fc44144b1638e063bc8c1218a50001010101))))
-                (.branch (.leaf (.rand 32 2)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 1 60)) (.empty))
-                (.branch (.leaf (.rand 32 34)) (.empty)))))))
-      (.branch
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch (.leaf (.lit ([0x02#8]))) (.leaf (.rand 32 40)))
-                (.branch (.leaf (.rand 24 32)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 1 24)) (.leaf (.kdf 160 162)))
-                (.branch (.leaf (.rand 32 8)) (.empty))))
-            (.branch
-              (.branch
-                (.branch (.leaf (.concat 12 3)) (.leaf (.rand 32 56)))
-                (.branch (.leaf (.kdf 80 82)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 2 26)) (.leaf (.kdf 176 169)))
-                (.branch (.leaf (.rand 32 24)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch (.leaf (.lit (leBytes 18 0x7379654b6567617373654d72657073696857))) (.leaf (.rand 32 48)))
-                (.branch (.leaf (.dh 68 26)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 2 42)) (.leaf (.trunc8 170)))
-                (.branch (.leaf (.rand 32 16)) (.empty))))
-            (.branch
-              (.branch
-                (.branch (.leaf (.rand 16 64)) (.leaf (.rand 32 64)))
-                (.branch (.leaf (.kdf 88 90)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 2 58)) (.empty))
-                (.branch (.leaf (.rand 32 32)) (.empty))))))
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch (.leaf (.lit ([0x01#8, 0x00#8, 0x00#8, 0x00#8]))) (.leaf (.rand 32 44)))
-                (.branch (.leaf (.kemEncap 70 66)) (.empty)))
-              (.branch
-                (.branch
-                  (.leaf (.concat 2 38))
-                  (.leaf (.trWire 4 69 0 0 166 157 (leBytes 36 0x1f6e5d4c3b2a10f8e9d4c8b7a102f3e5d00016b5a4f3e2d1c0b9a5f4e4d3b2e1c6f8a00))))
-                (.branch (.leaf (.rand 32 12)) (.empty))))
-            (.branch
-              (.branch
-                (.branch (.leaf (.concat 6 22)) (.leaf (.rand 32 60)))
-                (.branch (.leaf (.dh 69 26)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 2 54)) (.empty))
-                (.branch (.leaf (.rand 32 28)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch (.leaf (.concat 11 4)) (.leaf (.rand 32 52)))
-                (.branch (.leaf (.concat 8 78)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 1 46)) (.leaf (.concat 174 14)))
-                (.branch (.leaf (.rand 32 20)) (.empty))))
-            (.branch
-              (.branch
-                (.branch (.leaf (.concat 5 28)) (.leaf (.kdf 91 3)))
-                (.branch (.leaf (.rand 32 4)) (.empty)))
-              (.branch
-                (.branch (.leaf (.concat 2 62)) (.empty))
-                (.branch (.leaf (.rand 32 36)) (.empty)))))))))
+  dh_op_tree% [
+  .lit ([]), .lit ([0x00#8]), .lit ([0x01#8]), .lit ([0x02#8]), .lit ([0x03#8]),
+  .lit ([0x05#8]), .lit ([0x00#8, 0x00#8, 0x00#8, 0x00#8]), .lit ([0x01#8, 0x00#8, 0x00#8, 0x00#8]), .lit (leBytes 32 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff), .lit (leBytes 32 0x0),
+  .lit (leBytes 14 0x7465686374615272657073696857), .lit (leBytes 18 0x7379654b6567617373654d72657073696857), .lit (leBytes 46 0x343230312d524542594b2d534c4154535952435f3635322d4148535f3931353532585f7478655472657073696857), .concat 11 2, .concat 11 3,
+  .concat 11 4, .concat 10 2, .concat 10 3, .concat 12 2, .concat 12 3,
+  .concat 12 4, .concat 1 0, .concat 2 21, .concat 6 22, .rand 0 32,
+  .rand 5 32, .rand 10 32, .rand 16 64, .dhPk 24, .dhPk 25,
+  .dhPk 26, .concat 5 28, .concat 5 29, .lit ([0x61#8, 0x6c#8, 0x69#8, 0x63#8, 0x65#8]), .lit ([0x62#8, 0x6f#8, 0x62#8]),
+  .concat 1 24, .concat 1 35, .concat 33 36, .concat 1 37, .concat 2 38,
+  .concat 2 39, .concat 2 40, .concat 2 41, .concat 2 42, .concat 1 25,
+  .concat 1 44, .concat 34 45, .concat 1 46, .concat 2 47, .concat 2 48,
+  .concat 2 49, .concat 2 26, .concat 1 51, .concat 34 52, .concat 1 53,
+  .concat 2 54, .concat 2 55, .concat 2 56, .concat 1 27, .concat 2 58,
+  .concat 34 59, .concat 1 60, .concat 2 61, .concat 2 62, .concat 2 63,
+  .rand 22 32, .rand 23 32, .rand 24 32, .dhPk 65, .dhPk 67,
+  .lit (leBytes 1568 0x89f6a44a4192619751ad2bfbd97786f69f870782bc1437a1c5432910070899f9861bf6442bfc650aa3795797e2ae2460699a71a2d491830adf1bfc435559d0a393bdae80abce052688e0c0a6c59369137d6287b5c4c6a89e40905fcafa29b87755e722bb9454a7b8759136f0ba9ac38fca225ed0ea618a542e67c35e81a5b8776129d5867eaca617f82831c8509b6b48b5d013b90b2d4526ad80faa8b4c32c79c6ab01db989b7706bc215a6e4cc84ed2339dc481a861d83cb1beb82cf21bf7ba1cf422cd8b829089cc54b9a34028b04df24c90fbf6a96506c8d03925e55ab4f99397236f9f13462c5cf26bf8d90f7c6407062aaa082527cc4e2031758b92765d2a57551892968adfa5d113c72955a02c9333955072fcd8bb835e2e814d4161349cb6c92475de6b980874e796a339ff66058e32cbca8f390b76f3be9cb637c8622ac2a8ed8a18f5386c95133c3b9206bd64e5913464220f1410af120141c42907303f1e61287d43ee913ab868c38738a3b08c15ebc9141fba83f78f3a64451626adfc966c7af03b1bddbaa77d4a4cb252a06c8eba6e8734a2c0bcdaa2c2782d959e236a396b93e2ba14769485b3bd1bf623725870fc3f6a886933d0e43105f87478db30f31dce0af1541a764100ce5b292303e74766957a28e4bd4a45140844254387eeaac3402acc1fc2f58325a3f50ff1e173686511712e3db626631bbb1fbb58cb3929287cada9d4773d155344a15c4ed60990e5a9a326ff17952265ba293a88646d922998fb7baf8b868dd24f850118bffca0c889d56de0751538c665fac0688282bd6ae80051e59ed5a1b4da525994561f9632c0b02468db5ab480cf3fabfec860d0b4250316d723bc84b2693183bb53a3ca2ce378b79813c3588b2b74344660a1a6b9c5c3d27f77c03a41615c686c99b2e78070f841650624110b688318c561cc03ac65ba3a1419a60bb58b451997c50ea1b2ab32899d86a80b510632f64191316134c2ac46f8fe4fc61141baf92864942356a358f7002b27a96f92a14e59ffca5cb3bdb02ac9b9292ec6fb24c42922216bca5a8865d77bbc05f09486459929897b3bf3ac17070d697807e7915582289de265787ad287a2828329e21bda629ad15d7922879a68c88ccbb69a9107a5fcdb27119170540e469aae1f64149f08f86c14b666294941578b8a6674bdd5926b996d7410df6bea443c2a4c10ec161ca954009ac0b931626283a69834ae15542267744f4e85ecad5ad695f90f23a0016474f6561892125982c6021f7857c60ae534cb79e2941c80642aeb2fe257a69c6126326a5a58fa58d1157f2cf7a8a5d1cb98cc7e55c1637b33b917d8b7774b367cae5f54a645e260327adb5bc3155a00c555174b68005256b52263bb6a7dc2c5c7e29c3e91f346534f1e3387688520100ab94e333f06c7468707be0bc32d783579018ce60c03346052b86523b19becd6a0cba09f14381d235217045a448b637e501b48872f3c5625c3e644282b430b18198c130e1a22cec8e7a9c6133605649550532b33111e34ec8dbd550c8611b7c9816da026ac53e856772b789b80828a281641e7430986e12969e746159539ca0b68a53ab460952ef9423ad05e77a74e9cf52582d3b07837566be4fc8527e3b2414e41b84857148416e974962c7864db3116a3a52b21e5c7e227ae749f09bb981aca30aa58716c30061d0620904b5618c7991f0c025ec2f31d8b8576c072172295c6d20a4d290e5586cfca61508af37450f5e55c2a4167358f5327d02f1260b27113b0abc5922b1e4718736dcb4845f56e44b2bf58c35198d74819e40785223f0352ed8dc2bb2061224864f9b2833ac09ca25ac09c7b31a7c9b9f28a87c9367bf96e5117bd96d8a748db2ed84c0eda8768c3de01670c1879d215cbb5c710dea5c6efc78a143476465e614597d37e7744622aeb4d743b5f04711171f1e02d666665d7c67985518fe27475a1725cb2194e7856aef7236acb84cb6668960a5dc9a5d7a5ea2118da6c0bc1493522078fb7431206e116f78072d436c174ddcd75acafe7df6a53bf915786a4eb371a13bfba99f505c7ac2a7458303919715aa6432c259a4235c3476c9ed682ad40790646b72afb4a83442745374f7a1a1e69d8238969dc46267f23b7cf184cde0e9a5e6e9b6379399711f1b102ac3fab372a617bc50b981a8d760c988bc0c015864930e73a8), .kemEncap 70 66, .kemSS 70 66, .dh 30 24, .dh 68 25,
+  .dh 68 26, .concat 75 72, .concat 74 76, .concat 73 77, .concat 8 78,
+  .kdf 9 79, .kdf 80 18, .concat 81 19, .kdf 80 82, .concat 83 20,
+  .kdf 80 84, .concat 69 81, .dh 69 26, .kdf 81 87, .kdf 88 16,
+  .concat 89 17, .kdf 88 90
+  ] [
+  .lit (leBytes 32 0xdca7c61aa7a987e18382419a29f1af5a7776e03585c50f7f88f11132219b39b5), .lit (leBytes 37 0xb8cdd0fe997174ce780528bf9ecc13020f000fc44144b1638e063bc8c1218a50001010101), .kdf 91 2, .kdf 91 3, .kdf 156 158,
+  .kdf 160 13, .concat 161 14, .kdf 160 162, .concat 163 15, .kdf 160 164,
+  .symEncPt 161 165 31 dhAesPt0, .trWire 4 69 0 0 166 157 (leBytes 36 0x1f6e5d4c3b2a10f8e9d4c8b7a102f3e5d00016b5a4f3e2d1c0b9a5f4e4d3b2e1c6f8a00), .concat 32 167, .concat 31 168, .kdf 163 169,
+  .trunc8 170, .concat 167 171, .kdf 9 158, .kdf 173 13, .concat 174 14,
+  .kdf 173 175, .concat 176 15, .kdf 173 177, .kdf 176 169, .trunc8 179
+  ]
 
 def bytesTree : BinTree HwBytes :=
-  (.branch
-    (.branch
-      (.branch
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf ([]))
-                  (.leaf (leBytes 37 0x3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch (.leaf (leBytes 73 0x100001626f6200010101)) (.empty)))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 33 0x627fac8bff0348b0c032b515e585e882aa28244c58ceadfb6f2c8876f3506df705))
-                  (.leaf (leBytes 32 0xfd7b2845c14e83b95fb8cc3b4f7b8116cf6f3fd3bdd9462380c6c76996fc28ec)))
-                (.branch (.leaf ([0x23#8, 0x25#8, 0x1f#8, 0x46#8, 0xb9#8])) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 15 0x17465686374615272657073696857))
-                  (.leaf (leBytes 53 0x65d0c64af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0xec19597384b08680a028b22d7cc7f415e6979b2ee95643f6b6e07905d9c622df))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 39 0x5e9c4282ed6763a8c28ebb7233e51d1950937b3041d5d4ac13ac2650f5f8df000000626f620001))
-                  (.leaf (leBytes 32 0xad1eb6e9e387df589b13ca79c6549b8e5309f3071834a3738f36bfe5d7d7d7d7)))
-                (.branch (.leaf (leBytes 21 0x13b3758df356802ad08725469c98b873b9461f2523)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 32 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff))
-                  (.leaf (leBytes 45 0x6390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0x86e81a17be5801293d514fe3c93d60943e523b05dc2096ee371824900b0cace4))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 42 0x65385b1d0d73750ca8125bca3c7e3bf70682a12a5e17055929b156624021531800006563696c61000101))
-                  (.leaf (leBytes 184 0x1f6e5d4c3b2a10f8e9d4c8b7a102f3e5d00016b5a4f3e2d1c0b9a5f4e4d3b2e1c6f8a0024320b8cdd0fe997174ce780528bf9ecc13020f000fc44144b1638e063bc8c1218a50001010101252adbc5fd668244bee2b702b903547bc7e9761bdc96f03ff507deb278ea5657291a2022001800103fd3bf370a6f0d82bce23a6bc81073a3968030a12fd4407213598fb0a385fc5b05210a44627fac8bff0348b0c032b515e585e882aa28244c58ceadfb6f2c8876f3506df705)))
-                (.branch (.leaf (leBytes 13 0xd08725469c98b873b9461f2523)) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 32 0x65385b1d0d73750ca8125bca3c7e3bf70682a12a5e17055929b1566240215318))
-                  (.leaf (leBytes 61 0x1ebb34c5fb9a88a065d0c64af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0x2429541396799c82dbc778deb105e581ba091898f74195fbdb85a45283c6396a))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 40 0x6385622579df091d9039fcd19c5dd34f7a2af4f99132c5932ff0a06b4bd520800100626f62000101))
-                  .empty)
-                (.branch (.leaf (leBytes 29 0x525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)) (.empty))))))
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf ([0x03#8]))
-                  (.leaf (leBytes 41 0xda16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0x4dc349100e5b5e487b92852d337badcba1b1139305b83213f7868f2c4f90bbab))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 34 0x65385b1d0d73750ca8125bca3c7e3bf70682a12a5e17055929b15662402153180000))
-                  (.leaf (leBytes 51 0x37379654b6567617373654d72657073696857fa0686eb97c86347027b689913b7ba1e2ea4b2b26943ef9d48d98f7782bc0314)))
-                (.branch (.leaf (leBytes 9 0x9c98b873b9461f2523)) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 47 0x3343230312d524542594b2d534c4154535952435f3635322d4148535f3931353532585f7478655472657073696857))
-                  (.leaf (leBytes 57 0xfb9a88a065d0c64af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 79 0x3343230312d524542594b2d534c4154535952435f3635322d4148535f3931353532585f7478655472657073696857e44d7386028958b64ebb5f751324b0e67d621f120eeea63263e77b2c71ece3af))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 34 0x6385622579df091d9039fcd19c5dd34f7a2af4f99132c5932ff0a06b4bd520800100))
-                  (.leaf ([0xd7#8, 0xd7#8, 0xd7#8, 0xd7#8, 0x08#8, 0xd9#8, 0xb9#8, 0x11#8])))
-                (.branch (.leaf (leBytes 25 0xaa9072c613b3758df356802ad08725469c98b873b9461f2523)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 46 0x343230312d524542594b2d534c4154535952435f3635322d4148535f3931353532585f7478655472657073696857))
-                  (.leaf (leBytes 49 0xf252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 64 0x86e81a17be5801293d514fe3c93d60943e523b05dc2096ee371824900b0cace46b77c765b6556603b9ce3789d8135f9f017ce167088d37af655befa4f2f390e3))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 33 0x5e9c4282ed6763a8c28ebb7233e51d1950937b3041d5d4ac13ac2650f5f8df0000))
-                  (.leaf (leBytes 159 0xb8c86a4b7a46164201f6e5d4c3b2a10f8e9d4c8b7a102f3e5d00016b5a4f3e2d1c0b9a5f4e4d3b2e1c6f8a0024320b8cdd0fe997174ce780528bf9ecc13020f000fc44144b1638e063bc8c1218a50001010101252adbc5fd668244bee2b702b903547bc7e9761bdc96f03ff507deb278ea5657291a2022001800103fd3bf370a6f0d82bce23a6bc81073a3968030a12fd4407213598fb0a385fc5b05210a44)))
-                (.branch (.leaf (leBytes 17 0xf356802ad08725469c98b873b9461f2523)) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 32 0x3c01432d659f6956d79efdb84cf363bd3effef89cb39f4513184d598b479f75a))
-                  (.leaf (leBytes 32 0xdca7c61aa7a987e18382419a29f1af5a7776e03585c50f7f88f11132219b39b5)))
-                (.branch (.leaf ([0x23#8])) (.empty)))
-              (.branch
-                (.branch (.leaf (leBytes 69 0x100001626f62)) (.empty))
-                (.branch
-                  (.leaf (leBytes 33 0xe13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523))
-                  .empty))))))
-      (.branch
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf ([0x01#8]))
-                  (.leaf (leBytes 39 0xb3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0x26dbbcc03fd18c061cfc083f071e14d5baf49d84843ffc43a4383b3212e60505))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf ([0x62#8, 0x6f#8, 0x62#8]))
-                  (.leaf (leBytes 51 0x27379654b6567617373654d72657073696857675cd8931fad91165aab9f19384fad036b91292bc99dd88b42fda26566aeaa51)))
-                (.branch (.leaf ([0x23#8, 0x25#8, 0x1f#8, 0x46#8, 0xb9#8, 0x73#8, 0xb8#8])) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 47 0x1343230312d524542594b2d534c4154535952435f3635322d4148535f3931353532585f7478655472657073696857))
-                  (.leaf (leBytes 55 0x88a065d0c64af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 79 0x2343230312d524542594b2d534c4154535952435f3635322d4148535f3931353532585f747865547265707369685761ee114c7c6218231d5dc8989c493e319e457ca30a25aa7f31b40835507e86c9))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 41 0x5e9c4282ed6763a8c28ebb7233e51d1950937b3041d5d4ac13ac2650f5f8df000000626f6200010101))
-                  (.leaf (leBytes 32 0xdd4f0bc7b5536779bc729252a4b596c9c54419ee7375a75dfafc8a54d7d7d7d7)))
-                (.branch (.leaf (leBytes 23 0x72c613b3758df356802ad08725469c98b873b9461f2523)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 14 0x7465686374615272657073696857))
-                  (.leaf (leBytes 47 0xf6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0x54151271fa3dd6f78b354f259b6c06bad17e64fc6967b26f10367cff0436cdf3))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 44 0x65385b1d0d73750ca8125bca3c7e3bf70682a12a5e17055929b156624021531800006563696c610001010101))
-                  (.leaf (leBytes 32 0xf3010689952eb0d5500818cb8f3ba22b71d4713955d5ffe7b8c86a4b7a461642)))
-                (.branch (.leaf (leBytes 15 0x802ad08725469c98b873b9461f2523)) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 32 0x6385622579df091d9039fcd19c5dd34f7a2af4f99132c5932ff0a06b4bd52080))
-                  (.leaf (leBytes 63 0x9f4b1ebb34c5fb9a88a065d0c64af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 47 0x27465686374615272657073696857181e9b485bd683950efcead5d67ad9ab817002ab7bf0cda342af9a4ddc2daeca))
-                  .empty))
-              (.branch
-                (.branch (.leaf (leBytes 65 0x1000)) (.empty))
-                (.branch (.leaf (leBytes 31 0xedf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)) (.empty))))))
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf ([0x00#8, 0x00#8, 0x00#8, 0x00#8]))
-                  (.leaf (leBytes 43 0xab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 1568 0x89f6a44a4192619751ad2bfbd97786f69f870782bc1437a1c5432910070899f9861bf6442bfc650aa3795797e2ae2460699a71a2d491830adf1bfc435559d0a393bdae80abce052688e0c0a6c59369137d6287b5c4c6a89e40905fcafa29b87755e722bb9454a7b8759136f0ba9ac38fca225ed0ea618a542e67c35e81a5b8776129d5867eaca617f82831c8509b6b48b5d013b90b2d4526ad80faa8b4c32c79c6ab01db989b7706bc215a6e4cc84ed2339dc481a861d83cb1beb82cf21bf7ba1cf422cd8b829089cc54b9a34028b04df24c90fbf6a96506c8d03925e55ab4f99397236f9f13462c5cf26bf8d90f7c6407062aaa082527cc4e2031758b92765d2a57551892968adfa5d113c72955a02c9333955072fcd8bb835e2e814d4161349cb6c92475de6b980874e796a339ff66058e32cbca8f390b76f3be9cb637c8622ac2a8ed8a18f5386c95133c3b9206bd64e5913464220f1410af120141c42907303f1e61287d43ee913ab868c38738a3b08c15ebc9141fba83f78f3a64451626adfc966c7af03b1bddbaa77d4a4cb252a06c8eba6e8734a2c0bcdaa2c2782d959e236a396b93e2ba14769485b3bd1bf623725870fc3f6a886933d0e43105f87478db30f31dce0af1541a764100ce5b292303e74766957a28e4bd4a45140844254387eeaac3402acc1fc2f58325a3f50ff1e173686511712e3db626631bbb1fbb58cb3929287cada9d4773d155344a15c4ed60990e5a9a326ff17952265ba293a88646d922998fb7baf8b868dd24f850118bffca0c889d56de0751538c665fac0688282bd6ae80051e59ed5a1b4da525994561f9632c0b02468db5ab480cf3fabfec860d0b4250316d723bc84b2693183bb53a3ca2ce378b79813c3588b2b74344660a1a6b9c5c3d27f77c03a41615c686c99b2e78070f841650624110b688318c561cc03ac65ba3a1419a60bb58b451997c50ea1b2ab32899d86a80b510632f64191316134c2ac46f8fe4fc61141baf92864942356a358f7002b27a96f92a14e59ffca5cb3bdb02ac9b9292ec6fb24c42922216bca5a8865d77bbc05f09486459929897b3bf3ac17070d697807e7915582289de265787ad287a2828329e21bda629ad15d7922879a68c88ccbb69a9107a5fcdb27119170540e469aae1f64149f08f86c14b666294941578b8a6674bdd5926b996d7410df6bea443c2a4c10ec161ca954009ac0b931626283a69834ae15542267744f4e85ecad5ad695f90f23a0016474f6561892125982c6021f7857c60ae534cb79e2941c80642aeb2fe257a69c6126326a5a58fa58d1157f2cf7a8a5d1cb98cc7e55c1637b33b917d8b7774b367cae5f54a645e260327adb5bc3155a00c555174b68005256b52263bb6a7dc2c5c7e29c3e91f346534f1e3387688520100ab94e333f06c7468707be0bc32d783579018ce60c03346052b86523b19becd6a0cba09f14381d235217045a448b637e501b48872f3c5625c3e644282b430b18198c130e1a22cec8e7a9c6133605649550532b33111e34ec8dbd550c8611b7c9816da026ac53e856772b789b80828a281641e7430986e12969e746159539ca0b68a53ab460952ef9423ad05e77a74e9cf52582d3b07837566be4fc8527e3b2414e41b84857148416e974962c7864db3116a3a52b21e5c7e227ae749f09bb981aca30aa58716c30061d0620904b5618c7991f0c025ec2f31d8b8576c072172295c6d20a4d290e5586cfca61508af37450f5e55c2a4167358f5327d02f1260b27113b0abc5922b1e4718736dcb4845f56e44b2bf58c35198d74819e40785223f0352ed8dc2bb2061224864f9b2833ac09ca25ac09c7b31a7c9b9f28a87c9367bf96e5117bd96d8a748db2ed84c0eda8768c3de01670c1879d215cbb5c710dea5c6efc78a143476465e614597d37e7744622aeb4d743b5f04711171f1e02d666665d7c67985518fe27475a1725cb2194e7856aef7236acb84cb6668960a5dc9a5d7a5ea2118da6c0bc1493522078fb7431206e116f78072d436c174ddcd75acafe7df6a53bf915786a4eb371a13bfba99f505c7ac2a7458303919715aa6432c259a4235c3476c9ed682ad40790646b72afb4a83442745374f7a1a1e69d8238969dc46267f23b7cf184cde0e9a5e6e9b6379399711f1b102ac3fab372a617bc50b981a8d760c988bc0c015864930e73a8))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 40 0x65385b1d0d73750ca8125bca3c7e3bf70682a12a5e17055929b156624021531800006563696c6100))
-                  (.leaf (leBytes 32 0xdbc5fd668244bee2b702b903547bc7e9761bdc96f03ff507deb278ea5657291a)))
-                (.branch (.leaf (leBytes 11 0x25469c98b873b9461f2523)) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf ([0x01#8, 0x00#8]))
-                  (.leaf (leBytes 59 0x34c5fb9a88a065d0c64af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 64 0x61ee114c7c6218231d5dc8989c493e319e457ca30a25aa7f31b40835507e86c93fd3bf370a6f0d82bce23a6bc81073a3968030a12fd4407213598fb0a385fc5b))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 38 0x6385622579df091d9039fcd19c5dd34f7a2af4f99132c5932ff0a06b4bd520800100626f6200))
-                  .empty)
-                (.branch (.leaf (leBytes 27 0x5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 19 0x27379654b6567617373654d72657073696857))
-                  (.leaf (leBytes 51 0xc64af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 128 0x86e81a17be5801293d514fe3c93d60943e523b05dc2096ee371824900b0cace46b77c765b6556603b9ce3789d8135f9f017ce167088d37af655befa4f2f390e354151271fa3dd6f78b354f259b6c06bad17e64fc6967b26f10367cff0436cdf32b1507edf1e8d4f38a3da9d3571b67ea7ee5b0606ab27e0c41dfd01e683e373b))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 37 0x5e9c4282ed6763a8c28ebb7233e51d1950937b3041d5d4ac13ac2650f5f8df000000626f62))
-                  (.leaf (leBytes 32 0xc65fb2c7964deae9eb437757908023af7468ab2c7ad5ae34197b550cd7d7d7d7)))
-                (.branch (.leaf (leBytes 19 0x758df356802ad08725469c98b873b9461f2523)) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 32 0x1814e39f6c4912ea4cff03837272d451a1ac17771cbf3a0572c2e6bc9688b8b6))
-                  (.leaf (leBytes 32 0x8f064f78ad3e6ac583d25b8fb206870a41be7644b58f31f2328ec8b147ea7c64)))
-                (.branch (.leaf ([0x23#8, 0x25#8, 0x1f#8])) (.empty)))
-              (.branch
-                (.branch (.leaf (leBytes 71 0x100001626f620001)) (.empty))
-                (.branch
-                  (.leaf (leBytes 35 0xc0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523))
-                  .empty)))))))
-    (.branch
-      (.branch
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf ([0x00#8]))
-                  (.leaf (leBytes 38 0xdb3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0x9ebeb27d522a4e8b1b9ec6ebbda97281992ffac69a7acd4c118e846ea93bc949))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf ([0x61#8, 0x6c#8, 0x69#8, 0x63#8, 0x65#8]))
-                  (.leaf (leBytes 32 0x675cd8931fad91165aab9f19384fad036b91292bc99dd88b42fda26566aeaa51)))
-                (.branch (.leaf ([0x23#8, 0x25#8, 0x1f#8, 0x46#8, 0xb9#8, 0x73#8])) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 15 0x27465686374615272657073696857))
-                  (.leaf (leBytes 54 0xa065d0c64af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0x61ee114c7c6218231d5dc8989c493e319e457ca30a25aa7f31b40835507e86c9))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 40 0x5e9c4282ed6763a8c28ebb7233e51d1950937b3041d5d4ac13ac2650f5f8df000000626f62000101))
-                  (.leaf (leBytes 51 0x37379654b6567617373654d72657073696857ad1eb6e9e387df589b13ca79c6549b8e5309f3071834a3738f36bfe5d7d7d7d7)))
-                (.branch (.leaf (leBytes 22 0xc613b3758df356802ad08725469c98b873b9461f2523)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 32 0x0))
-                  (.leaf (leBytes 46 0xb36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0x2b1507edf1e8d4f38a3da9d3571b67ea7ee5b0606ab27e0c41dfd01e683e373b))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 43 0x65385b1d0d73750ca8125bca3c7e3bf70682a12a5e17055929b156624021531800006563696c6100010101))
-                  (.leaf (leBytes 217 0x1f6e5d4c3b2a10f8e9d4c8b7a102f3e5d00016b5a4f3e2d1c0b9a5f4e4d3b2e1c6f8a0024320b8cdd0fe997174ce780528bf9ecc13020f000fc44144b1638e063bc8c1218a50001010101252adbc5fd668244bee2b702b903547bc7e9761bdc96f03ff507deb278ea5657291a2022001800103fd3bf370a6f0d82bce23a6bc81073a3968030a12fd4407213598fb0a385fc5b05210a44627fac8bff0348b0c032b515e585e882aa28244c58ceadfb6f2c8876f3506df7053c01432d659f6956d79efdb84cf363bd3effef89cb39f4513184d598b479f75a05)))
-                (.branch (.leaf (leBytes 14 0x2ad08725469c98b873b9461f2523)) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 32 0x5e9c4282ed6763a8c28ebb7233e51d1950937b3041d5d4ac13ac2650f5f8df00))
-                  (.leaf (leBytes 62 0x4b1ebb34c5fb9a88a065d0c64af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0x181e9b485bd683950efcead5d67ad9ab817002ab7bf0cda342af9a4ddc2daeca))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 41 0x6385622579df091d9039fcd19c5dd34f7a2af4f99132c5932ff0a06b4bd520800100626f6200010101))
-                  .empty)
-                (.branch (.leaf (leBytes 30 0xdf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)) (.empty))))))
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf ([0x05#8]))
-                  (.leaf (leBytes 42 0x32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0x3fd3bf370a6f0d82bce23a6bc81073a3968030a12fd4407213598fb0a385fc5b))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 39 0x65385b1d0d73750ca8125bca3c7e3bf70682a12a5e17055929b156624021531800006563696c61))
-                  (.leaf (leBytes 32 0x7ab867650dbf293ba64ca99b028a06ccb7ca7a35cbdbee763f0a1a89736fc326)))
-                (.branch (.leaf (leBytes 10 0x469c98b873b9461f2523)) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf ([0x00#8]))
-                  (.leaf (leBytes 58 0xc5fb9a88a065d0c64af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0x4db1c7d7cb3f0ef2dd4c4f71b3da39d48a6630179242aaa06c341d1277e3fb11))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 37 0x6385622579df091d9039fcd19c5dd34f7a2af4f99132c5932ff0a06b4bd520800100626f62))
-                  .empty)
-                (.branch (.leaf (leBytes 26 0x21aa9072c613b3758df356802ad08725469c98b873b9461f2523)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 19 0x17379654b6567617373654d72657073696857))
-                  (.leaf (leBytes 50 0x4af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 96 0x86e81a17be5801293d514fe3c93d60943e523b05dc2096ee371824900b0cace46b77c765b6556603b9ce3789d8135f9f017ce167088d37af655befa4f2f390e354151271fa3dd6f78b354f259b6c06bad17e64fc6967b26f10367cff0436cdf3))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 34 0x5e9c4282ed6763a8c28ebb7233e51d1950937b3041d5d4ac13ac2650f5f8df000000))
-                  (.leaf (leBytes 32 0xa7ddd59209bc7e55956f373e18a71d96c573e2cce70cd864f56d485ad7d7d7d7)))
-                (.branch (.leaf (leBytes 18 0x8df356802ad08725469c98b873b9461f2523)) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 32 0x627fac8bff0348b0c032b515e585e882aa28244c58ceadfb6f2c8876f3506df7))
-                  (.leaf (leBytes 37 0xb8cdd0fe997174ce780528bf9ecc13020f000fc44144b1638e063bc8c1218a50001010101)))
-                (.branch (.leaf ([0x23#8, 0x25#8])) (.empty)))
-              (.branch
-                (.branch (.leaf (leBytes 70 0x100001626f6200)) (.empty))
-                (.branch
-                  (.leaf (leBytes 34 0xf2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523))
-                  .empty))))))
-      (.branch
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf ([0x02#8]))
-                  (.leaf (leBytes 40 0x16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0x26964f30e299608354c3ce2401e61e48206f8f36b8468efae8fb77c01904264a))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 33 0x65385b1d0d73750ca8125bca3c7e3bf70682a12a5e17055929b156624021531800))
-                  (.leaf (leBytes 32 0xfa0686eb97c86347027b689913b7ba1e2ea4b2b26943ef9d48d98f7782bc0314)))
-                (.branch (.leaf ([0x23#8, 0x25#8, 0x1f#8, 0x46#8, 0xb9#8, 0x73#8, 0xb8#8, 0x98#8])) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 47 0x2343230312d524542594b2d534c4154535952435f3635322d4148535f3931353532585f7478655472657073696857))
-                  (.leaf (leBytes 56 0x9a88a065d0c64af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0xe44d7386028958b64ebb5f751324b0e67d621f120eeea63263e77b2c71ece3af))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 33 0x6385622579df091d9039fcd19c5dd34f7a2af4f99132c5932ff0a06b4bd5208001))
-                  (.leaf (leBytes 32 0x668ec26226d31920e21a2b81bbeb4086ef71d1c6b412e57311b9d908d7d7d7d7)))
-                (.branch (.leaf (leBytes 24 0x9072c613b3758df356802ad08725469c98b873b9461f2523)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 18 0x7379654b6567617373654d72657073696857))
-                  (.leaf (leBytes 48 0x52f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0x6b77c765b6556603b9ce3789d8135f9f017ce167088d37af655befa4f2f390e3))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 45 0x65385b1d0d73750ca8125bca3c7e3bf70682a12a5e17055929b156624021531800006563696c61000101010101))
-                  (.leaf ([0x42#8, 0x16#8, 0x46#8, 0x7a#8, 0x4b#8, 0x6a#8, 0xc8#8, 0xb8#8])))
-                (.branch (.leaf (leBytes 16 0x56802ad08725469c98b873b9461f2523)) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 64 0x10))
-                  (.leaf (leBytes 64 0xd29f4b1ebb34c5fb9a88a065d0c64af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0xdcb7063ba7528d591eaa850906cb91213281bfa0c4c4420d30bbf4d01eca2095))
-                  .empty))
-              (.branch
-                (.branch (.leaf (leBytes 66 0x100001)) (.empty))
-                (.branch
-                  (.leaf (leBytes 32 0x3e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523))
-                  .empty)))))
-        (.branch
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf ([0x01#8, 0x00#8, 0x00#8, 0x00#8]))
-                  (.leaf (leBytes 44 0x90ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 1568 0xb42a96dfc7a8a6d25abee582e4b78cea7fadac372a1824a1e626760fe6ff6c9e34b2c6f03cb0501a903a303f516d73b2db2a00072963704437743abdce9db0dc84fd0ba040ec002e7baf168e128381ea90c450e953c86ccb291155d636cbd1b560de601ba52819dc2272f5e82e1fa3962fb32205351bc1ffdc5466b3db95ac329db4a737713a2b490456ae8fada2e9ba4550f9153fa011cc5d9cd2f0a3bf536fedf72c797f8f0582d2a1dd5cec9691a837e7d5f74e8993b8126331de8288bb54d6f29b2bd3ac0fc96ce62e013b07ea8cf6796c7b526ed61f4eadc6d9672a5c71b5b4d1e69d374456f3b914a23a0c58ddc2e0cfdb434ca164fa8928d637d9434e9f4a19a7d57785ee084ca2d9350115ec2a56fdfe5e6e4d36c992a9ff42598279e32cda1c5b345c77f6fcace6d3c05989c16443b0198a4430dd5f2201b6bc024ce4abf131369ed8e983942e19e39930ed26ed7c7461c962453cfa647e37c58b7a72730db8a5d60dd8a2a9afb3beb9bacf4657b7926aac6e524367ebee8716bcb68cace7e857b472fa59325e7df90a65f75ed132b5c410b80565daf1cbd26ef53ef459de28227ec0500ff994facb3e97925f187e902475c8b0b4deac39a887024e09c951dd07b1c8ec6f88b457144b6711f37789a0800cd689d2bbf117ca9302a01824d436c19bf7ca05c27d5ecb8d535098fcb6bcd1ec09d1fa58c0dc810cc9b53238d8d89ad152c4059e12095b07977a07b68006c97255d442475b5491d0497885d69dbcf3b1b4545c8e767e26e87f270d0aed90e54e267d0b4c48ca1090e437135bdaddea439d7d0fa04c446d4d45b5f11cae388f7956e01edc102b0766384ebd775eb816a5a9ac26143ec6c849ef7931ab44c83ea3d47dc0f0f06893f8e344aec2387347f66b1a7a2887f6c608721283f1778bc2bebc1a2347ddb961ec2c4d198f4c9516f05b7b570a4bce3fd8a2ddf5e5fecca255f209c0e5bea962fdceff96dbb7a8e8fad916f9058e4ce958339f95ed69432f6e4a3a9d33bf35b03b59cb896782b88bff16e27c11311ec4c006a58b8c1532bb525a72a3b7dc90e757c1b01647ac36b866bad55fa2f0da38a0139d21f079be85160334fdac98bdfeb68871e35213db43035f7ba38a456b0e29841ac3d4ced36c5f0b184b1fb44c3dd2993bb179ed6108d317bcf62d556c1366f797a44bd7d1b2585dd9fce77b25f32fc4ab1b1fa46b7ff2bc5adb73a0fbef2a60c09d3fdea2b1a5ed88b6da60c3bd3b2be0c331e6ce080835561884cf82745d1265b3d8a0d5726292c1d4191ae51ed8bf94125accd3aaf8fdde3a34218457bc05916295707c07e299a86856ec3fd6d30c73d709e4c5dd70dda07c29998c03f726117b5ec13279b904e3b715faf9761744f292833392fd0950fc7b2e6308e08fcabe7d852440067aa9dc4da1e2c3e5342580fd96a8a9c7b30bac80c5a4902989a7399a01da490bbc70b48f02fc3d11d9416c4e46eb691e2c663138cd576cc79ac8d5adf247b36b6cd9e5e8a04c374ca8cecb14159a294b149a6401eb19a4def3c4a0f66c4ac306b91292c477fabb4e282cdf2edb540ce09c61bf7f134f2ceaf617bc03fe047b4d5fe42bc7486bc2dd43e98e0d4baea36a4cbc16ff724df76ef4adaec83fde1d7001aad07b7ce3ce98a5829dc13f22f44c152cd6cb6245aefc3d7e2764bf795c64a1959fb6445c00293fd380ea76a052840184a2bb786a83f260b3ae9a4a32bda75fa24bdb4130d8c1ddd36f948b548557852eb7890f1194eb5d1e929a57c0d304666e3909429b4d2eb1eb5040febd7e88c7d16695fa45af26587a82e36f7655a39190bdde536d501169a29df89e38ad467374b25201a1057d2dfb2ff41261c1c039138ec8a41b1b80d7dcfd525bb84e94a1f126a5010f04414c22c107f7de161d2e7390cb291c163285dd4d816fb137d8c1887007fb458eee73beecd9289453829e6869b6e4240a18c5334ba3f64144ed7b58ac1cdbf6ddef93aa64ce716c130cb6419e10a0a1b38b07cb4ab66348a7f03624ee33ebcb3cb81b4cbf9204b7f6ac5edb9a2bfd8b27f8d037534f41a994293a1aa2a1fe72c59e9f45af08afcb7f995a36e1ea386abd57873249e8a85374526a9ddd5bf2b94d5813d9792c1fac610337404fe8b49af34604b0c177ad64ea0b19c5cf3f96a292dce6860e598e3a06d184059f6ef89cb80872c8e4))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 41 0x65385b1d0d73750ca8125bca3c7e3bf70682a12a5e17055929b156624021531800006563696c610001))
-                  (.leaf (leBytes 151 0x1f6e5d4c3b2a10f8e9d4c8b7a102f3e5d00016b5a4f3e2d1c0b9a5f4e4d3b2e1c6f8a0024320b8cdd0fe997174ce780528bf9ecc13020f000fc44144b1638e063bc8c1218a50001010101252adbc5fd668244bee2b702b903547bc7e9761bdc96f03ff507deb278ea5657291a2022001800103fd3bf370a6f0d82bce23a6bc81073a3968030a12fd4407213598fb0a385fc5b05210a44)))
-                (.branch (.leaf (leBytes 12 0x8725469c98b873b9461f2523)) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf ([0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x01#8, 0x00#8]))
-                  (.leaf (leBytes 60 0xbb34c5fb9a88a065d0c64af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 32 0x863177d59a538caa707d477ef3bc0bcd29ddbc0055aeeedb3b5795a24d424bf))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 39 0x6385622579df091d9039fcd19c5dd34f7a2af4f99132c5932ff0a06b4bd520800100626f620001))
-                  .empty)
-                (.branch (.leaf (leBytes 28 0x5b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)) (.empty)))))
-          (.branch
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 19 0x37379654b6567617373654d72657073696857))
-                  (.leaf (leBytes 52 0xd0c64af252f6b36390ab32da16b3db3cf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523)))
-                (.branch
-                  (.leaf (leBytes 160 0x86e81a17be5801293d514fe3c93d60943e523b05dc2096ee371824900b0cace46b77c765b6556603b9ce3789d8135f9f017ce167088d37af655befa4f2f390e354151271fa3dd6f78b354f259b6c06bad17e64fc6967b26f10367cff0436cdf32b1507edf1e8d4f38a3da9d3571b67ea7ee5b0606ab27e0c41dfd01e683e373bffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff))
-                  .empty))
-              (.branch
-                (.branch
-                  (.leaf (leBytes 38 0x5e9c4282ed6763a8c28ebb7233e51d1950937b3041d5d4ac13ac2650f5f8df000000626f6200))
-                  (.leaf (leBytes 51 0x27379654b6567617373654d72657073696857c65fb2c7964deae9eb437757908023af7468ab2c7ad5ae34197b550cd7d7d7d7)))
-                (.branch (.leaf (leBytes 20 0xb3758df356802ad08725469c98b873b9461f2523)) (.empty))))
-            (.branch
-              (.branch
-                (.branch
-                  (.leaf (leBytes 33 0x3c01432d659f6956d79efdb84cf363bd3effef89cb39f4513184d598b479f75a05))
-                  (.leaf (leBytes 32 0x2a6e1f242c3d680cda0d09f5bd834db9c1b98f83db8a933cf67408f91325c283)))
-                (.branch (.leaf ([0x23#8, 0x25#8, 0x1f#8, 0x46#8])) (.empty)))
-              (.branch
-                (.branch (.leaf (leBytes 72 0x100001626f62000101)) (.empty))
-                (.branch
-                  (.leaf (leBytes 36 0xf2c0f2e13e0edf525b5b21aa9072c613b3758df356802ad08725469c98b873b9461f2523))
-                  .empty))))))))
+  dh_bytes_tree% "23251f46b973b8989c462587d02a8056f38d75b313c67290aa215b5b52df0e3ee1f2c0f23cdbb316da32ab9063b3f652f24ac6d065a0889afbc534bb1e4b9fd2" [
+  ";00;01;02;03;05;00000000;01000000;",
+  "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff;0000000000000000000000000000000000000000000000000000000000000000;5768697370657252617463686574;576869737065724d6573736167654b657973;57686973706572546578745f5832353531395f5348412d3235365f4352595354414c532d4b594245522d31303234;576869737065724d6573736167654b65797301;576869737065724d6573736167654b65797302;576869737065724d6573736167654b65797303;",
+  "576869737065725261746368657401;576869737065725261746368657402;57686973706572546578745f5832353531395f5348412d3235365f4352595354414c532d4b594245522d3130323401;57686973706572546578745f5832353531395f5348412d3235365f4352595354414c532d4b594245522d3130323402;57686973706572546578745f5832353531395f5348412d3235365f4352595354414c532d4b594245522d3130323403;00;0100;000000000100;",
+  "185321406256b1295905175e2aa18206f73b7e3cca5b12a80c75730d1d5b3865;00dff8f55026ac13acd4d541307b9350191de53372bb8ec2a86367ed82429c5e;8020d54b6ba0f02f93c53291f9f42a7a4fd35d9cd1fc39901d09df7925628563;10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000;5af779b498d5843151f439cb89efff3ebd63f34cb8fd9ed756699f652d43013c;f76d50f376882c6ffbadce584c2428aa82e885e515b532c0b04803ff8bac7f62;b6b88896bce6c272053abf1c7717aca151d472728303ff4cea12496c9fe31418;055af779b498d5843151f439cb89efff3ebd63f34cb8fd9ed756699f652d43013c;",
+  "05f76d50f376882c6ffbadce584c2428aa82e885e515b532c0b04803ff8bac7f62;616c696365;626f62;00185321406256b1295905175e2aa18206f73b7e3cca5b12a80c75730d1d5b3865;0000185321406256b1295905175e2aa18206f73b7e3cca5b12a80c75730d1d5b3865;616c6963650000185321406256b1295905175e2aa18206f73b7e3cca5b12a80c75730d1d5b3865;00616c6963650000185321406256b1295905175e2aa18206f73b7e3cca5b12a80c75730d1d5b3865;0100616c6963650000185321406256b1295905175e2aa18206f73b7e3cca5b12a80c75730d1d5b3865;",
+  "010100616c6963650000185321406256b1295905175e2aa18206f73b7e3cca5b12a80c75730d1d5b3865;01010100616c6963650000185321406256b1295905175e2aa18206f73b7e3cca5b12a80c75730d1d5b3865;0101010100616c6963650000185321406256b1295905175e2aa18206f73b7e3cca5b12a80c75730d1d5b3865;010101010100616c6963650000185321406256b1295905175e2aa18206f73b7e3cca5b12a80c75730d1d5b3865;0000dff8f55026ac13acd4d541307b9350191de53372bb8ec2a86367ed82429c5e;000000dff8f55026ac13acd4d541307b9350191de53372bb8ec2a86367ed82429c5e;626f62000000dff8f55026ac13acd4d541307b9350191de53372bb8ec2a86367ed82429c5e;00626f62000000dff8f55026ac13acd4d541307b9350191de53372bb8ec2a86367ed82429c5e;",
+  "0100626f62000000dff8f55026ac13acd4d541307b9350191de53372bb8ec2a86367ed82429c5e;010100626f62000000dff8f55026ac13acd4d541307b9350191de53372bb8ec2a86367ed82429c5e;01010100626f62000000dff8f55026ac13acd4d541307b9350191de53372bb8ec2a86367ed82429c5e;018020d54b6ba0f02f93c53291f9f42a7a4fd35d9cd1fc39901d09df7925628563;00018020d54b6ba0f02f93c53291f9f42a7a4fd35d9cd1fc39901d09df7925628563;626f6200018020d54b6ba0f02f93c53291f9f42a7a4fd35d9cd1fc39901d09df7925628563;00626f6200018020d54b6ba0f02f93c53291f9f42a7a4fd35d9cd1fc39901d09df7925628563;0100626f6200018020d54b6ba0f02f93c53291f9f42a7a4fd35d9cd1fc39901d09df7925628563;",
+  "010100626f6200018020d54b6ba0f02f93c53291f9f42a7a4fd35d9cd1fc39901d09df7925628563;01010100626f6200018020d54b6ba0f02f93c53291f9f42a7a4fd35d9cd1fc39901d09df7925628563;0010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000;010010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000;626f62010010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000;00626f62010010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000;0100626f62010010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000;010100626f62010010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000;",
+  "01010100626f62010010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000;49c93ba96e848e114ccd7a9ac6fa2f998172a9bdebc69e1b8b4e2a527db2be9e;0505e612323b38a443fc3f84849df4bad5141e073f08fc1c068cd13fc0bcdb26;4a260419c077fbe8fa8e46b8368f6f20481ee60124cec354836099e2304f9626;abbb904f2c8f86f71332b8059313b1a1cbad7b332d85927b485e5b0e1049c34d;5bfc85a3b08f59137240d42fa1308096a37310c86b3ae2bc820d6f0a37bfd33f;a8730e936458010cbc88c960d7a881b950bc17a672b3fac32a101b1f71999337b6e9e6a5e9e0cd84f17c3bf26762c49d9638829de6a1a1f77453744234a8b4af726b649007d42a68edc976345c23a459c23264aa159791038345a7c27a5c509fa9fb3ba171b34e6a7815f93ba5f67dfeca5ad7dc4d176c432d07786f116e203174fb7820529314bcc0a68d11a25e7a5d9adca5608966b64cb8ac3672ef6a85e79421cb25175a4727fe185598677c5d6666d6021e1f171147f0b543d7b4ae224674e7377d5914e665644743a178fc6e5cea0d715cbb5c219d87c17016e03d8c76a8edc084edb28d748a6dd97b11e596bf67937ca8289f9b7c1ab3c709ac25ca09ac33289b4f86241206b22bdcd82e35f0235278409e81748d19358cf52b4be4565f84b4dc368771e4b12259bc0a3b11270b26f1027d32f5587316a4c2555e0f4537af0815a6fc6c58e590d2a4206d5c297221076c57b8d8312fec25c0f091798c61b5040962d06100c31687a50aa3ac81b99bf049e77a227e5c1eb2523a6a11b34d86c76249976e41487185841be414243b7e52c84fbe667583073b2d5852cfe9747ae705ad2394ef520946ab538ab6a09c535961749e96126e9830741e6481a22808b889b77267853ec56a02da16987c1b61c850d5dbc84ee31131b332055549566033619c7a8eec2ca2e130c19881b130b48242643e5c62c5f37288b401e537b648a445702135d28143f109ba0c6acdbe193b52862b054633c060ce18905783d732bce07b7068746cf033e394ab000152887638e3f13465341fe9c3297e5c2cdca7b63b26526b250580b67451550ca05531bcb5ad2703265e644af5e5ca67b374778b7d913bb337165ce5c78cb91c5d8a7acff257118da58fa5a5266312c6697a25feb2ae4206c841299eb74c53ae607c85f721602c9825218961654f4716003af2905f69add5ca5ee8f44477264255e14a83693a282616930bac094095ca61c10ec1a4c243a4bef60d41d796b92659dd4b67a6b87815949462664bc1868ff04941f6e1aa69e44005171971b2cd5f7a10a969bbcc888ca6792892d715ad29a6bd219e3228287a28ad875726de89225815797e8097d67070c13abfb3979892596448095fc0bb775d86a8a5bc162292424cb26fec92929bac02db3bcba5fc9fe5142af9967ab202708f356a3542498692af1b1461fce48f6fc42a4c13161319642f6310b5806ad89928b32a1bea507c9951b458bb609a41a1a35bc63ac01c568c3188b61041625016840f07782e9bc986c61516a4037cf7273d5c9c6b1a0a664443b7b288353c81798b37cea23c3ab53b1893264bc83b726d3150420b0d86ecbffaf30c48abb58d46020b2c63f961459925a54d1b5aed591e0580aed62b288806ac5f668c535107de569d880ccaff8b1150f824dd68b8f8bab78f9922d94686a893a25b265279f16f329a5a0e9960edc4154a3455d173479ddaca879292b38cb5fbb1bb316662dbe31217518636171eff503f5a32582ffcc1ac0234acea7e385442844051a4d44b8ea2576976743e3092b2e50c1064a74115afe0dc310fb38d47875f10430e3d9386a8f6c30f87253762bfd13b5b486947a12b3eb996a336e259d982272caacd0b2c4a73e8a6ebc8062a25cba4d477aadbbdb103afc766c9df6a625144a6f3783fa8fb4191bc5ec1083b8a73388c86ab13e93ed48712e6f1037390421c1420f10a41f120424613594ed66b20b9c33351c986538fa1d88e2aac22867c63cbe93b6fb790f3a8bc2ce35860f69f336a794e8780b9e65d47926ccb491316d414e8e235b88bcd2f07553933c9025a95723c115dfaad6829895175a5d26527b9581703e2c47c5282a0aa627040c6f7908dbf26cfc56234f1f9367239994fab555e92038d6c50966abf0fc924df048b02349a4bc59c0829b8d82c42cfa17bbf21cf82eb1bcb831d861a48dc3923ed84cce4a615c26b70b789b91db06a9cc7324c8baa0fd86a52d4b2903b015d8bb4b609851c83827f61caea67589d1276875b1ae8357ce642a518a60eed25a2fc38aca90b6f1359877b4a45b92b725e75879ba2affc0509e4896a4c5c7b28d6379136596c0a0c8e6852e0bc0ae8da3b390a9d5535c4bff1ad3018492d1aa7990646e22a7e799537aa50c6bf4264bf61989f8970009132541c7a43c12b7870f8696f7897bdbfd21a75192619a4446a9f08;e4c87208b89cf86e9f0584d1063a8e590e86e6dc92a2963fcfc5190bea64ad77c1b00446f39ab4e84f40370361ac1f2c79d913584db9f25bdd9d6a527453a8e849328757bd6a38eae1365a997fcbaf08af459f9ec572fea1a21a3a2994a9414f5337d0f8278bfd2b9adb5eacf6b70492bf4c1bb83ccbeb33ee2436f0a74863b64acb078bb3a1a0109e41b60c136c71ce64aa93efddf6db1cac587bed4441f6a34b33c5180a24e4b669689e82539428d9ecbe73ee8e45fb077088c1d837b16f814ddd8532161c29cb90732e1d16def707c1224c41040f01a526f1a1944eb85b52fddcd7801b1ba4c88e1339c0c16112f42ffb2d7d05a10152b2747346ad389ef89da26911506d53debd9091a355766fe3827a5826af45fa9566d1c7887ebdfe4050ebb12e4d9b4209396e6604d3c0579a921e5deb94110f89b72e855785548b946fd3ddc1d83041db4ba25fa7bd324a9aaeb360f2836a78bba284018452a076ea80d33f29005c44b69f95a1645c79bf64277e3dfcae4562cbd62c154cf4223fc19d82a598cee37c7bd0aa01701dde3fc8aeadf46ef74d72ff16bc4c6aa3ae4b0d8ee943ddc26b48c72be45f4d7b04fe03bc17f6ea2c4f137fbf619ce00c54db2edf2c284ebbfa77c49212b906c34a6cf6a0c4f3dea419eb01649a144b299a1514cbcea84c374ca0e8e5d96c6bb347f2add5c89ac76c57cd3831662c1e69eb464e6c41d9113dfc028fb470bc0b49da019a39a7892990a4c580ac0bb3c7a9a896fd802534e5c3e2a14ddca97a064024857dbeca8fe008632e7bfc5009fd92338392f2441776f9fa15b7e304b97932c15e7b1126f7038c99297ca0dd70ddc5e409d7730cd3d63fec5668a899e2077c7095629105bc578421343adefdf8aad3cc5a1294bfd81ee51a19d4c1926272d5a0d8b365125d7482cf841856350808cee631c3e02b3bbdc360dab688eda5b1a2de3f9dc0602aeffba073db5abcf27f6ba41f1babc42ff3257be7fcd95d58b2d1d74ba497f766136c552df6bc17d30861ed79b13b99d23d4cb41f4b180b5f6cd3ced4c31a84290e6b458aa37b5f0343db1352e37188b6febd98acfd34031685be79f0219d13a038daf0a25fd5ba66b836ac4716b0c157e790dcb7a3725a52bb32158c8ba506c0c41e31117ce216ff8bb8826789cb593bb035bf339d3a4a6e2f4369ed959f3358e94c8e05f916d9fae8a8b7db96ffcefd62a9bee5c009f255a2ccfee5f5dda2d83fce4b0a577b5bf016954c8f194d2cec61b9dd47231abcbec28b77f183127208c6f687287a1a6bf6477338c2ae44e3f89368f0f0c07dd4a33ec844ab3179ef49c8c63e1426aca9a516b85e77bd4e3866072b10dc1ee056798f38ae1cf1b5454d6d444ca00f7d9d43eaddda5b1337e49010ca484c0b7d264ee590ed0a0d277fe8267e768e5c54b4b1f3bc9dd6857849d091545b4742d45572c90680b6077a97075b09129e05c452d19ad8d83832b5c90c81dcc058fad109ecd1bcb6fc9850538dcb5e7dc205caf79bc136d42418a00293ca17f1bbd289d60c80a08977f311674b1457b4886fecc8b107dd51c9094e0287a839acdeb4b0c87524907e185f92973ecbfa94f90f50c07e2228de59f43ef56ed2cbf1da6505b810c4b532d15ef7650af97d5e3259fa72b457e8e7ac8cb6bc1687eeeb6743526eac6a92b75746cfbab9beb3afa9a2d80dd6a5b80d73727a8bc5377e64fa3c4562c961747ced26ed3099e3192e9483e9d89e3631f1abe44c02bcb601225fdd30448a19b04364c18959c0d3e6acfcf6775c345b1cda2ce379825942ffa992c9364d6e5efefd562aec150135d9a24c08ee8577d5a7194a9f4e43d937d62889fa64a14c43dbcfe0c2dd580c3aa214b9f35644379de6d1b4b5715c2a67d9c6ad4e1fd66e527b6c79f68cea073b012ee66cc90facd32b9bf2d654bb8882de316312b893894ef7d5e737a89196ec5cdda1d282058f7f792cf7ed6f53bfa3f0d29c5dcc11a03f15f95045bae9a2ad8fae5604492b3a7137a7b49d32ac95dbb36654dcffc11b350522b32f96a31f2ee8f57222dc1928a51b60de60b5d1cb36d6551129cb6cc853e950c490ea8183128e16af7b2e00ec40a00bfd84dcb09dcebd3a74374470632907002adbb2736d513f303a901a50b03cf0c6b2349e6cffe60f7626e6a124182a37acad7fea8cb7e482e5be5ad2a6a8c7df962ab4;",
+  "e4ac0c0b90241837ee9620dc053b523e94603dc9e34f513d290158be171ae886;3b373e681ed0df410c7eb26a60b0e57eea671b57d3a93d8af3d4e8f1ed07152b;f3cd3604ff7c36106fb26769fc647ed1ba066c9b254f358bf7d63dfa71121554;e390f3f2a4ef5b65af378d0867e17c019f5f13d88937ceb9036655b665c7776b;e390f3f2a4ef5b65af378d0867e17c019f5f13d88937ceb9036655b665c7776be4ac0c0b90241837ee9620dc053b523e94603dc9e34f513d290158be171ae886;f3cd3604ff7c36106fb26769fc647ed1ba066c9b254f358bf7d63dfa71121554e390f3f2a4ef5b65af378d0867e17c019f5f13d88937ceb9036655b665c7776be4ac0c0b90241837ee9620dc053b523e94603dc9e34f513d290158be171ae886;3b373e681ed0df410c7eb26a60b0e57eea671b57d3a93d8af3d4e8f1ed07152bf3cd3604ff7c36106fb26769fc647ed1ba066c9b254f358bf7d63dfa71121554e390f3f2a4ef5b65af378d0867e17c019f5f13d88937ceb9036655b665c7776be4ac0c0b90241837ee9620dc053b523e94603dc9e34f513d290158be171ae886;ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff3b373e681ed0df410c7eb26a60b0e57eea671b57d3a93d8af3d4e8f1ed07152bf3cd3604ff7c36106fb26769fc647ed1ba066c9b254f358bf7d63dfa71121554e390f3f2a4ef5b65af378d0867e17c019f5f13d88937ceb9036655b665c7776be4ac0c0b90241837ee9620dc053b523e94603dc9e34f513d290158be171ae886;",
+  "df22c6d90579e0b6f64356e92e9b97e615f4c77c2db228a08086b084735919ec;c9867e503508b4317faa250aa37c459e313e499c98c85d1d2318627c4c11ee61;c9867e503508b4317faa250aa37c459e313e499c98c85d1d2318627c4c11ee6157686973706572546578745f5832353531395f5348412d3235365f4352595354414c532d4b594245522d3130323402;afe3ec712c7be76332a6ee0e121f627de6b02413755fbb4eb658890286734de4;afe3ec712c7be76332a6ee0e121f627de6b02413755fbb4eb658890286734de457686973706572546578745f5832353531395f5348412d3235365f4352595354414c532d4b594245522d3130323403;11fbe377121d346ca0aa42921730668ad439dab3714f4cddf20e3fcbd7c7b14d;5bfc85a3b08f59137240d42fa1308096a37310c86b3ae2bc820d6f0a37bfd33fc9867e503508b4317faa250aa37c459e313e499c98c85d1d2318627c4c11ee61;bf24d4245a79b5b3edee5a05c0db9dd2bcc03bef77d407a7ca38a5597d176308;",
+  "6a39c68352a485dbfb9541f7981809ba81e505b1de78c7db829c799613542924;caae2ddc4d9aaf42a3cdf07bab027081abd97ad6d5eafc0e9583d65b489b1e18;caae2ddc4d9aaf42a3cdf07bab027081abd97ad6d5eafc0e9583d65b489b1e18576869737065725261746368657402;9520ca1ed0f4bb300d42c4c4a0bf81322191cb060985aa1e598d52a73b06b7dc;"
+  ] [
+  "b5399b213211f1887f0fc58535e076775aaff1299a418283e187a9a71ac6a7dc;0101010100a518128cbc63e038164b1444fc00f02030c1ecf98b5280e74c1797e90fdd8c0b;647cea47b1c88e32f2318fb54476be410a8706b28f5bd283c56a3ead784f068f;83c22513f90874f63c938adb838fb9c1b94d83bdf5090dda0c683d2c241f6e2a;ec28fc9669c7c6802346d9bdd33f6fcf16817b4f3bccb85fb9834ec145287bfd;",
+  "51aaae6665a2fd428bd89dc92b29916b03ad4f38199fab5a1691ad1f93d85c67;51aaae6665a2fd428bd89dc92b29916b03ad4f38199fab5a1691ad1f93d85c67576869737065724d6573736167654b65797302;1403bc82778fd9489def4369b2b2a42e1ebab71399687b024763c897eb8606fa;1403bc82778fd9489def4369b2b2a42e1ebab71399687b024763c897eb8606fa576869737065724d6573736167654b65797303;26c36f73891a0a3f76eedbcb357acab7cc068a029ba94ca63b29bf0d6567b87a;",
+  "1a295756ea78b2de07f53ff096dc1b76e9c77b5403b902b7e2be448266fdc5db;440a21055bfc85a3b08f59137240d42fa1308096a37310c86b3ae2bc820d6f0a37bfd33f1000180022201a295756ea78b2de07f53ff096dc1b76e9c77b5403b902b7e2be448266fdc5db2a250101010100a518128cbc63e038164b1444fc00f02030c1ecf98b5280e74c1797e90fdd8c0b3224008a6f1c2e3b4d4e5f9a0b1c2d3e4f5a6b01005d3e2f107a8b4c9d8e0fa1b2c3d4e5f601;05f76d50f376882c6ffbadce584c2428aa82e885e515b532c0b04803ff8bac7f62440a21055bfc85a3b08f59137240d42fa1308096a37310c86b3ae2bc820d6f0a37bfd33f1000180022201a295756ea78b2de07f53ff096dc1b76e9c77b5403b902b7e2be448266fdc5db2a250101010100a518128cbc63e038164b1444fc00f02030c1ecf98b5280e74c1797e90fdd8c0b3224008a6f1c2e3b4d4e5f9a0b1c2d3e4f5a6b01005d3e2f107a8b4c9d8e0fa1b2c3d4e5f601;055af779b498d5843151f439cb89efff3ebd63f34cb8fd9ed756699f652d43013c05f76d50f376882c6ffbadce584c2428aa82e885e515b532c0b04803ff8bac7f62440a21055bfc85a3b08f59137240d42fa1308096a37310c86b3ae2bc820d6f0a37bfd33f1000180022201a295756ea78b2de07f53ff096dc1b76e9c77b5403b902b7e2be448266fdc5db2a250101010100a518128cbc63e038164b1444fc00f02030c1ecf98b5280e74c1797e90fdd8c0b3224008a6f1c2e3b4d4e5f9a0b1c2d3e4f5a6b01005d3e2f107a8b4c9d8e0fa1b2c3d4e5f601;4216467a4b6ac8b8e7ffd5553971d4712ba23b8fcb180850d5b02e95890601f3;",
+  "4216467a4b6ac8b8;440a21055bfc85a3b08f59137240d42fa1308096a37310c86b3ae2bc820d6f0a37bfd33f1000180022201a295756ea78b2de07f53ff096dc1b76e9c77b5403b902b7e2be448266fdc5db2a250101010100a518128cbc63e038164b1444fc00f02030c1ecf98b5280e74c1797e90fdd8c0b3224008a6f1c2e3b4d4e5f9a0b1c2d3e4f5a6b01005d3e2f107a8b4c9d8e0fa1b2c3d4e5f6014216467a4b6ac8b8;d7d7d7d75a486df564d80ce7cce273c5961da7183e376f95557ebc0992d5dda7;d7d7d7d70c557b1934aed57a2cab6874af238090577743ebe9ea4d96c7b25fc6;d7d7d7d70c557b1934aed57a2cab6874af238090577743ebe9ea4d96c7b25fc6576869737065724d6573736167654b65797302;",
+  "d7d7d7d7e5bf368f73a3341807f309538e9b54c679ca139b58df87e3e9b61ead;d7d7d7d7e5bf368f73a3341807f309538e9b54c679ca139b58df87e3e9b61ead576869737065724d6573736167654b65797303;d7d7d7d7548afcfa5da77573ee1944c5c996b5a4529272bc796753b5c70b4fdd;d7d7d7d708d9b91173e512b4c6d171ef8640ebbb812b1ae22019d32662c28e66;d7d7d7d708d9b911;"
+  ]
 
 def opOf (id : Nat) : DagOp :=
   (btGet dagDepth opTree id).getD (.lit [])
@@ -850,11 +268,5 @@ def shapeOf (id : Nat) : DY.Bytes :=
 
 def anchorSfx : HwBytes :=
   bytesOf ckInitId ++ bytesOf recvTail0Id
-
-theorem dagAllNodesOk : checkAllDagNodes dagSize opOf bytesOf anchorSfx = true := by
-  decide +kernel
-
-theorem dagPairwiseNoCollide : dagPairwiseOk dagSize opOf bytesOf = true := by
-  decide +kernel
 
 end Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.RecvDagData

@@ -47,7 +47,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 /-! ## 1. Pure Capacity-Growth Model -/
@@ -130,17 +130,7 @@ def doReserveFreshSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → N
       heap (physAvail - Mallocng.Pure.mallocPhysCost newReq)
         (slotsAvail - Mallocng.Pure.mallocSlotsCost newReq)
 
-theorem doReserveFreshSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (elemAlign elemSize physAvail slotsAvail allocStackNeed : Nat) :
-    (doReserveFreshSpec heap block selfPtr oldPtr elemAlign elemSize
-      physAvail slotsAvail allocStackNeed).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem doReserveFreshSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (elemAlign elemSize physAvail slotsAvail allocStackNeed : Nat) :
-    (doReserveFreshSpec heap block selfPtr oldPtr elemAlign elemSize
-      physAvail slotsAvail allocStackNeed).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doReserveFreshSpec
 
 /-- Non-OOM growth contract for `RawVecInner::do_reserve_and_handle` on a non-empty `RawVecInner`
     (`1 ≤ oldCap`, `oldPtr ≠ 0#64`) with arbitrary element layout `(elemAlign, elemSize)` satisfying
@@ -177,19 +167,7 @@ def doReserveGrowSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Na
       heap (physAvail - Mallocng.Pure.reallocPhysCost newReq + Mallocng.Pure.freePhysRefund oldReq)
         (slotsAvail - Mallocng.Pure.reallocSlotsCost newReq)
 
-theorem doReserveGrowSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (elemAlign elemSize oldCap : Nat) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (doReserveGrowSpec heap block selfPtr oldPtr elemAlign elemSize oldCap bs
-      physAvail slotsAvail reallocStackNeed).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem doReserveGrowSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (elemAlign elemSize oldCap : Nat) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (doReserveGrowSpec heap block selfPtr oldPtr elemAlign elemSize oldCap bs
-      physAvail slotsAvail reallocStackNeed).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doReserveGrowSpec
 
 /-! ## 3. Arithmetic & Separation-Logic Bridge Helpers -/
 

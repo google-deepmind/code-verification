@@ -54,9 +54,9 @@ namespace LibsignalBinary.Proofs.Cli.RatchetTryDecrypt
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac Entails
+open AtomSep (AbiCallOk SepProp SepPersistent Dfrac Entails
   ptsTo sepConj_mono sepExists_mono pure_sepConj_elim_left pure_sepConj_intro_left)
-open Carbon.ObjLink (AtomId TargetRef RelocSite CodeAtom ObjDataAtom LinkPlacement
+open AtomSep.ObjLink (AtomId TargetRef RelocSite CodeAtom ObjDataAtom LinkPlacement
   CodeAtomLoaded RODataAtomLoaded RWDataAtomInit dataAtomRealizesBytes dataAtomRealizesSlice
   relocSiteAt)
 open VerifiedLibraries.MuslRust (memcpyAtom memmoveAtom MuslRustAbortPlacement
@@ -74,7 +74,7 @@ open LibsignalBinary.Proofs.Spqr.Gf16Accel (SpqrOnceStorageInv)
 open LibsignalBinary.Proofs.Cli.Coins (CoinsCodeCtx)
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (CliHwStorageInv)
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (
-  CliHrmPlacement CliHrmLoadedCtx CliRatchetDataCtx CliRatchetDataCtxPart2
+  CliHrmPlacement CliHrmLoadedCtx CliTryDecryptCodeCtx CliRatchetDataCtx CliRatchetDataCtxPart2
 )
 open LibsignalBinary.Proofs.Cli.ExtDepsProtocol3 (allocFmtFormatInnerStrSpec)
 open LibsignalBinary.Proofs.Cli.ExtDepsProtocol (CliProtocolModelOps CliExtProtocol)
@@ -388,7 +388,7 @@ private theorem coinsCodeCtx_rebind (pl : LinkPlacement) :
 private theorem spqrOnceStorageInv_rebind_eq (pl : LinkPlacement) :
     SpqrOnceStorageInv (rebindPlAtoms pl tryDecPairs) = SpqrOnceStorageInv pl := by
   unfold SpqrOnceStorageInv
-  apply congrArg Carbon.sepExists
+  apply congrArg AtomSep.sepExists
   funext b; cases b
   · change SpqrWritableInit (rebindPlAtoms pl tryDecPairs) = SpqrWritableInit pl
     unfold SpqrWritableInit
@@ -403,12 +403,12 @@ private theorem cliHwStorageInv_rebind_eq (pl : LinkPlacement) :
 set_option maxHeartbeats 400000 in
 set_option maxRecDepth 65536 in
 private theorem tryDecryptLoadedCtx_rebind {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (hctx : ctx ⊢ CliHrmLoadedCtx pl) :
+    (hctx : ctx ⊢ CliHrmLoadedCtx pl) (htry : ctx ⊢ CliTryDecryptCodeCtx pl) :
     ctx ⊢ TryDecryptLoadedCtx (rebindPlAtoms pl tryDecPairs) := by
   have htd : ctx ⊢ CodeAtomLoaded
       rINvNtCsaH01afIOROt_18libsignal_protocol18session_management22try_decrypt_with_stateNtCsluRIhIFoUaA_23libsignal_cli_handshake5CoinsEB1mAtom
       (rebindPlAtoms pl tryDecPairs) :=
-    Entails.trans (ctx_try_decrypt_code hctx)
+    Entails.trans (ctx_try_decrypt_code htry)
       (codeAtomLoaded_rebindAtoms _ _ pl tryDecPairs rfl (by decide) (by decide) (by decide) (by decide))
   have hdc : ctx ⊢ CodeAtomLoaded
       rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainECsluRIhIFoUaA_23libsignal_cli_handshakeAtom
@@ -451,11 +451,11 @@ private theorem cliExtProtocol_rebind {onExit : ProcessOutcome → Prop} {pl : L
        exact hgrow (unbindMallocng m') hm' hdrPtr oldBuf cap used pa sa)
     | (intro m' hm' hre outerPtr sliceCellPtr dataPtr dqO dqD bs pa sa;
        exact hvar (unbindMallocng m') hm' hre outerPtr sliceCellPtr dataPtr dqO dqD bs pa sa)
-    | (intro piecesPtr argsPtr errPtr sretPtr dqErr err pa sa hp;
-       exact herr piecesPtr argsPtr errPtr sretPtr dqErr err pa sa
+    | (intro hfmt piecesPtr argsPtr errPtr sretPtr dqErr err pa sa hp;
+       exact herr hfmt piecesPtr argsPtr errPtr sretPtr dqErr err pa sa
          (hp.elim Or.inl fun h => Or.inr (h.trans hpl.shf_str1_1_off5a8)))
-    | (intro piecesPtr argsPtr valPtr strPtr fmtFnPtr sretPtr dqVal dqStr strBs pa sa hp;
-       have hraw := hstr piecesPtr argsPtr valPtr strPtr fmtFnPtr sretPtr
+    | (intro hfmt piecesPtr argsPtr valPtr strPtr fmtFnPtr sretPtr dqVal dqStr strBs pa sa hp;
+       have hraw := hstr hfmt piecesPtr argsPtr valPtr strPtr fmtFnPtr sretPtr
          dqVal dqStr strBs pa sa (hp.trans hpl.shf_str1_1_off24f);
        refine AbiCallOk.conseq
          (spec := allocFmtFormatInnerStrSpec pl m.Heap m.Block piecesPtr argsPtr valPtr strPtr fmtFnPtr sretPtr
@@ -526,8 +526,9 @@ private theorem evalTryDecrypt_hs_eq_gen
       cases opt with
       | some ck =>
         dsimp only
-        rcases CryptoGames.LibsignalSession.RatchetState.consumeMessageKey F sm.senderRatchetKey ck sm.counter msgType tr.ratchet with ⟨mkRes, rs2⟩
-        dsimp only
+        cases hmk : pops.consumeMkEval F sm.senderRatchetKey ck sm.counter msgType tr.ratchet with
+        | mk mkRes rs2 =>
+        simp only [hmk]
         cases mkRes with
         | error e => cases e <;> rfl
         | ok mkg =>
@@ -560,8 +561,9 @@ private theorem evalTryDecrypt_hs_eq_gen
         | none => rfl
         | some p =>
           rcases p with ⟨rs1, ck⟩; dsimp only
-          rcases CryptoGames.LibsignalSession.RatchetState.consumeMessageKey F sm.senderRatchetKey ck sm.counter msgType rs1 with ⟨mkRes, rs2⟩
-          dsimp only
+          cases hmk : pops.consumeMkEval F sm.senderRatchetKey ck sm.counter msgType rs1 with
+          | mk mkRes rs2 =>
+          simp only [hmk]
           cases mkRes with
           | error e => cases e <;> rfl
           | ok mkg =>
@@ -593,26 +595,30 @@ theorem ratchet_try_decrypt_with_state_ok {onExit : ProcessOutcome → Prop} {pl
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (F : ShaCompress) (K : MlKem)
     (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps) (abortPre : SepProp)
     (hpl : CliHrmPlacement pl) (hndef_mc : pl.undefWeak "memcpy" = false := by rfl)
-    (hctx : ctx ⊢ CliHrmLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (hctx : ctx ⊢ CliHrmLoadedCtx pl) (htry : ctx ⊢ CliTryDecryptCodeCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (pext : CliExtProtocol onExit pl ctx m F K pops abortPre) (sdeps : CliExtStoresSpqr onExit pl ctx m F K pops sops abortPre)
     (sretPtr statePtr senderPtr receiverPtr smPtr nextPtr : BitVec 64) (dqS dqR dqSm dqTape : Dfrac)
     (sd : ProtoSessionData) (sm : SignalMessage) (smAddrs : Option (List (BitVec 8))) (msgType : MessageType) (sessType : BitVec 64)
     (senderName : List (BitVec 8)) (senderDev32 : BitVec 32) (recipientName : List (BitVec 8)) (recipientDev32 : BitVec 32)
-    (tape : List (BitVec 8)) (physAvail slotsAvail : Nat) :
+    (tape : List (BitVec 8)) (physAvail slotsAvail : Nat)
+    (hevict : pops.dhRatchetEvict = true := by rfl)
+    (hcommit : pops.commitSpqrState = true := by rfl)
+    (hmlkem : pops.allowMlKem := by trivial) :
     AbiCallOk onExit (pl.atomAddr tryDecryptWithStateAtom.id) ctx
       (tryDecryptWithStateSpec m F K pops abortPre sretPtr statePtr senderPtr receiverPtr smPtr nextPtr
         dqS dqR dqSm dqTape sd sm smAddrs msgType sessType senderName senderDev32 recipientName recipientDev32 tape physAvail slotsAvail) := by
   have hhs := try_decrypt_with_state_of_narrow_ctx
     (rebindMallocng m) F K pops abortPre
     (cliHrmPlacement_rebind hpl) hndef_mc
-    (tryDecryptLoadedCtx_rebind hctx)
+    (tryDecryptLoadedCtx_rebind hctx htry)
     (Entails.trans hrt (runtimeLoadedCtx_rebind pl))
     hm
     (cliExtProtocol_rebind hpl pext)
     (protocolAddrFmtOk_rebind sdeps.protocol_addr_fmt_ok)
     (spqrRecvPanicOk_rebind sdeps.spqr_recv_panic)
     sretPtr statePtr senderPtr receiverPtr smPtr nextPtr dqS dqR dqSm dqTape
-    sd sm smAddrs msgType sessType senderName senderDev32 recipientName recipientDev32 tape physAvail slotsAvail
+    sd sm smAddrs msgType sessType senderName senderDev32 recipientName recipientDev32 tape physAvail slotsAvail hevict hcommit hmlkem
   have heval := evalTryDecrypt_hs_eq_gen F K pops sd sm msgType
     senderName senderDev32 recipientName recipientDev32 tape (pext.tr_session_after_eq sd)
   have hpan : (HandshakeTryDecrypt0.evalTryDecryptWithState F K pops sd sm msgType

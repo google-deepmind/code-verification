@@ -47,6 +47,98 @@ variable (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
 local notation "ASpecDF" =>
   unifSpec + specDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E)
 
+@[expose] def corrImplG {St Msg C : Type}
+    (corrG : GameState St Msg C → Party → Bool) :
+    QueryImpl (Party →ₒ Option St) (StateT (GameState St Msg C) ProbComp) := fun P => do
+  let s ← get
+  if s.win || !(corrG s P) then return none
+  set (s.afterCorr P)
+  return some (s.st P)
+
+@[expose] def oracleImplG {Key St Msg Coins C : Type} [DecidableEq Msg] [DecidableEq C]
+    (sm : SMScheme Key St Msg Coins C) (Δ qep : ℕ) [SampleableType Coins] (cfg : Config Msg)
+    (corrG : GameState St Msg C → Party → Bool) :
+    QueryImpl (spec St Msg Coins C) (StateT (GameState St Msg C) ProbComp) :=
+  transmitImpl sm Δ qep + challImpl sm Δ qep cfg + deliverImpl sm cfg +
+    injectImpl sm Δ qep cfg +
+    (corrImplG corrG : QueryImpl _ (StateT (GameState St Msg C) ProbComp))
+
+@[expose] def oracleImplBaseDFG {Key St Msg Coins C : Type} [DecidableEq Msg] [DecidableEq C]
+    (sm : SMScheme Key St Msg Coins C) (Δ qep : ℕ) [SampleableType Coins]
+    (sameHdr : C → C → Bool) (cfg : Config Msg)
+    (corrG : GameState St Msg C → Party → Bool) :
+    QueryImpl (specDF St Msg Coins C) (StateT (GameState St Msg C) ProbComp) :=
+  oracleImplG sm Δ qep cfg corrG + deliverForgeBaseImpl sm Δ qep sameHdr cfg
+
+@[expose] def fullImplBaseDFG {Key St Msg Coins C : Type} [DecidableEq Msg] [DecidableEq C]
+    (sm : SMScheme Key St Msg Coins C) (Δ qep : ℕ) [SampleableType Coins]
+    (sameHdr : C → C → Bool) (cfg : Config Msg)
+    (corrG : GameState St Msg C → Party → Bool) :
+    QueryImpl (unifSpec + specDF St Msg Coins C) (StateT (GameState St Msg C) ProbComp) :=
+  (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+    (StateT (GameState St Msg C) ProbComp) + oracleImplBaseDFG sm Δ qep sameHdr cfg corrG
+
+@[expose] def corrEG {ι : Type} {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RSv : Type}
+    (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv) (π : Policy)
+    (corrG : GameState (VP Γv T Sv SSv RSv) M (Header T × E) → Party → Bool) :
+    QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
+      (EM tspec Γv T Sv SSv RSv M E HS) := fun P => do
+  let es ← get
+  if es.abort || es.g.win || !(corrG es.g P) then return none
+  let s₁ := es.g.afterCorr P
+  if π.leakDoom es.g s₁ || π.corrDoom es.g P then
+    abortE
+    return none
+  match ← liftH (hk.reveal es.g P (es.g.st P)) with
+  | none =>
+    abortE
+    return none
+  | some st =>
+    modify fun es => { es with g := s₁ }
+    return some st
+
+@[expose] def implEDFG {ι : Type} {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RSv : Type}
+    (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
+    (Δ qep maxSkip : ℕ) (cfg : Config M) (π : Policy)
+    (corrG : GameState (VP Γv T Sv SSv RSv) M (Header T × E) → Party → Bool) :
+    QueryImpl (unifSpec + specDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E))
+      (EM tspec Γv T Sv SSv RSv M E HS) :=
+  let i₀ : QueryImpl unifSpec (EM tspec Γv T Sv SSv RSv M E HS) := coinsE
+  let i₁ : QueryImpl (spec (PartyState Γ T Sig SS RS) M CCoins (Header T × E))
+      (EM tspec Γv T Sv SSv RSv M E HS) :=
+    HAdd.hAdd
+      (HAdd.hAdd
+        (HAdd.hAdd
+          (HAdd.hAdd (transmitE hk Δ qep π) (challE hk Δ qep cfg π))
+          (deliverE hk maxSkip cfg))
+        (injectE hk Δ qep cfg))
+      (corrEG hk π corrG)
+  let i₂ : QueryImpl ((Party × (Header T × E) × (Header T × E)) →ₒ Option (RecvResult M))
+      (EM tspec Γv T Sv SSv RSv M E HS) :=
+    deliverForgeE hk Δ qep cfg
+  HAdd.hAdd i₀ (HAdd.hAdd i₁ i₂)
+
+@[expose] def runLDFG {α : Type}
+    (corrG : GameState (PartyState Γ T Sig SS RS) M (Header T × E) → Party → Bool)
+    (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+    (s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)) : ProbComp Bool :=
+  ((simulateQ
+    (fullImplBaseDFG (scheme cka prng fs lam) (2 + Δcka) qep sameHdrScheme (Config.auth tStar) corrG)
+    oa).run s) >>= fun res => pure (res.2.win && authLosingConditionsAvoided (2 + Δcka) tL tStar res.2)
+
+@[expose] def runRDFG {α : Type}
+    (corrG : GameState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) → Party → Bool)
+    (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+    (es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I))
+    (sc : CKA.GameState Γ T) : ProbComp Bool :=
+  ((simulateQ
+    ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (CKA.GameState Γ T) ProbComp) +
+      CKA.oracleImpl cka Δcka (healEpoch tL))
+    ((simulateQ
+      (implEDFG (hooksCKA cka prng fs Δcka ⟨true, tL, tStar⟩)
+        (2 + Δcka) qep fs.maxSkip (Config.auth tStar) ⟨true, tL, tStar⟩ corrG)
+      oa).run es)).run sc) >>= fun res => pure (authOut (2 + Δcka) ⟨true, tL, tStar⟩ res.1.2)
+
 @[expose] def runLDF {α : Type}
     (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     (s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)) : ProbComp Bool :=
@@ -163,14 +255,62 @@ theorem doomedAuth_deliverForgeBaseImpl {Key St Msg Coins : Type} [DecidableEq M
           · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.ext_iff] at hmem
             rw [hmem.2]; exact hd
 
+omit [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K] in
+theorem runLDFG_pure {α : Type}
+    (corrG : GameState (PartyState Γ T Sig SS RS) M (Header T × E) → Party → Bool)
+    (a : α) (s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)) :
+    runLDFG cka prng fs lam Δcka qep tL tStar corrG (pure a) s =
+      pure (s.win && authLosingConditionsAvoided (2 + Δcka) tL tStar s) := by
+  simp [runLDFG]
+
+omit [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType K] in
+theorem runRDFG_pure {α : Type}
+    (corrG : GameState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) → Party → Bool)
+    (a : α) (es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I))
+    (sc : CKA.GameState Γ T) :
+    runRDFG cka prng fs Δcka qep tL tStar corrG (pure a) es sc =
+      pure (authOut (2 + Δcka) ⟨true, tL, tStar⟩ es) := by
+  simp [runRDFG]
+
+omit [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K] in
+theorem runLDFG_query_bind {α : Type}
+    (corrG : GameState (PartyState Γ T Sig SS RS) M (Header T × E) → Party → Bool)
+    (t : (ASpecDF).Domain)
+    (k : (ASpecDF).Range t →
+      AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+    (s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)) :
+    runLDFG cka prng fs lam Δcka qep tL tStar corrG (query (spec := ASpecDF) t >>= k) s =
+      (((fullImplBaseDFG (scheme cka prng fs lam) (2 + Δcka) qep sameHdrScheme
+        (Config.auth tStar) corrG) t).run s >>=
+        fun res => runLDFG cka prng fs lam Δcka qep tL tStar corrG (k res.1) res.2) := by
+  simp [runLDFG, StateT.run_bind]
+
+omit [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType K] in
+theorem runRDFG_query_bind {α : Type}
+    (corrG : GameState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) → Party → Bool)
+    (t : (ASpecDF).Domain)
+    (k : (ASpecDF).Range t →
+      AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+    (es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I))
+    (sc : CKA.GameState Γ T) :
+    runRDFG cka prng fs Δcka qep tL tStar corrG (query (spec := ASpecDF) t >>= k) es sc =
+      (((simulateQ
+        ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (CKA.GameState Γ T) ProbComp) +
+          CKA.oracleImpl cka Δcka (healEpoch tL))
+        ((implEDFG (hooksCKA cka prng fs Δcka ⟨true, tL, tStar⟩)
+          (2 + Δcka) qep fs.maxSkip (Config.auth tStar) ⟨true, tL, tStar⟩ corrG t).run es)).run sc) >>=
+        fun res => runRDFG cka prng fs Δcka qep tL tStar corrG (k res.1.1) res.1.2 res.2) := by
+  simp [runRDFG, StateT.run_bind]
+
 omit [Inhabited E] in
-theorem doomedAuth_simulateQ_DF {Key St Msg Coins : Type} [DecidableEq Msg] [SampleableType Coins]
+theorem doomedAuth_simulateQ_DFG {Key St Msg Coins : Type} [DecidableEq Msg] [SampleableType Coins]
     (sm : SMScheme Key St Msg Coins (Header T × E)) {Δ : ℕ} (hΔ : 0 < Δ)
+    (corrG : GameState St Msg (Header T × E) → Party → Bool)
     {α : Type} (oa : AdversaryCompDF St Msg Coins (Header T × E) α) :
     ∀ {s s' : GameState St Msg (Header T × E)} {a : α},
       DoomedAuth tL tStar s →
       (a, s') ∈ support
-        ((simulateQ (fullImplBaseDF sm Δ qep sameHdrScheme (Config.auth tStar)) oa).run s) →
+        ((simulateQ (fullImplBaseDFG sm Δ qep sameHdrScheme (Config.auth tStar) corrG) oa).run s) →
       DoomedAuth tL tStar s' := by
   induction oa using OracleComp.inductionOn with
   | pure a =>
@@ -180,40 +320,52 @@ theorem doomedAuth_simulateQ_DF {Key St Msg Coins : Type} [DecidableEq Msg] [Sam
     rw [hmem.2]; exact hd
   | query_bind t k ih =>
     intro s s' a' hd hmem
-    rw [simulateQ_query_bind, StateT.run_bind, MonadAttach.mem_support_bind] at hmem
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+      id_map, StateT.run_bind, MonadAttach.mem_support_bind] at hmem
     rcases hmem with ⟨⟨u, s₁⟩, h₁, h₂⟩
-    rcases t with n | (q | qdf)
+    rcases t with n | ((q14 | P) | qdf)
     · exact ih u (doomedAuth_oracleImpl (qep := qep) sm hΔ tL tStar (.inl n) hd h₁) h₂
-    · exact ih u (doomedAuth_oracleImpl (qep := qep) sm hΔ tL tStar (.inr q) hd h₁) h₂
+    · exact ih u (doomedAuth_oracleImpl (qep := qep) sm hΔ tL tStar (.inr (.inl q14)) hd h₁) h₂
+    · dsimp only [QueryImpl.add_apply, fullImplBaseDFG, oracleImplBaseDFG,
+        oracleImplG, corrImplG] at h₁
+      rw [StateT.run_bind, StateT.run_get, pure_bind] at h₁
+      split_ifs at h₁ with hcond
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.ext_iff] at h₁
+        rw [← h₁.2] at hd; exact ih u hd h₂
+      · simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
+          support_pure, Set.mem_singleton_iff, Prod.ext_iff] at h₁
+        exact ih u (h₁.2 ▸ doomedAuth_afterCorr P hd) h₂
     · exact ih u (doomedAuth_deliverForgeBaseImpl qep tL tStar sm hΔ qdf hd h₁) h₂
 
 omit [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K]
   in
-theorem evalDist_runLDF_eq_pure_false_of_doomed
-    {α : Type} (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+theorem evalDist_runLDFG_eq_pure_false_of_doomed
+    {α : Type} (corrG : GameState (PartyState Γ T Sig SS RS) M (Header T × E) → Party → Bool)
+    (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     (s : GameState (PartyState Γ T Sig SS RS) M (Header T × E))
     (hdoom : DoomedAuth tL tStar s) :
-    𝒟[runLDF cka prng fs lam Δcka qep tL tStar oa s] =
+    𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG oa s] =
       𝒟[(pure false : ProbComp Bool)] := by
   apply evalDist_bind_eq_pure_false
   rintro ⟨a, s'⟩ hmem
   have hΔ : 0 < 2 + Δcka := by omega
   have hdoom' : DoomedAuth tL tStar s' :=
-    doomedAuth_simulateQ_DF qep tL tStar (scheme cka prng fs lam) hΔ oa hdoom hmem
+    doomedAuth_simulateQ_DFG qep tL tStar (scheme cka prng fs lam) hΔ corrG oa hdoom hmem
   rw [doomedAuth_not_win (2 + Δcka) tL tStar s' hdoom']
 
 omit [SampleableType CCoins] in
-theorem abort_simulateQ_DF {Γv Sv SSv RSv HS : Type} {ι : Type}
+theorem abort_simulateQ_DFG {Γv Sv SSv RSv HS : Type} {ι : Type}
     {tspec : OracleSpec.{0, 0} ι} {S : Type}
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
     (Δ maxSkip : ℕ) (cfg : Config M) (π : Policy)
+    (corrG : GameState (VP Γv T Sv SSv RSv) M (Header T × E) → Party → Bool)
     (tImpl : QueryImpl tspec (StateT S ProbComp))
     {α : Type} (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α) :
     ∀ {es es' : EState (VP Γv T Sv SSv RSv) M (Header T × E) HS} {sc sc' : S} {a : α},
       es.abort = true →
       ((a, es'), sc') ∈ support ((simulateQ
         ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT S ProbComp) + tImpl)
-        ((simulateQ (implEDF hk Δ qep maxSkip cfg π) oa).run es)).run sc) →
+        ((simulateQ (implEDFG hk Δ qep maxSkip cfg π corrG) oa).run es)).run sc) →
       es'.abort = true := by
   induction oa using OracleComp.inductionOn with
   | pure a =>
@@ -227,14 +379,14 @@ theorem abort_simulateQ_DF {Γv Sv SSv RSv HS : Type} {ι : Type}
       id_map, StateT.run_bind, MonadAttach.mem_support_bind] at hmem
     rcases hmem with ⟨⟨⟨u, es₁⟩, sc₁⟩, h₁, h₂⟩
     rcases t with n | (((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩)
-    · dsimp only [implEDF, coinsE, HAdd.hAdd, Add.add, QueryImpl.add] at h₁
+    · dsimp only [implEDFG, coinsE, HAdd.hAdd, Add.add, QueryImpl.add] at h₁
       simp only [StateT.run_lift, simulateQ_bind, QueryImpl.liftTarget,
         simulateQ_pure, StateT.run_bind, StateT.run_pure, MonadAttach.mem_support_bind,
         support_pure, Set.mem_singleton_iff, Prod.ext_iff] at h₁
       rcases h₁ with ⟨_, _, ⟨_, rfl⟩, rfl⟩
       exact ih u hab h₂
     all_goals
-      dsimp only [implEDF, transmitE, challE, deliverE, injectE, corrE, deliverForgeE,
+      dsimp only [implEDFG, transmitE, challE, deliverE, injectE, corrEG, deliverForgeE,
         HAdd.hAdd, Add.add, QueryImpl.add] at h₁
       simp only [hab, Bool.true_or, ↓reduceIte,
         StateT.run_bind, StateT.run_get, pure_bind, StateT.run_pure,
@@ -243,23 +395,26 @@ theorem abort_simulateQ_DF {Γv Sv SSv RSv HS : Type} {ι : Type}
       exact ih u hab h₂
 
 omit [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType K] in
-theorem evalDist_runRDF_eq_pure_false_of_abort
-    {α : Type} (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+theorem evalDist_runRDFG_eq_pure_false_of_abort
+    {α : Type}
+    (corrG : GameState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) → Party → Bool)
+    (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     (es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I))
     (sc : CKA.GameState Γ T)
     (hab : es.abort = true) :
-    𝒟[runRDF cka prng fs Δcka qep tL tStar oa es sc] =
+    𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG oa es sc] =
       𝒟[(pure false : ProbComp Bool)] := by
   apply evalDist_bind_eq_pure_false
   rintro ⟨⟨a, es'⟩, sc'⟩ hmem
   have hab' : es'.abort = true :=
-    abort_simulateQ_DF qep (hooksCKA cka prng fs Δcka ⟨true, tL, tStar⟩)
-      (2 + Δcka) fs.maxSkip (Config.auth tStar) ⟨true, tL, tStar⟩
+    abort_simulateQ_DFG qep (hooksCKA cka prng fs Δcka ⟨true, tL, tStar⟩)
+      (2 + Δcka) fs.maxSkip (Config.auth tStar) ⟨true, tL, tStar⟩ corrG
       (CKA.oracleImpl cka Δcka (healEpoch tL)) oa hab hmem
   simp [authOut, hab']
 
 omit [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType K] in
-theorem step_coins_DF {α : Type} (n : unifSpec.Domain)
+theorem step_coins_DFG {α : Type}
+    (corrG : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool) (n : unifSpec.Domain)
     (k : (ASpecDF).Range (Sum.inl n) →
       AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
@@ -267,13 +422,13 @@ theorem step_coins_DF {α : Type} (n : unifSpec.Domain)
     {sc : CKA.GameState Γ T}
     (hs : Sync9 cka Δcka tL tStar s es sc)
     (ih : ∀ u {s' es' sc'}, Sync9 cka Δcka tL tStar s' es' sc' →
-      𝒟[runLDF cka prng fs lam Δcka qep tL tStar (k u) s'] =
-        𝒟[runRDF cka prng fs Δcka qep tL tStar (k u) es' sc']) :
-    𝒟[runLDF cka prng fs lam Δcka qep tL tStar (query (spec := ASpecDF) (Sum.inl n) >>= k) s] =
-      𝒟[runRDF cka prng fs Δcka qep tL tStar
+      𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG (k u) s'] =
+        𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG (k u) es' sc']) :
+    𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG (query (spec := ASpecDF) (Sum.inl n) >>= k) s] =
+      𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG
         (query (spec := ASpecDF) (Sum.inl n) >>= k) es sc] := by
-  rw [runLDF_query_bind, runRDF_query_bind]
-  dsimp only [implEDF, fullImplBaseDF]
+  rw [runLDFG_query_bind, runRDFG_query_bind]
+  dsimp only [implEDFG, fullImplBaseDFG]
   simp only [QueryImpl.add_apply, coinsE, StateT.run_lift, simulateQ_bind, simulateQ_query_eq,
     simulateQ_pure, StateT.run_bind, StateT.run_pure, bind_assoc, pure_bind]
   rw [liftTarget_ofLift_unifSpec_run, liftTarget_ofLift_unifSpec_run]
@@ -283,7 +438,8 @@ theorem step_coins_DF {α : Type} (n : unifSpec.Domain)
   exact ih u hs
 
 omit [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType K] in
-theorem step_chall_DF {α : Type} (P : Party) (m₀ m₁ : M) (r : Option CCoins)
+theorem step_chall_DFG {α : Type}
+    (corrG : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool) (P : Party) (m₀ m₁ : M) (r : Option CCoins)
     (k : (ASpecDF).Range
       (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inl (Sum.inr (P, m₀, m₁, r))))))) →
       AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
@@ -292,17 +448,17 @@ theorem step_chall_DF {α : Type} (P : Party) (m₀ m₁ : M) (r : Option CCoins
     {sc : CKA.GameState Γ T}
     (hs : Sync9 cka Δcka tL tStar s es sc)
     (ih : ∀ u {s' es' sc'}, Sync9 cka Δcka tL tStar s' es' sc' →
-      𝒟[runLDF cka prng fs lam Δcka qep tL tStar (k u) s'] =
-        𝒟[runRDF cka prng fs Δcka qep tL tStar (k u) es' sc']) :
-    𝒟[runLDF cka prng fs lam Δcka qep tL tStar
+      𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG (k u) s'] =
+        𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG (k u) es' sc']) :
+    𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG
         (query (spec := ASpecDF)
           (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inl (Sum.inr (P, m₀, m₁, r))))))) >>= k) s] =
-      𝒟[runRDF cka prng fs Δcka qep tL tStar
+      𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG
         (query (spec := ASpecDF)
           (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inl (Sum.inr (P, m₀, m₁, r))))))) >>= k)
           es sc] := by
-  rw [runLDF_query_bind, runRDF_query_bind]
-  dsimp only [QueryImpl.add_apply, fullImplBaseDF, oracleImplBaseDF, oracleImpl, implEDF,
+  rw [runLDFG_query_bind, runRDFG_query_bind]
+  dsimp only [QueryImpl.add_apply, fullImplBaseDFG, oracleImplBaseDFG, oracleImplG, implEDFG,
     challImpl, challE, Config.auth]
   have hwin : s.win = es.g.win := by rw [hs.s_eq]; rfl
   simp only [hs.no_abort, Bool.false_or, hwin, StateT.run_bind, StateT.run_get, pure_bind]
@@ -322,7 +478,11 @@ theorem step_chall_DF {α : Type} (P : Party) (m₀ m₁ : M) (r : Option CCoins
         simp [ih none hs]
 
 omit [SampleableType KR] [SampleableType K] in
-theorem step_corr_DF {α : Type} (P : Party)
+theorem step_corr_DFG {α : Type}
+    (corrG : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool)
+    (hcorrG : ∀ (sc : CKA.GameState Γ T)
+      (g : GameState (PartyState (Option Γ) T Sig SS RS) M (Header T × E)) (P : Party),
+      corrG (realGS sc g) P = corrG g P) (P : Party)
     (k : (ASpecDF).Range (Sum.inr (Sum.inl (Sum.inr P))) →
       AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
@@ -330,19 +490,19 @@ theorem step_corr_DF {α : Type} (P : Party)
     {sc : CKA.GameState Γ T}
     (hs : Sync9 cka Δcka tL tStar s es sc)
     (ih : ∀ u {s' es' sc'}, Sync9 cka Δcka tL tStar s' es' sc' →
-      𝒟[runLDF cka prng fs lam Δcka qep tL tStar (k u) s'] =
-        𝒟[runRDF cka prng fs Δcka qep tL tStar (k u) es' sc']) :
-    𝒟[runLDF cka prng fs lam Δcka qep tL tStar
+      𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG (k u) s'] =
+        𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG (k u) es' sc']) :
+    𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG
         (query (spec := ASpecDF) (Sum.inr (Sum.inl (Sum.inr P))) >>= k) s] =
-      𝒟[runRDF cka prng fs Δcka qep tL tStar
+      𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG
         (query (spec := ASpecDF) (Sum.inr (Sum.inl (Sum.inr P))) >>= k) es sc] := by
-  rw [runLDF_query_bind, runRDF_query_bind]
-  dsimp only [QueryImpl.add_apply, fullImplBaseDF, oracleImplBaseDF, oracleImpl, implEDF,
-    corrImpl, corrE]
+  rw [runLDFG_query_bind, runRDFG_query_bind]
+  dsimp only [QueryImpl.add_apply, fullImplBaseDFG, oracleImplBaseDFG, oracleImplG, implEDFG,
+    corrImplG, corrEG]
   have hwin : s.win = es.g.win := by rw [hs.s_eq]; rfl
-  have hca : s.corrAllowed P = es.g.corrAllowed P := by rw [hs.s_eq]; rfl
+  have hca : corrG s P = corrG es.g P := by rw [hs.s_eq]; exact hcorrG sc es.g P
   simp only [hs.no_abort, Bool.false_or, hwin, hca, StateT.run_bind, StateT.run_get, pure_bind]
-  by_cases hguard : (es.g.win || !es.g.corrAllowed P) = true
+  by_cases hguard : (es.g.win || !corrG es.g P) = true
   · simp [hguard, ih none hs]
   · simp only [hguard, Bool.false_eq_true, ↓reduceIte]
     have hwin_f : es.g.win = false := by
@@ -353,9 +513,9 @@ theorem step_corr_DF {α : Type} (P : Party)
         (Policy.mk true tL tStar).corrDoom es.g P) = true
     · simp only [hd, ↓reduceIte, abortE]
       have hdoom : DoomedAuth tL tStar (s.afterCorr P) := hs.doomed_of_corr_doom hwin_f hd
-      have hL := evalDist_runLDF_eq_pure_false_of_doomed cka prng fs lam Δcka qep tL tStar
+      have hL := evalDist_runLDFG_eq_pure_false_of_doomed cka prng fs lam Δcka qep tL tStar corrG
         (k (some (s.st P))) (s.afterCorr P) hdoom
-      have hR := evalDist_runRDF_eq_pure_false_of_abort cka prng fs Δcka qep tL tStar
+      have hR := evalDist_runRDFG_eq_pure_false_of_abort cka prng fs Δcka qep tL tStar corrG
         (k none) { es with abort := true } sc rfl
       exact hL.trans hR.symm
     · simp only [hd, Bool.false_eq_true, ↓reduceIte]
@@ -396,7 +556,8 @@ theorem step_corr_DF {α : Type} (P : Party)
             bind_assoc, hst_eq, ← htL]
           exact ih (some (s.st P)) (hs.sync9_corr P)
 
-theorem step_deliver_DF {α : Type} (P : Party) (c : Header T × E)
+theorem step_deliver_DFG {α : Type}
+    (corrG : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool) (P : Party) (c : Header T × E)
     (k : (ASpecDF).Range (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inr (P, c)))))) →
       AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
@@ -404,16 +565,16 @@ theorem step_deliver_DF {α : Type} (P : Party) (c : Header T × E)
     {sc : CKA.GameState Γ T}
     (hs : Sync9 cka Δcka tL tStar s es sc)
     (ih : ∀ u {s' es' sc'}, Sync9 cka Δcka tL tStar s' es' sc' →
-      𝒟[runLDF cka prng fs lam Δcka qep tL tStar (k u) s'] =
-        𝒟[runRDF cka prng fs Δcka qep tL tStar (k u) es' sc']) :
-    𝒟[runLDF cka prng fs lam Δcka qep tL tStar
+      𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG (k u) s'] =
+        𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG (k u) es' sc']) :
+    𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG
         (query (spec := ASpecDF)
           (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inr (P, c)))))) >>= k) s] =
-      𝒟[runRDF cka prng fs Δcka qep tL tStar
+      𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG
         (query (spec := ASpecDF)
           (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inr (P, c)))))) >>= k) es sc] := by
-  rw [runLDF_query_bind, runRDF_query_bind]
-  dsimp only [QueryImpl.add_apply, fullImplBaseDF, oracleImplBaseDF, oracleImpl, implEDF,
+  rw [runLDFG_query_bind, runRDFG_query_bind]
+  dsimp only [QueryImpl.add_apply, fullImplBaseDFG, oracleImplBaseDFG, oracleImplG, implEDFG,
     deliverImpl, deliverE, Config.auth]
   have hwin : s.win = es.g.win := by rw [hs.s_eq]; rfl
   have hin_eq : s.inTransit P.other c = es.g.inTransit P.other c := by rw [hs.s_eq]; rfl
@@ -501,7 +662,8 @@ theorem step_deliver_DF {α : Type} (P : Party) (c : Header T × E)
               simulateQ_bind, hcom, StateT.run_modify, simulateQ_pure, hch_eq]
             exact ih _ hsync
 
-theorem step_inject_DF {α : Type} (P : Party) (c : Header T × E)
+theorem step_inject_DFG {α : Type}
+    (corrG : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool) (P : Party) (c : Header T × E)
     (k : (ASpecDF).Range (Sum.inr (Sum.inl (Sum.inl (Sum.inr (P, c))))) →
       AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
@@ -509,14 +671,14 @@ theorem step_inject_DF {α : Type} (P : Party) (c : Header T × E)
     {sc : CKA.GameState Γ T}
     (hs : Sync9 cka Δcka tL tStar s es sc)
     (ih : ∀ u {s' es' sc'}, Sync9 cka Δcka tL tStar s' es' sc' →
-      𝒟[runLDF cka prng fs lam Δcka qep tL tStar (k u) s'] =
-        𝒟[runRDF cka prng fs Δcka qep tL tStar (k u) es' sc']) :
-    𝒟[runLDF cka prng fs lam Δcka qep tL tStar
+      𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG (k u) s'] =
+        𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG (k u) es' sc']) :
+    𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG
         (query (spec := ASpecDF) (Sum.inr (Sum.inl (Sum.inl (Sum.inr (P, c))))) >>= k) s] =
-      𝒟[runRDF cka prng fs Δcka qep tL tStar
+      𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG
         (query (spec := ASpecDF) (Sum.inr (Sum.inl (Sum.inl (Sum.inr (P, c))))) >>= k) es sc] := by
-  rw [runLDF_query_bind, runRDF_query_bind]
-  dsimp only [QueryImpl.add_apply, fullImplBaseDF, oracleImplBaseDF, oracleImpl, implEDF,
+  rw [runLDFG_query_bind, runRDFG_query_bind]
+  dsimp only [QueryImpl.add_apply, fullImplBaseDFG, oracleImplBaseDFG, oracleImplG, implEDFG,
     injectImpl, injectE, Config.auth]
   have hwin : s.win = es.g.win := by rw [hs.s_eq]; rfl
   have hin_eq : s.inTransit P.other c = es.g.inTransit P.other c := by rw [hs.s_eq]; rfl
@@ -633,20 +795,20 @@ theorem step_inject_DF {α : Type} (P : Party) (c : Header T × E)
                 rw [StateT.run_bind, hrcvR]
                 simp only [pure_bind, abortE, StateT.run_bind, StateT.run_modify,
                   StateT.run_pure, simulateQ_pure]
-                have hR : 𝒟[runRDF cka prng fs Δcka qep tL tStar (k none)
+                have hR : 𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG (k none)
                     { es with abort := true } sc] = 𝒟[(pure false : ProbComp Bool)] :=
-                  evalDist_runRDF_eq_pure_false_of_abort cka prng fs Δcka qep tL tStar
+                  evalDist_runRDFG_eq_pure_false_of_abort cka prng fs Δcka qep tL tStar corrG
                     (k none) { es with abort := true } sc rfl
                 have hdoom : DoomedAuth tL tStar s := Or.inr (Or.inr (Or.inr hd4))
-                have hrun : 𝒟[runLDF cka prng fs lam Δcka qep tL tStar
+                have hrun : 𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG
                     (query (spec := ASpecDF)
                       (Sum.inr (Sum.inl (Sum.inl (Sum.inr (P, c))))) >>= k) s] =
                     𝒟[(pure false : ProbComp Bool)] :=
-                  evalDist_runLDF_eq_pure_false_of_doomed cka prng fs lam Δcka qep tL tStar
+                  evalDist_runLDFG_eq_pure_false_of_doomed cka prng fs lam Δcka qep tL tStar corrG
                     (query (spec := ASpecDF)
                       (Sum.inr (Sum.inl (Sum.inl (Sum.inr (P, c))))) >>= k) s hdoom
-                rw [runLDF_query_bind] at hrun
-                dsimp only [QueryImpl.add_apply, fullImplBaseDF, oracleImplBaseDF, oracleImpl,
+                rw [runLDFG_query_bind] at hrun
+                dsimp only [QueryImpl.add_apply, fullImplBaseDFG, oracleImplBaseDFG, oracleImplG,
                   injectImpl, Config.auth] at hrun
                 simp only [hwin, hin_eq, hsafe_eq, StateT.run_bind, StateT.run_get, pure_bind,
                   hcond, Bool.false_eq_true, ↓reduceIte] at hrun
@@ -706,7 +868,8 @@ theorem step_inject_DF {α : Type} (P : Party) (c : Header T × E)
                   exact ih (some .rejected) (hs.sync9_win true)
                 · simp [hfull, ih (some .rejected) hs]
 
-theorem step_transmit_DF {α : Type} (P : Party) (m : M) (r : Option CCoins)
+theorem step_transmit_DFG {α : Type}
+    (corrG : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool) (P : Party) (m : M) (r : Option CCoins)
     (k : (ASpecDF).Range
       (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inl (Sum.inl (P, m, r))))))) →
       AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
@@ -715,16 +878,16 @@ theorem step_transmit_DF {α : Type} (P : Party) (m : M) (r : Option CCoins)
     {sc : CKA.GameState Γ T}
     (hs : Sync9 cka Δcka tL tStar s es sc)
     (ih : ∀ u {s' es' sc'}, Sync9 cka Δcka tL tStar s' es' sc' →
-      𝒟[runLDF cka prng fs lam Δcka qep tL tStar (k u) s'] =
-        𝒟[runRDF cka prng fs Δcka qep tL tStar (k u) es' sc']) :
-    𝒟[runLDF cka prng fs lam Δcka qep tL tStar
+      𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG (k u) s'] =
+        𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG (k u) es' sc']) :
+    𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG
         (query (spec := ASpecDF)
           (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inl (Sum.inl (P, m, r))))))) >>= k) s] =
-      𝒟[runRDF cka prng fs Δcka qep tL tStar
+      𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG
         (query (spec := ASpecDF)
           (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inl (Sum.inl (P, m, r))))))) >>= k) es sc] := by
-  rw [runLDF_query_bind, runRDF_query_bind]
-  dsimp only [QueryImpl.add_apply, fullImplBaseDF, oracleImplBaseDF, oracleImpl, implEDF]
+  rw [runLDFG_query_bind, runRDFG_query_bind]
+  dsimp only [QueryImpl.add_apply, fullImplBaseDFG, oracleImplBaseDFG, oracleImplG, implEDFG]
   by_cases hw : es.g.win = true
   · have hwin : s.win = true := by rw [hs.s_eq]; exact hw
     dsimp only [transmitImpl, transmitE]
@@ -746,15 +909,15 @@ theorem step_transmit_DF {α : Type} (P : Party) (m : M) (r : Option CCoins)
       by_cases hld : (Policy.mk true tL tStar).leakDoom es.g s₁ = true
       · simp only [hld, ↓reduceIte, abortE, StateT.run_bind, StateT.run_modify, pure_bind,
           StateT.run_pure, simulateQ_pure]
-        have hR : 𝒟[runRDF cka prng fs Δcka qep tL tStar (k none)
+        have hR : 𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG (k none)
             { es with abort := true } sc] = 𝒟[(pure false : ProbComp Bool)] :=
-          evalDist_runRDF_eq_pure_false_of_abort cka prng fs Δcka qep tL tStar
+          evalDist_runRDFG_eq_pure_false_of_abort cka prng fs Δcka qep tL tStar corrG
             (k none) { es with abort := true } sc rfl
         rw [hR]
         refine evalDist_bind_eq_pure_false _ _ fun coins _ => ?_
         have hdoom := hs.doomed_of_leakDoom_epMgmt hw_f hep hld
           (send cka prng fs (s.st P) m coins).1 m (send cka prng fs (s.st P) m coins).2 false
-        exact evalDist_runLDF_eq_pure_false_of_doomed cka prng fs lam Δcka qep tL tStar
+        exact evalDist_runLDFG_eq_pure_false_of_doomed cka prng fs lam Δcka qep tL tStar corrG
           (k (some (send cka prng fs (s.st P) m coins).2)) _ hdoom
       · simp only [hld, Bool.false_eq_true, ↓reduceIte, hs₁_st]
         have hld_f : (Policy.mk true tL tStar).leakDoom es.g s₁ = false :=
@@ -814,20 +977,20 @@ theorem step_transmit_DF {α : Type} (P : Party) (m : M) (r : Option CCoins)
                 rw [StateT.run_bind, simulateQ_bind, StateT.run_bind, hvR]
                 simp only [pure_bind, abortE, StateT.run_bind, StateT.run_modify,
                   StateT.run_pure, simulateQ_pure]
-                have hR : 𝒟[runRDF cka prng fs Δcka qep tL tStar (k none)
+                have hR : 𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG (k none)
                     { es with abort := true } sc] = 𝒟[(pure false : ProbComp Bool)] :=
-                  evalDist_runRDF_eq_pure_false_of_abort cka prng fs Δcka qep tL tStar
+                  evalDist_runRDFG_eq_pure_false_of_abort cka prng fs Δcka qep tL tStar corrG
                     (k none) { es with abort := true } sc rfl
                 have hdoom := hs.doomed4_of_sendBad_gt htL hloc' hsend hep hld_f hgt
                   (send cka prng fs (s.st P) m coins).1 m
                   (send cka prng fs (s.st P) m coins).2 false
-                have hL : 𝒟[runLDF cka prng fs lam Δcka qep tL tStar
+                have hL : 𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG
                     (k (some (send cka prng fs (s.st P) m coins).2))
                     ((realGS sc s₁).record (2 + Δcka) P (send cka prng fs (s.st P) m coins).1
                       ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m,
                         (send cka prng fs (s.st P) m coins).2⟩ false)] =
                     𝒟[(pure false : ProbComp Bool)] :=
-                  evalDist_runLDF_eq_pure_false_of_doomed cka prng fs lam Δcka qep tL tStar
+                  evalDist_runLDFG_eq_pure_false_of_doomed cka prng fs lam Δcka qep tL tStar corrG
                     (k (some (send cka prng fs (s.st P) m coins).2)) _ hdoom
                 exact hL.trans hR.symm
         · have hnsend : P.sendsIn (es.g.epoch P + 1) = false :=
@@ -846,7 +1009,8 @@ theorem step_transmit_DF {α : Type} (P : Party) (m : M) (r : Option CCoins)
           simp only [hsendL, hreal_eq, pure_bind, OracleComp.evalDist_bind_const]
           exact ih _ (hs.sync9_send_same hnsend _ m _ false)
 
-theorem step_deliverForge_DF {α : Type} (P : Party) (c c' : Header T × E)
+theorem step_deliverForge_DFG {α : Type}
+    (corrG : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool) (P : Party) (c c' : Header T × E)
     (k : (ASpecDF).Range (Sum.inr (Sum.inr (P, c, c'))) →
       AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
@@ -854,14 +1018,14 @@ theorem step_deliverForge_DF {α : Type} (P : Party) (c c' : Header T × E)
     {sc : CKA.GameState Γ T}
     (hs : Sync9 cka Δcka tL tStar s es sc)
     (ih : ∀ u {s' es' sc'}, Sync9 cka Δcka tL tStar s' es' sc' →
-      𝒟[runLDF cka prng fs lam Δcka qep tL tStar (k u) s'] =
-        𝒟[runRDF cka prng fs Δcka qep tL tStar (k u) es' sc']) :
-    𝒟[runLDF cka prng fs lam Δcka qep tL tStar
+      𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG (k u) s'] =
+        𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG (k u) es' sc']) :
+    𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG
         (query (spec := ASpecDF) (Sum.inr (Sum.inr (P, c, c'))) >>= k) s] =
-      𝒟[runRDF cka prng fs Δcka qep tL tStar
+      𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG
         (query (spec := ASpecDF) (Sum.inr (Sum.inr (P, c, c'))) >>= k) es sc] := by
-  rw [runLDF_query_bind, runRDF_query_bind]
-  dsimp only [QueryImpl.add_apply, fullImplBaseDF, oracleImplBaseDF, implEDF,
+  rw [runLDFG_query_bind, runRDFG_query_bind]
+  dsimp only [QueryImpl.add_apply, fullImplBaseDFG, oracleImplBaseDFG, implEDFG,
     deliverForgeBaseImpl, deliverForgeE, sameHdrScheme, Config.auth]
   have hwin : s.win = es.g.win := by rw [hs.s_eq]; rfl
   have hin_eq : s.inTransit P.other c = es.g.inTransit P.other c := by rw [hs.s_eq]; rfl
@@ -992,6 +1156,207 @@ theorem step_deliverForge_DF {α : Type} (P : Party) (c c' : Header T × E)
                     exact ih (some .rejected) (hs.sync9_win true)
                   · simp [hfull, ih (some .rejected) hs]
 
+theorem runLDFG_eq_runRDFG_of_sync {α : Type}
+    (corrG : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool)
+    (hcorrG : ∀ (sc : CKA.GameState Γ T)
+      (g : GameState (PartyState (Option Γ) T Sig SS RS) M (Header T × E)) (P : Party),
+      corrG (realGS sc g) P = corrG g P)
+    (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+    {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
+    {es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I)}
+    {sc : CKA.GameState Γ T}
+    (hs : Sync9 cka Δcka tL tStar s es sc) :
+    𝒟[runLDFG cka prng fs lam Δcka qep tL tStar corrG oa s] =
+      𝒟[runRDFG cka prng fs Δcka qep tL tStar corrG oa es sc] := by
+  induction oa using OracleComp.inductionOn generalizing s es sc with
+  | pure a =>
+    rw [runLDFG_pure, runRDFG_pure]
+    have hwin : s.win = es.g.win := by rw [hs.s_eq]; rfl
+    have hok : authLosingConditionsAvoided (2 + Δcka) tL tStar s = authLosingConditionsAvoided (2 + Δcka) tL tStar es.g := by
+      rw [hs.s_eq]; rfl
+    simp [authOut, hs.no_abort, hwin, hok]
+  | query_bind t k ih =>
+    rcases t with n | (((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩)
+    · exact step_coins_DFG cka prng fs lam Δcka qep tL tStar corrG n k hs @ih
+    · exact step_transmit_DFG cka prng fs lam Δcka qep tL tStar corrG P m r k hs @ih
+    · exact step_chall_DFG cka prng fs lam Δcka qep tL tStar corrG P m₀ m₁ r k hs @ih
+    · exact step_deliver_DFG cka prng fs lam Δcka qep tL tStar corrG P c k hs @ih
+    · exact step_inject_DFG cka prng fs lam Δcka qep tL tStar corrG P c k hs @ih
+    · exact step_corr_DFG cka prng fs lam Δcka qep tL tStar corrG hcorrG P k hs @ih
+    · exact step_deliverForge_DFG cka prng fs lam Δcka qep tL tStar corrG P c c' k hs @ih
+
+
+omit [Inhabited E] in
+theorem doomedAuth_simulateQ_DF {Key St Msg Coins : Type} [DecidableEq Msg] [SampleableType Coins]
+    (sm : SMScheme Key St Msg Coins (Header T × E)) {Δ : ℕ} (hΔ : 0 < Δ)
+    {α : Type} (oa : AdversaryCompDF St Msg Coins (Header T × E) α) :
+    ∀ {s s' : GameState St Msg (Header T × E)} {a : α},
+      DoomedAuth tL tStar s →
+      (a, s') ∈ support
+        ((simulateQ (fullImplBaseDF sm Δ qep sameHdrScheme (Config.auth tStar)) oa).run s) →
+      DoomedAuth tL tStar s' :=
+  doomedAuth_simulateQ_DFG qep tL tStar sm hΔ (fun s P => s.corrAllowed P) oa
+
+omit [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K] in
+theorem evalDist_runLDF_eq_pure_false_of_doomed
+    {α : Type} (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+    (s : GameState (PartyState Γ T Sig SS RS) M (Header T × E))
+    (hdoom : DoomedAuth tL tStar s) :
+    𝒟[runLDF cka prng fs lam Δcka qep tL tStar oa s] =
+      𝒟[(pure false : ProbComp Bool)] :=
+  evalDist_runLDFG_eq_pure_false_of_doomed cka prng fs lam Δcka qep tL tStar
+    (fun s P => s.corrAllowed P) oa s hdoom
+
+omit [SampleableType CCoins] in
+theorem abort_simulateQ_DF {Γv Sv SSv RSv HS : Type} {ι : Type}
+    {tspec : OracleSpec.{0, 0} ι} {S : Type}
+    (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
+    (Δ maxSkip : ℕ) (cfg : Config M) (π : Policy)
+    (tImpl : QueryImpl tspec (StateT S ProbComp))
+    {α : Type} (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α) :
+    ∀ {es es' : EState (VP Γv T Sv SSv RSv) M (Header T × E) HS} {sc sc' : S} {a : α},
+      es.abort = true →
+      ((a, es'), sc') ∈ support ((simulateQ
+        ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT S ProbComp) + tImpl)
+        ((simulateQ (implEDF hk Δ qep maxSkip cfg π) oa).run es)).run sc) →
+      es'.abort = true :=
+  abort_simulateQ_DFG qep hk Δ maxSkip cfg π (fun s P => s.corrAllowed P) tImpl oa
+
+omit [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType K] in
+theorem evalDist_runRDF_eq_pure_false_of_abort
+    {α : Type} (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+    (es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I))
+    (sc : CKA.GameState Γ T) (hab : es.abort = true) :
+    𝒟[runRDF cka prng fs Δcka qep tL tStar oa es sc] =
+      𝒟[(pure false : ProbComp Bool)] :=
+  evalDist_runRDFG_eq_pure_false_of_abort cka prng fs Δcka qep tL tStar
+    (fun s P => s.corrAllowed P) oa es sc hab
+
+omit [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType K] in
+theorem step_coins_DF {α : Type} (n : unifSpec.Domain)
+    (k : (ASpecDF).Range (Sum.inl n) →
+      AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+    {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
+    {es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I)}
+    {sc : CKA.GameState Γ T}
+    (hs : Sync9 cka Δcka tL tStar s es sc)
+    (ih : ∀ u {s' es' sc'}, Sync9 cka Δcka tL tStar s' es' sc' →
+      𝒟[runLDF cka prng fs lam Δcka qep tL tStar (k u) s'] =
+        𝒟[runRDF cka prng fs Δcka qep tL tStar (k u) es' sc']) :
+    𝒟[runLDF cka prng fs lam Δcka qep tL tStar (query (spec := ASpecDF) (Sum.inl n) >>= k) s] =
+      𝒟[runRDF cka prng fs Δcka qep tL tStar
+        (query (spec := ASpecDF) (Sum.inl n) >>= k) es sc] :=
+  step_coins_DFG cka prng fs lam Δcka qep tL tStar (fun s P => s.corrAllowed P) n k hs ih
+
+omit [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType K] in
+theorem step_chall_DF {α : Type} (P : Party) (m₀ m₁ : M) (r : Option CCoins)
+    (k : (ASpecDF).Range
+      (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inl (Sum.inr (P, m₀, m₁, r))))))) →
+      AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+    {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
+    {es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I)}
+    {sc : CKA.GameState Γ T}
+    (hs : Sync9 cka Δcka tL tStar s es sc)
+    (ih : ∀ u {s' es' sc'}, Sync9 cka Δcka tL tStar s' es' sc' →
+      𝒟[runLDF cka prng fs lam Δcka qep tL tStar (k u) s'] =
+        𝒟[runRDF cka prng fs Δcka qep tL tStar (k u) es' sc']) :
+    𝒟[runLDF cka prng fs lam Δcka qep tL tStar
+        (query (spec := ASpecDF)
+          (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inl (Sum.inr (P, m₀, m₁, r))))))) >>= k) s] =
+      𝒟[runRDF cka prng fs Δcka qep tL tStar
+        (query (spec := ASpecDF)
+          (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inl (Sum.inr (P, m₀, m₁, r))))))) >>= k)
+        es sc] :=
+  step_chall_DFG cka prng fs lam Δcka qep tL tStar (fun s P => s.corrAllowed P) P m₀ m₁ r k hs ih
+
+omit [SampleableType KR] [SampleableType K] in
+theorem step_corr_DF {α : Type} (P : Party)
+    (k : (ASpecDF).Range (Sum.inr (Sum.inl (Sum.inr P))) →
+      AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+    {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
+    {es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I)}
+    {sc : CKA.GameState Γ T}
+    (hs : Sync9 cka Δcka tL tStar s es sc)
+    (ih : ∀ u {s' es' sc'}, Sync9 cka Δcka tL tStar s' es' sc' →
+      𝒟[runLDF cka prng fs lam Δcka qep tL tStar (k u) s'] =
+        𝒟[runRDF cka prng fs Δcka qep tL tStar (k u) es' sc']) :
+    𝒟[runLDF cka prng fs lam Δcka qep tL tStar
+        (query (spec := ASpecDF) (Sum.inr (Sum.inl (Sum.inr P))) >>= k) s] =
+      𝒟[runRDF cka prng fs Δcka qep tL tStar
+        (query (spec := ASpecDF) (Sum.inr (Sum.inl (Sum.inr P))) >>= k) es sc] :=
+  step_corr_DFG cka prng fs lam Δcka qep tL tStar (fun s P => s.corrAllowed P)
+    (fun _ _ _ => rfl) P k hs ih
+
+theorem step_deliver_DF {α : Type} (P : Party) (c : Header T × E)
+    (k : (ASpecDF).Range (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inr (P, c)))))) →
+      AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+    {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
+    {es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I)}
+    {sc : CKA.GameState Γ T}
+    (hs : Sync9 cka Δcka tL tStar s es sc)
+    (ih : ∀ u {s' es' sc'}, Sync9 cka Δcka tL tStar s' es' sc' →
+      𝒟[runLDF cka prng fs lam Δcka qep tL tStar (k u) s'] =
+        𝒟[runRDF cka prng fs Δcka qep tL tStar (k u) es' sc']) :
+    𝒟[runLDF cka prng fs lam Δcka qep tL tStar
+        (query (spec := ASpecDF) (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inr (P, c)))))) >>= k)
+        s] =
+      𝒟[runRDF cka prng fs Δcka qep tL tStar
+        (query (spec := ASpecDF) (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inr (P, c)))))) >>= k)
+        es sc] :=
+  step_deliver_DFG cka prng fs lam Δcka qep tL tStar (fun s P => s.corrAllowed P) P c k hs ih
+
+theorem step_inject_DF {α : Type} (P : Party) (c : Header T × E)
+    (k : (ASpecDF).Range (Sum.inr (Sum.inl (Sum.inl (Sum.inr (P, c))))) →
+      AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+    {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
+    {es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I)}
+    {sc : CKA.GameState Γ T}
+    (hs : Sync9 cka Δcka tL tStar s es sc)
+    (ih : ∀ u {s' es' sc'}, Sync9 cka Δcka tL tStar s' es' sc' →
+      𝒟[runLDF cka prng fs lam Δcka qep tL tStar (k u) s'] =
+        𝒟[runRDF cka prng fs Δcka qep tL tStar (k u) es' sc']) :
+    𝒟[runLDF cka prng fs lam Δcka qep tL tStar
+        (query (spec := ASpecDF) (Sum.inr (Sum.inl (Sum.inl (Sum.inr (P, c))))) >>= k) s] =
+      𝒟[runRDF cka prng fs Δcka qep tL tStar
+        (query (spec := ASpecDF) (Sum.inr (Sum.inl (Sum.inl (Sum.inr (P, c))))) >>= k) es sc] :=
+  step_inject_DFG cka prng fs lam Δcka qep tL tStar (fun s P => s.corrAllowed P) P c k hs ih
+
+theorem step_transmit_DF {α : Type} (P : Party) (m : M) (r : Option CCoins)
+    (k : (ASpecDF).Range
+      (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inl (Sum.inl (P, m, r))))))) →
+      AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+    {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
+    {es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I)}
+    {sc : CKA.GameState Γ T}
+    (hs : Sync9 cka Δcka tL tStar s es sc)
+    (ih : ∀ u {s' es' sc'}, Sync9 cka Δcka tL tStar s' es' sc' →
+      𝒟[runLDF cka prng fs lam Δcka qep tL tStar (k u) s'] =
+        𝒟[runRDF cka prng fs Δcka qep tL tStar (k u) es' sc']) :
+    𝒟[runLDF cka prng fs lam Δcka qep tL tStar
+        (query (spec := ASpecDF)
+          (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inl (Sum.inl (P, m, r))))))) >>= k) s] =
+      𝒟[runRDF cka prng fs Δcka qep tL tStar
+        (query (spec := ASpecDF)
+          (Sum.inr (Sum.inl (Sum.inl (Sum.inl (Sum.inl (Sum.inl (P, m, r))))))) >>= k)
+        es sc] :=
+  step_transmit_DFG cka prng fs lam Δcka qep tL tStar (fun s P => s.corrAllowed P) P m r k hs ih
+
+theorem step_deliverForge_DF {α : Type} (P : Party) (c c' : Header T × E)
+    (k : (ASpecDF).Range (Sum.inr (Sum.inr (P, c, c'))) →
+      AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
+    {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
+    {es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I)}
+    {sc : CKA.GameState Γ T}
+    (hs : Sync9 cka Δcka tL tStar s es sc)
+    (ih : ∀ u {s' es' sc'}, Sync9 cka Δcka tL tStar s' es' sc' →
+      𝒟[runLDF cka prng fs lam Δcka qep tL tStar (k u) s'] =
+        𝒟[runRDF cka prng fs Δcka qep tL tStar (k u) es' sc']) :
+    𝒟[runLDF cka prng fs lam Δcka qep tL tStar
+        (query (spec := ASpecDF) (Sum.inr (Sum.inr (P, c, c'))) >>= k) s] =
+      𝒟[runRDF cka prng fs Δcka qep tL tStar
+        (query (spec := ASpecDF) (Sum.inr (Sum.inr (P, c, c'))) >>= k) es sc] :=
+  step_deliverForge_DFG cka prng fs lam Δcka qep tL tStar (fun s P => s.corrAllowed P) P c c' k hs ih
+
 theorem runLDF_eq_runRDF_of_sync {α : Type}
     (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
@@ -999,23 +1364,9 @@ theorem runLDF_eq_runRDF_of_sync {α : Type}
     {sc : CKA.GameState Γ T}
     (hs : Sync9 cka Δcka tL tStar s es sc) :
     𝒟[runLDF cka prng fs lam Δcka qep tL tStar oa s] =
-      𝒟[runRDF cka prng fs Δcka qep tL tStar oa es sc] := by
-  induction oa using OracleComp.inductionOn generalizing s es sc with
-  | pure a =>
-    rw [runLDF_pure, runRDF_pure]
-    have hwin : s.win = es.g.win := by rw [hs.s_eq]; rfl
-    have hok : authLosingConditionsAvoided (2 + Δcka) tL tStar s = authLosingConditionsAvoided (2 + Δcka) tL tStar es.g := by
-      rw [hs.s_eq]; rfl
-    simp [authOut, hs.no_abort, hwin, hok]
-  | query_bind t k ih =>
-    rcases t with n | (((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩)
-    · exact step_coins_DF cka prng fs lam Δcka qep tL tStar n k hs @ih
-    · exact step_transmit_DF cka prng fs lam Δcka qep tL tStar P m r k hs @ih
-    · exact step_chall_DF cka prng fs lam Δcka qep tL tStar P m₀ m₁ r k hs @ih
-    · exact step_deliver_DF cka prng fs lam Δcka qep tL tStar P c k hs @ih
-    · exact step_inject_DF cka prng fs lam Δcka qep tL tStar P c k hs @ih
-    · exact step_corr_DF cka prng fs lam Δcka qep tL tStar P k hs @ih
-    · exact step_deliverForge_DF cka prng fs lam Δcka qep tL tStar P c c' k hs @ih
+      𝒟[runRDF cka prng fs Δcka qep tL tStar oa es sc] :=
+  runLDFG_eq_runRDFG_of_sync cka prng fs lam Δcka qep tL tStar (fun s P => s.corrAllowed P)
+    (fun _ _ _ => rfl) oa hs
 
 omit [DecidableEq I] [SampleableType I] [SampleableType K] in
 theorem forgeGameGuessed_eq_runLDF (t : ℕ)
@@ -1393,6 +1744,83 @@ def implEBucket {ι : Type} {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RSv : 
     | none => false
     | some (_, st) => authOutBucket (2 + Δcka) tL st
 
+@[expose] def fullImplBaseDFBucketG {Key St Msg Coins : Type} {T E : Type}
+    [DecidableEq Msg] [DecidableEq T] [DecidableEq E]
+    (sm : SMScheme Key St Msg Coins (Header T × E)) (Δcka qep : ℕ)
+    [SampleableType Coins] (sameHdr : (Header T × E) → (Header T × E) → Bool)
+    (tL : Option ℕ) (par : Bool)
+    (corrG : GameState St Msg (Header T × E) → Party → Bool) :
+    QueryImpl (unifSpec + specDF St Msg Coins (Header T × E))
+      (StateT (GameState St Msg (Header T × E) × Option ℕ) ProbComp) :=
+  withWinEpDF (fun c => c.1.1) GameState.win
+    (AuthL9DF.fullImplBaseDFG sm (2 + Δcka) qep sameHdr (bucketAuthCfg Δcka tL par) corrG)
+
+@[expose] def corrEBucketG {ι : Type} {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RSv : Type}
+    (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
+    (corrG : GameState (VP Γv T Sv SSv RSv) M (Header T × E) → Party → Bool) :
+    QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
+      (EM tspec Γv T Sv SSv RSv M E HS) := fun P => do
+  let es ← get
+  if es.abort || es.g.win || !(corrG es.g P) then return none
+  let s₁ := es.g.afterCorr P
+  match ← liftH (hk.reveal es.g P (es.g.st P)) with
+  | none =>
+    abortE
+    return none
+  | some st =>
+    modify fun es => { es with g := s₁ }
+    return some st
+
+@[expose] def implEDFBucketRawG {ι : Type} {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RSv : Type}
+    (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
+    (Δ qep maxSkip : ℕ) (cfg : Config M)
+    (corrG : GameState (VP Γv T Sv SSv RSv) M (Header T × E) → Party → Bool) :
+    QueryImpl (unifSpec + specDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E))
+      (EM tspec Γv T Sv SSv RSv M E HS) :=
+  let i₀ : QueryImpl unifSpec (EM tspec Γv T Sv SSv RSv M E HS) := coinsE
+  let i₁ : QueryImpl ((Party × M × Option CCoins) →ₒ Option (Header T × E))
+      (EM tspec Γv T Sv SSv RSv M E HS) := transmitEBucket hk Δ qep
+  let i₂ : QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E))
+      (EM tspec Γv T Sv SSv RSv M E HS) := challEBucket
+  let i₃ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M))
+      (EM tspec Γv T Sv SSv RSv M E HS) := deliverE hk maxSkip cfg
+  let i₄ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M))
+      (EM tspec Γv T Sv SSv RSv M E HS) := injectE hk Δ qep cfg
+  let i₅ : QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
+      (EM tspec Γv T Sv SSv RSv M E HS) := corrEBucketG hk corrG
+  let iSpec : QueryImpl (spec (PartyState Γ T Sig SS RS) M CCoins (Header T × E))
+      (EM tspec Γv T Sv SSv RSv M E HS) :=
+    HAdd.hAdd (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd i₁ i₂) i₃) i₄) i₅
+  let iDf : QueryImpl ((Party × (Header T × E) × (Header T × E)) →ₒ Option (RecvResult M))
+      (EM tspec Γv T Sv SSv RSv M E HS) :=
+    deliverForgeE hk Δ qep cfg
+  HAdd.hAdd i₀ (HAdd.hAdd iSpec iDf)
+
+@[expose] def implEDFBucketG {ι : Type} {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RSv : Type}
+    (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
+    (Δ qep maxSkip : ℕ) (cfg : Config M)
+    (corrG : GameState (VP Γv T Sv SSv RSv) M (Header T × E) → Party → Bool) :
+    QueryImpl (unifSpec + specDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E))
+      (StateT (EState (VP Γv T Sv SSv RSv) M (Header T × E) HS × Option ℕ) (TComp tspec)) :=
+  withWinEpDF (fun c => c.1.1) (fun es => es.g.win) (implEDFBucketRawG hk Δ qep maxSkip cfg corrG)
+
+@[expose] def engRunDFBucketG {ι : Type} {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RSv : Type}
+    (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
+    (Δ qep maxSkip : ℕ) (cfg : Config M)
+    (corrG : GameState (VP Γv T Sv SSv RSv) M (Header T × E) → Party → Bool)
+    (init : HM tspec HS (Option (VP Γv T Sv SSv RSv × VP Γv T Sv SSv RSv))) (h₀ : HS)
+    (b : Bool) (A : AdversaryDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E)) :
+    TComp tspec (Option (Bool × (EState (VP Γv T Sv SSv RSv) M (Header T × E) HS × Option ℕ))) := do
+  let (vs, h) ← init.run h₀
+  match vs with
+  | none => return none
+  | some (vA, vB) =>
+    let g : Ctx Γv T Sv SSv RSv M E :=
+      { st := fun P => match P with | .A => vA | .B => vB, b := b }
+    let res ←
+      (simulateQ (implEDFBucketG hk Δ qep maxSkip cfg corrG) A).run ({ g := g, h := h }, none)
+    return some res
+
 section BucketProof
 
 set_option linter.unusedSectionVars false
@@ -1576,15 +2004,17 @@ private theorem doomedBucket_not_win {St : Type} (Δcka : ℕ) (tL : Option ℕ)
 private theorem doomedBucket_step_DF [DecidableEq I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I)
     (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) (t : (ASpecDFB).Domain)
+    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
+    (corrG : GameState (PartyState Γ T Sig SS RS) M (Header T × E) → Party → Bool)
+    (t : (ASpecDFB).Domain)
     {sw sw' : GameState (PartyState Γ T Sig SS RS) M (Header T × E) × Option ℕ}
     {u : (ASpecDFB).Range t}
     (hd : DoomedBucket Δcka tL par sw)
     (hmem : (u, sw') ∈ support
-      ((fullImplBaseDFBucket (scheme cka prng fs lam) Δcka qep sameHdrScheme tL par t).run sw)) :
+      ((fullImplBaseDFBucketG (scheme cka prng fs lam) Δcka qep sameHdrScheme tL par corrG t).run sw)) :
     DoomedBucket Δcka tL par sw' := by
   rcases sw with ⟨s, winEp⟩
-  dsimp only [fullImplBaseDFBucket, withWinEpDF] at hmem
+  dsimp only [fullImplBaseDFBucketG, withWinEpDF] at hmem
   simp only [StateT.run_mk, MonadAttach.mem_support_bind] at hmem
   rcases hmem with ⟨⟨u₀, s'⟩, h₁, h₂⟩
   simp only [support_pure, Set.mem_singleton_iff] at h₂
@@ -1597,10 +2027,10 @@ private theorem doomedBucket_step_DF [DecidableEq I] [SampleableType K]
     have hwf : (!s.win && s.win) = false := by cases s.win <;> rfl
     simpa [hwf] using hd
   rcases t with n | (((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩)
-  · dsimp only [QueryImpl.add_apply,  QueryImpl.liftTarget,
+  · dsimp only [QueryImpl.add_apply, AuthL9DF.fullImplBaseDFG, QueryImpl.liftTarget,
       QueryImpl.ofLift] at h₁
     exact unchanged (mem_support_liftProb h₁).2
-  · dsimp only [QueryImpl.add_apply, oracleImpl, transmitImpl] at h₁
+  · dsimp only [QueryImpl.add_apply, AuthL9DF.fullImplBaseDFG, AuthL9DF.oracleImplBaseDFG, AuthL9DF.oracleImplG, transmitImpl] at h₁
     rw [StateT.run_bind, StateT.run_get, pure_bind] at h₁
     dsimp only at h₁
     split_ifs at h₁ with hw
@@ -1629,7 +2059,7 @@ private theorem doomedBucket_step_DF [DecidableEq I] [SampleableType K]
           simp [GameState.record, hw1, hw_f]
         refine ⟨doomed14_mono hd1 (fun _ => le_rfl) (fun _ hx => hx) (fun _ hx => Or.inl hx), ?_⟩
         intro hw'; exact absurd hw' (by simp [hrec_w])
-  · dsimp only [QueryImpl.add_apply, oracleImpl, challImpl, bucketAuthCfg] at h₁
+  · dsimp only [QueryImpl.add_apply, AuthL9DF.fullImplBaseDFG, AuthL9DF.oracleImplBaseDFG, AuthL9DF.oracleImplG, challImpl, bucketAuthCfg] at h₁
     rw [StateT.run_bind, StateT.run_get, pure_bind] at h₁
     dsimp only at h₁
     by_cases hw : s.win = true
@@ -1646,7 +2076,7 @@ private theorem doomedBucket_step_DF [DecidableEq I] [SampleableType K]
       · simp only [hep, Bool.not_false, Bool.or_true, ↓reduceIte, StateT.run_pure, support_pure,
           Set.mem_singleton_iff] at h₁
         injection h₁ with _ hs'; exact unchanged hs'
-  · dsimp only [QueryImpl.add_apply, oracleImpl, deliverImpl, bucketAuthCfg] at h₁
+  · dsimp only [QueryImpl.add_apply, AuthL9DF.fullImplBaseDFG, AuthL9DF.oracleImplBaseDFG, AuthL9DF.oracleImplG, deliverImpl, bucketAuthCfg] at h₁
     rw [StateT.run_bind, StateT.run_get, pure_bind] at h₁
     dsimp only at h₁
     split_ifs at h₁ with hw
@@ -1677,7 +2107,7 @@ private theorem doomedBucket_step_DF [DecidableEq I] [SampleableType K]
           have hw_f : s.win = false := Bool.eq_false_iff.mpr hw
           refine ⟨hd', ?_⟩
           intro h; exact absurd h (by simp [hw', hw_f])
-  · dsimp only [QueryImpl.add_apply, oracleImpl, injectImpl, bucketAuthCfg] at h₁
+  · dsimp only [QueryImpl.add_apply, AuthL9DF.fullImplBaseDFG, AuthL9DF.oracleImplBaseDFG, AuthL9DF.oracleImplG, injectImpl, bucketAuthCfg] at h₁
     rw [StateT.run_bind, StateT.run_get, pure_bind] at h₁
     dsimp only at h₁
     split_ifs at h₁ with hcond
@@ -1716,7 +2146,7 @@ private theorem doomedBucket_step_DF [DecidableEq I] [SampleableType K]
           simp [hw_f, dfQueryTargetEpoch]
         · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.ext_iff] at h₁
           exact unchanged h₁.2
-  · dsimp only [QueryImpl.add_apply, oracleImpl, corrImpl] at h₁
+  · dsimp only [QueryImpl.add_apply, AuthL9DF.fullImplBaseDFG, AuthL9DF.oracleImplBaseDFG, AuthL9DF.oracleImplG, AuthL9DF.corrImplG] at h₁
     rw [StateT.run_bind, StateT.run_get, pure_bind] at h₁
     dsimp only at h₁
     split_ifs at h₁ with hcond
@@ -1736,7 +2166,7 @@ private theorem doomedBucket_step_DF [DecidableEq I] [SampleableType K]
         · exact Or.inr (Or.inr (le_maxOpt_right s.tL _))
         · exact Or.inl hx
       · intro h; exact absurd h (by simp [GameState.afterCorr, GameState.leak, hw_f])
-  · dsimp only [QueryImpl.add_apply, oracleImpl,
+  · dsimp only [QueryImpl.add_apply, AuthL9DF.fullImplBaseDFG, AuthL9DF.oracleImplBaseDFG, AuthL9DF.oracleImplG,
       deliverForgeBaseImpl, bucketAuthCfg] at h₁
     rw [StateT.run_bind, StateT.run_get, pure_bind] at h₁
     dsimp only at h₁
@@ -1789,12 +2219,13 @@ private theorem doomedBucket_simulateQ_DF [DecidableEq I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I)
     (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I)
     (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
+    (corrG : GameState (PartyState Γ T Sig SS RS) M (Header T × E) → Party → Bool)
     {α : Type} (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α) :
     ∀ {sw sw' : GameState (PartyState Γ T Sig SS RS) M (Header T × E) × Option ℕ} {a : α},
       DoomedBucket Δcka tL par sw →
       (a, sw') ∈ support
-        ((simulateQ (fullImplBaseDFBucket (scheme cka prng fs lam) Δcka qep sameHdrScheme
-          tL par) oa).run sw) →
+        ((simulateQ (fullImplBaseDFBucketG (scheme cka prng fs lam) Δcka qep sameHdrScheme
+          tL par corrG) oa).run sw) →
       DoomedBucket Δcka tL par sw' := by
   induction oa using OracleComp.inductionOn with
   | pure a =>
@@ -1807,19 +2238,20 @@ private theorem doomedBucket_simulateQ_DF [DecidableEq I] [SampleableType K]
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_map, StateT.run_bind, MonadAttach.mem_support_bind] at hmem
     rcases hmem with ⟨⟨u, sw₁⟩, h₁, h₂⟩
-    exact ih u (doomedBucket_step_DF cka prng fs lam Δcka qep tL par t hd h₁) h₂
+    exact ih u (doomedBucket_step_DF cka prng fs lam Δcka qep tL par corrG t hd h₁) h₂
 
 private theorem abort_simulateQ_DFBucket {Γv Sv SSv RSv HS : Type} {ι : Type}
     {tspec : OracleSpec.{0, 0} ι} {S : Type}
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
     (Δ qep maxSkip : ℕ) (cfg : Config M)
+    (corrG : GameState (VP Γv T Sv SSv RSv) M (Header T × E) → Party → Bool)
     (tImpl : QueryImpl tspec (StateT S ProbComp))
     {α : Type} (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α) :
     ∀ {ew ew' : EState (VP Γv T Sv SSv RSv) M (Header T × E) HS × Option ℕ} {sc sc' : S} {a : α},
       ew.1.abort = true →
       ((a, ew'), sc') ∈ support ((simulateQ
         ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT S ProbComp) + tImpl)
-        ((simulateQ (implEDFBucket hk Δ qep maxSkip cfg) oa).run ew)).run sc) →
+        ((simulateQ (implEDFBucketG hk Δ qep maxSkip cfg corrG) oa).run ew)).run sc) →
       ew'.1.abort = true := by
   induction oa using OracleComp.inductionOn with
   | pure a =>
@@ -1834,7 +2266,7 @@ private theorem abort_simulateQ_DFBucket {Γv Sv SSv RSv HS : Type} {ι : Type}
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_map, StateT.run_bind, MonadAttach.mem_support_bind] at hmem
     rcases hmem with ⟨⟨⟨u, ew₁⟩, sc₁⟩, h₁, h₂⟩
-    dsimp only [implEDFBucket, withWinEpDF] at h₁
+    dsimp only [implEDFBucketG, withWinEpDF] at h₁
     simp only [StateT.run_mk, simulateQ_bind, StateT.run_bind, MonadAttach.mem_support_bind,
       simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at h₁
     rcases h₁ with ⟨⟨⟨u₀, es₁⟩, sc₀⟩, hraw, h_eq⟩
@@ -1843,24 +2275,24 @@ private theorem abort_simulateQ_DFBucket {Γv Sv SSv RSv HS : Type} {ι : Type}
     subst hsc hu hew
     have hab₁ : es₁.abort = true := by
       rcases t with n | (((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩)
-      · dsimp only [implEDFBucketRaw, coinsE, HAdd.hAdd, Add.add, QueryImpl.add] at hraw
+      · dsimp only [implEDFBucketRawG, coinsE, HAdd.hAdd, Add.add, QueryImpl.add] at hraw
         simp only [StateT.run_lift, simulateQ_bind, QueryImpl.liftTarget,
           simulateQ_pure, StateT.run_bind, StateT.run_pure, MonadAttach.mem_support_bind,
           support_pure, Set.mem_singleton_iff, Prod.ext_iff] at hraw
         rcases hraw with ⟨_, _, ⟨_, rfl⟩, _⟩
         exact hab
-      · dsimp only [implEDFBucketRaw, transmitEBucket, HAdd.hAdd, Add.add,
+      · dsimp only [implEDFBucketRawG, transmitEBucket, HAdd.hAdd, Add.add,
           QueryImpl.add] at hraw
         simp only [hab, Bool.true_or, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind,
           StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff, Prod.ext_iff] at hraw
         rw [hraw.1.2]; exact hab
-      · dsimp only [implEDFBucketRaw, challEBucket, HAdd.hAdd, Add.add,
+      · dsimp only [implEDFBucketRawG, challEBucket, HAdd.hAdd, Add.add,
           QueryImpl.add] at hraw
         simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff,
           Prod.ext_iff] at hraw
         rw [hraw.1.2]; exact hab
       all_goals
-        dsimp only [implEDFBucketRaw, deliverE, injectE, corrEBucket, deliverForgeE,
+        dsimp only [implEDFBucketRawG, deliverE, injectE, corrEBucketG, deliverForgeE,
           HAdd.hAdd, Add.add, QueryImpl.add] at hraw
         simp only [hab, Bool.true_or, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind,
           StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff, Prod.ext_iff] at hraw
@@ -1967,18 +2399,20 @@ private theorem doomed14_of_sendBad_gt [DecidableEq I]
 
 private def runLBucket (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (Δcka qep : ℕ)
-    (tL : Option ℕ) (par : Bool) {α : Type}
+    (tL : Option ℕ) (par : Bool)
+    (corrG : GameState (PartyState Γ T Sig SS RS) M (Header T × E) → Party → Bool) {α : Type}
     (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     (sw : GameState (PartyState Γ T Sig SS RS) M (Header T × E) × Option ℕ) : ProbComp Bool :=
   ((simulateQ
-    (fullImplBaseDFBucket (scheme cka prng fs lam) Δcka qep sameHdrScheme tL par)
+    (fullImplBaseDFBucketG (scheme cka prng fs lam) Δcka qep sameHdrScheme tL par corrG)
     oa).run sw) >>= fun res => pure (match res.2.2 with
       | none => false
       | some tWin => res.2.1.win && authLosingConditionsAvoided (2 + Δcka) tL tWin res.2.1)
 
 private def runRBucket (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ)
-    (tL : Option ℕ) (par : Bool) {α : Type}
+    (tL : Option ℕ) (par : Bool)
+    (corrG : GameState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) → Party → Bool) {α : Type}
     (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     (ew : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I) × Option ℕ)
     (sc : CKA.GameState Γ T) : ProbComp Bool :=
@@ -1986,53 +2420,55 @@ private def runRBucket (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig
     ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (CKA.GameState Γ T) ProbComp) +
       CKA.oracleImpl cka Δcka (healEpoch tL))
     ((simulateQ
-      (implEDFBucket (hooksCKABucket cka prng fs Δcka tL par)
-        (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par))
+      (implEDFBucketG (hooksCKABucket cka prng fs Δcka tL par)
+        (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) corrG)
       oa).run ew)).run sc) >>= fun res => pure (authOutBucket (2 + Δcka) tL res.1.2)
 
 private theorem runLBucket_query_bind (cka : CKAScheme KC Γ CCoins T I)
     (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) {α : Type} (t : (ASpecDFB).Domain)
+    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
+    (corrG : GameState (PartyState Γ T Sig SS RS) M (Header T × E) → Party → Bool)
+    {α : Type} (t : (ASpecDFB).Domain)
     (k : (ASpecDFB).Range t →
       AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     (s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)) (winEp : Option ℕ) :
-    runLBucket cka prng fs lam Δcka qep tL par (query (spec := ASpecDFB) t >>= k) (s, winEp) =
-      ((((QueryImpl.ofLift unifSpec ProbComp).liftTarget
-          (StateT (GameState (PartyState Γ T Sig SS RS) M (Header T × E)) ProbComp) +
-        (oracleImpl (scheme cka prng fs lam) (2 + Δcka) qep (bucketAuthCfg Δcka tL par) +
-          deliverForgeBaseImpl (scheme cka prng fs lam) (2 + Δcka) qep sameHdrScheme
-            (bucketAuthCfg Δcka tL par))) t).run s >>=
-        fun res => runLBucket cka prng fs lam Δcka qep tL par (k res.1)
+    runLBucket cka prng fs lam Δcka qep tL par corrG (query (spec := ASpecDFB) t >>= k) (s, winEp) =
+      (((AuthL9DF.fullImplBaseDFG (scheme cka prng fs lam) (2 + Δcka) qep sameHdrScheme
+          (bucketAuthCfg Δcka tL par) corrG t).run s) >>=
+        fun res => runLBucket cka prng fs lam Δcka qep tL par corrG (k res.1)
           (res.2, if !s.win && res.2.win then dfQueryTargetEpoch (fun c => c.1.1) t else winEp)) := by
-  simp [runLBucket, fullImplBaseDFBucket, withWinEpDF, StateT.run_mk, StateT.run_bind]
+  simp [runLBucket, fullImplBaseDFBucketG, withWinEpDF, StateT.run_mk, StateT.run_bind]
 
 private theorem runRBucket_query_bind (cka : CKAScheme KC Γ CCoins T I)
     (prng : PRFPRNG KR Sig I K) (fs : FSAEADScheme K SS RS (Header T) M E)
-    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool) {α : Type} (t : (ASpecDFB).Domain)
+    (Δcka qep : ℕ) (tL : Option ℕ) (par : Bool)
+    (corrG : GameState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) → Party → Bool)
+    {α : Type} (t : (ASpecDFB).Domain)
     (k : (ASpecDFB).Range t →
       AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     (es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I))
     (winEp : Option ℕ) (sc : CKA.GameState Γ T) :
-    runRBucket cka prng fs Δcka qep tL par (query (spec := ASpecDFB) t >>= k) (es, winEp) sc =
+    runRBucket cka prng fs Δcka qep tL par corrG (query (spec := ASpecDFB) t >>= k) (es, winEp) sc =
       (((simulateQ
         ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (CKA.GameState Γ T) ProbComp) +
           CKA.oracleImpl cka Δcka (healEpoch tL))
-        ((implEDFBucketRaw (hooksCKABucket cka prng fs Δcka tL par)
-          (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) t).run es)).run sc) >>=
-        fun res => runRBucket cka prng fs Δcka qep tL par (k res.1.1)
+        ((implEDFBucketRawG (hooksCKABucket cka prng fs Δcka tL par)
+          (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) corrG t).run es)).run sc) >>=
+        fun res => runRBucket cka prng fs Δcka qep tL par corrG (k res.1.1)
           (res.1.2, if !es.g.win && res.1.2.g.win then dfQueryTargetEpoch (fun c => c.1.1) t else winEp)
           res.2) := by
-  simp [runRBucket, implEDFBucket, withWinEpDF, StateT.run_mk, StateT.run_bind,
+  simp [runRBucket, implEDFBucketG, withWinEpDF, StateT.run_mk, StateT.run_bind,
     simulateQ_bind]
 
 private theorem evalDist_runLBucket_eq_pure_false_of_doomed14 [DecidableEq I]
     [SampleableType K] (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (Δcka qep : ℕ)
-    (tL : Option ℕ) (par : Bool) {α : Type}
+    (tL : Option ℕ) (par : Bool)
+    (corrG : GameState (PartyState Γ T Sig SS RS) M (Header T × E) → Party → Bool) {α : Type}
     (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     (s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)) (winEp : Option ℕ)
     (hd : Doomed14 Δcka tL par s) (hw : s.win = false) :
-    𝒟[runLBucket cka prng fs lam Δcka qep tL par oa (s, winEp)] =
+    𝒟[runLBucket cka prng fs lam Δcka qep tL par corrG oa (s, winEp)] =
       𝒟[(pure false : ProbComp Bool)] := by
   apply evalDist_bind_eq_pure_false
   rintro ⟨a, sw'⟩ hmem
@@ -2040,22 +2476,23 @@ private theorem evalDist_runLBucket_eq_pure_false_of_doomed14 [DecidableEq I]
   have hdb : DoomedBucket Δcka tL par (s, winEp) :=
     ⟨hd, fun h => absurd h (by simp [hw])⟩
   rw [doomedBucket_not_win Δcka tL par sw'
-    (doomedBucket_simulateQ_DF cka prng fs lam Δcka qep tL par oa hdb hmem)]
+    (doomedBucket_simulateQ_DF cka prng fs lam Δcka qep tL par corrG oa hdb hmem)]
 
 private theorem evalDist_runRBucket_eq_pure_false_of_abort
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ)
-    (tL : Option ℕ) (par : Bool) {α : Type}
+    (tL : Option ℕ) (par : Bool)
+    (corrG : GameState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) → Party → Bool) {α : Type}
     (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     (es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I))
     (winEp : Option ℕ) (sc : CKA.GameState Γ T) (hab : es.abort = true) :
-    𝒟[runRBucket cka prng fs Δcka qep tL par oa (es, winEp) sc] =
+    𝒟[runRBucket cka prng fs Δcka qep tL par corrG oa (es, winEp) sc] =
       𝒟[(pure false : ProbComp Bool)] := by
   apply evalDist_bind_eq_pure_false
   rintro ⟨⟨a, ew'⟩, sc'⟩ hmem
   have hab' : ew'.1.abort = true :=
     abort_simulateQ_DFBucket (hooksCKABucket cka prng fs Δcka tL par)
-      (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par)
+      (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) corrG
       (CKA.oracleImpl cka Δcka (healEpoch tL)) oa hab hmem
   cases ew' with
   | mk es' winEp' =>
@@ -2065,14 +2502,18 @@ private theorem evalDist_runRBucket_eq_pure_false_of_abort
 private theorem runLBucket_eq_runRBucket_of_sync [DecidableEq I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (Δcka qep : ℕ)
-    (tL : Option ℕ) (par : Bool) {α : Type}
+    (tL : Option ℕ) (par : Bool)
+    (corrG : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool)
+    (hcorrG : ∀ (sc : CKA.GameState Γ T)
+      (g : GameState (PartyState (Option Γ) T Sig SS RS) M (Header T × E)) (P : Party),
+      corrG (AuthL9.realGS sc g) P = corrG g P) {α : Type}
     (oa : AdversaryCompDF (PartyState Γ T Sig SS RS) M CCoins (Header T × E) α)
     {s : GameState (PartyState Γ T Sig SS RS) M (Header T × E)}
     {es : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I)}
     {sc : CKA.GameState Γ T}
     (hs : Sync9 cka Δcka tL (bucketTStar Δcka tL) s es sc) (winEp : Option ℕ) :
-    𝒟[runLBucket cka prng fs lam Δcka qep tL par oa (s, winEp)] =
-      𝒟[runRBucket cka prng fs Δcka qep tL par oa (es, winEp) sc] := by
+    𝒟[runLBucket cka prng fs lam Δcka qep tL par corrG oa (s, winEp)] =
+      𝒟[runRBucket cka prng fs Δcka qep tL par corrG oa (es, winEp) sc] := by
   induction oa using OracleComp.inductionOn generalizing s es sc winEp with
   | pure a =>
     simp only [runLBucket, runRBucket, simulateQ_pure, StateT.run_pure, pure_bind]
@@ -2085,32 +2526,29 @@ private theorem runLBucket_eq_runRBucket_of_sync [DecidableEq I] [SampleableType
         rw [hs.s_eq]; rfl
       simp [authOutBucket, authOut, hs.no_abort, hwin, hok]
   | query_bind t k ih =>
-    change 𝒟[runLBucket cka prng fs lam Δcka qep tL par (query (spec := ASpecDFB) t >>= k)
+    change 𝒟[runLBucket cka prng fs lam Δcka qep tL par corrG (query (spec := ASpecDFB) t >>= k)
         (s, winEp)] =
-      𝒟[runRBucket cka prng fs Δcka qep tL par (query (spec := ASpecDFB) t >>= k)
+      𝒟[runRBucket cka prng fs Δcka qep tL par corrG (query (spec := ASpecDFB) t >>= k)
         (es, winEp) sc]
     rw [runLBucket_query_bind, runRBucket_query_bind]
     let contL : (ASpecDFB).Range t × GameState (PartyState Γ T Sig SS RS) M (Header T × E) →
         ProbComp Bool :=
-      fun res => runLBucket cka prng fs lam Δcka qep tL par (k res.1)
+      fun res => runLBucket cka prng fs lam Δcka qep tL par corrG (k res.1)
         (res.2, if !s.win && res.2.win then dfQueryTargetEpoch (fun c => c.1.1) t else winEp)
     let contR :
         ((ASpecDFB).Range t ×
           EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I)) ×
           CKA.GameState Γ T → ProbComp Bool :=
-      fun res => runRBucket cka prng fs Δcka qep tL par (k res.1.1)
+      fun res => runRBucket cka prng fs Δcka qep tL par corrG (k res.1.1)
         (res.1.2, if !es.g.win && res.1.2.g.win then dfQueryTargetEpoch (fun c => c.1.1) t else winEp)
         res.2
-    change 𝒟[(((QueryImpl.ofLift unifSpec ProbComp).liftTarget
-          (StateT (GameState (PartyState Γ T Sig SS RS) M (Header T × E)) ProbComp) +
-        (oracleImpl (scheme cka prng fs lam) (2 + Δcka) qep (bucketAuthCfg Δcka tL par) +
-          deliverForgeBaseImpl (scheme cka prng fs lam) (2 + Δcka) qep sameHdrScheme
-            (bucketAuthCfg Δcka tL par))) t).run s >>= contL] =
+    change 𝒟[((AuthL9DF.fullImplBaseDFG (scheme cka prng fs lam) (2 + Δcka) qep sameHdrScheme
+          (bucketAuthCfg Δcka tL par) corrG t).run s) >>= contL] =
       𝒟[((simulateQ
           ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (CKA.GameState Γ T) ProbComp) +
             CKA.oracleImpl cka Δcka (healEpoch tL))
-          ((implEDFBucketRaw (hooksCKABucket cka prng fs Δcka tL par)
-            (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) t).run es)).run sc) >>= contR]
+          ((implEDFBucketRawG (hooksCKABucket cka prng fs Δcka tL par)
+            (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) corrG t).run es)).run sc) >>= contR]
     have ih' : ∀ u {s' es' sc'}, Sync9 cka Δcka tL (bucketTStar Δcka tL) s' es' sc' →
         𝒟[contL (u, s')] = 𝒟[contR ((u, es'), sc')] := by
       intro u s' es' sc' hs'
@@ -2122,16 +2560,16 @@ private theorem runLBucket_eq_runRBucket_of_sync [DecidableEq I] [SampleableType
     have hdoomed : ∀ u {s'}, Doomed14 Δcka tL par s' → s'.win = false →
         𝒟[contL (u, s')] = 𝒟[(pure false : ProbComp Bool)] :=
       fun u _ hd hw' => evalDist_runLBucket_eq_pure_false_of_doomed14
-        cka prng fs lam Δcka qep tL par (k u) _ _ hd hw'
+        cka prng fs lam Δcka qep tL par corrG (k u) _ _ hd hw'
     have habort : ∀ u
         {es' : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAState T I)} {sc'},
         es'.abort = true → 𝒟[contR ((u, es'), sc')] = 𝒟[(pure false : ProbComp Bool)] :=
       fun u _ _ hab => evalDist_runRBucket_eq_pure_false_of_abort
-        cka prng fs Δcka qep tL par (k u) _ _ _ hab
+        cka prng fs Δcka qep tL par corrG (k u) _ _ _ hab
     let tS := bucketTStar Δcka tL
     rcases t with n | (((((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩)
     · exact step_coins cka n (fun u => ih' u hs)
-    · dsimp only [QueryImpl.add_apply, oracleImpl, implEDFBucketRaw]
+    · dsimp only [QueryImpl.add_apply, AuthL9DF.fullImplBaseDFG, AuthL9DF.oracleImplBaseDFG, AuthL9DF.oracleImplG, implEDFBucketRawG]
       by_cases hw : es.g.win = true
       · have hwin : s.win = true := by rw [hs.s_eq]; exact hw
         dsimp only [transmitImpl, transmitEBucket]
@@ -2229,7 +2667,7 @@ private theorem runLBucket_eq_runRBucket_of_sync [DecidableEq I] [SampleableType
             simp only [hsendL, hreal_eq, pure_bind,
               OracleComp.evalDist_bind_const]
             exact ih' _ (hs.sync9_send_same hnsend _ m _ false)
-    · dsimp only [QueryImpl.add_apply, oracleImpl, implEDFBucketRaw, challImpl, challEBucket, bucketAuthCfg]
+    · dsimp only [QueryImpl.add_apply, AuthL9DF.fullImplBaseDFG, AuthL9DF.oracleImplBaseDFG, AuthL9DF.oracleImplG, implEDFBucketRawG, challImpl, challEBucket, bucketAuthCfg]
       simp only [StateT.run_bind, StateT.run_get, pure_bind, StateT.run_pure, simulateQ_pure]
       by_cases hw : s.win = true
       · simp only [hw, ↓reduceIte, StateT.run_pure, pure_bind]
@@ -2246,7 +2684,7 @@ private theorem runLBucket_eq_runRBucket_of_sync [DecidableEq I] [SampleableType
             StateT.run_bind, pure_bind]
           cases s.epMgmt (2 + Δcka) qep P true <;>
             simp [StateT.run_pure, ih' none hs]
-    · dsimp only [QueryImpl.add_apply, oracleImpl, implEDFBucketRaw, deliverImpl, deliverE, bucketAuthCfg]
+    · dsimp only [QueryImpl.add_apply, AuthL9DF.fullImplBaseDFG, AuthL9DF.oracleImplBaseDFG, AuthL9DF.oracleImplG, implEDFBucketRawG, deliverImpl, deliverE, bucketAuthCfg]
       simp only [vRecv_hooksCKABucket_eq, commitE_hooksCKABucket_eq cka prng fs Δcka tL par tS]
       let t_eff := if inStage2Bucket Δcka tL par c.1.1 then c.1.1 else c.1.1 + 1
       have hwin : s.win = es.g.win := by rw [hs.s_eq]; rfl
@@ -2324,7 +2762,7 @@ private theorem runLBucket_eq_runRBucket_of_sync [DecidableEq I] [SampleableType
                 simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
                   simulateQ_bind, hcom, StateT.run_modify, simulateQ_pure, hch_eq]
                 exact ih' _ hsync
-    · dsimp only [QueryImpl.add_apply, oracleImpl, implEDFBucketRaw, injectImpl, injectE, bucketAuthCfg]
+    · dsimp only [QueryImpl.add_apply, AuthL9DF.fullImplBaseDFG, AuthL9DF.oracleImplBaseDFG, AuthL9DF.oracleImplG, implEDFBucketRawG, injectImpl, injectE, bucketAuthCfg]
       simp only [vRecv_hooksCKABucket_eq, commitE_hooksCKABucket_eq cka prng fs Δcka tL par tS]
       let t_eff := if inStage2Bucket Δcka tL par c.1.1 then c.1.1 else c.1.1 + 1
       have hwin : s.win = es.g.win := by rw [hs.s_eq]; rfl
@@ -2473,11 +2911,11 @@ private theorem runLBucket_eq_runRBucket_of_sync [DecidableEq I] [SampleableType
                         StateT.run_modify, pure_bind, StateT.run_pure, simulateQ_pure]
                       exact ih' (some .rejected) (hs.sync9_win true)
                     · simp [hfull, ih' (some .rejected) hs]
-    · dsimp only [QueryImpl.add_apply, oracleImpl, implEDFBucketRaw, corrImpl, corrEBucket]
+    · dsimp only [QueryImpl.add_apply, AuthL9DF.fullImplBaseDFG, AuthL9DF.oracleImplBaseDFG, AuthL9DF.oracleImplG, implEDFBucketRawG, AuthL9DF.corrImplG, corrEBucketG]
       have hwin : s.win = es.g.win := by rw [hs.s_eq]; rfl
-      have hca : s.corrAllowed P = es.g.corrAllowed P := by rw [hs.s_eq]; rfl
+      have hca : corrG s P = corrG es.g P := by rw [hs.s_eq]; exact hcorrG sc es.g P
       simp only [hs.no_abort, Bool.false_or, hwin, hca, StateT.run_bind, StateT.run_get, pure_bind]
-      by_cases hguard : (es.g.win || !es.g.corrAllowed P) = true
+      by_cases hguard : (es.g.win || !corrG es.g P) = true
       · simp [hguard, ih' none hs]
       · simp only [hguard, Bool.false_eq_true, ↓reduceIte]
         have hwin_f : es.g.win = false := by
@@ -2522,8 +2960,8 @@ private theorem runLBucket_eq_runRBucket_of_sync [DecidableEq I] [SampleableType
               have hL := hdoomed (some (s.st P)) hd14
                 (by rw [hs.s_eq]; simp [GameState.afterCorr, GameState.leak, realGS, hwin_f])
               exact hL.trans hR.symm
-    · dsimp only [QueryImpl.add_apply, oracleImpl,
-        implEDFBucketRaw, deliverForgeBaseImpl, deliverForgeE, sameHdrScheme, bucketAuthCfg]
+    · dsimp only [QueryImpl.add_apply, AuthL9DF.fullImplBaseDFG, AuthL9DF.oracleImplBaseDFG, AuthL9DF.oracleImplG,
+        implEDFBucketRawG, deliverForgeBaseImpl, deliverForgeE, sameHdrScheme, bucketAuthCfg]
       simp only [vRecv_hooksCKABucket_eq, commitE_hooksCKABucket_eq cka prng fs Δcka tL par tS]
       let t_eff := if inStage2Bucket Δcka tL par c'.1.1 then c'.1.1 else c'.1.1 + 1
       have hwin : s.win = es.g.win := by rw [hs.s_eq]; rfl
@@ -2641,18 +3079,90 @@ private theorem runLBucket_eq_runRBucket_of_sync [DecidableEq I] [SampleableType
                         exact ih' (some .rejected) (hs.sync9_win true)
                       · simp [hfull, ih' (some .rejected) hs]
 
-private theorem forgeGameBucket_eq_runLBucket
+theorem lemma9_df_bucket_gen [DecidableEq I] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
     (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (Δcka qep : ℕ)
-    (tL : Option ℕ) (par : Bool)
+    (hc : cka.Correct) (hΔ : 0 < Δcka) (tL : Option ℕ) (par : Bool)
+    (corrG : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool)
+    (hcorrG : ∀ (sc : CKA.GameState Γ T)
+      (g : GameState (PartyState (Option Γ) T Sig SS RS) M (Header T × E)) (P : Party),
+      corrG (AuthL9.realGS sc g) P = corrG g P)
     (A : SchemeAdversaryDF Γ T Sig SS RS M CCoins E) :
-    forgeGameBucket (scheme cka prng fs lam) Δcka qep sameHdrScheme tL par A =
+    𝒟[do
+        let k ← ($ᵗ (KR × KC) : ProbComp (KR × KC))
+        let (_, (s, winEp)) ←
+          (simulateQ (fullImplBaseDFBucketG (scheme cka prng fs lam) Δcka qep sameHdrScheme tL par corrG) A).run
+            (initState (scheme cka prng fs lam) k false, none)
+        return match winEp with
+          | none => false
+          | some tWin => s.win && authLosingConditionsAvoided (2 + Δcka) tL tWin s] {true} ≤
+      𝒟[CKA.branch cka Δcka (healEpoch tL) false
+        (show CKA.AdversaryComp Γ CCoins T I Bool from do
+          let r ← engRunDFBucketG (hooksCKABucket cka prng fs Δcka tL par)
+            (2 + Δcka) qep fs.maxSkip (bucketAuthCfg Δcka tL par) corrG
+            (initCKA cka prng fs lam ⟨true, tL, 0⟩) {} false A
+          return match r with
+            | none => false
+            | some (_, st) => authOutBucket (2 + Δcka) tL st)] {true} := by
+  let _ := hΔ
+  apply le_of_eq
+  have hL_eq :
+      (do
+        let k ← ($ᵗ (KR × KC) : ProbComp (KR × KC))
+        let (_, (s, winEp)) ←
+          (simulateQ (fullImplBaseDFBucketG (scheme cka prng fs lam) Δcka qep sameHdrScheme tL par corrG) A).run
+            (initState (scheme cka prng fs lam) k false, none)
+        return match winEp with
+          | none => false
+          | some tWin => s.win && authLosingConditionsAvoided (2 + Δcka) tL tWin s) =
       ($ᵗ KR >>= fun kr => $ᵗ KC >>= fun kc =>
-        runLBucket cka prng fs lam Δcka qep tL par A
+        runLBucket cka prng fs lam Δcka qep tL par corrG A
           (initState (scheme cka prng fs lam) (kr, kc) false, none)) := by
-  unfold forgeGameBucket runLBucket
-  simp only [uniformSample, SampleableType.selectElem, seq_eq_bind_map, map_eq_bind_pure_comp,
-    Function.comp_apply, pure_bind, bind_assoc]
+    unfold runLBucket
+    simp only [uniformSample, SampleableType.selectElem, seq_eq_bind_map, map_eq_bind_pure_comp,
+      Function.comp_apply, pure_bind, bind_assoc]
+  congr 1
+  refine (congrArg evalDist hL_eq).trans ?_
+  have hvg := bucketTStar_admissible Δcka tL
+  cases htL : tL with
+  | none =>
+    subst htL
+    unfold CKA.branch engRunDFBucketG
+    rw [initCKA_zero_eq cka prng fs lam none (bucketTStar Δcka none)]
+    unfold initCKA
+    simp only [StateT.run'_eq, StateT.run_bind, StateT.run_lift, StateT.run_pure,
+      pure_bind, bind_assoc, simulateQ_bind, simulateQ_pure,
+      AuthL9.simulateQ_sampleT_run, map_bind]
+    symm
+    refine (evalDist_bind_congr ($ᵗ KC) _
+      (fun _ => $ᵗ KR >>= fun kr => $ᵗ KC >>= fun kc =>
+        runLBucket cka prng fs lam Δcka qep none par corrG A
+          (initState (scheme cka prng fs lam) (kr, kc) false, none)) ?_).trans ?_
+    · intro kc_ext
+      refine evalDist_bind_congr _ _ _ fun kr => ?_
+      refine evalDist_bind_congr _ _ _ fun kc => ?_
+      symm
+      refine (runLBucket_eq_runRBucket_of_sync cka prng fs lam Δcka qep none par corrG hcorrG A
+        (AuthL9.sync9_init_none cka prng fs lam Δcka (bucketTStar Δcka none) hc hvg kr kc kc_ext)
+        none).trans ?_
+      simp only [runRBucket, bind_pure_comp, map_pure]
+      rfl
+    · exact OracleComp.evalDist_bind_const ($ᵗ KC) _
+  | some l =>
+    subst htL
+    unfold CKA.branch engRunDFBucketG
+    rw [initCKA_zero_eq cka prng fs lam (some l) (bucketTStar Δcka (some l))]
+    unfold initCKA
+    simp only [StateT.run'_eq, StateT.run_bind, StateT.run_lift, StateT.run_pure,
+      pure_bind, bind_assoc, simulateQ_bind, simulateQ_pure,
+      AuthL9.simulateQ_sampleT_run, map_bind]
+    rw [OracleComp.evalDist_bind_bind_swap ($ᵗ KR) ($ᵗ KC)]
+    refine evalDist_bind_congr _ _ _ fun kc => ?_
+    refine evalDist_bind_congr _ _ _ fun kr => ?_
+    refine (runLBucket_eq_runRBucket_of_sync cka prng fs lam Δcka qep (some l) par corrG hcorrG A
+      (AuthL9.Sync9.sync9_init prng fs lam hc hvg kr kc) none).trans ?_
+    simp only [runRBucket, bind_pure_comp, map_pure]
+    rfl
 
 end BucketProof
 
@@ -2664,52 +3174,9 @@ theorem lemma9_df_bucket [DecidableEq I] [SampleableType K]
     (A : SchemeAdversaryDF Γ T Sig SS RS M CCoins E) :
     forgeBucketAdvantage (scheme cka prng fs lam) Δcka qep sameHdrScheme tL par A ≤
       𝒟[CKA.branch cka Δcka (healEpoch tL) false
-        (redCKAAuthDFBucket cka prng fs lam Δcka qep tL par A)] {true} := by
-  let _ := hΔ
-  apply le_of_eq
-  unfold forgeBucketAdvantage
-  rw [forgeGameBucket_eq_runLBucket]
-  congr 1
-  have hvg := bucketTStar_admissible Δcka tL
-  cases htL : tL with
-  | none =>
-    subst htL
-    unfold CKA.branch redCKAAuthDFBucket engRunDFBucket
-    rw [initCKA_zero_eq cka prng fs lam none (bucketTStar Δcka none)]
-    unfold initCKA
-    simp only [StateT.run'_eq, StateT.run_bind, StateT.run_lift, StateT.run_pure,
-      pure_bind, bind_assoc, simulateQ_bind, simulateQ_pure,
-      AuthL9.simulateQ_sampleT_run, map_bind]
-    symm
-    refine (evalDist_bind_congr ($ᵗ KC) _
-      (fun _ => $ᵗ KR >>= fun kr => $ᵗ KC >>= fun kc =>
-        runLBucket cka prng fs lam Δcka qep none par A
-          (initState (scheme cka prng fs lam) (kr, kc) false, none)) ?_).trans ?_
-    · intro kc_ext
-      refine evalDist_bind_congr _ _ _ fun kr => ?_
-      refine evalDist_bind_congr _ _ _ fun kc => ?_
-      symm
-      refine (runLBucket_eq_runRBucket_of_sync cka prng fs lam Δcka qep none par A
-        (AuthL9.sync9_init_none cka prng fs lam Δcka (bucketTStar Δcka none) hc hvg kr kc kc_ext)
-        none).trans ?_
-      simp only [runRBucket, bind_pure_comp, map_pure]
-      rfl
-    · exact OracleComp.evalDist_bind_const ($ᵗ KC) _
-  | some l =>
-    subst htL
-    unfold CKA.branch redCKAAuthDFBucket engRunDFBucket
-    rw [initCKA_zero_eq cka prng fs lam (some l) (bucketTStar Δcka (some l))]
-    unfold initCKA
-    simp only [StateT.run'_eq, StateT.run_bind, StateT.run_lift, StateT.run_pure,
-      pure_bind, bind_assoc, simulateQ_bind, simulateQ_pure,
-      AuthL9.simulateQ_sampleT_run, map_bind]
-    rw [OracleComp.evalDist_bind_bind_swap ($ᵗ KR) ($ᵗ KC)]
-    refine evalDist_bind_congr _ _ _ fun kc => ?_
-    refine evalDist_bind_congr _ _ _ fun kr => ?_
-    refine (runLBucket_eq_runRBucket_of_sync cka prng fs lam Δcka qep (some l) par A
-      (AuthL9.Sync9.sync9_init prng fs lam hc hvg kr kc) none).trans ?_
-    simp only [runRBucket, bind_pure_comp, map_pure]
-    rfl
+        (redCKAAuthDFBucket cka prng fs lam Δcka qep tL par A)] {true} :=
+  lemma9_df_bucket_gen cka prng fs lam Δcka qep hc hΔ tL par
+    (fun s P => s.corrAllowed P) (fun _ _ _ => rfl) A
 
 end BucketEngine
 

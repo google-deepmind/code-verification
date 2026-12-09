@@ -18,7 +18,6 @@ public import Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift  -- p
 public import Computational.Proofs.WordRAM.Session.SessKitSOK  -- proof-setup: allow-public-import kitLiftC, SessOK, sessDynKit, envHd, envTl appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.SessLiftSOK  -- proof-setup: allow-public-import ofCapAndNat, Sat, and fs_gsuppFiniteAll_at appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.SessOpAnsCap  -- proof-setup: allow-public-import sessOpAnsCap and sessOpOfBaseTag appear in exported signatures
-import Computational.Proofs.WordRAM.Native.SessQuerySer
 
 /-!
 # `FsG` / `fsPureAuxBundle` Sampler & Query Certificates (`Fig8FsQueryCerts`)
@@ -27,36 +26,6 @@ import Computational.Proofs.WordRAM.Native.SessQuerySer
 (`fsSampMacro` — all 6 `CKASamp` tags: `.bit`, `.kr`, `.kc`, `.ccoins`, `.i`, `.k`) and
 challenger query macros (`fsaeadHeaderIface` — all 6 `FSAEADTag`s: `.tr`, `.ch`, `.cs`, `.cr`,
 `.dl`, `.ij`), supporting #47 (`redFSAuth`), #48 (`redFSPriv`), and #49 (`redFSPrivCoin`).
-
-* **§0. Abbreviations & definitional lift reductions:** `fsSrcIface`, `fsReI`, `toTargetFSTag`,
-  `fsSamplePtTag` (`CKASamp.i` lifts via `ptStbl` to the `.samplePt` query
-  `.inr (.inl ⟨.base .pt, rfl⟩)`).
-* **§1. Layer 1 — Parametric `SessOK` certificates:** parametric in **arbitrary**
-  `(A : AnsPred …)` and `(Wd : SiteD …)`, taking explicit per-tag hypotheses on `Wd.s` / `Wd.q`
-  and `A`. Covers all 6 `CKASamp` tags (`fsSampMacro_{bit,i}_sessOK`, `fsSampMacro_sessOK`,
-  `fsSampMacro_sessOK_ofCapAndNat`, `fsSampMacro_call_sessOK`) and all 6 `FSAEADTag`s
-  (`fsQueryMacro_{tr,ch,cs,cr,dl,ij}_sessOK`, `fsQueryMacro_sessOK`, `fsQueryMacro_call_sessOK`).
-* **§2. Layer 2 — Concrete `fsCertAns` (`fsChalAnsA_at`), `fs_gsuppFiniteAll_at`, & tight `fsQC.XQ`
-  bounds:**
-  * `fsCertAns_gsuppFiniteAll` (`GsuppFiniteAll` wrapper via `SessLiftSOK.fs_gsuppFiniteAll_at`);
-  * `fsHdrAns_primAddAnsBits_eq_layEnc_sLayPt`: lossless wire-bit-length bridge to `sLayPt`;
-  * `fsChalAnsA_at` projections to `ValFitsW`, `NatLeavesLt (capNat + 1)`, **`Sat (ofCapAndNat
-    (capTag g₀) capNat _)`**, plus per-tag byte-length / list-length / nat-leaf caps (`.tr`/`.ch`
-    `0 * n` with `48 * ℓ + 2 ^ 25`, `.cs` `2 ^ 12`, `.cr` `0 * n` with `2 ^ 25 * (fsQ q + 1)`,
-    `.dl`/`.ij` `2 * n + 48 * ℓ + 2 ^ 25`);
-  * Tight per-tag `XQ + 6` bounds on `fsSessQueryCode_tight w hw0 capPrim capTag capNat`
-    (parametric in `capPrim`, `capTag`, `capNat`!):
-    - `.samplePt`: **`149 * capPrim + w + 2000`** (20× tighter than coarse `3002 * capPrim`);
-    - `.tr`, `.ch`, `.cs`, `.dl`, `.ij` (`tyNoList = true`): `97 * |encode q| + 68 * capTag g₀ +
-      w + 6000` (with `.cs` query length = `5` → `68 * capTag .cs + w + 6485`);
-    - **`.cr`** (`tyNoList = false`, exact `sLayPtK = 682`!): **`684 * capTag .cr + w + 2000`**
-      (~3× tighter than `fsTightChalWeight`'s `2002 * capTag .cr`; at `fsAnsCap .cr`,
-      `684 * 2 ^ 25 ≈ 2.295e10 ≈ 0.334 × 2 ^ 36` per `(fsQ q + 1)`!);
-  * `fsQC_weightBnd` (re-exporting `QueryWeightBnd`), generic `QueryWeightBnd`-parametric `SessOK`
-    wrapper (`fsQueryMacro_sessOK_of_weightBnd`), and concrete `fsCertAns` / `fsQC` `SessOK`
-    certificates (`fsSampMacro_sessOK_fsQC`, `fsQueryMacro_cs_sessOK_fsQC`,
-    `fsQueryMacro_cr_sessOK_fsQC`, `fsQueryMacro_sessOK_fsQC`).
-* **§3. Regime A (`w = 64, n = 2 ^ 20`) & Regime B (`w = 192, n = 2 ^ 130`) witness `example`s.**
 
 LEAVES: none (no `sorry`, no axioms beyond the standard three).
 -/
@@ -71,20 +40,20 @@ open CryptoGames.CBC (Plain)
 open CryptoGames.CKA (CKASamp DHFun)
 open CryptoGames.FSAEAD (RatchetReceiverState RatchetSenderState)
 open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey)
-open CryptoGames.PRFPRNG (FSHdrTag fsaeadHeaderAdIface)
+open CryptoGames.PRFPRNG (fsaeadHeaderAdIface)
 open CryptoGames.Ratchet.LibsignalInst (LibsignalCiphertextWithSalt32 LibsignalMsgPublicPart)
 open CryptoVerification.E2E (Bytes)
 open CryptoVerification.E2E.RAM (FsG fsQ)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open MainSecurity (BitCodec Fits LawfulBitCodec RAMMacros RAMWordWindow)
-open ReductionDsl (AtomicBaseUnif Comp Env FSAEADTag IdKey PlainT Ty UniformSamplerTag
+open MainSecurity (BitCodec Fits LawfulBitCodec RAMMacros)
+open ReductionDsl (AtomicBaseUnif Comp FSAEADTag IdKey PlainT Ty UniformSamplerTag
   atomicSessionOps atomicSig fsRecvStOfV fsRecvStT fsRrDec fsRrT fsSendStOfV fsSendStT
   fsaeadHeaderIface lctOfV lctT lpubOfV lpubT)
 open SessionPrim (SessPrimQuery sessPrimSpec)
 
 namespace Computational.Proofs.WordRAM.Session.Fig8FsQueryCerts
 
-open Computational.Proofs.ReductionDsl.MacroLift (auxVar callMacroAux mapCtx mapTy)
+open Computational.Proofs.ReductionDsl.MacroLift (mapTy)
 open Computational.Proofs.SessionCostedFig8.Bundles (fSortCKA fsPureAuxBundle fsSampMacro)
 open Computational.Proofs.WordRAM.Compile.DynSites (SiteD)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
@@ -102,29 +71,24 @@ open Computational.Proofs.WordRAM.Native.SessAnsBridge (adm_noTbl fsaeadHeaderCo
 open Computational.Proofs.WordRAM.Native.SessLay (sLay sLay_layEnc)
 open Computational.Proofs.WordRAM.Native.SessLayPt (sLayPt sLayPt_layEnc_eq_sLay)
 open Computational.Proofs.WordRAM.Native.SessQuerySer (flatTimeConst fsaeadChalPrefix
-  fsaeadHeaderChalSer fsaeadHeaderChalSer_bits_inr fsaeadHeaderDom_tyFlat prefixedFlatSer
-  prefixedFlatSer_time_le regQ_ge13 samplePtDomSer samplePtDomSer_bits sessOpTagBits)
+  fsaeadHeaderChalSer fsaeadHeaderChalSer_bits_inr prefixedFlatSer prefixedFlatSer_time_le
+  regQ_ge13 samplePtDomSer samplePtDomSer_bits sessOpTagBits)
 open Computational.Proofs.WordRAM.Session.Fig8AstOps (sessDynKit)
-open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (fsCapNat fsChalAnsA_at
-  sharedWF_fs_imp_fsChalAnsA_at)
+open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (fsCapNat fsChalAnsA_at)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (sessBaseIface sessBaseWireBij sessReSampFn)
-open Computational.Proofs.WordRAM.Session.Fig8ExtCode (primAddAnsBits sessWireAnsA)
+open Computational.Proofs.WordRAM.Session.Fig8ExtCode (primAddAnsBits)
 open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl)
 open Computational.Proofs.WordRAM.Session.Fig8PrngQueryCerts (bv256_sat_ofCapAndNat bv256_valFitsW
   fits_256 fits_512 pt_sat_ofCapAndNat pt_valFitsW)
 open Computational.Proofs.WordRAM.Session.Fig8RedParamsInst (fig8PrimCap fsQC)
 open Computational.Proofs.WordRAM.Session.Fig8SimCertOfPkg (fsCertAns)
 open Computational.Proofs.WordRAM.Session.Fig8TightCodecs (fsChalQC_tight fsSessQueryCode_tight)
-open Computational.Proofs.WordRAM.Session.Fig8WireBij (fsHdrAnsBack fsHdrAnsFwd fsHdrToQ
-  fsaeadHeaderWireBij)
+open Computational.Proofs.WordRAM.Session.Fig8WireBij (fsHdrAnsFwd fsHdrToQ fsaeadHeaderWireBij)
 open Computational.Proofs.WordRAM.Session.KitLiftRe (kitLiftC)
-open Computational.Proofs.WordRAM.Session.LinkSlices (NatLeavesLt fsAnsCap sharedWF_fs)
-open Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift (QueryWeightBnd
-  fsChalQC_tight_XQ_le fsSessQueryCode_tight_weightBnd fsTightChalWeight layK_sLayPt_eq
-  mkSessQueryCodeOfChal_cap_prim_XQ_le primTagXQCap_XQ_le sLayPtK)
-open Computational.Proofs.WordRAM.Session.SessKitSOK (SessOK.kitLiftC_callMacroAux)
-open Computational.Proofs.WordRAM.Session.SessLiftSOK (aEnc_bytes_length fs_gsuppFiniteAll_at
-  ofCapAndNat sat_ofCapAndNat_of_layEnc)
+open Computational.Proofs.WordRAM.Session.LinkSlices (fsAnsCap)
+open Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift (fsChalQC_tight_XQ_le
+  layK_sLayPt_eq primTagXQCap_XQ_le sLayPtK)
+open Computational.Proofs.WordRAM.Session.SessLiftSOK (ofCapAndNat sat_ofCapAndNat_of_layEnc)
 open Computational.Proofs.WordRAM.Session.SessOpAnsCap (fs_gsuppFiniteAll_opCap
   mkSessQueryCodeOfChal_opCap_prim_XQ_le sessOpAnsCap sessOpAnsCap_le_primCap sessOpOfBaseTag)
 
@@ -148,7 +112,6 @@ abbrev fsReI (ℓ w : ℕ) (Pt : Type) [BitCodec Pt] [DecidableEq Pt] [Zero Pt] 
     (hw0 : 0 < w) :=
   reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt))
     (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0)
-
 
 /-- The `sessBaseIface` query tag reached when `ptStbl` rewrites `CKASamp.i` (`$ᵗ Pt`). -/
 @[expose, reducible] def fsSamplePtTag (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
@@ -180,7 +143,6 @@ theorem kitLiftC_fsSampMacro_i {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decidabl
         (I := fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)
         (fsSamplePtTag ℓ Pt C K Dh encPt encT decT lam) .unit := rfl
 
-
 end Helpers
 
 /-! ## §1. Layer 1 — Parametric `SessOK` certificates (arbitrary `A` and `Wd : SiteD`) -/
@@ -193,6 +155,49 @@ variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [Sam
   (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
   {hw0 : 0 < w}
 
+private theorem fsSampMacro_bv256_sessOK (h256 : Fits w 256)
+    {A : AnsPred (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
+    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
+    {SPre : Unit → (Ty.prod IdKey IdKey).denote → Prop}
+    {SPost : Unit → (Ty.prod IdKey IdKey).denote → BitVec 256 → Prop} {sB : ℕ}
+    (hW : ∀ a, SPre () a → Wd.s (UniformSamplerTag.base AtomicBaseUnif.bv256) () ≤ sB)
+    (hP : ∀ a (y : BitVec 256), SPre () a →
+      y ∈ support ((fsReI ℓ w Pt C K Dh encPt encT decT lam hw0).smp.samp
+        (UniformSamplerTag.base AtomicBaseUnif.bv256) ()) → SPost () a y) :
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => SPre (envHd ρ) (envHd (envTl ρ)))
+      (Comp.sample (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+        (I := fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)
+        (Γ := [.unit, .prod IdKey IdKey]) (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit)
+      (fun ρ y => SPost (envHd ρ) (envHd (envTl ρ)) y) sB :=
+  (SessOK.sample (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bs := sB)
+    (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit
+    (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hW _ hp⟩)
+    (fun ρ hp _ y hy => ⟨bv256_valFitsW h256 y, by cases envHd ρ; exact hP _ y hp hy⟩)).conseq
+    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add sB).le
+
+private theorem fsQueryMacro_tag_sessOK (g : FSAEADTag)
+    {A : AnsPred (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
+    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
+    {P : ((fsaeadHeaderIface ℓ Pt).dom g).denote → (Ty.prod IdKey IdKey).denote → Prop}
+    {Q : ((fsaeadHeaderIface ℓ Pt).dom g).denote → (Ty.prod IdKey IdKey).denote →
+      ((fsaeadHeaderIface ℓ Pt).cod g).denote → Prop} {B : ℕ}
+    (hQ : ∀ x a, P x a → Wd.q (Sum.inr (Sum.inr g)) x ≤ B)
+    (hAns : ∀ x a y, P x a → A (Sum.inr (Sum.inr g)) x y →
+      ValFitsW w (aEnc ℓ Pt) ((fsaeadHeaderIface ℓ Pt).cod g) y ∧ Q x a y) :
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
+      (Comp.query (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+        (I := fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)
+        (Γ := [(fsaeadHeaderIface ℓ Pt).dom g, .prod IdKey IdKey])
+        (Sum.inr (Sum.inr g)) (.var .zero))
+      (fun ρ y => Q (envHd ρ) (envHd (envTl ρ)) y) B :=
+  (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := B)
+    (Sum.inr (Sum.inr g)) (.var .zero)
+    (fun ρ hp _ => ⟨by trivial, le_rfl, by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hQ x a hp⟩)
+    (fun ρ hp _ y hy => by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hAns x a y hp hy)).conseq
+    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
+
 /-- **Layer 1 `.bit` sampler `SessOK`** (`CKASamp.bit`), parametric in arbitrary `A`, `Wd`, `SPre`,
 `SPost`, and `sB`. -/
 theorem fsSampMacro_bit_sessOK
@@ -200,26 +205,20 @@ theorem fsSampMacro_bit_sessOK
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {SPre : Unit → (Ty.prod IdKey IdKey).denote → Prop}
-    {SPost : Unit → (Ty.prod IdKey IdKey).denote → Bool → Prop}
-    {sB : ℕ}
+    {SPost : Unit → (Ty.prod IdKey IdKey).denote → Bool → Prop} {sB : ℕ}
     (hS : ∀ a, SPre () a → Wd.s UniformSamplerTag.bool () ≤ sB)
     (hPost : ∀ a (y : Bool), SPre () a →
       y ∈ support ((fsReI ℓ w Pt C K Dh encPt encT decT lam hw0).smp.samp
-        UniformSamplerTag.bool ()) →
-      SPost () a y) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => SPre (envHd ρ) (envHd (envTl ρ)))
+        UniformSamplerTag.bool ()) → SPost () a y) :
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => SPre (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
         (fsSampMacro ℓ Pt C Dh encPt encT lam sampBV .bit))
       (fun ρ y => SPost (envHd ρ) (envHd (envTl ρ)) y) sB := by
   rw [kitLiftC_fsSampMacro_bit]
-  refine (SessOK.sample (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bs := sB)
+  exact (SessOK.sample (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bs := sB)
     UniformSamplerTag.bool .unit
     (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hS _ hp⟩)
-    (fun ρ hp _ y hy => ⟨trivial, by
-      have hu : envHd ρ = () := rfl
-      cases hu
-      exact hPost _ y hp hy⟩)).conseq
+    (fun ρ hp _ y hy => ⟨trivial, by cases envHd ρ; exact hPost _ y hp hy⟩)).conseq
     (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add sB).le
 
 /-- **Layer 1 `.i` sampler `SessOK`** (`CKASamp.i`, lifted via `ptStbl` to `.samplePt`). -/
@@ -228,31 +227,25 @@ theorem fsSampMacro_i_sessOK
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {SPre : Unit → (Ty.prod IdKey IdKey).denote → Prop}
-    {SPost : Unit → (Ty.prod IdKey IdKey).denote → Pt → Prop}
-    {sB : ℕ}
+    {SPost : Unit → (Ty.prod IdKey IdKey).denote → Pt → Prop} {sB : ℕ}
     (hQ : ∀ a, SPre () a → Wd.q (fsSamplePtTag ℓ Pt C K Dh encPt encT decT lam) () ≤ sB)
     (hAns : ∀ a (y : Pt), SPre () a →
       A (fsSamplePtTag ℓ Pt C K Dh encPt encT decT lam) () y →
       ValFitsW w (aEnc ℓ Pt) (.base .pt) y ∧ SPost () a y) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => SPre (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => SPre (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
         (fsSampMacro ℓ Pt C Dh encPt encT lam sampBV .i))
       (fun ρ y => SPost (envHd ρ) (envHd (envTl ρ)) y) sB := by
   rw [kitLiftC_fsSampMacro_i]
-  refine (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := sB)
+  exact (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := sB)
     (fsSamplePtTag ℓ Pt C K Dh encPt encT decT lam) .unit
     (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hQ _ hp⟩)
-    (fun ρ hp _ y hy => by
-      have hu : envHd ρ = () := rfl
-      cases hu
-      exact hAns _ y hp hy)).conseq
+    (fun ρ hp _ y hy => by cases envHd ρ; exact hAns _ y hp hy)).conseq
     (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add sB).le
 
 /-- **Layer 1 unified `fsSampMacro` family certificate** (exact shape of
 `SessKitSOK.KitMacroCert.samp` for `fsPureAuxBundle`), covering all 6 `CKASamp` constructors. -/
-theorem fsSampMacro_sessOK
-    (h256 : Fits w 256)
+theorem fsSampMacro_sessOK (h256 : Fits w 256)
     {A : AnsPred (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
@@ -294,41 +287,16 @@ theorem fsSampMacro_sessOK
       A (fsSamplePtTag ℓ Pt C K Dh encPt encT decT lam) () y →
       ValFitsW w (aEnc ℓ Pt) (.base .pt) y ∧ SPost .i () a y)
     (s : CKASamp) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => SPre s (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => SPre s (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
         ((fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).sampMacro s))
       (fun ρ y => SPost s (envHd ρ) (envHd (envTl ρ)) y) (sB s) := by
   cases s with
   | bit => exact fsSampMacro_bit_sessOK C K Dh encPt encT decT lam sampBV hBitW hBitP
-  | kr =>
-      refine (SessOK.sample (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bs := sB .kr)
-        (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit
-        (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hKrW _ hp⟩)
-        (fun ρ hp _ y hy => ⟨bv256_valFitsW h256 y, by
-          have hu : envHd ρ = () := rfl; cases hu; exact hKrP _ y hp hy⟩)).conseq
-        (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
-  | kc =>
-      refine (SessOK.sample (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bs := sB .kc)
-        (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit
-        (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hKcW _ hp⟩)
-        (fun ρ hp _ y hy => ⟨bv256_valFitsW h256 y, by
-          have hu : envHd ρ = () := rfl; cases hu; exact hKcP _ y hp hy⟩)).conseq
-        (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
-  | ccoins =>
-      refine (SessOK.sample (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0)
-        (Bs := sB .ccoins) (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit
-        (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hCcW _ hp⟩)
-        (fun ρ hp _ y hy => ⟨bv256_valFitsW h256 y, by
-          have hu : envHd ρ = () := rfl; cases hu; exact hCcP _ y hp hy⟩)).conseq
-        (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
-  | k =>
-      refine (SessOK.sample (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bs := sB .k)
-        (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit
-        (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hKW _ hp⟩)
-        (fun ρ hp _ y hy => ⟨bv256_valFitsW h256 y, by
-          have hu : envHd ρ = () := rfl; cases hu; exact hKP _ y hp hy⟩)).conseq
-        (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
+  | kr => exact fsSampMacro_bv256_sessOK C K Dh encPt encT decT lam h256 hKrW hKrP
+  | kc => exact fsSampMacro_bv256_sessOK C K Dh encPt encT decT lam h256 hKcW hKcP
+  | ccoins => exact fsSampMacro_bv256_sessOK C K Dh encPt encT decT lam h256 hCcW hCcP
+  | k => exact fsSampMacro_bv256_sessOK C K Dh encPt encT decT lam h256 hKW hKP
   | i => exact fsSampMacro_i_sessOK C K Dh encPt encT decT lam sampBV hPtW hPtP
 
 /-- **Layer 1 `ofCapAndNat` sampler certificate** (`fsPureAuxBundle.sampMacro s`). -/
@@ -360,7 +328,6 @@ theorem fsSampMacro_sessOK_ofCapAndNat
     (fun _ _ => hPtQ)
     (fun _ y _ hy => ⟨(hPtA y hy).1, pt_sat_ofCapAndNat N_b y (hPtA y hy).2⟩) s
 
-
 /-- Per-tag `SessOK` for `.tr` (`fig8HdrT × (lpubT × PlainT) → Option lctT`). -/
 theorem fsQueryMacro_tr_sessOK
     {A : AnsPred (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
@@ -368,21 +335,15 @@ theorem fsQueryMacro_tr_sessOK
       (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {P : ((fsaeadHeaderIface ℓ Pt).dom .tr).denote → (Ty.prod IdKey IdKey).denote → Prop}
     {Q : ((fsaeadHeaderIface ℓ Pt).dom .tr).denote → (Ty.prod IdKey IdKey).denote →
-      ((fsaeadHeaderIface ℓ Pt).cod .tr).denote → Prop}
-    {B : ℕ}
+      ((fsaeadHeaderIface ℓ Pt).cod .tr).denote → Prop} {B : ℕ}
     (hQ : ∀ x a, P x a → Wd.q (Sum.inr (Sum.inr .tr)) x ≤ B)
     (hAns : ∀ x a y, P x a → A (Sum.inr (Sum.inr .tr)) x y →
       ValFitsW w (aEnc ℓ Pt) ((fsaeadHeaderIface ℓ Pt).cod .tr) y ∧ Q x a y) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
         ((fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).queryMacro .tr))
       (fun ρ y => Q (envHd ρ) (envHd (envTl ρ)) y) B :=
-  (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := B)
-    (Sum.inr (Sum.inr .tr)) (.var .zero)
-    (fun ρ hp _ => ⟨by trivial, le_rfl, by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hQ x a hp⟩)
-    (fun ρ hp _ y hy => by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hAns x a y hp hy)).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
+  fsQueryMacro_tag_sessOK C K Dh encPt encT decT lam .tr hQ hAns
 
 /-- Per-tag `SessOK` for `.ch` (`fig8HdrT × ((lpubT × PlainT) × (lpubT × PlainT)) → Option lctT`). -/
 theorem fsQueryMacro_ch_sessOK
@@ -391,21 +352,15 @@ theorem fsQueryMacro_ch_sessOK
       (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {P : ((fsaeadHeaderIface ℓ Pt).dom .ch).denote → (Ty.prod IdKey IdKey).denote → Prop}
     {Q : ((fsaeadHeaderIface ℓ Pt).dom .ch).denote → (Ty.prod IdKey IdKey).denote →
-      ((fsaeadHeaderIface ℓ Pt).cod .ch).denote → Prop}
-    {B : ℕ}
+      ((fsaeadHeaderIface ℓ Pt).cod .ch).denote → Prop} {B : ℕ}
     (hQ : ∀ x a, P x a → Wd.q (Sum.inr (Sum.inr .ch)) x ≤ B)
     (hAns : ∀ x a y, P x a → A (Sum.inr (Sum.inr .ch)) x y →
       ValFitsW w (aEnc ℓ Pt) ((fsaeadHeaderIface ℓ Pt).cod .ch) y ∧ Q x a y) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
         ((fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).queryMacro .ch))
       (fun ρ y => Q (envHd ρ) (envHd (envTl ρ)) y) B :=
-  (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := B)
-    (Sum.inr (Sum.inr .ch)) (.var .zero)
-    (fun ρ hp _ => ⟨by trivial, le_rfl, by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hQ x a hp⟩)
-    (fun ρ hp _ y hy => by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hAns x a y hp hy)).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
+  fsQueryMacro_tag_sessOK C K Dh encPt encT decT lam .ch hQ hAns
 
 /-- Per-tag `SessOK` for `.cs` (`Unit → Option fsSendStT`). -/
 theorem fsQueryMacro_cs_sessOK
@@ -413,25 +368,18 @@ theorem fsQueryMacro_cs_sessOK
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {P : Unit → (Ty.prod IdKey IdKey).denote → Prop}
-    {Q : Unit → (Ty.prod IdKey IdKey).denote →
-      ((fsaeadHeaderIface ℓ Pt).cod .cs).denote → Prop}
+    {Q : Unit → (Ty.prod IdKey IdKey).denote → ((fsaeadHeaderIface ℓ Pt).cod .cs).denote → Prop}
     {B : ℕ}
     (hQ : ∀ a, P () a → Wd.q (Sum.inr (Sum.inr .cs)) () ≤ B)
     (hAns : ∀ a y, P () a → A (Sum.inr (Sum.inr .cs)) () y →
       ValFitsW w (aEnc ℓ Pt) ((fsaeadHeaderIface ℓ Pt).cod .cs) y ∧ Q () a y) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
         ((fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).queryMacro .cs))
       (fun ρ y => Q (envHd ρ) (envHd (envTl ρ)) y) B :=
-  (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := B)
-    (Sum.inr (Sum.inr .cs)) (.var .zero)
-    (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hQ _ hp⟩)
-    (fun ρ hp _ y hy => by
-      have hu : envHd ρ = () := rfl
-      cases hu
-      exact hAns _ y hp hy)).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
+  fsQueryMacro_tag_sessOK C K Dh encPt encT decT lam .cs
+    (fun x a hp => by cases x; exact hQ a hp)
+    (fun x a y hp hy => by cases x; exact hAns a y hp hy)
 
 /-- Per-tag `SessOK` for `.cr` (`Unit → Option (fsSendStT × fsRecvStT)`). -/
 theorem fsQueryMacro_cr_sessOK
@@ -439,25 +387,18 @@ theorem fsQueryMacro_cr_sessOK
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {P : Unit → (Ty.prod IdKey IdKey).denote → Prop}
-    {Q : Unit → (Ty.prod IdKey IdKey).denote →
-      ((fsaeadHeaderIface ℓ Pt).cod .cr).denote → Prop}
+    {Q : Unit → (Ty.prod IdKey IdKey).denote → ((fsaeadHeaderIface ℓ Pt).cod .cr).denote → Prop}
     {B : ℕ}
     (hQ : ∀ a, P () a → Wd.q (Sum.inr (Sum.inr .cr)) () ≤ B)
     (hAns : ∀ a y, P () a → A (Sum.inr (Sum.inr .cr)) () y →
       ValFitsW w (aEnc ℓ Pt) ((fsaeadHeaderIface ℓ Pt).cod .cr) y ∧ Q () a y) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
         ((fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).queryMacro .cr))
       (fun ρ y => Q (envHd ρ) (envHd (envTl ρ)) y) B :=
-  (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := B)
-    (Sum.inr (Sum.inr .cr)) (.var .zero)
-    (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hQ _ hp⟩)
-    (fun ρ hp _ y hy => by
-      have hu : envHd ρ = () := rfl
-      cases hu
-      exact hAns _ y hp hy)).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
+  fsQueryMacro_tag_sessOK C K Dh encPt encT decT lam .cr
+    (fun x a hp => by cases x; exact hQ a hp)
+    (fun x a y hp hy => by cases x; exact hAns a y hp hy)
 
 /-- Per-tag `SessOK` for `.dl` (`fig8HdrT × lctT → Option (fsRrT (lpubT × PlainT))`). -/
 theorem fsQueryMacro_dl_sessOK
@@ -466,21 +407,15 @@ theorem fsQueryMacro_dl_sessOK
       (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {P : ((fsaeadHeaderIface ℓ Pt).dom .dl).denote → (Ty.prod IdKey IdKey).denote → Prop}
     {Q : ((fsaeadHeaderIface ℓ Pt).dom .dl).denote → (Ty.prod IdKey IdKey).denote →
-      ((fsaeadHeaderIface ℓ Pt).cod .dl).denote → Prop}
-    {B : ℕ}
+      ((fsaeadHeaderIface ℓ Pt).cod .dl).denote → Prop} {B : ℕ}
     (hQ : ∀ x a, P x a → Wd.q (Sum.inr (Sum.inr .dl)) x ≤ B)
     (hAns : ∀ x a y, P x a → A (Sum.inr (Sum.inr .dl)) x y →
       ValFitsW w (aEnc ℓ Pt) ((fsaeadHeaderIface ℓ Pt).cod .dl) y ∧ Q x a y) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
         ((fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).queryMacro .dl))
       (fun ρ y => Q (envHd ρ) (envHd (envTl ρ)) y) B :=
-  (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := B)
-    (Sum.inr (Sum.inr .dl)) (.var .zero)
-    (fun ρ hp _ => ⟨by trivial, le_rfl, by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hQ x a hp⟩)
-    (fun ρ hp _ y hy => by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hAns x a y hp hy)).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
+  fsQueryMacro_tag_sessOK C K Dh encPt encT decT lam .dl hQ hAns
 
 /-- Per-tag `SessOK` for `.ij` (`fig8HdrT × lctT → Option (fsRrT (lpubT × PlainT))`). -/
 theorem fsQueryMacro_ij_sessOK
@@ -489,22 +424,15 @@ theorem fsQueryMacro_ij_sessOK
       (fsReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {P : ((fsaeadHeaderIface ℓ Pt).dom .ij).denote → (Ty.prod IdKey IdKey).denote → Prop}
     {Q : ((fsaeadHeaderIface ℓ Pt).dom .ij).denote → (Ty.prod IdKey IdKey).denote →
-      ((fsaeadHeaderIface ℓ Pt).cod .ij).denote → Prop}
-    {B : ℕ}
+      ((fsaeadHeaderIface ℓ Pt).cod .ij).denote → Prop} {B : ℕ}
     (hQ : ∀ x a, P x a → Wd.q (Sum.inr (Sum.inr .ij)) x ≤ B)
     (hAns : ∀ x a y, P x a → A (Sum.inr (Sum.inr .ij)) x y →
       ValFitsW w (aEnc ℓ Pt) ((fsaeadHeaderIface ℓ Pt).cod .ij) y ∧ Q x a y) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
         ((fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).queryMacro .ij))
       (fun ρ y => Q (envHd ρ) (envHd (envTl ρ)) y) B :=
-  (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := B)
-    (Sum.inr (Sum.inr .ij)) (.var .zero)
-    (fun ρ hp _ => ⟨by trivial, le_rfl, by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hQ x a hp⟩)
-    (fun ρ hp _ y hy => by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hAns x a y hp hy)).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
-
+  fsQueryMacro_tag_sessOK C K Dh encPt encT decT lam .ij hQ hAns
 
 end Layer1
 
@@ -545,10 +473,8 @@ theorem fsHdrAns_primAddAnsBits_eq_layEnc_sLayPt (g₀ : FSAEADTag)
   have hlpub : ∀ p : (Ty.prod (lpubT (ℓ := ℓ) (Pt := Pt)) (PlainT (ℓ := ℓ) (Pt := Pt))).denote,
       layEnc (aEnc ℓ Pt) (sLay ℓ Pt (.prod lpubT PlainT)
           (adm_noTbl (.prod lpubT PlainT) rfl)) p =
-        BitCodec.encode (lpubOfV p.1, p.2) := by
-    rintro ⟨pv, m⟩
-    rw [sLay, layEnc_prod, sLay_lpub_layEnc _ pv, sLay_layEnc PlainT _ m]
-    rfl
+        BitCodec.encode (lpubOfV p.1, p.2) := fun ⟨pv, m⟩ => by
+    rw [sLay, layEnc_prod, sLay_lpub_layEnc _ pv, sLay_layEnc PlainT _ m]; rfl
   cases g₀ with
   | tr | ch =>
       exact (sLay_opt_map_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := lctT) _ lctOfV
@@ -558,18 +484,15 @@ theorem fsHdrAns_primAddAnsBits_eq_layEnc_sLayPt (g₀ : FSAEADTag)
         (sLay_fsSendSt_layEnc _) y).symm
   | cr =>
       exact (sLay_opt_map_layEnc (ℓ := ℓ) (Pt := Pt)
-        (msgT := .prod fsSendStT fsRecvStT)
-        (adm_noTbl (.prod fsSendStT fsRecvStT) rfl)
+        (msgT := .prod fsSendStT fsRecvStT) (adm_noTbl (.prod fsSendStT fsRecvStT) rfl)
         (fun (ss, rs) => (fsSendStOfV ss, fsRecvStOfV rs))
         (fun ⟨ss, rs⟩ => by
-          rw [sLay, layEnc_prod, sLay_fsSendSt_layEnc _ ss, sLay_fsRecvSt_layEnc _ rs]
-          rfl) y).symm
+          rw [sLay, layEnc_prod, sLay_fsSendSt_layEnc _ ss, sLay_fsRecvSt_layEnc _ rs]; rfl) y).symm
   | dl | ij =>
       exact (sLay_opt_map_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := fsRrT (.prod lpubT PlainT))
         _ (fsRrDec (msgT := .prod lpubT PlainT) fun p => (lpubOfV p.1, p.2))
         (sLay_fsRr_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := .prod lpubT PlainT) _
           (fun p => (lpubOfV p.1, p.2)) hlpub) y).symm
-
 
 /-- Challenger `ValFitsW` projection from `fsChalAnsA_at`. -/
 theorem fsChalAnsA_at_valFitsW {w capPrim capNat : ℕ} {capTag : FSAEADTag → ℕ}
@@ -579,7 +502,6 @@ theorem fsChalAnsA_at_valFitsW {w capPrim capNat : ℕ} {capTag : FSAEADTag → 
       (decT := decT) (lam := lam) w capPrim capTag capNat (Sum.inr (Sum.inr g₀)) x y) :
     ValFitsW w (aEnc ℓ Pt) ((fsaeadHeaderIface ℓ Pt).cod g₀) y :=
   hy.2.1
-
 
 /-- Challenger `sLayPt` bit-length projection `|layEnc (sLayPt …) y| ≤ capTag g₀` from
 `fsChalAnsA_at`. -/
@@ -615,7 +537,6 @@ theorem fsCertAns_sat_ofCapAndNat {w n q : ℕ} (g₀ : FSAEADTag)
     Sat (aEnc ℓ Pt) ((fsaeadHeaderIface ℓ Pt).cod g₀)
       (ofCapAndNat (fsAnsCap ℓ q n g₀) fsCapNat ((fsaeadHeaderIface ℓ Pt).cod g₀)) y :=
   fsChalAnsA_at_sat_ofCapAndNat (capPrim := 0) g₀ x y hy
-
 
 end AnsProjections
 
@@ -665,26 +586,14 @@ theorem fsSessQueryCode_tight_samplePt_XQ_le {capPrim capNat : ℕ} (hw0 : 0 < w
     (cap := capPrim) (fsSamplePtTag ℓ Pt C K Dh encPt encT decT lam)
     (samplePtDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false]) rfl ()
     (K_cod := 147) (C_ser := 0) (M_q := 48) (by decide)
-    (by
-      change sLayPtK (ℓ := ℓ) (Pt := Pt) (.base .pt) ≤ 147
-      simp only [sLayPtK]
-      omega)
+    (by change sLayPtK (ℓ := ℓ) (Pt := Pt) (.base .pt) ≤ 147; simp only [sLayPtK]; omega)
     (by
       have ht := prefixedFlatSer_time_le (S := atomicSig ℓ Pt) (w := w) regQ_ge13
-        ([false] ++ sessOpTagBits .samplePt) (.unit) rfl ()
+        ([false] ++ sessOpTagBits .samplePt) .unit rfl ()
       have hb := samplePtDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] ()
-      have hc : flatTimeConst (S := atomicSig ℓ Pt) .unit [] = 0 := rfl
-      change (prefixedFlatSer (w := w) regQ_ge13 ([false] ++ sessOpTagBits .samplePt)
-        .unit rfl).time () ≤ _
-      change (prefixedFlatSer (w := w) regQ_ge13 ([false] ++ sessOpTagBits .samplePt)
-        .unit rfl).bits () = _ at hb
+      change (prefixedFlatSer (w := w) regQ_ge13 ([false] ++ sessOpTagBits .samplePt) .unit rfl).time () ≤ _
+      change (prefixedFlatSer (w := w) regQ_ge13 ([false] ++ sessOpTagBits .samplePt) .unit rfl).bits () = _ at hb
       rw [hb] at ht
-      have hq : BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-          (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
-          (fsSamplePtTag ℓ Pt C K Dh encPt encT decT lam) ()) =
-          [false] ++ BitCodec.encode (⟨.samplePt, ()⟩ : SessPrimQuery ℓ Pt) := rfl
-      rw [hq]
-      simp only [hc] at ht
       exact ht.trans (Nat.le_add_right _ 0))
   have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
       (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
@@ -697,50 +606,32 @@ omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] in
 `OuterDFDeliverForgeLift`'s coarse `2000`!). -/
 theorem fsCr_sLayPtK_eq :
     sLayPtK (ℓ := ℓ) (Pt := Pt) ((fsaeadHeaderIface ℓ Pt).cod .cr) = 682 := by
-  dsimp only [fsaeadHeaderIface, fsSendStT, fsRecvStT]
-  simp only [sLayPtK]
+  dsimp only [fsaeadHeaderIface, fsSendStT, fsRecvStT]; simp only [sLayPtK]
 
 omit [DecidableEq Pt] in
 /-- **Tight `XQ + 6` bound for `.cr ()` on `fsChalQC_tight`** using exact `sLayPtK = 682`
-(**`684 * capTag .cr + w + 1200`**, vs coarse `2002 * capTag .cr + w + 6000`!). At `fsAnsCap .cr`,
-`684 * 2 ^ 25 = 22,951,231,488 ≈ 0.334 × 2 ^ 36` per `(fsQ q + 1)`. -/
+(**`684 * capTag .cr + w + 1200`**, vs coarse `2002 * capTag .cr + w + 6000`!). -/
 theorem fsChalQC_tight_cr_XQ_le_tight {capNat : ℕ} (hw0 : 0 < w) (capTag : FSAEADTag → ℕ) :
     (fsChalQC_tight (ℓ := ℓ) (Pt := Pt) w hw0 capTag capNat).XQ .cr () + 6 ≤
       684 * capTag .cr + w + 1200 := by
   let S0 := fsaeadHeaderChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] .cr
   have hbits := fsaeadHeaderChalSer_bits_inr (ℓ := ℓ) (Pt := Pt) w regQ_ge13 .cr ()
-  have hqlen : (BitCodec.encode (Sum.inr (fsHdrToQ ℓ Pt .cr ()) :
-      (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length = 4 :=
-    fsCr_dom_encode_length ℓ Pt
+  have hqlen := fsCr_dom_encode_length ℓ Pt
   have hSer : S0.time () ≤ 48 * 4 := by
     have ht := prefixedFlatSer_time_le (S := atomicSig ℓ Pt) (w := w) regQ_ge13
       ([true] ++ fsaeadChalPrefix .cr) .unit rfl ()
     have hc : flatTimeConst (S := atomicSig ℓ Pt) .unit [] = 0 := rfl
-    change (prefixedFlatSer (w := w) regQ_ge13 ([true] ++ fsaeadChalPrefix .cr) .unit rfl).time ()
-      ≤ _
-    change (prefixedFlatSer (w := w) regQ_ge13 ([true] ++ fsaeadChalPrefix .cr) .unit rfl).bits ()
-      = _ at hbits
-    rw [hbits, hqlen, hc] at ht
-    omega
+    change (prefixedFlatSer (w := w) regQ_ge13 ([true] ++ fsaeadChalPrefix .cr) .unit rfl).time () ≤ _
+    change (prefixedFlatSer (w := w) regQ_ge13 ([true] ++ fsaeadChalPrefix .cr) .unit rfl).bits () = _ at hbits
+    rw [hbits, hqlen, hc] at ht; omega
   have ha := fsaeadHeaderCod_adm (ℓ := ℓ) (Pt := Pt) .cr
-  let codCr := (fsaeadHeaderIface ℓ Pt).cod .cr
-  let L := sLayPt ℓ Pt codCr (adm_noTbl _ ha)
-  have hlayK : layK L = 682 := by
-    dsimp only [L]
-    rw [layK_sLayPt_eq _ _ ha]
-    exact fsCr_sLayPtK_eq
-  have hndes : ndesTD L w (capTag .cr) ≤ 683 * capTag .cr + 683 + w + 16 := by
-    dsimp only [ndesTD]
-    rw [hlayK]
-    omega
-  let Lx := (BitCodec.encode (Sum.inr (fsHdrToQ ℓ Pt .cr ()) :
-    (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length + capTag .cr
-  change 2 * (5 + S0.time () + 5) + Lx + 4 +
+  let L := sLayPt ℓ Pt ((fsaeadHeaderIface ℓ Pt).cod .cr) (adm_noTbl _ ha)
+  have hlayK : layK L = 682 := (layK_sLayPt_eq _ _ ha).trans fsCr_sLayPtK_eq
+  change 2 * (5 + S0.time () + 5) + ((BitCodec.encode (Sum.inr (fsHdrToQ ℓ Pt .cr ()) :
+    (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length + capTag .cr) + 4 +
     (if false = true then _ else ndesTD L w (capTag .cr)) + 12 + 6 ≤ _
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  dsimp only [Lx]
-  rw [hqlen]
-  omega
+  simp only [Bool.false_eq_true, ↓reduceIte, ndesTD]
+  rw [hlayK, hqlen]; omega
 
 /-- Exact-slope challenger weight on `fsChalQC_tight`: `68 * capTag g₀ + w + 6000` on all 5
 list-free tags (`.tr | .ch | .cs | .dl | .ij`) and **`684 * capTag .cr + w + 1200`** on `.cr`
@@ -762,21 +653,18 @@ theorem fsChalQC_tight_XQ_le_sharp {capNat : ℕ} (hw0 : 0 < w) (capTag : FSAEAD
       cases x
       exact (fsChalQC_tight_cr_XQ_le_tight (ℓ := ℓ) (Pt := Pt) (capNat := capNat) hw0 capTag).trans
         (Nat.le_add_left _ _)
-  | tr | ch | cs | dl | ij =>
-      exact fsChalQC_tight_XQ_le (capNat := capNat) hw0 capTag _ x
+  | tr | ch | cs | dl | ij => exact fsChalQC_tight_XQ_le (capNat := capNat) hw0 capTag _ x
 
 /-- Closed `fsSessQueryCode_tight` `XQ + 6` bound for **`.cs ()`**: `68 * capTag .cs + w + 6485`. -/
 theorem fsChalQC_tight_cs_XQ_le {capNat : ℕ} (hw0 : 0 < w) (capTag : FSAEADTag → ℕ) :
     (fsChalQC_tight (ℓ := ℓ) (Pt := Pt) w hw0 capTag capNat).XQ .cs () + 6 ≤
       68 * capTag .cs + w + 6485 := by
   have h := fsChalQC_tight_XQ_le (ℓ := ℓ) (Pt := Pt) (capNat := capNat) hw0 capTag .cs ()
-  have hlen : (BitCodec.encode (Sum.inr (fsHdrToQ ℓ Pt .cs ()) :
+  have hlen : (BitCodec.encode (Sum.inr ((fsaeadHeaderWireBij ℓ Pt).toQ .cs ()) :
       (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length = 5 :=
     fsCs_dom_encode_length ℓ Pt
-  change _ ≤ 97 * (BitCodec.encode (Sum.inr (fsHdrToQ ℓ Pt .cs ()) :
-    (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length + (68 * capTag .cs + w + 6000) at h
-  rw [hlen] at h
-  exact h.trans_eq (by ring)
+  dsimp only [OuterDFDeliverForgeLift.fsTightChalWeight] at h
+  exact h.trans (by rw [hlen]; omega)
 
 /-- Per-`SessOp` primitive `XQ + 6` bound directly on `fsQC` (`3002 * sessOpAnsCap ℓ o`). -/
 theorem fsQC_prim_XQ_le_opCap (hw0 : 0 < w) (n q : ℕ)
@@ -791,22 +679,14 @@ theorem fsQC_prim_XQ_le_opCap (hw0 : 0 < w) (n q : ℕ)
       (3002 * sessOpAnsCap ℓ o + w + 8000) :=
   mkSessQueryCodeOfChal_opCap_prim_XQ_le (fsaeadHeaderWireBij ℓ Pt) hw0 (sessOpAnsCap ℓ) _ g o ho x
 
-
 /-- Sharp `1024`-bit `fsQC` `.samplePt` extra (`0 * ℓ`, `0 * n`). -/
 theorem fsQC_samplePt_XQ_le_opCap (hw0 : 0 < w) (n q : ℕ) :
     (fsQC (ℓ := ℓ) C K Dh encPt encT decT lam w hw0 n q).XQ
       (fsSamplePtTag ℓ Pt C K Dh encPt encT decT lam) () + 6 ≤
-      149 * 1024 + w + 2000 := by
-  have hEq :
-      (fsQC (ℓ := ℓ) C K Dh encPt encT decT lam w hw0 n q).XQ
-        (fsSamplePtTag ℓ Pt C K Dh encPt encT decT lam) =
-      (fsSessQueryCode_tight (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) w hw0 1024 (fsAnsCap ℓ q n) fsCapNat).XQ
-        (fsSamplePtTag ℓ Pt C K Dh encPt encT decT lam) := rfl
-  rw [hEq]
-  exact fsSessQueryCode_tight_samplePt_XQ_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (capPrim := 1024) hw0 (fsAnsCap ℓ q n)
-
+      149 * 1024 + w + 2000 :=
+  fsSessQueryCode_tight_samplePt_XQ_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (encT := encT) (decT := decT) (lam := lam) (capPrim := 1024) (capNat := fsCapNat) hw0
+    (fsAnsCap ℓ q n)
 
 /-- Concrete `fsQC` tight `.cs ()` extra: **`w + 285013`** (`0 * n`, `0 * ℓ`, `0 * q`). -/
 theorem fsQC_cs_XQ_le (hw0 : 0 < w) (n q : ℕ) :
@@ -905,16 +785,8 @@ theorem fsSampMacro_sessOK_fsQC_opCap
     (fsQC_samplePt_XQ_le_opCap (by omega) n q)
     (fun y _ => ⟨pt_valFitsW (fits_512 (by omega)) y (hPt y), (hPt y).trans h512K⟩) s
 
-
 end XQBounds
 
 end Layer2
-
-/-! ## §3. Satisfiability witnesses (Regime A: `w = 64, n = 2 ^ 20`; Regime B: `w = 192, n = 2 ^ 130`) -/
-
-section Witnesses
-
-
-end Witnesses
 
 end Computational.Proofs.WordRAM.Session.Fig8FsQueryCerts

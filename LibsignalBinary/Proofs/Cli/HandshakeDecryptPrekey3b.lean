@@ -53,11 +53,11 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk
   Reaches ReachesAt StackBelow regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
   ptsToUninit emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left sepConj_mono_right
   sepConj_elim_right pure_sepConj_intro_left sepExists_intro sepImp_intro ptsTo_append)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoGames.LibsignalSession (ShaCompress)
@@ -654,32 +654,32 @@ theorem mdp_store_session_from_03c0 {onExit : ProcessOutcome → Prop} {pl : Lin
       have ht40 : tail40.length = 40 := by simp [tail40, hvec24, ht16]
       have hw0_eq : word32OfBytesLE vecBs24 0 = word32OfBytesLE tail40 0 := by
         have e1 : leBytes32 (word32OfBytesLE vecBs24 0) = vecBs24.take 4 := by
-          rw [Carbon.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero]
+          rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero]
         have e2 : leBytes32 (word32OfBytesLE tail40 0) = tail40.take 4 := by
-          rw [Carbon.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero]
+          rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero]
         have et : vecBs24.take 4 = tail40.take 4 := by
           dsimp only [tail40]; rw [List.take_append_of_le_length (by omega)]
-        simpa [Carbon.Pure.word32OfBytesLE_leBytes32] using
+        simpa [AtomSep.Pure.word32OfBytesLE_leBytes32] using
           congrArg (fun l => word32OfBytesLE l 0) (e1.trans (et.trans e2.symm))
       have hw4_eq : word128OfBytesLE (vecBs24.drop 4) 0 = word128OfBytesLE (tail40.drop 4) 0 := by
         have e1 : leBytes128 (word128OfBytesLE (vecBs24.drop 4) 0) = (vecBs24.drop 4).take 16 := by
-          rw [Carbon.Pure.leBytes128_word128OfBytesLE (by simp [hvec24]), List.drop_zero]
+          rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp [hvec24]), List.drop_zero]
         have e2 : leBytes128 (word128OfBytesLE (tail40.drop 4) 0) = (tail40.drop 4).take 16 := by
-          rw [Carbon.Pure.leBytes128_word128OfBytesLE (by simp [ht40]), List.drop_zero]
+          rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp [ht40]), List.drop_zero]
         have et : (vecBs24.drop 4).take 16 = (tail40.drop 4).take 16 := by
           dsimp only [tail40]
           rw [List.drop_append_of_le_length (by omega), List.take_append_of_le_length (by simp [hvec24])]
-        simpa [Carbon.Pure.word128OfBytesLE_leBytes128] using
+        simpa [AtomSep.Pure.word128OfBytesLE_leBytes128] using
           congrArg (fun l => word128OfBytesLE l 0) (e1.trans (et.trans e2.symm))
       have hw20_eq : word32OfBytesLE (vecBs24.drop 20) 0 = word32OfBytesLE (tail40.drop 20) 0 := by
         have e1 : leBytes32 (word32OfBytesLE (vecBs24.drop 20) 0) = (vecBs24.drop 20).take 4 := by
-          rw [Carbon.Pure.leBytes32_word32OfBytesLE (by simp [hvec24]), List.drop_zero]
+          rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by simp [hvec24]), List.drop_zero]
         have e2 : leBytes32 (word32OfBytesLE (tail40.drop 20) 0) = (tail40.drop 20).take 4 := by
-          rw [Carbon.Pure.leBytes32_word32OfBytesLE (by simp [ht40]), List.drop_zero]
+          rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by simp [ht40]), List.drop_zero]
         have et : (vecBs24.drop 20).take 4 = (tail40.drop 20).take 4 := by
           dsimp only [tail40]
           rw [List.drop_append_of_le_length (by omega), List.take_append_of_le_length (by simp [hvec24])]
-        simpa [Carbon.Pure.word32OfBytesLE_leBytes32] using
+        simpa [AtomSep.Pure.word32OfBytesLE_leBytes32] using
           congrArg (fun l => word32OfBytesLE l 0) (e1.trans (et.trans e2.symm))
       have ht16_u128 : ptsTo ((rb0.sp - 0xcf0#64) + 0x394#64) .full tail16 =
           ptsToU128 ((rb0.sp - 0xcf0#64) + 0x394#64) .full (word128OfBytesLE (tail40.drop 24) 0) := by

@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Additive Placement & Persistent Code Context for Extended Allocator Entrypoints -/
 
@@ -88,6 +88,16 @@ def allzeropGroupResult (g : Pure.GroupDesc) : BitVec 64 :=
 theorem allzeropGroupResult_zero_or_one (g : Pure.GroupDesc) :
     allzeropGroupResult g = 0#64 ∨ allzeropGroupResult g = 1#64 := by
   unfold allzeropGroupResult; split <;> simp
+
+/-- For any slotted group (`g.sc < 48`), `allzeropGroupResult g` is `1#64` iff
+    `isTrimmedSingleMmapGroup g = true` and `0#64` otherwise. -/
+theorem allzeropGroupResult_eq_of_sc_lt48 {g : Pure.GroupDesc} (hsc48 : g.sc < 48) :
+    allzeropGroupResult g = if isTrimmedSingleMmapGroup g then 1#64 else 0#64 := by
+  unfold allzeropGroupResult isTrimmedSingleMmapGroup
+  have hne63 : g.sc ≠ Pure.MMAP_SC := by unfold Pure.MMAP_SC; omega
+  by_cases h : g.lastIdx = 0 ∧ 0 < g.mapPages ∧ g.mapPages * 4096 - 16 < Pure.sizeClassStride g.sc
+  · simp [hne63, hsc48, h]
+  · simp [hne63, hsc48, h]
 
 /-- Every group in `MallocngStateInv` with `g.sc < 28` has `allzeropGroupResult g = 0#64`. -/
 theorem allzeropGroupResult_eq_zero_of_sc_lt28 {st : Pure.MallocngState} {g : Pure.GroupDesc}
@@ -274,17 +284,7 @@ def mallocAllzeropOpenSpecAt (vg : VaGranularity) (γ : GName) (pl : LinkPlaceme
       MallocngBlockWithId γ allocId ptr req ∗
       mmapOpenHeapSepAt vg γ pl st retiredIds physBudget slotsBudget
 
-theorem mallocAllzeropOpenSpecAt_frameX16 (vg : VaGranularity) (γ : GName) (pl : LinkPlacement)
-    (st : Pure.MallocngState) (retiredIds : List Nat)
-    (allocId : Nat) (ptr : BitVec 64) (req physBudget slotsBudget : Nat) :
-    (mallocAllzeropOpenSpecAt vg γ pl st retiredIds allocId ptr req physBudget slotsBudget).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mallocAllzeropOpenSpecAt_frameX30 (vg : VaGranularity) (γ : GName) (pl : LinkPlacement)
-    (st : Pure.MallocngState) (retiredIds : List Nat)
-    (allocId : Nat) (ptr : BitVec 64) (req physBudget slotsBudget : Nat) :
-    (mallocAllzeropOpenSpecAt vg γ pl st retiredIds allocId ptr req physBudget slotsBudget).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mallocAllzeropOpenSpecAt
 
 /-- Closed `AbiSpec` for `__malloc_allzerop(ptr)` returning `0#64 ∨ 1#64` over any live block. -/
 def mallocAllzeropSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
@@ -295,15 +295,7 @@ def mallocAllzeropSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → N
   post := fun _ rb' =>
     ⌜rb'.x0 = 0#64 ∨ rb'.x0 = 1#64⌝ ∗ block ptr req ∗ heap physAvail slotsAvail
 
-theorem mallocAllzeropSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (ptr : BitVec 64) (req physAvail slotsAvail : Nat) :
-    (mallocAllzeropSpec heap block ptr req physAvail slotsAvail).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mallocAllzeropSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (ptr : BitVec 64) (req physAvail slotsAvail : Nat) :
-    (mallocAllzeropSpec heap block ptr req physAvail slotsAvail).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mallocAllzeropSpec
 
 /-- Closed `AbiSpec` for `__malloc_allzerop(ptr)` deterministically returning `0#64`. -/
 def mallocAllzeropZeroSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
@@ -314,15 +306,7 @@ def mallocAllzeropZeroSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 �
   post := fun _ rb' =>
     ⌜rb'.x0 = 0#64⌝ ∗ block ptr req ∗ heap physAvail slotsAvail
 
-theorem mallocAllzeropZeroSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (ptr : BitVec 64) (req physAvail slotsAvail : Nat) :
-    (mallocAllzeropZeroSpec heap block ptr req physAvail slotsAvail).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mallocAllzeropZeroSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (ptr : BitVec 64) (req physAvail slotsAvail : Nat) :
-    (mallocAllzeropZeroSpec heap block ptr req physAvail slotsAvail).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mallocAllzeropZeroSpec
 
 private def CalleeSavedWithLr (rb0 rb : MachineRegs) : Prop :=
   CalleeSavedPreserved rb0 rb ∧ rb.x30 = rb0.x30
@@ -699,7 +683,7 @@ theorem malloc_allzerop_open_atom_ok_at {vg : VaGranularity} {onExit : ProcessOu
     (by dsimp only [AllzeropTail]; sep_frame) ?_
   -- Step `0x00 .. 0x64` (`p & 15 == 0`, IB header, `g = p - 16*(off+1)`, `meta->mem == g`):
   have hregs0 : regsOwn rb0 = regsOwn { rb0 with x0 := ptr } := by
-    apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb0, hx0]
+    apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb0, hx0]
   rw [hregs0, ibHeaderBytes_split_b3 ptr idx remSlack offset16]
   have hp2_u16 : ptsTo (ptr - 2#64) .full (leBytes16 (BitVec.ofNat 16 offset16)) =
       ptsToU16 (ptr - 2#64) .full (BitVec.ofNat 16 offset16) := rfl
@@ -769,7 +753,7 @@ theorem malloc_allzerop_open_atom_ok_at {vg : VaGranularity} {onExit : ProcessOu
       rb_48 with x0 := ptr, x1 := BitVec.ofNat 64 idx,
                  x2 := BitVec.ofNat 64 offset16, x3 := dx, x4 := g.groupAddr } := by
     apply congrArg regsOwn
-    rw [Carbon.MachineRegs.eta_eq rb_48, hx0_48, hx1_48, hx2_48, hx3_48, hx4_48]
+    rw [AtomSep.MachineRegs.eta_eq rb_48, hx0_48, hx1_48, hx2_48, hx3_48, hx4_48]
   rw [hregs_48, hpts_grp]
   rw [← hptr_grp] at hg_al8 hg_bnd8
   sym_step -- `0x48: ldr x0, [x0, x3]`
@@ -1017,7 +1001,7 @@ theorem malloc_allzerop_open_atom_ok_at {vg : VaGranularity} {onExit : ProcessOu
                    x2 := BitVec.ofNat 64 offset16, x4 := BitVec.ofNat 64 g.sc,
                    x5 := BitVec.zeroExtend 64 (flags.extractLsb' 0 8) } := by
       apply congrArg regsOwn
-      rw [Carbon.MachineRegs.eta_eq rb_b4, hx0_b4, hx1_b4, hx2_b4, hx4_b4, hx5_b4]
+      rw [AtomSep.MachineRegs.eta_eq rb_b4, hx0_b4, hx1_b4, hx2_b4, hx4_b4, hx5_b4]
     rw [hregs_b4, ← realloc_sxtw32_lsl1_ofNat hsc48]
     sym_steps 2 -- `0xb4: adrp x3; 0xb8: add x7, x3, #lo12`
     rw [add_pageOf_lo12Of]
@@ -1086,7 +1070,7 @@ theorem malloc_allzerop_open_atom_ok_at {vg : VaGranularity} {onExit : ProcessOu
                      x5 := BitVec.zeroExtend 64 (flags.extractLsb' 0 8),
                      x6 := BitVec.ofNat 64 g.sc } := by
         apply congrArg regsOwn
-        rw [Carbon.MachineRegs.eta_eq rb_e8, hx1_e8, hx3_e8, hx5_e8, hx6_e8]
+        rw [AtomSep.MachineRegs.eta_eq rb_e8, hx1_e8, hx3_e8, hx5_e8, hx6_e8]
       have hlsl1_sc : (BitVec.ofNat 64 g.sc <<< 1) = BitVec.ofNat 64 (2 * g.sc) := by
         apply BitVec.eq_of_toNat_eq
         simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm _ 2,

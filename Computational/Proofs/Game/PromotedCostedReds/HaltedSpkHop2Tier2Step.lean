@@ -18,6 +18,7 @@ import Computational.Proofs.Game.PromotedCostedReds.SpkTier2Lift
 import Computational.Proofs.Game.PromotedCostedReds.SpkTier2Keys
 import Computational.Proofs.Game.PromotedCostedReds.SpkTier2BookkeepingBase
 import Computational.Proofs.Game.PromotedCostedReds.SpkTier2Bookkeeping
+import Computational.Proofs.Tactics.RdslBoundTactic
 
 /-!
 # Tier-2 Tracker-Halted Hop-2 Step Handler and Reductions
@@ -461,36 +462,16 @@ theorem queries_hop2StepTier2TrackC {ι : Type} {T : OracleSpec ι} {I : Iface A
 theorem cost_hop2InitBodyTier2TrackC (k : ℕ) :
     (hop2InitBodyTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost ≤
       75000 := by
-  have hgs1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have hgs := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
     (hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)
-    (noKemKeyGenExpr_hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)
-  have hgs2 := cost_hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB
-  let Γ6 : List (Ty ASig) :=
-    [BV256, BV256, BV256, BV256, BV256, .bool, .prod BV256 (hop2ChallTy ℓ Pt)]
-  let ck1E : Expr AOps Γ6 BV256 := if k = 0 then (.snd (.snd .v6)) else .v0
-  have hck1 : ck1E.cost ≤ 3 := by dsimp only [ck1E]; split_ifs <;> simp [Expr.cost, Expr.v0, Expr.v6]
-  have hig := cost_initGsTier2E (O := AOps) (Γ := [.prod GhostStT GhostStT] ++ Γ6)
-    (.fst .v0) (.snd .v0) .v6
-  have hts := cost_hop2TblSetE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γ6)
-    (hop2TblInitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam))
-    (.nat 0) (sGroupOp .ptDh (.pair .v3 (sGroupOp .ptDh (.pair .v2 (sGroupOp .ptBase .unit))))) ck1E
-  have hstr := initKemFailSessionTrackTier2E_cost_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ6) .v1
-  have hb0 : bits 0 = 1 := by decide
-  have hb1 : bits 1 = 1 := by decide
-  dsimp only [hop2InitBodyTier2TrackC]
-  dsimp only [ck1E] at hck1 hts
-  generalize initKemFailSessionTrackTier2E (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (.v1 : Expr AOps Γ6 BV256) = sessTr0 at hstr ⊢
-  simp only [stMkTier2, auxMkTier2, cost_hop2TblInitE, Comp.cost, drawBoolCoin_cost,
-    draw256Coin_cost, wk1Expr_cost, cost_sGroupOp, _root_.ReductionDsl.AtomicGroupOp.cost,
-    cost_sPureOp, _root_.ReductionDsl.AtomicPureOp.cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
-    hb0, hb1] at hck1 hig hts hstr ⊢
-  omega
+    (noKemKeyGenExpr_hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)).trans
+    (cost_hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)
+  rdsl_ub [hop2InitBodyTier2TrackC, stMkTier2, auxMkTier2,
+      _root_.ReductionDsl.AtomicGroupOp.cost, _root_.ReductionDsl.AtomicPureOp.cost]
+    using [hgs, cost_initGsTier2E, cost_hop2TblSetE, cost_hop2TblInitE,
+      initKemFailSessionTrackTier2E_cost_le, drawBoolCoin_cost, draw256Coin_cost, wk1Expr_cost,
+      cost_sGroupOp, cost_sPureOp]
 
 theorem cost_hop2TrArmTier2TrackC (hℓ : ℓ < 10 ^ 6) {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -501,49 +482,15 @@ theorem cost_hop2TrArmTier2TrackC (hℓ : ℓ < 10 ^ 6) {ι : Type} {T : OracleS
     (trArg : Expr AOps Γ (.prod .bool (.prod PlainT (.opt BV512)))) :
     (hop2TrArmTier2TrackC C K Dh encPt encT decT lam M qep gsE sessTrE trArg).cost ≤
       gsE.cost + sessTrE.cost + trArg.cost + 61 * ℓ + 2 * bits qep + 1260000 := by
-  let t0 : Ty ASig :=
-    .prod (tier2GsTy ℓ Pt) (.prod (kemSessionTrackTier2T ℓ Pt)
-      (.prod .bool (.prod PlainT (.opt BV512))))
-  have hsok := cost_sendOKTier2E (O := AOps) (Γ := [t0] ++ Γ) (.fst .v0) (.fst (.snd (.snd .v0)))
-  have hep := cost_epMgmtTier2E (O := AOps) (Γ := [.prod BV512 .bool, t0] ++ Γ) 3 qep
-    (.fst .v1) (.fst (.snd (.snd .v1))) (.snd .v0)
-  let Γk : List (Ty ASig) := [tier2GsTy ℓ Pt, .prod BV512 .bool, t0] ++ Γ
-  have hkf := stepKemFailSendTier2C_cost_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I := coinOnlyIface ℓ Pt) (Γ := Γk)
-    (.fst (.fst (.snd .v2))) (.fst (.snd (.snd .v2))) (.fst .v1)
-  let Γd : List (Ty ASig) := [.prod .bool (kemTrackTier2T ℓ Pt)] ++ Γk
-  have hdr := drSendAtomicC_cost_exact (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt) (Γ := Γd)
-    (.pair (pGet (gsStTier2E .v1) (.fst (.snd (.snd .v3))))
-      (.pair (.fst (.snd (.snd (.snd .v3)))) (.fst .v2)))
-  let Γr : List (Ty ASig) := [.prod GhostStT (B 32)] ++ Γd
-  let posE : Expr AOps Γr posTy :=
-    .pair (.fst (.snd (.snd .v4)))
-      (.pair (pGet (gsEpochTier2E .v2) (.fst (.snd (.snd .v4))))
-        (.add (pGet (gsIdxTier2E .v2) (.fst (.snd (.snd .v4)))) (.nat 1)))
-  have hrc := cost_recordCiphertextTier2E (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γr) hℓ 3 .v2
-    (.fst (.snd (.snd .v4))) (.fst .v0)
-    (tier2RecMk posE (.fst (.snd (.snd (.snd .v4)))) (.snd .v0)) (.bool false)
-  have hhw := recordHonestWireTier2E_cost_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γr) hℓ
-    (.snd (.fst (.snd .v4))) (.snd .v0) (.fst (.snd (.snd .v4)))
-  have hb3 : bits 3 = 2 := by decide
-  have hb1 : bits 1 = 1 := by decide
-  dsimp only [hop2TrArmTier2TrackC, tier2SamIfNec512C]
-  dsimp only [posE] at hrc
-  simp only [orE, Comp.cost, M.embedCoin_cost, Expr.cost]
-  generalize (sendOKTier2E (.fst .v0) (.fst (.snd (.snd .v0)))).cost = csok at hsok ⊢
-  generalize (epMgmtTier2E 3 qep (.fst .v1) (.fst (.snd (.snd .v1))) (.snd .v0)).cost = cep at hep ⊢
-  generalize (stepKemFailSendTier2C (Pt := Pt) _ _ _).cost = ckf at hkf ⊢
-  generalize (drSendAtomicC (coinOnlyIface ℓ Pt) _).cost = cdr at hdr ⊢
-  generalize (recordCiphertextTier2E (Pt := Pt) 3 .v2 _ _ _ (.bool false)).cost = crc at hrc ⊢
-  generalize (recordHonestWireTier2E (Pt := Pt) _ _ _).cost = chw at hhw ⊢
-  simp only [draw512Coin, pGet, gsWinTier2E, gsStTier2E, gsEpochTier2E, gsIdxTier2E,
-    cost_tier2SmRWireE, cost_tier2RecMk, atomicDraw512_cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, hb3, hb1]
-    at hsok hep hkf hdr hrc hhw ⊢
-  omega
+  have hrc := @cost_recordCiphertextTier2E ℓ Pt _ _ C K Dh encPt encT decT lam
+  have hhw := @recordHonestWireTier2E_cost_le ℓ Pt _ _ C K Dh encPt encT decT lam
+  have hem : ∀ {Δ : List (Ty ASig)} {t : Ty ASig} (c : Comp AOps (coinOnlyIface ℓ Pt) Δ t),
+      (M.embedCoin c).cost = c.cost := fun c => M.embedCoin_cost c
+  rdsl_ub [hop2TrArmTier2TrackC, tier2SamIfNec512C, draw512Coin, orE, pGet,
+      gsWinTier2E, gsStTier2E, gsEpochTier2E, gsIdxTier2E]
+    using [cost_sendOKTier2E, cost_epMgmtTier2E, stepKemFailSendTier2C_cost_le,
+      drSendAtomicC_cost_exact, hrc hℓ, hhw hℓ, cost_tier2SmRWireE, cost_tier2RecMk,
+      hem, atomicDraw512_cost]
 
 theorem cost_hop2ChArmTier2TrackC (hℓ : ℓ < 10 ^ 6) {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -554,58 +501,15 @@ theorem cost_hop2ChArmTier2TrackC (hℓ : ℓ < 10 ^ 6) {ι : Type} {T : OracleS
     (chArg : Expr AOps Γ (.prod .bool (.prod PlainT (.prod PlainT (.opt BV512))))) :
     (hop2ChArmTier2TrackC C K Dh encPt encT decT lam M qep gsE sessTrE chArg).cost ≤
       gsE.cost + sessTrE.cost + chArg.cost + 61 * ℓ + 2 * bits qep + 1261000 := by
-  let t0 : Ty ASig :=
-    .prod (tier2GsTy ℓ Pt) (.prod (kemSessionTrackTier2T ℓ Pt)
-      (.prod .bool (.prod PlainT (.prod PlainT (.opt BV512)))))
-  have hsok := cost_sendOKTier2E (O := AOps) (Γ := [t0] ++ Γ) (.fst .v0) (.fst (.snd (.snd .v0)))
-  have hep := cost_epMgmtTier2E (O := AOps) (Γ := [.prod BV512 .bool, t0] ++ Γ) 3 qep
-    (.fst .v1) (.fst (.snd (.snd .v1))) (.snd .v0)
-  let Γk : List (Ty ASig) := [tier2GsTy ℓ Pt, .prod BV512 .bool, t0] ++ Γ
-  have hsch := cost_safeChTier2E (O := AOps) (Γ := Γk) 3 .v0 (.fst (.snd (.snd .v2)))
-  have hkf := stepKemFailSendTier2C_cost_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I := coinOnlyIface ℓ Pt) (Γ := Γk)
-    (.fst (.fst (.snd .v2))) (.fst (.snd (.snd .v2))) (.fst .v1)
-  let Γd : List (Ty ASig) := [.prod .bool (kemTrackTier2T ℓ Pt)] ++ Γk
-  let mCh3 : Expr AOps Γd PlainT :=
-    .ite (gsBTier2E (.fst .v3))
-      (.fst (.snd (.snd (.snd (.snd .v3)))))
-      (.fst (.snd (.snd (.snd .v3))))
-  have hdr := drSendAtomicC_cost_exact (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt) (Γ := Γd)
-    (.pair (pGet (gsStTier2E .v1) (.fst (.snd (.snd .v3)))) (.pair mCh3 (.fst .v2)))
-  let Γr : List (Ty ASig) := [.prod GhostStT (B 32)] ++ Γd
-  let mCh4 : Expr AOps Γr PlainT :=
-    .ite (gsBTier2E (.fst .v4))
-      (.fst (.snd (.snd (.snd (.snd .v4)))))
-      (.fst (.snd (.snd (.snd .v4))))
-  let posE : Expr AOps Γr posTy :=
-    .pair (.fst (.snd (.snd .v4)))
-      (.pair (pGet (gsEpochTier2E .v2) (.fst (.snd (.snd .v4))))
-        (.add (pGet (gsIdxTier2E .v2) (.fst (.snd (.snd .v4)))) (.nat 1)))
-  have hrc := cost_recordCiphertextTier2E (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γr) hℓ 3 .v2
-    (.fst (.snd (.snd .v4))) (.fst .v0)
-    (tier2RecMk posE mCh4 (.snd .v0)) (.bool true)
-  have hhw := recordHonestWireTier2E_cost_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γr) hℓ
-    (.snd (.fst (.snd .v4))) (.snd .v0) (.fst (.snd (.snd .v4)))
-  have hb3 : bits 3 = 2 := by decide
-  have hb1 : bits 1 = 1 := by decide
-  dsimp only [hop2ChArmTier2TrackC, tier2SamIfNec512C]
-  dsimp only [mCh3, mCh4, posE] at hdr hrc
-  simp only [orE, Comp.cost, M.embedCoin_cost, Expr.cost]
-  generalize (sendOKTier2E (.fst .v0) (.fst (.snd (.snd .v0)))).cost = csok at hsok ⊢
-  generalize (epMgmtTier2E 3 qep (.fst .v1) (.fst (.snd (.snd .v1))) (.snd .v0)).cost = cep at hep ⊢
-  generalize (safeChTier2E 3 .v0 (.fst (.snd (.snd .v2)))).cost = csch at hsch ⊢
-  generalize (stepKemFailSendTier2C (Pt := Pt) _ _ _).cost = ckf at hkf ⊢
-  generalize (drSendAtomicC (coinOnlyIface ℓ Pt) _).cost = cdr at hdr ⊢
-  generalize (recordCiphertextTier2E (Pt := Pt) 3 .v2 _ _ _ (.bool true)).cost = crc at hrc ⊢
-  generalize (recordHonestWireTier2E (Pt := Pt) _ _ _).cost = chw at hhw ⊢
-  simp only [draw512Coin, pGet, gsWinTier2E, gsBTier2E, gsStTier2E, gsEpochTier2E, gsIdxTier2E,
-    cost_tier2SmRWireE, cost_tier2RecMk, atomicDraw512_cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, hb3, hb1]
-    at hsok hep hsch hkf hdr hrc hhw ⊢
-  omega
+  have hrc := @cost_recordCiphertextTier2E ℓ Pt _ _ C K Dh encPt encT decT lam
+  have hhw := @recordHonestWireTier2E_cost_le ℓ Pt _ _ C K Dh encPt encT decT lam
+  have hem : ∀ {Δ : List (Ty ASig)} {t : Ty ASig} (c : Comp AOps (coinOnlyIface ℓ Pt) Δ t),
+      (M.embedCoin c).cost = c.cost := fun c => M.embedCoin_cost c
+  rdsl_ub [hop2ChArmTier2TrackC, tier2SamIfNec512C, draw512Coin, orE, pGet,
+      gsWinTier2E, gsBTier2E, gsStTier2E, gsEpochTier2E, gsIdxTier2E]
+    using [cost_sendOKTier2E, cost_epMgmtTier2E, cost_safeChTier2E, stepKemFailSendTier2C_cost_le,
+      drSendAtomicC_cost_exact, hrc hℓ, hhw hℓ, cost_tier2SmRWireE, cost_tier2RecMk,
+      hem, atomicDraw512_cost]
 
 theorem cost_hop2StepTier2TrackC (hℓ : ℓ < 10 ^ 6) {k : ℕ} (hk : k < 16)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
@@ -614,49 +518,15 @@ theorem cost_hop2StepTier2TrackC (hℓ : ℓ < 10 ^ 6) {k : ℕ} (hk : k < 16)
     (qep : ℕ) :
     (hop2StepTier2TrackC C K Dh encPt encT decT lam M qep k).cost ≤
       5165000 + 61 * ℓ + 2 * bits qep := by
-  let tTr : Ty ASig := .prod .bool (.prod PlainT (.opt BV512))
-  let tCh : Ty ASig := .prod .bool (.prod PlainT (.prod PlainT (.opt BV512)))
-  let tDl : Ty ASig := .prod .bool (B 32)
-  let tR3 : Ty ASig := .sum tDl .bool
-  let tR2 : Ty ASig := .sum tDl tR3
-  let tR1 : Ty ASig := .sum tCh tR2
-  let Γ0 : List (Ty ASig) := [hop2HaltedTier2StTy ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
-  have htr := cost_hop2TrArmTier2TrackC C K Dh encPt encT decT lam hℓ M qep (Γ := [tTr] ++ Γ0)
-    (.fst (.snd (hst2Base C K Dh encPt encT decT lam .v1)))
-    (hst2SessionTr C K Dh encPt encT decT lam .v1) .v0
-  have hch := cost_hop2ChArmTier2TrackC C K Dh encPt encT decT lam hℓ M qep
-    (Γ := [tCh, tR1] ++ Γ0)
-    (.fst (.snd (hst2Base C K Dh encPt encT decT lam .v2)))
-    (hst2SessionTr C K Dh encPt encT decT lam .v2) .v0
-  have hfind := findRevHonestWireIdxTier2E_cost_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := [tDl, tR2, tR1] ++ Γ0) hℓ
-    (hst2Wires C K Dh encPt encT decT lam .v3) (.fst .v0) (.snd .v0)
+  have htr := @cost_hop2TrArmTier2TrackC ℓ Pt _ _ _ C K Dh encPt encT decT lam hℓ
+  have hch := @cost_hop2ChArmTier2TrackC ℓ Pt _ _ _ C K Dh encPt encT decT lam hℓ
+  have hfind := @findRevHonestWireIdxTier2E_cost_le ℓ Pt _ _ C K Dh encPt encT decT lam
   have hdl := cost_hop2DlArmTier2C C K Dh encPt encT decT lam hℓ hk M
-  let tDlIn : Ty ASig := .prod (hop2Tier2FullStTy ℓ Pt) tDl
-  let tDlOut : Ty ASig := .prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (hop2Tier2FullStTy ℓ Pt)
-  have hkemDl := kemOnDeliverPostTier2E_cost_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [tDlOut, tDlIn, .opt .nat, tDl, tR2, tR1] ++ Γ0)
-    (.fst .v3) .v2 (.fst (.snd (.fst .v0)))
-    (hst2Tr C K Dh encPt encT decT lam .v6)
   have hij := cost_hop2IjArmTier2C C K Dh encPt encT decT lam hℓ hk M qep
-  have hcr := cost_hop2CrArmTier2E C K Dh encPt encT decT lam
-    (Γ := [.bool, tR3, tR2, tR1] ++ Γ0)
-    (.fst (.snd (hst2Base C K Dh encPt encT decT lam .v4))) .v0
-  dsimp only [hop2StepTier2TrackC]
-  generalize hop2TrArmTier2TrackC C K Dh encPt encT decT lam M qep _ _ _ = trC at htr ⊢
-  generalize hop2ChArmTier2TrackC C K Dh encPt encT decT lam M qep _ _ _ = chC at hch ⊢
-  generalize findRevHonestWireIdxTier2E (Pt := Pt) _ _ _ = findE at hfind ⊢
-  generalize hop2DlArmTier2C C K Dh encPt encT decT lam M k = dlC at hdl ⊢
-  generalize kemOnDeliverPostTier2E (Pt := Pt) _ _ _ _ = kemDlE at hkemDl ⊢
-  generalize hop2IjArmTier2C C K Dh encPt encT decT lam M qep k = ijC at hij ⊢
-  generalize hop2CrArmTier2E C K Dh encPt encT decT lam _ _ = crE at hcr ⊢
-  simp only [hst2Base, hst2SessionTr, hst2Tr, hst2Wires, hst2Mk,
-    stSTier2, stAuxTier2, stMkTier2,
-    wk1Comp_cost, Comp.cost, Expr.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-    at htr hch hfind hkemDl hcr ⊢
-  omega
+  rdsl_ub [hop2StepTier2TrackC, hst2Base, hst2SessionTr, hst2Tr, hst2Wires, hst2Mk,
+      stSTier2, stAuxTier2, stMkTier2]
+    using [htr, hch, hfind hℓ, hdl, kemOnDeliverPostTier2E_cost_le, hij,
+      cost_hop2CrArmTier2E, wk1Comp_cost]
 
 private theorem size_ptKeyE_local {Γ : List (Ty ASig)} (qE : Expr AOps Γ PtT) :
     (ptKeyE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
@@ -674,46 +544,28 @@ private theorem size_hop2TblSetE_local {Γ : List (Ty ASig)} (tblE : Expr AOps �
     (hop2TblSetE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) tblE tE qE vE).size ≤
       tblE.size + tE.size + qE.size + vE.size + 490 := by
-  have hp := size_ptKeyE_local C K Dh encPt encT decT lam qE
-  simp only [hop2TblSetE, Expr.size, Expr.v0] at hp ⊢; omega
+  rdsl_ub [hop2TblSetE] using [size_ptKeyE_local]
 
 theorem size_hop2InitBodyTier2TrackC (k : ℕ) :
     (hop2InitBodyTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).size ≤
       6300 := by
-  have hgs1 := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)
-  have hgs2 := size_hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB
-  let Γ6 : List (Ty ASig) :=
-    [BV256, BV256, BV256, BV256, BV256, .bool, .prod BV256 (hop2ChallTy ℓ Pt)]
-  let ck1E : Expr AOps Γ6 BV256 := if k = 0 then (.snd (.snd .v6)) else .v0
-  have hck1 : ck1E.size ≤ 3 := by dsimp only [ck1E]; split_ifs <;> simp [Expr.size, Expr.v0, Expr.v6]
-  have hts := size_hop2TblSetE_local C K Dh encPt encT decT lam (Γ := Γ6)
-    (hop2TblInitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam))
-    (.nat 0) (sGroupOp .ptDh (.pair .v3 (sGroupOp .ptDh (.pair .v2 (sGroupOp .ptBase .unit))))) ck1E
-  have hstr := initKemFailSessionTrackTier2E_size_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ6) .v1
-  have hb : bits 0 = 1 ∧ bits 1 = 1 := by decide
-  dsimp only [hop2InitBodyTier2TrackC]
-  dsimp only [ck1E] at hck1 hts
-  generalize initKemFailSessionTrackTier2E (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (.v1 : Expr AOps Γ6 BV256) = sessTr0 at hstr ⊢
-  simp only [stMkTier2, auxMkTier2, hop2TblInitE, initGsTier2E, Comp.size, drawBoolCoin_size,
-    draw256Coin_size, wk1Expr_size, size_sGroupOp, size_sPureOp,
-    _root_.ReductionDsl.AtomicPureOp.opSize,
-    Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
-    hb.1, hb.2] at hck1 hts hstr ⊢
-  omega
+  have hgs : (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam)
+      (hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)).size ≤ 4950 :=
+    (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) _).trans
+      (by have := size_hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB; omega)
+  rdsl_ub [hop2InitBodyTier2TrackC, stMkTier2, auxMkTier2, hop2TblInitE, initGsTier2E,
+      _root_.ReductionDsl.AtomicPureOp.opSize]
+    using [hgs, size_hop2TblSetE_local, initKemFailSessionTrackTier2E_size_le,
+      drawBoolCoin_size, draw256Coin_size, wk1Expr_size, size_sGroupOp, size_sPureOp]
 
-set_option linter.unusedSimpArgs false in
 theorem size_hop2StepTier2TrackC (hℓ : ℓ < 10 ^ 6) {k : ℕ} (hk : k < 16)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) I) (qep : ℕ) :
     (hop2StepTier2TrackC C K Dh encPt encT decT lam M qep k).size ≤
       7850000 + 9 * bits qep := by
-  have hb : bits 0 = 1 ∧ bits 1 = 1 ∧ bits 2 = 2 ∧ bits 3 = 2 ∧ bits 10 = 4 := by decide
   have hd512 : ∀ {Δ : List (Ty ASig)},
       (draw512Coin (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
         (encT := encT) (decT := decT) (lam := lam) (Γ := Δ)).size = 2 := rfl
@@ -727,108 +579,50 @@ theorem size_hop2StepTier2TrackC (hℓ : ℓ < 10 ^ 6) {k : ℕ} (hk : k < 16)
     generalize (hop2DlArmTier2C C K Dh encPt encT decT lam M k).size = sdl at hst ⊢
     generalize (hop2IjArmTier2C C K Dh encPt encT decT lam M qep k).size = sij at hst ⊢
     omega
-  let tTr : Ty ASig := .prod .bool (.prod PlainT (.opt BV512))
-  let tCh : Ty ASig := .prod .bool (.prod PlainT (.prod PlainT (.opt BV512)))
-  let tDl : Ty ASig := .prod .bool (B 32)
-  let tR3 : Ty ASig := .sum tDl .bool
-  let tR2 : Ty ASig := .sum tDl tR3
-  let tR1 : Ty ASig := .sum tCh tR2
-  let Γ0 : List (Ty ASig) := [hop2HaltedTier2StTy ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
-  let tTr0 : Ty ASig := .prod (tier2GsTy ℓ Pt) (.prod (kemSessionTrackTier2T ℓ Pt) tTr)
-  have hep1 := size_epMgmtTier2E_three C K Dh encPt encT decT lam qep
-    (Γ := [.prod BV512 .bool, tTr0, tTr] ++ Γ0)
-    (.fst .v1) (.fst (.snd (.snd .v1))) (.snd .v0)
-  let Γk1 : List (Ty ASig) := [tier2GsTy ℓ Pt, .prod BV512 .bool, tTr0, tTr] ++ Γ0
-  have hkf1 := stepKemFailSendTier2C_size_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I := coinOnlyIface ℓ Pt) (Γ := Γk1)
-    (.fst (.fst (.snd .v2))) (.fst (.snd (.snd .v2))) (.fst .v1)
-  let Γd1 : List (Ty ASig) := [.prod .bool (kemTrackTier2T ℓ Pt)] ++ Γk1
-  have hdrS1 := drSendAtomicC_size_le C K Dh encPt encT decT lam (coinOnlyIface ℓ Pt) (Γ := Γd1)
-    (.pair (pGet (gsStTier2E .v1) (.fst (.snd (.snd .v3))))
-      (.pair (.fst (.snd (.snd (.snd .v3)))) (.fst .v2)))
-  let Γr1 : List (Ty ASig) := [.prod GhostStT (B 32)] ++ Γd1
-  have hrc1 := size_recordCiphertextTier2E_three C K Dh encPt encT decT lam hℓ (Γ := Γr1)
-    .v2 (.fst (.snd (.snd .v4))) (.fst .v0)
-    (tier2RecMk
-      (.pair (.fst (.snd (.snd .v4)))
-        (.pair (pGet (gsEpochTier2E .v2) (.fst (.snd (.snd .v4))))
-          (.add (pGet (gsIdxTier2E .v2) (.fst (.snd (.snd .v4)))) (.nat 1))))
-      (.fst (.snd (.snd (.snd .v4)))) (.snd .v0)) (.bool false)
-  have hhw1 := recordHonestWireTier2E_size_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γr1) hℓ
-    (.snd (.fst (.snd .v4))) (.snd .v0) (.fst (.snd (.snd .v4)))
-  let tCh0 : Ty ASig := .prod (tier2GsTy ℓ Pt) (.prod (kemSessionTrackTier2T ℓ Pt) tCh)
-  have hep2 := size_epMgmtTier2E_three C K Dh encPt encT decT lam qep
-    (Γ := [.prod BV512 .bool, tCh0, tCh, tR1] ++ Γ0)
-    (.fst .v1) (.fst (.snd (.snd .v1))) (.snd .v0)
-  let Γk2 : List (Ty ASig) := [tier2GsTy ℓ Pt, .prod BV512 .bool, tCh0, tCh, tR1] ++ Γ0
-  have hkf2 := stepKemFailSendTier2C_size_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I := coinOnlyIface ℓ Pt) (Γ := Γk2)
-    (.fst (.fst (.snd .v2))) (.fst (.snd (.snd .v2))) (.fst .v1)
-  let Γd2 : List (Ty ASig) := [.prod .bool (kemTrackTier2T ℓ Pt)] ++ Γk2
-  have hdrS2 := drSendAtomicC_size_le C K Dh encPt encT decT lam (coinOnlyIface ℓ Pt) (Γ := Γd2)
-    (.pair (pGet (gsStTier2E .v1) (.fst (.snd (.snd .v3))))
-      (.pair (.ite (gsBTier2E (.fst .v3))
-        (.fst (.snd (.snd (.snd (.snd .v3)))))
-        (.fst (.snd (.snd (.snd .v3))))) (.fst .v2)))
-  let Γr2 : List (Ty ASig) := [.prod GhostStT (B 32)] ++ Γd2
-  have hrc2 := size_recordCiphertextTier2E_three C K Dh encPt encT decT lam hℓ (Γ := Γr2)
-    .v2 (.fst (.snd (.snd .v4))) (.fst .v0)
-    (tier2RecMk
-      (.pair (.fst (.snd (.snd .v4)))
-        (.pair (pGet (gsEpochTier2E .v2) (.fst (.snd (.snd .v4))))
-          (.add (pGet (gsIdxTier2E .v2) (.fst (.snd (.snd .v4)))) (.nat 1))))
-      (.ite (gsBTier2E (.fst .v4))
-        (.fst (.snd (.snd (.snd (.snd .v4)))))
-        (.fst (.snd (.snd (.snd .v4))))) (.snd .v0)) (.bool true)
-  have hhw2 := recordHonestWireTier2E_size_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γr2) hℓ
-    (.snd (.fst (.snd .v4))) (.snd .v0) (.fst (.snd (.snd .v4)))
-  have hfind := findRevHonestWireIdxTier2E_size_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := [tDl, tR2, tR1] ++ Γ0) hℓ
-    (hst2Wires C K Dh encPt encT decT lam .v3) (.fst .v0) (.snd .v0)
-  let tDlIn : Ty ASig := .prod (hop2Tier2FullStTy ℓ Pt) tDl
-  let tDlOut : Ty ASig := .prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (hop2Tier2FullStTy ℓ Pt)
-  have hkemDl := kemOnDeliverPostTier2E_size_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [tDlOut, tDlIn, .opt .nat, tDl, tR2, tR1] ++ Γ0)
-    (.fst .v3) .v2 (.fst (.snd (.fst .v0)))
-    (hst2Tr C K Dh encPt encT decT lam .v6)
-  dsimp only [hop2StepTier2TrackC]
-  simp only [Comp.size, wk1Comp_size]
-  dsimp only [hop2TrArmTier2TrackC, hop2ChArmTier2TrackC, hop2CrArmTier2E, tier2SamIfNec512C]
-  generalize (hop2DlArmTier2C C K Dh encPt encT decT lam M k).size = sdl at hdij ⊢
-  generalize (hop2IjArmTier2C C K Dh encPt encT decT lam M qep k).size = sij at hdij ⊢
-  generalize stepKemFailSendTier2C (Pt := Pt) (.fst (.fst (.snd .v2))) (.fst (.snd (.snd .v2)))
-    (.fst .v1) = kf1 at hkf1 ⊢
-  generalize stepKemFailSendTier2C (Pt := Pt) (.fst (.fst (.snd .v2))) (.fst (.snd (.snd .v2)))
-    (.fst .v1) = kf2 at hkf2 ⊢
-  generalize recordHonestWireTier2E (Pt := Pt) (.snd (.fst (.snd .v4))) (.snd .v0)
-    (.fst (.snd (.snd .v4))) = hwE1 at hhw1 ⊢
-  generalize recordHonestWireTier2E (Pt := Pt) (.snd (.fst (.snd .v4))) (.snd .v0)
-    (.fst (.snd (.snd .v4))) = hwE2 at hhw2 ⊢
-  generalize findRevHonestWireIdxTier2E (Pt := Pt) _ _ _ = findE at hfind ⊢
-  generalize kemOnDeliverPostTier2E (Pt := Pt) _ _ _ _ = kemDlE at hkemDl ⊢
-  simp only [Comp.size, M.embedCoin_size, hd512,
-    hst2Base, hst2SessionTr, hst2Tr, hst2Wires, hst2Mk,
-    stSTier2, stAuxTier2, stMkTier2,
-    tier2SmRWireE, tier2SmRCorrE,
-    tier2RecMk, sendOKTier2E, safeChTier2E, leakTier2E, sendsInE,
-    CryptoGames.SM.healedByE, CryptoGames.SM.maxOptE, CryptoGames.SM.leN,
-    corrAllowedTier2E, afterCorrAllowedTier2E, inWindowTier2E, corrOKTier2E,
-    orE, maxN, pGet,
-    gsWinTier2E, gsBTier2E, gsStTier2E, gsEpochTier2E, gsIdxTier2E,
-    gsTLTier2E, gsMaxAccTier2E, gsChallTblTier2E, gsChallCountTier2E,
-    gsCompTblTier2E, gsUncompCountTier2E,
-    Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
-    hb.1, hb.2.1, hb.2.2.1, hb.2.2.2.1, hb.2.2.2.2]
-    at hep1 hkf1 hdrS1 hrc1 hhw1 hep2 hkf2 hdrS2 hrc2 hhw2 hfind hkemDl ⊢
+  have hrc := @size_recordCiphertextTier2E_three ℓ Pt _ _ _ C K Dh encPt encT decT lam hℓ
+  have hhw := @recordHonestWireTier2E_size_le ℓ Pt _ _ C K Dh encPt encT decT lam
+  have hfind := @findRevHonestWireIdxTier2E_size_le ℓ Pt _ _ C K Dh encPt encT decT lam
+  have hems : ∀ {Δ : List (Ty ASig)} {t : Ty ASig} (c : Comp AOps (coinOnlyIface ℓ Pt) Δ t),
+      (M.embedCoin c).size = c.size := fun c => M.embedCoin_size c
+  rdsl_ub_step [hop2StepTier2TrackC, hop2TrArmTier2TrackC, hop2ChArmTier2TrackC,
+      hop2CrArmTier2E, tier2SamIfNec512C,
+      hst2Base, hst2SessionTr, hst2Tr, hst2Wires, hst2Mk, stSTier2, stAuxTier2, stMkTier2,
+      tier2SmRWireE, tier2SmRCorrE, tier2RecMk, sendOKTier2E, safeChTier2E, leakTier2E,
+      sendsInE, CryptoGames.SM.healedByE, CryptoGames.SM.maxOptE, CryptoGames.SM.leN,
+      corrAllowedTier2E, afterCorrAllowedTier2E, inWindowTier2E, corrOKTier2E,
+      orE, maxN, pGet, gsWinTier2E, gsBTier2E, gsStTier2E, gsEpochTier2E, gsIdxTier2E,
+      gsTLTier2E, gsMaxAccTier2E, gsChallTblTier2E, gsChallCountTier2E,
+      gsCompTblTier2E, gsUncompCountTier2E]
+    using [size_epMgmtTier2E_three, stepKemFailSendTier2C_size_le, drSendAtomicC_size_le,
+      hrc, hhw hℓ, hfind hℓ, kemOnDeliverPostTier2E_size_le,
+      wk1Comp_size, hems, hd512]
   omega
 
 private theorem qep_le_spkTier2Budget_local (ℓ q qep qep' : ℕ) (hqep : qep ≤ q + 10) :
     qep ≤ spkTier2Budget q qep' ℓ := by
   have hb := spk_totalCost_le_spkTier2Budget q qep' ℓ 10 0 0
     (by unfold maxForwardJumps; omega) (by unfold maxForwardJumps; omega)
+  omega
+
+private theorem dummyBoolSessionRed_totalCost_le_tier2 {ι : Type} {T : OracleSpec ι}
+    (I : Iface ASig T) (hu : I.uCost = 1) (rIn : Ty ASig) (ℓ q qep' : ℕ) :
+    (dummyBoolSessionRed (O := AOps) I rIn).totalCost q ≤ spkTier2Budget q qep' ℓ := by
+  have hbud := spk_totalCost_le_spkTier2Budget q qep' ℓ 3 3 8
+    (by unfold maxForwardJumps; omega) (by unfold maxForwardJumps; omega)
+  dsimp only [dummyBoolSessionRed, CostedReduction.totalCost, Comp.cost, Expr.cost]
+  rw [hu]
+  have hmax : max 1 (1 + (1 + 1 + 1) + 1 + 1 + 1 + 1 + 16) = 24 := by decide
+  rw [hmax]; omega
+
+private theorem tier2_totalCost_combine (ℓ q qep qep' ci ch : ℕ) (hle : qep ≤ qep')
+    (hi : ci ≤ 75100) (hs : ch ≤ 5165000 + 61 * ℓ + 2 * bits qep) :
+    ci + q * max 1 (ch + 16) + 10 ≤ spkTier2Budget q qep' ℓ := by
+  have hbm := bits_mono hle
+  have hbud := spk_totalCost_le_spkTier2Budget q qep' ℓ 75100 10
+    (5165000 + 61 * ℓ + 2 * bits qep')
+    (by unfold maxForwardJumps; omega) (by unfold maxForwardJumps; omega)
+  have hmul : q * max 1 (ch + 16) ≤ q * (16 + (5165000 + 61 * ℓ + 2 * bits qep')) :=
+    Nat.mul_le_mul_left q (by omega)
   omega
 
 theorem spkHop2PrgProgHaltedTier2_totalQueries_zero (ℓ q qep k : ℕ) :
@@ -845,38 +639,10 @@ theorem spkHop2PrgProgHaltedTier2_totalCost_le (ℓ q qep k : ℕ) {qep' : ℕ} 
       q ≤ spkTier2Budget q qep' ℓ := by
   unfold spkHop2PrgProgHaltedTier2
   split_ifs with h
-  · have hi := cost_hop2InitBodyTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
-    have hs := cost_hop2StepTier2TrackC (ℓ := ℓ) C K Dh encPt encT decT lam h.1 h.2
-      (prgCoinMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) qep
-    have hbm := bits_mono hle
-    have hfin : (Comp.ret (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-        (I := coinOnlyIface ℓ Pt) (Γ := [hop2HaltedTier2StTy ℓ Pt, .bool])
-        (auxBadTier2 (stAuxTier2 C K Dh encPt encT decT lam
-          (hst2Base C K Dh encPt encT decT lam .v0)))).cost = 10 := rfl
-    have hbud := spk_totalCost_le_spkTier2Budget q qep' ℓ 75000 10
-      (5165000 + 61 * ℓ + 2 * bits qep')
-      (by unfold maxForwardJumps; omega) (by unfold maxForwardJumps; omega)
-    dsimp only [spkHop2PrgProgHaltedTier2Real, hop2GameTier2TrackRed, CostedReduction.totalCost]
-    have hinitEq :
-        (prgCoinMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)).embedCoin
-          (hop2InitBodyTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k) =
-        hop2InitBodyTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k := rfl
-    rw [hinitEq, hfin]
-    generalize (hop2InitBodyTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost =
-      ci at hi ⊢
-    generalize (hop2StepTier2TrackC (ℓ := ℓ) C K Dh encPt encT decT lam
-      (prgCoinMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) qep k).cost = ch at hs ⊢
-    have hmul : q * max 1 (ch + 16) ≤ q * (16 + (5165000 + 61 * ℓ + 2 * bits qep')) :=
-      Nat.mul_le_mul_left q (by omega)
-    omega
-  · have hbud := spk_totalCost_le_spkTier2Budget q qep' ℓ 3 3 8
-      (by unfold maxForwardJumps; omega) (by unfold maxForwardJumps; omega)
-    dsimp only [dummyBoolSessionRed, CostedReduction.totalCost, Comp.cost, Expr.cost]
-    have hmax : max 1 (1 + (1 + 1 + 1) + 1 + 1 + 1 + 1 + 16) = 24 := by decide
-    rw [hmax]; omega
+  · exact tier2_totalCost_combine ℓ q qep qep' _ _ hle
+      (Nat.le_trans (cost_hop2InitBodyTier2TrackC C K Dh encPt encT decT idA idB lam k) (by omega))
+      (cost_hop2StepTier2TrackC C K Dh encPt encT decT lam h.1 h.2 (prgCoinMode (ℓ := ℓ) (Pt := Pt)) qep)
+  · exact dummyBoolSessionRed_totalCost_le_tier2 C K Dh encPt encT decT lam _ rfl _ ℓ q qep'
 
 theorem spkHop2PrgProgHaltedTier2_size_raw_le (ℓ q qep k : ℕ) :
     (spkHop2PrgProgHaltedTier2 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
@@ -885,44 +651,25 @@ theorem spkHop2PrgProgHaltedTier2_size_raw_le (ℓ q qep k : ℕ) :
   split_ifs with h
   · have hi := size_hop2InitBodyTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
     have hs := size_hop2StepTier2TrackC (ℓ := ℓ) C K Dh encPt encT decT lam h.1 h.2
-      (prgCoinMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) qep
-    have hfin : (Comp.ret (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-        (I := coinOnlyIface ℓ Pt) (Γ := [hop2HaltedTier2StTy ℓ Pt, .bool])
-        (auxBadTier2 (stAuxTier2 C K Dh encPt encT decT lam
-          (hst2Base C K Dh encPt encT decT lam .v0)))).size = 10 := rfl
-    have hinitEq :
-        (prgCoinMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)).embedCoin
-          (hop2InitBodyTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k) =
-        hop2InitBodyTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k := rfl
-    dsimp only [spkHop2PrgProgHaltedTier2Real, hop2GameTier2TrackRed, CostedReduction.size]
-    rw [hinitEq, hfin]
-    generalize (hop2InitBodyTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).size =
-      si at hi ⊢
-    generalize (hop2StepTier2TrackC (ℓ := ℓ) C K Dh encPt encT decT lam
-      (prgCoinMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) qep k).size = sh at hs ⊢
+      (prgCoinMode (ℓ := ℓ) (Pt := Pt)) qep
+    dsimp only [spkHop2PrgProgHaltedTier2Real, hop2GameTier2TrackRed, CostedReduction.size,
+      auxBadTier2, stAuxTier2, hst2Base, Comp.size, Expr.size, Expr.v0]
+    rw [(prgCoinMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam)).embedCoin_size]
     omega
-  · dsimp only [dummyBoolSessionRed, CostedReduction.size, Comp.size, Expr.size]
-    omega
+  · dsimp only [dummyBoolSessionRed, CostedReduction.size, Comp.size, Expr.size]; omega
 
 theorem spkHop2PrgProgHaltedTier2_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
     (hqep : qep ≤ q + 10) (hle : qep ≤ qep') :
     GRedBounded
       (spkHop2PrgProgHaltedTier2 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
       Empty.elim (fun _ => 0) q 0 (spkTier2Budget q qep' ℓ) := by
-  refine gRedBounded_of_bounds
-    (spkHop2PrgProgHaltedTier2 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-    Empty.elim (fun _ => 0) q 0 (spkTier2Budget q qep' ℓ)
-    (spkHop2PrgProgHaltedTier2_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep k hle)
-    ?_
+  refine gRedBounded_of_bounds _ _ _ _ _ _
+    (spkHop2PrgProgHaltedTier2_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep k hle) ?_
     (Nat.le_of_eq
       (spkHop2PrgProgHaltedTier2_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep k))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
-    (show _root_.ReductionDsl.SampSizeHonest (coinOnlyIface ℓ Pt).smp from
-      atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (atomicSamplers_sizeHonest ℓ Pt) (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
     (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
     (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
   have hraw := spkHop2PrgProgHaltedTier2_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k
@@ -935,29 +682,17 @@ theorem spkHop2PrfProgHaltedTier2_totalQueries_le (ℓ q qep k : ℕ) :
       (fun _ => 1) (fun _ => 0) q ≤ q := by
   unfold spkHop2PrfProgHaltedTier2
   split_ifs
-  · have hq := queries_hop2StepTier2TrackC (ℓ := ℓ) C K Dh encPt encT decT lam
-      (prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) qep k
-    change (hop2StepTier2TrackC (ℓ := ℓ) C K Dh encPt encT decT lam
-      (prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) qep k).queries
-        (fun _ => 1) (fun _ => 0) ≤ 1 at hq
+  · have hq : (hop2StepTier2TrackC (ℓ := ℓ) C K Dh encPt encT decT lam
+        (prfOracleMode (ℓ := ℓ) (Pt := Pt)) qep k).queries (fun _ => 1) (fun _ => 0) ≤ 1 :=
+      queries_hop2StepTier2TrackC (ℓ := ℓ) C K Dh encPt encT decT lam
+        (prfOracleMode (ℓ := ℓ) (Pt := Pt)) qep k
     have hqi :
         (hop2InitPrfTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).queries
-          (fun _ => 1) (fun _ => 0) = 0 :=
-      queries_compCoinToPrf_zero _ _
-    have hqf : (Comp.ret (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-        (I := extractPtPrfIface ℓ Pt) (Γ := [hop2HaltedTier2StTy ℓ Pt, .bool])
-        (auxBadTier2 (stAuxTier2 C K Dh encPt encT decT lam
-          (hst2Base C K Dh encPt encT decT lam .v0)))).queries (fun _ => 1) (fun _ => 0) = 0 := rfl
-    dsimp only [spkHop2PrfProgHaltedTier2Real, CostedReduction.totalQueries]
-    rw [hqi, hqf]
-    generalize (hop2StepTier2TrackC (ℓ := ℓ) C K Dh encPt encT decT lam
-      (prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) qep k).queries
-        (fun _ => 1) (fun _ => 0) = qh at hq ⊢
-    have hmul : q * qh ≤ q * 1 := Nat.mul_le_mul_left q hq
-    omega
+          (fun _ => 1) (fun _ => 0) = 0 := queries_compCoinToPrf_zero _ _
+    dsimp only [spkHop2PrfProgHaltedTier2Real, hop2GameTier2TrackRed, CostedReduction.totalQueries,
+      Comp.queries]
+    rw [hqi, Nat.zero_add, Nat.add_zero]
+    exact (Nat.mul_le_mul_left q hq).trans (by rw [Nat.mul_one])
   · simp only [dummyBoolSessionRed_totalQueries]; omega
 
 theorem spkHop2PrfProgHaltedTier2_totalCost_le (ℓ q qep k : ℕ) {qep' : ℕ} (hle : qep ≤ qep') :
@@ -965,91 +700,40 @@ theorem spkHop2PrfProgHaltedTier2_totalCost_le (ℓ q qep k : ℕ) {qep' : ℕ} 
       q ≤ spkTier2Budget q qep' ℓ := by
   unfold spkHop2PrfProgHaltedTier2
   split_ifs with h
-  · have hi0 := cost_hop2InitBodyTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
-    have hi :
-        (hop2InitPrfTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost ≤
-          75100 := by
-      dsimp only [hop2InitPrfTier2TrackC]
-      simp only [cost_compCoinToPrf, Comp.cost, draw256Coin_cost, wk1Comp_cost,
-        Expr.cost, Expr.v0, Expr.v1, Expr.v2]
-      generalize (hop2InitBodyTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost =
-        ci0 at hi0 ⊢
-      omega
-    have hs := cost_hop2StepTier2TrackC (ℓ := ℓ) C K Dh encPt encT decT lam h.1 h.2
-      (prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) qep
-    have hbm := bits_mono hle
-    have hfin : (Comp.ret (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-        (I := extractPtPrfIface ℓ Pt) (Γ := [hop2HaltedTier2StTy ℓ Pt, .bool])
-        (auxBadTier2 (stAuxTier2 C K Dh encPt encT decT lam
-          (hst2Base C K Dh encPt encT decT lam .v0)))).cost = 10 := rfl
-    have hbud := spk_totalCost_le_spkTier2Budget q qep' ℓ 75100 10
-      (5165000 + 61 * ℓ + 2 * bits qep')
-      (by unfold maxForwardJumps; omega) (by unfold maxForwardJumps; omega)
-    dsimp only [spkHop2PrfProgHaltedTier2Real, CostedReduction.totalCost]
-    rw [hfin]
-    generalize (hop2InitPrfTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost =
-      ci at hi ⊢
-    generalize (hop2StepTier2TrackC (ℓ := ℓ) C K Dh encPt encT decT lam
-      (prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) qep k).cost = ch at hs ⊢
-    have hmul : q * max 1 (ch + 16) ≤ q * (16 + (5165000 + 61 * ℓ + 2 * bits qep')) :=
-      Nat.mul_le_mul_left q (by omega)
-    omega
-  · have hbud := spk_totalCost_le_spkTier2Budget q qep' ℓ 3 3 8
-      (by unfold maxForwardJumps; omega) (by unfold maxForwardJumps; omega)
-    dsimp only [dummyBoolSessionRed, CostedReduction.totalCost, Comp.cost, Expr.cost]
-    have hmax : max 1 (1 + (1 + 1 + 1) + 1 + 1 + 1 + 1 + 16) = 24 := by decide
-    rw [hmax]; omega
+  · have hi : (hop2InitPrfTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost ≤
+        75100 := by
+      rdsl_ub [hop2InitPrfTier2TrackC]
+        using [cost_compCoinToPrf, cost_hop2InitBodyTier2TrackC, draw256Coin_cost, wk1Comp_cost]
+    exact tier2_totalCost_combine ℓ q qep qep' _ _ hle hi
+      (cost_hop2StepTier2TrackC C K Dh encPt encT decT lam h.1 h.2 (prfOracleMode (ℓ := ℓ) (Pt := Pt)) qep)
+  · exact dummyBoolSessionRed_totalCost_le_tier2 C K Dh encPt encT decT lam _ rfl _ ℓ q qep'
 
 theorem spkHop2PrfProgHaltedTier2_size_raw_le (ℓ q qep k : ℕ) :
     (spkHop2PrfProgHaltedTier2 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
       7860000 + 9 * bits qep := by
   unfold spkHop2PrfProgHaltedTier2
   split_ifs with h
-  · have hi0 := size_hop2InitBodyTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
-    have hi :
-        (hop2InitPrfTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).size ≤
-          6320 := by
-      dsimp only [hop2InitPrfTier2TrackC]
-      simp only [size_compCoinToPrf, Comp.size, draw256Coin_size, wk1Comp_size,
-        Expr.size, Expr.v0, Expr.v1, Expr.v2]
-      generalize (hop2InitBodyTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).size =
-        si0 at hi0 ⊢
-      omega
+  · have hi : (hop2InitPrfTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).size ≤
+        6320 := by
+      rdsl_ub [hop2InitPrfTier2TrackC]
+        using [size_compCoinToPrf, size_hop2InitBodyTier2TrackC, draw256Coin_size, wk1Comp_size]
     have hs := size_hop2StepTier2TrackC (ℓ := ℓ) C K Dh encPt encT decT lam h.1 h.2
-      (prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) qep
-    have hfin : (Comp.ret (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-        (I := extractPtPrfIface ℓ Pt) (Γ := [hop2HaltedTier2StTy ℓ Pt, .bool])
-        (auxBadTier2 (stAuxTier2 C K Dh encPt encT decT lam
-          (hst2Base C K Dh encPt encT decT lam .v0)))).size = 10 := rfl
-    dsimp only [spkHop2PrfProgHaltedTier2Real, CostedReduction.size]
-    rw [hfin]
-    generalize (hop2InitPrfTier2TrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).size =
-      si at hi ⊢
-    generalize (hop2StepTier2TrackC (ℓ := ℓ) C K Dh encPt encT decT lam
-      (prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) qep k).size = sh at hs ⊢
+      (prfOracleMode (ℓ := ℓ) (Pt := Pt)) qep
+    dsimp only [spkHop2PrfProgHaltedTier2Real, hop2GameTier2TrackRed, CostedReduction.size,
+      auxBadTier2, stAuxTier2, hst2Base, Comp.size, Expr.size, Expr.v0]
     omega
-  · dsimp only [dummyBoolSessionRed, CostedReduction.size, Comp.size, Expr.size]
-    omega
+  · dsimp only [dummyBoolSessionRed, CostedReduction.size, Comp.size, Expr.size]; omega
 
 theorem spkHop2PrfProgHaltedTier2_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
     (hqep : qep ≤ q + 10) (hle : qep ≤ qep') :
     GRedBounded
       (spkHop2PrfProgHaltedTier2 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
       (fun _ => 1) (fun _ => 0) q q (spkTier2Budget q qep' ℓ) := by
-  refine gRedBounded_of_bounds
-    (spkHop2PrfProgHaltedTier2 (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
-    (fun _ => 1) (fun _ => 0) q q (spkTier2Budget q qep' ℓ)
-    (spkHop2PrfProgHaltedTier2_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep k hle)
-    ?_
+  refine gRedBounded_of_bounds _ _ _ _ _ _
+    (spkHop2PrfProgHaltedTier2_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep k hle) ?_
     (spkHop2PrfProgHaltedTier2_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
-    (show _root_.ReductionDsl.SampSizeHonest (extractPtPrfIface ℓ Pt).smp from
-      atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (atomicSamplers_sizeHonest ℓ Pt) (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
     (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
     (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
   have hraw := spkHop2PrfProgHaltedTier2_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k

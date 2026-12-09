@@ -39,6 +39,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.CliPure.RecvPrekeyProm
 
+open DY.Libsignal.Composed.Refinement (availableStates)
+
 cref_open
 cref_open_tr
 
@@ -85,8 +87,7 @@ theorem prom_block_vis {interpretation : ExternInterpretation} {r : ProtocolSetu
   rwa [TR.runTrace_append]
 
 private theorem prom_not_lt_of_current {tr : ExecTrace} {p : Participant} {a b : Nat}
-    {sa sb : TRState}
-    (ha : (tr.at? a : Option PromHStE) = some ⟨⟨p, sa⟩⟩)
+    {sa sb : TRState} (ha : (tr.at? a : Option PromHStE) = some ⟨⟨p, sa⟩⟩)
     (hb : (tr.at? b : Option PromHStE) = some ⟨⟨p, sb⟩⟩)
     (hca : isCurrentSnapshot tr a = true) (hinit : sa.initiator = sb.initiator) : ¬ a < b := by
   intro hlt
@@ -105,8 +106,7 @@ private theorem prom_not_lt_of_current {tr : ExecTrace} {p : Participant} {a b :
 
 /-- Two current snapshots of `p` with the same role have the same trace index. -/
 theorem prom_currentSnapshot_unique {tr : ExecTrace} {p : Participant} {i j : Nat}
-    {st₁ st₂ : TRState}
-    (h₁ : ((PersistentLocalState.getLocalState p i : Traceful TRState).run tr).1 = some st₁)
+    {st₁ st₂ : TRState} (h₁ : ((PersistentLocalState.getLocalState p i : Traceful TRState).run tr).1 = some st₁)
     (h₂ : ((PersistentLocalState.getLocalState p j : Traceful TRState).run tr).1 = some st₂)
     (hc₁ : isCurrentSnapshot tr i = true) (hc₂ : isCurrentSnapshot tr j = true)
     (hinit : st₁.initiator = st₂.initiator) : i = j := by
@@ -122,22 +122,18 @@ theorem prom_currentSnapshot_unique_of_role {r : ProtocolSetup} {tr : ExecTrace}
     (h₁ : ((PersistentLocalState.getLocalState p i : Traceful TRState).run tr).1 = some st₁)
     (h₂ : ((PersistentLocalState.getLocalState p j : Traceful TRState).run tr).1 = some st₂)
     (hc₁ : isCurrentSnapshot tr i = true) (hc₂ : isCurrentSnapshot tr j = true) : i = j :=
-  prom_currentSnapshot_unique h₁ h₂ hc₁ hc₂
-    ((hrole p st₁ i (FreshSigma.at?_eq_some_of_getLocalState_some h₁)).trans
+  prom_currentSnapshot_unique h₁ h₂ hc₁ hc₂ ((hrole p st₁ i (FreshSigma.at?_eq_some_of_getLocalState_some h₁)).trans
       (hrole p st₂ j (FreshSigma.at?_eq_some_of_getLocalState_some h₂)).symm)
 
-theorem prom_hist_avail_cases {r : ProtocolSetup} {ms : List Move} {p : Participant} {m : Move}
-    (hm : DecryptBy p m) :
-    ∀ st ∈ DY.Libsignal.Composed.Refinement.availableStates r (runTraceMoves r (ms ++ [m])),
-      st ∈ DY.Libsignal.Composed.Refinement.availableStates r (runTraceMoves r ms) ∨
+theorem prom_hist_avail_cases {r : ProtocolSetup} {ms : List Move} {p : Participant} {m : Move} (hm : DecryptBy p m) :
+    ∀ st ∈ availableStates r (runTraceMoves r (ms ++ [m])), st ∈ availableStates r (runTraceMoves r ms) ∨
         ((runTraceMoves r (ms ++ [m])).at? ((runTraceMoves r (ms ++ [m])).length - 1) : Option PromHStE) =
           some ⟨⟨p, st⟩⟩ := by
   match m, hm with
   | .decrypt _ stateIdx msgIdx pqIdx spqrMsgIdx wrapped, rfl =>
     exact TR.availableStates_move_decrypt_cases r ms p stateIdx msgIdx pqIdx spqrMsgIdx wrapped
   | .decryptSkipped _ stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped, rfl =>
-    exact TR.availableStates_move_decryptSkipped_cases r ms p stateIdx msgIdx skIdx pqIdx
-      spqrMsgIdx wrapped
+    exact TR.availableStates_move_decryptSkipped_cases r ms p stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped
 
 /-- Steps `CHist` across `DecryptBy p m` from byte-freshness and a stored-state witness. -/
 theorem prom_hist_snoc_of_parts {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
@@ -167,8 +163,7 @@ theorem prom_hist_snoc_of_parts {interpretation : ExternInterpretation} {r : Pro
     · exact absurd ⟨st, h⟩ hs
 
 private theorem prom_hist_idx_of_current {tr : ExecTrace} {p : Participant} {i : Nat}
-    {st newSt : TRState}
-    (hat : (tr.at? i : Option PromHStE) = some ⟨⟨p, st⟩⟩)
+    {st newSt : TRState} (hat : (tr.at? i : Option PromHStE) = some ⟨⟨p, st⟩⟩)
     (hlast : (tr.at? (tr.length - 1) : Option PromHStE) = some ⟨⟨p, newSt⟩⟩)
     (hcur : isCurrentSnapshot tr i = true) (hinit : newSt.initiator = st.initiator) :
     i = tr.length - 1 := by
@@ -184,13 +179,10 @@ private theorem prom_hist_idx_of_current {tr : ExecTrace} {p : Participant} {i :
   simp [hinit] at hj
 
 theorem prom_hist_storeRel_of_inv {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move} {p : Participant} {b : HwBytes}
-    {newSt : TRState}
-    (hinv : TR.PureTRRecordStateInv interpretation r S (pureTrSlots r) g ms
+    {newSt : TRState} (hinv : TR.PureTRRecordStateInv interpretation r S (pureTrSlots r) g ms
       (fun q => if q = p then some b else none))
-    (hlast : ((runTraceMoves r ms).at? ((runTraceMoves r ms).length - 1) : Option PromHStE) =
-      some ⟨⟨p, newSt⟩⟩)
-    (hrole : ∀ (st₁ st₂ : TRState) (i j : Nat),
-      ((runTraceMoves r ms).at? i : Option PromHStE) = some ⟨⟨p, st₁⟩⟩ →
+    (hlast : ((runTraceMoves r ms).at? ((runTraceMoves r ms).length - 1) : Option PromHStE) = some ⟨⟨p, newSt⟩⟩)
+    (hrole : ∀ (st₁ st₂ : TRState) (i j : Nat), ((runTraceMoves r ms).at? i : Option PromHStE) = some ⟨⟨p, st₁⟩⟩ →
       ((runTraceMoves r ms).at? j : Option PromHStE) = some ⟨⟨p, st₂⟩⟩ →
       st₁.initiator = st₂.initiator) :
     ∃ rec' : RecordRec, b = recordBytes rec' ∧ StateRel interpretation S g newSt rec' ∧
@@ -204,15 +196,12 @@ theorem prom_hist_storeRel_of_inv {interpretation : ExternInterpretation} {r : P
   exact ⟨rec, hb, hrel, hnd.1⟩
 
 theorem prom_hist_store_of_inv {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move} {p : Participant} {b : HwBytes}
-    (hinv : TR.PureTRRecordStateInv interpretation r S (pureTrSlots r) g ms
-      (fun q => if q = p then some b else none))
-    (hrole : ∀ (st₁ st₂ : TRState) (i j : Nat),
-      ((runTraceMoves r ms).at? i : Option PromHStE) = some ⟨⟨p, st₁⟩⟩ →
+    (hinv : TR.PureTRRecordStateInv interpretation r S (pureTrSlots r) g ms (fun q => if q = p then some b else none))
+    (hrole : ∀ (st₁ st₂ : TRState) (i j : Nat), ((runTraceMoves r ms).at? i : Option PromHStE) = some ⟨⟨p, st₁⟩⟩ →
       ((runTraceMoves r ms).at? j : Option PromHStE) = some ⟨⟨p, st₂⟩⟩ →
       st₁.initiator = st₂.initiator)
     (hok : ∀ rec' : RecordRec, b = recordBytes rec' → TR.CHistStep.RecRecvRkOk rec') :
-    ∀ newSt : TRState,
-      ((runTraceMoves r ms).at? ((runTraceMoves r ms).length - 1) : Option PromHStE) =
+    ∀ newSt : TRState, ((runTraceMoves r ms).at? ((runTraceMoves r ms).length - 1) : Option PromHStE) =
         some ⟨⟨p, newSt⟩⟩ →
       ∃ rec' : RecordRec, StateRel interpretation S g newSt rec' ∧
         (rec'.current.receiverChains.map ChainRec.senderRatchetKey).Nodup ∧
@@ -224,23 +213,20 @@ theorem prom_hist_store_of_inv {interpretation : ExternInterpretation} {r : Prot
 /-- On either branch of `PureCRecRel`, `CHist` yields a `RecordRec` decoding `rec` with `RecRecvRkOk`. -/
 theorem prom_recRecvRkOk_entry_of_cRecRel
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ms : List Move} {p : Participant} {rec : HwBytes}
-    (hch : CHist interpretation r S g ms)
+    {g : Ghost} {ms : List Move} {p : Participant} {rec : HwBytes} (hch : CHist interpretation r S g ms)
     (hcr : PureCRecRel interpretation r S g ms p rec) :
     ∃ rr : RecordRec, rec = recordBytes rr ∧ rr.current.sessionVersion = 4#32 ∧ RecRecvRkOk rr := by
   rcases hcr with htr | ⟨rfl, hp⟩
   · obtain ⟨_, rr, st, _stateIdx, hb, hget, _, hst_rel, _, _, _, _⟩ := htr p rec (by simp)
-    have hst : st ∈ DY.Libsignal.Composed.Refinement.availableStates r (runTraceMoves r ms) :=
-      TR.mem_availableStates_of_trStateStoredAt r ms
-        (TR.FreshSigma.at?_eq_some_of_getLocalState_some hget)
+    have hst : st ∈ availableStates r (runTraceMoves r ms) :=
+      TR.mem_availableStates_of_trStateStoredAt r ms (TR.FreshSigma.at?_eq_some_of_getLocalState_some hget)
     exact ⟨rr, hb, congrArg SessionRec.sessionVersion hst_rel.2,
       TR.CHistStep.recRecvRkOk_of_cHist_frame hch hst hst_rel (fun _ hk => hk)⟩
   · obtain ⟨_sess, _sc, _remote, _items, _kpk, st, _stateIdx, _ekIdx, _ctIdx, _ek, _ct,
       _hcanon, _hscope, _hscopeP, hget, _h5, _h6, _h7, _h8, _h9, _h10, _h11, _h12, _h13, _hrem,
       _h15, _h16, _h17, _h18, _h19, _h20, _h21, _h22, _h23, _h24, _h25, rr, hb, hst_rel, _⟩ := hp
-    have hst : st ∈ DY.Libsignal.Composed.Refinement.availableStates r (runTraceMoves r ms) :=
-      TR.mem_availableStates_of_trStateStoredAt r ms
-        (TR.FreshSigma.at?_eq_some_of_getLocalState_some hget)
+    have hst : st ∈ availableStates r (runTraceMoves r ms) :=
+      TR.mem_availableStates_of_trStateStoredAt r ms (TR.FreshSigma.at?_eq_some_of_getLocalState_some hget)
     exact ⟨rr, hb, congrArg SessionRec.sessionVersion hst_rel.2,
       TR.CHistStep.recRecvRkOk_of_cHist_frame hch hst hst_rel (fun _ hk => hk)⟩
 
@@ -248,16 +234,14 @@ theorem prom_recRecvRkOk_entry_of_cRecRel
 
 private theorem prom_attackerKnows_of_getMessageSentAt {tr : ExecTrace} {idx : Nat} {t : DY.Bytes}
     (hget : tr.getMessageSentAt idx = some t) : t.AttackerKnows tr :=
-  Trace.MessageSentAt_implies_AttackerKnows tr t idx
-    ((Trace.MessageSentAt_eq_getMessageSentAt t idx tr).mpr hget)
+  Trace.MessageSentAt_implies_AttackerKnows tr t idx ((Trace.MessageSentAt_eq_getMessageSentAt t idx tr).mpr hget)
 
 /-- On a `Clean` explanation `ms₀ ++ (pre ++ m :: post)` of `acc ++ promAccBlk b mid pt`, the
 active decrypt move's read term `t` belongs to `recvRepresentations` of `pf.message`. -/
 theorem prom_rep_of_clean {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {g : Ghost}
     {ms₀ pre post : List Move} {m : Move} {acc mid : List MachineEvent}
-    {b pt : HwBytes} {pf : PreKeyFields} {t : DY.Bytes}
-    (hpf : parsePreKeyWire b = some pf)
+    {b pt : HwBytes} {pf : PreKeyFields} {t : DY.Bytes} (hpf : parsePreKeyWire b = some pf)
     (hc : Clean interpretation r S who ok g (ms₀ ++ (pre ++ m :: post)) (acc ++ promAccBlk b mid pt))
     (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc (promAccBlk b mid pt))
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
@@ -267,14 +251,12 @@ theorem prom_rep_of_clean {interpretation : ExternInterpretation} {r : ProtocolS
   have hpre_vis : (runMoves pre (runTraceMoves r ms₀)).2 = [] := prom_invisible_vis_nil pre _ hpre
   have hpost_vis : (runMoves post (m.next (runMoves pre (runTraceMoves r ms₀)).1)).2 = [] :=
     prom_invisible_vis_nil post _ hpost
-  have hvis_all : runVis r (ms₀ ++ (pre ++ m :: post)) =
-      runVis r ms₀ ++ m.vis (runTraceMoves r (ms₀ ++ pre)) := by
+  have hvis_all : runVis r (ms₀ ++ (pre ++ m :: post)) = runVis r ms₀ ++ m.vis (runTraceMoves r (ms₀ ++ pre)) := by
     rw [runVis_append, b5_runMoves_append_snd, hpre_vis, List.nil_append,
       runMoves_cons_snd, hpost_vis, List.append_nil, TR.runTrace_append]
   have hlen_acc : acc.length = (runVis r ms₀).length := hB.pre.2.2.2.2.2.length_eq
   have hbv := prom_block_vis hB hpre hpost
-  have hwrap_vis : ∀ stateIdx msgIdx wrapped,
-      (runTraceMoves r (ms₀ ++ pre)).getMessageSentAt msgIdx = some t →
+  have hwrap_vis : ∀ stateIdx msgIdx wrapped, (runTraceMoves r (ms₀ ++ pre)).getMessageSentAt msgIdx = some t →
       m.vis (runTraceMoves r (ms₀ ++ pre)) =
         decVis (runTraceMoves r (ms₀ ++ pre)) (m.next (runTraceMoves r (ms₀ ++ pre))) stateIdx msgIdx wrapped ++
           exposures (runTraceMoves r (ms₀ ++ pre)) (m.next (runTraceMoves r (ms₀ ++ pre))) →
@@ -282,8 +264,7 @@ theorem prom_rep_of_clean {interpretation : ExternInterpretation} {r : ProtocolS
     intro stateIdx msgIdx wrapped hget hmvis
     cases wrapped with
     | false =>
-      have hmvis' : ∃ vs, m.vis (runTraceMoves r (ms₀ ++ pre)) =
-          ⟨.recv, [t], .whisper, none⟩ :: vs := by
+      have hmvis' : ∃ vs, m.vis (runTraceMoves r (ms₀ ++ pre)) = ⟨.recv, [t], .whisper, none⟩ :: vs := by
         rw [hmvis]; unfold decVis; rw [hget]; exact ⟨_, rfl⟩
       obtain ⟨vs, hmvis_cons⟩ := hmvis'
       rw [hmvis_cons] at hbv
@@ -294,8 +275,7 @@ theorem prom_rep_of_clean {interpretation : ExternInterpretation} {r : ProtocolS
         subst hb_eq
         exact False.elim (promXpl_tag_ne_wireWhisperTag_of_parsePreKeyWire hpf rfl)
     | true =>
-      let v₀ : VisEntry :=
-        ⟨.recv, [t], .preKeyInner (sessionBaseKeys (runTraceMoves r (ms₀ ++ pre)) stateIdx), none⟩
+      let v₀ : VisEntry := ⟨.recv, [t], .preKeyInner (sessionBaseKeys (runTraceMoves r (ms₀ ++ pre)) stateIdx), none⟩
       have hmvis' : ∃ vs, m.vis (runTraceMoves r (ms₀ ++ pre)) = v₀ :: vs := by
         rw [hmvis]; unfold decVis; rw [hget]; exact ⟨_, rfl⟩
       obtain ⟨vs, hmvis_cons⟩ := hmvis'
@@ -317,16 +297,14 @@ theorem prom_rep_of_clean {interpretation : ExternInterpretation} {r : ProtocolS
 theorem prom_not_recvCollision_of_clean {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost}
     {ms₀ pre post : List Move} {m : Move} {acc mid : List MachineEvent}
-    {b pt : HwBytes} {pf : PreKeyFields} {t : DY.Bytes}
-    (hpf : parsePreKeyWire b = some pf)
+    {b pt : HwBytes} {pf : PreKeyFields} {t : DY.Bytes} (hpf : parsePreKeyWire b = some pf)
     (hc : Clean interpretation r S who ok g (ms₀ ++ (pre ++ m :: post)) (acc ++ promAccBlk b mid pt))
     (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc (promAccBlk b mid pt))
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
     (hmid : mid = [] ∨ ∃ rb : HwBytes, mid = [.rng rb] ∧ rb.length = 32)
     (ht : rcvMoveTerm (runTraceMoves r (ms₀ ++ pre)) m = some t) :
     ¬ RecvCollision interpretation r S g (ms₀ ++ pre) t :=
-  not_recvCollision_of_not_readCollision hc.not_readCollision
-    hB.pre.2.2.2.2.2 (prom_invisible_vis_nil pre _ hpre)
+  not_recvCollision_of_not_readCollision hc.not_readCollision hB.pre.2.2.2.2.2 (prom_invisible_vis_nil pre _ hpre)
     (prom_hmid_filter_head hmid) (prom_recvBody_of_parsePreKeyWire hpf) ht
 
 /-- Current-snapshot and `recvRepresentations` premise for a decrypt move `m` at `ms`. -/
@@ -334,20 +312,17 @@ theorem prom_not_recvCollision_of_clean {interpretation : ExternInterpretation}
     (g : Ghost) (ms : List Move) (msgBytes : HwBytes) (m : Move) : Prop :=
   match m with
   | .decrypt _ stateIdx .. =>
-    isCurrentSnapshot (runTraceMoves r ms) stateIdx = true ∧
-      ∀ t, rcvMoveTerm (runTraceMoves r ms) m = some t →
+    isCurrentSnapshot (runTraceMoves r ms) stateIdx = true ∧ ∀ t, rcvMoveTerm (runTraceMoves r ms) m = some t →
         t ∈ recvRepresentations interpretation r S g ms msgBytes
   | .decryptSkipped _ stateIdx .. =>
-    isCurrentSnapshot (runTraceMoves r ms) stateIdx = true ∧
-      ∀ t, rcvMoveTerm (runTraceMoves r ms) m = some t →
+    isCurrentSnapshot (runTraceMoves r ms) stateIdx = true ∧ ∀ t, rcvMoveTerm (runTraceMoves r ms) m = some t →
         t ∈ recvRepresentations interpretation r S g ms msgBytes
   | _ => True
 
 theorem prom_currentRead_of_clean {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {g : Ghost}
     {ms₀ pre post : List Move} {m : Move} {acc mid : List MachineEvent}
-    {b pt : HwBytes} {pf : PreKeyFields}
-    (hpf : parsePreKeyWire b = some pf)
+    {b pt : HwBytes} {pf : PreKeyFields} (hpf : parsePreKeyWire b = some pf)
     (hc : Clean interpretation r S who ok g (ms₀ ++ (pre ++ m :: post)) (acc ++ promAccBlk b mid pt))
     (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc (promAccBlk b mid pt))
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)

@@ -41,11 +41,9 @@ private theorem toNat_and7F_8 (x : BitVec 8) : (x &&& 0x7F).toNat = x.toNat % 12
   rw [BitVec.toNat_and, show (0x7F : BitVec 8).toNat = 127 from rfl]
   exact Nat.and_two_pow_sub_one_eq_mod x.toNat 7
 
-private theorem low_or_high (w : BitVec 64) :
-    (w &&& (0x7F : BitVec 64)) ||| (w >>> 7) <<< 7 = w := by
+private theorem low_or_high (w : BitVec 64) : (w &&& (0x7F : BitVec 64)) ||| (w >>> 7) <<< 7 = w := by
   apply BitVec.eq_of_toNat_eq
-  have hor := Nat.two_pow_add_eq_or_of_lt (i := 7) (b := w.toNat % 128) (by omega)
-    (w.toNat / 128)
+  have hor := Nat.two_pow_add_eq_or_of_lt (i := 7) (b := w.toNat % 128) (by omega) (w.toNat / 128)
   have hlt := w.isLt
   simp only [Nat.reducePow] at hor hlt
   rw [BitVec.toNat_or, toNat_and7F, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
@@ -74,10 +72,8 @@ theorem paddedVarint_ne_nil (n pad : ℕ) : paddedVarint n pad ≠ [] := by
   rw [paddedVarint]; split <;> simp
 
 theorem decodeVarintAux_paddedVarint : ∀ (s n pad : ℕ), n + pad < s →
-    ∀ (i : ℕ) (acc : BitVec 64) (rest : HwBytes), i + (paddedVarint n pad).length ≤ 10 →
-      n < 2 ^ (64 - 7 * i) →
-      decodeVarintAux i acc (paddedVarint n pad ++ rest) =
-        some (acc ||| BitVec.ofNat 64 n <<< (7 * i), rest)
+    ∀ (i : ℕ) (acc : BitVec 64) (rest : HwBytes), i + (paddedVarint n pad).length ≤ 10 → n < 2 ^ (64 - 7 * i) →
+      decodeVarintAux i acc (paddedVarint n pad ++ rest) = some (acc ||| BitVec.ofNat 64 n <<< (7 * i), rest)
   | 0, _, _, h => absurd h (Nat.not_lt_zero _)
   | s + 1, n, pad, hs => by
     intro i acc rest hlen hn
@@ -107,8 +103,7 @@ theorem decodeVarintAux_paddedVarint : ∀ (s n pad : ℕ), n + pad < s →
         omega
       have h8 : (BitVec.ofNat 8 (n % 128 + 128)).toNat = n % 128 + 128 := by
         rw [BitVec.toNat_ofNat]; omega
-      have hbyte : (BitVec.ofNat 8 (n % 128 + 128) &&& 0x7F).setWidth 64 =
-          BitVec.ofNat 64 (n % 128) := by
+      have hbyte : (BitVec.ofNat 8 (n % 128 + 128) &&& 0x7F).setWidth 64 = BitVec.ofNat 64 (n % 128) := by
         apply BitVec.eq_of_toNat_eq
         rw [BitVec.toNat_setWidth, toNat_and7F_8, h8, BitVec.toNat_ofNat]
         omega
@@ -178,8 +173,7 @@ and a valid wire type with a skipped payload on tags above `6`. -/
   | .unknown wt p => 6 < tag ∧ ∃ w, WireType.ofNat? wt = some w ∧
       skipField (2 * p.length + 2) recursionLimit tag w p = some []
 
-theorem WireType.toNat_of_ofNat? {n : ℕ} {w : WireType} (h : WireType.ofNat? n = some w) :
-    w.toNat = n := by
+theorem WireType.toNat_of_ofNat? {n : ℕ} {w : WireType} (h : WireType.ofNat? n = some w) : w.toNat = n := by
   unfold WireType.ofNat? at h; split at h <;> cases h <;> rfl
 
 theorem _root_.DY.TrWire.PbValue.wireType_toNat {tag : ℕ} {x : PbValue} (h : WireTypeOk tag x) :
@@ -220,10 +214,8 @@ theorem mergeBytes_body (b rest : HwBytes) (vp : ℕ) (hb : b.length < 2 ^ 64)
   have hv : (BitVec.ofNat 64 b.length).toNat = b.length := by rw [BitVec.toNat_ofNat]; omega
   simp [PbValue.body, mergeBytes, List.append_assoc, decodeVarint_paddedVarint _ _ _ hb hl, hv]
 
-theorem mergeUint32_body (n vp : ℕ) (rest : HwBytes) (hn : n < 2 ^ 64)
-    (hl : (paddedVarint n vp).length ≤ 10) :
-    mergeUint32 .varint ((PbValue.varint n).body vp ++ rest) =
-      some (BitVec.ofNat 32 n, rest) := by
+theorem mergeUint32_body (n vp : ℕ) (rest : HwBytes) (hn : n < 2 ^ 64) (hl : (paddedVarint n vp).length ≤ 10) :
+    mergeUint32 .varint ((PbValue.varint n).body vp ++ rest) = some (BitVec.ofNat 32 n, rest) := by
   have hx : (BitVec.ofNat 64 n).setWidth 32 = BitVec.ofNat 32 n := by
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
@@ -235,8 +227,7 @@ theorem mergeUint32_body (n vp : ℕ) (rest : HwBytes) (hn : n < 2 ^ 64)
 
 theorem decodeVarintAux_inv : ∀ (bs : HwBytes) (i : ℕ) (acc r : BitVec 64) (rest : HwBytes), i ≤ 9 →
     decodeVarintAux i acc bs = some (r, rest) →
-      ∃ n pad, bs = paddedVarint n pad ++ rest ∧ i + (paddedVarint n pad).length ≤ 10 ∧
-        n < 2 ^ (64 - 7 * i)
+      ∃ n pad, bs = paddedVarint n pad ++ rest ∧ i + (paddedVarint n pad).length ≤ 10 ∧ n < 2 ^ (64 - 7 * i)
   | [], _, _, _, _, _, h => by simp [decodeVarintAux] at h
   | b :: bs, i, acc, r, rest, hi, h => by
     have hb : b.toNat < 256 := b.isLt
@@ -301,8 +292,7 @@ theorem decodeVarint_prefix {bs rest : HwBytes} {r : BitVec 64} (h : decodeVarin
   refine ⟨_, hbs, paddedVarint_ne_nil _ _, fun r' => ?_⟩
   rw [decodeVarint_paddedVarint _ _ _ r.isLt hlen, BitVec.ofNat_toNat, BitVec.setWidth_eq]
 
-theorem decodeKey_inv {bs rest : HwBytes} {t : ℕ} {wt : WireType}
-    (h : decodeKey bs = some ((t, wt), rest)) :
+theorem decodeKey_inv {bs rest : HwBytes} {t : ℕ} {wt : WireType} (h : decodeKey bs = some ((t, wt), rest)) :
     ∃ kp, bs = paddedVarint (t * 8 + wt.toNat) kp ++ rest ∧
       (paddedVarint (t * 8 + wt.toNat) kp).length ≤ 10 ∧ 1 ≤ t ∧ t < 2 ^ 29 := by
   unfold decodeKey at h
@@ -326,8 +316,7 @@ theorem decodeKey_inv {bs rest : HwBytes} {t : ℕ} {wt : WireType}
           have hkey : key.toNat / 8 * 8 + w.toNat = key.toNat := by omega
           exact ⟨pad, by rw [hkey]; exact hbs, by rw [hkey]; exact hlen, by omega, by omega⟩
 
-theorem decodeKey_prefix {bs rest : HwBytes} {t : ℕ} {wt : WireType}
-    (h : decodeKey bs = some ((t, wt), rest)) :
+theorem decodeKey_prefix {bs rest : HwBytes} {t : ℕ} {wt : WireType} (h : decodeKey bs = some ((t, wt), rest)) :
     ∃ c, bs = c ++ rest ∧ c ≠ [] ∧ ∀ r', decodeKey (c ++ r') = some ((t, wt), r') := by
   obtain ⟨kp, hbs, hlen, h1, h2⟩ := decodeKey_inv h
   exact ⟨_, hbs, paddedVarint_ne_nil _ _, fun r' => decodeKey_paddedVarint t wt kp r' h1 h2 hlen⟩
@@ -370,8 +359,7 @@ theorem skipScalar_prefix {wt : WireType} {bs r : HwBytes} (h : skipScalar wt bs
   | startGroup => simp [skipScalar] at h
   | endGroup => simp [skipScalar] at h
 
-theorem skip_prefix : ∀ fuel : ℕ,
-    (∀ d t wt bs r, skipField fuel d t wt bs = some r →
+theorem skip_prefix : ∀ fuel : ℕ, (∀ d t wt bs r, skipField fuel d t wt bs = some r →
       ∃ c, bs = c ++ r ∧ ∀ f', c.length + 1 ≤ f' → ∀ r', skipField f' d t wt (c ++ r') = some r') ∧
     (∀ d t bs r, skipGroup fuel d t bs = some r →
       ∃ c, bs = c ++ r ∧ c ≠ [] ∧ ∀ f', c.length ≤ f' → ∀ r', skipGroup f' d t (c ++ r') = some r')
@@ -441,8 +429,7 @@ theorem skipField_exact {t : ℕ} {w : WireType} {p : HwBytes} (rest : HwBytes) 
   exact hc f hf rest
 
 theorem skipField_body (t vp : ℕ) (x : PbValue) (rest : HwBytes) (fuel : ℕ)
-    (hx : x.head < 2 ^ 64) (hl : (paddedVarint x.head vp).length ≤ 10)
-    (hwt : ∀ wt p, x ≠ .unknown wt p) :
+    (hx : x.head < 2 ^ 64) (hl : (paddedVarint x.head vp).length ≤ 10) (hwt : ∀ wt p, x ≠ .unknown wt p) :
     skipField (fuel + 1) recursionLimit t x.wireType (x.body vp ++ rest) = some rest := by
   cases x with
   | varint n =>
@@ -457,8 +444,7 @@ theorem skipField_body (t vp : ℕ) (x : PbValue) (rest : HwBytes) (fuel : ℕ)
   | unknown wt p => exact absurd rfl (hwt wt p)
 
 theorem mergeField_body (m : ProtoSignalMessage) (tag vp : ℕ) (x : PbValue) (rest : HwBytes)
-    (hpos : 1 ≤ tag) (hx : x.head < 2 ^ 64) (hl : (paddedVarint x.head vp).length ≤ 10)
-    (hwt : WireTypeOk tag x) :
+    (hpos : 1 ≤ tag) (hx : x.head < 2 ^ 64) (hl : (paddedVarint x.head vp).length ≤ 10) (hwt : WireTypeOk tag x) :
     mergeField m tag x.wireType (x.body vp ++ rest) = some (setField m tag x, rest) := by
   rcases tag with _ | _ | _ | _ | _ | _ | _ | t
   · omega
@@ -484,8 +470,7 @@ theorem loopsTo_encodeField (m r : ProtoSignalMessage) (tag kp vp : ℕ) (x : Pb
     LoopsTo m (encodeField tag kp vp x ++ rest) r := by
   intro n hn
   rw [encodeField_eq, ← PbValue.wireType_toNat hwf.wireType, List.append_assoc] at hn ⊢
-  have hkey := decodeKey_paddedVarint tag x.wireType kp (x.body vp ++ rest) hwf.tag_pos hwf.tag_lt
-    hwf.key_len
+  have hkey := decodeKey_paddedVarint tag x.wireType kp (x.body vp ++ rest) hwf.tag_pos hwf.tag_lt hwf.key_len
   have hmerge := mergeField_body m tag vp x rest hwf.tag_pos hwf.head_lt hwf.head_len hwf.wireType
   have hpos : 0 < (paddedVarint (tag * 8 + x.wireType.toNat) kp).length :=
     List.length_pos_iff.mpr (paddedVarint_ne_nil _ _)
@@ -537,20 +522,17 @@ theorem loopsTo_items (v : EncodingVariation) (f : WireFields) :
 /-! ## Last occurrence of a tag -/
 
 /-- Last item in `items` with tag `t`. -/
-@[expose] def lastWithTag (t : ℕ) (items : List FieldItem) : Option FieldItem :=
-  (items.filter (·.tag == t)).getLast?
+@[expose] def lastWithTag (t : ℕ) (items : List FieldItem) : Option FieldItem := (items.filter (·.tag == t)).getLast?
 
 theorem proj_foldl_stepItem {β : Type} (v : EncodingVariation) (f : WireFields)
-    (proj : ProtoSignalMessage → β) (t : ℕ)
-    (hkeep : ∀ m it, it.tag ≠ t → proj (stepItem v f m it) = proj m) :
+    (proj : ProtoSignalMessage → β) (t : ℕ) (hkeep : ∀ m it, it.tag ≠ t → proj (stepItem v f m it) = proj m) :
     ∀ (items : List FieldItem) (m : ProtoSignalMessage),
       (∀ it ∈ items, it.tag = t → ∀ m, proj (stepItem v f m it) = proj (stepItem v f emptyProtoSignalMessage it)) →
       proj (items.foldl (stepItem v f) m) =
         ((lastWithTag t items).map fun it => proj (stepItem v f emptyProtoSignalMessage it)).getD (proj m)
   | [], _, _ => rfl
   | it :: items, m, hset => by
-    have ih := proj_foldl_stepItem v f proj t hkeep items (stepItem v f m it)
-      fun it' h => hset it' (by simp [h])
+    have ih := proj_foldl_stepItem v f proj t hkeep items (stepItem v f m it) fun it' h => hset it' (by simp [h])
     simp only [List.foldl_cons, ih, lastWithTag, List.filter_cons]
     by_cases ht : it.tag = t
     · simp only [ht, beq_self_eq_true, ↓reduceIte, List.getLast?_cons]
@@ -559,8 +541,7 @@ theorem proj_foldl_stepItem {β : Type} (v : EncodingVariation) (f : WireFields)
     · simp only [show (it.tag == t) = false by simpa using ht]
       simp [hkeep m it ht]
 
-theorem stepItem_keep {β : Type} (v : EncodingVariation) (f : WireFields)
-    (proj : ProtoSignalMessage → β) (t : ℕ)
+theorem stepItem_keep {β : Type} (v : EncodingVariation) (f : WireFields) (proj : ProtoSignalMessage → β) (t : ℕ)
     (hs : ∀ m u x, u ≠ t → proj (setField m u x) = proj m) :
     ∀ m it, it.tag ≠ t → proj (stepItem v f m it) = proj m := by
   intro m it ht
@@ -570,8 +551,7 @@ theorem stepItem_keep {β : Type} (v : EncodingVariation) (f : WireFields)
     cases knownValue? v f u <;> simp [hs m u _ ht]
   | extra u x kp vp => exact hs m u x ht
 
-theorem stepItem_set {β : Type} (v : EncodingVariation) (f : WireFields)
-    (proj : ProtoSignalMessage → β) (t : ℕ)
+theorem stepItem_set {β : Type} (v : EncodingVariation) (f : WireFields) (proj : ProtoSignalMessage → β) (t : ℕ)
     (hs : ∀ m x, WireTypeOk t x → proj (setField m t x) = proj (setField emptyProtoSignalMessage t x))
     (it : FieldItem) (hwf : ItemWF v f it) (ht : it.tag = t) (m : ProtoSignalMessage) :
     proj (stepItem v f m it) = proj (stepItem v f emptyProtoSignalMessage it) := by
@@ -645,8 +625,7 @@ theorem tryFrom_encodeWith (v : EncodingVariation) (f : WireFields) (mac : HwByt
       (by intro m u x hu; rcases u with _|_|_|_|_|_|_|u <;> cases x <;> first | omega | rfl)
       (by intro m x hx; cases x <;> simp only [WireTypeOk] at hx <;> first | omega | rfl), hl]
     rfl
-  have hctr : (v.fields.foldl (stepItem v f) emptyProtoSignalMessage).counter =
-      some (BitVec.ofNat 32 f.counter) := by
+  have hctr : (v.fields.foldl (stepItem v f) emptyProtoSignalMessage).counter = some (BitVec.ofNat 32 f.counter) := by
     obtain ⟨kp, vp, hl⟩ := h.lastCounter
     rw [proj_decoded v f (·.counter) 2 h.items
       (by intro m u x hu; rcases u with _|_|_|_|_|_|_|u <;> cases x <;> first | omega | rfl)
@@ -660,8 +639,7 @@ theorem tryFrom_encodeWith (v : EncodingVariation) (f : WireFields) (mac : HwByt
       (by intro m x hx; cases x <;> simp only [WireTypeOk] at hx <;> first | omega | rfl)]
     rcases h.lastPreviousCounter with ⟨kp, vp, hl⟩ | ⟨hl, h0⟩
     · rw [hl]
-      show (BitVec.ofNat 32 (f.previousCounter + 2 ^ 32 * v.previousCounterHigh)).toNat =
-        f.previousCounter
+      show (BitVec.ofNat 32 (f.previousCounter + 2 ^ 32 * v.previousCounterHigh)).toNat = f.previousCounter
       rw [ofNat32_add_high, BitVec.toNat_ofNat]; have := h.previousCounter; omega
     · rw [hl, h0]; rfl
   have hct : (v.fields.foldl (stepItem v f) emptyProtoSignalMessage).ciphertext = some f.ciphertext := by
@@ -670,13 +648,11 @@ theorem tryFrom_encodeWith (v : EncodingVariation) (f : WireFields) (mac : HwByt
       (by intro m u x hu; rcases u with _|_|_|_|_|_|_|u <;> cases x <;> first | omega | rfl)
       (by intro m x hx; cases x <;> simp only [WireTypeOk] at hx <;> first | omega | rfl), hl]
     rfl
-  obtain ⟨k, hk, hkb⟩ := deserialize_ratchetKey f.ratchetKey v.ratchetKeyTrailingBytes
-    h.ratchetKey
+  obtain ⟨k, hk, hkb⟩ := deserialize_ratchetKey f.ratchetKey v.ratchetKeyTrailingBytes h.ratchetKey
   have hbyte : (BitVec.ofNat 8 (f.version * 16 + v.versionLowNibble % 16)).toNat =
       f.version * 16 + v.versionLowNibble % 16 := by
     rw [BitVec.toNat_ofNat]; have := h.version; omega
-  have hv : BitVec.ofNat 8 (f.version * 16 + v.versionLowNibble % 16) >>> 4 =
-      BitVec.ofNat 8 f.version := by
+  have hv : BitVec.ofNat 8 (f.version * 16 + v.versionLowNibble % 16) >>> 4 = BitVec.ofNat 8 f.version := by
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_ushiftRight, hbyte, Nat.shiftRight_eq_div_pow, BitVec.toNat_ofNat]
     have := h.version; omega
@@ -689,8 +665,7 @@ theorem tryFrom_encodeWith (v : EncodingVariation) (f : WireFields) (mac : HwByt
       List.drop_one, List.tail_cons, List.take_left' rfl]
   have hlen : ¬ (encodeWith v f ++ mac).length < macLength + 1 := by
     simp [encodeWith, hmac]
-  have hhead : (encodeWith v f ++ mac).headD 0 =
-      BitVec.ofNat 8 (f.version * 16 + v.versionLowNibble % 16) := rfl
+  have hhead : (encodeWith v f ++ mac).headD 0 = BitVec.ofNat 8 (f.version * 16 + v.versionLowNibble % 16) := rfl
   have hver : f.version = 3 ∨ f.version = 4 := by have := h.version; omega
   have htry : SignalMessage.tryFrom protoSignalCodec (encodeWith v f ++ mac) = .ok
       { messageVersion := BitVec.ofNat 8 f.version, senderRatchetKey := k,

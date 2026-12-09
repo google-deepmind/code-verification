@@ -43,7 +43,7 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsPksm4a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow
   SepProp SepPersistent Entails Reaches regsOwn emp
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
@@ -54,7 +54,7 @@ open Carbon (
   sepConj_assoc emp_sepConj sepConj_mono_left sepConj_mono_right
   bupd_frame_r
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.LibsignalSession (PublicKey IdentityKey SignalMessage)
 open CryptoGames.LibsignalSessionApi (KyberPayload ProtoPreKeySignalMessage)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
@@ -313,15 +313,7 @@ theorem cmn1_false_of_lt63 {n : Nat} (hlt : n < 2 ^ 63) :
     ⌜rb.x0 = ptr ∧ ptr ≠ 0#64⌝ ∗ ptsToUninit ptr req ∗ block ptr req ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
 
-@[simp] theorem freeBlockNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem freeBlockNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockNoRefundSpec
 
 theorem dealloc_no_refund_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
@@ -336,7 +328,7 @@ theorem dealloc_no_refund_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl 
   exact m.Heap_mono (Nat.le_add_right _ _) (Nat.le_refl _)
 
 private theorem pure_eq_true {P : Prop} (h : P) : (⌜P⌝ : SepProp) = ⌜True⌝ :=
-  congrArg Carbon.pure (propext ⟨fun _ => trivial, fun _ => h⟩)
+  congrArg AtomSep.pure (propext ⟨fun _ => trivial, fun _ => h⟩)
 
 theorem reaches_finish_tail_dealloc {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx P R : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
@@ -500,14 +492,14 @@ theorem reloc_optKyberPayload (block : BitVec 64 → Nat → SepProp) (dq : Dfra
     exact sepImp_mp _ _
 
 theorem reconstruct_120_sm (bs : List (BitVec 8)) (p : BitVec 64) (hbs : bs.length = 120) :
-    (ptsTo p .full (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs 0 16) 0) ++
-        leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs 16 16) 0)) ∗
-     ptsTo (p + 32#64) .full (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs 32 16) 0) ++
-        leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs 48 16) 0)) ∗
-     ptsTo (p + 64#64) .full (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs 64 16) 0) ++
-        leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs 80 16) 0)) ∗
-     ptsTo (p + 96#64) .full (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs 96 16) 0)) ∗
-     ptsTo (p + 112#64) .full (leBytes64 (word64OfBytesLE (Carbon.Pure.readSlice bs 112 8) 0))) ⊢
+    (ptsTo p .full (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 0 16) 0) ++
+        leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 16 16) 0)) ∗
+     ptsTo (p + 32#64) .full (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 32 16) 0) ++
+        leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 48 16) 0)) ∗
+     ptsTo (p + 64#64) .full (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 64 16) 0) ++
+        leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 80 16) 0)) ∗
+     ptsTo (p + 96#64) .full (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 96 16) 0)) ∗
+     ptsTo (p + 112#64) .full (leBytes64 (word64OfBytesLE (AtomSep.Pure.readSlice bs 112 8) 0))) ⊢
     ptsTo p .full bs := by
   rw [leBytes128_slice bs 0 (by omega), leBytes128_slice bs 16 (by omega),
       leBytes128_slice bs 32 (by omega), leBytes128_slice bs 48 (by omega),
@@ -528,8 +520,8 @@ theorem reconstruct_120_sm (bs : List (BitVec 8)) (p : BitVec 64) (hbs : bs.leng
   exact Entails.rfl
 
 theorem reconstruct_24_kyber (bs : List (BitVec 8)) (p : BitVec 64) (hbs : bs.length = 24) :
-    (ptsTo p .full (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs 0 16) 0)) ∗
-     ptsTo (p + 16#64) .full (leBytes64 (word64OfBytesLE (Carbon.Pure.readSlice bs 16 8) 0))) ⊢
+    (ptsTo p .full (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 0 16) 0)) ∗
+     ptsTo (p + 16#64) .full (leBytes64 (word64OfBytesLE (AtomSep.Pure.readSlice bs 16 8) 0))) ⊢
     ptsTo p .full bs := by
   rw [leBytes128_slice bs 0 (by omega), leBytes64_slice bs 16 (by omega)]
   have a1 := (ptsTo_append (addr := p) (dq := .full) (bs1 := (bs.drop 0).take 16) (bs2 := (bs.drop 16).take 8) (by simp [hbs])).symm
@@ -538,8 +530,8 @@ theorem reconstruct_24_kyber (bs : List (BitVec 8)) (p : BitVec 64) (hbs : bs.le
   exact Entails.of_eq a1
 
 theorem reconstruct_32_pk (bs : List (BitVec 8)) (p : BitVec 64) (hbs : bs.length = 32) :
-    (ptsTo p .full (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs 0 16) 0)) ∗
-     ptsTo (p + 16#64) .full (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs 16 16) 0))) ⊢
+    (ptsTo p .full (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 0 16) 0)) ∗
+     ptsTo (p + 16#64) .full (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 16 16) 0))) ⊢
     ptsTo p .full bs := by
   rw [leBytes128_slice bs 0 (by omega), leBytes128_slice bs 16 (by omega)]
   have a1 := (ptsTo_append (addr := p) (dq := .full) (bs1 := (bs.drop 0).take 16) (bs2 := (bs.drop 16).take 16) (by simp [hbs])).symm

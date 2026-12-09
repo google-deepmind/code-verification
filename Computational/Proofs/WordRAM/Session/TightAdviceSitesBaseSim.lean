@@ -60,7 +60,6 @@ import Computational.Proofs.WordRAM.Session.TightAdviceCore
 import Computational.Proofs.WordRAM.Session.TightAdviceMacro
 import Computational.Proofs.WordRAM.Session.TightAdviceSim
 import Computational.Proofs.WordRAM.Session.TightAdviceSitesCore
-import Computational.Proofs.WordRAM.Session.TightAdviceWeight
 import Computational.Proofs.WordRAM.Compile.Auto.AstMetric
 import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
 import Computational.Proofs.WordRAM.Session.TightAdviceAstBridge
@@ -213,13 +212,10 @@ open Computational.Proofs.WordRAM.Session.TightAdviceSim
 open Computational.Proofs.WordRAM.Session.TightAdviceSitesCore (QueryCodeQHLe
   codecCodeNoQHM_dynSessPhaseCodecCode compOpW_elimDynComp_zero
   compQueries_dropSamplePtC_f8 compQueries_liftC_eq compSQWeight_elimDynComp_eq
-  compileRedB_sites_gen dfSessQueryCodeAll_opCap_qhLe extNoQHM_sessSpqrExtCode
-  f8SessQueryCodeAll_opCap_qhLe noQHM_atomicSpqrStateSplitTbl noQHM_finishPCN noQHM_handlePCN
-  noQHM_initPCN opQInd red1RelocCap_relocTight_of_static_and_sites sampNoQHM_sessBaseSampCode
-  sampQInd)
-open Computational.Proofs.WordRAM.Session.TightAdviceWeight (cWeight eWeight exprOpW_renExpr
-  compOpW_renComp initKemTrackAtomicE_ew_le sessCW sessEW sessOpMacroLDyn sessOpWCap
-  spqrRecvAtomicC_cw_le spqrSendAtomicC_cw_le)
+  compSQWeight_renameM compileRedB_sites_gen dfSessQueryCodeAll_opCap_qhLe
+  extNoQHM_sessSpqrExtCode f8SessQueryCodeAll_opCap_qhLe noQHM_atomicSpqrStateSplitTbl
+  noQHM_finishPCN noQHM_handlePCN noQHM_initPCN opQInd red1RelocCap_relocTight_of_static_and_sites
+  sampNoQHM_sessBaseSampCode sampQInd)
 
 namespace Computational.Proofs.WordRAM.Session.TightAdviceSitesBaseSim
 
@@ -239,13 +235,6 @@ private def sessSampQInd {ℓ : ℕ} {Pt : Type} [SampleableType Pt] :
   | .base .pt => 1
   | _ => 0
 
-private def qE {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (e : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ t) : ℕ :=
-  exprOpW sessOpQInd e
-
 private def qC {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
     {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
@@ -253,53 +242,6 @@ private def qC {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     (sQ : I.smp.Samp → ℕ) {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
     (c : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) I Γ t) : ℕ :=
   compOpW sessOpQInd c + compSQWeight sQ (fun _ => 1) c
-
-private def qeHide {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (e : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ t) (ub : ℕ) : ℕ :=
-  min (qE e) ub
-
-private def qcHide {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    (sQ : I.smp.Samp → ℕ) {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (c : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) I Γ t) (ub : ℕ) : ℕ :=
-  min (qC sQ c) ub
-
-private theorem qE_eq_hide {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    {e : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ t} {ub : ℕ}
-    (h : qE e ≤ ub) : qE e = qeHide e ub :=
-  (Nat.min_eq_left h).symm
-
-private theorem qC_eq_hide {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    {sQ : I.smp.Samp → ℕ} {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    {c : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) I Γ t} {ub : ℕ}
-    (h : qC sQ c ≤ ub) : qC sQ c = qcHide sQ c ub :=
-  (Nat.min_eq_left h).symm
-
-private theorem qeHide_def {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (e : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ t) (ub : ℕ) :
-    qeHide e ub = min (qE e) ub := rfl
-
-private theorem qcHide_def {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    (sQ : I.smp.Samp → ℕ) {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (c : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) I Γ t) (ub : ℕ) :
-    qcHide sQ c ub = min (qC sQ c) ub := rfl
 
 private theorem opQInd_sessTblL_eq {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {ιW : Type} (W : OracleSpec ιW)
@@ -324,32 +266,6 @@ private theorem sampQInd_ptStbl_eq {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
   funext s
   rcases s with _ | _ | (_ | _ | _ | _) <;> rfl
 
-private theorem compSQWeight_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) :
-    ∀ {Γ₁ Γ₂ : List (Ty S)} {t : Ty S} (r : ∀ ⦃u⦄, Var Γ₁ u → Var Γ₂ u) (c : Comp O I Γ₁ t),
-      compSQWeight sW qW (c.renameM r) = compSQWeight sW qW c
-  | _, _, _, _, .ret _ | _, _, _, _, .sample _ _ | _, _, _, _, .query _ _ => rfl
-  | _, _, _, r, .bind c k | _, _, _, r, .ite _ c k | _, _, _, r, .caseOpt _ c k
-  | _, _, _, r, .caseSum _ c k => by
-      dsimp only [Comp.renameM, compSQWeight]
-      rw [compSQWeight_renameM sW qW _ c, compSQWeight_renameM sW qW _ k]
-  | _, _, _, r, .iter _ _ b | _, _, _, r, .findM _ _ b | _, _, _, r, .anyM _ _ b
-  | _, _, _, r, .mapM _ _ b | _, _, _, r, .consumeFirstM _ _ b _ | _, _, _, r, .foldM _ _ _ b =>
-      compSQWeight_renameM sW qW _ b
-
-private theorem compSQWeight_renComp {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) :
-    ∀ {Γ₁ Γ₂ : List (Ty S)} {t : Ty S} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u) (c : Comp O I Γ₁ t),
-      compSQWeight sW qW (renComp f c) = compSQWeight sW qW c
-  | _, _, _, _, .ret _ | _, _, _, _, .sample _ _ | _, _, _, _, .query _ _ => rfl
-  | _, _, _, f, .bind c k | _, _, _, f, .ite _ c k | _, _, _, f, .caseOpt _ c k
-  | _, _, _, f, .caseSum _ c k => by
-      dsimp only [renComp, compSQWeight]
-      rw [compSQWeight_renComp sW qW _ c, compSQWeight_renComp sW qW _ k]
-  | _, _, _, f, .iter _ _ b | _, _, _, f, .findM _ _ b | _, _, _, f, .anyM _ _ b
-  | _, _, _, f, .mapM _ _ b | _, _, _, f, .consumeFirstM _ _ b _ | _, _, _, f, .foldM _ _ _ b =>
-      compSQWeight_renComp sW qW _ b
-
 private theorem exprOpW_instDynExpr_zero {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
     {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
@@ -359,37 +275,23 @@ private theorem exprOpW_instDynExpr_zero {ℓ : ℕ} {Pt : Type} [DecidableEq Pt
       exprOpW sessOpQInd
           (instDynExpr (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) idA idB e) =
         exprOpW (fun o : (dynExtOps (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)).Op =>
-          match o with | Sum.inl o => sessOpQInd o | Sum.inr _ => 0) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a =>
-      exprOpW_instDynExpr_zero idA idB a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .letE a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b => by
-      dsimp only [instDynExpr, exprOpW]
-      rw [exprOpW_instDynExpr_zero idA idB a, exprOpW_instDynExpr_zero idA idB b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c
-  | _, _, .foldrB _ a b c | _, _, .tset a b c => by
-      dsimp only [instDynExpr, exprOpW]
-      rw [exprOpW_instDynExpr_zero idA idB a, exprOpW_instDynExpr_zero idA idB b,
-        exprOpW_instDynExpr_zero idA idB c]
-  | _, _, .op (Sum.inl o) a => by
-      dsimp only [instDynExpr, exprOpW]; rw [exprOpW_instDynExpr_zero idA idB a]
-  | _, _, .op (Sum.inr (.idKey isB)) a => by
-      have ih := exprOpW_instDynExpr_zero idA idB a
-      change 0 + (0 + exprOpW sessOpQInd
-        (instDynExpr (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) idA idB a)) =
-        0 + exprOpW (fun o : (dynExtOps (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)).Op =>
-          match o with | Sum.inl o => sessOpQInd o | Sum.inr _ => 0) a
-      rw [ih]; omega
-  | _, _, .op (Sum.inr (.lIds66 odd)) a => by
-      have ih := exprOpW_instDynExpr_zero idA idB a
-      change 0 + exprOpW sessOpQInd
-        (instDynExpr (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) idA idB a) =
-        0 + exprOpW (fun o : (dynExtOps (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)).Op =>
-          match o with | Sum.inl o => sessOpQInd o | Sum.inr _ => 0) a
-      rw [ih]
+          match o with | Sum.inl o => sessOpQInd o | Sum.inr _ => 0) e := by
+  intro _ _ e
+  induction e with
+  | op o a ih =>
+      rcases o with o | (_ | _)
+      · dsimp only [instDynExpr, exprOpW]; rw [ih]
+      · change 0 + (0 + exprOpW sessOpQInd
+          (instDynExpr (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) idA idB a)) =
+          0 + exprOpW (fun o : (dynExtOps (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)).Op =>
+            match o with | Sum.inl o => sessOpQInd o | Sum.inr _ => 0) a
+        rw [ih]; omega
+      · change 0 + exprOpW sessOpQInd
+          (instDynExpr (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) idA idB a) =
+          0 + exprOpW (fun o : (dynExtOps (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)).Op =>
+            match o with | Sum.inl o => sessOpQInd o | Sum.inr _ => 0) a
+        rw [ih]
+  | _ => simp only [instDynExpr, exprOpW, *]
 
 private theorem compOpW_instDynComp_zero {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
@@ -400,37 +302,16 @@ private theorem compOpW_instDynComp_zero {ℓ : ℕ} {Pt : Type} [DecidableEq Pt
       compOpW sessOpQInd
           (instDynComp (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) idA idB c) =
         compOpW (fun o : (dynExtOps (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)).Op =>
-          match o with | Sum.inl o => sessOpQInd o | Sum.inr _ => 0) c
-  | _, _, .ret e | _, _, .sample _ e | _, _, .query _ e => exprOpW_instDynExpr_zero idA idB e
-  | _, _, .bind c k => by
-      dsimp only [instDynComp, compOpW]
-      rw [compOpW_instDynComp_zero idA idB c, compOpW_instDynComp_zero idA idB k]
-  | _, _, .ite e c k | _, _, .caseOpt e c k | _, _, .caseSum e c k => by
-      dsimp only [instDynComp, compOpW]
-      rw [exprOpW_instDynExpr_zero idA idB e, compOpW_instDynComp_zero idA idB c,
-        compOpW_instDynComp_zero idA idB k]
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [instDynComp, compOpW]
-      rw [exprOpW_instDynExpr_zero idA idB e, compOpW_instDynComp_zero idA idB b]
-  | _, _, .consumeFirstM _ l b mk | _, _, .foldM _ l mk b => by
-      dsimp only [instDynComp, compOpW]
-      rw [exprOpW_instDynExpr_zero idA idB l, exprOpW_instDynExpr_zero idA idB mk,
-        compOpW_instDynComp_zero idA idB b]
+          match o with | Sum.inl o => sessOpQInd o | Sum.inr _ => 0) c := by
+  intro _ _ c; induction c <;> simp only [instDynComp, compOpW, exprOpW_instDynExpr_zero, *]
 
 private theorem compSQWeight_instDynComp_eq {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
     (L : Computational.Proofs.WordRAM.Session.DynIdBase.PureOpLift ℓ Pt O)
     {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
     (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) (idA idB : IdentityKey) :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (c : Comp (dynExtOps O) I Γ t),
-      compSQWeight sW qW (instDynComp L idA idB c) = compSQWeight sW qW c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => rfl
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      dsimp only [instDynComp, compSQWeight]
-      rw [compSQWeight_instDynComp_eq L sW qW idA idB c,
-        compSQWeight_instDynComp_eq L sW qW idA idB k]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b =>
-      compSQWeight_instDynComp_eq L sW qW idA idB b
+      compSQWeight sW qW (instDynComp L idA idB c) = compSQWeight sW qW c := by
+  intro _ _ c; induction c <;> simp only [instDynComp, compSQWeight, *]
 
 private theorem compQueries_liftSessBaseRed_elimDyn {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
@@ -527,115 +408,6 @@ private theorem compileDynOuterSessRed_sites_le {ℓ w n q : ℕ} {Pt : Type} [B
   exact ⟨hSites.1.trans_eq
     (compQueries_liftSessBaseRed_elimDyn C K Dh encPt encT decT lam I idA idB R_ext), hSites.2.1⟩
 
-private theorem mul_qE_le_sessEW {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt} :
-    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-      (e : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ t),
-      487816 * qE e ≤ sessEW e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil =>
-      Nat.zero_le _
-  | _, _, .op o a => by
-      have iha := mul_qE_le_sessEW a
-      have ho : 487816 * sessOpQInd o ≤ 434 * sessOpMacroLDyn o + sessOpWCap o := by
-        rcases o with (((p | (pe | s)) | g) | (pd | cv)) | sp
-        · dsimp only [sessOpQInd]; omega
-        · dsimp only [sessOpQInd, sessOpMacroLDyn]; omega
-        · dsimp only [sessOpQInd, sessOpMacroLDyn]; omega
-        · dsimp only [sessOpQInd, sessOpMacroLDyn]; omega
-        · dsimp only [sessOpQInd, sessOpMacroLDyn]; omega
-        · dsimp only [sessOpQInd, sessOpMacroLDyn]; omega
-        · cases sp <;> (dsimp only [sessOpQInd, sessOpMacroLDyn]; omega)
-      dsimp only [qE, exprOpW, sessEW, eWeight,
-        Computational.Proofs.WordRAM.Session.TightAdviceMacro.macroExprLen] at iha ⊢
-      omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a => by
-      have iha := mul_qE_le_sessEW a
-      dsimp only [qE, exprOpW, sessEW, eWeight,
-        Computational.Proofs.WordRAM.Session.TightAdviceMacro.macroExprLen] at iha ⊢
-      omega
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .letE a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b => by
-      have iha := mul_qE_le_sessEW a
-      have ihb := mul_qE_le_sessEW b
-      dsimp only [qE, exprOpW, sessEW, eWeight,
-        Computational.Proofs.WordRAM.Session.TightAdviceMacro.macroExprLen] at iha ihb ⊢
-      omega
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c
-  | _, _, .foldrB _ a b c | _, _, .tset a b c => by
-      have iha := mul_qE_le_sessEW a
-      have ihb := mul_qE_le_sessEW b
-      have ihc := mul_qE_le_sessEW c
-      dsimp only [qE, exprOpW, sessEW, eWeight,
-        Computational.Proofs.WordRAM.Session.TightAdviceMacro.macroExprLen] at iha ihb ihc ⊢
-      omega
-
-private theorem mul_compOpW_le_sessCW {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) :
-    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-      (c : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) I Γ t),
-      487816 * compOpW sessOpQInd c ≤ sessCW sW qW c
-  | _, _, .ret e => mul_qE_le_sessEW e
-  | _, _, .sample _ e | _, _, .query _ e => by
-      have he := mul_qE_le_sessEW e
-      dsimp only [qE, compOpW, sessCW, cWeight, sessEW, eWeight,
-        Computational.Proofs.WordRAM.Session.TightAdviceMacro.macroCompLen] at he ⊢
-      omega
-  | _, _, .bind c k => by
-      have hc := mul_compOpW_le_sessCW sW qW c
-      have hk := mul_compOpW_le_sessCW sW qW k
-      dsimp only [compOpW, sessCW, cWeight,
-        Computational.Proofs.WordRAM.Session.TightAdviceMacro.macroCompLen] at hc hk ⊢
-      omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have hb := mul_qE_le_sessEW b
-      have hc := mul_compOpW_le_sessCW sW qW c
-      have hd := mul_compOpW_le_sessCW sW qW d
-      dsimp only [qE, compOpW, sessCW, cWeight, sessEW, eWeight,
-        Computational.Proofs.WordRAM.Session.TightAdviceMacro.macroCompLen] at hb hc hd ⊢
-      omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have he := mul_qE_le_sessEW e
-      have hb := mul_compOpW_le_sessCW sW qW b
-      dsimp only [qE, compOpW, sessCW, cWeight, sessEW, eWeight,
-        Computational.Proofs.WordRAM.Session.TightAdviceMacro.macroCompLen] at he hb ⊢
-      omega
-  | _, _, .consumeFirstM _ l b mk | _, _, .foldM _ l mk b => by
-      have hl := mul_qE_le_sessEW l
-      have hmk := mul_qE_le_sessEW mk
-      have hb := mul_compOpW_le_sessCW sW qW b
-      dsimp only [qE, compOpW, sessCW, cWeight, sessEW, eWeight,
-        Computational.Proofs.WordRAM.Session.TightAdviceMacro.macroCompLen] at hl hmk hb ⊢
-      omega
-
-private theorem compSQWeight_liftCompEmpty {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {ι : Type} {T : OracleSpec ι} {I' : Iface (atomicSig ℓ Pt) T}
-    (sQ : I'.smp.Samp → ℕ) (qQ : I'.Tag → ℕ) :
-    ∀ {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
-      {t : Ty (CryptoVerification.E2E.Costed.e2eSig ℓ)}
-      (c : Comp (CryptoVerification.E2E.Costed.e2eOps ℓ
-          Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.zeroPqxdhPrims C K decT encT)
-        (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.emptyE2EIface I') Γ t),
-      compSQWeight sQ qQ
-        (liftCompEmpty (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam) c) = 0
-  | _, _, .ret _ => rfl
-  | _, _, .sample s _ => nomatch s
-  | _, _, .query g _ => nomatch g
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      dsimp only [liftCompEmpty, compSQWeight]
-      rw [compSQWeight_liftCompEmpty sQ qQ c, compSQWeight_liftCompEmpty sQ qQ k]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b =>
-      compSQWeight_liftCompEmpty sQ qQ b
-
 end SimQueryCore
 
 /-! ## §2. Automated `qC` Query-Site Bounds via `Auto.AstMetric` + `auto_ast` -/
@@ -675,25 +447,14 @@ private theorem astExprM_liftFig8Expr_q {ι : Type} {T : OracleSpec ι} {I : Ifa
         astExprM (addSpec (opWSpec (O := ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam) I
           (fun o => sessOpQInd (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
             (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Sum.inl (Sum.inl o))))
-          (sqWeightSpec (O := ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam) I sQ (fun _ => 1))) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op _ a => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8State.liftFig8Expr, astExprM]
-      exact congrArg _ (astExprM_liftFig8Expr_q (I := I) sQ a)
-  | _, _, .not a | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a
-  | _, _, .some a | _, _, .len a | _, _, .tconst a | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8State.liftFig8Expr, astExprM]
-      rw [astExprM_liftFig8Expr_q (I := I) sQ a]; rfl
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .tget a b | _, _, .letE a b
-  | _, _, .appendL _ a b | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8State.liftFig8Expr, astExprM]
-      rw [astExprM_liftFig8Expr_q (I := I) sQ a, astExprM_liftFig8Expr_q (I := I) sQ b]; rfl
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .tset a b c
-  | _, _, .foldrB _ a b c => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8State.liftFig8Expr, astExprM]
-      rw [astExprM_liftFig8Expr_q (I := I) sQ a, astExprM_liftFig8Expr_q (I := I) sQ b,
-        astExprM_liftFig8Expr_q (I := I) sQ c]; rfl
+          (sqWeightSpec (O := ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam) I sQ (fun _ => 1))) e := by
+  intro _ _ e
+  induction e with
+  | op o a ih => exact congrArg ((sessOpQInd (.inl (.inl o)) + 0) + ·) ih
+  | _ =>
+      simp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8State.liftFig8Expr,
+        astExprM, *]
+      rfl
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem astExprM_qC_congrI {S : Sig} {O : Ops S} {ι₁ ι₂ : Type}
@@ -701,22 +462,13 @@ private theorem astExprM_qC_congrI {S : Sig} {O : Ops S} {ι₁ ι₂ : Type}
     (opQ : O.Op → ℕ) (sQ₁ : I₁.smp.Samp → ℕ) (sQ₂ : I₂.smp.Samp → ℕ) :
     ∀ {Γ t} (e : Expr O Γ t),
       astExprM (addSpec (opWSpec I₁ opQ) (sqWeightSpec I₁ sQ₁ (fun _ => 1))) e =
-        astExprM (addSpec (opWSpec I₂ opQ) (sqWeightSpec I₂ sQ₂ (fun _ => 1))) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op _ a => by
-      dsimp only [astExprM]; exact congrArg _ (astExprM_qC_congrI opQ sQ₁ sQ₂ a)
-  | _, _, .not a | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a
-  | _, _, .some a | _, _, .len a | _, _, .tconst a | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a => by
-      dsimp only [astExprM]; rw [astExprM_qC_congrI opQ sQ₁ sQ₂ a]; rfl
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .tget a b | _, _, .letE a b
-  | _, _, .appendL _ a b | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b => by
-      dsimp only [astExprM]; rw [astExprM_qC_congrI opQ sQ₁ sQ₂ a, astExprM_qC_congrI opQ sQ₁ sQ₂ b]; rfl
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .tset a b c
-  | _, _, .foldrB _ a b c => by
-      dsimp only [astExprM]
-      rw [astExprM_qC_congrI opQ sQ₁ sQ₂ a, astExprM_qC_congrI opQ sQ₁ sQ₂ b,
-        astExprM_qC_congrI opQ sQ₁ sQ₂ c]; rfl
+        astExprM (addSpec (opWSpec I₂ opQ) (sqWeightSpec I₂ sQ₂ (fun _ => 1))) e := by
+  intro _ _ e
+  induction e with
+  | op o a ih => exact congrArg ((opQ o + 0) + ·) ih
+  | _ =>
+      simp only [astExprM, *]
+      rfl
 
 private theorem astCompM_liftCoinToFig8C_q :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
@@ -725,43 +477,17 @@ private theorem astCompM_liftCoinToFig8C_q :
           (fig8SmIface ℓ Pt) sessSampQInd)
         (Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted.liftCoinToFig8C c) =
         astCompM (qCSpec (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-          (ReductionDsl.coinOnlyIface ℓ Pt) sessSampQInd) c
-  | _, _, .ret e | _, _, .sample _ e => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted.liftCoinToFig8C, astCompM, qCSpec]
-      rw [astExprM_qC_congrI (I₁ := fig8SmIface ℓ Pt) (I₂ := ReductionDsl.coinOnlyIface ℓ Pt)
-        sessOpQInd sessSampQInd sessSampQInd]; rfl
-  | _, _, .query g _ => nomatch g
-  | _, _, .bind c k => by
+          (ReductionDsl.coinOnlyIface ℓ Pt) sessSampQInd) c := by
+  intro _ _ c
+  induction c with
+  | query g _ => exact nomatch g
+  | _ =>
       dsimp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted.liftCoinToFig8C, astCompM]
-      rw [astCompM_liftCoinToFig8C_q c, astCompM_liftCoinToFig8C_q k]; rfl
-  | _, _, .ite e c d | _, _, .caseOpt e c d | _, _, .caseSum e c d => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted.liftCoinToFig8C, astCompM]
-      rw [astCompM_liftCoinToFig8C_q c, astCompM_liftCoinToFig8C_q d]
+      try simp only [*]
       dsimp only [qCSpec]
-      rw [astExprM_qC_congrI (I₁ := fig8SmIface ℓ Pt) (I₂ := ReductionDsl.coinOnlyIface ℓ Pt)
-        sessOpQInd sessSampQInd sessSampQInd]; rfl
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted.liftCoinToFig8C, astCompM]
-      rw [astCompM_liftCoinToFig8C_q b]
-      dsimp only [qCSpec]
-      rw [astExprM_qC_congrI (I₁ := fig8SmIface ℓ Pt) (I₂ := ReductionDsl.coinOnlyIface ℓ Pt)
-        sessOpQInd sessSampQInd sessSampQInd]; rfl
-  | _, _, .consumeFirstM _ l p mk => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted.liftCoinToFig8C, astCompM]
-      rw [astCompM_liftCoinToFig8C_q p]
-      dsimp only [qCSpec]
-      rw [astExprM_qC_congrI (I₁ := fig8SmIface ℓ Pt) (I₂ := ReductionDsl.coinOnlyIface ℓ Pt)
-        sessOpQInd sessSampQInd sessSampQInd l,
-        astExprM_qC_congrI (I₁ := fig8SmIface ℓ Pt) (I₂ := ReductionDsl.coinOnlyIface ℓ Pt)
-        sessOpQInd sessSampQInd sessSampQInd mk]; rfl
-  | _, _, .foldM _ l z b => by
-      dsimp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted.liftCoinToFig8C, astCompM]
-      rw [astCompM_liftCoinToFig8C_q b]
-      dsimp only [qCSpec]
-      rw [astExprM_qC_congrI (I₁ := fig8SmIface ℓ Pt) (I₂ := ReductionDsl.coinOnlyIface ℓ Pt)
-        sessOpQInd sessSampQInd sessSampQInd l,
-        astExprM_qC_congrI (I₁ := fig8SmIface ℓ Pt) (I₂ := ReductionDsl.coinOnlyIface ℓ Pt)
-        sessOpQInd sessSampQInd sessSampQInd z]; rfl
+      try simp only [astExprM_qC_congrI (I₁ := fig8SmIface ℓ Pt) (I₂ := ReductionDsl.coinOnlyIface ℓ Pt)
+        sessOpQInd sessSampQInd sessSampQInd]
+      rfl
 
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1600000 in

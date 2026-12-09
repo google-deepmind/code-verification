@@ -12,6 +12,7 @@ module
 public import LibsignalBinary.Proofs.Cli.LinkPanicHookSync -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkPanicHookHook -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Cli.LinkPanicHookEnv
+import ProofLib.ABI.FrameAuto
 
 /-!
 # `Stderr::write_fmt`, `Cursor::write_fmt`, `with_current_name`, & `default_hook::{closure#0}` (`Cli.LinkPanicHook1`)
@@ -26,8 +27,8 @@ public section
 namespace LibsignalBinary.Proofs.Cli.LinkPanicHook1
 
 open Arm64 Arm64.Process
-open Carbon (AbiSpec AbiCallOk CalleeSavedPreserved CodeAtomLoaded Dfrac Entails GotSlotFrozen MachineRegs RODataAtomLoaded Reaches SepPersistent SepProp StackBelow bupd_frame_l bupd_frame_r ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsTo_append ptsTo_nil ptsTo_uninit_of_full ptsToUninit_add pure_sepConj_intro_left regsOwn roDataAtomLoaded_bounds roDataAtomLoaded_noRelocs sepConj_assoc sepConj_elim_left sepConj_elim_right sepConj_mono_left sepConj_mono_right sepExists_intro stderrStream tpidrOwn)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (AbiSpec AbiCallOk CalleeSavedPreserved CodeAtomLoaded Dfrac Entails GotSlotFrozen MachineRegs RODataAtomLoaded Reaches SepPersistent SepProp StackBelow bupd_frame_l bupd_frame_r ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsTo_append ptsTo_nil ptsTo_uninit_of_full ptsToUninit_add pure_sepConj_intro_left regsOwn roDataAtomLoaded_bounds roDataAtomLoaded_noRelocs sepConj_assoc sepConj_elim_left sepConj_elim_right sepConj_mono_left sepConj_mono_right sepExists_intro stderrStream tpidrOwn)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (syscallAtom syscallErrThreshold syscall_cpAtom syscall_cp_cAtom syscall_retAtom writeAtom)
 open VerifiedLibraries.RustStd (lanon_1699e6c0cf99637dfdb5a66151c647f0_55Atom lanon_1699e6c0cf99637dfdb5a66151c647f0_381Atom rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtB4_6result6ResultuNtNtNtB4_2io5error5ErrorEECsiKaSbYLw9fL_3stdAtom rNvYNtNtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unix6StderrNtNtBa_2io5Write9write_allBaAtom rNvYNtNtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unix6StderrNtNtBa_2io5Write9write_fmtBaAtom)
 open LibsignalBinary.Proofs.Runtime.PanicHookSpec (PanicHookChunk0 PanicHookChunk1 PanicHookChunk2 PanicHookChunk3 PanicHookChunk4 PanicHookChunk5 PanicHookChunk6 PanicHookLoadedCtx PanicHookPlacement panicBannerBytes)
@@ -46,27 +47,27 @@ attribute [local simp] aarch64Swp1Spec_frameX16 aarch64Swp1Spec_frameX30 backtra
 /-! ## 1. Pure & Spatial Framing Helpers -/
 
 theorem ro_bounds_from_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {ctx R : SepProp} [SepPersistent ctx]
-    {post : BitVec 64 → SepProp} (atom : Carbon.ObjLink.ObjDataAtom) (pl : LinkPlacement) (hro : ctx ⊢ RODataAtomLoaded atom pl)
+    {post : BitVec 64 → SepProp} (atom : AtomSep.ObjLink.ObjDataAtom) (pl : LinkPlacement) (hro : ctx ⊢ RODataAtomLoaded atom pl)
     (hk : (pl.atomAddr atom.id).toNat % Nat.max atom.align 1 = 0 → (pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48 → Reaches onExit pc (ctx ∗ R) post) :
     Reaches onExit pc (ctx ∗ R) post :=
-  Reaches.mono_pre (Carbon.assert_pure_left (Entails.trans (sepConj_elim_left ctx R) (Entails.trans hro (roDataAtomLoaded_bounds atom pl)))) (Reaches.pure_left fun ⟨h1, h2⟩ => hk h1 h2)
+  Reaches.mono_pre (AtomSep.assert_pure_left (Entails.trans (sepConj_elim_left ctx R) (Entails.trans hro (roDataAtomLoaded_bounds atom pl)))) (Reaches.pure_left fun ⟨h1, h2⟩ => hk h1 h2)
 
 theorem reaches_with_ro_bytes {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {ctx Regs R : SepProp} [SepPersistent ctx]
-    {post : BitVec 64 → SepProp} {atom : Carbon.ObjLink.ObjDataAtom} {pl : LinkPlacement} (hro : ctx ⊢ RODataAtomLoaded atom pl)
+    {post : BitVec 64 → SepProp} {atom : AtomSep.ObjLink.ObjDataAtom} {pl : LinkPlacement} (hro : ctx ⊢ RODataAtomLoaded atom pl)
     (hk : Reaches onExit pc (ctx ∗ Regs ∗ (ptsTo (pl.atomAddr atom.id) .discarded atom.bytes ∗ R)) post)
     (hrel : atom.relocs = [] := by decide) (hlen : atom.bytes.length = atom.size := by decide) : Reaches onExit pc (ctx ∗ Regs ∗ R) post := by
-  have hdup := Entails.trans (Entails.of_eq (Carbon.pers_dup ctx)) (sepConj_mono_right ctx (Entails.trans hro (roDataAtomLoaded_noRelocs hrel hlen)))
+  have hdup := Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (sepConj_mono_right ctx (Entails.trans hro (roDataAtomLoaded_noRelocs hrel hlen)))
   refine Reaches.mono_pre (Entails.trans (sepConj_mono_left _ hdup) ?_) hk; sep_perm
 
 theorem reaches_with_ro_slot {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {ctx Regs R : SepProp} [SepPersistent ctx]
     {post : BitVec 64 → SepProp} {addr val : BitVec 64} (hslot : ctx ⊢ ⌜addr.toNat % 8 = 0⌝ ∗ ptsTo addr .discarded (leBytes64 val))
     (hk : addr.toNat % 8 = 0 → Reaches onExit pc (ctx ∗ Regs ∗ (ptsTo addr .discarded (leBytes64 val) ∗ R)) post) : Reaches onExit pc (ctx ∗ Regs ∗ R) post := by
-  have hdup := Entails.trans (Entails.of_eq (Carbon.pers_dup ctx)) (sepConj_mono_right ctx hslot)
+  have hdup := Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (sepConj_mono_right ctx hslot)
   refine Reaches.mono_pre (Entails.trans (sepConj_mono_left _ hdup) ?_) (Reaches.pure_left hk); sep_perm
 
 theorem reaches_with_pers {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {ctx Regs P R : SepProp} [SepPersistent ctx]
     {post : BitVec 64 → SepProp} (hp : ctx ⊢ P) (hk : Reaches onExit pc (ctx ∗ Regs ∗ (P ∗ R)) post) : Reaches onExit pc (ctx ∗ Regs ∗ R) post := by
-  have hdup := Entails.trans (Entails.of_eq (Carbon.pers_dup ctx)) (sepConj_mono_right ctx hp)
+  have hdup := Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (sepConj_mono_right ctx hp)
   refine Reaches.mono_pre (Entails.trans (sepConj_mono_left _ hdup) ?_) hk; sep_perm
 
 theorem cond_false {α : Sort _} (a b : α) : (if false then a else b) = b := rfl
@@ -125,7 +126,7 @@ theorem reaches_drop_5th {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {A 
 theorem ptsTo_uninit_len {p : BitVec 64} {bs : List (BitVec 8)} {n : Nat} (h : bs.length = n := by simp) : ptsTo p .full bs ⊢ |==> ptsToUninit p n := h ▸ ptsTo_uninit_of_full p bs
 theorem bupd_of_r {P Q : SepProp} (R : SepProp) (h : P ⊢ |==> Q) : P ∗ R ⊢ |==> (Q ∗ R) := Entails.trans (sepConj_mono_left R h) (bupd_frame_r Q R)
 theorem bupd_of_l (L : SepProp) {P Q : SepProp} (h : P ⊢ |==> Q) : L ∗ P ⊢ |==> (L ∗ Q) := Entails.trans (sepConj_mono_right L h) (bupd_frame_l L Q)
-theorem bupd_pair {P1 Q1 P2 Q2 : SepProp} (h1 : P1 ⊢ |==> Q1) (h2 : P2 ⊢ |==> Q2) : P1 ∗ P2 ⊢ |==> (Q1 ∗ Q2) := Entails.trans (Carbon.sepConj_mono h1 h2) (Carbon.bupd_sepConj Q1 Q2)
+theorem bupd_pair {P1 Q1 P2 Q2 : SepProp} (h1 : P1 ⊢ |==> Q1) (h2 : P2 ⊢ |==> Q2) : P1 ∗ P2 ⊢ |==> (Q1 ∗ Q2) := Entails.trans (AtomSep.sepConj_mono h1 h2) (AtomSep.bupd_sepConj Q1 Q2)
 
 structure UpperPreserved (rb r : MachineRegs) : Prop where
   x24_eq : r.x24 = rb.x24
@@ -205,8 +206,7 @@ private theorem panicMsg4ArgsBytes_append_note_eq (fileBytes msgBytes : List (Bi
   stackNeed := 368
   pre := fun rb => ⌜rb.x1 = strPtr ∧ rb.x2 = BitVec.ofNat 64 (2 * bs.length + 1) ∧ bs.length < 2 ^ 63 ∧ strPtr.toNat + bs.length ≤ 2 ^ 64⌝ ∗ ptsTo strPtr sdq bs ∗ stderrStream errInit
   post := fun _ rb' => ⌜rb'.x0 = 0#64⌝ ∗ ptsTo strPtr sdq bs ∗ stderrStream (errInit ++ bs)
-@[simp] theorem stderrWriteFmtInlineSpec_frameX16 (sp : BitVec 64) (sdq : Dfrac) (bs ei : List (BitVec 8)) : (stderrWriteFmtInlineSpec sp sdq bs ei).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem stderrWriteFmtInlineSpec_frameX30 (sp : BitVec 64) (sdq : Dfrac) (bs ei : List (BitVec 8)) : (stderrWriteFmtInlineSpec sp sdq bs ei).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stderrWriteFmtInlineSpec
 
 set_option maxRecDepth 4000 in
 theorem stderr_write_fmt_inline_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -240,8 +240,7 @@ theorem stderr_write_fmt_inline_atom_ok {onExit : ProcessOutcome → Prop} {pl :
   post := fun _ rb' => ⌜rb'.x0 = 0#64⌝ ∗
     panicMsg4ArgsRes pl argsPtr nameRefPtr namePtr tidValPtr tidVal locRefPtr locPtr filePtr msgRefPtr msgPtr nameBytes fileBytes msgBytes line col mdq ∗
     stderrStream (errInit ++ panicMsg4ArgsBytes nameBytes fileBytes msgBytes tidVal line col)
-@[simp] theorem stderrWriteFmt4ArgsSpec_frameX16 (pl : LinkPlacement) (a nr np tvp tv lr lp fp mr mp : BitVec 64) (nb fb mb ei : List (BitVec 8)) (ln cl : BitVec 32) (mdq : Dfrac) : (stderrWriteFmt4ArgsSpec pl a nr np tvp tv lr lp fp mr mp nb fb mb ei ln cl mdq).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem stderrWriteFmt4ArgsSpec_frameX30 (pl : LinkPlacement) (a nr np tvp tv lr lp fp mr mp : BitVec 64) (nb fb mb ei : List (BitVec 8)) (ln cl : BitVec 32) (mdq : Dfrac) : (stderrWriteFmt4ArgsSpec pl a nr np tvp tv lr lp fp mr mp nb fb mb ei ln cl mdq).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stderrWriteFmt4ArgsSpec
 
 set_option maxRecDepth 4000 in
 theorem stderr_write_fmt_4args_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -290,8 +289,7 @@ theorem stderr_write_fmt_4args_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
     panicMsg4ArgsRes pl argsPtr nameRefPtr namePtr tidValPtr tidVal locRefPtr locPtr filePtr msgRefPtr msgPtr nameBytes fileBytes msgBytes line col mdq
   post := fun _ rb' => panicMsg4ArgsRes pl argsPtr nameRefPtr namePtr tidValPtr tidVal locRefPtr locPtr filePtr msgRefPtr msgPtr nameBytes fileBytes msgBytes line col mdq ∗
     ∃ₛ failed : Bool, cursorWriteFmt4ArgsOut pl cursorPtr bufPtr rb'.x0 (panicMsg4ArgsBytes nameBytes fileBytes msgBytes tidVal line col) failed
-@[simp] theorem cursorWriteFmt4ArgsSpec_frameX16 (pl : LinkPlacement) (cp bp a nr np tvp tv lr lp fp mr mp : BitVec 64) (nb fb mb : List (BitVec 8)) (ln cl : BitVec 32) (mdq : Dfrac) : (cursorWriteFmt4ArgsSpec pl cp bp a nr np tvp tv lr lp fp mr mp nb fb mb ln cl mdq).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem cursorWriteFmt4ArgsSpec_frameX30 (pl : LinkPlacement) (cp bp a nr np tvp tv lr lp fp mr mp : BitVec 64) (nb fb mb : List (BitVec 8)) (ln cl : BitVec 32) (mdq : Dfrac) : (cursorWriteFmt4ArgsSpec pl cp bp a nr np tvp tv lr lp fp mr mp nb fb mb ln cl mdq).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cursorWriteFmt4ArgsSpec
 
 set_option maxRecDepth 4000 in
 theorem cursor_write_fmt_4args_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -367,8 +365,7 @@ theorem cursor_write_fmt_4args_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
     ptsToU64 (pl.atomAddr rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix19ON_BROKEN_PIPE_USED_0Atom.id + 16#64) bpDq 0#64 ∗ ptsToU64 locRefPtr .full locPtr ∗ locDataRes locPtr filePtr fileBytes line col ∗
     ptsTo msgRefPtr .full (leBytes64 msgPtr ++ leBytes64 (BitVec.ofNat 64 msgBytes.length)) ∗ ptsTo msgPtr mdq msgBytes ∗
     stderrStream (errInit ++ panicMsg4ArgsBytes lanon_1699e6c0cf99637dfdb5a66151c647f0_91Atom.bytes fileBytes msgBytes 1#64 line col)
-@[simp] theorem withCurrentNameSpec_frameX16 (pl : LinkPlacement) (ep sd lr lp fp mr mp : BitVec 64) (ed bd md : Dfrac) (fb mb ei : List (BitVec 8)) (ln cl : BitVec 32) : (withCurrentNameSpec pl ep sd lr lp fp mr mp ed bd md fb mb ei ln cl).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem withCurrentNameSpec_frameX30 (pl : LinkPlacement) (ep sd lr lp fp mr mp : BitVec 64) (ed bd md : Dfrac) (fb mb ei : List (BitVec 8)) (ln cl : BitVec 32) : (withCurrentNameSpec pl ep sd lr lp fp mr mp ed bd md fb mb ei ln cl).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames withCurrentNameSpec
 
 private structure WcnUpperPreserved (rb r : MachineRegs) : Prop where
   x26_eq : r.x26 = rb.x26
@@ -635,8 +632,7 @@ private theorem reclaim_cl0_96 (s : BitVec 64) (b0 b16 b32 b48 b64 b80 : List (B
   post := fun _ _ => hookLockGlobals pl tp dqLse dqGpc dqLpc dqCur bpDq lseFlag poisonByte 0#8 ∗ ptsTo closure0EnvPtr envDq (leBytes64 locRefPtr ++ leBytes64 msgRefPtr) ∗
     ptsToU64 (closure0EnvPtr + 16#64) envDq stylePtr ∗ ptsToU8 stylePtr stDq 2#8 ∗ ptsToU64 locRefPtr .full locPtr ∗ locDataRes locPtr filePtr fileBytes line col ∗
     ptsTo msgRefPtr .full (leBytes64 msgPtr ++ leBytes64 (BitVec.ofNat 64 msgBytes.length)) ∗ ptsTo msgPtr mdq msgBytes ∗ stderrStream (errInit ++ panicBannerBytes fileBytes line col msgBytes)
-@[simp] theorem defaultHookClosure0Spec_frameX16 (pl : LinkPlacement) (tp ce sd sp lr lp fp mr mp : BitVec 64) (d1 d2 d3 d4 d5 d6 d7 d8 : Dfrac) (lf pb : BitVec 8) (fb mb ei : List (BitVec 8)) (ln cl : BitVec 32) : (defaultHookClosure0Spec pl tp ce sd sp lr lp fp mr mp d1 d2 d3 d4 d5 d6 d7 d8 lf pb fb mb ei ln cl).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem defaultHookClosure0Spec_frameX30 (pl : LinkPlacement) (tp ce sd sp lr lp fp mr mp : BitVec 64) (d1 d2 d3 d4 d5 d6 d7 d8 : Dfrac) (lf pb : BitVec 8) (fb mb ei : List (BitVec 8)) (ln cl : BitVec 32) : (defaultHookClosure0Spec pl tp ce sd sp lr lp fp mr mp d1 d2 d3 d4 d5 d6 d7 d8 lf pb fb mb ei ln cl).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames defaultHookClosure0Spec
 
 set_option maxRecDepth 6000 in
 set_option maxHeartbeats 800000 in

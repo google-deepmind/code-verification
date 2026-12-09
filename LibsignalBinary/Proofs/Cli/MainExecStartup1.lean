@@ -48,19 +48,19 @@ open Arm64 ProofLib
 open Arm64.Process (ElfImage ProcessInputs ProcessInit ProcessOutcome ProcessTerminatedOutcome
   ProcessRunsTo ArgsValid FsValid MAX_ARG_STRLEN STACK_BASE_MIN
   argBytes argLimit bytesOfString buildInitialStack initFsState entryInExecRegion)
-open Carbon (SepProp Dfrac GName VaGranularity Entails MachineRegs ExecAt fullStateWorldAt
+open AtomSep (SepProp Dfrac GName VaGranularity Entails MachineRegs ExecAt fullStateWorldAt
   fullStateWorldAt_eq stateBaseWorldAt_eq memPool StackBelow ptsTo ptsToU32 ptsToU64 ptsTo_append
   regsOwn tpidrOwn brkOwn physMem fdCredit vaSlotsAt vaSlotsAt_add
-  sigActionsOwn sigAltStackOwn sigMaskOwn sigPendingOwn oracleOwn oracleIdxOwn
+  sigActionsOwn sigAltStackOwn sigMaskOwn sigPendingOwn
   stdinStream fdOwn stdioOutFdEntry stdoutStream stderrStream fsEntries
   countFreeDynamicFds countFreeDynamicFds_initFsState countFreeVaSlotsAt pers_dup pure_intro
   pure_sepConj_elim_left sepExists_elim sepConj_emp
   sepConj_mono sepConj_mono_left sepConj_mono_right bupd_bind bupd_frame_l
   bupd_frame_r bupd_mono ghostNatMapAuth ghostNatMapFrag ghostNatMap_lookup protNoneRange
   stopAllowed elf_loadState_adequacy_or_stop_at pureMem_not_processRunsTo_of_steps_diverges)
-open Carbon.ObjLink (LinkPlacement ObjDataAtom TargetRef CodeAtomLoaded RODataAtomLoaded
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom TargetRef CodeAtomLoaded RODataAtomLoaded
   relocSiteAt dataAtomRealizesSlice dataAtomRealizesBytes)
-open Carbon.Process (initMachineRegs memPool_split_at_bound execveStackBaseNat execveArgvPtr
+open AtomSep.Process (initMachineRegs memPool_split_at_bound execveStackBaseNat execveArgvPtr
   loadState_ok_of_valid loadState_state_props
   loadState_vaSlots_and_sigAltStack_at loadState_sigActions loadState_sigMask_and_sigPending)
 open VerifiedLibraries.MuslRust (MuslAllocDepsCtx MuslAllocVmaDepsIfaceAt
@@ -113,17 +113,61 @@ private theorem processTerminatedOutcome_inj {sf : State} {out1 out2 : ProcessOu
   · rw [hs1] at hs2; cases hs2
   · rw [hs1] at hs2; injection hs2 with h; subst h; rfl
 
+private theorem stepReachesTrace_exists_done {prog : Program}
+    {done : State → List Effect → Prop} {s : State} {tr : List Effect}
+    (h : StepReachesTrace prog done s tr) :
+    ∃ sf tr', Steps prog s sf ∧ done sf tr' := by
+  induction h with
+  | here hd => exact ⟨_, _, .refl _, hd⟩
+  | step _ hprog _ ih =>
+    obtain ⟨s', hstep⟩ := hprog
+    obtain ⟨sf, tr', hsteps, hd⟩ := ih s' hstep
+    exact ⟨sf, tr', .step hstep hsteps, hd⟩
+
+private theorem stepReachesTrace_steps_done {prog : Program}
+    {done : State → List Effect → Prop} {s sf : State} {tr : List Effect}
+    (h : StepReachesTrace prog done s tr) (hsteps : Steps prog s sf)
+    (hnot : ∀ u tr', done u tr' → u.status ≠ .Running) (hsf : sf.status ≠ .Running) :
+    ∃ tr', done sf tr' := by
+  induction hsteps generalizing tr with
+  | refl =>
+    cases h with
+    | here hd => exact ⟨_, hd⟩
+    | step hrun _ _ => exact False.elim (hsf hrun)
+  | step h1 _ ih =>
+    cases h with
+    | here hd => exact False.elim (hnot _ _ hd (by cases h1 <;> assumption))
+    | step _ _ hnext => exact ih (hnext _ h1) hsf
+
+private theorem stepReachesTrace_mono_local {prog : Program}
+    {done1 done2 : State → List Effect → Prop} {s : State} {tr : List Effect}
+    (h : StepReachesTrace prog done1 s tr) (himp : ∀ u tr', done1 u tr' → done2 u tr') :
+    StepReachesTrace prog done2 s tr := by
+  induction h with
+  | here hd => exact .here (himp _ _ hd)
+  | step hrun hprog _ ih => exact .step hrun hprog ih
+
+private theorem not_running_of_terminated_local {sf : State} {out : ProcessOutcome}
+    (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
+  rcases h with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> (rw [hs]; intro h'; nomatch h')
+
 theorem cliRunsTo_unique {elf : ElfImage} {i : Inputs} {o o' : Outcome}
     (h1 : CliRunsTo elf i o) (h2 : CliRunsTo elf i o') : o' = o := by
-  rcases h1 with ⟨s1, hl1, hterm1, _⟩
-  rcases h2 with ⟨s2, hl2, _, hpart2⟩
+  rcases h1 with ⟨s1, hl1, hpr1⟩
+  rcases h2 with ⟨s2, hl2, hpr2⟩
   rw [hl1] at hl2; injection hl2 with hs_eq; subst hs_eq
-  rcases hterm1 with ⟨out1, ⟨sf, hsteps, htout1⟩, hm1⟩ | ⟨_, _, _, hfalse⟩
-  · rcases hpart2 sf hsteps with ⟨out2, htout2, hm2⟩ | ⟨_, hfalse⟩ | ⟨hrun, _⟩
+  obtain ⟨sf, _, hsteps, hd1⟩ := stepReachesTrace_exists_done hpr1
+  rcases hd1 with ⟨out1, htout1, hm1, _⟩ | ⟨_, hfalse⟩
+  · obtain ⟨_, hd2⟩ := stepReachesTrace_steps_done hpr2 hsteps
+      (fun _ _ hd => by
+        rcases hd with ⟨_, ht, _, _⟩ | ⟨_, hf⟩
+        · exact not_running_of_terminated_local ht
+        · exact False.elim hf)
+      (not_running_of_terminated_local htout1)
+    rcases hd2 with ⟨out2, htout2, hm2, _⟩ | ⟨_, hfalse⟩
     · rw [← processTerminatedOutcome_inj htout1 htout2] at hm2
       exact outcomeMatchesProcess_inj hm2 hm1
     · exact False.elim hfalse
-    · rcases htout1 with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> (rw [hs] at hrun; cases hrun)
   · exact False.elim hfalse
 
 theorem cliRun_eq_some_of_runsTo {elf : ElfImage} {i : Inputs} {o : Outcome}
@@ -353,7 +397,6 @@ theorem cli_world_init_at (vg : VaGranularity) {elf : ElfImage} {i : Inputs} {s0
         physMem (2 ^ 30) ∗ fdCredit (FsState.maxOpenFds - 3) ∗
         (vaSlotsAt vg vg.initSupply ∗ vaSlotsAt vg (countFreeVaSlotsAt vg s0.mem - vg.initSupply)) ∗
         sigActionsOwn (fun _ => {}) ∗ sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗ sigPendingOwn 0#64 ∗
-        oracleOwn .full s0.oracle ∗ oracleIdxOwn s0.oracleIdx ∗
         stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full (initFsState (cliProcessInputs i)).entries ∗
         (memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ∗
           memPool s0.mem (fun a => decide (STACK_BASE_MIN ≤ a.toNat)))) ⊢
@@ -437,12 +480,12 @@ theorem mkMallocngIfaceGib2_hasBlockVaLimit {onExit : ProcessOutcome → Prop} {
   change (MallocngBlock γ ptr req ∗ MallocngHeapPAt .gib2 Gib2IfacePred γ pl physAvail slotsAvail) ⊢
     ⌜ptr.toNat + req ≤ USER_VA_LIMIT⌝
   unfold MallocngBlock MallocngHeapPAt
-  rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun allocId => ?_
-  rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun info => ?_
-  rw [Carbon.sepExists_sepConj_right]; refine sepExists_elim fun st => ?_
-  rw [Carbon.sepExists_sepConj_right]; refine sepExists_elim fun physExtra => ?_
-  rw [Carbon.sepExists_sepConj_right]; refine sepExists_elim fun slotsExtra => ?_
-  rw [Carbon.sepExists_sepConj_right]; refine sepExists_elim fun retiredIds => ?_
+  rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun allocId => ?_
+  rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun info => ?_
+  rw [AtomSep.sepExists_sepConj_right]; refine sepExists_elim fun st => ?_
+  rw [AtomSep.sepExists_sepConj_right]; refine sepExists_elim fun physExtra => ?_
+  rw [AtomSep.sepExists_sepConj_right]; refine sepExists_elim fun slotsExtra => ?_
+  rw [AtomSep.sepExists_sepConj_right]; refine sepExists_elim fun retiredIds => ?_
   have hpure_pull :
       ((⌜ptr ≠ 0#64 ∧ ptr.toNat % 16 = 0 ∧ ptr.toNat + req ≤ 2 ^ 64 ∧
           info.ptr = ptr ∧ info.reqSize = req⌝ ∗
@@ -527,36 +570,27 @@ theorem mkMallocngIfaceGib2_hasBlockVaLimit {onExit : ProcessOutcome → Prop} {
 @[simp] theorem sampleNttStuckAdequacyAt_gib2 (elf : ElfImage) (pl : LinkPlacement) :
     SampleNttStuckAdequacyAt .gib2 elf pl = SampleNttStuckAdequacy elf pl := rfl
 
-private theorem step_pureMem_det {s s1 s2 : State}
-    (h1 : Step Program.pureMem s s1) (h2 : Step Program.pureMem s s2) : s1 = s2 := by
-  have hex : Program.pureMem.externAt? s.pc = none := rfl
-  cases h1 <;> cases h2 <;> simp_all
+/-- Deterministic-predicate variant of `SampleNttStuckAdequacyAt` sound under relational syscalls:
+when `P` identifies at most one `Outcome`, demonic `ProcessRunsTo` for `∃ o, P o ∧ OutcomeMatchesProcess o`
+lifts to `CliRunsTo elf i o₀` for the unique `o₀` satisfying `P`. -/
+@[expose] def SampleNttStuckAdequacyDetAt (vg : VaGranularity)
+    (elf : ElfImage) (pl : LinkPlacement) : Prop :=
+  ∀ (i : Inputs) (s0 : State) (P : Outcome → Prop),
+    (∀ o1 o2, P o1 → P o2 → o1 = o2) →
+    elf.loadState (cliProcessInputs i) = .ok s0 →
+    CryptoSampleNttSymtab elf pl →
+    ((fullStateWorldAt vg s0 ∗
+      SampleNttExcuseCtx (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) pl) ⊢
+      ExecAt (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) elf.entry) →
+    OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i P
 
-private theorem step_status_running {prog : Program} {s s' : State}
-    (h : Step prog s s') : s.status = .Running := by
-  cases h <;> assumption
+abbrev SampleNttStuckAdequacyDet (elf : ElfImage) (pl : LinkPlacement) : Prop :=
+  SampleNttStuckAdequacyDetAt .gib2 elf pl
 
-private theorem steps_pureMem_term_eq {s0 s1 s2 : State}
-    (h1 : Steps Program.pureMem s0 s1) (ht1 : s1.status ≠ .Running)
-    (h2 : Steps Program.pureMem s0 s2) (ht2 : s2.status ≠ .Running) : s2 = s1 := by
-  induction h1 with
-  | refl =>
-    cases h2 with
-    | refl => rfl
-    | step hs _ => exact False.elim (ht1 (step_status_running hs))
-  | step hs1 _ ih =>
-    cases h2 with
-    | refl => exact False.elim (ht2 (step_status_running hs1))
-    | step hs2 hrest2 => exact ih ht1 (step_pureMem_det hs1 hs2 ▸ hrest2)
-
-private theorem not_running_of_terminated {sf : State} {out : ProcessOutcome}
-    (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
-  rcases h with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> (rw [hs]; intro h'; nomatch h')
-
-/-- Whole-process `SampleNttStuckAdequacyAt vg` discharge via `elf_loadState_adequacy_or_stop_at`. -/
-theorem sampleNttStuckAdequacyAt_holds (vg : VaGranularity)
-    (elf : ElfImage) (pl : LinkPlacement) : SampleNttStuckAdequacyAt vg elf pl := by
-  intro i s0 P hload hsym hexec
+/-- Whole-process `SampleNttStuckAdequacyDetAt vg` discharge via `elf_loadState_adequacy_or_stop_at`. -/
+theorem sampleNttStuckAdequacyDetAt_holds (vg : VaGranularity)
+    (elf : ElfImage) (pl : LinkPlacement) : SampleNttStuckAdequacyDetAt vg elf pl := by
+  intro i s0 P hdet hload hsym hexec
   have htop : (cliProcessInputs i).init.stackTop.toNat ≤ USER_VA_LIMIT := by
     change ({ stackSize := 8388608, auxv := { hwcap := 0x2319fb#64 } } : ProcessInit).stackTop.toNat ≤ USER_VA_LIMIT
     decide
@@ -564,17 +598,15 @@ theorem sampleNttStuckAdequacyAt_holds (vg : VaGranularity)
     (sepConj_mono_right (fullStateWorldAt vg s0) (stopAllowed_entails_sampleNttExcuseCtx _ pl))
     hexec
   rcases elf_loadState_adequacy_or_stop_at vg htop hload hexec' with hruns | ⟨u, hsteps, hrun_u, hdiv⟩
-  · rcases hruns.1 with ⟨out, ⟨sf, hsf_steps, htout⟩, o, hP, hm⟩ | ⟨_, _, _, hfalse⟩
-    · have hruns_o : CliRunsTo elf i o :=
-        ⟨s0, hload, Or.inl ⟨out, ⟨sf, hsf_steps, htout⟩, hm⟩, fun s' hst => by
-          rcases hruns.2 s' hst with ⟨out', htout', _⟩ | ⟨_, hfalse⟩ | hcont
-          · have h_eq := steps_pureMem_term_eq hsf_steps (not_running_of_terminated htout)
-              hst (not_running_of_terminated htout')
-            subst h_eq
-            exact Or.inl ⟨out, htout, hm⟩
-          · exact False.elim hfalse
-          · exact Or.inr (Or.inr hcont)⟩
-      exact Or.inl ⟨o, cliRun_eq_some_of_runsTo hruns_o, hP⟩
+  · obtain ⟨_, _, _, hd0⟩ := stepReachesTrace_exists_done hruns
+    rcases hd0 with ⟨_, _, ⟨o0, hPo0, _⟩, _⟩ | ⟨_, hfalse⟩
+    · have hruns_o : CliRunsTo elf i o0 :=
+        ⟨s0, hload, stepReachesTrace_mono_local hruns fun _ _ hd => by
+          rcases hd with ⟨out', htout', ⟨o', hPo', hm'⟩, htr'⟩ | ⟨_, hf⟩
+          · rw [hdet o' o0 hPo' hPo0] at hm'
+            exact Or.inl ⟨out', htout', hm', htr'⟩
+          · exact False.elim hf⟩
+      exact Or.inl ⟨o0, cliRun_eq_some_of_runsTo hruns_o, hPo0⟩
     · exact False.elim hfalse
   · have hnone : cliRun elf i = none := by
       unfold cliRun
@@ -586,10 +618,10 @@ theorem sampleNttStuckAdequacyAt_holds (vg : VaGranularity)
       · rfl
     exact Or.inr ⟨hnone, s0, u, hload, hsteps, hrun_u, sampleNttStuckAtPl_to_elf hsym hdiv.2.1⟩
 
-/-- `.gib2` whole-process `SampleNttStuckAdequacy elf pl` discharge. -/
-theorem sampleNttStuckAdequacy_holds (elf : ElfImage) (pl : LinkPlacement) :
-    SampleNttStuckAdequacy elf pl :=
-  sampleNttStuckAdequacyAt_holds .gib2 elf pl
+/-- `.gib2` whole-process `SampleNttStuckAdequacyDet elf pl` discharge. -/
+theorem sampleNttStuckAdequacyDet_holds (elf : ElfImage) (pl : LinkPlacement) :
+    SampleNttStuckAdequacyDet elf pl :=
+  sampleNttStuckAdequacyDetAt_holds .gib2 elf pl
 
 structure CliStartupPlacement (pl : LinkPlacement) (entryAddr : BitVec 64) : Prop where
   full : LibsignalCliFullPlacement pl entryAddr := by exact {}

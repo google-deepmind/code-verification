@@ -108,7 +108,7 @@ open CryptoVerification.SignalSession (CliPqxdhBinaryCorrect
   CliReachesSampleNttStuck CliRun CliSpecPqxdh CliSpecPqxdhOrExcusedAbort
   Inputs cliRun realPEParams)
 open CryptoVerification.E2E (Bytes CliGameAdversary CliGameAdversaryPerInstanceBounded
-  CliKemFailProb CliPqxdhAdvantage CliPqxdhExcusedAbort PEParams SessAdv
+  CliHonestSendCoins CliKemFailProb CliPqxdhAdvantage CliPqxdhExcusedAbort PEParams SessAdv
   UnreachedPqxdhPrimitives bhAdapterCostBudget bhAdapterCostBudgetByKind bhE2ECostBudget
   bhE2ECostBudgetByKindN cliGameAdversaryReassoc configRefuseEarlyBobCorr
   keyIndReductionBudget modelPrims paramsIdsWithSpqr realUnreachedPrims
@@ -150,7 +150,8 @@ open Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge (gameRTrackHalte
 open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (modelPrims_spqrOutBounded)
 open Computational.Proofs.WordRAM.Compile.MacroWordAtomic (pk_len)
 open Computational.Proofs.WordRAM.Form1.Cli.ClampOutBh (CliHaltedPointwiseCoupled
-  bhTargetAdvPerInstanceBounded_of_target cliDslRawClause1_elf_of_BA
+  CliHonestModelAligned bhTargetAdvPerInstanceBounded_of_target
+  cliDslRawClause1_elf_honestCoins_of_aligned cliDslRawClause1_elf_of_BA
   cliDslRawClause1_elf_of_coupled)
 open Computational.Proofs.WordRAM.Form1.Cli.Link (cliDslAdvK cliDslBA cliDslRe)
 open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (AdvKMPrimLinkBSlack
@@ -429,6 +430,7 @@ true`) represented by SC5's `BhMPrimOrGameRAMWithin.withMPrim` at `bhAnsBudgetTi
       ∃ B_A : OracleComp (unifSpec + BhG S ℓ) Bool,
         TargetAdvPerInstanceBounded B_A b qStart qs ∧
         CliHaltedPointwiseCoupled S ℓ X qep A B_A ∧
+        CliHonestModelAligned S ℓ X qep A B_A ∧
         (∃ advK_ram : BoundedAdv (KeyIndAdversary S) b_ki,
           KeyIndMPrimRAMWithin ℓ X25519Pt S MP w n T_ki (ramLinkFactor * D_A + D_cli)
             b_ki.q_total cAdvK advK_ram.1.run ∧
@@ -491,6 +493,7 @@ theorem cliAbstractConclusion_elf_of_cliLink (D_cli D_ki D_sess : ℕ)
     (hSetup : SetupFits32 S)
     (hP : CryptoWellFormedPrimitivesδ (modelPrims X realPEParams))
     (δ_kem : ℝ≥0∞) (hKemBin : KemDeltaCorrect (modelPrims X realPEParams) δ_kem)
+    (δ_spqr : ℝ≥0∞) (hSpqrKem : realPEParams.Q.K.CorrectWith δ_spqr)
     (qep : ℕ) (hℓ : ℓ < 10 ^ 6) (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
     (hq32 : ∀ k < qStart, 2 * (qs k + 1) + 25002 < 2 ^ 32)
     (w n T_A D_A : ℕ)
@@ -499,11 +502,12 @@ theorem cliAbstractConclusion_elf_of_cliLink (D_cli D_ki D_sess : ℕ)
     (hFitsD : Fits w (ramLinkFactor * D_A + D_cli))
     (A : CliGameAdversary S ℓ (BitVec 512))
     (hA : CliGameAdversaryPerInstanceBounded A b qStart qs)
+    (hCoins : CliHonestSendCoins A)
     (hRAM : GameAdvRAMWithinBudget (BhCliGA S ℓ) w n (cliGameAnsBudget S ℓ qep) T_A
       (b.q_total + qStart + ∑ k ∈ Finset.range qStart, qs k) D_A (cliGameAdversaryReassoc A))
     (hLinks : CliAbstractLinksAt D_cli D_ki D_sess S ℓ) :
     CliAbstractConclusion D_cli D_ki D_sess S ℓ w n T_A D_A (cliRun elf) X
-      (modelPrims X realPEParams) (some (CliReachesSampleNttStuck elf)) δ_kem qep b
+      (modelPrims X realPEParams) (some (CliReachesSampleNttStuck elf)) δ_kem δ_spqr qep b
       qStart qs A := by
   let P := modelPrims X realPEParams
   let MP := cliModelPrimsA ℓ P
@@ -520,12 +524,13 @@ theorem cliAbstractConclusion_elf_of_cliLink (D_cli D_ki D_sess : ℕ)
   let cSess := cliSessMPrimCap S ℓ qep b qStart qs
   let Re := cliDslRe S ℓ X qep b qStart qs
   have hSG := realSessionGroupAndKemOK hℓ
-  obtain ⟨B_A, hB_tgt, hCoupled, ⟨advK_ram, hAdvK_mprim, hAdvK_eqOn, hAdvK_shared⟩, hClause2, hSessLeaf⟩ :=
+  obtain ⟨B_A, hB_tgt, _hCoupled, hAligned, ⟨advK_ram, hAdvK_mprim, hAdvK_eqOn, hAdvK_shared⟩,
+      hClause2, hSessLeaf⟩ :=
     hLinks hSetup hℓ X hP δ_kem hKemBin qep b qStart qs hq32 w n T_A D_A hwWin hnMin hW hFitsD
       A hA hRAM
   obtain ⟨_hQB_dsl, _hMQ_dsl, hRaw⟩ :=
-    cliDslRawClause1_elf_of_coupled S ℓ elf X hSpec hP δ_kem hKemBin qep hℓ b qStart qs A
-      B_A hB_tgt hCoupled
+    cliDslRawClause1_elf_honestCoins_of_aligned S ℓ elf X hSpec hP δ_kem hKemBin δ_spqr hSpqrKem
+      qep hℓ b qStart qs hq32 A hA hCoins B_A hB_tgt hAligned
   have hKiRealEq :
       KeyInd1KeyRealAdvantage S P ⟨Re.kindRed.eval (fun _ => B_A) ()⟩ =
         KeyInd1KeyRealAdvantage S P advK_ram.1 :=
@@ -604,12 +609,13 @@ theorem cliElfSecureAnyKemAbstractAt_of_cliLink (D_cli D_ki D_sess : ℕ)
         (cliRun elf) X realPEParams)
     (hLinks : CliAbstractLinksAt D_cli D_ki D_sess S ℓ) :
     CliPqxdhElfSecureAnyKemAbstractAt D_cli D_ki D_sess S ℓ elf := by
-  intro hSetup kemKeyGen _X _P hKemValid hKemColl δ_kem hKemBin qep hℓ b qStart qs hq32
-    w n T_A D_A hwWin hnMin hW hFitsD A hA hRAM
+  intro hSetup kemKeyGen _X _P hKemValid hKemColl δ_kem hKemBin δ_spqr hSpqrKem qep hℓ b qStart qs
+    hq32 w n T_A D_A hwWin hnMin hW hFitsD A hA hCoins hRAM
   exact cliAbstractConclusion_elf_of_cliLink D_cli D_ki D_sess S ℓ elf
     (realUnreachedPrims kemKeyGen) (hSpec _) hSetup
     (cryptoWellFormedPrimitivesδ_realUnreachedPrims kemKeyGen hKemValid hKemColl)
-    δ_kem hKemBin qep hℓ b qStart qs hq32 w n T_A D_A hwWin hnMin hW hFitsD A hA hRAM hLinks
+    δ_kem hKemBin δ_spqr hSpqrKem qep hℓ b qStart qs hq32 w n T_A D_A hwWin hnMin hW hFitsD A hA
+    hCoins hRAM hLinks
 
 /-- **Unconditional Kyber-1024 specialization (`CliPqxdhElfSecureAnyKemAbstractAt` →
 `CliPqxdhElfSecureAbstractAt`)** via `kyber1024_kem_delta_correct_proof`. -/
@@ -618,10 +624,10 @@ theorem cliElfSecureAbstractAt_of_anyKem (D_cli D_ki D_sess : ℕ)
     (hAny : CliPqxdhElfSecureAnyKemAbstractAt D_cli D_ki D_sess S ℓ elf) :
     CliPqxdhElfSecureAbstractAt D_cli D_ki D_sess S ℓ elf := by
   obtain ⟨hValid, hDelta⟩ := kyber1024_kem_delta_correct_proof
-  intro hSetup hKemColl ε hGap qep hℓ b qStart qs hq32 w n T_A D_A hwWin hnMin hW hFitsD
-    A hA hRAM
+  intro hSetup hKemColl ε hGap δ_spqr hSpqrKem qep hℓ b qStart qs hq32 w n T_A D_A hwWin hnMin
+    hW hFitsD A hA hCoins hRAM
   exact hAny hSetup kyber1024KemKeyGen hValid hKemColl (ε + 1 / 2 ^ 112) (hDelta ε hGap)
-    qep hℓ b qStart qs hq32 w n T_A D_A hwWin hnMin hW hFitsD A hA hRAM
+    δ_spqr hSpqrKem qep hℓ b qStart qs hq32 w n T_A D_A hwWin hnMin hW hFitsD A hA hCoins hRAM
 
 /-- **Abstract ELF-direct CLI security (`CliPqxdhElfSecureAbstractAt`)** at concrete
 `kyber1024KemKeyGen` from `CliAbstractLinksAt`. -/

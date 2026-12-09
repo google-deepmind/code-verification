@@ -11,14 +11,15 @@ module
 
 public import Arm64
 public import Arm64.Trusted.Process
+public import Arm64.Testing.Harness.SyscallExec
 
 /-!
 # Linux VFS Syscall Differential Trace Generators
 
 Defines `dumpFsDiffTrace`, `dumpMmapDiffTrace`, and `dumpSigaltstackDiffTrace`, which execute
-Linux AArch64 VFS, memory-mapping, and signal-stack syscall traces directly via `Arm64.execSyscall`
-and print comma-separated outcomes for differential comparison against the host Linux kernel in
-`tools/run-trusted-tests/src/fs_linux_diff_tests.rs`.
+Linux AArch64 VFS, memory-mapping, and signal-stack syscall traces directly via
+`Arm64.execSyscallDefault` and print comma-separated outcomes for differential comparison against
+the host Linux kernel in `tools/run-trusted-tests/src/fs_linux_diff_tests.rs`.
 -/
 
 @[expose] public section
@@ -27,7 +28,7 @@ namespace Testing.Generators
 
 open Arm64
 
-/-- Execute the CWD-relative FS syscall trace directly via `execSyscall` and emit comma-separated
+/-- Execute the CWD-relative FS syscall trace directly via `execSyscallDefault` and emit comma-separated
     results (`ioctl`, `clock_gettime`, `openat`, `fstat`, `pread64`, `read`, `lseek` across
     `SEEK_SET`/`SEEK_CUR`/`SEEK_END`, `close`, `write`, `fcntl` `F_GETFD`/`F_SETFD`) for
     differential testing against the host Linux kernel in
@@ -54,7 +55,7 @@ def dumpFsDiffTrace : IO Unit := do
         files := [("a", [65#8, 66#8, 67#8, 68#8, 69#8, 70#8, 71#8])] }
     { mem, os := { fs } }
   let step (s : State) (nr x0 x1 x2 x3 : BitVec 64) : State :=
-    execSyscall (((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2).writeReg64 .x3 x3)
+    execSyscallDefault (((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2).writeReg64 .x3 x3)
   -- Directory lifecycle via `openat("d", O_RDONLY)` & `openat("d", O_RDONLY|O_CLOEXEC)` -> `fstat` -> `read` (-EISDIR, in-range unmapped -> -EISDIR, count=2^63 -> -EFAULT) -> `write` (-EBADF) -> `fcntl` (`F_GETFD`/`F_SETFD`) -> `close`
   let sDirOpen       := step s0       SYS_OPENAT (-100#64) 0x2020#64  0#64                 0#64 -- open dir "d" -> 3
   let sDirStat       := step sDirOpen SYS_FSTAT  3#64      0x2400#64  0#64                 0#64 -- stat dir "d" -> 0
@@ -230,7 +231,7 @@ def dumpFsDiffTrace : IO Unit := do
   ]
   IO.println (String.intercalate "," (vals.map toString))
 
-/-- Execute an 11-step guard-page memory syscall trace directly via `execSyscall` and emit 11
+/-- Execute an 11-step guard-page memory syscall trace directly via `execSyscallDefault` and emit 11
     comma-separated results for differential testing against the host Linux kernel in
     `tools/run-trusted-tests/src/fs_linux_diff_tests.rs` (`mmap_guard_trace_matches_linux_kernel`).
     Addresses are reported relative to the base `B` of a three-page read/write mapping so the
@@ -253,7 +254,7 @@ def dumpMmapDiffTrace : IO Unit := do
     |>.setFd 3#64 (some { path := "/out", accMode := .wronly })
   let s0 : State := { mem, os := { fs } }
   let step (s : State) (nr x0 x1 x2 x3 : BitVec 64) : State :=
-    execSyscall ((((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2).writeReg64
+    execSyscallDefault ((((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2).writeReg64
       .x3 x3).writeReg64 .x4 (-1#64) |>.writeReg64 .x5 0#64)
   let s1 := step s0 SYS_MMAP (base + 0x1000#64) 0x1000#64 0#64 0x32#64     -- MAP_FIXED PROT_NONE -> B + 0x1000
   let s2 := step s1 SYS_WRITE 3#64 (base + 0x1000#64) 1#64 0#64            -- write from PROT_NONE -> -14
@@ -280,12 +281,12 @@ def dumpMmapDiffTrace : IO Unit := do
   IO.println (String.intercalate "," (vals.map toString))
 
 /-- Execute `MAP_STACK` `mmap` and `sigaltstack` (`SYS_SIGALTSTACK = 132`) edge cases through
-    `Arm64.execSyscall` and print comma-separated `Int` outcomes for differential comparison
+    `Arm64.execSyscallDefault` and print comma-separated `Int` outcomes for differential comparison
     against the host Linux kernel (`fs_linux_diff_tests::sigaltstack_and_map_stack_trace_matches_linux_kernel`). -/
 def dumpSigaltstackDiffTrace : IO Unit := do
   let sInit : State := { sp := 0x7fff_0000#64, os := { physMemAvail := 2 ^ 30 } }
   let call6 (s : State) (nr x0 x1 x2 x3 x4 x5 : BitVec 64) : State :=
-    execSyscall (((((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2).writeReg64
+    execSyscallDefault (((((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2).writeReg64
       .x3 x3).writeReg64 .x4 x4).writeReg64 .x5 x5)
   let sMap := call6 sInit SYS_MMAP 0#64 0x4000#64 3#64 MMAP_FLAGS_PRIVATE_ANON_STACK (-1#64) 0#64
   let base := sMap.readReg64 .x0
@@ -378,7 +379,7 @@ def dumpSigaltstackDiffTrace : IO Unit := do
 
 /-- Execute `madvise` (`SYS_MADVISE = 233`) validation-order and fork-advice probes over both
     anonymous (`MAP_PRIVATE | MAP_ANONYMOUS`) and file-backed (`Snapshot.Region` with
-    `nonAnonLen = 4096`) pages through `Arm64.execSyscall` and print comma-separated `Int`
+    `nonAnonLen = 4096`) pages through `Arm64.execSyscallDefault` and print comma-separated `Int`
     outcomes for differential comparison against the live host Linux kernel
     (`fs_linux_diff_tests::madvise_wipeonfork_and_einval_trace_matches_linux_kernel`). -/
 def dumpMadviseDiffTrace : IO Unit := do
@@ -403,7 +404,7 @@ def dumpMadviseDiffTrace : IO Unit := do
     | .ok s => pure s
     | .error e => throw (IO.userError s!"dumpMadviseDiffTrace: loadState failed: {e}")
   let call3 (s : State) (nr x0 x1 x2 : BitVec 64) : State :=
-    execSyscall ((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2)
+    execSyscallDefault ((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2)
   let fileVa : BitVec 64 := 0x20000#64
   let anonVa : BitVec 64 := 0x21000#64
   let unmapVa : BitVec 64 := 0x90000#64

@@ -29,7 +29,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.MainRunReloc3
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
   ptsTo_append
@@ -56,18 +56,18 @@ open LibsignalBinary.Proofs.Cli.MainRunReloc2 (
 /-! ## 1. `readSlice` & `ptsTo` Block-Move Reassembly Helpers -/
 
 theorem leBytes64_readSlice0 {bs : List (BitVec 8)} {off : Nat} (h : off + 8 ≤ bs.length) :
-    leBytes64 (word64OfBytesLE (Carbon.Pure.readSlice bs off 8) 0) =
+    leBytes64 (word64OfBytesLE (AtomSep.Pure.readSlice bs off 8) 0) =
       (bs.drop off).take 8 := by
-  dsimp only [Carbon.Pure.readSlice]
-  rw [Carbon.Pure.leBytes64_word64OfBytesLE (xs := (bs.drop off).take 8) (off := 0)
+  dsimp only [AtomSep.Pure.readSlice]
+  rw [AtomSep.Pure.leBytes64_word64OfBytesLE (xs := (bs.drop off).take 8) (off := 0)
     (by simp [Nat.min_eq_left (by omega : 8 ≤ bs.length - off)])]
   simp [List.take_take]
 
 theorem leBytes128_readSlice0 {bs : List (BitVec 8)} {off : Nat} (h : off + 16 ≤ bs.length) :
-    leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs off 16) 0) =
+    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 16) 0) =
       (bs.drop off).take 16 := by
-  dsimp only [Carbon.Pure.readSlice]
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (xs := (bs.drop off).take 16) (off := 0)
+  dsimp only [AtomSep.Pure.readSlice]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := (bs.drop off).take 16) (off := 0)
     (by simp [Nat.min_eq_left (by omega : 16 ≤ bs.length - off)])]
   simp [List.take_take]
 
@@ -75,7 +75,7 @@ theorem ptsTo_join_slice64 {dst : BitVec 64} {bs : List (BitVec 8)} {off : Nat}
     (hdst : dst.toNat + (off + 8) ≤ 2 ^ 64) (hlen : off + 8 ≤ bs.length) :
     (ptsTo dst .full (bs.take off) ∗
       ptsToU64 (dst + BitVec.ofNat 64 off) .full
-        (word64OfBytesLE (Carbon.Pure.readSlice bs off 8) 0)) =
+        (word64OfBytesLE (AtomSep.Pure.readSlice bs off 8) 0)) =
       ptsTo dst .full (bs.take (off + 8)) := by
   dsimp only [ptsToU64]
   rw [leBytes64_readSlice0 hlen, List.take_add]
@@ -89,7 +89,7 @@ theorem ptsTo_join_slice128 {dst : BitVec 64} {bs : List (BitVec 8)} {off : Nat}
     (hdst : dst.toNat + (off + 16) ≤ 2 ^ 64) (hlen : off + 16 ≤ bs.length) :
     (ptsTo dst .full (bs.take off) ∗
       ptsToU128 (dst + BitVec.ofNat 64 off) .full
-        (word128OfBytesLE (Carbon.Pure.readSlice bs off 16) 0)) =
+        (word128OfBytesLE (AtomSep.Pure.readSlice bs off 16) 0)) =
       ptsTo dst .full (bs.take (off + 16)) := by
   dsimp only [ptsToU128]
   rw [leBytes128_readSlice0 hlen, List.take_add]
@@ -131,11 +131,11 @@ private theorem boxSlice_reattach (block : BitVec 64 → Nat → SepProp)
     (ptsTo dst .full bs16 ∗ BoxSliceDetached block bs bs16) ⊢
       RustBoxSliceOwn block dst .full bs := by
   unfold BoxSliceDetached RustBoxSliceOwn
-  rw [Carbon.sepExists_sepConj_right]; apply sepExists_elim; intro bufPtr
+  rw [AtomSep.sepExists_sepConj_right]; apply sepExists_elim; intro bufPtr
   apply pull_pure_2r; rintro ⟨hl63, hne, hbnd, hbs16⟩
   rw [hbs16, ptsTo_append (addr := dst) (by simp)]
   refine Entails.trans ?_ (sepExists_intro _ bufPtr)
-  simp only [Carbon.length_leBytes64, ↓reduceIte]
+  simp only [AtomSep.length_leBytes64, ↓reduceIte]
   exact pure_sepConj_intro_left ⟨hdst, hl63, hne, hbnd⟩ (by dsimp only [ptsToU64]; sep_cancel)
 
 @[expose] def OptBoxSliceDetached (block : BitVec 64 → Nat → SepProp)
@@ -172,7 +172,7 @@ private theorem optBoxSlice_reattach (block : BitVec 64 → Nat → SepProp)
   cases opt with
   | none =>
     dsimp only [OptBoxSliceDetached, OptBoxSliceOwn]
-    rw [Carbon.sepExists_sepConj_right]; apply sepExists_elim; intro tail8
+    rw [AtomSep.sepExists_sepConj_right]; apply sepExists_elim; intro tail8
     apply pull_pure_2r; rintro ⟨ht8, hbs16⟩
     rw [hbs16, ptsTo_append (addr := dst) (by simp [ht8])]
     refine Entails.trans ?_ (sepExists_intro _ tail8)
@@ -208,17 +208,17 @@ theorem smOwn_detach (block : BitVec 64 → Nat → SepProp)
   unfold SignalMessageOwn PublicKeyAt
   apply sepExists_elim; intro pad7; apply pure_sepConj_elim_left; rintro ⟨hp120, hpad7⟩
   sep_rw [rustVecU8Own_open_slice block ptr .full sm.pqRatchet]
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro pqCap
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro pqPtr
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro pqCap
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro pqPtr
   rw [sepConj_assoc]; apply pure_sepConj_elim_left; rintro ⟨_, hpq_le, hpq63, hpq_ne, hpq_bnd, _⟩
   sep_rw [boxSlice_detach block (ptr + 0x18#64) sm.ciphertext]
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bCt
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bCt
   rw [sepConj_assoc]; apply pure_sepConj_elim_left; intro hbCt
   sep_rw [boxSlice_detach block (ptr + 0x28#64) sm.serialized]
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bSer
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bSer
   rw [sepConj_assoc]; apply pure_sepConj_elim_left; intro hbSer
   sep_rw [optBoxSlice_detach block (ptr + 0x58#64) addrs]
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bAddr
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bAddr
   rw [sepConj_assoc]; apply pure_sepConj_elim_left; intro hbAddr
   sep_rw [pure_to_emp ((ptr + 0x38#64).toNat + 32 ≤ 2 ^ 64)]
   let bPq := leBytes64 (BitVec.ofNat 64 pqCap) ++ leBytes64 pqPtr ++
@@ -253,11 +253,11 @@ theorem smOwn_detach (block : BitVec 64 → Nat → SepProp)
     rw [ptsTo_append (addr := ptr) (by simp [hbCt])]
     rw [ptsTo_append (addr := ptr) (by simp)]
     rw [ptsTo_append (addr := ptr) (by simp)]
-    simp only [List.length_append, Carbon.length_leBytes64, hbCt, hbSer, hbPk, hbAddr,
+    simp only [List.length_append, AtomSep.length_leBytes64, hbCt, hbSer, hbPk, hbAddr,
       Nat.reduceAdd]
     rw [ptsTo_append (addr := ptr + 0x68#64) (by simp [hpad7])]
     rw [ptsTo_append (addr := ptr + 0x68#64) (by simp)]
-    simp only [List.length_append, Carbon.length_leBytes32,
+    simp only [List.length_append, AtomSep.length_leBytes32,
       Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
     have h70 := ptsTo_append (addr := ptr + 0x70#64) (dq := .full)
       (bs1 := [sm.messageVersion]) (bs2 := pad7) (by simp [hpad7])
@@ -297,7 +297,7 @@ theorem smOwn_reattach (block : BitVec 64 → Nat → SepProp)
     (ptsTo dst .full bs120 ∗ SmDetached block sm addrs bs120) ⊢
       SignalMessageOwn block dst .full sm addrs := by
   unfold SmDetached SignalMessageOwn PublicKeyAt
-  simp only [Carbon.sepExists_sepConj_right]
+  simp only [AtomSep.sepExists_sepConj_right]
   apply sepExists_elim; intro pqCap; apply sepExists_elim; intro pqPtr
   apply sepExists_elim; intro bCt; apply sepExists_elim; intro bSer
   apply sepExists_elim; intro bAddr; apply sepExists_elim; intro pad7
@@ -323,11 +323,11 @@ theorem smOwn_reattach (block : BitVec 64 → Nat → SepProp)
     rw [ptsTo_append (addr := dst) (by simp [hbCt])]
     rw [ptsTo_append (addr := dst) (by simp)]
     rw [ptsTo_append (addr := dst) (by simp)]
-    simp only [List.length_append, Carbon.length_leBytes64, hbCt, hbSer, hbPk, hbAddr,
+    simp only [List.length_append, AtomSep.length_leBytes64, hbCt, hbSer, hbPk, hbAddr,
       Nat.reduceAdd]
     rw [ptsTo_append (addr := dst + 0x68#64) (by simp [hpad7])]
     rw [ptsTo_append (addr := dst + 0x68#64) (by simp)]
-    simp only [List.length_append, Carbon.length_leBytes32,
+    simp only [List.length_append, AtomSep.length_leBytes32,
       Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
     have h70 := ptsTo_append (addr := dst + 0x70#64) (dq := .full)
       (bs1 := [sm.messageVersion]) (bs2 := pad7) (by simp [hpad7])
@@ -392,7 +392,7 @@ private theorem optPreKeyId_reattach {dst : BitVec 64} {opt : Option (BitVec 32)
   cases opt with
   | none =>
     dsimp only [OptPreKeyIdDetached, OptPreKeyIdAt]
-    rw [Carbon.sepExists_sepConj_right]; apply sepExists_elim; intro t4
+    rw [AtomSep.sepExists_sepConj_right]; apply sepExists_elim; intro t4
     apply pull_pure_2r; rintro ⟨ht4, hbs8⟩
     rw [hbs8, ptsTo_append (addr := dst) (by simp [ht4])]
     refine Entails.trans ?_ (sepExists_intro _ t4)
@@ -433,7 +433,7 @@ private theorem optKyber_detach (block : BitVec 64 → Nat → SepProp)
     dsimp only [OptKyberPayloadOwn, OptKyberDetached]
     apply sepExists_elim; intro pad4; apply pure_sepConj_elim_left; rintro ⟨_, hpad4⟩
     sep_rw [boxSlice_detach block ptr kp.ciphertext]
-    rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bCt
+    rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bCt
     rw [sepConj_assoc]; apply pure_sepConj_elim_left; intro hbCt
     let bs24 := bCt ++ leBytes32 kp.preKeyId ++ pad4
     refine Entails.trans ?_ (sepExists_intro _ bs24)
@@ -443,7 +443,7 @@ private theorem optKyber_detach (block : BitVec 64 → Nat → SepProp)
       dsimp only [ptsToU32, bs24]; symm
       rw [ptsTo_append (addr := ptr) (by simp [hbCt, hpad4])]
       rw [ptsTo_append (addr := ptr) (by simp [hbCt])]
-      simp only [List.length_append, hbCt, Carbon.length_leBytes32, sepConj_assoc]
+      simp only [List.length_append, hbCt, AtomSep.length_leBytes32, sepConj_assoc]
     refine Entails.trans (by sep_perm : _ ⊢
       (ptsTo ptr .full bCt ∗ ptsToU32 (ptr + 16#64) .full kp.preKeyId ∗
         ptsTo (ptr + 20#64) .full pad4) ∗ BoxSliceDetached block kp.ciphertext bCt) ?_
@@ -460,19 +460,19 @@ private theorem optKyber_reattach (block : BitVec 64 → Nat → SepProp)
   cases opt with
   | none =>
     dsimp only [OptKyberDetached, OptKyberPayloadOwn]
-    rw [Carbon.sepExists_sepConj_right]; apply sepExists_elim; intro t16
+    rw [AtomSep.sepExists_sepConj_right]; apply sepExists_elim; intro t16
     apply pull_pure_2r; rintro ⟨ht16, hbs24⟩
     rw [hbs24, ptsTo_append (addr := dst) (by simp [ht16])]
     refine Entails.trans ?_ (sepExists_intro _ t16)
     exact pure_sepConj_intro_left ⟨hdst, ht16⟩ (by dsimp only [ptsToU64]; sep_cancel)
   | some kp =>
     dsimp only [OptKyberDetached, OptKyberPayloadOwn]
-    rw [Carbon.sepExists_sepConj_right]; apply sepExists_elim; intro bCt
-    rw [Carbon.sepExists_sepConj_right]; apply sepExists_elim; intro pad4
+    rw [AtomSep.sepExists_sepConj_right]; apply sepExists_elim; intro bCt
+    rw [AtomSep.sepExists_sepConj_right]; apply sepExists_elim; intro pad4
     apply pull_pure_2r; rintro ⟨hbCt, hpad4, hbs24⟩
     rw [hbs24, ptsTo_append (addr := dst) (by simp [hbCt, hpad4]),
         ptsTo_append (addr := dst) (by simp [hbCt])]
-    simp only [List.length_append, hbCt, Carbon.length_leBytes32]
+    simp only [List.length_append, hbCt, AtomSep.length_leBytes32]
     have rCt := boxSlice_reattach block (dst := dst) (bs := kp.ciphertext) (bs16 := bCt) (by omega)
     refine Entails.trans ?_ (sepExists_intro _ pad4)
     refine pure_sepConj_intro_left ⟨hdst, hpad4⟩ ?_
@@ -502,17 +502,17 @@ theorem pksmOwn_detach (block : BitVec 64 → Nat → SepProp)
   unfold PreKeySignalMessageOwn IdentityKeyAt PublicKeyAt
   apply sepExists_elim; intro pad7; apply pure_sepConj_elim_left; rintro ⟨hp248, hpad7⟩
   sep_rw [smOwn_detach block ptr pm.message innerAddrs]
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro pqCap
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bSm
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro pqCap
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bSm
   rw [sepConj_assoc]; apply pure_sepConj_elim_left; rintro ⟨_, hbSm, hpq63, hw0_sm⟩
   sep_rw [optPreKeyId_detach (ptr + 0x78#64) pm.preKeyId]
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bOptId
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bOptId
   rw [sepConj_assoc]; apply pure_sepConj_elim_left; intro hbOptId
   sep_rw [boxSlice_detach block (ptr + 0x80#64) pm.serialized]
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bSer
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bSer
   rw [sepConj_assoc]; apply pure_sepConj_elim_left; intro hbSer
   sep_rw [optKyber_detach block (ptr + 0x90#64) pm.kyberPayload]
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bKyb
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bKyb
   rw [sepConj_assoc]; apply pure_sepConj_elim_left; intro hbKyb
   sep_rw [pure_to_emp ((ptr + 0xa8#64).toNat + 32 ≤ 2 ^ 64)]
   sep_rw [pure_to_emp ((ptr + 0xc8#64).toNat + 32 ≤ 2 ^ 64)]
@@ -528,7 +528,7 @@ theorem pksmOwn_detach (block : BitVec 64 → Nat → SepProp)
     simp [bs248, hbSm, hbOptId, hbSer, hbKyb, hbBk, hbIk, hbEnd]
   have hw0 : word64OfBytesLE bs248 0 = BitVec.ofNat 64 pqCap := by
     have hsm8 : bSm = leBytes64 (word64OfBytesLE bSm 0) ++ bSm.drop 8 := by
-      rw [Carbon.Pure.leBytes64_word64OfBytesLE (xs := bSm) (off := 0) (by omega),
+      rw [AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bSm) (off := 0) (by omega),
         List.drop_zero, List.take_append_drop]
     have hflat : bs248 = leBytes64 (BitVec.ofNat 64 pqCap) ++
         (bSm.drop 8 ++ bOptId ++ bSer ++ bKyb ++ bBk ++ bIk ++ bEnd) := by
@@ -553,7 +553,7 @@ theorem pksmOwn_detach (block : BitVec 64 → Nat → SepProp)
       Nat.reduceAdd]
     rw [ptsTo_append (addr := ptr + 0xe8#64) (by simp [hpad7])]
     rw [ptsTo_append (addr := ptr + 0xe8#64) (by simp)]
-    simp only [List.length_append, Carbon.length_leBytes32,
+    simp only [List.length_append, AtomSep.length_leBytes32,
       Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
     have hf0 := ptsTo_append (addr := ptr + 0xf0#64) (dq := .full)
       (bs1 := [pm.messageVersion]) (bs2 := pad7) (by simp [hpad7])
@@ -589,7 +589,7 @@ theorem pksmOwn_reattach (block : BitVec 64 → Nat → SepProp)
     (ptsTo dst .full bs248 ∗ PksmDetached block pm innerAddrs bs248) ⊢
       PreKeySignalMessageOwn block dst .full pm innerAddrs := by
   unfold PksmDetached PreKeySignalMessageOwn IdentityKeyAt PublicKeyAt
-  simp only [Carbon.sepExists_sepConj_right]
+  simp only [AtomSep.sepExists_sepConj_right]
   apply sepExists_elim; intro bSm; apply sepExists_elim; intro bOptId
   apply sepExists_elim; intro bSer; apply sepExists_elim; intro bKyb
   apply sepExists_elim; intro pad7
@@ -616,7 +616,7 @@ theorem pksmOwn_reattach (block : BitVec 64 → Nat → SepProp)
       Nat.reduceAdd]
     rw [ptsTo_append (addr := dst + 0xe8#64) (by simp [hpad7])]
     rw [ptsTo_append (addr := dst + 0xe8#64) (by simp)]
-    simp only [List.length_append, Carbon.length_leBytes32,
+    simp only [List.length_append, AtomSep.length_leBytes32,
       Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
     have hf0 := ptsTo_append (addr := dst + 0xf0#64) (dq := .full)
       (bs1 := [pm.messageVersion]) (bs2 := pad7) (by simp [hpad7])
@@ -674,8 +674,8 @@ theorem cmOwn_detach (block : BitVec 64 → Nat → SepProp)
     dsimp only [CiphertextMessageOwn, CmDetached]
     apply sepExists_elim; intro tail120; apply pure_sepConj_elim_left; rintro ⟨hp248, htail⟩
     sep_rw [smOwn_detach block (ptr + 8#64) sm addrs]
-    rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro _pqCap
-    rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bSm
+    rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro _pqCap
+    rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bSm
     rw [sepConj_assoc]; apply pure_sepConj_elim_left; rintro ⟨_, hbSm, _, _⟩
     let bs248 := leBytes64 speTagBaseWord ++ bSm ++ tail120
     have hw0 : word64OfBytesLE bs248 0 = speTagBaseWord := by
@@ -687,7 +687,7 @@ theorem cmOwn_detach (block : BitVec 64 → Nat → SepProp)
       dsimp only [ptsToU64, bs248]; symm
       rw [ptsTo_append (addr := ptr) (by simp [hbSm, htail])]
       rw [ptsTo_append (addr := ptr) (by simp [hbSm])]
-      simp only [List.length_append, Carbon.length_leBytes64, hbSm, sepConj_assoc]
+      simp only [List.length_append, AtomSep.length_leBytes64, hbSm, sepConj_assoc]
     refine Entails.trans ?_ (sepExists_intro _ bs248)
     refine pure_sepConj_intro_left ⟨hp248, by simp [bs248, hbSm, htail], hw0⟩ ?_
     refine Entails.trans (by sep_perm : _ ⊢
@@ -713,12 +713,12 @@ theorem cmOwn_reattach (block : BitVec 64 → Nat → SepProp)
   cases cm with
   | signal sm addrs =>
     dsimp only [CmDetached, CiphertextMessageOwn]
-    rw [Carbon.sepExists_sepConj_right]; apply sepExists_elim; intro bSm
-    rw [Carbon.sepExists_sepConj_right]; apply sepExists_elim; intro tail120
+    rw [AtomSep.sepExists_sepConj_right]; apply sepExists_elim; intro bSm
+    rw [AtomSep.sepExists_sepConj_right]; apply sepExists_elim; intro tail120
     apply pull_pure_2r; rintro ⟨hbSm, htail, hbs248⟩
     rw [hbs248, ptsTo_append (addr := dst) (by simp [hbSm, htail]),
         ptsTo_append (addr := dst) (by simp [hbSm])]
-    simp only [List.length_append, Carbon.length_leBytes64, hbSm]
+    simp only [List.length_append, AtomSep.length_leBytes64, hbSm]
     have hd8 : (dst + 8#64).toNat + 120 ≤ 2 ^ 64 := by
       rw [BitVec.toNat_add, show (8#64 : BitVec 64).toNat = 8 from rfl,
         Nat.mod_eq_of_lt (by omega)]; omega

@@ -38,33 +38,26 @@ open DY.Libsignal.Refinement
 open DY.Libsignal.TripleRatchet.Refinement
 open Proofs.libsignal.SR (AesW interpW)
 
-theorem verifyMacWithAddresses_eq_true_iff
-    (F : ShaCompress) (m : SignalMessage) (expected : Option (List (BitVec 8)))
+theorem verifyMacWithAddresses_eq_true_iff (F : ShaCompress) (m : SignalMessage) (expected : Option (List (BitVec 8)))
     (sender receiver : IdentityKey) (macKey : BitVec 256) :
-    m.verifyMacWithAddresses F expected sender receiver macKey = true ↔
-      m.verifyMac F sender receiver macKey = true ∧
+    m.verifyMacWithAddresses F expected sender receiver macKey = true ↔ m.verifyMac F sender receiver macKey = true ∧
       CryptoGames.LibsignalAead.addressCheckPasses m.addresses expected = true := by
   simp [SignalMessage.verifyMacWithAddresses]
 
-private theorem exec_bind' {σ α β : Type} (m : Mut σ α) (k : α → Mut σ β) (s : σ) :
-    Mut.exec (m >>= k) s =
+private theorem exec_bind' {σ α β : Type} (m : Mut σ α) (k : α → Mut σ β) (s : σ) : Mut.exec (m >>= k) s =
       match Mut.exec m s with
       | (.error e, s') => (.error e, s')
       | (.ok a, s') => Mut.exec (k a) s' := by
   unfold Mut.exec
-  simp only [ExceptT.run, StateT.run, bind, ExceptT.bind, ExceptT.mk, StateT.bind,
-    ExceptT.bindCont]
+  simp only [ExceptT.run, StateT.run, bind, ExceptT.bind, ExceptT.mk, StateT.bind, ExceptT.bindCont]
   cases m s with
   | mk res s' => cases res <;> rfl
 
-private theorem exec_pure' {σ α : Type} (a : α) (s : σ) :
-    Mut.exec (pure a : Mut σ α) s = (.ok a, s) := rfl
+private theorem exec_pure' {σ α : Type} (a : α) (s : σ) : Mut.exec (pure a : Mut σ α) s = (.ok a, s) := rfl
 
-private theorem exec_get' {σ : Type} (s : σ) :
-    Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
+private theorem exec_get' {σ : Type} (s : σ) : Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
 
-private theorem exec_set' {σ : Type} (s' s : σ) :
-    Mut.exec (set s' : Mut σ PUnit) s = (.ok (), s') := rfl
+private theorem exec_set' {σ : Type} (s' s : σ) : Mut.exec (set s' : Mut σ PUnit) s = (.ok (), s') := rfl
 
 private theorem exec_modify' {σ : Type} (f : σ → σ) (s : σ) :
     Mut.exec (modify f : Mut σ PUnit) s = (.ok ⟨⟩, f s) := rfl
@@ -98,8 +91,7 @@ theorem tryDecryptWithStateW_ok_inv {PQ PQC : Type} [Inhabited PQ]
     {coins : BitVec 256} {st st' : SessionState PQ} {ptext : List (BitVec 8)}
     (hok : Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW C W spqr expected msg msgType coins) st =
       (.ok ptext, st')) :
-    ∃ (remIk : IdentityKey) (tr_out : TripleRatchet PQ),
-      st.remoteIdentity = some remIk ∧
+    ∃ (remIk : IdentityKey) (tr_out : TripleRatchet PQ), st.remoteIdentity = some remIk ∧
       Mut.exec (Proofs.libsignal.SR.TripleRatchet.decryptW C W spqr expected msg msgType coins)
         ⟨⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter,
           CryptoGames.LibsignalSession.maxForwardJumps⟩,
@@ -131,8 +123,7 @@ theorem tryDecryptWithStateW_ok_inv {PQ PQC : Type} [Inhabited PQ]
     dsimp only at hok
     rw [exec_pure'] at hok
     dsimp only at hok
-    rcases hdec :
-      Mut.exec (Proofs.libsignal.SR.TripleRatchet.decryptW C W spqr expected msg msgType coins)
+    rcases hdec : Mut.exec (Proofs.libsignal.SR.TripleRatchet.decryptW C W spqr expected msg msgType coins)
         ⟨⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter,
           CryptoGames.LibsignalSession.maxForwardJumps⟩,
          st.pqRatchetState, st.localIdentity, remIk⟩ with ⟨res, tr_out⟩
@@ -160,10 +151,8 @@ theorem tryDecryptWithStateW_interpW_ok_inv {PQ PQC : Type} [Inhabited PQ]
     {coins : BitVec 256} {st st' : SessionState PQ} {ptext : List (BitVec 8)}
     (hok : Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW C (interpW interpretation)
       spqr expected msg msgType coins) st = (.ok ptext, st')) :
-    ∃ (remIk : IdentityKey) (tr_out : TripleRatchet PQ),
-      st.remoteIdentity = some remIk ∧
-      Mut.exec (Proofs.libsignal.SR.TripleRatchet.decryptW C (interpW interpretation) spqr
-        expected msg msgType coins)
+    ∃ (remIk : IdentityKey) (tr_out : TripleRatchet PQ), st.remoteIdentity = some remIk ∧
+      Mut.exec (Proofs.libsignal.SR.TripleRatchet.decryptW C (interpW interpretation) spqr expected msg msgType coins)
         ⟨⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter,
           CryptoGames.LibsignalSession.maxForwardJumps⟩,
          st.pqRatchetState, st.localIdentity, remIk⟩ = (.ok ptext, tr_out) ∧
@@ -309,8 +298,7 @@ theorem dhRatchetStep_ok_inv
       r1 = { r0 with
         previousCounter := if sc.chainKey.index = 0 then 0 else sc.chainKey.index - 1
         rootKey := finalRootKey
-        receiverChains := RatchetState.evictReceiverChains
-          (r0.receiverChains ++ [⟨their, some ck, []⟩])
+        receiverChains := RatchetState.evictReceiverChains (r0.receiverChains ++ [⟨their, some ck, []⟩])
         senderChain := some ⟨newSenderKey, senderChainKey⟩ } := by
   unfold RatchetState.dhRatchetStep RatchetState.takeRootKey at hok
   rw [exec_bind', exec_get'] at hok
@@ -358,10 +346,8 @@ theorem consumeMessageKey_ok_inv
     {ck : ChainKey} {counter : BitVec 32} {msgType : MessageType}
     {r1 r2 : RatchetState} {mkGen : MessageKeyGenerator}
     (hok : Mut.exec (RatchetState.consumeMessageKey F their ck counter msgType) r1 = (.ok mkGen, r2)) :
-    (counter < ck.index ∧
-      Mut.exec (RatchetState.takeSkippedKey their counter) r1 = (.ok (some mkGen), r2)) ∨
-    (¬ (counter < ck.index) ∧
-      (counter - ck.index).toNat ≤ r1.maxForwardJumps ∧
+    (counter < ck.index ∧ Mut.exec (RatchetState.takeSkippedKey their counter) r1 = (.ok (some mkGen), r2)) ∨
+    (¬ (counter < ck.index) ∧ (counter - ck.index).toNat ≤ r1.maxForwardJumps ∧
       ∃ (ck_adv ck_next : ChainKey) (r_adv : RatchetState),
         Mut.exec (RatchetState.advanceChain F their counter (counter - ck.index).toNat ck) r1 = (.ok ck_adv, r_adv) ∧
         ck_adv.nextChainKey F = .ok ck_next ∧

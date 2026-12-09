@@ -51,11 +51,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedEncodeDk
 
 open Arm64 (leBytes64 leBytes128 USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp MachineRegs StackBelow Entails Reaches regsOwn ptsTo ptsTo_append
   ptsToUninit ptsToUninit_add Reaches_ptsToUninit_va_bound
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
 )
@@ -206,12 +206,12 @@ theorem step_trackD : TrackDContract := by
   have hrho_7190 : ptsTo (sp + 0x7190#64) .full rho =
       (ptsTo (sp + 0x7190#64) .full (leBytes128 vr0) ∗
        ptsTo (sp + 0x71a0#64) .full (leBytes128 vr1)) := by
-    rw [hrho_eq, ptsTo_append (by simp), Carbon.length_leBytes128]
+    rw [hrho_eq, ptsTo_append (by simp), AtomSep.length_leBytes128]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   have hhPk_71b0 : ptsTo (sp + 0x71b0#64) .full hPk =
       (ptsTo (sp + 0x71b0#64) .full (leBytes128 vh0) ∗
        ptsTo (sp + 0x71c0#64) .full (leBytes128 vh1)) := by
-    rw [hhPk_eq, ptsTo_append (by simp), Carbon.length_leBytes128]
+    rw [hhPk_eq, ptsTo_append (by simp), AtomSep.length_leBytes128]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   -- 1. Preamble 0 (`+0x73e8 .. +0x7490`) + `step_serB0_loop` (`+0x7490 .. +0x7528`):
   rw [h4410_split, hout_split, hsHat_3df0, h3db0_split, hrho_7190, hhPk_71b0,
@@ -522,7 +522,7 @@ theorem step_trackD : TrackDContract := by
   have hz_2710 : ptsTo (sp + 0x2710#64) .full z =
       (ptsTo (sp + 0x2710#64) .full (leBytes128 vz0) ∗
        ptsTo (sp + 0x2720#64) .full (leBytes128 vz1)) := by
-    rw [hz_eq, ptsTo_append (by simp), Carbon.length_leBytes128]
+    rw [hz_eq, ptsTo_append (by simp), AtomSep.length_leBytes128]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   rw [hz_2710]
   refine reaches_enter_kp_subAtom (start := 0x7800) (len := 0x2c) dkTailSubAtom rfl (by decide +kernel) fun plT hlinkT => ?_
@@ -567,7 +567,7 @@ theorem step_trackD : TrackDContract := by
         ptsTo_append (by simp), ptsTo_append (by simp),
         ptsTo_append (by simp), ptsTo_append (by simp),
         ptsTo_append (by simp)]
-    simp only [hbe, hpk2_len, Carbon.length_leBytes128, BitVec.add_assoc, BitVec.reduceAdd]
+    simp only [hbe, hpk2_len, AtomSep.length_leBytes128, BitVec.add_assoc, BitVec.reduceAdd]
   refine reaches_exit_kp_subAtom dkTailSubAtom rfl hlinkT (endOff := 0x782c)
     (P' := FromSeedLoadedCtx pl ∗ StackBelow sp remCap ∗
       ptsTo seedPtr dqSeed seed.toList ∗
@@ -595,16 +595,16 @@ theorem step_trackD : TrackDContract := by
   -- 5. Forget all stack slots and merge `[sp .. sp + 0x7510)` into `ptsToUninit sp 0x7510`:
   unfold kpHeaderSep
   refine reaches_forget_at hrho_len (addr := sp) ?_
-  refine reaches_forget_at (Carbon.Pure.leBytes64_length seedPtr) (addr := sp + 0x0028#64) ?_
-  refine reaches_forget_at (Carbon.Pure.leBytes64_length outPtr) (addr := sp + 0x0030#64) ?_
-  refine reaches_forget_at (Carbon.Pure.leBytes64_length (sp + 0x0ed0#64)) (addr := sp + 0x0038#64) ?_
+  refine reaches_forget_at (AtomSep.Pure.leBytes64_length seedPtr) (addr := sp + 0x0028#64) ?_
+  refine reaches_forget_at (AtomSep.Pure.leBytes64_length outPtr) (addr := sp + 0x0030#64) ?_
+  refine reaches_forget_at (AtomSep.Pure.leBytes64_length (sp + 0x0ed0#64)) (addr := sp + 0x0038#64) ?_
   refine reaches_forget_at hrho_len (addr := sp + 0x20d0#64) ?_
   refine reaches_bupd_at (polyVec3Sep_to_uninit (sp + 0x2110#64) sHat16) ?_
   refine reaches_forget_at hz_len (addr := sp + 0x2710#64) ?_
-  refine reaches_forget_at (Carbon.length_leBytes128 vr0) (addr := sp + 0x3db0#64) ?_
-  refine reaches_forget_at (Carbon.length_leBytes128 vr1) (addr := sp + 0x3dc0#64) ?_
-  refine reaches_forget_at (Carbon.length_leBytes128 vh0) (addr := sp + 0x3dd0#64) ?_
-  refine reaches_forget_at (Carbon.length_leBytes128 vh1) (addr := sp + 0x3de0#64) ?_
+  refine reaches_forget_at (AtomSep.length_leBytes128 vr0) (addr := sp + 0x3db0#64) ?_
+  refine reaches_forget_at (AtomSep.length_leBytes128 vr1) (addr := sp + 0x3dc0#64) ?_
+  refine reaches_forget_at (AtomSep.length_leBytes128 vh0) (addr := sp + 0x3dd0#64) ?_
+  refine reaches_forget_at (AtomSep.length_leBytes128 vh1) (addr := sp + 0x3de0#64) ?_
   refine reaches_bupd_at (polyVec3Sep_to_uninit (sp + 0x3df0#64) sHat16) ?_
   refine reaches_forget_at hz_len (addr := sp + 0x43f0#64) ?_
   refine reaches_forget_at (byteEncode_length 12 _) (addr := sp + 0x4410#64) ?_

@@ -34,7 +34,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Budget-Aware Non-OOM AAPCS64 Allocator `AbiSpec`s -/
 
@@ -63,15 +63,7 @@ def mallocNonOomSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat
     block ptr req ∗
     heap (physAvail - Pure.mallocPhysCost req) (slotsAvail - Pure.mallocSlotsCost req)
 
-theorem mallocNonOomSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (mallocNonOomSpec heap block physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mallocNonOomSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (mallocNonOomSpec heap block physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mallocNonOomSpec
 
 /-- Non-OOM AAPCS64 `realloc(NULL, req)` contract (`rb.x0 = 0#64`), delegating to `malloc(req)`. -/
 def reallocNullNonOomSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
@@ -96,15 +88,7 @@ def reallocNullNonOomSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 �
     block ptr req ∗
     heap (physAvail - Pure.mallocPhysCost req) (slotsAvail - Pure.mallocSlotsCost req)
 
-theorem reallocNullNonOomSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (reallocNullNonOomSpec heap block physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem reallocNullNonOomSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (reallocNullNonOomSpec heap block physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames reallocNullNonOomSpec
 
 /-- Non-OOM AAPCS64 `realloc(ptr, newReq)` growth contract (`oldReq ≤ newReq`, `ptr ≠ 0#64`) over
     a `Vec`-shaped buffer (`bs.length ≤ oldReq` initialized prefix + `oldReq - bs.length` uninit
@@ -141,17 +125,7 @@ def reallocGrowSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat 
     heap (physAvail - Pure.reallocPhysCost newReq + Pure.freePhysRefund oldReq)
       (slotsAvail - Pure.reallocSlotsCost newReq)
 
-theorem reallocGrowSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (bs : List (BitVec 8))
-    (oldReq physAvail slotsAvail stackNeed : Nat) :
-    (reallocGrowSpec heap block ptr bs oldReq physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem reallocGrowSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (bs : List (BitVec 8))
-    (oldReq physAvail slotsAvail stackNeed : Nat) :
-    (reallocGrowSpec heap block ptr bs oldReq physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames reallocGrowSpec
 
 /-- Specialized `realloc(ptr, newReq)` contract for a fully initialized buffer (`bs.length = oldReq`). -/
 def reallocFullSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
@@ -183,17 +157,7 @@ def reallocFullSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat 
     heap (physAvail - Pure.reallocPhysCost newReq + Pure.freePhysRefund bs.length)
       (slotsAvail - Pure.reallocSlotsCost newReq)
 
-theorem reallocFullSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (bs : List (BitVec 8))
-    (physAvail slotsAvail stackNeed : Nat) :
-    (reallocFullSpec heap block ptr bs physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem reallocFullSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (bs : List (BitVec 8))
-    (physAvail slotsAvail stackNeed : Nat) :
-    (reallocFullSpec heap block ptr bs physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames reallocFullSpec
 
 /-- AAPCS64 `free(NULL)` contract (`rb.x0 = 0#64`), preserving `(physAvail, slotsAvail)`. -/
 def freeNullBudgetSpec (heap : Nat → Nat → SepProp)
@@ -202,15 +166,7 @@ def freeNullBudgetSpec (heap : Nat → Nat → SepProp)
   pre := fun rb => ⌜rb.x0 = 0#64⌝ ∗ heap physAvail slotsAvail
   post := fun _rb _rb' => heap physAvail slotsAvail
 
-theorem freeNullBudgetSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (physAvail slotsAvail stackNeed : Nat) :
-    (freeNullBudgetSpec heap physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem freeNullBudgetSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (physAvail slotsAvail stackNeed : Nat) :
-    (freeNullBudgetSpec heap physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeNullBudgetSpec
 
 /-- AAPCS64 `free(ptr)` contract for a non-null block `(ptr, req)`, refunding
     `Pure.freePhysRefund req` physical bytes (`pageAlignUp (req + 20)` on individual `mmap`
@@ -226,17 +182,7 @@ def freeBlockBudgetSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → 
   post := fun _rb _rb' =>
     heap (physAvail + Pure.freePhysRefund req) slotsAvail
 
-theorem freeBlockBudgetSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
-    (req physAvail slotsAvail stackNeed : Nat) :
-    (freeBlockBudgetSpec heap block ptr req physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem freeBlockBudgetSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
-    (req physAvail slotsAvail stackNeed : Nat) :
-    (freeBlockBudgetSpec heap block ptr req physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockBudgetSpec
 
 /-- Unified `free(p)` contract accepting either `p = 0#64` (`refund = 0`) or a valid block
     `(p, req)` (`refund = Pure.freePhysRefund req`). -/
@@ -251,15 +197,7 @@ def freeBudgetSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat �
   post := fun _rb _rb' =>
     heap (physAvail + refund) slotsAvail
 
-theorem freeBudgetSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (refund physAvail slotsAvail stackNeed : Nat) :
-    (freeBudgetSpec heap block refund physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem freeBudgetSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (refund physAvail slotsAvail stackNeed : Nat) :
-    (freeBudgetSpec heap block refund physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBudgetSpec
 
 /-! ## 2. Existential `MallocngIface` Bundle -/
 

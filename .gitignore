@@ -10,14 +10,17 @@ build/
 # (see `target rustExports` and `ensureRustExports` in `lakefile.lean`).
 /.GeneratedLean/
 
-# Mutant trace checkpoints and call aggregators regenerated on demand by
+# Mutant base-image shards, trace checkpoints, and call aggregators regenerated on demand by
 # `scripts/bug_injection.py gen-ckpt` (and automatically before `scripts/bug_injection.py disproof`).
+/BugInjection/Proofs/Binary/*/BaseLines[0-9]*.lean
+/BugInjection/Proofs/Binary/*/BaseCheck[0-9]*.lean
 /BugInjection/Proofs/Binary/*/Call[0-9]/
 /BugInjection/Proofs/Binary/*/Call[0-9][0-9]/
 /BugInjection/Proofs/Binary/*/CallK[0-9]/
 /BugInjection/Proofs/Binary/*/Call[0-9].lean
 /BugInjection/Proofs/Binary/*/Call[0-9][0-9].lean
 /BugInjection/Proofs/Binary/*/CallK[0-9].lean
+/BugInjection/Proofs/Binary/*/Stage1Carve.lean
 
 # Rust / Cargo
 target/

@@ -38,8 +38,7 @@ open Symbolic.Swarm.Leaves.IC12Stage1MP
 /-- Matched machine events and visible entries start the same number of calls. -/
 theorem prom_callCount_of_forall₂ {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} :
-    ∀ {acc : List MachineEvent} {vs : List VisEntry},
-      List.Forall₂ (EventMatchesEntry interpretation r S g) acc vs →
+    ∀ {acc : List MachineEvent} {vs : List VisEntry}, List.Forall₂ (EventMatchesEntry interpretation r S g) acc vs →
         callCount vs = (callStarts acc).length
   | [], [], .nil => rfl
   | e :: acc, v :: vs, .cons hev h => by

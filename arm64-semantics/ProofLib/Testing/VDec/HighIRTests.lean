@@ -31,11 +31,11 @@ and `tools/arm64-decompile --mode fn --emit-pure --emit-high --dwarf`:
    32↔64 width casts, DWARF parameter names (`buf`, `len`), and a structured `VDec.High.whileFuel`
    loop (`upper_asciiHighLoop`). Proved functionally equivalent to `bs.map asciiToUpper` via
    `VDec.High.whileFuel_eq_of_rec_k_some`, `VDec.High.whileFuel_inv`, and `VDec.High.forRange`,
-   closed all the way to `Carbon.AbiCallOk`.
+   closed all the way to `AtomSep.AbiCallOk`.
 3. **Real compiled multi-branch signed/unsigned classifier (`widget_clamp_classify`)**: compiled
    with `clang --target=aarch64-linux-gnu -g -O2 -c`, exercising signed `LT`/`GE` and unsigned
    `EQ`/`CC` (`lo`) flag fusion + DWARF parameter names (`val`, `lo`, `hi`, `tag`), closed to
-   `Carbon.AbiCallOk`.
+   `AtomSep.AbiCallOk`.
 4. **Multi-block `if`/`break`/`continue` `whileStepFuel` loop (`scanSumHighFuelBlk1`)**: verifies a
    4-block cyclic SCC with variable per-iteration fuel (early `break` on NUL, `continue` skipping
    ASCII space) using `VDec.High.LoopStep`, `VDec.High.whileStepFuel`, `whileStepFuel_inv`, and
@@ -52,7 +52,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.HighIR
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
 
 /-! ## 1. `vdec_fuse` Normalizer Regression Tests -/
 
@@ -176,7 +176,7 @@ end FuseTests
 
 /-! ## 2. Real Compiled CodeAtoms (`clang --target=aarch64-linux-gnu -g -O2 -c`) -/
 
-@[expose] def upper_asciiAtom : Carbon.ObjLink.CodeAtom := {
+@[expose] def upper_asciiAtom : AtomSep.ObjLink.CodeAtom := {
   id := ⟨"upper_ascii", 1⟩
   debugName := "upper_ascii"
   align := 4
@@ -184,7 +184,7 @@ end FuseTests
   relocs := []
 }
 
-@[expose] def widget_clamp_classifyAtom : Carbon.ObjLink.CodeAtom := {
+@[expose] def widget_clamp_classifyAtom : AtomSep.ObjLink.CodeAtom := {
   id := ⟨"widget_clamp_classify", 2⟩
   debugName := "widget_clamp_classify"
   align := 4
@@ -1335,7 +1335,7 @@ private theorem upper_ascii_high_spec (ro : List ReadRegion) (buf : BitVec 64)
   pre := fun rb => ⌜rb.x1 = BitVec.ofNat 64 bs.length ∧ bs.length < 2 ^ 64⌝ ∗ ptsTo rb.x0 .full bs
   post := fun rb _ => ptsTo rb.x0 .full (bs.map asciiToUpper)
 
-/-- End-to-end `Carbon.AbiCallOk` for the real compiled `upper_ascii` binary via
+/-- End-to-end `AtomSep.AbiCallOk` for the real compiled `upper_ascii` binary via
     `VDec.High.whileFuel_inv`, `upper_asciiHigh_eq_pure`, and `liftFnAtom_state_void_sound`. -/
 theorem upper_ascii_abi_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx] (bs : List (BitVec 8))
@@ -1416,7 +1416,7 @@ private theorem widget_clamp_classify_high_eq_model (val lo hi tag : BitVec 64) 
 @[expose] def widgetClampClassifySpec : AbiSpec :=
   pureRegAbiSpec 0 (fun _ => True) (fun rb => widgetClampClassifyModel rb.x0 rb.x1 rb.x2 rb.x3)
 
-/-- End-to-end `Carbon.AbiCallOk` for the real compiled `widget_clamp_classify` binary via
+/-- End-to-end `AtomSep.AbiCallOk` for the real compiled `widget_clamp_classify` binary via
     `widget_clamp_classifyHigh_eq_pure` and `liftFnAtom_extractPure_reg_sound`. -/
 theorem widget_clamp_classify_abi_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]

@@ -60,30 +60,25 @@ theorem memo_mem_of_parse_mac (i : ExternInterpretation) (S : OpaqueSymbolSemant
   rw [parseTrSignalMsg_eq_concat hparse, hmac]
   exact memo_mem_of_concat_right i S g _ _ (memo_mem_of_trunc8 i S g _ he)
 
-/-- An attacker-known `inp₀` under the received MAC (`msg₀.mac = trunc8 inp₀`) shape-matching the
-receiver's `hmac` under `(salt₁, seed₁)` yields attacker-known `salt₀`, `seed₀` with the shapes of
-`salt₁`, `seed₁` whose `kdfExtract salt₀ seed₀` and `seed₀` memos lie in `(gamma' t₀).memo`. -/
-theorem hmac_wire_attackerKnows_inv_memo
+/-- Three-stage KDF shape and memo-inclusion inversion for an attacker-known HMAC input over a seed
+of the form `KdfExtract.kdfExtract ck₁ (litByte 0x01)`. -/
+theorem hmac_wire_attackerKnows_inv_memo_kdf
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
     (hreach : (runTraceMoves r₀ ms).Reachable reachability)
     (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (st₁ : TRState) (salt₁ seed₁ peerIk myIk inp₀ : DY.Bytes)
-    (hseed₁ : recvSeed st₁ msg₀ = some seed₁)
-    (hmac₀ : msg₀.mac = Trunc.trunc8 inp₀)
-    (hinp_ak : inp₀.AttackerKnows (runTraceMoves r₀ ms))
-    (hsh : (gamma' interpretation S g inp₀).shape =
-      (gamma' interpretation S g (hmac (trMsgKeys salt₁ seed₁).macKey
+    (salt₁ seed₁ peerIk myIk inp₀ : DY.Bytes)
+    (hseed_kdf : ∃ ck₁ : DY.Bytes, seed₁ = KdfExtract.kdfExtract ck₁ (litByte 0x01))
+    (hmac₀ : msg₀.mac = Trunc.trunc8 inp₀) (hinp_ak : inp₀.AttackerKnows (runTraceMoves r₀ ms))
+    (hsh : (gamma' interpretation S g inp₀).shape = (gamma' interpretation S g (hmac (trMsgKeys salt₁ seed₁).macKey
         (Concat.concat peerIk (Concat.concat myIk msg₀.wire)))).shape) :
-    ∃ salt₀ seed₀ : DY.Bytes,
-      salt₀.AttackerKnows (runTraceMoves r₀ ms) ∧ seed₀.AttackerKnows (runTraceMoves r₀ ms) ∧
+    ∃ salt₀ seed₀ : DY.Bytes, salt₀.AttackerKnows (runTraceMoves r₀ ms) ∧ seed₀.AttackerKnows (runTraceMoves r₀ ms) ∧
       (gamma' interpretation S g salt₀).shape = (gamma' interpretation S g salt₁).shape ∧
       (gamma' interpretation S g seed₀).shape = (gamma' interpretation S g seed₁).shape ∧
       (∀ e ∈ (gamma' interpretation S g (KdfExtract.kdfExtract salt₀ seed₀)).memo,
         e ∈ (gamma' interpretation S g t₀).memo) ∧
       (∀ e ∈ (gamma' interpretation S g seed₀).memo, e ∈ (gamma' interpretation S g t₀).memo) := by
   let T := runTraceMoves r₀ ms
-  have hmemo_inp : ∀ e ∈ (gamma' interpretation S g inp₀).memo,
-      e ∈ (gamma' interpretation S g t₀).memo :=
+  have hmemo_inp : ∀ e ∈ (gamma' interpretation S g inp₀).memo, e ∈ (gamma' interpretation S g t₀).memo :=
     fun _ he => memo_mem_of_parse_mac interpretation S g hparse₀ hmac₀ he
   obtain ⟨x₀, _hsplit, _hx₀, hpack, _hrk_eq, _hct_eq, _hpq_eq⟩ := parseTrSignalMsg_unpack_c hparse₀
   have hpack_wire : msg₀.wire = DY.TrWire.trWireMsg x₀.version x₀.senderRatchetKey
@@ -109,8 +104,7 @@ theorem hmac_wire_attackerKnows_inv_memo
         unfold litByte at h3; rw [shape_literalToBytes, hpack_wire, shape_trWireMsg_tr] at h3
         exact False.elim (literal_ne_trWireMsg _ _ _ _ _ _ _ _ h3)
       }
-  obtain ⟨prk₀, info₂₀, hprk₀_sh, hinfo₂₀_sh, hs₀_eq⟩ :=
-    kdfExtract_shape_eq_inv_c interpretation S g hs₀_sh
+  obtain ⟨prk₀, info₂₀, hprk₀_sh, hinfo₂₀_sh, hs₀_eq⟩ := kdfExtract_shape_eq_inv_c interpretation S g hs₀_sh
   have hs₀_kdf_ak : (KdfExtract.kdfExtract prk₀ info₂₀).AttackerKnows T := hs₀_eq ▸ hs₀_ak
   rw [shape_concat_tr, shape_concat_tr] at hinfo₂₀_sh
   have hprk₀_ak : prk₀.AttackerKnows T := by
@@ -128,8 +122,7 @@ theorem hmac_wire_attackerKnows_inv_memo
     · have hwmk_sh : (gamma' interpretation S g (lit "WhisperMessageKeys")).shape =
           lit "WhisperMessageKeys" :=
         shape_literalToBytes interpretation S g _
-      have hpq_sh : (gamma' interpretation S g DY.Libsignal.PQXDH.pqxdhLabel).shape =
-          DY.Libsignal.PQXDH.pqxdhLabel :=
+      have hpq_sh : (gamma' interpretation S g DY.Libsignal.PQXDH.pqxdhLabel).shape = DY.Libsignal.PQXDH.pqxdhLabel :=
         shape_literalToBytes interpretation S g _
       rcases hwr2 with hwr2 | hwr2 | hwr2
       · rw [hwr2, shape_concat_tr, shape_concat_tr] at hinfo₂₀_sh
@@ -147,10 +140,9 @@ theorem hmac_wire_attackerKnows_inv_memo
         have h2 := (concat_injective (concat_injective hinfo₂₀_sh).2).1
         rw [hpq_sh, hwmk_sh] at h2
         exact False.elim (pqxdhLabel_ne_whisperMessageKeys h2)
-  obtain ⟨salt₀, seed₀, hsalt₀_sh, hseed₀_sh, hprk₀_eq⟩ :=
-    kdfExtract_shape_eq_inv_c interpretation S g hprk₀_sh
+  obtain ⟨salt₀, seed₀, hsalt₀_sh, hseed₀_sh, hprk₀_eq⟩ := kdfExtract_shape_eq_inv_c interpretation S g hprk₀_sh
   have hprk₀_kdf_ak : (KdfExtract.kdfExtract salt₀ seed₀).AttackerKnows T := hprk₀_eq ▸ hprk₀_ak
-  obtain ⟨ck₁, hseed₁_eq⟩ := recvSeed_eq_some_kdfExtract hseed₁
+  obtain ⟨ck₁, hseed₁_eq⟩ := hseed_kdf
   have hseed₀_sh_kdf : (gamma' interpretation S g seed₀).shape =
       KdfExtract.kdfExtract (gamma' interpretation S g ck₁).shape
         (gamma' interpretation S g (litByte 0x01)).shape := by
@@ -177,9 +169,28 @@ theorem hmac_wire_attackerKnows_inv_memo
     rw [← hprk₀_eq] at he
     apply hmemo_inp
     rw [hinp_eq, hs₀_eq]
-    exact memo_mem_of_kdfExtract_left interpretation S g _ _
-      (memo_mem_of_kdfExtract_left interpretation S g _ _ he)
+    exact memo_mem_of_kdfExtract_left interpretation S g _ _ (memo_mem_of_kdfExtract_left interpretation S g _ _ he)
   exact ⟨salt₀, seed₀, hsalt_seed_ak.1, hsalt_seed_ak.2, hsalt₀_sh, hseed₀_sh, hmemo_prk,
     fun e he => hmemo_prk e (memo_mem_of_kdfExtract_right interpretation S g _ _ he)⟩
+
+/-- An attacker-known `inp₀` under the received MAC (`msg₀.mac = trunc8 inp₀`) shape-matching the
+receiver's `hmac` under `(salt₁, seed₁)` yields attacker-known `salt₀`, `seed₀` with the shapes of
+`salt₁`, `seed₁` whose `kdfExtract salt₀ seed₀` and `seed₀` memos lie in `(gamma' t₀).memo`. -/
+theorem hmac_wire_attackerKnows_inv_memo
+    (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
+    (hreach : (runTraceMoves r₀ ms).Reachable reachability)
+    (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
+    (st₁ : TRState) (salt₁ seed₁ peerIk myIk inp₀ : DY.Bytes) (hseed₁ : recvSeed st₁ msg₀ = some seed₁)
+    (hmac₀ : msg₀.mac = Trunc.trunc8 inp₀) (hinp_ak : inp₀.AttackerKnows (runTraceMoves r₀ ms))
+    (hsh : (gamma' interpretation S g inp₀).shape = (gamma' interpretation S g (hmac (trMsgKeys salt₁ seed₁).macKey
+        (Concat.concat peerIk (Concat.concat myIk msg₀.wire)))).shape) :
+    ∃ salt₀ seed₀ : DY.Bytes, salt₀.AttackerKnows (runTraceMoves r₀ ms) ∧ seed₀.AttackerKnows (runTraceMoves r₀ ms) ∧
+      (gamma' interpretation S g salt₀).shape = (gamma' interpretation S g salt₁).shape ∧
+      (gamma' interpretation S g seed₀).shape = (gamma' interpretation S g seed₁).shape ∧
+      (∀ e ∈ (gamma' interpretation S g (KdfExtract.kdfExtract salt₀ seed₀)).memo,
+        e ∈ (gamma' interpretation S g t₀).memo) ∧
+      (∀ e ∈ (gamma' interpretation S g seed₀).memo, e ∈ (gamma' interpretation S g t₀).memo) :=
+  hmac_wire_attackerKnows_inv_memo_kdf interpretation r₀ S g ms hreach t₀ msg₀ hparse₀
+    salt₁ seed₁ peerIk myIk inp₀ (recvSeed_eq_some_kdfExtract hseed₁) hmac₀ hinp_ak hsh
 
 end Symbolic.Swarm.CREF.TR.G1

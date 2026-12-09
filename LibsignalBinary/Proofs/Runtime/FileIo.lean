@@ -15,7 +15,7 @@ import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallRet
 /-!
 # Musl `close` & `open` Proofs (`LibsignalBinary.Proofs.Runtime.FileIo`)
 
-Proves `Carbon.ObjLink` `AbiCallOk` contracts for `__aio_close`, `close` (`SYS_close` via
+Proves `AtomSep.ObjLink` `AbiCallOk` contracts for `__aio_close`, `close` (`SYS_close` via
 `__syscall_cp` + `__syscall_ret`), and `open` (`SYS_openat` `AT_FDCWD` via `__syscall_cp` +
 optional `SYS_fcntl(F_SETFD, FD_CLOEXEC)` + `__syscall_ret` across `rdonly`, `-ENOENT`, and
 `O_WRONLY | O_CREAT | O_TRUNC`) ([LibsignalBinary](../../../README.md)).
@@ -29,13 +29,13 @@ namespace LibsignalBinary.Proofs.Runtime.FileIo
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk CodeAtomLoaded
+open AtomSep (SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk CodeAtomLoaded
   MachineRegs StackBelow regsOwn ptsTo codeAt
   fdOwn fdCredit fsEntries svc0InstrWord
   OPEN_AUX_MASK OPEN_WRONLY_CREAT_TRUNC_BASE ValidRelFilePath cStringOfBytes updateFsEntries
   sepConj_elim_left sepConj_elim_right codeAtomLoaded_word_noReloc
   atomAddr_add_off_add4 zeroExtend_truncate32_of_lt Reaches)
-open Carbon.ObjLink (LinkPlacement CodeAtom relocSiteAt)
+open AtomSep.ObjLink (LinkPlacement CodeAtom relocSiteAt)
 open VerifiedLibraries.MuslRust (syscall_cpAtom syscall_cp_cAtom syscall_retAtom errno_locationAtom
   ErrnoOwn syscallErrThreshold syscallRetOkSpec syscallRetSpec
   syscall_ret_sym_fast_ok syscall_ret_sym_full_ok)
@@ -79,7 +79,7 @@ private theorem sbfm64_sxtw_raw (src : BitVec 64) :
       (if src.getLsbD 31 = true then 18446744073709551615#64 else 0#64) &&&
         ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) =
       (src.truncate 32).signExtend 64 :=
-  Carbon.sbfm64_sxtw src
+  AtomSep.sbfm64_sxtw src
 
 @[local simp]
 private theorem sbfm64_sxtw_ze32 (w : BitVec 32) :
@@ -114,14 +114,14 @@ private theorem step_fcntl_setfd_4th {onExit : ProcessOutcome → Prop} {pc : Bi
 
 @[local simp]
 private theorem readSlice_zero_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice leBytes64
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice leBytes64
   rfl
 
 @[local simp]
 private theorem readSlice_zero_leBytes64_pair_append (a b : BitVec 64) (rest : List (BitVec 8)) :
-    Carbon.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice leBytes64
+    AtomSep.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice leBytes64
   rfl
 
 private theorem with_ctx_svc_word {onExit : ProcessOutcome → Prop}
@@ -869,7 +869,7 @@ theorem musl_open_wronly_creat_trunc_in_runtime_ctx {onExit : ProcessOutcome →
       rw [hor32]
       exact hor_aux
     have hmode_sccp :
-        word32OfBytesLE (Carbon.Pure.readSlice (leBytes64 rb.x2) 0 4) 0 &&&
+        word32OfBytesLE (AtomSep.Pure.readSlice (leBytes64 rb.x2) 0 4) 0 &&&
           O_CREAT_OWNER_RW_MASK = O_CREAT_OWNER_RW_MASK := by
       have hw2_byte (k : Nat) (hk : k + 8 ≤ 32) :
           rb.x2.extractLsb' k 8 = (rb.x2.truncate 32).extractLsb' k 8 := by
@@ -877,11 +877,11 @@ theorem musl_open_wronly_creat_trunc_in_runtime_ctx {onExit : ProcessOutcome →
         intro j hj
         have hlt : k + j < 32 := by omega
         simp [BitVec.truncate, hj, hlt]
-      have hw2 : Carbon.Pure.readSlice (leBytes64 rb.x2) 0 4 = leBytes32 (rb.x2.truncate 32) := by
-        unfold Carbon.Pure.readSlice leBytes64 leBytes32
+      have hw2 : AtomSep.Pure.readSlice (leBytes64 rb.x2) 0 4 = leBytes32 (rb.x2.truncate 32) := by
+        unfold AtomSep.Pure.readSlice leBytes64 leBytes32
         simp only [List.drop, List.take, hw2_byte 0 (by decide), hw2_byte 8 (by decide),
           hw2_byte 16 (by decide), hw2_byte 24 (by decide)]
-      rw [hw2, Carbon.word32OfBytesLE_leBytes32]
+      rw [hw2, AtomSep.word32OfBytesLE_leBytes32]
       exact hmode
     sym_call hsccp
     sym_open_inv as ⟨fd⟩

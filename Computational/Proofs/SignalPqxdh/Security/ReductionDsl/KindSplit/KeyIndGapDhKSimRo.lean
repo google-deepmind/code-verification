@@ -189,17 +189,16 @@ private theorem roHitRespSimE_eval (dk : DrKeyA) (smA : (embedTy simTy).denote) 
   have hEnv : (.cons dk (.cons smA (.cons sec .nil)) : Env [embedTy drKeyTy, embedTy simTy, PB 192]) =
       embedEnv (Γ := [drKeyTy, simTy, B 192]) (.cons dk (.cons (projVal simTy smA) (.cons sec .nil))) := by
     simp only [embedEnv, embedVal_projVal, embedVal_drKeyTy]; rfl
-  rw [hEnv, mapExpr_eval]; have hSm := embedVal_projVal simTy smA; rcases smA with ⟨bA, fgLA, rawLA, logLA, powsA⟩
-  have hb : embedVal keyIndStateTy (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).1 = bA := congrArg Prod.fst hSm
-  have hfg : embedVal (.list fgPatchEntryTy) (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).2.1 = fgLA := congrArg (fun x => x.2.1) hSm
-  have hraw : embedVal (.list (.prod (B 192) drKeyTy)) (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).2.2.1 = rawLA := congrArg (fun x => x.2.2.1) hSm
-  have hlog : embedVal (.list (B 192)) (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).2.2.2.1 = logLA := congrArg (fun x => x.2.2.2.1) hSm
-  have hpows : embedVal (.list (.prod (B 32) (B 32))) (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).2.2.2.2 = powsA := congrArg (fun x => x.2.2.2.2) hSm
+  rw [hEnv, mapExpr_eval]
+  rcases smA with ⟨bA, fgLA, rawLA, logLA, powsA⟩
   simp only [roHitRespSimE, smUpd, smMk, smBase, smFgL, smRaw, smLog, smPows, v, Expr.eval, Env.get_zero', Env.get_succ', Ext.refl_wk']
-  change (embedVal keyIndRespTy (rDrKeyVal dk), (embedVal keyIndStateTy _, (embedVal (.list fgPatchEntryTy) _,
-    (embedVal (.list (.prod (B 192) drKeyTy)) _, (embedVal (B 192) sec :: embedVal (.list (B 192)) _,
-      embedVal (.list (.prod (B 32) (B 32))) _))))) = _
-  rw [hb, hfg, hraw, hlog, hpows]; rfl
+  change (embedVal keyIndRespTy (rDrKeyVal dk),
+    (embedVal keyIndStateTy (projVal keyIndStateTy bA),
+    (embedVal (.list fgPatchEntryTy) (projVal (.list fgPatchEntryTy) fgLA),
+    (embedVal (.list (.prod (B 192) drKeyTy)) (projVal (.list (.prod (B 192) drKeyTy)) rawLA),
+    (embedVal (B 192) sec :: embedVal (.list (B 192)) (projVal (.list (B 192)) logLA),
+      embedVal (.list (.prod (B 32) (B 32))) (projVal (.list (.prod (B 32) (B 32))) powsA)))))) = _
+  rw [embedVal_projVal, embedVal_projVal, embedVal_projVal, embedVal_projVal, embedVal_projVal]; rfl
 
 private theorem rawMissRespSimE_eval (dk : DrKeyA) (smA : (embedTy simTy).denote) (sec : Bytes) :
     (mapExpr rawMissRespSimE).eval (.cons dk (.cons smA (.cons sec .nil))) =
@@ -207,17 +206,17 @@ private theorem rawMissRespSimE_eval (dk : DrKeyA) (smA : (embedTy simTy).denote
   have hEnv : (.cons dk (.cons smA (.cons sec .nil)) : Env [embedTy drKeyTy, embedTy simTy, PB 192]) =
       embedEnv (Γ := [drKeyTy, simTy, B 192]) (.cons dk (.cons (projVal simTy smA) (.cons sec .nil))) := by
     simp only [embedEnv, embedVal_projVal, embedVal_drKeyTy]; rfl
-  rw [hEnv, mapExpr_eval]; have hSm := embedVal_projVal simTy smA; rcases smA with ⟨bA, fgLA, rawLA, logLA, powsA⟩
-  have hb : embedVal keyIndStateTy (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).1 = bA := congrArg Prod.fst hSm
-  have hfg : embedVal (.list fgPatchEntryTy) (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).2.1 = fgLA := congrArg (fun x => x.2.1) hSm
-  have hraw : embedVal (.list (.prod (B 192) drKeyTy)) (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).2.2.1 = rawLA := congrArg (fun x => x.2.2.1) hSm
-  have hlog : embedVal (.list (B 192)) (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).2.2.2.1 = logLA := congrArg (fun x => x.2.2.2.1) hSm
-  have hpows : embedVal (.list (.prod (B 32) (B 32))) (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).2.2.2.2 = powsA := congrArg (fun x => x.2.2.2.2) hSm
+  rw [hEnv, mapExpr_eval]
+  rcases smA with ⟨bA, fgLA, rawLA, logLA, powsA⟩
   simp only [rawMissRespSimE, smUpd, smMk, smBase, smFgL, smRaw, smLog, smPows, v, Expr.eval, Env.get_zero', Env.get_succ', Ext.refl_wk']
-  change (embedVal keyIndRespTy (rDrKeyVal dk), (embedVal keyIndStateTy _, (embedVal (.list fgPatchEntryTy) _,
-    ((embedVal (B 192) sec, embedVal drKeyTy dk) :: embedVal (.list (.prod (B 192) drKeyTy)) _,
-      (embedVal (B 192) sec :: embedVal (.list (B 192)) _, embedVal (.list (.prod (B 32) (B 32))) _))))) = _
-  rw [hb, hfg, hraw, hlog, hpows]; simp [embedVal]
+  change (embedVal keyIndRespTy (rDrKeyVal dk),
+    (embedVal keyIndStateTy (projVal keyIndStateTy bA),
+    (embedVal (.list fgPatchEntryTy) (projVal (.list fgPatchEntryTy) fgLA),
+    ((embedVal (B 192) sec, embedVal drKeyTy dk) :: embedVal (.list (.prod (B 192) drKeyTy)) (projVal (.list (.prod
+        (B 192) drKeyTy)) rawLA),
+    (embedVal (B 192) sec :: embedVal (.list (B 192)) (projVal (.list (B 192)) logLA),
+      embedVal (.list (.prod (B 32) (B 32))) (projVal (.list (.prod (B 32) (B 32))) powsA)))))) = _
+  rw [embedVal_projVal, embedVal_projVal, embedVal_projVal, embedVal_projVal, embedVal_projVal]; simp [embedVal]
 
 /-- Forgetful simulation and `GdhSimInv` preservation for `roRawFallbackShadowAtomicC`. -/
 theorem roRawFallbackShadowAtomicC_sim {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
@@ -412,25 +411,22 @@ private theorem parsedMissRespSimE_eval (dk : DrKeyA) (packA : (embedTy roPosPac
       embedEnv (Γ := [drKeyTy, roPosPackTy, simTy, B 192])
         (.cons dk (.cons (projVal roPosPackTy packA) (.cons (projVal simTy smA) (.cons sec .nil)))) := by
     simp only [embedEnv, embedVal_projVal, embedVal_drKeyTy]; rfl
-  rw [hEnv, mapExpr_eval]; have hSm := embedVal_projVal simTy smA; have hPk := embedVal_projVal roPosPackTy packA
+  rw [hEnv, mapExpr_eval]
   rcases smA with ⟨bA, fgLA, rawLA, logLA, powsA⟩; rcases packA with ⟨p1A, p2A, p3A, p4A, ssA⟩
-  have hb : embedVal keyIndStateTy (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).1 = bA := congrArg Prod.fst hSm
-  have hfg : embedVal (.list fgPatchEntryTy) (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).2.1 = fgLA := congrArg (fun x => x.2.1) hSm
-  have hraw : embedVal (.list (.prod (B 192) drKeyTy)) (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).2.2.1 = rawLA := congrArg (fun x => x.2.2.1) hSm
-  have hlog : embedVal (.list (B 192)) (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).2.2.2.1 = logLA := congrArg (fun x => x.2.2.2.1) hSm
-  have hpows : embedVal (.list (.prod (B 32) (B 32))) (projVal simTy (bA, fgLA, rawLA, logLA, powsA)).2.2.2.2 = powsA := congrArg (fun x => x.2.2.2.2) hSm
-  have hp1 : embedVal fgPosTy (projVal roPosPackTy (p1A, p2A, p3A, p4A, ssA)).1 = p1A := congrArg Prod.fst hPk
-  have hp2 : embedVal fgPosTy (projVal roPosPackTy (p1A, p2A, p3A, p4A, ssA)).2.1 = p2A := congrArg (fun x => x.2.1) hPk
-  have hp3 : embedVal fgPosTy (projVal roPosPackTy (p1A, p2A, p3A, p4A, ssA)).2.2.1 = p3A := congrArg (fun x => x.2.2.1) hPk
-  have hp4 : embedVal (.opt fgPosTy) (projVal roPosPackTy (p1A, p2A, p3A, p4A, ssA)).2.2.2.1 = p4A := congrArg (fun x => x.2.2.2.1) hPk
-  have hss : embedVal (B 32) (projVal roPosPackTy (p1A, p2A, p3A, p4A, ssA)).2.2.2.2 = ssA := congrArg (fun x => x.2.2.2.2) hPk
   simp only [parsedMissRespSimE, feMk, smUpd, smMk, smBase, smFgL, smRaw, smLog, smPows, v, Expr.eval, Env.get_zero', Env.get_succ', Ext.refl_wk']
-  change (embedVal keyIndRespTy (rDrKeyVal dk), (embedVal keyIndStateTy _,
-    ((embedVal fgPosTy _, (embedVal fgPosTy _, (embedVal fgPosTy _, (embedVal (.opt fgPosTy) _,
-      (embedVal (B 32) _, embedVal drKeyTy dk))))) :: embedVal (.list fgPatchEntryTy) _,
-      (embedVal (.list (.prod (B 192) drKeyTy)) _, (embedVal (B 192) sec :: embedVal (.list (B 192)) _,
-        embedVal (.list (.prod (B 32) (B 32))) _))))) = _
-  rw [hb, hfg, hraw, hlog, hpows, hp1, hp2, hp3, hp4, hss]; rfl
+  change (embedVal keyIndRespTy (rDrKeyVal dk),
+    (embedVal keyIndStateTy (projVal keyIndStateTy bA),
+    ((embedVal fgPosTy (projVal fgPosTy p1A),
+      (embedVal fgPosTy (projVal fgPosTy p2A),
+      (embedVal fgPosTy (projVal fgPosTy p3A),
+      (embedVal (.opt fgPosTy) (projVal (.opt fgPosTy) p4A),
+      (embedVal (B 32) (projVal (B 32) ssA), embedVal drKeyTy dk))))) ::
+      embedVal (.list fgPatchEntryTy) (projVal (.list fgPatchEntryTy) fgLA),
+    (embedVal (.list (.prod (B 192) drKeyTy)) (projVal (.list (.prod (B 192) drKeyTy)) rawLA),
+    (embedVal (B 192) sec :: embedVal (.list (B 192)) (projVal (.list (B 192)) logLA),
+      embedVal (.list (.prod (B 32) (B 32))) (projVal (.list (.prod (B 32) (B 32))) powsA)))))) = _
+  rw [embedVal_projVal, embedVal_projVal, embedVal_projVal, embedVal_projVal, embedVal_projVal,
+      embedVal_projVal, embedVal_projVal, embedVal_projVal, embedVal_projVal, embedVal_projVal]; rfl
 
 private theorem seqFgEntryDkE_eval {Γ : List (Ty pqAtomicSig)} (seA : (embedTy seqFgEntryTy).denote) (env : Env Γ) :
     (exprRename ren1 (mapExpr seqFgEntryDkE)).eval (.cons seA env) = fgEntryDk seA.2 := by
@@ -699,111 +695,93 @@ private theorem bindV_mkSecretPosPre_eval {ι : Type} {T : OracleSpec ι} {A : A
         fun p => evalGdh ((k .zero).eval (.cons p ρ)) >>= f := by
   simp only [bindV, Comp.eval, hgl.evalGdh_bind, bind_assoc]; rw [mkSecretPosC_eval_slice32]; rfl
 
-private theorem roParsed192_sim
-    {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
+private theorem roParsedLen_sim {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
     {gl : GdhAtomicLift A} {evalGdh : ∀ {α : Type}, OracleComp GdhSimSpec α → OracleComp T α}
-    (hgl : GdhAtomicLiftValid gl evalGdh) (S : Setup) (b : QueryBudget)
+    (hgl : GdhAtomicLiftValid gl evalGdh) (S : Setup) (b : QueryBudget) (is192 : Bool)
     (c : Fin 3 → ℕ) (sK : simShadowAtomicTy.denote) (sec : Bytes)
-    (hPre : sec.take 32 = F_X25519) (hLen192 : sec.length = 192)
+    (hPre : sec.take 32 = F_X25519) (hLen : sec.length = if is192 then 192 else 160)
     (hB : ∀ j, c j ≤ keyIndSimBounds b j)
     (hRoom : ∀ j, keyIndSimPred S j (.roQuery sec) → c j + 1 ≤ keyIndSimBounds b j)
     (hInv : GdhSimInv S b c sK) :
-    Prod.map id forgetSimShadow <$>
-        (roParsedShadowAtomicC gl (keyIndKFuelsOfBudget S b)).eval (.cons sK (.cons sec .nil)) =
+    Prod.map id forgetSimShadow <$> (roParsedShadowAtomicC gl (keyIndKFuelsOfBudget S b)).eval (.cons sK
+        (.cons sec .nil)) =
       embedVal (.prod keyIndRespTy simTy) <$>
         evalGdh ((roParsedC b.q_total (Γ₁ := [simTy, B 192]) (Γ₂ := [simTy, B 192])
           (Δ := [simTy, B 192]) .zero (.succ .zero)).eval (.cons (projVal simTy sK.1) (.cons sec .nil))) ∧
     ∀ out ∈ support ((roParsedShadowAtomicC gl (keyIndKFuelsOfBudget S b)).eval (.cons sK (.cons sec .nil))),
       GdhSimInv S b (bumpPred (keyIndSimPred S) c (.roQuery sec)) out.2 := by
-  unfold roParsedShadowAtomicC roParsedC
+  have hCore : ∀ (preC : Comp pqxdhOps pqGapDhIface [B 192] roPosPackTy)
+      (hUnsup : preC.queries tlGapDhKeyInd.unsupportedW (fun _ => 0) = 0)
+      (hWfAll : ∀ pack ∈ support (preC.eval (.cons sec .nil)),
+        RoQueryPackWf sec pack.1 pack.2.1 pack.2.2.1 pack.2.2.2.1 pack.2.2.2.2)
+      (hLhs : (roParsedShadowAtomicC gl (keyIndKFuelsOfBudget S b)).eval (.cons sK (.cons sec .nil)) =
+        evalGdh (preC.eval (.cons sec .nil)) >>= fun pack =>
+          (roParsedPostPosShadowAtomicC gl (keyIndKFuelsOfBudget S b)).eval
+            (.cons (embedVal roPosPackTy pack) (.cons sK (.cons sec .nil))))
+      (hRhs : embedVal (.prod keyIndRespTy simTy) <$>
+          evalGdh ((roParsedC b.q_total (Γ₁ := [simTy, B 192]) (Γ₂ := [simTy, B 192])
+            (Δ := [simTy, B 192]) .zero (.succ .zero)).eval (.cons (projVal simTy sK.1) (.cons sec .nil))) =
+        evalGdh (preC.eval (.cons sec .nil)) >>= fun pack => roPostPosSem evalGdh b.q_total pack sK.1 sec),
+      Prod.map id forgetSimShadow <$> (roParsedShadowAtomicC gl (keyIndKFuelsOfBudget S b)).eval (.cons sK
+          (.cons sec .nil)) =
+        embedVal (.prod keyIndRespTy simTy) <$>
+          evalGdh ((roParsedC b.q_total (Γ₁ := [simTy, B 192]) (Γ₂ := [simTy, B 192])
+            (Δ := [simTy, B 192]) .zero (.succ .zero)).eval (.cons (projVal simTy sK.1) (.cons sec .nil))) ∧
+      ∀ out ∈ support ((roParsedShadowAtomicC gl (keyIndKFuelsOfBudget S b)).eval (.cons sK (.cons sec .nil))),
+        GdhSimInv S b (bumpPred (keyIndSimPred S) c (.roQuery sec)) out.2 := by
+    intro preC _ hWfAll hLhs hRhs; rw [hLhs, hRhs]
+    refine ⟨by rw [map_bind]; exact bind_congr_of_support _ _ _ fun pack hMem =>
+      (roParsedPostPosShadowAtomicC_sim hgl S b c sK sec pack _ rfl
+        (hWfAll pack (hgl.mem_support_evalGdh hMem)) hB hRoom hInv).1, fun out hOut => by
+      simp only [support_bind, Set.mem_iUnion, exists_prop] at hOut
+      rcases hOut with ⟨pack, hMem, hOutPost⟩
+      exact (roParsedPostPosShadowAtomicC_sim hgl S b c sK sec pack _ rfl
+        (hWfAll pack (hgl.mem_support_evalGdh hMem)) hB hRoom hInv).2 out hOutPost⟩
   have hNP : (!(sec.take 32 == F_X25519)) = false := by simp [hPre]
-  have hN160 : (sec.length == 160) = false := by simp [hLen192]
-  have hY192 : (sec.length == 192) = true := by simp [hLen192]
-  simp only [Comp.eval, roNotPrefixE_eval, roLenEqE_eval, roNotPrefixLeg_eval, roLenEqLeg_eval,
-    hNP, hN160, hY192, Bool.false_eq_true, ↓reduceIte]
-  have hEnvSec : Env.cons (S := pqAtomicSig) (t := PB 192) sec Env.nil =
-      embedEnv (Γ := [B 192]) (.cons sec .nil) := rfl
-  have hPreEval := hgl.liftGdhAtomic_eval
-    (roParsedPrePos192C (Γ := [B 192]) (Δ := [B 192]) .zero)
-    (roParsedPrePos192C_unsupported_zero .zero) (.cons (sec : (B 192).denote) .nil)
-  rw [runAt1_eval]; simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get]
-  rw [hEnvSec, hPreEval]; simp only [bind_map_left, runAt3_eval, Expr.eval, Env.get]
-  refine ⟨?_, ?_⟩
-  · rw [map_bind]
-    trans (evalGdh ((roParsedPrePos192C (Γ := [B 192]) (Δ := [B 192]) .zero).eval (.cons sec .nil)) >>=
-      fun pack => roPostPosSem evalGdh b.q_total pack sK.1 sec)
-    · refine bind_congr_of_support _ _ _ fun pack hMem => ?_
-      have hWf := roParsedPrePos192C_support_wf sec hPre hLen192 (hgl.mem_support_evalGdh hMem)
-      exact (roParsedPostPosShadowAtomicC_sim hgl S b c sK sec pack (embedVal roPosPackTy pack)
-        rfl hWf hB hRoom hInv).1
-    · symm; dsimp only [roParsedPrePos192C]
+  have hEnvSec : Env.cons (S := pqAtomicSig) (t := PB 192) sec Env.nil = embedEnv (Γ := [B 192]) (.cons sec .nil) := rfl
+  cases is192
+  · simp only [Bool.false_eq_true, ↓reduceIte] at hLen
+    have hY160 : (sec.length == 160) = true := by simp [hLen]
+    refine hCore (roParsedPrePos160C (Γ := [B 192]) (Δ := [B 192]) .zero) (roParsedPrePos160C_unsupported_zero .zero)
+      (fun _ h => roParsedPrePos160C_support_wf sec hPre hLen h) ?_ ?_
+    · unfold roParsedShadowAtomicC
+      simp only [Comp.eval, roNotPrefixE_eval, roLenEqE_eval, hNP, hY160, Bool.false_eq_true, ↓reduceIte, runAt1_eval,
+          Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get]
+      rw [hEnvSec, hgl.liftGdhAtomic_eval _ (roParsedPrePos160C_unsupported_zero .zero)]
+      simp only [bind_map_left, runAt3_eval, Expr.eval, Env.get]
+    · unfold roParsedC
+      simp only [Comp.eval, roNotPrefixLeg_eval, roLenEqLeg_eval, hNP, hY160, Bool.false_eq_true, ↓reduceIte]
+      dsimp only [roParsedPrePos160C]
+      rw [bindV_mkSecretPosC_eval hgl, bindV_mkSecretPosPre_eval hgl]; congr 1; funext p1
+      rw [bindV_mkSecretPosC_eval hgl, bindV_mkSecretPosPre_eval hgl]; congr 1; funext p2
+      rw [bindV_mkSecretPosC_eval hgl, bindV_mkSecretPosPre_eval hgl]; congr 1; funext p3
+      rw [letV_eval, letV_eval]
+      conv_rhs => simp only [letV, Comp.eval, hgl.evalGdh_pure, pure_bind, v, Expr.eval, Env.get_zero', Env.get_succ',
+          Ext.refl_wk', Ext.step_wk', slice32_eval]
+      apply fgPatchC_eval_eq_roPostPosSem hgl <;> simp [v, Expr.eval, slice32_eval, Env.get_zero', Env.get_succ',
+          Ext.refl_wk', Ext.step_wk']
+  · simp only [↓reduceIte] at hLen
+    have hN160 : (sec.length == 160) = false := by simp [hLen]
+    have hY192 : (sec.length == 192) = true := by simp [hLen]
+    refine hCore (roParsedPrePos192C (Γ := [B 192]) (Δ := [B 192]) .zero) (roParsedPrePos192C_unsupported_zero .zero)
+      (fun _ h => roParsedPrePos192C_support_wf sec hPre hLen h) ?_ ?_
+    · unfold roParsedShadowAtomicC
+      simp only [Comp.eval, roNotPrefixE_eval, roLenEqE_eval, hNP, hN160, hY192, Bool.false_eq_true, ↓reduceIte,
+          runAt1_eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get]
+      rw [hEnvSec, hgl.liftGdhAtomic_eval _ (roParsedPrePos192C_unsupported_zero .zero)]
+      simp only [bind_map_left, runAt3_eval, Expr.eval, Env.get]
+    · unfold roParsedC
+      simp only [Comp.eval, roNotPrefixLeg_eval, roLenEqLeg_eval, hNP, hN160, hY192, Bool.false_eq_true, ↓reduceIte]
+      dsimp only [roParsedPrePos192C]
       rw [bindV_mkSecretPosC_eval hgl, bindV_mkSecretPosPre_eval hgl]; congr 1; funext p1
       rw [bindV_mkSecretPosC_eval hgl, bindV_mkSecretPosPre_eval hgl]; congr 1; funext p2
       rw [bindV_mkSecretPosC_eval hgl, bindV_mkSecretPosPre_eval hgl]; congr 1; funext p3
       rw [bindV_mkSecretPosC_eval hgl, bindV_mkSecretPosPre_eval hgl]; congr 1; funext p4Raw
       rw [letV_eval, letV_eval]
-      conv_rhs => simp only [letV, Comp.eval, hgl.evalGdh_pure, pure_bind, v, Expr.eval,
-        Env.get_zero', Env.get_succ', Ext.refl_wk', Ext.step_wk', slice32_eval]
-      apply fgPatchC_eval_eq_roPostPosSem hgl <;>
-        simp [v, Expr.eval, slice32_eval, Env.get_zero', Env.get_succ', Ext.refl_wk', Ext.step_wk']
-  · intro out hOut
-    simp only [support_bind, Set.mem_iUnion, exists_prop] at hOut
-    rcases hOut with ⟨pack, hMem, hOutPost⟩
-    have hWf := roParsedPrePos192C_support_wf sec hPre hLen192 (hgl.mem_support_evalGdh hMem)
-    exact (roParsedPostPosShadowAtomicC_sim hgl S b c sK sec pack (embedVal roPosPackTy pack)
-      rfl hWf hB hRoom hInv).2 out hOutPost
-
-private theorem roParsed160_sim
-    {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
-    {gl : GdhAtomicLift A} {evalGdh : ∀ {α : Type}, OracleComp GdhSimSpec α → OracleComp T α}
-    (hgl : GdhAtomicLiftValid gl evalGdh) (S : Setup) (b : QueryBudget)
-    (c : Fin 3 → ℕ) (sK : simShadowAtomicTy.denote) (sec : Bytes)
-    (hPre : sec.take 32 = F_X25519) (hLen160 : sec.length = 160)
-    (hB : ∀ j, c j ≤ keyIndSimBounds b j)
-    (hRoom : ∀ j, keyIndSimPred S j (.roQuery sec) → c j + 1 ≤ keyIndSimBounds b j)
-    (hInv : GdhSimInv S b c sK) :
-    Prod.map id forgetSimShadow <$>
-        (roParsedShadowAtomicC gl (keyIndKFuelsOfBudget S b)).eval (.cons sK (.cons sec .nil)) =
-      embedVal (.prod keyIndRespTy simTy) <$>
-        evalGdh ((roParsedC b.q_total (Γ₁ := [simTy, B 192]) (Γ₂ := [simTy, B 192])
-          (Δ := [simTy, B 192]) .zero (.succ .zero)).eval (.cons (projVal simTy sK.1) (.cons sec .nil))) ∧
-    ∀ out ∈ support ((roParsedShadowAtomicC gl (keyIndKFuelsOfBudget S b)).eval (.cons sK (.cons sec .nil))),
-      GdhSimInv S b (bumpPred (keyIndSimPred S) c (.roQuery sec)) out.2 := by
-  unfold roParsedShadowAtomicC roParsedC
-  have hNP : (!(sec.take 32 == F_X25519)) = false := by simp [hPre]
-  have hY160 : (sec.length == 160) = true := by simp [hLen160]
-  simp only [Comp.eval, roNotPrefixE_eval, roLenEqE_eval, roNotPrefixLeg_eval, roLenEqLeg_eval,
-    hNP, hY160, Bool.false_eq_true, ↓reduceIte]
-  have hEnvSec : Env.cons (S := pqAtomicSig) (t := PB 192) sec Env.nil =
-      embedEnv (Γ := [B 192]) (.cons sec .nil) := rfl
-  have hPreEval := hgl.liftGdhAtomic_eval
-    (roParsedPrePos160C (Γ := [B 192]) (Δ := [B 192]) .zero)
-    (roParsedPrePos160C_unsupported_zero .zero) (.cons (sec : (B 192).denote) .nil)
-  rw [runAt1_eval]; simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get]
-  rw [hEnvSec, hPreEval]; simp only [bind_map_left, runAt3_eval, Expr.eval, Env.get]
-  refine ⟨?_, ?_⟩
-  · rw [map_bind]
-    trans (evalGdh ((roParsedPrePos160C (Γ := [B 192]) (Δ := [B 192]) .zero).eval (.cons sec .nil)) >>=
-      fun pack => roPostPosSem evalGdh b.q_total pack sK.1 sec)
-    · refine bind_congr_of_support _ _ _ fun pack hMem => ?_
-      have hWf := roParsedPrePos160C_support_wf sec hPre hLen160 (hgl.mem_support_evalGdh hMem)
-      exact (roParsedPostPosShadowAtomicC_sim hgl S b c sK sec pack (embedVal roPosPackTy pack)
-        rfl hWf hB hRoom hInv).1
-    · symm; dsimp only [roParsedPrePos160C]
-      rw [bindV_mkSecretPosC_eval hgl, bindV_mkSecretPosPre_eval hgl]; congr 1; funext p1
-      rw [bindV_mkSecretPosC_eval hgl, bindV_mkSecretPosPre_eval hgl]; congr 1; funext p2
-      rw [bindV_mkSecretPosC_eval hgl, bindV_mkSecretPosPre_eval hgl]; congr 1; funext p3
-      rw [letV_eval, letV_eval]
-      conv_rhs => simp only [letV, Comp.eval, hgl.evalGdh_pure, pure_bind, v, Expr.eval,
-        Env.get_zero', Env.get_succ', Ext.refl_wk', Ext.step_wk', slice32_eval]
-      apply fgPatchC_eval_eq_roPostPosSem hgl <;>
-        simp [v, Expr.eval, slice32_eval, Env.get_zero', Env.get_succ', Ext.refl_wk', Ext.step_wk']
-  · intro out hOut
-    simp only [support_bind, Set.mem_iUnion, exists_prop] at hOut
-    rcases hOut with ⟨pack, hMem, hOutPost⟩
-    have hWf := roParsedPrePos160C_support_wf sec hPre hLen160 (hgl.mem_support_evalGdh hMem)
-    exact (roParsedPostPosShadowAtomicC_sim hgl S b c sK sec pack (embedVal roPosPackTy pack)
-      rfl hWf hB hRoom hInv).2 out hOutPost
+      conv_rhs => simp only [letV, Comp.eval, hgl.evalGdh_pure, pure_bind, v, Expr.eval, Env.get_zero', Env.get_succ',
+          Ext.refl_wk', Ext.step_wk', slice32_eval]
+      apply fgPatchC_eval_eq_roPostPosSem hgl <;> simp [v, Expr.eval, slice32_eval, Env.get_zero', Env.get_succ',
+          Ext.refl_wk', Ext.step_wk']
 
 /-- Full forgetful simulation and `GdhSimInv` preservation for `roParsedShadowAtomicC`
     against `roParsedC b.q_total`, polymorphic in `GdhAtomicLiftValid`. -/
@@ -830,8 +808,8 @@ theorem roParsedShadowAtomicC_sim
         simp only [Comp.eval, roNotPrefixE_eval, roLenEqE_eval, roNotPrefixLeg_eval, roLenEqLeg_eval,
           hNotPre, hIs160, hIs192, Bool.false_eq_true, ↓reduceIte]
         exact roRawFallbackShadowAtomicC_sim hgl S b c sK sec hRoom hInv
-      · exact roParsed192_sim hgl S b c sK sec hPre (by simpa using hIs192) hB hRoom hInv
-    · exact roParsed160_sim hgl S b c sK sec hPre (by simpa using hIs160) hB hRoom hInv
+      · exact roParsedLen_sim hgl S b true c sK sec hPre (by simpa using hIs192) hB hRoom hInv
+    · exact roParsedLen_sim hgl S b false c sK sec hPre (by simpa using hIs160) hB hRoom hInv
   · unfold roParsedShadowAtomicC roParsedC
     simp only [Comp.eval, roNotPrefixE_eval, roNotPrefixLeg_eval, hNotPre, ↓reduceIte]
     exact roRawFallbackShadowAtomicC_sim hgl S b c sK sec hRoom hInv

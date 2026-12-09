@@ -14,7 +14,11 @@ public import Computational.Proofs.IntermediateSpecs.LegacyHeadlines.LibsignalCl
 public import Computational.Specifications.LibsignalCli.HeadlineClean
 public import Computational.Specifications.LibsignalCli.HeadlineKeygenClean
 public import Computational.Specifications.LibsignalCli.ConcreteProfiles
+public import Computational.Specifications.LibsignalCli.ReadableHeadlines
+public import Computational.Specifications.LibsignalCli.ConcreteBenchmark
 import Computational.Proofs.WordRAM.Abstract.ConcreteProfileProofs
+import Computational.Proofs.WordRAM.Abstract.ReadableHeadlineProofs
+import Computational.Proofs.WordRAM.Abstract.ConcreteBenchmarkProofs
 import Computational.Proofs.IntermediateSpecs.LegacyHeadlines.HeadlineEquiv
 public import Computational.Specifications.Assumptions.HndlAssumptions
 public import Computational.Proofs.IntermediateSpecs.LegacyHeadlines.HeadlineKeygenAbstract
@@ -59,10 +63,13 @@ Also instantiates the `OracleComp`-level standard-model post-quantum HNDL binary
 (`Computational/Proofs/Hndl/CompCli/Headline.lean`, `Computational/Proofs/Hndl/Glue/Headline.lean`)
 directly on the concrete SHA-256-pinned AArch64 binary `cliElfBytes` via
 `libsignal_cli_pq_binary_correct_proof` (straight-line, black-box, non-rewinding, zero random
-oracle, `.revealDhSecrets` enabled, zero Gap-DH/X25519/XEdDSA/CKA hardness assumptions). Native
-`(w, T, D)` Word-RAM cost-lifting of the HNDL reductions for promotion into
-`Computational/Theorems/{Main,Lemmas}.lean` is tracked in companion branches `HNDL-B1` and
-`HNDL-B2`.
+oracle, `.revealDhSecrets` enabled, zero Gap-DH/X25519/XEdDSA/CKA hardness assumptions). Full
+native `(w, T, D)` Word-RAM-to-Word-RAM post-quantum HNDL headlines closing both the PQXDH
+handshake and zero-DDH multi-session CLI reductions unconditionally live in
+`Computational/Proofs/Hndl/WordRAM/Pqxdh/HeadlineClosed.lean` and
+`Computational/Proofs/Hndl/WordRAM/CompCli/EndToEndHeadline.lean` (`bytes`-generic over
+`CliPqxdhBinaryCorrect bytes`, instantiable on `cliElfBytes` in one line via
+`libsignal_cli_pq_binary_correct_proof`).
 -/
 
 namespace CryptoVerification.SignalSession
@@ -301,6 +308,36 @@ theorem libsignal_cli_pq_attack_breaks_clause2_proof
   Computational.Proofs.WordRAM.Abstract.ConcreteProfileProofs.cliBinaryKeygen_attack_breaks_clause2
     (libsignal_cli_pq_secure_elf_binary_proof hLinks)
 
+/-- Proof wrapper for promoted Theorem 2a (`CliSecureStandardModel cliElfBytes`) in `Main.lean`. -/
+theorem libsignal_cli_pq_secure_standard_model_proof
+    (hLinks : ∀ (S : SignalPqxdh.Setup) (ℓ : ℕ), CliKeygenAbstractLinks S ℓ) :
+    CryptoVerification.LibsignalCli.Readable.CliSecureStandardModel cliElfBytes :=
+  Computational.Proofs.WordRAM.Abstract.ReadableHeadlineProofs.cli_secure_standard_model_of_correct_and_secure
+    libsignal_cli_pq_binary_correct_proof (libsignal_cli_pq_secure_elf_binary_proof hLinks)
+
+/-- Proof wrapper for promoted Theorem 2b (`CliSecureRandomOracleHkdf cliElfBytes`) in `Main.lean`. -/
+theorem libsignal_cli_pq_secure_random_oracle_hkdf_proof
+    (hLinks : ∀ (S : SignalPqxdh.Setup) (ℓ : ℕ), CliKeygenAbstractLinks S ℓ) :
+    CryptoVerification.LibsignalCli.Readable.CliSecureRandomOracleHkdf cliElfBytes :=
+  Computational.Proofs.WordRAM.Abstract.ReadableHeadlineProofs.cli_secure_random_oracle_hkdf_of_correct_and_secure
+    libsignal_cli_pq_binary_correct_proof (libsignal_cli_pq_secure_elf_binary_proof hLinks)
+
+/-- Proof wrapper for promoted Clause 1 concrete `T_A = 2 ^ 64` benchmark corollary
+(`CliBinaryBenchmarkClause1 cliElfBytes`) in `Main.lean`. -/
+theorem libsignal_cli_pq_benchmark_clause1_proof
+    (hLinks : ∀ (S : SignalPqxdh.Setup) (ℓ : ℕ), CliKeygenAbstractLinks S ℓ) :
+    CryptoVerification.LibsignalCli.Benchmark.CliBinaryBenchmarkClause1 cliElfBytes :=
+  Computational.Proofs.WordRAM.Abstract.ConcreteBenchmarkProofs.cli_benchmark_clause1
+    libsignal_cli_pq_binary_correct_proof (libsignal_cli_pq_secure_elf_binary_proof hLinks)
+
+/-- Proof wrapper for promoted Clause 2 concrete `T_A = 2 ^ 64` benchmark corollary
+(`CliBinaryBenchmarkClause2 cliElfBytes`) in `Main.lean`. -/
+theorem libsignal_cli_pq_benchmark_clause2_proof
+    (hLinks : ∀ (S : SignalPqxdh.Setup) (ℓ : ℕ), CliKeygenAbstractLinks S ℓ) :
+    CryptoVerification.LibsignalCli.Benchmark.CliBinaryBenchmarkClause2 cliElfBytes :=
+  Computational.Proofs.WordRAM.Abstract.ConcreteBenchmarkProofs.cli_benchmark_clause2
+    libsignal_cli_pq_binary_correct_proof (libsignal_cli_pq_secure_elf_binary_proof hLinks)
+
 end Abstract
 
 /-! ## Standard-model post-quantum HNDL binary headlines on `cliElfBytes` (`OracleComp`-level)
@@ -316,10 +353,12 @@ AArch64 binary `cliElfBytes` via the unmodified Lemma 4 theorem
   enabled on the handshake, zero-DDH symmetric-ratchet bound on pre-compromise sessions);
 * `0 sorry` and strictly `std3` axioms (`[propext, Classical.choice, Quot.sound]`).
 
-Native `(w, T, D)` Word-RAM cost-lifting of the HNDL handshake and zero-DDH session reductions
-(needed before formal promotion into `Computational/Theorems/{Main,Lemmas}.lean` so promoted
-statements remain 100% `Proofs/`-free and `ReductionDsl`-free) is tracked in companion branches
-`HNDL-B1` and `HNDL-B2`. -/
+Full native `(w, T, D)` Word-RAM-to-Word-RAM post-quantum HNDL headlines closing both the
+PQXDH handshake and zero-DDH multi-session CLI reductions unconditionally (with zero open
+handshake-class or session-class hypotheses) live in
+`Computational/Proofs/Hndl/WordRAM/Pqxdh/HeadlineClosed.lean` and
+`Computational/Proofs/Hndl/WordRAM/CompCli/EndToEndHeadline.lean`
+(`cliPqxdhHndlSecure_wordRAM_endToEnd_of_binaryCorrect`). -/
 
 section HndlElfHeadlines
 
@@ -634,7 +673,9 @@ theorem libsignal_cli_pq_hndl_secure_elf_binary_fullScalar_proof :
 Instantiates `cliPqxdhHndlSecure_ramSeam_of_binaryCorrect` directly on `cliElfBytes` via
 `libsignal_cli_pq_binary_correct_proof`, isolating the exact native `(w, T, D)` Word-RAM
 cost-lifting obligations (`KemIndCcaNativeRAMWithin`, `HkdfPrfNativeRAMWithin`, and
-`MultiSessHndlRedsInClasses`) discharged by companion branches `HNDL-B1` and `HNDL-B2`. -/
+`MultiSessHndlRedsInClasses`) now unconditionally discharged in native Word-RAM by
+`Computational/Proofs/Hndl/WordRAM/Pqxdh/HeadlineClosed.lean` and
+`Computational/Proofs/Hndl/WordRAM/CompCli/EndToEndHeadline.lean`. -/
 theorem libsignal_cli_pq_hndl_secure_elf_binary_ramSeam_proof :
     ∃ elf : ElfImage,
       ElfImage.parse cliElfBytes = .ok elf ∧

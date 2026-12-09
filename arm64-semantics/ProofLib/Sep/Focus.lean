@@ -28,38 +28,38 @@ interactive tactics (`ptsTo_focus`, `ptsTo_unfocus`, `reframe_wand_ac`) over bot
 
 public section
 
-namespace Carbon
+namespace AtomSep
 
 /-! ## Pure `readSlice` / `writeSlice` & Pointer-Offset Bridge Lemmas -/
 
 /-- Reading an exact-length byte slice from offset `0` via `readSlice` returns the full list unchanged. -/
 theorem focus_readSlice_zero_exact {a : List (BitVec 8)} {len : Nat}
     (h : a.length = len) :
-    Carbon.Pure.readSlice a 0 len = a := by
+    AtomSep.Pure.readSlice a 0 len = a := by
   subst h
-  unfold Carbon.Pure.readSlice
+  unfold AtomSep.Pure.readSlice
   simp
 
 /-- Simplify `readSlice` over an appended byte buffer `a ++ b` when the slice lies wholly inside `a`. -/
 theorem focus_readSlice_append_left {a b : List (BitVec 8)} {off len : Nat}
     (h : off + len ≤ a.length) :
-    Carbon.Pure.readSlice (a ++ b) off len = Carbon.Pure.readSlice a off len := by
-  unfold Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice (a ++ b) off len = AtomSep.Pure.readSlice a off len := by
+  unfold AtomSep.Pure.readSlice
   rw [List.drop_append_of_le_length (by omega),
       List.take_append_of_le_length (by simp; omega)]
 
 /-- Simplify `readSlice` over an appended byte buffer `a ++ b` when the slice starts inside `b`. -/
 theorem focus_readSlice_append_right {a b : List (BitVec 8)} {off len : Nat}
     (h : a.length ≤ off) :
-    Carbon.Pure.readSlice (a ++ b) off len = Carbon.Pure.readSlice b (off - a.length) len := by
-  unfold Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice (a ++ b) off len = AtomSep.Pure.readSlice b (off - a.length) len := by
+  unfold AtomSep.Pure.readSlice
   rw [List.drop_append, List.drop_eq_nil_of_le h, List.nil_append]
 
 /-- Overwriting a byte buffer from offset `0` with an equal-length `patch` via `writeSlice` yields `patch`. -/
 theorem writeSlice_zero_exact {a patch : List (BitVec 8)}
     (h : a.length = patch.length) :
-    Carbon.Pure.writeSlice a 0 patch = patch := by
-  unfold Carbon.Pure.writeSlice
+    AtomSep.Pure.writeSlice a 0 patch = patch := by
+  unfold AtomSep.Pure.writeSlice
   have hdrop : a.drop (0 + patch.length) = [] := by
     rw [Nat.zero_add, ← h, List.drop_length]
   rw [List.take_zero, List.nil_append, hdrop, List.append_nil]
@@ -67,17 +67,17 @@ theorem writeSlice_zero_exact {a patch : List (BitVec 8)}
 /-- Push `writeSlice` into the left chunk `a` of `a ++ b` when the written window stays inside `a`. -/
 theorem focus_writeSlice_append_left {a b patch : List (BitVec 8)} {off : Nat}
     (h : off + patch.length ≤ a.length) :
-    Carbon.Pure.writeSlice (a ++ b) off patch = Carbon.Pure.writeSlice a off patch ++ b := by
-  unfold Carbon.Pure.writeSlice
+    AtomSep.Pure.writeSlice (a ++ b) off patch = AtomSep.Pure.writeSlice a off patch ++ b := by
+  unfold AtomSep.Pure.writeSlice
   rw [List.take_append_of_le_length (by omega), List.drop_append_of_le_length h]
   simp only [List.append_assoc]
 
 /-- Push `writeSlice` into the right chunk `b` of `a ++ b` when the write offset is past `a`. -/
 theorem focus_writeSlice_append_right {a b patch : List (BitVec 8)} {off : Nat}
     (h : a.length ≤ off) :
-    Carbon.Pure.writeSlice (a ++ b) off patch =
-      a ++ Carbon.Pure.writeSlice b (off - a.length) patch := by
-  unfold Carbon.Pure.writeSlice
+    AtomSep.Pure.writeSlice (a ++ b) off patch =
+      a ++ AtomSep.Pure.writeSlice b (off - a.length) patch := by
+  unfold AtomSep.Pure.writeSlice
   rw [List.take_append, List.take_of_length_le h,
       List.drop_append, List.drop_eq_nil_of_le (by omega), List.nil_append]
   have hsub : off + patch.length - a.length = off - a.length + patch.length := by omega
@@ -87,10 +87,10 @@ theorem focus_writeSlice_append_right {a b patch : List (BitVec 8)} {off : Nat}
 /-- Writing back the exact slice returned by `readSlice` via `writeSlice` leaves `bs` unchanged. -/
 theorem writeSlice_readSlice_self {bs : List (BitVec 8)} {off len : Nat}
     (h : off + len ≤ bs.length) :
-    Carbon.Pure.writeSlice bs off (Carbon.Pure.readSlice bs off len) = bs := by
-  unfold Carbon.Pure.writeSlice
-  rw [Carbon.Pure.readSlice_length h]
-  exact (Carbon.Pure.split_slice_three h).symm
+    AtomSep.Pure.writeSlice bs off (AtomSep.Pure.readSlice bs off len) = bs := by
+  unfold AtomSep.Pure.writeSlice
+  rw [AtomSep.Pure.readSlice_length h]
+  exact (AtomSep.Pure.split_slice_three h).symm
 
 /-- Combine two successive `Nat` byte offsets added to a 64-bit base pointer. -/
 theorem focus_addr_add_assoc (base : BitVec 64) (a b : Nat) :
@@ -195,11 +195,11 @@ theorem PtsToZipper_of_ptsTo {base : BitVec 64} {dq : Dfrac} {fullBs : List (Bit
     {off len : Nat} (hbnd : off + len ≤ fullBs.length) :
     ptsTo base dq fullBs =
       PtsToZipper base dq (fullBs.take off) (fullBs.drop (off + len)) off len
-        (Carbon.Pure.readSlice fullBs off len) := by
+        (AtomSep.Pure.readSlice fullBs off len) := by
   have hpre : (fullBs.take off).length = off := by simp; omega
-  have hmid : (Carbon.Pure.readSlice fullBs off len).length = len :=
-    Carbon.Pure.readSlice_length hbnd
-  rw [PtsToZipper_eq_ptsTo hpre hmid, ← Carbon.Pure.split_slice_three hbnd]
+  have hmid : (AtomSep.Pure.readSlice fullBs off len).length = len :=
+    AtomSep.Pure.readSlice_length hbnd
+  rw [PtsToZipper_eq_ptsTo hpre hmid, ← AtomSep.Pure.split_slice_three hbnd]
 
 /-! ## Core Focus & Unfocus Equations (`ptsTo_focus_eq`, `ptsTo_unfocus_*`) -/
 
@@ -209,7 +209,7 @@ theorem ptsTo_focus_eq {base addr : BitVec 64} {dq : Dfrac} {fullBs : List (BitV
     {off len : Nat} (haddr : addr = base + BitVec.ofNat 64 off)
     (hbnd : off + len ≤ fullBs.length) :
     ptsTo base dq fullBs =
-      (ptsTo addr dq (Carbon.Pure.readSlice fullBs off len) ∗
+      (ptsTo addr dq (AtomSep.Pure.readSlice fullBs off len) ∗
        PtsToFocusedRest base dq fullBs off len) := by
   subst haddr
   apply Entails.antisymm
@@ -222,54 +222,54 @@ theorem ptsTo_focus_eq {base addr : BitVec 64} {dq : Dfrac} {fullBs : List (BitV
         propext ⟨fun _ => trivial, fun _ => ⟨hbnd, h264⟩⟩
       rw [hprop, pure_true]
     rw [hpure, emp_sepConj]
-    have hsplit := Carbon.Pure.split_slice_three hbnd
+    have hsplit := AtomSep.Pure.split_slice_three hbnd
     have hpre_len : (fullBs.take off).length = off := by simp; omega
-    have hmid_len : (Carbon.Pure.readSlice fullBs off len).length = len :=
-      Carbon.Pure.readSlice_length hbnd
+    have hmid_len : (AtomSep.Pure.readSlice fullBs off len).length = len :=
+      AtomSep.Pure.readSlice_length hbnd
     have hsuf_len : (fullBs.drop (off + len)).length = fullBs.length - (off + len) := by simp
-    have h123 : (fullBs.take off ++ Carbon.Pure.readSlice fullBs off len).length +
+    have h123 : (fullBs.take off ++ AtomSep.Pure.readSlice fullBs off len).length +
         (fullBs.drop (off + len)).length ≤ 2 ^ 64 := by
       rw [List.length_append, hpre_len, hmid_len, hsuf_len]; omega
-    have h12 : (fullBs.take off).length + (Carbon.Pure.readSlice fullBs off len).length ≤ 2 ^ 64 := by
+    have h12 : (fullBs.take off).length + (AtomSep.Pure.readSlice fullBs off len).length ≤ 2 ^ 64 := by
       rw [hpre_len, hmid_len]; omega
     conv => lhs; rw [hsplit]
     rw [ptsTo_append h123, List.length_append, hpre_len, hmid_len, ptsTo_append h12, hpre_len]
     sep_perm
   · unfold PtsToFocusedRest
     rw [← sepConj_assoc,
-        sepConj_comm (ptsTo (base + BitVec.ofNat 64 off) dq (Carbon.Pure.readSlice fullBs off len))
+        sepConj_comm (ptsTo (base + BitVec.ofNat 64 off) dq (AtomSep.Pure.readSlice fullBs off len))
           ⌜off + len ≤ fullBs.length ∧ fullBs.length ≤ 2 ^ 64⌝,
         sepConj_assoc, pure_sepConj_left_iff]
     rintro ⟨_, h264⟩
     have hpre_len : (fullBs.take off).length = off := by simp; omega
-    have hmid_len : (Carbon.Pure.readSlice fullBs off len).length = len :=
-      Carbon.Pure.readSlice_length hbnd
+    have hmid_len : (AtomSep.Pure.readSlice fullBs off len).length = len :=
+      AtomSep.Pure.readSlice_length hbnd
     have hsuf_len : (fullBs.drop (off + len)).length = fullBs.length - (off + len) := by simp
-    have h12 : (fullBs.take off).length + (Carbon.Pure.readSlice fullBs off len).length ≤ 2 ^ 64 := by
+    have h12 : (fullBs.take off).length + (AtomSep.Pure.readSlice fullBs off len).length ≤ 2 ^ 64 := by
       rw [hpre_len, hmid_len]; omega
-    have h123 : (fullBs.take off ++ Carbon.Pure.readSlice fullBs off len).length +
+    have h123 : (fullBs.take off ++ AtomSep.Pure.readSlice fullBs off len).length +
         (fullBs.drop (off + len)).length ≤ 2 ^ 64 := by
       rw [List.length_append, hpre_len, hmid_len, hsuf_len]; omega
     have hperm :
-        (ptsTo (base + BitVec.ofNat 64 off) dq (Carbon.Pure.readSlice fullBs off len) ∗
+        (ptsTo (base + BitVec.ofNat 64 off) dq (AtomSep.Pure.readSlice fullBs off len) ∗
          ptsTo base dq (fullBs.take off) ∗
          ptsTo (base + BitVec.ofNat 64 (off + len)) dq (fullBs.drop (off + len))) =
         ((ptsTo base dq (fullBs.take off) ∗
-          ptsTo (base + BitVec.ofNat 64 off) dq (Carbon.Pure.readSlice fullBs off len)) ∗
+          ptsTo (base + BitVec.ofNat 64 off) dq (AtomSep.Pure.readSlice fullBs off len)) ∗
          ptsTo (base + BitVec.ofNat 64 (off + len)) dq (fullBs.drop (off + len))) := by
       sep_perm
     have hp1 :
         (ptsTo base dq (fullBs.take off) ∗
-         ptsTo (base + BitVec.ofNat 64 off) dq (Carbon.Pure.readSlice fullBs off len)) =
-        ptsTo base dq (fullBs.take off ++ Carbon.Pure.readSlice fullBs off len) := by
+         ptsTo (base + BitVec.ofNat 64 off) dq (AtomSep.Pure.readSlice fullBs off len)) =
+        ptsTo base dq (fullBs.take off ++ AtomSep.Pure.readSlice fullBs off len) := by
       rw [ptsTo_append h12, hpre_len]
     have hp2 :
-        (ptsTo base dq (fullBs.take off ++ Carbon.Pure.readSlice fullBs off len) ∗
+        (ptsTo base dq (fullBs.take off ++ AtomSep.Pure.readSlice fullBs off len) ∗
          ptsTo (base + BitVec.ofNat 64 (off + len)) dq (fullBs.drop (off + len))) =
         ptsTo base dq
-          ((fullBs.take off ++ Carbon.Pure.readSlice fullBs off len) ++ fullBs.drop (off + len)) := by
+          ((fullBs.take off ++ AtomSep.Pure.readSlice fullBs off len) ++ fullBs.drop (off + len)) := by
       rw [ptsTo_append h123, List.length_append, hpre_len, hmid_len]
-    rw [hperm, hp1, hp2, ← Carbon.Pure.split_slice_three hbnd]
+    rw [hperm, hp1, hp2, ← AtomSep.Pure.split_slice_three hbnd]
     exact Entails.rfl
 
 /-- Focus byte window `[addr, addr + len)` out of `ptsTo`, rewriting `readSlice fullBs off len` to `sliceBs`. -/
@@ -277,7 +277,7 @@ theorem ptsTo_focus_eq_simplified {base addr : BitVec 64} {dq : Dfrac}
     {fullBs sliceBs : List (BitVec 8)} {off len : Nat}
     (haddr : addr = base + BitVec.ofNat 64 off)
     (hbnd : off + len ≤ fullBs.length)
-    (hslice : Carbon.Pure.readSlice fullBs off len = sliceBs) :
+    (hslice : AtomSep.Pure.readSlice fullBs off len = sliceBs) :
     ptsTo base dq fullBs =
       (ptsTo addr dq sliceBs ∗ PtsToFocusedRest base dq fullBs off len) := by
   rw [← hslice]
@@ -287,45 +287,45 @@ theorem ptsTo_focus_eq_simplified {base addr : BitVec 64} {dq : Dfrac}
 theorem ptsTo_unfocus_ro {base addr : BitVec 64} {dq : Dfrac}
     {fullBs sliceBs : List (BitVec 8)} {off len : Nat}
     (haddr : addr = base + BitVec.ofNat 64 off)
-    (hslice : sliceBs = Carbon.Pure.readSlice fullBs off len) :
+    (hslice : sliceBs = AtomSep.Pure.readSlice fullBs off len) :
     (ptsTo addr dq sliceBs ∗ PtsToFocusedRest base dq fullBs off len) ⊢
       ptsTo base dq fullBs := by
   subst haddr; subst hslice
   unfold PtsToFocusedRest
   rw [← sepConj_assoc,
-      sepConj_comm (ptsTo (base + BitVec.ofNat 64 off) dq (Carbon.Pure.readSlice fullBs off len))
+      sepConj_comm (ptsTo (base + BitVec.ofNat 64 off) dq (AtomSep.Pure.readSlice fullBs off len))
         ⌜off + len ≤ fullBs.length ∧ fullBs.length ≤ 2 ^ 64⌝,
       sepConj_assoc, pure_sepConj_left_iff]
   rintro ⟨hbnd, h264⟩
   have hpre_len : (fullBs.take off).length = off := by simp; omega
-  have hmid_len : (Carbon.Pure.readSlice fullBs off len).length = len :=
-    Carbon.Pure.readSlice_length hbnd
+  have hmid_len : (AtomSep.Pure.readSlice fullBs off len).length = len :=
+    AtomSep.Pure.readSlice_length hbnd
   have hsuf_len : (fullBs.drop (off + len)).length = fullBs.length - (off + len) := by simp
-  have h12 : (fullBs.take off).length + (Carbon.Pure.readSlice fullBs off len).length ≤ 2 ^ 64 := by
+  have h12 : (fullBs.take off).length + (AtomSep.Pure.readSlice fullBs off len).length ≤ 2 ^ 64 := by
     rw [hpre_len, hmid_len]; omega
-  have h123 : (fullBs.take off ++ Carbon.Pure.readSlice fullBs off len).length +
+  have h123 : (fullBs.take off ++ AtomSep.Pure.readSlice fullBs off len).length +
       (fullBs.drop (off + len)).length ≤ 2 ^ 64 := by
     rw [List.length_append, hpre_len, hmid_len, hsuf_len]; omega
   have hperm :
-      (ptsTo (base + BitVec.ofNat 64 off) dq (Carbon.Pure.readSlice fullBs off len) ∗
+      (ptsTo (base + BitVec.ofNat 64 off) dq (AtomSep.Pure.readSlice fullBs off len) ∗
        ptsTo base dq (fullBs.take off) ∗
        ptsTo (base + BitVec.ofNat 64 (off + len)) dq (fullBs.drop (off + len))) =
       ((ptsTo base dq (fullBs.take off) ∗
-        ptsTo (base + BitVec.ofNat 64 off) dq (Carbon.Pure.readSlice fullBs off len)) ∗
+        ptsTo (base + BitVec.ofNat 64 off) dq (AtomSep.Pure.readSlice fullBs off len)) ∗
        ptsTo (base + BitVec.ofNat 64 (off + len)) dq (fullBs.drop (off + len))) := by
     sep_perm
   have hp1 :
       (ptsTo base dq (fullBs.take off) ∗
-       ptsTo (base + BitVec.ofNat 64 off) dq (Carbon.Pure.readSlice fullBs off len)) =
-      ptsTo base dq (fullBs.take off ++ Carbon.Pure.readSlice fullBs off len) := by
+       ptsTo (base + BitVec.ofNat 64 off) dq (AtomSep.Pure.readSlice fullBs off len)) =
+      ptsTo base dq (fullBs.take off ++ AtomSep.Pure.readSlice fullBs off len) := by
     rw [ptsTo_append h12, hpre_len]
   have hp2 :
-      (ptsTo base dq (fullBs.take off ++ Carbon.Pure.readSlice fullBs off len) ∗
+      (ptsTo base dq (fullBs.take off ++ AtomSep.Pure.readSlice fullBs off len) ∗
        ptsTo (base + BitVec.ofNat 64 (off + len)) dq (fullBs.drop (off + len))) =
       ptsTo base dq
-        ((fullBs.take off ++ Carbon.Pure.readSlice fullBs off len) ++ fullBs.drop (off + len)) := by
+        ((fullBs.take off ++ AtomSep.Pure.readSlice fullBs off len) ++ fullBs.drop (off + len)) := by
     rw [ptsTo_append h123, List.length_append, hpre_len, hmid_len]
-  rw [hperm, hp1, hp2, ← Carbon.Pure.split_slice_three hbnd]
+  rw [hperm, hp1, hp2, ← AtomSep.Pure.split_slice_three hbnd]
   exact Entails.rfl
 
 /-- Recombine a modified `patch` (`patch.length = len`) with `PtsToFocusedRest` into
@@ -334,11 +334,11 @@ theorem ptsTo_unfocus_write {base addr : BitVec 64} {dq : Dfrac}
     {fullBs patch outBs : List (BitVec 8)} {off len : Nat}
     (haddr : addr = base + BitVec.ofNat 64 off)
     (hlen : patch.length = len)
-    (hout : Carbon.Pure.writeSlice fullBs off patch = outBs) :
+    (hout : AtomSep.Pure.writeSlice fullBs off patch = outBs) :
     (ptsTo addr dq patch ∗ PtsToFocusedRest base dq fullBs off len) ⊢
       ptsTo base dq outBs := by
   subst haddr; subst hout
-  unfold PtsToFocusedRest Carbon.Pure.writeSlice
+  unfold PtsToFocusedRest AtomSep.Pure.writeSlice
   rw [← sepConj_assoc,
       sepConj_comm (ptsTo (base + BitVec.ofNat 64 off) dq patch)
         ⌜off + len ≤ fullBs.length ∧ fullBs.length ≤ 2 ^ 64⌝,
@@ -379,8 +379,8 @@ theorem ptsTo_focus_ro {base addr : BitVec 64} {dq : Dfrac} {fullBs : List (BitV
     {off len : Nat} (haddr : addr = base + BitVec.ofNat 64 off)
     (hbnd : off + len ≤ fullBs.length) :
     ptsTo base dq fullBs ⊢
-      ptsTo addr dq (Carbon.Pure.readSlice fullBs off len) ∗
-      (ptsTo addr dq (Carbon.Pure.readSlice fullBs off len) -∗ ptsTo base dq fullBs) := by
+      ptsTo addr dq (AtomSep.Pure.readSlice fullBs off len) ∗
+      (ptsTo addr dq (AtomSep.Pure.readSlice fullBs off len) -∗ ptsTo base dq fullBs) := by
   conv => lhs; rw [ptsTo_focus_eq haddr hbnd]
   apply sepConj_mono_right
   apply sepImp_intro
@@ -393,9 +393,9 @@ theorem ptsTo_focus_rw {base addr : BitVec 64} {fullBs : List (BitVec 8)}
     {off len : Nat} (haddr : addr = base + BitVec.ofNat 64 off)
     (hbnd : off + len ≤ fullBs.length) :
     ptsTo base .full fullBs ⊢
-      ptsTo addr .full (Carbon.Pure.readSlice fullBs off len) ∗
+      ptsTo addr .full (AtomSep.Pure.readSlice fullBs off len) ∗
       (∀ₛ patch, ⌜patch.length = len⌝ -∗
-        ptsTo addr .full patch -∗ ptsTo base .full (Carbon.Pure.writeSlice fullBs off patch)) := by
+        ptsTo addr .full patch -∗ ptsTo base .full (AtomSep.Pure.writeSlice fullBs off patch)) := by
   conv => lhs; rw [ptsTo_focus_eq haddr hbnd]
   apply sepConj_mono_right
   apply sepForall_intro
@@ -413,9 +413,9 @@ theorem ptsTo_focus_slice {base addr : BitVec 64} {dq : Dfrac} {fullBs : List (B
     {off len : Nat} (haddr : addr = base + BitVec.ofNat 64 off)
     (hbnd : off + len ≤ fullBs.length) :
     ptsTo base dq fullBs ⊢
-      ptsTo addr dq (Carbon.Pure.readSlice fullBs off len) ∗
+      ptsTo addr dq (AtomSep.Pure.readSlice fullBs off len) ∗
       (∀ₛ patch, ⌜patch.length = len ∧ dq = .full⌝ -∗
-        ptsTo addr .full patch -∗ ptsTo base .full (Carbon.Pure.writeSlice fullBs off patch)) := by
+        ptsTo addr .full patch -∗ ptsTo base .full (AtomSep.Pure.writeSlice fullBs off patch)) := by
   conv => lhs; rw [ptsTo_focus_eq haddr hbnd]
   apply sepConj_mono_right
   apply sepForall_intro
@@ -458,7 +458,7 @@ theorem focus_sepImp_mono {P1 P2 Q1 Q2 : SepProp} (hP : P2 ⊢ P1) (hQ : Q1 ⊢ 
   exact Entails.trans (sepConj_mono_right (P1 -∗ Q1) hP)
     (Entails.trans (sepImp_mp P1 Q1) hQ)
 
-end Carbon
+end AtomSep
 
 end
 
@@ -466,7 +466,7 @@ end
 
 @[expose] public meta section
 
-namespace Carbon.FocusImpl
+namespace AtomSep.FocusImpl
 
 open Arm64 Lean Meta Elab Tactic
 
@@ -513,15 +513,15 @@ partial def proveChunkByteLength? (bs : Expr) (fuel : Nat := 32) :
       let hEq ← mkEqTrans hCons (← mkEqTrans hCong hLit)
       return some (outLen, hEq)
   if c.isAppOfArity ``Arm64.leBytes16 1 then
-    return some (2, mkApp (mkConst ``Carbon.Pure.leBytes16_length) (c.getArg! 0))
+    return some (2, mkApp (mkConst ``AtomSep.Pure.leBytes16_length) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes32 1 then
-    return some (4, mkApp (mkConst ``Carbon.Pure.leBytes32_length) (c.getArg! 0))
+    return some (4, mkApp (mkConst ``AtomSep.Pure.leBytes32_length) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.Obj.bytesOfWordLE 1 then
-    return some (4, mkApp (mkConst ``Carbon.Pure.bytesOfWordLE_length) (c.getArg! 0))
+    return some (4, mkApp (mkConst ``AtomSep.Pure.bytesOfWordLE_length) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes64 1 then
-    return some (8, mkApp (mkConst ``Carbon.Pure.leBytes64_length) (c.getArg! 0))
+    return some (8, mkApp (mkConst ``AtomSep.Pure.leBytes64_length) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes128 1 then
-    return some (16, mkApp (mkConst ``Carbon.Pure.leBytes128_length) (c.getArg! 0))
+    return some (16, mkApp (mkConst ``AtomSep.Pure.leBytes128_length) (c.getArg! 0))
   if c.isAppOfArity ``List.replicate 3 then
     if let some n ← evalNatClosed? (c.getArg! 1) then
       let hRep := mkApp3 (mkConst ``List.length_replicate [Level.zero]) bv8Ty (mkNatLit n) (c.getArg! 2)
@@ -544,7 +544,7 @@ partial def proveChunkByteLength? (bs : Expr) (fuel : Nat := 32) :
         let hLit := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit outLen)
         let hFull ← mkEqTrans hApp (← mkEqTrans hMid hLit)
         return some (outLen, hFull)
-  if c.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+  if c.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
     let bsSub := c.getArg! 0
     let offSub := c.getArg! 1
     let patchSub := c.getArg! 2
@@ -558,7 +558,7 @@ partial def proveChunkByteLength? (bs : Expr) (fuel : Nat := 32) :
           mkApp2 (mkConst ``List.length [Level.zero]) bv8Ty bsSub]
         let mBnd ← mkFreshExprSyntheticOpaqueMVar bndTy
         if (← SepTacImpl.tryCloseSideObligation mBnd.mvarId!).isNone then
-          let hWs := mkApp4 (mkConst ``Carbon.Pure.writeSlice_length) bsSub offSub patchSub mBnd
+          let hWs := mkApp4 (mkConst ``AtomSep.Pure.writeSlice_length) bsSub offSub patchSub mBnd
           return some (lBs, ← mkEqTrans hWs hBs)
   if c.isFVar then
     if let some val ← c.fvarId!.getValue? then
@@ -577,11 +577,11 @@ partial def proveChunkByteLength? (bs : Expr) (fuel : Nat := 32) :
               return some (n, decl.toExpr)
   return none
 
-/-- Simplify `Carbon.Pure.readSlice bs off len` across `++` byte-chunk trees, returning
-    `(simplifiedSlice, hEq : Carbon.Pure.readSlice bs off len = simplifiedSlice)`. -/
+/-- Simplify `AtomSep.Pure.readSlice bs off len` across `++` byte-chunk trees, returning
+    `(simplifiedSlice, hEq : AtomSep.Pure.readSlice bs off len = simplifiedSlice)`. -/
 partial def simplifyReadSliceMeta (bs : Expr) (off len : Nat) (fuel : Nat := 32) :
     MetaM (Expr × Expr) := do
-  let raw := mkApp3 (mkConst ``Carbon.Pure.readSlice) bs (mkNatLit off) (mkNatLit len)
+  let raw := mkApp3 (mkConst ``AtomSep.Pure.readSlice) bs (mkNatLit off) (mkNatLit len)
   if fuel == 0 then
     return (raw, mkApp2 (mkConst ``Eq.refl [Level.one]) listBv8Ty raw)
   if len == 0 then
@@ -621,7 +621,7 @@ partial def simplifyReadSliceMeta (bs : Expr) (off len : Nat) (fuel : Nat := 32)
         let hSubOff ← mkEqTrans (← mkCongrArg fSub ha)
           (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit remOff))
         let fSlice ← withLocalDeclD `o (mkConst ``Nat) fun o => do
-          mkLambdaFVars #[o] (mkApp3 (mkConst ``Carbon.Pure.readSlice) b o (mkNatLit len))
+          mkLambdaFVars #[o] (mkApp3 (mkConst ``AtomSep.Pure.readSlice) b o (mkNatLit len))
         let hRightNorm ← mkEqTrans hRight (← mkCongrArg fSlice hSubOff)
         let (subSlice, hSub) ← simplifyReadSliceMeta b remOff len (fuel - 1)
         return (subSlice, ← mkEqTrans hRightNorm hSub)
@@ -635,17 +635,17 @@ partial def simplifyReadSliceMeta (bs : Expr) (off len : Nat) (fuel : Nat := 32)
             let hAssoc := mkApp3 (mkConst ``focus_append_assoc_symm) a b1 b2
             let fRs ← withLocalDeclD `xs listBv8Ty fun xs => do
               mkLambdaFVars #[xs]
-                (mkApp3 (mkConst ``Carbon.Pure.readSlice) xs (mkNatLit off) (mkNatLit len))
+                (mkApp3 (mkConst ``AtomSep.Pure.readSlice) xs (mkNatLit off) (mkNatLit len))
             let hStep1 ← mkCongrArg fRs hAssoc
             let (subSlice, hSub) ← simplifyReadSliceMeta reBs off len (fuel - 1)
             return (subSlice, ← mkEqTrans hStep1 hSub)
   return (raw, mkApp2 (mkConst ``Eq.refl [Level.one]) listBv8Ty raw)
 
-/-- Simplify `Carbon.Pure.writeSlice bs off patch` across `++` byte-chunk trees when
+/-- Simplify `AtomSep.Pure.writeSlice bs off patch` across `++` byte-chunk trees when
     `hPatchLen : patch.length = patchLen`, returning `(outBs, hEq)`. -/
 partial def simplifyWriteSliceMeta (bs : Expr) (off : Nat) (patch : Expr)
     (patchLen : Nat) (hPatchLen : Expr) (fuel : Nat := 32) : MetaM (Expr × Expr) := do
-  let raw := mkApp3 (mkConst ``Carbon.Pure.writeSlice) bs (mkNatLit off) patch
+  let raw := mkApp3 (mkConst ``AtomSep.Pure.writeSlice) bs (mkNatLit off) patch
   if fuel == 0 then
     return (raw, mkApp2 (mkConst ``Eq.refl [Level.one]) listBv8Ty raw)
   let c := (← instantiateMVars bs).cleanupAnnotations
@@ -693,7 +693,7 @@ partial def simplifyWriteSliceMeta (bs : Expr) (off : Nat) (patch : Expr)
         let hSubOff ← mkEqTrans (← mkCongrArg fSub ha)
           (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit remOff))
         let fWs ← withLocalDeclD `o (mkConst ``Nat) fun o => do
-          mkLambdaFVars #[o] (mkApp3 (mkConst ``Carbon.Pure.writeSlice) b o patch)
+          mkLambdaFVars #[o] (mkApp3 (mkConst ``AtomSep.Pure.writeSlice) b o patch)
         let (bOut, hSub) ← simplifyWriteSliceMeta b remOff patch patchLen hPatchLen (fuel - 1)
         let hWsEq ← mkEqTrans (← mkCongrArg fWs hSubOff) hSub
         let outBs ← mkAppM ``HAppend.hAppend #[a, bOut]
@@ -710,7 +710,7 @@ partial def simplifyWriteSliceMeta (bs : Expr) (off : Nat) (patch : Expr)
             let hAssoc := mkApp3 (mkConst ``focus_append_assoc_symm) a b1 b2
             let fWs ← withLocalDeclD `xs listBv8Ty fun xs => do
               mkLambdaFVars #[xs]
-                (mkApp3 (mkConst ``Carbon.Pure.writeSlice) xs (mkNatLit off) patch)
+                (mkApp3 (mkConst ``AtomSep.Pure.writeSlice) xs (mkNatLit off) patch)
             let hStep1 ← mkCongrArg fWs hAssoc
             let (outBs, hSub) ← simplifyWriteSliceMeta reBs off patch patchLen hPatchLen (fuel - 1)
             return (outBs, ← mkEqTrans hStep1 hSub)
@@ -802,7 +802,7 @@ def mkFocusBoundProofOrMVar (fullBs offExpr lenExpr : Expr) :
   let rem? ← match rem? with
     | none => Pure.pure none
     | some sg =>
-      if (← Carbon.SpatialPlanner.tryCloseSpatialArithGoal sg) then
+      if (← AtomSep.SpatialPlanner.tryCloseSpatialArithGoal sg) then
         Pure.pure none
       else
         Pure.pure (some sg)
@@ -850,7 +850,7 @@ def ptsToFocus3Core (mvarId : MVarId) (baseUser offExpr lenExpr : Expr) :
       match offNat?, lenNat? with
       | some oN, some lN => simplifyReadSliceMeta fullBs oN lN
       | _, _ =>
-        let raw := mkApp3 (mkConst ``Carbon.Pure.readSlice) fullBs effOffExpr lenExpr
+        let raw := mkApp3 (mkConst ``AtomSep.Pure.readSlice) fullBs effOffExpr lenExpr
         Pure.pure (raw, mkApp2 (mkConst ``Eq.refl [Level.one]) listBv8Ty raw)
     let rulePrf := mkAppN (mkConst ``ptsTo_focus_eq_simplified)
       #[baseAtom, addrExpr, dq, fullBs, sliceBs, effOffExpr, lenExpr, hAddr, hBnd, hSlice]
@@ -887,8 +887,8 @@ def ptsToFocus2Core (mvarId : MVarId) (addrUser lenExpr : Expr) :
               | _, _, _ => Pure.pure true
             if okStatic then
               hit? := some (candBase, dq, fullBs, offE, offN?, hAddr)
-    if hit?.isNone && Carbon.SpatialPlanner.proofLib.sep.useSpatialPlanner.get (← getOptions) then
-      let mut lhsChunks : Array Carbon.SpatialPlanner.SpatialChunk := #[]
+    if hit?.isNone && AtomSep.SpatialPlanner.proofLib.sep.useSpatialPlanner.get (← getOptions) then
+      let mut lhsChunks : Array AtomSep.SpatialPlanner.SpatialChunk := #[]
       let mut slotAtoms : Array (Expr × Expr × Expr) := #[]
       for atom in flat.atoms do
         if let some (candBase, dq, fullBs) := SepTacImpl.asPtsTo? atom then
@@ -903,21 +903,21 @@ def ptsToFocus2Core (mvarId : MVarId) (addrUser lenExpr : Expr) :
               fracTag := "full"
             }
       if !lhsChunks.isEmpty && !addrUser.hasExprMVar && !lenExpr.hasExprMVar then
-        let tgtChunk : Carbon.SpatialPlanner.SpatialChunk := {
+        let tgtChunk : AtomSep.SpatialPlanner.SpatialChunk := {
           slot := 0
           base := addrUser
           len := lenExpr
           kind := .ptsTo
           fracTag := "full"
         }
-        let plans ← Carbon.SpatialPlanner.planSpatialChunks lhsChunks #[tgtChunk]
+        let plans ← AtomSep.SpatialPlanner.planSpatialChunks lhsChunks #[tgtChunk]
         for plan in plans do
           if hit?.isNone && plan.srcSlots.size == 1 then
             let sIdx := plan.srcSlots[0]!
             if sIdx < slotAtoms.size then
               let (candBase, dq, fullBs) := slotAtoms[sIdx]!
               if let some (offE, offN?, isZeroOff, hRel) ←
-                  Carbon.SpatialPlanner.resolvePlanOffset? candBase addrUser plan then
+                  AtomSep.SpatialPlanner.resolvePlanOffset? candBase addrUser plan then
                 let hAddr ←
                   if isZeroOff then
                     let hSym ← mkEqSymm hRel
@@ -933,7 +933,7 @@ def ptsToFocus2Core (mvarId : MVarId) (addrUser lenExpr : Expr) :
       match offNat?, lenNat? with
       | some oN, some lN => simplifyReadSliceMeta fullBs oN lN
       | _, _ =>
-        let raw := mkApp3 (mkConst ``Carbon.Pure.readSlice) fullBs offExpr lenExpr
+        let raw := mkApp3 (mkConst ``AtomSep.Pure.readSlice) fullBs offExpr lenExpr
         Pure.pure (raw, mkApp2 (mkConst ``Eq.refl [Level.one]) listBv8Ty raw)
     let rulePrf := mkAppN (mkConst ``ptsTo_focus_eq_simplified)
       #[baseAtom, addrUser, dq, fullBs, sliceBs, offExpr, lenExpr, hAddr, hBnd, hSlice]
@@ -976,7 +976,7 @@ def ptsToUnfocusCore (mvarId : MVarId) (baseFilter? : Option Expr) :
       | throwError "ptsTo_unfocus: no focused `ptsTo` slice found at `{baseAtom} + {offExpr}` with matching permission"
     let offNat? ← evalNatClosed? offExpr
     let lenNat? ← evalNatClosed? lenExpr
-    let rawRead := mkApp3 (mkConst ``Carbon.Pure.readSlice) fullBs offExpr lenExpr
+    let rawRead := mkApp3 (mkConst ``AtomSep.Pure.readSlice) fullBs offExpr lenExpr
     let mut roSlicePrf? : Option Expr := none
     if patchBs == rawRead then
       roSlicePrf? := some (mkApp2 (mkConst ``Eq.refl [Level.one]) listBv8Ty rawRead)
@@ -1011,7 +1011,7 @@ def ptsToUnfocusCore (mvarId : MVarId) (baseFilter? : Option Expr) :
       match offNat?, patchLenNat? with
       | some oN, some lN => simplifyWriteSliceMeta fullBs oN patchBs lN hLen
       | _, _ =>
-        let rawWs := mkApp3 (mkConst ``Carbon.Pure.writeSlice) fullBs offExpr patchBs
+        let rawWs := mkApp3 (mkConst ``AtomSep.Pure.writeSlice) fullBs offExpr patchBs
         Pure.pure (rawWs, mkApp2 (mkConst ``Eq.refl [Level.one]) listBv8Ty rawWs)
     let prf := mkAppN (mkConst ``ptsTo_unfocus_write)
       #[baseAtom, sliceAddr, dq, fullBs, patchBs, outBs, offExpr, lenExpr, hAddr, hLen, hOut]
@@ -1229,16 +1229,16 @@ def reframeWandAcCore (mvarId : MVarId) (hWand? : Option Expr) :
           return gs
     throwError "reframe_wand_ac: no matching magic wand (`-∗` or `∀ₛ ..., -∗`) with satisfied spatial premise found in precondition"
 
-end Carbon.FocusImpl
+end AtomSep.FocusImpl
 
-namespace Carbon
+namespace AtomSep
 
 open Lean Elab Tactic
 
 /-- `ptsTo_focus <base> <off> <len>` carves a `<len>`-byte window (`off, len : Nat`) out of a raw
     `ptsTo <base> dq fullBs` atom in a `Reaches` or `⊢` precondition, replacing it with
     `ptsTo (<base> + BitVec.ofNat 64 <off>) dq sliceBs ∗ PtsToFocusedRest <base> dq fullBs <off> <len>`
-    and simplifying `Carbon.Pure.readSlice` across `++` byte-chunk spines. Pair with `ptsTo_unfocus`.
+    and simplifying `AtomSep.Pure.readSlice` across `++` byte-chunk spines. Pair with `ptsTo_unfocus`.
 
     - For strided element arrays (`PtsToArray`, `PtsToU64Array`, `PtsToArrayBelow`), use
       `ptsTo_array_focus` / `ptsTo_array_unfocus` instead.
@@ -1253,7 +1253,7 @@ syntax (name := ptsToFocus2Tac) "ptsTo_focus " colGt term:max ppSpace colGt term
 
 /-- `ptsTo_unfocus [<base>]` recombines a focused `ptsTo` (or `ptsToU*`) slice with its matching
     `PtsToFocusedRest` token, restoring `ptsTo base dq fullBs` when unchanged (for any `dq`) or
-    simplifying `Carbon.Pure.writeSlice` across `++` byte chunks when modified. Optional `<base>`
+    simplifying `AtomSep.Pure.writeSlice` across `++` byte chunks when modified. Optional `<base>`
     disambiguates when multiple `PtsToFocusedRest` zippers are open. -/
 syntax (name := ptsToUnfocusTac) "ptsTo_unfocus" (ppSpace colGt term:max)? : tactic
 
@@ -1321,7 +1321,7 @@ def evalReframeWandAc : Tactic := fun stx => do
       replaceMainGoal (gs ++ extra)
   | _ => throwUnsupportedSyntax
 
-end Carbon
+end AtomSep
 
 end
 
@@ -1329,7 +1329,7 @@ end
 
 section SmokeTests
 
-open Carbon
+open AtomSep
 
 private theorem test_focus_unfocus_ro_discarded (base : BitVec 64)
     (w0 w1 w2 : BitVec 64) (frame : SepProp) :
@@ -1374,19 +1374,19 @@ private theorem test_reframe_wand_ac_forall (base : BitVec 64) (w0 w1 w1' : BitV
       ptsToU64 (base + 8#64) .full w1' ∗ Q)) ⊢
     (P ∗ Q ∗ ptsTo base .full (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1')) := by
   reframe_wand_ac (ptsTo_focus_rw (addr := base + 8#64) (off := 8) (len := 8) rfl)
-  have hread : Carbon.Pure.readSlice (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 8 8 =
+  have hread : AtomSep.Pure.readSlice (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 8 8 =
       Arm64.leBytes64 w1 := by
-    rw [focus_readSlice_append_right (off := 8) (Nat.le_of_eq (Carbon.Pure.leBytes64_length w0)),
-        Carbon.Pure.leBytes64_length]
-    exact focus_readSlice_zero_exact (Carbon.Pure.leBytes64_length w1)
+    rw [focus_readSlice_append_right (off := 8) (Nat.le_of_eq (AtomSep.Pure.leBytes64_length w0)),
+        AtomSep.Pure.leBytes64_length]
+    exact focus_readSlice_zero_exact (AtomSep.Pure.leBytes64_length w1)
   rw [hread]
   reframe_wand_ac
   reframe_wand_ac
-  have hws : Carbon.Pure.writeSlice (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 8
+  have hws : AtomSep.Pure.writeSlice (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 8
       (Arm64.leBytes64 w1') = Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1' := by
-    rw [focus_writeSlice_append_right (off := 8) (Nat.le_of_eq (Carbon.Pure.leBytes64_length w0)),
-        Carbon.Pure.leBytes64_length]
-    rw [writeSlice_zero_exact (by simp [Carbon.Pure.leBytes64_length])]
+    rw [focus_writeSlice_append_right (off := 8) (Nat.le_of_eq (AtomSep.Pure.leBytes64_length w0)),
+        AtomSep.Pure.leBytes64_length]
+    rw [writeSlice_zero_exact (by simp [AtomSep.Pure.leBytes64_length])]
   rw [hws]
   sep_perm
 

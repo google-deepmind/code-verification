@@ -28,8 +28,8 @@ namespace LibsignalBinary.Proofs.Wire.Subtle
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp emp)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (AbiSpec AbiCallOk SepProp emp)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Wire (
   rINvCs7kxhSvIOAtE_6subtle9black_boxhECspjb29bjjFu_7hpke_rsAtom
 )
@@ -45,11 +45,7 @@ reloads it zero-extended into `x0`, and returns with no heap or global side effe
   pre := fun _ => emp
   post := fun rb rb' => ⌜rb'.x0 = (rb.x0.truncate 8).zeroExtend 64⌝
 
-theorem subtleBlackBoxU8Spec_frameX16 : subtleBlackBoxU8Spec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem subtleBlackBoxU8Spec_frameX30 : subtleBlackBoxU8Spec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames subtleBlackBoxU8Spec
 
 /-- `rINvCs7kxhSvIOAtE_6subtle9black_boxhECspjb29bjjFu_7hpke_rsAtom` satisfies
 `subtleBlackBoxU8Spec` (`0-sorry`). -/
@@ -68,7 +64,7 @@ theorem subtle_black_box_u8_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
 
 /-- Symbol-addressed `AbiCallOk` contract for `subtle::black_box::<u8>` (`0-sorry`). -/
 theorem subtle_black_box_u8_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : Carbon.SepProp}
+    {ctx : AtomSep.SepProp}
     (hsym : pl.symAddr subtleBlackBoxU8Sym =
       pl.atomAddr rINvCs7kxhSvIOAtE_6subtle9black_boxhECspjb29bjjFu_7hpke_rsAtom.id)
     (hcode : ctx ⊢

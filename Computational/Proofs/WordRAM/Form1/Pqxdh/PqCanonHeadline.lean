@@ -105,7 +105,7 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.KeyIndKernelSim (canonAuCkR canonA
   canonAuHmR canonAuMkR canonAuShcrR2 canonAuSigR canonKiGdhR canonKiSigR)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonMFOps (canonKiShcrHR2)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSimHoles (AuthCanonKernelSimG AuthCompileSimHolesPqMF AuthNatFuels CanonKeyIndKernelSimH KeyIndNatFuels authAnsCap authPqMFRedsOf keyIndAnsCap keyIndPqMFRedsOf)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonRes (KeyIndBudgetClamped KeyIndCompileSimHolesPqMF authPqMFReds authPqMFReds_of_ge64 form1Auth1KeyForAbstract_38_of_canonPhaseHyps form1KeyIndForAbstract_35_of_canonPhaseHyps keyIndCanonKernelSimH_of_pqMFHoles keyIndPqMFReds keyIndPqMFReds_of_ge64 pqCanonQFix pqCanonQKind pqCanonTSplit pqCanonTUnif pqxdhAbstractδAt_35_38_of_canonPhaseHyps pqxdhAbstractδ_of_canonPhaseHyps pqxdhAuth1KeyAbstractδAt_38_of_canonPhaseHyps pqxdhAuth1KeyAbstractδ_of_canonPhaseHyps pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonPhaseHyps pqxdhCorrectAndSecureAbstractδ_of_canonPhaseHyps pqxdhKeyIndAbstractδAt_35_of_canonPhaseHyps pqxdhKeyIndAbstractδ_of_canonPhaseHyps)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonRes (KeyIndBudgetClamped KeyIndCompileSimHolesPqMF authPqMFReds authPqMFReds_of_ge64 form1KeyIndForAbstract_35_of_canonPhaseHyps keyIndCanonKernelSimH_of_pqMFHoles keyIndPqMFReds keyIndPqMFReds_of_ge64 pqCanonQFix pqCanonQKind pqCanonTSplit pqCanonTUnif pqxdhKeyIndAbstractδAt_35_of_canonPhaseHyps pqxdhKeyIndAbstractδ_of_canonPhaseHyps)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonFuels (ArmSplit1OK ArmSplit2OK ArmSplitNums AuthCanonExecHyps AuthSplitNums AuthSplitOK CanonArm1ExecOK CanonArm2ExecOK KeyIndCanonExecHyps KeyIndSplitNums KeyIndSplitOK canonAuSigDdhC_costAtS_le canonAuthNatFuels canonKiAuthPrimC_costAtS_le canonKiAuthSigDdhC_costAtS_le canonKeyIndNatFuels costAtS_reSampC hmH_exact)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSplitCosts (SplitCost1Cert SplitCost2Cert
   a1g2KindProgH_splitCert a1s2KindProgH_splitCert aeadCpa1KeyKindProgH_splitCert
@@ -617,75 +617,6 @@ theorem pqxdhKeyIndAbstractδ_of_leaves {S : Setup}
   pqxdhKeyIndAbstractδ_of_canonPhaseHyps
     (keyIndCanonExecHyps_of_leaves hCH hQC hSim).toPhaseHyps
     (keyIndTransducerLinks_at S (by decide))
-
-/-- **Lemma 1b (`Auth` Word-RAM Security) at `D_red = 2 ^ 38`**, with `PqxdhLinksClosed`
-and `PqCanonSplitCosts` wired in unconditionally. -/
-theorem pqxdhAuth1KeyAbstractδAt_38_of_leaves {S : Setup}
-    (hCH : AuthChainHonestHyps S) (hQC : AuthQueryCapHyps S) (hSim : AuthSimHoleHyps S) :
-    PqxdhAuth1KeyAbstractδAt (2 ^ 38) S :=
-  pqxdhAuth1KeyAbstractδAt_38_of_canonPhaseHyps
-    (authCanonExecHyps_of_leaves hCH hQC hSim).toPhaseHyps
-    (authTransducerLinks_at S (by decide))
-
-/-- Legacy Lemma 1b (`Auth` Word-RAM Security) at `2 ^ 38`. -/
-theorem pqxdhAuth1KeyAbstractδ_of_leaves {S : Setup}
-    (hCH : AuthChainHonestHyps S) (hQC : AuthQueryCapHyps S) (hSim : AuthSimHoleHyps S) :
-    PqxdhAuth1KeyAbstractδAt (2 ^ 38) S :=
-  pqxdhAuth1KeyAbstractδ_of_canonPhaseHyps
-    (authCanonExecHyps_of_leaves hCH hQC hSim).toPhaseHyps
-    (authTransducerLinks_at S (by decide))
-
-/-- **Combined Lemma 1 Word-RAM Security (`PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S`)**. -/
-theorem pqxdhAbstractδAt_35_38_of_leaves {S : Setup}
-    (hCHKi : KeyIndChainHonestHyps S) (hQCKi : KeyIndQueryCapHyps S) (hSimKi : KeyIndSimHoleHyps S)
-    (hCHAu : AuthChainHonestHyps S) (hQCAu : AuthQueryCapHyps S) (hSimAu : AuthSimHoleHyps S) :
-    PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S :=
-  pqxdhAbstractδAt_35_38_of_canonPhaseHyps
-    (keyIndCanonExecHyps_of_leaves hCHKi hQCKi hSimKi).toPhaseHyps
-    (keyIndTransducerLinks_at S (by decide))
-    (authCanonExecHyps_of_leaves hCHAu hQCAu hSimAu).toPhaseHyps
-    (authTransducerLinks_at S (by decide))
-
-/-- Legacy combined Lemma 1 Word-RAM Security at `(2 ^ 35, 2 ^ 38)`. -/
-theorem pqxdhAbstractδ_of_leaves {S : Setup}
-    (hCHKi : KeyIndChainHonestHyps S) (hQCKi : KeyIndQueryCapHyps S) (hSimKi : KeyIndSimHoleHyps S)
-    (hCHAu : AuthChainHonestHyps S) (hQCAu : AuthQueryCapHyps S) (hSimAu : AuthSimHoleHyps S) :
-    PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S :=
-  pqxdhAbstractδ_of_canonPhaseHyps
-    (keyIndCanonExecHyps_of_leaves hCHKi hQCKi hSimKi).toPhaseHyps
-    (keyIndTransducerLinks_at S (by decide))
-    (authCanonExecHyps_of_leaves hCHAu hQCAu hSimAu).toPhaseHyps
-    (authTransducerLinks_at S (by decide))
-
-/-- **Top-level Lemma 1 Word-RAM Headline (`PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38)`)**. -/
-theorem pqxdhCorrectAndSecureAbstractδAt_35_38_of_leaves
-    (hCHKi : ∀ S : Setup, KeyIndChainHonestHyps S)
-    (hQCKi : ∀ S : Setup, KeyIndQueryCapHyps S)
-    (hSimKi : ∀ S : Setup, KeyIndSimHoleHyps S)
-    (hCHAu : ∀ S : Setup, AuthChainHonestHyps S)
-    (hQCAu : ∀ S : Setup, AuthQueryCapHyps S)
-    (hSimAu : ∀ S : Setup, AuthSimHoleHyps S) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonPhaseHyps
-    (fun S => (keyIndCanonExecHyps_of_leaves (hCHKi S) (hQCKi S) (hSimKi S)).toPhaseHyps)
-    (fun S => keyIndTransducerLinks_at S (by decide))
-    (fun S => (authCanonExecHyps_of_leaves (hCHAu S) (hQCAu S) (hSimAu S)).toPhaseHyps)
-    (fun S => authTransducerLinks_at S (by decide))
-
-/-- Legacy top-level Lemma 1 Word-RAM Headline at `(2 ^ 35, 2 ^ 38)`. -/
-theorem pqxdhCorrectAndSecureAbstractδ_of_leaves
-    (hCHKi : ∀ S : Setup, KeyIndChainHonestHyps S)
-    (hQCKi : ∀ S : Setup, KeyIndQueryCapHyps S)
-    (hSimKi : ∀ S : Setup, KeyIndSimHoleHyps S)
-    (hCHAu : ∀ S : Setup, AuthChainHonestHyps S)
-    (hQCAu : ∀ S : Setup, AuthQueryCapHyps S)
-    (hSimAu : ∀ S : Setup, AuthSimHoleHyps S) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδ_of_canonPhaseHyps
-    (fun S => (keyIndCanonExecHyps_of_leaves (hCHKi S) (hQCKi S) (hSimKi S)).toPhaseHyps)
-    (fun S => keyIndTransducerLinks_at S (by decide))
-    (fun S => (authCanonExecHyps_of_leaves (hCHAu S) (hQCAu S) (hSimAu S)).toPhaseHyps)
-    (fun S => authTransducerLinks_at S (by decide))
 
 /-! ## 5. Machine-Checked Regime A (`w = 64, n = 2 ^ 20`) & Regime B (`w = 192, n = 2 ^ 130 + 2 ^ 18`) Witnesses -/
 

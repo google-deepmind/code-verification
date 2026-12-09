@@ -53,6 +53,12 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR.G1
 
+open DY.Libsignal.PQXDH (serializedIk)
+open DY.Libsignal.TripleRatchet (logSkippedKeys)
+open DY.PersistentGlobalState (storeGlobalState_eq_1)
+open DY.PersistentLocalState (storeLocalState_eq_1)
+open DY.ProtocolEvent (logEvent_eq_1)
+
 cref_open
 open DY DY.Comparse DY.DiffieHellman DY.Literal DY.X25519
 open DY.Libsignal.TripleRatchet
@@ -71,8 +77,7 @@ attribute [local instance 2000]
 /-! ## Root-key depth invariant -/
 
 /-- Root-key depth matches `2 * st.rIdx + 2` on every stored state in the composed model. -/
-def DepthTR (tr : ExecTrace) : Prop :=
-  ∀ p st i, TRStateStoredAt p st i tr → saltDepth st.rk = 2 * st.rIdx + 2
+def DepthTR (tr : ExecTrace) : Prop := ∀ p st i, TRStateStoredAt p st i tr → saltDepth st.rk = 2 * st.rIdx + 2
 
 theorem depthTR_reachable {tr : ExecTrace} (hreach : ReachableTrace tr) : DepthTR tr := by
   intro p st i hst
@@ -83,21 +88,18 @@ theorem depthTR_reachable {tr : ExecTrace} (hreach : ReachableTrace tr) : DepthT
 /-! ## `SInvTR` frame steps and reachability -/
 
 private abbrev RecvEntryOK (tr : ExecTrace) (c : RecvChain) : Prop :=
-  ChainOKTR tr c.ratchetKey c.chainKey ∨
-    ∃ ikA ikB pqpk opk t e,
+  ChainOKTR tr c.ratchetKey c.chainKey ∨ ∃ ikA ikB pqpk opk t e,
       c.chainKey = (DY.Libsignal.PQXDH.aliceAgreement ikA (randTerm t 32) ikB c.ratchetKey pqpk opk e).2.ck
 
 private theorem RecvEntryOK.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {c : RecvChain}
     (h : RecvEntryOK tr c) : RecvEntryOK tr' c :=
   h.imp (fun hok => hok.mono hle) id
 
-private def PreservesFrom (tr₀ : ExecTrace) (Inv : ExecTrace → Prop) {α : Type}
-    (m : Traceful α) : Prop :=
+private def PreservesFrom (tr₀ : ExecTrace) (Inv : ExecTrace → Prop) {α : Type} (m : Traceful α) : Prop :=
   ∀ tr, tr₀ ≤ tr → Inv tr → Inv (m.run tr).2.val
 
 private theorem PreservesFrom.bind {tr₀ : ExecTrace} {Inv : ExecTrace → Prop} {α β : Type}
-    {m : Traceful α} {f : α → Traceful β}
-    (hm : PreservesFrom tr₀ Inv m) (hf : ∀ a, PreservesFrom tr₀ Inv (f a)) :
+    {m : Traceful α} {f : α → Traceful β} (hm : PreservesFrom tr₀ Inv m) (hf : ∀ a, PreservesFrom tr₀ Inv (f a)) :
     PreservesFrom tr₀ Inv (m >>= f) := by
   intro tr hle hInv
   rw [run_bind_snd]
@@ -108,8 +110,7 @@ private theorem PreservesFrom.bind {tr₀ : ExecTrace} {Inv : ExecTrace → Prop
   | some a => exact hf a (m.run tr).2.val hle1 h1
 
 private theorem PreservesFrom.bind' {tr₀ : ExecTrace} {Inv : ExecTrace → Prop} {α β : Type}
-    {m : Traceful α} {f : α → Traceful β}
-    (hm : Preserves Inv m) (hf : ∀ a, PreservesFrom tr₀ Inv (f a)) :
+    {m : Traceful α} {f : α → Traceful β} (hm : Preserves Inv m) (hf : ∀ a, PreservesFrom tr₀ Inv (f a)) :
     PreservesFrom tr₀ Inv (m >>= f) :=
   PreservesFrom.bind (fun tr _ hInv => hm tr hInv) hf
 
@@ -142,20 +143,17 @@ private theorem lks_sinv_append_tr {tr : ExecTrace} {ev : TREvent}
     · obtain ⟨ck, h1, h2⟩ := h.skip s pk n seed rIdx src j hl
       exact ⟨ck, h1, h2.mono (Trace.append_le tr _)⟩
     · exact absurd heq (hev s pk n seed rIdx src)
-  cks p st i hst :=
-    h.cks p st i (trStateStoredAt_append_other (e := TREvE ev) rfl hst)
+  cks p st i hst := h.cks p st i (trStateStoredAt_append_other (e := TREvE ev) rfl hst)
 
 private theorem lks_sinv_append_st {tr : ExecTrace} {p₀ : Participant} {st₀ : TRState}
-    (hrecv : ∀ c ∈ st₀.recv, RecvEntryOK tr c) (hcks : CksOKTR st₀)
-    (h : SInvTR tr) :
+    (hrecv : ∀ c ∈ st₀.recv, RecvEntryOK tr c) (hcks : CksOKTR st₀) (h : SInvTR tr) :
     SInvTR (tr.append (TRStE p₀ st₀)) where
   recv p st i hst c hc := by
     rcases trStateStoredAt_append_same hst with ⟨_, hst⟩ | ⟨_, _, rfl⟩
     · exact RecvEntryOK.mono (Trace.append_le tr _) (h.recv p st i hst c hc)
     · exact RecvEntryOK.mono (Trace.append_le tr _) (hrecv c hc)
   skip s pk n seed rIdx src j hl := by
-    obtain ⟨ck, h1, h2⟩ := h.skip s pk n seed rIdx src j
-      (eventLoggedAt_append_other (e := TRStE p₀ st₀) rfl hl)
+    obtain ⟨ck, h1, h2⟩ := h.skip s pk n seed rIdx src j (eventLoggedAt_append_other (e := TRStE p₀ st₀) rfl hl)
     exact ⟨ck, h1, h2.mono (Trace.append_le tr _)⟩
   cks p st i hst := by
     rcases trStateStoredAt_append_same hst with ⟨_, hst⟩ | ⟨_, _, rfl⟩
@@ -168,51 +166,41 @@ private theorem lks_cksOK_kdfCk {st : TRState} {spqr' : _} (hcks : CksOKTR st) :
   · exact .inl ⟨i, n, k + 1, by dsimp only; rw [hck, chainKeyAt_succ_eq_kdfCk_fst]⟩
   · exact .inr ⟨rk, pk, k + 1, by dsimp only; rw [hck, chainKeyAt_succ_eq_kdfCk_fst], hrk⟩
 
-private theorem Preserves.lks_genRand (n : Nat) :
-    Preserves SInvTR (Random.genRand n) := by
+private theorem Preserves.lks_genRand (n : Nat) : Preserves SInvTR (Random.genRand n) := by
   intro tr h
-  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
+  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   exact lks_sinv_append_other rfl rfl h
 
-private theorem Preserves.lks_sendMessage (m : DY.Bytes) :
-    Preserves SInvTR (Network.sendMessage m) := by
+private theorem Preserves.lks_sendMessage (m : DY.Bytes) : Preserves SInvTR (Network.sendMessage m) := by
   intro tr h
-  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_mk]
+  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact lks_sinv_append_other rfl rfl h
 
 private theorem Preserves.lks_logEvent (ev : TREvent)
     (hev : ∀ s pk n seed rIdx src, ev ≠ TREvent.SkippedKeyStored s pk n seed rIdx src) :
     Preserves SInvTR (ProtocolEvent.logEvent ev) := by
   intro tr h
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   exact lks_sinv_append_tr hev h
 
 private theorem PreservesFrom.lks_storeLocalState {tr₀ : ExecTrace} (p : Participant) (st : TRState)
     (hrecv₀ : ∀ c ∈ st.recv, RecvEntryOK tr₀ c) (hcks : CksOKTR st) :
     PreservesFrom tr₀ SInvTR (PersistentLocalState.storeLocalState p st) := by
   intro tr hle hInv
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  simp only [storeLocalState_eq_1, storeGlobalState_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact lks_sinv_append_st (fun c hc => (hrecv₀ c hc).mono hle) hcks hInv
 
 private theorem PreservesFrom.lks_logMessageKeyAndStore {tr₀ : ExecTrace} (me : Participant)
-    (s : SessionInfo) (dir : KeyDir) (mk pqSalt : DY.Bytes) (n : UInt32)
-    (rIdx parentStateIdx : Nat) (st : TRState)
+    (s : SessionInfo) (dir : KeyDir) (mk pqSalt : DY.Bytes) (n : UInt32) (rIdx parentStateIdx : Nat) (st : TRState)
     (hrecv₀ : ∀ c ∈ st.recv, RecvEntryOK tr₀ c) (hcks : CksOKTR st) :
-    PreservesFrom tr₀ SInvTR
-      (logMessageKeyAndStore me s dir mk pqSalt n rIdx parentStateIdx st) := by
+    PreservesFrom tr₀ SInvTR (logMessageKeyAndStore me s dir mk pqSalt n rIdx parentStateIdx st) := by
   unfold logMessageKeyAndStore
   refine PreservesFrom.bind' (Preserves.lks_logEvent _ (fun _ _ _ _ _ _ h => by cases h)) fun _ => ?_
   exact PreservesFrom.lks_storeLocalState me st hrecv₀ hcks
 
 private theorem lks_run_sendMessage_bind_snd {α : Type} (msg : DY.Bytes) (f : Nat → Traceful α) (tr : ExecTrace) :
     ((Network.sendMessage msg >>= f).run tr).2.val = ((f tr.length).run (tr.append (NetE msg))).2.val := by
-  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
+  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   rfl
 
 private theorem Preserves.lks_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat) (bh : BundleHandles) :
@@ -233,8 +221,8 @@ private theorem Preserves.lks_aliceStart (a b : Participant) (idStateIdx regIdxB
   let tr6 := tr5.append (PQEvE evDone)
   let tr7 := tr6.append (TREvE (.InitSession a b (DiffieHellman.dhPk dhsA) o.spk))
   let stA : TRState := {
-    peer := b, myIk := DY.Libsignal.PQXDH.serializedIk o.ikA,
-    peerIk := DY.Libsignal.PQXDH.serializedIk o.ikB,
+    peer := b, myIk := serializedIk o.ikA,
+    peerIk := serializedIk o.ikB,
     rk := (createChain o.keys.rk o.spk dhsA).1, dhs := dhsA,
     cks := (createChain o.keys.rk o.spk dhsA).2, ns := 0, pn := 0,
     sid := Concat.concat (DiffieHellman.dhPk dhsA) o.keys.rk, initiator := true, rIdx := 1,
@@ -253,9 +241,9 @@ private theorem Preserves.lks_aliceStart (a b : Participant) (idStateIdx regIdxB
     exact .inr ⟨ikA, ikB, pqpk, opk, tr.length, randTerm (tr.length + 1) 32, rfl⟩
   have hcks : CksOKTR stA := .inr ⟨o.keys.rk, o.spk, 0, rfl, rfl⟩
   simp only [DY.Random.genRand_eq_1, DY.Network.sendMessage_eq_1,
-    DY.Libsignal.TripleRatchet.traceLength, DY.ProtocolEvent.logEvent_eq_1,
-    DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+    DY.Libsignal.TripleRatchet.traceLength, logEvent_eq_1,
+    storeLocalState_eq_1,
+    storeGlobalState_eq_1,
     DY.appendEntry_eq_1,
     DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   exact lks_sinv_append_st hrecv hcks hInv8
@@ -263,8 +251,7 @@ private theorem Preserves.lks_aliceStart (a b : Participant) (idStateIdx regIdxB
 private theorem lks_spk_ne_dhs {tr : ExecTrace} (hreach : ReachableTrace tr)
     {b : Participant} {spkSk : DY.Bytes} {idx : Nat}
     (hspk : PQXDHStoredAt tr b { kind := .signedPrekey, sk := spkSk } idx) :
-    ∃ t_spk, spkSk = randTerm t_spk 32 ∧
-      ∀ p st i, TRStateStoredAt p st i tr → st.dhs ≠ randTerm t_spk 32 := by
+    ∃ t_spk, spkSk = randTerm t_spk 32 ∧ ∀ p st i, TRStateStoredAt p st i tr → st.dhs ≠ randTerm t_spk 32 := by
   have hInv := Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable tr hreach
   obtain ⟨t_spk, hspk_eq, _, hr64, _⟩ := hInv.stOK b { kind := .signedPrekey, sk := spkSk } idx hspk
   refine ⟨t_spk, hspk_eq, fun p st i hst hdhs => ?_⟩
@@ -287,8 +274,7 @@ private theorem lks_bind_guardOnTrace_at {α : Type}
   · rw [ite_eq_left_iff.mpr fun h => absurd hp h]; exact hf hp
   · rw [ite_eq_right_iff.mpr fun h => absurd h hp]; exact hInv
 
-private theorem sinvTR_bobStart (hCk : CkKnownCasesTRP)
-    (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
+private theorem sinvTR_bobStart (hCk : CkKnownCasesTRP) (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
     (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32)
     (tr : ExecTrace) (hreach : ReachableTrace tr) (hInv : SInvTR tr) :
     SInvTR ((bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).run tr).2.val := by
@@ -305,8 +291,8 @@ private theorem sinvTR_bobStart (hCk : CkKnownCasesTRP)
   dsimp only
   rw [htr1]
   let st0 : TRState := {
-    peer := a, myIk := DY.Libsignal.PQXDH.serializedIk (DiffieHellman.dhPk ikB),
-    peerIk := DY.Libsignal.PQXDH.serializedIk ikA,
+    peer := a, myIk := serializedIk (DiffieHellman.dhPk ikB),
+    peerIk := serializedIk ikA,
     rk := keys.rk, dhs := spkSk, cks := keys.ck, ns := 0, pn := 0,
     sid := Concat.concat (DY.X25519.normalizeX25519Key msg.ratchetKey) keys.rk,
     initiator := false, rIdx := 0, recv := [],
@@ -324,8 +310,7 @@ private theorem sinvTR_bobStart (hCk : CkKnownCasesTRP)
       have hlo_false : x25519LowOrder msg.ratchetKey = false := by
         cases h : x25519LowOrder msg.ratchetKey <;> simp_all
       have hlo' : (!x25519LowOrder msg.ratchetKey) = true := by simp [hlo_false]
-      rw [ite_eq_left_iff.mpr fun h => absurd hlo' h,
-        run_bind_assoc_snd, run_bind_assoc_snd, run_pure_bind_snd,
+      rw [ite_eq_left_iff.mpr fun h => absurd hlo' h, run_bind_assoc_snd, run_bind_assoc_snd, run_pure_bind_snd,
         run_bind_assoc_snd, run_genRand_bind_snd, run_pure_bind_snd, run_pure_bind_snd]
       let tr2 := tr.append (RndE 32)
       have hle02 : tr ≤ tr2 := Trace.append_le tr (RndE 32)
@@ -373,8 +358,7 @@ private theorem sinvTR_bobStart (hCk : CkKnownCasesTRP)
         rw [hc'k, hc'r]
         exact rdec_chainOK_kdfCk_fst (rdec_chainOK_chainKeyAt hc0 _)
       dsimp only
-      have h_commit_opk : ∀ (t4 : ExecTrace), tr2 ≤ t4 → SInvTR t4 →
-          SInvTR ((do
+      have h_commit_opk : ∀ (t4 : ExecTrace), tr2 ≤ t4 → SInvTR t4 → SInvTR ((do
             let doneIdx ← traceLength
             ProtocolEvent.logEvent (PQXDHEvent.BobDone b a (DiffieHellman.dhPk ikB) ikA
               (DiffieHellman.dhPk spkSk) (DY.PQKem.kemPk pqsk) (opkSk.map DiffieHellman.dhPk)
@@ -385,7 +369,7 @@ private theorem sinvTR_bobStart (hCk : CkKnownCasesTRP)
             ProtocolEvent.logEvent (ComposedEvent.HandshakeSession (st.sessionInfo b) doneIdx)
             let skipped := msg.counter.toNat - c.index.toNat
             let childIdx := (← traceLength) + skipped + 2
-            DY.Libsignal.TripleRatchet.logSkippedKeys (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped
+            logSkippedKeys (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped
             ProtocolEvent.logEvent (TREvent.Received b st.peer msg.ratchetKey msg.counter m)
             DY.Libsignal.TripleRatchet.logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt
               msg.counter c.rIdx childIdx
@@ -404,8 +388,7 @@ private theorem sinvTR_bobStart (hCk : CkKnownCasesTRP)
         have hInv7 : SInvTR t7 := lks_sinv_append_tr (fun _ _ _ _ _ _ h => nomatch h) hInv6
         have hInv8 : SInvTR t8 := lks_sinv_append_other rfl rfl hInv7
         have hle48 : t4 ≤ t8 :=
-          Trace.le_trans _ _ _ (Trace.append_le t4 _)
-            (Trace.le_trans _ _ _ (Trace.append_le t5 _)
+          Trace.le_trans _ _ _ (Trace.append_le t4 _) (Trace.le_trans _ _ _ (Trace.append_le t5 _)
               (Trace.le_trans _ _ _ (Trace.append_le t6 _) (Trace.append_le t7 _)))
         have hle08 : tr ≤ t8 := Trace.le_trans _ _ _ hle02 (Trace.le_trans _ _ _ hle24 hle48)
         have hc8 : ChainOKTR t8 msg.ratchetKey c.chainKey := hc0.mono hle08
@@ -423,24 +406,23 @@ private theorem sinvTR_bobStart (hCk : CkKnownCasesTRP)
             ProtocolEvent.logEvent (ComposedEvent.HandshakeSession (st.sessionInfo b) doneIdx)
             let skipped := msg.counter.toNat - c.index.toNat
             let childIdx := (← traceLength) + skipped + 2
-            DY.Libsignal.TripleRatchet.logSkippedKeys (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped
+            logSkippedKeys (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped
             ProtocolEvent.logEvent (TREvent.Received b st.peer msg.ratchetKey msg.counter m)
             DY.Libsignal.TripleRatchet.logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt
               msg.counter c.rIdx childIdx
               { st with recv := setRecvChain st.recv c', spqr := spqr' }).run t4).2.val =
           ((do
-            DY.Libsignal.TripleRatchet.logSkippedKeys (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped
+            logSkippedKeys (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped
             ProtocolEvent.logEvent (TREvent.Received b st.peer msg.ratchetKey msg.counter m)
             DY.Libsignal.TripleRatchet.logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt
               msg.counter c.rIdx childIdx
               { st with recv := setRecvChain st.recv c', spqr := spqr' }).run t8).2.val := by
-          simp only [↓reduceIte, DY.Libsignal.TripleRatchet.traceLength,
-            DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
+          simp only [↓reduceIte, DY.Libsignal.TripleRatchet.traceLength, logEvent_eq_1, DY.appendEntry_eq_1,
             DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
           rfl
         rw [h_pre_eq, run_bind_snd, rdec_logSkippedKeys_fst]
         dsimp only
-        let t9 := ((DY.Libsignal.TripleRatchet.logSkippedKeys (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped).run t8).2.val
+        let t9 := ((logSkippedKeys (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped).run t8).2.val
         have hle89 : t8 ≤ t9 := rdec_logSkippedKeys_le _ _ _ _ _ _ _ t8
         have hInv9 : SInvTR t9 := rdec_sinv_logSkippedKeys _ _ _ _ _ _ _ t8 hInv8 hc8
         let t10 := t9.append (TREvE (.Received b st.peer msg.ratchetKey msg.counter m))
@@ -453,14 +435,11 @@ private theorem sinvTR_bobStart (hCk : CkKnownCasesTRP)
         have hle811 : t8 ≤ t11 := Trace.le_trans _ _ _ hle89 (Trace.le_trans _ _ _ hle910 hle1011)
         have hcks : CksOKTR { st with recv := setRecvChain st.recv c', spqr := spqr' } :=
           .inr ⟨rk1, msg.ratchetKey, 0, rfl, rfl⟩
-        simp only [DY.Libsignal.TripleRatchet.logMessageKeyAndStore,
-          DY.ProtocolEvent.logEvent_eq_1,
-          DY.PersistentLocalState.storeLocalState_eq_1,
-          DY.PersistentGlobalState.storeGlobalState_eq_1,
+        simp only [DY.Libsignal.TripleRatchet.logMessageKeyAndStore, logEvent_eq_1, storeLocalState_eq_1,
+          storeGlobalState_eq_1,
           DY.appendEntry_eq_1,
           DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
-        refine lks_sinv_append_st (p₀ := b)
-          (st₀ := { st with recv := setRecvChain st.recv c', spqr := spqr' })
+        refine lks_sinv_append_st (p₀ := b) (st₀ := { st with recv := setRecvChain st.recv c', spqr := spqr' })
           (fun x hx => ?_) hcks hInv11
         rcases rdec_mem_setRecvChain hx with rfl | hx
         · exact .inl (hc'8.mono hle811)
@@ -475,8 +454,7 @@ private theorem sinvTR_bobStart (hCk : CkKnownCasesTRP)
             ((ProtocolEvent.logEvent (PQXDHEvent.OPKUsed b (DiffieHellman.dhPk o)) >>= f).run tr3).2.val =
               ((f ()).run (tr3.append (PQEvE (.OPKUsed b (DiffieHellman.dhPk o))))).2.val := by
           intro f
-          simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-            DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
+          simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
           rfl
         rw [h_opk_step]
         exact h_commit_opk (tr3.append (PQEvE (.OPKUsed b (DiffieHellman.dhPk o))))
@@ -544,15 +522,13 @@ private theorem Preserves.lks_exposeKey (me : Participant) (stH : Nat) (k : KeyC
       exact (Preserves.bind (Preserves.lks_logEvent _ (fun _ _ _ _ _ _ h => by cases h)) fun _ =>
         Preserves.lks_sendMessage _) tr₀ hInv₀
 
-private theorem Preserves.lks_exposeSpqr (me : Participant) (stH : Nat) :
-    Preserves SInvTR (exposeSpqr me stH) := by
+private theorem Preserves.lks_exposeSpqr (me : Participant) (stH : Nat) : Preserves SInvTR (exposeSpqr me stH) := by
   unfold exposeSpqr
   refine Preserves.bind_getLocalState_tr me stH fun _ tr₀ hInv₀ _ => ?_
   exact (Preserves.bind (Preserves.lks_logEvent _ (fun _ _ _ _ _ _ h => by cases h)) fun _ =>
     Preserves.lks_sendMessage _) tr₀ hInv₀
 
-private theorem Preserves.lks_exposeSkipped (evH : Nat) :
-    Preserves SInvTR (exposeSkipped evH) := by
+private theorem Preserves.lks_exposeSkipped (evH : Nat) : Preserves SInvTR (exposeSkipped evH) := by
   unfold exposeSkipped
   refine Preserves.bind (Preserves.getEntry evH) fun e tr₀ hInv₀ => ?_
   rcases e with ⟨ev⟩; cases ev with
@@ -564,13 +540,11 @@ private theorem Preserves.lks_exposeSkipped (evH : Nat) :
   | _ => simp only [DY.Traceful.run_eq_1]; exact hInv₀
 
 /-- Every reachable composed trace satisfies `SInvTR`. -/
-theorem sinvTR_reachable (hCk : CkKnownCasesTRP) {tr : ExecTrace} (hreach : ReachableTrace tr) :
-    SInvTR tr := by
+theorem sinvTR_reachable (hCk : CkKnownCasesTRP) {tr : ExecTrace} (hreach : ReachableTrace tr) : SInvTR tr := by
   induction hreach with
   | Base =>
     refine ⟨fun _ _ _ h => ?_, fun _ _ _ _ _ _ _ h => ?_, fun _ _ _ h => ?_⟩ <;>
-    · simp -failIfUnchanged only [TRStateStoredAt,
-        DY.Trace.EventLoggedAt_eq_1,
+    · simp -failIfUnchanged only [TRStateStoredAt, DY.Trace.EventLoggedAt_eq_1,
         DY.Trace.at?, DY.Trace.nil_length_not_lt, ↓reduceDIte] at h
       cases h
   | Step input hPre ht ih =>

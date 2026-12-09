@@ -41,11 +41,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdGen
 
 open Arm64 (leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp Reaches regsOwn MachineRegs ptsTo subPState
   sepConj_assoc sepConj_comm sepConj_left_comm bv64_aligned16_iff_mod16
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoGames.MLKEM (Poly polyNtt bytesToPoly16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
   dup8x16 PolyVec128
@@ -81,19 +81,19 @@ export LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdGen0 (
 
 /-! ## 1. Sub-Atoms `3203..3205` -/
 
-@[expose] def decFwdGenLayer4Atom : Carbon.ObjLink.CodeAtom :=
+@[expose] def decFwdGenLayer4Atom : AtomSep.ObjLink.CodeAtom :=
   subAtom 3203 (slice_atom_bytes% kyberDecapsNeonAtom 0x14c4 0x60)
 theorem decFwdGenLayer4Atom_len : decFwdGenLayer4Atom.bytes.length = 0x60 := by decide +kernel
 theorem decFwdGenLayer4Atom_norel : decFwdGenLayer4Atom.relocs = [] := rfl
 theorem decFwdGenLayer4Atom_align : Nat.max decFwdGenLayer4Atom.align 4 % 4 = 0 := rfl
 
-@[expose] def decFwdGenLayer2Atom : Carbon.ObjLink.CodeAtom :=
+@[expose] def decFwdGenLayer2Atom : AtomSep.ObjLink.CodeAtom :=
   subAtom 3204 (slice_atom_bytes% kyberDecapsNeonAtom 0x1524 0x64)
 theorem decFwdGenLayer2Atom_len : decFwdGenLayer2Atom.bytes.length = 0x64 := by decide +kernel
 theorem decFwdGenLayer2Atom_norel : decFwdGenLayer2Atom.relocs = [] := rfl
 theorem decFwdGenLayer2Atom_align : Nat.max decFwdGenLayer2Atom.align 4 % 4 = 0 := rfl
 
-@[expose] def decFwdGenBarrettAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def decFwdGenBarrettAtom : AtomSep.ObjLink.CodeAtom :=
   subAtom 3205 (slice_atom_bytes% kyberDecapsNeonAtom 0x1588 0x29c)
 theorem decFwdGenBarrettAtom_len : decFwdGenBarrettAtom.bytes.length = 0x29c := by decide +kernel
 theorem decFwdGenBarrettAtom_norel : decFwdGenBarrettAtom.relocs = [] := rfl

@@ -35,8 +35,7 @@ open Symbolic.Swarm.COMPOSED.CompInv (TRStoredAt)
 
 /-- `u` was logged as the `mkSeed` of a `TREvent.SkippedKeyStored` event on `T`. -/
 @[expose] def SkippedSeedLogged (T : ExecTrace) (u : DY.Bytes) : Prop :=
-  ∃ j ses pk n rIdx src,
-    T.EventLoggedAt (TREvent.SkippedKeyStored ses pk n u rIdx src) j
+  ∃ j ses pk n rIdx src, T.EventLoggedAt (TREvent.SkippedKeyStored ses pk n u rIdx src) j
 
 theorem spStateRk_of_trStoredAt {T : ExecTrace} (htr : TraceOkR T T)
     {me : Participant} {st : TRState} {idx : Nat}

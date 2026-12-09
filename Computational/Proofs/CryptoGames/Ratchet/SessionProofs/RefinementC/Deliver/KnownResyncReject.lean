@@ -10,10 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Defs
-import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Refinement.StepDeliver
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Deliver.Base
-import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject.HelpersC
-import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Recv -- shake: keep
 
 /-!
 # Deliver step of the C coupling: known chain, case-3a resync reject
@@ -22,7 +19,6 @@ Closes the known-chain case-3a resync `deliver` step when Fig. 8 rejects `c'`.
 -/
 
 public section
-
 
 open OracleComp OracleSpec ENNReal MeasureTheory
 
@@ -41,37 +37,8 @@ set_option linter.style.haveILetI false
 variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inhabited PQ]
   [SampleableType PQC] {ℓ : ℕ}
 
-private theorem dkrr_deliverPure_of_receive_none {Key : Type}
-    (sm : SMScheme Key (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) (Q : Party)
-    (c : Fig8C Pt) (s : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
-    (hrcv : sm.receive (s.st Q) c = none) :
-    ∃ a, (a = none ∨ a = some .rejected) ∧ deliverPure sm SM.Config.h1 Q c s = (a, s) := by
-  unfold deliverPure
-  by_cases hw : s.win = true
-  · exact ⟨none, Or.inl rfl, by simp [hw]⟩
-  · simp only [hw, Bool.false_eq_true, ↓reduceIte]
-    cases s.inTransit Q.other c with
-    | none => exact ⟨none, Or.inl rfl, rfl⟩
-    | some r =>
-      refine ⟨some .rejected, Or.inr rfl, ?_⟩
-      simp [hrcv, SM.Config.h1]
-
-private theorem dkrr_fwdPure_of_receive_none {Key : Type}
-    (sm : SMScheme Key (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) (Δ qep : ℕ)
-    (simSt : SimState PQ Pt ℓ) (Q : Party)
-    (c : Fig8C Pt) (s : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
-    (hrcv : sm.receive (s.st Q) c = none) :
-    ∃ a, (a = none ∨ a = some .rejected) ∧ fwdPure sm Δ qep SM.Config.h1 simSt Q c s = (a, s) := by
-  unfold fwdPure
-  split
-  · exact dkrr_deliverPure_of_receive_none sm Q c s hrcv
-  · unfold injectPure
-    split
-    · exact ⟨none, Or.inl rfl, rfl⟩
-    · exact ⟨some .rejected, Or.inr rfl, by simp [hrcv]⟩
-
 /-- Closes the known-chain case-3a resync `deliver` step when Fig. 8 rejects `c'` (`deliverWin = false` under `Config.h1`, DEV-SM4). -/
-theorem closeByStateC_deliver_known_resync_reject {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_deliver_known_resync_reject (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -82,9 +49,8 @@ theorem closeByStateC_deliver_known_resync_reject {α : Type} (P : Params PQ PQC
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -119,82 +85,13 @@ theorem closeByStateC_deliver_known_resync_reject {α : Type} (P : Params PQ PQC
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
-      s_R sC s_fig8 false ec winBefore := by
-  have hmeta := hinv.hsim.hmeta
-  let fig := lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam
-  rcases honestEntryInvC_eq_raw P (InvB Inv q r) Dh encT epExp (hinv.hsim.hhon (w, c) hc_mem).1
-    hparse with ⟨_, hsrk, hctr, hc_raw⟩
-  rcases getElem?_of_findIdx_ghost (sC.base.chains Q) h.senderRatchetKey ci hfind with
-    ⟨g, hg_elem, hg_key⟩
-  have hg_getD : (sC.base.chains Q).getD ci ⟨none, 0, 0, []⟩ = g := by
-    simp [List.getD, hg_elem]
-  have hrej_g : g.rejects (h.counter.toNat + 1) = false := by rw [← hg_getD]; exact hrej
-  have hg_mem : g ∈ sC.base.chains Q := List.mem_of_getElem? hg_elem
-  rcases hinv.hsim.hchains_sync Q g hg_mem with ⟨hg_ep_le, _, hg_key_sync, _⟩
-  have hg_none : g.key.isNone = false := by rw [hg_key]; rfl
-  simp only [hg_none, Bool.false_eq_true, ↓reduceIte, hg_key] at hg_key_sync
-  have hdh : Dh.dh (epExp g.epoch) Dh.base = Dh.dh (epExp c.1.1) Dh.base :=
-    hinj ((Option.some.inj hg_key_sync).symm.trans hsrk)
-  have hle_g : g.epoch ≤ max (maxActiveEp sC.base.mir .A) (maxActiveEp sC.base.mir .B) := by
-    have h1 : g.epoch ≤ maxActiveEp sC.base.mir Q := by
-      refine le_trans hg_ep_le ?_; unfold maxActiveEp; omega
-    cases Q <;> [exact le_trans h1 (le_max_left _ _); exact le_trans h1 (le_max_right _ _)]
-  have hg_ep : g.epoch = c.1.1 :=
-    hinv.hsim.hcoll g.epoch c.1.1 hle_g (hinv.hsim.hhon (w, c) hc_mem).2.1 hdh
-  have hT_dec : decT h.senderRatchetKey = some (Dh.dh (epExp c.1.1) Dh.base) := by
-    rw [hsrk, hdec]
-  have hT : ((decT h.senderRatchetKey).map encT).getD dummyKey = h.senderRatchetKey := by
-    rw [hT_dec, Option.map_some, Option.getD_some, hsrk]
-  have hc'_eq : ((g.epoch, decT h.senderRatchetKey), (h.counter.toNat + 1,
-      ((w.take (w.length - 8), bytesToWord64LE (w.drop (w.length - 8))), effectiveHkdfSalt32 salt))) =
-      (c.1, c.2.1, c.2.2.1, effectiveHkdfSalt32 salt) := by
-    have h1 : c.1 = (c.1.1, some (Dh.dh (epExp c.1.1) Dh.base)) := congrArg (·.1) hc_raw
-    have h3 : c.2.2.1 = (w.take (w.length - 8), bytesToWord64LE (w.drop (w.length - 8))) :=
-      congrArg (·.2.2.1) hc_raw
-    rw [hg_ep, hT_dec, hctr, h3, ← h1]
-  have hfig'_g : fig.receive (s_fig8.st Q) ((g.epoch, decT h.senderRatchetKey),
-      (h.counter.toNat + 1, ((w.take (w.length - 8), bytesToWord64LE (w.drop (w.length - 8))), effectiveHkdfSalt32 salt)))
-      = none := by
-    rw [hc'_eq]; exact hfig'
-  have hrcv : ∀ rc, P.receive (s_R.st Q) w rc = none := fun rc => by
-    have h2 := (receive_knownChain_expectedGhost_eqC P (InvB Inv q r) ℓ Dh encPt encT hinj idOf lam
-      hid qep q r x₀ s_R sC.base s_fig8 ec winBefore epExp hinv.hsim Q w hlen h body hparse haddrs
-      pq' salt hspqr hpan ci hfind (decT h.senderRatchetKey) hT sC.base.mir rfl rfl rc).2 hrej
-    dsimp only at h2
-    rw [hg_getD, hfig'_g] at h2
-    exact h2
-  have hne : c ≠ (c.1, c.2.1, c.2.2.1, effectiveHkdfSalt32 salt) := fun heq => hsalt (congrArg (·.2.2.2) heq)
-  refine closeByStateC_deliver_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀ Q w
-    cont s_R sC s_fig8 ec winBefore epExp hinv htr_mir hrcv
-    (fun k => simRecvUsesCoin_of_honestC_some P encT decT k Q w true (sC.base, s_fig8) c hhonC
-      hc_sender)
-    (fun k => ?_) ?_ ih
-  ·
-    rcases dkrr_fwdPure_of_receive_none fig 3 (qep + 1) sC.base Q _ s_fig8 hfig'_g with
-      ⟨a, ha, hz⟩
-    unfold simRecvStep
-    simp only [hmeta.hstop, hmeta.hwin_mir, htr_mir, Bool.false_eq_true, ↓reduceIte,
-      Option.isNone_some, Bool.and_false, Bool.not_true, Bool.false_and, hlen, hparse, haddrs,
-      hspqr, hpan, hhonC, hsalt, hfind, hg_getD, hrej_g]
-    rw [hz]
-    rcases ha with rfl | rfl <;> rfl
-  ·
-    unfold simRecvStepC simRecvStepCGen
-    simp only [hmeta.hstop, hmeta.hwin_mir, htr_mir, Bool.false_eq_true, ↓reduceIte,
-      Option.isNone_some, Bool.and_false, Bool.not_true, Bool.false_and, hlen, hparse, haddrs,
-      hspqr, hpan, hhonC, hsalt, hfind, hg_getD, hrej_g, hc'_eq]
-    unfold fwdCPure
-    simp only [hne, hsafe, heval, ne_eq, not_false_eq_true, decide_true, Bool.true_and,
-      Bool.not_false, ↓reduceIte]
-    rcases ev with _ | x
-    · rfl
-    · rcases dkrr_deliverPure_of_receive_none fig Q c s_fig8 (hfig x rfl) with ⟨a, ha, hz⟩
-      rw [hz]
-      rcases ha with rfl | rfl <;> rfl
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
+      s_R sC s_fig8 false ec winBefore :=
+  closeByStateCK_deliver_known_resync_or_probe_core P Inv ℓ Dh encPt encT decT idOf hdec hinj hid
+    lam qep q r δ Q w E x₀ s_R sC s_fig8 ec winBefore epExp hinv htr_mir c hc_mem hc_sender
+    hhonC hlen hparse haddrs hspqr hpan hfind hrej hsalt hsafe
+    (Or.inr ⟨ev, heval, hfig', hfig⟩) ih
 
 end CryptoGames.LibsignalSM.Proofs.Refinement

@@ -112,7 +112,7 @@ open Computational.Proofs.WordRAM.Session.TightAdviceSitesFig8Core (compQCount
   fig8RedQCount_elimDynRed_dummyFsStage2AtomicProgExt_eq
   fig8RedQCount_elimDynRed_liftStaticRed_dummyFig8SmDFRed_eq queryCountsOK_ckaSessQueryCode_opCap
   queryCountsOK_dfSessQueryCode_opCap queryCountsOK_fsSessQueryCode_opCap
-  queryCountsOK_prngSessQueryCode_opCap smOpQ smQCount_le_qfCompLen)
+  queryCountsOK_prngSessQueryCode_opCap smOpQ smQCount_le_qfCompLen smRedQCount_le_of_qfLen)
 open Computational.Proofs.WordRAM.Session.TightAdviceSitesOdfEngine (
   dummyPrngDFShallowProg_qCount_eq_zero redCKAAuthDFPaperBucketProgGen_qCount_le
   redCKAAuthDFPaperProg_qCount_le redCKAAuthDFShiftedPaperGenProg_qCount_le
@@ -147,41 +147,24 @@ structure OuterDFRedsRelocCapsAt (P : StageRelocPolicy) (B : SessRelocBudget P) 
 
 /-! ## §1. Arithmetic & Branch Helpers -/
 
-private theorem ite_true_eq {α : Sort _} {P : Prop} [Decidable P] (h : P) (a b : α) :
-    (if P then a else b) = a := ite_eq_left_of_eq_true a b (eq_true h)
-
-private theorem ite_false_eq {α : Sort _} {P : Prop} [Decidable P] (h : ¬P) (a b : α) :
-    (if P then a else b) = b := ite_eq_right_of_eq_false a b (eq_false h)
-
 private theorem q_add_three_lt_pow75 {ℓ w n qep q : ℕ} (hWin : RAMWordWindow w)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) :
     q + 3 < 2 ^ 75 := by
   have hT := lt_two_pow_of_ramWidthOK hW
   have hw2 : 2 ^ w ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide) hWin.2
-  have hK : ramTimeK = 65536 := rfl
   have hTime : 65536 * ratchetCostBudgetN (q + 2) (qep + 1) ≤ sessionRAMTimeMax ℓ qep q n := by
-    simp only [sessionRAMTimeMax, ramTime, hK]
-    omega
+    simp only [sessionRAMTimeMax, ramTime, ramTimeK]; omega
   have hRat : 2 ^ 26 * (q + 3) ^ 2 ≤ ratchetCostBudgetN (q + 2) (qep + 1) := by
-    have hEq : ratchetCostBudgetN (q + 2) (qep + 1) =
-        2 ^ 12 * (q + 3) ^ 2 * (maxForwardJumps + bits (qep + 1)) := rfl
-    rw [hEq]
-    have hM : 2 ^ 14 ≤ maxForwardJumps + bits (qep + 1) := by
-      dsimp only [maxForwardJumps]; omega
-    have h1 : 2 ^ 12 * (q + 3) ^ 2 * 2 ^ 14 ≤
-        2 ^ 12 * (q + 3) ^ 2 * (maxForwardJumps + bits (qep + 1)) :=
-      Nat.mul_le_mul_left _ hM
+    have hM : 2 ^ 14 ≤ maxForwardJumps + bits (qep + 1) := by dsimp only [maxForwardJumps]; omega
+    have h1 := Nat.mul_le_mul_left (2 ^ 12 * (q + 3) ^ 2) hM
     have h2 : 2 ^ 26 * (q + 3) ^ 2 = 2 ^ 12 * (q + 3) ^ 2 * 2 ^ 14 := by ring
-    omega
+    change _ ≤ 2 ^ 12 * (q + 3) ^ 2 * (maxForwardJumps + bits (qep + 1)); omega
   have hSq : 2 ^ 43 * (q + 3) ^ 2 < 2 ^ 192 := by
     have h1 : 2 * (65536 * (2 ^ 26 * (q + 3) ^ 2)) = 2 ^ 43 * (q + 3) ^ 2 := by ring
-    have h2 : 2 * (65536 * (2 ^ 26 * (q + 3) ^ 2)) ≤ 2 * (65536 * ratchetCostBudgetN (q + 2) (qep + 1)) :=
-      Nat.mul_le_mul_left 2 (Nat.mul_le_mul_left 65536 hRat)
+    have h2 := Nat.mul_le_mul_left 2 (Nat.mul_le_mul_left 65536 hRat)
     omega
   by_contra hge
-  have hle : 2 ^ 75 ≤ q + 3 := Nat.le_of_not_lt hge
-  have hsq_le : (2 ^ 75) ^ 2 ≤ (q + 3) ^ 2 := Nat.pow_le_pow_left hle 2
-  have hpow : 2 ^ 43 * (2 ^ 75) ^ 2 ≤ 2 ^ 43 * (q + 3) ^ 2 := Nat.mul_le_mul_left _ hsq_le
+  have hpow := Nat.mul_le_mul_left (2 ^ 43) (Nat.pow_le_pow_left (Nat.le_of_not_lt hge) 2)
   have hbig : 2 ^ 192 ≤ 2 ^ 43 * (2 ^ 75) ^ 2 := by norm_num
   omega
 
@@ -190,33 +173,47 @@ private theorem bits_le_200_of_lt_pow76 {x : ℕ} (hx : x < 2 ^ 76) : bits x ≤
     have h : 2 ^ 76 ≤ 2 ^ 200 := by norm_num
     omega)
 
-private theorem smRedQCount_le_of_qfLen {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι}
-    {I : Iface S T} {G : OracleSpec κ} {C : ReductionDsl.GameCodec S G} {inT aInT aOutT outT : Ty S}
-    (hOpEq : O.Op = CryptoGames.SM.SMOp) (sL : I.smp.Samp → ℕ) (qL : I.Tag → ℕ)
-    (hqL : ∀ g, 1115 ≤ qL g) (R : ReductionDsl.CostedReduction O I G C inT aInT aOutT outT)
-    (L : ℕ)
-    (hL : qfCompLen (fun o => Computational.Proofs.WordRAM.Session.TightAdviceFig8Macros.smQOp (hOpEq ▸ o))
-        (fun o => Computational.Proofs.WordRAM.Session.TightAdviceFig8Macros.smTOpL (hOpEq ▸ o))
-        (fun o => Computational.Proofs.WordRAM.Session.TightAdviceFig8Macros.smMOpL (hOpEq ▸ o))
-        sL qL R.init +
-      qfCompLen (fun o => Computational.Proofs.WordRAM.Session.TightAdviceFig8Macros.smQOp (hOpEq ▸ o))
-        (fun o => Computational.Proofs.WordRAM.Session.TightAdviceFig8Macros.smTOpL (hOpEq ▸ o))
-        (fun o => Computational.Proofs.WordRAM.Session.TightAdviceFig8Macros.smMOpL (hOpEq ▸ o))
-        sL qL R.handle +
-      qfCompLen (fun o => Computational.Proofs.WordRAM.Session.TightAdviceFig8Macros.smQOp (hOpEq ▸ o))
-        (fun o => Computational.Proofs.WordRAM.Session.TightAdviceFig8Macros.smTOpL (hOpEq ▸ o))
-        (fun o => Computational.Proofs.WordRAM.Session.TightAdviceFig8Macros.smMOpL (hOpEq ▸ o))
-        sL qL R.finish ≤ L) :
-    compQCount (fun o => smOpQ (hOpEq ▸ o)) (fun _ => 0) (fun _ => 1) R.init +
-      compQCount (fun o => smOpQ (hOpEq ▸ o)) (fun _ => 0) (fun _ => 1) R.handle +
-      compQCount (fun o => smOpQ (hOpEq ▸ o)) (fun _ => 0) (fun _ => 1) R.finish ≤ L / 1115 := by
-  have h1 := smQCount_le_qfCompLen hOpEq sL qL hqL R.init
-  have h2 := smQCount_le_qfCompLen hOpEq sL qL hqL R.handle
-  have h3 := smQCount_le_qfCompLen hOpEq sL qL hqL R.finish
-  have hSum := Nat.add_le_add (Nat.add_le_add h1 h2) h3
-  rw [← Nat.mul_add, ← Nat.mul_add] at hSum
-  have hTot := hSum.trans hL
-  omega
+private theorem fig8RedQCount_dynFig8SingleRed_ite_dummy_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {C : Crypto} {Dh : DHFun (BitVec 256) Pt}
+    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {lam : Pt}
+    {ι : Type} {T : OracleSpec ι} (I : Iface (ReductionDsl.atomicSig ℓ Pt) T)
+    {P : Prop} [Decidable P] {K : ℕ}
+    (R : ReductionDsl.CostedReduction (ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+      (Computational.Proofs.WordRAM.Session.Fig8Compile.withAtomicSmp I)
+      (CryptoVerification.E2E.RAM.Fig8DFG Pt ℓ)
+      (ReductionDsl.fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
+    (hR : fig8RedQCount (I := I)
+      (dynFig8SingleRed (I₂ := Computational.Proofs.WordRAM.Session.Fig8Compile.withAtomicSmp I) R) ≤ K) :
+    fig8RedQCount (I := I)
+      (dynFig8SingleRed (I₂ := Computational.Proofs.WordRAM.Session.Fig8Compile.withAtomicSmp I)
+        (if P then R else dummyFig8SmDFRed ℓ C Dh encPt encT lam
+          (Computational.Proofs.WordRAM.Session.Fig8Compile.withAtomicSmp I))) ≤ K := by
+  split_ifs
+  · exact hR
+  · exact (fig8RedQCount_dynFig8SingleRed_le _).trans
+      (by rw [fig8RedQCount_dummyFig8SmDFRed_eq]; exact Nat.zero_le _)
+
+private theorem fig8RedQCount_elimDyn_clamp_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {C : Crypto} {Dh : DHFun (BitVec 256) Pt}
+    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {lam : Pt}
+    {P Q : Prop} [Decidable P] [Decidable Q] {K : ℕ}
+    (R₁ R₂ : ReductionDsl.CostedReduction
+      (Computational.Proofs.WordRAM.Session.DynIdBase.dynExtOps
+        (ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam))
+      (fsaeadHeaderIface ℓ Pt) (CryptoVerification.E2E.RAM.Fig8DFG Pt ℓ)
+      (ReductionDsl.fig8SmCodecDF ℓ Pt) .unit .unit .bool .bool)
+    (h₁ : fig8RedQCount (I := fsaeadHeaderIface ℓ Pt)
+      (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R₁) ≤ K)
+    (h₂ : fig8RedQCount (I := fsaeadHeaderIface ℓ Pt)
+      (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R₂) ≤ K) :
+    fig8RedQCount (I := fsaeadHeaderIface ℓ Pt)
+      (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
+        (if P then R₁ else if Q then R₂ else
+          liftStaticRed (dummyFig8SmDFRed ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt)))) ≤ K := by
+  split_ifs
+  · exact h₁
+  · exact h₂
+  · rw [fig8RedQCount_elimDynRed_liftStaticRed_dummyFig8SmDFRed_eq]; exact Nat.zero_le _
 
 /-! ## §2. Standalone `(red1QSites, red1HSites)` Bounds on `dynOuterDFCompiled` (All 7 Fields) -/
 
@@ -286,76 +283,35 @@ theorem dynOuterDFCompiled_B_cka_sites_le
           (redCKAAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT
             (idsOf defaultIdKey defaultIdKey) lam qep' q tL t)) ≤ 340 := by
     intro qep'
+    dsimp only [redCKAAuthDFCasePaperAtomicProg]
     by_cases h1 : 2 ≤ t ∧ tL = some (t - 2)
-    · have hEq : redCKAAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-          (idsOf defaultIdKey defaultIdKey) lam qep' q tL t =
-          Computational.Proofs.SessionCostedFig8.Bundles.compileCkaDFAtomic ℓ Pt C Dh encPt encT
-            (idsOf defaultIdKey defaultIdKey) lam ((q + 1) * (maxForwardJumps + 1))
-            (CryptoGames.SM.Construction.redCKAAuthDFShiftedDir2PaperProg
-              (q + 1) ((q + 1) * (maxForwardJumps + 1)) qep' maxForwardJumps (t - 1) t) := by
-        dsimp only [redCKAAuthDFCasePaperAtomicProg]; rw [ite_true_eq h1]
-      rw [hEq]
+    · simp only [h1]
       exact (fig8RedQCount_dynFig8SingleRed_le _).trans
         ((fig8RedQCount_compileCkaDFAtomic_le _ _ _).trans
           (redCKAAuthDFShiftedPaperGenProg_qCount_le (q + 1) ((q + 1) * (maxForwardJumps + 1))
             0 qep' maxForwardJumps (t - 1) 0 t))
-    · by_cases h2 : 3 ≤ t ∧ tL = some (t - 3)
-      · have hEq : redCKAAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-            (idsOf defaultIdKey defaultIdKey) lam qep' q tL t =
-            Computational.Proofs.SessionCostedFig8.Bundles.compileCkaDFAtomic ℓ Pt C Dh encPt encT
-              (idsOf defaultIdKey defaultIdKey) lam ((q + 1) * (maxForwardJumps + 1))
-              (CryptoGames.SM.Construction.redCKAAuthDFShiftedPaperProg
-                (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep' maxForwardJumps (t - 2) t) := by
-          dsimp only [redCKAAuthDFCasePaperAtomicProg]; rw [ite_false_eq h1, ite_true_eq h2]
-        rw [hEq]
+    · simp only [h1, ↓reduceIte]
+      by_cases h2 : 3 ≤ t ∧ tL = some (t - 3)
+      · simp only [h2]
         exact (fig8RedQCount_dynFig8SingleRed_le _).trans
           ((fig8RedQCount_compileCkaDFAtomic_le _ _ _).trans
             (redCKAAuthDFShiftedPaperGenProg_qCount_le (q + 1) ((q + 1) * (maxForwardJumps + 1))
               1 qep' maxForwardJumps (t - 2) t t))
-      · have hEq : redCKAAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-            (idsOf defaultIdKey defaultIdKey) lam qep' q tL t =
-            Computational.Proofs.SessionCostedFig8.Bundles.compileCkaDFAtomic ℓ Pt C Dh encPt encT
-              (idsOf defaultIdKey defaultIdKey) lam ((q + 1) * (maxForwardJumps + 1))
-              (CryptoGames.SM.Construction.redCKAAuthDFPaperProg
-                (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep' maxForwardJumps tL t) := by
-          dsimp only [redCKAAuthDFCasePaperAtomicProg]; rw [ite_false_eq h1, ite_false_eq h2]
-        rw [hEq]
+      · simp only [h2, ↓reduceIte]
         exact (fig8RedQCount_dynFig8SingleRed_le _).trans
           ((fig8RedQCount_compileCkaDFAtomic_le _ _ _).trans
             ((redCKAAuthDFPaperProg_qCount_le (q + 1) ((q + 1) * (maxForwardJumps + 1))
               1 qep' maxForwardJumps tL t).trans (by decide)))
+  dsimp only [dynBCka]
+  rw [v1SessionRedsHaltedClamped_eq]
   by_cases hqep : qep ≤ q + 4
-  · have hEq : dynBCka (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL t =
-        dynFig8SingleRed (redCKAAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-          (idsOf defaultIdKey defaultIdKey) lam (qep + 1) q tL t) := by
-      dsimp only [dynBCka]
-      rw [v1SessionRedsHaltedClamped_eq,
-        clampSessionCostedReductionFamily_of_le ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
-          decT lam hqep, v1SessionRedsHaltedRaw_eq]
-      rfl
-    rw [hEq]; exact hRaw (qep + 1)
-  · by_cases hlt : t < (q + 4 + 1) + 2
-    · have hEq : dynBCka (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL t =
-          dynFig8SingleRed (redCKAAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-            (idsOf defaultIdKey defaultIdKey) lam (q + 4 + 1) q tL t) := by
-        dsimp only [dynBCka]
-        rw [v1SessionRedsHaltedClamped_eq,
-          clampSessionCostedReductionFamily_of_gt ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
-            decT lam (Nat.lt_of_not_ge hqep), v1SessionRedsHaltedRaw_eq]
-        dsimp only [clampSessionCostedReductions, clampDFRed]
-        simp only [hlt, ↓reduceIte]; rfl
-      rw [hEq]; exact hRaw (q + 4 + 1)
-    · have hEq : dynBCka (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL t =
-          dynFig8SingleRed (dummyFig8SmDFRed ℓ C Dh encPt encT lam (ckaTargetIface ℓ Pt)) := by
-        dsimp only [dynBCka]
-        rw [v1SessionRedsHaltedClamped_eq,
-          clampSessionCostedReductionFamily_of_gt ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
-            decT lam (Nat.lt_of_not_ge hqep), v1SessionRedsHaltedRaw_eq]
-        dsimp only [clampSessionCostedReductions, clampDFRed]
-        simp only [hlt, ↓reduceIte]
-      rw [hEq]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
-        (by rw [fig8RedQCount_dummyFig8SmDFRed_eq]; exact Nat.zero_le _)
+  · rw [clampSessionCostedReductionFamily_of_le ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
+      decT lam hqep, v1SessionRedsHaltedRaw_eq]
+    exact hRaw (qep + 1)
+  · rw [clampSessionCostedReductionFamily_of_gt ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
+      decT lam (Nat.lt_of_not_ge hqep), v1SessionRedsHaltedRaw_eq]
+    dsimp only [clampSessionCostedReductions, clampDFRed]
+    exact fig8RedQCount_dynFig8SingleRed_ite_dummy_le _ _ (hRaw (q + 4 + 1))
 
 /-! ### #3 `B_prng` (`M1`: `qS ≤ 255, hS ≤ 258`) -/
 
@@ -379,76 +335,35 @@ theorem dynOuterDFCompiled_B_prng_sites_le
           (redPRNGAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT
             (idsOf defaultIdKey defaultIdKey) lam qep' q tL t)) ≤ 255 := by
     intro qep'
+    dsimp only [redPRNGAuthDFCasePaperAtomicProg]
     by_cases h1 : 2 ≤ t ∧ tL = some (t - 2)
-    · have hEq : redPRNGAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-          (idsOf defaultIdKey defaultIdKey) lam qep' q tL t =
-          Computational.Proofs.SessionCostedFig8.Bundles.compilePrngDFAtomic ℓ Pt C Dh encPt encT
-            (idsOf defaultIdKey defaultIdKey) lam ((q + 1) * (maxForwardJumps + 1))
-            (CryptoGames.SM.Construction.redPRNGAuthDFShiftedDir2PaperProg
-              (q + 1) ((q + 1) * (maxForwardJumps + 1)) qep' maxForwardJumps (t - 1) t) := by
-        dsimp only [redPRNGAuthDFCasePaperAtomicProg]; rw [ite_true_eq h1]
-      rw [hEq]
+    · simp only [h1]
       exact (fig8RedQCount_dynFig8SingleRed_le _).trans
         ((fig8RedQCount_compilePrngDFAtomic_le _ _ _).trans
           (redPRNGAuthDFShiftedPaperGenProg_qCount_le (q + 1) ((q + 1) * (maxForwardJumps + 1))
             0 qep' maxForwardJumps (t - 1) t false))
-    · by_cases h2 : 3 ≤ t ∧ tL = some (t - 3)
-      · have hEq : redPRNGAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-            (idsOf defaultIdKey defaultIdKey) lam qep' q tL t =
-            Computational.Proofs.SessionCostedFig8.Bundles.compilePrngDFAtomic ℓ Pt C Dh encPt encT
-              (idsOf defaultIdKey defaultIdKey) lam ((q + 1) * (maxForwardJumps + 1))
-              (CryptoGames.SM.Construction.redPRNGAuthDFShiftedPaperProg
-                (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep' maxForwardJumps (t - 2) t) := by
-          dsimp only [redPRNGAuthDFCasePaperAtomicProg]; rw [ite_false_eq h1, ite_true_eq h2]
-        rw [hEq]
+    · simp only [h1, ↓reduceIte]
+      by_cases h2 : 3 ≤ t ∧ tL = some (t - 3)
+      · simp only [h2]
         exact (fig8RedQCount_dynFig8SingleRed_le _).trans
           ((fig8RedQCount_compilePrngDFAtomic_le _ _ _).trans
             (redPRNGAuthDFShiftedPaperGenProg_qCount_le (q + 1) ((q + 1) * (maxForwardJumps + 1))
               1 qep' maxForwardJumps (t - 2) t true))
-      · have hEq : redPRNGAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-            (idsOf defaultIdKey defaultIdKey) lam qep' q tL t =
-            Computational.Proofs.SessionCostedFig8.Bundles.compilePrngDFAtomic ℓ Pt C Dh encPt encT
-              (idsOf defaultIdKey defaultIdKey) lam ((q + 1) * (maxForwardJumps + 1))
-              (CryptoGames.SM.Construction.redPRNGAuthDFPaperProg
-                (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep' maxForwardJumps tL t) := by
-          dsimp only [redPRNGAuthDFCasePaperAtomicProg]; rw [ite_false_eq h1, ite_false_eq h2]
-        rw [hEq]
+      · simp only [h2, ↓reduceIte]
         exact (fig8RedQCount_dynFig8SingleRed_le _).trans
           ((fig8RedQCount_compilePrngDFAtomic_le _ _ _).trans
             (redPRNGAuthDFPaperProg_qCount_le (q + 1) ((q + 1) * (maxForwardJumps + 1))
               1 qep' maxForwardJumps tL t))
+  dsimp only [dynBPrng]
+  rw [v1SessionRedsHaltedClamped_eq]
   by_cases hqep : qep ≤ q + 4
-  · have hEq : dynBPrng (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL t =
-        dynFig8SingleRed (redPRNGAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-          (idsOf defaultIdKey defaultIdKey) lam (qep + 1) q tL t) := by
-      dsimp only [dynBPrng]
-      rw [v1SessionRedsHaltedClamped_eq,
-        clampSessionCostedReductionFamily_of_le ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
-          decT lam hqep, v1SessionRedsHaltedRaw_eq]
-      rfl
-    rw [hEq]; exact hRaw (qep + 1)
-  · by_cases hlt : t < (q + 4 + 1) + 2
-    · have hEq : dynBPrng (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL t =
-          dynFig8SingleRed (redPRNGAuthDFCasePaperAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-            (idsOf defaultIdKey defaultIdKey) lam (q + 4 + 1) q tL t) := by
-        dsimp only [dynBPrng]
-        rw [v1SessionRedsHaltedClamped_eq,
-          clampSessionCostedReductionFamily_of_gt ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
-            decT lam (Nat.lt_of_not_ge hqep), v1SessionRedsHaltedRaw_eq]
-        dsimp only [clampSessionCostedReductions, clampDFRed]
-        simp only [hlt, ↓reduceIte]; rfl
-      rw [hEq]; exact hRaw (q + 4 + 1)
-    · have hEq : dynBPrng (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL t =
-          dynFig8SingleRed (dummyFig8SmDFRed ℓ C Dh encPt encT lam (prngTargetIface ℓ Pt)) := by
-        dsimp only [dynBPrng]
-        rw [v1SessionRedsHaltedClamped_eq,
-          clampSessionCostedReductionFamily_of_gt ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
-            decT lam (Nat.lt_of_not_ge hqep), v1SessionRedsHaltedRaw_eq]
-        dsimp only [clampSessionCostedReductions, clampDFRed]
-        simp only [hlt, ↓reduceIte]
-      rw [hEq]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
-        (by rw [fig8RedQCount_dummyFig8SmDFRed_eq]; exact Nat.zero_le _)
+  · rw [clampSessionCostedReductionFamily_of_le ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
+      decT lam hqep, v1SessionRedsHaltedRaw_eq]
+    exact hRaw (qep + 1)
+  · rw [clampSessionCostedReductionFamily_of_gt ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
+      decT lam (Nat.lt_of_not_ge hqep), v1SessionRedsHaltedRaw_eq]
+    dsimp only [clampSessionCostedReductions, clampDFRed]
+    exact fig8RedQCount_dynFig8SingleRed_ite_dummy_le _ _ (hRaw (q + 4 + 1))
 
 /-! ### #4 `B_fs` (`M2`: `qS ≤ 2000, hS ≤ 2003`) -/
 
@@ -473,83 +388,22 @@ theorem dynOuterDFCompiled_B_fs_sites_le
           (redFSAuthDFCasePaperMultiAtomicProgExt (Pt := Pt) ℓ C Dh encPt encT lam stage la j
             (min (2 * q) (q + 2)) q qepR tL t)) ≤ 2000 := by
     intro qepR
-    by_cases h1 : 2 ≤ t ∧ tL = some (t - 2)
-    · by_cases hc1 : t ≤ qepR + 3 ∧ min (2 * q) (q + 2) ≤ 2 * q + 2
-      · have hEq : redFSAuthDFCasePaperMultiAtomicProgExt (Pt := Pt) ℓ C Dh encPt encT lam stage la
-            j (min (2 * q) (q + 2)) q qepR tL t =
-            compileFsMultiDFAtomicExt ℓ Pt C Dh encPt encT lam stage la j qepR
-              (min (2 * q) (q + 2)) ((q + 1) * (maxForwardJumps + 1))
-              (Computational.Proofs.HeadlineV1.DeliverForgePaperShiftedStage2.redFSAuthDFShiftedDir2PaperMultiProg
-                (q + 1) ((q + 1) * (maxForwardJumps + 1)) qepR maxForwardJumps (t - 1) t la) := by
-          dsimp only [redFSAuthDFCasePaperMultiAtomicProgExt]; rw [ite_true_eq h1, ite_true_eq hc1]
-        rw [hEq]
-        exact (fig8RedQCount_elimDynRed_compileFsMultiDFAtomicExt_le _ _ _ _ _ _ _).trans
-          (redFSAuthDFShiftedPaperMultiGenProg_qCount_le (q + 1) ((q + 1) * (maxForwardJumps + 1))
-            0 qepR maxForwardJumps (t - 1) t false la)
-      · have hEq : redFSAuthDFCasePaperMultiAtomicProgExt (Pt := Pt) ℓ C Dh encPt encT lam stage la
-            j (min (2 * q) (q + 2)) q qepR tL t =
-            dummyFsStage2AtomicProgExt ℓ C Dh encPt encT lam := by
-          dsimp only [redFSAuthDFCasePaperMultiAtomicProgExt]; rw [ite_true_eq h1, ite_false_eq hc1]
-        rw [hEq, fig8RedQCount_elimDynRed_dummyFsStage2AtomicProgExt_eq]; exact Nat.zero_le _
-    · by_cases h2 : 3 ≤ t ∧ tL = some (t - 3)
-      · by_cases hc2 : t ≤ qepR + 3 ∧ min (2 * q) (q + 2) ≤ 2 * q + 2
-        · have hEq : redFSAuthDFCasePaperMultiAtomicProgExt (Pt := Pt) ℓ C Dh encPt encT lam stage
-              la j (min (2 * q) (q + 2)) q qepR tL t =
-              compileFsMultiDFAtomicExt ℓ Pt C Dh encPt encT lam stage la j qepR
-                (min (2 * q) (q + 2)) ((q + 1) * (maxForwardJumps + 1))
-                (Computational.Proofs.HeadlineV1.DeliverForgePaperShiftedStage2.redFSAuthDFShiftedPaperMultiProg
-                  (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qepR maxForwardJumps (t - 2) t la) := by
-            dsimp only [redFSAuthDFCasePaperMultiAtomicProgExt]
-            rw [ite_false_eq h1, ite_true_eq h2, ite_true_eq hc2]
-          rw [hEq]
-          exact (fig8RedQCount_elimDynRed_compileFsMultiDFAtomicExt_le _ _ _ _ _ _ _).trans
-            (redFSAuthDFShiftedPaperMultiGenProg_qCount_le (q + 1) ((q + 1) * (maxForwardJumps + 1))
-              1 qepR maxForwardJumps (t - 2) t true la)
-        · have hEq : redFSAuthDFCasePaperMultiAtomicProgExt (Pt := Pt) ℓ C Dh encPt encT lam stage
-              la j (min (2 * q) (q + 2)) q qepR tL t =
-              dummyFsStage2AtomicProgExt ℓ C Dh encPt encT lam := by
-            dsimp only [redFSAuthDFCasePaperMultiAtomicProgExt]
-            rw [ite_false_eq h1, ite_true_eq h2, ite_false_eq hc2]
-          rw [hEq, fig8RedQCount_elimDynRed_dummyFsStage2AtomicProgExt_eq]; exact Nat.zero_le _
-      · by_cases hc3 : t ≤ qepR + 3 ∧ (∀ x, tL = some x → x ≤ qepR + 3) ∧
-            min (2 * q) (q + 2) ≤ 2 * q + 2
-        · have hEq : redFSAuthDFCasePaperMultiAtomicProgExt (Pt := Pt) ℓ C Dh encPt encT lam stage
-              la j (min (2 * q) (q + 2)) q qepR tL t =
-              compileFsMultiDFAtomicExt ℓ Pt C Dh encPt encT lam stage la j qepR
-                (min (2 * q) (q + 2)) ((q + 1) * (maxForwardJumps + 1))
-                (CryptoGames.SM.Construction.redFSAuthDFPaperMultiProg
-                  (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qepR maxForwardJumps la tL t) := by
-            dsimp only [redFSAuthDFCasePaperMultiAtomicProgExt]
-            rw [ite_false_eq h1, ite_false_eq h2, ite_true_eq hc3]
-          rw [hEq]
-          exact (fig8RedQCount_elimDynRed_compileFsMultiDFAtomicExt_le _ _ _ _ _ _ _).trans
-            (redFSAuthDFPaperMultiProg_qCount_le (q + 1) ((q + 1) * (maxForwardJumps + 1))
-              1 qepR maxForwardJumps la tL t)
-        · have hEq : redFSAuthDFCasePaperMultiAtomicProgExt (Pt := Pt) ℓ C Dh encPt encT lam stage
-              la j (min (2 * q) (q + 2)) q qepR tL t =
-              dummyFsStage2AtomicProgExt ℓ C Dh encPt encT lam := by
-            dsimp only [redFSAuthDFCasePaperMultiAtomicProgExt]
-            rw [ite_false_eq h1, ite_false_eq h2, ite_false_eq hc3]
-          rw [hEq, fig8RedQCount_elimDynRed_dummyFsStage2AtomicProgExt_eq]; exact Nat.zero_le _
-  by_cases hqep : qep ≤ q + 4
-  · have hEq : dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t =
-        elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
-          (redFSAuthDFCasePaperMultiAtomicProgExt (Pt := Pt) ℓ C Dh encPt encT lam stage la j
-            (min (2 * q) (q + 2)) q (qep + 1) tL t) := by
-      dsimp only [dynBFs, dynBFsExt]; rw [ite_true_eq hqep]
-    rw [hEq]; exact hRaw (qep + 1)
-  · by_cases hlt : t < (q + 4 + 1) + 2
-    · have hEq : dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t =
-          elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
-            (redFSAuthDFCasePaperMultiAtomicProgExt (Pt := Pt) ℓ C Dh encPt encT lam stage la j
-              (min (2 * q) (q + 2)) q (q + 4 + 1) tL t) := by
-        dsimp only [dynBFs, dynBFsExt]; rw [ite_false_eq hqep, ite_true_eq hlt]
-      rw [hEq]; exact hRaw (q + 4 + 1)
-    · have hEq : dynBFs (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t =
-          elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
-            (liftStaticRed (dummyFig8SmDFRed ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt))) := by
-        dsimp only [dynBFs, dynBFsExt]; rw [ite_false_eq hqep, ite_false_eq hlt]
-      rw [hEq, fig8RedQCount_elimDynRed_liftStaticRed_dummyFig8SmDFRed_eq]; exact Nat.zero_le _
+    dsimp only [redFSAuthDFCasePaperMultiAtomicProgExt]
+    split_ifs
+    · exact (fig8RedQCount_elimDynRed_compileFsMultiDFAtomicExt_le _ _ _ _ _ _ _).trans
+        (redFSAuthDFShiftedPaperMultiGenProg_qCount_le (q + 1) ((q + 1) * (maxForwardJumps + 1))
+          0 qepR maxForwardJumps (t - 1) t false la)
+    · rw [fig8RedQCount_elimDynRed_dummyFsStage2AtomicProgExt_eq]; exact Nat.zero_le _
+    · exact (fig8RedQCount_elimDynRed_compileFsMultiDFAtomicExt_le _ _ _ _ _ _ _).trans
+        (redFSAuthDFShiftedPaperMultiGenProg_qCount_le (q + 1) ((q + 1) * (maxForwardJumps + 1))
+          1 qepR maxForwardJumps (t - 2) t true la)
+    · rw [fig8RedQCount_elimDynRed_dummyFsStage2AtomicProgExt_eq]; exact Nat.zero_le _
+    · exact (fig8RedQCount_elimDynRed_compileFsMultiDFAtomicExt_le _ _ _ _ _ _ _).trans
+        (redFSAuthDFPaperMultiProg_qCount_le (q + 1) ((q + 1) * (maxForwardJumps + 1))
+          1 qepR maxForwardJumps la tL t)
+    · rw [fig8RedQCount_elimDynRed_dummyFsStage2AtomicProgExt_eq]; exact Nat.zero_le _
+  dsimp only [dynBFs, dynBFsExt]
+  exact fig8RedQCount_elimDyn_clamp_le _ _ (hRaw (qep + 1)) (hRaw (q + 4 + 1))
 
 /-! ### #5 `B_cka_u` (`M1`: `qS ≤ 235, hS ≤ 238`) -/
 
@@ -579,38 +433,16 @@ theorem dynOuterDFCompiled_B_cka_u_sites_le
       ((fig8RedQCount_compileCkaDFAtomic_le _ _ _).trans
         (redCKAAuthDFPaperBucketProgGen_qCount_le (q + 1) ((q + 1) * (maxForwardJumps + 1))
           1 (3 + 1) qep' maxForwardJumps tL par))
+  dsimp only [dynBCkaU]
+  rw [v1SessionRedsHaltedClamped_eq]
   by_cases hqep : qep ≤ q + 4
-  · have hEq : dynBCkaU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par =
-        dynFig8SingleRed (redCKAAuthDFPaperBucketAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-          (idsOf defaultIdKey defaultIdKey) lam (qep + 1) q tL par) := by
-      dsimp only [dynBCkaU]
-      rw [v1SessionRedsHaltedClamped_eq,
-        clampSessionCostedReductionFamily_of_le ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
-          decT lam hqep, v1SessionRedsHaltedRaw_eq]
-      rfl
-    rw [hEq]; exact hRaw (qep + 1)
-  · by_cases hcl : tL ∈ admissibleLastLeakGuesses 4 ((q + 4 + 1) + 1)
-    · have hEq : dynBCkaU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par =
-          dynFig8SingleRed (redCKAAuthDFPaperBucketAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-            (idsOf defaultIdKey defaultIdKey) lam (q + 4 + 1) q tL par) := by
-        dsimp only [dynBCkaU]
-        rw [v1SessionRedsHaltedClamped_eq,
-          clampSessionCostedReductionFamily_of_gt ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
-            decT lam (Nat.lt_of_not_ge hqep), v1SessionRedsHaltedRaw_eq]
-        dsimp only [clampSessionCostedReductions]
-        simp only [hcl, ↓reduceIte]; rfl
-      rw [hEq]; exact hRaw (q + 4 + 1)
-    · have hEq : dynBCkaU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par =
-          dynFig8SingleRed (dummyFig8SmDFRed ℓ C Dh encPt encT lam (ckaTargetIface ℓ Pt)) := by
-        dsimp only [dynBCkaU]
-        rw [v1SessionRedsHaltedClamped_eq,
-          clampSessionCostedReductionFamily_of_gt ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
-            decT lam (Nat.lt_of_not_ge hqep), v1SessionRedsHaltedRaw_eq]
-        dsimp only [clampSessionCostedReductions]
-        simp only [hcl, ↓reduceIte]
-      rw [hEq]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
-        (by rw [fig8RedQCount_dummyFig8SmDFRed_eq]; exact Nat.zero_le _)
+  · rw [clampSessionCostedReductionFamily_of_le ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
+      decT lam hqep, v1SessionRedsHaltedRaw_eq]
+    exact hRaw (qep + 1)
+  · rw [clampSessionCostedReductionFamily_of_gt ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
+      decT lam (Nat.lt_of_not_ge hqep), v1SessionRedsHaltedRaw_eq]
+    dsimp only [clampSessionCostedReductions]
+    exact fig8RedQCount_dynFig8SingleRed_ite_dummy_le _ _ (hRaw (q + 4 + 1))
 
 /-! ### #6 `B_prng_u` (`M1`: `qS ≤ 300, hS ≤ 303`) -/
 
@@ -635,81 +467,29 @@ theorem dynOuterDFCompiled_B_prng_u_sites_le
           (redPRNGAuthDFPaperBucketHybridAtomicProg (Pt := Pt) Dh encPt C ℓ encT
             (idsOf defaultIdKey defaultIdKey) lam qep' q tL par t)) ≤ 300 := by
     intro qep'
-    by_cases h1 : CryptoGames.SM.Construction.DeliverForge.isActiveBucketEpoch (3 + 1) tL par t =
-        true
-    · have hEq : redPRNGAuthDFPaperBucketHybridAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-          (idsOf defaultIdKey defaultIdKey) lam qep' q tL par t =
-          Computational.Proofs.SessionCostedFig8.Bundles.compilePrngDFAtomic ℓ Pt C Dh encPt encT
-            (idsOf defaultIdKey defaultIdKey) lam ((q + 1) * (maxForwardJumps + 1))
-            (CryptoGames.SM.Construction.redPRNGAuthDFPaperBucketSplitProg
-              (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep' maxForwardJumps tL par false t) := by
-        dsimp only [redPRNGAuthDFPaperBucketHybridAtomicProg]; rw [ite_true_eq h1]
-      rw [hEq]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
+    dsimp only [redPRNGAuthDFPaperBucketHybridAtomicProg, dummyPrngStage2AtomicProg]
+    split_ifs
+    · exact (fig8RedQCount_dynFig8SingleRed_le _).trans
         ((fig8RedQCount_compilePrngDFAtomic_le _ _ _).trans
           (redPRNGAuthDFPaperBucketSplitProgGen_qCount_le (q + 1)
             ((q + 1) * (maxForwardJumps + 1)) 1 (3 + 1) qep' maxForwardJumps tL par false t))
-    · by_cases h2 : (decide (healEpoch tL < t) &&
-          CryptoGames.SM.Construction.DeliverForge.isActiveBucketEpoch (3 + 1) tL par (t - 1)) =
-          true
-      · have hEq : redPRNGAuthDFPaperBucketHybridAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-            (idsOf defaultIdKey defaultIdKey) lam qep' q tL par t =
-            Computational.Proofs.SessionCostedFig8.Bundles.compilePrngDFAtomic ℓ Pt C Dh encPt encT
-              (idsOf defaultIdKey defaultIdKey) lam ((q + 1) * (maxForwardJumps + 1))
-              (CryptoGames.SM.Construction.redPRNGAuthDFPaperBucketSplitProg
-                (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep' maxForwardJumps tL par true
-                (t - 1)) := by
-          dsimp only [redPRNGAuthDFPaperBucketHybridAtomicProg]; rw [ite_false_eq h1, ite_true_eq h2]
-        rw [hEq]
-        exact (fig8RedQCount_dynFig8SingleRed_le _).trans
-          ((fig8RedQCount_compilePrngDFAtomic_le _ _ _).trans
-            (redPRNGAuthDFPaperBucketSplitProgGen_qCount_le (q + 1)
-              ((q + 1) * (maxForwardJumps + 1)) 1 (3 + 1) qep' maxForwardJumps tL par true (t - 1)))
-      · have hEq : redPRNGAuthDFPaperBucketHybridAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-            (idsOf defaultIdKey defaultIdKey) lam qep' q tL par t =
-            Computational.Proofs.SessionCostedFig8.Bundles.compilePrngDFAtomic ℓ Pt C Dh encPt encT
-              (idsOf defaultIdKey defaultIdKey) lam 0
-              (Computational.Proofs.SessionCostedFig8.DFProgBucketBounds.dummyPrngDFShallowProg
-                Dh encPt C ℓ encT (idsOf defaultIdKey defaultIdKey) lam) := by
-          dsimp only [redPRNGAuthDFPaperBucketHybridAtomicProg, dummyPrngStage2AtomicProg]
-          rw [ite_false_eq h1, ite_false_eq h2]
-        rw [hEq]
-        exact (fig8RedQCount_dynFig8SingleRed_le _).trans
-          ((fig8RedQCount_compilePrngDFAtomic_le _ _ _).trans
-            (by rw [dummyPrngDFShallowProg_qCount_eq_zero]; exact Nat.zero_le _))
+    · exact (fig8RedQCount_dynFig8SingleRed_le _).trans
+        ((fig8RedQCount_compilePrngDFAtomic_le _ _ _).trans
+          (redPRNGAuthDFPaperBucketSplitProgGen_qCount_le (q + 1)
+            ((q + 1) * (maxForwardJumps + 1)) 1 (3 + 1) qep' maxForwardJumps tL par true (t - 1)))
+    · exact (fig8RedQCount_dynFig8SingleRed_le _).trans
+        ((fig8RedQCount_compilePrngDFAtomic_le _ _ _).trans
+          (by rw [dummyPrngDFShallowProg_qCount_eq_zero]; exact Nat.zero_le _))
+  dsimp only [dynBPrngU]
+  rw [v1SessionRedsHaltedClamped_eq]
   by_cases hqep : qep ≤ q + 4
-  · have hEq : dynBPrngU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par t =
-        dynFig8SingleRed (redPRNGAuthDFPaperBucketHybridAtomicProg (Pt := Pt) Dh encPt C ℓ encT
-          (idsOf defaultIdKey defaultIdKey) lam (qep + 1) q tL par t) := by
-      dsimp only [dynBPrngU]
-      rw [v1SessionRedsHaltedClamped_eq,
-        clampSessionCostedReductionFamily_of_le ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
-          decT lam hqep, v1SessionRedsHaltedRaw_eq]
-      rfl
-    rw [hEq]; exact hRaw (qep + 1)
-  · by_cases hcl : tL ∈ admissibleLastLeakGuesses 4 ((q + 4 + 1) + 1) ∧
-        t ∈ Finset.Ico (healEpoch tL) ((q + 4 + 1) + 2)
-    · have hEq : dynBPrngU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par t =
-          dynFig8SingleRed (redPRNGAuthDFPaperBucketHybridAtomicProg (Pt := Pt) Dh encPt C ℓ
-            encT (idsOf defaultIdKey defaultIdKey) lam (q + 4 + 1) q tL par t) := by
-        dsimp only [dynBPrngU]
-        rw [v1SessionRedsHaltedClamped_eq,
-          clampSessionCostedReductionFamily_of_gt ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
-            decT lam (Nat.lt_of_not_ge hqep), v1SessionRedsHaltedRaw_eq]
-        dsimp only [clampSessionCostedReductions]
-        rw [ite_true_eq hcl]; rfl
-      rw [hEq]; exact hRaw (q + 4 + 1)
-    · have hEq : dynBPrngU (Pt := Pt) ℓ C K Dh encPt encT decT lam qep q tL par t =
-          dynFig8SingleRed (dummyFig8SmDFRed ℓ C Dh encPt encT lam (prngTargetIface ℓ Pt)) := by
-        dsimp only [dynBPrngU]
-        rw [v1SessionRedsHaltedClamped_eq,
-          clampSessionCostedReductionFamily_of_gt ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
-            decT lam (Nat.lt_of_not_ge hqep), v1SessionRedsHaltedRaw_eq]
-        dsimp only [clampSessionCostedReductions]
-        rw [ite_false_eq hcl]
-      rw [hEq]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
-        (by rw [fig8RedQCount_dummyFig8SmDFRed_eq]; exact Nat.zero_le _)
+  · rw [clampSessionCostedReductionFamily_of_le ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
+      decT lam hqep, v1SessionRedsHaltedRaw_eq]
+    exact hRaw (qep + 1)
+  · rw [clampSessionCostedReductionFamily_of_gt ℓ _ C K defaultIdKey defaultIdKey Dh encPt encT
+      decT lam (Nat.lt_of_not_ge hqep), v1SessionRedsHaltedRaw_eq]
+    dsimp only [clampSessionCostedReductions]
+    exact fig8RedQCount_dynFig8SingleRed_ite_dummy_le _ _ (hRaw (q + 4 + 1))
 
 /-! ### #7 `B_fs_u` (`L`: `qS ≤ 3250, hS ≤ 3253`) -/
 
@@ -733,53 +513,16 @@ theorem dynOuterDFCompiled_B_fs_u_sites_le
         (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
           (bFsURawExt (Pt := Pt) ℓ C Dh encPt encT lam qepR q stage la j tL par t)) ≤ 3250 := by
     intro qepR
-    by_cases hc1 : healEpoch tL ≤ t ∧ t ≤ min qepR (q + 11) + 3 ∧ j < q
-    · by_cases hc2 : (∀ x, tL = some x → x ≤ min qepR (q + 11) + 3) ∧
-          min (2 * q) (q + 2) ≤ 2 * q + 2
-      · have hEq : bFsURawExt (Pt := Pt) ℓ C Dh encPt encT lam qepR q stage la j tL par t =
-            compileFsMultiDFAtomicExt ℓ Pt C Dh encPt encT lam stage la
-              (q * (t - healEpoch tL) + j) (min qepR (q + 11)) (min (2 * q) (q + 2))
-              ((q + 1) * (maxForwardJumps + 1))
-              (Computational.Proofs.SessionCostedFig8.DFProgFsStage2Defs.ckaCoinBranchDFRed
-                ℓ Pt C Dh encPt encT defaultIdOf lam ((q + 1) * (maxForwardJumps + 1))
-                (CryptoGames.SM.Construction.redFSAuthDFPaperMultiBucketModeProg
-                  (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 4 (min qepR (q + 11))
-                  maxForwardJumps true la tL par)
-                (CryptoGames.SM.Construction.redFSAuthDFPaperMultiBucketModeProg
-                  (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 4 (min qepR (q + 11))
-                  maxForwardJumps false la tL par)) := by
-          dsimp only [bFsURawExt]; rw [ite_true_eq hc1, ite_true_eq hc2]
-        rw [hEq]
-        exact (fig8RedQCount_elimDynRed_compileFsMultiDFAtomicExt_le _ _ _ _ _ _ _).trans
-          (redFSAuthDFPaperMultiBucketCoin_qCount_le C Dh encPt encT defaultIdOf lam
-            (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 4 (min qepR (q + 11))
-            maxForwardJumps la tL par)
-      · have hEq : bFsURawExt (Pt := Pt) ℓ C Dh encPt encT lam qepR q stage la j tL par t =
-            dummyFsStage2AtomicProgExt ℓ C Dh encPt encT lam := by
-          dsimp only [bFsURawExt]; rw [ite_true_eq hc1, ite_false_eq hc2]
-        rw [hEq, fig8RedQCount_elimDynRed_dummyFsStage2AtomicProgExt_eq]; exact Nat.zero_le _
-    · have hEq : bFsURawExt (Pt := Pt) ℓ C Dh encPt encT lam qepR q stage la j tL par t =
-          dummyFsStage2AtomicProgExt ℓ C Dh encPt encT lam := by
-        dsimp only [bFsURawExt]; rw [ite_false_eq hc1]
-      rw [hEq, fig8RedQCount_elimDynRed_dummyFsStage2AtomicProgExt_eq]; exact Nat.zero_le _
-  by_cases hqep : qep ≤ q + 4
-  · have hEq : dynBFsU (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t =
-        elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
-          (bFsURawExt (Pt := Pt) ℓ C Dh encPt encT lam (qep + 1) q stage la j tL par t) := by
-      dsimp only [dynBFsU, dynBFsUExt]; rw [ite_true_eq hqep]
-    rw [hEq]; exact hRaw (qep + 1)
-  · by_cases hcl : tL ∈ admissibleLastLeakGuesses 4 ((q + 4 + 1) + 1) ∧
-        t ∈ Finset.Ico (healEpoch tL) ((q + 4 + 1) + 2)
-    · have hEq : dynBFsU (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t =
-          elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
-            (bFsURawExt (Pt := Pt) ℓ C Dh encPt encT lam (q + 4 + 1) q stage la j tL par t) := by
-        dsimp only [dynBFsU, dynBFsUExt]; rw [ite_false_eq hqep, ite_true_eq hcl]
-      rw [hEq]; exact hRaw (q + 4 + 1)
-    · have hEq : dynBFsU (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL par t =
-          elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
-            (liftStaticRed (dummyFig8SmDFRed ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt))) := by
-        dsimp only [dynBFsU, dynBFsUExt]; rw [ite_false_eq hqep, ite_false_eq hcl]
-      rw [hEq, fig8RedQCount_elimDynRed_liftStaticRed_dummyFig8SmDFRed_eq]; exact Nat.zero_le _
+    dsimp only [bFsURawExt]
+    split_ifs
+    · exact (fig8RedQCount_elimDynRed_compileFsMultiDFAtomicExt_le _ _ _ _ _ _ _).trans
+        (redFSAuthDFPaperMultiBucketCoin_qCount_le C Dh encPt encT defaultIdOf lam
+          (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 4 (min qepR (q + 11))
+          maxForwardJumps la tL par)
+    · rw [fig8RedQCount_elimDynRed_dummyFsStage2AtomicProgExt_eq]; exact Nat.zero_le _
+    · rw [fig8RedQCount_elimDynRed_dummyFsStage2AtomicProgExt_eq]; exact Nat.zero_le _
+  dsimp only [dynBFsU, dynBFsUExt]
+  exact fig8RedQCount_elimDyn_clamp_le _ _ (hRaw (qep + 1)) (hRaw (q + 4 + 1))
 
 /-! ## §3. Parametric `Red1StaticCap → Red1RelocCap relocTightPolicy` Combiners (All 7 Fields) -/
 

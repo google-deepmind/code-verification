@@ -49,13 +49,13 @@ namespace LibsignalBinary.Proofs.Cli.HrmSpecs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk
   CodeAtomLoaded RWDataAtomInit BssDataAtomInit
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit ptsTo_persist
   fdCredit fsEntries bupd_frame_l bupd_frame_r bupd_mono sepConj_mono
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (
   MuslAllocDepsCtx errno_locationAtom lockAtom unlockAtom vm_waitAtom syscall_retAtom
   mmapAtom mprotectAtom munmapAtom mremapAtom memsetAtom
@@ -104,11 +104,14 @@ attribute [local irreducible] CliHwStorageInv
 
 export LibsignalBinary.Proofs.LinkBase (
   CliAllPlacement CliAllLoadedCtx instSepPersistentCliAllLoadedCtx
-  cliAllLoadedCtx_to_hrm cliAllLoadedCtx_to_parse
+  cliAllLoadedCtx_to_mainCore cliAllLoadedCtx_to_fmtHelpers
 )
 export LibsignalBinary.Proofs.LinkBase (
-  cliAllLoadedCtx_to_storesDrop cliAllLoadedCtx_to_stores
-  cliAllLoadedCtx_to_spqrSend cliAllLoadedCtx_to_muslAllocDeps cliAllLoadedCtx_to_mallocngExt
+  cliAllLoadedCtx_to_parse cliAllLoadedCtx_to_storesDrop cliAllLoadedCtx_to_stores
+  cliAllLoadedCtx_to_spqrSend cliAllLoadedCtx_to_muslAllocDeps
+)
+export LibsignalBinary.Proofs.LinkBase (
+  cliAllLoadedCtx_to_mallocngExt
 )
 
 /-- Unpacks `CliWritableInit pl` at `execve(2)` into empty `CoinsState` plus persistent
@@ -268,21 +271,7 @@ structure CliHrmModelOps where
         fsEntries dqFs entries ∗
         m.Heap pa sa
 
-@[simp] theorem handshakeInitiateSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (hops : CliHrmModelOps) (abortEnv : SepProp)
-    (sr rp lp sp ip bp np : BitVec 64) (dr dl db df dt dsp : Dfrac) (ent : FsPath → Option FsEntry)
-    (rn : List (BitVec 8)) (rd : BitVec 8) (ln : List (BitVec 8)) (ld : BitVec 8)
-    (c1 c2 c3 : DirChanges) (b : PreKeyBundleData) (tp : List (BitVec 8)) (pa sa : Nat) :
-    (handshakeInitiateSpec m hops abortEnv sr rp lp sp ip bp np dr dl db df dt dsp
-      ent rn rd ln ld c1 c2 c3 b tp pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem handshakeInitiateSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (hops : CliHrmModelOps) (abortEnv : SepProp)
-    (sr rp lp sp ip bp np : BitVec 64) (dr dl db df dt dsp : Dfrac) (ent : FsPath → Option FsEntry)
-    (rn : List (BitVec 8)) (rd : BitVec 8) (ln : List (BitVec 8)) (ld : BitVec 8)
-    (c1 c2 c3 : DirChanges) (b : PreKeyBundleData) (tp : List (BitVec 8)) (pa sa : Nat) :
-    (handshakeInitiateSpec m hops abortEnv sr rp lp sp ip bp np dr dl db df dt dsp
-      ent rn rd ln ld c1 c2 c3 b tp pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames handshakeInitiateSpec
 
 /-- `libsignal_cli_handshake::decrypt_prekey` (`x8 = sretPtr (48 B)`, `x0 = ctPtr`, `x1 = remotePtr`,
 `x2 = localPtr`, `x3 = sessPtr`, `x4 = vt34`, `x5 = idPtr`, `x6 = vt35`, `x7 = opkPtr`,
@@ -396,25 +385,7 @@ structure CliHrmModelOps where
         fsEntries dqFs entries ∗
         m.Heap pa sa
 
-@[simp] theorem handshakeDecryptPrekeySpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (hops : CliHrmModelOps) (abortEnv : SepProp)
-    (sr cp rp lp sp ip op spkp kp np : BitVec 64) (dc dr dl dspk df dt dsp : Dfrac)
-    (ent : FsPath → Option FsEntry) (pm : PreKeySignalMessage) (ia : Option (List (BitVec 8)))
-    (rn : List (BitVec 8)) (rd : BitVec 8) (ln : List (BitVec 8)) (ld : BitVec 8)
-    (c1 c2 c3 c4 c5 c6 c7 : DirChanges) (tp : List (BitVec 8)) (pa sa : Nat) :
-    (handshakeDecryptPrekeySpec m hops abortEnv sr cp rp lp sp ip op spkp kp np
-      dc dr dl dspk df dt dsp ent pm ia rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem handshakeDecryptPrekeySpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (hops : CliHrmModelOps) (abortEnv : SepProp)
-    (sr cp rp lp sp ip op spkp kp np : BitVec 64) (dc dr dl dspk df dt dsp : Dfrac)
-    (ent : FsPath → Option FsEntry) (pm : PreKeySignalMessage) (ia : Option (List (BitVec 8)))
-    (rn : List (BitVec 8)) (rd : BitVec 8) (ln : List (BitVec 8)) (ld : BitVec 8)
-    (c1 c2 c3 c4 c5 c6 c7 : DirChanges) (tp : List (BitVec 8)) (pa sa : Nat) :
-    (handshakeDecryptPrekeySpec m hops abortEnv sr cp rp lp sp ip op spkp kp np
-      dc dr dl dspk df dt dsp ent pm ia rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames handshakeDecryptPrekeySpec
 
 /-- `libsignal_cli_ratchet::encrypt` (`x8 = sretPtr (248 B)`, `x0 = ptPtr`, `x1 = ptext.length`,
 `x2 = remotePtr`, `x3 = localPtr`, `x4 = sessPtr`, `x5 = vt34`, `x6 = idPtr`, `x7 = vt35`,
@@ -485,23 +456,7 @@ structure CliHrmModelOps where
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
         CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
-@[simp] theorem ratchetEncryptSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (hops : CliHrmModelOps) (abortEnv : SepProp)
-    (sr pp rp lp sp ip np : BitVec 64) (dp dr dl df dt dsp : Dfrac)
-    (ent : FsPath → Option FsEntry) (pt : List (BitVec 8))
-    (rn : List (BitVec 8)) (rd : BitVec 8) (ln : List (BitVec 8)) (ld : BitVec 8)
-    (c1 c2 c3 : DirChanges) (tp : List (BitVec 8)) (pa sa : Nat) :
-    (ratchetEncryptSpec m hops abortEnv sr pp rp lp sp ip np dp dr dl df dt dsp
-      ent pt rn rd ln ld c1 c2 c3 tp pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem ratchetEncryptSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (hops : CliHrmModelOps) (abortEnv : SepProp)
-    (sr pp rp lp sp ip np : BitVec 64) (dp dr dl df dt dsp : Dfrac)
-    (ent : FsPath → Option FsEntry) (pt : List (BitVec 8))
-    (rn : List (BitVec 8)) (rd : BitVec 8) (ln : List (BitVec 8)) (ld : BitVec 8)
-    (c1 c2 c3 : DirChanges) (tp : List (BitVec 8)) (pa sa : Nat) :
-    (ratchetEncryptSpec m hops abortEnv sr pp rp lp sp ip np dp dr dl df dt dsp
-      ent pt rn rd ln ld c1 c2 c3 tp pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames ratchetEncryptSpec
 
 /-- `libsignal_cli_ratchet::decrypt_signal` (`x8 = sretPtr (48 B)`, `x0 = smPtr`, `x1 = remotePtr`,
 `x2 = localPtr`, `x3 = sessPtr`, `x4 = vt34`, `x5 = idPtr`, `x6 = vt35`). -/
@@ -561,23 +516,7 @@ structure CliHrmModelOps where
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
         CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
-@[simp] theorem ratchetDecryptSignalSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (hops : CliHrmModelOps) (abortEnv : SepProp)
-    (sr smp rp lp sp ip np : BitVec 64) (dsm dr dl df dt : Dfrac)
-    (ent : FsPath → Option FsEntry) (sm : SignalMessage) (sa_opt : Option (List (BitVec 8)))
-    (rn : List (BitVec 8)) (rd : BitVec 8) (ln : List (BitVec 8)) (ld : BitVec 8)
-    (c1 c2 c3 : DirChanges) (tp : List (BitVec 8)) (pa sa : Nat) :
-    (ratchetDecryptSignalSpec m hops abortEnv sr smp rp lp sp ip np dsm dr dl df dt
-      ent sm sa_opt rn rd ln ld c1 c2 c3 tp pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem ratchetDecryptSignalSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (hops : CliHrmModelOps) (abortEnv : SepProp)
-    (sr smp rp lp sp ip np : BitVec 64) (dsm dr dl df dt : Dfrac)
-    (ent : FsPath → Option FsEntry) (sm : SignalMessage) (sa_opt : Option (List (BitVec 8)))
-    (rn : List (BitVec 8)) (rd : BitVec 8) (ln : List (BitVec 8)) (ld : BitVec 8)
-    (c1 c2 c3 : DirChanges) (tp : List (BitVec 8)) (pa sa : Nat) :
-    (ratchetDecryptSignalSpec m hops abortEnv sr smp rp lp sp ip np dsm dr dl df dt
-      ent sm sa_opt rn rd ln ld c1 c2 c3 tp pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames ratchetDecryptSignalSpec
 
 /-- Combined `AbiCallOk` contract bundle for `Handshake` (`initiate`, `decrypt_prekey`) and
 `Ratchet` (`encrypt`, `decrypt_signal`) consumed by `Cli/MainRun.lean`. -/
@@ -661,29 +600,7 @@ variants. -/
         ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗
         fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
-@[simp] theorem cliRunSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl)
-    (rd : (FsPath → Option FsEntry) → CliCallVal → StoresState → List (BitVec 8) → List (BitVec 8) → Prop)
-    (re : (FsPath → Option FsEntry) → CliCallVal → StoresState → List (BitVec 8) → List (BitVec 8) →
-      HrmEval (StoresState × List (BitVec 8)))
-    (rp rs : Nat → Nat) (rstk : Nat) (abortEnv : SepProp)
-    (sr cp sp ip np : BitVec 64) (di df dt : Dfrac)
-    (ent : FsPath → Option FsEntry) (c : CliCallVal) (st : StoresState)
-    (inp tp : List (BitVec 8)) (pa sa : Nat) :
-    (cliRunSpec m rd re rp rs rstk abortEnv sr cp sp ip np di df dt ent c st inp tp pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cliRunSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl)
-    (rd : (FsPath → Option FsEntry) → CliCallVal → StoresState → List (BitVec 8) → List (BitVec 8) → Prop)
-    (re : (FsPath → Option FsEntry) → CliCallVal → StoresState → List (BitVec 8) → List (BitVec 8) →
-      HrmEval (StoresState × List (BitVec 8)))
-    (rp rs : Nat → Nat) (rstk : Nat) (abortEnv : SepProp)
-    (sr cp sp ip np : BitVec 64) (di df dt : Dfrac)
-    (ent : FsPath → Option FsEntry) (c : CliCallVal) (st : StoresState)
-    (inp tp : List (BitVec 8)) (pa sa : Nat) :
-    (cliRunSpec m rd re rp rs rstk abortEnv sr cp sp ip np di df dt ent c st inp tp pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliRunSpec
 
 abbrev cliRunAtom := rNvCs1I412x8Eqqt_13libsignal_cli3runAtom
 

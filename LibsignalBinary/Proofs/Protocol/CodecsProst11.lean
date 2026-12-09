@@ -41,13 +41,13 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsProst11
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk AbiSpec MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   ptsTo ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   sepExists sepExists_elim sepConj_mono_left sepConj_mono_right
   pure_sepConj_intro_left pure_sepConj_elim_left ptsTo_append
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (
@@ -231,11 +231,7 @@ private theorem pack_prostBufCursor_drop (bufPtrPtr slicePtr dataPtr restPtr len
     ⌜ptr ≠ 0#64 ∧ ptr.toNat % 16 = 0 ∧ ptr.toNat + req ≤ 2 ^ 64⌝ ∗
     ptsToUninit ptr req ∗ block ptr req ∗ heapMid ptr
 
-@[simp] theorem bmAllocStepSpec_frameX16 (b sn r hi hm) :
-    (bmAllocStepSpec b sn r hi hm).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem bmAllocStepSpec_frameX30 (b sn r hi hm) :
-    (bmAllocStepSpec b sn r hi hm).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bmAllocStepSpec
 
 /-- Per-length positive-path allocator plan (`+0x130..+0x304`). -/
 structure BytesMergePosPlan (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -382,7 +378,7 @@ theorem bytes_merge_gen_err_from_at_f8 {onExit : ProcessOutcome → Prop}
   · sep_rw [bmVecCapOwn_to_own (block := E.mErr.Block) (hdrPtr := E.vecPtr) (cap := E.oldCap) (bs := E.oldBs)]
     sep_rw [E.B.h_to_err]; sep_perm
   · intro pc'
-    refine sepConj_mono_right _ (Carbon.sepExists_mono fun rb' =>
+    refine sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' =>
       sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
     refine sepExists_elim fun pa0 => sepExists_elim fun sa0 => pure_sepConj_elim_left fun ⟨hpa0, hsa0⟩ => ?_
     exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _

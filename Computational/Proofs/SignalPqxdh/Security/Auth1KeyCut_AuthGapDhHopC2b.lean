@@ -170,13 +170,16 @@ theorem authHybridTraceSub_pqxdhAuthHybridKoskImpl1Key {S : Setup} (stage : Auth
           | some ss =>
             rw [hDec] at hy; dsimp only at hy; refine prop_set_bind_c2b _ hst hy (fun hy => ?_)
             refine prop_bind_state_eq_c2b _ hy (state_eq_of_liftM_c2b _ _) (fun schedRes y hy => ?_)
-            cases schedRes with
+            rcases schedRes with ⟨res?, roCache', rootRoCache'⟩; dsimp only at hy
+            refine prop_set_bind_c2b _ _ hy (fun hy => ?_)
+            cases res? with
             | none =>
               dsimp only at hy; refine prop_pure_noneResp_c2b _ ?_ hy
-              exact ⟨AuthBaseTraceSub.refl _, List.Sublist.refl _, List.sublist_cons_self _ _,
-                List.Sublist.refl _⟩
+              exact ⟨⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+                List.Sublist.refl _, List.Sublist.refl _⟩, List.Sublist.refl _,
+                List.sublist_cons_self _ _, List.Sublist.refl _⟩
             | some out =>
-              rcases out with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only at hy
+              rcases out with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only at hy
               have hSubOpk :
                   (hst.base.opkEntries.map (fun (idx, o) => (idx, o.opkSk, o.opkPk))).Sublist
                     ((hst.base.opkEntries.map (fun (idx, e) =>
@@ -217,13 +220,16 @@ theorem authHybridTraceSub_pqxdhAuthHybridKoskImpl1Key {S : Setup} (stage : Auth
         | some ss =>
           rw [hDec] at hy; dsimp only at hy; refine prop_set_bind_c2b _ hst hy (fun hy => ?_)
           refine prop_bind_state_eq_c2b _ hy (state_eq_of_liftM_c2b _ _) (fun schedRes y hy => ?_)
-          cases schedRes with
+          rcases schedRes with ⟨res?, roCache', rootRoCache'⟩; dsimp only at hy
+          refine prop_set_bind_c2b _ _ hy (fun hy => ?_)
+          cases res? with
           | none =>
             dsimp only at hy; refine prop_pure_noneResp_c2b _ ?_ hy
-            exact ⟨AuthBaseTraceSub.refl _, List.Sublist.refl _, List.sublist_cons_self _ _,
-              List.Sublist.refl _⟩
+            exact ⟨⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+              List.Sublist.refl _, List.Sublist.refl _⟩, List.Sublist.refl _,
+              List.sublist_cons_self _ _, List.Sublist.refl _⟩
           | some out =>
-            rcases out with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only at hy
+            rcases out with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only at hy
             cases hFS : findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
             | none =>
               rw [hFS] at hy; dsimp only at hy; refine prop_set_pure_c2b _ _ _ ?_ hy
@@ -418,12 +424,16 @@ theorem validAuthKeyStoresFull_pqxdhAuthHybridKoskImpl1Key {S : Setup} (stage : 
               hy => ?_)
             refine prop_bind_state_eq_c2b (Q := fun s => ValidAuthKeyStoresFull S P s.base) _ hy
               (state_eq_of_liftM_c2b _ _) (fun schedRes y hy => ?_)
-            cases schedRes with
+            rcases schedRes with ⟨res?, roCache', rootRoCache'⟩; dsimp only at hy
+            refine prop_set_bind_c2b (Q := fun s => ValidAuthKeyStoresFull S P s.base) _ _ hy (fun
+              hy => ?_)
+            cases res? with
             | none =>
               dsimp only at hy
-              rw [StateT.run_pure, mem_support_pure_iff] at hy; rcases hy with ⟨_, rfl⟩; exact hV
+              rw [StateT.run_pure, mem_support_pure_iff] at hy; rcases hy with ⟨_, rfl⟩
+              exact validAuthKeyStoresFull_of_fields_eq hV
             | some out =>
-              rcases out with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only at hy
+              rcases out with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only at hy
               have hVO' : ValidOpkEntries S (hst.base.opkEntries.map (fun (idx, e) =>
                   if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx,
                       e))) :=
@@ -479,12 +489,16 @@ theorem validAuthKeyStoresFull_pqxdhAuthHybridKoskImpl1Key {S : Setup} (stage : 
             hy => ?_)
           refine prop_bind_state_eq_c2b (Q := fun s => ValidAuthKeyStoresFull S P s.base) _ hy
             (state_eq_of_liftM_c2b _ _) (fun schedRes y hy => ?_)
-          cases schedRes with
+          rcases schedRes with ⟨res?, roCache', rootRoCache'⟩; dsimp only at hy
+          refine prop_set_bind_c2b (Q := fun s => ValidAuthKeyStoresFull S P s.base) _ _ hy (fun
+            hy => ?_)
+          cases res? with
           | none =>
             dsimp only at hy
-            rw [StateT.run_pure, mem_support_pure_iff] at hy; rcases hy with ⟨_, rfl⟩; exact hV
+            rw [StateT.run_pure, mem_support_pure_iff] at hy; rcases hy with ⟨_, rfl⟩
+            exact validAuthKeyStoresFull_of_fields_eq hV
           | some out =>
-            rcases out with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only at hy
+            rcases out with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only at hy
             cases hFS : findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
             | none =>
               rw [hFS] at hy; dsimp only at hy
@@ -721,12 +735,15 @@ theorem validAllIdealAuthSessions_pqxdhAuthHybridKoskImpl1Key {S : Setup} (stage
               (fun hy => ?_)
             refine prop_bind_state_eq_c2b (Q := fun s => s.idealSessions = hst.idealSessions) _ hy
               (state_eq_of_liftM_c2b _ _) (fun schedRes y hy => ?_)
-            cases schedRes with
+            rcases schedRes with ⟨res?, roCache', rootRoCache'⟩; dsimp only at hy
+            refine prop_set_bind_c2b (Q := fun s => s.idealSessions = hst.idealSessions) _ _ hy
+              (fun hy => ?_)
+            cases res? with
             | none =>
               dsimp only at hy; rw [StateT.run_pure, mem_support_pure_iff] at hy; rcases hy with ⟨_,
                 rfl⟩; rfl
             | some out =>
-              rcases out with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only at hy
+              rcases out with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only at hy
               cases hFS : findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
               | none =>
                 rw [hFS] at hy; dsimp only at hy
@@ -768,12 +785,15 @@ theorem validAllIdealAuthSessions_pqxdhAuthHybridKoskImpl1Key {S : Setup} (stage
             hy => ?_)
           refine prop_bind_state_eq_c2b (Q := fun s => s.idealSessions = hst.idealSessions) _ hy
             (state_eq_of_liftM_c2b _ _) (fun schedRes y hy => ?_)
-          cases schedRes with
+          rcases schedRes with ⟨res?, roCache', rootRoCache'⟩; dsimp only at hy
+          refine prop_set_bind_c2b (Q := fun s => s.idealSessions = hst.idealSessions) _ _ hy
+            (fun hy => ?_)
+          cases res? with
           | none =>
             dsimp only at hy; rw [StateT.run_pure, mem_support_pure_iff] at hy; rcases hy with ⟨_,
               rfl⟩; rfl
           | some out =>
-            rcases out with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only at hy
+            rcases out with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only at hy
             cases hFS : findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
             | none =>
               rw [hFS] at hy; dsimp only at hy
@@ -857,13 +877,16 @@ theorem validSentEvents_pqxdhAuthHybridKoskImpl1Key {S : Setup} (stage : AuthHyb
             refine prop_bind_state_eq_same_c2b (Q := fun s => s = y.2 → ValidSentEvents S P y.2) _
               hy
               (state_eq_of_liftM_c2b _ _) (fun schedRes hy => ?_)
-            cases schedRes with
+            rcases schedRes with ⟨res?, roCache', rootRoCache'⟩; dsimp only at hy
+            refine prop_set_bind_c2b (Q := fun s => s = y.2 → ValidSentEvents S P y.2) _ _ hy (fun
+              hy => ?_)
+            cases res? with
             | none =>
               dsimp only at hy; rw [StateT.run_pure, mem_support_pure_iff] at hy
               rcases hy with ⟨_, rfl⟩; intro hEq
               exact validSentEvents_of_traceSub_and_eq P hSub (by rw [← hEq]) (by rw [← hEq]) hV
             | some out =>
-              rcases out with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only at hy
+              rcases out with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only at hy
               cases hFS : findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
               | none =>
                 rw [hFS] at hy; dsimp only at hy
@@ -907,13 +930,16 @@ theorem validSentEvents_pqxdhAuthHybridKoskImpl1Key {S : Setup} (stage : AuthHyb
             hy => ?_) rfl
           refine prop_bind_state_eq_same_c2b (Q := fun s => s = y.2 → ValidSentEvents S P y.2) _ hy
             (state_eq_of_liftM_c2b _ _) (fun schedRes hy => ?_)
-          cases schedRes with
+          rcases schedRes with ⟨res?, roCache', rootRoCache'⟩; dsimp only at hy
+          refine prop_set_bind_c2b (Q := fun s => s = y.2 → ValidSentEvents S P y.2) _ _ hy (fun
+            hy => ?_)
+          cases res? with
           | none =>
             dsimp only at hy; rw [StateT.run_pure, mem_support_pure_iff] at hy
             rcases hy with ⟨_, rfl⟩; intro hEq
             exact validSentEvents_of_traceSub_and_eq P hSub (by rw [← hEq]) (by rw [← hEq]) hV
           | some out =>
-            rcases out with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only at hy
+            rcases out with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only at hy
             cases hFS : findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
             | none =>
               rw [hFS] at hy; dsimp only at hy

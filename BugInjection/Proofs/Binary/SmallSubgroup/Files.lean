@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.SmallSubgroup.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `SmallSubgroup`. -/
@@ -19,9 +21,20 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.SmallSubgroup.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.SmallSubgroup.FastInputs (
-  ssFastKgInpA ssKgFilesA ssFastKgInpB ssKgFilesB ssFastInp0 ssFiles0
-  ssFastInp1 ssFiles1 ssFastOut1 ssFastInp2 ssFiles2 ssFastOut2
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.SmallSubgroup.FastInputs (
+  ssFastKgInpARaw ssFastKgInpBRaw ssFastInp0Raw ssFastInp1Raw ssFastInp2Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.SmallSubgroup.FastInputs (
+  ssKgFilesA ssKgFilesB ssFiles0 ssFiles1 ssFastOut1 ssFiles2 ssFastOut2
+)
+
+def ssFastKgInpA : Inputs := toCliInputs ssFastKgInpARaw
+def ssFastKgInpB : Inputs := toCliInputs ssFastKgInpBRaw
+def ssFastInp0 : Inputs := toCliInputs ssFastInp0Raw
+def ssFastInp1 : Inputs := toCliInputs ssFastInp1Raw
+def ssFastInp2 : Inputs := toCliInputs ssFastInp2Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.SmallSubgroup.Files

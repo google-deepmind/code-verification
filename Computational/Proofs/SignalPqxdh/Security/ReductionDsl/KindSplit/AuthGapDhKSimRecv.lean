@@ -266,71 +266,52 @@ private theorem eFind_kon_eq {a : Ty pqSig} {Γ₁ Γ₂ : List (Ty pqSig)}
   simp only [eFind, Expr.eval, hxs]
   congr 1; funext x; exact hp x
 
-private theorem eq_and_inv_retC {Γ₁ Γ₂ : List (Ty pqSig)} {t₁ t₂ : Ty pqSig}
-    (projB : t₁.denote → t₂.denote) (P : t₁.denote → Prop)
-    (e₁ : Expr pqxdhOps Γ₁ t₁) (ρ₁ : Env Γ₁)
-    (e₂ : Expr pqxdhOps Γ₂ t₂) (ρ₂ : Env Γ₂)
-    (heq : projB (e₁.eval ρ₁) = e₂.eval ρ₂)
-    (hp : P (e₁.eval ρ₁)) :
-    projB <$> (Comp.ret (I := pqGapDhIface) e₁).eval ρ₁ =
-      (Comp.ret (I := pqGapDhIface) e₂).eval ρ₂ ∧
-    ∀ b ∈ support ((Comp.ret (I := pqGapDhIface) e₁).eval ρ₁), P b := by
-  refine ⟨by simp only [Comp.eval, map_pure, heq], fun b hb => ?_⟩
-  simp only [Comp.eval, support_pure, Set.mem_singleton_iff] at hb
-  exact hb ▸ hp
-
 private theorem eq_and_inv_retC_val {Γ₁ Γ₂ : List (Ty pqSig)} {t₁ t₂ : Ty pqSig}
     (projB : t₁.denote → t₂.denote) (P : t₁.denote → Prop)
-    (e₁ : Expr pqxdhOps Γ₁ t₁) (ρ₁ : Env Γ₁)
-    (e₂ : Expr pqxdhOps Γ₂ t₂) (ρ₂ : Env Γ₂)
-    (v₁ : t₁.denote) (hv₁ : e₁.eval ρ₁ = v₁)
-    (heq : projB v₁ = e₂.eval ρ₂)
-    (hp : P v₁) :
-    projB <$> (Comp.ret (I := pqGapDhIface) e₁).eval ρ₁ =
-      (Comp.ret (I := pqGapDhIface) e₂).eval ρ₂ ∧
-    ∀ b ∈ support ((Comp.ret (I := pqGapDhIface) e₁).eval ρ₁), P b := by
-  refine ⟨by simp only [Comp.eval, map_pure, hv₁, heq], fun b hb => ?_⟩
-  simp only [Comp.eval, support_pure, Set.mem_singleton_iff, hv₁] at hb
-  exact hb ▸ hp
+    (e₁ : Expr pqxdhOps Γ₁ t₁) (ρ₁ : Env Γ₁) (e₂ : Expr pqxdhOps Γ₂ t₂) (ρ₂ : Env Γ₂)
+    (v₁ : t₁.denote) (hv₁ : e₁.eval ρ₁ = v₁) (heq : projB v₁ = e₂.eval ρ₂) (hp : P v₁) :
+    projB <$> (Comp.ret (I := pqGapDhIface) e₁).eval ρ₁ = (Comp.ret (I := pqGapDhIface) e₂).eval ρ₂ ∧
+    ∀ b ∈ support ((Comp.ret (I := pqGapDhIface) e₁).eval ρ₁), P b :=
+  ⟨by simp only [Comp.eval, map_pure, hv₁, heq], fun b hb => by
+    simp only [Comp.eval, support_pure, Set.mem_singleton_iff, hv₁] at hb; exact hb ▸ hp⟩
+
+private theorem eq_and_inv_retC {Γ₁ Γ₂ : List (Ty pqSig)} {t₁ t₂ : Ty pqSig}
+    (projB : t₁.denote → t₂.denote) (P : t₁.denote → Prop)
+    (e₁ : Expr pqxdhOps Γ₁ t₁) (ρ₁ : Env Γ₁) (e₂ : Expr pqxdhOps Γ₂ t₂) (ρ₂ : Env Γ₂)
+    (heq : projB (e₁.eval ρ₁) = e₂.eval ρ₂) (hp : P (e₁.eval ρ₁)) :
+    projB <$> (Comp.ret (I := pqGapDhIface) e₁).eval ρ₁ = (Comp.ret (I := pqGapDhIface) e₂).eval ρ₂ ∧
+    ∀ b ∈ support ((Comp.ret (I := pqGapDhIface) e₁).eval ρ₁), P b :=
+  eq_and_inv_retC_val projB P e₁ ρ₁ e₂ ρ₂ _ rfl heq hp
 
 private theorem eq_and_inv_letV_l {Γ₁ Γ₂ : List (Ty pqSig)} {a t₁ t₂ : Ty pqSig}
     (projB : t₁.denote → t₂.denote) (P : t₁.denote → Prop)
     (e₁ : Expr pqxdhOps Γ₁ a) (k₁ : Var (a :: Γ₁) a → Comp pqxdhOps pqGapDhIface (a :: Γ₁) t₁)
     (ρ₁ : Env Γ₁) (c₂ : Comp pqxdhOps pqGapDhIface Γ₂ t₂) (ρ₂ : Env Γ₂)
     (val : a.denote) (hval : e₁.eval ρ₁ = val)
-    (hk : projB <$> (k₁ .vz).eval (.cons val ρ₁) = c₂.eval ρ₂ ∧
-      ∀ b ∈ support ((k₁ .vz).eval (.cons val ρ₁)), P b) :
-    projB <$> (letV e₁ k₁).eval ρ₁ = c₂.eval ρ₂ ∧
-      ∀ b ∈ support ((letV e₁ k₁).eval ρ₁), P b := by
+    (hk : projB <$> (k₁ .vz).eval (.cons val ρ₁) = c₂.eval ρ₂ ∧ ∀ b ∈ support ((k₁ .vz).eval (.cons val ρ₁)), P b) :
+    projB <$> (letV e₁ k₁).eval ρ₁ = c₂.eval ρ₂ ∧ ∀ b ∈ support ((letV e₁ k₁).eval ρ₁), P b := by
   simpa only [letV, Comp.eval_letC, hval] using hk
-
-private theorem eq_and_inv_letV {Γ₁ Γ₂ : List (Ty pqSig)} {a t₁ t₂ : Ty pqSig}
-    (projB : t₁.denote → t₂.denote) (P : t₁.denote → Prop)
-    (e₁ : Expr pqxdhOps Γ₁ a) (k₁ : Var (a :: Γ₁) a → Comp pqxdhOps pqGapDhIface (a :: Γ₁) t₁)
-    (ρ₁ : Env Γ₁)
-    (e₂ : Expr pqxdhOps Γ₂ a) (k₂ : Var (a :: Γ₂) a → Comp pqxdhOps pqGapDhIface (a :: Γ₂) t₂)
-    (ρ₂ : Env Γ₂)
-    (he : e₁.eval ρ₁ = e₂.eval ρ₂)
-    (hk : ∀ val : a.denote,
-      projB <$> (k₁ .vz).eval (.cons val ρ₁) = (k₂ .vz).eval (.cons val ρ₂) ∧
-      ∀ b ∈ support ((k₁ .vz).eval (.cons val ρ₁)), P b) :
-    projB <$> (letV e₁ k₁).eval ρ₁ = (letV e₂ k₂).eval ρ₂ ∧
-      ∀ b ∈ support ((letV e₁ k₁).eval ρ₁), P b := by
-  simp only [letV, Comp.eval_letC, he]
-  exact hk (e₂.eval ρ₂)
 
 private theorem eq_and_inv_letV_val {Γ₁ Γ₂ : List (Ty pqSig)} {a t₁ t₂ : Ty pqSig}
     (projB : t₁.denote → t₂.denote) (P : t₁.denote → Prop)
-    (e₁ : Expr pqxdhOps Γ₁ a) (k₁ : Var (a :: Γ₁) a → Comp pqxdhOps pqGapDhIface (a :: Γ₁) t₁)
-    (ρ₁ : Env Γ₁)
-    (e₂ : Expr pqxdhOps Γ₂ a) (k₂ : Var (a :: Γ₂) a → Comp pqxdhOps pqGapDhIface (a :: Γ₂) t₂)
-    (ρ₂ : Env Γ₂)
+    (e₁ : Expr pqxdhOps Γ₁ a) (k₁ : Var (a :: Γ₁) a → Comp pqxdhOps pqGapDhIface (a :: Γ₁) t₁) (ρ₁ : Env Γ₁)
+    (e₂ : Expr pqxdhOps Γ₂ a) (k₂ : Var (a :: Γ₂) a → Comp pqxdhOps pqGapDhIface (a :: Γ₂) t₂) (ρ₂ : Env Γ₂)
     (val : a.denote) (he₁ : e₁.eval ρ₁ = val) (he₂ : e₂.eval ρ₂ = val)
     (hk : projB <$> (k₁ .vz).eval (.cons val ρ₁) = (k₂ .vz).eval (.cons val ρ₂) ∧
       ∀ b ∈ support ((k₁ .vz).eval (.cons val ρ₁)), P b) :
-    projB <$> (letV e₁ k₁).eval ρ₁ = (letV e₂ k₂).eval ρ₂ ∧
-      ∀ b ∈ support ((letV e₁ k₁).eval ρ₁), P b := by
+    projB <$> (letV e₁ k₁).eval ρ₁ = (letV e₂ k₂).eval ρ₂ ∧ ∀ b ∈ support ((letV e₁ k₁).eval ρ₁), P b := by
   simpa only [letV, Comp.eval_letC, he₁, he₂] using hk
+
+private theorem eq_and_inv_letV_eq {Γ₁ Γ₂ : List (Ty pqSig)} {a t₁ t₂ : Ty pqSig}
+    (projB : t₁.denote → t₂.denote) (P : t₁.denote → Prop)
+    (e₁ : Expr pqxdhOps Γ₁ a) (k₁ : Var (a :: Γ₁) a → Comp pqxdhOps pqGapDhIface (a :: Γ₁) t₁) (ρ₁ : Env Γ₁)
+    (e₂ : Expr pqxdhOps Γ₂ a) (k₂ : Var (a :: Γ₂) a → Comp pqxdhOps pqGapDhIface (a :: Γ₂) t₂) (ρ₂ : Env Γ₂)
+    (he : e₁.eval ρ₁ = e₂.eval ρ₂)
+    (hk : ∀ val : a.denote, val = e₁.eval ρ₁ →
+      projB <$> (k₁ .vz).eval (.cons val ρ₁) = (k₂ .vz).eval (.cons val ρ₂) ∧
+      ∀ b ∈ support ((k₁ .vz).eval (.cons val ρ₁)), P b) :
+    projB <$> (letV e₁ k₁).eval ρ₁ = (letV e₂ k₂).eval ρ₂ ∧ ∀ b ∈ support ((letV e₁ k₁).eval ρ₁), P b :=
+  eq_and_inv_letV_val projB P e₁ k₁ ρ₁ e₂ k₂ ρ₂ (e₁.eval ρ₁) rfl he.symm (hk _ rfl)
 
 private theorem eq_and_inv_iteC {Γ₁ Γ₂ : List (Ty pqSig)} {t₁ t₂ : Ty pqSig}
     (projB : t₁.denote → t₂.denote) (P : t₁.denote → Prop)
@@ -341,23 +322,16 @@ private theorem eq_and_inv_iteC {Γ₁ Γ₂ : List (Ty pqSig)} {t₁ t₂ : Ty 
     (hf : projB <$> fl₁.eval ρ₁ = fl₂.eval ρ₂ ∧ ∀ b ∈ support (fl₁.eval ρ₁), P b) :
     projB <$> (Comp.iteC c₁ tr₁ fl₁).eval ρ₁ = (Comp.iteC c₂ tr₂ fl₂).eval ρ₂ ∧
       ∀ b ∈ support ((Comp.iteC c₁ tr₁ fl₁).eval ρ₁), P b := by
-  simp only [Comp.eval, hc]
-  cases c₂.eval ρ₂
-  · simpa using hf
-  · simpa using ht
+  simp only [Comp.eval, hc]; cases c₂.eval ρ₂ <;> simpa using ‹_›
 
 private theorem eval_u32OfNat {Γ : List (Ty pqSig)} (a : Expr pqxdhOps Γ .nat) (ρ : Env Γ) :
     (Expr.u32OfNat a).eval ρ = pqxdhOps.eval (.inr .ofNat) (a.eval ρ) := rfl
 
-private theorem eval_optU32Eq {Γ : List (Ty pqSig)}
-    (a b : Expr pqxdhOps Γ (.opt .u32)) (ρ : Env Γ) :
-    (optU32Eq a b).eval ρ =
-      match a.eval ρ, b.eval ρ with
-      | none, none => true
-      | some x, some y => pqxdhOps.eval (.inr .eq) (x, y)
-      | _, _ => false := by
-  simp only [optU32Eq, eLet2, eLet, eCaseOpt, Expr.u32Beq,
-    v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get]
+private theorem eval_optU32Eq {Γ : List (Ty pqSig)} (a b : Expr pqxdhOps Γ (.opt .u32)) (ρ : Env Γ) :
+    (optU32Eq a b).eval ρ = match a.eval ρ, b.eval ρ with
+      | none, none => true | some x, some y => pqxdhOps.eval (.inr .eq) (x, y) | _, _ => false := by
+  simp only [optU32Eq, eLet2, eLet, eCaseOpt, Expr.u32Beq, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs,
+      Env.get]
   cases a.eval ρ <;> cases b.eval ρ <;> rfl
 
 private theorem caseOptV_eval_congr {Γ₁ Γ₂ : List (Ty pqSig)} {a t : Ty pqSig}
@@ -368,10 +342,7 @@ private theorem caseOptV_eval_congr {Γ₁ Γ₂ : List (Ty pqSig)} {a t : Ty pq
     (ho : o₁.eval ρ₁ = o₂.eval ρ₂) (hn : n₁.eval ρ₁ = n₂.eval ρ₂)
     (hs : ∀ val, (s₁ .vz).eval (.cons val ρ₁) = (s₂ .vz).eval (.cons val ρ₂)) :
     (caseOptV o₁ n₁ s₁).eval ρ₁ = (caseOptV o₂ n₂ s₂).eval ρ₂ := by
-  simp only [caseOptV, Comp.eval, ho]
-  cases o₂.eval ρ₂ with
-  | none => exact hn
-  | some val => exact hs val
+  simp only [caseOptV, Comp.eval, ho]; cases o₂.eval ρ₂ with | none => exact hn | some val => exact hs val
 
 private theorem eq_and_inv_caseOptV {Γ₁ Γ₂ : List (Ty pqSig)} {a t₁ t₂ : Ty pqSig}
     (projB : t₁.denote → t₂.denote) (P : t₁.denote → Prop)
@@ -386,81 +357,46 @@ private theorem eq_and_inv_caseOptV {Γ₁ Γ₂ : List (Ty pqSig)} {a t₁ t₂
       ∀ b ∈ support ((s₁ .vz).eval (.cons val ρ₁)), P b) :
     projB <$> (caseOptV o₁ n₁ s₁).eval ρ₁ = (caseOptV o₂ n₂ s₂).eval ρ₂ ∧
       ∀ b ∈ support ((caseOptV o₁ n₁ s₁).eval ρ₁), P b := by
-  simp only [caseOptV, Comp.eval, ho]
-  cases o₂.eval ρ₂ with
-  | none => simpa using hn
-  | some val => simpa using hs val
-
-private theorem eq_and_inv_bindV {Γ₁ Γ₂ : List (Ty pqSig)} {a t₁ t₂ : Ty pqSig}
-    (projB : t₁.denote → t₂.denote) (P : t₁.denote → Prop)
-    (m₁ : Comp pqxdhOps pqGapDhIface Γ₁ a)
-    (k₁ : Var (a :: Γ₁) a → Comp pqxdhOps pqGapDhIface (a :: Γ₁) t₁) (ρ₁ : Env Γ₁)
-    (m₂ : Comp pqxdhOps pqGapDhIface Γ₂ a)
-    (k₂ : Var (a :: Γ₂) a → Comp pqxdhOps pqGapDhIface (a :: Γ₂) t₂) (ρ₂ : Env Γ₂)
-    (hm : m₁.eval ρ₁ = m₂.eval ρ₂)
-    (hk : ∀ val ∈ support (m₁.eval ρ₁),
-      projB <$> (k₁ .vz).eval (.cons val ρ₁) = (k₂ .vz).eval (.cons val ρ₂) ∧
-      ∀ b ∈ support ((k₁ .vz).eval (.cons val ρ₁)), P b) :
-    projB <$> (bindV m₁ k₁).eval ρ₁ = (bindV m₂ k₂).eval ρ₂ ∧
-      ∀ b ∈ support ((bindV m₁ k₁).eval ρ₁), P b := by
-  simp only [bindV, Comp.eval]
-  refine ⟨?_, ?_⟩
-  · rw [← hm, map_bind]
-    exact bind_congr_support (m₁.eval ρ₁) _ _ fun val hval => (hk val hval).1
-  · intro b hb
-    rw [mem_support_bind_iff] at hb
-    rcases hb with ⟨val, hval, hb⟩
-    exact (hk val hval).2 b hb
+  simp only [caseOptV, Comp.eval, ho]; cases o₂.eval ρ₂ with | none => simpa using hn | some val => simpa using hs val
 
 private theorem map_eq_and_inv_bindV {Γ₁ Γ₂ : List (Ty pqSig)} {a₁ a₂ t₁ t₂ : Ty pqSig}
     (projA : a₁.denote → a₂.denote) (projB : t₁.denote → t₂.denote) (P : t₁.denote → Prop)
-    (m₁ : Comp pqxdhOps pqGapDhIface Γ₁ a₁)
-    (k₁ : Var (a₁ :: Γ₁) a₁ → Comp pqxdhOps pqGapDhIface (a₁ :: Γ₁) t₁) (ρ₁ : Env Γ₁)
-    (m₂ : Comp pqxdhOps pqGapDhIface Γ₂ a₂)
-    (k₂ : Var (a₂ :: Γ₂) a₂ → Comp pqxdhOps pqGapDhIface (a₂ :: Γ₂) t₂) (ρ₂ : Env Γ₂)
+    (m₁ : Comp pqxdhOps pqGapDhIface Γ₁ a₁) (k₁ : Var (a₁ :: Γ₁) a₁ → Comp pqxdhOps pqGapDhIface
+        (a₁ :: Γ₁) t₁) (ρ₁ : Env Γ₁)
+    (m₂ : Comp pqxdhOps pqGapDhIface Γ₂ a₂) (k₂ : Var (a₂ :: Γ₂) a₂ → Comp pqxdhOps pqGapDhIface
+        (a₂ :: Γ₂) t₂) (ρ₂ : Env Γ₂)
     (hm : projA <$> m₁.eval ρ₁ = m₂.eval ρ₂)
     (hk : ∀ val ∈ support (m₁.eval ρ₁),
       projB <$> (k₁ .vz).eval (.cons val ρ₁) = (k₂ .vz).eval (.cons (projA val) ρ₂) ∧
       ∀ b ∈ support ((k₁ .vz).eval (.cons val ρ₁)), P b) :
-    projB <$> (bindV m₁ k₁).eval ρ₁ = (bindV m₂ k₂).eval ρ₂ ∧
-      ∀ b ∈ support ((bindV m₁ k₁).eval ρ₁), P b := by
+    projB <$> (bindV m₁ k₁).eval ρ₁ = (bindV m₂ k₂).eval ρ₂ ∧ ∀ b ∈ support ((bindV m₁ k₁).eval ρ₁), P b := by
   simp only [bindV, Comp.eval]
-  refine ⟨?_, ?_⟩
-  · rw [← hm, bind_map_left, map_bind]
-    exact bind_congr_support (m₁.eval ρ₁) _ _ fun val hval => (hk val hval).1
-  · intro b hb
-    rw [mem_support_bind_iff] at hb
-    rcases hb with ⟨val, hval, hb⟩
-    exact (hk val hval).2 b hb
+  refine ⟨by rw [← hm, bind_map_left, map_bind]; exact bind_congr_support (m₁.eval ρ₁) _ _ fun val hval => (hk val hval).1,
+    fun b hb => by rw [mem_support_bind_iff] at hb; rcases hb with ⟨val, hval, hb⟩; exact (hk val hval).2 b hb⟩
 
-private theorem eq_and_inv_letV_eq {Γ₁ Γ₂ : List (Ty pqSig)} {a t₁ t₂ : Ty pqSig}
+private theorem eq_and_inv_bindV {Γ₁ Γ₂ : List (Ty pqSig)} {a t₁ t₂ : Ty pqSig}
     (projB : t₁.denote → t₂.denote) (P : t₁.denote → Prop)
-    (e₁ : Expr pqxdhOps Γ₁ a) (k₁ : Var (a :: Γ₁) a → Comp pqxdhOps pqGapDhIface (a :: Γ₁) t₁)
-    (ρ₁ : Env Γ₁)
-    (e₂ : Expr pqxdhOps Γ₂ a) (k₂ : Var (a :: Γ₂) a → Comp pqxdhOps pqGapDhIface (a :: Γ₂) t₂)
-    (ρ₂ : Env Γ₂)
-    (he : e₁.eval ρ₁ = e₂.eval ρ₂)
-    (hk : ∀ val : a.denote, val = e₁.eval ρ₁ →
+    (m₁ : Comp pqxdhOps pqGapDhIface Γ₁ a) (k₁ : Var (a :: Γ₁) a → Comp pqxdhOps pqGapDhIface
+        (a :: Γ₁) t₁) (ρ₁ : Env Γ₁)
+    (m₂ : Comp pqxdhOps pqGapDhIface Γ₂ a) (k₂ : Var (a :: Γ₂) a → Comp pqxdhOps pqGapDhIface
+        (a :: Γ₂) t₂) (ρ₂ : Env Γ₂)
+    (hm : m₁.eval ρ₁ = m₂.eval ρ₂)
+    (hk : ∀ val ∈ support (m₁.eval ρ₁),
       projB <$> (k₁ .vz).eval (.cons val ρ₁) = (k₂ .vz).eval (.cons val ρ₂) ∧
       ∀ b ∈ support ((k₁ .vz).eval (.cons val ρ₁)), P b) :
-    projB <$> (letV e₁ k₁).eval ρ₁ = (letV e₂ k₂).eval ρ₂ ∧
-      ∀ b ∈ support ((letV e₁ k₁).eval ρ₁), P b := by
-  simp only [letV, Comp.eval_letC, ← he]
-  exact hk (e₁.eval ρ₁) rfl
+    projB <$> (bindV m₁ k₁).eval ρ₁ = (bindV m₂ k₂).eval ρ₂ ∧ ∀ b ∈ support ((bindV m₁ k₁).eval ρ₁), P b :=
+  map_eq_and_inv_bindV id projB P m₁ k₁ ρ₁ m₂ k₂ ρ₂ (by simpa using hm) hk
 
 private theorem map_eq_and_inv_bindV_joint {Γ₁ Γ₂ : List (Ty pqSig)} {a₁ a₂ t₁ t₂ : Ty pqSig}
-    (projA : a₁.denote → a₂.denote) (projB : t₁.denote → t₂.denote)
-    (Q : a₁.denote → Prop) (P : t₁.denote → Prop)
-    (m₁ : Comp pqxdhOps pqGapDhIface Γ₁ a₁)
-    (k₁ : Var (a₁ :: Γ₁) a₁ → Comp pqxdhOps pqGapDhIface (a₁ :: Γ₁) t₁) (ρ₁ : Env Γ₁)
-    (m₂ : Comp pqxdhOps pqGapDhIface Γ₂ a₂)
-    (k₂ : Var (a₂ :: Γ₂) a₂ → Comp pqxdhOps pqGapDhIface (a₂ :: Γ₂) t₂) (ρ₂ : Env Γ₂)
+    (projA : a₁.denote → a₂.denote) (projB : t₁.denote → t₂.denote) (Q : a₁.denote → Prop) (P : t₁.denote → Prop)
+    (m₁ : Comp pqxdhOps pqGapDhIface Γ₁ a₁) (k₁ : Var (a₁ :: Γ₁) a₁ → Comp pqxdhOps pqGapDhIface
+        (a₁ :: Γ₁) t₁) (ρ₁ : Env Γ₁)
+    (m₂ : Comp pqxdhOps pqGapDhIface Γ₂ a₂) (k₂ : Var (a₂ :: Γ₂) a₂ → Comp pqxdhOps pqGapDhIface
+        (a₂ :: Γ₂) t₂) (ρ₂ : Env Γ₂)
     (hm : projA <$> m₁.eval ρ₁ = m₂.eval ρ₂ ∧ ∀ r ∈ support (m₁.eval ρ₁), Q r)
-    (hk : ∀ val, Q val →
-      projB <$> (k₁ .vz).eval (.cons val ρ₁) = (k₂ .vz).eval (.cons (projA val) ρ₂) ∧
+    (hk : ∀ val, Q val → projB <$> (k₁ .vz).eval (.cons val ρ₁) = (k₂ .vz).eval (.cons (projA val) ρ₂) ∧
       ∀ b ∈ support ((k₁ .vz).eval (.cons val ρ₁)), P b) :
-    projB <$> (bindV m₁ k₁).eval ρ₁ = (bindV m₂ k₂).eval ρ₂ ∧
-      ∀ b ∈ support ((bindV m₁ k₁).eval ρ₁), P b :=
+    projB <$> (bindV m₁ k₁).eval ρ₁ = (bindV m₂ k₂).eval ρ₂ ∧ ∀ b ∈ support ((bindV m₁ k₁).eval ρ₁), P b :=
   map_eq_and_inv_bindV projA projB P m₁ k₁ ρ₁ m₂ k₂ ρ₂ hm.1 fun val hval => hk val (hm.2 val hval)
 
 @[reducible] private def putSauxAtom (aux : fgAuthShadowAuxTy.denote)
@@ -524,41 +460,16 @@ private theorem recvStUpdE_online (S : Setup) (b : QueryBudget) (opk : Bool) (c0
     (hBaseC0 : AuthBaseValOnlineBounded c0 st_l)
     (hkcLen : kc_l.2.length ≤ st_l.2.2.2.2.2.2.2.2.2.1.length + 1) :
     AuthBaseValOnlineBounded (c0 + 1) st' := by
-  subst hst'
-  dsimp only [recvStUpdE]
-  cases opk
+  subst hst'; dsimp only [recvStUpdE]; cases opk
   · simp only [Bool.false_eq_true, ↓reduceIte, v, Expr.eval, hst₁, hkjo₁, hkc₁]
-    exact
-      { principals_le        := Nat.le_succ_of_le hBaseC0.principals_le
-        spkBundles_le        := Nat.le_succ_of_le hBaseC0.spkBundles_le
-        opkEntries_le        := Nat.le_succ_of_le hBaseC0.opkEntries_le
-        sessions_le          := Nat.le_succ_of_le hBaseC0.sessions_le
-        usedSendSessions_le  := Nat.le_succ_of_le hBaseC0.usedSendSessions_le
-        usedRecvOPK_le       := Nat.le_succ_of_le hBaseC0.usedRecvOPK_le
-        usedRecvNoOPK_le     := Nat.succ_le_succ hBaseC0.usedRecvNoOPK_le
-        seenKyberBaseKeys_le := Nat.le_trans hkcLen (Nat.succ_le_succ hBaseC0.seenKyberBaseKeys_le)
-        sentOPKEvents_le     := Nat.le_succ_of_le hBaseC0.sentOPKEvents_le
-        sentNoOPKEvents_le   := Nat.le_succ_of_le hBaseC0.sentNoOPKEvents_le
-        recvdOPKEvents_le    := Nat.le_succ_of_le hBaseC0.recvdOPKEvents_le
-        recvdNoOPKEvents_le  := Nat.le_succ_of_le hBaseC0.recvdNoOPKEvents_le
-        advKeys_le           := Nat.le_succ_of_le hBaseC0.advKeys_le }
+    exact { hBaseC0.mono (Nat.le_succ _) with
+      usedRecvNoOPK_le := Nat.succ_le_succ hBaseC0.usedRecvNoOPK_le
+      seenKyberBaseKeys_le := Nat.le_trans hkcLen (Nat.succ_le_succ hBaseC0.seenKyberBaseKeys_le) }
   · simp only [↓reduceIte, eMap, v, Expr.eval, hst₁, hkjo₁, hkc₁]
-    refine
-      { principals_le        := Nat.le_succ_of_le hBaseC0.principals_le
-        spkBundles_le        := Nat.le_succ_of_le hBaseC0.spkBundles_le
-        opkEntries_le        := ?_
-        sessions_le          := Nat.le_succ_of_le hBaseC0.sessions_le
-        usedSendSessions_le  := Nat.le_succ_of_le hBaseC0.usedSendSessions_le
-        usedRecvOPK_le       := Nat.succ_le_succ hBaseC0.usedRecvOPK_le
-        usedRecvNoOPK_le     := Nat.le_succ_of_le hBaseC0.usedRecvNoOPK_le
-        seenKyberBaseKeys_le := Nat.le_trans hkcLen (Nat.succ_le_succ hBaseC0.seenKyberBaseKeys_le)
-        sentOPKEvents_le     := Nat.le_succ_of_le hBaseC0.sentOPKEvents_le
-        sentNoOPKEvents_le   := Nat.le_succ_of_le hBaseC0.sentNoOPKEvents_le
-        recvdOPKEvents_le    := Nat.le_succ_of_le hBaseC0.recvdOPKEvents_le
-        recvdNoOPKEvents_le  := Nat.le_succ_of_le hBaseC0.recvdNoOPKEvents_le
-        advKeys_le           := Nat.le_succ_of_le hBaseC0.advKeys_le }
-    simp only [List.length_map, List.length_take]
-    exact Nat.le_trans (Nat.min_le_right _ _) (Nat.le_succ_of_le hBaseC0.opkEntries_le)
+    exact { hBaseC0.mono (Nat.le_succ _) with
+      opkEntries_le := by simp only [List.length_map, List.length_take]; exact Nat.le_trans (Nat.min_le_right _ _) (Nat.le_succ_of_le hBaseC0.opkEntries_le)
+      usedRecvOPK_le := Nat.succ_le_succ hBaseC0.usedRecvOPK_le
+      seenKyberBaseKeys_le := Nat.le_trans hkcLen (Nat.succ_le_succ hBaseC0.seenKyberBaseKeys_le) }
 
 private theorem fgRecv_commit_inv {S : Setup} {b : QueryBudget} {c : Fin 4 → ℕ}
     {sim : (embedTy fgSimTy).denote} {aux : fgAuthShadowAuxTy.denote}
@@ -804,12 +715,12 @@ private theorem fgRecvShadowB_sim (S : Setup) (b : QueryBudget) (opk : Bool)
       (by simp only [dropSaux, aNone, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get])
       (hAbort _)) fun ss => ?_
   refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _ (twoSideOptC_eval_congr _ _ _ _ rfl) fun p4 _ => ?_
-  refine eq_and_inv_letV dropSaux P _ _ _ _ _ _ rfl fun kE' => ?_
-  refine eq_and_inv_letV dropSaux P _ _ _ _ _ _ rfl fun bE' => ?_
+  refine eq_and_inv_letV_eq dropSaux P _ _ _ _ _ _ rfl fun kE' _ => ?_
+  refine eq_and_inv_letV_eq dropSaux P _ _ _ _ _ _ rfl fun bE' _ => ?_
   refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _ (twoSideC_eval_congr _ _ _ _ rfl) fun p1 _ => ?_
   refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _ (twoSideC_eval_congr _ _ _ _ rfl) fun p2 _ => ?_
   refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _ (twoSideC_eval_congr _ _ _ _ rfl) fun p3 _ => ?_
-  refine eq_and_inv_letV dropSaux P _ _ _ _ _ _ rfl fun pk => ?_
+  refine eq_and_inv_letV_eq dropSaux P _ _ _ _ _ _ rfl fun pk _ => ?_
   apply map_eq_and_inv_bindV_joint
   · refine patchWithShadowC_sim (S := S) (b := b) (nOn := c 0) (nRo := c 1)
       Var.vz Var.vz _ _ _ _ _ _ (auxFgRoAvl aux) ?_ ?_ hStep.2.1 ?_
@@ -829,21 +740,30 @@ private theorem fgRecvShadowB_sim (S : Setup) (b : QueryBudget) (opk : Bool)
       refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _ (queryPrimC_eval_congr _ _ _ _ _ rfl) fun mkSeed _ => ?_
       refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _ (queryPrimC_eval_congr _ _ _ _ _ rfl) fun ck11 _ => ?_
       refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _ (queryPrimC_eval_congr _ _ _ _ _ rfl) fun sp? _ => ?_
+      let simP_l : fgSimTy.denote :=
+        (sim_l.1, (dkL.2.1, (rkOut.2.1, (sim_l.2.2.2.1, (sim_l.2.2.2.2.1,
+          (newResp_l :: sim_l.2.2.2.2.2.1, sim_l.2.2.2.2.2.2))))))
+      let sauxP_l : sessAuxLegTy.denote := (dkL.2.2.1, (dkL.2.2.2, rkOut.2.2))
+      have hBaseKeep : AuthBaseValOnlineBounded (c 0 + 1) sim_l.1 :=
+        hBaseC0.mono (Nat.le_succ (c 0))
+      have hInvKeep : P (.inl (), (simP_l, sauxP_l)) :=
+        fgRecv_commit_inv hs_emb hon hn1 hn2 hroom hInv sim_l.1 hBaseKeep newResp_l
+          dkL.2.1 dkL.2.2.1 dkL.2.2.2 rkOut.2.1 rkOut.2.2.1 rkOut.2.2.2 hDkL hRkOut
       refine eq_and_inv_caseOptV dropSaux P _ _ _ _ _ _ _ _ rfl
-        (eq_and_inv_retC_val dropSaux P _ _ _ _ (.inl (), (sim'_l, saux_l))
-          (by simp only [aNone, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get])
-          (by simp only [dropSaux, aNone, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get])
-          (hAbort _)) fun sp => ?_
+        (eq_and_inv_retC_val dropSaux P _ _ _ _ (.inl (), (simP_l, sauxP_l))
+          (by simp only [simP_l, sim'_l, sauxP_l, aNone, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get])
+          (by simp only [simP_l, sim'_l, dropSaux, aNone, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get])
+          hInvKeep) fun sp => ?_
       refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _ (queryPrimC_eval_congr _ _ _ _ _ rfl) fun mk _ => ?_
       refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _
         (queryPrimC_eval_congr _ _ _ _ _
           (by simp only [firstMsgADE_evalHs, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get]))
         fun pt? _ => ?_
       refine eq_and_inv_caseOptV dropSaux P _ _ _ _ _ _ _ _ rfl
-        (eq_and_inv_retC_val dropSaux P _ _ _ _ (.inl (), (sim'_l, saux_l))
-          (by simp only [aNone, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get])
-          (by simp only [dropSaux, aNone, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get])
-          (hAbort _)) fun pt => ?_
+        (eq_and_inv_retC_val dropSaux P _ _ _ _ (.inl (), (simP_l, sauxP_l))
+          (by simp only [simP_l, sim'_l, sauxP_l, aNone, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get])
+          (by simp only [simP_l, sim'_l, dropSaux, aNone, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get])
+          hInvKeep) fun pt => ?_
       refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _
         (liftChal_gdh_congr _ _ _ _
           (findHonestC_kon_eq S b Var.vz _ _ Var.vz _ _
@@ -908,159 +828,110 @@ private theorem embed_bind_liftGdhToSign (sigB : ℕ)
   rfl
 
 set_option maxHeartbeats 400000 in
-theorem fgArmSim_recvOPK (S : Setup) (b : QueryBudget) :
-    FgArmSim S b
-      (fun p => AuthQuery.recvOPK p.1 p.2.1 p.2.2.1 p.2.2.2)
-      (armEval_recvOPK S b) := by
-  intro c pa sim sigB aux p t hbound hroom hInv
-  rcases p with ⟨u, j, o, msg⟩
-  let F := AuthKindFuels.ofBudget S b
-  let pa_l := projVal a1gParams2Ty pa
-  let sim_l := projVal fgSimTy sim
-  let saux_atom : (embedTy sessAuxLegTy).denote :=
-    (auxFgSess aux, (auxFgCtr aux, (auxFgRootSess aux, auxFgRootCtr aux)))
-  let saux_l := projVal sessAuxLegTy saux_atom
-  let x_l : recvQTy.denote :=
-    (u.val, (j.val, (o.val, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV msg)))
-  have hx_l : projVal recvQTy (u.val, (j.val, (o.val, preKeyMsgV msg))) = x_l := by
-    rcases msg with ⟨⟨_, _, _, _ | _, _, _⟩, _, _, _⟩ <;> rfl
-  let mxSign : OracleComp AuthSigDdhSpec
-      (authRespTy.denote × fgSimTy.denote × sessAuxLegTy.denote) :=
-    liftGdhToSign ((fgRecvShadowB S F true).eval (.cons (sim_l, (saux_l, x_l)) .nil))
-  have hArm : armEval_recvOPK S b pa sim sigB aux (u, (j, (o, msg))) =
-      (fun out => (embedVal authRespTy out.1,
-        ((embedVal fgSimTy out.2.1, sigB), putSauxAtom aux (embedVal sessAuxLegTy out.2.2)))) <$>
-        mxSign := by
-    simp only [armEval_recvOPK, fgCoreArm_recv, Comp.eval, Expr.eval, Env.get, pure_bind]
-    rw [liftGdh1_eval]
-    have hArg : projVal (.prod fgSimTy (.prod sessAuxLegTy recvQTy))
-        ((Expr.pair (exprRename Var.succ (.var (.succ (.succ .zero))))
-          (.pair (auxSessSliceE (.snd .v0)) (exprRename Var.succ (.var .zero)))).eval
-          (Env.cons (t := .prod .nat fgAuthShadowAuxTy) (sigB, aux)
-            (.cons (t := authRecvQAtomicTy) (u.val, (j.val, (o.val, preKeyMsgV msg)))
-              (.cons pa (.cons sim (.cons (t := .nat) sigB (.cons aux .nil))))))) =
-        (sim_l, (saux_l, x_l)) := by
-      dsimp only [exprRename, auxSessSliceE, auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE,
-        Expr.eval, Env.get]
-      exact congrArg (fun z => (sim_l, (saux_l, z))) hx_l
-    rw [hArg]
-    refine (bind_map_left (embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy)))
-      mxSign _).trans ?_
-    exact oracleComp_bind_pure_eq_map mxSign _
-  have hon : authSimPred S 0 t := trivial
-  have hn1 : ¬ authSimPred S 1 t := fun h => nomatch h
-  have hn2 : ¬ authSimPred S 2 t := fun h => nomatch h
-  refine ⟨?_, ?_⟩
-  · rw [hArm, oracleComp_map_map]
-    let q_l := (_root_.SignalPqxdh.LegacyCosted.authCodec S).qenc t
-    have hLeg : legacyCoreArmEval S b pa sim sigB t =
-        embedVal (.prod authRespTy (.prod fgSimTy .nat)) <$>
-          (legacyCoreArmComp S b).eval (.cons pa_l (.cons sim_l (.cons (t := .nat) sigB (.cons q_l .nil)))) := by
-      rw [← mapComp_eval tlAuthSigDdh _ (comp_queries_zero_of_zero (fun _ => rfl) _)]
-      unfold legacyCoreArmEval
-      congr 1
-      dsimp only [embedEnv, pa_l, sim_l, q_l]
-      rw [embedVal_projVal, embedVal_projVal, authQenc_eq t]
-      rfl
-    rw [hLeg]
-    dsimp only [legacyCoreArmComp, a1gPre2C, fgStep2C,
-      _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
-      bindV, caseSumV, v, q_l, t]
-    simp only [Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs,
-      pure_bind, liftGdhComp_eval]
-    rw [embed_bind_liftGdhToSign sigB]
-    rw [← (fgRecvShadowB_sim S b true _ _ _ c t
-      sim_l saux_l x_l sim aux rfl rfl
-      (embedVal_projVal fgSimTy sim) (embedVal_projVal sessAuxLegTy saux_atom)
-      hon hn1 hn2 hbound hroom hInv).1, liftGdhToSign_map, oracleComp_map_map]
-    rfl
-  · intro pOut hpOut
-    rw [hArm, support_map _ mxSign, Set.mem_image] at hpOut
-    rcases hpOut with ⟨out, houtSign, rfl⟩
-    have hSim2 := (fgRecvShadowB_sim S b true
-      (.zero : Var [fgSimTy, recvQTy] fgSimTy)
-      (.succ .zero : Var [fgSimTy, recvQTy] recvQTy)
-      (.cons sim_l (.cons x_l .nil)) c t sim_l saux_l x_l sim aux rfl rfl
-      (embedVal_projVal fgSimTy sim) (embedVal_projVal sessAuxLegTy saux_atom)
-      hon hn1 hn2 hbound hroom hInv).2
-    exact hSim2 out (mem_support_liftGdhToSign houtSign)
+private theorem fgArmSim_recv_core (S : Setup) (b : QueryBudget) (opk : Bool)
+    (c : Fin 4 → ℕ) (pa : (embedTy a1gParams2Ty).denote) (sim : (embedTy fgSimTy).denote)
+    (sigB : ℕ) (aux : fgAuthShadowAuxTy.denote)
+    (u : Fin S.N_id) (j : Fin S.N_recv) (o : if opk then Fin S.N_opk else Fin S.N_no_opk)
+    (msg : PreKeyMsg)
+    (hbound : ∀ i, c i ≤ authSimBounds b i)
+    (hroom : ∀ i, authSimPred S i
+      (match opk, o with | true, o => .recvOPK u j o msg | false, l => .recvNoOPK u j l msg) →
+      c i + 1 ≤ authSimBounds b i)
+    (hInv : FgSimShadowInv S b c sim aux) :
+    let t : AuthQuery S := match opk, o with
+      | true, o => .recvOPK u j o msg | false, l => .recvNoOPK u j l msg
+    let armEval : OracleComp AuthSigDdhSpec fgCoreOutTy.denote := match opk, o with
+      | true, o => armEval_recvOPK S b pa sim sigB aux (u, j, o, msg)
+      | false, l => armEval_recvNoOPK S b pa sim sigB aux (u, j, l, msg)
+    Prod.map id Prod.fst <$> armEval = legacyCoreArmEval S b pa sim sigB t ∧
+    ∀ p ∈ support armEval, FgSimShadowInv S b (bumpPred (authSimPred S) c t) p.2.1.1 p.2.2 := by
+  intro t armEval
+  have hRun : ∀ (opkB : Bool) (idxVal : ℕ) (t0 : AuthQuery S)
+      (hArmEq : armEval = (fgCoreArm_recv S (AuthKindFuels.ofBudget S b) opkB
+        (.var (.succ (.succ .zero))) (.var (.succ (.succ (.succ .zero))))
+        (.var (.succ (.succ (.succ (.succ .zero))))) (.var .zero)).eval
+        (.cons (t := authRecvQAtomicTy) (u.val, (j.val, (idxVal, preKeyMsgV msg)))
+          (.cons pa (.cons sim (.cons (t := .nat) sigB (.cons aux .nil))))))
+      (hT : t = t0)
+      (hQenc : (_root_.SignalPqxdh.LegacyCosted.authCodec S).qenc t0 =
+        if opkB then .inr (.inr (.inr (.inr (.inr (.inr (.inl (u.val, (j.val, (idxVal,
+            _root_.SignalPqxdh.LegacyCosted.preKeyMsgV msg)))))))))
+        else .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (u.val, (j.val, (idxVal,
+            _root_.SignalPqxdh.LegacyCosted.preKeyMsgV msg)))))))))))
+      (hon : authSimPred S 0 t0) (hn1 : ¬ authSimPred S 1 t0) (hn2 : ¬ authSimPred S 2 t0)
+      (hroom0 : ∀ i, authSimPred S i t0 → c i + 1 ≤ authSimBounds b i),
+      Prod.map id Prod.fst <$> armEval = legacyCoreArmEval S b pa sim sigB t ∧
+      ∀ p ∈ support armEval, FgSimShadowInv S b (bumpPred (authSimPred S) c t) p.2.1.1 p.2.2 := by
+    intro opkB idxVal t0 hArmEq hT hQenc hon hn1 hn2 hroom0
+    subst hT
+    let F := AuthKindFuels.ofBudget S b
+    let pa_l := projVal a1gParams2Ty pa; let sim_l := projVal fgSimTy sim
+    let saux_atom : (embedTy sessAuxLegTy).denote :=
+      (auxFgSess aux, (auxFgCtr aux, (auxFgRootSess aux, auxFgRootCtr aux)))
+    let saux_l := projVal sessAuxLegTy saux_atom
+    let x_l : recvQTy.denote :=
+      (u.val, (j.val, (idxVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV msg)))
+    have hx_l : projVal recvQTy (u.val, (j.val, (idxVal, preKeyMsgV msg))) = x_l := by
+      rcases msg with ⟨⟨_, _, _, _ | _, _, _⟩, _, _, _⟩ <;> rfl
+    let mxSign : OracleComp AuthSigDdhSpec (authRespTy.denote × fgSimTy.denote × sessAuxLegTy.denote) :=
+      liftGdhToSign ((fgRecvShadowB S F opkB).eval (.cons (sim_l, (saux_l, x_l)) .nil))
+    have hArm : armEval = (fun out => (embedVal authRespTy out.1,
+        ((embedVal fgSimTy out.2.1, sigB), putSauxAtom aux (embedVal sessAuxLegTy out.2.2)))) <$> mxSign := by
+      rw [hArmEq]; simp only [fgCoreArm_recv, Comp.eval, Expr.eval, Env.get, pure_bind]
+      rw [liftGdh1_eval]
+      have hArg : projVal (.prod fgSimTy (.prod sessAuxLegTy recvQTy))
+          ((Expr.pair (exprRename Var.succ (.var (.succ (.succ .zero))))
+            (.pair (auxSessSliceE (.snd .v0)) (exprRename Var.succ (.var .zero)))).eval
+            (Env.cons (t := .prod .nat fgAuthShadowAuxTy) (sigB, aux)
+              (.cons (t := authRecvQAtomicTy) (u.val, (j.val, (idxVal, preKeyMsgV msg)))
+                (.cons pa (.cons sim (.cons (t := .nat) sigB (.cons aux .nil))))))) =
+          (sim_l, (saux_l, x_l)) := by
+        dsimp only [exprRename, auxSessSliceE, auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE,
+          Expr.eval, Env.get]
+        exact congrArg (fun z => (sim_l, (saux_l, z))) hx_l
+      rw [hArg]
+      exact (bind_map_left (embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy))) mxSign _).trans
+        (oracleComp_bind_pure_eq_map mxSign _)
+    refine ⟨?_, ?_⟩
+    · rw [hArm, oracleComp_map_map]
+      let q_l := (_root_.SignalPqxdh.LegacyCosted.authCodec S).qenc t
+      have hLeg : legacyCoreArmEval S b pa sim sigB t =
+          embedVal (.prod authRespTy (.prod fgSimTy .nat)) <$>
+            (legacyCoreArmComp S b).eval (.cons pa_l (.cons sim_l (.cons (t := .nat) sigB (.cons q_l .nil)))) := by
+        rw [← mapComp_eval tlAuthSigDdh _ (comp_queries_zero_of_zero (fun _ => rfl) _)]
+        unfold legacyCoreArmEval; congr 1
+        dsimp only [embedEnv, pa_l, sim_l, q_l]
+        rw [embedVal_projVal, embedVal_projVal, authQenc_eq t]; rfl
+      rw [hLeg]
+      dsimp only [q_l]; rw [hQenc]; cases opkB <;> (
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        dsimp only [legacyCoreArmComp, a1gPre2C, fgStep2C, bindV, caseSumV, v]
+        simp only [Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs,
+          pure_bind, liftGdhComp_eval]
+        rw [embed_bind_liftGdhToSign sigB]
+        rw [← (fgRecvShadowB_sim S b _ _ _ _ c t sim_l saux_l x_l sim aux rfl rfl
+          (embedVal_projVal fgSimTy sim) (embedVal_projVal sessAuxLegTy saux_atom)
+          hon hn1 hn2 hbound hroom0 hInv).1, liftGdhToSign_map, oracleComp_map_map]; rfl)
+    · intro pOut hpOut
+      rw [hArm, support_map _ mxSign, Set.mem_image] at hpOut
+      rcases hpOut with ⟨out, houtSign, rfl⟩
+      exact (fgRecvShadowB_sim S b opkB (.zero : Var [fgSimTy, recvQTy] fgSimTy)
+        (.succ .zero : Var [fgSimTy, recvQTy] recvQTy) (.cons sim_l (.cons x_l .nil)) c t
+        sim_l saux_l x_l sim aux rfl rfl (embedVal_projVal fgSimTy sim)
+        (embedVal_projVal sessAuxLegTy saux_atom) hon hn1 hn2 hbound hroom0 hInv).2
+        out (mem_support_liftGdhToSign houtSign)
+  cases opk
+  · exact hRun false o.val (.recvNoOPK u j o msg) rfl rfl rfl trivial (fun h => nomatch h) (fun h => nomatch h) hroom
+  · exact hRun true o.val (.recvOPK u j o msg) rfl rfl rfl trivial (fun h => nomatch h) (fun h => nomatch h) hroom
 
-set_option maxHeartbeats 400000 in
+theorem fgArmSim_recvOPK (S : Setup) (b : QueryBudget) :
+    FgArmSim S b (fun p => AuthQuery.recvOPK p.1 p.2.1 p.2.2.1 p.2.2.2) (armEval_recvOPK S b) :=
+  fun c pa sim sigB aux ⟨u, j, o, msg⟩ hbound hroom hInv =>
+    fgArmSim_recv_core S b true c pa sim sigB aux u j o msg hbound hroom hInv
+
 theorem fgArmSim_recvNoOPK (S : Setup) (b : QueryBudget) :
-    FgArmSim S b
-      (fun p => AuthQuery.recvNoOPK p.1 p.2.1 p.2.2.1 p.2.2.2)
-      (armEval_recvNoOPK S b) := by
-  intro c pa sim sigB aux p t hbound hroom hInv
-  rcases p with ⟨u, j, l, msg⟩
-  let F := AuthKindFuels.ofBudget S b
-  let pa_l := projVal a1gParams2Ty pa
-  let sim_l := projVal fgSimTy sim
-  let saux_atom : (embedTy sessAuxLegTy).denote :=
-    (auxFgSess aux, (auxFgCtr aux, (auxFgRootSess aux, auxFgRootCtr aux)))
-  let saux_l := projVal sessAuxLegTy saux_atom
-  let x_l : recvQTy.denote :=
-    (u.val, (j.val, (l.val, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV msg)))
-  have hx_l : projVal recvQTy (u.val, (j.val, (l.val, preKeyMsgV msg))) = x_l := by
-    rcases msg with ⟨⟨_, _, _, _ | _, _, _⟩, _, _, _⟩ <;> rfl
-  let mxSign : OracleComp AuthSigDdhSpec
-      (authRespTy.denote × fgSimTy.denote × sessAuxLegTy.denote) :=
-    liftGdhToSign ((fgRecvShadowB S F false).eval (.cons (sim_l, (saux_l, x_l)) .nil))
-  have hArm : armEval_recvNoOPK S b pa sim sigB aux (u, (j, (l, msg))) =
-      (fun out => (embedVal authRespTy out.1,
-        ((embedVal fgSimTy out.2.1, sigB), putSauxAtom aux (embedVal sessAuxLegTy out.2.2)))) <$>
-        mxSign := by
-    simp only [armEval_recvNoOPK, fgCoreArm_recv, Comp.eval, Expr.eval, Env.get, pure_bind]
-    rw [liftGdh1_eval]
-    have hArg : projVal (.prod fgSimTy (.prod sessAuxLegTy recvQTy))
-        ((Expr.pair (exprRename Var.succ (.var (.succ (.succ .zero))))
-          (.pair (auxSessSliceE (.snd .v0)) (exprRename Var.succ (.var .zero)))).eval
-          (Env.cons (t := .prod .nat fgAuthShadowAuxTy) (sigB, aux)
-            (.cons (t := authRecvQAtomicTy) (u.val, (j.val, (l.val, preKeyMsgV msg)))
-              (.cons pa (.cons sim (.cons (t := .nat) sigB (.cons aux .nil))))))) =
-        (sim_l, (saux_l, x_l)) := by
-      dsimp only [exprRename, auxSessSliceE, auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE,
-        Expr.eval, Env.get]
-      exact congrArg (fun z => (sim_l, (saux_l, z))) hx_l
-    rw [hArg]
-    refine (bind_map_left (embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy)))
-      mxSign _).trans ?_
-    exact oracleComp_bind_pure_eq_map mxSign _
-  have hon : authSimPred S 0 t := trivial
-  have hn1 : ¬ authSimPred S 1 t := fun h => nomatch h
-  have hn2 : ¬ authSimPred S 2 t := fun h => nomatch h
-  refine ⟨?_, ?_⟩
-  · rw [hArm, oracleComp_map_map]
-    let q_l := (_root_.SignalPqxdh.LegacyCosted.authCodec S).qenc t
-    have hLeg : legacyCoreArmEval S b pa sim sigB t =
-        embedVal (.prod authRespTy (.prod fgSimTy .nat)) <$>
-          (legacyCoreArmComp S b).eval (.cons pa_l (.cons sim_l (.cons (t := .nat) sigB (.cons q_l .nil)))) := by
-      rw [← mapComp_eval tlAuthSigDdh _ (comp_queries_zero_of_zero (fun _ => rfl) _)]
-      unfold legacyCoreArmEval
-      congr 1
-      dsimp only [embedEnv, pa_l, sim_l, q_l]
-      rw [embedVal_projVal, embedVal_projVal, authQenc_eq t]
-      rfl
-    rw [hLeg]
-    dsimp only [legacyCoreArmComp, a1gPre2C, fgStep2C,
-      _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
-      bindV, caseSumV, v, q_l, t]
-    simp only [Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs,
-      pure_bind, liftGdhComp_eval]
-    rw [embed_bind_liftGdhToSign sigB]
-    rw [← (fgRecvShadowB_sim S b false _ _ _ c t
-      sim_l saux_l x_l sim aux rfl rfl
-      (embedVal_projVal fgSimTy sim) (embedVal_projVal sessAuxLegTy saux_atom)
-      hon hn1 hn2 hbound hroom hInv).1, liftGdhToSign_map, oracleComp_map_map]
-    rfl
-  · intro pOut hpOut
-    rw [hArm, support_map _ mxSign, Set.mem_image] at hpOut
-    rcases hpOut with ⟨out, houtSign, rfl⟩
-    have hSim2 := (fgRecvShadowB_sim S b false
-      (.zero : Var [fgSimTy, recvQTy] fgSimTy)
-      (.succ .zero : Var [fgSimTy, recvQTy] recvQTy)
-      (.cons sim_l (.cons x_l .nil)) c t sim_l saux_l x_l sim aux rfl rfl
-      (embedVal_projVal fgSimTy sim) (embedVal_projVal sessAuxLegTy saux_atom)
-      hon hn1 hn2 hbound hroom hInv).2
-    exact hSim2 out (mem_support_liftGdhToSign houtSign)
+    FgArmSim S b (fun p => AuthQuery.recvNoOPK p.1 p.2.1 p.2.2.1 p.2.2.2) (armEval_recvNoOPK S b) :=
+  fun c pa sim sigB aux ⟨u, j, l, msg⟩ hbound hroom hInv =>
+    fgArmSim_recv_core S b false c pa sim sigB aux u j l msg hbound hroom hInv
 
 end Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSimRecv

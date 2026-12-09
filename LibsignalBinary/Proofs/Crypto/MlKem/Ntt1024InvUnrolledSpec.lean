@@ -31,7 +31,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvUnrolledSpec
 
-open Carbon (SepProp Dfrac ptsToU128 sepConj)
+open AtomSep (SepProp Dfrac ptsToU128 sepConj)
 open CryptoGames.MLKEM (
   Poly16 zetasTimesMontgomeryR neonBarrettReduce16 neonMontgomeryMul16
   neonInvNttStage16 neonInvNttMontgomery16

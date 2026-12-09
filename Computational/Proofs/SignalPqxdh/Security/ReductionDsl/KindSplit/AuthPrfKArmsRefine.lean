@@ -15,6 +15,7 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfSend
 public import Computational.Proofs.SignalPqxdh.AtomicLift -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimPrfBase -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfSharedEval -- proof-setup: allow-public-import
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthPrfMkHmArmsElim
 
 /-!
 # Shadow-writing hoisted PRF/AEAD/HMAC branches refine the originals (E8 Auth refine)
@@ -56,131 +57,9 @@ local macro "unfold_vhelpers" : tactic => `(tactic| (
 
 local macro "norm_eval" : tactic => `(tactic| simp only [v, Expr.eval,
   Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfRecvShadowRefine.ext_step_wk,
-  ext_refl_wk, get_cons_succ, get_cons_zero, optSnd_eval, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2, Bool.false_eq_true, Bool.true_eq_false,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.boolOr,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.boolBeq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eCaseOpt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eCaseSum,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eMap,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.litB,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.catB,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesCons,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.widenB,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.takeKB,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesLen,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesBeq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesVarint,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.u32OfNat,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.u32Beq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peSecIKA0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peIkAPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peSecIKAsign,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peIkSignPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peCorrupted,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sbSpkSk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sbSpkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sbPqspkSk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sbPqspkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.oeOpkSk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.oeOpkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.oeConsumed,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbIkB,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbSpkId,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbSpkB,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbSpkSig,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbOpkB?,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbPqspkId,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbPqspkB,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbPqspkSig,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.hdrIkAPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.hdrEkAPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.hdrSpkId,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.hdrOpkId?,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.hdrPqspkId,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.hdrKemCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkmHdr,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkmEphAPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkmPqRatchetMsg,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkmAeadCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soA0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soB0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soSb,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soOb,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soA1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soPk1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soM,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soMatched,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soMarkMatched,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoA0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoB0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoSb,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoA1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoPk1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoM,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoMatched,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoMarkMatched,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roBCorr,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roA0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roB0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roSb,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roOb,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roA1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roPk1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roM,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoBCorr,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoA0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoB0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoSb,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoA1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoPk1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoM,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aseSpkHonest,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asePqspkHonest,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aseEkASk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aseFresh,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aseChallenged,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ikrPqspkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ikrKemCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ikrKemSs,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rkrPqspkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rkrKemCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rkrKemSs,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasSid,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasIkAPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasPeerIkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasPeerSpkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasPeerOpkPk?,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasEkAPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasPeerPqspkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasKemCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasEphAPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasSpqrSalt?,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasDrKey,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasRk1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasMkSeed,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasCk1_1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasMsgKeys,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asSecb,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asHasWonAuth,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asPrincipals,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asSpkBundles,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asOpkEntries,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asSessions,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asUsedSendSessions,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asUsedRecvOPK,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asUsedRecvNoOPK,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asUsedKyberTriples,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asSentOPKEvents,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asSentNoOPKEvents,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asRecvdOPKEvents,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asRecvdNoOPKEvents,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asRoCache,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asRootRoCache,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asAdvKeys,
+  ext_refl_wk, get_cons_succ, get_cons_zero, optSnd_eval, Bool.false_eq_true, Bool.true_eq_false,
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet,
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
   _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsBase,
   _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsInitKemRecs,
   _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsRecvKemRecs,
@@ -188,204 +67,8 @@ local macro "norm_eval" : tactic => `(tactic| simp only [v, Expr.eval,
   _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsfHybrid,
   _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsfRecvCount,
   _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsfMkSaltCache,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.natEq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.natLt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat2Eq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat3Eq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytes2Eq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.optU32Eq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.saltBytesE,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sameSaltKeyE,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.kyberEq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.encEC,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.encKEM,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.firstMsgADE,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.buildSecretsE,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.kyberCheckE,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sessionSlotIndexE,
   _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aNone,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aInitPrin,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aCorr,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aBundle,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aSendFresh,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aSendUnfresh,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aRecvHonest,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aRecvUnfresh,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aDrKey,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aRootKdf,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sendGuardE,
   ↓reduceIte])
-
-/-- Close a cross-context evaluation equality. -/
-local macro "ceq" : tactic => `(tactic| first
-  | (simp only [v, Expr.eval,
-      Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfRecvShadowRefine.ext_step_wk,
-      ext_refl_wk, get_cons_succ, get_cons_zero]; done)
-  | ((try norm_eval) <;> rfl))
-
-local macro "norm_eval_all" : tactic => `(tactic| simp only [v, Expr.eval,
-  Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfRecvShadowRefine.ext_step_wk,
-  ext_refl_wk, get_cons_succ, get_cons_zero, optSnd_eval, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2, Bool.false_eq_true, Bool.true_eq_false,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.boolOr,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.boolBeq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eCaseOpt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eCaseSum,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eMap,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.litB,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.catB,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesCons,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.widenB,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.takeKB,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesLen,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesBeq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesVarint,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.u32OfNat,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.u32Beq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peSecIKA0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peIkAPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peSecIKAsign,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peIkSignPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peCorrupted,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sbSpkSk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sbSpkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sbPqspkSk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sbPqspkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.oeOpkSk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.oeOpkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.oeConsumed,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbIkB,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbSpkId,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbSpkB,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbSpkSig,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbOpkB?,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbPqspkId,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbPqspkB,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbPqspkSig,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.hdrIkAPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.hdrEkAPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.hdrSpkId,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.hdrOpkId?,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.hdrPqspkId,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.hdrKemCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkmHdr,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkmEphAPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkmPqRatchetMsg,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkmAeadCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soA0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soB0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soSb,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soOb,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soA1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soPk1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soM,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soMatched,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.soMarkMatched,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoA0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoB0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoSb,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoA1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoPk1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoM,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoMatched,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.snoMarkMatched,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roBCorr,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roA0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roB0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roSb,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roOb,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roA1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roPk1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.roM,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoBCorr,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoA0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoB0,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoSb,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoA1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoPk1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rnoM,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aseSpkHonest,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asePqspkHonest,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aseEkASk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aseFresh,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aseChallenged,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ikrPqspkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ikrKemCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ikrKemSs,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rkrPqspkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rkrKemCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.rkrKemSs,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasSid,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasIkAPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasPeerIkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasPeerSpkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasPeerOpkPk?,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasEkAPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasPeerPqspkPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasKemCt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasEphAPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasSpqrSalt?,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasDrKey,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasRk1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasMkSeed,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasCk1_1,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.iasMsgKeys,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asSecb,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asHasWonAuth,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asPrincipals,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asSpkBundles,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asOpkEntries,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asSessions,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asUsedSendSessions,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asUsedRecvOPK,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asUsedRecvNoOPK,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asUsedKyberTriples,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asSentOPKEvents,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asSentNoOPKEvents,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asRecvdOPKEvents,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asRecvdNoOPKEvents,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asRoCache,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asRootRoCache,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asAdvKeys,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsBase,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsInitKemRecs,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsRecvKemRecs,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsIdealSessions,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsfHybrid,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsfRecvCount,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsfMkSaltCache,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.natEq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.natLt,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat2Eq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat3Eq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytes2Eq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.optU32Eq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.saltBytesE,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sameSaltKeyE,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.kyberEq,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.encEC,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.encKEM,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.firstMsgADE,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.buildSecretsE,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.kyberCheckE,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sessionSlotIndexE,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aNone,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aInitPrin,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aPk,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aCorr,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aBundle,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aSendFresh,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aSendUnfresh,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aRecvHonest,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aRecvUnfresh,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aDrKey,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.aRootKdf,
-  _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sendGuardE,
-  ↓reduceIte] at *)
 
 /-- Close an early-return `noneDone` goal under `ShElimInv`. -/
 local macro "rett" : tactic => `(tactic| (
@@ -527,19 +210,8 @@ theorem authMkRecvPre_elim {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} (P : Primiti
     simulateQ (primElim0 P)
         ((AuthCoreKArmsBaseH.authMkRecvPreKB S K_on K_ro opk core x sh).eval ρ) =
       simulateQ (primElim0 P)
-        ((AuthCoreKArmsBase.authMkRecvPreKB S K_on K_ro opk core x).eval ρ) := by
-  rw [← id_map (simulateQ (primElim0 P)
-    ((AuthCoreKArmsBase.authMkRecvPreKB S K_on K_ro opk core x).eval ρ))]
-  unfold AuthCoreKArmsBaseH.authMkRecvPreKB AuthCoreKArmsBase.authMkRecvPreKB
-  unfold_vhelpers
-  elL; elL; elL
-  refine el_letEqH _ rfl fun _ hf => ?_
-  elL
-  refine el_letEqH _ rfl fun _ hhst => ?_
-  elL; elL; elL; elL
-  refine el_bindEq _ ((prepRecv_celimP S K_on P opk _ _ _ _ fun _ h => h).eval _ ?_) fun _ => ?_
-  · subst hhst; subst hf; revert hI; norm_eval; exact id
-  exact (id_map _).symm
+        ((AuthCoreKArmsBase.authMkRecvPreKB S K_on K_ro opk core x).eval ρ) :=
+  AuthPrfMkHmArmsElim.authMkRecvPre_elim S K_on K_ro opk P core x sh ρ hI
 
 end Recv
 
@@ -547,24 +219,12 @@ section IntPrep
 
 variable (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
 
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfHoistRefine
-  (checkBundleProvenanceExact_celim spkHonIdealFromPeer_celim)
-
 /-- The HMAC send-prep arm (no shadow) is `primElim0`-equal to the original. -/
 theorem intSendPrep_celim {Γ₁ Γ₂ Δ : List (Ty pqSig)} (P : Primitives)
     (fhst : Var Γ₁ authHybridStateFixedTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     CElim (Γ := Δ) (primElim0 P) (AuthCoreKArmsBaseH.intSendPrepKC S K_on K_ro opk fhst x)
-      (AuthCoreKArmsBase.intSendPrepKC S K_on K_ro opk fhst x) := by
-  unfold AuthCoreKArmsBaseH.intSendPrepKC AuthCoreKArmsBase.intSendPrepKC
-  unfold_vhelpers
-  cB; cB; cB; cB; cB; cB; cI; cI; cO; cB
-  refine CElim.bind (CElim.atom fun ρ => findHonest_elim S K_on P _ _ ρ) ?_
-  cB; cI; cB
-  refine CElim.bind (koskBundleOk_celim S K_on P _ _) ?_
-  cI; cB; cB; cB; cB; cB; cB; cB; cI; cB; cO; cB; cB; cB
-  refine CElim.bind (checkBundleProvenanceExact_celim S K_on P _ _) ?_
-  refine CElim.bind (spkHonIdealFromPeer_celim S K_on P _ _ _) ?_
-  exact CElim.refl _
+      (AuthCoreKArmsBase.intSendPrepKC S K_on K_ro opk fhst x) :=
+  AuthPrfMkHmArmsElim.intSendPrep_celim S K_on K_ro opk P fhst x
 
 end IntPrep
 
@@ -589,48 +249,8 @@ theorem authMkSendPre_elim {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} (P : Primiti
     simulateQ (primElim0 P)
         ((AuthCoreKArmsBaseH.authMkSendPreKB S K_on K_ro opk core x sh).eval ρ) =
       withShMkPre P ((v sh).eval ρ) <$> simulateQ (primElim0 P)
-        ((AuthCoreKArmsBase.authMkSendPreKB S K_on K_ro opk core x).eval ρ) := by
-  unfold AuthCoreKArmsBaseH.authMkSendPreKB AuthCoreKArmsBase.authMkSendPreKB
-  unfold_vhelpers
-  elL; elL; elL
-  refine el_letEqH _ rfl fun _ hf => ?_
-  elL
-  refine el_letEqH _ rfl fun _ hnd => ?_
-  subst hnd
-  simp only [ShElimInv] at hI
-  elR
-  refine el_letEqH _ rfl fun _ hhst => ?_
-  elL; elR; elL; elL; elL; elL; elR; elR; elO; elL
-  refine el_bindEq _ (findHonest_elim S K_on P _ _ _) fun _ => ?_
-  elL; elR; elL
-  refine el_bindEq _ ((koskBundleOk_celim S K_on P _ _).eval _) fun _ => ?_
-  elR; elB; elB; elB; elB
-  refine el_bindEq _ (resolveSigPk_elim S K_on P _ _ _) fun _ => ?_
-  elB; elB; elR; elB; elO; elL; elL; elB; elB
-  refine el_bindEq _ ((checkBundleSpkHonIdeal_celim S K_on P _ _).eval _) fun _ => ?_
-  elL; elL; elL
-  refine el_ite _ rfl ?_ ?_
-  · elB; elB; elB; elO; elL; elL; elL; elL
-    refine el_letEqH _ rfl fun _ hf' => ?_
-    refine el_ite _ rfl ?_ ?_
-    · elB
-      exact el_ret _ (Prod.ext rfl rfl)
-    refine el_ite _ rfl ?_ ?_
-    · elB; elB
-      refine el_bind _ (withShF P) (finishSendMk_elim S K_on P _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_)
-        fun _ => ?_
-      · subst hf' hf; revert hI; norm_eval; exact id
-      exact el_ret _ rfl
-    · elB; elB; elB
-      refine el_bind _ (withShF P) (finishSendMk_elim S K_on P _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_)
-        fun _ => ?_
-      · subst hf' hf; revert hI; norm_eval; exact id
-      exact el_ret _ rfl
-  · elB; elB; elB; elB; elL; elB; elL; elL; elB; elB; elL; elL; elL; elB; elB; elB; elO; elL; elL
-    elB; elL; elB
-    refine el_bind _ (withSh P) (finishSend_elim S K_on P _ _ _ _ ?_) fun _ => ?_
-    · subst hhst; subst hf; revert hI; norm_eval; exact id
-    exact el_ret _ rfl
+        ((AuthCoreKArmsBase.authMkSendPreKB S K_on K_ro opk core x).eval ρ) :=
+  AuthPrfMkHmArmsElim.authMkSendPre_elim S K_on K_ro opk P core x sh ρ hI
 
 end MkSend
 
@@ -714,15 +334,8 @@ theorem hmSend_elim {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List (Ty pqSig)} (P : Pr
     simulateQ (primElim0 P)
         ((AuthCoreKArmsBaseH.hmSendKC S K_on K_ro opk jt fhst mst x sh).eval ρ) =
       withShP P <$> simulateQ (primElim0 P)
-        ((AuthCoreKArmsBase.hmSendKC S K_on K_ro opk jt fhst mst x).eval ρ) := by
-  unfold AuthCoreKArmsBaseH.hmSendKC AuthCoreKArmsBase.hmSendKC
-  unfold_vhelpers
-  simp only [ShElimInv] at hI
-  refine el_ite _ rfl (el_ret _ (by refine congrArg Sum.inl (Prod.ext rfl ?_); assumption)) ?_
-  refine el_bindEq _ ((intSendPrep_celim S K_on K_ro opk P _ _).eval _) fun _ => ?_
-  refine el_caseOpt _ rfl
-    (el_ret _ (by refine congrArg Sum.inl (Prod.ext rfl ?_); assumption)) fun _ => ?_
-  exact hmSendTail_elim P S K_on opk _ _ _ _ _ _ _ hI
+        ((AuthCoreKArmsBase.hmSendKC S K_on K_ro opk jt fhst mst x).eval ρ) :=
+  AuthPrfMkHmArmsElim.hmSend_elim S K_on K_ro opk P jt fhst mst x sh ρ hI
 
 end HmSend
 
@@ -730,7 +343,6 @@ section Scan
 
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (findMV eCaseOpt idealAuthSessionTy
   handshakeHdrTy matchIdealHC matchIdealAuthHandshakeC p8PeerTy)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfRecvShadowRefine (fstProj_eval)
 
 /-- **Advantage side, scan segment, continuation form.** The shadow scan followed by the `.fst`
 projection refines the ideal-session scan, for any output map of the continuation. -/
@@ -752,15 +364,8 @@ theorem scanSeg_el {Γs Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ : List (Ty pqSig)} {u t' :
             .none fun p => .some (.fst (v p)))) k')).eval ρ) =
     f <$> simulateQ (primElim0 P)
       ((Comp.bind (findMV n LO fun s => matchIdealAuthHandshakeC ikB spkB opkB? pqspkB hdr s)
-          k).eval ρ) := by
-  simp only [Comp.eval, pure_bind]
-  rw [scanHC_eval, scanO_eval, simulateQ_bind, simulateQ_bind, scan_elim P n _ _ _ _ _ hl,
-    bind_map_left, map_bind]
-  congr 1
-  funext m
-  rw [hk, fstProj_eval, Option.map_map]
-  congr
-  cases m <;> rfl
+          k).eval ρ) :=
+  AuthPrfMkHmArmsElim.scanSeg_el P n LH LO ikB spkB opkB? pqspkB hdr f k' k ρ hl hk
 
 end Scan
 
@@ -1033,18 +638,8 @@ theorem hmSchedPrepTailK_eval (K_ro : ℕ) {Γst Γsec ΓbE Γmsg Γun Γs : Lis
         (Var.zero : Var (.opt idealAuthSessionTy :: .opt (.prod idealAuthSessionTy p8PeerTy) :: Γs) _)).eval
         (.cons a (.cons b ρ)) =
       (hmSchedPrepTailK K_ro st secrets bE msg isUncorr
-        (Var.zero : Var (.opt idealAuthSessionTy :: Γs) _)).eval (.cons a ρ) := by
-  have hren :
-      hmSchedPrepTailK (Δ := .opt idealAuthSessionTy :: .opt (.prod idealAuthSessionTy p8PeerTy) :: Γs)
-          K_ro st secrets bE msg isUncorr
-          (Var.zero : Var (.opt idealAuthSessionTy :: .opt (.prod idealAuthSessionTy p8PeerTy) :: Γs) _) =
-        Computational.Proofs.SignalPqxdh.AtomicLift.compRename
-          (Computational.Proofs.SignalPqxdh.AtomicLift.liftRen Var.succ)
-          (hmSchedPrepTailK (Δ := .opt idealAuthSessionTy :: Γs) K_ro st secrets bE msg isUncorr
-            (Var.zero : Var (.opt idealAuthSessionTy :: Γs) _)) := rfl
-  rw [hren]
-  refine Computational.Proofs.SignalPqxdh.AtomicLift.compRename_eval _ _ _ _ fun v => ?_
-  cases v <;> rfl
+        (Var.zero : Var (.opt idealAuthSessionTy :: Γs) _)).eval (.cons a ρ) :=
+  AuthPrfMkHmArmsElim.hmSchedPrepTailK_eval K_ro st secrets bE msg isUncorr ρ a b
 
 end HmSchedTail
 
@@ -1061,17 +656,8 @@ theorem hmSchedPrep_elim {Γ₀ Δ : List (Ty pqSig)} (P : Primitives) (sh : Var
     [Ext Γ₀ Δ] (a : Expr pqxdhOps Δ schedPrepArgsTy) (ρ : Env Δ)
     (hI : ShElimInv P ((v sh).eval ρ) ((ahsIdealSessions (.fst a)).eval ρ)) :
     simulateQ (primElim0 P) ((AuthCoreKArmsBaseH.hmSchedPrepKC S K_on K_ro sh a).eval ρ) =
-      simulateQ (primElim0 P) ((AuthCoreKArmsBase.hmSchedPrepKC S K_on K_ro a).eval ρ) := by
-  rw [← id_map (simulateQ (primElim0 P) ((AuthCoreKArmsBase.hmSchedPrepKC S K_on K_ro a).eval ρ))]
-  unfold AuthCoreKArmsBaseH.hmSchedPrepKC AuthCoreKArmsBase.hmSchedPrepKC
-  unfold_vhelpers
-  refine el_letEqH _ rfl fun _ ha => ?_
-  refine el_letEqH _ rfl fun _ hh => ?_
-  elL; elL; elL; elL; elL; elL; elL; elB; elL; elL; elL; elL
-  refine scanSeg_el P _ _ _ _ _ _ _ _ id _ _ _ ?_ fun _ _ => ?_
-  · subst hh ha; revert hI; norm_eval; exact id
-  rw [id_map]
-  exact congrArg _ (hmSchedPrepTailK_eval K_ro _ _ _ _ _ _ _ _)
+      simulateQ (primElim0 P) ((AuthCoreKArmsBase.hmSchedPrepKC S K_on K_ro a).eval ρ) :=
+  AuthPrfMkHmArmsElim.hmSchedPrep_elim S K_on K_ro P sh a ρ hI
 
 /-- **Advantage side** of the HMAC schedule step. -/
 theorem hmSched_elim {Γ₀ Δ : List (Ty pqSig)} (P : Primitives) (sh : Var Γ₀ idealShadowTy)
@@ -1079,18 +665,8 @@ theorem hmSched_elim {Γ₀ Δ : List (Ty pqSig)} (P : Primitives) (sh : Var Γ�
     (hI : ShElimInv P ((v sh).eval ρ)
       ((ahsIdealSessions (.fst (.fst (.snd (.snd (.snd a)))))).eval ρ)) :
     simulateQ (primElim0 P) ((AuthCoreKArmsBaseH.hmSchedKC S K_on K_ro sh a).eval ρ) =
-      simulateQ (primElim0 P) ((AuthCoreKArmsBase.hmSchedKC S K_on K_ro a).eval ρ) := by
-  rw [← id_map (simulateQ (primElim0 P) ((AuthCoreKArmsBase.hmSchedKC S K_on K_ro a).eval ρ))]
-  unfold AuthCoreKArmsBaseH.hmSchedKC AuthCoreKArmsBase.hmSchedKC
-  unfold_vhelpers
-  refine el_letEqH _ rfl fun _ ha => ?_
-  elL; elL; elL
-  refine el_letEqH _ rfl fun _ hpa => ?_
-  elL
-  refine el_bindEq _ (hmSchedPrep_elim S K_on K_ro P _ _ _ ?_) fun _ => ?_
-  · subst hpa ha; revert hI; norm_eval; exact id
-  refine el_caseOpt _ rfl (el_ret _ rfl) fun _ => ?_
-  rw [id_map]
+      simulateQ (primElim0 P) ((AuthCoreKArmsBase.hmSchedKC S K_on K_ro a).eval ρ) :=
+  AuthPrfMkHmArmsElim.hmSched_elim S K_on K_ro P sh a ρ hI
 
 /-- **Advantage side** of the HMAC recv tail, given the shadow invariant against the
 decapsulated state's ideal sessions. -/
@@ -1102,17 +678,8 @@ theorem hmRecvTail_elim {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Γ₆ Δ : List (Ty pqSig
     simulateQ (primElim0 P)
         ((AuthCoreKArmsBaseH.hmRecvTailKC S K_on K_ro opk jt fhst mst x d sh).eval ρ) =
       simulateQ (primElim0 P)
-        ((AuthCoreKArmsBase.hmRecvTailKC S K_on K_ro opk jt fhst mst x d).eval ρ) := by
-  rw [← id_map (simulateQ (primElim0 P)
-    ((AuthCoreKArmsBase.hmRecvTailKC S K_on K_ro opk jt fhst mst x d).eval ρ))]
-  unfold AuthCoreKArmsBaseH.hmRecvTailKC AuthCoreKArmsBase.hmRecvTailKC
-  unfold_vhelpers
-  elL; elL; elL; elL; elL; elL
-  refine el_letEqH _ rfl fun _ hd => ?_
-  elL; elL
-  refine el_bindEq _ (hmSched_elim S K_on K_ro P _ _ _ ?_) fun _ => ?_
-  · subst hd; revert hI; norm_eval; exact id
-  rw [id_map]
+        ((AuthCoreKArmsBase.hmRecvTailKC S K_on K_ro opk jt fhst mst x d).eval ρ) :=
+  AuthPrfMkHmArmsElim.hmRecvTail_elim S K_on K_ro opk P jt fhst mst x d sh ρ hI
 
 end HmRecv
 
@@ -1123,25 +690,13 @@ variable (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (hmRecvDataTy hmPreTy hmPreHTy muStTy
   hmRecvPrepC)
 open _root_.SignalPqxdh.Security.ReductionDsl (HoldsOnLeaves)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimPrfBase
-  (hl_letV hl_letV_eq hl_bindV hl_ite hl_caseOptV hl_caseSumV hl_ret)
 
 /-- Leaf invariants transfer through any simulation into `OracleComp`. -/
 theorem holdsOnLeaves_simulateQ {ι ι' : Type} {spec : OracleSpec.{0, 0} ι}
     {spec' : OracleSpec.{0, 0} ι'} {α : Type} (impl : QueryImpl spec (OracleComp spec'))
     {Q : α → Prop} {m : OracleComp spec α} (hm : HoldsOnLeaves Q m) :
-    HoldsOnLeaves Q (simulateQ impl m) := by
-  classical
-  have he : (m >>= fun a => Pure.pure (a, decide (Q a))) = (m >>= fun a => Pure.pure (a, true)) :=
-    hm.bind_congr _ _ (fun a ha => by simp [ha])
-  refine ⟨fun {β} F G hFG => ?_⟩
-  let H : α × Bool → OracleComp spec' β := fun p => if p.2 then G p.1 else F p.1
-  have hF : F = fun a => H (a, decide (Q a)) := by
-    funext a; by_cases ha : Q a <;> simp [H, ha, hFG a]
-  have hG : G = fun a => H (a, true) := by funext a; simp [H]
-  have he' := congrArg (fun x => simulateQ impl x >>= H) he
-  simp only [simulateQ_bind, simulateQ_pure, bind_assoc, pure_bind] at he'
-  rw [hF, hG]; exact he'
+    HoldsOnLeaves Q (simulateQ impl m) :=
+  AuthPrfMkHmArmsElim.holdsOnLeaves_simulateQ impl hm
 
 /-- `el_bindEq`, with the continuation relation needed only on the leaves of the shared prefix. -/
 theorem el_bindEqLeaves {Γ' Γ : List (Ty pqSig)} {a t t' : Ty pqSig} (P : Primitives)
@@ -1153,9 +708,8 @@ theorem el_bindEqLeaves {Γ' Γ : List (Ty pqSig)} {a t t' : Ty pqSig} (P : Prim
     (hk : ∀ x, Q x → simulateQ (primElim0 P) (k'.eval (.cons x ρ')) =
       f <$> simulateQ (primElim0 P) (k.eval (.cons x ρ))) :
     simulateQ (primElim0 P) ((Comp.bind c' k').eval ρ') =
-      f <$> simulateQ (primElim0 P) ((Comp.bind c k).eval ρ) := by
-  simp only [Comp.eval, simulateQ_bind, h, map_bind]
-  exact (holdsOnLeaves_simulateQ _ hQ).bind_congr _ _ hk
+      f <$> simulateQ (primElim0 P) ((Comp.bind c k).eval ρ) :=
+  AuthPrfMkHmArmsElim.el_bindEqLeaves P Q h hQ hk
 
 /-- `el_caseOpt`, remembering the scrutinee in the `some` branch. -/
 theorem el_caseOptH {Γ' Γ : List (Ty pqSig)} {a t t' : Ty pqSig} (P : Primitives)
@@ -1168,11 +722,8 @@ theorem el_caseOptH {Γ' Γ : List (Ty pqSig)} {a t t' : Ty pqSig} (P : Primitiv
     (hs : ∀ x, e.eval ρ = some x → simulateQ (primElim0 P) (s'.eval (.cons x ρ')) =
       f <$> simulateQ (primElim0 P) (s.eval (.cons x ρ))) :
     simulateQ (primElim0 P) ((Comp.caseOpt e' n' s').eval ρ') =
-      f <$> simulateQ (primElim0 P) ((Comp.caseOpt e n s).eval ρ) := by
-  simp only [Comp.eval, he]
-  cases h : e.eval ρ with
-  | none => exact hn
-  | some x => exact hs x h
+      f <$> simulateQ (primElim0 P) ((Comp.caseOpt e n s).eval ρ) :=
+  AuthPrfMkHmArmsElim.el_caseOptH P he hn hs
 
 /-- Leaf predicate: a successful HMAC recv prep output carries a decapsulated state whose ideal
 sessions are `I0`. -/
@@ -1187,46 +738,8 @@ theorem hmRecvPrep_idealS {Γ₁ Γ₂ Δ : List (Ty pqSig)} (K : ℕ)
     (fhst : Var Γ₁ authHybridStateFixedTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (ρ : Env Δ) :
     HoldsOnLeaves (HstDecIdealEq ((ahsIdealSessions (ahsfHybrid (v fhst))).eval ρ))
-      ((hmRecvPrepC S K opk fhst x).eval ρ) := by
-  have hNone : ∀ {Γ' : List (Ty pqSig)} (ρ' : Env Γ'),
-      HoldsOnLeaves (HstDecIdealEq ((ahsIdealSessions (ahsfHybrid (v fhst))).eval ρ))
-        ((Comp.ret (I := pqPrimIface) (Expr.none : Expr pqxdhOps Γ' (.opt hmRecvDataTy))).eval ρ') :=
-    fun _ => HoldsOnLeaves.pure (by intro _ h; cases h)
-  unfold hmRecvPrepC
-  refine hl_letV_eq fun hst hhstEq => ?_
-  refine hl_letV fun _ => ?_
-  iterate 3 refine hl_letV fun _ => ?_
-  refine hl_ite (hNone _) ?_
-  refine hl_ite (hNone _) ?_
-  refine hl_bindV fun _ => ?_
-  refine hl_ite (hNone _) ?_
-  refine hl_caseOptV (hNone _) fun _ => ?_
-  refine hl_caseOptV (hNone _) fun _ => ?_
-  iterate 2 refine hl_letV fun _ => ?_
-  refine hl_bindV fun _ => ?_
-  refine hl_caseSumV (fun _ => hNone _) fun _ => ?_
-  refine hl_letV fun _ => ?_
-  iterate 2 refine hl_bindV fun _ => ?_
-  refine hl_ite (hNone _) ?_
-  refine hl_bindV fun _ => ?_
-  refine hl_caseOptV (hNone _) fun _ => ?_
-  refine hl_letV fun _ => ?_
-  refine hl_letV_eq fun hstDec hhstDecEq => ?_
-  iterate 4 refine hl_bindV fun _ => ?_
-  refine hl_letV fun _ => ?_
-  refine hl_bindV fun _ => ?_
-  refine hl_ret ?_
-  intro d hSome
-  simp only [v, Expr.eval,
-    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfRecvShadowRefine.ext_step_wk,
-    ext_refl_wk, get_cons_succ, get_cons_zero] at hSome
-  cases hSome
-  subst hhstDecEq hhstEq
-  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsUpd, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsMk, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsBase,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsInitKemRecs, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsRecvKemRecs,
-    ahsIdealSessions, ahsfHybrid, v, Expr.eval]
-  simp only [Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfRecvShadowRefine.ext_step_wk,
-    ext_refl_wk, get_cons_succ, get_cons_zero]
+      ((hmRecvPrepC S K opk fhst x).eval ρ) :=
+  AuthPrfMkHmArmsElim.hmRecvPrep_idealS S opk K fhst x ρ
 
 /-- The HMAC recv output map on the advantage side when the shadow passes through unchanged. -/
 @[expose] def withShK (sh0 : idealShadowTy.denote) : hmPreTy.denote → hmPreHTy.denote :=
@@ -1241,16 +754,8 @@ theorem hmRecv_elim {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List (Ty pqSig)} (P : Pr
     simulateQ (primElim0 P)
         ((AuthCoreKArmsBaseH.hmRecvKC S K_on K_ro opk jt fhst mst x sh).eval ρ) =
       withShK ((v sh).eval ρ) <$> simulateQ (primElim0 P)
-        ((AuthCoreKArmsBase.hmRecvKC S K_on K_ro opk jt fhst mst x).eval ρ) := by
-  unfold AuthCoreKArmsBaseH.hmRecvKC AuthCoreKArmsBase.hmRecvKC
-  unfold_vhelpers
-  refine el_bindEqLeaves P (HstDecIdealEq _) rfl (hmRecvPrep_idealS S opk K_on fhst x ρ) fun d hd => ?_
-  refine el_caseOptH P rfl (el_ret _ ?_) fun d' hdd => ?_
-  · norm_eval; rfl
-  refine el_bindEq _ (hmRecvTail_elim S K_on K_ro opk P _ _ _ _ _ _ _ ?_) fun _ => ?_
-  · have hd' := hd d' (by revert hdd; norm_eval; exact id)
-    revert hI hd'; norm_eval; intro hI hd'; rw [hd']; exact hI
-  exact el_ret _ (by norm_eval; rfl)
+        ((AuthCoreKArmsBase.hmRecvKC S K_on K_ro opk jt fhst mst x).eval ρ) :=
+  AuthPrfMkHmArmsElim.hmRecv_elim S K_on K_ro opk P jt fhst mst x sh ρ hI
 
 end HmRecvTop
 

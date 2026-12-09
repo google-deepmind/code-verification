@@ -5,6 +5,21 @@ atoms = "Generated/HashbrownAtoms.lean"
 out_dir = "Generated"
 
 [[fn]]
+atom = "hashbrown_len"
+fn_name = "hbLen"
+out = "LenDecomp.lean"
+
+[[fn]]
+atom = "hashbrown_is_empty"
+fn_name = "hbIsEmpty"
+out = "IsEmptyDecomp.lean"
+
+[[fn]]
+atom = "hashbrown_clear"
+fn_name = "hbClear"
+out = "ClearDecomp.lean"
+
+[[fn]]
 atom = "hashbrown_contains_key"
 fn_name = "hbContainsKey"
 out = "ContainsKeyDecomp.lean"
@@ -18,3 +33,13 @@ out = "GetDecomp.lean"
 atom = "hashbrown_remove"
 fn_name = "hbRemove"
 out = "RemoveDecomp.lean"
+
+[[fn]]
+atom = "hashbrown_new"
+fn_name = "hbNew"
+out = "NewDecomp.lean"
+
+[[fn]]
+atom = "hashbrown_drop"
+fn_name = "hbDrop"
+out = "DropDecomp.lean"

@@ -32,8 +32,8 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base
 
-open Carbon (SepProp SepPersistent Dfrac MachineRegs AbiSpec ptsTo ptsToUninit ptsToU64 emp sepConj)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (SepProp SepPersistent Dfrac MachineRegs AbiSpec ptsTo ptsToUninit ptsToU64 emp sepConj)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Common (
   p25519 fpAdd fpSub fpNeg fpMul fpSq fpPow fpInv sqrtM1 edD recoverXEven
   leBytesToNat natToLeBytes
@@ -97,10 +97,10 @@ theorem ptsTo_fe51Bytes_eq (ptr : BitVec 64) (dq : Dfrac) (fe : Fe51) :
     simp [Arm64.leBytes64]
   dsimp only [fe51Bytes, fe51PtsTo, ptsToU64]
   simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp [hlen8]), hlen8]
-  rw [Carbon.ptsTo_append (by simp [hlen8]), hlen8]
-  rw [Carbon.ptsTo_append (by simp [hlen8]), hlen8]
-  rw [Carbon.ptsTo_append (by simp [hlen8]), hlen8]
+  rw [AtomSep.ptsTo_append (by simp [hlen8]), hlen8]
+  rw [AtomSep.ptsTo_append (by simp [hlen8]), hlen8]
+  rw [AtomSep.ptsTo_append (by simp [hlen8]), hlen8]
+  rw [AtomSep.ptsTo_append (by simp [hlen8]), hlen8]
   simp only [BitVec.add_assoc]
   rfl
 
@@ -1211,11 +1211,7 @@ instance instSepPersistentField51LoadedCtx (pl : LinkPlacement) :
   pre := fun _ => emp
   post := fun rb rb' => ⌜rb'.x0 = (rb.x0.truncate 8).zeroExtend 64⌝
 
-theorem subtleBlackBoxU8Spec_frameX16 : subtleBlackBoxU8Spec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem subtleBlackBoxU8Spec_frameX30 : subtleBlackBoxU8Spec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames subtleBlackBoxU8Spec
 
 /-- Specialized 32-byte slice comparison `<[u8] as ConstantTimeEq>::ct_eq` (`x0 = ptrA`, `x1 = ptrB`). -/
 @[expose] def subtleCtEq32Spec (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac)
@@ -1235,15 +1231,7 @@ theorem subtleBlackBoxU8Spec_frameX30 : subtleBlackBoxU8Spec.FrameX30 :=
     ptsTo ptrA dqA bsA ∗
     ptsTo ptrB dqB bsB
 
-theorem subtleCtEq32Spec_frameX16 (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac)
-    (bsA bsB : List (BitVec 8)) :
-    (subtleCtEq32Spec ptrA ptrB dqA dqB bsA bsB).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem subtleCtEq32Spec_frameX30 (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac)
-    (bsA bsB : List (BitVec 8)) :
-    (subtleCtEq32Spec ptrA ptrB dqA dqB bsA bsB).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames subtleCtEq32Spec
 
 /-- AAPCS64 `x8`-sret contract for `FieldElement51::to_bytes(out_x8, in_x0)`. -/
 @[expose] def fe51ToBytesSpec (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) : AbiSpec where
@@ -1260,12 +1248,6 @@ theorem subtleCtEq32Spec_frameX30 (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac)
     ptsTo outPtr .full (natToLeBytes 32 (fe51ToFp fe)) ∗
     ptsTo inPtr dqIn (fe51Bytes fe)
 
-theorem fe51ToBytesSpec_frameX16 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) :
-    (fe51ToBytesSpec outPtr inPtr dqIn fe).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem fe51ToBytesSpec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) :
-    (fe51ToBytesSpec outPtr inPtr dqIn fe).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fe51ToBytesSpec
 
 end LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base

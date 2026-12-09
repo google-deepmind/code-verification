@@ -216,7 +216,7 @@ theorem nSendNoOpkEff_le_N_dh (S : Setup) : nSendNoOpkEff S ≤ S.N_dh := by
     (pa : Var Γ₁ paramsTy) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ sendQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] :
     (fgSendC (Δ := Δ) S K true pa sim x).costUB =
-      91263 + 6856 * K + 1169 * min K S.N_dh + bits (nSendOpkEff S) := by
+      91299 + 6856 * K + 1169 * min K S.N_dh + bits (nSendOpkEff S) := by
   simp only [fgSendC, sendGuardE, findHonestC_costUB, koskBundleOkPowsC_costUB,
     resolveSigPkC_costUB, lookupSpkSkC_costUB, twoSideC_costUB, twoSideOptC_costUB,
     patchC_costUB, mkSecretPosC_costUB, rootPatchC_costUB, firstMsgADE_costUB, sidEq_costUB,
@@ -238,7 +238,7 @@ theorem nSendNoOpkEff_le_N_dh (S : Setup) : nSendNoOpkEff S ≤ S.N_dh := by
     (pa : Var Γ₁ paramsTy) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ sendQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] :
     (fgSendC (Δ := Δ) S K false pa sim x).costUB =
-      91264 + 6856 * K + 1169 * min K S.N_dh + bits (nSendNoOpkEff S) + bits S.N_send_opk_tot := by
+      91300 + 6856 * K + 1169 * min K S.N_dh + bits (nSendNoOpkEff S) + bits S.N_send_opk_tot := by
   simp only [fgSendC, sendGuardE, findHonestC_costUB, koskBundleOkPowsC_costUB,
     resolveSigPkC_costUB, lookupSpkSkC_costUB, twoSideC_costUB, twoSideOptC_costUB,
     patchC_costUB, mkSecretPosC_costUB, rootPatchC_costUB, firstMsgADE_costUB, sidEq_costUB,
@@ -259,7 +259,7 @@ theorem nSendNoOpkEff_le_N_dh (S : Setup) : nSendNoOpkEff S ≤ S.N_dh := by
 
 @[simp] theorem fgRecvC_true_costUB (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (fgRecvC (Δ := Δ) S K true sim x).costUB = 76836 + 3511 * K + 412 * min K S.N_dh := by
+    (fgRecvC (Δ := Δ) S K true sim x).costUB = 76908 + 3511 * K + 412 * min K S.N_dh := by
   simp only [fgRecvC, findHonestC_costUB, koskSenderOkPowsC_costUB, optU32Eq_costUB,
     kyberCheckE_costUB, twoSideC_costUB, twoSideOptC_costUB, patchC_costUB, rootPatchC_costUB,
     firstMsgADE_costUB,
@@ -280,7 +280,7 @@ theorem nSendNoOpkEff_le_N_dh (S : Setup) : nSendNoOpkEff S ≤ S.N_dh := by
 
 @[simp] theorem fgRecvC_false_costUB (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (fgRecvC (Δ := Δ) S K false sim x).costUB = 76807 + 3446 * K + 412 * min K S.N_dh := by
+    (fgRecvC (Δ := Δ) S K false sim x).costUB = 76879 + 3446 * K + 412 * min K S.N_dh := by
   simp only [fgRecvC, findHonestC_costUB, koskSenderOkPowsC_costUB, optU32Eq_costUB,
     kyberCheckE_costUB, twoSideC_costUB, twoSideOptC_costUB, patchC_costUB, rootPatchC_costUB,
     firstMsgADE_costUB,
@@ -301,7 +301,7 @@ theorem nSendNoOpkEff_le_N_dh (S : Setup) : nSendNoOpkEff S ≤ S.N_dh := by
 
 @[simp] theorem fgRecvB_true_costUB (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (fgRecvB (Δ := Δ) S K true sim x).costUB = 76951 + 3511 * K + 412 * min K S.N_dh := by
+    (fgRecvB (Δ := Δ) S K true sim x).costUB = 77023 + 3511 * K + 412 * min K S.N_dh := by
   simp only [fgRecvB, fgRecvC_true_costUB, letV, Comp.iteC, Comp.costUB_letC,
     Expr.boolNot, Expr.boolAnd, Expr.litNat, natEq, aNone,
     fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, fsMk, fsUpd,
@@ -311,7 +311,7 @@ theorem nSendNoOpkEff_le_N_dh (S : Setup) : nSendNoOpkEff S ≤ S.N_dh := by
 
 @[simp] theorem fgRecvB_false_costUB (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (fgRecvB (Δ := Δ) S K false sim x).costUB = 76922 + 3446 * K + 412 * min K S.N_dh := by
+    (fgRecvB (Δ := Δ) S K false sim x).costUB = 76994 + 3446 * K + 412 * min K S.N_dh := by
   simp only [fgRecvB, fgRecvC_false_costUB, letV, Comp.iteC, Comp.costUB_letC,
     Expr.boolNot, Expr.boolAnd, Expr.litNat, natEq, aNone,
     fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, fsMk, fsUpd,

@@ -42,13 +42,13 @@ public section
 namespace LibsignalBinary.Proofs.Cli.SpqrSendOwn
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails MachineRegs
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit regsOwn
   sepExists_elim sepExists_intro sepConj_mono_left sepConj_mono_right
   pure_sepConj_elim_left pure_sepConj_intro_left ptsTo_append
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (
   Error StatesResult SpqrApiResult Send

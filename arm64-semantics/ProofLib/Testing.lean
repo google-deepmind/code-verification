@@ -23,6 +23,7 @@ public import ProofLib.Testing.BlockChunkTest
 public import ProofLib.Testing.ProstCodecTest
 public import ProofLib.Testing.RustReprTest
 public import ProofLib.Testing.SubAtomSimdStackStopTest
+public import ProofLib.Testing.PartialLoopTests
 public import ProofLib.Testing.SepFrameScalingTests
 public import ProofLib.Testing.Compat
 public import ProofLib.Testing.VmGib2DisjointTests
@@ -33,8 +34,10 @@ public import ProofLib.Testing.StructPackCrossModFixtures
 public import ProofLib.Testing.CoreAndCarveTests
 public import ProofLib.Testing.StaticCarveSmoke
 public import ProofLib.Testing.StepperAndFpTests
+public import ProofLib.Testing.StepperPerfBench
 public import ProofLib.Testing.StepperSmoke
 public import ProofLib.Testing.DslBridgeTests
+public import ProofLib.Testing.RustDemangleTests
 public import ProofLib.Testing.BvRedesignTest
 public import ProofLib.Testing.BvReflectionBench
 public import ProofLib.Testing.BvSmtTest
@@ -82,9 +85,30 @@ public import ProofLib.Testing.VDec.BatchV0762Tests
 public import ProofLib.Testing.VDec.HighRoiBatchTests
 public import ProofLib.Testing.VDec.Wave2DecompileTests
 public import ProofLib.Testing.VDec.Wave2InfraTests
+public import ProofLib.Testing.VDec.FnStackArgsTests
+public import ProofLib.Testing.VDec.NeonSimdVDecTests
+public import ProofLib.Testing.VDec.StuckExitCallIndirectVregTests
+public import ProofLib.Testing.VDec.IrTacticsPerfTests
+public import ProofLib.Testing.VDec.LiftMacroV2Tests
+public import ProofLib.Testing.VDec.MProgAutoTests
+public import ProofLib.Testing.VDec.MProgTheoryTests
+public import ProofLib.Testing.VDec.Wave7ErgonomicsTests
 public import ProofLib.Testing.FulminateTests
 public import ProofLib.Testing.AbiFlavorTests
 public import ProofLib.Testing.OsPortableModelTests
+public import ProofLib.Testing.IpmTests
+public import ProofLib.Testing.IpmDslTests
+public import ProofLib.Testing.AbiV2Tests
+public import ProofLib.Testing.VDec.VDecV2Tests
+public import ProofLib.Testing.Effects.Specs
+public import ProofLib.Testing.Effects.Soundness
+public import ProofLib.Testing.Effects.DitProofs
+public import ProofLib.Testing.Effects.CtUpperProof
+public import ProofLib.Testing.Effects.CatEquivProof
+public import ProofLib.Testing.Effects.ResourcesTest
+public import ProofLib.Testing.PlacementTransportTests
+public import ProofLib.Testing.BitOpsLimbsTests
+public import ProofLib.Testing.StackFrameBvSolvePerfTests
 
 /-!
 # ProofLib Regression & Soundness Test Umbrella (`ProofLib.Testing`)

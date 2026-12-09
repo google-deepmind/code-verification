@@ -28,12 +28,12 @@ public section
 
 set_option autoImplicit false
 
-/-- Bridge `VDec.IR.evalSimdTblVal` directly to `Carbon.evalSimdTblVal` (definitionally identical)
-    so `Carbon.evalSimdTblVal_tbl1` and other `ProofLib.BV` table-lookup lemmas apply directly. -/
-@[simp] theorem VDec.IR.evalSimdTblVal_eq_carbon (q : Bool) (len : BitVec 2) (isTbx : Bool)
+/-- Bridge `VDec.IR.evalSimdTblVal` directly to `AtomSep.evalSimdTblVal` (definitionally identical)
+    so `AtomSep.evalSimdTblVal_tbl1` and other `ProofLib.BV` table-lookup lemmas apply directly. -/
+@[simp] theorem VDec.IR.evalSimdTblVal_eq_atomsep (q : Bool) (len : BitVec 2) (isTbx : Bool)
     (t0 t1 t2 t3 idxV vd : BitVec 128) :
     VDec.IR.evalSimdTblVal q len isTbx t0 t1 t2 t3 idxV vd =
-      Carbon.evalSimdTblVal q len isTbx t0 t1 t2 t3 idxV vd := rfl
+      AtomSep.evalSimdTblVal q len isTbx t0 t1 t2 t3 idxV vd := rfl
 
 namespace VDec.Extract
 
@@ -64,6 +64,7 @@ inductive MProg (α : Type) : Type where
   | stxrOp (w : MemWidth) (addr : BitVec 64) (patch : List (BitVec 8)) (k : BitVec 32 → MProg α)
   | call (sym : SymId) (args : List Val) (retCount : Nat) (k : List Val → MProg α)
   | callIndirect (target : BitVec 64) (args : List Val) (retCount : Nat) (k : List Val → MProg α)
+  | callIndirectSret (target : BitVec 64) (args : List Val) (retCount : Nat) (k : List Val → MProg α)
   | tailCall (sym : SymId) (args : List Val)
   | tailCallIndirect (target : BitVec 64) (args : List Val)
   | callNoRet (sym : SymId) (args : List Val)
@@ -87,6 +88,7 @@ namespace MProg
   | .stxrOp w addr patch k, f => .stxrOp w addr patch (fun st => bind (k st) f)
   | .call sym args rc k, f => .call sym args rc (fun rv => bind (k rv) f)
   | .callIndirect target args rc k, f => .callIndirect target args rc (fun rv => bind (k rv) f)
+  | .callIndirectSret target args rc k, f => .callIndirectSret target args rc (fun rv => bind (k rv) f)
   | .tailCall sym args, _ => .tailCall sym args
   | .tailCallIndirect target args, _ => .tailCallIndirect target args
   | .callNoRet sym args, _ => .callNoRet sym args
@@ -160,6 +162,11 @@ instance : Monad MProg where
     (MProg.callIndirect target args rc k).bind f =
       .callIndirect target args rc (fun rv => (k rv).bind f) := rfl
 
+@[simp] theorem callIndirectSret_bind {α β : Type} (target : BitVec 64) (args : List Val) (rc : Nat)
+    (k : List Val → MProg α) (f : α → MProg β) :
+    (MProg.callIndirectSret target args rc k).bind f =
+      .callIndirectSret target args rc (fun rv => (k rv).bind f) := rfl
+
 @[simp] theorem tailCall_bind {α β : Type} (sym : SymId) (args : List Val) (f : α → MProg β) :
     (MProg.tailCall sym args : MProg α).bind f = .tailCall sym args := rfl
 
@@ -186,6 +193,7 @@ instance : Monad MProg where
   | .stxrOp _ _ _ k => congrArg _ (funext fun st => bind_ret (k st))
   | .call _ _ _ k => congrArg _ (funext fun rv => bind_ret (k rv))
   | .callIndirect _ _ _ k => congrArg _ (funext fun rv => bind_ret (k rv))
+  | .callIndirectSret _ _ _ k => congrArg _ (funext fun rv => bind_ret (k rv))
   | .tailCall _ _ => rfl
   | .tailCallIndirect _ _ => rfl
   | .callNoRet _ _ => rfl
@@ -208,6 +216,7 @@ instance : Monad MProg where
   | .stxrOp _ _ _ k, f, g => congrArg _ (funext fun st => bind_assoc (k st) f g)
   | .call _ _ _ k, f, g => congrArg _ (funext fun rv => bind_assoc (k rv) f g)
   | .callIndirect _ _ _ k, f, g => congrArg _ (funext fun rv => bind_assoc (k rv) f g)
+  | .callIndirectSret _ _ _ k, f, g => congrArg _ (funext fun rv => bind_assoc (k rv) f g)
   | .tailCall _ _, _, _ => rfl
   | .tailCallIndirect _ _, _, _ => rfl
   | .callNoRet _ _, _, _ => rfl
@@ -275,6 +284,11 @@ instance : LawfulMonad MProg :=
     MProg (List Val) :=
   .callIndirect target args retCount .ret
 
+/-- Invoke `x8`-`sret` indirect callee at `target` with `args` (`x8 :: x0..x{n-1}`) expecting `retCount` `i64` return values. -/
+@[expose] def doCallIndirectSret (target : BitVec 64) (args : List Val) (retCount : Nat) :
+    MProg (List Val) :=
+  .callIndirectSret target args retCount .ret
+
 /-- Lift an `Option` into `MProg`, mapping `none` to `.fail`. -/
 @[expose] def ofOption {α : Type} : Option α → MProg α
   | some a => .ret a
@@ -340,6 +354,10 @@ theorem doCallIndirect_bind {β : Type} (target : BitVec 64) (args : List Val) (
     (f : List Val → MProg β) :
     (MProg.doCallIndirect target args rc).bind f = .callIndirect target args rc f := rfl
 
+theorem doCallIndirectSret_bind {β : Type} (target : BitVec 64) (args : List Val) (rc : Nat)
+    (f : List Val → MProg β) :
+    (MProg.doCallIndirectSret target args rc).bind f = .callIndirectSret target args rc f := rfl
+
 @[simp] theorem bind_doCall {β : Type} (sym : SymId) (args : List Val) (rc : Nat)
     (f : List Val → MProg β) :
     (MProg.doCall sym args rc >>= f) = .call sym args rc f := rfl
@@ -347,6 +365,10 @@ theorem doCallIndirect_bind {β : Type} (target : BitVec 64) (args : List Val) (
 @[simp] theorem bind_doCallIndirect {β : Type} (target : BitVec 64) (args : List Val) (rc : Nat)
     (f : List Val → MProg β) :
     (MProg.doCallIndirect target args rc >>= f) = .callIndirect target args rc f := rfl
+
+@[simp] theorem bind_doCallIndirectSret {β : Type} (target : BitVec 64) (args : List Val) (rc : Nat)
+    (f : List Val → MProg β) :
+    (MProg.doCallIndirectSret target args rc >>= f) = .callIndirectSret target args rc f := rfl
 
 @[simp] theorem bind_load {β : Type} (addr : BitVec 64) (w : MemWidth)
     (f : List (BitVec 8) → MProg β) :
@@ -405,6 +427,8 @@ macro_rules
         | rw [MProg.doCall_bind]
         | rw [MProg.callIndirect_bind]
         | rw [MProg.doCallIndirect_bind]
+        | rw [MProg.callIndirectSret_bind]
+        | rw [MProg.doCallIndirectSret_bind]
         | rw [MProg.tailCall_bind]
         | rw [MProg.tailCallIndirect_bind]
         | rw [MProg.callNoRet_bind]))
@@ -442,6 +466,8 @@ macro_rules
         | rw [MProg.doCall_bind] at $h:ident
         | rw [MProg.callIndirect_bind] at $h:ident
         | rw [MProg.doCallIndirect_bind] at $h:ident
+        | rw [MProg.callIndirectSret_bind] at $h:ident
+        | rw [MProg.doCallIndirectSret_bind] at $h:ident
         | rw [MProg.tailCall_bind] at $h:ident
         | rw [MProg.tailCallIndirect_bind] at $h:ident
         | rw [MProg.callNoRet_bind] at $h:ident))
@@ -512,6 +538,7 @@ macro_rules
   | .stxrOp _ _ _ _, _ => none
   | .call _ _ _ _, _ => none
   | .callIndirect _ _ _ _, _ => none
+  | .callIndirectSret _ _ _ _, _ => none
   | .tailCall _ _, _ => none
   | .tailCallIndirect _ _, _ => none
   | .callNoRet _ _, _ => none
@@ -598,6 +625,7 @@ theorem evalMProgPure_bind {α β : Type} (ro : List ReadRegion) :
   | .stxrOp _ _ _ _, _, _ => rfl
   | .call _ _ _ _, _, _ => rfl
   | .callIndirect _ _ _ _, _, _ => rfl
+  | .callIndirectSret _ _ _ _, _, _ => rfl
   | .tailCall _ _, _, _ => rfl
   | .tailCallIndirect _ _, _, _ => rfl
   | .callNoRet _ _, _, _ => rfl
@@ -1009,6 +1037,7 @@ theorem evalMProgPure_preserves_shape {α : Type} {ro : List ReadRegion}
   | stxrOp _ _ _ _ _ => simp [evalMProgPure] at h
   | call _ _ _ _ => simp [evalMProgPure] at h
   | callIndirect _ _ _ _ => simp [evalMProgPure] at h
+  | callIndirectSret _ _ _ _ => simp [evalMProgPure] at h
   | tailCall _ _ => simp [evalMProgPure] at h
   | tailCallIndirect _ _ => simp [evalMProgPure] at h
   | callNoRet _ _ => simp [evalMProgPure] at h
@@ -1171,12 +1200,17 @@ theorem AllocaRegionsMatch_evalMProgPure {α : Type} {ab : AllocaId → BitVec 6
   | .stxr w addrIdx valIdx :: rest, env =>
       .stxrOp w (envGet env addrIdx).as64 (encodeStoreVal w (envGet env valIdx)) fun status =>
         evalMonadicOps symAddr allocaBase rest (.i32 status :: env)
-  | .call sym argIdxs retCount :: rest, env =>
+  | .call sym argIdxs retCount 0 :: rest, env =>
       .call sym (envGetList env argIdxs) retCount fun retVals =>
         evalMonadicOps symAddr allocaBase rest (retVals.reverse ++ env)
-  | .callIndirect targetIdx argIdxs retCount :: rest, env =>
+  | .call _ _ _ (_ + 1) :: _, _ => .fail
+  | .callIndirect targetIdx argIdxs retCount false 0 0 :: rest, env =>
       .callIndirect (envGet env targetIdx).as64 (envGetList env argIdxs) retCount fun retVals =>
         evalMonadicOps symAddr allocaBase rest (retVals.reverse ++ env)
+  | .callIndirect targetIdx argIdxs retCount true 0 0 :: rest, env =>
+      .callIndirectSret (envGet env targetIdx).as64 (envGetList env argIdxs) retCount fun retVals =>
+        evalMonadicOps symAddr allocaBase rest (retVals.reverse ++ env)
+  | .callIndirect _ _ _ _ _ _ :: _, _ => .fail
 
 /-- Fuel-indexed monadic evaluator for a complete `LowIR` CFG into `MProg (List Val)`.
     Supports `.ret`, `.jump`, `.condBr`, `.switch`, `.tailCall`, `.tailCallIndirect`,
@@ -1204,8 +1238,9 @@ theorem AllocaRegionsMatch_evalMProgPure {α : Type} {ab : AllocaId → BitVec 6
                     evalMonadicFuel fn symAddr allocaBase fuel tgt (envGetList env jargs)
                 | none => .fail
             | .tailCall sym argIdxs => .tailCall sym (envGetList env argIdxs)
-            | .tailCallIndirect tgt argIdxs =>
+            | .tailCallIndirect tgt argIdxs 0 0 =>
                 .tailCallIndirect (envGet env tgt).as64 (envGetList env argIdxs)
+            | .tailCallIndirect _ _ _ _ => .fail
             | .callNoRet sym argIdxs => .callNoRet sym (envGetList env argIdxs)
             | .unreachable => .fail
 
@@ -1232,8 +1267,9 @@ theorem evalMonadicFuel_succ (fn : IRFn) (symAddr : SymId → BitVec 64)
                     evalMonadicFuel fn symAddr allocaBase fuel tgt (envGetList env jargs)
                 | none => .fail
             | .tailCall sym argIdxs => .tailCall sym (envGetList env argIdxs)
-            | .tailCallIndirect tgt argIdxs =>
+            | .tailCallIndirect tgt argIdxs 0 0 =>
                 .tailCallIndirect (envGet env tgt).as64 (envGetList env argIdxs)
+            | .tailCallIndirect _ _ _ _ => .fail
             | .callNoRet sym argIdxs => .callNoRet sym (envGetList env argIdxs)
             | .unreachable => .fail := rfl
 
@@ -1258,8 +1294,9 @@ theorem evalMonadicFuel_succ_blk {fn : IRFn} {symAddr : SymId → BitVec 64}
                 evalMonadicFuel fn symAddr allocaBase fuel tgt (envGetList env jargs)
             | none => .fail
         | .tailCall sym argIdxs => .tailCall sym (envGetList env argIdxs)
-        | .tailCallIndirect tgt argIdxs =>
+        | .tailCallIndirect tgt argIdxs 0 0 =>
             .tailCallIndirect (envGet env tgt).as64 (envGetList env argIdxs)
+        | .tailCallIndirect _ _ _ _ => .fail
         | .callNoRet sym argIdxs => .callNoRet sym (envGetList env argIdxs)
         | .unreachable => .fail := by
   rw [evalMonadicFuel_succ, hblk]
@@ -1417,8 +1454,15 @@ theorem evalMonadicOps_call_step {symAddr : SymId → BitVec 64}
 theorem evalMonadicOps_callIndirect_step {symAddr : SymId → BitVec 64}
     {allocaBase : AllocaId → BitVec 64} {targetIdx : VarId} {argIdxs : List VarId}
     {retCount : Nat} {rest : List Op} {env : List Val} :
-    evalMonadicOps symAddr allocaBase (.callIndirect targetIdx argIdxs retCount :: rest) env =
+    evalMonadicOps symAddr allocaBase (.callIndirect targetIdx argIdxs retCount false :: rest) env =
       .callIndirect (envGet env targetIdx).as64 (envGetList env argIdxs) retCount fun retVals =>
+        evalMonadicOps symAddr allocaBase rest (retVals.reverse ++ env) := rfl
+
+theorem evalMonadicOps_callIndirectSret_step {symAddr : SymId → BitVec 64}
+    {allocaBase : AllocaId → BitVec 64} {targetIdx : VarId} {argIdxs : List VarId}
+    {retCount : Nat} {rest : List Op} {env : List Val} :
+    evalMonadicOps symAddr allocaBase (.callIndirect targetIdx argIdxs retCount true :: rest) env =
+      .callIndirectSret (envGet env targetIdx).as64 (envGetList env argIdxs) retCount fun retVals =>
         evalMonadicOps symAddr allocaBase rest (retVals.reverse ++ env) := rfl
 
 /-! ## Embedding `VDec.Extract.State` into `VDec.Extract.Monadic` -/
@@ -1508,8 +1552,8 @@ theorem evalStateOps_to_monadic {symAddr : SymId → BitVec 64}
       | atomicRmw _ _ _ _ _ => simp [evalStateOps] at h
       | cas _ _ _ _ _ => simp [evalStateOps] at h
       | stxr _ _ _ => simp [evalStateOps] at h
-      | call _ _ _ => simp [evalStateOps] at h
-      | callIndirect _ _ _ => simp [evalStateOps] at h
+      | call _ _ _ _ => simp [evalStateOps] at h
+      | callIndirect _ _ _ _ _ _ => simp [evalStateOps] at h
 
 /-- `evalStateFuel` is a pure specialization of `evalMonadicFuel` interpreted by `evalMProgPure`. -/
 theorem evalStateFuel_to_monadic {fn : IRFn} {symAddr : SymId → BitVec 64}
@@ -1558,7 +1602,7 @@ theorem evalStateFuel_to_monadic {fn : IRFn} {symAddr : SymId → BitVec 64}
                       exact ih h
               | tailCall _ _ => simp [hterm] at h
               | callNoRet _ _ => simp [hterm] at h
-              | tailCallIndirect _ _ => simp [hterm] at h
+              | tailCallIndirect _ _ _ _ => simp [hterm] at h
               | unreachable => simp [hterm] at h
 
 /-- Monotonicity of `evalMProgPure` on `evalMonadicFuel` in the fuel parameter. -/
@@ -1608,7 +1652,8 @@ theorem evalMProgPure_fuel_mono {fn : IRFn} {symAddr : SymId → BitVec 64}
                           simp only [hsw] at heval ⊢
                           exact ih hle' heval
                   | tailCall _ _ => simp [hterm, evalMProgPure] at heval
-                  | tailCallIndirect _ _ => simp [hterm, evalMProgPure] at heval
+                  | tailCallIndirect _ _ vac vrc =>
+                      cases vac <;> cases vrc <;> simp [hterm, evalMProgPure] at heval
                   | callNoRet _ _ => simp [hterm, evalMProgPure] at heval
                   | unreachable => simp [hterm, evalMProgPure] at heval
 

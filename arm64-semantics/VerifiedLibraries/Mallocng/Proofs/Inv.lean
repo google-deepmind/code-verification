@@ -39,8 +39,8 @@ namespace VerifiedLibraries.Mallocng
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 /-! ## 1. Separating Conjunction Over Lists & `.rodata` Table Byte Equalities -/
@@ -198,6 +198,45 @@ instance instSepPersistentMallocngCodeRodataCtx
     SepPersistent (MallocngCodeRodataCtx pl depsCtx auxvPtr pairs randPtr rand16 secureByte) := by
   unfold MallocngCodeRodataCtx
   infer_instance
+
+/-- Persistent non-`realloc` code + `.rodata` + `__libc`/`auxv` + `depsCtx` context for
+    `VerifiedLibraries.Mallocng`. -/
+def MallocngCoreCodeRodataCtx (pl : LinkPlacement) (depsCtx : SepProp)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8))
+    (secureByte : BitVec 8 := 0#8) : SepProp :=
+  CodeAtomLoaded mallocAtom pl ∗
+  CodeAtomLoaded mallocng_malloc_libc_malloc_implAtom pl ∗
+  CodeAtomLoaded alloc_slotAtom pl ∗
+  CodeAtomLoaded malloc_alloc_metaAtom pl ∗
+  CodeAtomLoaded freeAtom pl ∗
+  CodeAtomLoaded libc_freeAtom pl ∗
+  CodeAtomLoaded nontrivial_freeAtom pl ∗
+  RODataAtomLoaded malloc_size_classesAtom pl ∗
+  RODataAtomLoaded debruijn32_4681Atom pl ∗
+  RODataAtomLoaded med_cnt_tabAtom pl ∗
+  RODataAtomLoaded small_cnt_tabAtom pl ∗
+  MallocngLibcAuxvCtx (pl.symAddr "__libc") auxvPtr pairs randPtr rand16 secureByte ∗
+  depsCtx
+
+instance instSepPersistentMallocngCoreCodeRodataCtx
+    (pl : LinkPlacement) (depsCtx : SepProp) [SepPersistent depsCtx]
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8))
+    (secureByte : BitVec 8) :
+    SepPersistent (MallocngCoreCodeRodataCtx pl depsCtx auxvPtr pairs randPtr rand16 secureByte) := by
+  unfold MallocngCoreCodeRodataCtx
+  infer_instance
+
+theorem MallocngCodeRodataCtx_to_core
+    (pl : LinkPlacement) (depsCtx : SepProp)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8))
+    (secureByte : BitVec 8 := 0#8) :
+    MallocngCodeRodataCtx pl depsCtx auxvPtr pairs randPtr rand16 secureByte ⊢
+      MallocngCoreCodeRodataCtx pl depsCtx auxvPtr pairs randPtr rand16 secureByte := by
+  unfold MallocngCodeRodataCtx MallocngCoreCodeRodataCtx
+  sep_cancel
 
 /-! ## 3. Spatial Serialization of `__malloc_context`, `meta_area`s, `meta`s, and `group`s -/
 
@@ -514,6 +553,70 @@ def MallocngDepsIface.toAtGib64 {onExit : ProcessOutcome → Prop} {pl : LinkPla
       unfold mremapMaymoveVmaSpecAt mremapMaymoveVmaSpec
       simp [VaGranularity.maxVmaBytes, vaSlotsAt_gib64, vmaTokenAt_gib64]
     exact h ▸ d.mremap_maymove_vma_ok bs
+  mmap_anon_rw_zero_vma_large_ok k := by
+    refine AbiCallOk.conseq (spec := MuslRust.mmapAnonRwZeroVmaSpec.frame (vaSlots k))
+      (Nat.le_refl _) ?_ ?_ (AbiCallOk.frame (vaSlots k) d.mmap_anon_rw_zero_vma_ok)
+    · intro rb
+      dsimp only [MuslRust.mmapAnonRwZeroVmaLargeSpecAt, AbiSpec.frame,
+        MuslRust.mmapAnonRwZeroVmaSpec]
+      have hcost : vmaTokenSlotCost .gib64 (Arm64.pageAlignUp rb.x1.toNat) = 2 := rfl
+      have hmax : VaGranularity.gib64.maxLargeVmaBytes = 2 ^ 36 := rfl
+      rw [hcost, hmax, vaSlotsAt_gib64, show k + 2 = 2 + k by omega, vaSlots_add]
+      refine pure_sepConj_elim_left fun hp => ?_
+      rcases hp with ⟨h0, h1, h2, _, h3, h4, h5, h6⟩
+      have hp' : rb.x0 = 0#64 ∧ 0 < rb.x1.toNat ∧
+          Arm64.pageAlignUp rb.x1.toNat ≤ 2 ^ 36 ∧ rb.x2.truncate 32 = 3#32 ∧
+          (rb.x3.truncate 32 = 0x22#32 ∨ rb.x3.truncate 32 = 0x20022#32) ∧
+          rb.x4.truncate 32 = 0xffffffff#32 ∧ rb.x5 = 0#64 := ⟨h0, h1, h2, h3, h4, h5, h6⟩
+      sep_frame
+    · intro rb rb'
+      dsimp only [MuslRust.mmapAnonRwZeroVmaLargeSpecAt, AbiSpec.frame,
+        MuslRust.mmapAnonRwZeroVmaSpec]
+      rw [vaSlotsAt_gib64, vmaTokenAt_gib64]
+      sep_frame
+  munmap_vma_exact_ok P_mem refund := by
+    have h : munmapVmaExactSpecAt .gib64 P_mem refund = munmapVmaSpec P_mem refund := by
+      unfold munmapVmaExactSpecAt munmapVmaSpec
+      simp [vmaTokenSlotCost, vaSlotsAt_gib64, vmaTokenAt_gib64]
+    exact h ▸ d.munmap_vma_ok P_mem refund
+  mremap_maymove_vma_large_ok bs k := by
+    by_cases hk2 : 2 ≤ k
+    · have hk_split : vaSlots k = (vaSlots 2 ∗ vaSlots (k - 2)) := by
+        rw [← vaSlots_add, show 2 + (k - 2) = k by omega]
+      refine AbiCallOk.conseq (spec := (mremapMaymoveVmaSpec bs).frame (vaSlots (k - 2)))
+        (Nat.le_refl _) ?_ ?_ (AbiCallOk.frame (vaSlots (k - 2)) (d.mremap_maymove_vma_ok bs))
+      · intro rb
+        dsimp only [mremapMaymoveVmaLargeSpecAt, AbiSpec.frame, mremapMaymoveVmaSpec]
+        have hdelta : vmaTokenSlotCost .gib64 (Arm64.pageAlignUp rb.x2.toNat) -
+            vmaTokenSlotCost .gib64 (Arm64.pageAlignUp rb.x1.toNat) = 0 := rfl
+        have hmax : VaGranularity.gib64.maxLargeVmaBytes = 2 ^ 36 := rfl
+        rw [hdelta, Nat.add_zero, hmax, vaSlotsAt_gib64, vmaTokenAt_gib64, hk_split]
+        refine pure_sepConj_elim_left fun hp => ?_
+        rcases hp with ⟨h0, h1, h2, h3, h4, _, _, h5, h6, h7⟩
+        have hp' : rb.x0.toNat % PAGE_SIZE = 0 ∧ 0 < rb.x1.toNat ∧ 0 < rb.x2.toNat ∧
+            Arm64.pageAlignUp rb.x1.toNat ≤ Arm64.pageAlignUp rb.x2.toNat ∧
+            Arm64.pageAlignUp rb.x2.toNat ≤ 2 ^ 36 ∧
+            rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT ∧
+            bs.length ≤ Arm64.pageAlignUp rb.x1.toNat ∧ rb.x3.truncate 32 = 1#32 :=
+          ⟨h0, h1, h2, h3, h4, h5, h6, h7⟩
+        sep_frame
+      · intro rb rb'
+        dsimp only [mremapMaymoveVmaLargeSpecAt, AbiSpec.frame, mremapMaymoveVmaSpec]
+        have hdelta : vmaTokenSlotCost .gib64 (Arm64.pageAlignUp rb.x2.toNat) -
+            vmaTokenSlotCost .gib64 (Arm64.pageAlignUp rb.x1.toNat) = 0 := rfl
+        rw [hdelta, Nat.add_zero, sepConj_assoc]
+        simp only [vaSlotsAt_gib64, vmaTokenAt_gib64]
+        refine sepConj_mono_right ErrnoOwn ?_
+        rw [sepOr_sepConj_left]
+        exact sepOr_elim
+          (Entails.trans (by rw [hk_split]; sep_frame) (sepOr_intro_left _ _))
+          (Entails.trans (by rw [hk_split]; sep_frame) (sepOr_intro_right _ _))
+    · apply AbiCallOk.of_exact_stack; intro rb _
+      dsimp only [mremapMaymoveVmaLargeSpecAt]
+      have hdelta : vmaTokenSlotCost .gib64 (Arm64.pageAlignUp rb.x2.toNat) -
+          vmaTokenSlotCost .gib64 (Arm64.pageAlignUp rb.x1.toNat) = 0 := rfl
+      rw [hdelta, Nat.add_zero]
+      exact Reaches.assert_pure (φ := 2 ≤ k) (by sep_frame) fun h => absurd h hk2
   read_uninit_in_ctx := d.read_uninit_in_ctx
 
 @[simp] theorem MallocngDepsIface.toAtGib64_ctx {onExit : ProcessOutcome → Prop}
@@ -547,30 +650,31 @@ def maxMallocReqAt : VaGranularity → Nat
   | .gib1   => 2 ^ 30
   | .mib512 => 3 * 2 ^ 27
   | .mib256 => 2 ^ 28
-  | .mib64  => 15 * 2 ^ 22
+  | .mib64  => 2 ^ 28
 
 @[simp] theorem maxMallocReqAt_gib64 : maxMallocReqAt .gib64 = Pure.MAX_MALLOC_REQ := rfl
 @[simp] theorem maxMallocReqAt_gib2 : maxMallocReqAt .gib2 = 2 ^ 30 := rfl
 @[simp] theorem maxMallocReqAt_gib1 : maxMallocReqAt .gib1 = 2 ^ 30 := rfl
 @[simp] theorem maxMallocReqAt_mib512 : maxMallocReqAt .mib512 = 3 * 2 ^ 27 := rfl
 @[simp] theorem maxMallocReqAt_mib256 : maxMallocReqAt .mib256 = 2 ^ 28 := rfl
-@[simp] theorem maxMallocReqAt_mib64 : maxMallocReqAt .mib64 = 15 * 2 ^ 22 := rfl
+@[simp] theorem maxMallocReqAt_mib64 : maxMallocReqAt .mib64 = 2 ^ 28 := rfl
 
-/-- Maximum individual `mmap` (`sc = 63`) request size fitting in a single `VaGranularity` VMA. -/
+/-- Maximum individual `mmap` (`sc = 63`) request size supported at `VaGranularity` `vg`
+    (using multi-slot large mappings up to `256 MiB + 128 KiB` on `.mib64`). -/
 def maxMmapSlotReqAt : VaGranularity → Nat
   | .gib64  => Pure.MAX_MALLOC_REQ
   | .gib2   => 2 ^ 31 - 4096
   | .gib1   => 2 ^ 30 + 2 ^ 17 - 4096
   | .mib512 => 2 ^ 29 - 4096
   | .mib256 => 2 ^ 28 + 2 ^ 17 - 4096
-  | .mib64  => 2 ^ 26 - 4096
+  | .mib64  => 2 ^ 28 + 2 ^ 17 - 4096
 
 @[simp] theorem maxMmapSlotReqAt_gib64 : maxMmapSlotReqAt .gib64 = Pure.MAX_MALLOC_REQ := rfl
 @[simp] theorem maxMmapSlotReqAt_gib2 : maxMmapSlotReqAt .gib2 = 2 ^ 31 - 4096 := rfl
 @[simp] theorem maxMmapSlotReqAt_gib1 : maxMmapSlotReqAt .gib1 = 2 ^ 30 + 2 ^ 17 - 4096 := rfl
 @[simp] theorem maxMmapSlotReqAt_mib512 : maxMmapSlotReqAt .mib512 = 2 ^ 29 - 4096 := rfl
 @[simp] theorem maxMmapSlotReqAt_mib256 : maxMmapSlotReqAt .mib256 = 2 ^ 28 + 2 ^ 17 - 4096 := rfl
-@[simp] theorem maxMmapSlotReqAt_mib64 : maxMmapSlotReqAt .mib64 = 2 ^ 26 - 4096 := rfl
+@[simp] theorem maxMmapSlotReqAt_mib64 : maxMmapSlotReqAt .mib64 = 2 ^ 28 + 2 ^ 17 - 4096 := rfl
 
 theorem maxMallocReqAt_le_mmapSlot (vg : VaGranularity) :
     maxMallocReqAt vg ≤ maxMmapSlotReqAt vg := by
@@ -610,6 +714,140 @@ theorem metaShiftGuardAt_mono {vg : VaGranularity} {st st' : Pure.MallocngState}
     metaShiftGuardAt vg st' e' := by
   cases vg <;> simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
     metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64] at h ⊢ <;> omega
+
+/-- Granularity-specific VA-slot reserve guard ensuring multi-slot large mappings
+    (`pgLen > vg.maxVmaBytes`, only `.mib64` `> 64 MiB` up to `256 MiB + 128 KiB`)
+    have at least `VaGranularity.mib64LargeVaReserve` live `vaSlotsAt vg` tokens before
+    calling `mmap`/`mremap`. Holds unconditionally (`True`) for all `vg ≠ .mib64` and for
+    all `.mib64` requests with `pgLen ≤ 2 ^ 26` (`64 MiB`). -/
+def largeVaReserveGuardAt : VaGranularity → Nat → Nat → Prop
+  | .mib64, pgLen, slotsTotal =>
+      pgLen ≤ VaGranularity.mib64.maxVmaBytes ∨ VaGranularity.mib64LargeVaReserve ≤ slotsTotal
+  | _, _, _ => True
+
+@[simp] theorem largeVaReserveGuardAt_gib64 (pgLen slotsTotal : Nat) :
+    largeVaReserveGuardAt .gib64 pgLen slotsTotal = True := rfl
+@[simp] theorem largeVaReserveGuardAt_gib2 (pgLen slotsTotal : Nat) :
+    largeVaReserveGuardAt .gib2 pgLen slotsTotal = True := rfl
+@[simp] theorem largeVaReserveGuardAt_gib1 (pgLen slotsTotal : Nat) :
+    largeVaReserveGuardAt .gib1 pgLen slotsTotal = True := rfl
+@[simp] theorem largeVaReserveGuardAt_mib512 (pgLen slotsTotal : Nat) :
+    largeVaReserveGuardAt .mib512 pgLen slotsTotal = True := rfl
+@[simp] theorem largeVaReserveGuardAt_mib256 (pgLen slotsTotal : Nat) :
+    largeVaReserveGuardAt .mib256 pgLen slotsTotal = True := rfl
+@[simp] theorem largeVaReserveGuardAt_mib64 (pgLen slotsTotal : Nat) :
+    largeVaReserveGuardAt .mib64 pgLen slotsTotal =
+      (pgLen ≤ VaGranularity.mib64.maxVmaBytes ∨ VaGranularity.mib64LargeVaReserve ≤ slotsTotal) := rfl
+
+theorem largeVaReserveGuardAt_mono {vg : VaGranularity} {pgLen pgLen' s s' : Nat}
+    (h : largeVaReserveGuardAt vg pgLen s) (hpg : pgLen' ≤ pgLen) (hs : s ≤ s') :
+    largeVaReserveGuardAt vg pgLen' s' := by
+  cases vg <;> simp only [largeVaReserveGuardAt_gib64, largeVaReserveGuardAt_gib2,
+    largeVaReserveGuardAt_gib1, largeVaReserveGuardAt_mib512, largeVaReserveGuardAt_mib256,
+    largeVaReserveGuardAt_mib64] at h ⊢ <;> omega
+
+theorem largeMmapReserve_le_of_guard {vg : VaGranularity} {pgLen slotsTotal : Nat}
+    (_hpos : 1 ≤ slotsTotal) (hg : largeVaReserveGuardAt vg pgLen slotsTotal) :
+    vg.largeMmapReserve pgLen ≤ slotsTotal := by
+  cases vg with
+  | mib64 =>
+    dsimp only [VaGranularity.largeMmapReserve]
+    dsimp only [largeVaReserveGuardAt, VaGranularity.maxVmaBytes,
+      VaGranularity.mib64LargeVaReserve] at hg ⊢
+    by_cases hle : pgLen ≤ 2 ^ 26
+    · simp only [hle, ↓reduceIte]; exact Nat.zero_le _
+    · simp only [hle, ↓reduceIte]; omega
+  | gib64 | gib2 | gib1 | mib512 | mib256 =>
+    dsimp only [VaGranularity.largeMmapReserve]; exact Nat.zero_le _
+
+theorem vmaTokenSlotCost_le_of_guard {vg : VaGranularity} {pgLen slotsTotal : Nat}
+    (h2 : 2 ≤ slotsTotal) (hg : largeVaReserveGuardAt vg pgLen slotsTotal) :
+    vmaTokenSlotCost vg pgLen ≤ slotsTotal := by
+  cases vg with
+  | mib64 =>
+    dsimp only [vmaTokenSlotCost]
+    dsimp only [largeVaReserveGuardAt, VaGranularity.maxVmaBytes,
+      VaGranularity.mib64LargeVaReserve] at hg ⊢
+    by_cases hle : pgLen ≤ 2 ^ 26
+    · simp only [hle, ↓reduceIte]; exact h2
+    · simp only [hle, ↓reduceIte]; omega
+  | gib64 | gib2 | gib1 | mib512 | mib256 =>
+    exact h2
+
+theorem vmaTokenSlotCost_le_six (vg : VaGranularity) (pgLen : Nat) :
+    vmaTokenSlotCost vg pgLen ≤ 6 := by
+  cases vg with
+  | mib64 =>
+    dsimp only [vmaTokenSlotCost]
+    by_cases hle : pgLen ≤ 2 ^ 26 <;> simp only [hle, ↓reduceIte] <;> omega
+  | gib64 | gib2 | gib1 | mib512 | mib256 =>
+    dsimp only [vmaTokenSlotCost]; omega
+
+/-- Maximum individual `mmap` (`sc = 63`) request size at `vg` given `slotsBudget` live VA slots.
+    Definitionally `maxMmapSlotReqAt vg` for all `vg ≠ .mib64`; on `.mib64`, grants multi-slot
+    requests up to `256 MiB + 128 KiB - 4 KiB` whenever `VaGranularity.mib64LargeVaReserve ≤ slotsBudget`
+    and otherwise retains the single-slot `64 MiB - 4 KiB` ceiling. -/
+abbrev maxMmapSlotReqAtBudget : VaGranularity → Nat → Nat
+  | .mib64, slotsBudget =>
+      if VaGranularity.mib64LargeVaReserve ≤ slotsBudget then 2 ^ 28 + 2 ^ 17 - 4096
+      else 2 ^ 26 - 20
+  | vg, _ => maxMmapSlotReqAt vg
+
+@[simp] theorem maxMmapSlotReqAtBudget_gib64 (sb : Nat) :
+    maxMmapSlotReqAtBudget .gib64 sb = Pure.MAX_MALLOC_REQ := rfl
+@[simp] theorem maxMmapSlotReqAtBudget_gib2 (sb : Nat) :
+    maxMmapSlotReqAtBudget .gib2 sb = 2 ^ 31 - 4096 := rfl
+@[simp] theorem maxMmapSlotReqAtBudget_gib1 (sb : Nat) :
+    maxMmapSlotReqAtBudget .gib1 sb = 2 ^ 30 + 2 ^ 17 - 4096 := rfl
+@[simp] theorem maxMmapSlotReqAtBudget_mib512 (sb : Nat) :
+    maxMmapSlotReqAtBudget .mib512 sb = 2 ^ 29 - 4096 := rfl
+@[simp] theorem maxMmapSlotReqAtBudget_mib256 (sb : Nat) :
+    maxMmapSlotReqAtBudget .mib256 sb = 2 ^ 28 + 2 ^ 17 - 4096 := rfl
+@[simp] theorem maxMmapSlotReqAtBudget_mib64 (sb : Nat) :
+    maxMmapSlotReqAtBudget .mib64 sb =
+      (if VaGranularity.mib64LargeVaReserve ≤ sb then 2 ^ 28 + 2 ^ 17 - 4096 else 2 ^ 26 - 20) := rfl
+
+theorem maxMmapSlotReqAtBudget_le_maxMmapSlotReqAt (vg : VaGranularity) (sb : Nat) :
+    maxMmapSlotReqAtBudget vg sb ≤ maxMmapSlotReqAt vg := by
+  cases vg with
+  | mib64 =>
+    dsimp only [maxMmapSlotReqAtBudget, maxMmapSlotReqAt]
+    split <;> omega
+  | gib64 | gib2 | gib1 | mib512 | mib256 => exact Nat.le_refl _
+
+theorem maxMmapSlotReqAtBudget_le_max (vg : VaGranularity) (sb : Nat) :
+    maxMmapSlotReqAtBudget vg sb ≤ Pure.MAX_MALLOC_REQ :=
+  Nat.le_trans (maxMmapSlotReqAtBudget_le_maxMmapSlotReqAt vg sb) (maxMmapSlotReqAt_le_max vg)
+
+theorem largeVaReserveGuardAt_of_le_maxMmapSlotReqAtBudget {vg : VaGranularity} {req sb : Nat}
+    (h : req ≤ maxMmapSlotReqAtBudget vg sb) :
+    largeVaReserveGuardAt vg (Arm64.pageAlignUp (req + 20)) sb := by
+  cases vg with
+  | mib64 =>
+    dsimp only [maxMmapSlotReqAtBudget] at h
+    dsimp only [largeVaReserveGuardAt, VaGranularity.maxVmaBytes]
+    by_cases hsb : VaGranularity.mib64LargeVaReserve ≤ sb
+    · exact Or.inr hsb
+    · simp only [hsb, ↓reduceIte] at h
+      left; unfold Arm64.pageAlignUp PAGE_SIZE; omega
+  | gib64 | gib2 | gib1 | mib512 | mib256 => trivial
+
+theorem le_maxMmapSlotReqAtBudget_of_guard {vg : VaGranularity} {req sb : Nat}
+    (hreq : req ≤ maxMmapSlotReqAt vg)
+    (hg : largeVaReserveGuardAt vg (Arm64.pageAlignUp (req + 20)) sb) :
+    req ≤ maxMmapSlotReqAtBudget vg sb := by
+  cases vg with
+  | mib64 =>
+    dsimp only [maxMmapSlotReqAt] at hreq
+    dsimp only [largeVaReserveGuardAt, VaGranularity.maxVmaBytes] at hg
+    dsimp only [maxMmapSlotReqAtBudget]
+    by_cases hsb : VaGranularity.mib64LargeVaReserve ≤ sb
+    · simp only [hsb, ↓reduceIte]; exact hreq
+    · simp only [hsb, ↓reduceIte]
+      rcases hg with hpg | hsb'
+      · unfold Arm64.pageAlignUp PAGE_SIZE at hpg; omega
+      · exact absurd hsb' hsb
+  | gib64 | gib2 | gib1 | mib512 | mib256 => exact hreq
 
 /-- Spatial ownership of a live `GroupDesc` at `VaGranularity` `vg` (`vmaTokenAt vg`). -/
 def groupSepAt (vg : VaGranularity) (g : Pure.GroupDesc) : SepProp :=

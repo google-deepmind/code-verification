@@ -1250,21 +1250,20 @@ unsafe def applyGkControl (cid : String) (env : Environment) (allowMap : Std.Has
       let pTy := Expr.const `Arm64.Process.ProcessInputs []
       let retTy := Expr.app (Expr.const `List [Level.zero]) (Expr.const `Bool [])
       let declTy := Expr.forallE `p pTy retTy .default
-      let projOracle := Expr.app (Expr.const `Arm64.Process.ProcessInputs.oracle []) (Expr.bvar 0)
-      let body := Expr.app (Expr.const `Arm64.Oracle.exclFails []) projOracle
+      let body := Expr.app (Expr.const `Arm64.Process.ProcessInputs.exclFails []) (Expr.bvar 0)
       let declVal := Expr.lam `p pTy body .default
       let decl := Declaration.defnDecl
         (mkDefinitionValEx declName [] declTy declVal (.regular 1) .safe [declName])
       match env.addDeclCore 0 4096 decl none (doCheck := true) with
       | .ok env' =>
-          IO.println s!"# GK_CONTROL=neg2: kernel-checked `def {declName} (p : ProcessInputs) : List Bool := p.oracle.exclFails` via addDeclCore"
+          IO.println s!"# GK_CONTROL=neg2: kernel-checked `def {declName} (p : ProcessInputs) : List Bool := p.exclFails` via addDeclCore"
           return (env', allowMap, roots.push declName)
       | .error _ =>
           throw <| IO.userError "gk-control neg2: kernel rejected GkControl.readExclFails"
   | "neg3" =>
       let pTy := Expr.const `Arm64.Process.ProcessInputs []
       let iTy := Expr.const `Arm64.Process.ProcessInit []
-      let oTy := Expr.const `Arm64.Oracle []
+      let eTy := Expr.app (Expr.const `List [Level.zero]) (Expr.const `Bool [])
       let declTyPI := Expr.forallE `p pTy iTy .default
       let val7 := Expr.lam `p pTy (Expr.proj `Arm64.Process.ProcessInputs 7 (Expr.bvar 0)) .default
       let decl7 := Declaration.defnDecl
@@ -1274,15 +1273,15 @@ unsafe def applyGkControl (cid : String) (env : Environment) (allowMap : Std.Has
           throw <| IO.userError "gk-control neg3: unexpected kernel acceptance of out-of-bounds Expr.proj ProcessInputs idx=7"
       | .error _ =>
           IO.println "# GK_CONTROL=neg3: kernel addDeclCore (doCheck := true) REJECTED out-of-bounds `Expr.proj Arm64.Process.ProcessInputs 7 p` (ProcessInputs has 7 fields, 0-based indices 0..6; 7th field `init` = idx 6)"
-      let declTyIO := Expr.forallE `q iTy oTy .default
+      let declTyIE := Expr.forallE `q iTy eTy .default
       let val4 := Expr.lam `q iTy (Expr.proj `Arm64.Process.ProcessInit 5 (Expr.bvar 0)) .default
       let decl4 := Declaration.defnDecl
-        (mkDefinitionValEx `GkControl.rawProjInitIdx4 [] declTyIO val4 (.regular 1) .safe [`GkControl.rawProjInitIdx4])
+        (mkDefinitionValEx `GkControl.rawProjInitIdx4 [] declTyIE val4 (.regular 1) .safe [`GkControl.rawProjInitIdx4])
       match env.addDeclCore 0 4096 decl4 none (doCheck := true) with
       | .ok _ =>
           throw <| IO.userError "gk-control neg3: unexpected kernel acceptance of out-of-bounds Expr.proj ProcessInit idx=5"
       | .error _ =>
-          IO.println "# GK_CONTROL=neg3: kernel addDeclCore (doCheck := true) REJECTED out-of-bounds `Expr.proj Arm64.Process.ProcessInit 5 q` (5 fields, 0..4; oracle = idx 4)"
+          IO.println "# GK_CONTROL=neg3: kernel addDeclCore (doCheck := true) REJECTED out-of-bounds `Expr.proj Arm64.Process.ProcessInit 5 q` (5 fields, 0..4; exclFails = idx 4)"
       let declName := `GkControl.rawProjInit
       let val6 := Expr.lam `p pTy (Expr.proj `Arm64.Process.ProcessInputs 6 (Expr.bvar 0)) .default
       let decl6 := Declaration.defnDecl
@@ -1293,16 +1292,16 @@ unsafe def applyGkControl (cid : String) (env : Environment) (allowMap : Std.Has
             pure env'
         | .error _ =>
             throw <| IO.userError "gk-control neg3: kernel rejected valid Expr.proj ProcessInputs idx=6 (init)"
-      let declName2 := `GkControl.rawProjInitOracle
+      let declName2 := `GkControl.rawProjInitExclFails
       let val3 := Expr.lam `q iTy (Expr.proj `Arm64.Process.ProcessInit 4 (Expr.bvar 0)) .default
       let decl3 := Declaration.defnDecl
-        (mkDefinitionValEx declName2 [] declTyIO val3 (.regular 1) .safe [declName2])
+        (mkDefinitionValEx declName2 [] declTyIE val3 (.regular 1) .safe [declName2])
       match env1.addDeclCore 0 4096 decl3 none (doCheck := true) with
       | .ok env' =>
-          IO.println s!"# GK_CONTROL=neg3: kernel addDeclCore ACCEPTED `def {declName2} : ProcessInit -> Oracle := fun q => Expr.proj Arm64.Process.ProcessInit 4 q` (getUsedConstants type={declTyIO.getUsedConstants}, value={val3.getUsedConstants})"
+          IO.println s!"# GK_CONTROL=neg3: kernel addDeclCore ACCEPTED `def {declName2} : ProcessInit -> List Bool := fun q => Expr.proj Arm64.Process.ProcessInit 4 q` (getUsedConstants type={declTyIE.getUsedConstants}, value={val3.getUsedConstants})"
           return (env', allowMap, (roots.push declName).push declName2)
       | .error _ =>
-          throw <| IO.userError "gk-control neg3: kernel rejected valid Expr.proj ProcessInit idx=4 (oracle)"
+          throw <| IO.userError "gk-control neg3: kernel rejected valid Expr.proj ProcessInit idx=4 (exclFails)"
   | "neg3-bug-demo" =>
       let pTy := Expr.const `Arm64.Process.ProcessInputs []
       let iTy := Expr.const `Arm64.Process.ProcessInit []
@@ -1412,19 +1411,18 @@ unsafe def applyGkControl (cid : String) (env : Environment) (allowMap : Std.Has
       | .error _ =>
           throw <| IO.userError "gk-control arch2: kernel rejected GkControl.mentionsArm64State"
   | "arch3" =>
-      let some mmapInfo := env.find? `Arm64.Oracle.mmap
-        | throw <| IO.userError "gk-control arch3: Arm64.Oracle.mmap not in env"
-      let retTy := mmapInfo.type.bindingBody!
-      let declName := `GkControl.readDefaultOracleMmap
-      let declVal := Expr.app (Expr.const `Arm64.Oracle.mmap []) (Expr.const `Arm64.Process.defaultOracle [])
+      let some stInfo := env.find? `Arm64.Process.ProcessInit.stackTop
+        | throw <| IO.userError "gk-control arch3: Arm64.Process.ProcessInit.stackTop not in env"
+      let declName := `GkControl.readProcessInitStackTop
+      let declVal := Expr.const `Arm64.Process.ProcessInit.stackTop []
       let decl := Declaration.defnDecl
-        (mkDefinitionValEx declName [] retTy declVal (.regular 1) .safe [declName])
+        (mkDefinitionValEx declName [] stInfo.type declVal (.regular 1) .safe [declName])
       match env.addDeclCore 0 4096 decl none (doCheck := true) with
       | .ok env' =>
-          IO.println s!"# GK_CONTROL=arch3: kernel-checked `def {declName} := Arm64.Oracle.mmap Arm64.Process.defaultOracle` via addDeclCore"
+          IO.println s!"# GK_CONTROL=arch3: kernel-checked `def {declName} := Arm64.Process.ProcessInit.stackTop` via addDeclCore"
           return (env', allowMap, roots.push declName)
       | .error _ =>
-          throw <| IO.userError "gk-control arch3: kernel rejected GkControl.readDefaultOracleMmap"
+          throw <| IO.userError "gk-control arch3: kernel rejected GkControl.readProcessInitStackTop"
   | _ => throw <| IO.userError s!"unsupported gk-control '{cid}'"
 
 /-- Audit the direct, type, value, and combined dependency cones of `root`. -/

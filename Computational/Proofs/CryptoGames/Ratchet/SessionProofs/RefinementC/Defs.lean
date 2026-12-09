@@ -764,6 +764,96 @@ theorem simRecvStops_eq_of_not_recvPanicsW (P : Params PQ PQC) (ℓ : ℕ)
       fun z => pure ((decide (0 < z.2.maxAcc .A 0) || z.2.win) && !(z.2.corrs.contains (.B, 0))))
     (runHidC P ℓ Dh encPt encT decT idOf lam qep oa (sC, s_fig8, fl) ec)
 
+/-- Abstract post-step continuation environment for a single-step `CloseByRefinesH` proof at a query
+whose step transition agrees with unhalted `(stepR, stepSimCEager)` (instantiated by both unhalted
+`CloseByStateC` and tracker-halted `CloseByStateCTrack` on `deliver`, `inject`, and `corr`). -/
+structure StepEnvC (PQ Pt : Type) (ℓ : ℕ) (β : Type) where
+  /-- Post-step `cR` probability computation. -/
+  contR : β → SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)) → ProbComp Bool
+  /-- Post-step `cS` probability computation. -/
+  contSim : β → JointC PQ Pt ℓ → (Party → BitVec 256) → ProbComp Bool
+  /-- Post-step `cWin 0` probability computation. -/
+  contWin0 : β → JointC PQ Pt ℓ → (Party → BitVec 256) → ProbComp Bool
+  /-- Post-step `cWin (j + 1)` when `¬ j < x.1.base.amb`. -/
+  contWinS : ℕ → β → JointC PQ Pt ℓ → (Party → BitVec 256) → ProbComp Bool
+  /-- Post-step `cEps0` probability computation. -/
+  contEps : β → SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)) → ProbComp Bool
+  /-- Post-step `cHid` probability computation. -/
+  contHid : β → JointC PQ Pt ℓ → (Party → BitVec 256) → ProbComp Bool
+  /-- Post-step state predicate guaranteed by `stepSimCEager` (e.g., `True` for unhalted,
+  `sC'.base.honest = honest₀` for tracker-halted). -/
+  postOk : LibsignalToModularSchemeSimState PQ Pt ℓ → Prop
+  /-- Absorbing `stopped = true`: `contWinS` outputs `pure x.2.1.win`. -/
+  h_stopped_win : ∀ j ans x ec, x.1.base.stopped = true → ValidEagerCoins x.1.base.mir ec →
+    𝒟[contWinS j ans x ec] = 𝒟[(pure x.2.1.win : ProbComp Bool)]
+  /-- Once `j < x.1.base.amb` with `stopped = false`, `contWinS` outputs `pure false`. -/
+  h_lt_amb : ∀ j ans x ec, x.1.base.stopped = false → j < x.1.base.amb →
+    𝒟[contWinS j ans x ec] = 𝒟[(pure false : ProbComp Bool)]
+  /-- Absorbing Fig. 8 `win = true` in `contSim`. -/
+  h_win_sim : ∀ ans x ec, x.2.1.win = true → 𝒟[contSim ans x ec] {true} = 1
+  /-- Absorbing Fig. 8 `win = true` in `contWin0`. -/
+  h_win_win0 : ∀ ans x ec, x.2.1.win = true → 𝒟[contWin0 ans x ec] {true} = 1
+  /-- Absorbing real-game `win = true` in `contR`. -/
+  h_win_R : ∀ ans s_R, s_R.win = true → 𝒟[contR ans s_R] {true} = 1
+  /-- Absorbing `eps0Cond` in `contEps`. -/
+  h_eps0 : ∀ ans s_R, eps0Cond s_R → 𝒟[contEps ans s_R] {true} = 1
+  /-- Absorbing probe flag `fl = true` in `contHid`. -/
+  h_fl : ∀ ans x ec, x.2.2 = true → 𝒟[contHid ans x ec] {true} = 1
+
+/-- Post-step indexed `cWin` family derived from a `StepEnvC`. -/
+@[expose] def StepEnvC.contWin {PQ Pt β : Type} {ℓ : ℕ} (E : StepEnvC PQ Pt ℓ β)
+    (ans : β) (x : JointC PQ Pt ℓ) (ec : Party → BitVec 256) (winBefore : ℕ → Bool) :
+    ℕ → ProbComp Bool
+  | 0 => E.contWin0 ans x ec
+  | j + 1 => if j < x.1.base.amb then pure (winBefore j) else E.contWinS j ans x ec
+
+/-- Post-step coupling hypothesis under an abstract continuation environment `E`. -/
+@[expose] def CloseByPostK {β : Type} (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → List (BitVec 8)) (qep q : ℕ) (δ : ℝ≥0∞)
+    (E : StepEnvC PQ Pt ℓ β) (ans : β)
+    (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
+    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
+    (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
+    (fl : Bool) (ec : Party → BitVec 256) (winBefore : ℕ → Bool) : Prop :=
+  E.postOk sC →
+    CloseByRefinesH (q + 1) (stepSlack P encPt Dh q qep δ (remWin qep sC.base.mir))
+      (E.contR ans s_R) (E.contSim ans (sC, s_fig8, fl) ec)
+      (E.contWin ans (sC, s_fig8, fl) ec winBefore)
+      (E.contEps ans s_R) (E.contHid ans (sC, s_fig8, fl) ec)
+
+/-- Single-step `CloseByRefinesH` coupling parameterized by a post-step environment `E`. -/
+@[expose] def CloseByStateCK (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (idOf : Party → IdentityKey) (lam : Pt) (qep q : ℕ) (δ : ℝ≥0∞)
+    (q_sm : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Domain)
+    (E : StepEnvC PQ Pt ℓ ((SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Range q_sm))
+    (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
+    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
+    (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
+    (fl : Bool) (ec : Party → BitVec 256) (winBefore : ℕ → Bool) : Prop :=
+  (∀ z ∈ support (stepSimCEager P ℓ Dh encPt encT decT idOf lam qep none q_sm (sC, s_fig8, fl) ec),
+      E.postOk z.2.1.1) →
+    CloseByRefinesH (q + 1) (stepSlack P encPt Dh q qep δ (remWin qep sC.base.mir))
+      (stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep
+          (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R >>= fun r =>
+        E.contR r.1 r.2)
+      (stepSimCEager P ℓ Dh encPt encT decT idOf lam qep none q_sm (sC, s_fig8, fl) ec >>= fun r =>
+        E.contSim r.1 r.2.1 r.2.2)
+      (fun idx => match idx with
+        | 0 =>
+          stepSimCEager P ℓ Dh encPt encT decT idOf lam qep none q_sm (sC, s_fig8, fl) ec >>= fun r =>
+            E.contWin0 r.1 r.2.1 r.2.2
+        | j + 1 =>
+          if j < sC.base.amb then pure (winBefore j)
+          else
+            stepSimCEager P ℓ Dh encPt encT decT idOf lam qep (some j) q_sm (sC, s_fig8, fl) ec >>= fun r =>
+              E.contWinS j r.1 r.2.1 r.2.2)
+      (stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep
+          (configEpoch0Distinguisher (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R >>= fun r =>
+        E.contEps r.1 r.2)
+      (stepSimCEager P ℓ Dh encPt encT decT idOf lam qep none q_sm (sC, s_fig8, fl) ec >>= fun r =>
+        E.contHid r.1 r.2.1 r.2.2)
+
 /-- Experiment returning Fig. 8 `win` in the H1 game against `libsignalToModularSchemeSim`. -/
 @[expose] def simCNoneWinEvent (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)

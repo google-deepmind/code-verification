@@ -18,7 +18,7 @@ public import LibsignalBinary.Proofs.Spqr.StatesDefs -- proof-setup: allow-publi
 public import LibsignalBinary.Proofs.Spqr.BundleLoadedCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.PoolAlloc1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.PoolAlloc3e1a -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Common.CarbonHoareBase
+import LibsignalBinary.Proofs.Common.AtomSepHoareBase
 import LibsignalBinary.Proofs.Spqr.Defs
 import LibsignalBinary.Proofs.Spqr.PolyCodecFromPbBase
 import LibsignalBinary.Proofs.Spqr.PolyCodecEncFromPb
@@ -53,18 +53,18 @@ export LibsignalBinary.Proofs.Spqr.PoolAlloc3e1a (
 )
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Entails GName
   ptsToUninit sepConj_mono_right sepExists_intro
   pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngBlock)
 open VerifiedLibraries.MuslRust (memsetUninitSpec memmoveInBufSpec)
 open CryptoVerification.LibsignalSpqrV1 (
   PolyEncoder ProtoPolynomialEncoder PolynomialError
 )
-open LibsignalBinary.Proofs.Common.CarbonHoareBase (keep_pure)
+open LibsignalBinary.Proofs.Common.AtomSepHoareBase (keep_pure)
 open LibsignalBinary.Proofs.Spqr.Defs (ProtoPolyEncoderOwn)
 open LibsignalBinary.Proofs.Spqr.PolyBase (polyEncoderFromPbAtom)
 open LibsignalBinary.Proofs.Spqr.PolyCodecFromPbBase (

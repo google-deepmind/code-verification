@@ -49,14 +49,14 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAlloc5c3a
 
 open Arm64 (BitfieldOp countLeadingZeros leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails GName
   ptsTo ptsTo_append ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   sepExists_elim sepExists_mono
   sepConj_mono_left sepConj_mono_right
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (
   MuslAllocVmaDepsIfaceAt memcpyAtom memcpyUninitSpec
   memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30 memcpy_uninit_sym_ok

@@ -36,7 +36,7 @@ namespace LibsignalBinary.Proofs.Spqr.StatesFromPbUnchunkedCt
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU8 ptsToU64 ptsToUninit regsOwn StackBelow Reaches
   sepConj_emp emp_sepConj
@@ -44,7 +44,7 @@ open Carbon (
   pure_sepConj_elim_left pure_sepConj_intro_left
   ptsToUninit_add
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open CryptoGames.LibsignalSession (ShaCompress)
@@ -129,23 +129,7 @@ attribute [local simp]
       ptsToUninit pbPtr 0x80 ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem ct1SentFromPbSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (outPtr pbPtr : BitVec 64) (pb : V1State.Unchunked.Ct1Sent)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (ct1SentFromPbSpec F heap block outPtr pbPtr pb
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem ct1SentFromPbSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (outPtr pbPtr : BitVec 64) (pb : V1State.Unchunked.Ct1Sent)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (ct1SentFromPbSpec F heap block outPtr pbPtr pb
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames ct1SentFromPbSpec
 
 private theorem pack_ct1Sent_err {F : ShaCompress} (block : BitVec 64 → Nat → SepProp)
     (outPtr : BitVec 64) (bs23 tail : List (BitVec 8))
@@ -316,7 +300,7 @@ private theorem ct1Sent_err_ec {F : ShaCompress}
       refine reaches_merge_uninit_in pbPtr 0x30 0x18 (by decide) (by sep_frame; exact Entails.rfl) ?_
       refine reaches_merge_uninit_in pbPtr 0x48 0x38 (by decide) (by sep_frame; exact Entails.rfl) ?_
       sym_stack_free; dsimp only [postGoal]; rw [herr_eq]; sym_ret
-      refine Entails.trans ?_ (Carbon.bupd_intro _)
+      refine Entails.trans ?_ (AtomSep.bupd_intro _)
       refine Entails.trans ?_ (sepExists_intro _ physAvail)
       refine Entails.trans ?_ (sepExists_intro _ slotsAvail)
       exact pure_sepConj_intro_left ⟨by omega, by omega⟩ (by sep_perm)
@@ -576,8 +560,8 @@ theorem ct1_sent_from_pb_atom_ok {F : ShaCompress}
           have hdrop := deps.drop_pb_ct1_ek_ok pbPtr
             { epoch := pb.epoch, auth := pb.auth, es := pb.hdr, ek := pb.es, ct1 := pb.ct1 } physAvail slotsAvail
           sym_call hdrop; sep_cancel
-          rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro pa_drop
-          rw [Carbon.sepConj_assoc]; apply pure_sepConj_elim_left; intro hpa_drop
+          rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro pa_drop
+          rw [AtomSep.sepConj_assoc]; apply pure_sepConj_elim_left; intro hpa_drop
           refine Entails.trans ?_ (sepExists_intro _ pa_drop)
           refine Entails.trans ?_ (sepExists_intro _ slotsAvail)
           exact pure_sepConj_intro_left
@@ -765,7 +749,7 @@ theorem ct1_sent_from_pb_atom_ok {F : ShaCompress}
               refine reaches_merge_uninit_in pbPtr 0x60 0x18 (by decide) (by sep_frame; exact Entails.rfl) ?_
               refine reaches_merge_uninit_in pbPtr 0x78 8 (by decide) (by sep_frame; exact Entails.rfl) ?_
               sym_stack_free; dsimp only [postGoal, outPtr, pbPtr]; rw [hok_eq]; sym_ret
-              refine Entails.trans ?_ (Carbon.bupd_intro _)
+              refine Entails.trans ?_ (AtomSep.bupd_intro _)
               refine Entails.trans ?_ (sepExists_intro _ pa1)
               refine Entails.trans ?_ (sepExists_intro _ sa1)
               exact pure_sepConj_intro_left

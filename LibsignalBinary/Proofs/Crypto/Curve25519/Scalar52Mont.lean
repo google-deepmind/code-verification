@@ -34,10 +34,10 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.Scalar52Mont
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Dfrac AbiSpec AbiCallOk CodeAtomLoaded emp ptsTo ptsToU64 ptsToUninit
+open AtomSep (SepProp Dfrac AbiSpec AbiCallOk CodeAtomLoaded emp ptsTo ptsToU64 ptsToUninit
   Entails sepConj sepExists sepConj_elim_left sepConj_elim_right sepConj_mono
   sepExists_intro ptsToUninit_add)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Generated.Crypto (
   rNvMs2_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u646scalarNtB5_8Scalar5214montgomery_mulAtom
   rINvCs7kxhSvIOAtE_6subtle9black_boxhECsk1SDsd9Puwl_16curve25519_dalekAtom)
@@ -86,15 +86,7 @@ computes canonical `out = a * b * R⁻¹ mod L` (`R = 2^260`), requiring 256 byt
     ptsTo aPtr dqA (scalar52Bytes a) ∗
     ptsTo bPtr dqB (scalar52Bytes b)
 
-theorem scalar52MontgomeryMulSpec_frameX16 (outPtr aPtr bPtr : BitVec 64)
-    (dqA dqB : Dfrac) (a b : Scalar52) :
-    (scalar52MontgomeryMulSpec outPtr aPtr bPtr dqA dqB a b).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem scalar52MontgomeryMulSpec_frameX30 (outPtr aPtr bPtr : BitVec 64)
-    (dqA dqB : Dfrac) (a b : Scalar52) :
-    (scalar52MontgomeryMulSpec outPtr aPtr bPtr dqA dqB a b).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames scalar52MontgomeryMulSpec
 
 /-! ## 1. `LowIR` Pure-Op & 128-Bit CIOS Arithmetic Helpers -/
 
@@ -183,7 +175,7 @@ private theorem pair128_ubfx20_lsl44_lt {hi lo n w : BitVec 64}
 private theorem adc_step_lt {hi lo hi1 lo1 hi2 lo2 : BitVec 64} {A B M1 M2 : Nat}
     (h1 : pair128 hi1 lo1 = A) (h2 : pair128 hi2 lo2 = B)
     (hb1 : A < M1) (hb2 : B < M2) (hm : M1 + M2 ≤ 2 ^ 128 := by decide)
-    (hs : hi = Carbon.adcVal hi1 hi2 (Carbon.addPState lo1 lo2).c) (hl : lo = lo1 + lo2) :
+    (hs : hi = AtomSep.adcVal hi1 hi2 (AtomSep.addPState lo1 lo2).c) (hl : lo = lo1 + lo2) :
     pair128 hi lo = A + B ∧ A + B < M1 + M2 := by
   have hlt : A + B < M1 + M2 := Nat.add_lt_add hb1 hb2
   refine ⟨?_, hlt⟩; subst hs; subst hl; rw [← h1, ← h2]
@@ -192,7 +184,7 @@ private theorem adc_step_lt {hi lo hi1 lo1 hi2 lo2 : BitVec 64} {A B M1 M2 : Nat
 private theorem adc_step_cross_lt {hi lo hi1 lo1 hi2 lo2 : BitVec 64} {A B M1 M2 : Nat}
     (h1 : pair128 hi2 lo1 = A) (h2 : pair128 hi1 lo2 = B)
     (hb1 : A < M1) (hb2 : B < M2) (hm : M1 + M2 ≤ 2 ^ 128 := by decide)
-    (hs : hi = Carbon.adcVal hi1 hi2 (Carbon.addPState lo1 lo2).c) (hl : lo = lo1 + lo2) :
+    (hs : hi = AtomSep.adcVal hi1 hi2 (AtomSep.addPState lo1 lo2).c) (hl : lo = lo1 + lo2) :
     pair128 hi lo = A + B ∧ A + B < M1 + M2 := by
   have hlt : A + B < M1 + M2 := Nat.add_lt_add hb1 hb2
   refine ⟨?_, hlt⟩; subst hs; subst hl; rw [← h1, ← h2]
@@ -333,7 +325,7 @@ private meta def stepBindPureOne (bTag idx : Nat) : TacticM Bool := withMainCont
         (mkApp3 (mkConst ``eq_i64_of_eq) (mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 32) (mkNatLit 64) a) c
           (mkApp3 (mkConst ``bv_zext32_lit) a c mkTrueRefl))
   if po.isConstOf ``VDec.IR.PureOp.addFlags64 then
-    let v := mkApp (mkConst ``VDec.IR.Val.flags) (mkApp3 (mkConst ``Carbon.addPState) (mkNatLit 64) (un64 vals[0]!) (un64 vals[1]!))
+    let v := mkApp (mkConst ``VDec.IR.Val.flags) (mkApp3 (mkConst ``AtomSep.addPState) (mkNatLit 64) (un64 vals[0]!) (un64 vals[1]!))
     return ← finishVal v (mkRefl valTy v)
   if po.isAppOfArity ``VDec.IR.PureOp.ubfm64 2 && getNatLit? (po.getArg! 0) == some 20 && getNatLit? (po.getArg! 1) == some 51 then
     let x := un64 vals[0]!
@@ -351,7 +343,7 @@ private meta def stepBindPureOne (bTag idx : Nat) : TacticM Bool := withMainCont
       pure (some (mkApp3 (mkConst ``BitVec.truncate) (mkNatLit 128) (mkNatLit 64) (← mkAppM ``HShiftRight.hShiftRight #[p, mkNatLit 64])))
     else if po.isConstOf ``VDec.IR.PureOp.adc64 then
       let ps := un ``VDec.IR.Val.flags ``VDec.IR.Val.asFlags vals[2]!
-      pure (some (mkApp4 (mkConst ``Carbon.adcVal) (mkNatLit 64) (un64 vals[0]!) (un64 vals[1]!) (mkApp (mkConst ``Arm64.PState.c) ps)))
+      pure (some (mkApp4 (mkConst ``AtomSep.adcVal) (mkNatLit 64) (un64 vals[0]!) (un64 vals[1]!) (mkApp (mkConst ``Arm64.PState.c) ps)))
     else if po.isAppOfArity ``VDec.IR.PureOp.extr64 1 then
       let app ← mkAppM ``HAppend.hAppend #[un64 vals[0]!, un64 vals[1]!]
       pure (some (mkApp3 (mkConst ``BitVec.truncate) (mkNatLit 128) (mkNatLit 64)
@@ -383,7 +375,7 @@ local elab "ir_enter_rev " blkId:ident : tactic => withMainContext do
       throwError "ir_enter_rev: expected IRReaches or IRReachesCore goal, got {gTy}"
   let valTy := mkConst ``VDec.IR.Val
   let listValTy := mkApp (mkConst ``List [0]) valTy
-  let sepPropTy := mkConst ``Carbon.SepProp
+  let sepPropTy := mkConst ``AtomSep.SepProp
   let envE := (flattenEnv args).reverse.foldr (fun v acc => mkApp3 (mkConst ``List.cons [0]) valTy v acc)
     (mkApp (mkConst ``List.nil [0]) valTy)
   let blkConst := mkConst (← resolveGlobalConstNoOverload blkId)
@@ -395,10 +387,10 @@ local elab "ir_enter_rev " blkId:ident : tactic => withMainContext do
         (mkAppN (mkConst ``VDec.IR.IRReaches) #[fn, callees, ab, post, nextBid, nextArgs, P', tailPost])
   let onR ← withLocalDeclD `rv listValTy fun rv =>
     withLocalDeclD `Q sepPropTy fun Q =>
-      mkLambdaFVars #[rv, Q] (mkApp2 (mkConst ``Carbon.Entails) Q (mkApp post rv))
+      mkLambdaFVars #[rv, Q] (mkApp2 (mkConst ``AtomSep.Entails) Q (mkApp post rv))
   let onTailR ← withLocalDeclD `rv listValTy fun rv =>
     withLocalDeclD `Q sepPropTy fun Q =>
-      mkLambdaFVars #[rv, Q] (mkApp2 (mkConst ``Carbon.Entails) Q (mkApp tailPost rv))
+      mkLambdaFVars #[rv, Q] (mkApp2 (mkConst ``AtomSep.Entails) Q (mkApp tailPost rv))
   let fnAllocas := mkApp (mkConst ``VDec.IR.IRFn.allocas) fn
   let k ← withLocalDeclD `e listValTy fun e =>
     withLocalDeclD `Q sepPropTy fun Q =>

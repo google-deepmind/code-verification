@@ -88,6 +88,7 @@ open FgGapDh
   let dhRatchet ← liftM (primQ (.x25519 ephASk bundle.spkB))
   let (rkCk, rootRoCache') ←
     liftM (evalRootKdfOrRoPrim true st.rootRoCache drKey.rootKey dhRatchet)
+  set { st with roCache := roCache', rootRoCache := rootRoCache' }
   let mkSeed ← liftM (primQ (.chainKdfSeed rkCk.2))
   let ck1_1 ← liftM (primQ (.chainKdfNext rkCk.2))
   let some (_pqrStA, spqrSalt?, pqRatchetMsg) ← liftM (primQ (.spqrInitSend drKey.pqrKey spqrCoins))
@@ -186,6 +187,7 @@ open FgGapDh
     (usedRecvNoOPK' : List (Nat × Nat × Nat))
     (usedTriples' : List (Nat × KeyId × KeyId × Bytes)) :
     StateT (AuthState S) (OracleComp PrimBaseSpec) AuthResponse := do
+  set { st with roCache := roCache', rootRoCache := rootRoCache' }
   let mkSeed ← liftM (primQ (.chainKdfSeed ck1_0))
   let ck1_1 ← liftM (primQ (.chainKdfNext ck1_0))
   let spqr? ← liftM (primQ (.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg))
@@ -996,7 +998,7 @@ structure FgAuthSimState (S : Setup) where
   let mkSeed ← primGdhQ (.chainKdfSeed ck1_0)
   let ck1_1 ← primGdhQ (.chainKdfNext ck1_0)
   let some (_pqrStA, spqrSalt?, pqRatchetMsg) ← primGdhQ (.spqrInitSend drKey.pqrKey spqrCoins)
-    | return (.noneResp, st)
+    | return (.noneResp, { st with fgL := fgL', fgRootL := fgRootL' })
   let deriveMessageKeys ← primGdhQ (.deriveMsgKeys mkSeed spqrSalt?)
   let ad := firstMsgAD uEntry.ikAPk bundle.ikB ephAPk pqRatchetMsg
   let msgPlain := if isFreshPeer then (if st.base.secb then m1 else m0) else m0
@@ -1039,7 +1041,7 @@ structure FgAuthSimState (S : Setup) where
   let pt? ← primGdhQ (.aeadDec deriveMessageKeys
     (firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt)
   match pt? with
-  | none => pure (.noneResp, st)
+  | none => pure (.noneResp, { st with fgL := fgL', fgRootL := fgRootL' })
   | some pt =>
     let senderPrincipal? ← FgGapDh.embedPrim (spec := gapDhOracleSpec)
       (FgGapDh.findHonestPrincipalPrim S st.base.principals msg.hdr.ikAPk)
@@ -1064,7 +1066,7 @@ structure FgAuthSimState (S : Setup) where
   let ck1_1 ← primGdhQ (.chainKdfNext rkOut.1.2)
   let spqr? ← primGdhQ (.spqrInitRecv dkL.1.pqrKey msg.pqRatchetMsg)
   match spqr? with
-  | none => pure (.noneResp, st)
+  | none => pure (.noneResp, { st with fgL := dkL.2, fgRootL := rkOut.2 })
   | some spqr =>
     fgFinishRecvStep2AuthGdh S k j msg kEntry dkL.1 dkL.2 rkOut.1.1 ck1_1
       rkOut.2 mkSeed spqr.2 updBase st

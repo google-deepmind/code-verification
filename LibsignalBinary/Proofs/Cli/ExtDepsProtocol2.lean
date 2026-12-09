@@ -32,7 +32,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.ExtDepsProtocol2
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac AbiSpec ptsTo ptsToUninit
 )
 open CryptoGames.LibsignalSession (
@@ -103,25 +103,7 @@ open LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout (
       ptsToUninit pqVecPtr 24 ∗
       heap pa sa
 
-@[simp] theorem sessionStateNewSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (sretPtr ourIkPtr theirIkPtr rkPtr baseKeyPtr pqVecPtr : BitVec 64)
-    (dqOik dqTik dqRk dqBk : Dfrac)
-    (ver : BitVec 8) (ourIk theirIk : IdentityKey) (rk : List (BitVec 8))
-    (baseKey : PublicKey) (pqState : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (sessionStateNewSpec heap block sretPtr ourIkPtr theirIkPtr rkPtr baseKeyPtr pqVecPtr
-      dqOik dqTik dqRk dqBk ver ourIk theirIk rk baseKey pqState pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionStateNewSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (sretPtr ourIkPtr theirIkPtr rkPtr baseKeyPtr pqVecPtr : BitVec 64)
-    (dqOik dqTik dqRk dqBk : Dfrac)
-    (ver : BitVec 8) (ourIk theirIk : IdentityKey) (rk : List (BitVec 8))
-    (baseKey : PublicKey) (pqState : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (sessionStateNewSpec heap block sretPtr ourIkPtr theirIkPtr rkPtr baseKeyPtr pqVecPtr
-      dqOik dqTik dqRk dqBk ver ourIk theirIk rk baseKey pqState pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionStateNewSpec
 
 /-- `SessionState::with_receiver_chain(selfPtr @ x0, theirEk @ x1, ck @ x2, sret @ x8 : 344 B)`. -/
 @[expose] def sessionStateWithReceiverChainSpec (heap : Nat → Nat → SepProp)
@@ -156,21 +138,7 @@ open LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout (
       ChainKeyAt ckPtr dqCk ck ∗
       heap pa sa
 
-@[simp] theorem sessionStateWithReceiverChainSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr theirEkPtr ckPtr : BitVec 64) (dqEk dqCk : Dfrac)
-    (sd : ProtoSessionData) (theirEk : PublicKey) (ck : ChainKey) (pa sa pn sln sn : Nat) :
-    (sessionStateWithReceiverChainSpec heap block sretPtr selfPtr theirEkPtr ckPtr
-      dqEk dqCk sd theirEk ck pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionStateWithReceiverChainSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr theirEkPtr ckPtr : BitVec 64) (dqEk dqCk : Dfrac)
-    (sd : ProtoSessionData) (theirEk : PublicKey) (ck : ChainKey) (pa sa pn sln sn : Nat) :
-    (sessionStateWithReceiverChainSpec heap block sretPtr selfPtr theirEkPtr ckPtr
-      dqEk dqCk sd theirEk ck pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionStateWithReceiverChainSpec
 
 /-- `SessionState::with_sender_chain(selfPtr @ x0, ourKp @ x1, ck @ x2, sret @ x8 : 344 B)`. -/
 @[expose] def sessionStateWithSenderChainSpec (heap : Nat → Nat → SepProp)
@@ -202,21 +170,7 @@ open LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout (
       ChainKeyAt ckPtr dqCk ck ∗
       heap pa sa
 
-@[simp] theorem sessionStateWithSenderChainSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr ourKpPtr ckPtr : BitVec 64) (dqKp dqCk : Dfrac)
-    (sd : ProtoSessionData) (ourKp : KeyPair) (ck : ChainKey) (pa sa pn sln sn : Nat) :
-    (sessionStateWithSenderChainSpec heap block sretPtr selfPtr ourKpPtr ckPtr
-      dqKp dqCk sd ourKp ck pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionStateWithSenderChainSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr ourKpPtr ckPtr : BitVec 64) (dqKp dqCk : Dfrac)
-    (sd : ProtoSessionData) (ourKp : KeyPair) (ck : ChainKey) (pa sa pn sln sn : Nat) :
-    (sessionStateWithSenderChainSpec heap block sretPtr selfPtr ourKpPtr ckPtr
-      dqKp dqCk sd ourKp ck pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionStateWithSenderChainSpec
 
 /-- `SessionState::local_identity_key(selfPtr @ x0, sret @ x8 : 56 B)`. -/
 @[expose] def sessionStateLocalIkSpec (block : BitVec 64 → Nat → SepProp)
@@ -230,15 +184,7 @@ open LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout (
     LocalIkResultOwn block sretPtr .full (decodeIdentityKey sd.localIdentityPublic) ∗
     SessionStructureOwn block selfPtr dq sd
 
-@[simp] theorem sessionStateLocalIkSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) (sn : Nat) :
-    (sessionStateLocalIkSpec block sretPtr selfPtr dq sd sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionStateLocalIkSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) (sn : Nat) :
-    (sessionStateLocalIkSpec block sretPtr selfPtr dq sd sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionStateLocalIkSpec
 
 /-- `SessionState::remote_identity_key(selfPtr @ x0, sret @ x8 : 56 B)`. -/
 @[expose] def sessionStateRemoteIkSpec (block : BitVec 64 → Nat → SepProp)
@@ -255,15 +201,7 @@ open LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout (
     RemoteIkResultOwn block sretPtr .full res ∗
     SessionStructureOwn block selfPtr dq sd
 
-@[simp] theorem sessionStateRemoteIkSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) (sn : Nat) :
-    (sessionStateRemoteIkSpec block sretPtr selfPtr dq sd sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionStateRemoteIkSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) (sn : Nat) :
-    (sessionStateRemoteIkSpec block sretPtr selfPtr dq sd sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionStateRemoteIkSpec
 
 /-- `SessionState::set_unacknowledged_pre_key_message(self @ x0, opkTag @ w1, opkId @ w2,
 spkId @ w3, baseKey @ x4, tvSec @ x5, tvNsec @ w6)`. -/
@@ -298,21 +236,7 @@ spkId @ w3, baseKey @ x4, tvSec @ x5, tvNsec @ w6)`. -/
       PublicKeyAt baseKeyPtr dqBk baseKey ∗
       heap pa sa
 
-@[simp] theorem sessionStateSetUnackPreKeyMsgSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr baseKeyPtr : BitVec 64) (dqBk : Dfrac)
-    (sd : ProtoSessionData) (opkId : Option (BitVec 32)) (spkId : BitVec 32)
-    (baseKey : PublicKey) (tvSec : BitVec 64) (tvNsec : BitVec 32) (pa sa pn sln sn : Nat) :
-    (sessionStateSetUnackPreKeyMsgSpec heap block selfPtr baseKeyPtr dqBk sd opkId spkId
-      baseKey tvSec tvNsec pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionStateSetUnackPreKeyMsgSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr baseKeyPtr : BitVec 64) (dqBk : Dfrac)
-    (sd : ProtoSessionData) (opkId : Option (BitVec 32)) (spkId : BitVec 32)
-    (baseKey : PublicKey) (tvSec : BitVec 64) (tvNsec : BitVec 32) (pa sa pn sln sn : Nat) :
-    (sessionStateSetUnackPreKeyMsgSpec heap block selfPtr baseKeyPtr dqBk sd opkId spkId
-      baseKey tvSec tvNsec pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionStateSetUnackPreKeyMsgSpec
 
 /-- `SessionState::set_unacknowledged_kyber_pre_key_id`
 (`rfl`-aligned with `Protocol.SessionMutators.setUnackKyberPreKeyIdSpec`). -/
@@ -327,15 +251,7 @@ spkId @ w3, baseKey @ x4, tvSec @ x5, tvNsec @ w6)`. -/
       SessionStructureOwn block selfPtr .full
         { sd with pendingKyberPreKey := some { p with preKeyId := preKeyId } } }
 
-@[simp] theorem setUnackKyberPreKeyIdSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (selfPtr : BitVec 64) (sd : ProtoSessionData) (p : ProtoPendingKyberData) (id : BitVec 32) :
-    (setUnackKyberPreKeyIdSpec block selfPtr sd p id).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem setUnackKyberPreKeyIdSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (selfPtr : BitVec 64) (sd : ProtoSessionData) (p : ProtoPendingKyberData) (id : BitVec 32) :
-    (setUnackKyberPreKeyIdSpec block selfPtr sd p id).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames setUnackKyberPreKeyIdSpec
 
 /-- `SessionState::set_kyber_ciphertext`
 (`rfl`-aligned with `Protocol.SessionMutators.setKyberCiphertextSpec`). -/
@@ -354,17 +270,7 @@ spkId @ w3, baseKey @ x4, tvSec @ x5, tvNsec @ w6)`. -/
         { sd with pendingKyberPreKey := some { ciphertext := ct, preKeyId := 0xffffffff#32 } } ∗
       heap physAvail slotsAvail }
 
-@[simp] theorem setKyberCiphertextSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (sd : ProtoSessionData)
-    (ct : List (BitVec 8)) (pa sa fn : Nat) :
-    (setKyberCiphertextSpec heap block selfPtr sd ct pa sa fn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem setKyberCiphertextSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (sd : ProtoSessionData)
-    (ct : List (BitVec 8)) (pa sa fn : Nat) :
-    (setKyberCiphertextSpec heap block selfPtr sd ct pa sa fn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames setKyberCiphertextSpec
 
 /-- `SessionState::clear_unacknowledged_pre_key_message`
 (`rfl`-aligned with `Protocol.SessionMutators.clearUnackPreKeyMsgSpec`). -/
@@ -379,17 +285,7 @@ spkId @ w3, baseKey @ x4, tvSec @ x5, tvNsec @ w6)`. -/
         { sd with pendingPreKey := none, pendingKyberPreKey := none } ∗
       heap physAvail slotsAvail }
 
-@[simp] theorem clearUnackPreKeyMsgSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (sd : ProtoSessionData)
-    (pa sa fn : Nat) :
-    (clearUnackPreKeyMsgSpec heap block selfPtr sd pa sa fn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem clearUnackPreKeyMsgSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (sd : ProtoSessionData)
-    (pa sa fn : Nat) :
-    (clearUnackPreKeyMsgSpec heap block selfPtr sd pa sa fn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames clearUnackPreKeyMsgSpec
 
 /-- `SessionState::unacknowledged_pre_key_message_items(selfPtr @ x0, sret @ x8 : 88 B)`. -/
 @[expose] def sessionStateUnackItemsSpec (block : BitVec 64 → Nat → SepProp)
@@ -418,19 +314,7 @@ spkId @ w3, baseKey @ x4, tvSec @ x5, tvNsec @ w6)`. -/
          restore ∗
          ((ptsTo ctPtr dqCt ctBs ∗ restore) -∗ SessionStructureOwn block selfPtr dq sd))
 
-@[simp] theorem sessionStateUnackItemsSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (unackEval : ProtoSessionData → Option (Option (Option (BitVec 32) × Option (BitVec 32) ×
-      BitVec 64 × BitVec 32 × PublicKey × Option (List (BitVec 8)) × BitVec 32)))
-    (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) (sn : Nat) :
-    (sessionStateUnackItemsSpec block unackEval sretPtr selfPtr dq sd sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionStateUnackItemsSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (unackEval : ProtoSessionData → Option (Option (Option (BitVec 32) × Option (BitVec 32) ×
-      BitVec 64 × BitVec 32 × PublicKey × Option (List (BitVec 8)) × BitVec 32)))
-    (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) (sn : Nat) :
-    (sessionStateUnackItemsSpec block unackEval sretPtr selfPtr dq sd sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionStateUnackItemsSpec
 
 /-! ## 2. `SessionRecord` `AbiSpec`s -/
 
@@ -451,19 +335,7 @@ spkId @ w3, baseKey @ x4, tvSec @ x5, tvNsec @ w6)`. -/
       ptsToUninit srcStatePtr 344 ∗
       heap physAvail slotsAvail }
 
-@[simp] theorem setSessionStateRawSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (recPtr srcStatePtr : BitVec 64)
-    (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData) (newSd : ProtoSessionData)
-    (pa sa fn : Nat) :
-    (setSessionStateRawSpec heap block recPtr srcStatePtr prev curr newSd pa sa fn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem setSessionStateRawSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (recPtr srcStatePtr : BitVec 64)
-    (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData) (newSd : ProtoSessionData)
-    (pa sa fn : Nat) :
-    (setSessionStateRawSpec heap block recPtr srcStatePtr prev curr newSd pa sa fn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames setSessionStateRawSpec
 
 /-- `SessionRecord::promote_state(recPtr @ x0, srcStatePtr @ x1)`: archives `curr` if `Some`
 and installs `some newSd`. -/
@@ -489,25 +361,7 @@ and installs `some newSd`. -/
       ptsToUninit srcStatePtr 344 ∗
       heap pa sa
 
-@[simp] theorem sessionRecordPromoteStateSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (promotePrev : List (List (BitVec 8)) → Option ProtoSessionData → List (List (BitVec 8)))
-    (acb : Option ProtoSessionData → Prop)
-    (recPtr srcStatePtr : BitVec 64) (prev : List (List (BitVec 8)))
-    (curr : Option ProtoSessionData) (newSd : ProtoSessionData) (pa sa pn sln sn : Nat) :
-    (sessionRecordPromoteStateSpec heap block promotePrev acb recPtr srcStatePtr prev curr newSd
-      pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionRecordPromoteStateSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (promotePrev : List (List (BitVec 8)) → Option ProtoSessionData → List (List (BitVec 8)))
-    (acb : Option ProtoSessionData → Prop)
-    (recPtr srcStatePtr : BitVec 64) (prev : List (List (BitVec 8)))
-    (curr : Option ProtoSessionData) (newSd : ProtoSessionData) (pa sa pn sln sn : Nat) :
-    (sessionRecordPromoteStateSpec heap block promotePrev acb recPtr srcStatePtr prev curr newSd
-      pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionRecordPromoteStateSpec
 
 /-- `SessionRecord::promote_old_session(recPtr @ x0, idx @ x1, srcStatePtr @ x2)`. -/
 @[expose] def sessionRecordPromoteOldSessionSpec (heap : Nat → Nat → SepProp)
@@ -532,25 +386,7 @@ and installs `some newSd`. -/
       ptsToUninit srcStatePtr 344 ∗
       heap pa sa
 
-@[simp] theorem sessionRecordPromoteOldSessionSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (promoteOld : List (List (BitVec 8)) → Option ProtoSessionData → Nat → List (List (BitVec 8)))
-    (acb : Option ProtoSessionData → Prop)
-    (recPtr srcStatePtr : BitVec 64) (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData)
-    (idx : Nat) (newSd : ProtoSessionData) (pa sa pn sln sn : Nat) :
-    (sessionRecordPromoteOldSessionSpec heap block promoteOld acb recPtr srcStatePtr prev curr idx newSd
-      pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionRecordPromoteOldSessionSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (promoteOld : List (List (BitVec 8)) → Option ProtoSessionData → Nat → List (List (BitVec 8)))
-    (acb : Option ProtoSessionData → Prop)
-    (recPtr srcStatePtr : BitVec 64) (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData)
-    (idx : Nat) (newSd : ProtoSessionData) (pa sa pn sln sn : Nat) :
-    (sessionRecordPromoteOldSessionSpec heap block promoteOld acb recPtr srcStatePtr prev curr idx newSd
-      pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionRecordPromoteOldSessionSpec
 
 /-- `SessionRecord::promote_matching_session(recPtr @ x0, ver @ w1, baseKey @ x2/x3, sret @ x8 : 16 B)`. -/
 @[expose] def sessionRecordPromoteMatchingSpec (heap : Nat → Nat → SepProp)
@@ -589,28 +425,6 @@ and installs `some newSd`. -/
       ptsTo bkPtr dqBk bkBs ∗
       heap pa sa
 
-@[simp] theorem sessionRecordPromoteMatchingSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (promoteMatch : List (List (BitVec 8)) → Option ProtoSessionData → Nat → List (BitVec 8) →
-      Option (Bool × List (List (BitVec 8)) × Option ProtoSessionData))
-    (pmb : List (List (BitVec 8)) → Option ProtoSessionData → Prop)
-    (sretPtr recPtr bkPtr : BitVec 64) (dqBk : Dfrac)
-    (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData)
-    (ver : Nat) (bkBs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (sessionRecordPromoteMatchingSpec heap block promoteMatch pmb sretPtr recPtr bkPtr dqBk
-      prev curr ver bkBs pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionRecordPromoteMatchingSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (promoteMatch : List (List (BitVec 8)) → Option ProtoSessionData → Nat → List (BitVec 8) →
-      Option (Bool × List (List (BitVec 8)) × Option ProtoSessionData))
-    (pmb : List (List (BitVec 8)) → Option ProtoSessionData → Prop)
-    (sretPtr recPtr bkPtr : BitVec 64) (dqBk : Dfrac)
-    (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData)
-    (ver : Nat) (bkBs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (sessionRecordPromoteMatchingSpec heap block promoteMatch pmb sretPtr recPtr bkPtr dqBk
-      prev curr ver bkBs pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionRecordPromoteMatchingSpec
 
 end LibsignalBinary.Proofs.Cli.ExtDepsProtocol2

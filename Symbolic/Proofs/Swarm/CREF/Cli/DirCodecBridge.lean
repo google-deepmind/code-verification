@@ -41,8 +41,7 @@ open Swarm.Phase0WholeFunctionBridge (paddedVarint_zero_of_lt_128 paddedVarint_z
   paddedVarint_zero_eq_encodeVarint)
 
 @[simp]
-theorem sentBody_wireWhisper (body : HwBytes) :
-    sentBody (wireWhisper :: body) = some body := by
+theorem sentBody_wireWhisper (body : HwBytes) : sentBody (wireWhisper :: body) = some body := by
   have h : wireWhisper = wireWhisperTag := by decide
   simp [sentBody, h]
 
@@ -77,8 +76,7 @@ theorem bundleTyped_iff_exists_bundleE (pb : PublicBundle) :
               spkSig := ⟨pb.signedSig, hssL⟩, kpkId := pb.kyberId, kpkPub,
               kpkSig := ⟨pb.kyberSig, hksL⟩, idPub }, ?_⟩
     cases pb
-    simp only [publicBundleOf, djbKey, CryptoVerification.E2E.kyberKey]
-      at hidPub hspkPub hkpkPub hopk_eq ⊢
+    simp only [publicBundleOf, djbKey, CryptoVerification.E2E.kyberKey] at hidPub hspkPub hkpkPub hopk_eq ⊢
     congr
   · rintro ⟨b, rfl⟩
     unfold BundleTyped publicBundleOf djbKey CryptoVerification.E2E.kyberKey

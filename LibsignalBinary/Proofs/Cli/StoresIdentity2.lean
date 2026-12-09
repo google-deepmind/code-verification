@@ -40,12 +40,12 @@ namespace LibsignalBinary.Proofs.Cli.StoresIdentity2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent Entails Reaches
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent Entails Reaches
   ReachesAt regsOwn StackBelow emp emp_sepConj fdCredit fsEntries ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   ptsTo_nil ptsTo_append ptsToUninit_add ptsToUninit_zero sepExists_intro sepExists_elim pure_sepConj_elim_left
   pure_sepConj_intro_left sepConj_assoc sepConj_mono_left sepConj_mono_right)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
-open Carbon.Pure (readSlice writeSlice readSlice_length)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.Pure (readSlice writeSlice readSlice_length)
 open CryptoGames.LibsignalSession (IdentityKey)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
@@ -119,7 +119,7 @@ private theorem evalGetLocalRegId_eq (entries : FsPath → Option FsEntry) (chOw
 private theorem orr_u32_pair_u64 (w : BitVec 64) :
     BitVec.zeroExtend 64 (word32OfBytesLE (leBytes64 w) 0) ||| (BitVec.zeroExtend 64 (word32OfBytesLE (leBytes64 w) 4) <<< 32) = w := by
   set u0 := word32OfBytesLE (leBytes64 w) 0; set u1 := word32OfBytesLE (leBytes64 w) 4
-  suffices BitVec.zeroExtend 64 u0 ||| (BitVec.zeroExtend 64 u1 <<< 32) = u1 ++ u0 from this.trans (Carbon.Pure.word64OfBytesLE_leBytes64 w)
+  suffices BitVec.zeroExtend 64 u0 ||| (BitVec.zeroExtend 64 u1 <<< 32) = u1 ++ u0 from this.trans (AtomSep.Pure.word64OfBytesLE_leBytes64 w)
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   rw [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.zeroExtend_eq_setWidth, BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_setWidth, BitVec.getLsbD_append]
   by_cases h32 : i < 32
@@ -134,7 +134,7 @@ private theorem writeSlice_malformedMsg (u14 : List (BitVec 8)) (hu : u14.length
   rcases u14 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> try simp at hu
   unfold writeSlice readSlice; rfl
 
-private theorem carbon_bfi64_8_56_eq (dst src : BitVec 64) {mClr mLow : BitVec 64}
+private theorem atomsep_bfi64_8_56_eq (dst src : BitVec 64) {mClr mLow : BitVec 64}
     (hc : mClr = ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 56 - 1) <<< 8) := by decide) (hl : mLow = BitVec.ofNat 64 (Nat.shiftLeft 1 56 - 1) := by decide) :
     (dst &&& mClr ||| (src &&& mLow) <<< 8) = evalBitfield .W64 .BFM dst src 56 55 := by rw [hc, hl]; rfl
 
@@ -229,7 +229,7 @@ private theorem reassemble_spe40_sret (p : BitVec 64) {bsTail : List (BitVec 8)}
      ptsTo (p + 32#64) .full (leBytes64 (word64OfBytesLE (readSlice bsTail 24 16) 0) ++ leBytes64 (word64OfBytesLE (readSlice bsTail 24 16) 8))) =
     ptsTo (p + 8#64) .full bsTail := by
   rw [readSlice16_0 bsTail 8, readSlice16_8 bsTail 8, readSlice16_0 bsTail 24, readSlice16_8 bsTail 24]; simp only [truncate32_zeroExtend64]
-  rw [Carbon.Pure.leBytes32_word32OfBytesLE (by simp [readSlice, ht]), Carbon.Pure.leBytes32_word32OfBytesLE (by simp [readSlice, ht]),
+  rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by simp [readSlice, ht]), AtomSep.Pure.leBytes32_word32OfBytesLE (by simp [readSlice, ht]),
       leBytes64_word64_exact (readSlice_length (by omega)), leBytes64_word64_exact (readSlice_length (by omega)),
       leBytes64_word64_exact (readSlice_length (by omega)), leBytes64_word64_exact (readSlice_length (by omega))]
   have h08 : ((readSlice bsTail 0 8).drop 0).take 4 ++ ((readSlice bsTail 0 8).drop 4).take 4 = readSlice bsTail 0 8 := by
@@ -273,7 +273,7 @@ private theorem identity_files_get_local_registration_id_poll_atom_ok {onExit : 
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
-    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (sretPtr futPtr selfPtr : BitVec 64) (dqOwn dqPath dqFn dqMsg dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (chOwn : List (List (BitVec 8) × List (BitVec 8))) (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.atomAddr getLocalRegistrationIdPollAtom.id) ctx
@@ -418,7 +418,7 @@ theorem poll_get_local_registration_id_ok {onExit : ProcessOutcome → Prop} {pl
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
-    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (sretPtr futPtr selfPtr : BitVec 64) (dqOwn dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (chOwn : List (List (BitVec 8) × List (BitVec 8)))
     (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
@@ -529,7 +529,7 @@ private theorem pack_opt_ik_some (block : BitVec 64 → Nat → SepProp) (p : Bi
     have l61 : (readSlice pkBs 6 1).length = 1 := readSlice_length (by omega)
     have hb6 : [(readSlice pkBs 6 1).getD 0 0#8] = readSlice pkBs 6 1 := by rcases hr : readSlice pkBs 6 1 with _ | ⟨_, _ | _⟩ <;> simp_all
     rw [e0, e4, e6, hb6, leBytes32_word32_exact (readSlice_length (by omega)),
-        Carbon.Pure.leBytes16_word16OfBytesLE (by simp [readSlice, hpk]), List.drop_zero,
+        AtomSep.Pure.leBytes16_word16OfBytesLE (by simp [readSlice, hpk]), List.drop_zero,
         List.take_of_length_le (by simp [readSlice, hpk])]
     simp only [List.cons_append, List.append_assoc]; congr 1
     change _ = (pkBs.take 7).drop 0
@@ -589,7 +589,7 @@ private theorem identity_files_get_identity_poll_atom_ok {onExit : ProcessOutcom
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
-    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (sretPtr futPtr selfPtr addrPtr namePtr : BitVec 64) (dqPeers dqAddr dqIdDir dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (chPeers : List (List (BitVec 8) × List (BitVec 8))) (nameBytes : List (BitVec 8)) (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.atomAddr getIdentityPollAtom.id) ctx
@@ -646,7 +646,7 @@ private theorem identity_files_get_identity_poll_atom_ok {onExit : ProcessOutcom
       sym_open_inv as ⟨w0, bsTail, Hspe, hw0_ne, htail_len, hrec_spe⟩
       rw [show ptsToU64 ((rb.sp - 160#64) + 16#64) .full w0 = ptsTo ((rb.sp - 160#64) + 16#64) .full (leBytes64 w0) from rfl,
           show ((rb.sp - 160#64) + 16#64) + 8#64 = (rb.sp - 160#64) + 24#64 by bv_omega]; sym_steps to 0x50; sym_branch hbr_cmn
-      · sym_steps to 0xfc; rw [readSlice16_0 bsTail 8, readSlice16_8 bsTail 8, show BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) = 0#64 from rfl, BitVec.zero_or, StoresIdentity3.truncate32_zeroExtend64, bfm_if_false, carbon_bfi64_8_56_eq, bfi64_preserve_word, hu8_1]
+      · sym_steps to 0xfc; rw [readSlice16_0 bsTail 8, readSlice16_8 bsTail 8, show BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) = 0#64 from rfl, BitVec.zero_or, StoresIdentity3.truncate32_zeroExtend64, bfm_if_false, atomsep_bfi64_8_56_eq, bfi64_preserve_word, hu8_1]
         have hun64 : (ptsToUninit (rb.sp - 160#64) 16 ∗ ptsToUninit ((rb.sp - 160#64) + 16#64) 8 ∗ ptsToUninit ((rb.sp - 160#64) + 24#64) 40) = ptsToUninit (rb.sp - 160#64) 64 := by
           rw [← uninit_split ((rb.sp - 160#64) + 16#64) 8 40 48 ((rb.sp - 160#64) + 24#64), ← hsp64_split]
         refine reaches_forget_ptsTo (rb.sp - 160#64) 16 (by sep_frame; exact Entails.rfl) rfl
@@ -675,7 +675,7 @@ private theorem identity_files_get_identity_poll_atom_ok {onExit : ProcessOutcom
         sym_branch hcbz_len
         by_cases hc0 : capB = 0
         · subst hc0; simp only [↓reduceIte]; sym_steps to 0xfc
-          rw [bfm_if_false, carbon_bfi64_8_56_eq, show BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) ||| BitVec.zeroExtend 64 (BitVec.truncate 32 0#64))) = 0#64 from rfl, hu8_1]
+          rw [bfm_if_false, atomsep_bfi64_8_56_eq, show BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) ||| BitVec.zeroExtend 64 (BitVec.truncate 32 0#64))) = 0#64 from rfl, hu8_1]
           refine reaches_forget_ptsTo (rb.sp - 160#64) 16 (by sep_frame; exact Entails.rfl) hu16
             (reaches_sep_apply (Entails.of_eq hsp64_split.symm) (by sep_frame; exact Entails.rfl) (reaches_sep_apply (pack_opt_ik_none m.Block rb.x8 _ hsret rfl rfl) (by sep_frame; exact Entails.rfl) ?_))
           sym_bind_regs rbJ; exact close_j rbJ rfl (csAboveX27_regs rbJ hcs0) (by sep_cancel)
@@ -684,7 +684,7 @@ private theorem identity_files_get_identity_poll_atom_ok {onExit : ProcessOutcom
           · refine reaches_forget_vec_data bufB capB [] hleB (by omega) (by sep_frame; exact Entails.rfl) ?_
             sym_steps to 0xd8; sym_call (dealloc_no_refund_in_runtime_ctx m bufB capB p1 s1 hdropPl hext.runtimeCtx hext.mallocCtx)
             have hcs1 := csAboveX27_call ‹_› hcs0; sym_steps to 0xfc
-            rw [bfm_if_false, carbon_bfi64_8_56_eq, show BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) ||| BitVec.zeroExtend 64 (BitVec.truncate 32 0#64))) = 0#64 from rfl, hu8_1]
+            rw [bfm_if_false, atomsep_bfi64_8_56_eq, show BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) ||| BitVec.zeroExtend 64 (BitVec.truncate 32 0#64))) = 0#64 from rfl, hu8_1]
             refine reaches_forget_ptsTo (rb.sp - 160#64) 16 (by sep_frame; exact Entails.rfl) hu16
               (reaches_sep_apply (Entails.of_eq hsp64_split.symm) (by sep_frame; exact Entails.rfl) (reaches_sep_apply (pack_opt_ik_none m.Block rb.x8 _ hsret rfl rfl) (by sep_frame; exact Entails.rfl) ?_))
             sym_bind_regs rbJ; exact close_j rbJ rfl (csAboveX27_regs rbJ hcs1) (by sep_cancel)
@@ -709,7 +709,7 @@ private theorem identity_files_get_identity_poll_atom_ok {onExit : ProcessOutcom
                 (reaches_forget_ptsTo ((rb.sp - 160#64) + 24#64) 40 (by sep_frame; exact Entails.rfl) htail_len ?_); sym_branch hcbnz_cap
               · sym_steps to 0xd8; sym_call (dealloc_no_refund_in_runtime_ctx m bufB capB p1 s1 hdropPl hext.runtimeCtx hext.mallocCtx)
                 have hcs2 := csAboveX27_call ‹_› hcs1; sym_steps to 0xfc
-                rw [readSlice16_0 bsTail 0, readSlice16_8 bsTail 0, bfm_if_false, carbon_bfi64_8_56_eq, bfi64_preserve_word_full, hu8_1]
+                rw [readSlice16_0 bsTail 0, readSlice16_8 bsTail 0, bfm_if_false, atomsep_bfi64_8_56_eq, bfi64_preserve_word_full, hu8_1]
                 have hun64 : (ptsToUninit (rb.sp - 160#64) 16 ∗ ptsToUninit ((rb.sp - 160#64) + 16#64) 8 ∗ ptsToUninit ((rb.sp - 160#64) + 24#64) 40) = ptsToUninit (rb.sp - 160#64) 64 := by
                   rw [← uninit_split ((rb.sp - 160#64) + 16#64) 8 40 48 ((rb.sp - 160#64) + 24#64), ← hsp64_split]
                 refine reaches_forget_ptsTo (rb.sp - 160#64) 16 (by sep_frame; exact Entails.rfl) rfl
@@ -732,7 +732,7 @@ private theorem identity_files_get_identity_poll_atom_ok {onExit : ProcessOutcom
                 (reaches_forget_ptsTo ((rb.sp - 160#64) + 56#64) 8 (by sep_frame; exact Entails.rfl) hpad8 ?_)); sym_branch hcbnz_cap
             · sym_steps to 0xd8; sym_call (dealloc_no_refund_in_runtime_ctx m bufB capB p1 s1 hdropPl hext.runtimeCtx hext.mallocCtx)
               have hcs2 := csAboveX27_call ‹_› hcs1; sym_steps to 0xfc
-              rw [hu8_1, bfm_if_false, carbon_bfi64_8_56_eq, show BitVec.zeroExtend 64 (BitVec.truncate 32 1#64) = 1#64 from rfl]
+              rw [hu8_1, bfm_if_false, atomsep_bfi64_8_56_eq, show BitVec.zeroExtend 64 (BitVec.truncate 32 1#64) = 1#64 from rfl]
               have hun64 : (ptsToUninit (rb.sp - 160#64) 16 ∗ ptsToUninit ((rb.sp - 160#64) + 16#64) 8 ∗ ptsToUninit ((rb.sp - 160#64) + 24#64) 32 ∗ ptsToUninit ((rb.sp - 160#64) + 56#64) 8) = ptsToUninit (rb.sp - 160#64) 64 := by
                 rw [← uninit_split ((rb.sp - 160#64) + 24#64) 32 8 40 ((rb.sp - 160#64) + 56#64), ← uninit_split ((rb.sp - 160#64) + 16#64) 8 40 48 ((rb.sp - 160#64) + 24#64), ← hsp64_split]
               refine reaches_forget_ptsTo (rb.sp - 160#64) 16 (by sep_frame; exact Entails.rfl) ‹_›
@@ -753,7 +753,7 @@ theorem poll_get_identity_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
-    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (sretPtr futPtr selfPtr addrPtr : BitVec 64) (dqPeers dqAddr dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (chPeers : List (List (BitVec 8) × List (BitVec 8)))
     (nameBytes : List (BitVec 8)) (devId : BitVec 8) (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
@@ -776,7 +776,7 @@ theorem poll_get_identity_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       (pure_sepConj_intro_left ⟨hx8, hx0, hsret, hself, haddr, hnm_bnd, hiddir_bnd, hvread, by omega, by omega⟩ Entails.rfl)))))
     dsimp only [identitiesDirAtom]; sep_cancel
   · intro pc'; rw [sepConj_assoc]; apply pure_sepConj_elim_left; intro hpc
-    rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro rb'
+    rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro rb'
     rw [sepConj_assoc]; apply pure_sepConj_elim_left; intro hcs
     refine pure_sepConj_intro_left hpc (Entails.trans ?_ (sepExists_intro _ rb'))
     refine pure_sepConj_intro_left hcs ?_

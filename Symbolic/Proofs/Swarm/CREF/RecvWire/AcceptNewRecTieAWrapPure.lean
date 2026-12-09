@@ -67,39 +67,30 @@ open Symbolic.Swarm.CREF.CliPure.TR Symbolic.Swarm.CREF.CliPureRcv.TR
 
 /-- Preserves `PureTRRecordStateInv` and `TRNsBound` across a no-ratchet `Move.decrypt` in an
 accepting block when `pureEvalRecvWireWithCoinsW` takes the existing-chain branch. -/
-theorem a2b_tieA_of_block
-    (interpretation : ExternInterpretation) (hceh : ExternCryptoLawsHold interpretation)
+theorem a2b_tieA_of_block (interpretation : ExternInterpretation) (hceh : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (hwf : ProtocolSetupWF r₀) (S : OpaqueSymbolSemantics) (hS : S = compSemOf interpretation r₀)
     {who : List Participant}
     (g : Ghost) (ms₀ pre post : List Move) (acc blk : List MachineEvent) (sent : List HwBytes)
-    (p : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool)
-    (rec body : HwBytes)
+    (p : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool) (rec body : HwBytes)
     (hB : XplBlock interpretation r₀ S who g ms₀
       (pre ++ .decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped :: post) acc blk)
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
-      ((Move.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next
-        (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
+      ((Move.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
     (hno_rng : ∀ e ∈ blk, eventKind e ≠ .rng) (hacc : ∃ e ∈ blk, eventKind e = .accept)
     (hcurR : RcvCurrentRead interpretation r₀ S g (ms₀ ++ pre) body
       (.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped))
     (hrr : PureTRRecordStateInv interpretation r₀ S (pureTrSlots r₀) g (ms₀ ++ pre)
       (fun q => if q = p then some rec else none))
-    (hns : TRNsBound r₀ (ms₀ ++ pre) sent)
-    (hrole : RoleSnapshots r₀ (runTraceMoves r₀ (ms₀ ++ pre)))
-    (hat : RecvDecStepAt.RecvAtFacts interpretation r₀ S g (ms₀ ++ pre))
-    (r : StateAndMessage) (g_rw : RecvWireGhost)
-    (m : SignalMessage) (ci : Nat) (rc : ReceiverChain) (ck : ChainKey)
-    (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
+    (hns : TRNsBound r₀ (ms₀ ++ pre) sent) (hrole : RoleSnapshots r₀ (runTraceMoves r₀ (ms₀ ++ pre)))
+    (hat : RecvDecStepAt.RecvAtFacts interpretation r₀ S g (ms₀ ++ pre)) (r : StateAndMessage) (g_rw : RecvWireGhost)
+    (m : SignalMessage) (ci : Nat) (rc : ReceiverChain) (ck : ChainKey) (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
     (hstate_lt : r.state.length < 2 ^ 64)
     (hcanon' : r.state.length < 2 ^ 32 - 2 ^ 20 → (pureTrSlots r₀).canon p r.state)
     (hwire : g_rw.wireBytes = wireWhisperTag :: body)
     (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q rec g_rw.sess)
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (hrc : g_rw.sess.state.receiverChains[ci]? = some rc)
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) (hrc : g_rw.sess.state.receiverChains[ci]? = some rc)
     (hrc_key : rc.senderRatchetKey = m.senderRatchetKey) (hck : rc.chainKey = some ck)
-    (hstep_idx : ck.index ≤ m.counter)
-    (hrecv_spqr : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
+    (hstep_idx : ck.index ≤ m.counter) (hrecv_spqr : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
         g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
     (heval : TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
         (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation) g_rw (Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.purePinCoins none) =

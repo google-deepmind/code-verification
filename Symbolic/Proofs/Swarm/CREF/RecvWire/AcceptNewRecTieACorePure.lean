@@ -56,6 +56,8 @@ open Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure
 open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStepAt
 open Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepAtPure
 
+open Symbolic.Swarm.TRREF.SpqrSemOf (spqrModelOf)
+
 cref_open
 cref_open_tr
 
@@ -84,21 +86,19 @@ open Symbolic.Swarm.CREF.CliPure.TR Symbolic.Swarm.CREF.CliPureRcv.TR
 open Symbolic.Swarm.CREF.CliPure.TR.SendRetCoins (recordBytes_sessionToRecordRecPending_eq_encodeRecord_64
   encSession_length_le_encodeRecord pqRatchetState_length_le_encSession)
 
-/-- Preserves `PureTRRecordStateInv` (singleton table at `p`) and `TRNsBound` across a no-ratchet
-`Move.decrypt` aligned with the existing-chain branch of `pureEvalRecvWireWithCoinsW`. -/
-theorem a2b_tieA_core
+/-- Parametric version of `a2b_tieA_core` over an arbitrary pre-step `PureTRSlots` `Z` (since
+`hrsi`'s `.canon` field is unused). -/
+theorem a2b_tieA_core_gen {Z : PureTRSlots}
     (interpretation : ExternInterpretation) (hceh : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (hwf : ProtocolSetupWF r₀) (S : OpaqueSymbolSemantics) (hS : S = compSemOf interpretation r₀)
     (g : Ghost) (ms : List Move) (records : Participant → Option HwBytes) (sent : List HwBytes)
     (hcompat : GhostAndSemMatchSetup interpretation r₀ S g) (hrun : ModelRun r₀ ms)
-    (hrsi : PureTRRecordStateInv interpretation r₀ S (pureTrSlots r₀) g ms records)
+    (hrsi : PureTRRecordStateInv interpretation r₀ S Z g ms records)
     (hns : TRNsBound r₀ ms sent) (hrole : RoleSnapshots r₀ (runTraceMoves r₀ ms))
     (hat : RecvDecStepAt.RecvAtFacts interpretation r₀ S g ms)
     (p : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool)
-    (st : TRState) (t : DY.Bytes) (msg : TRSignalMsg) (c c' : RecvChain)
-    (seed spqr' key pqSalt ptTerm : DY.Bytes)
-    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run
-      (runTraceMoves r₀ ms)).1 = some st)
+    (st : TRState) (t : DY.Bytes) (msg : TRSignalMsg) (c c' : RecvChain) (seed spqr' key pqSalt ptTerm : DY.Bytes)
+    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 = some st)
     (hcur : isCurrentSnapshot (runTraceMoves r₀ ms) stateIdx = true)
     (hmsg : (runTraceMoves r₀ ms).getMessageSentAt msgIdx = some t)
     (hparse : parseTrSignalMsg t = some msg) (hver : msg.version = messageVersion)
@@ -111,23 +111,19 @@ theorem a2b_tieA_core
     (hdec : DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv
       msg.ciphertext = some ptTerm)
     (recBytes body : HwBytes) (r : StateAndMessage) (g_rw : RecvWireGhost)
-    (m : SignalMessage) (ci : Nat) (rc : ReceiverChain) (ck : ChainKey)
-    (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
-    (hrec : records p = some recBytes)
-    (hrep : t ∈ recvRepresentations interpretation r₀ S g ms body)
+    (m : SignalMessage) (ci : Nat) (rc : ReceiverChain) (ck : ChainKey) (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
+    (hrec : records p = some recBytes) (hrep : t ∈ recvRepresentations interpretation r₀ S g ms body)
     (hstate_lt : r.state.length < 2 ^ 64)
     (hcanon' : r.state.length < 2 ^ 32 - 2 ^ 20 → (pureTrSlots r₀).canon p r.state)
     (hwire : g_rw.wireBytes = wireWhisperTag :: body)
     (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes g_rw.sess)
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (hrc : g_rw.sess.state.receiverChains[ci]? = some rc)
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) (hrc : g_rw.sess.state.receiverChains[ci]? = some rc)
     (hrc_key : rc.senderRatchetKey = m.senderRatchetKey) (hck : rc.chainKey = some ck)
-    (hstep_idx : ck.index ≤ m.counter)
-    (hrecv_spqr : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
+    (hstep_idx : ck.index ≤ m.counter) (hrecv_spqr : (spqrModelOf interpretation).recv
         g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
     (heval : TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
         (Proofs.libsignal.SR.interpW interpretation)
-        (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation) g_rw
+        (spqrModelOf interpretation) g_rw
         (Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.purePinCoins none) =
         some (r.state, r.message)) :
     PureTRRecordStateInv interpretation r₀ S (pureTrSlots r₀) g
@@ -142,17 +138,14 @@ theorem a2b_tieA_core
   cases hst_eq
   have hnorm_eq : normPending rec₀ = normPending (TR.RecvDecStep.sessionToRecordRecPending g_rw.sess) :=
     TR.PureRecvEval.rec_eq_sessionToRecordRec_of_pureCanonical_Q hrecBytes₀ hcanon_q
-  have hrc_rec₀ : rec₀.current.receiverChains =
-      (sessionToRecordRec g_rw.sess).current.receiverChains :=
+  have hrc_rec₀ : rec₀.current.receiverChains = (sessionToRecordRec g_rw.sess).current.receiverChains :=
     congrArg (fun r => r.current.receiverChains) hnorm_eq
   have hrel_sess : StateRel interpretation S g st (sessionToRecordRec g_rw.sess) := by
     rw [← stateRel_sessionToRecordRecPending_iff, ← stateRel_normPending_iff]
     change StateRel interpretation S g st (normPending (TR.RecvDecStep.sessionToRecordRecPending g_rw.sess))
     rw [← hnorm_eq, stateRel_normPending_iff]; exact hrel₀
-  have hsk_pre_sess : ∀ c ∈ (sessionToRecordRec g_rw.sess).current.receiverChains,
-      ∀ k ∈ c.messageKeys,
-      ∃ pk rIdx srcIdx skIdx seed,
-        (runTraceMoves r₀ ms).EventLoggedAt
+  have hsk_pre_sess : ∀ c ∈ (sessionToRecordRec g_rw.sess).current.receiverChains, ∀ k ∈ c.messageKeys,
+      ∃ pk rIdx srcIdx skIdx seed, (runTraceMoves r₀ ms).EventLoggedAt
           (TREvent.SkippedKeyStored (st.sessionInfo p) pk (UInt32.ofBitVec k.1) seed rIdx srcIdx) skIdx ∧
         !skippedKeyUsedB (runTraceMoves r₀ ms) skIdx ∧
         !receiverKeyUsedB (runTraceMoves r₀ ms) (st.sessionInfo p) seed (UInt32.ofBitVec k.1) rIdx ∧
@@ -163,10 +156,8 @@ theorem a2b_tieA_core
   have hnd_sess : RecordChainsWF3 (sessionToRecordRec g_rw.sess) :=
     ⟨hrc_rec₀ ▸ hnd₀.1, hrc_rec₀ ▸ hnd₀.2.1, hrc_rec₀ ▸ hnd₀.2.2⟩
   have hnodup_rc : (g_rw.sess.state.receiverChains.map ReceiverChain.senderRatchetKey).Nodup := by
-    have hmap : (sessionToRecordRec g_rw.sess).current.receiverChains.map
-          ChainRec.senderRatchetKey =
-        (g_rw.sess.state.receiverChains.map ReceiverChain.senderRatchetKey).map
-          PublicKey.serialize := by
+    have hmap : (sessionToRecordRec g_rw.sess).current.receiverChains.map ChainRec.senderRatchetKey =
+        (g_rw.sess.state.receiverChains.map ReceiverChain.senderRatchetKey).map PublicKey.serialize := by
       dsimp only [sessionToRecordRec, sessionToSessionRec]; rw [List.map_map, List.map_map]; rfl
     exact List.Nodup.of_map PublicKey.serialize (hmap ▸ hnd_sess.1)
   obtain ⟨role, remIk, ck_adv, ck_next, r_adv, r2, mkGen, st',
@@ -189,13 +180,11 @@ theorem a2b_tieA_core
   have hst_avail : st ∈ availableStates r₀ (runTraceMoves r₀ ms) :=
     Symbolic.Swarm.CREF.TR.RecvHistStep2.mem_availableStates_of_at? r₀ ms
       (Symbolic.Swarm.CREF.TR.FreshSigma.at?_eq_some_of_getLocalState_some hst₀)
-  have hRkLens : ∀ c ∈ st.recv, (gamma interpretation S g c.ratchetKey).length = 32 :=
-    hat.lens st hst_avail
+  have hRkLens : ∀ c ∈ st.recv, (gamma interpretation S g c.ratchetKey).length = 32 := hat.lens st hst_avail
   have hst_rci : TrStateRkCkIk r₀ st := trStateRkCkIk_of_getLocalState hrun hst₀
   have hCkLens : ∀ c ∈ st.recv, (gamma interpretation S g c.chainKey).length = 32 :=
     hst_rci.recv_ck_len interpretation S g hwf hcompat
-  have hNodupSym : (st.recv.map RecvChain.ratchetKey).Nodup :=
-    nodup_ratchetKey_of_stateRel_tr hrel_sess hnd_sess.1
+  have hNodupSym : (st.recv.map RecvChain.ratchetKey).Nodup := nodup_ratchetKey_of_stateRel_tr hrel_sess hnd_sess.1
   obtain ⟨ci₀, ch, c₀, mks', seed₀, c₀', hch0, hc0, _hfind₀, hsrk0, htheir, _hck, _hch_ck,
       hcons₀_bv, hSeedEq, hCntEq, _hc'_rk, _hc'_rIdx, hR2Eq, hRel_c, hMks'⟩ :=
     stateRel_and_consumeMessageKey_of_existing_tr interpretation S g hrel_sess hNodupSym hCkLens
@@ -215,27 +204,22 @@ theorem a2b_tieA_core
       (by rw [hγ_c₀_rk, hc_rk, hrk_m])
   cases hcc
   have hctr_eq : UInt32.ofBitVec m.counter = msg.counter := UInt32.ext hctr_m.symm
-  have hcons_eq : some (seed₀, c₀') = some (seed, c') :=
-    hcons₀_bv.symm.trans (hctr_eq ▸ hcons)
+  have hcons_eq : some (seed₀, c₀') = some (seed, c') := hcons₀_bv.symm.trans (hctr_eq ▸ hcons)
   injection hcons_eq with hpair_eq; injection hpair_eq with hseed_eq hc'_eq
   cases hseed_eq; cases hc'_eq
   have hRcs' : s'.state.receiverChains = g_rw.sess.state.receiverChains.set ci₀
       { ch with chainKey := some ck_next, messageKeys := mks' } := by
     dsimp only [s']; rw [hSt', hR2Eq]; rfl
   have hnew : r.state = recordBytes (sessionToRecordRec s') := by
-    have hst_lt : (CryptoVerification.E2E.Record.encodeRecord ⟨some s'⟩).length < 2 ^ 64 :=
-      hr_enc ▸ hstate_lt
+    have hst_lt : (CryptoVerification.E2E.Record.encodeRecord ⟨some s'⟩).length < 2 ^ 64 := hr_enc ▸ hstate_lt
     have hsess'_len : (CryptoVerification.E2E.Record.encSession s').length < 2 ^ 64 :=
       lt_of_le_of_lt (Symbolic.Swarm.CREF.CliPure.TR.SendRetCoins.encSession_length_le_encodeRecord s') hst_lt
     have hpq'_len : s'.state.pqRatchetState.length < 2 ^ 64 :=
-      lt_of_le_of_lt (Symbolic.Swarm.CREF.CliPure.TR.SendRetCoins.pqRatchetState_length_le_encSession s')
-        hsess'_len
+      lt_of_le_of_lt (Symbolic.Swarm.CREF.CliPure.TR.SendRetCoins.pqRatchetState_length_le_encSession s') hsess'_len
     obtain ⟨_, _, ⟨_, _, hchains_sc, halice_lt, _, _, _⟩⟩ := hcanon_q
-    have hseeds : ∀ rc0 ∈ g_rw.sess.state.receiverChains, ∀ mk ∈ rc0.messageKeys,
-        mk.seed.length < 2 ^ 63 := by
+    have hseeds : ∀ rc0 ∈ g_rw.sess.state.receiverChains, ∀ mk ∈ rc0.messageKeys, mk.seed.length < 2 ^ 63 := by
       intro rc0 hrc0 mk hmk; have h32 := (hchains_sc rc0 hrc0).2 mk hmk; omega
-    have hseeds' : ∀ rc' ∈ s'.state.receiverChains, ∀ mk ∈ rc'.messageKeys,
-        mk.seed.length < 2 ^ 63 := by
+    have hseeds' : ∀ rc' ∈ s'.state.receiverChains, ∀ mk ∈ rc'.messageKeys, mk.seed.length < 2 ^ 63 := by
       intro rc' hrc' mk hmk; rw [hRcs'] at hrc'
       rcases mem_set_or g_rw.sess.state.receiverChains ci₀
           { ch with chainKey := some ck_next, messageKeys := mks' } rc' hrc' with rfl | hrc_old
@@ -273,15 +257,62 @@ theorem a2b_tieA_core
     · left; exact ⟨receiverChainToChainRec rc',
         by simp only [sessionToRecordRec, sessionToSessionRec]; exact List.mem_map_of_mem hrc_old,
         rfl, by simp only [receiverChainToChainRec, List.mem_map]; exact ⟨mk, hmk, rfl⟩⟩
-  have hFresh : TRRecvCountersFresh (runTraceMoves r₀ ms) p st :=
-    (hat.fresh p stateIdx st hp_mem hst₀ hcur₀).1
+  have hFresh : TRRecvCountersFresh (runTraceMoves r₀ ms) p st := (hat.fresh p stateIdx st hp_mem hst₀ hcur₀).1
   have htr := a2b_runTrace_decrypt_noRatchet (wrapped := wrapped) hst₀ hmsg hparse hver hfind hcons
     hspqr hpqSalt hmac_eq hdec
-  have hsk' := a2b_skippedOk_existing_decTail hrun.2.2.1.1 hFresh hc_mem hc_rk hcons htr hsk_pre_sess
-    hSub_c'
+  have hsk' := a2b_skippedOk_existing_decTail hrun.2.2.1.1 hFresh hc_mem hc_rk hcons htr hsk_pre_sess hSub_c'
   have hnd' : RecordChainsWF3 (sessionToRecordRec s') :=
     nodup_and_lt_of_existing_tr hFind hNotLt hAdv hNext hSet (by dsimp [s']; rw [hSt']) hnd_sess
   exact ⟨TR.PureRecvEval.pureTRRecordStateInv_decTail_single hp_mem htr hnew hrel' hsk' hcanon' hks₀ hnd',
     a2b_trNsBound_decTail hns hst₀ htr⟩
+
+/-- Preserves `PureTRRecordStateInv` (singleton table at `p`) and `TRNsBound` across a no-ratchet
+`Move.decrypt` aligned with the existing-chain branch of `pureEvalRecvWireWithCoinsW`. -/
+theorem a2b_tieA_core (interpretation : ExternInterpretation) (hceh : ExternCryptoLawsHold interpretation)
+    (r₀ : ProtocolSetup) (hwf : ProtocolSetupWF r₀) (S : OpaqueSymbolSemantics) (hS : S = compSemOf interpretation r₀)
+    (g : Ghost) (ms : List Move) (records : Participant → Option HwBytes) (sent : List HwBytes)
+    (hcompat : GhostAndSemMatchSetup interpretation r₀ S g) (hrun : ModelRun r₀ ms)
+    (hrsi : PureTRRecordStateInv interpretation r₀ S (pureTrSlots r₀) g ms records)
+    (hns : TRNsBound r₀ ms sent) (hrole : RoleSnapshots r₀ (runTraceMoves r₀ ms))
+    (hat : RecvDecStepAt.RecvAtFacts interpretation r₀ S g ms)
+    (p : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool)
+    (st : TRState) (t : DY.Bytes) (msg : TRSignalMsg) (c c' : RecvChain) (seed spqr' key pqSalt ptTerm : DY.Bytes)
+    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 = some st)
+    (hcur : isCurrentSnapshot (runTraceMoves r₀ ms) stateIdx = true)
+    (hmsg : (runTraceMoves r₀ ms).getMessageSentAt msgIdx = some t)
+    (hparse : parseTrSignalMsg t = some msg) (hver : msg.version = messageVersion)
+    (hfind : findRecvChain st.recv msg.ratchetKey = some c)
+    (hcons : consumeMessageKey c msg.counter = some (seed, c'))
+    (hspqr : Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx = some (spqr', key))
+    (hpqSalt : (((runTraceMoves r₀ ms).append (⟨key⟩ : Network.ExecEntryT)).at? pqIdx :
+      Option Network.ExecEntryT) = some ⟨pqSalt⟩)
+    (hmac_eq : msg.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg.wire)
+    (hdec : DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv
+      msg.ciphertext = some ptTerm)
+    (recBytes body : HwBytes) (r : StateAndMessage) (g_rw : RecvWireGhost)
+    (m : SignalMessage) (ci : Nat) (rc : ReceiverChain) (ck : ChainKey) (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
+    (hrec : records p = some recBytes) (hrep : t ∈ recvRepresentations interpretation r₀ S g ms body)
+    (hstate_lt : r.state.length < 2 ^ 64)
+    (hcanon' : r.state.length < 2 ^ 32 - 2 ^ 20 → (pureTrSlots r₀).canon p r.state)
+    (hwire : g_rw.wireBytes = wireWhisperTag :: body)
+    (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes g_rw.sess)
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) (hrc : g_rw.sess.state.receiverChains[ci]? = some rc)
+    (hrc_key : rc.senderRatchetKey = m.senderRatchetKey) (hck : rc.chainKey = some ck)
+    (hstep_idx : ck.index ≤ m.counter) (hrecv_spqr : (spqrModelOf interpretation).recv
+        g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
+    (heval : TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
+        (Proofs.libsignal.SR.interpW interpretation)
+        (spqrModelOf interpretation) g_rw
+        (Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.purePinCoins none) =
+        some (r.state, r.message)) :
+    PureTRRecordStateInv interpretation r₀ S (pureTrSlots r₀) g
+        (ms ++ [.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped])
+        (fun q => if q = p then some r.state else none) ∧
+      TRNsBound r₀ (ms ++ [.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped]) sent :=
+  a2b_tieA_core_gen interpretation hceh r₀ hwf S hS g ms records sent hcompat hrun hrsi hns hrole hat
+    p stateIdx msgIdx pqIdx spqrMsgIdx wrapped st t msg c c' seed spqr' key pqSalt ptTerm
+    hst hcur hmsg hparse hver hfind hcons hspqr hpqSalt hmac_eq hdec
+    recBytes body r g_rw m ci rc ck newPqrState pqrKey
+    hrec hrep hstate_lt hcanon' hwire hcanon_q htry hrc hrc_key hck hstep_idx hrecv_spqr heval
 
 end Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure

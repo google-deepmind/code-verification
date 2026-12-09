@@ -38,8 +38,7 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 
 theorem stampsLt_of_mem_sessionBaseKeys
     (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {ts stateIdx : Nat} {tr : ExecTrace}
-    (hreach : tr.Reachable reachability) (hlen : tr.length ≤ ts)
+    {ts stateIdx : Nat} {tr : ExecTrace} (hreach : tr.Reachable reachability) (hlen : tr.length ≤ ts)
     {ek : DY.Bytes} (hek : ek ∈ sessionBaseKeys tr stateIdx) :
     TR.FreshSigma.StampsLt interpretation S g ts ek := by
   rcases hat : (tr.at? stateIdx : Option Symbolic.Swarm.COMPOSED.CompTrace.TRStEntry) with _ | ⟨⟨p, st⟩⟩
@@ -63,19 +62,14 @@ theorem prom_baseKeyInSession_of_rbks
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g g' : Ghost} {ms : List Move} {records : Participant → Option HwBytes}
     {rec b : HwBytes} {pf : PreKeyFields}
-    {stateIdx₀ : Nat} {st₀ : DY.Libsignal.TripleRatchet.TRState}
-    (hpm : EligibleForSessionPromotion rec b)
-    (hpf : parsePreKeyWire b = some pf)
-    (hlook : records r.bob = some rec)
-    (hbks : BobRecordBaseKeyInSession interpretation r S g ms records)
-    (hrun : ModelRun r ms)
+    {stateIdx₀ : Nat} {st₀ : DY.Libsignal.TripleRatchet.TRState} (hpm : EligibleForSessionPromotion rec b)
+    (hpf : parsePreKeyWire b = some pf) (hlook : records r.bob = some rec)
+    (hbks : BobRecordBaseKeyInSession interpretation r S g ms records) (hrun : ModelRun r ms)
     (hst : ((PersistentLocalState.getLocalState r.bob stateIdx₀ :
         Traceful DY.Libsignal.TripleRatchet.TRState).run (runTraceMoves r ms)).1 = some st₀)
     (hcur : DY.Libsignal.TripleRatchet.isCurrentSnapshot (runTraceMoves r ms) stateIdx₀ = true)
-    (hfr : CBadSigmaFrame g g' (runTraceMoves r ms).length)
-    (x y : DY.Bytes) :
-    ∃ ek ∈ sessionBaseKeys (runTraceMoves r (ms ++ [Move.attackerSend x, Move.attackerSend y]))
-        stateIdx₀,
+    (hfr : CBadSigmaFrame g g' (runTraceMoves r ms).length) (x y : DY.Bytes) :
+    ∃ ek ∈ sessionBaseKeys (runTraceMoves r (ms ++ [Move.attackerSend x, Move.attackerSend y])) stateIdx₀,
       pf.baseKey.take 33 = ecKey (gamma interpretation S g' ek) := by
   obtain ⟨rr, p, hrr, -, hp, hab⟩ := hpm
   rw [hp] at hpf

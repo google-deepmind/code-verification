@@ -9,28 +9,18 @@ secure messaging", USENIX Security 2024, and its CryptoVerif model `PQXDH.m4.ocv
 v0.105.4, as each entry's **Reference** says. Start with [`README.md`](README.md); its §2 lists the
 deviations that define the headline's game.
 
-> **Status (promoted clean modular abstract word-RAM headlines).** All 11 promoted computational
-> theorems of `Computational/Theorems/` are proved unconditionally (`0 sorry`, `std3`-only axioms,
-> `0` OPEN headlines) in clean modular, reduction-free abstract word-RAM form (`HeadlineClean.lean`,
-> `HeadlineKeygenClean.lean`, and `ConcreteProfiles.lean` under `Computational/Specifications/`):
-> Lemma 1 (`SignalPqxdh.Security.headlineδ` : `PqxdhCorrectAndSecure`), Lemma 2
-> (`CryptoVerification.E2E.session_secure` : `SessionSecure`), Lemma 3
-> (`CryptoVerification.E2E.model_secure_abstract` : `ModelSecure`), and the clean direct-style,
-> L4-decoupled `keygen`-backed Main Theorem
-> (`CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_elf_binary` :
-> `CliBinaryKeygenSecure cliElfBytes`), alongside the four `keygen`-backed concrete
-> `(t, ε) → (t', ε')` / contrapositive refutation corollaries (`ConcreteProfiles.lean`), the
-> pre-`keygen` KEM-generic intermediate (`libsignal_cli_pq_secure_elf_binary_any_kem`), Lemma 4
-> (`libsignal_cli_pq_binary_correct`, with `.OutOfMemory` dropped), and
-> `kyber1024_kem_delta_correct`. The quarantined monolithic `HeadlineAbstract.lean` statements
-> (with kernel-checked `↔` equivalences in
-> `Computational/Proofs/IntermediateSpecs/LegacyHeadlines/HeadlineEquiv.lean`), intermediate Form-1
-> `HeadlineRAM.lean` statements (`Computational/Proofs/IntermediateSpecs/*/HeadlineRAM.lean`), and
-> the earlier `ReductionDsl`-form statements (`PqxdhCorrectAndSecureδ`, `SessionSecure`,
-> `ModelSecure`, `CliPqxdhBinaryCorrectAndSecure`, under `Computational/Proofs/LegacySpec/`) are no
-> longer headlines and remain only as untrusted lemmas in `Computational/Proofs/`. Where an entry
-> below still cites the legacy DSL / Form-1 / `HeadlineAbstract` names, see the updated notes in
-> that entry and in `TRUSTED_BASE.md`.
+> **Current theorems.** All nine computational theorems in `Computational/Theorems/`
+> (`Lemmas.lean`: Lemma 1 `headlineδ`, Lemma 2 `session_secure`, Lemma 3 `model_secure_abstract`,
+> and `kyber1024_kem_delta_correct`; `Main.lean`: Lemma 4 `libsignal_cli_pq_binary_correct`,
+> Theorems 2a–2b `libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}`, and the two
+> `T_A = 2^64` benchmark corollaries `libsignal_cli_pq_benchmark_clause{1,2}`) are proved from
+> standard Lean 4 kernel axioms (`std3`) with no `sorry` in reduction-free Word-RAM form
+> (`ReadableHeadline.lean`, `ReadableHeadlines.lean`, `ConcreteBenchmark.lean`). Intermediate
+> `ReductionDsl`, `HeadlineRAM`, and legacy headline formulations live under
+> `Computational/Proofs/` outside the trusted base. Where an entry below references intermediate
+> proof-layer names (e.g. `PqxdhCorrectAndSecureδ`, `SessionSecure`, `ModelSecure`, or
+> `CliPqxdhSecurityFor`), see [`TRUSTED_BASE.md`](TRUSTED_BASE.md) for the mapping to the current
+> statements.
 
 Abbreviations: SM = secure messaging; CKA = continuous key agreement; FS-AEAD = forward-secure
 authenticated encryption with associated data; PRF-PRNG = ACD19 §4.3's two-input root key
@@ -96,20 +86,19 @@ FG24 Thm 5.1:
 | [DEV-LS5](#dev-ls5) | injections only with on-curve ratchet keys and `< 2^32`-byte parseable wires | restricts the adversary |
 | [DEV-M1](#dev-m1) | injections shorter than 2^32 bytes | restricts the adversary |
 | [DEV-LS27](#dev-ls27), [DEV-AEAD2](#dev-aead2) | one message length per session | restricts the adversary |
-| [DEV-LS31](#dev-ls31) | the bound has an 8-byte MAC tag floor: in both promoted `HeadlineClean.lean` / `HeadlineKeygenClean.lean` (via multi-instance `InSecMultiWireOtcca`, `Session/MultiWireDefs.lean`, hoisting the 8-byte tag-guessing floor out of the per-slot FS-AEAD sum) and `BoundsNative` / legacy `sessionAdvantageBound`, `(92 · q_ep + 96) · q · 2^-64` for `q_ep ≥ 1` (`112 · q · 2^-64` at `q_ep = 0`; reaches 1 at `q = 447,781,295` for `q_ep = q`) | constants |
+| [DEV-LS31](#dev-ls31) | 8-byte MAC tag floor: wire slots are hoisted into multi-instance `InSecMultiWireOtcca` (`Session/MultiWireDefs.lean`), giving `(92 · q_ep + 96) · q · 2^-64` per session for `q_ep ≥ 1` (`112 · q · 2^-64` at `q_ep = 0`; reaches 1 at `q = 447,781,295` for `q_ep = q`) | constants |
 | [DEV-M5](#dev-m5) | the binary Double Ratchet statements start from the handshake's output key (PQXDH is covered by separate theorems, DEV-PQ*; model-level composition is in `ModelSecure`, DEV-C5) | out of scope |
 | [DEV-LS24](#dev-ls24) | SPQR abstract in the binary Double Ratchet statements (empty-SPQR sessions only); SPQR V1 session security and model-level composition are in `SessionSecure` and `ModelSecure` (DEV-C5) | out of scope |
 | [DEV-E8](#dev-e8) | all cryptographic primitives, Rust panics, and CPU probes execute verified linked ELF code directly from `cliElfBytes` (`Program.pureMem`, 0 overrides, 0 external hooks, 0 initial memory patches; instantiated at `realPEParams` in the computational headlines and at `realCliHooks` via `real_prims_admissible` in `comp_refines_cli`/`signal_session_secure`) | none (ELF headlines) |
 | [DEV-M7](#dev-m7) | the theorem is about one ELF and its build | out of scope |
 | [DEV-M9](#dev-m9) | no libsignal session initialisation; no pre-key messages in the SM statements | out of scope |
 | [DEV-M17](#dev-m17) | merged into [DEV-CLI10](#dev-cli10) (plain `ElfImage.loadState`, `aes`, `sha2`, SPQR `Once::call`, and `std_detect` LSE CPU probes run on pinned `AT_HWCAP = 0x2319fb`, `AT_HWCAP2 = 0`) | out of scope (other `AT_HWCAP` values) |
-| [DEV-CLI9](#dev-cli9) | no allocation of the CLI's run fails, by hypothesis (`CliAllocNeverFails`) | out of scope |
 | [DEV-CLI10](#dev-cli10) | pinned auxiliary vector (`AT_HWCAP = 0x2319fb`, `AT_HWCAP2 = 0`, `AT_RANDOM = 0^16`); plain `ElfImage.loadState` runs `aes`, `sha2`, SPQR `Once::call`, and `std_detect` CPU probes (ARMv8 hardware AES, SHA-256, SHA-512, `PMULL` GF(2¹⁶), and LSE outline atomics) | out of scope (other `AT_HWCAP` values) |
 | [DEV-CLI11](#dev-cli11) | after a pre-key `recv` over a session that does not match it is accepted, the session file's bytes and that party's later calls are not claimed (`CliSpecPqxdhNoMatch`) | out of scope |
-| [DEV-CLI15](#dev-cli15) | since PR `#1452`, `.OutOfMemory` is **no longer excused** in Lemma 4 (`CliPqxdhElfCorrect`) or the Main Theorem (unconditional `.OutOfMemory` freedom on the modelled 1 GiB machine; `CliReachesOOMElf` removed); `OutcomeMatchesProcess` enforces `out.stderr = []` on every normal exit (`.exited`), and on `Outcome.aborted` (`SIGABRT`) enforces `out.stdout = []` and `out.stderr ∈ cliAbortStderrBanners` (the exact 8 secret-independent Rust panic banners), while the files after an abort are not claimed | out of scope (1 GiB budget / abort fs) |
+| [DEV-CLI15](#dev-cli15) | unconditional `.OutOfMemory` freedom on the modelled 1 GiB physical-memory machine in both Lemma 4 and Theorems 2a–2b; `OutcomeMatchesProcess` enforces `stderr = []` on every normal exit, and `stdout = []` with `stderr ∈ cliAbortStderrBanners` (8 secret-independent panic banners) on `SIGABRT`, while leaving post-abort files unconstrained | out of scope (1 GiB budget / abort fs) |
 | [DEV-CLI22](#dev-cli22) | a PQXDH-mode run that reaches one of the 5 `libcrux_ml_kem` `SampleNTT` (`sample_from_xof`) entry points with a SHAKE-128 matrix seed that never yields 256 coefficients `< 3329` may fail to terminate (`CliReachesSampleNttStuck`) | availability only; the headline security bound gains an unbounded `2·CliPqxdhFlagProb` SampleNTT-divergence term |
 | [DEV-CLI13](#dev-cli13) | in the CLI security game on PQXDH directories, Alice refuses every pre-key (`3`-tagged) input without running the CLI | restricts the adversary |
-| [DEV-CLI14](#dev-cli14) | in the CLI security game on PQXDH directories, a `recv` input of `2^32` bytes or more, or a canonical pre-key message whose inner message has `2^32 - 2048` bytes or more, is refused without running the CLI (`cliPqLenOk`), and on `inject` an input above `stdinCapBytes` (`2^20`, DEV-CLI21) is refused before `receive` (`bhInjOK`); no honest delivery is refused for `l < 10^6` | restricts the adversary |
+| [DEV-CLI14](#dev-cli14) | in the CLI security game on PQXDH directories, a `recv` input of `2^32` bytes or more, or a canonical pre-key message whose inner message has `2^32 - 2048` bytes or more, is refused without running the CLI (`cliPqLenOk`), and on `inject` an input above `stdinCapBytes` (`2^20`, DEV-CLI21) is refused before `receive` (`bhInjOK`, which admits canonical tag-3 wires, tag-2 whisper wires, and malformed/untyped tag-3 wires where `pksmParse = none` or `pkToE? = none`); no honest delivery is refused for `l < 10^6` | restricts the adversary |
 | [DEV-CLI16](#dev-cli16) | Clause 1 of L3 / Main CLI keeps the standard-model real-HKDF handshake insecurity (`InSecKeyInd1KeyRealMPrim`, unaffected); Clause 2 takes the unified shared-lazy-RO gap hypothesis `KeyIndRoSoundMPrimAt` (`mprimKeyIndSharedImpl` over `KeyIndMPrimProgRAMWithin`, where `ε_ro = 0` holds in the idealized black-box ROM and the 1-query consistency detector has advantage `0`; legacy standalone `KeyIndRoGap` retains the older unshared definition) | hypothesis |
 | [DEV-CLI18](#dev-cli18) | in the CLI security game on PQXDH directories, each `exit 0` call retains the full party directory (`cliPqReadBack` over `cliPqPartyPathsOf`), `corr-P` leaks only the session-record state `BinState` (`cliOracleImplR`), and any non-zero exit leaves the party directory unchanged (`Dir.cliPqAfter`); partial-write crash recovery on mid-commit OS/I/O failures is not modeled (`DEV-CLI4`) | out of scope |
 | [DEV-LS30](#dev-ls30) | Thm 3 and the wire OT-CCA reduction are not composed | out of scope |
@@ -120,7 +109,7 @@ FG24 Thm 5.1:
 | [DEV-PQ20](#dev-pq20), [DEV-PQ22](#dev-pq22) | no case of the bound rests on the KEM (no `min(ε_GDH, ε_CCA)`); no one-time Kyber pre-key: every session uses the last-resort `PQSPK` | restricts the adversary / out of scope |
 | [DEV-PQ23](#dev-pq23), [DEV-PQ24](#dev-pq24) | corruption only of identity keys and (in `KeyInd`) EC signed pre-keys, no `RevealRand`; a tested session needs its peer uncorrupted when it starts | restricts the adversary |
 | [DEV-KFF1](#dev-kff1) | adversary-chosen send coins on SPQR V1 sends require an explicit-reduction (`KemFailFind`) reading for ML-KEM-768 decapsulation failure in `SessionSecure` and the PQXDH CLI headlines | hypothesis / constants |
-| [DEV-C5](#dev-c5), [DEV-C8](#dev-c8)–[DEV-C20](#dev-c20) | model-level (promoted `SessionSecure` and `ModelSecure`, `Lemmas.lean`) and CLI-level (promoted `CliBinaryKeygenSecure`, `Main.lean`; Clause 2 under shared-RO `KeyIndRoSoundMPrimAt`, DEV-CLI16) composition of `KeyInd` + DR with SPQR V1 (established/promoted sessions + partnered first pre-key message; unpartnered first-message payload privacy and authentication are covered by the one-key `Auth` conjunct of Lemma 1, DEV-C5, but not folded into the composed / CLI statements); `startDR` guard, byte-exact `ikA`/`ikB`/`spkB` pins, `qep²` epoch-guessing loss | out of scope / restricts the adversary / constants |
+| [DEV-C5](#dev-c5), [DEV-C8](#dev-c8)–[DEV-C20](#dev-c20) | model-level (Lemmas 2–3 in `Lemmas.lean`) and binary-level (Theorems 2a–2b in `Main.lean`; Clause 2 under shared-RO `KeyIndRoSoundMPrimAt`, DEV-CLI16) composition of `KeyInd` + DR with SPQR V1 (established/promoted sessions + partnered first pre-key message; unpartnered first-message privacy/authentication are covered by Lemma 1b, DEV-C5, not folded into the composed/CLI statements); `startDR` guard, byte-exact `ikA`/`ikB`/`spkB` pins, `qep²` epoch-guessing loss | out of scope / restricts the adversary / constants |
 
 ## Counts
 
@@ -1135,10 +1124,10 @@ adversary
 
 ### DEV-LS31
 
-**The bound has an 8-byte MAC tag floor (`HeadlineClean` / `HeadlineKeygenClean` via hoisted multi-instance `InSecMultiWireOtcca`, and `BoundsNative`: reaches `1` at `q = 447,781,295` for `q_ep = q`)** · class: formalization · effect: constants
+**The bound has an 8-byte MAC tag floor (hoisted multi-instance `InSecMultiWireOtcca`; reaches `1` at `q = 447,781,295` for `q_ep = q`)** · class: formalization · effect: constants
 
-- **Promoted abstract word-RAM bound (`Session/HeadlineClean.lean`, `Composition/HeadlineClean.lean`, `LibsignalCli/HeadlineKeygenClean.lean` — multi-instance `InSecMultiWireOtcca`):**
-  `sessionAbstractBound` uses the multi-instance wire OT-CCA game `InSecMultiWireOtcca` (`Session/MultiWireDefs.lean`, `Session/AbstractInSec.lean`) to hoist the 8-byte truncated HMAC-SHA256 tag-guessing floor out of the per-slot FS-AEAD sum, restoring the hoisted-MAC scaling below (superseding the earlier un-hoisted single-instance `InSecWireOtcca` scalarization in pre-switchover `HeadlineAbstract.lean`, which hit `≥ 1` at `q = 2,938` in single-session L2 and `q = q_ep = 95` at `qStart = 2^20` in L3/Main).
+- **Word-RAM session bound (`sessionAbstractBound` via `InSecMultiWireOtcca`):**
+  `sessionAbstractBound` uses the multi-instance wire OT-CCA game `InSecMultiWireOtcca` (`Session/MultiWireDefs.lean`, `Session/AbstractInSec.lean`) to hoist the 8-byte truncated HMAC-SHA256 tag-guessing floor out of the per-slot FS-AEAD sum, preserving the hoisted-MAC scaling below rather than multiplying the 8-byte forgery floor by every hybrid slot.
 - **`BoundsNative` / legacy `sessionAdvantageBound` hoisted-MAC threshold (where per-slot reductions keep the 8-byte tag floor hoisted out of the `(t, j)` slot sum):**
   With `macForgeryProb ≥ 2^-64` (and `2^-64` per uniform-key 8-byte tag test in the companion
   spurious-step and epoch-0 / SPK terms), the per-session 8-byte tag part of
@@ -1285,8 +1274,7 @@ formalization · effect: adds a term (refinement under decision C only)
   `ctr = u32::MAX`, `chain.rs:231`; the same `u32` cliff as in DEV-SPQR7). `Corr.SpqrSendCorrectQ S q`
   asks for totality only on states with fewer than `q` sends behind them; the game makes at most `q`
   SPQR sends per party (one per `transmit`/`chall` query), and `q < 2³²`. Ungraded W0 implies it
-  (`Corr.spqrSendCorrectQ_of_spqrSendCorrect`, `LibsignalSimCFacts.lean`, added with the WP2-C
-  proof PR).
+  (`Corr.spqrSendCorrectQ_of_spqrSendCorrect`, `LibsignalSimCFacts.lean`).
   `Refine.libsignal_refines_weak` keeps ungraded W0 and so does not cover SPQR V1.
 - Under W1 the term is `0` (`hiddenSaltTerm_eq_zero_of_saltBinding`), and it is `0` for an adversary
   that never corrupts and never chooses send coins (`hiddenSaltTerm_eq_zero_of_uncompromised`;
@@ -1399,7 +1387,8 @@ effect: out of scope
   with `rustc 1.98.1` (`aarch64-unknown-linux-musl`, release profile with overflow checks on, and ARMv8 hardware AES, SHA-256, SHA-512, SPQR `PMULL`, and LSE outline-atomics autodetection), its bundled single-threaded musl runtime `self-contained/{crt1.o, crti.o, crtn.o}` + `musl_vmlock_free/libc.a`, and stock LLVM `rust-lld` (`--no-relax --build-id=none`, zero external trap stubs, pinned in
   `third_party/libsignal/libsignal-session/cli-elf/stock/inputs_stock_stdbin.lock`).
   Production builds, other compilers, and other flags are not covered.
-- In the promoted ELF-direct headlines (`libsignal_cli_pq_secure_elf_binary`,
+- In the binary headlines (`libsignal_cli_pq_secure_standard_model`,
+  `libsignal_cli_pq_secure_random_oracle_hkdf`, `libsignal_cli_pq_benchmark_clause{1,2}`,
   `libsignal_cli_pq_binary_correct`, `real_prims_admissible`, `comp_refines_cli`,
   `signal_session_secure`), execution is
   stated directly on `cliElfBytes` under `Program.pureMem` from plain
@@ -1504,7 +1493,7 @@ effect: out of scope (other `AT_HWCAP` values)
   uses at most its stack budget below `sp` (4 KiB for `mem*` and the allocator, 16 KiB otherwise);
   I/O paths are `PathOk` and ASCII; `duration_since` is pinned on `UNIX_EPOCH` (its only call).
   The fixed table meets them (`cliExterns_ok`, `LibsignalBinary/Proofs/SignalSession/Cli/CliExternsWitness.lean`).
-  The proof-side ELF corollaries over these contracts were removed on the move to `main`; the fixed-address PQXDH-mode statements with no allocation premise were retired at Route B2 (DEV-CLI15).
+  The earlier fixed-address ELF corollaries over these contracts have been removed (DEV-CLI15).
 
 ### DEV-E6
 
@@ -1518,8 +1507,8 @@ effect: out of scope (other `AT_HWCAP` values)
   `rustDeallocSpec` consumes the block's `live` token, so a use-after-free in the binary cannot be
   proved, and a freed block may be handed out again. One idealization remains (`poolEmp`): the
   allocator's pool needs no program memory at entry, i.e. its blocks come from memory that no other
-  frame owns. The proof-side ELF corollaries of these statements were removed on the move to `main`;
-  the fixed-address PQXDH-mode statements with no allocation premise were retired at Route B2 (DEV-CLI15).
+  frame owns. The earlier fixed-address ELF corollaries over these contracts have been removed
+  (DEV-CLI15).
 - Not checked: the outputs must not depend on uninitialised bytes. No CLI theorem varies the
   initial memory and no theorem checks independence from uninitialised bytes, so this rests on the
   argument above alone.
@@ -1551,7 +1540,7 @@ effect: out of scope (other `AT_HWCAP` values)
     `LibsignalBinary/Proofs/HookDischarge/CryptoAes/`, with `realCliHooks.C.E` / `realCliHooks.C.D`
     fixed to `aes256Enc` / `aes256Dec` in `RealPrimsMatch` in `ElfBinding.lean`, and proof-side
     `HooksMatchPlaced` in `Symbolic/Proofs/SpecLemmas/ElfBindingProofDefs.lean`).
-  - **Stage B cutover (`14 → 0` rows in `cliHookTablePlaced`)**: de-hooked `sha2::sha512::compress512`
+  - **SHA-512, X25519, ML-KEM, I/O, and formatting**: `sha2::sha512::compress512`
     (`cpufeatures::aarch64::getauxval_hwcap` -> musl `getauxval(AT_HWCAP)`, selecting ARMv8
     `SHA512H`/`SHA512H2`/`SHA512SU0`/`SHA512SU1` at `AT_HWCAP = 0x2319fb` with software fallback,
     proved against FIPS 180-4 SHA-512 `CryptoGames.SHA512.sha512CompressState` in
@@ -1598,33 +1587,13 @@ effect: out of scope (other `AT_HWCAP` values)
 - The UUID parser is not a hook: `<uuid::Uuid>::try_parse` is in the image (the whole `uuid` crate
   is compiled in) and is verified against the trusted model `uuidTryParse`
   (`LibsignalBinary/Specifications/LibsignalTripleRatchetRepr.lean`, a transcription of uuid 1.26.1 `src/parser.rs`).
-- `bcmp` (the libc byte compare LLVM emits for byte-slice `==`) was a hook with a trusted contract
-  (`CliHooks.bcmp`: any result whose low 32 bits are zero exactly when the strings are equal,
-  `bcmp_ok`) until the second stock `ld.lld` cutover (C2) de-hooked it: the run now executes musl's
-  `bcmp` (and the `memcmp` it tail-calls) from the pinned ELF, and the `CliHooks` fields `bcmp` /
-  `bcmp_ok` / `utf8Err` were removed from the structure (D-C2b;
-  `LibsignalBinary/Specifications/SignalSession/CliRun.lean`).
-- Cutover history across `cliHookTablePlaced` (`49 → 0` rows, `55` external de-hooked symbols in
-  `cliDehookedSymsPlaced` plus intra-library `<String as Clone>::clone` under SC-1 route (I)):
-  `B2-TLIT` (`49 → 47`, `RawVec::grow_one`), F3 + IO.6b (`47 → 39`, `5` `__rust_*` allocator shims,
-  `<String as Clone>::clone`, and `read_file`/`read_stdin` proved against musl
-  `open`/`read`/`close`/`__errno_location` in `LibsignalBinary/Proofs/SignalSession/CliIo/`), first
-  stock `ld.lld` cutover (`39 → 37`, `memcpy`/`memset` on `VerifiedLibraries.mallocngLib` blocks
-  `20`/`21`), second stock `ld.lld` cutover C2 (`37 → 27`, `memmove`, `bcmp`, `strlen`, `memrchr`,
-  `from_utf8`, `duration_since`, `<SystemTime as Add<Duration>>::add`, `subtle::black_box`, and the
-  `2` X25519 `Drop::drop` destructors), `D1.A` crypto cutover (`27 → 18`, the `7`
-  `curve25519_dalek` Ed25519/scalar operations and `KeyPairCompressedBytes::{pk1, pk2}`), SHA-256 +
-  HMAC (`18 → 16`, `compress256` and `libcrux_hmac::hmac`), AES-256-CBC (`16 → 14`,
-  `aes_256_cbc_{encrypt, decrypt}`), and Stage B (`14 → 0` hook rows, adding the `14` former hook
-  symbols — `compress512`, the `7` `libcrux_ml_kem` entries, `write_file`, `write_stdout`,
-  `core::fmt::write`, `format_inner`, x25519 `PublicKey::from` and `diffie_hellman` — plus the `7`
-  `core::fmt` `Formatter::{write_str, pad}` and `<str / u8 / u32 / u64 / usize as Display>::fmt`
-  externs in `lib2_0.o`, transferred via per-call `FdsHiFrame` in `VmPreserved` and
-  `ElfSlicesPqOomH2KM1.h2k_ghostArms_closed`; see DEV-CLI4, DEV-CLI8, DEV-CLI19, DEV-CLI21).
-- No shared-pool (`mallocng`) or stub hook remains in `cliHookTablePlaced`. (In the retired
-  fixed-image bump-allocator hooks of `HooksCommonLegacy.lean` and `AesHooks0.lean`, outside the
-  `Computational/Theorems/` closure, the hooks allocated only the returned `Vec` with `cap = len`,
-  DEV-E6.)
+- `bcmp` (the libc byte compare LLVM emits for byte-slice `==`) executes musl's `bcmp` (and the
+  `memcmp` it tail-calls) directly from the pinned ELF, and no external hook or stub remains
+  (`cliHookTablePlaced := []`, 55 external de-hooked symbols in `cliDehookedSymsPlaced` plus
+  intra-library `<String as Clone>::clone`; see DEV-CLI4, DEV-CLI8, DEV-CLI19, DEV-CLI21).
+- In the retired fixed-image bump-allocator hooks of `HooksCommonLegacy.lean` and `AesHooks0.lean`
+  (outside the `Computational/Theorems/` closure), hooks allocated only the returned `Vec` with
+  `cap = len` (DEV-E6).
 
 ## PQ: the PQXDH entries and security games
 
@@ -1633,11 +1602,12 @@ Homes: `LibsignalBinary/Specifications/LibsignalE2E/PqxdhHooksCommon.lean`, `Pqx
 `LibsignalBinary/Specifications/SignalSession/PqDir.lean`, `PqDirNoMatch.lean`, `CliBinaryPq.lean`
 for the binary PQXDH entries (`DEV-PQ1`–`DEV-PQ11`; statements `CliSpecPqxdh`,
 `CliSpecPqxdhNoMatch`, `CliPqxdhBinaryCorrect`), and
-`Computational/Specifications/{Pqxdh,Assumptions,SignalPqxdh}/` for the model-level PQXDH computational security statements
-(`DEV-PQ12`–`DEV-PQ32`, trusted word-RAM statement `SignalPqxdh.Security.RAM.PqxdhCorrectAndSecureRAMδ`, OPEN; DSL-form statement `PqxdhCorrectAndSecureδ`, untrusted lemma `headlineδ_proof`).
+`Computational/Specifications/{Pqxdh,Assumptions}/` for the model-level PQXDH computational security
+statements (`DEV-PQ12`–`DEV-PQ33`, Lemma 1 `SignalPqxdh.Security.headlineδ` in
+`Computational/Theorems/Lemmas.lean`).
 
 - **Reference.** `DEV-PQ1`–`DEV-PQ11`: libsignal v0.105.4 and the compiled image; FG24 has no
-  counterpart (it abstracts primitives and has no implementation). `DEV-PQ12`–`DEV-PQ32`: FG24
+  counterpart (it abstracts primitives and has no implementation). `DEV-PQ12`–`DEV-PQ33`: FG24
   Thm 5.1 (the classical KI theorem) unless the entry names BJKS24 or `ours`.
 - **Scope.** All model-level PQXDH results are classical (DEV-PQ19). The HNDL games
   (`pqxdhHndlKeyIndExp`, `pqxdhHndlFirstMsgExp`) and bounds (`pqxdhHndlKeyIndBound`,
@@ -1648,8 +1618,7 @@ for the binary PQXDH entries (`DEV-PQ1`–`DEV-PQ11`; statements `CliSpecPqxdh`,
 **SHA-512, Kyber1024, and SPQR's ML-KEM-768 functions execute verified linked ELF code with zero hooks and zero overrides (`Program.pureMem`; hooked only in legacy unplaced tables)** · class: machine model ·
 effect: none (ELF-direct headlines) / out of scope (legacy unplaced tables)
 
-- The extension of DEV-E8: after the Stage B cutover (`14 → 0`) and DEV-E7 panic-override
-  retirement, `CliRunsTo` (`Program.pureMem`,
+- The extension of DEV-E8: `CliRunsTo` (`Program.pureMem`,
   `LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean`) runs with `0` external hooks and
   `0` overrides (`cliHookTablePlaced := []` in untrusted
   `LibsignalBinary/Proofs/Placed/CliBinaryPqPlaced.lean`): `compress512`,
@@ -1707,7 +1676,7 @@ effect: out of scope
   (`PqDirNoMatch.lean`, DEV-CLI11) covers a pre-key message over a session that does not match. Both
   are proved for the CLI's ELF by Lemma 4 `libsignal_cli_pq_binary_correct`
   (`Computational/Theorems/Main.lean`, statement `CliPqxdhBinaryCorrect`), with unconditional
-  `.OutOfMemory` freedom on the 1 GiB machine since PR `#1452` (DEV-CLI15) and excusing only
+  `.OutOfMemory` freedom on the 1 GiB machine (DEV-CLI15) and excusing only
   `SampleNTT` seed divergence (DEV-CLI22).
 - **What remains out of scope for SPQR.** No computational security claim is made for SPQR V1 or for
   a composed PQXDH + Triple Ratchet (Double Ratchet + SPQR V1) game: no Double Ratchet security
@@ -1733,8 +1702,7 @@ effect: out of scope
 
   Three groups of machine-checked lemmas prove that the SPQR panic predicates are **`false`** on
   initial and honest-schedule reachable states:
-  1. **Initial responder pre-key receive (`LibsignalBinary/Proofs/E2E/V1/O14InitRecvNoPanicV1.lean`,
-     removed on the move to `main` — proved on `stage3/train` `3d2dbef149`, namespace
+  1. **Initial responder pre-key receive (archived proof module `O14InitRecvNoPanicV1`, namespace
      `CryptoVerification.LibsignalSpqrV1`):**
      `recvPanicsSaltB_spqrV1Init_false (F : ShaCompress) (K : MlKem) (dir : SpqrDirection) (k : BitVec 256) (msg : List (BitVec 8)) : recvPanicsSaltB (spqrDeps F K) (spqrHkdfWith F) (spqrV1Init F K dir k) msg = false`
      (via `decodeState_spqrV1Init`, `statesPanic_unchunkedRecv_init_false`,
@@ -1851,7 +1819,7 @@ effect: out of scope
   (≤ 1,002,030 B) is unaffected; only adversarial wires in (2^20, 2^32) move from post-receive
   rejection to pre-receive refusal, at an adversary-known length, so advantage is unchanged (see
   DEV-CLI14). No `ReductionDsl` operation is capped: the operation tables of
-  `Computational/Specifications/Reductions/ReductionDsl/AtomicOps.lean` (including
+  `Computational/Proofs/IntermediateSpecs/ReductionDsl/AtomicOps.lean` (including
   `atomicAdapterOps`) do not mention `stdinCapBytes`, so every costed-reduction class is unchanged;
   the cap is a filter on the game's `inject` only.
 
@@ -2613,42 +2581,45 @@ restricts the adversary (correctness game only)
 
 ### DEV-KFF1
 
-**Chosen-coin ML-KEM-768 decapsulation failure (`KemFailFind`, `kemFailFindAdvantage`)** · class:
-formalization · effect: adds a term (decision-C SPQR V1 security bound only)
+**Honest-send-coin SPQR V1 ML-KEM-768 decapsulation failure (`SMHonestSendCoins` / `ModelHonestSendCoins` / `CliHonestSendCoins`, `MlKem.CorrectWith δ_spqr`, and `2 * q * δ_spqr` / `2 * qDR * δ_spqr`)** · class:
+formalization · effect: adds linear `O(q) · δ_spqr` statistical term on promoted headlines (replacing chosen-coin `KemFailProb`)
 
-- **Why a separate chosen-coin KEM failure term is needed (`LibsignalBinary/Specifications/LibsignalSpqrV1/KemFailFind.lean`).**
-  In the ACD19 / SM security game (`LibsignalBinary/Specifications/CryptoGames/SM/Game.lean`), the adversary can pass chosen send coins
+- **Honest-send-coin model & statistical `O(q) · δ_spqr` elimination of non-uniform advice vacuity (`HonestCoinsKemFailBound.lean`, `HonestCoinsMultiSessionBound.lean`).**
+  In the legacy ACD19 / SM security game (`LibsignalBinary/Specifications/CryptoGames/SM/Game.lean`), the adversary could pass chosen send coins
   `r = some rq` (`rq : BitVec 512`) to `transmit-P` and `chall-P` (`DEV-LS1`), which SPQR V1 uses as
   the 64-byte ML-KEM-768 key-generation seed (`generate`) or 32-byte encapsulation randomness
-  (`encaps1` / `encaps2`) during honest braid steps before any injection occurs.
-  Whereas `K.CorrectWith δ` (`DEV-SPQR6`) bounds the decapsulation failure probability of an exchange
-  where **both** the key-generation seed and encapsulation coins are uniformly sampled (`(q : ℝ≥0∞) * δ`),
-  a statistical `q · δ` bound is **unsound** when one or both coins are adversary-chosen: if a
-  failing `(seed, m)` pair exists (`honestExchangeFails K seed m = true`), an unbounded or preprocessing
-  adversary could hardcode those coins into `transmit-P (some rq)` and cause an honest-braid SPQR V1
-  epoch secret mismatch with probability `1`.
-- **Send-coin scope.** The ACD19 / SM security game allows adversary-chosen send coins `r = some rq` on
-  `transmit-P` and `chall-P` throughout the Double Ratchet security games (`DEV-LS1`, `DEV-CKA11`).
-- **Explicit-reduction (Rogaway human-ignorance) formulation (`K.kemFailFindAdvantage`).**
-  `KemFailFind.lean` defines the single-query search game `K.kemFailFindGame` (with adversary type
-  `MlKem.KemFailFindAdversary := Unit → Option (BitVec 512 × BitVec 256)`, winning when `K.honestExchangeFails seed m = true`)
-  and its costed `ReductionDsl` counterpart `K.kemFailFindAdvantage A` (`simOps`, `kemFailIface`,
-  `simCodec` in `Computational/Proofs/SpecLemmas/Session/ACD19/Ratchet/CostedTables.lean`). Whenever an adversary causes an honest-braid
-  ML-KEM-768 exchange (whether with adversary-chosen or uniform coins) to fail decapsulation in
-  `hiddenSaltGame`, the concrete `ReductionDsl.CostedReduction` reduction `LibsignalSim.kemFailRedProg`
-  (`Computational/Proofs/Game/PromotedCostedReds/KemFailRedLoopAndCost.lean`, over the tables in
-  `Computational/Proofs/SpecLemmas/Session/ACD19/Ratchet/CostedTables.lean` and evaluation/cost proofs in
-  `Computational/Proofs/ReductionDsl/Ratchet/LibsignalSimDF.lean`, running in time `L = 2 * q + 2` and step clamp
-  `B = 2 ^ 32`) extracts the failing `(seed, m)` pair from the transcript and wins
-  `kemFailFindGame`.
+  (`encaps1` / `encaps2`). Charging raw `2 * {session,Model,Cli}KemFailProb` on the RHS of a
+  non-uniform Word-RAM headline was vacuous whenever `D_A ≥ 768` bits (96 bytes), because 96 bytes
+  of non-uniform advice hardcoding a single failing `(seed64, m32)` pair for ML-KEM-768 forces
+  `KemFailProb = 1` (RHS `≥ 2`) in two queries.
+  Promoted clean headlines (`Session/HeadlineClean.lean`, `Composition/HeadlineClean.lean`,
+  `LibsignalCli/HeadlineKeygenClean.lean`, `LibsignalCli/HeadlineClean.lean`, and
+  `LibsignalCli/ConcreteProfiles.lean`) therefore restrict
+  honest `transmit` / `chall` queries to pass `r = none` (`SMHonestSendCoins` /
+  `ModelHonestSendCoins` / `CliHonestSendCoins`), matching real Signal senders that draw fresh
+  uniform randomness (`$ᵗ BitVec 512`), and pair this with `K.CorrectWith δ_spqr` (`DEV-SPQR6`,
+  `LibsignalBinary/Specifications/LibsignalSpqrV1/MlKemCorrect.lean`, FIPS 203 ML-KEM-768
+  `δ_spqr ≈ 2^-164.8`). A per-session supermartingale over the `InSync` tracker state bounds the
+  exact `SM.gameR` / `bhE2EExpWithKi` → `gameRTrackHalted` / `bhE2EExpWithKiSessionTracked`
+  distance unconditionally by `q * δ_spqr` (single session) and `qDR * δ_spqr` (multi-session,
+  additive across sessions with zero cross-session pooling), replacing `2 * KemFailProb` on every
+  promoted headline with the adversary-independent linear term `2 * (q : ℝ≥0∞) * δ_spqr` (Lemma 2)
+  or `2 * (qDR : ℝ≥0∞) * δ_spqr` (Lemma 3 & Main CLI).
+- **Per-session coin-log operational semantics (`Computational/Proofs/IntermediateSpecs/Composition/CoinLoggedSemantics.lean`).**
+  The legacy coin-logged operational semantics (`ModelKemFailProb`, retained outside the trusted
+  base for intermediate proof compatibility) tags every send coin with its promoted session index
+  `List (ℕ × BitVec 512)` and evaluates `K.KemFailBad` strictly per session (`modelCoinLogBad`),
+  eliminating cross-session tape pooling (`O(q_total²)` collisions).
+- **Active PQXDH Kyber-1024 `δ_kem` deduplication (`Bound.lean`, `KeyInd1KeyActiveShcrHop.lean`, `CliPqBadKemBound.lean`).**
+  PQXDH's Kyber-1024 decapsulation-failure tail uses `kemDecapsFailureTermActive S q_on δ := activeSendCount S q_on * activeSpkCount S q_on * δ` (halved via `1/2`-weighted abort coupling in Lemma 1a and active-indexed in `CliPqBadKemBound`), reducing Theorem 2b's Kyber-1024 `δ_kem` weight to `2 * active(b_ki) + 2 * active(b)`.
+- **Legacy chosen-coin `KemFailFind` (`LibsignalBinary/Specifications/LibsignalSpqrV1/KemFailFind.lean`).**
+  The unpromoted intermediate DSL proofs (`hiddenSaltBoundV1`, `LibsignalSim.kemFailRedProg`) retain
+  the explicit-reduction chosen-coin `KemFailFind` extraction outside the trusted base.
 - **Two-way trade-off with [DEV-SPQR2](#dev-spqr2).** Because `spqr::recv` accepts version-negotiation
   and out-of-order messages (mapping `Some([])` to `none` via `recvKeyToSalt?`, DEV-SPQR2), an
   honest-braid KEM decapsulation failure desynchronizes the sender's and receiver's SPQR epoch secrets
-  without aborting the session, allowing a subsequent honest wire to be accepted with a mismatched
-  SPQR salt (`hiddenSaltGame`). Bounding `hiddenSaltTerm` on `spqrV1SessionUniformCoins` in
-  `hiddenSaltBoundV1` / `hiddenSaltMixtureBound`
-  (`Computational/Proofs/LegacySpec/Session/StatementComposed.lean`, [DEV-C14](#dev-c14)) therefore adds `K.kemFailFindAdvantage` on
-  `LibsignalSim.kemFailRedProg`.
+  without aborting the session; the `InSync` supermartingale accounts for every such honest-braid
+  event with `δ_spqr` per send query.
 
 ## C: the composed PQXDH + Double Ratchet game
 
@@ -2684,27 +2655,14 @@ Homes: `Computational/Proofs/LegacySpec/Session/StatementSession.lean` (T),
   the `qStart` created DR instances (`CompositionCostedReductions`, `bhPrefixFullBoundMixV1With` in
   `Computational/Proofs/LegacySpec/Reductions/Pqxdh/StatementPqReds.lean`).
 - **Verification status:**
-  The trusted word-RAM headlines `SessionSecureRAM`, `ModelSecureRAM` and
-  `CliPqxdhBinaryCorrectAndSecureRAM cliElfBytes` are **OPEN** (stated, not proved). The DSL-form
-  statements, which are retained as untrusted lemmas, are proved. These are: Lemma 2 in DSL form
-  (`SessionSecure (Pt := Pt) ℓ`, proved by `session_secure_proof` in
-  `Computational/Proofs/LibsignalCli/HeadlineSession.lean`), Lemma 3 in DSL form
-  (`ModelSecure (Pt := Pt) S ℓ`, proved by `model_secure_costed_proof` in
-  `Computational/Proofs/LibsignalCli/HeadlineModel.lean`), and the DSL-form compiled-binary Main
-  Theorem statement (`CliPqxdhBinaryCorrectAndSecure cliElfBytes`, proved by
-  `libsignal_cli_pq_secure_elf_binary_proof` from the DSL-form Lemmas 1–3 and Lemma 4 via
-  `main_of_lemmas` in `Computational/Proofs/LibsignalCli/MainOfLemmas.lean` and
-  `Computational/Proofs/LibsignalCli/ElfHeadlinePq.lean`). All three are **proved unconditionally**
-  with no open hypotheses (depending only on `propext`, `Classical.choice`, and `Quot.sound`). In particular, the
-  session-level hidden-salt interface `HiddenSaltBoundV1HoldsEx ℓ`
-  (`Computational/Proofs/E2E/HeadlineComposed.lean`) is proved with no open hypotheses by
-  `hiddenSaltBoundV1HoldsEx` and `hiddenSaltTerm_le_hiddenSaltBoundV1` (at `v1SessionRedsPaper`) in
-  `Computational/Proofs/HeadlineV1/HiddenSaltLazyFirstNEHeadline.lean`, combining
-  `hiddenSaltTerm_le_add_spuriousStepTerm_v1_refuseCorrB0_lazy'`
-  (`Computational/Proofs/HeadlineV1/HiddenSaltLazyFirstNESplit.lean`) with the `firstNE` cell-sum bound
-  `sum_forgeGuessedAdvantageCellPaper_le_sum_hiddenSaltCellTermPaperDF` across `admissibleLastLeakGuesses 2 t`
-  (proved from the per-cell reductions in `Computational/Proofs/HeadlineV1/DeliverForgeShifted.lean` and
-  `Computational/Proofs/HeadlineV1/DeliverForgeDir2.lean`).
+  All three Word-RAM headlines — Lemma 2 (`CryptoVerification.E2E.session_secure` in
+  `Computational/Theorems/Lemmas.lean`), Lemma 3 (`CryptoVerification.E2E.model_secure_abstract` in
+  `Lemmas.lean`), and Theorems 2a–2b plus the two `T_A = 2^64` benchmark corollaries
+  (`Computational/Theorems/Main.lean`) — are **proved unconditionally** (`0 sorry`, `std3` axioms).
+  Their intermediate DSL-form proofs (`session_secure_proof`, `model_secure_costed_proof`, and
+  `libsignal_cli_pq_secure_elf_binary_proof` under `Computational/Proofs/LibsignalCli/`) are
+  likewise proved unconditionally with no open hypotheses, including the session-level hidden-salt
+  interface `HiddenSaltBoundV1HoldsEx ℓ` (`Computational/Proofs/HeadlineV1/HiddenSaltLazyFirstNEHeadline.lean`).
 - `DEV-C1`–`DEV-C4` and `DEV-C7` are retired
   (see [Retired IDs](#retired-ids)).
 
@@ -2726,41 +2684,27 @@ Homes: `Computational/Proofs/LegacySpec/Session/StatementSession.lean` (T),
   applies to `Auth`. The two-key `Auth` bundle (`PqxdhAuthSecureδ` in
   `Computational/Proofs/SignalPqxdh/TwoKeyAndAuthStatements.lean`) is kept outside the trusted base.
   The composed / CLI headline theorems still do not fold the `Auth` conjunct into their statements.
-- At the **model** level, Lemma 2 in DSL form (untrusted lemma; the word-RAM headline
-  `SessionSecureRAM` is OPEN), with statement `SessionSecure` in
-  `Computational/Proofs/LegacySpec/Session/StatementSession.lean`, proved unconditionally by
-  `session_secure_proof` in `Computational/Proofs/LibsignalCli/HeadlineSession.lean` from
-  `hiddenSaltBoundV1HoldsEx` in `Computational/Proofs/HeadlineV1/HiddenSaltLazyFirstNEHeadline.lean`)
-  bounds single-session `SM.gameR` bias on `sessionSchemeFixedSpk` running the concrete SPQR V1
-  model `spqrV1SessionUniformCoins C.F K` (`LibsignalBinary/Specifications/LibsignalSpqrV1/Init.lean`)
-  over arbitrary stage-1 context/adversary mixtures `oa` under decision C
-  (`Refine.libsignal_refines_C`, [DEV-LS36](#dev-ls36), [DEV-KFF1](#dev-kff1)). Lemma 3
-  in DSL form (untrusted lemma; the word-RAM headline `ModelSecureRAM` is OPEN), with statement
-  `ModelSecure` in `Computational/Proofs/LegacySpec/Composition/StatementModel.lean`, proved
-  unconditionally by `model_secure_costed_proof` in
-  `Computational/Proofs/LibsignalCli/HeadlineModel.lean`) composes any `KeyInd` handshake `ki`
-  meeting `hLazyEq` with up to `qStart` concurrent promoted Double Ratchet + SPQR V1 sessions in
-  `modelIface` (`Computational/Specifications/Game/ModelIface.lean`) via bounded-query two-stage
-  prefix-step mixture reductions (`CompositionCostedReductions`), avoiding the
-  `N_spk_tot * N_send_tot` slot-hybrid multiplicity.
-- At the **binary** level, Lemmas 1–4 assemble into the CLI binary Main Theorem while the
-  empty-SPQR SM-mode binary Double Ratchet statements ([DEV-M5](#dev-m5), [DEV-LS24](#dev-ls24))
-  remain separate:
-  - `CliSpecPqxdh` (`LibsignalBinary/Specifications/SignalSession/PqDir.lean`) gives functional
-    correctness of the CLI's PQXDH-mode calls with SPQR V1 (`pqxdhSpqrSession W`), proved for the CLI's ELF
-    by Lemma 4 `libsignal_cli_pq_binary_correct` (`Computational/Theorems/Main.lean`), with
-    unconditional `.OutOfMemory` freedom on the 1 GiB machine since PR `#1452` (DEV-CLI15) and
-    excusing only `SampleNTT` seed divergence (DEV-CLI22),
-  - `CliBinaryKeygenSecure` (`Computational/Specifications/LibsignalCli/HeadlineKeygenClean.lean`,
-    Clause 1 in the standard model via `InSecKeyInd1KeyRealMPrim`, Clause 2 under shared-RO
-    `KeyIndRoSoundMPrimAt`, DEV-CLI16) is proved unconditionally at concrete Round-3
-    CRYSTALS-Kyber-1024 (`kyber1024KemKeyGen`, `δ_kem = ε + 1 / 2^112` under `KyberNoiseGap ε`,
-    [DEV-PQ21](#dev-pq21)) by the Main Theorem `libsignal_cli_pq_secure_elf_binary` (accompanied by
-    the four `keygen`-backed concrete `(t, ε) → (t', ε')` / contrapositive refutation corollaries in
-    `ConcreteProfiles.lean`, and at arbitrary `kemKeyGen` by the pre-`keygen` intermediate
-    `libsignal_cli_pq_secure_elf_binary_any_kem` in `HeadlineClean.lean`, all in
-    `Computational/Theorems/Main.lean`; the earlier DSL model-run `LibsignalCliPqSecure` and
-    `StatementPqElf.lean` forms remain only as untrusted lemmas under `Computational/Proofs/`).
+- At the **model** level, Lemma 2 (`CryptoVerification.E2E.session_secure` in
+  `Computational/Theorems/Lemmas.lean`, statement `SessionSecureReadable` in
+  `Session/ReadableHeadline.lean`) bounds single-session `SM.gameR` bias on `sessionSchemeFixedSpk`
+  running the concrete SPQR V1 model `spqrV1SessionUniformCoins C.F K` under honest uniform SPQR
+  send coins ([DEV-LS36](#dev-ls36), [DEV-KFF1](#dev-kff1)). Lemma 3
+  (`CryptoVerification.E2E.model_secure_abstract` in `Lemmas.lean`, statements
+  `ModelSecureStandardModelReadable` and `ModelSecureRandomOracleReadable` in
+  `Composition/ReadableHeadline.lean`) composes PQXDH with up to `qStart` concurrent promoted
+  Double Ratchet + SPQR V1 sessions in `modelIface`.
+- At the **binary** level, the empty-SPQR SM-mode statements ([DEV-M5](#dev-m5),
+  [DEV-LS24](#dev-ls24)) remain separate while `Computational/Theorems/Main.lean` proves:
+  - Lemma 4 (`libsignal_cli_pq_binary_correct`): functional refinement of the CLI's PQXDH calls with
+    SPQR V1 (`CliSpecPqxdh`, `CliSpecPqxdhNoMatch`) on the pinned ELF with unconditional
+    `.OutOfMemory` freedom on the 1 GiB machine ([DEV-CLI15](#dev-cli15)) and excusing only
+    `SampleNTT` seed divergence ([DEV-CLI22](#dev-cli22));
+  - Theorems 2a–2b (`libsignal_cli_pq_secure_standard_model`,
+    `libsignal_cli_pq_secure_random_oracle_hkdf` in `LibsignalCli/ReadableHeadlines.lean`) and the
+    two concrete `T_A = 2^64` benchmark corollaries (`libsignal_cli_pq_benchmark_clause{1,2}` in
+    `LibsignalCli/ConcreteBenchmark.lean`), proved unconditionally at concrete Round-3 Kyber-1024
+    (`δ_kem = ε + 1 / 2^112` under `KyberNoiseGap ε`, [DEV-PQ21](#dev-pq21)) and shared-RO Clause 2
+    (`KeyIndRoSoundMPrimAt`, [DEV-CLI16](#dev-cli16)).
 
 ### DEV-C8
 
@@ -2961,7 +2905,7 @@ Homes: `Computational/Proofs/LegacySpec/Session/StatementSession.lean` (T),
     32-byte block signature `atomicSig ℓ Pt`, single-step parsing/codec/public-transcript table
     `atomicAdapterOps ℓ decT encT` (zero secret-key, DH, KDF, or decrypt operations), `e2eBhAdapterIface S ℓ Pt`
     (`e2eAdapterIface`, `ReductionDsl.Samplers.empty`), and `e2eBhAdapterCodec S ℓ Pt` (`e2eAdapterCodec`, `codecCost = 64`,
-    `Computational/Specifications/Reductions/ReductionDsl/{AtomicOps,TargetCodecs}.lean`), bounded unconditionally by
+    `Computational/Proofs/IntermediateSpecs/ReductionDsl/{AtomicOps,TargetCodecs}.lean`), bounded unconditionally by
     `CliAdapterCostBounded` (`GRedBounded` with closed-form polynomial budget
     `bhAdapterCostBudget S b qStart qDR ℓ := 2 ^ 6 * (b.q_total + qStart + qDR + 1) * (2 * M_id + 56 * M_spk + 3 * M_opk + 2 * M_send + 2 * Nat.log 2 S.N_id + 8 * Nat.log 2 S.N_spk_tot + 2 * Nat.log 2 S.N_opk_tot + 2 * Nat.log 2 S.N_send_tot + 4 * qStart + 4 * ℓ + 2 ^ 12)`
     in `StatementBinaryHarnessCore.lean`, clamping dynamic key/session table sizes at `M_* = min b.q_total S.N_*`
@@ -3090,8 +3034,13 @@ Homes: `Computational/Proofs/LegacySpec/Session/StatementSession.lean` (T),
   `Computational/Specifications/Game/StatementPq.lean`) enforces this two-phase routing rule
   with `bhDecodePreKeyMsgE`, `bhHdrOfPreKeyMsg`, `bhPartneredInnerBytes`, `bhAlignTransForBob` and
   `bhPartneredInTransitA` (`StatementBinaryHarnessCore.lean`):
-  - **Pre-accept (`bobAccepted = false`, Case 1):** pre-accept `inject-B` is refused (`none`); on
-    `deliver-B`, a canonical tag-3 wire buffer `c` is accepted if and only if
+  - **Pre-accept (`bobAccepted = false`, Case 1):** pre-accept `inject-B` forwards malformed or
+    untyped tag-3 wires satisfying `bhMalformedPreKeyForBob false bi.hdr c` (`WireRouting.lean`,
+    e.g., version `< 4` such as `0x33`/`0x22`, invalid protobuf wire syntax, or wrong-length
+    `kyber_ciphertext` such as trailing bytes) directly to one CLI `recv` in Bob's directory (mapping
+    `some .rejected` back to `none`, leaving clean `libsignal` distributionally unchanged while
+    exposing any mutant that accepts such a wire), and refuses all other pre-accept `inject-B`
+    inputs (`none`). On `deliver-B`, a canonical tag-3 wire buffer `c` is accepted if and only if
     `c == wirePrekey :: (bhExpectedPreKeyMsg bi.meA.regId bi.hdr m.inner).bytes` (with `gs.trans` left
     unaligned by `bhAlignTransForBob false` so `SM.oracleImplR` checks byte-exact
     `(gs.inTransit .A c).isSome` on the outer wire `c`), and `c` is one CLI `recv` in Bob's directory
@@ -3099,8 +3048,11 @@ Homes: `Computational/Proofs/LegacySpec/Session/StatementSession.lean` (T),
   - **Post-accept (`bobAccepted = true`, Case 2):** a canonical tag-3 (`PreKeySignalMessage`) wire `c`
     with `bhHdrOfPreKeyMsg m == bi.hdr` (and the length gate `cliPqLenOk`) is passed whole to one CLI
     `recv` (`cliPqReceive`; `cliRunStdSM` with `bhAlignTransForBob true` aligning any matching Alice in-transit record
-    by inner `SignalMessage` bytes `bhWireInnerBytes r.ct == some inner`), while any tag-3 wire with
-    `bhHdrOfPreKeyMsg m != bi.hdr` is refused (`none`; see [DEV-C11](#dev-c11)). Non-tag-3 whisper
+    by inner `SignalMessage` bytes `bhWireInnerBytes r.ct == some inner`), and malformed/untyped
+    tag-3 injections satisfying `bhMalformedPreKeyForBob true bi.hdr c` are likewise forwarded to
+    one CLI `recv` (mapping `some .rejected` to `none`), while any tag-3 wire with
+    `bhHdrOfPreKeyMsg m != bi.hdr` (or valid non-canonical `prost` v4 encoding with `pkToE? = some _`)
+    is refused (`none`; see [DEV-C11](#dev-c11)). Non-tag-3 whisper
     wires (`wireWhisper :: body`) are one CLI `recv` as well.
   - **Outer `PreKeySignalMessage` parse fidelity (`bhDecodePreKeyMsgE` vs `prost`):**
     1. *Why a binary-refinement outer decoder or `preKeyStoreEventsBytes` cannot be used directly:*
@@ -3227,15 +3179,24 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
 
 ### DEV-CLI3
 
-**Pre-key messages in prost's canonical encoding only** · class: libsignal · effect: out of scope
+**Accepted non-canonical prost encodings of pre-key messages excluded** · class: libsignal · effect: out of scope
 
-- `CliRecvPrekeyCorrect` (`PqStatement.lean`) covers `recv` of `3 ‖ m.bytes` for typed pre-key
-  messages `m` (`PreKeyMessageFields.bytes`: the fields in `PreKeySignalMessage::new`'s order, each once).
-  libsignal's parser (prost) also accepts other encodings of the same message (fields in any order,
-  unknown fields, a repeated field whose last occurrence wins, trailing key bytes); measured on the
-  v9 binary: of 53 variants of one pre-key message, 12 were accepted with the same output and files,
-  3 with only the stored `remote_registration_id` different, 38 rejected. No claim about `recv` of a non-canonical
-  pre-key message; a game that delivers adversarial pre-key messages must deliver them typed.
+- `CliSpecPqxdh` (`PqDir.lean`, `PqStatement.lean`) covers `recv` of canonical typed pre-key
+  messages `3 ‖ m.bytes` (`PreKeyMessageFields.bytes`: the fields in `PreKeySignalMessage::new`'s
+  order, each once) AND (Clause 6, `PksmRejectedAt`, using `pksmParse` and `pkToE?` in
+  `LibsignalBinary/Specifications/SignalSession/PksmParse.lean`) every malformed or untyped tag-3
+  pre-key message that clean `libsignal` deterministically rejects (`pksmParse body = none`, or
+  `pksmParse body = some pm` with `pkToE? pm = none` and no matching existing session — covering
+  version `< 4` downgrades such as `0x33`/`0x22`, invalid protobuf wire syntax, and bad-length
+  `kyber_ciphertext` such as trailing bytes), requiring `exit 1` with unchanged files (or `exit 2`
+  above `stdinCapBytes`).
+- libsignal's parser (`prost`) also accepts valid non-canonical encodings of the same v4 message
+  (`pksmParse body = some pm` with `pkToE? pm = some m`: fields in any order, unknown fields, a
+  repeated field whose last occurrence wins, non-`0x44` v4 low nibble, or trailing DJB key bytes;
+  or `pkToE? pm = none` over an already-matching session). Those accepted non-canonical decodings
+  remain outside `CliSpecPqxdh`; in the CLI security game (`bhMalformedPreKeyForBob`,
+  `WireRouting.lean`), only deterministically rejected malformed/untyped tag-3 inputs and canonical
+  typed tag-3 inputs are forwarded to the binary.
 
 ### DEV-CLI4
 
@@ -3253,8 +3214,8 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
   `open`/`write`/`close`/`__errno_location` loops with `O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC`
   mode `0o666`, `< 4096`-byte NUL-free stack path check before `open`, `EINTR` retry, `n == 0`
   treated as `Err`, `close` on every exit after `open`, and `EBADF` on closed `fd 1` treated as
-  `Ok(())` matching `std`'s `handle_ebadf` and `read_stdin`, de-hooked at Stage B `14 → 0` and
-  proved in `LibsignalBinary/Proofs/HookDischarge/CliIoFmt/`, DEV-CLI19) and fail only where
+  `Ok(())` matching `std`'s `handle_ebadf` and `read_stdin`, proved in
+  `LibsignalBinary/Proofs/HookDischarge/CliIoFmt/`, DEV-CLI19) and fail only where
   modeled: a path of `cliPathMaxBytes = 4096` bytes or more (`ENAMETOOLONG`) or containing an
   interior NUL byte (checked on the stack without heap allocation before `openat` /
   `TraceEvent.fileChanged`), a path through a regular file (`ENOTDIR`), a missing parent on write
@@ -3304,14 +3265,14 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
 **The CLI's hooked I/O model omits real read `Vec`-growth allocations** · class: machine model · effect: out of scope
 
 - Both the legacy hook-form I/O contracts (`CliRun.lean`: `writeFileHook` / `writeStdoutHook`, and
-  `CliRunFixed.lean`: `readFileHook` / `readStdinHook`, all outside the placed headline closure after
-  F3 and Stage B) and the compiled `libsignal-cli-io`
-  crate (`cli/io/src/lib.rs`, Rust 1.98.1) enforce the same byte and path caps (`stdinCapBytes = 2^20`,
-  `fileCapBytes = 2^21`, `cliPathMaxBytes = 4096` with no interior NUL; see DEV-CLI21), whereas at
-  the legacy hook boundary the read hooks allocate only the bytes they return (`vecOk`'s exact-size
-  block for a non-empty read, nothing for a write). In compiled `libsignal-cli-io` (all four functions
-  executed directly on the stock ELF under `Program.pureMem` with 0 external hooks and 0 overrides):
-  - Read side (`read_stdin`, `read_file`, de-hooked at F3 and proved against `SignalSessionIoPlacedObj` in
+  `CliRunFixed.lean`: `readFileHook` / `readStdinHook`, all outside the headline closures) and the
+  compiled `libsignal-cli-io` crate (`cli/io/src/lib.rs`, Rust 1.98.1) enforce the same byte and
+  path caps (`stdinCapBytes = 2^20`, `fileCapBytes = 2^21`, `cliPathMaxBytes = 4096` with no
+  interior NUL; see DEV-CLI21), whereas at the legacy hook boundary the read hooks allocate only the
+  bytes they return (`vecOk`'s exact-size block for a non-empty read, nothing for a write). In
+  compiled `libsignal-cli-io` (all four functions executed directly on the stock ELF under
+  `Program.pureMem` with 0 external hooks and 0 overrides):
+  - Read side (`read_stdin`, `read_file`, proved against `SignalSessionIoPlacedObj` in
     `LibsignalBinary/Proofs/SignalSession/CliIo/`, DEV-CLI19):
     neither `std::io::BufReader` nor a heap `CString` is used; both read through a `4096`-B stack
     buffer (frames `4,224` B and `8,320` B with stack probes, plus `read_file`'s `4096`-B stack path
@@ -3319,8 +3280,8 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
     `Vec::reserve_exact` on a verified doubling schedule (`4096 B .. 1 MiB` across 9 capacities for
     `read_stdin`, `4096 B .. 2 MiB` across 10 capacities for `read_file`, aborting via
     `handle_alloc_error` on OOM and freeing the buffer before returning `Err` above `1 MiB` / `2 MiB`).
-  - Write side (`write_file`, `write_stdout`, linked in `lib1_0.o`, de-hooked at Stage B `14 → 0`, and
-    proved in `LibsignalBinary/Proofs/HookDischarge/CliIoFmt/`, DEV-CLI19):
+  - Write side (`write_file`, `write_stdout`, linked in `lib1_0.o` and proved in
+    `LibsignalBinary/Proofs/HookDischarge/CliIoFmt/`, DEV-CLI19):
     both perform 0 heap allocations (`write_file` checks and NUL-terminates `< 4096`-byte paths on a
     `4096`-B stack buffer before `open` and loops on `write`/`close`; `write_stdout` loops directly on
     `write(1, …)` with no `LineWriter` buffer).
@@ -3375,13 +3336,14 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
 
 **Alice refuses every input whose first byte is `3` in the CLI game (`cliPqReceive`)** · class: formalization · effect: restricts the adversary
 
-- Home: `Computational/Specifications/Game/StatementPq.lean` (T): `cliPqReceive`, the receive
-  step of `cliPqExp`.
-- In the CLI security game on PQXDH directories, a `recv` by Alice of an input whose first byte is
-  `3` (a pre-key message, canonical or not) is refused without running the CLI.
+- Home: `Computational/Specifications/Game/StatementPq.lean` (T): `cliPqReceive` / `cliStepLocalSMM`
+  and `StatementPqKeygen/{CliSteps,Game}.lean`: `cliKeygenReceiveM` / `cliStepLocalSMKeygenM`.
+- In the CLI security game on PQXDH directories, a `recv` (or `inject-A`) by Alice of an input whose
+  first byte is `3` (a pre-key message, canonical or not) is refused without running the CLI.
 - Why: `CliSpecPqxdh` covers `recv` of a typed pre-key message only with no session or a session that
-  matches it (G2, DEV-C-PREV), and no non-canonical pre-key message (DEV-CLI3). Alice always holds
-  the session her `init` wrote. The refusal keeps every call of the game inside `CliSpecPqxdh`'s domain.
+  matches it (G2, DEV-C-PREV), and leaves accepted non-canonical pre-key encodings out of scope
+  (DEV-CLI3). Alice always holds the session her `init` wrote. The refusal keeps every Alice call of
+  the game inside `CliSpecPqxdh`'s domain.
 - Effect: the adversary cannot have Alice process a pre-key message; honest Bob never sends one.
   In deployed libsignal such a message is rejected unless it carries Alice's own base
   key (she holds no pre-keys); the game makes no claim about these calls.
@@ -3424,19 +3386,17 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
 
 ### DEV-CLI15
 
-**1 GiB physical-memory budget and `SIGABRT` output contract (`.OutOfMemory` excuse dropped from Lemma 4 and Main in PR `#1452`)** · class: formalization · effect: out of scope (1 GiB budget / abort fs)
+**1 GiB physical-memory budget and `SIGABRT` output contract (unconditional `.OutOfMemory` freedom in Lemma 4 and Theorems 2a–2b)** · class: formalization · effect: out of scope (1 GiB budget / abort fs)
 
 - Home: `LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean` (T) and `CliProcess.lean`
   (Tier 2, `OutcomeMatchesProcess`).
-- **PR `#1452` update (`.OutOfMemory` dropped from Lemma 4 as well as Main):** Previously,
-  `CliPqxdhElfCorrect` excused runs reaching `.OutOfMemory` via `CliReachesOOMElf`. Since PR
-  `#1452`, `CliReachesOOMElf` has been removed from `CliBinaryPq.lean`: on each input `i` named by
+- **Unconditional `.OutOfMemory` freedom on the 1 GiB machine:** On every input `i` named by
   `CliSpecPqxdh` or `CliSpecPqxdhNoMatch`, `CliPqxdhElfCorrect` proves unconditionally (on the
   modelled 1 GiB physical-memory machine) that `cliRun elf` either terminates with that clause's
   exact outcome (`run i = some o`), or `run i = none` and `i` reaches a non-terminating
   `libcrux_ml_kem` `SampleNTT` entry (`CliReachesSampleNttStuck elf i`, [DEV-CLI22](#dev-cli22)).
-  Neither Lemma 4 (`libsignal_cli_pq_binary_correct`) nor the Main Theorem
-  (`libsignal_cli_pq_secure_elf_binary`) carries an `.OutOfMemory` excuse or premise.
+  Neither Lemma 4 (`libsignal_cli_pq_binary_correct`) nor Theorems 2a–2b / the concrete benchmarks
+  carries an `.OutOfMemory` excuse or premise.
 - **Residual scope boundary (1 GiB budget & `Outcome.aborted`):**
   - The `.OutOfMemory`-freedom proof holds for the modelled 1 GiB physical-memory budget
     (`ProcessInit.physMemAvail = 2 ^ 30`); environments with strictly less available memory are out
@@ -3448,29 +3408,22 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
     membership of standard error in the 8 secret-independent Rust panic banners
     (`out.stderr ∈ cliAbortStderrBanners`) emitted by `std::panicking::default_hook` at the 8
     reachable panic sites, while leaving `out.fs` unconstrained: `write_stdout` has a single call
-    site at the end of `main` (hop `M6`) strictly after `run` and `Stores::commit`, with
-    `onPanic = ⌜False⌝` thereafter, so any reachable panic/abort leaves `stdout` empty and emits
-    only one of those 8 fixed banners to `stderr`, even though a mid-commit panic may leave partial
-    store writes.
-- **Historical note (Route B2 / NOOM-CLOSE / PR `#1452`):**
-  - Fixed-address statements over the pre-Route-B2 image (`AllocNeverFails`) were retired at Route B2.
-  - NOOM-CLOSE / FD-RM S4 removed the `.OutOfMemory` premise from the Main Theorem's security
-    clause (`DEV-CLI12`, retired).
-  - PR `#1452` completed the removal by dropping `.OutOfMemory` (`CliReachesOOMElf`) from
-    `CliPqxdhElfCorrect` (Lemma 4) as well, leaving `CliReachesSampleNttStuck` ([DEV-CLI22](#dev-cli22))
-    as the sole termination excuse on both Lemma 4 and the Main Theorem.
+    site at the end of `main` strictly after `run` and `Stores::commit`, with `onPanic = ⌜False⌝`
+    thereafter, so any reachable panic/abort leaves `stdout` empty and emits only one of those 8
+    fixed banners to `stderr`, even though a mid-commit panic may leave partial store writes.
 
 ### DEV-CLI16
 
 **Clause 1 keeps real-HKDF handshake security (`InSecKeyInd1KeyRealMPrim`); Clause 2 uses the unified shared-lazy-RO gap hypothesis `KeyIndRoSoundMPrimAt` (`mprimKeyIndSharedImpl` over `KeyIndMPrimProgRAMWithin`, where `ε_ro = 0` holds in the idealized black-box ROM; legacy standalone `KeyIndRoGap` retains the older unshared definition)** · class: formalization · effect: hypothesis
 
 - Homes:
-  - Promoted clean modular abstract word-RAM statements:
-    `Computational/Specifications/Composition/AbstractInSec.lean` & `HeadlineClean.lean`
-    (`KeyIndMPrimRAMWithin`, `InSecKeyInd1KeyRealMPrim`, `KeyIndRoSoundMPrimAt`, `ModelSecure`),
-    `Computational/Specifications/LibsignalCli/HeadlineKeygenClean.lean` (`CliKeygenRunnerSecure`,
-    `CliBinaryKeygenSecure`), and `ConcreteProfiles.lean` (`CliBinaryConcreteSecureClause{1,2}`,
-    `CliBinaryAttackBreaksClause{1,2}`).
+  - Headline Word-RAM statements:
+    `Computational/Specifications/Composition/AbstractInSec.lean` & `ReadableHeadline.lean`
+    (`KeyIndMPrimRAMWithin`, `InSecKeyInd1KeyRealMPrim`, `KeyIndRoSoundMPrimAt`,
+    `ModelSecureStandardModelReadable`, `ModelSecureRandomOracleReadable`),
+    `Computational/Specifications/LibsignalCli/ReadableCommon.lean` & `ReadableHeadlines.lean`
+    (`CliSecureStandardModel`, `CliSecureRandomOracleHkdf`, `HkdfSharedRoSoundness_MPrim`), and
+    `ConcreteBenchmark.lean` (`CliBinaryBenchmarkClause1`, `CliBinaryBenchmarkClause2`).
   - Real and random-oracle 1-key games: `Computational/Specifications/Assumptions/KeyInd1KeyReal.lean`
     (`pqxdhKeyIndImpl1KeyReal`, `pqxdhKeyInd1KeyExpForHandshake`, `pqxdhKeyInd1KeyRealExp`,
     `KeyInd1KeyRealAdvantage`) and `Computational/Specifications/Assumptions/KeyInd1KeyRo.lean`
@@ -3546,8 +3499,9 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
     path (`NoMPrimHkdfFree`), so both their real-world and shared-RO advantages under
     `mprimKeyIndSharedImpl` equal `KeyInd1KeyRealAdvantage` and `KeyInd1KeyRoAdvantage` respectively
     with zero soundness or budget gap.
-  - Legacy/Form-1 statements still reference `KeyIndRoGap` (`Computational/Specifications/Assumptions/KeyInd1KeyRo.lean`;
-    guarded by `Computational/Tests/Guards/KeyInd1KeyRoGuard.lean`).
+  - Intermediate legacy statements under `Computational/Proofs/` still reference `KeyIndRoGap`
+    (`Computational/Specifications/Assumptions/KeyInd1KeyRo.lean`; guarded by
+    `Computational/Tests/Guards/KeyInd1KeyRoGuard.lean`).
 - **Longer-term follow-up:** bound `InSecKeyInd1KeyRealMPrim` directly in the standard model
   without a random oracle by modeling HKDF-SHA256 as a dual-PRF / PRF-ODH key derivation function.
 - Standalone SHA-512 random-oracle reductions from `GapDhWithSign` and `GapSigEufCma` to standalone
@@ -3591,40 +3545,32 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
   `Dir.cliPqSend` returns `(s, [])`, `Dir.cliPqRecv` returns `none`):
   - Under `CliSpecPqxdh`, rejected inputs exit `1` without modifying any party file (`Stores::commit`
     runs only after cryptographic operations succeed).
-  - Under `CliSpecPqxdhOrExcusedAbort` (since PR `#1452`, `CliPqxdhElfCorrect` excuses only
-    `CliReachesSampleNttStuck`, [DEV-CLI22](#dev-cli22), with no `.OutOfMemory` excuse on Lemma 4
-    or the Main Theorem; `DEV-CLI15`, `DEV-CLI17`, and `DEV-CLI12`), a run that diverges on a
-    pathological `SampleNTT` seed has `run i = none`.
+  - Under `CliSpecPqxdhOrExcusedAbort` (`CliPqxdhElfCorrect` excuses only `CliReachesSampleNttStuck`,
+    [DEV-CLI22](#dev-cli22), with no `.OutOfMemory` excuse on Lemma 4 or Theorems 2a–2b;
+    `DEV-CLI15`), a run that diverges on a pathological `SampleNTT` seed has `run i = none`.
   - Mid-commit OS/I/O failures during `Stores::commit`'s sequential multi-file writes (`EMFILE`,
     `ENOSPC`, `EIO`, power loss) are out of scope of the hooked I/O model (`DEV-CLI4`); crash-atomic
     directory commit and partial-write recovery after non-zero exit are not modeled.
 
 ### DEV-CLI19
 
-**`libsignal_cli_io` I/O de-hooked: `read_*` at F3, `write_*` at Stage B (`cliHookTablePlaced = []`; legacy `cliHookTable` hooks I/O)** · class: machine model · effect: none (placed ELF) / out of scope (legacy `cliHookTable`)
+**`libsignal_cli_io` I/O executes verified linked code (`Program.pureMem`; legacy `cliHookTable` hooks I/O)** · class: machine model · effect: none (placed ELF) / out of scope (legacy `cliHookTable`)
 
 - Homes: `LibsignalBinary/Specifications/SignalSession/CliRun.lean` (home docstring; legacy
   `writeFileHook` and `writeStdoutHook`, retained for untrusted ghost-table replay and legacy
-  fixed-image `cliHookTable` outside the placed headline closures now that `cliHookTablePlaced = []`,
-  live in `LibsignalBinary/Proofs/SpecLemmas/SignalSession/IoHooksLegacy.lean`, and legacy
+  fixed-image `cliHookTable` outside the headline closures, live in
+  `LibsignalBinary/Proofs/SpecLemmas/SignalSession/IoHooksLegacy.lean`, and legacy
   `readFileHook` / `readStdinHook` live in `CliRunFixed.lean`), `LibsignalBinary/Heap/SpecBudget.lean` (`ReadFileEnv`,
   `ReadStdinEnv`, `WriteFileEnv`, `WriteStdoutEnv`).
-- All four `libsignal_cli_io` functions (`read_file`, `read_stdin`, `write_file`, `write_stdout`) are
-  de-hooked on the stock `ld.lld` ELF (`Program.pureMem`, 0 external hooks and 0 overrides; proof-side `cliHookTablePlaced = []`, `55` non-panic external de-hooked
-  symbols in `cliDehookedSymsPlaced` across `B2-TLIT` `49 → 47`, F3 `47 → 39`, first stock `ld.lld`
-  `39 → 37`, C2 `37 → 27`, `D1.A` `27 → 18`, SHA-256 + HMAC `18 → 16`, AES-256-CBC `16 → 14`,
-  Stage B `14 → 0`, and ARMv8 hardware AES + SHA-2 (`sha2::sha256::aarch64_sha2::compress`, `sha2::sha512::aarch64_sha3::compress`) + `cpufeatures::aarch64::getauxval_hwcap`, `cliHookTablePlaced_length_guard`, plus `<String as Clone>::clone` as an
-  intra-library block under SC-1 route (I)), and the stock `ld.lld` ELF runs their linked compiled
-  blocks (`lib1_0.o` / `SignalSessionIoPlacedObj`). `read_file` and `read_stdin` were de-hooked at
-  F3's re-link and proved against musl `open`/`read`/`close`/`__errno_location` in
-  `LibsignalBinary/Proofs/SignalSession/CliIo/` (`hole2_readFileCond_ok` and `hole2_readStdinCond_ok`
-  in `ElfSlicesPqOomPlacedInst.lean`); `write_file` (`304` B) and `write_stdout` (`184` B), which are
-  0-allocation C-ABI musl `open`/`write`/`close`/`__errno_location` loops in `cli/io/src/lib.rs`,
-  were de-hooked at Stage B and proved in `LibsignalBinary/Proofs/HookDischarge/CliIoFmt/` (reusing
-  `muslOpenCreateTrunc_ok` / `muslWriteFile32_ok`). Per-call closedness of `fds ≥ 3` at each I/O
+- All four `libsignal_cli_io` functions (`read_file`, `read_stdin`, `write_file`, `write_stdout`)
+  execute their linked compiled blocks (`lib1_0.o` / `SignalSessionIoPlacedObj`) directly on the
+  stock `ld.lld` ELF (`Program.pureMem`, 0 external hooks and 0 overrides; `cliHookTablePlaced = []`).
+  `read_file` and `read_stdin` are proved against musl `open`/`read`/`close`/`__errno_location` in
+  `LibsignalBinary/Proofs/SignalSession/CliIo/`; `write_file` (`304` B) and `write_stdout` (`184` B)
+  are 0-allocation C-ABI musl `open`/`write`/`close`/`__errno_location` loops proved in
+  `LibsignalBinary/Proofs/HookDischarge/CliIoFmt/`. Per-call closedness of `fds ≥ 3` at each I/O
   boundary is carried as a proof-side fact in `VmPreserved` (`FdsHiFrame`), and the ghost-to-real
-  transfer from `main`'s ghost-hook run to the real ELF run is proved on the K route
-  (`H2KGhostArms`, discharged by `ElfSlicesPqOomH2KM1.h2k_ghostArms_closed`). `writeFileHook` and
+  transfer is discharged in `ElfSlicesPqOomH2KM1.h2k_ghostArms_closed`. `writeFileHook` and
   `writeStdoutHook` remain only in untrusted ghost-table replay proofs and the legacy fixed-image
   `cliHookTable` (`CliRunFixed.lean`).
 - In the `SignalSessionIoPlacedObj` crate export (`lib1_0.o`), the undefined symbol set has 11
@@ -3653,31 +3599,8 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
   `CliSpecPqxdhNoMatch`, and `CliSpecE`
   (`LibsignalBinary/Proofs/SpecLemmas/SignalSession/SmDirProofDefs.lean`), and completeness proofs
   in `Computational/Proofs/LibsignalCli/CliCapsCompleteness.lean`).
-- In the bounded-read CLI build (B2 removed the 2 `grow_one` hooks, `49 → 47`; the F3 + IO.6b
-  cutover removed `<String as Clone>::clone` and `7` external de-hooked symbols, `47 → 39`; the
-  stock `ld.lld` cutover removed `memcpy` and `memset`—executed as `VerifiedLibraries.mallocngLib`
-  blocks `20` and `21` on the stock ELF—leaving `9` external de-hooked symbols and `37` rows
-  (`39 → 37`); the second stock `ld.lld` cutover (C2) removes `memmove`, `bcmp`, and `strlen`
-  (`self-contained/libc.a`; `bcmp` tail-calls the unhooked `memcmp`) and `memrchr`, `from_utf8`,
-  `SystemTime::duration_since`, `<SystemTime as Add<Duration>>::add`, `subtle::black_box`, and the
-  `2` X25519 `Drop::drop` destructors (`37 → 27`), the `D1.A` crypto cutover removes the `7`
-  `curve25519_dalek` Ed25519/scalar operations and `libcrux_ml_kem`'s
-  `KeyPairCompressedBytes::{pk1, pk2}` (`27 → 18`), the SHA-256 + HMAC de-hook removes
-  `sha2::sha256::compress256` and `libcrux_hmac::hmac` (with its `libcrux_sha2::hacl::*` SHA-256
-  helpers in `.text.lib2`, `18 → 16`), and the AES-256-CBC cutover removes
-  `signal_crypto::aes_cbc::{aes_256_cbc_encrypt, aes_256_cbc_decrypt}` (with `aes` 0.9.1
-  `fixslice64` in `.text.lib2`, `16 → 14`), and the Stage B cutover removes
-  `sha2::sha512::compress512`, the `7` remaining `libcrux_ml_kem` Kyber-1024 and ML-KEM-768
-  functions, `libsignal_cli_io::{write_file, write_stdout}`, `core::fmt::write` (adding its `7`
-  `core::fmt` `Formatter` / `Display::fmt` externs in `lib2_0.o`),
-  `alloc::fmt::format::format_inner`, and `x25519_dalek`'s `PublicKey::from(&StaticSecret)` and
-  `StaticSecret::diffie_hellman` (`14 → 0`), and the ARMv8 hardware AES + SHA-2 + SPQR CPU-probe
-  cutovers add `cpufeatures::aarch64::getauxval_hwcap` and `Once::call` and verify
-  `sha2::sha256::aarch64_sha2::compress` and `sha2::sha512::aarch64_sha3::compress`, bringing
-  `cliDehookedSymsPlaced` to `55` external de-hooked symbols and `cliHookTablePlaced` to `0` rows,
-  with all four
-  `libsignal_cli_io::{read_file, read_stdin, write_file, write_stdout}` functions running their
-  linked `lib1_0.o` code, see DEV-CLI19):
+- In the bounded-read CLI build (where all four `libsignal_cli_io` functions execute their linked
+  `lib1_0.o` code under `Program.pureMem`, see DEV-CLI19):
   - `read_stdin` caps standard input at `stdinCapBytes = 2^20` (`1,048,576` B), exiting `2` with
     files unchanged when `stdin.length > stdinCapBytes`;
   - `read_file` caps file reads at `fileCapBytes = 2^21` (`2,097,152` B), and both `read_file` and
@@ -3748,8 +3671,8 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
     symbol addresses (`Arm64.Obj.lookupUnique sym elf.symbols = some u.pc`, failing closed if missing
     or non-unique) whose ABI-passed input bytes negate the corresponding `*Terminates` predicate
     (`MlKemSampleNttStuckAt elf u`).
-  - Since PR `#1452`, `CliPqxdhElfCorrect` instantiates `OutcomeOrExcusedAbort` directly at
-    `CliReachesSampleNttStuck elf` (no `.OutOfMemory` disjunct), and `CliElfProgress` concludes
+  - `CliPqxdhElfCorrect` instantiates `OutcomeOrExcusedAbort` directly at
+    `CliReachesSampleNttStuck elf` (with no `.OutOfMemory` disjunct), and `CliElfProgress` concludes
     `cliRun elf i ≠ none ∨ CliReachesSampleNttStuck elf i`.
     `OutcomeOrExcusedAbort` never alters a `some o` claim, and any fault or divergence *before*
     reaching a stuck `SampleNTT` entry stays unexcused.
@@ -3822,18 +3745,17 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
   definitions outside the trusted closure of every theorem of `Computational/Theorems/`, so neither
   restricts what a theorem claims.
 - `DEV-CLI17` (the allocation-failure excused-abort term in the CLI security bound,
-  `CliPqxdhAllocFailureAbortProb`): the bound has no allocation-failure term, and since NOOM-CLOSE
-  the security clause has no allocation premise either (DEV-CLI12, retired).
+  `CliPqxdhAllocFailureAbortProb`): the bound has no allocation-failure term and the security
+  clause has no allocation premise (`DEV-CLI12`, retired).
   The generic excused-abort form (`CliPqxdhSecurityFor` with `exc? := some exc`,
   `withExcusedAbortTerm`) stays in `Computational/Proofs/LegacySpec/LibsignalCli/StatementPqElf.lean`,
   and `CliPqxdhFlagProb` in `Computational/Specifications/Game/StatementPqOomGame.lean`; no theorem
-  of `Computational/Theorems/` instantiates it for allocation failure (`CliBinaryKeygenSecureAt`
-  instantiates `some (CliReachesSampleNttStuckKeygen elf)` for `SampleNTT` seed divergence only,
-  [dev-cli22](#dev-cli22)).
+  of `Computational/Theorems/` instantiates it for allocation failure (`CliSecureStandardModel` and
+  `CliSecureRandomOracleHkdf` instantiate `CliReachesSampleNttStuckKeygen elf` for `SampleNTT` seed
+  divergence only, [dev-cli22](#dev-cli22)).
 - `DEV-CLI12` (the security clause assumed that no PQXDH-mode run reaches `.OutOfMemory`): retired
-  at NOOM-CLOSE (2026-11-07), and PR `#1452` subsequently removed `.OutOfMemory` from Lemma 4
-  (`CliPqxdhElfCorrect`) as well ([dev-cli15](#dev-cli15)). Neither Lemma 4 nor the Main Theorem
-  carries an `.OutOfMemory` premise or excuse on the modelled 1 GiB machine.
+  once `.OutOfMemory` freedom was proved unconditionally on the modelled 1 GiB machine for both
+  Lemma 4 (`CliPqxdhElfCorrect`) and Theorems 2a–2b ([dev-cli15](#dev-cli15)).
 - `DEV-C21` (per-session SM query cap `_hq32 : ∀ k < qStart, 80000 * (qs k + 1) + 2100000 < 2 ^ 31` in
   `LibsignalCliPqSecure` and `CryptoVerification.LibsignalCli.CliPqxdhElfSecure`): `_hq32` in
   `LibsignalCliPqSecure` and `CryptoVerification.LibsignalCli.CliPqxdhElfSecure` is now the consolidated
@@ -3847,8 +3769,8 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
   chain/key-history state (`≤ 238,532` B) stay uniformly bounded by `286,196` bytes across arbitrarily
   many steps.
 - `DEV-CLI20` (ghost-to-real allocator/IO hook transfer assumed on the four placed ELF headlines,
-  `CliElfHole2Assumption`): Retired by FD-RM S4: fd fact proved per call (option (a), `FdsHiFrame`
-  in `VmPreserved`); transfer proved on the K route (M1, `ElfSlicesPqOomH2KM1.h2k_ghostArms_closed`).
+  `CliElfHole2Assumption`): retired once per-call fd closedness (`FdsHiFrame` in `VmPreserved`) and
+  ghost-to-real transfer (`ElfSlicesPqOomH2KM1.h2k_ghostArms_closed`) were proved.
 
 ## Former names
 

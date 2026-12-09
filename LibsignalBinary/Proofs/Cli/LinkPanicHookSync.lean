@@ -12,6 +12,7 @@ module
 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkPanicHookEnv
 import LibsignalBinary.Proofs.Runtime.Atomics
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Panic Count, Output Capture, & Lock/Unlock Helpers (`Cli.LinkPanicHookSync`)
@@ -34,12 +35,12 @@ namespace LibsignalBinary.Proofs.Cli.LinkPanicHookSync
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CodeAtomLoaded Dfrac Entails GotSlotFrozen Reaches
   SepPersistent SepProp StackBelow
   ptsTo ptsToU8 ptsToU32 ptsToU64 regsOwn tpidrOwn
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.RustStd (
   aarch64Cas4AcqSpec_frameX16 aarch64Cas4AcqSpec_frameX30
   aarch64Swp4RelSpec_frameX16 aarch64Swp4RelSpec_frameX30
@@ -89,10 +90,7 @@ attribute [local simp]
     ⌜rb'.x0 = 0#64 ∧ rb'.x1 = 0#64⌝ ∗
     ptsToU8 (pl.atomAddr rNvNtNtCsiKaSbYLw9fL_3std2io5stdio19OUTPUT_CAPTURE_USED_0Atom.id) dq 0#8
 
-@[local simp] theorem trySetOutputCaptureZeroSpec_frameX16 (pl : LinkPlacement) (dq : Dfrac) :
-    (trySetOutputCaptureZeroSpec pl dq).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem trySetOutputCaptureZeroSpec_frameX30 (pl : LinkPlacement) (dq : Dfrac) :
-    (trySetOutputCaptureZeroSpec pl dq).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames trySetOutputCaptureZeroSpec
 
 theorem try_set_output_capture_zero_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (dq : Dfrac)
@@ -134,12 +132,7 @@ theorem try_set_output_capture_zero_sym_ok {onExit : ProcessOutcome → Prop} {p
     ptsToU64 (tp + 0x40#64) .full 1#64 ∗
     ptsToU8 (tp + 0x48#64) .full 1#8
 
-@[local simp] theorem panicCountIncreaseSpec_frameX16 (pl : LinkPlacement) (tp : BitVec 64)
-    (dl : Dfrac) (lf : BitVec 8) :
-    (panicCountIncreaseSpec pl tp dl lf).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem panicCountIncreaseSpec_frameX30 (pl : LinkPlacement) (tp : BitVec 64)
-    (dl : Dfrac) (lf : BitVec 8) :
-    (panicCountIncreaseSpec pl tp dl lf).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames panicCountIncreaseSpec
 
 theorem panic_count_increase_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (tp : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
@@ -153,7 +146,7 @@ theorem panic_count_increase_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
   have hgot_gpc : ctx ⊢ GotSlotFrozen pl
       (.sym "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNT" false) :=
     Entails.trans hctxPh (by unfold PanicHookLoadedCtx PanicHookChunk6; sep_cancel)
-  have hsub_tp : (ctx ∗ tpidrOwn .discarded tp) ⊢ ctx := Carbon.sepConj_elim_left _ _
+  have hsub_tp : (ctx ∗ tpidrOwn .discarded tp) ⊢ ctx := AtomSep.sepConj_elim_left _ _
   have hcode' : (ctx ∗ tpidrOwn .discarded tp) ⊢
       CodeAtomLoaded rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count8increaseAtom pl :=
     Entails.trans hsub_tp hcode
@@ -179,7 +172,7 @@ theorem panic_count_increase_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
   sym_stack_alloc 32
   sym_steps 7
   sym_call hldadd8
-  rw [← Carbon.sepConj_assoc (P := ctx)]
+  rw [← AtomSep.sepConj_assoc (P := ctx)]
   refine reaches_pure_4th fun ⟨hret_ld, _⟩ => ?_
   rw [eq_with_x0 _ 0#64 hret_ld]
   sym_steps 5
@@ -205,10 +198,7 @@ theorem panic_count_increase_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     ⌜rb'.x0 = (if cnt == 0#64 then 1#64 else 0#64)⌝ ∗
     tpidrOwn .discarded tp ∗ ptsToU64 (tp + 0x40#64) dq cnt
 
-@[local simp] theorem isZeroSlowPathSpec_frameX16 (tp : BitVec 64) (dq : Dfrac) (cnt : BitVec 64) :
-    (isZeroSlowPathSpec tp dq cnt).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem isZeroSlowPathSpec_frameX30 (tp : BitVec 64) (dq : Dfrac) (cnt : BitVec 64) :
-    (isZeroSlowPathSpec tp dq cnt).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames isZeroSlowPathSpec
 
 theorem is_zero_slow_path_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (tp : BitVec 64) (dq : Dfrac) (cnt : BitVec 64)
@@ -218,7 +208,7 @@ theorem is_zero_slow_path_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   have hcode : ctx ⊢ CodeAtomLoaded
       rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count17is_zero_slow_pathAtom pl :=
     Entails.trans hctx (by unfold PanicHookLoadedCtx PanicHookChunk2; sep_cancel)
-  have hsub_tp : ctx ∗ tpidrOwn .discarded tp ⊢ ctx := Carbon.sepConj_elim_left _ _
+  have hsub_tp : ctx ∗ tpidrOwn .discarded tp ⊢ ctx := AtomSep.sepConj_elim_left _ _
   have hcode' : ctx ∗ tpidrOwn .discarded tp ⊢ CodeAtomLoaded
       rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count17is_zero_slow_pathAtom pl :=
     Entails.trans hsub_tp hcode
@@ -257,12 +247,7 @@ theorem is_zero_slow_path_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     ptsToU32 (pl.atomAddr rNvNvNtNtCsiKaSbYLw9fL_3std3sys9backtrace4lock4LOCKAtom.id) .full 1#32 ∗
     ptsToU8 (pl.atomAddr rNvNvNtNtCsiKaSbYLw9fL_3std3sys9backtrace4lock4LOCKAtom.id + 4#64) .full poisonByte
 
-@[local simp] theorem backtraceLockSpec_frameX16 (pl : LinkPlacement) (tp : BitVec 64)
-    (dl dg dp : Dfrac) (lf pb : BitVec 8) :
-    (backtraceLockSpec pl tp dl dg dp lf pb).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem backtraceLockSpec_frameX30 (pl : LinkPlacement) (tp : BitVec 64)
-    (dl dg dp : Dfrac) (lf pb : BitVec 8) :
-    (backtraceLockSpec pl tp dl dg dp lf pb).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames backtraceLockSpec
 
 theorem backtrace_lock_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (tp : BitVec 64)
@@ -278,7 +263,7 @@ theorem backtrace_lock_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   have hgot_gpc : ctx ⊢ GotSlotFrozen pl
       (.sym "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNT" false) :=
     Entails.trans hctx (by unfold PanicHookLoadedCtx PanicHookChunk6; sep_cancel)
-  have hsub_tp : (ctx ∗ tpidrOwn .discarded tp) ⊢ ctx := Carbon.sepConj_elim_left _ _
+  have hsub_tp : (ctx ∗ tpidrOwn .discarded tp) ⊢ ctx := AtomSep.sepConj_elim_left _ _
   have hcode' : (ctx ∗ tpidrOwn .discarded tp) ⊢
       CodeAtomLoaded rNvNtNtCsiKaSbYLw9fL_3std3sys9backtrace4lockAtom pl :=
     Entails.trans hsub_tp hcode
@@ -298,12 +283,12 @@ theorem backtrace_lock_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   sym_stack_alloc 32
   sym_steps 8
   sym_call hcas4
-  rw [← Carbon.sepConj_assoc (P := ctx)]
+  rw [← AtomSep.sepConj_assoc (P := ctx)]
   refine reaches_pure_4th fun ⟨hret_cas, _⟩ => ?_
   rw [eq_with_x0 _ 0#64 hret_cas]
   sym_steps 7
   sym_call his_zero'
-  rw [← Carbon.sepConj_assoc (P := ctx)]
+  rw [← AtomSep.sepConj_assoc (P := ctx)]
   refine reaches_pure_4th fun hret_z => ?_
   rw [eq_with_x0 _ 0#64 hret_z]
   sym_steps 5
@@ -322,10 +307,7 @@ theorem backtrace_lock_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
     ptsToU32 (pl.atomAddr rNvNvNtNtCsiKaSbYLw9fL_3std3sys9backtrace4lock4LOCKAtom.id) .full 0#32
 
-@[local simp] theorem outlined20UnlockSpec_frameX16 (pl : LinkPlacement) (dl : Dfrac) (lf : BitVec 8) :
-    (outlined20UnlockSpec pl dl lf).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem outlined20UnlockSpec_frameX30 (pl : LinkPlacement) (dl : Dfrac) (lf : BitVec 8) :
-    (outlined20UnlockSpec pl dl lf).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames outlined20UnlockSpec
 
 theorem outlined_20_mutex_unlock_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (dqLse : Dfrac) (lseFlag : BitVec 8)
@@ -382,10 +364,7 @@ theorem outlined_20_mutex_unlock_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
     ptsToU32 (pl.symAddr "_RNvNtCsiKaSbYLw9fL_3std9panicking4HOOK") .full 0#32
 
-@[local simp] theorem outlined59UnlockSpec_frameX16 (pl : LinkPlacement) (dl : Dfrac) (lf : BitVec 8) :
-    (outlined59UnlockSpec pl dl lf).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem outlined59UnlockSpec_frameX30 (pl : LinkPlacement) (dl : Dfrac) (lf : BitVec 8) :
-    (outlined59UnlockSpec pl dl lf).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames outlined59UnlockSpec
 
 theorem outlined_59_rwlock_unlock_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (dqLse : Dfrac) (lseFlag : BitVec 8)

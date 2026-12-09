@@ -17,6 +17,7 @@ public import LibsignalBinary.Proofs.Wire.Spec
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Spqr.Varint -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProstSpecs
@@ -50,7 +51,7 @@ namespace LibsignalBinary.Proofs.Protocol.AutoArm64W1S6DeserDefs
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open Classical
-open Carbon (
+open AtomSep (
   AbiCallOk AbiSpec CalleeSavedPreserved Dfrac Entails GName MachineRegs Reaches
   SepPersistent SepProp StackBelow emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn
   ptsTo_append sepConj_assoc sepConj_emp sepConj_mono_left sepConj_mono_right
@@ -58,7 +59,7 @@ open Carbon (
   sepExists_sepConj_left sepExists_sepConj_right
   pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (
   Gib2IfacePred MallocngBlock MallocngHeapPAt MallocngIface MallocngPlacement mkMallocngIfaceGib2
@@ -72,8 +73,9 @@ open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Wire.Spec (WireLoadedCtx WireSatisfiesModule)
 open LibsignalBinary.Proofs.Spqr.Varint (decodeVarintSlowAtom spqrDecodeVarintSlowSym)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolAllocDropCtx ProtocolCodecsCtx ProtocolPlacementCore decodeVarintSlowSym
+  ProtocolAllocDropCtx ProtocolPlacementCore decodeVarintSlowSym
 )
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   OptVecU8Own ProstDecodeErrorInnerOwn ProstKindNonOwning RustVecU8Own vecNoneNicheWord
 )
@@ -358,19 +360,7 @@ structure ProtoDeser4StateOps {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         ProstDecodeErr0Own m.Block boxPtr ∗
         ptsTo dataPtr dq bs ∗ m.Heap pa sa
 
-@[simp] theorem deserSubDecodeVarintSliceSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {m : MallocngIface onExit pl} (ops : ProtoDeser4StateOps m)
-    (subStack errPhysOut errSlotsOut : Nat) (sretPtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs cur : List (BitVec 8)) (s : ops.State) :
-    (deserSubDecodeVarintSliceSpec ops subStack errPhysOut errSlotsOut sretPtr dataPtr dq bs cur s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases decodeVarint cur <;> rfl⟩
-
-@[simp] theorem deserSubDecodeVarintSliceSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {m : MallocngIface onExit pl} (ops : ProtoDeser4StateOps m)
-    (subStack errPhysOut errSlotsOut : Nat) (sretPtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs cur : List (BitVec 8)) (s : ops.State) :
-    (deserSubDecodeVarintSliceSpec ops subStack errPhysOut errSlotsOut sretPtr dataPtr dq bs cur s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases decodeVarint cur <;> rfl⟩
+#derive_abi_frames deserSubDecodeVarintSliceSpec
 
 @[expose] def deserSubDecodeVarintSlowSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {m : MallocngIface onExit pl} (ops : ProtoDeser4StateOps m)
@@ -403,19 +393,7 @@ structure ProtoDeser4StateOps {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         ptsTo dataPtr dq bs ∗
         ProstDecodeErr0Own m.Block rb'.x1 ∗ m.Heap pa sa
 
-@[simp] theorem deserSubDecodeVarintSlowSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {m : MallocngIface onExit pl} (ops : ProtoDeser4StateOps m)
-    (subStack errPhysOut errSlotsOut : Nat) (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs cur : List (BitVec 8)) (s : ops.State) :
-    (deserSubDecodeVarintSlowSpec ops subStack errPhysOut errSlotsOut bufPtrPtr slicePtr dataPtr dq bs cur s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases decodeVarint cur <;> rfl⟩
-
-@[simp] theorem deserSubDecodeVarintSlowSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {m : MallocngIface onExit pl} (ops : ProtoDeser4StateOps m)
-    (subStack errPhysOut errSlotsOut : Nat) (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs cur : List (BitVec 8)) (s : ops.State) :
-    (deserSubDecodeVarintSlowSpec ops subStack errPhysOut errSlotsOut bufPtrPtr slicePtr dataPtr dq bs cur s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases decodeVarint cur <;> rfl⟩
+#derive_abi_frames deserSubDecodeVarintSlowSpec
 
 @[expose] def deserSubSkipFieldSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {m : MallocngIface onExit pl} (ops : ProtoDeser4StateOps m)
@@ -448,21 +426,7 @@ structure ProtoDeser4StateOps {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗
         ptsTo dataPtr dq bs ∗ ProstDecodeErr0Own m.Block rb'.x0 ∗ m.Heap pa sa
 
-@[simp] theorem deserSubSkipFieldSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {m : MallocngIface onExit pl} (ops : ProtoDeser4StateOps m)
-    (subStack errPhysOut errSlotsOut : Nat) (wt : WireType) (tag : Nat)
-    (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs rest : List (BitVec 8)) (curLen : Nat) (s : ops.State) :
-    (deserSubSkipFieldSpec ops subStack errPhysOut errSlotsOut wt tag bufPtrPtr slicePtr dataPtr dq bs rest curLen s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases skipField (2 * rest.length + 2) recursionLimit tag wt rest <;> rfl⟩
-
-@[simp] theorem deserSubSkipFieldSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {m : MallocngIface onExit pl} (ops : ProtoDeser4StateOps m)
-    (subStack errPhysOut errSlotsOut : Nat) (wt : WireType) (tag : Nat)
-    (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs rest : List (BitVec 8)) (curLen : Nat) (s : ops.State) :
-    (deserSubSkipFieldSpec ops subStack errPhysOut errSlotsOut wt tag bufPtrPtr slicePtr dataPtr dq bs rest curLen s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases skipField (2 * rest.length + 2) recursionLimit tag wt rest <;> rfl⟩
+#derive_abi_frames deserSubSkipFieldSpec
 
 @[expose] def deserSubInt32MergeSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {m : MallocngIface onExit pl} (ops : ProtoDeser4StateOps m)
@@ -496,21 +460,7 @@ structure ProtoDeser4StateOps {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗
         ProstDecodeErr0Own m.Block rb'.x0 ∗ m.Heap pa sa
 
-@[simp] theorem deserSubInt32MergeSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {m : MallocngIface onExit pl} (ops : ProtoDeser4StateOps m)
-    (subStack errPhysOut errSlotsOut : Nat) (wt : WireType)
-    (valPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (oldVal : BitVec 32) (bs rest : List (BitVec 8)) (curLen : Nat) (s : ops.State) :
-    (deserSubInt32MergeSpec ops subStack errPhysOut errSlotsOut wt valPtr bufPtrPtr slicePtr dataPtr dq oldVal bs rest curLen s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeUint32 wt rest <;> rfl⟩
-
-@[simp] theorem deserSubInt32MergeSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {m : MallocngIface onExit pl} (ops : ProtoDeser4StateOps m)
-    (subStack errPhysOut errSlotsOut : Nat) (wt : WireType)
-    (valPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (oldVal : BitVec 32) (bs rest : List (BitVec 8)) (curLen : Nat) (s : ops.State) :
-    (deserSubInt32MergeSpec ops subStack errPhysOut errSlotsOut wt valPtr bufPtrPtr slicePtr dataPtr dq oldVal bs rest curLen s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeUint32 wt rest <;> rfl⟩
+#derive_abi_frames deserSubInt32MergeSpec
 
 @[expose] def deserSubBytesMergeVecSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {m : MallocngIface onExit pl} (ops : ProtoDeser4StateOps m)
@@ -546,21 +496,7 @@ structure ProtoDeser4StateOps {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗
         ProstDecodeErr0Own m.Block rb'.x0 ∗ m.Heap pa' sa'
 
-@[simp] theorem deserSubBytesMergeVecSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {m : MallocngIface onExit pl} (ops : ProtoDeser4StateOps m)
-    (bsLen subStack errPhysOut errSlotsOut : Nat) (idx : Fin 4) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (oldBs bs rest : List (BitVec 8)) (curLen : Nat) (s : ops.State) :
-    (deserSubBytesMergeVecSpec ops bsLen subStack errPhysOut errSlotsOut idx wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs rest curLen s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeBytes wt rest <;> rfl⟩
-
-@[simp] theorem deserSubBytesMergeVecSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {m : MallocngIface onExit pl} (ops : ProtoDeser4StateOps m)
-    (bsLen subStack errPhysOut errSlotsOut : Nat) (idx : Fin 4) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (oldBs bs rest : List (BitVec 8)) (curLen : Nat) (s : ops.State) :
-    (deserSubBytesMergeVecSpec ops bsLen subStack errPhysOut errSlotsOut idx wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs rest curLen s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeBytes wt rest <;> rfl⟩
+#derive_abi_frames deserSubBytesMergeVecSpec
 
 /-- Unified interface for 4-`Vec<u8>` protobuf deserialization loops (`P035` and `P028`). -/
 structure ProtoDeser4LoopIface {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -1249,7 +1185,7 @@ theorem ProtoDeser4LoopIface.ofDeser4_laws {onExit : ProcessOutcome → Prop} {p
     (hpa_ok : okPhysOut ≤ paFloor + 2139236) (hsa_ok : okSlotsOut ≤ saFloor + 4)
     (hpa_err : errPhysOut + mallocPhysCost 72 + mallocPhysCost 128 ≤ paFloor)
     (hsa_err : errSlotsOut + 64 ≤ saFloor)
-    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (hwire : ProtocolExtWire onExit pl ctx
@@ -1716,7 +1652,7 @@ theorem ProtoDeser4LoopIface.ofDeser4_laws {onExit : ProcessOutcome → Prop} {p
     (hpa_ok : okPhysOut ≤ paFloor + 2139236) (hsa_ok : okSlotsOut ≤ saFloor + 4)
     (hpa_err : errPhysOut + mallocPhysCost 72 + mallocPhysCost 128 ≤ paFloor)
     (hsa_err : errSlotsOut + 64 ≤ saFloor)
-    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (hwire : ProtocolExtWire onExit pl ctx

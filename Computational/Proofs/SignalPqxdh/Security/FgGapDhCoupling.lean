@@ -185,48 +185,58 @@ theorem validTagStateCore_of_shCrExtends_eq_sessions {S : Setup} (P : Primitives
     rw [hResp] at hr
     exact ValidRespSession.mono_shCrExtends P hExt (hRespV r hr)
 
+private theorem tagStep_pure_self {S : Setup} (P : Primitives) {adv adv' : KeyIndAdvCutoffState S}
+    (hCore : ValidTagStateCore P adv) {post p0 : LazyPost}
+    (h : (post, adv') ∈ support (pure (p0, adv) : ProbComp _)) :
+    ValidTagStateCore P adv' ∧ adv'.advRoLog = adv.advRoLog ∧
+      adv'.shCr.sendCount = adv.shCr.sendCount := by
+  simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at h
+  rcases h with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+
+private theorem validTagStateCore_map_sess_flag {S : Setup} (P : Primitives)
+    {adv : KeyIndAdvCutoffState S} (hCore : ValidTagStateCore P adv)
+    (fS : KeyIndInitiatorEntry S → KeyIndInitiatorEntry S)
+    (hfS : ∀ s, fS s = s ∨ fS s = { s with revealed := true } ∨ fS s = { s with tested := true }) :
+    ValidTagStateCore P { adv with shCr := { adv.shCr with base := { adv.shCr.base with
+      sessions := adv.shCr.base.sessions.map fS } } } ∧
+    adv.advRoLog = adv.advRoLog ∧ adv.shCr.sendCount = adv.shCr.sendCount :=
+  ⟨validTagStateCore_of_map_flags P hCore fS id (by simp) hfS (fun _ => Or.inl rfl), rfl, rfl⟩
+
+private theorem validTagStateCore_map_resp_flag {S : Setup} (P : Primitives)
+    {adv : KeyIndAdvCutoffState S} (hCore : ValidTagStateCore P adv)
+    (fR : KeyIndRespEntry S → KeyIndRespEntry S)
+    (hfR : ∀ r, fR r = r ∨ fR r = { r with revealed := true } ∨ fR r = { r with tested := true }) :
+    ValidTagStateCore P { adv with shCr := { adv.shCr with base := { adv.shCr.base with
+      respSessions := adv.shCr.base.respSessions.map fR } } } ∧
+    adv.advRoLog = adv.advRoLog ∧ adv.shCr.sendCount = adv.shCr.sendCount :=
+  ⟨validTagStateCore_of_map_flags P hCore id fR (by simp) (fun _ => Or.inl rfl) hfR, rfl, rfl⟩
+
 theorem validTagStateCore_of_tagStepRevealSessionKey {S : Setup} (P : Primitives)
     (sid : SessionId S) (adv : KeyIndAdvCutoffState S) (hCore : ValidTagStateCore P adv)
     {post : LazyPost} {adv' : KeyIndAdvCutoffState S}
     (hMem : (post, adv') ∈ support (tagStepRevealSessionKey S sid adv)) :
     ValidTagStateCore P adv' ∧ adv'.advRoLog = adv.advRoLog ∧
       adv'.shCr.sendCount = adv.shCr.sendCount := by
-  unfold tagStepRevealSessionKey at hMem
-  dsimp only at hMem
+  unfold tagStepRevealSessionKey at hMem; dsimp only at hMem
   cases h1 : adv.shCr.base.sessions.find? (fun e => e.sid == sid) with
   | some e =>
-    rw [h1] at hMem
-    dsimp only at hMem
-    split_ifs at hMem
+    rw [h1] at hMem; dsimp only at hMem; split_ifs at hMem
+    · exact tagStep_pure_self P hCore hMem
     · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
       rcases hMem with ⟨_, rfl⟩
-      exact ⟨hCore, rfl, rfl⟩
-    · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-      rcases hMem with ⟨_, rfl⟩
-      refine ⟨validTagStateCore_of_map_flags P hCore
-        (fun s => if s.sid == sid then { s with revealed := true } else s) id
-        (by simp) (fun s => by split_ifs <;> simp) (fun _ => Or.inl rfl), rfl, rfl⟩
+      exact validTagStateCore_map_sess_flag P hCore
+        (fun s => if s.sid == sid then { s with revealed := true } else s) (fun _ => by split_ifs <;> simp)
   | none =>
-    rw [h1] at hMem
-    dsimp only at hMem
+    rw [h1] at hMem; dsimp only at hMem
     cases h2 : adv.shCr.base.respSessions.find? (fun r => r.sid == sid) with
-    | none =>
-      rw [h2] at hMem
-      simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-      rcases hMem with ⟨_, rfl⟩
-      exact ⟨hCore, rfl, rfl⟩
+    | none => rw [h2] at hMem; exact tagStep_pure_self P hCore hMem
     | some r =>
-      rw [h2] at hMem
-      dsimp only at hMem
-      split_ifs at hMem
+      rw [h2] at hMem; dsimp only at hMem; split_ifs at hMem
+      · exact tagStep_pure_self P hCore hMem
       · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
         rcases hMem with ⟨_, rfl⟩
-        exact ⟨hCore, rfl, rfl⟩
-      · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-        rcases hMem with ⟨_, rfl⟩
-        refine ⟨validTagStateCore_of_map_flags P hCore id
-          (fun x => if x.sid == sid then { x with revealed := true } else x)
-          (by simp) (fun _ => Or.inl rfl) (fun x => by split_ifs <;> simp), rfl, rfl⟩
+        exact validTagStateCore_map_resp_flag P hCore
+          (fun x => if x.sid == sid then { x with revealed := true } else x) (fun _ => by split_ifs <;> simp)
 
 theorem validTagStateCore_of_tagStepTestSession {S : Setup} (P : Primitives)
     (testReal : Bool) (sid : SessionId S) (adv : KeyIndAdvCutoffState S)
@@ -235,54 +245,36 @@ theorem validTagStateCore_of_tagStepTestSession {S : Setup} (P : Primitives)
     (hMem : (post, adv') ∈ support (tagStepTestSession testReal S sid adv)) :
     ValidTagStateCore P adv' ∧ adv'.advRoLog = adv.advRoLog ∧
       adv'.shCr.sendCount = adv.shCr.sendCount := by
-  unfold tagStepTestSession at hMem
-  dsimp only at hMem
+  unfold tagStepTestSession at hMem; dsimp only at hMem
   cases hFresh : isKeyIndSessionTestable adv.shCr.base sid with
   | false =>
-    rw [hFresh] at hMem
-    simp only [Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq]
-      at hMem
-    rcases hMem with ⟨_, rfl⟩
-    exact ⟨hCore, rfl, rfl⟩
+    rw [hFresh] at hMem; simp only [Bool.not_false, ↓reduceIte] at hMem
+    exact tagStep_pure_self P hCore hMem
   | true =>
-    rw [hFresh] at hMem
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hMem
+    rw [hFresh] at hMem; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hMem
     cases h1 : adv.shCr.base.sessions.find? (fun e => e.sid == sid) with
     | some e =>
-      rw [h1] at hMem
-      dsimp only at hMem
+      rw [h1] at hMem; dsimp only at hMem
       have hAdvEq : adv' = { adv with shCr := { adv.shCr with base := { adv.shCr.base with
           sessions := adv.shCr.base.sessions.map (fun s =>
             if s.sid == sid then { s with tested := true } else s) } } } := by
-        split_ifs at hMem <;>
-          simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem <;>
-          exact hMem.2
+        split_ifs at hMem <;> simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem <;> exact hMem.2
       rw [hAdvEq]
-      refine ⟨validTagStateCore_of_map_flags P hCore
-        (fun s => if s.sid == sid then { s with tested := true } else s) id
-        (by simp) (fun s => by split_ifs <;> simp) (fun _ => Or.inl rfl), rfl, rfl⟩
+      exact validTagStateCore_map_sess_flag P hCore
+        (fun s => if s.sid == sid then { s with tested := true } else s) (fun _ => by split_ifs <;> simp)
     | none =>
-      rw [h1] at hMem
-      dsimp only at hMem
+      rw [h1] at hMem; dsimp only at hMem
       cases h2 : adv.shCr.base.respSessions.find? (fun r => r.sid == sid) with
-      | none =>
-        rw [h2] at hMem
-        simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-        rcases hMem with ⟨_, rfl⟩
-        exact ⟨hCore, rfl, rfl⟩
+      | none => rw [h2] at hMem; exact tagStep_pure_self P hCore hMem
       | some r =>
-        rw [h2] at hMem
-        dsimp only at hMem
+        rw [h2] at hMem; dsimp only at hMem
         have hAdvEq : adv' = { adv with shCr := { adv.shCr with base := { adv.shCr.base with
             respSessions := adv.shCr.base.respSessions.map (fun x =>
               if x.sid == sid then { x with tested := true } else x) } } } := by
-          split_ifs at hMem <;>
-            simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem <;>
-            exact hMem.2
+          split_ifs at hMem <;> simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem <;> exact hMem.2
         rw [hAdvEq]
-        refine ⟨validTagStateCore_of_map_flags P hCore id
-          (fun x => if x.sid == sid then { x with tested := true } else x)
-          (by simp) (fun _ => Or.inl rfl) (fun x => by split_ifs <;> simp), rfl, rfl⟩
+        exact validTagStateCore_map_resp_flag P hCore
+          (fun x => if x.sid == sid then { x with tested := true } else x) (fun _ => by split_ifs <;> simp)
 
 theorem preCheckKeyInd_eq_some_imp {S : Setup} (P : Primitives)
     (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) (st : KeyIndState S)
@@ -476,6 +468,73 @@ theorem keyStoreExtends_map_consumed {S : Setup} (key : Nat × Nat × Nat)
   rw [List.mem_map]
   exact ⟨(k, o), h, by dsimp only; split_ifs <;> rfl⟩
 
+private theorem accept_find_mem {α : Type} [DecidableEq α] {β : Type}
+    {l : List (α × β)} {k : α} {p : α × β}
+    (h : l.find? (fun (idx, _) => idx == k) = some p) :
+    p.1 = k ∧ (k, p.2) ∈ l := by
+  have h0 := List.find?_some h
+  have hEq : p.1 = k := beq_iff_eq.mp h0
+  exact ⟨hEq, hEq ▸ List.mem_of_find?_eq_some h⟩
+
+private theorem validTagStateCore_accept_assemble {S : Setup} (P : Primitives)
+    {adv adv' : KeyIndAdvCutoffState S} (hCore : ValidTagStateCore P adv)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (hdr : HandshakeHdr)
+    (rNew : KeyIndRespEntry S)
+    (hSpkId : hdr.spkId = UInt32.ofNat j.val) (hPqId : hdr.pqspkId = UInt32.ofNat j.val)
+    (hNotKyber : (k.val, hdr.pqspkId, hdr.spkId, hdr.ekAPk) ∉ adv.shCr.base.seenKyberBaseKeys)
+    (hTriplesEq : (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val
+        hdr.pqspkId hdr.spkId hdr.ekAPk).2 =
+      (k.val, hdr.pqspkId, hdr.spkId, hdr.ekAPk) :: adv.shCr.base.seenKyberBaseKeys)
+    (hKS' : ValidKeyStores S P adv'.shCr.base)
+    (hExt : ShCrExtends adv.shCr adv'.shCr)
+    (hRoEq : adv'.advRoLog = adv.advRoLog)
+    (hSendEq : adv'.shCr.sendCount = adv.shCr.sendCount)
+    (hSessEq : adv'.shCr.base.sessions = adv.shCr.base.sessions)
+    (hRespEq : adv'.shCr.base.respSessions = rNew :: adv.shCr.base.respSessions)
+    (hSeenEq : adv'.shCr.base.seenKyberBaseKeys =
+      (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId
+        hdr.spkId hdr.ekAPk).2)
+    (hOpkMono : ∀ x ∈ adv.shCr.base.usedRecvOPK, x ∈ adv'.shCr.base.usedRecvOPK)
+    (hNoOpkMono : ∀ x ∈ adv.shCr.base.usedRecvNoOPK, x ∈ adv'.shCr.base.usedRecvNoOPK)
+    (hBundleIdx : respBundleIdx rNew.sid = some (k.val, j.val))
+    (hEkEq : rNew.hdr.ekAPk = hdr.ekAPk)
+    (hNotInSid : rNew.sid ∉ adv.shCr.base.respSessions.map KeyIndRespEntry.sid)
+    (hUsedOpk : ∀ k0 j0 o0, rNew.sid = .recvOPK k0 j0 o0 → (k0.val, j0.val, o0.val) ∈ adv'.shCr.base.usedRecvOPK)
+    (hUsedNoOpk : ∀ k0 j0 l0, rNew.sid = .recvNoOPK k0 j0 l0 → (k0.val, j0.val, l0.val) ∈ adv'.shCr.base.usedRecvNoOPK)
+    (hPart : (∃ s0 ∈ adv.shCr.base.sessions, keyIndPartner P s0 rNew = true ∧
+      rNew.drKeyRand.rootKey = s0.drKeyRand.rootKey) ∨
+      ((∀ s ∈ adv.shCr.base.sessions, keyIndPartner P s rNew = false) ∧
+        rNew.drKeyRand.rootKey.length = adv.shCr.base.sessions.length + adv.shCr.base.respSessions.length))
+    (hNewResp : ValidRespSession S P adv'.shCr rNew) :
+    ValidTagStateCore P adv' ∧ adv'.advRoLog = adv.advRoLog ∧
+      adv'.shCr.sendCount = adv.shCr.sendCount := by
+  rcases hCore with ⟨_, hRand, hSessV, hRespV⟩
+  refine ⟨⟨hKS', ?_, ?_, ?_⟩, hRoEq, hSendEq⟩
+  · refine validLazyRand_cons_respSession P hRand rNew hSessEq hRespEq
+      (fun x hx => by rw [hSeenEq, hTriplesEq]; exact List.mem_cons_of_mem _ hx)
+      hOpkMono hNoOpkMono hNotInSid ?_ ?_ hUsedOpk hUsedNoOpk hPart
+    · intro hInBundle
+      rw [List.mem_map] at hInBundle
+      rcases hInBundle with ⟨r', hr', hPairEq⟩
+      injection hPairEq with hIdxEq hEk'
+      have hInKyber := hRand.resp_kyber_mem r' hr' k.val j.val (hIdxEq.trans hBundleIdx)
+      rw [hEk', hEkEq] at hInKyber
+      rw [hPqId, hSpkId] at hNotKyber
+      exact hNotKyber hInKyber
+    · intro k0 j0 hIdx0
+      rw [hBundleIdx] at hIdx0
+      injection hIdx0 with hPair0; injection hPair0 with hk0 hj0; subst hk0; subst hj0
+      rw [hSeenEq, hTriplesEq, hPqId, hSpkId, hEkEq]; exact List.mem_cons_self
+  · intro s hs
+    rw [hSessEq] at hs
+    have ⟨hV, hReg⟩ := hSessV s hs
+    exact ⟨ValidInitSession.mono_shCrExtends P hExt hV, isGameSpk_or_isAdvRegistered_mono P hExt.1 hReg⟩
+  · intro r hr
+    rw [hRespEq] at hr
+    rcases List.mem_cons.mp hr with rfl | hrOld
+    · exact hNewResp
+    · exact ValidRespSession.mono_shCrExtends P hExt (hRespV r hrOld)
+
 theorem validTagStateCore_of_tagStepAcceptOPK {S : Setup} (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (hdr : HandshakeHdr)
     (adv : KeyIndAdvCutoffState S)
@@ -484,213 +543,109 @@ theorem validTagStateCore_of_tagStepAcceptOPK {S : Setup} (P : Primitives)
     (hMem : (post, adv') ∈ support (tagStepAcceptOPK S P k j o hdr adv)) :
     ValidTagStateCore P adv' ∧ adv'.advRoLog = adv.advRoLog ∧
       adv'.shCr.sendCount = adv.shCr.sendCount := by
-  unfold tagStepAcceptOPK at hMem
-  dsimp only at hMem
-  cases hHdr : (hdr.spkId == UInt32.ofNat j.val &&
-       hdr.pqspkId == UInt32.ofNat j.val &&
-       hdr.opkId? == some (UInt32.ofNat o.val) &&
-       hdr.ikAPk.length == 32 &&
-       hdr.ekAPk.length == 32) with
-  | false =>
-    rw [hHdr] at hMem
-    simp only [Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq]
-      at hMem
-    rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+  unfold tagStepAcceptOPK at hMem; dsimp only at hMem
+  cases hHdr : (hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
+      hdr.opkId? == some (UInt32.ofNat o.val) && hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32) with
+  | false => rw [hHdr] at hMem; simp only [Bool.not_false, ↓reduceIte] at hMem; exact tagStep_pure_self P hCore hMem
   | true =>
-    rw [hHdr] at hMem
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hMem
+    rw [hHdr] at hMem; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hMem
     cases hUsed : adv.shCr.base.usedRecvOPK.contains (k.val, j.val, o.val) with
-    | true =>
-      rw [hUsed] at hMem
-      simp only [↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-      rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+    | true => rw [hUsed] at hMem; simp only [↓reduceIte] at hMem; exact tagStep_pure_self P hCore hMem
     | false =>
-      rw [hUsed] at hMem
-      simp only [Bool.false_eq_true, ↓reduceIte] at hMem
+      rw [hUsed] at hMem; simp only [Bool.false_eq_true, ↓reduceIte] at hMem
       cases hKosk : koskSenderOk P adv.shCr.base.principals adv.shCr.base.advKeys hdr.ikAPk with
       | false =>
-        rw [hKosk] at hMem
-        simp only [Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq]
-          at hMem
-        rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+        rw [hKosk] at hMem; simp only [Bool.not_false, ↓reduceIte] at hMem; exact tagStep_pure_self P hCore hMem
       | true =>
-        rw [hKosk] at hMem
-        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hMem
+        rw [hKosk] at hMem; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hMem
         cases hkFind : adv.shCr.base.principals.find? (fun (idx, _) => idx == k.val) with
-        | none =>
-          rw [hkFind] at hMem
-          simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-          rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+        | none => rw [hkFind] at hMem; exact tagStep_pure_self P hCore hMem
         | some pkPair =>
-          rcases pkPair with ⟨kIdx, kEntry⟩
-          rw [hkFind] at hMem; dsimp only at hMem
+          rcases pkPair with ⟨kIdx, kEntry⟩; rw [hkFind] at hMem; dsimp only at hMem
           cases hbFind : adv.shCr.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-          | none =>
-            rw [hbFind] at hMem
-            simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-            rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+          | none => rw [hbFind] at hMem; exact tagStep_pure_self P hCore hMem
           | some pbPair =>
-            rcases pbPair with ⟨bIdx, bEntry⟩
-            rw [hbFind] at hMem; dsimp only at hMem
-            cases hoFind : adv.shCr.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val,
-              o.val)) with
-            | none =>
-              rw [hoFind] at hMem
-              simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-              rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+            rcases pbPair with ⟨bIdx, bEntry⟩; rw [hbFind] at hMem; dsimp only at hMem
+            cases hoFind : adv.shCr.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
+            | none => rw [hoFind] at hMem; exact tagStep_pure_self P hCore hMem
             | some poPair =>
-              rcases poPair with ⟨oIdx, oEntry⟩
-              rw [hoFind] at hMem; dsimp only at hMem
+              rcases poPair with ⟨oIdx, oEntry⟩; rw [hoFind] at hMem; dsimp only at hMem
               cases hCons : oEntry.consumed with
-              | true =>
-                rw [hCons] at hMem
-                simp only [↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-                rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+              | true => rw [hCons] at hMem; simp only [↓reduceIte] at hMem; exact tagStep_pure_self P hCore hMem
               | false =>
-                rw [hCons] at hMem
-                simp only [Bool.false_eq_true, ↓reduceIte] at hMem
+                rw [hCons] at hMem; simp only [Bool.false_eq_true, ↓reduceIte] at hMem
                 cases hAcc : Model.acceptKeys P {
                   ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk,
                   spkBSk := bEntry.spkSk, spkBPk := bEntry.spkPk,
-                  opkBSk? := some oEntry.opkSk,
-                  pqspkBSk := bEntry.pqspkSk, pqspkBPk := bEntry.pqspkPk,
+                  opkBSk? := some oEntry.opkSk, pqspkBSk := bEntry.pqspkSk, pqspkBPk := bEntry.pqspkPk,
                   trustedPeer := true,
                   replayOk := (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val
-                    hdr.pqspkId hdr.spkId hdr.ekAPk).1,
-                  hdr := hdr } with
-                | none =>
-                  rw [hAcc] at hMem
-                  simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-                  rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+                    hdr.pqspkId hdr.spkId hdr.ekAPk).1, hdr := hdr } with
+                | none => rw [hAcc] at hMem; exact tagStep_pure_self P hCore hMem
                 | some dk =>
                   rw [hAcc] at hMem; dsimp only at hMem
                   cases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt with
-                  | none =>
-                    rw [hDec] at hMem
-                    simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-                    rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+                  | none => rw [hDec] at hMem; exact tagStep_pure_self P hCore hMem
                   | some ss =>
                     rw [hDec] at hMem
                     simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
                     rcases hMem with ⟨_, hAdvEq⟩
-                    rcases hCore with ⟨hKS, hRand, hSessV, hRespV⟩
                     simp only [Bool.and_eq_true, beq_iff_eq] at hHdr
                     rcases hHdr with ⟨⟨⟨⟨hSpkId, hPqId⟩, hOpkId⟩, hIkLen⟩, hEkLen⟩
                     have ⟨hReplayOk, hEkCanon⟩ := acceptKeys_eq_some_imp P _ hAcc
                     have ⟨hNotKyber, hTriplesEq⟩ :
-                        (k.val, hdr.pqspkId, hdr.spkId, hdr.ekAPk) ∉ adv.shCr.base.seenKyberBaseKeys
-                          ∧
+                        (k.val, hdr.pqspkId, hdr.spkId, hdr.ekAPk) ∉ adv.shCr.base.seenKyberBaseKeys ∧
                         (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val
                           hdr.pqspkId hdr.spkId hdr.ekAPk).2 =
-                          (k.val, hdr.pqspkId, hdr.spkId, hdr.ekAPk) ::
-                            adv.shCr.base.seenKyberBaseKeys :=
+                          (k.val, hdr.pqspkId, hdr.spkId, hdr.ekAPk) :: adv.shCr.base.seenKyberBaseKeys :=
                       checkAndMarkKyberUsed_eq_imp adv.shCr.base.seenKyberBaseKeys k.val
                         hdr.pqspkId hdr.spkId hdr.ekAPk (Prod.ext rfl rfl) hReplayOk
-                    have hk0 := List.find?_some hkFind
-                    have hkEq : kIdx = k.val := beq_iff_eq.mp hk0
-                    subst hkEq
-                    have hkMem : (k.val, kEntry) ∈ adv.shCr.base.principals :=
-                      List.mem_of_find?_eq_some hkFind
-                    have hb0 := List.find?_some hbFind
-                    have hbEq : bIdx = (k.val, j.val) := beq_iff_eq.mp hb0
-                    subst hbEq
-                    have hbMem : ((k.val, j.val), bEntry) ∈ adv.shCr.base.spkBundles :=
-                      List.mem_of_find?_eq_some hbFind
-                    have ho0 := List.find?_some hoFind
-                    have hoEq : oIdx = (k.val, j.val, o.val) := beq_iff_eq.mp ho0
-                    subst hoEq
-                    have hoMem : ((k.val, j.val, o.val), oEntry) ∈ adv.shCr.base.opkEntries :=
-                      List.mem_of_find?_eq_some hoFind
+                    have ⟨_, hkMem⟩ := accept_find_mem hkFind
+                    have ⟨_, hbMem⟩ := accept_find_mem hbFind
+                    have ⟨_, hoMem⟩ := accept_find_mem hoFind
                     have hKS' : ValidKeyStores S P adv'.shCr.base :=
-                      validKeyStores_map_consumed P (k.val, j.val, o.val) hKS
+                      validKeyStores_map_consumed P (k.val, j.val, o.val) hCore.1
                         (by rw [hAdvEq]) (by rw [hAdvEq]) (by rw [hAdvEq]) (by rw [hAdvEq])
-                    have hExt : ShCrExtends adv.shCr adv'.shCr := by
-                      refine ⟨keyStoreExtends_map_consumed (k.val, j.val, o.val)
+                    have hExt : ShCrExtends adv.shCr adv'.shCr :=
+                      ⟨keyStoreExtends_map_consumed (k.val, j.val, o.val)
                         (by rw [hAdvEq]) (by rw [hAdvEq]) (by rw [hAdvEq]) (by rw [hAdvEq]),
-                        by rw [hAdvEq],
-                        fun _ h => by rw [hAdvEq]; exact h,
+                        by rw [hAdvEq], fun _ h => by rw [hAdvEq]; exact h,
                         fun _ h => by rw [hAdvEq]; exact List.mem_cons_of_mem _ h,
                         fun x hx => by
                           rw [hAdvEq]
                           change x ∈ (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val
                             hdr.pqspkId hdr.spkId hdr.ekAPk).2
-                          rw [hTriplesEq]
-                          exact List.mem_cons_of_mem _ hx⟩
-                    rw [hAdvEq]
-                    refine ⟨⟨by rw [← hAdvEq]; exact hKS', ?_, ?_, ?_⟩, rfl, rfl⟩
-                    · refine validLazyRand_cons_respSession P hRand _ rfl rfl
-                        (fun x hx => by
-                          change x ∈ (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val
-                            hdr.pqspkId hdr.spkId hdr.ekAPk).2
-                          rw [hTriplesEq]
-                          exact List.mem_cons_of_mem _ hx)
-                        (fun x hx => List.mem_cons_of_mem _ hx)
-                        (fun x hx => hx) ?_ ?_ ?_ ?_ (fun _ _ _ h => by nomatch h) ?_
-                      · intro hInSid
-                        rw [List.mem_map] at hInSid
-                        rcases hInSid with ⟨r', hr', hSidEq⟩
-                        have hInUsed := hRand.resp_used_opk r' hr' k j o hSidEq
-                        rw [List.contains_iff_mem.mpr hInUsed] at hUsed
-                        nomatch hUsed
-                      · intro hInBundle
-                        rw [List.mem_map] at hInBundle
-                        rcases hInBundle with ⟨r', hr', hPairEq⟩
-                        injection hPairEq with hIdxEq hEkEq
-                        have hInKyber := hRand.resp_kyber_mem r' hr' k.val j.val hIdxEq
-                        dsimp only at hEkEq
-                        rw [hEkEq] at hInKyber
-                        rw [hPqId, hSpkId] at hNotKyber
-                        exact hNotKyber hInKyber
-                      · intro k0 j0 hIdx0
-                        dsimp only [respBundleIdx] at hIdx0
-                        injection hIdx0 with hPair0
-                        injection hPair0 with hk0 hj0
-                        subst hk0; subst hj0
-                        change (k.val, UInt32.ofNat j.val, UInt32.ofNat j.val, hdr.ekAPk) ∈
+                          rw [hTriplesEq]; exact List.mem_cons_of_mem _ hx⟩
+                    rw [hAdvEq] at hKS' hExt ⊢
+                    refine validTagStateCore_accept_assemble P hCore k j hdr _ hSpkId hPqId
+                      hNotKyber hTriplesEq hKS' hExt rfl rfl rfl rfl rfl
+                      (fun _ h => List.mem_cons_of_mem _ h) (fun _ h => h) rfl rfl ?_ ?_
+                      (fun _ _ _ h => by nomatch h) ?_ ?_
+                    · intro hInSid; rw [List.mem_map] at hInSid; rcases hInSid with ⟨r', hr', hSidEq⟩
+                      rw [List.contains_iff_mem.mpr (hCore.2.1.resp_used_opk r' hr' k j o hSidEq)] at hUsed
+                      nomatch hUsed
+                    · intro k0 j0 o0 hSid0
+                      injection hSid0 with hk0 hj0 ho0; cases hk0; cases hj0; cases ho0; exact List.mem_cons_self
+                    · cases hFindPart : adv.shCr.base.sessions.find? (fun s => keyIndPartner P s _) with
+                      | some s0 =>
+                        exact Or.inl ⟨s0, List.mem_of_find?_eq_some hFindPart,
+                            by simpa [keyIndPartner] using List.find?_some hFindPart, rfl⟩
+                      | none => exact Or.inr ⟨fun s hs => Bool.eq_false_iff.mpr (List.find?_eq_none.mp hFindPart s hs),
+                          freshPidBytes_length adv.shCr.base⟩
+                    · refine ⟨k, j, kEntry, bEntry, ss,
+                        { bIdx := spkBundleFlatIdx S k j, k := k.val, j := j.val,
+                          pqspkPk := bEntry.pqspkPk, pqspkSk := bEntry.pqspkSk,
+                          kemCt := hdr.kemCt, kemSs := ss },
+                        rfl, hkMem, hbMem, ?_, rfl, rfl, rfl, hSpkId, hPqId, hIkLen, hEkLen, hEkCanon,
+                        exists_sk_of_isGameIdKey_or_isAdvRegistered P hCore.1 hKosk,
+                        hDec, List.mem_cons_self, rfl, rfl, rfl, rfl, rfl, ?_⟩
+                      · change (k.val, UInt32.ofNat j.val, UInt32.ofNat j.val, hdr.ekAPk) ∈
                           (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId
                             hdr.spkId hdr.ekAPk).2
-                        rw [hTriplesEq, hPqId, hSpkId]
-                        exact List.mem_cons_self
-                      · intro k0 j0 o0 hSid0
-                        injection hSid0 with hk0 hj0 ho0
-                        cases hk0; cases hj0; cases ho0
-                        exact List.mem_cons_self
-                      · cases hFindPart : adv.shCr.base.sessions.find? (fun s => keyIndPartner P s
-                          _) with
-                        | some s0 =>
-                          have hPart0 := List.find?_some hFindPart
-                          exact Or.inl ⟨s0, List.mem_of_find?_eq_some hFindPart, hPart0, rfl⟩
-                        | none =>
-                          exact Or.inr ⟨fun s hs => Bool.eq_false_iff.mpr (List.find?_eq_none.mp
-                            hFindPart s hs),
-                            freshPidBytes_length adv.shCr.base⟩
-                    · intro s hs
-                      have ⟨hV, hReg⟩ := hSessV s hs
-                      rw [← hAdvEq]
-                      exact ⟨ValidInitSession.mono_shCrExtends P hExt hV,
-                        isGameSpk_or_isAdvRegistered_mono P hExt.1 hReg⟩
-                    · intro r hr
-                      rcases List.mem_cons.mp hr with rfl | hrOld
-                      · refine ⟨k, j, kEntry, bEntry, ss,
-                          { bIdx := spkBundleFlatIdx S k j, k := k.val, j := j.val,
-                            pqspkPk := bEntry.pqspkPk, pqspkSk := bEntry.pqspkSk,
-                            kemCt := hdr.kemCt, kemSs := ss },
-                          rfl, hkMem, hbMem, ?_, rfl, rfl, rfl, hSpkId, hPqId, hIkLen, hEkLen,
-                            hEkCanon,
-                          exists_sk_of_isGameIdKey_or_isAdvRegistered P hKS hKosk,
-                          hDec, List.mem_cons_self, rfl, rfl, rfl, rfl, rfl, ?_⟩
-                        · change (k.val, UInt32.ofNat j.val, UInt32.ofNat j.val, hdr.ekAPk) ∈
-                            (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId
-                              hdr.spkId hdr.ekAPk).2
-                          rw [hTriplesEq, hPqId, hSpkId]
-                          exact List.mem_cons_self
-                        · refine Or.inr ⟨o.val,
-                            { oEntry with consumed := true }, ?_, rfl, hOpkId, rfl⟩
-                          dsimp only
-                          rw [List.mem_map]
-                          exact ⟨((k.val, j.val, o.val), oEntry), hoMem, by simp⟩
-                      · rw [← hAdvEq]
-                        exact ValidRespSession.mono_shCrExtends P hExt (hRespV r hrOld)
+                        rw [hTriplesEq, hPqId, hSpkId]; exact List.mem_cons_self
+                      · refine Or.inr ⟨o.val, { oEntry with consumed := true }, ?_, rfl, hOpkId, rfl⟩
+                        dsimp only; rw [List.mem_map]
+                        exact ⟨((k.val, j.val, o.val), oEntry), hoMem, by simp⟩
 
 theorem validTagStateCore_of_tagStepAcceptNoOPK {S : Setup} (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (hdr : HandshakeHdr)
@@ -700,79 +655,45 @@ theorem validTagStateCore_of_tagStepAcceptNoOPK {S : Setup} (P : Primitives)
     (hMem : (post, adv') ∈ support (tagStepAcceptNoOPK S P k j l hdr adv)) :
     ValidTagStateCore P adv' ∧ adv'.advRoLog = adv.advRoLog ∧
       adv'.shCr.sendCount = adv.shCr.sendCount := by
-  unfold tagStepAcceptNoOPK at hMem
-  dsimp only at hMem
-  cases hHdr : (hdr.spkId == UInt32.ofNat j.val &&
-       hdr.pqspkId == UInt32.ofNat j.val &&
-       hdr.opkId? == none &&
-       hdr.ikAPk.length == 32 &&
-       hdr.ekAPk.length == 32) with
-  | false =>
-    rw [hHdr] at hMem
-    simp only [Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq]
-      at hMem
-    rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+  unfold tagStepAcceptNoOPK at hMem; dsimp only at hMem
+  cases hHdr : (hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
+      hdr.opkId? == none && hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32) with
+  | false => rw [hHdr] at hMem; simp only [Bool.not_false, ↓reduceIte] at hMem; exact tagStep_pure_self P hCore hMem
   | true =>
-    rw [hHdr] at hMem
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hMem
+    rw [hHdr] at hMem; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hMem
     cases hUsed : adv.shCr.base.usedRecvNoOPK.contains (k.val, j.val, l.val) with
-    | true =>
-      rw [hUsed] at hMem
-      simp only [↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-      rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+    | true => rw [hUsed] at hMem; simp only [↓reduceIte] at hMem; exact tagStep_pure_self P hCore hMem
     | false =>
-      rw [hUsed] at hMem
-      simp only [Bool.false_eq_true, ↓reduceIte] at hMem
+      rw [hUsed] at hMem; simp only [Bool.false_eq_true, ↓reduceIte] at hMem
       cases hKosk : koskSenderOk P adv.shCr.base.principals adv.shCr.base.advKeys hdr.ikAPk with
       | false =>
-        rw [hKosk] at hMem
-        simp only [Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq]
-          at hMem
-        rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+        rw [hKosk] at hMem; simp only [Bool.not_false, ↓reduceIte] at hMem; exact tagStep_pure_self P hCore hMem
       | true =>
-        rw [hKosk] at hMem
-        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hMem
+        rw [hKosk] at hMem; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hMem
         cases hkFind : adv.shCr.base.principals.find? (fun (idx, _) => idx == k.val) with
-        | none =>
-          rw [hkFind] at hMem
-          simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-          rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+        | none => rw [hkFind] at hMem; exact tagStep_pure_self P hCore hMem
         | some pkPair =>
-          rcases pkPair with ⟨kIdx, kEntry⟩
-          rw [hkFind] at hMem; dsimp only at hMem
+          rcases pkPair with ⟨kIdx, kEntry⟩; rw [hkFind] at hMem; dsimp only at hMem
           cases hbFind : adv.shCr.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-          | none =>
-            rw [hbFind] at hMem
-            simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-            rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+          | none => rw [hbFind] at hMem; exact tagStep_pure_self P hCore hMem
           | some pbPair =>
-            rcases pbPair with ⟨bIdx, bEntry⟩
-            rw [hbFind] at hMem; dsimp only at hMem
+            rcases pbPair with ⟨bIdx, bEntry⟩; rw [hbFind] at hMem; dsimp only at hMem
             cases hAcc : Model.acceptKeys P {
               ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk,
               spkBSk := bEntry.spkSk, spkBPk := bEntry.spkPk,
-              opkBSk? := none,
-              pqspkBSk := bEntry.pqspkSk, pqspkBPk := bEntry.pqspkPk,
+              opkBSk? := none, pqspkBSk := bEntry.pqspkSk, pqspkBPk := bEntry.pqspkPk,
               trustedPeer := true,
               replayOk := (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId
-                hdr.spkId hdr.ekAPk).1,
-              hdr := hdr } with
-            | none =>
-              rw [hAcc] at hMem
-              simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-              rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+                hdr.spkId hdr.ekAPk).1, hdr := hdr } with
+            | none => rw [hAcc] at hMem; exact tagStep_pure_self P hCore hMem
             | some dk =>
               rw [hAcc] at hMem; dsimp only at hMem
               cases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt with
-              | none =>
-                rw [hDec] at hMem
-                simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-                rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, rfl, rfl⟩
+              | none => rw [hDec] at hMem; exact tagStep_pure_self P hCore hMem
               | some ss =>
                 rw [hDec] at hMem
                 simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
                 rcases hMem with ⟨_, hAdvEq⟩
-                rcases hCore with ⟨hKS, hRand, hSessV, hRespV⟩
                 simp only [Bool.and_eq_true, beq_iff_eq] at hHdr
                 rcases hHdr with ⟨⟨⟨⟨hSpkId, hPqId⟩, hOpkId⟩, hIkLen⟩, hEkLen⟩
                 have ⟨hReplayOk, hEkCanon⟩ := acceptKeys_eq_some_imp P _ hAcc
@@ -780,104 +701,76 @@ theorem validTagStateCore_of_tagStepAcceptNoOPK {S : Setup} (P : Primitives)
                     (k.val, hdr.pqspkId, hdr.spkId, hdr.ekAPk) ∉ adv.shCr.base.seenKyberBaseKeys ∧
                     (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val
                       hdr.pqspkId hdr.spkId hdr.ekAPk).2 =
-                      (k.val, hdr.pqspkId, hdr.spkId, hdr.ekAPk) :: adv.shCr.base.seenKyberBaseKeys
-                        :=
+                      (k.val, hdr.pqspkId, hdr.spkId, hdr.ekAPk) :: adv.shCr.base.seenKyberBaseKeys :=
                   checkAndMarkKyberUsed_eq_imp adv.shCr.base.seenKyberBaseKeys k.val
                     hdr.pqspkId hdr.spkId hdr.ekAPk (Prod.ext rfl rfl) hReplayOk
-                have hk0 := List.find?_some hkFind
-                have hkEq : kIdx = k.val := beq_iff_eq.mp hk0
-                subst hkEq
-                have hkMem : (k.val, kEntry) ∈ adv.shCr.base.principals :=
-                  List.mem_of_find?_eq_some hkFind
-                have hb0 := List.find?_some hbFind
-                have hbEq : bIdx = (k.val, j.val) := beq_iff_eq.mp hb0
-                subst hbEq
-                have hbMem : ((k.val, j.val), bEntry) ∈ adv.shCr.base.spkBundles :=
-                  List.mem_of_find?_eq_some hbFind
+                have ⟨_, hkMem⟩ := accept_find_mem hkFind
+                have ⟨_, hbMem⟩ := accept_find_mem hbFind
                 have hExt : ShCrExtends adv.shCr adv'.shCr := by
                   rw [hAdvEq]
-                  exact ⟨⟨fun _ e h => ⟨e, h, rfl, rfl⟩,
-                    fun _ b h => ⟨b, h, rfl, rfl, rfl, rfl⟩,
-                    fun _ o h => ⟨o, h, rfl, rfl⟩,
-                    fun _ h => h⟩,
-                    Nat.le_refl _,
-                    fun _ h => h,
-                    fun _ h => List.mem_cons_of_mem _ h,
+                  exact ⟨⟨fun _ e h => ⟨e, h, rfl, rfl⟩, fun _ b h => ⟨b, h, rfl, rfl, rfl, rfl⟩,
+                    fun _ o h => ⟨o, h, rfl, rfl⟩, fun _ h => h⟩, Nat.le_refl _,
+                    fun _ h => h, fun _ h => List.mem_cons_of_mem _ h,
                     fun x hx => by
                       change x ∈ (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val
                         hdr.pqspkId hdr.spkId hdr.ekAPk).2
-                      rw [hTriplesEq]
-                      exact List.mem_cons_of_mem _ hx⟩
-                rw [hAdvEq]
-                refine ⟨⟨hKS, ?_, ?_, ?_⟩, rfl, rfl⟩
-                · refine validLazyRand_cons_respSession P hRand _ rfl rfl
-                    (fun x hx => by
-                      change x ∈ (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val
-                        hdr.pqspkId hdr.spkId hdr.ekAPk).2
-                      rw [hTriplesEq]
-                      exact List.mem_cons_of_mem _ hx)
-                    (fun x hx => hx)
-                    (fun x hx => List.mem_cons_of_mem _ hx) ?_ ?_ ?_ (fun _ _ _ h => by nomatch h)
-                      ?_ ?_
-                  · intro hInSid
-                    rw [List.mem_map] at hInSid
-                    rcases hInSid with ⟨r', hr', hSidEq⟩
-                    have hInUsed := hRand.resp_used_no_opk r' hr' k j l hSidEq
-                    rw [List.contains_iff_mem.mpr hInUsed] at hUsed
-                    nomatch hUsed
-                  · intro hInBundle
-                    rw [List.mem_map] at hInBundle
-                    rcases hInBundle with ⟨r', hr', hPairEq⟩
-                    injection hPairEq with hIdxEq hEkEq
-                    have hInKyber := hRand.resp_kyber_mem r' hr' k.val j.val hIdxEq
-                    dsimp only at hEkEq
-                    rw [hEkEq] at hInKyber
-                    rw [hPqId, hSpkId] at hNotKyber
-                    exact hNotKyber hInKyber
-                  · intro k0 j0 hIdx0
-                    dsimp only [respBundleIdx] at hIdx0
-                    injection hIdx0 with hPair0
-                    injection hPair0 with hk0 hj0
-                    subst hk0; subst hj0
-                    change (k.val, UInt32.ofNat j.val, UInt32.ofNat j.val, hdr.ekAPk) ∈
-                      (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId
-                        hdr.spkId hdr.ekAPk).2
-                    rw [hTriplesEq, hPqId, hSpkId]
-                    exact List.mem_cons_self
-                  · intro k0 j0 l0 hSid0
-                    injection hSid0 with hk0 hj0 hl0
-                    cases hk0; cases hj0; cases hl0
-                    exact List.mem_cons_self
-                  · cases hFindPart : adv.shCr.base.sessions.find? (fun s => keyIndPartner P s _)
-                      with
-                    | some s0 =>
-                      have hPart0 := List.find?_some hFindPart
-                      exact Or.inl ⟨s0, List.mem_of_find?_eq_some hFindPart, hPart0, rfl⟩
-                    | none =>
-                      exact Or.inr ⟨fun s hs => Bool.eq_false_iff.mpr (List.find?_eq_none.mp
-                        hFindPart s hs),
-                        freshPidBytes_length adv.shCr.base⟩
-                · intro s hs
-                  have ⟨hV, hReg⟩ := hSessV s hs
-                  rw [← hAdvEq]
-                  exact ⟨ValidInitSession.mono_shCrExtends P hExt hV,
-                    isGameSpk_or_isAdvRegistered_mono P hExt.1 hReg⟩
-                · intro r hr
-                  rcases List.mem_cons.mp hr with rfl | hrOld
-                  · refine ⟨k, j, kEntry, bEntry, ss,
-                      { bIdx := spkBundleFlatIdx S k j, k := k.val, j := j.val,
-                        pqspkPk := bEntry.pqspkPk, pqspkSk := bEntry.pqspkSk,
-                        kemCt := hdr.kemCt, kemSs := ss },
-                      rfl, hkMem, hbMem, ?_, rfl, rfl, rfl, hSpkId, hPqId, hIkLen, hEkLen, hEkCanon,
-                      exists_sk_of_isGameIdKey_or_isAdvRegistered P hKS hKosk,
-                      hDec, List.mem_cons_self, rfl, rfl, rfl, rfl, rfl, Or.inl ⟨rfl, hOpkId, rfl⟩⟩
-                    change (k.val, UInt32.ofNat j.val, UInt32.ofNat j.val, hdr.ekAPk) ∈
-                      (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId
-                        hdr.spkId hdr.ekAPk).2
-                    rw [hTriplesEq, hPqId, hSpkId]
-                    exact List.mem_cons_self
-                  · rw [← hAdvEq]
-                    exact ValidRespSession.mono_shCrExtends P hExt (hRespV r hrOld)
+                      rw [hTriplesEq]; exact List.mem_cons_of_mem _ hx⟩
+                rw [hAdvEq] at hExt ⊢
+                refine validTagStateCore_accept_assemble P hCore k j hdr _ hSpkId hPqId
+                  hNotKyber hTriplesEq hCore.1 hExt rfl rfl rfl rfl rfl
+                  (fun _ h => h) (fun _ h => List.mem_cons_of_mem _ h) rfl rfl ?_
+                  (fun _ _ _ h => by nomatch h) ?_ ?_ ?_
+                · intro hInSid; rw [List.mem_map] at hInSid; rcases hInSid with ⟨r', hr', hSidEq⟩
+                  rw [List.contains_iff_mem.mpr (hCore.2.1.resp_used_no_opk r' hr' k j l hSidEq)] at hUsed
+                  nomatch hUsed
+                · intro k0 j0 l0 hSid0
+                  injection hSid0 with hk0 hj0 hl0; cases hk0; cases hj0; cases hl0; exact List.mem_cons_self
+                · cases hFindPart : adv.shCr.base.sessions.find? (fun s => keyIndPartner P s _) with
+                  | some s0 =>
+                    exact Or.inl ⟨s0, List.mem_of_find?_eq_some hFindPart,
+                        by simpa [keyIndPartner] using List.find?_some hFindPart, rfl⟩
+                  | none => exact Or.inr ⟨fun s hs => Bool.eq_false_iff.mpr (List.find?_eq_none.mp hFindPart s hs),
+                      freshPidBytes_length adv.shCr.base⟩
+                · refine ⟨k, j, kEntry, bEntry, ss,
+                    { bIdx := spkBundleFlatIdx S k j, k := k.val, j := j.val,
+                      pqspkPk := bEntry.pqspkPk, pqspkSk := bEntry.pqspkSk,
+                      kemCt := hdr.kemCt, kemSs := ss },
+                    rfl, hkMem, hbMem, ?_, rfl, rfl, rfl, hSpkId, hPqId, hIkLen, hEkLen, hEkCanon,
+                    exists_sk_of_isGameIdKey_or_isAdvRegistered P hCore.1 hKosk,
+                    hDec, List.mem_cons_self, rfl, rfl, rfl, rfl, rfl, Or.inl ⟨rfl, hOpkId, rfl⟩⟩
+                  change (k.val, UInt32.ofNat j.val, UInt32.ofNat j.val, hdr.ekAPk) ∈
+                    (checkAndMarkKyberBaseKeySeen adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId
+                      hdr.spkId hdr.ekAPk).2
+                  rw [hTriplesEq, hPqId, hSpkId]; exact List.mem_cons_self
+
+private theorem tagStepView_baseLift_elim {S : Setup} (P : Primitives)
+    {adv adv' : KeyIndAdvCutoffState S} {post : LazyPost}
+    {m : ProbComp (KeyIndResponse × KeyIndState S)}
+    (hMem : (post, adv') ∈ support ((do
+        let (r, base') ← m
+        return (r, { adv with shCr := { adv.shCr with base := base' } })) >>=
+      fun (r, adv1) => pure (LazyPost.done r, adv1)))
+    (hCont : ∀ r base', (r, base') ∈ support m →
+      ValidTagStateCore P { adv with shCr := { adv.shCr with base := base' } }) :
+    ValidTagStateCore P adv' ∧ adv'.advRoLog.length ≤ adv.advRoLog.length ∧
+      adv'.shCr.sendCount ≤ adv.shCr.sendCount := by
+  simp only [bind_assoc, pure_bind, MonadAttach.mem_support_bind,
+    support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
+  rcases hMem with ⟨⟨r1, st1⟩, hSt1, _, rfl⟩
+  exact ⟨hCont r1 st1 hSt1, Nat.le_refl _, Nat.le_refl _⟩
+
+private theorem validTagStateCore_of_baseKeyStore {S : Setup} (P : Primitives)
+    {adv : KeyIndAdvCutoffState S} (hCore : ValidTagStateCore P adv) {base' : KeyIndState S}
+    (hKS' : ValidKeyStores S P base') (hExtKS : KeyStoreExtends adv.shCr.base base')
+    (hSess : base'.sessions = adv.shCr.base.sessions)
+    (hResp : base'.respSessions = adv.shCr.base.respSessions)
+    (hOpk : base'.usedRecvOPK = adv.shCr.base.usedRecvOPK)
+    (hNoOpk : base'.usedRecvNoOPK = adv.shCr.base.usedRecvNoOPK)
+    (hSeen : base'.seenKyberBaseKeys = adv.shCr.base.seenKyberBaseKeys) :
+    ValidTagStateCore P { adv with shCr := { adv.shCr with base := base' } } :=
+  validTagStateCore_of_shCrExtends_eq_sessions P hCore hKS'
+    ⟨hExtKS, Nat.le_refl _, fun _ h => h, fun _ h => h, fun _ h => hSeen.symm ▸ h⟩
+    hSess hResp (fun _ h => hOpk.symm ▸ h) (fun _ h => hNoOpk.symm ▸ h)
 
 theorem validTagStateCore_of_tagStepView {S : Setup} (P : Primitives)
     (testReal : Bool) (q : KeyIndQuery S) (adv : KeyIndAdvCutoffState S)
@@ -887,52 +780,53 @@ theorem validTagStateCore_of_tagStepView {S : Setup} (P : Primitives)
     ValidTagStateCore P adv' ∧
     adv'.advRoLog.length ≤ adv.advRoLog.length + (if isKeyIndRoQuery (.inr q) then 1 else 0) ∧
     adv'.shCr.sendCount ≤ adv.shCr.sendCount + (if isKeyIndSendQuery (.inr q) then 1 else 0) := by
+  have hBaseLift : ∀ (q0 : KeyIndQuery S),
+      ((pqxdhKeyIndAdvG3Impl S P q0).run adv =
+        (pqxdhKeyIndImpl true S P q0).run adv.shCr.base >>= fun (r, base') =>
+          pure (r, { adv with shCr := { adv.shCr with base := base' } })) →
+      (post, adv') ∈ support ((pqxdhKeyIndAdvG3Impl S P q0).run adv >>= fun (r, adv1) =>
+        pure (LazyPost.done r, adv1)) →
+      (∀ r base', (r, base') ∈ support ((pqxdhKeyIndImpl true S P q0).run adv.shCr.base) →
+        ValidTagStateCore P { adv with shCr := { adv.shCr with base := base' } }) →
+      ValidTagStateCore P adv' ∧ adv'.advRoLog.length ≤ adv.advRoLog.length ∧
+        adv'.shCr.sendCount ≤ adv.shCr.sendCount := fun _ hRun hM hC =>
+    tagStepView_baseLift_elim P (hRun ▸ hM) hC
   cases q with
   | initiateOPK u i bundle =>
     unfold tagStepView at hMem; dsimp only at hMem
     simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero]
     split_ifs at hMem
-    · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-      rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, Nat.le_refl _, Nat.le_succ _⟩
+    · rcases tagStep_pure_self P hCore hMem with ⟨hC, hR, hS⟩; exact ⟨hC, by rw [hR], by omega⟩
     · rcases validTagStateCore_of_tagStepInitiate P (.sendOPK u i) u bundle adv hCore
         (Nat.lt_of_lt_of_le (initSessionSlotIdx_sendOPK_lt u i) (Nat.le_add_right _ _))
-        (fun _ => initSessionSlotIdx_sendOPK_lt u i) hMem with
-        ⟨hC, hRo, hSend⟩
+        (fun _ => initSessionSlotIdx_sendOPK_lt u i) hMem with ⟨hC, hRo, hSend⟩
       exact ⟨hC, by rw [hRo], hSend⟩
   | initiateNoOPK u i bundle =>
     unfold tagStepView at hMem; dsimp only at hMem
     simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero]
     split_ifs at hMem with hOpkSome
-    · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-      rcases hMem with ⟨_, rfl⟩; exact ⟨hCore, Nat.le_refl _, Nat.le_succ _⟩
+    · rcases tagStep_pure_self P hCore hMem with ⟨hC, hR, hS⟩; exact ⟨hC, by rw [hR], by omega⟩
     · rcases validTagStateCore_of_tagStepInitiate P (.sendNoOPK u i) u bundle adv hCore
-        (initSessionSlotIdx_sendNoOPK_lt u i) (fun h => False.elim (hOpkSome h)) hMem with
-        ⟨hC, hRo, hSend⟩
+        (initSessionSlotIdx_sendNoOPK_lt u i) (fun h => False.elim (hOpkSome h)) hMem with ⟨hC, hRo, hSend⟩
       exact ⟨hC, by rw [hRo], hSend⟩
   | acceptOPK k j o hdr =>
-    unfold tagStepView at hMem
-    simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero]
+    simp only [tagStepView, isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero] at hMem ⊢
     rcases validTagStateCore_of_tagStepAcceptOPK P k j o hdr adv hCore hMem with ⟨hC, hRo, hSend⟩
     exact ⟨hC, by rw [hRo], by rw [hSend]⟩
   | acceptNoOPK k j l hdr =>
-    unfold tagStepView at hMem
-    simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero]
+    simp only [tagStepView, isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero] at hMem ⊢
     rcases validTagStateCore_of_tagStepAcceptNoOPK P k j l hdr adv hCore hMem with ⟨hC, hRo, hSend⟩
     exact ⟨hC, by rw [hRo], by rw [hSend]⟩
   | revealSessionKey sid =>
-    unfold tagStepView at hMem
-    simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero]
+    simp only [tagStepView, isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero] at hMem ⊢
     rcases validTagStateCore_of_tagStepRevealSessionKey P sid adv hCore hMem with ⟨hC, hRo, hSend⟩
     exact ⟨hC, by rw [hRo], by rw [hSend]⟩
   | testSession sid =>
-    unfold tagStepView at hMem
-    simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero]
-    rcases validTagStateCore_of_tagStepTestSession P testReal sid adv hCore hMem with ⟨hC, hRo,
-      hSend⟩
+    simp only [tagStepView, isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero] at hMem ⊢
+    rcases validTagStateCore_of_tagStepTestSession P testReal sid adv hCore hMem with ⟨hC, hRo, hSend⟩
     exact ⟨hC, by rw [hRo], by rw [hSend]⟩
   | roQuery sec =>
-    unfold tagStepView at hMem
-    simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
+    simp only [tagStepView, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
     rcases hMem with ⟨_, rfl⟩
     simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, List.length_cons, Nat.add_zero]
     exact ⟨hCore, Nat.le_refl _, Nat.le_refl _⟩
@@ -945,182 +839,122 @@ theorem validTagStateCore_of_tagStepView {S : Setup} (P : Primitives)
     simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero]
     exact ⟨hCore, Nat.le_refl _, Nat.le_refl _⟩
   | initPrin u =>
-    dsimp only [tagStepView] at hMem
-    have hRun : (pqxdhKeyIndAdvG3Impl S P (.initPrin u)).run adv =
-        (do
-          let (r, base') ← (pqxdhKeyIndImpl true S P (.initPrin u)).run adv.shCr.base
-          return (r, { adv with shCr := { adv.shCr with base := base' } })) := by
-      simp [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
-        liftKeyIndShCrBase, liftShCrBase, StateT.run]; rfl
-    rw [hRun] at hMem
-    simp only [bind_assoc, pure_bind, MonadAttach.mem_support_bind,
-      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-    rcases hMem with ⟨⟨r1, st1⟩, hSt1, _, rfl⟩
     simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero]
+    refine hBaseLift (.initPrin u) (by
+      simp [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
+        liftKeyIndShCrBase, liftShCrBase, StateT.run]; rfl) hMem (fun r1 st1 hSt1 => ?_)
     unfold pqxdhKeyIndImpl at hSt1; dsimp only at hSt1
     simp only [StateT.run_bind, StateT.run_get, pure_bind] at hSt1
     cases hFresh : adv.shCr.base.principals.any (fun (idx, _) => idx == u.val) with
     | true =>
       rw [hFresh] at hSt1
-      simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq]
-        at hSt1
-      rcases hSt1 with ⟨_, rfl⟩
-      exact ⟨hCore, Nat.le_refl _, Nat.le_refl _⟩
+      simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hSt1
+      rcases hSt1 with ⟨_, rfl⟩; exact hCore
     | false =>
       rw [hFresh] at hSt1
       simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
         monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind,
         MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hSt1
-      rcases hSt1 with ⟨sec0, hSec0, secSign, _, _, rfl⟩
+      rcases hSt1 with ⟨sec0, hSec0, _, _, _, rfl⟩
       rcases hCore.1 with ⟨hVP, hVS, hVO, hPrinV, hSpkV, hOpkV, hAdvV⟩
-      refine ⟨validTagStateCore_of_shCrExtends_eq_sessions P hCore ?_ ?_ rfl rfl
-        (fun _ h => h) (fun _ h => h), Nat.le_refl _, Nat.le_refl _⟩
-      · refine ⟨(validPrincipals_cons S u _ adv.shCr.base.principals hVP hFresh).1,
-          hVS, hVO, ?_, ?_, hOpkV, hAdvV⟩
-        · intro kv hkv
-          rcases List.mem_cons.mp hkv with rfl | hOld
-          · exact ⟨length_of_mem_support_sampleScalar32_coll hSec0, rfl⟩
-          · exact hPrinV kv hOld
-        · intro kv hkv
-          rcases hSpkV kv hkv with ⟨h1, h2, ⟨uE, huE⟩, h4⟩
-          exact ⟨h1, h2, ⟨uE, List.mem_cons_of_mem _ huE⟩, h4⟩
-      · exact ⟨⟨fun _ e h => ⟨e, List.mem_cons_of_mem _ h, rfl, rfl⟩,
-          fun _ b h => ⟨b, h, rfl, rfl, rfl, rfl⟩,
-          fun _ o h => ⟨o, h, rfl, rfl⟩,
-          fun _ h => h⟩, Nat.le_refl _, fun _ h => h, fun _ h => h, fun _ h => h⟩
+      refine validTagStateCore_of_baseKeyStore P hCore
+        ⟨(validPrincipals_cons S u _ adv.shCr.base.principals hVP hFresh).1, hVS, hVO,
+          fun kv hkv => (List.mem_cons.mp hkv).elim
+            (fun h => h ▸ ⟨length_of_mem_support_sampleScalar32_coll hSec0, rfl⟩) (hPrinV kv),
+          fun kv hkv => let ⟨h1, h2, ⟨uE, huE⟩, h4⟩ := hSpkV kv hkv; ⟨h1, h2, ⟨uE, List.mem_cons_of_mem _ huE⟩, h4⟩,
+          hOpkV, hAdvV⟩
+        ⟨fun _ e h => ⟨e, List.mem_cons_of_mem _ h, rfl, rfl⟩,
+          fun _ b h => ⟨b, h, rfl, rfl, rfl, rfl⟩, fun _ o h => ⟨o, h, rfl, rfl⟩, fun _ h => h⟩
+        rfl rfl rfl rfl rfl
   | corruptIK u =>
-    dsimp only [tagStepView] at hMem
-    have hRun : (pqxdhKeyIndAdvG3Impl S P (.corruptIK u)).run adv =
-        (do
-          let (r, base') ← (pqxdhKeyIndImpl true S P (.corruptIK u)).run adv.shCr.base
-          return (r, { adv with shCr := { adv.shCr with base := base' } })) := by
-      simp [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
-        liftKeyIndShCrBase, liftShCrBase, StateT.run]; rfl
-    rw [hRun] at hMem
-    simp only [bind_assoc, pure_bind, MonadAttach.mem_support_bind,
-      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-    rcases hMem with ⟨⟨r1, st1⟩, hSt1, _, rfl⟩
     simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero]
+    refine hBaseLift (.corruptIK u) (by
+      simp [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
+        liftKeyIndShCrBase, liftShCrBase, StateT.run]; rfl) hMem (fun r1 st1 hSt1 => ?_)
     unfold pqxdhKeyIndImpl at hSt1; dsimp only at hSt1
     simp only [StateT.run_bind, StateT.run_get, pure_bind] at hSt1
     cases hFind : adv.shCr.base.principals.find? (fun (idx, _) => idx == u.val) with
     | none =>
       rw [hFind] at hSt1
       simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hSt1
-      rcases hSt1 with ⟨_, rfl⟩
-      exact ⟨hCore, Nat.le_refl _, Nat.le_refl _⟩
+      rcases hSt1 with ⟨_, rfl⟩; exact hCore
     | some p =>
-      rcases p with ⟨_, entry⟩
-      rw [hFind] at hSt1; dsimp only at hSt1
+      rcases p with ⟨_, entry⟩; rw [hFind] at hSt1; dsimp only at hSt1
       simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
         support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hSt1
       rcases hSt1 with ⟨_, rfl⟩
       rcases hCore.1 with ⟨hVP, hVS, hVO, hPrinV, hSpkV, hOpkV, hAdvV⟩
-      refine ⟨validTagStateCore_of_shCrExtends_eq_sessions P hCore ?_ ?_ rfl rfl
-        (fun _ h => h) (fun _ h => h), Nat.le_refl _, Nat.le_refl _⟩
-      · refine ⟨(validPrincipals_map_corrupted S P u.val adv.shCr.base.principals hVP).1,
-          hVS, hVO, ?_, ?_, hOpkV, hAdvV⟩
-        · intro kv hkv
-          dsimp only at hkv; rw [List.mem_map] at hkv
-          rcases hkv with ⟨⟨idx, e⟩, heMem, hEq⟩
-          dsimp only at hEq
-          split_ifs at hEq <;> (subst hEq; exact hPrinV (idx, e) heMem)
-        · intro kv hkv
-          rcases hSpkV kv hkv with ⟨h1, h2, ⟨uE, huE⟩, h4⟩
-          refine ⟨h1, h2, ⟨if kv.1.1 == u.val then { uE with corrupted := true } else uE, ?_⟩, h4⟩
-          dsimp only; rw [List.mem_map]
-          exact ⟨(kv.1.1, uE), huE, by dsimp only; split_ifs <;> rfl⟩
-      · refine ⟨⟨?_, fun _ b h => ⟨b, h, rfl, rfl, rfl, rfl⟩,
-          fun _ o h => ⟨o, h, rfl, rfl⟩, fun _ h => h⟩,
-          Nat.le_refl _, fun _ h => h, fun _ h => h, fun _ h => h⟩
-        intro idx e he
-        refine ⟨if idx == u.val then { e with corrupted := true } else e, ?_,
-          by split_ifs <;> rfl, by split_ifs <;> rfl⟩
-        dsimp only; rw [List.mem_map]
-        exact ⟨(idx, e), he, by dsimp only; split_ifs <;> rfl⟩
+      refine validTagStateCore_of_baseKeyStore P hCore
+        ⟨(validPrincipals_map_corrupted S P u.val adv.shCr.base.principals hVP).1, hVS, hVO,
+          fun kv hkv => by
+            dsimp only at hkv; rw [List.mem_map] at hkv
+            rcases hkv with ⟨⟨idx, e⟩, heMem, hEq⟩; dsimp only at hEq
+            split_ifs at hEq <;> (subst hEq; exact hPrinV (idx, e) heMem),
+          fun kv hkv => by
+            rcases hSpkV kv hkv with ⟨h1, h2, ⟨uE, huE⟩, h4⟩
+            refine ⟨h1, h2, ⟨if kv.1.1 == u.val then { uE with corrupted := true } else uE, ?_⟩, h4⟩
+            dsimp only; rw [List.mem_map]; exact ⟨(kv.1.1, uE), huE, by dsimp only; split_ifs <;> rfl⟩,
+          hOpkV, hAdvV⟩
+        ⟨fun idx e he => ⟨if idx == u.val then { e with corrupted := true } else e,
+            by dsimp only; rw [List.mem_map]; exact ⟨(idx, e), he, by dsimp only; split_ifs <;> rfl⟩,
+            by split_ifs <;> rfl, by split_ifs <;> rfl⟩,
+          fun _ b h => ⟨b, h, rfl, rfl, rfl, rfl⟩, fun _ o h => ⟨o, h, rfl, rfl⟩, fun _ h => h⟩
+        rfl rfl rfl rfl rfl
   | genSPK u j =>
+    simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero]
     dsimp only [tagStepView] at hMem
     have hRun : (pqxdhKeyIndAdvG3Impl S P (.genSPK u j)).run adv =
-        (do
-          let (r, base') ← (genSpkBaseGeneric P KeyIndState.principals KeyIndState.spkBundles
-            (fun st bs =>
-              { st with spkBundles := bs }) KeyIndResponse.noneResp KeyIndResponse.bundleResp
-            u j).run adv.shCr.base
-          return (r, { adv with shCr := { adv.shCr with base := base' } })) := by
+        (genSpkBaseGeneric P KeyIndState.principals KeyIndState.spkBundles
+          (fun st bs => { st with spkBundles := bs }) KeyIndResponse.noneResp KeyIndResponse.bundleResp
+          u j).run adv.shCr.base >>= fun (r, base') =>
+          pure (r, { adv with shCr := { adv.shCr with base := base' } }) := by
       simp [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
         runKeyIndShCrGenSPK, runShCrGenSPKGeneric, liftShCrBase, StateT.run]; rfl
-    rw [hRun] at hMem
-    simp only [bind_assoc, pure_bind, MonadAttach.mem_support_bind,
-      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-    rcases hMem with ⟨⟨r1, st1⟩, hSt1, _, rfl⟩
-    simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero]
+    refine tagStepView_baseLift_elim P (hRun ▸ hMem) (fun r1 st1 hSt1 => ?_)
     unfold genSpkBaseGeneric at hSt1; dsimp only at hSt1
     simp only [StateT.run_bind, StateT.run_get, pure_bind] at hSt1
     cases hFresh : adv.shCr.base.spkBundles.any (fun (k, _) => k == (u.val, j.val)) with
     | true =>
       rw [hFresh] at hSt1
-      simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq]
-        at hSt1
-      rcases hSt1 with ⟨_, rfl⟩
-      exact ⟨hCore, Nat.le_refl _, Nat.le_refl _⟩
+      simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hSt1
+      rcases hSt1 with ⟨_, rfl⟩; exact hCore
     | false =>
-      rw [hFresh] at hSt1
-      simp only [Bool.false_eq_true, ↓reduceIte] at hSt1
+      rw [hFresh] at hSt1; simp only [Bool.false_eq_true, ↓reduceIte] at hSt1
       cases huFind : adv.shCr.base.principals.find? (fun (idx, _) => idx == u.val) with
       | none =>
         rw [huFind] at hSt1
         simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hSt1
-        rcases hSt1 with ⟨_, rfl⟩
-        exact ⟨hCore, Nat.le_refl _, Nat.le_refl _⟩
+        rcases hSt1 with ⟨_, rfl⟩; exact hCore
       | some puPair =>
-        rcases puPair with ⟨uIdx, uEntry⟩
-        rw [huFind] at hSt1; dsimp only at hSt1
+        rcases puPair with ⟨uIdx, uEntry⟩; rw [huFind] at hSt1; dsimp only at hSt1
         unfold sampleKemKeyGen at hSt1
         simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
           StateT.run_pure, bind_assoc, pure_bind, MonadAttach.mem_support_bind,
           support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hSt1
-        rcases hSt1 with ⟨spkSk, hSpkSk, rSpk, _, kpCoins, _, rPq, _, _, rfl⟩
-        have hu0 := List.find?_some huFind
-        have huEq : uIdx = u.val := beq_iff_eq.mp hu0
-        subst huEq
-        have huMem : (u.val, uEntry) ∈ adv.shCr.base.principals :=
-          List.mem_of_find?_eq_some huFind
+        rcases hSt1 with ⟨spkSk, hSpkSk, _, _, kpCoins, _, _, _, _, rfl⟩
+        have ⟨_, huMem⟩ := accept_find_mem huFind
         rcases hCore.1 with ⟨hVP, hVS, hVO, hPrinV, hSpkV, hOpkV, hAdvV⟩
-        refine ⟨validTagStateCore_of_shCrExtends_eq_sessions P hCore ?_ ?_ rfl rfl
-          (fun _ h => h) (fun _ h => h), Nat.le_refl _, Nat.le_refl _⟩
-        · refine ⟨hVP, (validSpkBundles_cons S u j _ adv.shCr.base.spkBundles hVS hFresh).1,
-            hVO, hPrinV, ?_, hOpkV, hAdvV⟩
-          intro kv hkv
-          rcases List.mem_cons.mp hkv with rfl | hOld
-          · exact ⟨length_of_mem_support_sampleScalar32_coll hSpkSk, rfl,
-              ⟨uEntry, huMem⟩, kpCoins, rfl, rfl⟩
-          · exact hSpkV kv hOld
-        · exact ⟨⟨fun _ e h => ⟨e, h, rfl, rfl⟩,
-            fun _ b h => ⟨b, List.mem_cons_of_mem _ h, rfl, rfl, rfl, rfl⟩,
-            fun _ o h => ⟨o, h, rfl, rfl⟩,
-            fun _ h => h⟩, Nat.le_refl _, fun _ h => h, fun _ h => h, fun _ h => h⟩
+        refine validTagStateCore_of_baseKeyStore P hCore
+          ⟨hVP, (validSpkBundles_cons S u j _ adv.shCr.base.spkBundles hVS hFresh).1, hVO, hPrinV,
+            fun kv hkv => (List.mem_cons.mp hkv).elim
+              (fun h => by subst h; exact ⟨length_of_mem_support_sampleScalar32_coll hSpkSk, rfl, ⟨uEntry, huMem⟩, kpCoins, rfl, rfl⟩)
+              (hSpkV kv),
+            hOpkV, hAdvV⟩
+          ⟨fun _ e h => ⟨e, h, rfl, rfl⟩, fun _ b h => ⟨b, List.mem_cons_of_mem _ h, rfl, rfl, rfl, rfl⟩,
+            fun _ o h => ⟨o, h, rfl, rfl⟩, fun _ h => h⟩
+          rfl rfl rfl rfl rfl
   | genOPK u j o =>
-    dsimp only [tagStepView] at hMem
-    have hRun : (pqxdhKeyIndAdvG3Impl S P (.genOPK u j o)).run adv =
-        (do
-          let (r, base') ← (pqxdhKeyIndImpl true S P (.genOPK u j o)).run adv.shCr.base
-          return (r, { adv with shCr := { adv.shCr with base := base' } })) := by
-      simp [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
-        liftKeyIndShCrBase, liftShCrBase, StateT.run]; rfl
-    rw [hRun] at hMem
-    simp only [bind_assoc, pure_bind, MonadAttach.mem_support_bind,
-      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-    rcases hMem with ⟨⟨r1, st1⟩, hSt1, _, rfl⟩
     simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero]
+    refine hBaseLift (.genOPK u j o) (by
+      simp [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
+        liftKeyIndShCrBase, liftShCrBase, StateT.run]; rfl) hMem (fun r1 st1 hSt1 => ?_)
     unfold pqxdhKeyIndImpl at hSt1; dsimp only at hSt1
     simp only [StateT.run_bind, StateT.run_get, pure_bind] at hSt1
     cases hFresh : adv.shCr.base.opkEntries.any (fun (k, _) => k == (u.val, j.val, o.val)) with
     | true =>
       rw [hFresh] at hSt1
-      simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq]
-        at hSt1
-      rcases hSt1 with ⟨_, rfl⟩
-      exact ⟨hCore, Nat.le_refl _, Nat.le_refl _⟩
+      simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hSt1
+      rcases hSt1 with ⟨_, rfl⟩; exact hCore
     | false =>
       rw [hFresh] at hSt1
       simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
@@ -1128,86 +962,57 @@ theorem validTagStateCore_of_tagStepView {S : Setup} (P : Primitives)
         MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hSt1
       rcases hSt1 with ⟨opkSk, hOpkSk, _, rfl⟩
       rcases hCore.1 with ⟨hVP, hVS, hVO, hPrinV, hSpkV, hOpkV, hAdvV⟩
-      refine ⟨validTagStateCore_of_shCrExtends_eq_sessions P hCore ?_ ?_ rfl rfl
-        (fun _ h => h) (fun _ h => h), Nat.le_refl _, Nat.le_refl _⟩
-      · refine ⟨hVP, hVS, (validOpkEntries_cons S u j o _ adv.shCr.base.opkEntries hVO hFresh).1,
-          hPrinV, hSpkV, ?_, hAdvV⟩
-        intro kv hkv
-        rcases List.mem_cons.mp hkv with rfl | hOld
-        · exact ⟨length_of_mem_support_sampleScalar32_coll hOpkSk, rfl⟩
-        · exact hOpkV kv hOld
-      · exact ⟨⟨fun _ e h => ⟨e, h, rfl, rfl⟩,
-          fun _ b h => ⟨b, h, rfl, rfl, rfl, rfl⟩,
-          fun _ o h => ⟨o, List.mem_cons_of_mem _ h, rfl, rfl⟩,
-          fun _ h => h⟩, Nat.le_refl _, fun _ h => h, fun _ h => h, fun _ h => h⟩
+      refine validTagStateCore_of_baseKeyStore P hCore
+        ⟨hVP, hVS, (validOpkEntries_cons S u j o _ adv.shCr.base.opkEntries hVO hFresh).1, hPrinV, hSpkV,
+          fun kv hkv => (List.mem_cons.mp hkv).elim
+            (fun h => h ▸ ⟨length_of_mem_support_sampleScalar32_coll hOpkSk, rfl⟩) (hOpkV kv),
+          hAdvV⟩
+        ⟨fun _ e h => ⟨e, h, rfl, rfl⟩, fun _ b h => ⟨b, h, rfl, rfl, rfl, rfl⟩,
+          fun _ o h => ⟨o, List.mem_cons_of_mem _ h, rfl, rfl⟩, fun _ h => h⟩
+        rfl rfl rfl rfl rfl
   | revealSpkSk u j =>
-    dsimp only [tagStepView] at hMem
-    have hRun : (pqxdhKeyIndAdvG3Impl S P (.revealSpkSk u j)).run adv =
-        (do
-          let (r, base') ← (pqxdhKeyIndImpl true S P (.revealSpkSk u j)).run adv.shCr.base
-          return (r, { adv with shCr := { adv.shCr with base := base' } })) := by
-      simp [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
-        liftKeyIndShCrBase, liftShCrBase, StateT.run]; rfl
-    rw [hRun] at hMem
-    simp only [bind_assoc, pure_bind, MonadAttach.mem_support_bind,
-      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-    rcases hMem with ⟨⟨r1, st1⟩, hSt1, _, rfl⟩
     simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero]
+    refine hBaseLift (.revealSpkSk u j) (by
+      simp [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
+        liftKeyIndShCrBase, liftShCrBase, StateT.run]; rfl) hMem (fun r1 st1 hSt1 => ?_)
     unfold pqxdhKeyIndImpl at hSt1; dsimp only at hSt1
     simp only [StateT.run_bind, StateT.run_get, pure_bind] at hSt1
     cases hFind : adv.shCr.base.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) with
     | none =>
       rw [hFind] at hSt1
       simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hSt1
-      rcases hSt1 with ⟨_, rfl⟩
-      exact ⟨hCore, Nat.le_refl _, Nat.le_refl _⟩
+      rcases hSt1 with ⟨_, rfl⟩; exact hCore
     | some pbPair =>
-      rcases pbPair with ⟨_, bEntry⟩
-      rw [hFind] at hSt1; dsimp only at hSt1
+      rcases pbPair with ⟨_, bEntry⟩; rw [hFind] at hSt1; dsimp only at hSt1
       simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
         support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hSt1
       rcases hSt1 with ⟨_, rfl⟩
       rcases hCore.1 with ⟨hVP, hVS, hVO, hPrinV, hSpkV, hOpkV, hAdvV⟩
-      refine ⟨validTagStateCore_of_shCrExtends_eq_sessions P hCore ?_ ?_ rfl rfl
-        (fun _ h => h) (fun _ h => h), Nat.le_refl _, Nat.le_refl _⟩
-      · refine ⟨hVP, (validSpkBundles_map_revealed S P (u.val, j.val) adv.shCr.base.spkBundles
-          hVS).1,
-          hVO, hPrinV, ?_, hOpkV, hAdvV⟩
-        intro kv hkv
-        dsimp only at hkv; rw [List.mem_map] at hkv
-        rcases hkv with ⟨⟨idx, b⟩, hbMem, hEq⟩
-        dsimp only at hEq
-        split_ifs at hEq <;> (subst hEq; exact hSpkV (idx, b) hbMem)
-      · refine ⟨⟨fun _ e h => ⟨e, h, rfl, rfl⟩, ?_,
-          fun _ o h => ⟨o, h, rfl, rfl⟩, fun _ h => h⟩,
-          Nat.le_refl _, fun _ h => h, fun _ h => h, fun _ h => h⟩
-        intro idx b hb
-        refine ⟨if idx == (u.val, j.val) then { b with revealed := true } else b, ?_,
-          by split_ifs <;> rfl, by split_ifs <;> rfl, by split_ifs <;> rfl, by split_ifs <;> rfl⟩
-        dsimp only; rw [List.mem_map]
-        exact ⟨(idx, b), hb, by dsimp only; split_ifs <;> rfl⟩
+      refine validTagStateCore_of_baseKeyStore P hCore
+        ⟨hVP, (validSpkBundles_map_revealed S P (u.val, j.val) adv.shCr.base.spkBundles hVS).1, hVO, hPrinV,
+          fun kv hkv => by
+            dsimp only at hkv; rw [List.mem_map] at hkv
+            rcases hkv with ⟨⟨idx, b⟩, hbMem, hEq⟩; dsimp only at hEq
+            split_ifs at hEq <;> (subst hEq; exact hSpkV (idx, b) hbMem),
+          hOpkV, hAdvV⟩
+        ⟨fun _ e h => ⟨e, h, rfl, rfl⟩,
+          fun idx b hb => ⟨if idx == (u.val, j.val) then { b with revealed := true } else b,
+            by dsimp only; rw [List.mem_map]; exact ⟨(idx, b), hb, by dsimp only; split_ifs <;> rfl⟩,
+            by split_ifs <;> rfl, by split_ifs <;> rfl, by split_ifs <;> rfl, by split_ifs <;> rfl⟩,
+          fun _ o h => ⟨o, h, rfl, rfl⟩, fun _ h => h⟩
+        rfl rfl rfl rfl rfl
   | registerKey sk =>
-    dsimp only [tagStepView] at hMem
-    have hRun : (pqxdhKeyIndAdvG3Impl S P (.registerKey sk)).run adv =
-        (do
-          let (r, base') ← (pqxdhKeyIndImpl true S P (.registerKey sk)).run adv.shCr.base
-          return (r, { adv with shCr := { adv.shCr with base := base' } })) := by
-      simp [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
-        liftKeyIndShCrBase, liftShCrBase, StateT.run]; rfl
-    rw [hRun] at hMem
-    simp only [bind_assoc, pure_bind, MonadAttach.mem_support_bind,
-      support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hMem
-    rcases hMem with ⟨⟨r1, st1⟩, hSt1, _, rfl⟩
     simp only [isKeyIndRoQuery, isKeyIndSendQuery, ↓reduceIte, Nat.add_zero]
+    refine hBaseLift (.registerKey sk) (by
+      simp [pqxdhKeyIndAdvG3Impl, liftKeyIndAdvShCr, pqxdhKeyIndShCrImpl,
+        liftKeyIndShCrBase, liftShCrBase, StateT.run]; rfl) hMem (fun r1 st1 hSt1 => ?_)
     unfold pqxdhKeyIndImpl registerAdvKey at hSt1; dsimp only at hSt1
     simp only [StateT.run_bind, StateT.run_get, pure_bind] at hSt1
     cases hLen : (sk.length != 32) with
     | true =>
       rw [hLen] at hSt1
-      simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq]
-        at hSt1
-      rcases hSt1 with ⟨_, rfl⟩
-      exact ⟨hCore, Nat.le_refl _, Nat.le_refl _⟩
+      simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hSt1
+      rcases hSt1 with ⟨_, rfl⟩; exact hCore
     | false =>
       rw [hLen] at hSt1
       simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set,
@@ -1215,18 +1020,12 @@ theorem validTagStateCore_of_tagStepView {S : Setup} (P : Primitives)
       rcases hSt1 with ⟨_, rfl⟩
       have hSkLen : sk.length = 32 := bne_eq_false_iff_eq.mp hLen
       rcases hCore.1 with ⟨hVP, hVS, hVO, hPrinV, hSpkV, hOpkV, hAdvV⟩
-      refine ⟨validTagStateCore_of_shCrExtends_eq_sessions P hCore ?_ ?_ rfl rfl
-        (fun _ h => h) (fun _ h => h), Nat.le_refl _, Nat.le_refl _⟩
-      · refine ⟨hVP, hVS, hVO, hPrinV, hSpkV, hOpkV, ?_⟩
-        intro kv hkv
-        rcases List.mem_cons.mp hkv with rfl | hOld
-        · exact ⟨hSkLen, rfl⟩
-        · exact hAdvV kv hOld
-      · exact ⟨⟨fun _ e h => ⟨e, h, rfl, rfl⟩,
-          fun _ b h => ⟨b, h, rfl, rfl, rfl, rfl⟩,
-          fun _ o h => ⟨o, h, rfl, rfl⟩,
-          fun _ h => List.mem_cons_of_mem _ h⟩,
-          Nat.le_refl _, fun _ h => h, fun _ h => h, fun _ h => h⟩
+      refine validTagStateCore_of_baseKeyStore P hCore
+        ⟨hVP, hVS, hVO, hPrinV, hSpkV, hOpkV,
+          fun kv hkv => (List.mem_cons.mp hkv).elim (fun h => h ▸ ⟨hSkLen, rfl⟩) (hAdvV kv)⟩
+        ⟨fun _ e h => ⟨e, h, rfl, rfl⟩, fun _ b h => ⟨b, h, rfl, rfl, rfl, rfl⟩,
+          fun _ o h => ⟨o, h, rfl, rfl⟩, fun _ h => List.mem_cons_of_mem _ h⟩
+        rfl rfl rfl rfl rfl
 
 theorem validTagStateCore_of_withAdvRoCache {S : Setup} (P : Primitives)
     (c : List (Bytes × DRKey)) {adv : KeyIndAdvCutoffState S}
@@ -1547,63 +1346,42 @@ theorem sum_gapDh_fgKeyIndGapDhAdv4_eq (S : Setup) (P : Primitives)
   rw [hRhs]
   unfold fgTotalIndexCount
   rw [Finset.sum_range_add, Finset.sum_range_add, Finset.sum_range_add]
-  have h1 : ∑ x ∈ Finset.range (S.N_id * S.N_spk_tot),
-      GapDH P ddh pow8 (fgKeyIndGapDhAdvAtFlat x S b A) =
-      ∑ u ∈ Finset.range S.N_id, ∑ bIdx ∈ Finset.range S.N_spk_tot,
-        GapDH P ddh pow8 (fgKeyIndGapDhAdvAt true u bIdx S b A) := by
+  have hBlock : ∀ (off M N : ℕ) (f : ℕ → ℕ → GapDhAdv),
+      (∀ x < M * N, (fgKeyIndGapDhAdvAtFlat (off + x) S b A).run = (f (x / N) (x % N)).run) →
+      ∑ x ∈ Finset.range (M * N), GapDH P ddh pow8 (fgKeyIndGapDhAdvAtFlat (off + x) S b A) =
+        ∑ i ∈ Finset.range M, ∑ j ∈ Finset.range N, GapDH P ddh pow8 (f i j) := by
+    intro off M N f hEq
     rw [← sum_range_mul_div_mod]
-    refine Finset.sum_congr rfl (fun x hx => gapDh_congr_run P ddh pow8 ?_)
-    rw [Finset.mem_range] at hx
-    funext U V
-    dsimp only [fgKeyIndGapDhAdvAtFlat, fgKeyIndGapDhAdvAt, fgKeyIndGapDhRunAtFlat]
-    simp only [hx, ↓reduceIte]
-  have h2 : ∑ x ∈ Finset.range (S.N_send_tot * S.N_spk_tot),
-      GapDH P ddh pow8 (fgKeyIndGapDhAdvAtFlat (S.N_id * S.N_spk_tot + x) S b A) =
-      ∑ idx ∈ Finset.range S.N_send_tot, ∑ bIdx ∈ Finset.range S.N_spk_tot,
-        GapDH P ddh pow8 (fgKeyIndGapDhAdvAt false idx bIdx S b A) := by
-    rw [← sum_range_mul_div_mod]
-    refine Finset.sum_congr rfl (fun x hx => gapDh_congr_run P ddh pow8 ?_)
-    rw [Finset.mem_range] at hx
-    funext U V
-    dsimp only [fgKeyIndGapDhAdvAtFlat, fgKeyIndGapDhAdvAt, fgKeyIndGapDhRunAtFlat]
-    have hNot1 : ¬ (S.N_id * S.N_spk_tot + x < S.N_id * S.N_spk_tot) := by omega
-    have hlt2 : S.N_id * S.N_spk_tot + x < S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot := by
-      omega
-    simp only [hNot1, hlt2, ↓reduceIte, Nat.add_sub_cancel_left]
-  have h3 : ∑ x ∈ Finset.range (S.N_send_tot * S.N_id),
-      GapDH P ddh pow8 (fgKeyIndGapDhAdvAtFlat (S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot +
-        x) S b A) =
-      ∑ sIdx ∈ Finset.range S.N_send_tot, ∑ kIdx ∈ Finset.range S.N_id,
-        GapDH P ddh pow8 (fgKeyIndGapDhAdvAtIk sIdx kIdx S b A) := by
-    rw [← sum_range_mul_div_mod]
-    refine Finset.sum_congr rfl (fun x hx => gapDh_congr_run P ddh pow8 ?_)
-    rw [Finset.mem_range] at hx
-    funext U V
-    dsimp only [fgKeyIndGapDhAdvAtFlat, fgKeyIndGapDhAdvAtIk, fgKeyIndGapDhRunAtFlat]
-    have hNot1 : ¬ (S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + x < S.N_id * S.N_spk_tot) :=
-      by omega
-    have hNot2 : ¬ (S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + x <
+    exact Finset.sum_congr rfl (fun x hx => gapDh_congr_run P ddh pow8 (hEq x (Finset.mem_range.mp hx)))
+  have h1 := hBlock 0 S.N_id S.N_spk_tot (fun u bIdx => fgKeyIndGapDhAdvAt true u bIdx S b A) (fun x hx => by
+    funext U V; dsimp only [fgKeyIndGapDhAdvAtFlat, fgKeyIndGapDhAdvAt, fgKeyIndGapDhRunAtFlat]
+    simp only [Nat.zero_add, hx, ↓reduceIte])
+  simp only [Nat.zero_add] at h1
+  have h2 := hBlock (S.N_id * S.N_spk_tot) S.N_send_tot S.N_spk_tot
+    (fun idx bIdx => fgKeyIndGapDhAdvAt false idx bIdx S b A) (fun x hx => by
+      funext U V; dsimp only [fgKeyIndGapDhAdvAtFlat, fgKeyIndGapDhAdvAt, fgKeyIndGapDhRunAtFlat]
+      have h1' : ¬ (S.N_id * S.N_spk_tot + x < S.N_id * S.N_spk_tot) := by omega
+      have h2' : S.N_id * S.N_spk_tot + x < S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot := by omega
+      simp only [h1', h2', ↓reduceIte, Nat.add_sub_cancel_left])
+  have h3 := hBlock (S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot) S.N_send_tot S.N_id
+    (fun sIdx kIdx => fgKeyIndGapDhAdvAtIk sIdx kIdx S b A) (fun x hx => by
+      funext U V; dsimp only [fgKeyIndGapDhAdvAtFlat, fgKeyIndGapDhAdvAtIk, fgKeyIndGapDhRunAtFlat]
+      have h1' : ¬ (S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + x < S.N_id * S.N_spk_tot) := by omega
+      have h2' : ¬ (S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + x <
         S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot) := by omega
-    have hlt3 : S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + x <
+      have h3' : S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + x <
         S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + S.N_send_tot * S.N_id := by omega
-    simp only [hNot1, hNot2, hlt3, ↓reduceIte, Nat.add_sub_cancel_left]
-  have h4 : ∑ x ∈ Finset.range (S.N_send_opk_tot * S.N_opk_tot),
-      GapDH P ddh pow8 (fgKeyIndGapDhAdvAtFlat
-        (S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + S.N_send_tot * S.N_id + x) S b A) =
-      ∑ sIdx ∈ Finset.range S.N_send_opk_tot, ∑ oIdx ∈ Finset.range S.N_opk_tot,
-        GapDH P ddh pow8 (fgKeyIndGapDhAdvAtOpk sIdx oIdx S b A) := by
-    rw [← sum_range_mul_div_mod]
-    refine Finset.sum_congr rfl (fun x hx => gapDh_congr_run P ddh pow8 ?_)
-    rw [Finset.mem_range] at hx
-    funext U V
-    dsimp only [fgKeyIndGapDhAdvAtFlat, fgKeyIndGapDhAdvAtOpk, fgKeyIndGapDhRunAtFlat]
-    have hNot1 : ¬ (S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + S.N_send_tot * S.N_id + x <
+      simp only [h1', h2', h3', ↓reduceIte, Nat.add_sub_cancel_left])
+  have h4 := hBlock (S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + S.N_send_tot * S.N_id)
+    S.N_send_opk_tot S.N_opk_tot (fun sIdx oIdx => fgKeyIndGapDhAdvAtOpk sIdx oIdx S b A) (fun x hx => by
+      funext U V; dsimp only [fgKeyIndGapDhAdvAtFlat, fgKeyIndGapDhAdvAtOpk, fgKeyIndGapDhRunAtFlat]
+      have h1' : ¬ (S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + S.N_send_tot * S.N_id + x <
         S.N_id * S.N_spk_tot) := by omega
-    have hNot2 : ¬ (S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + S.N_send_tot * S.N_id + x <
+      have h2' : ¬ (S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + S.N_send_tot * S.N_id + x <
         S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot) := by omega
-    have hNot3 : ¬ (S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + S.N_send_tot * S.N_id + x <
+      have h3' : ¬ (S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + S.N_send_tot * S.N_id + x <
         S.N_id * S.N_spk_tot + S.N_send_tot * S.N_spk_tot + S.N_send_tot * S.N_id) := by omega
-    simp only [hNot1, hNot2, hNot3, ↓reduceIte, Nat.add_sub_cancel_left]
+      simp only [h1', h2', h3', ↓reduceIte, Nat.add_sub_cancel_left])
   rw [h1, h2, h3, h4]
 
 theorem prob_badKeyIndFgAny4_le_gapDh (S : Setup) (b : QueryBudget) (P : Primitives)
@@ -1617,44 +1395,20 @@ theorem prob_badKeyIndFgAny4_le_gapDh (S : Setup) (b : QueryBudget) (P : Primiti
         GapDH P P.isValidDhTriple P.pow8 (fgKeyIndGapDhAdv4 S b A) := by
   have hUnion := prob_badKeyIndFgAny4_le_sum P b.q_ro (runKeyIndFgSim S P A.1)
     (fun x => x.2.2.base) (fun x => x.2.2.advRoLog)
-  have hSumDh1 :
-      (∑ uIdx ∈ Finset.range S.N_id, ∑ bIdx ∈ Finset.range S.N_spk_tot,
-        (𝒟[runKeyIndFgSim S P A.1 >>= fun x =>
-          pure (badKeyIndFgDh1At P b.q_ro uIdx bIdx x.2.2.base x.2.2.advRoLog)] {true}).toReal) ≤
-      (∑ uIdx ∈ Finset.range S.N_id, ∑ bIdx ∈ Finset.range S.N_spk_tot,
-        GapDH P P.isValidDhTriple P.pow8 (fgKeyIndGapDhAdvAt true uIdx bIdx S b A)) :=
-    Finset.sum_le_sum (fun uIdx huIdx =>
-      Finset.sum_le_sum (fun bIdx hbIdx => prob_badKeyIndFgDh1At_le_gapDh S b P hP A uIdx huIdx bIdx
-        hbIdx))
-  have hSumDh3 :
-      (∑ sIdx ∈ Finset.range S.N_send_tot, ∑ bIdx ∈ Finset.range S.N_spk_tot,
-        (𝒟[runKeyIndFgSim S P A.1 >>= fun x =>
-          pure (badKeyIndFgDh3At P b.q_ro sIdx bIdx x.2.2.base x.2.2.advRoLog)] {true}).toReal) ≤
-      (∑ sIdx ∈ Finset.range S.N_send_tot, ∑ bIdx ∈ Finset.range S.N_spk_tot,
-        GapDH P P.isValidDhTriple P.pow8 (fgKeyIndGapDhAdvAt false sIdx bIdx S b A)) :=
-    Finset.sum_le_sum (fun sIdx hsIdx =>
-      Finset.sum_le_sum (fun bIdx hbIdx => prob_badKeyIndFgDh3At_le_gapDh S b P hP A sIdx hsIdx bIdx
-        hbIdx))
-  have hSumDh2 :
-      (∑ sIdx ∈ Finset.range S.N_send_tot, ∑ kIdx ∈ Finset.range S.N_id,
-        (𝒟[runKeyIndFgSim S P A.1 >>= fun x =>
-          pure (badKeyIndFgDh2At P b.q_ro sIdx kIdx x.2.2.base x.2.2.advRoLog)] {true}).toReal) ≤
-      (∑ sIdx ∈ Finset.range S.N_send_tot, ∑ kIdx ∈ Finset.range S.N_id,
-        GapDH P P.isValidDhTriple P.pow8 (fgKeyIndGapDhAdvAtIk sIdx kIdx S b A)) :=
-    Finset.sum_le_sum (fun sIdx hsIdx =>
-      Finset.sum_le_sum (fun kIdx hkIdx => prob_badKeyIndFgDh2At_le_gapDh S b P hP A sIdx hsIdx kIdx
-        hkIdx))
-  have hSumDh4 :
-      (∑ sIdx ∈ Finset.range S.N_send_opk_tot, ∑ oIdx ∈ Finset.range S.N_opk_tot,
-        (𝒟[runKeyIndFgSim S P A.1 >>= fun x =>
-          pure (badKeyIndFgDh4At P b.q_ro sIdx oIdx x.2.2.base x.2.2.advRoLog)] {true}).toReal) ≤
-      (∑ sIdx ∈ Finset.range S.N_send_opk_tot, ∑ oIdx ∈ Finset.range S.N_opk_tot,
-        GapDH P P.isValidDhTriple P.pow8 (fgKeyIndGapDhAdvAtOpk sIdx oIdx S b A)) :=
-    Finset.sum_le_sum (fun sIdx hsIdx =>
-      Finset.sum_le_sum (fun oIdx hoIdx =>
-        prob_badKeyIndFgDh4At_le_gapDh S b P hP A sIdx
-          (Finset.mem_range.mpr (Nat.lt_of_lt_of_le (Finset.mem_range.mp hsIdx)
-            (Nat.le_add_right _ _))) oIdx hoIdx))
+  have hSumDh1 := Finset.sum_le_sum (s := Finset.range S.N_id) (fun uIdx huIdx =>
+    Finset.sum_le_sum (s := Finset.range S.N_spk_tot) (fun bIdx hbIdx =>
+      prob_badKeyIndFgDh1At_le_gapDh S b P hP A uIdx huIdx bIdx hbIdx))
+  have hSumDh3 := Finset.sum_le_sum (s := Finset.range S.N_send_tot) (fun sIdx hsIdx =>
+    Finset.sum_le_sum (s := Finset.range S.N_spk_tot) (fun bIdx hbIdx =>
+      prob_badKeyIndFgDh3At_le_gapDh S b P hP A sIdx hsIdx bIdx hbIdx))
+  have hSumDh2 := Finset.sum_le_sum (s := Finset.range S.N_send_tot) (fun sIdx hsIdx =>
+    Finset.sum_le_sum (s := Finset.range S.N_id) (fun kIdx hkIdx =>
+      prob_badKeyIndFgDh2At_le_gapDh S b P hP A sIdx hsIdx kIdx hkIdx))
+  have hSumDh4 := Finset.sum_le_sum (s := Finset.range S.N_send_opk_tot) (fun sIdx hsIdx =>
+    Finset.sum_le_sum (s := Finset.range S.N_opk_tot) (fun oIdx hoIdx =>
+      prob_badKeyIndFgDh4At_le_gapDh S b P hP A sIdx
+        (Finset.mem_range.mpr (Nat.lt_of_lt_of_le (Finset.mem_range.mp hsIdx) (Nat.le_add_right _ _)))
+        oIdx hoIdx))
   have hEq := sum_gapDh_fgKeyIndGapDhAdv4_eq S P P.isValidDhTriple P.pow8 b A
   linarith
 

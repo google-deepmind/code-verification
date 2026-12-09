@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.N18ChainKeyHmacSwappedKeyAndSeed.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `N18ChainKeyHmacSwappedKeyAndSeed`. -/
@@ -19,9 +21,19 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.N18ChainKeyHmacSwappedKeyAndSeed.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.N18ChainKeyHmacSwappedKeyAndSeed.FastInputs (
-  n18FastKgInpA n18KgFilesA n18FastKgInpB n18KgFilesB n18FastInp0 n18Files0
-  n18FastInp1 n18Files1 n18FastOut1
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.N18ChainKeyHmacSwappedKeyAndSeed.FastInputs (
+  n18FastKgInpARaw n18FastKgInpBRaw n18FastInp0Raw n18FastInp1Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.N18ChainKeyHmacSwappedKeyAndSeed.FastInputs (
+  n18KgFilesA n18KgFilesB n18Files0 n18Files1 n18FastOut1
+)
+
+def n18FastKgInpA : Inputs := toCliInputs n18FastKgInpARaw
+def n18FastKgInpB : Inputs := toCliInputs n18FastKgInpBRaw
+def n18FastInp0 : Inputs := toCliInputs n18FastInp0Raw
+def n18FastInp1 : Inputs := toCliInputs n18FastInp1Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.N18ChainKeyHmacSwappedKeyAndSeed.Files

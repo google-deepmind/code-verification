@@ -61,11 +61,13 @@ open _root_.DY.Libsignal.Composed.Refinement
 open _root_.DY.Libsignal.Composed.Refinement.Cli
 open CryptoVerification.SignalSession (filesOf)
 
+open Symbolic.Swarm.COMPOSED.CompTrace (RndE)
+open Symbolic.Swarm.CREF (iniAliceStartTr)
+open Symbolic.Swarm.CREF.Cli.Slots (initiateDrawsOfCoins)
+
 private theorem coinSplit_init_inv {blob coins : HwBytes} {blk_hw : List MachineEvent}
     (hcs : CoinSplit [.recv blob, .rng coins] blk_hw) :
-    ∃ pieces : List HwBytes,
-      (∀ p ∈ pieces, p ≠ []) ∧
-      pieces.flatten <+: coins ∧
+    ∃ pieces : List HwBytes, (∀ p ∈ pieces, p ≠ []) ∧ pieces.flatten <+: coins ∧
       blk_hw = .recv blob :: pieces.map MachineEvent.rng := by
   cases hcs with
   | keep _ hcs1 =>
@@ -75,8 +77,7 @@ private theorem coinSplit_init_inv {blob coins : HwBytes} {blk_hw : List Machine
       cases hcs2
       exact ⟨_, hne, hpre, by simp⟩
 
-private theorem pieces_eq_of_map_length_and_flatten :
-    ∀ {xs ys : List HwBytes},
+private theorem pieces_eq_of_map_length_and_flatten : ∀ {xs ys : List HwBytes},
       xs.map List.length = ys.map List.length →
       xs.flatten = ys.flatten →
       xs = ys
@@ -91,13 +92,10 @@ private theorem pieces_eq_of_map_length_and_flatten :
 private theorem aliceStart_next_eq_iniAliceStartTr_of_aliceDone {tr : ExecTrace}
     {a b : Participant} {idIdx regIdx : Nat}
     {h : _root_.DY.Libsignal.PQXDH.BundleHandles} {shown : Nat}
-    (hdone : (eventIdx isAliceDone tr ((Move.aliceStart a b idIdx regIdx h shown).next tr)).isSome =
-      true) :
-    ∃ o, (Move.aliceStart a b idIdx regIdx h shown).next tr =
-      Symbolic.Swarm.CREF.iniAliceStartTr tr a b o := by
+    (hdone : (eventIdx isAliceDone tr ((Move.aliceStart a b idIdx regIdx h shown).next tr)).isSome = true) :
+    ∃ o, (Move.aliceStart a b idIdx regIdx h shown).next tr = iniAliceStartTr tr a b o := by
   let Inv : ExecTrace → Prop := fun t =>
-    t = tr ∨ t = tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32) ∨
-      ∃ o, t = Symbolic.Swarm.CREF.iniAliceStartTr tr a b o
+    t = tr ∨ t = tr.append (RndE 32) ∨ ∃ o, t = iniAliceStartTr tr a b o
   have hInv : Inv ((Move.aliceStart a b idIdx regIdx h shown).next tr) := by
     change Inv (((aliceStart a b idIdx regIdx h >>= fun _ => Pure.pure ()).run tr).2.val)
     sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
@@ -106,34 +104,30 @@ private theorem aliceStart_next_eq_iniAliceStartTr_of_aliceDone {tr : ExecTrace}
       (Or.inl rfl) (Or.inr (Or.inl rfl))
     intro ikA ikB _ spk _ pqpk _ opk _ _ _ _ _ _ _ _ _ _ _ _
     refine Or.inr (Or.inr ⟨Symbolic.Swarm.COMPOSED.CompTrace.aliceOut tr ikA ikB spk pqpk opk, ?_⟩)
-    simp only [DY.Traceful.run_eq_1,
-      DY.Random.genRand_eq_1,
-      DY.Network.sendMessage_eq_1,
+    simp only [DY.Traceful.run_eq_1, DY.Random.genRand_eq_1, DY.Network.sendMessage_eq_1,
       _root_.DY.Libsignal.TripleRatchet.traceLength,
       DY.ProtocolEvent.logEvent_eq_1,
       DY.PersistentLocalState.storeLocalState_eq_1,
       DY.PersistentGlobalState.storeGlobalState_eq_1,
       DY.appendEntry_eq_1,
       DY.Traceful.mk_eq_1,
-      Symbolic.Swarm.CREF.iniAliceStartTr,
+      iniAliceStartTr,
       Symbolic.Swarm.CREF.iniAliceStartState]
     dsimp only [Bind.bind, Pure.pure]
-    simp only [DY.Trace.append_eq_1,
-      DY.Trace.length_eq_2, Nat.add_assoc]
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, Nat.add_assoc]
     rfl
   rcases hInv with h0 | h1 | ho
   · rw [h0] at hdone
     simp [eventIdx, newIndices] at hdone
   · rw [h1] at hdone
-    have hat :
-        (((tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32)).at? tr.length :
+    have hat : (((tr.append (RndE 32)).at? tr.length :
           Option (_root_.DY.ProtocolEvent.ExecEntryT _root_.DY.Libsignal.PQXDH.PQXDHEvent))) =
           none := by
       simp only [_root_.DY.Trace.at?, DY.Trace.append_eq_1, DY.Trace.at_eq_2]
       split
       · rfl
       · rfl
-    have hlen1 : (tr.append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32)).length = tr.length + 1 := by
+    have hlen1 : (tr.append (RndE 32)).length = tr.length + 1 := by
       simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     unfold eventIdx newIndices at hdone
     rw [hlen1, Nat.add_sub_cancel_left] at hdone
@@ -143,43 +137,35 @@ private theorem aliceStart_next_eq_iniAliceStartTr_of_aliceDone {tr : ExecTrace}
 private theorem aliceStart_vis_eq_of_aliceDone {tr : ExecTrace} {a b : Participant}
     {idIdx regIdx : Nat} {h : _root_.DY.Libsignal.PQXDH.BundleHandles} {shown : Nat}
     (hanc : (Move.aliceStart a b idIdx regIdx h shown).LogsSessionCompletion tr)
-    (hdone : (eventIdx isAliceDone tr ((Move.aliceStart a b idIdx regIdx h shown).next tr)).isSome =
-      true) :
+    (hdone : (eventIdx isAliceDone tr ((Move.aliceStart a b idIdx regIdx h shown).next tr)).isSome = true) :
     (Move.aliceStart a b idIdx regIdx h shown).vis tr =
-      (⟨.recv, received tr ([h.spk, h.spkSig, h.pqpk, h.pqpkSig] ++ h.opk.toList), .bundle,
-          none⟩ : VisEntry) ::
+      (⟨.recv, received tr ([h.spk, h.spkSig, h.pqpk, h.pqpkSig] ++ h.opk.toList), .bundle, none⟩ : VisEntry) ::
         (rngEntry (randTerm tr.length 32) :: kyberCoinEntries (randTerm (tr.length + 1) 32) ++
           [{ rngEntry (randTerm (tr.length + 2) 32) with anchor := some (tr.length + 5) }]) := by
   obtain ⟨o, htr'⟩ := aliceStart_next_eq_iniAliceStartTr_of_aliceDone hdone
   have hexp : exposures tr ((Move.aliceStart a b idIdx regIdx h shown).next tr) = [] := by
     rw [htr']; exact Symbolic.Swarm.CREF.exposures_iniAliceStartTr tr a b o
-  have hev : eventIdx isAliceDone tr ((Move.aliceStart a b idIdx regIdx h shown).next tr) =
-      some (tr.length + 5) := by
+  have hev : eventIdx isAliceDone tr ((Move.aliceStart a b idIdx regIdx h shown).next tr) = some (tr.length + 5) := by
     rw [htr']; exact Symbolic.Swarm.CREF.eventIdx_isAliceDone_iniAliceStartTr tr a b o
   obtain ⟨v_anc, hv_anc, hva⟩ := hanc.2 (tr.length + 5) hev
-  have hv_take : v_anc ∈
-      (aliceVis tr ((Move.aliceStart a b idIdx regIdx h shown).next tr) h).take shown := by
+  have hv_take : v_anc ∈ (aliceVis tr ((Move.aliceStart a b idIdx regIdx h shown).next tr) h).take shown := by
     dsimp only [Move.vis] at hv_anc
     rw [hexp, List.append_nil] at hv_anc
     exact hv_anc
-  have hlen35 : 35 ≤
-      ((aliceVis tr ((Move.aliceStart a b idIdx regIdx h shown).next tr) h).take shown).length :=
+  have hlen35 : 35 ≤ ((aliceVis tr ((Move.aliceStart a b idIdx regIdx h shown).next tr) h).take shown).length :=
     Symbolic.Swarm.CREF.XplSteps.xpl_aliceVis_take_anchor hv_take (by rw [hva]; simp)
   have hshown : 35 ≤ shown := by rw [List.length_take] at hlen35; omega
   have hvis_len :=
     Symbolic.Swarm.CREF.CliPure.IniPure.ini_aliceVis_length_le_35 tr
       ((Move.aliceStart a b idIdx regIdx h shown).next tr) h
   dsimp only [Move.vis]
-  rw [hexp, List.append_nil,
-    List.take_of_length_le (Nat.le_trans hvis_len hshown)]
+  rw [hexp, List.append_nil, List.take_of_length_le (Nat.le_trans hvis_len hshown)]
   unfold aliceVis
-  rw [htr', Symbolic.Swarm.CREF.newRandoms_iniAliceStartTr,
-    Symbolic.Swarm.CREF.eventIdx_isAliceDone_iniAliceStartTr]
+  rw [htr', Symbolic.Swarm.CREF.newRandoms_iniAliceStartTr, Symbolic.Swarm.CREF.eventIdx_isAliceDone_iniAliceStartTr]
   rfl
 
 private theorem forall2_map_snoc_inv {α β γ : Type} {R : β → γ → Prop} {f : α → β} :
-    ∀ {xs : List α} {ys : List γ} {y : γ},
-      List.Forall₂ R (xs.map f) (ys ++ [y]) →
+    ∀ {xs : List α} {ys : List γ} {y : γ}, List.Forall₂ R (xs.map f) (ys ++ [y]) →
       ∃ xs' x, xs = xs' ++ [x] ∧ List.Forall₂ R (xs'.map f) ys ∧ R (f x) y
   | [], _ :: _, _, h => nomatch h
   | [], [], _, h => nomatch h
@@ -191,9 +177,7 @@ private theorem forall2_map_snoc_inv {α β γ : Type} {R : β → γ → Prop} 
 
 private theorem map_length_of_forall2_kyberCoin {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ent : _root_.DY.Bytes} :
-    ∀ {ps : List HwBytes} {ks : List Nat},
-      List.Forall₂ (EventMatchesEntry interp r S g)
-        (ps.map MachineEvent.rng)
+    ∀ {ps : List HwBytes} {ks : List Nat}, List.Forall₂ (EventMatchesEntry interp r S g) (ps.map MachineEvent.rng)
         (ks.map fun j => ⟨.rng, [ent], .kyberCoin j, none⟩) →
       ps.map List.length = List.replicate ks.length 4
   | [], [], .nil => rfl
@@ -205,19 +189,14 @@ private theorem map_length_of_forall2_kyberCoin {interp : ExternInterpretation} 
 theorem init_cut_eq_of_aliceDone {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {tr : ExecTrace} {a b : Participant} {idIdx regIdx : Nat}
     {h : _root_.DY.Libsignal.PQXDH.BundleHandles} {shown : Nat} {blob coins : HwBytes}
-    {blk_hw : List MachineEvent}
-    (hcoins : coins.length = 192)
-    (hrng : ∀ (v : VisEntry) (t : _root_.DY.Bytes),
+    {blk_hw : List MachineEvent} (hcoins : coins.length = 192) (hrng : ∀ (v : VisEntry) (t : _root_.DY.Bytes),
       v ∈ (Move.aliceStart a b idIdx regIdx h shown).vis tr →
       v.kind = .rng → v.layout = .single → v.terms = [t] → (gamma interp S g t).length = 32)
     (hanc : (Move.aliceStart a b idIdx regIdx h shown).LogsSessionCompletion tr)
-    (hdone : (eventIdx isAliceDone tr ((Move.aliceStart a b idIdx regIdx h shown).next tr)).isSome =
-      true)
-    (hcs : CoinSplit [.recv blob, .rng coins] blk_hw)
-    (hmatch : List.Forall₂ (EventMatchesEntry interp r S g) blk_hw
+    (hdone : (eventIdx isAliceDone tr ((Move.aliceStart a b idIdx regIdx h shown).next tr)).isSome = true)
+    (hcs : CoinSplit [.recv blob, .rng coins] blk_hw) (hmatch : List.Forall₂ (EventMatchesEntry interp r S g) blk_hw
       ((Move.aliceStart a b idIdx regIdx h shown).vis tr)) :
-    blk_hw = .recv blob ::
-      (Symbolic.Swarm.CREF.Cli.Slots.initiateDrawsOfCoins coins).map MachineEvent.rng := by
+    blk_hw = .recv blob :: (initiateDrawsOfCoins coins).map MachineEvent.rng := by
   obtain ⟨pieces, _, hpre, rfl⟩ := coinSplit_init_inv hcs
   have hvis_eq := aliceStart_vis_eq_of_aliceDone hanc hdone
   have hlen0 : (gamma interp S g (randTerm tr.length 32)).length = 32 :=
@@ -248,12 +227,10 @@ theorem init_cut_eq_of_aliceDone {interp : ExternInterpretation} {r : ProtocolSe
         have hmid_len : ps_mid.map List.length = List.replicate 32 4 := by
           unfold kyberCoinEntries at hm_kc
           simpa using map_length_of_forall2_kyberCoin hm_kc
-        have hmap_len : (p0 :: (ps_mid ++ [p33])).map List.length =
-            Symbolic.Swarm.CREF.initiateFullDrawLengths := by
+        have hmap_len : (p0 :: (ps_mid ++ [p33])).map List.length = Symbolic.Swarm.CREF.initiateFullDrawLengths := by
           simp [hp0_len, hmid_len, hp33_len, Symbolic.Swarm.CREF.initiateFullDrawLengths]
         have htgt_len := Symbolic.Swarm.CREF.CliPure.initiateDrawsOfCoins_lengths hcoins
-        have hlen_eq : (p0 :: (ps_mid ++ [p33])).map List.length =
-            (Symbolic.Swarm.CREF.Cli.Slots.initiateDrawsOfCoins coins).map List.length :=
+        have hlen_eq : (p0 :: (ps_mid ++ [p33])).map List.length = (initiateDrawsOfCoins coins).map List.length :=
           hmap_len.trans htgt_len.symm
         have hflat_len : (p0 :: (ps_mid ++ [p33])).flatten.length = coins.length := by
           rw [List.length_flatten, hlen_eq, ← List.length_flatten,
@@ -266,8 +243,7 @@ theorem init_cut_eq_of_aliceDone {interp : ExternInterpretation} {r : ProtocolSe
           omega
         subst hrest_nil
         rw [List.append_nil] at hrest
-        have hflat_eq : (p0 :: (ps_mid ++ [p33])).flatten =
-            (Symbolic.Swarm.CREF.Cli.Slots.initiateDrawsOfCoins coins).flatten :=
+        have hflat_eq : (p0 :: (ps_mid ++ [p33])).flatten = (initiateDrawsOfCoins coins).flatten :=
           hrest.trans (Symbolic.Swarm.CREF.CliPure.initiateDrawsOfCoins_flatten hcoins).symm
         rw [pieces_eq_of_map_length_and_flatten hlen_eq hflat_eq]
 

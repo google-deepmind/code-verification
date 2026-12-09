@@ -51,8 +51,7 @@ open Symbolic.Swarm.TRREF.SpqrSemOf (bytesToVec)
 @[expose] def IsScrubbedPath (p : String) : Bool :=
   SamePath p coinsFile || (Arm64.normalizePath p).head? == some bundleDir
 
-theorem isScrubbedPath_congr {p q : String}
-    (h : Arm64.normalizePath p = Arm64.normalizePath q) :
+theorem isScrubbedPath_congr {p q : String} (h : Arm64.normalizePath p = Arm64.normalizePath q) :
     IsScrubbedPath p = IsScrubbedPath q := by
   simp [IsScrubbedPath, SamePath, h]
 
@@ -83,12 +82,10 @@ theorem isScrubbedPath_encodeDirFor (P : PEParams) {aA aB : Address}
   · dsimp only; decide
   · dsimp only; decide
   · cases hp : st.peerId <;> simp [hp] at h; subst h; dsimp only
-    exact not_scrubbed_two
-      (normalizePath_identityFile_of_valid (validCliAddress_addrOfParty hv _))
+    exact not_scrubbed_two (normalizePath_identityFile_of_valid (validCliAddress_addrOfParty hv _))
       (by decide) (by decide)
   · cases hs : st.session <;> simp [hs] at h; subst h; dsimp only
-    exact not_scrubbed_two
-      (normalizePath_sessionFile_of_valid (validCliAddress_addrOfParty hv _))
+    exact not_scrubbed_two (normalizePath_sessionFile_of_valid (validCliAddress_addrOfParty hv _))
       (by decide) (by decide)
   · dsimp only
     exact not_scrubbed_two (by simpa [signedPreKeyFile] using normalizePath_dir_nat_suf (d := "signed-pre-keys") (suf := "") i.toNat (by decide) (by decide) (by decide) (by decide)) (by decide) (by decide)
@@ -107,8 +104,7 @@ theorem isScrubbedPath_encodeDir (P : PEParams) (st : PqParty) :
   rw [← encodeDirFor_partyAddress]
   exact isScrubbedPath_encodeDirFor P validAddressPair_partyAddress st
 
-theorem isScrubbedPath_bundle_files (b : PublicBundle) :
-    ∀ f ∈ b.files bundleDir, IsScrubbedPath f.1 = true := by
+theorem isScrubbedPath_bundle_files (b : PublicBundle) : ∀ f ∈ b.files bundleDir, IsScrubbedPath f.1 = true := by
   intro f hf; unfold PublicBundle.files at hf
   rcases ho : b.oneTime with _ | ⟨_, _⟩ <;>
     simp only [ho, List.append_nil, List.cons_append, List.nil_append, List.mem_cons,
@@ -117,8 +113,7 @@ theorem isScrubbedPath_bundle_files (b : PublicBundle) :
   · rcases hf with rfl | rfl | rfl | rfl | rfl <;> (dsimp only; decide)
 
 private theorem optFold_ne_none_of_init :
-    ∀ (files : List (String × HwBytes)) (p : String) (init : Option HwBytes), init ≠ none →
-      files.foldl (fun acc kv =>
+    ∀ (files : List (String × HwBytes)) (p : String) (init : Option HwBytes), init ≠ none → files.foldl (fun acc kv =>
         if Arm64.normalizePath p == Arm64.normalizePath kv.1 then some kv.2 else acc) init ≠ none
   | [], _, _, h => h
   | _ :: tl, p, init, h => by
@@ -126,8 +121,7 @@ private theorem optFold_ne_none_of_init :
     split_ifs <;> [exact optFold_ne_none_of_init tl p _ (by simp); exact optFold_ne_none_of_init tl p init h]
 
 theorem filesOf_ne_none_of_mem {files : List (String × HwBytes)} (hreg : RegularFileList files)
-    {p : String} {g : String × HwBytes} (hmem : g ∈ files)
-    (heq : Arm64.normalizePath p = Arm64.normalizePath g.1) :
+    {p : String} {g : String × HwBytes} (hmem : g ∈ files) (heq : Arm64.normalizePath p = Arm64.normalizePath g.1) :
     filesOf files p ≠ none := by
   rw [filesOf_eq_optFold hreg]
   induction files with
@@ -212,15 +206,13 @@ theorem scrub_filesOf_pqInputsFor_reject (P : PEParams) {aA aB : Address}
     (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
     (st : PqParty) (cmd : Cmd) (extra : List (String × HwBytes)) (coins stdin : HwBytes)
     (hextra_reg : RegularFileList extra) (hextra_scr : ∀ f ∈ extra, IsScrubbedPath f.1 = true) :
-    scrub (filesOf (pqInputsFor P aA aB st cmd extra coins stdin).files) =
-      filesOf (encodeDirFor P aA aB st) := by
+    scrub (filesOf (pqInputsFor P aA aB st cmd extra coins stdin).files) = filesOf (encodeDirFor P aA aB st) := by
   funext p
   have hex_reg : RegularFileList (extra ++ [(coinsFile, coins)]) :=
     hextra_reg.append (regularFile_root (by decide) (by decide) (by decide) (by decide))
   have hex_scr : ∀ f ∈ extra ++ [(coinsFile, coins)], IsScrubbedPath f.1 = true := fun f hf =>
     (List.mem_append.mp hf).elim (hextra_scr f) (fun h => by rw [List.mem_singleton.mp h]; dsimp only; decide)
-  change (if IsScrubbedPath p then none
-    else filesOf (encodeDirFor P aA aB st ++ extra ++ [(coinsFile, coins)]) p) =
+  change (if IsScrubbedPath p then none else filesOf (encodeDirFor P aA aB st ++ extra ++ [(coinsFile, coins)]) p) =
       filesOf (encodeDirFor P aA aB st) p
   cases hs : IsScrubbedPath p
   · simp only [Bool.false_eq_true, ↓reduceIte, List.append_assoc]
@@ -247,15 +239,13 @@ theorem scrub_filesOf_pqInputsFor_accept (P : PEParams) {aA aB : Address}
     (st st' : PqParty) (cmd : Cmd) (extra : List (String × HwBytes)) (coins stdin : HwBytes)
     (hextra_reg : RegularFileList extra) (hextra_scr : ∀ f ∈ extra, IsScrubbedPath f.1 = true)
     (hsub : ∀ f ∈ encodeDirFor P aA aB st, ∃ g ∈ encodeDirFor P aA aB st', f.1 = g.1) :
-    scrub (filesOf ((pqInputsFor P aA aB st cmd extra coins stdin).files ++
-        encodeDirFor P aA aB st')) =
+    scrub (filesOf ((pqInputsFor P aA aB st cmd extra coins stdin).files ++ encodeDirFor P aA aB st')) =
       filesOf (encodeDirFor P aA aB st') := by
   funext p
   have hi_reg : RegularFileList (pqInputsFor P aA aB st cmd extra coins stdin).files :=
     ((regularFileList_encodeDirFor P hv st).append hextra_reg).append
       (regularFile_root (by decide) (by decide) (by decide) (by decide))
-  have hrej := congrFun
-    (scrub_filesOf_pqInputsFor_reject P hv st cmd extra coins stdin hextra_reg hextra_scr) p
+  have hrej := congrFun (scrub_filesOf_pqInputsFor_reject P hv st cmd extra coins stdin hextra_reg hextra_scr) p
   change (if IsScrubbedPath p then none else _) = _ at hrej ⊢
   cases hs : IsScrubbedPath p
   · simp only [hs, Bool.false_eq_true, ↓reduceIte] at hrej ⊢
@@ -280,8 +270,7 @@ theorem scrub_filesOf_pqInputs_accept (P : PEParams) (st st' : PqParty) (cmd : C
     (extra : List (String × HwBytes)) (coins stdin : HwBytes)
     (hextra_reg : RegularFileList extra) (hextra_scr : ∀ f ∈ extra, IsScrubbedPath f.1 = true)
     (hsub : ∀ f ∈ encodeDir P st, ∃ g ∈ encodeDir P st', f.1 = g.1) :
-    scrub (filesOf ((pqInputs P st cmd extra coins stdin).files ++ encodeDir P st')) =
-      filesOf (encodeDir P st') := by
+    scrub (filesOf ((pqInputs P st cmd extra coins stdin).files ++ encodeDir P st')) = filesOf (encodeDir P st') := by
   rw [← pqInputsFor_partyAddress, ← encodeDirFor_partyAddress]
   rw [← encodeDirFor_partyAddress, ← encodeDirFor_partyAddress] at hsub
   exact scrub_filesOf_pqInputsFor_accept P validAddressPair_partyAddress st st' cmd extra coins
@@ -293,17 +282,14 @@ theorem scrub_agreeExcept_pqInputsFor_accept (P : PEParams) {aA aB : Address}
     (files : DirectorySnapshot)
     (hextra_reg : RegularFileList extra) (hextra_scr : ∀ f ∈ extra, IsScrubbedPath f.1 = true)
     (hsub : ∀ f ∈ encodeDirFor P aA aB st, ∃ g ∈ encodeDirFor P aA aB st', f.1 = g.1)
-    (hag : ∀ q, Arm64.normalizePath q ≠
-        Arm64.normalizePath (sessionFile (addrOfParty aA aB st.party.other)) →
-      files q = filesOf ((pqInputsFor P aA aB st cmd extra coins stdin).files ++
-        encodeDirFor P aA aB st') q) :
+    (hag : ∀ q, Arm64.normalizePath q ≠ Arm64.normalizePath (sessionFile (addrOfParty aA aB st.party.other)) →
+      files q = filesOf ((pqInputsFor P aA aB st cmd extra coins stdin).files ++ encodeDirFor P aA aB st') q) :
     ∀ q, SamePath q (sessionFile (addrOfParty aA aB st.party.other)) = false →
       scrub files q = filesOf (encodeDirFor P aA aB st') q := by
   intro q hq
   have hacc := congrFun
     (scrub_filesOf_pqInputsFor_accept P hv st st' cmd extra coins stdin hextra_reg hextra_scr hsub) q
-  have hne : Arm64.normalizePath q ≠
-      Arm64.normalizePath (sessionFile (addrOfParty aA aB st.party.other)) :=
+  have hne : Arm64.normalizePath q ≠ Arm64.normalizePath (sessionFile (addrOfParty aA aB st.party.other)) :=
     beq_eq_false_iff_ne.mp hq
   change (if IsScrubbedPath q then none else _) = _ at hacc ⊢
   cases hs : IsScrubbedPath q <;> simp only [hs, Bool.false_eq_true, ↓reduceIte] at hacc ⊢
@@ -317,8 +303,7 @@ theorem scrub_agreeExcept_pqInputs_accept {r : ProtocolSetup} (P : PEParams) (st
     (hsub : ∀ f ∈ encodeDir P st, ∃ g ∈ encodeDir P st', f.1 = g.1)
     (hag : ∀ q, Arm64.normalizePath q ≠ Arm64.normalizePath (sessionFile (partyAddress st.party.other)) →
       files q = filesOf ((pqInputs P st cmd extra coins stdin).files ++ encodeDir P st') q) :
-    ∀ q, SamePath q (sessionPathOf r r.bob) = false →
-      scrub files q = filesOf (encodeDir P st') q := by
+    ∀ q, SamePath q (sessionPathOf r r.bob) = false → scrub files q = filesOf (encodeDir P st') q := by
   intro q hq
   rw [← encodeDirFor_partyAddress]
   rw [← encodeDirFor_partyAddress, ← encodeDirFor_partyAddress] at hsub
@@ -379,8 +364,7 @@ theorem keysFor_bob_of_pqPartyInvFor {interp : ExternInterpretation} {P : PEPara
     k.spkId = r.spkId ∧ k.spkPriv = bytesToVec 32 (secretBytes r 2) ∧
     k.kpkId = r.kpkId ∧ k.kpkPub = bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)) ∧
     k.kpkSec = bytesToVec 3168 (r.kyberSecB.drop 1) ∧
-    ((m.opkId = none ∧ k.opk = none) ∨
-     (r.withOpk = true ∧ m.opkId = some r.opkId ∧
+    ((m.opkId = none ∧ k.opk = none) ∨ (r.withOpk = true ∧ m.opkId = some r.opkId ∧
       k.opk = some (r.opkId, bytesToVec 32 (secretBytes r 6)) ∧
       stB.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))])) := by
   obtain ⟨hsig, hkot, hot, ⟨seen, hklr, _, _⟩⟩ := hB.bob_stores hne.symm
@@ -405,14 +389,12 @@ theorem keysFor_bob_of_pqPartyInvFor {interp : ExternInterpretation} {P : PEPara
 
 theorem keysFor_bob_of_pqPartyInv {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
     {accepted : List HwBytes} {stB : PqParty} {d : DirectorySnapshot} {m : PreKeyMessageFields} {k : ResponderPreKeySecrets}
-    (hne : r.alice ≠ r.bob) (hB : PqPartyInv interp P r accepted r.bob stB d)
-    (hk : preKeysNamedBy stB m = some k) :
+    (hne : r.alice ≠ r.bob) (hB : PqPartyInv interp P r accepted r.bob stB d) (hk : preKeysNamedBy stB m = some k) :
     m.spkId = r.spkId ∧ m.kpkId = r.kpkId ∧
     k.spkId = r.spkId ∧ k.spkPriv = bytesToVec 32 (secretBytes r 2) ∧
     k.kpkId = r.kpkId ∧ k.kpkPub = bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)) ∧
     k.kpkSec = bytesToVec 3168 (r.kyberSecB.drop 1) ∧
-    ((m.opkId = none ∧ k.opk = none) ∨
-     (r.withOpk = true ∧ m.opkId = some r.opkId ∧
+    ((m.opkId = none ∧ k.opk = none) ∨ (r.withOpk = true ∧ m.opkId = some r.opkId ∧
       k.opk = some (r.opkId, bytesToVec 32 (secretBytes r 6)) ∧
       stB.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))])) :=
   keysFor_bob_of_pqPartyInvFor hne (pqPartyInvFor_partyAddress_iff.mpr hB) hk
@@ -420,14 +402,12 @@ theorem keysFor_bob_of_pqPartyInv {interp : ExternInterpretation} {P : PEParams}
 private theorem pqPartyInvFor_update_session {interp : ExternInterpretation} {P : PEParams}
     {aA aB : Address} {r : ProtocolSetup} {accepted : List HwBytes} {p : Participant}
     {st : PqParty} {d : DirectorySnapshot} {k : IdentityKey} {x : RecordExtras}
-    {g' : GhostState HwBytes}
-    (hinv : PqPartyInvFor interp P aA aB r accepted p st d) (ht : st.trusts k = true)
+    {g' : GhostState HwBytes} (hinv : PqPartyInvFor interp P aA aB r accepted p st d) (ht : st.trusts k = true)
     (hreach : (∃ g₀, ReachablePqxdhSessionFor P aA aB st.me x g₀ ∧
         g₀.party = g'.party ∧ g₀.session = g'.session) ∧ g'.party = st.party) :
     PqPartyInvFor interp P aA aB r accepted p { st with peerId := some k, session := some (x, g') }
       (filesOf (encodeDirFor P aA aB { st with peerId := some k, session := some (x, g') })) ∧
-    (∀ f ∈ encodeDirFor P aA aB st,
-      ∃ g ∈ encodeDirFor P aA aB { st with peerId := some k, session := some (x, g') },
+    (∀ f ∈ encodeDirFor P aA aB st, ∃ g ∈ encodeDirFor P aA aB { st with peerId := some k, session := some (x, g') },
         f.1 = g.1) := by
   have hpeer := peerId_eq_of_trustsFor hinv ht
   have hkot := (pqPartyInvFor_store_bounds hinv).2.2.1
@@ -453,27 +433,23 @@ theorem pqPartyInvFor_of_pqInitModelFor {interp : ExternInterpretation} {P : PEP
     rcases xg with ⟨x, g⟩; rw [hi] at hmod
     rcases Option.some.inj (Option.some.inj hmod) with ⟨rfl, rfl⟩
     exact ⟨rfl, pqPartyInvFor_update_session hinv ht
-      ⟨⟨g, ReachablePqxdhSessionFor.initiate X st.party st.me b tape x g hi, rfl, rfl⟩,
-        initiateState_party hi⟩⟩
+      ⟨⟨g, ReachablePqxdhSessionFor.initiate X st.party st.me b tape x g hi, rfl, rfl⟩, initiateState_party hi⟩⟩
 
 theorem pqPartyInv_of_pqInitModel {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
     {accepted : List HwBytes} {p : Participant} {st st' : PqParty} {d : DirectorySnapshot}
     {X : UnreachedPqxdhPrimitives} {b : PreKeyBundleFields} {tape : List.Vector (BitVec 8) initiateTapeLen} {out : HwBytes}
-    (hinv : PqPartyInv interp P r accepted p st d)
-    (hmod : pqInitModel X P st b tape = some (some (st', out))) :
+    (hinv : PqPartyInv interp P r accepted p st d) (hmod : pqInitModel X P st b tape = some (some (st', out))) :
     out = [] ∧
     PqPartyInv interp P r accepted p st' (filesOf (encodeDir P st')) ∧
     (∀ f ∈ encodeDir P st, ∃ g ∈ encodeDir P st', f.1 = g.1) := by
-  obtain ⟨hout, hinv', hsub⟩ :=
-    pqPartyInvFor_of_pqInitModelFor (pqPartyInvFor_partyAddress_iff.mpr hinv) hmod
+  obtain ⟨hout, hinv', hsub⟩ := pqPartyInvFor_of_pqInitModelFor (pqPartyInvFor_partyAddress_iff.mpr hinv) hmod
   simp only [encodeDirFor_partyAddress] at hinv' hsub
   exact ⟨hout, pqPartyInvFor_partyAddress_iff.mp hinv', hsub⟩
 
 theorem pqPartyInvFor_of_pqSendModelFor {interp : ExternInterpretation} {P : PEParams}
     {aA aB : Address} {r : ProtocolSetup} {accepted : List HwBytes} {p : Participant}
     {st st' : PqParty} {d : DirectorySnapshot} {m coins out : HwBytes}
-    (hinv : PqPartyInvFor interp P aA aB r accepted p st d)
-    (hwf : PqxdhPartyInSpecDomainFor P aA aB st)
+    (hinv : PqPartyInvFor interp P aA aB r accepted p st d) (hwf : PqxdhPartyInSpecDomainFor P aA aB st)
     (hmod : pqSendModelFor P aA aB st m coins = some (some (st', out))) :
     PqPartyInvFor interp P aA aB r accepted p st' (filesOf (encodeDirFor P aA aB st')) ∧
     (∀ f ∈ encodeDirFor P aA aB st, ∃ g ∈ encodeDirFor P aA aB st', f.1 = g.1) := by
@@ -496,8 +472,7 @@ theorem pqPartyInvFor_of_pqSendModelFor {interp : ExternInterpretation} {P : PEP
         obtain ⟨⟨g₀, hR₀, hp₀, hs₀⟩, hgp, hlen_g⟩ := hwf.1 x g hsess
         have hlen₀ : (encodeRecordUnderExtras (fun _ => x) g₀).length < 2 ^ 31 := by
           unfold encodeRecordUnderExtras at hlen_g ⊢; rwa [hs₀]
-        refine pqPartyInvFor_update_session hinv ht
-          ⟨⟨((pqxdhSessionParamsFor P aA aB).send g₀ m coins).1,
+        refine pqPartyInvFor_update_session hinv ht ⟨⟨((pqxdhSessionParamsFor P aA aB).send g₀ m coins).1,
             ReachablePqxdhSessionFor.send m coins hR₀ hlen₀, ?_⟩, hgp⟩
         unfold Params.send
         rw [show (pqxdhSessionParamsFor P aA aB).C = P.C from rfl,
@@ -507,8 +482,7 @@ theorem pqPartyInvFor_of_pqSendModelFor {interp : ExternInterpretation} {P : PEP
 
 theorem pqPartyInv_of_pqSendModel {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
     {accepted : List HwBytes} {p : Participant} {st st' : PqParty} {d : DirectorySnapshot}
-    {m coins out : HwBytes}
-    (hinv : PqPartyInv interp P r accepted p st d) (hwf : PqxdhPartyInSpecDomain P st)
+    {m coins out : HwBytes} (hinv : PqPartyInv interp P r accepted p st d) (hwf : PqxdhPartyInSpecDomain P st)
     (hmod : pqSendModel P st m coins = some (some (st', out))) :
     PqPartyInv interp P r accepted p st' (filesOf (encodeDir P st')) ∧
     (∀ f ∈ encodeDir P st, ∃ g ∈ encodeDir P st', f.1 = g.1) := by
@@ -521,8 +495,7 @@ theorem pqPartyInv_of_pqSendModel {interp : ExternInterpretation} {P : PEParams}
 theorem pqPartyInvFor_of_pqRecvWhisperModelFor {interp : ExternInterpretation} {P : PEParams}
     {aA aB : Address} {r : ProtocolSetup} {accepted : List HwBytes} {p : Participant}
     {st st' : PqParty} {d : DirectorySnapshot} {body out : HwBytes} {rc : BitVec 256}
-    (hinv : PqPartyInvFor interp P aA aB r accepted p st d)
-    (hwf : PqxdhPartyInSpecDomainFor P aA aB st)
+    (hinv : PqPartyInvFor interp P aA aB r accepted p st d) (hwf : PqxdhPartyInSpecDomainFor P aA aB st)
     (hmod : pqRecvWhisperModelFor P aA aB st body rc = some (some (st', out))) :
     PqPartyInvFor interp P aA aB r accepted p st' (filesOf (encodeDirFor P aA aB st')) ∧
     (∀ f ∈ encodeDirFor P aA aB st, ∃ g ∈ encodeDirFor P aA aB st', f.1 = g.1) := by
@@ -567,8 +540,7 @@ theorem pqPartyInv_of_pqRecvWhisperModel {interp : ExternInterpretation} {P : PE
     (hmod : pqRecvWhisperModel P st body rc = some (some (st', out))) :
     PqPartyInv interp P r accepted p st' (filesOf (encodeDir P st')) ∧
     (∀ f ∈ encodeDir P st, ∃ g ∈ encodeDir P st', f.1 = g.1) := by
-  obtain ⟨hinv', hsub⟩ := pqPartyInvFor_of_pqRecvWhisperModelFor
-    (pqPartyInvFor_partyAddress_iff.mpr hinv)
+  obtain ⟨hinv', hsub⟩ := pqPartyInvFor_of_pqRecvWhisperModelFor (pqPartyInvFor_partyAddress_iff.mpr hinv)
     (pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr hwf)
     (by rwa [pqRecvWhisperModelFor_partyAddress])
   simp only [encodeDirFor_partyAddress] at hinv' hsub
@@ -588,11 +560,9 @@ theorem pqPartyInvFor_of_pqRecvPrekeyModelFor_fresh {interp : ExternInterpretati
     {d : DirectorySnapshot} {X : UnreachedPqxdhPrimitives} {m : PreKeyMessageFields}
     {rc : BitVec 256} {out : HwBytes}
     (hne : r.alice ≠ r.bob) (hB : PqPartyInvFor interp P aA aB r accepted r.bob stB d)
-    (hmod : pqRecvPrekeyModelFor X P aA aB { stB with session := none } m rc =
-      some (some (st', out))) :
+    (hmod : pqRecvPrekeyModelFor X P aA aB { stB with session := none } m rc = some (some (st', out))) :
     djbKey m.baseKey ∉ accepted ∧
-    PqPartyInvFor interp P aA aB r (accepted ++ [djbKey m.baseKey]) r.bob st'
-      (filesOf (encodeDirFor P aA aB st')) ∧
+    PqPartyInvFor interp P aA aB r (accepted ++ [djbKey m.baseKey]) r.bob st' (filesOf (encodeDirFor P aA aB st')) ∧
     (∀ f ∈ encodeDirFor P aA aB stB, ∃ g ∈ encodeDirFor P aA aB st', f.1 = g.1) := by
   unfold pqRecvPrekeyModelFor at hmod
   cases htry : SignalMessage.tryFrom protoSignalCodec m.inner with
@@ -614,8 +584,7 @@ theorem pqPartyInvFor_of_pqRecvPrekeyModelFor_fresh {interp : ExternInterpretati
       · rw [hrs] at hmod; dsimp only at hmod
         obtain ⟨hsig, hkot, hot_inv, ⟨seen, hklr, hseen_spk, hseen_acc⟩⟩ := hB.bob_stores hne.symm
         let st1 : PqParty := { stB with session := none, kyberOneTime := [], kyberLastResort :=
-          [(r.kpkId, ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)),
-            bytesToVec 3168 (r.kyberSecB.drop 1),
+          [(r.kpkId, ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)), bytesToVec 3168 (r.kyberSecB.drop 1),
             bytesToVec 64 (r.opaqueBytes (setupPublic r 7)), 0⟩, seen ++ [(r.spkId, m.baseKey)])] }
         have hmk : markKyberUsed { stB with session := none } m =
             if 37 * seen.length > fileCapBytes ∨ (r.spkId, m.baseKey) ∈ seen then none else some st1 := by
@@ -642,8 +611,7 @@ theorem pqPartyInvFor_of_pqRecvPrekeyModelFor_fresh {interp : ExternInterpretati
             encodeDirFor_sub_of_fields rf_pty hpeer rfl (by rw [rf_sig]) hot_fst hkot
               rf_kot (by rw [rf_klr]; simp [st1, hklr])⟩
           · intro _
-            refine ⟨rf_sig.trans hsig, rf_kot, ?_,
-              ⟨seen ++ [(r.spkId, m.baseKey)], rf_klr,
+            refine ⟨rf_sig.trans hsig, rf_kot, ?_, ⟨seen ++ [(r.spkId, m.baseKey)], rf_klr,
                 fun q hq => (List.mem_append.mp hq).elim (hseen_spk q) fun h2 => by
                   rw [List.mem_singleton.mp h2], ?_⟩⟩
             · rcases hopk_case with ⟨hop_none, _⟩ | ⟨hyes, hop_some, _, hot_stB⟩
@@ -664,11 +632,9 @@ theorem pqPartyInv_of_pqRecvPrekeyModel_fresh {interp : ExternInterpretation} {P
     {r : ProtocolSetup} {accepted : List HwBytes} {stB st' : PqParty} {d : DirectorySnapshot}
     {X : UnreachedPqxdhPrimitives} {m : PreKeyMessageFields} {rc : BitVec 256} {out : HwBytes}
     (hne : r.alice ≠ r.bob) (hB : PqPartyInv interp P r accepted r.bob stB d)
-    (hmod : pqRecvPrekeyModel X P { stB with session := none } m rc =
-      some (some (st', out))) :
+    (hmod : pqRecvPrekeyModel X P { stB with session := none } m rc = some (some (st', out))) :
     djbKey m.baseKey ∉ accepted ∧
-    PqPartyInv interp P r (accepted ++ [djbKey m.baseKey]) r.bob st'
-      (filesOf (encodeDir P st')) ∧
+    PqPartyInv interp P r (accepted ++ [djbKey m.baseKey]) r.bob st' (filesOf (encodeDir P st')) ∧
     (∀ f ∈ encodeDir P stB, ∃ g ∈ encodeDir P st', f.1 = g.1) := by
   obtain ⟨hnot, hinv', hsub⟩ := pqPartyInvFor_of_pqRecvPrekeyModelFor_fresh hne
     (pqPartyInvFor_partyAddress_iff.mpr hB) (by rwa [pqRecvPrekeyModelFor_partyAddress])

@@ -37,7 +37,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 attribute [local simp]
@@ -404,15 +404,7 @@ def stdoutInitializeCompleteSpec {onExit : ProcessOutcome → Prop} (pl : LinkPl
   pre := fun _ => StdoutInstanceReady pl m bufBytes
   post := fun _ _ => StdoutInstanceReady pl m bufBytes
 
-theorem stdoutInitializeCompleteSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (bufBytes : List (BitVec 8)) :
-    (stdoutInitializeCompleteSpec pl m bufBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdoutInitializeCompleteSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (bufBytes : List (BitVec 8)) :
-    (stdoutInitializeCompleteSpec pl m bufBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdoutInitializeCompleteSpec
 
 theorem stdout_initialize_complete_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -460,17 +452,7 @@ def stdoutInitializeIncompleteSpec {onExit : ProcessOutcome → Prop} (pl : Link
     m.Heap (physAvail - Mallocng.Pure.mallocPhysCost Pure.STDOUT_BUF_CAP)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost Pure.STDOUT_BUF_CAP)
 
-theorem stdoutInitializeIncompleteSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    (pl : LinkPlacement) (m : MallocngIface onExit pl) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (stdoutInitializeIncompleteSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdoutInitializeIncompleteSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    (pl : LinkPlacement) (m : MallocngIface onExit pl) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (stdoutInitializeIncompleteSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdoutInitializeIncompleteSpec
 
 private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C R : SepProp} {φ : Prop} {post : BitVec 64 → SepProp}

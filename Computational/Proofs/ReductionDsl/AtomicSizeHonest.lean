@@ -55,7 +55,7 @@ private theorem bits_mul (k a : ℕ) : bits (k * a) ≤ bits k + bits a := by
   rw [pow_add]
   exact Nat.mul_lt_mul'' (lt_two_pow_bits k) (lt_two_pow_bits a)
 
-private theorem opsSizeHonest_sum {S : Sig} {O₁ O₂ : Ops S}
+theorem opsSizeHonest_sum {S : Sig} {O₁ O₂ : Ops S}
     (h₁ : OpsSizeHonest O₁) (h₂ : OpsSizeHonest O₂) :
     OpsSizeHonest (O₁.sum O₂)
   | .inl o, x, B, hx => h₁ o x B hx
@@ -107,7 +107,7 @@ theorem fits_bytes_iff (ℓ : ℕ) (Pt : Type) (w : ℕ+) (M : ℕ) (x : Bytes) 
     (B (ℓ := ℓ) (Pt := Pt) w).Fits M x ↔ x.length ≤ M * w :=
   blocks_bytes_le_iff ℓ Pt w x M
 
-private theorem fits_pbytes_take (ℓ : ℕ) (Pt : Type) (w : ℕ+) {K M : ℕ} (hKM : K ≤ M)
+theorem fits_pbytes_take (ℓ : ℕ) (Pt : Type) (w : ℕ+) {K M : ℕ} (hKM : K ≤ M)
     (x : SignalPqxdh.Bytes) :
     (PB (ℓ := ℓ) (Pt := Pt) w).Fits M (x.take ((w : ℕ) * K)) := by
   rw [fits_pbytes_iff]
@@ -117,7 +117,7 @@ private theorem fits_pbytes_take (ℓ : ℕ) (Pt : Type) (w : ℕ+) {K M : ℕ} 
     _ = K * (w : ℕ) := Nat.mul_comm _ _
     _ ≤ M * (w : ℕ) := Nat.mul_le_mul_right _ hKM
 
-private theorem fits_bytes_take (ℓ : ℕ) (Pt : Type) (w : ℕ+) {K M : ℕ} (hKM : K ≤ M)
+theorem fits_bytes_take (ℓ : ℕ) (Pt : Type) (w : ℕ+) {K M : ℕ} (hKM : K ≤ M)
     (x : Bytes) : (B (ℓ := ℓ) (Pt := Pt) w).Fits M (x.take ((w : ℕ) * K)) := by
   rw [fits_bytes_iff]
   have hlen : (x.take ((w : ℕ) * K)).length ≤ (w : ℕ) * K := List.length_take_le _ x
@@ -133,7 +133,7 @@ private theorem fits_pbytes_of_len (ℓ : ℕ) (Pt : Type) (w : ℕ+) {M : ℕ} 
   calc x.length ≤ 1 * (w : ℕ) := by omega
     _ ≤ M * (w : ℕ) := Nat.mul_le_mul_right _ hM
 
-private theorem fits_bytes_of_len (ℓ : ℕ) (Pt : Type) (w : ℕ+) {M : ℕ} (hM : 1 ≤ M)
+theorem fits_bytes_of_len (ℓ : ℕ) (Pt : Type) (w : ℕ+) {M : ℕ} (hM : 1 ≤ M)
     {x : Bytes} (hx : x.length ≤ (w : ℕ)) :
     (B (ℓ := ℓ) (Pt := Pt) w).Fits M x := by
   rw [fits_bytes_iff]
@@ -280,14 +280,14 @@ private theorem fits_hdrV (ℓ : ℕ) (Pt : Type) {M : ℕ} (hM : 1 ≤ M)
   · trivial
   · exact hM
 
-private theorem fits_bytes_take48000 (ℓ : ℕ) (Pt : Type) {M : ℕ} (hM : 1500 ≤ M) (x : Bytes) :
+theorem fits_bytes_take48000 (ℓ : ℕ) (Pt : Type) {M : ℕ} (hM : 1500 ≤ M) (x : Bytes) :
     (B (ℓ := ℓ) (Pt := Pt) 32).Fits M (x.take 48000) := by
   rw [fits_bytes_iff]
   have hlen : (x.take 48000).length ≤ 48000 := List.length_take_le 48000 x
   simp only [PNat.val_ofNat]
   omega
 
-private theorem fits_bytes_take64000 (ℓ : ℕ) (Pt : Type) {M : ℕ} (hM : 2000 ≤ M) (x : Bytes) :
+theorem fits_bytes_take64000 (ℓ : ℕ) (Pt : Type) {M : ℕ} (hM : 2000 ≤ M) (x : Bytes) :
     (B (ℓ := ℓ) (Pt := Pt) 32).Fits M (x.take 64000) := by
   rw [fits_bytes_iff]
   have hlen : (x.take 64000).length ≤ 64000 := List.length_take_le 64000 x
@@ -333,7 +333,7 @@ private theorem e2ePartneredInnerBytes_length_le (bobAcc : Bool) (regIdA : BitVe
       · injection h with h'; subst h'; exact List.length_take_le c.length m.inner
       · simp at h
 
-private theorem fits_spqrParamsToV (ℓ : ℕ) (Pt : Type) {M : ℕ} (hM : 1 ≤ M)
+theorem fits_spqrParamsToV (ℓ : ℕ) (Pt : Type) {M : ℕ} (hM : 1 ≤ M)
     (p : LibsignalSpqrV1.ChainParamsPB) :
     (spqrParamsT (ℓ := ℓ) (Pt := Pt)).Fits M (spqrParamsToV p) :=
   ⟨hM, hM⟩
@@ -348,7 +348,7 @@ private theorem fits_spqrVnToV (ℓ : ℕ) (Pt : Type) {M : ℕ} (hM : 2 ≤ M)
   · trivial
   · exact fits_spqrParamsToV ℓ Pt h1 p
 
-private theorem fits_spqrDirToV_of_bound (ℓ : ℕ) (Pt : Type) {M : ℕ} (hM : 2 ≤ M)
+theorem fits_spqrDirToV_of_bound (ℓ : ℕ) (Pt : Type) {M : ℕ} (hM : 2 ≤ M)
     {d : LibsignalSpqrV1.EpochDirectionPB}
     (hd : (splitSpqrPrev 2201 d.prev).1.length ≤ M) :
     (spqrDirT (ℓ := ℓ) (Pt := Pt)).Fits M (spqrDirToV d) := by

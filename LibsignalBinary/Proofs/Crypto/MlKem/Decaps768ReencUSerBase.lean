@@ -39,45 +39,33 @@ for `mlkem768::incremental::decapsulate_compressed_key` (`LibsignalBinary`).
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 public section
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencUSerBase
 
-open Arm64 (leBytes32 leBytes128)
+open Arm64 (leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Entails SepProp MachineRegs Reaches regsOwn ptsTo ptsToUninit)
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep (Entails SepProp MachineRegs Reaches regsOwn ptsTo ptsToUninit)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom
 )
-open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (
-  Poly16 Poly compressCoeff compressAndEncode
-)
-open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
-  PolyVec128 dup8x16 lane8 lane16 lane32 lane64 ext_lane16 ext_lane32
-)
-open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps (
-  simdAdd8h simdCmltZero8h simdSqdmulh4s
-  simdTrn1_8h simdTrn2_8h simdTrn1_4s simdTrn2_4s simdSli4s simdSli2d simdExt16b
-)
+open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (Poly16 Poly compressAndEncode)
+open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (PolyVec128 dup8x16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul (PolyBounded16 PolyRepresents)
-open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Compress (
-  neonCompress8h lane16_neonCompress8h neonCompressLane16_spec neonCompressLane16_of_mod
-)
-open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.Common (
-  byteEncodeHalf byteEncodeChunk_eq_append_half byteEncodeChunkVec_eq_append_half
-  compressAndEncode_eq_flatten_chunks
-)
-open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeHigh (
-  unpack32 neonSerialize10Mix neonSerialize10Half neonSerialize10Bytes neonSerialize10Bytes_eq
-)
+open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Compress (neonCompress8h)
+open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeHigh (neonSerialize10Bytes)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (
-  subAtom shiftPl codeAtomLoaded_subslice_noRelocs dup4x32 simdAdd4s simdShl4s simdUshr4s
+  subAtom shiftPl codeAtomLoaded_subslice_noRelocs dup4x32
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Defs (vecs128BytesFrom vecs128BytesFrom_length)
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1CompressBase (let_regs add_off_bv64)
+open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Defs (vecs128BytesFrom)
+open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1CompressBase (
+  let_regs add_off_bv64 ser10ChunkAt ser10PolyBytes ser10ChunkAt_length ser10PolyBytes_length
+  ser10_compress_eq ser10_mix_eq ptsTo_ser10_merge20 ser10PolyBytes_eq_compressAndEncode
+  pairSlots32 outSlots20 uninitSlots20 vecs128_eq_pairSlots32 outSlots20_eq_ptsTo
+  ptsToUninit_to_uninitSlots20
+)
 open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs (
   decapsulateNeonAtom decapsulateNeonAtom_len Decaps768LoadedCtx poly16ToBytes
 )
@@ -88,180 +76,27 @@ private def segB6c0Bytes : List (BitVec 8) :=
 
 private abbrev segB6c0 : CodeAtom := subAtom 650 segB6c0Bytes
 
+set_option maxRecDepth 200000 in
 private theorem segB6c0_sub {pl : LinkPlacement} :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded segB6c0 (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + BitVec.ofNat 64 0xb6c0)) :=
   codeAtomLoaded_subslice_noRelocs (len := 0x100) rfl (by decide) (by decide) (by decide)
     (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 
-def ser10ChunkLocal (u : Poly16) (c : Nat) : List (BitVec 8) :=
-  neonSerialize10Bytes
-    (neonCompress8h 10 (PolyVec128 u ⟨2 * (c % 16), by omega⟩))
-    (neonCompress8h 10 (PolyVec128 u ⟨2 * (c % 16) + 1, by omega⟩))
+def ser10ChunkLocal (u : Poly16) (c : Nat) : List (BitVec 8) := ser10ChunkAt u c
 
-def ser10PolyLocal (u : Poly16) : List (BitVec 8) :=
-  ((List.range 16).map (ser10ChunkLocal u)).flatten
+def ser10PolyLocal (u : Poly16) : List (BitVec 8) := ser10PolyBytes u
 
 theorem ser10ChunkLocal_length (u : Poly16) (c : Nat) :
-    (ser10ChunkLocal u c).length = 20 := by simp [ser10ChunkLocal, neonSerialize10Bytes_eq]
+    (ser10ChunkLocal u c).length = 20 := ser10ChunkAt_length u c
 
-theorem ser10PolyLocal_length (u : Poly16) : (ser10PolyLocal u).length = 320 := by
-  dsimp only [ser10PolyLocal, List.range, List.range.loop, List.map, List.flatten]
-  simp [ser10ChunkLocal_length]
-
-private theorem lane32_and_eq (a b : BitVec 128) (i : Fin 4) :
-    lane32 (a &&& b) i = lane32 a i &&& lane32 b i := by ext k hk; simp [lane32]
-
-private theorem shl10_mask32_eq (w : BitVec 32) :
-    (w <<< 10) &&& 0x03ffffff#32 = (w <<< 10) &&& (0x0000ffff#32 <<< 10) := by
-  ext k hk; simp only [BitVec.getElem_and, BitVec.getElem_shiftLeft]
-  by_cases h10 : k < 10
-  · simp [h10]
-  · simp only [h10]
-    rcases (show k = 10 ∨ k = 11 ∨ k = 12 ∨ k = 13 ∨ k = 14 ∨ k = 15 ∨ k = 16 ∨ k = 17 ∨
-        k = 18 ∨ k = 19 ∨ k = 20 ∨ k = 21 ∨ k = 22 ∨ k = 23 ∨ k = 24 ∨ k = 25 ∨
-        k = 26 ∨ k = 27 ∨ k = 28 ∨ k = 29 ∨ k = 30 ∨ k = 31 by omega) with
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
-
-private theorem ser10_compress_eq (vn : BitVec 128) :
-    (simdTrn1_8h
-      (simdUshr4s (simdSqdmulh4s (simdAdd4s
-        (simdShl4s (simdAdd8h (simdCmltZero8h vn &&& dup8x16 3329#16) vn) 10 &&&
-          5316911905149440998477757220690853887#128)
-        (dup4x32 1664#32)) (dup4x32 10321340#32)) 4)
-      (simdUshr4s (simdSqdmulh4s (simdAdd4s
-        (simdUshr4s (simdAdd8h (simdCmltZero8h vn &&& dup8x16 3329#16) vn) 6 &&&
-          dup4x32 67107840#32)
-        (dup4x32 1664#32)) (dup4x32 10321340#32)) 4) &&&
-      5311800737928130741176962285842662399#128) = neonCompress8h 10 vn := by
-  have hu : simdAdd8h (simdCmltZero8h vn &&& dup8x16 3329#16) vn =
-      simdAdd8h vn (simdCmltZero8h vn &&& dup8x16 3329#16) := by
-    apply ext_lane16; intro i; simp [BitVec.add_comm]
-  have hm32 : (5316911905149440998477757220690853887#128 : BitVec 128) = dup4x32 0x03ffffff#32 := rfl
-  have hm16 : (5311800737928130741176962285842662399#128 : BitVec 128) =
-      dup8x16 (BitVec.ofNat 16 ((1 <<< 10) - 1)) := rfl
-  have hd10 : dup4x32 10321340#32 =
-      LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.pack4x32 (fun _ => 10321340#32) := by
-    apply ext_lane32; intro k; simp
-  rw [hu, hm32, hm16]; dsimp only [neonCompress8h]
-  refine congrArg (· &&& _) (congrArg₂ simdTrn1_8h ?_ ?_)
-  · apply ext_lane32; intro k; simp only [Ntt768SimdBase.lane32_simdUshr4s,
-      LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane32_pack4x32]
-    refine congrArg (fun w : BitVec 32 => w >>> (4 : Nat))
-      (congrArg (fun x => lane32 x k) (congrArg₂ simdSqdmulh4s ?_ hd10))
-    apply ext_lane32; intro j; simp [lane32_and_eq, shl10_mask32_eq]
-  · apply ext_lane32; intro k; simp only [Ntt768SimdBase.lane32_simdUshr4s,
-      LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane32_pack4x32]
-    refine congrArg (fun w : BitVec 32 => w >>> (4 : Nat))
-      (congrArg (fun x => lane32 x k) (congrArg₂ simdSqdmulh4s ?_ hd10))
-    apply ext_lane32; intro j
-    have hc67 : (67107840#32 : BitVec 32) = 0x0000ffff#32 <<< 10 := rfl
-    simp [lane32_and_eq, hc67]
-
-private theorem ser10_mix_eq (vn : BitVec 128) :
-    let c := neonCompress8h 10 vn
-    let mixt := simdSli4s (simdTrn1_8h c c) (simdTrn2_8h c c) 10
-    simdSli2d (simdTrn1_4s mixt mixt) (simdTrn2_4s mixt mixt) 20 =
-      neonSerialize10Mix (neonCompress8h 10 vn) := by
-  dsimp only [neonSerialize10Mix]
-  rw [show neonCompress8h 10 vn &&& dup8x16 0x03ff#16 = neonCompress8h 10 vn by
-    apply ext_lane16; intro i
-    rw [neonCompress8h, show BitVec.ofNat 16 ((1 <<< 10) - 1) = 0x03ff#16 from rfl]
-    simp [BitVec.and_assoc]]
-
-private theorem leBytes32_trunc32_eq_unpack32 (m : BitVec 128) :
-    leBytes32 (BitVec.truncate 32 m) = unpack32 ((lane64 m 0).truncate 32) := by
-  rw [show BitVec.truncate 32 m = (lane64 m 0).truncate 32 by ext k hk; simp [lane64]; omega]; rfl
-
-private theorem trunc8_zext128_eq (b : BitVec 8) :
-    BitVec.truncate 8 (BitVec.zeroExtend 128 b) = b := by ext k hk; simp
-
-private theorem ptsTo_ser10_merge20 (slotBase : BitVec 64) (c0 c1 : BitVec 128) :
-    let m0 := neonSerialize10Mix c0; let m1 := neonSerialize10Mix c1
-    (ptsTo slotBase .full (leBytes32 (BitVec.truncate 32 m0)) ∗
-     ptsTo (slotBase + 4#64) .full [BitVec.truncate 8 (BitVec.zeroExtend 128 (lane8 m0 4))] ∗
-     ptsTo (slotBase + 5#64) .full (leBytes32 (BitVec.truncate 32 (simdExt16b m0 m0 8))) ∗
-     ptsTo (slotBase + 9#64) .full [BitVec.truncate 8 (BitVec.zeroExtend 128 (lane8 m0 12))] ∗
-     ptsTo (slotBase + 10#64) .full (leBytes32 (BitVec.truncate 32 m1)) ∗
-     ptsTo (slotBase + 14#64) .full [BitVec.truncate 8 (BitVec.zeroExtend 128 (lane8 m1 4))] ∗
-     ptsTo (slotBase + 15#64) .full (leBytes32 (BitVec.truncate 32 (simdExt16b m1 m1 8))) ∗
-     ptsTo (slotBase + 19#64) .full [BitVec.truncate 8 (BitVec.zeroExtend 128 (lane8 m1 12))]) =
-    ptsTo slotBase .full (neonSerialize10Bytes c0 c1) := by
-  intro m0 m1; simp only [leBytes32_trunc32_eq_unpack32, trunc8_zext128_eq]
-  dsimp only [neonSerialize10Bytes, neonSerialize10Half]
-  change _ = ptsTo slotBase .full
-    (((unpack32 ((lane64 m0 0).truncate 32) ++ [lane8 m0 4]) ++
-      unpack32 ((lane64 (simdExt16b m0 m0 8) 0).truncate 32) ++ [lane8 m0 12]) ++
-     ((unpack32 ((lane64 m1 0).truncate 32) ++ [lane8 m1 4]) ++
-      unpack32 ((lane64 (simdExt16b m1 m1 8) 0).truncate 32) ++ [lane8 m1 12]))
-  simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp [unpack32]),
-    show BitVec.ofNat 64 (unpack32 ((lane64 m0 0).truncate 32)).length = 4#64 from rfl,
-    Carbon.ptsTo_append (by simp [unpack32]),
-    show slotBase + 4#64 + BitVec.ofNat 64 [lane8 m0 4].length = slotBase + 5#64 by rw [BitVec.add_assoc]; rfl,
-    Carbon.ptsTo_append (by simp [unpack32]),
-    show slotBase + 5#64 + BitVec.ofNat 64 (unpack32 ((lane64 (simdExt16b m0 m0 8) 0).truncate 32)).length =
-      slotBase + 9#64 by rw [BitVec.add_assoc]; rfl,
-    Carbon.ptsTo_append (by simp [unpack32]),
-    show slotBase + 9#64 + BitVec.ofNat 64 [lane8 m0 12].length = slotBase + 10#64 by rw [BitVec.add_assoc]; rfl,
-    Carbon.ptsTo_append (by simp [unpack32]),
-    show slotBase + 10#64 + BitVec.ofNat 64 (unpack32 ((lane64 m1 0).truncate 32)).length =
-      slotBase + 14#64 by rw [BitVec.add_assoc]; rfl,
-    Carbon.ptsTo_append (by simp [unpack32]),
-    show slotBase + 14#64 + BitVec.ofNat 64 [lane8 m1 4].length = slotBase + 15#64 by rw [BitVec.add_assoc]; rfl,
-    Carbon.ptsTo_append (by simp [unpack32]),
-    show slotBase + 15#64 + BitVec.ofNat 64 (unpack32 ((lane64 (simdExt16b m1 m1 8) 0).truncate 32)).length =
-      slotBase + 19#64 by rw [BitVec.add_assoc]; rfl]
+theorem ser10PolyLocal_length (u : Poly16) : (ser10PolyLocal u).length = 320 :=
+  ser10PolyBytes_length u
 
 theorem ser10PolyLocal_eq_compressAndEncode {Bu : Int} {u : Poly16} {f : Poly}
     (hBu : Bu < 3329) (hbnd : PolyBounded16 Bu u) (hrep : PolyRepresents u f) :
-    ser10PolyLocal u = compressAndEncode 10 f := by
-  rw [ser10PolyLocal, compressAndEncode_eq_flatten_chunks 10 (by decide) f]
-  apply congrArg List.flatten; apply List.map_congr_left; intro c hc
-  have hc16 : c < 16 := List.mem_range.mp hc
-  rw [ser10ChunkLocal, neonSerialize10Bytes_eq,
-    byteEncodeChunkVec_eq_append_half, byteEncodeChunk_eq_append_half]
-  have hmap_getD : ∀ idx : Nat, (f.map (compressCoeff 10)).getD idx 0 =
-      compressCoeff 10 (f.getD idx 0) := fun idx => by
-    by_cases hlt : idx < f.size; · simp [Array.getD, hlt]
-    · simp only [Array.getD, Array.size_map, hlt, ↓reduceDIte]; decide
-  have hlane : ∀ (v : Nat) (hv : v < 32) (j : Fin 8),
-      lane16 (neonCompress8h 10 (PolyVec128 u ⟨v, hv⟩)) j =
-        BitVec.ofNat 16 ((f.map (compressCoeff 10)).getD (8 * v + j.val) 0) := by
-    intro v hv j; have hidx : 8 * v + j.val < 256 := by omega
-    rw [lane16_neonCompress8h (by decide) (by decide),
-      LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane16_polyVec128, hmap_getD]
-    have h_u := hbnd.2 (8 * v + j.val) hidx; have h_r := hrep.2 (8 * v + j.val) hidx
-    have hlo : -3329 ≤ (u.getD (8 * v + j.val) 0#16).toInt := by omega
-    have hhi : (u.getD (8 * v + j.val) 0#16).toInt < 3329 := by omega
-    have hnat := neonCompressLane16_of_mod (d := 10) (by decide) hlo hhi h_r
-    have hlt2 := (neonCompressLane16_spec (d := 10) (by decide) hlo hhi).2
-    apply BitVec.eq_of_toNat_eq; rw [hnat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt]; omega
-  apply congrArg₂ List.append
-  · apply congrArg (byteEncodeHalf 10); funext j
-    have h0 : 8 * (2 * (c % 16)) + j.val = 16 * c + j.val := by rw [Nat.mod_eq_of_lt hc16]; omega
-    simpa [h0] using hlane (2 * (c % 16)) (by omega) j
-  · apply congrArg (byteEncodeHalf 10); funext j
-    have h1 : 8 * (2 * (c % 16) + 1) + j.val = 16 * c + (8 + j.val) := by
-      rw [Nat.mod_eq_of_lt hc16]; omega
-    simpa [h1] using hlane (2 * (c % 16) + 1) (by omega) j
-
-private def pairSlots32 (u : Poly16) (inPtr : BitVec 64) (c : Nat) : Nat → SepProp
-  | 0 => Carbon.emp
-  | n + 1 =>
-    ptsTo (inPtr + BitVec.ofNat 64 (32 * c)) .full
-      (leBytes128 (PolyVec128 u ⟨2 * (c % 16), by omega⟩) ++
-       leBytes128 (PolyVec128 u ⟨2 * (c % 16) + 1, by omega⟩)) ∗ pairSlots32 u inPtr (c + 1) n
-
-private def outSlots20 (u : Poly16) (outBase : BitVec 64) (c : Nat) : Nat → SepProp
-  | 0 => Carbon.emp
-  | n + 1 => ptsTo (outBase + BitVec.ofNat 64 (20 * c)) .full (ser10ChunkLocal u c) ∗
-    outSlots20 u outBase (c + 1) n
-
-private def uninitSlots20 (outBase : BitVec 64) (c : Nat) : Nat → SepProp
-  | 0 => Carbon.emp
-  | n + 1 => ptsToUninit (outBase + BitVec.ofNat 64 (20 * c)) 20 ∗ uninitSlots20 outBase (c + 1) n
+    ser10PolyLocal u = compressAndEncode 10 f :=
+  ser10PolyBytes_eq_compressAndEncode hBu hbnd hrep
 
 private theorem poly16ToBytes_eq_vecs128 (u : Poly16) :
     poly16ToBytes u = vecs128BytesFrom (PolyVec128 u) 0 32 := by
@@ -272,83 +107,7 @@ private theorem poly16ToBytes_eq_vecs128 (u : Poly16) :
 
 private theorem polyBytes_eq_pairSlots32 (u : Poly16) (inPtr : BitVec 64) :
     ptsTo inPtr .full (poly16ToBytes u) = pairSlots32 u inPtr 0 16 := by
-  have hstep : ∀ (c n : Nat), c + n ≤ 16 →
-      ptsTo (inPtr + BitVec.ofNat 64 (32 * c)) .full
-        (vecs128BytesFrom (PolyVec128 u) (2 * c) (2 * n)) = pairSlots32 u inPtr c n := by
-    intro c n; induction n generalizing c with
-    | zero => intro _; simp [vecs128BytesFrom, pairSlots32]
-    | succ m ih =>
-      intro hcm; have hc16 : c < 16 := by omega
-      rw [show 2 * (m + 1) = (2 * m + 1) + 1 by omega, vecs128BytesFrom, vecs128BytesFrom,
-        ← List.append_assoc, Carbon.ptsTo_append (by simp [vecs128BytesFrom_length]; omega)]
-      have hf0 : (⟨(2 * c) % 32, Nat.mod_lt _ (by decide)⟩ : Fin 32) = ⟨2 * (c % 16), by omega⟩ := by
-        ext; simp [Nat.mod_eq_of_lt hc16, Nat.mod_eq_of_lt (show 2 * c < 32 by omega)]
-      have hf1 : (⟨(2 * c + 1) % 32, Nat.mod_lt _ (by decide)⟩ : Fin 32) = ⟨2 * (c % 16) + 1, by omega⟩ := by
-        ext; simp [Nat.mod_eq_of_lt hc16, Nat.mod_eq_of_lt (show 2 * c + 1 < 32 by omega)]
-      rw [show (leBytes128 (PolyVec128 u ⟨(2 * c) % 32, Nat.mod_lt _ (by decide)⟩) ++
-          leBytes128 (PolyVec128 u ⟨(2 * c + 1) % 32, Nat.mod_lt _ (by decide)⟩)).length = 32 from rfl,
-        add_off_bv64 inPtr (32 * c) 32 (32 * (c + 1)) (by omega), hf0, hf1,
-        show 2 * c + 1 + 1 = 2 * (c + 1) by omega, ih (c + 1) (by omega), pairSlots32]
-  rw [poly16ToBytes_eq_vecs128]
-  simpa using hstep 0 16 (by decide)
-
-section OutSlotsIrred
-attribute [local irreducible] ser10ChunkLocal
-
-private theorem outSlots20_eq_ptsTo (u : Poly16) (outBase : BitVec 64) :
-    outSlots20 u outBase 0 16 = ptsTo outBase .full (ser10PolyLocal u) := by
-  have hstep : ∀ (c n : Nat), c + n ≤ 16 →
-      outSlots20 u outBase c n = ptsTo (outBase + BitVec.ofNat 64 (20 * c)) .full
-        (((List.range n).map fun i => ser10ChunkLocal u (c + i)).flatten) := by
-    intro c n; induction n generalizing c with
-    | zero => intro _; simp [outSlots20]
-    | succ m ih =>
-      intro hcm; rw [outSlots20, ih (c + 1) (by omega)]
-      have hl20 := ser10ChunkLocal_length u c
-      have hlr : (((List.range m).map fun i => ser10ChunkLocal u (c + 1 + i)).flatten).length = 20 * m := by
-        clear hcm ih; induction m with
-        | zero => rfl
-        | succ k ihk =>
-          rw [List.range_succ, List.map_append, List.flatten_append, List.length_append, ihk,
-            List.map_singleton, List.flatten_singleton, ser10ChunkLocal_length]
-          omega
-      have hcat : ptsTo (outBase + BitVec.ofNat 64 (20 * c)) .full
-          (ser10ChunkLocal u c ++ ((List.range m).map fun i => ser10ChunkLocal u (c + 1 + i)).flatten) =
-          (ptsTo (outBase + BitVec.ofNat 64 (20 * c)) .full (ser10ChunkLocal u c) ∗
-           ptsTo (outBase + BitVec.ofNat 64 (20 * (c + 1))) .full
-             (((List.range m).map fun i => ser10ChunkLocal u (c + 1 + i)).flatten)) := by
-        rw [Carbon.ptsTo_append (by rw [hl20, hlr]; omega), hl20,
-          add_off_bv64 outBase (20 * c) 20 (20 * (c + 1)) (by omega)]
-      rw [← hcat]
-      apply congrArg (ptsTo (outBase + BitVec.ofNat 64 (20 * c)) .full)
-      rw [List.range_succ_eq_map, List.map_cons, List.flatten_cons, Nat.add_zero]
-      apply congrArg₂ List.append rfl
-      rw [List.map_map]
-      have hfn : ((fun i => ser10ChunkLocal u (c + i)) ∘ Nat.succ) =
-          fun i => ser10ChunkLocal u (c + 1 + i) := by funext i; dsimp; congr 1; omega
-      rw [hfn]
-  have h0 := hstep 0 16 (by decide)
-  have hf0 : (fun i => ser10ChunkLocal u (0 + i)) = ser10ChunkLocal u := by funext i; simp
-  rw [show BitVec.ofNat 64 (20 * 0) = 0#64 from rfl, BitVec.add_zero, hf0] at h0
-  exact h0
-
-end OutSlotsIrred
-
-private theorem ptsToUninit_to_uninitSlots20 (outBase : BitVec 64) :
-    ptsToUninit outBase 320 ⊢ uninitSlots20 outBase 0 16 := by
-  have hstep : ∀ (c n : Nat), ptsToUninit (outBase + BitVec.ofNat 64 (20 * c)) (20 * n) ⊢
-      uninitSlots20 outBase c n := by
-    intro c n; induction n generalizing c with
-    | zero => dsimp only [uninitSlots20, Nat.mul_zero]; sep_frame
-    | succ m ih =>
-      dsimp only [uninitSlots20]
-      have hsplit : ptsToUninit (outBase + BitVec.ofNat 64 (20 * c)) (20 * (m + 1)) ⊢
-          ptsToUninit (outBase + BitVec.ofNat 64 (20 * c)) 20 ∗
-            ptsToUninit ((outBase + BitVec.ofNat 64 (20 * c)) + 20#64) (20 * m) := by
-        rw [show 20 * (m + 1) = 20 + 20 * m by omega]; sep_frame
-      rw [add_off_bv64 outBase (20 * c) 20 (20 * (c + 1)) (by omega)] at hsplit
-      exact hsplit.trans (Carbon.sepConj_mono_right _ (ih (c + 1)))
-  simpa using hstep 0 16
+  rw [poly16ToBytes_eq_vecs128]; exact vecs128_eq_pairSlots32 u inPtr
 
 set_option maxHeartbeats 400000 in
 private theorem step_ser10_iter {onExit : ProcessOutcome → Prop} {plSub : LinkPlacement}
@@ -527,7 +286,7 @@ theorem step_reencU_ser10_poly {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     refine Entails.trans (Q := ptsToUninit outBase 320 ∗
         (CodeAtomLoaded segB6c0 plSub ∗ regsOwn rb ∗ pairSlots32 u inPtr 0 16 ∗
           (Decaps768SubReloc.keepLoadedCtx pl ∗ R))) (by sep_perm) ?_
-    refine Entails.trans (Carbon.sepConj_mono_left _ (ptsToUninit_to_uninitSlots20 outBase)) ?_
+    refine Entails.trans (AtomSep.sepConj_mono_left _ (ptsToUninit_to_uninitSlots20 outBase)) ?_
     sep_perm
   refine Reaches.mono_pre hpre
     (step_ser10_loop (plSub := plSub) (u := u) 16 0 rfl (by decide)

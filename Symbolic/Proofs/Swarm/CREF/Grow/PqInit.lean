@@ -40,32 +40,26 @@ open DY.Libsignal.Refinement (sha256CompressFunction)
 open Symbolic.Swarm.CREF (is1StateRaw is1StateRaw_encodeRaw_length_lt)
 open Symbolic.Swarm.SHARED.SpqrBytes (spqrInitOf)
 
-@[simp] private theorem pure_bind_except {ε α β : Type} (x : α) (f : α → Except ε β) :
-    (pure x >>= f) = f x := rfl
-@[simp] private theorem ok_bind_except {ε α β : Type} (x : α) (f : α → Except ε β) :
-    (Except.ok x >>= f) = f x := rfl
+@[simp] private theorem pure_bind_except {ε α β : Type} (x : α) (f : α → Except ε β) : (pure x >>= f) = f x := rfl
+@[simp] private theorem ok_bind_except {ε α β : Type} (x : α) (f : α → Except ε β) : (Except.ok x >>= f) = f x := rfl
 
 /-! ## `spqrInitOf` equations with `is1StateRaw` -/
 
 set_option maxRecDepth 8000 in
-theorem spqrInitOf_a2b_eq_is1StateRaw (i : ExternInterpretation) (k : Bytes) :
-    spqrInitOf i k [0#8] =
+theorem spqrInitOf_a2b_eq_is1StateRaw (i : ExternInterpretation) (k : Bytes) : spqrInitOf i k [0#8] =
       PqRatchetState.encodeRaw (is1StateRaw (sha256CompressFunction i) .a2b k) := by
   rfl
 
 set_option maxRecDepth 8000 in
-theorem spqrInitOf_b2a_eq_is1StateRaw (i : ExternInterpretation) (k : Bytes) :
-    spqrInitOf i k [1#8] =
+theorem spqrInitOf_b2a_eq_is1StateRaw (i : ExternInterpretation) (k : Bytes) : spqrInitOf i k [1#8] =
       PqRatchetState.encodeRaw (is1StateRaw (sha256CompressFunction i) .b2a k) := by
   rfl
 
 /-! ## Protobuf roundtrip helpers for `chain = none` -/
 
-private theorem pqi_decodeVarintAux_encodeVarintAux (k : Nat) :
-    ∀ (i : Nat) (acc w : BitVec 64) (rest : Bytes),
+private theorem pqi_decodeVarintAux_encodeVarintAux (k : Nat) : ∀ (i : Nat) (acc w : BitVec 64) (rest : Bytes),
       i + k = 10 → 0 < k → w.toNat < 2 ^ (7 * k - 6) →
-      Proto.decodeVarintAux k i acc (Proto.encodeVarintAux k w ++ rest) =
-        .ok (acc ||| (w <<< (i * 7)), rest) :=
+      Proto.decodeVarintAux k i acc (Proto.encodeVarintAux k w ++ rest) = .ok (acc ||| (w <<< (i * 7)), rest) :=
   _root_.Symbolic.Swarm.TRREF.GrowthOoo.decodeVarintAux_encodeVarintAux k
 
 private theorem pqi_decodeVarint_encodeVarint_append (v : BitVec 64) (rest : Bytes) :
@@ -85,14 +79,12 @@ private theorem pqi_decodeKey_encodeKey_append (tag : BitVec 32) (wt : Proto.Wir
     Proto.decodeKey (Proto.encodeKey tag wt ++ rest) = .ok ((tag, wt), rest) :=
   _root_.Symbolic.Swarm.TRREF.GrowthOoo.decodeKey_encodeKey_append tag wt rest h1 h2
 
-private theorem pqi_takeExact_append (v rest : Bytes) :
-    Proto.takeExact v.length (v ++ rest) = .ok (v, rest) := by
+private theorem pqi_takeExact_append (v rest : Bytes) : Proto.takeExact v.length (v ++ rest) = .ok (v, rest) := by
   rw [takeExact_eq_take_drop]; simp
 
 private theorem pqi_mergeMessage_encodeMessage_append {M : Type}
     (mergeField : M → BitVec 32 → Proto.WireType → Bytes → Nat → Except Proto.DecodeErr (M × Bytes))
-    (encodeRaw : M → Bytes) (m0 sub : M) (rest : Bytes) (depth' : Nat)
-    (hsub : (encodeRaw sub).length < 2 ^ 64) :
+    (encodeRaw : M → Bytes) (m0 sub : M) (rest : Bytes) (depth' : Nat) (hsub : (encodeRaw sub).length < 2 ^ 64) :
     Proto.mergeMessage mergeField .lengthDelimited m0
       (Proto.encodeVarint (BitVec.ofNat 64 (encodeRaw sub).length) ++ (encodeRaw sub ++ rest))
       (depth' + 1) =
@@ -132,11 +124,9 @@ private theorem pqi_mergeFieldsLoop_encodeMessage {M S : Type}
     {mergeField : M → BitVec 32 → Proto.WireType → Bytes → Nat → Except Proto.DecodeErr (M × Bytes)}
     (hmf : ∀ m tag wt depth', ProtoPrefixStep (fun bs => mergeField m tag wt bs depth'))
     (subMergeField : S → BitVec 32 → Proto.WireType → Bytes → Nat → Except Proto.DecodeErr (S × Bytes))
-    (encodeRaw : S → Bytes) (upd : M → S → M) (m : M) (s0 sub : S) (tag : BitVec 32)
-    (rest : Bytes) (depth' : Nat)
+    (encodeRaw : S → Bytes) (upd : M → S → M) (m : M) (s0 sub : S) (tag : BitVec 32) (rest : Bytes) (depth' : Nat)
     (h1 : 1#32 ≤ tag) (h2 : tag ≤ 0x1fffffff#32) (hsub : (encodeRaw sub).length < 2 ^ 64)
-    (hfield : ∀ bs, mergeField m tag .lengthDelimited bs (depth' + 1) =
-      (do
+    (hfield : ∀ bs, mergeField m tag .lengthDelimited bs (depth' + 1) = (do
         let (s', bs') ← Proto.mergeMessage subMergeField .lengthDelimited s0 bs (depth' + 1)
         .ok (upd m s', bs'))) :
     Proto.mergeFieldsLoop mergeField (Proto.encodeMessage encodeRaw tag sub ++ rest).length
@@ -156,20 +146,16 @@ private def pqi_encodeOptInner : Option PqRatchetState.Inner → Bytes
   | some i => PqRatchetState.Inner.encode i
 
 private theorem pqi_pqRatchetState_step_tag1 (m0 : PqRatchetState)
-    (opt : Option VersionNegotiationPB) (rest : Bytes) (d : Nat)
-    (hm0 : m0.versionNegotiation = none)
-    (hlen : (Proto.encodeOptMessage VersionNegotiationPB.encodeRaw 1#32 opt ++ rest).length < 2 ^ 64)
-    (hd : 1 ≤ d) :
+    (opt : Option VersionNegotiationPB) (rest : Bytes) (d : Nat) (hm0 : m0.versionNegotiation = none)
+    (hlen : (Proto.encodeOptMessage VersionNegotiationPB.encodeRaw 1#32 opt ++ rest).length < 2 ^ 64) (hd : 1 ≤ d) :
     Proto.mergeFieldsLoop PqRatchetState.mergeField
       (Proto.encodeOptMessage VersionNegotiationPB.encodeRaw 1#32 opt ++ rest).length
       m0 (Proto.encodeOptMessage VersionNegotiationPB.encodeRaw 1#32 opt ++ rest) (d + 1) =
-    Proto.mergeFieldsLoop PqRatchetState.mergeField
-      rest.length { m0 with versionNegotiation := opt } rest (d + 1) :=
+    Proto.mergeFieldsLoop PqRatchetState.mergeField rest.length { m0 with versionNegotiation := opt } rest (d + 1) :=
   _root_.Symbolic.Swarm.TRREF.GrowthOoo.pqRatchetState_step_tag1 m0 opt rest d hm0 hlen hd
 
 private theorem pqi_pqRatchetState_step_tag3 (m1 st : PqRatchetState)
-    (optInner : Option PqRatchetState.Inner) (d : Nat)
-    (hlen : (pqi_encodeOptInner optInner).length < 2 ^ 64)
+    (optInner : Option PqRatchetState.Inner) (d : Nat) (hlen : (pqi_encodeOptInner optInner).length < 2 ^ 64)
     (hloop : Proto.mergeFieldsLoop PqRatchetState.mergeField
       (pqi_encodeOptInner optInner).length m1 (pqi_encodeOptInner optInner) (d + 1) = .ok st) :
     st.versionNegotiation = m1.versionNegotiation ∧ st.chain = m1.chain := by
@@ -211,8 +197,7 @@ private theorem pqi_pqRatchetState_step_tag3 (m1 st : PqRatchetState)
           rw [pqi_mergeFieldsLoop_nil] at hloop
           injection hloop with hst; subst hst; exact ⟨rfl, rfl⟩
 
-private theorem pqi_decode_chainNone_params {m st : PqRatchetState}
-    (hch_none : m.chain = none)
+private theorem pqi_decode_chainNone_params {m st : PqRatchetState} (hch_none : m.chain = none)
     (hlen : (PqRatchetState.encodeRaw m).length < 2 ^ 64)
     (hdec : PqRatchetState.decode (PqRatchetState.encodeRaw m) = .ok st) :
     st.chain = none ∧ st.versionNegotiation = m.versionNegotiation := by
@@ -235,8 +220,7 @@ private theorem pqi_decode_chainNone_params {m st : PqRatchetState}
 
 /-! ## `SpqrOooBounded` for initial SPQR states -/
 
-theorem spqrOooBounded_is1StateRaw (F : ShaCompress) (d : Direction) (k : Bytes)
-    (hk : k.length ≤ 2 ^ 32) :
+theorem spqrOooBounded_is1StateRaw (F : ShaCompress) (d : Direction) (k : Bytes) (hk : k.length ≤ 2 ^ 32) :
     SpqrOooBounded (PqRatchetState.encodeRaw (is1StateRaw F d k)) := by
   intro st hdec
   have hlen : (PqRatchetState.encodeRaw (is1StateRaw F d k)).length < 2 ^ 64 := by

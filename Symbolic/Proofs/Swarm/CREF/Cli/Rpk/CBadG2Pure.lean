@@ -100,8 +100,7 @@ theorem cbadG2_recvRep_transfer (hga : CBadGammaAgree interpretation S g g₁ n)
   refine ⟨hk, (cbadG2_gamma_eq hga hts).trans hb, hp, fun msg hmsg => ?_⟩
   obtain ⟨hw, hm, hrk, hct, hpq⟩ := stampsLt_parseTrSignalMsg hts hmsg
   obtain ⟨h1, h2, h3, h4⟩ := hf msg hmsg
-  refine ⟨(cbadG2_gamma_eq hga hw).trans h1, (cbadG2_gamma_eq hga hm).trans h2, h3,
-    fun m hm' => ?_⟩
+  refine ⟨(cbadG2_gamma_eq hga hw).trans h1, (cbadG2_gamma_eq hga hm).trans h2, h3, fun m hm' => ?_⟩
   obtain ⟨e1, e2, e3, e4, e5⟩ := h4 m hm'
   exact ⟨(cbadG2_gamma_eq hga hct).trans e1, (cbadG2_gamma_eq hga hrk).trans e2,
     (cbadG2_gamma_eq hga hpq).trans e3, e4, e5⟩
@@ -136,8 +135,7 @@ theorem cbadG2_preKeyRecvMatches_transfer {b : HwBytes} {terms : List DY.Bytes}
 
 theorem cbadG2_preKeyRecvOpkMatches_transfer {b : HwBytes} {terms : List DY.Bytes}
     (hγ : ∀ t ∈ terms, gamma interpretation S g₁ t = gamma interpretation S g t) :
-    PreKeyRecvOpkMatches interpretation r S g₁ b terms ↔
-      PreKeyRecvOpkMatches interpretation r S g b terms := by
+    PreKeyRecvOpkMatches interpretation r S g₁ b terms ↔ PreKeyRecvOpkMatches interpretation r S g b terms := by
   match terms with
   | [ek, ct, msg] =>
     exact and_congr_left fun _ => cbadG2_preKeyRecvMatches_transfer (b := b) hγ
@@ -155,8 +153,7 @@ theorem cbadG2_preKeyRep_transfer (hga : CBadGammaAgree interpretation S g g₁ 
   have h2 := hst.knows hct
   have h3 := hst.knows hmsg
   refine ⟨hek, hct, hmsg, ?_, p, hp, ?_⟩
-  · have hγ : ∀ t ∈ [x.ek, x.ct, x.msg],
-        gamma interpretation S g₁ t = gamma interpretation S g t := by
+  · have hγ : ∀ t ∈ [x.ek, x.ct, x.msg], gamma interpretation S g₁ t = gamma interpretation S g t := by
       intro t ht
       simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
       rcases ht with rfl | rfl | rfl
@@ -212,8 +209,7 @@ private theorem cbadG2_alice_ne_bob_of_modelRun {r : ProtocolSetup} {ms : List M
   have h1 : (setupRandoms r).length = 1 := by
     unfold setupRandoms
     rw [Symbolic.Swarm.CREF.CliPure.setupTrace_eq_self r hEq]
-    simp [newRandoms, newIndices, setupTr1, List.range', DY.Trace.at?,
-      DY.Trace.append_eq_1, DY.Trace.length_eq_1,
+    simp [newRandoms, newIndices, setupTr1, List.range', DY.Trace.at?, DY.Trace.append_eq_1, DY.Trace.length_eq_1,
       DY.Trace.length_eq_2, DY.Trace.at_eq_2,
       RndE, EvE, NetE, StE]
     rfl
@@ -221,8 +217,7 @@ private theorem cbadG2_alice_ne_bob_of_modelRun {r : ProtocolSetup} {ms : List M
   cases hOpk : r.withOpk <;> rw [hOpk] at hlen <;> exact absurd hlen (by decide)
 
 theorem cbadG2_compat_transfer (hNe : r.alice ≠ r.bob) (hfr : CBadSigmaFrame g g₁ n)
-    (hn : (runTraceMoves r ms).length ≤ n)
-    (htr : TraceEntriesLt interpretation S g n (runTraceMoves r ms))
+    (hn : (runTraceMoves r ms).length ≤ n) (htr : TraceEntriesLt interpretation S g n (runTraceMoves r ms))
     (hc : GhostAndSemMatchSetup interpretation r S g) : GhostAndSemMatchSetup interpretation r S g₁ := by
   have hga := cbadG2_gammaAgree_of_sigmaFrame interpretation S hfr
   have hsetup_le : (setupTrace r).length ≤ n :=
@@ -265,8 +260,7 @@ theorem cbadG2_matchedPrefix_transfer {who : List Participant} {τ : List Machin
   · have hfor := hmp.2.2.2.2.2
     rw [List.forall₂_iff_zip] at hfor ⊢
     refine ⟨hfor.1, fun {e v} hx => ?_⟩
-    have hvs : VisStampsLt interpretation S g n v :=
-      cbadG2_runVis_visStampsLt hrun hn (List.of_mem_zip hx).2
+    have hvs : VisStampsLt interpretation S g n v := cbadG2_runVis_visStampsLt hrun hn (List.of_mem_zip hx).2
     exact (cbadG2_eventMatchesEntry_transfer hga hvs).mpr (hfor.2 hx)
 
 theorem cbadG2_explains_transfer {who : List Participant} {ok : Nat → Bool} {τ : List MachineEvent}
@@ -275,10 +269,8 @@ theorem cbadG2_explains_transfer {who : List Participant} {ok : Nat → Bool} {�
     ExplainsMoves interpretation r S who ok g₁ ms τ :=
   ⟨cbadG2_matchedPrefix_transfer hfr hn hf.1, hf.2⟩
 
-theorem cbadG2_readCollision_transfer_back {τ : List MachineEvent}
-    (hga : CBadGammaAgree interpretation S g g₁ n)
-    (hst : ∀ i, CBadStamps interpretation r S g (ms.take i) n)
-    (h : ReadCollision interpretation r S g₁ ms τ) :
+theorem cbadG2_readCollision_transfer_back {τ : List MachineEvent} (hga : CBadGammaAgree interpretation S g g₁ n)
+    (hst : ∀ i, CBadStamps interpretation r S g (ms.take i) n) (h : ReadCollision interpretation r S g₁ ms τ) :
     ReadCollision interpretation r S g ms τ := by
   obtain ⟨i, τ₁, e, τ₂, m, hτ, hm, hF, hacc, hRd⟩ := h
   have hst' := hst i
@@ -289,12 +281,10 @@ theorem cbadG2_readCollision_transfer_back {τ : List MachineEvent}
   · cases m <;> simp only [MoveReadsCollidingMsg] at hRd ⊢
     case decrypt =>
       obtain ⟨b, t, hb, ht, hc⟩ := hRd
-      exact ⟨b, t, hb, ht, cbadG2_recvCollision_transfer hga hst'
-        (cbadG2_stampsLt_getMessageSentAt hst' ht) hc⟩
+      exact ⟨b, t, hb, ht, cbadG2_recvCollision_transfer hga hst' (cbadG2_stampsLt_getMessageSentAt hst' ht) hc⟩
     case decryptSkipped =>
       obtain ⟨b, t, hb, ht, hc⟩ := hRd
-      exact ⟨b, t, hb, ht, cbadG2_recvCollision_transfer hga hst'
-        (cbadG2_stampsLt_getMessageSentAt hst' ht) hc⟩
+      exact ⟨b, t, hb, ht, cbadG2_recvCollision_transfer hga hst' (cbadG2_stampsLt_getMessageSentAt hst' ht) hc⟩
     case bobStart =>
       obtain ⟨hsh, b, p, ek, ct, msg, he, hp, hek, hct, hmsg, eTerm, ct_b, ss_b,
         hct_eq, he_len, hct_p, henc, hdec⟩ := hRd
@@ -303,21 +293,17 @@ theorem cbadG2_readCollision_transfer_back {τ : List MachineEvent}
       rw [hct_eq, Symbolic.Swarm.CREF.Stage1Kyber.kemEncap_fst_eq_pack] at hct_st
       have he_st : StampsLt interpretation S g n eTerm :=
         ((stampsLt_kemEncap_pack interpretation S g n ⟨r.pqpkPubTerm, eTerm⟩).mp hct_st).2
-      have hγe : gamma interpretation S g₁ eTerm = gamma interpretation S g eTerm :=
-        cbadG2_gamma_eq hga he_st
+      have hγe : gamma interpretation S g₁ eTerm = gamma interpretation S g eTerm := cbadG2_gamma_eq hga he_st
       rw [hγe] at he_len henc
-      exact ⟨hsh, b, p, ek, ct, msg, he, hp, hek, hct, hmsg, eTerm, ct_b, ss_b,
-        hct_eq, he_len, hct_p, henc, hdec⟩
+      exact ⟨hsh, b, p, ek, ct, msg, he, hp, hek, hct, hmsg, eTerm, ct_b, ss_b, hct_eq, he_len, hct_p, henc, hdec⟩
 
 theorem cbadG2_getMessageSentAt_of_at? {tr : ExecTrace} {i : Nat} {b : DY.Bytes}
     (h : (tr.at? i : Option DY.Network.ExecEntryT) = some ⟨b⟩) : tr.getMessageSentAt i = some b := by
   simp only [DY.Trace.getMessageSentAt_eq_1]; rw [h]
 
 theorem cbadG2_not_kyberMismatchOn_transfer {who : List Participant} {τ : List MachineEvent}
-    {p : PreKeyFields} {x : PreKeyRep}
-    (hfr : CBadSigmaFrame g g₁ (runTraceMoves r ms).length)
-    (hmp : MatchedPrefix interpretation r S who g ms τ)
-    (hct_ak : x.ct.AttackerKnows (runTraceMoves r ms))
+    {p : PreKeyFields} {x : PreKeyRep} (hfr : CBadSigmaFrame g g₁ (runTraceMoves r ms).length)
+    (hmp : MatchedPrefix interpretation r S who g ms τ) (hct_ak : x.ct.AttackerKnows (runTraceMoves r ms))
     (hnkm : ¬ KyberMismatchOn interpretation r S g p x) :
     ¬ KyberMismatchOn interpretation r S g₁ p x := by
   rintro ⟨eTerm, ct_b, ss_b, hct_eq, he_len, hct_p, henc, hdec⟩
@@ -332,8 +318,7 @@ theorem cbadG2_not_kyberMismatchOn_transfer {who : List Participant} {τ : List 
 
 /-- Transfers `CleanBy` from `g` to `g₁` across a `CBadSigmaFrame` at `(runTraceMoves r ms).length`. -/
 theorem cbadG2_cleanBy_transfer {who : List Participant} {ok : Nat → Bool} {τ : List MachineEvent}
-    (hfr : CBadSigmaFrame g g₁ (runTraceMoves r ms).length)
-    (hc : CleanBy interpretation r S who ok g ms τ) :
+    (hfr : CBadSigmaFrame g g₁ (runTraceMoves r ms).length) (hc : CleanBy interpretation r S who ok g ms τ) :
     CleanBy interpretation r S who ok g₁ ms τ := by
   have hga := cbadG2_gammaAgree_of_sigmaFrame interpretation S hfr
   refine ⟨cbadG2_explains_transfer hfr (Nat.le_refl _) hc.explains, fun hd => ?_⟩
@@ -354,13 +339,11 @@ theorem cbadG2_recvRep_of_sigmaFrame {who : List Participant} {τ : List Machine
 `CBadSigmaFrame` at `(runTraceMoves r ms).length`. -/
 theorem cbadG2_notRecvCollision_of_sigmaFrame {who : List Participant} {τ : List MachineEvent}
     (hfr : CBadSigmaFrame g g₁ (runTraceMoves r ms).length)
-    (hmp : MatchedPrefix interpretation r S who g ms τ) {t : DY.Bytes}
-    (hk : t.AttackerKnows (runTraceMoves r ms))
+    (hmp : MatchedPrefix interpretation r S who g ms τ) {t : DY.Bytes} (hk : t.AttackerKnows (runTraceMoves r ms))
     (hnc : ¬ RecvCollision interpretation r S g ms t) :
     ¬ RecvCollision interpretation r S g₁ ms t := fun hc =>
   have hst := cbadG2_stamps_of_matched hmp (Nat.le_refl _)
-  hnc (cbadG2_recvCollision_transfer (cbadG2_gammaAgree_of_sigmaFrame interpretation S hfr) hst
-    (hst.knows hk) hc)
+  hnc (cbadG2_recvCollision_transfer (cbadG2_gammaAgree_of_sigmaFrame interpretation S hfr) hst (hst.knows hk) hc)
 
 end Frame
 

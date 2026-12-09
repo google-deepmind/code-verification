@@ -1354,6 +1354,7 @@ fn step_jt_inst(
             st.set_reg(rn, JtVal::Unknown, None);
         }
         Instr::SimdLdSt1Single { post_idx, rn, .. }
+        | Instr::SimdLdStSingle { post_idx, rn, .. }
         | Instr::SimdLdSt1Multi { post_idx, rn, .. }
         | Instr::SimdLdStMulti { post_idx, rn, .. }
         | Instr::SimdLd1r { post_idx, rn, .. }

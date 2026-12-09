@@ -86,20 +86,22 @@ private theorem baseTuple_preserves_online_ro {m n : ℕ}
     AuthBaseValOnlineBounded n s' ∧
     valRoCache s' = valRoCache s0 ∧
     valRootRoCache s' = valRootRoCache s0 :=
-  ⟨{ principals_le        := hp
-     spkBundles_le        := hs
-     opkEntries_le        := ho
-     sessions_le          := Nat.le_trans hb.sessions_le hmn
-     usedSendSessions_le  := Nat.le_trans hb.usedSendSessions_le hmn
-     usedRecvOPK_le       := Nat.le_trans hb.usedRecvOPK_le hmn
-     usedRecvNoOPK_le     := Nat.le_trans hb.usedRecvNoOPK_le hmn
-     seenKyberBaseKeys_le := Nat.le_trans hb.seenKyberBaseKeys_le hmn
-     sentOPKEvents_le     := Nat.le_trans hb.sentOPKEvents_le hmn
-     sentNoOPKEvents_le   := Nat.le_trans hb.sentNoOPKEvents_le hmn
-     recvdOPKEvents_le    := Nat.le_trans hb.recvdOPKEvents_le hmn
-     recvdNoOPKEvents_le  := Nat.le_trans hb.recvdNoOPKEvents_le hmn
-     advKeys_le           := ha },
-   rfl, rfl⟩
+  ⟨⟨hp, hs, ho, hb.sessions_le.trans hmn, hb.usedSendSessions_le.trans hmn,
+    hb.usedRecvOPK_le.trans hmn, hb.usedRecvNoOPK_le.trans hmn,
+    hb.seenKyberBaseKeys_le.trans hmn, hb.sentOPKEvents_le.trans hmn,
+    hb.sentNoOPKEvents_le.trans hmn, hb.recvdOPKEvents_le.trans hmn,
+    hb.recvdNoOPKEvents_le.trans hmn, ha⟩, rfl, rfl⟩
+
+local macro "simp_base_tuple" : tactic =>
+  `(tactic| simp only [rs, stUpd, stMk, stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS,
+      stUsedO, stUsedN, stKyb, stSOE, stSNE, stROE, stRNE, stRo, stRoot, stAdv,
+      Expr.listCons, eMap, Expr.mapBounded, v, Expr.eval])
+
+local macro "close_base_noop" h:ident hb:ident : tactic =>
+  `(tactic| (
+      simp only [rs, v, Expr.eval, mem_support_pure_iff] at $h:ident
+      subst $h:ident
+      first | exact ⟨($hb:ident).mono (Nat.le_succ _), rfl, rfl⟩ | exact ⟨$hb:ident, rfl, rfl⟩))
 
 theorem initPrin1KeyFuelB_fuel_eq (K Q : ℕ) {n : ℕ} {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (u : Var Γ₂ .nat)
@@ -107,9 +109,9 @@ theorem initPrin1KeyFuelB_fuel_eq (K Q : ℕ) {n : ℕ} {Γ₁ Γ₂ Δ : List (
     (hb : AuthBaseValOnlineBounded n (env.get (h₁.wk st)))
     (hK : n ≤ K) (hQ : n ≤ Q) :
     (initPrin1KeyFuelB K st u).eval env = (initPrin1KeyB Q st u).eval env := by
-  have hTK := List.take_of_length_le (Nat.le_trans hb.principals_le hK)
-  have hTQ := List.take_of_length_le (Nat.le_trans hb.principals_le hQ)
-  simp only [initPrin1KeyFuelB, initPrin1KeyB, eAny, stPrin, v, Comp.eval, Expr.eval, hTK, hTQ]
+  simp only [initPrin1KeyFuelB, initPrin1KeyB, eAny, stPrin, v, Comp.eval, Expr.eval,
+    List.take_of_length_le (hb.principals_le.trans hK),
+    List.take_of_length_le (hb.principals_le.trans hQ)]
 
 theorem initPrin1KeyKB_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     {Γ₁ Γ₂ Δ : List (Ty pqSig)}
@@ -118,9 +120,8 @@ theorem initPrin1KeyKB_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     (hb : AuthBaseValOnlineBounded n (env.get (h₁.wk st)))
     (hn : n ≤ (AuthKindFuels.ofBudget S b).K_on) :
     (initPrin1KeyKB (AuthKindFuels.ofBudget S b) st u).eval env =
-      (initPrin1KeyB b.q_total st u).eval env := by
-  exact initPrin1KeyFuelB_fuel_eq _ _ st u env hb hn
-    (Nat.le_trans hn (AuthKindFuels.K_on_le_q_total S b))
+      (initPrin1KeyB b.q_total st u).eval env :=
+  initPrin1KeyFuelB_fuel_eq _ _ st u env hb hn (hn.trans (AuthKindFuels.K_on_le_q_total S b))
 
 theorem initPrin1KeyB_preserves_online_ro (Q : ℕ) {n : ℕ} {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (u : Var Γ₂ .nat)
@@ -133,19 +134,12 @@ theorem initPrin1KeyB_preserves_online_ro (Q : ℕ) {n : ℕ} {Γ₁ Γ₂ Δ : 
   intro out hout
   simp only [initPrin1KeyB, Comp.iteC, bindV, Comp.eval] at hout
   split_ifs at hout
-  · simp only [rs, v, Expr.eval, mem_support_pure_iff] at hout
-    subst hout
-    exact ⟨hb.mono (Nat.le_succ n), rfl, rfl⟩
+  · close_base_noop hout hb
   · simp only [mem_support_bind_iff, mem_support_pure_iff] at hout
-    rcases hout with ⟨s0, _, ik, _, rfl⟩
-    simp only [rs, stUpd, stMk, stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS,
-      stUsedO, stUsedN, stKyb, stSOE, stSNE, stROE, stRNE, stRo, stRoot, stAdv,
-      Expr.listCons, v, Expr.eval]
+    rcases hout with ⟨_, _, _, _, rfl⟩; simp_base_tuple
     exact baseTuple_preserves_online_ro (env.get (h₁.wk st)) _ _ _ _ hb (Nat.le_succ n)
-      (Nat.succ_le_succ hb.principals_le)
-      (Nat.le_trans hb.spkBundles_le (Nat.le_succ n))
-      (Nat.le_trans hb.opkEntries_le (Nat.le_succ n))
-      (Nat.le_trans hb.advKeys_le (Nat.le_succ n))
+      (Nat.succ_le_succ hb.principals_le) (hb.spkBundles_le.trans (Nat.le_succ n))
+      (hb.opkEntries_le.trans (Nat.le_succ n)) (hb.advKeys_le.trans (Nat.le_succ n))
 
 theorem corruptKB_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     {Γ₁ Γ₂ Δ : List (Ty pqSig)}
@@ -155,8 +149,8 @@ theorem corruptKB_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     (hn : n ≤ (AuthKindFuels.ofBudget S b).K_on) :
     (corruptKB (AuthKindFuels.ofBudget S b) st u).eval env =
       (corruptB b.q_total st u).eval env := by
-  have hK := Nat.le_trans hb.principals_le hn
-  have hQ := Nat.le_trans hK (AuthKindFuels.K_on_le_q_total S b)
+  have hK := hb.principals_le.trans hn
+  have hQ := hK.trans (AuthKindFuels.K_on_le_q_total S b)
   have hget : ∀ (x : (Ty.prod .nat principalEntryTy).denote),
       (Env.cons x env).get ((@Ext.step _ _ _ h₁).wk st) = env.get (h₁.wk st) := fun _ => rfl
   simp only [corruptKB, corruptB, caseOptV, Comp.caseOptC, eFind, Expr.findBounded,
@@ -177,19 +171,11 @@ theorem corruptB_preserves_online_ro (Q : ℕ) {n : ℕ} {Γ₁ Γ₂ Δ : List 
   intro out hout
   simp only [corruptB, caseOptV, Comp.caseOptC, Comp.eval] at hout
   split at hout
-  · simp only [rs, v, Expr.eval, mem_support_pure_iff] at hout
-    subst hout
-    exact ⟨hb, rfl, rfl⟩
-  · rename_i eVal _
-    simp only [mem_support_pure_iff] at hout
-    subst hout
-    simp only [rs, stUpd, stMk, stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS,
-      stUsedO, stUsedN, stKyb, stSOE, stSNE, stROE, stRNE, stRo, stRoot, stAdv,
-      eMap, Expr.mapBounded, v, Expr.eval]
-    refine baseTuple_preserves_online_ro (env.get (h₁.wk st)) _ _ _ _ hb (Nat.le_refl n)
-      ?_ hb.spkBundles_le hb.opkEntries_le hb.advKeys_le
-    simp only [List.length_map, List.length_take]
-    exact Nat.le_trans (Nat.min_le_right _ _) hb.principals_le
+  · close_base_noop hout hb
+  · simp only [mem_support_pure_iff] at hout; subst hout; simp_base_tuple
+    exact baseTuple_preserves_online_ro (env.get (h₁.wk st)) _ _ _ _ hb (Nat.le_refl n)
+      (by simp only [List.length_map, List.length_take]; exact (Nat.min_le_right _ _).trans hb.principals_le)
+      hb.spkBundles_le hb.opkEntries_le hb.advKeys_le
 
 theorem genSpkB_preserves_online_ro (Q : ℕ) {n : ℕ} {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (x : Var Γ₂ (.prod .nat .nat))
@@ -202,23 +188,14 @@ theorem genSpkB_preserves_online_ro (Q : ℕ) {n : ℕ} {Γ₁ Γ₂ Δ : List (
   intro out hout
   simp only [genSpkB, Comp.iteC, caseOptV, Comp.caseOptC, bindV, Comp.eval] at hout
   split_ifs at hout
-  · simp only [rs, v, Expr.eval, mem_support_pure_iff] at hout
-    subst hout
-    exact ⟨hb.mono (Nat.le_succ n), rfl, rfl⟩
+  · close_base_noop hout hb
   · split at hout
-    · simp only [rs, v, Expr.eval, mem_support_pure_iff] at hout
-      subst hout
-      exact ⟨hb.mono (Nat.le_succ n), rfl, rfl⟩
+    · close_base_noop hout hb
     · simp only [mem_support_bind_iff, mem_support_pure_iff] at hout
-      rcases hout with ⟨spkSk, _, spkPk, _, r1, _, sig1, _, seed, _, kp, _, r2, _, sig2, _, rfl⟩
-      simp only [rs, stUpd, stMk, stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS,
-        stUsedO, stUsedN, stKyb, stSOE, stSNE, stROE, stRNE, stRo, stRoot, stAdv,
-        Expr.listCons, v, Expr.eval]
+      rcases hout with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩; simp_base_tuple
       exact baseTuple_preserves_online_ro (env.get (h₁.wk st)) _ _ _ _ hb (Nat.le_succ n)
-        (Nat.le_trans hb.principals_le (Nat.le_succ n))
-        (Nat.succ_le_succ hb.spkBundles_le)
-        (Nat.le_trans hb.opkEntries_le (Nat.le_succ n))
-        (Nat.le_trans hb.advKeys_le (Nat.le_succ n))
+        (hb.principals_le.trans (Nat.le_succ n)) (Nat.succ_le_succ hb.spkBundles_le)
+        (hb.opkEntries_le.trans (Nat.le_succ n)) (hb.advKeys_le.trans (Nat.le_succ n))
 
 theorem genOpkKB_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     {Γ₁ Γ₂ Δ : List (Ty pqSig)}
@@ -228,10 +205,9 @@ theorem genOpkKB_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     (hn : n ≤ (AuthKindFuels.ofBudget S b).K_on) :
     (genOpkKB (AuthKindFuels.ofBudget S b) st x).eval env =
       (genOpkB b.q_total st x).eval env := by
-  have hOK := List.take_of_length_le (Nat.le_trans hb.opkEntries_le hn)
-  have hOQ := List.take_of_length_le
-    (Nat.le_trans (Nat.le_trans hb.opkEntries_le hn) (AuthKindFuels.K_on_le_q_total S b))
-  simp only [genOpkKB, genOpkB, eAny, stOpks, v, Comp.eval, Expr.eval, hOK, hOQ]
+  simp only [genOpkKB, genOpkB, eAny, stOpks, v, Comp.eval, Expr.eval,
+    List.take_of_length_le (hb.opkEntries_le.trans hn),
+    List.take_of_length_le ((hb.opkEntries_le.trans hn).trans (AuthKindFuels.K_on_le_q_total S b))]
 
 theorem genOpkB_preserves_online_ro (Q : ℕ) {n : ℕ} {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (x : Var Γ₂ (.prod .nat (.prod .nat .nat)))
@@ -244,19 +220,12 @@ theorem genOpkB_preserves_online_ro (Q : ℕ) {n : ℕ} {Γ₁ Γ₂ Δ : List (
   intro out hout
   simp only [genOpkB, Comp.iteC, bindV, Comp.eval] at hout
   split_ifs at hout
-  · simp only [rs, v, Expr.eval, mem_support_pure_iff] at hout
-    subst hout
-    exact ⟨hb.mono (Nat.le_succ n), rfl, rfl⟩
+  · close_base_noop hout hb
   · simp only [mem_support_bind_iff, mem_support_pure_iff] at hout
-    rcases hout with ⟨sk, _, pk, _, rfl⟩
-    simp only [rs, stUpd, stMk, stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS,
-      stUsedO, stUsedN, stKyb, stSOE, stSNE, stROE, stRNE, stRo, stRoot, stAdv,
-      Expr.listCons, v, Expr.eval]
+    rcases hout with ⟨_, _, _, _, rfl⟩; simp_base_tuple
     exact baseTuple_preserves_online_ro (env.get (h₁.wk st)) _ _ _ _ hb (Nat.le_succ n)
-      (Nat.le_trans hb.principals_le (Nat.le_succ n))
-      (Nat.le_trans hb.spkBundles_le (Nat.le_succ n))
-      (Nat.succ_le_succ hb.opkEntries_le)
-      (Nat.le_trans hb.advKeys_le (Nat.le_succ n))
+      (hb.principals_le.trans (Nat.le_succ n)) (hb.spkBundles_le.trans (Nat.le_succ n))
+      (Nat.succ_le_succ hb.opkEntries_le) (hb.advKeys_le.trans (Nat.le_succ n))
 
 theorem registerKB_preserves_online_ro {n : ℕ} {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (sk : Var Γ₂ (B 32))
@@ -269,19 +238,12 @@ theorem registerKB_preserves_online_ro {n : ℕ} {Γ₁ Γ₂ Δ : List (Ty pqSi
   intro out hout
   simp only [registerKB, registerB, Comp.iteC, bindV, Comp.eval] at hout
   split_ifs at hout
-  · simp only [rs, v, Expr.eval, mem_support_pure_iff] at hout
-    subst hout
-    exact ⟨hb.mono (Nat.le_succ n), rfl, rfl⟩
+  · close_base_noop hout hb
   · simp only [mem_support_bind_iff, mem_support_pure_iff] at hout
-    rcases hout with ⟨pk, _, p8, _, rfl⟩
-    simp only [rs, stUpd, stMk, stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS,
-      stUsedO, stUsedN, stKyb, stSOE, stSNE, stROE, stRNE, stRo, stRoot, stAdv,
-      Expr.listCons, v, Expr.eval]
+    rcases hout with ⟨_, _, _, _, rfl⟩; simp_base_tuple
     exact baseTuple_preserves_online_ro (env.get (h₁.wk st)) _ _ _ _ hb (Nat.le_succ n)
-      (Nat.le_trans hb.principals_le (Nat.le_succ n))
-      (Nat.le_trans hb.spkBundles_le (Nat.le_succ n))
-      (Nat.le_trans hb.opkEntries_le (Nat.le_succ n))
-      (Nat.succ_le_succ hb.advKeys_le)
+      (hb.principals_le.trans (Nat.le_succ n)) (hb.spkBundles_le.trans (Nat.le_succ n))
+      (hb.opkEntries_le.trans (Nat.le_succ n)) (Nat.succ_le_succ hb.advKeys_le)
 
 theorem findHonestC_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     {Γ Δ : List (Ty pqSig)} (st : Var Γ authStateTy) [h : Ext Γ Δ]
@@ -290,12 +252,11 @@ theorem findHonestC_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     (hn : n ≤ (AuthKindFuels.ofBudget S b).K_on) :
     (findHonestC S (AuthKindFuels.ofBudget S b).K_on st ik).eval env =
       (findHonestC S b.q_total st ik).eval env := by
-  have hPK := take_min_left_of_length_le S.N_dh (Nat.le_trans hb.principals_le hn)
-  have hPQ := take_min_left_of_length_le S.N_dh
-    (Nat.le_trans (Nat.le_trans hb.principals_le hn) (AuthKindFuels.K_on_le_q_total S b))
   have hget : (Env.cons (ik.eval env) env).get ((@Ext.step _ _ _ h).wk st) = env.get (h.wk st) := rfl
   simp only [findHonestC, letV, Comp.letC, findMV, Comp.findBoundedM, stPrin, v,
-    Comp.eval, Expr.eval, pure_bind, hget, hPK, hPQ]
+    Comp.eval, Expr.eval, pure_bind, hget,
+    take_min_left_of_length_le S.N_dh (hb.principals_le.trans hn),
+    take_min_left_of_length_le S.N_dh ((hb.principals_le.trans hn).trans (AuthKindFuels.K_on_le_q_total S b))]
 
 theorem isGameOpkC_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     {Γ Δ : List (Ty pqSig)} (st : Var Γ authStateTy) [h : Ext Γ Δ]
@@ -304,12 +265,11 @@ theorem isGameOpkC_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     (hn : n ≤ (AuthKindFuels.ofBudget S b).K_on) :
     (isGameOpkC S (AuthKindFuels.ofBudget S b).K_on st pk).eval env =
       (isGameOpkC S b.q_total st pk).eval env := by
-  have hOK := take_min_left_of_length_le S.N_dh (Nat.le_trans hb.opkEntries_le hn)
-  have hOQ := take_min_left_of_length_le S.N_dh
-    (Nat.le_trans (Nat.le_trans hb.opkEntries_le hn) (AuthKindFuels.K_on_le_q_total S b))
   have hget : (Env.cons (pk.eval env) env).get ((@Ext.step _ _ _ h).wk st) = env.get (h.wk st) := rfl
   simp only [isGameOpkC, letV, Comp.letC, anyMV, Comp.anyBoundedM, stOpks, v,
-    Comp.eval, Expr.eval, pure_bind, hget, hOK, hOQ]
+    Comp.eval, Expr.eval, pure_bind, hget,
+    take_min_left_of_length_le S.N_dh (hb.opkEntries_le.trans hn),
+    take_min_left_of_length_le S.N_dh ((hb.opkEntries_le.trans hn).trans (AuthKindFuels.K_on_le_q_total S b))]
 
 private theorem isAdvRegC_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     {Γ Δ : List (Ty pqSig)} (st : Var Γ authStateTy) [h : Ext Γ Δ]
@@ -318,13 +278,11 @@ private theorem isAdvRegC_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     (hn : n ≤ (AuthKindFuels.ofBudget S b).K_on) :
     (isAdvRegC (AuthKindFuels.ofBudget S b).K_on st pk).eval env =
       (isAdvRegC b.q_total st pk).eval env := by
-  have hAK := List.take_of_length_le (Nat.le_trans hb.advKeys_le hn)
-  have hAQ := List.take_of_length_le
-    (Nat.le_trans (Nat.le_trans hb.advKeys_le hn) (AuthKindFuels.K_on_le_q_total S b))
-  have hget : ∀ (p : (B 32).denote),
-      (Env.cons p env).get ((@Ext.step _ _ _ h).wk st) = env.get (h.wk st) := fun _ => rfl
-  simp only [isAdvRegC, bindV, eAny, Expr.anyBounded, stAdv, v,
-    Comp.eval, Expr.eval, hget, hAK, hAQ]
+  have hget : ∀ (p : (B 32).denote), (Env.cons p env).get ((@Ext.step _ _ _ h).wk st) = env.get (h.wk st) :=
+    fun _ => rfl
+  simp only [isAdvRegC, bindV, eAny, Expr.anyBounded, stAdv, v, Comp.eval, Expr.eval, hget,
+    List.take_of_length_le (hb.advKeys_le.trans hn),
+    List.take_of_length_le ((hb.advKeys_le.trans hn).trans (AuthKindFuels.K_on_le_q_total S b))]
 
 private theorem isGameSpkC_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     {Γ Δ : List (Ty pqSig)} (st : Var Γ authStateTy) [h : Ext Γ Δ]
@@ -333,12 +291,11 @@ private theorem isGameSpkC_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     (hn : n ≤ (AuthKindFuels.ofBudget S b).K_on) :
     (isGameSpkC S (AuthKindFuels.ofBudget S b).K_on st pk).eval env =
       (isGameSpkC S b.q_total st pk).eval env := by
-  have hSK := take_min_left_of_length_le S.N_dh (Nat.le_trans hb.spkBundles_le hn)
-  have hSQ := take_min_left_of_length_le S.N_dh
-    (Nat.le_trans (Nat.le_trans hb.spkBundles_le hn) (AuthKindFuels.K_on_le_q_total S b))
   have hget : (Env.cons (pk.eval env) env).get ((@Ext.step _ _ _ h).wk st) = env.get (h.wk st) := rfl
   simp only [isGameSpkC, letV, Comp.letC, anyMV, Comp.anyBoundedM, stSpks, v,
-    Comp.eval, Expr.eval, pure_bind, hget, hSK, hSQ]
+    Comp.eval, Expr.eval, pure_bind, hget,
+    take_min_left_of_length_le S.N_dh (hb.spkBundles_le.trans hn),
+    take_min_left_of_length_le S.N_dh ((hb.spkBundles_le.trans hn).trans (AuthKindFuels.K_on_le_q_total S b))]
 
 private theorem koskBundleOkC_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     {Γ₁ Γ₂ Δ : List (Ty pqSig)}
@@ -460,14 +417,14 @@ private theorem allHonestEcPksAuthDslK_fuel_indep (S : Setup) {K₁ K₂ n : ℕ
       (allHonestEcPksAuthDslK S K₂).eval (.cons st env) ∧
     ∀ ecPks ∈ support ((allHonestEcPksAuthDslK S K₁).eval (.cons st env)),
       ecPks.length ≤ 4 * min n S.N_dh := by
-  have hP1 := take_min_left_of_length_le S.N_dh (Nat.le_trans hBase.principals_le h₁)
-  have hP2 := take_min_left_of_length_le S.N_dh (Nat.le_trans hBase.principals_le h₂)
-  have hS1 := take_min_left_of_length_le S.N_dh (Nat.le_trans hBase.spkBundles_le h₁)
-  have hS2 := take_min_left_of_length_le S.N_dh (Nat.le_trans hBase.spkBundles_le h₂)
-  have hO1 := take_min_left_of_length_le S.N_dh (Nat.le_trans hBase.opkEntries_le h₁)
-  have hO2 := take_min_left_of_length_le S.N_dh (Nat.le_trans hBase.opkEntries_le h₂)
-  have hSe1 := take_min_left_of_length_le S.N_dh (Nat.le_trans hBase.sessions_le h₁)
-  have hSe2 := take_min_left_of_length_le S.N_dh (Nat.le_trans hBase.sessions_le h₂)
+  have hP1 := take_min_left_of_length_le S.N_dh (hBase.principals_le.trans h₁)
+  have hP2 := take_min_left_of_length_le S.N_dh (hBase.principals_le.trans h₂)
+  have hS1 := take_min_left_of_length_le S.N_dh (hBase.spkBundles_le.trans h₁)
+  have hS2 := take_min_left_of_length_le S.N_dh (hBase.spkBundles_le.trans h₂)
+  have hO1 := take_min_left_of_length_le S.N_dh (hBase.opkEntries_le.trans h₁)
+  have hO2 := take_min_left_of_length_le S.N_dh (hBase.opkEntries_le.trans h₂)
+  have hSe1 := take_min_left_of_length_le S.N_dh (hBase.sessions_le.trans h₁)
+  have hSe2 := take_min_left_of_length_le S.N_dh (hBase.sessions_le.trans h₂)
   have hLP : (st.2.2.1.take S.N_dh).length ≤ min n S.N_dh := by
     have := hBase.principals_le; simp only [List.length_take]; omega
   have hLS : (st.2.2.2.1.take S.N_dh).length ≤ min n S.N_dh := by
@@ -476,43 +433,29 @@ private theorem allHonestEcPksAuthDslK_fuel_indep (S : Setup) {K₁ K₂ n : ℕ
     have := hBase.opkEntries_le; simp only [List.length_take]; omega
   have hLSe : (st.2.2.2.2.2.1.take S.N_dh).length ≤ min n S.N_dh := by
     have := hBase.sessions_le; simp only [List.length_take]; omega
+  have hCat : ∀ {α : Type} {p1 p2 p3 p4 : List α} {K : ℕ},
+      p1.length ≤ min n S.N_dh → p2.length ≤ min n S.N_dh →
+      p3.length ≤ min n S.N_dh → p4.length ≤ min n S.N_dh → n ≤ K →
+      (((((p1 ++ p2).take (4 * min K S.N_dh) ++ p3).take (4 * min K S.N_dh) ++ p4).take (4 * min K S.N_dh))) =
+        p1 ++ p2 ++ p3 ++ p4 := fun hp1 hp2 hp3 hp4 hK => by
+    rw [List.take_of_length_le (by simp; omega), List.take_of_length_le (by simp; omega),
+      List.take_of_length_le (by simp; omega)]
   constructor
-  · simp only [asPrincipals, asSpkBundles,
-      asOpkEntries, asSessions, Comp.eval, Expr.eval, Env.get,
+  · simp only [asPrincipals, asSpkBundles, asOpkEntries, asSessions, Comp.eval, Expr.eval, Env.get,
       hP1, hP2, hS1, hS2, hO1, hO2, hSe1, hSe2]
-    refine bind_congr_of_support _ _ _ fun p1 hp1 =>
-      bind_congr_of_support _ _ _ fun p2 hp2 =>
-      bind_congr_of_support _ _ _ fun p3 hp3 =>
-      bind_congr_of_support _ _ _ fun p4 hp4 => ?_
-    have hp1L := mapML_length_eq _ _ p1 hp1
-    have hp2L := mapML_length_eq _ _ p2 hp2
-    have hp3L := mapML_length_eq _ _ p3 hp3
-    have hp4L := mapML_length_eq _ _ p4 hp4
-    have h12_1 : (p1 ++ p2).length ≤ 4 * min K₁ S.N_dh := by simp [List.length_append]; omega
-    have h12_2 : (p1 ++ p2).length ≤ 4 * min K₂ S.N_dh := by simp [List.length_append]; omega
-    have h123_1 : (p1 ++ p2 ++ p3).length ≤ 4 * min K₁ S.N_dh := by simp [List.length_append]; omega
-    have h123_2 : (p1 ++ p2 ++ p3).length ≤ 4 * min K₂ S.N_dh := by simp [List.length_append]; omega
-    have h1234_1 : (p1 ++ p2 ++ p3 ++ p4).length ≤ 4 * min K₁ S.N_dh := by
-      simp [List.length_append]; omega
-    have h1234_2 : (p1 ++ p2 ++ p3 ++ p4).length ≤ 4 * min K₂ S.N_dh := by
-      simp [List.length_append]; omega
-    rw [List.take_of_length_le h12_1, List.take_of_length_le h123_1, List.take_of_length_le h1234_1,
-      List.take_of_length_le h12_2, List.take_of_length_le h123_2, List.take_of_length_le h1234_2]
+    refine bind_congr_of_support _ _ _ fun p1 hp1 => bind_congr_of_support _ _ _ fun p2 hp2 =>
+      bind_congr_of_support _ _ _ fun p3 hp3 => bind_congr_of_support _ _ _ fun p4 hp4 => ?_
+    have := mapML_length_eq _ _ p1 hp1; have := mapML_length_eq _ _ p2 hp2
+    have := mapML_length_eq _ _ p3 hp3; have := mapML_length_eq _ _ p4 hp4
+    rw [hCat (by omega) (by omega) (by omega) (by omega) h₁,
+      hCat (by omega) (by omega) (by omega) (by omega) h₂]
   · intro ecPks hec
-    simp only [asPrincipals, asSpkBundles,
-      asOpkEntries, asSessions, Comp.eval, Expr.eval, Env.get,
+    simp only [asPrincipals, asSpkBundles, asOpkEntries, asSessions, Comp.eval, Expr.eval, Env.get,
       hP1, hS1, hO1, hSe1, mem_support_bind_iff, mem_support_pure_iff] at hec
     rcases hec with ⟨p1, hp1, p2, hp2, p3, hp3, p4, hp4, rfl⟩
-    have hp1L := mapML_length_eq _ _ p1 hp1
-    have hp2L := mapML_length_eq _ _ p2 hp2
-    have hp3L := mapML_length_eq _ _ p3 hp3
-    have hp4L := mapML_length_eq _ _ p4 hp4
-    have h12_1 : (p1 ++ p2).length ≤ 4 * min K₁ S.N_dh := by simp [List.length_append]; omega
-    have h123_1 : (p1 ++ p2 ++ p3).length ≤ 4 * min K₁ S.N_dh := by simp [List.length_append]; omega
-    have h1234_1 : (p1 ++ p2 ++ p3 ++ p4).length ≤ 4 * min K₁ S.N_dh := by
-      simp [List.length_append]; omega
-    rw [List.take_of_length_le h12_1, List.take_of_length_le h123_1, List.take_of_length_le h1234_1]
-    simp only [List.length_append]; omega
+    have := mapML_length_eq _ _ p1 hp1; have := mapML_length_eq _ _ p2 hp2
+    have := mapML_length_eq _ _ p3 hp3; have := mapML_length_eq _ _ p4 hp4
+    rw [hCat (by omega) (by omega) (by omega) (by omega) h₁]; simp only [List.length_append]; omega
 
 theorem finalizeAuthFixedKDsl_fuel_eq (S : Setup) (b : QueryBudget) {n : ℕ}
     {Γ : List (Ty pqSig)}

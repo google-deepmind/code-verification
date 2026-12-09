@@ -10,10 +10,11 @@ limitations under the License.
 module
 
 public import ProofLib
-import ProofLib.VDec.Lift.AbiBridge
-import ProofLib.VDec.IR.Tactics
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
+import ProofLib.IPM
+import ProofLib.VDec.V2
 import GeneratedLean.VDec.MlKemSelectCtDecomp
+import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV2Defs
 
 /-!
 # `libcrux_ml_kem::constant_time_ops` Verification (`LibsignalBinary.Proofs.Crypto.MlKem.ConstantTimeSelect`)
@@ -32,10 +33,10 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.ConstantTimeSelect
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches emp ptsTo ptsToU8
-  ptsToU64 ptsTo_append ptsTo_nil ptsToUninit ptsToUninit_add sepConj_mono sepConj_elim_left
-  sepConj_elim_right bupd_mono bupd_frame_r stackFrame_ptsTo_to_uninit_len)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches emp ptsTo ptsToU8
+  ptsTo_append ptsTo_nil ptsToUninit ptsToUninit_add sepConj_elim_left sepConj_elim_right)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ABI.V2 (CallSig CallSpec)
 open LibsignalBinary.Generated.Crypto (
   rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops3inzAtom
   rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtom
@@ -45,14 +46,14 @@ open LibsignalBinary.Generated.Crypto (
 )
 open GeneratedLean.VDec.MlKemSelectCtDecomp (
   mlKemSelectCtMachCFG mlKemSelectCtHints mlKemSelectCtIR
-  mlKemSelectCt_decompiled mlKemSelectCt_all64
-  mlKemSelectCt_ir_0 mlKemSelectCt_ir_1 mlKemSelectCt_ir_31 mlKemSelectCt_ir_32
+  mlKemSelectCt_decompiled
 )
-open VDec.IR (AllocaId BasicBlock CalleeEnv IRFn IRReaches Val allocasUninit envGet envGetList
-  evalCond wpOps wpOps_bupd wpOps_call1 wpOps_load8_u32_byte_dq wpOps_pure_left
-  wpOps_store64_uninit wpOps_store8_uninit_at)
-open VDec.Lift (CalleeAbiEnv abiCallPost abiCallSpec calleeAbiEnv_1 calleeEntryOk_abi_atom
-  calleeEnvOfList irFnOk_abi5 liftFnAtom_abi_sound_withMaxCalleeStack packArgsAux regsOfArgs)
+open VDec.IR (AllocaId BasicBlock Val)
+open VDec.V2 (CallCfg checkFnCallSpecShape wpBlock wpBlock_step)
+open LibsignalBinary.Proofs.Crypto.MlKem.MlKemV2Defs (
+  abiToCallSpec1 fnSpecAt_of_abiCallOk_1 liftFn_abiCallOk_liveVen noLiveVen_of_offsets
+  ptsToU64_to_uninit
+)
 
 /-- Constant-time nonzero indicator (`0#64` if `b == 0#8`, `1#64` otherwise). -/
 @[expose] def ctIsNonZero (b : BitVec 8) : BitVec 64 :=
@@ -67,9 +68,6 @@ theorem ubfm_beq_self : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
   stackNeed := 0
   pre := fun _ => emp
   post := fun rb rb' => ⌜rb'.x0 = ctIsNonZero (rb.x0.truncate 8)⌝
-
-theorem inzSpec_frameX16 : inzSpec.FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem inzSpec_frameX30 : inzSpec.FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 private theorem inz_arith (x0 : BitVec 64) :
     BitVec.zeroExtend 64
@@ -128,7 +126,7 @@ theorem inz_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :
   CodeAtomLoaded rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops3inzAtom pl
 
 instance instSepPersistentIsNonZeroCtx (pl : LinkPlacement) :
-    Carbon.SepPersistent (IsNonZeroCtx pl) := by
+    SepPersistent (IsNonZeroCtx pl) := by
   unfold IsNonZeroCtx; infer_instance
 
 /-- AAPCS64 contract for `constant_time_ops::is_non_zero(value: u8) -> u8`. -/
@@ -136,9 +134,6 @@ instance instSepPersistentIsNonZeroCtx (pl : LinkPlacement) :
   stackNeed := 32
   pre := fun _ => emp
   post := fun rb rb' => ⌜rb'.x0 = ctIsNonZero (rb.x0.truncate 8)⌝
-
-theorem isNonZeroSpec_frameX16 : isNonZeroSpec.FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem isNonZeroSpec_frameX30 : isNonZeroSpec.FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 theorem is_non_zero_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (hven : pl.veneerAt rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtom.id 0x0c = none) :
@@ -149,7 +144,7 @@ theorem is_non_zero_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlaceme
   have hinz : AbiCallOk onExit
       (pl.atomAddr rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops3inzAtom.id)
       (IsNonZeroCtx pl) inzSpec :=
-    AbiCallOk.mono_ctx (Carbon.sepConj_elim_right _ _) (inz_atom_ok onExit pl)
+    AbiCallOk.mono_ctx (sepConj_elim_right _ _) (inz_atom_ok onExit pl)
   apply AbiCallOk.of_exact_stack
   intro rb _hsp
   dsimp only [isNonZeroSpec, IsNonZeroCtx] at hinz ⊢
@@ -224,8 +219,8 @@ private theorem trunc8_zext64_trunc32 (x : BitVec 64) :
   ext i hi; simp
 
 private theorem subFlags64_eq_false_of_lt {k : Nat} (hk : k < 31) :
-    Arm64.ConditionHolds .EQ (Carbon.subPState 32#64 (BitVec.ofNat 64 (k + 1))) = false := by
-  simp only [Arm64.ConditionHolds, Carbon.subPState_z]
+    Arm64.ConditionHolds .EQ (AtomSep.subPState 32#64 (BitVec.ofNat 64 (k + 1))) = false := by
+  simp only [Arm64.ConditionHolds, AtomSep.subPState_z]
   apply beq_false_of_ne
   intro h
   have := congrArg BitVec.toNat h
@@ -234,7 +229,7 @@ private theorem subFlags64_eq_false_of_lt {k : Nat} (hk : k < 31) :
 
 private theorem ptsTo_take_succ {a : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {k : Nat}
     (hk : k < bs.length) (hbnd : bs.length ≤ 2 ^ 64) :
-    (ptsTo a dq (bs.take k) ∗ ptsToU8 (a + BitVec.ofNat 64 k) dq (bs[k]'hk)) ⊢
+    (ptsTo a dq (bs.take k) ∗ ptsTo (a + BitVec.ofNat 64 k) dq [bs[k]'hk]) ⊢
       ptsTo a dq (bs.take (k + 1)) := by
   rw [List.take_succ_eq_append_getElem hk, ptsTo_append (by simp; omega),
     List.length_take_of_le (by omega)]
@@ -252,85 +247,89 @@ private theorem ptsToUninit_split_succ (a : BitVec 64) {k : Nat} (hk : k < 32) :
   rw [hadd]
   exact Entails.rfl
 
-private theorem ptsToU64_bupd_uninit (a v : BitVec 64) :
-    ptsToU64 a .full v ⊢ |==> ptsToUninit a 8 :=
-  stackFrame_ptsTo_to_uninit_len (addr := a) (bs := Arm64.leBytes64 v) (len := 8) rfl
+private theorem ptsToUninit_32_of_split3 (a : BitVec 64) :
+    (ptsToUninit a 17 ∗ ptsToUninit (a + 17#64) 8 ∗ ptsToUninit (a + 25#64) 7) ⊢
+      ptsToUninit a 32 := by
+  have h1 : ptsToUninit a 32 = (ptsToUninit a 17 ∗ ptsToUninit (a + 17#64) 15) :=
+    ptsToUninit_add (addr := a) (m := 17) (n := 15) (by omega)
+  have h2 : ptsToUninit (a + 17#64) 15 = (ptsToUninit (a + 17#64) 8 ∗ ptsToUninit (a + 25#64) 7) := by
+    simpa [BitVec.add_assoc] using ptsToUninit_add (addr := a + 17#64) (m := 8) (n := 7) (by omega)
+  rw [h1, h2]; iStart; iFrame
 
-private theorem select_ct_loop_ok {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
-    {post : List Val → SepProp}
+private theorem ptsToUninit_32_of_split2 (a : BitVec 64) :
+    (ptsToUninit a 24 ∗ ptsToUninit (a + 24#64) 8) ⊢ ptsToUninit a 32 := by
+  rw [show (32 : Nat) = 24 + 8 from rfl, ptsToUninit_add (by decide)]
+  exact Entails.rfl
+
+private theorem headD_take_drop_one {bs : List (BitVec 8)} {k : Nat} (hk : k < bs.length) :
+    ((bs.drop k).take 1).headD 0#8 = bs[k]'hk := by
+  rw [List.drop_eq_getElem_cons hk]
+  rfl
+
+private theorem headD_take_one {bs : List (BitVec 8)} (h : 0 < bs.length) :
+    (bs.take 1).headD 0#8 = bs[0]'h := by
+  cases bs with | nil => simp at h | cons _ _ => rfl
+
+private theorem select_ct_loop_ok {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
+    {ab : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
     {a0 a1 a3 a4 : BitVec 64} {dqL dqR : Dfrac} {lhs rhs : List (BitVec 8)}
-    (hlhs : lhs.length = 32) (hrhs : rhs.length = 32)
-    (h31 :
-      let c := (ctIsNonZero (a4.truncate 8)).truncate 32
-      let res := if a4.truncate 8 == 0#8 then lhs else rhs
-      IRReaches mlKemSelectCtIR callees ab post 31
-        [.i64 a1, .i64 a3, .i64 32#64, .i64 ((c - 1#32).zeroExtend 64),
-         .i64 ((0#32 - c).zeroExtend 64), .i64 a0]
-        (ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗
-          ptsTo a0 .full (res.take 30) ∗ ptsToUninit (a0 + 30#64) 2)) :
+    (hlhs : lhs.length = 32) (hrhs : rhs.length = 32) :
     ∀ n : Nat, (hn : n ≤ 29) →
       let k := 30 - n
       let c := (ctIsNonZero (a4.truncate 8)).truncate 32
       let res := if a4.truncate 8 == 0#8 then lhs else rhs
-      IRReaches mlKemSelectCtIR callees ab post (k + 1)
+      (ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗
+        ptsTo a0 .full (res.take k) ∗ ptsToUninit (a0 + BitVec.ofNat 64 k) (32 - k) ∗
+        ((ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗
+          ptsTo a0 .full (res.take 30) ∗ ptsToUninit (a0 + 30#64) 2) -∗
+          wpBlock onExit cfg mlKemSelectCtIR ab post 31
+            [.i64 a1, .i64 a3, .i64 32#64, .i64 ((c - 1#32).zeroExtend 64),
+             .i64 ((0#32 - c).zeroExtend 64), .i64 a0] tailPost)) ⊢
+      wpBlock onExit cfg mlKemSelectCtIR ab post (k + 1)
         [.i64 a1, .i64 a3, .i64 32#64, .i64 ((c - 1#32).zeroExtend 64),
-         .i64 ((0#32 - c).zeroExtend 64), .i64 a0]
-        (ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗
-          ptsTo a0 .full (res.take k) ∗ ptsToUninit (a0 + BitVec.ofNat 64 k) (32 - k)) := by
+         .i64 ((0#32 - c).zeroExtend 64), .i64 a0] tailPost := by
   intro n
   induction n with
   | zero =>
-      intro _
-      exact h31
+    intro _
+    iStart as [hL hR hOut hUn hCont]
+    iApply hCont
+    iFrame
   | succ n ih =>
-      intro hn
-      dsimp only
-      generalize hk_eq : 30 - (n + 1) = k
-      have hk1 : 1 ≤ k := by omega
-      have hk30 : k < 30 := by omega
-      apply IRReaches.step (mlKemSelectCtIR_blk_eq hk1 hk30)
-      dsimp only [selectBlkTemplate]
-      ir_pure
-      ir_load8_u32_byte_dq dqL, a1, k, lhs, rfl, (by omega)
-      ir_load8_u32_byte_dq dqR, a3, k, rhs, rfl, (by omega)
-      apply wpOps_store8_uninit_at (addr := a0 + BitVec.ofNat 64 k)
-        (newV := (if a4.truncate 8 == 0#8 then lhs else rhs)[k]'(by split <;> omega))
-        (R := ptsToUninit (a0 + BitVec.ofNat 64 (k + 1)) (32 - (k + 1)) ∗
-          ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗
-          ptsTo a0 .full ((if a4.truncate 8 == 0#8 then lhs else rhs).take k))
-      · rfl
-      · dsimp only [envGet, Val.as32]
-        rw [trunc32_zext64_eq, trunc32_zext64_eq, selectByte32_eq]
-        split <;> rfl
-      · have hsp := ptsToUninit_split_succ a0 (k := k) (by omega)
-        refine Entails.trans (Q := ptsToUninit (a0 + BitVec.ofNat 64 k) (32 - k) ∗
-          (ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗
-            ptsTo a0 .full ((if a4.truncate 8 == 0#8 then lhs else rhs).take k))) (by sep_cancel) ?_
-        exact (sepConj_mono hsp Entails.rfl).trans (by sep_cancel)
-      · apply wpOps.nil
-        constructor
-        · intro h; dsimp only [evalCond, envGet, Val.asFlags] at h
-          rw [subFlags64_eq_false_of_lt (k := k) (by omega)] at h; cases h
-        · intro _
-          dsimp only [envGetList, envGet]
-          have hnext := ih (by omega)
-          have hkeq : 30 - n = k + 1 := by omega
-          rw [hkeq] at hnext
-          refine IRReaches.conseq ?_ hnext
-          have htk := ptsTo_take_succ (a := a0) (dq := .full)
-            (bs := if a4.truncate 8 == 0#8 then lhs else rhs) (k := k) (by split <;> omega) (by split <;> omega)
-          refine Entails.trans (Q := (ptsTo a0 .full ((if a4.truncate 8 == 0#8 then lhs else rhs).take k) ∗
-              ptsToU8 (a0 + BitVec.ofNat 64 k) .full
-                ((if a4.truncate 8 == 0#8 then lhs else rhs)[k]'(by split <;> omega))) ∗
-            (ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗
-              ptsToUninit (a0 + BitVec.ofNat 64 (k + 1)) (32 - (k + 1)))) (by sep_cancel) ?_
-          exact (sepConj_mono htk Entails.rfl).trans (by sep_cancel)
-
-private theorem select_ct_reloc_inz_only :
-    rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops9select_ctAtom.relocs.all (fun r =>
-      !(r.target == .atom rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtomId 0) ||
-      r.offset == 0x24) = true := by
-  decide
+    intro hn
+    dsimp only
+    generalize hk_eq : 30 - (n + 1) = k
+    have hk1 : 1 ≤ k := by omega
+    have hk30 : k < 30 := by omega
+    have hkL : k < lhs.length := by omega
+    have hkR : k < rhs.length := by omega
+    let res := if a4.truncate 8 == 0#8 then lhs else rhs
+    have hres_len : res.length = 32 := by dsimp only [res]; split <;> omega
+    have hkRes : k < res.length := by omega
+    iStart as [hL hR hOut hUn hCont]
+    iApply (wpBlock_step (mlKemSelectCtIR_blk_eq hk1 hk30))
+    dsimp only [selectBlkTemplate]
+    iFocusRo hL at k, 1 as [hLk hLback]
+    iFocusRo hR at k, 1 as [hRk hRback]
+    iDestruct (ptsToUninit_split_succ a0 (k := k) (by omega)) with [hUn] as [hUn1 hUnRest]
+    wp_steps
+    iApplyWand hLback hLk as hL
+    iApplyWand hRback hRk as hR
+    rw [headD_take_drop_one hkL, headD_take_drop_one hkR,
+        trunc32_zext64_eq, trunc32_zext64_eq, selectByte32_eq]
+    have hbyte : (if a4.truncate 8 == 0#8 then lhs[k]'hkL else rhs[k]'hkR) = res[k]'hkRes := by
+      dsimp only [res]; split <;> rfl
+    rw [hbyte]
+    iDestruct (ptsTo_take_succ (a := a0) (dq := .full) (bs := res) hkRes (by omega))
+      with [hOut hUn1] as hOut'
+    wp_branch hbr
+    · exfalso; rw [subFlags64_eq_false_of_lt (k := k) (by omega)] at hbr; cases hbr
+    · have hkeq : 30 - n = k + 1 := by omega
+      have hih := ih (by omega)
+      dsimp only at hih
+      rw [hkeq] at hih
+      iApply (hih)
+      iFrame
 
 /-- Persistent code context for `select_ct`. -/
 @[expose] def SelectCtCtx (pl : LinkPlacement) : SepProp :=
@@ -350,11 +349,22 @@ private theorem select_ct_reloc_inz_only :
     ptsTo rb.x3 dqR rhs ∗
     ptsTo rb.x0 .full (if rb.x4.truncate 8 == 0#8 then lhs else rhs)
 
-theorem selectCt32Spec_frameX16 (dqL dqR : Dfrac) (lhs rhs : List (BitVec 8)) :
-    (selectCt32Spec dqL dqR lhs rhs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private abbrev selectCt32CallSpec (dqL dqR : Dfrac) (lhs rhs : List (BitVec 8)) : CallSpec :=
+  .fn5_void (stackNeed := 80)
+    (pre := fun a0 a1 a2 a3 _ =>
+      ⌜lhs.length = 32 ∧ rhs.length = 32 ∧ a2 = 32#64⌝ ∗
+      ptsTo a1 dqL lhs ∗
+      ptsTo a3 dqR rhs ∗
+      ptsToUninit a0 32)
+    (post := fun a0 a1 _ a3 a4 =>
+      ptsTo a1 dqL lhs ∗
+      ptsTo a3 dqR rhs ∗
+      ptsTo a0 .full (if a4.truncate 8 == 0#8 then lhs else rhs))
 
-theorem selectCt32Spec_frameX30 (dqL dqR : Dfrac) (lhs rhs : List (BitVec 8)) :
-    (selectCt32Spec dqL dqR lhs rhs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private theorem select_ct_chkShape :
+    checkFnCallSpecShape mlKemSelectCtMachCFG mlKemSelectCtHints mlKemSelectCtIR
+      (CallSig.c 5 0 80).argLocs (CallSig.c 5 0 80).retLocs = true := by
+  decide
 
 theorem reaches_mono_pre_flip {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P P' : SepProp} {post : BitVec 64 → SepProp}
@@ -371,158 +381,101 @@ theorem select_ct_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
       (SelectCtCtx pl)
       (selectCt32Spec dqL dqR lhs rhs) := by
   haveI : SepPersistent (SelectCtCtx pl) := by unfold SelectCtCtx; infer_instance
-  let callees : CalleeEnv :=
-    calleeEnvOfList pl mlKemSelectCtMachCFG.symSigs [fun s => s = abiCallSpec 1 1 isNonZeroSpec]
-  have hcallees : CalleeAbiEnv onExit
-      rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops9select_ctAtom pl
-      (SelectCtCtx pl) 32 mlKemSelectCtMachCFG.symSigs callees := by
-    apply calleeAbiEnv_1
-    refine calleeEntryOk_abi_atom (calleeId := rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtom.id)
-      rfl ?_ ?_
-    · intro r hr _ htrg
-      have hall := List.all_eq_true.mp select_ct_reloc_inz_only r hr
-      have hbeq : (r.target == .atom rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtomId 0) = true :=
-        beq_iff_eq.mpr htrg
-      rw [hbeq] at hall
-      have hoff : r.offset = 0x24 := beq_iff_eq.mp (by simpa using hall)
-      rw [hoff]
-      exact hven_sel
-    · intro irSpec hir
-      refine ⟨isNonZeroSpec, hir, ⟨by intro _; rfl, by intro _ _; rfl⟩, by decide, ?_⟩
-      exact AbiCallOk.mono_ctx (sepConj_elim_right _ _) (is_non_zero_atom_ok onExit pl hven_inz)
-  refine liftFnAtom_abi_sound_withMaxCalleeStack
+  have hinzV2 : SelectCtCtx pl ⊢ AtomSep.ABI.V2.FnSpecAt onExit
+      (pl.atomAddr rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtomId)
+      (abiToCallSpec1 isNonZeroSpec 32) :=
+    fnSpecAt_of_abiCallOk_1
+      (AbiCallOk.mono_ctx (sepConj_elim_right _ _) (is_non_zero_atom_ok onExit pl hven_inz))
+      (hsn := Nat.le_refl _)
+  refine liftFn_abiCallOk_liveVen
     rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops9select_ctAtom
-    mlKemSelectCtMachCFG mlKemSelectCtHints mlKemSelectCtIR callees
-    (selectCt32Spec dqL dqR lhs rhs) 5 0 32
-    (sepConj_elim_left _ _) mlKemSelectCt_decompiled mlKemSelectCt_all64 rfl rfl rfl rfl
-    ⟨by intro _; rfl, by intro _ _; rfl⟩ hcallees ?_
-  apply irFnOk_abi5
-  intro ab a0 a1 a2 a3 a4
-  dsimp only [selectCt32Spec, IRFn.allocas, IRFn.entry, allocasUninit]
-  ir_enter
-  apply wpOps.conseq (Q := ⌜lhs.length = 32 ∧ rhs.length = 32 ∧ a2 = 32#64⌝ ∗
-    (ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗ ptsToUninit a0 32)) (by sep_cancel)
-  apply wpOps_pure_left; intro ⟨hlhs, hrhs, hlen⟩; subst hlen
-  ir_pure
-  apply wpOps_call1 (spec := abiCallSpec 1 1 isNonZeroSpec) (R := ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗ ptsToUninit a0 32)
-  · exact rfl
-  · ir_abi_simp; dsimp only [isNonZeroSpec]; sep_cancel
-  · intro v0
-    ir_abi_simp; dsimp only [isNonZeroSpec]
-    apply wpOps.conseq (Q := ⌜v0 = ctIsNonZero (a4.truncate 8)⌝ ∗
-      (ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗ ptsToUninit a0 32))
-    · rw [trunc8_zext64_trunc32]; sep_cancel
-    · apply wpOps_pure_left; intro hv0; subst hv0
-      ir_pure
-      apply wpOps_store64_uninit (R := ptsToUninit a0 17 ∗ ptsToUninit (a0 + 25#64) 7 ∗ ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs)
-      · have h1 : ptsToUninit a0 32 = (ptsToUninit a0 17 ∗ ptsToUninit (a0 + 17#64) 15) :=
-          ptsToUninit_add (addr := a0) (m := 17) (n := 15) (by omega)
-        have h2 : ptsToUninit (a0 + 17#64) 15 = (ptsToUninit (a0 + 17#64) 8 ∗ ptsToUninit (a0 + 25#64) 7) := by
-          simpa [BitVec.add_assoc] using ptsToUninit_add (addr := a0 + 17#64) (m := 8) (n := 7) (by omega)
-        rw [h1, h2]; sep_cancel
-      · ir_pure
-        apply wpOps_bupd (Q := ptsToUninit a0 24 ∗ ptsToUninit (a0 + 24#64) 8 ∗ ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs)
-        · have hto := ptsToU64_bupd_uninit (a0 + 17#64) 0#64
-          have hsp : ptsToUninit (a0 + 17#64) 8 = (ptsToUninit (a0 + 17#64) 7 ∗ ptsToUninit (a0 + 24#64) 1) := by
-            simpa [BitVec.add_assoc] using ptsToUninit_add (addr := a0 + 17#64) (m := 7) (n := 1) (by omega)
-          have hm1 : (ptsToUninit a0 17 ∗ ptsToUninit (a0 + 17#64) 7) = ptsToUninit a0 24 :=
-            (ptsToUninit_add (addr := a0) (m := 17) (n := 7) (by omega)).symm
-          have hm2 : (ptsToUninit (a0 + 24#64) 1 ∗ ptsToUninit (a0 + 25#64) 7) = ptsToUninit (a0 + 24#64) 8 := by
-            simpa [BitVec.add_assoc] using (ptsToUninit_add (addr := a0 + 24#64) (m := 1) (n := 7) (by omega)).symm
-          refine Entails.trans (sepConj_mono hto Entails.rfl) ?_
-          refine Entails.trans (bupd_frame_r _ _) ?_
-          apply bupd_mono
-          rw [hsp, ← hm1, ← hm2]; sep_cancel
-        apply wpOps_store64_uninit (R := ptsToUninit a0 24 ∗ ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs)
-        · sep_cancel
-        · apply wpOps_bupd (Q := ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗ ptsToUninit a0 32)
-          · have hto := ptsToU64_bupd_uninit (a0 + 24#64) 0#64
-            have hm : (ptsToUninit a0 24 ∗ ptsToUninit (a0 + 24#64) 8) = ptsToUninit a0 32 :=
-              (ptsToUninit_add (addr := a0) (m := 24) (n := 8) (by omega)).symm
-            refine Entails.trans (sepConj_mono hto Entails.rfl) ?_
-            refine Entails.trans (bupd_frame_r _ _) ?_
-            apply bupd_mono
-            rw [← hm]; sep_cancel
-          apply wpOps.nil
-          constructor
-          · intro h; dsimp only [evalCond, envGet, Val.as64] at h; simp at h
-          · intro _
-            dsimp only [envGetList, envGet]
-            ir_enter; ir_pure
-            ir_load8_u32_byte_dq dqL, a1, 0, lhs, (by simp), (by omega)
-            ir_load8_u32_byte_dq dqR, a3, 0, rhs, (by simp), (by omega)
-            apply wpOps_store8_uninit_at (addr := a0)
-              (newV := (if a4.truncate 8 == 0#8 then lhs else rhs)[0]'(by split <;> omega))
-              (R := ptsToUninit (a0 + 1#64) 31 ∗ ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs)
-            · rfl
-            · dsimp only [envGet, Val.as32]; rw [selectByte32_eq]; split <;> rfl
-            · rw [ptsToUninit_add (addr := a0) (m := 1) (n := 31) (by omega)]; sep_cancel
-            · ir_pure
-              constructor
-              · intro h; rw [subFlags64_eq_false_of_lt (k := 0) (by omega)] at h; cases h
-              · intro _
-                refine IRReaches.conseq ?_ (select_ct_loop_ok (callees := callees) (ab := ab)
-                  (a0 := a0) (a1 := a1) (a3 := a3) (a4 := a4) (dqL := dqL) (dqR := dqR)
-                  hlhs hrhs ?_ 29 (Nat.le_refl 29))
-                · have htk : ptsToU8 a0 .full ((if a4.truncate 8 == 0#8 then lhs else rhs)[0]'(by split <;> omega)) ⊢
-                      ptsTo a0 .full ((if a4.truncate 8 == 0#8 then lhs else rhs).take 1) := by
-                    have := ptsTo_take_succ (a := a0) (dq := .full)
-                      (bs := if a4.truncate 8 == 0#8 then lhs else rhs) (k := 0) (by split <;> omega) (by split <;> omega)
-                    simpa [ptsTo_nil] using this
-                  refine Entails.trans (Q := ptsToU8 a0 .full ((if a4.truncate 8 == 0#8 then lhs else rhs)[0]'(by split <;> omega)) ∗
-                      (ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗ ptsToUninit (a0 + 1#64) 31)) (by sep_cancel) ?_
-                  exact (sepConj_mono htk Entails.rfl).trans (by sep_cancel)
-                · ir_enter; ir_pure
-                  ir_load8_u32_byte_dq dqL, a1, 30, lhs, rfl, (by omega)
-                  ir_load8_u32_byte_dq dqR, a3, 30, rhs, rfl, (by omega)
-                  apply wpOps_store8_uninit_at (addr := a0 + 30#64)
-                    (newV := (if a4.truncate 8 == 0#8 then lhs else rhs)[30]'(by split <;> omega))
-                    (R := ptsToUninit (a0 + 31#64) 1 ∗ ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗
-                      ptsTo a0 .full ((if a4.truncate 8 == 0#8 then lhs else rhs).take 30))
-                  · rfl
-                  · dsimp only [envGet, Val.as32]
-                    rw [trunc32_zext64_eq, trunc32_zext64_eq, selectByte32_eq]; split <;> rfl
-                  · have hsp := ptsToUninit_split_succ a0 (k := 30) (by omega)
-                    refine Entails.trans (Q := ptsToUninit (a0 + 30#64) 2 ∗
-                        (ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗
-                          ptsTo a0 .full ((if a4.truncate 8 == 0#8 then lhs else rhs).take 30))) (by sep_cancel) ?_
-                    exact (sepConj_mono hsp Entails.rfl).trans (by sep_cancel)
-                  · apply wpOps.nil
-                    constructor
-                    · intro h; dsimp only [evalCond, envGet, Val.asFlags] at h
-                      rw [subFlags64_eq_false_of_lt (k := 30) (by omega)] at h; cases h
-                    · intro _
-                      dsimp only [envGetList, envGet]
-                      ir_enter; ir_pure
-                      ir_load8_u32_byte_dq dqL, a1, 31, lhs, rfl, (by omega)
-                      ir_load8_u32_byte_dq dqR, a3, 31, rhs, rfl, (by omega)
-                      apply wpOps_store8_uninit_at (addr := a0 + 31#64)
-                        (newV := (if a4.truncate 8 == 0#8 then lhs else rhs)[31]'(by split <;> omega))
-                        (R := ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗
-                          ptsTo a0 .full ((if a4.truncate 8 == 0#8 then lhs else rhs).take 30) ∗
-                          ptsToU8 (a0 + 30#64) .full ((if a4.truncate 8 == 0#8 then lhs else rhs)[30]'(by split <;> omega)))
-                      · rfl
-                      · dsimp only [envGet, Val.as32]
-                        rw [trunc32_zext64_eq, trunc32_zext64_eq, selectByte32_eq]; split <;> rfl
-                      · sep_cancel
-                      · apply wpOps.nil
-                        dsimp only [VDec.IR.wpTerm]
-                        change _ ⊢ (ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs ∗
-                          ptsTo a0 .full (if a4.truncate 8 == 0#8 then lhs else rhs)) ∗ emp
-                        have htk30 := ptsTo_take_succ (a := a0) (dq := .full)
-                          (bs := if a4.truncate 8 == 0#8 then lhs else rhs) (k := 30) (by split <;> omega) (by split <;> omega)
-                        have htk31 := ptsTo_take_succ (a := a0) (dq := .full)
-                          (bs := if a4.truncate 8 == 0#8 then lhs else rhs) (k := 31) (by split <;> omega) (by split <;> omega)
-                        have hfull : (if a4.truncate 8 == 0#8 then lhs else rhs).take 32 =
-                            (if a4.truncate 8 == 0#8 then lhs else rhs) :=
-                          List.take_of_length_le (by split <;> omega)
-                        refine Entails.trans (Q := ((ptsTo a0 .full ((if a4.truncate 8 == 0#8 then lhs else rhs).take 30) ∗
-                              ptsToU8 (a0 + 30#64) .full ((if a4.truncate 8 == 0#8 then lhs else rhs)[30]'(by split <;> omega))) ∗
-                            ptsToU8 (a0 + 31#64) .full ((if a4.truncate 8 == 0#8 then lhs else rhs)[31]'(by split <;> omega))) ∗
-                            (ptsTo a1 dqL lhs ∗ ptsTo a3 dqR rhs)) (by sep_cancel) ?_
-                        refine Entails.trans (sepConj_mono (sepConj_mono htk30 Entails.rfl) Entails.rfl) ?_
-                        refine Entails.trans (sepConj_mono htk31 Entails.rfl) ?_
-                        rw [hfull]; sep_cancel
+    mlKemSelectCtMachCFG mlKemSelectCtHints mlKemSelectCtIR
+    (selectCt32CallSpec dqL dqR lhs rhs) 32
+    (sepConj_elim_left _ _)
+    (noLiveVen_of_offsets [0x24] (by intro off h; simp at h; subst h; exact hven_sel) (by decide))
+    mlKemSelectCt_decompiled ?_
+    (hstack := rfl) (hchkShape := select_ct_chkShape)
+  v2_start as [#hctx [%hpre hL hR hUn]]
+  obtain ⟨hlhs, hrhs, hlen⟩ := hpre
+  subst hlen
+  let res := if a4.truncate 8 == 0#8 then lhs else rhs
+  have hres_len : res.length = 32 := by dsimp only [res]; split <;> omega
+  iDestruct (hinzV2) with [#hctx] as #hInzCall
+  wp_steps
+  wp_call (abiToCallSpec1 isNonZeroSpec 32)
+  iSplitL []
+  · dsimp only [abiToCallSpec1, CallSpec.fn1, CallSpec.a64, isNonZeroSpec]; iFrame
+  dsimp only [abiToCallSpec1, CallSpec.fn1, CallSpec.a64, CallSpec.listGetD,
+    AtomSep.ABI.V2.AbiVal.as64, isNonZeroSpec]
+  iIntros %r0 %hv0
+  rw [trunc8_zext64_trunc32] at hv0
+  subst hv0
+  -- Store 0#64 at a0 + 17#64 and reclaim back to ptsToUninit a0 32
+  wp_steps
+  iMod (ptsToU64_to_uninit (a0 + 17#64) 0#64) with [hUn] as hUnMid
+  iDestruct (ptsToUninit_32_of_split3 a0) with [hUn_pre hUnMid hUn_suf] as hUn
+  -- Store 0#64 at a0 + 24#64 and reclaim back to ptsToUninit a0 32
+  wp_steps
+  iMod (ptsToU64_to_uninit (a0 + 24#64) 0#64) with [hUn] as hUnHi
+  iDestruct (ptsToUninit_32_of_split2 a0) with [hUn_pre hUnHi] as hUn
+  wp_branch hbr0
+  · exfalso; simp at hbr0
+  · -- Block 1: byte 0
+    iFocusRo hL at 0, 1 as [hL0 hLback]
+    iFocusRo hR at 0, 1 as [hR0 hRback]
+    iDestruct (Entails.of_eq (ptsToUninit_add (addr := a0) (m := 1) (n := 31) (by decide)))
+      with [hUn] as [hUn0 hUnRest]
+    wp_steps
+    iApplyWand hLback hL0 as hL
+    iApplyWand hRback hR0 as hR
+    rw [headD_take_one (by omega : 0 < lhs.length),
+        headD_take_one (by omega : 0 < rhs.length), selectByte32_eq]
+    have hbyte0 : (if a4.truncate 8 == 0#8 then lhs[0]'(by omega) else rhs[0]'(by omega)) =
+        res[0]'(by omega) := by dsimp only [res]; split <;> rfl
+    rw [hbyte0]
+    have htk0 : ptsTo a0 .full [res[0]'(by omega)] ⊢ ptsTo a0 .full (res.take 1) := by
+      have := ptsTo_take_succ (a := a0) (dq := .full) (bs := res) (k := 0) (by omega) (by omega)
+      simpa [ptsTo_nil] using this
+    iDestruct (htk0) with [hUn0] as hOut
+    wp_branch hbr1
+    · exfalso; rw [subFlags64_eq_false_of_lt (k := 0) (by omega)] at hbr1; cases hbr1
+    · -- Blocks 2..30 via select_ct_loop_ok
+      iApply (select_ct_loop_ok (dqL := dqL) (dqR := dqR) hlhs hrhs 29 (Nat.le_refl 29))
+      iFrame
+      iIntros [hL hR hOut hUn]
+      -- Block 31: byte 30
+      iFocusRo hL at 30, 1 as [hL30 hLback]
+      iFocusRo hR at 30, 1 as [hR30 hRback]
+      iDestruct (ptsToUninit_split_succ a0 (k := 30) (by omega)) with [hUn] as [hUn30 hUn31]
+      wp_steps
+      iApplyWand hLback hL30 as hL
+      iApplyWand hRback hR30 as hR
+      rw [headD_take_drop_one (by omega : 30 < lhs.length),
+          headD_take_drop_one (by omega : 30 < rhs.length),
+          trunc32_zext64_eq, trunc32_zext64_eq, selectByte32_eq]
+      have hbyte30 : (if a4.truncate 8 == 0#8 then lhs[30]'(by omega) else rhs[30]'(by omega)) =
+          res[30]'(by omega) := by dsimp only [res]; split <;> rfl
+      rw [hbyte30]
+      iDestruct (ptsTo_take_succ (a := a0) (dq := .full) (bs := res) (k := 30) (by omega) (by omega))
+        with [hOut hUn30] as hOut
+      wp_branch hbr30
+      · exfalso; rw [subFlags64_eq_false_of_lt (k := 30) (by omega)] at hbr30; cases hbr30
+      · -- Block 32: byte 31
+        iFocusRo hL at 31, 1 as [hL31 hLback]
+        iFocusRo hR at 31, 1 as [hR31 hRback]
+        wp_steps
+        iApplyWand hLback hL31 as hL
+        iApplyWand hRback hR31 as hR
+        rw [headD_take_drop_one (by omega : 31 < lhs.length),
+            headD_take_drop_one (by omega : 31 < rhs.length),
+            trunc32_zext64_eq, trunc32_zext64_eq, selectByte32_eq]
+        have hbyte31 : (if a4.truncate 8 == 0#8 then lhs[31]'(by omega) else rhs[31]'(by omega)) =
+            res[31]'(by omega) := by dsimp only [res]; split <;> rfl
+        rw [hbyte31]
+        iDestruct (ptsTo_take_succ (a := a0) (dq := .full) (bs := res) (k := 31) (by omega) (by omega))
+          with [hOut hUn31] as hOut
+        rw [List.take_of_length_le (by omega : res.length ≤ 32)]
+        wp_ret
 
 /-- Persistent code context for `select_shared_secret_in_constant_time`. -/
 @[expose] def SelectSharedSecretCtx (pl : LinkPlacement) : SepProp :=
@@ -533,11 +486,7 @@ theorem select_ct_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
 @[expose] def selectSharedSecretSpec (dqL dqR : Dfrac) (lhs rhs : List (BitVec 8)) : AbiSpec :=
   { selectCt32Spec dqL dqR lhs rhs with stackNeed := 112 }
 
-theorem selectSharedSecretSpec_frameX16 (dqL dqR : Dfrac) (lhs rhs : List (BitVec 8)) :
-    (selectSharedSecretSpec dqL dqR lhs rhs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem selectSharedSecretSpec_frameX30 (dqL dqR : Dfrac) (lhs rhs : List (BitVec 8)) :
-    (selectSharedSecretSpec dqL dqR lhs rhs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames selectSharedSecretSpec
 
 theorem select_shared_secret_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (hven_inz : pl.veneerAt rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops11is_non_zeroAtom.id 0x0c = none)
@@ -551,7 +500,7 @@ theorem select_shared_secret_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
   have hsel : AbiCallOk onExit
       (pl.atomAddr rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops9select_ctAtom.id)
       (SelectSharedSecretCtx pl) (selectCt32Spec dqL dqR lhs rhs) :=
-    AbiCallOk.mono_ctx (Carbon.sepConj_elim_right _ _)
+    AbiCallOk.mono_ctx (sepConj_elim_right _ _)
       (select_ct_atom_ok onExit pl hven_inz hven_sel dqL dqR lhs rhs)
   apply AbiCallOk.of_exact_stack
   intro rb _hsp

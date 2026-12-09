@@ -43,7 +43,7 @@ namespace LibsignalBinary.Proofs.Spqr.StatesRecvArmHelpers
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails Reaches
   emp ptsTo ptsToU8 ptsToU64 ptsToUninit
   ptsTo_append ptsTo_nil ptsTo_uninit_of_full ptsToUninit_add
@@ -54,12 +54,12 @@ open Carbon (
   bupd_intro bupd_mono bupd_frame_l bupd_frame_r bupd_trans
   word64OfBytesLE_append_leBytes64_zero word64OfBytesLE_append_leBytes64_eight
 )
-open Carbon.Pure (
+open AtomSep.Pure (
   leBytes64_word64OfBytesLE leBytes128_word128OfBytesLE
   leBytes128_append word64OfBytesLE_leBytes128_lo word64OfBytesLE_leBytes128_hi
   word64OfBytesLE_leBytes64
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (

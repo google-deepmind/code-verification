@@ -12,9 +12,11 @@ module
 /-!
 # Spec/Implementation Split for Refinement Disproofs
 
-Packages the common quantifier shape of the repository's refinement theorems as `RefinementShape`
-and splits a witness-based disproof `¬ S.Refines H` into an implementation-independent `SpecHalf`
-and a specification-independent `ImplHalf` (`not_refines_of_witness`, `refines_excludes_witness`).
+**Checked by Lean.** Bug-injection disproof infrastructure outside every promoted headline's trusted
+base. Packages the common quantifier shape of the repository's refinement theorems as
+`RefinementShape` and splits a witness-based disproof `¬ S.Refines H` into an
+implementation-independent `SpecHalf` and a specification-independent `ImplHalf`
+(`not_refines_of_witness`, `refines_excludes_witness`).
 -/
 
 @[expose] public section

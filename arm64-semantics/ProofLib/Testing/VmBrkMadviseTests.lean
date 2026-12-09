@@ -37,12 +37,12 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon.Testing
+namespace AtomSep.Testing
 
 open Arm64
 open Arm64.Obj
 open Arm64.Process
-open Carbon.ObjLink
+open AtomSep.ObjLink
 
 @[expose] def vmWordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
   ws.flatMap Arm64.leBytes32
@@ -593,4 +593,4 @@ example (addr : BitVec 64) :
     anonRange addr 4096 ⊢ anonRange addr 8192 := by
   sep_cancel
 
-end Carbon.Testing
+end AtomSep.Testing

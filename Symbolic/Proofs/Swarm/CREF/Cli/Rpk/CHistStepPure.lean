@@ -50,15 +50,12 @@ receiver-history invariants across available states at `(g, ms)`. -/
 
 /-- Every receiver chain in `rec` has a 32-byte, non-low-order sender ratchet key payload. -/
 @[expose] def RecRecvRkOk (rec : RecordRec) : Prop :=
-  ∀ rc ∈ rec.current.receiverChains,
-    (rc.senderRatchetKey.drop 1).length = 32 ∧
+  ∀ rc ∈ rec.current.receiverChains, (rc.senderRatchetKey.drop 1).length = 32 ∧
     DY.X25519.isLowOrderKey ((rc.senderRatchetKey.drop 1).map BitVec.toNat) = false
 
 theorem recvRk_lens_notLow_of_stateRel {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {st : TRState} {rec : RecordRec}
-    (hrel : StateRel interpretation S g st rec) (hok : RecRecvRkOk rec) :
-    ∀ c ∈ st.recv,
-      (gamma interpretation S g c.ratchetKey).length = 32 ∧
+    {g : Ghost} {st : TRState} {rec : RecordRec} (hrel : StateRel interpretation S g st rec) (hok : RecRecvRkOk rec) :
+    ∀ c ∈ st.recv, (gamma interpretation S g c.ratchetKey).length = 32 ∧
       DY.X25519.isLowOrderKey ((gamma interpretation S g c.ratchetKey).map BitVec.toNat) =
         false := by
   intro c hc
@@ -74,12 +71,9 @@ theorem recvRk_lens_notLow_of_stateRel {interpretation : ExternInterpretation} {
   simpa [serializedKey, ecKey] using h
 
 theorem recRecvRkOk_of_stateRel {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {st : TRState} {rec : RecordRec}
-    (hrel : StateRel interpretation S g st rec)
-    (hst : ∀ c ∈ st.recv,
+    {g : Ghost} {st : TRState} {rec : RecordRec} (hrel : StateRel interpretation S g st rec) (hst : ∀ c ∈ st.recv,
       (gamma interpretation S g c.ratchetKey).length = 32 ∧
-      DY.X25519.isLowOrderKey ((gamma interpretation S g c.ratchetKey).map BitVec.toNat) =
-        false) :
+      DY.X25519.isLowOrderKey ((gamma interpretation S g c.ratchetKey).map BitVec.toNat) = false) :
     RecRecvRkOk rec := by
   intro rc hrc
   have hmap := RecvHistStep.map_senderRatchetKey_of_stateRel hrel
@@ -101,27 +95,22 @@ theorem recRecvRkOk_of_subset {rec rec' : RecordRec} (hok : RecRecvRkOk rec)
 
 theorem recRecvRkOk_of_cHist_frame {interpretation : ExternInterpretation} {r₀ : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move} {st : TRState} {rec rec' : RecordRec}
-    (hch : CHist interpretation r₀ S g ms)
-    (hst : st ∈ availableStates r₀ (runTraceMoves r₀ ms))
+    (hch : CHist interpretation r₀ S g ms) (hst : st ∈ availableStates r₀ (runTraceMoves r₀ ms))
     (hrel : StateRel interpretation S g st rec)
     (hsub : ∀ k ∈ rec'.current.receiverChains.map ChainRec.senderRatchetKey,
       k ∈ rec.current.receiverChains.map ChainRec.senderRatchetKey) :
     RecRecvRkOk rec' :=
-  recRecvRkOk_of_subset
-    (recRecvRkOk_of_stateRel hrel fun c hc => ⟨hch.1 st hst c hc, hch.2.1 st hst c hc⟩) hsub
+  recRecvRkOk_of_subset (recRecvRkOk_of_stateRel hrel fun c hc => ⟨hch.1 st hst c hc, hch.2.1 st hst c hc⟩) hsub
 
 /-- Extends `CHist` from `ms` to `ms'` when at most one new state `newSt` (related to `rec'`)
 becomes available. -/
 theorem cHist_step {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ms ms' : List Move} {newSt : TRState} {rec' : RecordRec}
-    (hch : CHist interpretation r₀ S g ms)
+    {ms ms' : List Move} {newSt : TRState} {rec' : RecordRec} (hch : CHist interpretation r₀ S g ms)
     (havail : ∀ st ∈ availableStates r₀ (runTraceMoves r₀ ms'),
       st ∈ availableStates r₀ (runTraceMoves r₀ ms) ∨ st = newSt)
     (hrel' : StateRel interpretation S g newSt rec')
-    (hnd' : (rec'.current.receiverChains.map ChainRec.senderRatchetKey).Nodup)
-    (hok' : RecRecvRkOk rec')
-    (hbf' : SkippedInstallByteFresh interpretation S g r₀ ms →
-      SkippedInstallByteFresh interpretation S g r₀ ms') :
+    (hnd' : (rec'.current.receiverChains.map ChainRec.senderRatchetKey).Nodup) (hok' : RecRecvRkOk rec')
+    (hbf' : SkippedInstallByteFresh interpretation S g r₀ ms → SkippedInstallByteFresh interpretation S g r₀ ms') :
     CHist interpretation r₀ S g ms' := by
   obtain ⟨hlens, hlow, hbf, hhist⟩ := hch
   have hnew := recvRk_lens_notLow_of_stateRel hrel' hok'
@@ -137,12 +126,9 @@ theorem cHist_step {interpretation : ExternInterpretation} {r₀ : ProtocolSetup
 
 /-- Transfers `CHist` from `ms` to `ms'` when no new states become available. -/
 theorem cHist_of_noStore {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ms ms' : List Move}
-    (hch : CHist interpretation r₀ S g ms)
-    (havail : ∀ st ∈ availableStates r₀ (runTraceMoves r₀ ms'),
-      st ∈ availableStates r₀ (runTraceMoves r₀ ms))
-    (hbf' : SkippedInstallByteFresh interpretation S g r₀ ms →
-      SkippedInstallByteFresh interpretation S g r₀ ms') :
+    {g : Ghost} {ms ms' : List Move} (hch : CHist interpretation r₀ S g ms)
+    (havail : ∀ st ∈ availableStates r₀ (runTraceMoves r₀ ms'), st ∈ availableStates r₀ (runTraceMoves r₀ ms))
+    (hbf' : SkippedInstallByteFresh interpretation S g r₀ ms → SkippedInstallByteFresh interpretation S g r₀ ms') :
     CHist interpretation r₀ S g ms' := by
   obtain ⟨hlens, hlow, hbf, hhist⟩ := hch
   exact ⟨fun st hst => hlens st (havail st hst), fun st hst => hlow st (havail st hst), hbf' hbf,
@@ -172,8 +158,7 @@ theorem consumeMessageKey_ratchetKey (c c' : DY.Libsignal.TripleRatchet.RecvChai
   split_ifs at h; cases h; rfl
 
 theorem mem_setRecvChain_singleton_ratchetKey (c c' d : DY.Libsignal.TripleRatchet.RecvChain)
-    (hrk : c'.ratchetKey = c.ratchetKey)
-    (hd : d ∈ DY.Libsignal.TripleRatchet.setRecvChain [c] c') :
+    (hrk : c'.ratchetKey = c.ratchetKey) (hd : d ∈ DY.Libsignal.TripleRatchet.setRecvChain [c] c') :
     d.ratchetKey = c.ratchetKey := by
   unfold DY.Libsignal.TripleRatchet.setRecvChain at hd
   simp only [List.map_cons, List.map_nil, List.mem_singleton] at hd
@@ -182,8 +167,7 @@ theorem mem_setRecvChain_singleton_ratchetKey (c c' d : DY.Libsignal.TripleRatch
   · exact hrk
   · rfl
 
-theorem mem_bobStart_recv_ratchetKey
-    (c0 c' d : DY.Libsignal.TripleRatchet.RecvChain)
+theorem mem_bobStart_recv_ratchetKey (c0 c' d : DY.Libsignal.TripleRatchet.RecvChain)
     (counter : UInt32) (seed : DY.Bytes)
     (hcons : DY.Libsignal.TripleRatchet.consumeMessageKey c0 counter = some (seed, c'))
     (hd : d ∈ DY.Libsignal.TripleRatchet.setRecvChain [c0] c') :
@@ -191,10 +175,8 @@ theorem mem_bobStart_recv_ratchetKey
   mem_setRecvChain_singleton_ratchetKey c0 c' d (consumeMessageKey_ratchetKey c0 c' counter seed hcons) hd
 
 theorem notLowOrder_of_rootCreateChain_cryptoOf' (interpretation : ExternInterpretation)
-    (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
-    (rk : CryptoGames.LibsignalSession.RootKey)
-    (their : CryptoGames.LibsignalSession.PublicKey)
-    (our : CryptoGames.LibsignalSession.PrivateKey)
+    (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation) (rk : CryptoGames.LibsignalSession.RootKey)
+    (their : CryptoGames.LibsignalSession.PublicKey) (our : CryptoGames.LibsignalSession.PrivateKey)
     (r : CryptoGames.LibsignalSession.RootKey × CryptoGames.LibsignalSession.ChainKey)
     (hok : CryptoGames.LibsignalSession.rootCreateChain
       (Proofs.libsignal.Hooks2.cryptoOf' interpretation) rk their our = .ok r) :
@@ -217,16 +199,12 @@ theorem notLowOrder_of_rootCreateChain_cryptoOf' (interpretation : ExternInterpr
 
 /-- Establishes `RecRecvRkOk` for a `bobStart` state whose single receiver chain comes from
 `consumeMessageKey` on `c0`. -/
-theorem recRecvRkOk_bobStart (interpretation : ExternInterpretation)
-    (S : OpaqueSymbolSemantics) (g : Ghost)
-    (st : DY.Libsignal.TripleRatchet.TRState) (rec : RecordRec)
-    (c0 c' : DY.Libsignal.TripleRatchet.RecvChain)
-    (counter : UInt32) (seed : DY.Bytes)
-    (hrel : StateRel interpretation S g st rec)
+theorem recRecvRkOk_bobStart (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (st : DY.Libsignal.TripleRatchet.TRState) (rec : RecordRec) (c0 c' : DY.Libsignal.TripleRatchet.RecvChain)
+    (counter : UInt32) (seed : DY.Bytes) (hrel : StateRel interpretation S g st rec)
     (hrecv : st.recv = DY.Libsignal.TripleRatchet.setRecvChain [c0] c')
     (hcons : DY.Libsignal.TripleRatchet.consumeMessageKey c0 counter = some (seed, c'))
-    (hlen : (gamma interpretation S g c0.ratchetKey).length = 32)
-    (hlow : DY.X25519.isLowOrderKey
+    (hlen : (gamma interpretation S g c0.ratchetKey).length = 32) (hlow : DY.X25519.isLowOrderKey
       ((gamma interpretation S g c0.ratchetKey).map BitVec.toNat) = false) :
     RecRecvRkOk rec := by
   refine recRecvRkOk_of_stateRel hrel (fun c hc => ?_)

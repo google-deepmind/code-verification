@@ -154,45 +154,29 @@ private def zPrimWS : _root_.SignalPqxdh.LegacyCosted.pqPrimIface.smp.Samp → �
 @[local simp] private theorem letV_queries' {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     {Γ : List PT} {a b : PT} (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ)
     (e : Expr pqxdhOps Γ a) (k : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) b) :
-    (letV e k).queries w ws = (k .zero).queries w ws := by
-  simp [letV, Comp.queries]
-
+    (letV e k).queries w ws = (k .zero).queries w ws := by simp [letV, Comp.queries]
 @[local simp] private theorem bindV_queries' {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     {Γ : List PT} {a b : PT} (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ)
     (c : Comp pqxdhOps I Γ a) (k : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) b) :
-    (bindV c k).queries w ws = c.queries w ws + (k .zero).queries w ws :=
-  rfl
-
+    (bindV c k).queries w ws = c.queries w ws + (k .zero).queries w ws := rfl
 @[local simp] private theorem caseOptV_queries' {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     {Γ : List PT} {a b : PT} (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ)
     (e : Expr pqxdhOps Γ (.opt a)) (cNone : Comp pqxdhOps I Γ b)
     (cSome : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) b) :
-    (caseOptV e cNone cSome).queries w ws =
-      max (cNone.queries w ws) ((cSome .zero).queries w ws) :=
-  rfl
-
+    (caseOptV e cNone cSome).queries w ws = max (cNone.queries w ws) ((cSome .zero).queries w ws) := rfl
 @[local simp] private theorem caseSumV_queries' {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     {Γ : List PT} {a b c : PT} (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ)
-    (e : Expr pqxdhOps Γ (.sum a b))
-    (cL : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) c)
+    (e : Expr pqxdhOps Γ (.sum a b)) (cL : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) c)
     (cR : Var (b :: Γ) b → Comp pqxdhOps I (b :: Γ) c) :
-    (caseSumV e cL cR).queries w ws =
-      max ((cL .zero).queries w ws) ((cR .zero).queries w ws) :=
-  rfl
-
+    (caseSumV e cL cR).queries w ws = max ((cL .zero).queries w ws) ((cR .zero).queries w ws) := rfl
 @[local simp] private theorem findMV_queries' {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     {Γ : List PT} {a : PT} (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) (fuel : ℕ)
-    (xs : Expr pqxdhOps Γ (.list a))
-    (p : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) .bool) :
-    (findMV fuel xs p).queries w ws = fuel * (p .zero).queries w ws := by
-  simp [findMV, Comp.queries]
-
+    (xs : Expr pqxdhOps Γ (.list a)) (p : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) .bool) :
+    (findMV fuel xs p).queries w ws = fuel * (p .zero).queries w ws := by simp [findMV, Comp.queries]
 @[local simp] private theorem anyMV_queries' {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     {Γ : List PT} {a : PT} (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) (fuel : ℕ)
-    (xs : Expr pqxdhOps Γ (.list a))
-    (p : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) .bool) :
-    (anyMV fuel xs p).queries w ws = fuel * (p .zero).queries w ws := by
-  simp [anyMV, Comp.queries]
+    (xs : Expr pqxdhOps Γ (.list a)) (p : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) .bool) :
+    (anyMV fuel xs p).queries w ws = fuel * (p .zero).queries w ws := by simp [anyMV, Comp.queries]
 
 @[local simp] private theorem sBool_unsup {Γ : List PT} : (sBool (Γ := Γ)).queries keyIndUnsupportedPrimW zPrimWS = 0 := rfl
 @[local simp] private theorem sBytes32_unsup {Γ : List PT} : (sBytes32 (Γ := Γ)).queries keyIndUnsupportedPrimW zPrimWS = 0 := rfl
@@ -686,50 +670,34 @@ private theorem initFinishPostRoC_eval_canon (S : Setup) (K : ℕ)
       (postRoCanonComp S K).eval
         (.cons ((v roNew).eval env) (.cons ((v dk).eval env) (.cons ((v ekPk).eval env)
           (.cons ((v sc).eval env) (.cons ((v ekSk).eval env) (.cons ((v uE).eval env)
-            (.cons ((v bu).eval env) (.cons ((v sid).eval env) (.cons ((v st).eval env) .nil))))))))) := by
-  have hSyn : initFinishPostRoC (Δ := Δ) S K st sid bu uE ekSk sc ekPk dk roNew =
-      compRename (mapVar9 (Ext.wk roNew) (Ext.wk dk) (Ext.wk ekPk) (Ext.wk sc) (Ext.wk ekSk)
-        (Ext.wk uE) (Ext.wk bu) (Ext.wk sid) (Ext.wk st)) (postRoCanonComp S K) := rfl
-  rw [hSyn, mapVar9_eval]; rfl
+            (.cons ((v bu).eval env) (.cons ((v sid).eval env) (.cons ((v st).eval env) .nil))))))))) :=
+  mapVar9_eval (Ext.wk roNew) (Ext.wk dk) (Ext.wk ekPk) (Ext.wk sc) (Ext.wk ekSk)
+    (Ext.wk uE) (Ext.wk bu) (Ext.wk sid) (Ext.wk st) (postRoCanonComp S K) env
 
 private theorem bind_congr_eq {ι : Type} {S : OracleSpec ι} {α β : Type}
     {m₁ m₂ : OracleComp S α} {f₁ f₂ : α → OracleComp S β}
-    (hm : m₁ = m₂) (hf : ∀ x, f₁ x = f₂ x) :
-    (m₁ >>= f₁) = (m₂ >>= f₂) :=
-  hm ▸ bind_congr hf
+    (hm : m₁ = m₂) (hf : ∀ x, f₁ x = f₂ x) : (m₁ >>= f₁) = (m₂ >>= f₂) := hm ▸ bind_congr hf
 
 private def mapVar4 {T₁ T₂ T₃ T₄ : PT} {Δ : List PT}
     (x₁ : Var Δ T₁) (x₂ : Var Δ T₂) (x₃ : Var Δ T₃) (x₄ : Var Δ T₄) :
     ∀ {a}, Var [T₁, T₂, T₃, T₄] a → Var Δ a
-  | _, .zero => x₁
-  | _, .succ .zero => x₂
-  | _, .succ (.succ .zero) => x₃
-  | _, .succ (.succ (.succ .zero)) => x₄
+  | _, .zero => x₁ | _, .succ .zero => x₂
+  | _, .succ (.succ .zero) => x₃ | _, .succ (.succ (.succ .zero)) => x₄
 
 private theorem mapVar4_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     {T₁ T₂ T₃ T₄ R : PT} {Δ : List PT}
     (x₁ : Var Δ T₁) (x₂ : Var Δ T₂) (x₃ : Var Δ T₃) (x₄ : Var Δ T₄)
     (c : Comp pqxdhOps I [T₁, T₂, T₃, T₄] R) (env : Env Δ) :
     (compRename (mapVar4 x₁ x₂ x₃ x₄) c).eval env =
-      c.eval (.cons (env.get x₁) (.cons (env.get x₂)
-        (.cons (env.get x₃) (.cons (env.get x₄) .nil)))) := by
-  refine compRename_eval _ _ _ _ fun w => ?_
-  match w with
-  | .zero => rfl
-  | .succ .zero => rfl
-  | .succ (.succ .zero) => rfl
-  | .succ (.succ (.succ .zero)) => rfl
-  | .succ (.succ (.succ (.succ w'))) => nomatch w'
+      c.eval (.cons (env.get x₁) (.cons (env.get x₂) (.cons (env.get x₃) (.cons (env.get x₄) .nil)))) :=
+  compRename_eval _ _ _ _ fun w => by rcases w with _ | _ | _ | _ | w' <;> first | rfl | nomatch w'
 
 private def mapVar6 {T₁ T₂ T₃ T₄ T₅ T₆ : PT} {Δ : List PT}
     (x₁ : Var Δ T₁) (x₂ : Var Δ T₂) (x₃ : Var Δ T₃)
     (x₄ : Var Δ T₄) (x₅ : Var Δ T₅) (x₆ : Var Δ T₆) :
     ∀ {a}, Var [T₁, T₂, T₃, T₄, T₅, T₆] a → Var Δ a
-  | _, .zero => x₁
-  | _, .succ .zero => x₂
-  | _, .succ (.succ .zero) => x₃
-  | _, .succ (.succ (.succ .zero)) => x₄
-  | _, .succ (.succ (.succ (.succ .zero))) => x₅
+  | _, .zero => x₁ | _, .succ .zero => x₂ | _, .succ (.succ .zero) => x₃
+  | _, .succ (.succ (.succ .zero)) => x₄ | _, .succ (.succ (.succ (.succ .zero))) => x₅
   | _, .succ (.succ (.succ (.succ (.succ .zero)))) => x₆
 
 private theorem mapVar6_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
@@ -739,16 +707,8 @@ private theorem mapVar6_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     (c : Comp pqxdhOps I [T₁, T₂, T₃, T₄, T₅, T₆] R) (env : Env Δ) :
     (compRename (mapVar6 x₁ x₂ x₃ x₄ x₅ x₆) c).eval env =
       c.eval (.cons (env.get x₁) (.cons (env.get x₂) (.cons (env.get x₃)
-        (.cons (env.get x₄) (.cons (env.get x₅) (.cons (env.get x₆) .nil)))))) := by
-  refine compRename_eval _ _ _ _ fun w => ?_
-  match w with
-  | .zero => rfl
-  | .succ .zero => rfl
-  | .succ (.succ .zero) => rfl
-  | .succ (.succ (.succ .zero)) => rfl
-  | .succ (.succ (.succ (.succ .zero))) => rfl
-  | .succ (.succ (.succ (.succ (.succ .zero)))) => rfl
-  | .succ (.succ (.succ (.succ (.succ (.succ w'))))) => nomatch w'
+        (.cons (env.get x₄) (.cons (env.get x₅) (.cons (env.get x₆) .nil)))))) :=
+  compRename_eval _ _ _ _ fun w => by rcases w with _ | _ | _ | _ | _ | _ | w' <;> first | rfl | nomatch w'
 
 private abbrev preRoCanonCtx : List PT :=
   [.prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 1568),
@@ -761,29 +721,23 @@ private theorem initFinishPreRoC_eval_canon
     (uE : Var Γ₂ (.prod .nat principalEntryTy))
     (ekSk : Var Γ₃ (_root_.SignalPqxdh.LegacyCosted.B 32))
     (sc : Var Γ₄ (.prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 1568)))
-    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
-    (env : Env Δ) :
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] (env : Env Δ) :
     (initFinishPreRoC (Δ := Δ) bu uE ekSk sc).eval env =
       (initFinishPreRoC
         (Γ₁ := [_root_.SignalPqxdh.LegacyCosted.bundleT])
         (Γ₂ := [.prod .nat principalEntryTy, _root_.SignalPqxdh.LegacyCosted.bundleT])
         (Γ₃ := [_root_.SignalPqxdh.LegacyCosted.B 32, .prod .nat principalEntryTy,
           _root_.SignalPqxdh.LegacyCosted.bundleT])
-        (Γ₄ := preRoCanonCtx) (Δ := preRoCanonCtx)
-        .zero .zero .zero .zero).eval
+        (Γ₄ := preRoCanonCtx) (Δ := preRoCanonCtx) .zero .zero .zero .zero).eval
         (.cons ((v sc).eval env) (.cons ((v ekSk).eval env)
-          (.cons ((v uE).eval env) (.cons ((v bu).eval env) .nil)))) := by
-  have hSyn : initFinishPreRoC (Δ := Δ) bu uE ekSk sc =
-      compRename (mapVar4 (Ext.wk sc) (Ext.wk ekSk) (Ext.wk uE) (Ext.wk bu))
-        (initFinishPreRoC
-          (Γ₁ := [_root_.SignalPqxdh.LegacyCosted.bundleT])
-          (Γ₂ := [.prod .nat principalEntryTy, _root_.SignalPqxdh.LegacyCosted.bundleT])
-          (Γ₃ := [_root_.SignalPqxdh.LegacyCosted.B 32, .prod .nat principalEntryTy,
-            _root_.SignalPqxdh.LegacyCosted.bundleT])
-          (Γ₄ := preRoCanonCtx) (Δ := preRoCanonCtx)
-          .zero .zero .zero .zero) := rfl
-  rw [hSyn, mapVar4_eval]
-  rfl
+          (.cons ((v uE).eval env) (.cons ((v bu).eval env) .nil)))) :=
+  mapVar4_eval (Ext.wk sc) (Ext.wk ekSk) (Ext.wk uE) (Ext.wk bu)
+    (initFinishPreRoC
+      (Γ₁ := [_root_.SignalPqxdh.LegacyCosted.bundleT])
+      (Γ₂ := [.prod .nat principalEntryTy, _root_.SignalPqxdh.LegacyCosted.bundleT])
+      (Γ₃ := [_root_.SignalPqxdh.LegacyCosted.B 32, .prod .nat principalEntryTy,
+        _root_.SignalPqxdh.LegacyCosted.bundleT])
+      (Γ₄ := preRoCanonCtx) (Δ := preRoCanonCtx) .zero .zero .zero .zero) env
 
 private abbrev initFinishCanonCtx : List PT :=
   [.prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 1568),
@@ -797,8 +751,7 @@ private theorem initFinishC_eval_canon (S : Setup) (K : ℕ)
     (uE : Var Γ₄ (.prod .nat principalEntryTy))
     (ekSk : Var Γ₅ (_root_.SignalPqxdh.LegacyCosted.B 32))
     (sc : Var Γ₆ (.prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 1568)))
-    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] [Ext Γ₆ Δ]
-    (env : Env Δ) :
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ] [Ext Γ₆ Δ] (env : Env Δ) :
     (initFinishC (Δ := Δ) true S K st sid bu uE ekSk sc).eval env =
       (initFinishC true S K
         (Γ₁ := [keyIndStateTy]) (Γ₂ := [_root_.SignalPqxdh.LegacyCosted.sidT, keyIndStateTy])
@@ -810,110 +763,73 @@ private theorem initFinishC_eval_canon (S : Setup) (K : ℕ)
         (Γ₆ := initFinishCanonCtx) (Δ := initFinishCanonCtx)
         .zero .zero .zero .zero .zero .zero).eval
         (.cons ((v sc).eval env) (.cons ((v ekSk).eval env) (.cons ((v uE).eval env)
-          (.cons ((v bu).eval env) (.cons ((v sid).eval env) (.cons ((v st).eval env) .nil)))))) := by
-  have hSyn : initFinishC (Δ := Δ) true S K st sid bu uE ekSk sc =
-      compRename (mapVar6 (Ext.wk sc) (Ext.wk ekSk) (Ext.wk uE) (Ext.wk bu) (Ext.wk sid) (Ext.wk st))
-        (initFinishC true S K
-          (Γ₁ := [keyIndStateTy]) (Γ₂ := [_root_.SignalPqxdh.LegacyCosted.sidT, keyIndStateTy])
-          (Γ₃ := [_root_.SignalPqxdh.LegacyCosted.bundleT, _root_.SignalPqxdh.LegacyCosted.sidT, keyIndStateTy])
-          (Γ₄ := [.prod .nat principalEntryTy, _root_.SignalPqxdh.LegacyCosted.bundleT,
-            _root_.SignalPqxdh.LegacyCosted.sidT, keyIndStateTy])
-          (Γ₅ := [_root_.SignalPqxdh.LegacyCosted.B 32, .prod .nat principalEntryTy,
-            _root_.SignalPqxdh.LegacyCosted.bundleT, _root_.SignalPqxdh.LegacyCosted.sidT, keyIndStateTy])
-          (Γ₆ := initFinishCanonCtx) (Δ := initFinishCanonCtx)
-          .zero .zero .zero .zero .zero .zero) := rfl
-  rw [hSyn, mapVar6_eval]
-  rfl
+          (.cons ((v bu).eval env) (.cons ((v sid).eval env) (.cons ((v st).eval env) .nil)))))) :=
+  mapVar6_eval (Ext.wk sc) (Ext.wk ekSk) (Ext.wk uE) (Ext.wk bu) (Ext.wk sid) (Ext.wk st)
+    (initFinishC true S K
+      (Γ₁ := [keyIndStateTy]) (Γ₂ := [_root_.SignalPqxdh.LegacyCosted.sidT, keyIndStateTy])
+      (Γ₃ := [_root_.SignalPqxdh.LegacyCosted.bundleT, _root_.SignalPqxdh.LegacyCosted.sidT, keyIndStateTy])
+      (Γ₄ := [.prod .nat principalEntryTy, _root_.SignalPqxdh.LegacyCosted.bundleT,
+        _root_.SignalPqxdh.LegacyCosted.sidT, keyIndStateTy])
+      (Γ₅ := [_root_.SignalPqxdh.LegacyCosted.B 32, .prod .nat principalEntryTy,
+        _root_.SignalPqxdh.LegacyCosted.bundleT, _root_.SignalPqxdh.LegacyCosted.sidT, keyIndStateTy])
+      (Γ₆ := initFinishCanonCtx) (Δ := initFinishCanonCtx)
+      .zero .zero .zero .zero .zero .zero) env
 
 private def mapVar2 {T₁ T₂ : PT} {Δ : List PT} (x₁ : Var Δ T₁) (x₂ : Var Δ T₂) :
     ∀ {a}, Var [T₁, T₂] a → Var Δ a
-  | _, .zero => x₁
-  | _, .succ .zero => x₂
+  | _, .zero => x₁ | _, .succ .zero => x₂
 
 private theorem mapVar2_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     {T₁ T₂ R : PT} {Δ : List PT} (x₁ : Var Δ T₁) (x₂ : Var Δ T₂)
     (c : Comp pqxdhOps I [T₁, T₂] R) (env : Env Δ) :
-    (compRename (mapVar2 x₁ x₂) c).eval env =
-      c.eval (.cons (env.get x₁) (.cons (env.get x₂) .nil)) := by
-  refine compRename_eval _ _ _ _ fun w => ?_
-  match w with | .zero => rfl | .succ .zero => rfl | .succ (.succ w') => nomatch w'
+    (compRename (mapVar2 x₁ x₂) c).eval env = c.eval (.cons (env.get x₁) (.cons (env.get x₂) .nil)) :=
+  compRename_eval _ _ _ _ fun w => by rcases w with _ | _ | w' <;> first | rfl | nomatch w'
 
 private theorem honestPeerC_buIkB_eval (S : Setup) (K : ℕ) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ keyIndStateTy) (bu : Var Γ₂ _root_.SignalPqxdh.LegacyCosted.bundleT)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ) :
-    (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.honestPeerC (Δ := Δ) S K st
-      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.buIkB (v bu))).eval env =
-      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.honestPeerC S K
-        (Γ := [keyIndStateTy]) (Δ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy])
-        .zero (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.buIkB (.var .zero))).eval
-        (.cons ((v bu).eval env) (.cons ((v st).eval env) .nil)) := by
-  have hSyn : _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.honestPeerC (Δ := Δ) S K st
-      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.buIkB (v bu)) =
-    compRename (mapVar2 (Ext.wk bu) (Ext.wk st))
-      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.honestPeerC S K
-        (Γ := [keyIndStateTy]) (Δ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy])
-        .zero (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.buIkB (.var .zero))) := rfl
-  rw [hSyn, mapVar2_eval]; rfl
+    (honestPeerC (Δ := Δ) S K st (buIkB (v bu))).eval env =
+      (honestPeerC S K (Γ := [keyIndStateTy]) (Δ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy])
+        .zero (buIkB (.var .zero))).eval (.cons ((v bu).eval env) (.cons ((v st).eval env) .nil)) :=
+  mapVar2_eval (Ext.wk bu) (Ext.wk st)
+    (honestPeerC S K (Γ := [keyIndStateTy]) (Δ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy])
+      .zero (buIkB (.var .zero))) env
 
 private theorem checkProvC_eval_canon (S : Setup) (K : ℕ) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ keyIndStateTy) (bu : Var Γ₂ _root_.SignalPqxdh.LegacyCosted.bundleT)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ) :
-    (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.checkProvC (Δ := Δ) S K st bu).eval env =
-      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.checkProvC S K
-        (Γ₁ := [keyIndStateTy]) (Γ₂ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy])
+    (checkProvC (Δ := Δ) S K st bu).eval env =
+      (checkProvC S K (Γ₁ := [keyIndStateTy]) (Γ₂ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy])
         (Δ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy]) .zero .zero).eval
-        (.cons ((v bu).eval env) (.cons ((v st).eval env) .nil)) := by
-  have hSyn : _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.checkProvC (Δ := Δ) S K st bu =
-    compRename (mapVar2 (Ext.wk bu) (Ext.wk st))
-      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.checkProvC S K
-        (Γ₁ := [keyIndStateTy]) (Γ₂ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy])
-        (Δ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy]) .zero .zero) := rfl
-  rw [hSyn, mapVar2_eval]; rfl
+        (.cons ((v bu).eval env) (.cons ((v st).eval env) .nil)) :=
+  mapVar2_eval (Ext.wk bu) (Ext.wk st)
+    (checkProvC S K (Γ₁ := [keyIndStateTy]) (Γ₂ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy])
+      (Δ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy]) .zero .zero) env
 
 private theorem findPartnerC_eval_canon (S : Setup) (K : ℕ) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ keyIndStateTy)
     (se : Var Γ₂ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndSessionEntryTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ) :
-    (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.findMV (Γ := Δ) (min K S.N_sess_tot)
-      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.stResps (v st))
-      fun r => _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.partnerC se r).eval env =
-      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.findMV
-        (Γ := [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndSessionEntryTy, keyIndStateTy])
-        (min K S.N_sess_tot)
-        (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.stResps (.var (.succ .zero)))
-        fun r => _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.partnerC
-          (Γ₁ := [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndSessionEntryTy, keyIndStateTy])
-          .zero r).eval
-        (.cons ((v se).eval env) (.cons ((v st).eval env) .nil)) := by
-  have hSyn : (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.findMV (Γ := Δ) (min K S.N_sess_tot)
-      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.stResps (v st))
-      fun r => _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.partnerC se r) =
-    compRename (mapVar2 (Ext.wk se) (Ext.wk st))
-      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.findMV
-        (Γ := [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndSessionEntryTy, keyIndStateTy])
-        (min K S.N_sess_tot)
-        (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.stResps (.var (.succ .zero)))
-        fun r => _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.partnerC
-          (Γ₁ := [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndSessionEntryTy, keyIndStateTy])
-          .zero r) := rfl
-  rw [hSyn, mapVar2_eval]; rfl
+    (findMV (Γ := Δ) (min K S.N_sess_tot) (stResps (v st)) fun r => partnerC se r).eval env =
+      (findMV (Γ := [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndSessionEntryTy, keyIndStateTy])
+        (min K S.N_sess_tot) (stResps (.var (.succ .zero)))
+        fun r => partnerC (Γ₁ := [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndSessionEntryTy, keyIndStateTy])
+          .zero r).eval (.cons ((v se).eval env) (.cons ((v st).eval env) .nil)) :=
+  mapVar2_eval (Ext.wk se) (Ext.wk st)
+    (findMV (Γ := [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndSessionEntryTy, keyIndStateTy])
+      (min K S.N_sess_tot) (stResps (.var (.succ .zero)))
+      fun r => partnerC (Γ₁ := [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndSessionEntryTy, keyIndStateTy])
+        .zero r) env
 
 private theorem findHonestC_buIkB_eval (S : Setup) (K : ℕ) {Γ₁ Γ₂ Δ : List PT}
     (st : Var Γ₁ keyIndStateTy) (bu : Var Γ₂ _root_.SignalPqxdh.LegacyCosted.bundleT)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ) :
-    (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.findHonestC (Δ := Δ) S K st
-      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.buIkB (v bu))).eval env =
-      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.findHonestC S K
-        (Γ := [keyIndStateTy]) (Δ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy])
-        .zero (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.buIkB (.var .zero))).eval
-        (.cons ((v bu).eval env) (.cons ((v st).eval env) .nil)) := by
-  have hSyn : _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.findHonestC (Δ := Δ) S K st
-      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.buIkB (v bu)) =
-    compRename (mapVar2 (Ext.wk bu) (Ext.wk st))
-      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.findHonestC S K
-        (Γ := [keyIndStateTy]) (Δ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy])
-        .zero (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.buIkB (.var .zero))) := rfl
-  rw [hSyn, mapVar2_eval]; rfl
+    (findHonestC (Δ := Δ) S K st (buIkB (v bu))).eval env =
+      (findHonestC S K (Γ := [keyIndStateTy]) (Δ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy])
+        .zero (buIkB (.var .zero))).eval (.cons ((v bu).eval env) (.cons ((v st).eval env) .nil)) :=
+  mapVar2_eval (Ext.wk bu) (Ext.wk st)
+    (findHonestC S K (Γ := [keyIndStateTy]) (Δ := [_root_.SignalPqxdh.LegacyCosted.bundleT, keyIndStateTy])
+      .zero (buIkB (.var .zero))) env
 
 theorem initFinishC_true_eq_split (S : Setup) (K : ℕ)
     {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Γ₆ Δ : List PT}
@@ -972,64 +888,40 @@ theorem initFinishC_true_eq_split (S : Setup) (K : ℕ)
   generalize (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.v sid).eval env = sidV
   generalize (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.v st).eval env = stV
   dsimp only [initFinishC, initFinishPreRoC]
-  rw [bindV_eval, bindV_eval, bind_assoc]; refine bind_congr_eq rfl fun ekPk => ?_
-  rw [bindV_eval, bindV_eval, bind_assoc]; refine bind_congr_eq rfl fun dh1 => ?_
-  rw [bindV_eval, bindV_eval, bind_assoc]; refine bind_congr_eq rfl fun dh2 => ?_
-  rw [bindV_eval, bindV_eval, bind_assoc]; refine bind_congr_eq rfl fun dh3 => ?_
-  rw [bindV_eval, bindV_eval, bind_assoc]; refine bind_congr_eq rfl fun dh4r => ?_
+  iterate 5 (rw [bindV_eval, bindV_eval, bind_assoc]; refine bind_congr_eq rfl fun _ => ?_)
   rw [bindV_eval, show (Comp.ret _ : Comp pqxdhOps _ _ _).eval _ = pure _ from rfl, pure_bind,
     hkdfOrRoC_eval_congr]
-  refine bind_congr_eq (by
-    refine congrArg ((hkdfOrRoC K true
+  refine bind_congr_eq (congrArg ((hkdfOrRoC K true
       (Γ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
       (Δ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
-      .zero (.var (.succ .zero))).eval ·) ?_
-    simp only [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.buildSecretsE_eval,
-      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseOpt,
-      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.buOpkB, v, Ext.wk, Expr.eval, Env.get])
-    fun dr => ?_
+      .zero (.var (.succ .zero))).eval ·)
+    (by simp only [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.buildSecretsE_eval,
+      eCaseOpt, buOpkB, v, Ext.wk, Expr.eval, Env.get])) fun dr => ?_
   dsimp only [initFinishPostRoC]
   rw [letV_eval, letV_eval, bindV_eval, bindV_eval]
-  refine bind_congr_eq (by
-    conv_lhs => rw [honestPeerC_buIkB_eval]
-    conv_rhs => rw [honestPeerC_buIkB_eval]
-    simp only [v, Ext.wk, Expr.eval, Env.get]) fun hp => ?_
+  refine bind_congr_eq (by rw [honestPeerC_buIkB_eval, honestPeerC_buIkB_eval]; simp only [v, Ext.wk, Expr.eval, Env.get]) fun _ => ?_
   rw [bindV_eval, bindV_eval]
   refine bind_congr_eq (by
     conv_lhs => rw [checkProvC_eval_canon]
     conv_rhs => rw [checkProvC_eval_canon]
-    simp only [v, Ext.wk, Expr.eval, Env.get]) fun prov => ?_
+    simp only [v, Ext.wk, Expr.eval, Env.get]) fun _ => ?_
   rw [letV_eval, letV_eval, bindV_eval, bindV_eval]
   refine bind_congr_eq (by
     conv_lhs => rw [findPartnerC_eval_canon]
     conv_rhs => rw [findPartnerC_eval_canon]
-    simp only [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.optFst,
-      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.optSnd,
-      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.isSomeE,
-      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseOpt,
-      v, Ext.wk, Expr.eval, Env.get]) fun found => ?_
+    simp only [optFst, optSnd, isSomeE, eCaseOpt, v, Ext.wk, Expr.eval, Env.get]) fun found => ?_
   rw [bindV_eval, bindV_eval]
   refine bind_congr_eq (by
     rcases found with _ | rVal
     · rfl
-    · simp only [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.caseOptV,
-        Comp.eval, v, Ext.wk, Expr.eval, Env.get]) fun drr => ?_
+    · simp only [caseOptV, Comp.eval, v, Ext.wk, Expr.eval, Env.get]) fun _ => ?_
   rw [bindV_eval, bindV_eval]
   refine bind_congr_eq (by
     conv_lhs => rw [findHonestC_buIkB_eval]
     conv_rhs => rw [findHonestC_buIkB_eval]
-    simp only [v, Ext.wk, Expr.eval, Env.get]) fun fh => ?_
-  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.rs,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.stUpd,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.seUpd,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.rInitUnfresh,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.rHdr,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.stSess]
-  simp only [Comp.eval, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.optFst,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.optSnd,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.isSomeE,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseOpt,
-    v, Ext.wk, Expr.eval, Env.get]
+    simp only [v, Ext.wk, Expr.eval, Env.get]) fun _ => ?_
+  dsimp only [rs, stUpd, seUpd, rInitUnfresh, rHdr, stSess]
+  simp only [Comp.eval, optFst, optSnd, isSomeE, eCaseOpt, v, Ext.wk, Expr.eval, Env.get]
 
 private theorem initFinishPreRoC_eval_eq_of_vals {Γ₁ Γ₂ Γ₃ Γ₄ Γ₁' Γ₂' Γ₃' Γ₄' Δ₁ Δ₂ : List PT}
     (bu₁ : Var Γ₁ _root_.SignalPqxdh.LegacyCosted.bundleT) (uE₁ : Var Γ₂ (.prod .nat principalEntryTy))

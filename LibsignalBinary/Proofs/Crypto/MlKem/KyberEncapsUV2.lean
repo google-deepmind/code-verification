@@ -52,11 +52,11 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsUV2
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Entails MachineRegs Reaches SepProp pers_dup ptsTo ptsToUninit
   regsOwn sepConj_emp sepConj_mono_left
 )
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
 open CryptoGames.MLKEM (Poly16 decodeAndDecompress)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
@@ -172,7 +172,7 @@ private theorem step_enc_decomp_partB {onExit : ProcessOutcome → Prop} {pl : L
   let plSub := shiftAtomPl pl kyberEncapsNeonAtom.id encDecompPartBAtom.id 0x88ac
   have hpers : Kyber1024LoadedCtx pl ⊢
       CodeAtomLoaded encDecompPartBAtom plSub ∗ Kyber1024LoadedCtx pl :=
-    Carbon.extract_pers ((ctx_encNeon pl).trans (codeAtomLoaded_subAtom encDecompPartBAtom_ok))
+    AtomSep.extract_pers ((ctx_encNeon pl).trans (codeAtomLoaded_subAtom encDecompPartBAtom_ok))
   have hpc_in : pl.atomAddr kyberEncapsNeonAtom.id + 0x88ac#64 =
       plSub.atomAddr encDecompPartBAtom.id + 0#64 := by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_zero]
@@ -198,9 +198,9 @@ private theorem step_enc_decomp_partB {onExit : ProcessOutcome → Prop} {pl : L
   have hpc_out : plSub.atomAddr encDecompPartBAtom.id + 0x26c#64 =
       pl.atomAddr kyberEncapsNeonAtom.id + 0x8b18#64 := by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self]
-    exact Carbon.atomAddr_add_off_add (pl.atomAddr kyberEncapsNeonAtom.id) 0x88ac 0x26c
+    exact AtomSep.atomAddr_add_off_add (pl.atomAddr kyberEncapsNeonAtom.id) 0x88ac 0x26c
   rw [hpc_out]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right (CodeAtomLoaded encDecompPartBAtom plSub) _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right (CodeAtomLoaded encDecompPartBAtom plSub) _) ?_
   have hx9_1 : rb1.x9 = pl.atomAddr zetaAtom.id + 134#64 := by
     rw [hrb1]; dsimp only [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
     rw [BitVec.add_zero]; change plSub.atomAddr zetaAtom.id + 134#64 = _; rw [hz_ne]

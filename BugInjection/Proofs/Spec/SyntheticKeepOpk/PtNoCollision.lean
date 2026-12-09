@@ -9,20 +9,12 @@ limitations under the License.
 
 module
 
-public import BugInjection.Proofs.Spec.SyntheticKeepOpk.DefsI0
 public import BugInjection.Proofs.Spec.SyntheticKeepOpk.RealSetup
 import BugInjection.Proofs.Spec.SyntheticKeepOpk.NoFullExplains.PtSend
-import Symbolic.Proofs.Tests.CliNonvacuity.WitnessBase
 
 /-!
 # Plaintext Collision Absence on All `.send` Events of `KeepOpkCli`
-
-Proves `not_nextEventCollides_send_real` (under `keepOpkCompFitsRealPinned`) and
-`not_nextEventCollides_send` (under `keepOpkCompFitsPinned`): no `.send` run event in
-`KeepOpkCli.trace` can satisfy `NextEventCollides` after an explained prefix.
 -/
-
-@[expose] public section
 
 set_option autoImplicit false
 
@@ -33,15 +25,9 @@ open DY.Libsignal.Composed.Refinement
   (ProtocolSetup OpaqueSymbolSemantics Ghost Step VisEntry Explains)
 open DY.Libsignal.Composed.Refinement.Cli (NextEventCollides)
 open Symbolic.BugInjection (cliCompShape)
-open Symbolic.Proofs.Tests.CliNonvacuity.WitnessBase (le_length_aesCbcEncrypt)
-open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.DefsI0
-  (keepOpkI0 keepOpkHooks0 keepOpkCompFitsPinned
-   keepOpkAesBlock keepOpkKyberEncaps keepOpkKyberEncaps_length)
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RealSetup (keepOpkCompFitsRealPinned)
-open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.NoFullExplains.PtSend
-  (not_nextEventCollides_send_generic)
 
-theorem not_nextEventCollides_send_real
+public theorem not_nextEventCollides_send_real
     (iw : cliCompShape.Interp)
     (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ss : List Step) (vis : List VisEntry)
@@ -53,25 +39,5 @@ theorem not_nextEventCollides_send_real
     ¬ NextEventCollides iw.1 r S g ss vis evs₁ ev :=
   Symbolic.BugInjection.Proofs.SyntheticKeepOpk.NoFullExplains.PtSend.not_nextEventCollides_send_real
     iw r S g ss vis evs₁ ev evs₂ hfit hsplit hex hsend
-
-theorem not_nextEventCollides_send
-    (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (ss : List Step) (vis : List VisEntry)
-    (evs₁ : List CliEvent) (ev : RunEvent) (evs₂ : List CliEvent)
-    (hfit : keepOpkCompFitsPinned (keepOpkI0, keepOpkHooks0) r)
-    (hsplit : Symbolic.BugInjection.Synthetic.Witnesses.KeepOpkCli.trace = evs₁ ++ .run ev :: evs₂)
-    (hex : Explains keepOpkI0 r S g ss vis evs₁)
-    (hsend : ∃ peer, ev.cmd = .send peer) :
-    ¬ NextEventCollides keepOpkI0 r S g ss vis evs₁ ev := by
-  refine not_nextEventCollides_send_generic keepOpkI0 r S g ss vis evs₁ ev evs₂
-    hfit.1.1.1 hfit.2.1.1 ?_ ?_ hsplit hex hsend
-  · intro text k iv
-    change 16 ≤ (CryptoGames.LibsignalSession.aesCbcEncrypt keepOpkAesBlock
-      (CryptoGames.HKDF.bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) text).length
-    exact le_length_aesCbcEncrypt keepOpkAesBlock
-      (CryptoGames.HKDF.bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) text
-  · intro _ rand
-    change (keepOpkKyberEncaps rand).length = 1600
-    exact keepOpkKyberEncaps_length rand
 
 end Symbolic.BugInjection.Proofs.SyntheticKeepOpk.PtNoCollision

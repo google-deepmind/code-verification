@@ -1,16 +1,15 @@
 # ReductionDsl tutorial
 
-ReductionDsl is the small, deeply embedded language used internally by the computational proof
-pipeline (and by the legacy DSL-form security statements under `Computational/Proofs/LegacySpec/`).
-The promoted headline theorems in `Computational/Theorems/` use clean modular, reduction-free
-abstract word-RAM statements (`HeadlineClean.lean`, `HeadlineKeygenClean.lean`,
-`ConcreteProfiles.lean`) whose trusted closures contain nothing from `ReductionDsl`, so
-`ReductionDsl` is not part of the headline trusted base (`0` lines in headline closures; compiled
-to word-RAM adversaries inside `Computational/Proofs/`). This page explains what the language can
-express, how its costs are counted, how a program is connected to a cryptographic argument, and how
-to write and prove things about your own programs. The examples are checked by Lean: they live in
-[`Computational/Tests/Docs/Tutorial.lean`](../Tests/Docs/Tutorial.lean), which the default
-`lake build` compiles.
+ReductionDsl is a small, deeply embedded reduction language used internally by the computational
+proof pipeline (`Computational/Proofs/IntermediateSpecs/ReductionDsl/` and
+`Computational/Proofs/LegacySpec/`). The headline theorems in `Computational/Theorems/` quantify
+directly over native Word-RAM adversaries without exposing `ReductionDsl`, so `ReductionDsl` is
+outside the headline trusted base (`0` lines in headline closures; proof scripts compile each DSL
+reduction to a Word-RAM adversary inside `Computational/Proofs/`). This page explains what the
+language can express, how its costs are counted, how a program is connected to a cryptographic
+argument, and how to write and prove things about your own programs. The examples are checked by
+Lean: they live in [`Computational/Tests/Docs/Tutorial.lean`](../Tests/Docs/Tutorial.lean), which
+the default `lake build` compiles.
 
 | File | Role | In headline TCB? |
 |---|---|---|
@@ -40,12 +39,11 @@ ReductionDsl replaces that reading obligation with a syntactic one:
   reduction is a closed-form number you can compute with `simp`;
 * `CostedReduction.eval` runs the adversary **exactly once**, with no rewinding.
 
-In the legacy DSL-form statements, only `Core.lean`, `Samplers.lean` and the shared tables entered
-the statement closure; the reductions themselves (tens of thousands of lines) and their proofs live
-under `Computational/Proofs/`. In the promoted abstract word-RAM headlines (`HeadlineClean.lean`,
-`HeadlineKeygenClean.lean`), even `Core.lean`, `Samplers.lean`, and the tables are outside the
-trusted base (quarantined under `Computational/Proofs/IntermediateSpecs/ReductionDsl/`) because
-Lean compiles each DSL reduction to a native word-RAM adversary.
+In the intermediate DSL-form statements under `Computational/Proofs/LegacySpec/`, only `Core.lean`,
+`Samplers.lean`, and the shared tables appear in the statement types; the reductions themselves and
+their proofs live under `Computational/Proofs/`. In the headline Word-RAM theorems in
+`Computational/Theorems/`, even `Core.lean`, `Samplers.lean`, and the tables stay outside the
+trusted base because Lean compiles each DSL reduction to a native Word-RAM adversary.
 
 ## 2. The language in one page
 
@@ -389,22 +387,17 @@ only for values that fit `W`; Lean does not prove that a run's values fit the pr
 * **`rfl` for semantics of small steps.** `Env.get` is a dependent match that `simp` does not
   always reduce; `rfl` does.
 
-## 10. Where the costs enter the headlines
+## 10. Role in the proof pipeline
 
-Lemma 1 (`PqxdhCorrectAndSecureδ` and `PqxdhKeyIndSecureδ` in
-`Computational/Proofs/LegacySpec/Pqxdh/Security/HeadlineDelta.lean` and `Headline.lean`) covers
-one-key `KeyInd` and one-key first-message `Auth`: it asks for `ReductionDsl` programs
-(`KeyIndCostedReductionFamily`, and `Auth1KeyCostedReductionFamily` in `Auth/Headline.lean`) whose
-evaluations satisfy the shallow security and semantic query-compliance bounds
-(`PqxdhKeyIndReductionBoundδ` and `KeyIndReductionQueryBounds`; `PqxdhAuth1KeyReductionBoundδ` and
-`Auth1KeyReductionQueryBounds`). Standalone two-key `KeyInd` and `Auth` reduction families
-(`KeyInd2KeyCostedReductionFamily` and `AuthCostedReductionFamily`) live outside the trusted base in
-`Computational/Proofs/SignalPqxdh/TwoKeyAndAuthStatements.lean`. Lemma 1 also asks that each
-program's `totalCost` be at most `stepCostBudget S b`, its `totalQueries` at most the assumption
-query budgets, and its value sizes at most `outputSizeBudget S b ℓ`
-(`Computational/Proofs/LegacySpec/Pqxdh/Security/CostedBudgets.lean`). The libsignal end-to-end
-headlines use the atomic operation tables in `Computational/Proofs/IntermediateSpecs/ReductionDsl/AtomicOps.lean` (with proof-side
-per-game and E2E tables in `Computational/Proofs/SpecLemmas/{Reductions/E2E,Reductions/Primitives,Session/ACD19}/*`).
+Inside `Computational/Proofs/LegacySpec/`, the intermediate DSL-form statements (such as
+`PqxdhCorrectAndSecureδ` in `Pqxdh/Security/HeadlineDelta.lean`, `SessionSecure` in
+`Session/StatementSession.lean`, and `ModelSecure` in `Composition/StatementModel.lean`) package
+`ReductionDsl` reduction families whose `totalCost`, `totalQueries`, and output sizes satisfy
+closed-form budgets (`CostedBudgets.lean`, `LibsignalBound.lean`, `StatementBinaryHarnessCore.lean`)
+over the shared tables in `Computational/Proofs/IntermediateSpecs/ReductionDsl/AtomicOps.lean`.
+The Word-RAM compiler in `Computational/Proofs/WordRAM/` then compiles each `ReductionDsl` program
+to an `OracleWordRAM` adversary, discharging the reduction-free `InSec*` bounds stated in
+`Computational/Theorems/`.
 
 ## 11. FAQ for cryptographers
 

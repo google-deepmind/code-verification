@@ -38,8 +38,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsDeser
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac MachineRegs Reaches SepProp StackBelow ptsTo ptsTo_append ptsToUninit regsOwn)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (Dfrac MachineRegs Reaches SepProp StackBelow ptsTo ptsTo_append ptsToUninit regsOwn)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.MLKEM (byteDecodeMod bytesToPoly16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul (PolyBounded16 PolyRepresents)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base (kyberEncapsNeonAtom)
@@ -120,11 +120,11 @@ private theorem replicate_2048_split (spF : BitVec 64) :
       List.replicate m 0#8 ++ List.replicate n 0#8 := fun m n => List.replicate_add m n 0#8
   rw [show (0x800 : Nat) = 512 + (512 + (512 + 512)) from rfl,
       hr 512 _, ptsTo_append (by simp only [List.length_replicate]; decide),
-      List.length_replicate, Carbon.atomAddr_add_off_add spF 0x5250 512,
+      List.length_replicate, AtomSep.atomAddr_add_off_add spF 0x5250 512,
       hr 512 _, ptsTo_append (by simp only [List.length_replicate]; decide),
-      List.length_replicate, Carbon.atomAddr_add_off_add spF 0x5450 512,
+      List.length_replicate, AtomSep.atomAddr_add_off_add spF 0x5450 512,
       hr 512 512, ptsTo_append (by simp only [List.length_replicate]; decide),
-      List.length_replicate, Carbon.atomAddr_add_off_add spF 0x5650 512]
+      List.length_replicate, AtomSep.atomAddr_add_off_add spF 0x5650 512]
 
 /-! ## 2. Minimal-Footprint & Boundary E0 -> E1 Deserialization Theorems -/
 
@@ -249,7 +249,7 @@ theorem step_encaps_deser_core {onExit : ProcessOutcome → Prop}
   refine step_deser_memcpy hpl enc_rel_0728 enc_w0_0728 (by decide)
     hspF_va hspF_al (by decide) hlen3 hsp3c hx0_3c hx1_3c hx2_3c
     fun rbOut hcs3 => ?_
-  demote_ptsTo (spF + 0x9a0#64) 16 (Carbon.length_leBytes128 tbl2540Val)
+  demote_ptsTo (spF + 0x9a0#64) 16 (AtomSep.length_leBytes128 tbl2540Val)
   pull_sp_group pkPtr [0, 0x180, 0x300, 0x480, 0x600]
   rw [← pk_split_1568 hpk]
   refine Reaches.mono_pre ?_
@@ -331,10 +331,10 @@ theorem step_encaps_deser {onExit : ProcessOutcome → Prop}
     rw [show (0x2820 : Nat) = 0x2000 + (0x800 + 32) from rfl,
         List.replicate_add 0x2000 _ 0#8,
         ptsTo_append (by simp only [List.length_replicate]; decide),
-        List.length_replicate, Carbon.atomAddr_add_off_add spF 0x3250 0x2000,
+        List.length_replicate, AtomSep.atomAddr_add_off_add spF 0x3250 0x2000,
         List.replicate_add 0x800 32 0#8,
         ptsTo_append (by simp only [List.length_replicate]; decide),
-        List.length_replicate, Carbon.atomAddr_add_off_add spF 0x5250 0x800]
+        List.length_replicate, AtomSep.atomAddr_add_off_add spF 0x5250 0x800]
   rw [hf0, ha30, h3250]
   flat_sp
   pull_sp spF [0x9a0, 0xa30, 0x5250]

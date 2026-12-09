@@ -36,12 +36,12 @@ namespace LibsignalBinary.Proofs.Spqr.Gf16Aux
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
   ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 regsOwn StackBelow Reaches
   sepExists_intro pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1 (mul2U16)
 open CryptoVerification.LibsignalSpqrV1.reduce (reduceByteEntry)
 open LibsignalBinary.Proofs.Spqr.Spec (SpqrWritableInit)
@@ -119,11 +119,7 @@ instance instSepPersistentGf16CodeCtx (pl : LinkPlacement) :
     ⌜rb'.x0.truncate 16 = res.1 ∧ rb'.x1.truncate 16 = res.2⌝ ∗
     SpqrCpuStorageHwReady pl
 
-theorem gf16Mul2ReadySpec_frameX16 (pl : LinkPlacement) :
-    (gf16Mul2ReadySpec pl).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem gf16Mul2ReadySpec_frameX30 (pl : LinkPlacement) :
-    (gf16Mul2ReadySpec pl).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames gf16Mul2ReadySpec
 
 /-- First-use AAPCS64 contract for `mul2_u16` transitioning `SpqrWritableInit pl` to
 `SpqrCpuStorageHwReady pl` under `AT_HWCAP = 0x2319fb#64`. -/
@@ -138,15 +134,7 @@ theorem gf16Mul2ReadySpec_frameX30 (pl : LinkPlacement) :
     ⌜rb'.x0.truncate 16 = res.1 ∧ rb'.x1.truncate 16 = res.2⌝ ∗
     ptsToU8 lseAddr dqLse lseFlag ∗ SpqrCpuStorageHwReady pl ∗ hwcapPost
 
-theorem gf16Mul2InitSpec_frameX16 (pl : LinkPlacement) (lseAddr : BitVec 64) (dqLse : Dfrac)
-    (lseFlag : BitVec 8) (hwcapStackNeed : Nat) (hwcapPre hwcapPost : SepProp) :
-    (gf16Mul2InitSpec pl lseAddr dqLse lseFlag hwcapStackNeed hwcapPre hwcapPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem gf16Mul2InitSpec_frameX30 (pl : LinkPlacement) (lseAddr : BitVec 64) (dqLse : Dfrac)
-    (lseFlag : BitVec 8) (hwcapStackNeed : Nat) (hwcapPre hwcapPost : SepProp) :
-    (gf16Mul2InitSpec pl lseAddr dqLse lseFlag hwcapStackNeed hwcapPre hwcapPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames gf16Mul2InitSpec
 
 /-- Unified AAPCS64 contract for `mul2_u16` on `SpqrOnceStorageInv pl` under `AT_HWCAP = 0x2319fb#64`,
 leaving `STORAGE` in `SpqrCpuStorageHwReady pl` (which also entails `SpqrOnceStorageInv pl`). -/
@@ -159,21 +147,13 @@ leaving `STORAGE` in `SpqrCpuStorageHwReady pl` (which also entails `SpqrOnceSto
     ⌜rb'.x0.truncate 16 = res.1 ∧ rb'.x1.truncate 16 = res.2⌝ ∗
     ptsToU8 lseAddr dqLse lseFlag ∗ SpqrCpuStorageHwReady pl ∗ hwcapInv
 
-theorem gf16Mul2OnceInvSpec_frameX16 (pl : LinkPlacement) (lseAddr : BitVec 64) (dqLse : Dfrac)
-    (lseFlag : BitVec 8) (hwcapStackNeed : Nat) (hwcapInv : SepProp) :
-    (gf16Mul2OnceInvSpec pl lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames gf16Mul2OnceInvSpec
 
-theorem gf16Mul2OnceInvSpec_frameX30 (pl : LinkPlacement) (lseAddr : BitVec 64) (dqLse : Dfrac)
-    (lseFlag : BitVec 8) (hwcapStackNeed : Nat) (hwcapInv : SepProp) :
-    (gf16Mul2OnceInvSpec pl lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem resolveTarget_atom_16 (pl : LinkPlacement) (id : Carbon.ObjLink.AtomId) :
+theorem resolveTarget_atom_16 (pl : LinkPlacement) (id : AtomSep.ObjLink.AtomId) :
     pl.resolveTarget (.atom id 0) 16 = pl.atomAddr id + 16#64 := by
   change (pl.atomAddr id + 0#64) + 16#64 = _; rw [BitVec.add_zero]
 
-theorem resolveTarget_atom_8 (pl : LinkPlacement) (id : Carbon.ObjLink.AtomId) :
+theorem resolveTarget_atom_8 (pl : LinkPlacement) (id : AtomSep.ObjLink.AtomId) :
     pl.resolveTarget (.atom id 0) 8 = pl.atomAddr id + 8#64 := by
   change (pl.atomAddr id + 0#64) + 8#64 = _; rw [BitVec.add_zero]
 
@@ -240,8 +220,8 @@ theorem perm_init_div {U1 U2 U3 U4 U5 ctx regs stk p0 p1 lse hw : SepProp} :
 
 theorem drop_ro_u16_at {ctx regs : SepProp} {a : BitVec 64} {v : BitVec 16} {rest : SepProp} :
     (ctx ∗ regs ∗ ptsToU16 a .discarded v ∗ rest) ⊢ (ctx ∗ regs ∗ rest) := by
-  refine Carbon.sepConj_mono_right ctx (Carbon.sepConj_mono_right regs ?_)
-  exact Carbon.sepConj_elim_right _ _
+  refine AtomSep.sepConj_mono_right ctx (AtomSep.sepConj_mono_right regs ?_)
+  exact AtomSep.sepConj_elim_right _ _
 
 theorem perm_front1 {S ctx regs rest : SepProp} :
     (S ∗ ctx ∗ regs ∗ rest) ⊢ (ctx ∗ regs ∗ S ∗ rest) := by sep_perm
@@ -253,7 +233,7 @@ private theorem reaches_exists_mid {onExit : ProcessOutcome → Prop} {pc : BitV
   have hpre :
       (A ∗ B ∗ C ∗ D ∗ (∃ₛ x : α, Φ x) ∗ tail) ⊢
         (∃ₛ x : α, Φ x ∗ (A ∗ B ∗ C ∗ D ∗ tail)) := by
-    refine Entails.trans ?_ (Entails.of_eq (Carbon.sepExists_sepConj_left Φ (A ∗ B ∗ C ∗ D ∗ tail)))
+    refine Entails.trans ?_ (Entails.of_eq (AtomSep.sepExists_sepConj_left Φ (A ∗ B ∗ C ∗ D ∗ tail)))
     sep_perm
   refine Reaches.mono_pre hpre ?_
   apply Reaches.exists_left
@@ -268,7 +248,7 @@ theorem reaches_exists_mid7 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
       (A ∗ B ∗ C ∗ D ∗ E ∗ F ∗ G ∗ (∃ₛ x : α, Φ x) ∗ tail) ⊢
         (∃ₛ x : α, Φ x ∗ (A ∗ B ∗ C ∗ D ∗ E ∗ F ∗ G ∗ tail)) := by
     refine Entails.trans ?_
-      (Entails.of_eq (Carbon.sepExists_sepConj_left Φ (A ∗ B ∗ C ∗ D ∗ E ∗ F ∗ G ∗ tail)))
+      (Entails.of_eq (AtomSep.sepExists_sepConj_left Φ (A ∗ B ∗ C ∗ D ∗ E ∗ F ∗ G ∗ tail)))
     sep_perm
   refine Reaches.mono_pre hpre ?_
   apply Reaches.exists_left
@@ -320,8 +300,8 @@ theorem gf16_mul2_u16_ready_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
   refine reaches_pure_4th fun ⟨halign, hbnd⟩ => ?_
   have halign4 : (pl.atomAddr storageAtom.id + 16#64).toNat % 4 = 0 :=
     storage_add16_align4 halign hbnd
-  conv => arg 3; dsimp only [storageAtom, Carbon.ObjLink.ObjDataAtom.id]
-  dsimp only [storageAtom, Carbon.ObjLink.ObjDataAtom.id] at halign4
+  conv => arg 3; dsimp only [storageAtom, AtomSep.ObjLink.ObjDataAtom.id]
+  dsimp only [storageAtom, AtomSep.ObjLink.ObjDataAtom.id] at halign4
   let a := rb.x0.truncate 16
   let b1 := rb.x1.truncate 16
   let b2 := rb.x2.truncate 16
@@ -388,8 +368,8 @@ theorem gf16_mul2_u16_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
   have halign4 : (pl.atomAddr storageAtom.id + 16#64).toNat % 4 = 0 :=
     storage_add16_align4 halign hbnd
   conv => arg 3; dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_INCOMPLETE, storageAtom,
-    Carbon.ObjLink.ObjDataAtom.id]
-  dsimp only [storageAtom, Carbon.ObjLink.ObjDataAtom.id] at halign4
+    AtomSep.ObjLink.ObjDataAtom.id]
+  dsimp only [storageAtom, AtomSep.ObjLink.ObjDataAtom.id] at halign4
   let a := rb.x0.truncate 16
   let b1 := rb.x1.truncate 16
   let b2 := rb.x2.truncate 16

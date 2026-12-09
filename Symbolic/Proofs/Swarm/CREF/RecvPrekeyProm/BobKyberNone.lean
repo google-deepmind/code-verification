@@ -35,11 +35,16 @@ set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF
 
+open CryptoGames.HMAC (keyToBytes32)
+open CryptoGames.LibsignalSession.IdentityKey (serialize)
+open CryptoVerification.E2E.Record (lenField)
+open Swarm.Phase0WholeFunctionBridge (bytesField_eq_record_bytesField msgField_eq_lenField
+  senderChainToChainRec u32Field_eq_uint32Field)
+
 cref_open
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoVerification.E2E.Record
-  (encodeRecord encSession encSenderChain encReceiverChain encMessageKey
-   encPendingPreKey encPendingKyber)
+  (encodeRecord encSession encSenderChain encReceiverChain encMessageKey encPendingPreKey encPendingKyber)
 
 /-- Converts a `Session HwBytes` (including `pendingPreKey` and `pendingKyberPreKey` payloads) into
 a `RecordRec` with `previous = []`. -/
@@ -50,8 +55,7 @@ a `RecordRec` with `previous = []`. -/
       pendingKyberPreKey := s.pendingKyberPreKey.map fun p => (encPendingKyber p, []) }
   previous := []
 
-private theorem lenField_payload_le (tag : Nat) (b : HwBytes) :
-    b.length ≤ (CryptoVerification.E2E.Record.lenField tag b).length :=
+private theorem lenField_payload_le (tag : Nat) (b : HwBytes) : b.length ≤ (lenField tag b).length :=
   _root_.Symbolic.Proofs.Swarm.SharedHelpers.lenField_payload_le tag b
 
 private theorem record_bytesField_payload_le (tag : Nat) (b : HwBytes) :
@@ -62,9 +66,8 @@ private theorem record_msgField_some_payload_le (tag : Nat) (b : HwBytes) :
     b.length ≤ (CryptoVerification.E2E.Record.msgField tag (some b)).length :=
   lenField_payload_le tag b
 
-private theorem flatten_map_lenField_ge {α : Type} (tag : Nat) (f : α → HwBytes)
-    (l : List α) (x : α) (hx : x ∈ l) :
-    (f x).length ≤ (l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten.length :=
+private theorem flatten_map_lenField_ge {α : Type} (tag : Nat) (f : α → HwBytes) (l : List α) (x : α) (hx : x ∈ l) :
+    (f x).length ≤ (l.map fun c => lenField tag (f c)).flatten.length :=
   _root_.Symbolic.Proofs.Swarm.SharedHelpers.flatten_map_lenField_ge tag f l x hx
 
 private theorem encReceiverChain_le_encSession (s : Session HwBytes)
@@ -73,8 +76,7 @@ private theorem encReceiverChain_le_encSession (s : Session HwBytes)
   have h1 := flatten_map_lenField_ge 7 encReceiverChain s.state.receiverChains rc hrc
   unfold encSession; simp only [List.length_append]; omega
 
-private theorem seed_le_encReceiverChain (rc : ReceiverChain)
-    (mk : MessageKeyGenerator) (hmk : mk ∈ rc.messageKeys) :
+private theorem seed_le_encReceiverChain (rc : ReceiverChain) (mk : MessageKeyGenerator) (hmk : mk ∈ rc.messageKeys) :
     mk.seed.length ≤ (encReceiverChain rc).length := by
   have h1 := flatten_map_lenField_ge 4 encMessageKey rc.messageKeys mk hmk
   have h2 := record_bytesField_payload_le 5 mk.seed
@@ -93,27 +95,23 @@ private theorem encSession_le_encodeRecord (s : Session HwBytes) :
 theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt
     (s : Session HwBytes) (hlen : (encodeRecord ⟨some s⟩).length < 2 ^ 63) :
     recordBytes (sessionToRecordRecPending s) = encodeRecord ⟨some s⟩ := by
-  have hsess : (encSession s).length < 2 ^ 63 :=
-    Nat.lt_of_le_of_lt (encSession_le_encodeRecord s) hlen
+  have hsess : (encSession s).length < 2 ^ 63 := Nat.lt_of_le_of_lt (encSession_le_encodeRecord s) hlen
   have hloc_len : s.state.localIdentity.serialize.length < 2 ^ 64 := by
     have h1 := record_bytesField_payload_le 2 s.state.localIdentity.serialize
     have h2 : (CryptoVerification.E2E.Record.bytesField 2 s.state.localIdentity.serialize).length ≤
         (encSession s).length := by
       dsimp only [encSession]; simp only [List.length_append]; omega
     omega
-  have hrem_len : ((s.state.remoteIdentity.map
-      CryptoGames.LibsignalSession.IdentityKey.serialize).getD []).length < 2 ^ 64 := by
-    have h1 := record_bytesField_payload_le 3
-      ((s.state.remoteIdentity.map CryptoGames.LibsignalSession.IdentityKey.serialize).getD [])
-    have h2 : (CryptoVerification.E2E.Record.bytesField 3
-        ((s.state.remoteIdentity.map CryptoGames.LibsignalSession.IdentityKey.serialize).getD [])).length ≤
+  have hrem_len : ((s.state.remoteIdentity.map serialize).getD []).length < 2 ^ 64 := by
+    have h1 := record_bytesField_payload_le 3 ((s.state.remoteIdentity.map serialize).getD [])
+    have h2 : (CryptoVerification.E2E.Record.bytesField 3 ((s.state.remoteIdentity.map serialize).getD [])).length ≤
         (encSession s).length := by
       dsimp only [encSession]; simp only [List.length_append]; omega
     omega
-  have hrk_len : (CryptoGames.HMAC.keyToBytes32 s.state.rootKey).length < 2 ^ 64 := by
-    have h1 := record_bytesField_payload_le 4 (CryptoGames.HMAC.keyToBytes32 s.state.rootKey)
+  have hrk_len : (keyToBytes32 s.state.rootKey).length < 2 ^ 64 := by
+    have h1 := record_bytesField_payload_le 4 (keyToBytes32 s.state.rootKey)
     have h2 : (CryptoVerification.E2E.Record.bytesField 4
-        (CryptoGames.HMAC.keyToBytes32 s.state.rootKey)).length ≤ (encSession s).length := by
+        (keyToBytes32 s.state.rootKey)).length ≤ (encSession s).length := by
       dsimp only [encSession]; simp only [List.length_append]; omega
     omega
   have halice : s.aliceBaseKey.length < 2 ^ 64 := by
@@ -126,9 +124,7 @@ theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt
     have h2 : (CryptoVerification.E2E.Record.bytesField 15 s.state.pqRatchetState).length ≤ (encSession s).length := by
       dsimp only [encSession]; simp only [List.length_append]; omega
     omega
-  have hsc_eq :
-      ((s.state.senderChain.map Swarm.Phase0WholeFunctionBridge.senderChainToChainRec).map
-        fun sc => msgField 6 (chainBytes sc)).getD [] =
+  have hsc_eq : ((s.state.senderChain.map senderChainToChainRec).map fun sc => msgField 6 (chainBytes sc)).getD [] =
       CryptoVerification.E2E.Record.msgField 6 (s.state.senderChain.map encSenderChain) := by
     cases hsc : s.state.senderChain with
     | none => rfl
@@ -140,14 +136,12 @@ theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt
             (encSession s).length := by
           dsimp only [encSession]; rw [hsc]; simp only [Option.map_some, List.length_append]; omega
         omega
-      unfold Swarm.Phase0WholeFunctionBridge.senderChainToChainRec
-      rw [Swarm.Phase0WholeFunctionBridge.chainBytes_sender_eq_encSenderChain sc,
-          Swarm.Phase0WholeFunctionBridge.msgField_eq_lenField 6 _ hsc_len]
-  have hrc_eq :
-      ((s.state.receiverChains.map Swarm.Phase0WholeFunctionBridge.receiverChainToChainRec).flatMap
+      unfold senderChainToChainRec
+      rw [Swarm.Phase0WholeFunctionBridge.chainBytes_sender_eq_encSenderChain sc, msgField_eq_lenField 6 _ hsc_len]
+  have hrc_eq : ((s.state.receiverChains.map Swarm.Phase0WholeFunctionBridge.receiverChainToChainRec).flatMap
         fun rc => msgField 7 (chainBytes rc)) =
       (s.state.receiverChains.map fun c =>
-        CryptoVerification.E2E.Record.lenField 7 (encReceiverChain c)).flatten := by
+        lenField 7 (encReceiverChain c)).flatten := by
     rw [List.flatMap_map, List.flatMap_def]
     congr 1
     apply List.map_congr_left
@@ -160,52 +154,43 @@ theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt
       have h2 := encReceiverChain_le_encSession s rc hrc
       omega
     rw [Swarm.Phase0WholeFunctionBridge.chainBytes_receiver_eq_encReceiverChain rc hseeds,
-        Swarm.Phase0WholeFunctionBridge.msgField_eq_lenField 7 _ hrc_lt]
-  have hppk_eq :
-      (((s.pendingPreKey.map fun p => (encPendingPreKey p, ([] : HwBytes))).map
+        msgField_eq_lenField 7 _ hrc_lt]
+  have hppk_eq : (((s.pendingPreKey.map fun p => (encPendingPreKey p, ([] : HwBytes))).map
         fun p => msgField 9 (p.1 ++ p.2)).getD []) =
       CryptoVerification.E2E.Record.msgField 9 (s.pendingPreKey.map encPendingPreKey) := by
     cases hppk : s.pendingPreKey with
     | none => rfl
     | some p =>
-      simp only [Option.map_some, Option.getD_some, List.append_nil,
-        CryptoVerification.E2E.Record.msgField]
+      simp only [Option.map_some, Option.getD_some, List.append_nil, CryptoVerification.E2E.Record.msgField]
       have hp_len : (encPendingPreKey p).length < 2 ^ 64 := by
         have h1 := record_msgField_some_payload_le 9 (encPendingPreKey p)
         have h2 : (CryptoVerification.E2E.Record.msgField 9 (some (encPendingPreKey p))).length ≤
             (encSession s).length := by
           dsimp only [encSession]; rw [hppk]; simp only [Option.map_some, List.length_append]; omega
         omega
-      exact Swarm.Phase0WholeFunctionBridge.msgField_eq_lenField 9 _ hp_len
-  have hpkp_eq :
-      (((s.pendingKyberPreKey.map fun p => (encPendingKyber p, ([] : HwBytes))).map
+      exact msgField_eq_lenField 9 _ hp_len
+  have hpkp_eq : (((s.pendingKyberPreKey.map fun p => (encPendingKyber p, ([] : HwBytes))).map
         fun p => msgField 14 (p.1 ++ p.2)).getD []) =
       CryptoVerification.E2E.Record.msgField 14 (s.pendingKyberPreKey.map encPendingKyber) := by
     cases hpkp : s.pendingKyberPreKey with
     | none => rfl
     | some p =>
-      simp only [Option.map_some, Option.getD_some, List.append_nil,
-        CryptoVerification.E2E.Record.msgField]
+      simp only [Option.map_some, Option.getD_some, List.append_nil, CryptoVerification.E2E.Record.msgField]
       have hp_len : (encPendingKyber p).length < 2 ^ 64 := by
         have h1 := record_msgField_some_payload_le 14 (encPendingKyber p)
         have h2 : (CryptoVerification.E2E.Record.msgField 14 (some (encPendingKyber p))).length ≤
             (encSession s).length := by
           dsimp only [encSession]; rw [hpkp]; simp only [Option.map_some, List.length_append]; omega
         omega
-      exact Swarm.Phase0WholeFunctionBridge.msgField_eq_lenField 14 _ hp_len
-  unfold recordBytes sessionToRecordRecPending
-    Swarm.Phase0WholeFunctionBridge.sessionToSessionRec encodeRecord
+      exact msgField_eq_lenField 14 _ hp_len
+  unfold recordBytes sessionToRecordRecPending Swarm.Phase0WholeFunctionBridge.sessionToSessionRec encodeRecord
     CryptoVerification.E2E.Record.msgField
   simp only [List.flatMap_nil, List.append_nil, Option.map_some, Function.comp_def]
-  have hbody :
-      u32Field 1 s.state.sessionVersion ++
-        bytesField 2 s.state.localIdentity.serialize ++
-        bytesField 3 ((s.state.remoteIdentity.map
-          CryptoGames.LibsignalSession.IdentityKey.serialize).getD []) ++
-        bytesField 4 (CryptoGames.HMAC.keyToBytes32 s.state.rootKey) ++
+  have hbody : u32Field 1 s.state.sessionVersion ++ bytesField 2 s.state.localIdentity.serialize ++
+        bytesField 3 ((s.state.remoteIdentity.map serialize).getD []) ++
+        bytesField 4 (keyToBytes32 s.state.rootKey) ++
         u32Field 5 s.state.previousCounter ++
-        ((s.state.senderChain.map Swarm.Phase0WholeFunctionBridge.senderChainToChainRec).map
-          fun sc => msgField 6 (chainBytes sc)).getD [] ++
+        ((s.state.senderChain.map senderChainToChainRec).map fun sc => msgField 6 (chainBytes sc)).getD [] ++
         ((s.state.receiverChains.map Swarm.Phase0WholeFunctionBridge.receiverChainToChainRec).flatMap
           fun rc => msgField 7 (chainBytes rc)) ++
         (((s.pendingPreKey.map fun p => (encPendingPreKey p, ([] : HwBytes))).map
@@ -218,22 +203,20 @@ theorem recordBytes_sessionToRecordRecPending_of_encodeRecord_lt
         bytesField 15 s.state.pqRatchetState =
       encSession s := by
     unfold encSession
-    rw [Swarm.Phase0WholeFunctionBridge.u32Field_eq_uint32Field 1,
-        Swarm.Phase0WholeFunctionBridge.bytesField_eq_record_bytesField 2 _ hloc_len,
-        Swarm.Phase0WholeFunctionBridge.bytesField_eq_record_bytesField 3 _ hrem_len,
-        Swarm.Phase0WholeFunctionBridge.bytesField_eq_record_bytesField 4 _ hrk_len,
-        Swarm.Phase0WholeFunctionBridge.u32Field_eq_uint32Field 5,
+    rw [u32Field_eq_uint32Field 1, bytesField_eq_record_bytesField 2 _ hloc_len,
+        bytesField_eq_record_bytesField 3 _ hrem_len,
+        bytesField_eq_record_bytesField 4 _ hrk_len,
+        u32Field_eq_uint32Field 5,
         hsc_eq, hrc_eq, hppk_eq,
-        Swarm.Phase0WholeFunctionBridge.u32Field_eq_uint32Field 10,
-        Swarm.Phase0WholeFunctionBridge.u32Field_eq_uint32Field 11,
-        Swarm.Phase0WholeFunctionBridge.bytesField_eq_record_bytesField 13 _ halice,
+        u32Field_eq_uint32Field 10,
+        u32Field_eq_uint32Field 11,
+        bytesField_eq_record_bytesField 13 _ halice,
         hpkp_eq,
-        Swarm.Phase0WholeFunctionBridge.bytesField_eq_record_bytesField 15 _ hpq]
-  rw [hbody, Swarm.Phase0WholeFunctionBridge.msgField_eq_lenField 1 _ (by omega)]
+        bytesField_eq_record_bytesField 15 _ hpq]
+  rw [hbody, msgField_eq_lenField 1 _ (by omega)]
 
 /-- `recordBytes` uniquely determines whether `current.pendingKyberPreKey` is `none`. -/
-theorem recordBytes_pendingKyberPreKey_eq_none_iff {r₁ r₂ : RecordRec}
-    (h : recordBytes r₁ = recordBytes r₂) :
+theorem recordBytes_pendingKyberPreKey_eq_none_iff {r₁ r₂ : RecordRec} (h : recordBytes r₁ = recordBytes r₂) :
     r₁.current.pendingKyberPreKey = none ↔ r₂.current.pendingKyberPreKey = none := by
   have hn := TR.recordBytes_injective h
   have hp := congrArg (fun r => r.current.pendingKyberPreKey) hn
@@ -245,8 +228,7 @@ theorem recordBytes_pendingKyberPreKey_eq_none_iff {r₁ r₂ : RecordRec}
     exact Option.map_eq_none_iff.mp hp
 
 @[simp] theorem sessionToRecordRecPending_pendingKyberPreKey_eq_none_iff (s : Session HwBytes) :
-    (sessionToRecordRecPending s).current.pendingKyberPreKey = none ↔
-      s.pendingKyberPreKey = none := by
+    (sessionToRecordRecPending s).current.pendingKyberPreKey = none ↔ s.pendingKyberPreKey = none := by
   dsimp only [sessionToRecordRecPending]
   exact Option.map_eq_none_iff
 
@@ -254,15 +236,11 @@ theorem recordBytes_pendingKyberPreKey_eq_none_iff {r₁ r₂ : RecordRec}
 `s'.pendingKyberPreKey = none`, then every `rr : RecordRec` with `bs = recordBytes rr` has
 `rr.current.pendingKyberPreKey = none`. -/
 theorem pendingKyberPreKey_eq_none_of_encodeRecord_lt
-    {bs : HwBytes} {s' : Session HwBytes} {rr : RecordRec}
-    (henc : bs = encodeRecord ⟨some s'⟩)
-    (hlen : bs.length < 2 ^ 63)
-    (hkyb : s'.pendingKyberPreKey = none)
-    (hrr : bs = recordBytes rr) :
+    {bs : HwBytes} {s' : Session HwBytes} {rr : RecordRec} (henc : bs = encodeRecord ⟨some s'⟩)
+    (hlen : bs.length < 2 ^ 63) (hkyb : s'.pendingKyberPreKey = none) (hrr : bs = recordBytes rr) :
     rr.current.pendingKyberPreKey = none := by
   have hrec := recordBytes_sessionToRecordRecPending_of_encodeRecord_lt s' (henc ▸ hlen)
-  have heq : recordBytes rr = recordBytes (sessionToRecordRecPending s') :=
-    hrr.symm.trans (henc.trans hrec.symm)
+  have heq : recordBytes rr = recordBytes (sessionToRecordRecPending s') := hrr.symm.trans (henc.trans hrec.symm)
   exact (recordBytes_pendingKyberPreKey_eq_none_iff heq).mpr
     ((sessionToRecordRecPending_pendingKyberPreKey_eq_none_iff s').mpr hkyb)
 

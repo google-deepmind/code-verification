@@ -12,13 +12,13 @@ module
 public import ProofLib
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Defs -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Simd
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Step
 import LibsignalBinary.Proofs.Crypto.MlKem.StackProbe
 meta import GeneratedLean.CryptoAtoms
-meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Step
 
 /-!
@@ -37,18 +37,18 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Prologue
 
 open Arm64 (leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon.Pure (leBytes128_length leBytes128_word128OfBytesLE)
-open Carbon (Dfrac SepProp SepPersistent Entails MachineRegs Reaches
+open AtomSep.Pure (leBytes128_length leBytes128_word128OfBytesLE)
+open AtomSep (Dfrac SepProp SepPersistent Entails MachineRegs Reaches
   emp ptsTo ptsTo_append ptsTo_uninit_of_full ptsToUninit ptsToUninit_add ptsToUninit_zero
   regsOwn StackBelow sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left pers_dup)
-open Carbon.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   dataAtomRealizesSlice_bounds roDataAtomLoaded_noRelocs)
 open LibsignalBinary.Generated.Crypto (
   rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental12encapsulate2Atom
   cst16_off3b70Atom
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase (
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (
   subAtom shiftPl codeAtomLoaded_subslice_noRelocs dup4x32
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Defs (
@@ -58,16 +58,16 @@ open LibsignalBinary.Proofs.Crypto.MlKem.StackProbe (probe_encapsulate2)
 
 /-! ## 1. Sub-Atom Slices (`P0`) & Shared Slot Combinators -/
 
-abbrev encaps2Atom : Carbon.ObjLink.CodeAtom :=
+abbrev encaps2Atom : AtomSep.ObjLink.CodeAtom :=
   rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental12encapsulate2Atom
 
 set_option maxRecDepth 65536 in
 theorem encaps2_bytes_len : encaps2Atom.bytes.length = 11036 := rfl
 
-@[expose] def segP0a  : Carbon.ObjLink.CodeAtom := subAtom 0 (slice_sub_atom% encaps2Atom 0x0048 0x00f0)
-@[expose] def segP0b1 : Carbon.ObjLink.CodeAtom := subAtom 1 (slice_sub_atom% encaps2Atom 0x0138 0x0128)
-@[expose] def segP0b2 : Carbon.ObjLink.CodeAtom := subAtom 2 (slice_sub_atom% encaps2Atom 0x0260 0x0138)
-@[expose] def segP0c  : Carbon.ObjLink.CodeAtom := subAtom 3 (slice_sub_atom% encaps2Atom 0x0398 0x0120)
+@[expose] def segP0a  : AtomSep.ObjLink.CodeAtom := subAtom 0 (slice_sub_atom% encaps2Atom 0x0048 0x00f0)
+@[expose] def segP0b1 : AtomSep.ObjLink.CodeAtom := subAtom 1 (slice_sub_atom% encaps2Atom 0x0138 0x0128)
+@[expose] def segP0b2 : AtomSep.ObjLink.CodeAtom := subAtom 2 (slice_sub_atom% encaps2Atom 0x0260 0x0138)
+@[expose] def segP0c  : AtomSep.ObjLink.CodeAtom := subAtom 3 (slice_sub_atom% encaps2Atom 0x0398 0x0120)
 
 set_option maxRecDepth 4096 in
 private theorem segP0a_len : segP0a.bytes.length = 0x00f0 := rfl
@@ -177,7 +177,7 @@ theorem pairSlots32_congr (n : Nat) (base : BitVec 64)
 
 theorem pairSlots32_to_ptsToUninit (n : Nat) (base : BitVec 64)
     (f : Nat → BitVec 128 × BitVec 128) (hva : base.toNat + 32 * n ≤ 2 ^ 64) :
-    pairSlots32 n base f ⊢ Carbon.bupd (ptsToUninit base (32 * n)) := by
+    pairSlots32 n base f ⊢ AtomSep.bupd (ptsToUninit base (32 * n)) := by
   rw [pairSlots32_eq_pairSlots]
   exact pairSlots_to_ptsToUninit n base f hva
 
@@ -206,16 +206,16 @@ theorem ptsToUninit_eq_uninitSlots (base : BitVec 64) (startOff stride n : Nat)
     Nat → SepProp
   | 0 => emp
   | n + 1 =>
-    ptsTo (base + BitVec.ofNat 64 startOff) .full (Carbon.Pure.readSlice bs esOff stride) ∗
+    ptsTo (base + BitVec.ofNat 64 startOff) .full (AtomSep.Pure.readSlice bs esOff stride) ∗
       sliceSlots base bs (esOff + stride) (startOff + stride) stride n
 
 theorem sliceSlots_eq_ptsTo (base : BitVec 64) (bs : List (BitVec 8))
     (esOff startOff stride n : Nat)
     (hlen : esOff + stride * n ≤ bs.length) (hbnd64 : bs.length ≤ 2 ^ 64) :
     sliceSlots base bs esOff startOff stride n =
-      ptsTo (base + BitVec.ofNat 64 startOff) .full (Carbon.Pure.readSlice bs esOff (stride * n)) := by
+      ptsTo (base + BitVec.ofNat 64 startOff) .full (AtomSep.Pure.readSlice bs esOff (stride * n)) := by
   induction n generalizing esOff startOff with
-  | zero => simp [sliceSlots, Carbon.Pure.readSlice]
+  | zero => simp [sliceSlots, AtomSep.Pure.readSlice]
   | succ k ih =>
     have hmul : stride * (k + 1) = stride + stride * k := by rw [Nat.mul_succ, Nat.add_comm]
     have hadd : (base + BitVec.ofNat 64 startOff) + BitVec.ofNat 64 stride =
@@ -223,16 +223,16 @@ theorem sliceSlots_eq_ptsTo (base : BitVec 64) (bs : List (BitVec 8))
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
     dsimp only [sliceSlots]
     rw [ih (esOff + stride) (startOff + stride) (by omega)]
-    have hsl : Carbon.Pure.readSlice bs esOff (stride * (k + 1)) =
-        Carbon.Pure.readSlice bs esOff stride ++ Carbon.Pure.readSlice bs (esOff + stride) (stride * k) := by
-      unfold Carbon.Pure.readSlice
+    have hsl : AtomSep.Pure.readSlice bs esOff (stride * (k + 1)) =
+        AtomSep.Pure.readSlice bs esOff stride ++ AtomSep.Pure.readSlice bs (esOff + stride) (stride * k) := by
+      unfold AtomSep.Pure.readSlice
       rw [hmul, ← List.take_append_drop stride ((bs.drop esOff).take (stride + stride * k)),
           List.take_take, Nat.min_eq_left (by omega), List.drop_take, List.drop_drop,
           Nat.add_sub_cancel_left]
-    have hlen1 : (Carbon.Pure.readSlice bs esOff stride).length = stride :=
-      Carbon.Pure.readSlice_length (by omega)
-    have hlen2 : (Carbon.Pure.readSlice bs (esOff + stride) (stride * k)).length = stride * k :=
-      Carbon.Pure.readSlice_length (by omega)
+    have hlen1 : (AtomSep.Pure.readSlice bs esOff stride).length = stride :=
+      AtomSep.Pure.readSlice_length (by omega)
+    have hlen2 : (AtomSep.Pure.readSlice bs (esOff + stride) (stride * k)).length = stride * k :=
+      AtomSep.Pure.readSlice_length (by omega)
     rw [hsl, ptsTo_append (by omega), hlen1, hadd]
 
 @[expose] def zeroSlots16 (base : BitVec 64) (startOff : Nat) : Nat → SepProp
@@ -258,40 +258,40 @@ theorem zeroSlots16_eq_ptsTo (base : BitVec 64) (startOff n : Nat)
 
 private theorem leBytes128_readSlice16 {bs : List (BitVec 8)} (hlen : bs.length = 2080)
     {off : Nat} (hoff : off + 16 ≤ 2080) :
-    leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs off 16) 0) =
-      Carbon.Pure.readSlice bs off 16 := by
-  have hr : (Carbon.Pure.readSlice bs off 16).length = 16 := Carbon.Pure.readSlice_length (by omega)
+    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 16) 0) =
+      AtomSep.Pure.readSlice bs off 16 := by
+  have hr : (AtomSep.Pure.readSlice bs off 16).length = 16 := AtomSep.Pure.readSlice_length (by omega)
   rw [leBytes128_word128OfBytesLE (by omega), List.drop_zero]
   exact List.take_of_length_le (by omega)
 
 private theorem leBytes128_readSlice32_lo {bs : List (BitVec 8)} (hlen : bs.length = 2080)
     {off : Nat} (hoff : off + 32 ≤ 2080) :
-    leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs off 32) 0) =
-      Carbon.Pure.readSlice bs off 16 := by
-  have hr : (Carbon.Pure.readSlice bs off 32).length = 32 := Carbon.Pure.readSlice_length (by omega)
+    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 32) 0) =
+      AtomSep.Pure.readSlice bs off 16 := by
+  have hr : (AtomSep.Pure.readSlice bs off 32).length = 32 := AtomSep.Pure.readSlice_length (by omega)
   rw [leBytes128_word128OfBytesLE (by omega), List.drop_zero]
-  unfold Carbon.Pure.readSlice
+  unfold AtomSep.Pure.readSlice
   rw [List.take_take, Nat.min_eq_left (by decide)]
 
 private theorem leBytes128_readSlice32_hi {bs : List (BitVec 8)} (hlen : bs.length = 2080)
     {off : Nat} (hoff : off + 32 ≤ 2080) :
-    leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs off 32) 16) =
-      Carbon.Pure.readSlice bs (off + 16) 16 := by
-  have hr : (Carbon.Pure.readSlice bs off 32).length = 32 := Carbon.Pure.readSlice_length (by omega)
+    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 32) 16) =
+      AtomSep.Pure.readSlice bs (off + 16) 16 := by
+  have hr : (AtomSep.Pure.readSlice bs off 32).length = 32 := AtomSep.Pure.readSlice_length (by omega)
   rw [leBytes128_word128OfBytesLE (by omega)]
-  unfold Carbon.Pure.readSlice
+  unfold AtomSep.Pure.readSlice
   rw [List.drop_take, List.drop_drop, List.take_take, Nat.min_self]
 
 private theorem leBytes128_pair_readSlice32 {bs : List (BitVec 8)} (hlen : bs.length = 2080)
     {off : Nat} (hoff : off + 32 ≤ 2080) :
-    leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs off 32) 0) ++
-      leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs off 32) 16) =
-      Carbon.Pure.readSlice bs off 32 := by
-  have hr : (Carbon.Pure.readSlice bs off 32).length = 32 := Carbon.Pure.readSlice_length (by omega)
+    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 32) 0) ++
+      leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 32) 16) =
+      AtomSep.Pure.readSlice bs off 32 := by
+  have hr : (AtomSep.Pure.readSlice bs off 32).length = 32 := AtomSep.Pure.readSlice_length (by omega)
   rw [leBytes128_word128OfBytesLE (by omega), leBytes128_word128OfBytesLE (by omega),
       List.drop_zero,
-      show ((Carbon.Pure.readSlice bs off 32).drop 16).take 16 =
-        (Carbon.Pure.readSlice bs off 32).drop 16 by
+      show ((AtomSep.Pure.readSlice bs off 32).drop 16).take 16 =
+        (AtomSep.Pure.readSlice bs off 32).drop 16 by
         apply List.take_of_length_le; rw [List.length_drop, hr],
       List.take_append_drop]
 
@@ -314,8 +314,8 @@ private theorem step_p0a {onExit : ProcessOutcome → Prop}
     (hesLen : es.length = 2080)
     (hsp : rb.sp = sp) (hsp_al : sp.toNat % 16 = 0)
     (hx0 : rb.x0 = esPtr) (hx1 : rb.x1 = ekPtr) (hx19 : rb.x19 = sretPtr)
-    (hv0 : rb.simd.v0 = word128OfBytesLE (Carbon.Pure.readSlice es 0x800 16) 0)
-    (hv1 : rb.simd.v1 = word128OfBytesLE (Carbon.Pure.readSlice es 0x810 16) 0)
+    (hv0 : rb.simd.v0 = word128OfBytesLE (AtomSep.Pure.readSlice es 0x800 16) 0)
+    (hv1 : rb.simd.v1 = word128OfBytesLE (AtomSep.Pure.readSlice es 0x810 16) 0)
     (hv3 : rb.simd.v3 = cst3b70Vec)
     (hcont : ∀ rb1 : MachineRegs,
       rb1.sp = sp → rb1.x0 = esPtr → rb1.x1 = ekPtr →
@@ -327,8 +327,8 @@ private theorem step_p0a {onExit : ProcessOutcome → Prop}
       Reaches onExit (pl.atomAddr segP0a.id + 0x00f0#64)
         (CodeAtomLoaded segP0a pl ∗ regsOwn rb1 ∗
           ptsTo esPtr dqEs es ∗
-          ptsTo (sp + 0x1570#64) .full (Carbon.Pure.readSlice es 0x800 16) ∗
-          ptsTo (sp + 0x1580#64) .full (Carbon.Pure.readSlice es 0x810 16) ∗
+          ptsTo (sp + 0x1570#64) .full (AtomSep.Pure.readSlice es 0x800 16) ∗
+          ptsTo (sp + 0x1580#64) .full (AtomSep.Pure.readSlice es 0x810 16) ∗
           sliceSlots sp es 0 0xd0 32 26 ∗ R) post) :
     Reaches onExit (pl.atomAddr segP0a.id + 0#64)
       (CodeAtomLoaded segP0a pl ∗ regsOwn rb ∗
@@ -336,7 +336,7 @@ private theorem step_p0a {onExit : ProcessOutcome → Prop}
         ptsToUninit (sp + 0x1570#64) 16 ∗ ptsToUninit (sp + 0x1580#64) 16 ∗
         uninitSlots sp 0xd0 32 26 ∗ R) post := by
   subst hsp hx0 hx1 hx19
-  simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp]
+  simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
   sym_encaps2_seg segP0a segP0a_len segP0a_norel segP0a_al to 0x00f0
   apply bind_regs2; intro rb1 hrb1
   refine Reaches.mono_pre ?_
@@ -347,7 +347,7 @@ private theorem step_p0a {onExit : ProcessOutcome → Prop}
       (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl⟩)
       (by subst hrb1; exact hv3))
   simp +zetaDelta only [hv0, hv1, sliceSlots, Nat.zero_add, Nat.reduceAdd, Nat.reduceLeDiff,
-    Carbon.sepConj_emp, leBytes128_readSlice16 hesLen, leBytes128_pair_readSlice32 hesLen]
+    AtomSep.sepConj_emp, leBytes128_readSlice16 hesLen, leBytes128_pair_readSlice32 hesLen]
   sep_frame
 
 private theorem step_p0b1 {onExit : ProcessOutcome → Prop}
@@ -361,8 +361,8 @@ private theorem step_p0b1 {onExit : ProcessOutcome → Prop}
       rb1.x8 = rb.x8 → rb1.x9 = rb.x9 →
       rb1.x19 = rb.x19 → rb1.x20 = rb.x20 → rb1.x21 = rb.x21 → rb1.x22 = rb.x22 →
       rb1.x24 = rb.x24 ∧ rb1.x25 = rb.x25 ∧ rb1.x26 = rb.x26 ∧ rb1.x27 = rb.x27 →
-      rb1.simd.v1 = word128OfBytesLE (Carbon.Pure.readSlice es 0x5d0 16) 0 →
-      rb1.simd.v2 = word128OfBytesLE (Carbon.Pure.readSlice es 0x5b0 16) 0 →
+      rb1.simd.v1 = word128OfBytesLE (AtomSep.Pure.readSlice es 0x5d0 16) 0 →
+      rb1.simd.v2 = word128OfBytesLE (AtomSep.Pure.readSlice es 0x5b0 16) 0 →
       rb1.simd.v3 = rb.simd.v3 →
       Reaches onExit (pl.atomAddr segP0b1.id + 0x0128#64)
         (CodeAtomLoaded segP0b1 pl ∗ regsOwn rb1 ∗
@@ -373,7 +373,7 @@ private theorem step_p0b1 {onExit : ProcessOutcome → Prop}
         ptsTo esPtr dqEs es ∗
         uninitSlots sp 0x410 16 39 ∗ R) post := by
   subst hsp hx0
-  simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp]
+  simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
   sym_encaps2_seg segP0b1 segP0b1_len segP0b1_norel segP0b1_al to 0x0128
   apply bind_regs2; intro rb1 hrb1
   refine Reaches.mono_pre ?_
@@ -384,7 +384,7 @@ private theorem step_p0b1 {onExit : ProcessOutcome → Prop}
       (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl⟩)
       (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl))
   simp +zetaDelta only [sliceSlots, Nat.reduceAdd, Nat.reduceLeDiff,
-    Carbon.sepConj_emp, leBytes128_readSlice16 hesLen,
+    AtomSep.sepConj_emp, leBytes128_readSlice16 hesLen,
     leBytes128_readSlice32_lo hesLen, leBytes128_readSlice32_hi hesLen]
   sep_frame
 
@@ -394,8 +394,8 @@ private theorem step_p0b2 {onExit : ProcessOutcome → Prop}
     {R : SepProp} {post : BitVec 64 → SepProp}
     (hesLen : es.length = 2080)
     (hsp : rb.sp = sp) (hsp_al : sp.toNat % 16 = 0) (hx0 : rb.x0 = esPtr)
-    (hv1 : rb.simd.v1 = word128OfBytesLE (Carbon.Pure.readSlice es 0x5d0 16) 0)
-    (hv2 : rb.simd.v2 = word128OfBytesLE (Carbon.Pure.readSlice es 0x5b0 16) 0)
+    (hv1 : rb.simd.v1 = word128OfBytesLE (AtomSep.Pure.readSlice es 0x5d0 16) 0)
+    (hv2 : rb.simd.v2 = word128OfBytesLE (AtomSep.Pure.readSlice es 0x5b0 16) 0)
     (hcont : ∀ rb1 : MachineRegs,
       rb1.sp = sp → rb1.x1 = rb.x1 → rb1.x8 = rb.x8 → rb1.x9 = rb.x9 →
       rb1.x19 = rb.x19 → rb1.x20 = rb.x20 → rb1.x21 = rb.x21 → rb1.x22 = rb.x22 →
@@ -404,27 +404,27 @@ private theorem step_p0b2 {onExit : ProcessOutcome → Prop}
       Reaches onExit (pl.atomAddr segP0b2.id + 0x0138#64)
         (CodeAtomLoaded segP0b2 pl ∗ regsOwn rb1 ∗
           ptsTo esPtr dqEs es ∗
-          ptsTo (sp + 0x1570#64) .full (Carbon.Pure.readSlice es 0x800 16) ∗
-          ptsTo (sp + 0x1580#64) .full (Carbon.Pure.readSlice es 0x810 16) ∗
+          ptsTo (sp + 0x1570#64) .full (AtomSep.Pure.readSlice es 0x800 16) ∗
+          ptsTo (sp + 0x1580#64) .full (AtomSep.Pure.readSlice es 0x810 16) ∗
           sliceSlots sp es 0x5b0 0x680 16 39 ∗ R) post) :
     Reaches onExit (pl.atomAddr segP0b2.id + 0#64)
       (CodeAtomLoaded segP0b2 pl ∗ regsOwn rb ∗
         ptsTo esPtr dqEs es ∗
-        ptsTo (sp + 0x1570#64) .full (Carbon.Pure.readSlice es 0x800 16) ∗
-        ptsTo (sp + 0x1580#64) .full (Carbon.Pure.readSlice es 0x810 16) ∗
+        ptsTo (sp + 0x1570#64) .full (AtomSep.Pure.readSlice es 0x800 16) ∗
+        ptsTo (sp + 0x1580#64) .full (AtomSep.Pure.readSlice es 0x810 16) ∗
         uninitSlots sp 0x680 16 39 ∗ R) post := by
   subst hsp hx0
-  have hl1 : (Carbon.Pure.readSlice es 0x800 16).length = 16 := Carbon.Pure.readSlice_length (by omega)
-  have hl2 : (Carbon.Pure.readSlice es 0x810 16).length = 16 := Carbon.Pure.readSlice_length (by omega)
-  simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp]
+  have hl1 : (AtomSep.Pure.readSlice es 0x800 16).length = 16 := AtomSep.Pure.readSlice_length (by omega)
+  have hl2 : (AtomSep.Pure.readSlice es 0x810 16).length = 16 := AtomSep.Pure.readSlice_length (by omega)
+  simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
   sym_encaps2_seg segP0b2 segP0b2_len segP0b2_norel segP0b2_al to 0x0138
   apply bind_regs2; intro rb1 hrb1
-  have hr_id1 : Carbon.Pure.readSlice (Carbon.Pure.readSlice es 0x800 16) 0 16 =
-      Carbon.Pure.readSlice es 0x800 16 := by
-    unfold Carbon.Pure.readSlice; rw [List.drop_zero, List.take_take, Nat.min_self]
-  have hr_id2 : Carbon.Pure.readSlice (Carbon.Pure.readSlice es 0x810 16) 0 16 =
-      Carbon.Pure.readSlice es 0x810 16 := by
-    unfold Carbon.Pure.readSlice; rw [List.drop_zero, List.take_take, Nat.min_self]
+  have hr_id1 : AtomSep.Pure.readSlice (AtomSep.Pure.readSlice es 0x800 16) 0 16 =
+      AtomSep.Pure.readSlice es 0x800 16 := by
+    unfold AtomSep.Pure.readSlice; rw [List.drop_zero, List.take_take, Nat.min_self]
+  have hr_id2 : AtomSep.Pure.readSlice (AtomSep.Pure.readSlice es 0x810 16) 0 16 =
+      AtomSep.Pure.readSlice es 0x810 16 := by
+    unfold AtomSep.Pure.readSlice; rw [List.drop_zero, List.take_take, Nat.min_self]
   refine Reaches.mono_pre ?_
     (hcont rb1
       (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl)
@@ -432,7 +432,7 @@ private theorem step_p0b2 {onExit : ProcessOutcome → Prop}
       (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl⟩)
       (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl))
   simp +zetaDelta only [hv1, hv2, sliceSlots, Nat.reduceAdd, Nat.reduceLeDiff,
-    Carbon.sepConj_emp, leBytes128_readSlice16 hesLen]
+    AtomSep.sepConj_emp, leBytes128_readSlice16 hesLen]
   try rw [hr_id1]
   try rw [hr_id2]
   sep_frame
@@ -459,7 +459,7 @@ private theorem step_p0c {onExit : ProcessOutcome → Prop}
         uninitSlots sp 0x1370 16 32 ∗
         uninitSlots sp 0x1570 16 32 ∗ R) post := by
   subst hsp
-  simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp]
+  simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
   sym_encaps2_seg segP0c segP0c_len segP0c_norel segP0c_al to 0x0120
   apply bind_regs2; intro rb1 hrb1
   refine Reaches.mono_pre ?_
@@ -468,7 +468,7 @@ private theorem step_p0c {onExit : ProcessOutcome → Prop}
       (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl)
       (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl⟩)
       (by subst hrb1; rfl) (by subst hrb1; rfl))
-  simp +zetaDelta only [hv0, zeroSlots16, Nat.reduceAdd, Carbon.sepConj_emp]
+  simp +zetaDelta only [hv0, zeroSlots16, Nat.reduceAdd, AtomSep.sepConj_emp]
   sep_frame
 
 set_option maxRecDepth 65536 in
@@ -500,7 +500,7 @@ private theorem subslice_p0c (pl : LinkPlacement) :
     (hbnd := by rw [encaps2_bytes_len]; decide)
 
 theorem with_subAtom {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx P : SepProp} [SepPersistent ctx] {seg : Carbon.ObjLink.CodeAtom}
+    {ctx P : SepProp} [SepPersistent ctx] {seg : AtomSep.ObjLink.CodeAtom}
     {start : Nat} {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ CodeAtomLoaded encaps2Atom pl)
     (hsub : CodeAtomLoaded encaps2Atom pl ⊢
@@ -582,7 +582,7 @@ theorem step_prologue_p0 {onExit : ProcessOutcome → Prop}
     exact ptsToUninit_eq_uninitSlots (rb0.sp - 128#64) 0 16 8 (by decide)
   sep_rw [hcs_split]
   dsimp only [uninitSlots]
-  simp only [Nat.zero_add, Nat.reduceAdd, BitVec.add_zero, Carbon.sepConj_emp]
+  simp only [Nat.zero_add, Nat.reduceAdd, BitVec.add_zero, AtomSep.sepConj_emp]
   sym_steps 9
   apply bind_regs2; intro rbCS hrbCS
   have hrbCS_sp : rbCS.sp = spCS := by subst hrbCS; rfl
@@ -681,18 +681,18 @@ theorem step_prologue_p0 {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre drop_pers ?_
   -- Demote sp+0x1570 and sp+0x1580 back to ptsToUninit so sp+0x1570..0x1770 is `uninitSlots sp 0x1570 16 32`
   have hbupd_1570 :
-      (ptsTo (sp + 0x1570#64) .full (Carbon.Pure.readSlice es 0x800 16) ∗
-       ptsTo (sp + 0x1580#64) .full (Carbon.Pure.readSlice es 0x810 16) ∗
+      (ptsTo (sp + 0x1570#64) .full (AtomSep.Pure.readSlice es 0x800 16) ∗
+       ptsTo (sp + 0x1580#64) .full (AtomSep.Pure.readSlice es 0x810 16) ∗
        uninitSlots sp 0x1590 16 30) ⊢
-      Carbon.bupd (uninitSlots sp 0x1570 16 32) := by
-    have hl1 : (Carbon.Pure.readSlice es 0x800 16).length = 16 := Carbon.Pure.readSlice_length (by omega)
-    have hl2 : (Carbon.Pure.readSlice es 0x810 16).length = 16 := Carbon.Pure.readSlice_length (by omega)
+      AtomSep.bupd (uninitSlots sp 0x1570 16 32) := by
+    have hl1 : (AtomSep.Pure.readSlice es 0x800 16).length = 16 := AtomSep.Pure.readSlice_length (by omega)
+    have hl2 : (AtomSep.Pure.readSlice es 0x810 16).length = 16 := AtomSep.Pure.readSlice_length (by omega)
     dsimp only [uninitSlots, Nat.reduceAdd]
     refine Entails.trans (sepConj_mono (ptsTo_uninit_of_full _ _)
       (sepConj_mono_left _ (ptsTo_uninit_of_full _ _))) ?_
     rw [hl1, hl2]
-    exact Entails.trans (sepConj_mono_right _ (Carbon.bupd_frame_r _ _)) (Carbon.bupd_sepConj _ _)
-  refine Carbon.Reaches.bupd_left (Q :=
+    exact Entails.trans (sepConj_mono_right _ (AtomSep.bupd_frame_r _ _)) (AtomSep.bupd_sepConj _ _)
+  refine AtomSep.Reaches.bupd_left (Q :=
     uninitSlots sp 0x1570 16 32 ∗
       (ctx ∗ regsOwn rb3 ∗ StackBelow sp (cap - 6128) ∗
        calleeSaveFrame spCS rb0 ∗
@@ -709,7 +709,7 @@ theorem step_prologue_p0 {onExit : ProcessOutcome → Prop}
        ptsToUninit (sp + 0x1170#64) 512 ∗
        uninitSlots sp 0x1370 16 32 ∗ R)) ?_ ?_
   · refine Entails.trans ?_
-      (Entails.trans (sepConj_mono_left _ hbupd_1570) (Carbon.bupd_frame_r _ _))
+      (Entails.trans (sepConj_mono_left _ hbupd_1570) (AtomSep.bupd_frame_r _ _))
     sep_perm
   -- Step segP0c (+0x0398 .. +0x04b8)
   refine with_subAtom hcode (subslice_p0c pl) (hstep := ?_)
@@ -727,12 +727,12 @@ theorem step_prologue_p0 {onExit : ProcessOutcome → Prop}
     rw [sliceSlots_eq_ptsTo sp es 0 0xd0 32 26 (by omega) (by omega),
         sliceSlots_eq_ptsTo sp es 0x340 0x410 16 39 (by omega) (by omega),
         sliceSlots_eq_ptsTo sp es 0x5b0 0x680 16 39 (by omega) (by omega)]
-    have hl_a : (Carbon.Pure.readSlice es 0 832).length = 832 := Carbon.Pure.readSlice_length (by omega)
-    have hl_b : (Carbon.Pure.readSlice es 832 624).length = 624 := Carbon.Pure.readSlice_length (by omega)
-    have hl_c : (Carbon.Pure.readSlice es 1456 624).length = 624 := Carbon.Pure.readSlice_length (by omega)
-    have heq_es : es = Carbon.Pure.readSlice es 0 832 ++
-        (Carbon.Pure.readSlice es 832 624 ++ Carbon.Pure.readSlice es 1456 624) := by
-      unfold Carbon.Pure.readSlice
+    have hl_a : (AtomSep.Pure.readSlice es 0 832).length = 832 := AtomSep.Pure.readSlice_length (by omega)
+    have hl_b : (AtomSep.Pure.readSlice es 832 624).length = 624 := AtomSep.Pure.readSlice_length (by omega)
+    have hl_c : (AtomSep.Pure.readSlice es 1456 624).length = 624 := AtomSep.Pure.readSlice_length (by omega)
+    have heq_es : es = AtomSep.Pure.readSlice es 0 832 ++
+        (AtomSep.Pure.readSlice es 832 624 ++ AtomSep.Pure.readSlice es 1456 624) := by
+      unfold AtomSep.Pure.readSlice
       rw [List.drop_zero,
           show (es.drop 1456).take 624 = es.drop 1456 by apply List.take_of_length_le; simp [hesLen],
           show (es.drop 832).take 624 ++ es.drop 1456 = es.drop 832 by
@@ -758,11 +758,11 @@ theorem step_prologue_p0 {onExit : ProcessOutcome → Prop}
   have hbupd_1370_1570 :
       (ptsTo (sp + 0x1370#64) .full (List.replicate 512 0#8) ∗
        ptsTo (sp + 0x1570#64) .full (List.replicate 512 0#8)) ⊢
-      Carbon.bupd (ptsToUninit (sp + 0x1370#64) 512 ∗ ptsToUninit (sp + 0x1570#64) 512) := by
+      AtomSep.bupd (ptsToUninit (sp + 0x1370#64) 512 ∗ ptsToUninit (sp + 0x1570#64) 512) := by
     refine Entails.trans (sepConj_mono (ptsTo_uninit_of_full _ _) (ptsTo_uninit_of_full _ _)) ?_
     simp only [List.length_replicate]
-    exact Carbon.bupd_sepConj _ _
-  refine Carbon.Reaches.bupd_left (Q :=
+    exact AtomSep.bupd_sepConj _ _
+  refine AtomSep.Reaches.bupd_left (Q :=
     (ptsToUninit (sp + 0x1370#64) 512 ∗ ptsToUninit (sp + 0x1570#64) 512) ∗
       (ctx ∗ regsOwn rb4 ∗ StackBelow sp (cap - 6128) ∗
        calleeSaveFrame spCS rb0 ∗
@@ -774,7 +774,7 @@ theorem step_prologue_p0 {onExit : ProcessOutcome → Prop}
        ptsToUninit (sp + 0xd70#64) 512 ∗ ptsToUninit (sp + 0xf70#64) 512 ∗
        ptsToUninit (sp + 0x1170#64) 512 ∗ R)) ?_ ?_
   · refine Entails.trans ?_
-      (Entails.trans (sepConj_mono_left _ hbupd_1370_1570) (Carbon.bupd_frame_r _ _))
+      (Entails.trans (sepConj_mono_left _ hbupd_1370_1570) (AtomSep.bupd_frame_r _ _))
     sep_perm
   refine Reaches.mono_pre ?_
     (hcont rb4 hsp_va hsp_al

@@ -44,10 +44,10 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoDrop
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Entails MachineRegs Dfrac CalleeSavedPreserved emp
+open AtomSep (AbiCallOk SepProp SepPersistent Entails MachineRegs Dfrac CalleeSavedPreserved emp
   ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches emp_sepConj sepConj_assoc
   sepConj_mono_left pure_sepConj_intro_left sepExists_intro sepExists_sepConj_left bupd_frame_r pers_dup)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoGames.LibsignalSession (ShaCompress)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.LibsignalSpqrV1 (PolyEncoder PqRatchetState States V1State spqrPolyApi spqrAuthApi)
@@ -162,7 +162,7 @@ private theorem dropGlueFixed_conseq_own (m : MallocngIface onExit pl) {entry : 
     (hok : AbiCallOk onExit entry ctx (dropGlueFixedSpec m.Heap ptr sz own1 pa sa sn)) :
     AbiCallOk onExit entry ctx (dropGlueFixedSpec m.Heap ptr sz own2 pa sa sn) :=
   AbiCallOk.conseq (spec := dropGlueFixedSpec m.Heap ptr sz own1 pa sa sn) (Nat.le_refl sn)
-    (fun _ => Carbon.sepConj_mono_right _ (sepConj_mono_left _ hown)) (fun _ _ => Entails.rfl) hok
+    (fun _ => AtomSep.sepConj_mono_right _ (sepConj_mono_left _ hown)) (fun _ _ => Entails.rfl) hok
 
 /-- Verified `AbiCallOk` (`dropGlueSpec`) for `spqr::v1::chunked::send_ek::Ct1Received` (`0x1f8 = 504` B). -/
 theorem drop_glue_chunked_ct1_received_ok (m : MallocngIface onExit pl) (ptr : BitVec 64)
@@ -174,10 +174,10 @@ theorem drop_glue_chunked_ct1_received_ok (m : MallocngIface onExit pl) (ptr : B
   refine dropGlueFixed_conseq_own m ?_ (drop_glue_chunked_enc_4vec_fixed_ok m ptr s.sending_ek
     s.uc.auth.rootKey s.uc.auth.macKey s.uc.dk s.uc.ct1 s.uc.epoch physAvail slotsAvail deallocSN hpl hctx hdealloc)
   dsimp only [ChunkedCt1ReceivedOwn, UnchunkedEkSentCt1ReceivedOwn, AuthenticatorOwn]
-  apply Carbon.pure_sepConj_elim_left; intro hbnd
-  refine pure_sepConj_intro_left hbnd (Carbon.sepConj_mono_right _ ?_)
-  apply Carbon.pure_sepConj_elim_left; intro _
-  simp only [sepConj_assoc]; exact Carbon.pure_sepConj_elim_left fun _ => Entails.rfl
+  apply AtomSep.pure_sepConj_elim_left; intro hbnd
+  refine pure_sepConj_intro_left hbnd (AtomSep.sepConj_mono_right _ ?_)
+  apply AtomSep.pure_sepConj_elim_left; intro _
+  simp only [sepConj_assoc]; exact AtomSep.pure_sepConj_elim_left fun _ => Entails.rfl
 
 set_option maxHeartbeats 350000 in
 /-- Verified `AbiCallOk` (`dropGlueSpec`) for `spqr::v1::chunked::send_ct::EkReceivedCt1Sampled` (`0x210 = 528` B). -/

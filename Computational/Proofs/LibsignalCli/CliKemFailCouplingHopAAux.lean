@@ -41,7 +41,7 @@ open CryptoVerification.E2E (BHDrvM BHDrvMode BinState Bytes CliDriverState CliD
   Dir.cliStepLocalSMM ModelDriverInstance ModelDriverInstanceMeta PEParams SMSchemeRM
   UnreachedPqxdhPrimitives allTestedSessionsFresh appendInitiateTape bhAlignTransForBob
   bhDecodePreKeyMsgE bhDrvGuard bhDrvInstClean bhDrvKeyInd bhExpectedPreKeyMsg bhHdrOfPreKeyMsg
-  bhIdKeyOf bhInstIkACorrupted bhIsBobRecvSMQuery bhLiftCli bhLiftCliM bhMetaAfterSM
+  bhIdKeyOf bhInstIkACorrupted bhIsBobRecvSMQuery bhLiftCli bhLiftCliM bhMalformedPreKeyForBob bhMetaAfterSM
   bhNoExtWithSpqr bhPartneredInTransitA bhPartneredInnerBytes bhSmDefaultWithSpqr challRM
   cliConfigSpkS cliDrvCtl cliGameDrSpec cliGameSmSpec cliGameSpec cliMapGameState cliOracleImplRM
   cliPartyStateB0 cliPqLenOk cliPqRecvInp cliPqScheme cliPqSendInp cliPqSigsOf cliPqxdhExpFlagged
@@ -100,13 +100,16 @@ private abbrev ByteLogM : Type → Type := WriterT (List (List (BitVec 8))) Prob
     if (bhDecodePreKeyMsgE c).isSome then return none
     else dirRunStdSMCoinLogged S ℓ run qep decT encT ds i bi im gs (.inl (.inl (.inr (.A, c))))
   | .inl (.inr (.A, c)) => do
-    if (bhDecodePreKeyMsgE c).isSome then return none
+    if c.head? == some wirePrekey then return none
     else dirRunStdSMCoinLogged S ℓ run qep decT encT ds i bi im gs (.inl (.inr (.A, c)))
   | .inl (.inl (.inr (.B, c))) => do
     if (bhPartneredInnerBytes im.bobAccepted bi.meA.regId bi.hdr c).isNone then return none
     else dirRunStdSMCoinLogged S ℓ run qep decT encT ds i bi im gs (.inl (.inl (.inr (.B, c))))
   | .inl (.inr (.B, c)) => do
-    if !im.bobAccepted then return none
+    if bhMalformedPreKeyForBob im.bobAccepted bi.hdr c then
+      let r ← dirRunStdSMCoinLogged S ℓ run qep decT encT ds i bi im gs (.inl (.inr (.B, c)))
+      return match r with | some .rejected => none | _ => r
+    else if !im.bobAccepted then return none
     else if (bhPartneredInnerBytes true bi.meA.regId bi.hdr c).isNone ||
         bhPartneredInTransitA true bi.meA.regId bi.hdr c gs then return none
     else dirRunStdSMCoinLogged S ℓ run qep decT encT ds i bi im gs (.inl (.inr (.B, c)))
@@ -484,6 +487,8 @@ private theorem mapLogScheme_cliPqSchemeM_eq (run : CliRun) (ℓ : ℕ)
         | none =>
           dsimp only
           split_ifs
+          · simp [mapLogW, Dir.cliPqRecvM, cliRunLogged]
+            rfl
           · simp [mapLogW]
           · simp [mapLogW, Dir.cliPqRecvM, cliRunLogged]
             rfl
@@ -526,8 +531,16 @@ private theorem mapLogS2_cliStepLocalSMM_eq (S : SignalPqxdh.Setup) (ℓ : ℕ) 
   · exact mapLogS2_cliRunStdSMM_eq S ℓ run qep decT encT ds i bi im gs _
   · cases p <;> dsimp only [Dir.cliStepLocalSMM, dirStepLocalSMCoinLogged] <;> split_ifs <;>
       first | rfl | exact mapLogS2_cliRunStdSMM_eq S ℓ run qep decT encT ds i bi im gs _
-  · cases p <;> dsimp only [Dir.cliStepLocalSMM, dirStepLocalSMCoinLogged] <;> split_ifs <;>
-      first | rfl | exact mapLogS2_cliRunStdSMM_eq S ℓ run qep decT encT ds i bi im gs _
+  · cases p <;> dsimp only [Dir.cliStepLocalSMM, dirStepLocalSMCoinLogged] <;> split_ifs
+    · rfl
+    · exact mapLogS2_cliRunStdSMM_eq S ℓ run qep decT encT ds i bi im gs _
+    · simp only [mapLogS2_bind sendTapesOfInputs sendTapesOfInputs_append,
+        mapLogS2_bind (List.map coinBytes) (fun xs ys => List.map_append),
+        mapLogS2_cliRunStdSMM_eq S ℓ run qep decT encT ds i bi im gs _]
+      rfl
+    · rfl
+    · rfl
+    · exact mapLogS2_cliRunStdSMM_eq S ℓ run qep decT encT ds i bi im gs _
   · exact mapLogS2_cliRunStdSMM_eq S ℓ run qep decT encT ds i bi im gs _
 
 private theorem mapLogS2_cliDrvSMM_eq (S : SignalPqxdh.Setup) (ℓ : ℕ) {Pt : Type}

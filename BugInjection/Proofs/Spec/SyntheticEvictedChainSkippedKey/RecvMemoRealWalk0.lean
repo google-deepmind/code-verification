@@ -18,6 +18,7 @@ import Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse
 import Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsTrue
 import Symbolic.Proofs.Tests.CliNonvacuity.SessionDag
 import BugInjection.Proofs.Spec.Common443.CompSetupSecrecy
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvMemoPinsEv
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvMemoStateSafe
 
 /-!

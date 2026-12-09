@@ -24,8 +24,8 @@ namespace VerifiedLibraries.Musl
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- `initAtom` (`_init` / `dummy`) satisfies `dummyNoopSpec`. -/
 theorem init_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :

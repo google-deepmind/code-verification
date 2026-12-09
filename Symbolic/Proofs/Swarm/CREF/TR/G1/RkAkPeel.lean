@@ -44,20 +44,17 @@ forces `v'` to be attacker-known, or decomposes `u'` as `kdfExtract` on attacker
     (∀ e ∈ (gamma' i S g u').memo, e ∈ (gamma' i S g t₁).memo) →
     (∀ e ∈ (gamma' i S g v').memo, e ∈ (gamma' i S g t₂).memo) →
     (gamma' i S g u').shape = (gamma' i S g v').shape →
-    u' = v' ∨ v'.AttackerKnows T ∨
-      ∃ s i, u' = KdfExtract.kdfExtract s i ∧ s.AttackerKnows T ∧ i.AttackerKnows T
+    u' = v' ∨ v'.AttackerKnows T ∨ ∃ s i, u' = KdfExtract.kdfExtract s i ∧ s.AttackerKnows T ∧ i.AttackerKnows T
 
 theorem peel_stepAK {T : ExecTrace} (hT : ReachableTrace T) {Q : DY.Bytes → Prop}
     {t₁ t₂ : DY.Bytes} (hSP : SeedSepAK i S g T Q t₁ t₂)
     {s₁ i₁ u : DY.Bytes} (hQv : Q (KdfExtract.kdfExtract s₁ i₁))
     (h7 : ∀ b1, (gamma' i S g (Concat.concat b1 (Concat.concat pqxdhLabel (litByte 3)))).shape ≠
       (gamma' i S g i₁).shape)
-    (hu : u.AttackerKnows T)
-    (hm₁ : ∀ e ∈ (gamma' i S g u).memo, e ∈ (gamma' i S g t₁).memo)
+    (hu : u.AttackerKnows T) (hm₁ : ∀ e ∈ (gamma' i S g u).memo, e ∈ (gamma' i S g t₁).memo)
     (hm₂ : ∀ e ∈ (gamma' i S g (KdfExtract.kdfExtract s₁ i₁)).memo, e ∈ (gamma' i S g t₂).memo)
     (hsh : (gamma' i S g u).shape = (gamma' i S g (KdfExtract.kdfExtract s₁ i₁)).shape) :
-    (KdfExtract.kdfExtract s₁ i₁).AttackerKnows T ∨
-      ∃ s' i', u = KdfExtract.kdfExtract s' i' ∧
+    (KdfExtract.kdfExtract s₁ i₁).AttackerKnows T ∨ ∃ s' i', u = KdfExtract.kdfExtract s' i' ∧
         (gamma' i S g s').shape = (gamma' i S g s₁).shape ∧
         (gamma' i S g i').shape = (gamma' i S g i₁).shape ∧
         s'.AttackerKnows T ∧ i'.AttackerKnows T := by
@@ -79,16 +76,14 @@ theorem oneSidedPeelAK {T : ExecTrace} (hT : ReachableTrace T) {Q : DY.Bytes →
     (hKemB : ∀ {c : Bool} {ikm : DY.Bytes}, B c ikm → IkmHolesKemK i S g T ikm)
     {t₁ t₂ : DY.Bytes} (hSP : SeedSepAK i S g T Q t₁ t₂)
     {c : Bool} {v : DY.Bytes} (hv : SpineRkK (·.AttackerKnows T) B c v) :
-    Q v → ∀ {u : DY.Bytes}, u.AttackerKnows T →
-      (∀ e ∈ (gamma' i S g u).memo, e ∈ (gamma' i S g t₁).memo) →
+    Q v → ∀ {u : DY.Bytes}, u.AttackerKnows T → (∀ e ∈ (gamma' i S g u).memo, e ∈ (gamma' i S g t₁).memo) →
       (∀ e ∈ (gamma' i S g v).memo, e ∈ (gamma' i S g t₂).memo) →
       (gamma' i S g u).shape = (gamma' i S g v).shape →
       v.AttackerKnows T := by
   induction hv with
   | @hsRk c ikm hB _ =>
     intro hQv u hu hm₁ hm₂ hsh
-    have hQv' : Q (KdfExtract.kdfExtract (hmac zeroSalt ikm)
-        (Concat.concat pqxdhLabel (litByte 1))) := hQv
+    have hQv' : Q (KdfExtract.kdfExtract (hmac zeroSalt ikm) (Concat.concat pqxdhLabel (litByte 1))) := hQv
     rcases peel_stepAK i S g hT hSP hQv' (no7_x1 i S g _) hu hm₁ hm₂ hsh with h |
         ⟨s', i', rfl, hs, -, hs', -⟩
     · exact h
@@ -96,8 +91,7 @@ theorem oneSidedPeelAK {T : ExecTrace} (hT : ReachableTrace T) {Q : DY.Bytes →
   | @hsCk c ikm hB _ =>
     intro hQv u hu hm₁ hm₂ hsh
     have hQv' : Q (KdfExtract.kdfExtract (hmac zeroSalt ikm)
-        (Concat.concat (hkdfBlock1 (hmac zeroSalt ikm) pqxdhLabel)
-          (Concat.concat pqxdhLabel (litByte 2)))) := hQv
+        (Concat.concat (hkdfBlock1 (hmac zeroSalt ikm) pqxdhLabel) (Concat.concat pqxdhLabel (litByte 2)))) := hQv
     rcases peel_stepAK i S g hT hSP hQv' (no7_pq2 i S g _) hu hm₁ hm₂ hsh with h |
         ⟨s', i', rfl, hs, -, hs', -⟩
     · exact h
@@ -110,8 +104,7 @@ theorem oneSidedPeelAK {T : ExecTrace} (hT : ReachableTrace T) {Q : DY.Bytes →
         ⟨s', i', rfl, hs, -, hs', -⟩
     · exact h
     · obtain ⟨rk', d', rfl, hrk', hrkK', hdK⟩ := peel_rk i S g hT hD hs' hs
-      have h := ih (hQ.rk1 hQv) hrkK'
-        (fun x hx => hm₁ _ (memo_mem_of_kdfExtract_left i S g _ _
+      have h := ih (hQ.rk1 hQv) hrkK' (fun x hx => hm₁ _ (memo_mem_of_kdfExtract_left i S g _ _
           (memo_mem_of_kdfExtract_left i S g _ _ hx)))
         (fun x hx => hm₂ _ (memo_mem_of_kdfRk_fst_rk i S g _ _ hx)) hrk'
       exact ak_hkdfBlock1 (ak_hmac h hdK) (ak_lit _)
@@ -124,8 +117,7 @@ theorem oneSidedPeelAK {T : ExecTrace} (hT : ReachableTrace T) {Q : DY.Bytes →
         ⟨s', i', rfl, hs, -, hs', -⟩
     · exact h
     · obtain ⟨rk', d', rfl, hrk', hrkK', hdK⟩ := peel_rk i S g hT hD hs' hs
-      have h := ih (hQ.rk2 hQv) hrkK'
-        (fun x hx => hm₁ _ (memo_mem_of_kdfExtract_left i S g _ _
+      have h := ih (hQ.rk2 hQv) hrkK' (fun x hx => hm₁ _ (memo_mem_of_kdfExtract_left i S g _ _
           (memo_mem_of_kdfExtract_left i S g _ _ hx)))
         (fun x hx => hm₂ _ (memo_mem_of_kdfRk_snd_rk i S g _ _ hx)) hrk'
       exact ak_hkdfBlock2 (ak_hmac h hdK) (ak_lit _)
@@ -135,8 +127,7 @@ theorem oneSidedPeelAK {T : ExecTrace} (hT : ReachableTrace T) {Q : DY.Bytes →
     rcases peel_stepAK i S g hT hSP hQv' (no7_lit i S g _) hu hm₁ hm₂ hsh with h |
         ⟨s', i', rfl, hs, -, hs', -⟩
     · exact h
-    · have h := ih (hQ.ck1 hQv) hs'
-        (fun x hx => hm₁ _ (memo_mem_of_kdfExtract_left i S g _ _ hx))
+    · have h := ih (hQ.ck1 hQv) hs' (fun x hx => hm₁ _ (memo_mem_of_kdfExtract_left i S g _ _ hx))
         (fun x hx => hm₂ _ (memo_mem_of_kdfCk_fst i S g _ hx)) hs
       exact ak_hmac h (ak_lit _)
   | @ckStep2 c ck hck ih =>
@@ -145,8 +136,7 @@ theorem oneSidedPeelAK {T : ExecTrace} (hT : ReachableTrace T) {Q : DY.Bytes →
     rcases peel_stepAK i S g hT hSP hQv' (no7_lit i S g _) hu hm₁ hm₂ hsh with h |
         ⟨s', i', rfl, hs, -, hs', -⟩
     · exact h
-    · have h := ih (hQ.ck2 hQv) hs'
-        (fun x hx => hm₁ _ (memo_mem_of_kdfExtract_left i S g _ _ hx))
+    · have h := ih (hQ.ck2 hQv) hs' (fun x hx => hm₁ _ (memo_mem_of_kdfExtract_left i S g _ _ hx))
         (fun x hx => hm₂ _ (memo_mem_of_kdfCk_snd i S g _ hx)) hs
       exact ak_hmac h (ak_lit _)
 

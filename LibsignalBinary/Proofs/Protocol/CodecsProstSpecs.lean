@@ -38,12 +38,12 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsProstSpecs
 
 open Arm64 (USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac AbiSpec AbiCallOk Entails
   ptsTo ptsToU32 ptsToU64 ptsToUninit
   sepExists sepExists_elim sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open CryptoVerification.LibsignalProtoCodec (
@@ -169,17 +169,7 @@ called when `bs ≠ []` and either `11 ≤ bs.length` or `(bs.getLast hne).getLs
         ptsTo dataPtr dq bs ∗
         heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)
 
-@[simp] theorem decodeVarintSliceSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr dataPtr : BitVec 64)
-    (dq : Dfrac) (bs : List (BitVec 8)) (pa sa sn : Nat) :
-    (decodeVarintSliceSpec heap block sretPtr dataPtr dq bs pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases decodeVarint bs <;> rfl⟩
-
-@[simp] theorem decodeVarintSliceSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr dataPtr : BitVec 64)
-    (dq : Dfrac) (bs : List (BitVec 8)) (pa sa sn : Nat) :
-    (decodeVarintSliceSpec heap block sretPtr dataPtr dq bs pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases decodeVarint bs <;> rfl⟩
+#derive_abi_frames decodeVarintSliceSpec
 
 /-- Pure `prost::encoding::int32::merge` / `uint64::merge` step (`wt = .varint`). -/
 @[expose] def mergeVarintField (wt : WireType) (bs : List (BitVec 8)) :
@@ -219,19 +209,7 @@ called when `bs ≠ []` and either `11 ≤ bs.length` or `(bs.getLast hne).getLs
       ProstDecodeErr0Own block rb'.x0 ∗
       heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)
 
-@[simp] theorem prostInt32MergeSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (wt : WireType)
-    (valPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (oldVal : BitVec 32)
-    (bs : List (BitVec 8)) (pa sa sn : Nat) :
-    (prostInt32MergeSpec heap block wt valPtr bufPtrPtr slicePtr dataPtr dq oldVal bs pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeVarintField wt bs <;> rfl⟩
-
-@[simp] theorem prostInt32MergeSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (wt : WireType)
-    (valPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (oldVal : BitVec 32)
-    (bs : List (BitVec 8)) (pa sa sn : Nat) :
-    (prostInt32MergeSpec heap block wt valPtr bufPtrPtr slicePtr dataPtr dq oldVal bs pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeVarintField wt bs <;> rfl⟩
+#derive_abi_frames prostInt32MergeSpec
 
 /-- `prost::encoding::uint64::merge::<&mut &[u8]>(wt @ w0, valPtr @ x1 : &mut u64, bufPtrPtr @ x2)`. -/
 @[expose] def prostUint64MergeSpec (heap : Nat → Nat → SepProp)
@@ -266,19 +244,7 @@ called when `bs ≠ []` and either `11 ≤ bs.length` or `(bs.getLast hne).getLs
       ProstDecodeErr0Own block rb'.x0 ∗
       heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)
 
-@[simp] theorem prostUint64MergeSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (wt : WireType)
-    (valPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (oldVal : BitVec 64)
-    (bs : List (BitVec 8)) (pa sa sn : Nat) :
-    (prostUint64MergeSpec heap block wt valPtr bufPtrPtr slicePtr dataPtr dq oldVal bs pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeVarintField wt bs <;> rfl⟩
-
-@[simp] theorem prostUint64MergeSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (wt : WireType)
-    (valPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (oldVal : BitVec 64)
-    (bs : List (BitVec 8)) (pa sa sn : Nat) :
-    (prostUint64MergeSpec heap block wt valPtr bufPtrPtr slicePtr dataPtr dq oldVal bs pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeVarintField wt bs <;> rfl⟩
+#derive_abi_frames prostUint64MergeSpec
 
 /-- Per-step physical memory upper bound for `bytes::merge` (`rfl`-aligned with `Cli.ParseProstBytes1`). -/
 @[expose] def bytesMergeStepPhys (maxReq : Nat) : Nat :=
@@ -331,19 +297,7 @@ with `Cli.ParseProstBytes1.cliProstBytesMergeSpec`, with monotonic `∃ₛ pa sa
         ProstDecodeErr0Own m.Block rb'.x0 ∗
         m.Heap pa sa
 
-@[simp] theorem prostBytesMergeVecSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (oldBs bs : List (BitVec 8)) (pa sa : Nat) :
-    (prostBytesMergeVecSpec m wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeBytes wt bs <;> rfl⟩
-
-@[simp] theorem prostBytesMergeVecSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (oldBs bs : List (BitVec 8)) (pa sa : Nat) :
-    (prostBytesMergeVecSpec m wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeBytes wt bs <;> rfl⟩
+#derive_abi_frames prostBytesMergeVecSpec
 
 /-- `prost::encoding::skip_field::<&mut &[u8]>` (`prostSkipFieldAtom`, `rfl`-aligned with
 `Cli.ParseProstSkip1.cliProstSkipFieldSpec`). -/
@@ -377,19 +331,7 @@ with `Cli.ParseProstBytes1.cliProstBytesMergeSpec`, with monotonic `∃ₛ pa sa
       ProstDecodeErr0Own block rb'.x0 ∗
       heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)
 
-@[simp] theorem prostSkipFieldSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (wt : WireType) (tag : BitVec 32) (depth : Nat)
-    (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (pa sa sn : Nat) :
-    (prostSkipFieldSpec heap block wt tag depth bufPtrPtr slicePtr dataPtr dq bs pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases skipField (2 * bs.length + 2) depth tag.toNat wt bs <;> rfl⟩
-
-@[simp] theorem prostSkipFieldSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (wt : WireType) (tag : BitVec 32) (depth : Nat)
-    (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (pa sa sn : Nat) :
-    (prostSkipFieldSpec heap block wt tag depth bufPtrPtr slicePtr dataPtr dq bs pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases skipField (2 * bs.length + 2) depth tag.toNat wt bs <;> rfl⟩
+#derive_abi_frames prostSkipFieldSpec
 
 /-- Pre-reserved `prost::encoding::varint::encode_varint(val @ x0, vecPtr @ x1)` (`0` heap
 allocations, `rfl`-identical to `Cli.SpqrSendVarint.prostEncodeVarintCapSpec`). -/
@@ -401,15 +343,7 @@ allocations, `rfl`-identical to `Cli.SpqrSendVarint.prostEncodeVarintCapSpec`). 
     VecU8CapOwn vecPtr bufPtr cap bs
   post := fun _ _ => VecU8CapOwn vecPtr bufPtr cap (bs ++ encodeVarint val)
 
-@[simp] theorem prostEncodeVarintCapSpec_frameX16 (val vecPtr bufPtr : BitVec 64)
-    (cap : Nat) (bs : List (BitVec 8)) :
-    (prostEncodeVarintCapSpec val vecPtr bufPtr cap bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem prostEncodeVarintCapSpec_frameX30 (val vecPtr bufPtr : BitVec 64)
-    (cap : Nat) (bs : List (BitVec 8)) :
-    (prostEncodeVarintCapSpec val vecPtr bufPtr cap bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostEncodeVarintCapSpec
 
 /-- Hypothesis bundle of the 6 `prost::encoding` primitive contracts consumed by wire and
 session storage codec proofs. -/

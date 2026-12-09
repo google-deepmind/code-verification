@@ -42,8 +42,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdStep
 
 open Lean Meta Elab Tactic
 open Arm64
-open Carbon (SepProp sepConj Reaches regsOwn MachineRegs SimdRegs)
-open Carbon.ObjLink (CodeAtomLoaded)
+open AtomSep (SepProp sepConj Reaches regsOwn MachineRegs SimdRegs)
+open AtomSep.ObjLink (CodeAtomLoaded)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (lane16 lane32 lane64 dup8x16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps (
   simdAdd8h simdSub8h simdMul8h simdMla8h simdSqdmulh8h simdSqdmulh4s
@@ -131,9 +131,9 @@ def extractPcOff? (pc : Expr) : MetaM (Option Nat) := do
   if pcC.isAppOfArity ``HAdd.hAdd 6 then
     if let some (64, off) := evalGroundBv? (pcC.getArg! 5) then
       return some off
-  if pcC.isAppOfArity ``Carbon.ObjLink.LinkPlacement.atomAddr 2 then
+  if pcC.isAppOfArity ``AtomSep.ObjLink.LinkPlacement.atomAddr 2 then
     return some 0
-  if let some (_, _, off, _) ← Carbon.SymExecImpl.parseAtomPc? pc then
+  if let some (_, _, off, _) ← AtomSep.SymExecImpl.parseAtomPc? pc then
     return some off
   return none
 
@@ -172,8 +172,8 @@ def evalThreeSameFast? (pcCanon ic rbExpr : Expr) (f34 sv32 : Array Expr) :
       then (``simdSqdmulh8h, 1#2, ``evalPure_simdSqdmulh8h)
       else (``simdSqdmulh4s, 2#2, ``evalPure_simdSqdmulh4s)
     let newFpsr ← mkAppM ``HOr.hOr #[f34[33]!, mkApp3 (mkConst ``sqdmulhSatFlags) (toExpr szBv) vn vm]
-    let rb' := Carbon.SymExecImpl.mkMachineRegsMk (f34.set! 33 newFpsr)
-      (Carbon.SymExecImpl.mkSimdRegsMk (sv32.set! rdIdx (mkApp2 (mkConst opNm) vn vm)))
+    let rb' := AtomSep.SymExecImpl.mkMachineRegsMk (f34.set! 33 newFpsr)
+      (AtomSep.SymExecImpl.mkSimdRegsMk (sv32.set! rdIdx (mkApp2 (mkConst opNm) vn vm)))
     return some (rb', mkAppN (mkConst thmNm) #[pcCanon, rm, rn, rd, rbExpr])
   else if !u && sz == 0 && opc == 3 then
     return some (mkRbV rdIdx (← mkAppM ``HAnd.hAnd #[vn, vm]),
@@ -492,11 +492,11 @@ def extractGprIdx? (e : Expr) : Option (Option Nat) :=
 
 def mkPureRefl? (pcCanon instExpr rbExpr rbNext : Expr) : MetaM (Option (Expr × Expr)) := do
   try
-    let nextPc ← mkAppM ``HAdd.hAdd #[pcCanon, Carbon.SymExecImpl.mkBv64OfNat 4]
-    let pairTy := mkApp2 (mkConst ``Prod [0, 0]) Carbon.SymExecImpl.bv64Type (mkConst ``MachineRegs)
+    let nextPc ← mkAppM ``HAdd.hAdd #[pcCanon, AtomSep.SymExecImpl.mkBv64OfNat 4]
+    let pairTy := mkApp2 (mkConst ``Prod [0, 0]) AtomSep.SymExecImpl.bv64Type (mkConst ``MachineRegs)
     let rhs := mkApp2 (mkConst ``Option.some [0]) pairTy
-      (mkApp4 (mkConst ``Prod.mk [0, 0]) Carbon.SymExecImpl.bv64Type (mkConst ``MachineRegs) nextPc rbNext)
-    let lhs := mkApp3 (mkConst ``Carbon.evalPureInstr?) pcCanon instExpr rbExpr
+      (mkApp4 (mkConst ``Prod.mk [0, 0]) AtomSep.SymExecImpl.bv64Type (mkConst ``MachineRegs) nextPc rbNext)
+    let lhs := mkApp3 (mkConst ``AtomSep.evalPureInstr?) pcCanon instExpr rbExpr
     let hEval ← mkExpectedTypeHint (← mkEqRefl rhs) (← mkEq lhs rhs)
     return some (rbNext, hEval)
   catch _ => return none
@@ -518,13 +518,13 @@ def evalFastGprPure? (pcCanon instExpr ic rbExpr : Expr) (f34 sv32 : Array Expr)
     if opC.isConstOf ``Arm64.AddSubOp.SUBS && rdOpt.isNone then
       let pst :=
         if wC.isConstOf ``Arm64.RegWidth.W32 then
-          (Carbon.AddWithCarry (BitVec.ofNat 32 v) (~~~BitVec.ofNat 32 imm) true).2
+          (AtomSep.AddWithCarry (BitVec.ofNat 32 v) (~~~BitVec.ofNat 32 imm) true).2
         else
-          (Carbon.AddWithCarry (BitVec.ofNat 64 v) (~~~BitVec.ofNat 64 imm) true).2
+          (AtomSep.AddWithCarry (BitVec.ofNat 64 v) (~~~BitVec.ofNat 64 imm) true).2
       let pstE := mkApp4 (mkConst ``Arm64.PState.mk)
         (toExpr pst.n) (toExpr pst.z) (toExpr pst.c) (toExpr pst.v)
-      let rbNext := Carbon.SymExecImpl.mkMachineRegsMk (f34.set! 32 pstE)
-        (Carbon.SymExecImpl.mkSimdRegsMk sv32)
+      let rbNext := AtomSep.SymExecImpl.mkMachineRegsMk (f34.set! 32 pstE)
+        (AtomSep.SymExecImpl.mkSimdRegsMk sv32)
       return (← mkPureRefl? pcCanon instExpr rbExpr rbNext)
     return none
   else if ic.isAppOfArity ``Arm64.Instr.addSubShift 7 then
@@ -539,7 +539,7 @@ def evalFastGprPure? (pcCanon instExpr ic rbExpr : Expr) (f34 sv32 : Array Expr)
        rnOpt.isNone && shC.isConstOf ``Arm64.ShiftType.LSL && amt == 0 then
       let some (64, v) ← Ntt1024FwdMemStep.evalGroundBvM? f34[mIdx]! | return none
       let neg32 := (0#32 - BitVec.ofNat 32 v).toNat
-      return (← mkPureRefl? pcCanon instExpr rbExpr (mkRbG dIdx (Carbon.SymExecImpl.mkBv64OfNat neg32)))
+      return (← mkPureRefl? pcCanon instExpr rbExpr (mkRbG dIdx (AtomSep.SymExecImpl.mkBv64OfNat neg32)))
     else return none
   else return none
 
@@ -600,7 +600,7 @@ def realignFastGoal (mvarId : MVarId) (atomConst : Expr) : MetaM MVarId := do
       if a0.isAppOfArity ``CodeAtomLoaded 2 && a0.getArg! 0 == atomConst &&
          r1.isAppOfArity ``sepConj 2 && (r1.getArg! 0).cleanupAnnotations.isAppOfArity ``regsOwn 1 then
         return mvarId
-    let flat ← Carbon.flattenSepConj P
+    let flat ← AtomSep.flattenSepConj P
     let mut codeIdx? : Option Nat := none
     let mut regsIdx? : Option Nat := none
     for idx in [0 : flat.atoms.size] do
@@ -611,7 +611,7 @@ def realignFastGoal (mvarId : MVarId) (atomConst : Expr) : MetaM MVarId := do
         regsIdx? := some idx
     let some cIdx := codeIdx? | return mvarId
     let some rIdx := regsIdx? | return mvarId
-    let (g', _) ← Carbon.SymExecImpl.rearrangeReachesGoal mvarId onExit pc pc none P post
+    let (g', _) ← AtomSep.SymExecImpl.rearrangeReachesGoal mvarId onExit pc pc none P post
       #[flat.atoms[cIdx]!, flat.atoms[rIdx]!] flat.atoms #[cIdx, rIdx]
     return g'
 
@@ -627,11 +627,11 @@ def tryFastStepMVar? (subGoal : MVarId) (onExit midPost : Expr)
     if pcC.isAppOfArity ``HAdd.hAdd 6 then
       let some (64, off) := evalGroundBv? (pcC.getArg! 5) | return none
       let b := pcC.getArg! 4
-      Pure.pure (b, off, fun o => mkApp2 pcC.appFn!.appFn! b (Carbon.SymExecImpl.mkBv64OfNat o))
-    else if pcC.isAppOfArity ``Carbon.ObjLink.LinkPlacement.atomAddr 2 then
-      let fn ← mkAppOptM ``HAdd.hAdd #[Carbon.SymExecImpl.bv64Type, Carbon.SymExecImpl.bv64Type,
-        Carbon.SymExecImpl.bv64Type, none]
-      Pure.pure (pcC, 0, fun o => mkApp2 fn pcC (Carbon.SymExecImpl.mkBv64OfNat o))
+      Pure.pure (b, off, fun o => mkApp2 pcC.appFn!.appFn! b (AtomSep.SymExecImpl.mkBv64OfNat o))
+    else if pcC.isAppOfArity ``AtomSep.ObjLink.LinkPlacement.atomAddr 2 then
+      let fn ← mkAppOptM ``HAdd.hAdd #[AtomSep.SymExecImpl.bv64Type, AtomSep.SymExecImpl.bv64Type,
+        AtomSep.SymExecImpl.bv64Type, none]
+      Pure.pure (pcC, 0, fun o => mkApp2 fn pcC (AtomSep.SymExecImpl.mkBv64OfNat o))
     else return none
   unless pC.isAppOfArity ``sepConj 2 do return none
   let ctxExpr := pC.getArg! 0
@@ -646,7 +646,7 @@ def tryFastStepMVar? (subGoal : MVarId) (onExit midPost : Expr)
   let rTail := rest1.getArg! 1
   unless rbC.isAppOfArity ``MachineRegs.mk 35 &&
          (rbC.getArg! 34).cleanupAnnotations.isAppOfArity ``SimdRegs.mk 32 do return none
-  let (f34, sv32) := Carbon.SymExecImpl.extractMachineRegsFields rbC
+  let (f34, sv32) := AtomSep.SymExecImpl.extractMachineRegsFields rbC
   let wU32 : UInt32 :=
     rawBytes[curOff]!.toUInt32 ||| (rawBytes[curOff + 1]!.toUInt32 <<< 8) |||
     (rawBytes[curOff + 2]!.toUInt32 <<< 16) ||| (rawBytes[curOff + 3]!.toUInt32 <<< 24)
@@ -658,7 +658,7 @@ def tryFastStepMVar? (subGoal : MVarId) (onExit midPost : Expr)
       let decCall := mkApp (mkConst ``Arm64.decode) wLit
       let decW ← whnf decCall
       let res ← if decW.isAppOfArity ``Option.some 2 then
-        let ie ← Carbon.SymExecImpl.preReduceConcreteRegs (decW.getArg! 1)
+        let ie ← AtomSep.SymExecImpl.preReduceConcreteRegs (decW.getArg! 1)
         let someInst := mkApp2 (mkConst ``Option.some [0]) (mkConst ``Arm64.Instr) ie
         let hd ← mkExpectedTypeHint (← mkEqRefl someInst) (← mkEq decCall someInst)
         Pure.pure (some (ie, hd))
@@ -696,7 +696,7 @@ def runNttSegChunk (mvarId0 : MVarId) (atomConst atomBytesExpr segLenExpr : Expr
     (rawBytes : Array UInt8) (hlenPrf hnorelPrf halPrf : Expr)
     (decCacheRef : IO.Ref (Std.HashMap UInt32 (Option (Expr × Expr))))
     (stopOff maxSteps : Nat) (isFirstChunk : Bool) : MetaM (MVarId × Nat × Bool) := do
-  let curGoal ← Carbon.SymExecImpl.normGoalRegsInPlace (← realignFastGoal mvarId0 atomConst)
+  let curGoal ← AtomSep.SymExecImpl.normGoalRegsInPlace (← realignFastGoal mvarId0 atomConst)
     (etaBareFVar := false)
   curGoal.withContext do
     let goalTy := (← instantiateMVars (← curGoal.getType)).cleanupAnnotations
@@ -709,12 +709,12 @@ def runNttSegChunk (mvarId0 : MVarId) (atomConst atomBytesExpr segLenExpr : Expr
     if !isFirstChunk then
       if let some off0 ← extractPcOff? pc0 then
         if off0 == stopOff then return (curGoal, 0, true)
-    let mPcNext ← mkFreshExprMVar Carbon.SymExecImpl.bv64Type
+    let mPcNext ← mkFreshExprMVar AtomSep.SymExecImpl.bv64Type
     let mPNext ← mkFreshExprMVar (mkConst ``SepProp)
-    let midPost := Expr.lam `pc' Carbon.SymExecImpl.bv64Type
+    let midPost := Expr.lam `pc' AtomSep.SymExecImpl.bv64Type
       (mkApp2 (mkConst ``sepConj)
-        (mkApp (mkConst ``Carbon.pure)
-          (mkApp3 (mkConst ``Eq [Level.one]) Carbon.SymExecImpl.bv64Type (.bvar 0) mPcNext))
+        (mkApp (mkConst ``AtomSep.pure)
+          (mkApp3 (mkConst ``Eq [Level.one]) AtomSep.SymExecImpl.bv64Type (.bvar 0) mPcNext))
         mPNext)
       .default
     let rawChunkTy := mkApp4 (mkConst ``Reaches) onExit pc0 P0 midPost
@@ -737,9 +737,9 @@ def runNttSegChunk (mvarId0 : MVarId) (atomConst atomBytesExpr segLenExpr : Expr
         subGoal ← stepSingleMlkemInstr subGoal
         subGoal ← realignFastGoal subGoal atomConst
       stepsDone := stepsDone + 1
-    subGoal ← Carbon.SymExecImpl.finishStepCont subGoal (Carbon.SymExecImpl.mkBv64OfNat 0) 0
+    subGoal ← AtomSep.SymExecImpl.finishStepCont subGoal (AtomSep.SymExecImpl.mkBv64OfNat 0) 0
       (normPcAndRegs := false) (reassocPre := true)
-    subGoal ← Carbon.SymExecImpl.normGoalRegsInPlace (← realignFastGoal subGoal atomConst)
+    subGoal ← AtomSep.SymExecImpl.normGoalRegsInPlace (← realignFastGoal subGoal atomConst)
       (etaBareFVar := false)
     let (pcEnd, PEnd, endHit) ← subGoal.withContext do
       let endTy := (← instantiateMVars (← subGoal.getType)).cleanupAnnotations
@@ -755,7 +755,7 @@ def runNttSegChunk (mvarId0 : MVarId) (atomConst atomBytesExpr segLenExpr : Expr
     let chunkPrf ← instantiateMVars mChunk; let chunkTy ← instantiateMVars rawChunkTy
     let nextGoalTy := mkApp4 (mkConst ``Reaches) onExit pcEnd PEnd post
     let mNext ← mkFreshExprSyntheticOpaqueMVar nextGoalTy
-    let cutBody := mkAppN (mkConst ``Carbon.Reaches.cut_at)
+    let cutBody := mkAppN (mkConst ``AtomSep.Reaches.cut_at)
       #[onExit, pc0, pcEnd, P0, PEnd, post, .bvar 0, mNext]
     curGoal.assign (mkApp (Expr.lam `_hChunk chunkTy cutBody .default) chunkPrf)
     let latchedNext ← latchSegRegsAndFpsr mNext.mvarId!
@@ -763,12 +763,12 @@ def runNttSegChunk (mvarId0 : MVarId) (atomConst atomBytesExpr segLenExpr : Expr
 
 def symNttSegCore (mvarId0 : MVarId) (atomNm : Name)
     (hlenPrf hnorelPrf halPrf : Expr) (stopOff : Nat) (chunkSize : Nat := 64) : MetaM MVarId :=
-  Carbon.SymExecImpl.withStepperRecDepth <| Carbon.SymExecImpl.withDeepSliceMode do
+  AtomSep.SymExecImpl.withStepperRecDepth <| AtomSep.SymExecImpl.withDeepSliceMode do
     let (atomConst, rawBytes) ← extractConstAtomBytes atomNm
     let segLenExpr := mkNatLit rawBytes.size
-    let atomBytesExpr := mkApp (mkConst ``Carbon.ObjLink.CodeAtom.bytes) atomConst
+    let atomBytesExpr := mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.bytes) atomConst
     let decCacheRef ← IO.mkRef ({} : Std.HashMap UInt32 (Option (Expr × Expr)))
-    let mut curGoal ← Carbon.SymExecImpl.normGoalRegsInPlace (← realignFastGoal mvarId0 atomConst)
+    let mut curGoal ← AtomSep.SymExecImpl.normGoalRegsInPlace (← realignFastGoal mvarId0 atomConst)
       (etaBareFVar := false)
     for chunkIdx in [0 : 96] do
       let (nextGoal, stepsInChunk, reachedStop) ←

@@ -18,270 +18,595 @@ public import LibsignalBinary.Proofs.Spqr.ProtoMergeBase -- proof-setup: allow-p
 public import LibsignalBinary.Proofs.Spqr.AutoArm64W1S3Base -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.AutoArm64W1S3StepDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ProtoDecodeStateBase -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SpqrV1.Prost.MessageMerge.Append
+import ProofLib.IPM
+import ProofLib.ABI.V2
+import ProofLib.VDec.V2
 import LibsignalBinary.Proofs.Spqr.ProtoPBDefs
 import LibsignalBinary.Proofs.Spqr.ProtoMergeStep
 import LibsignalBinary.Proofs.Spqr.ProtoMergeFrame
-import LibsignalBinary.Proofs.Spqr.ProtoMergeV1DropVec
-import LibsignalBinary.Proofs.Spqr.ProtoMergeV1Copy
+import LibsignalBinary.Proofs.Spqr.ProtoMergeV2Defs
 import LibsignalBinary.Proofs.Spqr.ProtoDecodeStateEpilogue
-import LibsignalBinary.Proofs.Spqr.ProtoDecodeStateVNBase
-import LibsignalBinary.Proofs.Spqr.ProtoDecodeStateVNFields
+import LibsignalBinary.Proofs.Spqr.ProtoDecodeStateVN
 import LibsignalBinary.Proofs.Spqr.ProtoDecodeStateChainEpochBase
-import LibsignalBinary.Proofs.Spqr.ProtoDecodeStateDispatch
+import LibsignalBinary.Proofs.Spqr.ProtoDecodeStateChainEpoch
+import LibsignalBinary.Proofs.Spqr.ProtoDecodeStateChain
 import GeneratedLean.SpqrAtoms
+import GeneratedLean.VDec.SpqrDecodeStateDecomp
 
 /-!
-# SPQR v1.6.0 `spqr::decode_state` Prologue & Top-Level Loop (`ProtoDecodeStateLoop`)
+# SPQR v1.6.0 `spqr::decode_state` V2 Entry, Top-Level Loop, & `AbiCallOk` (`ProtoDecodeStateLoop`)
 
-Proves `spqr_decode_state_deps_u_ok` (unified over `BudgetMode`) and `spqr_decode_state_deps_ok`,
-verifying the prologue (`0x00..0x78`), empty-slice fast path (`0x660`), and top-level
-`PqRatchetState::decode` wire-key loop (`0x7c..0xa4` -> `ds_dispatch_a8`) for `LibsignalBinary`
-Phase 2.
+ProofLib V2 (`wpBlock` + `IPM` + `ABI.V2` + `VDec.V2.liftFn_abiCallOk_decompiled_withMaxCalleeStack`)
+proof of `spqr_decode_state_deps_u_ok` (unified over `BudgetMode`) and `spqr_decode_state_deps_ok`
+for `_RNvCs9vWyNfiRYgx_4spqr12decode_state` (`spqrDecodeStateAtom`). Covers blocks
+`B0..B8`, `B25..B26`, composing `ProtoDecodeStateEpilogue`, `ProtoDecodeStateVN`, and
+`ProtoDecodeStateChain`.
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LibsignalBinary.Proofs.Spqr.ProtoDecodeStateLoop
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs Reaches regsOwn
-  StackBelow emp ptsTo ptsToU64 ptsToUninit
-  sepConj_mono_left sepExists_intro pure_sepConj_intro_left
-  ptsToUninit_merge_step length_leBytes64)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (
+  AbiCallOk SepProp SepPersistent Dfrac Entails emp
+  ptsTo ptsToU64 ptsToUninit
+  sepConj_emp emp_sepConj sepExists_intro pure_sepConj_intro_left
+  bupd_mono bupd_frame_r bupd_intro
+)
+open AtomSep.ObjLink (LinkPlacement roDataAtomLoaded_noRelocs)
+open AtomSep.ABI.V2 (CallSpec AtomVeneersLoaded)
+open VDec.IR (AllocaId Val AllocaBaseBoundsOk allocasUninit)
+open VDec.V2 (FnV2Ok liftFn_abiCallOk_decompiled_withMaxCalleeStack)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.LibsignalSpqrV1 (PqRatchetState spqrDecodeState)
-open CryptoVerification.LibsignalSpqrV1.Proto (RECURSION_LIMIT decodeVarint decodeKey)
+open CryptoVerification.LibsignalSpqrV1.Proto (
+  WireType RECURSION_LIMIT decodeVarint decodeKey skipField
+)
 open CryptoVerification.SpqrV1.Prost.MessageMerge (mergeLoopBin)
 open LibsignalBinary.Proofs.Spqr.Defs (vecNoneNicheWord SpqrByteVecOwn)
-open LibsignalBinary.Proofs.Spqr.ProtoPBDefs (nicheMinus3Word PqRatchetStatePBOwn)
+open LibsignalBinary.Proofs.Spqr.ProtoPBDefs (nicheMinus2Word nicheMinus3Word PqRatchetStatePBOwn)
 open LibsignalBinary.Proofs.Spqr.ProtoCodecDefs (ProstBufCursorOwn spqrDecodeStateSpec)
-open LibsignalBinary.Proofs.Spqr.ProtoMergeBase (spqrDecodeStateAtom
-  decodeVarint_suffix
+open LibsignalBinary.Proofs.Spqr.ProtoMergeBase (
+  spqrDecodeStateAtom decodeVarint_suffix skipField_suffix
   decodeKey_err_of_hi32 decodeKey_err_of_wt_ge6 decodeKey_err_of_zero_tag decodeKey_ok_of_checks
-  ProstSubCursorOwn prostSubCursorOwn_init prostErrStepPhys prostErrStepSlots)
-open LibsignalBinary.Proofs.Spqr.ProtoMergeStep (veneerAt_of_all)
-open LibsignalBinary.Proofs.Spqr.ProtoMergeFrame (regs_with_x0 regs_with_x0_x1
-  wt_not_lt6 wt_lt6 w_lsr3_eq w_lsr3_trunc_eq)
-open LibsignalBinary.Proofs.Spqr.ProtoMergeV1DropVec (ofNat_eq_zero_of_lt
-  bupd_frame_right u64_to_uninit)
-open LibsignalBinary.Proofs.Spqr.ProtoMergeV1Copy (stp64_split)
+  ProstSubCursorOwn prostSubCursorOwn_init prostErrStepPhys prostErrStepSlots
+)
+open LibsignalBinary.Proofs.Spqr.ProtoMergeFrame (wt_not_lt6 wt_lt6 err_ptr_ne_zero)
+open LibsignalBinary.Proofs.Spqr.ProtoMergeV2Defs (
+  atomVeneersLoaded_of_atomNoVeneers
+  subDecodeVarintV2Spec fnSpecAt_subDecodeVarint
+  subSkipFieldV2Spec fnSpecAt_subSkipField
+  spqrDecodeStateV2Spec spqrDecodeStateV2Spec_toAbiSpec
+  fnSpecAt_atom_add_zero ptsToUninit_split_len ptsTo_u64_to_uninit
+  add_bnd_v2 v8_after_call
+)
 open LibsignalBinary.Generated.Spqr (cst8_off0Atom)
-open LibsignalBinary.Proofs.Spqr.AutoArm64W1S3Base (BudgetMode mergeLoopCanon sub_decode_varint_u_ok)
+open LibsignalBinary.Proofs.Spqr.AutoArm64W1S3Base (
+  BudgetMode mergeLoopCanon sub_decode_varint_u_ok sub_skip_field_u_ok
+)
 open LibsignalBinary.Proofs.Spqr.AutoArm64W1S3StepDefs (spqrProtoCodecDepsToU pqRatchetStepCanon)
-open LibsignalBinary.Proofs.Spqr.ProtoDecodeStateBase (SpqrDecodeStateDeps SpqrDecodeStateDepsU
-  TopLoopBudgetU topLoopBudgetU_init topLoopBudgetU_has_varint topLoopBudgetU_lin_of_dk_err
-  SavedFrameDecodeState CsAboveD9
-  spqrDecodeState_err_of_loopBin topLoopBin_err_of_dk
-  reaches_pqRatchetStatePBOwn_default_of_niche_strs)
-open LibsignalBinary.Proofs.Spqr.ProtoDecodeStateEpilogue (decode_state_empty660
-  decode_state_err974 decode_state_err694)
-open LibsignalBinary.Proofs.Spqr.ProtoDecodeStateVNBase (VnCoreRegs x29_sub_8_eq ds_sp_bounds)
-open LibsignalBinary.Proofs.Spqr.ProtoDecodeStateVNFields (vnRegs_norm vnCore_step vnCore_call)
-open LibsignalBinary.Proofs.Spqr.ProtoDecodeStateChainEpochBase (chain_epoch_grow_one_u_ok)
-open LibsignalBinary.Proofs.Spqr.ProtoDecodeStateDispatch (and7_eq_wt_u64 forget_sub_cursor_ds
-  forget_err_cursor_ds split_2c0_err694 split_2c0_err690 DsIH ds_dispatch_a8)
+open LibsignalBinary.Proofs.Spqr.ProtoDecodeStateBase (
+  SpqrDecodeStateDeps SpqrDecodeStateDepsU TopLoopBudgetU
+  pqMaxVecLen pqChainLinksLen
+  topLoopBudgetU_init topLoopBudgetU_has_varint topLoopBudgetU_lin_of_dk_err topLoopBudgetU_lin_of_skip
+  spqrDecodeState_err_of_loopBin topLoopBin_err_of_dk topLoopBin_err_of_field topLoopBin_step_ok
+  pqRatchetStatePBOwn_default_of_niche_pts
+)
+open LibsignalBinary.Proofs.Spqr.ProtoDecodeStateEpilogue (
+  dsCfg dsPost dsPost_eq_fnV2Ok ds_alloca_bounds
+  ds_chk_decodeVarint ds_chk_skipField ds_symAddr_7 ds_symAddr_9 ds_symAddr_13
+  dsLoopArgs DsB2Cont forget_sub_cursor_v2
+  wp_ds_122 wp_ds_129 wp_ds_130 wp_ds_131 wp_ds_132 wp_ds_134 wp_ds_179
+)
+open LibsignalBinary.Proofs.Spqr.ProtoDecodeStateVN (wp_ds_9 wp_ds_21)
+open LibsignalBinary.Proofs.Spqr.ProtoDecodeStateChainEpochBase (
+  chain_epoch_grow_one_u_ok subCursor_expose_len
+)
+open LibsignalBinary.Proofs.Spqr.ProtoDecodeStateChainEpoch (DsWp)
+open LibsignalBinary.Proofs.Spqr.ProtoDecodeStateChain (wp_ds_15)
+open GeneratedLean.VDec.SpqrDecodeStateDecomp (
+  spqrDecodeStateMachCFG spqrDecodeStateHints spqrDecodeStateIR spqrDecodeState_decompiled
+  spqrDecodeState_ir_0 spqrDecodeState_ir_1 spqrDecodeState_ir_26
+)
 
-private theorem csAboveD9_step {rb0 rb1 : MachineRegs} (h : CsAboveD9 rb0 rb1) (rb2 : MachineRegs)
-    (hv9 : rb2.simd.v9.truncate 64 = rb1.simd.v9.truncate 64 := by rfl)
-    (hv10 : rb2.simd.v10.truncate 64 = rb1.simd.v10.truncate 64 := by rfl)
-    (hv11 : rb2.simd.v11.truncate 64 = rb1.simd.v11.truncate 64 := by rfl)
-    (hv12 : rb2.simd.v12.truncate 64 = rb1.simd.v12.truncate 64 := by rfl)
-    (hv13 : rb2.simd.v13.truncate 64 = rb1.simd.v13.truncate 64 := by rfl)
-    (hv14 : rb2.simd.v14.truncate 64 = rb1.simd.v14.truncate 64 := by rfl)
-    (hv15 : rb2.simd.v15.truncate 64 = rb1.simd.v15.truncate 64 := by rfl) :
-    CsAboveD9 rb0 rb2 := by
-  rcases h with ⟨d9, d10, d11, d12, d13, d14, d15⟩
-  exact ⟨hv9.trans d9, hv10.trans d10, hv11.trans d11, hv12.trans d12,
-    hv13.trans d13, hv14.trans d14, hv15.trans d15⟩
+/-! ## 1. Small Pure Helpers -/
 
-/-! ## 1. Inductive Loop Body (`0x7c`) -/
+private theorem and7_eq_wt_u64 {keyVal : BitVec 64} {wt : WireType}
+    (hwt_lt : (keyVal &&& 7#64).toNat < 6)
+    (hwt_tr8 : wt.toU32.truncate 8 = (keyVal &&& 7#64).truncate 8) :
+    keyVal &&& 7#64 = wt.toU32.setWidth 64 := by
+  apply BitVec.eq_of_toNat_eq
+  have htr := congrArg BitVec.toNat hwt_tr8
+  have hwt_u32_lt : wt.toU32.toNat < 6 := by cases wt <;> decide
+  rw [BitVec.truncate_eq_setWidth, BitVec.truncate_eq_setWidth,
+      BitVec.toNat_setWidth, BitVec.toNat_setWidth,
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at htr
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+  exact htr.symm
 
-section DecodeStateBody
+private theorem ofNat_eq_zero_of_lt {n : Nat} (hlt : n < 2 ^ 64) (h : BitVec.ofNat 64 n = 0#64) : n = 0 := by
+  have := congrArg BitVec.toNat h
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt] at this; exact this
+
+/-! ## 2. Top-Level Unknown Field (`B25..B26`) & Inductive Key Loop (`B2..B8`) -/
+
+section OuterLoop
 
 variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   {ctx : SepProp} [SepPersistent ctx] {mode : BudgetMode}
   {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
   (deps : SpqrDecodeStateDepsU onExit pl ctx mode heap block)
   (vecHdrPtr sretPtr dataPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-  (physAvail slotsAvail : Nat) (VecShell : SepProp)
+  (physAvail slotsAvail : Nat) (ab : AllocaId → BitVec 64) (VecShell : SepProp)
+  {tailPost : List Val → SepProp}
 
-private theorem ds_body_7c (rb0 : MachineRegs)
+/-- `B25..B26`: unknown top-level field -> `skip_field(..., 100)` -> `B122` or `B134`. -/
+private theorem wp_ds_25 (fuel : Nat)
+    (hB2 : DsB2Cont deps vecHdrPtr sretPtr dq bs physAvail slotsAvail ab (tailPost := tailPost)
+      dataPtr VecShell fuel)
     (hreclose_vec : (ptsTo dataPtr dq bs ∗ VecShell) ⊢ SpqrByteVecOwn block vecHdrPtr dq bs)
+    (hab : AllocaBaseBoundsOk spqrDecodeStateIR.allocas ab)
     (hbs_ne : bs ≠ []) (hbs_max : bs.length ≤ deps.codec.maxWireLen)
-    (hsret_b : sretPtr.toNat + 0x160 ≤ 2 ^ 64) (hsret_al : sretPtr.toNat % 8 = 0)
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_b : 0x580 ≤ rb0.sp.toNat) :
+    (hsret_b : sretPtr.toNat + 0x160 ≤ 2 ^ 64)
+    (curM : PqRatchetState) (cur rest : List (BitVec 8)) (tag : BitVec 32) (wt : WireType)
+    (keyVal : BitVec 64) (curPhys curSlots : Nat) (v8 : BitVec 128)
+    (hne_cur : cur ≠ []) (hrest_fuel : rest.length ≤ fuel) (hcur_le : cur.length ≤ bs.length)
+    (hr_lt_cur : rest.length < cur.length)
+    (hvec_cur : pqMaxVecLen curM + cur.length ≤ deps.codec.maxVecCap)
+    (hlinks_cur : pqChainLinksLen curM + cur.length ≤ deps.maxEpochCap)
+    (hv8 : v8.truncate 64 = 1#64) (hwt_tr8 : wt.toU32.truncate 8 = (keyVal &&& 7#64).truncate 8)
+    (hdk : decodeKey cur = .ok ((tag, wt), rest))
+    (hne : tag ≠ 1#32 ∧ tag ≠ 2#32 ∧ tag ≠ 3#32)
+    (hbud : TopLoopBudgetU deps bs physAvail slotsAvail curM cur curPhys curSlots)
+    (hloop : mergeLoopBin PqRatchetState.mergeField bs.length default bs 0 RECURSION_LIMIT =
+      mergeLoopBin PqRatchetState.mergeField cur.length curM cur 0 RECURSION_LIMIT) :
+    (ctx ∗
+     ptsToUninit (ab 0) 0x150 ∗
+     ProstSubCursorOwn (ab 1) (ab 0 + 0x150#64) dataPtr bs rest ∗
+     ptsTo dataPtr dq bs ∗ VecShell ∗
+     PqRatchetStatePBOwn block (ab 0 + 0x160#64) .full curM ∗
+     ptsToUninit (ab 0 + 0x2c0#64) 0x250 ∗
+     ptsToUninit sretPtr 0x160 ∗
+     heap curPhys curSlots) ⊢
+    DsWp deps vecHdrPtr sretPtr dq bs physAvail slotsAvail ab (tailPost := tailPost)
+      25 [.i64 (keyVal &&& 7#64), .i64 (BitVec.zeroExtend 64 tag),
+          .i64 0x8000000000000006#64, .i64 sretPtr, .i64 nicheMinus2Word,
+          .i64 8#64, .i64 1#64, .v128 v8, .i64 vecNoneNicheWord] := by
+  have hlin : mode = .linear := topLoopBudgetU_lin_of_skip hne_cur hdk hne.1 hne.2.1 hne.2.2 hbud
+  subst hlin
+  have hsk_stk : deps.codec.skipStack ≤ deps.calleeStackU := by
+    have h1 := deps.calleeStackU_bounds.2.2.2.2.2.2.1 rfl
+    have h2 := deps.codec.baseCalleeStack_bounds.2.1; omega
+  have hchk_sk := ds_chk_skipField pl deps.calleeStackU _ hsk_stk
+  have hsym_sk := ds_symAddr_7 pl deps.calleeStackU
+  have hmax_lt := deps.codec.h_maxWireLen_lt
+  rcases hbud with ⟨hp_in, hs_in, hpa, hsa⟩
+  have hep_b := deps.codec.errPhys_bounds; have hes_b := deps.codec.errSlots_bounds
+  have hm_cur_p := Nat.mul_le_mul_left deps.topStepPhys (show bs.length - cur.length ≤ bs.length by omega)
+  have hm_cur_s := Nat.mul_le_mul_left deps.topStepSlots (show bs.length - cur.length ≤ bs.length by omega)
+  dsimp only [SpqrDecodeStateDepsU.physNeedU, SpqrDecodeStateDepsU.slotsNeedU] at hp_in hs_in
+  iStart as [#hctx hu150 hcur hdata hvs hpq hu2c0 hsret hh]
+  have hsk_spec := fnSpecAt_atom_add_zero (fnSpecAt_subSkipField
+    (sub_skip_field_u_ok deps.codec rfl wt tag 100 (ab 1) (ab 0 + 0x150#64) dataPtr dq bs rest
+      curPhys curSlots (by omega)))
+  rw [← hsym_sk] at hsk_spec
+  iDestruct (hsk_spec) with [#hctx] as #hsk
+  wp_steps
+  wp_call (subSkipFieldV2Spec heap block wt tag 100 (ab 1) (ab 0 + 0x150#64) dataPtr dq bs rest
+    curPhys curSlots deps.codec.skipPhys deps.codec.skipSlots deps.codec.skipStack)
+  dsimp only [subSkipFieldV2Spec, CallSpec.fn4, CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64]
+  iSplitL [hcur hdata hh]
+  · iSplit
+    · exact ⟨hwt_tr8.symm, by bv_omega, rfl, by decide, by decide, by omega, by omega⟩
+    · iFrame
+  · iIntros %retSk hpostSk; iClear hsk
+    rcases hne with ⟨ht1, ht2, ht3⟩
+    rcases hsk_r : skipField wt tag rest 100 with e_sk | rest'
+    · dsimp only
+      iDestruct hpostSk as ⟨%pa', %sa', %hpe, h1_p, hu150_16, hdata', herr, hh'⟩
+      rcases hpe with ⟨hpa', hsa'⟩
+      iDestruct (err_ptr_ne_zero (block := block) (errPtr := retSk) (k := 0)) with [herr] as [%hne0 herr]
+      have hmf : PqRatchetState.mergeField curM tag wt rest 100 = .error e_sk := by
+        simp [PqRatchetState.mergeField, beq_false_of_ne ht1, beq_false_of_ne ht2,
+          beq_false_of_ne ht3, hsk_r, Bind.bind, Except.bind]
+      have hdec := spqrDecodeState_err_of_loopBin hbs_ne (hloop.trans (topLoopBin_err_of_field hne_cur hdk hmf))
+      wp_steps; wp_branch hcz
+      · exfalso; exact hne0 (by simpa using hcz)
+      · wp_block; dsimp only [spqrDecodeState_ir_26]; wp_jump
+        iMod (ptsTo_u64_to_uninit (ab 1) (ab 0 + 0x150#64)) with [h1_p] as ha1
+        have hu160_m : (ptsToUninit (ab 0) 0x150 ∗ ptsToUninit (ab 0 + 0x150#64) 16) =
+            ptsToUninit (ab 0) 0x160 := (ptsToUninit_split_len (ab 0) 0x150 16 (by decide)).symm
+        iDestruct (hreclose_vec) with [hdata' hvs] as hvec
+        iApply (wp_ds_134 deps vecHdrPtr sretPtr dq bs physAvail slotsAvail ab
+          curM retSk 0 pa' sa' rfl hdec hab hsret_b
+          (by dsimp only [SpqrDecodeStateDepsU.physNeedU]; omega)
+          (by dsimp only [SpqrDecodeStateDepsU.slotsNeedU]; omega))
+        rw [← hu160_m]; iFrame
+    · dsimp only
+      iDestruct hpostSk as ⟨%hret0, hcur', hdata', hh'⟩
+      have ⟨hle_sk, _⟩ := skipField_suffix hsk_r
+      have hmf : PqRatchetState.mergeField curM tag wt rest 100 = .ok (curM, rest') := by
+        simp [PqRatchetState.mergeField, beq_false_of_ne ht1, beq_false_of_ne ht2,
+          beq_false_of_ne ht3, hsk_r, Bind.bind, Except.bind]
+      have hloop' := hloop.trans (topLoopBin_step_ok hne_cur hdk hmf)
+      have hbud' : TopLoopBudgetU deps bs physAvail slotsAvail curM rest' curPhys curSlots := by
+        have hm1 := Nat.mul_le_mul_left deps.topStepPhys (show bs.length - cur.length ≤ bs.length - rest'.length by omega)
+        have hm2 := Nat.mul_le_mul_left deps.topStepSlots (show bs.length - cur.length ≤ bs.length - rest'.length by omega)
+        exact ⟨hp_in, hs_in, by omega, by omega⟩
+      wp_steps; wp_branch hcz
+      · iDestruct (subCursor_expose_len (ab 1) (ab 0 + 0x150#64) dataPtr bs rest') with [hcur'] as
+          ⟨%R_c, %hrest'_drop, h158, hRc, %hback⟩
+        iDestruct (hback) with [h158 hRc] as hcur''
+        iApply (wp_ds_122 deps vecHdrPtr sretPtr dq bs physAvail slotsAvail ab dataPtr VecShell fuel
+          hB2 hreclose_vec hab hbs_ne (by omega) hsret_b curM rest' curPhys curSlots _
+          (by omega) (by omega) hrest'_drop (by omega) (by omega) (v8_after_call hv8) hbud' hloop')
+        iFrame
+      · exfalso; simp [hret0] at hcz
+
+/-- `B2..B8`: inductive top-level `PqRatchetState::decode` key loop. -/
+private theorem wp_ds_2 (hreclose_vec : (ptsTo dataPtr dq bs ∗ VecShell) ⊢ SpqrByteVecOwn block vecHdrPtr dq bs)
+    (hab : AllocaBaseBoundsOk spqrDecodeStateIR.allocas ab)
+    (hbs_ne : bs ≠ []) (hbs_max : bs.length ≤ deps.codec.maxWireLen)
+    (hsret_b : sretPtr.toNat + 0x160 ≤ 2 ^ 64) :
     ∀ (fuel : Nat),
-      DsIH deps vecHdrPtr sretPtr dataPtr dq bs physAvail slotsAvail VecShell rb0 fuel := by
+      DsB2Cont deps vecHdrPtr sretPtr dq bs physAvail slotsAvail ab (tailPost := tailPost)
+        dataPtr VecShell fuel := by
   intro fuel
   induction fuel using Nat.strongRecOn with
   | ind fuel ih_strong =>
-    intro curM cur curPhys curSlots rb hne_cur hfuel hcur_le hvec_cur hlinks_cur hbud hvc hloop
-    let sp := rb0.sp - 0x580#64
-    have _hcode := deps.h_code_ds
-    have hv80 := veneerAt_of_all deps.h_ven_ds (off := 0x80)
-    have hmax_lt := deps.codec.h_maxWireLen_lt
-    have ⟨hsp_al, _, _, _, _, _, _, _⟩ := ds_sp_bounds hsp0 hsp_b
+    intro curM cur curPhys curSlots v8 hne_cur hfuel hcur_le _hcur_drop hvec_cur hlinks_cur hv8 hbud hloop
+    have hstk := deps.calleeStackU_bounds
+    have hchk_dv := ds_chk_decodeVarint pl deps.calleeStackU deps.codec.varintStack hstk.2.2.1
+    have hsym_dv := ds_symAddr_9 pl deps.calleeStackU
     have hcur_pos : 0 < cur.length := List.length_pos_iff.mpr hne_cur
-    have hneed_dv : deps.codec.varintStack ≤ deps.calleeStackU := deps.calleeStackU_bounds.2.2.1
     have ⟨hdv_p, hdv_s, hdv_ok⟩ := topLoopBudgetU_has_varint hne_cur hbud
-    have hlin_err_bud : mode = .linear →
-        6 * deps.codec.errPhys ≤ curPhys ∧ 6 * deps.codec.errSlots ≤ curSlots ∧
+    have hlin_err : mode = .linear →
+        prostErrStepPhys ≤ curPhys ∧ prostErrStepSlots ≤ curSlots ∧
         physAvail - deps.physNeedU bs ≤ curPhys - prostErrStepPhys ∧
         slotsAvail - deps.slotsNeedU bs ≤ curSlots - prostErrStepSlots ∧
         physAvail - deps.physNeedU bs ≤ curPhys - deps.codec.varintPhys ∧
         slotsAvail - deps.slotsNeedU bs ≤ curSlots - deps.codec.varintSlots := by
       intro hm; subst hm
-      rcases hbud with ⟨hp_need, hs_need, hp_cur, hs_cur⟩
+      rcases hbud with ⟨hp_in, hs_in, hpa, hsa⟩
       have hep_b := deps.codec.errPhys_bounds; have hes_b := deps.codec.errSlots_bounds
-      dsimp only [SpqrDecodeStateDepsU.physNeedU, SpqrDecodeStateDepsU.slotsNeedU] at hp_need hs_need ⊢
       have hm1 := Nat.mul_le_mul_left deps.topStepPhys (show bs.length - cur.length ≤ bs.length by omega)
       have hm2 := Nat.mul_le_mul_left deps.topStepSlots (show bs.length - cur.length ≤ bs.length by omega)
+      dsimp only [SpqrDecodeStateDepsU.physNeedU, SpqrDecodeStateDepsU.slotsNeedU] at hp_in hs_in ⊢
       exact ⟨by omega, by omega, by omega, by omega, by omega, by omega⟩
-    conv in regsOwn _ => rw [vnRegs_norm hvc]
-    sym_steps to 0x80
-    rw [x29_sub_8_eq rb0.sp]
-    sym_call (sub_decode_varint_u_ok deps.codec ((rb0.sp - 0x580#64) + 0x518#64)
-      ((rb0.sp - 0x580#64) + 0x150#64) dataPtr dq bs cur curPhys curSlots (by omega) hdv_ok)
-    rcases hdv_k : decodeVarint cur with edv | ⟨keyVal, rest⟩
-    · dsimp only; sym_open_inv as ⟨pa', sa', hx0_ret, hpa_sub, hsa_sub⟩
-      have hdk_none : (decodeKey cur).toOption = none := by
-        unfold decodeKey; simp [hdv_k, Bind.bind, Except.bind, Except.toOption]
-      have hlin : mode = .linear := topLoopBudgetU_lin_of_dk_err hne_cur hdk_none hbud
-      subst hlin
-      have ⟨_, _, _, _, hpa_v, hsa_v⟩ := hlin_err_bud rfl
-      have hdec_err := spqrDecodeState_err_of_loopBin hbs_ne
-        (hloop.trans (topLoopBin_err_of_dk hne_cur hdk_none))
-      conv in regsOwn _ => rw [regs_with_x0 hx0_ret]
-      sym_steps to 0x974; sym_bind_regs rb974
-      have hvc' := vnCore_call hvc rb974 hcs
-      apply Reaches.bupd_left
-      · apply Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢
-          (ptsToUninit sp 0x150 ∗ ptsToU64 (sp + 0x518#64) .full (sp + 0x150#64) ∗
-           ptsToUninit (sp + 0x150#64) 16) ∗ _)
-        exact bupd_frame_right _ (forget_err_cursor_ds sp)
-      · refine Reaches.mono_pre ?_
-          (decode_state_err974 deps vecHdrPtr sretPtr dq bs physAvail slotsAvail rb0 rb974
-            curM 0 pa' sa' rfl hdec_err hsret_b hsret_al hsp0 hsp_b hvc'.1
-            (by omega) (by omega))
-        apply Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ (ptsTo dataPtr dq bs ∗ VecShell) ∗ _)
-        exact Entails.trans (sepConj_mono_left _ hreclose_vec) (by dsimp only [rb974, sp]; sep_perm)
-    · dsimp only; sym_open_inv as ⟨hx0_ret, hx1_ret⟩
-      have ⟨hlt_dv, _⟩ := decodeVarint_suffix hdv_k
-      conv in regsOwn _ => rw [regs_with_x0_x1 hx0_ret hx1_ret]
-      sym_steps to 0x90; sym_bind_regs rb90
-      have hx20_90 : rb90.x20 = keyVal := by dsimp only [rb90]
-      have hvc_dv := vnCore_call hvc rb90 hcs
-      conv in regsOwn _ => rw [vnRegs_norm hvc_dv, hx20_90]
-      sym_branch hhi32
-      · have hhi_ne : keyVal >>> 32 ≠ 0#64 := bne_iff_ne.mp hhi32
-        have hdk_err := decodeKey_err_of_hi32 hdv_k hhi_ne
-        have hlin : mode = .linear := topLoopBudgetU_lin_of_dk_err hne_cur hdk_err hbud
-        subst hlin
-        have ⟨hrem6_p, hrem6_s, hp_rem_base, hs_rem_base, _, _⟩ := hlin_err_bud rfl
-        have hep_b := deps.codec.errPhys_bounds; have hes_b := deps.codec.errSlots_bounds
-        have hdec_err := spqrDecodeState_err_of_loopBin hbs_ne
-          (hloop.trans (topLoopBin_err_of_dk hne_cur hdk_err))
-        sep_rw [Entails.of_eq (split_2c0_err694 (rb0.sp - 0x580#64))]
-        sym_steps to 0x694; sym_bind_regs rb694
-        have hvc' := vnCore_step hvc_dv rb694
-        apply Reaches.bupd_left
-        · apply Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢
-            (ptsToUninit sp 0x150 ∗
-             ProstSubCursorOwn (sp + 0x518#64) (sp + 0x150#64) dataPtr bs rest) ∗ _)
-          exact bupd_frame_right _ (forget_sub_cursor_ds sp dataPtr bs rest)
-        · have hu_tail : ptsToUninit ((rb0.sp - 0x580#64) + 0x2c8#64 + BitVec.ofNat 64 (leBytes64 keyVal).length)
-              (40 - (leBytes64 keyVal).length) = ptsToUninit ((rb0.sp - 0x580#64) + 0x2d0#64) 32 := by
-            rw [length_leBytes64, BitVec.add_assoc, show (0x2c8#64 + BitVec.ofNat 64 8) = 0x2d0#64 from rfl]
-          refine Reaches.mono_pre ?_
-            (decode_state_err694 deps vecHdrPtr sretPtr dq bs physAvail slotsAvail rb0 rb694
-              curM (leBytes64 keyVal) curPhys curSlots rfl hdec_err hsret_b hsret_al hsp0 hsp_b hvc'.1
-              (by rw [length_leBytes64]; decide) ⟨4, by decide, rfl⟩
-              (by omega) (by omega) hp_rem_base hs_rem_base)
-          dsimp only [sp]; rw [hu_tail]
-          apply Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ (ptsTo dataPtr dq bs ∗ VecShell) ∗ _)
-          exact Entails.trans (sepConj_mono_left _ hreclose_vec) (by sep_perm)
-      · have hhi_eq : keyVal >>> 32 = 0#64 := bne_eq_false_iff_eq.mp hhi32
-        sym_steps to 0x9c; sym_branch hwt6
-        · have hdk_err := decodeKey_err_of_wt_ge6 hdv_k hhi_eq (wt_not_lt6 (by simpa using hwt6))
-          have hlin : mode = .linear := topLoopBudgetU_lin_of_dk_err hne_cur hdk_err hbud
-          subst hlin
-          have ⟨hrem6_p, hrem6_s, hp_rem_base, hs_rem_base, _, _⟩ := hlin_err_bud rfl
-          have hep_b := deps.codec.errPhys_bounds; have hes_b := deps.codec.errSlots_bounds
-          have hdec_err := spqrDecodeState_err_of_loopBin hbs_ne
-            (hloop.trans (topLoopBin_err_of_dk hne_cur hdk_err))
-          sep_rw [Entails.of_eq (split_2c0_err694 (rb0.sp - 0x580#64))]
-          sym_steps to 0x694; sym_bind_regs rb694
-          have hvc' := vnCore_step hvc_dv rb694
-          apply Reaches.bupd_left
-          · apply Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢
-              (ptsToUninit sp 0x150 ∗
-               ProstSubCursorOwn (sp + 0x518#64) (sp + 0x150#64) dataPtr bs rest) ∗ _)
-            exact bupd_frame_right _ (forget_sub_cursor_ds sp dataPtr bs rest)
-          · have hu_tail : ptsToUninit ((rb0.sp - 0x580#64) + 0x2c8#64 + BitVec.ofNat 64 (leBytes64 (keyVal &&& 7#64)).length)
-                (40 - (leBytes64 (keyVal &&& 7#64)).length) = ptsToUninit ((rb0.sp - 0x580#64) + 0x2d0#64) 32 := by
-              rw [length_leBytes64, BitVec.add_assoc, show (0x2c8#64 + BitVec.ofNat 64 8) = 0x2d0#64 from rfl]
-            refine Reaches.mono_pre ?_
-              (decode_state_err694 deps vecHdrPtr sretPtr dq bs physAvail slotsAvail rb0 rb694
-                curM (leBytes64 (keyVal &&& 7#64)) curPhys curSlots rfl hdec_err hsret_b hsret_al hsp0 hsp_b hvc'.1
-                (by rw [length_leBytes64]; decide) ⟨3, by decide, rfl⟩
-                (by omega) (by omega) hp_rem_base hs_rem_base)
-            dsimp only [sp]; rw [hu_tail]
-            apply Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ (ptsTo dataPtr dq bs ∗ VecShell) ∗ _)
-            exact Entails.trans (sepConj_mono_left _ hreclose_vec) (by sep_perm)
-        · have hwt_lt : (keyVal &&& 7#64).toNat < 6 := wt_lt6 (by simpa using hwt6)
-          sym_steps to 0xa4; sym_branch htag0
-          · have ht0 : (keyVal.truncate 32) >>> 3 = 0#32 := by rw [← w_lsr3_eq]; simpa using htag0
-            have hdk_err := decodeKey_err_of_zero_tag hdv_k hhi_eq hwt_lt ht0
+    iStart as [#hctx hu150 hcur hdata hvs hpq hu2c0 hsret hh]
+    have hdv_spec := fnSpecAt_atom_add_zero (fnSpecAt_subDecodeVarint
+      (sub_decode_varint_u_ok deps.codec (ab 1) (ab 0 + 0x150#64) dataPtr dq bs cur
+        curPhys curSlots (by omega) hdv_ok))
+    rw [← hsym_dv] at hdv_spec
+    iDestruct (hdv_spec) with [#hctx] as #hdv
+    wp_steps
+    wp_call (subDecodeVarintV2Spec heap block (ab 1) (ab 0 + 0x150#64) dataPtr dq bs cur
+      curPhys curSlots deps.codec.varintPhys deps.codec.varintSlots deps.codec.varintStack)
+    dsimp only [subDecodeVarintV2Spec, CallSpec.fn1_pair, CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL [hcur hdata hh]
+    · iSplit; · exact ⟨rfl, hdv_p, hdv_s⟩
+      · iFrame
+    · iIntros %ret0 %ret1 hpostDv; iClear hdv
+      rcases hdv_k : decodeVarint cur with edv | ⟨keyVal, rest⟩
+      · dsimp only
+        iDestruct hpostDv as ⟨%pa', %sa', %hpe, h1_p, hu150_16, hdata', herr, hh'⟩
+        rcases hpe with ⟨hret0_1, hpa', hsa'⟩
+        have hdk_none : (decodeKey cur).toOption = none := by
+          unfold decodeKey; simp [hdv_k, Bind.bind, Except.bind, Except.toOption]
+        have hlin : mode = .linear := topLoopBudgetU_lin_of_dk_err hne_cur hdk_none hbud
+        subst hlin; have ⟨_, _, _, _, hpa_v, hsa_v⟩ := hlin_err rfl
+        have hdec := spqrDecodeState_err_of_loopBin hbs_ne (hloop.trans (topLoopBin_err_of_dk hne_cur hdk_none))
+        wp_steps; wp_branch hbit
+        · iMod (ptsTo_u64_to_uninit (ab 1) (ab 0 + 0x150#64)) with [h1_p] as ha1
+          have hu160_m : (ptsToUninit (ab 0) 0x150 ∗ ptsToUninit (ab 0 + 0x150#64) 16) =
+              ptsToUninit (ab 0) 0x160 := (ptsToUninit_split_len (ab 0) 0x150 16 (by decide)).symm
+          iDestruct (hreclose_vec) with [hdata' hvs] as hvec
+          iApply (wp_ds_179 deps vecHdrPtr sretPtr dq bs physAvail slotsAvail ab
+            curM ret1 0 pa' sa' rfl hdec hab hsret_b (by omega) (by omega))
+          rw [← hu160_m]; iFrame
+        · exfalso; simp [hret0_1] at hbit
+      · dsimp only
+        iDestruct hpostDv as ⟨%hpok, hcur', hdata', hh'⟩
+        rcases hpok with ⟨hret0_0, hret1_kv⟩
+        have ⟨hlt_dv, _⟩ := decodeVarint_suffix hdv_k
+        wp_steps; wp_branch hbit
+        · exfalso; simp [hret0_0] at hbit
+        · rw [hret1_kv]
+          wp_steps; wp_branch hhi
+          · have hdk_err := decodeKey_err_of_hi32 hdv_k (bne_iff_ne.mp hhi)
             have hlin : mode = .linear := topLoopBudgetU_lin_of_dk_err hne_cur hdk_err hbud
-            subst hlin
-            have ⟨hrem6_p, hrem6_s, hp_rem_base, hs_rem_base, _, _⟩ := hlin_err_bud rfl
-            have hep_b := deps.codec.errPhys_bounds; have hes_b := deps.codec.errSlots_bounds
-            have hdec_err := spqrDecodeState_err_of_loopBin hbs_ne
-              (hloop.trans (topLoopBin_err_of_dk hne_cur hdk_err))
-            sep_rw [Entails.of_eq (split_2c0_err690 (rb0.sp - 0x580#64))]
-            sym_steps to 0x694; sym_bind_regs rb694
-            have hvc' := vnCore_step hvc_dv rb694
-            apply Reaches.bupd_left
-            · apply Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢
-                (ptsToUninit sp 0x150 ∗
-                 ProstSubCursorOwn (sp + 0x518#64) (sp + 0x150#64) dataPtr bs rest) ∗ _)
-              exact bupd_frame_right _ (forget_sub_cursor_ds sp dataPtr bs rest)
-            · have hnil : ptsTo ((rb0.sp - 0x580#64) + 0x2c8#64) .full ([] : List (BitVec 8)) = emp :=
-                Carbon.ptsTo_nil _ _
-              have hu_tail : ptsToUninit ((rb0.sp - 0x580#64) + 0x2c8#64 + BitVec.ofNat 64 ([] : List (BitVec 8)).length)
-                  (40 - ([] : List (BitVec 8)).length) = ptsToUninit ((rb0.sp - 0x580#64) + 0x2c8#64) 40 := by
-                simp only [List.length_nil, BitVec.add_zero, Nat.sub_zero]
-              refine Reaches.mono_pre ?_
-                (decode_state_err694 deps vecHdrPtr sretPtr dq bs physAvail slotsAvail rb0 rb694
-                  curM [] curPhys curSlots rfl hdec_err hsret_b hsret_al hsp0 hsp_b hvc'.1
-                  (by simp) ⟨5, by decide, rfl⟩
-                  (by omega) (by omega) hp_rem_base hs_rem_base)
-              dsimp only [sp]; rw [hnil, hu_tail]
-              apply Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ (ptsTo dataPtr dq bs ∗ VecShell) ∗ _)
-              exact Entails.trans (sepConj_mono_left _ hreclose_vec) (by sep_perm)
-          · have htag_ne0 : (keyVal.truncate 32) >>> 3 ≠ 0#32 := by rw [← w_lsr3_eq]; simpa using htag0
-            obtain ⟨wt, hwt_tr8, _, _, hdk⟩ := decodeKey_ok_of_checks hdv_k hhi_eq hwt_lt htag_ne0
-            sym_bind_regs rba8
-            have hx1_rba8 : rba8.x1.truncate 32 = (keyVal.truncate 32) >>> 3 := by
-              dsimp only [rba8]; bv_omega
-            exact Reaches.mono_pre (by sep_perm)
-              (ds_dispatch_a8 deps vecHdrPtr sretPtr dataPtr dq bs physAvail slotsAvail VecShell
-                (fuel := cur.length - 1)
-                (fun m' c' p' s' r' hne' hf_le => ih_strong (cur.length - 1) (by omega) m' c' p' s' r' hne' hf_le)
-                hreclose_vec hbs_ne hbs_max hsret_b hsret_al hsp0 hsp_b
-                curM cur rest ((keyVal.truncate 32) >>> 3) wt curPhys curSlots rba8
-                hne_cur (by omega) hcur_le hlt_dv hvec_cur hlinks_cur hdk hbud
-                (vnCore_step hvc_dv rba8) (and7_eq_wt_u64 hwt_lt hwt_tr8)
-                hx1_rba8 hloop)
+            subst hlin; have ⟨hp1, hs1, hpa_rem, hsa_rem, _, _⟩ := hlin_err rfl
+            have hdec := spqrDecodeState_err_of_loopBin hbs_ne (hloop.trans (topLoopBin_err_of_dk hne_cur hdk_err))
+            iMod (forget_sub_cursor_v2 ab dataPtr bs rest) with [hu150 hcur'] as [hu160 ha1]
+            iDestruct (hreclose_vec) with [hdata' hvs] as hvec
+            iApply (wp_ds_130 deps vecHdrPtr sretPtr dq bs physAvail slotsAvail ab
+              curM keyVal curPhys curSlots rfl hdec hab hsret_b hp1 hs1 hpa_rem hsa_rem)
+            iFrame
+          · have hhi_eq : keyVal >>> 32 = 0#64 := bne_eq_false_iff_eq.mp hhi
+            wp_steps; wp_branch hwt6
+            · have hdk_err := decodeKey_err_of_wt_ge6 hdv_k hhi_eq (wt_not_lt6 (by simpa using hwt6))
+              have hlin : mode = .linear := topLoopBudgetU_lin_of_dk_err hne_cur hdk_err hbud
+              subst hlin; have ⟨hp1, hs1, hpa_rem, hsa_rem, _, _⟩ := hlin_err rfl
+              have hdec := spqrDecodeState_err_of_loopBin hbs_ne (hloop.trans (topLoopBin_err_of_dk hne_cur hdk_err))
+              iMod (forget_sub_cursor_v2 ab dataPtr bs rest) with [hu150 hcur'] as [hu160 ha1]
+              iDestruct (hreclose_vec) with [hdata' hvs] as hvec
+              iApply (wp_ds_131 deps vecHdrPtr sretPtr dq bs physAvail slotsAvail ab
+                curM (keyVal &&& 7#64) curPhys curSlots rfl hdec hab hsret_b hp1 hs1 hpa_rem hsa_rem)
+              iFrame
+            · have hwt_lt : (keyVal &&& 7#64).toNat < 6 := wt_lt6 (by simpa using hwt6)
+              wp_steps; wp_branch htag0
+              · have hdk_err := decodeKey_err_of_zero_tag hdv_k hhi_eq hwt_lt (by simpa using htag0)
+                have hlin : mode = .linear := topLoopBudgetU_lin_of_dk_err hne_cur hdk_err hbud
+                subst hlin; have ⟨hp1, hs1, hpa_rem, hsa_rem, _, _⟩ := hlin_err rfl
+                have hdec := spqrDecodeState_err_of_loopBin hbs_ne (hloop.trans (topLoopBin_err_of_dk hne_cur hdk_err))
+                iMod (forget_sub_cursor_v2 ab dataPtr bs rest) with [hu150 hcur'] as [hu160 ha1]
+                iDestruct (hreclose_vec) with [hdata' hvs] as hvec
+                iApply (wp_ds_132 deps vecHdrPtr sretPtr dq bs physAvail slotsAvail ab
+                  curM curPhys curSlots rfl hdec hab hsret_b hp1 hs1 hpa_rem hsa_rem)
+                iFrame
+              · have htag_ne0 : (keyVal.truncate 32) >>> 3 ≠ 0#32 := by simpa using htag0
+                obtain ⟨wt, hwt_tr8, _, _, hdk⟩ := decodeKey_ok_of_checks hdv_k hhi_eq hwt_lt htag_ne0
+                let tag : BitVec 32 := (keyVal.truncate 32) >>> 3
+                have htag_tr : (BitVec.zeroExtend 64 tag).truncate 32 = tag := by bv_omega
+                have ih_next := ih_strong (cur.length - 1) (by omega)
+                wp_steps; wp_branch ht3
+                · have ht3_eq : tag = 3#32 := htag_tr.symm.trans (by simpa [tag] using ht3)
+                  rw [and7_eq_wt_u64 hwt_lt hwt_tr8]
+                  iApply (wp_ds_21 deps vecHdrPtr sretPtr dataPtr dq bs physAvail slotsAvail ab VecShell
+                    (cur.length - 1) ih_next hreclose_vec hab hbs_ne hbs_max hsret_b curM cur rest wt
+                    curPhys curSlots _ (by omega) hlt_dv hcur_le hvec_cur hlinks_cur (v8_after_call hv8)
+                    (by rwa [← ht3_eq]) hbud hloop)
+                  iFrame
+                · have ht3_ne : tag ≠ 3#32 := fun h => by
+                    have h' : (BitVec.zeroExtend 64 tag).truncate 32 ≠ 3#32 := by simpa [tag] using ht3
+                    exact h' (htag_tr.trans h)
+                  wp_steps; wp_branch ht2
+                  · have ht2_eq : tag = 2#32 := htag_tr.symm.trans (by simpa [tag] using ht2)
+                    iApply (wp_ds_15 deps vecHdrPtr sretPtr dataPtr dq bs physAvail slotsAvail ab VecShell
+                      (cur.length - 1) ih_next hreclose_vec hab hbs_ne hbs_max hsret_b curM cur rest wt
+                      keyVal curPhys curSlots _ hne_cur (Nat.le_refl _) hcur_le hlt_dv hvec_cur hlinks_cur
+                      (v8_after_call hv8) hwt_tr8 (by rwa [← ht2_eq]) hbud hloop)
+                    iFrame
+                  · have ht2_ne : tag ≠ 2#32 := fun h => by
+                      have h' : (BitVec.zeroExtend 64 tag).truncate 32 ≠ 2#32 := by simpa [tag] using ht2
+                      exact h' (htag_tr.trans h)
+                    wp_steps; wp_branch ht1
+                    · have ht1_ne : tag ≠ 1#32 := fun h => by
+                        have h' : (BitVec.zeroExtend 64 tag).truncate 32 ≠ 1#32 := by simpa [tag] using ht1
+                        exact h' (htag_tr.trans h)
+                      iApply (wp_ds_25 deps vecHdrPtr sretPtr dataPtr dq bs physAvail slotsAvail ab VecShell
+                        (cur.length - 1) ih_next hreclose_vec hab hbs_ne hbs_max hsret_b curM cur rest tag wt
+                        keyVal curPhys curSlots _ hne_cur (by omega) hcur_le hlt_dv hvec_cur hlinks_cur
+                        (v8_after_call hv8) hwt_tr8 hdk ⟨ht1_ne, ht2_ne, ht3_ne⟩ hbud hloop)
+                      iFrame
+                    · have ht1_eq : tag = 1#32 := htag_tr.symm.trans (by simpa [tag] using ht1)
+                      rw [and7_eq_wt_u64 hwt_lt hwt_tr8]
+                      iApply (wp_ds_9 deps vecHdrPtr sretPtr dataPtr dq bs physAvail slotsAvail ab VecShell
+                        (cur.length - 1) ih_next hreclose_vec hab hbs_ne hbs_max hsret_b curM cur rest wt
+                        curPhys curSlots _ (by omega) hlt_dv hcur_le hvec_cur hlinks_cur (v8_after_call hv8)
+                        (by rwa [← ht1_eq]) hbud hloop)
+                      iFrame
 
-end DecodeStateBody
+end OuterLoop
 
-/-! ## 2. Unified & Legacy Top-Level `AbiCallOk` (`spqr_decode_state_deps_u_ok`, `spqr_decode_state_deps_ok`) -/
+/-! ## 3. Entry Block (`B0..B1`), `FnV2Ok`, & Top-Level `AbiCallOk` -/
+
+/-- Pack initialized `B1` stack stores (including `storePair64` at `ab 0 + 0x158`) into
+`ProstSubCursorOwn` + `PqRatchetStatePBOwn ... default` and enter `wp_ds_2`. -/
+private theorem wp_ds_1_handoff {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {mode : BudgetMode}
+    {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
+    (deps : SpqrDecodeStateDepsU onExit pl ctx mode heap block)
+    (vecHdrPtr sretPtr bufPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
+    (physAvail slotsAvail : Nat) (ab : AllocaId → BitVec 64) (VecShell : SepProp)
+    {tailPost : List Val → SepProp}
+    {t1 t2 t3 : List (BitVec 8)}
+    (hreclose_vec : (ptsTo bufPtr dq bs ∗ VecShell) ⊢ SpqrByteVecOwn block vecHdrPtr dq bs)
+    (hab : AllocaBaseBoundsOk spqrDecodeStateIR.allocas ab)
+    (hbs_ne : bs ≠ []) (hbs_max : bs.length ≤ deps.codec.maxWireLen)
+    (hsret_b : sretPtr.toNat + 0x160 ≤ 2 ^ 64)
+    (hbuf_b : bufPtr.toNat + bs.length ≤ 2 ^ 64)
+    (hp_need : deps.physNeedU bs ≤ physAvail) (hs_need : deps.slotsNeedU bs ≤ slotsAvail)
+    (hcan : mode = .canon →
+      (mergeLoopCanon PqRatchetState.mergeField pqRatchetStepCanon bs.length () default bs 0 100).isSome = true)
+    (ht1 : t1.length = 40) (ht2 : t2.length = 72) (ht3 : t3.length = 216) :
+    (ctx ∗
+     ptsToUninit (ab 0) 0x150 ∗
+     ptsTo (ab 1) .full (leBytes64 (ab 0 + 0x150#64)) ∗
+     ptsTo (ab 0 + 0x150#64) .full (leBytes64 bufPtr) ∗
+     ptsTo (ab 0 + 0x158#64) .full (leBytes64 (BitVec.ofNat 64 bs.length)) ∗
+     ptsTo (ab 0 + BitVec.ofNat 64 (344 + 8)) .full (leBytes64 vecNoneNicheWord) ∗
+     ptsTo (ab 0 + 0x168#64) .full t1 ∗
+     ptsTo (ab 0 + 0x190#64) .full (leBytes64 vecNoneNicheWord) ∗
+     ptsTo (ab 0 + 0x198#64) .full t2 ∗
+     ptsTo (ab 0 + 0x1e0#64) .full (leBytes64 nicheMinus3Word) ∗
+     ptsTo (ab 0 + 0x1e8#64) .full t3 ∗
+     ptsToUninit (ab 0 + 0x2c0#64) 0x250 ∗
+     ptsTo bufPtr dq bs ∗ VecShell ∗
+     ptsToUninit sretPtr 0x160 ∗
+     heap physAvail slotsAvail) ⊢
+    DsWp deps vecHdrPtr sretPtr dq bs physAvail slotsAvail ab (tailPost := tailPost)
+      2 (dsLoopArgs sretPtr ((word64OfBytesLE cst8_off0Atom.bytes 0).zeroExtend 128)) := by
+  have ⟨hab0, _, hab1, _⟩ := ds_alloca_bounds hab
+  have hmax_lt := deps.codec.h_maxWireLen_lt
+  iStart as [#hctx hu150 ha1 h150 h158 h160 ht1_p h190 ht2_p h1e0 ht3_p hu2c0 hdata hvs hsret hh]
+  have hcur_init :
+      (ptsTo (ab 1) .full (leBytes64 (ab 0 + 0x150#64)) ∗
+       ptsTo (ab 0 + 0x150#64) .full (leBytes64 bufPtr) ∗
+       ptsTo (ab 0 + 0x158#64) .full (leBytes64 (BitVec.ofNat 64 bs.length))) ⊢
+      ProstSubCursorOwn (ab 1) (ab 0 + 0x150#64) bufPtr bs bs := by
+    refine Entails.trans ?_ (prostSubCursorOwn_init (ab 1) (ab 0 + 0x150#64) bufPtr bs)
+    unfold ProstBufCursorOwn ptsToU64
+    rw [show (ab 0 + 0x150#64) + 8#64 = ab 0 + 0x158#64 by rw [BitVec.add_assoc]; rfl]
+    refine pure_sepConj_intro_left
+      ⟨hab1, add_bnd_v2 (p := ab 0) (off := 0x150) (sz := 16) (by omega), hbuf_b⟩ ?_
+    iStart as [a [b c]]; iFrame
+  have hpq_init :
+      (ptsTo (ab 0 + BitVec.ofNat 64 (344 + 8)) .full (leBytes64 vecNoneNicheWord) ∗
+       ptsTo (ab 0 + 0x168#64) .full t1 ∗
+       ptsTo (ab 0 + 0x190#64) .full (leBytes64 vecNoneNicheWord) ∗
+       ptsTo (ab 0 + 0x198#64) .full t2 ∗
+       ptsTo (ab 0 + 0x1e0#64) .full (leBytes64 nicheMinus3Word) ∗
+       ptsTo (ab 0 + 0x1e8#64) .full t3) ⊢
+      PqRatchetStatePBOwn block (ab 0 + 0x160#64) .full default := by
+    have h := pqRatchetStatePBOwn_default_of_niche_pts block (ab 0 + 0x160#64)
+      (add_bnd_v2 (p := ab 0) (off := 0x160) (sz := 0x160) (by omega)) ht1 ht2 ht3
+    rw [show ab 0 + BitVec.ofNat 64 (344 + 8) = ab 0 + 0x160#64 from rfl]
+    rw [show (ab 0 + 0x160#64) + 8#64 = ab 0 + 0x168#64 by rw [BitVec.add_assoc]; rfl,
+        show (ab 0 + 0x160#64) + 0x30#64 = ab 0 + 0x190#64 by rw [BitVec.add_assoc]; rfl,
+        show (ab 0 + 0x160#64) + 0x38#64 = ab 0 + 0x198#64 by rw [BitVec.add_assoc]; rfl,
+        show (ab 0 + 0x160#64) + 0x80#64 = ab 0 + 0x1e0#64 by rw [BitVec.add_assoc]; rfl,
+        show (ab 0 + 0x160#64) + 0x88#64 = ab 0 + 0x1e8#64 by rw [BitVec.add_assoc]; rfl] at h
+    dsimp only [ptsToU64] at h
+    iStart as [a [b [c [d [e f]]]]]; iApply (h); iFrame
+  iDestruct (hcur_init) with [ha1 h150 h158] as hcur
+  iDestruct (hpq_init) with [h160 ht1_p h190 ht2_p h1e0 ht3_p] as hpq
+  iApply (wp_ds_2 deps vecHdrPtr sretPtr bufPtr dq bs physAvail slotsAvail ab VecShell
+    hreclose_vec hab hbs_ne hbs_max hsret_b bs.length
+    default bs physAvail slotsAvail _ hbs_ne (Nat.le_refl _) (Nat.le_refl _) (by simp)
+    (by have := deps.h_maxWire_le_vec; change 0 + bs.length ≤ _; omega)
+    (by have := deps.h_maxWire_le_epoch; change 0 + bs.length ≤ _; omega)
+    (by decide) (topLoopBudgetU_init deps hp_need hs_need hcan) rfl)
+  iFrame
+
+private theorem spqr_decode_state_fnV2Ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {mode : BudgetMode}
+    {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
+    (deps : SpqrDecodeStateDepsU onExit pl ctx mode heap block)
+    (vecHdrPtr sretPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
+    (physAvail slotsAvail : Nat)
+    (hbs_max : bs.length ≤ deps.codec.maxWireLen)
+    (hcan : mode = .canon →
+      (mergeLoopCanon PqRatchetState.mergeField pqRatchetStepCanon bs.length () default bs 0 100).isSome = true) :
+    FnV2Ok onExit (dsCfg pl deps.calleeStackU) ctx spqrDecodeStateIR
+      (spqrDecodeStateV2Spec heap block vecHdrPtr sretPtr dq bs
+        physAvail slotsAvail (deps.physNeedU bs) (deps.slotsNeedU bs) deps.stackNeedU) := by
+  intro ab args hab hmatch
+  obtain ⟨x8, x0, rfl⟩ : ∃ x8 x0, args = [.i64 x8, .i64 x0] := by
+    have hg1 : AtomSep.ABI.V2.RegLoc.gprs 1 = [.x 0] := rfl
+    dsimp only [VDec.V2.ArgsMatchSig, spqrDecodeStateV2Spec, CallSpec.sret1, AtomSep.ABI.V2.CallSig.sret] at hmatch
+    rw [hg1] at hmatch
+    rcases args with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩
+    · exact False.elim hmatch
+    · exact False.elim hmatch.2
+    · cases a0 with
+      | i64 x8 =>
+        cases a1 with
+        | i64 x0 => exact ⟨x8, x0, rfl⟩
+        | _ => exact False.elim hmatch.2.1
+      | _ => exact False.elim hmatch.1
+    · exact False.elim hmatch.2.2
+  rw [dsPost_eq_fnV2Ok]
+  rw [show allocasUninit ab spqrDecodeStateIR.allocas 0 =
+      (ptsToUninit (ab 0) 1296 ∗ ptsToUninit (ab 1) 8 ∗ emp) from rfl]
+  dsimp only [spqrDecodeStateV2Spec, CallSpec.sret1, CallSpec.a64,
+    CallSpec.listGetD, VDec.V2.abiValsOfVals, AtomSep.ABI.V2.AbiVal.as64]
+  change _ ⊢ DsWp deps vecHdrPtr sretPtr dq bs physAvail slotsAvail ab 0 [.i64 x8, .i64 x0]
+  have ⟨hab0, _, _, _⟩ := ds_alloca_bounds hab
+  have hu0_split : ptsToUninit (ab 0) 1296 = (ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 1288) := by
+    rw [show (1296 : Nat) = 8 + 1288 from rfl]
+    exact ptsToUninit_split_len (ab 0) 8 1288 (by decide)
+  iStart as [#hctx [[%hpre hsret hvec hh] [ha0 [ha1 _hemp]]]]
+  rcases hpre with ⟨hx0, hx8, hvec_b, _hvec_al, hsret_b, _hsret_al, hbs_lt62, hp_need, hs_need⟩
+  dsimp only [List.map, VDec.V2.abiValOfVal, CallSpec.listGetD] at hx0 hx8
+  subst x0; subst x8
+  have hopen_vec : SpqrByteVecOwn block vecHdrPtr dq bs ⊢
+      ∃ₛ cap : Nat, ∃ₛ bufPtr : BitVec 64,
+        ⌜vecHdrPtr.toNat + 24 ≤ 2 ^ 64 ∧ bs.length ≤ cap ∧ cap < 2 ^ 63 ∧
+          bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64⌝ ∗
+        ptsTo vecHdrPtr dq (leBytes64 (BitVec.ofNat 64 cap)) ∗
+        ptsTo (vecHdrPtr + 8#64) dq (leBytes64 bufPtr) ∗
+        ptsTo (vecHdrPtr + 16#64) dq (leBytes64 (BitVec.ofNat 64 bs.length)) ∗
+        (if cap = 0 then emp
+         else ptsTo bufPtr dq bs ∗
+           (if dq = .full then
+             ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap
+            else emp)) := Entails.rfl
+  iDestruct (hopen_vec) with [hvec] as ⟨%cap, %bufPtr, %hvp, hcap, hbuf, hlen, hrest_vec⟩
+  rcases hvp with ⟨_, hlen_cap, hcap_63, hbuf_ne, hbuf_b⟩
+  iDestruct (Entails.of_eq hu0_split) with [ha0] as [ha0_8 ha0_rest]
+  wp_steps; wp_branch hlen0
+  · have hbs_nil : bs = [] :=
+      List.eq_nil_of_length_eq_zero (ofNat_eq_zero_of_lt (by omega) (by simpa using hlen0))
+    have hreclose_empty :
+        (ptsTo vecHdrPtr dq (leBytes64 (BitVec.ofNat 64 cap)) ∗
+         ptsTo (vecHdrPtr + 8#64) dq (leBytes64 bufPtr) ∗
+         ptsTo (vecHdrPtr + 16#64) dq (leBytes64 (BitVec.ofNat 64 bs.length)) ∗
+         (if cap = 0 then emp
+          else ptsTo bufPtr dq bs ∗
+            (if dq = .full then
+              ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap
+             else emp))) ⊢
+        SpqrByteVecOwn block vecHdrPtr dq bs := by
+      unfold SpqrByteVecOwn ptsToU64
+      iStart as [a [b [c d]]]; iExists cap, bufPtr
+      iSplit; · exact ⟨hvec_b, hlen_cap, hcap_63, hbuf_ne, hbuf_b⟩
+      · iFrame
+    iMod (ptsTo_u64_to_uninit (ab 0) 0#64) with [ha0_8] as hu0_8
+    iDestruct (hreclose_empty) with [hcap hbuf hlen hrest_vec] as hvec'
+    iApply (wp_ds_129 deps vecHdrPtr sretPtr dq bs physAvail slotsAvail ab hbs_nil hsret_b)
+    rw [hu0_split]; iFrame
+  · have hbs_ne : bs ≠ [] := fun hnil => by subst hnil; simp at hlen0
+    have hcap_ne : cap ≠ 0 := by
+      have hpos : 0 < bs.length := List.length_pos_iff.mpr hbs_ne; omega
+    simp only [hcap_ne, ↓reduceIte]
+    iDestruct hrest_vec as [hdata hbuf_tail]
+    let VecShell : SepProp :=
+      ptsTo vecHdrPtr dq (leBytes64 (BitVec.ofNat 64 cap)) ∗
+      ptsTo (vecHdrPtr + 8#64) dq (leBytes64 bufPtr) ∗
+      ptsTo (vecHdrPtr + 16#64) dq (leBytes64 (BitVec.ofNat 64 bs.length)) ∗
+      (if dq = .full then
+        ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap
+       else emp)
+    have hreclose_vec : (ptsTo bufPtr dq bs ∗ VecShell) ⊢ SpqrByteVecOwn block vecHdrPtr dq bs := by
+      unfold SpqrByteVecOwn VecShell ptsToU64
+      iStart as [hd [a [b [c d]]]]; iExists cap, bufPtr
+      simp only [hcap_ne, ↓reduceIte]
+      iSplit; · exact ⟨hvec_b, hlen_cap, hcap_63, hbuf_ne, hbuf_b⟩
+      · iFrame
+    have hro_pts : ctx ⊢ ptsTo ((dsCfg pl deps.calleeStackU).symAddr 13) .discarded cst8_off0Atom.bytes := by
+      refine Entails.trans deps.h_ro_cst8_0 ?_
+      have hsym13 : pl.atomAddr cst8_off0Atom.id = (dsCfg pl deps.calleeStackU).symAddr 13 := by
+        rw [ds_symAddr_13, BitVec.add_zero]; rfl
+      rw [← hsym13]
+      exact roDataAtomLoaded_noRelocs (by rfl) (by decide)
+    iDestruct (hro_pts) with [#hctx] as #hro
+    have hu_b1 : ptsToUninit (ab 0 + 8#64) 1288 =
+        (ptsToUninit (ab 0 + 8#64) 0x148 ∗
+         ptsToUninit (ab 0 + 0x150#64) 8 ∗
+         ptsToUninit (ab 0 + 0x158#64) 16 ∗
+         ptsToUninit (ab 0 + 0x168#64) 40 ∗
+         ptsToUninit (ab 0 + 0x190#64) 8 ∗
+         ptsToUninit (ab 0 + 0x198#64) 72 ∗
+         ptsToUninit (ab 0 + 0x1e0#64) 8 ∗
+         ptsToUninit (ab 0 + 0x1e8#64) 216 ∗
+         ptsToUninit (ab 0 + 0x2c0#64) 0x250) := by
+      rw [show (1288 : Nat) = 0x148 + (8 + (16 + (40 + (8 + (72 + (8 + (216 + 0x250))))))) from rfl]
+      repeat rw [ptsToUninit_split_len _ _ _ (by decide)]
+      simp only [BitVec.add_assoc]; rfl
+    iDestruct (Entails.of_eq hu_b1) with [ha0_rest] as [hu148 [hu150 [hu158 [hu168 [hu190 [hu198 [hu1e0 [hu1e8 hu2c0]]]]]]]]
+    have ha1_fold : ab 1 = ab 1 + BitVec.ofNat 64 (8 + 18446744073709551608) := by
+      rw [show BitVec.ofNat 64 (8 + 18446744073709551608) = 0#64 from rfl, BitVec.add_zero]
+    iDestruct (Entails.of_eq (congrArg (fun a => ptsToUninit a 8) ha1_fold)) with [ha1] as ha1
+    wp_steps
+    dsimp only [spqrDecodeState_ir_1]
+    wp_jump
+    iDestruct (Entails.of_eq (congrArg (fun a => ptsTo a .full (leBytes64 (ab 0 + 0x150#64))) ha1_fold.symm)) with [ha1] as ha1
+    iMod (ptsTo_u64_to_uninit (ab 0) 0#64) with [ha0_8] as hu0_8
+    have hu150_m : (ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 0x148) = ptsToUninit (ab 0) 0x150 :=
+      (ptsToUninit_split_len (ab 0) 8 0x148 (by decide)).symm
+    iMaterialize hu168 as ⟨%t1, %ht1, ht1_p⟩
+    iMaterialize hu198 as ⟨%t2, %ht2, ht2_p⟩
+    iMaterialize hu1e8 as ⟨%t3, %ht3, ht3_p⟩
+    iApply (wp_ds_1_handoff deps vecHdrPtr sretPtr bufPtr dq bs physAvail slotsAvail ab VecShell
+      hreclose_vec hab hbs_ne hbs_max hsret_b (by omega) hp_need hs_need hcan ht1 ht2 ht3)
+    rw [← hu150_m]
+    dsimp only [VecShell, vecNoneNicheWord, nicheMinus3Word]
+    iFrame
+
+public section
 
 /-- Verified unified `0-sorry` `AbiCallOk` contract for `spqr::decode_state` (`spqrDecodeStateAtom`)
 parameterized over `BudgetMode` and `SpqrDecodeStateDepsU`. -/
@@ -299,166 +624,23 @@ theorem spqr_decode_state_deps_u_ok
       (spqrDecodeStateSpec heap block vecHdrPtr sretPtr dq bs
         physAvail slotsAvail (deps.physNeedU bs) (deps.slotsNeedU bs)
         deps.stackNeedU) := by
-  have _hcode := deps.h_code_ds
-  have _hro := deps.h_ro_cst8_0
-  apply AbiCallOk.of_exact_stack; intro rb0 hsp0
-  dsimp only [spqrDecodeStateSpec]
-  sym_open_inv as ⟨hx0_vec, hx8_sret, hvec_b, _hvec_al, hsret_b, hsret_al, hbs_lt62, hp_need, hs_need⟩
-  dsimp only [SpqrByteVecOwn]
-  sym_open_inv as ⟨cap, bufPtr, _, hlen_cap, hcap_63, hbuf_ne, hbuf_b⟩
-  have hrb0 : rb0 = { rb0 with x0 := vecHdrPtr, x8 := sretPtr } := by
-    cases rb0; subst hx0_vec hx8_sret; rfl
-  have hneed580 : 0x580 ≤ deps.stackNeedU := by dsimp only [SpqrDecodeStateDepsU.stackNeedU]; omega
-  conv in regsOwn _ => rw [hrb0]
-  sym_stack_alloc 0x580
-  let sp := rb0.sp - 0x580#64
-  have ⟨hsp_al, _, _, _, hb160, _, _, _⟩ := ds_sp_bounds hsp0 hsp_bound
-  have hx29_sub : (rb0.sp - 0x70#64) + 0x10#64 = rb0.sp - 0x60#64 := by
-    rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl
-  have h510_eq : rb0.sp - 0x70#64 = (rb0.sp - 0x580#64) + 0x510#64 := by
-    rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl
-  have h520_eq : (rb0.sp - 0x70#64) + 0x10#64 = (rb0.sp - 0x580#64) + 0x520#64 := by
-    rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.add_assoc]; rfl
-  have hstk_eq : deps.stackNeedU - 0x580 = deps.calleeStackU := by
-    dsimp only [SpqrDecodeStateDepsU.stackNeedU]; omega
-  sym_steps to 0x30; simp only [BitVec.add_assoc]
-  rw [hstk_eq, h520_eq, h510_eq]
-  sym_branch hcbz_len
-  · have hbs_nil : bs = [] :=
-      List.eq_nil_of_length_eq_zero (ofNat_eq_zero_of_lt (by omega) (beq_iff_eq.mp hcbz_len))
-    sym_bind_regs rb660
-    have hd9 : CsAboveD9 rb0 rb660 := csAboveD9_step (CsAboveD9.refl rb0) rb660
-    have hreclose_empty :
-        (ptsToU64 vecHdrPtr dq (BitVec.ofNat 64 cap) ∗
-         ptsToU64 (vecHdrPtr + 8#64) dq bufPtr ∗
-         ptsToU64 (vecHdrPtr + 16#64) dq (BitVec.ofNat 64 bs.length) ∗
-         (if cap = 0 then emp
-          else ptsTo bufPtr dq bs ∗
-            (if dq = .full then
-              ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap
-             else emp))) ⊢
-        SpqrByteVecOwn block vecHdrPtr dq bs := by
-      unfold SpqrByteVecOwn
-      refine Entails.trans ?_ (sepExists_intro _ cap)
-      refine Entails.trans ?_ (sepExists_intro _ bufPtr)
-      exact pure_sepConj_intro_left ⟨hvec_b, hlen_cap, hcap_63, hbuf_ne, hbuf_b⟩ Entails.rfl
-    have hm510 : (ptsToUninit sp 8 ∗ ptsToUninit (sp + 8#64) 0x508) = ptsToUninit sp 0x510 :=
-      ptsToUninit_merge_step (base := sp) (m := 8) (n := 0x508) (by decide)
-    have hu0 : ptsTo sp .full (leBytes64 0#64) ⊢ |==> ptsToUninit sp 8 := u64_to_uninit sp 0#64
-    apply Reaches.bupd_left
-    · apply Entails.trans (by dsimp only [sp]; sep_frame; exact Entails.rfl : _ ⊢
-        (ptsTo sp .full (leBytes64 0#64) ∗ ptsToUninit (sp + 8#64) 0x508) ∗ _)
-      exact bupd_frame_right _ (Entails.trans (bupd_frame_right _ hu0)
-        (Carbon.bupd_mono (Entails.of_eq hm510)))
-    · refine Reaches.mono_pre ?_
-        (decode_state_empty660 deps vecHdrPtr sretPtr dq bs physAvail slotsAvail rb0 rb660
-          hbs_nil hsret_b hsret_al hsp0 hsp_bound (by dsimp only [rb660]) rfl hd9)
-      sep_rw [hreclose_empty]
-      dsimp only [SavedFrameDecodeState, sp]; sep_perm
-  · have hbs_ne : bs ≠ [] := fun hnil => by subst hnil; simp at hcbz_len
-    have hcap_ne : cap ≠ 0 := by
-      have hpos : 0 < bs.length := List.length_pos_iff.mpr hbs_ne; omega
-    simp only [hcap_ne, ↓reduceIte]
-    let VecShell : SepProp :=
-      ptsToU64 vecHdrPtr dq (BitVec.ofNat 64 cap) ∗
-      ptsToU64 (vecHdrPtr + 8#64) dq bufPtr ∗
-      ptsToU64 (vecHdrPtr + 16#64) dq (BitVec.ofNat 64 bs.length) ∗
-      (if dq = .full then
-        ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap
-       else emp)
-    have hreclose_vec : (ptsTo bufPtr dq bs ∗ VecShell) ⊢ SpqrByteVecOwn block vecHdrPtr dq bs := by
-      unfold SpqrByteVecOwn VecShell
-      refine Entails.trans ?_ (sepExists_intro _ cap)
-      refine Entails.trans ?_ (sepExists_intro _ bufPtr)
-      simp only [hcap_ne, ↓reduceIte]
-      exact pure_sepConj_intro_left ⟨hvec_b, hlen_cap, hcap_63, hbuf_ne, hbuf_b⟩ (by sep_perm)
-    sym_steps to 0x7c; simp only [BitVec.add_assoc]; sym_bind_regs rb7c
-    have h7c_x29 : rb7c.x29 = rb0.sp - 0x60#64 :=
-      (show rb7c.x29 = (rb0.sp - 0x580#64) + 0x520#64 by dsimp only [rb7c]).trans
-        (h520_eq.symm.trans hx29_sub)
-    have h7c_d8 : rb7c.simd.v8.truncate 64 = 1#64 :=
-      (congrArg (BitVec.truncate 64) (show rb7c.simd.v8 =
-        BitVec.zeroExtend 128 (word64OfBytesLE cst8_off0Atom.bytes 0) by dsimp only [rb7c])).trans
-        (by decide)
-    have hcore0 : VnCoreRegs rb0 rb7c sretPtr :=
-      ⟨⟨by dsimp only [rb7c], h7c_x29, rfl, rfl, by dsimp only [rb7c], rfl,
-        by dsimp only [rb7c], rfl, rfl,
-        h7c_d8, csAboveD9_step (CsAboveD9.refl rb0) rb7c⟩, rfl⟩
-    have hm150 : (ptsToUninit sp 8 ∗ ptsToUninit (sp + 8#64) 0x148) = ptsToUninit sp 0x150 :=
-      ptsToUninit_merge_step (base := sp) (m := 8) (n := 0x148) (by decide)
-    have hu0 : ptsTo sp .full (leBytes64 0#64) ⊢ |==> ptsToUninit sp 8 := u64_to_uninit sp 0#64
-    apply Reaches.bupd_left
-    · apply Entails.trans (by dsimp only [sp]; sep_frame; exact Entails.rfl : _ ⊢
-        (ptsTo sp .full (leBytes64 0#64) ∗ ptsToUninit (sp + 8#64) 0x148) ∗ _)
-      exact bupd_frame_right _ (Entails.trans (bupd_frame_right _ hu0)
-        (Carbon.bupd_mono (Entails.of_eq hm150)))
-    · have hstp158 := stp64_split ((rb0.sp - 0x580#64) + 0x158#64)
-        (BitVec.ofNat 64 bs.length) vecNoneNicheWord
-      rw [show ((rb0.sp - 0x580#64) + 0x158#64) + 8#64 = (rb0.sp - 0x580#64) + 0x160#64 by
-        simp only [BitVec.add_assoc]; rfl] at hstp158
-      have h808_split : ptsToUninit ((rb0.sp - 0x580#64) + 0x1e8#64) 808 =
-          (ptsToUninit ((rb0.sp - 0x580#64) + 0x1e8#64) 216 ∗
-           ptsToUninit ((rb0.sp - 0x580#64) + 0x2c0#64) 0x250) := by
-        have hm := (ptsToUninit_merge_step (base := (rb0.sp - 0x580#64) + 0x1e8#64)
-          (m := 216) (n := 0x250) (by decide)).symm
-        rwa [BitVec.add_assoc, show (0x1e8#64 + BitVec.ofNat 64 216) = 0x2c0#64 from rfl] at hm
-      sep_rw [Entails.of_eq hstp158, Entails.of_eq h808_split]
-      have hbuf_cur :
-          (ptsTo ((rb0.sp - 0x580#64) + 0x518#64) .full (leBytes64 ((rb0.sp - 0x580#64) + 0x150#64)) ∗
-           ptsTo ((rb0.sp - 0x580#64) + 0x150#64) .full (leBytes64 bufPtr) ∗
-           ptsToU64 ((rb0.sp - 0x580#64) + 0x158#64) .full (BitVec.ofNat 64 bs.length)) ⊢
-          ProstSubCursorOwn ((rb0.sp - 0x580#64) + 0x518#64) ((rb0.sp - 0x580#64) + 0x150#64) bufPtr bs bs := by
-        refine Entails.trans ?_ (prostSubCursorOwn_init ((rb0.sp - 0x580#64) + 0x518#64)
-          ((rb0.sp - 0x580#64) + 0x150#64) bufPtr bs)
-        unfold ProstBufCursorOwn ptsToU64
-        have hsub_sp : (rb0.sp - 0x580#64).toNat = rb0.sp.toNat - 0x580 := by
-          rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 0x580 ≤ rb0.sp.toNat; exact hsp_bound)]; rfl
-        have h518_b : ((rb0.sp - 0x580#64) + 0x518#64).toNat + 8 ≤ 2 ^ 64 := by
-          have hlt := rb0.sp.isLt
-          rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-        have h150_b : ((rb0.sp - 0x580#64) + 0x150#64).toNat + 16 ≤ 2 ^ 64 := by
-          have hlt := rb0.sp.isLt
-          rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-        rw [show ((rb0.sp - 0x580#64) + 0x150#64) + 8#64 = (rb0.sp - 0x580#64) + 0x158#64 by
-          simp only [BitVec.add_assoc]; rfl]
-        exact pure_sepConj_intro_left ⟨h518_b, h150_b, by omega⟩ (by sep_perm)
-      sep_rw [hbuf_cur]
-      have hc1 : (8#64 + 352#64 : BitVec 64) = 360#64 := rfl
-      have hc2 : (352#64 + 48#64 : BitVec 64) = 400#64 := rfl
-      have hc3 : (8#64 + 400#64 : BitVec 64) = 408#64 := rfl
-      have hc4 : (352#64 + 8#64 : BitVec 64) = 360#64 := rfl
-      have hc5 : (352#64 + 56#64 : BitVec 64) = 408#64 := rfl
-      have hc6 : (352#64 + 128#64 : BitVec 64) = 480#64 := rfl
-      have hc7 : (352#64 + 136#64 : BitVec 64) = 488#64 := rfl
-      have hs1 : (16#64 + 16#64 : BitVec 64) = 32#64 := rfl
-      have hs2 : (16#64 + 32#64 : BitVec 64) = 48#64 := rfl
-      have hs3 : (16#64 + 48#64 : BitVec 64) = 64#64 := rfl
-      have hs4 : (24#64 + 16#64 : BitVec 64) = 40#64 := rfl
-      have hs5 : (24#64 + 32#64 : BitVec 64) = 56#64 := rfl
-      have hs6 : (24#64 + 48#64 : BitVec 64) = 72#64 := rfl
-      have hs7 : (24#64 + 64#64 : BitVec 64) = 88#64 := rfl
-      have hs8 : (1304#64 + 24#64 : BitVec 64) = 0x530#64 := rfl
-      have hs9 : (1304#64 + 40#64 : BitVec 64) = 0x540#64 := rfl
-      have hs10 : (1304#64 + 56#64 : BitVec 64) = 0x550#64 := rfl
-      have hs11 : (1304#64 + 72#64 : BitVec 64) = 0x560#64 := rfl
-      have hs12 : (1304#64 + 88#64 : BitVec 64) = 0x570#64 := rfl
-      simp only [hc1, hc2, hc3, hs1, hs2, hs3, hs4, hs5, hs6, hs7, hs8, hs9, hs10, hs11, hs12]
-      refine reaches_pqRatchetStatePBOwn_default_of_niche_strs
-        (R := ctx ∗ regsOwn rb7c ∗ StackBelow sp deps.calleeStackU ∗ ptsToUninit sp 0x150 ∗
-          ProstSubCursorOwn (sp + 0x518#64) (sp + 0x150#64) bufPtr bs bs ∗ ptsTo bufPtr dq bs ∗
-          ptsToUninit (sp + 0x2c0#64) 0x250 ∗ SavedFrameDecodeState sp rb0 ∗
-          ptsToUninit sretPtr 0x160 ∗ VecShell ∗ heap physAvail slotsAvail)
-        block (sp + 0x160#64) hb160 ?_ ?_
-      · dsimp only [SavedFrameDecodeState, VecShell, sp, ptsToU64, vecNoneNicheWord, nicheMinus3Word]
-        simp only [BitVec.add_assoc, hc2, hc4, hc5, hc6, hc7]
-        sep_perm
-      · exact Reaches.mono_pre (by sep_perm)
-          (ds_body_7c deps vecHdrPtr sretPtr bufPtr dq bs physAvail slotsAvail VecShell rb0
-            hreclose_vec hbs_ne hbs_max hsret_b hsret_al hsp0 hsp_bound
-            bs.length default bs physAvail slotsAvail rb7c hbs_ne (Nat.le_refl _) (Nat.le_refl _)
-            (by have := deps.h_maxWire_le_vec; change 0 + bs.length ≤ _; omega)
-            (by have := deps.h_maxWire_le_epoch; change 0 + bs.length ≤ _; omega)
-            (topLoopBudgetU_init deps hp_need hs_need hcan) hcore0 rfl)
+  rw [← spqrDecodeStateV2Spec_toAbiSpec]
+  have hven : ctx ⊢ AtomVeneersLoaded spqrDecodeStateAtom pl :=
+    atomVeneersLoaded_of_atomNoVeneers deps.h_ven_ds
+  exact liftFn_abiCallOk_decompiled_withMaxCalleeStack
+    spqrDecodeStateAtom spqrDecodeStateMachCFG spqrDecodeStateHints spqrDecodeStateIR
+    (spqrDecodeStateV2Spec heap block vecHdrPtr sretPtr dq bs
+      physAvail slotsAvail (deps.physNeedU bs) (deps.slotsNeedU bs) deps.stackNeedU)
+    deps.calleeStackU deps.h_code_ds hven spqrDecodeState_decompiled
+    (spqr_decode_state_fnV2Ok deps vecHdrPtr sretPtr dq bs physAvail slotsAvail hbs_max hcan)
+    (hstack := by dsimp only [spqrDecodeStateV2Spec, CallSpec.sret1, AtomSep.ABI.V2.CallSig.sret,
+      SpqrDecodeStateDepsU.stackNeedU, spqrDecodeStateHints])
+    (hnonnull := VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by
+      have h := deps.calleeStackU_bounds.1
+      dsimp only [AutoArm64W1S3Base.SpqrProtoCodecDepsU.stackNeedU,
+        AutoArm64W1S3Base.SpqrProtoCodecDepsU.levelStackNeed] at h
+      cases mode <;> simp at h <;> omega))
+    (hchkShape := by dsimp only [spqrDecodeStateV2Spec, CallSpec.sret1, AtomSep.ABI.V2.CallSig.sret]; decide)
 
 private noncomputable def spqrDecodeStateDepsToU {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
@@ -508,5 +690,7 @@ theorem spqr_decode_state_deps_ok
         deps.stackNeed) :=
   spqr_decode_state_deps_u_ok (spqrDecodeStateDepsToU deps) vecHdrPtr sretPtr dq bs
     physAvail slotsAvail hbs_max (fun h => nomatch h)
+
+end
 
 end LibsignalBinary.Proofs.Spqr.ProtoDecodeStateLoop

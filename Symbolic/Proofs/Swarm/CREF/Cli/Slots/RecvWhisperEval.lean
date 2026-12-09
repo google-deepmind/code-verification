@@ -35,6 +35,9 @@ namespace Symbolic.Swarm.CREF.Cli.Slots
 open Symbolic.Swarm.CREF.CliPure hiding pureDrawsCoins
 open Symbolic.Swarm.CREF.CliPureRcv
 
+open CryptoVerification.E2E.Record (encodeRecord)
+open Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure (purePinCoins)
+
 cref_open
 open Symbolic.Swarm.CREF.CliPure hiding pureDrawsCoins
 open Symbolic.Swarm.CREF.CliPureRcv
@@ -66,8 +69,7 @@ open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPureRcv
 open Symbolic.Swarm.CREF.CliPure hiding pureDrawsCoins
 open Symbolic.Swarm.CREF.Cli
 open LibsignalBinary.Proofs.Cli.AddressParamDefs
-  (pqxdhSessionParamsFor pqRecvWhisperModelFor pqxdhSessionDecryptModelFor
-   pqxdhExpectedOutcomeFor pqRecvInputsFor
+  (pqxdhSessionParamsFor pqRecvWhisperModelFor pqxdhSessionDecryptModelFor pqxdhExpectedOutcomeFor pqRecvInputsFor
    pqxdhExpectedOutcomeFor_partyAddress pqRecvInputsFor_partyAddress)
 
 private theorem flatMap_blockToBytesLE_length_rwe (cs : List CBC.Block) :
@@ -75,19 +77,16 @@ private theorem flatMap_blockToBytesLE_length_rwe (cs : List CBC.Block) :
   induction cs with
   | nil => rfl
   | cons c cs ih =>
-    simp only [List.flatMap_cons, List.length_append, ih, List.length_cons, CBC.blockToBytesLE,
-      List.length_ofFn]
+    simp only [List.flatMap_cons, List.length_append, ih, List.length_cons, CBC.blockToBytesLE, List.length_ofFn]
     omega
 
-private theorem cbcDecryptBlocks_length_rwe (g : CBC.Block → CBC.Block) (prev : CBC.Block)
-    (cs : List CBC.Block) :
+private theorem cbcDecryptBlocks_length_rwe (g : CBC.Block → CBC.Block) (prev : CBC.Block) (cs : List CBC.Block) :
     (CBC.cbcDecryptBlocks g prev cs).length = cs.length := by
   induction cs generalizing prev with
   | nil => rfl
   | cons c cs ih => simp [CBC.cbcDecryptBlocks, ih]
 
-private theorem pkcs7Unpad_length_le_rwe {bs pt : List (BitVec 8)}
-    (h : CBC.pkcs7Unpad bs = some pt) :
+private theorem pkcs7Unpad_length_le_rwe {bs pt : List (BitVec 8)} (h : CBC.pkcs7Unpad bs = some pt) :
     pt.length ≤ bs.length := by
   unfold CBC.pkcs7Unpad at h
   split at h
@@ -103,15 +102,13 @@ private theorem pkcs7Unpad_length_le_rwe {bs pt : List (BitVec 8)}
       · contradiction
 
 private theorem aesCbcDecrypt_length_le_rwe {D : CBC.AesKey → CBC.Block → CBC.Block}
-    {k : CBC.AesKey} {iv : CBC.Block} {ct pt : List (BitVec 8)}
-    (hdec : aesCbcDecrypt D k iv ct = some pt) :
+    {k : CBC.AesKey} {iv : CBC.Block} {ct pt : List (BitVec 8)} (hdec : aesCbcDecrypt D k iv ct = some pt) :
     pt.length ≤ ct.length := by
   unfold aesCbcDecrypt CBC.cbcDecRaw at hdec
   split at hdec
   · simp at hdec
   · have hle := pkcs7Unpad_length_le_rwe hdec
-    rw [flatMap_blockToBytesLE_length_rwe, cbcDecryptBlocks_length_rwe, CBC.chunks16,
-      List.length_ofFn] at hle
+    rw [flatMap_blockToBytesLE_length_rwe, cbcDecryptBlocks_length_rwe, CBC.chunks16, List.length_ofFn] at hle
     omega
 
 private theorem tryDecryptFromRecord_pt_length_le {PQ PQC : Type} [Inhabited PQ]
@@ -122,8 +119,7 @@ private theorem tryDecryptFromRecord_pt_length_le {PQ PQC : Type} [Inhabited PQ]
     pt.length ≤ msg.ciphertext.length := by
   have hW : Proofs.libsignal.SR.SessionState.tryDecryptFromRecordW C
       (Proofs.libsignal.SR.cbcW C) spqr expected msg msgType coins st = (.ok pt, st') := h
-  obtain ⟨_, _, _, _, _, _, _, _, hDec, _, _⟩ :=
-    Proofs.libsignal.RngG.R3.decryptW_ok_branch hW
+  obtain ⟨_, _, _, _, _, _, _, _, hDec, _, _⟩ := Proofs.libsignal.RngG.R3.decryptW_ok_branch hW
   exact aesCbcDecrypt_length_le_rwe hDec
 
 /-- Address-parametric `pureEvalRecvWireWithCoinsW` over `pureSerializeRoleFor aA aB`. -/
@@ -142,7 +138,7 @@ private theorem tryDecryptFromRecord_pt_length_le {PQ PQC : Type} [Inhabited PQ]
           (pureSerializeRoleFor aA aB) (inMemAnswers sess) msg role.peer role coins
         match res with
         | .ok ptBytes =>
-          some (CryptoVerification.E2E.Record.encodeRecord ⟨some (storedSession sess calls)⟩, ptBytes)
+          some (encodeRecord ⟨some (storedSession sess calls)⟩, ptBytes)
         | .error _ => none
   | _ => none
 
@@ -173,22 +169,17 @@ theorem pureEvalRecvWireWithCoinsWFor_partyAddress (C : Crypto) (W : AesW) (S : 
     · rename_i body hwb; exact absurd hwb (hne body)
     · rfl
 
-abbrev recvWireMissFactPure :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.recvWireMissFact
+abbrev recvWireMissFactPure := Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.recvWireMissFact
 
 /-- Address-parametric `recvWireMissFactPure` over `pureEvalRecvWireWithCoinsWFor aA aB`. -/
-abbrev recvWireMissFactPureFor (aA aB : Address) (C : Crypto) (W : AesW) (S : SpqrModel)
-    (g : RecvWireGhost) : Prop :=
-  ∀ r, pureEvalRecvWireWithCoinsWFor aA aB C W S g 0#256 = some r →
-    ∀ body msg, g.wireBytes = 2#8 :: body →
+abbrev recvWireMissFactPureFor (aA aB : Address) (C : Crypto) (W : AesW) (S : SpqrModel) (g : RecvWireGhost) : Prop :=
+  ∀ r, pureEvalRecvWireWithCoinsWFor aA aB C W S g 0#256 = some r → ∀ body msg, g.wireBytes = 2#8 :: body →
       SignalMessage.tryFrom protoSignalCodec body = .ok msg →
       msg.messageVersion.toNat = g.sess.state.sessionVersion.toNat →
       pureDrawsCoins C g.sess.state msg.senderRatchetKey = false
 
-theorem recvWireMissFactPureFor_partyAddress_iff (C : Crypto) (W : AesW) (S : SpqrModel)
-    (g : RecvWireGhost) :
-    recvWireMissFactPureFor (partyAddress .A) (partyAddress .B) C W S g ↔
-      recvWireMissFactPure C W S g := by
+theorem recvWireMissFactPureFor_partyAddress_iff (C : Crypto) (W : AesW) (S : SpqrModel) (g : RecvWireGhost) :
+    recvWireMissFactPureFor (partyAddress .A) (partyAddress .B) C W S g ↔ recvWireMissFactPure C W S g := by
   unfold recvWireMissFactPureFor recvWireMissFactPure
     Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.recvWireMissFact
   rw [pureEvalRecvWireWithCoinsWFor_partyAddress]
@@ -206,8 +197,7 @@ theorem recvWireMissFactPureFor_partyAddress_iff (C : Crypto) (W : AesW) (S : Sp
 
 theorem coinSplit_recvWhisper_accept_mid {c : CliCall} {peer : Address}
     (interp : ExternInterpretation) (st : PqParty) (body pt : HwBytes)
-    (hcmd : c.cmd = .recv peer) (hstdin : c.stdin = wireWhisperTag :: body)
-    (hc_ne : c.coins ≠ []) :
+    (hcmd : c.cmd = .recv peer) (hstdin : c.stdin = wireWhisperTag :: body) (hc_ne : c.coins ≠ []) :
     CoinSplit (cliEntryEvents c ++ cliExitEvents c 0 pt)
       (.recv (wireWhisperTag :: body) :: (pqRecvWhisperMid interp st body c.coins ++ [.accept pt])) := by
   rw [cliEntryEvents_recvWhisper hcmd hstdin, cliExitEvents_recvWhisper_zero hcmd pt]
@@ -223,8 +213,7 @@ theorem coinSplit_recvWhisper_accept_mid {c : CliCall} {peer : Address}
 
 private def decryptFlatWPure {Addr PQ PQC E : Type} [Inhabited PQ] (C : Crypto) (W_aes : AesW)
     (spqr : Spqr PQ PQC) (ser : Addr → Addr → Option (List (BitVec 8)))
-    (answers : StoreAnswers PQ E) (ciphertext : SignalMessage) (remote loc : Addr)
-    (coins : BitVec 256) :
+    (answers : StoreAnswers PQ E) (ciphertext : SignalMessage) (remote loc : Addr) (coins : BitVec 256) :
     Except (ApiError Addr E) (List (BitVec 8)) × List (StoreCall Addr PQ) :=
   let load := StoreCall.loadSession remote
   match answers.loadSession with
@@ -262,10 +251,8 @@ local macro "api_simp_eval" " [" xs:Lean.Parser.Tactic.simpLemma,* "]"
       MonadStateOf.get, StateT.get, set, MonadStateOf.set, StateT.set, $xs,*] $(loc)?)
 
 private theorem messageDecryptSignalW_eq_flatWPure {Addr PQ PQC E : Type} [Inhabited PQ]
-    (C : Crypto) (W_aes : AesW) (spqr : Spqr PQ PQC)
-    (ser : Addr → Addr → Option (List (BitVec 8)))
-    (answers : StoreAnswers PQ E) (ciphertext : SignalMessage) (remote loc : Addr)
-    (coins : BitVec 256) :
+    (C : Crypto) (W_aes : AesW) (spqr : Spqr PQ PQC) (ser : Addr → Addr → Option (List (BitVec 8)))
+    (answers : StoreAnswers PQ E) (ciphertext : SignalMessage) (remote loc : Addr) (coins : BitVec 256) :
     messageDecryptSignalW C W_aes spqr ser answers ciphertext remote loc coins =
       decryptFlatWPure C W_aes spqr ser answers ciphertext remote loc coins := by
   rcases answers with ⟨l, t, s, st⟩
@@ -312,8 +299,7 @@ theorem pqRecvWhisper_accept_eval_for
       (rec_out.length < 2 ^ 32 - 2 ^ 20 → TRRecordCanon r p rec_out) ∧
       mid = pqRecvWhisperMid interp st body (HMAC.keyToBytes32 rc) ∧
       (mid = [] ∨ mid = [.rng (HMAC.keyToBytes32 rc)]) ∧
-      CoinSplit
-        (cliOutcomeEvents (cliRecvWhisperCallFor aA aB p st body rc)
+      CoinSplit (cliOutcomeEvents (cliRecvWhisperCallFor aA aB p st body rc)
           (some (pqxdhExpectedOutcomeFor W aA aB (pqRecvInputsFor W aA aB st (wireWhisper :: body) rc)
             (some (some (st', pt))))))
         (.recv (wireWhisperTag :: body) :: (mid ++ [.accept pt])) ∧
@@ -322,13 +308,12 @@ theorem pqRecvWhisper_accept_eval_for
       slots_RecordCanonical_Q slots_NonEmptyV1Q rec_in g_rw.sess ∧
       ((coins_eff = 0#256 ∧ mid = [] ∧
           recvWireMissFactPureFor aA aB (cryptoOf' interp) (interpW interp) (spqrModelOf interp) g_rw) ∨
-        (∃ rngBytes : HwBytes,
-          mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧
-          coins_eff = Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.purePinCoins (some rngBytes) ∧
+        (∃ rngBytes : HwBytes, mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧
+          coins_eff = purePinCoins (some rngBytes) ∧
           (∀ m0, SignalMessage.tryFrom protoSignalCodec body = .ok m0 →
             pureDrawsCoins (cryptoOf' interp) g_rw.sess.state m0.senderRatchetKey = true))) ∧
       (∀ m0, SignalMessage.tryFrom protoSignalCodec body = .ok m0 →
-        Symbolic.Swarm.CREF.CliPure.TR.PureRecvEval.PureDecryptCoinsOk (cryptoOf' interp)
+          Symbolic.Swarm.CREF.CliPure.TR.PureRecvEval.PureDecryptCoinsOk (cryptoOf' interp)
           g_rw.sess.state m0.senderRatchetKey coins_eff) ∧
       pureEvalRecvWireWithCoinsWFor aA aB (cryptoOf' interp) (interpW interp) (spqrModelOf interp)
         g_rw coins_eff = some (rec_out, pt) := by
@@ -360,8 +345,7 @@ theorem pqRecvWhisper_accept_eval_for
   let sx := pqSession x g_sess
   have hsx_state : sx.state = g_sess.session := rfl
   let who_bv : BitVec 32 := if p = r.alice then 0#32 else 1#32
-  have hparty_eq : g_sess.party = (if p = r.alice then Party.A else Party.B) :=
-    hg_party.trans hpre.partyTag
+  have hparty_eq : g_sess.party = (if p = r.alice then Party.A else Party.B) := hg_party.trans hpre.partyTag
   let role : Role := Role.ofParty g_sess.party
   have hrole_who : Role.ofWho who_bv = some role := by
     by_cases hp : p = r.alice <;> simp [who_bv, role, hparty_eq, hp, Role.ofWho, Role.ofParty]
@@ -380,8 +364,7 @@ theorem pqRecvWhisper_accept_eval_for
   have hrem_sx : sx.state.remoteIdentity.isSome = true := by
     rw [← hRemEq, hrem_s']; rfl
   have hpt_lt : pt.length < 2 ^ 32 := by
-    have hct_le : msg.ciphertext.length ≤ body.length :=
-      tryFrom_protoSignalCodec_ciphertext_length_le htry
+    have hct_le : msg.ciphertext.length ≤ body.length := tryFrom_protoSignalCodec_ciphertext_length_le htry
     have hpt_le_ct : pt.length ≤ msg.ciphertext.length :=
       tryDecryptFromRecord_pt_length_le W.C (pqxdhSpqrSession W)
         ((pqxdhSessionParamsFor W aA aB).expectedAddrs g_sess.party) msg .whisper rc g_sess.session s' pt hdec
@@ -415,10 +398,7 @@ theorem pqRecvWhisper_accept_eval_for
     have hmd_eq : messageDecryptSignalW (cryptoOf' interp) (interpW interp)
         (pureSpqr (spqrModelOf interp)) (pureSerializeRoleFor aA aB) (inMemAnswers sx) msg
         role.peer role coins_eff =
-        (.ok pt,
-          [.loadSession role.peer,
-           .isTrustedIdentity role.peer k .receiving,
-           .saveIdentity role.peer k,
+        (.ok pt, [.loadSession role.peer, .isTrustedIdentity role.peer k .receiving, .saveIdentity role.peer k,
            .storeSession role.peer
              { currentSession := some
                  { sx with state := s', pendingPreKey := none, pendingKyberPreKey := none } }]) := by
@@ -429,26 +409,21 @@ theorem pqRecvWhisper_accept_eval_for
         (pureSpqr (spqrModelOf interp)) (pureSerializeRoleFor aA aB) (inMemAnswers sx) msg
         role.peer role coins_eff).1 = .ok pt := by
       rw [hmd_eq]
-    have hstored_eq : storedSession sx
-        (messageDecryptSignalW (cryptoOf' interp) (interpW interp)
+    have hstored_eq : storedSession sx (messageDecryptSignalW (cryptoOf' interp) (interpW interp)
           (pureSpqr (spqrModelOf interp)) (pureSerializeRoleFor aA aB) (inMemAnswers sx) msg
           role.peer role coins_eff).2 =
         { sx with state := s', pendingPreKey := none, pendingKyberPreKey := none } := by
       rw [hmd_eq]; rfl
-    have hrec_out_eq : rec_out = CryptoVerification.E2E.Record.encodeRecord
-        ⟨some (storedSession sx
+    have hrec_out_eq : rec_out = encodeRecord ⟨some (storedSession sx
           (messageDecryptSignalW (cryptoOf' interp) (interpW interp)
             (pureSpqr (spqrModelOf interp)) (pureSerializeRoleFor aA aB) (inMemAnswers sx) msg
             role.peer role coins_eff).2)⟩ := by
       rw [hstored_eq]
       exact encodeRecordX_clearPending_eq_storedSession x g_sess s' hPpkFalse
     obtain ⟨hooo_in, hpqlen_in⟩ := ooo_of_trRecordCanonPend hcanonP hrcq_sx
-    have hdrcaps_sx : Symbolic.Swarm.TRREF.GrowthRecord.DRCaps sx :=
-      drCaps_of_pureBinCanonSession hrcq_sx.2.2
-    have henc_sx_lt : (CryptoVerification.E2E.Record.encodeRecord ⟨some sx⟩).length <
-        2 ^ 32 - 2 ^ 20 := by
-      have heq : encodeRecordUnderExtras (fun _ => x) g_sess =
-          CryptoVerification.E2E.Record.encodeRecord ⟨some sx⟩ :=
+    have hdrcaps_sx : Symbolic.Swarm.TRREF.GrowthRecord.DRCaps sx := drCaps_of_pureBinCanonSession hrcq_sx.2.2
+    have henc_sx_lt : (encodeRecord ⟨some sx⟩).length < 2 ^ 32 - 2 ^ 20 := by
+      have heq : encodeRecordUnderExtras (fun _ => x) g_sess = encodeRecord ⟨some sx⟩ :=
         encodeRecordX_eq_encodeRecord_pqSession x g_sess
       rw [← heq]; omega
     have hlen32_out : rec_out.length < 2 ^ 32 := by
@@ -459,17 +434,15 @@ theorem pqRecvWhisper_accept_eval_for
     have hpq'_lt : slots_NonEmptyV1Q s'.pqRatchetState := by
       have hle := pq_length_le_encodeRecord_pure
         { sx with state := s', pendingPreKey := none, pendingKyberPreKey := none }
-      have hlt : (CryptoVerification.E2E.Record.encodeRecord
+      have hlt : (encodeRecord
           ⟨some { sx with state := s', pendingPreKey := none, pendingKyberPreKey := none }⟩).length <
           2 ^ 32 := by
         rwa [← hstored_eq, ← hrec_out_eq]
       change s'.pqRatchetState.length < 2 ^ 32
       dsimp at hle
       omega
-    obtain ⟨hscopeP', hdeserP'⟩ :=
-      deserializeScopeP_Q_storedSession_of_decryptW hrcq_sx.2.1 hdec_eff hpq'_lt
-    let sess_out := storedSession sx
-      (messageDecryptSignalW (cryptoOf' interp) (interpW interp)
+    obtain ⟨hscopeP', hdeserP'⟩ := deserializeScopeP_Q_storedSession_of_decryptW hrcq_sx.2.1 hdec_eff hpq'_lt
+    let sess_out := storedSession sx (messageDecryptSignalW (cryptoOf' interp) (interpW interp)
         (pureSpqr (spqrModelOf interp)) (pureSerializeRoleFor aA aB) (inMemAnswers sx) msg
         role.peer role coins_eff).2
     have hscopeP'_stored : slots_RecordInScopeP ⟨some sess_out⟩ := by
@@ -478,8 +451,7 @@ theorem pqRecvWhisper_accept_eval_for
       dsimp [sess_out]; rwa [hstored_eq]
     have hq'_stored : slots_NonEmptyV1Q sess_out.state.pqRatchetState := by
       dsimp [sess_out]; rw [hstored_eq]; exact hpq'_lt
-    have hbin'_stored : PureBinCanonSession sess_out :=
-      pureBinCanonSession_of_deserializeScopeP_Q_any hdeserP'_stored
+    have hbin'_stored : PureBinCanonSession sess_out := pureBinCanonSession_of_deserializeScopeP_Q_any hdeserP'_stored
     have hrecScope'_stored : slots_RecordScopeP slots_NonEmptyV1Q ⟨some sess_out⟩ := by
       intro s hs; injection hs with hs'; subst hs'; exact hq'_stored
     have hrem_stored : sess_out.state.remoteIdentity.isSome = true := by
@@ -513,21 +485,17 @@ theorem pqRecvWhisper_accept_eval_for
   let c_call := cliRecvWhisperCallFor aA aB p st body rc
   let i_call := pqRecvInputsFor W aA aB st (wireWhisper :: body) rc
   let o_call := pqxdhExpectedOutcomeFor W aA aB i_call (some (some (st', pt)))
-  have hev_acc : cliOutcomeEvents c_call (some o_call) =
-      cliEntryEvents c_call ++ cliExitEvents c_call 0 pt := by
+  have hev_acc : cliOutcomeEvents c_call (some o_call) = cliEntryEvents c_call ++ cliExitEvents c_call 0 pt := by
     simp [o_call, pqxdhExpectedOutcomeFor, observe, cliOutcomeEvents]
-  have hcs_mid : CoinSplit (cliOutcomeEvents c_call (some o_call))
-      (.recv (wireWhisperTag :: body) ::
+  have hcs_mid : CoinSplit (cliOutcomeEvents c_call (some o_call)) (.recv (wireWhisperTag :: body) ::
         (pqRecvWhisperMid interp st body (HMAC.keyToBytes32 rc) ++ [.accept pt])) := by
     rw [hev_acc]
     exact coinSplit_recvWhisper_accept_mid interp st body pt rfl rfl (keyToBytes32_ne_nil rc)
   by_cases hdraws : pureDrawsCoins (cryptoOf' interp) sx.state msg.senderRatchetKey = true
-  · have hdraws_g : pureDrawsCoins (cryptoOf' interp) g_sess.session
-        msg.senderRatchetKey = true := hdraws
-    have hmid_eq : pqRecvWhisperMid interp st body (HMAC.keyToBytes32 rc) =
-        [.rng (HMAC.keyToBytes32 rc)] := by
+  · have hdraws_g : pureDrawsCoins (cryptoOf' interp) g_sess.session msg.senderRatchetKey = true := hdraws
+    have hmid_eq : pqRecvWhisperMid interp st body (HMAC.keyToBytes32 rc) = [.rng (HMAC.keyToBytes32 rc)] := by
       simp [pqRecvWhisperMid, hsess, htry, hdraws_g]
-    have hpin : Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.purePinCoins (some (HMAC.keyToBytes32 rc)) =
+    have hpin : purePinCoins (some (HMAC.keyToBytes32 rc)) =
         rc := by
       change pureCoinsOf (HMAC.keyToBytes32 rc) = rc
       exact coinsOf_keyToBytes32 rc
@@ -539,15 +507,13 @@ theorem pqRecvWhisper_accept_eval_for
       fun m0 hm0 => ?_, heval⟩
     · cases hm0; exact hdraws
     · cases hm0
-      change Symbolic.Swarm.CREF.CliPure.TR.PureRecvEval.PureDecryptCoinsOk (cryptoOf' interp)
-        sx.state msg.senderRatchetKey rc
+      change Symbolic.Swarm.CREF.CliPure.TR.PureRecvEval.PureDecryptCoinsOk (cryptoOf' interp) sx.state msg.senderRatchetKey rc
       rw [← coinsOf_keyToBytes32 rc]
       exact Symbolic.Swarm.CREF.CliPure.TR.PureRecvEval.pureDecryptCoinsOk_of_draws_true
         hdraws (keyToBytes32_length rc)
   · have hdraws_f : pureDrawsCoins (cryptoOf' interp) sx.state msg.senderRatchetKey = false :=
       Bool.eq_false_iff.mpr hdraws
-    have hdraws_g : pureDrawsCoins (cryptoOf' interp) g_sess.session
-        msg.senderRatchetKey = false := hdraws_f
+    have hdraws_g : pureDrawsCoins (cryptoOf' interp) g_sess.session msg.senderRatchetKey = false := hdraws_f
     have hmid_eq : pqRecvWhisperMid interp st body (HMAC.keyToBytes32 rc) = [] := by
       simp [pqRecvWhisperMid, hsess, htry, hdraws_g]
     have hdecW_zero : Proofs.libsignal.SR.SessionState.tryDecryptFromRecordW (cryptoOf' interp)
@@ -571,8 +537,7 @@ theorem pqRecvWhisper_accept_eval_for
       Or.inl ⟨rfl, rfl, hmiss⟩,
       fun m0 hm0 => ?_, heval⟩
     cases hm0
-    change Symbolic.Swarm.CREF.CliPure.TR.PureRecvEval.PureDecryptCoinsOk (cryptoOf' interp)
-      sx.state msg.senderRatchetKey 0#256
+    change Symbolic.Swarm.CREF.CliPure.TR.PureRecvEval.PureDecryptCoinsOk (cryptoOf' interp) sx.state msg.senderRatchetKey 0#256
     exact Symbolic.Swarm.CREF.CliPure.TR.PureRecvEval.pureDecryptCoinsOk_of_draws_false hdraws_f
 
 /-- Connects `pqRecvWhisperModel W st body rc = some (some (st', pt))` under `WhisperSlotPre` to
@@ -605,8 +570,7 @@ theorem pqRecvWhisper_accept_eval
       (rec_out.length < 2 ^ 32 - 2 ^ 20 → TRRecordCanon r p rec_out) ∧
       mid = pqRecvWhisperMid interp st body (HMAC.keyToBytes32 rc) ∧
       (mid = [] ∨ mid = [.rng (HMAC.keyToBytes32 rc)]) ∧
-      CoinSplit
-        (cliOutcomeEvents (cliRecvWhisperCall p st body rc)
+      CoinSplit (cliOutcomeEvents (cliRecvWhisperCall p st body rc)
           (some (pqxdhExpectedOutcome W (pqRecvInputs W st (wireWhisper :: body) rc) (some (some (st', pt))))))
         (.recv (wireWhisperTag :: body) :: (mid ++ [.accept pt])) ∧
       g_rw.who = (if p = r.alice then 0 else 1) ∧
@@ -614,13 +578,12 @@ theorem pqRecvWhisper_accept_eval
       slots_RecordCanonical_Q slots_NonEmptyV1Q rec_in g_rw.sess ∧
       ((coins_eff = 0#256 ∧ mid = [] ∧
           recvWireMissFactPure (cryptoOf' interp) (interpW interp) (spqrModelOf interp) g_rw) ∨
-        (∃ rngBytes : HwBytes,
-          mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧
-          coins_eff = Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.purePinCoins (some rngBytes) ∧
+        (∃ rngBytes : HwBytes, mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧
+          coins_eff = purePinCoins (some rngBytes) ∧
           (∀ m0, SignalMessage.tryFrom protoSignalCodec body = .ok m0 →
             pureDrawsCoins (cryptoOf' interp) g_rw.sess.state m0.senderRatchetKey = true))) ∧
       (∀ m0, SignalMessage.tryFrom protoSignalCodec body = .ok m0 →
-        Symbolic.Swarm.CREF.CliPure.TR.PureRecvEval.PureDecryptCoinsOk (cryptoOf' interp)
+          Symbolic.Swarm.CREF.CliPure.TR.PureRecvEval.PureDecryptCoinsOk (cryptoOf' interp)
           g_rw.sess.state m0.senderRatchetKey coins_eff) ∧
       pureEvalRecvWireWithCoinsW (cryptoOf' interp) (interpW interp) (spqrModelOf interp)
         g_rw coins_eff = some (rec_out, pt) := by

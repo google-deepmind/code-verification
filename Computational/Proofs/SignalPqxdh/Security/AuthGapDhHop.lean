@@ -248,6 +248,9 @@ theorem runAuthSendSim_pres (S : Setup) (P : Primitives)
     split
     · apply SatisfiesAt.liftM_bind; rintro ⟨drKey, roCache'⟩; dsimp only
       apply SatisfiesAt.liftM_bind; rintro ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩; dsimp only
+      unfold SatisfiesAt; simp only [StateT.run_bind, StateT.run_set, pure_bind]
+      change SatisfiesAt (InitPostAuth P bundle st)
+        { st with roCache := roCache', rootRoCache := rootRoCache' } _
       split
       · refine SatisfiesAt.set_of_pres _ _ _
           (initPostAuth_cons_session P bundle st _ _ _ _ rfl rfl rfl rfl h_sig) ?_
@@ -696,7 +699,7 @@ theorem pqxdhAuthSimImpl_validAuthSim_step (S : Setup) (P : Primitives)
         | with_reducible apply PreservesAt.pure
         | with_reducible apply PreservesAt.get_bind
         | (with_reducible apply PreservesAt.liftM_bind; intro _)
-        | ((with_reducible apply PreservesAt.set_bind); exact h_step _ _ _ _ _)
+        | ((with_reducible apply PreservesAt.set_bind); first | rfl | exact h_step _ _ _ _ _)
         | split)
     intro x hx
     have h_eq := hp x hx

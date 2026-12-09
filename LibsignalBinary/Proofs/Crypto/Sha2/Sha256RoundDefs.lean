@@ -27,9 +27,9 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Sha2.Sha256RoundDefs
 
 open Arm64 ProofLib
-open Carbon (SepProp sepConj sepConj_assoc sepConj_comm)
-open Carbon.ObjLink (CodeAtom)
-open Carbon.Pure (leBytes32_word32OfBytesLE leBytes32_length word32OfBytesLE_leBytes32)
+open AtomSep (SepProp sepConj sepConj_assoc sepConj_comm)
+open AtomSep.ObjLink (CodeAtom)
+open AtomSep.Pure (leBytes32_word32OfBytesLE leBytes32_length word32OfBytesLE_leBytes32)
 open LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Ref (
   sha256K beU32OfBytes
   sha256SmallSigma0 sha256SmallSigma1 sha256BigSigma0 sha256BigSigma1

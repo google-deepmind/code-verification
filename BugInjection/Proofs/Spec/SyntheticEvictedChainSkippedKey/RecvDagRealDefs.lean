@@ -11,6 +11,7 @@ module
 
 public import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKyberLits -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagDefs -- proof-setup: allow-public-import
+public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagTree -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagFastSha -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealDh -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Spec.RealPrims.CryptoEval -- proof-setup: allow-public-import

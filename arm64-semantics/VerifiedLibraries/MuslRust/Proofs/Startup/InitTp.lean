@@ -40,8 +40,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- AAPCS64 contract for `__init_tp(td)` (`stackNeed := 32`): initializes `200`-byte thread
     descriptor `td`, sets `libc.can_do_threads := 1`, installs `TPIDR_EL0 := td + 0xc8` frozen
@@ -63,20 +63,10 @@ def initTpSpec (pl : LinkPlacement) (oldTp : BitVec 64)
     ⌜rb'.x0 = 0#64⌝ ∗
     tpidrOwn .discarded (rb.x0 + 0xc8#64) ∗
     ErrnoOwn ∗
-    ptsTo (pl.symAddr "__libc") .full (Carbon.Pure.writeSlice libcBs 0 [1#8]) ∗
+    ptsTo (pl.symAddr "__libc") .full (AtomSep.Pure.writeSlice libcBs 0 [1#8]) ∗
     ptsTo (pl.symAddr "__sysinfo") sysinfoDq sysinfoBs
 
-theorem initTpSpec_frameX16 (pl : LinkPlacement) (oldTp : BitVec 64)
-    (tdBs libcBs : List (BitVec 8))
-    (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8)) :
-    (initTpSpec pl oldTp tdBs libcBs sysinfoDq sysinfoBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem initTpSpec_frameX30 (pl : LinkPlacement) (oldTp : BitVec 64)
-    (tdBs libcBs : List (BitVec 8))
-    (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8)) :
-    (initTpSpec pl oldTp tdBs libcBs sysinfoDq sysinfoBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames initTpSpec
 
 private theorem split_td_for_init_tp (td : BitVec 64) (bs : List (BitVec 8))
     (hlen : bs.length = Pure.pthreadPrefixBytes) :
@@ -87,7 +77,7 @@ private theorem split_td_for_init_tp (td : BitVec 64) (bs : List (BitVec 8))
   have hc8 : Pure.pthreadPrefixBytes = 200 := rfl
   rw [Pure.tp_sub_0xa4_eq_td_add_0x24]
   dsimp only [ptsToU32]
-  rw [Carbon.Pure.leBytes32_word32OfBytesLE (by omega : 0x24 + 4 ≤ bs.length)]
+  rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega : 0x24 + 4 ≤ bs.length)]
   sep_frame
 
 private theorem freeze_tpidr_and_errnoOwn (tp : BitVec 64) (errnoVal : BitVec 32) :

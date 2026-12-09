@@ -13,6 +13,8 @@ public import Computational.Proofs.ReductionDsl.Fig8WeightedParts -- proof-setup
 public import Computational.Proofs.SessionCostedFig8.Bundles -- proof-setup: allow-public-import
 import Computational.Proofs.SessionCostedFig8.ProgSizeBounds
 import Computational.Proofs.SessionCostedFig8.ProgBoundsDefs
+import Computational.Proofs.SessionCostedFig8.SizeWSimp
+import Computational.Proofs.ReductionDsl.CostWBounds
 import Computational.Proofs.GameHop.ReductionDsl.CostUB
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 import Computational.Proofs.ReductionDsl.LibsignalBoundDDHChain
@@ -78,6 +80,62 @@ local notation "Fig8CkaCodecDF" => CryptoGames.CKA.ckaSMCodecDF (BitVec 256) Fig
 local notation "Fig8PrngCodecDF" => CryptoGames.PRFPRNG.prngSMCodecDF (BitVec 256) Fig8DDH
   (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256) Fig8SS Fig8RS Fig8Msg Fig8Ct
 
+omit [SampleableType Pt] in
+private theorem compileDFAtomic_gRedBounded_core
+    {S : Sig} {O : Ops S} {ι_s ι_q : Type} {T_s : OracleSpec ι_s} {T_q : OracleSpec ι_q}
+    {I : Iface S (unifSpec + T_s)} {Cd : _root_.ReductionDsl.GameCodec S T_q}
+    {I_t : Iface (_root_.ReductionDsl.atomicSig ℓ Pt) (unifSpec + T_s)}
+    {C_t : _root_.ReductionDsl.GameCodec (_root_.ReductionDsl.atomicSig ℓ Pt) T_q}
+    {auxT : _root_.ReductionDsl.Ty (_root_.ReductionDsl.atomicSig ℓ Pt)}
+    (B : Computational.Proofs.ReductionDsl.PureAuxMacroLift.PureAuxBundle S
+      (_root_.ReductionDsl.atomicSig ℓ Pt) O (_root_.ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam) I I_t auxT)
+    (A : Computational.Proofs.ReductionDsl.PureAuxMacroLift.PureAuxAdapters B.fSort
+      (_root_.ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam) Cd C_t auxT
+      .unit .unit .bool .bool .unit .unit .bool .bool)
+    (R : CostedReduction O I T_q Cd .unit .unit .bool .bool)
+    (dfltAIn : Expr (_root_.ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam) [] .unit)
+    (dfltR : Expr (_root_.ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam) [] C_t.R)
+    (dfltOut : Expr (_root_.ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam) [] .bool)
+    (opC : O.Op → ℕ) (sampC : I.smp.Samp → ℕ) (qC : I.Tag → ℕ)
+    (opS : O.Op → ℕ) (sampS : I.smp.Samp → ℕ) (qS : I.Tag → ℕ)
+    (q qep qOut : ℕ)
+    (hparts : compCostW opC sampC qC R.init + compCostW opC sampC qC R.finish + 100000 ≤ fig8AtomicStepBound q qep ∧
+      compCostW opC sampC qC R.handle + 200000 ≤ fig8AtomicStepBound q qep)
+    (hSize : Bundles.compSizeW opS sampS qS R.init + Bundles.compSizeW opS sampS qS R.handle +
+      Bundles.compSizeW opS sampS qS R.finish + 520 ≤ reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep))
+    (hQ : R.totalQueries (fun _ => 1) (fun _ => 0) q ≤ qOut)
+    (hOpC : ℓ < 10 ^ 6 → ∀ o, (B.opMacro o).cost + 1 ≤ opC o)
+    (hSampC : ∀ s, (B.sampMacro s).cost + 2 ≤ sampC s)
+    (hQC : ℓ < 10 ^ 6 → ∀ g, (B.queryMacro g).cost + 2 ≤ qC g)
+    (hOpS : ∀ o, (B.opMacro o).size + 1 ≤ opS o)
+    (hSampS : ∀ s, (B.sampMacro s).size + 2 ≤ sampS s)
+    (hQS : ∀ g, (B.queryMacro g).size + 2 ≤ qS g)
+    (hSampQ : ∀ s, (B.sampMacro s).queries (fun _ => 1) (fun _ => 0) ≤ 0)
+    (hQQ : ∀ g, (B.queryMacro g).queries (fun _ => 1) (fun _ => 0) ≤ 1)
+    (hU : I_t.uCost ≤ 200000)
+    (hAdC : A.splitIn.cost + A.adaptAIn.cost + A.adaptAOut.cost + A.adaptOut.cost ≤ 50000 ∧
+      A.adaptQ.cost + A.adaptR.cost + C_t.codecCost ≤ 100000)
+    (hAdS : A.splitIn.size + A.adaptAIn.size + A.adaptQ.size + A.adaptR.size + A.adaptAOut.size + A.adaptOut.size ≤ 446)
+    (hDfltC : (dfltAIn.cost + 3) + (dfltOut.cost + 1) ≤ 100000 ∧ max I_t.uCost (dfltR.cost + 3 + C_t.codecCost) ≤ 200000)
+    (hDfltS : (dfltAIn.size + 3) + (dfltR.size + 3) + (dfltOut.size + 1) ≤ reductionSizeBudget)
+    (hS : _root_.ReductionDsl.SampSizeHonest I_t.smp)
+    (hIO : _root_.ReductionDsl.IoHonest (_root_.ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam) I_t C_t) :
+    GRedBounded
+      (Computational.Proofs.ReductionDsl.MacroLift.guardRed (ℓ < 10 ^ 6)
+        (Computational.Proofs.ReductionDsl.PureAuxMacroLift.compilePureAuxRed B A R)
+        dfltAIn dfltR dfltOut)
+      (fun _ => 1) (fun _ => 0) q qOut (ratchetCostBudget q qep) := by
+  refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
+    (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam) hS
+    (_root_.ReductionDsl.atomicSig_ioCapSound ℓ Pt)
+    (_root_.ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) hIO
+  · exact (compilePureAuxRed_totalCost_le B A R opC sampC qC (hOpC hℓ) hSampC (hQC hℓ) q).trans
+      (ProgBoundsDefs.compiled_le_ratchetCostBudget hparts.1 hparts.2 hAdC.1 hU hAdC.2)
+  · exact ProgBoundsDefs.dummy_le_ratchetCostBudget hDfltC.1 hDfltC.2
+  · exact (Bundles.compilePureAuxRed_size_le B A R opS sampS qS hOpS hSampS hQS).trans (by omega)
+  · exact hDfltS
+  · exact (compilePureAuxRed_totalQueries_le B A R _ _ _ _ hSampQ hQQ q).trans hQ
+
 set_option maxRecDepth 100000 in
 theorem compileSmDFAtomic_gRedBounded
     (R : CostedReduction (Bundles.fig8SmOpsShallow ℓ Pt)
@@ -97,34 +155,26 @@ theorem compileSmDFAtomic_gRedBounded
     GRedBounded (Bundles.compileSmDFAtomic ℓ Pt C Dh encPt encT idOf lam R)
       (fun _ => 1) (fun _ => 0) q qOut (ratchetCostBudget q qep) := by
   unfold Bundles.compileSmDFAtomic
-  refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
-    (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam) (atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
-  · refine (compilePureAuxRed_totalCost_le _ _ R smOpC smSampC smQueryC ?_ ?_ ?_ q).trans
-      (ProgBoundsDefs.compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ (by simp) ?_)
-    · intro o; have := Computational.Proofs.ReductionDsl.Fig8Atomic.eqMExpr_cost ℓ Pt C Dh encPt encT lam
+  refine compileDFAtomic_gRedBounded_core ℓ Pt C Dh encPt encT lam _ _ R _ _ _ smOpC smSampC smQueryC
+    Bundles.smOpS Bundles.smSampS Bundles.smQueryS q qep qOut hparts hSize hQ
+    (fun _ o => by
+      have := Computational.Proofs.ReductionDsl.Fig8Atomic.eqMExpr_cost ℓ Pt C Dh encPt encT lam
       have := Computational.Proofs.ReductionDsl.Fig8Atomic.smEqCtExpr_cost ℓ Pt C Dh encPt encT lam
       have := Computational.Proofs.ReductionDsl.Fig8Atomic.smBlankExpr_cost ℓ Pt C Dh encPt encT lam
-      cases o <;> simp only [Bundles.smDFPureAuxBundle, Bundles.smOpMacro, smOpC, Expr.cost] <;> omega
-    · intro s; cases s <;> simp [Bundles.smDFPureAuxBundle, Bundles.smDFSampMacro, smSampC, Comp.cost, Expr.cost]
-    · intro g; cases g <;> simp [smQueryC, Comp.cost, Expr.cost] <;> omega
-    · have := Bundles.fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam; simp only [Expr.cost]; omega
-    · have := Bundles.fig8AdaptQDF_cost ℓ Pt C Dh encPt encT lam
-      have := Bundles.fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam; simp; omega
-  · exact ProgBoundsDefs.dummy_le_ratchetCostBudget (by simp [Expr.cost]) (by simp [Expr.cost])
-  · refine (Bundles.compilePureAuxRed_size_le _ _ R Bundles.smOpS Bundles.smSampS Bundles.smQueryS
-      (Bundles.smOpMacro_size_le ℓ Pt C Dh encPt encT lam) ?_ ?_).trans ?_
-    · intro s; cases s <;> simp [Bundles.smDFPureAuxBundle, Bundles.smDFSampMacro, Bundles.smSampS, Comp.size, Expr.size]
-    · intro g; cases g <;> simp [Bundles.smQueryS, Comp.size, Expr.size]
-    · have := Bundles.fig8SplitIn_size ℓ Pt C Dh encPt encT idOf lam
-      have := Bundles.fig8AdaptQDF_size ℓ Pt C Dh encPt encT lam
-      have := Bundles.fig8AdaptRDF_size ℓ Pt C Dh encPt encT lam
-      simp only [Expr.size]; omega
-  · simp [Expr.size, reductionSizeBudget]
-  · refine (compilePureAuxRed_totalQueries_le _ _ R _ _ _ _ ?_ ?_ q).trans hQ
-    · intro s; cases s <;> simp [Bundles.smDFPureAuxBundle, Bundles.smDFSampMacro, Comp.queries]
-    · intro g; cases g <;> simp [Comp.queries]
+      cases o <;> simp only [Bundles.smDFPureAuxBundle, Bundles.smOpMacro, smOpC, Expr.cost] <;> omega)
+    (fun s => by cases s <;> simp [Bundles.smDFPureAuxBundle, Bundles.smDFSampMacro, smSampC, Comp.cost, Expr.cost])
+    (fun hℓ g => by cases g <;> simp [smQueryC, Comp.cost, Expr.cost] <;> omega)
+    (Bundles.smOpMacro_size_le ℓ Pt C Dh encPt encT lam)
+    (fun s => by cases s <;> simp [Bundles.smDFPureAuxBundle, Bundles.smDFSampMacro, Bundles.smSampS, Comp.size, Expr.size])
+    (fun g => by cases g <;> simp [Bundles.smQueryS, Comp.size, Expr.size])
+    (fun s => by cases s <;> simp [Bundles.smDFPureAuxBundle, Bundles.smDFSampMacro, Comp.queries])
+    (fun g => by cases g <;> simp [Comp.queries]) (by simp)
+    ⟨by have := Bundles.fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam; simp only [Expr.cost]; omega,
+     by have := Bundles.fig8AdaptQDF_cost ℓ Pt C Dh encPt encT lam; have := Bundles.fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam; simp; omega⟩
+    (by have := Bundles.fig8SplitIn_size ℓ Pt C Dh encPt encT idOf lam; have := Bundles.fig8AdaptQDF_size ℓ Pt C Dh encPt encT lam
+        have := Bundles.fig8AdaptRDF_size ℓ Pt C Dh encPt encT lam; simp only [Expr.size]; omega)
+    ⟨by simp [Expr.cost], by simp [Expr.cost]⟩ (by simp [Expr.size, reductionSizeBudget])
+    (atomicSamplers_sizeHonest ℓ Pt) (by session_io)
 
 set_option maxRecDepth 100000 in
 theorem compileCkaDFAtomic_gRedBounded (B0 : ℕ)
@@ -143,31 +193,22 @@ theorem compileCkaDFAtomic_gRedBounded (B0 : ℕ)
     GRedBounded (Bundles.compileCkaDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R)
       (fun _ => 1) (fun _ => 0) q qOut (ratchetCostBudget q qep) := by
   unfold Bundles.compileCkaDFAtomic
-  refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
-    (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam) (atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
-  · refine (compilePureAuxRed_totalCost_le _ _ R (ckaOpC B0) ckaSampC ckaQueryC
-      (ProgBoundsDefs.ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0) ?_ ?_ q).trans
-      (ProgBoundsDefs.compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ (by simp) ?_)
-    · intro s; cases s <;> simp [Bundles.ckaPureAuxBundle, Bundles.ckaSampMacro, ckaSampC, Comp.cost, Expr.cost, AtomicUnifBase.cost]
-    · intro g; cases g <;> simp [ckaQueryC, Comp.cost, Expr.cost]
-    · have := Bundles.fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam; simp only [Expr.cost]; omega
-    · have := Bundles.fig8AdaptQDF_cost ℓ Pt C Dh encPt encT lam
-      have := Bundles.fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam; simp; omega
-  · exact ProgBoundsDefs.dummy_le_ratchetCostBudget (by simp [Expr.cost]) (by simp [Expr.cost])
-  · refine (Bundles.compilePureAuxRed_size_le _ _ R (Bundles.ckaOpS B0) Bundles.ckaSampS
-      Bundles.ckaQueryS (Bundles.ckaOpMacro_size_le ℓ Pt C Dh encPt encT idOf lam B0) ?_ ?_).trans ?_
-    · intro s; cases s <;> simp [Bundles.ckaPureAuxBundle, Bundles.ckaSampMacro, Bundles.ckaSampS, Comp.size, Expr.size]
-    · intro g; cases g <;> simp [Bundles.ckaQueryS, Comp.size, Expr.size]
-    · have := Bundles.fig8SplitIn_size ℓ Pt C Dh encPt encT idOf lam
-      have := Bundles.fig8AdaptQDF_size ℓ Pt C Dh encPt encT lam
-      have := Bundles.fig8AdaptRDF_size ℓ Pt C Dh encPt encT lam
-      simp only [Expr.size]; omega
-  · simp [Expr.size, reductionSizeBudget]
-  · refine (compilePureAuxRed_totalQueries_le _ _ R _ _ _ _ ?_ ?_ q).trans hQ
-    · intro s; cases s <;> simp [Bundles.ckaPureAuxBundle, Bundles.ckaSampMacro, Comp.queries]
-    · intro g; cases g <;> simp [Comp.queries]
+  refine compileDFAtomic_gRedBounded_core ℓ Pt C Dh encPt encT lam _ _ R _ _ _ (ckaOpC B0) ckaSampC ckaQueryC
+    (Bundles.ckaOpS B0) Bundles.ckaSampS Bundles.ckaQueryS q qep qOut hparts hSize hQ
+    (fun hℓ => ProgBoundsDefs.ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0)
+    (fun s => by cases s <;> simp [Bundles.ckaPureAuxBundle, Bundles.ckaSampMacro, ckaSampC, Comp.cost, Expr.cost, AtomicUnifBase.cost])
+    (fun _ g => by cases g <;> simp [ckaQueryC, Comp.cost, Expr.cost])
+    (Bundles.ckaOpMacro_size_le ℓ Pt C Dh encPt encT idOf lam B0)
+    (fun s => by cases s <;> simp [Bundles.ckaPureAuxBundle, Bundles.ckaSampMacro, Bundles.ckaSampS, Comp.size, Expr.size])
+    (fun g => by cases g <;> simp [Bundles.ckaQueryS, Comp.size, Expr.size])
+    (fun s => by cases s <;> simp [Bundles.ckaPureAuxBundle, Bundles.ckaSampMacro, Comp.queries])
+    (fun g => by cases g <;> simp [Comp.queries]) (by simp)
+    ⟨by have := Bundles.fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam; simp only [Expr.cost]; omega,
+     by have := Bundles.fig8AdaptQDF_cost ℓ Pt C Dh encPt encT lam; have := Bundles.fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam; simp; omega⟩
+    (by have := Bundles.fig8SplitIn_size ℓ Pt C Dh encPt encT idOf lam; have := Bundles.fig8AdaptQDF_size ℓ Pt C Dh encPt encT lam
+        have := Bundles.fig8AdaptRDF_size ℓ Pt C Dh encPt encT lam; simp only [Expr.size]; omega)
+    ⟨by simp [Expr.cost], by simp [Expr.cost]⟩ (by simp [Expr.size, reductionSizeBudget])
+    (atomicSamplers_sizeHonest ℓ Pt) (by session_io)
 
 set_option maxRecDepth 100000 in
 theorem compilePrngDFAtomic_gRedBounded (B0 : ℕ)
@@ -186,31 +227,22 @@ theorem compilePrngDFAtomic_gRedBounded (B0 : ℕ)
     GRedBounded (Bundles.compilePrngDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R)
       (fun _ => 1) (fun _ => 0) q qOut (ratchetCostBudget q qep) := by
   unfold Bundles.compilePrngDFAtomic
-  refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
-    (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam) (atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
-  · refine (compilePureAuxRed_totalCost_le _ _ R (ckaOpC B0) ckaSampC prngQueryC
-      (ProgBoundsDefs.ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0) ?_ ?_ q).trans
-      (ProgBoundsDefs.compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ (by simp) ?_)
-    · intro s; cases s <;> simp [Bundles.prngPureAuxBundle, Bundles.prngSampMacro, ckaSampC, Comp.cost, Expr.cost, AtomicUnifBase.cost]
-    · intro g; cases g <;> simp [prngQueryC, Comp.cost, Expr.cost]
-    · have := Bundles.fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam; simp only [Expr.cost]; omega
-    · have := Bundles.fig8AdaptQDF_cost ℓ Pt C Dh encPt encT lam
-      have := Bundles.fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam; simp; omega
-  · exact ProgBoundsDefs.dummy_le_ratchetCostBudget (by simp [Expr.cost]) (by simp [Expr.cost])
-  · refine (Bundles.compilePureAuxRed_size_le _ _ R (Bundles.ckaOpS B0) Bundles.ckaSampS
-      Bundles.ckaQueryS (Bundles.ckaOpMacro_size_le ℓ Pt C Dh encPt encT idOf lam B0) ?_ ?_).trans ?_
-    · intro s; cases s <;> simp [Bundles.prngPureAuxBundle, Bundles.prngSampMacro, Bundles.ckaSampS, Comp.size, Expr.size]
-    · intro g; cases g <;> simp [Bundles.ckaQueryS, Comp.size, Expr.size]
-    · have := Bundles.fig8SplitIn_size ℓ Pt C Dh encPt encT idOf lam
-      have := Bundles.fig8AdaptQDF_size ℓ Pt C Dh encPt encT lam
-      have := Bundles.fig8AdaptRDF_size ℓ Pt C Dh encPt encT lam
-      simp only [Expr.size]; omega
-  · simp [Expr.size, reductionSizeBudget]
-  · refine (compilePureAuxRed_totalQueries_le _ _ R _ _ _ _ ?_ ?_ q).trans hQ
-    · intro s; cases s <;> simp [Bundles.prngPureAuxBundle, Bundles.prngSampMacro, Comp.queries]
-    · intro g; cases g <;> simp [Comp.queries]
+  refine compileDFAtomic_gRedBounded_core ℓ Pt C Dh encPt encT lam _ _ R _ _ _ (ckaOpC B0) ckaSampC prngQueryC
+    (Bundles.ckaOpS B0) Bundles.ckaSampS Bundles.ckaQueryS q qep qOut hparts hSize hQ
+    (fun hℓ => ProgBoundsDefs.ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0)
+    (fun s => by cases s <;> simp [Bundles.prngPureAuxBundle, Bundles.prngSampMacro, ckaSampC, Comp.cost, Expr.cost, AtomicUnifBase.cost])
+    (fun _ g => by cases g <;> simp [prngQueryC, Comp.cost, Expr.cost])
+    (Bundles.ckaOpMacro_size_le ℓ Pt C Dh encPt encT idOf lam B0)
+    (fun s => by cases s <;> simp [Bundles.prngPureAuxBundle, Bundles.prngSampMacro, Bundles.ckaSampS, Comp.size, Expr.size])
+    (fun g => by cases g <;> simp [Bundles.ckaQueryS, Comp.size, Expr.size])
+    (fun s => by cases s <;> simp [Bundles.prngPureAuxBundle, Bundles.prngSampMacro, Comp.queries])
+    (fun g => by cases g <;> simp [Comp.queries]) (by simp)
+    ⟨by have := Bundles.fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam; simp only [Expr.cost]; omega,
+     by have := Bundles.fig8AdaptQDF_cost ℓ Pt C Dh encPt encT lam; have := Bundles.fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam; simp; omega⟩
+    (by have := Bundles.fig8SplitIn_size ℓ Pt C Dh encPt encT idOf lam; have := Bundles.fig8AdaptQDF_size ℓ Pt C Dh encPt encT lam
+        have := Bundles.fig8AdaptRDF_size ℓ Pt C Dh encPt encT lam; simp only [Expr.size]; omega)
+    ⟨by simp [Expr.cost], by simp [Expr.cost]⟩ (by simp [Expr.size, reductionSizeBudget])
+    (atomicSamplers_sizeHonest ℓ Pt) (by session_io)
 
 set_option maxRecDepth 100000 in
 theorem compileFsDFAtomic_gRedBounded (B0 : ℕ)
@@ -229,31 +261,22 @@ theorem compileFsDFAtomic_gRedBounded (B0 : ℕ)
     GRedBounded (Bundles.compileFsDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R)
       (fun _ => 1) (fun _ => 0) q qOut (ratchetCostBudget q qep) := by
   unfold Bundles.compileFsDFAtomic
-  refine guardRed_gRedBounded _ _ _ _ _ _ q qOut _ (fun hℓ => ?_) ?_ (fun _ => ?_) ?_ (fun _ => ?_)
-    (atomicFig8Ops_sizeHonest ℓ Pt C Dh encPt encT lam) (atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicFig8Ops_noTbl ℓ Pt C Dh encPt encT lam) (by session_io)
-  · refine (compilePureAuxRed_totalCost_le _ _ R (ckaOpC B0) ckaSampC fsQueryC
-      (ProgBoundsDefs.ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0) ?_ ?_ q).trans
-      (ProgBoundsDefs.compiled_le_ratchetCostBudget hparts.1 hparts.2 ?_ (by simp) ?_)
-    · intro s; cases s <;> simp [Bundles.fsPureAuxBundle, Bundles.fsSampMacro, ckaSampC, Comp.cost, Expr.cost, AtomicUnifBase.cost]
-    · intro g; cases g <;> simp [fsQueryC, Comp.cost, Expr.cost] <;> omega
-    · have := Bundles.fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam; simp only [Expr.cost]; omega
-    · have := Bundles.fig8AdaptQDF_cost ℓ Pt C Dh encPt encT lam
-      have := Bundles.fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam; simp; omega
-  · exact ProgBoundsDefs.dummy_le_ratchetCostBudget (by simp [Expr.cost]) (by simp [Expr.cost])
-  · refine (Bundles.compilePureAuxRed_size_le _ _ R (Bundles.ckaOpS B0) Bundles.ckaSampS
-      Bundles.ckaQueryS (Bundles.ckaOpMacro_size_le ℓ Pt C Dh encPt encT idOf lam B0) ?_ ?_).trans ?_
-    · intro s; cases s <;> simp [Bundles.fsPureAuxBundle, Bundles.fsSampMacro, Bundles.ckaSampS, Comp.size, Expr.size]
-    · intro g; cases g <;> simp [Bundles.ckaQueryS, Comp.size, Expr.size]
-    · have := Bundles.fig8SplitIn_size ℓ Pt C Dh encPt encT idOf lam
-      have := Bundles.fig8AdaptQDF_size ℓ Pt C Dh encPt encT lam
-      have := Bundles.fig8AdaptRDF_size ℓ Pt C Dh encPt encT lam
-      simp only [Expr.size]; omega
-  · simp [Expr.size, reductionSizeBudget]
-  · refine (compilePureAuxRed_totalQueries_le _ _ R _ _ _ _ ?_ ?_ q).trans hQ
-    · intro s; cases s <;> simp [Bundles.fsPureAuxBundle, Bundles.fsSampMacro, Comp.queries]
-    · intro g; cases g <;> simp [Comp.queries]
+  refine compileDFAtomic_gRedBounded_core ℓ Pt C Dh encPt encT lam _ _ R _ _ _ (ckaOpC B0) ckaSampC fsQueryC
+    (Bundles.ckaOpS B0) Bundles.ckaSampS Bundles.ckaQueryS q qep qOut hparts hSize hQ
+    (fun hℓ => ProgBoundsDefs.ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0)
+    (fun s => by cases s <;> simp [Bundles.fsPureAuxBundle, Bundles.fsSampMacro, ckaSampC, Comp.cost, Expr.cost, AtomicUnifBase.cost])
+    (fun hℓ g => by cases g <;> simp [fsQueryC, Comp.cost, Expr.cost] <;> omega)
+    (Bundles.ckaOpMacro_size_le ℓ Pt C Dh encPt encT idOf lam B0)
+    (fun s => by cases s <;> simp [Bundles.fsPureAuxBundle, Bundles.fsSampMacro, Bundles.ckaSampS, Comp.size, Expr.size])
+    (fun g => by cases g <;> simp [Bundles.ckaQueryS, Comp.size, Expr.size])
+    (fun s => by cases s <;> simp [Bundles.fsPureAuxBundle, Bundles.fsSampMacro, Comp.queries])
+    (fun g => by cases g <;> simp [Comp.queries]) (by simp)
+    ⟨by have := Bundles.fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam; simp only [Expr.cost]; omega,
+     by have := Bundles.fig8AdaptQDF_cost ℓ Pt C Dh encPt encT lam; have := Bundles.fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam; simp; omega⟩
+    (by have := Bundles.fig8SplitIn_size ℓ Pt C Dh encPt encT idOf lam; have := Bundles.fig8AdaptQDF_size ℓ Pt C Dh encPt encT lam
+        have := Bundles.fig8AdaptRDF_size ℓ Pt C Dh encPt encT lam; simp only [Expr.size]; omega)
+    ⟨by simp [Expr.cost], by simp [Expr.cost]⟩ (by simp [Expr.size, reductionSizeBudget])
+    (atomicSamplers_sizeHonest ℓ Pt) (by session_io)
 
 end DFWrappers
 
@@ -325,9 +348,10 @@ private theorem simHandleCDF_cost_le (K qep : ℕ) :
     CryptoGames.SM.boolEq, CryptoGames.SM.smOps, CryptoGames.SM.smIfaceDF,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, dsl_cost, Nat.reduceAdd]; omega
 
+set_option maxRecDepth 200000 in
 private theorem simHandleCDF_excessUB_le (K qep : ℕ) :
     compExcessUB smOpC smSampC smQueryC (simHandleCDF' K 3 qep) ≤ 200 * K + 800000 := by
-  simp only [CryptoGames.SM.simHandleCDF, CryptoGames.SM.simTransmitCDF, CryptoGames.SM.simChallCDF,
+  rdsl_excess_le [CryptoGames.SM.simHandleCDF, CryptoGames.SM.simTransmitCDF, CryptoGames.SM.simChallCDF,
     CryptoGames.SM.simDeliverCDF, CryptoGames.SM.simInjectCDF, CryptoGames.SM.simCorrCDF,
     CryptoGames.SM.simDeliverForgeCDF, CryptoGames.SM.mEpMgmtE, CryptoGames.SM.mSafeChE,
     CryptoGames.SM.mLeakE, CryptoGames.SM.mRecordE, CryptoGames.SM.mInTransitE,
@@ -340,16 +364,7 @@ private theorem simHandleCDF_excessUB_le (K qep : ℕ) :
     CryptoGames.SM.sendsInE, CryptoGames.SM.healedByE, CryptoGames.SM.leN, CryptoGames.SM.maxN,
     CryptoGames.SM.maxOptE, CryptoGames.SM.maxAccSet, CryptoGames.SM.maxAccGet,
     CryptoGames.SM.posEq, CryptoGames.SM.posSender, CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx,
-    CryptoGames.SM.boolEq, smOpC, smQueryC, exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2,
-    exprExcessUB_v3, exprExcessUB_v4, exprExcessUB_v5, exprExcessUB_unit, exprExcessUB_bool,
-    exprExcessUB_nat, exprExcessUB_none, exprExcessUB_nil, exprExcessUB_add, exprExcessUB_modK,
-    exprExcessUB_lt, exprExcessUB_eqN, exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite,
-    exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_inl, exprExcessUB_inr,
-    exprExcessUB_some, exprExcessUB_caseOpt, exprExcessUB_letE, exprExcessUB_op, exprExcessUB_cons,
-    exprExcessUB_findB, exprExcessUB_anyB, exprExcessUB_foldrB, exprExcessUB_tget, exprExcessUB_tset,
-    compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-    compExcessUB_caseSum, compExcessUB_query, Nat.reduceAdd, Nat.zero_add, Nat.add_zero, Nat.mul_zero]
-  omega
+    CryptoGames.SM.boolEq, smOpC, smQueryC]
 
 private theorem challSimDFProg_parts_le (q qep : ℕ) :
     let P := challSimDFProg' q 3 qep
@@ -357,36 +372,28 @@ private theorem challSimDFProg_parts_le (q qep : ℕ) :
         100000 ≤ fig8AtomicStepBound q qep ∧
       compCostW smOpC smSampC smQueryC P.handle + 200000 ≤ fig8AtomicStepBound q qep := by
   intro P
-  have hi : compCostW smOpC smSampC smQueryC P.init ≤ 700 := by
-    dsimp only [P, CryptoGames.SM.challSimDFProg]
-    exact compCostW_le_of_parts simInitCDF_cost_le simInitCDF_excessUB_le (by omega)
-  have hf : compCostW smOpC smSampC smQueryC P.finish ≤ 20 := by
-    dsimp only [P, CryptoGames.SM.challSimDFProg]
-    exact compCostW_le_of_parts (a := 10) (b := 0) (by simp only [Comp.cost, v1_cost]; decide)
-      (by simp only [compExcessUB_ret, exprExcessUB_v1]; decide) (by omega)
-  have hh : compCostW smOpC smSampC smQueryC P.handle ≤ 20 * bits qep + 2000 * q + 1017030 := by
-    dsimp only [P, CryptoGames.SM.challSimDFProg]
-    exact compCostW_le_of_parts (simHandleCDF_cost_le q qep) (simHandleCDF_excessUB_le q qep) (by omega)
+  have hi : compCostW smOpC smSampC smQueryC P.init ≤ 700 :=
+    compCostW_le_of_parts simInitCDF_cost_le simInitCDF_excessUB_le (by omega)
+  have hf : compCostW smOpC smSampC smQueryC P.finish ≤ 20 :=
+    compCostW_le_of_parts (a := 10) (b := 0) (by simp only [P, CryptoGames.SM.challSimDFProg, Comp.cost, v1_cost]; decide)
+      (by simp only [P, CryptoGames.SM.challSimDFProg, rdsl_excess]; decide) (by omega)
+  have hh : compCostW smOpC smSampC smQueryC P.handle ≤ 20 * bits qep + 2000 * q + 1017030 :=
+    compCostW_le_of_parts (simHandleCDF_cost_le q qep) (simHandleCDF_excessUB_le q qep) (by omega)
   refine ⟨(Nat.add_le_add_right (Nat.add_le_add hi hf) 100000).trans
     (ProgBoundsDefs.const_le_fig8AtomicStepBound (by decide)), (Nat.add_le_add_right hh 200000).trans ?_⟩
   exact (le_of_eq (by ring)).trans (ProgBoundsDefs.linear_le_fig8AtomicStepBound (k := 20) (a := 2000)
     (b := 1215030) (q := q) (qep := qep) (by decide) (by decide) (by decide))
 
-set_option linter.unusedSimpArgs false in
 private theorem simInitCDF_sizeW_le :
     Bundles.compSizeW Bundles.smOpS Bundles.smSampS Bundles.smQueryS simInitCDF' ≤ 1000 := by
-  simp only [CryptoGames.SM.simInitCDF, CryptoGames.SM.mMk, Bundles.smOpS, Bundles.smSampS,
-    Bundles.smQueryS, exprSizeW_v0, exprSizeW_var, exprSizeW_unit, exprSizeW_bool, exprSizeW_nat,
-    exprSizeW_none, exprSizeW_nil, exprSizeW_pair, exprSizeW_tconst, compSizeW_ret, compSizeW_bind,
-    compSizeW_sample, bits_zero, Nat.reduceAdd]; omega
+  rdsl_sizeW_le [CryptoGames.SM.simInitCDF, CryptoGames.SM.mMk, Bundles.smOpS, Bundles.smSampS, Bundles.smQueryS]
 
-set_option linter.unusedSimpArgs false in
 set_option maxRecDepth 200000 in
 private theorem simHandleCDF_sizeW_le (K qep : ℕ) :
     Bundles.compSizeW Bundles.smOpS Bundles.smSampS Bundles.smQueryS (simHandleCDF' K 3 qep) ≤
       50 * bits K + 30 * bits qep + 20000 := by
   have hqep1 := bits_succ_le qep
-  simp only [CryptoGames.SM.simHandleCDF, CryptoGames.SM.simTransmitCDF, CryptoGames.SM.simChallCDF,
+  rdsl_sizeW_le [CryptoGames.SM.simHandleCDF, CryptoGames.SM.simTransmitCDF, CryptoGames.SM.simChallCDF,
     CryptoGames.SM.simDeliverCDF, CryptoGames.SM.simInjectCDF, CryptoGames.SM.simCorrCDF,
     CryptoGames.SM.simDeliverForgeCDF, CryptoGames.SM.mEpMgmtE, CryptoGames.SM.mSafeChE,
     CryptoGames.SM.mLeakE, CryptoGames.SM.mRecordE, CryptoGames.SM.mInTransitE,
@@ -399,16 +406,7 @@ private theorem simHandleCDF_sizeW_le (K qep : ℕ) :
     CryptoGames.SM.sendsInE, CryptoGames.SM.healedByE, CryptoGames.SM.leN, CryptoGames.SM.maxN,
     CryptoGames.SM.maxOptE, CryptoGames.SM.maxAccSet, CryptoGames.SM.maxAccGet,
     CryptoGames.SM.posEq, CryptoGames.SM.posSender, CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx,
-    CryptoGames.SM.boolEq, Bundles.smOpS, Bundles.smSampS, Bundles.smQueryS, exprSizeW_v0,
-    exprSizeW_v1, exprSizeW_v2, exprSizeW_v3, exprSizeW_v4, exprSizeW_v5, exprSizeW_var,
-    exprSizeW_unit, exprSizeW_bool, exprSizeW_nat, exprSizeW_none, exprSizeW_nil, exprSizeW_add,
-    exprSizeW_sub, exprSizeW_modK, exprSizeW_lt, exprSizeW_eqN, exprSizeW_not, exprSizeW_and,
-    exprSizeW_ite, exprSizeW_pair, exprSizeW_fst, exprSizeW_snd, exprSizeW_inl, exprSizeW_inr,
-    exprSizeW_some, exprSizeW_caseOpt, exprSizeW_caseSum, exprSizeW_letE, exprSizeW_op,
-    exprSizeW_cons, exprSizeW_findB, exprSizeW_anyB, exprSizeW_foldrB, exprSizeW_tconst,
-    exprSizeW_tget, exprSizeW_tset, compSizeW_ret, compSizeW_bind, compSizeW_ite, compSizeW_caseOpt,
-    compSizeW_caseSum, compSizeW_query, bits_zero, bits_one, bits_two, bits_three, bits_four,
-    Nat.reduceAdd]; omega
+    CryptoGames.SM.boolEq, Bundles.smOpS, Bundles.smSampS, Bundles.smQueryS]
 
 set_option maxRecDepth 100000 in
 private theorem challSimDFProg_size_le (q qep : ℕ) (hqep : qep ≤ 4096 * q + 100000000) :
@@ -495,7 +493,7 @@ private theorem hdrEqE_cost_le {Γ'} (c₁ c₂ : Expr OO_cka Γ' ckaHdrCtT) :
   simp only [CryptoGames.SM.Engine.hdrEqE, CryptoGames.SM.Engine.optTEqE, CryptoGames.CKA.ckaOps,
     Expr.cost, v0_cost, v1_cost, hmax11, hmax14, Nat.reduceAdd]; omega
 
-private theorem deliverForgeEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
+theorem deliverForgeEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S_cka (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S_cka}
     (hk : CryptoGames.SM.Engine.HooksC OO_cka I' γvT svT ssvT rsvT hsT) (H L qep : ℕ)
     (mo : CryptoGames.SM.Construction.Mode) (hhk : HooksCostBounded hk H)
@@ -504,32 +502,23 @@ private theorem deliverForgeEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι
     (arg : Expr OO_cka Γ' (.prod .bool (.prod ckaHdrCtT ckaHdrCtT))) :
     (CryptoGames.SM.Engine.deliverForgeEC hk L 3 qep
       (CryptoGames.SM.Engine.modeCfgEC OO_cka mo) es arg).cost ≤
-      es.cost + arg.cost + 3 * H + 650 * L + bits qep + bits mo.tStar + 5010 := by
+      es.cost + arg.cost + 3 * H + 650 * L + bits qep + bits mo.tStar + 4200 := by
   have hqep1 := bits_succ_le qep
   let vpT := @CryptoGames.SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
   let decT : Ty S_cka := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
   let Γ0 : List (Ty S_cka) := .prod (CryptoGames.SM.Engine.esTy vpT hsT) (.prod .bool (.prod ckaHdrCtT ckaHdrCtT)) :: Γ'
   let Γ1 : List (Ty S_cka) := CryptoGames.SM.Engine.cRecTy :: Γ0
   let Γ2 : List (Ty S_cka) := decT :: .opt decT :: .prod (.opt (.opt decT)) hsT :: Γ1
-  have hit0 := cInTransitE_cost_le (vpT := vpT) L (Γ' := Γ0)
-    (CryptoGames.SM.Engine.esG (O' := OO_cka) (.fst .v0)) (CryptoGames.SM.otherE (.fst (.snd .v0))) (.fst (.snd (.snd .v0)))
-  have hit1 := cInTransitE_cost_le (vpT := vpT) L (Γ' := Γ1)
-    (CryptoGames.SM.Engine.esG (O' := OO_cka) (.fst .v1)) (CryptoGames.SM.otherE (.fst (.snd .v1))) (.snd (.snd (.snd .v1)))
-  have hcc1 := cCompContainsE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ1)
-    (CryptoGames.SM.Engine.esG (.fst .v1)) (CryptoGames.SM.Engine.cRecPos .v0)
-  have hhe1 := hdrEqE_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-    (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-    (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT)
-    (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (Γ' := Γ1) (.fst (.snd (.snd .v1))) (.snd (.snd (.snd .v1)))
-  have hvr := vRecvC_cost_le hk H hhk (Γ' := Γ1) (CryptoGames.SM.Engine.esH (.fst .v1))
-    (CryptoGames.SM.Engine.esG (.fst .v1)) (.fst (.snd .v1))
-    (CryptoGames.SM.pGet (CryptoGames.SM.Engine.cGsSt (CryptoGames.SM.Engine.esG (.fst .v1))) (.fst (.snd .v1)))
-    (.snd (.snd (.snd .v1))) .none
-  have htr := cTrivialE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ2)
-    (CryptoGames.SM.Engine.esG (.fst .v4)) (.pair (CryptoGames.SM.otherE (.fst (.snd .v4))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hcm := commitEC_cost_le hk H L hhk (Γ' := Γ2)
-    (CryptoGames.SM.Engine.esSetH (.fst .v4) (.snd .v2)) (CryptoGames.SM.Engine.esG (.fst .v4)) (.fst (.snd .v4))
+  have hit0 := cInTransitE_cost_le (vpT := vpT) L (Γ' := Γ0) (CryptoGames.SM.Engine.esG (O' := OO_cka) (.fst .v0)) (CryptoGames.SM.otherE (.fst (.snd .v0))) (.fst (.snd (.snd .v0)))
+  have hit1 := cInTransitE_cost_le (vpT := vpT) L (Γ' := Γ1) (CryptoGames.SM.Engine.esG (O' := OO_cka) (.fst .v1)) (CryptoGames.SM.otherE (.fst (.snd .v1))) (.snd (.snd (.snd .v1)))
+  have hcc1 := cCompContainsE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ1) (CryptoGames.SM.Engine.esG (.fst .v1)) (CryptoGames.SM.Engine.cRecPos .v0)
+  have hhe1 : (CryptoGames.SM.Engine.hdrEqE ((.fst (.snd (.snd .v1))) : Expr OO_cka Γ1 _) (.snd (.snd (.snd .v1)))).cost ≤ _ := hdrEqE_cost_le _ _
+  have hvr := vRecvC_cost_le hk H hhk (Γ' := Γ1) (CryptoGames.SM.Engine.esH (.fst .v1)) (CryptoGames.SM.Engine.esG (.fst .v1))
+    (.fst (.snd .v1)) (CryptoGames.SM.pGet (CryptoGames.SM.Engine.cGsSt (CryptoGames.SM.Engine.esG (.fst .v1))) (.fst (.snd .v1))) (.snd (.snd (.snd .v1))) .none
+  have htr := cTrivialE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ2) (CryptoGames.SM.Engine.esG (.fst .v4))
+    (.pair (CryptoGames.SM.otherE (.fst (.snd .v4))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
+  have hcm := commitEC_cost_le hk H L hhk (Γ' := Γ2) (CryptoGames.SM.Engine.esSetH (.fst .v4) (.snd .v2))
+    (CryptoGames.SM.Engine.esG (.fst .v4)) (.fst (.snd .v4))
     (CryptoGames.SM.pGet (CryptoGames.SM.Engine.cGsSt (CryptoGames.SM.Engine.esG (.fst .v4))) (.fst (.snd .v4))) (.fst .v0)
     (.pair (CryptoGames.SM.otherE (.fst (.snd .v4))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
   have hij := modeCfgEC_injectFullE_cost_le (O' := OO_cka) mo (Γ' := Γ2) (.fst (.snd .v0))
@@ -540,13 +529,10 @@ private theorem deliverForgeEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι
     esG_cost, esAbort_cost, esSetH_cost, esSetG_cost, cGsSetWin_cost, Comp.cost, Expr.cost,
     v0_cost, v1_cost, v2_cost, v3_cost, v4_cost, Nat.reduceAdd]; omega
 
-private theorem hdrEqE_excessUB (B0 : ℕ) {Γ'} (c₁ c₂ : Expr OO_cka Γ' ckaHdrCtT) :
+theorem hdrEqE_excessUB (B0 : ℕ) {Γ'} (c₁ c₂ : Expr OO_cka Γ' ckaHdrCtT) :
     exprExcessUB (ckaOpC B0) (CryptoGames.SM.Engine.hdrEqE c₁ c₂) ≤
       exprExcessUB (ckaOpC B0) c₁ + exprExcessUB (ckaOpC B0) c₂ + 20 := by
-  simp only [CryptoGames.SM.Engine.hdrEqE, CryptoGames.SM.Engine.optTEqE, ckaOpC,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_bool, exprExcessUB_eqN, exprExcessUB_and,
-    exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_caseOpt, exprExcessUB_letE,
-    exprExcessUB_op, Nat.add_zero, Nat.zero_add]; omega
+  rdsl_excess_le [CryptoGames.SM.Engine.hdrEqE, CryptoGames.SM.Engine.optTEqE, ckaOpC]
 
 private theorem deliverForgeEC_excessUB_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S_cka (unifSpec + TSpec)} {B0 : ℕ} {sC : I'.smp.Samp → ℕ} {qC : I'.Tag → ℕ}
@@ -565,25 +551,12 @@ private theorem deliverForgeEC_excessUB_le {ι : Type} {TSpec : OracleSpec.{0, 0
   let Γ0 : List (Ty S_cka) := .prod (CryptoGames.SM.Engine.esTy vpT hsT) (.prod .bool (.prod ckaHdrCtT ckaHdrCtT)) :: Γ'
   let Γ1 : List (Ty S_cka) := CryptoGames.SM.Engine.cRecTy :: Γ0
   let Γ2 : List (Ty S_cka) := decT :: .opt decT :: .prod (.opt (.opt decT)) hsT :: Γ1
-  have hit0 := cInTransitE_excessUB (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-    (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-    (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT)
-    (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (vpT := vpT) B0 L (Γ' := Γ0)
-    (CryptoGames.SM.Engine.esG (.fst .v0)) (CryptoGames.SM.otherE (.fst (.snd .v0))) (.fst (.snd (.snd .v0)))
-  have hit1 := cInTransitE_excessUB (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-    (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-    (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT)
-    (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (vpT := vpT) B0 L (Γ' := Γ1)
-    (CryptoGames.SM.Engine.esG (.fst .v1)) (CryptoGames.SM.otherE (.fst (.snd .v1))) (.snd (.snd (.snd .v1)))
-  have hhe1 := hdrEqE_excessUB (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-    (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-    (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT)
-    (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) B0 (Γ' := Γ1)
-    (.fst (.snd (.snd .v1))) (.snd (.snd (.snd .v1)))
+  have hit0 := cInTransitE_excessUB (vpT := vpT) B0 L ((CryptoGames.SM.Engine.esG (.fst .v0)) : Expr OO_cka Γ0 _) (CryptoGames.SM.otherE (.fst (.snd .v0))) (.fst (.snd (.snd .v0)))
+  have hit1 := cInTransitE_excessUB (vpT := vpT) B0 L ((CryptoGames.SM.Engine.esG (.fst .v1)) : Expr OO_cka Γ1 _) (CryptoGames.SM.otherE (.fst (.snd .v1))) (.snd (.snd (.snd .v1)))
+  have hhe1 := hdrEqE_excessUB B0 ((.fst (.snd (.snd .v1))) : Expr OO_cka Γ1 _) (.snd (.snd (.snd .v1)))
   have hvr := vRecvC_excessUB_le hk Ho Hs Hr hhk (Γ' := Γ1) (CryptoGames.SM.Engine.esH (.fst .v1))
     (CryptoGames.SM.Engine.esG (.fst .v1)) (.fst (.snd .v1))
-    (CryptoGames.SM.pGet (CryptoGames.SM.Engine.cGsSt (CryptoGames.SM.Engine.esG (.fst .v1))) (.fst (.snd .v1)))
-    (.snd (.snd (.snd .v1))) .none
+    (CryptoGames.SM.pGet (CryptoGames.SM.Engine.cGsSt (CryptoGames.SM.Engine.esG (.fst .v1))) (.fst (.snd .v1))) (.snd (.snd (.snd .v1))) .none
   have hcm := commitEC_excessUB_le hk Ho Hs Hr L hhk (Γ' := Γ2)
     (CryptoGames.SM.Engine.esSetH (.fst .v4) (.snd .v2)) (CryptoGames.SM.Engine.esG (.fst .v4)) (.fst (.snd .v4))
     (CryptoGames.SM.pGet (CryptoGames.SM.Engine.cGsSt (CryptoGames.SM.Engine.esG (.fst .v4))) (.fst (.snd .v4))) (.fst .v0)
@@ -591,11 +564,9 @@ private theorem deliverForgeEC_excessUB_le {ι : Type} {TSpec : OracleSpec.{0, 0
   have hij := modeCfgEC_injectFullE_excessUB (O' := OO_cka) (ckaOpC B0) mo (Γ' := Γ2) (.fst (.snd .v0))
   simp only [CryptoGames.SM.Engine.esG, CryptoGames.SM.Engine.esH, CryptoGames.SM.Engine.esSetH,
     CryptoGames.SM.Engine.esMk, CryptoGames.SM.Engine.esAbort, CryptoGames.SM.Engine.cGsSt,
-    CryptoGames.SM.pGet, CryptoGames.SM.otherE, exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2,
-    exprExcessUB_v4, exprExcessUB_not, exprExcessUB_ite, exprExcessUB_pair, exprExcessUB_fst,
-    exprExcessUB_snd, exprExcessUB_none, exprExcessUB_letE, Nat.add_zero, Nat.zero_add, Nat.mul_zero]
+    CryptoGames.SM.pGet, CryptoGames.SM.otherE, rdsl_excess, Nat.add_zero, Nat.zero_add, Nat.mul_zero]
     at hit0 hit1 hhe1 hvr hcm hij
-  simp only [CryptoGames.SM.Engine.deliverForgeEC, CryptoGames.SM.Engine.cCompContainsE,
+  rdsl_excess_le [CryptoGames.SM.Engine.deliverForgeEC, CryptoGames.SM.Engine.cCompContainsE,
     CryptoGames.SM.Engine.cTrivialE, CryptoGames.SM.Engine.esMk, CryptoGames.SM.Engine.esG,
     CryptoGames.SM.Engine.esH, CryptoGames.SM.Engine.esAbort, CryptoGames.SM.Engine.esSetG,
     CryptoGames.SM.Engine.esSetH, CryptoGames.SM.Engine.cGsMk, CryptoGames.SM.Engine.cGsSetWin,
@@ -606,14 +577,7 @@ private theorem deliverForgeEC_excessUB_le {ι : Type} {TSpec : OracleSpec.{0, 0
     CryptoGames.SM.Engine.cRecPos, CryptoGames.SM.healedByE, CryptoGames.SM.pGet,
     CryptoGames.SM.orE, CryptoGames.SM.isSomeE, CryptoGames.SM.otherE, CryptoGames.SM.leN,
     CryptoGames.SM.posEq, CryptoGames.SM.boolEq, CryptoGames.SM.posSender, CryptoGames.SM.posEpoch,
-    CryptoGames.SM.posIdx, exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3,
-    exprExcessUB_v4, exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_none,
-    exprExcessUB_add, exprExcessUB_lt, exprExcessUB_eqN, exprExcessUB_not, exprExcessUB_and,
-    exprExcessUB_ite, exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_inl,
-    exprExcessUB_inr, exprExcessUB_some, exprExcessUB_caseOpt, exprExcessUB_letE, exprExcessUB_anyB,
-    exprExcessUB_tget,
-    compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-    Nat.add_zero, Nat.zero_add, Nat.mul_zero]; omega
+    CryptoGames.SM.posIdx]
 
 private theorem exprCostW_v0 {S' : Sig} {O' : Ops S'} (opC : O'.Op → ℕ) {t : Ty S'}
     {Γ' : List (Ty S')} : exprCostW opC (.v0 : Expr O' (t :: Γ') t) = 1 := rfl
@@ -718,180 +682,166 @@ private theorem comp_ret_cost_le {S' : Sig} {ι : Type} {TSpec : OracleSpec.{0, 
     (he : e.cost ≤ K) (hM : K + 1 ≤ M) : (Comp.ret (I := I') e).cost ≤ M := by
   simp only [Comp.cost]; omega
 
-local notation "redCKAAuthDFProg'" => CryptoGames.SM.Construction.redCKAAuthDFProg
-  (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-  (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-  (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT)
-  (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (sampKR := sampKR)
-  (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
-local notation "redPRNGAuthDFProg'" => CryptoGames.SM.Construction.redPRNGAuthDFProg
-  (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-  (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-  (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT)
-  (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (sampKR := sampKR)
-  (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
-local notation "redFSAuthDFProg'" => CryptoGames.SM.Construction.redFSAuthDFProg
-  (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-  (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-  (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT)
-  (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (sampKR := sampKR)
-  (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
+local notation "hkCKA_b" => @CryptoGames.SM.Construction.hooksCKAC KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+local notation "hkPRNG_b" => @CryptoGames.SM.Construction.hooksPRNGC KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+local notation "hkFS_b" => @CryptoGames.SM.Construction.hooksFSC KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+local notation "initCKA_b" => @CryptoGames.SM.Construction.initCKAEStateC KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+local notation "initPRNG_b" => @CryptoGames.SM.Construction.initPRNGEStateC KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+local notation "initFS_b" => @CryptoGames.SM.Construction.initFSEStateC KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+local notation "redCKAAuthDFProg'" => @CryptoGames.SM.Construction.redCKAAuthDFProg KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+local notation "redPRNGAuthDFProg'" => @CryptoGames.SM.Construction.redPRNGAuthDFProg KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+local notation "redFSAuthDFProg'" => @CryptoGames.SM.Construction.redFSAuthDFProg KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+
+theorem redCKAAuthDFProg_parts_le_of_getD (q qep t : ℕ) (tL : Option ℕ)
+    (ht : t < qep + 2) (htL1 : tL.getD 0 ≤ t) :
+    let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1); let P := redCKAAuthDFProg' L B 1 qep maxForwardJumps tL t
+    compCostW (ckaOpC B) ckaSampC ckaQueryC P.init + compCostW (ckaOpC B) ckaSampC ckaQueryC P.finish +
+      100000 ≤ fig8AtomicStepBound q qep ∧
+      compCostW (ckaOpC B) ckaSampC ckaQueryC P.handle + 200000 ≤ fig8AtomicStepBound q qep := by
+  intro L B P; have htL2 := healEpoch_le_of_getD_le htL1
+  let mo : CryptoGames.SM.Construction.Mode := ⟨true, tL, t⟩
+  have ht_b := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
+  have htL_b := bits_le_bits_qep_add (x := tL.getD 0) (qep := qep) (by omega)
+  have htH_b := bits_le_bits_qep_add (x := healEpoch tL) (qep := qep) (by omega)
+  have hhkC : HooksCostBounded (hkCKA_b B 1 mo) (320 * L + 10 * bits qep + B + 2500) :=
+    (hooksCKAC_costBounded B mo).mono (hooksCKA_mono_arith ht_b htH_b)
+  have hhkE : HooksExcessBounded B ckaSampC ckaQueryC (hkCKA_b B 1 mo)
+      (300 * L + 250000) 2000000 (500 * L + 40 * B + 6 * bits B + 5700000) :=
+    (hooksCKAC_excessBounded B B mo).mono (by omega) (by decide) (by omega)
+  refine ⟨?_, implECDF_compCostW_le_fig8AtomicStepBound _ q qep mo ht htL1 hhkC hhkE⟩
+  have hi : compCostW (ckaOpC B) ckaSampC ckaQueryC P.init ≤ 0 * bits qep + 0 * (q + 1) + 2100 := by
+    dsimp only [P, CryptoGames.SM.Construction.redCKAAuthDFProg]
+    have hiC0 : (initCKA_b mo (Γ' := [.unit]) (.bool false)).cost ≤ _ := initCKAEStateC_cost_le mo (.bool false)
+    have hiE0 : compExcessUB (ckaOpC B) ckaSampC ckaQueryC (initCKA_b mo (Γ' := [.unit]) (.bool false)) ≤ _ := initCKAEStateC_excessUB_le B mo (.bool false)
+    exact compCostW_le_of_parts (a := 520) (b := 1510)
+      (bind_ret_pair_unit_cost_le hiC0 (by simp only [Expr.cost]; decide))
+      (bind_ret_pair_unit_excess_le _ _ _ hiE0 (by simp only [exprExcessUB_bool]; decide)) (by simp)
+  have hf : compCostW (ckaOpC B) ckaSampC ckaQueryC P.finish ≤ 2 * bits qep + 100 * (q + 1) + 500 := by
+    dsimp only [P, CryptoGames.SM.Construction.redCKAAuthDFProg]; rw [show (2 : ℕ) + 1 = 3 from rfl]
+    have hfC0 := authOutE_cost_le (O' := OO_cka) (vpT := @CryptoGames.SM.Construction.ckaVpTy KC Γ CCoins T I KR RSt K SS RS M E)
+      (hsT := @CryptoGames.SM.Construction.ckaHsTy KC Γ CCoins T I KR RSt K SS RS M E) L mo.policy (Γ' := [CryptoGames.SM.Construction.ckaEsTy, .bool]) .v0
+    have hfE0 := (pureEngineExprs_excessUB (ckaOpC B) L 3 0 mo.policy (Γ' := [CryptoGames.SM.Construction.ckaEsTy, .bool])
+      (Expr.v0 (O := OO_cka) (t := CryptoGames.SM.Construction.ckaEsTy))).1
+    dsimp only [mo] at hfE0
+    exact compCostW_le_of_parts (a := (bits (tL.getD 0) + 3) + bits t + 100 * L + 260) (b := 0)
+      (comp_ret_cost_le hfC0 (by simp only [v0_cost]; dsimp only [mo, CryptoGames.SM.Construction.Mode.policy]; omega))
+      (by simp only [compExcessUB_ret, hfE0, exprExcessUB_v0]; exact le_rfl) (authOut_hm ht_b htL_b le_rfl)
+  exact init_finish_le_step hi hf (by decide) (by decide) (by decide)
 
 private theorem redCKAAuthDFProg_parts_le (q qep t : ℕ) (tL : Option ℕ) {Δ : ℕ}
     (ht : t < qep + 2) (htL : tL ∈ CryptoGames.SM.admissibleLastLeakGuesses Δ t) :
     let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1); let P := redCKAAuthDFProg' L B 1 qep maxForwardJumps tL t
     compCostW (ckaOpC B) ckaSampC ckaQueryC P.init + compCostW (ckaOpC B) ckaSampC ckaQueryC P.finish +
       100000 ≤ fig8AtomicStepBound q qep ∧
-      compCostW (ckaOpC B) ckaSampC ckaQueryC P.handle + 200000 ≤ fig8AtomicStepBound q qep := by
-  intro L B P; have htL1 := targetsL_getD_le htL; have htL2 := healEpoch_le_of_getD_le htL1
+      compCostW (ckaOpC B) ckaSampC ckaQueryC P.handle + 200000 ≤ fig8AtomicStepBound q qep :=
+  redCKAAuthDFProg_parts_le_of_getD q qep t tL ht (targetsL_getD_le htL)
+
+theorem redPRNGAuthDFProg_parts_le_of_getD (q qep t : ℕ) (tL : Option ℕ)
+    (ht : t < qep + 2) (htL1 : tL.getD 0 ≤ t) :
+    let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1); let P := redPRNGAuthDFProg' L B 1 qep maxForwardJumps tL t
+    compCostW (ckaOpC B) ckaSampC prngQueryC P.init + compCostW (ckaOpC B) ckaSampC prngQueryC P.finish +
+      100000 ≤ fig8AtomicStepBound q qep ∧
+      compCostW (ckaOpC B) ckaSampC prngQueryC P.handle + 200000 ≤ fig8AtomicStepBound q qep := by
+  intro L B P; have htL2 := healEpoch_le_of_getD_le htL1
   let mo : CryptoGames.SM.Construction.Mode := ⟨true, tL, t⟩
-  have ht_bits := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
-  have htL_bits := bits_le_bits_qep_add (x := tL.getD 0) (qep := qep) (by omega)
-  have htH_bits := bits_le_bits_qep_add (x := healEpoch tL) (qep := qep) (by omega)
-  have hhkC := (hooksCKAC_costBounded (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) B mo).mono
-    (H' := 320 * L + 10 * bits qep + B + 2500) (hooksCKA_mono_arith ht_bits htH_bits)
-  have hhkE := (hooksCKAC_excessBounded (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) B B mo).mono
-    (Ho' := 300 * L + 250000) (Hs' := 2000000) (Hr' := 500 * L + 40 * B + 6 * bits B + 5700000) (by omega) (by decide) (by omega)
-  refine ⟨?_, ?_⟩
-  · have hi : compCostW (ckaOpC B) ckaSampC ckaQueryC P.init ≤ 0 * bits qep + 0 * (q + 1) + 2100 := by
-      dsimp only [P, CryptoGames.SM.Construction.redCKAAuthDFProg]
-      have hiC0 := initCKAEStateC_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-        (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-        (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) mo (Γ' := [.unit]) (.bool false)
-      have hiE0 := initCKAEStateC_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-        (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-        (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) B mo (Γ' := [.unit]) (.bool false)
-      exact compCostW_le_of_parts (a := 520) (b := 1510)
-        (bind_ret_pair_unit_cost_le hiC0 (by simp only [Expr.cost]; decide))
-        (bind_ret_pair_unit_excess_le _ _ _ hiE0 (by simp only [exprExcessUB_bool]; decide)) (by simp)
-    have hf : compCostW (ckaOpC B) ckaSampC ckaQueryC P.finish ≤ 2 * bits qep + 100 * (q + 1) + 500 := by
-      dsimp only [P, CryptoGames.SM.Construction.redCKAAuthDFProg]; rw [show (2 : ℕ) + 1 = 3 from rfl]
-      have hfC0 := authOutE_cost_le (O' := OO_cka)
-        (vpT := @CryptoGames.SM.Construction.ckaVpTy KC Γ CCoins T I KR RSt K SS RS M E)
-        (hsT := @CryptoGames.SM.Construction.ckaHsTy KC Γ CCoins T I KR RSt K SS RS M E)
-        L mo.policy (Γ' := [CryptoGames.SM.Construction.ckaEsTy, .bool]) .v0
-      have hfE0 := (pureEngineExprs_excessUB (ckaOpC B) L 3 0 mo.policy
-        (Γ' := [CryptoGames.SM.Construction.ckaEsTy, .bool]) (Expr.v0 (O := OO_cka) (t := CryptoGames.SM.Construction.ckaEsTy))).1
-      dsimp only [mo] at hfE0
-      exact compCostW_le_of_parts (a := (bits (tL.getD 0) + 3) + bits t + 100 * L + 260) (b := 0)
-        (comp_ret_cost_le hfC0 (by simp only [v0_cost]; dsimp only [mo, CryptoGames.SM.Construction.Mode.policy]; omega))
-        (by simp only [compExcessUB_ret, hfE0, exprExcessUB_v0]; exact le_rfl) (authOut_hm ht_bits htL_bits le_rfl)
-    exact init_finish_le_step hi hf (by decide) (by decide) (by decide)
-  · dsimp only [P, L, B, CryptoGames.SM.Construction.redCKAAuthDFProg]
-    exact implECDF_compCostW_le_fig8AtomicStepBound _ q qep mo ht htL1 hhkC hhkE
+  have ht_b := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
+  have htL_b := bits_le_bits_qep_add (x := tL.getD 0) (qep := qep) (by omega)
+  have htH_b := bits_le_bits_qep_add (x := healEpoch tL) (qep := qep) (by omega)
+  have hhkC : HooksCostBounded (hkPRNG_b B mo) (320 * L + 10 * bits qep + B + 2500) :=
+    (hooksPRNGC_costBounded B mo).mono (hooksPRNG_mono_arith ht_b htH_b)
+  have hhkE : HooksExcessBounded B ckaSampC prngQueryC (hkPRNG_b B mo)
+      (300 * L + 250000) 2000000 (500 * L + 40 * B + 6 * bits B + 5700000) :=
+    (hooksPRNGC_excessBounded B B mo).mono (by omega) (by decide) (by omega)
+  refine ⟨?_, implECDF_compCostW_le_fig8AtomicStepBound _ q qep mo ht htL1 hhkC hhkE⟩
+  have hi : compCostW (ckaOpC B) ckaSampC prngQueryC P.init ≤ 5 * bits qep + 0 * (q + 1) + 5000 := by
+    dsimp only [P, CryptoGames.SM.Construction.redPRNGAuthDFProg]
+    have hiC0 : (initPRNG_b mo (Γ' := [.unit]) (.bool false)).cost ≤ _ := initPRNGEStateC_cost_le mo (.bool false)
+    have hiE0 : compExcessUB (ckaOpC B) ckaSampC prngQueryC (initPRNG_b mo (Γ' := [.unit]) (.bool false)) ≤ _ := initPRNGEStateC_excessUB_le B mo (.bool false)
+    exact compCostW_le_of_parts (a := 2 * bits t + 3 * bits (healEpoch tL) + 930) (b := 3300)
+      (bind_ret_pair_unit_cost_le hiC0 (by simp only [Expr.cost]; dsimp only [mo, CryptoGames.SM.Construction.Mode.tH]; omega))
+      (bind_ret_pair_unit_excess_le _ _ _ hiE0 (by simp only [rdsl_excess]; decide))
+      ((initPRNG_hm ht_b htH_b le_rfl le_rfl).trans (by simp))
+  have hf : compCostW (ckaOpC B) ckaSampC prngQueryC P.finish ≤ 2 * bits qep + 100 * (q + 1) + 500 := by
+    dsimp only [P, CryptoGames.SM.Construction.redPRNGAuthDFProg]; rw [show (2 : ℕ) + 1 = 3 from rfl]
+    have hfC0 := authOutE_cost_le (O' := OO_cka) (vpT := @CryptoGames.SM.Construction.prngVpTy KC Γ CCoins T I KR RSt K SS RS M E)
+      (hsT := @CryptoGames.SM.Construction.prngHsTy KC Γ CCoins T I KR RSt K SS RS M E) L mo.policy (Γ' := [CryptoGames.SM.Construction.prngEsTy, .bool]) .v0
+    have hfE0 := (pureEngineExprs_excessUB (ckaOpC B) L 3 0 mo.policy (Γ' := [CryptoGames.SM.Construction.prngEsTy, .bool])
+      (Expr.v0 (O := OO_cka) (t := CryptoGames.SM.Construction.prngEsTy))).1
+    dsimp only [mo] at hfE0
+    exact compCostW_le_of_parts (a := (bits (tL.getD 0) + 3) + bits t + 100 * L + 260) (b := 0)
+      (comp_ret_cost_le hfC0 (by simp only [v0_cost]; dsimp only [mo, CryptoGames.SM.Construction.Mode.policy]; omega))
+      (by simp only [compExcessUB_ret, hfE0, exprExcessUB_v0]; exact le_rfl) (authOut_hm ht_b htL_b le_rfl)
+  exact init_finish_le_step hi hf (by decide) (by decide) (by decide)
 
 private theorem redPRNGAuthDFProg_parts_le (q qep t : ℕ) (tL : Option ℕ) {Δ : ℕ}
     (ht : t < qep + 2) (htL : tL ∈ CryptoGames.SM.admissibleLastLeakGuesses Δ t) :
     let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1); let P := redPRNGAuthDFProg' L B 1 qep maxForwardJumps tL t
     compCostW (ckaOpC B) ckaSampC prngQueryC P.init + compCostW (ckaOpC B) ckaSampC prngQueryC P.finish +
       100000 ≤ fig8AtomicStepBound q qep ∧
-      compCostW (ckaOpC B) ckaSampC prngQueryC P.handle + 200000 ≤ fig8AtomicStepBound q qep := by
-  intro L B P; have htL1 := targetsL_getD_le htL; have htL2 := healEpoch_le_of_getD_le htL1
+      compCostW (ckaOpC B) ckaSampC prngQueryC P.handle + 200000 ≤ fig8AtomicStepBound q qep :=
+  redPRNGAuthDFProg_parts_le_of_getD q qep t tL ht (targetsL_getD_le htL)
+
+theorem redFSAuthDFProg_parts_le_of_getD (q qep j t : ℕ) (tL : Option ℕ)
+    (ht : t < qep + 2) (htL1 : tL.getD 0 ≤ t) (hj : j < q) :
+    let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1); let P := redFSAuthDFProg' L B 1 qep maxForwardJumps j tL t
+    compCostW (ckaOpC B) ckaSampC fsQueryC P.init + compCostW (ckaOpC B) ckaSampC fsQueryC P.finish +
+      100000 ≤ fig8AtomicStepBound q qep ∧
+      compCostW (ckaOpC B) ckaSampC fsQueryC P.handle + 200000 ≤ fig8AtomicStepBound q qep := by
+  intro L B P; have htL2 := healEpoch_le_of_getD_le htL1
   let mo : CryptoGames.SM.Construction.Mode := ⟨true, tL, t⟩
-  have ht_bits := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
-  have htL_bits := bits_le_bits_qep_add (x := tL.getD 0) (qep := qep) (by omega)
-  have htH_bits := bits_le_bits_qep_add (x := healEpoch tL) (qep := qep) (by omega)
-  have hhkC := (hooksPRNGC_costBounded (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) B mo).mono
-    (H' := 320 * L + 10 * bits qep + B + 2500) (hooksPRNG_mono_arith ht_bits htH_bits)
-  have hhkE := (hooksPRNGC_excessBounded (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) B B mo).mono
-    (Ho' := 300 * L + 250000) (Hs' := 2000000) (Hr' := 500 * L + 40 * B + 6 * bits B + 5700000) (by omega) (by decide) (by omega)
-  refine ⟨?_, ?_⟩
-  · have hi : compCostW (ckaOpC B) ckaSampC prngQueryC P.init ≤ 5 * bits qep + 0 * (q + 1) + 5000 := by
-      dsimp only [P, CryptoGames.SM.Construction.redPRNGAuthDFProg]
-      have hiC0 := initPRNGEStateC_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-        (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-        (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) mo (Γ' := [.unit]) (.bool false)
-      have hiE0 := initPRNGEStateC_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-        (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-        (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) B mo (Γ' := [.unit]) (.bool false)
-      exact compCostW_le_of_parts (a := 2 * bits t + 3 * bits (healEpoch tL) + 930) (b := 3300)
-        (bind_ret_pair_unit_cost_le hiC0 (by simp only [Expr.cost]; dsimp only [mo, CryptoGames.SM.Construction.Mode.tH]; omega))
-        (bind_ret_pair_unit_excess_le _ _ _ hiE0 (by simp only [exprExcessUB_bool]; decide))
-        ((initPRNG_hm ht_bits htH_bits le_rfl le_rfl).trans (by simp))
-    have hf : compCostW (ckaOpC B) ckaSampC prngQueryC P.finish ≤ 2 * bits qep + 100 * (q + 1) + 500 := by
-      dsimp only [P, CryptoGames.SM.Construction.redPRNGAuthDFProg]; rw [show (2 : ℕ) + 1 = 3 from rfl]
-      have hfC0 := authOutE_cost_le (O' := OO_cka)
-        (vpT := @CryptoGames.SM.Construction.prngVpTy KC Γ CCoins T I KR RSt K SS RS M E)
-        (hsT := @CryptoGames.SM.Construction.prngHsTy KC Γ CCoins T I KR RSt K SS RS M E)
-        L mo.policy (Γ' := [CryptoGames.SM.Construction.prngEsTy, .bool]) .v0
-      have hfE0 := (pureEngineExprs_excessUB (ckaOpC B) L 3 0 mo.policy
-        (Γ' := [CryptoGames.SM.Construction.prngEsTy, .bool]) (Expr.v0 (O := OO_cka) (t := CryptoGames.SM.Construction.prngEsTy))).1
-      dsimp only [mo] at hfE0
-      exact compCostW_le_of_parts (a := (bits (tL.getD 0) + 3) + bits t + 100 * L + 260) (b := 0)
-        (comp_ret_cost_le hfC0 (by simp only [v0_cost]; dsimp only [mo, CryptoGames.SM.Construction.Mode.policy]; omega))
-        (by simp only [compExcessUB_ret, hfE0, exprExcessUB_v0]; exact le_rfl) (authOut_hm ht_bits htL_bits le_rfl)
-    exact init_finish_le_step hi hf (by decide) (by decide) (by decide)
-  · dsimp only [P, L, B, CryptoGames.SM.Construction.redPRNGAuthDFProg]
-    exact implECDF_compCostW_le_fig8AtomicStepBound _ q qep mo ht htL1 hhkC hhkE
+  have ht_b := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
+  have htH_b := bits_le_bits_qep_add (x := healEpoch tL) (qep := qep) (by omega)
+  have hjL : j + 1 ≤ L := by omega
+  have hhkC : HooksCostBounded (hkFS_b L B 1 mo j) (320 * L + 10 * bits qep + B + 2500) :=
+    (hooksFSC_costBounded_linear L B mo j).mono (hooksFS_mono_arith hjL ht_b htH_b)
+  have hhkE : HooksExcessBounded B ckaSampC fsQueryC (hkFS_b L B 1 mo j)
+      (300 * L + 250000) 2000000 (500 * L + 40 * B + 6 * bits B + 5700000) :=
+    hooksFSC_excessBounded B L B mo j
+  refine ⟨?_, implECDF_compCostW_le_fig8AtomicStepBound _ q qep mo ht htL1 hhkC hhkE⟩
+  have hi : compCostW (ckaOpC B) ckaSampC fsQueryC P.init ≤ 4 * bits qep + 500 * (q + 1) + 8000 := by
+    dsimp only [P, CryptoGames.SM.Construction.redFSAuthDFProg]
+    have hiC0 : (initFS_b L mo j (Γ' := [.unit]) (.bool false)).cost ≤ _ := initFSEStateC_cost_le L mo j (.bool false)
+    have hiE0 : compExcessUB (ckaOpC B) ckaSampC fsQueryC (initFS_b L mo j (Γ' := [.unit]) (.bool false)) ≤ _ := initFSEStateC_excessUB_le B L mo j (.bool false)
+    exact compCostW_le_of_parts (a := 200 * L + 12 * (j + 1) + 2 * bits t + 2 * bits (healEpoch tL) + 2030) (b := 200 * L + 5100)
+      (bind_ret_pair_unit_cost_le hiC0 (by simp only [Expr.cost]; dsimp only [mo, CryptoGames.SM.Construction.Mode.tH]; omega))
+      (bind_ret_pair_unit_excess_le _ _ _ hiE0 (by simp only [rdsl_excess]; omega))
+      (initFS_hm hjL ht_b htH_b le_rfl le_rfl)
+  have hf : compCostW (ckaOpC B) ckaSampC fsQueryC P.finish ≤ 0 * bits qep + 0 * (q + 1) + 300 :=
+    compCostW_le_of_parts (a := 10) (b := 210)
+      (by simp only [P, CryptoGames.SM.Construction.redFSAuthDFProg, Comp.cost, Expr.cost]; decide)
+      (by rdsl_excess_le [P, CryptoGames.SM.Construction.redFSAuthDFProg, ckaSampC]) (by simp)
+  exact init_finish_le_step hi hf (by decide) (by decide) (by decide)
 
 private theorem redFSAuthDFProg_parts_le (q qep j t : ℕ) (tL : Option ℕ) {Δ : ℕ}
     (ht : t < qep + 2) (htL : tL ∈ CryptoGames.SM.admissibleLastLeakGuesses Δ t) (hj : j < q) :
     let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1); let P := redFSAuthDFProg' L B 1 qep maxForwardJumps j tL t
     compCostW (ckaOpC B) ckaSampC fsQueryC P.init + compCostW (ckaOpC B) ckaSampC fsQueryC P.finish +
       100000 ≤ fig8AtomicStepBound q qep ∧
-      compCostW (ckaOpC B) ckaSampC fsQueryC P.handle + 200000 ≤ fig8AtomicStepBound q qep := by
-  intro L B P; have htL1 := targetsL_getD_le htL; have htL2 := healEpoch_le_of_getD_le htL1
-  let mo : CryptoGames.SM.Construction.Mode := ⟨true, tL, t⟩
-  have ht_bits := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
-  have htH_bits := bits_le_bits_qep_add (x := healEpoch tL) (qep := qep) (by omega)
-  have hjL : j + 1 ≤ L := by omega
-  have hhkC := (hooksFSC_costBounded_linear (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L B mo j).mono
-    (H' := 320 * L + 10 * bits qep + B + 2500) (hooksFS_mono_arith hjL ht_bits htH_bits)
-  have hhkE := hooksFSC_excessBounded (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-    (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) B L B mo j
-  refine ⟨?_, ?_⟩
-  · have hi : compCostW (ckaOpC B) ckaSampC fsQueryC P.init ≤ 4 * bits qep + 500 * (q + 1) + 8000 := by
-      dsimp only [P, CryptoGames.SM.Construction.redFSAuthDFProg]
-      have hiC0 := initFSEStateC_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-        (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-        (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L mo j (Γ' := [.unit]) (.bool false)
-      have hiE0 := initFSEStateC_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
-        (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-        (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) B L mo j (Γ' := [.unit]) (.bool false)
-      exact compCostW_le_of_parts (a := 200 * L + 12 * (j + 1) + 2 * bits t + 2 * bits (healEpoch tL) + 2030)
-        (b := 200 * L + 5100)
-        (bind_ret_pair_unit_cost_le hiC0 (by simp only [Expr.cost]; dsimp only [mo, CryptoGames.SM.Construction.Mode.tH]; omega))
-        (bind_ret_pair_unit_excess_le _ _ _ hiE0 (by simp only [exprExcessUB_bool]; omega))
-        (initFS_hm hjL ht_bits htH_bits le_rfl le_rfl)
-    have hf : compCostW (ckaOpC B) ckaSampC fsQueryC P.finish ≤ 0 * bits qep + 0 * (q + 1) + 300 := by
-      dsimp only [P, CryptoGames.SM.Construction.redFSAuthDFProg]
-      exact compCostW_le_of_parts (a := 10) (b := 210) (by simp only [Comp.cost, Expr.cost]; decide)
-        (by simp only [compExcessUB_sample, exprExcessUB_unit, ckaSampC]; decide) (by simp)
-    exact init_finish_le_step hi hf (by decide) (by decide) (by decide)
-  · dsimp only [P, L, B, CryptoGames.SM.Construction.redFSAuthDFProg]
-    exact implECDF_compCostW_le_fig8AtomicStepBound _ q qep mo ht htL1 hhkC hhkE
+      compCostW (ckaOpC B) ckaSampC fsQueryC P.handle + 200000 ≤ fig8AtomicStepBound q qep :=
+  redFSAuthDFProg_parts_le_of_getD q qep j t tL ht (targetsL_getD_le htL) hj
 
-set_option linter.unusedSimpArgs false in
 private theorem hdrEqE_sizeW_le (B0 : ℕ) {Γ'} (c₁ c₂ : Expr OO_cka Γ' ckaHdrCtT) :
     Bundles.exprSizeW (Bundles.ckaOpS B0) (CryptoGames.SM.Engine.hdrEqE c₁ c₂) ≤
       Bundles.exprSizeW (Bundles.ckaOpS B0) c₁ + Bundles.exprSizeW (Bundles.ckaOpS B0) c₂ + 400 := by
-  simp only [CryptoGames.SM.Engine.hdrEqE, CryptoGames.SM.Engine.optTEqE, CryptoGames.CKA.ckaOps,
-    Bundles.ckaOpS, exprSizeW_v0, exprSizeW_v1, exprSizeW_var, exprSizeW_bool, exprSizeW_eqN,
-    exprSizeW_and, exprSizeW_pair, exprSizeW_fst, exprSizeW_snd, exprSizeW_caseOpt, exprSizeW_letE,
-    exprSizeW_op, Nat.reduceAdd]; omega
+  rdsl_sizeW_le [CryptoGames.SM.Engine.hdrEqE, CryptoGames.SM.Engine.optTEqE, CryptoGames.CKA.ckaOps, Bundles.ckaOpS]
 
 private theorem modeCfgEC_injectFullE_sizeW_le {O' : Ops S_cka} (opS : O'.Op → ℕ)
     (mo : CryptoGames.SM.Construction.Mode) {Γ'} (e : Expr O' Γ' .nat) :
@@ -899,7 +849,6 @@ private theorem modeCfgEC_injectFullE_sizeW_le {O' : Ops S_cka} (opS : O'.Op →
       Bundles.exprSizeW opS e + bits mo.tStar + 1 := by
   rw [modeCfgEC_injectFullE_sizeW]; split_ifs <;> omega
 
-set_option linter.unusedSimpArgs false in
 set_option maxRecDepth 200000 in
 private theorem deliverForgeEC_sizeW_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S_cka (unifSpec + TSpec)} {B0 : ℕ} {sS : I'.smp.Samp → ℕ} {qS : I'.Tag → ℕ}
@@ -919,25 +868,12 @@ private theorem deliverForgeEC_sizeW_le {ι : Type} {TSpec : OracleSpec.{0, 0} �
   let Γ0 : List (Ty S_cka) := .prod (CryptoGames.SM.Engine.esTy vpT hsT) (.prod .bool (.prod ckaHdrCtT ckaHdrCtT)) :: Γ'
   let Γ1 : List (Ty S_cka) := CryptoGames.SM.Engine.cRecTy :: Γ0
   let Γ2 : List (Ty S_cka) := decT :: .opt decT :: .prod (.opt (.opt decT)) hsT :: Γ1
-  have hit0 := cInTransitE_sizeW_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-    (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-    (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT)
-    (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (vpT := vpT) B0 L (Γ' := Γ0)
-    (CryptoGames.SM.Engine.esG (.fst .v0)) (CryptoGames.SM.otherE (.fst (.snd .v0))) (.fst (.snd (.snd .v0)))
-  have hit1 := cInTransitE_sizeW_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-    (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-    (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT)
-    (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) (vpT := vpT) B0 L (Γ' := Γ1)
-    (CryptoGames.SM.Engine.esG (.fst .v1)) (CryptoGames.SM.otherE (.fst (.snd .v1))) (.snd (.snd (.snd .v1)))
-  have hhe1 := hdrEqE_sizeW_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-    (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
-    (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT)
-    (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) B0
-    (Γ' := Γ1) (.fst (.snd (.snd .v1))) (.snd (.snd (.snd .v1)))
+  have hit0 := cInTransitE_sizeW_le (vpT := vpT) B0 L ((CryptoGames.SM.Engine.esG (.fst .v0)) : Expr OO_cka Γ0 _) (CryptoGames.SM.otherE (.fst (.snd .v0))) (.fst (.snd (.snd .v0)))
+  have hit1 := cInTransitE_sizeW_le (vpT := vpT) B0 L ((CryptoGames.SM.Engine.esG (.fst .v1)) : Expr OO_cka Γ1 _) (CryptoGames.SM.otherE (.fst (.snd .v1))) (.snd (.snd (.snd .v1)))
+  have hhe1 := hdrEqE_sizeW_le B0 ((.fst (.snd (.snd .v1))) : Expr OO_cka Γ1 _) (.snd (.snd (.snd .v1)))
   have hvr := vRecvC_sizeW_le hk Ho Hs Hr hhk (Γ' := Γ1) (CryptoGames.SM.Engine.esH (.fst .v1))
     (CryptoGames.SM.Engine.esG (.fst .v1)) (.fst (.snd .v1))
-    (CryptoGames.SM.pGet (CryptoGames.SM.Engine.cGsSt (CryptoGames.SM.Engine.esG (.fst .v1))) (.fst (.snd .v1)))
-    (.snd (.snd (.snd .v1))) .none
+    (CryptoGames.SM.pGet (CryptoGames.SM.Engine.cGsSt (CryptoGames.SM.Engine.esG (.fst .v1))) (.fst (.snd .v1))) (.snd (.snd (.snd .v1))) .none
   have hcm := commitEC_sizeW_le hk Ho Hs Hr L hhk (Γ' := Γ2)
     (CryptoGames.SM.Engine.esSetH (.fst .v4) (.snd .v2)) (CryptoGames.SM.Engine.esG (.fst .v4)) (.fst (.snd .v4))
     (CryptoGames.SM.pGet (CryptoGames.SM.Engine.cGsSt (CryptoGames.SM.Engine.esG (.fst .v4))) (.fst (.snd .v4)))
@@ -945,10 +881,8 @@ private theorem deliverForgeEC_sizeW_le {ι : Type} {TSpec : OracleSpec.{0, 0} �
   have hij := modeCfgEC_injectFullE_sizeW_le (O' := OO_cka) (Bundles.ckaOpS B0) mo (Γ' := Γ2) (.fst (.snd .v0))
   simp only [CryptoGames.SM.Engine.esG, CryptoGames.SM.Engine.esH, CryptoGames.SM.Engine.esSetH,
     CryptoGames.SM.Engine.esMk, CryptoGames.SM.Engine.esAbort, CryptoGames.SM.Engine.cGsSt,
-    CryptoGames.SM.pGet, CryptoGames.SM.otherE, exprSizeW_v0, exprSizeW_v1, exprSizeW_v2,
-    exprSizeW_v4, exprSizeW_var, exprSizeW_not, exprSizeW_ite, exprSizeW_pair, exprSizeW_fst,
-    exprSizeW_snd, exprSizeW_none, exprSizeW_letE, Nat.reduceAdd] at hit0 hit1 hhe1 hvr hcm hij
-  simp only [CryptoGames.SM.Engine.deliverForgeEC, CryptoGames.SM.Engine.cCompContainsE,
+    CryptoGames.SM.pGet, CryptoGames.SM.otherE, rdsl_sizeW, Nat.reduceAdd] at hit0 hit1 hhe1 hvr hcm hij
+  rdsl_sizeW_le [CryptoGames.SM.Engine.deliverForgeEC, CryptoGames.SM.Engine.cCompContainsE,
     CryptoGames.SM.Engine.cChallContainsE, CryptoGames.SM.Engine.cTrivialE, CryptoGames.SM.Engine.esMk,
     CryptoGames.SM.Engine.esG, CryptoGames.SM.Engine.esH, CryptoGames.SM.Engine.esAbort,
     CryptoGames.SM.Engine.esSetG, CryptoGames.SM.Engine.esSetH, CryptoGames.SM.Engine.cGsMk,
@@ -959,15 +893,7 @@ private theorem deliverForgeEC_sizeW_le {ι : Type} {TSpec : OracleSpec.{0, 0} �
     CryptoGames.SM.Engine.cGsCorrs, CryptoGames.SM.Engine.cRecPos, CryptoGames.SM.healedByE,
     CryptoGames.SM.pGet, CryptoGames.SM.orE, CryptoGames.SM.isSomeE, CryptoGames.SM.otherE,
     CryptoGames.SM.leN, CryptoGames.SM.posEq, CryptoGames.SM.boolEq, CryptoGames.SM.posSender,
-    CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx, Bundles.ckaOpS, exprSizeW_v0, exprSizeW_v1,
-    exprSizeW_v2, exprSizeW_v3, exprSizeW_v4, exprSizeW_v5, exprSizeW_var, exprSizeW_unit,
-    exprSizeW_bool, exprSizeW_nat, exprSizeW_none, exprSizeW_nil, exprSizeW_add, exprSizeW_sub,
-    exprSizeW_modK, exprSizeW_lt, exprSizeW_eqN, exprSizeW_not, exprSizeW_and, exprSizeW_ite,
-    exprSizeW_pair, exprSizeW_fst, exprSizeW_snd, exprSizeW_inl, exprSizeW_inr, exprSizeW_some,
-    exprSizeW_caseOpt, exprSizeW_caseSum, exprSizeW_letE, exprSizeW_op, exprSizeW_cons,
-    exprSizeW_findB, exprSizeW_anyB, exprSizeW_foldrB, exprSizeW_tconst, exprSizeW_tget,
-    exprSizeW_tset, compSizeW_ret, compSizeW_bind, compSizeW_ite, compSizeW_caseOpt,
-    compSizeW_caseSum, bits_zero, bits_one, bits_two, bits_three, bits_four, Nat.reduceAdd]; omega
+    CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx, Bundles.ckaOpS]
 
 set_option linter.unusedSimpArgs false in
 private theorem implECDF_sizeW_le_ratchet {ι : Type} {TSpec : OracleSpec.{0, 0} ι}

@@ -21,12 +21,12 @@ Covers positive theorems and negative (`#guard_msgs`) regression tests for:
    `.fpDataProc1`, `.fpDataProc2`, `.fpDataProc3`, `.fpCondCompare`, `.fpCondSelect`,
    `.fpFixedConv`, and `.fmovGprVec` (GPR↔FP integer conversions).
 3. Symbolic-offset sub-slice read/write fallback in `sym_step` / `sym_block` (including
-   multi-buffer disambiguation, `RODataAtomLoaded`, opt-in `carbon.stepper.symWriteSlice`),
+   multi-buffer disambiguation, `RODataAtomLoaded`, opt-in `atomsep.stepper.symWriteSlice`),
    plus direct unit tests for `Reaches.step_evalMemRead_bvSlice_in_ctx`,
    `Reaches.step_evalMemWrite_bvSlice_in_ctx`, and `Reaches.step_evalMemRead_exact_in_ctx`.
 4. Auto-join, recursive `@[expose]` bundle unfolding, local-`let` slot addresses, and
    symbolic-length handling in `sym_stack_free`, plus gap-span error reporting.
-5. Intra-atom `BL` (forward, self-recursive, `carbon.stepper.stopOnIntraBl`, and
+5. Intra-atom `BL` (forward, self-recursive, `atomsep.stepper.stopOnIntraBl`, and
    `CodeAtomRangeLoaded`) and non-zero-addend `.call26` / `.jump26` dispatch in `sym_call`.
 -/
 
@@ -34,9 +34,9 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon.Testing.StepperAndFp
+namespace AtomSep.Testing.StepperAndFp
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink
 
 @[expose] def wordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
   ws.flatMap Arm64.leBytes32
@@ -528,7 +528,7 @@ theorem test_sym_read_lsl2
         pre := fun rb0 =>
           ⌜rb0.x1 = base ∧ rb0.x2 = idx⌝ ∗ ptsTo base .full bs
         post := fun _ rb' =>
-          ⌜rb'.x0 = (word32OfBytesLE (Carbon.Pure.readSlice bs (idx <<< 2).toNat 4) 0).zeroExtend 64⌝ ∗
+          ⌜rb'.x0 = (word32OfBytesLE (AtomSep.Pure.readSlice bs (idx <<< 2).toNat 4) 0).zeroExtend 64⌝ ∗
             ptsTo base .full bs } := by
   apply AbiCallOk.of_exact_stack
   intro rb0 _
@@ -560,7 +560,7 @@ theorem test_sym_read_ofNat
         pre := fun rb0 =>
           ⌜rb0.x1 = base ∧ rb0.x2 = BitVec.ofNat 64 off⌝ ∗ ptsTo base .full bs
         post := fun _ rb' =>
-          ⌜rb'.x0 = (word32OfBytesLE (Carbon.Pure.readSlice bs off 4) 0).zeroExtend 64⌝ ∗
+          ⌜rb'.x0 = (word32OfBytesLE (AtomSep.Pure.readSlice bs off 4) 0).zeroExtend 64⌝ ∗
             ptsTo base .full bs } := by
   apply AbiCallOk.of_exact_stack
   intro rb0 _
@@ -585,7 +585,7 @@ theorem test_sym_read_common_root_affine
           ⌜rb0.x1 = base + 8#64 ∧ rb0.x2 = idx⌝ ∗ ptsTo base .full bs
         post := fun _ rb' =>
           ⌜rb'.x0 =
-            (word32OfBytesLE (Carbon.Pure.readSlice bs ((idx <<< 2).toNat + 8) 4) 0).zeroExtend 64⌝ ∗
+            (word32OfBytesLE (AtomSep.Pure.readSlice bs ((idx <<< 2).toNat + 8) 4) 0).zeroExtend 64⌝ ∗
             ptsTo base .full bs } := by
   apply AbiCallOk.of_exact_stack
   intro rb0 _
@@ -622,7 +622,7 @@ theorem test_sym_read_local_let_offset
         ⌜pc = rb0.x30⌝ ∗
         regsOwn { rb0 with
           sp := frameBase
-          x0 := word64OfBytesLE (Carbon.Pure.readSlice bs 504 8) 0 } ∗
+          x0 := word64OfBytesLE (AtomSep.Pure.readSlice bs 504 8) 0 } ∗
         ptsTo frameBase .full bs) := by
   intro frameBase
   sym_step
@@ -646,7 +646,7 @@ theorem test_sym_read_multi_buffer_disambiguation
           ⌜rb0.x1 = base + 4#64 ∧ rb0.x2 = idx⌝ ∗
             ptsTo base .full bsSmall ∗ ptsTo (base + 4#64) .full bsBig
         post := fun _ rb' =>
-          ⌜rb'.x0 = (word32OfBytesLE (Carbon.Pure.readSlice bsBig (idx <<< 2).toNat 4) 0).zeroExtend 64⌝ ∗
+          ⌜rb'.x0 = (word32OfBytesLE (AtomSep.Pure.readSlice bsBig (idx <<< 2).toNat 4) 0).zeroExtend 64⌝ ∗
             ptsTo base .full bsSmall ∗ ptsTo (base + 4#64) .full bsBig } := by
   apply AbiCallOk.of_exact_stack
   intro rb0 _
@@ -677,7 +677,7 @@ theorem test_sym_read_rodata_atom_loaded
           ⌜rb0.x1 = pl.atomAddr widgetRoTableAtom.id ∧ rb0.x2 = idx⌝
         post := fun _ rb' =>
           ⌜rb'.x0 =
-            (word32OfBytesLE (Carbon.Pure.readSlice widgetRoTableAtom.bytes (idx <<< 2).toNat 4) 0).zeroExtend 64⌝ } := by
+            (word32OfBytesLE (AtomSep.Pure.readSlice widgetRoTableAtom.bytes (idx <<< 2).toNat 4) 0).zeroExtend 64⌝ } := by
   apply AbiCallOk.of_exact_stack
   intro rb0 _
   dsimp only
@@ -700,7 +700,7 @@ theorem test_sym_read_rodata_plain_sym_steps_stops
           ⌜rb0.x1 = pl.atomAddr widgetRoTableAtom.id ∧ rb0.x2 = idx⌝
         post := fun _ rb' =>
           ⌜rb'.x0 =
-            (word32OfBytesLE (Carbon.Pure.readSlice widgetRoTableAtom.bytes (idx <<< 2).toNat 4) 0).zeroExtend 64⌝ } := by
+            (word32OfBytesLE (AtomSep.Pure.readSlice widgetRoTableAtom.bytes (idx <<< 2).toNat 4) 0).zeroExtend 64⌝ } := by
   apply AbiCallOk.of_exact_stack
   intro rb0 _
   dsimp only
@@ -722,12 +722,12 @@ theorem test_sym_read_rodata_plain_sym_steps_stops
     ]
     relocs := [] }
 
--- Negative test: with default `carbon.stepper.symWriteSlice = false`, symbolic-offset store
+-- Negative test: with default `atomsep.stepper.symWriteSlice = false`, symbolic-offset store
 -- refuses to apply `writeSlice` and reports the opt-in option hint.
 /--
 error: sym_step: no writable `ptsTo .full` or `ptsToUninit` found covering address `base +
   idx <<<
-    2` (4 bytes) (symbolic-offset `ptsTo .full` matched; enable `set_option carbon.stepper.symWriteSlice true` to apply `writeSlice`)
+    2` (4 bytes) (symbolic-offset `ptsTo .full` matched; enable `set_option atomsep.stepper.symWriteSlice true` to apply `writeSlice`)
 -/
 #guard_msgs in
 example (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (rb0 : MachineRegs)
@@ -740,9 +740,9 @@ example (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (rb0 : MachineRe
       (fun _ => ⌜True⌝) := by
   sym_step
 
-set_option carbon.stepper.symWriteSlice true in
-/-- Positive opt-in test: `set_option carbon.stepper.symWriteSlice true` enables in-place
-    `Carbon.Pure.writeSlice` update on symbolic-offset `ptsTo .full` stores. -/
+set_option atomsep.stepper.symWriteSlice true in
+/-- Positive opt-in test: `set_option atomsep.stepper.symWriteSlice true` enables in-place
+    `AtomSep.Pure.writeSlice` update on symbolic-offset `ptsTo .full` stores. -/
 theorem test_sym_write_opt_in_writeSlice
     (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (base idx : BitVec 64) (bs : List (BitVec 8))
@@ -754,7 +754,7 @@ theorem test_sym_write_opt_in_writeSlice
           ⌜rb0.x1 = base ∧ rb0.x2 = idx⌝ ∗ ptsTo base .full bs
         post := fun rb0 _ =>
           ptsTo base .full
-            (Carbon.Pure.writeSlice bs (idx <<< 2).toNat (leBytes32 (rb0.x0.truncate 32))) } := by
+            (AtomSep.Pure.writeSlice bs (idx <<< 2).toNat (leBytes32 (rb0.x0.truncate 32))) } := by
   apply AbiCallOk.of_exact_stack
   intro rb0 _
   dsimp only
@@ -776,12 +776,12 @@ theorem test_memEval_step_read_bvSlice_in_ctx
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo base dq bs ∗ R)
       (fun pc' =>
         ⌜pc' = pc + 4#64⌝ ∗ ctx ∗
-        regsOwn (rb.writeReg32 .x0 (word32OfBytesLE (Carbon.Pure.readSlice bs offBv.toNat 4) 0)) ∗
+        regsOwn (rb.writeReg32 .x0 (word32OfBytesLE (AtomSep.Pure.readSlice bs offBv.toNat 4) 0)) ∗
         ptsTo base dq bs ∗ R) := by
   refine Reaches.step_evalMemRead_bvSlice_in_ctx
     (nextPc := pc + 4#64)
     (inst := .ldr .W32 .W32 false .x0 (.RegOffset .x1 .x2 .UXTX 0))
-    (rb' := rb.writeReg32 .x0 (word32OfBytesLE (Carbon.Pure.readSlice bs offBv.toNat 4) 0))
+    (rb' := rb.writeReg32 .x0 (word32OfBytesLE (AtomSep.Pure.readSlice bs offBv.toNat 4) 0))
     (base := base) (addr := rb.x1 + rb.x2) (offBv := offBv) (width := 4)
     hcode halign rfl rfl ?_ ?_ hbnd ?_ ?_
   · simp only [evalMemReadAddr?, evalAddrModePure, MachineRegs.readReg64, extendVal,
@@ -790,7 +790,7 @@ theorem test_memEval_step_read_bvSlice_in_ctx
   · simp [hx1, hx2]
   · dsimp only [evalMemReadFinish?, evalAddrModePure, applyAddrWritebackPure, decodeMemSizedPure,
       MachineRegs.writeReg, MachineRegs.writeReg32, BitVec.truncate, BitVec.zeroExtend]
-    generalize word32OfBytesLE (Carbon.Pure.readSlice bs offBv.toNat 4) 0 = w
+    generalize word32OfBytesLE (AtomSep.Pure.readSlice bs offBv.toNat 4) 0 = w
     simp only [Bool.false_eq_true, ↓reduceIte,
       BitVec.setWidth_setWidth_of_le w (by decide : 32 ≤ 64), BitVec.setWidth_eq]
   · apply Reaches.conseq Entails.rfl (fun pc' => ?_) (Reaches.refl _ _ _)
@@ -810,7 +810,7 @@ theorem test_memEval_step_write_bvSlice_in_ctx
       (fun pc' =>
         ⌜pc' = pc + 4#64⌝ ∗ ctx ∗ regsOwn rb ∗
         ptsTo base .full
-          (Carbon.Pure.writeSlice bs (idx <<< 2).toNat (leBytes32 (rb.x0.truncate 32))) ∗ R) := by
+          (AtomSep.Pure.writeSlice bs (idx <<< 2).toNat (leBytes32 (rb.x0.truncate 32))) ∗ R) := by
   refine Reaches.step_evalMemWrite_bvSlice_in_ctx
     (nextPc := pc + 4#64)
     (inst := .str .W32 .x0 (.RegOffset .x1 .x2 .UXTX 2))
@@ -1002,8 +1002,8 @@ theorem test_intra_atom_bl_forward_fn_spec
   sym_stack_free
   sym_ret
 
-set_option carbon.stepper.stopOnIntraBl true in
-/-- Positive test: `set_option carbon.stepper.stopOnIntraBl true` makes bare `sym_steps` stop
+set_option atomsep.stepper.stopOnIntraBl true in
+/-- Positive test: `set_option atomsep.stepper.stopOnIntraBl true` makes bare `sym_steps` stop
     cleanly right before an intra-atom `BL` so `sym_call` can discharge it directly. -/
 theorem test_stop_on_intra_bl_option_true
     (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :
@@ -1023,7 +1023,7 @@ theorem test_stop_on_intra_bl_option_true
   sym_stack_free
   sym_ret
 
-/-- Backward-compatibility test: with default `carbon.stepper.stopOnIntraBl = false`, bare
+/-- Backward-compatibility test: with default `atomsep.stepper.stopOnIntraBl = false`, bare
     `sym_steps` steps straight through the intra-atom `BL` and callee `RET` all the way to the
     outer `RET`. -/
 theorem test_stop_on_intra_bl_default_inline
@@ -1267,4 +1267,4 @@ theorem test_nonzero_addend_tail_jump26
   sym_steps
   sym_call (widgetAddendCallee_ok onExit pl)
 
-end Carbon.Testing.StepperAndFp
+end AtomSep.Testing.StepperAndFp

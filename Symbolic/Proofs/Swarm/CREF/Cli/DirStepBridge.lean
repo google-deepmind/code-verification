@@ -45,8 +45,7 @@ open LibsignalBinary.Proofs.Cli.AddressParamDefs (
 theorem inputsEquiv_pqInputsFor {c : CliCall} {P : PEParams} {aA aB : Address} {st : PqParty}
     {extra : List (String × HwBytes)} {i : Inputs}
     (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
-    (hi : InputsFor c (filesOf (encodeDirFor P aA aB st)) i)
-    (hreg_extra : RegularFileList extra)
+    (hi : InputsFor c (filesOf (encodeDirFor P aA aB st)) i) (hreg_extra : RegularFileList extra)
     (hextra : c.extra = extra ++ [(coinsFile, c.coins)]) :
     InputsEquiv i (pqInputsFor P aA aB st c.cmd extra c.coins c.stdin) := by
   obtain ⟨hargv, hdirs, hstdin, hfiles, _⟩ := hi
@@ -62,10 +61,8 @@ theorem inputsEquiv_pqInputsFor {c : CliCall} {P : PEParams} {aA aB : Address} {
     rw [hcomb, filesOf_append_of_regular (regularFileList_encodeDirFor P hv st) hreg_c p]
 
 theorem inputsEquiv_pqInputs {c : CliCall} {P : PEParams} {st : PqParty}
-    {extra : List (String × HwBytes)} {i : Inputs}
-    (hi : InputsFor c (filesOf (encodeDir P st)) i)
-    (hreg_extra : RegularFileList extra)
-    (hextra : c.extra = extra ++ [(coinsFile, c.coins)]) :
+    {extra : List (String × HwBytes)} {i : Inputs} (hi : InputsFor c (filesOf (encodeDir P st)) i)
+    (hreg_extra : RegularFileList extra) (hextra : c.extra = extra ++ [(coinsFile, c.coins)]) :
     InputsEquiv i (pqInputs P st c.cmd extra c.coins c.stdin) := by
   rw [← encodeDirFor_partyAddress] at hi
   rw [← pqInputsFor_partyAddress]
@@ -74,8 +71,7 @@ theorem inputsEquiv_pqInputs {c : CliCall} {P : PEParams} {st : PqParty}
 theorem inputsEquiv_pqSendInputsFor {c : CliCall} {P : PEParams} {aA aB : Address} {st : PqParty}
     {coins : List.Vector (BitVec 8) 64} {i : Inputs}
     (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
-    (hi : InputsFor c (filesOf (encodeDirFor P aA aB st)) i)
-    (hcmd : c.cmd = .send (addrOfParty aA aB st.party.other))
+    (hi : InputsFor c (filesOf (encodeDirFor P aA aB st)) i) (hcmd : c.cmd = .send (addrOfParty aA aB st.party.other))
     (hbun : c.bundle = []) (hcoins : c.coins = coins.toList) :
     InputsEquiv i (pqSendInputsFor P aA aB st c.stdin coins) := by
   unfold pqSendInputsFor; rw [← hcmd, ← hcoins]
@@ -92,10 +88,8 @@ theorem inputsEquiv_pqSendInputs {c : CliCall} {P : PEParams} {st : PqParty}
   exact inputsEquiv_pqSendInputsFor validAddressPair_partyAddress hi hcmd hbun hcoins
 
 theorem inputsEquiv_pqRecvInputsFor {c : CliCall} {P : PEParams} {aA aB : Address} {st : PqParty}
-    {rc : BitVec 256} {i : Inputs}
-    (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
-    (hi : InputsFor c (filesOf (encodeDirFor P aA aB st)) i)
-    (hcmd : c.cmd = .recv (addrOfParty aA aB st.party.other))
+    {rc : BitVec 256} {i : Inputs} (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
+    (hi : InputsFor c (filesOf (encodeDirFor P aA aB st)) i) (hcmd : c.cmd = .recv (addrOfParty aA aB st.party.other))
     (hbun : c.bundle = []) (hcoins : c.coins = CryptoGames.HMAC.keyToBytes32 rc) :
     InputsEquiv i (pqRecvInputsFor P aA aB st c.stdin rc) := by
   unfold pqRecvInputsFor; rw [← hcmd, ← hcoins]
@@ -127,22 +121,18 @@ theorem caller_pqPartyInvFor_of_allowed {interp : ExternInterpretation} {P : PEP
 
 theorem caller_pqPartyInv_of_allowed {interp : ExternInterpretation} {P : PEParams}
     {r : ProtocolSetup} {accepted : List HwBytes} {t : CliTurn} {c : CliCall}
-    (hinv : PqDirInv interp P r t accepted) (hbca : BobCallAllowed r t c)
-    (hp : c.party = r.alice ∨ c.party = r.bob) :
+    (hinv : PqDirInv interp P r t accepted) (hbca : BobCallAllowed r t c) (hp : c.party = r.alice ∨ c.party = r.bob) :
     (c.party = r.alice ∨ (c.party = r.bob ∧ t.bobOff = false)) ∧
       ∃ st, PqPartyInv interp P r accepted c.party st (t.dirs c.party) := by
-  obtain ⟨hparty, st, hst⟩ :=
-    caller_pqPartyInvFor_of_allowed (pqDirInvFor_partyAddress_iff.mpr hinv) hbca hp
+  obtain ⟨hparty, st, hst⟩ := caller_pqPartyInvFor_of_allowed (pqDirInvFor_partyAddress_iff.mpr hinv) hbca hp
   exact ⟨hparty, st, pqPartyInvFor_partyAddress_iff.mp hst⟩
 
 private theorem pqDirInvFor_of_dirs_bobOff_eq {interp : ExternInterpretation} {P : PEParams}
     {aA aB : Address} {r : ProtocolSetup} {t t' : CliTurn} {accepted : List HwBytes}
-    (h : PqDirInvFor interp P aA aB r t accepted)
-    (hdirs : ∀ q, t'.dirs q = t.dirs q) (hbo : t'.bobOff = t.bobOff) :
+    (h : PqDirInvFor interp P aA aB r t accepted) (hdirs : ∀ q, t'.dirs q = t.dirs q) (hbo : t'.bobOff = t.bobOff) :
     PqDirInvFor interp P aA aB r t' accepted := by
   obtain ⟨⟨stA, hA⟩, ⟨stB, hB⟩, hoth⟩ := h
-  exact ⟨⟨stA, hdirs r.alice ▸ hA⟩, ⟨stB, hbo ▸ hdirs r.bob ▸ hB⟩,
-    fun p ha hb => (hdirs p).trans (hoth p ha hb)⟩
+  exact ⟨⟨stA, hdirs r.alice ▸ hA⟩, ⟨stB, hbo ▸ hdirs r.bob ▸ hB⟩, fun p ha hb => (hdirs p).trans (hoth p ha hb)⟩
 
 theorem pqDirInvFor_after_reject {interp : ExternInterpretation} {P : PEParams}
     {aA aB : Address} {r : ProtocolSetup} {t : CliTurn} {c : CliCall} {out : HwBytes}
@@ -155,11 +145,9 @@ theorem pqDirInvFor_after_reject {interp : ExternInterpretation} {P : PEParams}
 
 theorem pqDirInv_after_reject {interp : ExternInterpretation} {P : PEParams}
     {r : ProtocolSetup} {t : CliTurn} {c : CliCall} {out : HwBytes} {files : DirectorySnapshot}
-    {accepted : List HwBytes} (hinv : PqDirInv interp P r t accepted)
-    (hscr : scrub files = t.dirs c.party) :
+    {accepted : List HwBytes} (hinv : PqDirInv interp P r t accepted) (hscr : scrub files = t.dirs c.party) :
     PqDirInv interp P r (t.after r c 1 out files) accepted :=
-  pqDirInvFor_partyAddress_iff.mp
-    (pqDirInvFor_after_reject (pqDirInvFor_partyAddress_iff.mpr hinv) hscr)
+  pqDirInvFor_partyAddress_iff.mp (pqDirInvFor_after_reject (pqDirInvFor_partyAddress_iff.mpr hinv) hscr)
 
 theorem pqDirInvFor_after_accept_same {interp : ExternInterpretation} {P : PEParams}
     {aA aB : Address} {r : ProtocolSetup} {t : CliTurn} {c : CliCall} {out : HwBytes}
@@ -186,8 +174,7 @@ theorem pqDirInvFor_after_accept_same {interp : ExternInterpretation} {P : PEPar
 
 theorem pqDirInv_after_accept_same {interp : ExternInterpretation} {P : PEParams}
     {r : ProtocolSetup} {t : CliTurn} {c : CliCall} {out : HwBytes} {files : DirectorySnapshot}
-    {accepted : List HwBytes} {st' : PqParty}
-    (hne : r.alice ≠ r.bob) (hinv : PqDirInv interp P r t accepted)
+    {accepted : List HwBytes} {st' : PqParty} (hne : r.alice ≠ r.bob) (hinv : PqDirInv interp P r t accepted)
     (hparty : c.party = r.alice ∨ (c.party = r.bob ∧ t.bobOff = false))
     (hnot_nm : ¬ PreKeyNoMatch r t c) (hscr : scrub files = filesOf (encodeDir P st'))
     (hst' : PqPartyInv interp P r accepted c.party st' (filesOf (encodeDir P st'))) :

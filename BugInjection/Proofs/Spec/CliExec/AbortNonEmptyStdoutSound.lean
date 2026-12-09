@@ -18,10 +18,12 @@ public import BugInjection.Proofs.Spec.CliExec.RadixMemAux
 public import BugInjection.Proofs.Spec.CliExec.RadixMem
 public import BugInjection.Proofs.Spec.CliExec.FastState
 public import BugInjection.Proofs.Spec.CliExec.PlacedExecCore
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Spec.CliExec.PlacedExecBatched
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
 public import BugInjection.Proofs.Spec.CliExec.FastEvalAbort
+public import BugInjection.Proofs.Spec.CliExec.AbortNonEmptyStdoutCore
 import BugInjection.Proofs.Spec.CliExec.PlacedExecSound
 import BugInjection.Proofs.Spec.CliExec.ElfRunDirectSound
 
@@ -31,7 +33,8 @@ import BugInjection.Proofs.Spec.CliExec.ElfRunDirectSound
 Standalone soundness layer for direct-ELF checkpoint chains that terminate with `SIGABRT`
 (`signal = some 6`) after writing non-empty bytes to `stdout` under hook-free `Program.pureMem`,
 proving both `ProcessExitsWith` (with `signal = some 6` and `stdout ≠ []`) and
-`¬ CliReachesSampleNttStuckElf`.
+`¬ CliReachesSampleNttStuckElf`. Pure executable definitions and chunk runners live in
+`AbortNonEmptyStdoutCore`.
 -/
 
 namespace Symbolic.BugInjection.Proofs.CliExec.AbortNonEmptyStdoutSound
@@ -41,7 +44,7 @@ public section
 set_option autoImplicit false
 
 open Arm64 (Memory Program Reg State Step Steps)
-open Arm64.Process (ElfImage ProcessExitsWith ProcessOutcome)
+open Arm64.Process (ElfImage ProcessExitsWith ProcessInputs ProcessOutcome)
 open CryptoVerification.SignalSession (
   CliElfAddrs CliReachesSampleNttStuckElf Inputs MlKemSampleNttStuckAtElf
   cliProcessInputs cliProgElf
@@ -53,11 +56,12 @@ open Symbolic.BugInjection.Proofs.CliExec.FastState (FastState)
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecCore (
   FastProgPlaced ICachePlacedSound StepEntryPlaced btSetStepPlaced
   fastRunPow2CachedPlacedCore fastSigAbrt fastStepCachedPlacedCore fastStepCachedPlacedCore_eq
-  icachePlacedSound_empty initFastStateFromBasePlaced isSignaledWith
+  icachePlacedSound_empty initFastStateFromBasePlacedProcess isSignaledWith
   lookupStepEntryPlaced progPlacedDepth progPlacedWordBound
 )
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (initFastStateFromBasePlaced)
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSound (
-  FastProgSoundPlaced keepsFrozen_refl
+  FastProgSoundPlaced StepDet keepsFrozen_refl
 )
 open Symbolic.BugInjection.Proofs.CliExec.FastEvalAbort (
   AbortSigState SigEq fastEvalInstAbort fastEvalInstAbortB fastEvalInstAbortSig
@@ -67,23 +71,30 @@ open Symbolic.BugInjection.Proofs.CliExec.FastEvalAbort (
   fastStepPlacedCore_abort_sound_sig loadState_sig_defaults
 )
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (
-  ElfFullSpecPlaced MkCkpt ckptInit headerElfOfFullPlaced initFastStateFromBasePlaced_congr
+  ElfFullSpecPlaced MkCkpt ckptInit headerElfOfFullPlaced initFastStateFromBasePlacedProcess_congr
   prebuiltOfFullPlaced runElfChunkPlacedRHS
 )
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullValidElf)
 open Symbolic.BugInjection.Proofs.CliExec.ElfRunDirectSound (
   initFastStateFromBaseElf_sound_of_valid
 )
+open Symbolic.BugInjection.Proofs.CliExec.AbortNonEmptyStdoutCore (
+  ElfCkptSafeReachablePlaced FastSafeReachablePlaced SampleNttAddrs
+  checkElfFinalChunkPlacedAbortedStdoutNoSampleNtt checkFastAbortedNonEmptyStdout
+  checkIcAvoidsOther4 checkIcAvoidsSampleNtt fastRunPow2CachedPlacedGuardMlkem
+  fastStepCachedPlacedGuardMlkem runElfChunkPlacedGuardSeedLHS runElfChunkPlacedGuardSeedLHSB
+  runElfChunkPlacedGuardSeedLHS_eq_batched runElfChunkPlacedNoSampleNttLHS
+  runElfChunkPlacedNoSampleNttLHSB runElfChunkPlacedNoSampleNttLHS_eq_batched
+)
 
-/-- Image-free container holding the 5 `libcrux_ml_kem` `SampleNTT` entry-point virtual addresses
-used by `MlKemSampleNttStuckAtElf`. -/
-structure SampleNttAddrs where
-  kyberEncapsVa   : BitVec 64
-  kyberDecapsVa   : BitVec 64
-  mlkemFromSeedVa : BitVec 64
-  mlkemEncaps1Va  : BitVec 64
-  mlkemDecapsVa   : BitVec 64
-  deriving DecidableEq, Repr
+export Symbolic.BugInjection.Proofs.CliExec.AbortNonEmptyStdoutCore (
+  ElfCkptSafeReachablePlaced FastSafeReachablePlaced SampleNttAddrs
+  checkElfFinalChunkPlacedAbortedStdoutNoSampleNtt checkFastAbortedNonEmptyStdout
+  checkIcAvoidsOther4 checkIcAvoidsSampleNtt fastRunPow2CachedPlacedGuardMlkem
+  fastStepCachedPlacedGuardMlkem runElfChunkPlacedGuardSeedLHS runElfChunkPlacedGuardSeedLHSB
+  runElfChunkPlacedGuardSeedLHS_eq_batched runElfChunkPlacedNoSampleNttLHS
+  runElfChunkPlacedNoSampleNttLHSB runElfChunkPlacedNoSampleNttLHS_eq_batched
+)
 
 /-- Agreement between `.symtab`-resolved `addrs : CliElfAddrs` and `s : SampleNttAddrs`. -/
 @[expose] def SampleNttAddrsMatch (addrs : CliElfAddrs) (s : SampleNttAddrs) : Prop :=
@@ -93,264 +104,22 @@ structure SampleNttAddrs where
   addrs.mlkemEncaps1Va = s.mlkemEncaps1Va ∧
   addrs.mlkemDecapsVa = s.mlkemDecapsVa
 
-/-- Check that `fs` terminated by `SIGABRT` (`fastSigAbrt = 6#7`) with non-empty `stdout`. -/
-@[expose] def checkFastAbortedNonEmptyStdout (fs : FastState) : Bool :=
-  isSignaledWith fs.status fastSigAbrt &&
-  !(ProcessOutcome.traceStreamBytes .stdout fs.trace).isEmpty
-
-/-- Check via the depth-62 instruction cache `ic` that none of the 4 non-`from_seed` `SampleNTT`
-entry points were executed during the chunk. -/
-@[expose] def checkIcAvoidsOther4 (s : SampleNttAddrs) (ic : BinTree StepEntryPlaced) : Bool :=
-  (btGet progPlacedDepth ic (s.kyberEncapsVa.toNat / 4)).isNone &&
-  (btGet progPlacedDepth ic (s.kyberDecapsVa.toNat / 4)).isNone &&
-  (btGet progPlacedDepth ic (s.mlkemEncaps1Va.toNat / 4)).isNone &&
-  (btGet progPlacedDepth ic (s.mlkemDecapsVa.toNat / 4)).isNone
-
-/-- Check via the depth-62 instruction cache `ic` that none of the 5 `SampleNTT` entry points were
-executed during the chunk. -/
-@[expose] def checkIcAvoidsSampleNtt (s : SampleNttAddrs) (ic : BinTree StepEntryPlaced) : Bool :=
-  checkIcAvoidsOther4 s ic &&
-  (btGet progPlacedDepth ic (s.mlkemFromSeedVa.toNat / 4)).isNone
-
-/-- Single-step runner that guards visits to `mlkemFromSeedVa`: whenever `fs.pc = mlkemFromSeedVa`,
-the 64 bytes read from `x0` must equal `allowedSeed`. -/
-@[expose] def fastStepCachedPlacedGuardMlkem
-    (evalF : Arm64.Instr → FastState → Option FastState)
-    (mlkemFromSeedVa : BitVec 64) (allowedSeed : List (BitVec 8))
-    (fp : FastProgPlaced) (ic : BinTree StepEntryPlaced) (fs : FastState) :
-    Option (BinTree StepEntryPlaced × FastState) :=
-  match fs.status with
-  | .Running =>
-    if fs.pc == mlkemFromSeedVa then
-      if fs.mem.readBytes (fs.readReg64 .x0) 64 == allowedSeed then
-        fastStepCachedPlacedCore evalF fp ic fs
-      else
-        none
-    else
-      fastStepCachedPlacedCore evalF fp ic fs
-  | _ => none
-
-/-- Execute up to `2 ^ k` guarded steps by recursive doubling, populating `ic`. -/
-@[expose] def fastRunPow2CachedPlacedGuardMlkem
-    (evalF : Arm64.Instr → FastState → Option FastState)
-    (mlkemFromSeedVa : BitVec 64) (allowedSeed : List (BitVec 8))
-    (fp : FastProgPlaced) :
-    Nat → BinTree StepEntryPlaced → FastState → Option (BinTree StepEntryPlaced × FastState)
-  | 0, ic, fs =>
-    match fs.status with
-    | .Running =>
-      fastStepCachedPlacedGuardMlkem evalF mlkemFromSeedVa allowedSeed fp ic fs
-    | _ => some (ic, fs)
-  | k + 1, ic, fs =>
-    match fs.status with
-    | .Running =>
-      match fastRunPow2CachedPlacedGuardMlkem evalF mlkemFromSeedVa allowedSeed fp k ic fs with
-      | some (ic1, fs1) =>
-        fastRunPow2CachedPlacedGuardMlkem evalF mlkemFromSeedVa allowedSeed fp k ic1 fs1
-      | none => none
-    | _ => some (ic, fs)
-
-/-- Non-final chunk runner checking via `ic'` that none of the 5 `SampleNTT` entry points were
-executed. -/
-@[expose] def runElfChunkPlacedNoSampleNttLHS (s : SampleNttAddrs)
-    (fs : ElfFullSpecPlaced) (inp : Inputs) (k : Nat) (src : MkCkpt) : Option FastState :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
-  | none => none
-  | some fs0 =>
-    match fastRunPow2CachedPlacedCore fastEvalInstAbort pb.prog k .empty (src pb fs0) with
-    | none => none
-    | some (ic', fs') =>
-      if checkIcAvoidsSampleNtt s ic' then some fs' else none
-
-/-- Cache-line-batched counterpart of `runElfChunkPlacedNoSampleNttLHS`. -/
-@[expose] def runElfChunkPlacedNoSampleNttLHSB (s : SampleNttAddrs)
-    (fs : ElfFullSpecPlaced) (inp : Inputs) (k : Nat) (src : MkCkpt) : Option FastState :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
-  | none => none
-  | some fs0 =>
-    match fastRunPow2CachedPlacedCore fastEvalInstAbortB pb.prog k .empty (src pb fs0) with
-    | none => none
-    | some (ic', fs') =>
-      if checkIcAvoidsSampleNtt s ic' then some fs' else none
-
-theorem runElfChunkPlacedNoSampleNttLHS_eq_batched (s : SampleNttAddrs)
-    (fs : ElfFullSpecPlaced) (inp : Inputs) (k : Nat) (src : MkCkpt) :
-    runElfChunkPlacedNoSampleNttLHS s fs inp k src =
-      runElfChunkPlacedNoSampleNttLHSB s fs inp k src := by
-  unfold runElfChunkPlacedNoSampleNttLHS runElfChunkPlacedNoSampleNttLHSB
-  rw [fastEvalInstAbort_eq_batched]
-
-/-- Non-final chunk runner checking `allowedSeed` at every `mlkemFromSeedVa` visit and checking
-via `ic'` that none of the other 4 `SampleNTT` entry points were executed. -/
-@[expose] def runElfChunkPlacedGuardSeedLHS (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
-    (fs : ElfFullSpecPlaced) (inp : Inputs) (k : Nat) (src : MkCkpt) : Option FastState :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
-  | none => none
-  | some fs0 =>
-    match fastRunPow2CachedPlacedGuardMlkem fastEvalInstAbort
-        s.mlkemFromSeedVa allowedSeed pb.prog k .empty (src pb fs0) with
-    | none => none
-    | some (ic', fs') =>
-      if checkIcAvoidsOther4 s ic' then some fs' else none
-
-/-- Cache-line-batched counterpart of `runElfChunkPlacedGuardSeedLHS`. -/
-@[expose] def runElfChunkPlacedGuardSeedLHSB (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
-    (fs : ElfFullSpecPlaced) (inp : Inputs) (k : Nat) (src : MkCkpt) : Option FastState :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
-  | none => none
-  | some fs0 =>
-    match fastRunPow2CachedPlacedGuardMlkem fastEvalInstAbortB
-        s.mlkemFromSeedVa allowedSeed pb.prog k .empty (src pb fs0) with
-    | none => none
-    | some (ic', fs') =>
-      if checkIcAvoidsOther4 s ic' then some fs' else none
-
-theorem runElfChunkPlacedGuardSeedLHS_eq_batched (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
-    (fs : ElfFullSpecPlaced) (inp : Inputs) (k : Nat) (src : MkCkpt) :
-    runElfChunkPlacedGuardSeedLHS s allowedSeed fs inp k src =
-      runElfChunkPlacedGuardSeedLHSB s allowedSeed fs inp k src := by
-  unfold runElfChunkPlacedGuardSeedLHS runElfChunkPlacedGuardSeedLHSB
-  rw [fastEvalInstAbort_eq_batched]
-
-/-- Final chunk checker verifying both `checkIcAvoidsSampleNtt` on `ic'` and native `SIGABRT`
-termination (`rt_sigprocmask` / `tkill` / `tgkill`) with non-empty `stdout`. -/
-@[expose] def checkElfFinalChunkPlacedAbortedStdoutNoSampleNtt (s : SampleNttAddrs)
-    (fs : ElfFullSpecPlaced) (inp : Inputs) (k : Nat) (src : MkCkpt) : Bool :=
-  let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
-  | none => false
-  | some fs0 =>
-    match fastRunPow2CachedPlacedAbortSig fastEvalInstAbortSigB pb.prog k .empty
-        { fs := src pb fs0, sigMask := 0#64, sigPending := 0#64 } with
-    | none => false
-    | some (ic', stf) =>
-      checkIcAvoidsSampleNtt s ic' && checkFastAbortedNonEmptyStdout stf.fs
-
-/-! ## Multi-Chunk Safe Reachability Predicate -/
-
-inductive FastSafeReachablePlaced (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
-    (fp : FastProgPlaced) : FastState → FastState → Prop where
-  | refl (fs : FastState) : FastSafeReachablePlaced s allowedSeed fp fs fs
-  | pow2_avoid {fs1 fs2 : FastState} {k : Nat} {ic' : BinTree StepEntryPlaced}
-      (hrun : fastRunPow2CachedPlacedCore fastEvalInstAbort fp k .empty fs1 = some (ic', fs2))
-      (hav : checkIcAvoidsSampleNtt s ic' = true) :
-      FastSafeReachablePlaced s allowedSeed fp fs1 fs2
-  | pow2_guard {fs1 fs2 : FastState} {k : Nat} {ic' : BinTree StepEntryPlaced}
-      (hrun : fastRunPow2CachedPlacedGuardMlkem fastEvalInstAbort
-        s.mlkemFromSeedVa allowedSeed fp k .empty fs1 = some (ic', fs2))
-      (hav : checkIcAvoidsOther4 s ic' = true) :
-      FastSafeReachablePlaced s allowedSeed fp fs1 fs2
-  | trans {fs1 fs2 fs3 : FastState}
-      (h1 : FastSafeReachablePlaced s allowedSeed fp fs1 fs2)
-      (h2 : FastSafeReachablePlaced s allowedSeed fp fs2 fs3) :
-      FastSafeReachablePlaced s allowedSeed fp fs1 fs3
-
-@[expose] def ElfCkptSafeReachablePlaced (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
-    (fs : ElfFullSpecPlaced) (inp : Inputs) (dst : MkCkpt) : Prop :=
-  ∀ fs0 : FastState,
-    initFastStateFromBasePlaced (headerElfOfFullPlaced fs) (prebuiltOfFullPlaced fs) inp =
-      some fs0 →
-    FastSafeReachablePlaced s allowedSeed (prebuiltOfFullPlaced fs).prog fs0
-      (dst (prebuiltOfFullPlaced fs) fs0)
-
-theorem ElfCkptSafeReachablePlaced.init (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
-    {fs : ElfFullSpecPlaced} {inp : Inputs} :
-    ElfCkptSafeReachablePlaced s allowedSeed fs inp ckptInit := by
-  intro fs0 _
-  exact .refl fs0
-
-theorem ElfCkptSafeReachablePlaced.stepAvoid {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
-    {fs : ElfFullSpecPlaced} {inp : Inputs} {src dst : MkCkpt} {k : Nat}
-    (hprev : ElfCkptSafeReachablePlaced s allowedSeed fs inp src)
-    (hchunk : runElfChunkPlacedNoSampleNttLHS s fs inp k src = runElfChunkPlacedRHS fs inp dst) :
-    ElfCkptSafeReachablePlaced s allowedSeed fs inp dst := by
-  intro fs0 hinit
-  have h1 := hprev fs0 hinit
-  unfold runElfChunkPlacedNoSampleNttLHS runElfChunkPlacedRHS at hchunk
-  dsimp only at hchunk
-  rw [hinit] at hchunk
-  dsimp only at hchunk
-  cases hrun : fastRunPow2CachedPlacedCore fastEvalInstAbort
-      (prebuiltOfFullPlaced fs).prog k .empty (src (prebuiltOfFullPlaced fs) fs0) with
-  | none => rw [hrun] at hchunk; nomatch hchunk
-  | some p =>
-    rcases p with ⟨ic', fs'⟩
-    rw [hrun] at hchunk
-    dsimp only at hchunk
-    cases hav : checkIcAvoidsSampleNtt s ic' with
-    | false => rw [hav] at hchunk; nomatch hchunk
-    | true =>
-      rw [hav] at hchunk
-      simp only [↓reduceIte, Option.some.injEq] at hchunk
-      subst hchunk
-      exact .trans h1 (.pow2_avoid hrun hav)
-
-theorem ElfCkptSafeReachablePlaced.stepGuard {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
-    {fs : ElfFullSpecPlaced} {inp : Inputs} {src dst : MkCkpt} {k : Nat}
-    (hprev : ElfCkptSafeReachablePlaced s allowedSeed fs inp src)
-    (hchunk : runElfChunkPlacedGuardSeedLHS s allowedSeed fs inp k src =
-      runElfChunkPlacedRHS fs inp dst) :
-    ElfCkptSafeReachablePlaced s allowedSeed fs inp dst := by
-  intro fs0 hinit
-  have h1 := hprev fs0 hinit
-  unfold runElfChunkPlacedGuardSeedLHS runElfChunkPlacedRHS at hchunk
-  dsimp only at hchunk
-  rw [hinit] at hchunk
-  dsimp only at hchunk
-  cases hrun : fastRunPow2CachedPlacedGuardMlkem fastEvalInstAbort
-      s.mlkemFromSeedVa allowedSeed (prebuiltOfFullPlaced fs).prog k .empty
-      (src (prebuiltOfFullPlaced fs) fs0) with
-  | none => rw [hrun] at hchunk; nomatch hchunk
-  | some p =>
-    rcases p with ⟨ic', fs'⟩
-    rw [hrun] at hchunk
-    dsimp only at hchunk
-    cases hav : checkIcAvoidsOther4 s ic' with
-    | false => rw [hav] at hchunk; nomatch hchunk
-    | true =>
-      rw [hav] at hchunk
-      simp only [↓reduceIte, Option.some.injEq] at hchunk
-      subst hchunk
-      exact .trans h1 (.pow2_guard hrun hav)
-
 /-! ## Private Path & Monotonicity Soundness Proofs -/
 
 private theorem pureMem_step_status_running {s s' : State} (h : Step Program.pureMem s s') :
     s.status = .Running := by
   cases h <;> assumption
 
-private theorem pureMem_step_det {s s1 s2 : State}
-    (h1 : Step Program.pureMem s s1) (h2 : Step Program.pureMem s s2) : s1 = s2 := by
-  cases h1 with
-  | exec _ hf1 =>
-    cases h2 with
-    | exec _ hf2 => rw [hf1] at hf2; injection hf2 with heq; subst heq; rfl
-    | halt_unmapped _ hf2 _ => rw [hf1] at hf2; cases hf2
-    | extern _ hext _ _ => cases hext
-    | extern_fault _ hext _ => cases hext
-  | halt_unmapped _ hf1 _ =>
-    cases h2 with
-    | exec _ hf2 => rw [hf1] at hf2; cases hf2
-    | halt_unmapped _ _ _ => rfl
-    | extern _ hext _ _ => cases hext
-    | extern_fault _ hext _ => cases hext
-  | extern _ hext _ _ => cases hext
-  | extern_fault _ hext _ => cases hext
-
 private inductive StepsAllBefore (P : State → Prop) : State → State → Prop where
   | refl (s : State) : StepsAllBefore P s s
-  | step {s s' sf : State} (hP : P s) (hs : Step Program.pureMem s s')
+  | step {s s' sf : State} (hP : P s) (hs : StepDet Program.pureMem s s')
       (hrest : StepsAllBefore P s' sf) : StepsAllBefore P s sf
 
 private theorem StepsAllBefore.to_steps {P : State → Prop} {s sf : State}
     (h : StepsAllBefore P s sf) : Steps Program.pureMem s sf := by
   induction h with
   | refl s => exact .refl s
-  | step _ hs _ ih => exact .step hs ih
+  | step _ hs _ ih => exact .step hs.1 ih
 
 private theorem StepsAllBefore.trans {P : State → Prop} {s1 s2 s3 : State}
     (h1 : StepsAllBefore P s1 s2) (h2 : StepsAllBefore P s2 s3) :
@@ -375,7 +144,7 @@ private theorem StepsAllBefore.all_reachable_running {P : State → Prop}
     cases hu with
     | refl => exact hP
     | step hstep' hu' =>
-      have heq := pureMem_step_det hstep hstep'
+      have heq := (hstep.2 _ hstep').symm
       subst heq
       exact ih hsf hu' huRun
 
@@ -856,10 +625,10 @@ theorem checkFastAbortedNonEmptyStdout_sound
 theorem abort_stdout_ne_nil_and_no_stuck_of_elfFinalChunk
     {elf : ElfImage} {addrs : CliElfAddrs}
     {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
-    {fs : ElfFullSpecPlaced} {realInp fastInp : Inputs} {k : Nat} {src : MkCkpt}
+    {fs : ElfFullSpecPlaced} {realInp : Inputs} {fastInp : ProcessInputs} {k : Nat} {src : MkCkpt}
     (hv : ElfFullValidElf addrs elf fs)
     (hsntt : SampleNttAddrsMatch addrs s)
-    (hinp : realInp = fastInp)
+    (hinp : cliProcessInputs realInp = fastInp)
     (hSeedLen : allowedSeed.length = 64)
     (hTerm : CryptoGames.MLKEM.Mlkem768FromSeedTerminates ⟨allowedSeed, hSeedLen⟩)
     (hreach : ElfCkptSafeReachablePlaced s allowedSeed fs fastInp src)
@@ -873,15 +642,16 @@ theorem abort_stdout_ne_nil_and_no_stuck_of_elfFinalChunk
   subst hinp
   unfold checkElfFinalChunkPlacedAbortedStdoutNoSampleNtt at hok
   dsimp only at hok
-  cases hinit_h : initFastStateFromBasePlaced (headerElfOfFullPlaced fs) (prebuiltOfFullPlaced fs)
-      realInp with
+  cases hinit_h : initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs)
+      (prebuiltOfFullPlaced fs) (cliProcessInputs realInp) with
   | none => rw [hinit_h] at hok; nomatch hok
   | some fs0 =>
     rw [hinit_h] at hok
     dsimp only at hok
     have hinit_e : initFastStateFromBasePlaced elf (prebuiltOfFullPlaced fs) realInp = some fs0 := by
-      rw [initFastStateFromBasePlaced_congr (e1 := elf) (e2 := headerElfOfFullPlaced fs)
-        (prebuiltOfFullPlaced fs) realInp
+      unfold initFastStateFromBasePlaced
+      rw [initFastStateFromBasePlacedProcess_congr (e1 := elf) (e2 := headerElfOfFullPlaced fs)
+        (prebuiltOfFullPlaced fs) (cliProcessInputs realInp)
         hv.entry_eq hv.phdrVaddr_eq hv.phent_eq hv.phnum_eq hv.brkStart_eq,
         hinit_h]
     cases hrun : fastRunPow2CachedPlacedAbortSig fastEvalInstAbortSigB

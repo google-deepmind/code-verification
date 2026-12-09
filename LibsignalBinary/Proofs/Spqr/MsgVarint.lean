@@ -36,10 +36,10 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.MsgVarint
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Entails emp ptsTo ptsToU8 ptsToU64 ptsToUninit
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Entails emp ptsTo ptsToU8 ptsToU64 ptsToUninit
   sepExists_intro bupd_intro emp_sepConj pure_sepConj_elim_left pure_sepConj_intro_left
   ptsTo_nil ptsTo_append ptsToUninit_add sepConj_mono)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ MMAP_THRESHOLD mallocPhysCost mallocSlotsCost
   reallocPhysCost reallocSlotsCost freePhysRefund)
@@ -127,11 +127,7 @@ theorem spqrMsgVecCapOwn_to_byteVecOwn (block : BitVec 64 → Nat → SepProp) (
   pre := fun rb => ⌜rb.x0 = val ∧ rb.x1 = vecPtr ∧ (encodeVarint val bs).length ≤ cap⌝ ∗ SpqrMsgVecCapOwn vecPtr bufPtr cap bs
   post := fun _ _ => SpqrMsgVecCapOwn vecPtr bufPtr cap (encodeVarint val bs)
 
-theorem spqrEncodeVarintReserveSpec_frameX16 (val vecPtr bufPtr : BitVec 64) (cap : Nat) (bs : List (BitVec 8)) :
-    (spqrEncodeVarintReserveSpec val vecPtr bufPtr cap bs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem spqrEncodeVarintReserveSpec_frameX30 (val vecPtr bufPtr : BitVec 64) (cap : Nat) (bs : List (BitVec 8)) :
-    (spqrEncodeVarintReserveSpec val vecPtr bufPtr cap bs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrEncodeVarintReserveSpec
 
 /-- General `spqr::encode_varint` contract appending `encodeVarint val` to `Vec<u8>` via at most 2 `grow_one` calls. -/
 @[expose] def spqrEncodeVarintSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
@@ -689,8 +685,8 @@ theorem spqr_encode_varint_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
               (by dsimp [callees, encodeVarintCallees, calleeEnvOfList, VDec.Lift.calleePredAt]; exact Or.inl ⟨bp, pa, sa, rfl⟩) ?_ fun r0 => ?_
             · ir_abi_simp; dsimp only [rawVecGrowOneU8FreshSpec]; exact sepPure_frame_intro ⟨rfl, hvecNe, hvecAl, hvec16, hmp, hms⟩ (by sep_perm)
             · ir_abi_simp; dsimp only [rawVecGrowOneU8FreshSpec]
-              refine VDec.IR.wpOps.conseq (by simp only [Carbon.sepExists_sepConj_left]; exact Entails.rfl) ?_
-              ir_exists newPtr; refine VDec.IR.wpOps.conseq (by simp only [Carbon.sepConj_assoc]; exact Entails.rfl) ?_; ir_pure_left hnp; rcases hnp with ⟨hne1, _, _, hbd1⟩
+              refine VDec.IR.wpOps.conseq (by simp only [AtomSep.sepExists_sepConj_left]; exact Entails.rfl) ?_
+              ir_exists newPtr; refine VDec.IR.wpOps.conseq (by simp only [AtomSep.sepConj_assoc]; exact Entails.rfl) ?_; ir_pure_left hnp; rcases hnp with ⟨hne1, _, _, hbd1⟩
               refine VDec.IR.wpOps.conseq ?_ (VDec.IR.wpOps.nil (hk newPtr 8 (pa - mallocPhysCost 8, sa - mallocSlotsCost 8) r0 ⟨by omega, hne1, hbd1, hgi1⟩ (by omega)))
               simp only [show (8 : Nat) ≠ 0 by decide, ↓reduceIte, hnil, List.length_nil]
               rw [ptsTo_nil newPtr .full, emp_sepConj]; simp only [BitVec.add_zero, Nat.sub_zero]; sep_perm
@@ -701,8 +697,8 @@ theorem spqr_encode_varint_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
               (by dsimp [callees, encodeVarintCallees, calleeEnvOfList, VDec.Lift.calleePredAt]; exact Or.inr ⟨bp, c, cur, pa, sa, rfl⟩) ?_ fun r0 => ?_
             · ir_abi_simp; dsimp only [rawVecGrowOneU8ReallocSpec]; exact sepPure_frame_intro ⟨rfl, hvecNe, hvecAl, hvec16, hc_pos, hne, hle, hnewMax, hrp, hrs⟩ (by sep_perm)
             · ir_abi_simp; dsimp only [rawVecGrowOneU8ReallocSpec]
-              refine VDec.IR.wpOps.conseq (by simp only [Carbon.sepExists_sepConj_left]; exact Entails.rfl) ?_
-              ir_exists newPtr; refine VDec.IR.wpOps.conseq (by simp only [Carbon.sepConj_assoc]; exact Entails.rfl) ?_; ir_pure_left hnp; rcases hnp with ⟨hne1, _, _, hbd1⟩
+              refine VDec.IR.wpOps.conseq (by simp only [AtomSep.sepExists_sepConj_left]; exact Entails.rfl) ?_
+              ir_exists newPtr; refine VDec.IR.wpOps.conseq (by simp only [AtomSep.sepConj_assoc]; exact Entails.rfl) ?_; ir_pure_left hnp; rcases hnp with ⟨hne1, _, _, hbd1⟩
               refine VDec.IR.wpOps.conseq ?_ (VDec.IR.wpOps.nil (hk newPtr (rawVecGrowOneU8Cap c)
                 (pa - reallocPhysCost (rawVecGrowOneU8Cap c) + freePhysRefund c, sa - reallocSlotsCost (rawVecGrowOneU8Cap c)) r0 ⟨by omega, hne1, hbd1, hgi1⟩ (by omega)))
               simp only [show rawVecGrowOneU8Cap c ≠ 0 by omega, ↓reduceIte]; sep_perm }

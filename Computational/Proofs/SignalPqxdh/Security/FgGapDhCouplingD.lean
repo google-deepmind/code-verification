@@ -57,6 +57,117 @@ theorem recordAcceptKemGeneric_run {S : Setup} {Base Resp : Type} (P : Primitive
               kemCt := hdr.kemCt, kemSs := ss }
             pure (out, { hst with recvKemRecs := r :: hst.recvKemRecs }) := rfl
 
+private theorem relEagerTag_accept_some {S : Setup}
+    (lst : KeyIndLazyState S) (hWF : WellFormedLazy lst)
+    (secrets : Bytes) (drKey : DRKey) (roCache' : List (Bytes × DRKey))
+    (hq : (drKey, roCache') ∈ support (evalCache lst.adv.shCr.base.roCache secrets))
+    (opk' : List ((Nat × Nat × Nat) × OpkEntry))
+    (uo' uno' : List (Nat × Nat × Nat))
+    (seen' : List (Nat × UInt32 × UInt32 × Bytes))
+    (rec : RecvKemRecord)
+    (r0 : KeyIndRespEntry S) (hR0 : r0.drKeyReal = tagDRKey secrets)
+    (s : KeyIndInitiatorEntry S) (hsMem : s ∈ lst.adv.shCr.base.sessions) (sh : Bool) :
+    RelEagerTag
+      { shCr := { lst.adv.shCr with
+          base := { (resolveLazyBase lst.randCache lst.adv.shCr.base) with
+            opkEntries := opk', usedRecvOPK := uo', usedRecvNoOPK := uno',
+            seenKyberBaseKeys := seen', roCache := roCache',
+            respSessions :=
+              { r0 with
+                senderHonest := sh, drKeyReal := drKey,
+                drKeyRand := (resolveSessionEntry lst.adv.shCr.base.roCache lst.randCache s).drKeyRand } ::
+              (resolveLazyBase lst.randCache lst.adv.shCr.base).respSessions },
+          recvKemRecs := rec :: lst.adv.shCr.recvKemRecs },
+        advRoLog := lst.adv.advRoLog }
+      { lst with adv := { lst.adv with shCr := { lst.adv.shCr with
+          base := { lst.adv.shCr.base with
+            opkEntries := opk', usedRecvOPK := uo', usedRecvNoOPK := uno',
+            seenKyberBaseKeys := seen', roCache := roCache',
+            respSessions :=
+              { r0 with senderHonest := sh, drKeyRand := s.drKeyRand } ::
+              lst.adv.shCr.base.respSessions },
+          recvKemRecs := rec :: lst.adv.shCr.recvKemRecs } } } := by
+  refine ⟨?_, ?_, hWF.sess_rand, ?_, ?_, ?_⟩
+  · dsimp only [resolveLazyAdv, resolveLazyShCr, resolveLazyBase, List.map]
+    have hHead : resolveRespEntry roCache' lst.randCache { r0 with senderHonest := sh, drKeyRand := s.drKeyRand } =
+        { r0 with
+          senderHonest := sh, drKeyReal := drKey,
+          drKeyRand := (resolveSessionEntry lst.adv.shCr.base.roCache lst.randCache s).drKeyRand } := by
+      unfold resolveRespEntry resolveSessionEntry; dsimp only
+      rw [hR0, tagDRKey_rootKey, (lookupCacheKey_evalCache_self _ _ (drKey, roCache') hq).1]
+    rw [hHead, map_resolveSessionEntry_evalCache_ro _ _ _ _ hWF.sess_ro (drKey, roCache') hq,
+      map_resolveRespEntry_evalCache_ro _ _ _ _ hWF.resp_ro (drKey, roCache') hq]
+  · intro x hx
+    exact (lookupCacheKey_evalCache_preserves _ x.drKeyReal.rootKey _ (hWF.sess_ro x hx) (drKey, roCache') hq).2
+  · intro r hr
+    rcases List.mem_cons.mp hr with rfl | hr
+    · dsimp only; rw [hR0, tagDRKey_rootKey]; exact (lookupCacheKey_evalCache_self _ _ (drKey, roCache') hq).2
+    · exact (lookupCacheKey_evalCache_preserves _ r.drKeyReal.rootKey _ (hWF.resp_ro r hr) (drKey, roCache') hq).2
+  · intro r hr
+    rcases List.mem_cons.mp hr with rfl | hr
+    · exact hWF.sess_rand s hsMem
+    · exact hWF.resp_rand r hr
+  · intro p hp; simp only [List.length_cons]; have := hWF.rand_len p hp; omega
+
+private theorem relEagerTag_accept_none {S : Setup}
+    (lst : KeyIndLazyState S) (hWF : WellFormedLazy lst)
+    (secrets : Bytes) (drKey : DRKey) (roCache' : List (Bytes × DRKey))
+    (hq : (drKey, roCache') ∈ support (evalCache lst.adv.shCr.base.roCache secrets))
+    (opk' : List ((Nat × Nat × Nat) × OpkEntry))
+    (uo' uno' : List (Nat × Nat × Nat))
+    (seen' : List (Nat × UInt32 × UInt32 × Bytes))
+    (rec : RecvKemRecord)
+    (r0 : KeyIndRespEntry S) (hR0 : r0.drKeyReal = tagDRKey secrets)
+    (hFindPid : lst.randCache.find? (fun (x, _) => x == freshPidBytes lst.adv.shCr.base) = none)
+    (drKeyRand : DRKey) (sh : Bool) :
+    RelEagerTag
+      { shCr := { lst.adv.shCr with
+          base := { (resolveLazyBase lst.randCache lst.adv.shCr.base) with
+            opkEntries := opk', usedRecvOPK := uo', usedRecvNoOPK := uno',
+            seenKyberBaseKeys := seen', roCache := roCache',
+            respSessions :=
+              { r0 with senderHonest := sh, drKeyReal := drKey, drKeyRand := drKeyRand } ::
+              (resolveLazyBase lst.randCache lst.adv.shCr.base).respSessions },
+          recvKemRecs := rec :: lst.adv.shCr.recvKemRecs },
+        advRoLog := lst.adv.advRoLog }
+      { adv := { lst.adv with shCr := { lst.adv.shCr with
+          base := { lst.adv.shCr.base with
+            opkEntries := opk', usedRecvOPK := uo', usedRecvNoOPK := uno',
+            seenKyberBaseKeys := seen', roCache := roCache',
+            respSessions :=
+              { r0 with senderHonest := sh, drKeyRand := tagDRKey (freshPidBytes lst.adv.shCr.base) } ::
+              lst.adv.shCr.base.respSessions },
+          recvKemRecs := rec :: lst.adv.shCr.recvKemRecs } },
+        randCache := (freshPidBytes lst.adv.shCr.base, drKeyRand) :: lst.randCache } := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · dsimp only [resolveLazyAdv, resolveLazyShCr, resolveLazyBase, List.map]
+    have hHead : resolveRespEntry roCache' ((freshPidBytes lst.adv.shCr.base, drKeyRand) :: lst.randCache)
+        { r0 with senderHonest := sh, drKeyRand := tagDRKey (freshPidBytes lst.adv.shCr.base) } =
+        { r0 with senderHonest := sh, drKeyReal := drKey, drKeyRand := drKeyRand } := by
+      unfold resolveRespEntry; dsimp only
+      rw [hR0, tagDRKey_rootKey, tagDRKey_rootKey, lookupCacheKey_cons_self,
+        (lookupCacheKey_evalCache_self _ _ (drKey, roCache') hq).1]
+    rw [hHead, map_resolveSessionEntry_evalCache_ro _ _ _ _ hWF.sess_ro (drKey, roCache') hq,
+      map_resolveSessionEntry_cons_rand _ _ _ _ _ hWF.sess_rand hFindPid,
+      map_resolveRespEntry_evalCache_ro _ _ _ _ hWF.resp_ro (drKey, roCache') hq,
+      map_resolveRespEntry_cons_rand _ _ _ _ _ hWF.resp_rand hFindPid]
+  · intro s hs
+    exact (lookupCacheKey_evalCache_preserves _ s.drKeyReal.rootKey _ (hWF.sess_ro s hs) (drKey, roCache') hq).2
+  · intro s hs; exact find_cons_isSome_of_isSome _ _ _ _ (hWF.sess_rand s hs)
+  · intro r hr
+    rcases List.mem_cons.mp hr with rfl | hr
+    · dsimp only; rw [hR0, tagDRKey_rootKey]; exact (lookupCacheKey_evalCache_self _ _ (drKey, roCache') hq).2
+    · exact (lookupCacheKey_evalCache_preserves _ r.drKeyReal.rootKey _ (hWF.resp_ro r hr) (drKey, roCache') hq).2
+  · intro r hr
+    rcases List.mem_cons.mp hr with rfl | hr
+    · simp [tagDRKey_rootKey]
+    · exact find_cons_isSome_of_isSome _ _ _ _ (hWF.resp_rand r hr)
+  · intro p hp
+    simp only [List.mem_cons, List.length_cons] at hp ⊢
+    rcases hp with rfl | hp
+    · dsimp only; rw [freshPidBytes_length]; omega
+    · have := hWF.rand_len p hp; omega
+
 theorem evalDist_step_relEagerTag_acceptOPK {S : Setup} (testReal : Bool) (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (hdr : HandshakeHdr)
     (adv : KeyIndAdvCutoffState S) (lst : KeyIndLazyState S)
@@ -67,338 +178,115 @@ theorem evalDist_step_relEagerTag_acceptOPK {S : Setup} (testReal : Bool) (P : P
     𝒟[(pqxdhKeyIndAdvTestImpl testReal S P (.acceptOPK k j o hdr)).run adv >>= k1] =
       𝒟[(pqxdhKeyIndAdvTagImpl true true testReal S P (.acceptOPK k j o hdr)).run lst >>= k2] := by
   rcases hRel with ⟨rfl, hWF⟩
-  rw [pqxdhKeyIndAdvTagImpl_run]
-  dsimp only [tagStepView]
-  rw [tagStepAcceptOPK_getLazyView]
+  have hNone : 𝒟[k1 (.noneResp, resolveLazyAdv lst)] = 𝒟[k2 (.noneResp, lst)] :=
+    hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
+  rw [pqxdhKeyIndAdvTagImpl_run]; dsimp only [tagStepView]; rw [tagStepAcceptOPK_getLazyView]
   dsimp only [pqxdhKeyIndAdvTestImpl, pqxdhKeyIndAdvG3Impl, pqxdhKeyIndShCrImpl,
-    liftKeyIndAdvShCr, runShCrAcceptGeneric, tagStepAcceptOPK,
-    resolveLazyAdv, resolveLazyShCr]
+    liftKeyIndAdvShCr, runShCrAcceptGeneric, tagStepAcceptOPK, resolveLazyAdv, resolveLazyShCr]
   simp only [StateT.run_mk, StateT.run_bind, liftShCrBase_run, pqxdhKeyIndImpl,
     StateT.run_get, pure_bind, bind_assoc]
-  have hUsedEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).usedRecvOPK =
-      lst.adv.shCr.base.usedRecvOPK := rfl
-  have hPrinEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).principals =
-      lst.adv.shCr.base.principals := rfl
-  have hSpkEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).spkBundles =
-      lst.adv.shCr.base.spkBundles := rfl
-  have hOpkEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).opkEntries =
-      lst.adv.shCr.base.opkEntries := rfl
-  have hKyberEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).seenKyberBaseKeys =
-      lst.adv.shCr.base.seenKyberBaseKeys := rfl
-  have hRoEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).roCache =
-      lst.adv.shCr.base.roCache := rfl
-  have hAdvKeysEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).advKeys =
-      lst.adv.shCr.base.advKeys := rfl
-  rw [hUsedEq, hPrinEq, hSpkEq, hOpkEq, hKyberEq, hRoEq, hAdvKeysEq]
-  by_cases hHdr : !(hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
-      hdr.opkId? == some (UInt32.ofNat o.val) && hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32)
+  by_cases hHdr : (!(hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
+      hdr.opkId? == some (UInt32.ofNat o.val) && hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32)) = true
   · simp only [hHdr, ↓reduceIte, StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-      isNoneKeyIndResp, runLazyPost]
-    exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-  · simp only [hHdr, Bool.false_eq_true, ↓reduceIte]
-    by_cases hUsed : lst.adv.shCr.base.usedRecvOPK.contains (k.val, j.val, o.val)
-    · simp only [hUsed, ↓reduceIte, StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-        isNoneKeyIndResp, runLazyPost]
-      exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-    · simp only [hUsed, Bool.false_eq_true, ↓reduceIte]
-      by_cases hKosk : !koskSenderOk P lst.adv.shCr.base.principals lst.adv.shCr.base.advKeys
-        hdr.ikAPk
-      · simp only [hKosk, ↓reduceIte, StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-          isNoneKeyIndResp, runLazyPost]
-        exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-      · simp only [hKosk, Bool.false_eq_true, ↓reduceIte]
-        cases hPrin : lst.adv.shCr.base.principals.find? (fun (idx, _) => idx == k.val) with
+      isNoneKeyIndResp, runLazyPost]; exact hNone
+  simp only [hHdr, Bool.false_eq_true, ↓reduceIte]
+  have hUsedEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).usedRecvOPK = lst.adv.shCr.base.usedRecvOPK := rfl
+  have hPrinEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).principals = lst.adv.shCr.base.principals := rfl
+  have hSpkEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).spkBundles = lst.adv.shCr.base.spkBundles := rfl
+  have hOpkEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).opkEntries = lst.adv.shCr.base.opkEntries := rfl
+  have hKyberEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).seenKyberBaseKeys = lst.adv.shCr.base.seenKyberBaseKeys := rfl
+  have hRoEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).roCache = lst.adv.shCr.base.roCache := rfl
+  have hAdvKeysEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).advKeys = lst.adv.shCr.base.advKeys := rfl
+  rw [hUsedEq, hPrinEq, hSpkEq, hOpkEq, hKyberEq, hRoEq, hAdvKeysEq]
+  by_cases hUsed : lst.adv.shCr.base.usedRecvOPK.contains (k.val, j.val, o.val)
+  · simp only [hUsed, ↓reduceIte, StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
+      isNoneKeyIndResp, runLazyPost]; exact hNone
+  simp only [hUsed, Bool.false_eq_true, ↓reduceIte]
+  by_cases hKosk : !koskSenderOk P lst.adv.shCr.base.principals lst.adv.shCr.base.advKeys hdr.ikAPk
+  · simp only [hKosk, ↓reduceIte, StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
+      isNoneKeyIndResp, runLazyPost]; exact hNone
+  simp only [hKosk, Bool.false_eq_true, ↓reduceIte]
+  cases hPrin : lst.adv.shCr.base.principals.find? (fun (idx, _) => idx == k.val) with
+  | none =>
+    simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run, isNoneKeyIndResp, runLazyPost]
+    exact hNone
+  | some kp =>
+    dsimp only
+    cases hSpk : lst.adv.shCr.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+    | none =>
+      simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run, isNoneKeyIndResp, runLazyPost]
+      exact hNone
+    | some bp =>
+      dsimp only
+      cases hOpk : lst.adv.shCr.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
       | none =>
-        simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-          isNoneKeyIndResp, runLazyPost]
-        exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-      | some kp =>
+        simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run, isNoneKeyIndResp, runLazyPost]
+        exact hNone
+      | some op =>
         dsimp only
-        cases hSpk : lst.adv.shCr.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+        by_cases hCons : op.2.consumed
+        · simp only [hCons, ↓reduceIte, StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
+            isNoneKeyIndResp, runLazyPost]; exact hNone
+        simp only [hCons, Bool.false_eq_true, ↓reduceIte]
+        cases hAcc : Model.acceptKeys P
+          { ikBSk := kp.2.secIKA0, ikBPk := kp.2.ikAPk, spkBSk := bp.2.spkSk, spkBPk := bp.2.spkPk,
+            opkBSk? := some op.2.opkSk, pqspkBSk := bp.2.pqspkSk, pqspkBPk := bp.2.pqspkPk,
+            trustedPeer := true,
+            replayOk := (checkAndMarkKyberBaseKeySeen lst.adv.shCr.base.seenKyberBaseKeys k.val
+              hdr.pqspkId hdr.spkId hdr.ekAPk).1, hdr := hdr } with
         | none =>
-          simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-            isNoneKeyIndResp, runLazyPost]
-          exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-        | some bp =>
+          simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run, isNoneKeyIndResp, runLazyPost]
+          exact hNone
+        | some _ =>
           dsimp only
-          cases hOpk : lst.adv.shCr.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val,
-            o.val)) with
+          cases hDec : P.kemDecaps bp.2.pqspkSk hdr.kemCt with
           | none =>
-            simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-              isNoneKeyIndResp, runLazyPost]
-            exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-          | some op =>
+            simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run, isNoneKeyIndResp, runLazyPost]
+            exact hNone
+          | some ss =>
             dsimp only
-            by_cases hCons : op.2.consumed
-            · simp only [hCons, ↓reduceIte, StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-                isNoneKeyIndResp, runLazyPost]
-              exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-            · simp only [hCons, Bool.false_eq_true, ↓reduceIte]
-              cases hAcc : Model.acceptKeys P
-                { ikBSk := kp.2.secIKA0, ikBPk := kp.2.ikAPk, spkBSk := bp.2.spkSk,
-                  spkBPk := bp.2.spkPk, opkBSk? := some op.2.opkSk, pqspkBSk := bp.2.pqspkSk,
-                  pqspkBPk := bp.2.pqspkPk, trustedPeer := true,
-                  replayOk := (checkAndMarkKyberBaseKeySeen lst.adv.shCr.base.seenKyberBaseKeys k.val
-                    hdr.pqspkId hdr.spkId hdr.ekAPk).1,
-                  hdr := hdr } with
-              | none =>
-                simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-                  isNoneKeyIndResp, runLazyPost]
-                exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-              | some _ =>
-                dsimp only
-                cases hDec : P.kemDecaps bp.2.pqspkSk hdr.kemCt with
-                | none =>
-                  simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-                    isNoneKeyIndResp, runLazyPost]
-                  exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-                | some ss =>
-                  dsimp only
-                  rw [evalHkdfOrRo_true_eq_evalCache]
-                  simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self,
-                    StateT.run_set, recordKeyIndResp, StateT.run_get,
-                    runLazyPost, Bool.or_true, evalRoIf, ↓reduceIte, roLens, CacheLens.eval,
-                    withAdvRoCache, withShCrRoCache, withBaseRoCache,
-                    bind_assoc, pure_bind]
-                  refine OracleComp.evalDist_bind_congr_of_support _ _ _ (fun q hq => ?_)
-                  rcases q with ⟨drKey, roCache'⟩
-                  let r0 : KeyIndRespEntry S := {
-                    sid := .recvOPK k j o, respIkPk := kp.2.ikAPk, spkPk := bp.2.spkPk,
-                    opkPk? := some op.2.opkPk, pqspkPk := bp.2.pqspkPk, hdr := hdr,
-                    senderHonest := (findHonestPrincipal P lst.adv.shCr.base.principals
-                      hdr.ikAPk).isSome,
-                    drKeyReal := tagDRKey (buildSecrets (P.x25519 bp.2.spkSk hdr.ikAPk) (P.x25519
-                      kp.2.secIKA0 hdr.ekAPk) (P.x25519 bp.2.spkSk hdr.ekAPk) (some (P.x25519
-                      op.2.opkSk hdr.ekAPk)) ss),
-                    drKeyRand := default }
-                  have hPartMap :
-                      (resolveLazyBase lst.randCache lst.adv.shCr.base).sessions.find?
-                        (fun s => keyIndPartner P s
-                          { r0 with drKeyReal := drKey, drKeyRand := drKey }) =
-                      (lst.adv.shCr.base.sessions.find? (fun s => keyIndPartner P s r0)).map
-                        (resolveSessionEntry lst.adv.shCr.base.roCache lst.randCache) := by
-                    have hEqFn : (fun s => keyIndPartner P s
-                      { r0 with drKeyReal := drKey, drKeyRand := drKey }) =
-                        (fun s => keyIndPartner P s r0) := rfl
-                    rw [hEqFn]
-                    exact find_partner_map_resolveSessionEntry P lst.adv.shCr.base.roCache
-                      lst.randCache
-                      lst.adv.shCr.base.sessions r0
-                  rw [hPartMap]
-                  cases hPart : lst.adv.shCr.base.sessions.find? (fun s => keyIndPartner P s r0)
-                    with
-                  | some s =>
-                    dsimp only [Option.map]
-                    have hsMem : s ∈ lst.adv.shCr.base.sessions := List.mem_of_find?_eq_some hPart
-                    have hRel' : ∀ (sh : Bool), RelEagerTag
-                        { shCr := { lst.adv.shCr with
-                            base := { (resolveLazyBase lst.randCache lst.adv.shCr.base) with
-                              opkEntries := lst.adv.shCr.base.opkEntries.map (fun (idx, e) =>
-                                if idx == (k.val, j.val, o.val) then (idx,
-                                  { e with consumed := true }) else (idx, e))
-                              usedRecvOPK := (k.val, j.val, o.val) :: lst.adv.shCr.base.usedRecvOPK
-                              seenKyberBaseKeys := (checkAndMarkKyberBaseKeySeen
-                                lst.adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                                hdr.ekAPk).2
-                              roCache := roCache'
-                              respSessions := { r0 with senderHonest := sh, drKeyReal := drKey,
-                                                        drKeyRand := (resolveSessionEntry
-                                                          lst.adv.shCr.base.roCache lst.randCache
-                                                          s).drKeyRand } ::
-                                (resolveLazyBase lst.randCache lst.adv.shCr.base).respSessions }
-                            recvKemRecs := { bIdx := spkBundleFlatIdx S k j, k := k.val, j := j.val,
-                                             pqspkPk := bp.2.pqspkPk, pqspkSk := bp.2.pqspkSk,
-                                             kemCt := hdr.kemCt, kemSs := ss } ::
-                                               lst.adv.shCr.recvKemRecs }
-                          advRoLog := lst.adv.advRoLog }
-                        { lst with adv := { lst.adv with shCr := { lst.adv.shCr with
-                            base := { lst.adv.shCr.base with
-                              opkEntries := lst.adv.shCr.base.opkEntries.map (fun (idx, e) =>
-                                if idx == (k.val, j.val, o.val) then (idx,
-                                  { e with consumed := true }) else (idx, e))
-                              usedRecvOPK := (k.val, j.val, o.val) :: lst.adv.shCr.base.usedRecvOPK
-                              seenKyberBaseKeys := (checkAndMarkKyberBaseKeySeen
-                                lst.adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                                hdr.ekAPk).2
-                              roCache := roCache'
-                              respSessions :=
-                                { r0 with senderHonest := sh, drKeyRand := s.drKeyRand } ::
-                                lst.adv.shCr.base.respSessions }
-                            recvKemRecs := { bIdx := spkBundleFlatIdx S k j, k := k.val, j := j.val,
-                                             pqspkPk := bp.2.pqspkPk, pqspkSk := bp.2.pqspkSk,
-                                             kemCt := hdr.kemCt, kemSs := ss } ::
-                                               lst.adv.shCr.recvKemRecs } } } := by
-                      intro sh
-                      refine ⟨?_, ?_, hWF.sess_rand, ?_, ?_, ?_⟩
-                      · dsimp only [resolveLazyAdv, resolveLazyShCr, resolveLazyBase, List.map]
-                        have hHead :
-                            resolveRespEntry roCache' lst.randCache
-                              { r0 with senderHonest := sh, drKeyRand := s.drKeyRand } =
-                            { r0 with senderHonest := sh, drKeyReal := drKey,
-                                      drKeyRand := (resolveSessionEntry lst.adv.shCr.base.roCache
-                                        lst.randCache s).drKeyRand } := by
-                          unfold resolveRespEntry resolveSessionEntry
-                          dsimp only [r0]
-                          simp only [tagDRKey_rootKey, (lookupCacheKey_evalCache_self _ _ (drKey,
-                            roCache') hq).1]
-                        have hSess :
-                            List.map (resolveSessionEntry roCache' lst.randCache)
-                              lst.adv.shCr.base.sessions =
-                            List.map (resolveSessionEntry lst.adv.shCr.base.roCache lst.randCache)
-                              lst.adv.shCr.base.sessions :=
-                          map_resolveSessionEntry_evalCache_ro _ _ _ _ hWF.sess_ro (drKey, roCache')
-                            hq
-                        have hTailResp :
-                            List.map (resolveRespEntry roCache' lst.randCache)
-                              lst.adv.shCr.base.respSessions =
-                            List.map (resolveRespEntry lst.adv.shCr.base.roCache lst.randCache)
-                              lst.adv.shCr.base.respSessions :=
-                          map_resolveRespEntry_evalCache_ro _ _ _ _ hWF.resp_ro (drKey, roCache') hq
-                        rw [hHead, hSess, hTailResp]
-                      · intro x hx
-                        exact (lookupCacheKey_evalCache_preserves _ x.drKeyReal.rootKey _
-                          (hWF.sess_ro x hx) (drKey, roCache') hq).2
-                      · intro r hr
-                        simp only [List.mem_cons] at hr
-                        rcases hr with rfl | hr
-                        · dsimp only [r0]
-                          rw [tagDRKey_rootKey]
-                          exact (lookupCacheKey_evalCache_self _ _ (drKey, roCache') hq).2
-                        · exact (lookupCacheKey_evalCache_preserves _ r.drKeyReal.rootKey _
-                            (hWF.resp_ro r hr) (drKey, roCache') hq).2
-                      · intro r hr
-                        simp only [List.mem_cons] at hr
-                        rcases hr with rfl | hr
-                        · exact hWF.sess_rand s hsMem
-                        · exact hWF.resp_rand r hr
-                      · intro p hp
-                        simp only [List.length_cons]
-                        have hplen := hWF.rand_len p hp
-                        omega
-                    cases findHonestPrincipal P lst.adv.shCr.base.principals hdr.ikAPk <;>
-                    · simp only [Option.isSome, StateT.run_set, StateT.run_pure, pure_bind,
-                        recordAcceptKemGeneric_run, isNoneKeyIndResp, Bool.false_eq_true,
-                          ↓reduceIte, hSpk, hDec]
-                      exact hk _ _ _ (hRel' _)
-                  | none =>
-                    dsimp only [Option.map]
-                    simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self,
-                      StateT.run_set, evalRandIf, ↓reduceIte, randLens, CacheLens.eval, bind_assoc,
-                      pure_bind]
-                    have hFindPid : lst.randCache.find? (fun (x, _) => x == freshPidBytes
-                      lst.adv.shCr.base) = none := by
-                      refine find_none_of_length_lt lst.randCache (freshPidBytes lst.adv.shCr.base)
-                        (lst.adv.shCr.base.sessions.length + lst.adv.shCr.base.respSessions.length)
-                          hWF.rand_len ?_
-                      exact freshPidBytes_length lst.adv.shCr.base
-                    rw [evalCache_eq_sample_of_find_none lst.randCache (freshPidBytes
-                      lst.adv.shCr.base) hFindPid]
-                    simp only [bind_assoc, pure_bind]
-                    refine OracleComp.evalDist_bind_congr_of_support _ _ _ (fun drKeyRand _ => ?_)
-                    have hRel' : ∀ (sh : Bool), RelEagerTag
-                        { shCr := { lst.adv.shCr with
-                            base := { (resolveLazyBase lst.randCache lst.adv.shCr.base) with
-                              opkEntries := lst.adv.shCr.base.opkEntries.map (fun (idx, e) =>
-                                if idx == (k.val, j.val, o.val) then (idx,
-                                  { e with consumed := true }) else (idx, e))
-                              usedRecvOPK := (k.val, j.val, o.val) :: lst.adv.shCr.base.usedRecvOPK
-                              seenKyberBaseKeys := (checkAndMarkKyberBaseKeySeen
-                                lst.adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                                hdr.ekAPk).2
-                              roCache := roCache'
-                              respSessions :=
-                                { r0 with senderHonest := sh, drKeyReal := drKey, drKeyRand :=
-                                drKeyRand } ::
-                                (resolveLazyBase lst.randCache lst.adv.shCr.base).respSessions }
-                            recvKemRecs := { bIdx := spkBundleFlatIdx S k j, k := k.val, j := j.val,
-                                             pqspkPk := bp.2.pqspkPk, pqspkSk := bp.2.pqspkSk,
-                                             kemCt := hdr.kemCt, kemSs := ss } ::
-                                               lst.adv.shCr.recvKemRecs }
-                          advRoLog := lst.adv.advRoLog }
-                        { adv := { lst.adv with shCr := { lst.adv.shCr with
-                            base := { lst.adv.shCr.base with
-                              opkEntries := lst.adv.shCr.base.opkEntries.map (fun (idx, e) =>
-                                if idx == (k.val, j.val, o.val) then (idx,
-                                  { e with consumed := true }) else (idx, e))
-                              usedRecvOPK := (k.val, j.val, o.val) :: lst.adv.shCr.base.usedRecvOPK
-                              seenKyberBaseKeys := (checkAndMarkKyberBaseKeySeen
-                                lst.adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                                hdr.ekAPk).2
-                              roCache := roCache'
-                              respSessions :=
-                                { r0 with senderHonest := sh, drKeyRand := tagDRKey (freshPidBytes
-                                lst.adv.shCr.base) } ::
-                                lst.adv.shCr.base.respSessions }
-                            recvKemRecs := { bIdx := spkBundleFlatIdx S k j, k := k.val, j := j.val,
-                                             pqspkPk := bp.2.pqspkPk, pqspkSk := bp.2.pqspkSk,
-                                             kemCt := hdr.kemCt, kemSs := ss } ::
-                                               lst.adv.shCr.recvKemRecs } }
-                          randCache := (freshPidBytes lst.adv.shCr.base, drKeyRand) :: lst.randCache
-                            } := by
-                      intro sh
-                      refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-                      · dsimp only [resolveLazyAdv, resolveLazyShCr, resolveLazyBase, List.map]
-                        have hHead :
-                            resolveRespEntry roCache' ((freshPidBytes lst.adv.shCr.base, drKeyRand)
-                              :: lst.randCache)
-                              { r0 with senderHonest := sh, drKeyRand := tagDRKey (freshPidBytes
-                                lst.adv.shCr.base) } =
-                            { r0 with senderHonest := sh, drKeyReal := drKey, drKeyRand := drKeyRand
-                              } := by
-                          unfold resolveRespEntry
-                          dsimp only [r0]
-                          simp only [tagDRKey_rootKey, lookupCacheKey_cons_self,
-                            (lookupCacheKey_evalCache_self _ _ (drKey, roCache') hq).1]
-                        have hSess :
-                            List.map (resolveSessionEntry roCache' ((freshPidBytes
-                              lst.adv.shCr.base, drKeyRand) :: lst.randCache))
-                              lst.adv.shCr.base.sessions =
-                            List.map (resolveSessionEntry lst.adv.shCr.base.roCache lst.randCache)
-                              lst.adv.shCr.base.sessions := by
-                          rw [map_resolveSessionEntry_evalCache_ro _ _ _ _ hWF.sess_ro (drKey,
-                            roCache') hq,
-                              map_resolveSessionEntry_cons_rand _ _ _ _ _ hWF.sess_rand hFindPid]
-                        have hTailResp :
-                            List.map (resolveRespEntry roCache' ((freshPidBytes lst.adv.shCr.base,
-                              drKeyRand) :: lst.randCache))
-                              lst.adv.shCr.base.respSessions =
-                            List.map (resolveRespEntry lst.adv.shCr.base.roCache lst.randCache)
-                              lst.adv.shCr.base.respSessions := by
-                          rw [map_resolveRespEntry_evalCache_ro _ _ _ _ hWF.resp_ro (drKey,
-                            roCache') hq,
-                              map_resolveRespEntry_cons_rand _ _ _ _ _ hWF.resp_rand hFindPid]
-                        rw [hHead, hSess, hTailResp]
-                      · intro s hs
-                        exact (lookupCacheKey_evalCache_preserves _ s.drKeyReal.rootKey _
-                          (hWF.sess_ro s hs) (drKey, roCache') hq).2
-                      · intro s hs
-                        exact find_cons_isSome_of_isSome _ _ _ _ (hWF.sess_rand s hs)
-                      · intro r hr
-                        simp only [List.mem_cons] at hr
-                        rcases hr with rfl | hr
-                        · dsimp only [r0]
-                          rw [tagDRKey_rootKey]
-                          exact (lookupCacheKey_evalCache_self _ _ (drKey, roCache') hq).2
-                        · exact (lookupCacheKey_evalCache_preserves _ r.drKeyReal.rootKey _
-                            (hWF.resp_ro r hr) (drKey, roCache') hq).2
-                      · intro r hr
-                        simp only [List.mem_cons] at hr
-                        rcases hr with rfl | hr
-                        · simp [tagDRKey_rootKey]
-                        · exact find_cons_isSome_of_isSome _ _ _ _ (hWF.resp_rand r hr)
-                      · intro p hp
-                        simp only [List.mem_cons, List.length_cons] at hp ⊢
-                        rcases hp with rfl | hp
-                        · dsimp only
-                          rw [freshPidBytes_length]
-                          omega
-                        · have hplen := hWF.rand_len p hp
-                          omega
-                    cases findHonestPrincipal P lst.adv.shCr.base.principals hdr.ikAPk <;>
-                    · simp only [Option.isSome, StateT.run_pure, pure_bind,
-                        recordAcceptKemGeneric_run, isNoneKeyIndResp, Bool.false_eq_true,
-                          ↓reduceIte, hSpk, hDec]
-                      exact hk _ _ _ (hRel' _)
+            rw [evalHkdfOrRo_true_eq_evalCache]
+            simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
+              recordKeyIndResp, StateT.run_get, runLazyPost, Bool.or_true, evalRoIf, ↓reduceIte,
+              roLens, CacheLens.eval, withAdvRoCache, withShCrRoCache, withBaseRoCache,
+              bind_assoc, pure_bind]
+            refine OracleComp.evalDist_bind_congr_of_support _ _ _ (fun ⟨drKey, roCache'⟩ hq => ?_)
+            let r0 : KeyIndRespEntry S := {
+              sid := .recvOPK k j o, respIkPk := kp.2.ikAPk, spkPk := bp.2.spkPk,
+              opkPk? := some op.2.opkPk, pqspkPk := bp.2.pqspkPk, hdr := hdr,
+              senderHonest := (findHonestPrincipal P lst.adv.shCr.base.principals hdr.ikAPk).isSome,
+              drKeyReal := tagDRKey (buildSecrets (P.x25519 bp.2.spkSk hdr.ikAPk) (P.x25519
+                kp.2.secIKA0 hdr.ekAPk) (P.x25519 bp.2.spkSk hdr.ekAPk) (some (P.x25519
+                op.2.opkSk hdr.ekAPk)) ss),
+              drKeyRand := default }
+            rw [show (resolveLazyBase lst.randCache lst.adv.shCr.base).sessions.find?
+                  (fun s => keyIndPartner P s { r0 with drKeyReal := drKey, drKeyRand := drKey }) =
+                (lst.adv.shCr.base.sessions.find? (fun s => keyIndPartner P s r0)).map
+                  (resolveSessionEntry lst.adv.shCr.base.roCache lst.randCache) from
+              find_partner_map_resolveSessionEntry P lst.adv.shCr.base.roCache lst.randCache
+                lst.adv.shCr.base.sessions r0]
+            cases hPart : lst.adv.shCr.base.sessions.find? (fun s => keyIndPartner P s r0) with
+            | some s =>
+              dsimp only [Option.map]
+              cases findHonestPrincipal P lst.adv.shCr.base.principals hdr.ikAPk <;>
+              · simp only [Option.isSome, StateT.run_set, StateT.run_pure, pure_bind,
+                  recordAcceptKemGeneric_run, isNoneKeyIndResp, Bool.false_eq_true, ↓reduceIte, hSpk, hDec]
+                exact hk _ _ _ (relEagerTag_accept_some lst hWF _ drKey roCache' hq _ _ _ _ _ r0 rfl
+                  s (List.mem_of_find?_eq_some hPart) _)
+            | none =>
+              dsimp only [Option.map]
+              simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
+                evalRandIf, ↓reduceIte, randLens, CacheLens.eval, bind_assoc, pure_bind]
+              have hFindPid : lst.randCache.find? (fun (x, _) => x == freshPidBytes lst.adv.shCr.base) = none :=
+                find_none_of_length_lt lst.randCache _ _ hWF.rand_len (freshPidBytes_length lst.adv.shCr.base)
+              rw [evalCache_eq_sample_of_find_none lst.randCache _ hFindPid]
+              simp only [bind_assoc, pure_bind]
+              refine OracleComp.evalDist_bind_congr_of_support _ _ _ (fun drKeyRand _ => ?_)
+              cases findHonestPrincipal P lst.adv.shCr.base.principals hdr.ikAPk <;>
+              · simp only [Option.isSome, StateT.run_pure, pure_bind,
+                  recordAcceptKemGeneric_run, isNoneKeyIndResp, Bool.false_eq_true, ↓reduceIte, hSpk, hDec]
+                exact hk _ _ _ (relEagerTag_accept_none lst hWF _ drKey roCache' hq _ _ _ _ _ r0 rfl
+                  hFindPid drKeyRand _)
 
 theorem evalDist_step_relEagerTag_acceptNoOPK {S : Setup} (testReal : Bool) (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (hdr : HandshakeHdr)
@@ -408,309 +296,106 @@ theorem evalDist_step_relEagerTag_acceptNoOPK {S : Setup} (testReal : Bool) (P :
     (k2 : KeyIndResponse × KeyIndLazyState S → ProbComp Bool)
     (hk : ∀ r s1' s2', RelEagerTag s1' s2' → 𝒟[k1 (r, s1')] = 𝒟[k2 (r, s2')]) :
     𝒟[(pqxdhKeyIndAdvTestImpl testReal S P (.acceptNoOPK k j l hdr)).run adv >>= k1] =
-      𝒟[(pqxdhKeyIndAdvTagImpl true true testReal S P (.acceptNoOPK k j l hdr)).run lst >>= k2] :=
-        by
+      𝒟[(pqxdhKeyIndAdvTagImpl true true testReal S P (.acceptNoOPK k j l hdr)).run lst >>= k2] := by
   rcases hRel with ⟨rfl, hWF⟩
-  rw [pqxdhKeyIndAdvTagImpl_run]
-  dsimp only [tagStepView]
-  rw [tagStepAcceptNoOPK_getLazyView]
+  have hNone : 𝒟[k1 (.noneResp, resolveLazyAdv lst)] = 𝒟[k2 (.noneResp, lst)] :=
+    hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
+  rw [pqxdhKeyIndAdvTagImpl_run]; dsimp only [tagStepView]; rw [tagStepAcceptNoOPK_getLazyView]
   dsimp only [pqxdhKeyIndAdvTestImpl, pqxdhKeyIndAdvG3Impl, pqxdhKeyIndShCrImpl,
-    liftKeyIndAdvShCr, runShCrAcceptGeneric, tagStepAcceptNoOPK,
-    resolveLazyAdv, resolveLazyShCr]
+    liftKeyIndAdvShCr, runShCrAcceptGeneric, tagStepAcceptNoOPK, resolveLazyAdv, resolveLazyShCr]
   simp only [StateT.run_mk, StateT.run_bind, liftShCrBase_run, pqxdhKeyIndImpl,
     StateT.run_get, pure_bind, bind_assoc]
-  have hUsedEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).usedRecvNoOPK =
-      lst.adv.shCr.base.usedRecvNoOPK := rfl
-  have hPrinEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).principals =
-      lst.adv.shCr.base.principals := rfl
-  have hSpkEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).spkBundles =
-      lst.adv.shCr.base.spkBundles := rfl
-  have hKyberEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).seenKyberBaseKeys =
-      lst.adv.shCr.base.seenKyberBaseKeys := rfl
-  have hRoEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).roCache =
-      lst.adv.shCr.base.roCache := rfl
-  have hAdvKeysEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).advKeys =
-      lst.adv.shCr.base.advKeys := rfl
+  have hUsedEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).usedRecvNoOPK = lst.adv.shCr.base.usedRecvNoOPK :=
+    rfl
+  have hPrinEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).principals = lst.adv.shCr.base.principals := rfl
+  have hSpkEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).spkBundles = lst.adv.shCr.base.spkBundles := rfl
+  have hKyberEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).seenKyberBaseKeys = lst.adv.shCr.base.seenKyberBaseKeys := rfl
+  have hRoEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).roCache = lst.adv.shCr.base.roCache := rfl
+  have hAdvKeysEq : (resolveLazyBase lst.randCache lst.adv.shCr.base).advKeys = lst.adv.shCr.base.advKeys := rfl
   rw [hUsedEq, hPrinEq, hSpkEq, hKyberEq, hRoEq, hAdvKeysEq]
   by_cases hHdr : !(hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
       hdr.opkId? == none && hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32)
   · simp only [hHdr, ↓reduceIte, StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-      isNoneKeyIndResp, runLazyPost]
-    exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-  · simp only [hHdr, Bool.false_eq_true, ↓reduceIte]
-    by_cases hUsed : lst.adv.shCr.base.usedRecvNoOPK.contains (k.val, j.val, l.val)
-    · simp only [hUsed, ↓reduceIte, StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-        isNoneKeyIndResp, runLazyPost]
-      exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-    · simp only [hUsed, Bool.false_eq_true, ↓reduceIte]
-      by_cases hKosk : !koskSenderOk P lst.adv.shCr.base.principals lst.adv.shCr.base.advKeys
-        hdr.ikAPk
-      · simp only [hKosk, ↓reduceIte, StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-          isNoneKeyIndResp, runLazyPost]
-        exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-      · simp only [hKosk, Bool.false_eq_true, ↓reduceIte]
-        cases hPrin : lst.adv.shCr.base.principals.find? (fun (idx, _) => idx == k.val) with
+      isNoneKeyIndResp, runLazyPost]; exact hNone
+  simp only [hHdr, Bool.false_eq_true, ↓reduceIte]
+  by_cases hUsed : lst.adv.shCr.base.usedRecvNoOPK.contains (k.val, j.val, l.val)
+  · simp only [hUsed, ↓reduceIte, StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
+      isNoneKeyIndResp, runLazyPost]; exact hNone
+  simp only [hUsed, Bool.false_eq_true, ↓reduceIte]
+  by_cases hKosk : !koskSenderOk P lst.adv.shCr.base.principals lst.adv.shCr.base.advKeys hdr.ikAPk
+  · simp only [hKosk, ↓reduceIte, StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
+      isNoneKeyIndResp, runLazyPost]; exact hNone
+  simp only [hKosk, Bool.false_eq_true, ↓reduceIte]
+  cases hPrin : lst.adv.shCr.base.principals.find? (fun (idx, _) => idx == k.val) with
+  | none =>
+    simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run, isNoneKeyIndResp, runLazyPost]
+    exact hNone
+  | some kp =>
+    dsimp only
+    cases hSpk : lst.adv.shCr.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+    | none =>
+      simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run, isNoneKeyIndResp, runLazyPost]
+      exact hNone
+    | some bp =>
+      dsimp only
+      cases hAcc : Model.acceptKeys P
+        { ikBSk := kp.2.secIKA0, ikBPk := kp.2.ikAPk, spkBSk := bp.2.spkSk, spkBPk := bp.2.spkPk,
+          opkBSk? := none, pqspkBSk := bp.2.pqspkSk, pqspkBPk := bp.2.pqspkPk,
+          trustedPeer := true,
+          replayOk := (checkAndMarkKyberBaseKeySeen lst.adv.shCr.base.seenKyberBaseKeys k.val
+            hdr.pqspkId hdr.spkId hdr.ekAPk).1, hdr := hdr } with
       | none =>
-        simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-          isNoneKeyIndResp, runLazyPost]
-        exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-      | some kp =>
+        simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run, isNoneKeyIndResp, runLazyPost]
+        exact hNone
+      | some _ =>
         dsimp only
-        cases hSpk : lst.adv.shCr.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+        cases hDec : P.kemDecaps bp.2.pqspkSk hdr.kemCt with
         | none =>
-          simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-            isNoneKeyIndResp, runLazyPost]
-          exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-        | some bp =>
+          simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run, isNoneKeyIndResp, runLazyPost]
+          exact hNone
+        | some ss =>
           dsimp only
-          cases hAcc : Model.acceptKeys P
-            { ikBSk := kp.2.secIKA0, ikBPk := kp.2.ikAPk, spkBSk := bp.2.spkSk,
-              spkBPk := bp.2.spkPk, opkBSk? := none, pqspkBSk := bp.2.pqspkSk,
-              pqspkBPk := bp.2.pqspkPk, trustedPeer := true,
-              replayOk := (checkAndMarkKyberBaseKeySeen lst.adv.shCr.base.seenKyberBaseKeys k.val
-                hdr.pqspkId hdr.spkId hdr.ekAPk).1,
-              hdr := hdr } with
+          rw [evalHkdfOrRo_true_eq_evalCache]
+          simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
+            recordKeyIndResp, StateT.run_get, runLazyPost, Bool.or_true, evalRoIf, ↓reduceIte,
+            roLens, CacheLens.eval, withAdvRoCache, withShCrRoCache, withBaseRoCache,
+            bind_assoc, pure_bind]
+          refine OracleComp.evalDist_bind_congr_of_support _ _ _ (fun ⟨drKey, roCache'⟩ hq => ?_)
+          let r0 : KeyIndRespEntry S := {
+            sid := .recvNoOPK k j l, respIkPk := kp.2.ikAPk, spkPk := bp.2.spkPk,
+            opkPk? := none, pqspkPk := bp.2.pqspkPk, hdr := hdr,
+            senderHonest := (findHonestPrincipal P lst.adv.shCr.base.principals hdr.ikAPk).isSome,
+            drKeyReal := tagDRKey (buildSecrets (P.x25519 bp.2.spkSk hdr.ikAPk) (P.x25519
+              kp.2.secIKA0 hdr.ekAPk) (P.x25519 bp.2.spkSk hdr.ekAPk) none ss),
+            drKeyRand := default }
+          rw [show (resolveLazyBase lst.randCache lst.adv.shCr.base).sessions.find?
+                (fun s => keyIndPartner P s { r0 with drKeyReal := drKey, drKeyRand := drKey }) =
+              (lst.adv.shCr.base.sessions.find? (fun s => keyIndPartner P s r0)).map
+                (resolveSessionEntry lst.adv.shCr.base.roCache lst.randCache) from
+            find_partner_map_resolveSessionEntry P lst.adv.shCr.base.roCache lst.randCache
+              lst.adv.shCr.base.sessions r0]
+          cases hPart : lst.adv.shCr.base.sessions.find? (fun s => keyIndPartner P s r0) with
+          | some s =>
+            dsimp only [Option.map]
+            cases findHonestPrincipal P lst.adv.shCr.base.principals hdr.ikAPk <;>
+            · simp only [Option.isSome, StateT.run_set, StateT.run_pure, pure_bind,
+                recordAcceptKemGeneric_run, isNoneKeyIndResp, Bool.false_eq_true, ↓reduceIte, hSpk, hDec]
+              exact hk _ _ _ (relEagerTag_accept_some lst hWF _ drKey roCache' hq _ _ _ _ _ r0 rfl
+                s (List.mem_of_find?_eq_some hPart) _)
           | none =>
-            simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-              isNoneKeyIndResp, runLazyPost]
-            exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-          | some _ =>
-            dsimp only
-            cases hDec : P.kemDecaps bp.2.pqspkSk hdr.kemCt with
-            | none =>
-              simp only [StateT.run_pure, pure_bind, recordAcceptKemGeneric_run,
-                isNoneKeyIndResp, runLazyPost]
-              exact hk .noneResp (resolveLazyAdv lst) lst ⟨rfl, hWF⟩
-            | some ss =>
-              dsimp only
-              rw [evalHkdfOrRo_true_eq_evalCache]
-              simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self,
-                StateT.run_set, recordKeyIndResp, StateT.run_get,
-                runLazyPost, Bool.or_true, evalRoIf, ↓reduceIte, roLens, CacheLens.eval,
-                withAdvRoCache, withShCrRoCache, withBaseRoCache,
-                bind_assoc, pure_bind]
-              refine OracleComp.evalDist_bind_congr_of_support _ _ _ (fun q hq => ?_)
-              rcases q with ⟨drKey, roCache'⟩
-              let r0 : KeyIndRespEntry S := {
-                sid := .recvNoOPK k j l, respIkPk := kp.2.ikAPk, spkPk := bp.2.spkPk,
-                opkPk? := none, pqspkPk := bp.2.pqspkPk, hdr := hdr,
-                senderHonest := (findHonestPrincipal P lst.adv.shCr.base.principals
-                  hdr.ikAPk).isSome,
-                drKeyReal := tagDRKey (buildSecrets (P.x25519 bp.2.spkSk hdr.ikAPk) (P.x25519
-                  kp.2.secIKA0 hdr.ekAPk) (P.x25519 bp.2.spkSk hdr.ekAPk) none ss),
-                drKeyRand := default }
-              have hPartMap :
-                  (resolveLazyBase lst.randCache lst.adv.shCr.base).sessions.find?
-                    (fun s => keyIndPartner P s
-                      { r0 with drKeyReal := drKey, drKeyRand := drKey }) =
-                  (lst.adv.shCr.base.sessions.find? (fun s => keyIndPartner P s r0)).map
-                    (resolveSessionEntry lst.adv.shCr.base.roCache lst.randCache) := by
-                have hEqFn : (fun s => keyIndPartner P s
-                  { r0 with drKeyReal := drKey, drKeyRand := drKey }) =
-                    (fun s => keyIndPartner P s r0) := rfl
-                rw [hEqFn]
-                exact find_partner_map_resolveSessionEntry P lst.adv.shCr.base.roCache lst.randCache
-                  lst.adv.shCr.base.sessions r0
-              rw [hPartMap]
-              cases hPart : lst.adv.shCr.base.sessions.find? (fun s => keyIndPartner P s r0) with
-              | some s =>
-                dsimp only [Option.map]
-                have hsMem : s ∈ lst.adv.shCr.base.sessions := List.mem_of_find?_eq_some hPart
-                have hRel' : ∀ (sh : Bool), RelEagerTag
-                    { shCr := { lst.adv.shCr with
-                        base := { (resolveLazyBase lst.randCache lst.adv.shCr.base) with
-                          usedRecvNoOPK := (k.val, j.val, l.val) :: lst.adv.shCr.base.usedRecvNoOPK
-                          seenKyberBaseKeys := (checkAndMarkKyberBaseKeySeen
-                            lst.adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                            hdr.ekAPk).2
-                          roCache := roCache'
-                          respSessions := { r0 with senderHonest := sh, drKeyReal := drKey,
-                                                    drKeyRand := (resolveSessionEntry
-                                                      lst.adv.shCr.base.roCache lst.randCache
-                                                      s).drKeyRand } ::
-                            (resolveLazyBase lst.randCache lst.adv.shCr.base).respSessions }
-                        recvKemRecs := { bIdx := spkBundleFlatIdx S k j, k := k.val, j := j.val,
-                                         pqspkPk := bp.2.pqspkPk, pqspkSk := bp.2.pqspkSk,
-                                         kemCt := hdr.kemCt, kemSs := ss } ::
-                                           lst.adv.shCr.recvKemRecs }
-                      advRoLog := lst.adv.advRoLog }
-                    { lst with adv := { lst.adv with shCr := { lst.adv.shCr with
-                        base := { lst.adv.shCr.base with
-                          usedRecvNoOPK := (k.val, j.val, l.val) :: lst.adv.shCr.base.usedRecvNoOPK
-                          seenKyberBaseKeys := (checkAndMarkKyberBaseKeySeen
-                            lst.adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                            hdr.ekAPk).2
-                          roCache := roCache'
-                          respSessions :=
-                            { r0 with senderHonest := sh, drKeyRand := s.drKeyRand } ::
-                            lst.adv.shCr.base.respSessions }
-                        recvKemRecs := { bIdx := spkBundleFlatIdx S k j, k := k.val, j := j.val,
-                                         pqspkPk := bp.2.pqspkPk, pqspkSk := bp.2.pqspkSk,
-                                         kemCt := hdr.kemCt, kemSs := ss } ::
-                                           lst.adv.shCr.recvKemRecs } } } := by
-                  intro sh
-                  refine ⟨?_, ?_, hWF.sess_rand, ?_, ?_, ?_⟩
-                  · dsimp only [resolveLazyAdv, resolveLazyShCr, resolveLazyBase, List.map]
-                    have hHead :
-                        resolveRespEntry roCache' lst.randCache
-                          { r0 with senderHonest := sh, drKeyRand := s.drKeyRand } =
-                        { r0 with senderHonest := sh, drKeyReal := drKey,
-                                  drKeyRand := (resolveSessionEntry lst.adv.shCr.base.roCache
-                                    lst.randCache s).drKeyRand } := by
-                      unfold resolveRespEntry resolveSessionEntry
-                      dsimp only [r0]
-                      simp only [tagDRKey_rootKey, (lookupCacheKey_evalCache_self _ _ (drKey,
-                        roCache') hq).1]
-                    have hSess :
-                        List.map (resolveSessionEntry roCache' lst.randCache)
-                          lst.adv.shCr.base.sessions =
-                        List.map (resolveSessionEntry lst.adv.shCr.base.roCache lst.randCache)
-                          lst.adv.shCr.base.sessions :=
-                      map_resolveSessionEntry_evalCache_ro _ _ _ _ hWF.sess_ro (drKey, roCache') hq
-                    have hTailResp :
-                        List.map (resolveRespEntry roCache' lst.randCache)
-                          lst.adv.shCr.base.respSessions =
-                        List.map (resolveRespEntry lst.adv.shCr.base.roCache lst.randCache)
-                          lst.adv.shCr.base.respSessions :=
-                      map_resolveRespEntry_evalCache_ro _ _ _ _ hWF.resp_ro (drKey, roCache') hq
-                    rw [hHead, hSess, hTailResp]
-                  · intro x hx
-                    exact (lookupCacheKey_evalCache_preserves _ x.drKeyReal.rootKey _ (hWF.sess_ro x
-                      hx) (drKey, roCache') hq).2
-                  · intro r hr
-                    simp only [List.mem_cons] at hr
-                    rcases hr with rfl | hr
-                    · dsimp only [r0]
-                      rw [tagDRKey_rootKey]
-                      exact (lookupCacheKey_evalCache_self _ _ (drKey, roCache') hq).2
-                    · exact (lookupCacheKey_evalCache_preserves _ r.drKeyReal.rootKey _ (hWF.resp_ro
-                        r hr) (drKey, roCache') hq).2
-                  · intro r hr
-                    simp only [List.mem_cons] at hr
-                    rcases hr with rfl | hr
-                    · exact hWF.sess_rand s hsMem
-                    · exact hWF.resp_rand r hr
-                  · intro p hp
-                    simp only [List.length_cons]
-                    have hplen := hWF.rand_len p hp
-                    omega
-                cases findHonestPrincipal P lst.adv.shCr.base.principals hdr.ikAPk <;>
-                · simp only [Option.isSome, StateT.run_set, StateT.run_pure, pure_bind,
-                    recordAcceptKemGeneric_run, isNoneKeyIndResp, Bool.false_eq_true, ↓reduceIte,
-                      hSpk, hDec]
-                  exact hk _ _ _ (hRel' _)
-              | none =>
-                dsimp only [Option.map]
-                simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
-                  evalRandIf, ↓reduceIte, randLens, CacheLens.eval, bind_assoc, pure_bind]
-                have hFindPid : lst.randCache.find? (fun (x, _) => x == freshPidBytes
-                  lst.adv.shCr.base) = none := by
-                  refine find_none_of_length_lt lst.randCache (freshPidBytes lst.adv.shCr.base)
-                    (lst.adv.shCr.base.sessions.length + lst.adv.shCr.base.respSessions.length)
-                      hWF.rand_len ?_
-                  exact freshPidBytes_length lst.adv.shCr.base
-                rw [evalCache_eq_sample_of_find_none lst.randCache (freshPidBytes lst.adv.shCr.base)
-                  hFindPid]
-                simp only [bind_assoc, pure_bind]
-                refine OracleComp.evalDist_bind_congr_of_support _ _ _ (fun drKeyRand _ => ?_)
-                have hRel' : ∀ (sh : Bool), RelEagerTag
-                    { shCr := { lst.adv.shCr with
-                        base := { (resolveLazyBase lst.randCache lst.adv.shCr.base) with
-                          usedRecvNoOPK := (k.val, j.val, l.val) :: lst.adv.shCr.base.usedRecvNoOPK
-                          seenKyberBaseKeys := (checkAndMarkKyberBaseKeySeen
-                            lst.adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                            hdr.ekAPk).2
-                          roCache := roCache'
-                          respSessions :=
-                            { r0 with senderHonest := sh, drKeyReal := drKey, drKeyRand := drKeyRand
-                            } ::
-                            (resolveLazyBase lst.randCache lst.adv.shCr.base).respSessions }
-                        recvKemRecs := { bIdx := spkBundleFlatIdx S k j, k := k.val, j := j.val,
-                                         pqspkPk := bp.2.pqspkPk, pqspkSk := bp.2.pqspkSk,
-                                         kemCt := hdr.kemCt, kemSs := ss } ::
-                                           lst.adv.shCr.recvKemRecs }
-                      advRoLog := lst.adv.advRoLog }
-                    { adv := { lst.adv with shCr := { lst.adv.shCr with
-                        base := { lst.adv.shCr.base with
-                          usedRecvNoOPK := (k.val, j.val, l.val) :: lst.adv.shCr.base.usedRecvNoOPK
-                          seenKyberBaseKeys := (checkAndMarkKyberBaseKeySeen
-                            lst.adv.shCr.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                            hdr.ekAPk).2
-                          roCache := roCache'
-                          respSessions :=
-                            { r0 with senderHonest := sh, drKeyRand := tagDRKey (freshPidBytes
-                            lst.adv.shCr.base) } ::
-                            lst.adv.shCr.base.respSessions }
-                        recvKemRecs := { bIdx := spkBundleFlatIdx S k j, k := k.val, j := j.val,
-                                         pqspkPk := bp.2.pqspkPk, pqspkSk := bp.2.pqspkSk,
-                                         kemCt := hdr.kemCt, kemSs := ss } ::
-                                           lst.adv.shCr.recvKemRecs } }
-                      randCache := (freshPidBytes lst.adv.shCr.base, drKeyRand) :: lst.randCache }
-                        := by
-                  intro sh
-                  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-                  · dsimp only [resolveLazyAdv, resolveLazyShCr, resolveLazyBase, List.map]
-                    have hHead :
-                        resolveRespEntry roCache' ((freshPidBytes lst.adv.shCr.base, drKeyRand) ::
-                          lst.randCache)
-                          { r0 with senderHonest := sh, drKeyRand := tagDRKey (freshPidBytes
-                            lst.adv.shCr.base) } =
-                        { r0 with senderHonest := sh, drKeyReal := drKey, drKeyRand := drKeyRand }
-                          := by
-                      unfold resolveRespEntry
-                      dsimp only [r0]
-                      simp only [tagDRKey_rootKey, lookupCacheKey_cons_self,
-                        (lookupCacheKey_evalCache_self _ _ (drKey, roCache') hq).1]
-                    have hSess :
-                        List.map (resolveSessionEntry roCache' ((freshPidBytes lst.adv.shCr.base,
-                          drKeyRand) :: lst.randCache))
-                          lst.adv.shCr.base.sessions =
-                        List.map (resolveSessionEntry lst.adv.shCr.base.roCache lst.randCache)
-                          lst.adv.shCr.base.sessions := by
-                      rw [map_resolveSessionEntry_evalCache_ro _ _ _ _ hWF.sess_ro (drKey, roCache')
-                        hq,
-                          map_resolveSessionEntry_cons_rand _ _ _ _ _ hWF.sess_rand hFindPid]
-                    have hTailResp :
-                        List.map (resolveRespEntry roCache' ((freshPidBytes lst.adv.shCr.base,
-                          drKeyRand) :: lst.randCache))
-                          lst.adv.shCr.base.respSessions =
-                        List.map (resolveRespEntry lst.adv.shCr.base.roCache lst.randCache)
-                          lst.adv.shCr.base.respSessions := by
-                      rw [map_resolveRespEntry_evalCache_ro _ _ _ _ hWF.resp_ro (drKey, roCache')
-                        hq,
-                          map_resolveRespEntry_cons_rand _ _ _ _ _ hWF.resp_rand hFindPid]
-                    rw [hHead, hSess, hTailResp]
-                  · intro s hs
-                    exact (lookupCacheKey_evalCache_preserves _ s.drKeyReal.rootKey _ (hWF.sess_ro s
-                      hs) (drKey, roCache') hq).2
-                  · intro s hs
-                    exact find_cons_isSome_of_isSome _ _ _ _ (hWF.sess_rand s hs)
-                  · intro r hr
-                    simp only [List.mem_cons] at hr
-                    rcases hr with rfl | hr
-                    · dsimp only [r0]
-                      rw [tagDRKey_rootKey]
-                      exact (lookupCacheKey_evalCache_self _ _ (drKey, roCache') hq).2
-                    · exact (lookupCacheKey_evalCache_preserves _ r.drKeyReal.rootKey _ (hWF.resp_ro
-                        r hr) (drKey, roCache') hq).2
-                  · intro r hr
-                    simp only [List.mem_cons] at hr
-                    rcases hr with rfl | hr
-                    · simp [tagDRKey_rootKey]
-                    · exact find_cons_isSome_of_isSome _ _ _ _ (hWF.resp_rand r hr)
-                  · intro p hp
-                    simp only [List.mem_cons, List.length_cons] at hp ⊢
-                    rcases hp with rfl | hp
-                    · dsimp only
-                      rw [freshPidBytes_length]
-                      omega
-                    · have hplen := hWF.rand_len p hp
-                      omega
-                cases findHonestPrincipal P lst.adv.shCr.base.principals hdr.ikAPk <;>
-                · simp only [Option.isSome, StateT.run_pure, pure_bind,
-                    recordAcceptKemGeneric_run, isNoneKeyIndResp, Bool.false_eq_true, ↓reduceIte,
-                      hSpk, hDec]
-                  exact hk _ _ _ (hRel' _)
+            dsimp only [Option.map]
+            simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
+              evalRandIf, ↓reduceIte, randLens, CacheLens.eval, bind_assoc, pure_bind]
+            have hFindPid : lst.randCache.find? (fun (x, _) => x == freshPidBytes lst.adv.shCr.base) = none :=
+              find_none_of_length_lt lst.randCache _ _ hWF.rand_len (freshPidBytes_length lst.adv.shCr.base)
+            rw [evalCache_eq_sample_of_find_none lst.randCache _ hFindPid]
+            simp only [bind_assoc, pure_bind]
+            refine OracleComp.evalDist_bind_congr_of_support _ _ _ (fun drKeyRand _ => ?_)
+            cases findHonestPrincipal P lst.adv.shCr.base.principals hdr.ikAPk <;>
+            · simp only [Option.isSome, StateT.run_pure, pure_bind,
+                recordAcceptKemGeneric_run, isNoneKeyIndResp, Bool.false_eq_true, ↓reduceIte, hSpk, hDec]
+              exact hk _ _ _ (relEagerTag_accept_none lst hWF _ drKey roCache' hq _ _ _ _ _ r0 rfl
+                hFindPid drKeyRand _)
 
 theorem evalDist_step_relEagerTag {S : Setup} (testReal : Bool) (P : Primitives)
     (q : KeyIndQuery S) (adv : KeyIndAdvCutoffState S) (lst : KeyIndLazyState S)
@@ -772,51 +457,22 @@ theorem RelCoupled.and_support {α β : Type} {R : α → β → Prop}
     (h : RelCoupled R m5 m6) :
     RelCoupled (fun x5 x6 => R x5 x6 ∧ x5 ∈ support m5 ∧ x6 ∈ support m6) m5 m6 := by
   classical
+  have hTrim : ∀ {γ : Type} (m : ProbComp γ) (w : γ → ℝ≥0∞) (c : ℝ≥0∞),
+      probExpect m w = probExpect m (fun x => if x ∈ support m then w x else c) := fun m w c =>
+    le_antisymm
+      (_root_.SignalPqxdh.Security.probExpect_mono_of_support m _ _ fun x hx => by simp [hx])
+      (_root_.SignalPqxdh.Security.probExpect_mono_of_support m _ _ fun x hx => by simp [hx])
   refine ⟨fun w5 w6 hle => ?_, fun w6 w5 hle => ?_⟩
-  · let w5' : α → ℝ≥0∞ := fun x5 => if x5 ∈ support m5 then w5 x5 else 0
-    let w6' : β → ℝ≥0∞ := fun x6 => if x6 ∈ support m6 then w6 x6 else ⊤
-    have hEq5 : probExpect m5 w5 = probExpect m5 w5' :=
-      le_antisymm
-        (_root_.SignalPqxdh.Security.probExpect_mono_of_support m5 w5 w5' (fun x hx => by simp only
-          [w5', hx, ↓reduceIte, le_refl]))
-        (_root_.SignalPqxdh.Security.probExpect_mono_of_support m5 w5' w5 (fun x hx => by simp only
-          [w5', hx, ↓reduceIte, le_refl]))
-    have hEq6 : probExpect m6 w6' = probExpect m6 w6 :=
-      le_antisymm
-        (_root_.SignalPqxdh.Security.probExpect_mono_of_support m6 w6' w6 (fun x hx => by simp only
-          [w6', hx, ↓reduceIte, le_refl]))
-        (_root_.SignalPqxdh.Security.probExpect_mono_of_support m6 w6 w6' (fun x hx => by simp only
-          [w6', hx, ↓reduceIte, le_refl]))
-    rw [hEq5, ← hEq6]
-    refine h.le_left w5' w6' (fun x5 x6 hR => ?_)
-    by_cases hx5 : x5 ∈ support m5
-    · by_cases hx6 : x6 ∈ support m6
-      · simp only [w5', w6', hx5, hx6, ↓reduceIte]
-        exact hle x5 x6 ⟨hR, hx5, hx6⟩
-      · simp only [w6', hx6, ↓reduceIte, le_top]
-    · simp only [w5', hx5, ↓reduceIte, zero_le]
-  · let w6' : β → ℝ≥0∞ := fun x6 => if x6 ∈ support m6 then w6 x6 else 0
-    let w5' : α → ℝ≥0∞ := fun x5 => if x5 ∈ support m5 then w5 x5 else ⊤
-    have hEq6 : probExpect m6 w6 = probExpect m6 w6' :=
-      le_antisymm
-        (_root_.SignalPqxdh.Security.probExpect_mono_of_support m6 w6 w6' (fun x hx => by simp only
-          [w6', hx, ↓reduceIte, le_refl]))
-        (_root_.SignalPqxdh.Security.probExpect_mono_of_support m6 w6' w6 (fun x hx => by simp only
-          [w6', hx, ↓reduceIte, le_refl]))
-    have hEq5 : probExpect m5 w5' = probExpect m5 w5 :=
-      le_antisymm
-        (_root_.SignalPqxdh.Security.probExpect_mono_of_support m5 w5' w5 (fun x hx => by simp only
-          [w5', hx, ↓reduceIte, le_refl]))
-        (_root_.SignalPqxdh.Security.probExpect_mono_of_support m5 w5 w5' (fun x hx => by simp only
-          [w5', hx, ↓reduceIte, le_refl]))
-    rw [hEq6, ← hEq5]
-    refine h.le_right w6' w5' (fun x5 x6 hR => ?_)
-    by_cases hx6 : x6 ∈ support m6
-    · by_cases hx5 : x5 ∈ support m5
-      · simp only [w6', w5', hx6, hx5, ↓reduceIte]
-        exact hle x5 x6 ⟨hR, hx5, hx6⟩
-      · simp only [w5', hx5, ↓reduceIte, le_top]
-    · simp only [w6', hx6, ↓reduceIte, zero_le]
+  · rw [hTrim m5 w5 0, hTrim m6 w6 ⊤]
+    refine h.le_left _ _ fun x5 x6 hR => ?_
+    by_cases hx5 : x5 ∈ support m5 <;> by_cases hx6 : x6 ∈ support m6 <;>
+      simp [hx5, hx6]
+    exact hle x5 x6 ⟨hR, hx5, hx6⟩
+  · rw [hTrim m6 w6 0, hTrim m5 w5 ⊤]
+    refine h.le_right _ _ fun x5 x6 hR => ?_
+    by_cases hx6 : x6 ∈ support m6 <;> by_cases hx5 : x5 ∈ support m5 <;>
+      simp [hx5, hx6]
+    exact hle x5 x6 ⟨hR, hx5, hx6⟩
 
 @[expose] def lookupCache {K : Type} [BEq K] (c : List (K × DRKey)) (k : K) : Option DRKey :=
   (c.find? (fun (x, _) => x == k)).map Prod.snd
@@ -1067,70 +723,23 @@ theorem testedPair_beq_eq_of_lazyStop_false {S : Setup}
     (h2 : testedPairInView adv kReal2 kRand2 = true) :
     (kReal1 == kReal2) = (kRand1 == kRand2) := by
   unfold lazyStop at hStop
-  simp only [Bool.or_eq_false_iff] at hStop
+  simp only [Bool.or_eq_false_iff, List.any_eq_false, List.any_eq_true, Bool.and_eq_true,
+    Bool.or_eq_true, not_and, not_or, not_exists] at hStop
   rcases hStop with ⟨⟨_, hSS⟩, hRR⟩
   unfold testedPairInView at h1 h2
   simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h1 h2
   by_contra hNe
   have hBne : ((kReal1 == kReal2) != (kRand1 == kRand2)) = true := by
-    revert hNe
-    cases kReal1 == kReal2 <;> cases kRand1 == kRand2 <;> intro hNe
-    · exact False.elim (hNe rfl)
-    · rfl
-    · rfl
-    · exact False.elim (hNe rfl)
-  rcases h1 with ⟨s1, hs1, ⟨ht1, rfl⟩, rfl⟩ | ⟨r1, hr1, ⟨ht1, rfl⟩, rfl⟩
-  · rcases h2 with ⟨s2, hs2, ⟨ht2, rfl⟩, rfl⟩ | ⟨r2, hr2, ⟨ht2, rfl⟩, rfl⟩
-    · have hTrue : (adv.shCr.base.sessions.any (fun s1 => s1.tested &&
-        (adv.shCr.base.sessions.any (fun s2 => s2.tested &&
-          (((s1.drKeyReal.rootKey == s2.drKeyReal.rootKey) != (s1.drKeyRand.rootKey ==
-            s2.drKeyRand.rootKey)) ||
-           ((s1.sid == s2.sid) && !(s1.drKeyReal.rootKey == s2.drKeyReal.rootKey)))) ||
-         adv.shCr.base.respSessions.any (fun r2 => r2.tested &&
-          ((s1.drKeyReal.rootKey == r2.drKeyReal.rootKey) != (s1.drKeyRand.rootKey ==
-            r2.drKeyRand.rootKey)))))) = true := by
-        refine List.any_eq_true.mpr ⟨s1, hs1, ?_⟩
-        simp only [Bool.and_eq_true, Bool.or_eq_true]
-        exact ⟨ht1, Or.inl (List.any_eq_true.mpr ⟨s2, hs2, by simp [ht2, hBne]⟩)⟩
-      rw [hSS] at hTrue; nomatch hTrue
-    · have hTrue : (adv.shCr.base.sessions.any (fun s1 => s1.tested &&
-        (adv.shCr.base.sessions.any (fun s2 => s2.tested &&
-          (((s1.drKeyReal.rootKey == s2.drKeyReal.rootKey) != (s1.drKeyRand.rootKey ==
-            s2.drKeyRand.rootKey)) ||
-           ((s1.sid == s2.sid) && !(s1.drKeyReal.rootKey == s2.drKeyReal.rootKey)))) ||
-         adv.shCr.base.respSessions.any (fun r2 => r2.tested &&
-          ((s1.drKeyReal.rootKey == r2.drKeyReal.rootKey) != (s1.drKeyRand.rootKey ==
-            r2.drKeyRand.rootKey)))))) = true := by
-        refine List.any_eq_true.mpr ⟨s1, hs1, ?_⟩
-        simp only [Bool.and_eq_true, Bool.or_eq_true]
-        exact ⟨ht1, Or.inr (List.any_eq_true.mpr ⟨r2, hr2, by simp [ht2, hBne]⟩)⟩
-      rw [hSS] at hTrue; nomatch hTrue
-  · rcases h2 with ⟨s2, hs2, ⟨ht2, rfl⟩, rfl⟩ | ⟨r2, hr2, ⟨ht2, rfl⟩, rfl⟩
-    · have hBneSym : ((s2.drKeyReal.rootKey == r1.drKeyReal.rootKey) !=
-          (s2.drKeyRand.rootKey == r1.drKeyRand.rootKey)) = true := by
-        rw [BEq.comm (a := s2.drKeyReal.rootKey), BEq.comm (a := s2.drKeyRand.rootKey)]
-        exact hBne
-      have hTrue : (adv.shCr.base.sessions.any (fun s1 => s1.tested &&
-        (adv.shCr.base.sessions.any (fun s2 => s2.tested &&
-          (((s1.drKeyReal.rootKey == s2.drKeyReal.rootKey) != (s1.drKeyRand.rootKey ==
-            s2.drKeyRand.rootKey)) ||
-           ((s1.sid == s2.sid) && !(s1.drKeyReal.rootKey == s2.drKeyReal.rootKey)))) ||
-         adv.shCr.base.respSessions.any (fun r2 => r2.tested &&
-          ((s1.drKeyReal.rootKey == r2.drKeyReal.rootKey) != (s1.drKeyRand.rootKey ==
-            r2.drKeyRand.rootKey)))))) = true := by
-        refine List.any_eq_true.mpr ⟨s2, hs2, ?_⟩
-        simp only [Bool.and_eq_true, Bool.or_eq_true]
-        exact ⟨ht2, Or.inr (List.any_eq_true.mpr ⟨r1, hr1, by simp [ht1, hBneSym]⟩)⟩
-      rw [hSS] at hTrue; nomatch hTrue
-    · have hTrue : (adv.shCr.base.respSessions.any (fun r1 => r1.tested &&
-        adv.shCr.base.respSessions.any (fun r2 => r2.tested &&
-          (((r1.drKeyReal.rootKey == r2.drKeyReal.rootKey) != (r1.drKeyRand.rootKey ==
-            r2.drKeyRand.rootKey)) ||
-           ((r1.sid == r2.sid) && !(r1.drKeyReal.rootKey == r2.drKeyReal.rootKey)))))) = true := by
-        refine List.any_eq_true.mpr ⟨r1, hr1, ?_⟩
-        simp only [Bool.and_eq_true]
-        exact ⟨ht1, List.any_eq_true.mpr ⟨r2, hr2, by simp [ht2, hBne]⟩⟩
-      rw [hRR] at hTrue; nomatch hTrue
+    cases hA : kReal1 == kReal2 <;> cases hB : kRand1 == kRand2 <;> simp_all
+  rcases h1 with ⟨s1, hs1, ⟨ht1, rfl⟩, rfl⟩ | ⟨r1, hr1, ⟨ht1, rfl⟩, rfl⟩ <;>
+    rcases h2 with ⟨s2, hs2, ⟨ht2, rfl⟩, rfl⟩ | ⟨r2, hr2, ⟨ht2, rfl⟩, rfl⟩
+  · exact (hSS s1 hs1 ht1).1 s2 hs2 ht2 |>.1 (by simp [hBne])
+  · exact (hSS s1 hs1 ht1).2 r2 hr2 ht2 (by simp [hBne])
+  · have hSym : ((s2.drKeyReal.rootKey == r1.drKeyReal.rootKey) !=
+        (s2.drKeyRand.rootKey == r1.drKeyRand.rootKey)) = true := by
+      rw [BEq.comm (a := s2.drKeyReal.rootKey), BEq.comm (a := s2.drKeyRand.rootKey)]; exact hBne
+    exact (hSS s2 hs2 ht2).2 r1 hr1 ht1 (by simp [hSym])
+  · exact (hRR r1 hr1 ht1 r2 hr2 ht2).1 (by simp [hBne])
 
 theorem tested_same_sid_keys_eq_of_lazyStop_false_sessions {S : Setup}
     (adv : KeyIndAdvCutoffState S) (s1 s2 : KeyIndInitiatorEntry S)
@@ -1141,32 +750,17 @@ theorem tested_same_sid_keys_eq_of_lazyStop_false_sessions {S : Setup}
     s1.drKeyReal.rootKey = s2.drKeyReal.rootKey ∧ s1.drKeyRand.rootKey = s2.drKeyRand.rootKey := by
   have hReal : s1.drKeyReal.rootKey = s2.drKeyReal.rootKey := by
     by_contra hNe
-    have hBeqF : (s1.drKeyReal.rootKey == s2.drKeyReal.rootKey) = false :=
-      beq_eq_false_iff_ne.mpr hNe
-    unfold lazyStop at hStop
-    simp only [Bool.or_eq_false_iff] at hStop
-    rcases hStop with ⟨⟨_, hSS⟩, _⟩
-    have hTrue : (adv.shCr.base.sessions.any (fun s1 => s1.tested &&
-      (adv.shCr.base.sessions.any (fun s2 => s2.tested &&
-        (((s1.drKeyReal.rootKey == s2.drKeyReal.rootKey) != (s1.drKeyRand.rootKey ==
-          s2.drKeyRand.rootKey)) ||
-         ((s1.sid == s2.sid) && !(s1.drKeyReal.rootKey == s2.drKeyReal.rootKey)))) ||
-       adv.shCr.base.respSessions.any (fun r2 => r2.tested &&
-        ((s1.drKeyReal.rootKey == r2.drKeyReal.rootKey) != (s1.drKeyRand.rootKey ==
-          r2.drKeyRand.rootKey)))))) = true := by
-      refine List.any_eq_true.mpr ⟨s1, hs1, ?_⟩
-      simp only [Bool.and_eq_true, Bool.or_eq_true]
-      exact ⟨ht1, Or.inl (List.any_eq_true.mpr ⟨s2, hs2, by simp [ht2, hSid, hBeqF]⟩)⟩
-    rw [hSS] at hTrue; nomatch hTrue
-  have hP1 : testedPairInView adv s1.drKeyReal.rootKey s1.drKeyRand.rootKey = true := by
-    unfold testedPairInView
-    simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true]
-    exact Or.inl ⟨s1, hs1, ⟨ht1, beq_self_eq_true _⟩, beq_self_eq_true _⟩
-  have hP2 : testedPairInView adv s2.drKeyReal.rootKey s2.drKeyRand.rootKey = true := by
-    unfold testedPairInView
-    simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true]
-    exact Or.inl ⟨s2, hs2, ⟨ht2, beq_self_eq_true _⟩, beq_self_eq_true _⟩
-  have hBeq := testedPair_beq_eq_of_lazyStop_false adv _ _ _ _ hStop hP1 hP2
+    have hS := hStop
+    unfold lazyStop at hS
+    simp only [Bool.or_eq_false_iff, List.any_eq_false, List.any_eq_true, Bool.and_eq_true,
+      Bool.or_eq_true, not_and, not_or, not_exists] at hS
+    exact ((hS.1.2 s1 hs1 ht1).1 s2 hs2 ht2).2
+      (beq_iff_eq.mpr hSid) (by simp [beq_eq_false_iff_ne.mpr hNe])
+  have hP : ∀ s ∈ adv.shCr.base.sessions, s.tested = true →
+      testedPairInView adv s.drKeyReal.rootKey s.drKeyRand.rootKey = true := fun s hs ht => by
+    unfold testedPairInView; simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true]
+    exact Or.inl ⟨s, hs, ⟨ht, beq_self_eq_true _⟩, beq_self_eq_true _⟩
+  have hBeq := testedPair_beq_eq_of_lazyStop_false adv _ _ _ _ hStop (hP s1 hs1 ht1) (hP s2 hs2 ht2)
   rw [hReal, beq_self_eq_true] at hBeq
   exact ⟨hReal, beq_iff_eq.mp hBeq.symm⟩
 
@@ -1179,29 +773,17 @@ theorem tested_same_sid_keys_eq_of_lazyStop_false_respSessions {S : Setup}
     r1.drKeyReal.rootKey = r2.drKeyReal.rootKey ∧ r1.drKeyRand.rootKey = r2.drKeyRand.rootKey := by
   have hReal : r1.drKeyReal.rootKey = r2.drKeyReal.rootKey := by
     by_contra hNe
-    have hBeqF : (r1.drKeyReal.rootKey == r2.drKeyReal.rootKey) = false :=
-      beq_eq_false_iff_ne.mpr hNe
-    unfold lazyStop at hStop
-    simp only [Bool.or_eq_false_iff] at hStop
-    rcases hStop with ⟨_, hRR⟩
-    have hTrue : (adv.shCr.base.respSessions.any (fun r1 => r1.tested &&
-      adv.shCr.base.respSessions.any (fun r2 => r2.tested &&
-        (((r1.drKeyReal.rootKey == r2.drKeyReal.rootKey) != (r1.drKeyRand.rootKey ==
-          r2.drKeyRand.rootKey)) ||
-         ((r1.sid == r2.sid) && !(r1.drKeyReal.rootKey == r2.drKeyReal.rootKey)))))) = true := by
-      refine List.any_eq_true.mpr ⟨r1, hr1, ?_⟩
-      simp only [Bool.and_eq_true]
-      exact ⟨ht1, List.any_eq_true.mpr ⟨r2, hr2, by simp [ht2, hSid, hBeqF]⟩⟩
-    rw [hRR] at hTrue; nomatch hTrue
-  have hP1 : testedPairInView adv r1.drKeyReal.rootKey r1.drKeyRand.rootKey = true := by
-    unfold testedPairInView
-    simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true]
-    exact Or.inr ⟨r1, hr1, ⟨ht1, beq_self_eq_true _⟩, beq_self_eq_true _⟩
-  have hP2 : testedPairInView adv r2.drKeyReal.rootKey r2.drKeyRand.rootKey = true := by
-    unfold testedPairInView
-    simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true]
-    exact Or.inr ⟨r2, hr2, ⟨ht2, beq_self_eq_true _⟩, beq_self_eq_true _⟩
-  have hBeq := testedPair_beq_eq_of_lazyStop_false adv _ _ _ _ hStop hP1 hP2
+    have hS := hStop
+    unfold lazyStop at hS
+    simp only [Bool.or_eq_false_iff, List.any_eq_false, List.any_eq_true, Bool.and_eq_true,
+      Bool.or_eq_true, not_and, not_or, not_exists] at hS
+    exact (hS.2 r1 hr1 ht1 r2 hr2 ht2).2
+      (beq_iff_eq.mpr hSid) (by simp [beq_eq_false_iff_ne.mpr hNe])
+  have hP : ∀ r ∈ adv.shCr.base.respSessions, r.tested = true →
+      testedPairInView adv r.drKeyReal.rootKey r.drKeyRand.rootKey = true := fun r hr ht => by
+    unfold testedPairInView; simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true]
+    exact Or.inr ⟨r, hr, ⟨ht, beq_self_eq_true _⟩, beq_self_eq_true _⟩
+  have hBeq := testedPair_beq_eq_of_lazyStop_false adv _ _ _ _ hStop (hP r1 hr1 ht1) (hP r2 hr2 ht2)
   rw [hReal, beq_self_eq_true] at hBeq
   exact ⟨hReal, beq_iff_eq.mp hBeq.symm⟩
 

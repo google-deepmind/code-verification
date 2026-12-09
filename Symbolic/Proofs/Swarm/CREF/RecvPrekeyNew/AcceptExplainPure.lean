@@ -60,6 +60,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.CliPure
 
+open DY.Libsignal.Refinement (torsionShift)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open Symbolic.Swarm.CREF.TR (StE EvE NetE RndE Runs)
@@ -113,8 +115,7 @@ theorem version_eq_messageVersion_of_preKeyRepresentations
     {ms : List Move} {b : HwBytes} {p : PreKeyFields} {x : PreKeyRep} {msg : TRSignalMsg}
     (hp : parsePreKeyWire b = some p)
     (hver : p.inner.messageVersion = BitVec.ofNat 8 TripleRatchet.messageVersion.toNat)
-    (hx : x ∈ preKeyRepresentations interpretation r S g ms b)
-    (hparse : parseTrSignalMsg x.msg = some msg) :
+    (hx : x ∈ preKeyRepresentations interpretation r S g ms b) (hparse : parseTrSignalMsg x.msg = some msg) :
     msg.version = TripleRatchet.messageVersion := by
   rcases hx with ⟨_, _, _, _, p₂, hp₂, msg₁, hparse₁, _, _, _, _, _, _, _, hver₁⟩
   cases hp.symm.trans hp₂; cases hparse.symm.trans hparse₁
@@ -154,8 +155,7 @@ private theorem rpk_runTrace_at?_19 (r : ProtocolSetup) (hne : r.alice ≠ r.bob
        | (refine TR.at?_append_eq _ _ ?_; simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])))
 
 private theorem rpk_runTrace_at?_1 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List Move) :
-    (runTraceMoves r ms).at? 1 =
-      some (EvE (.IdentityRegistered r.alice (setupPublic r 0)
+    (runTraceMoves r ms).at? 1 = some (EvE (.IdentityRegistered r.alice (setupPublic r 0)
         (DY.Signature.vk (randTerm 0 32)) true)) := by
   have h0 : setupPublic r 0 = DY.DiffieHellman.dhPk (randTerm 0 32) := by
     rw [(TR.setupPublic_eq r hne).1, (TR.setupSecret_eq r hne).1]
@@ -167,8 +167,7 @@ private theorem rpk_runTrace_at?_1 (r : ProtocolSetup) (hne : r.alice ≠ r.bob)
        | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
        | (refine TR.at?_append_eq _ _ ?_; simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])))
 
-@[expose] def bobKeyHandlesOf (opk : Option DY.Bytes) : PQXDH.BobKeyHandles :=
-  ⟨9, 13, 19, opk.map (fun _ => 24)⟩
+@[expose] def bobKeyHandlesOf (opk : Option DY.Bytes) : PQXDH.BobKeyHandles := ⟨9, 13, 19, opk.map (fun _ => 24)⟩
 
 private theorem stOpt_bobKeyHandlesOf (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List Move)
     (p : PreKeyFields) (opk : Option DY.Bytes) (hsel : OpkSel r p opk) :
@@ -181,24 +180,18 @@ theorem rpk_setupPublic_8 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (hw : r.
     setupPublic r 8 = DY.DiffieHellman.dhPk (setupSecret r 6) := by
   rw [(TR.setupSecret_eq r hne).2.2.2.2 hw, setupPublic, setupSent, TR.setupTrace_eq r hne, hw]
   simp only [↓reduceIte]
-  let f (T : ExecTrace) : List DY.Bytes :=
-    (newIndices Trace.nil T).filterMap fun i => T.getMessageSentAt i
-  change (f (TR.setupTr5 r.alice r.bob))[8]?.getD (randTerm 0 0) =
-    DY.DiffieHellman.dhPk (randTerm 22 32)
+  let f (T : ExecTrace) : List DY.Bytes := (newIndices Trace.nil T).filterMap fun i => T.getMessageSentAt i
+  change (f (TR.setupTr5 r.alice r.bob))[8]?.getD (randTerm 0 0) = DY.DiffieHellman.dhPk (randTerm 22 32)
   have hnil : f Trace.nil = [] := by
     simp [f, newIndices, DY.Trace.length_eq_1]
-  have happ : ∀ {E : Type} [ExecTraceTypes.Has E] (T : ExecTrace) (e : E),
-      f (T.append e) = f T ++
+  have happ : ∀ {E : Type} [ExecTraceTypes.Has E] (T : ExecTrace) (e : E), f (T.append e) = f T ++
         (match ((T.append e).at? T.length : Option Network.ExecEntryT) with
          | none => []
          | some entry => [entry.msg]) := by
     intro E _ T e
     have hidx : newIndices Trace.nil (T.append e) = newIndices Trace.nil T ++ [T.length] := by
-      simp [newIndices, DY.Trace.length_eq_1,
-        DY.Trace.append_eq_1, DY.Trace.length_eq_2,
-        List.range'_concat]
-    have hpre : List.filterMap (fun i => (T.append e).getMessageSentAt i) (newIndices Trace.nil T) =
-        f T := by
+      simp [newIndices, DY.Trace.length_eq_1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, List.range'_concat]
+    have hpre : List.filterMap (fun i => (T.append e).getMessageSentAt i) (newIndices Trace.nil T) = f T := by
       apply List.filterMap_congr
       intro i hi
       have hlt : i < T.length := by
@@ -225,8 +218,7 @@ theorem rpk_setupPublic_8 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (hw : r.
 private theorem eventMatchesEntry_recv_bobStart {interpretation : ExternInterpretation}
     {r : ProtocolSetup} (_hne : r.alice ≠ r.bob) {S : OpaqueSymbolSemantics} {g : Ghost}
     (_hc : GhostAndSemMatchSetup interpretation r S g) {ms : List Move} {b : HwBytes}
-    {p : PreKeyFields} {x : PreKeyRep} {opk : Option DY.Bytes}
-    (hp : parsePreKeyWire b = some p)
+    {p : PreKeyFields} {x : PreKeyRep} {opk : Option DY.Bytes} (hp : parsePreKeyWire b = some p)
     (hx : x ∈ preKeyRepresentations interpretation r S g ms b) (hsel : OpkSel r p opk) :
     EventMatchesEntry interpretation r S g (.recv b)
       ⟨.recv, [x.ek, x.ct, x.msg] ++ (opk.map DY.DiffieHellman.dhPk).toList, .preKeyRecv, none⟩ := by
@@ -281,36 +273,29 @@ private theorem stampsLt_decrypted_plaintext {interpretation : ExternInterpretat
   have hmsg := TR.FreshSigma.traceEntriesLt_knows htr hx.2.2.1
   exact TR.FreshSigma.stampsLt_symDec hdec (TR.FreshSigma.stampsLt_parseTrSignalMsg hmsg hparse).2.2.2.1
 
-theorem rpk_callStarts_accept_blk (b d pt : HwBytes) :
-    callStarts [.recv b, .rng d, .accept pt] = [.recv b] := rfl
+theorem rpk_callStarts_accept_blk (b d pt : HwBytes) : callStarts [.recv b, .rng d, .accept pt] = [.recv b] := rfl
 
 theorem rpk_bobStart_of_exactRep_pqSalt_at {interpretation : ExternInterpretation}
     {r : ProtocolSetup} (hne : r.alice ≠ r.bob) {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move}
     {τ : List MachineEvent} {b d pt : HwBytes} {p : PreKeyFields} {x : PreKeyRep}
     {msg : TRSignalMsg} {salt seed pqSalt m : DY.Bytes}
-    {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat}
-    (hmp : MatchedPrefix interpretation r S who g ms τ)
+    {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat} (hmp : MatchedPrefix interpretation r S who g ms τ)
     (hlt_pre : ∀ i (mv : Move) promote, ms[i]? = some mv → mv.prekeyPath? = some promote →
       callCount (runVis r (ms.take i)) < (callStarts τ).length)
-    (hwho : who[(callStarts τ).length]? = some r.bob)
-    (hno_done : ∀ q, parsePreKeyWire b = some q →
-      ¬ ∃ ek ∈ bobDoneBaseKeys (runTraceMoves r ms),
-        ecKey (gamma interpretation S g ek) = q.baseKey.take 33)
+    (hwho : who[(callStarts τ).length]? = some r.bob) (hno_done : ∀ q, parsePreKeyWire b = some q →
+      ¬ ∃ ek ∈ bobDoneBaseKeys (runTraceMoves r ms), ecKey (gamma interpretation S g ek) = q.baseKey.take 33)
     (hp : parsePreKeyWire b = some p)
     (hver : p.inner.messageVersion = BitVec.ofNat 8 TripleRatchet.messageVersion.toNat)
-    (hx : x ∈ preKeyRepresentations interpretation r S g ms b)
-    (hcan : PQXDH.isCanonicalKey x.ek = true)
+    (hx : x ∈ preKeyRepresentations interpretation r S g ms b) (hcan : PQXDH.isCanonicalKey x.ek = true)
     (hparse : parseTrSignalMsg x.msg = some msg) (hlow : TripleRatchet.x25519LowOrder msg.ratchetKey = false)
     (hss : TR.bobSaltSeed r p x = some (salt, seed))
     (hpqSalt : (((runTraceMoves r ms).append (RndE 32)).append (NetE salt)).at? pqIdx = some (NetE pqSalt))
     (hmac : msg.mac = TripleRatchet.computeMac (TripleRatchet.trMsgKeys pqSalt seed).macKey
       (PQXDH.serializedIk (setupPublic r 0))
       (PQXDH.serializedIk (setupPublic r 2)) msg.wire)
-    (hdec : PQXDH.errToOption (DY.SymEnc.symDec
-      (TripleRatchet.trMsgKeys pqSalt seed).cipherKey
+    (hdec : PQXDH.errToOption (DY.SymEnc.symDec (TripleRatchet.trMsgKeys pqSalt seed).cipherKey
       (TripleRatchet.trMsgKeys pqSalt seed).iv msg.ciphertext) = some m)
-    (hpt : gamma interpretation S g m = pt)
-    (hopk_unused : r.withOpk = true → p.preKeyId = some r.opkId →
+    (hpt : gamma interpretation S g m = pt) (hopk_unused : r.withOpk = true → p.preKeyId = some r.opkId →
       PQXDH.opkUsedB (runTraceMoves r ms) r.bob (DY.DiffieHellman.dhPk (setupSecret r 6)) = false)
     (hek : (runTraceMoves r ms).at? mh.ek = some (NetE x.ek))
     (hct : (runTraceMoves r ms).at? mh.ct = some (NetE x.ct))
@@ -419,11 +404,9 @@ theorem bobSaltSeed_some_of_not_implicitReject {interpretation : ExternInterpret
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {used : Bool} {p : PreKeyFields}
     {x : PreKeyRep} {msg : TRSignalMsg}
     (hopk : p.preKeyId = none ∨ (r.withOpk = true ∧ used = false ∧ p.preKeyId = some r.opkId))
-    (hparse : parseTrSignalMsg x.msg = some msg)
-    (hctr : msg.counter.toNat ≤ TripleRatchet.maxForwardJumps)
+    (hparse : parseTrSignalMsg x.msg = some msg) (hctr : msg.counter.toNat ≤ TripleRatchet.maxForwardJumps)
     (hpq_ne : gamma interpretation S g msg.pqRatchet ≠ []) :
-    ∃ keys c' st' salt seed,
-      bobKeys r p x = some keys ∧
+    ∃ keys c' st' salt seed, bobKeys r p x = some keys ∧
       TripleRatchet.consumeMessageKey (bobChain r keys msg) msg.counter = some (seed, c') ∧
       DY.Spqr.spqrRecv (DY.Spqr.spqrInit keys.pqr TripleRatchet.spqrB2A)
         msg.pqRatchet (preKeySpqrIndex p) = some (st', salt) ∧
@@ -445,8 +428,7 @@ theorem bobSaltSeed_some_of_not_implicitReject {interpretation : ExternInterpret
       (TripleRatchet.createChain keys.rk msg.ratchetKey spk).2 msg.counter hctr 2
   obtain ⟨st', salt, hspqr, _⟩ :=
     TR.spqrRecv_init_b2a_of_gamma_ne_nil interpretation S g keys.pqr msg.pqRatchet (preKeySpqrIndex p) hpq_ne
-  refine ⟨keys, c', st', salt,
-    (TripleRatchet.kdfCk (TripleRatchet.chainKeyAt
+  refine ⟨keys, c', st', salt, (TripleRatchet.kdfCk (TripleRatchet.chainKeyAt
       (TripleRatchet.createChain keys.rk msg.ratchetKey spk).2 msg.counter.toNat)).2,
     hbk, hcmk, hspqr, ?_, ?_⟩
   · unfold TR.bobSaltSeed TR.bobChain; rw [tr_bobKeys_eq]; simp only [hbk, hparse, Bind.bind, Option.bind, Pure.pure]
@@ -456,16 +438,14 @@ theorem bobSaltSeed_some_of_not_implicitReject {interpretation : ExternInterpret
 
 private theorem rpk_gamma_variant_pack (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (v : DY.X25519.Variant.SubF DY.Bytes) :
-    gamma i S g v.pack =
-      variantBytes (DY.Libsignal.Refinement.torsionShift i (gamma i S g v.key) v.torsion)
-        v.variation := by
+    gamma i S g v.pack = variantBytes (torsionShift i (gamma i S g v.key) v.torsion) v.variation := by
   unfold gamma gamma'
   rw [DY.Bytes.rec_eq (concretizeVariant i) (concretizeAll i S g)]
   rfl
 
 private theorem rpk_torsionShift_length (i : ExternInterpretation) (point : HwBytes) (t : Fin 8) :
-    (DY.Libsignal.Refinement.torsionShift i point t).length = point.length := by
-  unfold DY.Libsignal.Refinement.torsionShift
+    (torsionShift i point t).length = point.length := by
+  unfold torsionShift
   split
   · rfl
   · rename_i h
@@ -477,45 +457,34 @@ private theorem rpk_torsionShift_length (i : ExternInterpretation) (point : HwBy
     · rfl
 
 private theorem isLowOrderKey_gamma_x25519Key_rpk (i : ExternInterpretation)
-    (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold i) (S : OpaqueSymbolSemantics)
-    (g : Ghost) (pk : DY.Bytes) :
+    (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold i) (S : OpaqueSymbolSemantics) (g : Ghost) (pk : DY.Bytes) :
     DY.X25519.isLowOrderKey ((gamma i S g (DY.X25519.normalizeX25519Key pk)).map BitVec.toNat) =
       DY.X25519.isLowOrderKey ((gamma i S g pk).map BitVec.toNat) := by
   unfold DY.X25519.normalizeX25519Key; split
   · rename_i x h; have hv := DY.Bytes.pack_view? DY.X25519.Variant.SubF pk
     simp only [h] at hv
-    have hgamma_pk : gamma i S g pk =
-        variantBytes (DY.Libsignal.Refinement.torsionShift i (gamma i S g x.key) x.torsion)
-          x.variation := by
+    have hgamma_pk : gamma i S g pk = variantBytes (torsionShift i (gamma i S g x.key) x.torsion) x.variation := by
       rw [← hv, rpk_gamma_variant_pack]
     by_cases hl : (gamma i S g x.key).length = 32
-    · have hl_ts :
-          (DY.Libsignal.Refinement.torsionShift i (gamma i S g x.key) x.torsion).length = 32 := by
+    · have hl_ts : (torsionShift i (gamma i S g x.key) x.torsion).length = 32 := by
         rw [rpk_torsionShift_length, hl]
       have hs := TR.variantBytes_spec _ hl_ts x.variation
       have hl_pk : (gamma i S g pk).length = 32 := by
         rw [hgamma_pk]; exact hs.1
-      have hu : DY.X25519.uCoord ((gamma i S g pk).map BitVec.toNat) =
-          DY.X25519.uCoord
-            ((DY.Libsignal.Refinement.torsionShift i (gamma i S g x.key) x.torsion).map
-              BitVec.toNat) := by
+      have hu : DY.X25519.uCoord ((gamma i S g pk).map BitVec.toNat) = DY.X25519.uCoord
+            ((torsionShift i (gamma i S g x.key) x.torsion).map BitVec.toNat) := by
         rw [hgamma_pk]; exact hs.2
       have ha0 : (List.replicate 32 0#8).length = 32 := by simp
-      have h_agr_u := hEq.x25519_agreement_reads_u_coordinate
-        (List.replicate 32 0#8) (gamma i S g pk)
-        (DY.Libsignal.Refinement.torsionShift i (gamma i S g x.key) x.torsion)
+      have h_agr_u := hEq.x25519_agreement_reads_u_coordinate (List.replicate 32 0#8) (gamma i S g pk)
+        (torsionShift i (gamma i S g x.key) x.torsion)
         hl_pk hl_ts hu
-      have h_agr_t := hEq.x25519_agreement_torsion_invariant
-        (List.replicate 32 0#8) (gamma i S g x.key) x.torsion
-      have h_iff_pk := hEq.x25519_agreement_zero_iff_low_order
-        (List.replicate 32 0#8) (gamma i S g pk) ha0 hl_pk
-      have h_iff_k := hEq.x25519_agreement_zero_iff_low_order
-        (List.replicate 32 0#8) (gamma i S g x.key) ha0 hl
+      have h_agr_t := hEq.x25519_agreement_torsion_invariant (List.replicate 32 0#8) (gamma i S g x.key) x.torsion
+      have h_iff_pk := hEq.x25519_agreement_zero_iff_low_order (List.replicate 32 0#8) (gamma i S g pk) ha0 hl_pk
+      have h_iff_k := hEq.x25519_agreement_zero_iff_low_order (List.replicate 32 0#8) (gamma i S g x.key) ha0 hl
       apply Bool.eq_iff_iff.mpr
       rw [← h_iff_k, ← h_iff_pk, h_agr_u, h_agr_t]
-    · have hts_eq : DY.Libsignal.Refinement.torsionShift i (gamma i S g x.key) x.torsion =
-          gamma i S g x.key := by
-        unfold DY.Libsignal.Refinement.torsionShift
+    · have hts_eq : torsionShift i (gamma i S g x.key) x.torsion = gamma i S g x.key := by
+        unfold torsionShift
         split
         · rfl
         · rename_i h_ts; exfalso; apply hl; revert h_ts; simp
@@ -535,8 +504,7 @@ theorem x25519LowOrder_false_of_gamma_notLow
   have hlit : DY.X25519.normalizeX25519Key L = DY.Literal.literalToBytes b := by
     have := DY.Literal.literalToBytes_bytesToLiteral (DY.X25519.normalizeX25519Key L); rwa [hb] at this
   have h1 := isLowOrderKey_gamma_x25519Key_rpk i hEq S g L
-  have hba : (gamma i S g (DY.Literal.literalToBytes b)).map BitVec.toNat =
-      b.data.toList.map (·.toNat) := by
+  have hba : (gamma i S g (DY.Literal.literalToBytes b)).map BitVec.toNat = b.data.toList.map (·.toNat) := by
     have hgl : gamma i S g (DY.Literal.literalToBytes b) = ofByteArray b := by
       unfold gamma gamma'
       show ((({lit := b} : DY.Literal.Literal.SubF DY.Bytes).pack).rec (concretizeAll i S g)).bytes = _
@@ -579,19 +547,16 @@ attacker-known. -/
       DY.Libsignal.PQXDH.Refinement.X25519TorsionFree (gamma interpretation S g x'.ek)) →
     TripleRatchet.x25519LowOrder msg'.ratchetKey = false →
     msg'.counter.toNat ≤ TripleRatchet.maxForwardJumps →
-    gamma interpretation S g
-      (TripleRatchet.computeMac (TripleRatchet.trMsgKeys salt' seed').macKey
+    gamma interpretation S g (TripleRatchet.computeMac (TripleRatchet.trMsgKeys salt' seed').macKey
         (PQXDH.serializedIk (setupPublic r 0))
         (PQXDH.serializedIk (setupPublic r 2)) msg'.wire) =
       gamma interpretation S g msg'.mac →
-    interpretation DY.Libsignal.Refinement.aesCbcDecryptSymbol
-      [gamma interpretation S g msg'.ciphertext,
+    interpretation DY.Libsignal.Refinement.aesCbcDecryptSymbol [gamma interpretation S g msg'.ciphertext,
        gamma interpretation S g (TripleRatchet.trMsgKeys salt' seed').cipherKey,
        (gamma interpretation S g (TripleRatchet.trMsgKeys salt' seed').iv).take 16] = some pt →
     gamma interpretation S g msg'.pqRatchet ≠ [] →
     seed'.AttackerKnows (runTraceMoves r ms) →
-    ∃ (x : PreKeyRep) (msg : TRSignalMsg) (salt seed pqSalt m : DY.Bytes),
-      x.ct = x'.ct ∧
+    ∃ (x : PreKeyRep) (msg : TRSignalMsg) (salt seed pqSalt m : DY.Bytes), x.ct = x'.ct ∧
       x ∈ preKeyRepresentations interpretation r S g ms b ∧
       PQXDH.isCanonicalKey x.ek = true ∧
       parseTrSignalMsg x.msg = some msg ∧
@@ -601,8 +566,7 @@ attacker-known. -/
       msg.mac = TripleRatchet.computeMac (TripleRatchet.trMsgKeys pqSalt seed).macKey
         (PQXDH.serializedIk (setupPublic r 0))
         (PQXDH.serializedIk (setupPublic r 2)) msg.wire ∧
-      PQXDH.errToOption (DY.SymEnc.symDec
-        (TripleRatchet.trMsgKeys pqSalt seed).cipherKey
+      PQXDH.errToOption (DY.SymEnc.symDec (TripleRatchet.trMsgKeys pqSalt seed).cipherKey
         (TripleRatchet.trMsgKeys pqSalt seed).iv msg.ciphertext) = some m ∧
       gamma interpretation S g m = pt
 

@@ -20,7 +20,7 @@ public meta import Lean
 public meta import ProofLib
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleMeta -- proof-setup: allow-public-import
-public meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencUInvNttStep -- proof-setup: allow-public-import
+public meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNtt37Step -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencUInvNtt12 -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencUInvNtt37 -- proof-setup: allow-public-import
 import GeneratedLean.CryptoAtoms
@@ -29,7 +29,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.InvNtt
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttPure
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseBase
-import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencUInvNttStep
+import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNttBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencUInvNtt12
 meta import Lean
 meta import ProofLib
@@ -54,8 +54,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencUInvNtt
 
 open Arm64 (leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac Entails MachineRegs Reaches SepProp ptsTo ptsToUninit regsOwn)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (Dfrac Entails MachineRegs Reaches SepProp ptsTo ptsToUninit regsOwn)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom
   libcrux_ml_kem_cst16_off3f0Atom libcrux_ml_kem_cst16_off400Atom)
@@ -72,7 +72,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs (
 open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttPure (neonInvNttStage16_size)
 open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttLoops (stage1Mask16)
 open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseBase (ctx_decapsNeon)
-open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencUInvNttStep (simdTwistedMont_1441)
+open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNttBase (simdTwistedMont_1441)
 open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencUInvNtt12 (
   bind_regs1 step_u_l1_setup step_u_l1_loop step_u_l2_setup step_u_l2_loop)
 open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencUInvNtt37 (
@@ -183,7 +183,9 @@ private theorem step_u_post_body {onExit : ProcessOutcome → Prop}
   u_raw_steps to 0x7c
   have htr5a1 : BitVec.truncate 16 (1441#64) = 0x5a1#16 := rfl
   have htrD8a1 : BitVec.truncate 16 (55457#64) = 0xd8a1#16 := rfl
-  simp only [htr5a1, htrD8a1, simdTwistedMont_1441, simdBarrett8h_eq_mla]
+  have hr23 (r : MachineRegs) : r.readReg64 (Arm64.Reg.fromZRBits 23#5) = r.x23 := rfl
+  have hr24 (r : MachineRegs) : r.readReg64 (Arm64.Reg.fromZRBits 24#5) = r.x24 := rfl
+  simp only [hr23, hr24, htr5a1, htrD8a1, simdTwistedMont_1441, simdBarrett8h_eq_mla]
   rw [postInvNtt_vec_eq hdot k0, postInvNtt_vec_eq hdot k1, BitVec.add_zero uSlot, BitVec.add_zero eSlot]
   have hx0_sub := post_x0_sub hm
   have hx9_add : (eSlot + 0x10#64) + 0x20#64 = eSlot + 0x30#64 := by rw [BitVec.add_assoc]; rfl
@@ -194,22 +196,22 @@ private theorem step_u_post_body {onExit : ProcessOutcome → Prop}
   · by_cases hm15 : m = 15
     · subst hm15; exfalso; exact absurd hbr (by decide)
     · simp only [hm15, ↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xb4e4#64)).atomAddr (subAtom 631 uPostBytes).id + 0#64 =
         pl.atomAddr decapsulateNeonAtom.id + 0xb4e4#64 by
           change (pl.atomAddr decapsulateNeonAtom.id + 0xb4e4#64) + 0#64 = _; rw [BitVec.add_zero]]
       apply bind_regs1; intro rb1 hrb1
-      exact Reaches.mono_pre (by u_invntt_frame)
+      exact Reaches.mono_pre (by invntt_frame)
         (hcont rb1 (by subst hrb1; exact UPostPreserved.refl _)
           (by subst hrb1; exact hx0_sub) (by subst hrb1; exact hx9_add) (by subst hrb1; exact hx13_add))
   · by_cases hm15 : m = 15
     · subst hm15; simp only [↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xb4e4#64)).atomAddr (subAtom 631 uPostBytes).id + 0x80#64 =
         pl.atomAddr decapsulateNeonAtom.id + 0xb564#64 by
           change (pl.atomAddr decapsulateNeonAtom.id + 0xb4e4#64) + 0x80#64 = _; rw [BitVec.add_assoc]; rfl]
       apply bind_regs1; intro rb1 hrb1
-      exact Reaches.mono_pre (by u_invntt_frame)
+      exact Reaches.mono_pre (by invntt_frame)
         (hcont rb1 (by subst hrb1; exact UPostPreserved.refl _)
           (by subst hrb1; exact hx0_sub) (by subst hrb1; exact hx9_add) (by subst hrb1; exact hx13_add))
     · exfalso; rw [post_b_ne_lt15 hm hm15] at hbr; cases hbr
@@ -267,7 +269,7 @@ private theorem step_u_post_loop {onExit : ProcessOutcome → Prop}
     rw [hmul2]; dsimp only [vec32SlotsFrom]; rw [hmod0, hmod1, ha0, hu1, he1, hk2]
     refine reaches_frame
       (step_u_post_body hdot hm16 hi hx0 hx9 hx13 hx20 hx23 hx24 huSlot hv11 hv16 hv17 hv23
-        (fun rb1 hp1 hx0_1 hx9_1 hx13_1 => ?_)) (by u_invntt_frame)
+        (fun rb1 hp1 hx0_1 hx9_1 hx13_1 => ?_)) (by invntt_frame)
     by_cases hrem0 : rem' = 0
     · subst hrem0
       have hm15 : m = 15 := by omega
@@ -276,7 +278,7 @@ private theorem step_u_post_loop {onExit : ProcessOutcome → Prop}
       dsimp only [vec32SlotsFrom, Nat.reduceMul, Nat.reduceAdd, Nat.reduceMod]
       rw [show uAddr + BitVec.ofNat 64 496 = (uAddr + BitVec.ofNat 64 480) + 16#64 by rw [BitVec.add_assoc]; rfl,
           show eAddr + BitVec.ofNat 64 496 = (eAddr + BitVec.ofNat 64 480) + 16#64 by rw [BitVec.add_assoc]; rfl]
-      u_invntt_frame
+      invntt_frame
     · have hm15 : m ≠ 15 := by omega
       simp only [hm15, ↓reduceIte]
       have hx9_next : rb1.x9 = (eAddr + BitVec.ofNat 64 (32 * (m + 1))) + 0x10#64 := by
@@ -290,10 +292,10 @@ private theorem step_u_post_loop {onExit : ProcessOutcome → Prop}
           hx0_1 hx9_next hx13_1
           (p1_x20.trans hx20) (p1_x23.trans hx23) (p1_x24.trans hx24)
           (p1_v11.trans hv11) (p1_v16.trans hv16) (p1_v17.trans hv17) (p1_v23.trans hv23)
-          (fun rb' hp2 => ?_)) (by u_invntt_frame)
+          (fun rb' hp2 => ?_)) (by invntt_frame)
       refine Reaches.mono_pre ?_ (hcont rb' (hp1.trans hp2))
       rw [hmul2]; dsimp only [vec32SlotsFrom]; rw [hmod0, hmod1, ha0, hu1, he1, hk2]
-      u_invntt_frame
+      invntt_frame
 
 end PostLoopIrred
 
@@ -349,13 +351,13 @@ private theorem step_u_row_next {onExit : ProcessOutcome → Prop}
   sym_branch hbr <;> change (BitVec.ofNat 64 (0x600 * (i + 1)) + 0x600#64 != 0x1800#64) = _ at hbr
   · rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl
     · simp only [Nat.reduceEqDiff, ↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xb4e4#64)).atomAddr (subAtom 631 uPostBytes).id - 0x19ec#64 =
         pl.atomAddr decapsulateNeonAtom.id + 0x9af8#64 by
           change (pl.atomAddr decapsulateNeonAtom.id + 0xb4e4#64) - 0x19ec#64 = _
           rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
       apply bind_regs1; intro rb' hrb'
-      refine Reaches.mono_pre (by rw [hc3f0]; u_invntt_frame)
+      refine Reaches.mono_pre (by rw [hc3f0]; invntt_frame)
         (hcont rb' (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; exact hx8_add)
           (by subst hrb'; exact hx10_add) (by subst hrb'; rfl) (by subst hrb'; exact hx12_add)
           (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl)
@@ -364,13 +366,13 @@ private theorem step_u_row_next {onExit : ProcessOutcome → Prop}
           (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl)
           (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl))
     · simp only [Nat.reduceEqDiff, ↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xb4e4#64)).atomAddr (subAtom 631 uPostBytes).id - 0x19ec#64 =
         pl.atomAddr decapsulateNeonAtom.id + 0x9af8#64 by
           change (pl.atomAddr decapsulateNeonAtom.id + 0xb4e4#64) - 0x19ec#64 = _
           rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
       apply bind_regs1; intro rb' hrb'
-      refine Reaches.mono_pre (by rw [hc3f0]; u_invntt_frame)
+      refine Reaches.mono_pre (by rw [hc3f0]; invntt_frame)
         (hcont rb' (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; exact hx8_add)
           (by subst hrb'; exact hx10_add) (by subst hrb'; rfl) (by subst hrb'; exact hx12_add)
           (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl)
@@ -383,12 +385,12 @@ private theorem step_u_row_next {onExit : ProcessOutcome → Prop}
     · exfalso; exact absurd hbr (by decide)
     · exfalso; exact absurd hbr (by decide)
     · simp only [↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xb4e4#64)).atomAddr (subAtom 631 uPostBytes).id + 0xa0#64 =
         pl.atomAddr decapsulateNeonAtom.id + 0xb584#64 by
           change (pl.atomAddr decapsulateNeonAtom.id + 0xb4e4#64) + 0xa0#64 = _; rw [BitVec.add_assoc]; rfl]
       apply bind_regs1; intro rb' hrb'
-      refine Reaches.mono_pre (by rw [hc3f0]; u_invntt_frame)
+      refine Reaches.mono_pre (by rw [hc3f0]; invntt_frame)
         (hcont rb' (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; exact hx8_add)
           (by subst hrb'; exact hx10_add) (by subst hrb'; rfl) (by subst hrb'; exact hx12_add)
           (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl)
@@ -468,7 +470,7 @@ theorem step_reencU_invntt_row {onExit : ProcessOutcome → Prop}
   change Reaches _ _ (Decaps768LoadedCtx pl ∗ regsOwn rb ∗
     ptsTo uAddr .full (vec32ToBytes (PolyVec128 dot)) ∗ _) post
   rw [ptsTo_vec32ToBytes_eq_slots16 uAddr .full (PolyVec128 dot)]
-  refine reaches_frame (step_u_l1_setup fun rb0 hp0 hx9_0 hx13_0 => ?_) (by u_invntt_frame)
+  refine reaches_frame (step_u_l1_setup fun rb0 hp0 hx9_0 hx13_0 => ?_) (by invntt_frame)
   have ⟨_, _, _, _, _, _, _, _, _, _, p0_x18, _, _, _, p0_x22, _, _, _, _, _, _,
     _, p0_v11, p0_v16, p0_v18, p0_v22, p0_v23⟩ := hp0
   refine reaches_frame
@@ -476,11 +478,11 @@ theorem step_reencU_invntt_row {onExit : ProcessOutcome → Prop}
       (p0_x18.trans hx18) (p0_x22.trans hx22)
       (p0_v11.trans hv11) (p0_v16.trans hv16) (p0_v18.trans hv18) (p0_v22.trans hv22) (p0_v23.trans hv23)
       (fun h => absurd h (by decide)) (fun rb1 hp1 hv17_1 => ?_))
-    (by u_invntt_frame)
+    (by invntt_frame)
   have hp01 := hp0.trans hp1
   refine reaches_frame
     (step_u_l2_setup (dq90 := dq90) (hp01.1.trans hsp) hsp_al fun rb2 hp2 hv17_2 hv2_2 hx9_2 hx13_2 => ?_)
-    (by u_invntt_frame)
+    (by invntt_frame)
   have hp012 := hp01.trans hp2
   have ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, p012_x22, _, _, _, _, _, _,
     _, _, p012_v16, p012_v18, _, _⟩ := hp012
@@ -489,7 +491,7 @@ theorem step_reencU_invntt_row {onExit : ProcessOutcome → Prop}
       (hx9_2.trans (hp01.2.2.1.trans hx8_u)) hx13_2
       (p012_x22.trans hx22) hv2_2 (p012_v16.trans hv16) (p012_v18.trans hv18)
       (fun rb3 hp3 hv17_3 => ?_))
-    (by u_invntt_frame)
+    (by invntt_frame)
   have hp0123 := hp012.trans hp3
   have ⟨c3_sp, c3_x1, c3_x8, c3_x10, c3_x11, c3_x12, c3_x14, c3_x15, c3_x16, c3_x17, c3_x18,
     c3_x19, c3_x20, c3_x21, c3_x22, c3_x23, c3_x24, c3_x25, c3_x26, c3_x28, c3_x29,
@@ -505,7 +507,7 @@ theorem step_reencU_invntt_row {onExit : ProcessOutcome → Prop}
       (c3_sp.trans hsp) hsp_al (c3_x21.trans hx21) (c3_x26.trans hx26)
       (c3_v11.trans hv11) (c3_v16.trans hv16) hv17_3' hdot rfl
       fun rb4 hp4 hx0_4 hx9_4 hx13_4 hv11_4 hv16_4 hv17_4 hv23_4 => ?_)
-    (by u_invntt_frame)
+    (by invntt_frame)
   have ⟨c4_sp, c4_x1, _, _, _, _, _, _, c4_x8, c4_x10, c4_x11, c4_x12, c4_x14, c4_x15,
     c4_x16, c4_x17, c4_x18, c4_x19, c4_x20, c4_x21, c4_x22, c4_x23, c4_x24, c4_x25,
     _, _, c4_x28, c4_x29, _, c4_v0⟩ := hp4
@@ -526,7 +528,7 @@ theorem step_reencU_invntt_row {onExit : ProcessOutcome → Prop}
       (c4_x24.trans (c3_x24.trans hx24))
       hv11_4 hv16_4 hv17_4 hv23_4
       fun rb5 hp5 => ?_)
-    (by u_invntt_frame)
+    (by invntt_frame)
   have ⟨c5_sp, c5_x1, c5_x8, c5_x10, c5_x11, c5_x12, c5_x14, c5_x15, c5_x16, c5_x17, c5_x18,
     c5_x19, c5_x20, c5_x21, c5_x22, c5_x23, c5_x24, c5_x25, _, c5_x28, c5_x29,
     c5_v0, c5_v11, _, _, c5_v23⟩ := hp5
@@ -552,8 +554,8 @@ theorem step_reencU_invntt_row {onExit : ProcessOutcome → Prop}
   refine reaches_frame
     (step_u_row_next (dqA0 := dqA0) hi hsp5 hsp_al hx8_5 hx10_5 hx12_5 hx19_5 hx25_5 hx28_5
       fun rb' gsp gx1 gx8 gx10 gx11 gx12 gx14 gx15 gx16 gx17 gx18 gx19 gx20 gx21 gx22 gx23 gx24 gx25 gx28 gx29 gv0 gv11 gv22 gv23 => ?_)
-    (by u_invntt_frame)
-  refine Reaches.mono_pre (by u_invntt_frame)
+    (by invntt_frame)
+  refine Reaches.mono_pre (by invntt_frame)
     (hcont rb' hout_b hout_r gsp
       (gx1.trans (c5_x1.trans (c4_x1.trans c3_x1)))
       gx8 gx10

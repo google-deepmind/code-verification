@@ -41,14 +41,12 @@ open CryptoVerification.LibsignalProtoCodec
     Mut.exec (modifyGet f : Mut σ α) s = (.ok (f s).1, (f s).2) := rfl
 @[simp] theorem exec_liftE {σ α : Type} (r : Except SignalProtocolError α) (s : σ) :
     Mut.exec (liftE r : Mut σ α) s = (r, s) := by cases r <;> rfl
-@[simp] theorem exec_bind {σ α β : Type} (m : Mut σ α) (f : α → Mut σ β) (s : σ) :
-    Mut.exec (m >>= f) s =
+@[simp] theorem exec_bind {σ α β : Type} (m : Mut σ α) (f : α → Mut σ β) (s : σ) : Mut.exec (m >>= f) s =
       match Mut.exec m s with | (.ok a, s') => Mut.exec (f a) s' | (.error e, s') => (.error e, s') := by
   unfold Mut.exec; change (ExceptT.run (m >>= f)).run s = _
   rw [ExceptT.run_bind]; simp only [StateT.run_bind]
   rcases (m.run).run s with ⟨r, s'⟩; cases r <;> rfl
-@[simp] theorem exec_map {σ α β : Type} (f : α → β) (m : Mut σ α) (s : σ) :
-    Mut.exec (f <$> m) s =
+@[simp] theorem exec_map {σ α β : Type} (f : α → β) (m : Mut σ α) (s : σ) : Mut.exec (f <$> m) s =
       match Mut.exec m s with | (.ok a, s') => (.ok (f a), s') | (.error e, s') => (.error e, s') := by
   rw [map_eq_bind_pure_comp]; simp only [exec_bind, Function.comp_apply, exec_pure]
 @[simp] theorem exec_onRatchet {PQ α : Type} (m : Mut RatchetState α) (t : TripleRatchet PQ) :
@@ -56,8 +54,7 @@ open CryptoVerification.LibsignalProtoCodec
       ((Mut.exec m t.ratchet).1, { t with ratchet := (Mut.exec m t.ratchet).2 }) := by
   unfold TripleRatchet.onRatchet zoom; simp
 
-private theorem mem_set_cases {α : Type} {l : List α} {i : ℕ} {x y : α}
-    (h : y ∈ l.set i x) : y = x ∨ y ∈ l := by
+private theorem mem_set_cases {α : Type} {l : List α} {i : ℕ} {x y : α} (h : y ∈ l.set i x) : y = x ∨ y ∈ l := by
   induction l generalizing i with
   | nil => simp at h
   | cons a l ih =>
@@ -75,8 +72,7 @@ private theorem mem_set_cases {α : Type} {l : List α} {i : ℕ} {x y : α}
         · exact Or.inl rfl
         · exact Or.inr (List.mem_cons_of_mem a h')
 
-private theorem mem_of_mem_eraseIdx {α : Type} {l : List α} {i : ℕ} {y : α}
-    (h : y ∈ l.eraseIdx i) : y ∈ l := by
+private theorem mem_of_mem_eraseIdx {α : Type} {l : List α} {i : ℕ} {y : α} (h : y ∈ l.eraseIdx i) : y ∈ l := by
   induction l generalizing i with
   | nil => simp [List.eraseIdx] at h
   | cons a l ih =>
@@ -90,8 +86,7 @@ private theorem mem_of_mem_eraseIdx {α : Type} {l : List α} {i : ℕ} {y : α}
       · exact List.mem_cons_self
       · exact List.mem_cons_of_mem a (ih h)
 
-private theorem mem_of_mem_dropLast {α : Type} {l : List α} {y : α}
-    (h : y ∈ l.dropLast) : y ∈ l := by
+private theorem mem_of_mem_dropLast {α : Type} {l : List α} {y : α} (h : y ∈ l.dropLast) : y ∈ l := by
   induction l with
   | nil => simp at h
   | cons a l ih =>
@@ -103,8 +98,7 @@ private theorem mem_of_mem_dropLast {α : Type} {l : List α} {y : α}
       · exact List.mem_cons_self
       · exact List.mem_cons_of_mem a (ih h)
 
-private theorem mem_of_getElem? {α : Type} {l : List α} {i : ℕ} {x : α}
-    (h : l[i]? = some x) : x ∈ l := by
+private theorem mem_of_getElem? {α : Type} {l : List α} {i : ℕ} {x : α} (h : l[i]? = some x) : x ∈ l := by
   induction l generalizing i with
   | nil => simp at h
   | cons a l ih =>
@@ -117,8 +111,7 @@ private theorem mem_of_getElem? {α : Type} {l : List α} {i : ℕ} {x : α}
       simp only [List.getElem?_cons_succ] at h
       exact List.mem_cons_of_mem a (ih h)
 
-private theorem length_eraseIdx_le {α : Type} (l : List α) (i : ℕ) :
-    (l.eraseIdx i).length ≤ l.length := by
+private theorem length_eraseIdx_le {α : Type} (l : List α) (i : ℕ) : (l.eraseIdx i).length ≤ l.length := by
   induction l generalizing i with
   | nil => simp [List.eraseIdx]
   | cons a l ih =>
@@ -140,17 +133,14 @@ abbrev Bytes := List (BitVec 8)
 @[expose] def RatchetSeedsLen32 (r : RatchetState) : Prop :=
   ∀ c ∈ r.receiverChains, ∀ k ∈ c.messageKeys, k.seed.length = 32
 
-private theorem length_sha256With (F : ShaCompress) (m : List (BitVec 8)) :
-    (HMAC.sha256With F m).length = 32 := by
+private theorem length_sha256With (F : ShaCompress) (m : List (BitVec 8)) : (HMAC.sha256With F m).length = 32 := by
   unfold HMAC.sha256With
   generalize (HMAC.chunks64 (HMAC.sha256Pad m)).foldl F HMAC.sha256IV = st
   rcases st with ⟨l, hl⟩
   simp [HMAC.toBEBytes, List.length_flatMap, hl]
 
-theorem messageKeys_seed_length (F : ShaCompress) (ck : ChainKey) :
-    (ck.messageKeys F).seed.length = 32 := by
-  simpa [ChainKey.messageKeys, Ratchet.chainHmac, HMAC.hmacWith] using
-    length_sha256With F _
+theorem messageKeys_seed_length (F : ShaCompress) (ck : ChainKey) : (ck.messageKeys F).seed.length = 32 := by
+  simpa [ChainKey.messageKeys, Ratchet.chainHmac, HMAC.hmacWith] using length_sha256With F _
 
 theorem evictReceiverChains_preserves (cs : List ReceiverChain)
     (h : ∀ c ∈ cs, ∀ k ∈ c.messageKeys, k.seed.length = 32) :
@@ -232,8 +222,7 @@ theorem advanceChain_preserves (F : ShaCompress) (their : PublicKey) (counter : 
 
 theorem consumeMessageKey_preserves (F : ShaCompress) (their : PublicKey) (ck : ChainKey)
     (counter : BitVec 32) (msgType : MessageType) (r : RatchetState) (h : RatchetSeedsLen32 r) :
-    RatchetSeedsLen32
-      (Mut.exec (RatchetState.consumeMessageKey F their ck counter msgType) r).2 := by
+    RatchetSeedsLen32 (Mut.exec (RatchetState.consumeMessageKey F their ck counter msgType) r).2 := by
   unfold RatchetState.consumeMessageKey
   by_cases hlt : counter < ck.index
   · simp only [hlt, ↓reduceIte, exec_bind]
@@ -298,8 +287,7 @@ theorem tr_fromSessionState_ratchet {PQ : Type} [Inhabited PQ] (st : SessionStat
     (h : SeedsLen32 st) (t : TripleRatchet PQ) (st' : SessionState PQ)
     (ht : Mut.exec TripleRatchet.fromSessionState st = (.ok t, st')) :
     RatchetSeedsLen32 t.ratchet := by
-  unfold TripleRatchet.fromSessionState SessionState.takeRatchetState
-    SessionState.takePqRatchetState at ht
+  unfold TripleRatchet.fromSessionState SessionState.takeRatchetState SessionState.takePqRatchetState at ht
   rcases hrem : st.remoteIdentity with _ | remote
   · simp [hrem] at ht
   · simp [hrem] at ht
@@ -308,16 +296,14 @@ theorem tr_fromSessionState_ratchet {PQ : Type} [Inhabited PQ] (st : SessionStat
 
 theorem tr_fromSessionState_state {PQ : Type} [Inhabited PQ] (st : SessionState PQ) :
     SeedsLen32 (Mut.exec (TripleRatchet.fromSessionState (PQ := PQ)) st).2 := by
-  unfold TripleRatchet.fromSessionState SessionState.takeRatchetState
-    SessionState.takePqRatchetState
+  unfold TripleRatchet.fromSessionState SessionState.takeRatchetState SessionState.takePqRatchetState
   rcases hrem : st.remoteIdentity with _ | remote <;>
     simp [SeedsLen32, hrem]
 
 theorem tr_decrypt_preserves {PQ PQC : Type} (C : Crypto) (spqr : Spqr PQ PQC)
     (expected : Option (List (BitVec 8))) (m : SignalMessage) (msgType : MessageType)
     (coins : BitVec 256) (t : TripleRatchet PQ) (h : RatchetSeedsLen32 t.ratchet) :
-    RatchetSeedsLen32
-      (Mut.exec (TripleRatchet.decrypt C spqr expected m msgType coins) t).2.ratchet := by
+    RatchetSeedsLen32 (Mut.exec (TripleRatchet.decrypt C spqr expected m msgType coins) t).2.ratchet := by
   unfold TripleRatchet.decrypt
   rw [exec_bind, exec_onRatchet]
   have h1 := ensureReceiverChain_preserves C m.senderRatchetKey coins t.ratchet h
@@ -348,8 +334,7 @@ theorem tr_decrypt_preserves {PQ PQC : Type} (C : Crypto) (spqr : Spqr PQ PQC)
 theorem tryDecryptWithState_preserves {PQ PQC : Type} [Inhabited PQ] (C : Crypto)
     (spqr : Spqr PQ PQC) (expected : Option (List (BitVec 8))) (m : SignalMessage)
     (msgType : MessageType) (coins : BitVec 256) (st : SessionState PQ) (h : SeedsLen32 st) :
-    SeedsLen32
-      (Mut.exec (SessionState.tryDecryptWithState C spqr expected m msgType coins) st).2 := by
+    SeedsLen32 (Mut.exec (SessionState.tryDecryptWithState C spqr expected m msgType coins) st).2 := by
   unfold SessionState.tryDecryptWithState
   rw [exec_bind]
   have hst1 := tr_fromSessionState_state st
@@ -407,8 +392,7 @@ theorem receive_eq_afterRecv {PQ PQC : Type} [Inhabited PQ] (P : Params PQ PQC)
       match SignalMessage.tryFrom P.codec c with
       | .error _ => none
       | .ok msg =>
-        match SessionState.tryDecryptFromRecord P.C P.spqr (P.expectedAddrs g.party) msg .whisper
-            rc g.session with
+        match SessionState.tryDecryptFromRecord P.C P.spqr (P.expectedAddrs g.party) msg .whisper rc g.session with
         | (.error _, _) => none
         | (.ok m, s) => some (ghostAfterRecv g msg.senderRatchetKey msg.counter s m) := rfl
 
@@ -457,19 +441,16 @@ theorem receive_eq_afterRecv {PQ PQC : Type} [Inhabited PQ] (P : Params PQ PQC)
 def RecordPqEmpty (r : SessionRecord (List (BitVec 8))) : Prop :=
   ∀ s, r.currentSession = some s → s.state.pqRatchetState = []
 def RecordRepr (r : SessionRecord Bytes) : Prop :=
-  ∀ s, r.currentSession = some s →
-    (∀ c ∈ s.state.receiverChains, c.messageKeys.length ≤ maxMessageKeys) ∧
+  ∀ s, r.currentSession = some s → (∀ c ∈ s.state.receiverChains, c.messageKeys.length ≤ maxMessageKeys) ∧
       (∀ sc, s.state.senderChain = some sc →
         Ratchet.clampScalar sc.ratchetKey.privateKey.bytes = sc.ratchetKey.privateKey.bytes) ∧
       s.Wf ∧ s.aliceBaseKey.length < 2 ^ 32
 def SessionScopeP (s : Session Bytes) : Prop :=
-  s.state.receiverChains.length ≤ maxReceiverChains ∧
-    (∀ p, s.pendingPreKey = some p → p.timestamp = 0) ∧
+  s.state.receiverChains.length ≤ maxReceiverChains ∧ (∀ p, s.pendingPreKey = some p → p.timestamp = 0) ∧
     (∀ k, s.pendingKyberPreKey = some k → k.ciphertext.length = 1569) ∧
     (s.aliceBaseKey = [] ∨ s.aliceBaseKey.length = 33)
 def RecordInScopeP (r : SessionRecord Bytes) : Prop :=
-  ∀ s, r.currentSession = some s →
-    SeedsLen32 s.state ∧ s.state.receiverChains.length < 2 ^ 32 ∧
+  ∀ s, r.currentSession = some s → SeedsLen32 s.state ∧ s.state.receiverChains.length < 2 ^ 32 ∧
       ∀ k, s.pendingKyberPreKey = some k → k.ciphertext.length < 2 ^ 32
 def InScopeP (r : SessionRecord Bytes) : Prop := RecordInScopeP r ∧ RecordPqEmpty r ∧ RecordRepr r
 @[expose] def DeserializeScopeP (r : SessionRecord Bytes) : Prop :=
@@ -478,13 +459,11 @@ def InScopeP (r : SessionRecord Bytes) : Prop := RecordInScopeP r ∧ RecordPqEm
 /-! ## `SessRepr` and `RatchetRepr` preservation -/
 
 @[expose] def SessRepr (st : SessionState Bytes) : Prop :=
-  (∀ c ∈ st.receiverChains, c.messageKeys.length ≤ maxMessageKeys) ∧
-    (∀ sc, st.senderChain = some sc →
+  (∀ c ∈ st.receiverChains, c.messageKeys.length ≤ maxMessageKeys) ∧ (∀ sc, st.senderChain = some sc →
       Ratchet.clampScalar sc.ratchetKey.privateKey.bytes = sc.ratchetKey.privateKey.bytes)
 
-def RatchetRepr (r : RatchetState) : Prop :=
-  (∀ c ∈ r.receiverChains, c.messageKeys.length ≤ maxMessageKeys) ∧
-    (∀ sc, r.senderChain = some sc →
+@[expose] def RatchetRepr (r : RatchetState) : Prop :=
+  (∀ c ∈ r.receiverChains, c.messageKeys.length ≤ maxMessageKeys) ∧ (∀ sc, r.senderChain = some sc →
       Ratchet.clampScalar sc.ratchetKey.privateKey.bytes = sc.ratchetKey.privateKey.bytes)
 
 theorem clampScalar_idem (v : List.Vector (BitVec 8) 32) :
@@ -498,19 +477,15 @@ theorem clampScalar_idem (v : List.Vector (BitVec 8) 32) :
     rfl
   · by_cases h0 : j = 0
     · subst h0
-      simp only [Ratchet.clampScalar, List.Vector.get_set_of_ne (Ne.symm h31),
-        List.Vector.get_set_same]
+      simp only [Ratchet.clampScalar, List.Vector.get_set_of_ne (Ne.symm h31), List.Vector.get_set_same]
       rw [BitVec.and_assoc, BitVec.and_self]
-    · simp only [Ratchet.clampScalar, List.Vector.get_set_of_ne (Ne.symm h31),
-        List.Vector.get_set_of_ne (Ne.symm h0)]
+    · simp only [Ratchet.clampScalar, List.Vector.get_set_of_ne (Ne.symm h31), List.Vector.get_set_of_ne (Ne.symm h0)]
 
 theorem clampScalar_keyPair_generate (C : Crypto) (coins : BitVec 256) :
-    Ratchet.clampScalar (KeyPair.generate C coins).privateKey.bytes =
-      (KeyPair.generate C coins).privateKey.bytes :=
+    Ratchet.clampScalar (KeyPair.generate C coins).privateKey.bytes = (KeyPair.generate C coins).privateKey.bytes :=
   clampScalar_idem (Ratchet.keyToBytesVec32 coins)
 
-theorem new_sessRepr (version : BitVec 8) (ourIdentity theirIdentity : IdentityKey)
-    (rootKey : RootKey) (pq : Bytes) :
+theorem new_sessRepr (version : BitVec 8) (ourIdentity theirIdentity : IdentityKey) (rootKey : RootKey) (pq : Bytes) :
     SessRepr (SessionState.new version ourIdentity theirIdentity rootKey pq) := by
   simp [SessRepr, SessionState.new]
 
@@ -543,8 +518,7 @@ theorem setUnacknowledgedPreKeyMessage_sessRepr (s : SessionState Bytes) (h : Se
     SessRepr s.setUnacknowledgedPreKeyMessage :=
   h
 
-theorem takeSkippedKey_ratchetRepr (their : PublicKey) (counter : BitVec 32) (r : RatchetState)
-    (h : RatchetRepr r) :
+theorem takeSkippedKey_ratchetRepr (their : PublicKey) (counter : BitVec 32) (r : RatchetState) (h : RatchetRepr r) :
     RatchetRepr (Mut.exec (RatchetState.takeSkippedKey their counter) r).2 := by
   unfold RatchetState.takeSkippedKey
   rcases h1 : r.findReceiverChainIndex their with _ | chainIdx
@@ -581,8 +555,7 @@ theorem storeSkippedKey_ratchetRepr (their : PublicKey) (key : MessageKeyGenerat
         · simp only [List.length_cons] at hlt ⊢; omega
       · exact h.1 c' hc'
 
-theorem setReceiverChainKey_ratchetRepr (their : PublicKey) (ck : ChainKey)
-    (r : RatchetState) (h : RatchetRepr r) :
+theorem setReceiverChainKey_ratchetRepr (their : PublicKey) (ck : ChainKey) (r : RatchetState) (h : RatchetRepr r) :
     RatchetRepr (Mut.exec (RatchetState.setReceiverChainKey their ck) r).2 := by
   unfold RatchetState.setReceiverChainKey
   rcases h1 : r.findReceiverChainIndex their with _ | chainIdx
@@ -776,8 +749,7 @@ theorem sessRepr_messageEncrypt_gen {PQC : Type} (C : Crypto) (codec : SignalMes
     (st st' : SessionState Bytes) (msg : SignalMessage) (hrep : SessRepr st)
     (h : SessionState.messageEncrypt C codec S addresses ptext coins st = (.ok msg, st')) :
     SessRepr st' := by
-  unfold SessionState.messageEncrypt OutgoingTripleRatchet.fromSessionState
-    SessionState.takePqRatchetState at h
+  unfold SessionState.messageEncrypt OutgoingTripleRatchet.fromSessionState SessionState.takePqRatchetState at h
   rcases hsc : st.senderChain with _ | sc
   · simp [hsc] at h
   · simp only [hsc, exec_bind, exec_get, exec_modifyGet] at h
@@ -796,13 +768,11 @@ theorem sessRepr_messageEncrypt_gen {PQC : Type} (C : Crypto) (codec : SignalMes
         · simp only [hs] at h
           rcases hn : sc.chainKey.nextChainKey C.F with _ | next
           · simp [hn] at h
-          · simp only [hn, exec_bind, exec_liftE, exec_set, exec_pure, Prod.mk.injEq,
-              Except.ok.injEq] at h
+          · simp only [hn, exec_bind, exec_liftE, exec_set, exec_pure, Prod.mk.injEq, Except.ok.injEq] at h
             rcases h with ⟨_, rfl⟩
             refine ⟨hrep.1, ?_⟩
             intro sc' hsc'
-            simp only [OutgoingTripleRatchet.applyToSessionState, Option.map_some,
-              Option.some.injEq] at hsc'
+            simp only [OutgoingTripleRatchet.applyToSessionState, Option.map_some, Option.some.injEq] at hsc'
             subst hsc'
             exact hrep.2 sc hsc
 
@@ -873,10 +843,8 @@ theorem messageEncrypt_ok_props_gen {PQC : Type} (C : Crypto) (codec : SignalMes
     (h : SessionState.messageEncrypt C codec S addresses ptext coins st = (.ok msg, st')) :
     SeedsLen32 st' ∧ st'.receiverChains.length ≤ maxReceiverChains ∧
       st'.localIdentity = st.localIdentity ∧ st'.remoteIdentity = st.remoteIdentity ∧
-      ∃ key pm, S.send st.pqRatchetState coins = some (st'.pqRatchetState, key, pm) ∧
-        msg.pqRatchet = pm := by
-  unfold SessionState.messageEncrypt OutgoingTripleRatchet.fromSessionState
-    SessionState.takePqRatchetState at h
+      ∃ key pm, S.send st.pqRatchetState coins = some (st'.pqRatchetState, key, pm) ∧ msg.pqRatchet = pm := by
+  unfold SessionState.messageEncrypt OutgoingTripleRatchet.fromSessionState SessionState.takePqRatchetState at h
   rcases hsc : st.senderChain with _ | sc
   · simp [hsc] at h
   · simp only [hsc, exec_bind, exec_get, exec_modifyGet] at h
@@ -895,16 +863,14 @@ theorem messageEncrypt_ok_props_gen {PQC : Type} (C : Crypto) (codec : SignalMes
         · simp only [hs] at h
           rcases hn : sc.chainKey.nextChainKey C.F with _ | next
           · simp [hn] at h
-          · simp only [hn, exec_bind, exec_liftE, exec_set, exec_pure, Prod.mk.injEq,
-              Except.ok.injEq] at h
+          · simp only [hn, exec_bind, exec_liftE, exec_set, exec_pure, Prod.mk.injEq, Except.ok.injEq] at h
             rcases h with ⟨rfl, rfl⟩
             simp [OutgoingTripleRatchet.applyToSessionState, SeedsLen32] at hseeds ⊢
             exact ⟨hseeds, hlen, rfl⟩
 
 theorem tr_decrypt_ok_props_gen {PQC : Type} (C : Crypto) (S : Spqr Bytes PQC)
     (expected : Option Bytes) (m : SignalMessage) (msgType : MessageType) (coins : BitVec 256)
-    (t t' : TripleRatchet Bytes) (pt : Bytes)
-    (hlen : t.ratchet.receiverChains.length ≤ maxReceiverChains)
+    (t t' : TripleRatchet Bytes) (pt : Bytes) (hlen : t.ratchet.receiverChains.length ≤ maxReceiverChains)
     (h : Mut.exec (TripleRatchet.decrypt C S expected m msgType coins) t = (.ok pt, t')) :
     t'.ratchet.receiverChains.length ≤ maxReceiverChains ∧
       ∃ key, S.recv t.pqrState m.pqRatchet = .ok (t'.pqrState, key) := by
@@ -985,8 +951,7 @@ inductive Role where | alice | bob deriving DecidableEq, Repr
 @[expose] def evalOpen (who : BitVec 32) (sess : Session (List (BitVec 8))) :
     Option (Role × Session (List (BitVec 8))) :=
   match Role.ofWho who with | some r => some (r, sess) | none => none
-@[expose] def storedSession {Addr PQ : Type} (s0 : Session PQ) (calls : List (StoreCall Addr PQ)) :
-    Session PQ :=
+@[expose] def storedSession {Addr PQ : Type} (s0 : Session PQ) (calls : List (StoreCall Addr PQ)) : Session PQ :=
   calls.foldl (fun cur c => match c with | .storeSession _ ⟨some s'⟩ => s' | _ => cur) s0
 @[expose] def inMemAnswers (s : Session (List (BitVec 8))) : StoreAnswers (List (BitVec 8)) Unit where
   loadSession := .ok (some ⟨some s⟩)
@@ -1011,8 +976,7 @@ export Symbolic.Proofs.SpecLemmas.CliPureBytes (   ghostAfterSend
   encPendingPreKey encPendingKyber encSession encodeRecord  RecordPqEmpty RecordRepr )
 end CryptoVerification.E2E.Record
 namespace CryptoVerification.E2E.RecordX
-export Symbolic.Proofs.SpecLemmas.CliPureBytes (SessionScopeP RecordInScopeP InScopeP
-  DeserializeScopeP  )
+export Symbolic.Proofs.SpecLemmas.CliPureBytes (SessionScopeP RecordInScopeP InScopeP DeserializeScopeP  )
 end CryptoVerification.E2E.RecordX
 namespace CryptoVerification.E2E.Reach
 export Symbolic.Proofs.SpecLemmas.CliPureBytes (SessRepr RatchetRepr clampScalar_idem
@@ -1034,8 +998,7 @@ export Symbolic.Proofs.SpecLemmas.CliPureBytes (
     Role  evalOpen storedSession inMemAnswers
    encodeRecord RecordCanonical recordDeserializeOpenSpec)
 namespace Role
-export Symbolic.Proofs.SpecLemmas.CliPureBytes.Role (alice bob ofWho peer
-      ofParty)
+export Symbolic.Proofs.SpecLemmas.CliPureBytes.Role (alice bob ofWho peer ofParty)
 end Role
 end CryptoVerification.E2E.Bin
 namespace CryptoVerification.TripleRatchet.Seeds

@@ -37,8 +37,7 @@ def TRRecvAllCollide (interpretation : ExternInterpretation) (r₀ : ProtocolSet
     (S : OpaqueSymbolSemantics) (who : List Participant) (g : Ghost) (ms₁ : List Move) (τ₁ : List MachineEvent)
     (body : HwBytes) : Prop :=
   (∃ t, t ∈ recvRepresentations interpretation r₀ S g ms₁ body) ∧
-  ∀ g' ∈ PrefixGhosts interpretation r₀ S who g ms₁ τ₁,
-    ∀ t ∈ recvRepresentations interpretation r₀ S g' ms₁ body,
+  ∀ g' ∈ PrefixGhosts interpretation r₀ S who g ms₁ τ₁, ∀ t ∈ recvRepresentations interpretation r₀ S g' ms₁ body,
       RecvCollision interpretation r₀ S g' ms₁ t
 
 end Symbolic.Swarm.CREF.TR.RecvCol

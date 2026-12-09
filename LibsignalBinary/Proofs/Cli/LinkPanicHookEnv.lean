@@ -11,6 +11,7 @@ module
 
 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkPanicHookIo
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Environment & Backtrace Style Helpers (`Cli.LinkPanicHookEnv`)
@@ -31,13 +32,13 @@ namespace LibsignalBinary.Proofs.Cli.LinkPanicHookEnv
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CodeAtomLoaded Dfrac Entails GotSlotFrozen MachineRegs Reaches
   SepPersistent SepProp StackBelow bupd_frame_r
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsTo_append ptsTo_uninit_of_full
   ptsToUninit_add regsOwn roDataAtomLoaded_noRelocs sepConj_mono_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.RustStd (
   aarch64Cas4AcqSpec_frameX16 aarch64Cas4AcqSpec_frameX30
   aarch64_cas4_acqAtom aarch64_cas4_acq_sym_ok
@@ -81,7 +82,7 @@ theorem reaches_drop_discarded {onExit : ProcessOutcome → Prop} {pc : BitVec 6
     (hperm : P ⊢ ptsTo addr .discarded bs ∗ R)
     (hk : Reaches onExit pc R post) :
     Reaches onExit pc P post :=
-  Reaches.mono_pre (Entails.trans hperm (Carbon.sepConj_elim_right _ _)) hk
+  Reaches.mono_pre (Entails.trans hperm (AtomSep.sepConj_elim_right _ _)) hk
 
 /-- Merge two adjacent `.full` `ptsTo` slices in-place inside a `Reaches` precondition. -/
 theorem reaches_merge_ptsTo {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -119,10 +120,7 @@ theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     ptsToU64 outPtr .full 0#64 ∗
     ptsTo (outPtr + 8#64) .full (leBytes64 bufPtr ++ leBytes64 15#64)
 
-@[local simp] theorem cstrFromBytes15Spec_frameX16 (b o : BitVec 64) (d : Dfrac) :
-    (cstrFromBytes15Spec b o d).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem cstrFromBytes15Spec_frameX30 (b o : BitVec 64) (d : Dfrac) :
-    (cstrFromBytes15Spec b o d).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cstrFromBytes15Spec
 
 theorem cstr_from_bytes_with_nul_15_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (bufPtr outPtr : BitVec 64) (dq : Dfrac)
@@ -184,10 +182,7 @@ private theorem truncate56_word64 (p b2 b1 b0 : BitVec 8) (lo : BitVec 32) :
     ⌜rb'.x0 = bufPtr + 14#64⌝ ∗
     ptsTo bufPtr dq (rustBacktraceCStr15 ++ [padByte])
 
-@[local simp] theorem strchrnulRustBtSpec_frameX16 (b : BitVec 64) (d : Dfrac) (p : BitVec 8) :
-    (strchrnulRustBtSpec b d p).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem strchrnulRustBtSpec_frameX30 (b : BitVec 64) (d : Dfrac) (p : BitVec 8) :
-    (strchrnulRustBtSpec b d p).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames strchrnulRustBtSpec
 
 theorem strchrnul_rust_backtrace_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (bufPtr : BitVec 64) (dq : Dfrac) (padByte : BitVec 8)
@@ -222,7 +217,7 @@ theorem strchrnul_rust_backtrace_sym_ok {onExit : ProcessOutcome → Prop} {pl :
     sym_block
     sym_branch hswar1
     · exfalso
-      dsimp only [Carbon.Pure.readSlice, List.drop, List.take] at hswar1
+      dsimp only [AtomSep.Pure.readSlice, List.drop, List.take] at hswar1
       revert hswar1; decide
     · sym_block
       sym_branch hswar2
@@ -278,12 +273,7 @@ theorem strchrnul_rust_backtrace_sym_ok {onExit : ProcessOutcome → Prop} {pl :
     ptsTo bufPtr dqBuf (rustBacktraceCStr15 ++ [padByte]) ∗
     EmptyEnviron pl dqPtr dqNull envpPtr
 
-@[local simp] theorem getenvEmptySpec_frameX16 (pl : LinkPlacement) (b : BitVec 64) (d : Dfrac)
-    (p : BitVec 8) (dp dn : Dfrac) (e : BitVec 64) :
-    (getenvEmptySpec pl b d p dp dn e).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem getenvEmptySpec_frameX30 (pl : LinkPlacement) (b : BitVec 64) (d : Dfrac)
-    (p : BitVec 8) (dp dn : Dfrac) (e : BitVec 64) :
-    (getenvEmptySpec pl b d p dp dn e).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames getenvEmptySpec
 
 theorem getenv_empty_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (bufPtr : BitVec 64) (dqBuf : Dfrac)
@@ -359,12 +349,7 @@ theorem getenv_empty_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     ptsToU8 (pl.atomAddr rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix19ON_BROKEN_PIPE_USED_0Atom.id + 120#64) .full 0#8 ∗
     EmptyEnviron pl dqPtr dqNull envpPtr
 
-@[local simp] theorem unixGetenvEmptySpec_frameX16 (pl : LinkPlacement) (b o : BitVec 64)
-    (db dl dp dn : Dfrac) (pb lf : BitVec 8) (obs : List (BitVec 8)) (e : BitVec 64) :
-    (unixGetenvEmptySpec pl b o db dl dp dn pb lf obs e).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem unixGetenvEmptySpec_frameX30 (pl : LinkPlacement) (b o : BitVec 64)
-    (db dl dp dn : Dfrac) (pb lf : BitVec 8) (obs : List (BitVec 8)) (e : BitVec 64) :
-    (unixGetenvEmptySpec pl b o db dl dp dn pb lf obs e).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames unixGetenvEmptySpec
 
 theorem unix_getenv_empty_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (bufPtr outPtr : BitVec 64)
@@ -463,12 +448,7 @@ and returning `x0 = 2#64` (`BacktraceStyle::Off` / disabled note path). -/
     ptsToU8 (pl.atomAddr rNvNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix19ON_BROKEN_PIPE_USED_0Atom.id + 120#64) .full 0#8 ∗
     EmptyEnviron pl dqPtr dqNull envpPtr
 
-@[local simp] theorem getBacktraceStyleSpec_frameX16 (pl : LinkPlacement)
-    (dl dp dn : Dfrac) (lf : BitVec 8) (e : BitVec 64) :
-    (getBacktraceStyleSpec pl dl dp dn lf e).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem getBacktraceStyleSpec_frameX30 (pl : LinkPlacement)
-    (dl dp dn : Dfrac) (lf : BitVec 8) (e : BitVec 64) :
-    (getBacktraceStyleSpec pl dl dp dn lf e).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames getBacktraceStyleSpec
 
 /-- Reclaim any initialized `.full` stack slice back into `ptsToUninit addr bs.length`. -/
 theorem reaches_uninit_full {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -501,7 +481,7 @@ theorem get_backtrace_style_sym_ok {onExit : ProcessOutcome → Prop} {pl : Link
   have hsub_ctx :
       (ctx ∗ ptsTo (pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_267Atom.id)
         .discarded lanon_1699e6c0cf99637dfdb5a66151c647f0_267Atom.bytes) ⊢ ctx :=
-    Carbon.sepConj_elim_left _ _
+    AtomSep.sepConj_elim_left _ _
   have hcode' :
       (ctx ∗ ptsTo (pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_267Atom.id)
         .discarded lanon_1699e6c0cf99637dfdb5a66151c647f0_267Atom.bytes) ⊢
@@ -544,13 +524,13 @@ theorem get_backtrace_style_sym_ok {onExit : ProcessOutcome → Prop} {pl : Link
     _ | ⟨b8, _ | ⟨b9, _ | ⟨b10, _ | ⟨b11, _ | ⟨b12, _ | ⟨b13, _ | ⟨b14, _ | ⟨padByte, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
   all_goals try (simp at hbufBs; done)
   sym_block
-  dsimp only [Carbon.Pure.writeSlice, Carbon.Pure.readSlice,
+  dsimp only [AtomSep.Pure.writeSlice, AtomSep.Pure.readSlice,
     leBytes64, List.take, List.drop, List.cons_append, List.nil_append]
   sym_step
-  dsimp only [Carbon.Pure.writeSlice, Carbon.Pure.readSlice, leBytes64,
+  dsimp only [AtomSep.Pure.writeSlice, AtomSep.Pure.readSlice, leBytes64,
     List.take, List.drop, List.cons_append, List.nil_append]
   sym_step
-  dsimp only [Carbon.Pure.writeSlice, Carbon.Pure.readSlice, leBytes64,
+  dsimp only [AtomSep.Pure.writeSlice, AtomSep.Pure.readSlice, leBytes64,
     List.take, List.drop, List.cons_append, List.nil_append]
   sym_block
   have hcstr := AbiCallOk.mono_ctx hsub_ctx (cstr_from_bytes_with_nul_15_sym_ok (onExit := onExit)
@@ -605,7 +585,7 @@ theorem get_backtrace_style_sym_ok {onExit : ProcessOutcome → Prop} {pl : Link
   sym_call huenv
   sym_block
   sym_call hcas1
-  rw [← Carbon.sepConj_assoc (P := ctx)]
+  rw [← AtomSep.sepConj_assoc (P := ctx)]
   refine reaches_pure_4th fun ⟨hret_cas1, _⟩ => ?_
   rw [eq_with_x0 _ 0#64 hret_cas1]
   have hfold_pair : ∀ (a b : BitVec 64),

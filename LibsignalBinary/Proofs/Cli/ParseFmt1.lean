@@ -42,12 +42,12 @@ namespace LibsignalBinary.Proofs.Cli.ParseFmt1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Dfrac Entails
   Reaches regsOwn emp ptsTo ptsToU64 ptsToUninit ptsTo_nil ptsTo_append ptsToUninit_zero
   ptsToUninit_add bupd_intro sepExists_intro sepConj_mono_right pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund
@@ -64,10 +64,15 @@ open VerifiedLibraries.RustStd (
   doReserveGrowSpec doReserveGrowSpec_frameX16 doReserveGrowSpec_frameX30
 )
 open CryptoGames.LibsignalSession (SignalProtocolError)
+open LibsignalBinary.Proofs.Common.AllocIfaceDefs (
+  unifiedRdlAllocSpec_frameX16 unifiedRdlAllocSpec_frameX30
+)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.AllocShims (
   rust_no_alloc_shim_in_runtime_ctx rust_alloc_in_runtime_ctx
+  rust_realloc_in_runtime_ctx rust_dealloc_block_in_runtime_ctx
 )
+open LibsignalBinary.Proofs.Cli.AutoCliEngine (CliAllocIface)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   resultOkNeg2Word speTagBaseWord isSpeCopyTag SpeMatchesModel
   SignalProtocolErrorValOwn SignalProtocolErrorOwn ResultNeg2Own RustBoxSliceOwn RustVecU8Own
@@ -107,6 +112,7 @@ open LibsignalBinary.Generated.Cli (
 attribute [local simp]
   rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
   rdlAllocSpec_frameX16 rdlAllocSpec_frameX30
+  unifiedRdlAllocSpec_frameX16 unifiedRdlAllocSpec_frameX30
   memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
   kemPublicKeyLengthSpec_frameX16 kemPublicKeyLengthSpec_frameX30
   doReserveFreshSpec_frameX16 doReserveFreshSpec_frameX30
@@ -145,17 +151,30 @@ theorem kemPublicKeyDecode_spec_normKyberKey (bs : List (BitVec 8)) :
     ptsTo slicePtr dqSlice bs ∗
     m.Heap (physAvail - mallocPhysCost 1568) (slotsAvail - mallocSlotsCost 1568)
 
-theorem kemPublicKeyDeserializeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (kemPublicKeyDeserializeSpec m sretPtr slicePtr dq bs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kemPublicKeyDeserializeSpec
 
-theorem kemPublicKeyDeserializeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (kemPublicKeyDeserializeSpec m sretPtr slicePtr dq bs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private def mkMallocngCliAlloc {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (m : MallocngIface onExit pl) (hpl_rt : RuntimePlacement pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : CliAllocIface onExit pl ctx :=
+  CliAllocIface.ofMallocng m m.mallocStackNeed (Nat.max 64 m.reallocStackNeed) m.freeStackNeed
+    (fun pa sa => rust_alloc_in_runtime_ctx m pa sa hpl_rt hrt hm)
+    (fun ptr bs oldReq pa sa => rust_realloc_in_runtime_ctx m ptr bs oldReq pa sa hpl_rt hrt hm)
+    (fun ptr req pa sa => rust_dealloc_block_in_runtime_ctx m ptr req pa sa hpl_rt hrt hm)
+
+@[expose] def unifiedKemPublicKeyDeserializeSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} (A : CliAllocIface onExit pl ctx) (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac)
+    (bs : List (BitVec 8)) (physAvail slotsAvail : Nat) : AbiSpec where
+  stackNeed := 48 + A.allocStackNeed
+  pre := fun rb =>
+    ⌜rb.x0 = sretPtr ∧ rb.x1 = slicePtr ∧ rb.x2 = BitVec.ofNat 64 bs.length ∧
+      bs.length < 2 ^ 63 ∧ sretPtr.toNat + 48 ≤ 2 ^ 64 ∧ slicePtr.toNat + bs.length ≤ 2 ^ 64 ∧
+      A.allocPhys 1568 ≤ physAvail ∧ A.allocSlots 1568 ≤ slotsAvail⌝ ∗
+    ptsToUninit sretPtr 48 ∗ ptsTo slicePtr dqSlice bs ∗ A.Heap physAvail slotsAvail
+  post := fun _ _ =>
+    ResultNeg2Own A.Block 16 (RustBoxSliceOwn A.Block) sretPtr .full (kemPublicKeyDecode bs) ∗
+    ptsTo slicePtr dqSlice bs ∗
+    A.Heap (physAvail - A.allocPhys 1568) (slotsAvail - A.allocSlots 1568)
 
 private theorem pack_spe_copy_err (block : BitVec 64 → Nat → SepProp)
     (p : BitVec 64) (tag : Nat) (err : SignalProtocolError) (payload40 : List (BitVec 8))
@@ -187,27 +206,28 @@ private theorem byte_eq_of_zext32_eq8 {b : BitVec 8}
 attribute [local irreducible] ResultNeg2Own SignalProtocolErrorOwn RustBoxSliceOwn
 
 set_option maxHeartbeats 400000 in
-theorem kem_public_key_deserialize_code_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+theorem kem_public_key_deserialize_code_gen_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac)
+    (A : CliAllocIface onExit pl ctx) (h1568 : 1568 ≤ A.maxReq)
+    (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac)
     (bs : List (BitVec 8)) (physAvail slotsAvail : Nat)
     (hpl_rt : RuntimePlacement pl) (hno_ven : ∀ id off, pl.veneerAt id off = none)
     (hsym_mc : pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id)
     (hcode : ctx ⊢ CodeAtomLoaded cliKemPubDeserializeAtom pl)
     (hmc_ctx : ctx ⊢ CodeAtomLoaded memcpyAtom pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hklen : AbiCallOk onExit (pl.symAddr kemPublicKeyLengthSym) ctx kemPublicKeyLengthSpec) :
     AbiCallOk onExit (pl.atomAddr cliKemPubDeserializeAtom.id) ctx
-      (kemPublicKeyDeserializeSpec m sretPtr slicePtr dqSlice bs physAvail slotsAvail) := by
+      (unifiedKemPublicKeyDeserializeSpec A sretPtr slicePtr dqSlice bs physAvail slotsAvail) := by
   have v2c := hno_ven cliKemPubDeserializeAtom.id 0x2c
   have v4c := hno_ven cliKemPubDeserializeAtom.id 0x4c
   have v58 := hno_ven cliKemPubDeserializeAtom.id 0x58
   have v6c := hno_ven cliKemPubDeserializeAtom.id 0x6c
   have hshim := rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) hpl_rt hrt
-  have halloc := rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl_rt hrt hm
-  have hheap_drop := m.Heap_mono (phys' := physAvail - mallocPhysCost 1568)
-    (slots' := slotsAvail - mallocSlotsCost 1568) (Nat.sub_le _ _) (Nat.sub_le _ _)
-  apply AbiCallOk.of_exact_stack; intro rb _hsp; dsimp only [kemPublicKeyDeserializeSpec]
+  have halloc := A.alloc_ok physAvail slotsAvail
+  have hheap_drop := A.Heap_mono (pa' := physAvail - A.allocPhys 1568)
+    (sa' := slotsAvail - A.allocSlots 1568) (Nat.sub_le _ _) (Nat.sub_le _ _)
+  apply AbiCallOk.of_exact_stack; intro rb _hsp; dsimp only [unifiedKemPublicKeyDeserializeSpec]
   refine reaches_pull_pure_4
     fun ⟨hx0, hx1, hx2, hlen63, hsret48, hslice_bnd, hphys, hslots⟩ => ?_
   subst hx0 hx1; sym_stack_alloc 48
@@ -220,7 +240,7 @@ theorem kem_public_key_deserialize_code_ok {onExit : ProcessOutcome → Prop} {p
     sym_steps; sym_branch hcbz
     · sym_steps; sym_stack_free; sep_rw [hheap_drop]; sym_ret
       have htag7 : (0x8000000000000007#64 : BitVec 64) = speTagBaseWord + 7#64 := by decide
-      have hspe := pack_spe_copy_err m.Block rb.x0 7 .noKeyTypeIdentifier tail40 hsret48
+      have hspe := pack_spe_copy_err A.Block rb.x0 7 .noKeyTypeIdentifier tail40 hsret48
         (by decide) (spe_match_noKeyType tail40) htail40
       refine Entails.trans ?_ (bupd_intro _); unfold ResultNeg2Own
       dsimp only [ptsToU64] at hspe; rw [← htag7] at hspe
@@ -253,12 +273,12 @@ theorem kem_public_key_deserialize_code_ok {onExit : ProcessOutcome → Prop} {p
           rw [hkret, hx2, h1569]; sym_steps; sym_call hshim; sym_steps
           have hpure_a :
               1 ≤ (1568#64 : BitVec 64).toNat ∧
-              (1568#64 : BitVec 64).toNat ≤ MAX_MALLOC_REQ ∧
+              (1568#64 : BitVec 64).toNat ≤ A.maxReq ∧
               (1#64 : BitVec 64).toNat ≤ 16 ∧
               (1#64 : BitVec 64).toNat ≤ (1568#64 : BitVec 64).toNat ∧
-              mallocPhysCost (1568#64 : BitVec 64).toNat ≤ physAvail ∧
-              mallocSlotsCost (1568#64 : BitVec 64).toNat ≤ slotsAvail :=
-            ⟨by decide, by decide, by decide, by decide, hphys, hslots⟩
+              A.allocPhys (1568#64 : BitVec 64).toNat ≤ physAvail ∧
+              A.allocSlots (1568#64 : BitVec 64).toNat ≤ slotsAvail :=
+            ⟨by decide, h1568, by decide, by decide, hphys, hslots⟩
           sym_call halloc
           sym_open_inv as ⟨hout_ne, _, _, hout_bnd⟩
           obtain ⟨outPtr, hout_eq⟩ := exists_eq_of_ne hout_ne
@@ -319,7 +339,7 @@ theorem kem_public_key_deserialize_code_ok {onExit : ProcessOutcome → Prop} {p
               rw [ptsTo_append (by simp [leBytes64, htail32])]
               simp only [show (leBytes64 rb.x2).length = 8 from rfl, BitVec.add_assoc]; rfl
             sep_rw [Entails.of_eq hjoin40]; sep_rw [Entails.of_eq hcons.symm]; sep_rw [hheap_drop]; sym_ret
-            have hspe := pack_spe_copy_err m.Block rb.x0 33
+            have hspe := pack_spe_copy_err A.Block rb.x0 33
               (.badKeyLength (8#8 :: rest).length) (leBytes64 rb.x2 ++ tail32) hsret48
               (by decide) (spe_match_badKeyLen (8#8 :: rest).length _)
               (by simp [leBytes64, htail32])
@@ -350,7 +370,7 @@ theorem kem_public_key_deserialize_code_ok {onExit : ProcessOutcome → Prop} {p
             simp only [List.length_singleton, BitVec.add_assoc]; rfl
           sep_rw [Entails.of_eq hjoin40]; sep_rw [Entails.of_eq hcons.symm]; sep_rw [hheap_drop]; sym_ret
           have htag31 : (0x800000000000001f#64 : BitVec 64) = speTagBaseWord + 31#64 := by decide
-          have hspe := pack_spe_copy_err m.Block rb.x0 31 (.badKeyType b0) (b0 :: tail39)
+          have hspe := pack_spe_copy_err A.Block rb.x0 31 (.badKeyType b0) (b0 :: tail39)
             hsret48 (by decide) (spe_match_badKeyType b0 _) (by simp [htail39])
           refine Entails.trans ?_ (bupd_intro _); unfold ResultNeg2Own
           dsimp only [ptsToU64] at hspe; rw [← htag31] at hspe
@@ -359,6 +379,22 @@ theorem kem_public_key_deserialize_code_ok {onExit : ProcessOutcome → Prop} {p
           simp only [bne_eq_false_iff_eq] at hneb8
           exact hb0 (byte_eq_of_zext32_eq8 hneb8)
 
+
+theorem kem_public_key_deserialize_code_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac)
+    (bs : List (BitVec 8)) (physAvail slotsAvail : Nat)
+    (hpl_rt : RuntimePlacement pl) (hno_ven : ∀ id off, pl.veneerAt id off = none)
+    (hsym_mc : pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id)
+    (hcode : ctx ⊢ CodeAtomLoaded cliKemPubDeserializeAtom pl)
+    (hmc_ctx : ctx ⊢ CodeAtomLoaded memcpyAtom pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (hklen : AbiCallOk onExit (pl.symAddr kemPublicKeyLengthSym) ctx kemPublicKeyLengthSpec) :
+    AbiCallOk onExit (pl.atomAddr cliKemPubDeserializeAtom.id) ctx
+      (kemPublicKeyDeserializeSpec m sretPtr slicePtr dqSlice bs physAvail slotsAvail) :=
+  kem_public_key_deserialize_code_gen_ok (mkMallocngCliAlloc m hpl_rt hrt hm)
+    (by dsimp [mkMallocngCliAlloc, CliAllocIface.ofMallocng]; decide)
+    sretPtr slicePtr dqSlice bs physAvail slotsAvail hpl_rt hno_ven hsym_mc hcode hmc_ctx hrt hklen
 theorem kem_public_key_deserialize_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac)
@@ -391,43 +427,49 @@ theorem kem_public_key_deserialize_atom_ok {onExit : ProcessOutcome → Prop} {p
     BoxSliceRegsOwn m.Block rb'.x0 rb'.x1 (0x08#8 :: rawBs) ∗
     m.Heap (physAvail - mallocPhysCost outLen) (slotsAvail - mallocSlotsCost outLen)
 
-theorem kemPublicKeySerializeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (rawPtr : BitVec 64) (dq : Dfrac) (rawBs : List (BitVec 8))
-    (pa sa : Nat) :
-    (kemPublicKeySerializeSpec m rawPtr dq rawBs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kemPublicKeySerializeSpec
 
-theorem kemPublicKeySerializeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (rawPtr : BitVec 64) (dq : Dfrac) (rawBs : List (BitVec 8))
-    (pa sa : Nat) :
-    (kemPublicKeySerializeSpec m rawPtr dq rawBs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+@[expose] def unifiedKemPublicKeySerializeSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} (A : CliAllocIface onExit pl ctx) (rawPtr : BitVec 64) (dq : Dfrac)
+    (rawBs : List (BitVec 8)) (physAvail slotsAvail : Nat) : AbiSpec where
+  stackNeed := 48 + A.allocStackNeed
+  pre := fun rb =>
+    let outLen := 1 + rawBs.length
+    ⌜rb.x0 = rawPtr ∧ rb.x1 = BitVec.ofNat 64 rawBs.length ∧
+      rawPtr.toNat + rawBs.length ≤ 2 ^ 64 ∧ outLen ≤ A.maxReq ∧
+      A.allocPhys outLen ≤ physAvail ∧ A.allocSlots outLen ≤ slotsAvail⌝ ∗
+    ptsTo rawPtr dq rawBs ∗ A.Heap physAvail slotsAvail
+  post := fun _ rb' =>
+    let outLen := 1 + rawBs.length
+    ptsTo rawPtr dq rawBs ∗
+    BoxSliceRegsOwn A.Block rb'.x0 rb'.x1 (0x08#8 :: rawBs) ∗
+    A.Heap (physAvail - A.allocPhys outLen) (slotsAvail - A.allocSlots outLen)
 
 set_option maxHeartbeats 400000 in
 set_option maxRecDepth 8192 in
-theorem kem_public_key_serialize_code_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+theorem kem_public_key_serialize_code_gen_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
-    (atom : CodeAtom) (m : MallocngIface onExit pl)
+    (atom : CodeAtom) (A : CliAllocIface onExit pl ctx)
     (rawPtr : BitVec 64) (dq : Dfrac) (rawBs : List (BitVec 8)) (physAvail slotsAvail : Nat)
     (hatom : atom = cliKemPubSerializeAtom ∨ atom = handshakeKemPubSerializeAtom)
     (hpl_rt : RuntimePlacement pl) (hno_ven : ∀ id off, pl.veneerAt id off = none)
     (hsym_mc : pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id)
     (hcode : ctx ⊢ CodeAtomLoaded atom pl)
     (hmc_ctx : ctx ⊢ CodeAtomLoaded memcpyAtom pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx
-      (kemPublicKeySerializeSpec m rawPtr dq rawBs physAvail slotsAvail) := by
+      (unifiedKemPublicKeySerializeSpec A rawPtr dq rawBs physAvail slotsAvail) := by
   have hshim := rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) hpl_rt hrt
-  have halloc := rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl_rt hrt hm
+  have halloc := A.alloc_ok physAvail slotsAvail
   have v34 := hno_ven atom.id 0x34
   have v44 := hno_ven atom.id 0x44
   have v68 := hno_ven atom.id 0x68
   rcases hatom with rfl | rfl <;>
   · apply AbiCallOk.of_exact_stack; intro rb _hsp
-    dsimp only [kemPublicKeySerializeSpec]
+    dsimp only [unifiedKemPublicKeySerializeSpec]
     refine reaches_pull_pure_4 fun ⟨hx0, hx1, hraw_bnd, hout_max, hphys, hslots⟩ => ?_
     subst hx0
-    have hout63 : 1 + rawBs.length < 2 ^ 63 := Nat.lt_of_le_of_lt hout_max max_malloc_req_lt_pow63
+    have hout63 : 1 + rawBs.length < 2 ^ 63 := Nat.lt_of_le_of_lt (Nat.le_trans hout_max A.maxReq_le) max_malloc_req_lt_pow63
     have hraw64 : rawBs.length < 2 ^ 64 := by omega
     have hout64 : 1 + rawBs.length < 2 ^ 64 := by omega
     have hx19_eq : rb.x1 + 1#64 = BitVec.ofNat 64 (1 + rawBs.length) := by
@@ -445,11 +487,11 @@ theorem kem_public_key_serialize_code_ok {onExit : ProcessOutcome → Prop} {pl 
       · sym_steps; sym_call hshim; sym_steps
         have hpure_a :
             1 ≤ (BitVec.ofNat 64 (1 + rawBs.length)).toNat ∧
-            (BitVec.ofNat 64 (1 + rawBs.length)).toNat ≤ MAX_MALLOC_REQ ∧
+            (BitVec.ofNat 64 (1 + rawBs.length)).toNat ≤ A.maxReq ∧
             (1#64 : BitVec 64).toNat ≤ 16 ∧
             (1#64 : BitVec 64).toNat ≤ (BitVec.ofNat 64 (1 + rawBs.length)).toNat ∧
-            mallocPhysCost (BitVec.ofNat 64 (1 + rawBs.length)).toNat ≤ physAvail ∧
-            mallocSlotsCost (BitVec.ofNat 64 (1 + rawBs.length)).toNat ≤ slotsAvail := by
+            A.allocPhys (BitVec.ofNat 64 (1 + rawBs.length)).toNat ≤ physAvail ∧
+            A.allocSlots (BitVec.ofNat 64 (1 + rawBs.length)).toNat ≤ slotsAvail := by
           rw [hout_nat]; exact ⟨by omega, hout_max, by decide, by change 1 ≤ _; omega, hphys, hslots⟩
         sym_call halloc
         sym_open_inv as ⟨hout_ne, _, _, hout_bnd⟩
@@ -503,6 +545,21 @@ theorem kem_public_key_serialize_code_ok {onExit : ProcessOutcome → Prop} {pl 
               · exact pure_sepConj_intro_left ⟨hout63, hout_ne, hout_bnd, rfl⟩ (by sep_cancel)
       · exfalso; rw [bit63_false_of_lt_pow63 hout63] at htbz; simp at htbz
 
+
+theorem kem_public_key_serialize_code_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : MallocngIface onExit pl)
+    (rawPtr : BitVec 64) (dq : Dfrac) (rawBs : List (BitVec 8)) (physAvail slotsAvail : Nat)
+    (hatom : atom = cliKemPubSerializeAtom ∨ atom = handshakeKemPubSerializeAtom)
+    (hpl_rt : RuntimePlacement pl) (hno_ven : ∀ id off, pl.veneerAt id off = none)
+    (hsym_mc : pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id)
+    (hcode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hmc_ctx : ctx ⊢ CodeAtomLoaded memcpyAtom pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx
+      (kemPublicKeySerializeSpec m rawPtr dq rawBs physAvail slotsAvail) :=
+  kem_public_key_serialize_code_gen_ok atom (mkMallocngCliAlloc m hpl_rt hrt hm)
+    rawPtr dq rawBs physAvail slotsAvail hatom hpl_rt hno_ven hsym_mc hcode hmc_ctx hrt
 theorem kem_public_key_serialize_cli_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (m : MallocngIface onExit pl) (rawPtr : BitVec 64) (dq : Dfrac) (rawBs : List (BitVec 8))

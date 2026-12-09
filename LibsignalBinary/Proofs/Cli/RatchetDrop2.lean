@@ -34,12 +34,12 @@ namespace LibsignalBinary.Proofs.Cli.RatchetDrop2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk MachineRegs CalleeSavedPreserved StackBelow
   SepProp SepPersistent Entails Reaches ReachesAt
   regsOwn emp ptsTo ptsToU64 ptsToUninit
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.LibsignalSession (SignalMessage)
 open CryptoGames.LibsignalSessionApi (PreKeySignalMessage)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -48,11 +48,13 @@ open LibsignalBinary.Proofs.Protocol.DefsLayout (
   speTagBaseWord RustBoxSliceOwn OptBoxSliceOwn RustVecU8Own
   PublicKeyAt IdentityKeyAt SignalMessageOwn
 )
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement CliHrmLoadedCtx)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (
+  CliHrmPlacement CliHrmLoadedCtx CliRatchetDecryptLoadedCtx cliHrmLoadedCtx_to_ratchetDecrypt
+)
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
   OptKyberPayloadOwn PreKeySignalMessageOwn CiphertextMessageVal CiphertextMessageOwn
 )
-open LibsignalBinary.Proofs.Cli.RatchetDefs (dropCiphertextAtom ctx_drop_ciphertext_code)
+open LibsignalBinary.Proofs.Cli.RatchetDefs (dropCiphertextAtom rd_ctx_drop_ciphertext_code)
 open LibsignalBinary.Proofs.Cli.RatchetDrop1 (
   dealloc_no_refund_in_hrm_ctx reaches_pure_4th reaches_bind_framed reaches_finish_tail_dealloc
   reaches_forget_ptsTo reaches_merge_uninit reaches_forget_vecHdr24 reaches_forget_pair16
@@ -93,7 +95,7 @@ local macro "drop_vec_cbz_step" atom:ident callOff:num nextOff:num vecPtr:term :
   · have hc_ne : cap ≠ 0 := fun h0 => by subst h0; simp at hcbz
     simp only [hc_ne, ↓reduceIte]
     refine reaches_forget_vec_data bufPtr cap _ (by omega) (by omega) (by sep_frame; exact Entails.rfl) ?_
-    have hven := hpl.no_veneers (Carbon.ObjLink.CodeAtom.id $atom) $callOff
+    have hven := hpl.no_veneers (AtomSep.ObjLink.CodeAtom.id $atom) $callOff
     sym_steps; sym_call (dealloc_no_refund_in_hrm_ctx m bufPtr cap pa sa hpl hrt hm)
     try sym_steps to $nextOff
     refine reaches_forget_vecHdr24 $vecPtr _ _ _ (by sep_frame; exact Entails.rfl) ?_
@@ -101,7 +103,7 @@ local macro "drop_vec_cbz_step" atom:ident callOff:num nextOff:num vecPtr:term :
 
 set_option hygiene false in
 local macro "seq_vec_cbz" "(" atom:ident "," callOff:num "," off2:num "," spE:term "," stCap:term "," vecPtr:term "," bs:term "," inv:term ")" : tactic => `(tactic|
-  refine reaches_bind_framed (nextPc := pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
+  refine reaches_bind_framed (nextPc := pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
     (A := ctx ∗ regsOwn _ ∗ StackBelow $spE $stCap ∗ RustVecU8Own m.Block $vecPtr .full $bs ∗ m.Heap pa sa)
     (Q := ∃ₛ r : MachineRegs, ⌜$inv r⌝ ∗ regsOwn r ∗ StackBelow $spE $stCap ∗ ptsToUninit $vecPtr 24 ∗ m.Heap pa sa)
     (by sep_frame; exact Entails.rfl)
@@ -120,7 +122,7 @@ local macro "drop_box_cbz_step" "(" atom:ident "," callOff:num "," nextOff:num "
   · have hl_ne : ($bs).length ≠ 0 := fun h0 => by rw [h0] at hcbz; simp at hcbz
     simp only [hl_ne, ↓reduceIte]
     refine reaches_forget_ptsTo $bptr ($bs).length (by sep_frame; exact Entails.rfl) rfl ?_
-    have hven := hpl.no_veneers (Carbon.ObjLink.CodeAtom.id $atom) $callOff
+    have hven := hpl.no_veneers (AtomSep.ObjLink.CodeAtom.id $atom) $callOff
     sym_steps; sym_call (dealloc_no_refund_in_hrm_ctx m $bptr ($bs).length pa sa hpl hrt hm)
     try sym_steps to $nextOff
     refine reaches_forget_pair16 $boxPtr _ _ (by sep_frame; exact Entails.rfl) ?_
@@ -128,7 +130,7 @@ local macro "drop_box_cbz_step" "(" atom:ident "," callOff:num "," nextOff:num "
 
 set_option hygiene false in
 local macro "seq_box_cbz" "(" atom:ident "," callOff:num "," off2:num "," spE:term "," stCap:term "," boxPtr:term "," bs:term "," inv:term ")" : tactic => `(tactic|
-  refine reaches_bind_framed (nextPc := pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
+  refine reaches_bind_framed (nextPc := pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
     (A := ctx ∗ regsOwn _ ∗ StackBelow $spE $stCap ∗ RustBoxSliceOwn m.Block $boxPtr .full $bs ∗ m.Heap pa sa)
     (Q := ∃ₛ r : MachineRegs, ⌜$inv r⌝ ∗ regsOwn r ∗ StackBelow $spE $stCap ∗ ptsToUninit $boxPtr 16 ∗ m.Heap pa sa)
     (by sep_frame; exact Entails.rfl)
@@ -141,7 +143,7 @@ local macro "seq_box_cbz" "(" atom:ident "," callOff:num "," off2:num "," spE:te
 
 set_option hygiene false in
 local macro "seq_opt_box_cbz" "(" atom:ident "," callOff:num "," off2:num "," spE:term "," stCap:term "," optPtr:term "," optVal:ident "," inv:term ")" : tactic => `(tactic|
-  refine reaches_bind_framed (nextPc := pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
+  refine reaches_bind_framed (nextPc := pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
     (A := ctx ∗ regsOwn _ ∗ StackBelow $spE $stCap ∗ OptBoxSliceOwn m.Block $optPtr .full $optVal ∗ m.Heap pa sa)
     (Q := ∃ₛ r : MachineRegs, ⌜$inv r⌝ ∗ regsOwn r ∗ StackBelow $spE $stCap ∗ ptsToUninit $optPtr 16 ∗ m.Heap pa sa)
     (by sep_frame; exact Entails.rfl)
@@ -169,17 +171,7 @@ local macro "seq_opt_box_cbz" "(" atom:ident "," callOff:num "," off2:num "," sp
     ⌜rb.x0 = selfPtr⌝ ∗ CiphertextMessageOwn block selfPtr .full cm ∗ heap physAvail slotsAvail
   post := fun _ _ => ptsToUninit selfPtr 248 ∗ heap physAvail slotsAvail
 
-@[simp] theorem dropGlueCiphertextSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64)
-    (cm : CiphertextMessageVal) (pa sa fn : Nat) :
-    (dropGlueCiphertextSpec heap block selfPtr cm pa sa fn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem dropGlueCiphertextSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64)
-    (cm : CiphertextMessageVal) (pa sa fn : Nat) :
-    (dropGlueCiphertextSpec heap block selfPtr cm pa sa fn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueCiphertextSpec
 
 private theorem cap_msb_false {cap : Nat} (h63 : cap < 2 ^ 63) :
     (BitVec.ofNat 64 cap).msb = false := by
@@ -191,7 +183,7 @@ private theorem drop_ciphertext_signal {onExit : ProcessOutcome → Prop} {pl : 
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
     (rb0 : MachineRegs) (sm : SignalMessage) (addrs : Option (List (BitVec 8)))
     (pa sa : Nat) (hsp0 : rb0.sp.toNat % 16 = 0)
-    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl)
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     Reaches onExit (pl.atomAddr dropCiphertextAtom.id)
       (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp (32 + m.freeStackNeed) ∗
@@ -199,7 +191,7 @@ private theorem drop_ciphertext_signal {onExit : ProcessOutcome → Prop} {pl : 
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
         regsOwn rb' ∗ StackBelow rb0.sp (32 + m.freeStackNeed) ∗
         (ptsToUninit rb0.x0 248 ∗ m.Heap pa sa)) := by
-  have hcode : ctx ⊢ CodeAtomLoaded dropCiphertextAtom pl := ctx_drop_ciphertext_code hctx
+  have hcode : ctx ⊢ CodeAtomLoaded dropCiphertextAtom pl := rd_ctx_drop_ciphertext_code hctx
   have hven150 := hpl.no_veneers dropCiphertextAtom.id 0x150
   dsimp only [CiphertextMessageOwn]
   sym_open_inv [SignalMessageOwn, PublicKeyAt]
@@ -272,7 +264,7 @@ private theorem drop_ciphertext_prekey {onExit : ProcessOutcome → Prop} {pl : 
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
     (rb0 : MachineRegs) (pm : PreKeySignalMessage) (innerAddrs : Option (List (BitVec 8)))
     (pa sa : Nat) (hsp0 : rb0.sp.toNat % 16 = 0)
-    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl)
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     Reaches onExit (pl.atomAddr dropCiphertextAtom.id)
       (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp (32 + m.freeStackNeed) ∗
@@ -280,7 +272,7 @@ private theorem drop_ciphertext_prekey {onExit : ProcessOutcome → Prop} {pl : 
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
         regsOwn rb' ∗ StackBelow rb0.sp (32 + m.freeStackNeed) ∗
         (ptsToUninit rb0.x0 248 ∗ m.Heap pa sa)) := by
-  have hcode : ctx ⊢ CodeAtomLoaded dropCiphertextAtom pl := ctx_drop_ciphertext_code hctx
+  have hcode : ctx ⊢ CodeAtomLoaded dropCiphertextAtom pl := rd_ctx_drop_ciphertext_code hctx
   have hven0f0 := hpl.no_veneers dropCiphertextAtom.id 0xf0
   dsimp only [CiphertextMessageOwn]
   sym_open_inv [PreKeySignalMessageOwn, SignalMessageOwn, IdentityKeyAt, PublicKeyAt, RustVecU8Own]
@@ -420,10 +412,10 @@ private theorem drop_ciphertext_prekey {onExit : ProcessOutcome → Prop} {pl : 
       (32 + m.freeStackNeed) hpl hrt hm hsp0 (by omega) rfl (by prove_cs)
       ⟨‹bufPtr_1 ≠ 0#64›, rfl⟩ (by sep_frame)
 
-theorem drop_glue_ciphertext_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+theorem drop_glue_ciphertext_rd_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
     (selfPtr : BitVec 64) (cm : CiphertextMessageVal) (physAvail slotsAvail : Nat)
-    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl)
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     AbiCallOk onExit (pl.atomAddr dropCiphertextAtom.id) ctx
       (dropGlueCiphertextSpec m.Heap m.Block selfPtr cm physAvail slotsAvail m.freeStackNeed) := by
@@ -437,5 +429,15 @@ theorem drop_glue_ciphertext_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
     exact drop_ciphertext_signal m rb0 sm addrs physAvail slotsAvail hsp0 hpl hctx hrt hm
   | preKey pm innerAddrs =>
     exact drop_ciphertext_prekey m rb0 pm innerAddrs physAvail slotsAvail hsp0 hpl hctx hrt hm
+
+theorem drop_glue_ciphertext_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (selfPtr : BitVec 64) (cm : CiphertextMessageVal) (physAvail slotsAvail : Nat)
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
+    AbiCallOk onExit (pl.atomAddr dropCiphertextAtom.id) ctx
+      (dropGlueCiphertextSpec m.Heap m.Block selfPtr cm physAvail slotsAvail m.freeStackNeed) :=
+  drop_glue_ciphertext_rd_ok m selfPtr cm physAvail slotsAvail hpl
+    (cliHrmLoadedCtx_to_ratchetDecrypt hctx) hrt hm
 
 end LibsignalBinary.Proofs.Cli.RatchetDrop2

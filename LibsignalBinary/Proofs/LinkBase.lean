@@ -57,8 +57,8 @@ public section
 namespace LibsignalBinary.Proofs.LinkBase
 
 open Arm64
-open Carbon (SepProp SepPersistent Entails ptsTo)
-open Carbon.ObjLink (
+open AtomSep (SepProp SepPersistent Entails ptsTo)
+open AtomSep.ObjLink (
   LinkPlacement CodeAtomLoaded RODataAtomLoaded GotSlotFrozen RWDataAtomInit BssDataAtomInit
 )
 open VerifiedLibraries.MuslRust (
@@ -100,7 +100,12 @@ open LibsignalBinary.Proofs.Crypto.Spec (
 )
 open LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures (featuresAesStorageSym)
 open LibsignalBinary.Proofs.Crypto.BundleSpec (CryptoFullPlacement CryptoFullLoadedCtx)
-open LibsignalBinary.Proofs.Protocol.Placement (maxLogLevelFilterSym)
+open LibsignalBinary.Proofs.Crypto.Curve25519.Edwards (
+  EdwardsTorsionFreePlacement EdwardsTorsionFreeCtx
+)
+open LibsignalBinary.Proofs.Protocol.Placement (
+  maxLogLevelFilterSym ProtocolPqxdhCanonPlacement
+)
 open LibsignalBinary.Proofs.Protocol.Spec (ProtocolPlacement)
 open LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
   ProtocolFullPlacement ProtocolFullLoadedCtx ProtocolExtRoCtx
@@ -112,10 +117,15 @@ open LibsignalBinary.Proofs.Spqr.BundleLoadedCtx (
 open LibsignalBinary.Proofs.Cli.Base (CliPlacement CliLoadedCtx CliWritableInit)
 open LibsignalBinary.Proofs.Cli.Coins (CoinsPlacement)
 open LibsignalBinary.Proofs.Cli.IoBase (IoPlacement)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement CliHrmLoadedCtx)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (
+  CliHrmPlacement CliHrmLoadedCtx CliHandshakeInitCodeCtx CliTryDecryptCodeCtx
+  CliMainCoreLoadedCtx CliHrmFmtHelpersCtx
+)
 open LibsignalBinary.Proofs.Cli.ParseDefs (growOneDirEntrySym CliParsePlacement CliParseLoadedCtx)
 open LibsignalBinary.Proofs.Cli.StoresDrop1 (CliStoresDropPlacement CliStoresDropLoadedCtx)
-open LibsignalBinary.Proofs.Cli.StoresSpecs (CliStoresPlacement CliStoresLoadedCtx)
+open LibsignalBinary.Proofs.Cli.StoresSpecs (
+  CliStoresPlacement CliStoresLoadedCtx CliStoresDirPutCtx
+)
 open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (
   chainKeyNextChainKeySym CliSpqrSendPlacement CliSpqrSendLoadedCtx
 )
@@ -248,7 +258,8 @@ structure CliStoresTraitSymPlacement (pl : LinkPlacement) : Prop where
 /-- Complete persistent carved code & `.rodata` bundle for `Cli`, `MuslAllocDeps`, `Mallocng` ext,
 and `RustStd` `.init_array` CPU feature constructors (100% primary carved atoms). -/
 @[expose] def CliAllLoadedCtx (pl : LinkPlacement) : SepProp :=
-  CliHrmLoadedCtx pl ∗
+  CliMainCoreLoadedCtx pl ∗
+  CliHrmFmtHelpersCtx pl ∗
   CliParseLoadedCtx pl ∗
   CliStoresDropLoadedCtx pl ∗
   CliStoresLoadedCtx pl ∗
@@ -266,8 +277,11 @@ instance instSepPersistentCliAllLoadedCtx (pl : LinkPlacement) :
     SepPersistent (CliAllLoadedCtx pl) := by
   unfold CliAllLoadedCtx; infer_instance
 
-theorem cliAllLoadedCtx_to_hrm {pl : LinkPlacement} {ctx : SepProp}
-    (h : ctx ⊢ CliAllLoadedCtx pl) : ctx ⊢ CliHrmLoadedCtx pl :=
+theorem cliAllLoadedCtx_to_mainCore {pl : LinkPlacement} {ctx : SepProp}
+    (h : ctx ⊢ CliAllLoadedCtx pl) : ctx ⊢ CliMainCoreLoadedCtx pl :=
+  Entails.trans h (by unfold CliAllLoadedCtx; sep_cancel)
+theorem cliAllLoadedCtx_to_fmtHelpers {pl : LinkPlacement} {ctx : SepProp}
+    (h : ctx ⊢ CliAllLoadedCtx pl) : ctx ⊢ CliHrmFmtHelpersCtx pl :=
   Entails.trans h (by unfold CliAllLoadedCtx; sep_cancel)
 theorem cliAllLoadedCtx_to_parse {pl : LinkPlacement} {ctx : SepProp}
     (h : ctx ⊢ CliAllLoadedCtx pl) : ctx ⊢ CliParseLoadedCtx pl :=
@@ -549,9 +563,7 @@ instance instSepPersistentLibsignalCliCoreLoaded (pl : LinkPlacement)
   RODataAtomLoaded LibsignalBinary.Generated.Spqr.str1_1_off761Atom pl ∗
   RODataAtomLoaded LibsignalBinary.Generated.Spqr.str1_1_off811Atom pl ∗
   RODataAtomLoaded LibsignalBinary.Generated.Protocol.lanon_c518ed943afc4d1f65a73b0e5cb56628_287Atom pl ∗
-  RODataAtomLoaded LibsignalBinary.Generated.Protocol.lanon_c518ed943afc4d1f65a73b0e5cb56628_288Atom pl ∗
   RODataAtomLoaded LibsignalBinary.Generated.Protocol.lanon_c518ed943afc4d1f65a73b0e5cb56628_293Atom pl ∗
-  RODataAtomLoaded LibsignalBinary.Generated.Protocol.lanon_c518ed943afc4d1f65a73b0e5cb56628_294Atom pl ∗
   RODataAtomLoaded LibsignalBinary.Generated.Protocol.lanon_c518ed943afc4d1f65a73b0e5cb56628_321Atom pl ∗
   RODataAtomLoaded LibsignalBinary.Generated.Protocol.str1_1_off5a1Atom pl ∗
   CodeAtomLoaded LibsignalBinary.Generated.Runtime.rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom pl ∗
@@ -570,6 +582,18 @@ instance instSepPersistentLibsignalCliExtraLoaded (pl : LinkPlacement) :
   unfold LibsignalCliExtraLoaded
   infer_instance
 
+/-- Persistent `.rodata` atoms for the two line-sensitive `double_ratchet.rs` panic `Location`
+descriptors (`_288`, `_294`), kept in `LibsignalCliStaticLoaded` and omitted from
+`LibsignalCliExtraLoaded` / `CliNonProtocolLoaded`. -/
+@[expose] def LibsignalCliRatchetPanicLocLoaded (pl : LinkPlacement) : SepProp :=
+  RODataAtomLoaded LibsignalBinary.Generated.Protocol.lanon_c518ed943afc4d1f65a73b0e5cb56628_288Atom pl ∗
+  RODataAtomLoaded LibsignalBinary.Generated.Protocol.lanon_c518ed943afc4d1f65a73b0e5cb56628_294Atom pl
+
+instance instSepPersistentLibsignalCliRatchetPanicLocLoaded (pl : LinkPlacement) :
+    SepPersistent (LibsignalCliRatchetPanicLocLoaded pl) := by
+  unfold LibsignalCliRatchetPanicLocLoaded
+  infer_instance
+
 /-- Complete persistent code, `.rodata`, `.data.rel.ro`, GOT, `.phdr`, and `PT_TLS` `.tdata` bundle
 carved from the static `libsignal-cli` ELF64 image across `LibsignalCliCoreLoaded`, `PanicHook`,
 `Crypto`, `Protocol`, `Spqr`, `Wire`, `Cli`, and `LibsignalCliExtraLoaded`. -/
@@ -579,13 +603,20 @@ carved from the static `libsignal-cli` ELF64 image across `LibsignalCliCoreLoade
   LibsignalCliCoreLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes ∗
   PanicHookLoadedCtx pl ∗
   CryptoFullLoadedCtx pl ∗
+  EdwardsTorsionFreeCtx pl ∗
+  ⌜EdwardsTorsionFreePlacement pl ∧ ProtocolPqxdhCanonPlacement pl⌝ ∗
   ProtocolFullLoadedCtx pl ∗
   ProtocolExtRoCtx pl ∗
   SpqrFullLoadedCtx pl ∗
   SpqrExtRoCtx pl ∗
   WireLoadedCtx pl ∗
   CliAllLoadedCtx pl ∗
+  CliStoresDirPutCtx pl ∗
+  CliHrmLoadedCtx pl ∗
+  CliHandshakeInitCodeCtx pl ∗
+  CliTryDecryptCodeCtx pl ∗
   LibsignalCliExtraLoaded pl ∗
+  LibsignalCliRatchetPanicLocLoaded pl ∗
   KeygenCryptoPrimaryCtx pl ∗
   ProtocolKeygenLoadedCtx pl ∗
   CliKeygenLoadedCtx pl
@@ -604,6 +635,12 @@ theorem libsignalCliStaticLoaded_to_core {pl : LinkPlacement}
     ctx ⊢ LibsignalCliCoreLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes :=
   Entails.trans h (by unfold LibsignalCliStaticLoaded; sep_cancel)
 
+theorem libsignalCliStaticLoaded_to_ratchetPanicLoc {pl : LinkPlacement}
+    {phdrAddr tdataVaddr : BitVec 64} {phdrBytes tdataBytes : List (BitVec 8)} {ctx : SepProp}
+    (h : ctx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) :
+    ctx ⊢ LibsignalCliRatchetPanicLocLoaded pl :=
+  Entails.trans h (by unfold LibsignalCliStaticLoaded; sep_cancel)
+
 theorem libsignalCliStaticLoaded_to_panicHook {pl : LinkPlacement}
     {phdrAddr tdataVaddr : BitVec 64} {phdrBytes tdataBytes : List (BitVec 8)} {ctx : SepProp}
     (h : ctx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) :
@@ -614,6 +651,18 @@ theorem libsignalCliStaticLoaded_to_cryptoFull {pl : LinkPlacement}
     {phdrAddr tdataVaddr : BitVec 64} {phdrBytes tdataBytes : List (BitVec 8)} {ctx : SepProp}
     (h : ctx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) :
     ctx ⊢ CryptoFullLoadedCtx pl :=
+  Entails.trans h (by unfold LibsignalCliStaticLoaded; sep_cancel)
+
+theorem libsignalCliStaticLoaded_to_edwardsTorsionFree {pl : LinkPlacement}
+    {phdrAddr tdataVaddr : BitVec 64} {phdrBytes tdataBytes : List (BitVec 8)} {ctx : SepProp}
+    (h : ctx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) :
+    ctx ⊢ EdwardsTorsionFreeCtx pl :=
+  Entails.trans h (by unfold LibsignalCliStaticLoaded; sep_cancel)
+
+theorem libsignalCliStaticLoaded_to_pqxdhCanonPl {pl : LinkPlacement}
+    {phdrAddr tdataVaddr : BitVec 64} {phdrBytes tdataBytes : List (BitVec 8)} {ctx : SepProp}
+    (h : ctx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) :
+    ctx ⊢ ⌜EdwardsTorsionFreePlacement pl ∧ ProtocolPqxdhCanonPlacement pl⌝ :=
   Entails.trans h (by unfold LibsignalCliStaticLoaded; sep_cancel)
 
 theorem libsignalCliStaticLoaded_to_protocolFull {pl : LinkPlacement}
@@ -650,6 +699,30 @@ theorem libsignalCliStaticLoaded_to_cliAll {pl : LinkPlacement}
     {phdrAddr tdataVaddr : BitVec 64} {phdrBytes tdataBytes : List (BitVec 8)} {ctx : SepProp}
     (h : ctx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) :
     ctx ⊢ CliAllLoadedCtx pl :=
+  Entails.trans h (by unfold LibsignalCliStaticLoaded; sep_cancel)
+
+theorem libsignalCliStaticLoaded_to_cliStoresDirPut {pl : LinkPlacement}
+    {phdrAddr tdataVaddr : BitVec 64} {phdrBytes tdataBytes : List (BitVec 8)} {ctx : SepProp}
+    (h : ctx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) :
+    ctx ⊢ CliStoresDirPutCtx pl :=
+  Entails.trans h (by unfold LibsignalCliStaticLoaded; sep_cancel)
+
+theorem libsignalCliStaticLoaded_to_hrm {pl : LinkPlacement}
+    {phdrAddr tdataVaddr : BitVec 64} {phdrBytes tdataBytes : List (BitVec 8)} {ctx : SepProp}
+    (h : ctx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) :
+    ctx ⊢ CliHrmLoadedCtx pl :=
+  Entails.trans h (by unfold LibsignalCliStaticLoaded; sep_cancel)
+
+theorem libsignalCliStaticLoaded_to_handshakeInit {pl : LinkPlacement}
+    {phdrAddr tdataVaddr : BitVec 64} {phdrBytes tdataBytes : List (BitVec 8)} {ctx : SepProp}
+    (h : ctx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) :
+    ctx ⊢ CliHandshakeInitCodeCtx pl :=
+  Entails.trans h (by unfold LibsignalCliStaticLoaded; sep_cancel)
+
+theorem libsignalCliStaticLoaded_to_tryDecrypt {pl : LinkPlacement}
+    {phdrAddr tdataVaddr : BitVec 64} {phdrBytes tdataBytes : List (BitVec 8)} {ctx : SepProp}
+    (h : ctx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) :
+    ctx ⊢ CliTryDecryptCodeCtx pl :=
   Entails.trans h (by unfold LibsignalCliStaticLoaded; sep_cancel)
 
 theorem libsignalCliStaticLoaded_to_extra {pl : LinkPlacement}

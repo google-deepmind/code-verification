@@ -31,22 +31,24 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.Composed.Refinement
 open CryptoVerification.SignalSession (CliHooks)
 
+open CryptoVerification.LibsignalSpqrV1 (sha256Compress)
+open CryptoVerification.SignalSession (Inputs)
+open DY.Libsignal.Refinement (sha256CompressSymbol shaStateBytes shaStateOfBytes torsionShift
+  x25519PublicKeySymbol)
+
 /-- Replaces `W.C.F` with the FIPS 180-4 SHA-256 block compression function
 `CryptoVerification.LibsignalSpqrV1.sha256Compress` executed by the linked ELF code. -/
 @[expose] def withRealSha256 (W : CliHooks) : CliHooks :=
-  { W with C := { W.C with F := CryptoVerification.LibsignalSpqrV1.sha256Compress } }
+  { W with C := { W.C with F := sha256Compress } }
 
 /-- Per-call domain guard requiring that on any spec-domain transition matching `i`, the model
 transition at `W.C.F` agrees with `CryptoVerification.LibsignalSpqrV1.sha256Compress`
 (`withRealSha256 W`). -/
-abbrev Sha256AgreesOnInput (W : CliHooks)
-    (i : CryptoVerification.SignalSession.Inputs) : Prop :=
+abbrev Sha256AgreesOnInput (W : CliHooks) (i : Inputs) : Prop :=
   ElfGuard.ModelAgreesOnInput ⟨W.C, W.Q⟩ ⟨(withRealSha256 W).C, (withRealSha256 W).Q⟩ i
 
 /-- When `W.C.F` already equals `sha256Compress`, `withRealSha256 W` is `W` itself. -/
-theorem withRealSha256_eq_self_of_eq {W : CliHooks}
-    (hF : W.C.F = CryptoVerification.LibsignalSpqrV1.sha256Compress) :
-    withRealSha256 W = W := by
+theorem withRealSha256_eq_self_of_eq {W : CliHooks} (hF : W.C.F = sha256Compress) : withRealSha256 W = W := by
   cases W with
   | mk C Q =>
     cases C
@@ -56,9 +58,7 @@ theorem withRealSha256_eq_self_of_eq {W : CliHooks}
 
 /-- At `W.C.F = sha256Compress`, the per-call domain guard `Sha256AgreesOnInput W i` is
 equivalent to `True`. -/
-theorem sha256AgreesOnInput_iff_true_of_eq {W : CliHooks}
-    (hF : W.C.F = CryptoVerification.LibsignalSpqrV1.sha256Compress)
-    (i : CryptoVerification.SignalSession.Inputs) :
+theorem sha256AgreesOnInput_iff_true_of_eq {W : CliHooks} (hF : W.C.F = sha256Compress) (i : Inputs) :
     Sha256AgreesOnInput W i ↔ True := by
   unfold Sha256AgreesOnInput ElfGuard.ModelAgreesOnInput
   rw [withRealSha256_eq_self_of_eq hF]
@@ -66,16 +66,12 @@ theorem sha256AgreesOnInput_iff_true_of_eq {W : CliHooks}
 
 /-- When `W` satisfies all 9 closed primitive equations of `realCliHooks`, `W` equals
 `realCliHooks`. -/
-theorem eq_realCliHooks_of_eqs {W : CliHooks}
-    (hF : W.C.F = CryptoVerification.LibsignalSpqrV1.sha256Compress)
-    (hE : W.C.E = CryptoGames.AES256.aes256Enc)
-    (hD : W.C.D = CryptoGames.AES256.aes256Dec)
-    (hX : W.C.X = CryptoGames.RFC7748.x25519Ref)
-    (hPub : W.C.pubKey = CryptoGames.RFC7748.x25519PubFromSecretRef)
+theorem eq_realCliHooks_of_eqs {W : CliHooks} (hF : W.C.F = sha256Compress)
+    (hE : W.C.E = CryptoGames.AES256.aes256Enc) (hD : W.C.D = CryptoGames.AES256.aes256Dec)
+    (hX : W.C.X = CryptoGames.RFC7748.x25519Ref) (hPub : W.C.pubKey = CryptoGames.RFC7748.x25519PubFromSecretRef)
     (hF512 : W.Q.F512 = CryptoGames.SHA512.sha512CompressState)
     (hEnc : W.Q.encaps = CryptoGames.MLKEM.kyber1024EncapsVec)
-    (hDec : W.Q.decaps = CryptoGames.MLKEM.kyber1024DecapsVec)
-    (hK : W.Q.K = CryptoGames.MLKEM.mlkem768Incremental) :
+    (hDec : W.Q.decaps = CryptoGames.MLKEM.kyber1024DecapsVec) (hK : W.Q.K = CryptoGames.MLKEM.mlkem768Incremental) :
     W = realCliHooks := by
   rcases W with ⟨⟨_, _, _, _, _⟩, ⟨_, _, _, _⟩⟩
   dsimp only at hF hE hD hX hPub hF512 hEnc hDec hK
@@ -84,9 +80,7 @@ theorem eq_realCliHooks_of_eqs {W : CliHooks}
 
 /-- At `W = realCliHooks`, the per-call domain guard `RealHooksAgreeOnInput W i` is equivalent
 to `True`. -/
-theorem realHooksAgreeOnInput_iff_true_of_eq {W : CliHooks}
-    (hW : W = realCliHooks)
-    (i : CryptoVerification.SignalSession.Inputs) :
+theorem realHooksAgreeOnInput_iff_true_of_eq {W : CliHooks} (hW : W = realCliHooks) (i : Inputs) :
     RealHooksAgreeOnInput W i ↔ True := by
   subst hW
   refine iff_true_intro ⟨fun _ _ _ _ _ hdom _ _ => ⟨rfl, hdom⟩, ?_⟩
@@ -94,11 +88,9 @@ theorem realHooksAgreeOnInput_iff_true_of_eq {W : CliHooks}
   simp
 
 /-- At `W = realCliHooks`, `elfRelGuarded` equals the unguarded `runFnToRelation` of `cliRun`. -/
-theorem elfRel_eq_runFnToRelation_of_eq
-    (elf : ElfImage) (interp : ExternInterpretation)
+theorem elfRel_eq_runFnToRelation_of_eq (elf : ElfImage) (interp : ExternInterpretation)
     {W : CliHooks} (hW : W = realCliHooks) :
-    elfRelGuarded elf interp W =
-      runFnToRelation (CryptoVerification.SignalSession.cliRun elf) := by
+    elfRelGuarded elf interp W = runFnToRelation (CryptoVerification.SignalSession.cliRun elf) := by
   funext i o
   exact propext (and_iff_left ((realHooksAgreeOnInput_iff_true_of_eq hW i).mpr trivial))
 
@@ -106,24 +98,19 @@ theorem elfRel_eq_runFnToRelation_of_eq
 leaving all other symbols (and malformed argument lists) unchanged. -/
 noncomputable def withRealSha256Interp (interp : ExternInterpretation) : ExternInterpretation :=
   fun sym args =>
-    if sym = DY.Libsignal.Refinement.sha256CompressSymbol then
+    if sym = sha256CompressSymbol then
       match args with
       | [st_b, blk] =>
-        some (DY.Libsignal.Refinement.shaStateBytes
-          (CryptoVerification.LibsignalSpqrV1.sha256Compress
-            (DY.Libsignal.Refinement.shaStateOfBytes st_b) blk))
+        some (shaStateBytes (sha256Compress (shaStateOfBytes st_b) blk))
       | _ => interp sym args
     else interp sym args
 
 private theorem withRealSha256Interp_ne (interp : ExternInterpretation) {sym : String}
-    (hne : sym ≠ DY.Libsignal.Refinement.sha256CompressSymbol)
-    (args : List CryptoProofLib.Refinement.ByteString) :
+    (hne : sym ≠ sha256CompressSymbol) (args : List CryptoProofLib.Refinement.ByteString) :
     withRealSha256Interp interp sym args = interp sym args := by
   simp [withRealSha256Interp, hne]
 
-private theorem word32_of_le_mod_div (w : BitVec 32) :
-    BitVec.ofNat 32
-      (w.toNat % 256 + 256 * (w.toNat >>> 8 % 256) +
+private theorem word32_of_le_mod_div (w : BitVec 32) : BitVec.ofNat 32 (w.toNat % 256 + 256 * (w.toNat >>> 8 % 256) +
         65536 * (w.toNat >>> 16 % 256) + 16777216 * (w.toNat >>> 24 % 256)) = w := by
   apply BitVec.eq_of_toNat_eq
   have hw : w.toNat < 4294967296 := w.isLt
@@ -131,23 +118,21 @@ private theorem word32_of_le_mod_div (w : BitVec 32) :
   omega
 
 /-- Decoding `shaStateBytes s` with `shaStateOfBytes` recovers `s`. -/
-theorem shaStateOfBytes_shaStateBytes (s : CryptoGames.HMAC.ShaState) :
-    DY.Libsignal.Refinement.shaStateOfBytes (DY.Libsignal.Refinement.shaStateBytes s) = s := by
+theorem shaStateOfBytes_shaStateBytes (s : CryptoGames.HMAC.ShaState) : shaStateOfBytes (shaStateBytes s) = s := by
   rcases s with ⟨l, hl⟩
   rcases l with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7, _ | tl⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try (simp at hl)
   apply List.Vector.eq
-  simp [DY.Libsignal.Refinement.shaStateBytes, DY.Libsignal.Refinement.shaStateOfBytes,
+  simp [shaStateBytes, shaStateOfBytes,
     List.Vector.toList, List.Vector.ofFn, List.getD_eq_getElem?_getD, word32_of_le_mod_div]
   rfl
 
 /-- `sha256CompressFunction (withRealSha256Interp interp)` equals `sha256Compress`. -/
 theorem sha256CompressFunction_withRealSha256Interp (interp : ExternInterpretation) :
     DY.Libsignal.Refinement.sha256CompressFunction (withRealSha256Interp interp) =
-      CryptoVerification.LibsignalSpqrV1.sha256Compress := by
+      sha256Compress := by
   funext st blk
-  simp [DY.Libsignal.Refinement.sha256CompressFunction, withRealSha256Interp,
-    shaStateOfBytes_shaStateBytes]
+  simp [DY.Libsignal.Refinement.sha256CompressFunction, withRealSha256Interp, shaStateOfBytes_shaStateBytes]
 
 /-- `HooksMatchInterpretation` lifts from `(interp, W)` to `(withRealSha256Interp interp, withRealSha256 W)`. -/
 theorem hooksMatchInterpretation_withRealSha256 {interp : ExternInterpretation} {W : CliHooks}
@@ -176,21 +161,20 @@ theorem externContractsHoldCli_withRealSha256Interp {interp : ExternInterpretati
     ExternContractsHoldCli (withRealSha256Interp interp) := by
   rcases h with ⟨hlaws, hcanon, htor⟩
   have hne_ag : DY.Libsignal.Refinement.x25519AgreementSymbol ≠
-      DY.Libsignal.Refinement.sha256CompressSymbol := by decide
-  have hne_pk : DY.Libsignal.Refinement.x25519PublicKeySymbol ≠
-      DY.Libsignal.Refinement.sha256CompressSymbol := by decide
+      sha256CompressSymbol := by decide
+  have hne_pk : x25519PublicKeySymbol ≠
+      sha256CompressSymbol := by decide
   have hne_ts : DY.Libsignal.Refinement.x25519TorsionSymbol ≠
-      DY.Libsignal.Refinement.sha256CompressSymbol := by decide
+      sha256CompressSymbol := by decide
   have hne_enc : DY.Libsignal.Refinement.aesCbcEncryptSymbol ≠
-      DY.Libsignal.Refinement.sha256CompressSymbol := by decide
+      sha256CompressSymbol := by decide
   have hne_dec : DY.Libsignal.Refinement.aesCbcDecryptSymbol ≠
-      DY.Libsignal.Refinement.sha256CompressSymbol := by decide
+      sha256CompressSymbol := by decide
   have hne_hm : DY.Libsignal.PQXDH.Refinement.libcruxHmacSymbol ≠
-      DY.Libsignal.Refinement.sha256CompressSymbol := by decide
-  have hts : DY.Libsignal.Refinement.torsionShift (withRealSha256Interp interp) =
-      DY.Libsignal.Refinement.torsionShift interp := by
+      sha256CompressSymbol := by decide
+  have hts : torsionShift (withRealSha256Interp interp) = torsionShift interp := by
     funext point t
-    simp only [DY.Libsignal.Refinement.torsionShift, withRealSha256Interp_ne interp hne_ts]
+    simp only [torsionShift, withRealSha256Interp_ne interp hne_ts]
   refine ⟨?_, ?_, ?_⟩
   · refine
       { x25519_agreement_commutes := fun a b => by
@@ -234,8 +218,8 @@ theorem externContractsHoldCli_withRealSha256Interp {interp : ExternInterpretati
 /-- `initDirs` does not consult `sha256CompressSymbol`, so it is invariant under `withRealSha256Interp`. -/
 theorem initDirs_withRealSha256Interp (interp : ExternInterpretation) (r : ProtocolSetup) :
     initDirs (withRealSha256Interp interp) r = initDirs interp r := by
-  have hne_pk : DY.Libsignal.Refinement.x25519PublicKeySymbol ≠
-      DY.Libsignal.Refinement.sha256CompressSymbol := by decide
+  have hne_pk : x25519PublicKeySymbol ≠
+      sha256CompressSymbol := by decide
   have hpub : pubBytes (withRealSha256Interp interp) = pubBytes interp := by
     funext b
     simp only [pubBytes, withRealSha256Interp_ne interp hne_pk]
@@ -246,8 +230,8 @@ theorem initDirs_withRealSha256Interp (interp : ExternInterpretation) (r : Proto
 theorem validCall_withRealSha256Interp (interp : ExternInterpretation) (r : ProtocolSetup)
     (t : CliTurn) (c : CliCall) :
     ValidCall (withRealSha256Interp interp) r t c ↔ ValidCall interp r t c := by
-  have hne_pk : DY.Libsignal.Refinement.x25519PublicKeySymbol ≠
-      DY.Libsignal.Refinement.sha256CompressSymbol := by decide
+  have hne_pk : x25519PublicKeySymbol ≠
+      sha256CompressSymbol := by decide
   have hpub : pubBytes (withRealSha256Interp interp) = pubBytes interp := by
     funext b
     simp only [pubBytes, withRealSha256Interp_ne interp hne_pk]

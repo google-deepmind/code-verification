@@ -33,8 +33,8 @@ namespace VerifiedLibraries.Mallocng
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 /-! ## 1. Pure Conservation Helpers & `nontrivial_free` `AbiCallOk` Wrapper -/
@@ -293,15 +293,9 @@ abbrev nontrivialFreeSpec (pl : LinkPlacement) (st : Pure.MallocngState)
     (gPos idx physB slotsB : Nat) (hvac : Pure.VacatedSlotState st gPos idx) : AbiSpec :=
   nontrivialFreeSpecAt .gib64 pl st gPos idx physB slotsB hvac
 
-theorem nontrivialFreeSpecAt_frameX30 (vg : VaGranularity) (pl : LinkPlacement) (st : Pure.MallocngState)
-    (gPos idx physB slotsB : Nat) (hvac : Pure.VacatedSlotState st gPos idx) :
-    (nontrivialFreeSpecAt vg pl st gPos idx physB slotsB hvac).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames nontrivialFreeSpecAt
 
-theorem nontrivialFreeSpec_frameX30 (pl : LinkPlacement) (st : Pure.MallocngState)
-    (gPos idx physB slotsB : Nat) (hvac : Pure.VacatedSlotState st gPos idx) :
-    (nontrivialFreeSpec pl st gPos idx physB slotsB hvac).FrameX30 :=
-  nontrivialFreeSpecAt_frameX30 .gib64 pl st gPos idx physB slotsB hvac
+#derive_abi_frames nontrivialFreeSpec
 
 /-- Lifts `nontrivial_free_sym_ok` (`stackRem := 1536`) into `AbiCallOk` (`stackNeed := 1568`) at `vg`. -/
 theorem nontrivial_free_call_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
@@ -693,7 +687,7 @@ theorem FreeBlockOpenPost.openPoolConservation
 /-- Steps `+0x2a0 .. +0x2f4 -> +0x280` of `libc_freeAtom` at granularity `vg`. -/
 theorem step_free_slow_2a0_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {γ : GName} {pl : LinkPlacement}
-    (hpl : MallocngPlacement pl) (deps : MallocngDepsIfaceAt vg onExit pl)
+    (hpl : MallocngPlacement pl) (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {rb0 rb_s : MachineRegs} {st : Pure.MallocngState}
     {gPos idx allocId req off physB slotsB : Nat} {retiredIds : List Nat}
     (hcode_lf : ctx ⊢ CodeAtomLoaded libc_freeAtom pl)
@@ -737,7 +731,7 @@ theorem step_free_slow_2a0_at {vg : VaGranularity} {onExit : ProcessOutcome → 
       x20 := BitVec.ofNat 64 idx } := by
     congr 1
     dsimp only [etaRegs]
-    conv => lhs; rw [Carbon.MachineRegs.eta_eq rb_s, hx19_s, hx20_s, Carbon.SimdRegs.eta_eq rb_s.simd]
+    conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb_s, hx19_s, hx20_s, AtomSep.SimdRegs.eta_eq rb_s.simd]
   rw [hregs0]; dsimp only [etaRegs]
   sym_steps 7
   refine reaches_bind_regs_free fun rb_nf0 hrb_nf0 => ?_
@@ -800,7 +794,7 @@ theorem step_free_slow_2a0_at {vg : VaGranularity} {onExit : ProcessOutcome → 
   -- Step `+0x2c4: mov x20, x0; +0x2c8: mov x19, x1; +0x2cc: add x0, x21, :lo12:__malloc_lock`:
   have hregs_nf1 : regsOwn rb_nf1 =
       regsOwn { rb_nf1 with x0 := uPtr, x1 := uLen, x21 := Obj.pageOf (pl.symAddr "__malloc_lock") } := by
-    congr 1; rw [Carbon.MachineRegs.eta_eq rb_nf1, hx21_nf1]
+    congr 1; rw [AtomSep.MachineRegs.eta_eq rb_nf1, hx21_nf1]
   rw [hregs_nf1]
   sym_steps 3
   have hpage_lock :
@@ -853,7 +847,7 @@ theorem step_free_slow_2a0_at {vg : VaGranularity} {onExit : ProcessOutcome → 
     apply Reaches.assert_pure (φ := uPtr = 0#64 ∧ uLen = 0#64) (by sep_frame)
     rintro ⟨_huPtr0, huLen0⟩
     have hregs_cbz : regsOwn rb_ul1 = regsOwn { rb_ul1 with x19 := 0#64 } := by
-      congr 1; rw [Carbon.MachineRegs.eta_eq rb_ul1, hx19_ul1, huLen0]
+      congr 1; rw [AtomSep.MachineRegs.eta_eq rb_ul1, hx19_ul1, huLen0]
     rw [hregs_cbz]
     sym_step
     refine reaches_bind_regs_free fun rb_280 hrb_280 => ?_
@@ -902,7 +896,7 @@ theorem step_free_slow_2a0_at {vg : VaGranularity} {onExit : ProcessOutcome → 
     have huLen_nz : uLen ≠ 0#64 := by
       intro hz; rw [hz] at huLen_nat; change 0 = unmapPages * 4096 at huLen_nat; omega
     have hregs_cbz : regsOwn rb_ul1 = regsOwn { rb_ul1 with x19 := uLen, x20 := uPtr } := by
-      congr 1; rw [Carbon.MachineRegs.eta_eq rb_ul1, hx19_ul1, hx20_ul1]
+      congr 1; rw [AtomSep.MachineRegs.eta_eq rb_ul1, hx19_ul1, hx20_ul1]
     rw [hregs_cbz]
     sym_branch hcbz
     · exfalso; exact huLen_nz (by simpa using hcbz)
@@ -950,7 +944,7 @@ theorem step_free_slow_2a0_at {vg : VaGranularity} {onExit : ProcessOutcome → 
     -- Step `+0x2dc: mov x21, x0; +0x2e0: mov x1, x19; +0x2e4: mov x0, x20; +0x2e8: ldr w19, [x21]`:
     have hregs_er1 : regsOwn rb_er1 =
         regsOwn { rb_er1 with x0 := tp - 0xa4#64, x19 := uLen, x20 := uPtr } := by
-      congr 1; rw [Carbon.MachineRegs.eta_eq rb_er1, hx0_er1, hx19_er1, hx20_er1]
+      congr 1; rw [AtomSep.MachineRegs.eta_eq rb_er1, hx0_er1, hx19_er1, hx20_er1]
     rw [hregs_er1]; dsimp only [ptsToU32]; sym_steps 4
     refine reaches_bind_regs_free fun rb_mm0 hrb_mm0 => ?_
     have hf_mm0 : FreeFrame rb0 rb_mm0 :=
@@ -963,11 +957,11 @@ theorem step_free_slow_2a0_at {vg : VaGranularity} {onExit : ProcessOutcome → 
     have hx1_mm0 : rb_mm0.x1 = uLen := by rw [hrb_mm0]
     -- Call `+0x2ec: bl munmap`:
     have hmm_ok : AbiCallOk onExit (pl.symAddr "munmap") ctx
-        (munmapVmaSpecAt vg (ptsToUninit uPtr (unmapPages * 4096)) (unmapPages * 4096)) :=
-      AbiCallOk.mono_ctx hdeps_ctx (deps.munmap_vma_ok (ptsToUninit uPtr (unmapPages * 4096)) (unmapPages * 4096))
+        (munmapVmaExactSpecAt vg (ptsToUninit uPtr (unmapPages * 4096)) (unmapPages * 4096)) :=
+      AbiCallOk.mono_ctx hdeps_ctx (deps.munmap_vma_exact_ok (ptsToUninit uPtr (unmapPages * 4096)) (unmapPages * 4096))
     apply Reaches.mono_pre (P' :=
       ctx ∗ regsOwn rb_mm0 ∗ StackBelow rb_mm0.sp 1632 ∗
-        (munmapVmaSpecAt vg (ptsToUninit uPtr (unmapPages * 4096)) (unmapPages * 4096)).pre rb_mm0 ∗
+        (munmapVmaExactSpecAt vg (ptsToUninit uPtr (unmapPages * 4096)) (unmapPages * 4096)).pre rb_mm0 ∗
         (freeStackLocalSep rb0 sp' ∗ tpidrOwn .discarded tp ∗
           ptsTo (tp - 0xa4#64) .full (leBytes32 errnoVal) ∗ ghostNatMapAuth γ st1.allocTable ∗
           sepList (fun aid => ghostNatMapFrag γ aid .full []) (allocId :: retiredIds) ∗
@@ -978,7 +972,7 @@ theorem step_free_slow_2a0_at {vg : VaGranularity} {onExit : ProcessOutcome → 
           sepList (metaAreaSep st'.secret) st'.metaAreas ∗
           sepList (freeMetaNodeSep st'.freeMetaRing) st'.freeMetaRing.zipIdx ∗
           physMem physB ∗ vaSlotsAt vg slotsB ∗ sepList (groupSepAt vg) st'.groups))
-    · dsimp only [munmapVmaSpecAt]
+    · dsimp only [munmapVmaExactSpecAt]
       rw [hsp_eq_mm0, hx0_mm0, hx1_mm0, huLen_nat, pageAlignUp_mul_4096_free]
       have hp_mm : uPtr.toNat % PAGE_SIZE = 0 ∧ 0 < unmapPages * 4096 ∧
           uPtr.toNat + unmapPages * 4096 ≤ USER_VA_LIMIT ∧
@@ -987,16 +981,16 @@ theorem step_free_slow_2a0_at {vg : VaGranularity} {onExit : ProcessOutcome → 
         ⟨huPtr_al, by omega, huPtr_va, MunmapRegion.uninit uPtr (unmapPages * 4096) (by omega)⟩
       sep_frame
     refine step_atom_call26_frameX30
-      (munmapVmaSpecAt_frameX30 vg (ptsToUninit uPtr (unmapPages * 4096)) (unmapPages * 4096))
+      (munmapVmaExactSpecAt_frameX30 vg (ptsToUninit uPtr (unmapPages * 4096)) (unmapPages * 4096))
       hcode_lf (r := ⟨0x2ec, .call26, .sym "munmap" false, 0⟩)
       (by decide +kernel) (by decide) (by decide) rfl (by decide +kernel) (by decide)
-      hsp_mm0 (by dsimp [munmapVmaSpecAt]; decide)
+      hsp_mm0 (by dsimp [munmapVmaExactSpecAt]; decide)
       (by simp [LinkPlacement.callTarget, hpl.ven_lf_munmap, LinkPlacement.targetBase]; exact hmm_ok)
       fun rb_mm1 hcs_mm1 => ?_
     rw [BitVec.add_assoc, show BitVec.ofNat 64 0x2ec + 4#64 = 0x2f0#64 from rfl]
     have hf_mm1 : FreeFrame rb0 rb_mm1 := FreeFrame.of_call hf_mm0 hcs_mm1
-    dsimp only [munmapVmaSpecAt]
-    rw [hsp_eq_mm0]
+    dsimp only [munmapVmaExactSpecAt]
+    rw [hsp_eq_mm0, hx1_mm0, huLen_nat, pageAlignUp_mul_4096_free]
     apply Reaches.assert_pure (φ := rb_mm1.x0 = 0#64) (by sep_frame)
     intro _hx0_mm1
     have hx19_mm1 : rb_mm1.x19 = errnoVal.zeroExtend 64 := by
@@ -1005,7 +999,7 @@ theorem step_free_slow_2a0_at {vg : VaGranularity} {onExit : ProcessOutcome → 
     -- Step `+0x2f0: str w19, [x21]; +0x2f4: b 0x280`:
     have hregs_mm1 : regsOwn rb_mm1 =
         regsOwn { rb_mm1 with x19 := errnoVal.zeroExtend 64, x21 := tp - 0xa4#64 } := by
-      congr 1; rw [Carbon.MachineRegs.eta_eq rb_mm1, hx19_mm1, hx21_mm1]
+      congr 1; rw [AtomSep.MachineRegs.eta_eq rb_mm1, hx19_mm1, hx21_mm1]
     rw [hregs_mm1]
     sym_steps 2
     refine reaches_bind_regs_free fun rb_280 hrb_280 => ?_
@@ -1026,8 +1020,8 @@ theorem step_free_slow_2a0_at {vg : VaGranularity} {onExit : ProcessOutcome → 
         physMem (physB + unmapPages * 4096) := by
       rw [← physMem_add]
     have hslots_merge :
-        (vaSlotsAt vg slotsB ∗ vaSlotsAt vg 2) =
-        vaSlotsAt vg (slotsB + (if 0 < unmapPages then 2 else 0)) := by
+        (vaSlotsAt vg slotsB ∗ vaSlotsAt vg (vmaTokenSlotCost vg (unmapPages * 4096))) =
+        vaSlotsAt vg (slotsB + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0)) := by
       simp only [hunm_pos, ↓reduceIte]
       rw [← vaSlotsAt_add]
     rw [← htbl']
@@ -1038,7 +1032,7 @@ theorem step_free_slow_2a0_at {vg : VaGranularity} {onExit : ProcessOutcome → 
           ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗
           allocMetaStateSepAt vg pl st'
             (physB + unmapPages * 4096)
-            (slotsB + (if 0 < unmapPages then 2 else 0)) ∗
+            (slotsB + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0)) ∗
           sepList (groupSepAt vg) st'.groups) ⊢
         freeBlockSlotOpenPostSepAt vg γ pl st gPos idx allocId req off retiredIds physB slotsB := by
       unfold freeBlockSlotOpenPostSepAt
@@ -1091,7 +1085,7 @@ theorem step_free_slow_2a0 {onExit : ProcessOutcome → Prop}
         (freeBlockSlotOpenPostSep γ pl st gPos idx allocId req off retiredIds physB slotsB)) := by
   intro st1 sp'
   simpa only [allocMetaStateSepAt_gib64, groupSepAt_gib64, freeBlockSlotOpenPostSepAt_gib64] using
-    step_free_slow_2a0_at (vg := .gib64) hpl deps.toAtGib64 hcode_lf hcode_nf hsc_ro hnl0
+    step_free_slow_2a0_at (vg := .gib64) hpl deps.toAtGib64.toCore hcode_lf hcode_nf hsc_ro hnl0
       hdeps_ctx hsp0 hsp_bound hinv hgPos hidx hsl hvac htbl1 hphys1 hma1 hf_s hx19_s hx20_s
 
 end VerifiedLibraries.Mallocng

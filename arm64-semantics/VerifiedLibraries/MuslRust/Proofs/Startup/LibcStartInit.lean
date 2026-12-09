@@ -33,8 +33,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- Persistent code, GOT, and read-only `.init_array` table context for `libc_start_initAtom`. -/
 def libcStartInitRustCtx (pl : LinkPlacement)
@@ -59,13 +59,7 @@ def libcStartInitRustSpec (sNeed : Nat) (P0 P3 : SepProp) : AbiSpec where
   pre := fun _ => P0
   post := fun _ _ => P3
 
-theorem libcStartInitRustSpec_frameX16 (sNeed : Nat) (P0 P3 : SepProp) :
-    (libcStartInitRustSpec sNeed P0 P3).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem libcStartInitRustSpec_frameX30 (sNeed : Nat) (P0 P3 : SepProp) :
-    (libcStartInitRustSpec sNeed P0 P3).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcStartInitRustSpec
 
 /-- Atom-level `BLR` call rule with `FrameX30`, automatic spatial framing (`hperm` via
     `sep_cancel`), and local state transition `P_cur → P_next` at a non-relocated `CodeAtom` offset. -/
@@ -152,12 +146,12 @@ private theorem init_arr_split3 (base fn0 fn1 fn2 : BitVec 64) :
       ptsToU64 (base + 8#64) .discarded fn1 ∗
       ptsToU64 (base + 16#64) .discarded fn2 := by
   rw [List.append_assoc, ptsTo_append (by simp)]
-  have hlen0 : (leBytes64 fn0).length = 8 := Carbon.Pure.leBytes64_length fn0
+  have hlen0 : (leBytes64 fn0).length = 8 := AtomSep.Pure.leBytes64_length fn0
   rw [hlen0]
   change (ptsToU64 base .discarded fn0 ∗
       ptsTo (base + 8#64) .discarded (leBytes64 fn1 ++ leBytes64 fn2)) ⊢ _
   rw [ptsTo_append (by simp)]
-  have hlen1 : (leBytes64 fn1).length = 8 := Carbon.Pure.leBytes64_length fn1
+  have hlen1 : (leBytes64 fn1).length = 8 := AtomSep.Pure.leBytes64_length fn1
   have hadd16 : (base + 8#64) + BitVec.ofNat 64 (leBytes64 fn1).length = base + 16#64 := by
     rw [hlen1, BitVec.add_assoc]
     rfl

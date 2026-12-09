@@ -40,7 +40,7 @@ public section
 
 namespace VerifiedLibraries.CxxAbi
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.Mallocng
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.Mallocng
 
 /-! ## 1. Specifications (`cxxNewNonOomSpec`, `cxxNewAlignedNonOomSpec`) -/
 
@@ -68,15 +68,7 @@ open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.Mallocng
     block ptr req ∗
     heap (physAvail - Pure.mallocPhysCost req) (slotsAvail - Pure.mallocSlotsCost req)
 
-@[simp] theorem cxxNewNonOomSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (cxxNewNonOomSpec heap block physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cxxNewNonOomSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (cxxNewNonOomSpec heap block physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cxxNewNonOomSpec
 
 /-- Non-OOM AAPCS64 aligned `operator new(size, align)` / `operator new[](size, align)`
     (throwing and `nothrow`) contract for `align ∈ {1, 2, 4, 8, 16}` (`rb.x0 = size`,
@@ -107,15 +99,7 @@ open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.Mallocng
     block ptr req ∗
     heap (physAvail - Pure.mallocPhysCost req) (slotsAvail - Pure.mallocSlotsCost req)
 
-@[simp] theorem cxxNewAlignedNonOomSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail maxReq stackNeed : Nat) :
-    (cxxNewAlignedNonOomSpec heap block physAvail slotsAvail maxReq stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cxxNewAlignedNonOomSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail maxReq stackNeed : Nat) :
-    (cxxNewAlignedNonOomSpec heap block physAvail slotsAvail maxReq stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cxxNewAlignedNonOomSpec
 
 /-! ## 2. Pure & Generic Tail-Call Helpers -/
 

@@ -491,6 +491,48 @@ theorem simulateQ_gapDhWithSignFullImpl_runWithGdhSignStep {ιI : Type}
       congr 1; funext p
       exact ih p.1 p.2
 
+private theorem gapDhWithSignExp_fgKeyInd1Key_eq_gen (P : Primitives)
+    (ddh : Bytes → Bytes → Bytes → Bool) (pow8 : Bytes → Bytes)
+    (S : Setup) (A : KeyIndAdversary S)
+    (stepGdh : Bytes → Bytes → (q : KeyIndQuery S) → FgKeyInd1KeySimState S →
+      OracleComp GdhSignSimSpec ((keyIndSpec S).Range q × FgKeyInd1KeySimState S))
+    (stepPure : Bytes → Bytes → Bytes → (q : KeyIndQuery S) → FgKeyInd1KeySimState S →
+      ProbComp ((keyIndSpec S).Range q × FgKeyInd1KeySimState S))
+    (extGdh : Bytes → Bytes → FgKeyInd1KeySimState S → OracleComp GdhSimSpec Bytes)
+    (extPure : Bytes → Bytes → FgKeyInd1KeySimState S → Bytes)
+    (adv : GapDhWithSignAdv)
+    (hRun : ∀ U V, adv.run U V = do
+      let secb ← unifGdhSign ($ᵗ Bool)
+      let (_, finalSt) ← runWithGdhSignStep (stepGdh U V) A.run (FgKeyInd1KeySimState.empty S secb)
+      liftGdhToSign (extGdh U V finalSt))
+    (hStep : ∀ u U V q st, simulateQ (gapDhWithSignFullImpl P u ddh) (stepGdh U V q st) =
+      stepPure u U V q st)
+    (hExt : ∀ U V st, simulateQ (gapDhFullImpl P ddh) (extGdh U V st) = pure (extPure U V st)) :
+    gapDhWithSignExp P ddh pow8 adv =
+    (do
+      let u ← sampleScalar32
+      let v ← sampleScalar32
+      let U := P.x25519Base u
+      let V := P.x25519Base v
+      let secb ← $ᵗ Bool
+      let initSt := FgKeyInd1KeySimState.empty S secb
+      let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+          (StateT (FgKeyInd1KeySimState S) ProbComp) +
+        (fun q => StateT.mk (stepPure u U V q))
+      let (_, finalSt) ← (simulateQ impl A.run).run initSt
+      return (pow8 (extPure U V finalSt) == pow8 (P.x25519 u V))) := by
+  unfold gapDhWithSignExp
+  congr 1; funext u; congr 1; funext v
+  change (simulateQ (gapDhWithSignFullImpl P u ddh)
+      (adv.run (P.x25519Base u) (P.x25519Base v)) >>=
+    fun Z => pure (pow8 Z == pow8 (P.x25519 u (P.x25519Base v)))) = _
+  rw [hRun]
+  simp only [simulateQ_bind, simulateQ_gapDhWithSignFullImpl_unifGdhSign, bind_assoc]
+  congr 1; funext secb
+  rw [simulateQ_gapDhWithSignFullImpl_runWithGdhSignStep P u ddh _ _ (hStep u _ _)]
+  congr 1; funext ⟨_, finalSt⟩
+  rw [simulateQ_gapDhWithSignFullImpl_liftGdhToSign, hExt, pure_bind]
+
 theorem gapDhWithSignExp_fgKeyInd1KeyGapDhAdvAt_eq (P : Primitives)
     (ddh : Bytes → Bytes → Bytes → Bool) (pow8 : Bytes → Bytes)
     (useDh1 : Bool) (targetIdx targetSpkIdx : ℕ)
@@ -508,25 +550,16 @@ theorem gapDhWithSignExp_fgKeyInd1KeyGapDhAdvAt_eq (P : Primitives)
         fgKeyInd1KeySimImpl P u ddh useDh1 targetIdx targetSpkIdx S b.q_total U V
       let (_, finalSt) ← (simulateQ impl A.1.run).run initSt
       return (pow8 (pureExtractCdhFromSimState S P ddh useDh1 b.q_total U V finalSt.sim) ==
-        pow8 (P.x25519 u V))) := by
-  unfold gapDhWithSignExp fgKeyInd1KeyGapDhAdvAt
-  congr 1; funext u
-  congr 1; funext v
-  change (simulateQ (gapDhWithSignFullImpl P u ddh)
-      (fgKeyInd1KeyGapDhRunAt useDh1 targetIdx targetSpkIdx S b A
-        (P.x25519Base u) (P.x25519Base v)) >>=
-    fun Z => pure (pow8 Z == pow8 (P.x25519 u (P.x25519Base v)))) = _
-  unfold fgKeyInd1KeyGapDhRunAt
-  rw [simulateQ_bind, simulateQ_gapDhWithSignFullImpl_unifGdhSign, bind_assoc]
-  congr 1; funext secb
-  rw [simulateQ_bind,
-    simulateQ_gapDhWithSignFullImpl_runWithGdhSignStep P u ddh _ _
-      (simulateQ_gapDhWithSignFullImpl_fgKeyInd1KeyStep P u ddh useDh1 targetIdx targetSpkIdx
-        S b.q_total (P.x25519Base u) (P.x25519Base v)),
-    bind_assoc]
-  congr 1; funext ⟨_, finalSt⟩
-  rw [simulateQ_gapDhWithSignFullImpl_liftGdhToSign,
-    simulateQ_gapDhFullImpl_extractCdhFromSimState, pure_bind]
+        pow8 (P.x25519 u V))) :=
+  gapDhWithSignExp_fgKeyInd1Key_eq_gen P ddh pow8 S A.1
+    (fun U V => fgKeyInd1KeyStep useDh1 targetIdx targetSpkIdx S b.q_total U V)
+    (fun u U V => fgKeyInd1KeyStepPure P u ddh useDh1 targetIdx targetSpkIdx S b.q_total U V)
+    (fun U V st => extractCdhFromSimState S useDh1 b.q_total U V st.sim)
+    (fun U V st => pureExtractCdhFromSimState S P ddh useDh1 b.q_total U V st.sim)
+    (fgKeyInd1KeyGapDhAdvAt useDh1 targetIdx targetSpkIdx S b A) (fun _ _ => rfl)
+    (fun u U V => simulateQ_gapDhWithSignFullImpl_fgKeyInd1KeyStep P u ddh useDh1 targetIdx
+      targetSpkIdx S b.q_total U V)
+    (fun U V st => simulateQ_gapDhFullImpl_extractCdhFromSimState S P ddh useDh1 b.q_total U V st.sim)
 
 theorem gapDhWithSignExp_fgKeyInd1KeyGapDhAdvAtIk_eq (P : Primitives)
     (ddh : Bytes → Bytes → Bytes → Bool) (pow8 : Bytes → Bytes)
@@ -545,25 +578,16 @@ theorem gapDhWithSignExp_fgKeyInd1KeyGapDhAdvAtIk_eq (P : Primitives)
         fgKeyInd1KeySimImplIk P u ddh targetIdx targetPrinIdx S b.q_total U V
       let (_, finalSt) ← (simulateQ impl A.1.run).run initSt
       return (pow8 (pureExtractCdh2FromAdvRoLog ddh b.q_total V U finalSt.sim.advRoLog) ==
-        pow8 (P.x25519 u V))) := by
-  unfold gapDhWithSignExp fgKeyInd1KeyGapDhAdvAtIk
-  congr 1; funext u
-  congr 1; funext v
-  change (simulateQ (gapDhWithSignFullImpl P u ddh)
-      (fgKeyInd1KeyGapDhRunAtIk targetIdx targetPrinIdx S b A
-        (P.x25519Base u) (P.x25519Base v)) >>=
-    fun Z => pure (pow8 Z == pow8 (P.x25519 u (P.x25519Base v)))) = _
-  unfold fgKeyInd1KeyGapDhRunAtIk
-  rw [simulateQ_bind, simulateQ_gapDhWithSignFullImpl_unifGdhSign, bind_assoc]
-  congr 1; funext secb
-  rw [simulateQ_bind,
-    simulateQ_gapDhWithSignFullImpl_runWithGdhSignStep P u ddh _ _
-      (simulateQ_gapDhWithSignFullImpl_fgKeyInd1KeyStepIk P u ddh targetIdx targetPrinIdx
-        S b.q_total (P.x25519Base u) (P.x25519Base v)),
-    bind_assoc]
-  congr 1; funext ⟨_, finalSt⟩
-  rw [simulateQ_gapDhWithSignFullImpl_liftGdhToSign,
-    simulateQ_gapDhFullImpl_extractCdh2FromAdvRoLog, pure_bind]
+        pow8 (P.x25519 u V))) :=
+  gapDhWithSignExp_fgKeyInd1Key_eq_gen P ddh pow8 S A.1
+    (fun U V => fgKeyInd1KeyStepIk targetIdx targetPrinIdx S b.q_total U V)
+    (fun u U V => fgKeyInd1KeyStepPureIk P u ddh targetIdx targetPrinIdx S b.q_total U V)
+    (fun U V st => extractCdh2FromAdvRoLog b.q_total V U st.sim.advRoLog)
+    (fun U V st => pureExtractCdh2FromAdvRoLog ddh b.q_total V U st.sim.advRoLog)
+    (fgKeyInd1KeyGapDhAdvAtIk targetIdx targetPrinIdx S b A) (fun _ _ => rfl)
+    (fun u U V => simulateQ_gapDhWithSignFullImpl_fgKeyInd1KeyStepIk P u ddh targetIdx
+      targetPrinIdx S b.q_total U V)
+    (fun U V st => simulateQ_gapDhFullImpl_extractCdh2FromAdvRoLog P ddh b.q_total V U st.sim.advRoLog)
 
 theorem gapDhWithSignExp_fgKeyInd1KeyGapDhAdvAtOpk_eq (P : Primitives)
     (ddh : Bytes → Bytes → Bytes → Bool) (pow8 : Bytes → Bytes)
@@ -582,25 +606,16 @@ theorem gapDhWithSignExp_fgKeyInd1KeyGapDhAdvAtOpk_eq (P : Primitives)
         fgKeyInd1KeySimImplOpk P u ddh targetIdx targetOpkIdx S b.q_total U V
       let (_, finalSt) ← (simulateQ impl A.1.run).run initSt
       return (pow8 (pureExtractCdh4FromAdvRoLog ddh b.q_total U V finalSt.sim.advRoLog) ==
-        pow8 (P.x25519 u V))) := by
-  unfold gapDhWithSignExp fgKeyInd1KeyGapDhAdvAtOpk
-  congr 1; funext u
-  congr 1; funext v
-  change (simulateQ (gapDhWithSignFullImpl P u ddh)
-      (fgKeyInd1KeyGapDhRunAtOpk targetIdx targetOpkIdx S b A
-        (P.x25519Base u) (P.x25519Base v)) >>=
-    fun Z => pure (pow8 Z == pow8 (P.x25519 u (P.x25519Base v)))) = _
-  unfold fgKeyInd1KeyGapDhRunAtOpk
-  rw [simulateQ_bind, simulateQ_gapDhWithSignFullImpl_unifGdhSign, bind_assoc]
-  congr 1; funext secb
-  rw [simulateQ_bind,
-    simulateQ_gapDhWithSignFullImpl_runWithGdhSignStep P u ddh _ _
-      (simulateQ_gapDhWithSignFullImpl_fgKeyInd1KeyStepOpk P u ddh targetIdx targetOpkIdx
-        S b.q_total (P.x25519Base u) (P.x25519Base v)),
-    bind_assoc]
-  congr 1; funext ⟨_, finalSt⟩
-  rw [simulateQ_gapDhWithSignFullImpl_liftGdhToSign,
-    simulateQ_gapDhFullImpl_extractCdh4FromAdvRoLog, pure_bind]
+        pow8 (P.x25519 u V))) :=
+  gapDhWithSignExp_fgKeyInd1Key_eq_gen P ddh pow8 S A.1
+    (fun U V => fgKeyInd1KeyStepOpk targetIdx targetOpkIdx S b.q_total U V)
+    (fun u U V => fgKeyInd1KeyStepPureOpk P u ddh targetIdx targetOpkIdx S b.q_total U V)
+    (fun U V st => extractCdh4FromAdvRoLog b.q_total U V st.sim.advRoLog)
+    (fun U V st => pureExtractCdh4FromAdvRoLog ddh b.q_total U V st.sim.advRoLog)
+    (fgKeyInd1KeyGapDhAdvAtOpk targetIdx targetOpkIdx S b A) (fun _ _ => rfl)
+    (fun u U V => simulateQ_gapDhWithSignFullImpl_fgKeyInd1KeyStepOpk P u ddh targetIdx
+      targetOpkIdx S b.q_total U V)
+    (fun U V st => simulateQ_gapDhFullImpl_extractCdh4FromAdvRoLog P ddh b.q_total U V st.sim.advRoLog)
 
 /-- One-key `FgSim` oracle implementation overriding `.initPrin` with single-scalar key generation. -/
 @[expose] def pqxdhKeyIndFgImpl1Key (S : Setup) (P : Primitives) :
@@ -868,6 +883,58 @@ theorem evalDist_preSample_V_1Key {S : Setup} {α : Type}
         · rfl
     | _ => exact Or.inl (fun _ => rfl)
 
+private theorem evalDist_preSample_initPrin_1Key {S : Setup} {α : Type}
+    (targetIdx : ℕ) (P : Primitives)
+    (impl : Option Bytes → QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp))
+    (hInit : ∀ opt u, impl opt (.initPrin u) = liftFgBase (fgPreInitPrin1Key true targetIdx opt S P u))
+    (hOther : ∀ q, (∀ u, q ≠ .initPrin u) → ∀ sk, impl (some sk) q = impl none q)
+    (hPres : ∀ q s x, x ∈ support ((impl none q).run s) →
+      hasFiredPrin S targetIdx s → hasFiredPrin S targetIdx x.2)
+    (oa : OracleComp (unifSpec + keyIndSpec S) α) (hst : KeyIndFgCutoffState S)
+    (obs : α × KeyIndFgCutoffState S → ProbComp Bool) :
+    let fullPre (sk : Bytes) := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+        (StateT (KeyIndFgCutoffState S) ProbComp) + impl (some sk)
+    let fullLazy := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+        (StateT (KeyIndFgCutoffState S) ProbComp) + impl none
+    𝒟[sampleScalar32 >>= fun sk => (simulateQ (fullPre sk) oa).run hst >>= obs] =
+    𝒟[(simulateQ fullLazy oa).run hst >>= obs] := by
+  refine evalDist_simulateQ_preSample_slot_eq sampleScalar32 (hasFiredPrin S targetIdx)
+    (impl none) (fun sk => impl (some sk))
+    (fun q s hFired => ⟨?_, fun x hx => hPres q s x hx hFired⟩) (fun q s _ => ?_) oa hst obs
+  · intro sk
+    cases q with
+    | initPrin u =>
+      rw [hInit, hInit]
+      unfold fgPreInitPrin1Key liftFgBase
+      simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, pure_bind, Bool.true_and]
+      by_cases hSlot : (u.val == targetIdx) = true
+      · have hany : s.base.principals.any (fun (idx, _) => idx == u.val) = true := by
+          unfold hasFiredPrin at hFired; rw [beq_iff_eq.mp hSlot]; exact hFired
+        simp [hany]
+      · cases s.base.principals.any (fun (idx, _) => idx == u.val) <;> simp [hSlot]
+    | _ => rw [hOther _ (fun _ h => by cases h)]
+  · cases q with
+    | initPrin u =>
+      rw [hInit]; simp_rw [hInit]
+      by_cases hSlot : (u.val == targetIdx) = true
+      · unfold fgPreInitPrin1Key liftFgBase
+        simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, pure_bind, Bool.true_and]
+        cases s.base.principals.any (fun (idx, _) => idx == u.val)
+        · simp only [Bool.false_eq_true, ↓reduceIte]
+          refine Or.inr ⟨fun obs' => ?_, fun sk x hx => ?_⟩
+          · simp only [hSlot, ↓reduceIte, StateT.run_bind, StateT.run_pure, StateT.run_monadLift,
+              monadLift_self, StateT.run_set, pure_bind, bind_assoc]
+          · simp only [hSlot, ↓reduceIte, StateT.run_bind, StateT.run_pure, StateT.run_monadLift,
+              monadLift_self, StateT.run_set, pure_bind, support_pure, Set.mem_singleton_iff] at hx
+            have hB := (Prod.mk.inj hx).2
+            unfold hasFiredPrin; rw [hB]; simp [hSlot]
+        · exact Or.inl (fun _ => rfl)
+      · refine Or.inl (fun sk => ?_)
+        unfold fgPreInitPrin1Key liftFgBase
+        simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, pure_bind, Bool.true_and]
+        cases s.base.principals.any (fun (idx, _) => idx == u.val) <;> simp [hSlot]
+    | _ => exact Or.inl (fun sk => by rw [hOther _ (fun _ h => by cases h)])
+
 theorem evalDist_preSample_U_dh1_1Key {S : Setup} {α : Type}
     (targetIdx targetSpkIdx : ℕ) (optVsk : Option Bytes) (P : Primitives)
     (oa : OracleComp (unifSpec + keyIndSpec S) α) (hst : KeyIndFgCutoffState S)
@@ -879,50 +946,14 @@ theorem evalDist_preSample_U_dh1_1Key {S : Setup} {α : Type}
         (StateT (KeyIndFgCutoffState S) ProbComp) +
       pqxdhKeyIndFgPreImpl1Key true targetIdx targetSpkIdx none optVsk S P
     𝒟[sampleScalar32 >>= fun uSk => (simulateQ (fullPre uSk) oa).run hst >>= obs] =
-    𝒟[(simulateQ fullLazy oa).run hst >>= obs] := by
-  refine evalDist_simulateQ_preSample_slot_eq
-    sampleScalar32
-    (hasFiredPrin S targetIdx)
-    (pqxdhKeyIndFgPreImpl1Key true targetIdx targetSpkIdx none optVsk S P)
-    (fun uSk => pqxdhKeyIndFgPreImpl1Key true targetIdx targetSpkIdx (some uSk) optVsk S P)
-    (fun q s hFired => ⟨?_, fun x hx =>
-      (pqxdhKeyIndFgPreImpl1Key_preserves_hasFired true targetIdx targetSpkIdx none optVsk P
-        q s x hx).2.1 targetIdx hFired⟩)
-    (fun q s _ => ?_)
+    𝒟[(simulateQ fullLazy oa).run hst >>= obs] :=
+  evalDist_preSample_initPrin_1Key targetIdx P
+    (fun opt => pqxdhKeyIndFgPreImpl1Key true targetIdx targetSpkIdx opt optVsk S P)
+    (fun _ _ => rfl)
+    (fun q hq _ => by cases q with | initPrin u => exact absurd rfl (hq u) | _ => rfl)
+    (fun q s x hx hF => (pqxdhKeyIndFgPreImpl1Key_preserves_hasFired true targetIdx targetSpkIdx
+      none optVsk P q s x hx).2.1 targetIdx hF)
     oa hst obs
-  · intro uSk
-    cases q with
-    | initPrin u =>
-      unfold pqxdhKeyIndFgPreImpl1Key fgPreInitPrin1Key liftFgBase
-      simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, pure_bind, Bool.true_and]
-      by_cases hSlot : (u.val == targetIdx) = true
-      · have hany : s.base.principals.any (fun (idx, _) => idx == u.val) = true := by
-          unfold hasFiredPrin at hFired
-          rw [beq_iff_eq.mp hSlot]; exact hFired
-        simp [hany]
-      · cases s.base.principals.any (fun (idx, _) => idx == u.val) <;> simp [hSlot]
-    | _ => rfl
-  · cases q with
-    | initPrin u =>
-      by_cases hSlot : (u.val == targetIdx) = true
-      · unfold pqxdhKeyIndFgPreImpl1Key fgPreInitPrin1Key liftFgBase
-        simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, pure_bind, Bool.true_and]
-        cases s.base.principals.any (fun (idx, _) => idx == u.val)
-        · simp only [Bool.false_eq_true, ↓reduceIte]
-          refine Or.inr ⟨fun obs' => ?_, fun uSk x hx => ?_⟩
-          · simp only [hSlot, ↓reduceIte, StateT.run_bind, StateT.run_pure, StateT.run_monadLift,
-              monadLift_self, StateT.run_set, pure_bind, bind_assoc]
-          · simp only [hSlot, ↓reduceIte, StateT.run_bind, StateT.run_pure, StateT.run_monadLift,
-              monadLift_self, StateT.run_set, pure_bind,
-              support_pure, Set.mem_singleton_iff] at hx
-            have hB := (Prod.mk.inj hx).2
-            unfold hasFiredPrin; rw [hB]; simp [hSlot]
-        · exact Or.inl (fun _ => rfl)
-      · refine Or.inl (fun uSk => ?_)
-        unfold pqxdhKeyIndFgPreImpl1Key fgPreInitPrin1Key liftFgBase
-        simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, pure_bind, Bool.true_and]
-        cases s.base.principals.any (fun (idx, _) => idx == u.val) <;> simp [hSlot]
-    | _ => exact Or.inl (fun _ => rfl)
 
 theorem evalDist_preSample_U_dh3_1Key {S : Setup} {α : Type}
     (targetIdx targetSpkIdx : ℕ) (optVsk : Option Bytes) (P : Primitives)
@@ -1022,50 +1053,14 @@ theorem evalDist_preSample_U_ik_1Key {S : Setup} {α : Type}
         (StateT (KeyIndFgCutoffState S) ProbComp) +
       pqxdhKeyIndFgPreImpl1KeyIk targetIdx targetPrinIdx none optEkSk S P
     𝒟[sampleScalar32 >>= fun ikSk => (simulateQ (fullPre ikSk) oa).run hst >>= obs] =
-    𝒟[(simulateQ fullLazy oa).run hst >>= obs] := by
-  refine evalDist_simulateQ_preSample_slot_eq
-    sampleScalar32
-    (hasFiredPrin S targetPrinIdx)
-    (pqxdhKeyIndFgPreImpl1KeyIk targetIdx targetPrinIdx none optEkSk S P)
-    (fun ikSk => pqxdhKeyIndFgPreImpl1KeyIk targetIdx targetPrinIdx (some ikSk) optEkSk S P)
-    (fun q s hFired => ⟨?_, fun x hx =>
-      (pqxdhKeyIndFgPreImpl1KeyIk_preserves_hasFired targetIdx targetPrinIdx none optEkSk P
-        q s x hx).1 targetPrinIdx hFired⟩)
-    (fun q s _ => ?_)
+    𝒟[(simulateQ fullLazy oa).run hst >>= obs] :=
+  evalDist_preSample_initPrin_1Key targetPrinIdx P
+    (fun opt => pqxdhKeyIndFgPreImpl1KeyIk targetIdx targetPrinIdx opt optEkSk S P)
+    (fun _ _ => rfl)
+    (fun q hq _ => by cases q with | initPrin u => exact absurd rfl (hq u) | _ => rfl)
+    (fun q s x hx hF => (pqxdhKeyIndFgPreImpl1KeyIk_preserves_hasFired targetIdx targetPrinIdx
+      none optEkSk P q s x hx).1 targetPrinIdx hF)
     oa hst obs
-  · intro ikSk
-    cases q with
-    | initPrin u =>
-      unfold pqxdhKeyIndFgPreImpl1KeyIk fgPreInitPrin1Key liftFgBase
-      simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, pure_bind, Bool.true_and]
-      by_cases hSlot : (u.val == targetPrinIdx) = true
-      · have hany : s.base.principals.any (fun (idx, _) => idx == u.val) = true := by
-          unfold hasFiredPrin at hFired
-          rw [beq_iff_eq.mp hSlot]; exact hFired
-        simp [hany]
-      · cases s.base.principals.any (fun (idx, _) => idx == u.val) <;> simp [hSlot]
-    | _ => rfl
-  · cases q with
-    | initPrin u =>
-      by_cases hSlot : (u.val == targetPrinIdx) = true
-      · unfold pqxdhKeyIndFgPreImpl1KeyIk fgPreInitPrin1Key liftFgBase
-        simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, pure_bind, Bool.true_and]
-        cases s.base.principals.any (fun (idx, _) => idx == u.val)
-        · simp only [Bool.false_eq_true, ↓reduceIte]
-          refine Or.inr ⟨fun obs' => ?_, fun ikSk x hx => ?_⟩
-          · simp only [hSlot, ↓reduceIte, StateT.run_bind, StateT.run_pure, StateT.run_monadLift,
-              monadLift_self, StateT.run_set, pure_bind, bind_assoc]
-          · simp only [hSlot, ↓reduceIte, StateT.run_bind, StateT.run_pure, StateT.run_monadLift,
-              monadLift_self, StateT.run_set, pure_bind,
-              support_pure, Set.mem_singleton_iff] at hx
-            have hB := (Prod.mk.inj hx).2
-            unfold hasFiredPrin; rw [hB]; simp [hSlot]
-        · exact Or.inl (fun _ => rfl)
-      · refine Or.inl (fun ikSk => ?_)
-        unfold pqxdhKeyIndFgPreImpl1KeyIk fgPreInitPrin1Key liftFgBase
-        simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, pure_bind, Bool.true_and]
-        cases s.base.principals.any (fun (idx, _) => idx == u.val) <;> simp [hSlot]
-    | _ => exact Or.inl (fun _ => rfl)
 
 theorem evalDist_preSample_V_opk_1Key {S : Setup} {α : Type}
     (targetIdx targetOpkIdx : ℕ) (optUsk : Option Bytes) (P : Primitives)
@@ -1125,6 +1120,46 @@ theorem evalDist_preSample_V_opk_1Key {S : Setup} {α : Type}
         · rfl
     all_goals exact Or.inl (fun _ => rfl)
 
+private theorem evalDist_runKeyIndFgSim1Key_eq_preSample_gen {S : Setup}
+    (P : Primitives) (A : KeyIndAdversary S)
+    (obs : Bool × Bool × KeyIndFgCutoffState S → ProbComp Bool)
+    (preImpl : Bytes → Bytes → QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp))
+    (midImpl : Bytes → QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp))
+    (hInner : ∀ secb uSk,
+      let uL := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (KeyIndFgCutoffState S) ProbComp)
+      𝒟[sampleScalar32 >>= fun vSk =>
+        (simulateQ (uL + preImpl uSk vSk) A.run).run (KeyIndFgCutoffState.empty S secb) >>=
+          fun x => obs (secb, x.1, x.2)] =
+      𝒟[(simulateQ (uL + midImpl uSk) A.run).run (KeyIndFgCutoffState.empty S secb) >>=
+        fun x => obs (secb, x.1, x.2)])
+    (hOuter : ∀ secb,
+      let uL := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (KeyIndFgCutoffState S) ProbComp)
+      𝒟[sampleScalar32 >>= fun uSk =>
+        (simulateQ (uL + midImpl uSk) A.run).run (KeyIndFgCutoffState.empty S secb) >>=
+          fun x => obs (secb, x.1, x.2)] =
+      𝒟[(simulateQ (uL + pqxdhKeyIndFgImpl1Key S P) A.run).run (KeyIndFgCutoffState.empty S secb) >>=
+        fun x => obs (secb, x.1, x.2)]) :
+    let fullPre (uSk vSk : Bytes) := (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+        (StateT (KeyIndFgCutoffState S) ProbComp) + preImpl uSk vSk
+    𝒟[do
+        let uSk ← sampleScalar32
+        let vSk ← sampleScalar32
+        let secb ← $ᵗ Bool
+        let initSt := KeyIndFgCutoffState.empty S secb
+        let (b', finalHst) ← (simulateQ (fullPre uSk vSk) A.run).run initSt
+        obs (secb, b', finalHst)] =
+    𝒟[runKeyIndFgSim1Key S P A >>= obs] := by
+  intro fullPre
+  unfold runKeyIndFgSim1Key
+  simp only [bind_assoc]
+  rw [OracleComp.evalDist_bind_congr_of_support sampleScalar32 _ _ (fun uSk _ =>
+    OracleComp.evalDist_bind_bind_swap sampleScalar32 ($ᵗ Bool) _),
+    OracleComp.evalDist_bind_bind_swap sampleScalar32 ($ᵗ Bool) _]
+  refine OracleComp.evalDist_bind_congr_of_support ($ᵗ Bool) _ _ (fun secb _ => ?_)
+  rw [OracleComp.evalDist_bind_congr_of_support sampleScalar32 _ _ (fun uSk _ => hInner secb uSk),
+    hOuter secb]
+  simp only [pure_bind]
+
 theorem evalDist_runKeyIndFgSim1Key_eq_preSample_dh1 {S : Setup}
     (uIdx bIdx : ℕ) (P : Primitives) (A : KeyIndAdversary S)
     (obs : Bool × Bool × KeyIndFgCutoffState S → ProbComp Bool) :
@@ -1138,29 +1173,15 @@ theorem evalDist_runKeyIndFgSim1Key_eq_preSample_dh1 {S : Setup}
         let initSt := KeyIndFgCutoffState.empty S secb
         let (b', finalHst) ← (simulateQ (fullPre uSk vSk) A.run).run initSt
         obs (secb, b', finalHst)] =
-    𝒟[runKeyIndFgSim1Key S P A >>= obs] := by
-  intro fullPre
-  unfold runKeyIndFgSim1Key
-  simp only [bind_assoc]
-  rw [OracleComp.evalDist_bind_congr_of_support sampleScalar32 _ _ (fun uSk _ =>
-    OracleComp.evalDist_bind_bind_swap sampleScalar32 ($ᵗ Bool) _)]
-  rw [OracleComp.evalDist_bind_bind_swap sampleScalar32 ($ᵗ Bool) _]
-  refine OracleComp.evalDist_bind_congr_of_support ($ᵗ Bool) _ _ (fun secb _ => ?_)
-  have hV : ∀ uSk,
-      𝒟[sampleScalar32 >>= fun vSk =>
-        (simulateQ (fullPre uSk vSk) A.run).run (KeyIndFgCutoffState.empty S secb) >>= fun x =>
-          obs (secb, x.1, x.2)] =
-      𝒟[(simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget
-          (StateT (KeyIndFgCutoffState S) ProbComp) +
-        pqxdhKeyIndFgPreImpl1Key true uIdx bIdx (some uSk) none S P) A.run).run
-          (KeyIndFgCutoffState.empty S secb) >>= fun x => obs (secb, x.1, x.2)] :=
-    fun uSk => evalDist_preSample_V_1Key true uIdx bIdx (some uSk) P A.run
-      (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2))
-  rw [OracleComp.evalDist_bind_congr_of_support sampleScalar32 _ _ (fun uSk _ => hV uSk)]
-  rw [evalDist_preSample_U_dh1_1Key uIdx bIdx none P A.run
-    (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2))]
-  rw [pqxdhKeyIndFgPreImpl1Key_none_none_eq]
-  simp only [pure_bind]
+    𝒟[runKeyIndFgSim1Key S P A >>= obs] :=
+  evalDist_runKeyIndFgSim1Key_eq_preSample_gen P A obs
+    (fun uSk vSk => pqxdhKeyIndFgPreImpl1Key true uIdx bIdx (some uSk) (some vSk) S P)
+    (fun uSk => pqxdhKeyIndFgPreImpl1Key true uIdx bIdx (some uSk) none S P)
+    (fun secb uSk => evalDist_preSample_V_1Key true uIdx bIdx (some uSk) P A.run _ _)
+    (fun secb => by
+      dsimp only
+      rw [evalDist_preSample_U_dh1_1Key uIdx bIdx none P A.run _ _,
+        pqxdhKeyIndFgPreImpl1Key_none_none_eq])
 
 theorem evalDist_runKeyIndFgSim1Key_eq_preSample_dh3 {S : Setup}
     (sIdx bIdx : ℕ) (P : Primitives) (A : KeyIndAdversary S)
@@ -1175,29 +1196,15 @@ theorem evalDist_runKeyIndFgSim1Key_eq_preSample_dh3 {S : Setup}
         let initSt := KeyIndFgCutoffState.empty S secb
         let (b', finalHst) ← (simulateQ (fullPre uSk vSk) A.run).run initSt
         obs (secb, b', finalHst)] =
-    𝒟[runKeyIndFgSim1Key S P A >>= obs] := by
-  intro fullPre
-  unfold runKeyIndFgSim1Key
-  simp only [bind_assoc]
-  rw [OracleComp.evalDist_bind_congr_of_support sampleScalar32 _ _ (fun uSk _ =>
-    OracleComp.evalDist_bind_bind_swap sampleScalar32 ($ᵗ Bool) _)]
-  rw [OracleComp.evalDist_bind_bind_swap sampleScalar32 ($ᵗ Bool) _]
-  refine OracleComp.evalDist_bind_congr_of_support ($ᵗ Bool) _ _ (fun secb _ => ?_)
-  have hV : ∀ uSk,
-      𝒟[sampleScalar32 >>= fun vSk =>
-        (simulateQ (fullPre uSk vSk) A.run).run (KeyIndFgCutoffState.empty S secb) >>= fun x =>
-          obs (secb, x.1, x.2)] =
-      𝒟[(simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget
-          (StateT (KeyIndFgCutoffState S) ProbComp) +
-        pqxdhKeyIndFgPreImpl1Key false sIdx bIdx (some uSk) none S P) A.run).run
-          (KeyIndFgCutoffState.empty S secb) >>= fun x => obs (secb, x.1, x.2)] :=
-    fun uSk => evalDist_preSample_V_1Key false sIdx bIdx (some uSk) P A.run
-      (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2))
-  rw [OracleComp.evalDist_bind_congr_of_support sampleScalar32 _ _ (fun uSk _ => hV uSk)]
-  rw [evalDist_preSample_U_dh3_1Key sIdx bIdx none P A.run
-    (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2))]
-  rw [pqxdhKeyIndFgPreImpl1Key_none_none_eq]
-  simp only [pure_bind]
+    𝒟[runKeyIndFgSim1Key S P A >>= obs] :=
+  evalDist_runKeyIndFgSim1Key_eq_preSample_gen P A obs
+    (fun uSk vSk => pqxdhKeyIndFgPreImpl1Key false sIdx bIdx (some uSk) (some vSk) S P)
+    (fun uSk => pqxdhKeyIndFgPreImpl1Key false sIdx bIdx (some uSk) none S P)
+    (fun secb uSk => evalDist_preSample_V_1Key false sIdx bIdx (some uSk) P A.run _ _)
+    (fun secb => by
+      dsimp only
+      rw [evalDist_preSample_U_dh3_1Key sIdx bIdx none P A.run _ _,
+        pqxdhKeyIndFgPreImpl1Key_none_none_eq])
 
 /-- Case B (`DH2`) pre-sampling for one-key `FgSim`: samples `ikSk` first (matching `u` in
     `gapDhWithSignExp`) and `ekSk` second (matching `v`). -/
@@ -1215,31 +1222,18 @@ theorem evalDist_runKeyIndFgSim1Key_eq_preSample_dh2 {S : Setup}
         let (b', finalHst) ← (simulateQ (fullPre ikSk ekSk) A.run).run initSt
         obs (secb, b', finalHst)] =
     𝒟[runKeyIndFgSim1Key S P A >>= obs] := by
-  intro fullPre
-  unfold runKeyIndFgSim1Key
-  simp only [bind_assoc]
+  dsimp only
   rw [OracleComp.evalDist_bind_bind_swap sampleScalar32 sampleScalar32 _]
-  rw [OracleComp.evalDist_bind_congr_of_support sampleScalar32 _ _ (fun ekSk _ =>
-    OracleComp.evalDist_bind_bind_swap sampleScalar32 ($ᵗ Bool) _)]
-  rw [OracleComp.evalDist_bind_bind_swap sampleScalar32 ($ᵗ Bool) _]
-  refine OracleComp.evalDist_bind_congr_of_support ($ᵗ Bool) _ _ (fun secb _ => ?_)
-  have hIk : ∀ ekSk,
-      𝒟[sampleScalar32 >>= fun ikSk =>
-        (simulateQ (fullPre ikSk ekSk) A.run).run (KeyIndFgCutoffState.empty S secb) >>= fun x =>
-          obs (secb, x.1, x.2)] =
-      𝒟[(simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget
-          (StateT (KeyIndFgCutoffState S) ProbComp) +
-        pqxdhKeyIndFgPreImpl1Key false sIdx (FgGapDh.Ik.noSpkIdx S) (some ekSk) none S P)
-          A.run).run (KeyIndFgCutoffState.empty S secb) >>= fun x => obs (secb, x.1, x.2)] := by
-    intro ekSk
-    rw [← pqxdhKeyIndFgPreImpl1KeyIk_none_eq sIdx kIdx (some ekSk) P]
-    exact evalDist_preSample_U_ik_1Key sIdx kIdx (some ekSk) P A.run
-      (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2))
-  rw [OracleComp.evalDist_bind_congr_of_support sampleScalar32 _ _ (fun ekSk _ => hIk ekSk)]
-  rw [evalDist_preSample_U_dh3_1Key sIdx (FgGapDh.Ik.noSpkIdx S) none P A.run
-    (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2))]
-  rw [pqxdhKeyIndFgPreImpl1Key_none_none_eq]
-  simp only [pure_bind]
+  exact evalDist_runKeyIndFgSim1Key_eq_preSample_gen P A obs
+    (fun ekSk ikSk => pqxdhKeyIndFgPreImpl1KeyIk sIdx kIdx (some ikSk) (some ekSk) S P)
+    (fun ekSk => pqxdhKeyIndFgPreImpl1Key false sIdx (FgGapDh.Ik.noSpkIdx S) (some ekSk) none S P)
+    (fun secb ekSk => by
+      rw [← pqxdhKeyIndFgPreImpl1KeyIk_none_eq sIdx kIdx (some ekSk) P]
+      exact evalDist_preSample_U_ik_1Key sIdx kIdx (some ekSk) P A.run _ _)
+    (fun secb => by
+      dsimp only
+      rw [evalDist_preSample_U_dh3_1Key sIdx (FgGapDh.Ik.noSpkIdx S) none P A.run _ _,
+        pqxdhKeyIndFgPreImpl1Key_none_none_eq])
 
 theorem evalDist_runKeyIndFgSim1Key_eq_preSample_dh4 {S : Setup}
     (sIdx oIdx : ℕ) (P : Primitives) (A : KeyIndAdversary S)
@@ -1254,31 +1248,17 @@ theorem evalDist_runKeyIndFgSim1Key_eq_preSample_dh4 {S : Setup}
         let initSt := KeyIndFgCutoffState.empty S secb
         let (b', finalHst) ← (simulateQ (fullPre uSk vSk) A.run).run initSt
         obs (secb, b', finalHst)] =
-    𝒟[runKeyIndFgSim1Key S P A >>= obs] := by
-  intro fullPre
-  unfold runKeyIndFgSim1Key
-  simp only [bind_assoc]
-  rw [OracleComp.evalDist_bind_congr_of_support sampleScalar32 _ _ (fun uSk _ =>
-    OracleComp.evalDist_bind_bind_swap sampleScalar32 ($ᵗ Bool) _)]
-  rw [OracleComp.evalDist_bind_bind_swap sampleScalar32 ($ᵗ Bool) _]
-  refine OracleComp.evalDist_bind_congr_of_support ($ᵗ Bool) _ _ (fun secb _ => ?_)
-  have hV : ∀ uSk,
-      𝒟[sampleScalar32 >>= fun vSk =>
-        (simulateQ (fullPre uSk vSk) A.run).run (KeyIndFgCutoffState.empty S secb) >>= fun x =>
-          obs (secb, x.1, x.2)] =
-      𝒟[(simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget
-          (StateT (KeyIndFgCutoffState S) ProbComp) +
-        pqxdhKeyIndFgPreImpl1Key false sIdx (FgGapDh.Opk.noSpkIdx S) (some uSk) none S P)
-          A.run).run (KeyIndFgCutoffState.empty S secb) >>= fun x => obs (secb, x.1, x.2)] := by
-    intro uSk
-    rw [← pqxdhKeyIndFgPreImpl1KeyOpk_none_eq sIdx oIdx (some uSk) P]
-    exact evalDist_preSample_V_opk_1Key sIdx oIdx (some uSk) P A.run
-      (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2))
-  rw [OracleComp.evalDist_bind_congr_of_support sampleScalar32 _ _ (fun uSk _ => hV uSk)]
-  rw [evalDist_preSample_U_dh3_1Key sIdx (FgGapDh.Opk.noSpkIdx S) none P A.run
-    (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2))]
-  rw [pqxdhKeyIndFgPreImpl1Key_none_none_eq]
-  simp only [pure_bind]
+    𝒟[runKeyIndFgSim1Key S P A >>= obs] :=
+  evalDist_runKeyIndFgSim1Key_eq_preSample_gen P A obs
+    (fun uSk vSk => pqxdhKeyIndFgPreImpl1KeyOpk sIdx oIdx (some uSk) (some vSk) S P)
+    (fun uSk => pqxdhKeyIndFgPreImpl1Key false sIdx (FgGapDh.Opk.noSpkIdx S) (some uSk) none S P)
+    (fun secb uSk => by
+      rw [← pqxdhKeyIndFgPreImpl1KeyOpk_none_eq sIdx oIdx (some uSk) P]
+      exact evalDist_preSample_V_opk_1Key sIdx oIdx (some uSk) P A.run _ _)
+    (fun secb => by
+      dsimp only
+      rw [evalDist_preSample_U_dh3_1Key sIdx (FgGapDh.Opk.noSpkIdx S) none P A.run _ _,
+        pqxdhKeyIndFgPreImpl1Key_none_none_eq])
 
 theorem validSpkBundles_length_le (S : Setup)
     {spkBundles : List ((Nat × Nat) × SpkBundleEntry)}
@@ -1487,39 +1467,30 @@ theorem fgRunInitiatePure_clearTargetSecIKAsign (P : Primitives)
   simp only [clearTargetSecIKAsign_base_sessions, clearTargetSecIKAsign_base_principals,
     clearTargetSecIKAsign_base_spkBundles, clearTargetSecIKAsign_base_opkEntries,
     clearTargetSecIKAsign_base_respSessions, clearTargetSecIKAsign_fgL,
-    clearTargetSecIKAsign_advKeyPows]
+    clearTargetSecIKAsign_advKeyPows, find?_idx_map_clearTargetPrinSecSign]
   by_cases hSid : (st.base.sessions.any (fun e => e.sid == sid)) = true
   · simp only [hSid, ↓reduceIte, pure_bind]
-  · simp only [hSid, Bool.false_eq_true, ↓reduceIte, find?_idx_map_clearTargetPrinSecSign]
+  · simp only [hSid, Bool.false_eq_true, ↓reduceIte]
     cases st.base.principals.find? (fun (idx, _) => idx == u.val) with
     | none => simp only [Option.map_none, pure_bind]
     | some p =>
-      rcases p with ⟨idx, uEntry⟩
+      rcases p with ⟨_, uEntry⟩
       simp only [Option.map_some, koskBundleOkTake_map_clearTargetPrinSecSign,
         resolveSigPk_take_map_clearTargetPrinSecSign,
         isHonestUncorruptedPeer_take_map_clearTargetPrinSecSign,
         checkBundleProvenanceTake_map_clearTargetPrinSecSign,
         findHonestPrincipal_take_map_clearTargetPrinSecSign,
         clearTargetPrinSecSign_secIKA0, clearTargetPrinSecSign_ikAPk]
-      by_cases hKosk : (!koskBundleOkTake S P st.base.principals st.base.spkBundles
-          st.base.opkEntries st.advKeyPows bundle) = true
-      · simp only [hKosk, ↓reduceIte, pure_bind]
-      · simp only [hKosk, Bool.false_eq_true, ↓reduceIte, bind_assoc]
-        congr 1; funext ekASkRaw
-        congr 1; funext kemCoins
-        by_cases hSig : (!(P.sigVerify (resolveSigPk P (st.base.principals.take S.N_dh) bundle.ikB)
-              (encodeEC bundle.spkB) bundle.spkSig &&
-            P.sigVerify (resolveSigPk P (st.base.principals.take S.N_dh) bundle.ikB)
-              (encodeKEM bundle.pqspkB) bundle.pqspkSig)) = true
-        · simp only [hSig, ↓reduceIte, pure_bind]
-        · simp only [hSig, Bool.false_eq_true, ↓reduceIte]
-          cases P.kemEncaps bundle.pqspkB kemCoins with
+      split
+      · simp only [pure_bind]
+      · simp only [bind_assoc]; congr 1; funext ekASkRaw; congr 1; funext kemCoins
+        split
+        · simp only [pure_bind]
+        · cases P.kemEncaps bundle.pqspkB kemCoins with
           | none => simp only [pure_bind]
           | some sc =>
             rcases sc with ⟨ss, kemCt⟩
-            simp only [bind_assoc]
-            congr 1; funext ⟨drKeyReal, fgL'⟩
-            congr 1; funext drKeyRand
+            simp only [bind_assoc]; congr 1; funext ⟨drKeyReal, fgL'⟩; congr 1; funext drKeyRand
             cases findHonestPrincipal P (st.base.principals.take S.N_dh) bundle.ikB <;>
               simp only [Option.map_none, Option.map_some, pure_bind] <;> rfl
 
@@ -1535,56 +1506,40 @@ theorem fgRunAcceptOPKPure_clearTargetSecIKAsign (P : Primitives)
     clearTargetSecIKAsign_base_spkBundles, clearTargetSecIKAsign_base_opkEntries,
     clearTargetSecIKAsign_base_seenKyberBaseKeys, clearTargetSecIKAsign_base_sessions,
     clearTargetSecIKAsign_base_respSessions, clearTargetSecIKAsign_fgL,
-    clearTargetSecIKAsign_advKeyPows]
-  by_cases hHdr : (!(hdr.spkId == UInt32.ofNat j.val &&
-       hdr.pqspkId == UInt32.ofNat j.val &&
-       hdr.opkId? == some (UInt32.ofNat o.val) &&
-       hdr.ikAPk.length == 32 &&
-       hdr.ekAPk.length == 32)) = true
-  · simp only [hHdr, ↓reduceIte, pure_bind]
-  · simp only [hHdr, Bool.false_eq_true, ↓reduceIte]
-    by_cases hUsed : (st.base.usedRecvOPK.contains (k.val, j.val, o.val)) = true
-    · simp only [hUsed, ↓reduceIte, pure_bind]
-    · simp only [hUsed, Bool.false_eq_true, ↓reduceIte,
-        koskSenderOkTake_map_clearTargetPrinSecSign, find?_idx_map_clearTargetPrinSecSign]
-      by_cases hKosk : (!koskSenderOkTake S P st.base.principals st.advKeyPows hdr.ikAPk) = true
-      · simp only [hKosk, ↓reduceIte, pure_bind]
-      · simp only [hKosk, Bool.false_eq_true, ↓reduceIte]
-        cases st.base.principals.find? (fun (idx, _) => idx == k.val) with
-        | none => simp only [Option.map_none, pure_bind]
-        | some pk =>
-          rcases pk with ⟨idx, kEntry⟩
-          simp only [Option.map_some]
-          cases st.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-          | none => simp only [pure_bind]
-          | some pb =>
-            rcases pb with ⟨_, bEntry⟩
-            dsimp only
-            cases st.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
-            | none => simp only [pure_bind]
-            | some po =>
-              rcases po with ⟨_, oEntry⟩
-              dsimp only
-              by_cases hCons : oEntry.consumed = true
-              · simp only [hCons, ↓reduceIte, pure_bind]
-              · simp only [hCons, Bool.false_eq_true, ↓reduceIte]
-                by_cases hChk : (!((checkAndMarkKyberBaseKeySeen st.base.seenKyberBaseKeys k.val
-                    hdr.pqspkId hdr.spkId hdr.ekAPk).1 && P.isCanonical hdr.ekAPk &&
-                     P.x25519 (List.replicate 32 0) hdr.ikAPk != List.replicate 32 0 &&
-                     P.x25519 (List.replicate 32 0) hdr.ekAPk != List.replicate 32 0 &&
-                     P.x25519 oEntry.opkSk hdr.ekAPk != List.replicate 32 0)) = true
-                · simp only [hChk, ↓reduceIte, pure_bind]
-                · simp only [hChk, Bool.false_eq_true, ↓reduceIte]
-                  cases P.kemDecaps bEntry.pqspkSk hdr.kemCt with
-                  | none => simp only [pure_bind]
-                  | some ss =>
-                    simp only [clearTargetPrinSecSign_secIKA0, clearTargetPrinSecSign_ikAPk,
-                      findHonestPrincipal_take_map_clearTargetPrinSecSign, bind_assoc]
-                    congr 1; funext ⟨drKey, fgL'⟩
-                    congr 1; funext drKeyRand
-                    cases findHonestPrincipal P (st.base.principals.take S.N_dh) hdr.ikAPk <;>
-                      simp only [Option.map_none, Option.map_some, Option.isSome_none,
-                        Option.isSome_some, pure_bind] <;> rfl
+    clearTargetSecIKAsign_advKeyPows, koskSenderOkTake_map_clearTargetPrinSecSign,
+    find?_idx_map_clearTargetPrinSecSign]
+  iterate 3 (split; · simp only [pure_bind])
+  cases st.base.principals.find? (fun (idx, _) => idx == k.val) with
+  | none => simp only [Option.map_none, pure_bind]
+  | some pk =>
+    rcases pk with ⟨_, kEntry⟩; simp only [Option.map_some]
+    cases st.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+    | none => simp only [pure_bind]
+    | some pb =>
+      rcases pb with ⟨_, bEntry⟩; dsimp only
+      cases st.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
+      | none => simp only [pure_bind]
+      | some po =>
+        rcases po with ⟨_, oEntry⟩; dsimp only
+        by_cases hCons : oEntry.consumed = true
+        · simp only [hCons, ↓reduceIte, pure_bind]
+        simp only [hCons, Bool.false_eq_true, ↓reduceIte]
+        by_cases hRep : (!((checkAndMarkKyberBaseKeySeen st.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId hdr.ekAPk).1 &&
+            P.isCanonical hdr.ekAPk &&
+            P.x25519 (List.replicate 32 0) hdr.ikAPk != List.replicate 32 0 &&
+            P.x25519 (List.replicate 32 0) hdr.ekAPk != List.replicate 32 0 &&
+            P.x25519 oEntry.opkSk hdr.ekAPk != List.replicate 32 0)) = true
+        · simp only [hRep, ↓reduceIte, pure_bind]
+        simp only [hRep, Bool.false_eq_true, ↓reduceIte]
+        cases P.kemDecaps bEntry.pqspkSk hdr.kemCt with
+        | none => simp only [pure_bind]
+        | some ss =>
+          simp only [clearTargetPrinSecSign_secIKA0, clearTargetPrinSecSign_ikAPk,
+            findHonestPrincipal_take_map_clearTargetPrinSecSign, bind_assoc]
+          congr 1; funext ⟨drKey, fgL'⟩; congr 1; funext drKeyRand
+          cases findHonestPrincipal P (st.base.principals.take S.N_dh) hdr.ikAPk <;>
+            simp only [Option.map_none, Option.map_some, Option.isSome_none,
+              Option.isSome_some, pure_bind] <;> rfl
 
 theorem fgRunAcceptNoOPKPure_clearTargetSecIKAsign (P : Primitives)
     (ddh : Bytes → Bytes → Bytes → Bool) (tIdx : ℕ) (S : Setup) (maxLen : ℕ)
@@ -1597,47 +1552,32 @@ theorem fgRunAcceptNoOPKPure_clearTargetSecIKAsign (P : Primitives)
   simp only [clearTargetSecIKAsign_base_usedRecvNoOPK, clearTargetSecIKAsign_base_principals,
     clearTargetSecIKAsign_base_spkBundles, clearTargetSecIKAsign_base_seenKyberBaseKeys,
     clearTargetSecIKAsign_base_sessions, clearTargetSecIKAsign_base_respSessions,
-    clearTargetSecIKAsign_fgL, clearTargetSecIKAsign_advKeyPows]
-  by_cases hHdr : (!(hdr.spkId == UInt32.ofNat j.val &&
-       hdr.pqspkId == UInt32.ofNat j.val &&
-       hdr.opkId? == none &&
-       hdr.ikAPk.length == 32 &&
-       hdr.ekAPk.length == 32)) = true
-  · simp only [hHdr, ↓reduceIte, pure_bind]
-  · simp only [hHdr, Bool.false_eq_true, ↓reduceIte]
-    by_cases hUsed : (st.base.usedRecvNoOPK.contains (k.val, j.val, l.val)) = true
-    · simp only [hUsed, ↓reduceIte, pure_bind]
-    · simp only [hUsed, Bool.false_eq_true, ↓reduceIte,
-        koskSenderOkTake_map_clearTargetPrinSecSign, find?_idx_map_clearTargetPrinSecSign]
-      by_cases hKosk : (!koskSenderOkTake S P st.base.principals st.advKeyPows hdr.ikAPk) = true
-      · simp only [hKosk, ↓reduceIte, pure_bind]
-      · simp only [hKosk, Bool.false_eq_true, ↓reduceIte]
-        cases st.base.principals.find? (fun (idx, _) => idx == k.val) with
-        | none => simp only [Option.map_none, pure_bind]
-        | some pk =>
-          rcases pk with ⟨idx, kEntry⟩
-          simp only [Option.map_some]
-          cases st.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-          | none => simp only [pure_bind]
-          | some pb =>
-            rcases pb with ⟨_, bEntry⟩
-            dsimp only
-            by_cases hChk : (!((checkAndMarkKyberBaseKeySeen st.base.seenKyberBaseKeys k.val
-                hdr.pqspkId hdr.spkId hdr.ekAPk).1 && P.isCanonical hdr.ekAPk &&
-                 P.x25519 (List.replicate 32 0) hdr.ikAPk != List.replicate 32 0 &&
-                 P.x25519 (List.replicate 32 0) hdr.ekAPk != List.replicate 32 0)) = true
-            · simp only [hChk, ↓reduceIte, pure_bind]
-            · simp only [hChk, Bool.false_eq_true, ↓reduceIte]
-              cases P.kemDecaps bEntry.pqspkSk hdr.kemCt with
-              | none => simp only [pure_bind]
-              | some ss =>
-                simp only [clearTargetPrinSecSign_secIKA0, clearTargetPrinSecSign_ikAPk,
-                  findHonestPrincipal_take_map_clearTargetPrinSecSign, bind_assoc]
-                congr 1; funext ⟨drKey, fgL'⟩
-                congr 1; funext drKeyRand
-                cases findHonestPrincipal P (st.base.principals.take S.N_dh) hdr.ikAPk <;>
-                  simp only [Option.map_none, Option.map_some, Option.isSome_none,
-                    Option.isSome_some, pure_bind] <;> rfl
+    clearTargetSecIKAsign_fgL, clearTargetSecIKAsign_advKeyPows,
+    koskSenderOkTake_map_clearTargetPrinSecSign, find?_idx_map_clearTargetPrinSecSign]
+  iterate 3 (split; · simp only [pure_bind])
+  cases st.base.principals.find? (fun (idx, _) => idx == k.val) with
+  | none => simp only [Option.map_none, pure_bind]
+  | some pk =>
+    rcases pk with ⟨_, kEntry⟩; simp only [Option.map_some]
+    cases st.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+    | none => simp only [pure_bind]
+    | some pb =>
+      rcases pb with ⟨_, bEntry⟩; dsimp only
+      by_cases hRep : (!((checkAndMarkKyberBaseKeySeen st.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId hdr.ekAPk).1 &&
+          P.isCanonical hdr.ekAPk &&
+          P.x25519 (List.replicate 32 0) hdr.ikAPk != List.replicate 32 0 &&
+          P.x25519 (List.replicate 32 0) hdr.ekAPk != List.replicate 32 0)) = true
+      · simp only [hRep, ↓reduceIte, pure_bind]
+      simp only [hRep, Bool.false_eq_true, ↓reduceIte]
+      cases P.kemDecaps bEntry.pqspkSk hdr.kemCt with
+      | none => simp only [pure_bind]
+      | some ss =>
+        simp only [clearTargetPrinSecSign_secIKA0, clearTargetPrinSecSign_ikAPk,
+          findHonestPrincipal_take_map_clearTargetPrinSecSign, bind_assoc]
+        congr 1; funext ⟨drKey, fgL'⟩; congr 1; funext drKeyRand
+        cases findHonestPrincipal P (st.base.principals.take S.N_dh) hdr.ikAPk <;>
+          simp only [Option.map_none, Option.map_some, Option.isSome_none,
+            Option.isSome_some, pure_bind] <;> rfl
 
 @[expose] def isNonIdentityQuery {S : Setup} : KeyIndQuery S → Bool
   | .initPrin _   => false
@@ -1654,26 +1594,22 @@ theorem fgKeyIndStepPure_clearTargetSecIKAsign (P : Primitives)
       (fgKeyIndStepPure P ddh useDh1 targetIdx targetSpkIdx S maxLen U V q st >>=
         fun p => pure (p.1, clearTargetSecIKAsign tIdx p.2)) := by
   cases q with
-  | initPrin _ => cases hq
-  | corruptIK _ => cases hq
-  | genSPK _ _ => cases hq
+  | initPrin _ | corruptIK _ | genSPK _ _ => cases hq
   | genOPK u j o =>
-    dsimp only [fgKeyIndStepPure]
-    simp only [clearTargetSecIKAsign_base_opkEntries]
+    dsimp only [fgKeyIndStepPure]; simp only [clearTargetSecIKAsign_base_opkEntries]
     by_cases hAny : (st.base.opkEntries.any (fun (k, _) => k == (u.val, j.val, o.val))) = true
     · simp only [hAny, ↓reduceIte, pure_bind]
-    · simp only [hAny, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
-      rfl
+    · simp only [hAny, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]; rfl
   | initiateOPK u i bundle =>
     dsimp only [fgKeyIndStepPure]
-    cases hOpt : bundle.opkB?.isNone
+    cases bundle.opkB?.isNone
     · simp only [Bool.false_eq_true, ↓reduceIte]
       exact fgRunInitiatePure_clearTargetSecIKAsign P ddh useDh1 targetIdx tIdx S maxLen U
         (.sendOPK u i) u bundle st
     · simp only [↓reduceIte, pure_bind]
   | initiateNoOPK u i bundle =>
     dsimp only [fgKeyIndStepPure]
-    cases hOpt : bundle.opkB?.isSome
+    cases bundle.opkB?.isSome
     · simp only [Bool.false_eq_true, ↓reduceIte]
       exact fgRunInitiatePure_clearTargetSecIKAsign P ddh useDh1 targetIdx tIdx S maxLen U
         (.sendNoOPK u i) u bundle st
@@ -1685,65 +1621,58 @@ theorem fgKeyIndStepPure_clearTargetSecIKAsign (P : Primitives)
   | testSession sid =>
     have hTest : isKeyIndSessionTestable (clearTargetSecIKAsign tIdx st).base sid =
         isKeyIndSessionTestable st.base sid := rfl
-    dsimp only [fgKeyIndStepPure]
-    rw [hTest]
+    dsimp only [fgKeyIndStepPure]; rw [hTest]
     simp only [clearTargetSecIKAsign_base_sessions, clearTargetSecIKAsign_base_respSessions,
       clearTargetSecIKAsign_base_secb]
     by_cases hF : (!isKeyIndSessionTestable st.base sid) = true
     · simp only [hF, ↓reduceIte, pure_bind]
     · simp only [hF, Bool.false_eq_true, ↓reduceIte]
       cases st.base.sessions.find? (fun e => e.sid == sid) with
-      | some e => dsimp only; simp only [pure_bind]; rfl
+      | some _ => dsimp only; simp only [pure_bind]; rfl
       | none =>
         dsimp only
         cases st.base.respSessions.find? (fun r => r.sid == sid) with
         | none => dsimp only; simp only [pure_bind]
-        | some r => dsimp only; simp only [pure_bind]; rfl
+        | some _ => dsimp only; simp only [pure_bind]; rfl
   | revealSessionKey sid =>
     dsimp only [fgKeyIndStepPure]
     simp only [clearTargetSecIKAsign_base_sessions, clearTargetSecIKAsign_base_respSessions]
     cases st.base.sessions.find? (fun e => e.sid == sid) with
     | some e =>
       dsimp only
-      cases e.tested
-      · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind]; rfl
-      · simp only [↓reduceIte, pure_bind]
+      cases e.tested with
+      | false => simp only [Bool.false_eq_true, ↓reduceIte, pure_bind]; rfl
+      | true => simp only [↓reduceIte, pure_bind]
     | none =>
       dsimp only
       cases st.base.respSessions.find? (fun r => r.sid == sid) with
       | none => dsimp only; simp only [pure_bind]
       | some r =>
         dsimp only
-        cases r.tested
-        · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind]; rfl
-        · simp only [↓reduceIte, pure_bind]
+        cases r.tested with
+        | false => simp only [Bool.false_eq_true, ↓reduceIte, pure_bind]; rfl
+        | true => simp only [↓reduceIte, pure_bind]
   | roQuery secrets =>
-    dsimp only [fgKeyIndStepPure]
-    unfold fgRoQueryPure
+    dsimp only [fgKeyIndStepPure]; unfold fgRoQueryPure
     simp only [clearTargetSecIKAsign_advRoLog, clearTargetSecIKAsign_fgL,
       clearTargetSecIKAsign_rawRoCache]
     cases parseRoSecrets secrets with
     | none =>
-      dsimp only
       cases st.rawRoCache.find? (fun (s, _) => s == secrets) with
-      | some p => rcases p with ⟨_, dk⟩; dsimp only; simp only [pure_bind]; rfl
-      | none => dsimp only; simp only [bind_assoc, pure_bind]; congr 1
-    | some tup =>
-      rcases tup with ⟨dh1, dh2, dh3, dh4?, ss⟩
-      dsimp only; simp only [bind_assoc, pure_bind]; congr 1
-  | revealDhSecrets =>
-    dsimp only [fgKeyIndStepPure]; simp only [pure_bind]
+      | some _ => simp only [pure_bind]; rfl
+      | none => simp only [bind_assoc, pure_bind]; congr 1
+    | some _ => simp only [bind_assoc, pure_bind]; congr 1
+  | revealDhSecrets => dsimp only [fgKeyIndStepPure]; simp only [pure_bind]
   | registerKey sk =>
     dsimp only [fgKeyIndStepPure]
     simp only [clearTargetSecIKAsign_base_advKeys, clearTargetSecIKAsign_advKeyPows]
-    cases sk.length != 32
-    · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind]; rfl
-    · simp only [↓reduceIte, pure_bind]
+    cases sk.length != 32 with
+    | false => simp only [Bool.false_eq_true, ↓reduceIte, pure_bind]; rfl
+    | true => simp only [↓reduceIte, pure_bind]
   | revealSpkSk u j =>
-    dsimp only [fgKeyIndStepPure]
-    simp only [clearTargetSecIKAsign_base_spkBundles]
+    dsimp only [fgKeyIndStepPure]; simp only [clearTargetSecIKAsign_base_spkBundles]
     cases st.base.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) with
-    | none => dsimp only; simp only [pure_bind]
-    | some p => rcases p with ⟨_, bEntry⟩; dsimp only; simp only [pure_bind]; rfl
+    | none => simp only [pure_bind]
+    | some _ => dsimp only; simp only [pure_bind]; rfl
 
 end Proofs.SignalPqxdh.Security.FgGapDh1Key

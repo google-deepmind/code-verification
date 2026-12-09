@@ -246,7 +246,11 @@ abbrev a1sGenSpk2LegCH := a1gGenSpk2LegCH
   bindV (.queryPrimC .chainKdfNext (.snd (.fst (v rkOut)))) fun ck11 =>
   bindV (.queryPrimC (.spqrInitSend 32 authMaxWireLen)
       (.pair (.snd (.snd (.fst (v dr)))) (v spqrCoins))) fun sp? =>
-  caseOptV (v sp?) (.ret (.pair aNone (.pair (v sim) (v saux)))) fun sp =>
+  caseOptV (v sp?)
+    (.ret (.pair aNone (.pair
+      (fsUpd (v sim) (fgL := .fst (.snd (v dr))) (rootL := .fst (.snd (v rkOut))))
+      (.pair (.fst (.snd (.snd (v dr))))
+        (.pair (.snd (.snd (.snd (v dr)))) (.snd (.snd (v rkOut)))))))) fun sp =>
   bindV (.queryPrimC (.deriveMsgKeys 32) (.pair (v mkSeed) (.fst (.snd (v sp))))) fun mk =>
   letV (firstMsgADE (peIkAPk (.snd (v uE))) (buIkB (v bu)) (v ephPk) (.snd (.snd (v sp))))
     fun ad =>

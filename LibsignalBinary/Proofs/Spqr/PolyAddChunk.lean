@@ -36,10 +36,10 @@ namespace LibsignalBinary.Proofs.Spqr.PolyAddChunk
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs StackBelow CalleeSavedPreserved emp ptsTo ptsToU8 ptsToU16
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs StackBelow CalleeSavedPreserved emp ptsTo ptsToU8 ptsToU16
   ptsToU64 ptsToUninit regsOwn Reaches sepConj_assoc sepConj_comm sepConj_emp emp_sepConj sepConj_mono sepConj_mono_left sepConj_mono_right
   pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro sepExists_elim ptsToUninit_add ptsTo_append ptsTo_nil)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund)
 open VerifiedLibraries.MuslRust (memmoveInBufSpec)
@@ -90,15 +90,6 @@ instance instSepPersistentSpqrPolyAddChunkCodeCtx (pl : LinkPlacement) :
     PolyDecoderOwn block selfPtr .full (polyAddChunkVal dec chunk) ∗ ChunkOwn chunkPtr dqChunk chunk ∗
     heap (physAvail - 16 * bucketPhys) (slotsAvail - 16 * bucketSlots)
 
-theorem polyDecoderAddChunkUnifiedSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (bP bS : Nat) (selfPtr chunkPtr : BitVec 64) (dqChunk : Dfrac) (dec : PolyDecoder) (chunk : Chunk) (pA sA aSN rSN : Nat) :
-    (polyDecoderAddChunkUnifiedSpec heap block bP bS selfPtr chunkPtr dqChunk dec chunk pA sA aSN rSN).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem polyDecoderAddChunkUnifiedSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (bP bS : Nat) (selfPtr chunkPtr : BitVec 64) (dqChunk : Dfrac) (dec : PolyDecoder) (chunk : Chunk) (pA sA aSN rSN : Nat) :
-    (polyDecoderAddChunkUnifiedSpec heap block bP bS selfPtr chunkPtr dqChunk dec chunk pA sA aSN rSN).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 @[expose] def polyDecoderAddChunkSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (selfPtr chunkPtr : BitVec 64) (dqChunk : Dfrac) (dec : PolyDecoder) (chunk : Chunk)
     (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) : AbiSpec where
@@ -110,13 +101,6 @@ theorem polyDecoderAddChunkUnifiedSpec_frameX30 (heap : Nat → Nat → SepProp)
   post := fun _ _ =>
     PolyDecoderOwn block selfPtr .full (polyAddChunkVal dec chunk) ∗ ChunkOwn chunkPtr dqChunk chunk ∗
     heap (physAvail - 16 * addChunkBucketPhysCost) (slotsAvail - 16 * addChunkBucketSlotsCost)
-
-theorem polyDecoderAddChunkSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr chunkPtr : BitVec 64) (dqChunk : Dfrac) (dec : PolyDecoder) (chunk : Chunk) (pA sA aSN rSN : Nat) :
-    (polyDecoderAddChunkSpec heap block selfPtr chunkPtr dqChunk dec chunk pA sA aSN rSN).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem polyDecoderAddChunkSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr chunkPtr : BitVec 64) (dqChunk : Dfrac) (dec : PolyDecoder) (chunk : Chunk) (pA sA aSN rSN : Nat) :
-    (polyDecoderAddChunkSpec heap block selfPtr chunkPtr dqChunk dec chunk pA sA aSN rSN).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 set_option maxHeartbeats 400000 in
 private theorem add_chunk_replace_ec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -378,8 +362,8 @@ private theorem add_chunk_bucket_step {onExit : ProcessOutcome → Prop} {pl : L
     (ctx ∗ regsOwn rb_cur ∗ StackBelow rb_cur.sp (112 + Nat.max A.allocStackNeed A.reallocStackNeed) ∗
       ptsToU64 (selfPtr + 0x180#64) .full (BitVec.ofNat 64 ptsNeeded) ∗ ptsTo chunkPtr dqChunk chunk.data.toList ∗ A.Heap remP remS ∗ frameR)) ?_
   unfold SortedSetPtOwn SpqrFlatVecOwn
-  rw [Carbon.sepExists_sepConj_left]; apply Reaches.exists_left; intro cap
-  rw [Carbon.sepExists_sepConj_left]; apply Reaches.exists_left; intro bufPtr
+  rw [AtomSep.sepExists_sepConj_left]; apply Reaches.exists_left; intro cap
+  rw [AtomSep.sepExists_sepConj_left]; apply Reaches.exists_left; intro bufPtr
   rw [sepConj_assoc, sepConj_assoc, sepConj_assoc, sepConj_assoc]
   have hp_len := ptListLeBytes_length curSet.vec
   simp only [show (ptListLeBytes curSet.vec).length / 4 = curSet.vec.length by rw [hp_len]; omega, ↓reduceIte]
@@ -407,10 +391,10 @@ private theorem add_chunk_bucket_step {onExit : ProcessOutcome → Prop} {pl : L
     · simp [hlt, show ¬ (ptsNeeded % 16 ≤ i) by omega, ← @BitVec.ofNat_add 64 (ptsNeeded / 16) 1]
     · simp [hlt, show ptsNeeded % 16 ≤ i by omega]
   have hskip_c : (if decide (BitVec.ofNat 64 nec ≤ chunk.index.zeroExtend 64) = true then
-      Carbon.subPState (BitVec.ofNat 64 len) (BitVec.ofNat 64 nec)
+      AtomSep.subPState (BitVec.ofNat 64 len) (BitVec.ofNat 64 nec)
     else { n := false, z := false, c := false, v := false }).c = decide (chunk.index.toNat ≥ nec ∧ len ≥ nec) := by
     have hs := skip_cond_eq (nec := nec) (len := len) (idx := chunk.index) hnec64 (by omega)
-    dsimp only at hs; simp only [Carbon.conditionHolds_LS_subPState] at hs; exact hs
+    dsimp only at hs; simp only [AtomSep.conditionHolds_LS_subPState] at hs; exact hs
   refine Reaches.mono_pre (by sep_perm : _ ⊢ ctx ∗ regsOwn rb_cur ∗
     ptsToU64 (selfPtr + 0x180#64) .full (BitVec.ofNat 64 ptsNeeded) ∗ ptsToU64 (slotPtr + 16#64) .full (BitVec.ofNat 64 len) ∗
     (StackBelow rb_cur.sp (112 + Nat.max A.allocStackNeed A.reallocStackNeed) ∗ ptsToU64 slotPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (slotPtr + 8#64) .full bufPtr ∗
@@ -422,7 +406,7 @@ private theorem add_chunk_bucket_step {onExit : ProcessOutcome → Prop} {pl : L
       x24 := chunk.index.zeroExtend 64, x25 := 24#64 } := by
     cases rb_cur; simp at hx14 hx19 hx20 hx23 hx24 hx25; subst hx14 hx19 hx20 hx23 hx24 hx25; rfl
   rw [hrb_norm]; sym_steps to 0x64; simp only [hmadd, hlsr4, hand15, hcinc_nec]
-  sym_steps to 0x6c; apply step_atom_ccmp_6c hcode; simp only [Carbon.conditionHolds_LS_subPState]; sym_branch hbr_skip
+  sym_steps to 0x6c; apply step_atom_ccmp_6c hcode; simp only [AtomSep.conditionHolds_LS_subPState]; sym_branch hbr_skip
   · clear hrb_norm; rw [decide_eq_true_eq] at hbr_skip
     have hval_skip : addChunkBucketVal ptsNeeded chunk i curSet = curSet := by
       unfold addChunkBucketVal; dsimp only; simp [show ¬ (chunk.index.toNat < nec) by omega, show ¬ (len < nec) by omega, nec, len]
@@ -767,7 +751,7 @@ theorem poly_decoder_add_chunk_unified_atom_ok {onExit : ProcessOutcome → Prop
   refine reaches_pull_pure_4 fun ⟨hx0, hx1, hwf, hp_bud, hs_bud⟩ => ?_; subst hx0 hx1
   refine Reaches.mono_pre (by sep_perm : _ ⊢ PolyDecoderOwn A.Block rb.x0 .full dec ∗
     (ChunkOwn rb.x1 dqChunk chunk ∗ ctx ∗ regsOwn rb ∗ StackBelow rb.sp (96 + (112 + Nat.max A.allocStackNeed A.reallocStackNeed)) ∗ A.Heap physAvail slotsAvail)) ?_
-  unfold PolyDecoderOwn; rw [Carbon.sepExists_sepConj_left]; apply Reaches.exists_left; intro pad
+  unfold PolyDecoderOwn; rw [AtomSep.sepExists_sepConj_left]; apply Reaches.exists_left; intro pad
   rw [sepConj_assoc, sepConj_assoc, sepConj_assoc, sepConj_assoc]
   refine Reaches.pure_left fun ⟨hself_bnd, hpts16, hptsN_lt, hpad7⟩ => ?_
   refine Reaches.mono_pre (by sep_perm : _ ⊢ ChunkOwn rb.x1 dqChunk chunk ∗

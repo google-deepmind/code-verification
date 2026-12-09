@@ -36,15 +36,15 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvSlice
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Reaches sepConj)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp Reaches sepConj)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base (
   subAtom shiftPl codeAtomLoaded_subslice_noRelocs
 )
 
 theorem reaches_micro_chunk
     {onExit : ProcessOutcome → Prop}
-    {bigAtom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement}
+    {bigAtom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement}
     {totalLen idx start len endOff : Nat} {bs : List (BitVec 8)}
     {baseStart : BitVec 64}
     {P R : SepProp} {post : BitVec 64 → SepProp}
@@ -73,8 +73,8 @@ theorem reaches_micro_chunk
   have hsub := codeAtomLoaded_subslice_noRelocs (atom := bigAtom) (pl := pl) (idx := idx)
     halen hbs hlen4 hstart4 halign hbnd hrel
   rw [hbase] at hsub
-  rw [Carbon.pers_dup_left (CodeAtomLoaded bigAtom pl) P]
-  refine Reaches.mono_pre (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_left _ hsub)) ?_
+  rw [AtomSep.pers_dup_left (CodeAtomLoaded bigAtom pl) P]
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_left _ hsub)) ?_
   have hpc0 : pl.atomAddr bigAtom.id + BitVec.ofNat 64 start =
       (shiftPl pl baseStart).atomAddr (subAtom idx bs).id + 0#64 := by
     change _ = baseStart + 0#64
@@ -83,7 +83,7 @@ theorem reaches_micro_chunk
   refine Reaches.trans
     (Reaches.frame_left (CodeAtomLoaded bigAtom pl) (hchunk (shiftPl pl baseStart)))
     (fun pc' => ?_)
-  rw [Carbon.sepConj_left_comm]
+  rw [AtomSep.sepConj_left_comm]
   refine Reaches.pure_left (fun heq => ?_)
   subst heq
   have hpc1 : (shiftPl pl baseStart).atomAddr (subAtom idx bs).id +
@@ -91,10 +91,10 @@ theorem reaches_micro_chunk
     change baseStart + BitVec.ofNat 64 len = _
     rw [← hbase, BitVec.add_assoc, ← BitVec.ofNat_add, hend]
   rw [hpc1]
-  exact Reaches.mono_pre (Carbon.sepConj_mono_right _ (Carbon.sepConj_elim_right _ _)) hcont
+  exact Reaches.mono_pre (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_elim_right _ _)) hcont
 
 open Lean Meta Elab Tactic
-open Carbon (regsOwn)
+open AtomSep (regsOwn)
 open LibsignalBinary.Proofs.Crypto.MlKem.SimdStep (tryStepMlkemPure?)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Step (
   extractConstAtomBytes tryFastStepMVar? latchSegRegsAndFpsr
@@ -141,7 +141,7 @@ meta def ensureDecodeCached (decCacheRef : IO.Ref (Std.HashMap UInt32 (Option (E
   let decCall := mkApp (mkConst ``Arm64.decode) wLit
   let decW ← whnf decCall
   let res ← if decW.isAppOfArity ``Option.some 2 then
-    let ie0 ← Carbon.SymExecImpl.preReduceConcreteRegs (decW.getArg! 1)
+    let ie0 ← AtomSep.SymExecImpl.preReduceConcreteRegs (decW.getArg! 1)
     let ie := rawifyBvLits ie0
     let someInst := mkApp2 (mkConst ``Option.some [0]) (mkConst ``Arm64.Instr) ie
     let hd ← mkExpectedTypeHint (← mkEqRefl someInst) (← mkEq decCall someInst)
@@ -169,7 +169,7 @@ elab "lit_slice_bytes%" ppSpace atomId:ident ppSpace startStx:num ppSpace lenStx
     unless cur.isAppOfArity ``List.cons 3 do cur ← whnf cur
     unless cur.isAppOfArity ``List.cons 3 do
       throwError "lit_slice_bytes%: list shorter than start+len {start + len}"
-    let some bv ← Carbon.SymExecImpl.evalClosedBitVecNat? 8 (cur.getArg! 1)
+    let some bv ← AtomSep.SymExecImpl.evalClosedBitVecNat? 8 (cur.getArg! 1)
       | throwError "lit_slice_bytes%: non-ground byte in `{nm}`"
     arr := arr.push bv.toNat.toUInt8
     cur := cur.getArg! 2
@@ -191,13 +191,13 @@ meta def ensureCodeAndRegsFront (mvarId : MVarId) : MetaM MVarId :=
          r1.isAppOfArity ``sepConj 2 &&
          (r1.getArg! 0).cleanupAnnotations.isAppOfArity ``regsOwn 1 then
         return mvarId
-    let some (plExpr, atomIdExpr, _, _) ← Carbon.SymExecImpl.parseAtomPc? pc | return mvarId
-    let flat ← Carbon.flattenSepConj P
+    let some (plExpr, atomIdExpr, _, _) ← AtomSep.SymExecImpl.parseAtomPc? pc | return mvarId
+    let flat ← AtomSep.flattenSepConj P
     let some (_, ctx0, _, _, ctxIdxs0) ←
-      (try some <$> Carbon.SymExecImpl.resolveCodeAtomAndCtx flat.atoms plExpr atomIdExpr none
+      (try some <$> AtomSep.SymExecImpl.resolveCodeAtomAndCtx flat.atoms plExpr atomIdExpr none
        catch _ => Pure.pure none) | return mvarId
-    let (regsIdx, rbExpr) ← Carbon.SymExecImpl.findRegsOwnInAtoms flat.atoms ctxIdxs0
-    let (arrGoal, _) ← Carbon.SymExecImpl.rearrangeReachesGoal mvarId onExit pc pc none P post
+    let (regsIdx, rbExpr) ← AtomSep.SymExecImpl.findRegsOwnInAtoms flat.atoms ctxIdxs0
+    let (arrGoal, _) ← AtomSep.SymExecImpl.rearrangeReachesGoal mvarId onExit pc pc none P post
       #[ctx0, mkApp (mkConst ``regsOwn) rbExpr] flat.atoms (ctxIdxs0 ++ #[regsIdx])
     return arrGoal
 
@@ -206,7 +206,7 @@ meta def runMicroChunk (mvarId0 : MVarId) (bigAtomConst : Expr) (totalBytes : Ar
     (decCacheRef : IO.Ref (Std.HashMap UInt32 (Option (Expr × Expr))))
     (microIdx stopOff maxByteLen : Nat) : MetaM (MVarId × Nat × Bool) := do
   let curGoal ← ensureCodeAndRegsFront
-    (← Carbon.SymExecImpl.normGoalRegsInPlace mvarId0 (etaBareFVar := false))
+    (← AtomSep.SymExecImpl.normGoalRegsInPlace mvarId0 (etaBareFVar := false))
   curGoal.withContext do
     let goalTy := (← instantiateMVars (← curGoal.getType)).cleanupAnnotations
     unless goalTy.isAppOfArity ``Reaches 4 do
@@ -215,7 +215,7 @@ meta def runMicroChunk (mvarId0 : MVarId) (bigAtomConst : Expr) (totalBytes : Ar
     let pc0 := goalTy.getArg! 1
     let P0 := goalTy.getArg! 2
     let post := goalTy.getArg! 3
-    let some (plExpr, _, curOff, _) ← Carbon.SymExecImpl.parseAtomPc? pc0
+    let some (plExpr, _, curOff, _) ← AtomSep.SymExecImpl.parseAtomPc? pc0
       | throwError "sym_inv_seg: cannot parse PC `{pc0}`"
     if curOff >= stopOff then return (curGoal, 0, true)
     let chunkBytes := Nat.min maxByteLen (stopOff - curOff)
@@ -233,8 +233,8 @@ meta def runMicroChunk (mvarId0 : MVarId) (bigAtomConst : Expr) (totalBytes : Ar
     let endLit := mkNatLit endOff
     let totalLit := mkNatLit totalBytes.size
     let bigAddr := mkApp2 (mkConst ``LinkPlacement.atomAddr) plExpr
-      (mkApp (mkConst ``Carbon.ObjLink.CodeAtom.id) bigAtomConst)
-    let rawBaseAdd ← mkAppM ``HAdd.hAdd #[bigAddr, Carbon.SymExecImpl.mkBv64OfNat curOff]
+      (mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.id) bigAtomConst)
+    let rawBaseAdd ← mkAppM ``HAdd.hAdd #[bigAddr, AtomSep.SymExecImpl.mkBv64OfNat curOff]
     let (baseStart, hbase) ←
       if curOff == 0 then
         let hb := mkApp2 (mkConst ``BitVec.add_zero) (mkNatLit 64) bigAddr
@@ -242,22 +242,22 @@ meta def runMicroChunk (mvarId0 : MVarId) (bigAtomConst : Expr) (totalBytes : Ar
       else
         Pure.pure (rawBaseAdd, ← mkEqRefl rawBaseAdd)
     let mRNext ← mkFreshExprMVar (mkConst ``SepProp)
-    let microBytesExpr := mkApp (mkConst ``Carbon.ObjLink.CodeAtom.bytes) microAtom
+    let microBytesExpr := mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.bytes) microAtom
     let lenCall ← mkAppM ``List.length #[microBytesExpr]
     let microHlen ← mkExpectedTypeHint (← mkEqRefl microLenLit) (← mkEq lenCall microLenLit)
-    let microHnorel ← mkEqRefl (mkApp (mkConst ``List.nil [0]) (mkConst ``Carbon.ObjLink.RelocSite))
+    let microHnorel ← mkEqRefl (mkApp (mkConst ``List.nil [0]) (mkConst ``AtomSep.ObjLink.RelocSite))
     let microHal ← mkEqRefl (mkNatLit 0)
     let chunkLamPrf ← withLocalDeclD `plChunk (mkConst ``LinkPlacement) fun plChunkFVar => do
       let shBase := mkApp2 (mkConst ``LinkPlacement.atomAddr) plChunkFVar
-        (mkApp (mkConst ``Carbon.ObjLink.CodeAtom.id) microAtom)
+        (mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.id) microAtom)
       let microPc0 ← mkAppM ``HAdd.hAdd #[shBase, toExpr (0#64)]
-      let microPcEnd ← mkAppM ``HAdd.hAdd #[shBase, Carbon.SymExecImpl.mkBv64OfNat chunkBytes]
+      let microPcEnd ← mkAppM ``HAdd.hAdd #[shBase, AtomSep.SymExecImpl.mkBv64OfNat chunkBytes]
       let microCtx := mkApp2 (mkConst ``CodeAtomLoaded) microAtom plChunkFVar
       let microPre := mkApp2 (mkConst ``sepConj) microCtx pRest
-      let microPost := Expr.lam `pc' Carbon.SymExecImpl.bv64Type
+      let microPost := Expr.lam `pc' AtomSep.SymExecImpl.bv64Type
         (mkApp2 (mkConst ``sepConj)
-          (mkApp (mkConst ``Carbon.pure)
-            (mkApp3 (mkConst ``Eq [Level.one]) Carbon.SymExecImpl.bv64Type (.bvar 0) microPcEnd))
+          (mkApp (mkConst ``AtomSep.pure)
+            (mkApp3 (mkConst ``Eq [Level.one]) AtomSep.SymExecImpl.bv64Type (.bvar 0) microPcEnd))
           (mkApp2 (mkConst ``sepConj) microCtx mRNext))
         .default
       let mChunk ← mkFreshExprSyntheticOpaqueMVar
@@ -281,15 +281,15 @@ meta def runMicroChunk (mvarId0 : MVarId) (bigAtomConst : Expr) (totalBytes : Ar
         | none =>
           let saved ← saveState
           subGoal ← try
-            Carbon.SymExecImpl.symStepCore subGoal (isAutoLoop := false)
+            AtomSep.SymExecImpl.symStepCore subGoal (isAutoLoop := false)
           catch err =>
             restoreState saved
             if let some g' ← tryStepMlkemPure? subGoal then Pure.pure g' else throw err
           subGoal ← ensureCodeAndRegsFront subGoal
         stepsDone := stepsDone + 1
-      subGoal ← Carbon.SymExecImpl.finishStepCont subGoal (Carbon.SymExecImpl.mkBv64OfNat 0) 0
+      subGoal ← AtomSep.SymExecImpl.finishStepCont subGoal (AtomSep.SymExecImpl.mkBv64OfNat 0) 0
         (normPcAndRegs := false) (reassocPre := true)
-      subGoal ← Carbon.SymExecImpl.normGoalRegsInPlace subGoal (etaBareFVar := false)
+      subGoal ← AtomSep.SymExecImpl.normGoalRegsInPlace subGoal (etaBareFVar := false)
       subGoal ← ensureCodeAndRegsFront subGoal
       subGoal.withContext do
         let endTy := (← instantiateMVars (← subGoal.getType)).cleanupAnnotations
@@ -307,7 +307,7 @@ meta def runMicroChunk (mvarId0 : MVarId) (bigAtomConst : Expr) (totalBytes : Ar
     let rNextVal ← instantiateMVars mRNext
     let maxSteps := chunkBytes / 4
     let stepsDone := maxSteps
-    let bigBytesExpr := mkApp (mkConst ``Carbon.ObjLink.CodeAtom.bytes) bigAtomConst
+    let bigBytesExpr := mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.bytes) bigAtomConst
     let dropExpr ← mkAppM ``List.drop #[startLit, bigBytesExpr]
     let takeExpr ← mkAppM ``List.take #[microLenLit, dropExpr]
     let hbs ← mkExpectedTypeHint (← mkEqRefl bsLit) (← mkEq bsLit takeExpr)
@@ -317,8 +317,8 @@ meta def runMicroChunk (mvarId0 : MVarId) (bigAtomConst : Expr) (totalBytes : Ar
     let hend ← mkEqRefl endLit
     let nextPc ← mkAppM ``HAdd.hAdd
       #[mkApp2 (mkConst ``LinkPlacement.atomAddr) plExpr
-          (mkApp (mkConst ``Carbon.ObjLink.CodeAtom.id) bigAtomConst),
-        Carbon.SymExecImpl.mkBv64OfNat endOff]
+          (mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.id) bigAtomConst),
+        AtomSep.SymExecImpl.mkBv64OfNat endOff]
     let nextPre := mkApp2 (mkConst ``sepConj)
       (mkApp2 (mkConst ``CodeAtomLoaded) bigAtomConst plExpr) rNextVal
     let mNext ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Reaches) onExit nextPc nextPre post)
@@ -332,10 +332,10 @@ meta def runMicroChunk (mvarId0 : MVarId) (bigAtomConst : Expr) (totalBytes : Ar
 
 meta def symInvSegCore (mvarId0 : MVarId) (atomNm : Name)
     (hlenPrf hnorelPrf halPrf : Expr) (stopOff : Nat) (maxByteLen : Nat := 128) : MetaM MVarId :=
-  Carbon.SymExecImpl.withStepperRecDepth <| Carbon.SymExecImpl.withDeepSliceMode do
+  AtomSep.SymExecImpl.withStepperRecDepth <| AtomSep.SymExecImpl.withDeepSliceMode do
     let (atomConst, rawBytes) ← extractConstAtomBytes atomNm
     let decCacheRef ← IO.mkRef ({} : Std.HashMap UInt32 (Option (Expr × Expr)))
-    let mut curGoal ← Carbon.SymExecImpl.normGoalRegsInPlace mvarId0 (etaBareFVar := false)
+    let mut curGoal ← AtomSep.SymExecImpl.normGoalRegsInPlace mvarId0 (etaBareFVar := false)
     for chunkIdx in [0 : 128] do
       let (nextGoal, stepsDone, reachedStop) ←
         runMicroChunk curGoal atomConst rawBytes hlenPrf hnorelPrf halPrf decCacheRef

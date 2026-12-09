@@ -27,7 +27,7 @@ set_option autoImplicit false
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 open Arm64.Process
@@ -146,7 +146,7 @@ theorem evalMemRmw_sound {pc addr : BitVec 64} {inst : Instr}
       s.mem.canRead addr oldBs.length = true →
       s.mem.canWrite addr oldBs.length = true →
       (∀ (i : Nat) (hi : i < oldBs.length), s.mem.read8 (addr + BitVec.ofNat 64 i) = oldBs[i]'hi) →
-      let s' := Program.pureMem.evalInst inst s
+      let s' := execInstPure inst s
       s'.status = .Running ∧
       s'.pc = pc + 4#64 ∧
       MachineRegs.ofState s' = rb' ∧
@@ -188,7 +188,7 @@ theorem evalMemRmw_sound {pc addr : BitVec 64} {inst : Instr}
     have hread : s.mem.readSized sz false (s.readReg64 rn) = decodeMemSizedPure sz false oldBs 0 :=
       mem_readSized_zero s.mem (s.readReg64 rn) oldBs hread8' sz false (by omega)
     cases sz <;> (
-      dsimp only [CpuProgram.evalInst, execInstWithSvc, casExpectedPure] at hnewBs ⊢
+      dsimp only [execInstPure, casExpectedPure] at hnewBs ⊢
       rw [hal_pair.1, hal_pair.2, hcanR', hcanW']
       simp only [Bool.not_true, Bool.and_self, Bool.false_eq_true, ↓reduceIte]
       rw [hread]
@@ -256,7 +256,7 @@ theorem evalMemRmw_sound {pc addr : BitVec 64} {inst : Instr}
     have hread : s.mem.readSized sz false (s.readReg64 rn) = decodeMemSizedPure sz false oldBs 0 :=
       mem_readSized_zero s.mem (s.readReg64 rn) oldBs hread8' sz false (by omega)
     cases sz <;> (
-      dsimp only [CpuProgram.evalInst, execInstWithSvc]
+      dsimp only [execInstPure]
       rw [hal_pair.1, hal_pair.2, hcanR', hcanW']
       simp only [Bool.not_true, Bool.and_self, Bool.false_eq_true, ↓reduceIte]
       rw [hread]
@@ -312,6 +312,7 @@ theorem step_evalMemRmw_ptsTo {onExit : ProcessOutcome → Prop} {pc nextPc addr
       (fun pc' => ⌜pc' = nextPc⌝ ∗ (regsOwn rb' ∗ ptsTo addr .full newBs)) := by
   obtain ⟨hlen_eq, rfl⟩ := evalMemRmw_length_and_pc had hlen hfin
   exact step_mem_rmw_ptsTo halign hdec hlen_eq (evalMemRmw_sound hal had hlen hfin)
+    (by intro h; subst h; simp [evalMemRmwAddr?] at had)
 
 /-- Exact-match atomic RMW step over `ptsTo addr .full oldBs` in persistent code context `ctx`. -/
 theorem step_evalMemRmw_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
@@ -337,10 +338,10 @@ theorem step_evalMemRmw_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : B
   rw [hpost]
   exact hcont
 
-/-- Subslice-at-offset atomic RMW step: atomically reads `Carbon.Pure.readSlice fullBs off width`
+/-- Subslice-at-offset atomic RMW step: atomically reads `AtomSep.Pure.readSlice fullBs off width`
     at `addr = base + BitVec.ofNat 64 off` (`off + width ≤ fullBs.length`) inside
     `ptsTo base .full fullBs` and updates the buffer in-place to
-    `ptsTo base .full (Carbon.Pure.writeSlice fullBs off newBs)`. -/
+    `ptsTo base .full (AtomSep.Pure.writeSlice fullBs off newBs)`. -/
 theorem step_evalMemRmw_slice_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
     {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
@@ -354,16 +355,16 @@ theorem step_evalMemRmw_slice_in_ctx {onExit : ProcessOutcome → Prop} {pc next
     (had : evalMemRmwAddr? inst rb = some (addr, width))
     (haddr : addr = base + BitVec.ofNat 64 off)
     (hbnd : off + width ≤ fullBs.length)
-    (hfin : evalMemRmwFinish? pc inst rb (Carbon.Pure.readSlice fullBs off width) =
+    (hfin : evalMemRmwFinish? pc inst rb (AtomSep.Pure.readSlice fullBs off width) =
       some (newBs, nextPc, rb'))
     (hcont : Reaches onExit nextPc
-      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (Carbon.Pure.writeSlice fullBs off newBs) ∗ R)
+      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (AtomSep.Pure.writeSlice fullBs off newBs) ∗ R)
       post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo base .full fullBs ∗ R) post := by
   refine assert_pure extract_ptsTo_length_le_atom fun hlen64 => ?_
   subst haddr
-  let midBs := Carbon.Pure.readSlice fullBs off width
-  have hmid_len : midBs.length = width := Carbon.Pure.readSlice_length hbnd
+  let midBs := AtomSep.Pure.readSlice fullBs off width
+  have hmid_len : midBs.length = width := AtomSep.Pure.readSlice_length hbnd
   obtain ⟨hlen_eq, _⟩ := evalMemRmw_length_and_pc had hmid_len hfin
   have hnew_len : newBs.length = width := by omega
   have hbnd_new : off + newBs.length ≤ fullBs.length := by omega
@@ -382,12 +383,12 @@ theorem step_evalMemRmw_slice_in_ctx {onExit : ProcessOutcome → Prop} {pc next
       (ctx ∗ regsOwn rb' ∗ ptsTo (base + BitVec.ofNat 64 off) .full newBs ∗
         (ptsTo base .full preBs ∗
           ptsTo (base + BitVec.ofNat 64 (off + width)) .full sufBs ∗ R)) =
-        (ctx ∗ regsOwn rb' ∗ ptsTo base .full (Carbon.Pure.writeSlice fullBs off newBs) ∗ R) := by
+        (ctx ∗ regsOwn rb' ∗ ptsTo base .full (AtomSep.Pure.writeSlice fullBs off newBs) ∗ R) := by
     have hrecomb' :
         (ptsTo base .full preBs ∗
          ptsTo (base + BitVec.ofNat 64 off) .full newBs ∗
          ptsTo (base + BitVec.ofNat 64 (off + width)) .full sufBs) =
-          ptsTo base .full (Carbon.Pure.writeSlice fullBs off newBs) := by
+          ptsTo base .full (AtomSep.Pure.writeSlice fullBs off newBs) := by
       dsimp only [preBs, sufBs]
       rw [← hnew_len]
       exact hrecomb
@@ -477,7 +478,7 @@ theorem step_stxr_slice_in_ctx {onExit : ProcessOutcome → Prop} {pc base ea : 
     (hnew : evalStxrBytes sz rt rb = newBs)
     (hcont_ok : Reaches onExit (pc + 4#64)
       (ctx ∗ regsOwn (rb.writeReg .W32 rs 0#64) ∗
-        ptsTo base .full (Carbon.Pure.writeSlice fullBs off newBs) ∗ exclFuel k ∗ R) post)
+        ptsTo base .full (AtomSep.Pure.writeSlice fullBs off newBs) ∗ exclFuel k ∗ R) post)
     (hcont_fail : 0 < k → Reaches onExit (pc + 4#64)
       (ctx ∗ regsOwn (rb.writeReg .W32 rs 1#64) ∗
         ptsTo base .full fullBs ∗ exclFuel (k - 1) ∗ R) post) :
@@ -487,7 +488,7 @@ theorem step_stxr_slice_in_ctx {onExit : ProcessOutcome → Prop} {pc base ea : 
   have hnew_len : newBs.length = sz.bytes := by rw [← hnew, length_evalStxrBytes]
   have hbnd_new : off + newBs.length ≤ fullBs.length := by omega
   let preBs := fullBs.take off
-  let midBs := Carbon.Pure.readSlice fullBs off sz.bytes
+  let midBs := AtomSep.Pure.readSlice fullBs off sz.bytes
   let sufBs := fullBs.drop (off + sz.bytes)
   have hsplit := ptsTo_split_slice (base := base) (dq := .full) hbnd hlen64
   have hrecomb := ptsTo_writeSlice_recombine (base := base) (dq := .full) (newBs := newBs)
@@ -499,19 +500,19 @@ theorem step_stxr_slice_in_ctx {onExit : ProcessOutcome → Prop} {pc base ea : 
             ptsTo (base + BitVec.ofNat 64 (off + sz.bytes)) .full sufBs ∗ R)) := by
     rw [hsplit]; dsimp only [preBs, midBs, sufBs]; ac_rfl
   rw [hpre_eq]
-  refine step_stxr_in_ctx hcode halign hdec hal hea (Carbon.Pure.readSlice_length hbnd) hnew ?_ ?_
+  refine step_stxr_in_ctx hcode halign hdec hal hea (AtomSep.Pure.readSlice_length hbnd) hnew ?_ ?_
   · have hok_eq :
         (ctx ∗ regsOwn (rb.writeReg .W32 rs 0#64) ∗
           ptsTo (base + BitVec.ofNat 64 off) .full newBs ∗ exclFuel k ∗
           (ptsTo base .full preBs ∗
             ptsTo (base + BitVec.ofNat 64 (off + sz.bytes)) .full sufBs ∗ R)) =
           (ctx ∗ regsOwn (rb.writeReg .W32 rs 0#64) ∗
-            ptsTo base .full (Carbon.Pure.writeSlice fullBs off newBs) ∗ exclFuel k ∗ R) := by
+            ptsTo base .full (AtomSep.Pure.writeSlice fullBs off newBs) ∗ exclFuel k ∗ R) := by
       have hrecomb' :
           (ptsTo base .full preBs ∗
            ptsTo (base + BitVec.ofNat 64 off) .full newBs ∗
            ptsTo (base + BitVec.ofNat 64 (off + sz.bytes)) .full sufBs) =
-            ptsTo base .full (Carbon.Pure.writeSlice fullBs off newBs) := by
+            ptsTo base .full (AtomSep.Pure.writeSlice fullBs off newBs) := by
         dsimp only [preBs, sufBs]
         rw [← hnew_len]
         exact hrecomb
@@ -638,4 +639,4 @@ theorem step_stxr_uninit_slice_in_ctx {onExit : ProcessOutcome → Prop} {pc bas
 
 end Reaches
 
-end Carbon
+end AtomSep

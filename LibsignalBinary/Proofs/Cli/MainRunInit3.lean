@@ -48,8 +48,8 @@ namespace LibsignalBinary.Proofs.Cli.MainRunInit3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches ReachesAt MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsToUninit_add fdCredit fsEntries sepExists_intro sepConj_mono_left pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded)
+open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches ReachesAt MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsToUninit_add fdCredit fsEntries sepExists_intro sepConj_mono_left pure_sepConj_intro_left)
+open AtomSep.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30 rdlAllocSpec_frameX16 rdlAllocSpec_frameX30)
@@ -88,7 +88,7 @@ attribute [local simp]
 @[expose] def INIT_READ5_PHYS : Nat := 5 * (PATH_PHYS + IO_CALL_PHYS) + 5 * mallocPhysCost 22 + 5 * mallocPhysCost 14
 @[expose] def INIT_READ5_SLOTS : Nat := 5 * (PATH_SLOTS + IO_CALL_SLOTS) + 5 * mallocSlotsCost 22 + 5 * mallocSlotsCost 14
 theorem w64_pair_0 (a b : BitVec 64) : word64OfBytesLE (leBytes64 a ++ leBytes64 b) 0 = a := word64OfBytesLE_leBytes64_append a (leBytes64 b)
-theorem w64_pair_8 (a b : BitVec 64) : word64OfBytesLE (leBytes64 a ++ leBytes64 b) 8 = b := Carbon.Pure.word64OfBytesLE_leBytes64 b
+theorem w64_pair_8 (a b : BitVec 64) : word64OfBytesLE (leBytes64 a ++ leBytes64 b) 8 = b := AtomSep.Pure.word64OfBytesLE_leBytes64 b
 attribute [local simp] w64_pair_0 w64_pair_8
 
 theorem reaches_pack_spe22 {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {P R : SepProp} {post : BitVec 64 → SepProp}
@@ -160,7 +160,7 @@ private theorem run_init_0710_dec_err_at {onExit : ProcessOutcome → Prop} {pl 
     refine reaches_forget_u32 (spF + 0x1b0#64) (rDev.zeroExtend 32) (by sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x1b0#64) 4 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
     sym_branch hid_cbz
     · have hid0 : idCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hid_cbz
-      subst hid0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]
+      subst hid0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]
       refine reaches_merge_uninit (spF + 0x130#64) 0x80 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
       sym_steps to 0x0ce8; sym_step; sym_bind_regs rbE
       exact Reaches.mono_pre (by dsimp only [Nat.reduceAdd, ptsToU64, ptsToU32]; sep_perm)
@@ -290,7 +290,7 @@ private theorem run_init_06f4_to_074c_at {onExit : ProcessOutcome → Prop} {pl 
       refine reaches_merge_uninit (spF + 0x4e8#64) 16 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x4d0#64) 24 24 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
       sym_branch hid_cbz
       · have hid0 : idCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hid_cbz
-        subst hid0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]; sym_bind_regs rb1
+        subst hid0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]; sym_bind_regs rb1
         exact Reaches.mono_pre (by dsimp only [ptsToU32]; sep_perm) (hok bCap bPtr idBs ik pa1 sa1 rb1 hidRead hidDec hb_le hb63 hb_ne hb_bnd (by omega) (by omega) rfl rfl rfl rfl rfl rfl hsimdD)
       · have hid_ne0 : idCap ≠ 0 := fun h0 => by subst h0; simp at hid_cbz
         refine reaches_raw_ne_zero m.Block idPtr hid_ne0 (by sep_frame; exact Entails.rfl) fun _ => ?_
@@ -401,7 +401,7 @@ private theorem run_init_06bc_id_err_at {onExit : ProcessOutcome → Prop} {pl :
       sym_bind_regs rbQ
       exact Reaches.mono_pre (by dsimp only [Nat.reduceAdd]; sep_perm) (h_at_06f4 rbQ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (runSimdSaved_step hcs5 hsimd4))
     · have hp0 : pCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp (by simpa using hp_nz)
-      subst hp0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]; sym_step
+      subst hp0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]; sym_step
       refine reaches_forget_u64_3 (spF + 0x1750#64) 0#64 pPtr (BitVec.ofNat 64 (pathBytes bundleDir idKeyFileBytes).length) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
       refine reaches_merge_uninit (spF + 0x1750#64) 24 24 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
       sym_bind_regs rbQ
@@ -537,7 +537,7 @@ theorem run_init_to_074c_at {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         refine reaches_forget_u64_3 (spF + 0x23b0#64) (BitVec.ofNat 64 idCap) idPtr (BitVec.ofNat 64 idBs.length) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x23b0#64) 24 24 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
         sym_branch hp_cbz
         · have hp0 : pCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hp_cbz
-          subst hp0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]; sym_bind_regs rbP
+          subst hp0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]; sym_bind_regs rbP
           exact Reaches.mono_pre (by dsimp only [ptsToU32]; sep_perm) (run_init_06f4_to_074c_at m F K ops ext pan rb0 rbP spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr idPtr lCap bCap idCap qTail dqIn dqFs dqTape entries rName bundleDir lName idBs input tape rDev st paCur saCur pa1 sa1 physFloor slotsFloor remCap hpl hctx hrt hm hsp_nz hsp_al hsp_bnd hsret hl_le hl63 hl_ne hl_bnd hb_le hb63 hb_ne hb_bnd hid_le hid63 hid_ne hid_bnd hstack hb_panic hidRead hpa_fl hsa_fl (by omega) (by omega) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hsimd2 herr hok)
         · have hp_ne0 : pCap ≠ 0 := fun h0 => by subst h0; simp at hp_cbz
           refine reaches_raw_ne_zero m.Block pPtr hp_ne0 (by sep_frame; exact Entails.rfl) fun _ => ?_
@@ -662,7 +662,7 @@ private theorem run_init_0784_reg_err_at {onExit : ProcessOutcome → Prop} {pl 
     refine reaches_merge_uninit (spF + 0x4d0#64) 24 24 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
     sym_branch hp_cbz
     · have hp0 : pCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hp_cbz
-      subst hp0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]; sym_bind_regs rbQ
+      subst hp0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]; sym_bind_regs rbQ
       exact Reaches.mono_pre (by dsimp only [Nat.reduceAdd]; sep_cancel)
         (run_init_0c6c_reg_err_tail_at m pan rb0 rbQ spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rbAlloc.x0
           lCap bCap qTail dqIn dqFs dqTape entries rName lName input tape rDev st (paR - mallocPhysCost 22) (saR - mallocSlotsCost 22)
@@ -780,7 +780,7 @@ theorem run_init_074c_to_0c6c_at {onExit : ProcessOutcome → Prop} {pl : LinkPl
       refine reaches_forget_u64_3 (spF + 0x1750#64) (BitVec.ofNat 64 rCap) rPtr (BitVec.ofNat 64 regBs.length) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x1750#64) 24 24 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
       sym_branch hp_cbz
       · have hp0 : pCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hp_cbz
-        subst hp0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]; sym_bind_regs rb2
+        subst hp0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]; sym_bind_regs rb2
         exact Reaches.mono_pre (by sep_perm) (hok rCap rPtr regBs pa2 sa2 rb2 hregRead hr_le hr63 hr_ne hr_bnd (by omega) (by omega) rfl rfl rfl rfl rfl rfl rfl rfl rfl hsimd2)
       · have hp_ne0 : pCap ≠ 0 := fun h0 => by subst h0; simp at hp_cbz
         refine reaches_raw_ne_zero m.Block pPtr hp_ne0 (by sep_frame; exact Entails.rfl) fun _ => ?_

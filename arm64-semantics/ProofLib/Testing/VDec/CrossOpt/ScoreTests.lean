@@ -20,7 +20,7 @@ import ProofLib.Sep.Tactics
 Proves exact behavioral equivalence between `clang -Oz` (33 insns, rolled constant-4-iteration loop,
 shared early exit, late `flags` load) and `clang -O3` (39 insns, fully unrolled acyclic DAG,
 duplicated early exits, hoisted `flags` load) on `widget_score` over a 16-byte struct slice
-(`ptsTo rb.x0 dq bs`), transferring one shared `Carbon.AbiSpec` (`widgetScoreSpec`) to both binaries.
+(`ptsTo rb.x0 dq bs`), transferring one shared `AtomSep.AbiSpec` (`widgetScoreSpec`) to both binaries.
 
 Note: `widget_score` has a constant trip count of 4 (evaluated at fixed `fuel := 16`); this test
 demonstrates constant-trip-count unrolling and load-hoisting transfer, not general arbitrary-trip-count
@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.CrossOpt
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 private theorem condHolds_eq_subPState {w : Nat} (a b : BitVec w) :
     Arm64.ConditionHolds .EQ (subPState a b) = (a == b) := by
@@ -79,13 +79,13 @@ private theorem condHolds_ls_subPState {w : Nat} (a b : BitVec w) :
 
 private theorem readMemRegions_single_zero (base : BitVec 64) (bs : List (BitVec 8))
     (w : MemWidth) (hbound : w.bytes ≤ bs.length) :
-    readMemRegions [(base, bs)] base w = some (Carbon.Pure.readSlice bs 0 w.bytes) := by
+    readMemRegions [(base, bs)] base w = some (AtomSep.Pure.readSlice bs 0 w.bytes) := by
   simp [readMemRegions, hbound]
 
 private theorem readMemRegions_single_offset (base off : BitVec 64) (bs : List (BitVec 8))
     (w : MemWidth) (hbound : off.toNat + w.bytes ≤ bs.length) :
     readMemRegions [(base, bs)] (base + off) w =
-      some (Carbon.Pure.readSlice bs off.toNat w.bytes) := by
+      some (AtomSep.Pure.readSlice bs off.toNat w.bytes) := by
   have hsub : (base + off - base).toNat = off.toNat := by
     rw [BitVec.add_comm, BitVec.add_sub_cancel]
   simp [readMemRegions, hsub, hbound]
@@ -99,11 +99,11 @@ private theorem readMemRegions_single_offset (base off : BitVec 64) (bs : List (
 
 /-- Closed-form pure functional specification of `widget_score` over a 16-byte `WidgetHeader`. -/
 @[expose] def widgetScoreModel (bs : List (BitVec 8)) : BitVec 64 :=
-  let epoch  : BitVec 64 := Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 0 8) 0
-  let subsec : BitVec 32 := Arm64.word32OfBytesLE (Carbon.Pure.readSlice bs 8 4) 0
-  let zone16 : BitVec 16 := Arm64.word16OfBytesLE (Carbon.Pure.readSlice bs 12 2) 0
-  let kind   : BitVec 8  := (Carbon.Pure.readSlice bs 14 1).headD 0#8
-  let flags  : BitVec 8  := (Carbon.Pure.readSlice bs 15 1).headD 0#8
+  let epoch  : BitVec 64 := Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 0 8) 0
+  let subsec : BitVec 32 := Arm64.word32OfBytesLE (AtomSep.Pure.readSlice bs 8 4) 0
+  let zone16 : BitVec 16 := Arm64.word16OfBytesLE (AtomSep.Pure.readSlice bs 12 2) 0
+  let kind   : BitVec 8  := (AtomSep.Pure.readSlice bs 14 1).headD 0#8
+  let flags  : BitVec 8  := (AtomSep.Pure.readSlice bs 15 1).headD 0#8
   if 1000000000#32 ≤ subsec then
     0#64
   else if decide (zone16.toInt < -1440 ∨ 1440 < zone16.toInt) then
@@ -170,15 +170,15 @@ private theorem zext8_32_64 (b : BitVec 8) : (b.zeroExtend 32).zeroExtend 64 = b
 private theorem widgetScore_o3Pure_eq_model (symAddr : SymId → BitVec 64)
     (base : BitVec 64) (bs : List (BitVec 8)) (hlen : bs.length = 16) :
     widget_score_o3Pure symAddr [(base, bs)] base = some (widgetScoreModel bs) := by
-  have hr8 : readMemRegions [(base, bs)] (base + 0x8#64) .W32 = some (Carbon.Pure.readSlice bs 8 4) :=
+  have hr8 : readMemRegions [(base, bs)] (base + 0x8#64) .W32 = some (AtomSep.Pure.readSlice bs 8 4) :=
     readMemRegions_single_offset base 0x8#64 bs .W32 (by simp [MemWidth.bytes, hlen])
-  have hr12 : readMemRegions [(base, bs)] (base + 0xc#64) .H16 = some (Carbon.Pure.readSlice bs 12 2) :=
+  have hr12 : readMemRegions [(base, bs)] (base + 0xc#64) .H16 = some (AtomSep.Pure.readSlice bs 12 2) :=
     readMemRegions_single_offset base 0xc#64 bs .H16 (by simp [MemWidth.bytes, hlen])
-  have hr0 : readMemRegions [(base, bs)] base .X64 = some (Carbon.Pure.readSlice bs 0 8) :=
+  have hr0 : readMemRegions [(base, bs)] base .X64 = some (AtomSep.Pure.readSlice bs 0 8) :=
     readMemRegions_single_zero base bs .X64 (by simp [MemWidth.bytes, hlen])
-  have hr14 : readMemRegions [(base, bs)] (base + 0xe#64) .B8 = some (Carbon.Pure.readSlice bs 14 1) :=
+  have hr14 : readMemRegions [(base, bs)] (base + 0xe#64) .B8 = some (AtomSep.Pure.readSlice bs 14 1) :=
     readMemRegions_single_offset base 0xe#64 bs .B8 (by simp [MemWidth.bytes, hlen])
-  have hr15 : readMemRegions [(base, bs)] (base + 0xf#64) .B8 = some (Carbon.Pure.readSlice bs 15 1) :=
+  have hr15 : readMemRegions [(base, bs)] (base + 0xf#64) .B8 = some (AtomSep.Pure.readSlice bs 15 1) :=
     readMemRegions_single_offset base 0xf#64 bs .B8 (by simp [MemWidth.bytes, hlen])
   dsimp only [widget_score_o3Pure, widget_score_o3PureBlk0, widgetScoreModel]
   rw [hr8]
@@ -196,15 +196,15 @@ private theorem widgetScore_o3Pure_eq_model (symAddr : SymId → BitVec 64)
         simp only [BitVec.le_def, BitVec.toNat_ofNat] at h ⊢; omega
       simp [h, hle]
   rw [hsubsec]
-  by_cases hsub : 1000000000#32 ≤ Arm64.word32OfBytesLE (Carbon.Pure.readSlice bs 8 4) 0
+  by_cases hsub : 1000000000#32 ≤ Arm64.word32OfBytesLE (AtomSep.Pure.readSlice bs 8 4) 0
   · simp [hsub, widget_score_o3PureBlk1]
   · simp only [hsub, decide_false, Bool.not_false, ↓reduceIte]
     dsimp only [widget_score_o3PureBlk2]
     rw [hr12]
     simp only [Bind.bind, Option.bind]
     rw [widgetScore_zone_range_eq]
-    by_cases hz : (Arm64.word16OfBytesLE (Carbon.Pure.readSlice bs 12 2) 0).toInt < -1440 ∨
-        1440 < (Arm64.word16OfBytesLE (Carbon.Pure.readSlice bs 12 2) 0).toInt
+    by_cases hz : (Arm64.word16OfBytesLE (AtomSep.Pure.readSlice bs 12 2) 0).toInt < -1440 ∨
+        1440 < (Arm64.word16OfBytesLE (AtomSep.Pure.readSlice bs 12 2) 0).toInt
     · simp [hz, widget_score_o3PureBlk3]
     · simp only [hz, decide_false, Bool.not_false, ↓reduceIte]
       dsimp only [widget_score_o3PureBlk4, widget_score_o3PureBlk5, widget_score_o3PureBlk6,
@@ -235,20 +235,20 @@ private theorem widgetScore_o3Pure_eq_model (symAddr : SymId → BitVec 64)
       have hfl1 : ∀ b : BitVec 8, (b.zeroExtend 64).getLsbD 1 = b.getLsbD 1 := fun _ => by simp
       rw [hfl0, hfl1]
       have hfinal := hacc
-        (Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 0 8) 0 ^^^
-          (Arm64.word32OfBytesLE (Carbon.Pure.readSlice bs 8 4) 0).zeroExtend 64)
-        (((Carbon.Pure.readSlice bs 14 1).headD 0#8).zeroExtend 64)
+        (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 0 8) 0 ^^^
+          (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice bs 8 4) 0).zeroExtend 64)
+        (((AtomSep.Pure.readSlice bs 14 1).headD 0#8).zeroExtend 64)
       dsimp only [] at hfinal
       rw [hfinal]
-      cases h0 : ((Carbon.Pure.readSlice bs 15 1).headD 0#8).getLsbD 0
+      cases h0 : ((AtomSep.Pure.readSlice bs 15 1).headD 0#8).getLsbD 0
       · simp only [Bool.false_eq_true, ↓reduceIte]
-        cases h1 : ((Carbon.Pure.readSlice bs 15 1).headD 0#8).getLsbD 1
+        cases h1 : ((AtomSep.Pure.readSlice bs 15 1).headD 0#8).getLsbD 1
         · rfl
         · simp only [↓reduceIte]
           exact congrArg some (by rw [BitVec.xor_comm]; rfl)
       · simp only [↓reduceIte]
         exact congrArg some (by
-          rw [BitVec.add_comm ((Arm64.word16OfBytesLE (Carbon.Pure.readSlice bs 12 2) 0).signExtend 64),
+          rw [BitVec.add_comm ((Arm64.word16OfBytesLE (AtomSep.Pure.readSlice bs 12 2) 0).signExtend 64),
             BitVec.add_assoc]; rfl)
 
 private theorem oz_blk2_eval (symAddr : SymId → BitVec 64) (mem : List ReadRegion) (fuel : Nat) :
@@ -290,12 +290,12 @@ private theorem oz_blk6_eval (symAddr : SymId → BitVec 64) (mem : List ReadReg
 private theorem oz_blk5_eval (symAddr : SymId → BitVec 64) (base : BitVec 64) (bs : List (BitVec 8))
     (hlen : bs.length = 16) (fuel : Nat) (zone acc : BitVec 64) :
     evalPureFuel widget_score_ozIR symAddr [(base, bs)] (fuel + 3) 5 [.i64 base, .i64 zone, .i64 acc] =
-      let fl : BitVec 64 := (((Carbon.Pure.readSlice bs 15 1).headD 0#8).zeroExtend 32).zeroExtend 64
+      let fl : BitVec 64 := (((AtomSep.Pure.readSlice bs 15 1).headD 0#8).zeroExtend 32).zeroExtend 64
       (if fl.getLsbD 0 then
         widget_score_o3PureBlk7 symAddr [(base, bs)] zone acc
        else
         widget_score_o3PureBlk5 symAddr [(base, bs)] fl acc).map (fun r => [.i64 r]) := by
-  have hr15 : readMemRegions [(base, bs)] (base + 0xf#64) .B8 = some (Carbon.Pure.readSlice bs 15 1) :=
+  have hr15 : readMemRegions [(base, bs)] (base + 0xf#64) .B8 = some (AtomSep.Pure.readSlice bs 15 1) :=
     readMemRegions_single_offset base 0xf#64 bs .B8 (by simp [MemWidth.bytes, hlen])
   rw [evalPureFuel_succ_blk (blk := widget_score_oz_ir_5) rfl]
   dsimp only [widget_score_oz_ir_5]
@@ -348,15 +348,15 @@ theorem widgetScore_oz_eq_o3 (symAddr : SymId → BitVec 64) (base : BitVec 64) 
     (hlen : bs.length = 16) (_hwrap : base.toNat + 16 ≤ 2 ^ 64) :
     evalPureFuel widget_score_ozIR symAddr [(base, bs)] 16 0 [.i64 base] =
       (widget_score_o3Pure symAddr [(base, bs)] base).map (fun r => [.i64 r]) := by
-  have hr8 : readMemRegions [(base, bs)] (base + 0x8#64) .W32 = some (Carbon.Pure.readSlice bs 8 4) :=
+  have hr8 : readMemRegions [(base, bs)] (base + 0x8#64) .W32 = some (AtomSep.Pure.readSlice bs 8 4) :=
     readMemRegions_single_offset base 0x8#64 bs .W32 (by simp [MemWidth.bytes, hlen])
-  have hr12 : readMemRegions [(base, bs)] (base + 0xc#64) .H16 = some (Carbon.Pure.readSlice bs 12 2) :=
+  have hr12 : readMemRegions [(base, bs)] (base + 0xc#64) .H16 = some (AtomSep.Pure.readSlice bs 12 2) :=
     readMemRegions_single_offset base 0xc#64 bs .H16 (by simp [MemWidth.bytes, hlen])
-  have hr0 : readMemRegions [(base, bs)] base .X64 = some (Carbon.Pure.readSlice bs 0 8) :=
+  have hr0 : readMemRegions [(base, bs)] base .X64 = some (AtomSep.Pure.readSlice bs 0 8) :=
     readMemRegions_single_zero base bs .X64 (by simp [MemWidth.bytes, hlen])
-  have hr14 : readMemRegions [(base, bs)] (base + 0xe#64) .B8 = some (Carbon.Pure.readSlice bs 14 1) :=
+  have hr14 : readMemRegions [(base, bs)] (base + 0xe#64) .B8 = some (AtomSep.Pure.readSlice bs 14 1) :=
     readMemRegions_single_offset base 0xe#64 bs .B8 (by simp [MemWidth.bytes, hlen])
-  have hr15 : readMemRegions [(base, bs)] (base + 0xf#64) .B8 = some (Carbon.Pure.readSlice bs 15 1) :=
+  have hr15 : readMemRegions [(base, bs)] (base + 0xf#64) .B8 = some (AtomSep.Pure.readSlice bs 15 1) :=
     readMemRegions_single_offset base 0xf#64 bs .B8 (by simp [MemWidth.bytes, hlen])
   -- Step Block 0 (subsec bounds check)
   rw [evalPureFuel_succ_blk (blk := widget_score_oz_ir_0) rfl]
@@ -441,9 +441,9 @@ theorem widgetScore_oz_eq_o3 (symAddr : SymId → BitVec 64) (base : BitVec 64) 
         dsimp only []
         rw [h4, h3, h2, h1]
       have heq := hrounds
-        (Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 0 8) 0 ^^^
-          (Arm64.word32OfBytesLE (Carbon.Pure.readSlice bs 8 4) 0).zeroExtend 64)
-        ((((Carbon.Pure.readSlice bs 14 1).headD 0#8).zeroExtend 32).zeroExtend 64)
+        (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 0 8) 0 ^^^
+          (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice bs 8 4) 0).zeroExtend 64)
+        ((((AtomSep.Pure.readSlice bs 14 1).headD 0#8).zeroExtend 32).zeroExtend 64)
       dsimp only [] at heq
       rw [heq]
     · -- Invalid zone -> early exit 0

@@ -11,56 +11,32 @@ module
 
 public import Computational.Proofs.WordRAM.DslWordCodecProofs  -- proof-setup: allow-public-import
 
-/-!
-# Word-level memory lemmas (op-call templates, H7)
-
-**Not trusted.**
-
-* `wordsFor_mul`: `wordsFor W (W * n) = n` for `0 < W`.
-* `unpackWords_full` (**lemma (b)**): reading `W * n` bits at `a` is the concatenation of the
-  `W`-bit expansions of the `n` words `mem a, …, mem (a + n - 1)`; with `unpackWords_list`, if those
-  words are the list `ws` it is `ws.flatMap (wordBits W)`. No word needs to fit.
-* `writeWords_*`: reading back a `writeWords` block and its frame.
-* `packBits_natToBits_lt`: the limbs of a fitting `n` are `[]` (for `0`) or `[n]`.
--/
+/-! # Word-level memory lemmas (op-call templates, H7). **Not trusted.** -/
 
 public section
 
 set_option autoImplicit false
 
-open MainSecurity (wordsFor unpackWords wordBits writeWords packBits natToBits bitsToNat)
+open MainSecurity (wordsFor unpackWords wordBits writeWords)
 
 namespace Computational.Proofs.WordRAM.Compile.MacroWord.Words
 
-
 theorem wordsFor_mul {W : Nat} (hW : 0 < W) (n : Nat) : wordsFor W (W * n) = n := by
-  unfold wordsFor
-  simp only [show ¬(W = 0) by omega, ite_false]
-  have : W * n + W - 1 = (W - 1) + W * n := by
-    cases n with
-    | zero => simp
-    | succ n => rw [Nat.mul_succ]; omega
-  rw [this, Nat.add_mul_div_left _ _ hW, Nat.div_eq_of_lt (by omega)]
-  simp
+  unfold wordsFor; simp only [show ¬(W = 0) by omega, ite_false]
+  rw [show W * n + W - 1 = (W - 1) + W * n by cases n <;> [simp; (rw [Nat.mul_succ]; omega)],
+    Nat.add_mul_div_left _ _ hW, Nat.div_eq_of_lt (by omega), Nat.zero_add]
 
 theorem range_flatMap_eq {W : Nat} (mem : Nat → Nat) (a : Nat) :
     ∀ (ws : List Nat), (∀ i (hi : i < ws.length), mem (a + i) = ws[i]) →
       (List.range ws.length).flatMap (fun i => wordBits W (mem (a + i))) = ws.flatMap (wordBits W)
-  | [], _ => by simp
-  | x :: ws, h => by
+  | [], _ => rfl
+  | _ :: ws, h => by
       rw [List.length_cons, List.range_succ_eq_map, List.flatMap_cons, List.flatMap_cons,
-        List.flatMap_map]
-      have h0 := h 0 (by simp)
-      simp only [Nat.add_zero, List.getElem_cons_zero] at h0
-      rw [Nat.add_zero, h0]
+        List.flatMap_map, Nat.add_zero, show mem a = _ from h 0 (Nat.zero_lt_succ _)]
       congr 1
-      have := range_flatMap_eq (W := W) mem (a + 1) ws (fun i hi => by
-        have := h (i + 1) (by simp; omega)
-        simpa [Nat.add_assoc, Nat.add_comm 1 i] using this)
-      rw [← this]
-      congr 1
-      funext i
-      rw [Nat.add_assoc, Nat.add_comm 1 i]
+      have ih := range_flatMap_eq (W := W) mem (a + 1) ws fun i hi => by
+        simpa only [Nat.add_assoc, Nat.add_comm 1 i, List.getElem_cons_succ] using h (i + 1) (Nat.succ_lt_succ hi)
+      rw [← ih]; congr 1; funext i; rw [Nat.add_assoc, Nat.add_comm 1 i]
 
 /-- **Lemma (b).** Reading `W * ws.length` bits at `a`, where the words at `a` are `ws`. -/
 theorem unpackWords_list {W : Nat} (hW : 0 < W) (mem : Nat → Nat) (a : Nat) (ws : List Nat)
@@ -72,43 +48,11 @@ theorem unpackWords_list {W : Nat} (hW : 0 < W) (mem : Nat → Nat) (a : Nat) (w
 
 theorem writeWords_in (mem : Nat → Nat) (a : Nat) (ws : List Nat) (i : Nat) (hi : i < ws.length) :
     writeWords mem a ws (a + i) = ws[i] := by
-  simp [writeWords, hi, List.getD_eq_getElem?_getD]
+  simp only [writeWords, Nat.le_add_right, Nat.add_lt_add_left hi, and_self, ite_true,
+    Nat.add_sub_cancel_left, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some]
 
 theorem writeWords_out (mem : Nat → Nat) (a : Nat) (ws : List Nat) (x : Nat)
     (hx : x < a ∨ a + ws.length ≤ x) : writeWords mem a ws x = mem x := by
-  unfold writeWords
-  split
-  · omega
-  · rfl
-
-theorem packBitsAux_nil (W : Nat) : ∀ k, MainSecurity.packBitsAux W k [] = []
-  | 0 => rfl
-  | _ + 1 => rfl
-
-theorem packBitsAux_one (W : Nat) (bs : List Bool) (hb : bs ≠ []) (hl : bs.length ≤ W) :
-    MainSecurity.packBitsAux W 1 bs = [bitsToNat bs] := by
-  cases bs with
-  | nil => exact absurd rfl hb
-  | cons b bs =>
-      simp [MainSecurity.packBitsAux, List.take_of_length_le hl]
-
-/-- The limbs of a fitting natural number. -/
-theorem packBits_natToBits_lt {W n : Nat} (hW : 0 < W) (hn : n < 2 ^ W) :
-    packBits W (natToBits n) = if n = 0 then [] else [n] := by
-  split
-  · subst n; simp [packBits, natToBits, packBitsAux_nil]
-  · rename_i h0
-    have hl := DslWordCodecProofs.natToBits_length_le_of_lt W n hn
-    have hne : natToBits n ≠ [] := by
-      intro he
-      have := Computational.Proofs.MainSecurity.BitCodecProofs.bitsToNat_natToBits n
-      rw [he] at this; simp [bitsToNat] at this; omega
-    have hpos : 0 < (natToBits n).length := List.length_pos_iff.2 hne
-    have hw1 : wordsFor W (natToBits n).length = 1 := by
-      unfold wordsFor
-      simp only [show ¬(W = 0) by omega, ite_false]
-      refine Nat.div_eq_of_lt_le ?_ ?_ <;> omega
-    unfold packBits
-    rw [hw1, packBitsAux_one W _ hne hl, Computational.Proofs.MainSecurity.BitCodecProofs.bitsToNat_natToBits]
+  unfold writeWords; split <;> [omega; rfl]
 
 end Computational.Proofs.WordRAM.Compile.MacroWord.Words

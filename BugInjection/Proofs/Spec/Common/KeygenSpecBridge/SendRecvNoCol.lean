@@ -721,198 +721,106 @@ private theorem gamma'_shape_eq_rand_imp (i : ExternInterpretation) (S : OpaqueS
   · intro x _ _ _ h; rw [gamma'_spqrChainKey_eq] at h; exact absurd h (pack_ne_randTerm _ ts n)
   · intro x _ _ _ h; rw [gamma'_trWire_eq] at h; exact absurd h (pack_ne_randTerm _ ts n)
 
-private theorem memo_entry_self (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (t : DY.Bytes) :
-    ∀ x ∈ (gamma' i S g t).memo,
-      x.2.1 = (gamma' i S g x.1).shape ∧ x.2.2 = (gamma' i S g x.1).bytes := by
-  refine composedBytes_ind
-    (P := fun u => ∀ x ∈ (gamma' i S g u).memo,
+local macro "memo_self_node" eq:term:max y:ident hy:ident ihs:ident* : tactic => do
+  let n := ihs.size
+  if n == 1 then
+    `(tactic| (rw [$eq:term] at $hy:ident; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at $hy:ident
+               rcases $hy:ident with h0 | h1
+               · subst h0; rw [$eq:term]; exact ⟨rfl, rfl⟩
+               · exact $(ihs[0]!) $y h1))
+  else if n == 2 then
+    `(tactic| (rw [$eq:term] at $hy:ident; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at $hy:ident
+               rcases $hy:ident with h0 | h1 | h2
+               · subst h0; rw [$eq:term]; exact ⟨rfl, rfl⟩
+               · exact $(ihs[0]!) $y h1
+               · exact $(ihs[1]!) $y h2))
+  else
+    `(tactic| (rw [$eq:term] at $hy:ident; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at $hy:ident
+               rcases $hy:ident with h0 | h1 | h2 | h3
+               · subst h0; rw [$eq:term]; exact ⟨rfl, rfl⟩
+               · exact $(ihs[0]!) $y h1
+               · exact $(ihs[1]!) $y h2
+               · exact $(ihs[2]!) $y h3))
+
+local macro "memo_self_opaque" eq:term:max y:ident hy:ident ihs:ident* : tactic => do
+  if ihs.size == 2 then
+    `(tactic| (rw [$eq:term] at $hy:ident; simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at $hy:ident
+               rcases $hy:ident with h1 | h2
+               · exact $(ihs[0]!) $y h1
+               · exact $(ihs[1]!) $y h2))
+  else
+    `(tactic| (rw [$eq:term] at $hy:ident; simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at $hy:ident
+               rcases $hy:ident with h1 | h2 | h3
+               · exact $(ihs[0]!) $y h1
+               · exact $(ihs[1]!) $y h2
+               · exact $(ihs[2]!) $y h3))
+
+local macro "memo_self_spqr" eq:term:max y:ident hy:ident ihs:ident* : tactic => do
+  if ihs.size == 2 then
+    `(tactic| (rw [$eq:term] at $hy:ident; simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at $hy:ident
+               rcases $hy:ident with h1 | h2
+               · exact $(ihs[0]!) $y h1
+               · exact $(ihs[1]!) $y h2))
+  else
+    `(tactic| (rw [$eq:term] at $hy:ident; simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at $hy:ident
+               rcases $hy:ident with h1 | h2 | h3
+               · exact $(ihs[0]!) $y h1
+               · exact $(ihs[1]!) $y h2
+               · exact $(ihs[2]!) $y h3))
+
+local macro "memo_self_kem" eq:term:max y:ident hy:ident ih1:ident ih2:ident : tactic =>
+  `(tactic| (
+    rw [$eq:term] at $hy:ident; revert $hy:ident; split
+    · next h32 =>
+      intro hy'
+      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy'
+      rcases hy' with h0 | h1 | h2
+      · subst h0; rw [$eq:term]; simp only [h32, ↓reduceIte]; exact ⟨rfl, rfl⟩
+      · exact $ih1 $y h1
+      · exact $ih2 $y h2
+    · intro hy'
+      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy'
+      rcases hy' with h1 | h2
+      · exact $ih1 $y h1
+      · exact $ih2 $y h2))
+
+private theorem memo_entry_self (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (t : DY.Bytes) :
+    ∀ x ∈ (gamma' i S g t).memo, x.2.1 = (gamma' i S g x.1).shape ∧ x.2.2 = (gamma' i S g x.1).bytes := by
+  refine composedBytes_ind (P := fun u => ∀ x ∈ (gamma' i S g u).memo,
       x.2.1 = (gamma' i S g x.1).shape ∧ x.2.2 = (gamma' i S g x.1).bytes)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
   · intro x y hy
     by_cases hs : x.size = 0
-    · have hx : x.pack = randTerm x.timestamp 0 := by
-        cases x; dsimp only at hs; subst hs; rfl
+    · have hx : x.pack = randTerm x.timestamp 0 := by cases x; dsimp only at hs; subst hs; rfl
       rw [hx, gamma'_randTerm_zero] at hy; cases hy
     · have hx : x.pack = randTerm x.timestamp x.size := rfl
       rw [hx, gamma'_randTerm_nz i S g _ _ hs] at hy
-      simp only [List.mem_singleton] at hy; subst hy
-      rw [gamma'_randTerm_nz i S g _ _ hs]; exact ⟨rfl, rfl⟩
-  · intro x y hy
-    rw [gamma'_lit_eq] at hy
-    simp only [node, List.flatMap_nil, List.mem_singleton] at hy; subst hy
-    rw [gamma'_lit_eq]; exact ⟨rfl, rfl⟩
-  · intro x ihl ihr y hy
-    change y ∈ (gamma' i S g (DY.Concat.concat x.lhs x.rhs)).memo at hy
-    rw [gamma'_concat_eq] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy
-    rcases hy with rfl | h1 | h2
-    · rw [gamma'_concat_eq]; exact ⟨rfl, rfl⟩
-    · exact ihl y h1
-    · exact ihr y h2
-  · intro x ih y hy
-    change y ∈ (gamma' i S g (DY.DiffieHellman.dhPk x.sk)).memo at hy
-    rw [gamma'_dhPk_eq] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hy
-    rcases hy with rfl | h1
-    · rw [gamma'_dhPk_eq]; exact ⟨rfl, rfl⟩
-    · exact ih y h1
-  · intro x ih1 ih2 y hy
-    rw [gamma'_dh_pack_eq] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy
-    rcases hy with rfl | h1 | h2
-    · rw [gamma'_dh_pack_eq]; exact ⟨rfl, rfl⟩
-    · exact ih1 y h1
-    · exact ih2 y h2
-  · intro x ih1 ih2 y hy
-    change y ∈ (gamma' i S g (DY.KdfExtract.kdfExtract x.salt x.ikm)).memo at hy
-    rw [gamma'_kdf_eq] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy
-    rcases hy with rfl | h1 | h2
-    · rw [gamma'_kdf_eq]; exact ⟨rfl, rfl⟩
-    · exact ih1 y h1
-    · exact ih2 y h2
-  · intro x ih1 ih2 ih3 y hy
-    change y ∈ (gamma' i S g (DY.SymEnc.symEnc x.key x.iv x.msg)).memo at hy
-    rw [gamma'_sym_eq] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy
-    rcases hy with rfl | h1 | h2 | h3
-    · rw [gamma'_sym_eq]; exact ⟨rfl, rfl⟩
-    · exact ih1 y h1
-    · exact ih2 y h2
-    · exact ih3 y h3
-  · intro x ih y hy
-    change y ∈ (gamma' i S g (DY.Trunc.trunc8 x.input)).memo at hy
-    rw [gamma'_trunc_eq] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hy
-    rcases hy with rfl | h1
-    · rw [gamma'_trunc_eq]; exact ⟨rfl, rfl⟩
-    · exact ih y h1
-  · intro x ih y hy
-    rw [gamma'_var_eq] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hy
-    rcases hy with rfl | h1
-    · rw [gamma'_var_eq]; exact ⟨rfl, rfl⟩
-    · exact ih y h1
-  · intro x ih y hy
-    change y ∈ (gamma' i S g (DY.PQKem.kemPk x.sk)).memo at hy
-    rw [gamma'_kemPk_eq] at hy
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hy
-    exact ih y hy
-  · intro x ih1 ih2 y hy
-    rw [gamma'_kemEncap_eq] at hy
-    split at hy
-    · next h32 =>
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append] at hy
-      rcases hy with rfl | h1 | h2
-      · rw [gamma'_kemEncap_eq]; simp only [h32, ↓reduceIte]; exact ⟨rfl, rfl⟩
-      · exact ih1 y h1
-      · exact ih2 y h2
-    · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append] at hy
-      rcases hy with h1 | h2
-      · exact ih1 y h1
-      · exact ih2 y h2
-  · intro x ih1 ih2 y hy
-    rw [gamma'_kemSS_eq] at hy
-    split at hy
-    · next h32 =>
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append] at hy
-      rcases hy with rfl | h1 | h2
-      · rw [gamma'_kemSS_eq]; simp only [h32, ↓reduceIte]; exact ⟨rfl, rfl⟩
-      · exact ih1 y h1
-      · exact ih2 y h2
-    · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append] at hy
-      rcases hy with h1 | h2
-      · exact ih1 y h1
-      · exact ih2 y h2
-  · intro x ih1 ih2 y hy
-    rw [gamma'_kemRej_eq] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy
-    rcases hy with rfl | h1 | h2
-    · rw [gamma'_kemRej_eq]; exact ⟨rfl, rfl⟩
-    · exact ih1 y h1
-    · exact ih2 y h2
-  · intro x ih y hy
-    change y ∈ (gamma' i S g (DY.Signature.vk x.sk)).memo at hy
-    rw [gamma'_vk_eq] at hy
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hy
-    exact ih y hy
-  · intro x ih1 ih2 ih3 y hy
-    rw [gamma'_sign_eq] at hy
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_append] at hy
-    rcases hy with h1 | h2 | h3
-    · exact ih1 y h1
-    · exact ih2 y h2
-    · exact ih3 y h3
-  · intro x ih1 ih2 y hy
-    rw [gamma'_spqrInit_eq] at hy
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_append] at hy
-    rcases hy with h1 | h2
-    · exact ih1 y h1
-    · exact ih2 y h2
-  · intro x ih1 ih2 y hy
-    rw [gamma'_spqrSendSt_eq] at hy
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_append] at hy
-    rcases hy with h1 | h2
-    · exact ih1 y h1
-    · exact ih2 y h2
-  · intro x ih1 ih2 y hy
-    rw [gamma'_spqrSendKey_eq] at hy
-    simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_append] at hy
-    rcases hy with h1 | h2
-    · exact ih1 y h1
-    · exact ih2 y h2
-  · intro x ih1 ih2 y hy
-    rw [gamma'_spqrSendMsg_eq] at hy
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_append] at hy
-    rcases hy with h1 | h2
-    · exact ih1 y h1
-    · exact ih2 y h2
-  · intro x ih1 ih2 y hy
-    rw [gamma'_spqrRecvSt_eq] at hy
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_append] at hy
-    rcases hy with h1 | h2
-    · exact ih1 y h1
-    · exact ih2 y h2
-  · intro x ih1 ih2 y hy
-    rw [gamma'_spqrRecvKey_eq] at hy
-    simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_append] at hy
-    rcases hy with h1 | h2
-    · exact ih1 y h1
-    · exact ih2 y h2
-  · intro x ih1 ih2 ih3 y hy
-    rw [gamma'_spqrChainKey_eq] at hy
-    simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_append] at hy
-    rcases hy with h1 | h2 | h3
-    · exact ih1 y h1
-    · exact ih2 y h2
-    · exact ih3 y h3
-  · intro x ih1 ih2 ih3 y hy
-    rw [gamma'_trWire_eq] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy
-    rcases hy with rfl | h1 | h2 | h3
-    · rw [gamma'_trWire_eq]; exact ⟨rfl, rfl⟩
-    · exact ih1 y h1
-    · exact ih2 y h2
-    · exact ih3 y h3
+      simp only [List.mem_singleton] at hy; subst hy; rw [gamma'_randTerm_nz i S g _ _ hs]; exact ⟨rfl, rfl⟩
+  · intro x y hy; rw [gamma'_lit_eq] at hy
+    simp only [node, List.flatMap_nil, List.mem_singleton] at hy; subst hy; rw [gamma'_lit_eq]; exact ⟨rfl, rfl⟩
+  · intro x ih1 ih2 y hy; change y ∈ (gamma' i S g (DY.Concat.concat x.lhs x.rhs)).memo at hy; memo_self_node gamma'_concat_eq y hy ih1 ih2
+  · intro x ih y hy; change y ∈ (gamma' i S g (DY.DiffieHellman.dhPk x.sk)).memo at hy; memo_self_node gamma'_dhPk_eq y hy ih
+  · intro x ih1 ih2 y hy; memo_self_node gamma'_dh_pack_eq y hy ih1 ih2
+  · intro x ih1 ih2 y hy; change y ∈ (gamma' i S g (DY.KdfExtract.kdfExtract x.salt x.ikm)).memo at hy; memo_self_node gamma'_kdf_eq y hy ih1 ih2
+  · intro x ih1 ih2 ih3 y hy; change y ∈ (gamma' i S g (DY.SymEnc.symEnc x.key x.iv x.msg)).memo at hy; memo_self_node gamma'_sym_eq y hy ih1 ih2 ih3
+  · intro x ih y hy; change y ∈ (gamma' i S g (DY.Trunc.trunc8 x.input)).memo at hy; memo_self_node gamma'_trunc_eq y hy ih
+  · intro x ih y hy; memo_self_node gamma'_var_eq y hy ih
+  · intro x ih y hy; change y ∈ (gamma' i S g (DY.PQKem.kemPk x.sk)).memo at hy
+    rw [gamma'_kemPk_eq] at hy; simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hy; exact ih y hy
+  · intro x ih1 ih2 y hy; memo_self_kem gamma'_kemEncap_eq y hy ih1 ih2
+  · intro x ih1 ih2 y hy; memo_self_kem gamma'_kemSS_eq y hy ih1 ih2
+  · intro x ih1 ih2 y hy; memo_self_node gamma'_kemRej_eq y hy ih1 ih2
+  · intro x ih y hy; change y ∈ (gamma' i S g (DY.Signature.vk x.sk)).memo at hy
+    rw [gamma'_vk_eq] at hy; simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hy; exact ih y hy
+  · intro x ih1 ih2 ih3 y hy; memo_self_opaque gamma'_sign_eq y hy ih1 ih2 ih3
+  · intro x ih1 ih2 y hy; memo_self_opaque gamma'_spqrInit_eq y hy ih1 ih2
+  · intro x ih1 ih2 y hy; memo_self_opaque gamma'_spqrSendSt_eq y hy ih1 ih2
+  · intro x ih1 ih2 y hy; memo_self_spqr gamma'_spqrSendKey_eq y hy ih1 ih2
+  · intro x ih1 ih2 y hy; memo_self_opaque gamma'_spqrSendMsg_eq y hy ih1 ih2
+  · intro x ih1 ih2 y hy; memo_self_opaque gamma'_spqrRecvSt_eq y hy ih1 ih2
+  · intro x ih1 ih2 y hy; memo_self_spqr gamma'_spqrRecvKey_eq y hy ih1 ih2
+  · intro x ih1 ih2 ih3 y hy; memo_self_spqr gamma'_spqrChainKey_eq y hy ih1 ih2 ih3
+  · intro x ih1 ih2 ih3 y hy; memo_self_node gamma'_trWire_eq y hy ih1 ih2 ih3
 
 /-! ### `Comparse` Serialization Memo Decomposition (`TRState` and `PQXDHState`) -/
 
@@ -1323,6 +1231,71 @@ private theorem projHyps_setup_rand_lens {cfg : ProjCfg} (h : ProjHyps cfg) :
 /-- Core structural projection theorem: if `t` is safe, depth-bounded, `FillAllowed` on `tr_k ≤ trN`,
 all `AttackerKnows tr_k` terms satisfy `MemoProjectsToPrefix`, and every non-len-32/64 memo entry
 of `projTerm cfg t` lies in `prefixTerms r0 tr0 vis0`, then `MemoProjectsToPrefix` holds for `t`. -/
+local macro "mp_sub_spqr" cfg:ident proj_eq:term:max gam_eq:term:max safe_lem:term:max dep_lem:term:max fill_lem:term:max : tactic =>
+  `(tactic| (
+    intro x ih1 ih2 hSub hs hd hf y hy hcol
+    rw [$gam_eq:term] at hy
+    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
+    have hs' := ($safe_lem $cfg x).mp hs
+    rw [$dep_lem:term] at hd
+    have hf' := ($fill_lem $cfg _ x).mp hf
+    rcases hy with h1 | h2
+    · exact ih1 (fun z hz h32 h64 => hSub z (by rw [$proj_eq:term, $gam_eq:term]; simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inl hz) h32 h64) hs'.1 (by omega) hf'.1 y h1 hcol
+    · exact ih2 (fun z hz h32 h64 => hSub z (by rw [$proj_eq:term, $gam_eq:term]; simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inr hz) h32 h64) hs'.2 (by omega) hf'.2 y h2 hcol))
+
+local macro "mp_sub_spqr_key2" cfg:ident proj_eq:term:max gam_eq:term:max safe_lem:term:max dep_lem:term:max fill_lem:term:max : tactic =>
+  `(tactic| (
+    intro x ih1 ih2 hSub hs hd hf y hy hcol
+    rw [$gam_eq:term] at hy
+    simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
+    have hs' := ($safe_lem $cfg x).mp hs
+    rw [$dep_lem:term] at hd
+    have hf' := ($fill_lem $cfg _ x).mp hf
+    rcases hy with h1 | h2
+    · exact ih1 (fun z hz h32 h64 => hSub z (by rw [$proj_eq:term, $gam_eq:term]; simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inl hz) h32 h64) hs'.1 (by omega) hf'.1 y h1 hcol
+    · exact ih2 (fun z hz h32 h64 => hSub z (by rw [$proj_eq:term, $gam_eq:term]; simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inr hz) h32 h64) hs'.2 (by omega) hf'.2 y h2 hcol))
+
+local macro "mp_sub_kem" cfg:ident r0:ident tr0:ident vis0:ident hHyps:ident hFillMono:ident proj_eq:term:max gam_eq:term:max safe_lem:term:max dep_lem:term:max fill_lem:term:max : tactic =>
+  `(tactic| (
+    intro x ih1 ih2 hSub hs hd hf y hy hcol
+    have hs' := ($safe_lem $cfg x).mp hs
+    have hd' : termDepth x.pk ≤ ($cfg).M ∧ termDepth x.entropy ≤ ($cfg).M := by rw [$dep_lem:term] at hd; omega
+    have hf' := ($fill_lem $cfg _ x).mp hf
+    have he_gam := gamma_projTerm $cfg $hHyps x.entropy hs'.2 hd'.2
+    have hSub1 : ∀ z ∈ (gamma' ($cfg).interp' ($cfg).S0 (projGhost $cfg) (projTerm $cfg x.pk)).memo,
+        z.2.2.length ≠ 32 → z.2.2.length ≠ 64 →
+        z ∈ (prefixTerms $r0 $tr0 $vis0).flatMap fun w => (gamma' ($cfg).interp' ($cfg).S0 (projGhost $cfg) w).memo := by
+      intro z hz h32 h64; apply hSub z _ h32 h64; rw [$proj_eq:term, $gam_eq:term]
+      split
+      · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]; exact Or.inr (Or.inl hz)
+      · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inl hz
+    have hSub2 : ∀ z ∈ (gamma' ($cfg).interp' ($cfg).S0 (projGhost $cfg) (projTerm $cfg x.entropy)).memo,
+        z.2.2.length ≠ 32 → z.2.2.length ≠ 64 →
+        z ∈ (prefixTerms $r0 $tr0 $vis0).flatMap fun w => (gamma' ($cfg).interp' ($cfg).S0 (projGhost $cfg) w).memo := by
+      intro z hz h32 h64; apply hSub z _ h32 h64; rw [$proj_eq:term, $gam_eq:term]
+      split
+      · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]; exact Or.inr (Or.inr hz)
+      · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inr hz
+    rw [$gam_eq:term] at hy; split at hy
+    · next h32e =>
+      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy
+      rcases hy with h0 | h1 | h2
+      · subst h0; refine ⟨hs, hd, $hFillMono _ hf, ?_⟩
+        have hgam := gamma_projTerm $cfg $hHyps x.pack hs hd
+        have h32e0 : (gamma' ($cfg).interp' ($cfg).S0 (projGhost $cfg) (projTerm $cfg x.entropy)).bytes.length = 32 := by
+          change (gamma ($cfg).interp' ($cfg).S0 (projGhost $cfg) (projTerm $cfg x.entropy)).length = 32; rw [he_gam]; exact h32e
+        have hb : (gamma' ($cfg).interp' ($cfg).S0 (projGhost $cfg) (projTerm $cfg x.pack)).bytes =
+            (gamma' ($cfg).interp ($cfg).SN ($cfg).gN x.pack).bytes := hgam
+        rw [$proj_eq:term, $gam_eq:term] at hb; simp only [h32e0, ↓reduceIte, node] at hb
+        rw [$gam_eq:term] at hb; simp only [h32e, ↓reduceIte, node] at hb
+        exact hSub _ (by rw [$proj_eq:term, $gam_eq:term]; simp only [h32e0, ↓reduceIte, node, List.mem_cons]; left; rw [hb]) hcol.2.2.1 hcol.2.2.2
+      · exact ih1 hSub1 hs'.1 hd'.1 hf'.1 y h1 hcol
+      · exact ih2 hSub2 hs'.2 hd'.2 hf'.2 y h2 hcol
+    · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
+      rcases hy with h1 | h2
+      · exact ih1 hSub1 hs'.1 hd'.1 hf'.1 y h1 hcol
+      · exact ih2 hSub2 hs'.2 hd'.2 hf'.2 y h2 hcol))
+
 private theorem memoProjects_of_projMemo {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr_k : ExecTrace} {vis0 : List VisEntry}
     (hc : ExternContractsHoldKeygen cfg.interp)
@@ -1344,6 +1317,9 @@ private theorem memoProjects_of_projMemo {cfg : ProjCfg} {r0 : ProtocolSetup}
   have hFillMono : ∀ u, FillAllowed cfg (·.AttackerKnows tr_k) u →
       FillAllowed cfg (·.AttackerKnows trN) u :=
     fun u hu => fillAllowed_mono cfg (fun _ hk => DY.Bytes.AttackerKnows_le _ tr_k trN hle hk) u hu
+  have hmp_len : ∀ {ts n}, (cfg.gN.σ ts n).length = 32 ∨ (cfg.gN.σ ts n).length = 64 →
+      MemoProjectsToPrefix cfg r0 trN tr0 vis0 (randTerm ts n) :=
+    fun h => randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr h)
   refine composedBytes_ind
     (P := fun u =>
       (∀ y ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg u)).memo,
@@ -1358,290 +1334,181 @@ private theorem memoProjects_of_projMemo {cfg : ProjCfg} {r0 : ProtocolSetup}
   · -- 1. Random
     intro x hSub hs hd hf y hy hcol
     by_cases hsz : x.size = 0
-    · have hx : x.pack = randTerm x.timestamp 0 := by
-        cases x; dsimp only at hsz; subst hsz; rfl
+    · have hx : x.pack = randTerm x.timestamp 0 := by cases x; dsimp only at hsz; subst hsz; rfl
       rw [hx, gamma'_randTerm_zero] at hy; cases hy
     · have hx : x.pack = randTerm x.timestamp x.size := rfl
-      rw [hx, gamma'_randTerm_nz _ _ _ _ _ hsz] at hy
-      simp only [List.mem_singleton] at hy; subst hy
-      have hgam : gamma cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg (randTerm x.timestamp x.size)) =
-          gamma cfg.interp cfg.SN cfg.gN (randTerm x.timestamp x.size) :=
-        gamma_projTerm cfg hHyps (randTerm x.timestamp x.size) hs hd
-      have hpt : projTerm cfg (randTerm x.timestamp x.size) = randTerm x.timestamp x.size :=
-        projTerm_randTerm cfg x.timestamp x.size
+      rw [hx, gamma'_randTerm_nz _ _ _ _ _ hsz] at hy; simp only [List.mem_singleton] at hy; subst hy
+      have hgam := gamma_projTerm cfg hHyps (randTerm x.timestamp x.size) hs hd
+      have hpt := projTerm_randTerm cfg x.timestamp x.size
       rw [hpt] at hgam
       have hbytes0 : (projGhost cfg).σ x.timestamp x.size = cfg.gN.σ x.timestamp x.size := by
         unfold gamma at hgam
-        rw [gamma'_randTerm_nz _ _ _ _ _ hsz, gamma'_randTerm_nz _ _ _ _ _ hsz] at hgam
-        exact hgam
-      refine ⟨hs, hd, hFillMono _ hf, ?_⟩
-      exact hSub _ (by
-        change _ ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-          (projTerm cfg (randTerm x.timestamp x.size))).memo
-        rw [hpt, gamma'_randTerm_nz _ _ _ _ _ hsz, hbytes0]
-        exact List.mem_singleton_self _) hcol.2.2.1 hcol.2.2.2
+        rw [gamma'_randTerm_nz _ _ _ _ _ hsz, gamma'_randTerm_nz _ _ _ _ _ hsz] at hgam; exact hgam
+      refine ⟨hs, hd, hFillMono _ hf, hSub _ ?_ hcol.2.2.1 hcol.2.2.2⟩
+      change _ ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg (randTerm x.timestamp x.size))).memo
+      rw [hpt, gamma'_randTerm_nz _ _ _ _ _ hsz, hbytes0]; exact List.mem_singleton_self _
   · -- 2. Literal
-    intro x _ _ _ _
-    exact lit_memoProjects cfg r0 trN tr0 vis0 x
+    intro x _ _ _ _; exact lit_memoProjects cfg r0 trN tr0 vis0 x
   · -- 3. Concat
     intro x ihl ihr hSub hs hd hf
     have hs' := (safeTerm_concat cfg x.lhs x.rhs).mp hs
     have hd' : termDepth x.lhs ≤ cfg.M ∧ termDepth x.rhs ≤ cfg.M := by
-      have : termDepth (DY.Concat.concat x.lhs x.rhs) = 1 + max (termDepth x.lhs) (termDepth x.rhs) :=
-        termDepth_concat x.lhs x.rhs
-      change termDepth (DY.Concat.concat x.lhs x.rhs) ≤ cfg.M at hd
-      omega
+      have := termDepth_concat x.lhs x.rhs; change termDepth (DY.Concat.concat x.lhs x.rhs) ≤ cfg.M at hd; omega
     have hf' := (fillAllowed_concat cfg _ x.lhs x.rhs).mp hf
     have hSub' : ∀ y, (y ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.lhs)).memo ∨
         y ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.rhs)).memo) →
         y.2.2.length ≠ 32 → y.2.2.length ≠ 64 →
-        y ∈ (prefixTerms r0 tr0 vis0).flatMap fun w =>
-          (gamma' cfg.interp' cfg.S0 (projGhost cfg) w).memo := by
-      intro y hy h32 h64
-      apply hSub y _ h32 h64
-      change y ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-        (projTerm cfg (DY.Concat.concat x.lhs x.rhs))).memo
+        y ∈ (prefixTerms r0 tr0 vis0).flatMap fun w => (gamma' cfg.interp' cfg.S0 (projGhost cfg) w).memo := by
+      intro y hy h32 h64; apply hSub y _ h32 h64
+      change y ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg (DY.Concat.concat x.lhs x.rhs))).memo
       rw [projTerm_concat, gamma'_concat_eq]
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append]
+      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
       exact Or.inr hy
-    exact concat_memoProjects
-      (ihl (fun y hy => hSub' y (Or.inl hy)) hs'.1 hd'.1 hf'.1)
+    exact concat_memoProjects (ihl (fun y hy => hSub' y (Or.inl hy)) hs'.1 hd'.1 hf'.1)
       (ihr (fun y hy => hSub' y (Or.inr hy)) hs'.2 hd'.2 hf'.2)
   · -- 4. DhPk
-    intro x ih hSub hs hd hf
-    apply dhPk_memoProjects_of_sk hc
+    intro x ih hSub hs hd hf; apply dhPk_memoProjects_of_sk hc
     by_cases hba : x.sk = randTerm cfg.baseA 32
-    · rw [hba]
-      exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hrl.2.2.2.2.2.2.1))
-    · have hs' : SafeTerm cfg x.sk := by
-        rcases (safeTerm_dhPk cfg x.sk).mp hs with heq | hok
-        · exact absurd heq hba
-        · exact hok
+    · rw [hba]; exact hmp_len (Or.inl hrl.2.2.2.2.2.2.1)
+    · have hs' : SafeTerm cfg x.sk := ((safeTerm_dhPk cfg x.sk).mp hs).resolve_left hba
       have hd' : termDepth x.sk ≤ cfg.M := by
-        change termDepth (DY.DiffieHellman.dhPk x.sk) ≤ cfg.M at hd
-        rw [termDepth_dhPk] at hd; omega
-      have hf' : FillAllowed cfg (·.AttackerKnows tr_k) x.sk := (fillAllowed_dhPk cfg _ x.sk).mp hf
-      refine ih (fun y hy h32 h64 => hSub y ?_ h32 h64) hs' hd' hf'
-      change y ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-        (projTerm cfg (DY.DiffieHellman.dhPk x.sk))).memo
-      rw [projTerm_dhPk]; simp only [hba, ↓reduceIte]
-      rw [gamma'_dhPk_eq]
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]
-      exact Or.inr hy
+        change termDepth (DY.DiffieHellman.dhPk x.sk) ≤ cfg.M at hd; rw [termDepth_dhPk] at hd; omega
+      refine ih (fun y hy h32 h64 => hSub y ?_ h32 h64) hs' hd' ((fillAllowed_dhPk cfg _ x.sk).mp hf)
+      change y ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg (DY.DiffieHellman.dhPk x.sk))).memo
+      rw [projTerm_dhPk]; simp only [hba, ↓reduceIte]; rw [gamma'_dhPk_eq]
+      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]; exact Or.inr hy
   · -- 5. Dh
     intro x ih1 ih2 hSub hs hd hf y hy hcol
     rw [gamma'_dh_pack_eq] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy
+    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy
+    have hd' : termDepth x.pk ≤ cfg.M ∧ termDepth x.sk ≤ cfg.M := by rw [termDepth_dh_pack] at hd; omega
+    have hf' := (fillAllowed_dh_pack cfg _ x).mp hf
     rcases hy with rfl | h1 | h2
     · exact absurd (hc.1.x25519_agreement_length _ _) hcol.2.2.1
-    · have hd' : termDepth x.pk ≤ cfg.M ∧ termDepth x.sk ≤ cfg.M := by
-        rw [termDepth_dh_pack] at hd; omega
-      have hf' := (fillAllowed_dh_pack cfg _ x).mp hf
-      rcases ((safeTerm_dh_pack cfg x).mp hs).2 with ⟨hsk_ba, s, hpk_eq, hspk, hs_ne⟩ | ⟨hspk, hssk⟩
-      · -- `x.sk = randTerm cfg.baseA 32`, `x.pk = dhPk s`, `projTerm x.pack = dh cfg.tSpkA (projTerm s)`
-        have hSub_pk : ∀ z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.pk)).memo,
-            z.2.2.length ≠ 32 → z.2.2.length ≠ 64 →
-            z ∈ (prefixTerms r0 tr0 vis0).flatMap fun w =>
-              (gamma' cfg.interp' cfg.S0 (projGhost cfg) w).memo := by
-          intro z hz h32 h64
-          rw [hpk_eq, projTerm_dhPk] at hz
-          simp only [hs_ne, ↓reduceIte] at hz
-          rw [gamma'_dhPk_eq] at hz
-          simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hz
-          rcases hz with rfl | hzs
-          · exact absurd (hc'.1.x25519_public_key_length _) h32
-          · apply hSub z _ h32 h64
-            rw [projTerm_dh_pack]
-            simp only [hsk_ba, ↓reduceIte, hpk_eq]
-            change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-              (match (({ sk := s } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack).view?
-                  DY.DiffieHellman.DhPk.SubF with
-                | some { sk := s' } => DY.DiffieHellman.dh cfg.tSpkA (projTerm cfg s')
-                | none => _)).memo
-            rw [DY.BytesView.view_pack]
-            have hvt : cfg.tSpkA.view? DY.DiffieHellman.DhPk.SubF = none :=
-              BugInjection.Proofs.Spec.Common.KeygenSpecBridge.BytesInd.tagTerm_view?_none
-                DY.DiffieHellman.DhPk.SubF _ _ _
-            simp only [DY.DiffieHellman.dh, hvt]
-            rw [gamma'_dh_pack_eq]
-            simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-              List.mem_cons, List.mem_append]
-            exact Or.inr (Or.inr hzs)
-        exact ih1 hSub_pk hspk hd'.1 hf'.1 y h1 hcol
+    · rcases ((safeTerm_dh_pack cfg x).mp hs).2 with ⟨hsk_ba, s, hpk_eq, hspk, hs_ne⟩ | ⟨hspk, hssk⟩
+      · refine ih1 (fun z hz h32 h64 => ?_) hspk hd'.1 hf'.1 y h1 hcol
+        rw [hpk_eq, projTerm_dhPk] at hz; simp only [hs_ne, ↓reduceIte] at hz; rw [gamma'_dhPk_eq] at hz
+        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hz
+        rcases hz with rfl | hzs
+        · exact absurd (hc'.1.x25519_public_key_length _) h32
+        · apply hSub z _ h32 h64; rw [projTerm_dh_pack]; simp only [hsk_ba, ↓reduceIte, hpk_eq]
+          change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
+            (match (({ sk := s } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack).view? DY.DiffieHellman.DhPk.SubF with
+              | some { sk := s' } => DY.DiffieHellman.dh cfg.tSpkA (projTerm cfg s') | none => _)).memo
+          rw [DY.BytesView.view_pack]
+          have hvt : cfg.tSpkA.view? DY.DiffieHellman.DhPk.SubF = none :=
+            BugInjection.Proofs.Spec.Common.KeygenSpecBridge.BytesInd.tagTerm_view?_none DY.DiffieHellman.DhPk.SubF _ _ _
+          simp only [DY.DiffieHellman.dh, hvt]; rw [gamma'_dh_pack_eq]
+          simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
+          exact Or.inr (Or.inr hzs)
       · have hne_ba : x.sk ≠ randTerm cfg.baseA 32 := safeTerm_ne_baseA cfg hssk
-        have hSub_pk : ∀ z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.pk)).memo,
-            z.2.2.length ≠ 32 → z.2.2.length ≠ 64 →
-            z ∈ (prefixTerms r0 tr0 vis0).flatMap fun w =>
-              (gamma' cfg.interp' cfg.S0 (projGhost cfg) w).memo := by
-          intro z hz h32 h64
-          have hdh_eq : projTerm cfg x.pack =
-              DY.DiffieHellman.dh (projTerm cfg x.pk) (projTerm cfg x.sk) := by
-            rw [projTerm_dh_pack]; simp only [hne_ba, ↓reduceIte]
-          cases hvp : (projTerm cfg x.pk).view? DY.DiffieHellman.DhPk.SubF with
-          | none =>
-            apply hSub z _ h32 h64
-            rw [hdh_eq]; simp only [DY.DiffieHellman.dh, hvp]
+        have hdh_eq : projTerm cfg x.pack = DY.DiffieHellman.dh (projTerm cfg x.pk) (projTerm cfg x.sk) := by
+          rw [projTerm_dh_pack]; simp only [hne_ba, ↓reduceIte]
+        refine ih1 (fun z hz h32 h64 => ?_) hspk hd'.1 hf'.1 y h1 hcol
+        cases hvp : (projTerm cfg x.pk).view? DY.DiffieHellman.DhPk.SubF with
+        | none =>
+          apply hSub z _ h32 h64; rw [hdh_eq]; simp only [DY.DiffieHellman.dh, hvp]; rw [gamma'_dh_pack_eq]
+          simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
+          exact Or.inr (Or.inl hz)
+        | some sp =>
+          have hpk0 := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF (projTerm cfg x.pk); rw [hvp] at hpk0
+          by_cases hle' : projTerm cfg x.sk ≤ sp.sk
+          · apply hSub z _ h32 h64; rw [hdh_eq]; simp only [DY.DiffieHellman.dh, hvp, hle', ↓reduceIte]
             rw [gamma'_dh_pack_eq]
-            simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-              List.mem_cons, List.mem_append]
-            exact Or.inr (Or.inl hz)
-          | some sp =>
-            have hpk0 := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF (projTerm cfg x.pk)
-            rw [hvp] at hpk0
-            by_cases hle' : projTerm cfg x.sk ≤ sp.sk
-            · apply hSub z _ h32 h64
-              rw [hdh_eq]; simp only [DY.DiffieHellman.dh, hvp, hle', ↓reduceIte]
-              rw [gamma'_dh_pack_eq]
-              simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-                List.mem_cons, List.mem_append]
-              cases sp with | mk spsk =>
-              dsimp only at hpk0 ⊢
-              exact Or.inr (Or.inl (by
-                change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-                  (DY.BytesView.pack ({ sk := spsk } : DY.DiffieHellman.DhPk.SubF DY.Bytes))).memo
-                rw [hpk0]; exact hz))
-            · rw [← hpk0] at hz
+            simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
+            cases sp with | mk spsk =>
+            dsimp only at hpk0 ⊢
+            exact Or.inr (Or.inl (by
               change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-                (DY.DiffieHellman.dhPk sp.sk)).memo at hz
-              rw [gamma'_dhPk_eq] at hz
-              simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-                List.mem_cons] at hz
-              rcases hz with rfl | hzsp
-              · exact absurd (hc'.1.x25519_public_key_length _) h32
-              · apply hSub z _ h32 h64
-                rw [hdh_eq]; simp only [DY.DiffieHellman.dh, hvp, hle', ↓reduceIte]
-                rw [gamma'_dh_pack_eq]
-                simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-                  List.mem_cons, List.mem_append]
-                exact Or.inr (Or.inr hzsp)
-        exact ih1 hSub_pk hspk hd'.1 hf'.1 y h1 hcol
-    · have hd' : termDepth x.pk ≤ cfg.M ∧ termDepth x.sk ≤ cfg.M := by
-        rw [termDepth_dh_pack] at hd; omega
-      have hf' := (fillAllowed_dh_pack cfg _ x).mp hf
-      rcases ((safeTerm_dh_pack cfg x).mp hs).2 with ⟨hsk_ba, _⟩ | ⟨_, hssk⟩
-      · rw [hsk_ba] at h2
-        exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0
-          (Or.inr (Or.inl hrl.2.2.2.2.2.2.1)) y h2 hcol
+                (DY.BytesView.pack ({ sk := spsk } : DY.DiffieHellman.DhPk.SubF DY.Bytes))).memo
+              rw [hpk0]; exact hz))
+          · rw [← hpk0] at hz
+            change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (DY.DiffieHellman.dhPk sp.sk)).memo at hz
+            rw [gamma'_dhPk_eq] at hz
+            simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hz
+            rcases hz with rfl | hzsp
+            · exact absurd (hc'.1.x25519_public_key_length _) h32
+            · apply hSub z _ h32 h64; rw [hdh_eq]; simp only [DY.DiffieHellman.dh, hvp, hle', ↓reduceIte]
+              rw [gamma'_dh_pack_eq]
+              simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
+              exact Or.inr (Or.inr hzsp)
+    · rcases ((safeTerm_dh_pack cfg x).mp hs).2 with ⟨hsk_ba, _⟩ | ⟨_, hssk⟩
+      · rw [hsk_ba] at h2; exact hmp_len (Or.inl hrl.2.2.2.2.2.2.1) y h2 hcol
       · have hne_ba : x.sk ≠ randTerm cfg.baseA 32 := safeTerm_ne_baseA cfg hssk
-        have hSub_sk : ∀ z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.sk)).memo,
-            z.2.2.length ≠ 32 → z.2.2.length ≠ 64 →
-            z ∈ (prefixTerms r0 tr0 vis0).flatMap fun w =>
-              (gamma' cfg.interp' cfg.S0 (projGhost cfg) w).memo := by
-          intro z hz h32 h64
-          have hdh_eq : projTerm cfg x.pack =
-              DY.DiffieHellman.dh (projTerm cfg x.pk) (projTerm cfg x.sk) := by
-            rw [projTerm_dh_pack]; simp only [hne_ba, ↓reduceIte]
-          apply hSub z _ h32 h64
-          rw [hdh_eq]
-          cases hvp : (projTerm cfg x.pk).view? DY.DiffieHellman.DhPk.SubF with
-          | none =>
-            simp only [DY.DiffieHellman.dh, hvp]
-            rw [gamma'_dh_pack_eq]
-            simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-              List.mem_cons, List.mem_append]
+        have hdh_eq : projTerm cfg x.pack = DY.DiffieHellman.dh (projTerm cfg x.pk) (projTerm cfg x.sk) := by
+          rw [projTerm_dh_pack]; simp only [hne_ba, ↓reduceIte]
+        refine ih2 (fun z hz h32 h64 => hSub z ?_ h32 h64) hssk hd'.2 hf'.2 y h2 hcol
+        rw [hdh_eq]
+        cases hvp : (projTerm cfg x.pk).view? DY.DiffieHellman.DhPk.SubF with
+        | none =>
+          simp only [DY.DiffieHellman.dh, hvp]; rw [gamma'_dh_pack_eq]
+          simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
+          exact Or.inr (Or.inr hz)
+        | some sp =>
+          by_cases hle' : projTerm cfg x.sk ≤ sp.sk
+          · simp only [DY.DiffieHellman.dh, hvp, hle', ↓reduceIte]; rw [gamma'_dh_pack_eq]
+            simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
             exact Or.inr (Or.inr hz)
-          | some sp =>
-            by_cases hle' : projTerm cfg x.sk ≤ sp.sk
-            · simp only [DY.DiffieHellman.dh, hvp, hle', ↓reduceIte]
-              rw [gamma'_dh_pack_eq]
-              simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-                List.mem_cons, List.mem_append]
-              exact Or.inr (Or.inr hz)
-            · simp only [DY.DiffieHellman.dh, hvp, hle', ↓reduceIte]
-              rw [gamma'_dh_pack_eq]
-              simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-                List.mem_cons, List.mem_append]
-              refine Or.inr (Or.inl ?_)
-              change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-                (DY.DiffieHellman.dhPk (projTerm cfg x.sk))).memo
-              rw [gamma'_dhPk_eq]
-              simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]
-              exact Or.inr hz
-        exact ih2 hSub_sk hssk hd'.2 hf'.2 y h2 hcol
+          · simp only [DY.DiffieHellman.dh, hvp, hle', ↓reduceIte]; rw [gamma'_dh_pack_eq]
+            simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
+            refine Or.inr (Or.inl ?_)
+            change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (DY.DiffieHellman.dhPk (projTerm cfg x.sk))).memo
+            rw [gamma'_dhPk_eq]
+            simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]; exact Or.inr hz
   · -- 6. KdfExtract
     intro x ih1 ih2 hSub hs hd hf y hy hcol
     change y ∈ (gamma' cfg.interp cfg.SN cfg.gN (DY.KdfExtract.kdfExtract x.salt x.ikm)).memo at hy
     rw [gamma'_kdf_eq] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy
+    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy
+    have hs' := (safeTerm_kdf cfg x.salt x.ikm).mp hs
+    have hd' : termDepth x.salt ≤ cfg.M ∧ termDepth x.ikm ≤ cfg.M := by
+      change termDepth (DY.KdfExtract.kdfExtract x.salt x.ikm) ≤ cfg.M at hd; rw [termDepth_kdf] at hd; omega
+    have hf' := (fillAllowed_kdf cfg _ x.salt x.ikm).mp hf
     rcases hy with rfl | h1 | h2
     · exact absurd (length_hmacWith_32 _ _ _) hcol.2.2.1
-    · have hs' := (safeTerm_kdf cfg x.salt x.ikm).mp hs
-      have hd' : termDepth x.salt ≤ cfg.M := by
-        change termDepth (DY.KdfExtract.kdfExtract x.salt x.ikm) ≤ cfg.M at hd
-        rw [termDepth_kdf] at hd; omega
-      have hf' := (fillAllowed_kdf cfg _ x.salt x.ikm).mp hf
-      refine ih1 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.1 hd' hf'.1 y h1 hcol
-      change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-        (projTerm cfg (DY.KdfExtract.kdfExtract x.salt x.ikm))).memo
-      rw [projTerm_kdf, gamma'_kdf_eq]
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append]
-      exact Or.inr (Or.inl hz)
-    · have hs' := (safeTerm_kdf cfg x.salt x.ikm).mp hs
-      have hd' : termDepth x.ikm ≤ cfg.M := by
-        change termDepth (DY.KdfExtract.kdfExtract x.salt x.ikm) ≤ cfg.M at hd
-        rw [termDepth_kdf] at hd; omega
-      have hf' := (fillAllowed_kdf cfg _ x.salt x.ikm).mp hf
-      refine ih2 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.2 hd' hf'.2 y h2 hcol
-      change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-        (projTerm cfg (DY.KdfExtract.kdfExtract x.salt x.ikm))).memo
-      rw [projTerm_kdf, gamma'_kdf_eq]
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append]
-      exact Or.inr (Or.inr hz)
+    · exact ih1 (fun z hz h32 h64 => hSub z (by
+        change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg (DY.KdfExtract.kdfExtract x.salt x.ikm))).memo
+        rw [projTerm_kdf, gamma'_kdf_eq]
+        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
+        exact Or.inr (Or.inl hz)) h32 h64) hs'.1 hd'.1 hf'.1 y h1 hcol
+    · exact ih2 (fun z hz h32 h64 => hSub z (by
+        change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg (DY.KdfExtract.kdfExtract x.salt x.ikm))).memo
+        rw [projTerm_kdf, gamma'_kdf_eq]
+        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
+        exact Or.inr (Or.inr hz)) h32 h64) hs'.2 hd'.2 hf'.2 y h2 hcol
   · -- 7. SymEnc
     intro x ih1 ih2 ih3 hSub hs hd hf y hy hcol
     change y ∈ (gamma' cfg.interp cfg.SN cfg.gN (DY.SymEnc.symEnc x.key x.iv x.msg)).memo at hy
     rw [gamma'_sym_eq] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy
+    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy
     have hs' := (safeTerm_sym cfg x.key x.iv x.msg).mp hs
     have hd' : termDepth x.key ≤ cfg.M ∧ termDepth x.iv ≤ cfg.M ∧ termDepth x.msg ≤ cfg.M := by
-      change termDepth (DY.SymEnc.symEnc x.key x.iv x.msg) ≤ cfg.M at hd
-      rw [termDepth_sym] at hd; omega
+      change termDepth (DY.SymEnc.symEnc x.key x.iv x.msg) ≤ cfg.M at hd; rw [termDepth_sym] at hd; omega
     have hf' := (fillAllowed_sym cfg _ x.key x.iv x.msg).mp hf
+    have hSub_c : ∀ z, (z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.key)).memo ∨
+        z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.iv)).memo ∨
+        z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.msg)).memo) →
+        z.2.2.length ≠ 32 → z.2.2.length ≠ 64 →
+        z ∈ (prefixTerms r0 tr0 vis0).flatMap fun w => (gamma' cfg.interp' cfg.S0 (projGhost cfg) w).memo := by
+      intro z hz h32 h64; apply hSub z _ h32 h64
+      change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg (DY.SymEnc.symEnc x.key x.iv x.msg))).memo
+      rw [projTerm_sym, gamma'_sym_eq]
+      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
+      exact Or.inr hz
     rcases hy with rfl | h1 | h2 | h3
     · refine ⟨hs, hd, hFillMono _ hf, ?_⟩
-      have hgam : gamma cfg.interp' cfg.S0 (projGhost cfg)
-          (projTerm cfg (DY.SymEnc.symEnc x.key x.iv x.msg)) =
-          gamma cfg.interp cfg.SN cfg.gN (DY.SymEnc.symEnc x.key x.iv x.msg) :=
-        gamma_projTerm cfg hHyps _ hs hd
       have hb : (gamma' cfg.interp' cfg.S0 (projGhost cfg)
           (DY.SymEnc.symEnc (projTerm cfg x.key) (projTerm cfg x.iv) (projTerm cfg x.msg))).bytes =
           (gamma' cfg.interp cfg.SN cfg.gN (DY.SymEnc.symEnc x.key x.iv x.msg)).bytes := by
-        simpa [gamma, projTerm_sym] using hgam
-      rw [gamma'_sym_eq, gamma'_sym_eq] at hb
-      simp only [node] at hb
+        simpa [gamma, projTerm_sym] using gamma_projTerm cfg hHyps (DY.SymEnc.symEnc x.key x.iv x.msg) hs hd
+      rw [gamma'_sym_eq, gamma'_sym_eq] at hb; simp only [node] at hb
       exact hSub _ (by
-        change _ ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-          (projTerm cfg (DY.SymEnc.symEnc x.key x.iv x.msg))).memo
+        change _ ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg (DY.SymEnc.symEnc x.key x.iv x.msg))).memo
         rw [projTerm_sym, gamma'_sym_eq]
-        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]
-        left; rw [hb]) hcol.2.2.1 hcol.2.2.2
-    · refine ih1 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.1 hd'.1 hf'.1 y h1 hcol
-      change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-        (projTerm cfg (DY.SymEnc.symEnc x.key x.iv x.msg))).memo
-      rw [projTerm_sym, gamma'_sym_eq]
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append]
-      exact Or.inr (Or.inl hz)
-    · refine ih2 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.2.1 hd'.2.1 hf'.2.1 y h2 hcol
-      change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-        (projTerm cfg (DY.SymEnc.symEnc x.key x.iv x.msg))).memo
-      rw [projTerm_sym, gamma'_sym_eq]
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append]
-      exact Or.inr (Or.inr (Or.inl hz))
-    · refine ih3 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.2.2 hd'.2.2 hf'.2.2 y h3 hcol
-      change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-        (projTerm cfg (DY.SymEnc.symEnc x.key x.iv x.msg))).memo
-      rw [projTerm_sym, gamma'_sym_eq]
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append]
-      exact Or.inr (Or.inr (Or.inr hz))
+        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]; left; rw [hb]) hcol.2.2.1 hcol.2.2.2
+    · exact ih1 (fun z hz => hSub_c z (Or.inl hz)) hs'.1 hd'.1 hf'.1 y h1 hcol
+    · exact ih2 (fun z hz => hSub_c z (Or.inr (Or.inl hz))) hs'.2.1 hd'.2.1 hf'.2.1 y h2 hcol
+    · exact ih3 (fun z hz => hSub_c z (Or.inr (Or.inr hz))) hs'.2.2 hd'.2.2 hf'.2.2 y h3 hcol
   · -- 8. Trunc8
     intro x ih hSub hs hd hf y hy hcol
     change y ∈ (gamma' cfg.interp cfg.SN cfg.gN (DY.Trunc.trunc8 x.input)).memo at hy
@@ -1649,58 +1516,40 @@ private theorem memoProjects_of_projMemo {cfg : ProjCfg} {r0 : ProtocolSetup}
     simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hy
     have hs' := (safeTerm_trunc cfg x.input).mp hs
     have hd' : termDepth x.input ≤ cfg.M := by
-      change termDepth (DY.Trunc.trunc8 x.input) ≤ cfg.M at hd
-      rw [termDepth_trunc] at hd; omega
+      change termDepth (DY.Trunc.trunc8 x.input) ≤ cfg.M at hd; rw [termDepth_trunc] at hd; omega
     have hf' := (fillAllowed_trunc cfg _ x.input).mp hf
     rcases hy with rfl | h1
     · refine ⟨hs, hd, hFillMono _ hf, ?_⟩
-      have hgam : gamma cfg.interp' cfg.S0 (projGhost cfg)
-          (projTerm cfg (DY.Trunc.trunc8 x.input)) =
-          gamma cfg.interp cfg.SN cfg.gN (DY.Trunc.trunc8 x.input) :=
-        gamma_projTerm cfg hHyps _ hs hd
-      have hb : (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-          (DY.Trunc.trunc8 (projTerm cfg x.input))).bytes =
+      have hb : (gamma' cfg.interp' cfg.S0 (projGhost cfg) (DY.Trunc.trunc8 (projTerm cfg x.input))).bytes =
           (gamma' cfg.interp cfg.SN cfg.gN (DY.Trunc.trunc8 x.input)).bytes := by
-        simpa [gamma, projTerm_trunc] using hgam
-      rw [gamma'_trunc_eq, gamma'_trunc_eq] at hb
-      simp only [node] at hb
+        simpa [gamma, projTerm_trunc] using gamma_projTerm cfg hHyps (DY.Trunc.trunc8 x.input) hs hd
+      rw [gamma'_trunc_eq, gamma'_trunc_eq] at hb; simp only [node] at hb
       exact hSub _ (by
-        change _ ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-          (projTerm cfg (DY.Trunc.trunc8 x.input))).memo
+        change _ ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg (DY.Trunc.trunc8 x.input))).memo
         rw [projTerm_trunc, gamma'_trunc_eq]
-        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]
-        left; rw [hb]) hcol.2.2.1 hcol.2.2.2
-    · refine ih (fun z hz h32 h64 => hSub z ?_ h32 h64) hs' hd' hf' y h1 hcol
-      change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-        (projTerm cfg (DY.Trunc.trunc8 x.input))).memo
-      rw [projTerm_trunc, gamma'_trunc_eq]
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]
-      exact Or.inr hz
+        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]; left; rw [hb]) hcol.2.2.1 hcol.2.2.2
+    · exact ih (fun z hz h32 h64 => hSub z (by
+        change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg (DY.Trunc.trunc8 x.input))).memo
+        rw [projTerm_trunc, gamma'_trunc_eq]
+        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]; exact Or.inr hz) h32 h64) hs' hd' hf' y h1 hcol
   · -- 9. Variant
     intro x ih hSub hs hd hf y hy hcol
     rw [gamma'_var_eq] at hy
     simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hy
     rcases hy with rfl | h1
     · have := hcol.1; dsimp only at this; rw [assumedInjectiveKg_var] at this; cases this
-    · have hs' := (safeTerm_var cfg x).mp hs
-      have hd' : termDepth x.key ≤ cfg.M := by rw [termDepth_var] at hd; omega
-      have hf' := (fillAllowed_var cfg _ x).mp hf
-      refine ih (fun z hz h32 h64 => hSub z ?_ h32 h64) hs' hd' hf' y h1 hcol
-      rw [projTerm_var, gamma'_var_eq]
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]
-      exact Or.inr hz
+    · exact ih (fun z hz h32 h64 => hSub z (by
+        rw [projTerm_var, gamma'_var_eq]
+        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]; exact Or.inr hz) h32 h64)
+        ((safeTerm_var cfg x).mp hs) (by rw [termDepth_var] at hd; omega) ((fillAllowed_var cfg _ x).mp hf) y h1 hcol
   · -- 10. KemPk
     intro x ih hSub hs hd hf
     by_cases h16 : x.sk = randTerm 16 64
-    · apply kemPk_memoProjects_of_sk; rw [h16]
-      exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inr hrl.2.2.2.2.1))
+    · apply kemPk_memoProjects_of_sk; rw [h16]; exact hmp_len (Or.inr hrl.2.2.2.2.1)
     · by_cases ha6 : x.sk = randTerm (cfg.baseA + 6) 64
-      · apply kemPk_memoProjects_of_sk; rw [ha6]
-        exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inr hrl.2.2.2.2.2.2.2.2.1))
+      · apply kemPk_memoProjects_of_sk; rw [ha6]; exact hmp_len (Or.inr hrl.2.2.2.2.2.2.2.2.1)
       · by_cases h26 : cfg.w.withOpk = true ∧ x.sk = randTerm 26 64
-        · apply kemPk_memoProjects_of_sk; rw [h26.2]
-          exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0
-            (Or.inr (Or.inr (hrl.2.2.2.2.2.2.2.2.2.2 h26.1).2.1))
+        · apply kemPk_memoProjects_of_sk; rw [h26.2]; exact hmp_len (Or.inr (hrl.2.2.2.2.2.2.2.2.2.2 h26.1).2.1)
         · by_cases hfill : isFillKemPk cfg x.sk
           · exact hFill _ (((fillAllowed_kemPk cfg _ x.sk).mp hf).1 hfill)
           · have hs' : SafeTerm cfg x.sk := by
@@ -1710,526 +1559,230 @@ private theorem memoProjects_of_projMemo {cfg : ProjCfg} {r0 : ProtocolSetup}
               · exact absurd h h26
               · exact h
             have hd' : termDepth x.sk ≤ cfg.M := by
-              change termDepth (DY.PQKem.kemPk x.sk) ≤ cfg.M at hd
-              rw [termDepth_kemPk] at hd; omega
-            have hf' : FillAllowed cfg (·.AttackerKnows tr_k) x.sk :=
-              ((fillAllowed_kemPk cfg _ x.sk).mp hf).2
+              change termDepth (DY.PQKem.kemPk x.sk) ≤ cfg.M at hd; rw [termDepth_kemPk] at hd; omega
             apply kemPk_memoProjects_of_sk
-            refine ih (fun z hz h32 h64 => hSub z ?_ h32 h64) hs' hd' hf'
-            change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-              (projTerm cfg (DY.PQKem.kemPk x.sk))).memo
-            rw [projTerm_kemPk]; simp only [ha6, h26, hfill, ↓reduceIte]
-            rw [gamma'_kemPk_eq]
-            simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-            exact hz
+            refine ih (fun z hz h32 h64 => hSub z ?_ h32 h64) hs' hd' ((fillAllowed_kemPk cfg _ x.sk).mp hf).2
+            change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg (DY.PQKem.kemPk x.sk))).memo
+            rw [projTerm_kemPk]; simp only [ha6, h26, hfill, ↓reduceIte]; rw [gamma'_kemPk_eq]
+            simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil]; exact hz
   · -- 11. KemEncap
-    intro x ih1 ih2 hSub hs hd hf y hy hcol
-    have hs' := (safeTerm_kemEncap cfg x).mp hs
-    have hd' : termDepth x.pk ≤ cfg.M ∧ termDepth x.entropy ≤ cfg.M := by
-      rw [termDepth_kemEncap] at hd; omega
-    have hf' := (fillAllowed_kemEncap cfg _ x).mp hf
-    have he_gam : gamma cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.entropy) =
-        gamma cfg.interp cfg.SN cfg.gN x.entropy :=
-      gamma_projTerm cfg hHyps x.entropy hs'.2 hd'.2
-    have hSub1 : ∀ z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.pk)).memo,
-        z.2.2.length ≠ 32 → z.2.2.length ≠ 64 →
-        z ∈ (prefixTerms r0 tr0 vis0).flatMap fun w =>
-          (gamma' cfg.interp' cfg.S0 (projGhost cfg) w).memo := by
-      intro z hz h32 h64
-      apply hSub z _ h32 h64
-      rw [projTerm_kemEncap, gamma'_kemEncap_eq]
-      split
-      · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.mem_append]
-        exact Or.inr (Or.inl hz)
-      · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_append]
-        exact Or.inl hz
-    have hSub2 : ∀ z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.entropy)).memo,
-        z.2.2.length ≠ 32 → z.2.2.length ≠ 64 →
-        z ∈ (prefixTerms r0 tr0 vis0).flatMap fun w =>
-          (gamma' cfg.interp' cfg.S0 (projGhost cfg) w).memo := by
-      intro z hz h32 h64
-      apply hSub z _ h32 h64
-      rw [projTerm_kemEncap, gamma'_kemEncap_eq]
-      split
-      · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.mem_append]
-        exact Or.inr (Or.inr hz)
-      · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_append]
-        exact Or.inr hz
-    rw [gamma'_kemEncap_eq] at hy
-    split at hy
-    · next h32e =>
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append] at hy
-      rcases hy with rfl | h1 | h2
-      · refine ⟨hs, hd, hFillMono _ hf, ?_⟩
-        have hgam := gamma_projTerm cfg hHyps x.pack hs hd
-        have h32e0 : (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.entropy)).bytes.length = 32 := by
-          change (gamma cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.entropy)).length = 32
-          rw [he_gam]; exact h32e
-        have hb : (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.pack)).bytes =
-            (gamma' cfg.interp cfg.SN cfg.gN x.pack).bytes := hgam
-        rw [projTerm_kemEncap, gamma'_kemEncap_eq] at hb
-        simp only [h32e0, ↓reduceIte, node] at hb
-        rw [gamma'_kemEncap_eq] at hb; simp only [h32e, ↓reduceIte, node] at hb
-        exact hSub _ (by
-          rw [projTerm_kemEncap, gamma'_kemEncap_eq]
-          simp only [h32e0, ↓reduceIte, node, List.mem_cons]
-          left; rw [hb]) hcol.2.2.1 hcol.2.2.2
-      · exact ih1 hSub1 hs'.1 hd'.1 hf'.1 y h1 hcol
-      · exact ih2 hSub2 hs'.2 hd'.2 hf'.2 y h2 hcol
-    · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append] at hy
-      rcases hy with h1 | h2
-      · exact ih1 hSub1 hs'.1 hd'.1 hf'.1 y h1 hcol
-      · exact ih2 hSub2 hs'.2 hd'.2 hf'.2 y h2 hcol
+    mp_sub_kem cfg r0 tr0 vis0 hHyps hFillMono projTerm_kemEncap gamma'_kemEncap_eq safeTerm_kemEncap termDepth_kemEncap fillAllowed_kemEncap
   · -- 12. KemSS
-    intro x ih1 ih2 hSub hs hd hf y hy hcol
-    have hs' := (safeTerm_kemSS cfg x).mp hs
-    have hd' : termDepth x.pk ≤ cfg.M ∧ termDepth x.entropy ≤ cfg.M := by
-      rw [termDepth_kemSS] at hd; omega
-    have hf' := (fillAllowed_kemSS cfg _ x).mp hf
-    have he_gam : gamma cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.entropy) =
-        gamma cfg.interp cfg.SN cfg.gN x.entropy :=
-      gamma_projTerm cfg hHyps x.entropy hs'.2 hd'.2
-    have hSub1 : ∀ z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.pk)).memo,
-        z.2.2.length ≠ 32 → z.2.2.length ≠ 64 →
-        z ∈ (prefixTerms r0 tr0 vis0).flatMap fun w =>
-          (gamma' cfg.interp' cfg.S0 (projGhost cfg) w).memo := by
-      intro z hz h32 h64
-      apply hSub z _ h32 h64
-      rw [projTerm_kemSS, gamma'_kemSS_eq]
-      split
-      · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.mem_append]
-        exact Or.inr (Or.inl hz)
-      · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_append]
-        exact Or.inl hz
-    have hSub2 : ∀ z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.entropy)).memo,
-        z.2.2.length ≠ 32 → z.2.2.length ≠ 64 →
-        z ∈ (prefixTerms r0 tr0 vis0).flatMap fun w =>
-          (gamma' cfg.interp' cfg.S0 (projGhost cfg) w).memo := by
-      intro z hz h32 h64
-      apply hSub z _ h32 h64
-      rw [projTerm_kemSS, gamma'_kemSS_eq]
-      split
-      · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.mem_append]
-        exact Or.inr (Or.inr hz)
-      · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_append]
-        exact Or.inr hz
-    rw [gamma'_kemSS_eq] at hy
-    split at hy
-    · next h32e =>
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append] at hy
-      rcases hy with rfl | h1 | h2
-      · refine ⟨hs, hd, hFillMono _ hf, ?_⟩
-        have hgam := gamma_projTerm cfg hHyps x.pack hs hd
-        have h32e0 : (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.entropy)).bytes.length = 32 := by
-          change (gamma cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.entropy)).length = 32
-          rw [he_gam]; exact h32e
-        have hb : (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.pack)).bytes =
-            (gamma' cfg.interp cfg.SN cfg.gN x.pack).bytes := hgam
-        rw [projTerm_kemSS, gamma'_kemSS_eq] at hb
-        simp only [h32e0, ↓reduceIte, node] at hb
-        rw [gamma'_kemSS_eq] at hb; simp only [h32e, ↓reduceIte, node] at hb
-        exact hSub _ (by
-          rw [projTerm_kemSS, gamma'_kemSS_eq]
-          simp only [h32e0, ↓reduceIte, node, List.mem_cons]
-          left; rw [hb]) hcol.2.2.1 hcol.2.2.2
-      · exact ih1 hSub1 hs'.1 hd'.1 hf'.1 y h1 hcol
-      · exact ih2 hSub2 hs'.2 hd'.2 hf'.2 y h2 hcol
-    · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append] at hy
-      rcases hy with h1 | h2
-      · exact ih1 hSub1 hs'.1 hd'.1 hf'.1 y h1 hcol
-      · exact ih2 hSub2 hs'.2 hd'.2 hf'.2 y h2 hcol
+    mp_sub_kem cfg r0 tr0 vis0 hHyps hFillMono projTerm_kemSS gamma'_kemSS_eq safeTerm_kemSS termDepth_kemSS fillAllowed_kemSS
   · -- 13. KemRej
     intro x ih1 ih2 hSub hs hd hf y hy hcol
     by_cases hfill : isFillKemRej cfg x.sk
     · exact hFill _ (((fillAllowed_kemRej cfg _ x).mp hf).1 hfill) y hy hcol
     · rw [gamma'_kemRej_eq] at hy
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append] at hy
+      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy
       have hs' := (safeTerm_kemRej cfg x).mp hs
-      have hd' : termDepth x.sk ≤ cfg.M ∧ termDepth x.cipher ≤ cfg.M := by
-        rw [termDepth_kemRej] at hd; omega
+      have hd' : termDepth x.sk ≤ cfg.M ∧ termDepth x.cipher ≤ cfg.M := by rw [termDepth_kemRej] at hd; omega
       have hf' := (fillAllowed_kemRej cfg _ x).mp hf
       rcases hy with rfl | h1 | h2
       · have := hcol.1; dsimp only at this; rw [assumedInjectiveKg_kemRej] at this; cases this
       · rcases hs'.1 with h16 | hssk
-        · rw [h16] at h1
-          exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0
-            (Or.inr (Or.inr hrl.2.2.2.2.1)) y h1 hcol
-        · refine ih1 (fun z hz h32 h64 => hSub z ?_ h32 h64) hssk hd'.1 hf'.2.1 y h1 hcol
-          rw [projTerm_kemRej]; simp only [hfill, ↓reduceIte]
-          rw [gamma'_kemRej_eq]
-          simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-            List.mem_cons, List.mem_append]
-          exact Or.inr (Or.inl hz)
-      · refine ih2 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.2 hd'.2 hf'.2.2 y h2 hcol
-        rw [projTerm_kemRej]; simp only [hfill, ↓reduceIte]
-        rw [gamma'_kemRej_eq]
-        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.mem_append]
-        exact Or.inr (Or.inr hz)
+        · rw [h16] at h1; exact hmp_len (Or.inr hrl.2.2.2.2.1) y h1 hcol
+        · exact ih1 (fun z hz h32 h64 => hSub z (by
+            rw [projTerm_kemRej]; simp only [hfill, ↓reduceIte]; rw [gamma'_kemRej_eq]
+            simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
+            exact Or.inr (Or.inl hz)) h32 h64) hssk hd'.1 hf'.2.1 y h1 hcol
+      · exact ih2 (fun z hz h32 h64 => hSub z (by
+          rw [projTerm_kemRej]; simp only [hfill, ↓reduceIte]; rw [gamma'_kemRej_eq]
+          simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
+          exact Or.inr (Or.inr hz)) h32 h64) hs'.2 hd'.2 hf'.2.2 y h2 hcol
   · -- 14. Vk
-    intro x ih hSub hs hd hf
-    apply vk_memoProjects_of_sk
-    have hs' := (safeTerm_vk cfg x.sk).mp hs
+    intro x ih hSub hs hd hf; apply vk_memoProjects_of_sk
     have hd' : termDepth x.sk ≤ cfg.M := by
-      change termDepth (DY.Signature.vk x.sk) ≤ cfg.M at hd
-      rw [termDepth_vk] at hd; omega
-    have hf' := (fillAllowed_vk cfg _ x.sk).mp hf
-    refine ih (fun z hz h32 h64 => hSub z ?_ h32 h64) hs' hd' hf'
+      change termDepth (DY.Signature.vk x.sk) ≤ cfg.M at hd; rw [termDepth_vk] at hd; omega
+    refine ih (fun z hz h32 h64 => hSub z ?_ h32 h64) ((safeTerm_vk cfg x.sk).mp hs) hd' ((fillAllowed_vk cfg _ x.sk).mp hf)
     change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg (DY.Signature.vk x.sk))).memo
     rw [projTerm_vk, gamma'_vk_eq]
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-    exact hz
+    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil]; exact hz
   · -- 15. Sign
     intro x ih1 ih2 ih3 hSub hs hd hf
     rcases (safeTerm_sign cfg x).mp hs with h1 | h2 | h3 | h4 | h5 | ⟨_, hsk, hnon, hmsg⟩
-    · rw [h1]
-      exact sign_memoProjects_of_args
-        (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hrl.1)))
-        (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inr hrl.2.2.2.2.2.2.2.1)))
-        (concat_memoProjects (lit_memoProjects cfg r0 trN tr0 vis0 _)
-          (dhPk_memoProjects_of_sk hc
-            (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hrl.2.2.2.2.2.2.1)))))
-    · rw [h2]
-      exact sign_memoProjects_of_args
-        (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hrl.1)))
-        (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inr hrl.2.2.2.2.2.2.2.2.2.1)))
-        (concat_memoProjects (lit_memoProjects cfg r0 trN tr0 vis0 _)
-          (kemPk_memoProjects_of_sk
-            (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inr hrl.2.2.2.2.2.2.2.2.1)))))
-    · rw [h3.2]
-      exact sign_memoProjects_of_args
-        (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hrl.2.1)))
-        (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0
-          (Or.inr (Or.inr (hrl.2.2.2.2.2.2.2.2.2.2 h3.1).2.2)))
-        (concat_memoProjects (lit_memoProjects cfg r0 trN tr0 vis0 _)
-          (kemPk_memoProjects_of_sk
-            (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0
-              (Or.inr (Or.inr (hrl.2.2.2.2.2.2.2.2.2.2 h3.1).2.1)))))
-    · rw [h4]
-      exact sign_memoProjects_of_args
-        (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hrl.2.1)))
-        (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inr hrl.2.2.2.1)))
-        (concat_memoProjects (lit_memoProjects cfg r0 trN tr0 vis0 _)
-          (dhPk_memoProjects_of_sk hc
-            (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hrl.2.2.1)))))
-    · rw [h5]
-      exact sign_memoProjects_of_args
-        (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hrl.2.1)))
-        (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inr hrl.2.2.2.2.2.1)))
-        (concat_memoProjects (lit_memoProjects cfg r0 trN tr0 vis0 _)
-          (kemPk_memoProjects_of_sk
-            (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inr hrl.2.2.2.2.1)))))
+    · rw [h1]; exact sign_memoProjects_of_args (hmp_len (Or.inl hrl.1)) (hmp_len (Or.inr hrl.2.2.2.2.2.2.2.1))
+        (concat_memoProjects (lit_memoProjects cfg r0 trN tr0 vis0 _) (dhPk_memoProjects_of_sk hc (hmp_len (Or.inl hrl.2.2.2.2.2.2.1))))
+    · rw [h2]; exact sign_memoProjects_of_args (hmp_len (Or.inl hrl.1)) (hmp_len (Or.inr hrl.2.2.2.2.2.2.2.2.2.1))
+        (concat_memoProjects (lit_memoProjects cfg r0 trN tr0 vis0 _) (kemPk_memoProjects_of_sk (hmp_len (Or.inr hrl.2.2.2.2.2.2.2.2.1))))
+    · rw [h3.2]; exact sign_memoProjects_of_args (hmp_len (Or.inl hrl.2.1)) (hmp_len (Or.inr (hrl.2.2.2.2.2.2.2.2.2.2 h3.1).2.2))
+        (concat_memoProjects (lit_memoProjects cfg r0 trN tr0 vis0 _) (kemPk_memoProjects_of_sk (hmp_len (Or.inr (hrl.2.2.2.2.2.2.2.2.2.2 h3.1).2.1))))
+    · rw [h4]; exact sign_memoProjects_of_args (hmp_len (Or.inl hrl.2.1)) (hmp_len (Or.inr hrl.2.2.2.1))
+        (concat_memoProjects (lit_memoProjects cfg r0 trN tr0 vis0 _) (dhPk_memoProjects_of_sk hc (hmp_len (Or.inl hrl.2.2.1))))
+    · rw [h5]; exact sign_memoProjects_of_args (hmp_len (Or.inl hrl.2.1)) (hmp_len (Or.inr hrl.2.2.2.2.2.1))
+        (concat_memoProjects (lit_memoProjects cfg r0 trN tr0 vis0 _) (kemPk_memoProjects_of_sk (hmp_len (Or.inr hrl.2.2.2.2.1))))
     · by_cases hfill : isFillSign cfg x.nonce
       · exact hFill _ (((fillAllowed_sign cfg _ x).mp hf).1 hfill)
       · have hne1 : x.pack ≠ cfg.extraSigSpkA := fun heq => by
-          have := congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp heq)
-          rw [this, safeTerm_randTerm] at hnon; exact hnon.2.2.2.2.1 rfl
+          have := congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp heq); rw [this, safeTerm_randTerm] at hnon; exact hnon.2.2.2.2.1 rfl
         have hne2 : x.pack ≠ cfg.extraSigPqA := fun heq => by
-          have := congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp heq)
-          rw [this, safeTerm_randTerm] at hnon; exact hnon.2.2.2.2.2.2.1 rfl
+          have := congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp heq); rw [this, safeTerm_randTerm] at hnon; exact hnon.2.2.2.2.2.2.1 rfl
         have hne3 : ¬ (cfg.w.withOpk = true ∧ x.pack = ProjCfg.extraSigOtB) := by
-          rintro ⟨hw, heq⟩
-          have := congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp heq)
-          rw [this, safeTerm_randTerm] at hnon; exact (hnon.2.2.2.2.2.2.2 hw).2 rfl
-        have hd' : termDepth x.sk ≤ cfg.M ∧ termDepth x.nonce ≤ cfg.M ∧ termDepth x.msg ≤ cfg.M := by
-          rw [termDepth_sign] at hd; omega
+          rintro ⟨hw, heq⟩; have := congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp heq); rw [this, safeTerm_randTerm] at hnon; exact (hnon.2.2.2.2.2.2.2 hw).2 rfl
+        have hd' : termDepth x.sk ≤ cfg.M ∧ termDepth x.nonce ≤ cfg.M ∧ termDepth x.msg ≤ cfg.M := by rw [termDepth_sign] at hd; omega
         have hf' := ((fillAllowed_sign cfg _ x).mp hf).2
-        have hproj : projTerm cfg x.pack =
-            DY.Signature.sign (projTerm cfg x.sk) (projTerm cfg x.nonce) (projTerm cfg x.msg) := by
+        have hproj : projTerm cfg x.pack = DY.Signature.sign (projTerm cfg x.sk) (projTerm cfg x.nonce) (projTerm cfg x.msg) := by
           rw [projTerm_sign]; simp only [hne1, hne2, hne3, hfill, ↓reduceIte]
-        have hSub_all : ∀ z,
-            (z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.sk)).memo ∨
-             z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.nonce)).memo ∨
-             z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.msg)).memo) →
+        have hSub_all : ∀ z, (z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.sk)).memo ∨
+            z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.nonce)).memo ∨
+            z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.msg)).memo) →
             z.2.2.length ≠ 32 → z.2.2.length ≠ 64 →
-            z ∈ (prefixTerms r0 tr0 vis0).flatMap fun w =>
-              (gamma' cfg.interp' cfg.S0 (projGhost cfg) w).memo := by
-          intro z hz h32 h64
-          apply hSub z _ h32 h64
-          rw [hproj]
+            z ∈ (prefixTerms r0 tr0 vis0).flatMap fun w => (gamma' cfg.interp' cfg.S0 (projGhost cfg) w).memo := by
+          intro z hz h32 h64; apply hSub z _ h32 h64; rw [hproj]
           change z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg)
-            ({ sk := projTerm cfg x.sk, nonce := projTerm cfg x.nonce, msg := projTerm cfg x.msg } :
-              DY.Signature.Sign.SubF DY.Bytes).pack).memo
-          rw [gamma'_sign_eq]
-          simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-            List.mem_append]
-          rcases hz with hz | hz | hz
-          · exact Or.inl hz
-          · exact Or.inr (Or.inl hz)
-          · exact Or.inr (Or.inr hz)
+            ({ sk := projTerm cfg x.sk, nonce := projTerm cfg x.nonce, msg := projTerm cfg x.msg } : DY.Signature.Sign.SubF DY.Bytes).pack).memo
+          rw [gamma'_sign_eq]; simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact hz
         exact sign_memoProjects_of_args
           (ih1 (fun z hz => hSub_all z (Or.inl hz)) hsk hd'.1 hf'.1)
           (ih2 (fun z hz => hSub_all z (Or.inr (Or.inl hz))) hnon hd'.2.1 hf'.2.1)
           (ih3 (fun z hz => hSub_all z (Or.inr (Or.inr hz))) hmsg hd'.2.2 hf'.2.2)
   · -- 16. SpqrInit
-    intro x ih1 ih2 hSub hs hd hf y hy hcol
-    rw [gamma'_spqrInit_eq] at hy
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
-    have hs' := (safeTerm_spqrInit cfg x).mp hs
-    have hd' : termDepth x.authKey ≤ cfg.M ∧ termDepth x.params ≤ cfg.M := by
-      rw [termDepth_spqrInit] at hd; omega
-    have hf' := (fillAllowed_spqrInit cfg _ x).mp hf
-    rcases hy with h1 | h2
-    · refine ih1 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.1 hd'.1 hf'.1 y h1 hcol
-      rw [projTerm_spqrInit, gamma'_spqrInit_eq]
-      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-      exact Or.inl hz
-    · refine ih2 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.2 hd'.2 hf'.2 y h2 hcol
-      rw [projTerm_spqrInit, gamma'_spqrInit_eq]
-      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-      exact Or.inr hz
+    mp_sub_spqr cfg projTerm_spqrInit gamma'_spqrInit_eq safeTerm_spqrInit termDepth_spqrInit fillAllowed_spqrInit
   · -- 17. SpqrSendSt
-    intro x ih1 ih2 hSub hs hd hf y hy hcol
-    rw [gamma'_spqrSendSt_eq] at hy
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
-    have hs' := (safeTerm_spqrSendSt cfg x).mp hs
-    have hd' : termDepth x.st ≤ cfg.M ∧ termDepth x.coins ≤ cfg.M := by
-      rw [termDepth_spqrSendSt] at hd; omega
-    have hf' := (fillAllowed_spqrSendSt cfg _ x).mp hf
-    rcases hy with h1 | h2
-    · refine ih1 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.1 hd'.1 hf'.1 y h1 hcol
-      rw [projTerm_spqrSendSt, gamma'_spqrSendSt_eq]
-      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-      exact Or.inl hz
-    · refine ih2 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.2 hd'.2 hf'.2 y h2 hcol
-      rw [projTerm_spqrSendSt, gamma'_spqrSendSt_eq]
-      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-      exact Or.inr hz
+    mp_sub_spqr cfg projTerm_spqrSendSt gamma'_spqrSendSt_eq safeTerm_spqrSendSt termDepth_spqrSendSt fillAllowed_spqrSendSt
   · -- 18. SpqrSendKey
-    intro x ih1 ih2 hSub hs hd hf y hy hcol
-    rw [gamma'_spqrSendKey_eq] at hy
-    simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_append] at hy
-    have hs' := (safeTerm_spqrSendKey cfg x).mp hs
-    have hd' : termDepth x.st ≤ cfg.M ∧ termDepth x.coins ≤ cfg.M := by
-      rw [termDepth_spqrSendKey] at hd; omega
-    have hf' := (fillAllowed_spqrSendKey cfg _ x).mp hf
-    rcases hy with h1 | h2
-    · refine ih1 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.1 hd'.1 hf'.1 y h1 hcol
-      rw [projTerm_spqrSendKey, gamma'_spqrSendKey_eq]
-      simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append]
-      exact Or.inl hz
-    · refine ih2 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.2 hd'.2 hf'.2 y h2 hcol
-      rw [projTerm_spqrSendKey, gamma'_spqrSendKey_eq]
-      simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append]
-      exact Or.inr hz
+    mp_sub_spqr_key2 cfg projTerm_spqrSendKey gamma'_spqrSendKey_eq safeTerm_spqrSendKey termDepth_spqrSendKey fillAllowed_spqrSendKey
   · -- 19. SpqrSendMsg
-    intro x ih1 ih2 hSub hs hd hf y hy hcol
-    rw [gamma'_spqrSendMsg_eq] at hy
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
-    have hs' := (safeTerm_spqrSendMsg cfg x).mp hs
-    have hd' : termDepth x.st ≤ cfg.M ∧ termDepth x.coins ≤ cfg.M := by
-      rw [termDepth_spqrSendMsg] at hd; omega
-    have hf' := (fillAllowed_spqrSendMsg cfg _ x).mp hf
-    rcases hy with h1 | h2
-    · refine ih1 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.1 hd'.1 hf'.1 y h1 hcol
-      rw [projTerm_spqrSendMsg, gamma'_spqrSendMsg_eq]
-      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-      exact Or.inl hz
-    · refine ih2 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.2 hd'.2 hf'.2 y h2 hcol
-      rw [projTerm_spqrSendMsg, gamma'_spqrSendMsg_eq]
-      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-      exact Or.inr hz
+    mp_sub_spqr cfg projTerm_spqrSendMsg gamma'_spqrSendMsg_eq safeTerm_spqrSendMsg termDepth_spqrSendMsg fillAllowed_spqrSendMsg
   · -- 20. SpqrRecvSt
-    intro x ih1 ih2 hSub hs hd hf y hy hcol
-    rw [gamma'_spqrRecvSt_eq] at hy
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
-    have hs' := (safeTerm_spqrRecvSt cfg x).mp hs
-    have hd' : termDepth x.st ≤ cfg.M ∧ termDepth x.msg ≤ cfg.M := by
-      rw [termDepth_spqrRecvSt] at hd; omega
-    have hf' := (fillAllowed_spqrRecvSt cfg _ x).mp hf
-    rcases hy with h1 | h2
-    · refine ih1 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.1 hd'.1 hf'.1 y h1 hcol
-      rw [projTerm_spqrRecvSt, gamma'_spqrRecvSt_eq]
-      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-      exact Or.inl hz
-    · refine ih2 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.2 hd'.2 hf'.2 y h2 hcol
-      rw [projTerm_spqrRecvSt, gamma'_spqrRecvSt_eq]
-      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-      exact Or.inr hz
+    mp_sub_spqr cfg projTerm_spqrRecvSt gamma'_spqrRecvSt_eq safeTerm_spqrRecvSt termDepth_spqrRecvSt fillAllowed_spqrRecvSt
   · -- 21. SpqrRecvKey
-    intro x ih1 ih2 hSub hs hd hf y hy hcol
-    rw [gamma'_spqrRecvKey_eq] at hy
-    simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_append] at hy
-    have hs' := (safeTerm_spqrRecvKey cfg x).mp hs
-    have hd' : termDepth x.st ≤ cfg.M ∧ termDepth x.msg ≤ cfg.M := by
-      rw [termDepth_spqrRecvKey] at hd; omega
-    have hf' := (fillAllowed_spqrRecvKey cfg _ x).mp hf
-    rcases hy with h1 | h2
-    · refine ih1 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.1 hd'.1 hf'.1 y h1 hcol
-      rw [projTerm_spqrRecvKey, gamma'_spqrRecvKey_eq]
-      simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append]
-      exact Or.inl hz
-    · refine ih2 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.2 hd'.2 hf'.2 y h2 hcol
-      rw [projTerm_spqrRecvKey, gamma'_spqrRecvKey_eq]
-      simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append]
-      exact Or.inr hz
+    mp_sub_spqr_key2 cfg projTerm_spqrRecvKey gamma'_spqrRecvKey_eq safeTerm_spqrRecvKey termDepth_spqrRecvKey fillAllowed_spqrRecvKey
   · -- 22. SpqrChainKey
     intro x ih1 ih2 ih3 hSub hs hd hf y hy hcol
     rw [gamma'_spqrChainKey_eq] at hy
-    simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_append] at hy
+    simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
     have hs' := (safeTerm_spqrChainKey cfg x).mp hs
-    have hd' : termDepth x.authKey ≤ cfg.M ∧ termDepth x.params ≤ cfg.M ∧ termDepth x.idx ≤ cfg.M := by
-      rw [termDepth_spqrChainKey] at hd; omega
+    have hd' : termDepth x.authKey ≤ cfg.M ∧ termDepth x.params ≤ cfg.M ∧ termDepth x.idx ≤ cfg.M := by rw [termDepth_spqrChainKey] at hd; omega
     have hf' := (fillAllowed_spqrChainKey cfg _ x).mp hf
+    have hSub_c : ∀ z, (z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.authKey)).memo ∨
+        z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.params)).memo ∨
+        z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.idx)).memo) →
+        z.2.2.length ≠ 32 → z.2.2.length ≠ 64 →
+        z ∈ (prefixTerms r0 tr0 vis0).flatMap fun w => (gamma' cfg.interp' cfg.S0 (projGhost cfg) w).memo := by
+      intro z hz h32 h64; apply hSub z _ h32 h64; rw [projTerm_spqrChainKey, gamma'_spqrChainKey_eq]
+      simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact hz
     rcases hy with h1 | h2 | h3
-    · refine ih1 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.1 hd'.1 hf'.1 y h1 hcol
-      rw [projTerm_spqrChainKey, gamma'_spqrChainKey_eq]
-      simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append]
-      exact Or.inl hz
-    · refine ih2 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.2.1 hd'.2.1 hf'.2.1 y h2 hcol
-      rw [projTerm_spqrChainKey, gamma'_spqrChainKey_eq]
-      simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append]
-      exact Or.inr (Or.inl hz)
-    · refine ih3 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.2.2 hd'.2.2 hf'.2.2 y h3 hcol
-      rw [projTerm_spqrChainKey, gamma'_spqrChainKey_eq]
-      simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append]
-      exact Or.inr (Or.inr hz)
+    · exact ih1 (fun z hz => hSub_c z (Or.inl hz)) hs'.1 hd'.1 hf'.1 y h1 hcol
+    · exact ih2 (fun z hz => hSub_c z (Or.inr (Or.inl hz))) hs'.2.1 hd'.2.1 hf'.2.1 y h2 hcol
+    · exact ih3 (fun z hz => hSub_c z (Or.inr (Or.inr hz))) hs'.2.2 hd'.2.2 hf'.2.2 y h3 hcol
   · -- 23. TrWire
     intro x ih1 ih2 ih3 hSub hs hd hf y hy hcol
     rw [gamma'_trWire_eq] at hy
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hy
+    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy
     have hs' := (safeTerm_trWire cfg x).mp hs
-    have hd' : termDepth x.senderRatchetKey ≤ cfg.M ∧ termDepth x.ciphertext ≤ cfg.M ∧
-        termDepth x.pqRatchet ≤ cfg.M := by
-      rw [termDepth_trWire] at hd; omega
+    have hd' : termDepth x.senderRatchetKey ≤ cfg.M ∧ termDepth x.ciphertext ≤ cfg.M ∧ termDepth x.pqRatchet ≤ cfg.M := by rw [termDepth_trWire] at hd; omega
     have hf' := (fillAllowed_trWire cfg _ x).mp hf
+    have hSub_c : ∀ z, (z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.senderRatchetKey)).memo ∨
+        z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.ciphertext)).memo ∨
+        z ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg x.pqRatchet)).memo) →
+        z.2.2.length ≠ 32 → z.2.2.length ≠ 64 →
+        z ∈ (prefixTerms r0 tr0 vis0).flatMap fun w => (gamma' cfg.interp' cfg.S0 (projGhost cfg) w).memo := by
+      intro z hz h32 h64; apply hSub z _ h32 h64; rw [projTerm_trWire, gamma'_trWire_eq]
+      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]; exact Or.inr hz
     rcases hy with rfl | h1 | h2 | h3
     · have := hcol.1; dsimp only at this; rw [assumedInjectiveKg_trWire] at this; cases this
-    · refine ih1 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.1 hd'.1 hf'.1 y h1 hcol
-      rw [projTerm_trWire, gamma'_trWire_eq]
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append]
-      exact Or.inr (Or.inl hz)
-    · refine ih2 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.2.1 hd'.2.1 hf'.2.1 y h2 hcol
-      rw [projTerm_trWire, gamma'_trWire_eq]
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append]
-      exact Or.inr (Or.inr (Or.inl hz))
-    · refine ih3 (fun z hz h32 h64 => hSub z ?_ h32 h64) hs'.2.2 hd'.2.2 hf'.2.2 y h3 hcol
-      rw [projTerm_trWire, gamma'_trWire_eq]
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append]
-      exact Or.inr (Or.inr (Or.inr hz))
+    · exact ih1 (fun z hz => hSub_c z (Or.inl hz)) hs'.1 hd'.1 hf'.1 y h1 hcol
+    · exact ih2 (fun z hz => hSub_c z (Or.inr (Or.inl hz))) hs'.2.1 hd'.2.1 hf'.2.1 y h2 hcol
+    · exact ih3 (fun z hz => hSub_c z (Or.inr (Or.inr hz))) hs'.2.2 hd'.2.2 hf'.2.2 y h3 hcol
 
-/-- Attacker-knowledge closure of `MemoProjectsToPrefix` on any prefix `tr_k ≤ trN`: every Dolev-Yao
-deduction output is `AttackerKnows tr_k ⊆ trN`, so any unknown `assumedInjectiveKg` subterm must
-originate inside a `BaseAttackerKnows tr_k` message. -/
+local macro "ak_node_2" eq:term:max y:ident hy:ident hcol:ident h1:ident h2:ident hbad:term:max : tactic =>
+  `(tactic| (
+    rw [$eq:term] at $hy:ident
+    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at $hy:ident
+    rcases $hy:ident with h0 | ha | hb
+    · subst h0; exact $hbad
+    · exact $h1 $y ha $hcol
+    · exact $h2 $y hb $hcol))
+
+local macro "ak_opaque_2" eq:term:max y:ident hy:ident hcol:ident h1:ident h2:ident : tactic =>
+  `(tactic| (
+    rw [$eq:term] at $hy:ident
+    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at $hy:ident
+    rcases $hy:ident with ha | hb
+    · exact $h1 $y ha $hcol
+    · exact $h2 $y hb $hcol))
+
+local macro "ak_kem" eq:term:max y:ident hy:ident hcol:ident h1:ident h2:ident tr_k:ident trN:ident hle:ident hkn:ident : tactic =>
+  `(tactic| (
+    rw [$eq:term] at $hy:ident; revert $hy:ident; split
+    · intro hy'
+      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy'
+      rcases hy' with h0 | ha | hb
+      · subst h0; exact absurd (DY.Bytes.AttackerKnows_le _ $tr_k $trN $hle $hkn) ($hcol).2.1
+      · exact $h1 $y ha $hcol
+      · exact $h2 $y hb $hcol
+    · intro hy'
+      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy'
+      rcases hy' with ha | hb
+      · exact $h1 $y ha $hcol
+      · exact $h2 $y hb $hcol))
+
+local macro "ak_elim_opaque2" eq:term:max h1:ident : tactic =>
+  `(tactic| (
+    refine ⟨⟨?_, fun y hy hcol => $h1 y (by rw [$eq:term]; simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inl hy) hcol⟩,
+      ⟨?_, fun y hy hcol => $h1 y (by rw [$eq:term]; simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inr hy) hcol⟩⟩))
+
+/-- Attacker-knowledge closure of `MemoProjectsToPrefix` on any prefix `tr_k ≤ trN`. -/
 private theorem memoProjects_attackerKnows {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr_k : ExecTrace} {vis0 : List VisEntry}
-    (hc : ExternContractsHoldKeygen cfg.interp)
-    (hle : tr_k ≤ trN)
+    (hc : ExternContractsHoldKeygen cfg.interp) (hle : tr_k ≤ trN)
     (hBase : ∀ b, tr_k.BaseAttackerKnows b → MemoProjectsToPrefix cfg r0 trN tr0 vis0 b)
     {b : DY.Bytes} (hk : b.AttackerKnows tr_k) :
     MemoProjectsToPrefix cfg r0 trN tr0 vis0 b := by
-  have hInv : ∀ u, u.AttackerKnows tr_k →
-      u.AttackerKnows tr_k ∧ MemoProjectsToPrefix cfg r0 trN tr0 vis0 u := by
-    intro u hku
-    refine composed_attackerKnows_ind
-      (P := fun v => v.AttackerKnows tr_k ∧ MemoProjectsToPrefix cfg r0 trN tr0 vis0 v)
-      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hku
+  have hInv : ∀ t, t.AttackerKnows tr_k →
+      t.AttackerKnows tr_k ∧ MemoProjectsToPrefix cfg r0 trN tr0 vis0 t := by
+    intro t ht
+    refine composed_attackerKnows_ind (tr := tr_k)
+      (P := fun u => u.AttackerKnows tr_k ∧ MemoProjectsToPrefix cfg r0 trN tr0 vis0 u)
+      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ht
     · intro x hx; exact ⟨DY.Bytes.AttackerKnows.prove_from_base x tr_k hx, hBase x hx⟩
     · intro bs
       exact ⟨DY.Bytes.AttackerKnows.prove DY.Literal.literalToBytes.attackerKnowledge _ tr_k
-        (by rw [DY.Literal.literalToBytes.attackerKnowledge_pred]; exact ⟨bs, rfl⟩),
+          (by rw [DY.Literal.literalToBytes.attackerKnowledge_pred]; exact ⟨bs, rfl⟩),
         lit_memoProjects cfg r0 trN tr0 vis0 ⟨bs⟩⟩
     · intro l r ⟨hkl, h1⟩ ⟨hkr, h2⟩
       exact ⟨DY.Concat.attacker_knows_concat l r tr_k hkl hkr, concat_memoProjects h1 h2⟩
     · intro l r ⟨hkc, h⟩
-      refine ⟨?_, fun y hy hcol => h y ?_ hcol⟩
-      · have hsp := DY.Concat.attacker_knows_split (DY.Concat.concat l r) l.length tr_k hkc
-        rw [DY.Concat.split_concat] at hsp; exact hsp.1
-      · rw [gamma'_concat_eq]
-        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.mem_append]
-        exact Or.inr (Or.inl hy)
+      refine ⟨by have hs := DY.Concat.attacker_knows_split (DY.Concat.concat l r) l.length tr_k hkc; rw [DY.Concat.split_concat] at hs; exact hs.1,
+        fun y hy hcol => h y ?_ hcol⟩
+      rw [gamma'_concat_eq]; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]; exact Or.inr (Or.inl hy)
     · intro l r ⟨hkc, h⟩
-      refine ⟨?_, fun y hy hcol => h y ?_ hcol⟩
-      · have hsp := DY.Concat.attacker_knows_split (DY.Concat.concat l r) l.length tr_k hkc
-        rw [DY.Concat.split_concat] at hsp; exact hsp.2
-      · rw [gamma'_concat_eq]
-        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.mem_append]
-        exact Or.inr (Or.inr hy)
-    · intro sk ⟨hksk, h⟩
-      exact ⟨DY.DiffieHellman.attacker_knows_dhPk sk tr_k hksk, dhPk_memoProjects_of_sk hc h⟩
+      refine ⟨by have hs := DY.Concat.attacker_knows_split (DY.Concat.concat l r) l.length tr_k hkc; rw [DY.Concat.split_concat] at hs; exact hs.2,
+        fun y hy hcol => h y ?_ hcol⟩
+      rw [gamma'_concat_eq]; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]; exact Or.inr (Or.inr hy)
+    · intro sk ⟨hksk, h⟩; exact ⟨DY.DiffieHellman.attacker_knows_dhPk sk tr_k hksk, dhPk_memoProjects_of_sk hc h⟩
     · intro pk sk ⟨hkpk, h1⟩ ⟨hksk, h2⟩
-      have hkn := DY.DiffieHellman.attacker_knows_dh pk sk tr_k hkpk hksk
-      refine ⟨hkn, fun y hy hcol => ?_⟩
+      refine ⟨DY.DiffieHellman.attacker_knows_dh pk sk tr_k hkpk hksk, fun y hy hcol => ?_⟩
       cases hvp : pk.view? DY.DiffieHellman.DhPk.SubF with
-      | none =>
-        simp only [DY.DiffieHellman.dh, hvp] at hy
-        rw [gamma'_dh_pack_eq] at hy
-        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.mem_append] at hy
-        rcases hy with rfl | ha | hb
-        · exact absurd (hc.1.x25519_agreement_length _ _) hcol.2.2.1
-        · exact h1 y ha hcol
-        · exact h2 y hb hcol
+      | none => simp only [DY.DiffieHellman.dh, hvp] at hy; ak_node_2 gamma'_dh_pack_eq y hy hcol h1 h2 (absurd (hc.1.x25519_agreement_length _ _) hcol.2.2.1)
       | some sp =>
-        have hpk_eq := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF pk
-        rw [hvp] at hpk_eq
+        have hpk_eq := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF pk; rw [hvp] at hpk_eq
         by_cases hle' : sk ≤ sp.sk
         · simp only [DY.DiffieHellman.dh, hvp, hle', ↓reduceIte] at hy
           rw [gamma'_dh_pack_eq] at hy
-          simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-            List.mem_cons, List.mem_append] at hy
+          simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy
           rcases hy with rfl | ha | hb
           · exact absurd (hc.1.x25519_agreement_length _ _) hcol.2.2.1
-          · dsimp only at hpk_eq
-            exact h1 y (by rw [← hpk_eq]; exact ha) hcol
+          · exact h1 y (by dsimp only at hpk_eq; rw [← hpk_eq]; exact ha) hcol
           · exact h2 y hb hcol
         · simp only [DY.DiffieHellman.dh, hvp, hle', ↓reduceIte] at hy
           rw [gamma'_dh_pack_eq] at hy
-          simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-            List.mem_cons, List.mem_append] at hy
+          simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy
           rcases hy with rfl | ha | hb
           · exact absurd (hc.1.x25519_agreement_length _ _) hcol.2.2.1
           · exact dhPk_memoProjects_of_sk hc h2 y ha hcol
-          · refine h1 y ?_ hcol
-            rw [← hpk_eq]
+          · refine h1 y ?_ hcol; rw [← hpk_eq]
             change y ∈ (gamma' cfg.interp cfg.SN cfg.gN (DY.DiffieHellman.dhPk sp.sk)).memo
-            rw [gamma'_dhPk_eq]
-            simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]
-            exact Or.inr hb
+            rw [gamma'_dhPk_eq]; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]; exact Or.inr hb
     · intro s i ⟨hks, h1⟩ ⟨hki, h2⟩
       refine ⟨DY.KdfExtract.attacker_knows_kdfExtract s i tr_k hks hki, fun y hy hcol => ?_⟩
-      rw [gamma'_kdf_eq] at hy
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append] at hy
-      rcases hy with rfl | ha | hb
-      · exact absurd (length_hmacWith_32 _ _ _) hcol.2.2.1
-      · exact h1 y ha hcol
-      · exact h2 y hb hcol
+      ak_node_2 gamma'_kdf_eq y hy hcol h1 h2 (absurd (length_hmacWith_32 _ _ _) hcol.2.2.1)
     · intro k iv m ⟨hkk, h1⟩ ⟨hkiv, h2⟩ ⟨hkm, h3⟩
       have hkn := DY.SymEnc.attacker_knows_symEnc k iv m tr_k hkk hkiv hkm
       refine ⟨hkn, fun y hy hcol => ?_⟩
       rw [gamma'_sym_eq] at hy
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append] at hy
+      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy
       rcases hy with rfl | ha | hb | hc'
       · exact absurd (DY.Bytes.AttackerKnows_le _ tr_k trN hle hkn) hcol.2.1
       · exact h1 y ha hcol
@@ -2238,216 +1791,119 @@ private theorem memoProjects_attackerKnows {cfg : ProjCfg} {r0 : ProtocolSetup}
     · intro k iv m ⟨hkk, _⟩ ⟨hkiv, _⟩ ⟨hkct, h3⟩
       refine ⟨DY.SymEnc.attacker_knows_symDec k iv _ m tr_k hkk hkiv hkct (DY.SymEnc.symDec_symEnc _ _ _),
         fun y hy hcol => h3 y ?_ hcol⟩
-      rw [gamma'_sym_eq]
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append]
+      rw [gamma'_sym_eq]; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]
       exact Or.inr (Or.inr (Or.inr hy))
     · intro m ⟨hkm, h1⟩
       have hkn := DY.Trunc.attacker_knows_trunc8 m tr_k hkm
       refine ⟨hkn, fun y hy hcol => ?_⟩
-      rw [gamma'_trunc_eq] at hy
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hy
+      rw [gamma'_trunc_eq] at hy; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hy
       rcases hy with rfl | ha
       · exact absurd (DY.Bytes.AttackerKnows_le _ tr_k trN hle hkn) hcol.2.1
       · exact h1 y ha hcol
     · intro k v t ⟨hkk, h1⟩
-      have hkn : (DY.X25519.x25519TorsionVariant k v t).AttackerKnows tr_k :=
-        DY.Bytes.AttackerKnows.prove DY.X25519.x25519Variant.attackerKnowledge _ tr_k ⟨k, v, t, rfl, hkk⟩
       have hnorm : MemoProjectsToPrefix cfg r0 trN tr0 vis0 (DY.X25519.normalizeX25519Key k) := by
         unfold DY.X25519.normalizeX25519Key
         cases hv : k.view? DY.X25519.Variant.SubF with
         | none => exact h1
         | some x =>
-          have hp := DY.Bytes.pack_view? DY.X25519.Variant.SubF k
-          rw [hv] at hp
-          intro y hy hcol
-          refine h1 y ?_ hcol
-          rw [← hp, gamma'_var_eq]
-          simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]
-          exact Or.inr hy
-      refine ⟨hkn, ?_⟩
-      unfold DY.X25519.x25519TorsionVariant
-      split
+          have hp := DY.Bytes.pack_view? DY.X25519.Variant.SubF k; rw [hv] at hp
+          exact fun y hy hcol => h1 y (by rw [← hp, gamma'_var_eq]; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]; exact Or.inr hy) hcol
+      refine ⟨DY.Bytes.AttackerKnows.prove DY.X25519.x25519Variant.attackerKnowledge _ tr_k ⟨k, v, t, rfl, hkk⟩, ?_⟩
+      unfold DY.X25519.x25519TorsionVariant; split
       · exact hnorm
-      · intro y hy hcol
-        rw [gamma'_var_eq] at hy
+      · intro y hy hcol; rw [gamma'_var_eq] at hy
         simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hy
         rcases hy with rfl | ha
         · have := hcol.1; dsimp only at this; rw [assumedInjectiveKg_var] at this; cases this
         · exact hnorm y ha hcol
     · intro x ⟨hkx, h1⟩
-      refine ⟨DY.Bytes.AttackerKnows.prove DY.X25519.normalizeX25519Key.attackerKnowledge _ tr_k
-        ⟨x, hkx, rfl⟩, fun y hy hcol => h1 y ?_ hcol⟩
-      rw [gamma'_var_eq]
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]
-      exact Or.inr hy
+      refine ⟨DY.Bytes.AttackerKnows.prove DY.X25519.normalizeX25519Key.attackerKnowledge _ tr_k ⟨x, hkx, rfl⟩,
+        fun y hy hcol => h1 y ?_ hcol⟩
+      rw [gamma'_var_eq]; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons]; exact Or.inr hy
     · intro sk ⟨hksk, h1⟩
-      exact ⟨DY.Bytes.AttackerKnows.prove DY.PQKem.kemPk.attackerKnowledge _ tr_k ⟨sk, rfl, hksk⟩,
-        kemPk_memoProjects_of_sk h1⟩
+      exact ⟨DY.Bytes.AttackerKnows.prove DY.PQKem.kemPk.attackerKnowledge _ tr_k ⟨sk, rfl, hksk⟩, kemPk_memoProjects_of_sk h1⟩
     · intro pk e ⟨hkpk, h1⟩ ⟨hke, h2⟩
       have hkn : (DY.PQKem.kemEncap pk e).1.AttackerKnows tr_k :=
-        DY.Bytes.AttackerKnows.prove DY.PQKem.kemEncapCipher.attackerKnowledge _ tr_k
-          ⟨pk, e, (DY.PQKem.kemEncap pk e).2, rfl, hkpk, hke⟩
+        DY.Bytes.AttackerKnows.prove DY.PQKem.kemEncapCipher.attackerKnowledge _ tr_k ⟨pk, e, (DY.PQKem.kemEncap pk e).2, rfl, hkpk, hke⟩
       refine ⟨hkn, fun y hy hcol => ?_⟩
-      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN
-        ({ pk, entropy := e } : DY.PQKem.Encap.SubF DY.Bytes).pack).memo at hy
-      rw [gamma'_kemEncap_eq] at hy
-      split at hy
-      · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.mem_append] at hy
-        rcases hy with rfl | ha | hb
-        · exact absurd (DY.Bytes.AttackerKnows_le _ tr_k trN hle hkn) hcol.2.1
-        · exact h1 y ha hcol
-        · exact h2 y hb hcol
-      · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_append] at hy
-        rcases hy with ha | hb
-        · exact h1 y ha hcol
-        · exact h2 y hb hcol
+      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN ({ pk, entropy := e } : DY.PQKem.Encap.SubF DY.Bytes).pack).memo at hy
+      ak_kem gamma'_kemEncap_eq y hy hcol h1 h2 tr_k trN hle hkn
     · intro pk e ⟨hkpk, h1⟩ ⟨hke, h2⟩
       have hkn : (DY.PQKem.kemEncap pk e).2.AttackerKnows tr_k :=
-        DY.Bytes.AttackerKnows.prove DY.PQKem.kemEncapSS.attackerKnowledge _ tr_k
-          ⟨pk, e, (DY.PQKem.kemEncap pk e).1, rfl, hkpk, hke⟩
+        DY.Bytes.AttackerKnows.prove DY.PQKem.kemEncapSS.attackerKnowledge _ tr_k ⟨pk, e, (DY.PQKem.kemEncap pk e).1, rfl, hkpk, hke⟩
       refine ⟨hkn, fun y hy hcol => ?_⟩
-      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN
-        ({ pk, entropy := e } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack).memo at hy
-      rw [gamma'_kemSS_eq] at hy
-      split at hy
-      · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.mem_append] at hy
-        rcases hy with rfl | ha | hb
-        · exact absurd (DY.Bytes.AttackerKnows_le _ tr_k trN hle hkn) hcol.2.1
-        · exact h1 y ha hcol
-        · exact h2 y hb hcol
-      · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_append] at hy
-        rcases hy with ha | hb
-        · exact h1 y ha hcol
-        · exact h2 y hb hcol
+      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN ({ pk, entropy := e } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack).memo at hy
+      ak_kem gamma'_kemSS_eq y hy hcol h1 h2 tr_k trN hle hkn
     · intro sk e ⟨hksk, _⟩ ⟨hkc, h2⟩
       have hkn : (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).2.AttackerKnows tr_k :=
         DY.Bytes.AttackerKnows.prove DY.PQKem.kemDecap.attackerKnowledge _ tr_k
-          ⟨sk, (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).1,
-            (kemDecap_eq_some_iff.mpr ⟨e, rfl, rfl⟩).symm, hksk, hkc⟩
+          ⟨sk, (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).1, (kemDecap_eq_some_iff.mpr ⟨e, rfl, rfl⟩).symm, hksk, hkc⟩
       refine ⟨hkn, fun y hy hcol => ?_⟩
-      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN
-        ({ pk := DY.PQKem.kemPk sk, entropy := e } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack).memo at hy
-      have hchild : ∀ z, (z ∈ (gamma' cfg.interp cfg.SN cfg.gN (DY.PQKem.kemPk sk)).memo ∨
-          z ∈ (gamma' cfg.interp cfg.SN cfg.gN e).memo) →
-          z ∈ (gamma' cfg.interp cfg.SN cfg.gN
-            ({ pk := DY.PQKem.kemPk sk, entropy := e } : DY.PQKem.Encap.SubF DY.Bytes).pack).memo := by
-        intro z hz; rw [gamma'_kemEncap_eq]
-        split
-        · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-            List.mem_cons, List.mem_append]; exact Or.inr hz
-        · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-            List.mem_append]; exact hz
-      rw [gamma'_kemSS_eq] at hy
-      split at hy
-      · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.mem_append] at hy
+      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN ({ pk := DY.PQKem.kemPk sk, entropy := e } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack).memo at hy
+      have hchild : ∀ z, (z ∈ (gamma' cfg.interp cfg.SN cfg.gN (DY.PQKem.kemPk sk)).memo ∨ z ∈ (gamma' cfg.interp cfg.SN cfg.gN e).memo) →
+          z ∈ (gamma' cfg.interp cfg.SN cfg.gN ({ pk := DY.PQKem.kemPk sk, entropy := e } : DY.PQKem.Encap.SubF DY.Bytes).pack).memo := by
+        intro z hz; rw [gamma'_kemEncap_eq]; split
+        · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]; exact Or.inr hz
+        · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact hz
+      rw [gamma'_kemSS_eq] at hy; split at hy
+      · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy
         rcases hy with rfl | ha | hb
         · exact absurd (DY.Bytes.AttackerKnows_le _ tr_k trN hle hkn) hcol.2.1
         · exact h2 y (hchild y (Or.inl ha)) hcol
         · exact h2 y (hchild y (Or.inr hb)) hcol
-      · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_append] at hy
+      · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
         exact h2 y (hchild y hy) hcol
     · intro sk ct ⟨hksk, h1⟩ ⟨hkct, h2⟩
-      refine ⟨DY.Bytes.AttackerKnows.prove DY.PQKem.kemRejKey.attackerKnowledge _ tr_k
-        ⟨sk, ct, rfl, hksk, hkct⟩, fun y hy hcol => ?_⟩
-      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN
-        ({ sk, cipher := ct } : DY.PQKem.RejKey.SubF DY.Bytes).pack).memo at hy
-      rw [gamma'_kemRej_eq] at hy
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append] at hy
-      rcases hy with rfl | ha | hb
-      · have := hcol.1; dsimp only at this; rw [assumedInjectiveKg_kemRej] at this; cases this
-      · exact h1 y ha hcol
-      · exact h2 y hb hcol
-    · intro sk ⟨hksk, h1⟩
-      exact ⟨DY.Signature.attacker_knows_vk sk tr_k hksk, vk_memoProjects_of_sk h1⟩
+      refine ⟨DY.Bytes.AttackerKnows.prove DY.PQKem.kemRejKey.attackerKnowledge _ tr_k ⟨sk, ct, rfl, hksk, hkct⟩, fun y hy hcol => ?_⟩
+      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN ({ sk, cipher := ct } : DY.PQKem.RejKey.SubF DY.Bytes).pack).memo at hy
+      ak_node_2 gamma'_kemRej_eq y hy hcol h1 h2 (by have := hcol.1; dsimp only at this; rw [assumedInjectiveKg_kemRej] at this; cases this)
+    · intro sk ⟨hksk, h1⟩; exact ⟨DY.Signature.attacker_knows_vk sk tr_k hksk, vk_memoProjects_of_sk h1⟩
     · intro sk nonce msg ⟨hksk, h1⟩ ⟨hknon, h2⟩ ⟨hkmsg, h3⟩
-      exact ⟨DY.Signature.attacker_knows_sign sk nonce msg tr_k hksk hknon hkmsg,
-        sign_memoProjects_of_args h1 h2 h3⟩
+      exact ⟨DY.Signature.attacker_knows_sign sk nonce msg tr_k hksk hknon hkmsg, sign_memoProjects_of_args h1 h2 h3⟩
     · intro a p ⟨hka, h1⟩ ⟨hkp, h2⟩
-      refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrInit.attackerKnowledge _ tr_k ⟨a, p, rfl, hka, hkp⟩,
-        fun y hy hcol => ?_⟩
-      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN
-        ({ authKey := a, params := p } : DY.Spqr.InitState.SubF DY.Bytes).pack).memo at hy
-      rw [gamma'_spqrInit_eq] at hy
-      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
-      rcases hy with ha | hb
-      · exact h1 y ha hcol
-      · exact h2 y hb hcol
+      refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrInit.attackerKnowledge _ tr_k ⟨a, p, rfl, hka, hkp⟩, fun y hy hcol => ?_⟩
+      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN ({ authKey := a, params := p } : DY.Spqr.InitState.SubF DY.Bytes).pack).memo at hy
+      ak_opaque_2 gamma'_spqrInit_eq y hy hcol h1 h2
     · intro a p idx ⟨hka, h1⟩ ⟨hkp, h2⟩ ⟨hki, h3⟩
-      refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrChainKey.attackerKnowledge _ tr_k
-        ⟨a, p, idx, rfl, hka, hkp, hki⟩, fun y hy hcol => ?_⟩
-      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN
-        ({ authKey := a, params := p, idx } : DY.Spqr.ChainKey.SubF DY.Bytes).pack).memo at hy
+      refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrChainKey.attackerKnowledge _ tr_k ⟨a, p, idx, rfl, hka, hkp, hki⟩, fun y hy hcol => ?_⟩
+      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN ({ authKey := a, params := p, idx } : DY.Spqr.ChainKey.SubF DY.Bytes).pack).memo at hy
       rw [gamma'_spqrChainKey_eq] at hy
-      simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append] at hy
+      simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
       rcases hy with ha | hb | hc'
       · exact h1 y ha hcol
       · exact h2 y hb hcol
       · exact h3 y hc' hcol
     · intro st c ⟨hkst, h1⟩ ⟨hkc, h2⟩
-      refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrSendState.attackerKnowledge _ tr_k
-        ⟨st, c, rfl, hkst, hkc⟩, fun y hy hcol => ?_⟩
-      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN
-        ({ st, coins := c } : DY.Spqr.SendState.SubF DY.Bytes).pack).memo at hy
-      rw [gamma'_spqrSendSt_eq] at hy
-      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
-      rcases hy with ha | hb
-      · exact h1 y ha hcol
-      · exact h2 y hb hcol
+      refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrSendState.attackerKnowledge _ tr_k ⟨st, c, rfl, hkst, hkc⟩, fun y hy hcol => ?_⟩
+      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN ({ st, coins := c } : DY.Spqr.SendState.SubF DY.Bytes).pack).memo at hy
+      ak_opaque_2 gamma'_spqrSendSt_eq y hy hcol h1 h2
     · intro st c ⟨hkst, h1⟩ ⟨hkc, h2⟩
-      refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrSendKey.attackerKnowledge _ tr_k
-        ⟨st, c, rfl, hkst, hkc⟩, fun y hy hcol => ?_⟩
+      refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrSendKey.attackerKnowledge _ tr_k ⟨st, c, rfl, hkst, hkc⟩, fun y hy hcol => ?_⟩
       dsimp only [DY.Spqr.spqrSend] at hy
       cases hv : st.view? DY.Spqr.InitState.SubF with
       | none =>
-        rw [hv] at hy
-        rw [gamma'_spqrSendKey_eq] at hy
-        simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_append] at hy
+        rw [hv, gamma'_spqrSendKey_eq] at hy
+        simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
         rcases hy with ha | hb
         · exact h1 y ha hcol
         · exact h2 y hb hcol
       | some x =>
         rw [hv] at hy
-        have hp := DY.Bytes.pack_view? DY.Spqr.InitState.SubF st
-        rw [hv] at hp
+        have hp := DY.Bytes.pack_view? DY.Spqr.InitState.SubF st; rw [hv] at hp
         unfold DY.Spqr.spqrChainKey DY.Spqr.encodeSpqrIndexTerm at hy
         rw [gamma'_spqrChainKey_eq] at hy
-        simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_append] at hy
+        simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
         rcases hy with ha | hb | hc'
-        · refine h1 y ?_ hcol; rw [← hp, gamma'_spqrInit_eq]
-          simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-          exact Or.inl ha
-        · refine h1 y ?_ hcol; rw [← hp, gamma'_spqrInit_eq]
-          simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-          exact Or.inr hb
+        · exact h1 y (by rw [← hp, gamma'_spqrInit_eq]; simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inl ha) hcol
+        · exact h1 y (by rw [← hp, gamma'_spqrInit_eq]; simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inr hb) hcol
         · exact False.elim (literalToBytes_memo_not_inj _ _ _ _ hc' hcol.1)
     · intro st c ⟨hkst, h1⟩ ⟨hkc, h2⟩
-      refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrSendMsg.attackerKnowledge _ tr_k
-        ⟨st, c, rfl, hkst, hkc⟩, fun y hy hcol => ?_⟩
-      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN
-        ({ st, coins := c } : DY.Spqr.SendMsg.SubF DY.Bytes).pack).memo at hy
-      rw [gamma'_spqrSendMsg_eq] at hy
-      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
-      rcases hy with ha | hb
-      · exact h1 y ha hcol
-      · exact h2 y hb hcol
+      refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrSendMsg.attackerKnowledge _ tr_k ⟨st, c, rfl, hkst, hkc⟩, fun y hy hcol => ?_⟩
+      change y ∈ (gamma' cfg.interp cfg.SN cfg.gN ({ st, coins := c } : DY.Spqr.SendMsg.SubF DY.Bytes).pack).memo at hy
+      ak_opaque_2 gamma'_spqrSendMsg_eq y hy hcol h1 h2
     · intro st m idx r hrecv ⟨hkst, h1⟩ ⟨hkm, h2⟩
-      have hkn : r.1.AttackerKnows tr_k :=
-        DY.Bytes.AttackerKnows.prove DY.Spqr.spqrRecvState.attackerKnowledge _ tr_k
-          ⟨st, m, idx, r, hrecv, rfl, hkst, hkm⟩
       have hr1 : r.1 = ({ st, msg := m } : DY.Spqr.RecvState.SubF DY.Bytes).pack := by
-        unfold DY.Spqr.spqrRecv at hrecv
-        split at hrecv; cases hrecv
+        unfold DY.Spqr.spqrRecv at hrecv; split at hrecv; cases hrecv
         cases hv : st.view? DY.Spqr.InitState.SubF with
         | none => rw [hv] at hrecv; injection hrecv with h'; rw [← h']
         | some x =>
@@ -2455,88 +1911,46 @@ private theorem memoProjects_attackerKnows {cfg : ProjCfg} {r0 : ProtocolSetup}
           cases hd : DY.Spqr.spqrParamsDir? x.params with
           | none => rw [hd] at hrecv; cases hrecv
           | some _ => rw [hd] at hrecv; injection hrecv with h'; rw [← h']
-      refine ⟨hkn, fun y hy hcol => ?_⟩
-      rw [hr1, gamma'_spqrRecvSt_eq] at hy
-      simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
-      rcases hy with ha | hb
-      · exact h1 y ha hcol
-      · exact h2 y hb hcol
+      refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrRecvState.attackerKnowledge _ tr_k ⟨st, m, idx, r, hrecv, rfl, hkst, hkm⟩, fun y hy hcol => ?_⟩
+      rw [hr1] at hy; ak_opaque_2 gamma'_spqrRecvSt_eq y hy hcol h1 h2
     · intro st m idx r hrecv ⟨hkst, h1⟩ ⟨hkm, h2⟩
-      have hkn : r.2.AttackerKnows tr_k :=
-        DY.Bytes.AttackerKnows.prove DY.Spqr.spqrRecvKey.attackerKnowledge _ tr_k
-          ⟨st, m, idx, r, hrecv, rfl, hkst, hkm⟩
-      refine ⟨hkn, fun y hy hcol => ?_⟩
-      unfold DY.Spqr.spqrRecv at hrecv
-      split at hrecv; cases hrecv
+      refine ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrRecvKey.attackerKnowledge _ tr_k ⟨st, m, idx, r, hrecv, rfl, hkst, hkm⟩, fun y hy hcol => ?_⟩
+      unfold DY.Spqr.spqrRecv at hrecv; split at hrecv; cases hrecv
       cases hv : st.view? DY.Spqr.InitState.SubF with
       | none =>
-        rw [hv] at hrecv; injection hrecv with h'; rw [← h'] at hy
-        rw [gamma'_spqrRecvKey_eq] at hy
-        simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_append] at hy
+        rw [hv] at hrecv; injection hrecv with h'; rw [← h', gamma'_spqrRecvKey_eq] at hy
+        simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
         rcases hy with ha | hb
         · exact h1 y ha hcol
         · exact h2 y hb hcol
       | some x =>
-        have hp := DY.Bytes.pack_view? DY.Spqr.InitState.SubF st
-        rw [hv] at hp hrecv; dsimp only at hrecv
+        have hp := DY.Bytes.pack_view? DY.Spqr.InitState.SubF st; rw [hv] at hp hrecv; dsimp only at hrecv
         cases hd : DY.Spqr.spqrParamsDir? x.params with
         | none => rw [hd] at hrecv; cases hrecv
         | some _ =>
-          rw [hd] at hrecv; injection hrecv with h'; rw [← h'] at hy
-          dsimp only at hy
+          rw [hd] at hrecv; injection hrecv with h'; rw [← h'] at hy; dsimp only at hy
           split at hy
           · exact False.elim (literalToBytes_memo_not_inj _ _ _ _ hy hcol.1)
-          · unfold DY.Spqr.spqrChainKey DY.Spqr.encodeSpqrDirectionParams
-              DY.Spqr.encodeSpqrIndexTerm at hy
+          · unfold DY.Spqr.spqrChainKey DY.Spqr.encodeSpqrDirectionParams DY.Spqr.encodeSpqrIndexTerm at hy
             rw [gamma'_spqrChainKey_eq] at hy
-            simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil,
-              List.append_nil, List.mem_append] at hy
+            simp only [spqrKeyNode, opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
             rcases hy with ha | hb | hc'
-            · refine h1 y ?_ hcol; rw [← hp, gamma'_spqrInit_eq]
-              simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-                List.mem_append]
-              exact Or.inl ha
+            · exact h1 y (by rw [← hp, gamma'_spqrInit_eq]; simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inl ha) hcol
             · exact False.elim (literalToBytes_memo_not_inj _ _ _ _ hb hcol.1)
             · exact False.elim (literalToBytes_memo_not_inj _ _ _ _ hc' hcol.1)
-    · intro x ⟨hkx, h1⟩
-      refine ⟨⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrStateArg.attackerKnowledge _ tr_k
-          (Or.inl ⟨x, hkx, Or.inl rfl⟩), fun y hy hcol => h1 y ?_ hcol⟩,
-        ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrStateArg.attackerKnowledge _ tr_k
-          (Or.inl ⟨x, hkx, Or.inr rfl⟩), fun y hy hcol => h1 y ?_ hcol⟩⟩
-      · rw [gamma'_spqrInit_eq]
-        simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-        exact Or.inl hy
-      · rw [gamma'_spqrInit_eq]
-        simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-        exact Or.inr hy
-    · intro x ⟨hkx, h1⟩
-      refine ⟨⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrStateArg.attackerKnowledge _ tr_k
-          (Or.inr (Or.inl ⟨x, hkx, Or.inl rfl⟩)), fun y hy hcol => h1 y ?_ hcol⟩,
-        ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrStateArg.attackerKnowledge _ tr_k
-          (Or.inr (Or.inl ⟨x, hkx, Or.inr rfl⟩)), fun y hy hcol => h1 y ?_ hcol⟩⟩
-      · rw [gamma'_spqrSendSt_eq]
-        simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-        exact Or.inl hy
-      · rw [gamma'_spqrSendSt_eq]
-        simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-        exact Or.inr hy
-    · intro x ⟨hkx, h1⟩
-      refine ⟨⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrStateArg.attackerKnowledge _ tr_k
-          (Or.inr (Or.inr ⟨x, hkx, Or.inl rfl⟩)), fun y hy hcol => h1 y ?_ hcol⟩,
-        ⟨DY.Bytes.AttackerKnows.prove DY.Spqr.spqrStateArg.attackerKnowledge _ tr_k
-          (Or.inr (Or.inr ⟨x, hkx, Or.inr rfl⟩)), fun y hy hcol => h1 y ?_ hcol⟩⟩
-      · rw [gamma'_spqrRecvSt_eq]
-        simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-        exact Or.inl hy
-      · rw [gamma'_spqrRecvSt_eq]
-        simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-        exact Or.inr hy
+    · intro x ⟨hkx, h1⟩; ak_elim_opaque2 gamma'_spqrInit_eq h1
+      · exact DY.Bytes.AttackerKnows.prove DY.Spqr.spqrStateArg.attackerKnowledge _ tr_k (Or.inl ⟨x, hkx, Or.inl rfl⟩)
+      · exact DY.Bytes.AttackerKnows.prove DY.Spqr.spqrStateArg.attackerKnowledge _ tr_k (Or.inl ⟨x, hkx, Or.inr rfl⟩)
+    · intro x ⟨hkx, h1⟩; ak_elim_opaque2 gamma'_spqrSendSt_eq h1
+      · exact DY.Bytes.AttackerKnows.prove DY.Spqr.spqrStateArg.attackerKnowledge _ tr_k (Or.inr (Or.inl ⟨x, hkx, Or.inl rfl⟩))
+      · exact DY.Bytes.AttackerKnows.prove DY.Spqr.spqrStateArg.attackerKnowledge _ tr_k (Or.inr (Or.inl ⟨x, hkx, Or.inr rfl⟩))
+    · intro x ⟨hkx, h1⟩; ak_elim_opaque2 gamma'_spqrRecvSt_eq h1
+      · exact DY.Bytes.AttackerKnows.prove DY.Spqr.spqrStateArg.attackerKnowledge _ tr_k (Or.inr (Or.inr ⟨x, hkx, Or.inl rfl⟩))
+      · exact DY.Bytes.AttackerKnows.prove DY.Spqr.spqrStateArg.attackerKnowledge _ tr_k (Or.inr (Or.inr ⟨x, hkx, Or.inr rfl⟩))
     · intro x ⟨hk1, h1⟩ ⟨hk2, h2⟩ ⟨hk3, h3⟩
       refine ⟨DY.TrWire.attacker_knows_trWireMsg _ _ _ _ _ _ _ tr_k hk1 hk2 hk3, fun y hy hcol => ?_⟩
       rw [gamma'_trWire_eq] at hy
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append] at hy
+      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy
       rcases hy with rfl | ha | hb | hc'
       · have := hcol.1; dsimp only at this; rw [assumedInjectiveKg_trWire] at this; cases this
       · exact h1 y ha hcol
@@ -2544,21 +1958,9 @@ private theorem memoProjects_attackerKnows {cfg : ProjCfg} {r0 : ProtocolSetup}
       · exact h3 y hc' hcol
     · intro x ⟨hkx, h1⟩
       have ⟨hk1, hk2, hk3⟩ := DY.TrWire.attacker_knows_trWireMsg_args _ _ _ _ _ _ _ tr_k hkx
-      refine ⟨⟨hk1, fun y hy hcol => h1 y ?_ hcol⟩,
-        ⟨hk2, fun y hy hcol => h1 y ?_ hcol⟩,
-        ⟨hk3, fun y hy hcol => h1 y ?_ hcol⟩⟩
-      · rw [gamma'_trWire_eq]
-        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.mem_append]
-        exact Or.inr (Or.inl hy)
-      · rw [gamma'_trWire_eq]
-        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.mem_append]
-        exact Or.inr (Or.inr (Or.inl hy))
-      · rw [gamma'_trWire_eq]
-        simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-          List.mem_cons, List.mem_append]
-        exact Or.inr (Or.inr (Or.inr hy))
+      refine ⟨⟨hk1, fun y hy hcol => h1 y (by rw [gamma'_trWire_eq]; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]; exact Or.inr (Or.inl hy)) hcol⟩,
+        ⟨hk2, fun y hy hcol => h1 y (by rw [gamma'_trWire_eq]; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]; exact Or.inr (Or.inr (Or.inl hy))) hcol⟩,
+        ⟨hk3, fun y hy hcol => h1 y (by rw [gamma'_trWire_eq]; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append]; exact Or.inr (Or.inr (Or.inr hy))) hcol⟩⟩
   exact (hInv b hk).2
 
 /-! ## 4. `BaseAndSkippedInv` Along `MatchesEventsAtKeygen` and `.send` Memo Projection -/
@@ -3506,72 +2908,70 @@ private theorem baseAndSkippedInv_append_rnd {cfg : ProjCfg} {r0 : ProtocolSetup
     (h : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr) :
     BaseAndSkippedInv cfg r0 trN tr0 vis0 (tr.append (RndE n)) :=
   ⟨fun b hb => h.1 b ((baseAttackerKnows_append_rnd tr n b).mp hb),
-   fun i s pk cnt seed rIdx srcIdx hev =>
-     h.2 i s pk cnt seed rIdx srcIdx (getEventAt_append_other (fun _ => rfl) hev)⟩
+   fun i s pk cnt seed rIdx srcIdx hev => h.2 i s pk cnt seed rIdx srcIdx (getEventAt_append_other (fun _ => rfl) hev)⟩
 
 private theorem baseAndSkippedInv_append_pqEv {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr : ExecTrace} {vis0 : List VisEntry} (ev : PQXDHEvent)
     (h : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr) :
     BaseAndSkippedInv cfg r0 trN tr0 vis0 (tr.append (EvE ev)) :=
   ⟨fun b hb => h.1 b ((baseAttackerKnows_append_ev tr ev b).mp hb),
-   fun i s pk cnt seed rIdx srcIdx hev =>
-     h.2 i s pk cnt seed rIdx srcIdx (getEventAt_append_other (fun _ => rfl) hev)⟩
+   fun i s pk cnt seed rIdx srcIdx hev => h.2 i s pk cnt seed rIdx srcIdx (getEventAt_append_other (fun _ => rfl) hev)⟩
 
 private theorem baseAndSkippedInv_append_cEv {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr : ExecTrace} {vis0 : List VisEntry} (ev : ComposedEvent)
     (h : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr) :
-    BaseAndSkippedInv cfg r0 trN tr0 vis0
-      (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT ComposedEvent)) :=
+    BaseAndSkippedInv cfg r0 trN tr0 vis0 (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT ComposedEvent)) :=
   ⟨fun b hb => h.1 b ((baseAttackerKnows_append_cEv tr ev b).mp hb),
-   fun i s pk cnt seed rIdx srcIdx hev =>
-     h.2 i s pk cnt seed rIdx srcIdx (getEventAt_append_other (fun _ => rfl) hev)⟩
+   fun i s pk cnt seed rIdx srcIdx hev => h.2 i s pk cnt seed rIdx srcIdx (getEventAt_append_other (fun _ => rfl) hev)⟩
 
 private theorem baseAndSkippedInv_append_trSt {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr : ExecTrace} {vis0 : List VisEntry} (p : Participant) (st : TRState)
     (h : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr) :
     BaseAndSkippedInv cfg r0 trN tr0 vis0
-      (tr.append (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-        (DY.PersistentLocalState.LocalState TRState))) :=
+      (tr.append (⟨⟨p, st⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))) :=
   ⟨fun b hb => h.1 b ((baseAttackerKnows_append_trSt tr p st b).mp hb),
-   fun i s pk cnt seed rIdx srcIdx hev =>
-     h.2 i s pk cnt seed rIdx srcIdx (getEventAt_append_other (fun _ => rfl) hev)⟩
+   fun i s pk cnt seed rIdx srcIdx hev => h.2 i s pk cnt seed rIdx srcIdx (getEventAt_append_other (fun _ => rfl) hev)⟩
 
 private theorem baseAndSkippedInv_append_net {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr : ExecTrace} {vis0 : List VisEntry} {m : DY.Bytes}
-    (h : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr)
-    (hm : MemoProjectsToPrefix cfg r0 trN tr0 vis0 m) :
+    (h : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr) (hm : MemoProjectsToPrefix cfg r0 trN tr0 vis0 m) :
     BaseAndSkippedInv cfg r0 trN tr0 vis0 (tr.append (NetE m)) :=
-  ⟨fun b hb => by
-      rcases (baseAttackerKnows_append_net tr m b).mp hb with rfl | h'
-      · exact hm
-      · exact h.1 b h',
-   fun i s pk cnt seed rIdx srcIdx hev =>
-     h.2 i s pk cnt seed rIdx srcIdx (getEventAt_append_other (fun _ => rfl) hev)⟩
+  ⟨fun b hb => (baseAttackerKnows_append_net tr m b).mp hb |>.elim (· ▸ hm) (h.1 b),
+   fun i s pk cnt seed rIdx srcIdx hev => h.2 i s pk cnt seed rIdx srcIdx (getEventAt_append_other (fun _ => rfl) hev)⟩
 
 private theorem baseAndSkippedInv_append_trEv {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr : ExecTrace} {vis0 : List VisEntry} {ev : TREvent}
     (h : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr)
-    (hev_ok : ∀ s pk n seed rIdx srcIdx,
-      ev = .SkippedKeyStored s pk n seed rIdx srcIdx →
-      MemoProjectsToPrefix cfg r0 trN tr0 vis0 seed) :
-    BaseAndSkippedInv cfg r0 trN tr0 vis0
-      (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT TREvent)) := by
-  refine ⟨fun b hb => h.1 b ((baseAttackerKnows_append_trEv tr ev b).mp hb),
-    fun i s pk cnt seed rIdx srcIdx hev => ?_⟩
+    (hev_ok : ∀ s pk n seed rIdx srcIdx, ev = .SkippedKeyStored s pk n seed rIdx srcIdx →
+      MemoProjectsToPrefix cfg r0 trN tr0 vis0 seed := by intro _ _ _ _ _ _ hc; cases hc) :
+    BaseAndSkippedInv cfg r0 trN tr0 vis0 (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT TREvent)) := by
+  refine ⟨fun b hb => h.1 b ((baseAttackerKnows_append_trEv tr ev b).mp hb), fun i s pk cnt seed rIdx srcIdx hev => ?_⟩
   rw [DY.Trace.getEventAt_eq_1] at hev
-  cases hat : ((tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT TREvent)).at? i :
-      Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
+  cases hat : ((tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT TREvent)).at? i : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
   | none => rw [hat] at hev; cases hev
   | some x =>
     rw [hat] at hev
     rcases at?_append_cases hat with ⟨_, htr⟩ | ⟨_, hproj⟩
     · exact h.2 i s pk cnt seed rIdx srcIdx (by rw [DY.Trace.getEventAt_eq_1, htr]; exact hev)
     · rcases x with ⟨ev'⟩
-      have h_eq : (some ⟨ev⟩ : Option (DY.ProtocolEvent.ExecEntryT TREvent)) = some ⟨ev'⟩ := hproj
-      have hev' : ev = ev' := congrArg DY.ProtocolEvent.ExecEntryT.ev (Option.some.inj h_eq)
-      subst hev'
-      simp only [Option.some.injEq] at hev
-      exact hev_ok s pk cnt seed rIdx srcIdx hev
+      have hev' : ev = ev' := congrArg DY.ProtocolEvent.ExecEntryT.ev (Option.some.inj (hproj : (some ⟨ev⟩ : Option (DY.ProtocolEvent.ExecEntryT TREvent)) = some ⟨ev'⟩))
+      subst hev'; simp only [Option.some.injEq] at hev; exact hev_ok s pk cnt seed rIdx srcIdx hev
+
+private theorem run_bind_tr_eq {α β : Type} {x : Traceful α} {f : α → Traceful β}
+    {tr tr1 : ExecTrace} {a : α} (h1 : (x.run tr).1 = some a) (h2 : (x.run tr).2.val = tr1) :
+    ((x >>= f).run tr).2.val = ((f a).run tr1).2.val := by
+  rw [DY.Traceful.run_bind]; cases hx : x.run tr with
+  | mk o t => rcases t with ⟨tv, _⟩; rw [hx] at h1 h2; dsimp only at h1 h2; subst h1; subst h2; rfl
+
+local macro "sr_step" h:ident htr:ident lem:term:max : tactic =>
+  `(tactic| (obtain ⟨_, h1_, $h:ident, htr_⟩ := run_bind_some_sr $h:ident
+             rw [($lem h1_).2] at $h:ident htr_
+             have $htr:ident := ($htr:ident).trans htr_))
+
+local macro "sr_step_eq" h:ident htr:ident eqterm:term:max : tactic =>
+  `(tactic| (obtain ⟨_, _, $h:ident, htr_⟩ := run_bind_some_sr $h:ident
+             rw [($eqterm).2] at $h:ident htr_
+             have $htr:ident := ($htr:ident).trans htr_))
 
 private theorem baseAndSkippedInv_logSkippedKeys {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 : ExecTrace} {vis0 : List VisEntry}
@@ -3579,32 +2979,21 @@ private theorem baseAndSkippedInv_logSkippedKeys {cfg : ProjCfg} {r0 : ProtocolS
     ∀ (k : Nat) (ck : DY.Bytes) (n : UInt32) (tr : ExecTrace),
       BaseAndSkippedInv cfg r0 trN tr0 vis0 tr →
       MemoProjectsToPrefix cfg r0 trN tr0 vis0 ck →
-      BaseAndSkippedInv cfg r0 trN tr0 vis0
-        ((logSkippedKeys s pk rIdx srcIdx ck n k).run tr).2.val
-  | 0, _, _, tr, hinv, _ => by
-    simp only [logSkippedKeys, DY.Traceful.run_pure]; exact hinv
+      BaseAndSkippedInv cfg r0 trN tr0 vis0 ((logSkippedKeys s pk rIdx srcIdx ck n k).run tr).2.val
+  | 0, _, _, _, hinv, _ => by simp only [logSkippedKeys, DY.Traceful.run_pure]; exact hinv
   | k + 1, ck, n, tr, hinv, hck => by
-    simp only [logSkippedKeys, DY.Traceful.run_bind]
     have ⟨h1, h2⟩ := run_logEvent_eq_sr (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx srcIdx) tr
-    cases hrun : (DY.ProtocolEvent.logEvent
-        (TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx srcIdx)).run tr with
-    | mk o tr1 =>
-      rcases tr1 with ⟨tr1_v, htr1_le⟩
-      rw [hrun] at h1 h2; dsimp only at h1 h2 ⊢
-      rcases h1 with rfl; rcases h2 with rfl
-      refine baseAndSkippedInv_logSkippedKeys s pk rIdx srcIdx k (kdfCk ck).1 (n + 1) _ ?_
-        (kdfCk_memoProjects hck).1
-      refine baseAndSkippedInv_append_trEv hinv ?_
-      intro _ _ _ seed _ _ heq; injection heq with _ _ _ hseed _ _; subst hseed
-      exact (kdfCk_memoProjects hck).2
+    simp only [logSkippedKeys]; rw [run_bind_tr_eq h1 h2]
+    refine baseAndSkippedInv_logSkippedKeys s pk rIdx srcIdx k (kdfCk ck).1 (n + 1) _ ?_ (kdfCk_memoProjects hck).1
+    refine baseAndSkippedInv_append_trEv hinv (fun _ _ _ seed _ _ heq => ?_)
+    injection heq with _ _ _ hseed _ _; subst hseed; exact (kdfCk_memoProjects hck).2
 
 private theorem rawMsg_fields_memoProjects {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr_k : ExecTrace} {vis0 : List VisEntry}
     (hc : ExternContractsHoldKeygen cfg.interp) (hleN : tr_k ≤ trN)
     (hBase : ∀ b, tr_k.BaseAttackerKnows b → MemoProjectsToPrefix cfg r0 trN tr0 vis0 b)
     {msgIdx : Nat} {raw : DY.Bytes} {msg : TRSignalMsg}
-    (hnet : tr_k.getMessageSentAt msgIdx = some raw)
-    (hp : parseTrSignalMsg raw = some msg) :
+    (hnet : tr_k.getMessageSentAt msgIdx = some raw) (hp : parseTrSignalMsg raw = some msg) :
     MemoProjectsToPrefix cfg r0 trN tr0 vis0 msg.ratchetKey ∧
     MemoProjectsToPrefix cfg r0 trN tr0 vis0 msg.pqRatchet := by
   have hk_raw : raw.AttackerKnows tr_k :=
@@ -3615,19 +3004,24 @@ private theorem rawMsg_fields_memoProjects {cfg : ProjCfg} {r0 : ProtocolSetup}
   have hk_wire : msg.wire.AttackerKnows tr_k := by
     refine DY.Bytes.AttackerKnows.prove DY.Concat.splitLeft.attackerKnowledge msg.wire tr_k ?_
     rw [DY.Concat.splitLeft.attackerKnowledge_pred]
-    exact ⟨DY.Concat.concat msg.wire msg.mac, msg.mac, msg.wire.length,
-      (DY.Concat.split_concat msg.wire msg.mac).symm, hk_raw⟩
+    exact ⟨DY.Concat.concat msg.wire msg.mac, msg.mac, msg.wire.length, (DY.Concat.split_concat msg.wire msg.mac).symm, hk_raw⟩
   rw [hwire] at hk_wire
   have ⟨hk_rk, _, hk_pq⟩ := DY.TrWire.attacker_knows_trWireMsg_args _ _ _ _ _ _ _ tr_k hk_wire
   rw [hrk] at hk_rk; rw [hpq] at hk_pq
-  exact ⟨memoProjects_attackerKnows hc hleN hBase hk_rk,
-         memoProjects_attackerKnows hc hleN hBase hk_pq⟩
+  exact ⟨memoProjects_attackerKnows hc hleN hBase hk_rk, memoProjects_attackerKnows hc hleN hBase hk_pq⟩
+
+private theorem run_verifyMacAndDecrypt_tr {st : TRState} {msg : TRSignalMsg} {pqSalt seed pt : DY.Bytes} {tr : ExecTrace}
+    (h : ((verifyMacAndDecrypt st msg pqSalt seed).run tr).1 = some pt) :
+    ((verifyMacAndDecrypt st msg pqSalt seed).run tr).2.val = tr := by
+  unfold verifyMacAndDecrypt at h ⊢
+  obtain ⟨_, hv1, _, htrv⟩ := run_bind_some_sr h
+  rw [(run_guard_some_sr hv1).2] at htrv
+  rw [htrv]; simp [liftM, monadLift, MonadLift.monadLift, DY.Traceful.run_mk]
 
 private theorem baseAndSkippedInv_decryptInMemory {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr_k : ExecTrace} {vis0 : List VisEntry}
     (hc : ExternContractsHoldKeygen cfg.interp)
-    {st0 : TRState} {msg : TRSignalMsg} {pqIdx : Nat} {spqrMsgIdx : UInt32}
-    {p : PendingDecrypt}
+    {st0 : TRState} {msg : TRSignalMsg} {pqIdx : Nat} {spqrMsgIdx : UInt32} {p : PendingDecrypt}
     (hinv : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr_k)
     (hst0_rk : MemoProjectsToPrefix cfg r0 trN tr0 vis0 st0.rk)
     (hst0_dhs : MemoProjectsToPrefix cfg r0 trN tr0 vis0 st0.dhs)
@@ -3636,36 +3030,26 @@ private theorem baseAndSkippedInv_decryptInMemory {cfg : ProjCfg} {r0 : Protocol
     (hmsg_rk : MemoProjectsToPrefix cfg r0 trN tr0 vis0 msg.ratchetKey)
     (hmsg_pq : MemoProjectsToPrefix cfg r0 trN tr0 vis0 msg.pqRatchet)
     (hrun : ((decryptInMemory st0 msg pqIdx spqrMsgIdx).run tr_k).1 = some p) :
-    BaseAndSkippedInv cfg r0 trN tr0 vis0
-      ((decryptInMemory st0 msg pqIdx spqrMsgIdx).run tr_k).2.val ∧
+    BaseAndSkippedInv cfg r0 trN tr0 vis0 ((decryptInMemory st0 msg pqIdx spqrMsgIdx).run tr_k).2.val ∧
     MemoProjectsToPrefix cfg r0 trN tr0 vis0 p.c.chainKey := by
   unfold decryptInMemory at hrun ⊢
   obtain ⟨⟨st, c, ratcheted⟩, h1, h2, htr1⟩ := run_bind_some_sr hrun
-  -- Analyze ensureReceiverChain
-  have hens : BaseAndSkippedInv cfg r0 trN tr0 vis0
-        ((ensureReceiverChain st0 msg.ratchetKey).run tr_k).2.val ∧
-      st.spqr = st0.spqr ∧
-      MemoProjectsToPrefix cfg r0 trN tr0 vis0 c.chainKey := by
+  have hens : BaseAndSkippedInv cfg r0 trN tr0 vis0 ((ensureReceiverChain st0 msg.ratchetKey).run tr_k).2.val ∧
+      st.spqr = st0.spqr ∧ MemoProjectsToPrefix cfg r0 trN tr0 vis0 c.chainKey := by
     unfold ensureReceiverChain at h1 ⊢
     cases hfind : findRecvChain st0.recv msg.ratchetKey with
     | some c0 =>
-      rw [hfind] at h1; dsimp only at h1 ⊢
-      rw [DY.Traceful.run_pure] at h1 ⊢
-      injection h1 with heq
+      rw [hfind] at h1; dsimp only at h1 ⊢; rw [DY.Traceful.run_pure] at h1 ⊢; injection h1 with heq
       have hst_eq : st = st0 := (congrArg Prod.fst heq).symm
       have hc_eq : c = c0 := (congrArg (fun x => x.2.1) heq).symm
-      subst hst_eq; subst hc_eq
-      have hmem : c ∈ st.recv := List.mem_of_find?_eq_some hfind
-      exact ⟨hinv, rfl, hst0_recv c hmem⟩
+      subst hst_eq; subst hc_eq; exact ⟨hinv, rfl, hst0_recv c (List.mem_of_find?_eq_some hfind)⟩
     | none =>
       rw [hfind] at h1; dsimp only at h1 ⊢
       obtain ⟨⟨st', c'⟩, hd1, hd2, htrd⟩ := run_bind_some_sr h1
-      rw [DY.Traceful.run_pure] at hd2 htrd
-      injection hd2 with heq
+      rw [DY.Traceful.run_pure] at hd2 htrd; injection hd2 with heq
       have hst_eq : st = st' := (congrArg Prod.fst heq).symm
       have hc_eq : c = c' := (congrArg (fun x => x.2.1) heq).symm
-      subst hst_eq; subst hc_eq
-      unfold dhRatchetStep at hd1 htrd
+      subst hst_eq; subst hc_eq; unfold dhRatchetStep at hd1 htrd
       cases hrhs : recvHalfStep st0.toDRState msg.ratchetKey with
       | none => rw [hrhs, DY.Traceful.run_failure] at hd1; cases hd1
       | some rc =>
@@ -3673,23 +3057,15 @@ private theorem baseAndSkippedInv_decryptInMemory {cfg : ProjCfg} {r0 : Protocol
         obtain ⟨dhs', hr1, hr2, htrr⟩ := run_bind_some_sr hd1
         have ⟨hg1, hg2⟩ := run_genRand_eq_sr 32 tr_k
         rw [hg1] at hr1; injection hr1 with hdhs_eq; subst hdhs_eq
-        rw [hg2] at hr2 htrr
-        rw [DY.Traceful.run_pure] at hr2 htrr
-        injection hr2 with hpair
-        have hst_spqr : st.spqr = st0.spqr :=
-          (congrArg (fun x => x.1.spqr) hpair).symm
+        rw [hg2, DY.Traceful.run_pure] at hr2 htrr; injection hr2 with hpair
+        have hst_spqr : st.spqr = st0.spqr := (congrArg (fun x => x.1.spqr) hpair).symm
         have hc_def : c = rc.2 := (congrArg Prod.snd hpair).symm
         have htr_eq : ((do let __x ← dhRatchetStep st0 msg.ratchetKey; pure (__x.1, __x.2, true)).run tr_k).2.val =
-            tr_k.append (RndE 32) := by
-          unfold dhRatchetStep; rw [hrhs]; dsimp only
-          exact htrd.trans htrr
-        rw [htr_eq]
-        unfold recvHalfStep at hrhs
-        split at hrhs; cases hrhs
+            tr_k.append (RndE 32) := by unfold dhRatchetStep; rw [hrhs]; exact htrd.trans htrr
+        rw [htr_eq]; unfold recvHalfStep at hrhs; split at hrhs; cases hrhs
         injection hrhs with hrc_eq; rw [← hrc_eq] at hc_def; dsimp only at hc_def
-        refine ⟨baseAndSkippedInv_append_rnd 32 hinv, hst_spqr, ?_⟩
-        rw [hc_def]; dsimp only
-        exact (createChain_memoProjects hc hst0_rk hmsg_rk hst0_dhs).2
+        exact ⟨baseAndSkippedInv_append_rnd 32 hinv, hst_spqr,
+          hc_def ▸ (createChain_memoProjects hc hst0_rk hmsg_rk hst0_dhs).2⟩
   set tr1 := ((ensureReceiverChain st0 msg.ratchetKey).run tr_k).2.val
   dsimp only at h2 htr1
   cases hcon : consumeMessageKey c msg.counter with
@@ -3700,50 +3076,21 @@ private theorem baseAndSkippedInv_decryptInMemory {cfg : ProjCfg} {r0 : Protocol
     | none => rw [hsp, DY.Traceful.run_failure] at h2; cases h2
     | some sk =>
       rw [hsp] at h2 htr1; dsimp only at h2 htr1
-      obtain ⟨_, h3, h4, htr2⟩ := run_bind_some_sr h2
-      have ⟨hs1, hs2⟩ := run_sendMessage_eq_sr sk.2 tr1
-      rw [hs2] at h4 htr2
-      obtain ⟨pqSalt, h5, h6, htr3⟩ := run_bind_some_sr h4
-      obtain ⟨_, htr_pq⟩ := run_receiveMessage_some_sr h5
-      rw [htr_pq] at h6 htr3
-      obtain ⟨pt, h7, h8, htr4⟩ := run_bind_some_sr h6
-      have htr_vm : ((verifyMacAndDecrypt st msg pqSalt sc.1).run (tr1.append (NetE sk.2))).2.val =
-          tr1.append (NetE sk.2) := by
-        unfold verifyMacAndDecrypt at h7 ⊢
-        obtain ⟨_, hv1, hv2, htrv⟩ := run_bind_some_sr h7
-        obtain ⟨_, htr_vg⟩ := run_guard_some_sr hv1
-        rw [htr_vg] at hv2 htrv
-        rw [htrv]
-        simp [liftM, monadLift, MonadLift.monadLift, DY.Traceful.run_mk]
-      rw [htr_vm] at h8 htr4
-      rw [DY.Traceful.run_pure] at h8 htr4
-      injection h8 with hp_eq; subst hp_eq
-      rw [htr1, htr2, htr3, htr4]
-      refine ⟨baseAndSkippedInv_append_net hens.1 ?_, hens.2.2⟩
-      exact spqrRecv_key_memoProjects hsp (hens.2.1 ▸ hst0_spqr) hmsg_pq
+      sr_step_eq h2 htr1 (run_sendMessage_eq_sr sk.2 tr1)
+      sr_step h2 htr1 run_receiveMessage_some_sr
+      obtain ⟨pt, h7, h8, htr4⟩ := run_bind_some_sr h2
+      rw [run_verifyMacAndDecrypt_tr h7, DY.Traceful.run_pure] at h8 htr4
+      injection h8 with hp_eq; subst hp_eq; rw [htr1, htr4]
+      exact ⟨baseAndSkippedInv_append_net hens.1 (spqrRecv_key_memoProjects hsp (hens.2.1 ▸ hst0_spqr) hmsg_pq), hens.2.2⟩
 
 private theorem baseAndSkippedInv_pendingLogRatchet {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr : ExecTrace} {vis0 : List VisEntry} (p : PendingDecrypt) (me : Participant)
     (h : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr) :
     BaseAndSkippedInv cfg r0 trN tr0 vis0 ((p.logRatchet me).run tr).2.val := by
-  unfold PendingDecrypt.logRatchet
-  split
-  · rw [DY.Traceful.run_bind]
-    have ⟨h1, h2⟩ := run_logEvent_eq_sr
-      (TREvent.DHRatchet me p.st.peer p.msg.ratchetKey (DY.DiffieHellman.dhPk p.st.dhs)) tr
-    cases hr : (DY.ProtocolEvent.logEvent
-        (TREvent.DHRatchet me p.st.peer p.msg.ratchetKey (DY.DiffieHellman.dhPk p.st.dhs))).run tr with
-    | mk o tr1 =>
-      rcases tr1 with ⟨tr1_v, htr1_le⟩
-      rw [hr] at h1 h2; dsimp only at h1 h2 ⊢; rcases h1 with rfl; rcases h2 with rfl
-      have h4 := (run_logEvent_eq_sr
-        (TREvent.HonestDH (p.st.sessionInfo me) p.st.dhs (p.st.rIdx - 2))
-        (tr.append (⟨TREvent.DHRatchet me p.st.peer p.msg.ratchetKey (DY.DiffieHellman.dhPk p.st.dhs)⟩ :
-          DY.ProtocolEvent.ExecEntryT TREvent))).2
-      rw [h4]
-      exact baseAndSkippedInv_append_trEv
-        (baseAndSkippedInv_append_trEv h (fun _ _ _ _ _ _ hc => by cases hc))
-        (fun _ _ _ _ _ _ hc => by cases hc)
+  unfold PendingDecrypt.logRatchet; split
+  · have ⟨h1, h2⟩ := run_logEvent_eq_sr (TREvent.DHRatchet me p.st.peer p.msg.ratchetKey (DY.DiffieHellman.dhPk p.st.dhs)) tr
+    rw [run_bind_tr_eq h1 h2, (run_logEvent_eq_sr _ _).2]
+    exact baseAndSkippedInv_append_trEv (baseAndSkippedInv_append_trEv h)
   · rw [DY.Traceful.run_pure]; exact h
 
 private theorem baseAndSkippedInv_pendingCommit {cfg : ProjCfg} {r0 : ProtocolSetup}
@@ -3752,80 +3099,141 @@ private theorem baseAndSkippedInv_pendingCommit {cfg : ProjCfg} {r0 : ProtocolSe
     (h : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr)
     (hck : MemoProjectsToPrefix cfg r0 trN tr0 vis0 p.c.chainKey) :
     BaseAndSkippedInv cfg r0 trN tr0 vis0 ((p.commit me parentIdx).run tr).2.val := by
-  have htail : ∀ (lin : Nat) (tr' : ExecTrace),
-      BaseAndSkippedInv cfg r0 trN tr0 vis0 tr' →
-      BaseAndSkippedInv cfg r0 trN tr0 vis0
-        ((do
-          logSkippedKeys (p.st.sessionInfo me) p.msg.ratchetKey p.c.rIdx lin
-            p.c.chainKey p.c.index (p.msg.counter.toNat - p.c.index.toNat)
-          DY.ProtocolEvent.logEvent (TREvent.Received me p.st.peer p.msg.ratchetKey p.msg.counter p.plaintext)
-          logMessageKeyAndStore me (p.st.sessionInfo me) .receiver p.seed p.pqSalt
-            p.msg.counter p.c.rIdx lin
-            { p.st with recv := setRecvChain p.st.recv p.c', spqr := p.spqr' }).run tr').2.val := by
+  have htail : ∀ (lin : Nat) (tr' : ExecTrace), BaseAndSkippedInv cfg r0 trN tr0 vis0 tr' →
+      BaseAndSkippedInv cfg r0 trN tr0 vis0 ((do
+        logSkippedKeys (p.st.sessionInfo me) p.msg.ratchetKey p.c.rIdx lin p.c.chainKey p.c.index (p.msg.counter.toNat - p.c.index.toNat)
+        DY.ProtocolEvent.logEvent (TREvent.Received me p.st.peer p.msg.ratchetKey p.msg.counter p.plaintext)
+        logMessageKeyAndStore me (p.st.sessionInfo me) .receiver p.seed p.pqSalt p.msg.counter p.c.rIdx lin
+          { p.st with recv := setRecvChain p.st.recv p.c', spqr := p.spqr' }).run tr').2.val := by
     intro lin tr' h'
     rw [DY.Traceful.run_bind]
-    have hlog := baseAndSkippedInv_logSkippedKeys (p.st.sessionInfo me) p.msg.ratchetKey
-      p.c.rIdx lin (p.msg.counter.toNat - p.c.index.toNat) p.c.chainKey p.c.index tr' h' hck
-    cases hr1 : (logSkippedKeys (p.st.sessionInfo me) p.msg.ratchetKey p.c.rIdx lin
-        p.c.chainKey p.c.index (p.msg.counter.toNat - p.c.index.toNat)).run tr' with
+    have hlog := baseAndSkippedInv_logSkippedKeys (p.st.sessionInfo me) p.msg.ratchetKey p.c.rIdx lin
+      (p.msg.counter.toNat - p.c.index.toNat) p.c.chainKey p.c.index tr' h' hck
+    cases hr1 : (logSkippedKeys (p.st.sessionInfo me) p.msg.ratchetKey p.c.rIdx lin p.c.chainKey p.c.index
+        (p.msg.counter.toNat - p.c.index.toNat)).run tr' with
     | mk o1 tr1 =>
       rw [hr1] at hlog; dsimp only at hlog ⊢
       cases o1 with
       | none => exact hlog
       | some _ =>
-        dsimp only; rw [DY.Traceful.run_bind]
-        have ⟨he1, he2⟩ := run_logEvent_eq_sr
-          (TREvent.Received me p.st.peer p.msg.ratchetKey p.msg.counter p.plaintext) tr1.val
-        cases hr2 : (DY.ProtocolEvent.logEvent
-            (TREvent.Received me p.st.peer p.msg.ratchetKey p.msg.counter p.plaintext)).run tr1.val with
-        | mk o2 tr2 =>
-          rcases tr2 with ⟨tr2_v, htr2_le⟩
-          rw [hr2] at he1 he2; dsimp only at he1 he2 ⊢; rcases he1 with rfl; rcases he2 with rfl
-          dsimp only; unfold logMessageKeyAndStore; rw [DY.Traceful.run_bind]
-          have ⟨hm1, hm2⟩ := run_logEvent_eq_sr
-            (TREvent.MessageKey (p.st.sessionInfo me) .receiver p.seed p.pqSalt
-              p.msg.counter p.c.rIdx lin)
-            (tr1.val.append (⟨TREvent.Received me p.st.peer p.msg.ratchetKey p.msg.counter p.plaintext⟩ :
-              DY.ProtocolEvent.ExecEntryT TREvent))
-          cases hr3 : (DY.ProtocolEvent.logEvent
-              (TREvent.MessageKey (p.st.sessionInfo me) .receiver p.seed p.pqSalt
-                p.msg.counter p.c.rIdx lin)).run
-              (tr1.val.append (⟨TREvent.Received me p.st.peer p.msg.ratchetKey p.msg.counter p.plaintext⟩ :
-                DY.ProtocolEvent.ExecEntryT TREvent)) with
-          | mk o3 tr3 =>
-            rcases tr3 with ⟨tr3_v, htr3_le⟩
-            rw [hr3] at hm1 hm2; dsimp only at hm1 hm2 ⊢; rcases hm1 with rfl; rcases hm2 with rfl
-            dsimp only
-            rw [(run_storeLocalState_eq_sr me _ _).2]
-            exact baseAndSkippedInv_append_trSt _ _
-              (baseAndSkippedInv_append_trEv
-                (baseAndSkippedInv_append_trEv hlog (fun _ _ _ _ _ _ hc => by cases hc))
-                (fun _ _ _ _ _ _ hc => by cases hc))
+        dsimp only; unfold logMessageKeyAndStore
+        have ⟨he1, he2⟩ := run_logEvent_eq_sr (TREvent.Received me p.st.peer p.msg.ratchetKey p.msg.counter p.plaintext) tr1.val
+        rw [run_bind_tr_eq he1 he2]
+        have ⟨hm1, hm2⟩ := run_logEvent_eq_sr (TREvent.MessageKey (p.st.sessionInfo me) .receiver p.seed p.pqSalt p.msg.counter p.c.rIdx lin)
+          (tr1.val.append (DY.ProtocolEvent.ExecEntryT.mk (TREvent.Received me p.st.peer p.msg.ratchetKey p.msg.counter p.plaintext)))
+        rw [run_bind_tr_eq hm1 hm2, (run_storeLocalState_eq_sr me _ _).2]
+        exact baseAndSkippedInv_append_trSt _ _ (baseAndSkippedInv_append_trEv (baseAndSkippedInv_append_trEv hlog))
   unfold PendingDecrypt.commit
   cases parentIdx with
   | some pIdx => exact htail pIdx tr h
   | none =>
-    rw [DY.Traceful.run_bind]
     have ⟨ht1, ht2⟩ := run_traceLength_eq_sr tr
-    cases htl : DY.Libsignal.TripleRatchet.traceLength.run tr with
-    | mk o tr1 =>
-      rcases tr1 with ⟨tr1_v, htr1_le⟩
-      rw [htl] at ht1 ht2; dsimp only at ht1 ht2 ⊢; rcases ht1 with rfl; rcases ht2 with rfl
-      exact htail _ tr1_v h
+    rw [run_bind_tr_eq ht1 ht2]; exact htail _ tr h
 
 private theorem stepIn_next_eq_sr (c : ReachabilityConfig)
     [inst : ReachabilityConfig.HasStep c DY.Libsignal.Composed.reachability]
     (x : c.Input) (tr : ExecTrace) :
-    ((DY.Libsignal.Composed.reachability.step (stepIn c x)).2.run tr).2.val =
-      ((c.step x).2.run tr).2.val :=
+    ((DY.Libsignal.Composed.reachability.step (stepIn c x)).2.run tr).2.val = ((c.step x).2.run tr).2.val :=
   congrArg (fun s => (s.2.run tr).2.val) (inst.pf_step x).symm
 
 private theorem stepIn_ok_eq_sr (c : ReachabilityConfig)
     [inst : ReachabilityConfig.HasStep c DY.Libsignal.Composed.reachability]
     (x : c.Input) (tr : ExecTrace) :
-    ((DY.Libsignal.Composed.reachability.step (stepIn c x)).2.run tr).1.isSome =
-      ((c.step x).2.run tr).1.isSome :=
+    ((DY.Libsignal.Composed.reachability.step (stepIn c x)).2.run tr).1.isSome = ((c.step x).2.run tr).1.isSome :=
   congrArg (fun s => (s.2.run tr).1.isSome) (inst.pf_step x).symm
+
+private theorem aliceStart_run_shape {tr_k : ExecTrace} {a b : Participant} {idStateIdx regIdxB : Nat} {h : BundleHandles}
+    (hok : (Step.aliceStart a b idStateIdx regIdxB h).ok tr_k = true) :
+    ∃ (o : DY.Libsignal.PQXDH.AliceHandshakeOut) (pqpk : DY.Bytes)
+      (ev1 : PQXDHEvent) (ev2 : TREvent) (ev3 : ComposedEvent) (stA : TRState),
+      (∀ s pk n seed rIdx srcIdx, ev2 ≠ .SkippedKeyStored s pk n seed rIdx srcIdx) ∧
+      tr_k.getMessageSentAt h.pqpk = some pqpk ∧
+      o.ek = DY.DiffieHellman.dhPk (randTerm tr_k.length 32) ∧
+      o.ct = (DY.PQKem.kemEncap pqpk (randTerm (tr_k.length + 1) 32)).1 ∧
+      (Step.aliceStart a b idStateIdx regIdxB h).next tr_k =
+        (((((((((tr_k.append (RndE 32)).append (RndE 32)).append (RndE 32)).append (NetE o.ek)).append
+          (NetE o.ct)).append (EvE ev1)).append (⟨ev2⟩ : DY.ProtocolEvent.ExecEntryT TREvent)).append
+          (⟨ev3⟩ : DY.ProtocolEvent.ExecEntryT ComposedEvent)).append
+          (⟨⟨a, stA⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))) := by
+  have hok' : ((aliceStart a b idStateIdx regIdxB h).run tr_k).1.isSome = true := by
+    unfold Step.ok Step.toInput at hok
+    rwa [stepIn_ok_eq_sr DY.Libsignal.Composed.aliceStart.reachability (a, b, idStateIdx, regIdxB, h) tr_k] at hok
+  obtain ⟨_, hrun⟩ := Option.isSome_iff_exists.mp hok'
+  have hnext_eq : (Step.aliceStart a b idStateIdx regIdxB h).next tr_k = ((aliceStart a b idStateIdx regIdxB h).run tr_k).2.val :=
+    stepIn_next_eq_sr DY.Libsignal.Composed.aliceStart.reachability (a, b, idStateIdx, regIdxB, h) tr_k
+  rw [hnext_eq]; unfold aliceStart at hrun ⊢
+  obtain ⟨o, h1, h2, htr1⟩ := run_bind_some_sr hrun
+  have hah : ∃ pqpk : DY.Bytes, tr_k.getMessageSentAt h.pqpk = some pqpk ∧
+      o.ek = DY.DiffieHellman.dhPk (randTerm tr_k.length 32) ∧
+      o.ct = (DY.PQKem.kemEncap pqpk (randTerm (tr_k.length + 1) 32)).1 ∧
+      ((aliceHandshake a b idStateIdx regIdxB h).run tr_k).2.val = (tr_k.append (RndE 32)).append (RndE 32) := by
+    unfold aliceHandshake at h1 ⊢
+    obtain ⟨ikA, ha1, ha2, hta⟩ := run_bind_some_sr h1; rw [(run_getKey_some_sr ha1).2] at ha2 hta
+    obtain ⟨⟨ikB, vkB⟩, ha3, ha2, hta2⟩ := run_bind_some_sr ha2; rw [(run_lookupIdentity_some_sr ha3).2] at ha2 hta2; have hta := hta.trans hta2
+    obtain ⟨spk, ha5, ha2, hta3⟩ := run_bind_some_sr ha2; rw [(run_receiveMessage_some_sr ha5).2] at ha2 hta3; have hta := hta.trans hta3
+    sr_step ha2 hta run_receiveMessage_some_sr
+    obtain ⟨pqpk, ha9, ha2, hta5⟩ := run_bind_some_sr ha2
+    obtain ⟨hpq_net, hpq_t⟩ := run_receiveMessage_some_sr ha9; rw [hpq_t] at ha2 hta5; have hta := hta.trans hta5
+    sr_step ha2 hta run_receiveMessage_some_sr
+    sr_step ha2 hta run_guard_some_sr
+    sr_step ha2 hta run_guard_some_sr
+    have htail : ∀ (opk : Option DY.Bytes)
+        (hrest : ((do let ek ← DY.Random.genRand 32
+                      guard (!DY.X25519.x25519LowOrder spk)
+                      guard (opk.all fun o => !DY.X25519.x25519LowOrder o)
+                      let entropy ← DY.Random.genRand 32
+                      pure ({ ikA := DY.DiffieHellman.dhPk ikA, ikB := ikB, spk := spk, pqpk := pqpk, opk := opk,
+                              ek := DY.DiffieHellman.dhPk ek,
+                              ct := (aliceAgreement ikA ek ikB spk pqpk opk entropy).1,
+                              keys := (aliceAgreement ikA ek ikB spk pqpk opk entropy).2 } :
+                              DY.Libsignal.PQXDH.AliceHandshakeOut)).run tr_k).1 = some o),
+        o.ek = DY.DiffieHellman.dhPk (randTerm tr_k.length 32) ∧
+        o.ct = (DY.PQKem.kemEncap pqpk (randTerm (tr_k.length + 1) 32)).1 ∧
+        ((do let ek ← DY.Random.genRand 32
+             guard (!DY.X25519.x25519LowOrder spk)
+             guard (opk.all fun o => !DY.X25519.x25519LowOrder o)
+             let entropy ← DY.Random.genRand 32
+             pure ({ ikA := DY.DiffieHellman.dhPk ikA, ikB := ikB, spk := spk, pqpk := pqpk, opk := opk,
+                     ek := DY.DiffieHellman.dhPk ek,
+                     ct := (aliceAgreement ikA ek ikB spk pqpk opk entropy).1,
+                     keys := (aliceAgreement ikA ek ikB spk pqpk opk entropy).2 } :
+                     DY.Libsignal.PQXDH.AliceHandshakeOut)).run tr_k).2.val = (tr_k.append (RndE 32)).append (RndE 32) := by
+      intro opk ha18
+      obtain ⟨ek, ha19, ha20, hta10⟩ := run_bind_some_sr ha18
+      have ⟨he1, he2⟩ := run_genRand_eq_sr 32 tr_k
+      rw [he1] at ha19; injection ha19 with hek_eq; subst hek_eq; rw [he2] at ha20 hta10
+      sr_step ha20 hta10 run_guard_some_sr
+      sr_step ha20 hta10 run_guard_some_sr
+      obtain ⟨ent, ha25, ha26, hta13⟩ := run_bind_some_sr ha20
+      have ⟨hn1, hn2⟩ := run_genRand_eq_sr 32 (tr_k.append (RndE 32))
+      rw [hn1] at ha25; injection ha25 with hent_eq; subst hent_eq
+      have hl1 : (tr_k.append (RndE 32)).length = tr_k.length + 1 := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
+      rw [hl1, hn2, DY.Traceful.run_pure] at ha26 hta13; injection ha26 with ho_eq; subst ho_eq
+      exact ⟨rfl, rfl, hta10.trans hta13⟩
+    cases hopk_h : h.opk with
+    | none =>
+      rw [hopk_h] at ha2 hta; dsimp only at ha2 hta
+      obtain ⟨ov, ho1, ho2, hto1⟩ := run_bind_some_sr ha2
+      rw [DY.Traceful.run_pure] at ho1 ho2 hto1; dsimp only at ho2 hto1; injection ho1 with ho1; subst ho1
+      have ⟨h1e, h2e, h3e⟩ := htail none ho2
+      exact ⟨pqpk, hpq_net, h1e, h2e, (hta.trans hto1).trans h3e⟩
+    | some i =>
+      rw [hopk_h] at ha2 hta; dsimp only at ha2 hta
+      obtain ⟨ov, ho1, ho2, hto1⟩ := run_bind_some_sr ha2
+      rw [(run_receiveMessage_some_sr ho1).2] at ho2 hto1
+      have ⟨h1e, h2e, h3e⟩ := htail (some ov) ho2
+      exact ⟨pqpk, hpq_net, h1e, h2e, (hta.trans hto1).trans h3e⟩
+  obtain ⟨pqpk, hpq_net, hek_eq, hct_eq, hah_tr⟩ := hah
+  rw [hah_tr] at h2 htr1
+  sr_step_eq h2 htr1 (run_genRand_eq_sr 32 ((tr_k.append (RndE 32)).append (RndE 32)))
+  sr_step_eq h2 htr1 (run_sendMessage_eq_sr o.ek _)
+  sr_step_eq h2 htr1 (run_sendMessage_eq_sr o.ct _)
+  sr_step_eq h2 htr1 (run_traceLength_eq_sr _)
+  sr_step_eq h2 htr1 (run_logEvent_eq_sr _ _)
+  sr_step_eq h2 htr1 (run_logEvent_eq_sr _ _)
+  sr_step_eq h2 htr1 (run_logEvent_eq_sr _ _)
+  rw [(run_storeLocalState_eq_sr _ _ _).2] at htr1
+  exact ⟨o, pqpk, _, _, _, _, (fun _ _ _ _ _ _ hc => by cases hc), hpq_net, hek_eq, hct_eq, htr1⟩
 
 private theorem baseAndSkippedInv_aliceStart {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr_k : ExecTrace} {vis0 : List VisEntry}
@@ -3837,696 +3245,320 @@ private theorem baseAndSkippedInv_aliceStart {cfg : ProjCfg} {r0 : ProtocolSetup
     (hlen1 : (cfg.gN.σ tr_k.length 32).length = 32)
     (hlen2 : (cfg.gN.σ (tr_k.length + 1) 32).length = 32) :
     BaseAndSkippedInv cfg r0 trN tr0 vis0 ((Step.aliceStart a b idStateIdx regIdxB h).next tr_k) := by
-  have hok' : ((aliceStart a b idStateIdx regIdxB h).run tr_k).1.isSome = true := by
-    unfold Step.ok Step.toInput at hok
-    rwa [stepIn_ok_eq_sr DY.Libsignal.Composed.aliceStart.reachability (a, b, idStateIdx, regIdxB, h) tr_k] at hok
-  obtain ⟨retIdx, hrun⟩ := Option.isSome_iff_exists.mp hok'
   have hle_k : tr_k ≤ trN := DY.Trace.le_trans _ _ _ (step_le_next _ _) hle_next
-  have hnext_eq : (Step.aliceStart a b idStateIdx regIdxB h).next tr_k =
-      ((aliceStart a b idStateIdx regIdxB h).run tr_k).2.val := by
-    unfold Step.next Step.toInput
-    exact stepIn_next_eq_sr DY.Libsignal.Composed.aliceStart.reachability (a, b, idStateIdx, regIdxB, h) tr_k
-  rw [hnext_eq] at hle_next ⊢
-  unfold aliceStart at hrun
-  obtain ⟨o, h1, h2, htr1⟩ := run_bind_some_sr hrun
-  -- Analyze aliceHandshake
-  have hah : ∃ pqpk : DY.Bytes,
-      tr_k.getMessageSentAt h.pqpk = some pqpk ∧
-      o.ek = DY.DiffieHellman.dhPk (randTerm tr_k.length 32) ∧
-      o.ct = (DY.PQKem.kemEncap pqpk (randTerm (tr_k.length + 1) 32)).1 ∧
-      ((aliceHandshake a b idStateIdx regIdxB h).run tr_k).2.val =
-        (tr_k.append (RndE 32)).append (RndE 32) := by
-    unfold aliceHandshake at h1 ⊢
-    obtain ⟨ikA, ha1, ha2, hta1⟩ := run_bind_some_sr h1
-    rw [(run_getKey_some_sr ha1).2] at ha2 hta1
-    obtain ⟨⟨ikB, vkB⟩, ha3, ha4, hta2⟩ := run_bind_some_sr ha2
-    rw [(run_lookupIdentity_some_sr ha3).2] at ha4 hta2
-    obtain ⟨spk, ha5, ha6, hta3⟩ := run_bind_some_sr ha4
-    rw [(run_receiveMessage_some_sr ha5).2] at ha6 hta3
-    obtain ⟨spkSig, ha7, ha8, hta4⟩ := run_bind_some_sr ha6
-    rw [(run_receiveMessage_some_sr ha7).2] at ha8 hta4
-    obtain ⟨pqpk, ha9, ha10, hta5⟩ := run_bind_some_sr ha8
-    obtain ⟨hpq_net, hpq_t⟩ := run_receiveMessage_some_sr ha9
-    rw [hpq_t] at ha10 hta5
-    obtain ⟨pqpkSig, ha11, ha12, hta6⟩ := run_bind_some_sr ha10
-    rw [(run_receiveMessage_some_sr ha11).2] at ha12 hta6
-    obtain ⟨_, ha13, ha14, hta7⟩ := run_bind_some_sr ha12
-    rw [(run_guard_some_sr ha13).2] at ha14 hta7
-    obtain ⟨_, ha15, ha16, hta8⟩ := run_bind_some_sr ha14
-    rw [(run_guard_some_sr ha15).2] at ha16 hta8
-    obtain ⟨opk, ha18, hta9⟩ : ∃ opk : Option DY.Bytes,
-        ((do
-          let ek ← DY.Random.genRand 32
-          guard (!DY.X25519.x25519LowOrder spk)
-          guard (opk.all fun o => !DY.X25519.x25519LowOrder o)
-          let entropy ← DY.Random.genRand 32
-          let (ct, keys) := aliceAgreement ikA ek ikB spk pqpk opk entropy
-          pure ({ ikA := DY.DiffieHellman.dhPk ikA, ikB, spk, pqpk, opk, ek := DY.DiffieHellman.dhPk ek, ct, keys } :
-            DY.Libsignal.PQXDH.AliceHandshakeOut)).run tr_k).1 = some o ∧
-        ((aliceHandshake a b idStateIdx regIdxB h).run tr_k).2.val =
-          ((do
-            let ek ← DY.Random.genRand 32
-            guard (!DY.X25519.x25519LowOrder spk)
-            guard (opk.all fun o => !DY.X25519.x25519LowOrder o)
-            let entropy ← DY.Random.genRand 32
-            let (ct, keys) := aliceAgreement ikA ek ikB spk pqpk opk entropy
-            pure ({ ikA := DY.DiffieHellman.dhPk ikA, ikB, spk, pqpk, opk, ek := DY.DiffieHellman.dhPk ek, ct, keys } :
-              DY.Libsignal.PQXDH.AliceHandshakeOut)).run tr_k).2.val := by
-      have hprefix : ((aliceHandshake a b idStateIdx regIdxB h).run tr_k).2.val =
-          ((do
-            let opk ← match h.opk with
-              | some i => do pure (some (← DY.Network.receiveMessage i))
-              | none => pure none
-            let ek ← DY.Random.genRand 32
-            guard (!DY.X25519.x25519LowOrder spk)
-            guard (opk.all fun o => !DY.X25519.x25519LowOrder o)
-            let entropy ← DY.Random.genRand 32
-            let (ct, keys) := aliceAgreement ikA ek ikB spk pqpk opk entropy
-            pure ({ ikA := DY.DiffieHellman.dhPk ikA, ikB, spk, pqpk, opk, ek := DY.DiffieHellman.dhPk ek, ct, keys } :
-              DY.Libsignal.PQXDH.AliceHandshakeOut)).run tr_k).2.val :=
-        hta1.trans (hta2.trans (hta3.trans (hta4.trans (hta5.trans (hta6.trans (hta7.trans hta8))))))
-      cases hopk_h : h.opk with
-      | none =>
-        rw [hopk_h] at ha16 hprefix; dsimp only at ha16 hprefix
-        rw [DY.Traceful.run_bind, DY.Traceful.run_pure] at ha16 hprefix
-        exact ⟨none, ha16, hprefix⟩
-      | some i =>
-        rw [hopk_h] at ha16 hprefix; dsimp only at ha16 hprefix
-        obtain ⟨ov, ho1, ho2, hto1⟩ := run_bind_some_sr ha16
-        rw [(run_receiveMessage_some_sr ho1).2] at ho2 hto1
-        exact ⟨some ov, ho2, hprefix.trans hto1⟩
-    obtain ⟨ek, ha19, ha20, hta10⟩ := run_bind_some_sr ha18
-    have ⟨he1, he2⟩ := run_genRand_eq_sr 32 tr_k
-    rw [he1] at ha19; injection ha19 with hek_eq; subst hek_eq
-    rw [he2] at ha20 hta10
-    obtain ⟨_, ha21, ha22, hta11⟩ := run_bind_some_sr ha20
-    rw [(run_guard_some_sr ha21).2] at ha22 hta11
-    obtain ⟨_, ha23, ha24, hta12⟩ := run_bind_some_sr ha22
-    rw [(run_guard_some_sr ha23).2] at ha24 hta12
-    obtain ⟨ent, ha25, ha26, hta13⟩ := run_bind_some_sr ha24
-    have ⟨hn1, hn2⟩ := run_genRand_eq_sr 32 (tr_k.append (RndE 32))
-    rw [hn1] at ha25; injection ha25 with hent_eq; subst hent_eq
-    have hl1 : (tr_k.append (RndE 32)).length = tr_k.length + 1 := by
-      simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-    rw [hl1] at ha26 hta13
-    rw [hn2] at ha26 hta13
-    rw [DY.Traceful.run_pure] at ha26 hta13
-    injection ha26 with ho_eq; subst ho_eq
-    refine ⟨pqpk, hpq_net, rfl, rfl, ?_⟩
-    exact hta9.trans (hta10.trans (hta11.trans (hta12.trans hta13)))
-  obtain ⟨pqpk, hpq_net, hek_eq, hct_eq, hah_tr⟩ := hah
-  rw [hah_tr] at h2 htr1
-  obtain ⟨dhsA, h3, h4, htr2⟩ := run_bind_some_sr h2
-  have ⟨hd1, hd2⟩ := run_genRand_eq_sr 32 ((tr_k.append (RndE 32)).append (RndE 32))
-  rw [hd1] at h3; injection h3 with hd_eq; subst hd_eq
-  rw [hd2] at h4 htr2
-  obtain ⟨_, h5, h6, htr3⟩ := run_bind_some_sr h4
-  rw [(run_sendMessage_eq_sr o.ek _).2] at h6 htr3
-  obtain ⟨_, h7, h8, htr4⟩ := run_bind_some_sr h6
-  rw [(run_sendMessage_eq_sr o.ct _).2] at h8 htr4
-  obtain ⟨doneIdx, h9, h10, htr5⟩ := run_bind_some_sr h8
-  rw [(run_traceLength_eq_sr _).2] at h10 htr5
-  obtain ⟨_, h11, h12, htr6⟩ := run_bind_some_sr h10
-  rw [(run_logEvent_eq_sr _ _).2] at h12 htr6
-  obtain ⟨_, h13, h14, htr7⟩ := run_bind_some_sr h12
-  rw [(run_logEvent_eq_sr _ _).2] at h14 htr7
-  obtain ⟨_, h15, h16, htr8⟩ := run_bind_some_sr h14
-  rw [(run_logEvent_eq_sr _ _).2] at h16 htr8
-  rw [(run_storeLocalState_eq_sr _ _ _).2] at htr8
-  have htr_final : ((aliceStart a b idStateIdx regIdxB h).run tr_k).2.val =
-      (((((((((tr_k.append (RndE 32)).append (RndE 32)).append (RndE 32)).append (NetE o.ek)).append
-        (NetE o.ct)).append (EvE _)).append (⟨_⟩ : DY.ProtocolEvent.ExecEntryT TREvent)).append
-        (⟨_⟩ : DY.ProtocolEvent.ExecEntryT ComposedEvent)).append
-        (⟨⟨a, _⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-          (DY.PersistentLocalState.LocalState TRState))) :=
-    htr1.trans (htr2.trans (htr3.trans (htr4.trans (htr5.trans (htr6.trans (htr7.trans htr8))))))
+  obtain ⟨o, pqpk, _, _, _, _, hev2_ne, hpq_net, hek_eq, hct_eq, htr_final⟩ := aliceStart_run_shape hok
   rw [htr_final] at hle_next ⊢
   have hct_knows : o.ct.AttackerKnows trN := by
     set t_pre := (((tr_k.append (RndE 32)).append (RndE 32)).append (RndE 32)).append (NetE o.ek)
-    have hle_ct : t_pre.append (NetE o.ct) ≤ trN := by
-      refine DY.Trace.le_trans _ _ _ ?_ hle_next
-      exact DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _)
-        (DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _)
-          (DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _) (DY.Trace.append_le _ _)))
-    have hmsg_ct : (t_pre.append (NetE o.ct)).getMessageSentAt t_pre.length = some o.ct := by
-      rw [DY.Trace.getMessageSentAt_eq_1, at?_append_eq]
-    exact DY.Bytes.AttackerKnows_le _ _ trN hle_ct
-      (DY.Trace.MessageSentAt_implies_AttackerKnows _ o.ct t_pre.length
-        ((DY.Trace.MessageSentAt_eq_getMessageSentAt o.ct t_pre.length _).mpr hmsg_ct))
-  have hmp_ek : MemoProjectsToPrefix cfg r0 trN tr0 vis0 o.ek := by
-    rw [hek_eq]
-    exact dhPk_memoProjects_of_sk hc (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hlen1)))
+    have hle_ct : t_pre.append (NetE o.ct) ≤ trN :=
+      DY.Trace.le_trans _ _ _ (DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _)
+        (DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _) (DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _) (DY.Trace.append_le _ _)))) hle_next
+    exact DY.Bytes.AttackerKnows_le _ _ trN hle_ct (DY.Trace.MessageSentAt_implies_AttackerKnows _ o.ct t_pre.length
+      ((DY.Trace.MessageSentAt_eq_getMessageSentAt o.ct t_pre.length _).mpr (by rw [DY.Trace.getMessageSentAt_eq_1, at?_append_eq])))
+  have hmp_ek : MemoProjectsToPrefix cfg r0 trN tr0 vis0 o.ek :=
+    hek_eq ▸ dhPk_memoProjects_of_sk hc (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hlen1)))
   have hmp_pqpk : MemoProjectsToPrefix cfg r0 trN tr0 vis0 pqpk :=
-    memoProjects_attackerKnows hc hle_k hinv.1
-      (DY.Trace.MessageSentAt_implies_AttackerKnows tr_k pqpk h.pqpk
-        ((DY.Trace.MessageSentAt_eq_getMessageSentAt pqpk h.pqpk tr_k).mpr hpq_net))
+    memoProjects_attackerKnows hc hle_k hinv.1 (DY.Trace.MessageSentAt_implies_AttackerKnows tr_k pqpk h.pqpk
+      ((DY.Trace.MessageSentAt_eq_getMessageSentAt pqpk h.pqpk tr_k).mpr hpq_net))
   have hmp_ct : MemoProjectsToPrefix cfg r0 trN tr0 vis0 o.ct := by
-    intro y hy hcol
-    rw [hct_eq] at hy
-    change y ∈ (gamma' cfg.interp cfg.SN cfg.gN
-      ({ pk := pqpk, entropy := randTerm (tr_k.length + 1) 32 } :
-        DY.PQKem.Encap.SubF DY.Bytes).pack).memo at hy
-    rw [gamma'_kemEncap_eq] at hy
-    split at hy
-    · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_cons, List.mem_append] at hy
+    intro y hy hcol; rw [hct_eq] at hy
+    change y ∈ (gamma' cfg.interp cfg.SN cfg.gN ({ pk := pqpk, entropy := randTerm (tr_k.length + 1) 32 } : DY.PQKem.Encap.SubF DY.Bytes).pack).memo at hy
+    rw [gamma'_kemEncap_eq] at hy; split at hy
+    · simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hy
       rcases hy with rfl | h1 | h2
       · exact absurd (by rwa [hct_eq] at hct_knows) hcol.2.1
       · exact hmp_pqpk y h1 hcol
       · exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hlen2)) y h2 hcol
-    · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-        List.mem_append] at hy
+    · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append] at hy
       rcases hy with h1 | h2
       · exact hmp_pqpk y h1 hcol
       · exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hlen2)) y h2 hcol
-  exact baseAndSkippedInv_append_trSt _ _
-    (baseAndSkippedInv_append_cEv _
-      (baseAndSkippedInv_append_trEv
-        (baseAndSkippedInv_append_pqEv _
-          (baseAndSkippedInv_append_net
-            (baseAndSkippedInv_append_net
-              (baseAndSkippedInv_append_rnd 32
-                (baseAndSkippedInv_append_rnd 32
-                  (baseAndSkippedInv_append_rnd 32 hinv)))
-              hmp_ek)
-            hmp_ct))
-        (fun _ _ _ _ _ _ hc => by cases hc)))
+  exact baseAndSkippedInv_append_trSt _ _ (baseAndSkippedInv_append_cEv _
+    (baseAndSkippedInv_append_trEv (baseAndSkippedInv_append_pqEv _
+      (baseAndSkippedInv_append_net (baseAndSkippedInv_append_net
+        (baseAndSkippedInv_append_rnd 32 (baseAndSkippedInv_append_rnd 32 (baseAndSkippedInv_append_rnd 32 hinv)))
+        hmp_ek) hmp_ct)) (fun s pk n seed rIdx srcIdx heq => absurd heq (hev2_ne s pk n seed rIdx srcIdx))))
 
 private theorem aliceStart_newRandoms_lens {cfg : ProjCfg} {tr_k : ExecTrace}
-    {a b : Participant} {idStateIdx regIdxB : Nat} {h : BundleHandles}
-    {visN : List VisEntry}
+    {a b : Participant} {idStateIdx regIdxB : Nat} {h : BundleHandles} {visN : List VisEntry}
     (hok : (Step.aliceStart a b idStateIdx regIdxB h).ok tr_k = true)
     (hgwfN : GhostWFKeygen cfg.ks cfg.gN visN)
     (hvis_sub : ∀ u ∈ stepView (.aliceStart a b idStateIdx regIdxB h) tr_k false, u ∈ visN) :
-    (cfg.gN.σ tr_k.length 32).length = 32 ∧
-    (cfg.gN.σ (tr_k.length + 1) 32).length = 32 := by
-  have hok' : ((aliceStart a b idStateIdx regIdxB h).run tr_k).1.isSome = true := by
-    unfold Step.ok Step.toInput at hok
-    rwa [stepIn_ok_eq_sr DY.Libsignal.Composed.aliceStart.reachability (a, b, idStateIdx, regIdxB, h) tr_k] at hok
-  obtain ⟨retIdx, hrun⟩ := Option.isSome_iff_exists.mp hok'
-  have hnext_eq : (Step.aliceStart a b idStateIdx regIdxB h).next tr_k =
-      ((aliceStart a b idStateIdx regIdxB h).run tr_k).2.val := by
-    unfold Step.next Step.toInput
-    exact stepIn_next_eq_sr DY.Libsignal.Composed.aliceStart.reachability (a, b, idStateIdx, regIdxB, h) tr_k
-  -- Extract the exact shape of tr_next
-  unfold aliceStart at hrun
-  obtain ⟨o, h1, h2, htr1⟩ := run_bind_some_sr hrun
-  have hah_tr : ((aliceHandshake a b idStateIdx regIdxB h).run tr_k).2.val =
-      (tr_k.append (RndE 32)).append (RndE 32) := by
-    unfold aliceHandshake at h1 ⊢
-    obtain ⟨ikA, ha1, ha2, hta1⟩ := run_bind_some_sr h1
-    rw [(run_getKey_some_sr ha1).2] at ha2 hta1
-    obtain ⟨⟨ikB, _⟩, ha3, ha4, hta2⟩ := run_bind_some_sr ha2
-    rw [(run_lookupIdentity_some_sr ha3).2] at ha4 hta2
-    obtain ⟨spk, ha5, ha6, hta3⟩ := run_bind_some_sr ha4
-    rw [(run_receiveMessage_some_sr ha5).2] at ha6 hta3
-    obtain ⟨_, ha7, ha8, hta4⟩ := run_bind_some_sr ha6
-    rw [(run_receiveMessage_some_sr ha7).2] at ha8 hta4
-    obtain ⟨pqpk, ha9, ha10, hta5⟩ := run_bind_some_sr ha8
-    rw [(run_receiveMessage_some_sr ha9).2] at ha10 hta5
-    obtain ⟨_, ha11, ha12, hta6⟩ := run_bind_some_sr ha10
-    rw [(run_receiveMessage_some_sr ha11).2] at ha12 hta6
-    obtain ⟨_, ha13, ha14, hta7⟩ := run_bind_some_sr ha12
-    rw [(run_guard_some_sr ha13).2] at ha14 hta7
-    obtain ⟨_, ha15, ha16, hta8⟩ := run_bind_some_sr ha14
-    rw [(run_guard_some_sr ha15).2] at ha16 hta8
-    obtain ⟨opk, ha18, hta9⟩ : ∃ opk : Option DY.Bytes,
-        ((do
-          let ek ← DY.Random.genRand 32
-          guard (!DY.X25519.x25519LowOrder spk)
-          guard (opk.all fun o => !DY.X25519.x25519LowOrder o)
-          let entropy ← DY.Random.genRand 32
-          let (ct, keys) := aliceAgreement ikA ek ikB spk pqpk opk entropy
-          pure ({ ikA := DY.DiffieHellman.dhPk ikA, ikB, spk, pqpk, opk, ek := DY.DiffieHellman.dhPk ek, ct, keys } :
-            DY.Libsignal.PQXDH.AliceHandshakeOut)).run tr_k).1 = some o ∧
-        ((aliceHandshake a b idStateIdx regIdxB h).run tr_k).2.val =
-        ((do
-          let ek ← DY.Random.genRand 32
-          guard (!DY.X25519.x25519LowOrder spk)
-          guard (opk.all fun o => !DY.X25519.x25519LowOrder o)
-          let entropy ← DY.Random.genRand 32
-          let (ct, keys) := aliceAgreement ikA ek ikB spk pqpk opk entropy
-          pure ({ ikA := DY.DiffieHellman.dhPk ikA, ikB, spk, pqpk, opk, ek := DY.DiffieHellman.dhPk ek, ct, keys } :
-            DY.Libsignal.PQXDH.AliceHandshakeOut)).run tr_k).2.val := by
-      have hprefix : ((aliceHandshake a b idStateIdx regIdxB h).run tr_k).2.val =
-          ((do
-            let opk ← match h.opk with
-              | some i => do pure (some (← DY.Network.receiveMessage i))
-              | none => pure none
-            let ek ← DY.Random.genRand 32
-            guard (!DY.X25519.x25519LowOrder spk)
-            guard (opk.all fun o => !DY.X25519.x25519LowOrder o)
-            let entropy ← DY.Random.genRand 32
-            let (ct, keys) := aliceAgreement ikA ek ikB spk pqpk opk entropy
-            pure ({ ikA := DY.DiffieHellman.dhPk ikA, ikB, spk, pqpk, opk, ek := DY.DiffieHellman.dhPk ek, ct, keys } :
-              DY.Libsignal.PQXDH.AliceHandshakeOut)).run tr_k).2.val :=
-        hta1.trans (hta2.trans (hta3.trans (hta4.trans (hta5.trans (hta6.trans (hta7.trans hta8))))))
-      cases hopk_h : h.opk with
-      | none =>
-        rw [hopk_h] at ha16 hprefix; dsimp only at ha16 hprefix
-        rw [DY.Traceful.run_bind, DY.Traceful.run_pure] at ha16 hprefix
-        exact ⟨none, ha16, hprefix⟩
-      | some i =>
-        rw [hopk_h] at ha16 hprefix; dsimp only at ha16 hprefix
-        obtain ⟨ov, ho1, ho2, hto1⟩ := run_bind_some_sr ha16
-        rw [(run_receiveMessage_some_sr ho1).2] at ho2 hto1
-        exact ⟨some ov, ho2, hprefix.trans hto1⟩
-    obtain ⟨_, ha19, ha20, hta10⟩ := run_bind_some_sr ha18
-    rw [(run_genRand_eq_sr 32 tr_k).2] at ha20 hta10
-    obtain ⟨_, ha21, ha22, hta11⟩ := run_bind_some_sr ha20
-    rw [(run_guard_some_sr ha21).2] at ha22 hta11
-    obtain ⟨_, ha23, ha24, hta12⟩ := run_bind_some_sr ha22
-    rw [(run_guard_some_sr ha23).2] at ha24 hta12
-    obtain ⟨_, ha25, ha26, hta13⟩ := run_bind_some_sr ha24
-    rw [(run_genRand_eq_sr 32 _).2] at ha26 hta13
-    rw [DY.Traceful.run_pure] at hta13
-    exact hta9.trans (hta10.trans (hta11.trans (hta12.trans hta13)))
-  rw [hah_tr] at h2 htr1
-  obtain ⟨_, h3, h4, htr2⟩ := run_bind_some_sr h2
-  rw [(run_genRand_eq_sr 32 _).2] at h4 htr2
-  obtain ⟨_, h5, h6, htr3⟩ := run_bind_some_sr h4
-  rw [(run_sendMessage_eq_sr _ _).2] at h6 htr3
-  obtain ⟨_, h7, h8, htr4⟩ := run_bind_some_sr h6
-  rw [(run_sendMessage_eq_sr _ _).2] at h8 htr4
-  obtain ⟨_, h9, h10, htr5⟩ := run_bind_some_sr h8
-  rw [(run_traceLength_eq_sr _).2] at h10 htr5
-  obtain ⟨_, h11, h12, htr6⟩ := run_bind_some_sr h10
-  rw [(run_logEvent_eq_sr _ _).2] at h12 htr6
-  obtain ⟨_, h13, h14, htr7⟩ := run_bind_some_sr h12
-  rw [(run_logEvent_eq_sr _ _).2] at h14 htr7
-  obtain ⟨_, h15, h16, htr8⟩ := run_bind_some_sr h14
-  rw [(run_logEvent_eq_sr _ _).2] at h16 htr8
-  rw [(run_storeLocalState_eq_sr _ _ _).2] at htr8
+    (cfg.gN.σ tr_k.length 32).length = 32 ∧ (cfg.gN.σ (tr_k.length + 1) 32).length = 32 := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, htrN'_eq⟩ := aliceStart_run_shape hok
   set trN' := (Step.aliceStart a b idStateIdx regIdxB h).next tr_k
-  have htrN'_eq : trN' = (((((((((tr_k.append (RndE 32)).append (RndE 32)).append (RndE 32)).append
-      (NetE o.ek)).append (NetE o.ct)).append (EvE _)).append
-      (⟨_⟩ : DY.ProtocolEvent.ExecEntryT TREvent)).append
-      (⟨_⟩ : DY.ProtocolEvent.ExecEntryT ComposedEvent)).append
-      (⟨⟨a, _⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-        (DY.PersistentLocalState.LocalState TRState))) :=
-    hnext_eq.trans (htr1.trans (htr2.trans (htr3.trans (htr4.trans
-      (htr5.trans (htr6.trans (htr7.trans htr8)))))))
-  have hlen_trN' : trN'.length = tr_k.length + 9 := by
-    rw [htrN'_eq]; simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-  have hat_k : (trN'.at? tr_k.length : Option DY.Random.ExecEntryT) = some (RndE 32) := by
-    rw [htrN'_eq]
-    repeat (rw [at?_append_of_lt]; swap; (simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega))
-    exact at?_append_eq tr_k (RndE 32)
-  have hat_k1 : (trN'.at? (tr_k.length + 1) : Option DY.Random.ExecEntryT) = some (RndE 32) := by
-    rw [htrN'_eq]
-    repeat (rw [at?_append_of_lt]; swap; (simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega))
-    exact at?_append_eq_of_proj (tr_k.append (RndE 32)) (RndE 32)
-      (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2])
-      (some (RndE 32)) (by rw [DY.TraceEntryHas.inj_proj_eq])
-  have hat_k2 : (trN'.at? (tr_k.length + 2) : Option DY.Random.ExecEntryT) = some (RndE 32) := by
-    rw [htrN'_eq]
-    repeat (rw [at?_append_of_lt]; swap; (simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega))
-    exact at?_append_eq_of_proj ((tr_k.append (RndE 32)).append (RndE 32)) (RndE 32)
-      (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2])
-      (some (RndE 32)) (by rw [DY.TraceEntryHas.inj_proj_eq])
+  have hlen_trN' : trN'.length = tr_k.length + 9 := by rw [htrN'_eq]; simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
+  have hat_some : ∀ d, d < 3 → (trN'.at? (tr_k.length + d) : Option DY.Random.ExecEntryT) = some (RndE 32) := by
+    intro d hd; rw [htrN'_eq]; have : d = 0 ∨ d = 1 ∨ d = 2 := by omega
+    rcases this with rfl | rfl | rfl <;>
+      (repeat (rw [at?_append_of_lt]; swap; (simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega))
+       exact at?_append_eq_of_proj _ (RndE 32) (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]) (some (RndE 32)) (by rw [DY.TraceEntryHas.inj_proj_eq]))
   have hat_none : ∀ d, 3 ≤ d → d < 9 → (trN'.at? (tr_k.length + d) : Option DY.Random.ExecEntryT) = none := by
-    intro d hd1 hd2
-    have : d = 3 ∨ d = 4 ∨ d = 5 ∨ d = 6 ∨ d = 7 ∨ d = 8 := by omega
-    rw [htrN'_eq]
-    rcases this with rfl | rfl | rfl | rfl | rfl | rfl
-    · repeat (rw [at?_append_of_lt]; swap; (simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega))
-      exact at?_append_eq_of_proj _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2])
-        (none : Option DY.Random.ExecEntryT) rfl
-    · repeat (rw [at?_append_of_lt]; swap; (simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega))
-      exact at?_append_eq_of_proj _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2])
-        (none : Option DY.Random.ExecEntryT) rfl
-    · repeat (rw [at?_append_of_lt]; swap; (simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega))
-      exact at?_append_eq_of_proj _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2])
-        (none : Option DY.Random.ExecEntryT) rfl
-    · repeat (rw [at?_append_of_lt]; swap; (simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega))
-      exact at?_append_eq_of_proj _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2])
-        (none : Option DY.Random.ExecEntryT) rfl
-    · repeat (rw [at?_append_of_lt]; swap; (simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega))
-      exact at?_append_eq_of_proj _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2])
-        (none : Option DY.Random.ExecEntryT) rfl
-    · exact at?_append_eq_of_proj _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2])
-        (none : Option DY.Random.ExecEntryT) rfl
+    intro d hd1 hd2; rw [htrN'_eq]; have : d = 3 ∨ d = 4 ∨ d = 5 ∨ d = 6 ∨ d = 7 ∨ d = 8 := by omega
+    rcases this with rfl | rfl | rfl | rfl | rfl | rfl <;>
+      (try repeat (rw [at?_append_of_lt]; swap; (simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega))) <;>
+      exact at?_append_eq_of_proj _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]) (none : Option DY.Random.ExecEntryT) rfl
   have hnr : (newRandoms tr_k trN').map (·.1) =
       [randTerm tr_k.length 32, randTerm (tr_k.length + 1) 32, randTerm (tr_k.length + 2) 32] := by
-    unfold newRandoms newIndices
-    rw [hlen_trN', Nat.add_sub_cancel_left]
-    have hr9 : List.range' tr_k.length 9 =
-        [tr_k.length, tr_k.length + 1, tr_k.length + 2, tr_k.length + 3,
-         tr_k.length + 4, tr_k.length + 5, tr_k.length + 6, tr_k.length + 7, tr_k.length + 8] := by
-      simp [List.range']
+    unfold newRandoms newIndices; rw [hlen_trN', Nat.add_sub_cancel_left]
+    have hr9 : List.range' tr_k.length 9 = [tr_k.length, tr_k.length + 1, tr_k.length + 2, tr_k.length + 3,
+      tr_k.length + 4, tr_k.length + 5, tr_k.length + 6, tr_k.length + 7, tr_k.length + 8] := by simp [List.range']
     rw [hr9]
-    simp [hat_k, hat_k1, hat_k2, hat_none 3 (by omega) (by omega),
+    have h0 := hat_some 0 (by omega); simp only [Nat.add_zero] at h0
+    simp [h0, hat_some 1 (by omega), hat_some 2 (by omega), hat_none 3 (by omega) (by omega),
       hat_none 4 (by omega) (by omega), hat_none 5 (by omega) (by omega),
-      hat_none 6 (by omega) (by omega), hat_none 7 (by omega) (by omega),
-      hat_none 8 (by omega) (by omega), RndE]
-  have hv1 : rngEntry (randTerm tr_k.length 32) ∈
-      stepView (.aliceStart a b idStateIdx regIdxB h) tr_k false := by
-    simp only [stepView, hok, ↓reduceIte]
-    refine List.mem_append_left _ ?_
-    unfold aliceVis
-    rw [show (Step.aliceStart a b idStateIdx regIdxB h).next tr_k = trN' from rfl, hnr]
-    simp only [aliceDraws, List.cons_append, List.mem_cons]
-    exact Or.inr (Or.inl trivial)
+      hat_none 6 (by omega) (by omega), hat_none 7 (by omega) (by omega), hat_none 8 (by omega) (by omega), RndE]
+  have hv1 : rngEntry (randTerm tr_k.length 32) ∈ stepView (.aliceStart a b idStateIdx regIdxB h) tr_k false := by
+    simp only [stepView, hok, ↓reduceIte]; refine List.mem_append_left _ ?_
+    unfold aliceVis; rw [show (Step.aliceStart a b idStateIdx regIdxB h).next tr_k = trN' from rfl, hnr]
+    simp only [aliceDraws, List.cons_append, List.mem_cons]; exact Or.inr (Or.inl trivial)
   have hv2 : (⟨.rng, [randTerm (tr_k.length + 1) 32], .kyberCoin 0, none⟩ : VisEntry) ∈
       stepView (.aliceStart a b idStateIdx regIdxB h) tr_k false := by
-    simp only [stepView, hok, ↓reduceIte]
-    refine List.mem_append_left _ ?_
-    unfold aliceVis
-    rw [show (Step.aliceStart a b idStateIdx regIdxB h).next tr_k = trN' from rfl, hnr]
+    simp only [stepView, hok, ↓reduceIte]; refine List.mem_append_left _ ?_
+    unfold aliceVis; rw [show (Step.aliceStart a b idStateIdx regIdxB h).next tr_k = trN' from rfl, hnr]
     simp only [aliceDraws, List.cons_append, List.mem_cons, List.mem_append]
-    right; right; left
-    unfold kyberCoinEntries
-    exact List.mem_map.mpr ⟨0, List.mem_range.mpr (by decide), rfl⟩
+    right; right; left; exact List.mem_map.mpr ⟨0, List.mem_range.mpr (by decide), rfl⟩
   exact ⟨hgwfN.1 _ (hvis_sub _ hv1) rfl tr_k.length 32 (by decide) (by simp [rngEntry]),
          hgwfN.1 _ (hvis_sub _ hv2) rfl (tr_k.length + 1) 32 (by decide) (by simp)⟩
 
 private theorem baseAndSkippedInv_bobStart {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr_k tr0_k : ExecTrace} {vis0 : List VisEntry}
     (hc : ExternContractsHoldKeygen cfg.interp) (hreal : RealPrimsMatchKg cfg.interp)
-    (hHyps : ProjHyps cfg)
-    (hr_k : TraceRel cfg tr_k tr0_k) (hleN : tr_k ≤ trN)
+    (hHyps : ProjHyps cfg) (hr_k : TraceRel cfg tr_k tr0_k) (hleN : tr_k ≤ trN)
     {b a : Participant} {kh : BobKeyHandles} {regIdxA : Nat} {mh : PreKeyMsgHandles}
     {pqIdx : Nat} {spqrMsgIdx : UInt32}
     (hinv : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr_k)
     (hok : (Step.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).ok tr_k = true) :
-    BaseAndSkippedInv cfg r0 trN tr0 vis0
-      ((Step.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).next tr_k) := by
+    BaseAndSkippedInv cfg r0 trN tr0 vis0 ((Step.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).next tr_k) := by
   have hrl := projHyps_setup_rand_lens hHyps
-  have hpqSt_mp : ∀ idx ls, tr_k.getLocalStateAt PQXDHState idx = some ls →
-      MemoProjectsToPrefix cfg r0 trN tr0 vis0 ls.state.sk := by
+  have hmp_len : ∀ {ts n}, (cfg.gN.σ ts n).length = 32 ∨ (cfg.gN.σ ts n).length = 64 →
+      MemoProjectsToPrefix cfg r0 trN tr0 vis0 (randTerm ts n) :=
+    fun h => randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr h)
+  have hpqSt_mp : ∀ idx ls, tr_k.getLocalStateAt PQXDHState idx = some ls → MemoProjectsToPrefix cfg r0 trN tr0 vis0 ls.state.sk := by
     intro idx ls hget
     rcases hr_k.pqSt_trN idx ls hget with
-      ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ |
-      ⟨hw, _, rfl⟩ | ⟨hw, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
-    · exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hrl.1))
-    · exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hrl.2.1))
-    · exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hrl.2.2.1))
-    · exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inr hrl.2.2.2.2.1))
-    · exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl (hrl.2.2.2.2.2.2.2.2.2.2 hw).1))
-    · exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inr (hrl.2.2.2.2.2.2.2.2.2.2 hw).2.1))
-    · exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hrl.2.2.2.2.2.2.1))
-    · exact randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inr hrl.2.2.2.2.2.2.2.2.1))
+      ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨hw, _, rfl⟩ | ⟨hw, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · exact hmp_len (Or.inl hrl.1)
+    · exact hmp_len (Or.inl hrl.2.1)
+    · exact hmp_len (Or.inl hrl.2.2.1)
+    · exact hmp_len (Or.inr hrl.2.2.2.2.1)
+    · exact hmp_len (Or.inl (hrl.2.2.2.2.2.2.2.2.2.2 hw).1)
+    · exact hmp_len (Or.inr (hrl.2.2.2.2.2.2.2.2.2.2 hw).2.1)
+    · exact hmp_len (Or.inl hrl.2.2.2.2.2.2.1)
+    · exact hmp_len (Or.inr hrl.2.2.2.2.2.2.2.2.1)
   have hok' : ((bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).run tr_k).1.isSome = true := by
     unfold Step.ok Step.toInput at hok
-    rwa [stepIn_ok_eq_sr DY.Libsignal.Composed.bobStart.reachability
-      (b, a, kh, regIdxA, mh, pqIdx, spqrMsgIdx) tr_k] at hok
+    rwa [stepIn_ok_eq_sr DY.Libsignal.Composed.bobStart.reachability (b, a, kh, regIdxA, mh, pqIdx, spqrMsgIdx) tr_k] at hok
   obtain ⟨retIdx, hrun⟩ := Option.isSome_iff_exists.mp hok'
   unfold Step.next Step.toInput
-  rw [stepIn_next_eq_sr DY.Libsignal.Composed.bobStart.reachability
-    (b, a, kh, regIdxA, mh, pqIdx, spqrMsgIdx) tr_k]
-  dsimp only [DY.Libsignal.Composed.bobStart.reachability]
-  unfold bobStart at hrun ⊢
+  rw [stepIn_next_eq_sr DY.Libsignal.Composed.bobStart.reachability (b, a, kh, regIdxA, mh, pqIdx, spqrMsgIdx) tr_k]
+  dsimp only [DY.Libsignal.Composed.bobStart.reachability]; unfold bobStart at hrun ⊢
   obtain ⟨o, h1, h2, htr1⟩ := run_bind_some_sr hrun
-  -- Analyze bobHandshake
   have hbh : MemoProjectsToPrefix cfg r0 trN tr0 vis0 o.keys.rk ∧
       MemoProjectsToPrefix cfg r0 trN tr0 vis0 o.keys.pqr ∧
       MemoProjectsToPrefix cfg r0 trN tr0 vis0 o.spkSk ∧
       ((bobHandshake b a kh regIdxA mh.ek mh.ct).run tr_k).2.val = tr_k := by
     unfold bobHandshake at h1 ⊢
-    obtain ⟨ikB, hb1, hb2, htb1⟩ := run_bind_some_sr h1
-    obtain ⟨hikB_at, hikB_t⟩ := run_getKey_some_sr hb1; rw [hikB_t] at hb2 htb1
-    obtain ⟨spkSk, hb3, hb4, htb2⟩ := run_bind_some_sr hb2
-    obtain ⟨hspk_at, hspk_t⟩ := run_getKey_some_sr hb3; rw [hspk_t] at hb4 htb2
-    obtain ⟨pqsk, hb5, hb6, htb3⟩ := run_bind_some_sr hb4
-    obtain ⟨hpqsk_at, hpqsk_t⟩ := run_getKey_some_sr hb5; rw [hpqsk_t] at hb6 htb3
-    obtain ⟨opkSk, hopk_mp, hb8, htb4⟩ : ∃ opkSk : Option DY.Bytes,
-        (∀ s, opkSk = some s → MemoProjectsToPrefix cfg r0 trN tr0 vis0 s) ∧
-        ((do
-          let (ikA, _) ← lookupIdentity a regIdxA
-          let ek ← DY.Network.receiveMessage mh.ek
-          let ct ← DY.Network.receiveMessage mh.ct
-          guard (DY.Libsignal.PQXDH.isCanonicalKey ek)
-          let some keys := bobAgreement ikB spkSk pqsk opkSk ikA ek ct | failure
-          pure ({ ikB := DY.DiffieHellman.dhPk ikB, ikA, spk := DY.DiffieHellman.dhPk spkSk,
-                  pqpk := DY.PQKem.kemPk pqsk, opk := opkSk.map DY.DiffieHellman.dhPk,
-                  ek, ct, spkSk, keys } : DY.Libsignal.PQXDH.BobHandshakeOut)).run tr_k).1 = some o ∧
-        ((bobHandshake b a kh regIdxA mh.ek mh.ct).run tr_k).2.val =
-        ((do
-          let (ikA, _) ← lookupIdentity a regIdxA
-          let ek ← DY.Network.receiveMessage mh.ek
-          let ct ← DY.Network.receiveMessage mh.ct
-          guard (DY.Libsignal.PQXDH.isCanonicalKey ek)
-          let some keys := bobAgreement ikB spkSk pqsk opkSk ikA ek ct | failure
-          pure ({ ikB := DY.DiffieHellman.dhPk ikB, ikA, spk := DY.DiffieHellman.dhPk spkSk,
-                  pqpk := DY.PQKem.kemPk pqsk, opk := opkSk.map DY.DiffieHellman.dhPk,
-                  ek, ct, spkSk, keys } : DY.Libsignal.PQXDH.BobHandshakeOut)).run tr_k).2.val := by
-      have hpre_b : ((bobHandshake b a kh regIdxA mh.ek mh.ct).run tr_k).2.val =
-          ((do
-            let opkSk ← match kh.opk with
-              | some i => do pure (some (← getKey b i .oneTimePrekey))
-              | none => pure none
-            let (ikA, _) ← lookupIdentity a regIdxA
-            let ek ← DY.Network.receiveMessage mh.ek
-            let ct ← DY.Network.receiveMessage mh.ct
-            guard (DY.Libsignal.PQXDH.isCanonicalKey ek)
-            let some keys := bobAgreement ikB spkSk pqsk opkSk ikA ek ct | failure
-            pure ({ ikB := DY.DiffieHellman.dhPk ikB, ikA, spk := DY.DiffieHellman.dhPk spkSk,
-                    pqpk := DY.PQKem.kemPk pqsk, opk := opkSk.map DY.DiffieHellman.dhPk,
-                    ek, ct, spkSk, keys } : DY.Libsignal.PQXDH.BobHandshakeOut)).run tr_k).2.val :=
-        htb1.trans (htb2.trans htb3)
-      cases hopk_kh : kh.opk with
-      | none =>
-        rw [hopk_kh] at hb6 hpre_b; dsimp only at hb6 hpre_b
-        exact ⟨none, (fun _ h => by cases h), hb6, hpre_b⟩
-      | some i =>
-        rw [hopk_kh] at hb6 hpre_b; dsimp only at hb6 hpre_b
-        obtain ⟨ov, ho1, ho2, hto⟩ := run_bind_some_sr hb6
-        obtain ⟨hov_at, hov_t⟩ := run_getKey_some_sr ho1; rw [hov_t] at ho2 hto
-        refine ⟨some ov, fun s hs => ?_, ho2, hpre_b.trans hto⟩
-        injection hs with hs'; subst hs'
-        exact hpqSt_mp i _ hov_at
-    obtain ⟨⟨ikA, vkA⟩, hb9, hb10, htb5⟩ := run_bind_some_sr hb8
-    obtain ⟨⟨hon, hikA_ev⟩, hikA_t⟩ := run_lookupIdentity_some_sr hb9; rw [hikA_t] at hb10 htb5
-    have hmp_ikA : MemoProjectsToPrefix cfg r0 trN tr0 vis0 ikA := by
-      rcases hr_k.idReg_eq regIdxA a ikA vkA hon hikA_ev with
-        ⟨_, _, rfl, _, _⟩ | ⟨_, _, rfl, _, _⟩
-      · exact dhPk_memoProjects_of_sk hc (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hrl.1)))
-      · exact dhPk_memoProjects_of_sk hc (randTerm_memoProjects_of_len cfg r0 trN tr0 vis0 (Or.inr (Or.inl hrl.2.1)))
-    obtain ⟨ek, hb11, hb12, htb6⟩ := run_bind_some_sr hb10
-    obtain ⟨hek_net, hek_t⟩ := run_receiveMessage_some_sr hb11; rw [hek_t] at hb12 htb6
-    obtain ⟨ct, hb13, hb14, htb7⟩ := run_bind_some_sr hb12
-    obtain ⟨hct_net, hct_t⟩ := run_receiveMessage_some_sr hb13; rw [hct_t] at hb14 htb7
-    obtain ⟨_, hb15, hb16, htb8⟩ := run_bind_some_sr hb14
-    rw [(run_guard_some_sr hb15).2] at hb16 htb8
-    cases hba : bobAgreement ikB spkSk pqsk opkSk ikA ek ct with
-    | none => rw [hba, DY.Traceful.run_failure] at hb16; cases hb16
-    | some keys =>
-      rw [hba, DY.Traceful.run_pure] at hb16 htb8
-      injection hb16 with ho_eq; subst ho_eq
-      have hmp_ikB := hpqSt_mp kh.ik _ hikB_at
-      have hmp_spk := hpqSt_mp kh.spk _ hspk_at
-      have hmp_pqsk := hpqSt_mp kh.pqspk _ hpqsk_at
-      have hmp_ek : MemoProjectsToPrefix cfg r0 trN tr0 vis0 ek :=
-        memoProjects_attackerKnows hc hleN hinv.1
-          (DY.Trace.MessageSentAt_implies_AttackerKnows tr_k ek mh.ek
-            ((DY.Trace.MessageSentAt_eq_getMessageSentAt ek mh.ek tr_k).mpr hek_net))
-      have hmp_ct : MemoProjectsToPrefix cfg r0 trN tr0 vis0 ct :=
-        memoProjects_attackerKnows hc hleN hinv.1
-          (DY.Trace.MessageSentAt_implies_AttackerKnows tr_k ct mh.ct
-            ((DY.Trace.MessageSentAt_eq_getMessageSentAt ct mh.ct tr_k).mpr hct_net))
-      unfold bobAgreement at hba
-      simp only [Option.pure_def, Option.some.injEq] at hba
-      subst hba
-      have hmp_ss : MemoProjectsToPrefix cfg r0 trN tr0 vis0
-          ((errToOption (DY.PQKem.kemDecap pqsk ct)).getD (DY.PQKem.kemRejKey pqsk ct)) := by
-        cases hdec : errToOption (DY.PQKem.kemDecap pqsk ct) with
-        | none => exact kemRejKey_memoProjects hmp_pqsk hmp_ct
-        | some ss => exact kemDecap_memoProjects hreal hmp_pqsk hmp_ct hdec
-      have hmp_ikm := pqxdhIkm_memoProjects (dh4 := opkSk.map (agree ek ·))
-        (agree_memoProjects hc hmp_ikA hmp_spk)
-        (agree_memoProjects hc hmp_ek hmp_ikB)
-        (agree_memoProjects hc hmp_ek hmp_spk)
-        (fun d hd => by
-          cases opkSk with
-          | none => cases hd
-          | some s =>
-            cases hd
-            exact agree_memoProjects hc hmp_ek (hopk_mp s rfl))
-        hmp_ss
-      have ⟨hrk, _, hpqr⟩ := pqxdhKdf_memoProjects hmp_ikm
-      exact ⟨hrk, hpqr, hmp_spk,
-        htb4.trans (htb5.trans (htb6.trans (htb7.trans htb8)))⟩
+    obtain ⟨ikB, hb1, hb2, htb⟩ := run_bind_some_sr h1
+    obtain ⟨hikB_at, hikB_t⟩ := run_getKey_some_sr hb1; rw [hikB_t] at hb2 htb
+    obtain ⟨spkSk, hb3, hb2, htb2⟩ := run_bind_some_sr hb2
+    obtain ⟨hspk_at, hspk_t⟩ := run_getKey_some_sr hb3; rw [hspk_t] at hb2 htb2; have htb := htb.trans htb2
+    obtain ⟨pqsk, hb5, hb2, htb3⟩ := run_bind_some_sr hb2
+    obtain ⟨hpqsk_at, hpqsk_t⟩ := run_getKey_some_sr hb5; rw [hpqsk_t] at hb2 htb3; have htb := htb.trans htb3
+    have htail : ∀ (opkSk : Option DY.Bytes)
+        (_ : ∀ s, opkSk = some s → MemoProjectsToPrefix cfg r0 trN tr0 vis0 s)
+        (hb8 : ((do let (ikA, _) ← lookupIdentity a regIdxA
+                    let ek ← DY.Network.receiveMessage mh.ek
+                    let ct ← DY.Network.receiveMessage mh.ct
+                    guard (DY.Libsignal.PQXDH.isCanonicalKey ek)
+                    match bobAgreement ikB spkSk pqsk opkSk ikA ek ct with
+                    | some keys =>
+                      pure ({ ikB := DY.DiffieHellman.dhPk ikB, ikA := ikA, spk := DY.DiffieHellman.dhPk spkSk,
+                              pqpk := DY.PQKem.kemPk pqsk, opk := opkSk.map DY.DiffieHellman.dhPk,
+                              ek := ek, ct := ct, spkSk := spkSk, keys := keys } : DY.Libsignal.PQXDH.BobHandshakeOut)
+                    | none => failure).run tr_k).1 = some o),
+        MemoProjectsToPrefix cfg r0 trN tr0 vis0 o.keys.rk ∧
+        MemoProjectsToPrefix cfg r0 trN tr0 vis0 o.keys.pqr ∧
+        MemoProjectsToPrefix cfg r0 trN tr0 vis0 o.spkSk ∧
+        ((do let (ikA, _) ← lookupIdentity a regIdxA
+             let ek ← DY.Network.receiveMessage mh.ek
+             let ct ← DY.Network.receiveMessage mh.ct
+             guard (DY.Libsignal.PQXDH.isCanonicalKey ek)
+             match bobAgreement ikB spkSk pqsk opkSk ikA ek ct with
+             | some keys =>
+               pure ({ ikB := DY.DiffieHellman.dhPk ikB, ikA := ikA, spk := DY.DiffieHellman.dhPk spkSk,
+                       pqpk := DY.PQKem.kemPk pqsk, opk := opkSk.map DY.DiffieHellman.dhPk,
+                       ek := ek, ct := ct, spkSk := spkSk, keys := keys } : DY.Libsignal.PQXDH.BobHandshakeOut)
+             | none => failure).run tr_k).2.val = tr_k := by
+      intro opkSk hopk_mp hb8
+      obtain ⟨⟨ikA, vkA⟩, hb9, hb10, htb5⟩ := run_bind_some_sr hb8
+      obtain ⟨⟨hon, hikA_ev⟩, hikA_t⟩ := run_lookupIdentity_some_sr hb9; rw [hikA_t] at hb10 htb5
+      have hmp_ikA : MemoProjectsToPrefix cfg r0 trN tr0 vis0 ikA := by
+        rcases hr_k.idReg_eq regIdxA a ikA vkA hon hikA_ev with ⟨_, _, rfl, _, _⟩ | ⟨_, _, rfl, _, _⟩
+        · exact dhPk_memoProjects_of_sk hc (hmp_len (Or.inl hrl.1))
+        · exact dhPk_memoProjects_of_sk hc (hmp_len (Or.inl hrl.2.1))
+      obtain ⟨ek, hb11, hb10, htb6⟩ := run_bind_some_sr hb10
+      obtain ⟨hek_net, hek_t⟩ := run_receiveMessage_some_sr hb11; rw [hek_t] at hb10 htb6; have htb5 := htb5.trans htb6
+      obtain ⟨ct, hb13, hb10, htb7⟩ := run_bind_some_sr hb10
+      obtain ⟨hct_net, hct_t⟩ := run_receiveMessage_some_sr hb13; rw [hct_t] at hb10 htb7; have htb5 := htb5.trans htb7
+      sr_step hb10 htb5 run_guard_some_sr
+      cases hba : bobAgreement ikB spkSk pqsk opkSk ikA ek ct with
+      | none => rw [hba, DY.Traceful.run_failure] at hb10; cases hb10
+      | some keys =>
+        rw [hba, DY.Traceful.run_pure] at hb10 htb5; injection hb10 with ho_eq; subst ho_eq
+        have hmp_ikB := hpqSt_mp kh.ik _ hikB_at
+        have hmp_spk := hpqSt_mp kh.spk _ hspk_at
+        have hmp_pqsk := hpqSt_mp kh.pqspk _ hpqsk_at
+        have hmp_ek := memoProjects_attackerKnows hc hleN hinv.1 (DY.Trace.MessageSentAt_implies_AttackerKnows tr_k ek mh.ek ((DY.Trace.MessageSentAt_eq_getMessageSentAt ek mh.ek tr_k).mpr hek_net))
+        have hmp_ct := memoProjects_attackerKnows hc hleN hinv.1 (DY.Trace.MessageSentAt_implies_AttackerKnows tr_k ct mh.ct ((DY.Trace.MessageSentAt_eq_getMessageSentAt ct mh.ct tr_k).mpr hct_net))
+        unfold bobAgreement at hba; simp only [Option.pure_def, Option.some.injEq] at hba; subst hba
+        have hmp_ss : MemoProjectsToPrefix cfg r0 trN tr0 vis0 ((errToOption (DY.PQKem.kemDecap pqsk ct)).getD (DY.PQKem.kemRejKey pqsk ct)) := by
+          cases hdec : errToOption (DY.PQKem.kemDecap pqsk ct) with
+          | none => exact kemRejKey_memoProjects hmp_pqsk hmp_ct
+          | some _ => exact kemDecap_memoProjects hreal hmp_pqsk hmp_ct hdec
+        have ⟨hrk, _, hpqr⟩ := pqxdhKdf_memoProjects (pqxdhIkm_memoProjects (dh4 := opkSk.map (agree ek ·))
+          (agree_memoProjects hc hmp_ikA hmp_spk) (agree_memoProjects hc hmp_ek hmp_ikB) (agree_memoProjects hc hmp_ek hmp_spk)
+          (fun d hd => by cases opkSk with | none => cases hd | some s => cases hd; exact agree_memoProjects hc hmp_ek (hopk_mp s rfl)) hmp_ss)
+        exact ⟨hrk, hpqr, hmp_spk, htb5⟩
+    cases hopk_kh : kh.opk with
+    | none =>
+      rw [hopk_kh] at hb2 htb; dsimp only at hb2 htb
+      obtain ⟨ov, ho1, ho2, hto⟩ := run_bind_some_sr hb2
+      rw [DY.Traceful.run_pure] at ho1 ho2 hto; dsimp only at ho2 hto; injection ho1 with ho1; subst ho1
+      have ⟨r1, r2, r3, r4⟩ := htail none (fun _ h => by cases h) ho2
+      exact ⟨r1, r2, r3, (htb.trans hto).trans r4⟩
+    | some i =>
+      rw [hopk_kh] at hb2 htb; dsimp only at hb2 htb
+      obtain ⟨ov, ho1, ho2, hto⟩ := run_bind_some_sr hb2
+      obtain ⟨hov_at, hov_t⟩ := run_getKey_some_sr ho1; rw [hov_t] at ho2 hto
+      obtain ⟨ov2, ho3, ho4, hto2⟩ := run_bind_some_sr ho2
+      rw [DY.Traceful.run_pure] at ho3 ho4 hto2; dsimp only at ho4 hto2; injection ho3 with ho3; subst ho3
+      have ⟨r1, r2, r3, r4⟩ := htail (some ov) (fun s hs => by injection hs with hs'; subst hs'; exact hpqSt_mp i _ hov_at) ho4
+      exact ⟨r1, r2, r3, ((htb.trans hto).trans hto2).trans r4⟩
   rw [hbh.2.2.2] at h2 htr1
   obtain ⟨msg, h3, h4, htr2⟩ := run_bind_some_sr h2
-  obtain ⟨⟨raw, hraw_net, hraw_p⟩, hmsg_t⟩ := run_receiveSignalMsg_some_sr h3
-  rw [hmsg_t] at h4 htr2
+  obtain ⟨⟨raw, hraw_net, hraw_p⟩, hmsg_t⟩ := run_receiveSignalMsg_some_sr h3; rw [hmsg_t] at h4 htr2
   have ⟨hmsg_rk, hmsg_pq⟩ := rawMsg_fields_memoProjects hc hleN hinv.1 hraw_net hraw_p
   obtain ⟨pending, h5, h6, htr3⟩ := run_bind_some_sr h4
-  set st0 := initBobState a (DY.Libsignal.PQXDH.serializedIk o.ikB)
-    (DY.Libsignal.PQXDH.serializedIk o.ikA) o.spkSk msg.ratchetKey o.keys.rk o.keys.ck o.keys.pqr
-  have hdec := baseAndSkippedInv_decryptInMemory hc hinv
-    hbh.1 hbh.2.2.1
-    (spqrInit_memoProjects hbh.2.1 (literalToBytes_memoProjects _))
-    (fun _ hc' => by cases hc')
-    hmsg_rk hmsg_pq h5
+  set st0 := initBobState a (DY.Libsignal.PQXDH.serializedIk o.ikB) (DY.Libsignal.PQXDH.serializedIk o.ikA) o.spkSk msg.ratchetKey o.keys.rk o.keys.ck o.keys.pqr
+  have hdec := baseAndSkippedInv_decryptInMemory hc hinv hbh.1 hbh.2.2.1
+    (spqrInit_memoProjects hbh.2.1 (literalToBytes_memoProjects _)) (fun _ hc' => by cases hc') hmsg_rk hmsg_pq h5
   set tr1 := ((decryptInMemory st0 msg pqIdx spqrMsgIdx).run tr_k).2.val
-  obtain ⟨tr2, hopk_inv, h8, htr4⟩ : ∃ tr2 : ExecTrace,
-      BaseAndSkippedInv cfg r0 trN tr0 vis0 tr2 ∧
-      ((do
-        let doneIdx ← DY.Libsignal.TripleRatchet.traceLength
-        DY.ProtocolEvent.logEvent (PQXDHEvent.BobDone b a o.ikB o.ikA o.spk o.pqpk o.opk o.ek o.ct o.keys)
-        pending.logRatchet b
-        DY.ProtocolEvent.logEvent (ComposedEvent.HandshakeSession (pending.st.sessionInfo b) doneIdx)
-        pending.commit b none).run tr2).1 = some retIdx ∧
+  obtain ⟨tr2, hopk_inv, h8, htr4⟩ : ∃ tr2 : ExecTrace, BaseAndSkippedInv cfg r0 trN tr0 vis0 tr2 ∧
+      ((do let doneIdx ← DY.Libsignal.TripleRatchet.traceLength
+           DY.ProtocolEvent.logEvent (PQXDHEvent.BobDone b a o.ikB o.ikA o.spk o.pqpk o.opk o.ek o.ct o.keys)
+           pending.logRatchet b; DY.ProtocolEvent.logEvent (ComposedEvent.HandshakeSession (pending.st.sessionInfo b) doneIdx)
+           pending.commit b none).run tr2).1 = some retIdx ∧
       ((bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).run tr_k).2.val =
-      ((do
-        let doneIdx ← DY.Libsignal.TripleRatchet.traceLength
-        DY.ProtocolEvent.logEvent (PQXDHEvent.BobDone b a o.ikB o.ikA o.spk o.pqpk o.opk o.ek o.ct o.keys)
-        pending.logRatchet b
-        DY.ProtocolEvent.logEvent (ComposedEvent.HandshakeSession (pending.st.sessionInfo b) doneIdx)
-        pending.commit b none).run tr2).2.val := by
+      ((do let doneIdx ← DY.Libsignal.TripleRatchet.traceLength
+           DY.ProtocolEvent.logEvent (PQXDHEvent.BobDone b a o.ikB o.ikA o.spk o.pqpk o.opk o.ek o.ct o.keys)
+           pending.logRatchet b; DY.ProtocolEvent.logEvent (ComposedEvent.HandshakeSession (pending.st.sessionInfo b) doneIdx)
+           pending.commit b none).run tr2).2.val := by
     have hpre_s := htr1.trans (htr2.trans htr3)
     cases ho : o.opk with
-    | none =>
-      rw [ho] at h6 hpre_s; dsimp only at h6 hpre_s
-      exact ⟨tr1, hdec.1, h6, hpre_s⟩
+    | none => rw [ho] at h6 hpre_s; exact ⟨tr1, hdec.1, h6, hpre_s⟩
     | some opk =>
       rw [ho] at h6 hpre_s; dsimp only at h6 hpre_s
-      obtain ⟨_, hg1, hg2, htg1⟩ := run_bind_some_sr h6
-      rw [(run_guardTrace_some_sr hg1).2] at hg2 htg1
-      obtain ⟨_, hl1, hl2, htg2⟩ := run_bind_some_sr hg2
-      rw [(run_logEvent_eq_sr _ tr1).2] at hl2 htg2
-      exact ⟨tr1.append (⟨PQXDHEvent.OPKUsed b opk⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent),
-        baseAndSkippedInv_append_pqEv _ hdec.1, hl2, hpre_s.trans (htg1.trans htg2)⟩
-  obtain ⟨doneIdx, h9, h10, htr5⟩ := run_bind_some_sr h8
-  rw [(run_traceLength_eq_sr tr2).2] at h10 htr5
-  obtain ⟨_, h11, h12, htr6⟩ := run_bind_some_sr h10
-  rw [(run_logEvent_eq_sr _ tr2).2] at h12 htr6
-  obtain ⟨_, h13, h14, htr7⟩ := run_bind_some_sr h12
+      sr_step h6 hpre_s run_guardTrace_some_sr
+      sr_step_eq h6 hpre_s (run_logEvent_eq_sr _ tr1)
+      exact ⟨tr1.append (⟨PQXDHEvent.OPKUsed b opk⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent), baseAndSkippedInv_append_pqEv _ hdec.1, h6, hpre_s⟩
+  obtain ⟨doneIdx, htl1, h8, htr5⟩ := run_bind_some_sr h8
+  rw [(run_traceLength_eq_sr tr2).2] at h8 htr5; have htr4 := htr4.trans htr5
+  sr_step_eq h8 htr4 (run_logEvent_eq_sr _ tr2)
+  obtain ⟨_, _, h14, htr7⟩ := run_bind_some_sr h8
   have hlr_inv := baseAndSkippedInv_pendingLogRatchet pending b
     (baseAndSkippedInv_append_pqEv (PQXDHEvent.BobDone b a o.ikB o.ikA o.spk o.pqpk o.opk o.ek o.ct o.keys) hopk_inv)
-  set tr3 := ((pending.logRatchet b).run _).2.val
-  obtain ⟨_, h15, h16, htr8⟩ := run_bind_some_sr h14
-  rw [(run_logEvent_eq_sr _ tr3).2] at h16 htr8
-  unfold bobStart at htr4
-  rw [htr4, htr5, htr6, htr7, htr8]
-  exact baseAndSkippedInv_pendingCommit pending b none
-    (baseAndSkippedInv_append_cEv _ hlr_inv) hdec.2
+  set tr3 := ((pending.logRatchet b).run (tr2.append (EvE (PQXDHEvent.BobDone b a o.ikB o.ikA o.spk o.pqpk o.opk o.ek o.ct o.keys)))).2.val
+  have htr4 := htr4.trans htr7
+  sr_step_eq h14 htr4 (run_logEvent_eq_sr (ComposedEvent.HandshakeSession (pending.st.sessionInfo b) doneIdx) tr3)
+  unfold bobStart at htr4; rw [htr4]
+  exact baseAndSkippedInv_pendingCommit pending b none (baseAndSkippedInv_append_cEv _ hlr_inv) hdec.2
 
 private theorem baseAndSkippedInv_messageEncrypt {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr_k tr0_k : ExecTrace} {vis0 : List VisEntry}
     (hc : ExternContractsHoldKeygen cfg.interp) (hHyps : ProjHyps cfg)
-    (hNe0 : r0.alice ≠ r0.bob) (hsetup0 : setupTrace r0 ≤ tr0)
-    (hr_k : TraceRel cfg tr_k tr0_k)
+    (hNe0 : r0.alice ≠ r0.bob) (hsetup0 : setupTrace r0 ≤ tr0) (hr_k : TraceRel cfg tr_k tr0_k)
     {me : Participant} {stateIdx coinsLen pqIdx : Nat}
     (hr_next : TraceRel cfg ((Step.messageEncrypt me stateIdx coinsLen pqIdx).next tr_k)
       ((projStep cfg (.messageEncrypt me stateIdx coinsLen pqIdx)).next tr0_k))
     (hleN_next : (Step.messageEncrypt me stateIdx coinsLen pqIdx).next tr_k ≤ trN)
     (hle0_next : (projStep cfg (.messageEncrypt me stateIdx coinsLen pqIdx)).next tr0_k ≤ tr0)
-    (hDepth : TraceDepthLe cfg.M trN)
-    (hinv : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr_k)
+    (hDepth : TraceDepthLe cfg.M trN) (hinv : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr_k)
     (hok : (Step.messageEncrypt me stateIdx coinsLen pqIdx).ok tr_k = true)
     (hsend_mem : ∀ msg, lastSent tr_k ((Step.messageEncrypt me stateIdx coinsLen pqIdx).next tr_k) = some msg →
       projTerm cfg msg ∈ prefixTerms r0 tr0 vis0) :
-    BaseAndSkippedInv cfg r0 trN tr0 vis0
-      ((Step.messageEncrypt me stateIdx coinsLen pqIdx).next tr_k) := by
+    BaseAndSkippedInv cfg r0 trN tr0 vis0 ((Step.messageEncrypt me stateIdx coinsLen pqIdx).next tr_k) := by
   have hleN : tr_k ≤ trN := DY.Trace.le_trans _ _ _ (step_le_next _ _) hleN_next
   have hle0 : tr0_k ≤ tr0 := DY.Trace.le_trans _ _ _ (step_le_next _ _) hle0_next
   have hok' : ((messageEncrypt me stateIdx coinsLen pqIdx).run tr_k).1.isSome = true := by
     unfold Step.ok Step.toInput at hok
-    rwa [stepIn_ok_eq_sr DY.Libsignal.TripleRatchet.messageEncrypt.reachability
-      (me, stateIdx, coinsLen, pqIdx) tr_k] at hok
-  obtain ⟨retIdx, hrun⟩ := Option.isSome_iff_exists.mp hok'
-  have hnext_eq : (Step.messageEncrypt me stateIdx coinsLen pqIdx).next tr_k =
-      ((messageEncrypt me stateIdx coinsLen pqIdx).run tr_k).2.val := by
-    unfold Step.next Step.toInput
-    exact stepIn_next_eq_sr DY.Libsignal.TripleRatchet.messageEncrypt.reachability
-      (me, stateIdx, coinsLen, pqIdx) tr_k
-  rw [hnext_eq] at hr_next hleN_next hsend_mem ⊢
-  unfold messageEncrypt at hrun
-  obtain ⟨st, h1, h2, htr1⟩ := run_bind_some_sr hrun
-  obtain ⟨hst_at, hst_t⟩ := run_getLocalState_some_sr h1; rw [hst_t] at h2 htr1
-  obtain ⟨_, h3, h4, htr2⟩ := run_bind_some_sr h2
-  rw [(run_guard_some_sr h3).2] at h4 htr2
-  obtain ⟨m, h5, h6, htr3⟩ := run_bind_some_sr h4
+    rwa [stepIn_ok_eq_sr DY.Libsignal.TripleRatchet.messageEncrypt.reachability (me, stateIdx, coinsLen, pqIdx) tr_k] at hok
+  obtain ⟨_, hrun⟩ := Option.isSome_iff_exists.mp hok'
+  have hnext_eq : (Step.messageEncrypt me stateIdx coinsLen pqIdx).next tr_k = ((messageEncrypt me stateIdx coinsLen pqIdx).run tr_k).2.val :=
+    stepIn_next_eq_sr DY.Libsignal.TripleRatchet.messageEncrypt.reachability (me, stateIdx, coinsLen, pqIdx) tr_k
+  rw [hnext_eq] at hr_next hleN_next hsend_mem ⊢; unfold messageEncrypt at hrun
+  obtain ⟨st, h1, h2, htr⟩ := run_bind_some_sr hrun
+  obtain ⟨hst_at, hst_t⟩ := run_getLocalState_some_sr h1; rw [hst_t] at h2 htr
+  sr_step h2 htr run_guard_some_sr
+  obtain ⟨m, h5, h2, htr3⟩ := run_bind_some_sr h2
   have ⟨hm1, hm2⟩ := run_genRand_eq_sr 32 tr_k
-  rw [hm1] at h5; injection h5 with hm_eq; subst hm_eq
-  rw [hm2] at h6 htr3
-  obtain ⟨coins, h7, h8, htr4⟩ := run_bind_some_sr h6
+  rw [hm1] at h5; injection h5 with hm_eq; subst hm_eq; rw [hm2] at h2 htr3; have htr := htr.trans htr3
+  obtain ⟨coins, h7, h2, htr4⟩ := run_bind_some_sr h2
   have ⟨hc1, hc2⟩ := run_genRand_eq_sr coinsLen (tr_k.append (RndE 32))
-  rw [hc1] at h7; injection h7 with hc_eq; subst hc_eq
-  rw [hc2] at h8 htr4
+  rw [hc1] at h7; injection h7 with hc_eq; subst hc_eq; rw [hc2] at h2 htr4; have htr := htr.trans htr4
   set tr2 := (tr_k.append (RndE 32)).append (RndE coinsLen)
   set coinsT := randTerm (tr_k.append (RndE 32)).length coinsLen
   set spqrOut := DY.Spqr.spqrSend st.spqr coinsT
   have hspqr_eta : spqrOut = (spqrOut.1, spqrOut.2.1, spqrOut.2.2) := rfl
-  rw [hspqr_eta] at h8 htr4; dsimp only at h8 htr4
-  obtain ⟨_, h9, h10, htr5⟩ := run_bind_some_sr h8
-  rw [(run_sendMessage_eq_sr spqrOut.2.1 tr2).2] at h10 htr5
+  rw [hspqr_eta] at h2 htr; dsimp only at h2 htr
+  sr_step_eq h2 htr (run_sendMessage_eq_sr spqrOut.2.1 tr2)
   set tr3 := tr2.append (NetE spqrOut.2.1)
   have hkdf_eta : kdfCk st.cks = ((kdfCk st.cks).1, (kdfCk st.cks).2) := rfl
-  rw [hkdf_eta] at h10 htr5; dsimp only at h10 htr5
-  obtain ⟨pqSalt, h11, h12, htr6⟩ := run_bind_some_sr h10
-  obtain ⟨hpq_net, hpq_t⟩ := run_receiveMessage_some_sr h11; rw [hpq_t] at h12 htr6
-  set ck' := (kdfCk st.cks).1
-  set seed := (kdfCk st.cks).2
-  set keys := trMsgKeys pqSalt seed
+  rw [hkdf_eta] at h2 htr; dsimp only at h2 htr
+  obtain ⟨pqSalt, h11, h2, htr6⟩ := run_bind_some_sr h2
+  obtain ⟨hpq_net, hpq_t⟩ := run_receiveMessage_some_sr h11; rw [hpq_t] at h2 htr6; have htr := htr.trans htr6
+  set ck' := (kdfCk st.cks).1; set seed := (kdfCk st.cks).2; set keys := trMsgKeys pqSalt seed
   set wire := trHonestWireMsg (DY.DiffieHellman.dhPk st.dhs) st.ns st.pn
     (DY.SymEnc.symEnc keys.cipherKey keys.iv (randTerm tr_k.length 32)) spqrOut.2.2
   set mac := computeMac keys.macKey st.myIk st.peerIk wire
   set st' : TRState := { st with cks := ck', ns := st.ns + 1, spqr := spqrOut.1 }
-  obtain ⟨_, h13, h14, htr7⟩ := run_bind_some_sr h12
-  rw [(run_logEvent_eq_sr _ tr3).2] at h14 htr7
-  obtain ⟨_, h15, h16, htr8⟩ := run_bind_some_sr h14
+  sr_step_eq h2 htr (run_logEvent_eq_sr _ tr3)
+  obtain ⟨_, h15, h16, htr8⟩ := run_bind_some_sr h2
   unfold logMessageKeyAndStore at h15 h16 htr8
-  obtain ⟨_, hm1', hm2', htrm⟩ := run_bind_some_sr h15
-  rw [(run_logEvent_eq_sr _ _).2] at hm2' htrm
-  rw [(run_storeLocalState_eq_sr _ _ _).2] at htrm
-  rw [htrm] at h16 htr8
-  rw [(run_sendMessage_eq_sr (DY.Concat.concat wire mac) _).2] at htr8
-  set tr_st := ((tr3.append (⟨TREvent.Sent me st.peer (DY.DiffieHellman.dhPk st.dhs) st.ns
-      (randTerm tr_k.length 32)⟩ : DY.ProtocolEvent.ExecEntryT TREvent)).append
-    (⟨TREvent.MessageKey (st.sessionInfo me) .sender seed pqSalt st.ns st.rIdx stateIdx⟩ :
-      DY.ProtocolEvent.ExecEntryT TREvent))
+  obtain ⟨_, _, _, htrm⟩ := run_bind_some_sr h15
+  rw [(run_logEvent_eq_sr _ _).2] at htrm; rw [(run_storeLocalState_eq_sr _ _ _).2] at htrm
+  rw [htrm] at h16 htr8; rw [(run_sendMessage_eq_sr (DY.Concat.concat wire mac) _).2] at htr8
+  set tr_st := ((tr3.append (⟨TREvent.Sent me st.peer (DY.DiffieHellman.dhPk st.dhs) st.ns (randTerm tr_k.length 32)⟩ : DY.ProtocolEvent.ExecEntryT TREvent)).append
+    (⟨TREvent.MessageKey (st.sessionInfo me) .sender seed pqSalt st.ns st.rIdx stateIdx⟩ : DY.ProtocolEvent.ExecEntryT TREvent))
   have htr_final : ((messageEncrypt me stateIdx coinsLen pqIdx).run tr_k).2.val =
-      (tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-        (DY.PersistentLocalState.LocalState TRState))).append (NetE (DY.Concat.concat wire mac)) :=
-    htr1.trans (htr2.trans (htr3.trans (htr4.trans (htr5.trans (htr6.trans (htr7.trans htr8))))))
+      (tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))).append (NetE (DY.Concat.concat wire mac)) :=
+    htr.trans htr8
   rw [htr_final] at hr_next hleN_next hsend_mem ⊢
-  -- 1. MemoProjectsToPrefix for st.spqr (from st stored on tr_k)
-  have hmp_spqr : MemoProjectsToPrefix cfg r0 trN tr0 vis0 st.spqr :=
-    stored_trState_fields_memoProjects hc hHyps hNe0 hsetup0 hr_k hleN hle0 hDepth hinv.1 hst_at
-      (by simp [trStateFields])
-  -- 2. MemoProjectsToPrefix for coinsT (from st'.spqr stored on tr_next, since fillAllowed_rand is True!)
+  have hmp_spqr := stored_trState_fields_memoProjects hc hHyps hNe0 hsetup0 hr_k hleN hle0 hDepth hinv.1 hst_at (f := st.spqr) (by simp [trStateFields])
   have hFill_k : ∀ u, u.AttackerKnows tr_k → MemoProjectsToPrefix cfg r0 trN tr0 vis0 u :=
     fun u hu => memoProjects_attackerKnows hc hleN hinv.1 hu
   have hst'_at : DY.ExecTrace.getLocalStateAt TRState
-      ((tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-        (DY.PersistentLocalState.LocalState TRState))).append (NetE (DY.Concat.concat wire mac)))
+      ((tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))).append (NetE (DY.Concat.concat wire mac)))
       tr_st.length = some ⟨me, st'⟩ := by
-    unfold DY.ExecTrace.getLocalStateAt
-    rw [at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]),
-        at?_append_eq]
-    rfl
+    unfold DY.ExecTrace.getLocalStateAt; rw [at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]), at?_append_eq]; rfl
   have hcoins_ge : baseTotal cfg.w.withOpk ≤ (tr_k.append (RndE 32)).length := by
-    have := hr_k.base_le
-    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
+    have := hr_k.base_le; simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   have hmp_coins : MemoProjectsToPrefix cfg r0 trN tr0 vis0 coinsT := by
-    refine memoProjects_of_projMemo hc hHyps hleN hFill_k coinsT ?_
-      (safeTerm_randTerm_ge cfg hcoins_ge)
+    refine memoProjects_of_projMemo hc hHyps hleN hFill_k coinsT ?_ (safeTerm_randTerm_ge cfg hcoins_ge)
       (by dsimp only [coinsT, randTerm]; rw [termDepth_rand]; exact hHyps.hM)
       (by change FillAllowed cfg _ ({ timestamp := _, size := _ } : DY.Random.Random DY.Bytes).pack; rw [fillAllowed_rand]; trivial)
     intro y hy _ _
-    have hser_mem := stored_trState_in_prefixTerms (vis0 := vis0) hNe0 hsetup0 hr_next hle0_next hst'_at
-    refine List.mem_flatMap.mpr ⟨_, hser_mem, ?_⟩
-    refine serialize_localTR_field_memo_sub cfg.interp' cfg.S0 (projGhost cfg)
-      { participant := me, state := projTRState cfg st' } (f := projTerm cfg spqrOut.1)
-      (by simp [trStateFields, projTRState, st']) y ?_
-    change y ∈ (gamma' cfg.interp' cfg.S0 (projGhost cfg) (projTerm cfg spqrOut.1)).memo
+    refine List.mem_flatMap.mpr ⟨_, stored_trState_in_prefixTerms (vis0 := vis0) hNe0 hsetup0 hr_next hle0_next hst'_at,
+      serialize_localTR_field_memo_sub cfg.interp' cfg.S0 (projGhost cfg) { participant := me, state := projTRState cfg st' }
+        (f := projTerm cfg spqrOut.1) (by simp [trStateFields, projTRState, st']) y ?_⟩
     have hsp1 : spqrOut.1 = ({ st := st.spqr, coins := coinsT } : DY.Spqr.SendState.SubF DY.Bytes).pack := rfl
     rw [hsp1, projTerm_spqrSendSt, gamma'_spqrSendSt_eq]
-    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]
-    exact Or.inr hy
-  have hmp_key : MemoProjectsToPrefix cfg r0 trN tr0 vis0 spqrOut.2.1 :=
-    spqrSend_key_memoProjects hmp_spqr hmp_coins
-  -- 3. MemoProjectsToPrefix for concat wire mac (using hsend_mem + FillAllowed on tr_k)
+    simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append]; exact Or.inr hy
   have hst_safe := hr_k.trSt_safe stateIdx ⟨me, st⟩ hst_at
   have hFill_m : FillAllowed cfg (·.AttackerKnows tr_k) (randTerm tr_k.length 32) := by
-    change FillAllowed cfg _ ({ timestamp := _, size := _ } : DY.Random.Random DY.Bytes).pack
-    rw [fillAllowed_rand]; trivial
+    change FillAllowed cfg _ ({ timestamp := _, size := _ } : DY.Random.Random DY.Bytes).pack; rw [fillAllowed_rand]; trivial
   have hFill_coins : FillAllowed cfg (·.AttackerKnows tr_k) coinsT := by
-    change FillAllowed cfg _ ({ timestamp := _, size := _ } : DY.Random.Random DY.Bytes).pack
-    rw [fillAllowed_rand]; trivial
+    change FillAllowed cfg _ ({ timestamp := _, size := _ } : DY.Random.Random DY.Bytes).pack; rw [fillAllowed_rand]; trivial
   have hFill_spqr := fillAllowed_spqrSend cfg (·.AttackerKnows tr_k) hst_safe.2.2.2.2.2.2.1.2.2.1 hFill_coins
   have hFill_pqSalt : FillAllowed cfg (·.AttackerKnows tr_k) pqSalt := by
     rw [DY.Trace.getMessageSentAt_eq_1] at hpq_net
@@ -4538,298 +3570,174 @@ private theorem baseAndSkippedInv_messageEncrypt {cfg : ProjCfg} {r0 : ProtocolS
       · rcases at?_append_cases htr2 with ⟨_, htr1⟩ | ⟨_, hproj2⟩
         · rcases at?_append_cases htr1 with ⟨_, htr0'⟩ | ⟨_, hproj3⟩
           · exact (traceRel_getMessageSentAt_inv hr_k (by rw [DY.Trace.getMessageSentAt_eq_1, htr0'])).2.2.1
-          · rw [show (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj (RndE 32) : ExecTrace.Entry) :
-                Option DY.Network.ExecEntryT) = none from rfl] at hproj3
-            cases hproj3
-        · rw [show (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj (RndE coinsLen) : ExecTrace.Entry) :
-              Option DY.Network.ExecEntryT) = none from rfl] at hproj2
-          cases hproj2
-      · have h_eq : (some (NetE spqrOut.2.1) : Option DY.Network.ExecEntryT) = some e1 := hproj1
-        have he1 : e1 = NetE spqrOut.2.1 := (Option.some.inj h_eq).symm
+          · cases hproj3
+        · cases hproj2
+      · have he1 : e1 = NetE spqrOut.2.1 := (Option.some.inj (hproj1 : (some (NetE spqrOut.2.1) : Option DY.Network.ExecEntryT) = some e1)).symm
         subst he1; exact hFill_spqr.2.1
-  have hFill_seed : FillAllowed cfg (·.AttackerKnows tr_k) seed :=
-    (fillAllowed_kdfCk cfg _ hst_safe.2.2.2.2.1.2.2.1).2
-  have hFill_keys := fillAllowed_trMsgKeys cfg _ hFill_pqSalt hFill_seed
+  have hFill_keys := fillAllowed_trMsgKeys cfg _ hFill_pqSalt (fillAllowed_kdfCk cfg _ hst_safe.2.2.2.2.1.2.2.1).2
   have hFill_wire : FillAllowed cfg (·.AttackerKnows tr_k) wire := by
     change FillAllowed cfg (·.AttackerKnows tr_k)
-      ({ version := DY.Libsignal.TripleRatchet.messageVersion,
-         senderRatchetKey := DY.DiffieHellman.dhPk st.dhs,
-         counter := st.ns, previousCounter := st.pn,
-         ciphertext := DY.SymEnc.symEnc keys.cipherKey keys.iv (randTerm tr_k.length 32),
-         pqRatchet := spqrOut.2.2,
-         encodingVariation := DY.TrWire.canonicalVariation } : DY.TrWire.TrWireMsg.SubF DY.Bytes).pack
-    rw [fillAllowed_trWire]; dsimp only
-    refine ⟨?_, ?_, hFill_spqr.2.2⟩
-    · exact (fillAllowed_dhPk cfg _ st.dhs).mpr hst_safe.2.2.2.1.2.2.1
-    · exact (fillAllowed_sym cfg _ keys.cipherKey keys.iv (randTerm tr_k.length 32)).mpr
-        ⟨hFill_keys.1, hFill_keys.2.2, hFill_m⟩
-  have hFill_mac : FillAllowed cfg (·.AttackerKnows tr_k) mac :=
-    fillAllowed_computeMac cfg _ hFill_keys.2.1 hst_safe.1.2.2.1 hst_safe.2.1.2.2.1 hFill_wire
+      ({ version := DY.Libsignal.TripleRatchet.messageVersion, senderRatchetKey := DY.DiffieHellman.dhPk st.dhs,
+         counter := st.ns, previousCounter := st.pn, ciphertext := DY.SymEnc.symEnc keys.cipherKey keys.iv (randTerm tr_k.length 32),
+         pqRatchet := spqrOut.2.2, encodingVariation := DY.TrWire.canonicalVariation } : DY.TrWire.TrWireMsg.SubF DY.Bytes).pack
+    rw [fillAllowed_trWire]; exact ⟨(fillAllowed_dhPk cfg _ st.dhs).mpr hst_safe.2.2.2.1.2.2.1,
+      (fillAllowed_sym cfg _ keys.cipherKey keys.iv (randTerm tr_k.length 32)).mpr ⟨hFill_keys.1, hFill_keys.2.2, hFill_m⟩, hFill_spqr.2.2⟩
   have hFill_msg : FillAllowed cfg (·.AttackerKnows tr_k) (DY.Concat.concat wire mac) :=
-    (fillAllowed_concat cfg _ wire mac).mpr ⟨hFill_wire, hFill_mac⟩
-  have hlast_eq : lastSent tr_k
-      ((tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-        (DY.PersistentLocalState.LocalState TRState))).append (NetE (DY.Concat.concat wire mac))) =
+    (fillAllowed_concat cfg _ wire mac).mpr ⟨hFill_wire, fillAllowed_computeMac cfg _ hFill_keys.2.1 hst_safe.1.2.2.1 hst_safe.2.1.2.2.1 hFill_wire⟩
+  have hlast_eq : lastSent tr_k ((tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))).append (NetE (DY.Concat.concat wire mac))) =
       some (DY.Concat.concat wire mac) := by
     unfold lastSent
-    have hlt : tr_k.length < ((tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-        (DY.PersistentLocalState.LocalState TRState))).append (NetE (DY.Concat.concat wire mac))).length := by
+    have hlt : tr_k.length < ((tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))).append (NetE (DY.Concat.concat wire mac))).length := by
       simp [tr_st, tr3, tr2, DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
-    simp only [hlt, ↓reduceIte]
-    rw [DY.Trace.getMessageSentAt_eq_1]
-    have hsub : ((tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-        (DY.PersistentLocalState.LocalState TRState))).append (NetE (DY.Concat.concat wire mac))).length - 1 =
-        (tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-          (DY.PersistentLocalState.LocalState TRState))).length := by
-      simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
+    simp only [hlt, ↓reduceIte]; rw [DY.Trace.getMessageSentAt_eq_1]
+    have hsub : ((tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))).append (NetE (DY.Concat.concat wire mac))).length - 1 =
+        (tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))).length := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
     rw [hsub, at?_append_eq]
-  have hmsg_at : ((tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-      (DY.PersistentLocalState.LocalState TRState))).append (NetE (DY.Concat.concat wire mac))).getMessageSentAt
-      (tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-        (DY.PersistentLocalState.LocalState TRState))).length = some (DY.Concat.concat wire mac) := by
+  have hmsg_at : ((tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))).append (NetE (DY.Concat.concat wire mac))).getMessageSentAt
+      (tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))).length = some (DY.Concat.concat wire mac) := by
     rw [DY.Trace.getMessageSentAt_eq_1, at?_append_eq]
-  have hmsg_inv := traceRel_getMessageSentAt_inv hr_next hmsg_at
-  have hmsg_dep : termDepth (DY.Concat.concat wire mac) ≤ cfg.M := by
-    have hmsg_trN : trN.getMessageSentAt
-        (tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-          (DY.PersistentLocalState.LocalState TRState))).length = some (DY.Concat.concat wire mac) := by
-      rw [DY.Trace.getMessageSentAt_eq_1] at hmsg_at ⊢
-      rw [at?_of_le_sr hleN_next (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2])]
-      exact hmsg_at
-    exact hDepth.1 _ _ hmsg_trN
-  have hmp_msg : MemoProjectsToPrefix cfg r0 trN tr0 vis0 (DY.Concat.concat wire mac) := by
-    refine memoProjects_of_projMemo hc hHyps hleN hFill_k _ ?_ hmsg_inv.1 hmsg_dep hFill_msg
-    intro y hy _ _
-    exact List.mem_flatMap.mpr ⟨_, hsend_mem _ hlast_eq, hy⟩
-  exact baseAndSkippedInv_append_net
-    (baseAndSkippedInv_append_trSt _ _
-      (baseAndSkippedInv_append_trEv
-        (baseAndSkippedInv_append_trEv
-          (baseAndSkippedInv_append_net
-            (baseAndSkippedInv_append_rnd coinsLen
-              (baseAndSkippedInv_append_rnd 32 hinv))
-            hmp_key)
-          (fun _ _ _ _ _ _ hc => by cases hc))
-        (fun _ _ _ _ _ _ hc => by cases hc)))
-    hmp_msg
+  have hmsg_dep : termDepth (DY.Concat.concat wire mac) ≤ cfg.M :=
+    hDepth.1 (tr_st.append (⟨⟨me, st'⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState))).length _
+      (by rw [DY.Trace.getMessageSentAt_eq_1] at hmsg_at ⊢; rw [at?_of_le_sr hleN_next (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2])]; exact hmsg_at)
+  have hmp_msg : MemoProjectsToPrefix cfg r0 trN tr0 vis0 (DY.Concat.concat wire mac) :=
+    memoProjects_of_projMemo hc hHyps hleN hFill_k _ (fun y hy _ _ => List.mem_flatMap.mpr ⟨_, hsend_mem _ hlast_eq, hy⟩)
+      (traceRel_getMessageSentAt_inv hr_next hmsg_at).1 hmsg_dep hFill_msg
+  exact baseAndSkippedInv_append_net (baseAndSkippedInv_append_trSt _ _ (baseAndSkippedInv_append_trEv
+    (baseAndSkippedInv_append_trEv (baseAndSkippedInv_append_net (baseAndSkippedInv_append_rnd coinsLen
+      (baseAndSkippedInv_append_rnd 32 hinv)) (spqrSend_key_memoProjects hmp_spqr hmp_coins))))) hmp_msg
 
 private theorem baseAndSkippedInv_messageDecrypt {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr_k tr0_k : ExecTrace} {vis0 : List VisEntry}
     (hc : ExternContractsHoldKeygen cfg.interp) (hHyps : ProjHyps cfg)
     (hNe0 : r0.alice ≠ r0.bob) (hsetup0 : setupTrace r0 ≤ tr0)
-    (hr_k : TraceRel cfg tr_k tr0_k) (hleN : tr_k ≤ trN) (hle0 : tr0_k ≤ tr0)
-    (hDepth : TraceDepthLe cfg.M trN)
+    (hr_k : TraceRel cfg tr_k tr0_k) (hleN : tr_k ≤ trN) (hle0 : tr0_k ≤ tr0) (hDepth : TraceDepthLe cfg.M trN)
     {me : Participant} {stateIdx msgIdx pqIdx : Nat} {spqrMsgIdx : UInt32}
     (hinv : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr_k)
     (hok : (Step.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).ok tr_k = true) :
-    BaseAndSkippedInv cfg r0 trN tr0 vis0
-      ((Step.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).next tr_k) := by
+    BaseAndSkippedInv cfg r0 trN tr0 vis0 ((Step.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).next tr_k) := by
   have hok' : ((messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr_k).1.isSome = true := by
     unfold Step.ok Step.toInput at hok
-    rwa [stepIn_ok_eq_sr DY.Libsignal.TripleRatchet.messageDecrypt.reachability
-      (me, stateIdx, msgIdx, pqIdx, spqrMsgIdx) tr_k] at hok
-  obtain ⟨retIdx, hrun⟩ := Option.isSome_iff_exists.mp hok'
+    rwa [stepIn_ok_eq_sr DY.Libsignal.TripleRatchet.messageDecrypt.reachability (me, stateIdx, msgIdx, pqIdx, spqrMsgIdx) tr_k] at hok
+  obtain ⟨_, hrun⟩ := Option.isSome_iff_exists.mp hok'
   unfold Step.next Step.toInput
-  rw [stepIn_next_eq_sr DY.Libsignal.TripleRatchet.messageDecrypt.reachability
-    (me, stateIdx, msgIdx, pqIdx, spqrMsgIdx) tr_k]
-  dsimp only [DY.Libsignal.TripleRatchet.messageDecrypt.reachability]
-  unfold messageDecrypt at hrun ⊢
+  rw [stepIn_next_eq_sr DY.Libsignal.TripleRatchet.messageDecrypt.reachability (me, stateIdx, msgIdx, pqIdx, spqrMsgIdx) tr_k]
+  dsimp only [DY.Libsignal.TripleRatchet.messageDecrypt.reachability]; unfold messageDecrypt at hrun ⊢
   obtain ⟨st0, h1, h2, htr1⟩ := run_bind_some_sr hrun
   obtain ⟨hst_at, hst_t⟩ := run_getLocalState_some_sr h1; rw [hst_t] at h2 htr1
   obtain ⟨msg, h3, h4, htr2⟩ := run_bind_some_sr h2
-  obtain ⟨⟨raw, hraw_net, hraw_p⟩, hmsg_t⟩ := run_receiveSignalMsg_some_sr h3
-  rw [hmsg_t] at h4 htr2
+  obtain ⟨⟨raw, hraw_net, hraw_p⟩, hmsg_t⟩ := run_receiveSignalMsg_some_sr h3; rw [hmsg_t] at h4 htr2
   have ⟨hmsg_rk, hmsg_pq⟩ := rawMsg_fields_memoProjects hc hleN hinv.1 hraw_net hraw_p
   obtain ⟨pending, h5, h6, htr3⟩ := run_bind_some_sr h4
   have hst_f : ∀ {f}, f ∈ trStateFields st0 → MemoProjectsToPrefix cfg r0 trN tr0 vis0 f :=
     fun hf => stored_trState_fields_memoProjects hc hHyps hNe0 hsetup0 hr_k hleN hle0 hDepth hinv.1 hst_at hf
-  have hdec := baseAndSkippedInv_decryptInMemory hc hinv
-    (hst_f (by simp [trStateFields]))
-    (hst_f (by simp [trStateFields]))
-    (hst_f (by simp [trStateFields]))
-    (fun c hc' => hst_f (List.mem_append_right _ (List.mem_flatMap.mpr ⟨c, hc', by simp⟩)))
+  have hdec := baseAndSkippedInv_decryptInMemory hc hinv (hst_f (by simp [trStateFields])) (hst_f (by simp [trStateFields]))
+    (hst_f (by simp [trStateFields])) (fun c hc' => hst_f (List.mem_append_right _ (List.mem_flatMap.mpr ⟨c, hc', by simp⟩)))
     hmsg_rk hmsg_pq h5
-  obtain ⟨_, h7, h8, htr4⟩ := run_bind_some_sr h6
-  rw [htr1, htr2, htr3, htr4]
-  exact baseAndSkippedInv_pendingCommit pending me (some stateIdx)
-    (baseAndSkippedInv_pendingLogRatchet pending me hdec.1) hdec.2
+  obtain ⟨_, _, _, htr4⟩ := run_bind_some_sr h6; rw [htr1, htr2, htr3, htr4]
+  exact baseAndSkippedInv_pendingCommit pending me (some stateIdx) (baseAndSkippedInv_pendingLogRatchet pending me hdec.1) hdec.2
 
 private theorem baseAndSkippedInv_messageDecryptSkipped {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr_k tr0_k : ExecTrace} {vis0 : List VisEntry}
     (hc : ExternContractsHoldKeygen cfg.interp) (hHyps : ProjHyps cfg)
     (hNe0 : r0.alice ≠ r0.bob) (hsetup0 : setupTrace r0 ≤ tr0)
-    (hr_k : TraceRel cfg tr_k tr0_k) (hleN : tr_k ≤ trN) (hle0 : tr0_k ≤ tr0)
-    (hDepth : TraceDepthLe cfg.M trN)
+    (hr_k : TraceRel cfg tr_k tr0_k) (hleN : tr_k ≤ trN) (hle0 : tr0_k ≤ tr0) (hDepth : TraceDepthLe cfg.M trN)
     {me : Participant} {stateIdx msgIdx skIdx pqIdx : Nat} {spqrMsgIdx : UInt32}
     (hinv : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr_k)
     (hok : (Step.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx).ok tr_k = true) :
-    BaseAndSkippedInv cfg r0 trN tr0 vis0
-      ((Step.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx).next tr_k) := by
+    BaseAndSkippedInv cfg r0 trN tr0 vis0 ((Step.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx).next tr_k) := by
   have hok' : ((messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx).run tr_k).1.isSome = true := by
     unfold Step.ok Step.toInput at hok
-    rwa [stepIn_ok_eq_sr DY.Libsignal.TripleRatchet.messageDecryptSkipped.reachability
-      (me, stateIdx, msgIdx, skIdx, pqIdx, spqrMsgIdx) tr_k] at hok
-  obtain ⟨retIdx, hrun⟩ := Option.isSome_iff_exists.mp hok'
+    rwa [stepIn_ok_eq_sr DY.Libsignal.TripleRatchet.messageDecryptSkipped.reachability (me, stateIdx, msgIdx, skIdx, pqIdx, spqrMsgIdx) tr_k] at hok
+  obtain ⟨_, hrun⟩ := Option.isSome_iff_exists.mp hok'
   unfold Step.next Step.toInput
-  rw [stepIn_next_eq_sr DY.Libsignal.TripleRatchet.messageDecryptSkipped.reachability
-    (me, stateIdx, msgIdx, skIdx, pqIdx, spqrMsgIdx) tr_k]
-  dsimp only [DY.Libsignal.TripleRatchet.messageDecryptSkipped.reachability]
-  unfold messageDecryptSkipped at hrun
-  obtain ⟨st, h1, h2, htr1⟩ := run_bind_some_sr hrun
-  obtain ⟨hst_at, hst_t⟩ := run_getLocalState_some_sr h1; rw [hst_t] at h2 htr1
-  obtain ⟨msg, h3, h4, htr2⟩ := run_bind_some_sr h2
-  obtain ⟨⟨raw, hraw_net, hraw_p⟩, hmsg_t⟩ := run_receiveSignalMsg_some_sr h3
-  rw [hmsg_t] at h4 htr2
+  rw [stepIn_next_eq_sr DY.Libsignal.TripleRatchet.messageDecryptSkipped.reachability (me, stateIdx, msgIdx, skIdx, pqIdx, spqrMsgIdx) tr_k]
+  dsimp only [DY.Libsignal.TripleRatchet.messageDecryptSkipped.reachability]; unfold messageDecryptSkipped at hrun ⊢
+  obtain ⟨st, h1, h2, htr⟩ := run_bind_some_sr hrun
+  obtain ⟨hst_at, hst_t⟩ := run_getLocalState_some_sr h1; rw [hst_t] at h2 htr
+  obtain ⟨msg, h3, h2, htr2⟩ := run_bind_some_sr h2
+  obtain ⟨⟨raw, hraw_net, hraw_p⟩, hmsg_t⟩ := run_receiveSignalMsg_some_sr h3; rw [hmsg_t] at h2 htr2; have htr := htr.trans htr2
   have ⟨_, hmsg_pq⟩ := rawMsg_fields_memoProjects hc hleN hinv.1 hraw_net hraw_p
-  obtain ⟨e, h5, h6, htr3⟩ := run_bind_some_sr h4
+  obtain ⟨e, _, h2, htr3⟩ := run_bind_some_sr h2
   have hge_t : ((DY.getEntry skIdx : Traceful (DY.ProtocolEvent.ExecEntryT TREvent)).run tr_k).2.val = tr_k := by
     rw [DY.getEntry_eq_1, DY.Traceful.run_mk]
-  rw [hge_t] at h6 htr3
+  rw [hge_t] at h2 htr3; have htr := htr.trans htr3
   cases hev : e.ev with
   | SkippedKeyStored s pk n seed rIdx srcIdx =>
-    rw [hev] at h6 htr3; dsimp only at h6 htr3
-    obtain ⟨_, h7, h8, htr4⟩ := run_bind_some_sr h6
-    rw [(run_guard_some_sr h7).2] at h8 htr4
-    obtain ⟨_, h9, h10, htr5⟩ := run_bind_some_sr h8
-    rw [(run_guardTrace_some_sr h9).2] at h10 htr5
+    rw [hev] at h2 htr; dsimp only at h2 htr
+    sr_step h2 htr run_guard_some_sr
+    sr_step h2 htr run_guardTrace_some_sr
     cases hsp : DY.Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx with
-    | none => rw [hsp, DY.Traceful.run_failure] at h10; cases h10
+    | none => rw [hsp, DY.Traceful.run_failure] at h2; cases h2
     | some sk =>
-      rw [hsp] at h10 htr5; dsimp only at h10 htr5
-      obtain ⟨_, h11, h12, htr6⟩ := run_bind_some_sr h10
-      rw [(run_sendMessage_eq_sr sk.2 tr_k).2] at h12 htr6
-      obtain ⟨pqSalt, h13, h14, htr7⟩ := run_bind_some_sr h12
-      rw [(run_receiveMessage_some_sr h13).2] at h14 htr7
-      obtain ⟨m, h15, h16, htr8⟩ := run_bind_some_sr h14
-      have htr_vm : ((verifyMacAndDecrypt st msg pqSalt seed).run (tr_k.append (NetE sk.2))).2.val =
-          tr_k.append (NetE sk.2) := by
-        unfold verifyMacAndDecrypt at h15 ⊢
-        obtain ⟨_, hv1, hv2, htrv⟩ := run_bind_some_sr h15
-        rw [(run_guard_some_sr hv1).2] at hv2 htrv
-        rw [htrv]
-        simp [liftM, monadLift, MonadLift.monadLift, DY.Traceful.run_mk]
-      rw [htr_vm] at h16 htr8
-      obtain ⟨_, h17, h18, htr9⟩ := run_bind_some_sr h16
-      rw [(run_logEvent_eq_sr _ _).2] at h18 htr9
-      obtain ⟨_, h19, h20, htr10⟩ := run_bind_some_sr h18
-      rw [(run_logEvent_eq_sr _ _).2] at h20 htr10
-      unfold logMessageKeyAndStore at h20 htr10
-      obtain ⟨_, hm1, hm2, htrm⟩ := run_bind_some_sr h20
-      rw [(run_logEvent_eq_sr _ _).2] at hm2 htrm
-      rw [(run_storeLocalState_eq_sr _ _ _).2] at htrm
-      have htr_fin : ((messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx).run tr_k).2.val =
-          ((((tr_k.append (NetE sk.2)).append (⟨TREvent.SkippedKeyUsed s skIdx⟩ : DY.ProtocolEvent.ExecEntryT TREvent)).append
-            (⟨TREvent.Received me st.peer pk n m⟩ : DY.ProtocolEvent.ExecEntryT TREvent)).append
-            (⟨TREvent.MessageKey s .receiver seed pqSalt n rIdx stateIdx⟩ :
-              DY.ProtocolEvent.ExecEntryT TREvent)).append
-            (⟨⟨me, { st with spqr := sk.1 }⟩⟩ : DY.PersistentGlobalState.State.ExecEntryT
-              (DY.PersistentLocalState.LocalState TRState)) := by
-        unfold messageDecryptSkipped
-        rw [htr1, htr2, htr3]
-        exact htr4.trans (by rw [hsp]; exact htr5.trans (htr6.trans
-          (htr7.trans (htr8.trans (htr9.trans (htr10.trans htrm))))))
-      rw [htr_fin]
-      have hmp_spqr : MemoProjectsToPrefix cfg r0 trN tr0 vis0 st.spqr :=
-        stored_trState_fields_memoProjects hc hHyps hNe0 hsetup0 hr_k hleN hle0
-          hDepth hinv.1 hst_at (by simp [trStateFields])
-      exact baseAndSkippedInv_append_trSt _ _
-        (baseAndSkippedInv_append_trEv
-          (baseAndSkippedInv_append_trEv
-            (baseAndSkippedInv_append_trEv
-              (baseAndSkippedInv_append_net hinv (spqrRecv_key_memoProjects hsp hmp_spqr hmsg_pq))
-              (fun _ _ _ _ _ _ hc => by cases hc))
-            (fun _ _ _ _ _ _ hc => by cases hc))
-          (fun _ _ _ _ _ _ hc => by cases hc))
-  | _ => rw [hev, DY.Traceful.run_failure] at h6; cases h6
+      rw [hsp] at h2 htr; dsimp only at h2 htr
+      sr_step_eq h2 htr (run_sendMessage_eq_sr sk.2 tr_k)
+      sr_step h2 htr run_receiveMessage_some_sr
+      obtain ⟨m, h15, h2, htr8⟩ := run_bind_some_sr h2
+      rw [run_verifyMacAndDecrypt_tr h15] at h2 htr8; have htr := htr.trans htr8
+      sr_step_eq h2 htr (run_logEvent_eq_sr _ _)
+      sr_step_eq h2 htr (run_logEvent_eq_sr _ _)
+      unfold logMessageKeyAndStore at h2 htr ⊢
+      sr_step_eq h2 htr (run_logEvent_eq_sr _ _)
+      rw [(run_storeLocalState_eq_sr _ _ _).2] at htr; rw [htr]
+      have hmp_spqr := stored_trState_fields_memoProjects hc hHyps hNe0 hsetup0 hr_k hleN hle0 hDepth hinv.1 hst_at (f := st.spqr) (by simp [trStateFields])
+      exact baseAndSkippedInv_append_trSt _ _ (baseAndSkippedInv_append_trEv (baseAndSkippedInv_append_trEv
+        (baseAndSkippedInv_append_trEv (baseAndSkippedInv_append_net hinv (spqrRecv_key_memoProjects hsp hmp_spqr hmsg_pq)))))
+  | _ => rw [hev, DY.Traceful.run_failure] at h2; cases h2
 
 private theorem baseAndSkippedInv_expose {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr_k tr0_k : ExecTrace} {vis0 : List VisEntry}
     (hc : ExternContractsHoldKeygen cfg.interp) (hHyps : ProjHyps cfg)
     (hNe0 : r0.alice ≠ r0.bob) (hsetup0 : setupTrace r0 ≤ tr0)
-    (hr_k : TraceRel cfg tr_k tr0_k) (hleN : tr_k ≤ trN) (hle0 : tr0_k ≤ tr0)
-    (hDepth : TraceDepthLe cfg.M trN)
+    (hr_k : TraceRel cfg tr_k tr0_k) (hleN : tr_k ≤ trN) (hle0 : tr0_k ≤ tr0) (hDepth : TraceDepthLe cfg.M trN)
     (hinv : BaseAndSkippedInv cfg r0 trN tr0 vis0 tr_k)
-    {s : Step} (hs : (∃ me idx k, s = .exposeKey me idx k) ∨
-      (∃ me idx, s = .exposeSpqr me idx) ∨ (∃ skIdx, s = .exposeSkipped skIdx))
+    {s : Step} (hs : (∃ me idx k, s = .exposeKey me idx k) ∨ (∃ me idx, s = .exposeSpqr me idx) ∨ (∃ skIdx, s = .exposeSkipped skIdx))
     (hok : s.ok tr_k = true) :
     BaseAndSkippedInv cfg r0 trN tr0 vis0 (s.next tr_k) := by
+  have hlog_send : ∀ {ev : TREvent} {m : DY.Bytes}, MemoProjectsToPrefix cfg r0 trN tr0 vis0 m →
+      (∀ s pk n seed rIdx srcIdx, ev ≠ .SkippedKeyStored s pk n seed rIdx srcIdx) →
+      BaseAndSkippedInv cfg r0 trN tr0 vis0 ((do DY.ProtocolEvent.logEvent ev; DY.Network.sendMessage m).run tr_k).2.val := by
+    intro ev m hm hne
+    have ⟨h1, h2⟩ := run_logEvent_eq_sr ev tr_k
+    rw [run_bind_tr_eq h1 h2, (run_sendMessage_eq_sr m _).2]
+    exact baseAndSkippedInv_append_net (baseAndSkippedInv_append_trEv hinv (fun _ _ _ _ _ _ hc => absurd hc (hne _ _ _ _ _ _))) hm
   rcases hs with ⟨me, idx, k, rfl⟩ | ⟨me, idx, rfl⟩ | ⟨skIdx, rfl⟩
   · have hok' : ((exposeKey me idx k).run tr_k).1.isSome = true := by
       unfold Step.ok Step.toInput at hok
       rwa [stepIn_ok_eq_sr DY.Libsignal.TripleRatchet.exposeKey.reachability (me, idx, k) tr_k] at hok
-    obtain ⟨ret, hrun⟩ := Option.isSome_iff_exists.mp hok'
-    unfold Step.next Step.toInput
-    rw [stepIn_next_eq_sr DY.Libsignal.TripleRatchet.exposeKey.reachability (me, idx, k) tr_k]
-    dsimp only [DY.Libsignal.TripleRatchet.exposeKey.reachability]
-    unfold exposeKey at hrun ⊢
+    obtain ⟨_, hrun⟩ := Option.isSome_iff_exists.mp hok'
+    unfold Step.next Step.toInput; rw [stepIn_next_eq_sr DY.Libsignal.TripleRatchet.exposeKey.reachability (me, idx, k) tr_k]
+    dsimp only [DY.Libsignal.TripleRatchet.exposeKey.reachability]; unfold exposeKey at hrun ⊢
     obtain ⟨st, h1, h2, htr1⟩ := run_bind_some_sr hrun
-    obtain ⟨hst_at, hst_t⟩ := run_getLocalState_some_sr h1; rw [hst_t] at h2 htr1
+    obtain ⟨hst_at, hst_t⟩ := run_getLocalState_some_sr h1; rw [hst_t] at h2 htr1; rw [htr1]
     have hst_f : ∀ {f}, f ∈ trStateFields st → MemoProjectsToPrefix cfg r0 trN tr0 vis0 f :=
       fun hf => stored_trState_fields_memoProjects hc hHyps hNe0 hsetup0 hr_k hleN hle0 hDepth hinv.1 hst_at hf
     cases k with
-    | rk =>
-      obtain ⟨_, h3, h4, htr2⟩ := run_bind_some_sr h2
-      rw [(run_logEvent_eq_sr _ _).2] at h4 htr2
-      rw [(run_sendMessage_eq_sr _ _).2] at htr2
-      rw [htr1, htr2]
-      exact baseAndSkippedInv_append_net
-        (baseAndSkippedInv_append_trEv hinv (fun _ _ _ _ _ _ hc => by cases hc))
-        (hst_f (by simp [trStateFields]))
-    | dhs =>
-      obtain ⟨_, h3, h4, htr2⟩ := run_bind_some_sr h2
-      rw [(run_logEvent_eq_sr _ _).2] at h4 htr2
-      rw [(run_sendMessage_eq_sr _ _).2] at htr2
-      rw [htr1, htr2]
-      exact baseAndSkippedInv_append_net
-        (baseAndSkippedInv_append_trEv hinv (fun _ _ _ _ _ _ hc => by cases hc))
-        (hst_f (by simp [trStateFields]))
-    | cks =>
-      obtain ⟨_, h3, h4, htr2⟩ := run_bind_some_sr h2
-      rw [(run_logEvent_eq_sr _ _).2] at h4 htr2
-      rw [(run_sendMessage_eq_sr _ _).2] at htr2
-      rw [htr1, htr2]
-      exact baseAndSkippedInv_append_net
-        (baseAndSkippedInv_append_trEv hinv (fun _ _ _ _ _ _ hc => by cases hc))
-        (hst_f (by simp [trStateFields]))
+    | rk => exact hlog_send (hst_f (f := st.rk) (by simp [trStateFields])) (fun _ _ _ _ _ _ hc => by cases hc)
+    | dhs => exact hlog_send (hst_f (f := st.dhs) (by simp [trStateFields])) (fun _ _ _ _ _ _ hc => by cases hc)
+    | cks => exact hlog_send (hst_f (f := st.cks) (by simp [trStateFields])) (fun _ _ _ _ _ _ hc => by cases hc)
     | ckr pk =>
-      dsimp only at h2 htr1
+      dsimp only at h2 ⊢
       cases hf : findRecvChain st.recv pk with
       | none => rw [hf, DY.Traceful.run_failure] at h2; cases h2
       | some c =>
-        rw [hf] at h2 htr1; dsimp only at h2 htr1
-        obtain ⟨_, h3, h4, htr2⟩ := run_bind_some_sr h2
-        rw [(run_logEvent_eq_sr _ _).2] at h4 htr2
-        rw [(run_sendMessage_eq_sr _ _).2] at htr2
-        rw [htr1, htr2]
-        exact baseAndSkippedInv_append_net
-          (baseAndSkippedInv_append_trEv hinv (fun _ _ _ _ _ _ hc => by cases hc))
-          (hst_f (List.mem_append_right _ (List.mem_flatMap.mpr ⟨c, List.mem_of_find?_eq_some hf, by simp⟩)))
+        dsimp only
+        exact hlog_send (hst_f (f := c.chainKey) (List.mem_append_right _ (List.mem_flatMap.mpr ⟨c, List.mem_of_find?_eq_some hf, by simp⟩))) (fun _ _ _ _ _ _ hc => by cases hc)
   · have hok' : ((exposeSpqr me idx).run tr_k).1.isSome = true := by
       unfold Step.ok Step.toInput at hok
       rwa [stepIn_ok_eq_sr DY.Libsignal.TripleRatchet.exposeSpqr.reachability (me, idx) tr_k] at hok
-    obtain ⟨ret, hrun⟩ := Option.isSome_iff_exists.mp hok'
-    unfold Step.next Step.toInput
-    rw [stepIn_next_eq_sr DY.Libsignal.TripleRatchet.exposeSpqr.reachability (me, idx) tr_k]
-    dsimp only [DY.Libsignal.TripleRatchet.exposeSpqr.reachability]
-    unfold exposeSpqr at hrun ⊢
-    obtain ⟨st, h1, h2, htr1⟩ := run_bind_some_sr hrun
-    obtain ⟨hst_at, hst_t⟩ := run_getLocalState_some_sr h1; rw [hst_t] at h2 htr1
-    obtain ⟨_, h3, h4, htr2⟩ := run_bind_some_sr h2
-    rw [(run_logEvent_eq_sr _ _).2] at h4 htr2
-    rw [(run_sendMessage_eq_sr _ _).2] at htr2
-    rw [htr1, htr2]
-    exact baseAndSkippedInv_append_net
-      (baseAndSkippedInv_append_trEv hinv (fun _ _ _ _ _ _ hc => by cases hc))
-      (stored_trState_fields_memoProjects hc hHyps hNe0 hsetup0 hr_k hleN hle0 hDepth hinv.1 hst_at
-        (by simp [trStateFields]))
+    obtain ⟨_, hrun⟩ := Option.isSome_iff_exists.mp hok'
+    unfold Step.next Step.toInput; rw [stepIn_next_eq_sr DY.Libsignal.TripleRatchet.exposeSpqr.reachability (me, idx) tr_k]
+    dsimp only [DY.Libsignal.TripleRatchet.exposeSpqr.reachability]; unfold exposeSpqr at hrun ⊢
+    obtain ⟨st, h1, _, htr1⟩ := run_bind_some_sr hrun
+    obtain ⟨hst_at, hst_t⟩ := run_getLocalState_some_sr h1; rw [hst_t] at htr1; rw [htr1]
+    exact hlog_send (stored_trState_fields_memoProjects hc hHyps hNe0 hsetup0 hr_k hleN hle0 hDepth hinv.1 hst_at (by simp [trStateFields]))
+      (fun _ _ _ _ _ _ hc => by cases hc)
   · have hok' : ((exposeSkipped skIdx).run tr_k).1.isSome = true := by
       unfold Step.ok Step.toInput at hok
       rwa [stepIn_ok_eq_sr DY.Libsignal.TripleRatchet.exposeSkipped.reachability skIdx tr_k] at hok
-    obtain ⟨ret, hrun⟩ := Option.isSome_iff_exists.mp hok'
-    unfold Step.next Step.toInput
-    rw [stepIn_next_eq_sr DY.Libsignal.TripleRatchet.exposeSkipped.reachability skIdx tr_k]
-    dsimp only [DY.Libsignal.TripleRatchet.exposeSkipped.reachability]
-    unfold exposeSkipped at hrun ⊢
+    obtain ⟨_, hrun⟩ := Option.isSome_iff_exists.mp hok'
+    unfold Step.next Step.toInput; rw [stepIn_next_eq_sr DY.Libsignal.TripleRatchet.exposeSkipped.reachability skIdx tr_k]
+    dsimp only [DY.Libsignal.TripleRatchet.exposeSkipped.reachability]; unfold exposeSkipped at hrun ⊢
     obtain ⟨e, h1, h2, htr1⟩ := run_bind_some_sr hrun
     have hge : (DY.getEntry skIdx : Traceful (DY.ProtocolEvent.ExecEntryT TREvent)).run tr_k =
         ((tr_k.at? skIdx : Option (DY.ProtocolEvent.ExecEntryT TREvent)), ⟨tr_k, DY.Trace.le_refl tr_k⟩) := by
@@ -4838,19 +3746,10 @@ private theorem baseAndSkippedInv_expose {cfg : ProjCfg} {r0 : ProtocolSetup}
     cases hev : e.ev with
     | SkippedKeyStored s pk n seed rIdx srcIdx =>
       rw [hev] at h2 htr1; dsimp only at h2 htr1
-      obtain ⟨_, h3, h4, htr2⟩ := run_bind_some_sr h2
-      rw [(run_guardTrace_some_sr h3).2] at h4 htr2
-      obtain ⟨_, h5, h6, htr3⟩ := run_bind_some_sr h4
-      rw [(run_logEvent_eq_sr _ _).2] at h6 htr3
-      rw [(run_sendMessage_eq_sr _ _).2] at htr3
-      rw [htr1, htr2, htr3]
-      have hsk_at : tr_k.getEventAt TREvent skIdx = some (.SkippedKeyStored s pk n seed rIdx srcIdx) := by
-        rw [DY.Trace.getEventAt_eq_1, h1]; dsimp only; rw [hev]
-      exact baseAndSkippedInv_append_net
-        (baseAndSkippedInv_append_trEv hinv (fun _ _ _ _ _ _ hc => by cases hc))
-        (hinv.2 skIdx s pk n seed rIdx srcIdx hsk_at)
+      sr_step h2 htr1 run_guardTrace_some_sr; rw [htr1]
+      exact hlog_send (hinv.2 skIdx s pk n seed rIdx srcIdx (by rw [DY.Trace.getEventAt_eq_1, h1]; dsimp only; rw [hev]))
+        (fun _ _ _ _ _ _ hc => by cases hc)
     | _ => rw [hev, DY.Traceful.run_failure] at h2; cases h2
-
 private theorem baseAndSkippedInv_invisible {cfg : ProjCfg} {r0 : ProtocolSetup}
     {trN tr0 tr_k tr0_k : ExecTrace} {vis0 : List VisEntry}
     (hc : ExternContractsHoldKeygen cfg.interp)

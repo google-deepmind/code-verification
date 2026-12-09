@@ -3085,7 +3085,7 @@
         "syscall_nr": null,
         "syscall_name": null,
         "exception_substr": null,
-        "notes": "QEMU reads live host OS entropy (32 hex chars + newline); Lean replays both default zero `Oracle` and seeded custom `Oracle.getrandom`."
+        "notes": "QEMU reads live host OS entropy (32 hex chars + newline); Lean replays both default zero `execGetrandomDefault` and seeded `execGetrandomWith`."
       }
     },
     {

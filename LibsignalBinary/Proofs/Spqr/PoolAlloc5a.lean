@@ -74,10 +74,10 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.PoolAlloc5a
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk Dfrac Entails GName Reaches SepPersistent SepProp StackBelow emp pers_dup
+open AtomSep (AbiCallOk Dfrac Entails GName Reaches SepPersistent SepProp StackBelow emp pers_dup
   ptsToUninit pure_sepConj_elim_left pure_sepConj_intro_left regsOwn sepConj_emp sepConj_mono
   sepConj_mono_right sepExists_elim sepExists_intro sepExists_sepConj_left)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (CALLOC_ALLZEROP_ZERO_MAX Gib2IfacePred MallocngBlock MallocngHeapPAt freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memcpy_uninit_sym_ok memmoveSpec memsetSpec)
@@ -169,7 +169,7 @@ private theorem dup_ctx {ctx A B : SepProp} [SepPersistent ctx] (ha : ctx ⊢ A)
   Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono ha hb)
 
 theorem init_inner_code_of_full {pl : LinkPlacement} {ctx : SepProp} (hctx : ctx ⊢ SpqrFullLoadedCtx pl) :
-    ctx ⊢ Carbon.ObjLink.CodeAtomLoaded spqrInitInnerAtom pl := Entails.trans hctx (by extract_loaded_ctx)
+    ctx ⊢ AtomSep.ObjLink.CodeAtomLoaded spqrInitInnerAtom pl := Entails.trans hctx (by extract_loaded_ctx)
 
 theorem chain_loaded_of_full {pl : LinkPlacement} {ctx : SepProp} (hctx : ctx ⊢ SpqrFullLoadedCtx pl) :
     ctx ⊢ ChainLoadedCtx pl := Entails.trans hctx (by extract_loaded_ctx)

@@ -30,10 +30,10 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoVarintSkip
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
+open AtomSep (AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU64 ptsToUninit regsOwn StackBelow Reaches sepConj_mono_left sepConj_mono_right
   sepConj_elim_left sepConj_elim_right sepConj_assoc)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1.Proto (WireType MIN_TAG decodeVarint decodeKey
   dropExact skipGroupLoop skipFieldNonGroup skipFieldAux skipField)
 open LibsignalBinary.Proofs.Spqr.Defs (extProstDecodeErrorFromSym)
@@ -93,7 +93,7 @@ private theorem prostBufCursorOwn_intro (bufPtrPtr slicePtr curPtr : BitVec 64) 
       ptsToU64 (slicePtr + 8#64) .full (BitVec.ofNat 64 curBs.length)) ⊢
       ProstBufCursorOwn bufPtrPtr slicePtr curPtr curBs := by
   dsimp only [ProstBufCursorOwn]
-  exact Carbon.pure_sepConj_intro_left hbnd Entails.rfl
+  exact AtomSep.pure_sepConj_intro_left hbnd Entails.rfl
 
 private theorem reaches_fold_cursor_9th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C D E F G H tail : SepProp} {post : BitVec 64 → SepProp}
@@ -164,7 +164,7 @@ private theorem ubfm3_lsr3_tag {key : BitVec 64} (hle : ¬ (key > 0xffffffff#64)
 set_option maxRecDepth 2048 in
 private theorem step_self_bl_12c {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx R : SepProp} [SepPersistent ctx] {rb : MachineRegs} {cap : Nat}
-    {spec : Carbon.AbiSpec} {post : BitVec 64 → SepProp}
+    {spec : AtomSep.AbiSpec} {post : BitVec 64 → SepProp}
     (hx30 : spec.FrameX30) (hcode : ctx ⊢ CodeAtomLoaded skipFieldAtom pl)
     (hsp : rb.sp.toNat % 16 = 0) (hcap : spec.stackNeed ≤ cap)
     (hok : AbiCallOk onExit (pl.atomAddr skipFieldAtom.id) ctx spec)
@@ -174,14 +174,14 @@ private theorem step_self_bl_12c {onExit : ProcessOutcome → Prop} {pl : LinkPl
     Reaches onExit (pl.atomAddr skipFieldAtom.id + 0x12c#64)
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb ∗ R) post := by
   have hw := Entails.trans hcode
-    (Carbon.ObjLink.codeAtomLoaded_word_noReloc (atom := skipFieldAtom) (pl := pl) (off := 0x12c)
+    (AtomSep.ObjLink.codeAtomLoaded_word_noReloc (atom := skipFieldAtom) (pl := pl) (off := 0x12c)
       (hoff_align := rfl)
       (hoff_bound := of_decide_eq_true (rfl : decide (0x12c + 4 ≤ skipFieldAtom.bytes.length) = true))
       (hnone := rfl) (halign_atom := rfl))
   have hdup : (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb ∗ R) ⊢
       ⌜(pl.atomAddr skipFieldAtom.id + 0x12c#64).toNat % 4 = 0⌝ ∗
         (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb ∗ R) := by
-    conv => lhs; rw [Carbon.pers_dup_left ctx]
+    conv => lhs; rw [AtomSep.pers_dup_left ctx]
     exact sepConj_mono_left _ (Entails.trans hw (sepConj_elim_left _ _))
   refine Reaches.mono_pre hdup (Reaches.pure_left fun halign => ?_)
   have hcode_at := Entails.trans hw (sepConj_elim_right _ _)
@@ -422,7 +422,7 @@ private theorem skip_group_loop_at_e8 {onExit : ProcessOutcome → Prop} {pl : L
                   (fun rb_ret hcal_r => ?_),
                   by dsimp only [prostSkipFieldSpec]; rw [hsplit_rest]
                      refine Entails.trans (by sep_perm)
-                       (sepConj_mono_right _ (sepConj_mono_left _ (Carbon.pure_sepConj_intro_left hpure_rec
+                       (sepConj_mono_right _ (sepConj_mono_left _ (AtomSep.pure_sepConj_intro_left hpure_rec
                          (sepConj_mono_left _
                            (prostBufCursorOwn_intro bufPtrPtr slicePtr restPtr rest hpure_rcur)))))⟩
                 have e19 := hcal_r.x19_eq; have e20 := hcal_r.x20_eq; have e21 := hcal_r.x21_eq

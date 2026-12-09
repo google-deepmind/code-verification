@@ -522,124 +522,23 @@ theorem dispatchKeyIndQ_online_costAt_le {ι : Type} {T : OracleSpec ι} {I : If
       B + 26 := by
   let prog := dispatchKeyIndQ S .v1 onInitPrin onCorrupt onGenSpk onGenOpk onInitOpk onInitNoOpk
     onAccOpk onAccNoOpk onTest onRo onRevDh onRevSess onRegKey onRevSpk
+  have hStep : ∀ {Δ} {arm : Comp pqAtomicOps I Δ R} {ρ' : Env Δ} {d : ℕ}
+      (hD : DispatchesTo prog (.cons st (.cons ((pqKeyIndCodec S).qenc q) .nil)) d arm ρ'),
+      d ≤ 26 → arm.cost ≤ B → prog.costAt (.cons st (.cons ((pqKeyIndCodec S).qenc q) .nil)) ≤ B + 26 :=
+    fun hD hd ha => Nat.le_trans (costAt_le_arm_cost_of_dispatchesTo hD hd) (Nat.add_le_add_right ha 26)
+  change prog.costAt _ ≤ _
   cases q with
-  | initPrin u =>
-    have hD : DispatchesTo prog (.cons st (.cons ((pqKeyIndCodec S).qenc (.initPrin u)) .nil)) 2 _ _ :=
-      DispatchesTo.caseSum_inl rfl (DispatchesTo.refl _ _)
-    have hL := costAt_le_arm_cost_of_dispatchesTo hD (by omega : 2 ≤ 26)
-    exact Nat.le_trans hL (Nat.add_le_add_right h1 26)
-  | corruptIK u =>
-    have hD : DispatchesTo prog (.cons st (.cons ((pqKeyIndCodec S).qenc (.corruptIK u)) .nil)) 4 _ _ :=
-      DispatchesTo.caseSum_inr rfl (DispatchesTo.caseSum_inl rfl (DispatchesTo.refl _ _))
-    have hL := costAt_le_arm_cost_of_dispatchesTo hD (by omega : 4 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h2 26)
-  | genSPK u j =>
-    have hD : DispatchesTo prog (.cons st (.cons ((pqKeyIndCodec S).qenc (.genSPK u j)) .nil)) 6 _ _ :=
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inl rfl (DispatchesTo.refl _ _)
-    have hL := costAt_le_arm_cost_of_dispatchesTo hD (by omega : 6 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h3 26)
-  | genOPK u j o =>
-    have hD : DispatchesTo prog (.cons st (.cons ((pqKeyIndCodec S).qenc (.genOPK u j o)) .nil)) 8 _ _ :=
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inl rfl (DispatchesTo.refl _ _)
-    have hL := costAt_le_arm_cost_of_dispatchesTo hD (by omega : 8 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h4 26)
-  | initiateOPK u i b =>
-    have hD : DispatchesTo prog (.cons st (.cons ((pqKeyIndCodec S).qenc (.initiateOPK u i b)) .nil)) 10 _ _ :=
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inl rfl (DispatchesTo.refl _ _)
-    have hL := costAt_le_arm_cost_of_dispatchesTo hD (by omega : 10 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h5 26)
-  | initiateNoOPK u i b =>
-    have hD : DispatchesTo prog (.cons st (.cons ((pqKeyIndCodec S).qenc (.initiateNoOPK u i b)) .nil)) 12 _ _ :=
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inl rfl (DispatchesTo.refl _ _)
-    have hL := costAt_le_arm_cost_of_dispatchesTo hD (by omega : 12 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h6 26)
-  | acceptOPK k j o h =>
-    have hD : DispatchesTo prog (.cons st (.cons ((pqKeyIndCodec S).qenc (.acceptOPK k j o h)) .nil)) 14 _ _ :=
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inl rfl (DispatchesTo.refl _ _)
-    have hL := costAt_le_arm_cost_of_dispatchesTo hD (by omega : 14 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h7 26)
-  | acceptNoOPK k j l h =>
-    have hD : DispatchesTo prog (.cons st (.cons ((pqKeyIndCodec S).qenc (.acceptNoOPK k j l h)) .nil)) 16 _ _ :=
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inl rfl (DispatchesTo.refl _ _)
-    have hL := costAt_le_arm_cost_of_dispatchesTo hD (by omega : 16 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h8 26)
-  | testSession sid =>
-    have hD : DispatchesTo prog (.cons st (.cons ((pqKeyIndCodec S).qenc (.testSession sid)) .nil)) 18 _ _ :=
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inl rfl (DispatchesTo.refl _ _)
-    have hL := costAt_le_arm_cost_of_dispatchesTo hD (by omega : 18 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h9 26)
-  | roQuery sec =>
-    simp [keyIndQueryKind] at hq
-  | revealDhSecrets =>
-    have hD : DispatchesTo prog (.cons st (.cons ((pqKeyIndCodec S).qenc .revealDhSecrets) .nil)) 22 _ _ :=
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inl rfl (DispatchesTo.refl _ _)
-    have hL := costAt_le_arm_cost_of_dispatchesTo hD (by omega : 22 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h11 26)
-  | revealSessionKey sid =>
-    have hD : DispatchesTo prog (.cons st (.cons ((pqKeyIndCodec S).qenc (.revealSessionKey sid)) .nil)) 24 _ _ :=
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inl rfl (DispatchesTo.refl _ _)
-    have hL := costAt_le_arm_cost_of_dispatchesTo hD (by omega : 24 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h12 26)
-  | registerKey sk =>
-    have hD : DispatchesTo prog (.cons st (.cons ((pqKeyIndCodec S).qenc (.registerKey sk)) .nil)) 26 _ _ :=
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inl rfl (DispatchesTo.refl _ _)
-    have hL := costAt_le_arm_cost_of_dispatchesTo hD (by omega : 26 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h13 26)
-  | revealSpkSk u j =>
-    have hD : DispatchesTo prog (.cons st (.cons ((pqKeyIndCodec S).qenc (.revealSpkSk u j)) .nil)) 26 _ _ :=
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl <| DispatchesTo.caseSum_inr rfl <|
-      DispatchesTo.caseSum_inr rfl (DispatchesTo.refl _ _)
-    have hL := costAt_le_arm_cost_of_dispatchesTo hD (by omega : 26 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h14 26)
+  | roQuery _ => simp [keyIndQueryKind] at hq
+  | _ =>
+    apply hStep
+    · dsimp only [prog, dispatchKeyIndQ]
+      repeat (first
+        | exact DispatchesTo.caseSum_inl rfl (DispatchesTo.refl _ _)
+        | apply DispatchesTo.caseSum_inr rfl)
+      try exact DispatchesTo.refl _ _
+    · simp only [Expr.costAt, Expr.v0, Expr.v1]; omega
+    · try simp only [compRename_cost]
+      assumption
 
 end AtomicArmHelpers
 
@@ -663,34 +562,11 @@ theorem shcrKindHandlePreC_costAt_ro_le
         (.cons st (.cons ((pqKeyIndCodec S).qenc (.roQuery sec)) .nil)) +
       (pqKeyIndCodec S).codecCost ≤
       4420 * bits capRo + 1850 := by
-  have hD := dispatchKeyIndQ_ro_costAt_le S st sec
-    (.bind (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0)
-      (if oneKey then shcrInitPrin1KeyLeg K_on else shcrInitPrin2KeyLeg K_on)) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0) (shcrCorruptLeg K_on))
-      (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0)
-      (if oneKey then shcrActiveGenSpkLeg S K_on else shcrGenSpkLeg S K_on)) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .prod .nat (.prod .nat .nat))
-      (finTripleToNatE S.N_id S.N_recv S.N_opk .v0) (shcrGenOpkLeg K_on)) (.ret (.inl .v0)))
-    (shcrInitArmPreK S K_on capRo S.N_send_opk true)
-    (shcrInitArmPreK S K_on capRo S.N_send_no_opk false)
-    (.bind (shcrAccArmPostK S K_on capRo S.N_opk true) (.ret (.inl .v0)))
-    (.bind (shcrAccArmPostK S K_on capRo S.N_no_opk false) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT)
-      (finSidToNatExpr S .v0) (shcrTestLeg K_on)) (.ret (.inl .v0)))
-    (.bind (shcrRoArmK S capRo) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .unit) .unit (shcrRevDhLeg K_on)) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT)
-      (finSidToNatExpr S .v0) (shcrRevSessLeg K_on)) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.B 32) .v0 shcrRegKeyLeg)
-      (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .prod .nat .nat)
-      (finPairToNatE S.N_id S.N_recv .v0) (shcrRevSpkLeg K_on)) (.ret (.inl .v0)))
+  dsimp only [shcrKindHandlePreC]
   have hRo := shcrRoArmK_cost_le S capRo
   have hCodec : (pqKeyIndCodec S).codecCost = 64 := rfl
-  refine Nat.le_trans (Nat.add_le_add_right hD _) ?_
-  simp only [wrapInl_cost]
-  omega
+  refine Nat.le_trans (Nat.add_le_add_right (dispatchKeyIndQ_ro_costAt_le S st sec ..) _) ?_
+  simp only [wrapInl_cost]; omega
 
 /-- Pointwise `costAt` bound for `shcrKindHandlePostC` on offline `.roQuery` inputs. -/
 theorem shcrKindHandlePostC_costAt_ro_le
@@ -700,30 +576,10 @@ theorem shcrKindHandlePostC_costAt_ro_le
         (.cons st (.cons ((pqKeyIndCodec S).qenc (.roQuery sec)) .nil)) +
       (pqKeyIndCodec S).codecCost ≤
       4420 * bits capRo + 1850 := by
-  have hD := dispatchKeyIndQ_ro_costAt_le S st sec
-    (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0)
-      (if oneKey then shcrInitPrin1KeyLeg K_on else shcrInitPrin2KeyLeg K_on))
-    (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0) (shcrCorruptLeg K_on))
-    (shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0)
-      (if oneKey then shcrActiveGenSpkLeg S K_on else shcrGenSpkLeg S K_on))
-    (shcrLiftLegArmK S (P := .prod .nat (.prod .nat .nat))
-      (finTripleToNatE S.N_id S.N_recv S.N_opk .v0) (shcrGenOpkLeg K_on))
-    (shcrInitArmPostK S K_on capRo S.N_send_opk true)
-    (shcrInitArmPostK S K_on capRo S.N_send_no_opk false)
-    (shcrAccArmPostK S K_on capRo S.N_opk true)
-    (shcrAccArmPostK S K_on capRo S.N_no_opk false)
-    (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT)
-      (finSidToNatExpr S .v0) (shcrTestLeg K_on))
-    (shcrRoArmK S capRo)
-    (shcrLiftLegArmK S (P := .unit) .unit (shcrRevDhLeg K_on))
-    (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT)
-      (finSidToNatExpr S .v0) (shcrRevSessLeg K_on))
-    (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.B 32) .v0 shcrRegKeyLeg)
-    (shcrLiftLegArmK S (P := .prod .nat .nat)
-      (finPairToNatE S.N_id S.N_recv .v0) (shcrRevSpkLeg K_on))
+  dsimp only [shcrKindHandlePostC]
   have hRo := shcrRoArmK_cost_le S capRo
   have hCodec : (pqKeyIndCodec S).codecCost = 64 := rfl
-  refine Nat.le_trans (Nat.add_le_add_right hD _) ?_
+  refine Nat.le_trans (Nat.add_le_add_right (dispatchKeyIndQ_ro_costAt_le S st sec ..) _) ?_
   omega
 
 /-- Per-step `costAt` budget for online (`kind 0`) arms at clamped fuels `f`. -/
@@ -758,6 +614,21 @@ private theorem nonSessionLegs_cost_le (oneKey : Bool) (S : Setup) (K : ℕ) :
   · simp only [shcrRegKeyLeg, onBase_cost, registerB_cost]; omega
   · simp only [shcrRevSpkLeg, onBase_cost, revealSpkB_cost]; omega
 
+private theorem shcrPayCost_le (S : Setup) :
+    (aop (.finVal S.N_id) (.v0 : Expr pqAtomicOps [.base (.fin S.N_id), shcrKindStTy,
+        (pqKeyIndCodec S).Q] _)).cost ≤ 40 ∧
+    (finPairToNatE S.N_id S.N_recv (.v0 : Expr pqAtomicOps [.prod (.base (.fin S.N_id)) (.base (.fin S.N_recv)),
+      shcrKindStTy, (pqKeyIndCodec S).Q] _)).cost ≤ 40 ∧
+    (finTripleToNatE S.N_id S.N_recv S.N_opk (.v0 : Expr pqAtomicOps [.prod (.base (.fin S.N_id))
+      (.prod (.base (.fin S.N_recv)) (.base (.fin S.N_opk))), shcrKindStTy, (pqKeyIndCodec S).Q] _)).cost ≤ 40 ∧
+    (finSidToNatExpr S (.v0 : Expr pqAtomicOps [_root_.ReductionDsl.sidT S, shcrKindStTy,
+        (pqKeyIndCodec S).Q] _)).cost ≤ 40 ∧
+    (.unit : Expr pqAtomicOps [.unit, shcrKindStTy, (pqKeyIndCodec S).Q] .unit).cost ≤ 40 ∧
+    (.v0 : Expr pqAtomicOps [PB 32, shcrKindStTy, (pqKeyIndCodec S).Q] (PB 32)).cost ≤ 40 := by
+  refine ⟨?_, ?_, ?_, finSidToNatExpr_v0_cost_le S, by simp [Expr.cost], by simp [Expr.cost, Expr.v0]⟩ <;>
+    simp [finPairToNatE, finTripleToNatE, aop, Expr.cost, Expr.v0, pqAtomicOps,
+      _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.cost]
+
 /-- Pointwise `costAt` bound for `shcrKindHandlePreC` on online (`kind 0`) queries. -/
 theorem shcrKindHandlePreC_costAt_online_le
     (oneKey : Bool) (S : Setup) (b : QueryBudget)
@@ -772,83 +643,28 @@ theorem shcrKindHandlePreC_costAt_online_le
   have hMdh : min f.M_on S.N_dh = f.M_dh := rfl
   have hMsess : min f.M_on S.N_sess_tot = f.M_sess := rfl
   have hCodec : (pqKeyIndCodec S).codecCost = 64 := rfl
-  rcases nonSessionLegs_cost_le oneKey S f.M_on with
-    ⟨hL1, hL2, hL3, hL4, hL9, hL11, hL12, hL13, hL14⟩
-  have hSid := finSidToNatExpr_v0_cost_le S (Γ := [shcrKindStTy, (pqKeyIndCodec S).Q])
-  have hPayFin1 : (aop (.finVal S.N_id)
-      (.v0 : Expr pqAtomicOps [.base (.fin S.N_id), shcrKindStTy, (pqKeyIndCodec S).Q] _)).cost ≤ 40 := by
-    simp [Expr.cost, Expr.v0, pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
-      _root_.ReductionDsl.AtomicPureOp.cost]
-  have hPayPair : (finPairToNatE S.N_id S.N_recv
-      (.v0 : Expr pqAtomicOps [.prod (.base (.fin S.N_id)) (.base (.fin S.N_recv)),
-        shcrKindStTy, (pqKeyIndCodec S).Q] _)).cost ≤ 40 := by
-    simp [finPairToNatE, aop, Expr.cost, Expr.v0, pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
-      _root_.ReductionDsl.AtomicPureOp.cost]
-  have hPayTriple : (finTripleToNatE S.N_id S.N_recv S.N_opk
-      (.v0 : Expr pqAtomicOps [.prod (.base (.fin S.N_id))
-        (.prod (.base (.fin S.N_recv)) (.base (.fin S.N_opk))),
-        shcrKindStTy, (pqKeyIndCodec S).Q] _)).cost ≤ 40 := by
-    simp [finTripleToNatE, aop, Expr.cost, Expr.v0, pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
-      _root_.ReductionDsl.AtomicPureOp.cost]
-  have hPayUnit : (.unit : Expr pqAtomicOps [.unit, shcrKindStTy, (pqKeyIndCodec S).Q] .unit).cost ≤ 40 := by
-    simp [Expr.cost]
-  have hPayV0 : (.v0 : Expr pqAtomicOps [PB 32, shcrKindStTy, (pqKeyIndCodec S).Q] (PB 32)).cost ≤ 40 := by
-    simp [Expr.cost, Expr.v0]
-  have hA1  := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPayFin1 hL1
-  have hA2  := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPayFin1 hL2
-  have hA3  := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPayPair hL3
-  have hA4  := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPayTriple hL4
-  have hA5  := shcrInitArmPreK_cost_le S f.M_on f.roCap S.N_send_opk true
-  have hA6  := shcrInitArmPreK_cost_le S f.M_on f.roCap S.N_send_no_opk false
-  have hA7  := shcrAccArmPostK_cost_le S f.M_on f.roCap S.N_opk true
-  have hA8  := shcrAccArmPostK_cost_le S f.M_on f.roCap S.N_no_opk false
-  have hA9  := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hSid hL9
-  have hA11 := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPayUnit hL11
-  have hA12 := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hSid hL12
-  have hA13 := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPayV0 hL13
-  have hA14 := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPayPair hL14
-  rw [hMdh] at hA5 hA6 hA7 hA8
-  rw [hMsess] at hA5 hA6
-  let B := shcrOnlineArmBudget f - 90
-  have hD := dispatchKeyIndQ_online_costAt_le S B st q hq
-    (.bind (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0)
-      (if oneKey then shcrInitPrin1KeyLeg f.M_on else shcrInitPrin2KeyLeg f.M_on)) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0) (shcrCorruptLeg f.M_on))
-      (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0)
-      (if oneKey then shcrActiveGenSpkLeg S f.M_on else shcrGenSpkLeg S f.M_on)) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .prod .nat (.prod .nat .nat))
-      (finTripleToNatE S.N_id S.N_recv S.N_opk .v0) (shcrGenOpkLeg f.M_on)) (.ret (.inl .v0)))
-    (shcrInitArmPreK S f.M_on f.roCap S.N_send_opk true)
-    (shcrInitArmPreK S f.M_on f.roCap S.N_send_no_opk false)
-    (.bind (shcrAccArmPostK S f.M_on f.roCap S.N_opk true) (.ret (.inl .v0)))
-    (.bind (shcrAccArmPostK S f.M_on f.roCap S.N_no_opk false) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT)
-      (finSidToNatExpr S .v0) (shcrTestLeg f.M_on)) (.ret (.inl .v0)))
-    (.bind (shcrRoArmK S f.roCap) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .unit) .unit (shcrRevDhLeg f.M_on)) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT)
-      (finSidToNatExpr S .v0) (shcrRevSessLeg f.M_on)) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.B 32) .v0 shcrRegKeyLeg)
-      (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .prod .nat .nat)
-      (finPairToNatE S.N_id S.N_recv .v0) (shcrRevSpkLeg f.M_on)) (.ret (.inl .v0)))
-    (by simp only [wrapInl_cost, B, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, B, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, B, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, B, shcrOnlineArmBudget]; omega)
-    (by simp only [B, shcrOnlineArmBudget]; omega)
-    (by simp only [B, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, B, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, B, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, B, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, B, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, B, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, B, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, B, shcrOnlineArmBudget]; omega)
-  refine Nat.le_trans (Nat.add_le_add_right hD _) ?_
-  simp only [B, shcrOnlineArmBudget]
-  omega
+  rcases nonSessionLegs_cost_le oneKey S f.M_on with ⟨hL1, hL2, hL3, hL4, hL9, hL11, hL12, hL13, hL14⟩
+  rcases shcrPayCost_le S with ⟨hP1, hP2, hP3, hPSid, hPU, hPV⟩
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hP1 hL1
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hP1 hL2
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hP2 hL3
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hP3 hL4
+  have hA5 := shcrInitArmPreK_cost_le S f.M_on f.roCap S.N_send_opk true
+  have hA6 := shcrInitArmPreK_cost_le S f.M_on f.roCap S.N_send_no_opk false
+  have hA7 := shcrAccArmPostK_cost_le S f.M_on f.roCap S.N_opk true
+  have hA8 := shcrAccArmPostK_cost_le S f.M_on f.roCap S.N_no_opk false
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPSid hL9
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPU hL11
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPSid hL12
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPV hL13
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hP2 hL14
+  rw [hMdh] at hA5 hA6 hA7 hA8; rw [hMsess] at hA5 hA6
+  dsimp only [shcrKindHandlePreC]
+  refine Nat.le_trans (Nat.add_le_add_right
+    (dispatchKeyIndQ_online_costAt_le S (shcrOnlineArmBudget f - 90) st q hq
+      _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_) _) ?_
+  all_goals try simp only [wrapInl_cost]
+  all_goals simp only [shcrOnlineArmBudget]; omega
 
 /-- Pointwise `costAt` bound for `shcrKindHandlePostC` on online (`kind 0`) queries. -/
 theorem shcrKindHandlePostC_costAt_online_le
@@ -864,81 +680,27 @@ theorem shcrKindHandlePostC_costAt_online_le
   have hMdh : min f.M_on S.N_dh = f.M_dh := rfl
   have hMsess : min f.M_on S.N_sess_tot = f.M_sess := rfl
   have hCodec : (pqKeyIndCodec S).codecCost = 64 := rfl
-  rcases nonSessionLegs_cost_le oneKey S f.M_on with
-    ⟨hL1, hL2, hL3, hL4, hL9, hL11, hL12, hL13, hL14⟩
-  have hSid := finSidToNatExpr_v0_cost_le S (Γ := [shcrKindStTy, (pqKeyIndCodec S).Q])
-  have hPayFin1 : (aop (.finVal S.N_id)
-      (.v0 : Expr pqAtomicOps [.base (.fin S.N_id), shcrKindStTy, (pqKeyIndCodec S).Q] _)).cost ≤ 40 := by
-    simp [Expr.cost, Expr.v0, pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
-      _root_.ReductionDsl.AtomicPureOp.cost]
-  have hPayPair : (finPairToNatE S.N_id S.N_recv
-      (.v0 : Expr pqAtomicOps [.prod (.base (.fin S.N_id)) (.base (.fin S.N_recv)),
-        shcrKindStTy, (pqKeyIndCodec S).Q] _)).cost ≤ 40 := by
-    simp [finPairToNatE, aop, Expr.cost, Expr.v0, pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
-      _root_.ReductionDsl.AtomicPureOp.cost]
-  have hPayTriple : (finTripleToNatE S.N_id S.N_recv S.N_opk
-      (.v0 : Expr pqAtomicOps [.prod (.base (.fin S.N_id))
-        (.prod (.base (.fin S.N_recv)) (.base (.fin S.N_opk))),
-        shcrKindStTy, (pqKeyIndCodec S).Q] _)).cost ≤ 40 := by
-    simp [finTripleToNatE, aop, Expr.cost, Expr.v0, pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
-      _root_.ReductionDsl.AtomicPureOp.cost]
-  have hPayUnit : (.unit : Expr pqAtomicOps [.unit, shcrKindStTy, (pqKeyIndCodec S).Q] .unit).cost ≤ 40 := by
-    simp [Expr.cost]
-  have hPayV0 : (.v0 : Expr pqAtomicOps [PB 32, shcrKindStTy, (pqKeyIndCodec S).Q] (PB 32)).cost ≤ 40 := by
-    simp [Expr.cost, Expr.v0]
-  have hA1  := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPayFin1 hL1
-  have hA2  := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPayFin1 hL2
-  have hA3  := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPayPair hL3
-  have hA4  := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPayTriple hL4
-  have hA5  := shcrInitArmPostK_cost_le S f.M_on f.roCap S.N_send_opk true
-  have hA6  := shcrInitArmPostK_cost_le S f.M_on f.roCap S.N_send_no_opk false
-  have hA7  := shcrAccArmPostK_cost_le S f.M_on f.roCap S.N_opk true
-  have hA8  := shcrAccArmPostK_cost_le S f.M_on f.roCap S.N_no_opk false
-  have hA9  := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hSid hL9
-  have hA11 := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPayUnit hL11
-  have hA12 := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hSid hL12
-  have hA13 := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPayV0 hL13
-  have hA14 := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPayPair hL14
-  rw [hMdh] at hA5 hA6 hA7 hA8
-  rw [hMsess] at hA5 hA6
-  let B := shcrOnlineArmBudget f - 90
-  have hD := dispatchKeyIndQ_online_costAt_le S B st q hq
-    (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0)
-      (if oneKey then shcrInitPrin1KeyLeg f.M_on else shcrInitPrin2KeyLeg f.M_on))
-    (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0) (shcrCorruptLeg f.M_on))
-    (shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0)
-      (if oneKey then shcrActiveGenSpkLeg S f.M_on else shcrGenSpkLeg S f.M_on))
-    (shcrLiftLegArmK S (P := .prod .nat (.prod .nat .nat))
-      (finTripleToNatE S.N_id S.N_recv S.N_opk .v0) (shcrGenOpkLeg f.M_on))
-    (shcrInitArmPostK S f.M_on f.roCap S.N_send_opk true)
-    (shcrInitArmPostK S f.M_on f.roCap S.N_send_no_opk false)
-    (shcrAccArmPostK S f.M_on f.roCap S.N_opk true)
-    (shcrAccArmPostK S f.M_on f.roCap S.N_no_opk false)
-    (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT)
-      (finSidToNatExpr S .v0) (shcrTestLeg f.M_on))
-    (shcrRoArmK S f.roCap)
-    (shcrLiftLegArmK S (P := .unit) .unit (shcrRevDhLeg f.M_on))
-    (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT)
-      (finSidToNatExpr S .v0) (shcrRevSessLeg f.M_on))
-    (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.B 32) .v0 shcrRegKeyLeg)
-    (shcrLiftLegArmK S (P := .prod .nat .nat)
-      (finPairToNatE S.N_id S.N_recv .v0) (shcrRevSpkLeg f.M_on))
-    (by simp only [B, shcrOnlineArmBudget]; omega)
-    (by simp only [B, shcrOnlineArmBudget]; omega)
-    (by simp only [B, shcrOnlineArmBudget]; omega)
-    (by simp only [B, shcrOnlineArmBudget]; omega)
-    (by simp only [B, shcrOnlineArmBudget]; omega)
-    (by simp only [B, shcrOnlineArmBudget]; omega)
-    (by simp only [B, shcrOnlineArmBudget]; omega)
-    (by simp only [B, shcrOnlineArmBudget]; omega)
-    (by simp only [B, shcrOnlineArmBudget]; omega)
-    (by simp only [B, shcrOnlineArmBudget]; omega)
-    (by simp only [B, shcrOnlineArmBudget]; omega)
-    (by simp only [B, shcrOnlineArmBudget]; omega)
-    (by simp only [B, shcrOnlineArmBudget]; omega)
+  rcases nonSessionLegs_cost_le oneKey S f.M_on with ⟨hL1, hL2, hL3, hL4, hL9, hL11, hL12, hL13, hL14⟩
+  rcases shcrPayCost_le S with ⟨hP1, hP2, hP3, hPSid, hPU, hPV⟩
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hP1 hL1
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hP1 hL2
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hP2 hL3
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hP3 hL4
+  have hA5 := shcrInitArmPostK_cost_le S f.M_on f.roCap S.N_send_opk true
+  have hA6 := shcrInitArmPostK_cost_le S f.M_on f.roCap S.N_send_no_opk false
+  have hA7 := shcrAccArmPostK_cost_le S f.M_on f.roCap S.N_opk true
+  have hA8 := shcrAccArmPostK_cost_le S f.M_on f.roCap S.N_no_opk false
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPSid hL9
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPU hL11
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPSid hL12
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hPV hL13
+  have := shcrLiftLegArmK_cost_le_of S f.M_on _ _ hP2 hL14
+  rw [hMdh] at hA5 hA6 hA7 hA8; rw [hMsess] at hA5 hA6
   dsimp only [shcrKindHandlePostC]
-  simp only [B, shcrOnlineArmBudget] at hD ⊢
-  omega
+  refine Nat.le_trans (Nat.add_le_add_right
+    (dispatchKeyIndQ_online_costAt_le S (shcrOnlineArmBudget f - 90) st q hq
+      _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_) _) ?_
+  all_goals simp only [shcrOnlineArmBudget]; omega
 
 theorem shcrKindResumeC_cost_le_of (S : Setup) (K_on capRo : ℕ) :
     (shcrKindResumeC S K_on capRo).cost ≤

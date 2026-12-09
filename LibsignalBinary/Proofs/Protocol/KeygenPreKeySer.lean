@@ -14,6 +14,7 @@ public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.KeygenCodecsDefs -- proof-setup: allow-public-import
 import VerifiedLibraries.RustStd
 import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto
@@ -54,7 +55,7 @@ namespace LibsignalBinary.Proofs.Protocol.KeygenPreKeySer
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac GName Entails MachineRegs AbiCallOk Reaches ReachesAt
   CalleeSavedPreserved StackBelow CodeAtomLoaded
   regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
@@ -62,7 +63,7 @@ open Carbon (
   sepExists sepExists_intro sepExists_elim sepConj_mono sepConj_mono_left sepConj_mono_right
   pure_sepConj_intro_left pure_sepConj_elim_left bupd_intro
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (
   MuslAllocVmaDepsIfaceAt memcpyUninitSpec memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
 )
@@ -75,7 +76,10 @@ open CryptoVerification.LibsignalSpqrV1.Proto (encodeVarint encodeVarintAux)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.AllocShims (rust_no_alloc_shim_in_runtime_ctx)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolPlacementCore ProtocolCarvedCtx ProtocolCodecsCtx
+  ProtocolPlacementCore ProtocolCarvedCtx
+)
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (
+  ProtocolCodecsCoreNoTryFromCtx protocolCodecsCtx_to_coreNoTryFrom
 )
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   resultOkNeg2Word RustVecU8Own ResultNeg2Own PreKeyRecordOwn
@@ -273,8 +277,8 @@ private theorem reachesAt_cut_ctx {onExit : ProcessOutcome → Prop} {pc midPc :
     Reaches onExit pc (ctx ∗ rest) post :=
   Reaches.mono_pre (sepConj_mono Entails.rfl hpre)
     (Reaches.cut_at
-      (Reaches.conseq (Entails.of_eq (Carbon.sepConj_assoc _ _ _).symm)
-        (fun _ => Entails.of_eq (Carbon.sepConj_assoc _ _ _))
+      (Reaches.conseq (Entails.of_eq (AtomSep.sepConj_assoc _ _ _).symm)
+        (fun _ => Entails.of_eq (AtomSep.sepConj_assoc _ _ _))
         (Reaches.frame F hstep))
       hcont)
 
@@ -282,7 +286,7 @@ private theorem u64_pair_eq (p a b : BitVec 64) (_hp : p.toNat + 16 ≤ 2 ^ 64) 
     (ptsToU64 p .full a ∗ ptsToU64 (p + 8#64) .full b) =
       ptsTo p .full (leBytes64 a ++ leBytes64 b) := by
   unfold ptsToU64
-  rw [ptsTo_append (by simp [Carbon.Pure.leBytes64_length]), Carbon.Pure.leBytes64_length]
+  rw [ptsTo_append (by simp [AtomSep.Pure.leBytes64_length]), AtomSep.Pure.leBytes64_length]
 
 private theorem leBytes128_append_u64 (lo hi : BitVec 64) :
     leBytes128 (hi ++ lo) = leBytes64 lo ++ leBytes64 hi := by
@@ -316,7 +320,7 @@ private theorem reaches_demote_at {onExit : ProcessOutcome → Prop} {pc : BitVe
   subst hlen
   exact Reaches.mono_pre hperm
     (Reaches.bupd_left (Entails.trans (sepConj_mono (ptsTo_uninit_of_full addr bs) Entails.rfl)
-      (Carbon.bupd_frame_r _ R)) hk)
+      (AtomSep.bupd_frame_r _ R)) hk)
 
 private theorem vecBufRest_open_pos (block : BitVec 64 → Nat → SepProp)
     (bufPtr : BitVec 64) (dq : Dfrac) (cap : Nat) (bs : List (BitVec 8)) (hpos : 0 < cap) :
@@ -693,7 +697,7 @@ private theorem step_encode_id_field {onExit : ProcessOutcome → Prop} {pl : Li
     {ctx : SepProp} [SepPersistent ctx]
     (hplK : ProtocolKeygenPlacement pl)
     (hcode : ctx ⊢ CodeAtomLoaded preKeyRecordSerializeAtom pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
     (selfPtr sretPtr bufPtr : BitVec 64) (cap stackRem : Nat) (preKeyId : BitVec 32)
     (pubLen privLen : Nat) (rb0 r0 : MachineRegs)
     (hsp_al : (rb0.sp - 112#64).toNat % 16 = 0) (hrem : 48 ≤ stackRem)
@@ -766,7 +770,7 @@ private theorem step_encode_pub_field {onExit : ProcessOutcome → Prop} {pl : L
     {ctx : SepProp} [SepPersistent ctx]
     (hplP : ProtocolPlacementCore pl) (hplK : ProtocolKeygenPlacement pl)
     (hcode : ctx ⊢ CodeAtomLoaded preKeyRecordSerializeAtom pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (selfPtr sretPtr bufPtr pubBuf : BitVec 64) (dqSelf : Dfrac)
     (cap stackRem pubCap privLen : Nat) (pubB acc1 : List (BitVec 8))
     (rb0 r0 : MachineRegs)
@@ -879,7 +883,7 @@ private theorem step_encode_priv_field {onExit : ProcessOutcome → Prop} {pl : 
     {ctx : SepProp} [SepPersistent ctx]
     (hplP : ProtocolPlacementCore pl) (hplK : ProtocolKeygenPlacement pl)
     (hcode : ctx ⊢ CodeAtomLoaded preKeyRecordSerializeAtom pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (selfPtr sretPtr bufPtr privBuf : BitVec 64) (dqSelf : Dfrac)
     (cap stackRem privCap : Nat) (privB acc2 : List (BitVec 8))
     (rb0 r0 : MachineRegs)
@@ -989,15 +993,16 @@ private theorem step_encode_priv_field {onExit : ProcessOutcome → Prop} {pl : 
 /-! ## 5. Main `PreKeyRecord::serialize` (`P041`) Theorems (`C04`) -/
 
 set_option maxHeartbeats 400000 in
-/-- Pooled `PreKeyRecord::serialize` (`P041`) atom contract on `DeserHeap0` (`C04`). -/
-theorem pre_key_record_serialize_deser_atom_ok
+/-- Pooled `PreKeyRecord::serialize` (`P041`) atom contract on `DeserHeap0` (`C04`), taking
+`ProtocolCodecsCoreNoTryFromCtx` directly without requiring the 4 `SignalMessage` atoms. -/
+theorem pre_key_record_serialize_deser_of_codecsCore_atom_ok
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
     (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64)) (randPtr : BitVec 64)
     (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
     (hplR : RuntimePlacement pl) (hplP : ProtocolPlacementCore pl) (hplK : ProtocolKeygenPlacement pl)
-    (hctxP : ctx ⊢ ProtocolCarvedCtx pl) (hctxK : ctx ⊢ ProtocolKeygenLoadedCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) (hctxK : ctx ⊢ ProtocolKeygenLoadedCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (sretPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
@@ -1008,7 +1013,6 @@ theorem pre_key_record_serialize_deser_atom_ok
         gid0 ma0 m0 paFloor saFloor remPhys remSlots6400) := by
   have hcode : ctx ⊢ CodeAtomLoaded preKeyRecordSerializeAtom pl :=
     Entails.trans hctxK (by unfold ProtocolKeygenLoadedCtx; sep_cancel)
-  have hcodecs : ctx ⊢ ProtocolCodecsCtx pl := Entails.trans hctxP ProtocolCarvedCtx.toCodecs
   have vb4 := hplK.no_veneers preKeyRecordSerializeAtom.id 0xb4
   have vc4 := hplK.no_veneers preKeyRecordSerializeAtom.id 0xc4
   apply AbiCallOk.of_exact_stack; intro rb hsp
@@ -1086,9 +1090,9 @@ theorem pre_key_record_serialize_deser_atom_ok
     rw [show leBytes128 (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64) ++ 0#64) =
           leBytes64 0#64 ++ leBytes64 1#64 by decide]
     refine reaches_demote_at (rb.sp - 112#64 + 8#64) 16 (by sep_cancel; exact Entails.rfl)
-      (by simp [Carbon.Pure.leBytes64_length]) ?_
+      (by simp [AtomSep.Pure.leBytes64_length]) ?_
     refine reaches_demote_at (rb.sp - 112#64 + 24#64) 8 (by sep_cancel; exact Entails.rfl)
-      (by simp [Carbon.Pure.leBytes64_length]) ?_
+      (by simp [AtomSep.Pure.leBytes64_length]) ?_
     sym_steps to 0x238
     stack_frame join (rb.sp - 112#64); sym_stack_free
     obtain ⟨h1_26, h1_27, h1_28, h1_v8, h1_v9, h1_v10, h1_v11, h1_v12, h1_v13, h1_v14, h1_v15⟩ := h1_ser
@@ -1122,6 +1126,7 @@ theorem pre_key_record_serialize_deser_atom_ok
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hpa_ok : poolAllocPhys encBytes.length ≤ remPhys := le_trans hfacts.2.2.1 hremP
     have hsa_ok : poolAllocSlots6400 encBytes.length ≤ remSlots6400 := le_trans hfacts.2.2.2 hremS
+    have henc_le : encBytes.length ≤ 1073741824 := by omega
     sym_call halloc
     have hcs_alloc := hcs
     sym_open_inv as ⟨hbufNe, _, _, hbufBnd⟩
@@ -1138,7 +1143,7 @@ theorem pre_key_record_serialize_deser_atom_ok
         rw [← u64_pair_eq (rb.sp - 112#64 + 8#64) (BitVec.ofNat 64 encBytes.length) rb_ret.x0 hsp8_16]
         unfold VecU8CapOwn
         simp only [List.length_nil, Nat.sub_zero, BitVec.add_assoc, BitVec.reduceAdd,
-          Carbon.ptsTo_nil, show rb_ret.x0 + 0#64 = rb_ret.x0 by bv_omega]
+          AtomSep.ptsTo_nil, show rb_ret.x0 + 0#64 = rb_ret.x0 by bv_omega]
         refine pure_sepConj_intro_left ⟨hsp8_24, Nat.zero_le _, henc_pos, by omega, hbufNe, hbufBnd⟩ ?_
         sep_perm
       sep_rw [hvec0]
@@ -1151,7 +1156,7 @@ theorem pre_key_record_serialize_deser_atom_ok
         rb.x0 rb.x8 rb_ret.x0 encBytes.length (128 + 4960 - 112) preKeyId
         pubBytes.length privBytes.length rb r2 hsp_al (by decide) hid_fit
         rfl rfl rfl rfl rfl rfl rfl rfl rfl hser3
-      refine Reaches.mono_pre (Entails.of_eq (Carbon.sepConj_left_comm _ _ _)) ?_
+      refine Reaches.mono_pre (Entails.of_eq (AtomSep.sepConj_left_comm _ _ _)) ?_
       refine reachesAt_cut_ctx hstep_id (by sep_cancel; exact Entails.rfl) ?_
       sym_open_inv as ⟨r3, h3_sp, h3_fp, h3_19, h3_20, h3_21, h3_22, h3_ser⟩
       -- Step Field 2 (`+0x138` -> `+0x1a0`)
@@ -1199,9 +1204,9 @@ theorem pre_key_record_serialize_deser_atom_ok
       sym_steps to 0x220
       rw [leBytes128_append_u64 (BitVec.ofNat 64 encBytes.length) rb_ret.x0]
       refine reaches_demote_at (rb.sp - 112#64 + 8#64) 16 (by sep_cancel; exact Entails.rfl)
-        (by simp [Carbon.Pure.leBytes64_length]) ?_
+        (by simp [AtomSep.Pure.leBytes64_length]) ?_
       refine reaches_demote_at (rb.sp - 112#64 + 24#64) 8 (by sep_cancel; exact Entails.rfl)
-        (by simp [Carbon.Pure.leBytes64_length]) ?_
+        (by simp [AtomSep.Pure.leBytes64_length]) ?_
       sym_steps to 0x238
       stack_frame join (rb.sp - 112#64); sym_stack_free
       obtain ⟨h5_26, h5_27, h5_28, h5_v8, h5_v9, h5_v10, h5_v11, h5_v12, h5_v13, h5_v14, h5_v15⟩ := h5_ser
@@ -1221,6 +1226,52 @@ theorem pre_key_record_serialize_deser_atom_ok
       have hres := resultNeg2Own_vec_ok_pos (MallocngBlock γ) rb.x8 rb_ret.x0 encBytes outPad
         hsret48 houtPad henc_pos (by omega) hbufNe hbufBnd
       sep_rw [hpack_self]; sep_rw [hheap]; sep_rw [hres]; sep_cancel
+
+/-- Pooled `PreKeyRecord::serialize` (`P041`) atom contract on `DeserHeap0` (`C04`). -/
+theorem pre_key_record_serialize_deser_atom_ok
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64)) (randPtr : BitVec 64)
+    (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (hplR : RuntimePlacement pl) (hplP : ProtocolPlacementCore pl) (hplK : ProtocolKeygenPlacement pl)
+    (hctxP : ctx ⊢ ProtocolCarvedCtx pl) (hctxK : ctx ⊢ ProtocolKeygenLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
+    (sretPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
+    (pubBytes privBytes : List (BitVec 8)) (preKeyId : BitVec 32)
+    (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
+    AbiCallOk onExit (pl.atomAddr preKeyRecordSerializeAtom.id) ctx
+      (preKeyRecordSerializeDeserSpec γ pl sretPtr selfPtr dqSelf pubBytes privBytes preKeyId
+        gid0 ma0 m0 paFloor saFloor remPhys remSlots6400) :=
+  pre_key_record_serialize_deser_of_codecsCore_atom_ok hplM muslDeps auxvPtr pairs randPtr rand16
+    secureByte γ hplR hplP hplK
+    (Entails.trans (Entails.trans hctxP ProtocolCarvedCtx.toCodecs) protocolCodecsCtx_to_coreNoTryFrom)
+    hctxK hrt hm sretPtr selfPtr dqSelf pubBytes privBytes preKeyId
+    gid0 ma0 m0 paFloor saFloor remPhys remSlots6400
+
+/-- Symbol-addressed `PreKeyRecord::serialize` contract on `DeserHeap0` (`0-sorry` wrapper
+taking `ProtocolCodecsCoreNoTryFromCtx` directly). -/
+theorem pre_key_record_serialize_deser_of_codecsCore_sym_ok
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64)) (randPtr : BitVec 64)
+    (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (hplR : RuntimePlacement pl) (hplP : ProtocolPlacementCore pl) (hplK : ProtocolKeygenPlacement pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) (hctxK : ctx ⊢ ProtocolKeygenLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
+    (sretPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
+    (pubBytes privBytes : List (BitVec 8)) (preKeyId : BitVec 32)
+    (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
+    AbiCallOk onExit (pl.symAddr preKeyRecordSerializeSym) ctx
+      (preKeyRecordSerializeDeserSpec γ pl sretPtr selfPtr dqSelf pubBytes privBytes preKeyId
+        gid0 ma0 m0 paFloor saFloor remPhys remSlots6400) := by
+  rw [hplK.sym_pk_rec_serialize]
+  exact pre_key_record_serialize_deser_of_codecsCore_atom_ok hplM muslDeps auxvPtr pairs randPtr
+    rand16 secureByte γ hplR hplP hplK hcodecs hctxK hrt hm sretPtr selfPtr dqSelf pubBytes
+    privBytes preKeyId gid0 ma0 m0 paFloor saFloor remPhys remSlots6400
 
 /-- Symbol-addressed `PreKeyRecord::serialize` contract on `DeserHeap0` (`0-sorry` wrapper). -/
 theorem pre_key_record_serialize_deser_sym_ok

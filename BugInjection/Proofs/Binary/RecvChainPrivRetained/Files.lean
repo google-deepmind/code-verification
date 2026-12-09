@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.RecvChainPrivRetained.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `RecvChainPrivRetained`. -/
@@ -19,11 +21,25 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.RecvChainPrivRetained.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.RecvChainPrivRetained.FastInputs (
-  rcprFastKgInpA rcprKgFilesA rcprFastKgInpB rcprKgFilesB rcprFastInp0 rcprFiles0
-  rcprFastInp1 rcprFiles1 rcprFastOut1 rcprFastInp2 rcprFiles2 rcprFastOut2
-  rcprFastInp3 rcprFiles3 rcprFastOut3 rcprFastInp4 rcprFiles4 rcprFastOut4
-  rcprFastInp5 rcprFiles5
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.RecvChainPrivRetained.FastInputs (
+  rcprFastKgInpARaw rcprFastKgInpBRaw rcprFastInp0Raw rcprFastInp1Raw rcprFastInp2Raw
+  rcprFastInp3Raw rcprFastInp4Raw rcprFastInp5Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.RecvChainPrivRetained.FastInputs (
+  rcprKgFilesA rcprKgFilesB rcprFiles0 rcprFiles1 rcprFastOut1 rcprFiles2 rcprFastOut2
+  rcprFiles3 rcprFastOut3 rcprFiles4 rcprFastOut4 rcprFiles5
+)
+
+def rcprFastKgInpA : Inputs := toCliInputs rcprFastKgInpARaw
+def rcprFastKgInpB : Inputs := toCliInputs rcprFastKgInpBRaw
+def rcprFastInp0 : Inputs := toCliInputs rcprFastInp0Raw
+def rcprFastInp1 : Inputs := toCliInputs rcprFastInp1Raw
+def rcprFastInp2 : Inputs := toCliInputs rcprFastInp2Raw
+def rcprFastInp3 : Inputs := toCliInputs rcprFastInp3Raw
+def rcprFastInp4 : Inputs := toCliInputs rcprFastInp4Raw
+def rcprFastInp5 : Inputs := toCliInputs rcprFastInp5Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.RecvChainPrivRetained.Files

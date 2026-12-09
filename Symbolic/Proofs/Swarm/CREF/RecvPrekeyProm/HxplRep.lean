@@ -36,8 +36,7 @@ open CryptoGames.LibsignalSession (SignalMessage)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoProofLib.Refinement (ExternInterpretation)
 
-theorem parsePreKeyWire_inner_tryFrom {b : HwBytes} {pf : PreKeyFields}
-    (hpf : parsePreKeyWire b = some pf) :
+theorem parsePreKeyWire_inner_tryFrom {b : HwBytes} {pf : PreKeyFields} (hpf : parsePreKeyWire b = some pf) :
     SignalMessage.tryFrom protoSignalCodec pf.message = Except.ok pf.inner := by
   unfold parsePreKeyWire at hpf
   rcases b with _ | ⟨t, body⟩
@@ -64,11 +63,9 @@ theorem parsePreKeyWire_inner_tryFrom {b : HwBytes} {pf : PreKeyFields}
           exact htry
 
 /-- Non-emptiness of `recvRepresentations` on `pf.message` for any `parsePreKeyWire b = some pf`. -/
-theorem prom_recvRepresentations_nonempty_of_parsePreKeyWire
-    (interpretation : ExternInterpretation)
+theorem prom_recvRepresentations_nonempty_of_parsePreKeyWire (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
-    {b : HwBytes} {pf : PreKeyFields}
-    (hpf : parsePreKeyWire b = some pf) :
+    {b : HwBytes} {pf : PreKeyFields} (hpf : parsePreKeyWire b = some pf) :
     ∃ t : DY.Bytes, t ∈ recvRepresentations interpretation r₀ S g ms pf.message :=
   TR.RecvRep.recvRepresentations_nonempty_of_tryFrom
     interpretation r₀ S g ms pf.message pf.inner (parsePreKeyWire_inner_tryFrom hpf)

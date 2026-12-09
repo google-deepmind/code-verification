@@ -41,6 +41,8 @@ namespace Symbolic.Swarm.CREF.CliPure.SndPure
 open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure
 open Symbolic.Swarm.CREF.SendWire
 open Symbolic.Swarm.CREF.TR Symbolic.Swarm.CREF.CliPure.TR
+open CryptoGames.LibsignalSessionApi.Prost (varint)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.PQXDH.Refinement (wirePrekeyTag)
@@ -60,8 +62,7 @@ open DY.Libsignal.Refinement (encodeWith paddedVarint FieldWF WireTypeOk HonestW
   knownValue? tryFrom_encodeWith)
 
 @[expose] def PendingWireRecCanon (bs : HwBytes) : Prop :=
-  ∃ sess : Session (List (BitVec 8)),
-    TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q bs sess ∧
+  ∃ sess : Session (List (BitVec 8)), TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q bs sess ∧
     TR.Pure.slots_RecordInScopeP ⟨some sess⟩ ∧
     TR.Pure.slots_RecordScopeP TR.Pure.slots_NonEmptyV1Q ⟨some sess⟩ ∧
     sess.state.remoteIdentity.isSome = true ∧
@@ -75,8 +76,7 @@ theorem recordCanonical_of_sendPending_step
     (hrc : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes sess)
     (hscope1 : TR.Pure.slots_RecordInScopeP ⟨some sess⟩)
     (_hscope2 : TR.Pure.slots_RecordScopeP TR.Pure.slots_NonEmptyV1Q ⟨some sess⟩)
-    (hsc : sess.state.senderChain = some sc)
-    (hwc : PendingWireRecCanon smState)
+    (hsc : sess.state.senderChain = some sc) (hwc : PendingWireRecCanon smState)
     (hstate_eq : smState = CryptoVerification.E2E.Record.encodeRecord
       ⟨some { sess with state := { sess.state with senderChain := some { sc with chainKey := nextCk }, pqRatchetState := newPqState } }⟩) :
     let sess' : Session (List (BitVec 8)) :=
@@ -89,8 +89,7 @@ theorem recordCanonical_of_sendPending_step
   have hpq_eq : sess₁.state.pqRatchetState = newPqState :=
     Symbolic.Swarm.TRREF.EncodeRecordPqInj.encodeRecord_pq_inj_of_eq hrc₁.1 hstate_eq h62₁
   have hpq_lt : newPqState.length < 2 ^ 32 := hpq_eq ▸ hq₁ sess₁ rfl
-  have henc_le :
-      (CryptoVerification.E2E.Record.encSession sess').length ≤
+  have henc_le : (CryptoVerification.E2E.Record.encSession sess').length ≤
         (CryptoVerification.E2E.Record.encodeRecord ⟨some sess'⟩).length := by
     unfold CryptoVerification.E2E.Record.encodeRecord
       CryptoVerification.E2E.Record.msgField CryptoVerification.E2E.Record.lenField
@@ -110,20 +109,17 @@ theorem recordCanonical_of_sendPending_step
     refine ⟨hrep1.1, ?_, hrep1.2.2.1, hrep1.2.2.2⟩
     intro sc₀ hsc₀; injection hsc₀ with hsc₀; subst hsc₀; exact hrep1.2.1 sc hsc
   · obtain ⟨hwf, hrc_len, hrc_mk, halice, hkyber, _, _⟩ := hrc.2.2
-    exact ⟨by dsimp [Session.Wf, sess']; exact hwf,
-      hrc_len, hrc_mk, halice, hkyber, hpq_lt, henc_lt⟩
+    exact ⟨by dsimp [Session.Wf, sess']; exact hwf, hrc_len, hrc_mk, halice, hkyber, hpq_lt, henc_lt⟩
 
 theorem snd_bka_ret_alice {r : ProtocolSetup} (hwf : ProtocolSetupWF r)
     {records : Participant → Option HwBytes} {accepted : List HwBytes} (retState : HwBytes)
     (hbka : BobRecordBaseKeyInAccepted r records accepted) :
-    BobRecordBaseKeyInAccepted r
-      (fun q => if q = r.alice then some retState else records q) accepted := by
+    BobRecordBaseKeyInAccepted r (fun q => if q = r.alice then some retState else records q) accepted := by
   intro rr hrr
   simp only [hwf.1.symm, ↓reduceIte] at hrr
   exact hbka rr hrr
 
-private theorem paddedVarint_zero_len_aux_sndP :
-    ∀ (k n : Nat), n < 128 ^ (k + 1) → (paddedVarint n 0).length ≤ k + 1
+private theorem paddedVarint_zero_len_aux_sndP : ∀ (k n : Nat), n < 128 ^ (k + 1) → (paddedVarint n 0).length ≤ k + 1
   | 0, n, h => by
     have h' : n < 128 := by simpa using h
     rw [paddedVarint]; simp [h']
@@ -136,8 +132,7 @@ private theorem paddedVarint_zero_len_aux_sndP :
       simp only [h', false_and, ↓reduceIte, List.length_cons]
       omega
 
-private theorem paddedVarint_zero_len_le_sndP (n : Nat) (h : n < 2 ^ 64) :
-    (paddedVarint n 0).length ≤ 10 :=
+private theorem paddedVarint_zero_len_le_sndP (n : Nat) (h : n < 2 ^ 64) : (paddedVarint n 0).length ≤ 10 :=
   paddedVarint_zero_len_aux_sndP 9 n (lt_of_lt_of_le h (by decide))
 
 private theorem fieldWF_bytes_sndP (t : Nat) (b : HwBytes) (h1 : 1 ≤ t) (h2 : t < 2 ^ 20)
@@ -171,8 +166,7 @@ private theorem trWireBytes_honestVar_sndP (addr pq : HwBytes) (f : WireFields) 
     trWireBytes addr canonicalVariation f pq = encodeWith (honestVar_sndP addr pq) f := by
   rw [DY.Libsignal.TripleRatchet.Refinement.trWireBytes_canonical]
   by_cases hpq : pq = [] <;> by_cases ha : addr = [] <;>
-    simp [encodeWith, honestVar_sndP, honestExtras_sndP, canonicalVariation,
-      FieldItem.encode, knownValue?, hpq, ha]
+    simp [encodeWith, honestVar_sndP, honestExtras_sndP, canonicalVariation, FieldItem.encode, knownValue?, hpq, ha]
 
 private theorem honestWF_honestVar_sndP (addr pq : HwBytes) (f : WireFields) (hv : f.version = 4)
     (hrk : f.ratchetKey.length = 32) (hc : f.counter < 2 ^ 32) (hpc : f.previousCounter < 2 ^ 32)
@@ -184,8 +178,7 @@ private theorem honestWF_honestVar_sndP (addr pq : HwBytes) (f : WireFields) (hv
   previousCounter := hpc
   items := by
     intro it hit
-    have hk : ∀ it ∈ honestExtras_sndP addr pq,
-        it = .extra 5 (.bytes pq) 0 0 ∨ it = .extra 6 (.bytes addr) 0 0 := by
+    have hk : ∀ it ∈ honestExtras_sndP addr pq, it = .extra 5 (.bytes pq) 0 0 ∨ it = .extra 6 (.bytes addr) 0 0 := by
       intro it h; unfold honestExtras_sndP at h; split at h <;> split at h <;> simp_all
     simp only [honestVar_sndP, List.cons_append, List.mem_cons, List.nil_append] at hit
     rcases hit with rfl | rfl | rfl | rfl | hit
@@ -217,13 +210,11 @@ private theorem varint_low_byte_eq_sndP (b : BitVec 8) :
   revert b; decide
 
 private theorem prost_varint_eq_encodeVarintAux_sndP :
-    ∀ (fuel : Nat) (v : BitVec 64), 0 < fuel → v.toNat < 2 ^ (7 * fuel) →
-      CryptoGames.LibsignalSessionApi.Prost.varint v.toNat =
+    ∀ (fuel : Nat) (v : BitVec 64), 0 < fuel → v.toNat < 2 ^ (7 * fuel) → varint v.toNat =
         CryptoVerification.LibsignalProtoCodec.encodeVarintAux fuel v
   | 0, _, hpos, _ => by omega
   | fuel + 1, v, _, h => by
-    unfold CryptoGames.LibsignalSessionApi.Prost.varint
-      CryptoVerification.LibsignalProtoCodec.encodeVarintAux
+    unfold varint CryptoVerification.LibsignalProtoCodec.encodeVarintAux
     by_cases hlt : v.toNat < 128
     · simp only [hlt, ↓reduceDIte, ↓reduceIte, List.cons.injEq, and_true]
       apply BitVec.eq_of_toNat_eq; simp
@@ -243,8 +234,7 @@ private theorem prost_varint_eq_encodeVarintAux_sndP :
           rw [Nat.mul_add, Nat.pow_add]; ring
         omega
 
-private theorem prost_varint_eq_encodeVarint_sndP (n : Nat) (hn : n < 2 ^ 64) :
-    CryptoGames.LibsignalSessionApi.Prost.varint n =
+private theorem prost_varint_eq_encodeVarint_sndP (n : Nat) (hn : n < 2 ^ 64) : varint n =
       CryptoVerification.LibsignalProtoCodec.encodeVarint (BitVec.ofNat 64 n) := by
   have hto : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
   have haux := prost_varint_eq_encodeVarintAux_sndP 10 (BitVec.ofNat 64 n) (by decide) (by omega)
@@ -256,8 +246,7 @@ private theorem prost_uint32Field_eq_sndP (tag : Nat) (htag : tag ≤ 8) (x : Op
   cases x with
   | none => rfl
   | some v =>
-    unfold CryptoGames.LibsignalSessionApi.Prost.uint32Field
-      CryptoVerification.LibsignalProtoCodec.encodeUint32Field
+    unfold CryptoGames.LibsignalSessionApi.Prost.uint32Field CryptoVerification.LibsignalProtoCodec.encodeUint32Field
       CryptoGames.LibsignalSessionApi.Prost.key CryptoVerification.LibsignalProtoCodec.encodeKey
       CryptoVerification.LibsignalProtoCodec.WireType.toNat
     dsimp only
@@ -276,8 +265,7 @@ private theorem prost_bytesField_eq_sndP (tag : Nat) (htag : tag ≤ 8) (x : Opt
   cases x with
   | none => rfl
   | some b =>
-    unfold CryptoGames.LibsignalSessionApi.Prost.bytesField
-      CryptoVerification.LibsignalProtoCodec.encodeBytesField
+    unfold CryptoGames.LibsignalSessionApi.Prost.bytesField CryptoVerification.LibsignalProtoCodec.encodeBytesField
       CryptoGames.LibsignalSessionApi.Prost.key CryptoVerification.LibsignalProtoCodec.encodeKey
       CryptoVerification.LibsignalProtoCodec.WireType.toNat
     dsimp only
@@ -292,25 +280,21 @@ theorem preKeySignalMessage_serialized_eq_preKeyWire
     (regId : BitVec 32) (preKeyId : Option (BitVec 32)) (spkId kpkId : BitVec 32)
     (ek ct : HwBytes) (baseKey : CryptoGames.LibsignalSession.PublicKey)
     (localId : CryptoGames.LibsignalSession.IdentityKey) (ik : HwBytes)
-    (msg : CryptoGames.LibsignalSession.SignalMessage)
-    (hbk : baseKey.serialize = ecKey ek)
-    (hik : localId.serialize = ik)
-    (hct_lt : (kyberKey ct).length < 2 ^ 64)
+    (msg : CryptoGames.LibsignalSession.SignalMessage) (hbk : baseKey.serialize = ecKey ek)
+    (hik : localId.serialize = ik) (hct_lt : (kyberKey ct).length < 2 ^ 64)
     (hmsg_lt : msg.serialized.length < 2 ^ 64) :
     wirePrekeyTag :: (PreKeySignalMessage.new 4#8 regId preKeyId spkId
       (some ⟨kpkId, kyberKey ct⟩) baseKey localId msg).serialized =
       preKeyWire preKeyId spkId kpkId regId ik ek ct msg.serialized := by
   unfold PreKeySignalMessage.new preKeyWire
-  dsimp only [Option.map_some,
-    CryptoGames.LibsignalSessionApi.ProtoPreKeySignalMessage.encode]
+  dsimp only [Option.map_some, CryptoGames.LibsignalSessionApi.ProtoPreKeySignalMessage.encode]
   rw [hbk, hik]
   have hbk_lt : (ecKey ek).length < 2 ^ 64 := by
     have h1 : baseKey.serialize.length = 33 := by simp [CryptoGames.LibsignalSession.PublicKey.serialize]
     have h2 := congrArg List.length hbk; omega
   have hik_lt : ik.length < 2 ^ 64 := by
     have h1 : localId.serialize.length = 33 := by
-      simp [CryptoGames.LibsignalSession.IdentityKey.serialize,
-        CryptoGames.LibsignalSession.PublicKey.serialize]
+      simp [CryptoGames.LibsignalSession.IdentityKey.serialize, CryptoGames.LibsignalSession.PublicKey.serialize]
     have h2 := congrArg List.length hik; omega
   congr 2
   rw [prost_uint32Field_eq_sndP 1 (by decide),
@@ -353,8 +337,7 @@ theorem sentBody_pending_wire (F : ShaCompress) (regId : BitVec 32)
         trWireBytes_honestVar_sndP]
   let mac := CryptoGames.LibsignalSession.computeMac F localId remote macKey
     (serializeContent protoSignalCodec 4#8 rk counter prevCounter ctext pqMsgBytes (some pqHarnessAddrBytes))
-  have hser_eq : innerMsg.serialized =
-      encodeWith (honestVar_sndP pqHarnessAddrBytes pqMsgBytes)
+  have hser_eq : innerMsg.serialized = encodeWith (honestVar_sndP pqHarnessAddrBytes pqMsgBytes)
         ⟨4, rk.bytes.toList, counter.toNat, prevCounter.toNat, ctext⟩ ++ mac :=
     congrArg (· ++ mac) hcontent_eq
   have hmac_len : mac.length = macLength := by
@@ -392,16 +375,13 @@ theorem getMessageSentAt_encTr_of_some {tr : ExecTrace} {p : Participant} {state
 theorem sndP_ret_cOooAll {interpretation : ExternInterpretation}
     {records : Participant → Option HwBytes} {p : Participant}
     {recBytes retState retMessage : HwBytes}
-    {sess : Session HwBytes} {pt coins : HwBytes}
-    (hall : COooAll records) (hcanon : PendingRecordCanon recBytes)
+    {sess : Session HwBytes} {pt coins : HwBytes} (hall : COooAll records) (hcanon : PendingRecordCanon recBytes)
     (hrc : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes sess)
-    (hwcanon : PendingWireRecCanon retState)
-    (hev : TR.SendRetCoinsCliPure.pureEvalSendWire (cryptoOf' interpretation)
+    (hwcanon : PendingWireRecCanon retState) (hev : TR.SendRetCoinsCliPure.pureEvalSendWire (cryptoOf' interpretation)
       (interpW interpretation) (spqrModelOf interpretation) sess (some pqHarnessAddrBytes)
       pt coins = some (retState, retMessage)) :
     COooAll (fun q => if q = p then some retState else records q) := by
-  obtain ⟨_, st', salt, msgPq, hsend, _, henc⟩ :=
-    TR.SendRetCoinsCliPure.pureEvalSendWire_some_inv hev
+  obtain ⟨_, st', salt, msgPq, hsend, _, henc⟩ := TR.SendRetCoinsCliPure.pureEvalSendWire_some_inv hev
   obtain ⟨hooo, hpqlen⟩ := ooo_of_pendingRecordCanon hcanon hrc
   obtain ⟨sess₁, hrc₁, -, -, -, h62⟩ := hwcanon
   have hpq := Symbolic.Swarm.TRREF.EncodeRecordPqInj.encodeRecord_pq_inj_of_eq hrc₁.1 henc h62

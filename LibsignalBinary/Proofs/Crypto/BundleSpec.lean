@@ -45,8 +45,8 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.BundleSpec
 
-open Carbon (Entails SepPersistent SepProp)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (Entails SepPersistent SepProp)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rNvNvNtNtNtCsb7bNH8B6C8Z_3aes5armv88features12features_aes8init_get10init_innerAtom
   rNvCshkD2QSGMpml_12libcrux_hmac4hmacAtom

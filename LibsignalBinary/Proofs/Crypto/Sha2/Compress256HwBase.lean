@@ -37,16 +37,16 @@ namespace LibsignalBinary.Proofs.Crypto.Sha2.Compress256HwBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac MachineRegs SimdRegs Reaches regsOwn ptsTo ptsToU128 Entails
   ptsTo_append sepConj_mono evalCryptoSha256Su0Val evalCryptoSha256Su1Val
   zipSimdLanes_true_32 lane32_foldl_range checkRODataRelocs realizeRODataBytes
   roDataAtomLoaded_realizes_bytes
 )
-open Carbon.Pure (
+open AtomSep.Pure (
   lanes8 lane8_eq_extractLsb' leBytes128_eq_lanes8 lane32_eq_extractLsb' eq_of_lane32_eq
 )
-open Carbon.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded)
 open CryptoGames.HMAC (ShaState)
 open LibsignalBinary.Generated.Crypto (
   rNvNtNtCsdxtPBhYKizk_4sha26sha25612aarch64_sha28compressAtom
@@ -103,9 +103,9 @@ open LibsignalBinary.Proofs.Crypto.Sha2.Compress256HwPure (
 private theorem realizeRODataBytes_noRelocs16 (atom : ObjDataAtom) (pl : LinkPlacement)
     (hrel : atom.relocs = []) (hsz : atom.size = 16) (hlen : atom.bytes.length = 16) :
     realizeRODataBytes atom pl = atom.bytes := by
-  unfold realizeRODataBytes Carbon.roDataChunks
+  unfold realizeRODataBytes AtomSep.roDataChunks
   rw [hrel, hsz]
-  dsimp only [Nat.zero_lt_succ, ↓reduceIte, Nat.sub_zero, Carbon.concatByteChunks]
+  dsimp only [Nat.zero_lt_succ, ↓reduceIte, Nat.sub_zero, AtomSep.concatByteChunks]
   rw [List.drop_zero]
   exact List.take_of_length_le (by omega)
 
@@ -187,7 +187,7 @@ private theorem blk64_ptsTo_quad (ptr : BitVec 64) (dq : Dfrac) (blk : List (Bit
   rw [ptsTo_append (by simp), length_u128ToBytesLE,
       ptsTo_append (by simp), length_u128ToBytesLE,
       ptsTo_append (by simp), length_u128ToBytesLE]
-  simp only [ptsTo_u128ToBytesLE_eq, Carbon.atomAddr_add_off_add, Nat.reduceAdd]
+  simp only [ptsTo_u128ToBytesLE_eq, AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
 
 /-! ## 2. Pure AdvSIMD / Crypto Evaluator Fold Lemmas -/
 
@@ -286,7 +286,7 @@ private theorem sha256Hash_false_eq (a e wk : BitVec 128) :
 
 attribute [local irreducible]
   revBytes32 simdRev32 simdAdd4S sha256Su0 sha256Su1 sha256QuadStep sha256SchedStep sha256KQuad
-  Arm64.sha256Hash Carbon.evalCryptoSha256Su0Val Carbon.evalCryptoSha256Su1Val Arm64.zipSimdLanes
+  Arm64.sha256Hash AtomSep.evalCryptoSha256Su0Val AtomSep.evalCryptoSha256Su1Val Arm64.zipSimdLanes
 
 /-! ## 3. Four-Segment Verification of the 99-Instruction Single-Block Kernel (`0x94..0x220`) -/
 
@@ -347,7 +347,7 @@ private theorem hw_seg0 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       let s0_1 := sha256SchedStep s0_0 s1_0 s2_0 s3_0
       let s1_1 := sha256SchedStep s1_0 s2_0 s3_0 s0_1
       HwSavedInv rbSave rb1 statePtr endPtr → rb1.x1 = bPtr + 64#64 →
-      rb1.pstate = Carbon.subPState (bPtr + 64#64) endPtr →
+      rb1.pstate = AtomSep.subPState (bPtr + 64#64) endPtr →
       rb1.simd.v1 = abcd0 → rb1.simd.v0 = efgh0 → rb1.simd.v10 = q2.1 → rb1.simd.v31 = q2.2 →
       rb1.simd.v30 = simdAdd4S s2_0 (sha256KQuad 2) → rb1.simd.v26 = s0_1 → rb1.simd.v27 = s1_1 →
       rb1.simd.v28 = sha256Su0 s2_0 s3_0 → rb1.simd.v29 = s3_0 →
@@ -389,7 +389,7 @@ private theorem hw_seg1 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {abcd0 efgh0 abcd2 efgh2 s2_0 s3_0 s0_1 s1_1 : BitVec 128}
     {R : SepProp} {post : BitVec 64 → SepProp}
     (hinv : HwSavedInv rbSave rb1 statePtr endPtr)
-    (hx1 : rb1.x1 = bPtr + 64#64) (hps : rb1.pstate = Carbon.subPState (bPtr + 64#64) endPtr)
+    (hx1 : rb1.x1 = bPtr + 64#64) (hps : rb1.pstate = AtomSep.subPState (bPtr + 64#64) endPtr)
     (hv1 : rb1.simd.v1 = abcd0) (hv0 : rb1.simd.v0 = efgh0)
     (hv10 : rb1.simd.v10 = abcd2) (hv31 : rb1.simd.v31 = efgh2)
     (hv30 : rb1.simd.v30 = simdAdd4S s2_0 (sha256KQuad 2))
@@ -405,7 +405,7 @@ private theorem hw_seg1 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       let s0_2 := sha256SchedStep s0_1 s1_1 s2_1 s3_1
       let s1_2 := sha256SchedStep s1_1 s2_1 s3_1 s0_2
       HwSavedInv rbSave rb2 statePtr endPtr → rb2.x1 = bPtr + 64#64 →
-      rb2.pstate = Carbon.subPState (bPtr + 64#64) endPtr →
+      rb2.pstate = AtomSep.subPState (bPtr + 64#64) endPtr →
       rb2.simd.v1 = abcd0 → rb2.simd.v0 = efgh0 → rb2.simd.v9 = q6.1 → rb2.simd.v31 = q6.2 →
       rb2.simd.v30 = simdAdd4S s2_1 (sha256KQuad 6) → rb2.simd.v26 = s0_2 → rb2.simd.v27 = s1_2 →
       rb2.simd.v28 = sha256Su0 s2_1 s3_1 → rb2.simd.v29 = s3_1 →
@@ -419,7 +419,7 @@ private theorem hw_seg1 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
        regsOwn rb1 ∗ R) post := by
   rcases hinv.ks with ⟨hk0, hk1, hk2, hk3, hk4, hk5, hk6, hk7, hk8, hk9, hk10, hk11, hk12, hk13, hk14, hk15⟩
   have hrb1 : rb1 = { rb1 with
-      x1 := bPtr + 64#64, pstate := Carbon.subPState (bPtr + 64#64) endPtr,
+      x1 := bPtr + 64#64, pstate := AtomSep.subPState (bPtr + 64#64) endPtr,
       simd := { rb1.simd with
         v1 := abcd0, v0 := efgh0, v10 := abcd2, v31 := efgh2,
         v30 := simdAdd4S s2_0 (sha256KQuad 2), v26 := s0_1, v27 := s1_1,
@@ -443,7 +443,7 @@ private theorem hw_seg2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {abcd0 efgh0 abcd6 efgh6 s2_1 s3_1 s0_2 s1_2 : BitVec 128}
     {R : SepProp} {post : BitVec 64 → SepProp}
     (hinv : HwSavedInv rbSave rb2 statePtr endPtr)
-    (hx1 : rb2.x1 = bPtr + 64#64) (hps : rb2.pstate = Carbon.subPState (bPtr + 64#64) endPtr)
+    (hx1 : rb2.x1 = bPtr + 64#64) (hps : rb2.pstate = AtomSep.subPState (bPtr + 64#64) endPtr)
     (hv1 : rb2.simd.v1 = abcd0) (hv0 : rb2.simd.v0 = efgh0)
     (hv9 : rb2.simd.v9 = abcd6) (hv31 : rb2.simd.v31 = efgh6)
     (hv30 : rb2.simd.v30 = simdAdd4S s2_1 (sha256KQuad 6))
@@ -459,7 +459,7 @@ private theorem hw_seg2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       let s1_3 := sha256SchedStep s1_2 s2_2 s3_2 s0_3
       let q10 := sha256QuadStep q9.1 q9.2 (simdAdd4S s1_2 (sha256KQuad 9))
       HwSavedInv rbSave rb3 statePtr endPtr → rb3.x1 = bPtr + 64#64 →
-      rb3.pstate = Carbon.subPState (bPtr + 64#64) endPtr →
+      rb3.pstate = AtomSep.subPState (bPtr + 64#64) endPtr →
       rb3.simd.v1 = abcd0 → rb3.simd.v0 = efgh0 → rb3.simd.v31 = q10.1 → rb3.simd.v8 = q10.2 →
       rb3.simd.v30 = simdAdd4S s2_2 (sha256KQuad 10) → rb3.simd.v26 = s0_3 → rb3.simd.v27 = s1_3 →
       rb3.simd.v28 = sha256Su0 s2_2 s3_2 → rb3.simd.v29 = s3_2 →
@@ -473,7 +473,7 @@ private theorem hw_seg2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
        regsOwn rb2 ∗ R) post := by
   rcases hinv.ks with ⟨hk0, hk1, hk2, hk3, hk4, hk5, hk6, hk7, hk8, hk9, hk10, hk11, hk12, hk13, hk14, hk15⟩
   have hrb2 : rb2 = { rb2 with
-      x1 := bPtr + 64#64, pstate := Carbon.subPState (bPtr + 64#64) endPtr,
+      x1 := bPtr + 64#64, pstate := AtomSep.subPState (bPtr + 64#64) endPtr,
       simd := { rb2.simd with
         v1 := abcd0, v0 := efgh0, v9 := abcd6, v31 := efgh6,
         v30 := simdAdd4S s2_1 (sha256KQuad 6), v26 := s0_2, v27 := s1_2,
@@ -497,7 +497,7 @@ private theorem hw_seg3 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {abcd0 efgh0 abcd10 efgh10 s2_2 s3_2 s0_3 s1_3 : BitVec 128}
     {R : SepProp} {post : BitVec 64 → SepProp}
     (hinv : HwSavedInv rbSave rb3 statePtr endPtr)
-    (hx1 : rb3.x1 = bPtr + 64#64) (hps : rb3.pstate = Carbon.subPState (bPtr + 64#64) endPtr)
+    (hx1 : rb3.x1 = bPtr + 64#64) (hps : rb3.pstate = AtomSep.subPState (bPtr + 64#64) endPtr)
     (hv1 : rb3.simd.v1 = abcd0) (hv0 : rb3.simd.v0 = efgh0)
     (hv31 : rb3.simd.v31 = abcd10) (hv8 : rb3.simd.v8 = efgh10)
     (hv30 : rb3.simd.v30 = simdAdd4S s2_2 (sha256KQuad 10))
@@ -513,7 +513,7 @@ private theorem hw_seg3 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       let q15 := sha256QuadStep q14.1 q14.2 (simdAdd4S s2_3 (sha256KQuad 14))
       let q16 := sha256QuadStep q15.1 q15.2 (simdAdd4S s3_3 (sha256KQuad 15))
       HwSavedInv rbSave rb4 statePtr endPtr → rb4.x1 = bPtr + 64#64 →
-      rb4.pstate = Carbon.subPState (bPtr + 64#64) endPtr →
+      rb4.pstate = AtomSep.subPState (bPtr + 64#64) endPtr →
       rb4.simd.v1 = simdAdd4S q16.1 abcd0 → rb4.simd.v0 = simdAdd4S q16.2 efgh0 →
       Reaches onExit
         (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha25612aarch64_sha28compressAtom.id + 0x220#64)
@@ -525,7 +525,7 @@ private theorem hw_seg3 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
        regsOwn rb3 ∗ R) post := by
   rcases hinv.ks with ⟨hk0, hk1, hk2, hk3, hk4, hk5, hk6, hk7, hk8, hk9, hk10, hk11, hk12, hk13, hk14, hk15⟩
   have hrb3 : rb3 = { rb3 with
-      x1 := bPtr + 64#64, pstate := Carbon.subPState (bPtr + 64#64) endPtr,
+      x1 := bPtr + 64#64, pstate := AtomSep.subPState (bPtr + 64#64) endPtr,
       simd := { rb3.simd with
         v1 := abcd0, v0 := efgh0, v31 := abcd10, v8 := efgh10,
         v30 := simdAdd4S s2_2 (sha256KQuad 10), v26 := s0_3, v27 := s1_3,
@@ -556,7 +556,7 @@ theorem hw_one_block {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hcont : ∀ rb' : MachineRegs,
       HwSavedInv rbSave rb' statePtr endPtr →
       rb'.x1 = bPtr + 64#64 →
-      rb'.pstate = Carbon.subPState (bPtr + 64#64) endPtr →
+      rb'.pstate = AtomSep.subPState (bPtr + 64#64) endPtr →
       rb'.simd.v1 = (packSha256State128 (sha256CompressState curSt blk)).1 →
       rb'.simd.v0 = (packSha256State128 (sha256CompressState curSt blk)).2 →
       Reaches onExit

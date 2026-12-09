@@ -38,8 +38,8 @@ public section
 namespace LibsignalBinary.Proofs.Common.PoolPotentialCoreWire
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails AbiCallOk ptsTo pure_sepConj_elim_left pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp SepPersistent Entails AbiCallOk ptsTo pure_sepConj_elim_left pure_sepConj_intro_left)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (rdlAllocSpec rdlReallocGrowSpec rustNoAllocShimSpec)

@@ -13,14 +13,7 @@ public import Computational.Proofs.WordRAM.Compile.InlineOps  -- proof-setup: al
 public import Computational.Proofs.WordRAM.Compile.Templates.BlobEqW  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.LoopBaseExt  -- proof-setup: allow-public-import
 
-/-!
-# Inline blob-equality entries (lane L1a)
-
-Untrusted. The length-first in-RAM `codeBlobEq` generator of `Templates/BlobEqW` is already
-macro-free; `gen_blobEq` is stated for an arbitrary macro table `M`. This file repackages any
-`BlobEqSpec` table as an `InlineTbl` and proves it `OK`; `atomicBlobEqTbl` is the instance for
-`AtomicPureOp` (`pbytesEq`, `bytesEq`).
--/
+/-! # Inline blob-equality entries (lane L1a) -/
 
 public section
 
@@ -28,77 +21,115 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Compile.InlineBlobEq
 
-open _root_.ReductionDsl (Sig Ops AtomicPureOp atomicSig atomicPureOps)
-open _root_.MainSecurity (BitCodec)
-open Computational.Proofs.WordRAM.Compile.InlineOps (InlineOp InlineTbl)
-open Computational.Proofs.WordRAM.Compile.Templates.BlobEqW (BlobEqSpec codeBlobEq gen_blobEq
-  atomicPureBlobEq?)
-open Computational.Proofs.WordRAM.Compile.MacroExt (opReq)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
+open _root_.ReductionDsl (Sig Ty Ops Expr Env atomicSig atomicPureOps)
+open _root_.MainSecurity (BitCodec RAMMacros)
+open Interface (Repr)
+open ExprCompile (Gen ExtCode loopX)
+open ExprCompileOn (ExtOKOn)
+open InlineOps (InlineOp InlineTbl withInlineE extOKOn_withInlineE_covers)
+open LoopBaseExt (loopBase)
+open Templates.BlobEqW (BlobEqSpec codeBlobEq gen_blobEq atomicPureBlobEq?
+  blobEqFin blobEqFin_detBT4 castDomProd)
+open MacroExt (opReq)
+open MacroWord.Ser (sEnc)
+open Touched.Basic (GenOKT ExtOKOnT genTouched_un InlineOp.OKT InlineTbl.OKT)
 
 variable {S : Sig} {O : Ops S}
 
-/-- The inline entry of a blob-equality op. -/
 @[expose] def blobEqOp (w : Nat) {enc : (b : S.Base) → S.den b → List Bool} {o : O.Op}
-    (sp : BlobEqSpec enc o) : InlineOp O o where
-  code := codeBlobEq w
-  len := fun la => la + 48
-  req := opReq
-  x := sp.extra w
+    (sp : BlobEqSpec enc o) : InlineOp O o :=
+  ⟨codeBlobEq w, (· + 48), opReq, sp.extra w⟩
 
-/-- Inline table from a `BlobEqSpec` table. -/
 @[expose] def blobEqTbl (w : Nat) {enc : (b : S.Base) → S.den b → List Bool}
-    (spec? : (o : O.Op) → Option (BlobEqSpec enc o)) : InlineTbl O := fun o =>
-  (spec? o).map (blobEqOp w)
-
-theorem blobEqOp_OK (w B : Nat) {enc : (b : S.Base) → S.den b → List Bool} {o : O.Op}
-    (sp : BlobEqSpec enc o) : (blobEqOp w sp).OK w enc B :=
-  fun _M _Γ a ga la ra Xa hA => gen_blobEq o sp a ga la ra Xa hA
+    (spec? : (o : O.Op) → Option (BlobEqSpec enc o)) : InlineTbl O :=
+  fun o => (spec? o).map (blobEqOp w)
 
 theorem blobEqTbl_OK (w B : Nat) {enc : (b : S.Base) → S.den b → List Bool}
-    (spec? : (o : O.Op) → Option (BlobEqSpec enc o)) : (blobEqTbl w spec?).OK w enc B := by
-  intro o io h
-  unfold blobEqTbl at h
-  cases hs : spec? o with
-  | none => rw [hs] at h; cases h
-  | some sp =>
-    rw [hs] at h
-    cases h
-    exact blobEqOp_OK w B sp
+    (spec? : (o : O.Op) → Option (BlobEqSpec enc o)) :
+    (blobEqTbl w spec?).OK w enc B := fun o _ h => by
+  unfold blobEqTbl at h; cases hs : spec? o <;> rw [hs] at h <;> cases h
+  exact fun _ _ => gen_blobEq o _
 
 theorem blobEqTbl_covers (w : Nat) {enc : (b : S.Base) → S.den b → List Bool}
     (spec? : (o : O.Op) → Option (BlobEqSpec enc o)) {o : O.Op} {sp : BlobEqSpec enc o}
     (h : spec? o = some sp) : (blobEqTbl w spec?).Covers o := by
-  simp [InlineTbl.Covers, blobEqTbl, h]
+  unfold InlineTbl.Covers blobEqTbl; rw [h]; exact Option.some_ne_none _
 
-/-- `AtomicPureOp` instance (`pbytesEq`, `bytesEq`). -/
 @[expose] def atomicBlobEqTbl (w ℓ : Nat) (Pt : Type) [BitCodec Pt] :
     InlineTbl (atomicPureOps ℓ Pt) :=
   blobEqTbl w (atomicPureBlobEq? ℓ Pt)
 
 theorem atomicBlobEqTbl_OK (w B ℓ : Nat) (Pt : Type) [BitCodec Pt] :
-    (atomicBlobEqTbl w ℓ Pt).OK w (@sEnc (atomicSig ℓ Pt) _) B :=
-  blobEqTbl_OK w B _
+    (atomicBlobEqTbl w ℓ Pt).OK w (@sEnc (atomicSig ℓ Pt) _) B := blobEqTbl_OK w B _
 
-/-- The loop base contributes all bounded-loop fields under **any** macro table `M` (its loop
-templates never issue macro calls); its `.op` hole is a placeholder, hence `ExtOKOn ⊥`. -/
-theorem loopBase_extOKOn {w B : Nat} {M : _root_.MainSecurity.RAMMacros}
+private theorem repr_cast_prod {w hb hp x : Nat} {enc : (b : S.Base) → S.den b → List Bool}
+    {mem : Nat → Nat} {t : Ty S} {b₁ b₂ : S.Base} (h : t = .prod (.base b₁) (.base b₂))
+    {v : t.denote} (hr : Repr w enc hb hp mem t v x) :
+    Repr w enc hb hp mem (.prod (.base b₁) (.base b₂)) (castDomProd h v) x := by
+  cases h; exact hr
+
+theorem blobEqOp_OKT (w B : Nat) {enc : (b : S.Base) → S.den b → List Bool} {o : O.Op}
+    (sp : BlobEqSpec enc o) : InlineOp.OKT w enc B (blobEqOp w sp) :=
+  InlineOp.OKT.of_OK (fun _ _ => gen_blobEq o sp) fun M _ a _ la _ _ hA =>
+    genTouched_un (Expr.op o a) a (fun _ dst oF => blobEqFin w dst oF) 48
+      (fun ρ => sp.extra w (a.eval ρ)) hA le_rfl
+      (fun _ => by simp only [Expr.cost, blobEqOp, Nat.mul_add]; omega) (fun _ h => h.1)
+      fun p _ dst room oP hroom hblk ρ hb _ spec _ _ =>
+        let xy := castDomProd sp.hdom (a.eval ρ)
+        (blobEqFin_detBT4 (spec := spec) (w := w) (M := M) (p := p) (enc := enc) xy.1 xy.2 hb
+          dst room (oP + la) (max 1 (max w (max dst (oP + la + 48)))) hroom hblk
+          (by omega) (by omega) (by omega) (by omega)).toBlockExitsTouched.mono
+          (fun _ _ ⟨⟨_, _, hb0, hw, hbh, hfit, _⟩, _, hr⟩ =>
+            ⟨⟨hw, hb0, hbh, hfit⟩, repr_cast_prod sp.hdom hr⟩) (fun _ _ _ => le_rfl)
+
+theorem blobEqTbl_OKT (w B : Nat) {enc : (b : S.Base) → S.den b → List Bool}
+    (spec? : (o : O.Op) → Option (BlobEqSpec enc o)) :
+    InlineTbl.OKT w enc B (blobEqTbl w spec?) := fun o _ h => by
+  unfold blobEqTbl at h; cases hs : spec? o <;> rw [hs] at h <;> cases h
+  exact blobEqOp_OKT w B _
+
+theorem atomicBlobEqTbl_OKT (w B ℓ : Nat) (Pt : Type) [BitCodec Pt] :
+    InlineTbl.OKT w (@sEnc (atomicSig ℓ Pt) _) B (atomicBlobEqTbl w ℓ Pt) :=
+  blobEqTbl_OKT w B _
+
+theorem loopBase_extOKOn {w B : Nat} {M : RAMMacros}
     {enc : (b : S.Base) → S.den b → List Bool} (hB : 28 ≤ B) :
-    Computational.Proofs.WordRAM.Compile.ExprCompileOn.ExtOKOn (fun _ => False) w M enc B (Computational.Proofs.WordRAM.Compile.LoopBaseExt.loopBase O) where
-  findB_ok K l q _ _ _ _ _ _ _ _ hl hq := Computational.Proofs.WordRAM.Compile.Templates.ListSearch.gen_findB K l q hl hq (by omega)
-  anyB_ok K l q _ _ _ _ _ _ _ _ hl hq := Computational.Proofs.WordRAM.Compile.Templates.ListSearch.gen_anyB K l q hl hq (by omega)
-  mapB_ok K l f _ _ _ _ _ _ _ _ hl hf := Computational.Proofs.WordRAM.Compile.Templates.ListMap.gen_mapB K l f hl hf hB
-  foldrB_ok K l z f _ _ _ _ _ _ _ _ _ _ _ _ hl hz hf := Computational.Proofs.WordRAM.Compile.Templates.ListMap.gen_foldrB K l z f hl hz hf (by omega)
+    ExtOKOn (fun _ => False) w M enc B (loopBase O) where
+  findB_ok K l q _ _ _ _ _ _ _ _ hl hq := Templates.ListSearch.gen_findB K l q hl hq (by omega)
+  anyB_ok K l q _ _ _ _ _ _ _ _ hl hq := Templates.ListSearch.gen_anyB K l q hl hq (by omega)
+  mapB_ok K l f _ _ _ _ _ _ _ _ hl hf := Templates.ListMap.gen_mapB K l f hl hf hB
+  foldrB_ok K l z f _ _ _ _ _ _ _ _ _ _ _ _ hl hz hf :=
+    Templates.ListMap.gen_foldrB K l z f hl hz hf (by omega)
   op_ok _ _ _ _ _ _ h _ := h.elim
 
-/-- **Macro-free `ExtCode` from an inline table**: loop templates plus table entries; correct on
-exactly the covered ops under any macro table (in particular `RAMMacros.none`). -/
-@[expose] def inlineE (t : InlineTbl O) : Computational.Proofs.WordRAM.Compile.ExprCompile.ExtCode O :=
-  Computational.Proofs.WordRAM.Compile.InlineOps.withInlineE (Computational.Proofs.WordRAM.Compile.LoopBaseExt.loopBase O) t
+@[expose] def inlineE (t : InlineTbl O) : ExtCode O := withInlineE (loopBase O) t
 
-theorem inlineE_extOKOn {w B : Nat} {M : _root_.MainSecurity.RAMMacros}
+theorem inlineE_extOKOn {w B : Nat} {M : RAMMacros}
     {enc : (b : S.Base) → S.den b → List Bool} (t : InlineTbl O) (hB : 28 ≤ B)
-    (ht : t.OK w enc B) : Computational.Proofs.WordRAM.Compile.ExprCompileOn.ExtOKOn t.Covers w M enc B (inlineE t) :=
-  Computational.Proofs.WordRAM.Compile.InlineOps.extOKOn_withInlineE_covers _ t (loopBase_extOKOn hB) ht
+    (ht : t.OK w enc B) : ExtOKOn t.Covers w M enc B (inlineE t) :=
+  extOKOn_withInlineE_covers _ t (loopBase_extOKOn hB) ht
+
+theorem loopBase_extOKOnT_of_search {w B : Nat} {M : RAMMacros}
+    {enc : (b : S.Base) → S.den b → List Bool} (hB : 28 ≤ B)
+    (hFindB : ∀ {Γ : List (Ty S)} {t : Ty S} (K : Nat) (l : Expr O Γ (.list t))
+      (q : Expr O (t :: Γ) .bool) (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat)
+      (gq : Gen) (lq rq : Nat) (Xq : Env (t :: Γ) → Nat),
+      GenOKT w M enc B gl ll rl Xl l → GenOKT w M enc B gq lq rq Xq q →
+      GenOKT w M enc B ((loopBase O).findB K gl ll gq lq) ((loopBase O).findBLen K ll lq)
+        ((loopBase O).findBReq K rl rq)
+        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.findB K l q))
+    (hAnyB : ∀ {Γ : List (Ty S)} {t : Ty S} (K : Nat) (l : Expr O Γ (.list t))
+      (q : Expr O (t :: Γ) .bool) (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat)
+      (gq : Gen) (lq rq : Nat) (Xq : Env (t :: Γ) → Nat),
+      GenOKT w M enc B gl ll rl Xl l → GenOKT w M enc B gq lq rq Xq q →
+      GenOKT w M enc B ((loopBase O).anyB K gl ll gq lq) ((loopBase O).anyBLen K ll lq)
+        ((loopBase O).anyBReq K rl rq)
+        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.anyB K l q)) :
+    ExtOKOnT (fun _ => False) w M enc B (loopBase O) where
+  findB_ok := hFindB; anyB_ok := hAnyB
+  mapB_ok K l f _ _ _ _ _ _ _ _ hl hf := Templates.ListMap.gen_mapB_OKT K l f hl hf hB
+  foldrB_ok K l z f _ _ _ _ _ _ _ _ _ _ _ _ hl hz hf :=
+    Templates.ListMap.gen_foldrB_OKT K l z f hl hz hf (by omega)
+  op_ok _ _ _ _ _ _ h := h.elim
 
 end Computational.Proofs.WordRAM.Compile.InlineBlobEq

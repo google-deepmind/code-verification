@@ -36,14 +36,12 @@ import Symbolic.Proofs.Swarm.CREF.TR.PureCanon
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR
 import Symbolic.Proofs.Swarm.CREF.TR.RecvHistStepTR2
 import Symbolic.Proofs.Swarm.CREF.TR.SlotsZ6Pure
-import Symbolic.Proofs.Swarm.CREF.Cli.World.XplTransferPure
+public import Symbolic.Proofs.Swarm.CREF.Cli.World.XplTransferPure -- proof-setup: allow-public-import
 
 /-!
 # Quiet Trace Extension Transfer Lemmas
 
-Defines `QuietExt` for trace extensions that add no session state, session PQXDH, Triple Ratchet,
-or composed events, and proves invariance of `PureAliceInitPending`, `PureCRecRel`, `PureCRecRelH`,
-`availableStates`, and `CHist`.
+Re-exports `PureXplQuiet` under `IniSndPure.XplQuiet` and proves `ini_pureCRecRelH_mono`.
 -/
 
 public section
@@ -60,138 +58,40 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 
 namespace XplQuiet
 
-open TripleRatchet (TREvent TRState)
-open PQXDH (PQXDHEvent)
+abbrev QStE := PureXplQuiet.QStE
+abbrev QTrE := PureXplQuiet.QTrE
+abbrev QCE := PureXplQuiet.QCE
+abbrev QuietExt := @PureXplQuiet.QuietExt
+abbrev quietExt_len := @PureXplQuiet.quietExt_len
+abbrev quietExt_at?_lt := @PureXplQuiet.quietExt_at?_lt
+abbrev at?_none_of_ge := @PureXplQuiet.at?_none_of_ge
+abbrev quietExt_refl := @PureXplQuiet.quietExt_refl
+abbrev quietExt_trans := @PureXplQuiet.quietExt_trans
+abbrev quietExt_of_noSessionEffect := @PureXplQuiet.quietExt_of_noSessionEffect
+abbrev quietExt_of_movesFrom := @PureXplQuiet.quietExt_of_movesFrom
+abbrev quietExt_st := @PureXplQuiet.quietExt_st
+abbrev quietExt_tr := @PureXplQuiet.quietExt_tr
+abbrev q_getGlobalState_fst := @PureXplQuiet.q_getGlobalState_fst
+abbrev quiet_getLocalState := @PureXplQuiet.quiet_getLocalState
+abbrev q_all_congr_mem := @PureXplQuiet.q_all_congr_mem
+abbrev q_any_congr_mem := @PureXplQuiet.q_any_congr_mem
+abbrev quiet_isCurrentSnapshot := @PureXplQuiet.quiet_isCurrentSnapshot
+abbrev quiet_someEventOnTraceB := @PureXplQuiet.quiet_someEventOnTraceB
+abbrev quiet_eventLoggedAt := @PureXplQuiet.quiet_eventLoggedAt
+abbrev quiet_getMessageSentAt := @PureXplQuiet.quiet_getMessageSentAt
+abbrev quiet_bobDoneBaseKeys := @PureXplQuiet.quiet_bobDoneBaseKeys
+abbrev quiet_trNsBound := @PureXplQuiet.quiet_trNsBound
+abbrev quiet_trRecordStateInv := @PureXplQuiet.quiet_trRecordStateInv
+abbrev quiet_pureAliceInitPending := @PureXplQuiet.quiet_pureAliceInitPending
+abbrev quiet_pureCRecRel := @PureXplQuiet.quiet_pureCRecRel
+abbrev quiet_availableStates := @PureXplQuiet.quiet_availableStates
+abbrev quiet_cHist := @PureXplQuiet.quiet_cHist
 
-abbrev QStE := PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
-abbrev QTrE := ProtocolEvent.ExecEntryT TREvent
-abbrev QCE := ProtocolEvent.ExecEntryT ComposedEvent
-
-/-- `tr'` extends `tr` without adding session state, session PQXDH, Triple Ratchet, or composed events. -/
-@[expose] def QuietExt (tr tr' : ExecTrace) : Prop :=
-  tr ≤ tr' ∧ ∀ i, tr.length ≤ i → i < tr'.length →
-    (tr'.at? i : Option QStE) = none ∧ Symbolic.Proofs.Swarm.CREF.Cli.MoveBrkLemmas.NonSessionPQAt tr' i ∧
-      (tr'.at? i : Option QTrE) = none ∧ (tr'.at? i : Option QCE) = none
-
-theorem quietExt_len {tr tr' : ExecTrace} (h : QuietExt tr tr') : tr.length ≤ tr'.length :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quietExt_len h
-
-theorem quietExt_at?_lt {EntryT : Type} [TraceEntryHas EntryT ExecTrace.Entry] {tr tr' : ExecTrace}
-    (h : QuietExt tr tr') {j : Nat} (hj : j < tr.length) :
-    (tr'.at? j : Option EntryT) = tr.at? j :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quietExt_at?_lt h hj
-
-theorem at?_none_of_ge {EntryT : Type} [TraceEntryHas EntryT ExecTrace.Entry]
-    {tr : ExecTrace} {j : Nat} (hj : tr.length ≤ j) : (tr.at? j : Option EntryT) = none :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.at?_none_of_ge hj
-
-theorem quietExt_refl (tr : ExecTrace) : QuietExt tr tr :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quietExt_refl tr
-
-theorem quietExt_trans {tr₁ tr₂ tr₃ : ExecTrace} (h₁ : QuietExt tr₁ tr₂) (h₂ : QuietExt tr₂ tr₃) :
-    QuietExt tr₁ tr₃ :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quietExt_trans h₁ h₂
-
-theorem quietExt_of_noSessionEffect {tr : ExecTrace} {m : Move} (h : NoSessionEffect tr m) :
-    QuietExt tr (m.next tr) :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quietExt_of_noSessionEffect h
-
-theorem quietExt_of_movesFrom :
-    ∀ (tr : ExecTrace) (δ : List Move), MovesFrom (fun tr m => NoSessionEffect tr m) tr δ →
-      QuietExt tr (runMoves δ tr).1 :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quietExt_of_movesFrom
-
-theorem quietExt_st {tr tr' : ExecTrace} (h : QuietExt tr tr') (j : Nat) :
-    (tr'.at? j : Option QStE) = tr.at? j :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quietExt_st h j
-
-theorem quietExt_tr {tr tr' : ExecTrace} (h : QuietExt tr tr') (j : Nat) :
-    (tr'.at? j : Option QTrE) = tr.at? j :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quietExt_tr h j
-
-theorem q_run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    ((x >>= f).run tr).1 =
+theorem q_run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) : ((x >>= f).run tr).1 =
       match (x.run tr).1 with
       | none => none
       | some a => ((f a).run (x.run tr).2.val).1 := by
-  rw [Symbolic.Swarm.CREF.CliPure.PureXplQuiet.q_run_bind_fst]; cases (x.run tr).1 <;> rfl
-
-theorem q_getGlobalState_fst (stateIdx : Nat) (tr : ExecTrace) :
-    ((PersistentGlobalState.getGlobalState stateIdx :
-      Traceful (PersistentLocalState.LocalState TRState)).run tr).1 =
-      (tr.at? stateIdx : Option QStE).map (·.st) :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.q_getGlobalState_fst stateIdx tr
-
-theorem quiet_getLocalState {tr tr' : ExecTrace} (h : QuietExt tr tr') (p : Participant)
-    (stateIdx : Nat) :
-    ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run tr').1 =
-      ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run tr).1 :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quiet_getLocalState h p stateIdx
-
-theorem q_all_congr_mem {l : List Nat} {f g : Nat → Bool} (h : ∀ j ∈ l, f j = g j) :
-    l.all f = l.all g :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.q_all_congr_mem h
-
-theorem q_any_congr_mem {l : List Nat} {f g : Nat → Bool} (h : ∀ j ∈ l, f j = g j) :
-    l.any f = l.any g :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.q_any_congr_mem h
-
-theorem quiet_isCurrentSnapshot {tr tr' : ExecTrace} (h : QuietExt tr tr') (stateIdx : Nat) :
-    TripleRatchet.isCurrentSnapshot tr' stateIdx = TripleRatchet.isCurrentSnapshot tr stateIdx :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quiet_isCurrentSnapshot h stateIdx
-
-theorem quiet_someEventOnTraceB {tr tr' : ExecTrace} (h : QuietExt tr tr') (P : TREvent → Bool) :
-    (TripleRatchet.anyEventOnTrace TripleRatchet.TREvent) tr' P = (TripleRatchet.anyEventOnTrace TripleRatchet.TREvent) tr P :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quiet_someEventOnTraceB h P
-
-theorem quiet_eventLoggedAt {tr tr' : ExecTrace} (h : QuietExt tr tr') (ev : TREvent) (i : Nat) :
-    tr'.EventLoggedAt ev i ↔ tr.EventLoggedAt ev i :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quiet_eventLoggedAt h ev i
-
-theorem quiet_getMessageSentAt {tr tr' : ExecTrace} (h : QuietExt tr tr') {i : Nat} {x : DY.Bytes}
-    (hi : tr.getMessageSentAt i = some x) : tr'.getMessageSentAt i = some x :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quiet_getMessageSentAt h hi
-
-theorem quiet_bobDoneBaseKeys {tr tr' : ExecTrace} (h : QuietExt tr tr') :
-    bobDoneBaseKeys tr' = bobDoneBaseKeys tr :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quiet_bobDoneBaseKeys h
-
-theorem quiet_trNsBound {r : ProtocolSetup} {ms ms' : List Move} {sent : List HwBytes}
-    (h : QuietExt (runTraceMoves r ms) (runTraceMoves r ms')) (hns : TR.TRNsBound r ms sent) :
-    TR.TRNsBound r ms' sent :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quiet_trNsBound h hns
-
-theorem quiet_trRecordStateInv {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {Z : TR.PureTRSlots} {g : Ghost} {ms ms' : List Move} {records : Participant → Option HwBytes}
-    (h : QuietExt (runTraceMoves r ms) (runTraceMoves r ms'))
-    (hrsi : TR.PureTRRecordStateInv interpretation r S Z g ms records) :
-    TR.PureTRRecordStateInv interpretation r S Z g ms' records :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quiet_trRecordStateInv h hrsi
-
-theorem quiet_pureAliceInitPending {interpretation : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {ms ms' : List Move} {rec : HwBytes}
-    (h : QuietExt (runTraceMoves r ms) (runTraceMoves r ms'))
-    (hp : PureAliceInitPending interpretation r S g ms rec) :
-    PureAliceInitPending interpretation r S g ms' rec :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quiet_pureAliceInitPending h hp
-
-theorem quiet_pureCRecRel {interpretation : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {ms ms' : List Move} {p : Participant} {b : HwBytes}
-    (h : QuietExt (runTraceMoves r ms) (runTraceMoves r ms'))
-    (hc : PureCRecRel interpretation r S g ms p b) :
-    PureCRecRel interpretation r S g ms' p b :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quiet_pureCRecRel h hc
-
-theorem quiet_availableStates {r : ProtocolSetup} {tr tr' : ExecTrace} (h : QuietExt tr tr')
-    {st : TRState}
-    (hst : st ∈ DY.Libsignal.Composed.Refinement.availableStates r tr') :
-    st ∈ DY.Libsignal.Composed.Refinement.availableStates r tr :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quiet_availableStates h hst
-
-theorem quiet_cHist {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ms ms' : List Move} (h : QuietExt (runTraceMoves r ms) (runTraceMoves r ms'))
-    (hc : CHist interpretation r S g ms) : CHist interpretation r S g ms' :=
-  Symbolic.Swarm.CREF.CliPure.PureXplQuiet.quiet_cHist h hc
+  rw [PureXplQuiet.q_run_bind_fst]; cases (x.run tr).1 <;> rfl
 
 end XplQuiet
 

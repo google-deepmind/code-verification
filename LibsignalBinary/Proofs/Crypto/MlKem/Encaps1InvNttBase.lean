@@ -43,8 +43,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNttBase
 open Arm64 (Reg VReg leBytes32 leBytes64 leBytes128 word32OfBytesLE)
 open Arm64.Obj (pageOf)
 open Arm64.Process (ProcessOutcome)
-open Carbon (MachineRegs SepProp Dfrac Reaches regsOwn ptsTo ptsToUninit)
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded relocSiteAt roDataAtomLoaded_extract_slice)
+open AtomSep (MachineRegs SepProp Dfrac Reaches regsOwn ptsTo ptsToUninit)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded relocSiteAt roDataAtomLoaded_extract_slice)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom
   libcrux_ml_kem_cst16_off1b0Atom libcrux_ml_kem_cst16_off1c0Atom)
@@ -89,42 +89,42 @@ private theorem trunc32_zext64_16 (x : BitVec 16) :
 
 theorem evalPure_movz32_shift0 (pc : BitVec 64) (rd : Reg) (imm16 : BitVec 16)
     (rb : MachineRegs) (_hrd : rd ≠ .sp) :
-    Carbon.evalPureInstr? pc (.moveWide .W32 .MOVZ rd imm16 0) rb =
+    AtomSep.evalPureInstr? pc (.moveWide .W32 .MOVZ rd imm16 0) rb =
       some (pc + 4#64, rb.writeReg32 rd (imm16.zeroExtend 32)) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalMoveWidePure,
-    Carbon.MachineRegs.writeReg, Carbon.MachineRegs.writeReg32]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalMoveWidePure,
+    AtomSep.MachineRegs.writeReg, AtomSep.MachineRegs.writeReg32]
   simp only [BitVec.shiftLeft_zero, trunc32_zext64_16]
 
 theorem evalPure_movReg64 (pc : BitVec 64) (rd rm : Reg) (rb : MachineRegs)
     (_hrd : rd ≠ .sp) (_hrm : rm ≠ .sp) :
-    Carbon.evalPureInstr? pc (.logicalShift .W64 .ORR rd .xzr rm .LSL 0) rb =
+    AtomSep.evalPureInstr? pc (.logicalShift .W64 .ORR rd .xzr rm .LSL 0) rb =
       some (pc + 4#64, rb.writeReg64 rd (rb.readReg64 rm)) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalLogicalShiftPure, Carbon.evalLogicalPure,
-    Carbon.applyOptPState, Arm64.shiftVal, Arm64.shift64, Carbon.MachineRegs.readReg,
-    Carbon.MachineRegs.readReg64, Carbon.MachineRegs.writeReg]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalLogicalShiftPure, AtomSep.evalLogicalPure,
+    AtomSep.applyOptPState, Arm64.shiftVal, Arm64.shift64, AtomSep.MachineRegs.readReg,
+    AtomSep.MachineRegs.readReg64, AtomSep.MachineRegs.writeReg]
   simp only [Nat.zero_mod, BitVec.shiftLeft_zero, BitVec.zero_or, Bool.false_eq_true, ↓reduceIte]
 
 theorem evalMemReadAddr_ldpQ128_addr (pc : BitVec 64) (vt1 vt2 : VReg) (base : Reg)
     (imm addr : BitVec 64) (rb : MachineRegs) (haddr : rb.readReg64 base + imm = addr) :
-    Carbon.evalMemReadAddr? pc (.ldpSimd .Q128 vt1 vt2 (.Offset base imm)) rb =
+    AtomSep.evalMemReadAddr? pc (.ldpSimd .Q128 vt1 vt2 (.Offset base imm)) rb =
       some (addr, 32) := by
   subst haddr; rfl
 
 theorem evalMemReadFinish_ldpQ128_pair (pc : BitVec 64) (vt1 vt2 : VReg) (base : Reg)
     (imm : BitVec 64) (rb : MachineRegs) (v1 v2 : BitVec 128) :
-    Carbon.evalMemReadFinish? pc (.ldpSimd .Q128 vt1 vt2 (.Offset base imm)) rb
+    AtomSep.evalMemReadFinish? pc (.ldpSimd .Q128 vt1 vt2 (.Offset base imm)) rb
       (leBytes128 v1 ++ leBytes128 v2) =
       some (pc + 4#64, (rb.writeVReg128 vt1 v1).writeVReg128 vt2 v2) := by
-  dsimp only [Carbon.evalMemReadFinish?, Carbon.decodeSimdSizedPure, Arm64.SimdMemSize.bytes,
-    Carbon.evalAddrModePure, Carbon.applyAddrWritebackPure]
-  rw [Carbon.word128OfBytesLE_append_leBytes128_zero,
-      Carbon.word128OfBytesLE_append_leBytes128_sixteen, Carbon.word128OfBytesLE_leBytes128]
+  dsimp only [AtomSep.evalMemReadFinish?, AtomSep.decodeSimdSizedPure, Arm64.SimdMemSize.bytes,
+    AtomSep.evalAddrModePure, AtomSep.applyAddrWritebackPure]
+  rw [AtomSep.word128OfBytesLE_append_leBytes128_zero,
+      AtomSep.word128OfBytesLE_append_leBytes128_sixteen, AtomSep.word128OfBytesLE_leBytes128]
 
 theorem evalMemWrite_stpQ128_addr (pc : BitVec 64) (vt1 vt2 : VReg) (base : Reg)
     (imm addr : BitVec 64) (rb : MachineRegs) (v1 v2 : BitVec 128)
     (haddr : rb.readReg64 base + imm = addr)
     (hv1 : rb.readVReg128 vt1 = v1) (hv2 : rb.readVReg128 vt2 = v2) :
-    Carbon.evalMemWrite? pc (.stpSimd .Q128 vt1 vt2 (.Offset base imm)) rb =
+    AtomSep.evalMemWrite? pc (.stpSimd .Q128 vt1 vt2 (.Offset base imm)) rb =
       some (addr, leBytes128 v1 ++ leBytes128 v2, pc + 4#64, rb) := by
   subst haddr hv1 hv2; rfl
 
@@ -133,17 +133,17 @@ theorem ptsTo_two16_eq (addr1 addr2 : BitVec 64) (dq : Dfrac) (v1 v2 : BitVec 12
     (ptsTo addr1 dq (leBytes128 v1) ∗ ptsTo addr2 dq (leBytes128 v2)) =
       ptsTo addr1 dq (leBytes128 v1 ++ leBytes128 v2) := by
   subst ha2
-  rw [Carbon.ptsTo_append (by rw [Carbon.length_leBytes128, Carbon.length_leBytes128]; decide),
-      Carbon.length_leBytes128]
+  rw [AtomSep.ptsTo_append (by rw [AtomSep.length_leBytes128, AtomSep.length_leBytes128]; decide),
+      AtomSep.length_leBytes128]
 
-theorem step_atom_ldpQ128_two16 {onExit : ProcessOutcome → Prop} {ctx R : SepProp} [Carbon.SepPersistent ctx]
+theorem step_atom_ldpQ128_two16 {onExit : ProcessOutcome → Prop} {ctx R : SepProp} [AtomSep.SepPersistent ctx]
     {atom : CodeAtom} {pl : LinkPlacement} {off : Nat} {vt1 vt2 : VReg} {base : Reg} {imm addr1 addr2 : BitVec 64}
     {rb : MachineRegs} {dq : Dfrac} {v1 v2 : BitVec 128} {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl) (hoff_align : off % 4 = 0) (hoff_bound : off + 4 ≤ atom.bytes.length)
     (halign_atom : Nat.max atom.align 4 % 4 = 0)
     (hdec : Arm64.decode (word32OfBytesLE atom.bytes off) = some (.ldpSimd .Q128 vt1 vt2 (.Offset base imm)))
     (hnorel : relocSiteAt atom.relocs off = none := by rfl)
-    (hsp : Carbon.checkMemSPAligned (.ldpSimd .Q128 vt1 vt2 (.Offset base imm)) rb = true)
+    (hsp : AtomSep.checkMemSPAligned (.ldpSimd .Q128 vt1 vt2 (.Offset base imm)) rb = true)
     (ha1 : rb.readReg64 base + imm = addr1) (ha2 : addr1 + 16#64 = addr2)
     (hcont : Reaches onExit ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64)
       (ctx ∗ regsOwn ((rb.writeVReg128 vt1 v1).writeVReg128 vt2 v2) ∗
@@ -153,22 +153,22 @@ theorem step_atom_ldpQ128_two16 {onExit : ProcessOutcome → Prop} {ctx R : SepP
   have hmerge : ∀ r : MachineRegs,
       (ctx ∗ regsOwn r ∗ ptsTo addr1 dq (leBytes128 v1) ∗ ptsTo addr2 dq (leBytes128 v2) ∗ R) =
       (ctx ∗ regsOwn r ∗ ptsTo addr1 dq (leBytes128 v1 ++ leBytes128 v2) ∗ R) := fun r => by
-    rw [← Carbon.sepConj_assoc (ptsTo addr1 _ _), ptsTo_two16_eq addr1 addr2 dq v1 v2 ha2]
+    rw [← AtomSep.sepConj_assoc (ptsTo addr1 _ _), ptsTo_two16_eq addr1 addr2 dq v1 v2 ha2]
   rw [hmerge rb]; rw [hmerge] at hcont
-  exact Carbon.step_atom_memRead_noReloc (hctx := hctx) (hoff_align := hoff_align) (hoff_bound := hoff_bound)
+  exact AtomSep.step_atom_memRead_noReloc (hctx := hctx) (hoff_align := hoff_align) (hoff_bound := hoff_bound)
     (hnone := hnorel) (halign_atom := halign_atom) (hdec := hdec) (hsp := hsp)
     (had := evalMemReadAddr_ldpQ128_addr _ vt1 vt2 base imm addr1 rb ha1)
-    (hlen := by rw [List.length_append, Carbon.length_leBytes128, Carbon.length_leBytes128])
+    (hlen := by rw [List.length_append, AtomSep.length_leBytes128, AtomSep.length_leBytes128])
     (hfin := evalMemReadFinish_ldpQ128_pair _ vt1 vt2 base imm rb v1 v2) hcont
 
-theorem step_atom_stpQ128_two16 {onExit : ProcessOutcome → Prop} {ctx R : SepProp} [Carbon.SepPersistent ctx]
+theorem step_atom_stpQ128_two16 {onExit : ProcessOutcome → Prop} {ctx R : SepProp} [AtomSep.SepPersistent ctx]
     {atom : CodeAtom} {pl : LinkPlacement} {off : Nat} {vt1 vt2 : VReg} {base : Reg} {imm addr1 addr2 : BitVec 64}
     {rb : MachineRegs} {old1 old2 v1 v2 : BitVec 128} {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded atom pl) (hoff_align : off % 4 = 0) (hoff_bound : off + 4 ≤ atom.bytes.length)
     (halign_atom : Nat.max atom.align 4 % 4 = 0)
     (hdec : Arm64.decode (word32OfBytesLE atom.bytes off) = some (.stpSimd .Q128 vt1 vt2 (.Offset base imm)))
     (hnorel : relocSiteAt atom.relocs off = none := by rfl)
-    (hsp : Carbon.checkMemSPAligned (.stpSimd .Q128 vt1 vt2 (.Offset base imm)) rb = true)
+    (hsp : AtomSep.checkMemSPAligned (.stpSimd .Q128 vt1 vt2 (.Offset base imm)) rb = true)
     (ha1 : rb.readReg64 base + imm = addr1) (ha2 : addr1 + 16#64 = addr2)
     (hv1 : rb.readVReg128 vt1 = v1) (hv2 : rb.readVReg128 vt2 = v2)
     (hcont : Reaches onExit ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64)
@@ -179,13 +179,13 @@ theorem step_atom_stpQ128_two16 {onExit : ProcessOutcome → Prop} {ctx R : SepP
       (ctx ∗ regsOwn rb ∗ ptsTo addr1 .full (leBytes128 a) ∗ ptsTo addr2 .full (leBytes128 b) ∗ R) =
       (ctx ∗ regsOwn rb ∗ ptsTo addr1 .full (leBytes128 a ++ leBytes128 b) ∗ R) := by
     intro a b
-    rw [← Carbon.sepConj_assoc (ptsTo addr1 _ _), ptsTo_two16_eq addr1 addr2 .full a b ha2]
+    rw [← AtomSep.sepConj_assoc (ptsTo addr1 _ _), ptsTo_two16_eq addr1 addr2 .full a b ha2]
   rw [hmerge old1 old2]; rw [hmerge v1 v2] at hcont
-  exact Carbon.step_atom_memWrite_ptsTo_noReloc (hctx := hctx) (hoff_align := hoff_align)
+  exact AtomSep.step_atom_memWrite_ptsTo_noReloc (hctx := hctx) (hoff_align := hoff_align)
     (hoff_bound := hoff_bound) (hnone := hnorel) (halign_atom := halign_atom) (hdec := hdec)
     (hsp := hsp)
     (heval := evalMemWrite_stpQ128_addr _ vt1 vt2 base imm addr1 rb v1 v2 ha1 hv1 hv2)
-    (hlen := by simp only [List.length_append, Carbon.length_leBytes128]) hcont
+    (hlen := by simp only [List.length_append, AtomSep.length_leBytes128]) hcont
 
 /-! ## 2. Sub-Atom Slices, Relocated `.rodata` Loads (`+0x601c`, `+0x6090`), & `zetaAtom` Words -/
 
@@ -263,7 +263,7 @@ theorem ctx_p4Post (pl : LinkPlacement) :
 @[expose] def cst1c0Val : BitVec 128 := 0x01000100010001000302030203020302#128
 
 private theorem pageOf_add_lo12 (a : BitVec 64) : pageOf a + (a &&& 0xfff#64) = a :=
-  Carbon.pageOf_add_lo12Mask a
+  AtomSep.pageOf_add_lo12Mask a
 
 theorem step_ldr_cst1b0 {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {rb : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
@@ -278,17 +278,17 @@ theorem step_ldr_cst1b0 {onExit : ProcessOutcome → Prop}
   have hdup : Encaps1LoadedCtx pl ∗ regsOwn rb ∗ R ⊢
       Encaps1LoadedCtx pl ∗ regsOwn rb ∗
         ptsTo (pl.atomAddr libcrux_ml_kem_cst16_off1b0Atom.id) .discarded (leBytes128 cst1b0Val) ∗ R :=
-    (Carbon.sepConj_mono (dup_ctx_roData hro) (.refl _)).trans (by sep_perm)
+    (AtomSep.sepConj_mono (dup_ctx_roData hro) (.refl _)).trans (by sep_perm)
   refine Reaches.mono_pre hdup ?_
   have hw : word32OfBytesLE encapsulate1SerializedAtom.bytes 0x601c = 0x3dc00003#32 := lo12_word32_eq (sub := 0)
   have hrel : relocSiteAt encapsulate1SerializedAtom.relocs 0x601c =
       some { offset := 0x601c, kind := .ldst128Lo12, target := .atom libcrux_ml_kem_cst16_off1b0Atom.id 0, addend := 0 } := by decide
-  refine Carbon.step_atom_ldstLo12_memRead (ctx_ser pl) hrel rfl ser_align4
+  refine AtomSep.step_atom_ldstLo12_memRead (ctx_ser pl) hrel rfl ser_align4
     (inst := .ldrSimd .Q128 3#5 (.Offset .x0 (pl.resolveTarget (.atom libcrux_ml_kem_cst16_off1b0Atom.id 0) 0 &&& 0xfff#64)))
     (by rw [hw]; rfl) rfl
     (Ntt768SimdMoves.evalMemReadAddr_ldrQ128_addr _ 3#5 .x0 _ _ rb
       (by change rb.x0 + _ = _; dsimp only [LinkPlacement.resolveTarget, LinkPlacement.targetBase]; simp only [show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero, hx0, pageOf_add_lo12]))
-    (Carbon.length_leBytes128 cst1b0Val)
+    (AtomSep.length_leBytes128 cst1b0Val)
     (Ntt768SimdMoves.evalMemReadFinish_ldrQ128_leBytes128 _ 3#5 .x0 _ rb cst1b0Val) ?_
   rw [BitVec.add_assoc]; dsimp only [BitVec.reduceAdd]
   exact Reaches.mono_pre (by sep_frame) hcont
@@ -306,17 +306,17 @@ theorem step_ldr_cst1c0 {onExit : ProcessOutcome → Prop}
   have hdup : Encaps1LoadedCtx pl ∗ regsOwn rb ∗ R ⊢
       Encaps1LoadedCtx pl ∗ regsOwn rb ∗
         ptsTo (pl.atomAddr libcrux_ml_kem_cst16_off1c0Atom.id) .discarded (leBytes128 cst1c0Val) ∗ R :=
-    (Carbon.sepConj_mono (dup_ctx_roData hro) (.refl _)).trans (by sep_perm)
+    (AtomSep.sepConj_mono (dup_ctx_roData hro) (.refl _)).trans (by sep_perm)
   refine Reaches.mono_pre hdup ?_
   have hw : word32OfBytesLE encapsulate1SerializedAtom.bytes 0x6090 = 0x3dc00043#32 := lo12_word32_eq (sub := 0x74)
   have hrel : relocSiteAt encapsulate1SerializedAtom.relocs 0x6090 =
       some { offset := 0x6090, kind := .ldst128Lo12, target := .atom libcrux_ml_kem_cst16_off1c0Atom.id 0, addend := 0 } := by decide
-  refine Carbon.step_atom_ldstLo12_memRead (ctx_ser pl) hrel rfl ser_align4
+  refine AtomSep.step_atom_ldstLo12_memRead (ctx_ser pl) hrel rfl ser_align4
     (inst := .ldrSimd .Q128 3#5 (.Offset .x2 (pl.resolveTarget (.atom libcrux_ml_kem_cst16_off1c0Atom.id 0) 0 &&& 0xfff#64)))
     (by rw [hw]; rfl) rfl
     (Ntt768SimdMoves.evalMemReadAddr_ldrQ128_addr _ 3#5 .x2 _ _ rb
       (by change rb.x2 + _ = _; dsimp only [LinkPlacement.resolveTarget, LinkPlacement.targetBase]; simp only [show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero, hx2, pageOf_add_lo12]))
-    (Carbon.length_leBytes128 cst1c0Val)
+    (AtomSep.length_leBytes128 cst1c0Val)
     (Ntt768SimdMoves.evalMemReadFinish_ldrQ128_leBytes128 _ 3#5 .x2 _ rb cst1c0Val) ?_
   rw [BitVec.add_assoc]; dsimp only [BitVec.reduceAdd]
   exact Reaches.mono_pre (by sep_frame) hcont

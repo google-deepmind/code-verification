@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Curve-Model, Window-Table, & Edwards Multiplication `AbiSpec` Interfaces (`EdwardsModelsDefs`)
@@ -27,7 +28,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs
 
-open Carbon (
+open AtomSep (
   SepProp Dfrac AbiSpec ptsTo ptsToUninit emp sepExists
 )
 open VerifiedLibraries.Common (
@@ -76,13 +77,7 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs (
     ptsTo ptrA dqA (fe51Bytes a) ∗
     ptsTo ptrB dqB (fe51Bytes b)
 
-theorem fe51MulSpec_frameX16 (outPtr ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (a b : Fe51) :
-    (fe51MulSpec outPtr ptrA ptrB dqA dqB a b).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem fe51MulSpec_frameX30 (outPtr ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (a b : Fe51) :
-    (fe51MulSpec outPtr ptrA ptrB dqA dqB a b).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fe51MulSpec
 
 /-- AAPCS64 `x8`-sret contract for `FieldElement51::pow2k(out_x8, in_x0, k_w1)`
     (definitionally equal to `Field51Pow.fe51Pow2kSpec`). -/
@@ -106,13 +101,7 @@ theorem fe51MulSpec_frameX30 (outPtr ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (a
       ptsTo outPtr .full (fe51Bytes out)) ∗
     ptsTo inPtr dqIn (fe51Bytes fe)
 
-theorem fe51Pow2kSpec_frameX16 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) :
-    (fe51Pow2kSpec outPtr inPtr dqIn fe k).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem fe51Pow2kSpec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) :
-    (fe51Pow2kSpec outPtr inPtr dqIn fe k).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fe51Pow2kSpec
 
 /-- AAPCS64 contract for `FieldElement51::pow22501(out_x0, in_x1)`
     (definitionally equal to `Field51Pow.fe51Pow22501Spec`). -/
@@ -136,13 +125,7 @@ theorem fe51Pow2kSpec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : F
       ptsTo (outPtr + 40#64) .full (fe51Bytes t3)) ∗
     ptsTo inPtr dqIn (fe51Bytes fe)
 
-theorem fe51Pow22501Spec_frameX16 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) :
-    (fe51Pow22501Spec outPtr inPtr dqIn fe).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem fe51Pow22501Spec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) :
-    (fe51Pow22501Spec outPtr inPtr dqIn fe).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fe51Pow22501Spec
 
 /-! ## 2. Signed Scalar Multiplication & Window-Table Layouts -/
 
@@ -280,14 +263,6 @@ theorem fe51Pow22501Spec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe 
       ptsTo outPtr .full (completed51Bytes out)) ∗
     ptsTo inPtr dqIn (proj51Bytes pt)
 
-theorem projDoubleSpec_frameX16 (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
-    (pt : Proj51Point) (P : EdPoint) : (projDoubleSpec outPtr inPtr dqIn pt P).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem projDoubleSpec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
-    (pt : Proj51Point) (P : EdPoint) : (projDoubleSpec outPtr inPtr dqIn pt P).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- AAPCS64 `x8`-sret contract for `<&EdwardsPoint as Add<&ProjectiveNielsPoint>>::add`. -/
 @[expose] def edAddProjNielsSpec (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
     (pt : Ed51Point) (n : ProjNiels51) (P Q : EdPoint) : AbiSpec where
@@ -311,15 +286,7 @@ theorem projDoubleSpec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
     ptsTo selfPtr dqSelf (ed51Bytes pt) ∗
     ptsTo otherPtr dqOther (projNiels51Bytes n)
 
-theorem edAddProjNielsSpec_frameX16 (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-    (pt : Ed51Point) (n : ProjNiels51) (P Q : EdPoint) :
-    (edAddProjNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edAddProjNielsSpec_frameX30 (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-    (pt : Ed51Point) (n : ProjNiels51) (P Q : EdPoint) :
-    (edAddProjNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames edAddProjNielsSpec
 
 /-- AAPCS64 `x8`-sret contract for `<&EdwardsPoint as Sub<&ProjectiveNielsPoint>>::sub`. -/
 @[expose] def edSubProjNielsSpec (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
@@ -344,15 +311,7 @@ theorem edAddProjNielsSpec_frameX30 (outPtr selfPtr otherPtr : BitVec 64) (dqSel
     ptsTo selfPtr dqSelf (ed51Bytes pt) ∗
     ptsTo otherPtr dqOther (projNiels51Bytes n)
 
-theorem edSubProjNielsSpec_frameX16 (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-    (pt : Ed51Point) (n : ProjNiels51) (P Q : EdPoint) :
-    (edSubProjNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edSubProjNielsSpec_frameX30 (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-    (pt : Ed51Point) (n : ProjNiels51) (P Q : EdPoint) :
-    (edSubProjNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames edSubProjNielsSpec
 
 /-- AAPCS64 `x8`-sret contract for `<&EdwardsPoint as Add<&AffineNielsPoint>>::add`. -/
 @[expose] def edAddAffineNielsSpec (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
@@ -377,16 +336,6 @@ theorem edSubProjNielsSpec_frameX30 (outPtr selfPtr otherPtr : BitVec 64) (dqSel
     ptsTo selfPtr dqSelf (ed51Bytes pt) ∗
     ptsTo otherPtr dqOther (affineNiels51Bytes n)
 
-theorem edAddAffineNielsSpec_frameX16 (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-    (pt : Ed51Point) (n : AffineNiels51) (P Q : EdPoint) :
-    (edAddAffineNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edAddAffineNielsSpec_frameX30 (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-    (pt : Ed51Point) (n : AffineNiels51) (P Q : EdPoint) :
-    (edAddAffineNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- AAPCS64 `x8`-sret contract for `<&EdwardsPoint as Sub<&AffineNielsPoint>>::sub`. -/
 @[expose] def edSubAffineNielsSpec (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
     (pt : Ed51Point) (n : AffineNiels51) (P Q : EdPoint) : AbiSpec where
@@ -410,16 +359,6 @@ theorem edAddAffineNielsSpec_frameX30 (outPtr selfPtr otherPtr : BitVec 64) (dqS
     ptsTo selfPtr dqSelf (ed51Bytes pt) ∗
     ptsTo otherPtr dqOther (affineNiels51Bytes n)
 
-theorem edSubAffineNielsSpec_frameX16 (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-    (pt : Ed51Point) (n : AffineNiels51) (P Q : EdPoint) :
-    (edSubAffineNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edSubAffineNielsSpec_frameX30 (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-    (pt : Ed51Point) (n : AffineNiels51) (P Q : EdPoint) :
-    (edSubAffineNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- AAPCS64 contract for `LookupTable<AffineNielsPoint>::select(out_x0, table_x1, x_w2)`. -/
 @[expose] def affineLookupSelectSpec (outPtr tablePtr : BitVec 64) (dqTab : Dfrac)
     (ns : List AffineNiels51) (P : EdPoint) (d : BitVec 8) : AbiSpec where
@@ -441,16 +380,6 @@ theorem edSubAffineNielsSpec_frameX30 (outPtr selfPtr otherPtr : BitVec 64) (dqS
       ⌜AffineNiels51Valid out (edSignedSmul d.toInt P)⌝ ∗
       ptsTo outPtr .full (affineNiels51Bytes out)) ∗
     ptsTo tablePtr dqTab (affineNielsTableBytes ns)
-
-theorem affineLookupSelectSpec_frameX16 (outPtr tablePtr : BitVec 64) (dqTab : Dfrac)
-    (ns : List AffineNiels51) (P : EdPoint) (d : BitVec 8) :
-    (affineLookupSelectSpec outPtr tablePtr dqTab ns P d).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem affineLookupSelectSpec_frameX30 (outPtr tablePtr : BitVec 64) (dqTab : Dfrac)
-    (ns : List AffineNiels51) (P : EdPoint) (d : BitVec 8) :
-    (affineLookupSelectSpec outPtr tablePtr dqTab ns P d).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- AAPCS64 contract for `LookupTable<ProjectiveNielsPoint>::select(out_x0, table_x1, x_w2)`. -/
 @[expose] def projLookupSelectSpec (outPtr tablePtr : BitVec 64) (dqTab : Dfrac)
@@ -474,16 +403,6 @@ theorem affineLookupSelectSpec_frameX30 (outPtr tablePtr : BitVec 64) (dqTab : D
       ptsTo outPtr .full (projNiels51Bytes out)) ∗
     ptsTo tablePtr dqTab (projNielsTableBytes ns)
 
-theorem projLookupSelectSpec_frameX16 (outPtr tablePtr : BitVec 64) (dqTab : Dfrac)
-    (ns : List ProjNiels51) (P : EdPoint) (d : BitVec 8) :
-    (projLookupSelectSpec outPtr tablePtr dqTab ns P d).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem projLookupSelectSpec_frameX30 (outPtr tablePtr : BitVec 64) (dqTab : Dfrac)
-    (ns : List ProjNiels51) (P : EdPoint) (d : BitVec 8) :
-    (projLookupSelectSpec outPtr tablePtr dqTab ns P d).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- AAPCS64 `x8`-sret contract for `LookupTable<ProjectiveNielsPoint>::from(out_x8, pt_x0)`. -/
 @[expose] def projLookupFromSpec (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
     (pt : Ed51Point) (P : EdPoint) : AbiSpec where
@@ -501,14 +420,6 @@ theorem projLookupSelectSpec_frameX30 (outPtr tablePtr : BitVec 64) (dqTab : Dfr
       ⌜ProjNielsTable8 ns P⌝ ∗
       ptsTo outPtr .full (projNielsTableBytes ns)) ∗
     ptsTo selfPtr dqSelf (ed51Bytes pt)
-
-theorem projLookupFromSpec_frameX16 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : Ed51Point) (P : EdPoint) : (projLookupFromSpec outPtr selfPtr dqSelf pt P).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem projLookupFromSpec_frameX30 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : Ed51Point) (P : EdPoint) : (projLookupFromSpec outPtr selfPtr dqSelf pt P).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- AAPCS64 `x8`-sret contract for `NafLookupTable5<ProjectiveNielsPoint>::from(out_x8, pt_x0)`. -/
 @[expose] def nafLookup5FromSpec (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
@@ -528,14 +439,6 @@ theorem projLookupFromSpec_frameX30 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac
       ptsTo outPtr .full (projNielsTableBytes ns)) ∗
     ptsTo selfPtr dqSelf (ed51Bytes pt)
 
-theorem nafLookup5FromSpec_frameX16 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : Ed51Point) (P : EdPoint) : (nafLookup5FromSpec outPtr selfPtr dqSelf pt P).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem nafLookup5FromSpec_frameX30 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : Ed51Point) (P : EdPoint) : (nafLookup5FromSpec outPtr selfPtr dqSelf pt P).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- AAPCS64 `x8`-sret contract for `<EdwardsPoint as Neg>::neg(out_x8, self_x0)`. -/
 @[expose] def edwardsNegSpec (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
     (pt : Ed51Point) (P : EdPoint) : AbiSpec where
@@ -553,14 +456,6 @@ theorem nafLookup5FromSpec_frameX30 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac
       ⌜Ed51Valid out (edNeg P)⌝ ∗
       ptsTo outPtr .full (ed51Bytes out)) ∗
     ptsTo selfPtr dqSelf (ed51Bytes pt)
-
-theorem edwardsNegSpec_frameX16 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : Ed51Point) (P : EdPoint) : (edwardsNegSpec outPtr selfPtr dqSelf pt P).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edwardsNegSpec_frameX30 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : Ed51Point) (P : EdPoint) : (edwardsNegSpec outPtr selfPtr dqSelf pt P).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Iterated point doubling `2^k · P` on `EdPoint`. -/
 @[expose] def iterEdDouble : Nat → EdPoint → EdPoint
@@ -588,16 +483,6 @@ theorem edwardsNegSpec_frameX30 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
       ptsTo outPtr .full (ed51Bytes out)) ∗
     ptsTo selfPtr dqSelf (ed51Bytes pt)
 
-theorem edwardsMulByPow2Spec_frameX16 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : Ed51Point) (P : EdPoint) (k : Nat) :
-    (edwardsMulByPow2Spec outPtr selfPtr dqSelf pt P k).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edwardsMulByPow2Spec_frameX30 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : Ed51Point) (P : EdPoint) (k : Nat) :
-    (edwardsMulByPow2Spec outPtr selfPtr dqSelf pt P k).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- AAPCS64 `x8`-sret contract for `EdwardsBasepointTable::mul_base(out_x8, table_x0, scalar_x1)`
     with persistent `ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDEN` in `ctx`. -/
 @[expose] def edwardsBasepointTableMulBaseSpec (tableAddr outPtr scalarPtr : BitVec 64)
@@ -619,16 +504,6 @@ theorem edwardsMulByPow2Spec_frameX30 (outPtr selfPtr : BitVec 64) (dqSelf : Dfr
       ptsTo outPtr .full (ed51Bytes out)) ∗
     ptsTo scalarPtr dqScalar sBytes
 
-theorem edwardsBasepointTableMulBaseSpec_frameX16 (tableAddr outPtr scalarPtr : BitVec 64)
-    (dqScalar : Dfrac) (sBytes : List (BitVec 8)) :
-    (edwardsBasepointTableMulBaseSpec tableAddr outPtr scalarPtr dqScalar sBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edwardsBasepointTableMulBaseSpec_frameX30 (tableAddr outPtr scalarPtr : BitVec 64)
-    (dqScalar : Dfrac) (sBytes : List (BitVec 8)) :
-    (edwardsBasepointTableMulBaseSpec tableAddr outPtr scalarPtr dqScalar sBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- AAPCS64 `x8`-sret contract for `<&Scalar as Mul<&EdwardsBasepointTable>>::mul(out_x8, scalar_x0, table_x1)`. -/
 @[expose] def edwardsScalarMulBasepointTableSpec (tableAddr outPtr scalarPtr : BitVec 64)
     (dqScalar : Dfrac) (sBytes : List (BitVec 8)) : AbiSpec where
@@ -649,15 +524,7 @@ theorem edwardsBasepointTableMulBaseSpec_frameX30 (tableAddr outPtr scalarPtr : 
       ptsTo outPtr .full (ed51Bytes out)) ∗
     ptsTo scalarPtr dqScalar sBytes
 
-theorem edwardsScalarMulBasepointTableSpec_frameX16 (tableAddr outPtr scalarPtr : BitVec 64)
-    (dqScalar : Dfrac) (sBytes : List (BitVec 8)) :
-    (edwardsScalarMulBasepointTableSpec tableAddr outPtr scalarPtr dqScalar sBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edwardsScalarMulBasepointTableSpec_frameX30 (tableAddr outPtr scalarPtr : BitVec 64)
-    (dqScalar : Dfrac) (sBytes : List (BitVec 8)) :
-    (edwardsScalarMulBasepointTableSpec tableAddr outPtr scalarPtr dqScalar sBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames edwardsScalarMulBasepointTableSpec
 
 /-- AAPCS64 `x8`-sret contract for `<&EdwardsPoint as Mul<&Scalar>>::mul(out_x8, pt_x0, scalar_x1)`. -/
 @[expose] def edwardsMulScalarSpec (outPtr ptPtr scalarPtr : BitVec 64)
@@ -683,16 +550,6 @@ theorem edwardsScalarMulBasepointTableSpec_frameX30 (tableAddr outPtr scalarPtr 
     ptsTo ptPtr dqPt (ed51Bytes pt) ∗
     ptsTo scalarPtr dqScalar sBytes
 
-theorem edwardsMulScalarSpec_frameX16 (outPtr ptPtr scalarPtr : BitVec 64)
-    (dqPt dqScalar : Dfrac) (pt : Ed51Point) (P : EdPoint) (sBytes : List (BitVec 8)) :
-    (edwardsMulScalarSpec outPtr ptPtr scalarPtr dqPt dqScalar pt P sBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edwardsMulScalarSpec_frameX30 (outPtr ptPtr scalarPtr : BitVec 64)
-    (dqPt dqScalar : Dfrac) (pt : Ed51Point) (P : EdPoint) (sBytes : List (BitVec 8)) :
-    (edwardsMulScalarSpec outPtr ptPtr scalarPtr dqPt dqScalar pt P sBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- AAPCS64 contract for `EdwardsPoint::is_torsion_free(self_x0) -> bool`. -/
 @[expose] def edwardsIsTorsionFreeSpec (selfPtr : BitVec 64) (dqSelf : Dfrac)
     (pt : Ed51Point) (P : EdPoint) : AbiSpec where
@@ -705,16 +562,6 @@ theorem edwardsMulScalarSpec_frameX30 (outPtr ptPtr scalarPtr : BitVec 64)
   post := fun _ rb' =>
     ⌜rb'.x0 = if edSmul edOrderL P == edZero then 1#64 else 0#64⌝ ∗
     ptsTo selfPtr dqSelf (ed51Bytes pt)
-
-theorem edwardsIsTorsionFreeSpec_frameX16 (selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : Ed51Point) (P : EdPoint) :
-    (edwardsIsTorsionFreeSpec selfPtr dqSelf pt P).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edwardsIsTorsionFreeSpec_frameX30 (selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : Ed51Point) (P : EdPoint) :
-    (edwardsIsTorsionFreeSpec selfPtr dqSelf pt P).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- AAPCS64 `x8`-sret contract for
     `EdwardsPoint::vartime_double_scalar_mul_basepoint(out_x8, a_x0, A_x1, b_x2)`. -/
@@ -748,17 +595,5 @@ theorem edwardsIsTorsionFreeSpec_frameX30 (selfPtr : BitVec 64) (dqSelf : Dfrac)
     ptsTo aPtr dqA aBytes ∗
     ptsTo ptPtr dqPt (ed51Bytes pt) ∗
     ptsTo bPtr dqB bBytes
-
-theorem edwardsVartimeDoubleScalarMulSpec_frameX16 (outPtr aPtr ptPtr bPtr : BitVec 64)
-    (dqA dqPt dqB : Dfrac) (aBytes : List (BitVec 8)) (pt : Ed51Point) (P : EdPoint)
-    (bBytes : List (BitVec 8)) :
-    (edwardsVartimeDoubleScalarMulSpec outPtr aPtr ptPtr bPtr dqA dqPt dqB aBytes pt P bBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edwardsVartimeDoubleScalarMulSpec_frameX30 (outPtr aPtr ptPtr bPtr : BitVec 64)
-    (dqA dqPt dqB : Dfrac) (aBytes : List (BitVec 8)) (pt : Ed51Point) (P : EdPoint)
-    (bBytes : List (BitVec 8)) :
-    (edwardsVartimeDoubleScalarMulSpec outPtr aPtr ptPtr bPtr dqA dqPt dqB aBytes pt P bBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 end LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs

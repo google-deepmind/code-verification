@@ -11,14 +11,21 @@ module
 
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArms -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSend -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKRecv -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpa -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KInt -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSend -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSlot -- proof-setup: allow-public-import
 public import Computational.Specifications.Pqxdh.Bound
 public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline  -- proof-setup: allow-public-import
 
 /-!
 # Per-Query-Kind Costed Reduction Family for One-Key PQXDH `Auth`
 
-Packages the seven shadow-indexed per-query-kind `pqAtomicOps` reductions from `AuthGapDhK` and
-`AuthCoreKArms` into `pqxdhAuth1KeyKindCostedSims : Auth1KeyCostedReductionFamily S`.
+Packages the ten shadow-indexed per-query-kind `pqAtomicOps` reductions from `AuthGapDhK`,
+`AuthGapDhKSend`, `AuthGapDhKRecv`, `AuthCoreKArms`, `AuthM5KSend`, `AuthM5KSlot`, `AuthM5KCpa`,
+and `AuthM5KInt` into `pqxdhAuth1KeyKindCostedSims : Auth1KeyCostedReductionFamily S`.
 -/
 
 public section
@@ -30,20 +37,34 @@ namespace Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindProgs
 open _root_.SignalPqxdh (Setup QueryBudget)
 open _root_.SignalPqxdh.Security (Auth1KeyCostedReductionFamily)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArms
-  (shcrAuth1KeyKindProg prfCk1KeyKindProg prfMsgKeys1KeyKindProg
-   aeadCpa1KeyKindProg prfHmac1KeyKindProg)
+  (shcrAuth1KeyKindProg)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK
-  (a1s2KindProg a1g2KindProg)
+  (a1s2KindProg)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSend
+  (a1g2SendKindProg)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKRecv
+  (a1g2RecvKindProg)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpa
+  (aeadCpaM5_1KeyKindProg)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KInt
+  (prfHmacM5_1KeyKindProg)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSend
+  (prfCkSend1KeyKindProg prfMkSend1KeyKindProg)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSlot
+  (prfCkRecv1KeyKindProg prfMkRecv1KeyKindProg)
 
 /-- Shadow-indexed per-query-kind `Auth1KeyCostedReductionFamily` over `pqAtomicOps`. -/
 @[expose] def pqxdhAuth1KeyKindCostedSims (S : Setup) : Auth1KeyCostedReductionFamily S where
-  sig  b := a1s2KindProg S b
-  shcr b := shcrAuth1KeyKindProg S b
-  gdh  b := a1g2KindProg S b
-  ck   b := prfCk1KeyKindProg S b
-  mk   b := prfMsgKeys1KeyKindProg S b
-  cpa  b := aeadCpa1KeyKindProg S b
-  int  b := prfHmac1KeyKindProg S b
+  sig     b := a1s2KindProg S b
+  shcr    b := shcrAuth1KeyKindProg S b
+  gdhSend b := a1g2SendKindProg S b
+  gdhRecv b := a1g2RecvKindProg S b
+  ckSend  b := prfCkSend1KeyKindProg S b
+  ckRecv  b := prfCkRecv1KeyKindProg S b
+  mkSend  b := prfMkSend1KeyKindProg S b
+  mkRecv  b := prfMkRecv1KeyKindProg S b
+  cpa     b := aeadCpaM5_1KeyKindProg S b
+  int     b := prfHmacM5_1KeyKindProg S b
 
 theorem pqxdhAuth1KeyKindCostedSims_sig (S : Setup) (b : QueryBudget) :
     (pqxdhAuth1KeyKindCostedSims S).sig b = a1s2KindProg S b := rfl

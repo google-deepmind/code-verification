@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib
+public import LibsignalBinary.Proofs.Crypto.MlKem.AutoSampleRateMeta -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SampleNttSponge -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleBase -- proof-setup: allow-public-import
@@ -24,13 +25,9 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 public meta import Lean
 public meta import ProofLib
+public meta import LibsignalBinary.Proofs.Crypto.MlKem.AutoSampleRateMeta -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SampleNttSponge -- proof-setup: allow-public-import
-public meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleDefs -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleMeta -- proof-setup: allow-public-import
-public meta import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs -- proof-setup: allow-public-import
-public meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase -- proof-setup: allow-public-import
-public meta import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
-public meta import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak -- proof-setup: allow-public-import
 meta import GeneratedLean.CryptoAtoms
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleBase
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
@@ -45,8 +42,6 @@ and `step_unpack_u35` (`+0x5ce8 -> +0x5fe4`), and defines the refill-loop entry 
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
-set_option maxRecDepth 262144
 
 public section
 
@@ -54,8 +49,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SampleNttUnpack
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (MachineRegs SimdRegs SepProp Entails Reaches regsOwn ptsTo ptsToUninit)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (MachineRegs SimdRegs SepProp Entails Reaches regsOwn ptsTo ptsToUninit)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   libcrux_ml_kem_cst16_off430Atom libcrux_ml_kem_cst16_off440Atom libcrux_ml_kem_cst16_off450Atom
 )
@@ -197,9 +192,7 @@ theorem decaps_fold_const_slots_entails (sp : BitVec 64) (rho : List (BitVec 8))
       decapsSampleConstSlots sp rho ∗ R := by
   unfold decapsSampleConstSlots decapsSampleConstKeep; sep_perm
 
-private theorem entails_of_eq {P Q : SepProp} (h : P = Q) : P ⊢ Q := h ▸ Carbon.Entails.refl P
-
-/-! ## 2. Sub-Atoms (`+0x59e8 .. +0x5fe4`) and Shared Rate-Normalization `MetaM` Tactics -/
+/-! ## 2. Sub-Atoms (`+0x59e8 .. +0x5fe4`) and Decaps-Specific Rate-Split `MetaM` Tactics -/
 
 private def u0Bytes : List (BitVec 8) :=
   slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x59e8 0x100
@@ -216,35 +209,28 @@ private def u5Bytes : List (BitVec 8) :=
 
 private theorem cal_u0 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 350 u0Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x59e8#64)) :=
-  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 350) (start := 0x59e8) (len := 0x100) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
+  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 350) (start := 0x59e8) (len := 0x100) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 private theorem cal_u1 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 351 u1Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5ae8#64)) :=
-  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 351) (start := 0x5ae8) (len := 0x100) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
+  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 351) (start := 0x5ae8) (len := 0x100) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 private theorem cal_u2 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 352 u2Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5be8#64)) :=
-  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 352) (start := 0x5be8) (len := 0x100) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
+  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 352) (start := 0x5be8) (len := 0x100) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 private theorem cal_u3 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 353 u3Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5ce8#64)) :=
-  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 353) (start := 0x5ce8) (len := 0x100) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
+  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 353) (start := 0x5ce8) (len := 0x100) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 private theorem cal_u4 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 354 u4Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5de8#64)) :=
-  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 354) (start := 0x5de8) (len := 0x100) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
+  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 354) (start := 0x5de8) (len := 0x100) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 private theorem cal_u5 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 355 u5Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5ee8#64)) :=
-  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 355) (start := 0x5ee8) (len := 0xfc) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
+  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 355) (start := 0x5ee8) (len := 0xfc) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 
 section ArrRateMeta
 open Lean Meta Elab Tactic
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleDefs (
-  split_stp128_gen unpackLane64_len len_append_unpack8 norm_zip1_store norm_zip2_store
-  norm_lo_trunc_store norm_lane0_store norm_lane1_store norm_zext_lane1_store
-  merge_ptsTo8_cons keccakExtractRate_21_right finish_rate168
-)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleMeta (
-  collectAtomsI mkSepChainI proveDirectPermI parseSpAddOffExt? mkCanonSpOff mkDecideBnd64 mkSpOffEqAddr
-  runSplitRateUninit
+  collectAtomsI mkSepChainI proveDirectPermI parseSpAddOffExt? runSplitRateUninit
 )
-open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (unpackLane64)
 
 meta def decapsInitRateSpecs : Array (Nat × Nat × Nat) := #[
   (0, 22528, 16), (0, 22544, 16), (0, 22560, 16), (0, 22576, 16), (0, 22592, 16), (0, 22608, 16), (0, 22624, 16), (0, 22640, 16), (0, 22656, 16),
@@ -283,7 +269,7 @@ elab "decaps_fold_const_slots" ppSpace spStx:term:max ppSpace rhoStx:term:max : 
       for a in collectAtomsI preActual do
         let ac := a.cleanupAnnotations
         if ac.isAppOfArity ``rhoDupSlots 2 && dupAtom?.isNone then dupAtom? := some a; continue
-        if ac.isAppOfArity ``Carbon.ptsTo 3 || ac.isAppOfArity ``Carbon.ptsToUninit 2 then
+        if ac.isAppOfArity ``AtomSep.ptsTo 3 || ac.isAppOfArity ``AtomSep.ptsToUninit 2 then
           if let some offN ← parseSpAddOffExt? sp (ac.getArg! 0) then
             if wantOffs.contains offN && !slotMap.contains offN then slotMap := slotMap.insert offN a; continue
         others := others.push a
@@ -295,189 +281,10 @@ elab "decaps_fold_const_slots" ppSpace spStx:term:max ppSpace rhoStx:term:max : 
       let hPerm ← proveDirectPermI preActual pulled
       let hStep := mkApp3 (mkConst ``decaps_fold_const_slots_entails) sp rho restChain
       let finalPre := (← inferType hStep).appArg!
-      let hFull := mkAppN (mkConst ``Carbon.Entails.trans) #[preActual, pulled, finalPre, hPerm, hStep]
-      let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pc finalPre post)
-      g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, pc, preActual, finalPre, post, hFull, mCont])
+      let hFull := mkAppN (mkConst ``AtomSep.Entails.trans) #[preActual, pulled, finalPre, hPerm, hStep]
+      let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc finalPre post)
+      g.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, pc, preActual, finalPre, post, hFull, mCont])
       replaceMainGoal [mCont.mvarId!]
-
-meta partial def normRateInTreeArr (sp : Expr) (lo hi : Nat) (e : Expr) : MetaM (Option (Expr × Expr)) := do
-  let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
-    let l := ec.getArg! 0; let r := ec.getArg! 1
-    let rl ← normRateInTreeArr sp lo hi l; let rr ← normRateInTreeArr sp lo hi r
-    match rl, rr with
-    | none, none => return none
-    | some (l', hl), none => return some (mkApp2 (mkConst ``Carbon.sepConj) l' r, mkAppN (mkConst ``Carbon.sepConj_mono_left) #[l, l', r, hl])
-    | none, some (r', hr) => return some (mkApp2 (mkConst ``Carbon.sepConj) l r', mkAppN (mkConst ``Carbon.sepConj_mono_right) #[l, r, r', hr])
-    | some (l', hl), some (r', hr) => return some (mkApp2 (mkConst ``Carbon.sepConj) l' r', mkAppN (mkConst ``Carbon.sepConj_mono) #[l, l', r, r', hl, hr])
-  if ec.isAppOfArity ``Carbon.ptsTo 3 then
-    let addr := ec.getArg! 0; let bs := (ec.getArg! 2).cleanupAnnotations
-    let some off ← parseSpAddOffExt? sp addr | return none
-    if off < lo || hi <= off then return none
-    if bs.isAppOfArity ``HAppend.hAppend 6 then
-      let b0 := (bs.getArg! 4).cleanupAnnotations; let b1 := (bs.getArg! 5).cleanupAnnotations
-      if b0.isAppOfArity ``Arm64.leBytes128 1 && b1.isAppOfArity ``Arm64.leBytes128 1 then
-        let off16 := off + 16; let c0 ← mkCanonSpOff sp off; let c16 ← mkCanonSpOff sp off16
-        let hSplit := mkAppN (mkConst ``split_stp128_gen) #[sp, addr, mkNatLit off, mkNatLit off16,
-          b0.appArg!, b1.appArg!, ← mkSpOffEqAddr sp addr off, mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit off16)]
-        let mid := mkApp2 (mkConst ``Carbon.sepConj)
-          (mkApp3 (mkConst ``Carbon.ptsTo) c0 (mkConst ``Carbon.Dfrac.full) b0)
-          (mkApp3 (mkConst ``Carbon.ptsTo) c16 (mkConst ``Carbon.Dfrac.full) b1)
-        if let some (fin, hFin) ← normRateInTreeArr sp lo hi mid then
-          return some (fin, mkAppN (mkConst ``Carbon.Entails.trans) #[e, mid, fin, hSplit, hFin])
-        return some (mid, hSplit)
-    let z64 := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit 0)
-    if bs.isAppOfArity ``Arm64.leBytes128 1 then
-      let v := bs.appArg!.cleanupAnnotations
-      let isZ1 := v.isAppOfArity ``Ntt768SimdBase.simdZip1_2d 2
-      let isZ2 := v.isAppOfArity ``Ntt768SimdBase.simdZip2_2d 2
-      if isZ1 || isZ2 then
-        let d0 := (v.getArg! 0).cleanupAnnotations; let d1 := (v.getArg! 1).cleanupAnnotations
-        if d0.isAppOfArity ``KeccakNeonDefs.dualLane 3 && d1.isAppOfArity ``KeccakNeonDefs.dualLane 3 then
-          let s0 := d0.getArg! 0; let s1 := d0.getArg! 1; let k0 := d0.getArg! 2; let k1 := d1.getArg! 2
-          let st := if isZ1 then s0 else s1; let off8 := off + 8
-          let u0 ← mkAppM ``unpackLane64 #[← mkAppM ``Array.getD #[st, k0, z64]]
-          let u1 ← mkAppM ``unpackLane64 #[← mkAppM ``Array.getD #[st, k1, z64]]
-          let out := mkApp2 (mkConst ``Carbon.sepConj)
-            (mkApp3 (mkConst ``Carbon.ptsTo) (← mkCanonSpOff sp off) (mkConst ``Carbon.Dfrac.full) u0)
-            (mkApp3 (mkConst ``Carbon.ptsTo) (← mkCanonSpOff sp off8) (mkConst ``Carbon.Dfrac.full) u1)
-          let thm := if isZ1 then ``norm_zip1_store else ``norm_zip2_store
-          return some (out, mkAppN (mkConst thm) #[sp, addr, mkNatLit off, mkNatLit off8, s0, s1, k0, k1,
-            ← mkSpOffEqAddr sp addr off, mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit off8)])
-    if bs.isAppOfArity ``Arm64.leBytes64 1 then
-      let w := bs.appArg!.cleanupAnnotations; let c0 ← mkCanonSpOff sp off; let ha ← mkSpOffEqAddr sp addr off
-      if w.isAppOfArity ``BitVec.truncate 3 then
-        let arg := (w.getArg! 2).cleanupAnnotations
-        if arg.isAppOfArity ``KeccakNeonDefs.dualLane 3 then
-          let s0 := arg.getArg! 0; let s1 := arg.getArg! 1; let k := arg.getArg! 2
-          let u ← mkAppM ``unpackLane64 #[← mkAppM ``Array.getD #[s0, k, z64]]
-          return some (mkApp3 (mkConst ``Carbon.ptsTo) c0 (mkConst ``Carbon.Dfrac.full) u,
-            mkAppN (mkConst ``norm_lo_trunc_store) #[sp, addr, mkNatLit off, s0, s1, k, ha])
-        if arg.isAppOfArity ``BitVec.zeroExtend 3 then
-          let inner := (arg.getArg! 2).cleanupAnnotations
-          if inner.isAppOfArity ``LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64 2 then
-            let dl := (inner.getArg! 0).cleanupAnnotations
-            if dl.isAppOfArity ``KeccakNeonDefs.dualLane 3 then
-              let s0 := dl.getArg! 0; let s1 := dl.getArg! 1; let k := dl.getArg! 2
-              let u ← mkAppM ``unpackLane64 #[← mkAppM ``Array.getD #[s1, k, z64]]
-              return some (mkApp3 (mkConst ``Carbon.ptsTo) c0 (mkConst ``Carbon.Dfrac.full) u,
-                mkAppN (mkConst ``norm_zext_lane1_store) #[sp, addr, mkNatLit off, s0, s1, k, ha])
-      if w.isAppOfArity ``LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64 2 then
-        let dl := (w.getArg! 0).cleanupAnnotations
-        if dl.isAppOfArity ``KeccakNeonDefs.dualLane 3 then
-          let s0 := dl.getArg! 0; let s1 := dl.getArg! 1; let k := dl.getArg! 2
-          let fin0 ← mkAppOptM ``OfNat.ofNat #[some (mkApp (mkConst ``Fin) (mkNatLit 2)), some (mkNatLit 0), none]
-          let isZero ← isDefEq (w.getArg! 1) fin0
-          let st := if isZero then s0 else s1
-          let thm := if isZero then ``norm_lane0_store else ``norm_lane1_store
-          let u ← mkAppM ``unpackLane64 #[← mkAppM ``Array.getD #[st, k, z64]]
-          return some (mkApp3 (mkConst ``Carbon.ptsTo) c0 (mkConst ``Carbon.Dfrac.full) u,
-            mkAppN (mkConst thm) #[sp, addr, mkNatLit off, s0, s1, k, ha])
-    return none
-  return none
-
-elab "sponge_norm_rate_stores_arr" ppSpace spStx:term:max ppSpace loStx:num ppSpace hiStx:num : tactic =>
-  withMainContext do
-    let g ← getMainGoal
-    g.withContext do
-      let sp ← elabTerm spStx (some (mkApp (mkConst ``BitVec) (mkNatLit 64)))
-      let tgt := (← instantiateMVars (← g.getType)).cleanupAnnotations
-      let onExit := tgt.getArg! 0; let pc := tgt.getArg! 1; let pre := tgt.getArg! 2; let post := tgt.getArg! 3
-      let some (pre', hEnt) ← normRateInTreeArr sp loStx.getNat hiStx.getNat pre
-        | throwError "sponge_norm_rate_stores_arr: no stores matched"
-      let mNext ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pc pre' post)
-      g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, pc, pre, pre', post, hEnt, mNext])
-      replaceMainGoal [mNext.mvarId!]
-
-meta partial def fold21AuxArr (sp st : Expr) (blkOff k : Nat) : MetaM (Expr × Expr × Nat × Expr × Expr) := do
-  let curOff := blkOff + 8 * k
-  let z64 := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit 0)
-  let wE ← mkAppM ``Array.getD #[st, mkNatLit k, z64]
-  let bsE ← mkAppM ``unpackLane64 #[wE]; let cOff ← mkCanonSpOff sp curOff
-  let atomE := mkApp3 (mkConst ``Carbon.ptsTo) cOff (mkConst ``Carbon.Dfrac.full) bsE
-  if k == 20 then
-    return (atomE, bsE, 8, mkApp (mkConst ``unpackLane64_len) wE, mkApp (mkConst ``Carbon.Entails.refl) atomE)
-  else
-    let nextOff := curOff + 8
-    let (restChain, restBs, restLen, hRestLen, hRest) ← fold21AuxArr sp st blkOff (k + 1)
-    let inChain := mkApp2 (mkConst ``Carbon.sepConj) atomE restChain
-    let midChain := mkApp2 (mkConst ``Carbon.sepConj) atomE
-      (mkApp3 (mkConst ``Carbon.ptsTo) (← mkCanonSpOff sp nextOff) (mkConst ``Carbon.Dfrac.full) restBs)
-    let hMono := mkAppN (mkConst ``Carbon.sepConj_mono_right) #[atomE, restChain, midChain.appArg!, hRest]
-    let fullBs ← mkAppM ``HAppend.hAppend #[bsE, restBs]; let newLen := 8 + restLen
-    let outPts := mkApp3 (mkConst ``Carbon.ptsTo) cOff (mkConst ``Carbon.Dfrac.full) fullBs
-    let h8 := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit nextOff)
-    let hMerge := mkAppN (mkConst ``merge_ptsTo8_cons)
-      #[sp, mkNatLit curOff, mkNatLit nextOff, mkNatLit restLen, wE, restBs, hRestLen, ← mkDecideBnd64 newLen, h8]
-    let hNewLen := mkAppN (mkConst ``len_append_unpack8)
-      #[wE, restBs, mkNatLit restLen, mkNatLit newLen, hRestLen,
-        mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit newLen)]
-    return (inChain, fullBs, newLen, hNewLen, mkAppN (mkConst ``Carbon.Entails.trans) #[inChain, midChain, outPts, hMono, hMerge])
-
-elab "sponge_fold_rate168_arr" ppSpace spStx:term:max ppSpace offStx:num ppSpace stStx:term:max : tactic =>
-  withMainContext do
-    let g ← getMainGoal
-    g.withContext do
-      let sp ← elabTerm spStx (some (mkApp (mkConst ``BitVec) (mkNatLit 64)))
-      let st ← elabTerm stStx (some (mkConst ``KeccakState)); let blkOff := offStx.getNat
-      let tgt := (← instantiateMVars (← g.getType)).cleanupAnnotations
-      let onExit := tgt.getArg! 0; let pc := tgt.getArg! 1; let preActual := tgt.getArg! 2; let post := tgt.getArg! 3
-      let mut laneMap : Std.HashMap Nat Expr := {}; let mut others : Array Expr := #[]
-      for a in collectAtomsI preActual do
-        let ac := a.cleanupAnnotations
-        if ac.isAppOfArity ``Carbon.ptsTo 3 then
-          if let some offN ← parseSpAddOffExt? sp (ac.getArg! 0) then
-            if blkOff ≤ offN && offN < blkOff + 168 && (offN - blkOff) % 8 == 0 then
-              laneMap := laneMap.insert ((offN - blkOff) / 8) a; continue
-        others := others.push a
-      if laneMap.size != 21 then throwError m!"sponge_fold_rate168_arr: expected 21 lanes at {blkOff}, found {laneMap.size}"
-      let mut laneAtoms : Array Expr := #[]
-      for k in [0:21] do laneAtoms := laneAtoms.push (laneMap.getD k default)
-      let (_, fullBs, _, _, hFold21) ← fold21AuxArr sp st blkOff 0
-      let restChain := mkSepChainI others
-      let pulledPre := mkApp2 (mkConst ``Carbon.sepConj) (mkSepChainI laneAtoms) restChain
-      let hPerm ← proveDirectPermI preActual pulledPre
-      let cOff ← mkCanonSpOff sp blkOff
-      let midPts := mkApp3 (mkConst ``Carbon.ptsTo) cOff (mkConst ``Carbon.Dfrac.full) fullBs
-      let ratePts := mkApp3 (mkConst ``Carbon.ptsTo) cOff (mkConst ``Carbon.Dfrac.full) (mkApp2 (mkConst ``keccakExtractRate) (mkNatLit 21) st)
-      let hFin := mkAppN (mkConst ``finish_rate168) #[sp, mkNatLit blkOff, st, fullBs, mkApp (mkConst ``keccakExtractRate_21_right) st]
-      let hBlk := mkAppN (mkConst ``Carbon.Entails.trans) #[mkSepChainI laneAtoms, midPts, ratePts, hFold21, hFin]
-      let finalPre := mkApp2 (mkConst ``Carbon.sepConj) ratePts restChain
-      let hMono := mkAppN (mkConst ``Carbon.sepConj_mono_left) #[mkSepChainI laneAtoms, ratePts, restChain, hBlk]
-      let hFull := mkAppN (mkConst ``Carbon.Entails.trans) #[preActual, pulledPre, finalPre, hPerm, hMono]
-      let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pc finalPre post)
-      g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, pc, preActual, finalPre, post, hFull, mCont])
-      replaceMainGoal [mCont.mvarId!]
-
-meta partial def unfocusInTree (rFVarId : FVarId) (rChain hLeaf : Expr) (e : Expr) :
-    MetaM (Option (Expr × Expr)) := do
-  let ec := e.cleanupAnnotations
-  if ec.isFVar && ec.fvarId! == rFVarId then return some (rChain, hLeaf)
-  else if ec.isAppOfArity ``Carbon.sepConj 2 then
-    let l := ec.getArg! 0; let r := ec.getArg! 1
-    if let some (r', hr) ← unfocusInTree rFVarId rChain hLeaf r then
-      return some (mkApp2 (mkConst ``Carbon.sepConj) l r', mkAppN (mkConst ``Carbon.sepConj_mono_right) #[l, r, r', hr])
-    else if let some (l', hl) ← unfocusInTree rFVarId rChain hLeaf l then
-      return some (mkApp2 (mkConst ``Carbon.sepConj) l' r, mkAppN (mkConst ``Carbon.sepConj_mono_left) #[l, l', r, hl])
-    else return none
-  else return none
-
-elab "sponge_unfocus" ppSpace hId:ident : tactic => withMainContext do
-  let g ← getMainGoal
-  g.withContext do
-    let lctx ← getLCtx
-    let some hDecl := lctx.findFromUserName? hId.getId | throwError "sponge_unfocus: unknown hypothesis {hId}"
-    let hTy := (← instantiateMVars hDecl.type).cleanupAnnotations
-    let some (_, lhs, rhs) := hTy.eq? | throwError "sponge_unfocus: expected equality"
-    let lhsC := lhs.cleanupAnnotations
-    let rFVarId := lhsC.fvarId!
-    let tgt := (← instantiateMVars (← g.getType)).cleanupAnnotations
-    let onExit := tgt.getArg! 0; let pc := tgt.getArg! 1; let preActual := tgt.getArg! 2; let post := tgt.getArg! 3
-    let hLeaf := mkApp3 (mkConst ``entails_of_eq) lhsC rhs hDecl.toExpr
-    let some (pre', hEnt) ← unfocusInTree rFVarId rhs hLeaf preActual | throwError "sponge_unfocus: not found"
-    let mSub ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pc pre' post)
-    g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, pc, preActual, pre', post, hEnt, mSub])
-    replaceMainGoal [← mSub.mvarId!.tryClearMany #[hDecl.fvarId, rFVarId]]
 end ArrRateMeta
 
 /-! ## 3. Split Unpack Halves (`+0x59e8 -> +0x5ce8` and `+0x5ce8 -> +0x5fe4`) -/
@@ -489,6 +296,7 @@ local elab "unpack_mid_perm" : tactic => Lean.Elab.Tactic.withMainContext do
     g.assign (← Encaps1SampleMeta.proveDirectPermI (tgt.getArg! 0) (tgt.getArg! 1))
     Lean.Elab.Tactic.replaceMainGoal []
 
+set_option maxRecDepth 262144 in
 private def unpackMidPre (rbEnd : MachineRegs) (pl : LinkPlacement) (sp : BitVec 64) (r : Nat)
     (rho : List (BitVec 8)) (sA1 sB1 sC1 sA2 sB2 sC2 sA3 sB3 sC3 : KeccakState)
     (st_3 st_4 st_5 : BitVec 128) (R_rem : SepProp) : SepProp :=
@@ -602,6 +410,8 @@ private def unpackMidPre (rbEnd : MachineRegs) (pl : LinkPlacement) (sp : BitVec
   ptsTo (sp + 2272#64) .full (leBytes128 (dualLane sC3 sC3 9)) ∗ ptsTo (sp + 2304#64) .full (leBytes128 (dualLane sA3 sB3 23)) ∗ ptsTo (sp + 2320#64) .full (leBytes128 (dualLane sA3 sB3 24)) ∗
   R_rem
 
+set_option maxHeartbeats 400000 in
+set_option maxRecDepth 262144 in
 attribute [local irreducible] dualLane keccakExtractRate in
 private theorem step_unpack_u02 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (rbEnd : MachineRegs) {sp : BitVec 64} {r : Nat} {rho : List (BitVec 8)}
@@ -626,7 +436,7 @@ private theorem step_unpack_u02 {onExit : ProcessOutcome → Prop} {pl : LinkPla
   sponge_focus_offs_ext sp [0xe8, 0x100, 0x1a0, 0x320, 0x330, 0x350, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x430, 0x450, 0x460, 0x4b0, 0x4e0, 0x4f0, 0x500, 0x510, 0x520, 0x550, 0x590, 0x5a0, 0x610, 0x620, 0x630, 0x6a0, 0x6b0, 0x6c0, 0x6f0, 0x740, 0x7a0, 0x7c0, 0x800, 0x890, 0x8a0, 0x8c0, 0x8d0, 0x8f0, 0x930, 0x940, 0x5bf0, 0x5c00, 0x5c10, 0x5c20, 0x5c30, 0x5c90, 0x5d38]
   intro R_bg0 hR_bg0
   ntt768_chunk_steps (latch := false) to 0x100
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   sponge_unfocus hR_bg0
   rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x59e8#64)).atomAddr (subAtom 350 u0Bytes).id + 0x100#64 =
     pl.atomAddr decapsulateNeonAtom.id + 0x5ae8#64 by
@@ -637,7 +447,7 @@ private theorem step_unpack_u02 {onExit : ProcessOutcome → Prop} {pl : LinkPla
   sponge_focus_offs_ext sp [0x110, 0x120, 0x130, 0x140, 0x150, 0x160, 0x170, 0x180, 0x190, 0x1b0, 0x1c0, 0x1d0, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x410, 0x420, 0x440, 0x470, 0x490, 0x4a0, 0x4c0, 0x530, 0x540, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x640, 0x690, 0x6d0, 0x7f0, 0x820, 0x830, 0x840, 0x920, 0x5c40]
   intro R_bg1 hR_bg1
   ntt768_chunk_steps (latch := false) to 0x100
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   sponge_split_stps sp
   sponge_unfocus hR_bg1
   rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5ae8#64)).atomAddr (subAtom 351 u1Bytes).id + 0x100#64 =
@@ -649,7 +459,7 @@ private theorem step_unpack_u02 {onExit : ProcessOutcome → Prop} {pl : LinkPla
   sponge_focus_offs_ext sp [0xf8, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x460, 0x480, 0x4a0, 0x5e0, 0x600, 0x650, 0x660, 0x670, 0x680, 0x6e0, 0x700, 0x710, 0x720, 0x730, 0x7d0, 0x5800, 0x5810, 0x5820, 0x5830, 0x5840, 0x5850, 0x5860, 0x5870, 0x5880, 0x5890, 0x58a8, 0x58b8, 0x58c8, 0x58d8, 0x58e8, 0x58f8]
   intro R_bg2 hR_bg2
   ntt768_chunk_steps (latch := false) to 0x100
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   sponge_unfocus hR_bg2
   rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5be8#64)).atomAddr (subAtom 352 u2Bytes).id + 0x100#64 =
     pl.atomAddr decapsulateNeonAtom.id + 0x5ce8#64 by
@@ -658,6 +468,8 @@ private theorem step_unpack_u02 {onExit : ProcessOutcome → Prop} {pl : LinkPla
   dsimp only [unpackMidPre]
   unpack_mid_perm
 
+set_option maxHeartbeats 400000 in
+set_option maxRecDepth 262144 in
 attribute [local irreducible] dualLane keccakExtractRate in
 private theorem step_unpack_u35 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (rbEnd : MachineRegs) {sp : BitVec 64} {r : Nat} {rho : List (BitVec 8)}
@@ -689,7 +501,7 @@ private theorem step_unpack_u35 {onExit : ProcessOutcome → Prop} {pl : LinkPla
   sponge_focus_offs_ext sp [0x1e0, 0x260, 0x470, 0x480, 0x490, 0x4b0, 0x4c0, 0x4d0, 0x560, 0x570, 0x600, 0x610, 0x620, 0x6c0, 0x700, 0x710, 0x720, 0x730, 0x750, 0x7d0, 0x860, 0x870, 0x8b0, 0x920, 0x5908, 0x5928, 0x5948, 0x5950, 0x5960, 0x5970, 0x5980, 0x5990, 0x59a0, 0x59b0, 0x59c0, 0x59d0, 0x59e0, 0x59f0, 0x59f8, 0x5a18, 0x5a38, 0x5a58]
   intro R_bg3 hR_bg3
   ntt768_chunk_steps (latch := false) to 0x100
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   sponge_unfocus hR_bg3
   rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5ce8#64)).atomAddr (subAtom 353 u3Bytes).id + 0x100#64 =
     pl.atomAddr decapsulateNeonAtom.id + 0x5de8#64 by
@@ -700,7 +512,7 @@ private theorem step_unpack_u35 {onExit : ProcessOutcome → Prop} {pl : LinkPla
   sponge_focus_offs_ext sp [0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x400, 0x560, 0x570, 0x650, 0x660, 0x670, 0x680, 0x6b0, 0x780, 0x860, 0x58a0, 0x5a78, 0x5a98, 0x5aa0, 0x5ab0, 0x5ac0, 0x5ad0, 0x5ae0, 0x5af0, 0x5b00, 0x5b10, 0x5b20, 0x5b30, 0x5b40, 0x5b48, 0x5b68, 0x5b88, 0x5bc8, 0x5de0]
   intro R_bg4 hR_bg4
   ntt768_chunk_steps (latch := false) to 0x100
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   sponge_unfocus hR_bg4
   rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5de8#64)).atomAddr (subAtom 354 u4Bytes).id + 0x100#64 =
     pl.atomAddr decapsulateNeonAtom.id + 0x5ee8#64 by
@@ -711,7 +523,7 @@ private theorem step_unpack_u35 {onExit : ProcessOutcome → Prop} {pl : LinkPla
   sponge_focus_offs_ext sp [0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x5c0, 0x5e0, 0x5f0, 0x630, 0x640, 0x690, 0x6a0, 0x6d0, 0x740, 0x760, 0x810, 0x820, 0x850, 0x880, 0x890, 0x8e0, 0x930, 0x5ba8, 0x5be8, 0x5c50, 0x5c60, 0x5c70, 0x5c80, 0x5c98, 0x5cb8, 0x5cd8, 0x5cf8, 0x5d18, 0x5d28, 0x5d40, 0x5d50, 0x5d60, 0x5d70, 0x5d80, 0x5d90, 0x5da0, 0x5db0, 0x5dc0, 0x5dd0]
   intro R_bg5 hR_bg5
   ntt768_chunk_steps (latch := false) to 0xfc
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   sponge_unfocus hR_bg5
   rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5ee8#64)).atomAddr (subAtom 355 u5Bytes).id + 0xfc#64 =
     pl.atomAddr decapsulateNeonAtom.id + 0x5fe4#64 by
@@ -757,6 +569,8 @@ private theorem step_unpack_u35 {onExit : ProcessOutcome → Prop} {pl : LinkPla
       R_rem)
   exact hcont _
 
+set_option maxHeartbeats 400000 in
+set_option maxRecDepth 262144 in
 attribute [local irreducible] dualLane keccakF1600 sAbs keccakExtractRate shake128FirstBlocks in
 theorem step_unpack_init {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (rbEnd : MachineRegs) {sp : BitVec 64} {r : Nat} {rho : List (BitVec 8)}

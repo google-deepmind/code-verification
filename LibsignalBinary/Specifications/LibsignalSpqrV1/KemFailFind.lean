@@ -14,20 +14,12 @@ public import LibsignalBinary.Specifications.LibsignalSpqrV1.MlKemCorrect
 /-!
 # SPQR V1: ML-KEM-768 failure-finding assumption (`KemFailFind`) and bad event (`KemFailBad`)
 
-**Trusted in part.** `MlKem.KemFailFindAdversary`, `MlKem.kemFailFindGame`,
-`MlKem.kemFailFindAdvantage`, `MlKem.tapePairFails` and `MlKem.KemFailBad`
-(`Computational/docs/TRUSTED_BASE.md` §3): computational failure-search game (`KemFailFind`,
-`kemFailFindAdvantage`) on `K : MlKem` and the real-game bad event charged by the headline
-statements.
-
-In `LibsignalGame`, sender coins on `transmit-P` and `chall-P` are chosen by the adversary (whereas
-receive coins are uniform, DEV-LS1), so average-case correctness (`MlKem.CorrectWith`) does not rule
-out decapsulation failure along an execution trace. Because `K : MlKem` is an unkeyed deterministic
-primitive with non-zero failure density (`δ ≈ 2^-164.8` in ML-KEM-768, FIPS 203 §3.2 Table 1), a
-non-uniform constant adversary achieves advantage `1`, so headline statements must not quantify over
-`sup_B` or evaluate `kemFailFindAdvantage` on an `∃`-bound reduction. Instead, the headline
-statements charge `MlKem.KemFailBad` directly on the protocol adversary's logged 64-byte send tapes;
-a fixed extractor outputting a logged pair `(seed, m)` reduces `KemFailBad` to `KemFailFind`.
+**Checked by Lean.** Promoted headlines in `Computational/Theorems/` no longer charge
+`MlKem.KemFailBad` (they assume honest uniform SPQR V1 send coins and charge the statistical bound
+`2 * q * δ_spqr` via `MlKem.CorrectWith` in `MlKemCorrect.lean`; `DEV-KFF1`). This file retains the
+legacy `KemFailFind` search game (`MlKem.KemFailFindAdversary`, `MlKem.kemFailFindGame`,
+`MlKem.kemFailFindAdvantage`) and chosen-coin tape-pair predicate (`MlKem.tapePairFails`,
+`MlKem.KemFailBad`) for legacy internal bridges only.
 -/
 
 @[expose] public section
@@ -51,6 +43,7 @@ noncomputable def MlKem.kemFailFindAdvantage (K : MlKem) (B : MlKem.KemFailFindA
     ℝ≥0∞ :=
   𝒟[K.kemFailFindGame B] {true}
 
+/-- Top-level alias for `MlKem.kemFailFindAdvantage`. -/
 noncomputable abbrev kemFailFindAdvantage (K : MlKem) (B : MlKem.KemFailFindAdversary) : ℝ≥0∞ :=
   K.kemFailFindAdvantage B
 

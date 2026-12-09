@@ -26,8 +26,8 @@ namespace VerifiedLibraries.Mallocng
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 /-! ## 4. Entry Cut-Point `+0x324 .. +0x3e0` (`step_realloc_mremap_324`) -/
@@ -96,11 +96,14 @@ theorem step_realloc_mremap_324_p_at {vg : VaGranularity} {onExit : ProcessOutco
       newBase.toNat + newPages * 4096 ≤ USER_VA_LIMIT →
       P (Pure.mremapResizeState st gPos newBase newPages allocId newReq off)
         (physAvail - (newPages * 4096 - (st.groups[gPos]'hgPos).mapPages * 4096))
-        physExtra slotsAvail slotsExtra)
+        physExtra
+        (slotsAvail - (vmaTokenSlotCost vg (newPages * 4096) -
+          vmaTokenSlotCost vg ((st.groups[gPos]'hgPos).mapPages * 4096)))
+        slotsExtra)
     (hptr : ptr = (st.groups[gPos]'hgPos).slotAddr idx + BitVec.ofNat 64 (16 * off))
     (hlen_bs : bs.length ≤ oldReq) (hle_grow : oldReq ≤ newReq)
     (hnew_max : newReq ≤ Pure.MAX_MALLOC_REQ)
-    (hnew_slot : Pure.mmapAllocPageBytes newReq 4080 ≤ vg.maxVmaBytes)
+    (hnew_slot : Pure.mmapAllocPageBytes newReq 4080 ≤ vg.maxLargeVmaBytes)
     (hnewReq_rb0 : rb0.x1.toNat = newReq)
     (hphys_avail : Pure.reallocPhysCost newReq ≤ physAvail)
     (hslots_avail : Pure.reallocSlotsCost newReq ≤ slotsAvail)
@@ -146,7 +149,12 @@ theorem step_realloc_mremap_324_p_at {vg : VaGranularity} {onExit : ProcessOutco
           sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepAt vg g ∗
           sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗
           physMem (physAvail + physExtra) ∗ vaSlotsAt vg (slotsAvail + slotsExtra))
-        (reallocGrowGenRetPost (MallocngHeapPAt vg P γ pl) γ rb0 ptr bs oldReq physAvail slotsAvail)) :
+        (reallocGrowGenRetPost (MallocngHeapPAt vg P γ pl) γ rb0 ptr bs oldReq physAvail slotsAvail))
+    (hva_guard : largeVaReserveGuardAt vg (Pure.mmapAllocPageBytes newReq 4080) (slotsAvail + slotsExtra) := by
+        simp only [largeVaReserveGuardAt_gib64, largeVaReserveGuardAt_gib2,
+          largeVaReserveGuardAt_gib1, largeVaReserveGuardAt_mib512,
+          largeVaReserveGuardAt_mib256, largeVaReserveGuardAt_mib64] <;>
+        first | trivial | assumption | omega) :
     let sp' := rb0.sp - 0x50#64; let g := st.groups[gPos]'hgPos
     let remSlack := (g.stride - 4) - (16 * off + oldReq); let offset16 := idx * (g.stride / 16) + off
     Reaches onExit (pl.atomAddr libc_reallocAtom.id + 0x324#64)
@@ -181,7 +189,7 @@ theorem step_realloc_mremap_324_p_at {vg : VaGranularity} {onExit : ProcessOutco
       x7 := ((Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages).extractLsb' 0 16).zeroExtend 64,
       x19 := ptr, x20 := g.slotAddr idx, x21 := BitVec.ofNat 64 newReq,
       x22 := g.metaAddr, x23 := ptr + BitVec.ofNat 64 oldReq, x24 := 0#64 } := by
-    congr 1; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx1, hx2, hx6, hx7, hx19, hx20, hx21, hx22, hx23, hx24]
+    congr 1; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx1, hx2, hx6, hx7, hx19, hx20, hx21, hx22, hx23, hx24]
   rw [hregs0]
   sym_step
   refine step_atom_pure_noReloc (off := 0x328)
@@ -225,7 +233,7 @@ theorem step_realloc_mremap_324_p_at {vg : VaGranularity} {onExit : ProcessOutco
     have ⟨hle_len, _, _, _, hcost_diff, hslots_ge2⟩ :=
       Pure.realloc_mremap_budget_bounds (mapPages := g.mapPages) hle_grow hnew_max hnew_thr hsf.off_le255
         (by have := hsf.fit_stride; omega) (by omega)
-    have hnew_le_slot : newLen ≤ vg.maxVmaBytes :=
+    have hnew_le_slot : newLen ≤ vg.maxLargeVmaBytes :=
       Nat.le_trans (mmapAllocPageBytes_mono_off hsf.off_le255) hnew_slot
     -- Step `+0x330 .. +0x358`:
     have hw7_fc0 : BitVec.truncate 32
@@ -334,16 +342,29 @@ theorem step_realloc_mremap_324_p_at {vg : VaGranularity} {onExit : ProcessOutco
       have hf_call : ReallocFrame rb0 rb_call :=
         ReallocFrame.of_simd_eq hf (by rw [hrb_call]; exact hf.sp_eq)
           (by rw [hrb_call]; exact hf.x27_eq) (by rw [hrb_call]; exact hf.x28_eq) (by rw [hrb_call])
-      -- Split budgets for `mremapMaymoveSpec`:
+      -- Split budgets for `mremapMaymoveVmaLargeSpecAt`:
       let dPhys := newLen - oldLen
+      let slotDelta := vmaTokenSlotCost vg newLen - vmaTokenSlotCost vg oldLen
+      have hsc_new_le6 : vmaTokenSlotCost vg newLen ≤ 6 := vmaTokenSlotCost_le_six vg newLen
+      have hsc_old_ge2 : 2 ≤ vmaTokenSlotCost vg oldLen := vmaTokenSlotCost_ge_two vg oldLen
+      have hcost_rs_ge4 : 4 ≤ Pure.reallocSlotsCost newReq := by
+        unfold Pure.reallocSlotsCost; omega
+      have hdelta_le4 : slotDelta ≤ 4 := by dsimp only [slotDelta]; omega
       have hdPhys_le : dPhys ≤ physAvail := by omega
       have hslots2_le : 2 ≤ slotsAvail := by omega
+      have hdelta_le_sa : slotDelta ≤ slotsAvail := by omega
+      let kRem := (slotsAvail - slotDelta) + slotsExtra
+      have hk_add_delta : kRem + slotDelta = slotsAvail + slotsExtra := by
+        dsimp only [kRem]; omega
+      have hres_le_mr : vg.largeMmapReserve newLen ≤ kRem + slotDelta := by
+        rw [hk_add_delta]
+        exact largeMmapReserve_le_of_guard (by omega)
+          (largeVaReserveGuardAt_mono hva_guard (mmapAllocPageBytes_mono_off hsf.off_le255) (Nat.le_refl _))
       have hphys_split : physMem (physAvail + physExtra) =
           (physMem dPhys ∗ physMem ((physAvail - dPhys) + physExtra)) := by
         rw [← physMem_add, show dPhys + ((physAvail - dPhys) + physExtra) = physAvail + physExtra by omega]
-      have hva_split : vaSlotsAt vg (slotsAvail + slotsExtra) =
-          (vaSlotsAt vg 2 ∗ vaSlotsAt vg ((slotsAvail - 2) + slotsExtra)) := by
-        rw [← vaSlotsAt_add, show 2 + ((slotsAvail - 2) + slotsExtra) = slotsAvail + slotsExtra by omega]
+      have hva_eq_mr : vaSlotsAt vg (slotsAvail + slotsExtra) =
+          vaSlotsAt vg (kRem + slotDelta) := by rw [hk_add_delta]
       -- Materialize `mmapPrefixAt` (`bsPref`) and `mmapOldSuffixAt` (`bsSuf`) in two nested steps:
       apply Reaches.mono_pre
       · exact transR (sepConj_mono_left _ (Entails.of_eq hpref_assemble))
@@ -383,8 +404,8 @@ theorem step_realloc_mremap_324_p_at {vg : VaGranularity} {onExit : ProcessOutco
         simp [LinkPlacement.callTarget, hpl.ven_lr_mremap, LinkPlacement.targetBase, hpl.sym_mremap_alias]
       have hok_mr : AbiCallOk onExit
           (pl.callTarget libc_reallocAtom.id 0x3dc (.sym "__mremap" false))
-          ctx (mremapMaymoveVmaSpecAt vg fullBs) := by
-        rw [hcall_tgt]; exact AbiCallOk.mono_ctx hdeps_ctx (deps.mremap_maymove_vma_ok fullBs)
+          ctx (mremapMaymoveVmaLargeSpecAt vg fullBs kRem) := by
+        rw [hcall_tgt]; exact AbiCallOk.mono_ctx hdeps_ctx (deps.mremap_maymove_vma_large_ok fullBs kRem)
       have hx0_call : rb_call.x0 = g.groupAddr := by rw [hrb_call]
       have hx1_call : rb_call.x1.toNat = oldLen := by
         rw [hrb_call, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : oldLen < 2 ^ 64)]
@@ -396,10 +417,10 @@ theorem step_realloc_mremap_324_p_at {vg : VaGranularity} {onExit : ProcessOutco
       have hnew_pg_eq : Arm64.pageAlignUp rb_call.x2.toNat = newLen := by
         rw [hx2_call, ← hnew_pg]; exact pageAlignUp_mul_4096 newPages
       unfold reallocStackFullSep
-      rw [hphys_split, hva_split, ← hsp_eq_call]
+      rw [hphys_split, hva_eq_mr, ← hsp_eq_call]
       apply Reaches.mono_pre (P' :=
         ctx ∗ regsOwn rb_call ∗ StackBelow rb_call.sp 4880 ∗
-          (mremapMaymoveVmaSpecAt vg fullBs).pre rb_call ∗
+          (mremapMaymoveVmaLargeSpecAt vg fullBs kRem).pre rb_call ∗
           (ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
             ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
             ptsTo (sp' + 0x20#64) .full (leBytes64 rb0.x21 ++ leBytes64 rb0.x22) ∗
@@ -417,20 +438,21 @@ theorem step_realloc_mremap_324_p_at {vg : VaGranularity} {onExit : ProcessOutco
             sepList (freeMetaNodeSep st.freeMetaRing) st.freeMetaRing.zipIdx ∗
             groupMetaOnlySep g ∗
             sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗
-            physMem ((physAvail - dPhys) + physExtra) ∗
-            vaSlotsAt vg ((slotsAvail - 2) + slotsExtra)))
-      · dsimp only [mremapMaymoveVmaSpecAt]
+            physMem ((physAvail - dPhys) + physExtra)))
+      · dsimp only [mremapMaymoveVmaLargeSpecAt]
         rw [hx0_call, hold_pg_eq, hnew_pg_eq, hfull_len, Nat.sub_self, ptsToUninit_zero, hsp_eq_call]
         have hp_mr : g.groupAddr.toNat % PAGE_SIZE = 0 ∧ 0 < rb_call.x1.toNat ∧ 0 < rb_call.x2.toNat ∧
-            oldLen ≤ newLen ∧ newLen ≤ vg.maxVmaBytes ∧ g.groupAddr.toNat + oldLen ≤ USER_VA_LIMIT ∧
+            oldLen ≤ newLen ∧ newLen ≤ vg.maxLargeVmaBytes ∧
+            2 ≤ kRem + slotDelta ∧ vg.largeMmapReserve newLen ≤ kRem + slotDelta ∧
+            g.groupAddr.toNat + oldLen ≤ USER_VA_LIMIT ∧
             oldLen ≤ oldLen ∧ rb_call.x3.truncate 32 = 1#32 :=
           ⟨hbase_pg, by rw [hx1_call]; omega, by rw [hx2_call]; omega,
-           hle_len, hnew_le_slot, hbase_va, Nat.le_refl _, hx3_call⟩
+           hle_len, hnew_le_slot, by omega, hres_le_mr, hbase_va, Nat.le_refl _, hx3_call⟩
         rw [← hjoin_full]; sep_frame
-      refine step_atom_call26_frameX30 (mremapMaymoveVmaSpecAt_frameX30 vg fullBs) hcode
+      refine step_atom_call26_frameX30 (mremapMaymoveVmaLargeSpecAt_frameX30 vg fullBs kRem) hcode
         (r := ⟨0x3dc, .call26, .sym "__mremap" false, 0⟩)
         (by decide +kernel) (by decide) (by decide) rfl (by decide +kernel) (by decide)
-        hsp_call (by dsimp [mremapMaymoveVmaSpecAt]; decide) hok_mr fun rb_mr hcs_mr => ?_
+        hsp_call (by dsimp [mremapMaymoveVmaLargeSpecAt]; decide) hok_mr fun rb_mr hcs_mr => ?_
       rw [BitVec.add_assoc, show BitVec.ofNat 64 0x3dc + 4#64 = 0x3e0#64 from rfl]
       have hf_mr : ReallocFrame rb0 rb_mr := ReallocFrame.of_call hf_call hcs_mr
       -- Step `0x3e0: b 0x35c`:
@@ -439,8 +461,8 @@ theorem step_realloc_mremap_324_p_at {vg : VaGranularity} {onExit : ProcessOutco
       have hf_35c : ReallocFrame rb0 rb_35c :=
         ReallocFrame.of_simd_eq hf_mr (by rw [hrb_35c]; exact hf_mr.sp_eq)
           (by rw [hrb_35c]; exact hf_mr.x27_eq) (by rw [hrb_35c]; exact hf_mr.x28_eq) (by rw [hrb_35c])
-      -- Split `(mremapMaymoveVmaSpecAt vg).post rb_call rb_mr` via `Reaches.or_left`:
-      dsimp only [mremapMaymoveVmaSpecAt]
+      -- Split `(mremapMaymoveVmaLargeSpecAt vg).post rb_call rb_mr` via `Reaches.or_left`:
+      dsimp only [mremapMaymoveVmaLargeSpecAt]
       rw [hold_pg_eq, hnew_pg_eq, hfull_len, hsp_eq_call]
       simp only [sepOr_sepConj_left, sepOr_sepConj_right]
       refine Reaches.or_left ?_ ?_
@@ -485,24 +507,27 @@ theorem step_realloc_mremap_324_p_at {vg : VaGranularity} {onExit : ProcessOutco
             rw [← hg_phys]; exact nat_le_sum_of_mem (List.mem_map_of_mem hg_mem)
           rw [hnew_pg]; exact mremap_cap_le hcap hg_le_sum hle_len hdPhys_le
         have hP_mr : P (Pure.mremapResizeState st gPos newBase newPages allocId newReq off)
-            (physAvail - dPhys) physExtra slotsAvail slotsExtra := by
+            (physAvail - dPhys) physExtra (slotsAvail - slotDelta) slotsExtra := by
           have hmp_le_np : g.mapPages ≤ newPages := by
             have := Nat.le_trans hle_len (Nat.le_of_eq hnew_pg.symm)
             omega
           have hd_eq : dPhys = newPages * 4096 - g.mapPages * 4096 := by
             dsimp only [dPhys, oldLen]; rw [hnew_pg]
-          rw [hd_eq]
+          have hsd_eq : slotDelta = vmaTokenSlotCost vg (newPages * 4096) -
+              vmaTokenSlotCost vg (g.mapPages * 4096) := by
+            dsimp only [slotDelta, oldLen]; rw [hnew_pg]
+          rw [hd_eq, hsd_eq]
           exact hP_mremap hidx newBase newPages hsl hsc63 hmp_le_np hnew_pg hnew_thr
             hnb_min hnb_pg (by dsimp only [newBase]; rw [hnew_pg]; exact hnb_va)
         refine Reaches.bupd_left ?_
           (step_realloc_mremap_commit_35c_p_at (vg := vg) (ptr := ptr) (newBase := newBase)
-            (newPages := newPages) (physRem := physAvail - dPhys) (slotsRem := slotsAvail)
+            (newPages := newPages) (physRem := physAvail - dPhys) (slotsRem := slotsAvail - slotDelta)
             (slotsExtra := slotsExtra) (retiredIds := retiredIds) (info := info)
             hcode hsp0 hsp_bound hinv hgPos hidx hsl hsc63 hact_byte hnew_pg
             hnb_min hnb_pg (by dsimp only [newBase]; rw [hnew_pg]; exact hnb_va) hne_neg1 hcap_mr
             hP_mono hP_mr
             (mremap_phys_rem_le hcost_diff hphys_avail)
-            (Nat.sub_le _ _)
+            (by omega)
             hlen_bs hle_grow hnewReq_rb0 hf_35c
             (by rw [hrb_35c])
             (by rw [hrb_35c, hcs_mr.x20_eq, hrb_call])
@@ -512,8 +537,8 @@ theorem step_realloc_mremap_324_p_at {vg : VaGranularity} {onExit : ProcessOutco
             (by rw [hrb_35c, hcs_mr.x25_eq, hrb_call])
             (by rw [hrb_35c, hcs_mr.x26_eq, hrb_call, hnew_pg]))
         have hboth := bupd_both_mr (hrec_pref newBase hnb_pref_bnd) hdemote_suf
-        dsimp only [newBase, newPtr, prefLen, sp', g, remSlack] at hsplit_nb hboth ⊢
-        rw [hsplit_nb, hnew_pg, hva_split]
+        dsimp only [newBase, newPtr, prefLen, sp', g, remSlack, kRem] at hsplit_nb hboth ⊢
+        rw [hsplit_nb, hnew_pg]
         unfold reallocStackFullSep
         exact transR
           (Entails.trans (bupd_left_mr hboth) (bupd_mono (by sep_frame; exact Entails.rfl)))
@@ -569,7 +594,7 @@ theorem step_realloc_mremap_324_p_at {vg : VaGranularity} {onExit : ProcessOutco
             sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗
             physMem (physAvail + physExtra) ∗ vaSlotsAt vg (slotsAvail + slotsExtra)) ?_ ?_
         · rw [hx0_call, Nat.sub_self, ptsToUninit_zero, hsplit_old, herase_slots, htail_eq,
-            hphys_split, hva_split]
+            hphys_split, hva_eq_mr]
           dsimp only [dPhys]
           unfold reallocStackFullSep
           exact transR
@@ -577,7 +602,7 @@ theorem step_realloc_mremap_324_p_at {vg : VaGranularity} {onExit : ProcessOutco
             (pullR (by sep_frame; exact Entails.rfl) (by sep_frame))
         · -- Step `0x35c: cmn x0, #1; 0x360: b.eq 0x260` with `rb_35c.x0 = -1#64`:
           have hregs_f : regsOwn rb_35c = regsOwn { rb_35c with x0 := -1#64 } := by
-            congr 1; rw [Carbon.MachineRegs.eta_eq rb_35c, hrb_35c, hx0_neg1]
+            congr 1; rw [AtomSep.MachineRegs.eta_eq rb_35c, hrb_35c, hx0_neg1]
           rw [hregs_f]; sym_step
           sym_branch _hcmn_eq
           refine reaches_bind_regs_realloc fun rb_fb hrb_fb => ?_
@@ -622,11 +647,13 @@ theorem step_realloc_mremap_324_p_at {vg : VaGranularity} {onExit : ProcessOutco
       have hP_same : P (Pure.mremapResizeState st gPos g.groupAddr g.mapPages allocId newReq off)
           physAvail physExtra slotsAvail slotsExtra := by
         have hsub0 : g.mapPages * 4096 - g.mapPages * 4096 = 0 := Nat.sub_self _
+        have hsub0s : vmaTokenSlotCost vg (g.mapPages * 4096) -
+            vmaTokenSlotCost vg (g.mapPages * 4096) = 0 := Nat.sub_self _
         have hp_same := hP_mremap hidx g.groupAddr g.mapPages hsl hsc63 (Nat.le_refl _)
           (by dsimp only [oldLen] at hold_eq_new; exact hold_eq_new)
           hnew_thr hbase_min hbase_pg hbase_va
-        dsimp only [g] at hsub0 ⊢
-        rwa [hsub0, Nat.sub_zero] at hp_same
+        dsimp only [g] at hsub0 hsub0s ⊢
+        rwa [hsub0, hsub0s, Nat.sub_zero, Nat.sub_zero] at hp_same
       refine Reaches.bupd_left ?_
         (step_realloc_mremap_commit_35c_p_at (vg := vg) (ptr := ptr) (newBase := g.groupAddr)
           (newPages := g.mapPages) (physRem := physAvail) (slotsRem := slotsAvail)
@@ -682,7 +709,7 @@ theorem step_realloc_mremap_324_at {vg : VaGranularity} {onExit : ProcessOutcome
     (hptr : ptr = (st.groups[gPos]'hgPos).slotAddr idx + BitVec.ofNat 64 (16 * off))
     (hlen_bs : bs.length ≤ oldReq) (hle_grow : oldReq ≤ newReq)
     (hnew_max : newReq ≤ Pure.MAX_MALLOC_REQ)
-    (hnew_slot : Pure.mmapAllocPageBytes newReq 4080 ≤ vg.maxVmaBytes)
+    (hnew_slot : Pure.mmapAllocPageBytes newReq 4080 ≤ vg.maxLargeVmaBytes)
     (hnewReq_rb0 : rb0.x1.toNat = newReq)
     (hphys_avail : Pure.reallocPhysCost newReq ≤ physAvail)
     (hslots_avail : Pure.reallocSlotsCost newReq ≤ slotsAvail)
@@ -728,7 +755,12 @@ theorem step_realloc_mremap_324_at {vg : VaGranularity} {onExit : ProcessOutcome
           sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepAt vg g ∗
           sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗
           physMem (physAvail + physExtra) ∗ vaSlotsAt vg (slotsAvail + slotsExtra))
-        (reallocGrowRetPostAt vg γ pl rb0 ptr bs oldReq physAvail slotsAvail)) :
+        (reallocGrowRetPostAt vg γ pl rb0 ptr bs oldReq physAvail slotsAvail))
+    (hva_guard : largeVaReserveGuardAt vg (Pure.mmapAllocPageBytes newReq 4080) (slotsAvail + slotsExtra) := by
+        simp only [largeVaReserveGuardAt_gib64, largeVaReserveGuardAt_gib2,
+          largeVaReserveGuardAt_gib1, largeVaReserveGuardAt_mib512,
+          largeVaReserveGuardAt_mib256, largeVaReserveGuardAt_mib64] <;>
+        first | trivial | assumption | omega) :
     let sp' := rb0.sp - 0x50#64; let g := st.groups[gPos]'hgPos
     let remSlack := (g.stride - 4) - (16 * off + oldReq); let offset16 := idx * (g.stride / 16) + off
     Reaches onExit (pl.atomAddr libc_reallocAtom.id + 0x324#64)
@@ -758,7 +790,7 @@ theorem step_realloc_mremap_324_at {vg : VaGranularity} {onExit : ProcessOutcome
     HeapStatePred.shiftMono_true hgPos hidx hsl
     (fun _ _ _ _ _ _ _ _ _ _ _ => trivial)
     hptr hlen_bs hle_grow hnew_max hnew_slot hnewReq_rb0 hphys_avail hslots_avail hf
-    hx0 hx1 hx2 hx6 hx7 hx19 hx20 hx21 hx22 hx23 hx24 hcont_260
+    hx0 hx1 hx2 hx6 hx7 hx19 hx20 hx21 hx22 hx23 hx24 hcont_260 hva_guard
 
 theorem step_realloc_mremap_324_p {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx]
@@ -868,7 +900,7 @@ theorem step_realloc_mremap_324_p {onExit : ProcessOutcome → Prop}
     step_realloc_mremap_324_p_at (vg := .gib64) hpl deps.toAtGib64 hcode
       (by simpa only [MallocngDepsIface.toAtGib64_ctx] using hdeps_ctx)
       hsp0 hsp_bound hinv hcap hP_mono hgPos hidx hsl hP_mremap hptr hlen_bs hle_grow hnew_max
-      (mmapAllocPageBytes_le_maxVmaBytes_of_maxMallocReqAt (vg := .gib64) hnew_max)
+      (mmapAllocPageBytes_le_maxLargeVmaBytes_of_maxMallocReqAt (vg := .gib64) hnew_max)
       hnewReq_rb0 hphys_avail hslots_avail hf
       hx0 hx1 hx2 hx6 hx7 hx19 hx20 hx21 hx22 hx23 hx24
       (fun rb' hf' hx19' hx21' hx23' => by

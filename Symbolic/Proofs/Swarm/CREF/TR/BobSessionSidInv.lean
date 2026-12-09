@@ -53,6 +53,10 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR
 
+open DY.Libsignal.PQXDH (BobKeyHandles bobHandshake)
+open DY.Libsignal.TripleRatchet (logSkippedKeys)
+open DY.ProtocolEvent (logEvent_eq_1)
+
 cref_open
 open DY.Libsignal.TripleRatchet (SessionInfo)
 open DY.Libsignal.TripleRatchet (TREvent TRState)
@@ -92,43 +96,35 @@ open Symbolic.Swarm.COMPOSED.CompTrace
 open DY.Libsignal.Composed
 open DY.Libsignal.TripleRatchet (KeyDir)
 
-theorem bss_pres_sendMessage (m : DY.Bytes) :
-    Preserves BobSessionSidInv (Network.sendMessage m) := by
+theorem bss_pres_sendMessage (m : DY.Bytes) : Preserves BobSessionSidInv (Network.sendMessage m) := by
   intro tr h
   have htr : ((Network.sendMessage m).run tr).2.val = tr.append (NetE m) := by
-    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
-      Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
   rw [htr]; exact bss_append_other (e := NetE m) rfl h
 
 theorem bss_pres_genRand (n : Nat) : Preserves BobSessionSidInv (Random.genRand n) := by
   intro tr h
   have htr : ((Random.genRand n).run tr).2.val = tr.append (RndE n) := by
-    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   rw [htr]; exact bss_append_other (e := RndE n) rfl h
 
-theorem bss_pres_logTR (ev : TREvent) :
-    Preserves BobSessionSidInv (ProtocolEvent.logEvent ev) := by
+theorem bss_pres_logTR (ev : TREvent) : Preserves BobSessionSidInv (ProtocolEvent.logEvent ev) := by
   intro tr h
   have htr : ((ProtocolEvent.logEvent ev).run tr).2.val = tr.append (TREvE ev) := by
-    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
+    simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   rw [htr]; exact bss_append_other (e := TREvE ev) rfl h
 
-theorem bss_pres_logPQ (ev : PQXDHEvent) :
-    Preserves BobSessionSidInv (ProtocolEvent.logEvent ev) := by
+theorem bss_pres_logPQ (ev : PQXDHEvent) : Preserves BobSessionSidInv (ProtocolEvent.logEvent ev) := by
   intro tr h
   have htr : ((ProtocolEvent.logEvent ev).run tr).2.val = tr.append (PQEvE ev) := by
-    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
+    simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   rw [htr]; exact bss_append_other (e := PQEvE ev) rfl h
 
 theorem bss_pres_storeTR (p : Participant) (st : TRState) :
     Preserves BobSessionSidInv (PersistentLocalState.storeLocalState p st) := by
   intro tr h
   have htr : ((PersistentLocalState.storeLocalState p st).run tr).2.val = tr.append (TRStE p st) := by
-    simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1,
+    simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
       DY.appendEntry_eq_1, Traceful.run_mk]
   rw [htr]; exact bss_append_other (e := TRStE p st) rfl h
 
@@ -136,8 +132,7 @@ theorem bss_pres_storePQ (p : Participant) (st : PQXDHState) :
     Preserves BobSessionSidInv (PersistentLocalState.storeLocalState p st) := by
   intro tr h
   have htr : ((PersistentLocalState.storeLocalState p st).run tr).2.val = tr.append (PQStE p st) := by
-    simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1,
+    simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
       DY.appendEntry_eq_1, Traceful.run_mk]
   rw [htr]; exact bss_append_other (e := PQStE p st) rfl h
 
@@ -148,8 +143,7 @@ theorem bss_pres_logHS_init (s : SessionInfo) (d : Nat) (hs : s.initiator = true
   have hle := ((ProtocolEvent.logEvent (ComposedEvent.HandshakeSession s d) : Traceful Unit).run tr).2.property
   have htr : ((ProtocolEvent.logEvent (ComposedEvent.HandshakeSession s d)).run tr).2.val =
       tr.append ({ ev := ComposedEvent.HandshakeSession s d } : ProtocolEvent.ExecEntryT ComposedEvent) := by
-    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
+    simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   rw [htr] at hl
   rcases eventLogged_append_same_iff.mp hl with hl | heq
   · exact bss_witness_mono hle (h s' d' hl hinit)
@@ -196,17 +190,16 @@ theorem bss_pres_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
 
 theorem bss_pres_logSkippedKeys (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Nat)
     (ck : DY.Bytes) (n : UInt32) (k : Nat) :
-    Preserves BobSessionSidInv (DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src ck n k) := by
+    Preserves BobSessionSidInv (logSkippedKeys s pk rIdx src ck n k) := by
   induction k generalizing ck n with
-  | zero => unfold DY.Libsignal.TripleRatchet.logSkippedKeys; exact Preserves.pure _
+  | zero => unfold logSkippedKeys; exact Preserves.pure _
   | succ k ih =>
-    unfold DY.Libsignal.TripleRatchet.logSkippedKeys
+    unfold logSkippedKeys
     exact Preserves.bind (bss_pres_logTR _) fun _ => ih _ _
 
 theorem bss_pres_logMessageKeyAndStore (me : Participant) (s : SessionInfo) (dir : KeyDir)
     (seed pqSalt : DY.Bytes) (n : UInt32) (rIdx par : Nat) (st : TRState) :
-    Preserves BobSessionSidInv
-      (DY.Libsignal.TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n rIdx par
+    Preserves BobSessionSidInv (DY.Libsignal.TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n rIdx par
         st) := by
   unfold DY.Libsignal.TripleRatchet.logMessageKeyAndStore
   exact Preserves.bind (bss_pres_logTR _) fun _ => bss_pres_storeTR me st
@@ -237,14 +230,11 @@ theorem bss_pres_aliceHandshake (a b : Participant) (idStateIdx regIdxB : Nat)
     Preserves BobSessionSidInv (DY.Libsignal.PQXDH.aliceHandshake a b idStateIdx regIdxB h) := by
   unfold DY.Libsignal.PQXDH.aliceHandshake; bss_tac
 
-theorem bss_pres_bobHandshake (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles)
-    (regIdxA ekIdx ctIdx : Nat) :
-    Preserves BobSessionSidInv
-      (DY.Libsignal.PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx) := by
-  unfold DY.Libsignal.PQXDH.bobHandshake; bss_tac
+theorem bss_pres_bobHandshake (b a : Participant) (kh : BobKeyHandles) (regIdxA ekIdx ctIdx : Nat) :
+    Preserves BobSessionSidInv (bobHandshake b a kh regIdxA ekIdx ctIdx) := by
+  unfold bobHandshake; bss_tac
 
-theorem bss_pres_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
-    (h : DY.Libsignal.PQXDH.BundleHandles) :
+theorem bss_pres_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat) (h : DY.Libsignal.PQXDH.BundleHandles) :
     Preserves BobSessionSidInv (aliceStart a b idStateIdx regIdxB h) := by
   sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine Preserves.bind (bss_pres_aliceHandshake a b idStateIdx regIdxB h) fun o => ?_
@@ -253,8 +243,7 @@ theorem bss_pres_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
 /-! ## `bobStart` Preservation -/
 
 /-- Return-value postcondition of a `Traceful` computation on any starting trace. -/
-def BssRet {α : Type} (Q : α → Prop) (x : Traceful α) : Prop :=
-  ∀ tr a, (x.run tr).1 = some a → Q a
+def BssRet {α : Type} (Q : α → Prop) (x : Traceful α) : Prop := ∀ tr a, (x.run tr).1 = some a → Q a
 
 theorem BssRet.bind {α β : Type} {Q₁ : α → Prop} {Q₂ : β → Prop} {x : Traceful α}
     {f : α → Traceful β} (hx : BssRet Q₁ x) (hf : ∀ a, Q₁ a → BssRet Q₂ (f a)) :
@@ -266,8 +255,7 @@ theorem BssRet.bind {α β : Type} {Q₁ : α → Prop} {Q₂ : β → Prop} {x 
   | none => intro hb; cases hb
   | some a => intro hb; exact hf a (hx tr a h1) _ b hb
 
-theorem BssRet.pure {α : Type} {Q : α → Prop} {a : α} (ha : Q a) :
-    BssRet Q (Pure.pure a : Traceful α) := by
+theorem BssRet.pure {α : Type} {Q : α → Prop} {a : α} (ha : Q a) : BssRet Q (Pure.pure a : Traceful α) := by
   intro tr b hb
   simp only [DY.Traceful.run_eq_1] at hb
   injection hb with hb; exact hb ▸ ha
@@ -277,8 +265,7 @@ theorem BssRet.failure {α : Type} {Q : α → Prop} : BssRet Q (Alternative.fai
   rw [Traceful.run_failure] at hb
   cases hb
 
-theorem BssRet.triv {α : Type} (x : Traceful α) : BssRet (fun _ => True) x :=
-  fun _ _ _ => trivial
+theorem BssRet.triv {α : Type} (x : Traceful α) : BssRet (fun _ => True) x := fun _ _ _ => trivial
 
 theorem bss_ret_dhRatchetStep (st : TRState) (pk : DY.Bytes) :
     BssRet (fun r : TRState × DY.Libsignal.TripleRatchet.RecvChain => r.1.sid = st.sid)
@@ -302,8 +289,7 @@ theorem bss_ret_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
   · exact BssRet.failure
 
 theorem bss_bind_post {α β : Type} {Q : α → Prop} {x : Traceful α} {f : α → Traceful β}
-    (hx : Preserves BobSessionSidInv x) (hQ : BssRet Q x)
-    (hf : ∀ a, Q a → Preserves BobSessionSidInv (f a)) :
+    (hx : Preserves BobSessionSidInv x) (hQ : BssRet Q x) (hf : ∀ a, Q a → Preserves BobSessionSidInv (f a)) :
     Preserves BobSessionSidInv (x >>= f) := by
   intro tr hInv
   rw [run_bind_snd]
@@ -326,15 +312,13 @@ theorem bss_pres_traceLength_bind {α : Type} (f : Nat → Traceful α)
   rw [run_bind_snd, Traceful.run_mk]
   exact hf tr h
 
-theorem bss_logBobDone_at {α : Type} (ev : PQXDHEvent) (x : Traceful α) (tr : ExecTrace)
-    (hInv : BobSessionSidInv tr)
+theorem bss_logBobDone_at {α : Type} (ev : PQXDHEvent) (x : Traceful α) (tr : ExecTrace) (hInv : BobSessionSidInv tr)
     (hk : Preserves (fun t => BobSessionSidInv t ∧ t.EventLoggedAt ev tr.length) x) :
     BobSessionSidInv (x.run (tr.append (⟨ev⟩ : ProtocolEvent.ExecEntryT PQXDHEvent))).2.val :=
   (hk _ ⟨bss_append_other (e := PQEvE ev) rfl hInv, eventLoggedAt_here tr ev⟩).1
 
 theorem bss_pres_logHS_bob (s : SessionInfo) (d : Nat) (me a : Participant)
-    (ikB ikA spk pqpk ek ct : DY.Bytes) (opk : Option DY.Bytes) (keys : HandshakeKeys)
-    (hme : s.me = me)
+    (ikB ikA spk pqpk ek ct : DY.Bytes) (opk : Option DY.Bytes) (keys : HandshakeKeys) (hme : s.me = me)
     (hsid : ∃ pk, s.sid = DY.Concat.concat (DY.X25519.normalizeX25519Key pk) keys.rk) :
     Preserves (fun t => BobSessionSidInv t ∧
         t.EventLoggedAt (PQXDHEvent.BobDone me a ikB ikA spk pqpk opk ek ct keys) d)
@@ -344,8 +328,7 @@ theorem bss_pres_logHS_bob (s : SessionInfo) (d : Nat) (me a : Participant)
   refine ⟨fun s' d' hl hinit => ?_, eventLoggedAt_mono hle hbd⟩
   have htr : ((ProtocolEvent.logEvent (ComposedEvent.HandshakeSession s d)).run tr).2.val =
       tr.append ({ ev := ComposedEvent.HandshakeSession s d } : ProtocolEvent.ExecEntryT ComposedEvent) := by
-    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
+    simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   rw [htr] at hl
   rcases eventLogged_append_same_iff.mp hl with hl | heq
   · exact bss_witness_mono hle (h s' d' hl hinit)
@@ -365,9 +348,8 @@ local macro "bssQ_tac" : tactic => `(tactic| repeat (first
   | ((refine bss_pres_and_logged ?_); bss_tac; done)
   | split | with_reducible intro))
 
-theorem bss_pres_bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles)
-    (regIdxA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat)
-    (spqrMsgIdx : UInt32) :
+theorem bss_pres_bobStart (b a : Participant) (kh : BobKeyHandles)
+    (regIdxA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves BobSessionSidInv (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine Preserves.bind (bss_pres_bobHandshake b a kh regIdxA mh.ek mh.ct) fun o => ?_
@@ -404,8 +386,7 @@ theorem bss_pres_bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHan
 
 theorem bobSessionSidInv_of_reachable {tr : ExecTrace}
     (h : tr.Reachable DY.Libsignal.Composed.reachability) : BobSessionSidInv tr := by
-  refine composed_reachable_induction (Inv := BobSessionSidInv)
-    (by
+  refine composed_reachable_induction (Inv := BobSessionSidInv) (by
       intro _ _ hl _
       obtain ⟨_, hev⟩ := hl
       simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
@@ -432,8 +413,7 @@ theorem bobSessionSidInv_of_reachable {tr : ExecTrace}
     (fun b stateIdx => by unfold DY.Libsignal.PQXDH.compromisePQSPK; bss_tac)
     (fun b stateIdx => by unfold DY.Libsignal.PQXDH.compromiseOPK; bss_tac)
     (by unfold DY.Libsignal.PQXDH.breakDH; bss_tac)
-    (by unfold DY.Libsignal.PQXDH.breakKEM; bss_tac)
-    (fun msgIdx => by unfold DY.Libsignal.PQXDH.invertDH; bss_tac)
+    (by unfold DY.Libsignal.PQXDH.breakKEM; bss_tac) (fun msgIdx => by unfold DY.Libsignal.PQXDH.invertDH; bss_tac)
     (fun msgIdx => by unfold DY.Libsignal.PQXDH.invertKEM; bss_tac)
     h
 
@@ -445,16 +425,12 @@ theorem bobSidLink_of_reachable {tr : ExecTrace}
 
 /-- On a reachable pre-step trace with a fresh base key `o.ek`, `bobStart`'s session descriptor has
 no logged receiver key, no skipped key, and no stored local state. -/
-theorem bobStart_sid_fresh {T : ExecTrace}
-    (hreach : T.Reachable DY.Libsignal.Composed.reachability)
-    {b a : Participant} {kh : DY.Libsignal.PQXDH.BobKeyHandles} {regIdxA ekIdx ctIdx : Nat}
-    {o : DY.Libsignal.PQXDH.BobHandshakeOut}
-    (ho : ((DY.Libsignal.PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx).run T).1 = some o)
-    (hek : o.ek ∉ DY.Libsignal.Composed.Refinement.bobDoneBaseKeys T)
-    (rkey : DY.Bytes) :
+theorem bobStart_sid_fresh {T : ExecTrace} (hreach : T.Reachable DY.Libsignal.Composed.reachability)
+    {b a : Participant} {kh : BobKeyHandles} {regIdxA ekIdx ctIdx : Nat}
+    {o : DY.Libsignal.PQXDH.BobHandshakeOut} (ho : ((bobHandshake b a kh regIdxA ekIdx ctIdx).run T).1 = some o)
+    (hek : o.ek ∉ DY.Libsignal.Composed.Refinement.bobDoneBaseKeys T) (rkey : DY.Bytes) :
     let s : SessionInfo := ⟨DY.Concat.concat (DY.X25519.normalizeX25519Key rkey) o.keys.rk, false, b, a⟩
-    ((∀ seed pqSalt n r pIdx i, ¬ T.EventLoggedAt
-        (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i) ∧
+    ((∀ seed pqSalt n r pIdx i, ¬ T.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i) ∧
       (∀ pk n seed r srcIdx i, ¬ T.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed r srcIdx) i)) ∧
     (∀ q j st, ((PersistentLocalState.getLocalState q j : Traceful TRState).run T).1 = some st →
       st.sessionInfo q ≠ s) :=

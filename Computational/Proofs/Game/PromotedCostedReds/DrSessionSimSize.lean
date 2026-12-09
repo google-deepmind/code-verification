@@ -182,14 +182,14 @@ variable {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto} {K : 
     (clearLinkSendNextExpr (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
       (Γ := Γ) lk).size =
       esizeHide (clearLinkSendNextExpr (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT)
-        (encT := encT) (Γ := Γ) lk) (lk.size + 500) :=
+        (encT := encT) (Γ := Γ) lk) (lk.size + 250) :=
   esize_eq_hide (by simp [clearLinkSendNextExpr])
 
 @[local simp] private theorem csize_spqrChainSendKeyComp {Γ} (ch epoch) :
     (spqrChainSendKeyComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
       I (Γ := Γ) ch epoch).size =
       csizeHide (spqrChainSendKeyComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-        I (Γ := Γ) ch epoch) (ch.size + epoch.size + 10000) :=
+        I (Γ := Γ) ch epoch) (ch.size + epoch.size + 5000) :=
   csize_eq_hide (by
     simp [spqrChainSendKeyComp, spqrEpochIdxExpr, linksClearSendPrefixExpr,
       listDropExpr, listGetExpr, listSetExpr]
@@ -199,7 +199,7 @@ variable {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto} {K : 
     (dflt : Expr (e2eOps ℓ P C K decT encT) Γ t)
     (l : Expr (e2eOps ℓ P C K decT encT) Γ (.list t)) :
     (spqrListRevExpr cap dflt l).size =
-      esizeHide (spqrListRevExpr cap dflt l) (dflt.size + l.size + 6 * bits cap + 900) :=
+      esizeHide (spqrListRevExpr cap dflt l) (dflt.size + l.size + 3 * bits cap + 450) :=
   esize_eq_hide (by simp [spqrListRevExpr]; omega)
 
 @[local simp] private theorem esize_spqrPrevGetExpr {Γ} (entries tail atIdx curCtr maxOoo) :
@@ -207,7 +207,7 @@ variable {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto} {K : 
       (Γ := Γ) entries tail atIdx curCtr maxOoo).size =
       esizeHide (spqrPrevGetExpr (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
         (Γ := Γ) entries tail atIdx curCtr maxOoo)
-        (entries.size + tail.size + atIdx.size + curCtr.size + maxOoo.size + 4500) :=
+        (entries.size + tail.size + atIdx.size + curCtr.size + maxOoo.size + 2250) :=
   esize_eq_hide (by simp [spqrPrevGetExpr, spqrPrevGetFuelExpr, listGetExpr, listSetExpr]; omega)
 
 @[local simp] private theorem esize_spqrPrevGcExpr {Γ} (entries curKey maxOoo trimSize) :
@@ -215,7 +215,7 @@ variable {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto} {K : 
       (Γ := Γ) entries curKey maxOoo trimSize).size =
       esizeHide (spqrPrevGcExpr (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
         (Γ := Γ) entries curKey maxOoo trimSize)
-        (entries.size + curKey.size + maxOoo.size + trimSize.size + 5000) :=
+        (entries.size + curKey.size + maxOoo.size + trimSize.size + 2500) :=
   esize_eq_hide (by simp [spqrPrevGcExpr, spqrPrevGcFuelExpr]; omega)
 
 @[local simp] private theorem csize_spqrKeyAdvanceComp {Γ} (ctr0 next0 entries0 atIdx maxOoo) :
@@ -223,7 +223,7 @@ variable {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto} {K : 
       I (Γ := Γ) ctr0 next0 entries0 atIdx maxOoo).size =
       csizeHide (spqrKeyAdvanceComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
         I (Γ := Γ) ctr0 next0 entries0 atIdx maxOoo)
-        (ctr0.size + next0.size + entries0.size + atIdx.size + maxOoo.size + 6000) :=
+        (ctr0.size + next0.size + entries0.size + atIdx.size + maxOoo.size + 3000) :=
   csize_eq_hide (by
     simp [spqrKeyAdvanceComp, spqrKeyAdvanceFuelComp, spqrKeyAdvanceStep]
     simp only [esizeHide_def, csizeHide_def]; omega)
@@ -233,7 +233,7 @@ variable {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto} {K : 
       I (Γ := Γ) recvDir atIdx maxJump maxOoo trimSize).size =
       csizeHide (spqrDirKeyComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
         I (Γ := Γ) recvDir atIdx maxJump maxOoo trimSize)
-        (recvDir.size + atIdx.size + maxJump.size + maxOoo.size + trimSize.size + 20000) :=
+        (recvDir.size + atIdx.size + maxJump.size + maxOoo.size + trimSize.size + 10000) :=
   csize_eq_hide (by
     simp [spqrDirKeyComp, spqrDirKeyFwdComp]
     simp only [esizeHide_def, csizeHide_def]; omega)
@@ -242,7 +242,7 @@ variable {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto} {K : 
     (spqrChainRecvKeyComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
       I (Γ := Γ) ch epoch index).size =
       csizeHide (spqrChainRecvKeyComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-        I (Γ := Γ) ch epoch index) (ch.size + epoch.size + index.size + 28000) :=
+        I (Γ := Γ) ch epoch index) (ch.size + epoch.size + index.size + 14000) :=
   csize_eq_hide (by
     simp [spqrChainRecvKeyComp, spqrEpochIdxExpr, listGetExpr, listSetExpr]
     simp only [esizeHide_def, csizeHide_def]; omega)
@@ -266,12 +266,12 @@ variable {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto} {K : 
       I (Γ := Γ) vn? ch? epSec? epoch).size =
       csizeHide (spqrRunSendChainComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
         I (Γ := Γ) vn? ch? epSec? epoch)
-        (vn?.size + ch?.size + epSec?.size + epoch.size + 10500) :=
+        (vn?.size + ch?.size + epSec?.size + epoch.size + 5500) :=
   csize_eq_hide (by simp [spqrRunSendChainComp]; simp only [csizeHide_def]; omega)
 
 theorem spqrSendComp_size_le {Γ}
     (e : Expr (e2eOps ℓ P C K decT encT) Γ (.prod (B 32) BV512)) :
-    (spqrSendComp I e).size ≤ e.size + 18000 := by
+    (spqrSendComp I e).size ≤ e.size + 9000 := by
   simp [spqrSendComp]
   simp only [csizeHide_def]; omega
 
@@ -279,7 +279,7 @@ theorem spqrSendComp_size_le {Γ}
     (spqrRecvGreaterComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
       I (Γ := Γ) parts msgIdx).size =
       csizeHide (spqrRecvGreaterComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-        I (Γ := Γ) parts msgIdx) (parts.size + msgIdx.size + 28500) :=
+        I (Γ := Γ) parts msgIdx) (parts.size + msgIdx.size + 14500) :=
   csize_eq_hide (by simp [spqrRecvGreaterComp]; simp only [csizeHide_def]; omega)
 
 @[local simp] private theorem csize_spqrRecvPrepStateComp {Γ} (parts msgVer curVer stillNeg) :
@@ -295,7 +295,7 @@ theorem spqrSendComp_size_le {Γ}
       I (Γ := Γ) vn? ch? epSec? msgEpoch msgIdx).size =
       csizeHide (spqrRunRecvChainComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
         I (Γ := Γ) vn? ch? epSec? msgEpoch msgIdx)
-        (vn?.size + ch?.size + epSec?.size + msgEpoch.size + msgIdx.size + 28500) :=
+        (vn?.size + ch?.size + epSec?.size + msgEpoch.size + msgIdx.size + 14500) :=
   csize_eq_hide (by simp [spqrRunRecvChainComp]; simp only [csizeHide_def]; omega)
 
 @[local simp] private theorem csize_spqrRecvV1BodyComp {Γ} (stateParts msgEp msgIdx msgRem) :
@@ -303,12 +303,12 @@ theorem spqrSendComp_size_le {Γ}
       I (Γ := Γ) stateParts msgEp msgIdx msgRem).size =
       csizeHide (spqrRecvV1BodyComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
         I (Γ := Γ) stateParts msgEp msgIdx msgRem)
-        (stateParts.size + msgEp.size + msgIdx.size + msgRem.size + 29000) :=
+        (stateParts.size + msgEp.size + msgIdx.size + msgRem.size + 15000) :=
   csize_eq_hide (by simp [spqrRecvV1BodyComp]; simp only [csizeHide_def]; omega)
 
 theorem spqrRecvComp_size_le {Γ}
     (e : Expr (e2eOps ℓ P C K decT encT) Γ (.prod (B 32) (B 32))) :
-    (spqrRecvComp I e).size ≤ e.size + 75000 := by
+    (spqrRecvComp I e).size ≤ e.size + 38000 := by
   simp [spqrRecvComp, isSomeE]
   simp only [csizeHide_def]; omega
 
@@ -473,7 +473,7 @@ theorem advanceSingleChainC_size_le {ι : Type} {T : OracleSpec ι}
 
 theorem drSendC_spqr_size_le {ι : Type} {T : OracleSpec ι} (I : Iface (e2eSig ℓ) T) {Γ}
     (e : Expr (e2eOps ℓ P C K decT encT) Γ (.prod GhostStT (.prod PlainT BV512))) :
-    (drSendC (spqrDslHooks ℓ P C K decT encT) I e).size ≤ e.size + 19000 := by
+    (drSendC (spqrDslHooks ℓ P C K decT encT) I e).size ≤ e.size + 10000 := by
   have hspqr := spqrSendComp_size_le (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT)
     (encT := encT) I
     (.pair (gpPqSt (.fst .v0)) (.snd (.snd .v1)) :
@@ -553,7 +553,7 @@ theorem drSendC_spqr_size_le {ι : Type} {T : OracleSpec ι} (I : Iface (e2eSig 
 theorem drReceiveC_spqr_size_le {ι : Type} {T : OracleSpec ι}
     (I : Iface (e2eSig ℓ) T) {Γ}
     (e : Expr (e2eOps ℓ P C K decT encT) Γ (.prod GhostStT (.prod (B 32) BV256))) :
-    (drReceiveC (spqrDslHooks ℓ P C K decT encT) I e).size ≤ e.size + 77000 := by
+    (drReceiveC (spqrDslHooks ℓ P C K decT encT) I e).size ≤ e.size + 41000 := by
   let tIn : Ty (e2eSig ℓ) := .prod GhostStT (.prod (B 32) BV256)
   let tPreVal : Ty (e2eSig ℓ) := .prod ghostPartsT (.prod IdKey (drRecvMsgT ℓ))
   let tSetVal : Ty (e2eSig ℓ) := .prod (drRatchetMidT ℓ) (drChainActiveT ℓ)
@@ -749,7 +749,7 @@ theorem size_e2eAcceptE_le {O' : Ops (e2eSig ℓ)} {Γ} (q : ℕ)
 @[local simp] private theorem esize_e2eTrivialE {O' : Ops (e2eSig ℓ)} {Γ} (q Δ : ℕ)
     (s : Expr O' Γ (e2eGsTy ℓ)) (pos : Expr O' Γ posTy) :
     (e2eTrivialE q Δ s pos).size =
-      esizeHide (e2eTrivialE q Δ s pos) (s.size + pos.size + 2 * bits q + bits Δ + 200) :=
+      esizeHide (e2eTrivialE q Δ s pos) (s.size + pos.size + 2 * bits q + bits Δ + 150) :=
   esize_eq_hide (by
     simp [e2eTrivialE, e2eGsTrans, e2eGsTL, e2eRecPos, healedByE, leN, posEq, posSender,
       posEpoch, posIdx, boolEq, orE]
@@ -757,26 +757,26 @@ theorem size_e2eAcceptE_le {O' : Ops (e2eSig ℓ)} {Γ} (q : ℕ)
 
 theorem size_e2eTrivialE_le {O' : Ops (e2eSig ℓ)} {Γ} (q Δ : ℕ)
     (s : Expr O' Γ (e2eGsTy ℓ)) (pos : Expr O' Γ posTy) :
-    (e2eTrivialE q Δ s pos).size ≤ s.size + pos.size + 2 * bits q + bits Δ + 200 := by
+    (e2eTrivialE q Δ s pos).size ≤ s.size + pos.size + 2 * bits q + bits Δ + 150 := by
   simp [esize_e2eTrivialE]; simp only [esizeHide_def]; omega
 
 @[local simp] private theorem esize_e2eCorrAllowedE {O' : Ops (e2eSig ℓ)} {Γ} (q : ℕ)
     (s : Expr O' Γ (e2eGsTy ℓ)) (p : Expr O' Γ .bool) :
     (e2eCorrAllowedE q s p).size =
-      esizeHide (e2eCorrAllowedE q s p) (s.size + p.size + 2 * bits q + 150) :=
+      esizeHide (e2eCorrAllowedE q s p) (s.size + p.size + 2 * bits q + 80) :=
   esize_eq_hide (by
     simp [e2eCorrAllowedE, e2eGsChall, e2eGsTrans, e2eRecPos, e2eRecComp, posSender,
       otherE, boolEq]; omega)
 
 theorem size_e2eCorrAllowedE_le {O' : Ops (e2eSig ℓ)} {Γ} (q : ℕ)
     (s : Expr O' Γ (e2eGsTy ℓ)) (p : Expr O' Γ .bool) :
-    (e2eCorrAllowedE q s p).size ≤ s.size + p.size + 2 * bits q + 150 := by
+    (e2eCorrAllowedE q s p).size ≤ s.size + p.size + 2 * bits q + 80 := by
   simp [esize_e2eCorrAllowedE]; simp only [esizeHide_def]; omega
 
 @[local simp] private theorem esize_e2eAfterCorrAllowedE {O' : Ops (e2eSig ℓ)} {Γ}
     (s : Expr O' Γ (e2eGsTy ℓ)) (p : Expr O' Γ .bool) :
     (e2eAfterCorrAllowedE s p).size =
-      esizeHide (e2eAfterCorrAllowedE s p) (s.size + p.size + 450) :=
+      esizeHide (e2eAfterCorrAllowedE s p) (s.size + p.size + 400) :=
   esize_eq_hide (by
     simp [e2eAfterCorrAllowedE, maxN, leN, pGet, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin,
       e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc,
@@ -785,7 +785,7 @@ theorem size_e2eCorrAllowedE_le {O' : Ops (e2eSig ℓ)} {Γ} (q : ℕ)
 
 theorem size_e2eAfterCorrAllowedE_le {O' : Ops (e2eSig ℓ)} {Γ}
     (s : Expr O' Γ (e2eGsTy ℓ)) (p : Expr O' Γ .bool) :
-    (e2eAfterCorrAllowedE s p).size ≤ s.size + p.size + 450 := by
+    (e2eAfterCorrAllowedE s p).size ≤ s.size + p.size + 400 := by
   simp [esize_e2eAfterCorrAllowedE]; simp only [esizeHide_def]; omega
 
 @[local simp] private theorem esize_e2eInWindowE {O' : Ops (e2eSig ℓ)} {Γ}
@@ -823,7 +823,7 @@ theorem size_e2eCorrOKE_le {O' : Ops (e2eSig ℓ)} {Γ}
     (qParty : Expr (e2eOps ℓ P C K decT encT) Γ .bool)
     (c : Expr (e2eOps ℓ P C K decT encT) Γ (B 32)) :
     (e2eInTransitE q s qParty c).size =
-      esizeHide (e2eInTransitE q s qParty c) (s.size + qParty.size + c.size + bits q + 100) :=
+      esizeHide (e2eInTransitE q s qParty c) (s.size + qParty.size + c.size + bits q + 50) :=
   esize_eq_hide (by
     simp [e2eInTransitE, e2eGsTrans, e2eRecPos, e2eRecCt, posSender, boolEq, bytesEqE]; omega)
 
@@ -831,7 +831,7 @@ theorem size_e2eInTransitE_le {Γ} (q : ℕ)
     (s : Expr (e2eOps ℓ P C K decT encT) Γ (e2eGsTy ℓ))
     (qParty : Expr (e2eOps ℓ P C K decT encT) Γ .bool)
     (c : Expr (e2eOps ℓ P C K decT encT) Γ (B 32)) :
-    (e2eInTransitE q s qParty c).size ≤ s.size + qParty.size + c.size + bits q + 100 := by
+    (e2eInTransitE q s qParty c).size ≤ s.size + qParty.size + c.size + bits q + 50 := by
   simp [esize_e2eInTransitE]; simp only [esizeHide_def]; omega
 
 theorem drTrArmC_spqr_size_le {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig ℓ) T}
@@ -841,7 +841,7 @@ theorem drTrArmC_spqr_size_le {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig
     (gsE : Expr (e2eOps ℓ P C K decT encT) Γ (e2eGsTy ℓ))
     (trArg : Expr (e2eOps ℓ P C K decT encT) Γ (.prod .bool (.prod PlainT (.opt BV512)))) :
     (drTrArmC (spqrDslHooks ℓ P C K decT encT) coins q Δ qep gsE trArg).size ≤
-      gsE.size + trArg.size + 2 * bits q + 2 * bits Δ + 2 * bits qep + 20500 := by
+      gsE.size + trArg.size + 2 * bits q + 2 * bits Δ + 2 * bits qep + 11500 := by
   let t0 : Ty (e2eSig ℓ) := .prod (e2eGsTy ℓ) (.prod .bool (.prod PlainT (.opt BV512)))
   let t1 : Ty (e2eSig ℓ) := .prod BV512 .bool
   have hd := h512 (Γ := t0 :: Γ)
@@ -862,7 +862,7 @@ theorem drChArmC_spqr_size_le {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig
     (chArg : Expr (e2eOps ℓ P C K decT encT) Γ
       (.prod .bool (.prod PlainT (.prod PlainT (.opt BV512))))) :
     (drChArmC (spqrDslHooks ℓ P C K decT encT) coins q Δ qep gsE chArg).size ≤
-      gsE.size + chArg.size + 2 * bits q + 3 * bits Δ + 2 * bits qep + 21000 := by
+      gsE.size + chArg.size + 2 * bits q + 3 * bits Δ + 2 * bits qep + 11800 := by
   let t0 : Ty (e2eSig ℓ) :=
     .prod (e2eGsTy ℓ) (.prod .bool (.prod PlainT (.prod PlainT (.opt BV512))))
   let t1 : Ty (e2eSig ℓ) := .prod BV512 .bool
@@ -885,7 +885,7 @@ theorem drDlArmC_spqr_size_le {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig
     (gsE : Expr (e2eOps ℓ P C K decT encT) Γ (e2eGsTy ℓ))
     (dlArg : Expr (e2eOps ℓ P C K decT encT) Γ (.prod .bool (B 32))) :
     (drDlArmC (spqrDslHooks ℓ P C K decT encT) coins q gsE dlArg).size ≤
-      gsE.size + dlArg.size + 5 * bits q + 78500 := by
+      gsE.size + dlArg.size + 5 * bits q + 42500 := by
   have hd := h256 (Γ := e2eRecTy ℓ :: .prod (e2eGsTy ℓ) (.prod .bool (B 32)) :: Γ)
   have hrecv := drReceiveC_spqr_size_le (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT)
     (encT := encT) I
@@ -904,7 +904,7 @@ theorem drIjArmC_spqr_size_le {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig
     (gsE : Expr (e2eOps ℓ P C K decT encT) Γ (e2eGsTy ℓ))
     (ijArg : Expr (e2eOps ℓ P C K decT encT) Γ (.prod .bool (B 32))) :
     (drIjArmC (spqrDslHooks ℓ P C K decT encT) coins q Δ qep gsE ijArg).size ≤
-      gsE.size + ijArg.size + 6 * bits q + 2 * bits Δ + bits (qep + 1) + 79000 := by
+      gsE.size + ijArg.size + 6 * bits q + 2 * bits Δ + bits (qep + 1) + 42800 := by
   have hd := h256 (Γ := .prod (e2eGsTy ℓ) (.prod .bool (B 32)) :: Γ)
   have hrecv := drReceiveC_spqr_size_le (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT)
     (encT := encT) I

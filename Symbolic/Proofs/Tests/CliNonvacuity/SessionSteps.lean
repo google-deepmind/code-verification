@@ -67,6 +67,12 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.Tests.CliNonvacuity.SessionSteps
 
+open DY.Libsignal.Composed (instHasExecBytes)
+open DY.Libsignal.Composed.HasExecBytes (toTRExecBytes)
+open DY.Libsignal.Composed.Refinement (newIndices newRandoms receivedPlaintext runWrapped
+  sessionHandshakeEvents)
+open DY.Libsignal.TripleRatchet (SessionInfo)
+
 set_option maxRecDepth 200000
 
 open scoped DY.Libsignal.Composed
@@ -76,7 +82,7 @@ attribute [local instance]
   DY.Libsignal.Composed.instAttackerKnowledge_symbolic
   DY.Libsignal.Composed.instExecTraceTypes_symbolic
   DY.Libsignal.Composed.instBaseAttackerKnowledge_symbolic
-  DY.Libsignal.Composed.instHasExecBytes
+  instHasExecBytes
   DY.Libsignal.Composed.instHasExecEntryT
   DY.Libsignal.Composed.instHasExecEntryTBaseAttackerKnowledge
   DY.Libsignal.Composed.instHasExecTrace
@@ -109,8 +115,7 @@ open Symbolic.Proofs.Tests.CliNonvacuity.SessionEval
   (beqBareOptFast beqBareOptFast_true decEqBytesFast
    instDecidableEqBytes_eq_fast instDecidableEqBytes_pq instDecidableEqBytes_composed)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionDag
-  (r0Comp r0_eq_comp S0Comp S0_eq_comp myGhostComp myGhost_eq_comp
-   attackerKnows_of_getMessageSentAt)
+  (r0Comp r0_eq_comp S0Comp S0_eq_comp myGhostComp myGhost_eq_comp attackerKnows_of_getMessageSentAt)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.Cli
   (cliGamma gamma_comp_eq_cliGamma gamma_eq_cliGamma)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.Checkers
@@ -123,8 +128,7 @@ open Symbolic.Proofs.Tests.Shared.Composed.HonestSession
   (t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15
    stA0 coins0 key0 m0 stA1 coins1 key1 m1 stB2 coins2 key2 m2 stA4 coins3 key3 m3)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionDefs
-  (r0 S0 myGhost myGhost_compat setupTrace_r0_eq
-   cSend0 cSend1 cSendReply0 cSend2 rc3Bytes rc6Bytes rc8Bytes
+  (r0 S0 myGhost myGhost_compat setupTrace_r0_eq cSend0 cSend1 cSendReply0 cSend2 rc3Bytes rc6Bytes rc8Bytes
    move0_init move1_enc0 move2_enc1 move3_bobStart move4_dec1 move5_encReply0
    move6_decReply0 move7_leakCkr move8_leakCks move9_enc2 move10_dec2
    msHonest msLeaks msTail msExposed
@@ -135,19 +139,16 @@ open Symbolic.Proofs.Tests.CliNonvacuity.SessionDefs
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionCliModel04 (bE_cli pkMsg0 pkMsg1 wire0 wire1)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionCliModel58 (bodyReply0 body2 wireReply0 wire2)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionTraces
-  (ckrBytes cksBytes
-   runEv0 runEv1 runEv2 runEv3 runEv4 runEv5 runEv6 runEv7 runEv8
+  (ckrBytes cksBytes runEv0 runEv1 runEv2 runEv3 runEv4 runEv5 runEv6 runEv7 runEv8
    runEv0_input leakEvCkr leakEvCks evsHonest evsExposed)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux
-  (initPieces msPre3 msPre4 msPre5 msPre6 msPre8
-   evsPre3 evsPre4 evsPre5 evsPre6 evsPre8
+  (initPieces msPre3 msPre4 msPre5 msPre6 msPre8 evsPre3 evsPre4 evsPre5 evsPre6 evsPre8
    trAt visBetween encSendBetween visSteps visAt
    runTrace_take_eq modelRunWF_take ghostWF_visAt)
 
 /-! ## Table-Backed `BytesMatchEntry` `Bool` Checker -/
 
-private def initIds0 (r : ProtocolSetup) : BundlePreKeyIds :=
-  (none, r.spkId, r.kpkId)
+private def initIds0 (r : ProtocolSetup) : BundlePreKeyIds := (none, r.spkId, r.kpkId)
 
 private def bundleSignedKeysMatchGamma (γ : DY.Bytes → HwBytes) (b : HwBytes)
     (spk spkSig pqpk pqpkSig : DY.Bytes) : Bool :=
@@ -175,8 +176,7 @@ private def bytesMatchEntryGamma (interp : ExternInterpretation) (r : ProtocolSe
     (k == .send) &&
     match v.terms with
     | [ek, ct, msg] =>
-      b == preKeyWire none r.spkId r.kpkId r.regIdA
-        (ecKey (pubBytes interp (secretBytes r 0))) (γ ek) (γ ct) (γ msg)
+      b == preKeyWire none r.spkId r.kpkId r.regIdA (ecKey (pubBytes interp (secretBytes r 0))) (γ ek) (γ ct) (γ msg)
     | _ => false
   | .preKeyRecv =>
     let ikAPub := ecKey (pubBytes interp (secretBytes r 0))
@@ -214,8 +214,7 @@ private def bytesMatchEntryGamma (interp : ExternInterpretation) (r : ProtocolSe
 
 private theorem bytesMatchEntry_of_bool {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {γ : DY.Bytes → HwBytes}
-    {k : VisEventKind} {b : HwBytes} {v : VisEntry}
-    (hγ : gamma interp S g = γ)
+    {k : VisEventKind} {b : HwBytes} {v : VisEntry} (hγ : gamma interp S g = γ)
     (h : bytesMatchEntryGamma interp r γ k b v = true) :
     BytesMatchEntry interp r S g k b v (if k == .send then some (initIds0 r) else none) := by
   rw [← hγ] at h
@@ -287,28 +286,22 @@ private theorem bytesMatchEntry_of_bool {interp : ExternInterpretation} {r : Pro
     simp only [Bool.or_eq_true, beq_iff_eq] at hl
     exact ⟨t, rfl, hl⟩
 
-private def forall₂BytesMatchAtBool (interp : ExternInterpretation) (r : ProtocolSetup)
-    (γ : DY.Bytes → HwBytes)
+private def forall₂BytesMatchAtBool (interp : ExternInterpretation) (r : ProtocolSetup) (γ : DY.Bytes → HwBytes)
     (kbs : List (VisEventKind × HwBytes)) (vs : List VisEntry) : Bool :=
-  (kbs.length == vs.length) &&
-    (kbs.zip vs).all fun p => bytesMatchEntryGamma interp r γ p.1.1 p.1.2 p.2
+  (kbs.length == vs.length) && (kbs.zip vs).all fun p => bytesMatchEntryGamma interp r γ p.1.1 p.1.2 p.2
 
 private theorem forall₂_bytesMatchEntry_of_bool {interp : ExternInterpretation}
-    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {γ : DY.Bytes → HwBytes}
-    (hγ : gamma interp S g = γ) :
-    ∀ {kbs : List (VisEventKind × HwBytes)} {vs : List VisEntry},
-      forall₂BytesMatchAtBool interp r γ kbs vs = true →
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {γ : DY.Bytes → HwBytes} (hγ : gamma interp S g = γ) :
+    ∀ {kbs : List (VisEventKind × HwBytes)} {vs : List VisEntry}, forall₂BytesMatchAtBool interp r γ kbs vs = true →
       List.Forall₂ (fun (kb : VisEventKind × HwBytes) v =>
-        BytesMatchEntry interp r S g kb.1 kb.2 v
-          (if kb.1 == .send then some (initIds0 r) else none)) kbs vs
+        BytesMatchEntry interp r S g kb.1 kb.2 v (if kb.1 == .send then some (initIds0 r) else none)) kbs vs
   | [], [], _ => .nil
   | [], _ :: _, h => by simp [forall₂BytesMatchAtBool] at h
   | _ :: _, [], h => by simp [forall₂BytesMatchAtBool] at h
   | _ :: kbs, _ :: vs, h => by
     simp only [forall₂BytesMatchAtBool, List.length_cons, List.zip_cons_cons, List.all_cons,
       Bool.and_eq_true, beq_iff_eq] at h
-    exact .cons (bytesMatchEntry_of_bool hγ h.2.1)
-      (forall₂_bytesMatchEntry_of_bool hγ (by
+    exact .cons (bytesMatchEntry_of_bool hγ h.2.1) (forall₂_bytesMatchEntry_of_bool hγ (by
         simp only [forall₂BytesMatchAtBool, Nat.succ.inj h.1, beq_self_eq_true, Bool.true_and]
         exact h.2.2))
 
@@ -328,14 +321,10 @@ private theorem forall₂_bytesMatchEntry_of_bool {interp : ExternInterpretation
 @[expose] def msgReply0Sig : TRSignalMsg := encSig stB2 coins2 key2 m2
 @[expose] def msg2Sig : TRSignalMsg := encSig stA4 coins3 key3 m3
 
-theorem parse_msg0Term : parseTrSignalMsg msg0Term = some msg0Sig :=
-  parse_encMsg stA0 coins0 key0 m0
-theorem parse_msg1Term : parseTrSignalMsg msg1Term = some msg1Sig :=
-  parse_encMsg stA1 coins1 key1 m1
-theorem parse_msgReply0Term : parseTrSignalMsg msgReply0Term = some msgReply0Sig :=
-  parse_encMsg stB2 coins2 key2 m2
-theorem parse_msg2Term : parseTrSignalMsg msg2Term = some msg2Sig :=
-  parse_encMsg stA4 coins3 key3 m3
+theorem parse_msg0Term : parseTrSignalMsg msg0Term = some msg0Sig := parse_encMsg stA0 coins0 key0 m0
+theorem parse_msg1Term : parseTrSignalMsg msg1Term = some msg1Sig := parse_encMsg stA1 coins1 key1 m1
+theorem parse_msgReply0Term : parseTrSignalMsg msgReply0Term = some msgReply0Sig := parse_encMsg stB2 coins2 key2 m2
+theorem parse_msg2Term : parseTrSignalMsg msg2Term = some msg2Sig := parse_encMsg stA4 coins3 key3 m3
 
 unseal DY.Bytes in
 @[expose] def kemDecapFast (sk cipher : DY.Bytes) : Option DY.Bytes :=
@@ -385,9 +374,7 @@ theorem symDec_eq_fast : (@DY.SymEnc.symDec DY.Bytes _) = symDecFast := by
       | isFalse hiv => simp [hk, hiv]
       | isTrue hiv => simp [hk, hiv]
 
-def decEqSessionInfoFast :
-    DecidableEq (@DY.Libsignal.TripleRatchet.SessionInfo
-      (@DY.Libsignal.Composed.HasExecBytes.toTRExecBytes DY.Libsignal.Composed.instHasExecBytes)) :=
+def decEqSessionInfoFast : DecidableEq (@SessionInfo (@toTRExecBytes instHasExecBytes)) :=
   fun a b =>
     match decEqBytesFast a.sid b.sid,
         (inferInstance : Decidable (a.initiator = b.initiator ∧ a.me = b.me ∧ a.peer = b.peer)) with
@@ -397,43 +384,30 @@ def decEqSessionInfoFast :
     | _, isFalse h2 =>
       isFalse (fun h => h2 ⟨congrArg (·.initiator) h, congrArg (·.me) h, congrArg (·.peer) h⟩)
 
-theorem ite_sessionInfo_eq_fast {α : Sort _}
-    (a b : @DY.Libsignal.TripleRatchet.SessionInfo
-      (@DY.Libsignal.Composed.HasExecBytes.toTRExecBytes DY.Libsignal.Composed.instHasExecBytes))
-    (t e : α) :
-    @ite α (a = b)
-      (@DY.Libsignal.TripleRatchet.instDecidableEqSessionInfo
-        (@DY.Libsignal.Composed.HasExecBytes.toTRExecBytes DY.Libsignal.Composed.instHasExecBytes) a b)
+theorem ite_sessionInfo_eq_fast {α : Sort _} (a b : @SessionInfo (@toTRExecBytes instHasExecBytes)) (t e : α) :
+    @ite α (a = b) (@DY.Libsignal.TripleRatchet.instDecidableEqSessionInfo (@toTRExecBytes instHasExecBytes) a b)
       t e =
     if (@decide (a = b) (decEqSessionInfoFast a b)) = true then t else e := by
   cases decEqSessionInfoFast a b with
   | isFalse hf => simp [hf]
   | isTrue ht => simp [ht]
 
-theorem decide_sessionInfo_eq_fast
-    (a b : @DY.Libsignal.TripleRatchet.SessionInfo
-      (@DY.Libsignal.Composed.HasExecBytes.toTRExecBytes DY.Libsignal.Composed.instHasExecBytes)) :
-    @decide (a = b)
-      (@DY.Libsignal.TripleRatchet.instDecidableEqSessionInfo
-        (@DY.Libsignal.Composed.HasExecBytes.toTRExecBytes DY.Libsignal.Composed.instHasExecBytes) a b) =
+theorem decide_sessionInfo_eq_fast (a b : @SessionInfo (@toTRExecBytes instHasExecBytes)) : @decide (a = b)
+      (@DY.Libsignal.TripleRatchet.instDecidableEqSessionInfo (@toTRExecBytes instHasExecBytes) a b) =
     @decide (a = b) (decEqSessionInfoFast a b) := by
   cases decEqSessionInfoFast a b with
   | isFalse hf => simp [hf]
   | isTrue ht => simp [ht]
 
-theorem ite_bytes_composed_eq_fast {α : Sort _} (a b : DY.Bytes) (t e : α) :
-    @ite α (a = b)
+theorem ite_bytes_composed_eq_fast {α : Sort _} (a b : DY.Bytes) (t e : α) : @ite α (a = b)
       (@DY.instDecidableEqBytes DY.Libsignal.Composed.instBytesFunctor_symbolic a b) t e =
     if (@decide (a = b) (decEqBytesFast a b)) = true then t else e := by
   cases decEqBytesFast a b with
   | isFalse hf => simp [hf]
   | isTrue ht => simp [ht]
 
-theorem ite_bytes_tr_eq_fast {α : Sort _} (a b : DY.Bytes) (t e : α) :
-    @ite α (a = b)
-      (@DY.instDecidableEqBytes
-        (@DY.Libsignal.TripleRatchet.HasExecBytes.bytesFunc
-          (@DY.Libsignal.Composed.HasExecBytes.toTRExecBytes DY.Libsignal.Composed.instHasExecBytes))
+theorem ite_bytes_tr_eq_fast {α : Sort _} (a b : DY.Bytes) (t e : α) : @ite α (a = b) (@DY.instDecidableEqBytes
+        (@DY.Libsignal.TripleRatchet.HasExecBytes.bytesFunc (@toTRExecBytes instHasExecBytes))
         a b) t e =
     if (@decide (a = b) (decEqBytesFast a b)) = true then t else e := by
   cases decEqBytesFast a b with
@@ -452,8 +426,7 @@ local macro "close_eval" : tactic =>
     try simp (config := { zeta := false }) only [gamma_comp_eq_cliGamma]
     try simp (config := { zeta := false }) only [gamma_eq_cliGamma]
     try simp (config := { zeta := false }) only [setupTrace_r0Comp]
-    try dsimp (config := { zeta := false }) only [
-      r0Comp, S0Comp, myGhostComp, DY.PQKem.instCanPQKemBytes,
+    try dsimp (config := { zeta := false }) only [ r0Comp, S0Comp, myGhostComp, DY.PQKem.instCanPQKemBytes,
       DY.Spqr.spqrRecv, DY.Spqr.spqrEmptyMsg, DY.Spqr.spqrParamsDir?,
       DY.SymEnc.instCanSymEncBytes,
       List.contains, List.elem, instBEqOfDecidableEq, Option.instBEq]
@@ -468,43 +441,34 @@ local macro "close_eval" : tactic =>
     try simp (config := { zeta := false }) only [decide_nvEk1152_nvDk2400]
     try simp (config := { zeta := false }) only [decide_nvDk2400_nvEk1152]))
 
-private theorem x3Rep_ok :
-    preKeyRepTableBool cliGamma (wirePrekeyTag :: pkMsg0.bytes) x3Rep msg0Sig = true := by
+private theorem x3Rep_ok : preKeyRepTableBool cliGamma (wirePrekeyTag :: pkMsg0.bytes) x3Rep msg0Sig = true := by
   decide +kernel
 
-private theorem x4Rep_ok :
-    preKeyRepTableBool cliGamma (wirePrekeyTag :: pkMsg1.bytes) x4Rep msg1Sig = true := by
+private theorem x4Rep_ok : preKeyRepTableBool cliGamma (wirePrekeyTag :: pkMsg1.bytes) x4Rep msg1Sig = true := by
   decide +kernel
 
-private theorem msg1_ok :
-    recvRepTableBool cliGamma pkMsg1.inner msg1Term msg1Sig = true := by
+private theorem msg1_ok : recvRepTableBool cliGamma pkMsg1.inner msg1Term msg1Sig = true := by
   decide +kernel
 
-private theorem msgReply0_ok :
-    recvRepTableBool cliGamma bodyReply0 msgReply0Term msgReply0Sig = true := by
+private theorem msgReply0_ok : recvRepTableBool cliGamma bodyReply0 msgReply0Term msgReply0Sig = true := by
   decide +kernel
 
-private theorem msg2_ok :
-    recvRepTableBool cliGamma body2 msg2Term msg2Sig = true := by
+private theorem msg2_ok : recvRepTableBool cliGamma body2 msg2Term msg2Sig = true := by
   decide +kernel
 
-theorem x3Rep_mem_pre3 :
-    x3Rep ∈ preKeyRepresentationsOn myInterp r0 S0 myGhost (runTrace r0 msPre3)
+theorem x3Rep_mem_pre3 : x3Rep ∈ preKeyRepresentationsOn myInterp r0 S0 myGhost (runTrace r0 msPre3)
       (wirePrekeyTag :: pkMsg0.bytes) := by
   have htr : runTrace r0 msPre3 = trAt 3 := runTrace_take_eq 3
-  refine preKeyRep_of_tableBool gamma_eq_cliGamma
-    (congrArg (fun r => pubBytes myInterp (secretBytes r 0)) r0_eq_comp)
+  refine preKeyRep_of_tableBool gamma_eq_cliGamma (congrArg (fun r => pubBytes myInterp (secretBytes r 0)) r0_eq_comp)
     (htr ▸ attackerKnows_of_getMessageSentAt (idx := 25) rfl)
     (htr ▸ attackerKnows_of_getMessageSentAt (idx := 26) rfl)
     (htr ▸ attackerKnows_of_getMessageSentAt (idx := 37) rfl)
     parse_msg0Term (by rw [r0_eq_comp]; decide +kernel) x3Rep_ok
 
-theorem x4Rep_mem_pre4 :
-    x4Rep ∈ preKeyRepresentationsOn myInterp r0 S0 myGhost (runTrace r0 msPre4)
+theorem x4Rep_mem_pre4 : x4Rep ∈ preKeyRepresentationsOn myInterp r0 S0 myGhost (runTrace r0 msPre4)
       (wirePrekeyTag :: pkMsg1.bytes) := by
   have htr : runTrace r0 msPre4 = trAt 4 := runTrace_take_eq 4
-  refine preKeyRep_of_tableBool gamma_eq_cliGamma
-    (congrArg (fun r => pubBytes myInterp (secretBytes r 0)) r0_eq_comp)
+  refine preKeyRep_of_tableBool gamma_eq_cliGamma (congrArg (fun r => pubBytes myInterp (secretBytes r 0)) r0_eq_comp)
     (htr ▸ attackerKnows_of_getMessageSentAt (idx := 25) rfl)
     (htr ▸ attackerKnows_of_getMessageSentAt (idx := 26) rfl)
     (htr ▸ attackerKnows_of_getMessageSentAt (idx := 44) rfl)
@@ -514,40 +478,33 @@ private theorem parse_pkMsg1_message :
     (parsePreKeyWire (wirePrekeyTag :: pkMsg1.bytes)).map (·.message) = some pkMsg1.inner := by
   decide +kernel
 
-theorem msg1Term_mem_pre4 {p : PreKeyFields}
-    (hp : parsePreKeyWire (wirePrekeyTag :: pkMsg1.bytes) = some p) :
+theorem msg1Term_mem_pre4 {p : PreKeyFields} (hp : parsePreKeyWire (wirePrekeyTag :: pkMsg1.bytes) = some p) :
     msg1Term ∈ recvRepresentationsOn myInterp S0 myGhost (runTrace r0 msPre4) p.message := by
   have hmsg := parse_pkMsg1_message
   rw [hp] at hmsg; dsimp only [Option.map] at hmsg; rw [Option.some.inj hmsg]
   have htr : runTrace r0 msPre4 = trAt 4 := runTrace_take_eq 4
-  exact recvRep_of_tableBool gamma_eq_cliGamma
-    (htr ▸ attackerKnows_of_getMessageSentAt (idx := 44) rfl)
+  exact recvRep_of_tableBool gamma_eq_cliGamma (htr ▸ attackerKnows_of_getMessageSentAt (idx := 44) rfl)
     parse_msg1Term msg1_ok
 
 theorem msgReply0Term_mem_pre6 :
     msgReply0Term ∈ recvRepresentationsOn myInterp S0 myGhost (runTrace r0 msPre6) bodyReply0 := by
   have htr : runTrace r0 msPre6 = trAt 6 := runTrace_take_eq 6
-  exact recvRep_of_tableBool gamma_eq_cliGamma
-    (htr ▸ attackerKnows_of_getMessageSentAt (idx := 64) rfl)
+  exact recvRep_of_tableBool gamma_eq_cliGamma (htr ▸ attackerKnows_of_getMessageSentAt (idx := 64) rfl)
     parse_msgReply0Term msgReply0_ok
 
-theorem msg2Term_mem_pre8 :
-    msg2Term ∈ recvRepresentationsOn myInterp S0 myGhost (runTrace r0 msPre8) body2 := by
+theorem msg2Term_mem_pre8 : msg2Term ∈ recvRepresentationsOn myInterp S0 myGhost (runTrace r0 msPre8) body2 := by
   have htr : runTrace r0 msPre8 = trAt 10 := runTrace_take_eq 10
-  exact recvRep_of_tableBool gamma_eq_cliGamma
-    (htr ▸ attackerKnows_of_getMessageSentAt (idx := 82) rfl)
+  exact recvRep_of_tableBool gamma_eq_cliGamma (htr ▸ attackerKnows_of_getMessageSentAt (idx := 82) rfl)
     parse_msg2Term msg2_ok
 
 /-! ## `RunMatches`, `EnvMatches`, `MatchesEvents`, and `Explains` Across Prefixes -/
 
 private abbrev BMatch (kb : VisEventKind × HwBytes) (v : VisEntry) : Prop :=
-  BytesMatchEntry myInterp r0 S0 myGhost kb.1 kb.2 v
-    (if kb.1 == .send then some (initIds0 r0) else none)
+  BytesMatchEntry myInterp r0 S0 myGhost kb.1 kb.2 v (if kb.1 == .send then some (initIds0 r0) else none)
 
 private def kb0 : List (VisEventKind × HwBytes) :=
   (.recv, bundleBlob (publicBundleOf bE_cli)) :: initPieces.map (.rng, ·)
-private def kb1 : List (VisEventKind × HwBytes) :=
-  [(.pt, pt0), (.rng, cSend0.take 32), (.send, wire0)]
+private def kb1 : List (VisEventKind × HwBytes) := [(.pt, pt0), (.rng, cSend0.take 32), (.send, wire0)]
 private def kb2 : List (VisEventKind × HwBytes) := [(.pt, pt1), (.rng, cSend1.take 32), (.send, wire1)]
 private def kb3 : List (VisEventKind × HwBytes) := [(.recv, wire0), (.rng, rc3Bytes), (.accept, pt0)]
 private def kb4 : List (VisEventKind × HwBytes) := [(.recv, wire1), (.accept, pt1)]
@@ -557,8 +514,7 @@ private def kb7 : List (VisEventKind × HwBytes) := [(.leak, ckrBytes)]
 private def kb8 : List (VisEventKind × HwBytes) := [(.leak, cksBytes)]
 private def kb9 : List (VisEventKind × HwBytes) := [(.pt, pt2), (.rng, cSend2.take 32), (.send, wire2)]
 private def kb10 : List (VisEventKind × HwBytes) := [(.recv, wire2), (.rng, rc8Bytes), (.accept, pt2)]
-private def kbAll : List (VisEventKind × HwBytes) :=
-  [kb0, kb1, kb2, kb3, kb4, kb5, kb6, kb7, kb8, kb9, kb10].flatten
+private def kbAll : List (VisEventKind × HwBytes) := [kb0, kb1, kb2, kb3, kb4, kb5, kb6, kb7, kb8, kb9, kb10].flatten
 
 private theorem bytesMatch_all : List.Forall₂ BMatch kbAll (visAt 11) := by
   unfold BMatch
@@ -568,14 +524,13 @@ private theorem bytesMatch_all : List.Forall₂ BMatch kbAll (visAt 11) := by
   generalize h2 : visAt 11 = vs
   dsimp (config := { zeta := false }) only [visAt, visSteps, visBetween, move4_dec1,
     decVis, sessionBaseKeys, DY.ExecTrace.getLocalStateAt,
-    DY.Libsignal.Composed.Refinement.sessionHandshakeEvents] at h2
+    sessionHandshakeEvents] at h2
   simp (config := { zeta := false }) only [ite_sessionInfo_eq_fast] at h2
   close_eval
   subst h1 h2
   decide +kernel
 
-private theorem forall₂_append_inv {α β : Type} {R : α → β → Prop} :
-    ∀ {a₁ a₂ : List α} {b₁ b₂ : List β},
+private theorem forall₂_append_inv {α β : Type} {R : α → β → Prop} : ∀ {a₁ a₂ : List α} {b₁ b₂ : List β},
       a₁.length = b₁.length →
       List.Forall₂ R (a₁ ++ a₂) (b₁ ++ b₂) →
       List.Forall₂ R a₁ b₁ ∧ List.Forall₂ R a₂ b₂
@@ -633,8 +588,7 @@ private theorem encSendEntry_eq_between {tr tr' : ExecTrace} {stateIdx : Nat}
       · rcases hct : tr.getMessageSentAt 26 with _ | ct' <;> rw [hct] at h
         · cases h
         · simp only [Bool.and_eq_true, beq_iff_eq] at h
-          rw [Subtype.ext (beqBareOptFast_true 256 _ _ h.1),
-              Subtype.ext (beqBareOptFast_true 256 _ _ h.2)]
+          rw [Subtype.ext (beqBareOptFast_true 256 _ _ h.1), Subtype.ext (beqBareOptFast_true 256 _ _ h.2)]
 
 private theorem encSendEntry_eq_between_none {tr tr' : ExecTrace} {stateIdx : Nat}
     (h : pendingPreKey tr stateIdx = none) :
@@ -643,16 +597,14 @@ private theorem encSendEntry_eq_between_none {tr tr' : ExecTrace} {stateIdx : Na
   rw [h]
   cases DY.Libsignal.Composed.Refinement.lastSent tr tr' <;> rfl
 
-private theorem stepView_move0 :
-    visBetween move0_init t4 t5 none false =
-      stepView move0_init t4 (DY.Libsignal.Composed.Refinement.runWrapped runEv0) := by
+private theorem stepView_move0 : visBetween move0_init t4 t5 none false =
+      stepView move0_init t4 (runWrapped runEv0) := by
   unfold stepView visBetween; rw [move0_next, move0_ok]; rfl
 
 unseal DY.Bytes in
-private theorem stepView_move1 :
-    visBetween move1_enc0 t5 t6 (some (25, 26)) false =
-      stepView move1_enc0 t5 (DY.Libsignal.Composed.Refinement.runWrapped runEv1) := by
-  have hw : DY.Libsignal.Composed.Refinement.runWrapped runEv1 = true := by decide +kernel
+private theorem stepView_move1 : visBetween move1_enc0 t5 t6 (some (25, 26)) false =
+      stepView move1_enc0 t5 (runWrapped runEv1) := by
+  have hw : runWrapped runEv1 = true := by decide +kernel
   unfold stepView visBetween
   rw [move1_next, move1_ok, hw]
   dsimp only [move1_enc0]
@@ -660,15 +612,14 @@ private theorem stepView_move1 :
   rw [encSendEntry_eq_between (tr := t5) (tr' := t6) (stateIdx := 30)]
   generalize h1 : pendingPreKey t5 30 = ppk
   dsimp (config := { zeta := false }) only [pendingPreKey, DY.ExecTrace.getLocalStateAt,
-    DY.Libsignal.Composed.Refinement.sessionHandshakeEvents, sessionHasDecrypted] at h1
+    sessionHandshakeEvents, sessionHasDecrypted] at h1
   simp (config := { zeta := false }) only [ite_sessionInfo_eq_fast, decide_sessionInfo_eq_fast] at h1
   subst h1; decide +kernel
 
 unseal DY.Bytes in
-private theorem stepView_move2 :
-    visBetween move2_enc1 t6 t7 (some (25, 26)) false =
-      stepView move2_enc1 t6 (DY.Libsignal.Composed.Refinement.runWrapped runEv2) := by
-  have hw : DY.Libsignal.Composed.Refinement.runWrapped runEv2 = true := by decide +kernel
+private theorem stepView_move2 : visBetween move2_enc1 t6 t7 (some (25, 26)) false =
+      stepView move2_enc1 t6 (runWrapped runEv2) := by
+  have hw : runWrapped runEv2 = true := by decide +kernel
   unfold stepView visBetween
   rw [move2_next, move2_ok, hw]
   dsimp only [move2_enc1]
@@ -676,23 +627,20 @@ private theorem stepView_move2 :
   rw [encSendEntry_eq_between (tr := t6) (tr' := t7) (stateIdx := 36)]
   generalize h1 : pendingPreKey t6 36 = ppk
   dsimp (config := { zeta := false }) only [pendingPreKey, DY.ExecTrace.getLocalStateAt,
-    DY.Libsignal.Composed.Refinement.sessionHandshakeEvents, sessionHasDecrypted] at h1
+    sessionHandshakeEvents, sessionHasDecrypted] at h1
   simp (config := { zeta := false }) only [ite_sessionInfo_eq_fast, decide_sessionInfo_eq_fast] at h1
   subst h1; decide +kernel
 
-private theorem stepView_move3 :
-    visBetween move3_bobStart t7 t8 none false =
-      stepView move3_bobStart t7 (DY.Libsignal.Composed.Refinement.runWrapped runEv3) := by
+private theorem stepView_move3 : visBetween move3_bobStart t7 t8 none false =
+      stepView move3_bobStart t7 (runWrapped runEv3) := by
   unfold stepView visBetween; rw [move3_next, move3_ok]; rfl
-private theorem stepView_move4 :
-    visBetween move4_dec1 t8 t9 none true =
-      stepView move4_dec1 t8 (DY.Libsignal.Composed.Refinement.runWrapped runEv4) := by
+private theorem stepView_move4 : visBetween move4_dec1 t8 t9 none true =
+      stepView move4_dec1 t8 (runWrapped runEv4) := by
   unfold stepView visBetween; rw [move4_next, move4_ok]; rfl
 unseal DY.Bytes in
-private theorem stepView_move5 :
-    visBetween move5_encReply0 t9 t10 none false =
-      stepView move5_encReply0 t9 (DY.Libsignal.Composed.Refinement.runWrapped runEv5) := by
-  have hw : DY.Libsignal.Composed.Refinement.runWrapped runEv5 = false := by decide +kernel
+private theorem stepView_move5 : visBetween move5_encReply0 t9 t10 none false =
+      stepView move5_encReply0 t9 (runWrapped runEv5) := by
+  have hw : runWrapped runEv5 = false := by decide +kernel
   unfold stepView visBetween
   rw [move5_next, move5_ok, hw]
   dsimp only [move5_encReply0]
@@ -700,24 +648,20 @@ private theorem stepView_move5 :
   rw [encSendEntry_eq_between_none (tr := t9) (tr' := t10)]
   generalize h1 : pendingPreKey t9 _ = ppk
   dsimp (config := { zeta := false }) only [pendingPreKey, DY.ExecTrace.getLocalStateAt,
-    DY.Libsignal.Composed.Refinement.sessionHandshakeEvents, sessionHasDecrypted] at h1
+    sessionHandshakeEvents, sessionHasDecrypted] at h1
   simp (config := { zeta := false }) only [ite_sessionInfo_eq_fast, decide_sessionInfo_eq_fast] at h1
   subst h1; decide +kernel
-private theorem stepView_move6 :
-    visBetween move6_decReply0 t10 t11 none false =
-      stepView move6_decReply0 t10 (DY.Libsignal.Composed.Refinement.runWrapped runEv6) := by
+private theorem stepView_move6 : visBetween move6_decReply0 t10 t11 none false =
+      stepView move6_decReply0 t10 (runWrapped runEv6) := by
   unfold stepView visBetween; rw [move6_next, move6_ok]; rfl
-private theorem stepView_move7 :
-    visBetween move7_leakCkr t11 t12 none false = stepView move7_leakCkr t11 false := by
+private theorem stepView_move7 : visBetween move7_leakCkr t11 t12 none false = stepView move7_leakCkr t11 false := by
   unfold stepView visBetween; rw [move7_next, move7_ok]; rfl
-private theorem stepView_move8 :
-    visBetween move8_leakCks t12 t13 none false = stepView move8_leakCks t12 false := by
+private theorem stepView_move8 : visBetween move8_leakCks t12 t13 none false = stepView move8_leakCks t12 false := by
   unfold stepView visBetween; rw [move8_next, move8_ok]; rfl
 unseal DY.Bytes in
-private theorem stepView_move9 :
-    visBetween move9_enc2 t13 t14 none false =
-      stepView move9_enc2 t13 (DY.Libsignal.Composed.Refinement.runWrapped runEv7) := by
-  have hw : DY.Libsignal.Composed.Refinement.runWrapped runEv7 = false := by decide +kernel
+private theorem stepView_move9 : visBetween move9_enc2 t13 t14 none false =
+      stepView move9_enc2 t13 (runWrapped runEv7) := by
+  have hw : runWrapped runEv7 = false := by decide +kernel
   unfold stepView visBetween
   rw [move9_next, move9_ok, hw]
   dsimp only [move9_enc2]
@@ -725,32 +669,27 @@ private theorem stepView_move9 :
   rw [encSendEntry_eq_between_none (tr := t13) (tr' := t14)]
   generalize h1 : pendingPreKey t13 _ = ppk
   dsimp (config := { zeta := false }) only [pendingPreKey, DY.ExecTrace.getLocalStateAt,
-    DY.Libsignal.Composed.Refinement.sessionHandshakeEvents, sessionHasDecrypted] at h1
+    sessionHandshakeEvents, sessionHasDecrypted] at h1
   simp (config := { zeta := false }) only [ite_sessionInfo_eq_fast, decide_sessionInfo_eq_fast] at h1
   subst h1; decide +kernel
-private theorem stepView_move10 :
-    visBetween move10_dec2 t14 t15 none false =
-      stepView move10_dec2 t14 (DY.Libsignal.Composed.Refinement.runWrapped runEv8) := by
+private theorem stepView_move10 : visBetween move10_dec2 t14 t15 none false =
+      stepView move10_dec2 t14 (runWrapped runEv8) := by
   unfold stepView visBetween; rw [move10_next, move10_ok]; rfl
 
-private theorem runMatches_0 :
-    RunMatches myInterp r0 S0 myGhost t4 move0_init runEv0
+private theorem runMatches_0 : RunMatches myInterp r0 S0 myGhost t4 move0_init runEv0
       (visBetween move0_init t4 t5 none false) := by
   refine ⟨rfl, rfl, trivial, rfl, move0_ok, ⟨_, rfl⟩, stepView_move0, ?_⟩
   have hb0 := peel_step0.1
-  dsimp only [kb0, visBetween, move0_init, DY.Libsignal.Composed.Refinement.aliceVis,
-    List.cons_append] at hb0 ⊢
+  dsimp only [kb0, visBetween, move0_init, DY.Libsignal.Composed.Refinement.aliceVis, List.cons_append] at hb0 ⊢
   obtain ⟨h_inp, h_drs⟩ := List.forall₂_cons.mp hb0
-  refine ⟨_, _, [], congrArg (_ :: ·) (List.append_nil _).symm,
-    ?_, ?_, rfl, trivial, fun _ _ => trivial⟩
+  refine ⟨_, _, [], congrArg (_ :: ·) (List.append_nil _).symm, ?_, ?_, rfl, trivial, fun _ _ => trivial⟩
   · rw [runEv0_input]; exact h_inp
   · refine ⟨initPieces, by decide, ?_,
       (List.forall₂_map_left_iff (R := BMatch) (f := (VisEventKind.rng, ·))).mp h_drs⟩
     have hc : initPieces.flatten = runEv0.coins := by decide +kernel
     rw [hc]
 
-private theorem runMatches_1 :
-    RunMatches myInterp r0 S0 myGhost t5 move1_enc0 runEv1
+private theorem runMatches_1 : RunMatches myInterp r0 S0 myGhost t5 move1_enc0 runEv1
       (visBetween move1_enc0 t5 t6 (some (25, 26)) false) (some (initIds0 r0)) := by
   refine ⟨rfl, rfl, trivial, trivial, move1_ok, ⟨_, rfl⟩, stepView_move1, ?_⟩
   rcases peel_step1.1 with _ | ⟨h_inp, _ | ⟨h_rng, _ | ⟨h_out, ⟨⟩⟩⟩⟩
@@ -759,8 +698,7 @@ private theorem runMatches_1 :
   change [cSend0.take 32].flatten <+: cSend0
   simpa using List.take_prefix 32 cSend0
 
-private theorem runMatches_2 :
-    RunMatches myInterp r0 S0 myGhost t6 move2_enc1 runEv2
+private theorem runMatches_2 : RunMatches myInterp r0 S0 myGhost t6 move2_enc1 runEv2
       (visBetween move2_enc1 t6 t7 (some (25, 26)) false) (some (initIds0 r0)) := by
   refine ⟨rfl, rfl, trivial, trivial, move2_ok, ⟨_, rfl⟩, stepView_move2, ?_⟩
   rcases peel_step2.1 with _ | ⟨h_inp, _ | ⟨h_rng, _ | ⟨h_out, ⟨⟩⟩⟩⟩
@@ -769,15 +707,14 @@ private theorem runMatches_2 :
   change [cSend1.take 32].flatten <+: cSend1
   simpa using List.take_prefix 32 cSend1
 
-private theorem runMatches_3 :
-    RunMatches myInterp r0 S0 myGhost t7 move3_bobStart runEv3
+private theorem runMatches_3 : RunMatches myInterp r0 S0 myGhost t7 move3_bobStart runEv3
       (visBetween move3_bobStart t7 t8 none false) (some (initIds0 r0)) := by
   refine ⟨rfl, rfl, trivial, rfl, move3_ok, ⟨_, rfl⟩, stepView_move3, ?_⟩
   have hb3 := peel_step3.1
   dsimp only [visBetween, move3_bobStart, DY.Libsignal.Composed.Refinement.bobVis,
     DY.Libsignal.Composed.Refinement.bobOpkPk, DY.Libsignal.Composed.Refinement.received,
-    DY.Libsignal.Composed.Refinement.newRandoms, DY.Libsignal.Composed.Refinement.newIndices,
-    DY.Libsignal.Composed.Refinement.receivedPlaintext, exposures,
+    newRandoms, newIndices,
+    receivedPlaintext, exposures,
     List.map, List.append] at hb3 ⊢
   rcases hb3 with _ | ⟨h_inp, _ | ⟨h_rng, _ | ⟨h_out, ⟨⟩⟩⟩⟩
   refine ⟨_, [_], [_], rfl, h_inp, ?_, ⟨_, rfl, h_out⟩, ?_, ?_⟩
@@ -796,8 +733,7 @@ private theorem mem_bobDoneBaseKeys_of_sessionBaseKeys {ek : DY.Bytes}
     match t8.getEventAt DY.Libsignal.Composed.ComposedEvent i with
     | some (.HandshakeSession _ d) => decide (d < t8.length)
     | none => true) = true := by decide +kernel
-  unfold sessionBaseKeys DY.ExecTrace.getLocalStateAt
-    DY.Libsignal.Composed.Refinement.sessionHandshakeEvents at hek
+  unfold sessionBaseKeys DY.ExecTrace.getLocalStateAt sessionHandshakeEvents at hek
   cases ht : (t8.at? 53 : Option (DY.PersistentGlobalState.State.ExecEntryT
       (DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState))) with
   | none => rw [ht] at hek; cases hek
@@ -819,14 +755,11 @@ private theorem mem_bobDoneBaseKeys_of_sessionBaseKeys {ek : DY.Bytes}
           by rw [hfi]; cases pqev <;> exact hbd⟩
       · simp only [hs, ↓reduceIte] at hfi; cases hfi
 
-private theorem runMatches_4 :
-    RunMatches myInterp r0 S0 myGhost t8 move4_dec1 runEv4
+private theorem runMatches_4 : RunMatches myInterp r0 S0 myGhost t8 move4_dec1 runEv4
       (visBetween move4_dec1 t8 t9 none true) (some (initIds0 r0)) := by
   refine ⟨rfl, rfl, trivial, trivial, move4_ok, ⟨_, rfl⟩, stepView_move4, ?_⟩
   have hb4 := peel_step4.1
-  dsimp only [visBetween, move4_dec1, decVis,
-    DY.Libsignal.Composed.Refinement.newRandoms, DY.Libsignal.Composed.Refinement.newIndices,
-    DY.Libsignal.Composed.Refinement.receivedPlaintext, exposures,
+  dsimp only [visBetween, move4_dec1, decVis, newRandoms, newIndices, receivedPlaintext, exposures,
     List.map, List.append] at hb4 ⊢
   rcases hb4 with _ | ⟨h_inp, _ | ⟨h_out, ⟨⟩⟩⟩
   refine ⟨_, [], [_], rfl, h_inp, ⟨[], by simp, List.nil_prefix, List.Forall₂.nil⟩,
@@ -843,8 +776,7 @@ private theorem runMatches_4 :
     cases hp'
     exact ⟨ek, mem_bobDoneBaseKeys_of_sessionBaseKeys hek, hkey.symm⟩
 
-private theorem runMatches_5 :
-    RunMatches myInterp r0 S0 myGhost t9 move5_encReply0 runEv5
+private theorem runMatches_5 : RunMatches myInterp r0 S0 myGhost t9 move5_encReply0 runEv5
       (visBetween move5_encReply0 t9 t10 none false) (some (initIds0 r0)) := by
   refine ⟨rfl, rfl, trivial, trivial, move5_ok, ⟨_, rfl⟩, stepView_move5, ?_⟩
   rcases peel_step5.1 with _ | ⟨h_inp, _ | ⟨h_rng, _ | ⟨h_out, ⟨⟩⟩⟩⟩
@@ -853,14 +785,11 @@ private theorem runMatches_5 :
   change [cSendReply0.take 32].flatten <+: cSendReply0
   simpa using List.take_prefix 32 cSendReply0
 
-private theorem runMatches_6 :
-    RunMatches myInterp r0 S0 myGhost t10 move6_decReply0 runEv6
+private theorem runMatches_6 : RunMatches myInterp r0 S0 myGhost t10 move6_decReply0 runEv6
       (visBetween move6_decReply0 t10 t11 none false) (some (initIds0 r0)) := by
   refine ⟨rfl, rfl, trivial, trivial, move6_ok, ⟨_, rfl⟩, stepView_move6, ?_⟩
   have hb6 := peel_step6.1
-  dsimp only [visBetween, move6_decReply0, decVis,
-    DY.Libsignal.Composed.Refinement.newRandoms, DY.Libsignal.Composed.Refinement.newIndices,
-    DY.Libsignal.Composed.Refinement.receivedPlaintext, exposures,
+  dsimp only [visBetween, move6_decReply0, decVis, newRandoms, newIndices, receivedPlaintext, exposures,
     List.map, List.append] at hb6 ⊢
   rcases hb6 with _ | ⟨h_inp, _ | ⟨h_rng, _ | ⟨h_out, ⟨⟩⟩⟩⟩
   refine ⟨_, [_], [_], rfl, h_inp, ?_, ⟨_, rfl, h_out⟩, ?_, fun _ hp => by cases hp⟩
@@ -871,22 +800,19 @@ private theorem runMatches_6 :
     rw [← show runTrace r0 msPre6 = t10 from runTrace_take_eq 6]
     exact msgReply0Term_mem_pre6
 
-private theorem envMatches_7 :
-    EnvMatches myInterp r0 S0 myGhost t11 move7_leakCkr leakEvCkr
+private theorem envMatches_7 : EnvMatches myInterp r0 S0 myGhost t11 move7_leakCkr leakEvCkr
       (visBetween move7_leakCkr t11 t12 none false) := by
   rcases peel_step7.1 with _ | ⟨h_leak, ⟨⟩⟩
   exact ⟨rfl, trivial, fun _ h => by injection h with h; exact h.symm,
     stepView_move7, ⟨_, rfl, h_leak⟩⟩
 
-private theorem envMatches_8 :
-    EnvMatches myInterp r0 S0 myGhost t12 move8_leakCks leakEvCks
+private theorem envMatches_8 : EnvMatches myInterp r0 S0 myGhost t12 move8_leakCks leakEvCks
       (visBetween move8_leakCks t12 t13 none false) := by
   rcases peel_step8.1 with _ | ⟨h_leak, ⟨⟩⟩
   exact ⟨rfl, trivial, fun _ h => by injection h with h; exact h.symm,
     stepView_move8, ⟨_, rfl, h_leak⟩⟩
 
-private theorem runMatches_9 :
-    RunMatches myInterp r0 S0 myGhost t13 move9_enc2 runEv7
+private theorem runMatches_9 : RunMatches myInterp r0 S0 myGhost t13 move9_enc2 runEv7
       (visBetween move9_enc2 t13 t14 none false) (some (initIds0 r0)) := by
   refine ⟨rfl, rfl, trivial, trivial, move9_ok, ⟨_, rfl⟩, stepView_move9, ?_⟩
   rcases peel_step9.1 with _ | ⟨h_inp, _ | ⟨h_rng, _ | ⟨h_out, ⟨⟩⟩⟩⟩
@@ -895,14 +821,11 @@ private theorem runMatches_9 :
   change [cSend2.take 32].flatten <+: cSend2
   simpa using List.take_prefix 32 cSend2
 
-private theorem runMatches_10 :
-    RunMatches myInterp r0 S0 myGhost t14 move10_dec2 runEv8
+private theorem runMatches_10 : RunMatches myInterp r0 S0 myGhost t14 move10_dec2 runEv8
       (visBetween move10_dec2 t14 t15 none false) (some (initIds0 r0)) := by
   refine ⟨rfl, rfl, trivial, trivial, move10_ok, ⟨_, rfl⟩, stepView_move10, ?_⟩
   have hb10 := peel_step10.1
-  dsimp only [visBetween, move10_dec2, decVis,
-    DY.Libsignal.Composed.Refinement.newRandoms, DY.Libsignal.Composed.Refinement.newIndices,
-    DY.Libsignal.Composed.Refinement.receivedPlaintext, exposures,
+  dsimp only [visBetween, move10_dec2, decVis, newRandoms, newIndices, receivedPlaintext, exposures,
     List.map, List.append] at hb10 ⊢
   rcases hb10 with _ | ⟨h_inp, _ | ⟨h_rng, _ | ⟨h_out, ⟨⟩⟩⟩⟩
   refine ⟨_, [_], [_], rfl, h_inp, ?_, ⟨_, rfl, h_out⟩, ?_, fun _ hp => by cases hp⟩
@@ -913,8 +836,7 @@ private theorem runMatches_10 :
     rw [← show runTrace r0 msPre8 = t14 from runTrace_take_eq 10]
     exact msg2Term_mem_pre8
 
-private theorem nextBundleIds_runEv0 :
-    nextBundleIds none runEv0 = some (initIds0 r0) := by
+private theorem nextBundleIds_runEv0 : nextBundleIds none runEv0 = some (initIds0 r0) := by
   have hcmd : ∃ peer spk, runEv0.cmd = .init peer spk := ⟨_, _, rfl⟩
   obtain ⟨peer, spk, hcmd⟩ := hcmd
   simp only [nextBundleIds, hcmd, runEv0_input, r0_eq_comp, initIds0]
@@ -936,8 +858,7 @@ private abbrev me8 {ss evs vs} := fun h => matchesEvents_env (ss := ss) (evs := 
 private abbrev mr9 {ss evs vs} := fun h => matchesEvents_run1 (ss := ss) (evs := evs) (vs := vs) runMatches_9 (move9_next ▸ h)
 private abbrev mr10 {ss evs vs} := fun h => matchesEvents_run1 (ss := ss) (evs := evs) (vs := vs) runMatches_10 (move10_next ▸ h)
 
-theorem matchesEvents_take : ∀ (k : Nat), k ≤ 11 →
-    MatchesEvents myInterp r0 S0 myGhost (setupTrace r0)
+theorem matchesEvents_take : ∀ (k : Nat), k ≤ 11 → MatchesEvents myInterp r0 S0 myGhost (setupTrace r0)
       (msExposed.take k) (evsExposed.take k) (visAt k) := by
   intro k hk
   rw [setupTrace_r0_eq]
@@ -961,24 +882,16 @@ theorem explains_take (k : Nat) (hk : k ≤ 11) :
   ⟨myGhost_compat, ghostWF_visAt k, modelRunWF_take k, matchesEvents_take k hk⟩
 
 theorem explains_nil : Explains myInterp r0 S0 myGhost [] [] [] := explains_take 0 (by decide)
-theorem explains_pre1 :
-    Explains myInterp r0 S0 myGhost (msExposed.take 1) (visAt 1) (evsExposed.take 1) :=
+theorem explains_pre1 : Explains myInterp r0 S0 myGhost (msExposed.take 1) (visAt 1) (evsExposed.take 1) :=
   explains_take 1 (by decide)
-theorem explains_pre2 :
-    Explains myInterp r0 S0 myGhost (msExposed.take 2) (visAt 2) (evsExposed.take 2) :=
+theorem explains_pre2 : Explains myInterp r0 S0 myGhost (msExposed.take 2) (visAt 2) (evsExposed.take 2) :=
   explains_take 2 (by decide)
-theorem explains_pre3 : Explains myInterp r0 S0 myGhost msPre3 (visAt 3) evsPre3 :=
-  explains_take 3 (by decide)
-theorem explains_pre4 : Explains myInterp r0 S0 myGhost msPre4 (visAt 4) evsPre4 :=
-  explains_take 4 (by decide)
-theorem explains_pre5 : Explains myInterp r0 S0 myGhost msPre5 (visAt 5) evsPre5 :=
-  explains_take 5 (by decide)
-theorem explains_pre6 : Explains myInterp r0 S0 myGhost msPre6 (visAt 6) evsPre6 :=
-  explains_take 6 (by decide)
-theorem explains_honest : Explains myInterp r0 S0 myGhost msHonest (visAt 7) evsHonest :=
-  explains_take 7 (by decide)
-theorem explains_pre8 : Explains myInterp r0 S0 myGhost msPre8 (visAt 10) evsPre8 :=
-  explains_take 10 (by decide)
+theorem explains_pre3 : Explains myInterp r0 S0 myGhost msPre3 (visAt 3) evsPre3 := explains_take 3 (by decide)
+theorem explains_pre4 : Explains myInterp r0 S0 myGhost msPre4 (visAt 4) evsPre4 := explains_take 4 (by decide)
+theorem explains_pre5 : Explains myInterp r0 S0 myGhost msPre5 (visAt 5) evsPre5 := explains_take 5 (by decide)
+theorem explains_pre6 : Explains myInterp r0 S0 myGhost msPre6 (visAt 6) evsPre6 := explains_take 6 (by decide)
+theorem explains_honest : Explains myInterp r0 S0 myGhost msHonest (visAt 7) evsHonest := explains_take 7 (by decide)
+theorem explains_pre8 : Explains myInterp r0 S0 myGhost msPre8 (visAt 10) evsPre8 := explains_take 10 (by decide)
 theorem explains_exposed : Explains myInterp r0 S0 myGhost msExposed (visAt 11) evsExposed :=
   explains_take 11 (by decide)
 

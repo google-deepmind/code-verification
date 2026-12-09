@@ -2153,24 +2153,22 @@ def sessionChainEnv_l2 {ℓ : ℕ} {Pt : Type}
     (fun _ hWit => by rw [Nat.zero_add] at hWit; exact l2_coinLeaf_close hPtLe sP hWit)
     (fun _ hWit => by rw [Nat.zero_add] at hWit; exact l2_coinLeaf_close hPtLe sP hWit)
 
+section LeafClosersAtDefs
+
+variable
+  {ℓ : ℕ} {Pt : Type}
+  [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  {ι₀ Ctx Y : Type} {S₀ : OracleSpec.{0, 0} ι₀}
+  [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
+  {bS₀ : S₀.Domain → ℕ} {P_args : SessPrimArgs ℓ Pt} {ambImpl : QueryImpl S₀ ProbComp}
+  {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
+  {oa_ext : ProbComp Y} {idA_ext idB_ext : Y → IdentityKey} {s_ext : Y → BitVec 256}
+  {A_ext : Y → SessAdv ℓ} {P_leaf : SessLeafPreds Pt ℓ}
+  {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
+
 /-- `D_sess`-parametric unguarded leaf closers decoupled from `SessionChainEnv` so `SessionChainEnv`
 remains signature-frozen while the internal chain engine supports arbitrary advice budgets `D_sess`. -/
 private structure UnguardedLeafClosersAt (D_sess : ℕ)
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     (P_out : SessLeafPreds Pt ℓ) where
@@ -2224,21 +2222,6 @@ private structure UnguardedLeafClosersAt (D_sess : ℕ)
     P_out.expandPrg (prefixPrgAvg oa_ext D_sem)
 
 private theorem UnguardedLeafClosersAt.ofEnv
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim) :
     UnguardedLeafClosersAt (2 ^ 60) E P_leaf where
@@ -2252,22 +2235,7 @@ private theorem UnguardedLeafClosersAt.ofEnv
   close_expandPrg := E.close_expandPrg
 
 /-- `D_sess`-parametric guarded leaf closers decoupled from `GuardedChainHooks`. -/
-private structure GuardedLeafClosersAt (D_sess : ℕ)
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf P_gh : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
+private structure GuardedLeafClosersAt (D_sess : ℕ) {P_gh : SessLeafPreds Pt ℓ}
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     (gh : GuardedChainHooks E P_gh)
@@ -2313,6 +2281,8 @@ private structure GuardedLeafClosersAt (D_sess : ℕ)
       (sessionTimeH ℓ qep qInst T_base n) (sessionDescH D_sess D_base)
       (c_base + sessionPrimCap ℓ qep qInst) D_sem →
     P_out.expandPrg (prefixPrgAvg oa_ext D_sem)
+
+end LeafClosersAtDefs
 
 /-- **Constructive L2 `SessionChainEnv` + `GuardedChainHooks` + `GuardedLeafClosersAt D_sess`
 Triple at `sessPrimAllCapBudget ℓ`:** instantiates `SessionChainEnv` at `bS₀ = sessPrimAllCapBudget ℓ`
@@ -2616,25 +2586,248 @@ theorem sessionLayerBudgets_le {ℓ qep q qInst : ℕ} (hq : q ≤ qInst) :
     3 * c_rat + 3 * c_adp + c_fs ≤ 3 * C_S :=
   AutoSessBankedChain.sessionLayerBudgets_le hq
 
+theorem passAFits_of_le_256 {w slotWords : ℕ} (paMode : PassAInMode)
+    (hLe : paMode.bitLen ≤ 256)
+    (hSlot : ∀ a ≤ 256, Fits w a ∧ wordsFor w a ≤ slotWords) :
+    PassAFitsProp w slotWords paMode := by
+  cases paMode with
+  | unitAIn => trivial
+  | slotAIn aLen => exact hSlot aLen hLe
+
+section ChainEngineCore
+
+variable
+  {ℓ : ℕ} {Pt : Type}
+  [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  {ι₀ Ctx Y : Type} {S₀ : OracleSpec.{0, 0} ι₀}
+  [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
+  {bS₀ : S₀.Domain → ℕ} {P_args : SessPrimArgs ℓ Pt} {ambImpl : QueryImpl S₀ ProbComp}
+  {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
+  {oa_ext : ProbComp Y} {idA_ext idB_ext : Y → IdentityKey} {s_ext : Y → BitVec 256}
+  {A_ext : Y → SessAdv ℓ} {P_leaf : SessLeafPreds Pt ℓ}
+  {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
+
+/-- Single ambient-branch (`adv` or `coin`) payload of an inductive coroutine chain node at
+depth `d ≤ 8`, shared uniformly between `E.AE_adv W_leaf bChal` and `E.CE_coin.AE`. -/
+private structure BranchNode
+    (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
+      c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
+    (skel : SubSkel r_A)
+    {ιTop : Type} {S_top : OracleSpec.{0, 0} ιTop}
+    [BitCodec S_top.Domain] [BitCodec (Σ q : S_top.Domain, S_top.Range q)]
+    {bTop : S_top.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → S_top.Domain → Bool}
+    (AE : AmbEnv (sessPrimSpec ℓ Pt) bPrim S₀ bS₀ S_top bTop mode clsP)
+    (baseSub : ∀ o : Ctx,
+      AdvSubWhere (G := SessG ℓ) AE E.ansSess n_red (fun _ => True) Unit r_A w
+        (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+        (ctxExtendedInitP0 w (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+          (fun o' => BitCodec.encode (E.ctxOf o')) E.initP0_core o) 0)
+    {ιG : Type} (G : OracleSpec.{0, 0} ιG)
+    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
+    (ansG : G.Domain → ℕ) (n_G : ℕ) (qPred : G.Domain → Prop)
+    (aIn : Type) [BitCodec aIn] (outInLen : ℕ)
+    (Rel : OracleComp (unifSpec + G) Bool → OracleComp (unifSpec + G) Bool → Prop)
+    (d q_game c_acc nIOCoeff quadCoeff : ℕ)
+    (A_sem : Y → aIn → OracleComp (unifSpec + G) Bool) where
+  sub : ∀ o : Ctx,
+    AdvSubWhere (G := G) AE ansG n_G qPred aIn r_A w
+      (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+      (ctxExtendedInitP0 w (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+        (fun o' => BitCodec.encode (E.ctxOf o')) E.initP0_core o) d
+  hMatch : ∀ o : Ctx, SubMatchesSkel skel (sub o)
+  hAIn : ∀ o : Ctx, (sub o).aInLen = outInLen
+  hTime : ∀ o : Ctx,
+    (sub o).timeBudget ≤
+      E.baseTime o + 154000 * c_acc +
+        nIOCoeff * ((q + 3) * (sessionIOBound ℓ qep n + 1)) +
+        quadCoeff * (2 ^ 40 * (q + 3) ^ 2) +
+        d * (2 * 2 ^ 24 * (q + 2) * (ℓ + 1))
+  hQB : ∀ (o : Ctx) (q_sub : ℕ),
+    IsQueryBoundP
+      (simulateQ (restrictAnsAt (spec := S₀ + SessG ℓ) (ansBudgetSum bS₀ E.ansSess))
+        ((baseSub o).comp ()))
+      (fun q' => q' matches .inr (.inl _)) q_sub →
+    ∀ a : aIn,
+      IsQueryBoundP
+        (simulateQ (restrictAnsAt (spec := S₀ + G) (ansBudgetSum bS₀ ansG))
+          ((sub o).comp a))
+        (fun q' => q' matches .inr (.inl _)) (q_sub + c_acc)
+  hAW :
+    AmbEnvLiftWords AE w (guardQWordsMax ℓ qep qInst n) →
+    ∀ (o : Ctx) (q_sub wEx_sub : ℕ),
+      AmbPrimWords (s0OfSum (S₀ := S₀) (G := SessG ℓ))
+        (ansBudgetSum bS₀ E.ansSess) w (guardQWordsMax ℓ qep qInst n)
+        (simulateQ (restrictAnsAt (spec := S₀ + SessG ℓ) (ansBudgetSum bS₀ E.ansSess))
+          ((baseSub o).comp ()))
+        q_sub wEx_sub →
+      ∀ a : aIn,
+        AmbPrimWords (s0OfSum (S₀ := S₀) (G := G)) (ansBudgetSum bS₀ ansG)
+          w (guardQWordsMax ℓ qep qInst n)
+          (simulateQ (restrictAnsAt (spec := S₀ + G) (ansBudgetSum bS₀ ansG))
+            ((sub o).comp a))
+          (q_sub + c_acc)
+          (wEx_sub + (64 * c_acc + 4 * d * ((q + 3) * (sessionIOBound ℓ qep n + 1))))
+  hQGame : ∀ (y : Y), y ∈ support oa_ext →
+    ∀ a : aIn,
+      IsQueryBoundP
+        (simulateQ (restrictAnsAt (spec := G) ansG)
+          (simulateQ (simPrimAdv ambImpl G) ((sub (E.f_ctx y)).comp a)))
+        (fun q' => q'.isRight = true) q_game
+  hEq : ∀ (y : Y), y ∈ support oa_ext →
+    ∀ a : aIn,
+      Rel (simulateQ (simPrimAdv ambImpl G) ((sub (E.f_ctx y)).comp a)) (A_sem y a)
+
+private def BranchNode.mapRel
+    {E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
+      c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim}
+    {skel : SubSkel r_A}
+    {ιTop : Type} {S_top : OracleSpec.{0, 0} ιTop}
+    [BitCodec S_top.Domain] [BitCodec (Σ q : S_top.Domain, S_top.Range q)]
+    {bTop : S_top.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → S_top.Domain → Bool}
+    {AE : AmbEnv (sessPrimSpec ℓ Pt) bPrim S₀ bS₀ S_top bTop mode clsP}
+    {baseSub : ∀ o : Ctx,
+      AdvSubWhere (G := SessG ℓ) AE E.ansSess n_red (fun _ => True) Unit r_A w
+        (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+        (ctxExtendedInitP0 w (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+          (fun o' => BitCodec.encode (E.ctxOf o')) E.initP0_core o) 0}
+    {ιG : Type} {G : OracleSpec.{0, 0} ιG}
+    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
+    {ansG : G.Domain → ℕ} {n_G : ℕ} {qPred : G.Domain → Prop}
+    {aIn : Type} [BitCodec aIn] {outInLen : ℕ}
+    {Rel₁ Rel₂ : OracleComp (unifSpec + G) Bool → OracleComp (unifSpec + G) Bool → Prop}
+    {d q_game c_acc nIOCoeff quadCoeff : ℕ}
+    {A_sem : Y → aIn → OracleComp (unifSpec + G) Bool}
+    (bN : BranchNode E skel AE baseSub G ansG n_G qPred aIn outInLen Rel₁ d q_game c_acc nIOCoeff
+      quadCoeff A_sem)
+    (hMap : ∀ {X Y'}, Rel₁ X Y' → Rel₂ X Y') :
+    BranchNode E skel AE baseSub G ansG n_G qPred aIn outInLen Rel₂ d q_game c_acc nIOCoeff
+      quadCoeff A_sem where
+  sub := bN.sub
+  hMatch := bN.hMatch
+  hAIn := bN.hAIn
+  hTime := bN.hTime
+  hQB := bN.hQB
+  hAW := bN.hAW
+  hQGame := bN.hQGame
+  hEq := fun y hy a => hMap (bN.hEq y hy a)
+
+private def BranchNode.mono
+    {E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
+      c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim}
+    {skel : SubSkel r_A}
+    {ιTop : Type} {S_top : OracleSpec.{0, 0} ιTop}
+    [BitCodec S_top.Domain] [BitCodec (Σ q : S_top.Domain, S_top.Range q)]
+    {bTop : S_top.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → S_top.Domain → Bool}
+    {AE : AmbEnv (sessPrimSpec ℓ Pt) bPrim S₀ bS₀ S_top bTop mode clsP}
+    {baseSub : ∀ o : Ctx,
+      AdvSubWhere (G := SessG ℓ) AE E.ansSess n_red (fun _ => True) Unit r_A w
+        (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+        (ctxExtendedInitP0 w (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+          (fun o' => BitCodec.encode (E.ctxOf o')) E.initP0_core o) 0}
+    {ιG : Type} {G : OracleSpec.{0, 0} ιG}
+    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
+    {ansG : G.Domain → ℕ} {n_G : ℕ} {qPred : G.Domain → Prop}
+    {aIn : Type} [BitCodec aIn] {outInLen : ℕ}
+    {Rel : OracleComp (unifSpec + G) Bool → OracleComp (unifSpec + G) Bool → Prop}
+    {d q_game c_acc c_acc' nIOCoeff nIOCoeff' quadCoeff quadCoeff' : ℕ}
+    {A_sem : Y → aIn → OracleComp (unifSpec + G) Bool}
+    (bN : BranchNode E skel AE baseSub G ansG n_G qPred aIn outInLen Rel d q_game c_acc nIOCoeff
+      quadCoeff A_sem)
+    (hc : c_acc ≤ c_acc') (hn : nIOCoeff ≤ nIOCoeff') (hqd : quadCoeff ≤ quadCoeff') :
+    BranchNode E skel AE baseSub G ansG n_G qPred aIn outInLen Rel d q_game c_acc' nIOCoeff'
+      quadCoeff' A_sem where
+  sub := bN.sub
+  hMatch := bN.hMatch
+  hAIn := bN.hAIn
+  hTime := fun o =>
+    le_trans (bN.hTime o)
+      (Nat.add_le_add_right
+        (Nat.add_le_add
+          (Nat.add_le_add
+            (Nat.add_le_add_left (Nat.mul_le_mul_left _ hc) _)
+            (Nat.mul_le_mul_right _ hn))
+          (Nat.mul_le_mul_right _ hqd))
+        _)
+  hQB := fun o q_sub hSub a =>
+    isQueryBoundP_mono_nat (bN.hQB o q_sub hSub a) (Nat.add_le_add_left hc _)
+  hAW := fun hLiftW o q_sub wEx_sub hSub a =>
+    ambPrimWords_mono (Nat.add_le_add_left hc _)
+      (Nat.add_le_add_left (Nat.add_le_add_right (Nat.mul_le_mul_left 64 hc) _) _)
+      (bN.hAW hLiftW o q_sub wEx_sub hSub a)
+  hQGame := bN.hQGame
+  hEq := bN.hEq
+
+private def BranchNode.ofBase
+    (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
+      c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
+    {ιTop : Type} {S_top : OracleSpec.{0, 0} ιTop}
+    [BitCodec S_top.Domain] [BitCodec (Σ q : S_top.Domain, S_top.Range q)]
+    {bTop : S_top.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → S_top.Domain → Bool}
+    (AE : AmbEnv (sessPrimSpec ℓ Pt) bPrim S₀ bS₀ S_top bTop mode clsP)
+    (baseSub : ∀ o : Ctx,
+      AdvSubWhere (G := SessG ℓ) AE E.ansSess n_red (fun _ => True) Unit r_A w
+        (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+        (ctxExtendedInitP0 w (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+          (fun o' => BitCodec.encode (E.ctxOf o')) E.initP0_core o) 0)
+    (hMatch : ∀ o : Ctx, SubMatchesSkel E.baseSkel (baseSub o))
+    (hAIn : ∀ o : Ctx, (baseSub o).aInLen = 0)
+    (hTime : ∀ o : Ctx, (baseSub o).timeBudget ≤ E.baseTime o)
+    (hEq : ∀ (y : Y), y ∈ support oa_ext →
+      eqOnAnsAt (spec := SessG ℓ) E.ansSess
+        (simulateQ (simPrimAdv ambImpl (SessG ℓ)) ((baseSub (E.f_ctx y)).comp ()))
+        (A_ext y)) :
+    BranchNode E E.baseSkel AE baseSub (SessG ℓ) E.ansSess n_red (fun _ => True) Unit 0
+      (eqOnAnsAt (spec := SessG ℓ) E.ansSess) 0 q 0 0 0 (fun y () => A_ext y) where
+  sub := baseSub
+  hMatch := hMatch
+  hAIn := hAIn
+  hTime := fun o => by simpa using hTime o
+  hQB := fun _ _ h () =>
+    isQueryBoundP_mono_pred h (by rintro (_ | (_ | _)) hq <;> simp at hq ⊢) (Nat.le_add_right _ 0)
+  hAW := fun _ _ _ _ h () => by simpa using h
+  hQGame := fun y hy () => by
+    have hE := hEq y hy
+    unfold eqOnAnsAt at hE
+    rw [hE]
+    exact isQueryBoundP_mono_pred
+      (isQueryBoundP_restrictAnsAt E.ansSess (fun _ => true)
+        (isQueryBoundP_mono_pred (E.hBaseAq y hy)
+          (by rintro (_ | _) h <;> exact h) le_rfl))
+      (by rintro (_ | _) h <;> exact h) le_rfl
+  hEq := fun y hy () => hEq y hy
+
+/-- Unified inductive coroutine node at bank depth `d ≤ 8` parameterized by semantic equivalence
+relation `Rel` (`eqOnAnsAt` for `ChainNode`, `eqOnHonest` for `ChainNodeHonest`). -/
+private structure ChainNodeRel
+    (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
+      c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
+    {P : StageRelocPolicy} (B : SessRelocBudget P)
+    {ιG : Type} (G : OracleSpec.{0, 0} ιG)
+    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
+    (ansG : G.Domain → ℕ) (n_G : ℕ) (qPred : G.Domain → Prop)
+    (aIn : Type) [BitCodec aIn] (outInLen : ℕ)
+    (Rel : OracleComp (unifSpec + G) Bool → OracleComp (unifSpec + G) Bool → Prop)
+    (d q_game c_acc nIOCoeff quadCoeff instrAcc : ℕ)
+    (A_sem : Y → aIn → OracleComp (unifSpec + G) Bool) where
+  hd_le : d ≤ 8
+  skel : SubSkel r_A
+  hCallers : skel.numCallers ≤ 1 + 6 * d
+  hCodeLen : skel.codeLen ≤ 2 * D_base + 200 + d * B.codeSlack
+  hInstrBits : skel.instrBitsBound ≤ E.baseSkel.instrBitsBound + instrAcc
+  adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
+    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
+    (bChal : W_leaf.Domain → ℕ),
+    BranchNode E skel (E.AE_adv W_leaf bChal) (E.baseSub_adv W_leaf bChal)
+      G ansG n_G qPred aIn outInLen Rel d q_game c_acc nIOCoeff quadCoeff A_sem
+  coin :
+    BranchNode E skel E.CE_coin.AE E.baseSub_coin
+      G ansG n_G qPred aIn outInLen Rel d q_game c_acc nIOCoeff quadCoeff A_sem
+  hInstr_dflt : (coin.sub E.dfltCtx).instrBitsBound ≤ skel.instrBitsBound
+
 /-- Inductive coroutine node at bank depth `d ≤ 8` with `eqOnHonest` semantic agreement and
 `AdvSubWhere ... qPred` query invariant (used for `refuseCorrB0` at `d = 1` and as the child input
 to `chainStep1` / `chainCloseCoin1`). -/
-private structure ChainNodeHonest
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
+private abbrev ChainNodeHonest
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     {P : StageRelocPolicy} (B : SessRelocBudget P)
@@ -2644,148 +2837,13 @@ private structure ChainNodeHonest
     (aIn : Type) [BitCodec aIn] (outInLen : ℕ)
     (ansPred : (gq : G.Domain) → G.Range gq → Prop)
     (d q_game c_acc nIOCoeff quadCoeff instrAcc : ℕ)
-    (A_sem : Y → aIn → OracleComp (unifSpec + G) Bool) where
-  hd_le : d ≤ 8
-  skel : SubSkel r_A
-  hCallers : skel.numCallers ≤ 1 + 6 * d
-  hCodeLen : skel.codeLen ≤ 2 * D_base + 200 + d * B.codeSlack
-  hInstrBits : skel.instrBitsBound ≤ E.baseSkel.instrBitsBound + instrAcc
-  sub_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) (o : Ctx),
-    AdvSubWhere (G := G) (E.AE_adv W_leaf bChal) ansG n_G qPred aIn r_A w
-      (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
-      (ctxExtendedInitP0 w (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
-        (fun o' => BitCodec.encode (E.ctxOf o')) E.initP0_core o) d
-  sub_coin : ∀ o : Ctx,
-    AdvSubWhere (G := G) E.CE_coin.AE ansG n_G qPred aIn r_A w
-      (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
-      (ctxExtendedInitP0 w (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
-        (fun o' => BitCodec.encode (E.ctxOf o')) E.initP0_core o) d
-  hMatch_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) (o : Ctx),
-    SubMatchesSkel skel (sub_adv W_leaf bChal o)
-  hMatch_coin : ∀ o : Ctx, SubMatchesSkel skel (sub_coin o)
-  hInstr_dflt : (sub_coin E.dfltCtx).instrBitsBound ≤ skel.instrBitsBound
-  hAIn_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) (o : Ctx),
-    (sub_adv W_leaf bChal o).aInLen = outInLen
-  hAIn_coin : ∀ o : Ctx, (sub_coin o).aInLen = outInLen
-  hTime_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) (o : Ctx),
-    (sub_adv W_leaf bChal o).timeBudget ≤
-      E.baseTime o + 154000 * c_acc +
-        nIOCoeff * ((q + 3) * (sessionIOBound ℓ qep n + 1)) +
-        quadCoeff * (2 ^ 40 * (q + 3) ^ 2) +
-        d * (2 * 2 ^ 24 * (q + 2) * (ℓ + 1))
-  hTime_coin : ∀ o : Ctx,
-    (sub_coin o).timeBudget ≤
-      E.baseTime o + 154000 * c_acc +
-        nIOCoeff * ((q + 3) * (sessionIOBound ℓ qep n + 1)) +
-        quadCoeff * (2 ^ 40 * (q + 3) ^ 2) +
-        d * (2 * 2 ^ 24 * (q + 2) * (ℓ + 1))
-  hQB_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) (o : Ctx) (q_sub : ℕ),
-    IsQueryBoundP
-      (simulateQ (restrictAnsAt (spec := S₀ + SessG ℓ) (ansBudgetSum bS₀ E.ansSess))
-        ((E.baseSub_adv W_leaf bChal o).comp ()))
-      (fun q' => q' matches .inr (.inl _)) q_sub →
-    ∀ a : aIn,
-      IsQueryBoundP
-        (simulateQ (restrictAnsAt (spec := S₀ + G) (ansBudgetSum bS₀ ansG))
-          ((sub_adv W_leaf bChal o).comp a))
-        (fun q' => q' matches .inr (.inl _)) (q_sub + c_acc)
-  hQB_coin : ∀ (o : Ctx) (q_sub : ℕ),
-    IsQueryBoundP
-      (simulateQ (restrictAnsAt (spec := S₀ + SessG ℓ) (ansBudgetSum bS₀ E.ansSess))
-        ((E.baseSub_coin o).comp ()))
-      (fun q' => q' matches .inr (.inl _)) q_sub →
-    ∀ a : aIn,
-      IsQueryBoundP
-        (simulateQ (restrictAnsAt (spec := S₀ + G) (ansBudgetSum bS₀ ansG))
-          ((sub_coin o).comp a))
-        (fun q' => q' matches .inr (.inl _)) (q_sub + c_acc)
-  hAW_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ),
-    AmbEnvLiftWords (E.AE_adv W_leaf bChal) w (guardQWordsMax ℓ qep qInst n) →
-    ∀ (o : Ctx) (q_sub wEx_sub : ℕ),
-      AmbPrimWords (s0OfSum (S₀ := S₀) (G := SessG ℓ))
-        (ansBudgetSum bS₀ E.ansSess) w (guardQWordsMax ℓ qep qInst n)
-        (simulateQ (restrictAnsAt (spec := S₀ + SessG ℓ) (ansBudgetSum bS₀ E.ansSess))
-          ((E.baseSub_adv W_leaf bChal o).comp ()))
-        q_sub wEx_sub →
-      ∀ a : aIn,
-        AmbPrimWords (s0OfSum (S₀ := S₀) (G := G)) (ansBudgetSum bS₀ ansG)
-          w (guardQWordsMax ℓ qep qInst n)
-          (simulateQ (restrictAnsAt (spec := S₀ + G) (ansBudgetSum bS₀ ansG))
-            ((sub_adv W_leaf bChal o).comp a))
-          (q_sub + c_acc)
-          (wEx_sub + (64 * c_acc + 4 * d * ((q + 3) * (sessionIOBound ℓ qep n + 1))))
-  hAW_coin :
-    AmbEnvLiftWords E.CE_coin.AE w (guardQWordsMax ℓ qep qInst n) →
-    ∀ (o : Ctx) (q_sub wEx_sub : ℕ),
-      AmbPrimWords (s0OfSum (S₀ := S₀) (G := SessG ℓ))
-        (ansBudgetSum bS₀ E.ansSess) w (guardQWordsMax ℓ qep qInst n)
-        (simulateQ (restrictAnsAt (spec := S₀ + SessG ℓ) (ansBudgetSum bS₀ E.ansSess))
-          ((E.baseSub_coin o).comp ()))
-        q_sub wEx_sub →
-      ∀ a : aIn,
-        AmbPrimWords (s0OfSum (S₀ := S₀) (G := G)) (ansBudgetSum bS₀ ansG)
-          w (guardQWordsMax ℓ qep qInst n)
-          (simulateQ (restrictAnsAt (spec := S₀ + G) (ansBudgetSum bS₀ ansG))
-            ((sub_coin o).comp a))
-          (q_sub + c_acc)
-          (wEx_sub + (64 * c_acc + 4 * d * ((q + 3) * (sessionIOBound ℓ qep n + 1))))
-  hQGame_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) (y : Y), y ∈ support oa_ext →
-    ∀ a : aIn,
-      IsQueryBoundP
-        (simulateQ (restrictAnsAt (spec := G) ansG)
-          (simulateQ (simPrimAdv ambImpl G) ((sub_adv W_leaf bChal (E.f_ctx y)).comp a)))
-        (fun q' => q'.isRight = true) q_game
-  hQGame_coin : ∀ (y : Y), y ∈ support oa_ext →
-    ∀ a : aIn,
-      IsQueryBoundP
-        (simulateQ (restrictAnsAt (spec := G) ansG)
-          (simulateQ (simPrimAdv ambImpl G) ((sub_coin (E.f_ctx y)).comp a)))
-        (fun q' => q'.isRight = true) q_game
-  hEq_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) (y : Y), y ∈ support oa_ext →
-    ∀ a : aIn,
-      eqOnHonest G ansG ansPred
-        (simulateQ (simPrimAdv ambImpl G) ((sub_adv W_leaf bChal (E.f_ctx y)).comp a))
-        (A_sem y a)
-  hEq_coin : ∀ (y : Y), y ∈ support oa_ext →
-    ∀ a : aIn,
-      eqOnHonest G ansG ansPred
-        (simulateQ (simPrimAdv ambImpl G) ((sub_coin (E.f_ctx y)).comp a))
-        (A_sem y a)
+    (A_sem : Y → aIn → OracleComp (unifSpec + G) Bool) :=
+  ChainNodeRel E B G ansG n_G qPred aIn outInLen (eqOnHonest G ansG ansPred)
+    d q_game c_acc nIOCoeff quadCoeff instrAcc A_sem
 
 /-- Inductive coroutine node at bank depth `d ≤ 8` with full `eqOnAnsAt` semantic agreement and
 `AdvSubWhere ... qPred` query invariant. -/
-private structure ChainNode
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
+private abbrev ChainNode
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     {P : StageRelocPolicy} (B : SessRelocBudget P)
@@ -2794,146 +2852,11 @@ private structure ChainNode
     (ansG : G.Domain → ℕ) (n_G : ℕ) (qPred : G.Domain → Prop)
     (aIn : Type) [BitCodec aIn] (outInLen : ℕ)
     (d q_game c_acc nIOCoeff quadCoeff instrAcc : ℕ)
-    (A_sem : Y → aIn → OracleComp (unifSpec + G) Bool) where
-  hd_le : d ≤ 8
-  skel : SubSkel r_A
-  hCallers : skel.numCallers ≤ 1 + 6 * d
-  hCodeLen : skel.codeLen ≤ 2 * D_base + 200 + d * B.codeSlack
-  hInstrBits : skel.instrBitsBound ≤ E.baseSkel.instrBitsBound + instrAcc
-  sub_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) (o : Ctx),
-    AdvSubWhere (G := G) (E.AE_adv W_leaf bChal) ansG n_G qPred aIn r_A w
-      (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
-      (ctxExtendedInitP0 w (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
-        (fun o' => BitCodec.encode (E.ctxOf o')) E.initP0_core o) d
-  sub_coin : ∀ o : Ctx,
-    AdvSubWhere (G := G) E.CE_coin.AE ansG n_G qPred aIn r_A w
-      (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
-      (ctxExtendedInitP0 w (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
-        (fun o' => BitCodec.encode (E.ctxOf o')) E.initP0_core o) d
-  hMatch_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) (o : Ctx),
-    SubMatchesSkel skel (sub_adv W_leaf bChal o)
-  hMatch_coin : ∀ o : Ctx, SubMatchesSkel skel (sub_coin o)
-  hInstr_dflt : (sub_coin E.dfltCtx).instrBitsBound ≤ skel.instrBitsBound
-  hAIn_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) (o : Ctx),
-    (sub_adv W_leaf bChal o).aInLen = outInLen
-  hAIn_coin : ∀ o : Ctx, (sub_coin o).aInLen = outInLen
-  hTime_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) (o : Ctx),
-    (sub_adv W_leaf bChal o).timeBudget ≤
-      E.baseTime o + 154000 * c_acc +
-        nIOCoeff * ((q + 3) * (sessionIOBound ℓ qep n + 1)) +
-        quadCoeff * (2 ^ 40 * (q + 3) ^ 2) +
-        d * (2 * 2 ^ 24 * (q + 2) * (ℓ + 1))
-  hTime_coin : ∀ o : Ctx,
-    (sub_coin o).timeBudget ≤
-      E.baseTime o + 154000 * c_acc +
-        nIOCoeff * ((q + 3) * (sessionIOBound ℓ qep n + 1)) +
-        quadCoeff * (2 ^ 40 * (q + 3) ^ 2) +
-        d * (2 * 2 ^ 24 * (q + 2) * (ℓ + 1))
-  hQB_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) (o : Ctx) (q_sub : ℕ),
-    IsQueryBoundP
-      (simulateQ (restrictAnsAt (spec := S₀ + SessG ℓ) (ansBudgetSum bS₀ E.ansSess))
-        ((E.baseSub_adv W_leaf bChal o).comp ()))
-      (fun q' => q' matches .inr (.inl _)) q_sub →
-    ∀ a : aIn,
-      IsQueryBoundP
-        (simulateQ (restrictAnsAt (spec := S₀ + G) (ansBudgetSum bS₀ ansG))
-          ((sub_adv W_leaf bChal o).comp a))
-        (fun q' => q' matches .inr (.inl _)) (q_sub + c_acc)
-  hQB_coin : ∀ (o : Ctx) (q_sub : ℕ),
-    IsQueryBoundP
-      (simulateQ (restrictAnsAt (spec := S₀ + SessG ℓ) (ansBudgetSum bS₀ E.ansSess))
-        ((E.baseSub_coin o).comp ()))
-      (fun q' => q' matches .inr (.inl _)) q_sub →
-    ∀ a : aIn,
-      IsQueryBoundP
-        (simulateQ (restrictAnsAt (spec := S₀ + G) (ansBudgetSum bS₀ ansG))
-          ((sub_coin o).comp a))
-        (fun q' => q' matches .inr (.inl _)) (q_sub + c_acc)
-  hAW_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ),
-    AmbEnvLiftWords (E.AE_adv W_leaf bChal) w (guardQWordsMax ℓ qep qInst n) →
-    ∀ (o : Ctx) (q_sub wEx_sub : ℕ),
-      AmbPrimWords (s0OfSum (S₀ := S₀) (G := SessG ℓ))
-        (ansBudgetSum bS₀ E.ansSess) w (guardQWordsMax ℓ qep qInst n)
-        (simulateQ (restrictAnsAt (spec := S₀ + SessG ℓ) (ansBudgetSum bS₀ E.ansSess))
-          ((E.baseSub_adv W_leaf bChal o).comp ()))
-        q_sub wEx_sub →
-      ∀ a : aIn,
-        AmbPrimWords (s0OfSum (S₀ := S₀) (G := G)) (ansBudgetSum bS₀ ansG)
-          w (guardQWordsMax ℓ qep qInst n)
-          (simulateQ (restrictAnsAt (spec := S₀ + G) (ansBudgetSum bS₀ ansG))
-            ((sub_adv W_leaf bChal o).comp a))
-          (q_sub + c_acc)
-          (wEx_sub + (64 * c_acc + 4 * d * ((q + 3) * (sessionIOBound ℓ qep n + 1))))
-  hAW_coin :
-    AmbEnvLiftWords E.CE_coin.AE w (guardQWordsMax ℓ qep qInst n) →
-    ∀ (o : Ctx) (q_sub wEx_sub : ℕ),
-      AmbPrimWords (s0OfSum (S₀ := S₀) (G := SessG ℓ))
-        (ansBudgetSum bS₀ E.ansSess) w (guardQWordsMax ℓ qep qInst n)
-        (simulateQ (restrictAnsAt (spec := S₀ + SessG ℓ) (ansBudgetSum bS₀ E.ansSess))
-          ((E.baseSub_coin o).comp ()))
-        q_sub wEx_sub →
-      ∀ a : aIn,
-        AmbPrimWords (s0OfSum (S₀ := S₀) (G := G)) (ansBudgetSum bS₀ ansG)
-          w (guardQWordsMax ℓ qep qInst n)
-          (simulateQ (restrictAnsAt (spec := S₀ + G) (ansBudgetSum bS₀ ansG))
-            ((sub_coin o).comp a))
-          (q_sub + c_acc)
-          (wEx_sub + (64 * c_acc + 4 * d * ((q + 3) * (sessionIOBound ℓ qep n + 1))))
-  hQGame_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) (y : Y), y ∈ support oa_ext →
-    ∀ a : aIn,
-      IsQueryBoundP
-        (simulateQ (restrictAnsAt (spec := G) ansG)
-          (simulateQ (simPrimAdv ambImpl G) ((sub_adv W_leaf bChal (E.f_ctx y)).comp a)))
-        (fun q' => q'.isRight = true) q_game
-  hQGame_coin : ∀ (y : Y), y ∈ support oa_ext →
-    ∀ a : aIn,
-      IsQueryBoundP
-        (simulateQ (restrictAnsAt (spec := G) ansG)
-          (simulateQ (simPrimAdv ambImpl G) ((sub_coin (E.f_ctx y)).comp a)))
-        (fun q' => q'.isRight = true) q_game
-  hEq_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-    (bChal : W_leaf.Domain → ℕ) (y : Y), y ∈ support oa_ext →
-    ∀ a : aIn,
-      eqOnAnsAt (spec := G) ansG
-        (simulateQ (simPrimAdv ambImpl G) ((sub_adv W_leaf bChal (E.f_ctx y)).comp a))
-        (A_sem y a)
-  hEq_coin : ∀ (y : Y), y ∈ support oa_ext →
-    ∀ a : aIn,
-      eqOnAnsAt (spec := G) ansG
-        (simulateQ (simPrimAdv ambImpl G) ((sub_coin (E.f_ctx y)).comp a))
-        (A_sem y a)
+    (A_sem : Y → aIn → OracleComp (unifSpec + G) Bool) :=
+  ChainNodeRel E B G ansG n_G qPred aIn outInLen (eqOnAnsAt (spec := G) ansG)
+    d q_game c_acc nIOCoeff quadCoeff instrAcc A_sem
 
-private def ChainNode.toHonest
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
+private def ChainNodeRel.toHonest
     {E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim}
     {P : StageRelocPolicy} {B : SessRelocBudget P}
@@ -2953,41 +2876,12 @@ private def ChainNode.toHonest
   hCallers := N.hCallers
   hCodeLen := N.hCodeLen
   hInstrBits := N.hInstrBits
-  sub_adv := N.sub_adv
-  sub_coin := N.sub_coin
-  hMatch_adv := N.hMatch_adv
-  hMatch_coin := N.hMatch_coin
+  adv := fun W_leaf _ _ bChal =>
+    (N.adv W_leaf bChal).mapRel (eqOnHonest_of_eqOnAnsAt ansPred)
+  coin := N.coin.mapRel (eqOnHonest_of_eqOnAnsAt ansPred)
   hInstr_dflt := N.hInstr_dflt
-  hAIn_adv := N.hAIn_adv
-  hAIn_coin := N.hAIn_coin
-  hTime_adv := N.hTime_adv
-  hTime_coin := N.hTime_coin
-  hQB_adv := N.hQB_adv
-  hQB_coin := N.hQB_coin
-  hAW_adv := N.hAW_adv
-  hAW_coin := N.hAW_coin
-  hQGame_adv := N.hQGame_adv
-  hQGame_coin := N.hQGame_coin
-  hEq_adv := fun W_leaf _ _ bChal y hy a =>
-    eqOnHonest_of_eqOnAnsAt ansPred (N.hEq_adv W_leaf bChal y hy a)
-  hEq_coin := fun y hy a => eqOnHonest_of_eqOnAnsAt ansPred (N.hEq_coin y hy a)
 
-private def ChainNode.mono
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
+private def ChainNodeRel.mono
     {E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim}
     {P : StageRelocPolicy} {B : SessRelocBudget P}
@@ -2995,78 +2889,26 @@ private def ChainNode.mono
     [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)]
     {ansG : G.Domain → ℕ} {n_G : ℕ} {qPred : G.Domain → Prop}
     {aIn : Type} [BitCodec aIn] {outInLen : ℕ}
+    {Rel : OracleComp (unifSpec + G) Bool → OracleComp (unifSpec + G) Bool → Prop}
     {d q_game c_acc c_acc' nIOCoeff nIOCoeff' quadCoeff quadCoeff' instrAcc instrAcc' : ℕ}
     {A_sem : Y → aIn → OracleComp (unifSpec + G) Bool}
-    (N : ChainNode E B G ansG n_G qPred aIn outInLen d q_game c_acc nIOCoeff quadCoeff instrAcc
-      A_sem)
+    (N : ChainNodeRel E B G ansG n_G qPred aIn outInLen Rel d q_game c_acc nIOCoeff quadCoeff
+      instrAcc A_sem)
     (hc : c_acc ≤ c_acc') (hn : nIOCoeff ≤ nIOCoeff') (hqd : quadCoeff ≤ quadCoeff')
     (hInstr : instrAcc ≤ instrAcc') :
-    ChainNode E B G ansG n_G qPred aIn outInLen d q_game c_acc' nIOCoeff' quadCoeff' instrAcc'
-      A_sem where
+    ChainNodeRel E B G ansG n_G qPred aIn outInLen Rel d q_game c_acc' nIOCoeff' quadCoeff'
+      instrAcc' A_sem where
   hd_le := N.hd_le
   skel := N.skel
   hCallers := N.hCallers
   hCodeLen := N.hCodeLen
   hInstrBits := le_trans N.hInstrBits (Nat.add_le_add_left hInstr _)
-  sub_adv := N.sub_adv
-  sub_coin := N.sub_coin
-  hMatch_adv := N.hMatch_adv
-  hMatch_coin := N.hMatch_coin
+  adv := fun W_leaf _ _ bChal => (N.adv W_leaf bChal).mono hc hn hqd
+  coin := N.coin.mono hc hn hqd
   hInstr_dflt := N.hInstr_dflt
-  hAIn_adv := N.hAIn_adv
-  hAIn_coin := N.hAIn_coin
-  hTime_adv := fun W_leaf _ _ bChal o =>
-    le_trans (N.hTime_adv W_leaf bChal o)
-      (Nat.add_le_add_right
-        (Nat.add_le_add
-          (Nat.add_le_add
-            (Nat.add_le_add_left (Nat.mul_le_mul_left _ hc) _)
-            (Nat.mul_le_mul_right _ hn))
-          (Nat.mul_le_mul_right _ hqd))
-        _)
-  hTime_coin := fun o =>
-    le_trans (N.hTime_coin o)
-      (Nat.add_le_add_right
-        (Nat.add_le_add
-          (Nat.add_le_add
-            (Nat.add_le_add_left (Nat.mul_le_mul_left _ hc) _)
-            (Nat.mul_le_mul_right _ hn))
-          (Nat.mul_le_mul_right _ hqd))
-        _)
-  hQB_adv := fun W_leaf _ _ bChal o q_sub hSub a =>
-    isQueryBoundP_mono_nat (N.hQB_adv W_leaf bChal o q_sub hSub a) (Nat.add_le_add_left hc _)
-  hQB_coin := fun o q_sub hSub a =>
-    isQueryBoundP_mono_nat (N.hQB_coin o q_sub hSub a) (Nat.add_le_add_left hc _)
-  hAW_adv := fun W_leaf _ _ bChal hLiftW o q_sub wEx_sub hSub a =>
-    ambPrimWords_mono (Nat.add_le_add_left hc _)
-      (Nat.add_le_add_left (Nat.add_le_add_right (Nat.mul_le_mul_left 64 hc) _) _)
-      (N.hAW_adv W_leaf bChal hLiftW o q_sub wEx_sub hSub a)
-  hAW_coin := fun hLiftW o q_sub wEx_sub hSub a =>
-    ambPrimWords_mono (Nat.add_le_add_left hc _)
-      (Nat.add_le_add_left (Nat.add_le_add_right (Nat.mul_le_mul_left 64 hc) _) _)
-      (N.hAW_coin hLiftW o q_sub wEx_sub hSub a)
-  hQGame_adv := N.hQGame_adv
-  hQGame_coin := N.hQGame_coin
-  hEq_adv := N.hEq_adv
-  hEq_coin := N.hEq_coin
 
 /-- Base `d = 0` `ChainNode` wrapping `E.baseSub_adv` / `E.baseSub_coin`. -/
 private def chainBase
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     {P : StageRelocPolicy} (B : SessRelocBudget P) :
@@ -3077,58 +2919,16 @@ private def chainBase
   hCallers := by simpa using E.hBaseCallers
   hCodeLen := by simpa using E.hBaseCodeLen
   hInstrBits := by simp
-  sub_adv := E.baseSub_adv
-  sub_coin := E.baseSub_coin
-  hMatch_adv := E.hBaseMatch_adv
-  hMatch_coin := E.hBaseMatch_coin
+  adv := fun W_leaf _ _ bChal =>
+    BranchNode.ofBase E (E.AE_adv W_leaf bChal) (E.baseSub_adv W_leaf bChal)
+      (E.hBaseMatch_adv W_leaf bChal) (E.hBaseAIn_adv W_leaf bChal)
+      (E.hBaseTime_adv W_leaf bChal) (E.hBaseEq_adv W_leaf bChal)
+  coin :=
+    BranchNode.ofBase E E.CE_coin.AE E.baseSub_coin
+      E.hBaseMatch_coin E.hBaseAIn_coin E.hBaseTime_coin E.hBaseEq_coin
   hInstr_dflt := E.hBaseInstr_dflt
-  hAIn_adv := E.hBaseAIn_adv
-  hAIn_coin := E.hBaseAIn_coin
-  hTime_adv := fun W_leaf _ _ bChal o => by simpa using E.hBaseTime_adv W_leaf bChal o
-  hTime_coin := fun o => by simpa using E.hBaseTime_coin o
-  hQB_adv := fun _ _ _ _ _ _ h () =>
-    isQueryBoundP_mono_pred h (by rintro (_ | (_ | _)) hq <;> simp at hq ⊢) (Nat.le_add_right _ 0)
-  hQB_coin := fun _ _ h () =>
-    isQueryBoundP_mono_pred h (by rintro (_ | (_ | _)) hq <;> simp at hq ⊢) (Nat.le_add_right _ 0)
-  hAW_adv := fun _ _ _ _ _ _ _ _ h () => by simpa using h
-  hAW_coin := fun _ _ _ _ h () => by simpa using h
-  hQGame_adv := fun W_leaf _ _ bChal y hy () => by
-    have hEq := E.hBaseEq_adv W_leaf bChal y hy
-    unfold eqOnAnsAt at hEq
-    rw [hEq]
-    exact isQueryBoundP_mono_pred
-      (isQueryBoundP_restrictAnsAt E.ansSess (fun _ => true)
-        (isQueryBoundP_mono_pred (E.hBaseAq y hy)
-          (by rintro (_ | _) h <;> exact h) le_rfl))
-      (by rintro (_ | _) h <;> exact h) le_rfl
-  hQGame_coin := fun y hy () => by
-    have hEq := E.hBaseEq_coin y hy
-    unfold eqOnAnsAt at hEq
-    rw [hEq]
-    exact isQueryBoundP_mono_pred
-      (isQueryBoundP_restrictAnsAt E.ansSess (fun _ => true)
-        (isQueryBoundP_mono_pred (E.hBaseAq y hy)
-          (by rintro (_ | _) h <;> exact h) le_rfl))
-      (by rintro (_ | _) h <;> exact h) le_rfl
-  hEq_adv := fun W_leaf _ _ bChal y hy () => E.hBaseEq_adv W_leaf bChal y hy
-  hEq_coin := fun y hy () => E.hBaseEq_coin y hy
 
 private theorem env_initP0_pres
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     (o : Ctx) {m₁ m₂ : ℕ → ℕ} {r₁ r₂ : Fin r_A → ℕ}
@@ -3169,26 +2969,11 @@ private theorem refuseStep_time_le {w ℓ qep q n n_red nAns_sess subC subT : �
 /-- Opaque-`G` and opaque-`R_ref` helper for `chainRefuse` so neither `refuseCorrB0Transducer` nor
 `SessG ℓ`'s `BitCodec` tree is unfolded inside the proof term or kernel typechecker. -/
 private theorem chainRefuse_of_transducer
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y ιG : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {G : OracleSpec.{0, 0} ιG}
-    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)] [OracleRangeCodec G]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     {P : StageRelocPolicy} (B : SessRelocBudget P)
+    {ιG : Type} {G : OracleSpec.{0, 0} ιG}
+    [BitCodec G.Domain] [BitCodec (Σ q : G.Domain, G.Range q)] [OracleRangeCodec G]
     {ansG : G.Domain → ℕ}
     {ansPred : (gq : G.Domain) → G.Range gq → Prop}
     {A_in A_ref : Y → OracleComp (unifSpec + G) Bool}
@@ -3205,24 +2990,24 @@ private theorem chainRefuse_of_transducer
     (hCallAdv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
       [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
       (bChal : W_leaf.Domain → ℕ) (o : Ctx),
-      (N₀.sub_adv W_leaf bChal o).numCallers + 3 < immCapC)
-    (hCallCoin : ∀ o : Ctx, (N₀.sub_coin o).numCallers + 3 < immCapC)
+      ((N₀.adv W_leaf bChal).sub o).numCallers + 3 < immCapC)
+    (hCallCoin : ∀ o : Ctx, (N₀.coin.sub o).numCallers + 3 < immCapC)
     (S_coin : ∀ o : Ctx,
       Step1Spec E.CE_coin.AE ansG n_red ansG n_red nAns_sess
-        (fun _ => True) ⟨0, by decide⟩ G_geom (N₀.sub_coin o) R_ref hrRef
+        (fun _ => True) ⟨0, by decide⟩ G_geom (N₀.coin.sub o) R_ref hrRef
         (advWire ℓ Pt G (gameOf G) () ()) 0 id (.constBits []) .unitAIn q
         ⟨0, 0, 512, 0⟩ ⟨0, 1, 512, 0⟩ ⟨0, 0, 512, 0⟩ InvRef)
     (S_adv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
       [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
       (bChal : W_leaf.Domain → ℕ) (o : Ctx),
       Step1Spec (E.AE_adv W_leaf bChal) ansG n_red ansG n_red
-        nAns_sess (fun _ => True) ⟨0, by decide⟩ G_geom (N₀.sub_adv W_leaf bChal o) R_ref hrRef
+        nAns_sess (fun _ => True) ⟨0, by decide⟩ G_geom ((N₀.adv W_leaf bChal).sub o) R_ref hrRef
         (advWire ℓ Pt G (gameOf G) () ()) 0 id (.constBits []) .unitAIn q
         ⟨0, 0, 512, 0⟩ ⟨0, 1, 512, 0⟩ ⟨0, 0, 512, 0⟩ InvRef)
     (hSimAdv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
       [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
       (bChal : W_leaf.Domain → ℕ) (y : Y), y ∈ support oa_ext →
-      let comp_ref := (step1AdvSub ⟨0, by decide⟩ G_geom (N₀.sub_adv W_leaf bChal (E.f_ctx y))
+      let comp_ref := (step1AdvSub ⟨0, by decide⟩ G_geom ((N₀.adv W_leaf bChal).sub (E.f_ctx y))
         (hCallAdv W_leaf bChal (E.f_ctx y)) R_ref hrRef
         (advWire ℓ Pt G (gameOf G) () ()) 0 id (.constBits []) .unitAIn q
         ⟨0, 0, 512, 0⟩ ⟨0, 1, 512, 0⟩ ⟨0, 0, 512, 0⟩
@@ -3234,7 +3019,7 @@ private theorem chainRefuse_of_transducer
           (simulateQ (simPrimAdv ambImpl G) comp_ref))
         (fun q' => q'.isRight = true) q)
     (hSimCoin : ∀ (y : Y), y ∈ support oa_ext →
-      let comp_ref := (step1AdvSub ⟨0, by decide⟩ G_geom (N₀.sub_coin (E.f_ctx y))
+      let comp_ref := (step1AdvSub ⟨0, by decide⟩ G_geom (N₀.coin.sub (E.f_ctx y))
         (hCallCoin (E.f_ctx y)) R_ref hrRef
         (advWire ℓ Pt G (gameOf G) () ()) 0 id (.constBits []) .unitAIn q
         ⟨0, 0, 512, 0⟩ ⟨0, 1, 512, 0⟩ ⟨0, 0, 512, 0⟩
@@ -3248,24 +3033,18 @@ private theorem chainRefuse_of_transducer
     Nonempty (ChainNodeHonest E B G ansG n_red (fun _ => True) Unit 0
       ansPred 1 q 0 283 1 B.refuseInstr (fun y () => A_ref y)) := by
   let wsRef := advWire ℓ Pt G (gameOf G) () ()
-  let nextCoin := fun o : Ctx =>
-    P.step1AdvSub ⟨0, by decide⟩ G_geom (N₀.sub_coin o) (hCallCoin o)
+  let nextCoinDflt :=
+    P.step1AdvSub ⟨0, by decide⟩ G_geom (N₀.coin.sub E.dfltCtx) (hCallCoin E.dfltCtx)
       R_ref hrRef wsRef 0 id (.constBits []) .unitAIn q
-      ⟨0, 0, 512, 0⟩ ⟨0, 1, 512, 0⟩ ⟨0, 0, 512, 0⟩ (S_coin o)
-  let nextAdv := fun {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
-      [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-      (bChal : W_leaf.Domain → ℕ) (o : Ctx) =>
-    P.step1AdvSub ⟨0, by decide⟩ G_geom (N₀.sub_adv W_leaf bChal o) (hCallAdv W_leaf bChal o)
-      R_ref hrRef wsRef 0 id (.constBits []) .unitAIn q
-      ⟨0, 0, 512, 0⟩ ⟨0, 1, 512, 0⟩ ⟨0, 0, 512, 0⟩ (S_adv W_leaf bChal o)
-  let skel₁ := skelOfAdvSub (nextCoin E.dfltCtx)
+      ⟨0, 0, 512, 0⟩ ⟨0, 1, 512, 0⟩ ⟨0, 0, 512, 0⟩ (S_coin E.dfltCtx)
+  let skel₁ := skelOfAdvSub nextCoinDflt
   have hCodeDflt : skel₁.codeLen ≤ 2 * D_base + 200 + 1 * B.codeSlack := by
-    have h0Eq : (N₀.sub_coin E.dfltCtx).codeLen = N₀.skel.codeLen := (N₀.hMatch_coin E.dfltCtx).2.2.1
+    have h0Eq : (N₀.coin.sub E.dfltCtx).codeLen = N₀.skel.codeLen := (N₀.coin.hMatch E.dfltCtx).2.2.1
     have h0Le := N₀.hCodeLen
     have uI := stageUnitLen2_le_desc r_A ⟨0, by decide⟩ hrRef R_ref.initP
     have uH := stageUnitLen2_le_desc r_A ⟨0, by decide⟩ hrRef R_ref.handleP
     have uF := stageUnitLen2_le_desc r_A ⟨0, by decide⟩ hrRef R_ref.finishP
-    dsimp only [skel₁, skelOfAdvSub, nextCoin]
+    dsimp only [skel₁, skelOfAdvSub, nextCoinDflt]
     rw [P.step1AdvSub_codeLen]
     dsimp only [step1AdvSub, step1CodeLen, step1RawBridgeOff, stageInCodeLen, passAInCodeLen]
     rw [packBits_nil, h0Eq]
@@ -3276,7 +3055,7 @@ private theorem chainRefuse_of_transducer
   have hBitsDflt : skel₁.instrBitsBound ≤ E.baseSkel.instrBitsBound + B.refuseInstr := by
     have h0D := N₀.hInstr_dflt
     have h0I := N₀.hInstrBits
-    dsimp only [skel₁, skelOfAdvSub, nextCoin]
+    dsimp only [skel₁, skelOfAdvSub, nextCoinDflt]
     rw [P.step1AdvSub_instrBitsBound]
     dsimp only [stageInCodeLen, passAInCodeLen]
     rw [packBits_nil]
@@ -3293,94 +3072,77 @@ private theorem chainRefuse_of_transducer
     intro subC subT hSubC
     rw [htI, htS, htF]
     exact refuseStep_time_le G_geom.hw_lo G_geom.hw_hi E.hℓ E.hnRed E.hnAns hSubC
+  let mkBranch := fun {ιTop : Type} {S_top : OracleSpec.{0, 0} ιTop}
+      [BitCodec S_top.Domain] [BitCodec (Σ q : S_top.Domain, S_top.Range q)]
+      {bTop : S_top.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → S_top.Domain → Bool}
+      {AE : AmbEnv (sessPrimSpec ℓ Pt) bPrim S₀ bS₀ S_top bTop mode clsP}
+      {baseSub : ∀ o : Ctx,
+        AdvSubWhere (G := SessG ℓ) AE E.ansSess n_red (fun _ => True) Unit r_A w
+          (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+          (ctxExtendedInitP0 w (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+            (fun o' => BitCodec.encode (E.ctxOf o')) E.initP0_core o) 0}
+      (bN : BranchNode E N₀.skel AE baseSub G ansG n_red (fun _ => True) Unit 0
+        (eqOnAnsAt (spec := G) ansG) 0 q 0 0 0 (fun y () => A_in y))
+      (hSem : SessAmbAdvSem AE P_args.impl ambImpl)
+      (hCall : ∀ o : Ctx, (bN.sub o).numCallers + 3 < immCapC)
+      (S : ∀ o : Ctx, Step1Spec AE ansG n_red ansG n_red nAns_sess (fun _ => True)
+        ⟨0, by decide⟩ G_geom (bN.sub o) R_ref hrRef wsRef 0 id (.constBits []) .unitAIn q
+        ⟨0, 0, 512, 0⟩ ⟨0, 1, 512, 0⟩ ⟨0, 0, 512, 0⟩ InvRef)
+      (hSim : ∀ (y : Y), y ∈ support oa_ext →
+        let comp_ref := (step1AdvSub ⟨0, by decide⟩ G_geom (bN.sub (E.f_ctx y)) (hCall (E.f_ctx y))
+          R_ref hrRef wsRef 0 id (.constBits []) .unitAIn q
+          ⟨0, 0, 512, 0⟩ ⟨0, 1, 512, 0⟩ ⟨0, 0, 512, 0⟩ (S (E.f_ctx y))).comp ()
+        eqOnHonest G ansG ansPred (simulateQ (simPrimAdv ambImpl G) comp_ref) (A_ref y) ∧
+        IsQueryBoundP
+          (simulateQ (restrictAnsAt (spec := G) ansG) (simulateQ (simPrimAdv ambImpl G) comp_ref))
+          (fun q' => q'.isRight = true) q) =>
+    ({ sub := fun o => P.step1AdvSub ⟨0, by decide⟩ G_geom (bN.sub o) (hCall o)
+          R_ref hrRef wsRef 0 id (.constBits []) .unitAIn q
+          ⟨0, 0, 512, 0⟩ ⟨0, 1, 512, 0⟩ ⟨0, 0, 512, 0⟩ (S o)
+       hMatch := fun o =>
+         P.subMatchesSkel_step1_congr
+           (subMatchesSkel_step1_congr (N₀.coin.hMatch E.dfltCtx) (bN.hMatch o)
+             (hCallCoin E.dfltCtx) (hCall o) (S_coin E.dfltCtx) (S o))
+       hAIn := fun _ => P.step1AdvSub_aInLen ..
+       hTime := fun o => by
+         have hC0 : (bN.sub o).numCallers ≤ 1 := by rw [(bN.hMatch o).1]; simpa using N₀.hCallers
+         have hT0 := bN.hTime o
+         simp only [Nat.mul_zero, Nat.zero_mul, Nat.add_zero] at hT0
+         rw [P.step1AdvSub_timeBudget]
+         exact le_trans (hTimeRef _ _ hC0)
+           (le_trans (Nat.add_le_add_right (Nat.add_le_add_right hT0 _) _) (Nat.le_add_right _ _))
+       hQB := fun o q_sub hSub () => by
+         rw [P.step1AdvSub_comp]
+         have hStep := (step1_isQueryBoundP_restrictAnsAt hSem.liftQB (S o) (bN.hQB o q_sub hSub) ()).1
+         exact isQueryBoundP_mono_nat hStep (by simp)
+       hAW := fun hLiftW o q_sub wEx_sub hSub () => by
+         rw [P.step1AdvSub_comp]
+         have hStep := step1_ambPrimWords_restrictAnsAt hLiftW (S o)
+           le_rfl le_rfl le_rfl (by dsimp; unfold guardQWordsMax; omega)
+           (bN.hAW hLiftW o q_sub wEx_sub hSub) ()
+         exact ambPrimWords_mono (by simp) (by simp) hStep
+       hQGame := fun y hy () => by rw [P.step1AdvSub_comp]; exact (hSim y hy).2
+       hEq := fun y hy () => by rw [P.step1AdvSub_comp]; exact (hSim y hy).1 } :
+      BranchNode E skel₁ AE baseSub G ansG n_red (fun _ => True) Unit 0
+        (eqOnHonest G ansG ansPred) 1 q 0 283 1 (fun y () => A_ref y))
   exact ⟨
     { hd_le := by decide
       skel := skel₁
       hCallers := by
-        dsimp only [skel₁, skelOfAdvSub, nextCoin]
+        dsimp only [skel₁, skelOfAdvSub, nextCoinDflt]
         rw [P.step1AdvSub_numCallers]
         dsimp only [step1AdvSub]
-        rw [(N₀.hMatch_coin E.dfltCtx).1]
+        rw [(N₀.coin.hMatch E.dfltCtx).1]
         have := N₀.hCallers; omega
       hCodeLen := hCodeDflt
       hInstrBits := hBitsDflt
-      sub_adv := fun W_leaf _ _ bChal o => nextAdv W_leaf bChal o
-      sub_coin := nextCoin
-      hMatch_adv := fun W_leaf _ _ bChal o =>
-        P.subMatchesSkel_step1_congr
-          (subMatchesSkel_step1_congr (N₀.hMatch_coin E.dfltCtx) (N₀.hMatch_adv W_leaf bChal o)
-            (hCallCoin E.dfltCtx) (hCallAdv W_leaf bChal o) (S_coin E.dfltCtx) (S_adv W_leaf bChal o))
-      hMatch_coin := fun o =>
-        P.subMatchesSkel_step1_congr
-          (subMatchesSkel_step1_congr (N₀.hMatch_coin E.dfltCtx) (N₀.hMatch_coin o)
-            (hCallCoin E.dfltCtx) (hCallCoin o) (S_coin E.dfltCtx) (S_coin o))
-      hInstr_dflt := le_rfl
-      hAIn_adv := fun _ _ _ _ _ => P.step1AdvSub_aInLen ..
-      hAIn_coin := fun _ => P.step1AdvSub_aInLen ..
-      hTime_adv := fun W_leaf _ _ bChal o => by
-        have hC0 : (N₀.sub_adv W_leaf bChal o).numCallers ≤ 1 := by
-          rw [(N₀.hMatch_adv W_leaf bChal o).1]; simpa using N₀.hCallers
-        have hT0 := N₀.hTime_adv W_leaf bChal o
-        simp only [Nat.mul_zero, Nat.zero_mul, Nat.add_zero] at hT0
-        dsimp only [nextAdv]
-        rw [P.step1AdvSub_timeBudget]
-        exact le_trans (hTimeRef _ _ hC0)
-          (le_trans
-            (Nat.add_le_add_right (Nat.add_le_add_right hT0 _) _)
-            (Nat.le_add_right _ _))
-      hTime_coin := fun o => by
-        have hC0 : (N₀.sub_coin o).numCallers ≤ 1 := by
-          rw [(N₀.hMatch_coin o).1]; simpa using N₀.hCallers
-        have hT0 := N₀.hTime_coin o
-        simp only [Nat.mul_zero, Nat.zero_mul, Nat.add_zero] at hT0
-        dsimp only [nextCoin]
-        rw [P.step1AdvSub_timeBudget]
-        exact le_trans (hTimeRef _ _ hC0)
-          (le_trans
-            (Nat.add_le_add_right (Nat.add_le_add_right hT0 _) _)
-            (Nat.le_add_right _ _))
-      hQB_adv := fun W_leaf _ _ bChal o q_sub hSub () => by
-        dsimp only [nextAdv]
-        rw [P.step1AdvSub_comp]
-        have hStep := (step1_isQueryBoundP_restrictAnsAt (E.hSem_adv W_leaf bChal).liftQB
-          (S_adv W_leaf bChal o) (N₀.hQB_adv W_leaf bChal o q_sub hSub) ()).1
-        exact isQueryBoundP_mono_nat hStep (by simp)
-      hQB_coin := fun o q_sub hSub () => by
-        dsimp only [nextCoin]
-        rw [P.step1AdvSub_comp]
-        have hStep := (step1_isQueryBoundP_restrictAnsAt E.hSem_coin.ambSem.liftQB
-          (S_coin o) (N₀.hQB_coin o q_sub hSub) ()).1
-        exact isQueryBoundP_mono_nat hStep (by simp)
-      hAW_adv := fun W_leaf _ _ bChal hLiftW o q_sub wEx_sub hSub () => by
-        dsimp only [nextAdv]
-        rw [P.step1AdvSub_comp]
-        have hStep := step1_ambPrimWords_restrictAnsAt hLiftW (S_adv W_leaf bChal o)
-          le_rfl le_rfl le_rfl (by dsimp; unfold guardQWordsMax; omega)
-          (N₀.hAW_adv W_leaf bChal hLiftW o q_sub wEx_sub hSub) ()
-        exact ambPrimWords_mono (by simp) (by simp) hStep
-      hAW_coin := fun hLiftW o q_sub wEx_sub hSub () => by
-        dsimp only [nextCoin]
-        rw [P.step1AdvSub_comp]
-        have hStep := step1_ambPrimWords_restrictAnsAt hLiftW (S_coin o)
-          le_rfl le_rfl le_rfl (by dsimp; unfold guardQWordsMax; omega)
-          (N₀.hAW_coin hLiftW o q_sub wEx_sub hSub) ()
-        exact ambPrimWords_mono (by simp) (by simp) hStep
-      hQGame_adv := fun W_leaf _ _ bChal y hy () => by
-        dsimp only [nextAdv]
-        rw [P.step1AdvSub_comp]
-        exact (hSimAdv W_leaf bChal y hy).2
-      hQGame_coin := fun y hy () => by
-        dsimp only [nextCoin]
-        rw [P.step1AdvSub_comp]
-        exact (hSimCoin y hy).2
-      hEq_adv := fun W_leaf _ _ bChal y hy () => by
-        dsimp only [nextAdv]
-        rw [P.step1AdvSub_comp]
-        exact (hSimAdv W_leaf bChal y hy).1
-      hEq_coin := fun y hy () => by
-        dsimp only [nextCoin]
-        rw [P.step1AdvSub_comp]
-        exact (hSimCoin y hy).1 }⟩
+      adv := fun W_leaf _ _ bChal =>
+        mkBranch (N₀.adv W_leaf bChal) (E.hSem_adv W_leaf bChal)
+          (hCallAdv W_leaf bChal) (S_adv W_leaf bChal) (hSimAdv W_leaf bChal)
+      coin := mkBranch N₀.coin E.hSem_coin.ambSem hCallCoin S_coin hSimCoin
+      hInstr_dflt := le_rfl }⟩
+
+end ChainEngineCore
 
 private def narrowAnsImpl {ι : Type} {W : OracleSpec ι}
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
@@ -3902,23 +3664,21 @@ private theorem refuseCorrB0_sim_eqOnHonest_at {ℓ : ℕ} {Pt : Type}
   rw [hStep1Eq]
   exact ⟨hRefSim, by rw [← hStep1Eq]; exact hQBSem⟩
 
+section ChainEngineSteps
+
+variable
+  {ℓ : ℕ} {Pt : Type}
+  [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  {ι₀ Ctx Y : Type} {S₀ : OracleSpec.{0, 0} ι₀}
+  [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
+  {bS₀ : S₀.Domain → ℕ} {P_args : SessPrimArgs ℓ Pt} {ambImpl : QueryImpl S₀ ProbComp}
+  {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
+  {oa_ext : ProbComp Y} {idA_ext idB_ext : Y → IdentityKey} {s_ext : Y → BitVec 256}
+  {A_ext : Y → SessAdv ℓ} {P_leaf P_out : SessLeafPreds Pt ℓ}
+  {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
+
 /-- Hop `0 → 1`: `refuseCorrB0Transducer` (`nIOCoeff = 283`, `quadCoeff = 1`, `c_acc = 0`). -/
 private theorem chainRefuse
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     {P : StageRelocPolicy} (B : SessRelocBudget P)
@@ -3943,12 +3703,12 @@ private theorem chainRefuse
   have hCallAdv : ∀ {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW)
       [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
       (bChal : W_leaf.Domain → ℕ) (o : Ctx),
-      (N₀.sub_adv W_leaf bChal o).numCallers + 3 < immCapC := by
+      ((N₀.adv W_leaf bChal).sub o).numCallers + 3 < immCapC := by
     intro _ W_leaf _ _ bChal o
-    rw [(N₀.hMatch_adv W_leaf bChal o).1]
+    rw [((N₀.adv W_leaf bChal).hMatch o).1]
     have := N₀.hCallers; unfold immCapC; omega
-  have hCallCoin : ∀ o : Ctx, (N₀.sub_coin o).numCallers + 3 < immCapC := by
-    intro o; rw [(N₀.hMatch_coin o).1]
+  have hCallCoin : ∀ o : Ctx, (N₀.coin.sub o).numCallers + 3 < immCapC := by
+    intro o; rw [(N₀.coin.hMatch o).1]
     have := N₀.hCallers; unfold immCapC; omega
   have hDesc : red1Bits (refuseCorrB0Transducer M) < 1048576 := by
     have h0 := refuseCorrB0Transducer_descBits_lt M hRefB
@@ -3957,52 +3717,29 @@ private theorem chainRefuse
     le_of_eq (refuseCorrB0Transducer_len_eq M)
   exact chainRefuse_of_transducer E B N₀ G_geom hDesc hLen rfl rfl rfl hCallAdv hCallCoin
     (fun o => refuseCorrB0_step1Spec_at E.CE_coin.AE E.hLiftSupp_coin E.hLawPt E.hNEPrim
-      ⟨0, by decide⟩ M E.ansSess E.hAnsSessPos E.hAnsSessLe G_geom hRefB (N₀.sub_coin o) hSlotN
-      (env_initP0_pres E o) (N₀.hAIn_coin o) hQFit hQSm hRefStepB hwRefStep)
+      ⟨0, by decide⟩ M E.ansSess E.hAnsSessPos E.hAnsSessLe G_geom hRefB (N₀.coin.sub o) hSlotN
+      (env_initP0_pres E o) (N₀.coin.hAIn o) hQFit hQSm hRefStepB hwRefStep)
     (fun W_leaf _ _ bChal o => refuseCorrB0_step1Spec_at (E.AE_adv W_leaf bChal)
       (E.hLiftSupp_adv W_leaf bChal) E.hLawPt E.hNEPrim ⟨0, by decide⟩ M E.ansSess E.hAnsSessPos
-      E.hAnsSessLe G_geom hRefB (N₀.sub_adv W_leaf bChal o) hSlotN (env_initP0_pres E o)
-      (N₀.hAIn_adv W_leaf bChal o) hQFit hQSm hRefStepB hwRefStep)
+      E.hAnsSessLe G_geom hRefB ((N₀.adv W_leaf bChal).sub o) hSlotN (env_initP0_pres E o)
+      ((N₀.adv W_leaf bChal).hAIn o) hQFit hQSm hRefStepB hwRefStep)
     (fun W_leaf _ _ bChal y hy => refuseCorrB0_sim_eqOnHonest_at (P := P_args)
       (E.hSem_adv W_leaf bChal) M E.ansSess E.hAnsSessLe hRefB (hCallAdv W_leaf bChal (E.f_ctx y))
       (refuseCorrB0_step1Spec_at (E.AE_adv W_leaf bChal) (E.hLiftSupp_adv W_leaf bChal) E.hLawPt
         E.hNEPrim ⟨0, by decide⟩ M E.ansSess E.hAnsSessPos E.hAnsSessLe G_geom hRefB
-        (N₀.sub_adv W_leaf bChal (E.f_ctx y)) hSlotN
-        (env_initP0_pres E (E.f_ctx y)) (N₀.hAIn_adv W_leaf bChal (E.f_ctx y))
+        ((N₀.adv W_leaf bChal).sub (E.f_ctx y)) hSlotN
+        (env_initP0_pres E (E.f_ctx y)) ((N₀.adv W_leaf bChal).hAIn (E.f_ctx y))
         hQFit hQSm hRefStepB hwRefStep)
-      (E.hBaseAq y hy) (E.hBaseFit y hy) (N₀.hEq_adv W_leaf bChal y hy ()))
+      (E.hBaseAq y hy) (E.hBaseFit y hy) ((N₀.adv W_leaf bChal).hEq y hy ()))
     (fun y hy => refuseCorrB0_sim_eqOnHonest_at (P := P_args) E.hSem_coin.ambSem M E.ansSess
       E.hAnsSessLe hRefB (hCallCoin (E.f_ctx y))
       (refuseCorrB0_step1Spec_at E.CE_coin.AE E.hLiftSupp_coin E.hLawPt E.hNEPrim ⟨0, by decide⟩
-        M E.ansSess E.hAnsSessPos E.hAnsSessLe G_geom hRefB (N₀.sub_coin (E.f_ctx y)) hSlotN
-        (env_initP0_pres E (E.f_ctx y)) (N₀.hAIn_coin (E.f_ctx y))
+        M E.ansSess E.hAnsSessPos E.hAnsSessLe G_geom hRefB (N₀.coin.sub (E.f_ctx y)) hSlotN
+        (env_initP0_pres E (E.f_ctx y)) (N₀.coin.hAIn (E.f_ctx y))
         hQFit hQSm hRefStepB hwRefStep)
-      (E.hBaseAq y hy) (E.hBaseFit y hy) (N₀.hEq_coin y hy ()))
-
-theorem passAFits_of_le_256 {w slotWords : ℕ} (paMode : PassAInMode)
-    (hLe : paMode.bitLen ≤ 256)
-    (hSlot : ∀ a ≤ 256, Fits w a ∧ wordsFor w a ≤ slotWords) :
-    PassAFitsProp w slotWords paMode := by
-  cases paMode with
-  | unitAIn => trivial
-  | slotAIn aLen => exact hSlot aLen hLe
+      (E.hBaseAq y hy) (E.hBaseFit y hy) (N₀.coin.hEq y hy ()))
 
 private theorem stage_timeBank_and_wTime
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     {qF c_map tBudget : ℕ} (hqF : qF ≤ q + 2) (hcMap : c_map ≤ sessionCostSum ℓ qep qInst)
@@ -4012,25 +3749,51 @@ private theorem stage_timeBank_and_wTime
   obtain ⟨_, hTH_bank, hwTH, _⟩ := sessionChainGeom_of_widthOK E.hWin E.hℓ E.hqInst E.hW
   exact stage_timeBank_and_wTime_gen E.hℓ E.hqInst E.hnRed hTH_bank hwTH hqF hcMap htB
 
+/-- Shared guard-word budget bounds for a single 1-stage or 2-stage chain step/close. -/
+private theorem step_wEx_bounds
+    (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
+      c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
+    {qF c_acc c_map d wExSum : ℕ}
+    (hqFLe : qF ≤ q + 2) (hcMapLe : c_map ≤ sessionCostSum ℓ qep qInst)
+    (hwEx : wExSum ≤ 64 * c_map + 4 * (qF + 1) * (n_red + 1)) :
+    258 + wExSum / 2 ≤ guardQWordsMax ℓ qep qInst n ∧
+    ∀ wEx_sub : ℕ,
+      wEx_sub + (64 * c_acc + 4 * d * ((q + 3) * (sessionIOBound ℓ qep n + 1))) + wExSum ≤
+      wEx_sub + (64 * (c_acc + c_map) + 4 * (d + 1) * ((q + 3) * (sessionIOBound ℓ qep n + 1))) := by
+  have hqMax0 := (chainGuard_fits_and_slack_le (B_exec := 0) E.hWin E.hℓ E.hqInst E.hW
+    (Nat.zero_le _)).1 hcMapLe hqFLe E.hnRed
+  have hqMax : 258 + wExSum / 2 ≤ guardQWordsMax ℓ qep qInst n :=
+    le_trans (Nat.add_le_add_left (Nat.div_le_div_right
+      (by rw [← Nat.mul_assoc 4]; exact hwEx)) 258) hqMax0
+  have hQF_nIO : (qF + 1) * (n_red + 1) ≤ (q + 3) * (sessionIOBound ℓ qep n + 1) :=
+    Nat.mul_le_mul (by omega) (Nat.add_le_add_right E.hnRed 1)
+  have hwEx' : wExSum ≤ 64 * c_map + 4 * ((q + 3) * (sessionIOBound ℓ qep n + 1)) :=
+    le_trans (by rw [← Nat.mul_assoc 4]; exact hwEx)
+      (Nat.add_le_add_left (Nat.mul_le_mul_left 4 hQF_nIO) _)
+  refine ⟨hqMax, fun wEx_sub => ?_⟩
+  have hAdd : 64 * c_acc + 4 * d * ((q + 3) * (sessionIOBound ℓ qep n + 1)) +
+      (64 * c_map + 4 * ((q + 3) * (sessionIOBound ℓ qep n + 1))) =
+      64 * (c_acc + c_map) + 4 * (d + 1) * ((q + 3) * (sessionIOBound ℓ qep n + 1)) := by ring
+  omega
+
+/-- Shared total chain extra-word cap for guarded closers (`chainCloseAdv`/`Coin1`/`Coin2`). -/
+private theorem chain_wEx_le {ℓ qep q qInst n c_tot d : ℕ}
+    (hqInst : q ≤ qInst) (hcTot : c_tot ≤ 3 * sessionCostSum ℓ qep qInst) (hd : d ≤ 8) :
+    64 * c_tot + 4 * d * ((q + 3) * (sessionIOBound ℓ qep n + 1)) ≤
+      192 * sessionCostSum ℓ qep qInst + 32 * ((qInst + 3) * (sessionIOBound ℓ qep n + 1)) :=
+  Nat.add_le_add
+    (calc 64 * c_tot ≤ 64 * (3 * sessionCostSum ℓ qep qInst) := Nat.mul_le_mul_left 64 hcTot
+      _ = 192 * sessionCostSum ℓ qep qInst := by ring)
+    (calc 4 * d * ((q + 3) * (sessionIOBound ℓ qep n + 1))
+        ≤ (4 * 8) * ((qInst + 3) * (sessionIOBound ℓ qep n + 1)) :=
+          Nat.mul_le_mul (Nat.mul_le_mul_left 4 hd)
+            (Nat.mul_le_mul_right _ (Nat.add_le_add_right hqInst 3))
+      _ = 32 * ((qInst + 3) * (sessionIOBound ℓ qep n + 1)) := by ring)
+
 /-- Parametric 1-stage `ChainNodeHonest → ChainNode` combinator (`d = j.val → j.val + 1`,
 `c_acc → c_acc + c_map`, `nIOCoeff → nIOCoeff + (2 * k_io + 144 + m_in + 4 * (4 * m_out + 22 * m_ans))`,
 `quadCoeff → quadCoeff + (2 * quad_in + 1)`). -/
 private theorem chainStep1
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     {P : StageRelocPolicy} (B : SessRelocBudget P)
@@ -4131,66 +3894,43 @@ private theorem chainStep1
       (env_initP0_pres E) hPassAFits hQFFit hQFSm hTBank1 hwTime1 hSpec
   let R' := tighten1 R tInit tStep tFin
   let ws := advWire ℓ Pt G_out (gameOf G_in) dIn dA
-  have hCallAdv : ∀ {ιW' : Type} (W_leaf : OracleSpec.{0, 0} ιW')
-      [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-      (bChal : W_leaf.Domain → ℕ) (o : Ctx),
-      (N.sub_adv W_leaf bChal o).numCallers + 3 < immCapC := by
-    intro _ W_leaf _ _ bChal o
-    rw [(N.hMatch_adv W_leaf bChal o).1]
+  have hCallDflt : (N.coin.sub E.dfltCtx).numCallers + 3 < immCapC := by
+    rw [(N.coin.hMatch E.dfltCtx).1]
     clear hPow64 hwTime1; have := N.hCallers; have := j.isLt; unfold immCapC; omega
-  have hCallCoin : ∀ o : Ctx, (N.sub_coin o).numCallers + 3 < immCapC := by
-    intro o; rw [(N.hMatch_coin o).1]
-    clear hPow64 hwTime1; have := N.hCallers; have := j.isLt; unfold immCapC; omega
-  let S_coin := fun o : Ctx =>
-    hMakeS E.CE_coin.AE E.hLiftSupp_coin o (N.sub_coin o) (N.hAIn_coin o)
-  let S_adv := fun {ιW' : Type} (W_leaf : OracleSpec.{0, 0} ιW')
-      [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-      (bChal : W_leaf.Domain → ℕ) (o : Ctx) =>
-    hMakeS (E.AE_adv W_leaf bChal) (E.hLiftSupp_adv W_leaf bChal) o
-      (N.sub_adv W_leaf bChal o) (N.hAIn_adv W_leaf bChal o)
-  let nextCoin := fun o : Ctx =>
-    P.step1AdvSub j G_geom (N.sub_coin o) (hCallCoin o) R' hr' ws outInLen (toIn o) inMode paMode
-      qF Q_init Q_step Q_fin (S_coin o)
-  let nextAdv := fun {ιW' : Type} (W_leaf : OracleSpec.{0, 0} ιW')
-      [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-      (bChal : W_leaf.Domain → ℕ) (o : Ctx) =>
-    P.step1AdvSub j G_geom (N.sub_adv W_leaf bChal o) (hCallAdv W_leaf bChal o) R' hr' ws outInLen
-      (toIn o) inMode paMode qF Q_init Q_step Q_fin (S_adv W_leaf bChal o)
-  let skel' := skelOfAdvSub (nextCoin E.dfltCtx)
+  let SDflt := hMakeS E.CE_coin.AE E.hLiftSupp_coin E.dfltCtx (N.coin.sub E.dfltCtx)
+    (N.coin.hAIn E.dfltCtx)
+  let nextCoinDflt :=
+    P.step1AdvSub j G_geom (N.coin.sub E.dfltCtx) hCallDflt R' hr' ws outInLen
+      (toIn E.dfltCtx) inMode paMode qF Q_init Q_step Q_fin SDflt
+  let skel' := skelOfAdvSub nextCoinDflt
   have hPaCode : passAInCodeLen paMode ≤ 24 := by cases paMode <;> simp [passAInCodeLen]
-  have hPaStep : passAInStepBound paMode ≤ 5400 := by
-    cases paMode with
-    | unitAIn => simp [passAInStepBound]
-    | slotAIn aLen =>
-        change aLen ≤ 256 at hPassALe
-        clear hPow64 hwTime1; simp [passAInStepBound]; omega
   have hProgB' : ramProgramBits R'.initP + ramProgramBits R'.handleP +
       ramProgramBits R'.finishP ≤ B.tierL_B := hRedCap.1.trans hCapBLe
   have hCost1' : P.cost1 R' + 500 * 60 + 500 * 24 + 200000 ≤ capI := by
     dsimp only [R']; rw [P.cost1_tighten]; exact hRedCap.2
   have hCodeDflt : skel'.codeLen ≤ 2 * D_base + 200 + (j.val + 1) * B.codeSlack := by
-    have h0Eq : (N.sub_coin E.dfltCtx).codeLen = N.skel.codeLen := (N.hMatch_coin E.dfltCtx).2.2.1
+    have h0Eq : (N.coin.sub E.dfltCtx).codeLen = N.skel.codeLen := (N.coin.hMatch E.dfltCtx).2.2.1
     have h0Le := N.hCodeLen
     have uI := stageUnitLen2_le_desc r_A j hr' R'.initP
     have uH := stageUnitLen2_le_desc r_A j hr' R'.handleP
     have uF := stageUnitLen2_le_desc r_A j hr' R'.finishP
     have hSC := B.codeLen_le hProgB'
-    dsimp only [skel', skelOfAdvSub, nextCoin]
+    dsimp only [skel', skelOfAdvSub, nextCoinDflt]
     rw [P.step1AdvSub_codeLen]
     dsimp only [step1AdvSub, step1CodeLen, step1RawBridgeOff]
     rw [h0Eq, Nat.add_mul, Nat.one_mul]
     clear hPow64 hwTime1 hTBank1 hQFFit hQF64 hQFSm hPassAFits hBufOut hFitTotOut hFitTot2
-      hBufOut1 hSlotOut hFitIn hFitIn2 hSlotIn hBuf G_geom hMakeS hStepPred S_coin S_adv
-      nextCoin nextAdv skel' hCallAdv hCallCoin
+      hBufOut1 hSlotOut hFitIn hFitIn2 hSlotIn hBuf G_geom hMakeS hStepPred SDflt
+      nextCoinDflt skel' hCallDflt
     omega
   have hBitsDflt : skel'.instrBitsBound ≤ E.baseSkel.instrBitsBound + (instrAcc + capI) := by
     have h0D := N.hInstr_dflt
     have h0I := N.hInstrBits
-    dsimp only [skel', skelOfAdvSub, nextCoin]
+    dsimp only [skel', skelOfAdvSub, nextCoinDflt]
     rw [P.step1AdvSub_instrBitsBound]
     clear hPow64 hwTime1 hTBank1 hQFFit hQF64 hQFSm hPassAFits hBufOut hFitTotOut hFitTot2
-      hBufOut1 hSlotOut hFitIn hFitIn2 hSlotIn hBuf G_geom hMakeS hStepPred S_coin S_adv
-      nextCoin nextAdv skel' hCallAdv hCallCoin hCodeDflt
+      hBufOut1 hSlotOut hFitIn hFitIn2 hSlotIn hBuf G_geom hMakeS hStepPred SDflt
+      nextCoinDflt skel' hCallDflt hCodeDflt
     omega
   let dNIO := 2 * k_io + 144 + m_in + 4 * (4 * m_out + 22 * m_ans)
   let dQuad := 2 * quad_in + 1
@@ -4205,158 +3945,84 @@ private theorem chainStep1
     fun _ _ hSubC =>
       chainStep1_timeStep_le (j := j) G_geom.hw_hi E.hnRed hSubC hqFLe hInStepLe hPassALe
         hbI hbS hbF hQGI hQGS hQGF hQP hwEx hTBnd htBLe hnInSplit hnOutSplit hnAnsOutSplit
+  obtain ⟨hqMax, hWExMono⟩ := step_wEx_bounds E (c_acc := c_acc) (d := j.val) hqFLe hcMapLe hwEx
+  let mkBranch := fun {ιTop : Type} {S_top : OracleSpec.{0, 0} ιTop}
+      [BitCodec S_top.Domain] [BitCodec (Σ q : S_top.Domain, S_top.Range q)]
+      {bTop : S_top.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → S_top.Domain → Bool}
+      {AE : AmbEnv (sessPrimSpec ℓ Pt) bPrim S₀ bS₀ S_top bTop mode clsP}
+      {baseSub : ∀ o : Ctx,
+        AdvSubWhere (G := SessG ℓ) AE E.ansSess n_red (fun _ => True) Unit r_A w
+          (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+          (ctxExtendedInitP0 w (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+            (fun o' => BitCodec.encode (E.ctxOf o')) E.initP0_core o) 0}
+      (bN : BranchNode E N.skel AE baseSub G_in ansG_in n_in qPredIn aIn paMode.bitLen
+        (eqOnHonest G_in ansG_in ansPredIn) j.val qF c_acc nIOCoeff quadCoeff A_sem)
+      (hLiftSupp : AmbEnvLiftSupp AE)
+      (hSem : SessAmbAdvSem AE P_args.impl ambImpl) =>
+    have hCall : ∀ o : Ctx, (bN.sub o).numCallers + 3 < immCapC := fun o => by
+      rw [(bN.hMatch o).1]; clear hPow64 hwTime1; have := N.hCallers; have := j.isLt; unfold immCapC; omega
+    let S := fun o : Ctx => hMakeS AE hLiftSupp o (bN.sub o) (bN.hAIn o)
+    let next := fun o : Ctx =>
+      P.step1AdvSub j G_geom (bN.sub o) (hCall o) R' hr' ws outInLen (toIn o) inMode paMode
+        qF Q_init Q_step Q_fin (S o)
+    ({ sub := next
+       hMatch := fun o =>
+         P.subMatchesSkel_step1_congr
+           (subMatchesSkel_step1_congr (N.coin.hMatch E.dfltCtx) (bN.hMatch o) hCallDflt (hCall o)
+             SDflt (S o))
+       hAIn := fun _ => P.step1AdvSub_aInLen ..
+       hTime := fun o => by
+         have hC : (bN.sub o).numCallers ≤ 1 + 6 * j.val := by rw [(bN.hMatch o).1]; exact N.hCallers
+         have hT1 := hTimeStep _ (bN.sub o).timeBudget hC
+         change (next o).timeBudget ≤ _
+         dsimp only [next]; rw [P.step1AdvSub_timeBudget]
+         dsimp only [step1AdvSub, R', tighten1]
+         exact le_trans hT1 (chainTime_add_step (bN.hTime o))
+       hQB := fun o q_sub hSub x_out => by
+         dsimp only [next]; rw [P.step1AdvSub_comp]
+         have hStep := (step1_isQueryBoundP_restrictAnsAt hSem.liftQB (S o) (bN.hQB o q_sub hSub) x_out).1
+         exact isQueryBoundP_mono_nat hStep (by clear hPow64 hwTime1; omega)
+       hAW := fun hLiftW o q_sub wEx_sub hSub x_out => by
+         dsimp only [next]; rw [P.step1AdvSub_comp]
+         have hStep := step1_ambPrimWords_restrictAnsAt hLiftW (S o)
+           hbI hbS hbF hqMax (bN.hAW hLiftW o q_sub wEx_sub hSub) x_out
+         exact ambPrimWords_mono (by clear hPow64 hwTime1; omega) (hWExMono wEx_sub) hStep
+       hQGame := fun y hy x_out => by
+         dsimp only [next]; rw [P.step1AdvSub_comp]
+         exact (step1_sim_eqOnAnsAt_runAdv (P := P_args) hSem hNEOut (hCall (E.f_ctx y))
+           (S (E.f_ctx y)) hStepPred htI htS htF hQP hSpec.hQOutSem (bN.hQGame y hy) (bN.hEq y hy)
+           x_out (hIn4096 (E.f_ctx y) x_out)).2
+       hEq := fun y hy x_out => by
+         dsimp only [next]; rw [P.step1AdvSub_comp]
+         exact (step1_sim_eqOnAnsAt_runAdv (P := P_args) hSem hNEOut (hCall (E.f_ctx y))
+           (S (E.f_ctx y)) hStepPred htI htS htF hQP hSpec.hQOutSem (bN.hQGame y hy) (bN.hEq y hy)
+           x_out (hIn4096 (E.f_ctx y) x_out)).1 } :
+      BranchNode E skel' AE baseSub G_out ansG_out n_out qPredOut outIn outInLen
+        (eqOnAnsAt (spec := G_out) ansG_out) (j.val + 1) qOut (c_acc + c_map)
+        (nIOCoeff + dNIO) (quadCoeff + dQuad)
+        (fun y x_out =>
+          runAdv P_args G_out (gameOf G_in) dIn dA w qF qOut c_map R (A_sem y)
+            (toIn (E.f_ctx y) x_out)))
   exact ⟨
     { hd_le := j.isLt
       skel := skel'
       hCallers := by
-        dsimp only [skel', skelOfAdvSub, nextCoin]
+        dsimp only [skel', skelOfAdvSub, nextCoinDflt]
         rw [P.step1AdvSub_numCallers]
         dsimp only [step1AdvSub]
-        rw [(N.hMatch_coin E.dfltCtx).1]
+        rw [(N.coin.hMatch E.dfltCtx).1]
         clear hPow64 hwTime1; have := N.hCallers; omega
       hCodeLen := hCodeDflt
       hInstrBits := hBitsDflt
-      sub_adv := fun W_leaf _ _ bChal o => nextAdv W_leaf bChal o
-      sub_coin := nextCoin
-      hMatch_adv := fun W_leaf _ _ bChal o =>
-        P.subMatchesSkel_step1_congr
-          (subMatchesSkel_step1_congr (N.hMatch_coin E.dfltCtx) (N.hMatch_adv W_leaf bChal o)
-            (hCallCoin E.dfltCtx) (hCallAdv W_leaf bChal o) (S_coin E.dfltCtx) (S_adv W_leaf bChal o))
-      hMatch_coin := fun o =>
-        P.subMatchesSkel_step1_congr
-          (subMatchesSkel_step1_congr (N.hMatch_coin E.dfltCtx) (N.hMatch_coin o)
-            (hCallCoin E.dfltCtx) (hCallCoin o) (S_coin E.dfltCtx) (S_coin o))
-      hInstr_dflt := le_rfl
-      hAIn_adv := fun _ _ _ _ _ => P.step1AdvSub_aInLen ..
-      hAIn_coin := fun _ => P.step1AdvSub_aInLen ..
-      hTime_adv := fun W_leaf _ _ bChal o => by
-        have hC : (N.sub_adv W_leaf bChal o).numCallers ≤ 1 + 6 * j.val := by
-          rw [(N.hMatch_adv W_leaf bChal o).1]; exact N.hCallers
-        have hT1 := hTimeStep _ (N.sub_adv W_leaf bChal o).timeBudget hC
-        change (nextAdv W_leaf bChal o).timeBudget ≤ _
-        dsimp only [nextAdv]; rw [P.step1AdvSub_timeBudget]
-        dsimp only [step1AdvSub, R', tighten1]
-        exact le_trans hT1 (chainTime_add_step (N.hTime_adv W_leaf bChal o))
-      hTime_coin := fun o => by
-        have hC : (N.sub_coin o).numCallers ≤ 1 + 6 * j.val := by
-          rw [(N.hMatch_coin o).1]; exact N.hCallers
-        have hT1 := hTimeStep _ (N.sub_coin o).timeBudget hC
-        change (nextCoin o).timeBudget ≤ _
-        dsimp only [nextCoin]; rw [P.step1AdvSub_timeBudget]
-        dsimp only [step1AdvSub, R', tighten1]
-        exact le_trans hT1 (chainTime_add_step (N.hTime_coin o))
-      hQB_adv := fun W_leaf _ _ bChal o q_sub hSub x_out => by
-        dsimp only [nextAdv]
-        rw [P.step1AdvSub_comp]
-        have hStep := (step1_isQueryBoundP_restrictAnsAt (E.hSem_adv W_leaf bChal).liftQB
-          (S_adv W_leaf bChal o) (N.hQB_adv W_leaf bChal o q_sub hSub) x_out).1
-        exact isQueryBoundP_mono_nat hStep (by clear hPow64 hwTime1; omega)
-      hQB_coin := fun o q_sub hSub x_out => by
-        dsimp only [nextCoin]
-        rw [P.step1AdvSub_comp]
-        have hStep := (step1_isQueryBoundP_restrictAnsAt E.hSem_coin.ambSem.liftQB
-          (S_coin o) (N.hQB_coin o q_sub hSub) x_out).1
-        exact isQueryBoundP_mono_nat hStep (by clear hPow64 hwTime1; omega)
-      hAW_adv := fun W_leaf _ _ bChal hLiftW o q_sub wEx_sub hSub x_out => by
-        dsimp only [nextAdv]
-        rw [P.step1AdvSub_comp]
-        have hqMax0 := (chainGuard_fits_and_slack_le (B_exec := 0) E.hWin E.hℓ E.hqInst E.hW
-          (Nat.zero_le _)).1 hcMapLe hqFLe E.hnRed
-        have hqMax : 258 + (Q_init.wPrimExtra + qF * Q_step.wPrimExtra + Q_fin.wPrimExtra) / 2 ≤
-            guardQWordsMax ℓ qep qInst n :=
-          le_trans (Nat.add_le_add_left (Nat.div_le_div_right
-            (by rw [← Nat.mul_assoc 4]; exact hwEx)) 258) hqMax0
-        have hStep := step1_ambPrimWords_restrictAnsAt hLiftW (S_adv W_leaf bChal o)
-          hbI hbS hbF hqMax (N.hAW_adv W_leaf bChal hLiftW o q_sub wEx_sub hSub) x_out
-        have hQF_nIO : (qF + 1) * (n_red + 1) ≤ (q + 3) * (sessionIOBound ℓ qep n + 1) :=
-          Nat.mul_le_mul (by clear hPow64 hwTime1; omega)
-            (Nat.add_le_add_right E.hnRed 1)
-        have hwEx' : Q_init.wPrimExtra + qF * Q_step.wPrimExtra + Q_fin.wPrimExtra ≤
-            64 * c_map + 4 * ((q + 3) * (sessionIOBound ℓ qep n + 1)) :=
-          le_trans (by rw [← Nat.mul_assoc 4]; exact hwEx)
-            (Nat.add_le_add_left (Nat.mul_le_mul_left 4 hQF_nIO) _)
-        exact ambPrimWords_mono (by clear hPow64 hwTime1; omega)
-          (by
-            have hAdd : 64 * c_acc + 4 * j.val * ((q + 3) * (sessionIOBound ℓ qep n + 1)) +
-                (64 * c_map + 4 * ((q + 3) * (sessionIOBound ℓ qep n + 1))) =
-                64 * (c_acc + c_map) + 4 * (j.val + 1) * ((q + 3) * (sessionIOBound ℓ qep n + 1)) := by
-              ring
-            clear hPow64 hwTime1; omega)
-          hStep
-      hAW_coin := fun hLiftW o q_sub wEx_sub hSub x_out => by
-        dsimp only [nextCoin]
-        rw [P.step1AdvSub_comp]
-        have hqMax0 := (chainGuard_fits_and_slack_le (B_exec := 0) E.hWin E.hℓ E.hqInst E.hW
-          (Nat.zero_le _)).1 hcMapLe hqFLe E.hnRed
-        have hqMax : 258 + (Q_init.wPrimExtra + qF * Q_step.wPrimExtra + Q_fin.wPrimExtra) / 2 ≤
-            guardQWordsMax ℓ qep qInst n :=
-          le_trans (Nat.add_le_add_left (Nat.div_le_div_right
-            (by rw [← Nat.mul_assoc 4]; exact hwEx)) 258) hqMax0
-        have hStep := step1_ambPrimWords_restrictAnsAt hLiftW (S_coin o)
-          hbI hbS hbF hqMax (N.hAW_coin hLiftW o q_sub wEx_sub hSub) x_out
-        have hQF_nIO : (qF + 1) * (n_red + 1) ≤ (q + 3) * (sessionIOBound ℓ qep n + 1) :=
-          Nat.mul_le_mul (by clear hPow64 hwTime1; omega)
-            (Nat.add_le_add_right E.hnRed 1)
-        have hwEx' : Q_init.wPrimExtra + qF * Q_step.wPrimExtra + Q_fin.wPrimExtra ≤
-            64 * c_map + 4 * ((q + 3) * (sessionIOBound ℓ qep n + 1)) :=
-          le_trans (by rw [← Nat.mul_assoc 4]; exact hwEx)
-            (Nat.add_le_add_left (Nat.mul_le_mul_left 4 hQF_nIO) _)
-        exact ambPrimWords_mono (by clear hPow64 hwTime1; omega)
-          (by
-            have hAdd : 64 * c_acc + 4 * j.val * ((q + 3) * (sessionIOBound ℓ qep n + 1)) +
-                (64 * c_map + 4 * ((q + 3) * (sessionIOBound ℓ qep n + 1))) =
-                64 * (c_acc + c_map) + 4 * (j.val + 1) * ((q + 3) * (sessionIOBound ℓ qep n + 1)) := by
-              ring
-            clear hPow64 hwTime1; omega)
-          hStep
-      hQGame_adv := fun W_leaf _ _ bChal y hy x_out => by
-        dsimp only [nextAdv]
-        rw [P.step1AdvSub_comp]
-        exact (step1_sim_eqOnAnsAt_runAdv (P := P_args) (E.hSem_adv W_leaf bChal) hNEOut
-          (hCallAdv W_leaf bChal (E.f_ctx y)) (S_adv W_leaf bChal (E.f_ctx y)) hStepPred
-          htI htS htF hQP hSpec.hQOutSem (N.hQGame_adv W_leaf bChal y hy)
-          (N.hEq_adv W_leaf bChal y hy) x_out (hIn4096 (E.f_ctx y) x_out)).2
-      hQGame_coin := fun y hy x_out => by
-        dsimp only [nextCoin]
-        rw [P.step1AdvSub_comp]
-        exact (step1_sim_eqOnAnsAt_runAdv (P := P_args) E.hSem_coin.ambSem hNEOut
-          (hCallCoin (E.f_ctx y)) (S_coin (E.f_ctx y)) hStepPred
-          htI htS htF hQP hSpec.hQOutSem (N.hQGame_coin y hy)
-          (N.hEq_coin y hy) x_out (hIn4096 (E.f_ctx y) x_out)).2
-      hEq_adv := fun W_leaf _ _ bChal y hy x_out => by
-        dsimp only [nextAdv]
-        rw [P.step1AdvSub_comp]
-        exact (step1_sim_eqOnAnsAt_runAdv (P := P_args) (E.hSem_adv W_leaf bChal) hNEOut
-          (hCallAdv W_leaf bChal (E.f_ctx y)) (S_adv W_leaf bChal (E.f_ctx y)) hStepPred
-          htI htS htF hQP hSpec.hQOutSem (N.hQGame_adv W_leaf bChal y hy)
-          (N.hEq_adv W_leaf bChal y hy) x_out (hIn4096 (E.f_ctx y) x_out)).1
-      hEq_coin := fun y hy x_out => by
-        dsimp only [nextCoin]
-        rw [P.step1AdvSub_comp]
-        exact (step1_sim_eqOnAnsAt_runAdv (P := P_args) E.hSem_coin.ambSem hNEOut
-          (hCallCoin (E.f_ctx y)) (S_coin (E.f_ctx y)) hStepPred
-          htI htS htF hQP hSpec.hQOutSem (N.hQGame_coin y hy)
-          (N.hEq_coin y hy) x_out (hIn4096 (E.f_ctx y) x_out)).1 }⟩
+      adv := fun W_leaf _ _ bChal =>
+        mkBranch (N.adv W_leaf bChal) (E.hLiftSupp_adv W_leaf bChal) (E.hSem_adv W_leaf bChal)
+      coin := mkBranch N.coin E.hLiftSupp_coin E.hSem_coin.ambSem
+      hInstr_dflt := le_rfl }⟩
 
 /-- Shared-fuel 2-stage `ChainNode → ChainNode` combinator via `step2AdvSubShared`
 (`d = j.val → j.val + 1`, `c_acc → c_acc + c_map`, `nIOCoeff → nIOCoeff + 2444`,
 `quadCoeff → quadCoeff + 5`). -/
 private theorem chainStep2
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     {P : StageRelocPolicy} (B : SessRelocBudget P)
@@ -4451,39 +4117,22 @@ private theorem chainStep2
       hInFits hInSmall hInSpec hIn4096 (env_initP0_pres E) hQFFit hQFSm hTBank hwTime hSpec
   let R' := tighten2 R tInit tPre tRes tPost tCD tFin
   let ws := advWire2 ℓ Pt G_out (gameOf G_in) dIn ()
-  have hCallAdv : ∀ {ιW' : Type} (W_leaf : OracleSpec.{0, 0} ιW')
-      [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-      (bChal : W_leaf.Domain → ℕ) (o : Ctx),
-      (N.sub_adv W_leaf bChal o).numCallers + 6 < immCapC := by
-    intro _ W_leaf _ _ bChal o
-    rw [(N.hMatch_adv W_leaf bChal o).1]
+  have hCallDflt : (N.coin.sub E.dfltCtx).numCallers + 6 < immCapC := by
+    rw [(N.coin.hMatch E.dfltCtx).1]
     clear hPow64 hwTime; have := N.hCallers; have := j.isLt; unfold immCapC; omega
-  have hCallCoin : ∀ o : Ctx, (N.sub_coin o).numCallers + 6 < immCapC := by
-    intro o; rw [(N.hMatch_coin o).1]
-    clear hPow64 hwTime; have := N.hCallers; have := j.isLt; unfold immCapC; omega
-  let S_coin := fun o : Ctx =>
-    hMakeS E.CE_coin.AE E.hLiftSupp_coin o (N.sub_coin o) (N.hAIn_coin o)
-  let S_adv := fun {ιW' : Type} (W_leaf : OracleSpec.{0, 0} ιW')
-      [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-      (bChal : W_leaf.Domain → ℕ) (o : Ctx) =>
-    hMakeS (E.AE_adv W_leaf bChal) (E.hLiftSupp_adv W_leaf bChal) o
-      (N.sub_adv W_leaf bChal o) (N.hAIn_adv W_leaf bChal o)
-  let nextCoin := fun o : Ctx =>
-    P.step2AdvSubShared j G_geom (N.sub_coin o) (hCallCoin o) R' hr' ws 0 (toIn o) inMode .unitAIn
-      qF Q_init Q_pre Q_res Q_post Q_cd Q_fin (S_coin o)
-  let nextAdv := fun {ιW' : Type} (W_leaf : OracleSpec.{0, 0} ιW')
-      [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
-      (bChal : W_leaf.Domain → ℕ) (o : Ctx) =>
-    P.step2AdvSubShared j G_geom (N.sub_adv W_leaf bChal o) (hCallAdv W_leaf bChal o) R' hr' ws 0
-      (toIn o) inMode .unitAIn qF Q_init Q_pre Q_res Q_post Q_cd Q_fin (S_adv W_leaf bChal o)
-  let skel' := skelOfAdvSub (nextCoin E.dfltCtx)
+  let SDflt := hMakeS E.CE_coin.AE E.hLiftSupp_coin E.dfltCtx (N.coin.sub E.dfltCtx)
+    (N.coin.hAIn E.dfltCtx)
+  let nextCoinDflt :=
+    P.step2AdvSubShared j G_geom (N.coin.sub E.dfltCtx) hCallDflt R' hr' ws 0
+      (toIn E.dfltCtx) inMode .unitAIn qF Q_init Q_pre Q_res Q_post Q_cd Q_fin SDflt
+  let skel' := skelOfAdvSub nextCoinDflt
   have hProgB' : ramProgramBits R'.initP + ramProgramBits R'.handlePreP +
       ramProgramBits R'.resumeP + ramProgramBits R'.handlePostP +
       ramProgramBits R'.chDoneP + ramProgramBits R'.finishP ≤ B.tierL_B := hRedCap.1.trans hCapBLe
   have hCost2' : P.cost2 R' + 500 * 60 + 500 * 24 + 200000 ≤ capI := by
     dsimp only [R']; rw [P.cost2_tighten]; exact hRedCap.2
   have hCodeDflt : skel'.codeLen ≤ 2 * D_base + 200 + (j.val + 1) * B.codeSlack := by
-    have h0Eq : (N.sub_coin E.dfltCtx).codeLen = N.skel.codeLen := (N.hMatch_coin E.dfltCtx).2.2.1
+    have h0Eq : (N.coin.sub E.dfltCtx).codeLen = N.skel.codeLen := (N.coin.hMatch E.dfltCtx).2.2.1
     have h0Le := N.hCodeLen
     have u1 := stageUnitLen2_le_desc r_A j hr' R'.initP
     have u2 := stageUnitLen2_le_desc r_A j hr' R'.handlePreP
@@ -4492,23 +4141,23 @@ private theorem chainStep2
     have u5 := stageUnitLen2_le_desc r_A j hr' R'.chDoneP
     have u6 := stageUnitLen2_le_desc r_A j hr' R'.finishP
     have hSC := B.codeLen_le hProgB'
-    dsimp only [skel', skelOfAdvSub, nextCoin]
+    dsimp only [skel', skelOfAdvSub, nextCoinDflt]
     rw [P.step2AdvSubShared_codeLen]
     dsimp only [step2AdvSubShared, step2AdvSubCore, step2CodeLen, step2RawBridgeOff, passAInCodeLen]
     rw [h0Eq, Nat.add_mul, Nat.one_mul]
     clear hPow64 hwTime hTBank hQFFit hQF64 hQFSm hBufOut hFitTotOut hFitTot2 hSlotOut
-      hSlotAnsIn hFitIn hFitIn2 hSlotIn hBuf G_geom hMakeS S_coin S_adv nextCoin nextAdv
-      skel' hCallAdv hCallCoin
+      hSlotAnsIn hFitIn hFitIn2 hSlotIn hBuf G_geom hMakeS SDflt nextCoinDflt
+      skel' hCallDflt
     omega
   have hBitsDflt : skel'.instrBitsBound ≤ E.baseSkel.instrBitsBound + (instrAcc + capI) := by
     have h0D := N.hInstr_dflt
     have h0I := N.hInstrBits
-    dsimp only [skel', skelOfAdvSub, nextCoin]
+    dsimp only [skel', skelOfAdvSub, nextCoinDflt]
     rw [P.step2AdvSubShared_instrBitsBound]
     dsimp only [passAInCodeLen]
     clear hPow64 hwTime hTBank hQFFit hQF64 hQFSm hBufOut hFitTotOut hFitTot2 hSlotOut
-      hSlotAnsIn hFitIn hFitIn2 hSlotIn hBuf G_geom hMakeS S_coin S_adv nextCoin nextAdv
-      skel' hCallAdv hCallCoin hCodeDflt
+      hSlotAnsIn hFitIn hFitIn2 hSlotIn hBuf G_geom hMakeS SDflt nextCoinDflt
+      skel' hCallDflt hCodeDflt
     omega
   have hTimeStep2 : ∀ (subC subT : ℕ), subC ≤ 1 + 6 * j.val →
       4 + stageInStepBound w inMode +
@@ -4527,159 +4176,82 @@ private theorem chainStep2
       chainStep2_timeStep_le (j := j) G_geom.hw_hi E.hnRed hSubC hqFLe hInStepLe
         hbI hbPr hbR hbPo hbC hbF hQGI hQGPr hQGR hQGPo hQGC hQGF hQP hwEx hTBnd
         hnInSplit hnAnsInSplit hnOutSplit hnAnsOutSplit
+  obtain ⟨hqMax, hWExMono⟩ := step_wEx_bounds E (c_acc := c_acc) (d := j.val) hqFLe hcMapLe hwEx
+  let mkBranch := fun {ιTop : Type} {S_top : OracleSpec.{0, 0} ιTop}
+      [BitCodec S_top.Domain] [BitCodec (Σ q : S_top.Domain, S_top.Range q)]
+      {bTop : S_top.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → S_top.Domain → Bool}
+      {AE : AmbEnv (sessPrimSpec ℓ Pt) bPrim S₀ bS₀ S_top bTop mode clsP}
+      {baseSub : ∀ o : Ctx,
+        AdvSubWhere (G := SessG ℓ) AE E.ansSess n_red (fun _ => True) Unit r_A w
+          (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+          (ctxExtendedInitP0 w (sessionChainSlotWords w ℓ q (sessionIOBound ℓ qep n))
+            (fun o' => BitCodec.encode (E.ctxOf o')) E.initP0_core o) 0}
+      (bN : BranchNode E N.skel AE baseSub G_in ansG_in n_in qPredIn Unit 0
+        (eqOnAnsAt (spec := G_in) ansG_in) j.val qF c_acc nIOCoeff quadCoeff A_sem)
+      (hLiftSupp : AmbEnvLiftSupp AE)
+      (hSem : SessAmbAdvSem AE P_args.impl ambImpl) =>
+    have hCall : ∀ o : Ctx, (bN.sub o).numCallers + 6 < immCapC := fun o => by
+      rw [(bN.hMatch o).1]; clear hPow64 hwTime; have := N.hCallers; have := j.isLt; unfold immCapC; omega
+    let S := fun o : Ctx => hMakeS AE hLiftSupp o (bN.sub o) (bN.hAIn o)
+    let next := fun o : Ctx =>
+      P.step2AdvSubShared j G_geom (bN.sub o) (hCall o) R' hr' ws 0 (toIn o) inMode .unitAIn
+        qF Q_init Q_pre Q_res Q_post Q_cd Q_fin (S o)
+    ({ sub := next
+       hMatch := fun o =>
+         P.subMatchesSkel_step2Shared_congr
+           (subMatchesSkel_step2Shared_congr (N.coin.hMatch E.dfltCtx) (bN.hMatch o) hCallDflt
+             (hCall o) SDflt (S o))
+       hAIn := fun _ => P.step2AdvSubShared_aInLen ..
+       hTime := fun o => by
+         have hC : (bN.sub o).numCallers ≤ 1 + 6 * j.val := by rw [(bN.hMatch o).1]; exact N.hCallers
+         have hT1 := hTimeStep2 _ (bN.sub o).timeBudget hC
+         change (next o).timeBudget ≤ _
+         dsimp only [next]; rw [P.step2AdvSubShared_timeBudget]
+         dsimp only [step2AdvSubShared, step2AdvSubCore, R', tighten2]; simp only [↓reduceIte]
+         exact le_trans hT1 (chainTime_add_step (bN.hTime o))
+       hQB := fun o q_sub hSub () => by
+         dsimp only [next]; rw [P.step2AdvSubShared_comp]
+         have hStep := (step2Shared_isQueryBoundP_restrictAnsAt hSem.liftQB (S o)
+           (bN.hQB o q_sub hSub) ()).1
+         exact isQueryBoundP_mono_nat hStep (by clear hPow64 hwTime; omega)
+       hAW := fun hLiftW o q_sub wEx_sub hSub () => by
+         dsimp only [next]; rw [P.step2AdvSubShared_comp]
+         have hStep := step2Shared_ambPrimWords_restrictAnsAt hLiftW (S o)
+           hbI hbPr hbR hbPo hbC hbF hqMax (bN.hAW hLiftW o q_sub wEx_sub hSub) ()
+         exact ambPrimWords_mono (by clear hPow64 hwTime; omega) (hWExMono wEx_sub) hStep
+       hQGame := fun y hy () => by
+         dsimp only [next]; rw [P.step2AdvSubShared_comp]
+         exact (step2Shared_sim_eqOnAnsAt_runAdv2 (P := P_args) hSem hNEOut (hCall (E.f_ctx y))
+           (S (E.f_ctx y)) htI htPr htR htPo htC htF hQP hSpec.hQOutSem (bN.hQGame y hy ())
+           (bN.hEq y hy ()) () (hIn4096 (E.f_ctx y) ())).2
+       hEq := fun y hy () => by
+         dsimp only [next]; rw [P.step2AdvSubShared_comp]
+         exact (step2Shared_sim_eqOnAnsAt_runAdv2 (P := P_args) hSem hNEOut (hCall (E.f_ctx y))
+           (S (E.f_ctx y)) htI htPr htR htPo htC htF hQP hSpec.hQOutSem (bN.hQGame y hy ())
+           (bN.hEq y hy ()) () (hIn4096 (E.f_ctx y) ())).1 } :
+      BranchNode E skel' AE baseSub G_out ansG_out n_out qPredOut Unit 0
+        (eqOnAnsAt (spec := G_out) ansG_out) (j.val + 1) qOut (c_acc + c_map)
+        (nIOCoeff + 2444) (quadCoeff + 5)
+        (fun y () =>
+          runAdv2 P_args G_out (gameOf G_in) dIn () w qF qOut c_map R (A_sem y)
+            (toIn (E.f_ctx y) ())))
   exact ⟨
     { hd_le := j.isLt
       skel := skel'
       hCallers := by
-        dsimp only [skel', skelOfAdvSub, nextCoin]
+        dsimp only [skel', skelOfAdvSub, nextCoinDflt]
         rw [P.step2AdvSubShared_numCallers]
         dsimp only [step2AdvSubShared, step2AdvSubCore]
-        rw [(N.hMatch_coin E.dfltCtx).1]
+        rw [(N.coin.hMatch E.dfltCtx).1]
         clear hPow64 hwTime; have := N.hCallers; omega
       hCodeLen := hCodeDflt
       hInstrBits := hBitsDflt
-      sub_adv := fun W_leaf _ _ bChal o => nextAdv W_leaf bChal o
-      sub_coin := nextCoin
-      hMatch_adv := fun W_leaf _ _ bChal o =>
-        P.subMatchesSkel_step2Shared_congr
-          (subMatchesSkel_step2Shared_congr (N.hMatch_coin E.dfltCtx) (N.hMatch_adv W_leaf bChal o)
-            (hCallCoin E.dfltCtx) (hCallAdv W_leaf bChal o) (S_coin E.dfltCtx) (S_adv W_leaf bChal o))
-      hMatch_coin := fun o =>
-        P.subMatchesSkel_step2Shared_congr
-          (subMatchesSkel_step2Shared_congr (N.hMatch_coin E.dfltCtx) (N.hMatch_coin o)
-            (hCallCoin E.dfltCtx) (hCallCoin o) (S_coin E.dfltCtx) (S_coin o))
-      hInstr_dflt := le_rfl
-      hAIn_adv := fun _ _ _ _ _ => P.step2AdvSubShared_aInLen ..
-      hAIn_coin := fun _ => P.step2AdvSubShared_aInLen ..
-      hTime_adv := fun W_leaf _ _ bChal o => by
-        have hC : (N.sub_adv W_leaf bChal o).numCallers ≤ 1 + 6 * j.val := by
-          rw [(N.hMatch_adv W_leaf bChal o).1]; exact N.hCallers
-        have hT1 := hTimeStep2 _ (N.sub_adv W_leaf bChal o).timeBudget hC
-        change (nextAdv W_leaf bChal o).timeBudget ≤ _
-        dsimp only [nextAdv]; rw [P.step2AdvSubShared_timeBudget]
-        dsimp only [step2AdvSubShared, step2AdvSubCore, R', tighten2]; simp only [↓reduceIte]
-        exact le_trans hT1 (chainTime_add_step (N.hTime_adv W_leaf bChal o))
-      hTime_coin := fun o => by
-        have hC : (N.sub_coin o).numCallers ≤ 1 + 6 * j.val := by
-          rw [(N.hMatch_coin o).1]; exact N.hCallers
-        have hT1 := hTimeStep2 _ (N.sub_coin o).timeBudget hC
-        change (nextCoin o).timeBudget ≤ _
-        dsimp only [nextCoin]; rw [P.step2AdvSubShared_timeBudget]
-        dsimp only [step2AdvSubShared, step2AdvSubCore, R', tighten2]; simp only [↓reduceIte]
-        exact le_trans hT1 (chainTime_add_step (N.hTime_coin o))
-      hQB_adv := fun W_leaf _ _ bChal o q_sub hSub () => by
-        dsimp only [nextAdv]
-        rw [P.step2AdvSubShared_comp]
-        have hStep := (step2Shared_isQueryBoundP_restrictAnsAt (E.hSem_adv W_leaf bChal).liftQB
-          (S_adv W_leaf bChal o) (N.hQB_adv W_leaf bChal o q_sub hSub) ()).1
-        exact isQueryBoundP_mono_nat hStep (by clear hPow64 hwTime; omega)
-      hQB_coin := fun o q_sub hSub () => by
-        dsimp only [nextCoin]
-        rw [P.step2AdvSubShared_comp]
-        have hStep := (step2Shared_isQueryBoundP_restrictAnsAt E.hSem_coin.ambSem.liftQB
-          (S_coin o) (N.hQB_coin o q_sub hSub) ()).1
-        exact isQueryBoundP_mono_nat hStep (by clear hPow64 hwTime; omega)
-      hAW_adv := fun W_leaf _ _ bChal hLiftW o q_sub wEx_sub hSub () => by
-        dsimp only [nextAdv]
-        rw [P.step2AdvSubShared_comp]
-        have hqMax0 := (chainGuard_fits_and_slack_le (B_exec := 0) E.hWin E.hℓ E.hqInst E.hW
-          (Nat.zero_le _)).1 hcMapLe hqFLe E.hnRed
-        have hqMax : 258 + (Q_init.wPrimExtra + qF * Q_pre.wPrimExtra + Q_res.wPrimExtra +
-            qF * Q_post.wPrimExtra + Q_cd.wPrimExtra + Q_fin.wPrimExtra) / 2 ≤
-            guardQWordsMax ℓ qep qInst n :=
-          le_trans (Nat.add_le_add_left (Nat.div_le_div_right
-            (by rw [← Nat.mul_assoc 4]; exact hwEx)) 258) hqMax0
-        have hStep := step2Shared_ambPrimWords_restrictAnsAt hLiftW (S_adv W_leaf bChal o)
-          hbI hbPr hbR hbPo hbC hbF hqMax (N.hAW_adv W_leaf bChal hLiftW o q_sub wEx_sub hSub) ()
-        have hQF_nIO : (qF + 1) * (n_red + 1) ≤ (q + 3) * (sessionIOBound ℓ qep n + 1) :=
-          Nat.mul_le_mul (by clear hPow64 hwTime; omega)
-            (Nat.add_le_add_right E.hnRed 1)
-        have hwEx' : Q_init.wPrimExtra + qF * Q_pre.wPrimExtra + Q_res.wPrimExtra +
-            qF * Q_post.wPrimExtra + Q_cd.wPrimExtra + Q_fin.wPrimExtra ≤
-            64 * c_map + 4 * ((q + 3) * (sessionIOBound ℓ qep n + 1)) :=
-          le_trans (by rw [← Nat.mul_assoc 4]; exact hwEx)
-            (Nat.add_le_add_left (Nat.mul_le_mul_left 4 hQF_nIO) _)
-        exact ambPrimWords_mono (by clear hPow64 hwTime; omega)
-          (by
-            have hAdd : 64 * c_acc + 4 * j.val * ((q + 3) * (sessionIOBound ℓ qep n + 1)) +
-                (64 * c_map + 4 * ((q + 3) * (sessionIOBound ℓ qep n + 1))) =
-                64 * (c_acc + c_map) + 4 * (j.val + 1) * ((q + 3) * (sessionIOBound ℓ qep n + 1)) := by
-              ring
-            clear hPow64 hwTime; omega)
-          hStep
-      hAW_coin := fun hLiftW o q_sub wEx_sub hSub () => by
-        dsimp only [nextCoin]
-        rw [P.step2AdvSubShared_comp]
-        have hqMax0 := (chainGuard_fits_and_slack_le (B_exec := 0) E.hWin E.hℓ E.hqInst E.hW
-          (Nat.zero_le _)).1 hcMapLe hqFLe E.hnRed
-        have hqMax : 258 + (Q_init.wPrimExtra + qF * Q_pre.wPrimExtra + Q_res.wPrimExtra +
-            qF * Q_post.wPrimExtra + Q_cd.wPrimExtra + Q_fin.wPrimExtra) / 2 ≤
-            guardQWordsMax ℓ qep qInst n :=
-          le_trans (Nat.add_le_add_left (Nat.div_le_div_right
-            (by rw [← Nat.mul_assoc 4]; exact hwEx)) 258) hqMax0
-        have hStep := step2Shared_ambPrimWords_restrictAnsAt hLiftW (S_coin o)
-          hbI hbPr hbR hbPo hbC hbF hqMax (N.hAW_coin hLiftW o q_sub wEx_sub hSub) ()
-        have hQF_nIO : (qF + 1) * (n_red + 1) ≤ (q + 3) * (sessionIOBound ℓ qep n + 1) :=
-          Nat.mul_le_mul (by clear hPow64 hwTime; omega)
-            (Nat.add_le_add_right E.hnRed 1)
-        have hwEx' : Q_init.wPrimExtra + qF * Q_pre.wPrimExtra + Q_res.wPrimExtra +
-            qF * Q_post.wPrimExtra + Q_cd.wPrimExtra + Q_fin.wPrimExtra ≤
-            64 * c_map + 4 * ((q + 3) * (sessionIOBound ℓ qep n + 1)) :=
-          le_trans (by rw [← Nat.mul_assoc 4]; exact hwEx)
-            (Nat.add_le_add_left (Nat.mul_le_mul_left 4 hQF_nIO) _)
-        exact ambPrimWords_mono (by clear hPow64 hwTime; omega)
-          (by
-            have hAdd : 64 * c_acc + 4 * j.val * ((q + 3) * (sessionIOBound ℓ qep n + 1)) +
-                (64 * c_map + 4 * ((q + 3) * (sessionIOBound ℓ qep n + 1))) =
-                64 * (c_acc + c_map) + 4 * (j.val + 1) * ((q + 3) * (sessionIOBound ℓ qep n + 1)) := by
-              ring
-            clear hPow64 hwTime; omega)
-          hStep
-      hQGame_adv := fun W_leaf _ _ bChal y hy () => by
-        dsimp only [nextAdv]
-        rw [P.step2AdvSubShared_comp]
-        exact (step2Shared_sim_eqOnAnsAt_runAdv2 (P := P_args) (E.hSem_adv W_leaf bChal) hNEOut
-          (hCallAdv W_leaf bChal (E.f_ctx y)) (S_adv W_leaf bChal (E.f_ctx y))
-          htI htPr htR htPo htC htF hQP hSpec.hQOutSem (N.hQGame_adv W_leaf bChal y hy ())
-          (N.hEq_adv W_leaf bChal y hy ()) () (hIn4096 (E.f_ctx y) ())).2
-      hQGame_coin := fun y hy () => by
-        dsimp only [nextCoin]
-        rw [P.step2AdvSubShared_comp]
-        exact (step2Shared_sim_eqOnAnsAt_runAdv2 (P := P_args) E.hSem_coin.ambSem hNEOut
-          (hCallCoin (E.f_ctx y)) (S_coin (E.f_ctx y))
-          htI htPr htR htPo htC htF hQP hSpec.hQOutSem (N.hQGame_coin y hy ())
-          (N.hEq_coin y hy ()) () (hIn4096 (E.f_ctx y) ())).2
-      hEq_adv := fun W_leaf _ _ bChal y hy () => by
-        dsimp only [nextAdv]
-        rw [P.step2AdvSubShared_comp]
-        exact (step2Shared_sim_eqOnAnsAt_runAdv2 (P := P_args) (E.hSem_adv W_leaf bChal) hNEOut
-          (hCallAdv W_leaf bChal (E.f_ctx y)) (S_adv W_leaf bChal (E.f_ctx y))
-          htI htPr htR htPo htC htF hQP hSpec.hQOutSem (N.hQGame_adv W_leaf bChal y hy ())
-          (N.hEq_adv W_leaf bChal y hy ()) () (hIn4096 (E.f_ctx y) ())).1
-      hEq_coin := fun y hy () => by
-        dsimp only [nextCoin]
-        rw [P.step2AdvSubShared_comp]
-        exact (step2Shared_sim_eqOnAnsAt_runAdv2 (P := P_args) E.hSem_coin.ambSem hNEOut
-          (hCallCoin (E.f_ctx y)) (S_coin (E.f_ctx y))
-          htI htPr htR htPo htC htF hQP hSpec.hQOutSem (N.hQGame_coin y hy ())
-          (N.hEq_coin y hy ()) () (hIn4096 (E.f_ctx y) ())).1 }⟩
+      adv := fun W_leaf _ _ bChal =>
+        mkBranch (N.adv W_leaf bChal) (E.hLiftSupp_adv W_leaf bChal) (E.hSem_adv W_leaf bChal)
+      coin := mkBranch N.coin E.hLiftSupp_coin E.hSem_coin.ambSem
+      hInstr_dflt := le_rfl }⟩
 
 private inductive ChainCloser (D_sess : ℕ)
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     (P_out : SessLeafPreds Pt ℓ) where
@@ -4688,21 +4260,6 @@ private inductive ChainCloser (D_sess : ℕ)
       (lc : GuardedLeafClosersAt D_sess E gh P_out)
 
 private def ChainCloser.OracleCert {D_sess : ℕ}
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf P_out : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     {E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim}
     (CL : ChainCloser D_sess E P_out)
@@ -4726,21 +4283,6 @@ private def ChainCloser.OracleCert {D_sess : ℕ}
         q_chal_max (c_base + sessionPrimCap ℓ qep qInst) D_sem
 
 private def ChainCloser.CoinCert {D_sess : ℕ}
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf P_out : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     {E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim}
     (CL : ChainCloser D_sess E P_out)
@@ -4758,24 +4300,31 @@ private def ChainCloser.CoinCert {D_sess : ℕ}
         (sessionDescH D_sess D_base)
         (c_base + sessionPrimCap ℓ qep qInst) D_sem
 
+end ChainEngineSteps
+
+section ChainEngineClosers
+
+variable
+  {ℓ : ℕ} {Pt : Type}
+  [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  {ι₀ Ctx Y : Type} {S₀ : OracleSpec.{0, 0} ι₀}
+  [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
+  {bS₀ : S₀.Domain → ℕ} {P_args : SessPrimArgs ℓ Pt} {ambImpl : QueryImpl S₀ ProbComp}
+  {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
+  {oa_ext : ProbComp Y} {idA_ext idB_ext : Y → IdentityKey} {s_ext : Y → BitVec 256}
+  {A_ext : Y → SessAdv ℓ} {P_leaf P_out : SessLeafPreds Pt ℓ}
+  {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
+
+private theorem guardTime_le_of_slack {a b c d e : ℕ} (hSlack : b + c ≤ d) (hTot : a + d ≤ e) :
+    a + b + c ≤ e := by omega
+
+private theorem guardDesc_le_of_slack {a e : ℕ} (hTot : a + sessGuardDescSlack ≤ e) :
+    a + 1050000 ≤ e :=
+  le_trans (Nat.add_le_add_left (by unfold sessGuardDescSlack; decide) _) hTot
+
 /-- Top-level oracle-leaf closer (`ChainNode → CL.OracleCert`) via `closeAdvSub` or `guardCloseAdvSub`
 + `eqOnAnsAt_simPrimAdv_capInrChal_of_isQueryBoundP`. -/
 private theorem chainCloseAdv
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf P_out : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     {P : StageRelocPolicy} (B : SessRelocBudget P)
@@ -4805,6 +4354,7 @@ private theorem chainCloseAdv
     (hqdLe : quadCoeff ≤ 72)
     (hInstrLe : instrAcc ≤ B.maxInstr) :
     CL.OracleCert W_leaf bChal q_chal_max (fun y => A_sem y ()) := by
+  let bA := N.adv W_leaf bChal
   let nIO := sessionIOBound ℓ qep n
   let slotWords := sessionChainSlotWords w ℓ q nIO
   obtain ⟨G_geom, _, _, hBuf⟩ := sessionChainGeom_of_widthOK E.hWin E.hℓ E.hqInst E.hW
@@ -4847,18 +4397,16 @@ private theorem chainCloseAdv
     have hCL := N.hCodeLen; have hd8 := N.hd_le
     have hd58 : d * B.codeSlack ≤ 8 * B.codeSlack := Nat.mul_le_mul_right _ hd8
     have hNum : 8 * B.codeSlack + 4 * 2 ^ 192 + 50000 < immCapC := B.hCodeImm
-    dsimp only [prol]
-    clear hPow64 hPow192
-    omega
+    dsimp only [prol]; clear hPow64 hPow192; omega
   have hProlNoChal := E.hProlAdv_noChal W_leaf bChal
   have hQB0 := E.hProlAdv_qb W_leaf bChal
-    (fun o => (N.sub_adv W_leaf bChal o).comp ()) c_acc
+    (fun o => (bA.sub o).comp ()) c_acc
     (fun o q_sub hSub =>
-      isQueryBoundP_mono_pred (N.hQB_adv W_leaf bChal o q_sub hSub ())
+      isQueryBoundP_mono_pred (bA.hQB o q_sub hSub ())
         (by rintro (_ | (_ | _)) h <;> simp [liftPred, clsPredTwoSum] at h ⊢) le_rfl)
   rw [← hProlCompEq] at hProlNoChal hQB0
-  have hSubTime : ∀ o, (N.sub_adv W_leaf bChal o).timeBudget ≤ prol.subTime o :=
-    fun o => le_trans (N.hTime_adv W_leaf bChal o)
+  have hSubTime : ∀ o, (bA.sub o).timeBudget ≤ prol.subTime o :=
+    fun o => le_trans (bA.hTime o)
       (le_trans (by dsimp only [chainExtraTime, nIO]; exact (by ring : _ = _).le) (hProlSubT o))
   have hT_le :
       (8 + prol.totalBudget +
@@ -4886,93 +4434,50 @@ private theorem chainCloseAdv
     Nat.add_le_add E.hc_exec_le hcAccCap
   have hLeafSem : ∀ y ∈ support oa_ext,
       eqOnAnsAt (spec := W_leaf) bChal
-        (simulateQ (simPrimAdv ambImpl W_leaf)
-          (capInrChal q_chal ((N.sub_adv W_leaf bChal (E.f_ctx y)).comp ())))
+        (simulateQ (simPrimAdv ambImpl W_leaf) (capInrChal q_chal ((bA.sub (E.f_ctx y)).comp ())))
         (A_sem y ()) :=
     fun y hy =>
       (eqOnAnsAt_simPrimAdv_capInrChal_of_isQueryBoundP ambImpl
-        (N.hQGame_adv W_leaf bChal y hy ())).trans (N.hEq_adv W_leaf bChal y hy ())
+        (bA.hQGame y hy ())).trans (bA.hEq y hy ())
   cases CL with
   | unguarded _ =>
       obtain ⟨g, hQChal, hQPrim, hTgt, hEqG⟩ :=
         closeAdvSub (E.AE_adv W_leaf bChal) (E.hSimAmbEq_adv W_leaf bChal) G_geom N.hd_le hLawW
           (shortAnsNonemptyAt_sum E.hNES₀ hNEW) hSigmaW hAnsWLe hSlotQA hSlotAns hBufQA hFitQA
-          prol N.skel (N.sub_adv W_leaf bChal) hProlCB (N.hMatch_adv W_leaf bChal)
-          (N.hAIn_adv W_leaf bChal) hSubTime
+          prol N.skel bA.sub hProlCB bA.hMatch bA.hAIn hSubTime
           (c_exec + c_acc) q_chal hFitQPrim hFitQChal hCallersFit
           (by clear hPow64 hPow192; omega) hProlNoChal hQB0
       rw [hProlCompEq] at hEqG
-      exact ⟨fun o => capInrChal q_chal ((N.sub_adv W_leaf bChal o).comp ()),
+      exact ⟨fun o => capInrChal q_chal ((bA.sub o).comp ()),
         g, _, _, q_chal, c_exec + c_acc,
         hqChalMax, hT_le, hQ_le, hD_le, hQChal, hQPrim, hTgt, hEqG, hLeafSem⟩
   | guarded gh _ =>
       obtain ⟨_, hEllFit, hAbortFit, hSlackLe⟩ :=
         chainGuard_fits_and_slack_le E.hWin E.hℓ E.hqInst E.hW gh.hBExecLe
-      have hwExChain : 64 * c_acc + 4 * d * ((q + 3) * (nIO + 1)) ≤
-          192 * sessionCostSum ℓ qep qInst + 32 * ((qInst + 3) * (nIO + 1)) :=
-        Nat.add_le_add
-          (calc 64 * c_acc ≤ 64 * (3 * sessionCostSum ℓ qep qInst) :=
-                  Nat.mul_le_mul_left 64 hcAccLe
-            _ = 192 * sessionCostSum ℓ qep qInst := by ring)
-          (calc 4 * d * ((q + 3) * (nIO + 1))
-              ≤ (4 * 8) * ((qInst + 3) * (nIO + 1)) :=
-                Nat.mul_le_mul (Nat.mul_le_mul_left 4 N.hd_le)
-                  (Nat.mul_le_mul_right _ (Nat.add_le_add_right E.hqInst 3))
-            _ = 32 * ((qInst + 3) * (nIO + 1)) := by ring)
       have hGuardB := gh.hProlAdv_guardB W_leaf bChal
-        (fun o => capInrChal q_chal ((N.sub_adv W_leaf bChal o).comp ()))
-        hcAccLe hwExChain
+        (fun o => capInrChal q_chal ((bA.sub o).comp ()))
+        hcAccLe (chain_wEx_le E.hqInst hcAccLe N.hd_le)
         (fun o q_sub wEx_sub hSub =>
           ambPrimWords_capInrChal q_chal _
-            (N.hAW_adv W_leaf bChal (gh.hLiftW_adv W_leaf bChal) o q_sub wEx_sub hSub ()))
+            (bA.hAW (gh.hLiftW_adv W_leaf bChal) o q_sub wEx_sub hSub ()))
       rw [← hProlCompEq] at hGuardB
       obtain ⟨g', hQChal, hQPrim, hTgt, hEqG⟩ :=
         guardCloseAdvSub gh.kindAdv (gh.hSpecAdv W_leaf bChal) gh.hPtEq gh.hkPt
           (E.AE_adv W_leaf bChal) (E.hSimAmbEq_adv W_leaf bChal) G_geom N.hd_le hLawW
           (shortAnsNonemptyAt_sum E.hNES₀ hNEW) (shortAnsNonemptyAt_sum gh.hNE_head hNEW)
           hSigmaW hAnsWLe hSlotQA hSlotAns hBufQA hFitQA
-          prol N.skel (N.sub_adv W_leaf bChal) hProlCB (N.hMatch_adv W_leaf bChal)
-          (N.hAIn_adv W_leaf bChal) hSubTime
+          prol N.skel bA.sub hProlCB bA.hMatch bA.hAIn hSubTime
           (c_exec + c_acc) q_chal hFitQPrim hFitQChal hCallersFit gh.hrA hEllFit
           hProgLenSmall hAbortFit hProlNoChal hQB0 hGuardB
       rw [hProlCompEq] at hEqG
-      have hT_le' :
-          8 + prol.totalBudget +
-            (q_chal * topChalStepCost w (N.skel.numCallers + prol.numCallers) n_W nAns_W + 10) +
-            guardChainB0 ℓ qep qInst n gh.B_exec +
-            abortOnceCost w ℓ (guardQLenMax w ℓ qep qInst n) ≤
-          sessionTimeH ℓ qep qInst T_base n := by
-        refine le_trans ?_ hT_le
-        unfold sessGuardTimeSlack
-        rw [Nat.add_assoc (8 + _ + _)]
-        exact Nat.add_le_add_left hSlackLe _
-      have hD_le' :
-          natFieldBits r_A + prol.instrBitsBound + N.skel.instrBitsBound +
-            500 * (515 + 2 * (N.skel.numCallers + prol.numCallers)) + 800 + 1050000 ≤
-          sessionDescH B.D_sess D_base :=
-        le_trans (Nat.add_le_add_left (by unfold sessGuardDescSlack; decide) _) hD_le
-      exact ⟨fun o => capInrChal q_chal ((N.sub_adv W_leaf bChal o).comp ()),
+      exact ⟨fun o => capInrChal q_chal ((bA.sub o).comp ()),
         g', _, _, q_chal, c_exec + c_acc,
-        hqChalMax, hT_le', hQ_le, hD_le', hQChal, hQPrim, hTgt, hEqG, hLeafSem⟩
+        hqChalMax, guardTime_le_of_slack hSlackLe hT_le, hQ_le, guardDesc_le_of_slack hD_le,
+        hQChal, hQPrim, hTgt, hEqG, hLeafSem⟩
 
 /-- Top-level 1-stage PRG distinguisher closer (`ChainNodeHonest → CL.CoinCert`) via `closeCoin1`
 or `guardCloseCoin1`. -/
 private theorem chainCloseCoin1
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf P_out : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     {P : StageRelocPolicy} (B : SessRelocBudget P)
@@ -5041,8 +4546,7 @@ private theorem chainCloseCoin1
       (by
         unfold sessPhaseTimeStd
         exact Nat.add_le_add
-          (Nat.add_le_add
-            (le_rfl)
+          (Nat.add_le_add le_rfl
             (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (by decide : 1024 ≤ 2048))))
           (by decide : 1024 ≤ 2048))
   let dIn₀ := dIn (0, 0)
@@ -5093,25 +4597,23 @@ private theorem chainCloseCoin1
       IsQueryBoundP
         (simulateQ (restrictAnsAt (spec := S₀) bS₀)
           (prol.comp rc >>= fun o =>
-            ambCoinEval1 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.sub_coin o).comp
+            ambCoinEval1 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.coin.sub o).comp
               (toIn o rc) qF))
         (fun q' => liftPred (clsPredOne 0) q' = true) (c_exec + (c_acc + c_map)) := by
     intro rc
-    have hComp := E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers
-      hCallerLe64 chainExtraTime (c_acc + c_map) rc
-    rw [hComp]
+    rw [E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers hCallerLe64 chainExtraTime (c_acc + c_map) rc]
     exact E.hProlCoin_qb rc
-      (fun o => ambCoinEval1 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.sub_coin o).comp
+      (fun o => ambCoinEval1 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.coin.sub o).comp
         (toIn o rc) qF)
       (c_acc + c_map)
       (fun o q_sub hSub => by
         have hC := coin1_isQueryBoundP_restrictAnsAt E.hSem_coin.liftQB S_c1 o
-          (N.hQB_coin o q_sub hSub ()) rc
+          (N.coin.hQB o q_sub hSub ()) rc
         exact isQueryBoundP_mono_pred hC
           (by rintro (_ | _) h <;> simp [liftPred, clsPredOne] at h ⊢)
           (by clear hPow64 hPow192 hwTime1; omega))
-  have hSubTime : ∀ o, (N.sub_coin o).timeBudget ≤ prol.subTime o :=
-    fun o => le_trans (N.hTime_coin o)
+  have hSubTime : ∀ o, (N.coin.sub o).timeBudget ≤ prol.subTime o :=
+    fun o => le_trans (N.coin.hTime o)
       (le_trans (by dsimp only [chainExtraTime, nIO]; exact (by ring : _ = _).le) (hProlSubT o))
   have hT_le :
       let cBase := N.skel.numCallers + prol.numCallers
@@ -5145,135 +4647,66 @@ private theorem chainCloseCoin1
     Nat.add_le_add E.hc_exec_le hTotCap
   have hLeafSem : ∀ y ∈ support oa_ext, ∀ rc : BitVec 256 × BitVec 256,
       simulateQ (simPrimCoin ambImpl)
-        (ambCoinEval1 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.sub_coin (E.f_ctx y)).comp
+        (ambCoinEval1 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.coin.sub (E.f_ctx y)).comp
           (toIn (E.f_ctx y) rc) qF) =
       runCoin P_args (gameOf G_in) (dIn rc) () w qF c_map R (A_sem y) (toIn (E.f_ctx y) rc) :=
     fun y hy rc =>
       coin1_sim_eq_runCoin (P := P_args) E.hSem_coin S_c1 hStepPred htI htS htF hQP
-        (E.f_ctx y) (N.hEq_coin y hy ()) rc
+        (E.f_ctx y) (N.coin.hEq y hy ()) rc
   cases CL with
   | unguarded _ =>
       obtain ⟨g, hQPrim, hTgt, hEqG⟩ :=
-        closeCoin1Tight E.CE_coin j G_geom E.hNES₀ prol N.skel N.sub_coin hProlCB N.hMatch_coin
-          N.hAIn_coin hSubTime R' hr' ws toIn inMode qF
+        closeCoin1Tight E.CE_coin j G_geom E.hNES₀ prol N.skel N.coin.sub hProlCB N.coin.hMatch
+          N.coin.hAIn hSubTime R' hr' ws toIn inMode qF
           Q_init Q_step Q_fin S_c1 (c_exec + (c_acc + c_map)) hFitQPrim hCallersFit
           (by clear hPow64 hPow192 hwTime1; omega) hQBPrim
-      exact ⟨fun o rc => ambCoinEval1 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.sub_coin o).comp
+      exact ⟨fun o rc => ambCoinEval1 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.coin.sub o).comp
           (toIn o rc) qF,
         g, _, _, c_exec + (c_acc + c_map), hT_le, hQ_le, hD_le, hQPrim, hTgt,
         fun rc hrc => by
-          have hComp := E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers
-            hCallerLe64 chainExtraTime (c_acc + c_map) rc
-          rw [← hComp]
+          rw [← E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers hCallerLe64 chainExtraTime (c_acc + c_map) rc]
           exact hEqG rc hrc,
         hLeafSem⟩
   | guarded gh _ =>
-      obtain ⟨hKqFit, hEllFit, hAbortFit, hSlackLe⟩ :=
+      obtain ⟨_, hEllFit, hAbortFit, hSlackLe⟩ :=
         chainGuard_fits_and_slack_le E.hWin E.hℓ E.hqInst E.hW gh.hBExecLe
-      have hqMax : 258 + (Q_init.wPrimExtra + qF * Q_step.wPrimExtra + Q_fin.wPrimExtra) / 2 ≤
-          guardQWordsMax ℓ qep qInst n :=
-        le_trans (Nat.add_le_add_left (Nat.div_le_div_right
-          (by rw [← Nat.mul_assoc 4]; exact hwEx)) 258) (hKqFit hcMapLe hqFLe E.hnRed)
-      have hQF_nIO : (qF + 1) * (n_red + 1) ≤ (q + 3) * (nIO + 1) :=
-        Nat.mul_le_mul (by clear hPow64 hPow192 hwTime1; omega) (Nat.add_le_add_right E.hnRed 1)
-      have hwExStep : Q_init.wPrimExtra + qF * Q_step.wPrimExtra + Q_fin.wPrimExtra ≤
-          64 * c_map + 4 * ((q + 3) * (nIO + 1)) :=
-        le_trans (by rw [← Nat.mul_assoc 4]; exact hwEx)
-          (Nat.add_le_add_left (Nat.mul_le_mul_left 4 hQF_nIO) _)
-      have hwExChain : 64 * (c_acc + c_map) + 4 * (j.val + 1) * ((q + 3) * (nIO + 1)) ≤
-          192 * sessionCostSum ℓ qep qInst + 32 * ((qInst + 3) * (nIO + 1)) :=
-        Nat.add_le_add
-          (calc 64 * (c_acc + c_map) ≤ 64 * (3 * sessionCostSum ℓ qep qInst) :=
-                  Nat.mul_le_mul_left 64 hcAccLe
-            _ = 192 * sessionCostSum ℓ qep qInst := by ring)
-          (calc 4 * (j.val + 1) * ((q + 3) * (nIO + 1))
-              ≤ (4 * 8) * ((qInst + 3) * (nIO + 1)) :=
-                Nat.mul_le_mul (Nat.mul_le_mul_left 4 j.isLt)
-                  (Nat.mul_le_mul_right _ (Nat.add_le_add_right E.hqInst 3))
-            _ = 32 * ((qInst + 3) * (nIO + 1)) := by ring)
+      obtain ⟨hqMax, hWExMono⟩ := step_wEx_bounds E (c_acc := c_acc) (d := j.val) hqFLe hcMapLe hwEx
       have hGuardB : ∀ rc : BitVec 256 × BitVec 256,
           (BitCodec.encode rc).length ≤ sessionWireMin →
           CompGuardBudget (clsPredOne 0) gh.isScannedCoin (guardQLenMax w ℓ qep qInst n) w
             (simulateQ (restrictAnsAt (spec := S₀) bS₀)
               (prol.comp rc >>= fun o =>
-                ambCoinEval1 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.sub_coin o).comp
+                ambCoinEval1 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.coin.sub o).comp
                   (toIn o rc) qF))
             (guardChainB0 ℓ qep qInst n gh.B_exec) := by
         intro rc hrc
-        have hComp := E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers
-          hCallerLe64 chainExtraTime (c_acc + c_map) rc
-        rw [hComp]
+        rw [E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers hCallerLe64 chainExtraTime (c_acc + c_map) rc]
         exact gh.hProlCoin_guardB rc hrc
-          (fun o => ambCoinEval1 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.sub_coin o).comp
+          (fun o => ambCoinEval1 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.coin.sub o).comp
             (toIn o rc) qF)
-          hcAccLe hwExChain
-          (fun o q_sub wEx_sub hSub => by
-            have hC := coin1_ambPrimWords_restrictAnsAt gh.hLiftW_topCoin S_c1
-              hbI hbS hbF hqMax o (N.hAW_coin gh.hLiftW_coin o q_sub wEx_sub hSub ()) rc
-            exact ambPrimWords_mono (by clear hPow64 hPow192 hwTime1; omega)
-              (by
-                dsimp only [nIO] at hwExStep ⊢
-                have hAdd : 64 * c_acc + 4 * j.val * ((q + 3) * (sessionIOBound ℓ qep n + 1)) +
-                    (64 * c_map + 4 * ((q + 3) * (sessionIOBound ℓ qep n + 1))) =
-                    64 * (c_acc + c_map) +
-                      4 * (j.val + 1) * ((q + 3) * (sessionIOBound ℓ qep n + 1)) := by ring
-                clear hPow64 hPow192 hwTime1; omega)
-              hC)
+          hcAccLe (chain_wEx_le E.hqInst hcAccLe j.isLt)
+          (fun o q_sub wEx_sub hSub =>
+            ambPrimWords_mono (by clear hPow64 hPow192 hwTime1; omega) (hWExMono wEx_sub)
+              (coin1_ambPrimWords_restrictAnsAt gh.hLiftW_topCoin S_c1
+                hbI hbS hbF hqMax o (N.coin.hAW gh.hLiftW_coin o q_sub wEx_sub hSub ()) rc))
       obtain ⟨g', hQPrim, hTgt, hEqG⟩ :=
         guardCloseCoin1Tight gh.kindCoin gh.hSpecCoin gh.hPtEq gh.hkPt E.CE_coin j G_geom
-          E.hNES₀ gh.hNE_head prol N.skel N.sub_coin hProlCB N.hMatch_coin N.hAIn_coin hSubTime
+          E.hNES₀ gh.hNE_head prol N.skel N.coin.sub hProlCB N.coin.hMatch N.coin.hAIn hSubTime
           R' hr' ws toIn inMode qF Q_init Q_step Q_fin S_c1 (c_exec + (c_acc + c_map))
           hFitQPrim hCallersFit gh.hrA hEllFit hProgLenSmall hAbortFit hQBPrim hGuardB
-      have hT_le' :
-          let cBase := N.skel.numCallers + prol.numCallers
-          8 + prol.totalBudget +
-            (1 + stageInStepBound w inMode + coinPhaseCost w (cBase + 2) R'.tInit Q_init +
-              qF * (21 * n_in + coinPhaseCost w (cBase + 2) R'.tStep Q_step + 20) +
-              coinPhaseCost w (cBase + 2) R'.tFin Q_fin + 35) +
-            guardChainB0 ℓ qep qInst n gh.B_exec +
-            abortOnceCost w ℓ (guardQLenMax w ℓ qep qInst n) ≤
-          sessionTimeH ℓ qep qInst T_base n := by
-        intro cBase
-        refine le_trans ?_ hT_le
-        unfold sessGuardTimeSlack
-        rw [Nat.add_assoc (8 + _ + _)]
-        exact Nat.add_le_add_left hSlackLe _
-      have hD_le' :
-          natFieldBits r_A + prol.instrBitsBound + N.skel.instrBitsBound +
-            relocTransducer1BitsCoinTight R' +
-            500 * stageInCodeLen w inMode +
-            500 * (527 + 2 * (N.skel.numCallers + prol.numCallers)) +
-            500 + 1050000 ≤
-          sessionDescH B.D_sess D_base :=
-        le_trans (Nat.add_le_add_left (by unfold sessGuardDescSlack; decide) _) hD_le
-      exact ⟨fun o rc => ambCoinEval1 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.sub_coin o).comp
+      exact ⟨fun o rc => ambCoinEval1 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.coin.sub o).comp
           (toIn o rc) qF,
-        g', _, _, c_exec + (c_acc + c_map), hT_le', hQ_le, hD_le', hQPrim, hTgt,
+        g', _, _, c_exec + (c_acc + c_map),
+        guardTime_le_of_slack hSlackLe hT_le, hQ_le, guardDesc_le_of_slack hD_le,
+        hQPrim, hTgt,
         fun rc hrc => by
-          have hComp := E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers
-            hCallerLe64 chainExtraTime (c_acc + c_map) rc
-          rw [← hComp]
+          rw [← E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers hCallerLe64 chainExtraTime (c_acc + c_map) rc]
           exact hEqG rc hrc,
         hLeafSem⟩
 
 /-- Top-level 2-stage PRG distinguisher closer (`ChainNode → CL.CoinCert`) via `closeCoin2`
 or `guardCloseCoin2`. -/
 private theorem chainCloseCoin2
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ι₀ Ctx Y : Type}
-    {S₀ : OracleSpec.{0, 0} ι₀}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bS₀ : S₀.Domain → ℕ}
-    {P_args : SessPrimArgs ℓ Pt}
-    {ambImpl : QueryImpl S₀ ProbComp}
-    {w n qep q qInst T_base D_base c_exec c_base n_red nAns_sess r_A : ℕ}
-    {oa_ext : ProbComp Y}
-    {idA_ext idB_ext : Y → IdentityKey}
-    {s_ext : Y → BitVec 256}
-    {A_ext : Y → SessAdv ℓ}
-    {P_leaf P_out : SessLeafPreds Pt ℓ}
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     (E : SessionChainEnv (Ctx := Ctx) S₀ bS₀ P_args ambImpl w n qep q qInst T_base D_base c_exec
       c_base n_red nAns_sess r_A oa_ext idA_ext idB_ext s_ext A_ext P_leaf bPrim)
     {P : StageRelocPolicy} (B : SessRelocBudget P)
@@ -5411,25 +4844,23 @@ private theorem chainCloseCoin2
       IsQueryBoundP
         (simulateQ (restrictAnsAt (spec := S₀) bS₀)
           (prol.comp rc >>= fun o =>
-            ambCoinEval2 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.sub_coin o).comp
+            ambCoinEval2 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.coin.sub o).comp
               (toIn o rc) qF qF))
         (fun q' => liftPred (clsPredOne 0) q' = true) (c_exec + (c_acc + c_map)) := by
     intro rc
-    have hComp := E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers
-      hCallerLe64 chainExtraTime (c_acc + c_map) rc
-    rw [hComp]
+    rw [E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers hCallerLe64 chainExtraTime (c_acc + c_map) rc]
     exact E.hProlCoin_qb rc
-      (fun o => ambCoinEval2 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.sub_coin o).comp
+      (fun o => ambCoinEval2 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.coin.sub o).comp
         (toIn o rc) qF qF)
       (c_acc + c_map)
       (fun o q_sub hSub => by
         have hC := coin2_isQueryBoundP_restrictAnsAt E.hSem_coin.liftQB S_c2 o
-          (N.hQB_coin o q_sub hSub ()) rc
+          (N.coin.hQB o q_sub hSub ()) rc
         exact isQueryBoundP_mono_pred hC
           (by rintro (_ | _) h <;> simp [liftPred, clsPredOne] at h ⊢)
           (by clear hPow64 hPow192 hwTime; omega))
-  have hSubTime : ∀ o, (N.sub_coin o).timeBudget ≤ prol.subTime o :=
-    fun o => le_trans (N.hTime_coin o)
+  have hSubTime : ∀ o, (N.coin.sub o).timeBudget ≤ prol.subTime o :=
+    fun o => le_trans (N.coin.hTime o)
       (le_trans (by dsimp only [chainExtraTime, nIO]; exact (by ring : _ = _).le) (hProlSubT o))
   have hT_le :
       let cBase := N.skel.numCallers + prol.numCallers
@@ -5472,125 +4903,65 @@ private theorem chainCloseCoin2
     Nat.add_le_add E.hc_exec_le hTotCap
   have hLeafSem : ∀ y ∈ support oa_ext, ∀ rc : BitVec 256 × BitVec 256,
       simulateQ (simPrimCoin ambImpl)
-        (ambCoinEval2 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.sub_coin (E.f_ctx y)).comp
+        (ambCoinEval2 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.coin.sub (E.f_ctx y)).comp
           (toIn (E.f_ctx y) rc) qF qF) =
       runCoin2 P_args (gameOf G_in) (dIn rc) () w qF c_map R (A_sem y) (toIn (E.f_ctx y) rc) :=
     fun y hy rc =>
       coin2_sim_eq_runCoin2 (P := P_args) E.hSem_coin S_c2 htI htPr htR htPo htC htF hQP
-        (E.f_ctx y) (N.hEq_coin y hy ()) rc
+        (E.f_ctx y) (N.coin.hEq y hy ()) rc
   cases CL with
   | unguarded _ =>
       obtain ⟨g, hQPrim, hTgt, hEqG⟩ :=
-        closeCoin2 E.CE_coin j G_geom E.hNES₀ prol N.skel N.sub_coin hProlCB N.hMatch_coin
-          N.hAIn_coin hSubTime R' hr' ws toIn inMode qF qF
+        closeCoin2 E.CE_coin j G_geom E.hNES₀ prol N.skel N.coin.sub hProlCB N.coin.hMatch
+          N.coin.hAIn hSubTime R' hr' ws toIn inMode qF qF
           Q_init Q_pre Q_res Q_post Q_cd Q_fin S_c2 (c_exec + (c_acc + c_map)) hFitQPrim hCallersFit
           (by clear hPow64 hPow192 hwTime; omega) hQBPrim
-      exact ⟨fun o rc => ambCoinEval2 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.sub_coin o).comp
+      exact ⟨fun o rc => ambCoinEval2 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.coin.sub o).comp
           (toIn o rc) qF qF,
         g, _, _, c_exec + (c_acc + c_map), hT_le, hQ_le, hD_le, hQPrim, hTgt,
         fun rc hrc => by
-          have hComp := E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers
-            hCallerLe64 chainExtraTime (c_acc + c_map) rc
-          rw [← hComp]
+          rw [← E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers hCallerLe64 chainExtraTime (c_acc + c_map) rc]
           exact hEqG rc hrc,
         hLeafSem⟩
   | guarded gh _ =>
-      obtain ⟨hKqFit, hEllFit, hAbortFit, hSlackLe⟩ :=
+      obtain ⟨_, hEllFit, hAbortFit, hSlackLe⟩ :=
         chainGuard_fits_and_slack_le E.hWin E.hℓ E.hqInst E.hW gh.hBExecLe
-      have hqMax : 258 + (Q_init.wPrimExtra + qF * Q_pre.wPrimExtra + Q_res.wPrimExtra +
-          qF * Q_post.wPrimExtra + Q_cd.wPrimExtra + Q_fin.wPrimExtra) / 2 ≤
-          guardQWordsMax ℓ qep qInst n :=
-        le_trans (Nat.add_le_add_left (Nat.div_le_div_right
-          (by rw [← Nat.mul_assoc 4]; exact hwEx)) 258) (hKqFit hcMapLe hqFLe E.hnRed)
-      have hQF_nIO : (qF + 1) * (n_red + 1) ≤ (q + 3) * (nIO + 1) :=
-        Nat.mul_le_mul (by clear hPow64 hPow192 hwTime; omega) (Nat.add_le_add_right E.hnRed 1)
-      have hwExStep : Q_init.wPrimExtra + qF * Q_pre.wPrimExtra + Q_res.wPrimExtra +
-          qF * Q_post.wPrimExtra + Q_cd.wPrimExtra + Q_fin.wPrimExtra ≤
-          64 * c_map + 4 * ((q + 3) * (nIO + 1)) :=
-        le_trans (by rw [← Nat.mul_assoc 4]; exact hwEx)
-          (Nat.add_le_add_left (Nat.mul_le_mul_left 4 hQF_nIO) _)
-      have hwExChain : 64 * (c_acc + c_map) + 4 * (j.val + 1) * ((q + 3) * (nIO + 1)) ≤
-          192 * sessionCostSum ℓ qep qInst + 32 * ((qInst + 3) * (nIO + 1)) :=
-        Nat.add_le_add
-          (calc 64 * (c_acc + c_map) ≤ 64 * (3 * sessionCostSum ℓ qep qInst) :=
-                  Nat.mul_le_mul_left 64 hcAccLe
-            _ = 192 * sessionCostSum ℓ qep qInst := by ring)
-          (calc 4 * (j.val + 1) * ((q + 3) * (nIO + 1))
-              ≤ (4 * 8) * ((qInst + 3) * (nIO + 1)) :=
-                Nat.mul_le_mul (Nat.mul_le_mul_left 4 j.isLt)
-                  (Nat.mul_le_mul_right _ (Nat.add_le_add_right E.hqInst 3))
-            _ = 32 * ((qInst + 3) * (nIO + 1)) := by ring)
+      obtain ⟨hqMax, hWExMono⟩ := step_wEx_bounds E (c_acc := c_acc) (d := j.val) hqFLe hcMapLe hwEx
       have hGuardB : ∀ rc : BitVec 256 × BitVec 256,
           (BitCodec.encode rc).length ≤ sessionWireMin →
           CompGuardBudget (clsPredOne 0) gh.isScannedCoin (guardQLenMax w ℓ qep qInst n) w
             (simulateQ (restrictAnsAt (spec := S₀) bS₀)
               (prol.comp rc >>= fun o =>
-                ambCoinEval2 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.sub_coin o).comp
+                ambCoinEval2 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.coin.sub o).comp
                   (toIn o rc) qF qF))
             (guardChainB0 ℓ qep qInst n gh.B_exec) := by
         intro rc hrc
-        have hComp := E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers
-          hCallerLe64 chainExtraTime (c_acc + c_map) rc
-        rw [hComp]
+        rw [E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers hCallerLe64 chainExtraTime (c_acc + c_map) rc]
         exact gh.hProlCoin_guardB rc hrc
-          (fun o => ambCoinEval2 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.sub_coin o).comp
+          (fun o => ambCoinEval2 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.coin.sub o).comp
             (toIn o rc) qF qF)
-          hcAccLe hwExChain
-          (fun o q_sub wEx_sub hSub => by
-            have hC := coin2_ambPrimWords_restrictAnsAt gh.hLiftW_topCoin S_c2
-              hbI hbPr hbR hbPo hbC hbF hqMax o (N.hAW_coin gh.hLiftW_coin o q_sub wEx_sub hSub ()) rc
-            exact ambPrimWords_mono (by clear hPow64 hPow192 hwTime; omega)
-              (by
-                dsimp only [nIO] at hwExStep ⊢
-                have hAdd : 64 * c_acc + 4 * j.val * ((q + 3) * (sessionIOBound ℓ qep n + 1)) +
-                    (64 * c_map + 4 * ((q + 3) * (sessionIOBound ℓ qep n + 1))) =
-                    64 * (c_acc + c_map) +
-                      4 * (j.val + 1) * ((q + 3) * (sessionIOBound ℓ qep n + 1)) := by ring
-                clear hPow64 hPow192 hwTime; omega)
-              hC)
+          hcAccLe (chain_wEx_le E.hqInst hcAccLe j.isLt)
+          (fun o q_sub wEx_sub hSub =>
+            ambPrimWords_mono (by clear hPow64 hPow192 hwTime; omega) (hWExMono wEx_sub)
+              (coin2_ambPrimWords_restrictAnsAt gh.hLiftW_topCoin S_c2
+                hbI hbPr hbR hbPo hbC hbF hqMax o (N.coin.hAW gh.hLiftW_coin o q_sub wEx_sub hSub ()) rc))
       obtain ⟨g', hQPrim, hTgt, hEqG⟩ :=
         guardCloseCoin2 gh.kindCoin gh.hSpecCoin gh.hPtEq gh.hkPt E.CE_coin j G_geom
-          E.hNES₀ gh.hNE_head prol N.skel N.sub_coin hProlCB N.hMatch_coin N.hAIn_coin hSubTime
+          E.hNES₀ gh.hNE_head prol N.skel N.coin.sub hProlCB N.coin.hMatch N.coin.hAIn hSubTime
           R' hr' ws toIn inMode qF qF Q_init Q_pre Q_res Q_post Q_cd Q_fin S_c2
           (c_exec + (c_acc + c_map)) hFitQPrim hCallersFit gh.hrA hEllFit hProgLenSmall hAbortFit
           hQBPrim hGuardB
-      have hT_le' :
-          let cBase := N.skel.numCallers + prol.numCallers
-          8 + prol.totalBudget +
-            (3 + stageInStepBound w inMode + coinPhaseCost w (cBase + 5) R'.tInit Q_init +
-              qF * (21 * n_in + coinPhaseCost w (cBase + 5) R'.tPre Q_pre + 11 * nAns_in + 45) +
-              (10 + coinPhaseCost w (cBase + 5) R'.tRes Q_res) +
-              qF * (21 * n_in + coinPhaseCost w (cBase + 5) R'.tPost Q_post + 20) +
-              25 + coinPhaseCost w (cBase + 5) R'.tCD Q_cd +
-              coinPhaseCost w (cBase + 5) R'.tFin Q_fin + 20) +
-            guardChainB0 ℓ qep qInst n gh.B_exec +
-            abortOnceCost w ℓ (guardQLenMax w ℓ qep qInst n) ≤
-          sessionTimeH ℓ qep qInst T_base n := by
-        intro cBase
-        refine le_trans ?_ hT_le
-        unfold sessGuardTimeSlack
-        rw [Nat.add_assoc (8 + _ + _)]
-        exact Nat.add_le_add_left hSlackLe _
-      have hD_le' :
-          natFieldBits r_A + prol.instrBitsBound + N.skel.instrBitsBound +
-            (ramProgramBits R'.initP + ramProgramBits R'.handlePreP + ramProgramBits R'.resumeP +
-              ramProgramBits R'.handlePostP + ramProgramBits R'.chDoneP + ramProgramBits R'.finishP) +
-            10000 * (R'.initP.length + R'.handlePreP.length + R'.resumeP.length +
-              R'.handlePostP.length + R'.chDoneP.length + R'.finishP.length) +
-            500 * stageInCodeLen w inMode +
-            500 * (615 + 2 * (N.skel.numCallers + prol.numCallers)) +
-            60000 + 1050000 ≤
-          sessionDescH B.D_sess D_base :=
-        le_trans (Nat.add_le_add_left (by unfold sessGuardDescSlack; decide) _) hD_le
-      exact ⟨fun o rc => ambCoinEval2 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.sub_coin o).comp
+      exact ⟨fun o rc => ambCoinEval2 E.CE_coin.liftCoin R' w RAMMacros.none ws (N.coin.sub o).comp
           (toIn o rc) qF qF,
-        g', _, _, c_exec + (c_acc + c_map), hT_le', hQ_le, hD_le', hQPrim, hTgt,
+        g', _, _, c_exec + (c_acc + c_map),
+        guardTime_le_of_slack hSlackLe hT_le, hQ_le, guardDesc_le_of_slack hD_le,
+        hQPrim, hTgt,
         fun rc hrc => by
-          have hComp := E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers
-            hCallerLe64 chainExtraTime (c_acc + c_map) rc
-          rw [← hComp]
+          rw [← E.hProlCoin_comp (j.val + 1) j.isLt N.skel.numCallers hCallerLe64 chainExtraTime (c_acc + c_map) rc]
           exact hEqG rc hrc,
         hLeafSem⟩
+
+end ChainEngineClosers
 
 
 private theorem oracleLeafWitness_congr {ι₀ ιW Y Ctx : Type}
@@ -5922,17 +5293,17 @@ private theorem sessMixMapsPurePreds_of_closer
         prependIdsSlot_sessAdv1Spec (Pt := Pt) (c_map := 0) E.hLawPt E.hWin E.hℓ E.hqInst E.hW
           E.hnRed hqF P_args.impl E.hNEPrim
       hPrepRun := fun {_ _ _ _ A_slot} ⟨N6⟩ y hy => by
-        have hEqSlot := N6.hEq_coin y hy ()
+        have hEqSlot := N6.coin.hEq y hy ()
         have hQBSlot :
             IsQueryBoundP
               (simulateQ (restrictAnsAt (spec := SlotG Pt ℓ) (sessSlotAnsCap ℓ))
                 (A_slot y ()))
               (fun q' => q'.isRight = true) (fsQ q) := by
           rw [← hEqSlot]
-          exact N6.hQGame_coin y hy ()
+          exact N6.coin.hQGame y hy ()
         have hShortSlot :=
           allGameQueriesShortOn_of_sub_eq E.hSem_coin.ambSem.ambShort
-            ((N6.sub_coin (E.f_ctx y)).hShort ()) hEqSlot
+            ((N6.coin.sub (E.f_ctx y)).hShort ()) hEqSlot
         exact runAdv_prependIdsSlot_eqOnAnsAt E.hLawPt E.hWin E.hℓ E.hqInst E.hW E.hnRed P_args
           (defaultIdKey, defaultIdKey) (E.ctxOf (E.f_ctx y)).1 (E.ctxOf (E.f_ctx y)).2.1
           (A_slot y ()) hQBSlot hShortSlot
@@ -6123,114 +5494,6 @@ theorem sessMapsPurePreds_of_phaseSpecs_at_budget
     p_A dOut A hAq hFitQ hBitsA hHaltsA hCanonA hEqA
   exact sessMapsPurePreds_of_mix_pure (sessMixMapsPurePreds_of_phaseSpecs E hSpecs rfl)
 
-/-- **Per-Query Answer-Budget Policy-Parametric Single-Session L2 `8`-Hop Chain Theorem
-(`sessMapsPurePreds_of_phaseSpecs_reloc_ansBudget`):**
-links every `1`- to `8`-hop reduction path of `SessMapsPurePreds` for any per-query `ansSess`
-satisfying `∀ gq, 1 ≤ ansSess gq` and `∀ gq, ansSess gq ≤ sessionGameAnsBound ℓ qep n`. -/
-theorem sessMapsPurePreds_of_phaseSpecs_reloc_ansBudget
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {P : StageRelocPolicy} (B : SessRelocBudget P)
-    (hLawPt : LawfulBitCodec Pt)
-    (_hPtLe : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (sP : SessPrimBundle ℓ Pt)
-    (idA idB : IdentityKey) (s : BitVec 256)
-    {w n qep q T_A D_A : ℕ}
-    (ansSess : (SessG ℓ).Domain → ℕ)
-    (hAnsSessPos : ∀ gq, 1 ≤ ansSess gq)
-    (hAnsSessLe : ∀ gq, ansSess gq ≤ sessionGameAnsBound ℓ qep n)
-    (hGuard : PrimCapGuard ℓ Pt sP w)
-    (hWin : RAMWordWindow w)
-    (hℓ : ℓ < 10 ^ 6)
-    (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hnMin : sessionWireMin ≤ n)
-    (hW : RAMWidthOK w (16 * sessionTimeH ℓ qep q T_A n) (sessionIOBound ℓ qep n))
-    (hFitsDA : Fits w D_A)
-    {A : SessAdvA ℓ}
-    (hAq : MakesAtMostQueries A q)
-    (hARAM : GameAdvRAMWithinAt (SessGA ℓ) (4 * 2 ^ (w - 4)) w n ansSess T_A q D_A A)
-    {R : SessionRAMReds}
-    (hSpecs : SessionRedsPhaseSpecs ℓ Pt w n qep q
-      (SessPrimArgs.mk sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam).impl R)
-    (hEntry : SessEntryPhaseSpecsAt ℓ Pt w n qep q
-      (SessPrimArgs.mk sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam).impl R ansSess)
-    (hCaps : SessRedsRelocCapsAt P B qep q R)
-    (hPrep : B.refuseInstr + 115000 ≤ 2 * B.tierXS_I ∧ 1048576 ≤ B.tierL_B := by decide) :
-    let P_args : SessPrimArgs ℓ Pt := ⟨sP.C, sP.K, sP.Dh, sP.encPt, sP.encT, sP.decT, sP.lam⟩
-    let T_H := sessionTimeH ℓ qep q T_A n
-    let D_H := sessionDescH B.D_sess D_A
-    SessMapsPurePreds idA idB qep q s
-      (sessAbstractLeafPredsEqOn ℓ Pt sP w T_H D_H q (sessionPrimCap ℓ qep q))
-      (dynSessionMapsAt P_args w q qep idA idB R) A := by
-  intro P_args T_H D_H
-  obtain ⟨kPt, hkPt, hPtEq⟩ := hGuard.hPtFixed
-  obtain ⟨⟨Sp_A, r_A, p_A, dOut, hBitsA, hRunA⟩, hFitQ⟩ := hARAM
-  obtain ⟨hHaltsA, hCanonA, hEqA⟩ := hRunA () (by simp [encode_unit_length])
-  have hDA192 : D_A < 2 ^ 192 :=
-    lt_of_lt_of_le hFitsDA (Nat.pow_le_pow_right (by decide) hWin.2)
-  have hHaltsA0 : RAMPhaseHaltsStepAt (SessG ℓ) w p_A T_A q Sp_A ansSess
-      (fun touched => ∀ a ∈ touched, a < 4 * bankSz w)
-      (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem))
-      (RAMSnapshot.empty r_A) (BitCodec.encode ()) := hHaltsA
-  have hCanonA0 : RAMPhaseCanonQueriesWhere (SessG ℓ) w
-      (fun rawLen bs => rawLen ≤ n ∧ ∃ gq : (SessG ℓ).Domain, bs = BitCodec.encode gq)
-      p_A T_A ansSess (RAMSnapshot.empty r_A) (BitCodec.encode ()) := hCanonA
-  obtain ⟨hrA', hBitsA', hHaltsA', hCanonA', hEvalEqA'⟩ :=
-    compressAdvProg_spec p_A dOut () hDA192 hBitsA hHaltsA0 hCanonA0
-  have hEqA' : eqOnAnsAt (spec := SessG ℓ) ansSess
-      (evalOracleRAM w RAMMacros.none (compressRAMProgram p_A) dOut T_A ()) A := by
-    rwa [hEvalEqA']
-  obtain ⟨E, ⟨gh, lc, hAnsE⟩⟩ := sessionChainEnv_l2_allCapBudget B.D_sess hLawPt hkPt hPtEq sP idA idB s hrA'
-    hWin hℓ hq32 hnMin hW hFitsDA (compressRAMProgram p_A) dOut A hAnsSessPos hAnsSessLe
-    hAq hFitQ hBitsA' hHaltsA' hCanonA' hEqA'
-  have hSp := sessRedsRelocCapsAt_splitHop2 hCaps
-  exact sessMapsPurePreds_of_mix_pure
-    (sessMixMapsPurePreds_of_closer E B (.guarded gh lc)
-      (sessionRedsPhaseSpecs_to_allCapBudget hSpecs)
-      (hAnsE.symm ▸ hEntry.to_allCapBudget) hSp.1 hSp.2 hPrep)
-
-/-- **Policy-Parametric Single-Session L2 `8`-Hop Chain Theorem
-(`sessMapsPurePreds_of_phaseSpecs_reloc`):**
-links every `1`- to `8`-hop reduction path of `SessMapsPurePreds` into native `OracleWordRAM`
-programs inside `(sessionTimeH, sessionDescH B.D_sess D_A, sessionPrimCap)` for **any**
-`StageRelocPolicy` `P`, `SessRelocBudget P` `B`, and `SessRedsRelocCapsAt P B qep q R`. -/
-theorem sessMapsPurePreds_of_phaseSpecs_reloc
-    {ℓ : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {P : StageRelocPolicy} (B : SessRelocBudget P)
-    (hLawPt : LawfulBitCodec Pt)
-    (_hPtLe : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (sP : SessPrimBundle ℓ Pt)
-    (idA idB : IdentityKey) (s : BitVec 256)
-    {w n qep q T_A D_A : ℕ}
-    (hGuard : PrimCapGuard ℓ Pt sP w)
-    (hWin : RAMWordWindow w)
-    (hℓ : ℓ < 10 ^ 6)
-    (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hnMin : sessionWireMin ≤ n)
-    (hW : RAMWidthOK w (16 * sessionTimeH ℓ qep q T_A n) (sessionIOBound ℓ qep n))
-    (hFitsDA : Fits w D_A)
-    {A : SessAdvA ℓ}
-    (hAq : MakesAtMostQueries A q)
-    (hARAM : GameAdvRAMWithinAt (SessGA ℓ) (4 * 2 ^ (w - 4)) w n
-      (fun _ => sessionGameAnsBound ℓ qep n) T_A q D_A A)
-    {R : SessionRAMReds}
-    (hSpecs : SessionRedsPhaseSpecs ℓ Pt w n qep q
-      (SessPrimArgs.mk sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam).impl R)
-    (hCaps : SessRedsRelocCapsAt P B qep q R)
-    (hPrep : B.refuseInstr + 115000 ≤ 2 * B.tierXS_I ∧ 1048576 ≤ B.tierL_B := by decide) :
-    let P_args : SessPrimArgs ℓ Pt := ⟨sP.C, sP.K, sP.Dh, sP.encPt, sP.encT, sP.decT, sP.lam⟩
-    let T_H := sessionTimeH ℓ qep q T_A n
-    let D_H := sessionDescH B.D_sess D_A
-    SessMapsPurePreds idA idB qep q s
-      (sessAbstractLeafPredsEqOn ℓ Pt sP w T_H D_H q (sessionPrimCap ℓ qep q))
-      (dynSessionMapsAt P_args w q qep idA idB R) A :=
-  sessMapsPurePreds_of_phaseSpecs_reloc_ansBudget B hLawPt _hPtLe sP idA idB s
-    (fun _ => sessionGameAnsBound ℓ qep n)
-    (fun _ => by unfold sessionGameAnsBound sessionAnsSlack; omega) (fun _ => le_rfl)
-    hGuard hWin hℓ hq32 hnMin hW hFitsDA hAq hARAM hSpecs
-    (SessEntryPhaseSpecsAt.ofUniform hSpecs) hCaps hPrep
-
 /-- **Per-Query Answer-Budget Policy-Parametric Single-Session L2 `8`-Hop Chain Theorem with Tight
 Site-Aware `hop2PrgRedK` (`sessMapsPurePreds_of_phaseSpecs_reloc_hop2Tight_ansBudget`).** -/
 theorem sessMapsPurePreds_of_phaseSpecs_reloc_hop2Tight_ansBudget
@@ -6296,6 +5559,92 @@ theorem sessMapsPurePreds_of_phaseSpecs_reloc_hop2Tight_ansBudget
     (sessMixMapsPurePreds_of_closer E B (.guarded gh lc)
       (sessionRedsPhaseSpecs_to_allCapBudget hSpecs)
       (hAnsE.symm ▸ hEntry.to_allCapBudget) hCaps hHop2Cap hPrep)
+
+/-- **Per-Query Answer-Budget Policy-Parametric Single-Session L2 `8`-Hop Chain Theorem
+(`sessMapsPurePreds_of_phaseSpecs_reloc_ansBudget`):**
+links every `1`- to `8`-hop reduction path of `SessMapsPurePreds` for any per-query `ansSess`
+satisfying `∀ gq, 1 ≤ ansSess gq` and `∀ gq, ansSess gq ≤ sessionGameAnsBound ℓ qep n`. -/
+theorem sessMapsPurePreds_of_phaseSpecs_reloc_ansBudget
+    {ℓ : ℕ} {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {P : StageRelocPolicy} (B : SessRelocBudget P)
+    (hLawPt : LawfulBitCodec Pt)
+    (_hPtLe : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (sP : SessPrimBundle ℓ Pt)
+    (idA idB : IdentityKey) (s : BitVec 256)
+    {w n qep q T_A D_A : ℕ}
+    (ansSess : (SessG ℓ).Domain → ℕ)
+    (hAnsSessPos : ∀ gq, 1 ≤ ansSess gq)
+    (hAnsSessLe : ∀ gq, ansSess gq ≤ sessionGameAnsBound ℓ qep n)
+    (hGuard : PrimCapGuard ℓ Pt sP w)
+    (hWin : RAMWordWindow w)
+    (hℓ : ℓ < 10 ^ 6)
+    (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hnMin : sessionWireMin ≤ n)
+    (hW : RAMWidthOK w (16 * sessionTimeH ℓ qep q T_A n) (sessionIOBound ℓ qep n))
+    (hFitsDA : Fits w D_A)
+    {A : SessAdvA ℓ}
+    (hAq : MakesAtMostQueries A q)
+    (hARAM : GameAdvRAMWithinAt (SessGA ℓ) (4 * 2 ^ (w - 4)) w n ansSess T_A q D_A A)
+    {R : SessionRAMReds}
+    (hSpecs : SessionRedsPhaseSpecs ℓ Pt w n qep q
+      (SessPrimArgs.mk sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam).impl R)
+    (hEntry : SessEntryPhaseSpecsAt ℓ Pt w n qep q
+      (SessPrimArgs.mk sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam).impl R ansSess)
+    (hCaps : SessRedsRelocCapsAt P B qep q R)
+    (hPrep : B.refuseInstr + 115000 ≤ 2 * B.tierXS_I ∧ 1048576 ≤ B.tierL_B := by decide) :
+    let P_args : SessPrimArgs ℓ Pt := ⟨sP.C, sP.K, sP.Dh, sP.encPt, sP.encT, sP.decT, sP.lam⟩
+    let T_H := sessionTimeH ℓ qep q T_A n
+    let D_H := sessionDescH B.D_sess D_A
+    SessMapsPurePreds idA idB qep q s
+      (sessAbstractLeafPredsEqOn ℓ Pt sP w T_H D_H q (sessionPrimCap ℓ qep q))
+      (dynSessionMapsAt P_args w q qep idA idB R) A :=
+  let hSp := sessRedsRelocCapsAt_splitHop2 hCaps
+  sessMapsPurePreds_of_phaseSpecs_reloc_hop2Tight_ansBudget B hLawPt _hPtLe sP idA idB s
+    ansSess hAnsSessPos hAnsSessLe hGuard hWin hℓ hq32 hnMin hW hFitsDA hAq hARAM hSpecs hEntry
+    hSp.1 hSp.2 hPrep
+
+/-- **Policy-Parametric Single-Session L2 `8`-Hop Chain Theorem
+(`sessMapsPurePreds_of_phaseSpecs_reloc`):**
+links every `1`- to `8`-hop reduction path of `SessMapsPurePreds` into native `OracleWordRAM`
+programs inside `(sessionTimeH, sessionDescH B.D_sess D_A, sessionPrimCap)` for **any**
+`StageRelocPolicy` `P`, `SessRelocBudget P` `B`, and `SessRedsRelocCapsAt P B qep q R`. -/
+theorem sessMapsPurePreds_of_phaseSpecs_reloc
+    {ℓ : ℕ} {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {P : StageRelocPolicy} (B : SessRelocBudget P)
+    (hLawPt : LawfulBitCodec Pt)
+    (_hPtLe : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (sP : SessPrimBundle ℓ Pt)
+    (idA idB : IdentityKey) (s : BitVec 256)
+    {w n qep q T_A D_A : ℕ}
+    (hGuard : PrimCapGuard ℓ Pt sP w)
+    (hWin : RAMWordWindow w)
+    (hℓ : ℓ < 10 ^ 6)
+    (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hnMin : sessionWireMin ≤ n)
+    (hW : RAMWidthOK w (16 * sessionTimeH ℓ qep q T_A n) (sessionIOBound ℓ qep n))
+    (hFitsDA : Fits w D_A)
+    {A : SessAdvA ℓ}
+    (hAq : MakesAtMostQueries A q)
+    (hARAM : GameAdvRAMWithinAt (SessGA ℓ) (4 * 2 ^ (w - 4)) w n
+      (fun _ => sessionGameAnsBound ℓ qep n) T_A q D_A A)
+    {R : SessionRAMReds}
+    (hSpecs : SessionRedsPhaseSpecs ℓ Pt w n qep q
+      (SessPrimArgs.mk sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam).impl R)
+    (hCaps : SessRedsRelocCapsAt P B qep q R)
+    (hPrep : B.refuseInstr + 115000 ≤ 2 * B.tierXS_I ∧ 1048576 ≤ B.tierL_B := by decide) :
+    let P_args : SessPrimArgs ℓ Pt := ⟨sP.C, sP.K, sP.Dh, sP.encPt, sP.encT, sP.decT, sP.lam⟩
+    let T_H := sessionTimeH ℓ qep q T_A n
+    let D_H := sessionDescH B.D_sess D_A
+    SessMapsPurePreds idA idB qep q s
+      (sessAbstractLeafPredsEqOn ℓ Pt sP w T_H D_H q (sessionPrimCap ℓ qep q))
+      (dynSessionMapsAt P_args w q qep idA idB R) A :=
+  sessMapsPurePreds_of_phaseSpecs_reloc_ansBudget B hLawPt _hPtLe sP idA idB s
+    (fun _ => sessionGameAnsBound ℓ qep n)
+    (fun _ => by unfold sessionGameAnsBound sessionAnsSlack; omega) (fun _ => le_rfl)
+    hGuard hWin hℓ hq32 hnMin hW hFitsDA hAq hARAM hSpecs
+    (SessEntryPhaseSpecsAt.ofUniform hSpecs) hCaps hPrep
 
 /-- **Policy-Parametric Single-Session L2 `8`-Hop Chain Theorem with Tight Site-Aware `hop2PrgRedK`
 (`sessMapsPurePreds_of_phaseSpecs_reloc_hop2Tight`):**

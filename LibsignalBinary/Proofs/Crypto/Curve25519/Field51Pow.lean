@@ -12,9 +12,8 @@ module
 public import LibsignalBinary.Proofs.Crypto.Curve25519.Field51MulPow -- proof-setup: allow-public-import
 import GeneratedLean.VDec.Field51Pow2kDecomp
 import GeneratedLean.VDec.Field51Pow22501Decomp
-import ProofLib.VDec.Extract.StateBridge
-import ProofLib.VDec.IR.Tactics
-import ProofLib.VDec.Lift.AbiBridge
+import ProofLib.VDec.V2
+import LibsignalBinary.Proofs.Crypto.Curve25519.CurveV2Defs
 
 /-!
 # Verification of `FieldElement51::{pow2k, pow22501}` (`Field51Pow`)
@@ -32,10 +31,18 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.Field51Pow
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac AbiCallOk ptsTo ptsToUninit ptsToU64 ptsToU128 emp sepExists
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ABI.V2 (CallSig CallSpec FnSpecAt AtomVeneersLoaded
+  fnSpecAt_of_abiCallOk_conseq abiCallOk_of_fnSpecAt_conseq)
+open LibsignalBinary.Proofs.Crypto.Curve25519.CurveV2Defs (
+  fe51PtsToPair64 fe51Bytes_eq_ptsToPair64 fe51Bytes_split_pair64 fe51Uninit40_pair64
+  fe51PtsToQ fe51Bytes_eq_ptsToQ fe51Bytes_split_q fe51_reclaim
+  atomVeneersLoaded_of_offsets sret2_readArgs c2_readArgs
+  fe51MulCallSpec fe51Mul_fnSpecAt wpOps_call_fe51Mul
+)
 open VerifiedLibraries.Common (
   p25519 fpMul fpSq fpPow
 )
@@ -63,14 +70,14 @@ private abbrev umh (x y : BitVec 64) : BitVec 64 :=
 
 private def sqCol (xd yd xp yp xq yq : BitVec 64) : BitVec 64 × BitVec 64 :=
   let pqlo := xp * yp + xq * yq
-  let pqhi := Carbon.adcVal (umh xp yp) (umh xq yq) (Carbon.addPState (xp * yp) (xq * yq)).c
+  let pqhi := AtomSep.adcVal (umh xp yp) (umh xq yq) (AtomSep.addPState (xp * yp) (xq * yq)).c
   let pqhi2 := ((pqhi ++ pqlo) >>> 63).truncate 64
   let pqlo2 := pqlo <<< 1
-  (Carbon.adcVal pqhi2 (umh xd yd) (Carbon.addPState (xd * yd) pqlo2).c, xd * yd + pqlo2)
+  (AtomSep.adcVal pqhi2 (umh xd yd) (AtomSep.addPState (xd * yd) pqlo2).c, xd * yd + pqlo2)
 
 private def colStep (hi lo c : BitVec 64) : BitVec 64 × BitVec 64 :=
   let t := lo + c
-  ((((if Arm64.ConditionHolds .CC (Carbon.addPState lo c) then hi else hi + 1#64) ++ t) >>> 51).truncate 64, t)
+  ((((if Arm64.ConditionHolds .CC (AtomSep.addPState lo c) then hi else hi + 1#64) ++ t) >>> 51).truncate 64, t)
 
 private def fe51SqStep (cur : Fe51) : Fe51 :=
   let l3_19 := cur.l3 * 19#64; let l4_19 := cur.l4 * 19#64
@@ -98,18 +105,18 @@ private theorem pair128_sqCol {xd yd xp yp xq yq : BitVec 64}
       xd.toNat * yd.toNat + 2 * (xp.toNat * yp.toNat + xq.toNat * yq.toNat) := by
   have h := sqCol_sum hpq hb
   change pair128 (Arm64.AddWithCarry64 _ _ _).1 _ = _ at h
-  simp only [Carbon.AddWithCarry64_eq] at h
+  simp only [AtomSep.AddWithCarry64_eq] at h
   exact h
 
 private theorem colStep_props {hi lo c : BitVec 64} {S C : Nat}
     (hS : pair128 hi lo = S) (hC : c.toNat = C) (hb : S + C < 2 ^ 115) :
     (colStep hi lo c).1.toNat = (S + C) / 2 ^ 51 ∧
     ((colStep hi lo c).2 &&& 0x7ffffffffffff#64).toNat = (S + C) % 2 ^ 51 := by
-  have hp : pair128 (if Arm64.ConditionHolds .CC (Carbon.addPState lo c) then hi else hi + 1#64)
+  have hp : pair128 (if Arm64.ConditionHolds .CC (AtomSep.addPState lo c) then hi else hi + 1#64)
       (lo + c) = S + C := by
     rw [Field51MulPow.pair128_adds_cinc hi lo c (by rw [hS, hC]; exact Nat.lt_trans hb (by decide)), hS, hC]
   exact ⟨by dsimp only [colStep]; rw [extr51_toNat _ _ (by rw [hp]; exact hb), hp],
-    by dsimp only [colStep]; rw [and51_pair128 (if Arm64.ConditionHolds .CC (Carbon.addPState lo c) then hi else hi + 1#64), hp]⟩
+    by dsimp only [colStep]; rw [and51_pair128 (if Arm64.ConditionHolds .CC (AtomSep.addPState lo c) then hi else hi + 1#64), hp]⟩
 
 private theorem fe51SqStep_sound {cur : Fe51} (hwide : Fe51Wide cur) :
     Fe51Tight (fe51SqStep cur) ∧ fe51ToFp (fe51SqStep cur) = fpSq (fe51ToFp cur) := by
@@ -193,89 +200,221 @@ private theorem iterFe51Sq_sound {k : Nat} (hk : 0 < k) {fe : Fe51} (hw : Fe51Wi
       rw [iterFe51Sq.eq_2, iterFpSq.eq_2]
       exact ⟨h2.1, by rw [h2.2, h1.2]⟩
 
-private theorem bv64_add_sub_cancel_left (a b : BitVec 64) : a + b - a = b := by
-  rw [BitVec.add_comm, BitVec.add_sub_cancel]
+private abbrev fe51Pow2kCallSpec (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) :
+    CallSpec :=
+  CallSpec.sret2 (stackNeed := 96)
+    (pre := fun x8 x0 x1 =>
+      ⌜x8 = outPtr ∧ x0 = inPtr ∧ x1.truncate 32 = BitVec.ofNat 32 k ∧
+        0 < k ∧ k < 2 ^ 32 ∧ Fe51Wide fe⌝ ∗
+      ptsToUninit outPtr 40 ∗ ptsTo inPtr dqIn (fe51Bytes fe))
+    (post := fun _ _ _ =>
+      (sepExists fun out : Fe51 =>
+        ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
+        ptsTo outPtr .full (fe51Bytes out)) ∗ ptsTo inPtr dqIn (fe51Bytes fe))
 
-private theorem pow2k_blk2_eval (ro : List VDec.Extract.ReadRegion) (outPtr : BitVec 64) (fe : Fe51) :
-    GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kPureFuelBlk2 ro 1
-      outPtr fe.l0 fe.l1 fe.l2 fe.l3 fe.l4 [VDec.Extract.RWRegion.uninit outPtr 40] =
-      some [VDec.Extract.RWRegion.init outPtr (fe51Bytes fe)] := by
-  simp [GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kPureFuelBlk2,
-    VDec.Extract.writeRWRegions, VDec.Extract.RWRegion.uninit, VDec.Extract.RWRegion.init,
-    VDec.Extract.writeOptSlice, BitVec.sub_self, bv64_add_sub_cancel_left, fe51Bytes, Arm64.leBytes64]
+private theorem fe51Pow2k_chkSpec :
+    VDec.V2.checkFnCallSpec
+      GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kMachCFG
+      GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kHints
+      GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kIR
+      (CallSig.sret 2 96 .sysv) = true := by
+  decide
 
-private theorem pow2k_blk1_eval (ro : List VDec.Extract.ReadRegion) (outPtr : BitVec 64) :
-    ∀ (rem : Nat) (cur : Fe51) (k64 : BitVec 64),
+private theorem fe51_pow2k_v2_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) :
+    CodeAtomLoaded
+        rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom
+        pl ⊢
+      FnSpecAt onExit
+        (pl.atomAddr
+          rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom.id)
+        (fe51Pow2kCallSpec outPtr inPtr dqIn fe k) := by
+  refine VDec.V2.liftFn_sound_decompiled_noRelocs
+    rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom
+    GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kMachCFG
+    GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kHints
+    GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kIR
+    (fe51Pow2kCallSpec outPtr inPtr dqIn fe k)
+    AtomSep.Entails.rfl
+    GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2k_decompiled
+    ?_
+    (hchkSpec := fe51Pow2k_chkSpec)
+  dsimp only [fe51Pow2kCallSpec]
+  v2_start as [#hctx [%hp [hout hin]]]
+  rcases hp with ⟨rfl, rfl, hk32, hk_pos, hk_lt, hwide⟩
+  iDestruct (AtomSep.Entails.of_eq (fe51Uninit40_pair64 a0)) with [hout] as [ho0 [ho16 ho32]]
+  iDestruct (fe51Bytes_split_pair64 a1 dqIn fe) with [hin] as [hi0 [hi8 [hi16 [hi24 hi32]]]]
+  wp_steps_dag
+  rw [show a1 + BitVec.ofNat 64 (16 + 8) = (a1 + 16#64) + 8#64 by rw [BitVec.add_assoc]; rfl]
+  wp_steps_dag
+  dsimp only [GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2k_ir_0]
+  wp_jump
+  rw [show (19#32 : BitVec 32).zeroExtend 64 = 19#64 from rfl]
+  have hk_eq : k = (k - 1) + 1 := (Nat.sub_add_cancel hk_pos).symm
+  have hres := iterFe51Sq_sound hk_pos hwide
+  have hrem_lt : (k - 1) + 1 < 2 ^ 32 := by omega
+  have hrem_k32 : a2.truncate 32 = BitVec.ofNat 32 ((k - 1) + 1) := by rw [← hk_eq]; exact hk32
+  have hrem_res : Fe51Tight (iterFe51Sq ((k - 1) + 1) fe) ∧
+      fe51ToFp (iterFe51Sq ((k - 1) + 1) fe) = iterFpSq k (fe51ToFp fe) := by
+    rw [← hk_eq]; exact hres
+  suffices hloop : ∀ (rem : Nat) (cur : Fe51) (k64 : BitVec 64),
       rem + 1 < 2 ^ 32 → k64.truncate 32 = BitVec.ofNat 32 (rem + 1) →
-      GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kPureFuelBlk1 ro (rem + 2)
-        cur.l3 19#64 cur.l4 cur.l0 cur.l2 cur.l1 k64 outPtr [VDec.Extract.RWRegion.uninit outPtr 40] =
-        some [VDec.Extract.RWRegion.init outPtr (fe51Bytes (iterFe51Sq (rem + 1) cur))] := by
+      (Fe51Tight (iterFe51Sq (rem + 1) cur) ∧
+        fe51ToFp (iterFe51Sq (rem + 1) cur) = iterFpSq k (fe51ToFp fe)) →
+      (ptsToUninit a0 16 ∗ ptsToUninit (a0 + 16#64) 16 ∗ ptsToUninit (a0 + 32#64) 8 ∗
+       ptsTo a1 dqIn (Arm64.leBytes64 fe.l0) ∗ ptsTo (a1 + 8#64) dqIn (Arm64.leBytes64 fe.l1) ∗
+       ptsTo (a1 + 16#64) dqIn (Arm64.leBytes64 fe.l2) ∗
+       ptsTo (a1 + BitVec.ofNat 64 (16 + 8)) dqIn (Arm64.leBytes64 fe.l3) ∗
+       ptsTo (a1 + 32#64) dqIn (Arm64.leBytes64 fe.l4)) ⊢
+        VDec.V2.wpBlock onExit
+          (VDec.V2.CallCfg.ofFn pl
+            GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kMachCFG
+            GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kHints 0 .sysv)
+          GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kIR allocaBase
+          (fun _ =>
+            ((sepExists fun out : Fe51 =>
+              ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
+              ptsTo a0 .full (fe51Bytes out)) ∗ ptsTo a1 dqIn (fe51Bytes fe)) ∗ emp)
+          1 [.i64 cur.l3, .i64 19#64, .i64 cur.l4, .i64 cur.l0, .i64 cur.l2, .i64 cur.l1,
+             .i64 k64, .i64 a0]
+          (fun _ =>
+            (sepExists fun out : Fe51 =>
+              ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
+              ptsTo a0 .full (fe51Bytes out)) ∗ ptsTo a1 dqIn (fe51Bytes fe)) by
+    iApply (hloop (k - 1) fe a2 hrem_lt hrem_k32 hrem_res)
+    iFrame
+  have hbody : ∀ (cur : Fe51) (k64 : BitVec 64) (Q : AtomSep.SepProp),
+      (Arm64.ConditionHolds .NE (AtomSep.subPState (k64.truncate 32) 1#32) = true →
+        Q ⊢
+          VDec.V2.wpBlock onExit
+            (VDec.V2.CallCfg.ofFn pl
+              GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kMachCFG
+              GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kHints 0 .sysv)
+            GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kIR allocaBase
+            (fun _ =>
+              ((sepExists fun out : Fe51 =>
+                ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
+                ptsTo a0 .full (fe51Bytes out)) ∗ ptsTo a1 dqIn (fe51Bytes fe)) ∗ emp)
+            1 [.i64 (fe51SqStep cur).l3, .i64 19#64, .i64 (fe51SqStep cur).l4,
+               .i64 (fe51SqStep cur).l0, .i64 (fe51SqStep cur).l2, .i64 (fe51SqStep cur).l1,
+               .i64 ((k64.truncate 32 - 1#32).zeroExtend 64), .i64 a0]
+            (fun _ =>
+              (sepExists fun out : Fe51 =>
+                ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
+                ptsTo a0 .full (fe51Bytes out)) ∗ ptsTo a1 dqIn (fe51Bytes fe))) →
+      (Arm64.ConditionHolds .NE (AtomSep.subPState (k64.truncate 32) 1#32) = false →
+        Q ⊢
+          VDec.V2.wpBlock onExit
+            (VDec.V2.CallCfg.ofFn pl
+              GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kMachCFG
+              GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kHints 0 .sysv)
+            GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kIR allocaBase
+            (fun _ =>
+              ((sepExists fun out : Fe51 =>
+                ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
+                ptsTo a0 .full (fe51Bytes out)) ∗ ptsTo a1 dqIn (fe51Bytes fe)) ∗ emp)
+            4 [.i64 a0, .i64 (fe51SqStep cur).l0, .i64 (fe51SqStep cur).l1,
+               .i64 (fe51SqStep cur).l2, .i64 (fe51SqStep cur).l3, .i64 (fe51SqStep cur).l4]
+            (fun _ =>
+              (sepExists fun out : Fe51 =>
+                ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
+                ptsTo a0 .full (fe51Bytes out)) ∗ ptsTo a1 dqIn (fe51Bytes fe))) →
+      Q ⊢
+        VDec.V2.wpBlock onExit
+          (VDec.V2.CallCfg.ofFn pl
+            GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kMachCFG
+            GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kHints 0 .sysv)
+          GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kIR allocaBase
+          (fun _ =>
+            ((sepExists fun out : Fe51 =>
+              ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
+              ptsTo a0 .full (fe51Bytes out)) ∗ ptsTo a1 dqIn (fe51Bytes fe)) ∗ emp)
+          1 [.i64 cur.l3, .i64 19#64, .i64 cur.l4, .i64 cur.l0, .i64 cur.l2, .i64 cur.l1,
+             .i64 k64, .i64 a0]
+          (fun _ =>
+            (sepExists fun out : Fe51 =>
+              ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
+              ptsTo a0 .full (fe51Bytes out)) ∗ ptsTo a1 dqIn (fe51Bytes fe)) := by
+    intro cur k64 Q hTrue hFalse
+    iStart as hQ'
+    wp_steps_dag
+    dsimp only [GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2k_ir_1]
+    wp_jump
+    wp_steps_dag
+    dsimp only [GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2k_ir_2]
+    wp_jump
+    wp_steps_dag
+    dsimp only [GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2k_ir_3]
+    have h1 : (1 % 64 : Nat) = 1 := rfl
+    have h51 : (51 % 64 : Nat) = 51 := rfl
+    have h63 : (63 % 64 : Nat) = 63 := rfl
+    have hs0 : (d12, d9) = sqCol cur.l0 cur.l0 cur.l1 (cur.l4 * 19#64) cur.l2 (cur.l3 * 19#64) := by
+      simp only [sqCol, umh, hd12, hd11, hd9, hd8, hd7, hd5, hd4, hd3, hd2, hd1, hd0, h1, h63]
+    have hs1 : (d21, d20) = sqCol (cur.l3 * 19#64) cur.l3 cur.l0 cur.l1 cur.l2 (cur.l4 * 19#64) := by
+      simp only [sqCol, umh, hd21, hd20, hd19, hd18, hd16, hd15, hd14, hd10, hd6, hd1, hd0, h1, h63]
+    have hs2 : (d35, d29) = sqCol cur.l1 cur.l1 cur.l0 cur.l2 (cur.l3 * 19#64) cur.l4 := by
+      simp only [sqCol, umh, hd35, hd29, hd28, hd27, hd26, hd25, hd24, hd23, hd22, hd17, hd0, h1, h63]
+    have hs3 : (d42, d41) = sqCol (cur.l4 * 19#64) cur.l4 cur.l0 cur.l3 cur.l1 cur.l2 := by
+      simp only [sqCol, umh, hd42, hd41, hd40, hd39, hd37, hd36, hd33, hd32, hd30, hd1, h1, h63]
+    have hs4 : (d48, d47) = sqCol cur.l2 cur.l2 cur.l0 cur.l4 cur.l1 cur.l3 := by
+      simp only [sqCol, umh, hd48, hd47, hd46, hd45, hd44, hd43, hd38, hd34, hd31, h1, h63]
+    have hc1 : (d51, d49) = colStep d21 d20 d13 := by simp only [colStep, hd51, hd50, hd49, h51]
+    have hc2 : (d54, d52) = colStep d35 d29 d51 := by simp only [colStep, hd54, hd53, hd52, h51]
+    have hc3 : (d57, d55) = colStep d42 d41 d54 := by simp only [colStep, hd57, hd56, hd55, h51]
+    have hc4 : (d61, d59) = colStep d48 d47 d57 := by simp only [colStep, hd61, hd60, hd59, h51]
+    have hsq : Fe51.mk d66 d65 d63 d58 d64 = fe51SqStep cur := by
+      dsimp only [fe51SqStep]
+      rw [← hs0, ← hs1, ← hs2, ← hs3, ← hs4]
+      dsimp only
+      rw [← h51, ← hd13, ← hc1, ← hc2, ← hc3, ← hc4]
+      dsimp only
+      rw [← hd62, ← hd66, ← hd65, ← hd63, ← hd58, ← hd64]
+    have hl0 : d66 = (fe51SqStep cur).l0 := congrArg Fe51.l0 hsq
+    have hl1 : d65 = (fe51SqStep cur).l1 := congrArg Fe51.l1 hsq
+    have hl2 : d63 = (fe51SqStep cur).l2 := congrArg Fe51.l2 hsq
+    have hl3 : d58 = (fe51SqStep cur).l3 := congrArg Fe51.l3 hsq
+    have hl4 : d64 = (fe51SqStep cur).l4 := congrArg Fe51.l4 hsq
+    wp_branch hcond
+    · rw [hl0, hl1, hl2, hl3, hl4]
+      iApply (hTrue hcond); iExact hQ'
+    · rw [hl0, hl1, hl2, hl3, hl4]
+      iApply (hFalse hcond); iExact hQ'
   intro rem; induction rem with
   | zero =>
-    intro cur k64 _ hk
-    rw [GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kPureFuelBlk1.eq_2]
-    have hne : Arm64.ConditionHolds .NE (Carbon.subPState (k64.truncate 32) 1#32) = false := by
-      rw [hk]; rfl
-    simp only [hne, Bool.false_eq_true, ↓reduceIte]
-    exact pow2k_blk2_eval ro outPtr (fe51SqStep cur)
+    intro cur k64 _ hk32' hres'
+    refine hbody cur k64 _ (fun hne => ?_) (fun _ => ?_)
+    · exfalso
+      have hfalse : Arm64.ConditionHolds .NE (AtomSep.subPState (k64.truncate 32) 1#32) = false := by
+        rw [hk32']; rfl
+      simp [hfalse] at hne
+    · iStart as [ho0 [ho16 [ho32 [hi0 [hi8 [hi16 [hi24 hi32]]]]]]]
+      wp_steps_dag
+      wp_ret
+      have hp24 (p : BitVec 64) : (p + 16#64) + 8#64 = p + BitVec.ofNat 64 (16 + 8) := by
+        rw [BitVec.add_assoc]; rfl
+      iSplitR [hi0 hi8 hi16 hi24 hi32]
+      · iExists (fe51SqStep cur)
+        iSplitL []
+        · iPureIntro; exact hres'
+        · rw [fe51Bytes_eq_ptsToPair64]; dsimp only [fe51PtsToPair64]
+          rw [hp24 a0]; iFrame
+      · rw [fe51Bytes_eq_ptsToPair64]; dsimp only [fe51PtsToPair64]
+        rw [hp24 a1]; iFrame
   | succ m ih =>
-    intro cur k64 hlt hk
-    rw [GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kPureFuelBlk1.eq_2]
-    have hne : Arm64.ConditionHolds .NE (Carbon.subPState (k64.truncate 32) 1#32) = true := by
-      rw [hk, Carbon.conditionHolds_NE_subPState, bne_iff_ne]
-      intro h; have ht := congrArg BitVec.toNat h
-      rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt, Nat.mod_eq_of_lt (by decide)] at ht
-      omega
-    simp only [hne, ↓reduceIte]
-    have hk' : ((k64.truncate 32 - 1#32).zeroExtend 64).truncate 32 = BitVec.ofNat 32 (m + 1) := by
-      rw [hk, BitVec.truncate_eq_setWidth, BitVec.zeroExtend_eq_setWidth,
-          BitVec.setWidth_setWidth_of_le _ (by decide), BitVec.setWidth_eq,
-          show m + 2 = (m + 1) + 1 from rfl, BitVec.ofNat_add, BitVec.add_sub_cancel]
-    exact ih (fe51SqStep cur) _ (by omega) hk'
-
-private theorem pow2k_eval (outPtr inPtr k64 : BitVec 64) (fe : Fe51) (k : Nat)
-    (hk_pos : 0 < k) (hk_lt : k < 2 ^ 32) (hk32 : k64.truncate 32 = BitVec.ofNat 32 k)
-    (hno : ∀ off w, 0 < w → off + w ≤ 40 → ¬ ((inPtr + BitVec.ofNat 64 off - outPtr).toNat + w ≤ 40)) :
-    GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kPureFuel
-      [(inPtr, fe51Bytes fe)] (k + 2) outPtr inPtr k64 [VDec.Extract.RWRegion.uninit outPtr 40] =
-      some [VDec.Extract.RWRegion.init outPtr (fe51Bytes (iterFe51Sq k fe))] := by
-  have hlen : (fe51Bytes fe).length = 40 := by simp [fe51Bytes, Arm64.leBytes64]
-  have hr0 : VDec.Extract.readStateMem16 [(inPtr, fe51Bytes fe)] [VDec.Extract.RWRegion.uninit outPtr 40] inPtr =
-      some (Arm64.leBytes64 fe.l0 ++ Arm64.leBytes64 fe.l1) := by
-    have h0 := hno 0 16 (by decide) (by decide); simp only [BitVec.add_zero] at h0
-    simp only [VDec.Extract.readStateMem16, VDec.Extract.readRWRegions16, VDec.Extract.RWRegion.uninit,
-      List.length_replicate, h0, decide_false, Bool.false_eq_true, ↓reduceIte,
-      VDec.Extract.readMemRegions16, hlen, BitVec.sub_self,
-      show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.zero_add, show 16 ≤ 40 by decide, decide_true]
-    simp [fe51Bytes, Carbon.Pure.readSlice, Arm64.leBytes64]
-  have hr16 : VDec.Extract.readStateMem16 [(inPtr, fe51Bytes fe)] [VDec.Extract.RWRegion.uninit outPtr 40] (inPtr + 0x10#64) =
-      some (Arm64.leBytes64 fe.l2 ++ Arm64.leBytes64 fe.l3) := by
-    have h0 := hno 16 16 (by decide) (by decide)
-    simp only [VDec.Extract.readStateMem16, VDec.Extract.readRWRegions16, VDec.Extract.RWRegion.uninit,
-      List.length_replicate, h0, decide_false, Bool.false_eq_true, ↓reduceIte,
-      VDec.Extract.readMemRegions16, hlen, bv64_add_sub_cancel_left,
-      show (0x10#64 : BitVec 64).toNat = 16 from rfl, show 16 + 16 ≤ 40 by decide, decide_true]
-    simp [fe51Bytes, Carbon.Pure.readSlice, Arm64.leBytes64]
-  have hr32 : VDec.Extract.readStateMem [(inPtr, fe51Bytes fe)] [VDec.Extract.RWRegion.uninit outPtr 40] (inPtr + 0x20#64) .X64 =
-      some (Arm64.leBytes64 fe.l4) := by
-    have h0 := hno 32 8 (by decide) (by decide)
-    simp only [VDec.Extract.readStateMem, VDec.Extract.readRWRegions, VDec.Extract.RWRegion.uninit,
-      Arm64.MemWidth.bytes, List.length_replicate, h0, decide_false, Bool.false_eq_true, ↓reduceIte,
-      VDec.Extract.readMemRegions, hlen, bv64_add_sub_cancel_left,
-      show (0x20#64 : BitVec 64).toNat = 32 from rfl, show 32 + 8 ≤ 40 by decide, decide_true]
-    simp [fe51Bytes, Carbon.Pure.readSlice, Arm64.leBytes64]
-  have hk_eq : k = (k - 1) + 1 := (Nat.sub_add_cancel hk_pos).symm
-  rw [hk_eq] at hk_lt hk32 ⊢
-  unfold GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kPureFuel
-  rw [GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kPureFuelBlk0.eq_2]
-  simp only [hr0, hr16, hr32, bind, Option.bind,
-    show (0x13#32 : BitVec 32).zeroExtend 64 = 19#64 from rfl,
-    show ∀ u v : BitVec 64, (Arm64.leBytes64 u ++ Arm64.leBytes64 v).take 8 = Arm64.leBytes64 u by
-      intro u v; simp [Arm64.leBytes64],
-    show ∀ u v : BitVec 64, (Arm64.leBytes64 u ++ Arm64.leBytes64 v).drop 8 = Arm64.leBytes64 v by
-      intro u v; simp [Arm64.leBytes64],
-    Carbon.Pure.word64OfBytesLE_leBytes64]
-  exact pow2k_blk1_eval [(inPtr, fe51Bytes fe)] outPtr (k - 1) fe k64 hk_lt hk32
+    intro cur k64 hlt' hk32' hres'
+    refine hbody cur k64 _ (fun _ => ?_) (fun hne => ?_)
+    · have hk' : ((k64.truncate 32 - 1#32).zeroExtend 64).truncate 32 = BitVec.ofNat 32 (m + 1) := by
+        rw [hk32', BitVec.truncate_eq_setWidth, BitVec.zeroExtend_eq_setWidth,
+            BitVec.setWidth_setWidth_of_le _ (by decide), BitVec.setWidth_eq,
+            show m + 2 = (m + 1) + 1 from rfl, BitVec.ofNat_add, BitVec.add_sub_cancel]
+      exact ih (fe51SqStep cur) ((k64.truncate 32 - 1#32).zeroExtend 64) (by omega) hk' hres'
+    · exfalso
+      have htrue : Arm64.ConditionHolds .NE (AtomSep.subPState (k64.truncate 32) 1#32) = true := by
+        rw [hk32', AtomSep.conditionHolds_NE_subPState, bne_iff_ne]
+        intro h; have ht := congrArg BitVec.toNat h
+        rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt', Nat.mod_eq_of_lt (by decide)] at ht
+        omega
+      simp [htrue] at hne
 
 theorem fe51_pow2k_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) :
@@ -286,61 +425,15 @@ theorem fe51_pow2k_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacemen
         rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom
         pl)
       (fe51Pow2kSpec outPtr inPtr dqIn fe k) := by
-  by_cases hvalid : 0 < k ∧ k < 2 ^ 32 ∧ Fe51Wide fe
-  · rcases hvalid with ⟨hk_pos, hk_lt, hwide⟩
-    have hst := VDec.Extract.liftFnAtom_state_sret_void_sound
-      (onExit := onExit) (pl := pl)
-      rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom
-      GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kMachCFG
-      GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kHints
-      GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kIR
-      2
-      (fun rb => rb.x8 = outPtr ∧ rb.x0 = inPtr ∧ rb.x1.truncate 32 = BitVec.ofNat 32 k ∧
-        ∀ off w, 0 < w → off + w ≤ 40 → ¬ ((inPtr + BitVec.ofNat 64 off - outPtr).toNat + w ≤ 40))
-      (fun _ => [(inPtr, dqIn, fe51Bytes fe)])
-      (fun _ => [VDec.Extract.RWRegion.uninit outPtr 40])
-      (fun _ => [VDec.Extract.RWRegion.init outPtr (fe51Bytes (iterFe51Sq k fe))])
-      (fun _ => k + 2)
-      Carbon.Entails.rfl
-      GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2k_decompiled
-      GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2k_all64
-      rfl rfl rfl {}
-      (fun rb ⟨hx8, hx0, hx1, hno⟩ => by
-        rw [show VDec.Lift.readCallArgValsSret rb 2 = [.i64 rb.x8, .i64 rb.x0, .i64 rb.x1] from rfl,
-            hx8, hx0]
-        exact GeneratedLean.VDec.Field51Pow2kDecomp.field51Pow2kPureFuel_eq_some _ _ _ _ _ _ _
-          (pow2k_eval outPtr inPtr rb.x1 fe k hk_pos hk_lt hx1 hno))
-    refine VDec.Extract.abiCallOk_of_stateVoid_spec_conseq (by dsimp only [fe51Pow2kSpec]; decide) ?_ ?_ hst
-    · intro rb; dsimp only [fe51Pow2kSpec]
-      apply Carbon.pure_sepConj_elim_left; rintro ⟨hx8, hx0, hx1, _, _, _, _, _⟩
-      have hlen : (fe51Bytes fe).length = 40 := by simp [fe51Bytes, Arm64.leBytes64]
-      refine Carbon.Entails.trans (Carbon.sepConj_mono_left _ (VDec.Extract.ptsToUninit_to_rwBytesOwn outPtr 40)) ?_
-      refine Carbon.Entails.trans (Carbon.sepAnd_intro
-        (VDec.Extract.rwBytesOwn_ptsTo_noOverlap outPtr (List.replicate 40 none) inPtr dqIn (fe51Bytes fe))
-        Carbon.Entails.rfl) ?_
-      rw [Carbon.pers_and_eq_sepConj]; apply Carbon.pure_sepConj_elim_left; intro hno
-      refine Carbon.pure_sepConj_intro_left ⟨hx8, hx0, hx1,
-        fun off w hw hle => by simpa [hlen] using hno off w hw (by omega)⟩ ?_
-      dsimp only [VDec.Extract.rwRegionsOwn, VDec.Extract.regionsOwn, VDec.Extract.RWRegion.uninit]
-      sep_perm
-    · intro _ _
-      dsimp only [fe51Pow2kSpec, VDec.Extract.rwRegionsOwn, VDec.Extract.regionsOwn, VDec.Extract.RWRegion.init]
-      have hpt := VDec.Extract.rwBytesOwn_to_ptsTo outPtr (fe51Bytes (iterFe51Sq k fe))
-      have hex : ptsTo outPtr .full (fe51Bytes (iterFe51Sq k fe)) ⊢
-          sepExists fun out : Fe51 =>
-            ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
-            ptsTo outPtr .full (fe51Bytes out) :=
-        Carbon.Entails.trans (Carbon.pure_sepConj_intro_left (iterFe51Sq_sound hk_pos hwide) Carbon.Entails.rfl)
-          (Carbon.sepExists_intro
-            (fun out : Fe51 =>
-              ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
-              ptsTo outPtr .full (fe51Bytes out))
-            (iterFe51Sq k fe))
-      refine Carbon.Entails.trans (Carbon.sepConj_mono_left _ (Carbon.sepConj_mono_left _ (Carbon.Entails.trans hpt hex))) ?_
-      sep_perm
-  · apply AbiCallOk.of_exact_stack; intro rb _
-    dsimp only [fe51Pow2kSpec]; sym_open_inv as ⟨_, _, _, hk1, hk2, hw, _, _⟩
-    exact False.elim (hvalid ⟨hk1, hk2, hw⟩)
+  refine abiCallOk_of_fnSpecAt_conseq (Nat.le_refl _) (fun rb => ?_) (fun _ _ _ => AtomSep.Entails.rfl)
+    (fe51_pow2k_v2_ok onExit pl outPtr inPtr dqIn fe k)
+  dsimp only [fe51Pow2kSpec, fe51Pow2kCallSpec, CallSpec.sret2]
+  rw [sret2_readArgs]
+  dsimp only [CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64]
+  iStart as [%hp [hout hin]]
+  rcases hp with ⟨hx8, hx0, hx1, hk1, hk2, hw, _, _⟩
+  iSplitL []; · iPureIntro; exact ⟨hx8, hx0, hx1, hk1, hk2, hw⟩
+  iFrame
 
 #derive_fn_specs sym "_RNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2k"
   from fe51_pow2k_atom_ok as fe51_pow2k_sym_ok
@@ -355,113 +448,156 @@ private theorem ab_slot_bnd {base : BitVec 64} (hb : base.toNat + 760 ≤ 2 ^ 48
     (base + BitVec.ofNat 64 off).toNat + 40 ≤ 2 ^ 64 := by
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
 
-private theorem uninit760_split (p : BitVec 64) :
+private theorem uninit760_entry (p : BitVec 64) :
     ptsToUninit p 760 =
       (ptsToUninit p 40 ∗ ptsToUninit (p + 40#64) 40 ∗ ptsToUninit (p + 80#64) 40 ∗
-       ptsToUninit (p + 120#64) 40 ∗ ptsToUninit (p + 160#64) 40 ∗ ptsToUninit (p + 200#64) 40 ∗
-       ptsToUninit (p + 240#64) 40 ∗ ptsToUninit (p + 280#64) 40 ∗ ptsToUninit (p + 320#64) 40 ∗
-       ptsToUninit (p + 360#64) 40 ∗ ptsToUninit (p + 400#64) 40 ∗ ptsToUninit (p + 440#64) 40 ∗
-       ptsToUninit (p + 480#64) 40 ∗ ptsToUninit (p + 520#64) 40 ∗ ptsToUninit (p + 560#64) 40 ∗
-       ptsToUninit (p + 600#64) 40 ∗ ptsToUninit (p + 640#64) 40 ∗ ptsToUninit (p + 680#64) 40 ∗
-       ptsToUninit (p + 720#64) 40) := by
-  rw [show (760 : Nat) = 40 + (40 + (40 + (40 + (40 + (40 + (40 + (40 + (40 + (40 +
-    (40 + (40 + (40 + (40 + (40 + (40 + (40 + (40 + 40))))))))))))))))) from rfl]
-  iterate 18 (rw [Carbon.ptsToUninit_add (by omega)])
+       ptsToUninit (p + 120#64) 40 ∗ ptsToUninit (p + 160#64) 40 ∗
+       ptsToUninit (p + 200#64) 520 ∗ ptsToUninit (p + 720#64) 40) := by
+  rw [show (760 : Nat) = 40 + (40 + (40 + (40 + (40 + (520 + 40))))) from rfl]
+  iterate 6 (rw [AtomSep.ptsToUninit_add (by omega)])
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+
+private theorem uninit80_join2 (p : BitVec 64) :
+    ptsToUninit p 80 = (ptsToUninit p 40 ∗ ptsToUninit (p + 40#64) 40) := by
+  rw [show (80 : Nat) = 40 + 40 from rfl, AtomSep.ptsToUninit_add (by omega)]
+
+private theorem uninit520_split_mid1 (p : BitVec 64) :
+    ptsToUninit (p + 200#64) 520 =
+      (ptsToUninit (p + 200#64) 40 ∗ ptsToUninit (p + 240#64) 40 ∗
+       ptsToUninit (p + 280#64) 40 ∗ ptsToUninit (p + 320#64) 40 ∗
+       ptsToUninit (p + 360#64) 360) := by
+  rw [show (520 : Nat) = 40 + (40 + (40 + (40 + 360))) from rfl]
+  iterate 4 (rw [AtomSep.ptsToUninit_add (by omega)])
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+
+private theorem uninit120_join3 (p : BitVec 64) :
+    ptsToUninit (p + 160#64) 120 =
+      (ptsToUninit (p + 160#64) 40 ∗ ptsToUninit (p + 200#64) 40 ∗ ptsToUninit (p + 240#64) 40) := by
+  rw [show (120 : Nat) = 40 + (40 + 40) from rfl]
+  iterate 2 (rw [AtomSep.ptsToUninit_add (by omega)])
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+
+private theorem uninit360_split_mid2 (p : BitVec 64) :
+    ptsToUninit (p + 360#64) 360 =
+      (ptsToUninit (p + 360#64) 40 ∗ ptsToUninit (p + 400#64) 40 ∗
+       ptsToUninit (p + 440#64) 40 ∗ ptsToUninit (p + 480#64) 40 ∗
+       ptsToUninit (p + 520#64) 200) := by
+  conv => lhs; arg 2; rw [show (360 : Nat) = 40 + (40 + (40 + (40 + 200))) from rfl]
+  iterate 4 (rw [AtomSep.ptsToUninit_add (by omega)])
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+
+private theorem uninit160_join4 (p : BitVec 64) :
+    ptsToUninit (p + 320#64) 160 =
+      (ptsToUninit (p + 320#64) 40 ∗ ptsToUninit (p + 360#64) 40 ∗
+       ptsToUninit (p + 400#64) 40 ∗ ptsToUninit (p + 440#64) 40) := by
+  rw [show (160 : Nat) = 40 + (40 + (40 + 40)) from rfl]
+  iterate 3 (rw [AtomSep.ptsToUninit_add (by omega)])
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+
+private theorem uninit200_split_tail (p : BitVec 64) :
+    ptsToUninit (p + 520#64) 200 =
+      (ptsToUninit (p + 520#64) 40 ∗ ptsToUninit (p + 560#64) 40 ∗
+       ptsToUninit (p + 600#64) 40 ∗ ptsToUninit (p + 640#64) 40 ∗
+       ptsToUninit (p + 680#64) 40) := by
+  rw [show (200 : Nat) = 40 + (40 + (40 + (40 + 40))) from rfl]
+  iterate 4 (rw [AtomSep.ptsToUninit_add (by omega)])
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+
+private theorem uninit760_reassemble (p : BitVec 64) :
+    ptsToUninit p 760 =
+      (ptsToUninit p 80 ∗ ptsToUninit (p + 80#64) 40 ∗ ptsToUninit (p + 120#64) 40 ∗
+       ptsToUninit (p + 160#64) 120 ∗ ptsToUninit (p + 280#64) 40 ∗
+       ptsToUninit (p + 320#64) 160 ∗ ptsToUninit (p + 480#64) 40 ∗
+       ptsToUninit (p + 520#64) 40 ∗ ptsToUninit (p + 560#64) 40 ∗
+       ptsToUninit (p + 600#64) 40 ∗ ptsToUninit (p + 640#64) 40 ∗
+       ptsToUninit (p + 680#64) 40 ∗ ptsToUninit (p + 720#64) 40) := by
+  rw [show (760 : Nat) = 80 + (40 + (40 + (120 + (40 + (160 + (40 + (40 + (40 + (40 + (40 + (40 + 40))))))))))) from rfl]
+  iterate 12 (rw [AtomSep.ptsToUninit_add (by omega)])
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
 
 private theorem uninit80_split (p : BitVec 64) :
     ptsToUninit p 80 =
       (ptsToUninit p 40 ∗ ptsToUninit (p + 40#64) 16 ∗ ptsToUninit (p + 56#64) 16 ∗ ptsToUninit (p + 72#64) 8) := by
   rw [show (80 : Nat) = 40 + (16 + (16 + 8)) from rfl]
-  iterate 3 (rw [Carbon.ptsToUninit_add (by omega)])
+  iterate 3 (rw [AtomSep.ptsToUninit_add (by omega)])
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
 
-private theorem bupd_fe51_uninit (p : BitVec 64) (t : Fe51) :
-    ptsTo p .full (fe51Bytes t) ⊢ |==> ptsToUninit p 40 := by
-  have h := Carbon.ptsTo_uninit_of_full p (fe51Bytes t); rwa [length_fe51Bytes] at h
+private theorem pow22501_chkCall_pow2k (pl : LinkPlacement) :
+    (VDec.V2.CallCfg.ofFn pl
+      GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501MachCFG
+      GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501Hints 224 .sysv).checkCall
+      (some 0) 3 0 (CallSig.sret 2 96 .sysv) false
+      ((VDec.V2.CallCfg.ofFn pl
+        GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501MachCFG
+        GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501Hints 224 .sysv).symSimdSig 0).1 0 = true := by
+  dsimp only [VDec.V2.CallCfg.ofFn, VDec.V2.CallCfg.checkCall, VDec.V2.symSigOfSigs]; rfl
 
-private theorem bupd_fe51_uninit_cons {p : BitVec 64} {t : Fe51} {P Q : SepProp}
-    (hQ : P ⊢ |==> Q) : ptsTo p .full (fe51Bytes t) ∗ P ⊢ |==> (ptsToUninit p 40 ∗ Q) :=
-  Carbon.Entails.trans (Carbon.sepConj_mono (bupd_fe51_uninit p t) hQ) (Carbon.bupd_sepConj _ _)
+private theorem pow22501_chkCall_mul (pl : LinkPlacement) :
+    (VDec.V2.CallCfg.ofFn pl
+      GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501MachCFG
+      GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501Hints 224 .sysv).checkCall
+      (some 1) 3 0 (CallSig.sret 2 224 .sysv) false
+      ((VDec.V2.CallCfg.ofFn pl
+        GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501MachCFG
+        GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501Hints 224 .sysv).symSimdSig 1).1 0 = true := by
+  dsimp only [VDec.V2.CallCfg.ofFn, VDec.V2.CallCfg.checkCall, VDec.V2.symSigOfSigs]; rfl
 
-private def pow22501Callees (pl : LinkPlacement) : VDec.IR.CalleeEnv :=
-  VDec.Lift.calleeEnvOfList pl
-    GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501MachCFG.symSigs
-    [fun s => ∃ outPtr inPtr dqIn fe k, s = VDec.Lift.abiCallSpecSret 2 0 (fe51Pow2kSpec outPtr inPtr dqIn fe k),
-     fun s => ∃ outPtr ptrA ptrB dqA dqB a b, s = VDec.Lift.abiCallSpecSret 2 0 (fe51MulSpec outPtr ptrA ptrB dqA dqB a b)]
+private theorem wpOps_call_pow2k {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {cfg : VDec.V2.CallCfg} {allocaBase : VDec.IR.AllocaId → BitVec 64}
+    {sym i0 i1 i2 : Nat} {rest : List VDec.IR.Op} {env : List VDec.IR.Val}
+    {K : List VDec.IR.Val → SepProp}
+    (dqIn : Dfrac) {fe : Fe51} (k : Nat)
+    (haddr : cfg.symAddr sym = pl.atomAddr
+      rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom.id)
+    (hchk : cfg.checkCall (some sym) 3 0 (CallSig.sret 2 96 .sysv) false (cfg.symSimdSig sym).1 0 = true)
+    (hk1 : 0 < k) (hk2 : k < 2 ^ 32) (hw : Fe51Wide fe) :
+    (⌜(VDec.V2.abiValOfVal (VDec.IR.envGet env i2)).as64.truncate 32 = BitVec.ofNat 32 k⌝ ∗
+     CodeAtomLoaded
+        rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom pl ∗
+     ptsToUninit (VDec.V2.abiValOfVal (VDec.IR.envGet env i0)).as64 40 ∗
+     ptsTo (VDec.V2.abiValOfVal (VDec.IR.envGet env i1)).as64 dqIn (fe51Bytes fe) ∗
+     (∀ₛ out : Fe51, ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ -∗
+       ptsTo (VDec.V2.abiValOfVal (VDec.IR.envGet env i0)).as64 .full (fe51Bytes out) -∗
+       ptsTo (VDec.V2.abiValOfVal (VDec.IR.envGet env i1)).as64 dqIn (fe51Bytes fe) -∗
+       VDec.V2.wpOps onExit cfg allocaBase rest env K)) ⊢
+    VDec.V2.wpOps onExit cfg allocaBase (.call sym [i0, i1, i2] 0 0 :: rest) env K := by
+  refine AtomSep.Entails.trans ?_
+    (VDec.V2.wpOps_call_0
+      (fe51Pow2kCallSpec (VDec.V2.abiValOfVal (VDec.IR.envGet env i0)).as64
+        (VDec.V2.abiValOfVal (VDec.IR.envGet env i1)).as64 dqIn fe k) hchk)
+  rw [haddr]
+  dsimp only [VDec.V2.abiValsOfVals, VDec.IR.envGetList, List.map, fe51Pow2kCallSpec, CallSpec.sret2,
+    CallSpec.a64, CallSpec.listGetD]
+  iStart as [%hkval [#hcode [hout [hin hK]]]]
+  iSplitL []; · iApply (fe51_pow2k_v2_ok onExit pl _ _ dqIn fe k); iExact hcode
+  iSplitL [hout hin]
+  · iSplitL []; · iPureIntro; exact ⟨rfl, rfl, hkval, hk1, hk2, hw⟩
+    iSplitL [hout]; · iExact hout
+    iExact hin
+  · iIntros [⟨out, %houtp, hO⟩ hI]
+    iSpecialize hK with out %houtp hO hI; iExact hK
 
-private theorem wpOps_loadPairQ_u128 {callees ab aIdx rest env P R addr dq v1 v2 k}
-    (haddr : (VDec.IR.envGet env aIdx).as64 = addr)
-    (hent : P ⊢ ptsToU128 addr dq v1 ∗ ptsToU128 (addr + 16#64) dq v2 ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest (.v128 v2 :: .v128 v1 :: env)
-      (ptsToU128 addr dq v1 ∗ ptsToU128 (addr + 16#64) dq v2 ∗ R) k) :
-    VDec.IR.wpOps callees ab (.loadPairQ aIdx :: rest) env P k := by
-  refine VDec.IR.wpOps_step ⟨dq, Arm64.leBytes128 v1, Arm64.leBytes128 v2, R,
-    Carbon.Pure.leBytes128_length v1, Carbon.Pure.leBytes128_length v2,
-    by rw [haddr]; exact hent, ?_⟩
-  rw [haddr, Carbon.Pure.word128OfBytesLE_leBytes128, Carbon.Pure.word128OfBytesLE_leBytes128]
-  exact hnext
+private def fe51Pow22501CallSpec (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) : CallSpec :=
+  CallSpec.fn2_void (stackNeed := 1040)
+    (pre := fun x0 x1 =>
+      ⌜x0 = outPtr ∧ x1 = inPtr ∧ Fe51Wide fe ∧
+        outPtr.toNat + 80 ≤ 2 ^ 64 ∧ inPtr.toNat + 40 ≤ 2 ^ 64⌝ ∗
+      ptsToUninit outPtr 80 ∗ ptsTo inPtr dqIn (fe51Bytes fe))
+    (post := fun _ _ =>
+      (sepExists fun t19 : Fe51 => sepExists fun t3 : Fe51 =>
+        ⌜Fe51Tight t19 ∧ Fe51Tight t3 ∧ fe51ToFp t19 = fpPow (fe51ToFp fe) (2 ^ 250 - 1) ∧
+          fe51ToFp t3 = fpPow (fe51ToFp fe) 11⌝ ∗
+        ptsTo outPtr .full (fe51Bytes t19) ∗ ptsTo (outPtr + 40#64) .full (fe51Bytes t3)) ∗
+      ptsTo inPtr dqIn (fe51Bytes fe))
 
-private theorem wpOps_reclaim_fe51 {callees ab ops env P R p t k}
-    (hent : P ⊢ ptsTo p .full (fe51Bytes t) ∗ R)
-    (hnext : VDec.IR.wpOps callees ab ops env (ptsToUninit p 40 ∗ R) k) :
-    VDec.IR.wpOps callees ab ops env P k :=
-  VDec.IR.wpOps_bupd (Carbon.Entails.trans hent
-    (Carbon.Entails.trans (Carbon.sepConj_mono_left _ (bupd_fe51_uninit p t)) (Carbon.bupd_frame_r _ _))) hnext
-
-private theorem wpOps_call_pow2k {pl ab argIdxs rest env P R dst src fe a k e kCont}
-    (ha : Fe51Wide a) (hdst : dst.toNat + 40 ≤ 2 ^ 64) (hsrc : src.toNat + 40 ≤ 2 ^ 64)
-    (he : fe51ToFp a = fpPow (fe51ToFp fe) e) (dq : Dfrac := .full)
-    (hargs : VDec.IR.envGetList env argIdxs = [.i64 dst, .i64 src, .i64 (BitVec.ofNat 64 k)] := by
-      simp [VDec.IR.envGetList, VDec.IR.envGet, BitVec.zero_or, BitVec.add_zero])
-    (hk_pos : 0 < k := by decide) (hk_lt : k < 2 ^ 32 := by decide)
-    (hbnd : e * 2 ^ k < 2 ^ 256 := by decide)
-    (hent : P ⊢ ptsToUninit dst 40 ∗ ptsTo src dq (fe51Bytes a) ∗ R)
-    (hnext : ∀ t : Fe51, Fe51Tight t → fe51ToFp t = fpPow (fe51ToFp fe) (e * 2 ^ k) →
-      VDec.IR.wpOps (pow22501Callees pl) ab rest env
-        (ptsTo dst .full (fe51Bytes t) ∗ ptsTo src dq (fe51Bytes a) ∗ R) kCont) :
-    VDec.IR.wpOps (pow22501Callees pl) ab (.call 0 argIdxs 0 :: rest) env P kCont := by
-  refine VDec.IR.wpOps_call0 (spec := VDec.Lift.abiCallSpecSret 2 0 (fe51Pow2kSpec dst src dq a k)) (R := R)
-    ⟨dst, src, dq, a, k, rfl⟩ ?_ ?_
-  · rw [hargs]; ir_abi_simp; dsimp only [fe51Pow2kSpec]
-    have htr : (BitVec.ofNat 64 k).truncate 32 = BitVec.ofNat 32 k := by apply BitVec.eq_of_toNat_eq; simp
-    have hp : dst = dst ∧ src = src ∧ (BitVec.ofNat 64 k).truncate 32 = BitVec.ofNat 32 k ∧
-        0 < k ∧ k < 2 ^ 32 ∧ Fe51Wide a ∧ dst.toNat + 40 ≤ 2 ^ 64 ∧ src.toNat + 40 ≤ 2 ^ 64 :=
-      ⟨rfl, rfl, htr, hk_pos, hk_lt, ha, hdst, hsrc⟩
-    exact Carbon.Entails.trans (Carbon.pure_sepConj_intro_left hp hent) (by sep_perm)
-  · rw [hargs]; ir_abi_simp; dsimp only [fe51Pow2kSpec]
-    refine VDec.IR.wpOps.conseq (by sep_perm) ?_
-    rw [Carbon.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro t
-    rw [Carbon.sepConj_assoc]; apply VDec.IR.wpOps_pure_left; rintro ⟨ht_t, ht_fp⟩
-    have ht_pow : fe51ToFp t = fpPow (fe51ToFp fe) (e * 2 ^ k) := by rw [ht_fp, he, iterFpSq_fpPow hbnd]
-    exact VDec.IR.wpOps.conseq (by sep_perm) (hnext t ht_t ht_pow)
-
-private theorem wpOps_call_mul {pl ab argIdxs rest env P R dst pA pB fe a b e1 e2 kCont}
-    (ha : Fe51Wide a) (hb : Fe51Wide b)
-    (hdst : dst.toNat + 40 ≤ 2 ^ 64) (hpA : pA.toNat + 40 ≤ 2 ^ 64) (hpB : pB.toNat + 40 ≤ 2 ^ 64)
-    (he1 : fe51ToFp a = fpPow (fe51ToFp fe) e1) (he2 : fe51ToFp b = fpPow (fe51ToFp fe) e2)
-    (dqA : Dfrac := .full) (dqB : Dfrac := .full)
-    (hargs : VDec.IR.envGetList env argIdxs = [.i64 dst, .i64 pA, .i64 pB] := by
-      simp [VDec.IR.envGetList, VDec.IR.envGet, BitVec.zero_or, BitVec.add_zero])
-    (hbnd : e1 + e2 < 2 ^ 256 := by decide)
-    (hent : P ⊢ ptsToUninit dst 40 ∗ ptsTo pA dqA (fe51Bytes a) ∗ ptsTo pB dqB (fe51Bytes b) ∗ R)
-    (hnext : ∀ t : Fe51, Fe51Tight t → fe51ToFp t = fpPow (fe51ToFp fe) (e1 + e2) →
-      VDec.IR.wpOps (pow22501Callees pl) ab rest env
-        (ptsTo dst .full (fe51Bytes t) ∗ ptsTo pA dqA (fe51Bytes a) ∗ ptsTo pB dqB (fe51Bytes b) ∗ R) kCont) :
-    VDec.IR.wpOps (pow22501Callees pl) ab (.call 1 argIdxs 0 :: rest) env P kCont := by
-  refine VDec.IR.wpOps_call0 (spec := VDec.Lift.abiCallSpecSret 2 0 (fe51MulSpec dst pA pB dqA dqB a b)) (R := R)
-    ⟨dst, pA, pB, dqA, dqB, a, b, rfl⟩ ?_ ?_
-  · rw [hargs]; ir_abi_simp; dsimp only [fe51MulSpec]
-    have hp : dst = dst ∧ pA = pA ∧ pB = pB ∧ Fe51Wide a ∧ Fe51Wide b ∧
-        dst.toNat + 40 ≤ 2 ^ 64 ∧ pA.toNat + 40 ≤ 2 ^ 64 ∧ pB.toNat + 40 ≤ 2 ^ 64 :=
-      ⟨rfl, rfl, rfl, ha, hb, hdst, hpA, hpB⟩
-    exact Carbon.Entails.trans (Carbon.pure_sepConj_intro_left hp hent) (by sep_perm)
-  · rw [hargs]; ir_abi_simp; dsimp only [fe51MulSpec]
-    refine VDec.IR.wpOps.conseq (by sep_perm) ?_
-    rw [Carbon.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro t
-    rw [Carbon.sepConj_assoc]; apply VDec.IR.wpOps_pure_left; rintro ⟨ht_t, ht_fp⟩
-    have ht_pow : fe51ToFp t = fpPow (fe51ToFp fe) (e1 + e2) := by rw [ht_fp, he1, he2, fpMul_fpPow_add hbnd]
-    exact VDec.IR.wpOps.conseq (by sep_perm) (hnext t ht_t ht_pow)
+private theorem fe51Pow22501_chkShape :
+    VDec.V2.checkFnCallSpecShape
+      GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501MachCFG
+      GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501Hints
+      GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501IR
+      (CallSig.c 2 0 1040 .sysv).argLocs
+      (CallSig.c 2 0 1040 .sysv).retLocs = true := by
+  decide
 
 theorem fe51_pow22501_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51)
@@ -480,134 +616,321 @@ theorem fe51_pow22501_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlace
   let ctx := CodeAtomLoaded rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement518pow22501Atom pl ∗
     CodeAtomLoaded rNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mulAtom pl ∗
     CodeAtomLoaded rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom pl
-  have hrel_offs : ∀ r ∈
+  have hcov : ∀ r ∈
       rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement518pow22501Atom.relocs,
-      r.offset ∈ pow22501CallOffsets := by decide
-  have hcallees : VDec.Lift.CalleeAbiEnv onExit
+      (r.kind = .call26 ∨ r.kind = .jump26) → r.offset ∈ pow22501CallOffsets := by decide
+  have hvenL : ctx ⊢ AtomVeneersLoaded
+      rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement518pow22501Atom pl :=
+    atomVeneersLoaded_of_offsets pow22501CallOffsets hcov hven
+  have hv2 : ctx ⊢ FnSpecAt onExit
+      (pl.atomAddr rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement518pow22501Atom.id)
+      (fe51Pow22501CallSpec outPtr inPtr dqIn fe) := by
+    refine VDec.V2.liftFn_sound_decompiled_withMaxCalleeStack
       rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement518pow22501Atom
-      pl ctx 224
-      GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501MachCFG.symSigs
-      (pow22501Callees pl)
-      GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501MachCFG.sretSyms :=
-    VDec.Lift.calleeAbiEnv_2
-      (VDec.Lift.calleeEntryOk_abi_sret rfl
-        (fun r hr _ _ => hven r.offset (hrel_offs r hr))
-        (fun _ ⟨o, i, dq, f, k, hs⟩ => ⟨_, hs, {}, by dsimp [fe51Pow2kSpec]; decide, by
-          have hs' : pl.symAddr "_RNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2k" = _ := hsym_pow2k
-          rw [hs']; exact AbiCallOk.mono_ctx (by dsimp only [ctx]; sep_cancel) (fe51_pow2k_atom_ok onExit pl o i dq f k)⟩))
-      (VDec.Lift.calleeEntryOk_abi_sret rfl
-        (fun r hr _ _ => hven r.offset (hrel_offs r hr))
-        (fun _ ⟨o, pA, pB, dqA, dqB, a, b, hs⟩ => ⟨_, hs, {}, by dsimp [fe51MulSpec]; decide, by
-          have hs' : pl.symAddr "_RNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mul" = _ := hsym_mul
-          rw [hs']; exact AbiCallOk.mono_ctx (by dsimp only [ctx]; sep_cancel) (fe51_mul_atom_ok onExit pl o pA pB dqA dqB a b)⟩))
-  refine VDec.Lift.liftFnAtom_abi_sound_withMaxCalleeStack
-    rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement518pow22501Atom
-    GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501MachCFG
-    GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501Hints
-    GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501IR
-    (pow22501Callees pl) (fe51Pow22501Spec outPtr inPtr dqIn fe) 2 0 224 (by sep_cancel)
-    GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501_decompiled
-    GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501_all64 rfl rfl rfl rfl {} hcallees ?_
-  apply VDec.Lift.irFnOk_abi2; intro ab a0 a1
-  have halloc : VDec.IR.allocasUninit ab GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501IR.allocas 0 =
-      ptsToUninit (ab 0) 760 ∗ emp := rfl
-  dsimp only [fe51Pow22501Spec]; rw [halloc, Carbon.sepConj_assoc]
-  apply VDec.IR.IRReaches.pure_left; rintro ⟨rfl, rfl, hwide, hout_bnd, hin_bnd⟩
-  refine VDec.IR.IRReaches.conseq (P' := ptsToUninit (ab 0) 760 ∗ ptsToUninit a0 80 ∗ ptsTo a1 dqIn (fe51Bytes fe))
-    (by sep_perm) (VDec.IR.IRReaches.ptsToUninit_va_bound (len := 760) (by decide) fun hbnd_ab => ?_)
-  have hbnd64 : (ab 0).toNat + 760 ≤ 2 ^ 64 := Nat.le_trans hbnd_ab (by decide)
-  have b0 : (ab 0).toNat + 40 ≤ 2 ^ 64 := by omega
-  have b40 := ab_slot_bnd hbnd_ab (off := 40); have b80 := ab_slot_bnd hbnd_ab (off := 80)
-  have b120 := ab_slot_bnd hbnd_ab (off := 120); have b160 := ab_slot_bnd hbnd_ab (off := 160)
-  have b200 := ab_slot_bnd hbnd_ab (off := 200); have b240 := ab_slot_bnd hbnd_ab (off := 240)
-  have b280 := ab_slot_bnd hbnd_ab (off := 280); have b320 := ab_slot_bnd hbnd_ab (off := 320)
-  have b360 := ab_slot_bnd hbnd_ab (off := 360); have b400 := ab_slot_bnd hbnd_ab (off := 400)
-  have b440 := ab_slot_bnd hbnd_ab (off := 440); have b480 := ab_slot_bnd hbnd_ab (off := 480)
-  have b520 := ab_slot_bnd hbnd_ab (off := 520); have b560 := ab_slot_bnd hbnd_ab (off := 560)
-  have b600 := ab_slot_bnd hbnd_ab (off := 600); have b640 := ab_slot_bnd hbnd_ab (off := 640)
-  have b680 := ab_slot_bnd hbnd_ab (off := 680); have b720 := ab_slot_bnd hbnd_ab (off := 720)
-  have hout40 : a0.toNat + 40 ≤ 2 ^ 64 := by omega
-  rw [uninit760_split (ab 0), uninit80_split a0]
-  ir_enter
-  apply wpOps_call_pow2k (fe := fe) (k := 1) (dq := dqIn) hwide b0 hin_bnd (fpPow_one_fe51 fe) (hent := by sep_frame; exact Carbon.Entails.rfl); intro t0 ht0 e0; ir_pure
-  apply wpOps_call_pow2k (fe := fe) (k := 1) ht0.toWide b720 b0 e0 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t1 ht1 e1; ir_pure
-  apply wpOps_call_pow2k (fe := fe) (k := 1) ht1.toWide b40 b720 e1 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t1s ht1s e1s; ir_pure
-  apply wpOps_call_mul (fe := fe) (dqA := dqIn) hwide ht1s.toWide b80 hin_bnd b40 (fpPow_one_fe51 fe) e1s (hent := by sep_frame; exact Carbon.Entails.rfl); intro t2 ht2 e2; ir_pure
-  apply wpOps_call_mul (fe := fe) ht0.toWide ht2.toWide b120 b0 b80 e0 e2 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t3 ht3 e3; ir_pure
-  apply wpOps_call_pow2k (fe := fe) (k := 1) ht3.toWide b160 b120 e3 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t4 ht4 e4; ir_pure
-  apply wpOps_call_mul (fe := fe) ht2.toWide ht4.toWide b200 b80 b160 e2 e4 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t5 ht5 e5; ir_pure
-  apply wpOps_call_pow2k (fe := fe) (k := 5) ht5.toWide b240 b200 e5 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t6 ht6 e6; ir_pure
-  apply wpOps_call_mul (fe := fe) ht6.toWide ht5.toWide b280 b240 b200 e6 e5 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t7 ht7 e7; ir_pure
-  apply wpOps_call_pow2k (fe := fe) (k := 10) ht7.toWide b320 b280 e7 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t8 ht8 e8; ir_pure
-  apply wpOps_call_mul (fe := fe) ht8.toWide ht7.toWide b360 b320 b280 e8 e7 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t9 ht9 e9; ir_pure
-  apply wpOps_call_pow2k (fe := fe) (k := 20) ht9.toWide b400 b360 e9 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t10 ht10 e10; ir_pure
-  apply wpOps_call_mul (fe := fe) ht10.toWide ht9.toWide b440 b400 b360 e10 e9 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t11 ht11 e11; ir_pure
-  apply wpOps_call_pow2k (fe := fe) (k := 10) ht11.toWide b480 b440 e11 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t12 ht12 e12; ir_pure
-  apply wpOps_call_mul (fe := fe) ht12.toWide ht7.toWide b520 b480 b280 e12 e7 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t13 ht13 e13; ir_pure
-  apply wpOps_call_pow2k (fe := fe) (k := 50) ht13.toWide b560 b520 e13 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t14 ht14 e14; ir_pure
-  apply wpOps_call_mul (fe := fe) ht14.toWide ht13.toWide b600 b560 b520 e14 e13 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t15 ht15 e15; ir_pure
-  apply wpOps_call_pow2k (fe := fe) (k := 100) ht15.toWide b640 b600 e15 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t16 ht16 e16; ir_pure
-  apply wpOps_call_mul (fe := fe) ht16.toWide ht15.toWide b680 b640 b600 e16 e15 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t17 ht17 e17; ir_pure
-  apply wpOps_reclaim_fe51 (p := ab 0 + 720#64) (t := t1) (by sep_frame; exact Carbon.Entails.rfl)
-  apply wpOps_call_pow2k (fe := fe) (k := 50) ht17.toWide b720 b680 e17 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t18 ht18 e18; ir_pure
-  apply wpOps_call_mul (fe := fe) ht18.toWide ht13.toWide hout40 b720 b520 e18 e13 (hent := by sep_frame; exact Carbon.Entails.rfl); intro t19 ht19 e19; ir_pure
-  conv => arg 5; rw [fe51Bytes_ptsToU128_eq (ab 0 + 120#64) .full t3]
-  apply wpOps_loadPairQ_u128 (addr := ab 0 + 120#64) (dq := .full) (v1 := t3.l1 ++ t3.l0) (v2 := t3.l3 ++ t3.l2) rfl (by sep_frame; exact Carbon.Entails.rfl); ir_pure
-  apply VDec.IR.wpOps_load64_at (addr := ab 0 + 120#64 + 32#64) (v := t3.l4) (by simp [VDec.IR.envGet, BitVec.add_assoc]) (by sep_frame; exact Carbon.Entails.rfl); ir_pure
-  apply VDec.IR.wpOps_store64_uninit (hent := by simp [VDec.IR.envGet]; sep_frame; exact Carbon.Entails.rfl); ir_pure
-  apply VDec.IR.wpOps_storeQ_uninit_at (addr := a0 + 40#64) (newV := t3.l1 ++ t3.l0)
-    (by simp [VDec.IR.envGet]) rfl (by sep_frame; exact Carbon.Entails.rfl); ir_pure
-  apply VDec.IR.wpOps_storeQ_uninit_at (addr := a0 + 56#64) (newV := t3.l3 ++ t3.l2)
-    (by simp [VDec.IR.envGet]) rfl (by sep_frame; exact Carbon.Entails.rfl)
-  apply VDec.IR.wpOps_bupd (Q := ptsToUninit (ab 0) 760 ∗ ptsTo a0 .full (fe51Bytes t19) ∗
-    ptsTo (a0 + 40#64) .full (fe51Bytes t3) ∗ ptsTo a1 dqIn (fe51Bytes fe))
-  · have hdst3 : ptsTo (a0 + 40#64) .full (fe51Bytes t3) =
-        (ptsTo (a0 + 40#64) .full (Arm64.leBytes128 (t3.l1 ++ t3.l0)) ∗
-         ptsTo (a0 + 56#64) .full (Arm64.leBytes128 (t3.l3 ++ t3.l2)) ∗
-         ptsToU64 (a0 + 72#64) .full t3.l4) := by
-      rw [fe51Bytes_ptsToU128_eq (a0 + 40#64) .full t3]
-      simp only [ptsToU128, BitVec.add_assoc, BitVec.reduceAdd]
-    have hsrc3 : ptsTo (ab 0 + 120#64) .full (fe51Bytes t3) =
-        (ptsToU128 (ab 0 + 120#64) .full (t3.l1 ++ t3.l0) ∗
-         ptsToU128 (ab 0 + 120#64 + 16#64) .full (t3.l3 ++ t3.l2) ∗
-         ptsToU64 (ab 0 + 120#64 + 32#64) .full t3.l4) :=
-      fe51Bytes_ptsToU128_eq (ab 0 + 120#64) .full t3
-    have hbupd760 :
-        (ptsTo (ab 0) .full (fe51Bytes t0) ∗ ptsTo (ab 0 + 40#64) .full (fe51Bytes t1s) ∗
-         ptsTo (ab 0 + 80#64) .full (fe51Bytes t2) ∗ ptsTo (ab 0 + 120#64) .full (fe51Bytes t3) ∗
-         ptsTo (ab 0 + 160#64) .full (fe51Bytes t4) ∗ ptsTo (ab 0 + 200#64) .full (fe51Bytes t5) ∗
-         ptsTo (ab 0 + 240#64) .full (fe51Bytes t6) ∗ ptsTo (ab 0 + 280#64) .full (fe51Bytes t7) ∗
-         ptsTo (ab 0 + 320#64) .full (fe51Bytes t8) ∗ ptsTo (ab 0 + 360#64) .full (fe51Bytes t9) ∗
-         ptsTo (ab 0 + 400#64) .full (fe51Bytes t10) ∗ ptsTo (ab 0 + 440#64) .full (fe51Bytes t11) ∗
-         ptsTo (ab 0 + 480#64) .full (fe51Bytes t12) ∗ ptsTo (ab 0 + 520#64) .full (fe51Bytes t13) ∗
-         ptsTo (ab 0 + 560#64) .full (fe51Bytes t14) ∗ ptsTo (ab 0 + 600#64) .full (fe51Bytes t15) ∗
-         ptsTo (ab 0 + 640#64) .full (fe51Bytes t16) ∗ ptsTo (ab 0 + 680#64) .full (fe51Bytes t17) ∗
-         ptsTo (ab 0 + 720#64) .full (fe51Bytes t18)) ⊢ |==> ptsToUninit (ab 0) 760 := by
-      rw [uninit760_split (ab 0)]
-      iterate 18 (apply bupd_fe51_uninit_cons)
-      exact bupd_fe51_uninit (ab 0 + 720#64) t18
-    refine Carbon.Entails.trans ?_ (Carbon.Entails.trans (Carbon.sepConj_mono_left _ hbupd760) (Carbon.bupd_frame_r _ _))
-    rw [hdst3, hsrc3]; sep_perm
-  · apply VDec.IR.wpOps_nil_ret_intro; dsimp only [VDec.IR.envGetList]; ir_abi_simp
-    have hp : Fe51Tight t19 ∧ Fe51Tight t3 ∧ fe51ToFp t19 = fpPow (fe51ToFp fe) (2 ^ 250 - 1) ∧
-        fe51ToFp t3 = fpPow (fe51ToFp fe) 11 := ⟨ht19, ht3, e19, e3⟩
-    have hex : ptsTo a0 .full (fe51Bytes t19) ∗ ptsTo (a0 + 40#64) .full (fe51Bytes t3) ⊢
-        sepExists fun y19 : Fe51 => sepExists fun y3 : Fe51 =>
-          ⌜Fe51Tight y19 ∧ Fe51Tight y3 ∧ fe51ToFp y19 = fpPow (fe51ToFp fe) (2 ^ 250 - 1) ∧
-            fe51ToFp y3 = fpPow (fe51ToFp fe) 11⌝ ∗
-          ptsTo a0 .full (fe51Bytes y19) ∗ ptsTo (a0 + 40#64) .full (fe51Bytes y3) :=
-      Carbon.Entails.trans
-        (Carbon.Entails.trans (Carbon.pure_sepConj_intro_left hp Carbon.Entails.rfl)
-          (Carbon.sepExists_intro (fun y3 =>
-            ⌜Fe51Tight t19 ∧ Fe51Tight y3 ∧ fe51ToFp t19 = fpPow (fe51ToFp fe) (2 ^ 250 - 1) ∧
-              fe51ToFp y3 = fpPow (fe51ToFp fe) 11⌝ ∗
-            ptsTo a0 .full (fe51Bytes t19) ∗ ptsTo (a0 + 40#64) .full (fe51Bytes y3)) t3))
-        (Carbon.sepExists_intro (fun y19 => sepExists fun y3 =>
-          ⌜Fe51Tight y19 ∧ Fe51Tight y3 ∧ fe51ToFp y19 = fpPow (fe51ToFp fe) (2 ^ 250 - 1) ∧
-            fe51ToFp y3 = fpPow (fe51ToFp fe) 11⌝ ∗
-          ptsTo a0 .full (fe51Bytes y19) ∗ ptsTo (a0 + 40#64) .full (fe51Bytes y3)) t19)
-    rw [← uninit760_split (ab 0)]
-    refine Carbon.Entails.trans (by sep_perm) (Carbon.Entails.trans (Carbon.sepConj_mono_left _ hex) (by sep_perm))
+      GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501MachCFG
+      GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501Hints
+      GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501IR
+      (fe51Pow22501CallSpec outPtr inPtr dqIn fe)
+      224 (by dsimp only [ctx]; iStart as [[#h0 _]]; iExact h0) hvenL
+      GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501_decompiled
+      ?_
+      (hstack := by dsimp only [fe51Pow22501CallSpec, CallSpec.fn2_void, CallSig.c,
+        GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501Hints])
+      (hnonnull := by decide)
+      (hchkShape := fe51Pow22501_chkShape)
+    dsimp only [ctx, fe51Pow22501CallSpec]
+    v2_start as [[#hSelf [#hMul #hPow2k]] [[%hp [hout hin]] halloca]]
+    rcases hp with ⟨rfl, rfl, hwide, hout_bnd, hin_bnd⟩
+    have hbnd_ab : (allocaBase 0).toNat + 760 ≤ 2 ^ 48 := (hab 0 760 rfl).2
+    have b0 : (allocaBase 0).toNat + 40 ≤ 2 ^ 64 := by omega
+    have b40 := ab_slot_bnd hbnd_ab (off := 40); have b80 := ab_slot_bnd hbnd_ab (off := 80)
+    have b120 := ab_slot_bnd hbnd_ab (off := 120); have b160 := ab_slot_bnd hbnd_ab (off := 160)
+    have b200 := ab_slot_bnd hbnd_ab (off := 200); have b240 := ab_slot_bnd hbnd_ab (off := 240)
+    have b280 := ab_slot_bnd hbnd_ab (off := 280); have b320 := ab_slot_bnd hbnd_ab (off := 320)
+    have b360 := ab_slot_bnd hbnd_ab (off := 360); have b400 := ab_slot_bnd hbnd_ab (off := 400)
+    have b440 := ab_slot_bnd hbnd_ab (off := 440); have b480 := ab_slot_bnd hbnd_ab (off := 480)
+    have b520 := ab_slot_bnd hbnd_ab (off := 520); have b560 := ab_slot_bnd hbnd_ab (off := 560)
+    have b600 := ab_slot_bnd hbnd_ab (off := 600); have b640 := ab_slot_bnd hbnd_ab (off := 640)
+    have b680 := ab_slot_bnd hbnd_ab (off := 680); have b720 := ab_slot_bnd hbnd_ab (off := 720)
+    have hout40 : a0.toNat + 40 ≤ 2 ^ 64 := by omega
+    have hchkP := pow22501_chkCall_pow2k pl
+    have hchkM := pow22501_chkCall_mul pl
+    have haddrP : (VDec.V2.CallCfg.ofFn pl
+        GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501MachCFG
+        GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501Hints 224 .sysv).symAddr 0 =
+        pl.atomAddr rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom.id := hsym_pow2k
+    have haddrM : (VDec.V2.CallCfg.ofFn pl
+        GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501MachCFG
+        GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501Hints 224 .sysv).symAddr 1 =
+        pl.atomAddr rNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mulAtom.id := hsym_mul
+    have hmulOk : ∀ dst pA pB dA dB x y,
+        AbiCallOk onExit
+          (pl.atomAddr rNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mulAtom.id)
+          (CodeAtomLoaded rNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mulAtom pl)
+          (EdwardsModelsDefs.fe51MulSpec dst pA pB dA dB x y) :=
+      fe51_mul_atom_ok onExit pl
+    iDestruct (AtomSep.Entails.of_eq (uninit760_entry (allocaBase 0))) with [halloca] as
+      [hs0 [hs1 [hs2 [hs3 [hs4 [hMid hs18]]]]]]
+    have call_pow2k_post : ∀ {t a : Fe51} {k e : Nat},
+        fe51ToFp a = fpPow (fe51ToFp fe) e → fe51ToFp t = iterFpSq k (fe51ToFp a) →
+        e * 2 ^ k < 2 ^ 256 → fe51ToFp t = fpPow (fe51ToFp fe) (e * 2 ^ k) :=
+      fun he ht hb => by rw [ht, he, iterFpSq_fpPow hb]
+    have call_mul_post : ∀ {t a b : Fe51} {e1 e2 : Nat},
+        fe51ToFp a = fpPow (fe51ToFp fe) e1 → fe51ToFp b = fpPow (fe51ToFp fe) e2 →
+        fe51ToFp t = fpMul (fe51ToFp a) (fe51ToFp b) →
+        e1 + e2 < 2 ^ 256 → fe51ToFp t = fpPow (fe51ToFp fe) (e1 + e2) :=
+      fun he1 he2 ht hb => by rw [ht, he1, he2, fpMul_fpPow_add hb]
+    have efe := fpPow_one_fe51 fe
+    -- Block 0: 6 calls (Δs ≤ 9 hyps)
+    wp_steps_dag
+    iApply (wpOps_call_pow2k dqIn 1 haddrP hchkP (by decide) (by decide) hwide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; rfl
+    iSplitL []; · iExact hPow2k
+    iSplitL [hs0]; · iExact hs0
+    iSplitL [hin]; · iExact hin
+    iIntros t0 %ht0 hs0 hin; have e0 := call_pow2k_post efe ht0.2 (by decide)
+    wp_steps_dag
+    iApply (wpOps_call_pow2k .full 1 haddrP hchkP (by decide) (by decide) ht0.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; rfl
+    iSplitL []; · iExact hPow2k
+    iSplitL [hs18]; · iExact hs18
+    iSplitL [hs0]; · iExact hs0
+    iIntros t1 %ht1 hs18 hs0; have e1 := call_pow2k_post e0 ht1.2 (by decide)
+    wp_steps_dag
+    iApply (wpOps_call_pow2k .full 1 haddrP hchkP (by decide) (by decide) ht1.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; rfl
+    iSplitL []; · iExact hPow2k
+    iSplitL [hs1]; · iExact hs1
+    iSplitL [hs18]; · iExact hs18
+    iIntros t1s %ht1s hs1 hs18; have e1s := call_pow2k_post e1 ht1s.2 (by decide)
+    wp_steps_dag
+    iApply (wpOps_call_fe51Mul dqIn .full haddrM hchkM hmulOk hwide ht1s.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; exact ⟨b80, hin_bnd, b40⟩
+    iSplitL []; · iExact hMul
+    iSplitL [hs2]; · iExact hs2
+    iSplitL [hin]; · iExact hin
+    iSplitL [hs1]; · iExact hs1
+    iIntros t2 %ht2 hs2 hin hs1; have e2 := call_mul_post efe e1s ht2.2 (by decide)
+    wp_steps_dag
+    iApply (wpOps_call_fe51Mul .full .full haddrM hchkM hmulOk ht0.1.toWide ht2.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; exact ⟨b120, b0, b80⟩
+    iSplitL []; · iExact hMul
+    iSplitL [hs3]; · iExact hs3
+    iSplitL [hs0]; · iExact hs0
+    iSplitL [hs2]; · iExact hs2
+    iIntros t3 %ht3 hs3 hs0 hs2; have e3 := call_mul_post e0 e2 ht3.2 (by decide)
+    wp_steps_dag
+    iApply (wpOps_call_pow2k .full 1 haddrP hchkP (by decide) (by decide) ht3.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; rfl
+    iSplitL []; · iExact hPow2k
+    iSplitL [hs4]; · iExact hs4
+    iSplitL [hs3]; · iExact hs3
+    iIntros t4 %ht4 hs4 hs3; have e4 := call_pow2k_post e3 ht4.2 (by decide)
+    wp_steps_dag
+    dsimp only [GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501_ir_0]
+    wp_jump
+    -- Reclaim dead hs0, hs1 and split hMid into slots 5..8 + hMid2 (Δs ≤ 11 hyps)
+    iMod (fe51_reclaim (allocaBase 0) t0) with [hs0] as hs0
+    iMod (fe51_reclaim (allocaBase 0 + 40#64) t1s) with [hs1] as hs1
+    iDestruct (AtomSep.Entails.of_eq (uninit80_join2 (allocaBase 0)).symm) with [hs0 hs1] as hDead01
+    iDestruct (AtomSep.Entails.of_eq (uninit520_split_mid1 (allocaBase 0))) with [hMid] as
+      [hs5 [hs6 [hs7 [hs8 hMid2]]]]
+    -- Block 1 (first 4 calls)
+    wp_steps_dag
+    iApply (wpOps_call_fe51Mul .full .full haddrM hchkM hmulOk ht2.1.toWide ht4.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; exact ⟨b200, b80, b160⟩
+    iSplitL []; · iExact hMul
+    iSplitL [hs5]; · iExact hs5
+    iSplitL [hs2]; · iExact hs2
+    iSplitL [hs4]; · iExact hs4
+    iIntros t5 %ht5 hs5 hs2 hs4; have e5 := call_mul_post e2 e4 ht5.2 (by decide)
+    wp_steps_dag
+    iApply (wpOps_call_pow2k .full 5 haddrP hchkP (by decide) (by decide) ht5.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; rfl
+    iSplitL []; · iExact hPow2k
+    iSplitL [hs6]; · iExact hs6
+    iSplitL [hs5]; · iExact hs5
+    iIntros t6 %ht6 hs6 hs5; have e6 := call_pow2k_post e5 ht6.2 (by decide)
+    wp_steps_dag
+    iApply (wpOps_call_fe51Mul .full .full haddrM hchkM hmulOk ht6.1.toWide ht5.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; exact ⟨b280, b240, b200⟩
+    iSplitL []; · iExact hMul
+    iSplitL [hs7]; · iExact hs7
+    iSplitL [hs6]; · iExact hs6
+    iSplitL [hs5]; · iExact hs5
+    iIntros t7 %ht7 hs7 hs6 hs5; have e7 := call_mul_post e6 e5 ht7.2 (by decide)
+    wp_steps_dag
+    iApply (wpOps_call_pow2k .full 10 haddrP hchkP (by decide) (by decide) ht7.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; rfl
+    iSplitL []; · iExact hPow2k
+    iSplitL [hs8]; · iExact hs8
+    iSplitL [hs7]; · iExact hs7
+    iIntros t8 %ht8 hs8 hs7; have e8 := call_pow2k_post e7 ht8.2 (by decide)
+    -- Reclaim dead hs2, hs4, hs5, hs6 and split hMid2 into slots 9..12 + hTail (Δs ≤ 12 hyps)
+    iMod (fe51_reclaim (allocaBase 0 + 80#64) t2) with [hs2] as hs2
+    iMod (fe51_reclaim (allocaBase 0 + 160#64) t4) with [hs4] as hs4
+    iMod (fe51_reclaim (allocaBase 0 + 200#64) t5) with [hs5] as hs5
+    iMod (fe51_reclaim (allocaBase 0 + 240#64) t6) with [hs6] as hs6
+    iDestruct (AtomSep.Entails.of_eq (uninit120_join3 (allocaBase 0)).symm) with [hs4 hs5 hs6] as hDead46
+    iDestruct (AtomSep.Entails.of_eq (uninit360_split_mid2 (allocaBase 0))) with [hMid2] as
+      [hs9 [hs10 [hs11 [hs12 hTail]]]]
+    -- Block 1 (last 4 calls)
+    wp_steps_dag
+    iApply (wpOps_call_fe51Mul .full .full haddrM hchkM hmulOk ht8.1.toWide ht7.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; exact ⟨b360, b320, b280⟩
+    iSplitL []; · iExact hMul
+    iSplitL [hs9]; · iExact hs9
+    iSplitL [hs8]; · iExact hs8
+    iSplitL [hs7]; · iExact hs7
+    iIntros t9 %ht9 hs9 hs8 hs7; have e9 := call_mul_post e8 e7 ht9.2 (by decide)
+    wp_steps_dag
+    iApply (wpOps_call_pow2k .full 20 haddrP hchkP (by decide) (by decide) ht9.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; rfl
+    iSplitL []; · iExact hPow2k
+    iSplitL [hs10]; · iExact hs10
+    iSplitL [hs9]; · iExact hs9
+    iIntros t10 %ht10 hs10 hs9; have e10 := call_pow2k_post e9 ht10.2 (by decide)
+    wp_steps_dag
+    iApply (wpOps_call_fe51Mul .full .full haddrM hchkM hmulOk ht10.1.toWide ht9.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; exact ⟨b440, b400, b360⟩
+    iSplitL []; · iExact hMul
+    iSplitL [hs11]; · iExact hs11
+    iSplitL [hs10]; · iExact hs10
+    iSplitL [hs9]; · iExact hs9
+    iIntros t11 %ht11 hs11 hs10 hs9; have e11 := call_mul_post e10 e9 ht11.2 (by decide)
+    wp_steps_dag
+    iApply (wpOps_call_pow2k .full 10 haddrP hchkP (by decide) (by decide) ht11.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; rfl
+    iSplitL []; · iExact hPow2k
+    iSplitL [hs12]; · iExact hs12
+    iSplitL [hs11]; · iExact hs11
+    iIntros t12 %ht12 hs12 hs11; have e12 := call_pow2k_post e11 ht12.2 (by decide)
+    wp_steps_dag
+    dsimp only [GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501_ir_1]
+    wp_jump
+    -- Reclaim dead hs8..hs11 and split hTail into slots 13..17 (Δs ≤ 12 hyps)
+    iMod (fe51_reclaim (allocaBase 0 + 320#64) t8) with [hs8] as hs8
+    iMod (fe51_reclaim (allocaBase 0 + 360#64) t9) with [hs9] as hs9
+    iMod (fe51_reclaim (allocaBase 0 + 400#64) t10) with [hs10] as hs10
+    iMod (fe51_reclaim (allocaBase 0 + 440#64) t11) with [hs11] as hs11
+    iDestruct (AtomSep.Entails.of_eq (uninit160_join4 (allocaBase 0)).symm) with [hs8 hs9 hs10 hs11] as hDead811
+    iDestruct (AtomSep.Entails.of_eq (uninit200_split_tail (allocaBase 0))) with [hTail] as
+      [hs13 [hs14 [hs15 [hs16 hs17]]]]
+    -- Block 2: 7 calls + copy t3
+    wp_steps_dag
+    iApply (wpOps_call_fe51Mul .full .full haddrM hchkM hmulOk ht12.1.toWide ht7.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; exact ⟨b520, b480, b280⟩
+    iSplitL []; · iExact hMul
+    iSplitL [hs13]; · iExact hs13
+    iSplitL [hs12]; · iExact hs12
+    iSplitL [hs7]; · iExact hs7
+    iIntros t13 %ht13 hs13 hs12 hs7; have e13 := call_mul_post e12 e7 ht13.2 (by decide)
+    iMod (fe51_reclaim (allocaBase 0 + 280#64) t7) with [hs7] as hs7
+    iMod (fe51_reclaim (allocaBase 0 + 480#64) t12) with [hs12] as hs12
+    wp_steps_dag
+    iApply (wpOps_call_pow2k .full 50 haddrP hchkP (by decide) (by decide) ht13.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; rfl
+    iSplitL []; · iExact hPow2k
+    iSplitL [hs14]; · iExact hs14
+    iSplitL [hs13]; · iExact hs13
+    iIntros t14 %ht14 hs14 hs13; have e14 := call_pow2k_post e13 ht14.2 (by decide)
+    wp_steps_dag
+    iApply (wpOps_call_fe51Mul .full .full haddrM hchkM hmulOk ht14.1.toWide ht13.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; exact ⟨b600, b560, b520⟩
+    iSplitL []; · iExact hMul
+    iSplitL [hs15]; · iExact hs15
+    iSplitL [hs14]; · iExact hs14
+    iSplitL [hs13]; · iExact hs13
+    iIntros t15 %ht15 hs15 hs14 hs13; have e15 := call_mul_post e14 e13 ht15.2 (by decide)
+    wp_steps_dag
+    iApply (wpOps_call_pow2k .full 100 haddrP hchkP (by decide) (by decide) ht15.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; rfl
+    iSplitL []; · iExact hPow2k
+    iSplitL [hs16]; · iExact hs16
+    iSplitL [hs15]; · iExact hs15
+    iIntros t16 %ht16 hs16 hs15; have e16 := call_pow2k_post e15 ht16.2 (by decide)
+    wp_steps_dag
+    iApply (wpOps_call_fe51Mul .full .full haddrM hchkM hmulOk ht16.1.toWide ht15.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; exact ⟨b680, b640, b600⟩
+    iSplitL []; · iExact hMul
+    iSplitL [hs17]; · iExact hs17
+    iSplitL [hs16]; · iExact hs16
+    iSplitL [hs15]; · iExact hs15
+    iIntros t17 %ht17 hs17 hs16 hs15; have e17 := call_mul_post e16 e15 ht17.2 (by decide)
+    iMod (fe51_reclaim (allocaBase 0 + 720#64) t1) with [hs18] as hs18
+    wp_steps_dag
+    iApply (wpOps_call_pow2k .full 50 haddrP hchkP (by decide) (by decide) ht17.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; rfl
+    iSplitL []; · iExact hPow2k
+    iSplitL [hs18]; · iExact hs18
+    iSplitL [hs17]; · iExact hs17
+    iIntros t18 %ht18 hs18 hs17; have e18 := call_pow2k_post e17 ht18.2 (by decide)
+    iDestruct (AtomSep.Entails.of_eq (uninit80_split a0)) with [hout] as [ho0 [ho40 [ho56 ho72]]]
+    wp_steps_dag
+    iApply (wpOps_call_fe51Mul .full .full haddrM hchkM hmulOk ht18.1.toWide ht13.1.toWide)
+    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL []; · iPureIntro; exact ⟨hout40, b720, b520⟩
+    iSplitL []; · iExact hMul
+    iSplitL [ho0]; · iExact ho0
+    iSplitL [hs18]; · iExact hs18
+    iSplitL [hs13]; · iExact hs13
+    iIntros t19 %ht19 ho0 hs18 hs13; have e19 := call_mul_post e18 e13 ht19.2 (by decide)
+    -- Copy t3 from allocaBase 0 + 120 to a0 + 40
+    iDestruct (fe51Bytes_split_q (allocaBase 0 + 120#64) .full t3) with [hs3] as [hq0 [hq16 hq32]]
+    wp_steps_dag
+    dsimp only [GeneratedLean.VDec.Field51Pow22501Decomp.field51Pow22501_ir_2]
+    wp_jump
+    wp_steps_dag
+    -- Reclaim remaining live alloca slots back to ptsToUninit (allocaBase 0) 760 BEFORE wp_ret!
+    have hq_eq : ptsTo (allocaBase 0 + 120#64) .full (fe51Bytes t3) =
+        (ptsTo (allocaBase 0 + 120#64) .full (Arm64.leBytes128 (t3.l1 ++ t3.l0)) ∗
+         ptsTo (allocaBase 0 + BitVec.ofNat 64 (120 + 16)) .full (Arm64.leBytes128 (t3.l3 ++ t3.l2)) ∗
+         ptsTo (allocaBase 0 + BitVec.ofNat 64 (120 + 32)) .full (Arm64.leBytes64 t3.l4)) := by
+      rw [fe51Bytes_eq_ptsToQ (allocaBase 0 + 120#64) .full t3]
+      dsimp only [fe51PtsToQ]
+      rw [show (allocaBase 0 + 120#64) + 16#64 = allocaBase 0 + BitVec.ofNat 64 (120 + 16) by rw [BitVec.add_assoc]; rfl,
+          show (allocaBase 0 + 120#64) + 32#64 = allocaBase 0 + BitVec.ofNat 64 (120 + 32) by rw [BitVec.add_assoc]; rfl]
+    iMod (AtomSep.Entails.trans (AtomSep.Entails.of_eq hq_eq.symm)
+      (fe51_reclaim (allocaBase 0 + 120#64) t3)) with [hq0 hq16 hq32] as hs3
+    iMod (fe51_reclaim (allocaBase 0 + 520#64) t13) with [hs13] as hs13
+    iMod (fe51_reclaim (allocaBase 0 + 560#64) t14) with [hs14] as hs14
+    iMod (fe51_reclaim (allocaBase 0 + 600#64) t15) with [hs15] as hs15
+    iMod (fe51_reclaim (allocaBase 0 + 640#64) t16) with [hs16] as hs16
+    iMod (fe51_reclaim (allocaBase 0 + 680#64) t17) with [hs17] as hs17
+    iMod (fe51_reclaim (allocaBase 0 + 720#64) t18) with [hs18] as hs18
+    wp_ret
+    iSplitR [hDead01 hs2 hs3 hDead46 hs7 hDead811 hs12 hs13 hs14 hs15 hs16 hs17 hs18]
+    · iExists t19; iExists t3
+      iSplitL []
+      · iPureIntro; exact ⟨ht19.1, ht3.1, e19, e3⟩
+      · rw [fe51Bytes_eq_ptsToQ (a0 + 40#64) .full t3]; dsimp only [fe51PtsToQ]
+        simp only [BitVec.add_assoc, BitVec.reduceAdd, AtomSep.word128OfBytesLE_leBytes128]
+        iFrame
+    · rw [uninit760_reassemble (allocaBase 0)]; iFrame
+  refine abiCallOk_of_fnSpecAt_conseq (Nat.le_refl _) (fun rb => ?_) (fun _ _ _ => AtomSep.Entails.rfl) hv2
+  dsimp only [fe51Pow22501Spec, fe51Pow22501CallSpec, CallSpec.fn2_void]
+  rw [c2_readArgs]
+  exact AtomSep.Entails.rfl
 
 #derive_fn_specs sym "_RNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement518pow22501"
   from fe51_pow22501_atom_ok as fe51_pow22501_sym_ok

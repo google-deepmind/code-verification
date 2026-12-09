@@ -80,6 +80,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.CliPure
 
+open DY.Libsignal.Composed.Refinement.Cli (ExternContractsHoldCli)
+
 cref_open
 cref_open_tr
 
@@ -116,20 +118,17 @@ open Symbolic.Swarm.CREF.CliPure.TR.SendRetCoins (gamma_trMsgKeys_eq_generateKey
 /-! ## Context supply (`PromRawCtxSupply`) -/
 
 theorem promXpl_pkNR_of_cleanBy
-    (interpretation : ExternInterpretation) (hext : DY.Libsignal.Composed.Refinement.Cli.ExternContractsHoldCli interpretation) {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {S : OpaqueSymbolSemantics}
+    (interpretation : ExternInterpretation) (hext : ExternContractsHoldCli interpretation) {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} :
-    PromCtxAt interpretation r S who ok
-      (fun g ms acc => NoRatchetPkDispatchAt interpretation r S g ms acc) := by
+    PromCtxAt interpretation r S who ok (fun g ms acc => NoRatchetPkDispatchAt interpretation r S g ms acc) := by
   intro j e' mid acc rec b sm pf sess sess' coins expected pt hC _hcol g ms hc
-  exact rcv_hPkDNR_of_cleanBy hext hwf hc
-    (rcv_honestSkelUniq_of_matchedPrefix hc.matched)
+  exact rcv_hPkDNR_of_cleanBy hext hwf hc (rcv_honestSkelUniq_of_matchedPrefix hc.matched)
     (rcv_abs_of_matchedPrefix hc.matched)
 
 theorem promXpl_pkSk_of_cleanBy
-    (interpretation : ExternInterpretation) (hext : DY.Libsignal.Composed.Refinement.Cli.ExternContractsHoldCli interpretation) {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {S : OpaqueSymbolSemantics}
+    (interpretation : ExternInterpretation) (hext : ExternContractsHoldCli interpretation) {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} :
-    PromCtxAt interpretation r S who ok
-      (fun g ms acc => SkippedPkDispatchAtK interpretation r S g ms acc) := by
+    PromCtxAt interpretation r S who ok (fun g ms acc => SkippedPkDispatchAtK interpretation r S g ms acc) := by
   intro j e' mid acc rec b sm pf sess sess' coins expected pt hC _hcol g ms hc
   have hch := prom_cHist_at_clean hC hc
   have hreach : (runTraceMoves r ms).Reachable Composed.reachability := hc.matched.2.1.2.2.1.1
@@ -144,21 +143,17 @@ theorem promXpl_pkSk_of_cleanBy
 /-- Supplies `PromRawCtxSupply` on the promote-accept branch. -/
 theorem promRawCtxSupply_proved
     (interpretation : ExternInterpretation) {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {ok : Nat → Bool}
-    (hext : DY.Libsignal.Composed.Refinement.Cli.ExternContractsHoldCli interpretation)
+    {who : List Participant} {ok : Nat → Bool} (hext : ExternContractsHoldCli interpretation)
     (hwf : ProtocolSetupWF r) :
     PromRawCtxSupply interpretation r S who ok :=
-  promRawCtxSupply_of
-    (fun _j _e' _mid _acc _rec _b _sm _pf _sess _sess' _coins _expected _pt _hC _hcol _g _ms hc =>
+  promRawCtxSupply_of (fun _j _e' _mid _acc _rec _b _sm _pf _sess _sess' _coins _expected _pt _hC _hcol _g _ms hc =>
       trRecvFreshAll_of_matchedPrefix interpretation hc.matched)
-    (promXpl_pkNR_of_cleanBy interpretation hext hwf)
-    (promXpl_pkSk_of_cleanBy interpretation hext hwf)
+    (promXpl_pkNR_of_cleanBy interpretation hext hwf) (promXpl_pkSk_of_cleanBy interpretation hext hwf)
 
 /-! ## Skipped-key raw explanation branch -/
 
 private theorem promSk_tag_ne_wireWhisperTag_of_parsePreKeyWire
-    {tag : BitVec 8} {body : HwBytes} {pf : PreKeyFields}
-    (hpf : parsePreKeyWire (tag :: body) = some pf) :
+    {tag : BitVec 8} {body : HwBytes} {pf : PreKeyFields} (hpf : parsePreKeyWire (tag :: body) = some pf) :
     tag ≠ wireWhisperTag := by
   rintro rfl
   unfold parsePreKeyWire wireWhisperTag DY.Libsignal.PQXDH.Refinement.wirePrekeyTag at hpf
@@ -174,8 +169,7 @@ private theorem promSk_visOf_decryptSkipped_true {me : Participant}
     {t seed key pqSalt ptTerm spqr' : DY.Bytes} {msg : TRSignalMsg}
     (hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 = some st)
     (hmsg : tr.getMessageSentAt msgIdx = some t) (hparse : parseTrSignalMsg t = some msg)
-    (hver : msg.version = messageVersion)
-    (hsk : (tr.at? skIdx : Option RecvDec.TREntry) =
+    (hver : msg.version = messageVersion) (hsk : (tr.at? skIdx : Option RecvDec.TREntry) =
       some ⟨TREvent.SkippedKeyStored (st.sessionInfo me) msg.ratchetKey msg.counter seed rIdx srcIdx⟩)
     (hunused : skippedKeyUsedB tr skIdx = false)
     (hspqr : Spqr.spqrRecv st.spqr msg.pqRatchet spqrMsgIdx = some (spqr', key))
@@ -184,8 +178,7 @@ private theorem promSk_visOf_decryptSkipped_true {me : Participant}
     (hdec : DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv msg.ciphertext = some ptTerm)
     (hfind : (findRecvChain st.toDRState.recv msg.ratchetKey).isSome = true) :
     (Move.decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx true).vis tr =
-      [(⟨.recv, [t], .preKeyInner (sessionBaseKeys tr stateIdx), none⟩ : VisEntry),
-        trEntry .accept ptTerm] := by
+      [(⟨.recv, [t], .preKeyInner (sessionBaseKeys tr stateIdx), none⟩ : VisEntry), trEntry .accept ptTerm] := by
   have hnext := decryptSkipped_next_eq (wrapped := true) hst hmsg hparse hver hsk hunused hspqr hpqSalt hmac_eq hdec hfind
   rw [vis_decryptSkipped hnext, decVis_true, hmsg, newRandoms_decSkippedTr,
       receivedPlaintext_decSkippedTr, exposures_decSkippedTr]
@@ -197,8 +190,7 @@ private theorem promSk_rawDecryptMatched_step_decryptSkipped_true
     {me : Participant} {stateIdx msgIdx skIdx pqIdx rIdx srcIdx : Nat}
     {spqrMsgIdx : UInt32} {st : TRState}
     {t seed key pqSalt ptTerm spqr' : DY.Bytes} {msg : TRSignalMsg}
-    {b outPt : HwBytes} {pf : PreKeyFields}
-    (hraw : RawDecryptMatched interpretation r₀ S g ms₁ τ)
+    {b outPt : HwBytes} {pf : PreKeyFields} (hraw : RawDecryptMatched interpretation r₀ S g ms₁ τ)
     (hcur : isCurrentSnapshot (runTraceMoves r₀ ms₁) stateIdx = true)
     (hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run
       (runTraceMoves r₀ ms₁)).1 = some st)
@@ -213,14 +205,11 @@ private theorem promSk_rawDecryptMatched_step_decryptSkipped_true
     (hmac_eq : msg.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg.wire)
     (hdec : DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv
       msg.ciphertext = some ptTerm)
-    (hpf : parsePreKeyWire b = some pf)
-    (hbk : ∃ ek ∈ sessionBaseKeys (runTraceMoves r₀ ms₁) stateIdx,
+    (hpf : parsePreKeyWire b = some pf) (hbk : ∃ ek ∈ sessionBaseKeys (runTraceMoves r₀ ms₁) stateIdx,
       pf.baseKey.take 33 = ecKey (gamma interpretation S g ek))
-    (ht_gam : gamma interpretation S g t = pf.message)
-    (hpt_gam : gamma interpretation S g ptTerm = outPt)
+    (ht_gam : gamma interpretation S g t = pf.message) (hpt_gam : gamma interpretation S g ptTerm = outPt)
     (hfind : (findRecvChain st.toDRState.recv msg.ratchetKey).isSome = true) :
-    RawDecryptMatched interpretation r₀ S g
-      (ms₁ ++ [.decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx true])
+    RawDecryptMatched interpretation r₀ S g (ms₁ ++ [.decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx true])
       (τ ++ [.recv b, .accept outPt]) := by
   obtain ⟨hcompat, hrun, hfor⟩ := hraw
   refine ⟨hcompat, modelRun_snoc_decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx true hrun hcur, ?_⟩
@@ -236,10 +225,8 @@ private theorem promSk_rawDecryptMatched_decryptSkipped_two_attackerSend_true
     {g : Ghost} {ms₁ : List Move} {acc : List MachineEvent}
     {p : Participant} {stateIdx skIdx rIdx srcIdx : Nat} {spqrMsgIdx : UInt32} {st : TRState}
     {t seed key pqSalt ptTerm spqr' : DY.Bytes} {msg : TRSignalMsg}
-    {wire outPt : HwBytes} {pf : PreKeyFields}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms₁ acc)
-    (hpqSalt_kn : pqSalt.AttackerKnows (runTraceMoves r₀ ms₁))
-    (ht_kn : t.AttackerKnows (runTraceMoves r₀ ms₁))
+    {wire outPt : HwBytes} {pf : PreKeyFields} (hmp : MatchedPrefix interpretation r₀ S who g ms₁ acc)
+    (hpqSalt_kn : pqSalt.AttackerKnows (runTraceMoves r₀ ms₁)) (ht_kn : t.AttackerKnows (runTraceMoves r₀ ms₁))
     (hcur : isCurrentSnapshot (runTraceMoves r₀ ms₁) stateIdx = true)
     (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run
       (runTraceMoves r₀ ms₁)).1 = some st)
@@ -251,15 +238,12 @@ private theorem promSk_rawDecryptMatched_decryptSkipped_two_attackerSend_true
     (hmac_eq : msg.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg.wire)
     (hdec : DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv
       msg.ciphertext = some ptTerm)
-    (hpf : parsePreKeyWire wire = some pf)
-    (hbk : ∃ ek ∈ sessionBaseKeys
+    (hpf : parsePreKeyWire wire = some pf) (hbk : ∃ ek ∈ sessionBaseKeys
         (runTraceMoves r₀ (ms₁ ++ [Move.attackerSend pqSalt, Move.attackerSend t])) stateIdx,
       pf.baseKey.take 33 = ecKey (gamma interpretation S g ek))
-    (ht_gam : gamma interpretation S g t = pf.message)
-    (hpt_gam : gamma interpretation S g ptTerm = outPt)
+    (ht_gam : gamma interpretation S g t = pf.message) (hpt_gam : gamma interpretation S g ptTerm = outPt)
     (hfind : (findRecvChain st.toDRState.recv msg.ratchetKey).isSome = true) :
-    RawDecryptMatched interpretation r₀ S g
-      (ms₁ ++ ([.attackerSend pqSalt, .attackerSend t] ++
+    RawDecryptMatched interpretation r₀ S g (ms₁ ++ ([.attackerSend pqSalt, .attackerSend t] ++
         [.decryptSkipped p stateIdx ((runTraceMoves r₀ ms₁).length + 1) skIdx (runTraceMoves r₀ ms₁).length spqrMsgIdx true]))
       (acc ++ [.recv wire, .accept outPt]) := by
   let tr₀ := runTraceMoves r₀ ms₁
@@ -274,8 +258,7 @@ private theorem promSk_rawDecryptMatched_decryptSkipped_two_attackerSend_true
   have ht_kn1 : t.AttackerKnows (runTraceMoves r₀ ms_a1) := by
     rw [htr_a1]; exact attackerKnows_append_g1 ht_kn
   have hmp2 := matchedPrefix_attackerSend hmp1 ht_kn1
-  have hraw2 : RawDecryptMatched interpretation r₀ S g ms_a2 acc :=
-    ⟨hmp2.1, hmp2.2.1, hmp2.2.2.2.2.2⟩
+  have hraw2 : RawDecryptMatched interpretation r₀ S g ms_a2 acc := ⟨hmp2.1, hmp2.2.1, hmp2.2.2.2.2.2⟩
   have hcur2 : isCurrentSnapshot (runTraceMoves r₀ ms_a2) stateIdx = true := by
     rw [htr_a2, RecvDec.isCurrentSnapshot_append_non_st _ _ rfl, RecvDec.isCurrentSnapshot_append_non_st _ _ rfl]
     exact hcur
@@ -296,8 +279,7 @@ private theorem promSk_rawDecryptMatched_decryptSkipped_two_attackerSend_true
     exact hunused
   have hpqSalt2 : (((runTraceMoves r₀ ms_a2).append (⟨key⟩ : Network.ExecEntryT)).at? tr₀.length :
       Option Network.ExecEntryT) = some ⟨pqSalt⟩ := by
-    rw [htr_a2,
-        RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
+    rw [htr_a2, RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
         RecvDec.at?_append_of_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
     exact Trace.at?_append tr₀ (⟨pqSalt⟩ : Network.ExecEntryT)
   have hms_a2 : ms_a2 = ms₁ ++ [Move.attackerSend pqSalt, Move.attackerSend t] := by
@@ -313,13 +295,11 @@ private theorem promSk_rawDecryptMatched_decryptSkipped_two_attackerSend_true
     simp [ms_a2, ms_a1, List.append_assoc]
   rw [← hms_eq]; exact hstep
 
-private theorem skipped_trace_sidecars_and_st_prov_or_bobStart_at
-    (interpretation : ExternInterpretation)
+private theorem skipped_trace_sidecars_and_st_prov_or_bobStart_at (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (hwf : ProtocolSetupWF r₀) (S : OpaqueSymbolSemantics) {who : List Participant}
     (p : Participant) (evs acc : List MachineEvent) (g : Ghost) (ms₁ : List Move)
     (st₀ : TRState) (stateIdx₀ : Nat) (g_rw : RecvWireGhost) (m : SignalMessage) (msg₀ : TRSignalMsg)
-    (pk seed : DY.Bytes) (rIdx srcIdx skIdx : Nat)
-    (hmp : MatchedPrefix interpretation r₀ S who g ms₁ (acc ++ evs))
+    (pk seed : DY.Bytes) (rIdx srcIdx skIdx : Nat) (hmp : MatchedPrefix interpretation r₀ S who g ms₁ (acc ++ evs))
     (hat : RecvAtFacts interpretation r₀ S g ms₁) (hp_mem : p = r₀.alice ∨ p = r₀.bob)
     (hst₀ : ((PersistentLocalState.getLocalState p stateIdx₀ : Traceful TRState).run (runTraceMoves r₀ ms₁)).1 = some st₀)
     (hcur₀ : isCurrentSnapshot (runTraceMoves r₀ ms₁) stateIdx₀ = true)
@@ -343,8 +323,7 @@ private theorem skipped_trace_sidecars_and_st_prov_or_bobStart_at
       k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms₁) st_prov msg₀ ∧
       st_prov.peerIk.AttackerKnows (runTraceMoves r₀ ms₁) ∧ st_prov.myIk.AttackerKnows (runTraceMoves r₀ ms₁) ∧
       ((∀ msg, msg.version = messageVersion → msg.ratchetKey = pk → msg.counter = msg₀.counter → recvSeed st_prov msg = some seed) ∨
-       (∃ (p_src : Participant) (c₀ : RecvChain),
-         TR.G1.TRStateStoredAt p_src st_prov srcIdx (runTraceMoves r₀ ms₁) ∧
+       (∃ (p_src : Participant) (c₀ : RecvChain), TR.G1.TRStateStoredAt p_src st_prov srcIdx (runTraceMoves r₀ ms₁) ∧
          st_prov.sessionInfo p_src = st₀.sessionInfo p ∧ st_prov.initiator = false ∧
          c₀ ∈ st_prov.recv ∧ c₀.ratchetKey = pk ∧ c₀.rIdx = rIdx ∧ msg₀.counter < c₀.index)) :=
   _root_.Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.slotG2_skipped_trace_sidecars_and_st_prov_or_bobStart_at interpretation r₀ hwf S p evs acc g ms₁ st₀ stateIdx₀ g_rw m msg₀ pk seed rIdx srcIdx skIdx hmp hat hp_mem hst₀ hcur₀ hsk_pre₀ hlog hctr₀
@@ -354,14 +333,11 @@ set_option maxHeartbeats 800000 in
 on session promotion. -/
 theorem prom_rawKnBranch_skipped
     (interpretation : ExternInterpretation) {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {ok : Nat → Bool}
-    (hext : DY.Libsignal.Composed.Refinement.Cli.ExternContractsHoldCli interpretation)
-    (hwf : ProtocolSetupWF r)
-    (hSeq : S = compSemOf interpretation r)
+    {who : List Participant} {ok : Nat → Bool} (hext : ExternContractsHoldCli interpretation)
+    (hwf : ProtocolSetupWF r) (hSeq : S = compSemOf interpretation r)
     (hVer : PromVersionOK interpretation r S who ok) :
     PromRawKnBranchOK interpretation r S who ok PromDecSelSkipped := by
-  intro j e' mid acc rec tag body sm pf sess sess' coins expected pt
-    hC _hcol hsel g ms t' hc hctx ht' hncol hnors
+  intro j e' mid acc rec tag body sm pf sess sess' coins expected pt hC _hcol hsel g ms t' hc hctx ht' hncol hnors
   have hmp : MatchedPrefix interpretation r S who g ms acc := hc.matched
   have hmp_nil : MatchedPrefix interpretation r S who g ms (acc ++ []) := by
     simpa only [List.append_nil] using hmp
@@ -403,8 +379,7 @@ theorem prom_rawKnBranch_skipped
       dsimp only [g_rw, sessionToRecordRec, sessionToSessionRec]; rw [List.map_map, List.map_map]; rfl
     exact List.Nodup.of_map PublicKey.serialize (hmap ▸ hnd₀_sess.1)
   have hsk_pre₀' : ∀ c ∈ (sessionToRecordRec g_rw.sess).current.receiverChains,
-      ∀ k ∈ c.messageKeys, ∃ pk rIdx srcIdx skIdx seed,
-        (runTraceMoves r ms).EventLoggedAt
+      ∀ k ∈ c.messageKeys, ∃ pk rIdx srcIdx skIdx seed, (runTraceMoves r ms).EventLoggedAt
           (TREvent.SkippedKeyStored (st₀.sessionInfo r.bob) pk (UInt32.ofBitVec k.1) seed rIdx srcIdx) skIdx ∧
         (!skippedKeyUsedB (runTraceMoves r ms) skIdx) = true ∧
         (!receiverKeyUsedB (runTraceMoves r ms) (st₀.sessionInfo r.bob) seed (UInt32.ofBitVec k.1) rIdx) = true ∧
@@ -413,19 +388,16 @@ theorem prom_rawKnBranch_skipped
         (findRecvChain st₀.toDRState.recv pk).isSome = true := by
     intro c hc_mem
     exact hsk_pre₀ c (hrc_rec₀.symm ▸ hc_mem)
-  obtain ⟨remIk, _ck, r2, mkGen, newPqrState, pqrKey, _st',
-      hmid_nil, _hcoins_zero, hRem, _hFind, _hLt, hTake,
+  obtain ⟨remIk, _ck, r2, mkGen, newPqrState, pqrKey, _st', hmid_nil, _hcoins_zero, hRem, _hFind, _hLt, hTake,
       hrecv_spqr, hMac, hDec, _hSt', _hsess'_st, _hsm_st⟩ :=
     prom_adapter_skipped_out hC.out hnodup_rc hsel
   subst hmid_nil
   obtain ⟨pk, rIdx, srcIdx, skIdx, seed, hlog, hsk_at, hunused, _hru, hseed_gam, hlink, hfind_pk⟩ :=
     extract_skippedKeyStored_of_takeSkippedKey_g1 interpretation r S g ms rfl hsk_pre₀' hTake
   obtain ⟨msg₀, hparse₀⟩ := Option.isSome_iff_exists.mp ht'.2.2.1
-  have hγ_pk : gamma interpretation S g pk = pf.inner.senderRatchetKey.bytes.toList :=
-    (List.cons.inj hlink).2
+  have hγ_pk : gamma interpretation S g pk = pf.inner.senderRatchetKey.bytes.toList := (List.cons.inj hlink).2
   have hfld₀ := (ht'.2.2.2 msg₀ hparse₀).2.2.2 pf.inner htry
-  have hctr₀ : msg₀.counter = UInt32.ofBitVec pf.inner.counter :=
-    UInt32.ext hfld₀.2.2.2.1
+  have hctr₀ : msg₀.counter = UInt32.ofBitVec pf.inner.counter := UInt32.ext hfld₀.2.2.2.1
   have hver_pf : pf.inner.messageVersion = 4#8 :=
     hVer j e' [] acc rec (tag :: body) sm pf sess sess' coins expected pt hC
   have hver₀ : msg₀.version = messageVersion := by
@@ -446,8 +418,7 @@ theorem prom_rawKnBranch_skipped
     rcases mkGen with ⟨sd, ct⟩; dsimp only at hseed_gam hmk_ctr; subst hseed_gam hmk_ctr; rfl
   obtain ⟨hck_mk, hmk_mk, hiv_mk, _⟩ :=
     gamma_trMsgKeys_eq_generateKeys interpretation S g k_own seed pf.inner.counter pqrKey hk_own_gam
-  have hDecOk :
-      interpretation aesCbcDecryptSymbol
+  have hDecOk : interpretation aesCbcDecryptSymbol
         [pf.inner.ciphertext, gamma interpretation S g (trMsgKeys k_own seed).cipherKey,
          (gamma interpretation S g (trMsgKeys k_own seed).iv).take 16] = some pt := by
     rw [← hck_mk, ← hiv_mk]
@@ -465,8 +436,7 @@ theorem prom_rawKnBranch_skipped
   have hwire₀_take : gamma interpretation S g msg₀.wire = pf.message.take (pf.message.length - 8) :=
     (ht'.2.2.2 msg₀ hparse₀).1
   have hm_ser : pf.inner.serialized = pf.message := promSk_tryFrom_serialized_eq htry
-  have hMacBytes :
-      pf.message.drop (pf.message.length - 8) =
+  have hMacBytes : pf.message.drop (pf.message.length - 8) =
         gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st_prov.peerIk st_prov.myIk msg₀.wire) := by
     have hmac_ver : pf.inner.verifyMac (cryptoOf' interpretation).F remIk g_rw.sess.state.localIdentity
         (mkGen.generateKeys (cryptoOf' interpretation).F pqrKey).macKey = true :=
@@ -484,8 +454,7 @@ theorem prom_rawKnBranch_skipped
       ((mkGen.generateKeys (cryptoOf' interpretation).F pqrKey).macKey)
       hkey_mk hpeer_ser hmy_ser (pf.message.take (pf.message.length - 8)) hwire₀_take.symm
   obtain ⟨t₁, msg₁, ht₁_rep, hparse₁, hver₁, hrk₁, hctr₁, hMacBytes₁, hDisj⟩ :=
-    hseed_or_provB.elim
-      (fun hseed_pk =>
+    hseed_or_provB.elim (fun hseed_pk =>
         hPkD_nil r.bob stateIdx₀ pf.message pt pf.inner st₀ st_prov t' pk seed k_own msg₀ rIdx srcIdx skIdx
           htry ht' hparse₀ hver₀ hctr₀ hncol hnors.1 hst₀ hst_prov hIkEq hseed_pk
           hk_own hk_own_eq hlog hHist hIW hSeedK_var hγ_pk hMacBytes hPeerK hMyK hDecOk)

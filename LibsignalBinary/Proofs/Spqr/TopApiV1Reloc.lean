@@ -28,7 +28,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.TopApiV1Reloc
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails
   emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsTo_uninit_of_full

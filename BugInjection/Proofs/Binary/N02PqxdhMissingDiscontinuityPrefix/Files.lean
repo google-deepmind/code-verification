@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `N02PqxdhMissingDiscontinuityPrefix`. -/
@@ -19,9 +21,19 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.N02PqxdhMissingDiscontinuityPrefix.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.N02PqxdhMissingDiscontinuityPrefix.FastInputs (
-  n02FastKgInpA n02KgFilesA n02FastKgInpB n02KgFilesB n02FastInp0 n02Files0
-  n02FastInp1 n02Files1 n02FastOut1
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.N02PqxdhMissingDiscontinuityPrefix.FastInputs (
+  n02FastKgInpARaw n02FastKgInpBRaw n02FastInp0Raw n02FastInp1Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.N02PqxdhMissingDiscontinuityPrefix.FastInputs (
+  n02KgFilesA n02KgFilesB n02Files0 n02Files1 n02FastOut1
+)
+
+def n02FastKgInpA : Inputs := toCliInputs n02FastKgInpARaw
+def n02FastKgInpB : Inputs := toCliInputs n02FastKgInpBRaw
+def n02FastInp0 : Inputs := toCliInputs n02FastInp0Raw
+def n02FastInp1 : Inputs := toCliInputs n02FastInp1Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.N02PqxdhMissingDiscontinuityPrefix.Files

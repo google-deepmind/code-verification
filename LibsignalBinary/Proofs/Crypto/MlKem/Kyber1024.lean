@@ -51,14 +51,14 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Kyber1024
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CalleeSavedPreserved Dfrac Entails ExecAt MachineRegs Reaches
   SepPersistent SepProp StackBelow emp
   pers_dup pers_elim ptsTo ptsToUninit pure_sepConj_intro_left regsOwn
   sepConj_assoc sepConj_emp sepConj_mono_left sepConj_mono_right
   sepExists_intro sepForall_elim sepImp_elim
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.MLKEM (
   Kyber1024EncapsTerminates Kyber1024DecapsTerminates
   Mlkem768FromSeedTerminates Mlkem768Encaps1Terminates Mlkem768DecapsTerminates
@@ -121,7 +121,7 @@ export LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsGlue0 (kyberEncapsSpec kyb
     (`rfl`-identical to `Cli.ExtDepsPlacement.SampleNttExcuseCtx` and
     `Protocol.Placement2.SampleNttExcuseCtx`). -/
 @[expose] def SampleNttExcuseCtx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) : SepProp :=
-  Carbon.pers (∀ₛ pc', SampleNttStuckPost pl pc' -∗ ExecAt onExit pc')
+  AtomSep.pers (∀ₛ pc', SampleNttStuckPost pl pc' -∗ ExecAt onExit pc')
 
 instance instSepPersistentSampleNttExcuseCtx (onExit : ProcessOutcome → Prop)
     (pl : LinkPlacement) : SepPersistent (SampleNttExcuseCtx onExit pl) := by
@@ -198,17 +198,8 @@ theorem kyber1024_decapsulate_reaches_stuck
     let (ctBs, ssBs) := kyber1024Encaps pkBs coinsBs
     ptsTo sretPtr .full (ctBs ++ ssBs) ∗ ptsTo pkPtr dqPk pkBs ∗ ptsTo coinsPtr dqCoins coinsBs
 
-@[simp] theorem kyber1024EncapsulateCallSpec_frameX16
-    (sretPtr pkPtr coinsPtr : BitVec 64) (dqPk dqCoins : Dfrac)
-    (pkBs coinsBs : List (BitVec 8)) (sn : Nat) :
-    (kyber1024EncapsulateCallSpec sretPtr pkPtr coinsPtr dqPk dqCoins pkBs coinsBs sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kyber1024EncapsulateCallSpec_frameX30
-    (sretPtr pkPtr coinsPtr : BitVec 64) (dqPk dqCoins : Dfrac)
-    (pkBs coinsBs : List (BitVec 8)) (sn : Nat) :
-    (kyber1024EncapsulateCallSpec sretPtr pkPtr coinsPtr dqPk dqCoins pkBs coinsBs sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+set_option maxRecDepth 4096 in
+#derive_abi_frames kyber1024EncapsulateCallSpec
 
 /-- `Kyber1024DecapsTerminates`-guarded `List (BitVec 8)` contract for
     `libcrux_ml_kem::mlkem1024::kyber::decapsulate`. -/
@@ -225,17 +216,7 @@ theorem kyber1024_decapsulate_reaches_stuck
   post := fun _ _ =>
     ptsTo dkPtr dqDk dk ∗ ptsTo ctPtr dqCt ct ∗ ptsTo sretPtr .full (kyber1024Decaps dk ct)
 
-@[simp] theorem kyber1024DecapsulateTermCallSpec_frameX16
-    (stackNeed : Nat) (dkPtr ctPtr sretPtr : BitVec 64) (dqDk dqCt : Dfrac)
-    (dk ct : List (BitVec 8)) :
-    (kyber1024DecapsulateTermCallSpec stackNeed dkPtr ctPtr sretPtr dqDk dqCt dk ct).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kyber1024DecapsulateTermCallSpec_frameX30
-    (stackNeed : Nat) (dkPtr ctPtr sretPtr : BitVec 64) (dqDk dqCt : Dfrac)
-    (dk ct : List (BitVec 8)) :
-    (kyber1024DecapsulateTermCallSpec stackNeed dkPtr ctPtr sretPtr dqDk dqCt dk ct).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kyber1024DecapsulateTermCallSpec
 
 /-- Unconditional `List (BitVec 8)` contract for `libcrux_ml_kem::mlkem1024::kyber::decapsulate`
     (`rfl`-identical to `Protocol.DefsSpecsCrypto.kyberDecapsCallSpec kyber1024Decaps`). -/
@@ -250,17 +231,7 @@ theorem kyber1024_decapsulate_reaches_stuck
   post := fun _ _ =>
     ptsTo dkPtr dqDk dk ∗ ptsTo ctPtr dqCt ct ∗ ptsTo sretPtr .full (kyber1024Decaps dk ct)
 
-@[simp] theorem kyber1024DecapsulateCallSpec_frameX16
-    (stackNeed : Nat) (dkPtr ctPtr sretPtr : BitVec 64) (dqDk dqCt : Dfrac)
-    (dk ct : List (BitVec 8)) :
-    (kyber1024DecapsulateCallSpec stackNeed dkPtr ctPtr sretPtr dqDk dqCt dk ct).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kyber1024DecapsulateCallSpec_frameX30
-    (stackNeed : Nat) (dkPtr ctPtr sretPtr : BitVec 64) (dqDk dqCt : Dfrac)
-    (dk ct : List (BitVec 8)) :
-    (kyber1024DecapsulateCallSpec stackNeed dkPtr ctPtr sretPtr dqDk dqCt dk ct).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kyber1024DecapsulateCallSpec
 
 /-- Output length invariant matching `Protocol.DefsSpecsCrypto.ProtocolExtCrypto.decaps_len`. -/
 theorem kyber1024Decaps_len_32 :
@@ -328,7 +299,7 @@ theorem kyber1024_encapsulate_sym_ok {onExit : ProcessOutcome → Prop}
     exact Entails.trans (by sep_perm)
       (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
         (pure_sepConj_intro_left hterm Entails.rfl))))
-  · refine sepConj_mono_right _ (Carbon.sepExists_mono fun rb' => ?_)
+  · refine sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' => ?_)
     dsimp only [kyberEncapsSpec]
     rw [hx0, hx1, hx8, kyber1024EncapsVec_fst_toList, kyber1024EncapsVec_snd_toList]
     change (⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp stackNeed ∗
@@ -396,7 +367,7 @@ theorem kyber1024_decapsulate_term_sym_ok {onExit : ProcessOutcome → Prop}
     exact Entails.trans (by sep_perm)
       (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
         (pure_sepConj_intro_left hterm Entails.rfl))))
-  · refine sepConj_mono_right _ (Carbon.sepExists_mono fun rb' => ?_)
+  · refine sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' => ?_)
     dsimp only [kyberDecapsSpec]
     rw [hx0, hx1, hx8, kyber1024DecapsVec_toList]
     exact Entails.rfl
@@ -444,7 +415,7 @@ theorem kyber1024_decapsulate_sym_ok {onExit : ProcessOutcome → Prop}
       exact Entails.trans (by sep_perm)
         (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
           (pure_sepConj_intro_left hterm Entails.rfl))))
-    · refine sepConj_mono_right _ (Carbon.sepExists_mono fun rb' => ?_)
+    · refine sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' => ?_)
       dsimp only [kyberDecapsSpec]
       rw [hx0, hx1, hx8, kyber1024DecapsVec_toList]
       exact Entails.rfl

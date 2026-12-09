@@ -18,12 +18,15 @@ import DY.Meta.CombineMacro
 /-!
 # X25519 Key Decoding, Encoding Variants, and 8-Torsion
 
+**Trusted: definitions used by the statement.**
+
 Byte-level RFC 7748 u-coordinate decoding, low-order point detection, and the DyLean term algebra
 for non-canonical 32-byte public-key encodings (`Fin 4`) and 8-torsion shifts (`Fin 8`).
 -/
 
 namespace DY.X25519
 
+/-- Curve25519 field prime `2 ^ 255 - 19`. -/
 @[expose] public def p25519 : Nat := 2 ^ 255 - 19
 
 /-- Little-endian `Nat` value of a byte list. -/
@@ -64,6 +67,7 @@ public instance: SubBytesFunctor SubF :=
     (fun {key, variation, torsion} => by simp [Fin.ext_iff] <;> omega)
     (fun d _ => by simp [Fin.ext_iff]; omega)
 
+/-- Constant 32-byte length of an X25519 public-key variant term. -/
 public
 def SubF.length [BytesFunctor]: Bytes.PartialLength SubF :=
   fun _ _ => 32
@@ -75,6 +79,7 @@ end Variant
 
 variable [BytesFunctor] [BytesFunctor.Has SubF]
 
+/-- Packs a `Variant.SubF` term into `Bytes`. -/
 public
 abbrev Variant.SubF.pack (x: Variant.SubF Bytes) := BytesView.pack x
 
@@ -92,10 +97,12 @@ def x25519TorsionVariant (key: Bytes) (v: Fin 4) (t: Fin 8): Bytes :=
   if v = 0 ∧ t = 0 then normalizeX25519Key key
   else ({key := normalizeX25519Key key, variation := v, torsion := t}: Variant.SubF Bytes).pack
 
+/-- Attacker deduction rule: apply any encoding variant `v` and 8-torsion shift `t` to a known key. -/
 @[expose] public
 def x25519Variant.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ key v t, out = x25519TorsionVariant key v t ∧ p key
 
+/-- Attacker deduction rule: recover the underlying normalized key from a known `Variant.SubF` term. -/
 @[expose] public
 def normalizeX25519Key.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ x: Variant.SubF Bytes, p x.pack ∧ out = x.key

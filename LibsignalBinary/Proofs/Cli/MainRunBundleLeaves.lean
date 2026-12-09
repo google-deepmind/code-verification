@@ -38,7 +38,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRunBundleLeaves
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk Reaches MachineRegs
   regsOwn StackBelow
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit ptsTo_nil ptsTo_append ptsToUninit_zero ptsToUninit_add
@@ -47,7 +47,7 @@ open Carbon (
   sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
   pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (
@@ -134,7 +134,7 @@ theorem reaches_drop_ro {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
 
 @[simp] theorem le128_append64 (hi lo : BitVec 64) :
     leBytes128 (hi ++ lo) = leBytes64 lo ++ leBytes64 hi :=
-  Carbon.Pure.leBytes128_append hi lo
+  AtomSep.Pure.leBytes128_append hi lo
 
 @[simp] theorem ze64_tr32_4 : BitVec.zeroExtend 64 (BitVec.truncate 32 4#64) = 4#64 := rfl
 @[simp] theorem ze64_tr32_6 : BitVec.zeroExtend 64 (BitVec.truncate 32 6#64) = 6#64 := rfl
@@ -180,11 +180,11 @@ theorem ptsToU64_pair_eq (addr v0 v1 : BitVec 64) :
     (bs1 := leBytes64 v0) (bs2 := leBytes64 v1) (by change 8 + 8 ≤ 2 ^ 64; decide)).symm
 
 @[local simp] theorem readSlice_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
 
 @[local simp] theorem le128_w128_pair (a b : BitVec 64) :
     leBytes128 (word128OfBytesLE (leBytes64 a ++ leBytes64 b) 0) = leBytes64 a ++ leBytes64 b :=
-  Carbon.Pure.leBytes128_word128OfBytesLE (xs := leBytes64 a ++ leBytes64 b) (off := 0)
+  AtomSep.Pure.leBytes128_word128OfBytesLE (xs := leBytes64 a ++ leBytes64 b) (off := 0)
     (by change 0 + 16 ≤ 16; decide)
 
 /-- Converts `ptsTo p .full bs8 ∗ ptsToUninit (p + 8) 6` (`bs8.length = 8`) into
@@ -252,11 +252,11 @@ theorem extract_unreadable_slices (pl : LinkPlacement) :
         ((lanon_003f00a79e91920624d59726495b7b90_65Atom.bytes.drop 14).take 8) := by
   have h0 := roDataAtomLoaded_extract_subslice lanon_003f00a79e91920624d59726495b7b90_65Atom pl 0 16
   have h14 := roDataAtomLoaded_extract_subslice lanon_003f00a79e91920624d59726495b7b90_65Atom pl 14 8
-  have hr0 : Carbon.Pure.readSlice
-      (Carbon.realizeRODataBytes lanon_003f00a79e91920624d59726495b7b90_65Atom pl) 0 16 =
+  have hr0 : AtomSep.Pure.readSlice
+      (AtomSep.realizeRODataBytes lanon_003f00a79e91920624d59726495b7b90_65Atom pl) 0 16 =
       lanon_003f00a79e91920624d59726495b7b90_65Atom.bytes.take 16 := rfl
-  have hr14 : Carbon.Pure.readSlice
-      (Carbon.realizeRODataBytes lanon_003f00a79e91920624d59726495b7b90_65Atom pl) 14 8 =
+  have hr14 : AtomSep.Pure.readSlice
+      (AtomSep.realizeRODataBytes lanon_003f00a79e91920624d59726495b7b90_65Atom pl) 14 8 =
       (lanon_003f00a79e91920624d59726495b7b90_65Atom.bytes.drop 14).take 8 := rfl
   rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, hr0] at h0
   rw [hr14] at h14
@@ -302,17 +302,7 @@ files (`Ok([])`), existing files `≤ FILE_CAP` (`Ok(content)`), and over-cap fi
         ptsToUninit (sretPtr + 8#64) 16 ∗
         m.Heap pa' sa'
 
-@[simp] theorem readFileBundleSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (bd nm : List (BitVec 8)) (pa sa : Nat) :
-    (readFileBundleSpec m sretPtr pathPtr dqFs dqPath entries bd nm pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem readFileBundleSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (bd nm : List (BitVec 8)) (pa sa : Nat) :
-    (readFileBundleSpec m sretPtr pathPtr dqFs dqPath entries bd nm pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames readFileBundleSpec
 
 theorem read_file_bundle_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
@@ -339,7 +329,7 @@ theorem read_file_bundle_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     have hpure_m : rb.x8 = sretPtr ∧ rb.x0 = pathPtr ∧ rb.x1 = BitVec.ofNat 64 p.length ∧
         sretPtr ≠ 0#64 ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 24 ≤ 2 ^ 64 ∧
         p.length < 4096 ∧ 0#8 ∉ p ∧ pathPtr.toNat + p.length ≤ 2 ^ 64 ∧
-        Carbon.ValidRelFilePath (cStringOfBytes p) ∧
+        AtomSep.ValidRelFilePath (cStringOfBytes p) ∧
         entries (normalizePath (cStringOfBytes p)) = none ∧
         ancestorWalkErrno? { entries := entries } (cStringOfBytes p) = none :=
       ⟨hx8, hx0, hx1, hsret_nz, hsret_al, hsret24, hp4096, hnnul, hp_bnd, hrel, hent, hanc⟩
@@ -383,7 +373,7 @@ theorem read_file_bundle_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
       have hpure_e : rb.x8 = sretPtr ∧ rb.x0 = pathPtr ∧ rb.x1 = BitVec.ofNat 64 p.length ∧
           sretPtr ≠ 0#64 ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 24 ≤ 2 ^ 64 ∧
           p.length < 4096 ∧ 0#8 ∉ p ∧ pathPtr.toNat + p.length ≤ 2 ^ 64 ∧
-          Carbon.ValidRelFilePath (cStringOfBytes p) ∧
+          AtomSep.ValidRelFilePath (cStringOfBytes p) ∧
           entries (normalizePath (cStringOfBytes p)) = some (.file content) ∧
           ancestorWalkErrno? { entries := entries } (cStringOfBytes p) = none ∧
           IO_CALL_PHYS ≤ physAvail ∧ IO_CALL_SLOTS ≤ slotsAvail :=
@@ -449,7 +439,7 @@ private theorem ptsTo_cons4_u32 (p : BitVec 64) (dq : Dfrac)
     ptsTo p dq (b0 :: b1 :: b2 :: b3 :: rest) =
       (ptsToU32 p dq (ofLe32 b0 b1 b2 b3) ∗ ptsTo (p + 4#64) dq rest) := by
   have hle32 : leBytes32 (ofLe32 b0 b1 b2 b3) = [b0, b1, b2, b3] :=
-    Carbon.Pure.leBytes32_word32OfBytesLE (xs := [b0, b1, b2, b3]) (off := 0) (by simp)
+    AtomSep.Pure.leBytes32_word32OfBytesLE (xs := [b0, b1, b2, b3]) (off := 0) (by simp)
   change ptsTo p dq ([b0, b1, b2, b3] ++ rest) = _
   rw [ptsTo_append (by simp at hbnd ⊢; omega)]
   dsimp only [ptsToU32]; rw [hle32]; rfl
@@ -468,15 +458,7 @@ private theorem ptsTo_cons4_u32 (p : BitVec 64) (dq : Dfrac)
     ptsTo filePtr dqFile fileBs ∗
     m.Heap (physAvail - mallocPhysCost 14) (slotsAvail - mallocSlotsCost 14)
 
-@[simp] theorem splitIdSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr filePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (splitIdSpec m sretPtr filePtr dq bs pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem splitIdSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr filePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (splitIdSpec m sretPtr filePtr dq bs pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames splitIdSpec
 
 set_option maxHeartbeats 400000 in
 theorem split_id_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

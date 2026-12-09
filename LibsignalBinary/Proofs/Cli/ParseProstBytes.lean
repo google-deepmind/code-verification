@@ -44,13 +44,13 @@ namespace LibsignalBinary.Proofs.Cli.ParseProstBytes
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails Reaches
   ptsTo ptsToU64 sepExists sepExists_intro sepExists_elim sepExists_mono
   pure_sepConj_intro_left pure_sepConj_elim_left
   sepConj_mono sepConj_mono_right
 )
-open Carbon.ObjLink (AtomId LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (AtomId LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyAtom memcpy_uninit_sym_ok)

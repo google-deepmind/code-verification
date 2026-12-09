@@ -62,8 +62,7 @@ theorem ikAt_bob_runTrace {r : ProtocolSetup} (hne : r.alice ≠ r.bob) (ms : Li
   unfold DY.Trace.at? at h
   split at h
   · next hj =>
-    have hp : ∃ t, t < 9 ∧ setupSecret r 1 = randTerm t 32 ∧ IkAt (runTraceMoves r ms) t :=
-      (htr 9 hj).2 _ h
+    have hp : ∃ t, t < 9 ∧ setupSecret r 1 = randTerm t 32 ∧ IkAt (runTraceMoves r ms) t := (htr 9 hj).2 _ h
     obtain ⟨t, _, hsk, hik⟩ := hp
     exact ⟨t, hsk, hik⟩
   · cases h
@@ -101,11 +100,9 @@ equals the sending seed of an available session state. -/
 theorem rpk_g1b_ek_honest (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {r : ProtocolSetup} (hne : r.alice ≠ r.bob) {ms : List Move} {p : PreKeyFields} {x' : PreKeyRep}
     {keys' : PQXDH.HandshakeKeys} {msg' : TRSignalMsg} {seed' : DY.Bytes}
-    {c' : TripleRatchet.RecvChain} {st_s : TRState}
-    (hkeys : bobKeys r p x' = some keys')
+    {c' : TripleRatchet.RecvChain} {st_s : TRState} (hkeys : bobKeys r p x' = some keys')
     (hcmk : TripleRatchet.consumeMessageKey (bobChain r keys' msg') msg'.counter = some (seed', c'))
-    (hst_s : st_s ∈ availableStates r (runTraceMoves r ms))
-    (hseed : (kdfCk st_s.cks).2 = seed') :
+    (hst_s : st_s ∈ availableStates r (runTraceMoves r ms)) (hseed : (kdfCk st_s.cks).2 = seed') :
     ∃ t, DY.X25519.normalizeX25519Key x'.ek = DY.DiffieHellman.dhPk (randTerm t 32) := by
   obtain ⟨hseed_eq, _⟩ := consumeMessageKey_eq_spine hcmk
   have hck_eq : st_s.cks =

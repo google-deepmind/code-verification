@@ -41,20 +41,16 @@ section CleanAccessors
 variable {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
   {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms : List Move} {τ : List MachineEvent}
 
-theorem _root_.DY.Libsignal.Composed.Refinement.Clean.not_readCollision
-    (h : Clean interpretation r S who ok g ms τ) :
+theorem _root_.DY.Libsignal.Composed.Refinement.Clean.not_readCollision (h : Clean interpretation r S who ok g ms τ) :
     ¬ ReadCollision interpretation r S g ms τ := h.2
 
-theorem _root_.DY.Libsignal.Composed.Refinement.Clean.matched
-    (h : Clean interpretation r S who ok g ms τ) :
+theorem _root_.DY.Libsignal.Composed.Refinement.Clean.matched (h : Clean interpretation r S who ok g ms τ) :
     MatchedPrefix interpretation r S who g ms τ := h.1.1
 
-theorem _root_.DY.Libsignal.Composed.Refinement.Clean.role
-    (h : Clean interpretation r S who ok g ms τ) :
+theorem _root_.DY.Libsignal.Composed.Refinement.Clean.role (h : Clean interpretation r S who ok g ms τ) :
     RoleFaithful r who ms := h.1.1.2.2.1
 
-theorem _root_.DY.Libsignal.Composed.Refinement.Clean.path
-    (h : Clean interpretation r S who ok g ms τ) :
+theorem _root_.DY.Libsignal.Composed.Refinement.Clean.path (h : Clean interpretation r S who ok g ms τ) :
     PathFaithful interpretation r S g ms τ := h.1.1.2.2.2.1
 
 end CleanAccessors
@@ -72,9 +68,7 @@ end CleanAccessors
   ∀ p rec, records p = some rec → SpqrOooBounded (pqStateOf rec)
 
 theorem cOOO_step_update {records : Participant → Option HwBytes} {caller : Participant}
-    {rec' : HwBytes}
-    (hall : COooAll records)
-    (hnew : SpqrOooBounded (pqStateOf rec')) :
+    {rec' : HwBytes} (hall : COooAll records) (hnew : SpqrOooBounded (pqStateOf rec')) :
     COooAll (fun q => if q = caller then some rec' else records q) := by
   intro p _rec hrec
   by_cases hpc : p = caller

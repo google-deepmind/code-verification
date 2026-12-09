@@ -680,15 +680,35 @@ theorem not_cliRunsToElf_of_exitsWith_unmatched {elf : ElfImage} {addrs : CliElf
     (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
     (hunmatched : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out) :
     ∀ o : Outcome, ¬ CliRunsToElf elf addrs i o := by
-  rintro o ⟨s0', hload', _hterm, hpart⟩
+  rintro o ⟨s0', hload', hruns⟩
   rw [hload] at hload'
   injection hload' with hs0
   subst hs0
   obtain ⟨sf, hsteps, htermOut⟩ := hexit
-  rcases hpart sf hsteps with ⟨out', htermOut', hmatch⟩ | ⟨_, hfalse⟩ | ⟨hrun, _⟩
-  · exact hunmatched o (processTerminatedOutcome_det htermOut htermOut' ▸ hmatch)
-  · exact hfalse
-  · rcases htermOut with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> rw [hrun] at hs <;> cases hs
+  have haux : ∀ {s : Arm64.State} {tr : List Arm64.Effect},
+      Arm64.StepReachesTrace Arm64.Program.pureMem (fun s' _ =>
+        (∃ out', ProcessTerminatedOutcome s' out' ∧ OutcomeMatchesProcess o out' ∧ True) ∨
+        (s'.status = .OutOfMemory ∧ False)) s tr →
+      Arm64.Steps Arm64.Program.pureMem s sf → OutcomeMatchesProcess o out := by
+    intro s tr hreach
+    induction hreach with
+    | @here s _ hdone =>
+      intro hst
+      rcases hdone with ⟨out', htermOut', hmatch, _⟩ | ⟨_, hfalse⟩
+      · cases hst with
+        | refl => exact processTerminatedOutcome_det htermOut htermOut' ▸ hmatch
+        | step h1 _ =>
+          have hrun : s.status = .Running := by cases h1 <;> assumption
+          rcases htermOut' with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> rw [hrun] at hs <;> cases hs
+      · exact False.elim hfalse
+    | step hrun _ _ ih =>
+      intro hst
+      cases hst with
+      | refl =>
+        rcases htermOut with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> rw [hrun] at hs <;> cases hs
+      | step h1 hrest =>
+        exact ih _ h1 hrest
+  exact hunmatched o (haux hruns hsteps)
 
 /-- Any ELF-direct CLI execution terminating via `SIGABRT` (`signal = some 6`) after writing
 non-empty `stdout` evaluates to `cliRunElf elf addrs i = none`. -/

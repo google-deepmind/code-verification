@@ -38,11 +38,11 @@ namespace LibsignalBinary.Proofs.Crypto.Sha2.Compress512
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk
   ptsTo ptsToU8 emp Entails sepExists_intro pure_sepConj_intro_right
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement CodeAtomLoaded RODataAtomLoaded RWDataAtomInit
   rwDataAtomInit_realizes_bytes
 )
@@ -104,7 +104,7 @@ theorem Sha512HwStorageInv_init (pl : LinkPlacement) :
       Sha512HwStorageInv pl := by
   have hreal := rwDataAtomInit_realizes_bytes
     rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom pl
-  have hbytes : Carbon.ObjLink.realizeRODataBytes
+  have hbytes : AtomSep.ObjLink.realizeRODataBytes
       rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom pl = [0xff#8] := rfl
   rw [hbytes] at hreal
   exact Entails.trans hreal (Sha512HwStorageInv_of_ff pl)
@@ -166,18 +166,6 @@ theorem sha512StateBytes_eq_sha512StateBytesLE (st : Sha512State) :
     sha512StateAt statePtr .full ((chunks128 blocksBytes).foldl sha512CompressState initState) ∗
     ptsTo blocksPtr dqBlk blocksBytes
 
-theorem compress512HwSpec_frameX16 (pl : LinkPlacement) (hwcapSN : Nat) (hwcapInv : SepProp)
-    (statePtr blocksPtr : BitVec 64) (dqBlk : Dfrac)
-    (initState : Sha512State) (blocksBytes : List (BitVec 8)) (nBlocks : Nat) :
-    (compress512HwSpec pl hwcapSN hwcapInv statePtr blocksPtr dqBlk initState blocksBytes nBlocks).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem compress512HwSpec_frameX30 (pl : LinkPlacement) (hwcapSN : Nat) (hwcapInv : SepProp)
-    (statePtr blocksPtr : BitVec 64) (dqBlk : Dfrac)
-    (initState : Sha512State) (blocksBytes : List (BitVec 8)) (nBlocks : Nat) :
-    (compress512HwSpec pl hwcapSN hwcapInv statePtr blocksPtr dqBlk initState blocksBytes nBlocks).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- `emp`-instantiated (`304` B stack) `AbiSpec` for `sha2::sha512::compress512`. -/
 @[expose] def compress512Spec (pl : LinkPlacement)
     (statePtr blocksPtr : BitVec 64) (dqBlk : Dfrac)
@@ -193,17 +181,7 @@ theorem compress512HwSpec_frameX30 (pl : LinkPlacement) (hwcapSN : Nat) (hwcapIn
     sha512StateAt statePtr .full ((chunks128 blocksBytes).foldl sha512CompressState initState) ∗
     ptsTo blocksPtr dqBlk blocksBytes
 
-theorem compress512Spec_frameX16 (pl : LinkPlacement)
-    (statePtr blocksPtr : BitVec 64) (dqBlk : Dfrac)
-    (initState : Sha512State) (blocksBytes : List (BitVec 8)) (nBlocks : Nat) :
-    (compress512Spec pl statePtr blocksPtr dqBlk initState blocksBytes nBlocks).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem compress512Spec_frameX30 (pl : LinkPlacement)
-    (statePtr blocksPtr : BitVec 64) (dqBlk : Dfrac)
-    (initState : Sha512State) (blocksBytes : List (BitVec 8)) (nBlocks : Nat) :
-    (compress512Spec pl statePtr blocksPtr dqBlk initState blocksBytes nBlocks).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames compress512Spec
 
 /-! ## 3. VDec `LowIR` Proof & Top-Level `AbiCallOk` Contracts -/
 
@@ -264,7 +242,7 @@ theorem compress512_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   apply irFnOk_abi3; intro ab a0 a1 a2; apply irReaches_noAllocas rfl
   dsimp only [compress512HwSpec, Sha512HwStorageInv]
   apply IRReaches.pure_left; rintro ⟨rfl, rfl, rfl, hblk_len⟩
-  rw [Carbon.sepExists_sepConj_left]; refine IRReaches.exists_left fun b => ?_
+  rw [AtomSep.sepExists_sepConj_left]; refine IRReaches.exists_left fun b => ?_
   refine IRReaches.conseq (by sep_perm) (IRReaches.pure_left fun hb : b = 0xff#8 ∨ b = 1#8 => ?_)
   have htail {P}
       (hP : P ⊢ ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom.id) .full 1#8 ∗
@@ -276,9 +254,9 @@ theorem compress512_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     ir_enter
     refine ⟨abiCallSpec 3 0 (aarch64Sha3CompressSpec a0 a1 dqBlk initState blocksBytes nBlocks),
       Sha512HwStorageInv pl ∗ hwcapInv, rfl, ?_, fun rv => ?_⟩
-    · ir_abi_simp; refine Entails.trans (Entails.trans hP (Carbon.sepConj_mono_left _ (Sha512HwStorageInv_of_one pl))) ?_
+    · ir_abi_simp; refine Entails.trans (Entails.trans hP (AtomSep.sepConj_mono_left _ (Sha512HwStorageInv_of_one pl))) ?_
       dsimp only [aarch64Sha3CompressSpec, sha512StateAt]; rw [sha512StateBytes_eq_sha512StateBytesLE]
-      exact Entails.trans (Carbon.pure_sepConj_intro_left
+      exact Entails.trans (AtomSep.pure_sepConj_intro_left
         (And.intro (rfl : a0 = a0) (And.intro (rfl : a1 = a1)
           (And.intro (rfl : BitVec.ofNat 64 nBlocks = BitVec.ofNat 64 nBlocks) hblk_len)))
         Entails.rfl) (by sep_perm)
@@ -286,7 +264,7 @@ theorem compress512_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       | nil =>
         ir_abi_simp; dsimp only [compress512HwSpec, aarch64Sha3CompressSpec, sha512StateAt]
         rw [sha512StateBytes_eq_sha512StateBytesLE]; sep_frame
-      | cons _ _ => dsimp only [abiCallSpec, abiCallPost]; exact Carbon.pure_sepConj_elim_left False.elim
+      | cons _ _ => dsimp only [abiCallSpec, abiCallPost]; exact AtomSep.pure_sepConj_elim_left False.elim
   have hsym2 : callees.symAddr 2 = pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom.id := by
     simp [callees, compress512Callees, calleeEnvOfList, symAddrOfSigs, compress512MachCFG]; rfl
   ir_enter; rw [hsym2]; ir_steps
@@ -300,7 +278,7 @@ theorem compress512_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       · ir_abi_simp; dsimp only [hwcapCalleeSpec]; sep_perm
       · intro v0; ir_abi_simp; dsimp only [hwcapCalleeSpec]
         ir_pure_left hv0; subst hv0; ir_pure; rw [hsym2]
-        have hcond : ConditionHolds .EQ (Carbon.logicalPState (v0 &&& BitVec.zeroExtend 64 2228224#32)) = false := by
+        have hcond : ConditionHolds .EQ (AtomSep.logicalPState (v0 &&& BitVec.zeroExtend 64 2228224#32)) = false := by
           ir_bv; exact beq_eq_false_iff_ne.mpr hhw_bit
         simp only [hcond, Bool.false_eq_true, ↓reduceIte]; ir_store8_at 0xff#8, rfl
         ir_branch_bv h3; · exfalso; exact hhw_bit (beq_iff_eq.mp h3)

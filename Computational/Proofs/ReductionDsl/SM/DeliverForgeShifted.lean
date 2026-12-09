@@ -804,11 +804,6 @@ theorem redFSAuthDFShiftedProg_totalCost (L B Δcka qep maxSkip j l tStar q : �
   omega
 
 end HooksFSCDFShifted
-section FromAEADPRGDFShifted
-
-variable {MK C : Type}
-
-end FromAEADPRGDFShifted
 
 /-! ### Shifted CKA hooks -/
 
@@ -1088,20 +1083,16 @@ theorem ckaShiftedSetΓPre_eval {Γ'}
   rw [pair_eval, h1, pSet_eval (.snd hE) pE γE ρ h.γPre P h2 hp]
 
 theorem ckaShiftedStartSendC_eval [DecidableEq T] [SampleableType CCoins]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
     (fs : FSAEADScheme K SS RS (Header T) M E)
-    (hSend : ckaSend = cka.send)
-    (hPrngUp : prngUp = prng.up)
+    (hSend : ckaSend = cka.send) (hPrngUp : prngUp = prng.up)
     (hFsInitS : fsInitSender = fs.initSender)
-    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins))
-    (l tStar : ℕ)
+    (hSampCCoins : sampCCoins = ($ᵗ CCoins : ProbComp CCoins)) (l tStar : ℕ)
     {Γ'} (hE : Expr OO Γ' ckaShiftedHsTy) (ctxE : Expr OO Γ' (cGsTy ckaVpTy))
     (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
     (γvE : Expr OO Γ' (.opt (.base .γ))) (σE : Expr OO Γ' (.base .sig))
     (rE : Expr OO Γ' (.opt (.base .ccoins))) (ρ : Env Γ')
-    (h : DeliverForge.CKAStateShifted Γ T I)
-    (ctx : Ctx (Option Γ) T RSt SS RS M E) (P : Party)
+    (h : DeliverForge.CKAStateShifted Γ T I) (ctx : Ctx (Option Γ) T RSt SS RS M E) (P : Party)
     (hh : hE.eval ρ = ckaShiftedHsEnc h) (hp : pE.eval ρ = partyEnc P) :
     (ckaShiftedStartSendC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
         (sampI := sampI) (sampK := sampK) l hE ctxE pE tE γvE σE rE).eval ρ =
@@ -1110,288 +1101,106 @@ theorem ckaShiftedStartSendC_eval [DecidableEq T] [SampleableType CCoins]
           (tE.eval ρ) (γvE.eval ρ) (σE.eval ρ) (rE.eval ρ)).run h := by
   dsimp only [ckaShiftedStartSendC, DeliverForge.hooksCKAShifted]
   rw [eval_bind_ret]
-  set t := tE.eval ρ
-  set γv := γvE.eval ρ
-  set σ := σE.eval ρ
-  set r := rE.eval ρ
+  set t := tE.eval ρ; set γv := γvE.eval ρ; set σ := σE.eval ρ; set r := rE.eval ρ
   have h0 : (Expr.pair hE (.pair pE (.pair tE (.pair γvE (.pair σE rE))))).eval ρ =
-      (ckaShiftedHsEnc h, partyEnc P, t, γv, σ, r) := by
-    simp [Expr.eval, hh, hp, t, γv, σ, r]
+      (ckaShiftedHsEnc h, partyEnc P, t, γv, σ, r) := by simp [Expr.eval, hh, hp, t, γv, σ, r]
   rw [h0]; clear h0
   set ρ₁ := Env.cons
     (t := .prod ckaShiftedHsTy (.prod .bool (.prod .nat
       (.prod (.opt (.base CKASort.γ)) (.prod (.base CKASort.sig) (.opt (.base CKASort.ccoins)))))))
     (ckaShiftedHsEnc h, partyEnc P, t, γv, σ, r) ρ
-  rw [eval_caseOpt]
-  have hγv : (Expr.fst (.snd (.snd (.snd (Expr.v0 (O := OO)))))).eval ρ₁ = γv := rfl
-  rw [hγv]
+  rw [eval_caseOpt, show (Expr.fst (.snd (.snd (.snd (Expr.v0 (O := OO)))))).eval ρ₁ = γv from rfl]
+  have hSetC : ∀ {Γ''} (eH : Expr OO Γ'' ckaShiftedHsTy) (eT : Expr OO Γ'' .nat)
+      (eV : Expr OO Γ'' (.opt (.prod (.base .t) (.base .i)))) (ρ' : Env Γ'')
+      (h' : DeliverForge.CKAStateShifted Γ T I),
+      eH.eval ρ' = ckaShiftedHsEnc h' →
+      (ckaShiftedSetCache eH eT eV).eval ρ' =
+        ckaShiftedHsEnc { h' with base := { h'.base with cache := Function.update h'.base.cache (eT.eval ρ') (eV.eval ρ') } } :=
+    fun eH eT eV ρ' h' hh' => ckaShiftedSetCache_eval eH eT eV ρ' h' hh'
   rcases γv with _ | γ
-  ·
-    dsimp only
-    have hCont (ans : Option (T × I)) :
-        (Comp.caseOpt (O := OO) (I := II) .v0
-          (.ret (.pair .none (.fst .v1)))
-          (let T' : Expr OO _ (.base .t) := .fst .v0
-           let Ik : Expr OO _ (.base .i) := .snd .v0
-           let h_2 : Expr OO _ ckaShiftedHsTy := .fst .v2
-           let p_2 : Expr OO _ .bool := .fst (.snd .v2)
-           let t_2 : Expr OO _ .nat := .fst (.snd (.snd .v2))
-           let σ_2 : Expr OO _ (.base .sig) := .fst (.snd (.snd (.snd (.snd .v2))))
-           let h1 : Expr OO _ ckaShiftedHsTy :=
-             ckaShiftedSetCache h_2 t_2 (.some (.pair T' Ik))
-           let pOut : Expr OO _ (.prod (.base .sig) (.base .k)) :=
-             Expr.op (O := OO) CKAOp.prngUp (.pair σ_2 Ik)
-           let ss : Expr OO _ (.base .ss) :=
-             Expr.op (O := OO) CKAOp.fsInitSender (.snd pOut)
-           .ite (leN (.nat (l + 2)) t_2)
-             (.bind (Comp.query (I := II) CKATag.corr p_2)
-               (.caseOpt .v0
-                 (.ret (.pair .none (ckaShiftedSetCache (.fst .v3) (.fst (.snd (.snd .v3)))
-                   (.some (.pair (.fst .v1) (.snd .v1))))))
-                 (let γ' : Expr OO _ (.base .γ) := .v0
-                  let T'_4 : Expr OO _ (.base .t) := .fst .v2
-                  let Ik_4 : Expr OO _ (.base .i) := .snd .v2
-                  let h_4 : Expr OO _ ckaShiftedHsTy := .fst .v4
-                  let t_4 : Expr OO _ .nat := .fst (.snd (.snd .v4))
-                  let σ_4 : Expr OO _ (.base .sig) := .fst (.snd (.snd (.snd (.snd .v4))))
-                  let h1_4 : Expr OO _ ckaShiftedHsTy :=
-                    ckaShiftedSetCache h_4 t_4 (.some (.pair T'_4 Ik_4))
-                  let pOut_4 : Expr OO _ (.prod (.base .sig) (.base .k)) :=
-                    Expr.op (O := OO) CKAOp.prngUp (.pair σ_4 Ik_4)
-                  let ss_4 : Expr OO _ (.base .ss) :=
-                    Expr.op (O := OO) CKAOp.fsInitSender (.snd pOut_4)
-                  .ret (.pair
-                    (.some (.pair (.some γ') (.pair T'_4 (.pair (.fst pOut_4) ss_4))))
-                    h1_4))))
-             (.ite (leN (.add t_2 (.nat 1)) (.nat l))
-               (.bind (Comp.query (I := II) CKATag.corr p_2)
-                 (.caseOpt .v0
-                   (.ret (.pair .none (ckaShiftedSetCache (.fst .v3) (.fst (.snd (.snd .v3)))
-                     (.some (.pair (.fst .v1) (.snd .v1))))))
-                   (let γ' : Expr OO _ (.base .γ) := .v0
-                    let T'_4 : Expr OO _ (.base .t) := .fst .v2
-                    let Ik_4 : Expr OO _ (.base .i) := .snd .v2
-                    let h_4 : Expr OO _ ckaShiftedHsTy := .fst .v4
-                    let p_4 : Expr OO _ .bool := .fst (.snd .v4)
-                    let t_4 : Expr OO _ .nat := .fst (.snd (.snd .v4))
-                    let σ_4 : Expr OO _ (.base .sig) := .fst (.snd (.snd (.snd (.snd .v4))))
-                    let h1_4 : Expr OO _ ckaShiftedHsTy :=
-                      ckaShiftedSetΓPre
-                        (ckaShiftedSetCache h_4 t_4 (.some (.pair T'_4 Ik_4)))
-                        p_4 (.some γ')
-                    let pOut_4 : Expr OO _ (.prod (.base .sig) (.base .k)) :=
-                      Expr.op (O := OO) CKAOp.prngUp (.pair σ_4 Ik_4)
-                    let ss_4 : Expr OO _ (.base .ss) :=
-                      Expr.op (O := OO) CKAOp.fsInitSender (.snd pOut_4)
-                    .ret (.pair
-                      (.some (.pair .none (.pair T'_4 (.pair (.fst pOut_4) ss_4))))
-                      h1_4))))
-               (.ret (.pair
-                 (.some (.pair .none (.pair T' (.pair (.fst pOut) ss))))
-                 h1))))).eval
-          (Env.cons (t := .opt (.prod (.base CKASort.t) (.base CKASort.i))) ans ρ₁) =
-        Prod.map id ckaShiftedHsEnc <$>
-          (match ans with
-          | none => pure none
-          | some (T', Ik) => do
-            DeliverForge.cacheCShifted t (T', Ik)
-            let p := prng.up σ Ik
-            if l + 2 ≤ t then do
-              let γ? : Option Γ ← DeliverForge.liftCShifted (CKA.corrQuery P)
-              match γ? with
-              | none => pure none
-              | some γ => pure (some (some γ, T', p.1, fs.initSender p.2))
-            else if t + 1 ≤ l then do
-              let γ? : Option Γ ← DeliverForge.liftCShifted (CKA.corrQuery P)
-              match γ? with
-              | none => pure none
-              | some γ => do
-                DeliverForge.setγPreShifted P (some γ)
-                pure (some (none, T', p.1, fs.initSender p.2))
-            else pure (some (none, T', p.1, fs.initSender p.2))).run h := by
-      dsimp only
+  · dsimp only
+    rw [eval_bind, eval_caseOpt, show (Expr.snd (.snd (.snd (.snd (.snd (Expr.v0 (O := OO))))))).eval ρ₁ = r from rfl]
+    have hp1 : (Expr.fst (.snd (Expr.v0 (O := OO)))).eval ρ₁ = partyEnc P := rfl
+    rcases r with _ | c <;>
+    (dsimp only; first
+      | (rw [eval_ite, show (Expr.eqN (.fst (.snd (.snd (Expr.v0 (O := OO))))) (.nat (l + 1))).eval ρ₁ = decide (t = l + 1) from rfl]
+         by_cases hteq : t = l + 1 <;>
+         first
+           | rw [ite_eq_left (decide_eq_true hteq), ite_eq_left hteq, query_chall_eval _ ρ₁ P hp1, run_liftCShifted_bind, map_bind]
+           | rw [ite_eq_right (by simp [hteq]), ite_eq_right hteq, query_send_eval _ ρ₁ P hp1, run_liftCShifted_bind, map_bind])
+      | (have hbad : (Expr.pair (.fst (.snd (Expr.v1 (O := OO)))) .v0).eval
+            (Env.cons (t := .base CKASort.ccoins) c ρ₁) = (partyEnc P, c) := rfl
+         simp only [query_sendBad_eval _ _ P c hbad, run_liftCShifted_bind, map_bind])) <;>
+    ( refine bind_congr fun ans => ?_
       rcases ans with _ | ⟨T', Ik⟩
       · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-      · simp only [eval_caseOpt, DeliverForge.cacheCShifted, StateT.run_bind,
-          StateT.run_modify, pure_bind]
+      · simp only [eval_caseOpt, DeliverForge.cacheCShifted, StateT.run_bind, StateT.run_modify, pure_bind]
         set ρ₂ := Env.cons (t := .prod (.base CKASort.t) (.base CKASort.i)) (T', Ik)
           (Env.cons (t := .opt (.prod (.base CKASort.t) (.base CKASort.i))) (some (T', Ik)) ρ₁)
         change (Comp.ite _ _ _).eval ρ₂ = _
-        rw [eval_ite]
-        have hle1 : (leN (.nat (l + 2)) (.fst (.snd (.snd (Expr.v2 (O := OO)))))).eval ρ₂ =
-            decide (l + 2 ≤ t) := by rw [leN_eval]; rfl
-        rw [hle1]
+        rw [eval_ite, show (leN (.nat (l + 2)) (.fst (.snd (.snd (Expr.v2 (O := OO)))))).eval ρ₂ = decide (l + 2 ≤ t) by rw [leN_eval]; rfl]
         by_cases hfin : l + 2 ≤ t
         · simp only [hfin, decide_true, ↓reduceIte, eval_bind, run_liftCShifted_bind, map_bind]
-          rw [query_corr_eval _ ρ₂ P rfl]
+          rw [query_corr_eval (.fst (.snd .v2)) ρ₂ P rfl]
           refine bind_congr fun γ? => ?_
           rcases γ? with _ | γ'
-          · simp only [eval_caseOpt, v0_eval_cons, eval_ret, pair_eval, StateT.run_pure, map_pure,
-              Prod.map, id_eq]
-            congr 2
-            exact ckaShiftedSetCache_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-              (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-              (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-              (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-              (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-              (.fst .v3) (.fst (.snd (.snd .v3)))
-              (.some (.pair (.fst .v1) (.snd .v1)))
-              (Env.cons (t := .opt (.base CKASort.γ)) none ρ₂) h rfl
-          · simp only [eval_caseOpt, v0_eval_cons, eval_ret, StateT.run_pure, map_pure, Prod.map,
-              id_eq]
-            set ρ₃ := Env.cons (t := .base CKASort.γ) γ'
-              (Env.cons (t := .opt (.base CKASort.γ)) (some γ') ρ₂)
-            have hCache := ckaShiftedSetCache_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-              (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-              (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-              (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-              (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-              (.fst .v4) (.fst (.snd (.snd .v4)))
-              (.some (.pair (.fst .v2) (.snd .v2))) ρ₃ h rfl
+          · simp only [eval_caseOpt, v0_eval_cons, eval_ret, pair_eval, StateT.run_pure, map_pure, Prod.map, id_eq]
+            congr 2; exact hSetC _ _ _ _ h rfl
+          · simp only [eval_caseOpt, v0_eval_cons, eval_ret, StateT.run_pure, map_pure, Prod.map, id_eq]
+            set ρ₃ := Env.cons (t := .base CKASort.γ) γ' (Env.cons (t := .opt (.base CKASort.γ)) (some γ') ρ₂)
+            have hCache := hSetC (.fst .v4) (.fst (.snd (.snd .v4))) (.some (.pair (.fst .v2) (.snd .v2))) ρ₃ h rfl
             simp only [pair_eval, some_eval, hCache]
             simp [ρ₃, ρ₂, ρ₁, ckaOps, hPrngUp, hFsInitS, Expr.eval, Expr.v0, Expr.v2, Expr.v4]
         · simp only [hfin, decide_false, Bool.false_eq_true, ↓reduceIte, eval_ite]
-          have hle2 : (leN (.add (.fst (.snd (.snd (Expr.v2 (O := OO))))) (.nat 1))
-              (.nat l)).eval ρ₂ = decide (t + 1 ≤ l) := by rw [leN_eval]; rfl
-          rw [hle2]
+          rw [show (leN (.add (.fst (.snd (.snd (Expr.v2 (O := OO))))) (.nat 1)) (.nat l)).eval ρ₂ = decide (t + 1 ≤ l) by rw [leN_eval]; rfl]
           by_cases hpre : t + 1 ≤ l
           · simp only [hpre, decide_true, ↓reduceIte, eval_bind, run_liftCShifted_bind, map_bind]
-            rw [query_corr_eval _ ρ₂ P rfl]
+            rw [query_corr_eval (.fst (.snd .v2)) ρ₂ P rfl]
             refine bind_congr fun γ? => ?_
             rcases γ? with _ | γ'
-            · simp only [eval_caseOpt, v0_eval_cons, eval_ret, pair_eval, StateT.run_pure,
-                map_pure, Prod.map, id_eq]
-              congr 2
-              exact ckaShiftedSetCache_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-                (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-                (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-                (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-                (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-                (.fst .v3) (.fst (.snd (.snd .v3)))
-                (.some (.pair (.fst .v1) (.snd .v1)))
-                (Env.cons (t := .opt (.base CKASort.γ)) none ρ₂) h rfl
-            · simp only [eval_caseOpt, v0_eval_cons, eval_ret, DeliverForge.setγPreShifted,
-                StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, map_pure,
-                Prod.map, id_eq]
-              set ρ₃ := Env.cons (t := .base CKASort.γ) γ'
-                (Env.cons (t := .opt (.base CKASort.γ)) (some γ') ρ₂)
-              have hCache := ckaShiftedSetCache_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-                (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-                (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-                (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-                (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-                (.fst .v4) (.fst (.snd (.snd .v4)))
-                (.some (.pair (.fst .v2) (.snd .v2))) ρ₃ h rfl
-              have hΓPre := ckaShiftedSetΓPre_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-                (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-                (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-                (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-                (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-                (ckaShiftedSetCache (.fst .v4) (.fst (.snd (.snd .v4)))
-                  (.some (.pair (.fst .v2) (.snd .v2))))
-                (.fst (.snd .v4)) (.some .v0) ρ₃
-                { h with base :=
-                    { h.base with cache := Function.update h.base.cache t (some (T', Ik)) } }
-                P hCache rfl
+            · simp only [eval_caseOpt, v0_eval_cons, eval_ret, pair_eval, StateT.run_pure, map_pure, Prod.map, id_eq]
+              congr 2; exact hSetC _ _ _ _ h rfl
+            · simp only [eval_caseOpt, v0_eval_cons, eval_ret, DeliverForge.setγPreShifted, StateT.run_bind,
+                StateT.run_modify, StateT.run_pure, pure_bind, map_pure, Prod.map, id_eq]
+              set ρ₃ := Env.cons (t := .base CKASort.γ) γ' (Env.cons (t := .opt (.base CKASort.γ)) (some γ') ρ₂)
+              have hCache := hSetC (.fst .v4) (.fst (.snd (.snd .v4))) (.some (.pair (.fst .v2) (.snd .v2))) ρ₃ h rfl
+              have hΓPre := ckaShiftedSetΓPre_eval _ (.fst (.snd .v4)) (.some .v0) ρ₃
+                { h with base := { h.base with cache := Function.update h.base.cache t (some (T', Ik)) } } P hCache rfl
               simp only [pair_eval, some_eval, hΓPre]
               simp [ρ₃, ρ₂, ρ₁, ckaOps, hPrngUp, hFsInitS, Expr.eval, Expr.v0, Expr.v2, Expr.v4]
-          · simp only [hpre, decide_false, Bool.false_eq_true, ↓reduceIte, eval_ret,
-              StateT.run_pure, map_pure, Prod.map, id_eq]
-            have hCache := ckaShiftedSetCache_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-              (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-              (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-              (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-              (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-              (.fst .v2) (.fst (.snd (.snd .v2)))
-              (.some (.pair (.fst .v0) (.snd .v0))) ρ₂ h rfl
+          · simp only [hpre, decide_false, Bool.false_eq_true, ↓reduceIte, eval_ret, StateT.run_pure, map_pure, Prod.map, id_eq]
+            have hCache := hSetC (.fst .v2) (.fst (.snd (.snd .v2))) (.some (.pair (.fst .v0) (.snd .v0))) ρ₂ h rfl
             simp only [pair_eval, some_eval, hCache]
-            simp [ρ₂, ρ₁, ckaOps, hPrngUp, hFsInitS, Expr.eval, Expr.v0, Expr.v2]
-    have hp1 : (Expr.fst (.snd (Expr.v0 (O := OO)))).eval ρ₁ = partyEnc P := rfl
-    have hr : (Expr.snd (.snd (.snd (.snd (.snd (Expr.v0 (O := OO))))))).eval ρ₁ = r := rfl
-    rw [eval_bind, eval_caseOpt, hr]
-    rcases r with _ | c
-    · rw [eval_ite]
-      have htH : (Expr.eqN (.fst (.snd (.snd (Expr.v0 (O := OO))))) (.nat (l + 1))).eval ρ₁ =
-          decide (t = l + 1) := rfl
-      rw [htH]
-      by_cases hteq : t = l + 1
-      · rw [ite_eq_left (decide_eq_true hteq), ite_eq_left hteq]
-        simp only [query_chall_eval _ ρ₁ P hp1, run_liftCShifted_bind, map_bind]
-        exact bind_congr hCont
-      · rw [ite_eq_right (by simp [hteq]), ite_eq_right hteq]
-        simp only [query_send_eval _ ρ₁ P hp1, run_liftCShifted_bind, map_bind]
-        exact bind_congr hCont
-    · have hbad : (Expr.pair (.fst (.snd (Expr.v1 (O := OO)))) .v0).eval
-          (Env.cons (t := .base CKASort.ccoins) c ρ₁) = (partyEnc P, c) := rfl
-      simp only [query_sendBad_eval _ _ P c hbad, run_liftCShifted_bind, map_bind]
-      exact bind_congr hCont
-  ·
-    dsimp only
+            simp [ρ₂, ρ₁, ckaOps, hPrngUp, hFsInitS, Expr.eval, Expr.v0, Expr.v2])
+  · dsimp only
     set ρ₂ := Env.cons (t := .base CKASort.γ) γ ρ₁
-    have hCoinsCont (coins : CCoins) :
-        (Comp.ret (O := OO) (I := II)
-          (.pair
-            (.some (.pair (.some (.fst (Expr.op (O := OO) CKAOp.ckaSend (.pair .v1 .v0))))
-              (.pair (.fst (.snd (Expr.op (O := OO) CKAOp.ckaSend (.pair .v1 .v0))))
-                (.pair
-                  (.fst (Expr.op (O := OO) CKAOp.prngUp
-                    (.pair (.fst (.snd (.snd (.snd (.snd .v2)))))
-                      (.snd (.snd (Expr.op (O := OO) CKAOp.ckaSend (.pair .v1 .v0)))))))
-                  (Expr.op (O := OO) CKAOp.fsInitSender
-                    (.snd (Expr.op (O := OO) CKAOp.prngUp
-                      (.pair (.fst (.snd (.snd (.snd (.snd .v2)))))
-                        (.snd (.snd (Expr.op (O := OO) CKAOp.ckaSend (.pair .v1 .v0))))))))))))
-            (ckaShiftedSetCache (.fst .v2) (.fst (.snd (.snd .v2)))
-              (.some (.pair
-                (.fst (.snd (Expr.op (O := OO) CKAOp.ckaSend (.pair .v1 .v0))))
-                (.snd (.snd (Expr.op (O := OO) CKAOp.ckaSend (.pair .v1 .v0))))))))).eval
-          (Env.cons (t := .base CKASort.ccoins) coins ρ₂) =
-        Prod.map id ckaShiftedHsEnc <$>
-          (do
-            let c := cka.send γ coins
-            DeliverForge.cacheCShifted t (c.2.1, c.2.2)
-            let p := prng.up σ c.2.2
-            pure (some (some c.1, c.2.1, p.1, fs.initSender p.2))).run h := by
-      dsimp only
-      simp only [DeliverForge.cacheCShifted, StateT.run_bind, StateT.run_modify,
-        StateT.run_pure, pure_bind, map_pure, Prod.map, id_eq]
+    rw [eval_bind, eval_caseOpt, show (Expr.snd (.snd (.snd (.snd (.snd (Expr.v1 (O := OO))))))).eval ρ₂ = r from rfl]
+    rcases r with _ | c <;>
+    (first
+      | (have hSamp : (Comp.sample (O := OO) (I := II) CKASamp.ccoins .unit).eval ρ₂ = sampleT CCoins := by
+           simp only [Comp.eval, ckaIface, ckaSamplers, hSampCCoins, sampleT]
+           exact Engine.liftP_eq_liftM II (fun _ => rfl) ($ᵗ CCoins)
+         simp only [hSamp, run_lift_bind_shifted, map_bind]
+         refine bind_congr fun coins => ?_)
+      | (simp only [eval_ret, v0_eval_cons, pure_bind]; generalize c = coins)) <;>
+    ( simp only [DeliverForge.cacheCShifted, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, map_pure, Prod.map, id_eq]
       set ρ₃ := Env.cons (t := .base CKASort.ccoins) coins ρ₂
-      have hCache := ckaShiftedSetCache_eval (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (.fst .v2) (.fst (.snd (.snd .v2)))
+      have hCache := hSetC (.fst .v2) (.fst (.snd (.snd .v2)))
         (.some (.pair (.fst (.snd (Expr.op (O := OO) CKAOp.ckaSend (.pair .v1 .v0))))
           (.snd (.snd (Expr.op (O := OO) CKAOp.ckaSend (.pair .v1 .v0)))))) ρ₃ h rfl
       simp only [eval_ret, pair_eval, some_eval, hCache]
-      simp [ρ₃, ρ₂, ρ₁, ckaOps, hSend, hPrngUp, hFsInitS, Expr.eval, Expr.v0, Expr.v1, Expr.v2]
-    have hr2 : (Expr.snd (.snd (.snd (.snd (.snd (Expr.v1 (O := OO))))))).eval ρ₂ = r := rfl
-    rw [eval_bind, eval_caseOpt, hr2]
-    rcases r with _ | c
-    · have hSamp : (Comp.sample (O := OO) (I := II) CKASamp.ccoins .unit).eval ρ₂ =
-          sampleT CCoins := by
-        simp only [Comp.eval, ckaIface, ckaSamplers, hSampCCoins, sampleT]
-        exact Engine.liftP_eq_liftM II (fun _ => rfl) ($ᵗ CCoins)
-      simp only [hSamp, run_lift_bind_shifted, map_bind]
-      exact bind_congr hCoinsCont
-    · simp only [eval_ret, v0_eval_cons, pure_bind]
-      exact hCoinsCont c
+      simp [ρ₃, ρ₂, ρ₁, ckaOps, hSend, hPrngUp, hFsInitS, Expr.eval, Expr.v0, Expr.v1, Expr.v2])
+
 theorem ckaShiftedStartRecvC_eval [DecidableEq T] [SampleableType CCoins]
-    (cka : CKAScheme KC Γ CCoins T I)
-    (prng : PRFPRNG KR RSt I K)
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
     (fs : FSAEADScheme K SS RS (Header T) M E)
-    (hRecv : ckaReceive = cka.receive)
-    (hPrngUp : prngUp = prng.up)
-    (hFsInitR : fsInitReceiver = fs.initReceiver)
-    (heqT : eqT = (· == ·))
-    (l tStar : ℕ)
+    (hRecv : ckaReceive = cka.receive) (hPrngUp : prngUp = prng.up)
+    (hFsInitR : fsInitReceiver = fs.initReceiver) (heqT : eqT = (· == ·)) (l tStar : ℕ)
     {Γ'} (hE : Expr OO Γ' ckaShiftedHsTy) (ctxE : Expr OO Γ' (cGsTy ckaVpTy))
     (pE : Expr OO Γ' .bool) (tE : Expr OO Γ' .nat)
     (γvE : Expr OO Γ' (.opt (.base .γ))) (σE : Expr OO Γ' (.base .sig))
     (tnE : Expr OO Γ' (.base .t)) (ρ : Env Γ')
-    (h : DeliverForge.CKAStateShifted Γ T I)
-    (ctx : Ctx (Option Γ) T RSt SS RS M E) (P : Party)
+    (h : DeliverForge.CKAStateShifted Γ T I) (ctx : Ctx (Option Γ) T RSt SS RS M E) (P : Party)
     (hh : hE.eval ρ = ckaShiftedHsEnc h) :
     (ckaShiftedStartRecvC (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
         (sampI := sampI) (sampK := sampK) tStar hE ctxE pE tE γvE σE tnE).eval ρ =
@@ -1399,72 +1208,33 @@ theorem ckaShiftedStartRecvC_eval [DecidableEq T] [SampleableType CCoins]
         ((DeliverForge.hooksCKAShifted cka prng fs l tStar).startRecv ctx P
           (tE.eval ρ) (γvE.eval ρ) (σE.eval ρ) (tnE.eval ρ)).run h := by
   dsimp only [ckaShiftedStartRecvC, ckaStartRecvAnsE, DeliverForge.hooksCKAShifted]
-  have hBase : (Expr.fst hE).eval ρ = ckaHsEnc h.base := by
-    simp [Expr.eval, hh, ckaShiftedHsEnc, ckaHsEnc]
+  have hBase : (Expr.fst hE).eval ρ = ckaHsEnc h.base := by simp [Expr.eval, hh, ckaShiftedHsEnc, ckaHsEnc]
   simp only [eval_ret, pair_eval, letE_eval, hh, hBase, StateT.run_bind, StateT.run_get, pure_bind]
-  set t : ℕ := tE.eval ρ
-  set γv : Option Γ := γvE.eval ρ
-  set σ : RSt := σE.eval ρ
-  set Tn : T := tnE.eval ρ
-  set ρ₁ := Env.cons
-    (t := .prod ckaHsTy (.prod .nat (.prod (.opt (.base CKASort.γ))
-      (.prod (.base CKASort.sig) (.base CKASort.t)))))
-    (ckaHsEnc h.base, t, γv, σ, Tn) ρ
-  change (pure ((Expr.caseOpt _ _ _).eval ρ₁, ckaShiftedHsEnc h) :
-      TComp (CKA.spec Γ CCoins T I) _) = _
+  set t : ℕ := tE.eval ρ; set γv : Option Γ := γvE.eval ρ; set σ : RSt := σE.eval ρ; set Tn : T := tnE.eval ρ
+  set ρ₁ := Env.cons (t := .prod ckaHsTy (.prod .nat (.prod (.opt (.base CKASort.γ))
+    (.prod (.base CKASort.sig) (.base CKASort.t))))) (ckaHsEnc h.base, t, γv, σ, Tn) ρ
+  change (pure ((Expr.caseOpt _ _ _).eval ρ₁, ckaShiftedHsEnc h) : TComp (CKA.spec Γ CCoins T I) _) = _
   have hHonest :
       (Expr.caseOpt (.tget (.fst (Expr.v0 (O := OO))) (.fst (.snd .v0))) .none
         (.ite (Expr.op (O := OO) CKAOp.eqT (.pair (.fst .v0) (.snd (.snd (.snd (.snd .v1))))))
           (.some (.snd .v0)) .none)).eval ρ₁ =
-      (match h.base.cache t with
-        | some (Tc, Ik) => if Tc = Tn then some Ik else none
-        | none => none) := by
-    have hGet : (Expr.tget (.fst (Expr.v0 (O := OO))) (.fst (.snd .v0))).eval ρ₁ =
-        h.base.cache t := rfl
-    rw [caseOpt_eval, hGet]
+      (match h.base.cache t with | some (Tc, Ik) => if Tc = Tn then some Ik else none | none => none) := by
+    rw [caseOpt_eval, show (Expr.tget (.fst (Expr.v0 (O := OO))) (.fst (.snd .v0))).eval ρ₁ = h.base.cache t from rfl]
     rcases h.base.cache t with _ | ⟨Tc, Ik⟩
     · rfl
-    · simp only [ρ₁, ckaOps, heqT, Expr.eval, Expr.v0, Expr.v1, BEq.beq]
-      by_cases hEq : Tc = Tn <;> simp [hEq]
+    · simp only [ρ₁, ckaOps, heqT, Expr.eval, Expr.v0, Expr.v1, BEq.beq]; by_cases hEq : Tc = Tn <;> simp [hEq]
   rw [caseOpt_eval, hHonest]
-  rcases h.base.cache t with _ | ⟨Tc, Ik⟩
-  · dsimp only
-    rw [ite_eval]
-    have hCond :
-        (Expr.and (.bool true)
-          (.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat tStar))).eval ρ₁ =
-        (true && decide (t = tStar)) := rfl
-    rw [hCond, Bool.true_and]
+  (rcases h.base.cache t with _ | ⟨Tc, Ik⟩ <;>
+   try (by_cases hEq : Tc = Tn <;>
+     (simp only [hEq, ↓reduceIte]; try (rcases γv with _ | γ <;> (simp only [StateT.run_pure, map_pure, Prod.map, id_eq]; congr 1; congr 1; simp [ρ₁, ckaOps, hRecv, hPrngUp, hFsInitR, Expr.eval, Expr.v0, Expr.v1, Expr.v2]); done)))) <;>
+  ( rw [ite_eval, show (Expr.and (.bool true) (.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat tStar))).eval ρ₁ = decide (t = tStar) from by simp [ρ₁, Expr.eval, Expr.v0]]
     by_cases ht : t = tStar
     · simp only [ht, decide_true, ↓reduceIte]
       rcases γv with _ | γ
       · simp only [StateT.run_pure, map_pure]; rfl
-      · simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-        congr 1; congr 1
+      · simp only [StateT.run_pure, map_pure, Prod.map, id_eq]; congr 1; congr 1
         simp [ρ₁, ckaOps, hRecv, hPrngUp, hFsInitR, Expr.eval, Expr.v0, Expr.v1]
-    · simp only [ht, decide_false, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, map_pure]; rfl
-  · dsimp only
-    by_cases hEq : Tc = Tn
-    · simp only [hEq, ↓reduceIte]
-      rcases γv with _ | γ <;>
-      · simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-        congr 1; congr 1
-        simp [ρ₁, ckaOps, hRecv, hPrngUp, hFsInitR, Expr.eval, Expr.v0, Expr.v1, Expr.v2]
-    · simp only [hEq, ↓reduceIte]
-      rw [ite_eval]
-      have hCond :
-          (Expr.and (.bool true)
-            (.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat tStar))).eval ρ₁ =
-          (true && decide (t = tStar)) := rfl
-      rw [hCond, Bool.true_and]
-      by_cases ht : t = tStar
-      · simp only [ht, decide_true, ↓reduceIte]
-        rcases γv with _ | γ
-        · simp only [StateT.run_pure, map_pure]; rfl
-        · simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-          congr 1; congr 1
-          simp [ρ₁, ckaOps, hRecv, hPrngUp, hFsInitR, Expr.eval, Expr.v0, Expr.v1]
-      · simp only [ht, decide_false, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, map_pure]; rfl
+    · simp only [ht, decide_false, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, map_pure]; rfl)
 
 theorem ckaShiftedCommitC_eval [DecidableEq T] [SampleableType CCoins]
     (cka : CKAScheme KC Γ CCoins T I)
@@ -1636,38 +1406,20 @@ theorem hooksCKAShifted_startRecv_rs [DecidableEq T] [SampleableType CCoins]
         ctx P t γv σ Tn).run h),
       ∀ γ' σ' rs, res.1 = some (some (γ', σ', rs)) → VROk rs := by
   intro ⟨ans, h'⟩ hmem γ' σ' rs hEq
-  subst hEq
-  unfold DeliverForge.hooksCKAShifted at hmem
+  subst hEq; unfold DeliverForge.hooksCKAShifted at hmem
   simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
   revert hmem
-  rcases h.base.cache t with _ | ⟨Tc, Ik⟩
-  · intro hmem
-    split_ifs at hmem
+  (rcases h.base.cache t with _ | ⟨Tc, Ik⟩ <;> intro hmem <;>
+   try (by_cases hEq : Tc = Tn <;>
+     (simp only [hEq, ↓reduceIte] at hmem; try (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq, Option.some.injEq] at hmem; rcases hmem with ⟨⟨rfl, rfl, rfl⟩, rfl⟩; exact hInitR _)))) <;>
+  ( split_ifs at hmem
     · rcases γv with _ | γ
       · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-        rcases hmem with ⟨h, _⟩; cases h
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff,
-          Prod.mk.injEq, Option.some.injEq] at hmem
+        cases hmem.1
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq, Option.some.injEq] at hmem
         rcases hmem with ⟨⟨rfl, rfl, rfl⟩, rfl⟩; exact hInitR _
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff,
-        Prod.mk.injEq, Option.some.injEq] at hmem
-      rcases hmem with ⟨h, _⟩; cases h
-  · intro hmem
-    by_cases hEq : Tc = Tn
-    · simp only [hEq, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-        Prod.mk.injEq, Option.some.injEq] at hmem
-      rcases hmem with ⟨⟨rfl, rfl, rfl⟩, rfl⟩; exact hInitR _
-    · simp only [hEq, ↓reduceIte] at hmem
-      split_ifs at hmem
-      · rcases γv with _ | γ
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
-          rcases hmem with ⟨h, _⟩; cases h
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff,
-            Prod.mk.injEq, Option.some.injEq] at hmem
-          rcases hmem with ⟨⟨rfl, rfl, rfl⟩, rfl⟩; exact hInitR _
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff,
-          Prod.mk.injEq, Option.some.injEq] at hmem
-        rcases hmem with ⟨h, _⟩; cases h
+    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq, Option.some.injEq] at hmem
+      cases hmem.1)
 
 theorem hooksCKAShiftedC_agrees_vr [DecidableEq T] [SampleableType CCoins]
     (cka : CKAScheme KC Γ CCoins T I)
@@ -1815,55 +1567,24 @@ theorem initCKAShiftedEStateC_eval [SampleableType KR]
   set ρ₃ := Env.cons (t := .prod (.opt (.base CKASort.γ)) (.opt (.base CKASort.γ))) (γA, γB) ρ₂
   change (Comp.ret _).eval ρ₃ = _
   rw [eval_ret, map_pure]
-  have hMkP := mkPartiesE_eval (γvT := .opt (.base CKASort.γ)) (O' := OO)
-    .none .none
-    (.fst (Expr.op (O := OO) CKAOp.prngUp
-      (.pair (Expr.op (O := OO) CKAOp.prngInit .v1) (Expr.op (O := OO) CKAOp.lamI .unit))))
-    (Expr.op (O := OO) CKAOp.fsInitSender
-      (.snd (Expr.op (O := OO) CKAOp.prngUp
-        (.pair (Expr.op (O := OO) CKAOp.prngInit .v1) (Expr.op (O := OO) CKAOp.lamI .unit)))))
-    (Expr.op (O := OO) CKAOp.fsInitReceiver
-      (.snd (Expr.op (O := OO) CKAOp.prngUp
-        (.pair (Expr.op (O := OO) CKAOp.prngInit .v1) (Expr.op (O := OO) CKAOp.lamI .unit)))))
-    ρ₃
+  let Γ₃ : List (Ty S) := (.prod (.opt (.base CKASort.γ)) (.opt (.base CKASort.γ))) :: (.base CKASort.kr) :: .bool :: Γ'
+  let prngOutE : Expr OO Γ₃ (.prod (.base .sig) (.base .k)) := Expr.op (O := OO) CKAOp.prngUp
+    (.pair (Expr.op (O := OO) CKAOp.prngInit .v1) (Expr.op (O := OO) CKAOp.lamI .unit))
+  let mkPE := mkPartiesE (γvT := .opt (.base CKASort.γ)) (O' := OO) .none .none
+    (.fst prngOutE) (Expr.op (O := OO) CKAOp.fsInitSender (.snd prngOutE))
+    (Expr.op (O := OO) CKAOp.fsInitReceiver (.snd prngOutE))
   set out := prng.up (prng.init kr) lam
   set pAB := mkParties (T := T) (none : Option Γ) (none : Option Γ) out.1
     (fs.initSender out.2) (fs.initReceiver out.2)
-  have hMkP' :
-      (mkPartiesE (γvT := .opt (.base CKASort.γ)) (O' := OO) .none .none
-        (.fst (Expr.op (O := OO) CKAOp.prngUp
-          (.pair (Expr.op (O := OO) CKAOp.prngInit .v1) (Expr.op (O := OO) CKAOp.lamI .unit))))
-        (Expr.op (O := OO) CKAOp.fsInitSender
-          (.snd (Expr.op (O := OO) CKAOp.prngUp
-            (.pair (Expr.op (O := OO) CKAOp.prngInit .v1) (Expr.op (O := OO) CKAOp.lamI .unit)))))
-        (Expr.op (O := OO) CKAOp.fsInitReceiver
-          (.snd (Expr.op (O := OO) CKAOp.prngUp
-            (.pair (Expr.op (O := OO) CKAOp.prngInit .v1)
-              (Expr.op (O := OO) CKAOp.lamI .unit)))))).eval
-        ρ₃ = (ckaVpEnc pAB.1, ckaVpEnc pAB.2) := by
+  have hMkP' : mkPE.eval ρ₃ = (ckaVpEnc pAB.1, ckaVpEnc pAB.2) := by
     simpa [ρ₃, ρ₂, ρ₁, ckaOps, hPrngInit, hPrngUp, hFsInitS, hFsInitR, out, pAB, Prod.map,
-      Expr.eval, Expr.v0, Expr.v1] using hMkP
-  have hGs := cGsInitE_eval ckaVpEnc (O' := OO)
-    (.fst (mkPartiesE (γvT := .opt (.base CKASort.γ)) .none .none
-      (.fst (Expr.op (O := OO) CKAOp.prngUp
-        (.pair (Expr.op (O := OO) CKAOp.prngInit .v1) (Expr.op (O := OO) CKAOp.lamI .unit))))
-      (Expr.op (O := OO) CKAOp.fsInitSender
-        (.snd (Expr.op (O := OO) CKAOp.prngUp
-          (.pair (Expr.op (O := OO) CKAOp.prngInit .v1) (Expr.op (O := OO) CKAOp.lamI .unit)))))
-      (Expr.op (O := OO) CKAOp.fsInitReceiver
-        (.snd (Expr.op (O := OO) CKAOp.prngUp
-          (.pair (Expr.op (O := OO) CKAOp.prngInit .v1) (Expr.op (O := OO) CKAOp.lamI .unit)))))))
-    (.snd (mkPartiesE (γvT := .opt (.base CKASort.γ)) .none .none
-      (.fst (Expr.op (O := OO) CKAOp.prngUp
-        (.pair (Expr.op (O := OO) CKAOp.prngInit .v1) (Expr.op (O := OO) CKAOp.lamI .unit))))
-      (Expr.op (O := OO) CKAOp.fsInitSender
-        (.snd (Expr.op (O := OO) CKAOp.prngUp
-          (.pair (Expr.op (O := OO) CKAOp.prngInit .v1) (Expr.op (O := OO) CKAOp.lamI .unit)))))
-      (Expr.op (O := OO) CKAOp.fsInitReceiver
-        (.snd (Expr.op (O := OO) CKAOp.prngUp
-          (.pair (Expr.op (O := OO) CKAOp.prngInit .v1) (Expr.op (O := OO) CKAOp.lamI .unit)))))))
-    .v2 ρ₃ pAB.1 pAB.2
+      Expr.eval, Expr.v0, Expr.v1, mkPE, prngOutE] using
+      mkPartiesE_eval (γvT := .opt (.base CKASort.γ)) (O' := OO) .none .none
+        (.fst prngOutE) (Expr.op (O := OO) CKAOp.fsInitSender (.snd prngOutE))
+        (Expr.op (O := OO) CKAOp.fsInitReceiver (.snd prngOutE)) ρ₃
+  have hGs := cGsInitE_eval ckaVpEnc (O' := OO) (.fst mkPE) (.snd mkPE) .v2 ρ₃ pAB.1 pAB.2
     (by simp [Expr.eval, hMkP']) (by simp [Expr.eval, hMkP'])
+  dsimp only [mkPE, prngOutE] at hGs
   simp only [esMk, pair_eval, hGs]
   simp [ρ₃, ρ₂, ρ₁, esEnc, ckaShiftedHsEnc, Expr.eval, Expr.v0, Expr.v2]; rfl
 
@@ -2023,121 +1744,6 @@ end HooksCKACDFShifted
 
 end CryptoGames.SM.Construction
 
-namespace CryptoGames.SM.Construction
-
-open ReductionDsl
-open Engine
-open CryptoGames.SM.Engine
-
-variable {KC Γ CCoins T I KR RSt K SS RS M E : Type}
-
-section HooksCKACDFDir2
-
-variable
-  {ckaInitA : KC → Γ}
-  {ckaInitB : KC → Γ}
-  {ckaSend : Γ → CCoins → Γ × T × I}
-  {ckaReceive : Γ → T → Γ × I}
-  {prngInit : KR → RSt}
-  {prngUp : RSt → I → RSt × K}
-  {fsInitSender : K → SS}
-  {fsInitReceiver : K → RS}
-  {fsSend : SS → Header T → M → SS × E}
-  {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-  {eqT : T → T → Bool}
-  {eqI : I → I → Bool}
-  {eqM : M → M → Bool}
-  {eqE : E → E → Bool}
-  {lam : I}
-  {defaultE : E}
-  {sampKR : ProbComp KR}
-  {sampKC : ProbComp KC}
-  {sampCCoins : ProbComp CCoins}
-  {sampI : ProbComp I}
-  {sampK : ProbComp K}
-
-local notation "S" => ckaSig KC Γ CCoins T I KR RSt K SS RS M E
-local notation "hdrCtTy" => ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
-
-local notation "OO" =>
-  ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
-    fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE
-
-local notation "II" =>
-  ckaIface KC Γ CCoins T I KR RSt K SS RS M E sampKR sampKC sampCCoins sampI sampK
-
-end HooksCKACDFDir2
-
-section HooksPRNGCDFDir2
-
-variable
-  {ckaInitA : KC → Γ}
-  {ckaInitB : KC → Γ}
-  {ckaSend : Γ → CCoins → Γ × T × I}
-  {ckaReceive : Γ → T → Γ × I}
-  {prngInit : KR → RSt}
-  {prngUp : RSt → I → RSt × K}
-  {fsInitSender : K → SS}
-  {fsInitReceiver : K → RS}
-  {fsSend : SS → Header T → M → SS × E}
-  {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-  {eqT : T → T → Bool}
-  {eqI : I → I → Bool}
-  {eqM : M → M → Bool}
-  {eqE : E → E → Bool}
-  {lam : I}
-  {defaultE : E}
-  {sampKR : ProbComp KR}
-  {sampKC : ProbComp KC}
-  {sampCCoins : ProbComp CCoins}
-  {sampI : ProbComp I}
-  {sampK : ProbComp K}
-
-local notation "OO" =>
-  prngOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
-    fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE
-
-local notation "II" =>
-  prngIface KC Γ CCoins T I KR RSt K SS RS M E sampKR sampKC sampCCoins sampI sampK
-
-end HooksPRNGCDFDir2
-
-section HooksFSCDFDir2
-
-variable
-  {ckaInitA : KC → Γ}
-  {ckaInitB : KC → Γ}
-  {ckaSend : Γ → CCoins → Γ × T × I}
-  {ckaReceive : Γ → T → Γ × I}
-  {prngInit : KR → RSt}
-  {prngUp : RSt → I → RSt × K}
-  {fsInitSender : K → SS}
-  {fsInitReceiver : K → RS}
-  {fsSend : SS → Header T → M → SS × E}
-  {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-  {eqT : T → T → Bool}
-  {eqI : I → I → Bool}
-  {eqM : M → M → Bool}
-  {eqE : E → E → Bool}
-  {lam : I}
-  {defaultE : E}
-  {sampKR : ProbComp KR}
-  {sampKC : ProbComp KC}
-  {sampCCoins : ProbComp CCoins}
-  {sampI : ProbComp I}
-  {sampK : ProbComp K}
-
-local notation "OO" =>
-  prngOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
-    fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE
-
-local notation "II" =>
-  fsaeadHeaderAdIface KC Γ CCoins T I KR RSt K SS RS M E sampKR sampKC sampCCoins sampI sampK
-
-end HooksFSCDFDir2
-
-end CryptoGames.SM.Construction
-
 /-! ## Cost bounds and case-split wrappers -/
 
 namespace CryptoVerification.LibsignalSession
@@ -2148,22 +1754,12 @@ section ShiftedDeliverForgeCost
 
 variable
   {KC Γ CCoins T I KR RSt K SS RS M E : Type}
-  {ckaInitA : KC → Γ}
-  {ckaInitB : KC → Γ}
-  {ckaSend : Γ → CCoins → Γ × T × I}
-  {ckaReceive : Γ → T → Γ × I}
-  {prngInit : KR → RSt}
-  {prngUp : RSt → I → RSt × K}
-  {fsInitSender : K → SS}
-  {fsInitReceiver : K → RS}
-  {fsSend : SS → Header T → M → SS × E}
-  {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
-  {eqT : T → T → Bool}
-  {eqI : I → I → Bool}
-  {eqM : M → M → Bool}
-  {eqE : E → E → Bool}
-  {lam : I}
-  {defaultE : E}
+  {ckaInitA ckaInitB : KC → Γ} {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
+  {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
+  {fsInitSender : K → SS} {fsInitReceiver : K → RS}
+  {fsSend : SS → Header T → M → SS × E} {fsReceive : RS → Header T → E → Option (RS × ℕ × M)}
+  {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
+  {lam : I} {defaultE : E}
 
 local notation "S_cka" => CKA.ckaSig KC Γ CCoins T I KR RSt K SS RS M E
 local notation "OO_cka" =>
@@ -2173,195 +1769,109 @@ local notation "OO_cka" =>
 private lemma hdrEqE_cost_le {Γ'}
     (c₁ c₂ : ReductionDsl.Expr OO_cka Γ' (CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E)) :
     (SM.Engine.hdrEqE c₁ c₂).cost ≤ c₁.cost + c₂.cost + 40 := by
-  have hmax11 : max 1 1 = 1 := rfl
-  have hmax14 : max 1 4 = 4 := rfl
+  have hmax11 : max 1 1 = 1 := rfl; have hmax14 : max 1 4 = 4 := rfl
   simp only [SM.Engine.hdrEqE, SM.Engine.optTEqE, CKA.ckaOps, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, hmax11, hmax14, Nat.reduceAdd]
-  omega
+    v0_cost, v1_cost, hmax11, hmax14, Nat.reduceAdd]; omega
 
 private lemma deliverForgeEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
+    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
     (hk : SM.Engine.HooksC OO_cka I' γvT svT ssvT rsvT hsT) (H L qep : ℕ)
     (mo : SM.Construction.Mode) (hhk : HooksCostBounded hk H)
-    {Γ'} (es : ReductionDsl.Expr OO_cka Γ'
-      (SM.Engine.esTy
-        (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT))
-    (arg : ReductionDsl.Expr OO_cka Γ'
-      (.prod .bool (.prod (CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E)
-        (CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E)))) :
+    {Γ'} (es : ReductionDsl.Expr OO_cka Γ' (SM.Engine.esTy
+      (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT))
+    (arg : ReductionDsl.Expr OO_cka Γ' (.prod .bool (.prod (CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E)
+      (CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E)))) :
     (SM.Engine.deliverForgeEC hk L 3 qep (SM.Engine.modeCfgEC OO_cka mo) es arg).cost ≤
-      es.cost + arg.cost + 3 * H + 650 * L +
-        ReductionDsl.bits qep + ReductionDsl.bits mo.tStar + 5010 := by
+      es.cost + arg.cost + 3 * H + 650 * L + ReductionDsl.bits qep + ReductionDsl.bits mo.tStar + 5010 := by
   have hqep1 := bits_succ_le qep
   let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
   let hdrCtT := CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
   let decT : ReductionDsl.Ty S_cka := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod (SM.Engine.esTy vpT hsT) (.prod .bool (.prod hdrCtT hdrCtT)) :: Γ'
+  let Γ0 : List (ReductionDsl.Ty S_cka) := .prod (SM.Engine.esTy vpT hsT) (.prod .bool (.prod hdrCtT hdrCtT)) :: Γ'
   let Γ1 : List (ReductionDsl.Ty S_cka) := SM.Engine.cRecTy :: Γ0
-  let Γ2 : List (ReductionDsl.Ty S_cka) :=
-    decT :: .opt decT :: .prod (.opt (.opt decT)) hsT :: Γ1
-  have hit0 := cInTransitE_cost_le (vpT := vpT) L (Γ' := Γ0)
-    (SM.Engine.esG (O' := OO_cka) (.fst .v0)) (SM.otherE (.fst (.snd .v0)))
-    (.fst (.snd (.snd .v0)))
-  have hit1 := cInTransitE_cost_le (vpT := vpT) L (Γ' := Γ1)
-    (SM.Engine.esG (O' := OO_cka) (.fst .v1)) (SM.otherE (.fst (.snd .v1)))
-    (.snd (.snd (.snd .v1)))
-  have hcc1 := cCompContainsE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ1)
-    (SM.Engine.esG (.fst .v1)) (SM.Engine.cRecPos .v0)
-  have hhe1 := hdrEqE_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
+  let Γ2 : List (ReductionDsl.Ty S_cka) := decT :: .opt decT :: .prod (.opt (.opt decT)) hsT :: Γ1
+  have hit0 := cInTransitE_cost_le (vpT := vpT) L (Γ' := Γ0) (SM.Engine.esG (O' := OO_cka) (.fst .v0)) (SM.otherE (.fst (.snd .v0))) (.fst (.snd (.snd .v0)))
+  have hit1 := cInTransitE_cost_le (vpT := vpT) L (Γ' := Γ1) (SM.Engine.esG (O' := OO_cka) (.fst .v1)) (SM.otherE (.fst (.snd .v1))) (.snd (.snd (.snd .v1)))
+  have hcc1 := cCompContainsE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ1) (SM.Engine.esG (.fst .v1)) (SM.Engine.cRecPos .v0)
+  have hhe1 := hdrEqE_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
+    (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
+    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
     (Γ' := Γ1) (.fst (.snd (.snd .v1))) (.snd (.snd (.snd .v1)))
-  have hvr := vRecvC_cost_le hk H hhk (Γ' := Γ1)
-    (SM.Engine.esH (.fst .v1)) (SM.Engine.esG (.fst .v1)) (.fst (.snd .v1))
-    (SM.pGet (SM.Engine.cGsSt (SM.Engine.esG (.fst .v1))) (.fst (.snd .v1)))
-    (.snd (.snd (.snd .v1))) .none
-  have htr := cTrivialE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ2)
-    (SM.Engine.esG (.fst .v4))
+  have hvr := vRecvC_cost_le hk H hhk (Γ' := Γ1) (SM.Engine.esH (.fst .v1)) (SM.Engine.esG (.fst .v1))
+    (.fst (.snd .v1)) (SM.pGet (SM.Engine.cGsSt (SM.Engine.esG (.fst .v1))) (.fst (.snd .v1))) (.snd (.snd (.snd .v1))) .none
+  have htr := cTrivialE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ2) (SM.Engine.esG (.fst .v4))
     (.pair (SM.otherE (.fst (.snd .v4))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hcm := commitEC_cost_le hk H L hhk (Γ' := Γ2)
-    (SM.Engine.esSetH (.fst .v4) (.snd .v2)) (SM.Engine.esG (.fst .v4)) (.fst (.snd .v4))
-    (SM.pGet (SM.Engine.cGsSt (SM.Engine.esG (.fst .v4))) (.fst (.snd .v4)))
-    (.fst .v0)
+  have hcm := commitEC_cost_le hk H L hhk (Γ' := Γ2) (SM.Engine.esSetH (.fst .v4) (.snd .v2)) (SM.Engine.esG (.fst .v4))
+    (.fst (.snd .v4)) (SM.pGet (SM.Engine.cGsSt (SM.Engine.esG (.fst .v4))) (.fst (.snd .v4))) (.fst .v0)
     (.pair (SM.otherE (.fst (.snd .v4))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
   have hij := modeCfgEC_injectFullE_cost_le (O' := OO_cka) mo (Γ' := Γ2) (.fst (.snd .v0))
   simp only [esG_cost, esH_cost, esSetH_cost, pGet_cost, cGsSt_cost, cRecPos_cost, otherE_cost,
-    ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, v4_cost, Nat.reduceAdd] at hit0 hit1 hcc1 hhe1 hvr htr hcm hij
+    ReductionDsl.Expr.cost, v0_cost, v1_cost, v2_cost, v4_cost, Nat.reduceAdd] at hit0 hit1 hcc1 hhe1 hvr htr hcm hij
   simp only [SM.Engine.deliverForgeEC, SM.orE, SM.isSomeE, SM.Engine.cGsWin, SM.Engine.esMk,
     SM.posEpoch, cRecPos_cost, esG_cost, esAbort_cost, esSetH_cost, esSetG_cost, cGsSetWin_cost,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, v3_cost, v4_cost, Nat.reduceAdd]
-  omega
+    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost, v0_cost, v1_cost, v2_cost, v3_cost, v4_cost, Nat.reduceAdd]; omega
 
 private lemma implECDF_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
+    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
     (hk : SM.Engine.HooksC OO_cka I' γvT svT ssvT rsvT hsT) (H L qep maxSkip : ℕ)
     (mo : SM.Construction.Mode) (hhk : HooksCostBounded hk H)
-    {Γ'} (es : ReductionDsl.Expr OO_cka Γ'
-      (SM.Engine.esTy
-        (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT))
+    {Γ'} (es : ReductionDsl.Expr OO_cka Γ' (SM.Engine.esTy
+      (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT))
     (q : ReductionDsl.Expr OO_cka Γ' (CKA.ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E)) :
     (SM.Engine.implECDF hk L 3 qep maxSkip (SM.Engine.modeCfgEC OO_cka mo) mo.policy es q).cost ≤
       es.cost + q.cost + 19000 * L +
         L * (ReductionDsl.bits (mo.tL.getD 0) + 2 * ReductionDsl.bits mo.tStar + 40) +
         3 * H + 5 * ReductionDsl.bits qep + (ReductionDsl.bits (mo.tL.getD 0) + 3) +
-        5 * ReductionDsl.bits mo.tStar +
-        11 * (maxSkip + 1) + 20050 := by
+        5 * ReductionDsl.bits mo.tStar + 11 * (maxSkip + 1) + 20050 := by
   let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
   let hdrCtT := CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
-  let esT := SM.Engine.esTy vpT hsT
-  let smqT := CKA.ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E
-  let dfqT : ReductionDsl.Ty S_cka := .prod .bool (.prod hdrCtT hdrCtT)
-  let smqDFT := CKA.ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E
-  let Γ0 : List (ReductionDsl.Ty S_cka) := .prod esT smqDFT :: Γ'
-  let Γ_sm : List (ReductionDsl.Ty S_cka) := smqT :: Γ0
-  let Γ_df : List (ReductionDsl.Ty S_cka) := dfqT :: Γ0
-  have himpl := implEC_cost_le hk H L qep maxSkip mo hhk (Γ' := Γ_sm) (.fst .v1) .v0
-  have hdf := deliverForgeEC_cost_le hk H L qep mo hhk (Γ' := Γ_df) (.fst .v1) .v0
+  let Γ0 : List (ReductionDsl.Ty S_cka) := .prod (SM.Engine.esTy vpT hsT) (CKA.ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E) :: Γ'
+  have himpl := implEC_cost_le hk H L qep maxSkip mo hhk (Γ' := CKA.ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E :: Γ0) (.fst .v1) .v0
+  have hdf := deliverForgeEC_cost_le hk H L qep mo hhk (Γ' := .prod .bool (.prod hdrCtT hdrCtT) :: Γ0) (.fst .v1) .v0
   simp only [v0_cost, v1_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at himpl hdf
-  simp only [SM.Engine.implECDF, ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, Nat.reduceAdd]
-  omega
+  simp only [SM.Engine.implECDF, ReductionDsl.Comp.cost, ReductionDsl.Expr.cost, v0_cost, Nat.reduceAdd]; omega
 
-private lemma cAfterCorrShiftedE_cost_le_cAfterCorrE
-    {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
-    (L l : ℕ) {Γ'} (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT))
-    (p : ReductionDsl.Expr O' Γ' .bool) :
-    (SM.Engine.cAfterCorrShiftedE L l s p).cost ≤
-      (SM.Engine.cAfterCorrE L s p).cost + 36 * ReductionDsl.bits l + 650 := by
-  have hl1 := ReductionDsl.bits_mono (Nat.sub_le l 1)
-  have hb1 : ReductionDsl.bits 1 = 1 := rfl
-  simp only [SM.Engine.cAfterCorrShiftedE, SM.Engine.cAfterCorrE,
-    SM.Engine.cGsMk, SM.Engine.cLeakE,
-    SM.maxOptE, SM.maxN, SM.leN, SM.boolEq, SM.otherE, SM.pGet,
-    SM.Engine.cRecPos, SM.posSender,
+private lemma cAfterCorrShiftedE_cost_le_cAfterCorrE {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
+    (L l : ℕ) {Γ'} (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT)) (p : ReductionDsl.Expr O' Γ' .bool) :
+    (SM.Engine.cAfterCorrShiftedE L l s p).cost ≤ (SM.Engine.cAfterCorrE L s p).cost + 36 * ReductionDsl.bits l + 650 := by
+  have hl1 := ReductionDsl.bits_mono (Nat.sub_le l 1); have hb1 : ReductionDsl.bits 1 = 1 := rfl
+  simp only [SM.Engine.cAfterCorrShiftedE, SM.Engine.cAfterCorrE, SM.Engine.cGsMk, SM.Engine.cLeakE,
+    SM.maxOptE, SM.maxN, SM.leN, SM.boolEq, SM.otherE, SM.pGet, SM.Engine.cRecPos, SM.posSender,
     SM.Engine.cGsSt, SM.Engine.cGsB, SM.Engine.cGsWin, SM.Engine.cGsEpoch, SM.Engine.cGsIdx,
-    SM.Engine.cGsTL, SM.Engine.cGsTrans, SM.Engine.cGsChall, SM.Engine.cGsComp,
-    SM.Engine.cGsMaxAcc, SM.Engine.cGsLeaks, SM.Engine.cGsCorrs,
-    ReductionDsl.Expr.cost, v0_cost, v1_cost, v2_cost, hb1, Nat.reduceAdd]
-  omega
-
-private lemma leakDoomE_cost_le_add {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
-    (L : ℕ) (π : SM.Engine.Policy) {Γ'}
-    (g g₁ g₂ : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT)) {d : ℕ}
-    (h : g₁.cost ≤ g₂.cost + d) :
-    (SM.Engine.leakDoomE L π g g₁).cost ≤ (SM.Engine.leakDoomE L π g g₂).cost + d := by
-  simp only [SM.Engine.leakDoomE, ReductionDsl.Expr.cost]
-  omega
+    SM.Engine.cGsTL, SM.Engine.cGsTrans, SM.Engine.cGsChall, SM.Engine.cGsComp, SM.Engine.cGsMaxAcc,
+    SM.Engine.cGsLeaks, SM.Engine.cGsCorrs, ReductionDsl.Expr.cost, v0_cost, v1_cost, v2_cost, hb1, Nat.reduceAdd]; omega
 
 private lemma corrECShifted_cost_le_corrEC {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
-    (hk : SM.Engine.HooksC OO_cka I' γvT svT ssvT rsvT hsT) (L l : ℕ)
-    (π : SM.Engine.Policy)
-    {Γ'} (es : ReductionDsl.Expr OO_cka Γ'
-      (SM.Engine.esTy
-        (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT))
+    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
+    (hk : SM.Engine.HooksC OO_cka I' γvT svT ssvT rsvT hsT) (L l : ℕ) (π : SM.Engine.Policy)
+    {Γ'} (es : ReductionDsl.Expr OO_cka Γ' (SM.Engine.esTy
+      (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT))
     (p : ReductionDsl.Expr OO_cka Γ' .bool) :
-    (SM.Engine.corrECShifted hk L l π es p).cost ≤
-      (SM.Engine.corrEC hk L π es p).cost + 72 * ReductionDsl.bits l + 1300 := by
+    (SM.Engine.corrECShifted hk L l π es p).cost ≤ (SM.Engine.corrEC hk L π es p).cost + 72 * ReductionDsl.bits l + 1300 := by
   let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
   let psT := CKA.ckaPsTy KC Γ CCoins T I KR RSt K SS RS M E
   let Γ0 : List (ReductionDsl.Ty S_cka) := .prod (SM.Engine.esTy vpT hsT) .bool :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) := psT :: .prod (.opt psT) hsT :: Γ0
-  have hac0 := cAfterCorrShiftedE_cost_le_cAfterCorrE (O' := OO_cka) (vpT := vpT) L l (Γ' := Γ0)
-    (SM.Engine.esG (.fst .v0)) (.snd .v0)
-  have hld := leakDoomE_cost_le_add (O' := OO_cka) (vpT := vpT) L π (Γ' := Γ0)
-    (SM.Engine.esG (.fst .v0))
-    (SM.Engine.cAfterCorrShiftedE L l (SM.Engine.esG (.fst .v0)) (.snd .v0))
-    (SM.Engine.cAfterCorrE L (SM.Engine.esG (.fst .v0)) (.snd .v0))
-    (Nat.add_assoc _ _ _ ▸ hac0)
-  have hac1 := cAfterCorrShiftedE_cost_le_cAfterCorrE (O' := OO_cka) (vpT := vpT) L l (Γ' := Γ1)
-    (SM.Engine.esG (.fst .v2)) (.snd .v2)
-  simp only [SM.Engine.corrECShifted, SM.Engine.corrEC, SM.orE, SM.Engine.esMk,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]
-  omega
-
-private lemma implECShifted_cost_le_implEC {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
-    (hk : SM.Engine.HooksC OO_cka I' γvT svT ssvT rsvT hsT)
-    (L l Δ qep maxSkip : ℕ) (cfg : SM.Engine.ConfigEC OO_cka) (π : SM.Engine.Policy)
-    {Γ'} (es : ReductionDsl.Expr OO_cka Γ'
-      (SM.Engine.esTy
-        (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT))
-    (q : ReductionDsl.Expr OO_cka Γ' (CKA.ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E)) :
-    (SM.Engine.implECShifted hk L l Δ qep maxSkip cfg π es q).cost ≤
-      (SM.Engine.implEC hk L Δ qep maxSkip cfg π es q).cost + 72 * ReductionDsl.bits l + 1300 := by
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let esT := SM.Engine.esTy vpT hsT
-  let smqT := CKA.ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E
-  let Γ_cr : List (ReductionDsl.Ty S_cka) := .bool :: .prod esT smqT :: Γ'
-  have hcr := corrECShifted_cost_le_corrEC hk L l π (Γ' := Γ_cr) (.fst .v1) .v0
-  simp only [SM.Engine.implECShifted, SM.Engine.implEC, ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]
-  omega
+  have hac0 := cAfterCorrShiftedE_cost_le_cAfterCorrE (O' := OO_cka) (vpT := vpT) L l (Γ' := Γ0) (SM.Engine.esG (.fst .v0)) (.snd .v0)
+  have hac1 := cAfterCorrShiftedE_cost_le_cAfterCorrE (O' := OO_cka) (vpT := vpT) L l (Γ' := psT :: .prod (.opt psT) hsT :: Γ0) (SM.Engine.esG (.fst .v2)) (.snd .v2)
+  simp only [SM.Engine.corrECShifted, SM.Engine.corrEC, SM.Engine.leakDoomE, SM.orE, SM.Engine.esMk,
+    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]; omega
 
 private lemma implECDFShifted_cost_le_implECDF {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
-    (hk : SM.Engine.HooksC OO_cka I' γvT svT ssvT rsvT hsT)
-    (L l Δ qep maxSkip : ℕ) (cfg : SM.Engine.ConfigEC OO_cka) (π : SM.Engine.Policy)
-    {Γ'} (es : ReductionDsl.Expr OO_cka Γ'
-      (SM.Engine.esTy
-        (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT))
+    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
+    (hk : SM.Engine.HooksC OO_cka I' γvT svT ssvT rsvT hsT) (L l Δ qep maxSkip : ℕ)
+    (cfg : SM.Engine.ConfigEC OO_cka) (π : SM.Engine.Policy)
+    {Γ'} (es : ReductionDsl.Expr OO_cka Γ' (SM.Engine.esTy
+      (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT))
     (q : ReductionDsl.Expr OO_cka Γ' (CKA.ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E)) :
     (SM.Engine.implECDFShifted hk L l Δ qep maxSkip cfg π es q).cost ≤
       (SM.Engine.implECDF hk L Δ qep maxSkip cfg π es q).cost + 72 * ReductionDsl.bits l + 1300 := by
   let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
   let esT := SM.Engine.esTy vpT hsT
   let smqT := CKA.ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E
-  let smqDFT := CKA.ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E
-  let Γ_sm : List (ReductionDsl.Ty S_cka) := smqT :: .prod esT smqDFT :: Γ'
-  have himpl := implECShifted_cost_le_implEC hk L l Δ qep maxSkip cfg π (Γ' := Γ_sm) (.fst .v1) .v0
-  simp only [SM.Engine.implECDFShifted, SM.Engine.implECDF,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]
-  omega
+  let Γ_sm : List (ReductionDsl.Ty S_cka) := smqT :: .prod esT (CKA.ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E) :: Γ'
+  have hcr := corrECShifted_cost_le_corrEC hk L l π (Γ' := .bool :: .prod esT smqT :: Γ_sm) (.fst .v1) .v0
+  simp only [SM.Engine.implECDFShifted, SM.Engine.implECDF, SM.Engine.implECShifted, SM.Engine.implEC,
+    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]; omega
 
 section HooksCKAShiftedCCost
 
@@ -2372,35 +1882,27 @@ private lemma cost_bind_ret_le_costUB {S : ReductionDsl.Sig} {O : ReductionDsl.O
     {Γ : List (ReductionDsl.Ty S)} {t u : ReductionDsl.Ty S}
     (e : ReductionDsl.Expr O Γ t) (k : ReductionDsl.Comp O I (t :: Γ) u) :
     (ReductionDsl.Comp.bind (.ret e) k).cost ≤ e.cost + compCostUB k + 2 := by
-  have hk := compCost_le_costUB k
-  simp only [ReductionDsl.Comp.cost]; omega
+  have hk := compCost_le_costUB k; simp only [ReductionDsl.Comp.cost]; omega
 
 private lemma ret_pair_letE_cost_le_costUB {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
     {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface S T}
     {Γ : List (ReductionDsl.Ty S)} {t u v : ReductionDsl.Ty S}
-    (e : ReductionDsl.Expr O Γ t) (k : ReductionDsl.Expr O (t :: Γ) u)
-    (r : ReductionDsl.Expr O Γ v) :
-    (ReductionDsl.Comp.ret (I := I) (.pair (.letE e k) r)).cost ≤
-      e.cost + r.cost + exprCostUB k + 3 := by
-  have hk := exprCost_le_costUB k
-  simp only [ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]; omega
+    (e : ReductionDsl.Expr O Γ t) (k : ReductionDsl.Expr O (t :: Γ) u) (r : ReductionDsl.Expr O Γ v) :
+    (ReductionDsl.Comp.ret (I := I) (.pair (.letE e k) r)).cost ≤ e.cost + r.cost + exprCostUB k + 3 := by
+  have hk := exprCost_le_costUB k; simp only [ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]; omega
 
-variable
-  {sampKR : ProbComp KR}
-  {sampKC : ProbComp KC}
-  {sampCCoins : ProbComp CCoins}
-  {sampI : ProbComp I}
-  {sampK : ProbComp K}
+variable {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
+  {sampI : ProbComp I} {sampK : ProbComp K}
 
 private lemma hooksCKAShiftedC_costBounded (B l tStar : ℕ) :
     HooksCostBounded
       (SM.Construction.hooksCKAShiftedC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-        (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
+        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
         (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
         (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-        (sampI := sampI) (sampK := sampK) B l tStar)
+        (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
+        B l tStar)
       (5 * ReductionDsl.bits l + ReductionDsl.bits tStar + (B + 1) + 2030) where
   startSend_le h ctx p t γv σ r := by
     have hl1 := bits_succ_le l
@@ -2408,499 +1910,305 @@ private lemma hooksCKAShiftedC_costBounded (B l tStar : ℕ) :
     have hb1 : ReductionDsl.bits 1 = 1 := rfl
     dsimp only [SM.Construction.hooksCKAShiftedC, SM.Construction.ckaShiftedStartSendC]
     refine (cost_bind_ret_le_costUB _ _).trans ?_
-    simp only [SM.Construction.ckaShiftedSetCache, SM.Construction.ckaShiftedSetΓPre,
-      SM.pSet, SM.leN, CKA.ckaIface, CKA.ckaSamplers, CKA.ckaOps,
-      ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1,
-      ReductionDsl.Expr.v2, ReductionDsl.Expr.v3, ReductionDsl.Expr.v4,
-      dsl_cost, compCostUB, exprCostUB, hb1, Nat.reduceAdd]
-    omega
+    simp only [SM.Construction.ckaShiftedSetCache, SM.Construction.ckaShiftedSetΓPre, SM.pSet, SM.leN,
+      CKA.ckaIface, CKA.ckaSamplers, CKA.ckaOps, ReductionDsl.Expr.cost, ReductionDsl.Expr.v0,
+      ReductionDsl.Expr.v1, ReductionDsl.Expr.v2, ReductionDsl.Expr.v3, ReductionDsl.Expr.v4,
+      dsl_cost, compCostUB, exprCostUB, hb1, Nat.reduceAdd]; omega
   startRecv_le h ctx p t γv σ tn := by
-    dsimp only [SM.Construction.hooksCKAShiftedC, SM.Construction.ckaShiftedStartRecvC,
-      SM.Construction.ckaStartRecvAnsE]
+    dsimp only [SM.Construction.hooksCKAShiftedC, SM.Construction.ckaShiftedStartRecvC, SM.Construction.ckaStartRecvAnsE]
     refine (ret_pair_letE_cost_le_costUB _ _ _).trans ?_
-    simp only [CKA.ckaOps, ReductionDsl.Expr.cost,
-      ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, ReductionDsl.Expr.v2,
-      dsl_cost, exprCostUB, Nat.reduceAdd]
-    omega
+    simp only [CKA.ckaOps, ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1,
+      ReductionDsl.Expr.v2, dsl_cost, exprCostUB, Nat.reduceAdd]; omega
   fsSend_le h ctx p t ss hdr m pair := by
     simp only [SM.Construction.hooksCKAShiftedC, SM.Construction.ckaShiftedFsSendC, CKA.ckaOps,
-      ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]
-    omega
+      ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]; omega
   fsRecv_le h ctx p t rs hdr e rec_ := by
     have hB := ReductionDsl.bits_le_succ B
     simp only [SM.Construction.hooksCKAShiftedC, SM.Construction.ckaShiftedFsRecvC, CKA.ckaOps,
-      ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]
-    omega
+      ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]; omega
   commit_le h ctx p old new := by
     have hl1 := bits_succ_le l
     have hl2 : ReductionDsl.bits (l + 2) ≤ ReductionDsl.bits (l + 1) + 1 := bits_succ_le (l + 1)
     have hb1 : ReductionDsl.bits 1 = 1 := rfl
     dsimp only [SM.Construction.hooksCKAShiftedC, SM.Construction.ckaShiftedCommitC]
     refine (cost_bind_ret_le_costUB _ _).trans ?_
-    simp only [SM.Construction.ckaShiftedSetΓPre, SM.pSet, SM.isSomeE, SM.leN,
-      SM.Engine.vpTcurNat, SM.Engine.vpΓ, SM.Engine.vpSetΓ,
-      SM.Engine.vpMk, SM.Engine.vpId, SM.Engine.vpRoot, SM.Engine.vpVS, SM.Engine.vpVR,
-      SM.Engine.vpTcur, CKA.ckaIface, ReductionDsl.Expr.cost,
-      ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, ReductionDsl.Expr.v2,
-      ReductionDsl.Expr.v3, ReductionDsl.Expr.v4,
-      dsl_cost, compCostUB, exprCostUB, hb1, Nat.reduceAdd]
-    omega
+    simp only [SM.Construction.ckaShiftedSetΓPre, SM.pSet, SM.isSomeE, SM.leN, SM.Engine.vpTcurNat,
+      SM.Engine.vpΓ, SM.Engine.vpSetΓ, SM.Engine.vpMk, SM.Engine.vpId, SM.Engine.vpRoot, SM.Engine.vpVS,
+      SM.Engine.vpVR, SM.Engine.vpTcur, CKA.ckaIface, ReductionDsl.Expr.cost, ReductionDsl.Expr.v0,
+      ReductionDsl.Expr.v1, ReductionDsl.Expr.v2, ReductionDsl.Expr.v3, ReductionDsl.Expr.v4,
+      dsl_cost, compCostUB, exprCostUB, hb1, Nat.reduceAdd]; omega
   reveal_le h ctx p vp := by
     have hb1 : ReductionDsl.bits 1 = 1 := rfl
     dsimp only [SM.Construction.hooksCKAShiftedC, SM.Construction.ckaShiftedRevealC]
     refine (cost_bind_ret_le_costUB _ _).trans ?_
-    simp only [SM.Engine.realPartyE,
-      SM.Engine.vpMk, SM.Engine.vpId, SM.Engine.vpRoot, SM.Engine.vpVS, SM.Engine.vpVR,
-      SM.Engine.vpΓ, SM.Engine.vpTcur, SM.Engine.vpTcurNat, SM.leN, SM.pGet,
-      CKA.ckaIface, ReductionDsl.Expr.cost,
-      ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, ReductionDsl.Expr.v2,
-      dsl_cost, compCostUB, exprCostUB, hb1, Nat.reduceAdd]
-    omega
+    simp only [SM.Engine.realPartyE, SM.Engine.vpMk, SM.Engine.vpId, SM.Engine.vpRoot, SM.Engine.vpVS,
+      SM.Engine.vpVR, SM.Engine.vpΓ, SM.Engine.vpTcur, SM.Engine.vpTcurNat, SM.leN, SM.pGet,
+      CKA.ckaIface, ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1,
+      ReductionDsl.Expr.v2, dsl_cost, compCostUB, exprCostUB, hb1, Nat.reduceAdd]; omega
 
-private lemma initCKAShiftedEStateC_cost_le (l : ℕ) {Γ'}
-    (bE : ReductionDsl.Expr OO_cka Γ' .bool) :
+private lemma initCKAShiftedEStateC_cost_le (l : ℕ) {Γ'} (bE : ReductionDsl.Expr OO_cka Γ' .bool) :
     (SM.Construction.initCKAShiftedEStateC (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
+      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
       (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
       (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) l bE).cost ≤ bE.cost + 800 := by
+      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
+      l bE).cost ≤ bE.cost + 800 := by
   dsimp only [SM.Construction.initCKAShiftedEStateC]
   refine (cost_bind_ret_le_costUB _ _).trans ?_
-  simp only [SM.Engine.mkPartiesE, SM.Engine.cGsInitE,
-    SM.Engine.cGsMk, SM.Engine.vpMk, SM.Engine.esMk,
-    CKA.ckaIface, CKA.ckaSamplers, CKA.ckaOps,
-    ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, ReductionDsl.Expr.v2,
-    dsl_cost, Nat.reduceAdd]
-  omega
+  simp only [SM.Engine.mkPartiesE, SM.Engine.cGsInitE, SM.Engine.cGsMk, SM.Engine.vpMk, SM.Engine.esMk,
+    CKA.ckaIface, CKA.ckaSamplers, CKA.ckaOps, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1,
+    ReductionDsl.Expr.v2, dsl_cost, Nat.reduceAdd]; omega
 
 end HooksCKAShiftedCCost
 
 private abbrev dfStepBound (q qep : ℕ) : ℕ :=
-  let L := q + 1
-  let B := (q + 1) * (maxForwardJumps + 1)
-  25000 * L + L * (3 * ReductionDsl.bits qep + 60) + 3 * B +
-    200 * ReductionDsl.bits qep + 350000
+  let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1)
+  25000 * L + L * (3 * ReductionDsl.bits qep + 60) + 3 * B + 200 * ReductionDsl.bits qep + 350000
 
 private lemma df_poly_le_ratchetCostBudget (q qep : ℕ) :
     (q + 1) * dfStepBound q qep ≤ ratchetCostBudget q qep := by
-  unfold ratchetCostBudget dfStepBound
-  dsimp only
-  set M := maxForwardJumps + ReductionDsl.bits qep
-  set L := q + 1
-  set B := (q + 1) * (maxForwardJumps + 1)
-  have hmfj : maxForwardJumps = 25000 := rfl
-  have hbq : 1 ≤ ReductionDsl.bits qep := ReductionDsl.one_le_bits qep
-  have hL_pos : 1 ≤ L := by omega
-  have hM_lb : 25001 ≤ M := by omega
-  have hm_le : maxForwardJumps + 1 ≤ M := by omega
-  have hB_le : B ≤ L * M := Nat.mul_le_mul_left L hm_le
-  have h25000L : 25000 * L ≤ L * M := by
-    calc 25000 * L = L * 25000 := Nat.mul_comm _ _
-      _ ≤ L * M := Nat.mul_le_mul_left L (by omega)
-  have h3b : 3 * ReductionDsl.bits qep + 60 ≤ 4 * M := by omega
+  unfold ratchetCostBudget dfStepBound; dsimp only
+  set M := maxForwardJumps + ReductionDsl.bits qep; set L := q + 1
+  have hmfj : maxForwardJumps = 25000 := rfl; have hbq := ReductionDsl.one_le_bits qep
+  have hB_le : L * (maxForwardJumps + 1) ≤ L * M := Nat.mul_le_mul_left L (by omega)
+  have h25000L : 25000 * L ≤ L * M := (Nat.mul_comm _ _).le.trans (Nat.mul_le_mul_left L (by omega))
   have hL3b : L * (3 * ReductionDsl.bits qep + 60) ≤ 4 * (L * M) :=
-    (Nat.mul_le_mul_left L h3b).trans_eq (by ring)
-  have hb_LM : ReductionDsl.bits qep ≤ L * M := by
-    calc ReductionDsl.bits qep ≤ M := by omega
-      _ = 1 * M := (Nat.one_mul M).symm
-      _ ≤ L * M := Nat.mul_le_mul_right M hL_pos
-  have h1_LM : 25001 ≤ L * M := by
-    calc 25001 = 1 * 25001 := (Nat.one_mul _).symm
-      _ ≤ L * M := Nat.mul_le_mul hL_pos hM_lb
-  have hsum :
-      25000 * L + L * (3 * ReductionDsl.bits qep + 60) + 3 * B +
-        200 * ReductionDsl.bits qep + 350000 ≤
-        2 ^ 12 * (L * M) := by
-    omega
-  calc (q + 1) * (25000 * L + L * (3 * ReductionDsl.bits qep + 60) +
-          3 * B + 200 * ReductionDsl.bits qep + 350000)
-      ≤ (q + 1) * (2 ^ 12 * (L * M)) := Nat.mul_le_mul_left (q + 1) hsum
-    _ = 2 ^ 12 * (q + 1) ^ 2 * M := by
-      change (q + 1) * (2 ^ 12 * ((q + 1) * M)) = 2 ^ 12 * (q + 1) ^ 2 * M
-      ring
+    (Nat.mul_le_mul_left L (show 3 * ReductionDsl.bits qep + 60 ≤ 4 * M by omega)).trans_eq (by ring)
+  have hb_LM : ReductionDsl.bits qep ≤ L * M := (by omega : ReductionDsl.bits qep ≤ 1 * M).trans (Nat.mul_le_mul_right M (by omega))
+  have h1_LM : 25001 ≤ L * M := (Nat.one_mul _).symm.le.trans (Nat.mul_le_mul (by omega) (by omega))
+  exact (Nat.mul_le_mul_left (q + 1) (show _ ≤ 2 ^ 12 * (L * M) by omega)).trans_eq (by dsimp [L]; ring)
 
 private lemma add_mul_le_ratchetCostBudget_df {q qep a b : ℕ}
     (ha : a ≤ dfStepBound q qep) (hb : b ≤ dfStepBound q qep) :
-    a + q * b ≤ ratchetCostBudget q qep := by
-  have hmul : q * b ≤ q * dfStepBound q qep := Nat.mul_le_mul_left q hb
-  have hring : (q + 1) * dfStepBound q qep = q * dfStepBound q qep + dfStepBound q qep := by
-    rw [Nat.add_mul, Nat.one_mul]
-  have h1 : a + q * b ≤ (q + 1) * dfStepBound q qep := by omega
-  exact h1.trans (df_poly_le_ratchetCostBudget q qep)
+    a + q * b ≤ ratchetCostBudget q qep :=
+  (show a + q * b ≤ (q + 1) * dfStepBound q qep by
+    have := Nat.mul_le_mul_left q hb; rw [Nat.add_mul, Nat.one_mul]; omega).trans
+    (df_poly_le_ratchetCostBudget q qep)
 
 private lemma implECDF_step_le_dfStepBound {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
+    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
     (hk : SM.Engine.HooksC OO_cka I' γvT svT ssvT rsvT hsT) (q qep : ℕ)
-    (mo : SM.Construction.Mode)
-    (htStar : mo.tStar < qep + 2)
-    (htL : mo.tL.getD 0 ≤ mo.tStar)
-    (hhk : HooksCostBounded hk
-      (let L := q + 1
-       let B := (q + 1) * (maxForwardJumps + 1)
-       320 * L + 10 * ReductionDsl.bits qep + B + 2500)) :
-    (SM.Engine.implECDF
-      (Γ' := [SM.Engine.esTy
-        (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT,
-        CKA.ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E])
-      hk (q + 1) 3 qep maxForwardJumps
-      (SM.Engine.modeCfgEC OO_cka mo) mo.policy .v0 .v1).cost + 13 ≤
+    (mo : SM.Construction.Mode) (htStar : mo.tStar < qep + 2) (htL : mo.tL.getD 0 ≤ mo.tStar)
+    (hhk : HooksCostBounded hk (let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1); 320 * L + 10 * ReductionDsl.bits qep + B + 2500)) :
+    (SM.Engine.implECDF (Γ' := [SM.Engine.esTy
+      (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT,
+      CKA.ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E])
+      hk (q + 1) 3 qep maxForwardJumps (SM.Engine.modeCfgEC OO_cka mo) mo.policy .v0 .v1).cost + 13 ≤
       dfStepBound q qep := by
-  let L := q + 1
-  let B := (q + 1) * (maxForwardJumps + 1)
-  have hmfj : maxForwardJumps = 25000 := rfl
+  let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1); have hmfj : maxForwardJumps = 25000 := rfl
   have htStar_bits := bits_le_bits_qep_add (x := mo.tStar) (qep := qep) (by omega)
   have htL_bits := bits_le_bits_qep_add (x := mo.tL.getD 0) (qep := qep) (by omega)
-  have himpl := implECDF_cost_le hk
-    (320 * L + 10 * ReductionDsl.bits qep + B + 2500)
-    L qep maxForwardJumps mo hhk
-    (Γ' := [SM.Engine.esTy
-      (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT,
+  have himpl := implECDF_cost_le hk (320 * L + 10 * ReductionDsl.bits qep + B + 2500) L qep maxForwardJumps mo hhk
+    (Γ' := [SM.Engine.esTy (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT,
       CKA.ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E]) .v0 .v1
   simp only [v0_cost, v1_cost] at himpl
-  have hmul :
-      L * (ReductionDsl.bits (mo.tL.getD 0) + 2 * ReductionDsl.bits mo.tStar + 40) ≤
-        L * (3 * ReductionDsl.bits qep + 60) :=
+  have hmul : L * (ReductionDsl.bits (mo.tL.getD 0) + 2 * ReductionDsl.bits mo.tStar + 40) ≤ L * (3 * ReductionDsl.bits qep + 60) :=
     Nat.mul_le_mul_left L (by omega)
-  dsimp only [L, B, dfStepBound] at himpl hmul ⊢
-  omega
+  dsimp only [L, B, dfStepBound] at himpl hmul ⊢; omega
 
 private lemma implECDFShifted_step_le_dfStepBound {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
+    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
     (hk : SM.Engine.HooksC OO_cka I' γvT svT ssvT rsvT hsT) (q qep l : ℕ)
-    (mo : SM.Construction.Mode)
-    (htStar : mo.tStar < qep + 2)
-    (htL : mo.tL.getD 0 ≤ mo.tStar)
-    (hl : l ≤ mo.tStar)
-    (hhk : HooksCostBounded hk
-      (let L := q + 1
-       let B := (q + 1) * (maxForwardJumps + 1)
-       320 * L + 10 * ReductionDsl.bits qep + B + 2500)) :
-    (SM.Engine.implECDFShifted
-      (Γ' := [SM.Engine.esTy
-        (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT,
-        CKA.ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E])
-      hk (q + 1) l 3 qep maxForwardJumps
-      (SM.Engine.modeCfgEC OO_cka mo) mo.policy .v0 .v1).cost + 13 ≤
+    (mo : SM.Construction.Mode) (htStar : mo.tStar < qep + 2) (htL : mo.tL.getD 0 ≤ mo.tStar) (hl : l ≤ mo.tStar)
+    (hhk : HooksCostBounded hk (let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1); 320 * L + 10 * ReductionDsl.bits qep + B + 2500)) :
+    (SM.Engine.implECDFShifted (Γ' := [SM.Engine.esTy
+      (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT,
+      CKA.ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E])
+      hk (q + 1) l 3 qep maxForwardJumps (SM.Engine.modeCfgEC OO_cka mo) mo.policy .v0 .v1).cost + 13 ≤
       dfStepBound q qep := by
-  let L := q + 1
-  let B := (q + 1) * (maxForwardJumps + 1)
-  have hmfj : maxForwardJumps = 25000 := rfl
+  let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1); have hmfj : maxForwardJumps = 25000 := rfl
   have htStar_bits := bits_le_bits_qep_add (x := mo.tStar) (qep := qep) (by omega)
   have htL_bits := bits_le_bits_qep_add (x := mo.tL.getD 0) (qep := qep) (by omega)
   have hl_bits := bits_le_bits_qep_add (x := l) (qep := qep) (by omega)
-  have hsh := implECDFShifted_cost_le_implECDF hk L l 3 qep maxForwardJumps
-    (SM.Engine.modeCfgEC OO_cka mo) mo.policy
-    (Γ' := [SM.Engine.esTy
-      (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT,
+  have hsh := implECDFShifted_cost_le_implECDF hk L l 3 qep maxForwardJumps (SM.Engine.modeCfgEC OO_cka mo) mo.policy
+    (Γ' := [SM.Engine.esTy (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT,
       CKA.ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E]) .v0 .v1
-  have himpl := implECDF_cost_le hk
-    (320 * L + 10 * ReductionDsl.bits qep + B + 2500)
-    L qep maxForwardJumps mo hhk
-    (Γ' := [SM.Engine.esTy
-      (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT,
+  have himpl := implECDF_cost_le hk (320 * L + 10 * ReductionDsl.bits qep + B + 2500) L qep maxForwardJumps mo hhk
+    (Γ' := [SM.Engine.esTy (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT) hsT,
       CKA.ckaSMQDF KC Γ CCoins T I KR RSt K SS RS M E]) .v0 .v1
   simp only [v0_cost, v1_cost] at himpl
-  have hmul :
-      L * (ReductionDsl.bits (mo.tL.getD 0) + 2 * ReductionDsl.bits mo.tStar + 40) ≤
-        L * (3 * ReductionDsl.bits qep + 60) :=
+  have hmul : L * (ReductionDsl.bits (mo.tL.getD 0) + 2 * ReductionDsl.bits mo.tStar + 40) ≤ L * (3 * ReductionDsl.bits qep + 60) :=
     Nat.mul_le_mul_left L (by omega)
-  dsimp only [L, B, dfStepBound] at hsh himpl hmul ⊢
-  omega
+  dsimp only [L, B, dfStepBound] at hsh himpl hmul ⊢; omega
 
 private lemma healEpoch_le_of_getD_le {t : ℕ} {tL : Option ℕ} (htL : tL.getD 0 ≤ t) :
     healEpoch tL ≤ t + 2 := by
-  rcases tL with _ | l <;> simp only [Option.getD_none, Option.getD_some, healEpoch] at htL ⊢ <;>
-    omega
+  rcases tL with _ | l <;> simp only [Option.getD_none, Option.getD_some, healEpoch] at htL ⊢ <;> omega
 
-theorem redCKAAuthDFProg_totalCost_le
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    (q qep t : ℕ) (tL : Option ℕ) (ht : t < qep + 2) (htL : tL.getD 0 ≤ t) :
+section DFProgTotalCost
+
+variable {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
+  {sampI : ProbComp I} {sampK : ProbComp K}
+
+local notation "hkCKA_d" => @SM.Construction.hooksCKAC KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+local notation "hkPRNG_d" => @SM.Construction.hooksPRNGC KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+local notation "hkFS_d" => @SM.Construction.hooksFSC KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+local notation "hkCKASh_d" => @SM.Construction.hooksCKAShiftedC KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+local notation "initPRNG_d" => @SM.Construction.initPRNGEStateC KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+local notation "initFS_d" => @SM.Construction.initFSEStateC KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+local notation "initCKASh_d" => @SM.Construction.initCKAShiftedEStateC KC Γ CCoins T I KR RSt K SS RS M E
+  ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive
+  eqT eqI eqM eqE lam defaultE sampKR sampKC sampCCoins sampI sampK
+
+theorem redCKAAuthDFProg_totalCost_le (q qep t : ℕ) (tL : Option ℕ) (ht : t < qep + 2) (htL : tL.getD 0 ≤ t) :
     (SM.Construction.redCKAAuthDFProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
+      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
       (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
       (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
+      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
       (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep maxForwardJumps tL t).totalCost q ≤
       ratchetCostBudget q qep := by
-  have htL2 := healEpoch_le_of_getD_le htL
-  let L := q + 1
-  let B := (q + 1) * (maxForwardJumps + 1)
-  let mo : SM.Construction.Mode := ⟨true, tL, t⟩
-  have hmfj : maxForwardJumps = 25000 := rfl
-  have ht_bits := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
-  have htL_bits := bits_le_bits_qep_add (x := tL.getD 0) (qep := qep) (by omega)
-  have htH_bits := bits_le_bits_qep_add (x := healEpoch tL) (qep := qep) (by omega)
-  have hhk := (hooksCKAC_costBounded (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) B mo).mono
-    (H' := 320 * L + 10 * ReductionDsl.bits qep + B + 2500)
-    (by dsimp only [L, B, mo, SM.Construction.Mode.tH]; omega)
-  have hstep := implECDF_step_le_dfStepBound _ q qep mo ht htL hhk
-  have hout := authOutE_cost_le (O' := OO_cka)
-    (vpT := @SM.Construction.ckaVpTy KC Γ CCoins T I KR RSt K SS RS M E)
-    (hsT := @SM.Construction.ckaHsTy KC Γ CCoins T I KR RSt K SS RS M E)
-    L mo.policy (Γ' := [SM.Construction.ckaEsTy, .bool]) .v0
+  have htL2 := healEpoch_le_of_getD_le htL; let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1)
+  let mo : SM.Construction.Mode := ⟨true, tL, t⟩; have hmfj : maxForwardJumps = 25000 := rfl
+  have ht_b := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
+  have htL_b := bits_le_bits_qep_add (x := tL.getD 0) (qep := qep) (by omega)
+  have htH_b := bits_le_bits_qep_add (x := healEpoch tL) (qep := qep) (by omega)
+  have hhk : HooksCostBounded (hkCKA_d B 1 mo) (320 * L + 10 * ReductionDsl.bits qep + B + 2500) :=
+    (hooksCKAC_costBounded B mo).mono (by dsimp only [L, B, mo, SM.Construction.Mode.tH]; omega)
+  have hout := authOutE_cost_le (O' := OO_cka) (vpT := @SM.Construction.ckaVpTy KC Γ CCoins T I KR RSt K SS RS M E)
+    (hsT := @SM.Construction.ckaHsTy KC Γ CCoins T I KR RSt K SS RS M E) L mo.policy (Γ' := [SM.Construction.ckaEsTy, .bool]) .v0
   simp only [v0_cost] at hout
   rw [SM.Construction.redCKAAuthDFProg_totalCost, add_right_comm]
-  refine add_mul_le_ratchetCostBudget_df ?_ hstep
+  refine add_mul_le_ratchetCostBudget_df ?_ (implECDF_step_le_dfStepBound _ q qep mo ht htL hhk)
   simp only [Nat.reduceAdd] at hout ⊢
-  dsimp only [L, B, mo, SM.Construction.Mode.tH, SM.Construction.Mode.policy, dfStepBound]
-    at hout ⊢
-  omega
+  dsimp only [L, B, mo, SM.Construction.Mode.tH, SM.Construction.Mode.policy, dfStepBound] at hout ⊢; omega
 
-theorem redPRNGAuthDFProg_totalCost_le
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    (q qep t : ℕ) (tL : Option ℕ) (ht : t < qep + 2) (htL : tL.getD 0 ≤ t) :
+theorem redPRNGAuthDFProg_totalCost_le (q qep t : ℕ) (tL : Option ℕ) (ht : t < qep + 2) (htL : tL.getD 0 ≤ t) :
     (SM.Construction.redPRNGAuthDFProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
+      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
       (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
       (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
+      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
       (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep maxForwardJumps tL t).totalCost q ≤
       ratchetCostBudget q qep := by
-  have htL2 := healEpoch_le_of_getD_le htL
-  let L := q + 1
-  let B := (q + 1) * (maxForwardJumps + 1)
-  let mo : SM.Construction.Mode := ⟨true, tL, t⟩
-  have hmfj : maxForwardJumps = 25000 := rfl
-  have ht_bits := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
-  have htL_bits := bits_le_bits_qep_add (x := tL.getD 0) (qep := qep) (by omega)
-  have htH_bits := bits_le_bits_qep_add (x := healEpoch tL) (qep := qep) (by omega)
-  have hhk := (hooksPRNGC_costBounded (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) B mo).mono
-    (H' := 320 * L + 10 * ReductionDsl.bits qep + B + 2500)
-    (by dsimp only [L, B, mo, SM.Construction.Mode.tH]; omega)
-  have hstep := implECDF_step_le_dfStepBound _ q qep mo ht htL hhk
-  have hinit := initPRNGEStateC_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) mo (Γ' := [.unit]) (.bool false)
-  have hout := authOutE_cost_le (O' := OO_cka)
-    (vpT := @SM.Construction.prngVpTy KC Γ CCoins T I KR RSt K SS RS M E)
-    (hsT := @SM.Construction.prngHsTy KC Γ CCoins T I KR RSt K SS RS M E)
-    L mo.policy (Γ' := [SM.Construction.prngEsTy, .bool]) .v0
+  have htL2 := healEpoch_le_of_getD_le htL; let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1)
+  let mo : SM.Construction.Mode := ⟨true, tL, t⟩; have hmfj : maxForwardJumps = 25000 := rfl
+  have ht_b := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
+  have htL_b := bits_le_bits_qep_add (x := tL.getD 0) (qep := qep) (by omega)
+  have htH_b := bits_le_bits_qep_add (x := healEpoch tL) (qep := qep) (by omega)
+  have hhk : HooksCostBounded (hkPRNG_d B mo) (320 * L + 10 * ReductionDsl.bits qep + B + 2500) :=
+    (hooksPRNGC_costBounded B mo).mono (by dsimp only [L, B, mo, SM.Construction.Mode.tH]; omega)
+  have hinit : (initPRNG_d mo (Γ' := [.unit]) (.bool false)).cost ≤ _ := initPRNGEStateC_cost_le mo (.bool false)
+  have hout := authOutE_cost_le (O' := OO_cka) (vpT := @SM.Construction.prngVpTy KC Γ CCoins T I KR RSt K SS RS M E)
+    (hsT := @SM.Construction.prngHsTy KC Γ CCoins T I KR RSt K SS RS M E) L mo.policy (Γ' := [SM.Construction.prngEsTy, .bool]) .v0
   simp only [v0_cost, ReductionDsl.Expr.cost] at hinit hout
   rw [SM.Construction.redPRNGAuthDFProg_totalCost, add_right_comm]
-  refine add_mul_le_ratchetCostBudget_df ?_ hstep
+  refine add_mul_le_ratchetCostBudget_df ?_ (implECDF_step_le_dfStepBound _ q qep mo ht htL hhk)
   simp only [Nat.reduceAdd] at hinit hout ⊢
-  dsimp only [L, B, mo, SM.Construction.Mode.tH, SM.Construction.Mode.policy, dfStepBound]
-    at hinit hout ⊢
-  omega
+  dsimp only [L, B, mo, SM.Construction.Mode.tH, SM.Construction.Mode.policy, dfStepBound] at hinit hout ⊢; omega
 
-theorem redFSAuthDFProg_totalCost_le
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    (q qep j t : ℕ) (tL : Option ℕ) (ht : t < qep + 2)
+theorem redFSAuthDFProg_totalCost_le (q qep j t : ℕ) (tL : Option ℕ) (ht : t < qep + 2)
     (htL : tL.getD 0 ≤ t) (hj : j < q) :
     (SM.Construction.redFSAuthDFProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
+      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
       (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
       (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
+      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
       (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep maxForwardJumps j tL t).totalCost q ≤
       ratchetCostBudget q qep := by
-  have htL2 := healEpoch_le_of_getD_le htL
-  let L := q + 1
-  let B := (q + 1) * (maxForwardJumps + 1)
-  let mo : SM.Construction.Mode := ⟨true, tL, t⟩
-  have hmfj : maxForwardJumps = 25000 := rfl
-  have ht_bits := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
-  have htL_bits := bits_le_bits_qep_add (x := tL.getD 0) (qep := qep) (by omega)
-  have htH_bits := bits_le_bits_qep_add (x := healEpoch tL) (qep := qep) (by omega)
-  have hhk := (hooksFSC_costBounded_linear (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) L B mo j).mono
-    (H' := 320 * L + 10 * ReductionDsl.bits qep + B + 2500)
-    (by dsimp only [L, B, mo, SM.Construction.Mode.tH]; omega)
-  have hstep := implECDF_step_le_dfStepBound _ q qep mo ht htL hhk
-  have hinit := initFSEStateC_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) L mo j (Γ' := [.unit]) (.bool false)
+  have htL2 := healEpoch_le_of_getD_le htL; let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1)
+  let mo : SM.Construction.Mode := ⟨true, tL, t⟩; have hmfj : maxForwardJumps = 25000 := rfl
+  have ht_b := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
+  have htH_b := bits_le_bits_qep_add (x := healEpoch tL) (qep := qep) (by omega)
+  have hhk : HooksCostBounded (hkFS_d L B 1 mo j) (320 * L + 10 * ReductionDsl.bits qep + B + 2500) :=
+    (hooksFSC_costBounded_linear L B mo j).mono (by dsimp only [L, B, mo, SM.Construction.Mode.tH]; omega)
+  have hinit : (initFS_d L mo j (Γ' := [.unit]) (.bool false)).cost ≤ _ := initFSEStateC_cost_le L mo j (.bool false)
   simp only [ReductionDsl.Expr.cost] at hinit
   rw [SM.Construction.redFSAuthDFProg_totalCost]
-  refine add_mul_le_ratchetCostBudget_df ?_ hstep
-  dsimp only [L, B, mo, SM.Construction.Mode.tH, dfStepBound] at hinit ⊢
-  omega
+  refine add_mul_le_ratchetCostBudget_df ?_ (implECDF_step_le_dfStepBound _ q qep mo ht htL hhk)
+  dsimp only [L, B, mo, SM.Construction.Mode.tH, dfStepBound] at hinit ⊢; omega
 
-theorem redCKAAuthDFShiftedProg_totalCost_le
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    (q qep l t : ℕ) (ht : t < qep + 2) (hl : l ≤ t) :
+theorem redCKAAuthDFShiftedProg_totalCost_le (q qep l t : ℕ) (ht : t < qep + 2) (hl : l ≤ t) :
     (SM.Construction.redCKAAuthDFShiftedProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
+      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
       (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
       (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
+      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
       (q + 1) ((q + 1) * (maxForwardJumps + 1)) qep maxForwardJumps l t).totalCost q ≤
       ratchetCostBudget q qep := by
-  let L := q + 1
-  let B := (q + 1) * (maxForwardJumps + 1)
-  let mo : SM.Construction.Mode := ⟨true, some (l - 1), t⟩
-  have hmfj : maxForwardJumps = 25000 := rfl
+  let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1)
+  let mo : SM.Construction.Mode := ⟨true, some (l - 1), t⟩; have hmfj : maxForwardJumps = 25000 := rfl
   have hmo_tL : mo.tL.getD 0 ≤ mo.tStar := by dsimp [mo]; omega
-  have ht_bits := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
-  have hl_bits := bits_le_bits_qep_add (x := l) (qep := qep) (by omega)
-  have hl1_bits := bits_le_bits_qep_add (x := l - 1) (qep := qep) (by omega)
-  have hhk := (hooksCKAShiftedC_costBounded (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) B l t).mono
-    (H' := 320 * L + 10 * ReductionDsl.bits qep + B + 2500)
-    (by dsimp only [L, B]; omega)
-  have hstep := implECDFShifted_step_le_dfStepBound _ q qep l mo ht hmo_tL hl hhk
-  have hinit := initCKAShiftedEStateC_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) l (Γ' := [.unit]) (.bool false)
-  have hout := authOutE_cost_le (O' := OO_cka)
-    (vpT := @SM.Construction.ckaVpTy KC Γ CCoins T I KR RSt K SS RS M E)
-    (hsT := @SM.Construction.ckaShiftedHsTy KC Γ CCoins T I KR RSt K SS RS M E)
-    L mo.policy (Γ' := [SM.Construction.ckaShiftedEsTy, .bool]) .v0
+  have ht_b := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
+  have hl_b := bits_le_bits_qep_add (x := l) (qep := qep) (by omega)
+  have hl1_b := bits_le_bits_qep_add (x := l - 1) (qep := qep) (by omega)
+  have hhk : HooksCostBounded (hkCKASh_d B l t) (320 * L + 10 * ReductionDsl.bits qep + B + 2500) :=
+    (hooksCKAShiftedC_costBounded B l t).mono (by dsimp only [L, B]; omega)
+  have hinit : (initCKASh_d l (Γ' := [.unit]) (.bool false)).cost ≤ _ := initCKAShiftedEStateC_cost_le l (.bool false)
+  have hout := authOutE_cost_le (O' := OO_cka) (vpT := @SM.Construction.ckaVpTy KC Γ CCoins T I KR RSt K SS RS M E)
+    (hsT := @SM.Construction.ckaShiftedHsTy KC Γ CCoins T I KR RSt K SS RS M E) L mo.policy (Γ' := [SM.Construction.ckaShiftedEsTy, .bool]) .v0
   simp only [v0_cost, ReductionDsl.Expr.cost] at hinit hout
   rw [SM.Construction.redCKAAuthDFShiftedProg_totalCost, add_right_comm]
-  refine add_mul_le_ratchetCostBudget_df ?_ hstep
-  dsimp only [L, B, mo, SM.Construction.Mode.tH, SM.Construction.Mode.policy, dfStepBound]
-    at hinit hout ⊢
-  simp only [Option.getD_some, Nat.reduceAdd] at hinit hout ⊢
-  omega
+  refine add_mul_le_ratchetCostBudget_df ?_ (implECDFShifted_step_le_dfStepBound _ q qep l mo ht hmo_tL hl hhk)
+  dsimp only [L, B, mo, SM.Construction.Mode.tH, SM.Construction.Mode.policy, dfStepBound] at hinit hout ⊢
+  simp only [Nat.reduceAdd, Option.getD_some] at hinit hout ⊢; omega
 
-theorem redPRNGAuthDFShiftedProg_totalCost_le
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    (q qep l t : ℕ) (ht : t < qep + 2) (hl : l ≤ t) :
+theorem redPRNGAuthDFShiftedProg_totalCost_le (q qep l t : ℕ) (ht : t < qep + 2) (hl : l ≤ t) :
     (SM.Construction.redPRNGAuthDFShiftedProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
+      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
       (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
       (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
+      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
       (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep maxForwardJumps l t).totalCost q ≤
       ratchetCostBudget q qep := by
-  let L := q + 1
-  let B := (q + 1) * (maxForwardJumps + 1)
-  let mo : SM.Construction.Mode := ⟨true, some (l - 1), t⟩
-  have hmfj : maxForwardJumps = 25000 := rfl
+  let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1)
+  let mo : SM.Construction.Mode := ⟨true, some (l - 1), t⟩; have hmfj : maxForwardJumps = 25000 := rfl
   have hmo_tL : mo.tL.getD 0 ≤ mo.tStar := by dsimp [mo]; omega
-  have ht_bits := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
-  have hl_bits := bits_le_bits_qep_add (x := l) (qep := qep) (by omega)
-  have hl1_bits := bits_le_bits_qep_add (x := l - 1) (qep := qep) (by omega)
-  have htH_bits := bits_le_bits_qep_add (x := healEpoch (some (l - 1))) (qep := qep)
-    (by dsimp [healEpoch]; omega)
-  have hhk := (hooksPRNGC_costBounded (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) B mo).mono
-    (H' := 320 * L + 10 * ReductionDsl.bits qep + B + 2500)
-    (by dsimp only [L, B, mo, SM.Construction.Mode.tH]; omega)
-  have hstep := implECDFShifted_step_le_dfStepBound _ q qep l mo ht hmo_tL hl hhk
-  have hinit := initPRNGEStateC_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) mo (Γ' := [.unit]) (.bool false)
-  have hout := authOutE_cost_le (O' := OO_cka)
-    (vpT := @SM.Construction.prngVpTy KC Γ CCoins T I KR RSt K SS RS M E)
-    (hsT := @SM.Construction.prngHsTy KC Γ CCoins T I KR RSt K SS RS M E)
-    L mo.policy (Γ' := [SM.Construction.prngEsTy, .bool]) .v0
+  have ht_b := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
+  have hl1_b := bits_le_bits_qep_add (x := l - 1) (qep := qep) (by omega)
+  have htH_b := bits_le_bits_qep_add (x := healEpoch (some (l - 1))) (qep := qep) (by dsimp [healEpoch]; omega)
+  have hhk : HooksCostBounded (hkPRNG_d B mo) (320 * L + 10 * ReductionDsl.bits qep + B + 2500) :=
+    (hooksPRNGC_costBounded B mo).mono (by dsimp only [L, B, mo, SM.Construction.Mode.tH]; omega)
+  have hinit : (initPRNG_d mo (Γ' := [.unit]) (.bool false)).cost ≤ _ := initPRNGEStateC_cost_le mo (.bool false)
+  have hout := authOutE_cost_le (O' := OO_cka) (vpT := @SM.Construction.prngVpTy KC Γ CCoins T I KR RSt K SS RS M E)
+    (hsT := @SM.Construction.prngHsTy KC Γ CCoins T I KR RSt K SS RS M E) L mo.policy (Γ' := [SM.Construction.prngEsTy, .bool]) .v0
   simp only [v0_cost, ReductionDsl.Expr.cost] at hinit hout
   rw [SM.Construction.redPRNGAuthDFShiftedProg_totalCost, add_right_comm]
-  refine add_mul_le_ratchetCostBudget_df ?_ hstep
-  dsimp only [L, B, mo, SM.Construction.Mode.tH, SM.Construction.Mode.policy, dfStepBound]
-    at hinit hout ⊢
-  simp only [Option.getD_some, Nat.reduceAdd] at hinit hout ⊢
-  omega
+  refine add_mul_le_ratchetCostBudget_df ?_ (implECDFShifted_step_le_dfStepBound _ q qep l mo ht hmo_tL hl hhk)
+  dsimp only [L, B, mo, SM.Construction.Mode.tH, SM.Construction.Mode.policy, dfStepBound] at hinit hout ⊢
+  simp only [Nat.reduceAdd, Option.getD_some] at hinit hout ⊢; omega
 
-theorem redFSAuthDFShiftedProg_totalCost_le
-    {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CCoins}
-    {sampI : ProbComp I} {sampK : ProbComp K}
-    (q qep j l t : ℕ) (ht : t < qep + 2) (hl : l ≤ t) (hj : j < q) :
+theorem redFSAuthDFShiftedProg_totalCost_le (q qep j l t : ℕ) (ht : t < qep + 2) (hl : l ≤ t) (hj : j < q) :
     (SM.Construction.redFSAuthDFShiftedProg (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-      (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
+      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
       (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
       (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK)
+      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
       (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep maxForwardJumps j l t).totalCost q ≤
       ratchetCostBudget q qep := by
-  let L := q + 1
-  let B := (q + 1) * (maxForwardJumps + 1)
-  let mo : SM.Construction.Mode := ⟨true, some (l - 1), t⟩
-  have hmfj : maxForwardJumps = 25000 := rfl
+  let L := q + 1; let B := (q + 1) * (maxForwardJumps + 1)
+  let mo : SM.Construction.Mode := ⟨true, some (l - 1), t⟩; have hmfj : maxForwardJumps = 25000 := rfl
   have hmo_tL : mo.tL.getD 0 ≤ mo.tStar := by dsimp [mo]; omega
-  have ht_bits := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
-  have hl_bits := bits_le_bits_qep_add (x := l) (qep := qep) (by omega)
-  have hl1_bits := bits_le_bits_qep_add (x := l - 1) (qep := qep) (by omega)
-  have htH_bits := bits_le_bits_qep_add (x := healEpoch (some (l - 1))) (qep := qep)
-    (by dsimp [healEpoch]; omega)
-  have hhk := (hooksFSC_costBounded_linear (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) L B mo j).mono
-    (H' := 320 * L + 10 * ReductionDsl.bits qep + B + 2500)
-    (by dsimp only [L, B, mo, SM.Construction.Mode.tH]; omega)
-  have hstep := implECDFShifted_step_le_dfStepBound _ q qep l mo ht hmo_tL hl hhk
-  have hinit := initFSEStateC_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) L mo j (Γ' := [.unit]) (.bool false)
+  have ht_b := bits_le_bits_qep_add (x := t) (qep := qep) (by omega)
+  have htH_b := bits_le_bits_qep_add (x := healEpoch (some (l - 1))) (qep := qep) (by dsimp [healEpoch]; omega)
+  have hhk : HooksCostBounded (hkFS_d L B 1 mo j) (320 * L + 10 * ReductionDsl.bits qep + B + 2500) :=
+    (hooksFSC_costBounded_linear L B mo j).mono (by dsimp only [L, B, mo, SM.Construction.Mode.tH]; omega)
+  have hinit : (initFS_d L mo j (Γ' := [.unit]) (.bool false)).cost ≤ _ := initFSEStateC_cost_le L mo j (.bool false)
   simp only [ReductionDsl.Expr.cost] at hinit
   rw [SM.Construction.redFSAuthDFShiftedProg_totalCost]
-  refine add_mul_le_ratchetCostBudget_df ?_ hstep
-  dsimp only [L, B, mo, SM.Construction.Mode.tH, dfStepBound] at hinit ⊢
-  omega
+  refine add_mul_le_ratchetCostBudget_df ?_ (implECDFShifted_step_le_dfStepBound _ q qep l mo ht hmo_tL hl hhk)
+  dsimp only [L, B, mo, SM.Construction.Mode.tH, dfStepBound] at hinit ⊢; omega
+
+end DFProgTotalCost
 
 end ShiftedDeliverForgeCost
 

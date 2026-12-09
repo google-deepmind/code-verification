@@ -99,14 +99,14 @@ export LibsignalBinary.Proofs.Spqr.PoolAlloc5b (
 )
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac GName Entails Reaches
   ptsToUninit regsOwn StackBelow
   pers_dup sepConj_mono sepConj_mono_right sepConj_elim_left
   sepExists_intro sepExists_elim sepExists_sepConj_left
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (memsetSpec memsetUninitSpec memmoveSpec memmoveInBufSpec)
 open VerifiedLibraries.Mallocng (Gib2IfacePred MallocngHeapPAt MallocngBlock)
 open CryptoGames.LibsignalSession (ShaCompress)

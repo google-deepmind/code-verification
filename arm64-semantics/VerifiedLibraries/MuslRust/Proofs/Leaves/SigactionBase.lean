@@ -35,9 +35,9 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.Reaches
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.Reaches
+open AtomSep.ObjLink
 
 /-! ## 1. `MuslSigactionGlobals` Invariant & `.bss` Initialization Witnesses -/
 
@@ -124,8 +124,8 @@ def ValidMuslSigactionSet (signum : BitVec 32) (actBs : List (BitVec 8)) : Prop 
 /-- Write the kernel-returned `oldSa` fields (`sa_handler` at `+0`, `sa_mask[0..8)` at `+8`,
     `sa_flags` at `+0x88`) into an existing 152-byte musl `struct sigaction` buffer `oldBs`. -/
 def muslWriteOldSigaction (oldBs : List (BitVec 8)) (oldSa : SigAction) : List (BitVec 8) :=
-  Carbon.Pure.writeSlice
-    (Carbon.Pure.writeSlice oldBs 0 (leBytes64 oldSa.handler ++ leBytes64 oldSa.mask))
+  AtomSep.Pure.writeSlice
+    (AtomSep.Pure.writeSlice oldBs 0 (leBytes64 oldSa.handler ++ leBytes64 oldSa.mask))
     0x88 (leBytes32 (oldSa.flags.truncate 32))
 
 @[simp] theorem length_muslWriteOldSigaction {oldBs : List (BitVec 8)} (oldSa : SigAction)
@@ -134,10 +134,10 @@ def muslWriteOldSigaction (oldBs : List (BitVec 8)) (oldSa : SigAction) : List (
   unfold muslWriteOldSigaction
   have h16 : (leBytes64 oldSa.handler ++ leBytes64 oldSa.mask).length = 16 := rfl
   have h4 : (leBytes32 (oldSa.flags.truncate 32)).length = 4 := rfl
-  have hw1 : (Carbon.Pure.writeSlice oldBs 0
+  have hw1 : (AtomSep.Pure.writeSlice oldBs 0
       (leBytes64 oldSa.handler ++ leBytes64 oldSa.mask)).length = 152 := by
-    rw [Carbon.Pure.writeSlice_length (by omega), hlen]
-  rw [Carbon.Pure.writeSlice_length (by omega), hw1]
+    rw [AtomSep.Pure.writeSlice_length (by omega), hlen]
+  rw [AtomSep.Pure.writeSlice_length (by omega), hw1]
 
 theorem ValidMuslSignum.sle_zero_false {signum : BitVec 32} (h : ValidMuslSignum signum) :
     signum.sle 0#32 = false := by
@@ -189,10 +189,7 @@ def libcSigactionQueryNullSpec : AbiSpec where
   post := fun _ rb' =>
     ⌜rb'.x0 = 0#64⌝
 
-@[simp] theorem libcSigactionQueryNullSpec_frameX16 : libcSigactionQueryNullSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem libcSigactionQueryNullSpec_frameX30 : libcSigactionQueryNullSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcSigactionQueryNullSpec
 
 /-- `__libc_sigaction(sig, NULL, oldact)` over uninitialized `oldact` slices (`+0..16` and `+0x88..0x8c`). -/
 def libcSigactionQueryOldUninitSpec : AbiSpec where
@@ -207,12 +204,7 @@ def libcSigactionQueryOldUninitSpec : AbiSpec where
       ptsTo rb.x2 .full (leBytes64 oldSa.handler ++ leBytes64 oldSa.mask) ∗
       ptsTo (rb.x2 + 0x88#64) .full (leBytes32 (oldSa.flags.truncate 32))
 
-@[simp] theorem libcSigactionQueryOldUninitSpec_frameX16 :
-    libcSigactionQueryOldUninitSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem libcSigactionQueryOldUninitSpec_frameX30 :
-    libcSigactionQueryOldUninitSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcSigactionQueryOldUninitSpec
 
 /-- `__libc_sigaction(sig, NULL, oldact)` over uninitialized `oldact` slices (`+0..16` and `+0x88..0x8c`)
     under exclusive kernel signal-disposition ownership `sigActionsOwn acts`. -/
@@ -230,12 +222,7 @@ def libcSigactionQueryOldOwnUninitSpec (acts : BitVec 32 → SigAction) : AbiSpe
         leBytes64 (acts (rb.x0.truncate 32)).mask) ∗
       ptsTo (rb.x2 + 0x88#64) .full (leBytes32 ((acts (rb.x0.truncate 32)).flags.truncate 32)))
 
-@[simp] theorem libcSigactionQueryOldOwnUninitSpec_frameX16 (acts : BitVec 32 → SigAction) :
-    (libcSigactionQueryOldOwnUninitSpec acts).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem libcSigactionQueryOldOwnUninitSpec_frameX30 (acts : BitVec 32 → SigAction) :
-    (libcSigactionQueryOldOwnUninitSpec acts).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcSigactionQueryOldOwnUninitSpec
 
 /-- `__libc_sigaction(sig, NULL, oldact)` over an initialized 152-byte `oldBs` buffer. -/
 def libcSigactionQueryOldSpec (oldBs : List (BitVec 8)) : AbiSpec where
@@ -249,12 +236,7 @@ def libcSigactionQueryOldSpec (oldBs : List (BitVec 8)) : AbiSpec where
       ⌜rb'.x0 = 0#64⌝ ∗
       ptsTo rb.x2 .full (muslWriteOldSigaction oldBs oldSa)
 
-@[simp] theorem libcSigactionQueryOldSpec_frameX16 (oldBs : List (BitVec 8)) :
-    (libcSigactionQueryOldSpec oldBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem libcSigactionQueryOldSpec_frameX30 (oldBs : List (BitVec 8)) :
-    (libcSigactionQueryOldSpec oldBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcSigactionQueryOldSpec
 
 /-- `__libc_sigaction(sig, act, NULL)` (`act ≠ 0`, `oldact = 0`). -/
 def libcSigactionSetNullSpec (pl : LinkPlacement)
@@ -278,16 +260,7 @@ def libcSigactionSetNullSpec (pl : LinkPlacement)
       ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
       ptsTo rb.x1 dqAct actBs)
 
-@[simp] theorem libcSigactionSetNullSpec_frameX16 (pl : LinkPlacement)
-    (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
-    (actBs : List (BitVec 8)) :
-    (libcSigactionSetNullSpec pl dqThr dqAct thrByte acts actBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem libcSigactionSetNullSpec_frameX30 (pl : LinkPlacement)
-    (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
-    (actBs : List (BitVec 8)) :
-    (libcSigactionSetNullSpec pl dqThr dqAct thrByte acts actBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcSigactionSetNullSpec
 
 /-- `__libc_sigaction(sig, act, oldact)` (`act ≠ 0`, `oldact ≠ 0`) over uninitialized `oldact` slices. -/
 def libcSigactionSetOldUninitSpec (pl : LinkPlacement)
@@ -317,16 +290,7 @@ def libcSigactionSetOldUninitSpec (pl : LinkPlacement)
           leBytes64 (acts (rb.x0.truncate 32)).mask) ∗
         ptsTo (rb.x2 + 0x88#64) .full (leBytes32 ((acts (rb.x0.truncate 32)).flags.truncate 32)))
 
-@[simp] theorem libcSigactionSetOldUninitSpec_frameX16 (pl : LinkPlacement)
-    (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
-    (actBs : List (BitVec 8)) :
-    (libcSigactionSetOldUninitSpec pl dqThr dqAct thrByte acts actBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem libcSigactionSetOldUninitSpec_frameX30 (pl : LinkPlacement)
-    (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
-    (actBs : List (BitVec 8)) :
-    (libcSigactionSetOldUninitSpec pl dqThr dqAct thrByte acts actBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcSigactionSetOldUninitSpec
 
 /-- `__libc_sigaction(sig, act, oldact)` (`act ≠ 0`, `oldact ≠ 0`) over a 152-byte `oldBs` buffer. -/
 def libcSigactionSetOldSpec (pl : LinkPlacement)
@@ -354,16 +318,7 @@ def libcSigactionSetOldSpec (pl : LinkPlacement)
         ptsTo rb.x1 dqAct actBs ∗
         ptsTo rb.x2 .full (muslWriteOldSigaction oldBs (acts (rb.x0.truncate 32))))
 
-@[simp] theorem libcSigactionSetOldSpec_frameX16 (pl : LinkPlacement)
-    (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
-    (actBs oldBs : List (BitVec 8)) :
-    (libcSigactionSetOldSpec pl dqThr dqAct thrByte acts actBs oldBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem libcSigactionSetOldSpec_frameX30 (pl : LinkPlacement)
-    (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
-    (actBs oldBs : List (BitVec 8)) :
-    (libcSigactionSetOldSpec pl dqThr dqAct thrByte acts actBs oldBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcSigactionSetOldSpec
 
 /-! ## 4. Syscall, Old-Buffer Splitting, Stack Bounds, & LL/SC Helpers -/
 
@@ -539,7 +494,7 @@ theorem merge_old_sigaction_buf (addr : BitVec 64) (oldBs : List (BitVec 8)) (ol
   have hd140 : (oldBs.drop 140).length = 12 := by simp [hlen]
   have hw : muslWriteOldSigaction oldBs oldSa =
       p0 ++ ((oldBs.drop 16).take 120 ++ (p1 ++ oldBs.drop 140)) := by
-    unfold muslWriteOldSigaction Carbon.Pure.writeSlice
+    unfold muslWriteOldSigaction AtomSep.Pure.writeSlice
     change (oldBs.take 0 ++ p0 ++ oldBs.drop (0 + p0.length)).take 0x88 ++ p1 ++
         (oldBs.take 0 ++ p0 ++ oldBs.drop (0 + p0.length)).drop (0x88 + p1.length) =
       p0 ++ ((oldBs.drop 16).take 120 ++ (p1 ++ oldBs.drop 140))

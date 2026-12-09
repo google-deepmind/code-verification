@@ -46,9 +46,9 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Ser5
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac SepProp Reaches SepPersistent regsOwn MachineRegs
+open AtomSep (Dfrac SepProp Reaches SepPersistent regsOwn MachineRegs
   ptsTo ptsTo_append ptsToUninit ptsToUninit_add)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.MLKEM (Poly bytesToPoly16 compressAndEncode)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
   lane16 lane32 pack4x32 dup8x16 PolyVec128
@@ -82,13 +82,13 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024SerBase (
   ptsTo_focus_slice32 word128_readSlice32_lo word128_readSlice32_hi
   compressChunkVec_flatten_eq_compressAndEncode lane32_and_local
   getSimdLane16_eq_zext umov16_eq_zext64 trunc64_zext128_16 trunc8_zext64_32 trunc32_zext64_16
-  ext16b_self_8_eq carbon_cmltZero8h_eq carbon_add8h_eq carbon_add4s_eq
-  carbon_shl4s_eq carbon_ushr4s_eq carbon_sqdmulh4s_eq carbon_trn1_8h_eq
+  ext16b_self_8_eq atomsep_cmltZero8h_eq atomsep_add8h_eq atomsep_add4s_eq
+  atomsep_shl4s_eq atomsep_ushr4s_eq atomsep_sqdmulh4s_eq atomsep_trn1_8h_eq
 )
 
 /-! ## 1. Sub-Atoms `2100`, `2102` & Pure `compress_5` Algebra -/
 
-@[expose] def ser5LoopAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def ser5LoopAtom : AtomSep.ObjLink.CodeAtom :=
   subAtom 2100 (kyber_slice_bytes% kyberEncapsNeonAtom 0xaa88 0x160)
 theorem ser5LoopAtom_len : ser5LoopAtom.bytes.length = 0x160 := by decide +kernel
 theorem ser5LoopAtom_norel : ser5LoopAtom.relocs = [] := rfl
@@ -98,7 +98,7 @@ private theorem ser5LoopAtom_dec_bytes_eq :
     ser5LoopAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xe3e4).take 0x160 := by
   decide +kernel
 
-private def ser5PackAtom : Carbon.ObjLink.CodeAtom :=
+private def ser5PackAtom : AtomSep.ObjLink.CodeAtom :=
   subAtom 2102 (kyber_slice_bytes% kyberEncapsNeonAtom 0xab1c 0xc8)
 private theorem ser5PackAtom_len : ser5PackAtom.bytes.length = 0xc8 := by decide +kernel
 private theorem ser5PackAtom_norel : ser5PackAtom.relocs = [] := rfl
@@ -218,7 +218,7 @@ private theorem ptsTo_ser5_merge10 (outBase : BitVec 64) (c : Nat) (hc : c < 16)
     ptsTo ((outBase + 0x580#64) + BitVec.ofNat 64 (10 * c)) .full
       ([b0, b1] ++ Arm64.leBytes32 wMid ++ [b6, b7, b8, b9]) := by
   have _ := hc
-  have hmid : (Arm64.leBytes32 wMid).length = 4 := Carbon.Pure.leBytes32_length wMid
+  have hmid : (Arm64.leBytes32 wMid).length = 4 := AtomSep.Pure.leBytes32_length wMid
   have hbase : (outBase + 0x580#64) + BitVec.ofNat 64 (10 * c) =
       outBase + BitVec.ofNat 64 (10 * c + 0x580) := by
     rw [BitVec.add_assoc, ← BitVec.ofNat_add, show 0x580 + 10 * c = 10 * c + 0x580 by omega]
@@ -241,11 +241,11 @@ private theorem ptsTo_ser5_merge10 (outBase : BitVec 64) (c : Nat) (hc : c < 16)
 private theorem leBytes32_uzp1_8b (u vm : BitVec 128) :
     Arm64.leBytes32
       (BitVec.truncate 32
-        (Carbon.evalSimdPermuteVal false 0#2 1#3
+        (AtomSep.evalSimdPermuteVal false 0#2 1#3
           (BitVec.zeroExtend 128 (BitVec.truncate 64 u)) vm)) =
       [(lane16 u 0).truncate 8, (lane16 u 1).truncate 8,
        (lane16 u 2).truncate 8, (lane16 u 3).truncate 8] := by
-  dsimp only [Carbon.evalSimdPermuteVal, getSimdLane, Arm64.leBytes32]
+  dsimp only [AtomSep.evalSimdPermuteVal, getSimdLane, Arm64.leBytes32]
   simp (config := { decide := true }) only [↓reduceIte]
   have hr4 : List.range (64 / (8 <<< (0#2).toNat) / 2) = [0, 1, 2, 3] := rfl
   rw [hr4]; simp only [List.foldl_cons, List.foldl_nil, List.cons.injEq, and_true]
@@ -439,7 +439,7 @@ private theorem ser5Pack_step {onExit : ProcessOutcome → Prop} {plSub : LinkPl
      rbNext.simd.v18, rbNext.simd.v19, by
        dsimp +zetaDelta only [rbNext]; rw [hv0, hv5]⟩
     rfl
-  refine Carbon.Reaches.mono_pre ?_ hnext; sep_perm
+  refine AtomSep.Reaches.mono_pre ?_ hnext; sep_perm
 
 set_option maxHeartbeats 400000 in
 private theorem ser5Loop_step {onExit : ProcessOutcome → Prop} {plSub : LinkPlacement}
@@ -472,8 +472,8 @@ private theorem ser5Loop_step {onExit : ProcessOutcome → Prop} {plSub : LinkPl
         uninitSlots (outBase + 0x580#64) (10 * c) 10 (16 - c) ∗ R) post := by
   rcases hrb with ⟨x0, x1, x2, x3, x4, x11, x12, x13, x14, x15, x16, x17, x18,
     nz, fp, v6, v7, v16, v17, v18, v19, rfl⟩
-  have hsl_len : (Carbon.Pure.readSlice bs (32 * c) 32).length = 32 :=
-    Carbon.Pure.readSlice_length (by omega)
+  have hsl_len : (AtomSep.Pure.readSlice bs (32 * c) 32).length = 32 :=
+    AtomSep.Pure.readSlice_length (by omega)
   have hfocus := ptsTo_focus_slice32 inPtr dq bs hbs c hc
   have hoff : inPtr + BitVec.ofNat 64 (32 * c) =
       inPtr + BitVec.ofNat 64 (32 * c + 16 + 18446744073709551600) := by
@@ -493,12 +493,12 @@ private theorem ser5Loop_step {onExit : ProcessOutcome → Prop} {plSub : LinkPl
   set q6In := PolyVec128 (bytesToPoly16 bs) ⟨2 * c, by omega⟩
   set q7In := PolyVec128 (bytesToPoly16 bs) ⟨2 * c + 1, by omega⟩
   let_goal_rb rbMid
-  refine Carbon.Reaches.mono_pre (P' :=
+  refine AtomSep.Reaches.mono_pre (P' :=
       CodeAtomLoaded ser5LoopAtom plSub ∗ regsOwn rbMid ∗
         ptsToUninit ((outBase + 0x580#64) + BitVec.ofNat 64 (10 * c)) 10 ∗
         (ptsTo inPtr dq (bs.take (32 * c)) ∗
          ptsTo (inPtr + BitVec.ofNat 64 (32 * c + 16 + 18446744073709551600)) dq
-           (Carbon.Pure.readSlice bs (32 * c) 32) ∗
+           (AtomSep.Pure.readSlice bs (32 * c) 32) ∗
          ptsTo (inPtr + BitVec.ofNat 64 (32 * (c + 1))) dq (bs.drop (32 * (c + 1))) ∗
          ptsTo (outBase + 0x580#64) .full (chunkPrefixBytes (ser5ChunkAt bs) c) ∗
          uninitSlots (outBase + 0x580#64) (10 * (c + 1)) 10 (16 - (c + 1)) ∗ R))
@@ -509,9 +509,9 @@ private theorem ser5Loop_step {onExit : ProcessOutcome → Prop} {plSub : LinkPl
     c hc hv0 hv5 (neonCompress8h_5_mask q6In) (neonCompress8h_5_mask q7In)
     (ser5_even4_mask q6In) (ser5_odd6_mask q7In) ?_ ?_
   · unfold_local_lets
-    simp only [carbon_cmltZero8h_eq, carbon_add8h_eq, carbon_add4s_eq,
-      carbon_shl4s_eq _ 5 (by decide), carbon_ushr4s_eq _ 11 (by decide),
-      carbon_ushr4s_eq _ 4 (by decide), carbon_sqdmulh4s_eq, carbon_trn1_8h_eq,
+    simp only [atomsep_cmltZero8h_eq, atomsep_add8h_eq, atomsep_add4s_eq,
+      atomsep_shl4s_eq _ 5 (by decide), atomsep_ushr4s_eq _ 11 (by decide),
+      atomsep_ushr4s_eq _ 4 (by decide), atomsep_sqdmulh4s_eq, atomsep_trn1_8h_eq,
       umov16_eq_zext64 _ 4 (by decide), umov16_eq_zext64 _ 6 (by decide),
       mask_bic_0xffffffe0_128_eq]
     have hcomp5 : ∀ vn : BitVec 128,
@@ -551,12 +551,12 @@ private theorem ser5Loop_step {onExit : ProcessOutcome → Prop} {plSub : LinkPl
            rw [← BitVec.ofNat_add (10 * c) 10,
                show 10 * c + 10 = 10 * (c + 1) by omega,
                show 32 * c + 48 = 32 * (c + 1) + 16 by omega]⟩
-      refine Carbon.Reaches.mono_pre ?_ hnext; sep_perm
+      refine AtomSep.Reaches.mono_pre ?_ hnext; sep_perm
     · have hc15 : c = 15 := by
         by_contra hne; exact Bool.false_ne_true (hbr.symm.trans (cmp160_bne_lt15 (by omega)))
       sep_rw [hmerge_in]; sep_rw [hmerge_out]; subst hc15
       sep_rw [show uninitSlots (outBase + 0x580#64) (10 * (15 + 1)) 10 (16 - (15 + 1)) =
-        Carbon.emp from rfl]
+        AtomSep.emp from rfl]
       let_goal_rb rbEnd
       have hnext := hdone rfl rbEnd
         ⟨rbEnd.x0, rbEnd.x1, rbEnd.x2, rbEnd.x3, rbEnd.x4,
@@ -565,7 +565,7 @@ private theorem ser5Loop_step {onExit : ProcessOutcome → Prop} {plSub : LinkPl
          rbEnd.simd.v6, rbEnd.simd.v7, rbEnd.simd.v16, rbEnd.simd.v17,
          rbEnd.simd.v18, rbEnd.simd.v19, by
            dsimp +zetaDelta only [rbEnd]; rfl⟩
-      refine Carbon.Reaches.mono_pre ?_ hnext; sep_perm
+      refine AtomSep.Reaches.mono_pre ?_ hnext; sep_perm
 
 private theorem ser5Loop_from (m : Nat) :
     ∀ {onExit : ProcessOutcome → Prop} {plSub : LinkPlacement} {R : SepProp}
@@ -649,8 +649,8 @@ theorem enc_ser5_loop_aa88 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         compressChunkVec_flatten_eq_compressAndEncode (Or.inr (Or.inl rfl)) hf
           (polyBounded16_imp_compress_bounds hB hbnd) hrep
       rw [hflat]
-      refine Carbon.Reaches.mono_pre ?_ (hcont rb' hrb'); sep_perm)
-  refine Carbon.Reaches.mono_pre ?_ hloop; sep_perm
+      refine AtomSep.Reaches.mono_pre ?_ (hcont rb' hrb'); sep_perm)
+  refine AtomSep.Reaches.mono_pre ?_ hloop; sep_perm
 
 /-- `kyber_decapsulate` `+0xe3e4..+0xe544`: 16-iteration NEON `compress_5 + serialize_5` loop
     writing `160` bytes equal to `compressAndEncode 5 f` at `outBase + 0x580#64`. -/
@@ -699,7 +699,7 @@ theorem dec_ser5_loop_e3e4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         compressChunkVec_flatten_eq_compressAndEncode (Or.inr (Or.inl rfl)) hf
           (polyBounded16_imp_compress_bounds hB hbnd) hrep
       rw [hflat]
-      refine Carbon.Reaches.mono_pre ?_ (hcont rb' hrb'); sep_perm)
-  refine Carbon.Reaches.mono_pre ?_ hloop; sep_perm
+      refine AtomSep.Reaches.mono_pre ?_ (hcont rb' hrb'); sep_perm)
+  refine AtomSep.Reaches.mono_pre ?_ hloop; sep_perm
 
 end LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Ser5

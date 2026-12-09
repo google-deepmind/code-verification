@@ -18,7 +18,8 @@ public import VCVio.OracleComp.SimSemantics.SimulateQ
 # Word RAM with Oracles (`OracleWordRAM`)
 
 **Trusted in part.** See `Computational/docs/TRUSTED_BASE.md` (§1–§3). The promoted abstract
-word-RAM headline statements (`HeadlineAbstract.lean`) unfold 33 of 75 top-level definitions
+word-RAM headline statements (`HeadlineClean.lean`, `HeadlineKeygenClean.lean`) unfold 33 of 75
+top-level definitions
 (103 constants / 243 code lines / 312 lines with docs) from this file through
 `RAMAdversaryNative.lean` — the word-RAM machine (`Fits`, `RAMBinOp`, `RAMCond`, `RAMInstr`,
 `RAMProgram`, `ramProgramBits`, `RAMData`, word packing/unpacking, `RAMCfg`, `RAMStep`),
@@ -26,8 +27,9 @@ word-RAM headline statements (`HeadlineAbstract.lean`) unfold 33 of 75 top-level
 `ramLoad` / `ramRunPhase`, `evalOracleRAM`, and `evalRAMPhase`. The remaining 42 top-level
 definitions — `ramRun`, `supportAnsLe`, `RAMPhaseHalts` / `RAMPhaseHaltsCont`, `RAMBudget` /
 `TwoStageRAMBudget`, boundary wire structures (`WireCodec`..`TwoStageWireSpec`), and all
-`OracleRAMTransducer` / `TwoStageRAMTransducer` and `*IO` / `*LoopIO` helpers (used only by the
-intermediate Form-1 `HeadlineRAM.lean` statements) — are checked by Lean.
+`OracleRAMTransducer` / `TwoStageRAMTransducer` and `*IO` / `*LoopIO` helpers (retained for
+legacy proof-internal Form-1 bridges in `Computational/Proofs/IntermediateSpecs/`) — are checked
+by Lean.
 
 Defines the concrete cost model for reductions: a unit-cost word RAM with `w`-bit words (`w` a
 parameter fixed by the statement), a finite register file, indirect memory, faulting on overflow,

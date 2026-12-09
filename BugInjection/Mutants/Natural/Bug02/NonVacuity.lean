@@ -11,26 +11,14 @@ limitations under the License.
 module
 
 public import BugInjection.Mutants.Natural.Bug02.Witness
-import BugInjection.Framework.KeygenSatisfiable
+public import BugInjection.Framework.KeygenSatisfiable
 
-/-! Non-vacuity of witness `natural-02-pqxdh-missing-discontinuity-prefix-cli` (generated): proves that `keygenSetup` and `traceKg`
-satisfy `KeygenSetupWF`, `CoinsFreshKeygen`, and `RealPrimsAdmissibleKg`, so the specification
-refutation `(S)` is not vacuous. -/
+/-! Non-vacuity of witness `natural-02-pqxdh-missing-discontinuity-prefix-cli` (generated). -/
 
 @[expose] public section
-
 set_option autoImplicit false
-
-namespace BugInjection.Mutants.Natural.Bug02.NonVacuity
-
-open Symbolic.BugInjection Symbolic.BugInjection.NaturalMutants.Witnesses.N02PqxdhMissingDiscontinuityPrefixCli
-
+open Symbolic.BugInjection Symbolic.BugInjection.NaturalMutants.Witnesses.N02PqxdhMissingDiscontinuityPrefixCli in
 set_option maxRecDepth 200000 in
 /-- **Non-vacuity** (kernel-checked). -/
-theorem nonvacuous :
-    DY.Libsignal.Composed.Refinement.Keygen.KeygenSetupWF keygenSetup ∧
-    DY.Libsignal.Composed.Refinement.Keygen.CoinsFreshKeygen keygenSetup traceKg ∧
-    DY.Libsignal.Composed.Refinement.Keygen.RealPrimsAdmissibleKg :=
-  keygen_witness_nonvacuous keygenSetup traceKg (by decide +kernel) (by decide +kernel)
-
-end BugInjection.Mutants.Natural.Bug02.NonVacuity
+theorem BugInjection.Mutants.Natural.Bug02.NonVacuity.nonvacuous : KeygenWitnessNonvacuous keygenSetup traceKg :=
+  KeygenCarrier.nonvacuous ⟨keygenSetup, traceKg⟩

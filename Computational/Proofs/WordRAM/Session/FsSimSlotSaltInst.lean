@@ -225,28 +225,19 @@ recomputation of `qFree` and `exprNodes` during kernel `whnf` evaluation. -/
   | _, _, .foldM _ l z f => tightEN tbl l + tightEN tbl z + tightCN tbl f + 20
 
 private theorem exprNodes_pos' {S : Sig} {O : Ops S} :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), 1 ≤ exprNodes e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | _, _, .op _ _ | _, _, .mulK _ _ | _, _, .divK _ _ | _, _, .modK _ _ | _, _, .not _
-  | _, _, .fst _ | _, _, .snd _ | _, _, .inl _ | _, _, .inr _ | _, _, .some _ | _, _, .len _
-  | _, _, .tconst _ | _, _, .letE _ _ | _, _, .add _ _ | _, _, .sub _ _ | _, _, .lt _ _
-  | _, _, .eqN _ _ | _, _, .and _ _ | _, _, .pair _ _ | _, _, .cons _ _ | _, _, .take _ _
-  | _, _, .appendL _ _ _ | _, _, .tget _ _ | _, _, .ite _ _ _ | _, _, .caseOpt _ _ _
-  | _, _, .caseSum _ _ _ | _, _, .tset _ _ _ | _, _, .findB _ _ _ | _, _, .anyB _ _ _
-  | _, _, .mapB _ _ _ | _, _, .foldrB _ _ _ _ => by simp only [exprNodes]; omega
+    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), 1 ≤ exprNodes e := by
+  intro Γ t e; cases e <;> simp only [exprNodes] <;> omega
 
 theorem exprNodes_renameM' {S : Sig} {O : Ops S} :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (e : Expr O Γ t),
       exprNodes (e.renameM ξ) = exprNodes e := by
-  intro Γ Δ t ξ e
-  induction e generalizing Δ <;> simp only [Expr.renameM, exprNodes, *]
+  intro Γ Δ t ξ e; induction e generalizing Δ <;> simp only [Expr.renameM, exprNodes, *]
 
 private theorem compNodes_renameM' {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t),
       compNodes (c.renameM ξ) = compNodes c := by
-  intro Γ Δ t ξ c
-  induction c generalizing Δ <;> simp only [Comp.renameM, compNodes, exprNodes_renameM', *]
+  intro Γ Δ t ξ c; induction c generalizing Δ <;> simp only [Comp.renameM, compNodes, exprNodes_renameM', *]
 
 private theorem tightENP_spec {S : Sig} {O : Ops S} {ι ι' : Type}
     {T : OracleSpec.{0, 0} ι} {T' : OracleSpec.{0, 0} ι'}
@@ -254,105 +245,53 @@ private theorem tightENP_spec {S : Sig} {O : Ops S} {ι ι' : Type}
     (hpost : ∀ (o : O.Op) (h : (tbl o).isSome = true) (Γ : List (Ty S)),
       exprNodes (((tbl o).get h).postE Γ) ≤ 4) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t),
-      (tightENP tbl e).1 = qFree tbl e ∧
-      (tightENP tbl e).2.1 = exprNodes e ∧
-      1 + exprNodes e ≤ (tightENP tbl e).2.2 ∧
-      compNodes (liftE I Emb tbl stbl e) ≤ (tightENP tbl e).2.2 := by
+      (tightENP tbl e).1 = qFree tbl e ∧ (tightENP tbl e).2.1 = exprNodes e ∧
+      1 + exprNodes e ≤ (tightENP tbl e).2.2 ∧ compNodes (liftE I Emb tbl stbl e) ≤ (tightENP tbl e).2.2 := by
   have hguard : ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t)
       (c : Comp O (withOpQ I Emb tbl stbl) Γ t) (q : Bool) (en n : ℕ),
       q = qFree tbl e → en = exprNodes e → compNodes c ≤ n →
       compNodes (guardQ tbl e c) ≤ (if q then 2 + en else n) := by
-    intro Γ t e c q en n hq hen hc
-    subst hq hen
-    dsimp only [guardQ]
+    intro Γ t e c q en n hq hen hc; subst hq hen; dsimp only [guardQ]
     by_cases h : qFree tbl e = true
     · simp only [h, ↓reduceIte, compNodes]; omega
     · simp only [h, Bool.false_eq_true, ↓reduceIte]; exact hc
   intro Γ t e
   induction e with
-  | var _ | unit | bool _ | nat _ | none | nil =>
-    simp only [liftE, qFree, compNodes, exprNodes, tightENP]; decide
+  | var _ | unit | bool _ | nat _ | none | nil => simp only [liftE, qFree, compNodes, exprNodes, tightENP]; decide
   | @op Γ0 o a iha =>
-    rcases iha with ⟨hqa, hea, hga, hca⟩
-    dsimp only [liftE]
-    split_ifs with h
-    · have hp : exprNodes (((tbl o).get h).postE Γ0) ≤ 4 := hpost o h Γ0
-      simp only [qFree, exprNodes, tightENP, h, ↓reduceIte,
-        Bool.not_true, Bool.false_and, compNodes]
-      exact ⟨trivial, by omega, by omega,
-        Nat.le_trans
-          (Nat.add_le_add (Nat.add_le_add_left hca 1)
-            (Nat.add_le_add_left (Nat.add_le_add_left hp 1) 3))
-          (by omega)⟩
+    rcases iha with ⟨hqa, hea, hga, hca⟩; dsimp only [liftE]; split_ifs with h
+    · have hp := hpost o h Γ0
+      simp only [qFree, exprNodes, tightENP, h, ↓reduceIte, Bool.not_true, Bool.false_and, compNodes]
+      exact ⟨trivial, by omega, by omega, (Nat.add_le_add (Nat.add_le_add_left hca 1) (Nat.add_le_add_left (Nat.add_le_add_left hp 1) 3)).trans (by omega)⟩
     · simp only [tightENP, h, Bool.false_eq_true, ↓reduceIte]
-      refine ⟨?_, by simp only [exprNodes]; omega, by simp only [exprNodes]; split_ifs <;> omega,
-        hguard _ _ _ _ _ ?_ (by simp only [exprNodes]; omega) ?_⟩
-      · simp only [qFree, h, Bool.not_false, Bool.true_and, hqa]
-      · simp only [qFree, h, Bool.not_false, Bool.true_and, hqa]
-      · simp only [compNodes, exprNodes]; omega
+      have hq : (tightENP tbl a).1 = qFree tbl (.op o a) := by simp only [qFree, h, Bool.not_false, Bool.true_and, hqa]
+      exact ⟨hq, by simp only [exprNodes]; omega, by simp only [exprNodes]; split_ifs <;> omega,
+        hguard _ _ _ _ _ hq (by simp only [exprNodes]; omega) (by simp only [compNodes, exprNodes]; omega)⟩
   | mulK _ a iha | divK _ a iha | modK _ a iha | not a iha | fst a iha | snd a iha
   | inl a iha | inr a iha | some a iha | len a iha | tconst a iha =>
-    rcases iha with ⟨hqa, hea, hga, hca⟩
-    simp only [liftE, tightENP]
-    refine ⟨by simp only [qFree, hqa], by simp only [exprNodes]; omega,
-      by simp only [exprNodes]; split_ifs <;> omega,
-      hguard _ _ _ _ _ (by simp only [qFree, hqa]) (by simp only [exprNodes]; omega) ?_⟩
-    simp only [compNodes, exprNodes]; omega
+    rcases iha with ⟨hqa, hea, hga, hca⟩; simp only [liftE, tightENP]
+    exact ⟨by simp only [qFree, hqa], by simp only [exprNodes]; omega, by simp only [exprNodes]; split_ifs <;> omega,
+      hguard _ _ _ _ _ (by simp only [qFree, hqa]) (by simp only [exprNodes]; omega) (by simp only [compNodes, exprNodes]; omega)⟩
   | letE a b iha ihb =>
-    rcases iha with ⟨hqa, hea, hga, hca⟩; rcases ihb with ⟨hqb, heb, hgb, hcb⟩
-    simp only [liftE, tightENP]
-    refine ⟨by simp only [qFree, hqa, hqb], by simp only [exprNodes]; omega,
-      by simp only [exprNodes]; split_ifs <;> omega,
-      hguard _ _ _ _ _ (by simp only [qFree, hqa, hqb]) (by simp only [exprNodes]; omega) ?_⟩
-    simp only [compNodes]; omega
+    rcases iha with ⟨hqa, hea, hga, hca⟩; rcases ihb with ⟨hqb, heb, hgb, hcb⟩; simp only [liftE, tightENP]
+    exact ⟨by simp only [qFree, hqa, hqb], by simp only [exprNodes]; omega, by simp only [exprNodes]; split_ifs <;> omega,
+      hguard _ _ _ _ _ (by simp only [qFree, hqa, hqb]) (by simp only [exprNodes]; omega) (by simp only [compNodes]; omega)⟩
   | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb | and a b iha ihb
-  | pair a b iha ihb | cons a b iha ihb | take a b iha ihb | appendL _ a b iha ihb
-  | tget a b iha ihb =>
-    rcases iha with ⟨hqa, hea, hga, hca⟩; rcases ihb with ⟨hqb, heb, hgb, hcb⟩
-    simp only [liftE, tightENP]
-    refine ⟨by simp only [qFree, hqa, hqb], by simp only [exprNodes]; omega,
-      by simp only [exprNodes]; split_ifs <;> omega,
-      hguard _ _ _ _ _ (by simp only [qFree, hqa, hqb]) (by simp only [exprNodes]; omega) ?_⟩
-    simp only [compNodes, exprNodes, Comp.wk1, compNodes_renameM']; omega
-  | ite c a b ihc iha ihb | caseOpt c a b ihc iha ihb =>
-    rcases ihc with ⟨hqc, hec, hgc, hcc⟩
-    rcases iha with ⟨hqa, hea, hga, hca⟩; rcases ihb with ⟨hqb, heb, hgb, hcb⟩
+  | pair a b iha ihb | cons a b iha ihb | take a b iha ihb | appendL _ a b iha ihb | tget a b iha ihb =>
+    rcases iha with ⟨hqa, hea, hga, hca⟩; rcases ihb with ⟨hqb, heb, hgb, hcb⟩; simp only [liftE, tightENP]
+    exact ⟨by simp only [qFree, hqa, hqb], by simp only [exprNodes]; omega, by simp only [exprNodes]; split_ifs <;> omega,
+      hguard _ _ _ _ _ (by simp only [qFree, hqa, hqb]) (by simp only [exprNodes]; omega) (by simp only [compNodes, exprNodes, Comp.wk1, compNodes_renameM']; omega)⟩
+  | ite c a b ihc iha ihb | caseOpt c a b ihc iha ihb | caseSum c a b ihc iha ihb | tset c a b ihc iha ihb =>
+    rcases ihc with ⟨hqc, hec, hgc, hcc⟩; rcases iha with ⟨hqa, hea, hga, hca⟩; rcases ihb with ⟨hqb, heb, hgb, hcb⟩
     simp only [liftE, tightENP]
     refine ⟨by simp only [qFree, hqc, hqa, hqb, Bool.and_assoc], by simp only [exprNodes]; omega,
       by simp only [exprNodes]; split_ifs <;> omega,
-      hguard _ _ _ _ _ (by simp only [qFree, hqc, hqa, hqb, Bool.and_assoc])
-        (by simp only [exprNodes]; omega) ?_⟩
-    simp only [compNodes, exprNodes, Comp.wk1, compNodes_renameM']; omega
-  | caseSum c a b ihc iha ihb =>
-    rcases ihc with ⟨hqc, hec, hgc, hcc⟩
-    rcases iha with ⟨hqa, hea, hga, hca⟩; rcases ihb with ⟨hqb, heb, hgb, hcb⟩
-    simp only [liftE, tightENP]
-    refine ⟨by simp only [qFree, hqc, hqa, hqb, Bool.and_assoc], by simp only [exprNodes]; omega,
-      by simp only [exprNodes]; split_ifs <;> omega,
-      hguard _ _ _ _ _ (by simp only [qFree, hqc, hqa, hqb, Bool.and_assoc])
-        (by simp only [exprNodes]; omega) ?_⟩
-    simp only [compNodes, exprNodes, compNodes_renameM']; omega
-  | tset c a b ihc iha ihb =>
-    rcases ihc with ⟨hqc, hec, hgc, hcc⟩
-    rcases iha with ⟨hqa, hea, hga, hca⟩; rcases ihb with ⟨hqb, heb, hgb, hcb⟩
-    simp only [liftE, tightENP]
-    refine ⟨by simp only [qFree, hqc, hqa, hqb, Bool.and_assoc], by simp only [exprNodes]; omega,
-      by simp only [exprNodes]; split_ifs <;> omega,
-      hguard _ _ _ _ _ (by simp only [qFree, hqc, hqa, hqb, Bool.and_assoc])
-        (by simp only [exprNodes]; omega) ?_⟩
-    simp only [compNodes, exprNodes, Comp.wk1, Comp.wk2, compNodes_renameM']; omega
-  | findB K l p _ _ =>
-    have hp := exprNodes_pos' (.findB K l p)
-    exact ⟨rfl, rfl, by dsimp only [tightENP]; omega, compNodes_liftE_le_of_post I Emb tbl stbl hpost _⟩
-  | anyB K l p _ _ =>
-    have hp := exprNodes_pos' (.anyB K l p)
-    exact ⟨rfl, rfl, by dsimp only [tightENP]; omega, compNodes_liftE_le_of_post I Emb tbl stbl hpost _⟩
-  | mapB K l p _ _ =>
-    have hp := exprNodes_pos' (.mapB K l p)
-    exact ⟨rfl, rfl, by dsimp only [tightENP]; omega, compNodes_liftE_le_of_post I Emb tbl stbl hpost _⟩
-  | foldrB K l z f _ _ _ =>
-    have hp := exprNodes_pos' (.foldrB K l z f)
-    exact ⟨rfl, rfl, by dsimp only [tightENP]; omega, compNodes_liftE_le_of_post I Emb tbl stbl hpost _⟩
+      hguard _ _ _ _ _ (by simp only [qFree, hqc, hqa, hqb, Bool.and_assoc]) (by simp only [exprNodes]; omega) ?_⟩
+    (try dsimp only [Comp.wk1, Comp.wk2]); simp only [compNodes, exprNodes, compNodes_renameM']; omega
+  | findB K l p _ _ => have hp := exprNodes_pos' (.findB K l p); exact ⟨rfl, rfl, by dsimp only [tightENP]; omega, compNodes_liftE_le_of_post I Emb tbl stbl hpost _⟩
+  | anyB K l p _ _ => have hp := exprNodes_pos' (.anyB K l p); exact ⟨rfl, rfl, by dsimp only [tightENP]; omega, compNodes_liftE_le_of_post I Emb tbl stbl hpost _⟩
+  | mapB K l p _ _ => have hp := exprNodes_pos' (.mapB K l p); exact ⟨rfl, rfl, by dsimp only [tightENP]; omega, compNodes_liftE_le_of_post I Emb tbl stbl hpost _⟩
+  | foldrB K l z f _ _ _ => have hp := exprNodes_pos' (.foldrB K l z f); exact ⟨rfl, rfl, by dsimp only [tightENP]; omega, compNodes_liftE_le_of_post I Emb tbl stbl hpost _⟩
 
 theorem compNodes_liftE_le_tightEN {S : Sig} {O : Ops S} {ι ι' : Type}
     {T : OracleSpec.{0, 0} ι} {T' : OracleSpec.{0, 0} ι'}
@@ -378,110 +317,53 @@ theorem compNodes_liftC_le_tightCN {S : Sig} {O : Ops S} {ι ι' : Type}
     (hpost : ∀ (o : O.Op) (h : (tbl o).isSome = true) (Γ : List (Ty S)),
       exprNodes (((tbl o).get h).postE Γ) ≤ 4) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      compNodes (liftC I Emb tbl (noStbl (T' := T') I) c) ≤ tightCN tbl c
-  | _, _, .ret e => compNodes_liftE_le_tightEN I Emb tbl (noStbl I) hpost e
-  | _, _, .bind c k => by
-    have hc := compNodes_liftC_le_tightCN I Emb tbl hpost c
-    have hk := compNodes_liftC_le_tightCN I Emb tbl hpost k
-    simp only [liftC, compNodes, tightCN]; omega
-  | _, _, .ite b c d => by
-    have hb := compNodes_liftE_le_tightEN I Emb tbl (noStbl I) hpost b
-    have hb0 := tightEN_ge_succ_of_post I Emb tbl hpost b
-    have hc := compNodes_liftC_le_tightCN I Emb tbl hpost c
-    have hd := compNodes_liftC_le_tightCN I Emb tbl hpost d
-    simp only [liftC, tightCN]
-    split_ifs <;> simp only [Comp.wk1, compNodes_renameM', compNodes, exprNodes] <;> omega
-  | _, _, .caseOpt b c d => by
-    have hb := compNodes_liftE_le_tightEN I Emb tbl (noStbl I) hpost b
-    have hb0 := tightEN_ge_succ_of_post I Emb tbl hpost b
-    have hc := compNodes_liftC_le_tightCN I Emb tbl hpost c
-    have hd := compNodes_liftC_le_tightCN I Emb tbl hpost d
-    simp only [liftC, tightCN]
-    split_ifs <;> simp only [Comp.wk1, compNodes_renameM', compNodes, exprNodes] <;> omega
-  | _, _, .caseSum b c d => by
-    have hb := compNodes_liftE_le_tightEN I Emb tbl (noStbl I) hpost b
-    have hb0 := tightEN_ge_succ_of_post I Emb tbl hpost b
-    have hc := compNodes_liftC_le_tightCN I Emb tbl hpost c
-    have hd := compNodes_liftC_le_tightCN I Emb tbl hpost d
-    simp only [liftC, tightCN]
-    split_ifs <;> simp only [compNodes_renameM', compNodes, exprNodes] <;> omega
-  | _, _, .sample s e => by
-    have he := compNodes_liftE_le_tightEN I Emb tbl (noStbl I) hpost e
-    have he0 := tightEN_ge_succ_of_post I Emb tbl hpost e
-    have hs : ¬((noStbl I (T' := T') s).isSome = true) := Bool.noConfusion
+      compNodes (liftC I Emb tbl (noStbl (T' := T') I) c) ≤ tightCN tbl c := by
+  intro Γ t c
+  have hE := fun {Δ u} (e : Expr O Δ u) => compNodes_liftE_le_tightEN I Emb tbl (noStbl I) hpost e
+  have hE0 := fun {Δ u} (e : Expr O Δ u) => tightEN_ge_succ_of_post I Emb tbl hpost e
+  induction c with
+  | ret e => exact hE e
+  | bind c k ihc ihk => simp only [liftC, compNodes, tightCN]; omega
+  | ite b c d ihc ihd | caseOpt b c d ihc ihd | caseSum b c d ihc ihd =>
+    have := hE b; have := hE0 b; simp only [liftC, tightCN]
+    split_ifs <;> ((try dsimp only [Comp.wk1]); simp only [compNodes_renameM', compNodes, exprNodes]; omega)
+  | sample s e =>
+    have := hE e; have := hE0 e; have hs : ¬((noStbl I (T' := T') s).isSome = true) := Bool.noConfusion
     change compNodes (liftC I Emb tbl (noStbl I) (.sample s e)) ≤ tightEN tbl e + 5
-    simp only [liftC]
-    rw [dite_eq_right_of_eq_false (eq_false hs)]
+    simp only [liftC]; rw [dite_eq_right_of_eq_false (eq_false hs)]
     by_cases hq : qFree tbl e = true
     · simp only [hq, ↓reduceIte, compNodes]; dsimp only [withOpQ, Sum.elim]; omega
     · simp only [hq, Bool.false_eq_true, ↓reduceIte, compNodes, exprNodes]; omega
-  | _, _, .query g e => by
-    have he := compNodes_liftE_le_tightEN I Emb tbl (noStbl I) hpost e
-    have he0 := tightEN_ge_succ_of_post I Emb tbl hpost e
+  | query g e =>
+    have := hE e; have := hE0 e
     change compNodes (liftC I Emb tbl (noStbl I) (.query g e)) ≤ tightEN tbl e + 5
     simp only [liftC]
     by_cases hq : qFree tbl e = true
     · simp only [hq, ↓reduceIte, compNodes]; dsimp only [withOpQ, Sum.elim]; omega
     · simp only [hq, Bool.false_eq_true, ↓reduceIte, compNodes, exprNodes]; omega
-  | _, _, .iter _ e body | _, _, .findM _ e body | _, _, .anyM _ e body | _, _, .mapM _ e body => by
-    have he := compNodes_liftE_le_tightEN I Emb tbl (noStbl I) hpost e
-    have he0 := tightEN_ge_succ_of_post I Emb tbl hpost e
-    have hb := compNodes_liftC_le_tightCN I Emb tbl hpost body
-    simp only [liftC, tightCN]
+  | iter _ e body ih | findM _ e body ih | anyM _ e body ih | mapM _ e body ih =>
+    have := hE e; have := hE0 e; simp only [liftC, tightCN]
     split_ifs <;> simp only [compNodes_renameM', compNodes, exprNodes] <;> omega
-  | _, _, .consumeFirstM _ l p mk => by
-    have hl := compNodes_liftE_le_tightEN I Emb tbl (noStbl I) hpost l
-    have hl0 := tightEN_ge_succ_of_post I Emb tbl hpost l
-    have hp := compNodes_liftC_le_tightCN I Emb tbl hpost p
-    have hmk := compNodes_liftE_le_tightEN I Emb tbl (noStbl I) hpost mk
-    have hmk0 := tightEN_ge_succ_of_post I Emb tbl hpost mk
-    simp only [liftC, tightCN]
+  | consumeFirstM _ l p mk ih =>
+    have := hE l; have := hE0 l; have := hE mk; have := hE0 mk; simp only [liftC, tightCN]
     split_ifs <;> simp only [compNodes_renameM', compNodes, exprNodes] <;> omega
-  | _, _, .foldM _ l z f => by
-    have hl := compNodes_liftE_le_tightEN I Emb tbl (noStbl I) hpost l
-    have hl0 := tightEN_ge_succ_of_post I Emb tbl hpost l
-    have hz := compNodes_liftE_le_tightEN I Emb tbl (noStbl I) hpost z
-    have hz0 := tightEN_ge_succ_of_post I Emb tbl hpost z
-    have hf := compNodes_liftC_le_tightCN I Emb tbl hpost f
-    simp only [liftC, tightCN]
-    split_ifs <;> simp only [Comp.wk1, compNodes_renameM', compNodes, exprNodes] <;> omega
+  | foldM _ l z f ih =>
+    have := hE l; have := hE0 l; have := hE z; have := hE0 z; simp only [liftC, tightCN]
+    split_ifs <;> ((try dsimp only [Comp.wk1]); simp only [compNodes_renameM', compNodes, exprNodes]; omega)
 
 theorem tightCN_reSampC {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec.{0, 0} ι}
     {T' : OracleSpec.{0, 0} ι'} {I : Iface S T} (tbl : OpQTbl O T')
     (f : ∀ s : I.smp.Samp, (I.smp.sDom s).denote → ProbComp (I.smp.sTy s).denote) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      tightCN tbl (reSampC f c) = tightCN tbl c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => rfl
-  | _, _, .bind c k => by simp only [reSampC, tightCN, tightCN_reSampC tbl f c, tightCN_reSampC tbl f k]
-  | _, _, .ite _ c d | _, _, .caseOpt _ c d | _, _, .caseSum _ c d => by
-    simp only [reSampC, tightCN, tightCN_reSampC tbl f c, tightCN_reSampC tbl f d]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ => by
-    simp only [reSampC, tightCN, tightCN_reSampC tbl f b]
-  | _, _, .foldM _ _ _ b => by
-    simp only [reSampC, tightCN, tightCN_reSampC tbl f b]
+      tightCN tbl (reSampC f c) = tightCN tbl c := by
+  intro Γ t c; induction c <;> simp only [reSampC, tightCN, *] <;> rfl
 
 theorem tightENP_fst_le {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec.{0, 0} ι'}
     (tbl : OpQTbl O T') :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t),
       (tightENP tbl e).2.1 ≤ (tightENP tbl e).2.2 := by
   intro Γ t e
-  induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => simp only [tightENP]; omega
-  | op o a iha =>
-    simp only [tightENP]; split_ifs <;> simp only <;> omega
-  | mulK _ a iha | divK _ a iha | modK _ a iha | not a iha | fst a iha | snd a iha
-  | inl a iha | inr a iha | some a iha | len a iha | tconst a iha =>
-    simp only [tightENP]; split_ifs <;> omega
-  | letE a b iha ihb | add a b iha ihb | sub a b iha ihb | lt a b iha ihb
-  | eqN a b iha ihb | and a b iha ihb | pair a b iha ihb | cons a b iha ihb
-  | take a b iha ihb | appendL _ a b iha ihb | tget a b iha ihb =>
-    simp only [tightENP]; split_ifs <;> omega
-  | ite c a b ihc iha ihb | caseOpt c a b ihc iha ihb | caseSum c a b ihc iha ihb
-  | tset c a b ihc iha ihb =>
-    simp only [tightENP]; split_ifs <;> omega
-  | findB _ _ _ _ _ | anyB _ _ _ _ _ | mapB _ _ _ _ _ | foldrB _ _ _ _ _ _ _ =>
-    simp only [tightENP]; omega
+  induction e <;> (simp only [tightENP]; try split_ifs) <;> (try dsimp only) <;> omega
 
 theorem tightENP_renameM {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec.{0, 0} ι'}
     (tbl : OpQTbl O T') {Γ Δ : List (Ty S)} {t : Ty S}
@@ -490,21 +372,17 @@ theorem tightENP_renameM {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec.{0,
   induction e generalizing Δ with
   | var _ | unit | bool _ | nat _ | none | nil => rfl
   | findB K l p _ _ =>
-    change (qFree tbl ((Expr.findB K l p).renameM ξ), exprNodes ((Expr.findB K l p).renameM ξ),
-      25 * exprNodes ((Expr.findB K l p).renameM ξ)) = _
-    rw [qFree_renameM tbl ξ (.findB K l p), exprNodes_renameM' ξ (.findB K l p)]; rfl
+    change (qFree tbl ((Expr.findB K l p).renameM ξ), exprNodes ((Expr.findB K l p).renameM ξ), 25 * exprNodes ((Expr.findB K l p).renameM ξ)) = _
+    simp only [qFree_renameM tbl ξ (.findB K l p), exprNodes_renameM' ξ (.findB K l p)]; rfl
   | anyB K l p _ _ =>
-    change (qFree tbl ((Expr.anyB K l p).renameM ξ), exprNodes ((Expr.anyB K l p).renameM ξ),
-      25 * exprNodes ((Expr.anyB K l p).renameM ξ)) = _
-    rw [qFree_renameM tbl ξ (.anyB K l p), exprNodes_renameM' ξ (.anyB K l p)]; rfl
+    change (qFree tbl ((Expr.anyB K l p).renameM ξ), exprNodes ((Expr.anyB K l p).renameM ξ), 25 * exprNodes ((Expr.anyB K l p).renameM ξ)) = _
+    simp only [qFree_renameM tbl ξ (.anyB K l p), exprNodes_renameM' ξ (.anyB K l p)]; rfl
   | mapB K l p _ _ =>
-    change (qFree tbl ((Expr.mapB K l p).renameM ξ), exprNodes ((Expr.mapB K l p).renameM ξ),
-      25 * exprNodes ((Expr.mapB K l p).renameM ξ)) = _
-    rw [qFree_renameM tbl ξ (.mapB K l p), exprNodes_renameM' ξ (.mapB K l p)]; rfl
+    change (qFree tbl ((Expr.mapB K l p).renameM ξ), exprNodes ((Expr.mapB K l p).renameM ξ), 25 * exprNodes ((Expr.mapB K l p).renameM ξ)) = _
+    simp only [qFree_renameM tbl ξ (.mapB K l p), exprNodes_renameM' ξ (.mapB K l p)]; rfl
   | foldrB K l z f _ _ _ =>
-    change (qFree tbl ((Expr.foldrB K l z f).renameM ξ), exprNodes ((Expr.foldrB K l z f).renameM ξ),
-      25 * exprNodes ((Expr.foldrB K l z f).renameM ξ)) = _
-    rw [qFree_renameM tbl ξ (.foldrB K l z f), exprNodes_renameM' ξ (.foldrB K l z f)]; rfl
+    change (qFree tbl ((Expr.foldrB K l z f).renameM ξ), exprNodes ((Expr.foldrB K l z f).renameM ξ), 25 * exprNodes ((Expr.foldrB K l z f).renameM ξ)) = _
+    simp only [qFree_renameM tbl ξ (.foldrB K l z f), exprNodes_renameM' ξ (.foldrB K l z f)]; rfl
   | _ => simp only [Expr.renameM, tightENP, *]
 
 theorem tightEN_renameM {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec.{0, 0} ι'}
@@ -601,13 +479,7 @@ theorem exprNodes_compilePureExpr_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ :
       exprNodes (compilePureExpr M e) ≤ srcExprN opN e := by
   intro Γ t e
   induction e with
-  | var _ | unit | bool _ | nat _ | none | nil =>
-    simp only [compilePureExpr, exprNodes, srcExprN]; omega
-  | op o a iha =>
-    dsimp only [compilePureExpr, ReductionDsl.Expr.wkTop1, exprNodes, srcExprN]
-    rw [exprNodes_renameM']
-    have ho := hopN o
-    omega
+  | op o _ _ => dsimp only [compilePureExpr, ReductionDsl.Expr.wkTop1, exprNodes, srcExprN]; rw [exprNodes_renameM']; have := hopN o; omega
   | _ => dsimp only [compilePureExpr, exprNodes, srcExprN]; omega
 
 private theorem tightENP_of_exprNoOp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
@@ -620,29 +492,21 @@ private theorem tightENP_of_exprNoOp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ :
       (tightENP tbl (compilePureExpr M e)).2.1 = srcExprN opN e := by
   intro Γ t e h
   induction e with
-  | var _ | unit | bool _ | nat _ | none | nil =>
-    simp only [compilePureExpr, tightENP, srcExprN]; trivial
+  | var _ | unit | bool _ | nat _ | none | nil => simp only [compilePureExpr, tightENP, srcExprN]; trivial
   | mulK _ a iha | divK _ a iha | modK _ a iha | not a iha | fst a iha | snd a iha
   | inl a iha | inr a iha | some a iha | len a iha | tconst a iha =>
-    obtain ⟨hq, hn⟩ := iha h
-    simp only [compilePureExpr, tightENP, srcExprN, hq, hn]; trivial
+    obtain ⟨hq, hn⟩ := iha h; simp only [compilePureExpr, tightENP, srcExprN, hq, hn]; trivial
   | letE a b iha ihb | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb
   | and a b iha ihb | pair a b iha ihb | cons a b iha ihb | take a b iha ihb
   | appendL _ a b iha ihb | tget a b iha ihb =>
     simp only [exprNoOp, Bool.and_eq_true] at h
-    obtain ⟨hqa, hna⟩ := iha h.1
-    obtain ⟨hqb, hnb⟩ := ihb h.2
+    obtain ⟨hqa, hna⟩ := iha h.1; obtain ⟨hqb, hnb⟩ := ihb h.2
     simp only [compilePureExpr, tightENP, srcExprN, hqa, hqb, hna, hnb, Bool.and_self]; trivial
-  | ite c a b ihc iha ihb | caseOpt c a b ihc iha ihb | caseSum c a b ihc iha ihb
-  | tset c a b ihc iha ihb =>
+  | ite c a b ihc iha ihb | caseOpt c a b ihc iha ihb | caseSum c a b ihc iha ihb | tset c a b ihc iha ihb =>
     simp only [exprNoOp, Bool.and_eq_true] at h
-    obtain ⟨hqc, hnc⟩ := ihc h.1.1
-    obtain ⟨hqa, hna⟩ := iha h.1.2
-    obtain ⟨hqb, hnb⟩ := ihb h.2
-    simp only [compilePureExpr, tightENP, srcExprN, hqc, hqa, hqb, hnc, hna, hnb, Bool.and_self]
-    trivial
-  | op _ _ | findB _ _ _ | anyB _ _ _ | mapB _ _ _ | foldrB _ _ _ _ =>
-    exact Bool.noConfusion h
+    obtain ⟨hqc, hnc⟩ := ihc h.1.1; obtain ⟨hqa, hna⟩ := iha h.1.2; obtain ⟨hqb, hnb⟩ := ihb h.2
+    simp only [compilePureExpr, tightENP, srcExprN, hqc, hqa, hqb, hnc, hna, hnb, Bool.and_self]; trivial
+  | op _ _ | findB _ _ _ | anyB _ _ _ | mapB _ _ _ | foldrB _ _ _ _ => exact Bool.noConfusion h
 
 theorem tightEN_compilePureExpr_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι ι' : Type} {T : OracleSpec.{0, 0} ι} {T' : OracleSpec.{0, 0} ι'}
@@ -654,73 +518,48 @@ theorem tightEN_compilePureExpr_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : O
       tightEN tbl (compilePureExpr M e) ≤ srcTightEN opB opN e := by
   intro Γ t e
   induction e with
-  | var _ | unit | bool _ | nat _ | none | nil =>
-    simp only [compilePureExpr, tightEN, tightENP, srcTightEN]; omega
+  | var _ | unit | bool _ | nat _ | none | nil => simp only [compilePureExpr, tightEN, tightENP, srcTightEN]; omega
   | mulK _ a iha | divK _ a iha | modK _ a iha | not a iha | fst a iha | snd a iha
   | inl a iha | inr a iha | some a iha | len a iha | tconst a iha =>
     by_cases h : exprNoOp a = true
     · obtain ⟨hq, hn⟩ := tightENP_of_exprNoOp M tbl opN a h
       simp only [compilePureExpr, tightEN, tightENP, srcTightEN, h, hq, hn, ↓reduceIte]; omega
-    · have hla := tightENP_fst_le tbl (compilePureExpr M a)
+    · have := tightENP_fst_le tbl (compilePureExpr M a)
       dsimp only [compilePureExpr, tightEN, tightENP, srcTightEN] at iha ⊢
-      simp only [h, Bool.false_eq_true, ↓reduceIte]
-      split_ifs <;> omega
-  | letE a b iha ihb =>
+      simp only [h, Bool.false_eq_true, ↓reduceIte]; split_ifs <;> omega
+  | letE a b iha ihb | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb
+  | and a b iha ihb | pair a b iha ihb | cons a b iha ihb | take a b iha ihb
+  | appendL _ a b iha ihb | tget a b iha ihb =>
     by_cases h : (exprNoOp a && exprNoOp b) = true
-    · have h' := h; simp only [Bool.and_eq_true] at h'
+    · have h' := Bool.and_eq_true _ _ |>.mp h
       obtain ⟨hqa, hna⟩ := tightENP_of_exprNoOp M tbl opN a h'.1
       obtain ⟨hqb, hnb⟩ := tightENP_of_exprNoOp M tbl opN b h'.2
-      simp only [compilePureExpr, tightEN, tightENP, srcTightEN, h, hqa, hqb, hna, hnb,
-        Bool.and_self, ↓reduceIte]; omega
-    · have hla := tightENP_fst_le tbl (compilePureExpr M a)
-      have hlb := tightENP_fst_le tbl (compilePureExpr M b)
+      simp only [compilePureExpr, tightEN, tightENP, srcTightEN, h, hqa, hqb, hna, hnb, Bool.and_self, ↓reduceIte]; omega
+    · have := tightENP_fst_le tbl (compilePureExpr M a); have := tightENP_fst_le tbl (compilePureExpr M b)
       dsimp only [compilePureExpr, tightEN, tightENP, srcTightEN] at iha ihb ⊢
-      simp only [h, Bool.false_eq_true, ↓reduceIte]
-      split_ifs <;> omega
-  | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb | and a b iha ihb
-  | pair a b iha ihb | cons a b iha ihb | take a b iha ihb | appendL _ a b iha ihb
-  | tget a b iha ihb =>
-    by_cases h : (exprNoOp a && exprNoOp b) = true
-    · have h' := h; simp only [Bool.and_eq_true] at h'
-      obtain ⟨hqa, hna⟩ := tightENP_of_exprNoOp M tbl opN a h'.1
-      obtain ⟨hqb, hnb⟩ := tightENP_of_exprNoOp M tbl opN b h'.2
-      simp only [compilePureExpr, tightEN, tightENP, srcTightEN, h, hqa, hqb, hna, hnb,
-        Bool.and_self, ↓reduceIte]; omega
-    · have hla := tightENP_fst_le tbl (compilePureExpr M a)
-      have hlb := tightENP_fst_le tbl (compilePureExpr M b)
-      dsimp only [compilePureExpr, tightEN, tightENP, srcTightEN] at iha ihb ⊢
-      simp only [h, Bool.false_eq_true, ↓reduceIte]
-      split_ifs <;> omega
-  | ite c a b ihc iha ihb | caseOpt c a b ihc iha ihb | caseSum c a b ihc iha ihb
-  | tset c a b ihc iha ihb =>
+      simp only [h, Bool.false_eq_true, ↓reduceIte]; split_ifs <;> omega
+  | ite c a b ihc iha ihb | caseOpt c a b ihc iha ihb | caseSum c a b ihc iha ihb | tset c a b ihc iha ihb =>
     by_cases h : ((exprNoOp c && exprNoOp a) && exprNoOp b) = true
     · have h' := h; simp only [Bool.and_eq_true] at h'
       obtain ⟨hqc, hnc⟩ := tightENP_of_exprNoOp M tbl opN c h'.1.1
       obtain ⟨hqa, hna⟩ := tightENP_of_exprNoOp M tbl opN a h'.1.2
       obtain ⟨hqb, hnb⟩ := tightENP_of_exprNoOp M tbl opN b h'.2
-      simp only [compilePureExpr, tightEN, tightENP, srcTightEN, h, hqc, hqa, hqb, hnc, hna, hnb,
-        Bool.and_self, ↓reduceIte]; omega
-    · have hlc := tightENP_fst_le tbl (compilePureExpr M c)
-      have hla := tightENP_fst_le tbl (compilePureExpr M a)
-      have hlb := tightENP_fst_le tbl (compilePureExpr M b)
+      simp only [compilePureExpr, tightEN, tightENP, srcTightEN, h, hqc, hqa, hqb, hnc, hna, hnb, Bool.and_self, ↓reduceIte]; omega
+    · have := tightENP_fst_le tbl (compilePureExpr M c); have := tightENP_fst_le tbl (compilePureExpr M a)
+      have := tightENP_fst_le tbl (compilePureExpr M b)
       dsimp only [compilePureExpr, tightEN, tightENP, srcTightEN] at ihc iha ihb ⊢
-      simp only [h, Bool.false_eq_true, ↓reduceIte]
-      split_ifs <;> omega
+      simp only [h, Bool.false_eq_true, ↓reduceIte]; split_ifs <;> omega
   | op o a iha =>
-    have hla := tightENP_fst_le tbl (compilePureExpr M a)
-    have hlo := tightENP_fst_le tbl (M.opMacro o)
+    have := tightENP_fst_le tbl (compilePureExpr M a); have := tightENP_fst_le tbl (M.opMacro o)
     have ho : (tightENP tbl (M.opMacro o)).2.2 ≤ opB o := hopB o
     dsimp only [compilePureExpr, ReductionDsl.Expr.wkTop1, tightEN, tightENP, srcTightEN] at iha ⊢
-    rw [tightENP_renameM tbl _ (M.opMacro o)]
-    split_ifs <;> omega
-  | findB K l p _ _ | anyB K l p _ _ | mapB K l p _ _ =>
-    have hl := exprNodes_compilePureExpr_le M opN hopN l
-    have hp := exprNodes_compilePureExpr_le M opN hopN p
+    rw [tightENP_renameM tbl _ (M.opMacro o)]; split_ifs <;> omega
+  | findB _ l p _ _ | anyB _ l p _ _ | mapB _ l p _ _ =>
+    have := exprNodes_compilePureExpr_le M opN hopN l; have := exprNodes_compilePureExpr_le M opN hopN p
     dsimp only [compilePureExpr, tightEN, tightENP, exprNodes, srcTightEN]; omega
-  | foldrB K l z f _ _ _ =>
-    have hl := exprNodes_compilePureExpr_le M opN hopN l
-    have hz := exprNodes_compilePureExpr_le M opN hopN z
-    have hf := exprNodes_compilePureExpr_le M opN hopN f
+  | foldrB _ l z f _ _ _ =>
+    have := exprNodes_compilePureExpr_le M opN hopN l; have := exprNodes_compilePureExpr_le M opN hopN z
+    have := exprNodes_compilePureExpr_le M opN hopN f
     dsimp only [compilePureExpr, tightEN, tightENP, exprNodes, srcTightEN]; omega
 
 theorem tightCN_compilePureComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
@@ -735,33 +574,21 @@ theorem tightCN_compilePureComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : O
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t),
       tightCN tbl (compilePureComp M c) ≤ srcTightCN opB opN sB qB c := by
   intro Γ t c
+  have hE := fun {Δ u} (e : Expr O₁ Δ u) => tightEN_compilePureExpr_le M tbl opB opN hopB hopN e
   induction c with
-  | ret e => exact tightEN_compilePureExpr_le M tbl opB opN hopB hopN e
-  | bind c k ihc ihk => dsimp only [compilePureComp, tightCN, srcTightCN]; omega
-  | ite b c d ihc ihd | caseOpt b c d ihc ihd | caseSum b c d ihc ihd =>
-    have hb := tightEN_compilePureExpr_le M tbl opB opN hopB hopN b
-    dsimp only [compilePureComp, tightCN, srcTightCN]; omega
+  | ret e => exact hE e
+  | bind _ _ _ _ => dsimp only [compilePureComp, tightCN, srcTightCN]; omega
+  | ite b _ _ _ _ | caseOpt b _ _ _ _ | caseSum b _ _ _ _ | iter _ b _ _
+  | findM _ b _ _ | anyM _ b _ _ | mapM _ b _ _ =>
+    have := hE b; dsimp only [compilePureComp, tightCN, srcTightCN]; omega
   | sample s e =>
-    have he := tightEN_compilePureExpr_le M tbl opB opN hopB hopN e
-    have hs := hsB s
-    dsimp only [compilePureComp, compWkTop1, tightCN, srcTightCN]
+    have := hE e; have := hsB s; dsimp only [compilePureComp, compWkTop1, tightCN, srcTightCN]
     rw [tightCN_renameM tbl _ (M.sampMacro s)]; omega
   | query g e =>
-    have he := tightEN_compilePureExpr_le M tbl opB opN hopB hopN e
-    have hq := hqB g
-    dsimp only [compilePureComp, compWkTop1, tightCN, srcTightCN]
+    have := hE e; have := hqB g; dsimp only [compilePureComp, compWkTop1, tightCN, srcTightCN]
     rw [tightCN_renameM tbl _ (M.queryMacro g)]; omega
-  | iter _ e body ih | findM _ e body ih | anyM _ e body ih | mapM _ e body ih =>
-    have he := tightEN_compilePureExpr_le M tbl opB opN hopB hopN e
-    dsimp only [compilePureComp, tightCN, srcTightCN]; omega
-  | consumeFirstM _ l p mk ih =>
-    have hl := tightEN_compilePureExpr_le M tbl opB opN hopB hopN l
-    have hmk := tightEN_compilePureExpr_le M tbl opB opN hopB hopN mk
-    dsimp only [compilePureComp, tightCN, srcTightCN]; omega
-  | foldM _ l z f ih =>
-    have hl := tightEN_compilePureExpr_le M tbl opB opN hopB hopN l
-    have hz := tightEN_compilePureExpr_le M tbl opB opN hopB hopN z
-    dsimp only [compilePureComp, tightCN, srcTightCN]; omega
+  | consumeFirstM _ l _ mk _ | foldM _ l mk _ _ =>
+    have := hE l; have := hE mk; dsimp only [compilePureComp, tightCN, srcTightCN]; omega
 
 end TightNodes
 
@@ -807,230 +634,60 @@ theorem swOpMacro_tightEN_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt
   have hpt : ∀ o, (tbl (.inr (.inl o))).isSome = true := fun _ => rfl
   have hsym : ∀ s, (tbl (.inr (.inr s))).isSome = true := fun _ => rfl
   have haK_e : tightEN tbl (aeadKEncExpr ℓ Pt C encT idOf) ≤ 230 := by
-    simp only [aeadKEncExpr, pkLitExpr, idKeyLitExpr, saltOfSlotAdExpr,
-      opSym, opPure, opPtEncPk, tightEN, tightENP, hno, hpt, hsym,
-      Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; omega
+    simp only [aeadKEncExpr, pkLitExpr, idKeyLitExpr, saltOfSlotAdExpr, opSym, opPure, opPtEncPk, tightEN, tightENP, hno, hpt, hsym, Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; omega
   have haK_d : tightEN tbl (aeadKDecExpr ℓ Pt C encT idOf) ≤ 350 := by
-    simp only [aeadKDecExpr, eqWireSignalHdrExpr, lHeaderExpr, pkLitExpr, idKeyLitExpr,
-      optBytesEqExpr, opSym, opPure, opPtEncPk, tightENP_renameM,
-      tightEN, tightENP, hno, hpt, hsym,
-      Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; omega
+    simp only [aeadKDecExpr, eqWireSignalHdrExpr, lHeaderExpr, pkLitExpr, idKeyLitExpr, optBytesEqExpr, opSym, opPure, opPtEncPk, tightENP_renameM, tightEN, tightENP, hno, hpt, hsym, Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; omega
   have haR_e : tightEN tbl (aeadREncExpr ℓ Pt C encT idOf) ≤ 280 := by
-    have hpK_e : (tightENP tbl (aeadKEncExpr ℓ Pt C encT idOf)).2.2 ≤ 230 := haK_e
-    have hlK_e := tightENP_fst_le tbl (aeadKEncExpr ℓ Pt C encT idOf)
-    simp only [aeadREncExpr, saltOfSlotAdExpr, exprWkTop1, opSym, opPure,
-      tightENP_renameM, tightEN, tightENP, hno, hsym,
-      Bool.and_self, Bool.true_and, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-    split_ifs <;> omega
+    have : (tightENP tbl (aeadKEncExpr ℓ Pt C encT idOf)).2.2 ≤ 230 := haK_e
+    have := tightENP_fst_le tbl (aeadKEncExpr ℓ Pt C encT idOf)
+    simp only [aeadREncExpr, saltOfSlotAdExpr, exprWkTop1, opSym, opPure, tightENP_renameM, tightEN, tightENP, hno, hsym, Bool.and_self, Bool.true_and, Bool.false_and, Bool.false_eq_true, ↓reduceIte]; split_ifs <;> omega
   have haR_d : tightEN tbl (aeadRDecExpr ℓ Pt C encT idOf) ≤ 430 := by
-    have hpK_d : (tightENP tbl (aeadKDecExpr ℓ Pt C encT idOf)).2.2 ≤ 350 := haK_d
-    have hlK_d := tightENP_fst_le tbl (aeadKDecExpr ℓ Pt C encT idOf)
-    simp only [aeadRDecExpr, saltOfSlotAdExpr, exprWkTop1, opSym, opPure,
-      tightENP_renameM, tightEN, tightENP, hno, hsym,
-      Bool.and_self, Bool.true_and, Bool.and_true, Bool.false_and, Bool.and_false,
-      Bool.false_eq_true, ↓reduceIte]
-    split_ifs <;> omega
-  intro o
-  change tightEN tbl _ ≤ _
-  rcases o with (_ | _ | _ | _ | _ | _ | _) | ((_ | _ | _ | _ | _ | _ | _) | (_ | _ | _ | _))
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      CryptoGames.AEAD.Costed.lctTy, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    exact haK_e
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      CryptoGames.AEAD.Costed.lctTy, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    exact haK_d
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    simp only [saltOfSlotAdExpr, tightEN, tightENP, ↓reduceIte]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    simp only [eqSlotAdExpr, eqFig8PubAdExpr, optPtEqExpr, eqLpubExpr, optBytesEqExpr,
-      opPure, opPtEncPk, tightENP_renameM, tightEN, tightENP, hno, hpt,
-      Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    simp only [eqPlainExpr, opPure, tightEN, tightENP, hno,
-      Bool.and_self, Bool.false_eq_true, ↓reduceIte]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.lctTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    simp only [eqWireSaltCtExpr, opPure, tightEN, tightENP, hno,
-      Bool.and_self, Bool.false_eq_true, ↓reduceIte]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    simp only [eqSaltExpr, opPure, tightEN, tightENP, hno,
-      Bool.and_self, Bool.false_eq_true, ↓reduceIte]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      CryptoGames.AEAD.Costed.lctTy, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    exact haR_e
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      CryptoGames.AEAD.Costed.lctTy, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    exact haR_d
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    simp only [saltOfSlotAdExpr, tightEN, tightENP, ↓reduceIte]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    simp only [eqSlotAdExpr, eqFig8PubAdExpr, optPtEqExpr, eqLpubExpr, optBytesEqExpr,
-      opPure, opPtEncPk, tightENP_renameM, tightEN, tightENP, hno, hpt,
-      Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    simp only [eqPlainExpr, opPure, tightEN, tightENP, hno,
-      Bool.and_self, Bool.false_eq_true, ↓reduceIte]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.lctTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    simp only [eqWireSaltCtExpr, opPure, tightEN, tightENP, hno,
-      Bool.and_self, Bool.false_eq_true, ↓reduceIte]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    simp only [eqSaltExpr, opPure, tightEN, tightENP, hno,
-      Bool.and_self, Bool.false_eq_true, ↓reduceIte]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.AEAD.Costed.wireOps, CryptoGames.AEAD.Costed.slotAdTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    simp only [lIdsExpr, opPure, tightEN, tightENP, hno,
-      Bool.and_self, Bool.false_eq_true, ↓reduceIte]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.AEAD.Costed.wireOps, CryptoGames.AEAD.Costed.slotAdTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    simp only [lHeaderExpr, pkLitExpr, opPtEncPk, opPure, tightEN, tightENP, hno, hpt,
-      Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.AEAD.Costed.wireOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    simp only [eqWireSignalHdrExpr, optBytesEqExpr, opPure, tightENP_renameM, tightEN, tightENP,
-      hno, Bool.and_self, Bool.false_eq_true, ↓reduceIte]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.AEAD.Costed.wireOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
-    simp only [fitPlainExpr, opPure, tightEN, tightENP, hno,
-      Bool.false_eq_true, ↓reduceIte]; omega
+    have : (tightENP tbl (aeadKDecExpr ℓ Pt C encT idOf)).2.2 ≤ 350 := haK_d
+    have := tightENP_fst_le tbl (aeadKDecExpr ℓ Pt C encT idOf)
+    simp only [aeadRDecExpr, saltOfSlotAdExpr, exprWkTop1, opSym, opPure, tightENP_renameM, tightEN, tightENP, hno, hsym, Bool.and_self, Bool.true_and, Bool.and_true, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; split_ifs <;> omega
+  have hSalt : tightEN tbl (saltOfSlotAdExpr ℓ Pt C encT (Γ := [ReductionDsl.slotAdT]) (.var .zero)) ≤ 15 := by simp only [saltOfSlotAdExpr, tightEN, tightENP, ↓reduceIte]; omega
+  have hEqAD : tightEN tbl (eqSlotAdExpr ℓ Pt C encT (Γ := [ReductionDsl.slotAdT.prod ReductionDsl.slotAdT]) (.fst (.var .zero)) (.snd (.var .zero))) ≤ 250 := by
+    simp only [eqSlotAdExpr, eqFig8PubAdExpr, optPtEqExpr, eqLpubExpr, optBytesEqExpr, opPure, opPtEncPk, tightENP_renameM, tightEN, tightENP, hno, hpt, Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; omega
+  have hEqM : tightEN tbl (eqPlainExpr ℓ Pt C encT (Γ := [ReductionDsl.PlainT.prod ReductionDsl.PlainT]) (.fst (.var .zero)) (.snd (.var .zero))) ≤ 20 := by
+    simp only [eqPlainExpr, opPure, tightEN, tightENP, hno, Bool.and_self, Bool.false_eq_true, ↓reduceIte]; omega
+  have hEqC : tightEN tbl (eqWireSaltCtExpr ℓ Pt C encT (Γ := [ReductionDsl.wireSaltCtT.prod ReductionDsl.wireSaltCtT]) (.fst (.var .zero)) (.snd (.var .zero))) ≤ 100 := by
+    simp only [eqWireSaltCtExpr, opPure, tightEN, tightENP, hno, Bool.and_self, Bool.false_eq_true, ↓reduceIte]; omega
+  have hEqS : tightEN tbl (eqSaltExpr ℓ Pt C encT (Γ := [ReductionDsl.BV256.prod ReductionDsl.BV256]) (.fst (.var .zero)) (.snd (.var .zero))) ≤ 15 := by
+    simp only [eqSaltExpr, opPure, tightEN, tightENP, hno, Bool.and_self, Bool.false_eq_true, ↓reduceIte]; omega
+  intro o; change tightEN tbl _ ≤ _
+  rcases o with o | o | o
+  · cases o; exact haK_e; exact haK_d; exact hSalt; exact hEqAD; exact hEqM; exact hEqC; exact hEqS
+  · cases o; exact haR_e; exact haR_d; exact hSalt; exact hEqAD; exact hEqM; exact hEqC; exact hEqS
+  · cases o
+    · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim, CryptoGames.AEAD.Costed.wireOps, CryptoGames.AEAD.Costed.slotAdTy, Computational.Proofs.ReductionDsl.MacroLift.mapTy, Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
+      simp only [lIdsExpr, opPure, tightEN, tightENP, hno, Bool.and_self, Bool.false_eq_true, ↓reduceIte]; omega
+    · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim, CryptoGames.AEAD.Costed.wireOps, CryptoGames.AEAD.Costed.slotAdTy, Computational.Proofs.ReductionDsl.MacroLift.mapTy, Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
+      simp only [lHeaderExpr, pkLitExpr, opPtEncPk, opPure, tightEN, tightENP, hno, hpt, Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; omega
+    · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim, CryptoGames.AEAD.Costed.wireOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy, Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
+      simp only [eqWireSignalHdrExpr, optBytesEqExpr, opPure, tightENP_renameM, tightEN, tightENP, hno, Bool.and_self, Bool.false_eq_true, ↓reduceIte]; omega
+    · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim, CryptoGames.AEAD.Costed.wireOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy, Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpB]
+      simp only [fitPlainExpr, opPure, tightEN, tightENP, hno, Bool.false_eq_true, ↓reduceIte]; omega
 
 theorem swOpMacro_exprNodes_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     {ℓ : ℕ} (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) :
     ∀ o, exprNodes (swOpMacro (Pt := Pt) C ℓ encT idOf o) ≤ swOpN o := by
-  have haK_e : exprNodes (aeadKEncExpr ℓ Pt C encT idOf) ≤ 200 := by
-    simp only [aeadKEncExpr, pkLitExpr, idKeyLitExpr, saltOfSlotAdExpr,
-      opSym, opPure, opPtEncPk, exprNodes]; omega
-  have haK_d : exprNodes (aeadKDecExpr ℓ Pt C encT idOf) ≤ 250 := by
-    simp only [aeadKDecExpr, eqWireSignalHdrExpr, lHeaderExpr, pkLitExpr, idKeyLitExpr,
-      optBytesEqExpr, opSym, opPure, opPtEncPk, exprNodes_renameM', exprNodes]; omega
-  intro o
-  rcases o with (_ | _ | _ | _ | _ | _ | _) | ((_ | _ | _ | _ | _ | _ | _) | (_ | _ | _ | _))
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      CryptoGames.AEAD.Costed.lctTy, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    exact haK_e.trans (by decide)
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      CryptoGames.AEAD.Costed.lctTy, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    exact haK_d.trans (by decide)
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [saltOfSlotAdExpr, exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [eqSlotAdExpr, eqFig8PubAdExpr, optPtEqExpr, eqLpubExpr, optBytesEqExpr,
-      opPure, opPtEncPk, exprNodes_renameM', exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [eqPlainExpr, opPure, exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.lctTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [eqWireSaltCtExpr, opPure, exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [eqSaltExpr, opPure, exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      CryptoGames.AEAD.Costed.lctTy, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [aeadREncExpr, saltOfSlotAdExpr, exprWkTop1, opSym, opPure,
-      exprNodes_renameM', exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      CryptoGames.AEAD.Costed.lctTy, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [aeadRDecExpr, saltOfSlotAdExpr, exprWkTop1, opSym, opPure,
-      exprNodes_renameM', exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [saltOfSlotAdExpr, exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotAdTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [eqSlotAdExpr, eqFig8PubAdExpr, optPtEqExpr, eqLpubExpr, optBytesEqExpr,
-      opPure, opPtEncPk, exprNodes_renameM', exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [eqPlainExpr, opPure, exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.lctTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [eqWireSaltCtExpr, opPure, exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.OTCCA.Costed.otccaOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [eqSaltExpr, opPure, exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.AEAD.Costed.wireOps, CryptoGames.AEAD.Costed.slotAdTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [lIdsExpr, opPure, exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.AEAD.Costed.wireOps, CryptoGames.AEAD.Costed.slotAdTy,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [lHeaderExpr, pkLitExpr, opPtEncPk, opPure, exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.AEAD.Costed.wireOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [eqWireSignalHdrExpr, optBytesEqExpr, opPure, exprNodes_renameM', exprNodes]; omega
-  · dsimp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim,
-      CryptoGames.AEAD.Costed.wireOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN]
-    simp only [fitPlainExpr, opPure, exprNodes]; omega
+  have haK_e : exprNodes (aeadKEncExpr ℓ Pt C encT idOf) ≤ 200 := by simp only [aeadKEncExpr, pkLitExpr, idKeyLitExpr, saltOfSlotAdExpr, opSym, opPure, opPtEncPk, exprNodes]; omega
+  have haK_d : exprNodes (aeadKDecExpr ℓ Pt C encT idOf) ≤ 250 := by simp only [aeadKDecExpr, eqWireSignalHdrExpr, lHeaderExpr, pkLitExpr, idKeyLitExpr, optBytesEqExpr, opSym, opPure, opPtEncPk, exprNodes_renameM', exprNodes]; omega
+  have haR_e : exprNodes (aeadREncExpr ℓ Pt C encT idOf) ≤ 300 := by have := haK_e; simp only [aeadREncExpr, saltOfSlotAdExpr, exprWkTop1, opSym, opPure, exprNodes_renameM', exprNodes]; omega
+  have haR_d : exprNodes (aeadRDecExpr ℓ Pt C encT idOf) ≤ 300 := by have := haK_d; simp only [aeadRDecExpr, saltOfSlotAdExpr, exprWkTop1, opSym, opPure, exprNodes_renameM', exprNodes]; omega
+  have hSalt : exprNodes (saltOfSlotAdExpr ℓ Pt C encT (Γ := [ReductionDsl.slotAdT]) (.var .zero)) ≤ 300 := by simp only [saltOfSlotAdExpr, exprNodes]; omega
+  have hEqAD : exprNodes (eqSlotAdExpr ℓ Pt C encT (Γ := [ReductionDsl.slotAdT.prod ReductionDsl.slotAdT]) (.fst (.var .zero)) (.snd (.var .zero))) ≤ 300 := by simp only [eqSlotAdExpr, eqFig8PubAdExpr, optPtEqExpr, eqLpubExpr, optBytesEqExpr, opPure, opPtEncPk, exprNodes_renameM', exprNodes]; omega
+  have hEqM : exprNodes (eqPlainExpr ℓ Pt C encT (Γ := [ReductionDsl.PlainT.prod ReductionDsl.PlainT]) (.fst (.var .zero)) (.snd (.var .zero))) ≤ 300 := by simp only [eqPlainExpr, opPure, exprNodes]; omega
+  have hEqC : exprNodes (eqWireSaltCtExpr ℓ Pt C encT (Γ := [ReductionDsl.wireSaltCtT.prod ReductionDsl.wireSaltCtT]) (.fst (.var .zero)) (.snd (.var .zero))) ≤ 300 := by simp only [eqWireSaltCtExpr, opPure, exprNodes]; omega
+  have hEqS : exprNodes (eqSaltExpr ℓ Pt C encT (Γ := [ReductionDsl.BV256.prod ReductionDsl.BV256]) (.fst (.var .zero)) (.snd (.var .zero))) ≤ 6 := by simp only [eqSaltExpr, opPure, exprNodes]; omega
+  rintro (o | o | o)
+  · cases o; exact haK_e.trans (by dsimp only [swOpN]; decide); exact haK_d.trans (by dsimp only [swOpN]; decide); exact hSalt; exact hEqAD; exact hEqM; exact hEqC; exact hEqS
+  · cases o; exact haR_e; exact haR_d; exact hSalt; exact hEqAD; exact hEqM; exact hEqC; exact hEqS
+  · cases o
+    · simp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim, CryptoGames.AEAD.Costed.wireOps, CryptoGames.AEAD.Costed.slotAdTy, Computational.Proofs.ReductionDsl.MacroLift.mapTy, Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN, lIdsExpr, opPure, exprNodes]; omega
+    · simp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim, CryptoGames.AEAD.Costed.wireOps, CryptoGames.AEAD.Costed.slotAdTy, Computational.Proofs.ReductionDsl.MacroLift.mapTy, Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN, lHeaderExpr, pkLitExpr, opPtEncPk, opPure, exprNodes]; omega
+    · simp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim, CryptoGames.AEAD.Costed.wireOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy, Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN, eqWireSignalHdrExpr, optBytesEqExpr, opPure, exprNodes_renameM', exprNodes]; omega
+    · simp only [swOpMacro, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, Sum.elim, CryptoGames.AEAD.Costed.wireOps, Computational.Proofs.ReductionDsl.MacroLift.mapTy, Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, swOpN, fitPlainExpr, opPure, exprNodes]; omega
 
 theorem slotSwSampMacro_tightCN_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     {ℓ : ℕ} (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) :
@@ -1040,106 +697,60 @@ theorem slotSwSampMacro_tightCN_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Z
   have hno : ∀ o, (tbl (.inl o)).isSome = false := fun _ => rfl
   have hpt : ∀ o, (tbl (.inr (.inl o))).isSome = true := fun _ => rfl
   have hsym : ∀ s, (tbl (.inr (.inr s))).isSome = true := fun _ => rfl
-  intro s
-  change tightCN tbl _ ≤ _
+  intro s; change tightCN tbl _ ≤ _
   rcases s with u | (_ | _ | (_ | _))
   · cases u
-    dsimp only [slotSwMacroBundle, CryptoGames.AEAD.Costed.slotOtccaIface,
-      ReductionDsl.Iface.withSamp, Sum.elim,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, slotSwSB]
-    simp only [sampleIdealComp, sampleU64Comp, lHeaderExpr,
-      signalEncodeSerOnlyExpr, pkLitExpr, idKeyLitExpr, saltOfSlotAdExpr, exprWkTop1,
-      Expr.renameM, ReductionDsl.liftRen, opSym, opPure, opPtEncPk, tightCN, tightEN, tightENP,
-      hno, hpt, hsym, Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-    omega
-  · dsimp only [slotSwMacroBundle, CryptoGames.AEAD.Costed.slotOtccaIface,
-      ReductionDsl.Iface.withSamp, Sum.elim,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, slotSwSB]
-    simp only [tightCN, tightEN, tightENP]; omega
-  · dsimp only [slotSwMacroBundle, CryptoGames.AEAD.Costed.slotOtccaIface,
-      ReductionDsl.Iface.withSamp, Sum.elim,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, slotSwSB]
-    simp only [tightCN, tightEN, tightENP]; omega
-  · dsimp only [slotSwMacroBundle, CryptoGames.AEAD.Costed.slotOtccaIface,
-      ReductionDsl.Iface.withSamp, Sum.elim,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, slotSwSB]
-    simp only [sampleMsgKeyComp, tightCN, tightEN, tightENP, Bool.and_self, ↓reduceIte]; omega
-  · dsimp only [slotSwMacroBundle, CryptoGames.AEAD.Costed.slotOtccaIface,
-      ReductionDsl.Iface.withSamp, Sum.elim,
-      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-      Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, slotSwSB]
-    simp only [tightCN, tightEN, tightENP]; omega
+    dsimp only [slotSwMacroBundle, CryptoGames.AEAD.Costed.slotOtccaIface, ReductionDsl.Iface.withSamp, Sum.elim, Computational.Proofs.ReductionDsl.MacroLift.mapTy, Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, slotSwSB]
+    simp only [sampleIdealComp, sampleU64Comp, lHeaderExpr, signalEncodeSerOnlyExpr, pkLitExpr, idKeyLitExpr, saltOfSlotAdExpr, exprWkTop1, Expr.renameM, ReductionDsl.liftRen, opSym, opPure, opPtEncPk, tightCN, tightEN, tightENP, hno, hpt, hsym, Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; omega
+  · simp only [slotSwMacroBundle, CryptoGames.AEAD.Costed.slotOtccaIface, ReductionDsl.Iface.withSamp, slotSwSB, tightCN, tightEN, tightENP]; omega
+  · simp only [slotSwMacroBundle, CryptoGames.AEAD.Costed.slotOtccaIface, ReductionDsl.Iface.withSamp, slotSwSB, tightCN, tightEN, tightENP]; omega
+  · simp only [slotSwMacroBundle, CryptoGames.AEAD.Costed.slotOtccaIface, ReductionDsl.Iface.withSamp, slotSwSB, sampleMsgKeyComp, tightCN, tightEN, tightENP, Bool.and_self, ↓reduceIte]; omega
+  · simp only [slotSwMacroBundle, CryptoGames.AEAD.Costed.slotOtccaIface, ReductionDsl.Iface.withSamp, slotSwSB, tightCN, tightEN, tightENP]; omega
 
 theorem slotSwQueryMacro_tightCN_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     {ℓ : ℕ} (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) :
     ∀ g, tightCN (fsTblAdv ℓ Pt C encT (SlotG Pt ℓ))
       ((slotSwMacroBundle (Pt := Pt) C ℓ encT idOf).queryMacro g) ≤ slotSwQB g := by
   rintro (_ | _) <;>
-    (dsimp only [slotSwMacroBundle, CryptoGames.AEAD.Costed.slotOtccaIface,
-       ReductionDsl.Iface.withSamp, Computational.Proofs.ReductionDsl.MacroLift.mapTy,
-       Computational.Proofs.ReductionDsl.FsAtomicBundles.swBaseTy, slotSwQB]
-     simp only [tightCN, tightEN, tightENP]; omega)
+    (simp only [slotSwMacroBundle, CryptoGames.AEAD.Costed.slotOtccaIface, ReductionDsl.Iface.withSamp, slotSwQB, tightCN, tightEN, tightENP]; omega)
 
 theorem slotSalt_init_nodes {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     {ℓ w : ℕ} (hw0 : 0 < w) (C : Crypto) (encT : Pt → PublicKey)
     (idOf : Party → IdentityKey) (qR m : ℕ) :
     compNodes (fsLiftRest1 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)
-      (reSampR (fsSampFn ℓ Pt w hw0) (fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT idOf qR m))).init ≤
-      2000 := by
-  let tbl := fsTblAdv ℓ Pt C encT (SlotG Pt ℓ)
-  dsimp only [fsLiftRest1, liftRestRed, liftRed, reSampR, inlRed]
-  rw [compNodes_inlR]
-  refine (compNodes_liftC_le_tightCN _ _ tbl
+      (reSampR (fsSampFn ℓ Pt w hw0) (fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT idOf qR m))).init ≤ 2000 := by
+  dsimp only [fsLiftRest1, liftRestRed, liftRed, reSampR, inlRed]; rw [compNodes_inlR]
+  refine (compNodes_liftC_le_tightCN _ _ (fsTblAdv ℓ Pt C encT (SlotG Pt ℓ))
     (fsTbl_postE_nodes (TEmbed.primL (sessPrimSpec ℓ Pt) (SlotG Pt ℓ))) _).trans ?_
   rw [tightCN_reSampC]
-  dsimp only [fsSlotSaltRedAtomic, compilePureRed, slotSaltRedProg, slotSaltInitC,
-    sampleSlotSeedC, emptySaltSlotStE, slotSwMacroBundle, compilePureComp, compilePureExpr,
-    compWkTop1, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
-  simp only [Comp.renameM, Expr.renameM,
-    tightCN, tightEN, tightENP, Bool.and_self, ↓reduceIte]
-  omega
+  dsimp only [fsSlotSaltRedAtomic, compilePureRed, slotSaltRedProg, slotSaltInitC, sampleSlotSeedC, emptySaltSlotStE, slotSwMacroBundle, compilePureComp, compilePureExpr, compWkTop1, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  simp only [Comp.renameM, Expr.renameM, tightCN, tightEN, tightENP, Bool.and_self, ↓reduceIte]; omega
 
 theorem slotSalt_finish_nodes {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     {ℓ w : ℕ} (hw0 : 0 < w) (C : Crypto) (encT : Pt → PublicKey)
     (idOf : Party → IdentityKey) (qR m : ℕ) :
     compNodes (fsLiftRest1 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)
-      (reSampR (fsSampFn ℓ Pt w hw0) (fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT idOf qR m))).finish ≤
-      20 := by
-  dsimp only [fsLiftRest1, liftRestRed, liftRed, reSampR, inlRed,
-    fsSlotSaltRedAtomic, compilePureRed, slotSaltRedProg, compilePureComp, compilePureExpr,
-    Expr.v1]
-  rw [compNodes_inlR]
-  simp only [liftC, liftE, reSampC, compNodes, exprNodes]
-  omega
-
+      (reSampR (fsSampFn ℓ Pt w hw0) (fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT idOf qR m))).finish ≤ 20 := by
+  dsimp only [fsLiftRest1, liftRestRed, liftRed, reSampR, inlRed, fsSlotSaltRedAtomic, compilePureRed, slotSaltRedProg, compilePureComp, compilePureExpr, Expr.v1]
+  rw [compNodes_inlR]; simp only [liftC, liftE, reSampC, compNodes, exprNodes]; omega
 
 theorem atomicFsOps_cost_pos {Pt : Type} {ℓ : ℕ} (C : Crypto) (encT : Pt → PublicKey) :
     ∀ o : (atomicFsOps ℓ Pt C encT).Op, 1 ≤ (atomicFsOps ℓ Pt C encT).cost o := by
   rintro (o | o | o)
   · show 1 ≤ o.cost ℓ
     cases o <;> simp only [ReductionDsl.AtomicPureOp.cost] <;>
-      first | omega | (exact Nat.le_trans (PNat.pos _) (Nat.le_add_right _ _))
-            | (exact PNat.pos _)
+      first | omega | (exact Nat.le_trans (PNat.pos _) (Nat.le_add_right _ _)) | (exact PNat.pos _)
   · cases o; show 1 ≤ 4; omega
-  · cases o <;> simp only [atomicFsOps, ReductionDsl.Ops.sum, Sum.elim,
-      ReductionDsl.AtomicSymOp.cost] <;> omega
+  · cases o <;> simp only [atomicFsOps, ReductionDsl.Ops.sum, Sum.elim, ReductionDsl.AtomicSymOp.cost] <;> omega
 
 theorem fsTblAdv_postLe {Pt : Type} {ℓ : ℕ} (C : Crypto) (encT : Pt → PublicKey)
     {ιW : Type} (W : OracleSpec ιW) :
     Computational.Proofs.ReductionDsl.OpQuery.PostLe (fsTblAdv ℓ Pt C encT W) := by
-  intro o h
-  rcases o with o | o | o
-  · simp [fsTblAdv, fsTbl, Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.sum,
-      Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.none'] at h
+  intro o h; rcases o with o | o | o
+  · simp [fsTblAdv, fsTbl, Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.sum, Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.none'] at h
   · cases o; show 1 + 4 ≤ 9 * 4; omega
   · have ho := atomicFsOps_cost_pos (Pt := Pt) (ℓ := ℓ) C encT (.inr (.inr o))
-    cases o <;>
-      (have hcost : ((fsTblAdv ℓ Pt C encT W (.inr (.inr _))).get h).post.cost = 1 := rfl;
-       omega)
+    cases o <;> (have hcost : ((fsTblAdv ℓ Pt C encT W (.inr (.inr _))).get h).post.cost = 1 := rfl; omega)
 
 theorem slotSalt_init_cost {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     {ℓ w : ℕ} (hw0 : 0 < w) (hℓ : ℓ < 10 ^ 6) (C : Crypto) (encT : Pt → PublicKey)
@@ -1149,25 +760,16 @@ theorem slotSalt_init_cost {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
       20 * (8000000 + 400 * qR) + 20 := by
   dsimp only [fsLiftRest1, liftRestRed, liftRed, reSampR, inlRed]
   rw [Computational.Proofs.ReductionDsl.OpQuery.Comp.inlR_cost, liftC_reSampC_cost]
-  have h20 := (Computational.Proofs.ReductionDsl.OpQuery.liftC_cost_le'
-    (I := slotOtccaTargetIface ℓ Pt)
-    (E := TEmbed.mid (sessPrimSpec ℓ Pt) (SlotG Pt ℓ))
-    (tbl := fsTblAdv ℓ Pt C encT (SlotG Pt ℓ))
-    (stbl := noStbl (slotOtccaTargetIface ℓ Pt))
-    (atomicFsOps_cost_pos C encT) (fsTblAdv_postLe C encT (SlotG Pt ℓ))
+  have h20 := (Computational.Proofs.ReductionDsl.OpQuery.liftC_cost_le' (I := slotOtccaTargetIface ℓ Pt)
+    (E := TEmbed.mid (sessPrimSpec ℓ Pt) (SlotG Pt ℓ)) (tbl := fsTblAdv ℓ Pt C encT (SlotG Pt ℓ))
+    (stbl := noStbl (slotOtccaTargetIface ℓ Pt)) (atomicFsOps_cost_pos C encT) (fsTblAdv_postLe C encT (SlotG Pt ℓ))
     (fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT idOf qR m).init).2
-  have hc : (fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT idOf qR m).init.cost ≤
-      8000000 + 400 * qR := by
-    refine (compilePureComp_cost_le (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
-      swOpCU slotSwSC slotSwQC
+  have hc : (fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT idOf qR m).init.cost ≤ 8000000 + 400 * qR := by
+    refine (compilePureComp_cost_le (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf) swOpCU slotSwSC slotSwQC
       (swOpMacro_cost_le C ℓ encT idOf hℓ) (slotSwSampMacro_cost_le C ℓ encT idOf hℓ)
       (slotSwQueryMacro_cost_le C ℓ encT idOf hℓ) _).trans ?_
-    have hc1 : ReductionDsl.bits 1 = 1 := rfl
-    have hmfj : maxForwardJumps = 25000 := rfl
-    dsimp only [slotSaltRedProg, slotSaltInitC, sampleSlotSeedC, emptySaltSlotStE,
-      CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, CryptoGames.OTCCA.Costed.otccaOps,
-      CryptoGames.AEAD.Costed.slotOtccaIface, Iface.withSamp, Expr.v0, Expr.v1,
-      compCostBound, exprCostBound, slotSwSC]
+    have hc1 : ReductionDsl.bits 1 = 1 := rfl; have hmfj : maxForwardJumps = 25000 := rfl
+    dsimp only [slotSaltRedProg, slotSaltInitC, sampleSlotSeedC, emptySaltSlotStE, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotOtccaIface, Iface.withSamp, Expr.v0, Expr.v1, compCostBound, exprCostBound, slotSwSC]
     simp only [hc1, hmfj]; split_ifs <;> omega
   omega
 
@@ -1175,9 +777,8 @@ theorem slotSalt_finish_cost {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt
     {ℓ w : ℕ} (hw0 : 0 < w) (C : Crypto) (encT : Pt → PublicKey)
     (idOf : Party → IdentityKey) (qR m : ℕ) :
     (fsLiftRest1 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)
-      (reSampR (fsSampFn ℓ Pt w hw0) (fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT idOf qR m))).finish.cost ≤
-      20 := by
-  exact Nat.le_of_ble_eq_true (by rfl : Nat.ble _ _ = true)
+      (reSampR (fsSampFn ℓ Pt w hw0) (fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT idOf qR m))).finish.cost ≤ 20 :=
+  Nat.le_of_ble_eq_true (by rfl : Nat.ble _ _ = true)
 
 theorem slotSalt_handle_cost {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     {ℓ w : ℕ} (hw0 : 0 < w) (hℓ : ℓ < 10 ^ 6) (C : Crypto) (encT : Pt → PublicKey)
@@ -1187,102 +788,44 @@ theorem slotSalt_handle_cost {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt
       20 * (5000000 + 200 * qR) + 20 := by
   dsimp only [fsLiftRest1, liftRestRed, liftRed, reSampR, inlRed]
   rw [Computational.Proofs.ReductionDsl.OpQuery.Comp.inlR_cost, liftC_reSampC_cost]
-  have h20 := (Computational.Proofs.ReductionDsl.OpQuery.liftC_cost_le'
-    (I := slotOtccaTargetIface ℓ Pt)
-    (E := TEmbed.mid (sessPrimSpec ℓ Pt) (SlotG Pt ℓ))
-    (tbl := fsTblAdv ℓ Pt C encT (SlotG Pt ℓ))
-    (stbl := noStbl (slotOtccaTargetIface ℓ Pt))
-    (atomicFsOps_cost_pos C encT) (fsTblAdv_postLe C encT (SlotG Pt ℓ))
+  have h20 := (Computational.Proofs.ReductionDsl.OpQuery.liftC_cost_le' (I := slotOtccaTargetIface ℓ Pt)
+    (E := TEmbed.mid (sessPrimSpec ℓ Pt) (SlotG Pt ℓ)) (tbl := fsTblAdv ℓ Pt C encT (SlotG Pt ℓ))
+    (stbl := noStbl (slotOtccaTargetIface ℓ Pt)) (atomicFsOps_cost_pos C encT) (fsTblAdv_postLe C encT (SlotG Pt ℓ))
     (fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT idOf qR m).handle).2
   have hmfj : maxForwardJumps = 25000 := rfl
-  have hj1 : m / 2 ≤ qR + 25002 := by omega
-  have hj2 : m / 2 + 1 ≤ qR + 25002 := by omega
-  have hb1 := bits_le_qR_add_15 hj1
-  have hb2 := bits_le_qR_add_15 hj2
-  have hl1 : ∀ {Γ}, compCostBound swOpCU slotSwSC slotSwQC
-      (otImplEncC (Pt := Pt) C clampedProtoSignalCodec ℓ encT idOf 1 1 (Γ := Γ)) ≤
-        3000000 + 50 * qR := by
-    intro Γ; refine (compCostBound_le_UB _ _ _ _).trans ?_
-    have hdiv : ℓ / 32 ≤ 31250 := by omega
-    dsimp only [otImplEncC, sampleSlotIdealC, isSomeE,
-      CryptoGames.Ratchet.LibsignalInst.Costed.encRE,
-      CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, CryptoGames.OTCCA.Costed.otccaOps,
-      CryptoGames.AEAD.Costed.slotOtccaIface, Iface.withSamp,
-      Expr.v0, Expr.v1, Expr.v2, Expr.v3, compCostBoundUB, exprCostBoundUB, swOpCU, slotSwSC]
-    omega
-  have hl2 : ∀ {Γ}, compCostBound swOpCU slotSwSC slotSwQC
-      (otImplDecC (Pt := Pt) C clampedProtoSignalCodec ℓ encT idOf 1 1 (Γ := Γ)) ≤
-        1000000 + 50 * qR := by
-    intro Γ; refine (compCostBound_le_UB _ _ _ _).trans ?_
-    dsimp only [otImplDecC, orE, CryptoGames.Ratchet.LibsignalInst.Costed.eqChalSomeE,
-      CryptoGames.Ratchet.LibsignalInst.Costed.eqADE,
-      CryptoGames.Ratchet.LibsignalInst.Costed.eqCE,
-      CryptoGames.Ratchet.LibsignalInst.Costed.decRE,
-      CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, CryptoGames.OTCCA.Costed.otccaOps,
-      Expr.v0, Expr.v1, Expr.v2, Expr.v3, compCostBoundUB, exprCostBoundUB, swOpCU]
-    omega
-  have hh := slotRedHandleC_cost_le (Pt := Pt) C ℓ encT idOf (m / 2) qR hb1 hb2
-    (otImplEncC C clampedProtoSignalCodec ℓ encT idOf 1 1)
-    (otImplDecC C clampedProtoSignalCodec ℓ encT idOf 1 1)
-    (slotSaltEncC C clampedProtoSignalCodec ℓ encT idOf 1 1 false qR)
-    (slotSaltDecC C clampedProtoSignalCodec ℓ encT idOf 1 1 false false qR)
-    hl1 hl2
-    (fun {Γ} => slotSaltEncC_cost_le (Pt := Pt) (Γ := Γ) C ℓ encT idOf false qR)
+  have hl1 : ∀ {Γ}, compCostBound swOpCU slotSwSC slotSwQC (otImplEncC (Pt := Pt) C clampedProtoSignalCodec ℓ encT idOf 1 1 (Γ := Γ)) ≤ 3000000 + 50 * qR := fun {Γ} =>
+    (compCostBound_le_UB _ _ _ _).trans (by
+      have : ℓ / 32 ≤ 31250 := by omega
+      dsimp only [otImplEncC, sampleSlotIdealC, isSomeE, CryptoGames.Ratchet.LibsignalInst.Costed.encRE, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, CryptoGames.OTCCA.Costed.otccaOps, CryptoGames.AEAD.Costed.slotOtccaIface, Iface.withSamp, Expr.v0, Expr.v1, Expr.v2, Expr.v3, compCostBoundUB, exprCostBoundUB, swOpCU, slotSwSC]; omega)
+  have hl2 : ∀ {Γ}, compCostBound swOpCU slotSwSC slotSwQC (otImplDecC (Pt := Pt) C clampedProtoSignalCodec ℓ encT idOf 1 1 (Γ := Γ)) ≤ 1000000 + 50 * qR := fun {Γ} =>
+    (compCostBound_le_UB _ _ _ _).trans (by
+      dsimp only [otImplDecC, orE, CryptoGames.Ratchet.LibsignalInst.Costed.eqChalSomeE, CryptoGames.Ratchet.LibsignalInst.Costed.eqADE, CryptoGames.Ratchet.LibsignalInst.Costed.eqCE, CryptoGames.Ratchet.LibsignalInst.Costed.decRE, CryptoGames.AEAD.Costed.saltWireOps, Ops.sum, CryptoGames.OTCCA.Costed.otccaOps, Expr.v0, Expr.v1, Expr.v2, Expr.v3, compCostBoundUB, exprCostBoundUB, swOpCU]; omega)
+  have hh := slotRedHandleC_cost_le (Pt := Pt) C ℓ encT idOf (m / 2) qR (bits_le_qR_add_15 (by omega)) (bits_le_qR_add_15 (by omega))
+    (otImplEncC C clampedProtoSignalCodec ℓ encT idOf 1 1) (otImplDecC C clampedProtoSignalCodec ℓ encT idOf 1 1)
+    (slotSaltEncC C clampedProtoSignalCodec ℓ encT idOf 1 1 false qR) (slotSaltDecC C clampedProtoSignalCodec ℓ encT idOf 1 1 false false qR)
+    hl1 hl2 (fun {Γ} => slotSaltEncC_cost_le (Pt := Pt) (Γ := Γ) C ℓ encT idOf false qR)
     (fun {Γ} => slotSaltDecC_cost_le (Pt := Pt) (Γ := Γ) C ℓ encT idOf false false qR)
-  have hc : (fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT idOf qR m).handle.cost ≤
-      5000000 + 200 * qR :=
-    (compilePureComp_cost_le (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
-      swOpCU slotSwSC slotSwQC
+  have hc : (fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT idOf qR m).handle.cost ≤ 5000000 + 200 * qR :=
+    (compilePureComp_cost_le (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf) swOpCU slotSwSC slotSwQC
       (swOpMacro_cost_le C ℓ encT idOf hℓ) (slotSwSampMacro_cost_le C ℓ encT idOf hℓ)
       (slotSwQueryMacro_cost_le C ℓ encT idOf hℓ) _).trans hh
   omega
-
 
 theorem slotSalt_handle_nodes {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     {ℓ w : ℕ} (hw0 : 0 < w) (C : Crypto) (encT : Pt → PublicKey)
     (idOf : Party → IdentityKey) (qR m : ℕ) :
     compNodes (fsLiftRest1 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)
-      (reSampR (fsSampFn ℓ Pt w hw0) (fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT idOf qR m))).handle ≤
-      4680 := by
+      (reSampR (fsSampFn ℓ Pt w hw0) (fsSlotSaltRedAtomic (Pt := Pt) C ℓ encT idOf qR m))).handle ≤ 4680 := by
   let tbl := fsTblAdv ℓ Pt C encT (SlotG Pt ℓ)
-  dsimp only [fsLiftRest1, liftRestRed, liftRed, reSampR, inlRed]
-  rw [compNodes_inlR]
-  refine (compNodes_liftC_le_tightCN _ _ tbl
-    (fsTbl_postE_nodes (TEmbed.primL (sessPrimSpec ℓ Pt) (SlotG Pt ℓ))) _).trans ?_
+  dsimp only [fsLiftRest1, liftRestRed, liftRed, reSampR, inlRed]; rw [compNodes_inlR]
+  refine (compNodes_liftC_le_tightCN _ _ tbl (fsTbl_postE_nodes (TEmbed.primL (sessPrimSpec ℓ Pt) (SlotG Pt ℓ))) _).trans ?_
   rw [tightCN_reSampC]
-  dsimp only [fsSlotSaltRedAtomic, compilePureRed,
-    Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle]
-  refine (tightCN_compilePureComp_le (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
-    tbl swOpB swOpN slotSwSB slotSwQB
-    (swOpMacro_tightEN_le C encT idOf (SlotG Pt ℓ))
-    (swOpMacro_exprNodes_le C encT idOf)
-    (slotSwSampMacro_tightCN_le C encT idOf)
-    (slotSwQueryMacro_tightCN_le C encT idOf) _).trans ?_
-  dsimp only [slotSaltRedProg, slotRedHandleC,
-    CryptoGames.Ratchet.LibsignalInst.Costed.slotRedEncC,
-    CryptoGames.Ratchet.LibsignalInst.Costed.slotRedDecC,
-    CryptoGames.Ratchet.LibsignalInst.Costed.querySlotEncC,
-    CryptoGames.Ratchet.LibsignalInst.Costed.querySlotDecC,
-    CryptoGames.Ratchet.LibsignalInst.Costed.leE,
-    CryptoGames.Ratchet.LibsignalInst.Costed.isSlotChalSaltE,
-    otImplEncC, otImplDecC, slotSaltEncC, slotSaltDecC,
-    CryptoGames.Ratchet.LibsignalInst.Costed.slotKeyOfC,
-    CryptoGames.Ratchet.LibsignalInst.Costed.sampleSlotMsgKeyC,
-    sampleSlotIdealC, isSomeE, orE,
-    CryptoGames.Ratchet.LibsignalInst.Costed.eqChalSomeE,
-    CryptoGames.Ratchet.LibsignalInst.Costed.eqADE,
-    CryptoGames.Ratchet.LibsignalInst.Costed.eqCE,
-    CryptoGames.Ratchet.LibsignalInst.Costed.eqSaltE,
-    CryptoGames.Ratchet.LibsignalInst.Costed.saltOfE,
-    CryptoGames.Ratchet.LibsignalInst.Costed.encKE,
-    CryptoGames.Ratchet.LibsignalInst.Costed.decKE,
-    CryptoGames.Ratchet.LibsignalInst.Costed.encRE,
-    CryptoGames.Ratchet.LibsignalInst.Costed.decRE,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-  simp only [Bool.false_eq_true, Bool.and_self, Bool.and_true, Bool.and_false, ↓reduceIte,
-    srcTightCN, srcTightEN, exprNoOp, srcExprN, swOpB, swOpN, slotSwSB, slotSwQB]
-  omega
-
+  dsimp only [fsSlotSaltRedAtomic, compilePureRed, Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle]
+  refine (tightCN_compilePureComp_le (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf) tbl swOpB swOpN slotSwSB slotSwQB
+    (swOpMacro_tightEN_le C encT idOf (SlotG Pt ℓ)) (swOpMacro_exprNodes_le C encT idOf)
+    (slotSwSampMacro_tightCN_le C encT idOf) (slotSwQueryMacro_tightCN_le C encT idOf) _).trans ?_
+  dsimp only [slotSaltRedProg, slotRedHandleC, CryptoGames.Ratchet.LibsignalInst.Costed.slotRedEncC, CryptoGames.Ratchet.LibsignalInst.Costed.slotRedDecC, CryptoGames.Ratchet.LibsignalInst.Costed.querySlotEncC, CryptoGames.Ratchet.LibsignalInst.Costed.querySlotDecC, CryptoGames.Ratchet.LibsignalInst.Costed.leE, CryptoGames.Ratchet.LibsignalInst.Costed.isSlotChalSaltE, otImplEncC, otImplDecC, slotSaltEncC, slotSaltDecC, CryptoGames.Ratchet.LibsignalInst.Costed.slotKeyOfC, CryptoGames.Ratchet.LibsignalInst.Costed.sampleSlotMsgKeyC, sampleSlotIdealC, isSomeE, orE, CryptoGames.Ratchet.LibsignalInst.Costed.eqChalSomeE, CryptoGames.Ratchet.LibsignalInst.Costed.eqADE, CryptoGames.Ratchet.LibsignalInst.Costed.eqCE, CryptoGames.Ratchet.LibsignalInst.Costed.eqSaltE, CryptoGames.Ratchet.LibsignalInst.Costed.saltOfE, CryptoGames.Ratchet.LibsignalInst.Costed.encKE, CryptoGames.Ratchet.LibsignalInst.Costed.decKE, CryptoGames.Ratchet.LibsignalInst.Costed.encRE, CryptoGames.Ratchet.LibsignalInst.Costed.decRE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
+  simp only [Bool.false_eq_true, Bool.and_self, Bool.and_true, Bool.and_false, ↓reduceIte, srcTightCN, srcTightEN, exprNoOp, srcExprN, swOpB, swOpN, slotSwSB, slotSwQB]; omega
 
 end NodesAndCost
 
@@ -1404,21 +947,8 @@ theorem slotSalt_hHandleEq {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
           (fun {Γ} => otImplDecC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 (Γ := Γ))
           (fun {Γ} => slotSaltEncC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 false (fsQ q) (Γ := Γ))
           (fun {Γ} => slotSaltDecC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 false false (fsQ q) (Γ := Γ)))) := by
-  have hRaw : slotRedHandleC (Pt := Pt) C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 (m / 2)
-        (otImplEncC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1)
-        (otImplDecC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1)
-        (slotSaltEncC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 false (fsQ q))
-        (slotSaltDecC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 false false (fsQ q)) =
-      slotRedHandleC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 (m / 2)
-        (fun {Γ} => otImplEncC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 (Γ := Γ))
-        (fun {Γ} => otImplDecC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 (Γ := Γ))
-        (fun {Γ} => slotSaltEncC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 false (fsQ q) (Γ := Γ))
-        (fun {Γ} => slotSaltDecC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 false false (fsQ q) (Γ := Γ)) := rfl
-  dsimp only [slotSaltRL0, fsLiftRest1, liftRestRed, liftRed, reSampR, inlRed, slotLiftCOpq,
-    slotLiftC, fsSlotSaltRedAtomic, compilePureRed,
-    Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle, slotSaltRedProg]
-  exact congrArg (fun c => Comp.inlR _ _ (liftC _ _ _ _ (reSampC _
-    (compilePureComp (slotSwMacroBundle C ℓ encT (idsOf idA idB)) c)))) hRaw
+  dsimp only [slotSaltRL0, fsLiftRest1, liftRestRed, liftRed, reSampR, inlRed, slotLiftCOpq, slotLiftC, fsSlotSaltRedAtomic, compilePureRed, Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle, slotSaltRedProg]
+  exact congrArg (fun c => Comp.inlR _ _ (liftC _ _ _ _ (reSampC _ (compilePureComp (slotSwMacroBundle C ℓ encT (idsOf idA idB)) c)))) rfl
 
 theorem slotSalt_hFinEq {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     {ℓ w : ℕ} (hw0 : 0 < w) (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey)

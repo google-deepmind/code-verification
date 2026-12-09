@@ -29,8 +29,8 @@ public section
 
 namespace LibsignalBinary.Proofs.Wire.Top
 
-open Carbon (Entails)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (Entails)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Proofs.Wire.Subtle (subtle_black_box_u8_sym_ok)
 open LibsignalBinary.Proofs.Wire.Prost (
   ProstCodeCtx

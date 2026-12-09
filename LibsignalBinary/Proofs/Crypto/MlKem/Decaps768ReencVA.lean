@@ -41,11 +41,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencVA
 
 open Arm64 (ConditionHolds leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails MachineRegs Reaches
   emp regsOwn ptsTo ptsToUninit subPState
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom
 )
@@ -107,7 +107,7 @@ theorem outSlots8_eq_ptsTo (base : BitVec 64) (f : Nat → List (BitVec 8))
       have hs0 : f (s + 0) = f s := rfl
       rw [← hs0, hlen0, BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_succ]
     have hs0 : f (s + 0) = f s := rfl
-    rw [hs0, Carbon.ptsTo_append (by rw [← hs0, hlen0, hlenM]; omega), ← hadd]
+    rw [hs0, AtomSep.ptsTo_append (by rw [← hs0, hlen0, hlenM]; omega), ← hadd]
 
 private theorem bne_countdown_true {c : Nat} (hc : c < 15) :
     ConditionHolds .NE (subPState (BitVec.ofNat 64 (16 - c)) 1#64) = true := by
@@ -126,7 +126,7 @@ private theorem reaches_of_cur_regs {onExit : ProcessOutcome → Prop} {pc : Bit
   h rb rfl
 
 private theorem affine_emp (P : SepProp) : P ⊢ emp := by
-  simpa [Carbon.sepConj_emp] using Carbon.sepConj_elim_right P emp
+  simpa [AtomSep.sepConj_emp] using AtomSep.sepConj_elim_right P emp
 
 private theorem reaches_frame {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P P' : SepProp} {post : BitVec 64 → SepProp}
@@ -410,7 +410,7 @@ theorem ser4ChunkAt_length (v16 : Poly16) (c : Nat) :
     (ser4ChunkAt v16 c).length = 8 := by
   unfold ser4ChunkAt
   rw [← serialize4_gpr_pack_eq]
-  exact Carbon.length_leBytes64 _
+  exact AtomSep.length_leBytes64 _
 
 section Ser4LoopIrred
 attribute [local irreducible] PolyVec128

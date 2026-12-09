@@ -35,13 +35,13 @@ namespace LibsignalBinary.Proofs.Common.AllocIfaceDefs
 
 open Arm64 (USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Entails
   ptsTo ptsToUninit sepConj_assoc sepConj_mono_left sepConj_mono_right
   pure_sepConj_elim_left pure_sepConj_intro_left
   bupd_mono bupd_frame_r ptsTo_uninit_of_full ptsToUninit_add
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund
@@ -81,21 +81,7 @@ mallocSlotsCost)`. -/
     block ptr req ∗
     heap (physAvail - allocPhys req) (slotsAvail - allocSlots req)
 
-theorem unifiedRdlAllocSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (maxReq : Nat) (allocPhys allocSlots : Nat → Nat)
-    (physAvail slotsAvail stackNeed : Nat) :
-    (unifiedRdlAllocSpec heap block maxReq allocPhys allocSlots
-      physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem unifiedRdlAllocSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (maxReq : Nat) (allocPhys allocSlots : Nat → Nat)
-    (physAvail slotsAvail stackNeed : Nat) :
-    (unifiedRdlAllocSpec heap block maxReq allocPhys allocSlots
-      physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames unifiedRdlAllocSpec
 
 theorem unifiedRdlAllocSpec_eq_rdlAllocSpec (heap : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
@@ -143,21 +129,7 @@ reallocSlotsCost, freePhysRefund)`. -/
     heap (physAvail - reallocPhys newReq + freeRefund oldReq)
       (slotsAvail - reallocSlots newReq)
 
-theorem unifiedRdlReallocSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (maxReq : Nat) (reallocPhys reallocSlots freeRefund : Nat → Nat)
-    (ptr : BitVec 64) (bs : List (BitVec 8)) (oldReq physAvail slotsAvail stackNeed : Nat) :
-    (unifiedRdlReallocSpec heap block maxReq reallocPhys reallocSlots freeRefund
-      ptr bs oldReq physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem unifiedRdlReallocSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (maxReq : Nat) (reallocPhys reallocSlots freeRefund : Nat → Nat)
-    (ptr : BitVec 64) (bs : List (BitVec 8)) (oldReq physAvail slotsAvail stackNeed : Nat) :
-    (unifiedRdlReallocSpec heap block maxReq reallocPhys reallocSlots freeRefund
-      ptr bs oldReq physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames unifiedRdlReallocSpec
 
 theorem unifiedRdlReallocSpec_eq_rdlReallocGrowSpec (heap : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp)
@@ -188,22 +160,6 @@ theorem unifiedRdlReallocSpec_eq_rdlReallocGrowSpec (heap : Nat → Nat → SepP
     block newPtr newReq ∗
     heap (physAvail - reallocPhys newReq) (slotsAvail - reallocSlots newReq)
 
-theorem unifiedRdlReallocNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (maxReq : Nat) (reallocPhys reallocSlots : Nat → Nat)
-    (ptr : BitVec 64) (bs : List (BitVec 8)) (oldReq physAvail slotsAvail stackNeed : Nat) :
-    (unifiedRdlReallocNoRefundSpec heap block maxReq reallocPhys reallocSlots
-      ptr bs oldReq physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem unifiedRdlReallocNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (maxReq : Nat) (reallocPhys reallocSlots : Nat → Nat)
-    (ptr : BitVec 64) (bs : List (BitVec 8)) (oldReq physAvail slotsAvail stackNeed : Nat) :
-    (unifiedRdlReallocNoRefundSpec heap block maxReq reallocPhys reallocSlots
-      ptr bs oldReq physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Parametric deallocation contract for `__rust_dealloc(ptr, size, align)`.
 Definitionally (`rfl`) equal to `freeBlockBudgetSpec` at `freeRefund := freePhysRefund`. -/
 @[expose] def unifiedRdlDeallocSpec (heap : Nat → Nat → SepProp)
@@ -218,17 +174,7 @@ Definitionally (`rfl`) equal to `freeBlockBudgetSpec` at `freeRefund := freePhys
   post := fun _rb _rb' =>
     heap (physAvail + freeRefund req) slotsAvail
 
-theorem unifiedRdlDeallocSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (freeRefund : Nat → Nat)
-    (ptr : BitVec 64) (req physAvail slotsAvail stackNeed : Nat) :
-    (unifiedRdlDeallocSpec heap block freeRefund ptr req physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem unifiedRdlDeallocSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (freeRefund : Nat → Nat)
-    (ptr : BitVec 64) (req physAvail slotsAvail stackNeed : Nat) :
-    (unifiedRdlDeallocSpec heap block freeRefund ptr req physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames unifiedRdlDeallocSpec
 
 theorem unifiedRdlDeallocSpec_eq_freeBlockBudgetSpec (heap : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp)
@@ -250,17 +196,7 @@ theorem unifiedRdlDeallocSpec_eq_freeBlockBudgetSpec (heap : Nat → Nat → Sep
   post := fun _rb _rb' =>
     heap physAvail slotsAvail
 
-theorem unifiedRdlDeallocNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (ptr : BitVec 64) (req physAvail slotsAvail stackNeed : Nat) :
-    (unifiedRdlDeallocNoRefundSpec heap block ptr req physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem unifiedRdlDeallocNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (ptr : BitVec 64) (req physAvail slotsAvail stackNeed : Nat) :
-    (unifiedRdlDeallocNoRefundSpec heap block ptr req physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames unifiedRdlDeallocNoRefundSpec
 
 /-! ## 2. Parametric `AllocIface` Structure & Derived Combinators -/
 

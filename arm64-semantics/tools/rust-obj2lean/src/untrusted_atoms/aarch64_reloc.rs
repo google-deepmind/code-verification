@@ -9,7 +9,7 @@
 //! (`[OUTSIDE TCB]`).
 //!
 //! Mirrors the word-patching and range-checking definitions in `Arm64/Trusted/Object/Reloc.lean`
-//! and `ProofLib/Core/ObjUnit.lean` (`Carbon.ObjLink`).
+//! and `ProofLib/Core/ObjUnit.lean` (`AtomSep.ObjLink`).
 
 use crate::trusted_common::RelocKind;
 

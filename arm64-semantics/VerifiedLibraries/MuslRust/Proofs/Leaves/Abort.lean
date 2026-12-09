@@ -34,8 +34,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 attribute [local simp]
   blockAppSigsUninitSpec_frameX16 blockAppSigsUninitSpec_frameX30

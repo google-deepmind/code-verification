@@ -27,8 +27,8 @@ namespace LibsignalBinary.Proofs.Protocol.SessionClone0
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsTo_append ptsToUninit_add ptsToUninit_zero ptsTo_uninit_of_full sepExists_intro sepExists_elim sepExists_mono sepExists_sepConj_left sepExists_sepConj_right sepImp_intro sepImp_mp pure_true pure_sepConj_elim_left sepConj_assoc emp_sepConj sepConj_emp sepConj_elim_left sepConj_mono_left sepConj_mono_right bupd_frame_r false_elim)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsTo_append ptsToUninit_add ptsToUninit_zero ptsTo_uninit_of_full sepExists_intro sepExists_elim sepExists_mono sepExists_sepConj_left sepExists_sepConj_right sepImp_intro sepImp_mp pure_true pure_sepConj_elim_left sepConj_assoc emp_sepConj sepConj_emp sepConj_elim_left sepConj_mono_left sepConj_mono_right bupd_frame_r false_elim)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memcpy_uninit_sym_ok)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
@@ -38,7 +38,7 @@ open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord RustVecU8Own P
 /-! ## 1. Shared Pure, Uninit, SIMD, & Byte-Relocation Helpers -/
 
 theorem pure_eq_emp {P : Prop} (h : P) : (⌜P⌝ : SepProp) = emp :=
-  (congrArg Carbon.pure (propext ⟨fun _ => trivial, fun _ => h⟩)).trans pure_true
+  (congrArg AtomSep.pure (propext ⟨fun _ => trivial, fun _ => h⟩)).trans pure_true
 theorem reaches_contradict_false {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {R : SepProp} {post : BitVec 64 → SepProp} (hf : R ⊢ ⌜False⌝) : Reaches onExit pc R post :=
   Reaches.mono_pre (Entails.trans hf (false_elim (⌜False⌝ ∗ emp))) (Reaches.pure_left False.elim)
 theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {A B C rest : SepProp} {P : Prop} {post : BitVec 64 → SepProp} (hk : P → Reaches onExit pc (A ∗ B ∗ C ∗ rest) post) : Reaches onExit pc (A ∗ B ∗ C ∗ ⌜P⌝ ∗ rest) post := by

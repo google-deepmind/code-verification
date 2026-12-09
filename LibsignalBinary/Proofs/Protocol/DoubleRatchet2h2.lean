@@ -49,13 +49,13 @@ namespace LibsignalBinary.Proofs.Protocol.DoubleRatchet2h2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
   Entails Reaches ReachesAt regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   ptsToUninit_add sepExists_intro
   pure_sepConj_intro_left sepConj_assoc emp_sepConj sepConj_mono_left sepConj_mono_right
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (
@@ -619,7 +619,7 @@ theorem reach_344_from_288 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         regsOwn r1) := by
   unfold ReachesAt
   have hdup_log : ctx ⊢ ctx ∗ ptsToU64 (pl.symAddr maxLogLevelFilterSym) .discarded 0#64 :=
-    Entails.trans (Entails.of_eq (Carbon.pers_dup ctx)) (sepConj_mono_right ctx hlog)
+    Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (sepConj_mono_right ctx hlog)
   refine Reaches.mono_pre (sepConj_mono_left _ hdup_log) ?_
   have hr0 : r0 = { r0 with sp := spF, x29 := spF + 384#64, x2 := ckPtr } := by
     cases r0; dsimp only at *; rw [hsp, hfp, hx2]

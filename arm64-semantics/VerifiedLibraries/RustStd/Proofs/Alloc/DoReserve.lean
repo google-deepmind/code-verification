@@ -36,7 +36,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 /-- Non-OOM initial-allocation contract for `RawVecInner::do_reserve_and_handle` on an empty
@@ -70,17 +70,7 @@ def doReserveFreshU8Spec (heap : Nat → Nat → SepProp) (block : BitVec 64 →
       heap (physAvail - Mallocng.Pure.mallocPhysCost newCap)
         (slotsAvail - Mallocng.Pure.mallocSlotsCost newCap)
 
-theorem doReserveFreshU8Spec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (doReserveFreshU8Spec heap block selfPtr oldPtr physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem doReserveFreshU8Spec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (doReserveFreshU8Spec heap block selfPtr oldPtr physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doReserveFreshU8Spec
 
 /-- Non-OOM growth contract for `RawVecInner::do_reserve_and_handle` on a non-empty `RawVecInner`
     (`1 ≤ oldCap`, `oldPtr ≠ 0#64`, `elem_align = 1#64`, `elem_size = 1#64`). -/
@@ -121,19 +111,7 @@ def doReserveGrowU8Spec (heap : Nat → Nat → SepProp) (block : BitVec 64 → 
       heap (physAvail - Mallocng.Pure.reallocPhysCost newCap + Mallocng.Pure.freePhysRefund oldCap)
         (slotsAvail - Mallocng.Pure.reallocSlotsCost newCap)
 
-theorem doReserveGrowU8Spec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (oldCap : Nat) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (doReserveGrowU8Spec heap block selfPtr oldPtr oldCap bs physAvail slotsAvail reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem doReserveGrowU8Spec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (oldCap : Nat) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (doReserveGrowU8Spec heap block selfPtr oldPtr oldCap bs physAvail slotsAvail reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doReserveGrowU8Spec
 
 private theorem req_sum_lt_pow64 {oldCap a b : Nat}
     (h : Pure.rawVecGrowCap oldCap (a + b) ≤ Mallocng.Pure.MAX_MALLOC_REQ) :

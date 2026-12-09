@@ -11,14 +11,15 @@ module
 
 public import ProofLib
 public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej0 -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
-import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Step
+public import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejKp -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Crypto.MlKem.AutoRejEngine -- proof-setup: allow-public-import
+meta import LibsignalBinary.Proofs.Crypto.MlKem.AutoRejEngine
 
 /-!
-# Kyber-1024 `dec2` `rej_sample` 24-Byte Chunk Proof (`subAtom 1001`) (`KyberSampleRej2`)
+# Kyber-1024 `dec2` `rej_sample` Multi-Chunk Proof (`subAtom 1001`) (`KyberSampleRej2`)
 
-Backward-induction 8-triple proof (`t = 7 .. 0`) and full `272`-halfword slot theorem `rejChunk24_dec2_seg_ok`
-for `rejInnerDec2SegAtom` (`LibsignalBinary`).
+`AutoRejEngine`-backed proof of all 8 triples (`t = 0..7`), single-chunk `step_rej_chunk_dec2`,
+and multi-chunk `step_rej_chunks_dec2` for `rejInnerDec2SegAtom` (`LibsignalBinary`).
 -/
 
 set_option autoImplicit false
@@ -27,737 +28,487 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej2
 
-open Arm64 (leBytes16)
+open Arm64 (PState)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Dfrac MachineRegs Reaches regsOwn ptsTo)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
-open CryptoGames.MLKEM (mlkemQ)
+open AtomSep (SepProp Dfrac MachineRegs Reaches regsOwn ptsTo)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (mlkemQ)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec (
-  rej12D1 rej12D2 rej12D2W32 rej12D1W32_truncate16 rej12D2W32_truncate16
-  parseRej12Triple parseRej12Chunk24 packHalfwordsLE rejWriteCandidates
+  rej12D1 rej12D2 parseRej12Triple parseRej12Triple_length_le_2 parseRej12Chunk24
+  packHalfwordsLE rejWriteCandidates rejChunkStepPure rejChunksFoldPure
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej0 (
-  rejInnerDec2SegAtom
-  RejInnerKeep rejInnerKeep_trans RejStageAt rejStage_after_strh rejStage_miss rejChunk24_of_t0
-  ptsTo_packHalfwords_cons ptsTo_merge_cand bind_regs_code
-  outBase_cur_bnd slot_outBase_bnd bv64_ofNat_shl1_add2 bv64_ofNat_add1 evalBitfield_bfi84_w32
-  d1_lt_of_ule d1_not_lt_of_not_ule d1_not_lt_of_hi d1_lt_of_not_hi
-  d1_not_lt_of_uge3329 d1_lt_of_not_uge3329
-  d2_lt_of_ule d2_not_lt_of_not_ule d2_not_lt_of_hi d2_lt_of_not_hi
-  d2_lt_of_ult3329 d2_not_lt_of_not_ult3329 d2_not_lt_of_uge3329 d2_lt_of_not_uge3329
+  rejInnerDec2SegAtom rejInnerDec2SegAtom_len
+)
+open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejKp (rejKpRegs)
+open LibsignalBinary.Proofs.Crypto.MlKem.AutoRejEngine (
+  rawD1_64 bv64_lsl1_ofNat bv64_add_ofNat bv64_add1_ofNat bv64_sub1_succ
+  trunc16_d1 trunc16_d2 rejWrite_triple_step parseTriple_len_step
+  decompose_chunk24 ptr_advance_24 merge_8_triples_write merge_8_triples_len
+  step_strh_imm0_gen step_strh_reg_gen close_rej_step_gen step_rej_chunks_gen
+  rej_d1_lt_of_ule_true rej_d1_not_lt_of_ule_false rej_d1_not_lt_of_hi_true rej_d1_lt_of_hi_false
+  rej_d1_not_lt_of_uge_true rej_d1_lt_of_uge_false
+  rej_d2_lt_of_ule_true rej_d2_not_lt_of_ule_false rej_d2_not_lt_of_hi_true rej_d2_lt_of_hi_false
+  rej_d2_not_lt_of_uge_true rej_d2_lt_of_uge_false rej_d2_lt_of_ult_true rej_d2_not_lt_of_ult_false
 )
 
-private theorem simd_eta (v : Carbon.SimdRegs) :
+private theorem simd_eta (v : AtomSep.SimdRegs) :
     ({ v0 := v.v0, v1 := v.v1, v2 := v.v2, v3 := v.v3, v4 := v.v4, v5 := v.v5, v6 := v.v6, v7 := v.v7,
        v8 := v.v8, v9 := v.v9, v10 := v.v10, v11 := v.v11, v12 := v.v12, v13 := v.v13, v14 := v.v14, v15 := v.v15,
        v16 := v.v16, v17 := v.v17, v18 := v.v18, v19 := v.v19, v20 := v.v20, v21 := v.v21, v22 := v.v22, v23 := v.v23,
-       v24 := v.v24, v25 := v.v25, v26 := v.v26, v27 := v.v27, v28 := v.v28, v29 := v.v29, v30 := v.v30, v31 := v.v31 } : Carbon.SimdRegs) = v := by
+       v24 := v.v24, v25 := v.v25, v26 := v.v26, v27 := v.v27, v28 := v.v28, v29 := v.v29, v30 := v.v30, v31 := v.v31 } : AtomSep.SimdRegs) = v := by
   cases v; rfl
 
-macro "prove_keep" : tactic => `(tactic|
-  (unfold RejInnerKeep;
-   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-           ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-   first | rfl | (symm; assumption) | exact simd_eta _))
+set_option maxRecDepth 200000 in
+private theorem step_triple0_dec2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (rb0 : MachineRegs) {dq : Dfrac} {slotPtr chunkPtr : BitVec 64}
+    {sampled : Nat} {rem x15 x16 x0 x17 x18 : BitVec 64} {pst : PState}
+    {hws : List (BitVec 16)}
+    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8)
+    {R : SepProp} {post : BitVec 64 → SepProp}
+    (hs : sampled < 256) (hhws : hws.length = 272)
+    (hnext : ∀ (x0' x17' x18' : BitVec 64) (pst' : PState),
+      let cs0 := parseRej12Triple b0 b1 b2
+      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x54#64)
+        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+          regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+            rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+            (BitVec.ofNat 64 cs0.length) x0' x17' x18' pst') ∗
+          ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+          ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws sampled cs0)) ∗ R) post) :
+    Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x18#64)
+      (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+        regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+          rem x15 x16 x0 x17 x18 pst) ∗
+        ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+        ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
+  unfold rejKpRegs
+  sym_chunk_steps to 0x2c
+  sym_branch hbr1
+  · have hd1 := rej_d1_not_lt_of_uge_true b0 b1 hbr1
+    sym_chunk_steps to 0x184
+    sym_branch hbr2
+    · have hd2 := rej_d2_lt_of_ult_true b1 b2 hbr2
+      refine step_strh_reg_gen rejInnerDec2SegAtom 0x4c .x17 .x15 .x16 slotPtr sampled 0 hws
+        (BitVec.ofNat 16 (rej12D2 b1 b2))
+        (by decide) (by rw [rejInnerDec2SegAtom_len]; omega) rfl (by decide) (by decide) (by decide)
+        (trunc16_d2 b1 b2) (by dsimp only [AtomSep.MachineRegs.readReg64]; rw [bv64_lsl1_ofNat sampled hs]; rfl) rfl (by omega) hhws ?_
+      sym_chunk_steps to 0x54
+      refine close_rej_step_gen rfl
+        (by rw [rejWrite_triple_step]; simp only [hd1, hd2, ↓reduceIte, Nat.add_zero])
+        (by dsimp only [rejKpRegs]; rw [parseTriple_len_step, bv64_lsl1_ofNat sampled hs]; simp only [hd1, hd2, ↓reduceIte, Nat.zero_add]; rfl)
+        (hnext _ _ _ _)
+    · have hd2 := rej_d2_not_lt_of_ult_false b1 b2 hbr2
+      sym_chunk_steps to 0x54
+      refine close_rej_step_gen rfl
+        (by rw [rejWrite_triple_step]; simp only [hd1, hd2, ↓reduceIte])
+        (by dsimp only [rejKpRegs]; rw [parseTriple_len_step, bv64_lsl1_ofNat sampled hs]; simp only [hd1, hd2, ↓reduceIte, Nat.add_zero]; rfl)
+        (hnext _ _ _ _)
+  · have hd1 := rej_d1_lt_of_uge_false b0 b1 hbr1
+    refine step_strh_imm0_gen rejInnerDec2SegAtom .x16 .x15 slotPtr sampled hws
+      (by rw [rejInnerDec2SegAtom_len]; omega) rfl (by decide) (by decide) (by decide)
+      (by dsimp only [AtomSep.MachineRegs.readReg64]; rw [bv64_lsl1_ofNat sampled hs]; rfl) (trunc16_d1 b0 b1) (by omega) hhws ?_
+    have hhws1 : (hws.set sampled (BitVec.ofNat 16 (rej12D1 b0 b1))).length = 272 := by simp [hhws]
+    sym_chunk_steps to 0x48
+    sym_branch hbr2
+    · have hd2 := rej_d2_not_lt_of_uge_true b1 b2 hbr2
+      refine close_rej_step_gen rfl
+        (by rw [rejWrite_triple_step]; simp only [hd1, hd2, ↓reduceIte])
+        (by dsimp only [rejKpRegs]; rw [parseTriple_len_step, bv64_lsl1_ofNat sampled hs]; simp only [hd1, hd2, ↓reduceIte, Nat.add_zero]; rfl)
+        (hnext _ _ _ _)
+    · have hd2 := rej_d2_lt_of_uge_false b1 b2 hbr2
+      refine step_strh_reg_gen rejInnerDec2SegAtom 0x4c .x17 .x15 .x16 slotPtr sampled 1
+        (hws.set sampled (BitVec.ofNat 16 (rej12D1 b0 b1))) (BitVec.ofNat 16 (rej12D2 b1 b2))
+        (by decide) (by rw [rejInnerDec2SegAtom_len]; omega) rfl (by decide) (by decide) (by decide)
+        (trunc16_d2 b1 b2) (by dsimp only [AtomSep.MachineRegs.readReg64]; rw [bv64_lsl1_ofNat sampled hs]; rfl) rfl (by omega) hhws1 ?_
+      sym_chunk_steps to 0x54
+      refine close_rej_step_gen rfl
+        (by rw [rejWrite_triple_step]; simp only [hd1, hd2, ↓reduceIte])
+        (by dsimp only [rejKpRegs]; rw [parseTriple_len_step, bv64_lsl1_ofNat sampled hs]; simp only [hd1, hd2, ↓reduceIte]; rfl)
+        (hnext _ _ _ _)
 
-private def hwD1_64 (b0 b1 : BitVec 8) : BitVec 64 :=
-  BitVec.zeroExtend 64 (BitVec.truncate 32
-    (b0.zeroExtend 64 &&& ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1) <<< 8) |||
-      (b1.zeroExtend 64 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1)) <<< 8))
+set_option maxRecDepth 200000 in
+private theorem step_triple1_dec2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (rb0 : MachineRegs) {dq : Dfrac} {slotPtr chunkPtr : BitVec 64}
+    {sampled acc : Nat} {rem x0 x17 x18 : BitVec 64} {pst : PState}
+    {hws : List (BitVec 16)} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8)
+    {R : SepProp} {post : BitVec 64 → SepProp}
+    (hs : sampled < 256) (hacc : acc ≤ 2) (hhws : hws.length = 272)
+    (hnext : ∀ (alt' : Bool) (x0' x17' x18' : BitVec 64) (pst' : PState),
+      let cs := parseRej12Triple b3 b4 b5
+      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + (if alt' then 0x1b0#64 else 0x7c#64))
+        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+          regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+            rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+            (BitVec.ofNat 64 (acc + cs.length)) x0' x17' x18' pst') ∗
+          ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+          ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws (sampled + acc) cs)) ∗ R) post) :
+    Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x54#64)
+      (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+        regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+          rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+          (BitVec.ofNat 64 acc) x0 x17 x18 pst) ∗
+        ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+        ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
+  rej_prove_t1 rejInnerDec2SegAtom rejInnerDec2SegAtom_len rejKpRegs .x15 .x16 .x18 .x17 b3 b4 b5 0x18c 0x68 0x1a4 0x1a8 0x1b0 0x78 0x64 x0 (BitVec.zeroExtend 64 b4) (rawD1_64 b3 b4)
 
-private def hwLsr4_64 (b1 : BitVec 8) : BitVec 64 :=
-  BitVec.zeroExtend 64 (BitVec.truncate 32
-    (if (Arm64.BitfieldOp.UBFM == Arm64.BitfieldOp.UBFM) = true then
-      BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 b1 >>> 4))
-    else if (Arm64.BitfieldOp.UBFM == Arm64.BitfieldOp.SBFM) = true then
-      BitVec.zeroExtend 64 ((BitVec.zeroExtend 32 b1).sshiftRight 4)
-    else
-      BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 b1 >>> 4 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 28 - 1)))))
+set_option maxRecDepth 200000 in
+private theorem step_triple2_dec2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (rb0 : MachineRegs) {dq : Dfrac} {slotPtr chunkPtr : BitVec 64}
+    {sampled acc : Nat} (alt : Bool) {rem x0 x17 x18 : BitVec 64} {pst : PState}
+    {hws : List (BitVec 16)} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8)
+    {R : SepProp} {post : BitVec 64 → SepProp}
+    (hs : sampled < 256) (hacc : acc ≤ 4) (hhws : hws.length = 272)
+    (hnext : ∀ (alt' : Bool) (x0' x17' x18' : BitVec 64) (pst' : PState),
+      let cs := parseRej12Triple b6 b7 b8
+      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + (if alt' then 0x1e8#64 else 0xa4#64))
+        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+          regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+            rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+            (BitVec.ofNat 64 (acc + cs.length)) x0' x17' x18' pst') ∗
+          ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+          ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws (sampled + acc) cs)) ∗ R) post) :
+    Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + (if alt then 0x1b0#64 else 0x7c#64))
+      (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+        regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+          rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+          (BitVec.ofNat 64 acc) x0 x17 x18 pst) ∗
+        ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+        ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
+  rej_prove_mid rejInnerDec2SegAtom rejInnerDec2SegAtom_len rejKpRegs .x15 .x16 .x18 .x17 b6 b7 b8 0x1c4 0x90 0x1dc 0x1e0 0x1e8 0xa0 0x8c 0x1c0 x0 (BitVec.zeroExtend 64 b7) (rawD1_64 b6 b7)
 
-private def hwD2_64 (b1 b2 : BitVec 8) : BitVec 64 :=
-  BitVec.zeroExtend 64 (BitVec.truncate 32 (hwLsr4_64 b1 ||| BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b2 <<< 4)))
+set_option maxRecDepth 200000 in
+private theorem step_triple3_dec2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (rb0 : MachineRegs) {dq : Dfrac} {slotPtr chunkPtr : BitVec 64}
+    {sampled acc : Nat} (alt : Bool) {rem x0 x17 x18 : BitVec 64} {pst : PState}
+    {hws : List (BitVec 16)} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8)
+    {R : SepProp} {post : BitVec 64 → SepProp}
+    (hs : sampled < 256) (hacc : acc ≤ 6) (hhws : hws.length = 272)
+    (hnext : ∀ (alt' : Bool) (x0' x17' x18' : BitVec 64) (pst' : PState),
+      let cs := parseRej12Triple b9 b10 b11
+      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + (if alt' then 0x220#64 else 0xcc#64))
+        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+          regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+            rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+            (BitVec.ofNat 64 (acc + cs.length)) x0' x17' x18' pst') ∗
+          ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+          ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws (sampled + acc) cs)) ∗ R) post) :
+    Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + (if alt then 0x1e8#64 else 0xa4#64))
+      (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+        regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+          rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+          (BitVec.ofNat 64 acc) x0 x17 x18 pst) ∗
+        ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+        ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
+  rej_prove_mid rejInnerDec2SegAtom rejInnerDec2SegAtom_len rejKpRegs .x15 .x16 .x18 .x17 b9 b10 b11 0x1fc 0xb8 0x214 0x218 0x220 0xc8 0xb4 0x1f8 x0 (BitVec.zeroExtend 64 b10) (rawD1_64 b9 b10)
 
-private theorem hwD1_w32_eq (b0 b1 : BitVec 8) :
-    (BitVec.truncate 32 (b0.zeroExtend 64 &&& ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1) <<< 8) |||
-      (b1.zeroExtend 64 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1)) <<< 8)) =
-    (Arm64.evalBitfield .W32 .BFM (b0.zeroExtend 64) (b1.zeroExtend 64) 24 3).truncate 32 := by
-  ext i _; dsimp only [Arm64.evalBitfield]; simp (config := { decide := true })
+set_option maxRecDepth 200000 in
+private theorem step_triple4_dec2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (rb0 : MachineRegs) {dq : Dfrac} {slotPtr chunkPtr : BitVec 64}
+    {sampled acc : Nat} (alt : Bool) {rem x0 x17 x18 : BitVec 64} {pst : PState}
+    {hws : List (BitVec 16)} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8)
+    {R : SepProp} {post : BitVec 64 → SepProp}
+    (hs : sampled < 256) (hacc : acc ≤ 8) (hhws : hws.length = 272)
+    (hnext : ∀ (alt' : Bool) (x0' x17' x18' : BitVec 64) (pst' : PState),
+      let cs := parseRej12Triple b12 b13 b14
+      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + (if alt' then 0x258#64 else 0xf4#64))
+        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+          regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+            rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+            (BitVec.ofNat 64 (acc + cs.length)) x0' x17' x18' pst') ∗
+          ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+          ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws (sampled + acc) cs)) ∗ R) post) :
+    Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + (if alt then 0x220#64 else 0xcc#64))
+      (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+        regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+          rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+          (BitVec.ofNat 64 acc) x0 x17 x18 pst) ∗
+        ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+        ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
+  rej_prove_mid rejInnerDec2SegAtom rejInnerDec2SegAtom_len rejKpRegs .x15 .x16 .x18 .x17 b12 b13 b14 0x234 0xe0 0x24c 0x250 0x258 0xf0 0xdc 0x230 x0 (BitVec.zeroExtend 64 b13) (rawD1_64 b12 b13)
 
-private theorem hwD1_u16_eq (b0 b1 : BitVec 8) :
-    (hwD1_64 b0 b1).truncate 16 = BitVec.ofNat 16 (rej12D1 b0 b1) := by
-  have h16 : (hwD1_64 b0 b1).truncate 16 =
-      ((Arm64.evalBitfield .W32 .BFM (b0.zeroExtend 64) (b1.zeroExtend 64) 24 3).truncate 32).truncate 16 := by
-    rw [← hwD1_w32_eq]; ext i _; dsimp only [hwD1_64]; simp [BitVec.truncate]
-  rw [h16, evalBitfield_bfi84_w32, rej12D1W32_truncate16]
+set_option maxRecDepth 200000 in
+private theorem step_triple5_dec2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (rb0 : MachineRegs) {dq : Dfrac} {slotPtr chunkPtr : BitVec 64}
+    {sampled acc : Nat} (alt : Bool) {rem x0 x17 x18 : BitVec 64} {pst : PState}
+    {hws : List (BitVec 16)} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8)
+    {R : SepProp} {post : BitVec 64 → SepProp}
+    (hs : sampled < 256) (hacc : acc ≤ 10) (hhws : hws.length = 272)
+    (hnext : ∀ (alt' : Bool) (x0' x17' x18' : BitVec 64) (pst' : PState),
+      let cs := parseRej12Triple b15 b16 b17
+      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + (if alt' then 0x290#64 else 0x11c#64))
+        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+          regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+            rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+            (BitVec.ofNat 64 (acc + cs.length)) x0' x17' x18' pst') ∗
+          ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+          ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws (sampled + acc) cs)) ∗ R) post) :
+    Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + (if alt then 0x258#64 else 0xf4#64))
+      (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+        regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+          rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+          (BitVec.ofNat 64 acc) x0 x17 x18 pst) ∗
+        ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+        ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
+  rej_prove_mid rejInnerDec2SegAtom rejInnerDec2SegAtom_len rejKpRegs .x15 .x16 .x0 .x17 b15 b16 b17 0x270 0x10c 0x284 0x288 0x290 0x118 0x108 0x26c (rawD1_64 b15 b16) (BitVec.zeroExtend 64 b16) (BitVec.zeroExtend 64 b17)
 
-private theorem hwD2_w32_eq (b1 b2 : BitVec 8) :
-    BitVec.truncate 32 (hwLsr4_64 b1 ||| BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b2 <<< 4)) = rej12D2W32 b1 b2 := by
-  ext i hi; dsimp only [hwLsr4_64, rej12D2W32]; simp (config := { decide := true })
-  rcases (by omega : i < 4 ∨ 4 ≤ i) with hlt4 | hge4
-  · have h1 : 4 + i < 64 := by omega
-    have h2 : 4 + i < 32 := by omega
-    simp [h1, h2]
-  · have hb : b1.getLsbD (4 + i) = false := BitVec.getLsbD_of_ge b1 (4 + i) (by omega)
-    simp [hb]
+set_option maxRecDepth 200000 in
+private theorem step_triple6_dec2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (rb0 : MachineRegs) {dq : Dfrac} {slotPtr chunkPtr : BitVec 64}
+    {sampled acc : Nat} (alt : Bool) {rem x0 x17 x18 : BitVec 64} {pst : PState}
+    {hws : List (BitVec 16)} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8)
+    {R : SepProp} {post : BitVec 64 → SepProp}
+    (hs : sampled < 256) (hacc : acc ≤ 12) (hhws : hws.length = 272)
+    (hnext : ∀ (alt' : Bool) (x0' x17' x18' : BitVec 64) (pst' : PState),
+      let cs := parseRej12Triple b18 b19 b20
+      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + (if alt' then 0x2c8#64 else 0x144#64))
+        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+          regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+            rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+            (BitVec.ofNat 64 (acc + cs.length)) x0' x17' x18' pst') ∗
+          ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+          ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws (sampled + acc) cs)) ∗ R) post) :
+    Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + (if alt then 0x290#64 else 0x11c#64))
+      (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+        regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+          rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+          (BitVec.ofNat 64 acc) x0 x17 x18 pst) ∗
+        ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+        ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
+  rej_prove_mid rejInnerDec2SegAtom rejInnerDec2SegAtom_len rejKpRegs .x15 .x16 .x0 .x17 b18 b19 b20 0x2a8 0x134 0x2bc 0x2c0 0x2c8 0x140 0x130 0x2a4 (rawD1_64 b18 b19) (BitVec.zeroExtend 64 b19) (BitVec.zeroExtend 64 b20)
 
-private theorem hwD2_u16_eq (b1 b2 : BitVec 8) :
-    (hwD2_64 b1 b2).truncate 16 = BitVec.ofNat 16 (rej12D2 b1 b2) := by
-  have h16 : (hwD2_64 b1 b2).truncate 16 = (rej12D2W32 b1 b2).truncate 16 := by
-    rw [← hwD2_w32_eq]; ext i _; dsimp only [hwD2_64]; simp [BitVec.truncate]
-  rw [h16, rej12D2W32_truncate16]
-
-private theorem parseRej12Triple_def (b0 b1 b2 : BitVec 8) :
-    parseRej12Triple b0 b1 b2 =
-      (if rej12D1 b0 b1 < mlkemQ then [rej12D1 b0 b1] else []) ++
-      (if rej12D2 b1 b2 < mlkemQ then [rej12D2 b1 b2] else []) := rfl
-
-private theorem hw_d1_ule (b0 b1 : BitVec 8)
-    (h : (BitVec.truncate 32 (b0.zeroExtend 64 &&& ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1) <<< 8) |||
-      (b1.zeroExtend 64 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1)) <<< 8)) ≤ BitVec.truncate 32 3328#64) :
-    rej12D1 b0 b1 < mlkemQ := by rw [hwD1_w32_eq] at h; exact d1_lt_of_ule b0 b1 h
-
-private theorem hw_d1_not_ule (b0 b1 : BitVec 8)
-    (h : ¬ ((BitVec.truncate 32 (b0.zeroExtend 64 &&& ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1) <<< 8) |||
-      (b1.zeroExtend 64 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1)) <<< 8)) ≤ BitVec.truncate 32 3328#64)) :
-    ¬ (rej12D1 b0 b1 < mlkemQ) := by rw [hwD1_w32_eq] at h; exact d1_not_lt_of_not_ule b0 b1 h
-
-private theorem hw_d1_hi (b0 b1 : BitVec 8)
-    (h : BitVec.truncate 32 3328#64 < (BitVec.truncate 32 (b0.zeroExtend 64 &&& ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1) <<< 8) |||
-      (b1.zeroExtend 64 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1)) <<< 8))) :
-    ¬ (rej12D1 b0 b1 < mlkemQ) := by rw [hwD1_w32_eq] at h; exact d1_not_lt_of_hi b0 b1 h
-
-private theorem hw_d1_not_hi (b0 b1 : BitVec 8)
-    (h : ¬ (BitVec.truncate 32 3328#64 < (BitVec.truncate 32 (b0.zeroExtend 64 &&& ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1) <<< 8) |||
-      (b1.zeroExtend 64 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1)) <<< 8)))) :
-    rej12D1 b0 b1 < mlkemQ := by rw [hwD1_w32_eq] at h; exact d1_lt_of_not_hi b0 b1 h
-
-private theorem hw_d1_uge3329 (b0 b1 : BitVec 8)
-    (h : BitVec.truncate 32 3329#64 ≤ (BitVec.truncate 32 (b0.zeroExtend 64 &&& ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1) <<< 8) |||
-      (b1.zeroExtend 64 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1)) <<< 8))) :
-    ¬ (rej12D1 b0 b1 < mlkemQ) := by rw [hwD1_w32_eq] at h; exact d1_not_lt_of_uge3329 b0 b1 h
-
-private theorem hw_d1_not_uge3329 (b0 b1 : BitVec 8)
-    (h : ¬ (BitVec.truncate 32 3329#64 ≤ (BitVec.truncate 32 (b0.zeroExtend 64 &&& ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1) <<< 8) |||
-      (b1.zeroExtend 64 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 4 - 1)) <<< 8)))) :
-    rej12D1 b0 b1 < mlkemQ := by rw [hwD1_w32_eq] at h; exact d1_lt_of_not_uge3329 b0 b1 h
-
-private theorem hw_d2_ule (b1 b2 : BitVec 8)
-    (h : BitVec.truncate 32 (hwLsr4_64 b1 |||
-      BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b2 <<< 4)) ≤ BitVec.truncate 32 3328#64) :
-    rej12D2 b1 b2 < mlkemQ := by rw [hwD2_w32_eq] at h; exact d2_lt_of_ule b1 b2 h
-
-private theorem hw_d2_not_ule (b1 b2 : BitVec 8)
-    (h : ¬ (BitVec.truncate 32 (hwLsr4_64 b1 |||
-      BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b2 <<< 4)) ≤ BitVec.truncate 32 3328#64)) :
-    ¬ (rej12D2 b1 b2 < mlkemQ) := by rw [hwD2_w32_eq] at h; exact d2_not_lt_of_not_ule b1 b2 h
-
-private theorem hw_d2_hi (b1 b2 : BitVec 8)
-    (h : BitVec.truncate 32 3328#64 < BitVec.truncate 32 (hwLsr4_64 b1 |||
-      BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b2 <<< 4))) :
-    ¬ (rej12D2 b1 b2 < mlkemQ) := by rw [hwD2_w32_eq] at h; exact d2_not_lt_of_hi b1 b2 h
-
-private theorem hw_d2_not_hi (b1 b2 : BitVec 8)
-    (h : ¬ (BitVec.truncate 32 3328#64 < BitVec.truncate 32 (hwLsr4_64 b1 |||
-      BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b2 <<< 4)))) :
-    rej12D2 b1 b2 < mlkemQ := by rw [hwD2_w32_eq] at h; exact d2_lt_of_not_hi b1 b2 h
-
-private theorem hw_d2_ult3329 (b1 b2 : BitVec 8)
-    (h : BitVec.truncate 32 (hwLsr4_64 b1 |||
-      BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b2 <<< 4)) < BitVec.truncate 32 3329#64) :
-    rej12D2 b1 b2 < mlkemQ := by rw [hwD2_w32_eq] at h; exact d2_lt_of_ult3329 b1 b2 h
-
-private theorem hw_d2_not_ult3329 (b1 b2 : BitVec 8)
-    (h : ¬ (BitVec.truncate 32 (hwLsr4_64 b1 |||
-      BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b2 <<< 4)) < BitVec.truncate 32 3329#64)) :
-    ¬ (rej12D2 b1 b2 < mlkemQ) := by rw [hwD2_w32_eq] at h; exact d2_not_lt_of_not_ult3329 b1 b2 h
-
-private theorem hw_d2_uge3329 (b1 b2 : BitVec 8)
-    (h : BitVec.truncate 32 3329#64 ≤ BitVec.truncate 32 (hwLsr4_64 b1 |||
-      BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b2 <<< 4))) :
-    ¬ (rej12D2 b1 b2 < mlkemQ) := by rw [hwD2_w32_eq] at h; exact d2_not_lt_of_uge3329 b1 b2 h
-
-private theorem hw_d2_not_uge3329 (b1 b2 : BitVec 8)
-    (h : ¬ (BitVec.truncate 32 3329#64 ≤ BitVec.truncate 32 (hwLsr4_64 b1 |||
-      BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b2 <<< 4)))) :
-    rej12D2 b1 b2 < mlkemQ := by rw [hwD2_w32_eq] at h; exact d2_lt_of_not_uge3329 b1 b2 h
-
-private theorem rejDec2_t7_d2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr outBase : BitVec 64} {dq : Dfrac} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8) (trackB : Bool) :
-    RejStageAt onExit rejInnerDec2SegAtom pl bufPtr outBase dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] 1
-      (if trackB then 0x2e8#64 else 0x15c#64) (if rej12D2 b22 b23 < mlkemQ then [rej12D2 b22 b23] else []) (fun r => r.x17 = b22.zeroExtend 64 ∧ r.x18 = b23.zeroExtend 64) := by
-  intro k remWs hrem hk hbase rb R post hx13 hx15 hx16 ⟨hx17, hx18⟩ hcont
-  have hbnd := outBase_cur_bnd (by omega) hk hbase
-  have hhit : rej12D2 b22 b23 < mlkemQ → ∀ rbC : MachineRegs, RejInnerKeep rb rbC →
-      rbC.x15 = outBase → rbC.x16 = BitVec.ofNat 64 k → rbC.x17 = hwD2_64 b22 b23 →
-      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x2f8#64)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rbC ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-          ptsTo (outBase + (BitVec.ofNat 64 k <<< 1)) .full (packHalfwordsLE remWs) ∗ R) post := by
-    intro hy rbC hkC h15C h16C h17C; simp only [hy, ↓reduceIte, List.length_singleton] at hcont
-    have hrbC : rbC = { rbC with x15 := outBase, x16 := BitVec.ofNat 64 k, x17 := hwD2_64 b22 b23 } := by
-      cases rbC; dsimp only at *; subst h15C h16C h17C; rfl
-    rw [hrbC]; clear hrbC
-    cases remWs with
-    | nil => simp at hrem
-    | cons w ws =>
-      rw [ptsTo_packHalfwords_cons hbnd]; sym_step; sym_step; sym_step; try simp only [BitVec.add_zero]
-      refine bind_regs_code fun rb' hrb' => ?_
-      have hm := ptsTo_merge_cand (w := w) (c := rej12D2 b22 b23) (cs := []) hbnd
-      refine Carbon.Reaches.mono_pre ?_ (hcont rb' (rejInnerKeep_trans hkC (by rw [hrb']; prove_keep))
-        (by rw [hrb']) (by rw [hrb']; exact bv64_ofNat_add1 k))
-      have htr : leBytes16 _ = leBytes16 (BitVec.ofNat 16 (rej12D2 b22 b23)) := congrArg leBytes16 (hwD2_u16_eq b22 b23)
-      rw [htr, bv64_ofNat_shl1_add2, ← hm]; dsimp only [rejWriteCandidates]; sep_perm
-  have hrb : rb = { rb with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x17 := b22.zeroExtend 64, x18 := b23.zeroExtend 64 } := by
-    cases rb; dsimp only at *; subst hx13 hx15 hx16 hx17 hx18; rfl
-  rw [hrb]; clear hrb hx15 hx16 hx17 hx18
-  cases trackB <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> (sym_steps; sym_branch hhi)
-  · simp only [decide_eq_true_eq] at hhi; have hn := hw_d2_hi b22 b23 hhi; try simp only [BitVec.add_zero]
-    simp only [hn, ↓reduceIte, List.length_nil, Nat.add_zero, rejWriteCandidates] at hcont
-    exact bind_regs_code fun rb' hrb' => Carbon.Reaches.mono_pre (by sep_perm) (hcont rb' (by rw [hrb']; prove_keep) (by rw [hrb']) (by rw [hrb']))
-  · simp only [decide_eq_false_iff_not] at hhi; sym_step
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d2_not_hi b22 b23 hhi) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl))
-  · simp only [decide_eq_true_eq] at hhi; have hn := hw_d2_hi b22 b23 hhi; try simp only [BitVec.add_zero]
-    simp only [hn, ↓reduceIte, List.length_nil, Nat.add_zero, rejWriteCandidates] at hcont
-    exact bind_regs_code fun rb' hrb' => Carbon.Reaches.mono_pre (by sep_perm) (hcont rb' (by rw [hrb']; prove_keep) (by rw [hrb']) (by rw [hrb']))
-  · simp only [decide_eq_false_iff_not] at hhi
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d2_not_hi b22 b23 hhi) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl))
-private theorem rejDec2_t7 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr outBase : BitVec 64} {dq : Dfrac} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8) (trackB : Bool) :
-    RejStageAt onExit rejInnerDec2SegAtom pl bufPtr outBase dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] 2
-      (if trackB then 0x2c8#64 else 0x144#64) (parseRej12Triple b21 b22 b23) (fun _ => True) := by
-  intro k remWs hrem hk hbase rb R post hx13 hx15 hx16 _ hcont
-  have hbnd := outBase_cur_bnd (by omega) hk hbase
-  rw [parseRej12Triple_def b21 b22 b23] at hcont
-  have hhit : rej12D1 b21 b22 < mlkemQ → ∀ rbC : MachineRegs, RejInnerKeep rb rbC →
-      rbC.x13 = bufPtr + 11#64 → rbC.x15 = outBase → rbC.x16 = BitVec.ofNat 64 k →
-      rbC.x0 = hwD1_64 b21 b22 → rbC.x17 = b22.zeroExtend 64 → rbC.x18 = b23.zeroExtend 64 →
+set_option maxRecDepth 200000 in
+private theorem step_triple7_dec2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (rb0 : MachineRegs) {dq : Dfrac} {slotPtr chunkPtr : BitVec 64}
+    {sampled acc : Nat} (alt : Bool) {rem x0 x17 x18 : BitVec 64} {pst : PState}
+    {hws : List (BitVec 16)} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8)
+    {R : SepProp} {post : BitVec 64 → SepProp}
+    (hs : sampled < 256) (hacc : acc ≤ 14) (hhws : hws.length = 272)
+    (hnext : ∀ (x0' x17' x18' : BitVec 64) (pst' : PState),
+      let cs := parseRej12Triple b21 b22 b23
+      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0#64)
+        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+          regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+            rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+            (BitVec.ofNat 64 (acc + cs.length)) x0' x17' x18' pst') ∗
+          ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+          ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws (sampled + acc) cs)) ∗ R) post) :
+    Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + (if alt then 0x2c8#64 else 0x144#64))
+      (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+        regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+          rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+          (BitVec.ofNat 64 acc) x0 x17 x18 pst) ∗
+        ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+        ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
+  have hS1 : rej12D1 b21 b22 < mlkemQ → ∀ (pst1 : PState),
       Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x2e0#64)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rbC ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-          ptsTo (outBase + (BitVec.ofNat 64 k <<< 1)) .full (packHalfwordsLE remWs) ∗ R) post := by
-    intro hy rbC hkC h13C h15C h16C hd1C h17C h18C; simp only [hy, ↓reduceIte, List.singleton_append] at hcont
-    have hrbC : rbC = { rbC with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x0 := hwD1_64 b21 b22, x17 := b22.zeroExtend 64, x18 := b23.zeroExtend 64 } := by
-      cases rbC; dsimp only at *; subst h13C h15C h16C hd1C h17C h18C; rfl
-    rw [hrbC]; clear hrbC
-    cases remWs with
-    | nil => simp at hrem
-    | cons w ws =>
-      simp only [List.length_cons] at hrem hk; rw [ptsTo_packHalfwords_cons hbnd]; sym_step; sym_step
-      refine bind_regs_code fun rbM hrbM => Carbon.Reaches.mono_pre ?_ (rejStage_after_strh (rb0 := rb) (rbM := rbM) (dq := dq) (R := R) (w := w) (ws := ws) (rejDec2_t7_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 true) (by omega) hk hbase (rejInnerKeep_trans hkC (by rw [hrbM]; prove_keep)) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) ⟨by rw [hrbM], by rw [hrbM]⟩ (hwD1_u16_eq b21 b22) hcont); sep_perm
-  have hrb : rb = { rb with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k } := by
-    cases rb; dsimp only at *; subst hx13 hx15 hx16; rfl
-  rw [hrb]; clear hrb hx15 hx16
-  cases trackB <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> (sym_steps; sym_branch hc)
-  · simp only [decide_eq_true_eq] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d1_ule b21 b22 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl) (by rw [hrbC]) (by rw [hrbC]))
-  · simp only [decide_eq_false_iff_not] at hc; have hn := hw_d1_not_ule b21 b22 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t7_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) ⟨by rw [hrbC], by rw [hrbC]⟩ hcont); sep_perm
-  · simp only [decide_eq_true_eq] at hc; have hn := hw_d1_hi b21 b22 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t7_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) ⟨by rw [hrbC], by rw [hrbC]⟩ hcont); sep_perm
-  · simp only [decide_eq_false_iff_not] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d1_not_hi b21 b22 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl) (by rw [hrbC]) (by rw [hrbC]))
-private theorem rejDec2_t6_d2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr outBase : BitVec 64} {dq : Dfrac} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8) (trackB : Bool) :
-    RejStageAt onExit rejInnerDec2SegAtom pl bufPtr outBase dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] 3
-      (if trackB then 0x2b0#64 else 0x134#64) ((if rej12D2 b19 b20 < mlkemQ then [rej12D2 b19 b20] else []) ++ (parseRej12Triple b21 b22 b23)) (fun r => r.x17 = b19.zeroExtend 64 ∧ r.x18 = b20.zeroExtend 64) := by
-  intro k remWs hrem hk hbase rb R post hx13 hx15 hx16 ⟨hx17, hx18⟩ hcont
-  have hbnd := outBase_cur_bnd (by omega) hk hbase
-  have hhit : rej12D2 b19 b20 < mlkemQ → ∀ rbC : MachineRegs, RejInnerKeep rb rbC →
-      rbC.x13 = bufPtr + 11#64 → rbC.x15 = outBase → rbC.x16 = BitVec.ofNat 64 k → rbC.x17 = hwD2_64 b19 b20 →
-      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x2c0#64)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rbC ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-          ptsTo (outBase + (BitVec.ofNat 64 k <<< 1)) .full (packHalfwordsLE remWs) ∗ R) post := by
-    intro hy rbC hkC h13C h15C h16C h17C; simp only [hy, ↓reduceIte, List.singleton_append] at hcont
-    have hrbC : rbC = { rbC with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x17 := hwD2_64 b19 b20 } := by
-      cases rbC; dsimp only at *; subst h13C h15C h16C h17C; rfl
-    rw [hrbC]; clear hrbC
-    cases remWs with
-    | nil => simp at hrem
-    | cons w ws =>
-      simp only [List.length_cons] at hrem hk; rw [ptsTo_packHalfwords_cons hbnd]; sym_step; sym_step
-      refine bind_regs_code fun rbM hrbM => Carbon.Reaches.mono_pre ?_ (rejStage_after_strh (rb0 := rb) (rbM := rbM) (dq := dq) (R := R) (w := w) (ws := ws) (rejDec2_t7 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 true) (by omega) hk hbase (rejInnerKeep_trans hkC (by rw [hrbM]; prove_keep)) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) trivial (hwD2_u16_eq b19 b20) hcont); sep_perm
-  have hrb : rb = { rb with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x17 := b19.zeroExtend 64, x18 := b20.zeroExtend 64 } := by
-    cases rb; dsimp only at *; subst hx13 hx15 hx16 hx17 hx18; rfl
-  rw [hrb]; clear hrb hx15 hx16 hx17 hx18
-  cases trackB <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> (sym_steps; sym_branch hc)
-  · simp only [decide_eq_true_eq] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d2_ule b19 b20 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl))
-  · simp only [decide_eq_false_iff_not] at hc; have hn := hw_d2_not_ule b19 b20 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t7 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) trivial hcont); sep_perm
-  · simp only [decide_eq_true_eq] at hc; have hn := hw_d2_hi b19 b20 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t7 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) trivial hcont); sep_perm
-  · simp only [decide_eq_false_iff_not] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d2_not_hi b19 b20 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl))
-private theorem rejDec2_t6 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr outBase : BitVec 64} {dq : Dfrac} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8) (trackB : Bool) :
-    RejStageAt onExit rejInnerDec2SegAtom pl bufPtr outBase dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] 4
-      (if trackB then 0x290#64 else 0x11c#64) (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23)) (fun _ => True) := by
-  intro k remWs hrem hk hbase rb R post hx13 hx15 hx16 _ hcont
-  have hbnd := outBase_cur_bnd (by omega) hk hbase
-  rw [parseRej12Triple_def b18 b19 b20] at hcont
-  have hhit : rej12D1 b18 b19 < mlkemQ → ∀ rbC : MachineRegs, RejInnerKeep rb rbC →
-      rbC.x13 = bufPtr + 11#64 → rbC.x15 = outBase → rbC.x16 = BitVec.ofNat 64 k →
-      rbC.x0 = hwD1_64 b18 b19 → rbC.x17 = b19.zeroExtend 64 → rbC.x18 = b20.zeroExtend 64 →
-      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x2a8#64)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rbC ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-          ptsTo (outBase + (BitVec.ofNat 64 k <<< 1)) .full (packHalfwordsLE remWs) ∗ R) post := by
-    intro hy rbC hkC h13C h15C h16C hd1C h17C h18C; simp only [hy, ↓reduceIte, List.cons_append, List.nil_append] at hcont
-    have hrbC : rbC = { rbC with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x0 := hwD1_64 b18 b19, x17 := b19.zeroExtend 64, x18 := b20.zeroExtend 64 } := by
-      cases rbC; dsimp only at *; subst h13C h15C h16C hd1C h17C h18C; rfl
-    rw [hrbC]; clear hrbC
-    cases remWs with
-    | nil => simp at hrem
-    | cons w ws =>
-      simp only [List.length_cons] at hrem hk; rw [ptsTo_packHalfwords_cons hbnd]; sym_step; sym_step
-      refine bind_regs_code fun rbM hrbM => Carbon.Reaches.mono_pre ?_ (rejStage_after_strh (rb0 := rb) (rbM := rbM) (dq := dq) (R := R) (w := w) (ws := ws) (rejDec2_t6_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 true) (by omega) hk hbase (rejInnerKeep_trans hkC (by rw [hrbM]; prove_keep)) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) ⟨by rw [hrbM], by rw [hrbM]⟩ (hwD1_u16_eq b18 b19) hcont); sep_perm
-  have hrb : rb = { rb with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k } := by
-    cases rb; dsimp only at *; subst hx13 hx15 hx16; rfl
-  rw [hrb]; clear hrb hx15 hx16
-  cases trackB <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> (sym_steps; sym_branch hc)
-  · simp only [decide_eq_true_eq] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d1_ule b18 b19 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl) (by rw [hrbC]) (by rw [hrbC]))
-  · simp only [decide_eq_false_iff_not] at hc; have hn := hw_d1_not_ule b18 b19 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t6_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) ⟨by rw [hrbC], by rw [hrbC]⟩ hcont); sep_perm
-  · simp only [decide_eq_true_eq] at hc; have hn := hw_d1_hi b18 b19 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t6_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) ⟨by rw [hrbC], by rw [hrbC]⟩ hcont); sep_perm
-  · simp only [decide_eq_false_iff_not] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d1_not_hi b18 b19 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl) (by rw [hrbC]) (by rw [hrbC]))
-private theorem rejDec2_t5_d2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr outBase : BitVec 64} {dq : Dfrac} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8) (trackB : Bool) :
-    RejStageAt onExit rejInnerDec2SegAtom pl bufPtr outBase dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] 5
-      (if trackB then 0x278#64 else 0x10c#64) ((if rej12D2 b16 b17 < mlkemQ then [rej12D2 b16 b17] else []) ++ (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23))) (fun r => r.x17 = b16.zeroExtend 64 ∧ r.x18 = b17.zeroExtend 64) := by
-  intro k remWs hrem hk hbase rb R post hx13 hx15 hx16 ⟨hx17, hx18⟩ hcont
-  have hbnd := outBase_cur_bnd (by omega) hk hbase
-  have hhit : rej12D2 b16 b17 < mlkemQ → ∀ rbC : MachineRegs, RejInnerKeep rb rbC →
-      rbC.x13 = bufPtr + 11#64 → rbC.x15 = outBase → rbC.x16 = BitVec.ofNat 64 k → rbC.x17 = hwD2_64 b16 b17 →
-      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x288#64)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rbC ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-          ptsTo (outBase + (BitVec.ofNat 64 k <<< 1)) .full (packHalfwordsLE remWs) ∗ R) post := by
-    intro hy rbC hkC h13C h15C h16C h17C; simp only [hy, ↓reduceIte, List.singleton_append] at hcont
-    have hrbC : rbC = { rbC with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x17 := hwD2_64 b16 b17 } := by
-      cases rbC; dsimp only at *; subst h13C h15C h16C h17C; rfl
-    rw [hrbC]; clear hrbC
-    cases remWs with
-    | nil => simp at hrem
-    | cons w ws =>
-      simp only [List.length_cons] at hrem hk; rw [ptsTo_packHalfwords_cons hbnd]; sym_step; sym_step
-      refine bind_regs_code fun rbM hrbM => Carbon.Reaches.mono_pre ?_ (rejStage_after_strh (rb0 := rb) (rbM := rbM) (dq := dq) (R := R) (w := w) (ws := ws) (rejDec2_t6 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 true) (by omega) hk hbase (rejInnerKeep_trans hkC (by rw [hrbM]; prove_keep)) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) trivial (hwD2_u16_eq b16 b17) hcont); sep_perm
-  have hrb : rb = { rb with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x17 := b16.zeroExtend 64, x18 := b17.zeroExtend 64 } := by
-    cases rb; dsimp only at *; subst hx13 hx15 hx16 hx17 hx18; rfl
-  rw [hrb]; clear hrb hx15 hx16 hx17 hx18
-  cases trackB <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> (sym_steps; sym_branch hc)
-  · simp only [decide_eq_true_eq] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d2_ule b16 b17 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl))
-  · simp only [decide_eq_false_iff_not] at hc; have hn := hw_d2_not_ule b16 b17 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t6 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) trivial hcont); sep_perm
-  · simp only [decide_eq_true_eq] at hc; have hn := hw_d2_hi b16 b17 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t6 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) trivial hcont); sep_perm
-  · simp only [decide_eq_false_iff_not] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d2_not_hi b16 b17 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl))
-private theorem rejDec2_t5 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr outBase : BitVec 64} {dq : Dfrac} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8) (trackB : Bool) :
-    RejStageAt onExit rejInnerDec2SegAtom pl bufPtr outBase dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] 6
-      (if trackB then 0x258#64 else 0xf4#64) (parseRej12Triple b15 b16 b17 ++ (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23))) (fun _ => True) := by
-  intro k remWs hrem hk hbase rb R post hx13 hx15 hx16 _ hcont
-  have hbnd := outBase_cur_bnd (by omega) hk hbase
-  rw [parseRej12Triple_def b15 b16 b17] at hcont
-  have hhit : rej12D1 b15 b16 < mlkemQ → ∀ rbC : MachineRegs, RejInnerKeep rb rbC →
-      rbC.x13 = bufPtr + 11#64 → rbC.x15 = outBase → rbC.x16 = BitVec.ofNat 64 k →
-      rbC.x0 = hwD1_64 b15 b16 → rbC.x17 = b16.zeroExtend 64 → rbC.x18 = b17.zeroExtend 64 →
-      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x270#64)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rbC ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-          ptsTo (outBase + (BitVec.ofNat 64 k <<< 1)) .full (packHalfwordsLE remWs) ∗ R) post := by
-    intro hy rbC hkC h13C h15C h16C hd1C h17C h18C; simp only [hy, ↓reduceIte, List.cons_append, List.nil_append] at hcont
-    have hrbC : rbC = { rbC with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x0 := hwD1_64 b15 b16, x17 := b16.zeroExtend 64, x18 := b17.zeroExtend 64 } := by
-      cases rbC; dsimp only at *; subst h13C h15C h16C hd1C h17C h18C; rfl
-    rw [hrbC]; clear hrbC
-    cases remWs with
-    | nil => simp at hrem
-    | cons w ws =>
-      simp only [List.length_cons] at hrem hk; rw [ptsTo_packHalfwords_cons hbnd]; sym_step; sym_step
-      refine bind_regs_code fun rbM hrbM => Carbon.Reaches.mono_pre ?_ (rejStage_after_strh (rb0 := rb) (rbM := rbM) (dq := dq) (R := R) (w := w) (ws := ws) (rejDec2_t5_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 true) (by omega) hk hbase (rejInnerKeep_trans hkC (by rw [hrbM]; prove_keep)) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) ⟨by rw [hrbM], by rw [hrbM]⟩ (hwD1_u16_eq b15 b16) hcont); sep_perm
-  have hrb : rb = { rb with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k } := by
-    cases rb; dsimp only at *; subst hx13 hx15 hx16; rfl
-  rw [hrb]; clear hrb hx15 hx16
-  cases trackB <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> (sym_steps; sym_branch hc)
-  · simp only [decide_eq_true_eq] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d1_ule b15 b16 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl) (by rw [hrbC]) (by rw [hrbC]))
-  · simp only [decide_eq_false_iff_not] at hc; have hn := hw_d1_not_ule b15 b16 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t5_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) ⟨by rw [hrbC], by rw [hrbC]⟩ hcont); sep_perm
-  · simp only [decide_eq_true_eq] at hc; have hn := hw_d1_hi b15 b16 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t5_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) ⟨by rw [hrbC], by rw [hrbC]⟩ hcont); sep_perm
-  · simp only [decide_eq_false_iff_not] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d1_not_hi b15 b16 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl) (by rw [hrbC]) (by rw [hrbC]))
-private theorem rejDec2_t4_d2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr outBase : BitVec 64} {dq : Dfrac} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8) (trackB : Bool) :
-    RejStageAt onExit rejInnerDec2SegAtom pl bufPtr outBase dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] 7
-      (if trackB then 0x23c#64 else 0xe0#64) ((if rej12D2 b13 b14 < mlkemQ then [rej12D2 b13 b14] else []) ++ (parseRej12Triple b15 b16 b17 ++ (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23)))) (fun r => r.x17 = b13.zeroExtend 64) := by
-  intro k remWs hrem hk hbase rb R post hx13 hx15 hx16 hx17 hcont
-  have hbnd := outBase_cur_bnd (by omega) hk hbase
-  have hhit : rej12D2 b13 b14 < mlkemQ → ∀ rbC : MachineRegs, RejInnerKeep rb rbC →
-      rbC.x13 = bufPtr + 11#64 → rbC.x15 = outBase → rbC.x16 = BitVec.ofNat 64 k → rbC.x17 = hwD2_64 b13 b14 →
-      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x250#64)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rbC ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-          ptsTo (outBase + (BitVec.ofNat 64 k <<< 1)) .full (packHalfwordsLE remWs) ∗ R) post := by
-    intro hy rbC hkC h13C h15C h16C h17C; simp only [hy, ↓reduceIte, List.singleton_append] at hcont
-    have hrbC : rbC = { rbC with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x17 := hwD2_64 b13 b14 } := by
-      cases rbC; dsimp only at *; subst h13C h15C h16C h17C; rfl
-    rw [hrbC]; clear hrbC
-    cases remWs with
-    | nil => simp at hrem
-    | cons w ws =>
-      simp only [List.length_cons] at hrem hk; rw [ptsTo_packHalfwords_cons hbnd]; sym_step; sym_step
-      refine bind_regs_code fun rbM hrbM => Carbon.Reaches.mono_pre ?_ (rejStage_after_strh (rb0 := rb) (rbM := rbM) (dq := dq) (R := R) (w := w) (ws := ws) (rejDec2_t5 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 true) (by omega) hk hbase (rejInnerKeep_trans hkC (by rw [hrbM]; prove_keep)) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) trivial (hwD2_u16_eq b13 b14) hcont); sep_perm
-  have hrb : rb = { rb with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x17 := b13.zeroExtend 64 } := by
-    cases rb; dsimp only at *; subst hx13 hx15 hx16 hx17; rfl
-  rw [hrb]; clear hrb hx15 hx16 hx17
-  cases trackB <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> (sym_steps; sym_branch hc)
-  · simp only [decide_eq_true_eq] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d2_ule b13 b14 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl))
-  · simp only [decide_eq_false_iff_not] at hc; have hn := hw_d2_not_ule b13 b14 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t5 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) trivial hcont); sep_perm
-  · simp only [decide_eq_true_eq] at hc; have hn := hw_d2_hi b13 b14 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t5 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) trivial hcont); sep_perm
-  · simp only [decide_eq_false_iff_not] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d2_not_hi b13 b14 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl))
-private theorem rejDec2_t4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr outBase : BitVec 64} {dq : Dfrac} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8) (trackB : Bool) :
-    RejStageAt onExit rejInnerDec2SegAtom pl bufPtr outBase dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] 8
-      (if trackB then 0x220#64 else 0xcc#64) (parseRej12Triple b12 b13 b14 ++ (parseRej12Triple b15 b16 b17 ++ (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23)))) (fun _ => True) := by
-  intro k remWs hrem hk hbase rb R post hx13 hx15 hx16 _ hcont
-  have hbnd := outBase_cur_bnd (by omega) hk hbase
-  rw [parseRej12Triple_def b12 b13 b14] at hcont
-  have hhit : rej12D1 b12 b13 < mlkemQ → ∀ rbC : MachineRegs, RejInnerKeep rb rbC →
-      rbC.x13 = bufPtr + 11#64 → rbC.x15 = outBase → rbC.x16 = BitVec.ofNat 64 k →
-      rbC.x18 = hwD1_64 b12 b13 → rbC.x17 = b13.zeroExtend 64 →
-      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x234#64)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rbC ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-          ptsTo (outBase + (BitVec.ofNat 64 k <<< 1)) .full (packHalfwordsLE remWs) ∗ R) post := by
-    intro hy rbC hkC h13C h15C h16C hd1C h17C; simp only [hy, ↓reduceIte, List.cons_append, List.nil_append] at hcont
-    have hrbC : rbC = { rbC with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x18 := hwD1_64 b12 b13, x17 := b13.zeroExtend 64 } := by
-      cases rbC; dsimp only at *; subst h13C h15C h16C hd1C h17C; rfl
-    rw [hrbC]; clear hrbC
-    cases remWs with
-    | nil => simp at hrem
-    | cons w ws =>
-      simp only [List.length_cons] at hrem hk; rw [ptsTo_packHalfwords_cons hbnd]; sym_step; sym_step
-      refine bind_regs_code fun rbM hrbM => Carbon.Reaches.mono_pre ?_ (rejStage_after_strh (rb0 := rb) (rbM := rbM) (dq := dq) (R := R) (w := w) (ws := ws) (rejDec2_t4_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 true) (by omega) hk hbase (rejInnerKeep_trans hkC (by rw [hrbM]; prove_keep)) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) (hwD1_u16_eq b12 b13) hcont); sep_perm
-  have hrb : rb = { rb with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k } := by
-    cases rb; dsimp only at *; subst hx13 hx15 hx16; rfl
-  rw [hrb]; clear hrb hx15 hx16
-  cases trackB <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> (sym_steps; sym_branch hc)
-  · simp only [decide_eq_true_eq] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d1_ule b12 b13 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl) (by rw [hrbC]))
-  · simp only [decide_eq_false_iff_not] at hc; have hn := hw_d1_not_ule b12 b13 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t4_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) hcont); sep_perm
-  · simp only [decide_eq_true_eq] at hc; have hn := hw_d1_hi b12 b13 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t4_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) hcont); sep_perm
-  · simp only [decide_eq_false_iff_not] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d1_not_hi b12 b13 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl) (by rw [hrbC]))
-private theorem rejDec2_t3_d2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr outBase : BitVec 64} {dq : Dfrac} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8) (trackB : Bool) :
-    RejStageAt onExit rejInnerDec2SegAtom pl bufPtr outBase dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] 9
-      (if trackB then 0x204#64 else 0xb8#64) ((if rej12D2 b10 b11 < mlkemQ then [rej12D2 b10 b11] else []) ++ (parseRej12Triple b12 b13 b14 ++ (parseRej12Triple b15 b16 b17 ++ (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23))))) (fun r => r.x17 = b10.zeroExtend 64) := by
-  intro k remWs hrem hk hbase rb R post hx13 hx15 hx16 hx17 hcont
-  have hbnd := outBase_cur_bnd (by omega) hk hbase
-  have hhit : rej12D2 b10 b11 < mlkemQ → ∀ rbC : MachineRegs, RejInnerKeep rb rbC →
-      rbC.x13 = bufPtr + 11#64 → rbC.x15 = outBase → rbC.x16 = BitVec.ofNat 64 k → rbC.x17 = hwD2_64 b10 b11 →
-      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x218#64)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rbC ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-          ptsTo (outBase + (BitVec.ofNat 64 k <<< 1)) .full (packHalfwordsLE remWs) ∗ R) post := by
-    intro hy rbC hkC h13C h15C h16C h17C; simp only [hy, ↓reduceIte, List.singleton_append] at hcont
-    have hrbC : rbC = { rbC with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x17 := hwD2_64 b10 b11 } := by
-      cases rbC; dsimp only at *; subst h13C h15C h16C h17C; rfl
-    rw [hrbC]; clear hrbC
-    cases remWs with
-    | nil => simp at hrem
-    | cons w ws =>
-      simp only [List.length_cons] at hrem hk; rw [ptsTo_packHalfwords_cons hbnd]; sym_step; sym_step
-      refine bind_regs_code fun rbM hrbM => Carbon.Reaches.mono_pre ?_ (rejStage_after_strh (rb0 := rb) (rbM := rbM) (dq := dq) (R := R) (w := w) (ws := ws) (rejDec2_t4 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 true) (by omega) hk hbase (rejInnerKeep_trans hkC (by rw [hrbM]; prove_keep)) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) trivial (hwD2_u16_eq b10 b11) hcont); sep_perm
-  have hrb : rb = { rb with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x17 := b10.zeroExtend 64 } := by
-    cases rb; dsimp only at *; subst hx13 hx15 hx16 hx17; rfl
-  rw [hrb]; clear hrb hx15 hx16 hx17
-  cases trackB <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> (sym_steps; sym_branch hc)
-  · simp only [decide_eq_true_eq] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d2_ule b10 b11 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl))
-  · simp only [decide_eq_false_iff_not] at hc; have hn := hw_d2_not_ule b10 b11 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t4 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) trivial hcont); sep_perm
-  · simp only [decide_eq_true_eq] at hc; have hn := hw_d2_hi b10 b11 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t4 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) trivial hcont); sep_perm
-  · simp only [decide_eq_false_iff_not] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d2_not_hi b10 b11 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl))
-private theorem rejDec2_t3 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr outBase : BitVec 64} {dq : Dfrac} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8) (trackB : Bool) :
-    RejStageAt onExit rejInnerDec2SegAtom pl bufPtr outBase dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] 10
-      (if trackB then 0x1e8#64 else 0xa4#64) (parseRej12Triple b9 b10 b11 ++ (parseRej12Triple b12 b13 b14 ++ (parseRej12Triple b15 b16 b17 ++ (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23))))) (fun _ => True) := by
-  intro k remWs hrem hk hbase rb R post hx13 hx15 hx16 _ hcont
-  have hbnd := outBase_cur_bnd (by omega) hk hbase
-  rw [parseRej12Triple_def b9 b10 b11] at hcont
-  have hhit : rej12D1 b9 b10 < mlkemQ → ∀ rbC : MachineRegs, RejInnerKeep rb rbC →
-      rbC.x13 = bufPtr + 11#64 → rbC.x15 = outBase → rbC.x16 = BitVec.ofNat 64 k →
-      rbC.x18 = hwD1_64 b9 b10 → rbC.x17 = b10.zeroExtend 64 →
-      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x1fc#64)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rbC ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-          ptsTo (outBase + (BitVec.ofNat 64 k <<< 1)) .full (packHalfwordsLE remWs) ∗ R) post := by
-    intro hy rbC hkC h13C h15C h16C hd1C h17C; simp only [hy, ↓reduceIte, List.cons_append, List.nil_append] at hcont
-    have hrbC : rbC = { rbC with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x18 := hwD1_64 b9 b10, x17 := b10.zeroExtend 64 } := by
-      cases rbC; dsimp only at *; subst h13C h15C h16C hd1C h17C; rfl
-    rw [hrbC]; clear hrbC
-    cases remWs with
-    | nil => simp at hrem
-    | cons w ws =>
-      simp only [List.length_cons] at hrem hk; rw [ptsTo_packHalfwords_cons hbnd]; sym_step; sym_step
-      refine bind_regs_code fun rbM hrbM => Carbon.Reaches.mono_pre ?_ (rejStage_after_strh (rb0 := rb) (rbM := rbM) (dq := dq) (R := R) (w := w) (ws := ws) (rejDec2_t3_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 true) (by omega) hk hbase (rejInnerKeep_trans hkC (by rw [hrbM]; prove_keep)) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) (hwD1_u16_eq b9 b10) hcont); sep_perm
-  have hrb : rb = { rb with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k } := by
-    cases rb; dsimp only at *; subst hx13 hx15 hx16; rfl
-  rw [hrb]; clear hrb hx15 hx16
-  cases trackB <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> (sym_steps; sym_branch hc)
-  · simp only [decide_eq_true_eq] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d1_ule b9 b10 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl) (by rw [hrbC]))
-  · simp only [decide_eq_false_iff_not] at hc; have hn := hw_d1_not_ule b9 b10 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t3_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) hcont); sep_perm
-  · simp only [decide_eq_true_eq] at hc; have hn := hw_d1_hi b9 b10 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t3_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) hcont); sep_perm
-  · simp only [decide_eq_false_iff_not] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d1_not_hi b9 b10 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl) (by rw [hrbC]))
-private theorem rejDec2_t2_d2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr outBase : BitVec 64} {dq : Dfrac} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8) (trackB : Bool) :
-    RejStageAt onExit rejInnerDec2SegAtom pl bufPtr outBase dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] 11
-      (if trackB then 0x1cc#64 else 0x90#64) ((if rej12D2 b7 b8 < mlkemQ then [rej12D2 b7 b8] else []) ++ (parseRej12Triple b9 b10 b11 ++ (parseRej12Triple b12 b13 b14 ++ (parseRej12Triple b15 b16 b17 ++ (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23)))))) (fun r => r.x17 = b7.zeroExtend 64) := by
-  intro k remWs hrem hk hbase rb R post hx13 hx15 hx16 hx17 hcont
-  have hbnd := outBase_cur_bnd (by omega) hk hbase
-  have hhit : rej12D2 b7 b8 < mlkemQ → ∀ rbC : MachineRegs, RejInnerKeep rb rbC →
-      rbC.x13 = bufPtr + 11#64 → rbC.x15 = outBase → rbC.x16 = BitVec.ofNat 64 k → rbC.x17 = hwD2_64 b7 b8 →
-      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x1e0#64)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rbC ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-          ptsTo (outBase + (BitVec.ofNat 64 k <<< 1)) .full (packHalfwordsLE remWs) ∗ R) post := by
-    intro hy rbC hkC h13C h15C h16C h17C; simp only [hy, ↓reduceIte, List.singleton_append] at hcont
-    have hrbC : rbC = { rbC with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x17 := hwD2_64 b7 b8 } := by
-      cases rbC; dsimp only at *; subst h13C h15C h16C h17C; rfl
-    rw [hrbC]; clear hrbC
-    cases remWs with
-    | nil => simp at hrem
-    | cons w ws =>
-      simp only [List.length_cons] at hrem hk; rw [ptsTo_packHalfwords_cons hbnd]; sym_step; sym_step
-      refine bind_regs_code fun rbM hrbM => Carbon.Reaches.mono_pre ?_ (rejStage_after_strh (rb0 := rb) (rbM := rbM) (dq := dq) (R := R) (w := w) (ws := ws) (rejDec2_t3 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 true) (by omega) hk hbase (rejInnerKeep_trans hkC (by rw [hrbM]; prove_keep)) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) trivial (hwD2_u16_eq b7 b8) hcont); sep_perm
-  have hrb : rb = { rb with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x17 := b7.zeroExtend 64 } := by
-    cases rb; dsimp only at *; subst hx13 hx15 hx16 hx17; rfl
-  rw [hrb]; clear hrb hx15 hx16 hx17
-  cases trackB <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> (sym_steps; sym_branch hc)
-  · simp only [decide_eq_true_eq] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d2_ule b7 b8 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl))
-  · simp only [decide_eq_false_iff_not] at hc; have hn := hw_d2_not_ule b7 b8 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t3 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) trivial hcont); sep_perm
-  · simp only [decide_eq_true_eq] at hc; have hn := hw_d2_hi b7 b8 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t3 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) trivial hcont); sep_perm
-  · simp only [decide_eq_false_iff_not] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d2_not_hi b7 b8 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl))
-private theorem rejDec2_t2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr outBase : BitVec 64} {dq : Dfrac} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8) (trackB : Bool) :
-    RejStageAt onExit rejInnerDec2SegAtom pl bufPtr outBase dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] 12
-      (if trackB then 0x1b0#64 else 0x7c#64) (parseRej12Triple b6 b7 b8 ++ (parseRej12Triple b9 b10 b11 ++ (parseRej12Triple b12 b13 b14 ++ (parseRej12Triple b15 b16 b17 ++ (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23)))))) (fun _ => True) := by
-  intro k remWs hrem hk hbase rb R post hx13 hx15 hx16 _ hcont
-  have hbnd := outBase_cur_bnd (by omega) hk hbase
-  rw [parseRej12Triple_def b6 b7 b8] at hcont
-  have hhit : rej12D1 b6 b7 < mlkemQ → ∀ rbC : MachineRegs, RejInnerKeep rb rbC →
-      rbC.x13 = bufPtr + 11#64 → rbC.x15 = outBase → rbC.x16 = BitVec.ofNat 64 k →
-      rbC.x18 = hwD1_64 b6 b7 → rbC.x17 = b7.zeroExtend 64 →
-      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x1c4#64)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rbC ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-          ptsTo (outBase + (BitVec.ofNat 64 k <<< 1)) .full (packHalfwordsLE remWs) ∗ R) post := by
-    intro hy rbC hkC h13C h15C h16C hd1C h17C; simp only [hy, ↓reduceIte, List.cons_append, List.nil_append] at hcont
-    have hrbC : rbC = { rbC with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x18 := hwD1_64 b6 b7, x17 := b7.zeroExtend 64 } := by
-      cases rbC; dsimp only at *; subst h13C h15C h16C hd1C h17C; rfl
-    rw [hrbC]; clear hrbC
-    cases remWs with
-    | nil => simp at hrem
-    | cons w ws =>
-      simp only [List.length_cons] at hrem hk; rw [ptsTo_packHalfwords_cons hbnd]; sym_step; sym_step
-      refine bind_regs_code fun rbM hrbM => Carbon.Reaches.mono_pre ?_ (rejStage_after_strh (rb0 := rb) (rbM := rbM) (dq := dq) (R := R) (w := w) (ws := ws) (rejDec2_t2_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 true) (by omega) hk hbase (rejInnerKeep_trans hkC (by rw [hrbM]; prove_keep)) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) (hwD1_u16_eq b6 b7) hcont); sep_perm
-  have hrb : rb = { rb with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k } := by
-    cases rb; dsimp only at *; subst hx13 hx15 hx16; rfl
-  rw [hrb]; clear hrb hx15 hx16
-  cases trackB <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> (sym_steps; sym_branch hc)
-  · simp only [decide_eq_true_eq] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d1_ule b6 b7 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl) (by rw [hrbC]))
-  · simp only [decide_eq_false_iff_not] at hc; have hn := hw_d1_not_ule b6 b7 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t2_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) hcont); sep_perm
-  · simp only [decide_eq_true_eq] at hc; have hn := hw_d1_hi b6 b7 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t2_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) hcont); sep_perm
-  · simp only [decide_eq_false_iff_not] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d1_not_hi b6 b7 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl) (by rw [hrbC]))
-private theorem rejDec2_t1_d2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr outBase : BitVec 64} {dq : Dfrac} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8) (trackB : Bool) :
-    RejStageAt onExit rejInnerDec2SegAtom pl bufPtr outBase dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] 13
-      (if trackB then 0x194#64 else 0x68#64) ((if rej12D2 b4 b5 < mlkemQ then [rej12D2 b4 b5] else []) ++ (parseRej12Triple b6 b7 b8 ++ (parseRej12Triple b9 b10 b11 ++ (parseRej12Triple b12 b13 b14 ++ (parseRej12Triple b15 b16 b17 ++ (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23))))))) (fun r => r.x17 = b4.zeroExtend 64) := by
-  intro k remWs hrem hk hbase rb R post hx13 hx15 hx16 hx17 hcont
-  have hbnd := outBase_cur_bnd (by omega) hk hbase
-  have hhit : rej12D2 b4 b5 < mlkemQ → ∀ rbC : MachineRegs, RejInnerKeep rb rbC →
-      rbC.x13 = bufPtr + 11#64 → rbC.x15 = outBase → rbC.x16 = BitVec.ofNat 64 k → rbC.x17 = hwD2_64 b4 b5 →
-      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x1a8#64)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rbC ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-          ptsTo (outBase + (BitVec.ofNat 64 k <<< 1)) .full (packHalfwordsLE remWs) ∗ R) post := by
-    intro hy rbC hkC h13C h15C h16C h17C; simp only [hy, ↓reduceIte, List.singleton_append] at hcont
-    have hrbC : rbC = { rbC with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x17 := hwD2_64 b4 b5 } := by
-      cases rbC; dsimp only at *; subst h13C h15C h16C h17C; rfl
-    rw [hrbC]; clear hrbC
-    cases remWs with
-    | nil => simp at hrem
-    | cons w ws =>
-      simp only [List.length_cons] at hrem hk; rw [ptsTo_packHalfwords_cons hbnd]; sym_step; sym_step
-      refine bind_regs_code fun rbM hrbM => Carbon.Reaches.mono_pre ?_ (rejStage_after_strh (rb0 := rb) (rbM := rbM) (dq := dq) (R := R) (w := w) (ws := ws) (rejDec2_t2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 true) (by omega) hk hbase (rejInnerKeep_trans hkC (by rw [hrbM]; prove_keep)) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) trivial (hwD2_u16_eq b4 b5) hcont); sep_perm
-  have hrb : rb = { rb with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k, x17 := b4.zeroExtend 64 } := by
-    cases rb; dsimp only at *; subst hx13 hx15 hx16 hx17; rfl
-  rw [hrb]; clear hrb hx15 hx16 hx17
-  cases trackB <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> (sym_steps; sym_branch hc)
-  · simp only [decide_eq_true_eq] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d2_ule b4 b5 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl))
-  · simp only [decide_eq_false_iff_not] at hc; have hn := hw_d2_not_ule b4 b5 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) trivial hcont); sep_perm
-  · simp only [decide_eq_true_eq] at hc; have hn := hw_d2_hi b4 b5 hc; simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) trivial hcont); sep_perm
-  · simp only [decide_eq_false_iff_not] at hc
-    exact bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre (by sep_perm) (hhit (hw_d2_not_hi b4 b5 hc) rbC (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl))
-private theorem rejDec2_t1 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr outBase : BitVec 64} {dq : Dfrac} (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8) :
-    RejStageAt onExit rejInnerDec2SegAtom pl bufPtr outBase dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] 14 0x54#64 (parseRej12Triple b3 b4 b5 ++ (parseRej12Triple b6 b7 b8 ++ (parseRej12Triple b9 b10 b11 ++ (parseRej12Triple b12 b13 b14 ++ (parseRej12Triple b15 b16 b17 ++ (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23))))))) (fun _ => True) := by
-  intro k remWs hrem hk hbase rb R post hx13 hx15 hx16 _ hcont
-  have hbnd := outBase_cur_bnd (by omega) hk hbase
-  have hrb : rb = { rb with x13 := bufPtr + 11#64, x15 := outBase, x16 := BitVec.ofNat 64 k } := by
-    cases rb; dsimp only at *; subst hx13 hx15 hx16; rfl
-  rw [hrb]; clear hrb hx15 hx16
-  rw [parseRej12Triple_def b3 b4 b5] at hcont
-  sym_steps; sym_branch hc
-  · simp only [decide_eq_true_eq] at hc; have hy := hw_d1_ule b3 b4 hc
-    simp only [hy, ↓reduceIte, List.cons_append, List.nil_append] at hcont
-    cases remWs with
-    | nil => simp at hrem
-    | cons w ws =>
-      simp only [List.length_cons] at hrem hk; rw [ptsTo_packHalfwords_cons hbnd]; sym_step; sym_step
-      refine bind_regs_code fun rbM hrbM => Carbon.Reaches.mono_pre ?_ (rejStage_after_strh (rb0 := rb) (rbM := rbM) (dq := dq) (R := R) (w := w) (ws := ws) (rejDec2_t1_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 true) (by omega) hk hbase (by rw [hrbM]; prove_keep) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]) (hwD1_u16_eq b3 b4) hcont); sep_perm
-  · simp only [decide_eq_false_iff_not] at hc; have hn := hw_d1_not_ule b3 b4 hc
-    simp only [hn, ↓reduceIte, List.nil_append] at hcont
-    refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_ (rejStage_miss (rb0 := rb) (rbC := rbC) (dq := dq) (R := R) (remWs := remWs) (rejDec2_t1_d2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 false) (by omega) hk hbase (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) hcont); sep_perm
+        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+          regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+            rem (slotPtr + BitVec.ofNat 64 (2 * sampled)) (BitVec.ofNat 64 acc)
+            (rawD1_64 b21 b22) (BitVec.zeroExtend 64 b22) (BitVec.zeroExtend 64 b23) pst1) ∗
+          ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+          ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
+    intro hd1 pst1; unfold rejKpRegs
+    refine step_strh_reg_gen rejInnerDec2SegAtom 0x2e0 .x0 .x15 .x16 slotPtr sampled acc hws
+      (BitVec.ofNat 16 (rej12D1 b21 b22))
+      (by decide) (by rw [rejInnerDec2SegAtom_len]; omega) rfl (by decide) (by decide) (by decide)
+      (trunc16_d1 b21 b22) rfl rfl (by omega) hhws ?_
+    sym_chunk_steps to 0x2f4; sym_branch hbr2
+    · have hd2 := rej_d2_not_lt_of_hi_true b22 b23 hbr2
+      refine close_rej_step_gen rfl
+        (by rw [rejWrite_triple_step]; simp only [hd1, hd2, ↓reduceIte])
+        (by dsimp only [rejKpRegs]; rw [parseTriple_len_step]; simp only [hd1, hd2, ↓reduceIte, Nat.add_zero, bv64_add1_ofNat]; rfl)
+        (hnext _ _ _ _)
+    · have hd2 := rej_d2_lt_of_hi_false b22 b23 hbr2
+      have hhws1 : (hws.set (sampled + acc) (BitVec.ofNat 16 (rej12D1 b21 b22))).length = 272 := by simp [hhws]
+      refine step_strh_reg_gen rejInnerDec2SegAtom 0x2f8 .x17 .x15 .x16 slotPtr sampled (acc + 1)
+        (hws.set (sampled + acc) (BitVec.ofNat 16 (rej12D1 b21 b22))) (BitVec.ofNat 16 (rej12D2 b22 b23))
+        (by decide) (by rw [rejInnerDec2SegAtom_len]; omega) rfl (by decide) (by decide) (by decide)
+        (trunc16_d2 b22 b23) rfl (by dsimp only [AtomSep.MachineRegs.readReg64]; rw [bv64_add1_ofNat]; rfl) (by omega) hhws1 ?_
+      sym_chunk_steps to 0x300; sym_step
+      refine close_rej_step_gen rfl
+        (by rw [rejWrite_triple_step]; simp only [hd1, hd2, ↓reduceIte, Nat.add_assoc])
+        (by dsimp only [rejKpRegs]; rw [parseTriple_len_step]; simp only [hd1, hd2, ↓reduceIte, bv64_add_ofNat]; rfl)
+        (hnext _ _ _ _)
+  have hD2 : ¬ (rej12D1 b21 b22 < mlkemQ) → ∀ (pst1 : PState),
+      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x15c#64)
+        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+          regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+            rem (slotPtr + BitVec.ofNat 64 (2 * sampled)) (BitVec.ofNat 64 acc)
+            (rawD1_64 b21 b22) (BitVec.zeroExtend 64 b22) (BitVec.zeroExtend 64 b23) pst1) ∗
+          ptsTo chunkPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
+          ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
+    intro hd1 pst1; unfold rejKpRegs
+    sym_chunk_steps to 0x168; sym_branch hbr2
+    · have hd2 := rej_d2_not_lt_of_hi_true b22 b23 hbr2
+      refine close_rej_step_gen rfl
+        (by rw [rejWrite_triple_step]; simp only [hd1, hd2, ↓reduceIte])
+        (by dsimp only [rejKpRegs]; rw [parseTriple_len_step]; simp only [hd1, hd2, ↓reduceIte, Nat.add_zero]; rfl)
+        (hnext _ _ _ _)
+    · have hd2 := rej_d2_lt_of_hi_false b22 b23 hbr2
+      sym_chunk_steps to 0x2f8
+      refine step_strh_reg_gen rejInnerDec2SegAtom 0x2f8 .x17 .x15 .x16 slotPtr sampled acc hws
+        (BitVec.ofNat 16 (rej12D2 b22 b23))
+        (by decide) (by rw [rejInnerDec2SegAtom_len]; omega) rfl (by decide) (by decide) (by decide)
+        (trunc16_d2 b22 b23) rfl rfl (by omega) hhws ?_
+      sym_chunk_steps to 0x300; sym_step
+      refine close_rej_step_gen rfl
+        (by rw [rejWrite_triple_step]; simp only [hd1, hd2, ↓reduceIte])
+        (by dsimp only [rejKpRegs]; rw [parseTriple_len_step]; simp only [hd1, hd2, ↓reduceIte, Nat.zero_add, bv64_add1_ofNat]; rfl)
+        (hnext _ _ _ _)
+  cases alt
+  · simp only [Bool.false_eq_true, ↓reduceIte]; unfold rejKpRegs
+    sym_chunk_steps to 0x158; sym_branch hbr1
+    · exact close_rej_step_gen rfl rfl rfl (hS1 (rej_d1_lt_of_ule_true b21 b22 hbr1) _)
+    · exact close_rej_step_gen rfl rfl rfl (hD2 (rej_d1_not_lt_of_ule_false b21 b22 hbr1) _)
+  · simp only [↓reduceIte]; unfold rejKpRegs
+    sym_chunk_steps to 0x2dc; sym_branch hbr1
+    · exact close_rej_step_gen rfl rfl rfl (hD2 (rej_d1_not_lt_of_hi_true b21 b22 hbr1) _)
+    · exact close_rej_step_gen rfl rfl rfl (hS1 (rej_d1_lt_of_hi_false b21 b22 hbr1) _)
 
-private theorem rejDec2_t0 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr slotPtr : BitVec 64} {dq : Dfrac} {b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 : BitVec 8}
-    {pos : Nat} (hpos : pos < 256) (hslot : slotPtr.toNat + 544 ≤ 2 ^ 64)
-    {win16 : List (BitVec 16)} (hwin : win16.length = 16)
-    {rb : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
-    (hx11 : rb.x11 = BitVec.ofNat 64 pos) (hx12 : rb.x12 = slotPtr) (hx13 : rb.x13 = bufPtr + 11#64)
-    (hcont : ∀ rb' : MachineRegs, RejInnerKeep rb rb' →
-      rb'.x16 = BitVec.ofNat 64 ((parseRej12Triple b0 b1 b2 ++ (parseRej12Triple b3 b4 b5 ++ (parseRej12Triple b6 b7 b8 ++ (parseRej12Triple b9 b10 b11 ++ (parseRej12Triple b12 b13 b14 ++ (parseRej12Triple b15 b16 b17 ++ (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23))))))))).length →
-      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rb' ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-          ptsTo (slotPtr + (BitVec.ofNat 64 pos <<< 1)) .full
-            (packHalfwordsLE (rejWriteCandidates win16 0 (parseRej12Triple b0 b1 b2 ++ (parseRej12Triple b3 b4 b5 ++ (parseRej12Triple b6 b7 b8 ++ (parseRej12Triple b9 b10 b11 ++ (parseRej12Triple b12 b13 b14 ++ (parseRej12Triple b15 b16 b17 ++ (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23)))))))))) ∗ R) post) :
+private theorem step_rej_body_018_dec2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (rb0 : MachineRegs) {dq : Dfrac} {slotPtr chunkPtr : BitVec 64}
+    {sampled : Nat} {rem x15 x16 x0 x17 x18 : BitVec 64} {pst : PState}
+    {hws : List (BitVec 16)} {chunk24 : List (BitVec 8)}
+    {R : SepProp} {post : BitVec 64 → SepProp}
+    (hs : sampled < 256) (hhws : hws.length = 272) (hchunk : chunk24.length = 24)
+    (hnext : ∀ (x0' x17' x18' : BitVec 64) (pst' : PState),
+      let cs := parseRej12Chunk24 chunk24
+      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0#64)
+        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+          regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+            rem (slotPtr + BitVec.ofNat 64 (2 * sampled))
+            (BitVec.ofNat 64 cs.length) x0' x17' x18' pst') ∗
+          ptsTo chunkPtr dq chunk24 ∗
+          ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws sampled cs)) ∗ R) post) :
     Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x18#64)
-      (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rb ∗ ptsTo bufPtr dq [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23] ∗
-        ptsTo (slotPtr + (BitVec.ofNat 64 pos <<< 1)) .full (packHalfwordsLE win16) ∗ R) post := by
-  let outBase := slotPtr + (BitVec.ofNat 64 pos <<< 1)
-  have hbase : outBase.toNat + 32 ≤ 2 ^ 64 := slot_outBase_bnd hslot hpos
-  have hz0 : outBase + (BitVec.ofNat 64 0 <<< 1) = outBase := BitVec.add_zero outBase
-  have hz2 : outBase + 2#64 = outBase + (BitVec.ofNat 64 1 <<< 1) := by
-    have h := bv64_ofNat_shl1_add2 outBase 0; rwa [hz0] at h
-  have hrb : rb = { rb with x11 := BitVec.ofNat 64 pos, x12 := slotPtr, x13 := bufPtr + 11#64 } := by
-    cases rb; dsimp only at *; subst hx11 hx12 hx13; rfl
-  rw [hrb]; clear hrb
-  rw [parseRej12Triple_def b0 b1 b2] at hcont
-  sym_steps; sym_branch hhs
-  · simp only [decide_eq_true_eq] at hhs; have hn1 := hw_d1_uge3329 b0 b1 hhs
-    simp only [hn1, ↓reduceIte, List.nil_append] at hcont
-    sym_steps; sym_branch hlo2
-    · simp only [decide_eq_true_eq] at hlo2; have hy2 := hw_d2_ult3329 b1 b2 hlo2
-      simp only [hy2, ↓reduceIte, List.singleton_append] at hcont
-      cases win16 with
-      | nil => simp at hwin
-      | cons w ws =>
-        simp only [List.length_cons] at hwin
-        have hb0 := outBase_cur_bnd (k := 0) (remWs := w :: ws) (by simp only [List.length_cons]; omega) (by simp only [List.length_cons]; omega) hbase
-        change Reaches _ _ (CodeAtomLoaded _ _ ∗ regsOwn _ ∗ ptsTo _ _ _ ∗ ptsTo outBase .full _ ∗ _) _
-        rw [← hz0, ptsTo_packHalfwords_cons hb0]; sym_step; sym_step
-        refine bind_regs_code fun rbM hrbM => Carbon.Reaches.mono_pre ?_
-          (rejStage_after_strh (rb0 := rb) (rbM := rbM) (bufPtr := bufPtr) (outBase := outBase) (dq := dq) (R := R) (rejDec2_t1 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23) (k := 0) (w := w) (ws := ws) (by omega) (by omega) hbase
-            (by rw [hrbM]; prove_keep) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]; rfl) trivial
-            (hwD2_u16_eq b1 b2)
-            (fun rb' hk' _ hx16' => by simp only [Nat.zero_add] at hx16'; dsimp only [outBase] at hz0 ⊢; rw [hz0]; exact hcont rb' hk' hx16'))
-        dsimp only [hwD2_64, hwLsr4_64]; sep_perm
-    · simp only [decide_eq_false_iff_not] at hlo2; have hn2 := hw_d2_not_ult3329 b1 b2 hlo2
-      simp only [hn2, ↓reduceIte, List.nil_append] at hcont; sym_step
-      refine bind_regs_code fun rbC hrbC => Carbon.Reaches.mono_pre ?_
-        (rejStage_miss (rb0 := rb) (rbC := rbC) (bufPtr := bufPtr) (outBase := outBase) (dq := dq) (R := R) (rejDec2_t1 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23) (k := 0) (remWs := win16) (by omega) (by omega) hbase
-          (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]) trivial
-          (fun rb' hk' _ hx16' => by simp only [Nat.zero_add] at hx16'; dsimp only [outBase] at hz0 ⊢; rw [hz0]; exact hcont rb' hk' hx16'))
-      dsimp only [outBase] at hz0 ⊢; rw [hz0]; sep_perm
-  · simp only [decide_eq_false_iff_not] at hhs; have hy1 := hw_d1_not_uge3329 b0 b1 hhs
-    simp only [hy1, ↓reduceIte, List.cons_append, List.nil_append] at hcont
-    cases win16 with
-    | nil => simp at hwin
-    | cons w1 ws1 =>
-      simp only [List.length_cons] at hwin
-      have hb0 := outBase_cur_bnd (k := 0) (remWs := w1 :: ws1) (by simp only [List.length_cons]; omega) (by simp only [List.length_cons]; omega) hbase
-      have hb0' : outBase.toNat + 2 * (ws1.length + 1) ≤ 2 ^ 64 := by rwa [hz0] at hb0
-      change Reaches _ _ (CodeAtomLoaded _ _ ∗ regsOwn _ ∗ ptsTo _ _ _ ∗ ptsTo outBase .full _ ∗ _) _
-      rw [ptsTo_packHalfwords_cons hb0']; sym_steps; sym_branch hhs2
-      · simp only [decide_eq_true_eq] at hhs2; have hn2 := hw_d2_uge3329 b1 b2 hhs2
-        simp only [hn2, ↓reduceIte, List.nil_append] at hcont
-        refine bind_regs_code fun rbC hrbC => ?_
-        have hstep := rejStage_miss (rb0 := rb) (rbC := rbC) (bufPtr := bufPtr) (outBase := outBase) (dq := dq) (rejDec2_t1 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23) (k := 1) (remWs := ws1)
-          (R := ptsTo outBase .full (leBytes16 (BitVec.ofNat 16 (rej12D1 b0 b1))) ∗ R)
-          (by omega) (by omega) hbase
-          (by rw [hrbC]; prove_keep) (by rw [hrbC]) (by rw [hrbC]) (by rw [hrbC]; rfl) trivial
-          (fun rb' hk' _ hx16' => by
-            have hm1 := ptsTo_merge_cand (outBase := outBase) (k := 0) (w := w1)
-              (ws := ws1) (c := rej12D1 b0 b1) (cs := (parseRej12Triple b3 b4 b5 ++ (parseRej12Triple b6 b7 b8 ++ (parseRej12Triple b9 b10 b11 ++ (parseRej12Triple b12 b13 b14 ++ (parseRej12Triple b15 b16 b17 ++ (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23)))))))) hb0
-            try rw [Nat.zero_add] at hm1
-            rw [hz0] at hm1
-            refine Carbon.Reaches.mono_pre ?_ (hcont rb' hk' (by rw [hx16']; apply congrArg (BitVec.ofNat 64); dsimp only [List.length]; omega))
-            change _ ⊢ (_ ∗ _ ∗ _ ∗ ptsTo outBase .full _ ∗ _); rw [← hm1]; sep_perm)
-        refine Carbon.Reaches.mono_pre ?_ hstep
-        have heq1 : leBytes16 _ = leBytes16 (BitVec.ofNat 16 (rej12D1 b0 b1)) := congrArg leBytes16 (hwD1_u16_eq b0 b1)
-        dsimp only [hwD1_64] at heq1; rw [hz2, heq1]; sep_perm
-      · simp only [decide_eq_false_iff_not] at hhs2; have hy2 := hw_d2_not_uge3329 b1 b2 hhs2
-        simp only [hy2, ↓reduceIte, List.singleton_append] at hcont
-        cases ws1 with
-        | nil => simp at hwin
-        | cons w2 ws2 =>
-          simp only [List.length_cons] at hwin
-          have hb1 := outBase_cur_bnd (k := 1) (remWs := w2 :: ws2) (by simp only [List.length_cons]; omega) (by simp only [List.length_cons]; omega) hbase
-          rw [hz2, ptsTo_packHalfwords_cons hb1]; sym_step; sym_step
-          refine bind_regs_code fun rbM hrbM => ?_
-          have hstep := rejStage_after_strh (rb0 := rb) (rbM := rbM) (bufPtr := bufPtr) (outBase := outBase) (dq := dq) (rejDec2_t1 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23) (k := 1) (w := w2) (ws := ws2)
-            (R := ptsTo outBase .full (leBytes16 (BitVec.ofNat 16 (rej12D1 b0 b1))) ∗ R)
-            (by omega) (by omega) hbase
-            (by rw [hrbM]; prove_keep) (by rw [hrbM]) (by rw [hrbM]) (by rw [hrbM]; rfl) trivial
-            (hwD2_u16_eq b1 b2)
-            (fun rb' hk' _ hx16' => by
-              have hm1 := ptsTo_merge_cand (outBase := outBase) (k := 0) (w := w1)
-                (ws := w2 :: ws2) (c := rej12D1 b0 b1) (cs := rej12D2 b1 b2 :: (parseRej12Triple b3 b4 b5 ++ (parseRej12Triple b6 b7 b8 ++ (parseRej12Triple b9 b10 b11 ++ (parseRej12Triple b12 b13 b14 ++ (parseRej12Triple b15 b16 b17 ++ (parseRej12Triple b18 b19 b20 ++ (parseRej12Triple b21 b22 b23)))))))) hb0
-              try rw [Nat.zero_add] at hm1
-              rw [hz0] at hm1
-              refine Carbon.Reaches.mono_pre ?_ (hcont rb' hk' (by rw [hx16']; apply congrArg (BitVec.ofNat 64); simp only [List.length_cons]; omega))
-              change _ ⊢ (_ ∗ _ ∗ _ ∗ ptsTo outBase .full _ ∗ _); rw [← hm1]; sep_perm)
-          refine Carbon.Reaches.mono_pre ?_ hstep
-          have heq1 : leBytes16 _ = leBytes16 (BitVec.ofNat 16 (rej12D1 b0 b1)) := congrArg leBytes16 (hwD1_u16_eq b0 b1)
-          dsimp only [hwD1_64] at heq1; rw [heq1]; dsimp only [hwD2_64, hwLsr4_64]; sep_perm
+      (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+        regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+          rem x15 x16 x0 x17 x18 pst) ∗
+        ptsTo chunkPtr dq chunk24 ∗
+        ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
+  have hdec := decompose_chunk24 hchunk
+  generalize hb0 : chunk24.getD 0 0#8 = b0 at hdec; generalize hb1 : chunk24.getD 1 0#8 = b1 at hdec
+  generalize hb2 : chunk24.getD 2 0#8 = b2 at hdec; generalize hb3 : chunk24.getD 3 0#8 = b3 at hdec
+  generalize hb4 : chunk24.getD 4 0#8 = b4 at hdec; generalize hb5 : chunk24.getD 5 0#8 = b5 at hdec
+  generalize hb6 : chunk24.getD 6 0#8 = b6 at hdec; generalize hb7 : chunk24.getD 7 0#8 = b7 at hdec
+  generalize hb8 : chunk24.getD 8 0#8 = b8 at hdec; generalize hb9 : chunk24.getD 9 0#8 = b9 at hdec
+  generalize hb10 : chunk24.getD 10 0#8 = b10 at hdec; generalize hb11 : chunk24.getD 11 0#8 = b11 at hdec
+  generalize hb12 : chunk24.getD 12 0#8 = b12 at hdec; generalize hb13 : chunk24.getD 13 0#8 = b13 at hdec
+  generalize hb14 : chunk24.getD 14 0#8 = b14 at hdec; generalize hb15 : chunk24.getD 15 0#8 = b15 at hdec
+  generalize hb16 : chunk24.getD 16 0#8 = b16 at hdec; generalize hb17 : chunk24.getD 17 0#8 = b17 at hdec
+  generalize hb18 : chunk24.getD 18 0#8 = b18 at hdec; generalize hb19 : chunk24.getD 19 0#8 = b19 at hdec
+  generalize hb20 : chunk24.getD 20 0#8 = b20 at hdec; generalize hb21 : chunk24.getD 21 0#8 = b21 at hdec
+  generalize hb22 : chunk24.getD 22 0#8 = b22 at hdec; generalize hb23 : chunk24.getD 23 0#8 = b23 at hdec
+  subst hdec
+  have hc0 := parseRej12Triple_length_le_2 b0 b1 b2; have hc1 := parseRej12Triple_length_le_2 b3 b4 b5
+  have hc2 := parseRej12Triple_length_le_2 b6 b7 b8; have hc3 := parseRej12Triple_length_le_2 b9 b10 b11
+  have hc4 := parseRej12Triple_length_le_2 b12 b13 b14; have hc5 := parseRej12Triple_length_le_2 b15 b16 b17
+  have hc6 := parseRej12Triple_length_le_2 b18 b19 b20
+  refine step_triple0_dec2 rb0 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 hs hhws (fun _ _ _ _ => ?_)
+  refine step_triple1_dec2 rb0 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 hs hc0 (by simp [hhws]) (fun a1 _ _ _ _ => ?_)
+  refine step_triple2_dec2 rb0 a1 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 hs (by omega) (by simp [hhws]) (fun a2 _ _ _ _ => ?_)
+  refine step_triple3_dec2 rb0 a2 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 hs (by omega) (by simp [hhws]) (fun a3 _ _ _ _ => ?_)
+  refine step_triple4_dec2 rb0 a3 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 hs (by omega) (by simp [hhws]) (fun a4 _ _ _ _ => ?_)
+  refine step_triple5_dec2 rb0 a4 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 hs (by omega) (by simp [hhws]) (fun a5 _ _ _ _ => ?_)
+  refine step_triple6_dec2 rb0 a5 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 hs (by omega) (by simp [hhws]) (fun a6 _ _ _ _ => ?_)
+  refine step_triple7_dec2 rb0 a6 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 hs (by omega) (by simp [hhws]) (fun _ _ _ _ => ?_)
+  dsimp only; rw [merge_8_triples_write, merge_8_triples_len]; exact hnext _ _ _ _
 
-/-- Full 24-byte inner chunk step (`+0x018` -> `+0x000`) on `rejInnerDec2SegAtom` over a `272`-halfword slot. -/
-theorem rejChunk24_dec2_seg_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr slotPtr : BitVec 64} {dq : Dfrac} {chunk24 : List (BitVec 8)}
-    {pos : Nat} {hws : List (BitVec 16)}
-    (hc24 : chunk24.length = 24) (hhws : hws.length = 272) (hpos : pos < 256)
-    (hslot : slotPtr.toNat + 544 ≤ 2 ^ 64)
-    {rb : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
-    (hx11 : rb.x11 = BitVec.ofNat 64 pos) (hx12 : rb.x12 = slotPtr) (hx13 : rb.x13 = bufPtr + 11#64)
-    (hcont : ∀ rb' : MachineRegs, RejInnerKeep rb rb' →
-      rb'.x16 = BitVec.ofNat 64 (parseRej12Chunk24 chunk24).length →
-      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id)
-        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rb' ∗ ptsTo bufPtr dq chunk24 ∗
-          ptsTo slotPtr .full
-            (packHalfwordsLE (rejWriteCandidates hws pos (parseRej12Chunk24 chunk24))) ∗ R) post) :
-    Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x18#64)
-      (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rb ∗ ptsTo bufPtr dq chunk24 ∗
+private theorem step_tail_004_dec2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (rb0 : MachineRegs) {dq : Dfrac} {slotPtr chunkPtr : BitVec 64}
+    {s' rem : Nat} {x15 x16 x0 x17 x18 : BitVec 64} {pst : PState}
+    {hws' : List (BitVec 16)} {chunk24 : List (BitVec 8)}
+    {R : SepProp} {post : BitVec 64 → SepProp}
+    (hrem : rem < 21)
+    (hnext : ∀ (wbase' acc' x0' x17' x18' : BitVec 64) (pst' : PState),
+      Reaches onExit
+        (if rem = 0 then pl.atomAddr rejInnerDec2SegAtom.id - 0x2c#64 else pl.atomAddr rejInnerDec2SegAtom.id + 0x10#64)
+        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+          regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 s') slotPtr ((chunkPtr + 24#64) + 11#64)
+            (BitVec.ofNat 64 rem) wbase' acc' x0' x17' x18' pst') ∗
+          ptsTo chunkPtr dq chunk24 ∗
+          ptsTo slotPtr .full (packHalfwordsLE hws') ∗ R) post) :
+    Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x4#64)
+      (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+        regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 s') slotPtr (chunkPtr + 11#64)
+          (BitVec.ofNat 64 (rem + 1)) x15 x16 x0 x17 x18 pst) ∗
+        ptsTo chunkPtr dq chunk24 ∗
+        ptsTo slotPtr .full (packHalfwordsLE hws') ∗ R) post := by
+  unfold rejKpRegs; sym_chunk_steps to 0xc; sym_branch hbr
+  · have hrem0 : rem = 0 := by
+      have hv := congrArg BitVec.toNat (eq_of_beq hbr); simp only [BitVec.toNat_ofNat] at hv; omega
+    subst hrem0
+    refine close_rej_step_gen (by simp only [↓reduceIte]) rfl
+      (by dsimp only [rejKpRegs]; rw [bv64_sub1_succ 0, ptr_advance_24]) (hnext _ _ _ _ _ _)
+  · have hrem_ne : rem ≠ 0 := fun h0 => by subst h0; exact ne_of_beq_false hbr rfl
+    refine close_rej_step_gen (by simp only [hrem_ne, ↓reduceIte]) rfl
+      (by dsimp only [rejKpRegs]; rw [bv64_sub1_succ, ptr_advance_24]) (hnext _ _ _ _ _ _)
+
+private theorem step_rej_chunk_dec2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (rb0 : MachineRegs) {dq : Dfrac} {slotPtr chunkPtr : BitVec 64}
+    {sampled rem : Nat} {x15 x16 x0 x17 x18 : BitVec 64} {pst : PState}
+    {hws : List (BitVec 16)} {chunk24 : List (BitVec 8)}
+    {R : SepProp} {post : BitVec 64 → SepProp}
+    (hs_le : sampled ≤ 271) (hrem : rem < 21) (hhws : hws.length = 272) (hchunk : chunk24.length = 24)
+    (hnext : ∀ (wbase' acc' x0' x17' x18' : BitVec 64) (pst' : PState),
+      let res := rejChunkStepPure sampled hws chunk24
+      Reaches onExit
+        (if rem = 0 then pl.atomAddr rejInnerDec2SegAtom.id - 0x2c#64 else pl.atomAddr rejInnerDec2SegAtom.id + 0x10#64)
+        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+          regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 res.1) slotPtr ((chunkPtr + 24#64) + 11#64)
+            (BitVec.ofNat 64 rem) wbase' acc' x0' x17' x18' pst') ∗
+          ptsTo chunkPtr dq chunk24 ∗
+          ptsTo slotPtr .full (packHalfwordsLE res.2) ∗ R) post) :
+    Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x10#64)
+      (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+        regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (chunkPtr + 11#64)
+          (BitVec.ofNat 64 (rem + 1)) x15 x16 x0 x17 x18 pst) ∗
+        ptsTo chunkPtr dq chunk24 ∗
+        ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
+  unfold rejKpRegs; sym_chunk_steps to 0x14; sym_branch hbr
+  · have hge : ¬ (sampled < 256) := fun hlt => by
+      have h1 : (256#64).toNat ≤ (BitVec.ofNat 64 sampled).toNat := BitVec.le_def.mp (of_decide_eq_true hbr)
+      simp only [BitVec.toNat_ofNat] at h1; omega
+    refine close_rej_step_gen rfl rfl rfl (step_tail_004_dec2 rb0 hrem (fun wb ac u0 u1 u2 pst' => ?_))
+    simpa only [rejChunkStepPure, hge, ↓reduceIte] using hnext wb ac u0 u1 u2 pst'
+  · have hs : sampled < 256 := by
+      have h1 : (BitVec.ofNat 64 sampled).toNat < (256#64).toNat := BitVec.lt_def.mp (BitVec.not_le.mp (of_decide_eq_false hbr))
+      simp only [BitVec.toNat_ofNat] at h1; omega
+    refine close_rej_step_gen rfl rfl rfl (step_rej_body_018_dec2 rb0 hs hhws hchunk (fun _ _ _ _ => ?_))
+    dsimp only; unfold rejKpRegs; sym_chunk_steps to 0x4
+    have hadd_s : BitVec.ofNat 64 (parseRej12Chunk24 chunk24).length + BitVec.ofNat 64 sampled =
+        BitVec.ofNat 64 (sampled + (parseRej12Chunk24 chunk24).length) := by
+      rw [BitVec.add_comm, bv64_add_ofNat]
+    refine close_rej_step_gen rfl rfl (by dsimp only [rejKpRegs]; rw [hadd_s])
+      (step_tail_004_dec2 rb0 hrem (fun wb ac u0 u1 u2 pst' => ?_))
+    simpa only [rejChunkStepPure, hs, ↓reduceIte] using hnext wb ac u0 u1 u2 pst'
+
+/-- Multi-chunk `rej_uniform` loop on `rejInnerDec2SegAtom` (`subAtom 1001`). -/
+theorem step_rej_chunks_dec2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (rb0 : MachineRegs) {dq : Dfrac} {slotPtr bufPtr : BitVec 64}
+    (rem : Nat) {sampled : Nat} {x15 x16 x0 x17 x18 : BitVec 64} {pst : PState}
+    {hws : List (BitVec 16)} {buf : List (BitVec 8)}
+    {R : SepProp} {post : BitVec 64 → SepProp}
+    (hs_le : sampled ≤ 271) (hrem : rem < 21) (hhws : hws.length = 272)
+    (hbuf : 24 * (rem + 1) ≤ buf.length) (hbuf64 : buf.length ≤ 2 ^ 64)
+    (hnext : ∀ (wbase' acc' x0' x17' x18' : BitVec 64) (pst' : PState),
+      let res := rejChunksFoldPure buf (rem + 1) sampled hws
+      Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id - 0x2c#64)
+        (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+          regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 res.1) slotPtr
+            ((bufPtr + BitVec.ofNat 64 (24 * (rem + 1))) + 11#64)
+            0#64 wbase' acc' x0' x17' x18' pst') ∗
+          ptsTo bufPtr dq buf ∗
+          ptsTo slotPtr .full (packHalfwordsLE res.2) ∗ R) post) :
+    Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x10#64)
+      (CodeAtomLoaded rejInnerDec2SegAtom pl ∗
+        regsOwn (rejKpRegs rb0 (BitVec.ofNat 64 sampled) slotPtr (bufPtr + 11#64)
+          (BitVec.ofNat 64 (rem + 1)) x15 x16 x0 x17 x18 pst) ∗
+        ptsTo bufPtr dq buf ∗
         ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post :=
-  rejChunk24_of_t0 hc24 hhws hpos hslot
-    (fun hwin _ _ _ hx11' hx12' hx13' hc' => rejDec2_t0 hpos hslot hwin hx11' hx12' hx13' hc')
-    hx11 hx12 hx13 hcont
+  step_rej_chunks_gen rejInnerDec2SegAtom (rejKpRegs rb0)
+    (fun hs_le' hrem' hhws' hchk' hcont' => step_rej_chunk_dec2 rb0 hs_le' hrem' hhws' hchk' hcont')
+    rem hs_le hrem hhws hbuf hbuf64 hnext
 
 end LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej2

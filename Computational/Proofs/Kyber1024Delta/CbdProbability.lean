@@ -133,19 +133,15 @@ theorem cbd2IntPoly_eq_sub_bits (bs : List (BitVec 8)) (i : Fin 256) :
   set bits := bytesToBits bs
   set a := bits.getD (4 * i.val) 0 + bits.getD (4 * i.val + 1) 0
   set b := bits.getD (4 * i.val + 2) 0 + bits.getD (4 * i.val + 3) 0
-  have ha0 : bits.getD (4 * i.val) 0 ≤ 1 := bytesToBits_getD_le_one bs _
-  have ha1 : bits.getD (4 * i.val + 1) 0 ≤ 1 := bytesToBits_getD_le_one bs _
-  have hb0 : bits.getD (4 * i.val + 2) 0 ≤ 1 := bytesToBits_getD_le_one bs _
-  have hb1 : bits.getD (4 * i.val + 3) 0 ≤ 1 := bytesToBits_getD_le_one bs _
-  have ha : a ≤ 2 := by omega
-  have hb : b ≤ 2 := by omega
-  have hle : b ≤ a + mlkemQ := by dsimp [mlkemQ]; omega
+  have ha : a ≤ 2 := Nat.add_le_add (bytesToBits_getD_le_one bs _) (bytesToBits_getD_le_one bs _)
+  have hb : b ≤ 2 := Nat.add_le_add (bytesToBits_getD_le_one bs _) (bytesToBits_getD_le_one bs _)
+  have hle : b ≤ a + mlkemQ := by
+    dsimp [mlkemQ]
+    omega
   have htoZ : toZPoly (samplePolyCbd2 bs) i = (((a : Int) - (b : Int) : Int) : ZMod mlkemQ) := by
     rw [toZPoly, samplePolyCbd2, getD_ofFn_nat _ _ _ i.isLt]
     change (((a + mlkemQ - b) % mlkemQ : Nat) : ZMod mlkemQ) = _
-    rw [ZMod.natCast_mod, Nat.cast_sub hle, Nat.cast_add]
-    have hq : ((mlkemQ : Nat) : ZMod mlkemQ) = 0 := ZMod.natCast_self mlkemQ
-    rw [hq, add_zero]
+    rw [ZMod.natCast_mod, Nat.cast_sub hle, Nat.cast_add, ZMod.natCast_self, add_zero]
     push_cast
     rfl
   rw [cbd2IntPoly, htoZ]
@@ -173,27 +169,21 @@ private theorem bytesToBits_ofFn_nibble (f : Fin 128 → BitVec 8) (i : Fin 256)
     (bytesToBits (List.ofFn f)).getD (4 * i.val + r) 0 =
       ((nibblesOfBlock128 f i).val >>> r) &&& 1 := by
   have hlen : (List.ofFn f).length = 128 := List.length_ofFn
-  have hidx : 4 * i.val + r < 8 * (List.ofFn f).length := by omega
-  rw [bytesToBits, getD_ofFn_nat _ _ _ hidx]
+  rw [bytesToBits, getD_ofFn_nat _ _ _ (by omega)]
   dsimp only
-  have hdiv : (4 * i.val + r) / 8 = i.val / 2 := by omega
-  have hmod : (4 * i.val + r) % 8 = 4 * (i.val % 2) + r := by omega
-  have harr : ((List.ofFn f).toArray).getD (i.val / 2) 0#8 = f ⟨i.val / 2, by omega⟩ := by
-    rw [List.toArray_ofFn, getD_ofFn_nat f (i.val / 2) 0#8 (by omega)]
-  rw [hdiv, hmod, harr]
+  rw [show (4 * i.val + r) / 8 = i.val / 2 by omega,
+    show (4 * i.val + r) % 8 = 4 * (i.val % 2) + r by omega,
+    List.toArray_ofFn, getD_ofFn_nat f (i.val / 2) 0#8 (by omega)]
   unfold nibblesOfBlock128
   dsimp only
   set b := (f ⟨i.val / 2, by omega⟩).toNat
   have hb : b < 256 := (f ⟨i.val / 2, by omega⟩).isLt
   have hr_cases : r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 3 := by omega
-  split_ifs with hpar
-  · rw [hpar]
+  have hpar_cases : i.val % 2 = 0 ∨ i.val % 2 = 1 := by omega
+  rcases hpar_cases with hpar | hpar <;>
+    simp only [hpar, ↓reduceIte, one_ne_zero] <;>
     rcases hr_cases with rfl | rfl | rfl | rfl <;>
-      simp only [Nat.shiftRight_eq_div_pow, Nat.and_one_is_mod] <;> omega
-  · have hpar1 : i.val % 2 = 1 := by omega
-    rw [hpar1]
-    rcases hr_cases with rfl | rfl | rfl | rfl <;>
-      simp only [Nat.shiftRight_eq_div_pow, Nat.and_one_is_mod] <;> omega
+    simp only [Nat.shiftRight_eq_div_pow, Nat.and_one_is_mod] <;> omega
 
 theorem cbd2IntPoly_ofFn_eq_nibble (f : Fin 128 → BitVec 8) (i : Fin 256) :
     cbd2IntPoly (List.ofFn f) i = nibbleToCbd2 (nibblesOfBlock128 f i) := by
@@ -240,95 +230,52 @@ private theorem words4ToBytes128_eq_append (w0 w1 w2 w3 : BitVec 256) :
   simp only [List.map_append, word256ToBytes_map_toBitVec, words4ToBytes128]
   apply List.ext_getElem
   · simp only [List.length_append, List.length_ofFn]
-  · intro j hj1 hj2
+  · intro j _ hj2
     simp only [List.length_ofFn] at hj2
-    simp only [List.getElem_ofFn, words4ToBlock128]
-    by_cases h0 : j < 32
-    · have hq : j / 32 = 0 := by omega
-      have hr : j % 32 = j := by omega
-      have h64 : j < 64 := by omega
-      have h96 : j < 96 := by omega
-      simp only [List.getElem_append, List.length_append, List.length_ofFn, Nat.reduceAdd,
-        List.getElem_ofFn, h0, h64, h96, ↓reduceDIte, hq, ↓reduceIte, hr]
-    · by_cases h1 : j < 64
-      · have hq : j / 32 = 1 := by omega
-        have hr : j % 32 = j - 32 := by omega
-        have h96 : j < 96 := by omega
-        simp only [List.getElem_append, List.length_append, List.length_ofFn, Nat.reduceAdd,
-          List.getElem_ofFn, h0, h1, h96, ↓reduceDIte, hq, one_ne_zero, ↓reduceIte, hr]
-      · by_cases h2 : j < 96
-        · have hq : j / 32 = 2 := by omega
-          have hr : j % 32 = j - 64 := by omega
-          have hne0 : (2 : Nat) ≠ 0 := by decide
-          have hne1 : (2 : Nat) ≠ 1 := by decide
-          simp only [List.getElem_append, List.length_append, List.length_ofFn, Nat.reduceAdd,
-            List.getElem_ofFn, h1, h2, ↓reduceDIte, hq, hne0, hne1, ↓reduceIte, hr]
-        · have hq : j / 32 = 3 := by omega
-          have hr : j % 32 = j - 96 := by omega
-          have hne0 : (3 : Nat) ≠ 0 := by decide
-          have hne1 : (3 : Nat) ≠ 1 := by decide
-          have hne2 : (3 : Nat) ≠ 2 := by decide
-          simp only [List.getElem_append, List.length_append, List.length_ofFn, Nat.reduceAdd,
-            List.getElem_ofFn, h2, ↓reduceDIte, hq, hne0, hne1, hne2, ↓reduceIte, hr]
+    simp only [List.getElem_append, List.length_append, List.length_ofFn, Nat.reduceAdd,
+      List.getElem_ofFn, words4ToBlock128]
+    split_ifs <;> first | omega | (congr 1; ext; dsimp; omega)
 
 theorem word256ToByteFn_bijective : Function.Bijective word256ToByteFn := by
   rw [Fintype.bijective_iff_injective_and_card]
-  refine ⟨?_, ?_⟩
-  · intro w₁ w₂ h
-    apply BitVec.eq_of_toNat_eq
-    apply Nat.eq_of_testBit_eq
-    intro k
-    by_cases hk : k < 256
-    · have hi := congrArg BitVec.toNat (congrFun h ⟨k / 8, by omega⟩)
-      simp only [word256ToByteFn, BitVec.toNat_ofNat, Nat.reducePow, Nat.mod_mod] at hi
-      have hi' : (w₁.toNat >>> (8 * (k / 8))) % 2 ^ 8 = (w₂.toNat >>> (8 * (k / 8))) % 2 ^ 8 := hi
-      have htb := congrArg (fun n => n.testBit (k % 8)) hi'
-      have hr : k % 8 < 8 := by omega
-      rw [Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow] at htb
-      simp only [hr, decide_true, Bool.true_and, Nat.testBit_shiftRight] at htb
-      have heq : 8 * (k / 8) + k % 8 = k := by omega
-      rwa [heq] at htb
-    · have h1 : w₁.toNat < 2 ^ k :=
-        Nat.lt_of_lt_of_le w₁.isLt (Nat.pow_le_pow_right (by decide) (by omega))
-      have h2 : w₂.toNat < 2 ^ k :=
-        Nat.lt_of_lt_of_le w₂.isLt (Nat.pow_le_pow_right (by decide) (by omega))
-      rw [Nat.testBit_lt_two_pow h1, Nat.testBit_lt_two_pow h2]
-  · simp [Fintype.card_bitVec, Fintype.card_fin]
+  refine ⟨fun w₁ w₂ h => ?_, by simp [Fintype.card_bitVec, Fintype.card_fin]⟩
+  apply BitVec.eq_of_toNat_eq
+  apply Nat.eq_of_testBit_eq
+  intro k
+  by_cases hk : k < 256
+  · have hi := congrArg BitVec.toNat (congrFun h ⟨k / 8, by omega⟩)
+    simp only [word256ToByteFn, BitVec.toNat_ofNat, Nat.mod_mod] at hi
+    have htb : ((w₁.toNat >>> (8 * (k / 8))) % 2 ^ 8).testBit (k % 8) =
+        ((w₂.toNat >>> (8 * (k / 8))) % 2 ^ 8).testBit (k % 8) :=
+      congrArg (fun n : Nat => n.testBit (k % 8))
+        (show (w₁.toNat >>> (8 * (k / 8))) % 2 ^ 8 = (w₂.toNat >>> (8 * (k / 8))) % 2 ^ 8 from hi)
+    rw [Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow] at htb
+    simpa [show k % 8 < 8 by omega, Nat.testBit_shiftRight, show 8 * (k / 8) + k % 8 = k by omega] using htb
+  · rw [Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le w₁.isLt (Nat.pow_le_pow_right (by decide) (by omega))),
+        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le w₂.isLt (Nat.pow_le_pow_right (by decide) (by omega)))]
 
 theorem words4ToBlock128_bijective : Function.Bijective words4ToBlock128 := by
-  have hinj_word := word256ToByteFn_bijective.1
+  have hinj := word256ToByteFn_bijective.1
   rw [Fintype.bijective_iff_injective_and_card]
   refine ⟨?_, ?_⟩
   · rintro ⟨a1, a2, a3, a4⟩ ⟨b1, b2, b3, b4⟩ h
-    have h1 : word256ToByteFn a1 = word256ToByteFn b1 := by
-      funext r
-      have hr := congrFun h ⟨r.val, by omega⟩
-      have hq : r.val / 32 = 0 := by omega
-      have hm : r.val % 32 = r.val := by omega
-      simpa [words4ToBlock128, hq, hm] using hr
-    have h2 : word256ToByteFn a2 = word256ToByteFn b2 := by
-      funext r
-      have hr := congrFun h ⟨32 + r.val, by omega⟩
-      have hq : (32 + r.val) / 32 = 1 := by omega
-      have hm : (32 + r.val) % 32 = r.val := by omega
-      simpa [words4ToBlock128, hq, hm] using hr
-    have h3 : word256ToByteFn a3 = word256ToByteFn b3 := by
-      funext r
-      have hr := congrFun h ⟨64 + r.val, by omega⟩
-      have hq : (64 + r.val) / 32 = 2 := by omega
-      have hm : (64 + r.val) % 32 = r.val := by omega
-      simpa [words4ToBlock128, hq, hm] using hr
-    have h4 : word256ToByteFn a4 = word256ToByteFn b4 := by
-      funext r
-      have hr := congrFun h ⟨96 + r.val, by omega⟩
-      have hq : (96 + r.val) / 32 = 3 := by omega
-      have hm : (96 + r.val) % 32 = r.val := by omega
-      simpa [words4ToBlock128, hq, hm] using hr
-    rw [hinj_word h1, hinj_word h2, hinj_word h3, hinj_word h4]
-  · have hc_word : Fintype.card (BitVec 256) = Fintype.card (Fin 32 → BitVec 8) :=
-      Fintype.card_of_bijective word256ToByteFn_bijective
-    simp only [Words4, Fintype.card_prod, hc_word, Fintype.card_fun, Fintype.card_fin,
-      Fintype.card_bitVec]
+    have hq : ∀ (q : Nat) (hq4 : q < 4) (r : Fin 32),
+        words4ToBlock128 (a1, a2, a3, a4) ⟨32 * q + r.val, by omega⟩ =
+        words4ToBlock128 (b1, b2, b3, b4) ⟨32 * q + r.val, by omega⟩ := fun q _ r => congrFun h _
+    have hEq : ∀ q : Nat, ∀ hq4 : q < 4, ∀ r : Fin 32,
+        (32 * q + r.val) / 32 = q ∧ (32 * q + r.val) % 32 = r.val := fun _ _ _ => by omega
+    refine Prod.ext (hinj (funext fun r => by simpa [words4ToBlock128, (hEq 0 (by decide) r).1,
+                                             Nat.mod_eq_of_lt r.isLt] using hq 0 (by decide) r))
+      (Prod.ext
+        (hinj (funext fun r => by simpa [words4ToBlock128, (hEq 1 (by decide) r).1,
+                                 (hEq 1 (by decide) r).2] using hq 1 (by decide) r))
+        (Prod.ext
+          (hinj (funext fun r => by simpa [words4ToBlock128, (hEq 2 (by decide) r).1,
+                                   (hEq 2 (by decide) r).2] using hq 2 (by decide) r))
+          (hinj (funext fun r => by simpa [words4ToBlock128, (hEq 3 (by decide) r).1,
+                                   (hEq 3 (by decide) r).2] using hq 3 (by decide) r))))
+  · have hc := Fintype.card_of_bijective word256ToByteFn_bijective
+    simp only [Words4, Fintype.card_prod, hc, Fintype.card_fun, Fintype.card_fin, Fintype.card_bitVec]
     ring
 
 theorem nibblesOfBlock128_bijective : Function.Bijective nibblesOfBlock128 := by
@@ -339,9 +286,15 @@ theorem nibblesOfBlock128_bijective : Function.Bijective nibblesOfBlock128 := by
     apply BitVec.eq_of_toNat_eq
     have hlo := congrArg Fin.val (congrFun h ⟨2 * j.val, by omega⟩)
     have hhi := congrArg Fin.val (congrFun h ⟨2 * j.val + 1, by omega⟩)
-    have hj0 : (⟨(2 * j.val) / 2, by omega⟩ : Fin 128) = j := by ext; dsimp only; omega
+    have hj0 : (⟨(2 * j.val) / 2, by omega⟩ : Fin 128) = j := by
+      ext
+      dsimp only
+      omega
     have hm0 : (2 * j.val) % 2 = 0 := by omega
-    have hj1 : (⟨(2 * j.val + 1) / 2, by omega⟩ : Fin 128) = j := by ext; dsimp only; omega
+    have hj1 : (⟨(2 * j.val + 1) / 2, by omega⟩ : Fin 128) = j := by
+      ext
+      dsimp only
+      omega
     have hm1 : (2 * j.val + 1) % 2 = 1 := by omega
     simp only [nibblesOfBlock128, hm0, ↓reduceIte, hj0] at hlo
     simp only [nibblesOfBlock128, hm1, one_ne_zero, ↓reduceIte, hj1] at hhi
@@ -568,36 +521,10 @@ theorem unifExpectQ_pi_prod {n : Nat} {α : Type} [Fintype α] (g : Fin n → α
 theorem unifExpectQ_nibbleToCbd2 (h : Int → Rat) :
     unifExpectQ (fun u : Fin 16 => h (nibbleToCbd2 u)) =
       (cbd2Support.map fun x => cbd2WeightQ x * h x).sum := by
-  unfold unifExpectQ
-  have hsum :
-      (∑ u : Fin 16, h (nibbleToCbd2 u)) =
-        h (nibbleToCbd2 0) + (h (nibbleToCbd2 1) + (h (nibbleToCbd2 2) + (h (nibbleToCbd2 3) +
-        (h (nibbleToCbd2 4) + (h (nibbleToCbd2 5) + (h (nibbleToCbd2 6) + (h (nibbleToCbd2 7) +
-        (h (nibbleToCbd2 8) + (h (nibbleToCbd2 9) + (h (nibbleToCbd2 10) + (h (nibbleToCbd2 11) +
-        (h (nibbleToCbd2 12) + (h (nibbleToCbd2 13) + (h (nibbleToCbd2 14) +
-          (h (nibbleToCbd2 15) + 0))))))))))))))) := by
-    simp only [Fin.sum_univ_succ, Fin.sum_univ_zero]
-    rfl
-  rw [hsum]
-  have h0 : nibbleToCbd2 0 = 0 := rfl
-  have h1 : nibbleToCbd2 1 = 1 := rfl
-  have h2 : nibbleToCbd2 2 = 1 := rfl
-  have h3 : nibbleToCbd2 3 = 2 := rfl
-  have h4 : nibbleToCbd2 4 = -1 := rfl
-  have h5 : nibbleToCbd2 5 = 0 := rfl
-  have h6 : nibbleToCbd2 6 = 0 := rfl
-  have h7 : nibbleToCbd2 7 = 1 := rfl
-  have h8 : nibbleToCbd2 8 = -1 := rfl
-  have h9 : nibbleToCbd2 9 = 0 := rfl
-  have h10 : nibbleToCbd2 10 = 0 := rfl
-  have h11 : nibbleToCbd2 11 = 1 := rfl
-  have h12 : nibbleToCbd2 12 = -2 := rfl
-  have h13 : nibbleToCbd2 13 = -1 := rfl
-  have h14 : nibbleToCbd2 14 = -1 := rfl
-  have h15 : nibbleToCbd2 15 = 0 := rfl
-  rw [h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15]
-  simp only [Fintype.card_fin, Nat.cast_ofNat, cbd2Support, cbd2WeightQ, List.map, List.sum_cons,
-    List.sum_nil]
+  simp only [unifExpectQ, Fin.sum_univ_succ, Fin.sum_univ_zero, Fintype.card_fin, Nat.cast_ofNat,
+    cbd2Support, cbd2WeightQ, List.map, List.sum_cons, List.sum_nil]
+  change (h 0 + (h 1 + (h 1 + (h 2 + (h (-1) + (h 0 + (h 0 + (h 1 +
+    (h (-1) + (h 0 + (h 0 + (h 1 + (h (-2) + (h (-1) + (h (-1) + (h 0 + 0)))))))))))))))) / 16 = _
   norm_num
   ring
 
@@ -705,30 +632,7 @@ theorem intNoise_cast_eq (wVec : Fin 4 → ZPoly) (v0 : ZPoly)
         v0 j) := by
   unfold intNoise erTerm sdTerm vTerm
   push_cast
-  simp_rw [negacyclicMulInt_cast, centeredZMod_cast_eq]
-  have hsd :
-      (∑ k : Fin 4,
-        negacyclicMul (fun i => (s k i : ZMod mlkemQ))
-          (fun i =>
-            ((e1 k i + compressErrZMod 11 (wVec k i + (e1 k i : ZMod mlkemQ)) : Int) :
-              ZMod mlkemQ)) j) =
-      (∑ k : Fin 4,
-        negacyclicMul (fun i => (s k i : ZMod mlkemQ))
-          (fun i => (e1 k i : ZMod mlkemQ) +
-            (compressErrZMod 11 (wVec k i + (e1 k i : ZMod mlkemQ)) : ZMod mlkemQ)) j) := by
-    refine Finset.sum_congr rfl fun k _ => ?_
-    have hfn :
-        (fun i : Fin 256 =>
-          ((e1 k i + compressErrZMod 11 (wVec k i + (e1 k i : ZMod mlkemQ)) : Int) :
-            ZMod mlkemQ)) =
-        (fun i : Fin 256 =>
-          (e1 k i : ZMod mlkemQ) +
-            (compressErrZMod 11 (wVec k i + (e1 k i : ZMod mlkemQ)) : ZMod mlkemQ)) := by
-      funext i
-      push_cast
-      rfl
-    rw [hfn]
-  rw [hsd]
+  simp_rw [negacyclicMulInt_cast, centeredZMod_cast_eq, Int.cast_add]
 
 /-- Sign factor `+1` (`i ≤ j`) or `-1` (`i > j`) in negacyclic convolution at index `j`. -/
 @[expose] def negacyclicSign (j i : Fin 256) : Int :=
@@ -750,25 +654,12 @@ theorem negacyclicMulInt_eq_sum_sign_perm (a b : Fin 256 → Int) (j : Fin 256) 
 
 theorem negacyclicPerm_involutive (j : Fin 256) : Function.Involutive (negacyclicPerm j) := by
   intro i
+  unfold negacyclicPerm
   by_cases h1 : i.val ≤ j.val
-  · have hp1 : negacyclicPerm j i = ⟨j.val - i.val, by omega⟩ := by
-      simp only [negacyclicPerm, h1, ↓reduceDIte]
-    rw [hp1]
-    have h2 : (⟨j.val - i.val, by omega⟩ : Fin 256).val ≤ j.val := by dsimp only; omega
-    simp only [negacyclicPerm, h2, ↓reduceDIte]
-    ext
-    dsimp only
-    omega
-  · have hp1 : negacyclicPerm j i = ⟨256 + j.val - i.val, by omega⟩ := by
-      simp only [negacyclicPerm, h1, ↓reduceDIte]
-    rw [hp1]
-    have h2 : ¬ ((⟨256 + j.val - i.val, by omega⟩ : Fin 256).val ≤ j.val) := by
-      dsimp only
-      omega
-    simp only [negacyclicPerm, h2, ↓reduceDIte]
-    ext
-    dsimp only
-    omega
+  · simp only [h1, ↓reduceDIte]
+    split_ifs <;> (ext; dsimp only at *; omega)
+  · simp only [h1, ↓reduceDIte]
+    split_ifs <;> (ext; dsimp only at *; omega)
 
 /-- Equivalence `Fin 256 ≃ Fin 256` induced by the involution `negacyclicPerm j`. -/
 @[expose] def negacyclicPermEquiv (j : Fin 256) : Fin 256 ≃ Fin 256 :=
@@ -783,27 +674,18 @@ private theorem cbd2WeightQ_sum_one : (cbd2Support.map cbd2WeightQ).sum = 1 := b
   norm_num
 
 private theorem cbd2Support_sum_nonneg (f : Int → Rat) (hf : ∀ x, 0 ≤ f x) :
-    0 ≤ (cbd2Support.map fun x => cbd2WeightQ x * f x).sum := by
-  simp only [cbd2Support, List.map, List.sum_cons, List.sum_nil]
-  have h1 := mul_nonneg (cbd2WeightQ_nonneg (-2)) (hf (-2))
-  have h2 := mul_nonneg (cbd2WeightQ_nonneg (-1)) (hf (-1))
-  have h3 := mul_nonneg (cbd2WeightQ_nonneg 0) (hf 0)
-  have h4 := mul_nonneg (cbd2WeightQ_nonneg 1) (hf 1)
-  have h5 := mul_nonneg (cbd2WeightQ_nonneg 2) (hf 2)
-  linarith
+    0 ≤ (cbd2Support.map fun x => cbd2WeightQ x * f x).sum :=
+  List.sum_nonneg fun _ hx => by
+    rcases List.mem_map.mp hx with ⟨x, _, rfl⟩
+    exact mul_nonneg (cbd2WeightQ_nonneg x) (hf x)
 
 theorem cbd2Mgf54_nonneg (t : Int) : 0 ≤ cbd2Mgf54 t :=
   cbd2Support_sum_nonneg _ fun _ => zpow_nonneg (by norm_num) _
 
 theorem cbd2Mgf54_neg (t : Int) : cbd2Mgf54 (-t) = cbd2Mgf54 t := by
-  unfold cbd2Mgf54
-  simp only [cbd2Support, cbd2WeightQ, List.map, List.sum_cons, List.sum_nil]
-  have e1 : -t * -2 = t * 2 := by ring
-  have e2 : -t * -1 = t * 1 := by ring
-  have e3 : -t * 0 = t * 0 := by ring
-  have e4 : -t * 1 = t * -1 := by ring
-  have e5 : -t * 2 = t * -2 := by ring
-  rw [e1, e2, e3, e4, e5]
+  simp only [cbd2Mgf54, cbd2Support, cbd2WeightQ, List.map, List.sum_cons, List.sum_nil,
+    show -t * -2 = t * 2 by ring, show -t * -1 = t * 1 by ring, show -t * 0 = t * 0 by ring,
+    show -t * 1 = t * -1 by ring, show -t * 2 = t * -2 by ring]
   norm_num
   ring
 
@@ -843,80 +725,46 @@ private theorem expect_vTerm_le (v0 : ZPoly) (j : Fin 256) {σ : Int}
               v0c))).sum ≤ H_ub) :
     unifExpectQ (fun u_e2 : NibblePoly =>
       (5 / 4 : Rat) ^ (σ * vTerm v0 (cbdPolyOfNibbles u_e2) j)) ≤ H_ub := by
-  have hprod :
-      (fun u_e2 : NibblePoly => (5 / 4 : Rat) ^ (σ * vTerm v0 (cbdPolyOfNibbles u_e2) j)) =
-        (fun u_e2 : NibblePoly =>
-          ∏ i : Fin 256,
-            (if i = j then
-              (5 / 4 : Rat) ^ (σ * centeredZMod
-                ((decompressCoeff 5
-                    (compressCoeff 5 (v0 j + (nibbleToCbd2 (u_e2 i) : ZMod mlkemQ)).val) :
-                  ZMod mlkemQ) - v0 j))
-             else 1)) := by
+  let f : Int → Rat := fun x =>
+    (5 / 4 : Rat) ^ (σ * centeredZMod
+      ((decompressCoeff 5 (compressCoeff 5 (v0 j + (x : ZMod mlkemQ)).val) : ZMod mlkemQ) - v0 j))
+  have hprod : (fun u_e2 : NibblePoly => (5 / 4 : Rat) ^ (σ * vTerm v0 (cbdPolyOfNibbles u_e2) j)) =
+      (fun u_e2 : NibblePoly => ∏ i : Fin 256, if i = j then f (nibbleToCbd2 (u_e2 i)) else 1) := by
     funext u_e2
     rw [Finset.prod_ite_eq']
-    simp [vTerm, cbdPolyOfNibbles]
-  rw [hprod,
-    unifExpectQ_nibblePoly_prod
-      (g := fun i x =>
-        if i = j then
-          (5 / 4 : Rat) ^ (σ * centeredZMod
-            ((decompressCoeff 5 (compressCoeff 5 (v0 j + (x : ZMod mlkemQ)).val) :
-              ZMod mlkemQ) - v0 j))
-        else 1)]
-  have hfactor :
-      (∏ i : Fin 256,
-        (cbd2Support.map fun x =>
-          cbd2WeightQ x *
-            (if i = j then
-              (5 / 4 : Rat) ^ (σ * centeredZMod
-                ((decompressCoeff 5 (compressCoeff 5 (v0 j + (x : ZMod mlkemQ)).val) :
-                  ZMod mlkemQ) - v0 j))
-             else 1)).sum) =
-      (cbd2Support.map fun x =>
-        cbd2WeightQ x *
-          (5 / 4 : Rat) ^ (σ * centeredZMod
-            ((decompressCoeff 5 (compressCoeff 5 (v0 j + (x : ZMod mlkemQ)).val) :
-              ZMod mlkemQ) - v0 j))).sum := by
-    have hite : ∀ i : Fin 256,
-        (cbd2Support.map fun x =>
-          cbd2WeightQ x *
-            (if i = j then
-              (5 / 4 : Rat) ^ (σ * centeredZMod
-                ((decompressCoeff 5 (compressCoeff 5 (v0 j + (x : ZMod mlkemQ)).val) :
-                  ZMod mlkemQ) - v0 j))
-             else 1)).sum =
-        if i = j then
-          (cbd2Support.map fun x =>
-            cbd2WeightQ x *
-              (5 / 4 : Rat) ^ (σ * centeredZMod
-                ((decompressCoeff 5 (compressCoeff 5 (v0 j + (x : ZMod mlkemQ)).val) :
-                  ZMod mlkemQ) - v0 j))).sum
-        else 1 := by
-      intro i
-      split_ifs with hij
-      · rfl
-      · simp [cbd2WeightQ_sum_one]
-    simp_rw [hite]
-    simp [Finset.prod_ite_eq']
-  rw [hfactor]
+    simp [vTerm, cbdPolyOfNibbles, f]
+  rw [hprod, unifExpectQ_nibblePoly_prod (g := fun i x => if i = j then f x else 1)]
+  have hite : ∀ i : Fin 256,
+      (cbd2Support.map fun x => cbd2WeightQ x * (if i = j then f x else 1)).sum =
+        if i = j then (cbd2Support.map fun x => cbd2WeightQ x * f x).sum else 1 := fun i => by
+    split_ifs <;> simp [cbd2WeightQ_sum_one]
+  simp only [hite, Finset.prod_ite_eq', Finset.mem_univ, ↓reduceIte]
   exact hH (v0 j) σ hσ
 
-private theorem rat_prod_le_prod {ι : Type} (s : Finset ι) {f g : ι → Rat}
-    (h0 : ∀ i ∈ s, 0 ≤ f i) (h1 : ∀ i ∈ s, f i ≤ g i) :
-    (∏ i ∈ s, f i) ≤ ∏ i ∈ s, g i := by
-  induction s using Finset.cons_induction with
-  | empty => simp
-  | cons a s ha ih =>
-    rw [Finset.prod_cons, Finset.prod_cons]
-    have hfa : 0 ≤ f a := h0 a (Finset.mem_cons_self a s)
-    have hga : 0 ≤ g a := le_trans hfa (h1 a (Finset.mem_cons_self a s))
-    have hps : 0 ≤ ∏ i ∈ s, f i :=
-      Finset.prod_nonneg fun i hi => h0 i (Finset.mem_cons_of_mem hi)
-    exact mul_le_mul (h1 a (Finset.mem_cons_self a s))
-      (ih (fun i hi => h0 i (Finset.mem_cons_of_mem hi))
-          (fun i hi => h1 i (Finset.mem_cons_of_mem hi)))
-      hps hga
+private theorem expect_bilinear_negacyclic (j : Fin 256) {τ : Int} (hτ : τ = 1 ∨ τ = -1)
+    (d : Fin 4 → Fin 256 → Int) :
+    unifExpectQ (fun u : NibbleVec4 =>
+      (5 / 4 : Rat) ^ (τ * ∑ k : Fin 4, negacyclicMulInt (cbdVec4OfNibbles u k) (d k) j)) =
+    ∏ k : Fin 4, ∏ m : Fin 256, cbd2Mgf54 (d k m) := by
+  have hexp : ∀ u : NibbleVec4,
+      τ * ∑ k : Fin 4, negacyclicMulInt (cbdVec4OfNibbles u k) (d k) j =
+        ∑ k : Fin 4, ∑ i : Fin 256,
+          ((τ * negacyclicSign j i) * d k (negacyclicPerm j i)) * nibbleToCbd2 (u k i) := by
+    intro u
+    unfold cbdVec4OfNibbles
+    simp_rw [negacyclicMulInt_eq_sum_sign_perm, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun i _ => by ring
+  simp_rw [hexp, pow54_sum]
+  rw [unifExpectQ_nibbleVec4_prod
+    (g := fun k i x => (5 / 4 : Rat) ^ (((τ * negacyclicSign j i) * d k (negacyclicPerm j i)) * x))]
+  refine Finset.prod_congr rfl fun k _ => ?_
+  have hsign : ∀ i : Fin 256,
+      (cbd2Support.map fun x => cbd2WeightQ x *
+        (5 / 4 : Rat) ^ (((τ * negacyclicSign j i) * d k (negacyclicPerm j i)) * x)).sum =
+        cbd2Mgf54 (d k (negacyclicPerm j i)) := fun i =>
+    cbd2Mgf54_sign_mul (by unfold negacyclicSign; rcases hτ with rfl | rfl <;> split_ifs <;> simp) _
+  simp_rw [hsign]
+  exact Equiv.prod_comp (negacyclicPermEquiv j) (fun m => cbd2Mgf54 (d k m))
 
 private theorem expect_sdTerm_le (w : Fin 4 → ZPoly) (j : Fin 256) {σ : Int}
     (hσ : σ = 1 ∨ σ = -1) {G_ub : Rat}
@@ -927,72 +775,47 @@ private theorem expect_sdTerm_le (w : Fin 4 → ZPoly) (j : Fin 256) {σ : Int}
       (5 / 4 : Rat) ^ (-(σ * sdTerm w (cbdVec4OfNibbles p.1) (cbdVec4OfNibbles p.2) j))) ≤
       G_ub ^ 1024 := by
   rw [unifExpectQ_prod_swap]
+  have hneg : -σ = 1 ∨ -σ = -1 := by rcases hσ with rfl | rfl <;> simp
   have hinner : ∀ u_e1 : NibbleVec4,
       unifExpectQ (fun u_s : NibbleVec4 =>
         (5 / 4 : Rat) ^ (-(σ * sdTerm w (cbdVec4OfNibbles u_s) (cbdVec4OfNibbles u_e1) j))) =
         ∏ k : Fin 4, ∏ m : Fin 256,
           cbd2Mgf54 (nibbleToCbd2 (u_e1 k m) +
-            compressErrZMod 11 (w k m + (nibbleToCbd2 (u_e1 k m) : ZMod mlkemQ))) := by
-    intro u_e1
-    let d : Fin 4 → Fin 256 → Int := fun k m =>
-      nibbleToCbd2 (u_e1 k m) +
-        compressErrZMod 11 (w k m + (nibbleToCbd2 (u_e1 k m) : ZMod mlkemQ))
-    have hexp : ∀ u_s : NibbleVec4,
-        -(σ * sdTerm w (cbdVec4OfNibbles u_s) (cbdVec4OfNibbles u_e1) j) =
-          ∑ k : Fin 4, ∑ i : Fin 256,
-            ((-(σ * negacyclicSign j i)) * d k (negacyclicPerm j i)) *
-              nibbleToCbd2 (u_s k i) := by
-      intro u_s
-      unfold sdTerm cbdVec4OfNibbles
-      simp_rw [negacyclicMulInt_eq_sum_sign_perm, Finset.mul_sum, ← Finset.sum_neg_distrib]
-      refine Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun i _ => ?_
-      dsimp only [d]
-      ring
-    simp_rw [hexp, pow54_sum]
-    rw [unifExpectQ_nibbleVec4_prod
-      (g := fun k i x =>
-        (5 / 4 : Rat) ^ (((-(σ * negacyclicSign j i)) * d k (negacyclicPerm j i)) * x))]
-    refine Finset.prod_congr rfl fun k _ => ?_
-    have hsign : ∀ i : Fin 256,
-        (cbd2Support.map fun x =>
-          cbd2WeightQ x *
-            (5 / 4 : Rat) ^
-              (((-(σ * negacyclicSign j i)) * d k (negacyclicPerm j i)) * x)).sum =
-          cbd2Mgf54 (d k (negacyclicPerm j i)) := by
-      intro i
-      have hτ : -(σ * negacyclicSign j i) = 1 ∨ -(σ * negacyclicSign j i) = -1 := by
-        unfold negacyclicSign
-        rcases hσ with rfl | rfl <;> split_ifs <;> simp
-      exact cbd2Mgf54_sign_mul hτ (d k (negacyclicPerm j i))
-    simp_rw [hsign]
-    exact Equiv.prod_comp (negacyclicPermEquiv j) (fun m => cbd2Mgf54 (d k m))
+            compressErrZMod 11 (w k m + (nibbleToCbd2 (u_e1 k m) : ZMod mlkemQ))) := fun u_e1 => by
+    have hneg_eq : (fun u_s : NibbleVec4 =>
+        (5 / 4 : Rat) ^ (-(σ * sdTerm w (cbdVec4OfNibbles u_s) (cbdVec4OfNibbles u_e1) j))) =
+        (fun u_s : NibbleVec4 =>
+          (5 / 4 : Rat) ^ ((-σ) * ∑ k : Fin 4, negacyclicMulInt (cbdVec4OfNibbles u_s k)
+            (fun m => nibbleToCbd2 (u_e1 k m) +
+              compressErrZMod 11 (w k m + (nibbleToCbd2 (u_e1 k m) : ZMod mlkemQ))) j)) := by
+      funext u_s
+      simp only [sdTerm, cbdVec4OfNibbles, neg_mul]
+    rw [hneg_eq]
+    exact expect_bilinear_negacyclic j hneg
+      (fun k m => nibbleToCbd2 (u_e1 k m) + compressErrZMod 11 (w k m + (nibbleToCbd2 (u_e1 k m) : ZMod mlkemQ)))
   simp_rw [hinner]
   rw [unifExpectQ_nibbleVec4_prod
     (g := fun k m x => cbd2Mgf54 (x + compressErrZMod 11 (w k m + (x : ZMod mlkemQ))))]
-  have hle1 :
-      (∏ k : Fin 4, ∏ m : Fin 256,
-        (cbd2Support.map fun x =>
-          cbd2WeightQ x *
-            cbd2Mgf54 (x + compressErrZMod 11 (w k m + (x : ZMod mlkemQ)))).sum) ≤
-        ∏ _k : Fin 4, ∏ _m : Fin 256, G_ub := by
-    apply rat_prod_le_prod
-    · intro k _
-      exact Finset.prod_nonneg fun m _ =>
-        cbd2Support_sum_nonneg _ fun _ => cbd2Mgf54_nonneg _
-    · intro k _
-      apply rat_prod_le_prod
-      · intro m _
-        exact cbd2Support_sum_nonneg _ fun _ => cbd2Mgf54_nonneg _
-      · intro m _
-        exact hG (w k m)
-  calc
-    (∏ k : Fin 4, ∏ m : Fin 256,
-        (cbd2Support.map fun x =>
-          cbd2WeightQ x *
-            cbd2Mgf54 (x + compressErrZMod 11 (w k m + (x : ZMod mlkemQ)))).sum)
-      ≤ ∏ _k : Fin 4, ∏ _m : Fin 256, G_ub := hle1
-    _ = G_ub ^ 1024 := by
-      simp only [Finset.prod_const, Finset.card_univ, Fintype.card_fin, ← pow_mul]
+  have hprod : ∀ {ι : Type} [DecidableEq ι] (s : Finset ι) {f g : ι → Rat},
+      (∀ i ∈ s, 0 ≤ f i) → (∀ i ∈ s, f i ≤ g i) → (∏ i ∈ s, f i) ≤ ∏ i ∈ s, g i := by
+    intro ι _ s f g hf hfg
+    induction s using Finset.induction_on with
+    | empty => simp
+    | insert a s ha ih =>
+      rw [Finset.prod_insert ha, Finset.prod_insert ha]
+      exact mul_le_mul (hfg a (Finset.mem_insert_self a s))
+        (ih (fun i hi => hf i (Finset.mem_insert_of_mem hi)) (fun i hi => hfg i (Finset.mem_insert_of_mem hi)))
+        (Finset.prod_nonneg fun i hi => hf i (Finset.mem_insert_of_mem hi))
+        (le_trans (hf a (Finset.mem_insert_self a s)) (hfg a (Finset.mem_insert_self a s)))
+  have hle : (∏ k : Fin 4, ∏ m : Fin 256,
+      (cbd2Support.map fun x => cbd2WeightQ x * cbd2Mgf54 (x + compressErrZMod 11 (w k m + (x : ZMod mlkemQ)))).sum) ≤
+      ∏ _k : Fin 4, ∏ _m : Fin 256, G_ub :=
+    hprod Finset.univ
+      (fun k _ => Finset.prod_nonneg fun m _ => cbd2Support_sum_nonneg _ fun _ => cbd2Mgf54_nonneg _)
+      (fun k _ => hprod Finset.univ
+        (fun m _ => cbd2Support_sum_nonneg _ fun _ => cbd2Mgf54_nonneg _)
+        (fun m _ => hG (w k m)))
+  exact hle.trans (by simp only [Finset.prod_const, Finset.card_univ, Fintype.card_fin, ← pow_mul]; rfl)
 
 private theorem expect_erTerm_le (j : Fin 256) {σ : Int}
     (hσ : σ = 1 ∨ σ = -1) {A : Rat}
@@ -1004,37 +827,8 @@ private theorem expect_erTerm_le (j : Fin 256) {σ : Int}
   have hinner : ∀ u_r : NibbleVec4,
       unifExpectQ (fun u_e : NibbleVec4 =>
         (5 / 4 : Rat) ^ (σ * erTerm (cbdVec4OfNibbles u_e) (cbdVec4OfNibbles u_r) j)) =
-        ∏ k : Fin 4, ∏ m : Fin 256, cbd2Mgf54 (nibbleToCbd2 (u_r k m)) := by
-    intro u_r
-    have hexp : ∀ u_e : NibbleVec4,
-        σ * erTerm (cbdVec4OfNibbles u_e) (cbdVec4OfNibbles u_r) j =
-          ∑ k : Fin 4, ∑ i : Fin 256,
-            ((σ * negacyclicSign j i) * nibbleToCbd2 (u_r k (negacyclicPerm j i))) *
-              nibbleToCbd2 (u_e k i) := by
-      intro u_e
-      unfold erTerm cbdVec4OfNibbles
-      simp_rw [negacyclicMulInt_eq_sum_sign_perm, Finset.mul_sum]
-      refine Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun i _ => ?_
-      ring
-    simp_rw [hexp, pow54_sum]
-    rw [unifExpectQ_nibbleVec4_prod
-      (g := fun k i x =>
-        (5 / 4 : Rat) ^
-          (((σ * negacyclicSign j i) * nibbleToCbd2 (u_r k (negacyclicPerm j i))) * x))]
-    refine Finset.prod_congr rfl fun k _ => ?_
-    have hsign : ∀ i : Fin 256,
-        (cbd2Support.map fun x =>
-          cbd2WeightQ x *
-            (5 / 4 : Rat) ^
-              (((σ * negacyclicSign j i) * nibbleToCbd2 (u_r k (negacyclicPerm j i))) * x)).sum =
-          cbd2Mgf54 (nibbleToCbd2 (u_r k (negacyclicPerm j i))) := by
-      intro i
-      have hτ : σ * negacyclicSign j i = 1 ∨ σ * negacyclicSign j i = -1 := by
-        unfold negacyclicSign
-        rcases hσ with rfl | rfl <;> split_ifs <;> simp
-      exact cbd2Mgf54_sign_mul hτ _
-    simp_rw [hsign]
-    exact Equiv.prod_comp (negacyclicPermEquiv j) (fun m => cbd2Mgf54 (nibbleToCbd2 (u_r k m)))
+        ∏ k : Fin 4, ∏ m : Fin 256, cbd2Mgf54 (nibbleToCbd2 (u_r k m)) := fun u_r =>
+    expect_bilinear_negacyclic j hσ (cbdVec4OfNibbles u_r)
   simp_rw [hinner]
   rw [unifExpectQ_nibbleVec4_prod (g := fun _ _ x => cbd2Mgf54 x)]
   simp only [Finset.prod_const, Finset.card_univ, Fintype.card_fin, ← pow_mul]
@@ -1075,96 +869,58 @@ private theorem w2_mgf_bound_per_coeff
               v0c))).sum ≤ H_ub) :
     unifExpectQ (fun ω : W2SampleSpace => (5 / 4 : Rat) ^ (σ * w2NoiseOnSpace wVecFn v0Fn ω j)) ≤
       A ^ 1024 * G_ub ^ 1024 * H_ub := by
-  have hσ : σ = 1 ∨ σ = -1 := by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hσ_mem
-    exact hσ_mem
-  have hG_nonneg : 0 ≤ G_ub :=
-    le_trans (cbd2Support_sum_nonneg _ fun _ => cbd2Mgf54_nonneg _) (hG 0)
-  have hH_nonneg : 0 ≤ H_ub :=
-    le_trans (cbd2Support_sum_nonneg _ fun _ => zpow_nonneg (by norm_num) _) (hH 0 σ hσ_mem)
-  rw [← unifExpectQ_congr_bijective w2ReorderEquiv.symm.bijective]
-  rw [unifExpectQ_prod]
+  have hσ : σ = 1 ∨ σ = -1 := by simpa using hσ_mem
+  have hG_nn : 0 ≤ G_ub := le_trans (cbd2Support_sum_nonneg _ fun _ => cbd2Mgf54_nonneg _) (hG 0)
+  have hH_nn : 0 ≤ H_ub := le_trans (cbd2Support_sum_nonneg _ fun _ => zpow_nonneg (by norm_num) _) (hH 0 σ hσ_mem)
+  rw [← unifExpectQ_congr_bijective w2ReorderEquiv.symm.bijective, unifExpectQ_prod]
   have houter : ∀ er : NibbleVec4 × NibbleVec4,
-      unifExpectQ (fun se : (NibbleVec4 × NibbleVec4) × NibblePoly =>
-        (5 / 4 : Rat) ^
-          (σ * w2NoiseOnSpace wVecFn v0Fn (w2ReorderEquiv.symm (er, se)) j)) ≤
-        ((5 / 4 : Rat) ^ (σ * erTerm (cbdVec4OfNibbles er.1) (cbdVec4OfNibbles er.2) j)) *
-          (G_ub ^ 1024 * H_ub) := by
+      unifExpectQ (fun se => (5 / 4 : Rat) ^
+        (σ * w2NoiseOnSpace wVecFn v0Fn (w2ReorderEquiv.symm (er, se)) j)) ≤
+      (5 / 4 : Rat) ^ (σ * erTerm (cbdVec4OfNibbles er.1) (cbdVec4OfNibbles er.2) j) *
+        (G_ub ^ 1024 * H_ub) := by
     intro er
+    set tER := (5 / 4 : Rat) ^ (σ * erTerm (cbdVec4OfNibbles er.1) (cbdVec4OfNibbles er.2) j)
     rw [unifExpectQ_prod]
     have hmid : ∀ se1 : NibbleVec4 × NibbleVec4,
-        unifExpectQ (fun u_e2 : NibblePoly =>
-          (5 / 4 : Rat) ^
-            (σ * w2NoiseOnSpace wVecFn v0Fn (w2ReorderEquiv.symm (er, (se1, u_e2))) j)) ≤
-          (((5 / 4 : Rat) ^ (σ * erTerm (cbdVec4OfNibbles er.1) (cbdVec4OfNibbles er.2) j)) *
-            ((5 / 4 : Rat) ^
-              (-(σ * sdTerm (wVecFn (cbdVec4OfNibbles er.2))
-                (cbdVec4OfNibbles se1.1) (cbdVec4OfNibbles se1.2) j)))) * H_ub := by
+        unifExpectQ (fun u_e2 => (5 / 4 : Rat) ^
+          (σ * w2NoiseOnSpace wVecFn v0Fn (w2ReorderEquiv.symm (er, (se1, u_e2))) j)) ≤
+        tER * (5 / 4 : Rat) ^ (-(σ * sdTerm (wVecFn (cbdVec4OfNibbles er.2))
+          (cbdVec4OfNibbles se1.1) (cbdVec4OfNibbles se1.2) j)) * H_ub := by
       intro se1
       have hsplit : ∀ u_e2 : NibblePoly,
-          (5 / 4 : Rat) ^
-            (σ * w2NoiseOnSpace wVecFn v0Fn (w2ReorderEquiv.symm (er, (se1, u_e2))) j) =
-          (((5 / 4 : Rat) ^ (σ * erTerm (cbdVec4OfNibbles er.1) (cbdVec4OfNibbles er.2) j)) *
-            ((5 / 4 : Rat) ^
-              (-(σ * sdTerm (wVecFn (cbdVec4OfNibbles er.2))
-                (cbdVec4OfNibbles se1.1) (cbdVec4OfNibbles se1.2) j)))) *
-            ((5 / 4 : Rat) ^
-              (σ * vTerm (v0Fn (cbdVec4OfNibbles se1.1) (cbdVec4OfNibbles er.1)
-                (cbdVec4OfNibbles er.2)) (cbdPolyOfNibbles u_e2) j)) := by
-        intro u_e2
-        dsimp only [w2NoiseOnSpace, w2ReorderEquiv, intNoise, Equiv.symm_mk, Equiv.coe_fn_mk]
-        have hexp :
-            σ * (erTerm (cbdVec4OfNibbles er.1) (cbdVec4OfNibbles er.2) j -
-              sdTerm (wVecFn (cbdVec4OfNibbles er.2))
-                (cbdVec4OfNibbles se1.1) (cbdVec4OfNibbles se1.2) j +
-              vTerm (v0Fn (cbdVec4OfNibbles se1.1) (cbdVec4OfNibbles er.1)
-                (cbdVec4OfNibbles er.2)) (cbdPolyOfNibbles u_e2) j) =
-            (σ * erTerm (cbdVec4OfNibbles er.1) (cbdVec4OfNibbles er.2) j +
-              -(σ * sdTerm (wVecFn (cbdVec4OfNibbles er.2))
-                (cbdVec4OfNibbles se1.1) (cbdVec4OfNibbles se1.2) j)) +
-              σ * vTerm (v0Fn (cbdVec4OfNibbles se1.1) (cbdVec4OfNibbles er.1)
-                (cbdVec4OfNibbles er.2)) (cbdPolyOfNibbles u_e2) j := by ring
-        rw [hexp, zpow_add₀ (by norm_num), zpow_add₀ (by norm_num)]
-      simp_rw [hsplit]
-      rw [unifExpectQ_const_mul]
-      refine mul_le_mul_of_nonneg_left (expect_vTerm_le _ j hσ_mem hH) ?_
-      exact mul_nonneg (zpow_nonneg (by norm_num) _) (zpow_nonneg (by norm_num) _)
-    calc
-      unifExpectQ (fun se1 : NibbleVec4 × NibbleVec4 =>
-          unifExpectQ (fun u_e2 : NibblePoly =>
-            (5 / 4 : Rat) ^
-              (σ * w2NoiseOnSpace wVecFn v0Fn (w2ReorderEquiv.symm (er, (se1, u_e2))) j)))
-        ≤ unifExpectQ (fun se1 : NibbleVec4 × NibbleVec4 =>
-            (((5 / 4 : Rat) ^ (σ * erTerm (cbdVec4OfNibbles er.1) (cbdVec4OfNibbles er.2) j)) *
-              ((5 / 4 : Rat) ^
-                (-(σ * sdTerm (wVecFn (cbdVec4OfNibbles er.2))
-                  (cbdVec4OfNibbles se1.1) (cbdVec4OfNibbles se1.2) j)))) * H_ub) :=
-          unifExpectQ_mono hmid
-      _ = ((5 / 4 : Rat) ^ (σ * erTerm (cbdVec4OfNibbles er.1) (cbdVec4OfNibbles er.2) j)) *
-            (unifExpectQ (fun se1 : NibbleVec4 × NibbleVec4 =>
-              (5 / 4 : Rat) ^
-                (-(σ * sdTerm (wVecFn (cbdVec4OfNibbles er.2))
-                  (cbdVec4OfNibbles se1.1) (cbdVec4OfNibbles se1.2) j))) * H_ub) := by
-          rw [unifExpectQ_mul_const, unifExpectQ_const_mul, mul_assoc]
-      _ ≤ ((5 / 4 : Rat) ^ (σ * erTerm (cbdVec4OfNibbles er.1) (cbdVec4OfNibbles er.2) j)) *
-            (G_ub ^ 1024 * H_ub) := by
-          refine mul_le_mul_of_nonneg_left ?_ (zpow_nonneg (by norm_num) _)
-          exact mul_le_mul_of_nonneg_right (expect_sdTerm_le _ j hσ hG) hH_nonneg
-  calc
-    unifExpectQ (fun er : NibbleVec4 × NibbleVec4 =>
-        unifExpectQ (fun se : (NibbleVec4 × NibbleVec4) × NibblePoly =>
-          (5 / 4 : Rat) ^
-            (σ * w2NoiseOnSpace wVecFn v0Fn (w2ReorderEquiv.symm (er, se)) j)))
-      ≤ unifExpectQ (fun er : NibbleVec4 × NibbleVec4 =>
-          ((5 / 4 : Rat) ^ (σ * erTerm (cbdVec4OfNibbles er.1) (cbdVec4OfNibbles er.2) j)) *
-            (G_ub ^ 1024 * H_ub)) := unifExpectQ_mono houter
-    _ = unifExpectQ (fun er : NibbleVec4 × NibbleVec4 =>
-          (5 / 4 : Rat) ^ (σ * erTerm (cbdVec4OfNibbles er.1) (cbdVec4OfNibbles er.2) j)) *
-          (G_ub ^ 1024 * H_ub) := unifExpectQ_mul_const _ _
-    _ ≤ A ^ 1024 * (G_ub ^ 1024 * H_ub) := by
-        refine mul_le_mul_of_nonneg_right (expect_erTerm_le j hσ hA) ?_
-        exact mul_nonneg (pow_nonneg hG_nonneg 1024) hH_nonneg
-    _ = A ^ 1024 * G_ub ^ 1024 * H_ub := by ring
+          (5 / 4 : Rat) ^ (σ * w2NoiseOnSpace wVecFn v0Fn (w2ReorderEquiv.symm (er, (se1, u_e2))) j) =
+          (tER * (5 / 4 : Rat) ^ (-(σ * sdTerm (wVecFn (cbdVec4OfNibbles er.2))
+            (cbdVec4OfNibbles se1.1) (cbdVec4OfNibbles se1.2) j))) *
+          (5 / 4 : Rat) ^ (σ * vTerm (v0Fn (cbdVec4OfNibbles se1.1) (cbdVec4OfNibbles er.1)
+            (cbdVec4OfNibbles er.2)) (cbdPolyOfNibbles u_e2) j) := fun u_e2 => by
+        dsimp only [tER, w2NoiseOnSpace, w2ReorderEquiv, intNoise, Equiv.symm_mk, Equiv.coe_fn_mk]
+        rw [← zpow_add₀ (by norm_num), ← zpow_add₀ (by norm_num)]
+        congr 1
+        ring
+      simp_rw [hsplit]; rw [unifExpectQ_const_mul]
+      exact mul_le_mul_of_nonneg_left (expect_vTerm_le _ j hσ_mem hH)
+        (mul_nonneg (zpow_nonneg (by norm_num) _) (zpow_nonneg (by norm_num) _))
+    have hstep1 := unifExpectQ_mono hmid
+    have hstep2 :
+      unifExpectQ
+        (fun se1 : NibbleVec4 × NibbleVec4 => tER * (5 / 4 : Rat) ^ (-(σ * sdTerm (wVecFn (cbdVec4OfNibbles er.2))
+        (cbdVec4OfNibbles se1.1) (cbdVec4OfNibbles se1.2) j)) * H_ub) =
+        tER * (unifExpectQ
+          (fun se1 : NibbleVec4 × NibbleVec4 => (5 / 4 : Rat) ^ (-(σ * sdTerm (wVecFn (cbdVec4OfNibbles er.2))
+          (cbdVec4OfNibbles se1.1) (cbdVec4OfNibbles se1.2) j))) * H_ub) := by
+      rw [unifExpectQ_mul_const, unifExpectQ_const_mul, mul_assoc]
+    exact hstep1.trans (hstep2.le.trans
+      (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right (expect_sdTerm_le _ j hσ hG) hH_nn)
+        (zpow_nonneg (by norm_num) _)))
+  have hstep3 := unifExpectQ_mono houter
+  have hstep4 : unifExpectQ (fun er : NibbleVec4 × NibbleVec4 =>
+        (5 / 4 : Rat) ^ (σ * erTerm (cbdVec4OfNibbles er.1) (cbdVec4OfNibbles er.2) j) *
+          (G_ub ^ 1024 * H_ub)) =
+      unifExpectQ (fun er : NibbleVec4 × NibbleVec4 =>
+        (5 / 4 : Rat) ^ (σ * erTerm (cbdVec4OfNibbles er.1) (cbdVec4OfNibbles er.2) j)) *
+        (G_ub ^ 1024 * H_ub) := unifExpectQ_mul_const _ _
+  exact hstep3.trans (hstep4.le.trans ((mul_le_mul_of_nonneg_right (expect_erTerm_le j hσ hA)
+    (mul_nonneg (pow_nonneg hG_nn 1024) hH_nn)).trans_eq (by ring)))
 
 private theorem markov_indicator_le (z : Int) :
     (if 832 ≤ z then (1 : Rat) else 0) ≤ (5 / 4 : Rat) ^ (-832 : Int) * (5 / 4 : Rat) ^ z := by
@@ -1181,29 +937,18 @@ private theorem union_indicator_le (noise : Fin 256 → Int)
           (if 832 ≤ (-1) * noise j then (1 : Rat) else 0)) := by
   split_ifs with hex
   · rcases hex with ⟨j₀, hj₀⟩
-    have hterm_nonneg : ∀ j : Fin 256,
-        (0 : Rat) ≤
-          (if 832 ≤ 1 * noise j then (1 : Rat) else 0) +
-            (if 832 ≤ (-1) * noise j then (1 : Rat) else 0) := by
-      intro j
-      split_ifs <;> norm_num
-    have hj₀_ge :
-        (1 : Rat) ≤
-          (if 832 ≤ 1 * noise j₀ then (1 : Rat) else 0) +
-            (if 832 ≤ (-1) * noise j₀ then (1 : Rat) else 0) := by
-      rcases le_total 0 (noise j₀) with hpos | hneg
-      · rw [abs_of_nonneg hpos] at hj₀
-        have h1 : 832 ≤ 1 * noise j₀ := by omega
-        simp only [h1, ↓reduceIte]
+    have hj₀_ge : (1 : Rat) ≤ (if 832 ≤ 1 * noise j₀ then 1 else 0) + (if 832 ≤ (-1) * noise j₀ then 1 else 0) := by
+      rcases le_total 0 (noise j₀) with h | h
+      · rw [abs_of_nonneg h] at hj₀
+        simp only [show 832 ≤ 1 * noise j₀ by omega, ↓reduceIte]
         split_ifs <;> norm_num
-      · rw [abs_of_nonpos hneg] at hj₀
-        have h2 : 832 ≤ (-1) * noise j₀ := by omega
-        simp only [h2, ↓reduceIte]
+      · rw [abs_of_nonpos h] at hj₀
+        simp only [show 832 ≤ (-1) * noise j₀ by omega, ↓reduceIte]
         split_ifs <;> norm_num
-    exact le_trans hj₀_ge
-      (Finset.single_le_sum (fun j _ => hterm_nonneg j) (Finset.mem_univ j₀))
-  · refine Finset.sum_nonneg fun j _ => ?_
-    split_ifs <;> norm_num
+    exact le_trans hj₀_ge (Finset.single_le_sum
+      (f := fun j => (if 832 ≤ 1 * noise j then (1 : Rat) else 0) + (if 832 ≤ (-1) * noise j then 1 else 0))
+      (fun j _ => by split_ifs <;> norm_num) (Finset.mem_univ j₀))
+  · exact Finset.sum_nonneg fun _ _ => by split_ifs <;> norm_num
 
 private def toW2Sample (p : WordsVec1 7 × WordsVec1 8) : W2SampleSpace :=
   (fun k => words4ToNibbles (wordsVec1Get p.1 ⟨k.val, by omega⟩),
@@ -1219,51 +964,33 @@ private theorem toW2Sample_bijective : Function.Bijective toW2Sample := by
   · rintro ⟨v1, v2⟩ ⟨w1, w2⟩ h
     simp only [toW2Sample, Prod.mk.injEq] at h
     rcases h with ⟨hs, he, hr, he1, he2⟩
-    apply Prod.ext
-    · rw [← wordsVec1OfFn_get 7 v1, ← wordsVec1OfFn_get 7 w1]
+    refine Prod.ext (by
+      rw [← wordsVec1OfFn_get 7 v1, ← wordsVec1OfFn_get 7 w1]
       refine congrArg (wordsVec1OfFn 7) (funext fun idx => ?_)
       by_cases hlt : idx.val < 4
       · exact e.injective (congrFun hs ⟨idx.val, hlt⟩)
-      · have hge := congrFun he ⟨idx.val - 4, by omega⟩
-        have hidx : (⟨4 + (idx.val - 4), by omega⟩ : Fin 8) = idx := by ext; dsimp only; omega
-        simpa only [hidx] using e.injective hge
-    · rw [← wordsVec1OfFn_get 8 v2, ← wordsVec1OfFn_get 8 w2]
+      · simpa only [show (⟨4 + (idx.val - 4), by omega⟩ : Fin 8) = idx by ext; dsimp; omega]
+          using e.injective (congrFun he ⟨idx.val - 4, by omega⟩)) (by
+      rw [← wordsVec1OfFn_get 8 v2, ← wordsVec1OfFn_get 8 w2]
       refine congrArg (wordsVec1OfFn 8) (funext fun idx => ?_)
       by_cases hlt4 : idx.val < 4
       · exact e.injective (congrFun hr ⟨idx.val, hlt4⟩)
       · by_cases hlt8 : idx.val < 8
-        · have hge := congrFun he1 ⟨idx.val - 4, by omega⟩
-          have hidx : (⟨4 + (idx.val - 4), by omega⟩ : Fin 9) = idx := by ext; dsimp only; omega
-          simpa only [hidx] using e.injective hge
-        · have hidx : idx = ⟨8, by decide⟩ := by ext; dsimp only; omega
-          subst hidx
-          exact e.injective he2
+        · simpa only [show (⟨4 + (idx.val - 4), by omega⟩ : Fin 9) = idx by ext; dsimp; omega]
+            using e.injective (congrFun he1 ⟨idx.val - 4, by omega⟩)
+        · rw [show idx = ⟨8, by decide⟩ by ext; dsimp; omega]; exact e.injective he2)
   · rintro ⟨u_s, u_e, u_r, u_e1, u_e2⟩
-    let v1 : WordsVec1 7 := wordsVec1OfFn 7 fun i : Fin 8 =>
-      if hlt : i.val < 4 then e.symm (u_s ⟨i.val, hlt⟩)
-      else e.symm (u_e ⟨i.val - 4, by omega⟩)
-    let v2 : WordsVec1 8 := wordsVec1OfFn 8 fun i : Fin 9 =>
-      if hlt4 : i.val < 4 then e.symm (u_r ⟨i.val, hlt4⟩)
-      else if hlt8 : i.val < 8 then e.symm (u_e1 ⟨i.val - 4, by omega⟩)
-      else e.symm u_e2
-    refine ⟨(v1, v2), ?_⟩
+    refine ⟨(wordsVec1OfFn 7 fun i =>
+      if h : i.val < 4 then e.symm (u_s ⟨i.val, h⟩) else e.symm (u_e ⟨i.val - 4, by omega⟩),
+             wordsVec1OfFn 8 fun i => if h4 : i.val < 4 then e.symm (u_r ⟨i.val, h4⟩)
+               else if h8 : i.val < 8 then e.symm (u_e1 ⟨i.val - 4, by omega⟩) else e.symm u_e2), ?_⟩
     have he_app : ∀ y : NibblePoly, words4ToNibbles (e.symm y) = y := e.apply_symm_apply
     simp only [toW2Sample, Prod.mk.injEq]
-    refine ⟨?_, ?_, ?_, ?_, ?_⟩
-    · funext k
-      simp [v1, wordsVec1Get_ofFn, k.isLt, he_app]
-    · funext k
-      have hnot : ¬ (4 + k.val < 4) := by omega
-      have hsub : (⟨4 + k.val - 4, by omega⟩ : Fin 4) = k := by ext; dsimp only; omega
-      simp [v1, wordsVec1Get_ofFn, hnot, he_app]
-    · funext k
-      simp [v2, wordsVec1Get_ofFn, k.isLt, he_app]
-    · funext k
-      have hnot4 : ¬ (4 + k.val < 4) := by omega
-      have hlt8 : 4 + k.val < 8 := by omega
-      have hsub : (⟨4 + k.val - 4, by omega⟩ : Fin 4) = k := by ext; dsimp only; omega
-      simp [v2, wordsVec1Get_ofFn, hnot4, hlt8, he_app]
-    · simp [v2, wordsVec1Get_ofFn, he_app]
+    refine ⟨funext fun k => by simp [wordsVec1Get_ofFn, k.isLt, he_app],
+      funext fun k => by simp [wordsVec1Get_ofFn, show ¬ (4 + k.val < 4) by omega, he_app],
+      funext fun k => by simp [wordsVec1Get_ofFn, k.isLt, he_app],
+      funext fun k => by simp [wordsVec1Get_ofFn, show ¬ (4 + k.val < 4) by omega, show 4 + k.val < 8 by omega, he_app],
+      by simp [wordsVec1Get_ofFn, he_app]⟩
 
 private theorem unifExpectQ_indicator_le_ennreal {Ω : Type} [SampleableType Ω] [Fintype Ω]
     (P : Ω → Prop) [DecidablePred P] {B : Rat}
@@ -1272,31 +999,15 @@ private theorem unifExpectQ_indicator_le_ennreal {Ω : Type} [SampleableType Ω]
   rw [SampleableType.prEvent_uniformSample]
   set c : Nat := (Finset.univ.filter P).card
   set N : Nat := Fintype.card Ω
-  have hN_pos : 0 < N := Fintype.card_pos
-  have hsum : (∑ ω : Ω, if P ω then (1 : Rat) else 0) = (c : Rat) := by
-    simp [c, Finset.sum_boole]
-  have hB_q : (c : Rat) / (N : Rat) ≤ B := by
-    rwa [unifExpectQ, hsum] at hB
-  have hB_nonneg : 0 ≤ B :=
-    le_trans (div_nonneg (Nat.cast_nonneg c) (Nat.cast_nonneg N)) hB_q
+  have hB_q : (c : Rat) / (N : Rat) ≤ B := by simpa [unifExpectQ, c, N, Finset.sum_boole] using hB
   have hnnrat : (c : NNRat) / (N : NNRat) ≤ B.toNNRat := by
-    rw [Rat.le_toNNRat_iff_coe_le hB_nonneg]
+    rw [Rat.le_toNNRat_iff_coe_le (le_trans (div_nonneg (Nat.cast_nonneg c) (Nat.cast_nonneg N)) hB_q)]
     simpa [NNRat.cast_div, NNRat.cast_natCast] using hB_q
-  have hnnreal : (((c : NNRat) / (N : NNRat) : NNRat) : NNReal) ≤ (B.toNNRat : NNReal) :=
-    NNRat.cast_le.mpr hnnrat
-  have hennreal :
-      ENNReal.ofNNReal (((c : NNRat) / (N : NNRat) : NNRat) : NNReal) ≤
-        ENNReal.ofNNReal (B.toNNRat : NNReal) :=
-    ENNReal.coe_le_coe.mpr hnnreal
-  have hrhs : ENNReal.ofNNReal (B.toNNRat : NNReal) = (B.toNNRat : ℝ≥0∞) :=
-    ENNReal.coe_nnratCast B.toNNRat
-  have hlhs :
-      ENNReal.ofNNReal (((c : NNRat) / (N : NNRat) : NNRat) : NNReal) =
-        (c : ℝ≥0∞) / (N : ℝ≥0∞) := by
-    have hN_ne : (N : NNReal) ≠ 0 := by exact_mod_cast hN_pos.ne'
-    rw [NNRat.cast_div, NNRat.cast_natCast, NNRat.cast_natCast, ENNReal.coe_div hN_ne,
-      ENNReal.coe_natCast, ENNReal.coe_natCast]
-  rwa [hlhs, hrhs] at hennreal
+  have henn : ENNReal.ofNNReal (((c : NNRat) / (N : NNRat) : NNRat) : NNReal) ≤ (B.toNNRat : ℝ≥0∞) := by
+    rw [← ENNReal.coe_nnratCast B.toNNRat]
+    exact ENNReal.coe_le_coe.mpr (NNRat.cast_le.mpr hnnrat)
+  have hN_ne : (N : NNReal) ≠ 0 := by exact_mod_cast (Fintype.card_pos (α := Ω)).ne'
+  simpa [NNRat.cast_div, NNRat.cast_natCast, ENNReal.coe_div hN_ne] using henn
 
 /-- Full W2 conditioned-expectation and Chernoff union-bound theorem over `(8 + 9)` independent
 128-byte `CBD_2` noise blocks (`cbdNoiseVec 8` and `cbdNoiseVec 9`), reducing the K-PKE decryption
@@ -1333,11 +1044,9 @@ theorem w2_intNoise_tail_bound
       (do
         let p ← $ᵗ (WordsVec1 7 × WordsVec1 8)
         pure (decide (∃ j : Fin 256, 832 ≤ |w2NoiseOnSpace wVecFn v0Fn (toW2Sample p) j|))) := by
-    rw [cbdNoiseVec_succ_eq_map 7, cbdNoiseVec_succ_eq_map 8,
-      SampleableType.uniformSample_prod_eq_bind]
+    rw [cbdNoiseVec_succ_eq_map 7, cbdNoiseVec_succ_eq_map 8, SampleableType.uniformSample_prod_eq_bind]
     simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def]
-    refine congrArg (Bind.bind ($ᵗ (WordsVec1 7))) (funext fun vKG => ?_)
-    refine congrArg (Bind.bind ($ᵗ (WordsVec1 8))) (funext fun vEnc => ?_)
+    refine congrArg _ (funext fun vKG => congrArg _ (funext fun vEnc => ?_))
     have hnoise :
         intNoise (wVecFn (encR (vecWords1ToNoiseVec 8 vEnc)))
           (v0Fn (kgS (vecWords1ToNoiseVec 7 vKG)) (kgE (vecWords1ToNoiseVec 7 vKG))
@@ -1346,25 +1055,16 @@ theorem w2_intNoise_tail_bound
           (encR (vecWords1ToNoiseVec 8 vEnc)) (encE1 (vecWords1ToNoiseVec 8 vEnc))
           (encE2 (vecWords1ToNoiseVec 8 vEnc)) =
         w2NoiseOnSpace wVecFn v0Fn (toW2Sample (vKG, vEnc)) := by
-      have hs : kgS (vecWords1ToNoiseVec 7 vKG) = cbdVec4OfNibbles (toW2Sample (vKG, vEnc)).1 := by
-        funext k i
-        exact cbd2IntPoly_words4ToBytes128 _ i
-      have he : kgE (vecWords1ToNoiseVec 7 vKG) =
-          cbdVec4OfNibbles (toW2Sample (vKG, vEnc)).2.1 := by
-        funext k i
-        exact cbd2IntPoly_words4ToBytes128 _ i
-      have hr : encR (vecWords1ToNoiseVec 8 vEnc) =
-          cbdVec4OfNibbles (toW2Sample (vKG, vEnc)).2.2.1 := by
-        funext k i
-        exact cbd2IntPoly_words4ToBytes128 _ i
-      have he1 : encE1 (vecWords1ToNoiseVec 8 vEnc) =
-          cbdVec4OfNibbles (toW2Sample (vKG, vEnc)).2.2.2.1 := by
-        funext k i
-        exact cbd2IntPoly_words4ToBytes128 _ i
-      have he2 : encE2 (vecWords1ToNoiseVec 8 vEnc) =
-          cbdPolyOfNibbles (toW2Sample (vKG, vEnc)).2.2.2.2 := by
-        funext i
-        exact cbd2IntPoly_words4ToBytes128 _ i
+      have hs : kgS (vecWords1ToNoiseVec 7 vKG) = cbdVec4OfNibbles (toW2Sample (vKG, vEnc)).1 :=
+        funext fun _ => funext fun i => cbd2IntPoly_words4ToBytes128 _ i
+      have he : kgE (vecWords1ToNoiseVec 7 vKG) = cbdVec4OfNibbles (toW2Sample (vKG, vEnc)).2.1 :=
+        funext fun _ => funext fun i => cbd2IntPoly_words4ToBytes128 _ i
+      have hr : encR (vecWords1ToNoiseVec 8 vEnc) = cbdVec4OfNibbles (toW2Sample (vKG, vEnc)).2.2.1 :=
+        funext fun _ => funext fun i => cbd2IntPoly_words4ToBytes128 _ i
+      have he1 : encE1 (vecWords1ToNoiseVec 8 vEnc) = cbdVec4OfNibbles (toW2Sample (vKG, vEnc)).2.2.2.1 :=
+        funext fun _ => funext fun i => cbd2IntPoly_words4ToBytes128 _ i
+      have he2 : encE2 (vecWords1ToNoiseVec 8 vEnc) = cbdPolyOfNibbles (toW2Sample (vKG, vEnc)).2.2.2.2 :=
+        funext fun i => cbd2IntPoly_words4ToBytes128 _ i
       rw [hs, he, hr, he1, he2]
       rfl
     simp_rw [hnoise]
@@ -1372,88 +1072,30 @@ theorem w2_intNoise_tail_bound
     SampleableType.prEvent_uniformSample_comp_of_bijective toW2Sample_bijective
       (fun ω : W2SampleSpace => ∃ j : Fin 256, 832 ≤ |w2NoiseOnSpace wVecFn v0Fn ω j|)]
   refine unifExpectQ_indicator_le_ennreal _ ?_
-  have hunion :
-      unifExpectQ
-        (fun ω : W2SampleSpace =>
-          if (∃ j : Fin 256, 832 ≤ |w2NoiseOnSpace wVecFn v0Fn ω j|) then (1 : Rat) else 0) ≤
-      ∑ j : Fin 256,
-        (unifExpectQ (fun ω : W2SampleSpace =>
-            if 832 ≤ 1 * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0) +
-          unifExpectQ (fun ω : W2SampleSpace =>
-            if 832 ≤ (-1) * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0)) := by
-    calc
-      unifExpectQ
-          (fun ω : W2SampleSpace =>
-            if (∃ j : Fin 256, 832 ≤ |w2NoiseOnSpace wVecFn v0Fn ω j|) then (1 : Rat) else 0)
-        ≤ unifExpectQ
-            (fun ω : W2SampleSpace =>
-              ∑ j : Fin 256,
-                ((if 832 ≤ 1 * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0) +
-                  (if 832 ≤ (-1) * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0))) :=
-          unifExpectQ_mono fun ω => union_indicator_le (w2NoiseOnSpace wVecFn v0Fn ω)
-      _ = ∑ j : Fin 256,
-            (unifExpectQ (fun ω : W2SampleSpace =>
-                if 832 ≤ 1 * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0) +
-              unifExpectQ (fun ω : W2SampleSpace =>
-                if 832 ≤ (-1) * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0)) := by
-          rw [unifExpectQ_sum]
-          exact Finset.sum_congr rfl fun j _ => unifExpectQ_add _ _
-  have hper_j : ∀ j : Fin 256,
+  have hm : ∀ (j : Fin 256) (σ : Int), σ ∈ ([1, -1] : List Int) →
       unifExpectQ (fun ω : W2SampleSpace =>
-          if 832 ≤ 1 * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0) +
-        unifExpectQ (fun ω : W2SampleSpace =>
-          if 832 ≤ (-1) * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0) ≤
-        2 * ((5 / 4 : Rat) ^ (-832 : Int) * (A ^ 1024 * G_ub ^ 1024 * H_ub)) := by
-    intro j
-    have hm1 :
-        unifExpectQ (fun ω : W2SampleSpace =>
-          if 832 ≤ 1 * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0) ≤
-          (5 / 4 : Rat) ^ (-832 : Int) * (A ^ 1024 * G_ub ^ 1024 * H_ub) := by
-      calc
-        unifExpectQ (fun ω : W2SampleSpace =>
-            if 832 ≤ 1 * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0)
-          ≤ unifExpectQ (fun ω : W2SampleSpace =>
-              (5 / 4 : Rat) ^ (-832 : Int) *
-                (5 / 4 : Rat) ^ (1 * w2NoiseOnSpace wVecFn v0Fn ω j)) :=
-            unifExpectQ_mono fun ω => markov_indicator_le _
-        _ = (5 / 4 : Rat) ^ (-832 : Int) *
-              unifExpectQ (fun ω : W2SampleSpace =>
-                (5 / 4 : Rat) ^ (1 * w2NoiseOnSpace wVecFn v0Fn ω j)) :=
-            unifExpectQ_const_mul _ _
-        _ ≤ (5 / 4 : Rat) ^ (-832 : Int) * (A ^ 1024 * G_ub ^ 1024 * H_ub) :=
-            mul_le_mul_of_nonneg_left
-              (w2_mgf_bound_per_coeff wVecFn v0Fn j (by simp) hA hG hH)
-              (zpow_nonneg (by norm_num) _)
-    have hm2 :
-        unifExpectQ (fun ω : W2SampleSpace =>
-          if 832 ≤ (-1) * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0) ≤
-          (5 / 4 : Rat) ^ (-832 : Int) * (A ^ 1024 * G_ub ^ 1024 * H_ub) := by
-      calc
-        unifExpectQ (fun ω : W2SampleSpace =>
-            if 832 ≤ (-1) * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0)
-          ≤ unifExpectQ (fun ω : W2SampleSpace =>
-              (5 / 4 : Rat) ^ (-832 : Int) *
-                (5 / 4 : Rat) ^ ((-1) * w2NoiseOnSpace wVecFn v0Fn ω j)) :=
-            unifExpectQ_mono fun ω => markov_indicator_le _
-        _ = (5 / 4 : Rat) ^ (-832 : Int) *
-              unifExpectQ (fun ω : W2SampleSpace =>
-                (5 / 4 : Rat) ^ ((-1) * w2NoiseOnSpace wVecFn v0Fn ω j)) :=
-            unifExpectQ_const_mul _ _
-        _ ≤ (5 / 4 : Rat) ^ (-832 : Int) * (A ^ 1024 * G_ub ^ 1024 * H_ub) :=
-            mul_le_mul_of_nonneg_left
-              (w2_mgf_bound_per_coeff wVecFn v0Fn j (by simp) hA hG hH)
-              (zpow_nonneg (by norm_num) _)
-    linarith
-  calc
-    unifExpectQ
-        (fun ω : W2SampleSpace =>
-          if (∃ j : Fin 256, 832 ≤ |w2NoiseOnSpace wVecFn v0Fn ω j|) then (1 : Rat) else 0)
-      ≤ ∑ _j : Fin 256,
-          (2 * ((5 / 4 : Rat) ^ (-832 : Int) * (A ^ 1024 * G_ub ^ 1024 * H_ub))) :=
-        le_trans hunion (Finset.sum_le_sum fun j _ => hper_j j)
+        if 832 ≤ σ * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0) ≤
+        (5 / 4 : Rat) ^ (-832 : Int) * (A ^ 1024 * G_ub ^ 1024 * H_ub) := fun j σ hσ =>
+    calc _ ≤ unifExpectQ
+          (fun ω => (5 / 4 : Rat) ^ (-832 : Int) * (5 / 4 : Rat) ^ (σ * w2NoiseOnSpace wVecFn v0Fn ω j)) :=
+          unifExpectQ_mono fun _ => markov_indicator_le _
+      _ = (5 / 4 : Rat) ^ (-832 : Int) * unifExpectQ (fun ω => (5 / 4 : Rat) ^ (σ * w2NoiseOnSpace wVecFn v0Fn ω j)) :=
+          unifExpectQ_const_mul _ _
+      _ ≤ (5 / 4 : Rat) ^ (-832 : Int) * (A ^ 1024 * G_ub ^ 1024 * H_ub) :=
+          mul_le_mul_of_nonneg_left (w2_mgf_bound_per_coeff wVecFn v0Fn j hσ hA hG hH) (zpow_nonneg (by norm_num) _)
+  calc _ ≤ unifExpectQ (fun ω => ∑ j : Fin 256,
+            ((if 832 ≤ 1 * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0) +
+             (if 832 ≤ (-1) * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0))) :=
+        unifExpectQ_mono fun ω => union_indicator_le (w2NoiseOnSpace wVecFn v0Fn ω)
+    _ = ∑ j : Fin 256,
+          (unifExpectQ (fun ω => if 832 ≤ 1 * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0) +
+           unifExpectQ (fun ω => if 832 ≤ (-1) * w2NoiseOnSpace wVecFn v0Fn ω j then (1 : Rat) else 0)) := by
+        rw [unifExpectQ_sum]
+        exact Finset.sum_congr rfl fun _ _ => unifExpectQ_add _ _
+    _ ≤ ∑ _j : Fin 256, (2 * ((5 / 4 : Rat) ^ (-832 : Int) * (A ^ 1024 * G_ub ^ 1024 * H_ub))) :=
+        Finset.sum_le_sum fun j _ => by linarith [hm j 1 (by simp), hm j (-1) (by simp)]
     _ = 512 * (5 / 4 : Rat) ^ (-832 : Int) * A ^ 1024 * G_ub ^ 1024 * H_ub := by
-        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
-          Nat.cast_ofNat]
+        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, Nat.cast_ofNat]
         generalize (5 / 4 : Rat) ^ (-832 : Int) = p832
         generalize A ^ 1024 = pA
         generalize G_ub ^ 1024 = pG
@@ -1490,18 +1132,9 @@ theorem w2_intNoise_tail_bound_le_two_pow_neg_112
           832 ≤ |intNoise (wVecFn (encR nEnc)) (v0Fn (kgS nKG) (kgE nKG) (encR nEnc))
             (kgS nKG) (kgE nKG) (encR nEnc) (encE1 nEnc) (encE2 nEnc) j|))] {true} ≤
       1 / (2 : ℝ≥0∞) ^ 112 := by
-  have hH_list : ∀ v0 : ZMod mlkemQ, ∀ σ ∈ ([1, -1] : List Int),
-      (cbd2Support.map fun e =>
-        cbd2WeightQ e *
-          (5 / 4 : Rat) ^ (σ * centeredZMod
-            ((decompressCoeff 5 (compressCoeff 5 (v0 + (e : ZMod mlkemQ)).val) : ZMod mlkemQ) -
-              v0))).sum ≤ H_ub := by
-    intro v0 σ hσ
+  refine le_trans (w2_intNoise_tail_bound wVecFn v0Fn hA hG fun v0 σ hσ => by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hσ
-    rcases hσ with rfl | rfl
-    · exact (hH v0).1
-    · exact (hH v0).2
-  refine le_trans (w2_intNoise_tail_bound wVecFn v0Fn hA hG hH_list) ?_
+    rcases hσ with rfl | rfl; exact (hH v0).1; exact (hH v0).2) ?_
   set B : Rat := 512 * (5 / 4 : Rat) ^ (-832 : Int) * A ^ 1024 * G_ub ^ 1024 * H_ub
   have hnn : B.toNNRat ≤ (1 : NNRat) / (2 : NNRat) ^ 112 := by
     by_cases hpos : 0 ≤ B
@@ -1509,20 +1142,10 @@ theorem w2_intNoise_tail_bound_le_two_pow_neg_112
       simpa [NNRat.cast_div, NNRat.cast_pow] using hCert
     · rw [Rat.toNNRat_of_nonpos (le_of_not_ge hpos)]
       positivity
-  have hnnreal : (B.toNNRat : NNReal) ≤ (((1 : NNRat) / (2 : NNRat) ^ 112 : NNRat) : NNReal) :=
-    NNRat.cast_le.mpr hnn
-  have henn :
-      ENNReal.ofNNReal (B.toNNRat : NNReal) ≤
-        ENNReal.ofNNReal (((1 : NNRat) / (2 : NNRat) ^ 112 : NNRat) : NNReal) :=
-    ENNReal.coe_le_coe.mpr hnnreal
-  have hlhs : ENNReal.ofNNReal (B.toNNRat : NNReal) = (B.toNNRat : ℝ≥0∞) :=
-    ENNReal.coe_nnratCast B.toNNRat
-  have hrhs :
-      ENNReal.ofNNReal (((1 : NNRat) / (2 : NNRat) ^ 112 : NNRat) : NNReal) =
-        1 / (2 : ℝ≥0∞) ^ 112 := by
-    have h2ne : ((2 : NNReal) ^ 112) ≠ 0 := pow_ne_zero 112 (by norm_num)
-    rw [NNRat.cast_div, NNRat.cast_one, NNRat.cast_pow, NNRat.cast_ofNat, ENNReal.coe_div h2ne,
-      ENNReal.coe_one, ENNReal.coe_pow, ENNReal.coe_ofNat]
-  rwa [hlhs, hrhs] at henn
+  have henn : (B.toNNRat : ℝ≥0∞) ≤ ENNReal.ofNNReal (((1 : NNRat) / (2 : NNRat) ^ 112 : NNRat) : NNReal) := by
+    rw [← ENNReal.coe_nnratCast B.toNNRat]
+    exact ENNReal.coe_le_coe.mpr (NNRat.cast_le.mpr hnn)
+  have h2ne : ((2 : NNReal) ^ 112) ≠ 0 := pow_ne_zero 112 (by norm_num)
+  simpa [NNRat.cast_div, NNRat.cast_pow, ENNReal.coe_div h2ne] using henn
 
 end Computational.Proofs.Kyber1024Delta.CbdProbability

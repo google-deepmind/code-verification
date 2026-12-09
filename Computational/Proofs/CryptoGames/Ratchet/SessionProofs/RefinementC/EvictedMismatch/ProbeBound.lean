@@ -267,8 +267,18 @@ theorem evictedDeliverForgeEvent_implies_spurBadSingle
   unfold EvictedDeliverForgeEvent AEADScheme.movePubPartToAD lPubOf lAead lAeadK lWire
     libsignalWireAead libsignalReceiveWire at hevent
   simp only [hparse, Option.map_some, ne_eq, not_true_eq_false, ↓reduceIte] at hevent
-  unfold spurBadSingle
+  unfold spurBadSingle spurBadSinglePt
   simp only [hparse, hw32, ↓reduceIte]
+  change ((hmacScheme P.C.F).tag
+      (deriveMessageKeys P.C.F salt
+          (chainHmac P.C.F
+            (List.foldl (fun k _ => (hmacPRF P.C.F).tag k chainKeySeed)
+              ((evictedKeySpuriousStepPrg P.C.F encPt Dh rk_base T_base (epExp c.1.1)).gen
+                  (epExp (sC.base.mir.epoch Q))).2
+              (List.range h.counter.toNat))
+            messageKeySeed)).2
+      (List.Vector.toList (macIds (idOfP P Q.other) (idOfP P Q)) ++ List.take (w.length - 8) w) ==
+    bytesToWord64LE (List.drop (w.length - 8) w)) = true
   rw [← hlids, ← hkey, msgKeys_effSalt]
   by_cases hmac :
       ((hmacScheme P.C.F).tag

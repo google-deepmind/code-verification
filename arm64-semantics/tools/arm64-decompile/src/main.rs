@@ -132,6 +132,19 @@ struct Cli {
     /// splits (`--mode fn`; `0` disables synthetic splitting).
     #[arg(long, default_value_t = 64)]
     max_block_insns: usize,
+    /// Enable ProofLib V2 mode: suppress unused V1 `VDec.Extract.*` emission by default (unless
+    /// explicitly opted in with `--emit-pure`/`--emit-monadic`/`--emit-high`), emit ProofLib V2
+    /// proof skeletons (`--emit-skeleton`), and emit V2 `wpBlock` arm splits (`--split-arms`).
+    #[arg(long, default_value_t = false)]
+    v2: bool,
+    /// Read-only listing of atoms in `--atoms <file>` (or configured targets in `--config <toml>`)
+    /// with instruction count and quick ABI summary.
+    #[arg(long, default_value_t = false)]
+    list: bool,
+    /// Read-only inspection of one atom (`--atoms <file> --atom <sym>`) or `--config <toml> [--only ...]`:
+    /// prints frame/alloca/ABI/callee/unreachable-block diagnostics and a ready-to-paste `[[fn]]` stanza.
+    #[arg(long, default_value_t = false)]
+    inspect: bool,
     /// Require emitting a shallow Lean 4 `VDec.Extract` view (`<fn>Pure*`/`<fn>PureFuel*`);
     /// errors if the function is ineligible (`--mode fn`). By default, pure/state extraction is
     /// emitted automatically whenever the function is eligible.
@@ -151,6 +164,11 @@ struct Cli {
     /// `--emit-monadic` for functions with calls, tail calls, allocas, or `undef64`) (`--mode fn`).
     #[arg(long, default_value_t = false)]
     emit_high: bool,
+    /// Emit clean typed `VDec.Extract.doCall{0,1,2}` calls and `<fn>MonadicHigh_eval_refines`
+    /// (`MProgTypedRefines`) without `ops.drop` fallback arms on `MonadicHigh` blocks (`--mode fn`;
+    /// implies `--emit-high` when combined with `--emit-monadic`).
+    #[arg(long, default_value_t = false)]
+    typed_calls: bool,
     /// Emit typed `structure`, `VDec.High.FieldLens`, pairwise disjointness lemmas, and
     /// `VDec.High.StructCodec` declarations for known struct layouts (`--mode fn`).
     #[arg(long, default_value_t = false)]
@@ -219,7 +237,7 @@ struct Cli {
     /// `*Atoms.lean` suite path(s) to analyze in `--census` mode (repeatable).
     #[arg(long = "census-atoms")]
     census_atoms: Vec<PathBuf>,
-    /// Include the built-in 10 production `*Atoms.lean` suites in `--census` mode.
+    /// Include the built-in 9 production `*Atoms.lean` suites in `--census` mode.
     #[arg(long, default_value_t = false)]
     census_default: bool,
     /// Emit detailed Gate G2 atom list and full pure/RO/RW caller list in `--census` mode.
@@ -300,8 +318,18 @@ fn parse_call_sigs(raw: &[String]) -> Result<Vec<fn_lift::CallSig>> {
     };
     let mut out = Vec::with_capacity(raw.len());
     for (idx, s) in raw.iter().enumerate() {
-        let parts: Vec<&str> = s.split(':').collect();
-        let (target, arg_str, ret_str, sret_override) = match parts.as_slice() {
+        let mut parts: Vec<&str> = s.split(':').collect();
+        let sret_override = if let Some(last) = parts.last().copied() {
+            if let Some(flag) = parse_sret_flag(last) {
+                parts.pop();
+                Some(flag)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let (target, arg_str, ret_str, varg_str, vret_str) = match parts.as_slice() {
             ["atom", id_expr, args, rets] => (
                 atoms::TargetRef::Atom {
                     id_expr: id_expr.trim().to_string(),
@@ -309,38 +337,40 @@ fn parse_call_sigs(raw: &[String]) -> Result<Vec<fn_lift::CallSig>> {
                 },
                 args.trim(),
                 rets.trim(),
-                None,
+                "0",
+                "0",
             ),
-            ["atom", id_expr, args, rets, flag] if parse_sret_flag(flag).is_some() => (
+            ["atom", id_expr, sec_off, args, rets] => (
+                atoms::TargetRef::Atom {
+                    id_expr: id_expr.trim().to_string(),
+                    sec_off: parse_u64_or_hex(sec_off.trim())
+                        .with_context(|| format!("invalid sec_off in --call-sig `{}`", s))?,
+                },
+                args.trim(),
+                rets.trim(),
+                "0",
+                "0",
+            ),
+            ["atom", id_expr, args, rets, vargs, vrets] => (
                 atoms::TargetRef::Atom {
                     id_expr: id_expr.trim().to_string(),
                     sec_off: 0,
                 },
                 args.trim(),
                 rets.trim(),
-                parse_sret_flag(flag),
+                vargs.trim(),
+                vrets.trim(),
             ),
-            ["atom", id_expr, sec_off, args, rets] => (
+            ["atom", id_expr, sec_off, args, rets, vargs, vrets] => (
                 atoms::TargetRef::Atom {
                     id_expr: id_expr.trim().to_string(),
-                    sec_off: parse_u64_or_hex(sec_off.trim()).with_context(|| {
-                        format!("invalid sec_off in --call-sig `{}`", s)
-                    })?,
+                    sec_off: parse_u64_or_hex(sec_off.trim())
+                        .with_context(|| format!("invalid sec_off in --call-sig `{}`", s))?,
                 },
                 args.trim(),
                 rets.trim(),
-                None,
-            ),
-            ["atom", id_expr, sec_off, args, rets, flag] if parse_sret_flag(flag).is_some() => (
-                atoms::TargetRef::Atom {
-                    id_expr: id_expr.trim().to_string(),
-                    sec_off: parse_u64_or_hex(sec_off.trim()).with_context(|| {
-                        format!("invalid sec_off in --call-sig `{}`", s)
-                    })?,
-                },
-                args.trim(),
-                rets.trim(),
-                parse_sret_flag(flag),
+                vargs.trim(),
+                vrets.trim(),
             ),
             [name, args, rets] => (
                 atoms::TargetRef::Sym {
@@ -349,19 +379,21 @@ fn parse_call_sigs(raw: &[String]) -> Result<Vec<fn_lift::CallSig>> {
                 },
                 args.trim(),
                 rets.trim(),
-                None,
+                "0",
+                "0",
             ),
-            [name, args, rets, flag] if parse_sret_flag(flag).is_some() => (
+            [name, args, rets, vargs, vrets] => (
                 atoms::TargetRef::Sym {
                     name: name.trim().to_string(),
                     weak: false,
                 },
                 args.trim(),
                 rets.trim(),
-                parse_sret_flag(flag),
+                vargs.trim(),
+                vrets.trim(),
             ),
             _ => bail!(
-                "invalid --call-sig `{}` (expected name:args:rets[:sret|:nosret], atom:id_expr:args:rets[:sret|:nosret], or atom:id_expr:sec_off:args:rets[:sret|:nosret])",
+                "invalid --call-sig `{}` (expected name:args:rets[:vargs:vrets][:sret|:nosret], atom:id_expr:args:rets[:vargs:vrets][:sret|:nosret], or atom:id_expr:sec_off:args:rets[:vargs:vrets][:sret|:nosret])",
                 s
             ),
         };
@@ -371,14 +403,25 @@ fn parse_call_sigs(raw: &[String]) -> Result<Vec<fn_lift::CallSig>> {
         let ret_count: usize = ret_str
             .parse()
             .with_context(|| format!("invalid ret count in --call-sig `{}`", s))?;
-        if arg_count > 8 || ret_count > 2 {
-            bail!("--call-sig `{}` out of AAPCS64 range (args<=8, rets<=2)", s);
+        let varg_count: usize = varg_str
+            .parse()
+            .with_context(|| format!("invalid varg count in --call-sig `{}`", s))?;
+        let vret_count: usize = vret_str
+            .parse()
+            .with_context(|| format!("invalid vret count in --call-sig `{}`", s))?;
+        if arg_count > 8 || ret_count > 2 || varg_count > 8 || vret_count > 8 {
+            bail!(
+                "--call-sig `{}` out of AAPCS64 range (args<=8, rets<=2, vargs<=8, vrets<=8)",
+                s
+            );
         }
         out.push(fn_lift::CallSig {
             sym_id: idx,
             target,
             arg_count,
             ret_count,
+            varg_count,
+            vret_count,
             uses_sret: sret_override.unwrap_or(false),
             sret_override,
         });
@@ -391,7 +434,20 @@ fn parse_indirect_sigs(raw: &[String]) -> Result<fn_lift::IndirectSigs> {
     for s in raw {
         let parts: Vec<&str> = s.split(':').collect();
         match parts.as_slice() {
-            ["default", args, rets] => {
+            ["default", args, rets] | ["default", args, rets, _] => {
+                let sret_override = if parts.len() == 4 {
+                    match parts[3].trim() {
+                        "sret" => Some(true),
+                        "nosret" => Some(false),
+                        other => bail!(
+                            "invalid sret tag `{}` in --indirect-sig `{}` (expected `sret` or `nosret`)",
+                            other,
+                            s
+                        ),
+                    }
+                } else {
+                    None
+                };
                 let arg_count: usize = args
                     .trim()
                     .parse()
@@ -409,6 +465,7 @@ fn parse_indirect_sigs(raw: &[String]) -> Result<fn_lift::IndirectSigs> {
                 if cfg.blr_default.replace((arg_count, ret_count)).is_some() {
                     bail!("duplicate default --indirect-sig `{}`", s);
                 }
+                cfg.blr_default_sret = sret_override;
             }
             ["tail-default", args] => {
                 let arg_count: usize = args
@@ -441,7 +498,20 @@ fn parse_indirect_sigs(raw: &[String]) -> Result<fn_lift::IndirectSigs> {
                     bail!("duplicate tail --indirect-sig for offset +{:#x}", off);
                 }
             }
-            [off_str, args, rets] => {
+            [off_str, args, rets] | [off_str, args, rets, _] => {
+                let sret_override = if parts.len() == 4 {
+                    match parts[3].trim() {
+                        "sret" => Some(true),
+                        "nosret" => Some(false),
+                        other => bail!(
+                            "invalid sret tag `{}` in --indirect-sig `{}` (expected `sret` or `nosret`)",
+                            other,
+                            s
+                        ),
+                    }
+                } else {
+                    None
+                };
                 let off_u64 = parse_u64_or_hex(off_str.trim())
                     .with_context(|| format!("invalid offset in --indirect-sig `{}`", s))?;
                 let off = usize::try_from(off_u64)
@@ -466,9 +536,12 @@ fn parse_indirect_sigs(raw: &[String]) -> Result<fn_lift::IndirectSigs> {
                 if cfg.blr_by_off.insert(off, (arg_count, ret_count)).is_some() {
                     bail!("duplicate --indirect-sig for offset +{:#x}", off);
                 }
+                if let Some(flag) = sret_override {
+                    cfg.blr_sret_by_off.insert(off, flag);
+                }
             }
             _ => bail!(
-                "invalid --indirect-sig `{}` (expected <off>:args:rets, default:args:rets, tail:<off>:args, or tail-default:args)",
+                "invalid --indirect-sig `{}` (expected <off>:args:rets[:sret|:nosret], default:args:rets[:sret|:nosret], tail:<off>:args, or tail-default:args)",
                 s
             ),
         }
@@ -494,28 +567,8 @@ fn parse_allocas(s: &str) -> Result<Vec<(usize, usize)>> {
     Ok(out)
 }
 
-fn parse_reg_list(s: &str) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    for tok in s.split(',') {
-        let t = tok.trim();
-        if t.is_empty() {
-            continue;
-        }
-        let num_str = t
-            .strip_prefix('x')
-            .or_else(|| t.strip_prefix('X'))
-            .or_else(|| t.strip_prefix('w'))
-            .or_else(|| t.strip_prefix('W'))
-            .ok_or_else(|| anyhow::anyhow!("invalid register `{}` (expected x0..x30)", t))?;
-        let idx: u8 = num_str
-            .parse()
-            .with_context(|| format!("invalid register number `{}`", t))?;
-        if idx >= 31 {
-            bail!("register index {} out of range (expected 0..30)", idx);
-        }
-        out.push(idx);
-    }
-    Ok(out)
+fn parse_reg_list(s: &str) -> Result<config::ParsedRegList> {
+    config::parse_reg_list(s)
 }
 
 #[derive(Default)]
@@ -636,6 +689,7 @@ fn target_to_cli(
     shared_lenses: Option<&config::ResolvedSharedLenses>,
     oracle_paths: &[PathBuf],
     cli_noreturn_syms: &[String],
+    cli_v2: bool,
     quiet: bool,
 ) -> Cli {
     let mut noreturn_syms = t.noreturn_syms;
@@ -696,15 +750,19 @@ fn target_to_cli(
         max_callee_stack: t.max_callee_stack,
         allocas: t.allocas,
         max_block_insns: t.max_block_insns,
+        v2: t.v2 || cli_v2,
+        list: false,
+        inspect: false,
         emit_pure: t.pure_policy == config::PurePolicy::Require,
         no_pure: t.pure_policy == config::PurePolicy::Disable,
         emit_monadic: t.emit_monadic,
         emit_high: t.emit_high,
+        typed_calls: t.typed_calls,
         emit_lenses: t.emit_lenses,
-        emit_skeleton: false,
-        skeleton_out: None,
-        split_arms: None,
-        max_arms: arm_split::DEFAULT_MAX_ARMS,
+        emit_skeleton: t.emit_skeleton,
+        skeleton_out: t.skeleton_out,
+        split_arms: t.split_arms,
+        max_arms: t.max_arms,
         bv_oracle: false,
         synth_invariants: false,
         synth_json: None,
@@ -798,10 +856,14 @@ fn equiv_target_to_cli(
         max_callee_stack: 0,
         allocas: String::new(),
         max_block_insns: e.max_block_insns,
+        v2: false,
+        list: false,
+        inspect: false,
         emit_pure: false,
         no_pure: false,
         emit_monadic: false,
         emit_high: false,
+        typed_calls: false,
         emit_lenses: false,
         emit_skeleton: false,
         skeleton_out: None,
@@ -1064,6 +1126,7 @@ fn run_config_batch(cli: &Cli, cfg_path: &std::path::Path) -> Result<()> {
             shared_lenses_ref,
             &cli.oracle_paths,
             &cli.noreturn_syms,
+            cli.v2,
             cli.quiet,
         );
         let outs = run_single(&sub_cli, &mut cache).with_context(|| {
@@ -1314,7 +1377,557 @@ fn run_emit_shared_lenses(cli: &Cli) -> Result<()> {
     Ok(())
 }
 
+fn format_call_sig_toml_val(cs: &fn_lift::CallSig) -> String {
+    if cs.uses_sret {
+        if cs.varg_count > 0 || cs.vret_count > 0 {
+            format!(
+                "{{ args = {}, rets = {}, vargs = {}, vrets = {}, sret = true }}",
+                cs.arg_count, cs.ret_count, cs.varg_count, cs.vret_count
+            )
+        } else {
+            format!(
+                "{{ args = {}, rets = {}, sret = true }}",
+                cs.arg_count, cs.ret_count
+            )
+        }
+    } else if cs.varg_count > 0 || cs.vret_count > 0 {
+        format!(
+            "[{}, {}, {}, {}]",
+            cs.arg_count, cs.ret_count, cs.varg_count, cs.vret_count
+        )
+    } else {
+        format!("[{}, {}]", cs.arg_count, cs.ret_count)
+    }
+}
+
+fn target_ref_short_name(target: &atoms::TargetRef) -> String {
+    match target {
+        atoms::TargetRef::Sym { name, .. } => name.clone(),
+        atoms::TargetRef::Atom { id_expr, sec_off } => {
+            if *sec_off == 0 {
+                format!("atom:{}", id_expr)
+            } else {
+                format!("atom:{}:{:#x}", id_expr, sec_off)
+            }
+        }
+    }
+}
+
+fn quick_abi_summary(
+    atom: &atoms::ParsedCodeAtom,
+    bytes: &[u8],
+    all_atoms: &[atoms::ParsedCodeAtom],
+    export_map: &BTreeMap<String, String>,
+    rodata: &atoms::RodataStore,
+    lean_dir: &std::path::Path,
+    dwarf_idx: &dwarf::DwarfIndex,
+    oracle_idx: &llvm_oracle::OracleIndex,
+) -> String {
+    if !atom.has_relocs {
+        if let Ok((args, _, rets, _, _, _)) = infer::infer_leaf_abi_with_oracle(
+            atom,
+            bytes,
+            export_map,
+            dwarf_idx,
+            oracle_idx,
+            None,
+            None,
+        ) {
+            return format!(
+                "leaf | args: {} -> ret: {}",
+                infer::fmt_reg_list(&args, "(none)"),
+                infer::fmt_reg_list(&rets, "(void)")
+            );
+        }
+    }
+    match infer::infer_fn_abi_with_vregs(
+        atom,
+        bytes,
+        all_atoms,
+        export_map,
+        rodata,
+        lean_dir,
+        dwarf_idx,
+        oracle_idx,
+        None,
+        None,
+        None,
+        None,
+        &[],
+        &fn_lift::IndirectSigs::default(),
+        64,
+        &[],
+        0,
+        &std::collections::BTreeSet::new(),
+    ) {
+        Ok(abi) => format!(
+            "args: {} -> ret: {}, callees: {}",
+            infer::fmt_abi_reg_list(&abi.entry_args, &abi.entry_vargs, "(none)"),
+            infer::fmt_abi_reg_list(&abi.ret_regs, &abi.ret_vregs, "(void)"),
+            abi.call_sigs.len()
+        ),
+        Err(_) => format!("relocs: {}", atom.relocs.len()),
+    }
+}
+
+fn run_list(cli: &Cli) -> Result<()> {
+    let mut cache = BatchCache::default();
+    let mut out = String::new();
+    use std::fmt::Write;
+    if let Some(cfg_path) = cli.config.as_deref() {
+        let batch = config::load_config(cfg_path, cli.base_dir.as_deref())?;
+        let _ = writeln!(out, "Configured targets in `{}`:", cfg_path.display());
+        let mut matched = 0usize;
+        for t in &batch.targets {
+            if !target_matches_only(t, &cli.only) {
+                continue;
+            }
+            matched += 1;
+            let (atoms_ref, export_map_ref, rodata_ref) = cache.load_atoms(&t.atoms)?;
+            let atoms = atoms_ref.clone();
+            let export_map = export_map_ref.clone();
+            let rodata = rodata_ref.clone();
+            let dwarf_idx = cache
+                .load_dwarf(&t.atoms, &t.dwarf_paths, t.no_dwarf)?
+                .clone();
+            let oracle_idx = cache.load_oracle(&t.atoms, &cli.oracle_paths)?.clone();
+            let lean_dir = t.atoms.parent().unwrap_or_else(|| std::path::Path::new("."));
+            if let Ok(atom) = atoms::find_atom_with_exports(&atoms, &export_map, &t.atom) {
+                let bytes = atom.load_bytes(lean_dir)?;
+                let insns = bytes.len() / 4;
+                let abi_str = quick_abi_summary(
+                    atom,
+                    &bytes,
+                    &atoms,
+                    &export_map,
+                    &rodata,
+                    lean_dir,
+                    &dwarf_idx,
+                    &oracle_idx,
+                );
+                let _ = writeln!(
+                    out,
+                    "  {:<32} {:>5} insns  [{}]  {}  -> {}",
+                    atom.ident,
+                    insns,
+                    if t.v2 { "v2" } else { "v1" },
+                    abi_str,
+                    t.out.display()
+                );
+            } else {
+                let _ = writeln!(out, "  {:<32} (atom not found in `{}`)", t.atom, t.atoms.display());
+            }
+        }
+        if !cli.only.is_empty() && matched == 0 {
+            bail!(
+                "no `[[fn]]` target in `{}` matched --only {:?}",
+                cfg_path.display(),
+                cli.only
+            );
+        }
+    } else if let Some(atoms_path) = cli.atoms.as_deref() {
+        let (atoms_ref, export_map_ref, rodata_ref) = cache.load_atoms(atoms_path)?;
+        let atoms = atoms_ref.clone();
+        let export_map = export_map_ref.clone();
+        let rodata = rodata_ref.clone();
+        let dwarf_idx = cache
+            .load_dwarf(atoms_path, &cli.dwarf_paths, cli.no_dwarf)?
+            .clone();
+        let oracle_idx = cache.load_oracle(atoms_path, &cli.oracle_paths)?.clone();
+        let lean_dir = atoms_path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let _ = writeln!(
+            out,
+            "Atoms in `{}` ({} total):",
+            atoms_path.display(),
+            atoms.len()
+        );
+        for atom in &atoms {
+            let bytes = atom.load_bytes(lean_dir)?;
+            let insns = bytes.len() / 4;
+            let abi_str = quick_abi_summary(
+                atom,
+                &bytes,
+                &atoms,
+                &export_map,
+                &rodata,
+                lean_dir,
+                &dwarf_idx,
+                &oracle_idx,
+            );
+            let _ = writeln!(
+                out,
+                "  {:<32} {:>5} insns  ({:<24})  {}",
+                atom.ident, insns, atom.debug_name, abi_str
+            );
+        }
+    } else {
+        bail!("--list requires `--atoms <file>` or `--config <decompile.toml>`");
+    }
+    print!("{}", out);
+    Ok(())
+}
+
+fn inspect_one_atom(cli: &Cli, cache: &mut BatchCache) -> Result<String> {
+    use std::fmt::Write;
+    let atoms_path = cli
+        .atoms
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("--inspect requires `--atoms <file>` (or `--config <toml>`)"))?;
+    let atom_query = cli
+        .atom
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("--inspect requires `--atom <sym>` (or `--config <toml>`)"))?;
+
+    let (atoms_ref, export_map_ref, rodata_ref) = cache.load_atoms(atoms_path)?;
+    let atoms = atoms_ref.clone();
+    let export_map = export_map_ref.clone();
+    let rodata = rodata_ref.clone();
+    let atom = atoms::find_atom_with_exports(&atoms, &export_map, atom_query)?;
+    let lean_dir = atoms_path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let bytes = atom.load_bytes(lean_dir)?;
+    let dwarf_idx = cache
+        .load_dwarf(atoms_path, &cli.dwarf_paths, cli.no_dwarf)?
+        .clone();
+    let oracle_idx = cache.load_oracle(atoms_path, &cli.oracle_paths)?.clone();
+
+    let (explicit_args, explicit_vargs) = match cli.args.as_deref() {
+        Some(s) => {
+            let p = parse_reg_list(s)?;
+            let va = if p.vregs.is_empty() && !p.gprs.is_empty() {
+                None
+            } else {
+                Some(p.vregs)
+            };
+            (Some(p.gprs), va)
+        }
+        None => (None, None),
+    };
+    let (explicit_ret, explicit_ret_vregs) = match cli.ret.as_deref() {
+        Some(s) => {
+            let p = parse_reg_list(s)?;
+            let vr = if p.vregs.is_empty() {
+                None
+            } else {
+                Some(p.vregs)
+            };
+            (Some(p.gprs), vr)
+        }
+        None => (None, None),
+    };
+    let explicit_call_sigs = parse_call_sigs(&cli.call_sigs)?;
+    let explicit_indirect_sigs = parse_indirect_sigs(&cli.indirect_sigs)?;
+    let user_allocas = parse_allocas(&cli.allocas)?;
+    let unreachable_blocks: std::collections::BTreeSet<usize> =
+        cli.unreachable_blocks.iter().copied().collect();
+
+    let abi = infer::infer_fn_abi_with_vregs(
+        atom,
+        &bytes,
+        &atoms,
+        &export_map,
+        &rodata,
+        lean_dir,
+        &dwarf_idx,
+        &oracle_idx,
+        explicit_args,
+        explicit_vargs,
+        explicit_ret,
+        explicit_ret_vregs,
+        &explicit_call_sigs,
+        &explicit_indirect_sigs,
+        cli.max_block_insns,
+        &cli.noreturn_syms,
+        cli.entry_offset,
+        &unreachable_blocks,
+    )?;
+
+    let self_target = atoms::TargetRef::Atom {
+        id_expr: format!("{}AtomId", atom.ident),
+        sec_off: cli.entry_offset as u64,
+    };
+    let self_sig = abi
+        .call_sigs
+        .iter()
+        .find(|cs| cs.target == self_target)
+        .cloned()
+        .unwrap_or_else(|| fn_lift::CallSig {
+            sym_id: abi.call_sigs.len(),
+            target: self_target,
+            arg_count: abi
+                .entry_args
+                .iter()
+                .copied()
+                .filter(|&r| r < 8)
+                .map(|r| r as usize + 1)
+                .max()
+                .unwrap_or(0),
+            ret_count: abi.ret_regs.len(),
+            varg_count: abi
+                .entry_vargs
+                .iter()
+                .copied()
+                .filter(|&v| v < 8)
+                .map(|v| v as usize + 1)
+                .max()
+                .unwrap_or(0),
+            vret_count: abi.ret_vregs.len(),
+            uses_sret: abi.entry_args.contains(&8),
+            sret_override: None,
+        });
+    let mut mach = fn_lift::build_fn_mach_cfg_with_overrides(
+        &bytes,
+        &atom.relocs,
+        &abi.call_sigs,
+        &abi.indirect_sigs,
+        cli.max_block_insns,
+        &abi.extra_noreturn,
+        &abi.override_returning,
+        &rodata,
+        Some(&self_sig),
+        cli.entry_offset,
+        &unreachable_blocks,
+    )?;
+    let dwarf_locals = abi
+        .matched_dwarf
+        .as_ref()
+        .map(|d| d.stack_locals.as_slice())
+        .unwrap_or(&[]);
+    let layout = fn_lift::infer_frame_layout_with_dwarf(
+        &mach,
+        cli.max_callee_stack,
+        &user_allocas,
+        dwarf_locals,
+    )?;
+    let hints_res = fn_lift::compute_fn_hints_with_masks_and_vregs(
+        &mut mach,
+        layout.clone(),
+        &abi.entry_args,
+        &abi.entry_vargs,
+        &abi.ret_regs,
+        &abi.ret_vregs,
+    );
+    let lift_status = match &hints_res {
+        Ok(h) => match fn_lift::lift_fn(&mach, h) {
+            Ok(ir) => format!("ok ({} blocks, {} allocas)", ir.blocks.len(), ir.allocas.len()),
+            Err(e) => format!("lift error: {}", e),
+        },
+        Err(e) => format!("hints error: {}", e),
+    };
+
+    let allocas: Vec<String> = layout
+        .regions
+        .iter()
+        .filter_map(|r| match r {
+            fn_lift::FrameRegion::Alloca { off, sz, .. } => Some(format!("{}:{}", off, sz)),
+            _ => None,
+        })
+        .collect();
+    let jump_table_blocks: Vec<(usize, usize)> = mach
+        .blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(bi, b)| match b.term.as_ref().map(|t| &t.reloc) {
+            Some(fn_lift::RelocExpect::JumpTable { cases }) => Some((bi, cases.len())),
+            _ => None,
+        })
+        .collect();
+    let cold_blocks: Vec<usize> = mach
+        .blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.is_unreachable)
+        .map(|(bi, _)| bi)
+        .collect();
+
+    let mut out = String::new();
+    let _ = writeln!(out, "=== Inspect: `{}Atom` (`{}`) ===", atom.ident, atom.debug_name);
+    let _ = writeln!(out, "  insns:      {} ({} bytes)", bytes.len() / 4, bytes.len());
+    let _ = writeln!(
+        out,
+        "  frame:      {} bytes (max_callee_stack: {}, allocas: {})",
+        layout.frame_size,
+        layout.max_callee_stack,
+        if allocas.is_empty() {
+            "none".to_string()
+        } else {
+            allocas.join(", ")
+        }
+    );
+    let _ = writeln!(
+        out,
+        "  entry args: {} ({})",
+        infer::fmt_abi_reg_list(&abi.entry_args, &abi.entry_vargs, "(none)"),
+        abi.args_source
+    );
+    let _ = writeln!(
+        out,
+        "  ret regs:   {} ({})",
+        infer::fmt_abi_reg_list(&abi.ret_regs, &abi.ret_vregs, "(void)"),
+        abi.ret_source
+    );
+    let _ = writeln!(
+        out,
+        "  blocks:     {} total ({} unreachable/cold, {} jump table(s))",
+        mach.blocks.len(),
+        cold_blocks.len(),
+        jump_table_blocks.len()
+    );
+    let _ = writeln!(out, "  lift:       {}", lift_status);
+
+    if !jump_table_blocks.is_empty() {
+        let jt_desc: Vec<String> = jump_table_blocks
+            .iter()
+            .map(|(bi, n)| format!("B{} ({} cases)", bi, n))
+            .collect();
+        let _ = writeln!(out, "  jump tables: {}", jt_desc.join(", "));
+    }
+
+    if !cold_blocks.is_empty() {
+        let block_list = cold_blocks
+            .iter()
+            .map(|b| b.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = writeln!(
+            out,
+            "  cold/unreachable blocks: {:?}  (snippet: `unreachable_blocks = [{}]`)",
+            cold_blocks, block_list
+        );
+    }
+
+    let real_callees: Vec<&fn_lift::CallSig> = abi
+        .call_sigs
+        .iter()
+        .filter(|cs| {
+            // Include any symbol referenced by a Call/Jump/SelfCall reloc.
+            mach.blocks.iter().any(|b| {
+                b.insts.iter().chain(b.term.iter()).any(|mi| match &mi.reloc {
+                    fn_lift::RelocExpect::Call26 { sym_id, .. }
+                    | fn_lift::RelocExpect::Call26Sret { sym_id, .. }
+                    | fn_lift::RelocExpect::Jump26 { sym_id, .. }
+                    | fn_lift::RelocExpect::Jump26Sret { sym_id, .. }
+                    | fn_lift::RelocExpect::SelfCall { sym_id, .. }
+                    | fn_lift::RelocExpect::SelfTailCall { sym_id, .. } => *sym_id == cs.sym_id,
+                    _ => false,
+                })
+            })
+        })
+        .collect();
+    if real_callees.is_empty() {
+        let _ = writeln!(out, "  callees:    (none)");
+    } else {
+        let _ = writeln!(out, "  callees ({}):", real_callees.len());
+        let mut toml_entries = Vec::new();
+        for cs in &real_callees {
+            let name = target_ref_short_name(&cs.target);
+            let src = abi
+                .call_sig_sources
+                .get(&cs.target)
+                .copied()
+                .unwrap_or(infer::InferSource::Static);
+            let _ = writeln!(
+                out,
+                "    - {} : args={}, rets={}, vargs={}, vrets={}, sret={} ({})",
+                name, cs.arg_count, cs.ret_count, cs.varg_count, cs.vret_count, cs.uses_sret, src
+            );
+            toml_entries.push(format!(
+                "\"{}\" = {}",
+                escape_toml_basic(&name),
+                format_call_sig_toml_val(cs)
+            ));
+        }
+        let _ = writeln!(out, "  call_sigs snippet: call_sigs = {{ {} }}", toml_entries.join(", "));
+    }
+
+    // Ready-to-paste `[[fn]]` decompile.toml stanza with `v2 = true`.
+    let _ = writeln!(out, "\n# Ready-to-paste decompile.toml stanza:");
+    let _ = writeln!(out, "[[fn]]");
+    let _ = writeln!(out, "atom = \"{}\"", escape_toml_basic(&atom.ident));
+    let _ = writeln!(out, "v2 = true");
+    let mut arg_tokens: Vec<String> = abi.entry_args.iter().map(|r| format!("\"x{}\"", r)).collect();
+    arg_tokens.extend(abi.entry_vargs.iter().map(|v| format!("\"v{}\"", v)));
+    let _ = writeln!(out, "args = [{}]", arg_tokens.join(", "));
+    let mut ret_tokens: Vec<String> = abi.ret_regs.iter().map(|r| format!("\"x{}\"", r)).collect();
+    ret_tokens.extend(abi.ret_vregs.iter().map(|v| format!("\"v{}\"", v)));
+    let _ = writeln!(out, "ret = [{}]", ret_tokens.join(", "));
+    if !real_callees.is_empty() {
+        let entries: Vec<String> = real_callees
+            .iter()
+            .map(|cs| {
+                format!(
+                    "\"{}\" = {}",
+                    escape_toml_basic(&target_ref_short_name(&cs.target)),
+                    format_call_sig_toml_val(cs)
+                )
+            })
+            .collect();
+        let _ = writeln!(out, "call_sigs = {{ {} }}", entries.join(", "));
+    }
+    if !cold_blocks.is_empty() {
+        let block_list = cold_blocks
+            .iter()
+            .map(|b| b.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = writeln!(out, "unreachable_blocks = [{}]", block_list);
+    }
+    Ok(out)
+}
+
+fn run_inspect(cli: &Cli) -> Result<()> {
+    let mut cache = BatchCache::default();
+    if let Some(cfg_path) = cli.config.as_deref() {
+        let batch = config::load_config(cfg_path, cli.base_dir.as_deref())?;
+        let mut matched = 0usize;
+        let shared_lenses_ref = batch.shared_lenses.as_ref();
+        for target in batch.targets {
+            if !target_matches_only(&target, &cli.only) {
+                continue;
+            }
+            matched += 1;
+            let sub_cli = target_to_cli(
+                target,
+                shared_lenses_ref,
+                &cli.oracle_paths,
+                &cli.noreturn_syms,
+                cli.v2,
+                true,
+            );
+            let report = inspect_one_atom(&sub_cli, &mut cache)?;
+            println!("{}", report);
+        }
+        if !cli.only.is_empty() && matched == 0 {
+            bail!(
+                "no `[[fn]]` target in `{}` matched --only {:?}",
+                cfg_path.display(),
+                cli.only
+            );
+        }
+        Ok(())
+    } else {
+        let report = inspect_one_atom(cli, &mut cache)?;
+        print!("{}", report);
+        Ok(())
+    }
+}
+
 fn run(cli: Cli) -> Result<()> {
+    if cli.list {
+        if cli.inspect || cli.census || cli.prove_equiv || cli.plan || cli.emit_shared_lenses {
+            bail!("--list cannot be combined with --inspect, --census, --prove-equiv, --plan, or --emit-shared-lenses");
+        }
+        return run_list(&cli);
+    }
+    if cli.inspect {
+        if cli.census || cli.prove_equiv || cli.plan || cli.emit_shared_lenses {
+            bail!("--inspect cannot be combined with --census, --prove-equiv, --plan, or --emit-shared-lenses");
+        }
+        return run_inspect(&cli);
+    }
     if let Some(cfg_path) = cli.config.as_deref() {
         if cli.census {
             bail!("--config cannot be combined with --census");
@@ -1435,13 +2048,29 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
         .unwrap_or_else(|| std::path::Path::new("."));
     let bytes = atom.load_bytes(lean_dir)?;
 
-    let explicit_args = match cli.args.as_deref() {
-        Some(s) => Some(parse_reg_list(s)?),
-        None => None,
+    let (explicit_args, explicit_vargs) = match cli.args.as_deref() {
+        Some(s) => {
+            let p = parse_reg_list(s)?;
+            let va = if p.vregs.is_empty() && !p.gprs.is_empty() {
+                None
+            } else {
+                Some(p.vregs)
+            };
+            (Some(p.gprs), va)
+        }
+        None => (None, None),
     };
-    let explicit_ret = match cli.ret.as_deref() {
-        Some(s) => Some(parse_reg_list(s)?),
-        None => None,
+    let (explicit_ret, explicit_ret_vregs) = match cli.ret.as_deref() {
+        Some(s) => {
+            let p = parse_reg_list(s)?;
+            let vr = if p.vregs.is_empty() {
+                None
+            } else {
+                Some(p.vregs)
+            };
+            (Some(p.gprs), vr)
+        }
+        None => (None, None),
     };
 
     let discovered_dwarf_paths: Vec<PathBuf> = if !cli.no_dwarf {
@@ -1462,6 +2091,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
     let atom_expr = cli.atom_expr.as_deref().unwrap_or(&default_expr);
 
     let mut skeleton_src: Option<String> = None;
+    let mut arm_split_outs: Vec<PathBuf> = Vec::new();
     let mut extra_opens = cli.extra_opens.clone();
     if let Some(atom_ns) = &atom.namespace {
         if atom_ns != &namespace && !extra_opens.iter().any(|o| o == atom_ns) {
@@ -1474,6 +2104,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
             if cli.emit_pure
                 || cli.emit_monadic
                 || cli.emit_high
+                || cli.typed_calls
                 || cli.emit_lenses
                 || cli.emit_skeleton
                 || cli.skeleton_out.is_some()
@@ -1481,7 +2112,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 || cli.synth_invariants
                 || cli.synth_json.is_some()
             {
-                bail!("--emit-pure/--emit-monadic/--emit-high/--emit-lenses/--emit-skeleton/--bv-oracle/--synth-invariants are only supported with --mode fn");
+                bail!("--emit-pure/--emit-monadic/--emit-high/--typed-calls/--emit-lenses/--emit-skeleton/--bv-oracle/--synth-invariants are only supported with --mode fn");
             }
             if atom.has_relocs {
                 bail!(
@@ -1552,7 +2183,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
             let unreachable_blocks: std::collections::BTreeSet<usize> =
                 cli.unreachable_blocks.iter().copied().collect();
 
-            let abi = infer::infer_fn_abi_ex(
+            let abi = infer::infer_fn_abi_with_vregs(
                 atom,
                 &bytes,
                 &atoms,
@@ -1562,7 +2193,9 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 &dwarf_idx,
                 &oracle_idx,
                 explicit_args,
+                explicit_vargs,
                 explicit_ret,
+                explicit_ret_vregs,
                 &explicit_call_sigs,
                 &explicit_indirect_sigs,
                 cli.max_block_insns,
@@ -1592,16 +2225,26 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                         .max()
                         .unwrap_or(0),
                     ret_count: abi.ret_regs.len(),
+                    varg_count: abi
+                        .entry_vargs
+                        .iter()
+                        .copied()
+                        .filter(|&v| v < 8)
+                        .map(|v| v as usize + 1)
+                        .max()
+                        .unwrap_or(0),
+                    vret_count: abi.ret_vregs.len(),
                     uses_sret: abi.entry_args.contains(&8),
                     sret_override: None,
                 });
-            let mut mach = fn_lift::build_fn_mach_cfg_ex(
+            let mut mach = fn_lift::build_fn_mach_cfg_with_overrides(
                 &bytes,
                 &atom.relocs,
                 &abi.call_sigs,
                 &abi.indirect_sigs,
                 cli.max_block_insns,
                 &abi.extra_noreturn,
+                &abi.override_returning,
                 &rodata,
                 Some(&self_sig),
                 cli.entry_offset,
@@ -1618,19 +2261,21 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 &user_allocas,
                 dwarf_locals,
             )?;
-            let hints = fn_lift::compute_fn_hints_with_masks(
+            let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
                 &mut mach,
                 layout,
                 &abi.entry_args,
+                &abi.entry_vargs,
                 &abi.ret_regs,
+                &abi.ret_vregs,
             )
                 .with_context(|| {
                     format!(
                         "failed to synthesize hints for `{}Atom` (args: {} [{}], ret: {} [{}]; override with --args / --ret)",
                         atom.ident,
-                        infer::fmt_reg_list(&abi.entry_args, "(none)"),
+                        infer::fmt_abi_reg_list(&abi.entry_args, &abi.entry_vargs, "(none)"),
                         abi.args_source,
-                        infer::fmt_reg_list(&abi.ret_regs, "(void)"),
+                        infer::fmt_abi_reg_list(&abi.ret_regs, &abi.ret_vregs, "(void)"),
                         abi.ret_source,
                     )
                 })?;
@@ -1638,9 +2283,9 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 format!(
                     "failed to lift `{}Atom` (args: {} [{}], ret: {} [{}]; override with --args / --ret / --call-sig / --allocas)",
                     atom.ident,
-                    infer::fmt_reg_list(&abi.entry_args, "(none)"),
+                    infer::fmt_abi_reg_list(&abi.entry_args, &abi.entry_vargs, "(none)"),
                     abi.args_source,
-                    infer::fmt_reg_list(&abi.ret_regs, "(void)"),
+                    infer::fmt_abi_reg_list(&abi.ret_regs, &abi.ret_vregs, "(void)"),
                     abi.ret_source,
                 )
             })?;
@@ -1649,6 +2294,8 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 (false, "disabled (--no-pure)".to_string())
             } else if cli.emit_pure {
                 (true, "required (--emit-pure)".to_string())
+            } else if cli.v2 {
+                (false, "disabled (--v2)".to_string())
             } else {
                 match pure_emit::emit_pure_section(fn_name, &ir) {
                     Ok(po) => (true, format!("auto-emitted ({})", po.import_module)),
@@ -1702,13 +2349,13 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 };
                 eprintln!(
                     "  args:   {} ({}){}",
-                    infer::fmt_reg_list(&abi.entry_args, "(none)"),
+                    infer::fmt_abi_reg_list(&abi.entry_args, &abi.entry_vargs, "(none)"),
                     abi.args_source,
                     args_named
                 );
                 eprintln!(
                     "  ret:    {} ({})",
-                    infer::fmt_reg_list(&abi.ret_regs, "(void)"),
+                    infer::fmt_abi_reg_list(&abi.ret_regs, &abi.ret_vregs, "(void)"),
                     abi.ret_source
                 );
                 for cs in &abi.call_sigs {
@@ -1717,14 +2364,74 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                         .get(&cs.target)
                         .copied()
                         .unwrap_or(infer::InferSource::Static);
+                    let simd_info = if cs.varg_count > 0 || cs.vret_count > 0 {
+                        format!(", {} vargs, {} vrets", cs.varg_count, cs.vret_count)
+                    } else {
+                        String::new()
+                    };
                     let override_hint = if src == infer::InferSource::Static {
-                        format!("; override: --call-sig {}:{}:{}", cs.target, cs.arg_count, cs.ret_count)
+                        if cs.varg_count > 0 || cs.vret_count > 0 {
+                            format!(
+                                "; override: --call-sig {}:{}:{}:{}:{}",
+                                cs.target, cs.arg_count, cs.ret_count, cs.varg_count, cs.vret_count
+                            )
+                        } else {
+                            format!(
+                                "; override: --call-sig {}:{}:{}",
+                                cs.target, cs.arg_count, cs.ret_count
+                            )
+                        }
                     } else {
                         String::new()
                     };
                     eprintln!(
-                        "  call:   {} -> {} args, {} rets ({}{})",
-                        cs.target, cs.arg_count, cs.ret_count, src, override_hint
+                        "  call:   {} -> {} args, {} rets{} ({}{})",
+                        cs.target, cs.arg_count, cs.ret_count, simd_info, src, override_hint
+                    );
+                }
+                for (sym, written_regs) in infer::detect_suspicious_zero_arg_calls(&mach) {
+                    let gpr_n = written_regs
+                        .iter()
+                        .filter_map(|r| r.strip_prefix('x').and_then(|n| n.parse::<usize>().ok()))
+                        .map(|n| n + 1)
+                        .max()
+                        .unwrap_or(0);
+                    let vreg_n = written_regs
+                        .iter()
+                        .filter_map(|r| r.strip_prefix('v').and_then(|n| n.parse::<usize>().ok()))
+                        .map(|n| n + 1)
+                        .max()
+                        .unwrap_or(0);
+                    let suggested = if vreg_n > 0 {
+                        format!("[{}, 0, {}, 0]", gpr_n, vreg_n)
+                    } else {
+                        format!("[{}, 0]", gpr_n)
+                    };
+                    eprintln!(
+                        "  hint:   callee `{}` inferred with 0 args despite prior writes to [{}] in the same block; override in decompile.toml with `call_sigs = {{ \"{}\" = {} }}`",
+                        sym,
+                        written_regs.join(", "),
+                        escape_toml_basic(&sym),
+                        suggested
+                    );
+                }
+                let cold_blocks: Vec<usize> = mach
+                    .blocks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, b)| b.is_unreachable)
+                    .map(|(bi, _)| bi)
+                    .collect();
+                if !cold_blocks.is_empty() {
+                    let bl = cold_blocks
+                        .iter()
+                        .map(|b| b.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    eprintln!(
+                        "  cold:   {} cold/panic/unreachable block(s) detected (configure with `unreachable_blocks = [{}]` in decompile.toml)",
+                        cold_blocks.len(),
+                        bl
                     );
                 }
                 for (&off, &(a, r)) in &abi.inferred_blr {
@@ -1779,9 +2486,15 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 bail!("--bv-oracle requires --emit-skeleton or --skeleton-out");
             }
             let want_synth = cli.synth_invariants || cli.synth_json.is_some();
+            let effective_emit_high = cli.emit_high || (cli.typed_calls && cli.emit_monadic);
+            if cli.typed_calls && !effective_emit_high && !cli.quiet {
+                eprintln!(
+                    "  warning: --typed-calls has no effect without --emit-high or --emit-monadic"
+                );
+            }
             let resolved_hints = if any_hint_flag
                 || cli.emit_monadic
-                || cli.emit_high
+                || effective_emit_high
                 || cli.emit_lenses
                 || want_skeleton
                 || want_synth
@@ -1910,9 +2623,10 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 hints: effective_hints,
                 emit_lenses: cli.emit_lenses || use_shared_lenses,
                 rodata: Some((&rodata, &mach.sym_sigs)),
+                typed_calls: cli.typed_calls,
             };
 
-            let (emit_pure, emit_monadic, emit_pure_high, extra_high_section) = if !cli.emit_high {
+            let (emit_pure, emit_monadic, emit_pure_high, extra_high_section) = if !effective_emit_high {
                 (do_emit_pure, cli.emit_monadic, false, String::new())
             } else if cli.emit_pure {
                 if use_shared_lenses && !cli.emit_lenses {
@@ -2046,6 +2760,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 dwarf_hints: resolved_hints.as_ref(),
                 rodata: Some(&rodata),
                 atom_relocs: Some(&atom.relocs),
+                atom_namespace: atom.namespace.as_deref(),
             };
             let infer_decomp_import = || -> String {
                 if let Some(ref out_p) = cli.out {
@@ -2067,6 +2782,12 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 format!("{}.{}Decomp", namespace, cap_fn)
             };
 
+            let atom_has_call_relocs = atom.relocs.iter().any(|r| {
+                matches!(
+                    r.kind,
+                    atoms::RelocKind::Call26 | atoms::RelocKind::Jump26
+                )
+            });
             let build_skeleton = |decomp_imp: &str| -> String {
                 let skel_cfg = skeleton_emit::SkeletonConfig {
                     namespace: &namespace,
@@ -2083,22 +2804,34 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                     extra_opens: &extra_opens,
                     use_bv_oracle: cli.bv_oracle,
                 };
-                skeleton_emit::emit_proof_skeleton_full(
-                    &skel_cfg,
-                    &ir,
-                    &hints,
-                    None,
-                    emit_pure_high || emit_monadic_high,
-                    emit_monadic,
-                    resolved_hints.as_ref(),
-                    interproc_hints.as_ref(),
-                    &loop_invs,
-                )
+                if cli.v2 {
+                    skeleton_emit::emit_v2_proof_skeleton(
+                        &skel_cfg,
+                        &mach,
+                        &hints,
+                        &ir,
+                        atom.has_relocs,
+                        atom_has_call_relocs,
+                        interproc_hints.as_ref(),
+                    )
+                } else {
+                    skeleton_emit::emit_proof_skeleton_full(
+                        &skel_cfg,
+                        &ir,
+                        &hints,
+                        None,
+                        emit_pure_high || emit_monadic_high,
+                        emit_monadic,
+                        resolved_hints.as_ref(),
+                        interproc_hints.as_ref(),
+                        &loop_invs,
+                    )
+                }
             };
 
-            let emit_arm_split_if_requested = |decomp_imp: &str| -> Result<()> {
+            let emit_arm_split_if_requested = |decomp_imp: &str| -> Result<Vec<PathBuf>> {
                 let Some(ref split_dir) = cli.split_arms else {
-                    return Ok(());
+                    return Ok(Vec::new());
                 };
                 fs::create_dir_all(split_dir)?;
                 let base_module = infer::infer_lean_module(split_dir).unwrap_or_else(|_| {
@@ -2117,30 +2850,33 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                     pure_emitted: emit_pure,
                     monadic_emitted: emit_monadic,
                     high_emitted: emit_pure_high || emit_monadic_high,
+                    v2: cli.v2,
                 };
                 let emitted = arm_split::emit_arm_split_modules(&ir, &split_cfg, cli.max_arms);
-                config::write_if_changed(
-                    &split_dir.join(&emitted.common_file.0),
-                    &emitted.common_file.1,
-                )?;
+                let mut split_outs = Vec::with_capacity(emitted.arm_files.len() + 2);
+                let common_path = split_dir.join(&emitted.common_file.0);
+                config::write_if_changed(&common_path, &emitted.common_file.1)?;
+                split_outs.push(common_path);
                 for (fname, content) in &emitted.arm_files {
-                    config::write_if_changed(&split_dir.join(fname), content)?;
+                    let arm_path = split_dir.join(fname);
+                    config::write_if_changed(&arm_path, content)?;
+                    split_outs.push(arm_path);
                 }
-                config::write_if_changed(
-                    &split_dir.join(&emitted.dispatch_file.0),
-                    &emitted.dispatch_file.1,
-                )?;
+                let dispatch_path = split_dir.join(&emitted.dispatch_file.0);
+                config::write_if_changed(&dispatch_path, &emitted.dispatch_file.1)?;
+                split_outs.push(dispatch_path);
                 if !cli.quiet {
                     eprint!("{}", arm_split::format_arm_split_summary(&emitted.plan));
                 }
-                Ok(())
+                Ok(split_outs)
             };
 
             if cli.shards > 1 {
                 let out_path = cli.out.as_ref().ok_or_else(|| {
                     anyhow::anyhow!("--shards {} requires --out <path>", cli.shards)
                 })?;
-                let shard_mod_prefix = infer::infer_lean_module(out_path)?;
+                let shard_mod_prefix =
+                    infer_shard_mod_prefix(out_path, cli.namespace.as_deref())?;
                 let sharded = emit::emit_fn_lean_sharded_with_module(
                     &emit_cfg,
                     &shard_mod_prefix,
@@ -2190,8 +2926,8 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                     fs::write(&skel_path, skel)?;
                 }
                 if cli.split_arms.is_some() {
-                    let decomp_imp = infer_decomp_import();
-                    emit_arm_split_if_requested(&decomp_imp)?;
+                    let split_outs = emit_arm_split_if_requested(&shard_mod_prefix)?;
+                    written_outs.extend(split_outs);
                 }
                 return Ok(written_outs);
             }
@@ -2211,8 +2947,12 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                 skeleton_src = Some(build_skeleton(&decomp_imp));
             }
             if cli.split_arms.is_some() {
-                let decomp_imp = infer_decomp_import();
-                emit_arm_split_if_requested(&decomp_imp)?;
+                let decomp_imp = cli
+                    .out
+                    .as_deref()
+                    .and_then(|p| infer_shard_mod_prefix(p, cli.namespace.as_deref()).ok())
+                    .unwrap_or_else(&infer_decomp_import);
+                arm_split_outs = emit_arm_split_if_requested(&decomp_imp)?;
             }
             emitted
         }
@@ -2226,6 +2966,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
     } else {
         print!("{}", lean_src);
     }
+    written_outs.extend(arm_split_outs);
 
     if let Some(skel) = skeleton_src {
         if let Some(skel_path) = &cli.skeleton_out {
@@ -2432,6 +3173,36 @@ fn build_interproc_skeleton_hints(
     out
 }
 
+fn infer_shard_mod_prefix(
+    out_path: &std::path::Path,
+    explicit_namespace: Option<&str>,
+) -> Result<String> {
+    let ns = explicit_namespace.map(str::trim).filter(|s| !s.is_empty());
+    let stem = out_path.file_stem().and_then(|s| s.to_str());
+    if let (Some(ns), Some(stem)) = (ns, stem) {
+        if ns.rsplit('.').next() == Some(stem) {
+            return Ok(ns.to_string());
+        }
+    }
+    match infer::infer_lean_module(out_path) {
+        Ok(inferred) => {
+            if !inferred.contains('.') {
+                if let (Some(ns), Some(stem)) = (ns, stem) {
+                    return Ok(format!("{}.{}", ns, stem));
+                }
+            }
+            Ok(inferred)
+        }
+        Err(e) => {
+            if let (Some(ns), Some(stem)) = (ns, stem) {
+                Ok(format!("{}.{}", ns, stem))
+            } else {
+                Err(e)
+            }
+        }
+    }
+}
+
 fn append_section_before_end_ns(lean_src: &str, namespace: &str, section: &str) -> Result<String> {
     if section.is_empty() {
         return Ok(lean_src.to_string());
@@ -2479,13 +3250,29 @@ fn lift_atom_for_equiv(
         .clone();
     let oracle_idx = cache.load_oracle(atoms_path, &cli.oracle_paths)?.clone();
 
-    let explicit_args = match cli.args.as_deref() {
-        Some(s) => Some(parse_reg_list(s)?),
-        None => None,
+    let (explicit_args, explicit_vargs) = match cli.args.as_deref() {
+        Some(s) => {
+            let p = parse_reg_list(s)?;
+            let va = if p.vregs.is_empty() && !p.gprs.is_empty() {
+                None
+            } else {
+                Some(p.vregs)
+            };
+            (Some(p.gprs), va)
+        }
+        None => (None, None),
     };
-    let explicit_ret = match cli.ret.as_deref() {
-        Some(s) => Some(parse_reg_list(s)?),
-        None => None,
+    let (explicit_ret, explicit_ret_vregs) = match cli.ret.as_deref() {
+        Some(s) => {
+            let p = parse_reg_list(s)?;
+            let vr = if p.vregs.is_empty() {
+                None
+            } else {
+                Some(p.vregs)
+            };
+            (Some(p.gprs), vr)
+        }
+        None => (None, None),
     };
     let explicit_call_sigs = parse_call_sigs(&cli.call_sigs)?;
     let explicit_indirect_sigs = parse_indirect_sigs(&cli.indirect_sigs)?;
@@ -2493,7 +3280,7 @@ fn lift_atom_for_equiv(
     let unreachable_blocks: std::collections::BTreeSet<usize> =
         cli.unreachable_blocks.iter().copied().collect();
 
-    let abi = infer::infer_fn_abi_ex(
+    let abi = infer::infer_fn_abi_with_vregs(
         atom,
         &bytes,
         &atoms,
@@ -2503,7 +3290,9 @@ fn lift_atom_for_equiv(
         &dwarf_idx,
         &oracle_idx,
         explicit_args,
+        explicit_vargs,
         explicit_ret,
+        explicit_ret_vregs,
         &explicit_call_sigs,
         &explicit_indirect_sigs,
         cli.max_block_insns,
@@ -2533,16 +3322,26 @@ fn lift_atom_for_equiv(
                 .max()
                 .unwrap_or(0),
             ret_count: abi.ret_regs.len(),
+            varg_count: abi
+                .entry_vargs
+                .iter()
+                .copied()
+                .filter(|&v| v < 8)
+                .map(|v| v as usize + 1)
+                .max()
+                .unwrap_or(0),
+            vret_count: abi.ret_vregs.len(),
             uses_sret: abi.entry_args.contains(&8),
             sret_override: None,
         });
-    let mut mach = fn_lift::build_fn_mach_cfg_ex(
+    let mut mach = fn_lift::build_fn_mach_cfg_with_overrides(
         &bytes,
         &atom.relocs,
         &abi.call_sigs,
         &abi.indirect_sigs,
         cli.max_block_insns,
         &abi.extra_noreturn,
+        &abi.override_returning,
         &rodata,
         Some(&self_sig),
         cli.entry_offset,
@@ -2559,8 +3358,14 @@ fn lift_atom_for_equiv(
         &user_allocas,
         dwarf_locals,
     )?;
-    let hints =
-        fn_lift::compute_fn_hints_with_masks(&mut mach, layout, &abi.entry_args, &abi.ret_regs)?;
+    let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
+        &mut mach,
+        layout,
+        &abi.entry_args,
+        &abi.entry_vargs,
+        &abi.ret_regs,
+        &abi.ret_vregs,
+    )?;
     let ir = fn_lift::lift_fn(&mach, &hints)?;
 
     let fn_name = fn_name_override.unwrap_or(&atom.ident);
@@ -2864,7 +3669,7 @@ mod tests {
         let emitted = emit::emit_lean_module(&emit_cfg, &mach, &hints, &ir);
         assert!(emitted.contains("public import ProofLib.VDec.Lift.LeafSound"));
         assert!(emitted.contains("public import MyLib.Generated.MyLibAtoms"));
-        assert!(emitted.contains("open Arm64 Carbon Carbon.ObjLink VDec.IR VDec.Lift"));
+        assert!(emitted.contains("open Arm64 AtomSep AtomSep.ObjLink VDec.IR VDec.Lift"));
         assert!(emitted.contains("checkLeafDecompiled MyLib.scan_byteAtom"));
     }
 
@@ -2919,7 +3724,7 @@ mod tests {
         let atoms_src = format!(
             r#"
 namespace MyLib
-@[expose] def widget_dispatchAtom : Carbon.ObjLink.CodeAtom := {{
+@[expose] def widget_dispatchAtom : AtomSep.ObjLink.CodeAtom := {{
   debugName := ".text.widget_dispatch",
   bytes := [{}],
   relocs := [
@@ -2967,7 +3772,7 @@ namespace MyLib
         let emitted = emit::emit_fn_lean_module(&emit_cfg, &bs, &mach, &hints, &ir, false).unwrap();
         assert!(emitted.contains("public import ProofLib.VDec.Lift.FnSound"));
         assert!(emitted.contains("public import ProofLib.VDec.Lift.FnCert"));
-        assert!(emitted.contains("open Arm64 Carbon Carbon.ObjLink VDec.IR VDec.Lift MyLib"));
+        assert!(emitted.contains("open Arm64 AtomSep AtomSep.ObjLink VDec.IR VDec.Lift MyLib"));
         assert!(emitted.contains(".call26 0 (.sym \"fill_buf\" false) 2 1"));
         assert!(emitted.contains(".call26 1 (.atom helperAtomId 0) 2 1"));
         assert!(emitted.contains(".allocaAddr 0 0"));
@@ -3389,7 +4194,13 @@ namespace MyLib
         assert_eq!(mach.blocks.len(), 3);
         let tail_term = mach.blocks[2].term.as_ref().unwrap();
         assert_eq!(tail_term.inst, decode::Instr::Br(decode::Reg::Gpr(16)));
-        assert_eq!(tail_term.reloc, fn_lift::RelocExpect::TailBr { arg_count: 2 });
+        assert_eq!(
+            tail_term.reloc,
+            fn_lift::RelocExpect::TailBr {
+                arg_count: 2,
+                varg_count: 0,
+            }
+        );
 
         let lay = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
         assert_eq!(lay.frame_size, 0);
@@ -3781,7 +4592,7 @@ namespace MyLib
 
         for needle in [
             "public import ProofLib.VDec.Extract.Bridge",
-            "open Arm64 Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract",
+            "open Arm64 AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract",
             "@[expose] def widget_branchPureBlk1",
             "@[expose] def widget_branchPureBlk2",
             "@[expose] def widget_branchPureBlk0",
@@ -3872,7 +4683,7 @@ namespace MyLib
             "private theorem widget_checkPureBlk0_eq",
             "ir_pure_blk_load",
             "theorem widget_checkPure_eq (symAddr : SymId → BitVec 64) (mem : List ReadRegion) (a0 : BitVec 64) :",
-            "(widget_checkPure symAddr mem a0).map (fun r => [.i64 r]) :=",
+            "(widget_checkPure symAddr mem a0).map (fun r => [Val.i64 r]) :=",
             "widget_checkPureBlk0_eq symAddr mem 0 a0",
             "theorem widget_checkPure_eq_some (symAddr : SymId → BitVec 64) (mem : List ReadRegion) (a0 : BitVec 64) {r : BitVec 64}",
             "(h : widget_checkPure symAddr mem a0 = some r) :",
@@ -4501,7 +5312,7 @@ namespace MyLib
         let lay = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
         let args = parse_reg_list("x8,x0").unwrap();
         let rets = parse_reg_list("").unwrap();
-        let hints = fn_lift::compute_fn_hints(&mach, lay.clone(), &args, &rets).unwrap();
+        let hints = fn_lift::compute_fn_hints(&mach, lay.clone(), &args.gprs, &rets.gprs).unwrap();
         assert_eq!(
             hints.block_ins[0].ssa_locs,
             vec![
@@ -4662,6 +5473,7 @@ namespace MyLib
                 dwarf_hints: None,
                 rodata: None,
                 atom_relocs: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -4690,6 +5502,7 @@ namespace MyLib
                 dwarf_hints: Some(&resolved),
                 rodata: None,
                 atom_relocs: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -4728,6 +5541,7 @@ namespace MyLib
                 dwarf_hints: Some(&resolved),
                 rodata: None,
                 atom_relocs: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -4761,14 +5575,14 @@ namespace MyLib
         let atoms_src = format!(
             r#"namespace MyPkg
 
-@[expose] def add_twoAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def add_twoAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := add_twoAtomId,
     debugName := ".text.add_two",
     bytes := [{add_bytes}],
     relocs := []
   }}
 
-@[expose] def wrap_addAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def wrap_addAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := wrap_addAtomId,
     debugName := ".text.wrap_add",
     bytes := [{wrap_bytes}],
@@ -4796,7 +5610,7 @@ namespace MyLib
         run(cli_add).unwrap();
         let add_lean = fs::read_to_string(&out_add).unwrap();
         assert!(add_lean.contains("public import ProofLib.VDec.Extract.Bridge"));
-        assert!(add_lean.contains("open Arm64 Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract MyPkg"));
+        assert!(add_lean.contains("open Arm64 AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract MyPkg"));
         assert!(add_lean.contains("def add_twoPure"));
         assert!(add_lean.contains("params := [.i64, .i64]"));
         assert!(add_lean.contains("retTys := [.i64]"));
@@ -4865,7 +5679,7 @@ namespace MyLib
         let atoms_src = format!(
             r#"namespace DemoPkg
 
-@[expose] def bump_counterAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def bump_counterAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := bump_counterAtomId,
     debugName := ".text.bump_counter",
     bytes := [{bytes_str}],
@@ -5028,28 +5842,28 @@ namespace MyLib
         let atoms_src = format!(
             r#"namespace UniPkg
 
-@[expose] def add_twoAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def add_twoAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := add_twoAtomId,
     debugName := ".text.add_two",
     bytes := [{add_bytes}],
     relocs := []
   }}
 
-@[expose] def wrap_addAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def wrap_addAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := wrap_addAtomId,
     debugName := ".text.wrap_add",
     bytes := [{wrap_bytes}],
     relocs := [{{ offset := 0x8, kind := .call26, target := .atom add_twoAtomId 0, addend := 0 }}]
   }}
 
-@[expose] def alloca_callAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def alloca_callAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := alloca_callAtomId,
     debugName := ".text.alloca_call",
     bytes := [{alloca_bytes}],
     relocs := [{{ offset := 0x14, kind := .call26, target := .atom add_twoAtomId 0, addend := 0 }}]
   }}
 
-@[expose] def loop_callAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def loop_callAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := loop_callAtomId,
     debugName := ".text.loop_call",
     bytes := [{loop_call_bytes}],
@@ -5082,7 +5896,7 @@ namespace MyLib
         assert!(wrap_lean.contains("public import ProofLib.VDec.High.Fuse"));
         assert!(wrap_lean.contains("public import ProofLib.VDec.High.Control"));
         assert!(wrap_lean.contains("public import ProofLib.VDec.Transfer.Imperative"));
-        assert!(wrap_lean.contains("open Arm64 Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract UniPkg VDec.High"));
+        assert!(wrap_lean.contains("open Arm64 AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract UniPkg VDec.High"));
         assert!(wrap_lean.contains("def wrap_addMonadic "));
         assert!(wrap_lean.contains("def wrap_addMonadicHigh "));
         assert!(wrap_lean.contains("theorem wrap_addMonadicHigh_eq "));
@@ -5368,6 +6182,7 @@ namespace MyLib
             hints: &empty_hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let high_out = high_emit::emit_high_section("w73_alu_mem", &ir, &high_opts).unwrap();
         assert!(
@@ -5540,6 +6355,7 @@ namespace MyLib
             hints: &empty_hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let high_out =
             high_emit::emit_monadic_high_section("w73_simd_mem", &ir, &high_opts).unwrap();
@@ -5572,14 +6388,14 @@ namespace MyLib
         let atoms_src = format!(
             r#"namespace CaseStudies.Widget
 
-@[expose] def add_twoAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def add_twoAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := add_twoAtomId,
     debugName := ".text.add_two",
     bytes := [{add_bytes}],
     relocs := []
   }}
 
-@[expose] def inc_oneAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def inc_oneAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := inc_oneAtomId,
     debugName := ".text.inc_one",
     bytes := [{inc_bytes}],
@@ -6052,6 +6868,7 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
                 hints: &default_hints,
                 emit_lenses: false,
                 rodata: None,
+                typed_calls: false,
             },
         )
         .unwrap();
@@ -6123,6 +6940,7 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
                 dwarf_hints: None,
                 rodata: None,
                 atom_relocs: None,
+                ..Default::default()
             },
         )
         .expect("monadic emission for atomics should succeed");
@@ -6134,6 +6952,7 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
                 hints: &default_hints,
                 emit_lenses: false,
                 rodata: None,
+                typed_calls: false,
             },
         )
         .expect("unified monadic HighIR emission for atomics should succeed");
@@ -6217,6 +7036,8 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
                 },
                 arg_count: 1,
                 ret_count: 1,
+                varg_count: 0,
+                vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
             },
@@ -6228,6 +7049,8 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
                 },
                 arg_count: 1,
                 ret_count: 1,
+                varg_count: 0,
+                vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
             },
@@ -6425,21 +7248,21 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
         let atoms_lean = format!(
             r#"namespace TestPkg.Generated
 
-@[expose] def doubleSumO0Atom : Carbon.ObjLink.CodeAtom :=
+@[expose] def doubleSumO0Atom : AtomSep.ObjLink.CodeAtom :=
   {{ id := 1,
     debugName := "double_sum_o0",
     bytes := [{o0}],
     relocs := []
   }}
 
-@[expose] def doubleSumO2Atom : Carbon.ObjLink.CodeAtom :=
+@[expose] def doubleSumO2Atom : AtomSep.ObjLink.CodeAtom :=
   {{ id := 2,
     debugName := "double_sum_o2",
     bytes := [{o2}],
     relocs := []
   }}
 
-@[expose] def doubleSumBuggyAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def doubleSumBuggyAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := 3,
     debugName := "double_sum_buggy",
     bytes := [{buggy}],
@@ -7403,7 +8226,7 @@ void accum_counter(struct Counter *ctr, const uint64_t *arr, uint64_t n) {
         let atoms_src = format!(
             r#"namespace MyPkg
 
-@[expose] def add_twoAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def add_twoAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := add_twoAtomId,
     debugName := ".text.add_two",
     bytes := [{add_bytes}],
@@ -7534,13 +8357,13 @@ void accum_counter(struct Counter *ctr, const uint64_t *arr, uint64_t n) {
         ]);
         let atoms_src = format!(
             r#"namespace OracleCliTest
-@[expose] def write_sretAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def write_sretAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := write_sretAtomId,
     debugName := ".text.write_sret",
     bytes := [{sret_bytes}],
     relocs := []
   }}
-@[expose] def copy_atAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def copy_atAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := copy_atAtomId,
     debugName := ".text.copy_at",
     bytes := [{copy_bytes}],
@@ -7707,6 +8530,7 @@ entry:
                     sym,
                     args,
                     ret_count,
+                    ..
                 } => Some((*sym, args.clone(), *ret_count)),
                 _ => None,
             })
@@ -7904,6 +8728,7 @@ entry:
                     width: 8,
                 },
             ],
+            stack_args_bytes: 0,
         };
 
         // Case 1: `x29` sits at `rel = 16` (upper boundary of Alloca 0 AND start of Alloca 1).
@@ -8015,6 +8840,8 @@ entry:
             },
             arg_count: 1,
             ret_count: 0,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -8168,6 +8995,8 @@ entry:
             },
             arg_count: 1,
             ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         };
@@ -8235,6 +9064,8 @@ entry:
             },
             arg_count: 1,
             ret_count: 0,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: true,
             sret_override: None,
         };
@@ -8485,9 +9316,69 @@ entry:
     }
 
     #[test]
-    fn simd_tbl_and_permute_qualified_for_carbon_parity() {
+    fn neon_single_struct_ld2_st2_ld4_st4_lift_and_emit() {
+        let words = [
+            0x4d40_c000u32, // ld1r {v0.16b}, [x0]
+            0x4d40_c001,    // ld1r {v1.16b}, [x0]
+            0x4d40_c002,    // ld1r {v2.16b}, [x0]
+            0x4d40_c003,    // ld1r {v3.16b}, [x0]
+            0x0dbf_a020,    // st4 {v0.s, v1.s, v2.s, v3.s}[0], [x1], #16
+            0x0d20_0020,    // st2 {v0.b, v1.b}[0], [x1]
+            0x4dff_a000,    // ld4 {v0.s, v1.s, v2.s, v3.s}[2], [x0], #16
+            0x4d60_8400,    // ld2 {v0.d, v1.d}[1], [x0]
+            0x4dbf_a420,    // st4 {v0.d, v1.d, v2.d, v3.d}[1], [x1], #32
+            0xd65f_03c0,    // ret
+        ];
+        let bs = words_to_bytes(&words);
+        let mach =
+            fn_lift::build_fn_mach_cfg(&bs, &[], &[], &fn_lift::IndirectSigs::default()).unwrap();
+        let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+        let hints = fn_lift::compute_fn_hints(&mach, layout, &[0, 1], &[]).unwrap();
+        let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+        let emit_cfg = emit::EmitConfig {
+            namespace: "NeonSingleStructTest",
+            fn_name: "neonSingleStruct",
+            atom_import: "TestAtoms",
+            atom_expr: "neonSingleStructAtom",
+            debug_name: "neon_single_struct",
+            extra_imports: &[],
+            extra_opens: &[],
+        };
+        let emitted = emit::emit_fn_lean_module(&emit_cfg, &bs, &mach, &hints, &ir, false).unwrap();
+        for needle in [
+            ".simdLdStSingle false false true 4 31#5 2#2 false 0#2 (.gpr 1#5) 0#5",
+            ".simdLdStSingle false false false 2 0#5 0#2 false 0#2 (.gpr 1#5) 0#5",
+            ".simdLdStSingle true true true 4 31#5 2#2 false 0#2 (.gpr 0#5) 0#5",
+            ".simdLdStSingle true true false 2 0#5 2#2 false 1#2 (.gpr 0#5) 0#5",
+            ".simdLdStSingle false true true 4 31#5 2#2 false 1#2 (.gpr 1#5) 0#5",
+            ".simdPackSingle .W32 0",
+            ".simdPackSingle .B8 0",
+            ".simdPackSingle .X64 1",
+            ".simdSetLaneFromChunk .W32 2 0",
+            ".simdSetLaneFromChunk .W32 2 3",
+            ".simdSetLaneFromChunk .X64 1 1",
+        ] {
+            assert!(
+                emitted.contains(needle),
+                "expected `{}` in emitted Lean:\n{}",
+                needle,
+                emitted
+            );
+        }
+        let mon_out = monadic_emit::emit_monadic_section(
+            "neonSingleStruct",
+            &ir,
+            &dwarf_hints::DwarfHints::default(),
+        )
+        .unwrap();
+        assert!(mon_out.code.contains("VDec.IR.evalSimdPackSingleBits"));
+        assert!(mon_out.code.contains("VDec.IR.evalSimdSetLaneFromChunkVal"));
+    }
+
+    #[test]
+    fn simd_tbl_and_permute_qualified_for_atomsep_parity() {
         // Ensure `evalSimdTblVal` and `evalSimdPermuteVal` are always `VDec.IR.`-qualified
-        // in pure, monadic, and high views so they never collide with `Carbon.evalSimd*Val`.
+        // in pure, monadic, and high views so they never collide with `AtomSep.evalSimd*Val`.
         let words = [
             0x4e01_0c00u32, // dup v0.16b, w0
             0x4e01_0c21,    // dup v1.16b, w1
@@ -8508,6 +9399,7 @@ entry:
             hints: &empty_hints,
             emit_lenses: false,
             rodata: None,
+            typed_calls: false,
         };
         let high_out = high_emit::emit_high_section("simdQual", &ir, &high_opts).unwrap();
         let mon_out =
@@ -8885,6 +9777,8 @@ entry:
                 },
                 arg_count: 1,
                 ret_count: 0,
+                varg_count: 0,
+                vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
             },
@@ -8896,6 +9790,8 @@ entry:
                 },
                 arg_count: 1,
                 ret_count: 1,
+                varg_count: 0,
+                vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
             },
@@ -8984,6 +9880,8 @@ entry:
             },
             arg_count: 1,
             ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         };
@@ -9136,6 +10034,8 @@ entry:
             },
             arg_count: 4,
             ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -9204,6 +10104,8 @@ entry:
             },
             arg_count: 0,
             ret_count: 0,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -10007,5 +10909,652 @@ entry:
             "Generated/VDec"
         );
         assert_eq!(planned_vdec_out_dir(std::path::Path::new("VDec")), "VDec");
+    }
+
+    #[test]
+    fn shards_honors_namespace_under_hidden_generated_lean_and_split_arms_toml() {
+        let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/test_shards_hidden_dir_and_split_arms");
+        let _ = fs::remove_dir_all(&scratch);
+        let build_dir = scratch.join("Pkg/Proofs/Build");
+        let gen_vdec = scratch.join(".GeneratedLean/GeneratedLean/VDec");
+        let custom_gen = scratch.join("custom_src/GeneratedLean/VDec");
+        fs::create_dir_all(&build_dir).unwrap();
+        fs::create_dir_all(&gen_vdec).unwrap();
+        fs::create_dir_all(&custom_gen).unwrap();
+        fs::write(scratch.join("lakefile.lean"), "-- fake root\n").unwrap();
+        fs::create_dir_all(scratch.join(".git")).unwrap();
+
+        // 4-arm dispatch function so both `--shards 2` and `split_arms` exercise multiple blocks/arms.
+        let dispatch_bytes = fmt_inline_bytes(&[
+            0xf100_041f, // 0x00: cmp x0, #1
+            0x5400_00a0, // 0x04: b.eq +20 (-> 0x18)
+            0xf100_081f, // 0x08: cmp x0, #2
+            0x5400_00c0, // 0x0c: b.eq +24 (-> 0x24)
+            0xd280_0140, // 0x10: mov x0, #10
+            0xd65f_03c0, // 0x14: ret
+            0xd280_0280, // 0x18: mov x0, #20
+            0x9100_0400, // 0x1c: add x0, x0, #1
+            0xd65f_03c0, // 0x20: ret
+            0xd280_03c0, // 0x24: mov x0, #30
+            0xd65f_03c0, // 0x28: ret
+        ]);
+        let atoms_src = format!(
+            r#"namespace GeneratedLean.Atoms
+
+@[expose] def dispatch_fnAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := dispatch_fnAtomId,
+    debugName := ".text.dispatch_fn",
+    bytes := [{dispatch_bytes}],
+    relocs := []
+  }}
+
+end GeneratedLean.Atoms
+"#
+        );
+        fs::write(gen_vdec.join("DemoAtoms.lean"), &atoms_src).unwrap();
+
+        let cfg_path = build_dir.join("decompile.toml");
+        fs::write(
+            &cfg_path,
+            r#"
+base_dir = "../../../.GeneratedLean"
+atoms = "GeneratedLean/VDec/DemoAtoms.lean"
+atom_import = "GeneratedLean.VDec.DemoAtoms"
+out_dir = "GeneratedLean/VDec"
+no_dwarf = true
+
+[[fn]]
+atom = "dispatch_fn"
+fn_name = "dispatchFullNs"
+out = "DispatchFullNsDecomp.lean"
+namespace = "GeneratedLean.VDec.DispatchFullNsDecomp"
+shards = 2
+split_arms = "DispatchArms"
+max_arms = 2
+
+[[fn]]
+atom = "dispatch_fn"
+fn_name = "dispatchParentNs"
+out = "DispatchParentNsDecomp.lean"
+namespace = "GeneratedLean.VDec"
+shards = 2
+"#,
+        )
+        .unwrap();
+
+        let manifest_path = gen_vdec.join(".decompile.outputs");
+        let cli = Cli::try_parse_from([
+            "arm64-decompile",
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "--out-manifest",
+            manifest_path.to_str().unwrap(),
+            "-q",
+        ])
+        .unwrap();
+        run(cli).unwrap();
+
+        let full_top = fs::read_to_string(gen_vdec.join("DispatchFullNsDecomp.lean")).unwrap();
+        let full_s0 =
+            fs::read_to_string(gen_vdec.join("DispatchFullNsDecomp/Shard0.lean")).unwrap();
+        assert!(
+            full_top.contains("public import GeneratedLean.VDec.DispatchFullNsDecomp.Meta"),
+            "missing valid Meta import:\n{}",
+            full_top
+        );
+        assert!(
+            full_top.contains("public import GeneratedLean.VDec.DispatchFullNsDecomp.Shard0"),
+            "missing valid Shard0 import:\n{}",
+            full_top
+        );
+        assert!(
+            full_s0.contains("public import GeneratedLean.VDec.DispatchFullNsDecomp.Meta"),
+            "shard0 missing valid Meta import:\n{}",
+            full_s0
+        );
+        assert!(
+            !full_top.contains(".GeneratedLean.") && !full_s0.contains(".GeneratedLean."),
+            "hidden .GeneratedLean directory leaked into Lean import"
+        );
+
+        let parent_top =
+            fs::read_to_string(gen_vdec.join("DispatchParentNsDecomp.lean")).unwrap();
+        assert!(
+            parent_top.contains("public import GeneratedLean.VDec.DispatchParentNsDecomp.Meta"),
+            "parent namespace target should still import valid Meta:\n{}",
+            parent_top
+        );
+        assert!(!parent_top.contains(".GeneratedLean."));
+
+        // `split_arms` configured via `decompile.toml` must emit Common/Arm*/Dispatch modules
+        // with clean module imports and register them in `--out-manifest`.
+        let arms_dir = gen_vdec.join("DispatchArms");
+        assert!(arms_dir.join("Common.lean").is_file());
+        assert!(arms_dir.join("Arm0.lean").is_file());
+        assert!(arms_dir.join("Dispatch.lean").is_file());
+        let common_txt = fs::read_to_string(arms_dir.join("Common.lean")).unwrap();
+        assert!(
+            common_txt.contains("import GeneratedLean.VDec.DispatchFullNsDecomp"),
+            "split_arms Common.lean missing decomp import:\n{}",
+            common_txt
+        );
+        assert!(!common_txt.contains(".GeneratedLean."));
+        let manifest = fs::read_to_string(&manifest_path).unwrap();
+        assert!(manifest.contains("GeneratedLean/VDec/DispatchArms/Common.lean"));
+        assert!(manifest.contains("GeneratedLean/VDec/DispatchArms/Dispatch.lean"));
+
+        // Non-dot custom `base_dir` (e.g. Lake `srcDir := "custom_src"`) with matching `namespace`
+        // must honor `namespace` as the shard module prefix rather than leaking `custom_src.`.
+        fs::write(custom_gen.join("DemoAtoms.lean"), &atoms_src).unwrap();
+        let custom_cfg = build_dir.join("decompile_custom.toml");
+        fs::write(
+            &custom_cfg,
+            r#"
+base_dir = "../../../custom_src"
+atoms = "GeneratedLean/VDec/DemoAtoms.lean"
+atom_import = "GeneratedLean.VDec.DemoAtoms"
+out_dir = "GeneratedLean/VDec"
+no_dwarf = true
+
+[[fn]]
+atom = "dispatch_fn"
+fn_name = "dispatchCustomSrc"
+out = "DispatchCustomSrcDecomp.lean"
+namespace = "GeneratedLean.VDec.DispatchCustomSrcDecomp"
+shards = 2
+"#,
+        )
+        .unwrap();
+        let cli_custom = Cli::try_parse_from([
+            "arm64-decompile",
+            "--config",
+            custom_cfg.to_str().unwrap(),
+            "-q",
+        ])
+        .unwrap();
+        run(cli_custom).unwrap();
+        let custom_top =
+            fs::read_to_string(custom_gen.join("DispatchCustomSrcDecomp.lean")).unwrap();
+        assert!(
+            custom_top.contains("public import GeneratedLean.VDec.DispatchCustomSrcDecomp.Meta"),
+            "expected explicit namespace honored for shard prefix:\n{}",
+            custom_top
+        );
+        assert!(!custom_top.contains("custom_src."));
+
+        let _ = fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn partial_lane_simd_writes_eliminate_spurious_vreg_entry_args() {
+        // 1. Entry block after prologue: `ins v2.d[0..1]` and `ins v3.d[0..1]` initialize full
+        //    128-bit vectors before `stp q2, q3, [sp]`. Neither `v2` nor `v3` may appear in
+        //    entry `ssa_locs`, and `lift_fn` must succeed via synthetic undef-v128 edge split.
+        let entry_ins_words: &[u32] = &[
+            0xd100_83ff, // 0x00: sub sp, sp, #32
+            0x4e08_1c02, // 0x04: ins v2.d[0], x0
+            0x4e18_1c22, // 0x08: ins v2.d[1], x1
+            0x4e08_1c43, // 0x0c: ins v3.d[0], x2
+            0x4e18_1c63, // 0x10: ins v3.d[1], x3
+            0xad00_0fe2, // 0x14: stp q2, q3, [sp]
+            0x9100_83ff, // 0x18: add sp, sp, #32
+            0xd65f_03c0, // 0x1c: ret
+        ];
+        let bs1 = words_to_bytes(entry_ins_words);
+        let mach1 =
+            fn_lift::build_fn_mach_cfg(&bs1, &[], &[], &fn_lift::IndirectSigs::default()).unwrap();
+        let lay1 = fn_lift::infer_frame_layout(&mach1, 0, &[]).unwrap();
+        let hints1 = fn_lift::compute_fn_hints(&mach1, lay1, &[0, 1, 2, 3], &[]).unwrap();
+        assert!(
+            hints1.block_ins[mach1.entry]
+                .ssa_locs
+                .iter()
+                .all(|(loc, _)| !matches!(loc, fn_lift::Loc::Vreg(_))),
+            "spurious vreg entry args in entry_ins: {:?}",
+            hints1.block_ins[mach1.entry].ssa_locs
+        );
+        let ir1 = fn_lift::lift_fn(&mach1, &hints1).expect("entry ins v2/v3 should lift cleanly");
+        assert_eq!(
+            ir1.params,
+            vec![
+                lift::ParamTy::I64,
+                lift::ParamTy::I64,
+                lift::ParamTy::I64,
+                lift::ParamTy::I64,
+            ]
+        );
+
+        // 2. Non-entry block after branch: `ins v2.d[0], x0; ins v2.d[1], x1; str q2, [x2]; ret`.
+        let branch_ins_words: &[u32] = &[
+            0xb400_00a0, // 0x00: cbz x0, +20 (-> 0x14)
+            0x4e08_1c02, // 0x04: ins v2.d[0], x0
+            0x4e18_1c22, // 0x08: ins v2.d[1], x1
+            0x3d80_0042, // 0x0c: str q2, [x2]
+            0xd65f_03c0, // 0x10: ret
+            0xd65f_03c0, // 0x14: ret
+        ];
+        let bs2 = words_to_bytes(branch_ins_words);
+        let mach2 =
+            fn_lift::build_fn_mach_cfg(&bs2, &[], &[], &fn_lift::IndirectSigs::default()).unwrap();
+        let lay2 = fn_lift::infer_frame_layout(&mach2, 0, &[]).unwrap();
+        let hints2 = fn_lift::compute_fn_hints(&mach2, lay2, &[0, 1, 2], &[]).unwrap();
+        assert!(
+            hints2.block_ins[mach2.entry]
+                .ssa_locs
+                .iter()
+                .all(|(loc, _)| !matches!(loc, fn_lift::Loc::Vreg(_))),
+            "spurious vreg entry args in branch_ins: {:?}",
+            hints2.block_ins[mach2.entry].ssa_locs
+        );
+        let ir2 = fn_lift::lift_fn(&mach2, &hints2).expect("branch ins v2 should lift cleanly");
+        assert_eq!(
+            ir2.params,
+            vec![lift::ParamTy::I64, lift::ParamTy::I64, lift::ParamTy::I64]
+        );
+
+        // 3. Single-lane `ld1` pair initializing `v2` (`ld1 {v2.d}[0], [x0]; ld1 {v2.d}[1], [x1]`).
+        let ld1_words: &[u32] = &[
+            0xd100_43ff, // 0x00: sub sp, sp, #16
+            0x0d40_8402, // 0x04: ld1 {v2.d}[0], [x0]
+            0x4d40_8422, // 0x08: ld1 {v2.d}[1], [x1]
+            0x3d80_03e2, // 0x0c: str q2, [sp]
+            0x9100_43ff, // 0x10: add sp, sp, #16
+            0xd65f_03c0, // 0x14: ret
+        ];
+        let bs3 = words_to_bytes(ld1_words);
+        let mach3 =
+            fn_lift::build_fn_mach_cfg(&bs3, &[], &[], &fn_lift::IndirectSigs::default()).unwrap();
+        let lay3 = fn_lift::infer_frame_layout(&mach3, 0, &[]).unwrap();
+        let hints3 = fn_lift::compute_fn_hints(&mach3, lay3, &[0, 1], &[]).unwrap();
+        assert!(
+            hints3.block_ins[mach3.entry]
+                .ssa_locs
+                .iter()
+                .all(|(loc, _)| !matches!(loc, fn_lift::Loc::Vreg(_))),
+            "spurious vreg entry args in ld1_words: {:?}",
+            hints3.block_ins[mach3.entry].ssa_locs
+        );
+        fn_lift::lift_fn(&mach3, &hints3).expect("ld1 pair init should lift cleanly");
+
+        // 4. Sub-width partial-lane write (`ins v2.s[0], w0; str s2, [sp]`): only bytes 0..4 read.
+        let sub_words: &[u32] = &[
+            0xd100_43ff, // 0x00: sub sp, sp, #16
+            0x4e04_1c02, // 0x04: ins v2.s[0], w0
+            0xbd00_03e2, // 0x08: str s2, [sp]
+            0x9100_43ff, // 0x0c: add sp, sp, #16
+            0xd65f_03c0, // 0x10: ret
+        ];
+        let bs4 = words_to_bytes(sub_words);
+        let mach4 =
+            fn_lift::build_fn_mach_cfg(&bs4, &[], &[], &fn_lift::IndirectSigs::default()).unwrap();
+        let lay4 = fn_lift::infer_frame_layout(&mach4, 0, &[]).unwrap();
+        let hints4 = fn_lift::compute_fn_hints(&mach4, lay4, &[0], &[]).unwrap();
+        assert!(
+            hints4.block_ins[mach4.entry]
+                .ssa_locs
+                .iter()
+                .all(|(loc, _)| !matches!(loc, fn_lift::Loc::Vreg(_))),
+            "spurious vreg entry args in sub_words: {:?}",
+            hints4.block_ins[mach4.entry].ssa_locs
+        );
+        fn_lift::lift_fn(&mach4, &hints4).expect("sub-width ins+str should lift cleanly");
+
+        // 5. Partial-lane `ins` immediately after a `bl` call in the same block.
+        let post_call_words: &[u32] = &[
+            0xa9be_7bfd, // 0x00: stp x29, x30, [sp, #-32]!
+            0x9400_0000, // 0x04: bl helper (clobbers v0..v31)
+            0x4e08_1c02, // 0x08: ins v2.d[0], x0
+            0x4e18_1c22, // 0x0c: ins v2.d[1], x1
+            0x3d80_07e2, // 0x10: str q2, [sp, #16]
+            0xa8c2_7bfd, // 0x14: ldp x29, x30, [sp], #32
+            0xd65f_03c0, // 0x18: ret
+        ];
+        let bs5 = words_to_bytes(post_call_words);
+        let target5 = atoms::TargetRef::Sym {
+            name: "helper".to_string(),
+            weak: false,
+        };
+        let relocs5 = vec![atoms::ParsedReloc {
+            offset: 4,
+            kind: atoms::RelocKind::Call26,
+            target: Some(target5.clone()),
+            addend: 0,
+        }];
+        let sigs5 = vec![fn_lift::CallSig {
+            sym_id: 0,
+            target: target5,
+            arg_count: 0,
+            ret_count: 2,
+            varg_count: 0,
+            vret_count: 0,
+            uses_sret: false,
+            sret_override: None,
+        }];
+        let mut mach5 =
+            fn_lift::build_fn_mach_cfg(&bs5, &relocs5, &sigs5, &fn_lift::IndirectSigs::default())
+                .unwrap();
+        let lay5 = fn_lift::infer_frame_layout(&mach5, 0, &[]).unwrap();
+        let hints5 = fn_lift::compute_fn_hints_with_masks(&mut mach5, lay5, &[], &[]).unwrap();
+        assert!(
+            hints5.block_ins[mach5.entry]
+                .ssa_locs
+                .iter()
+                .all(|(loc, _)| !matches!(loc, fn_lift::Loc::Vreg(_))),
+            "spurious vreg entry args after bl: {:?}",
+            hints5.block_ins[mach5.entry].ssa_locs
+        );
+        fn_lift::lift_fn(&mach5, &hints5).expect("ins after bl should lift cleanly");
+
+        // 6. Positive preservation: genuine entry arg `v0` where only lane 1 is overwritten
+        //    (`ins v0.d[1], x0; str q0, [sp]`) MUST retain `(Loc::Vreg(0), V128)` at entry.
+        let genuine_v0_words: &[u32] = &[
+            0xd100_43ff, // 0x00: sub sp, sp, #16
+            0x4e18_1c00, // 0x04: ins v0.d[1], x0
+            0x3d80_03e0, // 0x08: str q0, [sp]
+            0x9100_43ff, // 0x0c: add sp, sp, #16
+            0xd65f_03c0, // 0x10: ret
+        ];
+        let bs6 = words_to_bytes(genuine_v0_words);
+        let mach6 =
+            fn_lift::build_fn_mach_cfg(&bs6, &[], &[], &fn_lift::IndirectSigs::default()).unwrap();
+        let lay6 = fn_lift::infer_frame_layout(&mach6, 0, &[]).unwrap();
+        let hints6 = fn_lift::compute_fn_hints(&mach6, lay6, &[0], &[]).unwrap();
+        assert!(
+            hints6.block_ins[mach6.entry]
+                .ssa_locs
+                .contains(&(fn_lift::Loc::Vreg(0), cfg::IrTy::V128)),
+            "genuine live-in v0 lane 0 must remain in entry ssa_locs: {:?}",
+            hints6.block_ins[mach6.entry].ssa_locs
+        );
+        fn_lift::lift_fn(&mach6, &hints6).expect("genuine v0 partial-overwrite should lift");
+
+        // 7. Entry block reads genuine live-in `v0`, calls `bl helper` (clobbering `v0`), then
+        //    re-initializes `v0` via partial-lane `ins` in the same block: must split after `bl`.
+        let post_call_entry_v0_words: &[u32] = &[
+            0xa9be_7bfd, // 0x00: stp x29, x30, [sp, #-32]!
+            0x9e66_0000, // 0x04: fmov x0, d0
+            0x9400_0000, // 0x08: bl helper (clobbers v0..v31)
+            0x4e08_1c00, // 0x0c: ins v0.d[0], x0
+            0x4e18_1c20, // 0x10: ins v0.d[1], x1
+            0x3d80_07e0, // 0x14: str q0, [sp, #16]
+            0xa8c2_7bfd, // 0x18: ldp x29, x30, [sp], #32
+            0xd65f_03c0, // 0x1c: ret
+        ];
+        let bs7 = words_to_bytes(post_call_entry_v0_words);
+        let target7 = atoms::TargetRef::Sym {
+            name: "helper".to_string(),
+            weak: false,
+        };
+        let relocs7 = vec![atoms::ParsedReloc {
+            offset: 8,
+            kind: atoms::RelocKind::Call26,
+            target: Some(target7.clone()),
+            addend: 0,
+        }];
+        let sigs7 = vec![fn_lift::CallSig {
+            sym_id: 0,
+            target: target7,
+            arg_count: 1,
+            ret_count: 2,
+            varg_count: 0,
+            vret_count: 0,
+            uses_sret: false,
+            sret_override: None,
+        }];
+        let mut mach7 =
+            fn_lift::build_fn_mach_cfg(&bs7, &relocs7, &sigs7, &fn_lift::IndirectSigs::default())
+                .unwrap();
+        let lay7 = fn_lift::infer_frame_layout(&mach7, 0, &[]).unwrap();
+        let hints7 = fn_lift::compute_fn_hints_with_masks(&mut mach7, lay7, &[], &[]).unwrap();
+        assert!(
+            hints7.block_ins[mach7.entry]
+                .ssa_locs
+                .contains(&(fn_lift::Loc::Vreg(0), cfg::IrTy::V128)),
+            "genuine live-in v0 before bl must remain in entry ssa_locs: {:?}",
+            hints7.block_ins[mach7.entry].ssa_locs
+        );
+        fn_lift::lift_fn(&mach7, &hints7)
+            .expect("re-initializing clobbered entry v0 via ins after bl should lift cleanly");
+    }
+
+    #[test]
+    fn blr_sret_lift_emit_and_monadic_emit() {
+        // 1. `--indirect-sig` parsing for `:sret` / `:nosret` on offset and default entries,
+        //    ensuring explicit per-offset overrides without `:sret`/`:nosret` do not inherit
+        //    `blr_default_sret`.
+        let parsed = parse_indirect_sigs(&[
+            "0x14:2:0:sret".into(),
+            "0x20:1:1".into(),
+            "0x24:1:0:nosret".into(),
+            "default:1:0:sret".into(),
+        ])
+        .unwrap();
+        assert_eq!(parsed.lookup_blr(0x14), Some((2, 0)));
+        assert_eq!(parsed.lookup_blr_sret(0x14), Some(true));
+        assert_eq!(parsed.lookup_blr(0x20), Some((1, 1)));
+        assert_eq!(parsed.lookup_blr_sret(0x20), None);
+        assert_eq!(parsed.lookup_blr_sret(0x24), Some(false));
+        assert_eq!(parsed.lookup_blr_sret(0x40), Some(true));
+
+        let parsed_nosret_default = parse_indirect_sigs(&[
+            "0x10:2:0".into(),
+            "default:2:0:nosret".into(),
+        ])
+        .unwrap();
+        assert_eq!(parsed_nosret_default.lookup_blr(0x10), Some((2, 0)));
+        assert_eq!(parsed_nosret_default.lookup_blr_sret(0x10), None);
+        assert_eq!(parsed_nosret_default.lookup_blr_sret(0x30), Some(false));
+
+        // 2. End-to-end `add x8, sp, #8; mov x9, x2; blr x9; ldr x0, [sp, #8]; ret`
+        //    lifts `Op::CallIndirect { is_sret: true }` with `x8` as arg 0, emits
+        //    `.blr 2 0 0x0#8 true`, `.callIndirect ... 0 true`, and `MProg.doCallIndirectSret`.
+        let words = [
+            0xd100_c3ffu32, // 0x00: sub sp, sp, #48
+            0xa902_7bfd,    // 0x04: stp x29, x30, [sp, #32]
+            0x9100_23e8,    // 0x08: add x8, sp, #8
+            0xaa02_03e9,    // 0x0c: mov x9, x2
+            0xd63f_0120,    // 0x10: blr x9
+            0xf940_07e0,    // 0x14: ldr x0, [sp, #8]
+            0xa942_7bfd,    // 0x18: ldp x29, x30, [sp, #32]
+            0x9100_c3ff,    // 0x1c: add sp, sp, #48
+            0xd65f_03c0,    // 0x20: ret
+        ];
+        let bs = words_to_bytes(&words);
+        let indirect_sigs = parse_indirect_sigs(&["0x10:2:0:sret".into()]).unwrap();
+        let mach = fn_lift::build_fn_mach_cfg(&bs, &[], &[], &indirect_sigs).unwrap();
+        assert!(mach.blocks.iter().flat_map(|b| &b.insts).any(|mi| matches!(
+            mi.reloc,
+            fn_lift::RelocExpect::Blr {
+                arg_count: 2,
+                ret_count: 0,
+                is_sret: true,
+                ..
+            }
+        )));
+        let lay = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+        let hints = fn_lift::compute_fn_hints(&mach, lay, &[0, 1, 2], &[0]).unwrap();
+        let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+        let call_ops: Vec<(usize, usize, bool)> = ir
+            .blocks
+            .iter()
+            .flat_map(|b| &b.ops)
+            .filter_map(|op| match op {
+                lift::Op::CallIndirect {
+                    args,
+                    ret_count,
+                    is_sret,
+                    ..
+                } => Some((args.len(), *ret_count, *is_sret)),
+                _ => None,
+            })
+            .collect();
+        // `is_sret = true` with `arg_count = 2` passes `[x8, x0, x1]` (3 args).
+        assert_eq!(call_ops, vec![(3, 0, true)]);
+
+        let emit_cfg = emit::EmitConfig {
+            namespace: "VDec.Decompiled",
+            fn_name: "pollWrap",
+            atom_import: "MyMod.Atoms",
+            atom_expr: "pollWrapAtom",
+            debug_name: "poll_wrap",
+            extra_imports: &[],
+            extra_opens: &[],
+        };
+        let emitted = emit::emit_fn_lean_module(&emit_cfg, &bs, &mach, &hints, &ir, false).unwrap();
+        assert!(
+            emitted.contains(".blr 2 0 0x0#8 true"),
+            "expected `.blr 2 0 0x0#8 true` in emitted CFG:\n{}",
+            emitted
+        );
+        assert!(
+            emitted.contains(".callIndirect ") && emitted.contains(" 0 true"),
+            "expected `.callIndirect ... 0 true` in emitted IR:\n{}",
+            emitted
+        );
+
+        let monadic = monadic_emit::emit_monadic_section(
+            "pollWrap",
+            &ir,
+            &dwarf_hints::DwarfHints::default(),
+        )
+        .expect("monadic emission for sret blr should succeed");
+        assert!(
+            monadic.code.contains("MProg.doCallIndirectSret"),
+            "expected MProg.doCallIndirectSret:\n{}",
+            monadic.code
+        );
+        assert!(
+            monadic.code.contains("evalMonadicOps_callIndirectSret_step"),
+            "expected evalMonadicOps_callIndirectSret_step:\n{}",
+            monadic.code
+        );
+    }
+
+    #[test]
+    fn shards_meta_emits_atom_import_and_open_for_cross_block_adrp_atom() {
+        let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/test_shards_meta_cross_block_adrp_atom");
+        let _ = fs::remove_dir_all(&scratch);
+        let gen_dir = scratch.join("GeneratedLean");
+        fs::create_dir_all(&gen_dir).unwrap();
+        fs::write(scratch.join("lakefile.lean"), "-- fake root\n").unwrap();
+        fs::create_dir_all(scratch.join(".git")).unwrap();
+
+        // Function with `adrp x13, #0` live across a conditional branch into both successors.
+        let cross_block_bytes = fmt_inline_bytes(&[
+            0x9000_000d, // 0x00: adrp x13, #0       [reloc: adrpHi21 -> .atom cst16_offcc0AtomId 0]
+            0xb400_0060, // 0x04: cbz x0, +12 (-> 0x10)
+            0x9100_01a0, // 0x08: add x0, x13, #0    [reloc: addLo12  -> .atom cst16_offcc0AtomId 0]
+            0xd65f_03c0, // 0x0c: ret
+            0x9100_01a0, // 0x10: add x0, x13, #0    [reloc: addLo12  -> .atom cst16_offcc0AtomId 0]
+            0x9100_0400, // 0x14: add x0, x0, #1
+            0xd65f_03c0, // 0x18: ret
+        ]);
+        // Sibling 2-block function with no `.atom` references.
+        let plain_bytes = fmt_inline_bytes(&[
+            0xb400_0040, // 0x00: cbz x0, +8 (-> 0x08)
+            0xd65f_03c0, // 0x04: ret
+            0x9100_0400, // 0x08: add x0, x0, #1
+            0xd65f_03c0, // 0x0c: ret
+        ]);
+        let atoms_src = format!(
+            r#"namespace GeneratedLean.WidgetAtoms
+
+@[expose] def cst16_offcc0AtomId : AtomSep.ObjLink.AtomId := {{ unit := "widget.o", idx := 0 }}
+@[expose] def cross_adrpAtomId : AtomSep.ObjLink.AtomId := {{ unit := "widget.o", idx := 1 }}
+@[expose] def plain_branchAtomId : AtomSep.ObjLink.AtomId := {{ unit := "widget.o", idx := 2 }}
+
+@[expose] def cross_adrpAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := cross_adrpAtomId,
+    debugName := ".text.cross_adrp",
+    bytes := [{cross_block_bytes}],
+    relocs := [
+      {{ offset := 0, kind := .adrpHi21, target := .atom cst16_offcc0AtomId 0, addend := 0 }},
+      {{ offset := 8, kind := .addLo12, target := .atom cst16_offcc0AtomId 0, addend := 0 }},
+      {{ offset := 16, kind := .addLo12, target := .atom cst16_offcc0AtomId 0, addend := 0 }}
+    ]
+  }}
+
+@[expose] def plain_branchAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := plain_branchAtomId,
+    debugName := ".text.plain_branch",
+    bytes := [{plain_bytes}],
+    relocs := []
+  }}
+
+end GeneratedLean.WidgetAtoms
+"#
+        );
+        let atoms_path = gen_dir.join("WidgetAtoms.lean");
+        fs::write(&atoms_path, &atoms_src).unwrap();
+
+        let cross_out = gen_dir.join("CrossAdrpDecomp.lean");
+        let cli_cross = Cli::try_parse_from([
+            "arm64-decompile",
+            "--atoms",
+            atoms_path.to_str().unwrap(),
+            "--atom",
+            "cross_adrp",
+            "--mode",
+            "fn",
+            "--shards",
+            "2",
+            "--no-dwarf",
+            "--no-pure",
+            "--out",
+            cross_out.to_str().unwrap(),
+            "-q",
+        ])
+        .unwrap();
+        run(cli_cross).unwrap();
+
+        let cross_meta = fs::read_to_string(gen_dir.join("CrossAdrpDecomp/Meta.lean")).unwrap();
+        assert!(
+            cross_meta.contains(".symPage 0 (.atom cst16_offcc0AtomId 0) (0)"),
+            "expected cross-block .symPage atom ref in Meta.lean:\n{}",
+            cross_meta
+        );
+        assert!(
+            cross_meta.contains("public import GeneratedLean.WidgetAtoms\n"),
+            "Meta.lean missing public import for atom ref:\n{}",
+            cross_meta
+        );
+        assert!(
+            cross_meta.contains(
+                "open Arm64 AtomSep AtomSep.ObjLink VDec.IR VDec.Lift GeneratedLean.WidgetAtoms\n"
+            ),
+            "Meta.lean missing open for atom namespace:\n{}",
+            cross_meta
+        );
+
+        let plain_out = gen_dir.join("PlainBranchDecomp.lean");
+        let cli_plain = Cli::try_parse_from([
+            "arm64-decompile",
+            "--atoms",
+            atoms_path.to_str().unwrap(),
+            "--atom",
+            "plain_branch",
+            "--mode",
+            "fn",
+            "--shards",
+            "2",
+            "--no-dwarf",
+            "--no-pure",
+            "--out",
+            plain_out.to_str().unwrap(),
+            "-q",
+        ])
+        .unwrap();
+        run(cli_plain).unwrap();
+
+        let plain_meta = fs::read_to_string(gen_dir.join("PlainBranchDecomp/Meta.lean")).unwrap();
+        assert!(
+            !plain_meta.contains("GeneratedLean.WidgetAtoms"),
+            "Meta.lean without .atom refs must omit atom import/open:\n{}",
+            plain_meta
+        );
+
+        let _ = fs::remove_dir_all(&scratch);
     }
 }

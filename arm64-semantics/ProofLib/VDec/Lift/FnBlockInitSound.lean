@@ -27,7 +27,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## 2. Symbolic Value & Environment Helpers -/
 
@@ -248,6 +248,7 @@ private theorem fnSetLoc_spec {st0 stA : FnLiftState} {loc : Loc} {sv0 : SymVal}
         · have hne : vidx0.toNat ≠ idx.toNat := fun h => heq (BitVec.eq_of_toNat_eq h.symm)
           rw [RegTree.get_set_ne (d := 5) _ hvd vidx0.isLt idx.isLt hne] at hv
           exact Or.inl hv
+  | stackArg _ => simp [FnLiftState.setLoc] at hset
 
 private theorem initFnSymLocs_spec :
     ∀ (symLocs : List (Loc × SymVal)) (st0 st1 : FnLiftState),
@@ -340,53 +341,77 @@ private theorem initFnSsaLocs_spec :
   | cons pair rest ih =>
     intro st0 st1 h hd hvd
     rcases pair with ⟨loc, ty0⟩
-    unfold initFnSsaLocs at h
-    have hvalid_and_step :
-        (match loc, ty0 with
-         | .vreg _, .v128 => True
-         | .gpr _, .i64 | .gpr _, .i32 | .slot _, .i64 | .slot _, .i32 => True
-         | _, _ => False) ∧
-        (match st0.setLoc loc (some (.ssa id0 ty0)) with
-         | some stA => initFnSsaLocs (id0 + 1) rest stA
-         | none => none) = some st1 := by
-      cases loc <;> cases ty0 <;>
-        simp only [Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte] at h
-      all_goals
-        first
-        | cases h
-        | (split at h
-           · exact ⟨trivial, h⟩
-           · cases h)
-    rcases hvalid_and_step with ⟨hvt, hstep⟩
-    cases hset : st0.setLoc loc (some (.ssa id0 ty0)) with
-    | none => simp [hset] at hstep
-    | some stA =>
-      simp only [hset] at hstep
-      obtain ⟨hdA, hvdA, hsp_eq, hsl_len, hfl_eq, hn_eq, hr_eq, hgprA, hvregA, hslotA⟩ := fnSetLoc_spec hd hvd hset
-      obtain ⟨hd1, hvd1, hsp1, hsl1, hfl1, hn1, hr1, hgpr1, hvreg1, hslot1⟩ := ih (id0 + 1) stA st1 hstep hdA hvdA
-      refine ⟨hd1, hvd1, hsp1.trans hsp_eq, hsl1.trans hsl_len, hfl1.trans hfl_eq,
-        hn1.trans hn_eq, hr1.trans hr_eq, ?_, ?_, ?_⟩
-      · intro idx sv h31 hg
-        rcases hgpr1 idx sv h31 hg with hgA | ⟨k, ty, hk, hgetk, hty, rfl⟩
-        · rcases hgprA idx sv h31 hgA with hg0 | ⟨rfl, rfl⟩
+    by_cases hstack : ∃ sidx, loc = .stackArg sidx
+    · rcases hstack with ⟨sidx, rfl⟩
+      cases ty0 with
+      | i64 =>
+        unfold initFnSsaLocs at h
+        obtain ⟨hd1, hvd1, hsp1, hsl1, hfl1, hn1, hr1, hgpr1, hvreg1, hslot1⟩ :=
+          ih (id0 + 1) st0 st1 h hd hvd
+        refine ⟨hd1, hvd1, hsp1, hsl1, hfl1, hn1, hr1, ?_, ?_, ?_⟩
+        · intro idx sv h31 hg
+          rcases hgpr1 idx sv h31 hg with hg0 | ⟨k, ty, hk, hgetk, hty, rfl⟩
           · exact Or.inl hg0
-          · have hty0 : ty0 = .i64 ∨ ty0 = .i32 := by cases ty0 <;> simp at hvt ⊢
-            exact Or.inr ⟨0, ty0, Nat.zero_lt_succ _, rfl, hty0, by simp⟩
-        · exact Or.inr ⟨k + 1, ty, Nat.succ_lt_succ hk, hgetk, hty, by congr 1; omega⟩
-      · intro idx id hv
-        rcases hvreg1 idx id hv with hvA | ⟨k, hk, hgetk, rfl⟩
-        · rcases hvregA idx id hvA with hv0 | ⟨rfl, hssa⟩
+          · exact Or.inr ⟨k + 1, ty, Nat.succ_lt_succ hk, hgetk, hty, by congr 1; omega⟩
+        · intro idx id hv
+          rcases hvreg1 idx id hv with hv0 | ⟨k, hk, hgetk, rfl⟩
           · exact Or.inl hv0
-          · rcases SymVal.ssa.inj hssa with ⟨rfl, rfl⟩
-            exact Or.inr ⟨0, Nat.zero_lt_succ _, rfl, by simp⟩
-        · exact Or.inr ⟨k + 1, Nat.succ_lt_succ hk, hgetk, by omega⟩
-      · intro sid sv hs
-        rcases hslot1 sid sv hs with hsA | ⟨k, ty, hk, hgetk, hty, rfl⟩
-        · rcases hslotA sid sv hsA with hs0 | ⟨rfl, rfl⟩
+          · exact Or.inr ⟨k + 1, Nat.succ_lt_succ hk, hgetk, by omega⟩
+        · intro sid sv hs
+          rcases hslot1 sid sv hs with hs0 | ⟨k, ty, hk, hgetk, hty, rfl⟩
           · exact Or.inl hs0
-          · have hty0 : ty0 = .i64 ∨ ty0 = .i32 := by cases ty0 <;> simp at hvt ⊢
-            exact Or.inr ⟨0, ty0, Nat.zero_lt_succ _, rfl, hty0, by simp⟩
-        · exact Or.inr ⟨k + 1, ty, Nat.succ_lt_succ hk, hgetk, hty, by congr 1; omega⟩
+          · exact Or.inr ⟨k + 1, ty, Nat.succ_lt_succ hk, hgetk, hty, by congr 1; omega⟩
+      | i32 | v128 | flags => simp [initFnSsaLocs] at h
+    · unfold initFnSsaLocs at h
+      have hvalid_and_step :
+          (match loc, ty0 with
+           | .vreg _, .v128 => True
+           | .gpr _, .i64 | .gpr _, .i32 | .slot _, .i64 | .slot _, .i32 => True
+           | _, _ => False) ∧
+          (match st0.setLoc loc (some (.ssa id0 ty0)) with
+           | some stA => initFnSsaLocs (id0 + 1) rest stA
+           | none => none) = some st1 := by
+        cases loc with
+        | stackArg sidx => exact (hstack ⟨sidx, rfl⟩).elim
+        | gpr _ | slot _ | vreg _ =>
+          cases ty0 <;>
+            simp only [Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte] at h
+          all_goals
+            first
+            | cases h
+            | (split at h
+               · exact ⟨trivial, h⟩
+               · cases h)
+      rcases hvalid_and_step with ⟨hvt, hstep⟩
+      cases hset : st0.setLoc loc (some (.ssa id0 ty0)) with
+      | none => simp [hset] at hstep
+      | some stA =>
+        simp only [hset] at hstep
+        obtain ⟨hdA, hvdA, hsp_eq, hsl_len, hfl_eq, hn_eq, hr_eq, hgprA, hvregA, hslotA⟩ := fnSetLoc_spec hd hvd hset
+        obtain ⟨hd1, hvd1, hsp1, hsl1, hfl1, hn1, hr1, hgpr1, hvreg1, hslot1⟩ := ih (id0 + 1) stA st1 hstep hdA hvdA
+        refine ⟨hd1, hvd1, hsp1.trans hsp_eq, hsl1.trans hsl_len, hfl1.trans hfl_eq,
+          hn1.trans hn_eq, hr1.trans hr_eq, ?_, ?_, ?_⟩
+        · intro idx sv h31 hg
+          rcases hgpr1 idx sv h31 hg with hgA | ⟨k, ty, hk, hgetk, hty, rfl⟩
+          · rcases hgprA idx sv h31 hgA with hg0 | ⟨rfl, rfl⟩
+            · exact Or.inl hg0
+            · have hty0 : ty0 = .i64 ∨ ty0 = .i32 := by cases ty0 <;> simp at hvt ⊢
+              exact Or.inr ⟨0, ty0, Nat.zero_lt_succ _, rfl, hty0, by simp⟩
+          · exact Or.inr ⟨k + 1, ty, Nat.succ_lt_succ hk, hgetk, hty, by congr 1; omega⟩
+        · intro idx id hv
+          rcases hvreg1 idx id hv with hvA | ⟨k, hk, hgetk, rfl⟩
+          · rcases hvregA idx id hvA with hv0 | ⟨rfl, hssa⟩
+            · exact Or.inl hv0
+            · rcases SymVal.ssa.inj hssa with ⟨rfl, rfl⟩
+              exact Or.inr ⟨0, Nat.zero_lt_succ _, rfl, by simp⟩
+          · exact Or.inr ⟨k + 1, Nat.succ_lt_succ hk, hgetk, by omega⟩
+        · intro sid sv hs
+          rcases hslot1 sid sv hs with hsA | ⟨k, ty, hk, hgetk, hty, rfl⟩
+          · rcases hslotA sid sv hsA with hs0 | ⟨rfl, rfl⟩
+            · exact Or.inl hs0
+            · have hty0 : ty0 = .i64 ∨ ty0 = .i32 := by cases ty0 <;> simp at hvt ⊢
+              exact Or.inr ⟨0, ty0, Nat.zero_lt_succ _, rfl, hty0, by simp⟩
+          · exact Or.inr ⟨k + 1, ty, Nat.succ_lt_succ hk, hgetk, hty, by congr 1; omega⟩
 
 theorem initFnBlockState_spec {lay : FrameLayout} {bin : FnBlockInHint}
     {stTgt : FnLiftState} {paramTys : List Ty}
@@ -418,69 +443,73 @@ theorem initFnBlockState_spec {lay : FrameLayout} {bin : FnBlockInHint}
       (bin.spOff % 16 == 0)) = true
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hinit
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hsp
-    let emptySt : FnLiftState := {
-      spOff := bin.spOff, gpr := RegTree.mk32 none, vreg := RegTree.mk32 none,
-      slots := List.replicate lay.numSlots none, flags := none, nextId := 0, revOps := [],
-      dSaved := bin.dSaved }
-    cases hs1 : initFnSymLocs bin.symLocs emptySt with
-    | none => simp [emptySt, hs1] at hinit
-    | some st1 =>
-      simp only [emptySt, hs1, bind, Option.bind] at hinit
-      cases hs2 : initFnSsaLocs 0 bin.ssaLocs st1 with
-      | none => simp [hs2] at hinit
-      | some st2 =>
-        simp only [hs2] at hinit
-        obtain ⟨hd1, hvd1, hsp1, hsl1, hfl1, _, hr1, hgpr1, hvreg1, hslot1⟩ :=
-          initFnSymLocs_spec bin.symLocs emptySt st1 hs1 (RegTree.hasDepth_mk32 none) (RegTree.hasDepth_mk32 none)
-        obtain ⟨hd2, hvd2, hsp2, hsl2, hfl2, _, hr2, hgpr2, hvreg2, hslot2⟩ :=
-          initFnSsaLocs_spec 0 bin.ssaLocs st1 st2 hs2 hd1 hvd1
-        have hnone_gpr : ∀ (idx : BitVec 5) (sv : SymVal), emptySt.gpr.get idx.toNat = some sv → False := by
-          intro idx sv hg; dsimp only [emptySt] at hg; rw [RegTree.get_mk32] at hg; cases hg
-        have hnone_vreg : ∀ (idx : BitVec 5) (id : Nat), emptySt.vreg.get idx.toNat = some id → False := by
-          intro idx id hg; dsimp only [emptySt] at hg; rw [RegTree.get_mk32] at hg; cases hg
-        have hnone_slot : ∀ (sid : Nat) (sv : SymVal), (emptySt.slots[sid]?).join = some sv → False := by
-          intro sid sv hs; dsimp only [emptySt] at hs
-          by_cases hlt : sid < lay.numSlots
-          · rw [List.getElem?_eq_getElem (by simpa using hlt)] at hs; simp at hs
-          · rw [List.getElem?_eq_none (by simp; omega)] at hs; cases hs
-        have hgpr_fin : ∀ (idx : BitVec 5) (sv : SymVal), idx.toNat < 31 → st2.gpr.get idx.toNat = some sv →
-            (sv.isSymbolic = true ∧ (.gpr idx, sv) ∈ bin.symLocs) ∨
-            ∃ k ty, k < bin.ssaLocs.length ∧ bin.ssaLocs[k]? = some (.gpr idx, ty) ∧
-              (ty = .i64 ∨ ty = .i32) ∧ sv = .ssa k ty := by
-          intro idx sv h31 hg
-          rcases hgpr2 idx sv h31 hg with hg1 | ⟨k, ty, hk, hgetk, hty, rfl⟩
-          · rcases hgpr1 idx sv h31 hg1 with hg0 | hsym
-            · exact (hnone_gpr idx sv hg0).elim
-            · exact Or.inl hsym
-          · exact Or.inr ⟨k, ty, hk, hgetk, hty, by simp⟩
-        have hvreg_fin : ∀ (idx : BitVec 5) (id : Nat), st2.vreg.get idx.toNat = some id →
-            ∃ k, k < bin.ssaLocs.length ∧ bin.ssaLocs[k]? = some (.vreg idx, .v128) ∧ id = k := by
-          intro idx id hv
-          rcases hvreg2 idx id hv with hv1 | ⟨k, hk, hgetk, rfl⟩
-          · exact (hnone_vreg idx id (hvreg1 idx id hv1)).elim
-          · exact ⟨k, hk, hgetk, by simp⟩
-        have hslot_fin : ∀ (sid : Nat) (sv : SymVal), (st2.slots[sid]?).join = some sv →
-            (sv.isSymbolic = true ∧ (.slot sid, sv) ∈ bin.symLocs) ∨
-            ∃ k ty, k < bin.ssaLocs.length ∧ bin.ssaLocs[k]? = some (.slot sid, ty) ∧
-              (ty = .i64 ∨ ty = .i32) ∧ sv = .ssa k ty := by
-          intro sid sv hs
-          rcases hslot2 sid sv hs with hs1' | ⟨k, ty, hk, hgetk, hty, rfl⟩
-          · rcases hslot1 sid sv hs1' with hs0 | hsym
-            · exact (hnone_slot sid sv hs0).elim
-            · exact Or.inl hsym
-          · exact Or.inr ⟨k, ty, hk, hgetk, hty, by simp⟩
-        by_cases hfl : bin.hasFlags = true
-        · simp only [hfl, ↓reduceIte, Option.some.injEq] at hinit
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj hinit
-          exact ⟨hd2, hvd2, hsp2.trans hsp1, hsp.1.1, hsp.1.2, hsp.2,
-            hsl2.trans (hsl1.trans (List.length_replicate)), hr2.trans hr1,
-            by simp [hfl], hgpr_fin, hvreg_fin, hslot_fin⟩
-        · have hflf : bin.hasFlags = false := Bool.eq_false_iff.mpr hfl
-          simp only [hflf, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hinit
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj hinit
-          exact ⟨hd2, hvd2, hsp2.trans hsp1, hsp.1.1, hsp.1.2, hsp.2,
-            hsl2.trans (hsl1.trans (List.length_replicate)), hr2.trans hr1,
-            by simp [hflf, hfl2.trans hfl1, emptySt], hgpr_fin, hvreg_fin, hslot_fin⟩
+    cases hsa : blockStackArgs lay bin with
+    | none => simp [hsa] at hinit
+    | some _ =>
+      simp only [hsa, bind, Option.bind] at hinit
+      let emptySt : FnLiftState := {
+        spOff := bin.spOff, gpr := RegTree.mk32 none, vreg := RegTree.mk32 none,
+        slots := List.replicate lay.numSlots none, flags := none, nextId := 0, revOps := [],
+        dSaved := bin.dSaved }
+      cases hs1 : initFnSymLocs bin.symLocs emptySt with
+      | none => simp [emptySt, hs1] at hinit
+      | some st1 =>
+        simp only [emptySt, hs1] at hinit
+        cases hs2 : initFnSsaLocs 0 bin.ssaLocs st1 with
+        | none => simp [hs2] at hinit
+        | some st2 =>
+          simp only [hs2] at hinit
+          obtain ⟨hd1, hvd1, hsp1, hsl1, hfl1, _, hr1, hgpr1, hvreg1, hslot1⟩ :=
+            initFnSymLocs_spec bin.symLocs emptySt st1 hs1 (RegTree.hasDepth_mk32 none) (RegTree.hasDepth_mk32 none)
+          obtain ⟨hd2, hvd2, hsp2, hsl2, hfl2, _, hr2, hgpr2, hvreg2, hslot2⟩ :=
+            initFnSsaLocs_spec 0 bin.ssaLocs st1 st2 hs2 hd1 hvd1
+          have hnone_gpr : ∀ (idx : BitVec 5) (sv : SymVal), emptySt.gpr.get idx.toNat = some sv → False := by
+            intro idx sv hg; dsimp only [emptySt] at hg; rw [RegTree.get_mk32] at hg; cases hg
+          have hnone_vreg : ∀ (idx : BitVec 5) (id : Nat), emptySt.vreg.get idx.toNat = some id → False := by
+            intro idx id hg; dsimp only [emptySt] at hg; rw [RegTree.get_mk32] at hg; cases hg
+          have hnone_slot : ∀ (sid : Nat) (sv : SymVal), (emptySt.slots[sid]?).join = some sv → False := by
+            intro sid sv hs; dsimp only [emptySt] at hs
+            by_cases hlt : sid < lay.numSlots
+            · rw [List.getElem?_eq_getElem (by simpa using hlt)] at hs; simp at hs
+            · rw [List.getElem?_eq_none (by simp; omega)] at hs; cases hs
+          have hgpr_fin : ∀ (idx : BitVec 5) (sv : SymVal), idx.toNat < 31 → st2.gpr.get idx.toNat = some sv →
+              (sv.isSymbolic = true ∧ (.gpr idx, sv) ∈ bin.symLocs) ∨
+              ∃ k ty, k < bin.ssaLocs.length ∧ bin.ssaLocs[k]? = some (.gpr idx, ty) ∧
+                (ty = .i64 ∨ ty = .i32) ∧ sv = .ssa k ty := by
+            intro idx sv h31 hg
+            rcases hgpr2 idx sv h31 hg with hg1 | ⟨k, ty, hk, hgetk, hty, rfl⟩
+            · rcases hgpr1 idx sv h31 hg1 with hg0 | hsym
+              · exact (hnone_gpr idx sv hg0).elim
+              · exact Or.inl hsym
+            · exact Or.inr ⟨k, ty, hk, hgetk, hty, by simp⟩
+          have hvreg_fin : ∀ (idx : BitVec 5) (id : Nat), st2.vreg.get idx.toNat = some id →
+              ∃ k, k < bin.ssaLocs.length ∧ bin.ssaLocs[k]? = some (.vreg idx, .v128) ∧ id = k := by
+            intro idx id hv
+            rcases hvreg2 idx id hv with hv1 | ⟨k, hk, hgetk, rfl⟩
+            · exact (hnone_vreg idx id (hvreg1 idx id hv1)).elim
+            · exact ⟨k, hk, hgetk, by simp⟩
+          have hslot_fin : ∀ (sid : Nat) (sv : SymVal), (st2.slots[sid]?).join = some sv →
+              (sv.isSymbolic = true ∧ (.slot sid, sv) ∈ bin.symLocs) ∨
+              ∃ k ty, k < bin.ssaLocs.length ∧ bin.ssaLocs[k]? = some (.slot sid, ty) ∧
+                (ty = .i64 ∨ ty = .i32) ∧ sv = .ssa k ty := by
+            intro sid sv hs
+            rcases hslot2 sid sv hs with hs1' | ⟨k, ty, hk, hgetk, hty, rfl⟩
+            · rcases hslot1 sid sv hs1' with hs0 | hsym
+              · exact (hnone_slot sid sv hs0).elim
+              · exact Or.inl hsym
+            · exact Or.inr ⟨k, ty, hk, hgetk, hty, by simp⟩
+          by_cases hfl : bin.hasFlags = true
+          · simp only [hfl, ↓reduceIte, Option.some.injEq] at hinit
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj hinit
+            exact ⟨hd2, hvd2, hsp2.trans hsp1, hsp.1.1, hsp.1.2, hsp.2,
+              hsl2.trans (hsl1.trans (List.length_replicate)), hr2.trans hr1,
+              by simp [hfl], hgpr_fin, hvreg_fin, hslot_fin⟩
+          · have hflf : bin.hasFlags = false := Bool.eq_false_iff.mpr hfl
+            simp only [hflf, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hinit
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj hinit
+            exact ⟨hd2, hvd2, hsp2.trans hsp1, hsp.1.1, hsp.1.2, hsp.2,
+              hsl2.trans (hsl1.trans (List.length_replicate)), hr2.trans hr1,
+              by simp [hflf, hfl2.trans hfl1, emptySt], hgpr_fin, hvreg_fin, hslot_fin⟩
   · simp only [Bool.eq_false_iff.mpr hsp, Bool.not_false, ↓reduceIte] at hinit; cases hinit
 
 private theorem fnSetLoc_dSaved {st0 st1 : FnLiftState} {loc : Loc} {v : Option SymVal}
@@ -507,6 +536,7 @@ private theorem fnSetLoc_dSaved {st0 st1 : FnLiftState} {loc : Loc} {v : Option 
         | i32 | i64 | flags => simp [FnLiftState.setLoc] at h
       | entrySp _ | savedCallee _ | savedD _ | symPage _ _ _ | gotPage _ _ | codeAnchor _ | codeTarget _ _ _ =>
         simp [FnLiftState.setLoc] at h
+  | stackArg _ => simp [FnLiftState.setLoc] at h
 
 private theorem initFnSymLocs_dSaved :
     ∀ (xs : List (Loc × SymVal)) (st0 st1 : FnLiftState),
@@ -525,26 +555,26 @@ private theorem initFnSymLocs_dSaved :
 
 private theorem initFnSsaLocs_dSaved :
     ∀ (id : Nat) (xs : List (Loc × Ty)) (st0 st1 : FnLiftState),
-      initFnSsaLocs id xs st0 = some st1 → st1.dSaved = st0.dSaved
-  | _, [], _, _, h => by simp only [initFnSsaLocs, Option.some.injEq] at h; subst h; rfl
-  | id, (loc, ty) :: rest, st0, st1, h => by
-    unfold initFnSsaLocs at h
-    have hstep : ∃ stA, st0.setLoc loc (some (.ssa id ty)) = some stA ∧
-        initFnSsaLocs (id + 1) rest stA = some st1 := by
-      cases hn : (st0.getLoc loc).isNone with
-      | false =>
-        simp only [hn, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at h; cases h
-      | true =>
-        simp only [hn, Bool.and_true] at h
-        have hok : (match st0.setLoc loc (some (.ssa id ty)) with
-            | some stA => initFnSsaLocs (id + 1) rest stA
-            | none => none) = some st1 := by
-          cases loc <;> cases ty <;> first | exact h | (simp at h)
-        cases hs : st0.setLoc loc (some (.ssa id ty)) with
-        | none => rw [hs] at hok; cases hok
-        | some stA => rw [hs] at hok; exact ⟨stA, rfl, hok⟩
-    obtain ⟨stA, hs, hrest⟩ := hstep
-    exact (initFnSsaLocs_dSaved (id + 1) rest stA st1 hrest).trans (fnSetLoc_dSaved hs)
+      initFnSsaLocs id xs st0 = some st1 → st1.dSaved = st0.dSaved := by
+  intro id xs
+  induction xs generalizing id with
+  | nil => intro st0 st1 h; simp only [initFnSsaLocs, Option.some.injEq] at h; subst h; rfl
+  | cons pair rest ih =>
+    intro st0 st1 h
+    rcases pair with ⟨loc, ty⟩
+    cases loc with
+    | stackArg _ =>
+      cases ty with
+      | i64 => exact ih (id + 1) st0 st1 h
+      | i32 | v128 | flags => simp [initFnSsaLocs] at h
+    | gpr idx | slot idx | vreg idx =>
+      cases ty <;> simp [initFnSsaLocs] at h
+      all_goals
+        obtain ⟨_, h2⟩ := h
+        split at h2
+        · rename_i stA hs
+          exact (ih (id + 1) stA st1 h2).trans (fnSetLoc_dSaved hs)
+        · cases h2
 
 theorem initFnBlockState_dSaved {lay : FrameLayout} {bin : FnBlockInHint}
     {stTgt : FnLiftState} {paramTys : List Ty}
@@ -554,25 +584,97 @@ theorem initFnBlockState_dSaved {lay : FrameLayout} {bin : FnBlockInHint}
   by_cases hsp : (decide (-(Int.ofNat lay.frameSize) ≤ bin.spOff) && decide (bin.spOff ≤ 0) &&
       (bin.spOff % 16 == 0)) = true
   · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hinit
-    let emptySt : FnLiftState := {
-      spOff := bin.spOff, gpr := RegTree.mk32 none, vreg := RegTree.mk32 none,
-      slots := List.replicate lay.numSlots none, flags := none, nextId := 0, revOps := [],
-      dSaved := bin.dSaved }
-    cases hs1 : initFnSymLocs bin.symLocs emptySt with
-    | none => simp [emptySt, hs1] at hinit
-    | some st1 =>
-      simp only [emptySt, hs1, bind, Option.bind] at hinit
-      cases hs2 : initFnSsaLocs 0 bin.ssaLocs st1 with
-      | none => simp [hs2] at hinit
-      | some st2 =>
-        simp only [hs2] at hinit
-        have hd1 := initFnSymLocs_dSaved bin.symLocs emptySt st1 hs1
-        have hd2 := initFnSsaLocs_dSaved 0 bin.ssaLocs st1 st2 hs2
-        by_cases hfl : bin.hasFlags = true
-        · simp only [hfl, ↓reduceIte, Option.some.injEq] at hinit
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj hinit; exact hd2.trans hd1
-        · simp only [Bool.eq_false_iff.mpr hfl, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hinit
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj hinit; exact hd2.trans hd1
+    cases hsa : blockStackArgs lay bin with
+    | none => simp [hsa] at hinit
+    | some _ =>
+      simp only [hsa, bind, Option.bind] at hinit
+      let emptySt : FnLiftState := {
+        spOff := bin.spOff, gpr := RegTree.mk32 none, vreg := RegTree.mk32 none,
+        slots := List.replicate lay.numSlots none, flags := none, nextId := 0, revOps := [],
+        dSaved := bin.dSaved }
+      cases hs1 : initFnSymLocs bin.symLocs emptySt with
+      | none => simp [emptySt, hs1] at hinit
+      | some st1 =>
+        simp only [emptySt, hs1] at hinit
+        cases hs2 : initFnSsaLocs 0 bin.ssaLocs st1 with
+        | none => simp [hs2] at hinit
+        | some st2 =>
+          simp only [hs2] at hinit
+          have hd1 := initFnSymLocs_dSaved bin.symLocs emptySt st1 hs1
+          have hd2 := initFnSsaLocs_dSaved 0 bin.ssaLocs st1 st2 hs2
+          by_cases hfl : bin.hasFlags = true
+          · simp only [hfl, ↓reduceIte, Option.some.injEq] at hinit
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj hinit; exact hd2.trans hd1
+          · simp only [Bool.eq_false_iff.mpr hfl, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hinit
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj hinit; exact hd2.trans hd1
+  · simp only [Bool.eq_false_iff.mpr hsp, Bool.not_false, ↓reduceIte] at hinit; cases hinit
+
+private theorem blockStackArgsAux_spec :
+    ∀ (ssaLocs : List (Loc × Ty)) (id0 : Nat) (acc out : List (Option Nat)),
+      blockStackArgsAux ssaLocs id0 acc = some out →
+      out.length = acc.length ∧
+      ∀ (idx id : Nat), (out[idx]?).join = some id →
+        (acc[idx]?).join = some id ∨
+        ∃ k, k < ssaLocs.length ∧ ssaLocs[k]? = some (.stackArg idx, .i64) ∧ id = id0 + k
+  | [], _, acc, out, h => by
+      simp only [blockStackArgsAux, Option.some.injEq] at h; subst h
+      exact ⟨rfl, fun _ _ hg => Or.inl hg⟩
+  | (loc, ty) :: rest, id0, acc, out, h => by
+      cases loc with
+      | stackArg sidx =>
+        cases ty with
+        | i64 =>
+          unfold blockStackArgsAux at h
+          by_cases hc : (decide (sidx < acc.length) && ((acc[sidx]?).join).isNone) = true
+          · simp only [hc, ↓reduceIte] at h
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+            obtain ⟨hlen, hok⟩ := blockStackArgsAux_spec rest (id0 + 1) (acc.set sidx (some id0)) out h
+            refine ⟨by simpa using hlen, fun idx id hget => ?_⟩
+            rcases hok idx id hget with hset | ⟨k, hk, hgetk, rfl⟩
+            · by_cases heq : idx = sidx
+              · subst heq
+                rw [List.getElem?_set_self hc.1] at hset
+                simp only [Option.join_some, Option.some.injEq] at hset
+                subst hset
+                exact Or.inr ⟨0, Nat.zero_lt_succ _, rfl, by simp⟩
+              · rw [List.getElem?_set_ne (Ne.symm heq)] at hset
+                exact Or.inl hset
+            · exact Or.inr ⟨k + 1, Nat.succ_lt_succ hk, hgetk, by omega⟩
+          · simp only [Bool.eq_false_iff.mpr hc, Bool.false_eq_true, ↓reduceIte] at h; cases h
+        | i32 | v128 | flags => simp [blockStackArgsAux] at h
+      | gpr _ | slot _ | vreg _ =>
+        unfold blockStackArgsAux at h
+        obtain ⟨hlen, hok⟩ := blockStackArgsAux_spec rest (id0 + 1) acc out h
+        refine ⟨hlen, fun idx id hget => ?_⟩
+        rcases hok idx id hget with hacc | ⟨k, hk, hgetk, rfl⟩
+        · exact Or.inl hacc
+        · exact Or.inr ⟨k + 1, Nat.succ_lt_succ hk, hgetk, by omega⟩
+
+theorem blockStackArgs_spec {lay : FrameLayout} {bin : FnBlockInHint} {stackArgs : List (Option Nat)}
+    (h : blockStackArgs lay bin = some stackArgs) :
+    stackArgs.length = lay.numStackArgs ∧
+    ∀ (idx id : Nat), (stackArgs[idx]?).join = some id →
+      ∃ k, k < bin.ssaLocs.length ∧ bin.ssaLocs[k]? = some (.stackArg idx, .i64) ∧ id = k := by
+  obtain ⟨hlen, hok⟩ := blockStackArgsAux_spec bin.ssaLocs 0 (List.replicate lay.numStackArgs none) stackArgs h
+  refine ⟨by simpa using hlen, fun idx id hget => ?_⟩
+  rcases hok idx id hget with hrep | ⟨k, hk, hgetk, rfl⟩
+  · exfalso
+    by_cases hlt : idx < lay.numStackArgs
+    · rw [List.getElem?_eq_getElem (by simpa using hlt), List.getElem_replicate] at hrep; cases hrep
+    · rw [List.getElem?_eq_none (by simp; omega)] at hrep; cases hrep
+  · exact ⟨k, hk, hgetk, by simp⟩
+
+theorem initFnBlockState_has_blockStackArgs {lay : FrameLayout} {bin : FnBlockInHint}
+    {stTgt : FnLiftState} {paramTys : List Ty}
+    (hinit : initFnBlockState lay bin = some (stTgt, paramTys)) :
+    ∃ stackArgs, blockStackArgs lay bin = some stackArgs := by
+  unfold initFnBlockState at hinit
+  by_cases hsp : (decide (-(Int.ofNat lay.frameSize) ≤ bin.spOff) && decide (bin.spOff ≤ 0) &&
+      (bin.spOff % 16 == 0)) = true
+  · simp only [hsp, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hinit
+    cases hsa : blockStackArgs lay bin with
+    | none => simp [hsa] at hinit
+    | some sa => exact ⟨sa, rfl⟩
   · simp only [Bool.eq_false_iff.mpr hsp, Bool.not_false, ↓reduceIte] at hinit; cases hinit
 
 theorem framePrivateOwnAux_bupd {pl : LinkPlacement} {frameBase atomBase : BitVec 64} {rb0 : MachineRegs}

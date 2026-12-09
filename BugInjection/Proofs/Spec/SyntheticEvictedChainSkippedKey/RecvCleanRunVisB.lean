@@ -60,8 +60,6 @@ open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunTr
    trClean3 trClean3_length
    mhClean3 dhsB0Clean stB0'Clean cB0Clean seedB0Clean stB3Clean bobStartSpqrKey0
    trClean4 trClean4_length s0_next_ok s1_next_ok s2_next_ok s3_next_ok)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunStepInvSend
-  (encTrGen_stepView_ok)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunRound
   (ratchetDecTr ratchetDecTr_length HalfRoundInv halfRound_step inv_at_4)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunTrace
@@ -70,7 +68,7 @@ open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunPr
   (hrSender hrReceiver hrStHSend hrStHRecv hrTsSend hrIkSend hrIkRecv
    hr_swap_eqs hr_next_ts_mem ccs_get_send ccs_get_recv)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvCleanRunVis
-  (entry_proj_none pqExp_non trExp_non pendingPreKey_eq_none_of_receiver_mk)
+  (entry_proj_none pqExp_non trExp_non pendingPreKey_eq_none_of_receiver_mk encTrGen_stepView_ok)
 
 theorem stepView_s3 (cls : Nat → Nat) (w : Bool) :
     stepView (.bobStart "bob" "alice" kh1 1 mhClean3 40 (cleanSpqrIdxs 3)) (trClean3 cls) w =

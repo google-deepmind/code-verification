@@ -53,7 +53,8 @@ def scratchLoLen : Nat := 0x4000
 def scratchHiBase : BitVec 64 := 0x30000000#64
 def scratchHiLen : Nat := 0x4000
 
-/-- Deterministic `mmap` oracle base and `256 KiB` (`64`-page) slot stride. -/
+/-- Starting candidate base address (`0x0000_6000_0000_0000`) for deterministic anonymous `mmap` /
+    `mremap` placement in the test runner, and `256 KiB` (`64`-page) default slot stride. -/
 def mmapBase : BitVec 64 := 0x0000600000000000#64
 def mmapStride : Nat := 0x40000
 
@@ -417,24 +418,83 @@ def PageMem.writeBytes (pm : PageMem) (base : BitVec 64) (bs : List (BitVec 8)) 
     offAddr := offAddr + 1#64
   return cur
 
-/-- Incrementally sync `pm` after an `SVC #0` transition `sOld → sNew` (`brk`, `mmap`, `mprotect`, etc.)
-    in `O(changed pages)` without rescanning unchanged segments or scratch windows. -/
-def PageMem.syncAfterSvc (pm : PageMem) (brkStartNat oldBrkNat : Nat) (sNew : State) : PageMem := Id.run do
+/-- Reload all pages overlapping `[baseNat, baseNat + lenNat)` from `m` into `pm`. -/
+def PageMem.reloadRange (pm : PageMem) (m : Memory) (baseNat lenNat : Nat) : PageMem := Id.run do
+  if lenNat == 0 then return pm
+  let lo := pageAlignDownNat baseNat
+  let hi := pageAlignUpNat (baseNat + lenNat)
   let mut cur := pm
-  let loBrk := pageAlignDownNat (Nat.min brkStartNat (Nat.min oldBrkNat sNew.brk.toNat))
-  let hiBrk := pageAlignUpNat (Nat.max oldBrkNat sNew.brk.toNat)
-  if hiBrk > loBrk then
-    for pg in [loBrk / 4096 : hiBrk / 4096] do
-      cur := cur.reloadPageFrom sNew.mem pg
-  for idx in [0:sNew.oracleIdx] do
-    let slotBase := mmapBase.toNat + idx * mmapStride
-    let nPages := mmapStride / 4096
-    for p in [0:nPages] do
-      let pg := (slotBase / 4096) + p
-      let key := UInt64.ofNat pg
-      if cur.pages.contains key || (sNew.mem.cells (BitVec.ofNat 64 (pg * 4096))).isSome then
-        cur := cur.reloadPageFrom sNew.mem pg
+  for pg in [lo / 4096 : hi / 4096] do
+    cur := cur.reloadPageFrom m pg
   return cur
+
+/-- Incrementally sync `pm` after an `SVC #0` transition `sOld → sNew` (`brk`, `mmap`, `mprotect`,
+    `munmap`, `madvise`, `mremap`, and buffer-writing syscalls) in `O(changed pages)` without
+    rescanning unchanged segments or scratch windows. -/
+def PageMem.syncAfterSvc (pm : PageMem) (brkStartNat : Nat) (sOld sNew : State) : PageMem := Id.run do
+  let nr := sOld.readReg64 .x8
+  let ok := sNew.status == .Running
+  let ret := sNew.readReg64 .x0
+  if nr == SYS_BRK then
+    let loBrk := pageAlignDownNat (Nat.min brkStartNat (Nat.min sOld.brk.toNat sNew.brk.toNat))
+    let hiBrk := pageAlignUpNat (Nat.max sOld.brk.toNat sNew.brk.toNat)
+    if hiBrk > loBrk then return pm.reloadRange sNew.mem loBrk (hiBrk - loBrk)
+  else if nr == SYS_MMAP then
+    let len := (sOld.readReg64 .x1).toNat
+    let size := Arm64.pageAlignUp len
+    if ok && len > 0 && ret.toNat + size ≤ USER_VA_LIMIT then
+      return pm.reloadRange sNew.mem ret.toNat size
+  else if nr == SYS_MUNMAP || nr == SYS_MPROTECT || nr == SYS_MADVISE then
+    let addr := (untaggedAddr (sOld.readReg64 .x0)).toNat
+    let len := (sOld.readReg64 .x1).toNat
+    let size := Arm64.pageAlignUp len
+    if len > 0 && addr % PAGE_SIZE == 0 && addr + size ≤ USER_VA_LIMIT then
+      return pm.reloadRange sNew.mem addr size
+  else if nr == SYS_MREMAP then
+    let mut cur := pm
+    let oldAddr := (untaggedAddr (sOld.readReg64 .x0)).toNat
+    let oldLen := (sOld.readReg64 .x1).toNat
+    let newLen := (sOld.readReg64 .x2).toNat
+    let oldSize := Arm64.pageAlignUp oldLen
+    let newSize := Arm64.pageAlignUp newLen
+    if oldLen > 0 && oldAddr % PAGE_SIZE == 0 && oldAddr + oldSize ≤ USER_VA_LIMIT then
+      cur := cur.reloadRange sNew.mem oldAddr oldSize
+    if ok && newLen > 0 && ret.toNat % PAGE_SIZE == 0 && ret.toNat + newSize ≤ USER_VA_LIMIT then
+      cur := cur.reloadRange sNew.mem ret.toNat newSize
+    return cur
+  else if nr == SYS_READ || nr == SYS_PREAD64 then
+    if ok && !ret.slt 0#64 && ret.toNat > 0 then
+      return pm.syncSpan sNew.mem (sOld.readReg64 .x1) ret.toNat
+  else if nr == SYS_READV then
+    if ok && !ret.slt 0#64 then
+      let iov := sOld.readReg64 .x1
+      let iovcnt := (sOld.readReg64 .x2).toNat
+      let mut cur := pm
+      for i in [0 : Nat.min iovcnt 1024] do
+        let base := sOld.mem.read64 (iov + BitVec.ofNat 64 (i * 16))
+        let len := (sOld.mem.read64 (iov + BitVec.ofNat 64 (i * 16 + 8))).toNat
+        if len > 0 && base.toNat + len ≤ USER_VA_LIMIT then cur := cur.syncSpan sNew.mem base len
+      return cur
+  else if nr == SYS_FSTAT && ok && ret == 0#64 then
+    return pm.syncSpan sNew.mem (sOld.readReg64 .x1) 128
+  else if nr == SYS_IOCTL && ok && ret == 0#64 && sOld.readReg32 .x1 == FIONREAD_W32 then
+    return pm.syncSpan sNew.mem (sOld.readReg64 .x2) 4
+  else if nr == SYS_CLOCK_GETTIME && ok && ret == 0#64 then
+    return pm.syncSpan sNew.mem (sOld.readReg64 .x1) 16
+  else if nr == SYS_GETRANDOM && ok && !ret.slt 0#64 && ret.toNat > 0 then
+    return pm.syncSpan sNew.mem (sOld.readReg64 .x0) ret.toNat
+  else if nr == SYS_SCHED_GETAFFINITY && ok && !ret.slt 0#64 && ret.toNat > 0 then
+    return pm.syncSpan sNew.mem (sOld.readReg64 .x2) ret.toNat
+  else if nr == SYS_RT_SIGACTION && ok && ret == 0#64 && sOld.readReg64 .x2 != 0#64 then
+    return pm.syncSpan sNew.mem (sOld.readReg64 .x2) 32
+  else if nr == SYS_RT_SIGPROCMASK && ok && ret == 0#64 && sOld.readReg64 .x2 != 0#64 then
+    return pm.syncSpan sNew.mem (sOld.readReg64 .x2) 8
+  else if nr == SYS_SIGALTSTACK && ok && ret == 0#64 && sOld.readReg64 .x1 != 0#64 then
+    return pm.syncSpan sNew.mem (sOld.readReg64 .x1) 24
+  else if nr == SYS_PPOLL && ok && !ret.slt 0#64 then
+    let nfds := (sOld.readReg64 .x1).toNat
+    if nfds > 0 && nfds ≤ 1024 then return pm.syncSpan sNew.mem (sOld.readReg64 .x0) (nfds * 8)
+  return pm
 
 /-- Flatten `RegFile` and `VRegFile` closures into `O(1)` array-backed lookup tables. -/
 def compactRegs (s : State) : State :=
@@ -573,12 +633,175 @@ def fetchCached (execSegs : Array ExecSeg) (icache : Std.HashMap UInt64 (Option 
       | some oi => (oi, icache.insert key oi)
       | none => (Program.pureMem.fetchMem m pc, icache)
 
+/-- Page-aligned unmapped-area probe over `[startAddr, USER_VA_LIMIT)` guaranteeing
+    `ValidMmapAddr m base size` when returning `some base`. -/
+def findMmapAreaFrom (m : Memory) (size startAddr maxSteps : Nat) : Option (BitVec 64) :=
+  Id.run do
+    if size == 0 || size % PAGE_SIZE != 0 then return none
+    let nPages := size / PAGE_SIZE
+    let mut addr := startAddr
+    for _ in [0:maxSteps] do
+      if addr + size > USER_VA_LIMIT then return none
+      let mut blocked : Option Nat := none
+      for p in [0:nPages] do
+        if (m.perm (BitVec.ofNat 64 (addr + p * PAGE_SIZE))).mapped then
+          blocked := some p; break
+      match blocked with
+      | some p => addr := addr + (p + 1) * PAGE_SIZE
+      | none =>
+        let base := BitVec.ofNat 64 addr
+        if m.canMap base size then return some base else addr := addr + PAGE_SIZE
+    return none
+
+/-- Deterministic unmapped-range selector starting at `mmapBase` with fallback from `MMAP_MIN_ADDR`. -/
+def findMmapArea (m : Memory) (size : Nat) : Option (BitVec 64) :=
+  (findMmapAreaFrom m size mmapBase.toNat 65536).orElse fun _ =>
+    findMmapAreaFrom m size MMAP_MIN_ADDR 65536
+
+/-- Deterministic executable witness for `execMmapRel`. -/
+def execMmapDet (s : State) : State :=
+  let len := (s.readReg64 Reg.x1).toNat
+  let prot := s.readReg64 Reg.x2
+  let flags := s.readReg64 Reg.x3
+  if (prot != MMAP_PROT_RW && prot != MMAP_PROT_NONE) ||
+      (flags != MMAP_FLAGS_PRIVATE_ANON && flags != MMAP_FLAGS_PRIVATE_ANON_STACK &&
+        flags != MMAP_FLAGS_PRIVATE_ANON_FIXED) || s.readReg64 Reg.x5 != 0#64 then
+    s.setStatus (.Exception "unmodeled mmap (only anonymous private mappings, PROT_NONE or PROT_READ|PROT_WRITE)")
+  else if len == 0 then (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+  else if flags == MMAP_FLAGS_PRIVATE_ANON_FIXED then
+    let addr := s.readReg64 Reg.x0
+    let size := Arm64.pageAlignUp len
+    if addr.toNat % PAGE_SIZE != 0 || addr.toNat < MMAP_MIN_ADDR || !decide (addr.toNat + size ≤ 2 ^ 48) then
+      s.setStatus (.Exception "unmodeled MAP_FIXED address")
+    else if !s.mem.allPerm (fun p => !p.frozen) addr size then
+      s.setStatus (.Exception "MAP_FIXED on frozen memory")
+    else
+      execMmapAt s addr size prot (s.mem.unmapNonFrozen addr size) (s.mem.countRw addr size)
+  else
+    let size := Arm64.pageAlignUp len
+    match findMmapArea s.mem size with
+    | some base => execMmapAt s base size prot
+    | none => s.setStatus .OutOfMemory
+
+/-- Deterministic executable witness for `execMremapRel`. -/
+def execMremapDet (s : State) : State :=
+  let oldAddr := untaggedAddr (s.readReg64 Reg.x0)
+  let oldLen  := (s.readReg64 Reg.x1).toNat
+  let newLen  := (s.readReg64 Reg.x2).toNat
+  let flags   := s.readReg64 Reg.x3
+  if flags != 0#64 && flags != MREMAP_MAYMOVE then
+    s.setStatus (.Exception "unmodeled mremap flags")
+  else if oldAddr.toNat % PAGE_SIZE != 0 || newLen == 0 || !decide (newLen ≤ USER_VA_LIMIT) then
+    (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+  else if oldLen == 0 || !decide (oldLen ≤ 2 ^ 64 - PAGE_SIZE) then
+    s.setStatus (.Exception "unmodeled mremap (old_size == 0)")
+  else
+    let oldAligned := Arm64.pageAlignUp oldLen
+    let newAligned := Arm64.pageAlignUp newLen
+    if !decide (oldAddr.toNat + oldAligned ≤ USER_VA_LIMIT) then
+      if !decide (oldAddr.toNat < USER_VA_LIMIT) || s.mem.canMap oldAddr PAGE_SIZE then
+        (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+      else if newAligned == oldAligned then (s.writeReg64 Reg.x0 oldAddr).advancePC
+      else if decide (newAligned < oldAligned) then (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+      else (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+    else if !s.mem.allPerm (fun p => !p.frozen) oldAddr oldAligned then
+      s.setStatus (.Exception "mremap on frozen memory")
+    else if s.mem.canMap oldAddr oldAligned then (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+    else if !s.mem.allPerm (· == some Perm.rw) oldAddr oldAligned then
+      s.setStatus (.Exception "unmodeled mremap (range not uniformly PROT_READ|PROT_WRITE)")
+    else if !s.mem.allAnon oldAddr oldAligned then
+      s.setStatus (.Exception "unmodeled mremap on non-anonymous memory")
+    else if flags == 0#64 then
+      if decide (newAligned ≤ oldAligned) then
+        let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
+        (((s.setMem mem').setPhysMemAvail (s.physMemAvail + oldAligned - newAligned)).writeReg64 Reg.x0 oldAddr).advancePC
+      else if !decide (oldAddr.toNat + newAligned ≤ USER_VA_LIMIT) ||
+          !s.mem.canMap (oldAddr + BitVec.ofNat 64 oldAligned) (newAligned - oldAligned) then
+        (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
+      else if !decide (newAligned ≤ s.physMemAvail + oldAligned) then s.setStatus .OutOfMemory
+      else
+        let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
+        (((s.setMem mem').setPhysMemAvail (s.physMemAvail + oldAligned - newAligned)).writeReg64 Reg.x0 oldAddr).advancePC
+    else
+      match findMmapArea (s.mem.unmapNonFrozen oldAddr oldAligned) newAligned with
+      | none => (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
+      | some newBase =>
+        if !decide (newAligned ≤ s.physMemAvail + oldAligned) then s.setStatus .OutOfMemory
+        else
+          let mem' := s.mem.remapRw oldAddr oldAligned newBase newAligned
+          (((s.setMem mem').setPhysMemAvail (s.physMemAvail + oldAligned - newAligned)).writeReg64 Reg.x0 newBase).advancePC
+
+/-- Deterministic executable witness for `execSchedGetaffinityRel` (single CPU 0). -/
+def execSchedGetaffinityDet (s : State) : State :=
+  let pid := s.readReg32 Reg.x0; let len32 := s.readReg32 Reg.x1; let mask := s.readReg64 Reg.x2
+  if (len32 * 8#32) == 0#32 || (len32 &&& 7#32) != 0#32 then (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+  else if pid.slt 0#32 then (s.writeReg64 Reg.x0 (-ESRCH)).advancePC
+  else if pid != 0#32 && pid != 1#32 then s.setStatus (.Exception "unmodeled sched_getaffinity pid")
+  else
+    let retlen := min len32.toNat 8
+    if !decide (mask.toNat + retlen ≤ USER_VA_LIMIT) || !s.mem.canWrite mask retlen then
+      if !decide (mask.toNat + retlen ≤ USER_VA_LIMIT) || !s.mem.canWrite mask 1 then
+        (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+      else s.setStatus (.Exception "unmodeled sched_getaffinity partial-fault copy_to_user")
+    else
+      let outBytes := encodeSchedAffinityMask 1 [1#64] (retlen / 8)
+      ((s.setMem (s.mem.writeBytes mask outBytes)).writeReg64 Reg.x0 (BitVec.ofNat 64 retlen)).advancePC
+
+/-- Deterministic executable witness for `execClockGettimeRel` (zeroed `Timespec`). -/
+def execClockGettimeDet (s : State) : State :=
+  let clk := s.readReg32 Reg.x0; let tp := s.readReg64 Reg.x1
+  if clk.toNat > 7 then s.setStatus (.Exception "unmodeled clock_gettime clockid")
+  else if !s.mem.canWrite tp 16 then (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+  else ((s.setMem (s.mem.writeBytes tp (encodeTimespec {}))).writeReg64 Reg.x0 0#64).advancePC
+
+/-- Deterministic executable witness for `execGetrandomRel` (zero bytes). -/
+def execGetrandomDet (s : State) : State :=
+  let buf := s.readReg64 Reg.x0; let count := s.readReg64 Reg.x1; let flags := s.readReg32 Reg.x2
+  if (flags &&& ~~~GRND_KNOWN_MASK) != 0#32 ||
+      (flags &&& (GRND_RANDOM ||| GRND_INSECURE)) == (GRND_RANDOM ||| GRND_INSECURE) then
+    (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+  else if count.toNat > MAX_RW_COUNT then
+    s.setStatus (.Exception "unmodeled getrandom count > MAX_RW_COUNT (short read)")
+  else if count == 0#64 then
+    if !decide (buf.toNat ≤ USER_VA_LIMIT) then (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+    else (s.writeReg64 Reg.x0 0#64).advancePC
+  else if !s.mem.canWrite buf count.toNat then
+    if !s.mem.canWrite buf 1 then (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+    else s.setStatus (.Exception "unmodeled getrandom partial-fault short read")
+  else ((s.setMem (s.mem.writeBytes buf (List.replicate count.toNat 0#8))).writeReg64 Reg.x0 count).advancePC
+
+/-- Complete 32-syscall deterministic witness table mirroring `Syscall.standardTable`. -/
+def standardDetTable : List (BitVec 64 × (State → State)) :=
+  [(SYS_READ, execRead), (SYS_WRITE, execWrite), (SYS_READV, execReadv), (SYS_WRITEV, execWritev),
+   (SYS_EXIT, execExit), (SYS_EXIT_GROUP, execExit), (SYS_FCNTL, execFcntl), (SYS_IOCTL, execIoctl),
+   (SYS_OPENAT, execOpenat), (SYS_CLOSE, execClose), (SYS_LSEEK, execLseek), (SYS_PREAD64, execPread64),
+   (SYS_FSTAT, execFstat), (SYS_PPOLL, execPpoll), (SYS_BRK, execBrk), (SYS_MUNMAP, execMunmap),
+   (SYS_MREMAP, execMremapDet), (SYS_MMAP, execMmapDet), (SYS_MPROTECT, execMprotect),
+   (SYS_MADVISE, execMadvise), (SYS_TKILL, execTkill), (SYS_TGKILL, execTgkill),
+   (SYS_SIGALTSTACK, execSigaltstack), (SYS_RT_SIGACTION, execRtSigaction),
+   (SYS_RT_SIGPROCMASK, execRtSigprocmask), (SYS_CLOCK_GETTIME, execClockGettimeDet),
+   (SYS_GETRANDOM, execGetrandomDet), (SYS_SET_TID_ADDRESS, execSetTidAddress),
+   (SYS_FUTEX, execFutex), (SYS_SCHED_GETAFFINITY, execSchedGetaffinityDet),
+   (SYS_GETPID, execGetpid), (SYS_GETTID, execGetpid)]
+
+/-- Deterministic executable witness for relational `Syscall.standard`. -/
+def execSyscallPureMem (s : State) : State :=
+  match standardDetTable.find? (·.1 == s.readReg64 Reg.x8) with
+  | some (_, h) => h s
+  | none        => s.setStatus (.Exception "unmodeled syscall (svc)")
+
+/-- Deterministic executable single-instruction witness of `Step Program.pureMem`. -/
+def evalInstPureMem (inst : Instr) (s : State) : State :=
+  match inst with
+  | .system false 0#16 => wrapSvcState s (execSyscallPureMem s)
+  | _ => execInstPure inst s
+
 /-- Exact single step of `Step Program.pureMem` via `Program.pureMem.fetchMem` (slow reference). -/
 def stepPureMemSlow (s : State) : State :=
   if s.status != .Running then s
   else
     match Program.pureMem.fetchMem s.mem s.pc with
-    | some inst => Program.pureMem.evalInst inst s
+    | some inst => evalInstPureMem inst s
     | none => { s with status := .Halted }
 
 /-- Fuel-bounded reference stepper running `stepPureMemSlow` without `PageMem` or compaction. -/
@@ -600,10 +823,10 @@ def stepPaged (execSegs : Array ExecSeg) (brkStartNat : Nat)
     match oi with
     | none => ({ pst with st := { s with status := .Halted } }, icache')
     | some inst =>
-      let s1 := Program.pureMem.evalInst inst s
+      let s1 := evalInstPureMem inst s
       match inst with
       | .system false 0#16 =>
-        let pm' := pst.pm.syncAfterSvc brkStartNat s.brk.toNat s1
+        let pm' := pst.pm.syncAfterSvc brkStartNat s s1
         ({ st := { s1 with mem := pm'.toMemory }, pm := pm' }, icache')
       | _ =>
         match storeSpan? inst s with
@@ -793,8 +1016,7 @@ def allocRawPaged (ctx : ElfCtx) (pst : PagedState) (size align : Nat) : PagedSt
             exclFails := log.sf.exclFails
             os        := { pst.st.os with
               brk          := log.sf.brk
-              physMemAvail := log.sf.physMemAvail
-              oracleIdx    := log.sf.oracleIdx } }
+              physMemAvail := log.sf.physMemAvail } }
         pm := log.pm }
     (pst', ptr)
 
@@ -850,8 +1072,7 @@ def loadCtx (path : System.FilePath := cliBinPath) : IO ElfCtx := do
       { stackTop     := defaultStackTop
         stackSize    := defaultStackSize
         physMemAvail := 2 ^ 30
-        auxv         := { hwcap := 0x2319fb#64 }
-        oracle       := { mmap := fun n => mmapBase + BitVec.ofNat 64 (n * mmapStride) } } }
+        auxv         := { hwcap := 0x2319fb#64 } } }
   let sRaw ←
     match elf.loadState inputs with
     | .ok st => pure st
@@ -915,8 +1136,7 @@ def loadCtx (path : System.FilePath := cliBinPath) : IO ElfCtx := do
       exclFails := logFree.sf.exclFails
       os        := { pstAlloc.st.os with
         brk          := logFree.sf.brk
-        physMemAvail := logFree.sf.physMemAvail
-        oracleIdx    := logFree.sf.oracleIdx } }
+        physMemAvail := logFree.sf.physMemAvail } }
   let bootPaged : PagedState := { st := warmState, pm := logFree.pm }
   return { ctx0 with
     bootPeakBrkNat := Nat.max ctx0.bootPeakBrkNat warmState.brk.toNat

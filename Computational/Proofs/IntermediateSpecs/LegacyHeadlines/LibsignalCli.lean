@@ -51,9 +51,10 @@ exponent **`1`** on `ramLinkFactor` across all three advice bounds:
   unaffected). -/
 def CliAbstractConclusion (D_cli D_ki D_sess : ℕ) (S : Setup) (ℓ : ℕ) (w n T_A D_A : ℕ)
     (run : CliRun) (X : UnreachedPqxdhPrimitives) (P : Primitives)
-    (exc? : Option (Inputs → Prop)) (δ_kem : ℝ≥0∞) (qep : ℕ) (b : QueryBudget)
+    (exc? : Option (Inputs → Prop)) (δ_kem δ_spqr : ℝ≥0∞) (qep : ℕ) (b : QueryBudget)
     (qStart : ℕ) (qs : ℕ → ℕ) (A : CliGameAdversary S ℓ (BitVec 512)) : Prop :=
   let MP := cliModelPrimsA ℓ P
+  let qDR := ∑ k ∈ Finset.range qStart, qs k
   let b_ki := keyIndReductionBudget S qStart b
   let T_ki := cliTimeKi S ℓ qep b qStart qs T_A n
   let D_B := ramLinkFactor * D_A + D_cli
@@ -69,8 +70,8 @@ def CliAbstractConclusion (D_cli D_ki D_sess : ℕ) (S : Setup) (ℓ : ℕ) (w n
   (CliPqxdhAdvantage S run X realPEParams ℓ qep x25519DecT x25519EncT A ≤
     withExcusedAbortTerm S run X realPEParams ℓ qep x25519DecT x25519EncT A exc?
       (2 * InSecKeyInd1KeyRealMPrim ℓ X25519Pt S MP w n T_ki D_B b_ki cAdvK +
-        sessSum + kemDecapsFailureTerm S δ_kem +
-        2 * CliKemFailProb S run X realPEParams ℓ qep x25519DecT x25519EncT A)) ∧
+        sessSum + 2 * kemDecapsFailureTermActive S b.q_on δ_kem +
+        2 * (qDR : ℝ≥0∞) * δ_spqr)) ∧
   (n ≤ ramWireMax →
     ∀ (ε_ro : ℝ≥0∞),
       KeyIndRoSoundMPrimAt ℓ X25519Pt S MP w n T_ki D_B b_ki cAdvK ε_ro →
@@ -78,8 +79,8 @@ def CliAbstractConclusion (D_cli D_ki D_sess : ℕ) (S : Setup) (ℓ : ℕ) (w n
         withExcusedAbortTerm S run X realPEParams ℓ qep x25519DecT x25519EncT A exc?
           (2 * (pqxdhKeyIndMPrimInSecBoundδ ℓ X25519Pt S MP b_ki δ_kem w T_prim D_prim cAdvK +
                 ε_ro) +
-            sessSum + kemDecapsFailureTerm S δ_kem +
-            2 * CliKemFailProb S run X realPEParams ℓ qep x25519DecT x25519EncT A))
+            sessSum + 2 * kemDecapsFailureTermActive S b.q_on δ_kem +
+            2 * (qDR : ℝ≥0∞) * δ_spqr))
 
 /-- **Abstract Word-RAM CLI PQXDH Security** at concrete `kyber1024KemKeyGen`
 (`δ_kem = ε + 1 / 2 ^ 112` under `KyberNoiseGap ε`), parameterized by `(D_cli, D_ki, D_sess)`
@@ -94,6 +95,7 @@ def CliPqxdhSecurityForAbstractAt (D_cli D_ki D_sess : ℕ) (S : Setup) (ℓ : �
           𝒟[do let (pk, _) ← sampleKemKeyGen P; pure (pk == targetPk)] {true}
             ≤ 1 / (2 : ℝ≥0∞) ^ 255)
       (ε : ℝ≥0∞) (_hGap : KyberNoiseGap ε)
+      (δ_spqr : ℝ≥0∞) (_hSpqrKem : realPEParams.Q.K.CorrectWith δ_spqr)
       (qep : ℕ) (_hℓ : ℓ < 10 ^ 6)
       (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
       (_hq32 : ∀ k < qStart, 2 * (qs k + 1) + 25002 < 2 ^ 32)
@@ -103,10 +105,11 @@ def CliPqxdhSecurityForAbstractAt (D_cli D_ki D_sess : ℕ) (S : Setup) (ℓ : �
       (_hFitsD : Fits w (ramLinkFactor * D_A + D_cli))
       (A : CliGameAdversary S ℓ (BitVec 512))
       (_hA : CliGameAdversaryPerInstanceBounded A b qStart qs)
+      (_hCoins : CliHonestSendCoins A)
       (_hRAM : GameAdvRAMWithinBudget (BhCliGA S ℓ) w n (cliGameAnsBudget S ℓ qep) T_A
         (b.q_total + qStart + ∑ k ∈ Finset.range qStart, qs k) D_A (cliGameAdversaryReassoc A)),
       CliAbstractConclusion D_cli D_ki D_sess S ℓ w n T_A D_A run X P exc?
-        (ε + 1 / 2 ^ 112) qep b qStart qs A
+        (ε + 1 / 2 ^ 112) δ_spqr qep b qStart qs A
 
 /-- **Abstract Word-RAM CLI PQXDH Security over an Arbitrary KEM KeyGen**, parameterized by
 `(D_cli, D_ki, D_sess)` (`cliWireMin ≤ n`, no `n ≤ 2 ^ 20` cap, per-query game answer budget
@@ -124,6 +127,7 @@ def CliPqxdhSecurityForAnyKemAbstractAt (D_cli D_ki D_sess : ℕ) (S : Setup) (�
           𝒟[do let (pk, _) ← sampleKemKeyGen P; pure (pk == targetPk)] {true}
             ≤ 1 / (2 : ℝ≥0∞) ^ 255)
       (δ_kem : ℝ≥0∞) (_hKemBin : KemDeltaCorrect P δ_kem)
+      (δ_spqr : ℝ≥0∞) (_hSpqrKem : realPEParams.Q.K.CorrectWith δ_spqr)
       (qep : ℕ) (_hℓ : ℓ < 10 ^ 6)
       (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
       (_hq32 : ∀ k < qStart, 2 * (qs k + 1) + 25002 < 2 ^ 32)
@@ -133,10 +137,11 @@ def CliPqxdhSecurityForAnyKemAbstractAt (D_cli D_ki D_sess : ℕ) (S : Setup) (�
       (_hFitsD : Fits w (ramLinkFactor * D_A + D_cli))
       (A : CliGameAdversary S ℓ (BitVec 512))
       (_hA : CliGameAdversaryPerInstanceBounded A b qStart qs)
+      (_hCoins : CliHonestSendCoins A)
       (_hRAM : GameAdvRAMWithinBudget (BhCliGA S ℓ) w n (cliGameAnsBudget S ℓ qep) T_A
         (b.q_total + qStart + ∑ k ∈ Finset.range qStart, qs k) D_A (cliGameAdversaryReassoc A)),
       CliAbstractConclusion D_cli D_ki D_sess S ℓ w n T_A D_A run X P exc?
-        δ_kem qep b qStart qs A
+        δ_kem δ_spqr qep b qStart qs A
 
 end CryptoVerification.E2E.Abstract
 

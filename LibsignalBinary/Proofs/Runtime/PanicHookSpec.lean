@@ -33,10 +33,10 @@ namespace LibsignalBinary.Proofs.Runtime.PanicHookSpec
 open Arm64
 open Arm64.Process (ProcessOutcome bytesOfString)
 open CryptoVerification.SignalSession (cliAbortStderrBanners)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent ptsTo ptsToU32 ptsToU64 emp
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement CodeAtomLoaded RODataAtomLoaded GotSlotFrozen
   RWDataAtomInit BssDataAtomInit
 )
@@ -403,13 +403,7 @@ with static message `msgBytes`. -/
     PanicConstLocationCtx msgBytes locPtr ∗ abortPre
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem panicConstLocSpec_frameX16 (msgBytes : List (BitVec 8)) (s : Nat)
-    (locPtr : BitVec 64) (P : SepProp) :
-    (panicConstLocSpec msgBytes s locPtr P).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem panicConstLocSpec_frameX30 (msgBytes : List (BitVec 8)) (s : Nat)
-    (locPtr : BitVec 64) (P : SepProp) :
-    (panicConstLocSpec msgBytes s locPtr P).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames panicConstLocSpec
 
 /-- Location-aware `AbiSpec` for `core::option::expect_failed(x0 = msgPtr, x1 = msgLen, x2 = locPtr)`
 diverging via `SIGABRT` (using `heap pa sa` for `FormatStringPayload` formatting). -/
@@ -423,13 +417,7 @@ diverging via `SIGABRT` (using `heap pa sa` for `FormatStringPayload` formatting
     OptionExpectCtx msgPtr msgLen locPtr ∗ heap pa sa ∗ abortPre
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem optionExpectLocSpec_frameX16 (heap : Nat → Nat → SepProp) (s : Nat)
-    (msgPtr : BitVec 64) (msgLen : Nat) (locPtr : BitVec 64) (pa sa : Nat) (P : SepProp) :
-    (optionExpectLocSpec heap s msgPtr msgLen locPtr pa sa P).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem optionExpectLocSpec_frameX30 (heap : Nat → Nat → SepProp) (s : Nat)
-    (msgPtr : BitVec 64) (msgLen : Nat) (locPtr : BitVec 64) (pa sa : Nat) (P : SepProp) :
-    (optionExpectLocSpec heap s msgPtr msgLen locPtr pa sa P).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames optionExpectLocSpec
 
 /-- Bundle of the three reachable Rust panic wrapper entry points in `libsignal-cli`
 (`panic_const_add_overflow`, `panic_const_sub_overflow`, `core::option::expect_failed`). -/

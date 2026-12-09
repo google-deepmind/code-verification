@@ -46,7 +46,7 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNtt
 
 open Arm64 (State Program Steps)
 open Arm64.Process (ElfImage)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.MLKEM (
   Kyber1024EncapsTerminates
   Kyber1024DecapsTerminates

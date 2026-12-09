@@ -70,11 +70,11 @@ open LibsignalBinary.Proofs.Cli.StoresDefs (
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk
   CodeAtomLoaded RODataAtomLoaded ptsTo ptsToUninit
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (memcpyAtom)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
@@ -187,15 +187,7 @@ open LibsignalBinary.Generated.Cli (
     ptsTo slicePtr dqSlice bs ∗
     ResultNeg2Own block 32 IdentityKeyAt sretPtr .full (decodeIdentityKey bs)
 
-theorem identityKeyDecodeSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
-    (identityKeyDecodeSpec block sretPtr slicePtr dq bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem identityKeyDecodeSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
-    (identityKeyDecodeSpec block sretPtr slicePtr dq bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames identityKeyDecodeSpec
 
 /-- `PublicKey::eq` (`rfl`-aligned with `Protocol.CoreCurve.publicKeyEqSpec`). -/
 @[expose] def publicKeyEqSpec (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac)
@@ -207,11 +199,7 @@ theorem identityKeyDecodeSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
     ⌜rb'.x0 = if pkA == pkB then 1#64 else 0#64⌝ ∗
     PublicKeyAt ptrA dqA pkA ∗ PublicKeyAt ptrB dqB pkB
 
-theorem publicKeyEqSpec_frameX16 (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (pkA pkB : PublicKey) :
-    (publicKeyEqSpec ptrA ptrB dqA dqB pkA pkB).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem publicKeyEqSpec_frameX30 (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (pkA pkB : PublicKey) :
-    (publicKeyEqSpec ptrA ptrB dqA dqB pkA pkB).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames publicKeyEqSpec
 
 /-- `PublicKey::serialize` (`rfl`-aligned with `Protocol.CoreCurve.publicKeySerializeSpec`). -/
 @[expose] def publicKeySerializeSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -226,13 +214,7 @@ theorem publicKeyEqSpec_frameX30 (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (pkA 
     BoxSliceRegsOwn m.Block rb'.x0 rb'.x1 pk.serialize ∗
     m.Heap (physAvail - mallocPhysCost 33) (slotsAvail - mallocSlotsCost 33)
 
-theorem publicKeySerializeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (pkPtr : BitVec 64) (dqPk : Dfrac) (pk : PublicKey) (pa sa : Nat) :
-    (publicKeySerializeSpec m pkPtr dqPk pk pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem publicKeySerializeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (pkPtr : BitVec 64) (dqPk : Dfrac) (pk : PublicKey) (pa sa : Nat) :
-    (publicKeySerializeSpec m pkPtr dqPk pk pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames publicKeySerializeSpec
 
 /-- `IdentityKeyPair::try_from(sretPtr @ x8 : 72 B, slicePtr @ x0, sliceLen @ x1)`. -/
 @[expose] def identityKeyPairTryFromSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -251,17 +233,7 @@ theorem publicKeySerializeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl :
       ptsTo slicePtr dqSlice bs ∗
       m.Heap pa sa
 
-theorem identityKeyPairTryFromSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa cp cs : Nat) :
-    (identityKeyPairTryFromSpec m sretPtr slicePtr dq bs pa sa cp cs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem identityKeyPairTryFromSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa cp cs : Nat) :
-    (identityKeyPairTryFromSpec m sretPtr slicePtr dq bs pa sa cp cs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames identityKeyPairTryFromSpec
 
 /-- `SessionRecord::deserialize(sretPtr @ x8 : 368 B, slicePtr @ x0, sliceLen @ x1)`. -/
 @[expose] def sessionRecordDeserializeSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -284,21 +256,7 @@ theorem identityKeyPairTryFromSpec_frameX30 {onExit : ProcessOutcome → Prop} {
       ptsTo slicePtr dqSlice bs ∗
       m.Heap pa sa
 
-theorem sessionRecordDeserializeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl)
-    (dec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData))
-    (sdb : List (BitVec 8) → Prop)
-    (sretPtr slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa cp cs : Nat) :
-    (sessionRecordDeserializeSpec m dec sdb sretPtr slicePtr dq bs pa sa cp cs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sessionRecordDeserializeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl)
-    (dec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData))
-    (sdb : List (BitVec 8) → Prop)
-    (sretPtr slicePtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa cp cs : Nat) :
-    (sessionRecordDeserializeSpec m dec sdb sretPtr slicePtr dq bs pa sa cp cs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionRecordDeserializeSpec
 
 /-- `SessionRecord::serialize(sretPtr @ x8 : 48 B, recPtr @ x0)`. -/
 @[expose] def sessionRecordSerializeSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -321,23 +279,7 @@ theorem sessionRecordDeserializeSpec_frameX30 {onExit : ProcessOutcome → Prop}
       SessionRecordRawOwn m.Block recPtr dqRec prev curr ∗
       m.Heap pa sa
 
-theorem sessionRecordSerializeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl)
-    (enc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8)))
-    (ssb : List (List (BitVec 8)) → Option ProtoSessionData → Prop)
-    (sretPtr recPtr : BitVec 64) (dq : Dfrac) (prev : List (List (BitVec 8)))
-    (curr : Option ProtoSessionData) (pa sa cp cs : Nat) :
-    (sessionRecordSerializeSpec m enc ssb sretPtr recPtr dq prev curr pa sa cp cs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sessionRecordSerializeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl)
-    (enc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8)))
-    (ssb : List (List (BitVec 8)) → Option ProtoSessionData → Prop)
-    (sretPtr recPtr : BitVec 64) (dq : Dfrac) (prev : List (List (BitVec 8)))
-    (curr : Option ProtoSessionData) (pa sa cp cs : Nat) :
-    (sessionRecordSerializeSpec m enc ssb sretPtr recPtr dq prev curr pa sa cp cs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionRecordSerializeSpec
 
 /-- `PreKeyRecord::deserialize(sretPtr @ x8 : 56 B, slicePtr @ x0, sliceLen @ x1)`. -/
 @[expose] def preKeyRecordDeserializeSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -356,17 +298,7 @@ theorem sessionRecordSerializeSpec_frameX30 {onExit : ProcessOutcome → Prop} {
       ptsTo slicePtr dqSlice bs ∗
       m.Heap pa sa
 
-theorem preKeyRecordDeserializeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa cp cs : Nat) :
-    (preKeyRecordDeserializeSpec m sretPtr slicePtr dq bs pa sa cp cs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem preKeyRecordDeserializeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa cp cs : Nat) :
-    (preKeyRecordDeserializeSpec m sretPtr slicePtr dq bs pa sa cp cs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames preKeyRecordDeserializeSpec
 
 /-! ## 2. Placement (`CliStoresPlacement`), Loaded Context (`CliStoresLoadedCtx`), & Deps -/
 
@@ -395,13 +327,21 @@ structure CliStoresPlacement (pl : LinkPlacement) : Prop where
   CodeAtomLoaded rNvNtCs1I412x8Eqqt_13libsignal_cli6stores4pathAtom pl ∗
   CodeAtomLoaded rNvNtCs1I412x8Eqqt_13libsignal_cli6stores12address_textAtom pl ∗
   CodeAtomLoaded rNvNtCs1I412x8Eqqt_13libsignal_cli6stores20decode_kyber_pre_keyAtom pl ∗
-  CodeAtomLoaded rNvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB4_3Dir3getAtom pl ∗
-  CodeAtomLoaded rINvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_3Dir3putNtNtCshlmZ2E5RoO1_5alloc6string6StringEB7Atom pl ∗
-  CodeAtomLoaded rINvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_3Dir3putReEB7Atom pl
+  CodeAtomLoaded rNvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB4_3Dir3getAtom pl
 
 instance instSepPersistentCliStoresCodeCtxPart1 (pl : LinkPlacement) :
     SepPersistent (CliStoresCodeCtxPart1 pl) := by
   unfold CliStoresCodeCtxPart1; infer_instance
+
+/-- Persistent carved code context for the 2 `Dir::put` monomorphizations (`Dir::put::<String>`
+and `Dir::put::<&str>`), factored out of `CliStoresLoadedCtx` for mutants that patch `Dir::put`. -/
+@[expose] def CliStoresDirPutCtx (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded rINvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_3Dir3putNtNtCshlmZ2E5RoO1_5alloc6string6StringEB7Atom pl ∗
+  CodeAtomLoaded rINvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_3Dir3putReEB7Atom pl
+
+instance instSepPersistentCliStoresDirPutCtx (pl : LinkPlacement) :
+    SepPersistent (CliStoresDirPutCtx pl) := by
+  unfold CliStoresDirPutCtx; infer_instance
 
 @[expose] def CliStoresCodeCtxPart2 (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded rNvXs4_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_13IdentityFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits16IdentityKeyStore12get_identityAtom pl ∗
@@ -535,7 +475,8 @@ structure CliStoresExtDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacemen
 /-- Intra-crate `Parse` & `Dir` contracts consumed by `Stores` `{closure#0}` poll proofs (discharged
 unconditionally in `Cli/Stores.lean` once all leaf proofs merge!). -/
 structure CliStoresIntraDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (ctx : SepProp) [SepPersistent ctx] (m : MallocngIface onExit pl) : Prop where
+    (ctx : SepProp) [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (allowDirPut : Prop := True) : Prop where
   decimal_ok : ∀ sretPtr id pa sa,
     AbiCallOk onExit (pl.atomAddr rNvNtCs1I412x8Eqqt_13libsignal_cli6stores7decimalAtom.id) ctx
       (decimalSpec m sretPtr id pa sa)
@@ -551,13 +492,22 @@ structure CliStoresIntraDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
   dir_get_ok : ∀ sretPtr dirPtr pathPtr namePtr dqD dqP dqN dqF ent db ch nm pa sa,
     AbiCallOk onExit (pl.atomAddr rNvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB4_3Dir3getAtom.id) ctx
       (dirGetSpec m sretPtr dirPtr pathPtr namePtr dqD dqP dqN dqF ent db ch nm pa sa)
-  dir_put_string_ok : ∀ dirPtr pathPtr kPtr vPtr pl_len ch nm v pa sa,
+  dir_put_string_ok : allowDirPut → ∀ dirPtr pathPtr kPtr vPtr pl_len ch nm v pa sa,
     AbiCallOk onExit
       (pl.atomAddr rINvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_3Dir3putNtNtCshlmZ2E5RoO1_5alloc6string6StringEB7Atom.id)
       ctx (dirPutStringSpec m dirPtr pathPtr kPtr vPtr pl_len ch nm v pa sa)
-  dir_put_str_ok : ∀ dirPtr pathPtr kPtr vPtr pl_len dqK ch nm v pa sa,
+  dir_put_str_ok : allowDirPut → ∀ dirPtr pathPtr kPtr vPtr pl_len dqK ch nm v pa sa,
     AbiCallOk onExit
       (pl.atomAddr rINvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_3Dir3putReEB7Atom.id)
       ctx (dirPutStrSpec m dirPtr pathPtr kPtr vPtr pl_len dqK ch nm v pa sa)
+
+/-- Discharge `allowDirPut` in `CliStoresIntraDeps` given `hput : allowDirPut`. -/
+theorem CliStoresIntraDeps.toTrue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl} {allowDirPut : Prop}
+    (h : CliStoresIntraDeps onExit pl ctx m allowDirPut) (hput : allowDirPut) :
+    CliStoresIntraDeps onExit pl ctx m True :=
+  { h with
+    dir_put_string_ok := fun _ => h.dir_put_string_ok hput
+    dir_put_str_ok := fun _ => h.dir_put_str_ok hput }
 
 end LibsignalBinary.Proofs.Cli.StoresSpecs

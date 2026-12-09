@@ -49,21 +49,21 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.AutoArm64W1S7Base
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Dfrac Entails
   GName ptsTo ptsToU64 ptsToUninit regsOwn Reaches
   sepConj_comm sepConj_assoc sepConj_mono_left sepConj_mono_right
   sepExists_intro sepExists_elim sepExists_mono sepExists_sepConj_left
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngIface MallocngBlock mkMallocngIfaceGib2)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoVerification.LibsignalProtoCodec (WireType decodeVarint decodeKey mergeBytes)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolPlacementCore ProtocolAllocDropCtx ProtocolSessionCtx ProtocolMergedRoCtx
+  ProtocolPlacementCore ProtocolAllocDropCtx ProtocolSessionCoreCtx ProtocolMergedRoCtx
 )
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own ProtoSessionData)
 open LibsignalBinary.Proofs.Protocol.CodecsProstSpecs (ProstBufCursorOwn ProstDecodeErr0Own)
@@ -670,7 +670,7 @@ private theorem ofDeserHeap0_ssFieldS_eq (depth : Nat)
 
 variable (hext_m : ProtocolMergeExtDeps onExit pl ctx
     (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ))
-  (hsess : ctx ⊢ ProtocolSessionCtx pl) (hro : ctx ⊢ ProtocolMergedRoCtx pl)
+  (hsess : ctx ⊢ ProtocolSessionCoreCtx pl) (hro : ctx ⊢ ProtocolMergedRoCtx pl)
 
 /-- Instantiates `RecordDeserEnv` over `.gib2` pooled `DeserHeap0` / `DeserErr`. -/
 def RecordDeserEnv.ofDeserHeap0 :

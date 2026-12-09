@@ -43,7 +43,7 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtSpqrCallocUninit
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails ptsTo ptsToU32 ptsToUninit
+open AtomSep (SepProp SepPersistent Entails ptsTo ptsToU32 ptsToUninit
   CodeAtomLoaded RODataAtomLoaded AbiSpec AbiCallOk Reaches MachineRegs CalleeSavedPreserved
   StackBelow regsOwn GName VaGranularity
   bupd_intro bupd_mono bupd_frame_l bupd_frame_r bupd_sepConj bupd_sepExists
@@ -52,7 +52,7 @@ open Carbon (SepProp SepPersistent Entails ptsTo ptsToU32 ptsToUninit
   sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
   pure_sepConj_intro_left pure_sepConj_elim_left
   step_atom_call26_frameX30)
-open Carbon.ObjLink (LinkPlacement relocSiteAt)
+open AtomSep.ObjLink (LinkPlacement relocSiteAt)
 open CryptoVerification.SignalSession (Inputs Outcome OutcomeMatchesProcess)
 open VerifiedLibraries.MuslRust (ErrnoOwn memsetAtom memsetUninitSpec memset_uninit_sym_ok)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngExtPlacement MallocngExtCodeCtx
@@ -76,11 +76,17 @@ open LibsignalBinary.Proofs.Protocol.PoolAllocRatchet2a (
   abiCallOk_frame_conseq mallocngWithFrame
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup (
-  cliShaHwStorageInv cliMkMallocngGib2Raw cliMkMallocngGib2
+  cliShaHwStorageInv cliMkMallocngGib2RawOnExit cliMkMallocngGib2OnExit
+  cliMkMallocngGib2Raw cliMkMallocngGib2
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (cliMuslAllocDepsGib2)
 open LibsignalBinary.Proofs.Cli.LinkBudgets (cliCallocStack)
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (cliStartupPlacement_of_full)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (
+  CliNonProtocolLoaded CliNonProtocolNoMlKemLoaded LibsignalCliCoreNoMlKemNoMainLoaded
+  cliStartupPlacement_of_full libsignalCliCoreLoaded_to_noMlKemNoMain
+  noMlKem_to_cliAll noMlKem_to_core nonProtocol_to_cliAll nonProtocol_to_core
+  nonProtocol_to_noMlKem
+)
 
 /-! ## 1. Full-Range (`MAX_MALLOC_REQ`) Uninitialized `calloc` Contract -/
 
@@ -168,11 +174,11 @@ private theorem calloc_stack48_reclaim (rb0 : MachineRegs) (hsp48 : 48 ≤ rb0.s
       StackBelow sp' 4880) ⊢ |==> StackBelow rb0.sp 4928 := by
   intro sp'
   have hu0 : ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ⊢ |==> ptsToUninit sp' 16 := by
-    simpa [List.length_append, Carbon.Pure.leBytes64_length] using
+    simpa [List.length_append, AtomSep.Pure.leBytes64_length] using
       ptsTo_uninit_of_full sp' (leBytes64 rb0.x29 ++ leBytes64 rb0.x30)
   have hu1 : ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ⊢
       |==> ptsToUninit (sp' + 0x10#64) 16 := by
-    simpa [List.length_append, Carbon.Pure.leBytes64_length] using
+    simpa [List.length_append, AtomSep.Pure.leBytes64_length] using
       ptsTo_uninit_of_full (sp' + 0x10#64) (leBytes64 rb0.x19 ++ leBytes64 rb0.x20)
   have h48_eq :
       (ptsToUninit sp' 16 ∗ ptsToUninit (sp' + 0x10#64) 16 ∗
@@ -287,16 +293,16 @@ theorem calloc_uninit_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
     have := hpl.replaced_bound; unfold USER_VA_LIMIT at this; rw [hpl.sym_malloc_replaced]; omega
   let R_mid : SepProp :=
     MallocngBlock γ ptr total ∗
-    Carbon.ghostNatMapAuth γ stQ.allocTable ∗
-    sepList (fun aid => Carbon.ghostNatMapFrag γ aid .full []) retiredIdsQ ∗
+    AtomSep.ghostNatMapAuth γ stQ.allocTable ∗
+    sepList (fun aid => AtomSep.ghostNatMapFrag γ aid .full []) retiredIdsQ ∗
     VerifiedLibraries.Mallocng.mallocCtxSep (pl.atomAddr VerifiedLibraries.Mallocng.malloc_contextAtom.id) stQ ∗
     ptsToU32 (pl.atomAddr VerifiedLibraries.Mallocng.malloc_lockAtom.id) .full 0#32 ∗
-    Carbon.brkOwn stQ.brkStart stQ.brkCur ∗ ErrnoOwn ∗
-    Carbon.protNoneRange stQ.availMetaAreaBrk (4096 * stQ.availMetaAreas) ∗
+    AtomSep.brkOwn stQ.brkStart stQ.brkCur ∗ ErrnoOwn ∗
+    AtomSep.protNoneRange stQ.availMetaAreaBrk (4096 * stQ.availMetaAreas) ∗
     sepList (VerifiedLibraries.Mallocng.metaAreaSep stQ.secret) stQ.metaAreas ∗
     sepList (VerifiedLibraries.Mallocng.freeMetaNodeSep stQ.freeMetaRing) stQ.freeMetaRing.zipIdx ∗
     sepList (VerifiedLibraries.Mallocng.groupSepAt vg) stQ.groups ∗
-    Carbon.physMem (pa' + peQ) ∗ Carbon.vaSlotsAt vg (sa' + seQ)
+    AtomSep.physMem (pa' + peQ) ∗ AtomSep.vaSlotsAt vg (sa' + seQ)
   have hpre_24 :
       (ctx ∗ regsOwn rb_m ∗ StackBelow sp' 4880 ∗
         (⌜ptr ≠ 0#64 ∧ ptr.toNat % 16 = 0 ∧ ptr.toNat + total ≤ USER_VA_LIMIT ∧ ptr.toNat + total ≤ 2 ^ 64⌝ ∗
@@ -305,17 +311,17 @@ theorem calloc_uninit_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
             4096 * stQ.metaAreas.length +
               (stQ.groups.map VerifiedLibraries.Mallocng.Pure.GroupDesc.physBytes).sum +
               pa' + peQ ≤ VerifiedLibraries.Mallocng.maxHeapPhysInit vg ∧ P stQ pa' peQ sa' seQ⌝ ∗
-            Carbon.ghostNatMapAuth γ stQ.allocTable ∗
-            sepList (fun aid => Carbon.ghostNatMapFrag γ aid .full []) retiredIdsQ ∗
+            AtomSep.ghostNatMapAuth γ stQ.allocTable ∗
+            sepList (fun aid => AtomSep.ghostNatMapFrag γ aid .full []) retiredIdsQ ∗
             VerifiedLibraries.Mallocng.mallocCtxSep (pl.atomAddr VerifiedLibraries.Mallocng.malloc_contextAtom.id) stQ ∗
             ptsToU32 (pl.atomAddr VerifiedLibraries.Mallocng.malloc_lockAtom.id) .full 0#32 ∗
             ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗
-            Carbon.brkOwn stQ.brkStart stQ.brkCur ∗ ErrnoOwn ∗
-            Carbon.protNoneRange stQ.availMetaAreaBrk (4096 * stQ.availMetaAreas) ∗
+            AtomSep.brkOwn stQ.brkStart stQ.brkCur ∗ ErrnoOwn ∗
+            AtomSep.protNoneRange stQ.availMetaAreaBrk (4096 * stQ.availMetaAreas) ∗
             sepList (VerifiedLibraries.Mallocng.metaAreaSep stQ.secret) stQ.metaAreas ∗
             sepList (VerifiedLibraries.Mallocng.freeMetaNodeSep stQ.freeMetaRing) stQ.freeMetaRing.zipIdx ∗
             sepList (VerifiedLibraries.Mallocng.groupSepAt vg) stQ.groups ∗
-            Carbon.physMem (pa' + peQ) ∗ Carbon.vaSlotsAt vg (sa' + seQ))) ∗
+            AtomSep.physMem (pa' + peQ) ∗ AtomSep.vaSlotsAt vg (sa' + seQ))) ∗
         (ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
           ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
           ptsToUninit (sp' + 0x20#64) 16)) ⊢
@@ -326,7 +332,7 @@ theorem calloc_uninit_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
   refine Reaches.mono_pre hpre_24 ?_
   have hrb_m : rb_m = { rb_m with
       sp := sp', x0 := ptr, x19 := BitVec.ofNat 64 total, x21 := rb0.x21 } := by
-    rw [Carbon.MachineRegs.eta_eq rb_m, hf_m.sp_eq, hx19_m, hx21_m]
+    rw [AtomSep.MachineRegs.eta_eq rb_m, hf_m.sp_eq, hx19_m, hx21_m]
   rw [hrb_m]
   sym_steps 1
   sym_branch hcbz_ptr
@@ -415,7 +421,7 @@ theorem calloc_uninit_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
   rcases hres with hx0_az | hx1_az
   · -- Branch `rb_az.x0 = 0#64`: `cbz w0, 0x38` is taken -> `step_calloc_clear_38` + forget zeros!
     have hrb_az : rb_az = { rb_az with x0 := 0#64 } := by
-      rw [Carbon.MachineRegs.eta_eq rb_az, hx0_az]
+      rw [AtomSep.MachineRegs.eta_eq rb_az, hx0_az]
     rw [hrb_az]
     sym_branch _hcbz_az
     refine reaches_bind_regs_calloc fun rb_38 hrb_38 => ?_
@@ -453,7 +459,7 @@ theorem calloc_uninit_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
   · -- Branch `rb_az.x0 = 1#64`: `cbz w0, 0x38` falls through to `+0xb4 .. +0xc0`!
     have hrb_az : rb_az = { rb_az with
         sp := sp', x0 := 1#64, x19 := BitVec.ofNat 64 total, x20 := ptr, x21 := rb0.x21 } := by
-      rw [Carbon.MachineRegs.eta_eq rb_az, hf_az.sp_eq, hx1_az, hx19_az, hx20_az, hx21_az]
+      rw [AtomSep.MachineRegs.eta_eq rb_az, hf_az.sp_eq, hx1_az, hx19_az, hx20_az, hx21_az]
     have hsp_back : sp' + 0x30#64 = rb0.sp := BitVec.sub_add_cancel rb0.sp 0x30#64
     have hpre_b4 :
         (ctx ∗ regsOwn rb_az ∗ callocStackFastSep rb0 sp' (4928 - 48) ∗ ptsToUninit ptr total ∗ R_out) =
@@ -489,24 +495,24 @@ theorem calloc_uninit_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
 
 /-! ## 2. Public `cli_rust_alloc_zeroed_uninit` Exports (Shared with `Cli.LinkExtProtocol`) -/
 
-/-- Raw `.gib2` uninitialized `___rust_alloc_zeroed` contract on `cliMkMallocngGib2Raw`. -/
-theorem cli_rust_alloc_zeroed_uninit_core_raw_ok {pl : LinkPlacement}
-    {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat}
+/-- `onExit`-polymorphic raw `.gib2` uninitialized `___rust_alloc_zeroed` contract over
+`LibsignalCliCoreNoMlKemNoMainLoaded`. -/
+theorem cli_rust_alloc_zeroed_uninit_core_raw_noMlKem_ok {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat}
     {phdrBytes tdataBytes : List (BitVec 8)}
     (hfull : LibsignalCliFullPlacement pl entryAddr)
-    (i : Inputs) (Q : Outcome → Prop) (sp0 : BitVec 64) (γ : GName)
+    (i : Inputs) (sp0 : BitVec 64) (γ : GName)
     {ctx : SepProp} [SepPersistent ctx]
-    (hcore : ctx ⊢ LibsignalCliCoreLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hcore : ctx ⊢ LibsignalCliCoreNoMlKemNoMainLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
     (hcli : ctx ⊢ CliAllLoadedCtx pl)
-    (hm : ctx ⊢ (cliMkMallocngGib2Raw (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ).Ctx) :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2Raw (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    (hm : ctx ⊢ (cliMkMallocngGib2RawOnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ).Ctx) :
+    let m := cliMkMallocngGib2RawOnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     ∀ pa sa : Nat,
       AbiCallOk onExit (pl.symAddr rustAllocZeroedSym) ctx
         (rdlAllocSpec m.Heap m.Block pa sa cliCallocStack) := by
-  intro onExit m pa sa
+  intro m pa sa
   have hrt_ctx : ctx ⊢ RuntimeLoadedCtx pl :=
-    Entails.trans hcore (by dsimp only [LibsignalCliCoreLoaded]; sep_frame)
+    Entails.trans hcore (by dsimp only [LibsignalCliCoreNoMlKemNoMainLoaded]; sep_frame)
   have hshim : ctx ⊢ CodeAtomLoaded rNvCs1njKG4L9aB3_7_rustc19_rust_alloc_zeroedAtom pl :=
     Entails.trans hrt_ctx (by dsimp only [RuntimeLoadedCtx]; sep_frame)
   have hrdl : ctx ⊢ CodeAtomLoaded rNvCs1njKG4L9aB3_7_rustc18_rdl_alloc_zeroedAtom pl :=
@@ -547,6 +553,63 @@ theorem cli_rust_alloc_zeroed_uninit_core_raw_ok {pl : LinkPlacement}
     rw [Nat.mul_one]
     exact Entails.rfl
 
+/-- `onExit`-polymorphic uninitialized `___rust_alloc_zeroed` contract over
+`LibsignalCliCoreNoMlKemNoMainLoaded` + `CliAllLoadedCtx` + `m.Ctx`. -/
+theorem cli_rust_alloc_zeroed_uninit_core_noMlKem_ok {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat}
+    {phdrBytes tdataBytes : List (BitVec 8)}
+    (hfull : LibsignalCliFullPlacement pl entryAddr)
+    (i : Inputs) (sp0 : BitVec 64) (γ : GName)
+    {ctx : SepProp} [SepPersistent ctx]
+    (hcore : ctx ⊢ LibsignalCliCoreNoMlKemNoMainLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hcli : ctx ⊢ CliAllLoadedCtx pl)
+    (hm : ctx ⊢ (cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ).Ctx) :
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
+    ∀ pa sa : Nat,
+      AbiCallOk onExit (pl.symAddr rustAllocZeroedSym) ctx
+        (rdlAllocSpec m.Heap m.Block pa sa cliCallocStack) := by
+  intro m pa sa
+  exact abiCallOk_frame_conseq (cliShaHwStorageInv pl)
+    (cli_rust_alloc_zeroed_uninit_core_raw_noMlKem_ok hfull i sp0 γ hcore hcli hm pa sa)
+    (Nat.le_refl _)
+    (fun _ => by dsimp only [rdlAllocSpec, m, cliMkMallocngGib2OnExit, mallocngWithFrame]; sep_perm)
+    (fun _ _ => by dsimp only [rdlAllocSpec, m, cliMkMallocngGib2OnExit, mallocngWithFrame]; sep_perm)
+
+/-- `onExit`-polymorphic wrapper for `cli_rust_alloc_zeroed_uninit_core_noMlKem_ok` from
+`CliNonProtocolNoMlKemLoaded`. -/
+theorem cli_rust_alloc_zeroed_uninit_of_nonProtocolNoMlKem {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat}
+    {phdrBytes tdataBytes : List (BitVec 8)}
+    (hfull : LibsignalCliFullPlacement pl entryAddr)
+    (i : Inputs) (sp0 : BitVec 64) (γ : GName)
+    {ctx : SepProp} [SepPersistent ctx]
+    (hstat : ctx ⊢ CliNonProtocolNoMlKemLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hm : ctx ⊢ (cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ).Ctx) :
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
+    ∀ pa sa : Nat,
+      AbiCallOk onExit (pl.symAddr rustAllocZeroedSym) ctx
+        (rdlAllocSpec m.Heap m.Block pa sa cliCallocStack) :=
+  cli_rust_alloc_zeroed_uninit_core_noMlKem_ok hfull i sp0 γ
+    (noMlKem_to_core hstat) (noMlKem_to_cliAll hstat) hm
+
+/-- Raw `.gib2` uninitialized `___rust_alloc_zeroed` contract on `cliMkMallocngGib2Raw`. -/
+theorem cli_rust_alloc_zeroed_uninit_core_raw_ok {pl : LinkPlacement}
+    {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat}
+    {phdrBytes tdataBytes : List (BitVec 8)}
+    (hfull : LibsignalCliFullPlacement pl entryAddr)
+    (i : Inputs) (Q : Outcome → Prop) (sp0 : BitVec 64) (γ : GName)
+    {ctx : SepProp} [SepPersistent ctx]
+    (hcore : ctx ⊢ LibsignalCliCoreLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hcli : ctx ⊢ CliAllLoadedCtx pl)
+    (hm : ctx ⊢ (cliMkMallocngGib2Raw (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ).Ctx) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2Raw (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    ∀ pa sa : Nat,
+      AbiCallOk onExit (pl.symAddr rustAllocZeroedSym) ctx
+        (rdlAllocSpec m.Heap m.Block pa sa cliCallocStack) :=
+  cli_rust_alloc_zeroed_uninit_core_raw_noMlKem_ok hfull i sp0 γ
+    (libsignalCliCoreLoaded_to_noMlKemNoMain hcore) hcli hm
+
 /-- Uninitialized `___rust_alloc_zeroed` contract over `LibsignalCliCoreLoaded` + `CliAllLoadedCtx` +
 `m.Ctx` (for `Cli/Top.lean`, `Cli/LinkExtSpqr`, and `Cli/LinkExtProtocol`). -/
 theorem cli_rust_alloc_zeroed_uninit_core_ok {pl : LinkPlacement}
@@ -562,13 +625,26 @@ theorem cli_rust_alloc_zeroed_uninit_core_ok {pl : LinkPlacement}
     let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
     ∀ pa sa : Nat,
       AbiCallOk onExit (pl.symAddr rustAllocZeroedSym) ctx
-        (rdlAllocSpec m.Heap m.Block pa sa cliCallocStack) := by
-  intro onExit m pa sa
-  exact abiCallOk_frame_conseq (cliShaHwStorageInv pl)
-    (cli_rust_alloc_zeroed_uninit_core_raw_ok hfull i Q sp0 γ hcore hcli hm pa sa)
-    (Nat.le_refl _)
-    (fun _ => by dsimp only [rdlAllocSpec, m, cliMkMallocngGib2, mallocngWithFrame]; sep_perm)
-    (fun _ _ => by dsimp only [rdlAllocSpec, m, cliMkMallocngGib2, mallocngWithFrame]; sep_perm)
+        (rdlAllocSpec m.Heap m.Block pa sa cliCallocStack) :=
+  cli_rust_alloc_zeroed_uninit_core_noMlKem_ok hfull i sp0 γ
+    (libsignalCliCoreLoaded_to_noMlKemNoMain hcore) hcli hm
+
+/-- Convenience wrapper for `cli_rust_alloc_zeroed_uninit_core_ok` from `CliNonProtocolLoaded`. -/
+theorem cli_rust_alloc_zeroed_uninit_of_nonProtocol {pl : LinkPlacement}
+    {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat}
+    {phdrBytes tdataBytes : List (BitVec 8)}
+    (hfull : LibsignalCliFullPlacement pl entryAddr)
+    (i : Inputs) (Q : Outcome → Prop) (sp0 : BitVec 64) (γ : GName)
+    {ctx : SepProp} [SepPersistent ctx]
+    (hstat : ctx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hm : ctx ⊢ (cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ).Ctx) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    ∀ pa sa : Nat,
+      AbiCallOk onExit (pl.symAddr rustAllocZeroedSym) ctx
+        (rdlAllocSpec m.Heap m.Block pa sa cliCallocStack) :=
+  cli_rust_alloc_zeroed_uninit_of_nonProtocolNoMlKem hfull i sp0 γ
+    (nonProtocol_to_noMlKem hstat) hm
 
 /-- Convenience wrapper for `cli_rust_alloc_zeroed_uninit_core_ok` from `LibsignalCliStaticLoaded`. -/
 theorem cli_rust_alloc_zeroed_uninit_ok {pl : LinkPlacement}

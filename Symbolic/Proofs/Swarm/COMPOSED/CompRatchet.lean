@@ -52,27 +52,22 @@ open DY.Libsignal.Composed
 open DY.Libsignal.Composed.Security
 open Symbolic.Swarm.COMPOSED.CompTrace
 
-theorem CompSessionOriginInv.preserves_exposeKey
-    (me : Participant) (stH : Nat) (k : KeyComponent) :
+open DY.ProtocolEvent (logEvent_eq_1)
+
+theorem CompSessionOriginInv.preserves_exposeKey (me : Participant) (stH : Nat) (k : KeyComponent) :
     Preserves CompSessionOriginInv (exposeKey me stH k) := by
   unfold DY.Libsignal.TripleRatchet.exposeKey
   refine Preserves.bind_getLocalState_tr me stH fun st tr₀ hInv₀ hst₀ => ?_
   obtain ⟨hrIdx, hrk, _, _⟩ := hInv₀.storedOK me st stH hst₀
   rcases k with _ | _ | _ | pk
-  · simp only [DY.ProtocolEvent.logEvent_eq_1,
-      DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1,
+  · simp only [logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
       DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact (hInv₀.append_exposedRK ⟨hrIdx, hrk⟩).append_other rfl rfl rfl
-  · simp only [DY.ProtocolEvent.logEvent_eq_1,
-      DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1,
+  · simp only [logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
       DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact (hInv₀.append_tr_inert (by intro _ _ _ h; cases h) (by intro _ _ _ h; cases h)
       (by intro _ _ _ _ _ _ h; cases h) (by intro _ _ _ _ _ _ _ h; cases h)).append_other rfl rfl rfl
-  · simp only [DY.ProtocolEvent.logEvent_eq_1,
-      DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1,
+  · simp only [logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
       DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact (hInv₀.append_tr_inert (by intro _ _ _ h; cases h) (by intro _ _ _ h; cases h)
       (by intro _ _ _ _ _ _ h; cases h) (by intro _ _ _ _ _ _ _ h; cases h)).append_other rfl rfl rfl
@@ -80,9 +75,7 @@ theorem CompSessionOriginInv.preserves_exposeKey
     rcases findRecvChain st.recv pk with _ | c
     · simp only [DY.Traceful.run_failure]
       exact hInv₀
-    · simp only [DY.ProtocolEvent.logEvent_eq_1,
-        DY.Network.sendMessage_eq_1,
-        DY.appendEntry_eq_1,
+    · simp only [logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
         DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
       exact (hInv₀.append_tr_inert (by intro _ _ _ h; cases h) (by intro _ _ _ h; cases h)
         (by intro _ _ _ _ _ _ h; cases h) (by intro _ _ _ _ _ _ _ h; cases h)).append_other rfl rfl rfl
@@ -92,15 +85,12 @@ theorem CompSessionOriginInv.preserves_exposeSpqr (me : Participant) (stH : Nat)
   unfold DY.Libsignal.TripleRatchet.exposeSpqr
   refine Preserves.bind (Preserves.getLocalState_tr _ _) fun _ => ?_
   refine Preserves.bind (fun _ h => by
-    simp only [DY.ProtocolEvent.logEvent_eq_1,
-      DY.appendEntry_eq_1,
-      DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+    simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact h.append_tr_inert (by intro _ _ _ h; cases h)
       (by intro _ _ _ h; cases h) (by intro _ _ _ _ _ _ h; cases h)
       (by intro _ _ _ _ _ _ _ h; cases h)) fun _ => ?_
   exact fun _ h => by
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
     exact h.append_other rfl rfl rfl
 
 theorem CompSessionOriginInv.preserves_exposeSkipped (evH : Nat) :
@@ -112,24 +102,19 @@ theorem CompSessionOriginInv.preserves_exposeSkipped (evH : Nat) :
   | SkippedKeyStored s pk n seed rIdx src =>
     refine Preserves.bind (Preserves.guardTrace _) fun _ => ?_
     refine Preserves.bind (fun _ h => by
-      simp only [DY.ProtocolEvent.logEvent_eq_1,
-        DY.appendEntry_eq_1,
-        DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+      simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
       exact h.append_tr_inert (by intro _ _ _ h; cases h)
         (by intro _ _ _ h; cases h) (by intro _ _ _ _ _ _ h; cases h)
         (by intro _ _ _ _ _ _ _ h; cases h)) fun _ => ?_
     exact fun _ h => by
-      simp only [DY.Network.sendMessage_eq_1,
-        DY.appendEntry_eq_1, DY.Traceful.run_mk]
+      simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
       exact h.append_other rfl rfl rfl
   | _ => exact Preserves.failure
 
 /-- Every trace reachable under `Composed.reachability` satisfies `CompSessionOriginInv`. -/
-theorem compSessionOriginInv_reachable {tr : ExecTrace}
-    (hreach : tr.Reachable DY.Libsignal.Composed.reachability) :
+theorem compSessionOriginInv_reachable {tr : ExecTrace} (hreach : tr.Reachable DY.Libsignal.Composed.reachability) :
     CompSessionOriginInv tr :=
-  CompSessionOriginInv.inertOnPQXDH.reachable_induction
-    CompSessionOriginInv.nil
+  CompSessionOriginInv.inertOnPQXDH.reachable_induction CompSessionOriginInv.nil
     CompSessionOriginInv.preserves_aliceStart
     CompSessionOriginInv.preserves_bobStart
     CompSessionOriginInv.preserves_messageEncrypt

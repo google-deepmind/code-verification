@@ -42,14 +42,14 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches ReachesAt
   emp_sepConj sepConj_emp sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_intro sepExists_elim sepExists_mono sepExists_sepConj_left sepExists_sepConj_right
   pure_sepConj_elim_left pure_sepConj_intro_left false_elim ptsTo_append pers_dup
 )
-open Carbon.ObjLink (LinkPlacement CodeAtom ObjDataAtom CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtom ObjDataAtom CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (
   memcpyAtom memmoveAtom memcpyUninitSpec memcpy_uninit_sym_ok
 )
@@ -71,10 +71,11 @@ open LibsignalBinary.Proofs.Cli.Coins (CoinsCodeCtx)
 open LibsignalBinary.Proofs.Cli.ParseAlloc (strToOwnedAtom strToOwnedSpec)
 open LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout (BoxSliceRegsOwn)
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (
-  CliHrmPlacement CliHandshakeCodeCtx CliHandshakeDataCtx
+  CliHrmPlacement CliHandshakeInitCodeCtx CliTryDecryptCodeCtx
+  CliHandshakeCodeCtx CliHandshakeDataCtx
   CliHandshakeDataCtxPart1 CliHandshakeDataCtxPart2
   CliHandshakeDataCtxPart3 CliHandshakeDataCtxPart4
-  CliHrmLoadedCtx
+  CliMainCoreLoadedCtx CliHrmLoadedCtx
 )
 open LibsignalBinary.Generated.Cli (
   rNvCsluRIhIFoUaA_23libsignal_cli_handshake8initiateAtom
@@ -200,9 +201,9 @@ theorem hrm_ctx_hs_data4 {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ CliHr
     ctx ⊢ CliHandshakeDataCtxPart4 pl :=
   Entails.trans (hrm_ctx_hs_data h) (by unfold CliHandshakeDataCtx; sep_cancel)
 
-theorem hrm_ctx_initiate {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ CliHrmLoadedCtx pl) :
-    ctx ⊢ CodeAtomLoaded handshakeInitiateAtom pl :=
-  Entails.trans (hrm_ctx_hs_code h) (by unfold CliHandshakeCodeCtx; sep_cancel)
+theorem handshakeInit_ctx_code {pl : LinkPlacement} {ctx : SepProp}
+    (h : ctx ⊢ CliHandshakeInitCodeCtx pl) :
+    ctx ⊢ CodeAtomLoaded handshakeInitiateAtom pl := h
 
 theorem hrm_ctx_decrypt_prekey {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ CliHrmLoadedCtx pl) :
     ctx ⊢ CodeAtomLoaded handshakeDecryptPrekeyAtom pl :=
@@ -248,9 +249,10 @@ theorem hrm_ctx_chain_clone {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ Cl
     ctx ⊢ CodeAtomLoaded handshakeChainCloneAtom pl :=
   Entails.trans (hrm_ctx_hs_code h) (by unfold CliHandshakeCodeCtx; sep_cancel)
 
-theorem hrm_ctx_try_decrypt_state {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ CliHrmLoadedCtx pl) :
+theorem tryDecrypt_ctx_hs_code {pl : LinkPlacement} {ctx : SepProp}
+    (h : ctx ⊢ CliTryDecryptCodeCtx pl) :
     ctx ⊢ CodeAtomLoaded tryDecryptWithStateAtom pl :=
-  Entails.trans (hrm_ctx_hs_code h) (by unfold CliHandshakeCodeCtx; sep_cancel)
+  Entails.trans h (by unfold CliTryDecryptCodeCtx; sep_cancel)
 
 theorem hrm_ctx_try_decrypt_rec_closure {pl : LinkPlacement} {ctx : SepProp}
     (h : ctx ⊢ CliHrmLoadedCtx pl) :
@@ -286,6 +288,14 @@ theorem hrm_memcpy_uninit_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl) :
     AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs) :=
   AbiCallOk.mono_ctx (hrm_ctx_memcpy hctx) (memcpy_uninit_sym_ok dq srcBs hpl.sym_memcpy)
+
+theorem mainCore_memcpy_uninit_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (dq : Dfrac) (srcBs : List (BitVec 8))
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliMainCoreLoadedCtx pl) :
+    AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs) :=
+  AbiCallOk.mono_ctx
+    (Entails.trans hctx (by unfold CliMainCoreLoadedCtx; sep_cancel))
+    (memcpy_uninit_sym_ok dq srcBs hpl.sym_memcpy)
 
 /-! ## 3. Shared Arithmetic & Separation-Logic Combinators -/
 
@@ -378,17 +388,7 @@ theorem ptsToU64_pair_eq (addr a b : BitVec 64) :
     BoxSliceRegsOwn m.Block rb'.x0 rb'.x1 (0x08#8 :: rawBs) ∗
     m.Heap (physAvail - mallocPhysCost outLen) (slotsAvail - mallocSlotsCost outLen)
 
-@[simp] theorem kemPublicKeySerializeSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (rawPtr : BitVec 64) (dq : Dfrac)
-    (rawBs : List (BitVec 8)) (pa sa : Nat) :
-    (kemPublicKeySerializeSpec m rawPtr dq rawBs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kemPublicKeySerializeSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (rawPtr : BitVec 64) (dq : Dfrac)
-    (rawBs : List (BitVec 8)) (pa sa : Nat) :
-    (kemPublicKeySerializeSpec m rawPtr dq rawBs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kemPublicKeySerializeSpec
 
 theorem kem_public_key_serialize_hrm_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -450,7 +450,7 @@ theorem kem_public_key_serialize_hrm_ok {onExit : ProcessOutcome → Prop} {pl :
       · refine reaches_pure_4th fun ⟨hptr_nz, _, _, hptr_bnd⟩ => ?_
         have hsplit_u : ptsToUninit rb_ret.x0 outLen =
             (ptsToUninit rb_ret.x0 1 ∗ ptsToUninit (rb_ret.x0 + 1#64) rawBs.length) :=
-          Carbon.ptsToUninit_add (addr := rb_ret.x0) (m := 1) (n := rawBs.length)
+          AtomSep.ptsToUninit_add (addr := rb_ret.x0) (m := 1) (n := rawBs.length)
             (by dsimp [outLen] at hptr_bnd; omega)
         sep_rw [Entails.of_eq hsplit_u]
         have h8 : BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 8#64)) = 8#8 := rfl
@@ -463,7 +463,7 @@ theorem kem_public_key_serialize_hrm_ok {onExit : ProcessOutcome → Prop} {pl :
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht; exact ht
           have hnil : rawBs = [] := List.eq_nil_of_length_eq_zero hz
           subst hnil
-          simp only [List.length_nil, Carbon.ptsToUninit_zero]
+          simp only [List.length_nil, AtomSep.ptsToUninit_zero]
           sym_steps; sym_stack_free; sym_ret
           dsimp only [BoxSliceRegsOwn, outLen] at *
           simp only [List.length_cons, List.length_nil, Nat.succ_ne_zero, ↓reduceIte]
@@ -516,7 +516,7 @@ theorem pack_rustVecU8Own_full_exact {block : BitVec 64 → Nat → SepProp}
   refine Entails.trans ?_ (sepExists_intro _ bs.length)
   refine Entails.trans ?_ (sepExists_intro _ bufPtr)
   refine pure_sepConj_intro_left hp ?_
-  simp only [hne0, ↓reduceIte, Nat.sub_self, Carbon.ptsToUninit_zero]
+  simp only [hne0, ↓reduceIte, Nat.sub_self, AtomSep.ptsToUninit_zero]
   sep_frame
 
 theorem str_to_owned_hrm_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -592,15 +592,7 @@ theorem str_to_owned_hrm_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   post := fun _ _ =>
     ptsToU8 (selfPtr + 0x15a#64) dq st
 
-@[simp] theorem dropGlueProcessPrekeyImplNoopSpec_frameX16 (selfPtr : BitVec 64) (dq : Dfrac)
-    (st : BitVec 8) :
-    (dropGlueProcessPrekeyImplNoopSpec selfPtr dq st).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem dropGlueProcessPrekeyImplNoopSpec_frameX30 (selfPtr : BitVec 64) (dq : Dfrac)
-    (st : BitVec 8) :
-    (dropGlueProcessPrekeyImplNoopSpec selfPtr dq st).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueProcessPrekeyImplNoopSpec
 
 theorem drop_glue_process_prekey_impl_noop_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (selfPtr : BitVec 64) (dq : Dfrac) (st : BitVec 8)
@@ -627,13 +619,7 @@ theorem drop_glue_process_prekey_impl_noop_ok {onExit : ProcessOutcome → Prop}
   pre := fun _ => emp
   post := fun _ _ => emp
 
-@[simp] theorem tryDecryptFromRecordClosureSpec_frameX16 :
-    tryDecryptFromRecordClosureSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem tryDecryptFromRecordClosureSpec_frameX30 :
-    tryDecryptFromRecordClosureSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames tryDecryptFromRecordClosureSpec
 
 theorem try_decrypt_from_record_closure_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

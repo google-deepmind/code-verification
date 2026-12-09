@@ -36,13 +36,13 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.Placement2
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs Entails ExecAt Reaches
   CodeAtomLoaded RODataAtomLoaded emp regsOwn ptsTo
   sepConj_emp sepConj_mono sepConj_mono_right sepExists_intro sepExists_elim
   pure_sepConj_intro_left pure_sepConj_elim_left pers_dup
 )
-open Carbon.ObjLink (LinkPlacement ObjDataAtom dataAtomRealizesSlice dataAtomRealizesBytes)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom dataAtomRealizesSlice dataAtomRealizesBytes)
 open CryptoGames.MLKEM (
   Kyber1024EncapsTerminates Kyber1024DecapsTerminates
   Mlkem768FromSeedTerminates Mlkem768Encaps1Terminates Mlkem768DecapsTerminates
@@ -339,7 +339,7 @@ theorem protocolFmtAndErrRoCtx_of_primary_ext {pl : LinkPlacement} {ctx : SepPro
 
 /-- Persistent continuation token discharging any `¬ *Terminates` branch at a `SampleNTT` entry. -/
 @[expose] def SampleNttExcuseCtx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) : SepProp :=
-  Carbon.pers (∀ₛ pc', SampleNttStuckPost pl pc' -∗ ExecAt onExit pc')
+  AtomSep.pers (∀ₛ pc', SampleNttStuckPost pl pc' -∗ ExecAt onExit pc')
 
 instance instSepPersistentSampleNttExcuseCtx (onExit : ProcessOutcome → Prop)
     (pl : LinkPlacement) : SepPersistent (SampleNttExcuseCtx onExit pl) := by
@@ -352,9 +352,9 @@ theorem reaches_of_sampleNttStuck {onExit : ProcessOutcome → Prop} {pl : LinkP
     Reaches onExit pc P post := by
   refine Reaches.of_execAt post (Entails.trans hsplit (ExecAt.frame_drop R ?_))
   unfold SampleNttExcuseCtx
-  exact Carbon.sepImp_elim
-    (Entails.trans (Carbon.pers_elim _)
-      (Carbon.sepForall_elim (fun pc' => SampleNttStuckPost pl pc' -∗ ExecAt onExit pc') pc))
+  exact AtomSep.sepImp_elim
+    (Entails.trans (AtomSep.pers_elim _)
+      (AtomSep.sepForall_elim (fun pc' => SampleNttStuckPost pl pc' -∗ ExecAt onExit pc') pc))
 
 /-- Direct `SampleNttStuckPost` divergence proof at `kyberDecapsSym` when
 `¬ Kyber1024DecapsTerminates dkBs`. -/

@@ -40,7 +40,7 @@ End-to-end and unit regression suite covering:
 
 namespace VDec.Testing.Retro
 
-open Arm64 Arm64.Process Arm64.Obj Carbon Carbon.ObjLink
+open Arm64 Arm64.Process Arm64.Obj AtomSep AtomSep.ObjLink
 open VDec.IR VDec.Lift VDec.Extract
 
 private abbrev leBytes32 (w : BitVec 32) : List (BitVec 8) :=
@@ -659,16 +659,16 @@ private theorem allocaTail_abi_ok
   have hbase0 : ab 0 + BitVec.ofInt 64 0 = ab 0 := BitVec.add_zero (ab 0)
   have hw : writeRWRegions rw0 (ab 0) (Arm64.leBytes64 rb.x0) = some rw1 := by
     simp only [rw0, rw1, writeRWRegions, RWRegion.uninit, BitVec.sub_self, BitVec.toNat_ofNat,
-      Nat.zero_mod, List.length_replicate, Carbon.Pure.leBytes64_length, Nat.zero_add,
+      Nat.zero_mod, List.length_replicate, AtomSep.Pure.leBytes64_length, Nat.zero_add,
       show (8 ≤ 16) = true by decide, decide_true, ↓reduceIte,
       writeOptSlice, List.take_zero, List.nil_append, List.length_map, List.drop_replicate]
   have hr : readStateMem (sepRegionsToMem []) rw1 (ab 0) .X64 = some (Arm64.leBytes64 rb.x0) := by
     simp only [rw1, readStateMem, readRWRegions, BitVec.sub_self, BitVec.toNat_ofNat, Nat.zero_mod,
-      MemWidth.bytes, List.length_append, List.length_map, Carbon.Pure.leBytes64_length,
+      MemWidth.bytes, List.length_append, List.length_map, AtomSep.Pure.leBytes64_length,
       List.length_replicate, show (8 ≤ 8 + 8) = true by decide, decide_true, ↓reduceIte,
       readOptSlice, List.drop_zero]
-    rw [List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-      List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+    rw [List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+      List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
     have hopt : ∀ bs : List (BitVec 8), readOptBytes (bs.map some) = some bs := by
       intro bs; induction bs with | nil => rfl | cons b rest ih => simp [readOptBytes, ih]
     simp [hopt]
@@ -967,7 +967,7 @@ private theorem wpOps_pureOnly_and_writeSlice_smoke
     (callees : CalleeEnv) (ab : AllocaId → BitVec 64)
     (a b : BitVec 64) (P : SepProp) (bs patch : List (BitVec 8)) (off : Nat)
     (hle : off + patch.length ≤ bs.length) :
-    (Carbon.Pure.writeSlice bs off patch).length = bs.length ∧
+    (AtomSep.Pure.writeSlice bs off patch).length = bs.length ∧
     wpOps callees ab [.pure .add64 [0, 1], .pure .xor64 [0, 1]] [.i64 a, .i64 b] P
       (fun env' _ => env' = evalPureOnlyOps callees.symAddr ab
         [.pure .add64 [0, 1], .pure .xor64 [0, 1]] [.i64 a, .i64 b]) :=

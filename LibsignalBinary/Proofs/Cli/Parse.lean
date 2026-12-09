@@ -48,8 +48,8 @@ public section
 namespace LibsignalBinary.Proofs.Cli.Parse
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (AbiCallOk SepProp SepPersistent Dfrac)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.RustStd (
   finishGrowFreshSpec finishGrowReallocSpec doReserveFreshSpec doReserveGrowSpec

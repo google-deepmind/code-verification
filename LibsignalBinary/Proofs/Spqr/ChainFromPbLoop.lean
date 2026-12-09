@@ -37,13 +37,13 @@ namespace LibsignalBinary.Proofs.Spqr.ChainFromPbLoop
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Entails Reaches ReachesAt
   ptsTo regsOwn
   sepExists_intro sepExists_sepConj_left sepConj_mono sepConj_mono_left
   pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoVerification.LibsignalSpqrV1 (
@@ -182,7 +182,7 @@ theorem fromPb_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
     (spF pbPtr sretPtr bufPtr nrBufPtr : BitVec 64)
     (nrCap N physAvail slotsAvail freeStackNeed : Nat)
-    (rbRef : Carbon.MachineRegs)
+    (rbRef : AtomSep.MachineRegs)
     (hpl : SpqrChainPlacement pl)
     (hcode : ctx ⊢ CodeAtomLoaded chainFromPbAtom pl)
     (hdealloc : ∀ (ptr : BitVec 64) (req pa sa : Nat),
@@ -191,7 +191,7 @@ theorem fromPb_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hsp_al : spF.toNat % 16 = 0) (hsp_bnd : spF.toNat + 192 ≤ 2 ^ 64)
     (hN_lt63 : N * 112 < 2 ^ 63) (hbuf_bnd : bufPtr.toNat + N * 112 ≤ 2 ^ 64) :
     ∀ (ep : ChainEpochPB) (rest : List ChainEpochPB) (i : Nat)
-      (sp0Bs : List (BitVec 8)) (rb : Carbon.MachineRegs),
+      (sp0Bs : List (BitVec 8)) (rb : AtomSep.MachineRegs),
       i + (ep :: rest).length = N →
       sp0Bs.length = 8 →
       rb.sp = spF → rb.x29 = spF + 0x60#64 →
@@ -201,7 +201,7 @@ theorem fromPb_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       ReachesAt onExit (pl.atomAddr chainFromPbAtom.id + 0x88#64)
         (pl.atomAddr chainFromPbAtom.id + 0x318#64)
         (ctx ∗ regsOwn rb ∗
-          Carbon.StackBelow spF freeStackNeed ∗
+          AtomSep.StackBelow spF freeStackNeed ∗
           ptsTo spF .full sp0Bs ∗
           ptsTo (spF + 8#64) .full (leBytes64 (bufPtr + BitVec.ofNat 64 (N * 112))) ∗
           ptsTo (spF + 0x30#64) .full (leBytes64 pbPtr) ∗
@@ -210,7 +210,7 @@ theorem fromPb_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           ptsTo (spF + 0x58#64) .full (leBytes64 bufPtr) ∗
           ChainEpochPBSliceOwn m.Block (bufPtr + BitVec.ofNat 64 (i * 112)) .full (ep :: rest) ∗
           m.Heap physAvail slotsAvail)
-        (ctx ∗ Carbon.StackBelow spF freeStackNeed ∗
+        (ctx ∗ AtomSep.StackBelow spF freeStackNeed ∗
           FromPbAt318 m.Heap m.Block spF pbPtr sretPtr bufPtr nrBufPtr
             nrCap i N physAvail slotsAvail (ep :: rest) rbRef)
   | ep, rest, i, sp0Bs, rb, hiN, hsp0, hsp, hx29, hx11, hx8, hx25, hsimd => by
@@ -230,7 +230,7 @@ theorem fromPb_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     conv in regsOwn rb => rw [hrb]
     dsimp only [ChainEpochPBSliceOwn, ChainEpochPBOwn, curPtr]
     dsimp only [curPtr] at hcur_bnd
-    simp only [hcur_bnd, Carbon.pure_true, Carbon.emp_sepConj]
+    simp only [hcur_bnd, AtomSep.pure_true, AtomSep.emp_sepConj]
     cases hsend : ep.send with
     | none =>
       refine reaches_unpack_opt_none m.Block curPtr (by sep_frame; exact Entails.rfl)
@@ -415,7 +415,7 @@ theorem fromPb_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
               unfold FromPbAt318
               rw [linksFromPb_cons_ok hsend hs_ok hrecv hr_ok]
               simp only [Chain.linksFromPb, Except.map, ChainEpochSliceOwn,
-                Carbon.sepConj_emp]
+                AtomSep.sepConj_emp]
               sym_pack_post [rb318, sp0Bs]
             | cons e2 rest2 =>
               have hi1_lt : i + 1 < N := by

@@ -1,45 +1,48 @@
 # Computational Security Proof
 
-This is the entry document for the computational security proof of libsignal's one-to-one session.
-The arguments are based on ACD19: Alwen, Coretti, Dodis, "The Double Ratchet: Security Notions,
-Proofs, and Modularization for the Signal Protocol" (ePrint 2018/1037, version 2020-02-21). Paper
-items are cited as "ACD19 Thm 6", "ACD19 Fig. 2", "ACD19 §5.2".
+This directory documents the computational security proof of `libsignal`'s one-to-one session
+(PQXDH + Double Ratchet + SPQR V1) and the compiled AArch64 `libsignal-cli` ELF binary.
 
-For the PQXDH handshake and end-to-end composition, items are also cited from
-FG24: Fiedler, Günther, "Security Analysis of Signal's PQXDH Handshake" (ePrint 2024/702); BJKS24:
-Bhargavan, Jacomme, Kiefer, Schmidt, "Formal verification of the PQXDH Post-Quantum key agreement
-protocol for end-to-end secure messaging" (USENIX Security 2024) and its CryptoVerif model
-`PQXDH.m4.ocv`; and Signal's "The PQXDH Key Agreement Protocol" (Revision 3, 2024). The promoted
-headlines in `Computational/Theorems/` cover the classical (`-D DH`) parts of FG24 (Thm 5.1) and
-BJKS24 (Thms 2, 5, 6) ([DEV-PQ19](DEVIATIONS.md#dev-pq19)); standard-model Tier-1 post-quantum
-harvest-now-decrypt-later (`-D KEM` HNDL) specifications and proofs now live under
+Literature citations throughout these documents refer to:
+- **ACD19**: Alwen, Coretti, Dodis, "The Double Ratchet: Security Notions, Proofs, and
+  Modularization for the Signal Protocol" (ePrint 2018/1037, version 2020-02-21), cited as
+  "ACD19 Thm 6", "ACD19 Fig. 2", "ACD19 §5.2".
+- **FG24**: Fiedler, Günther, "Security Analysis of Signal's PQXDH Handshake" (ePrint 2024/702).
+- **BJKS24**: Bhargavan, Jacomme, Kiefer, Schmidt, "Formal verification of the PQXDH Post-Quantum
+  key agreement protocol for end-to-end secure messaging" (USENIX Security 2024) and its
+  CryptoVerif model `PQXDH.m4.ocv`.
+- Signal's "The PQXDH Key Agreement Protocol" (Revision 3, 2024).
+
+The nine headline theorems in `Computational/Theorems/` prove classical (`-D DH`) security
+([DEV-PQ19](DEVIATIONS.md#dev-pq19)). Standard-model post-quantum harvest-now-decrypt-later
+(`-D KEM` HNDL) specifications and proofs also live in the repository under
 `Computational/Specifications/Assumptions/HndlAssumptions.lean`,
 `Computational/Specifications/Pqxdh/Security/HeadlineHndlClean.lean`, and
-`Computational/Proofs/Hndl/**` (pending side-by-side promotion).
+`Computational/Proofs/Hndl/`.
 
-| Document | What it gives you |
+## Documentation Index
+
+| Document | Contents |
 |---|---|
-| this file | where things are, and an index of the other documents |
-| [`../Specifications/REVIEW_GUIDE.md`](../Specifications/REVIEW_GUIDE.md) | 10-minute human reviewer's guide: timed checklist, verified `(t, ε) → (t', ε')` bounds, disproof contract, and PR rollout map |
-| [`../Specifications/README.md`](../Specifications/README.md) | top-down Reader's Map of `Computational/Specifications/` and exact promoted-vs-legacy closure partition |
-| [`../Specifications/Complexity/README.md`](../Specifications/Complexity/README.md) | Word-RAM complexity model, side-conditions, overhead formulas, and Curve25519 numerical regimes |
-| [`READING_THE_THEOREMS.md`](READING_THE_THEOREMS.md) | how to read the Lean security statements in concrete-security notation, worked through on Lemma 1 (`PqxdhKeyIndSecureδ`) |
-| [`TRUSTED_BASE.md`](TRUSTED_BASE.md) | the three tiers of the trusted base, with exact numbers and a reading list |
-| [`DEVIATIONS.md`](DEVIATIONS.md) | every place where the Lean differs from ACD19, one entry per ID |
-| [`docs/PAPER_MAP.md`](../../docs/PAPER_MAP.md) | the project paper, section by section, with the Lean names that formalize it |
-| [`GLOSSARY.md`](GLOSSARY.md) | paper notation, libsignal terms, Lean notation, and older project names |
-| [`REDUCTION_DSL_TUTORIAL.md`](REDUCTION_DSL_TUTORIAL.md) | the reduction DSL `ReductionDsl`: syntax, costs, worked examples, proof tips |
-| [`PQXDH.md`](PQXDH.md) | the libsignal PQXDH code paths the model follows, and the PQXDH bound evaluated term by term at deployment parameters |
+| [`READING_THE_THEOREMS.md`](READING_THE_THEOREMS.md) | Cryptographer's guide to reading the nine computational theorems in concrete-security notation |
+| [`TRUSTED_BASE.md`](TRUSTED_BASE.md) | Trusted computing base audit: the three tiers, closure reproduction, and human review obligations |
+| [`DEVIATIONS.md`](DEVIATIONS.md) | Complete catalogue of every `DEV-*` difference from ACD19, FG24, BJKS24, and `libsignal` |
+| [`PQXDH.md`](PQXDH.md) | `libsignal` v0.105.4 PQXDH code paths and term-by-term bound evaluation at `deploymentSetup` |
+| [`GLOSSARY.md`](GLOSSARY.md) | Paper notation, `libsignal` terminology, Lean/VCVio symbols, and former project names |
+| [`REDUCTION_DSL_TUTORIAL.md`](REDUCTION_DSL_TUTORIAL.md) | Tutorial on `ReductionDsl`, the proof-internal reduction IR (outside the headline trusted base) |
+| [`../Specifications/README.md`](../Specifications/README.md) | Directory map of `Computational/Specifications/` and which files define each theorem |
+| [`../Specifications/REVIEW_GUIDE.md`](../Specifications/REVIEW_GUIDE.md) | Reviewer's checklist, verified concrete parameter regimes, and contrapositive disproof contract |
+| [`../Specifications/Complexity/README.md`](../Specifications/Complexity/README.md) | Word-RAM adversary model, machine side-conditions, overhead formulas, and Curve25519 numerical regimes |
+| [`docs/PAPER_MAP.md`](../../docs/PAPER_MAP.md) | Section-by-section map from the project paper to Lean declarations |
 
-Where things are:
+## Repository Layout
 
 | Path | Contents |
 |---|---|
-| `Computational/Theorems/Lemmas.lean` | Lemmas 1–3 of the paper (PQXDH, single session, composition) and `kyber1024_kem_delta_correct` (concrete Kyber-1024 decapsulation-failure bound) |
-| `Computational/Theorems/Main.lean` | Lemma 4 (the binary refines the model) and the Main Theorem (Theorem 2 of the paper), in lake library `CliElfLib` |
-| `Computational/Specifications/LibsignalCli/HeadlineKeygenClean.lean` | the clean direct-style, L4-decoupled `keygen`-backed Main Theorem (`CliBinaryKeygenSecure`); `keygen`-backed concrete `(t, ε) → (t', ε')` security/refutation corollaries live in `Computational/Specifications/LibsignalCli/ConcreteProfiles.lean`; KEM-generic intermediate (`CliBinaryCorrectAndSecureAnyKem`) lives in `Computational/Specifications/LibsignalCli/HeadlineClean.lean`; Lemma 4's (`CliPqxdhBinaryCorrect`) is in `LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean` |
-| `Computational/Specifications/` | the game, assumptions, reductions, handshake and session specifications |
-| `Computational/Proofs/` | the proofs (checked by Lean; not part of the trusted base) |
-| `Computational/Tests/` | non-vacuity, sanity, consistency and known-answer tests |
+| [`Computational/Theorems/Lemmas.lean`](../Theorems/Lemmas.lean) | Lemmas 1–3 (PQXDH, single session, multi-session composition) and `kyber1024_kem_delta_correct` |
+| [`Computational/Theorems/Main.lean`](../Theorems/Main.lean) | Lemma 4 (binary refinement), Theorems 2a–2b (standard-model and RO-HKDF CLI security), and the two `T_A = 2^64` concrete benchmark corollaries (`CliElfLib`) |
+| `Computational/Specifications/` | Trusted games, cryptographic assumptions, Word-RAM adversary model, and headline statements |
+| `Computational/Proofs/` | Machine-checked proofs and proof-internal intermediate representations (outside the trusted base) |
+| `Computational/Tests/` | Non-vacuity witnesses, compile-time guards, sanity checks, and known-answer tests |
 
-Please see the associated paper, `docs/PAPER_MAP.md`, and the html web site for a gloss of the theorems.
+See [`docs/PAPER_MAP.md`](../../docs/PAPER_MAP.md) for a narrative overview aligned with the paper.

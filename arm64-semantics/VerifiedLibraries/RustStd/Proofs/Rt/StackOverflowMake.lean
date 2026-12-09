@@ -33,8 +33,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 /-- Base address of the merged `std::sys::pal::unix` `.bss` globals atom (`124` B, `8`-byte aligned). -/
@@ -150,27 +150,9 @@ theorem makeHandlerMainSpecAt_gib64 (pl : LinkPlacement) (libcAddr auxvPtr : Bit
   unfold makeHandlerMainSpecAt makeHandlerMainSpec
   simp only [altStackAuxBound, vaSlotsAt_gib64]
 
-@[simp] theorem makeHandlerMainSpecAt_frameX16 (vg : VaGranularity) (pl : LinkPlacement)
-    (libcAddr auxvPtr : BitVec 64) (dqNeed dqPage dqLibc dqAuxv : Dfrac)
-    (auxPairs : List (BitVec 64 × BitVec 64)) :
-    (makeHandlerMainSpecAt vg pl libcAddr auxvPtr dqNeed dqPage dqLibc dqAuxv auxPairs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames makeHandlerMainSpecAt
 
-@[simp] theorem makeHandlerMainSpecAt_frameX30 (vg : VaGranularity) (pl : LinkPlacement)
-    (libcAddr auxvPtr : BitVec 64) (dqNeed dqPage dqLibc dqAuxv : Dfrac)
-    (auxPairs : List (BitVec 64 × BitVec 64)) :
-    (makeHandlerMainSpecAt vg pl libcAddr auxvPtr dqNeed dqPage dqLibc dqAuxv auxPairs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem makeHandlerMainSpec_frameX16 (pl : LinkPlacement) (libcAddr auxvPtr : BitVec 64)
-    (dqNeed dqPage dqLibc dqAuxv : Dfrac) (auxPairs : List (BitVec 64 × BitVec 64)) :
-    (makeHandlerMainSpec pl libcAddr auxvPtr dqNeed dqPage dqLibc dqAuxv auxPairs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem makeHandlerMainSpec_frameX30 (pl : LinkPlacement) (libcAddr auxvPtr : BitVec 64)
-    (dqNeed dqPage dqLibc dqAuxv : Dfrac) (auxPairs : List (BitVec 64 × BitVec 64)) :
-    (makeHandlerMainSpec pl libcAddr auxvPtr dqNeed dqPage dqLibc dqAuxv auxPairs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames makeHandlerMainSpec
 
 theorem altStackDataSize_bounds_at {vg : VaGranularity} {auxPairs : List (BitVec 64 × BitVec 64)}
     (haux : (lookupAuxvFirst auxPairs 51#64).toNat ≤ altStackAuxBound vg) :
@@ -197,33 +179,33 @@ theorem altStackDataSize_bounds_at {vg : VaGranularity} {auxPairs : List (BitVec
     rw [BitVec.toNat_add]
     have h4096 : (4096#64 : BitVec 64).toNat = 4096 := by decide
     rw [h4096, Nat.mod_eq_of_lt (by omega)]
-  have hle_pg := Carbon.le_pageAlignUp (altStackDataSize auxPairs + 4096#64).toNat
+  have hle_pg := AtomSep.le_pageAlignUp (altStackDataSize auxPairs + 4096#64).toNat
   have hpg_hi : altStackTotalPgLen auxPairs ≤ vg.slotBytes := by
     unfold altStackTotalPgLen
     cases vg
-    · have hmono := Carbon.pageAlignUp_mono (m := (altStackDataSize auxPairs + 4096#64).toNat)
+    · have hmono := AtomSep.pageAlignUp_mono (m := (altStackDataSize auxPairs + 4096#64).toNat)
         (n := 2 ^ 36) (by dsimp [altStackAuxBound] at hhi; omega)
-      have heq : Arm64.pageAlignUp (2 ^ 36) = 2 ^ 36 := Carbon.pageAlignUp_eq_self (by decide)
+      have heq : Arm64.pageAlignUp (2 ^ 36) = 2 ^ 36 := AtomSep.pageAlignUp_eq_self (by decide)
       dsimp [VaGranularity.slotBytes]; exact Nat.le_trans hmono (by rw [heq]; decide)
-    · have hmono := Carbon.pageAlignUp_mono (m := (altStackDataSize auxPairs + 4096#64).toNat)
+    · have hmono := AtomSep.pageAlignUp_mono (m := (altStackDataSize auxPairs + 4096#64).toNat)
         (n := 2 ^ 31) (by dsimp [altStackAuxBound] at hhi; omega)
-      have heq : Arm64.pageAlignUp (2 ^ 31) = 2 ^ 31 := Carbon.pageAlignUp_eq_self (by decide)
+      have heq : Arm64.pageAlignUp (2 ^ 31) = 2 ^ 31 := AtomSep.pageAlignUp_eq_self (by decide)
       dsimp [VaGranularity.slotBytes]; exact Nat.le_trans hmono (by rw [heq]; decide)
-    · have hmono := Carbon.pageAlignUp_mono (m := (altStackDataSize auxPairs + 4096#64).toNat)
+    · have hmono := AtomSep.pageAlignUp_mono (m := (altStackDataSize auxPairs + 4096#64).toNat)
         (n := 2 ^ 30) (by dsimp [altStackAuxBound] at hhi; omega)
-      have heq : Arm64.pageAlignUp (2 ^ 30) = 2 ^ 30 := Carbon.pageAlignUp_eq_self (by decide)
+      have heq : Arm64.pageAlignUp (2 ^ 30) = 2 ^ 30 := AtomSep.pageAlignUp_eq_self (by decide)
       dsimp [VaGranularity.slotBytes]; exact Nat.le_trans hmono (by rw [heq]; decide)
-    · have hmono := Carbon.pageAlignUp_mono (m := (altStackDataSize auxPairs + 4096#64).toNat)
+    · have hmono := AtomSep.pageAlignUp_mono (m := (altStackDataSize auxPairs + 4096#64).toNat)
         (n := 2 ^ 29) (by dsimp [altStackAuxBound] at hhi; omega)
-      have heq : Arm64.pageAlignUp (2 ^ 29) = 2 ^ 29 := Carbon.pageAlignUp_eq_self (by decide)
+      have heq : Arm64.pageAlignUp (2 ^ 29) = 2 ^ 29 := AtomSep.pageAlignUp_eq_self (by decide)
       dsimp [VaGranularity.slotBytes]; exact Nat.le_trans hmono (by rw [heq]; decide)
-    · have hmono := Carbon.pageAlignUp_mono (m := (altStackDataSize auxPairs + 4096#64).toNat)
+    · have hmono := AtomSep.pageAlignUp_mono (m := (altStackDataSize auxPairs + 4096#64).toNat)
         (n := 2 ^ 28) (by dsimp [altStackAuxBound] at hhi; omega)
-      have heq : Arm64.pageAlignUp (2 ^ 28) = 2 ^ 28 := Carbon.pageAlignUp_eq_self (by decide)
+      have heq : Arm64.pageAlignUp (2 ^ 28) = 2 ^ 28 := AtomSep.pageAlignUp_eq_self (by decide)
       dsimp [VaGranularity.slotBytes]; exact Nat.le_trans hmono (by rw [heq]; decide)
-    · have hmono := Carbon.pageAlignUp_mono (m := (altStackDataSize auxPairs + 4096#64).toNat)
+    · have hmono := AtomSep.pageAlignUp_mono (m := (altStackDataSize auxPairs + 4096#64).toNat)
         (n := 2 ^ 26) (by dsimp [altStackAuxBound] at hhi; omega)
-      have heq : Arm64.pageAlignUp (2 ^ 26) = 2 ^ 26 := Carbon.pageAlignUp_eq_self (by decide)
+      have heq : Arm64.pageAlignUp (2 ^ 26) = 2 ^ 26 := AtomSep.pageAlignUp_eq_self (by decide)
       dsimp [VaGranularity.slotBytes]; exact Nat.le_trans hmono (by rw [heq]; decide)
   exact ⟨hlo, hhi, hadd, by omega, by unfold altStackTotalPgLen; omega, hpg_hi⟩
 

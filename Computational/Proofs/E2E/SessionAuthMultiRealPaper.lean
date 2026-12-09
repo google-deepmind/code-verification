@@ -148,6 +148,14 @@ private theorem healedBy_afterCorr_false {St M C : Type} (g : GameState St M C) 
   apply healedBy_leak_false
   cases P <;> omega
 
+
+private theorem healedBy_afterCorr_false_of_false {St Msg C : Type} {g : GameState St Msg C}
+    {Δ t : ℕ} (P : Party) (h : healedBy g.tL Δ t = false) :
+    healedBy (g.afterCorr P).tL Δ t = false := by
+  unfold GameState.afterCorr
+  exact healedBy_leak_mono_false g _ Δ t h
+
+
 private theorem healedBy_epMgmt_false {St M C : Type} (g s₁ : GameState St M C)
     (Δ qep : ℕ) (P : Party) (fresh : Bool) (t : ℕ)
     (hep : g.epMgmt Δ qep P fresh = some s₁)
@@ -504,6 +512,56 @@ private theorem leOne_slot_abort_terminal {KC KR Γ T Sig SS RS M E CCoins K I :
       simp only [simulateQ_pure, pure_bind]
       exact ih (haltAnsDF qry)
 
+
+private abbrev SlotES (Pt : Type) (ℓ : ℕ) :=
+  EStateSlot (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
+    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32) (BitVec 256) Pt
+
+private abbrev MultiES (Pt : Type) (ℓ : ℕ) :=
+  EState (VP (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
+    (RatchetSenderState (BitVec 256) ⊕ ℕ) (RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ))
+    (LibsignalMsgPublicPart × Plain ℓ) (Header Pt × ℕ × LibsignalCiphertextWithSalt32)
+    (FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32))
+
+private abbrev LocalHSt (Pt : Type) :=
+  LocalSlotState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt
+
+private abbrev MultiHSt (Pt : Type) :=
+  FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32)
+
+private abbrev PaperCtxL (Pt : Type) (ℓ : ℕ) :=
+  Ctx (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
+    (RatchetSenderState (BitVec 256) × Option ℕ)
+    (RatchetReceiverState (BitVec 256) (BitVec 256) × Option ℕ)
+    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+
+private abbrev PaperCtxM (Pt : Type) (ℓ : ℕ) :=
+  Ctx (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
+    (RatchetSenderState (BitVec 256) ⊕ ℕ)
+    (RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ)
+    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+
+private abbrev PaperImpl {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (la : Bool) :=
+  _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
+    (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
+    (lChainPRG C.F) maxForwardJumps (hp 0 0 la)
+
+private abbrev PaperHkL {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (ℓ : ℕ)
+    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
+    (M_sess t : ℕ) (tL : Option ℕ) :=
+  hooksSlotLocal (dhScheme Dh) (rootPRNG C.F encPt)
+    (lFS C protoSignalCodec ℓ encT idOf maxForwardJumps) ⟨true, tL, t⟩ M_sess
+
+private abbrev PaperHkM {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (ℓ : ℕ)
+    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
+    (Δcka t : ℕ) (tL : Option ℕ) (la : Bool) :=
+  hooksFSMulti (dhScheme Dh) (rootPRNG C.F encPt)
+    (lFS C protoSignalCodec ℓ encT idOf maxForwardJumps) Δcka ⟨true, tL, t⟩ false la
+
 /-! ### 3. Synchronized State Invariant `SyncPaperMulti` -/
 
 private structure SyncPaperMulti {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -530,6 +588,7 @@ private structure SyncPaperMulti {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samplea
   htrans_ep : ∀ r ∈ esL.g.trans, r.pos.epoch = r.ct.1.1
   hlf : phase1 = true → esM.h.lfWin = false
   hhealed : phase1 = false → healedBy esL.g.tL (2 + Δcka) t = false
+  htbl_eq : phase1 = false → tblL = tblM
   hidL : ∀ P, (esL.g.st P).id = P
   hidM : ∀ P, (esM.g.st P).id = P
   htcurL : ∀ P, (esL.g.st P).tcur = esL.g.epoch P
@@ -594,24 +653,37 @@ private structure SyncPaperMulti {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samplea
       ((esL.g.st (Party.senderOf t)).tcur < t → ss_i = fs.initSender (ks i)) ∧
       (∀ P ss, (esL.g.st P).vS = some (ss, some i) → ss_i = ss)
 
+private theorem activeSessInv_false_set_sL {Pt : Type} [DecidableEq Pt]
+    {C : Crypto} {ℓ : ℕ} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
+    {k : BitVec 256} {ssLoc : RatchetSenderState (BitVec 256)}
+    {rsLoc : RatchetReceiverState (BitVec 256) (BitVec 256)}
+    {bk : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32)} {sM sL sL' : SessHSt Pt ℓ}
+    (hinv : ActiveSessInv C ℓ encT idOf false k ssLoc rsLoc bk sM sL) :
+    ActiveSessInv C ℓ encT idOf false k ssLoc rsLoc bk sM sL' :=
+  let ⟨stR, h⟩ := hinv
+  ⟨stR, { h with syncRML := fun hp1 => Bool.noConfusion hp1 }⟩
+
+
+
 private theorem syncPaperMulti_to_phase2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {ℓ : ℕ}
     {encPt : Pt → List (BitVec 8)} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
     {Δcka M_sess t : ℕ} {tL : Option ℕ}
     {ks : ℕ → BitVec 256} {bs : ℕ → Bool} {rem : ℕ}
-    {esL : _} {esM : _} {tblM tblL tblL' : ℕ → SessHSt Pt ℓ}
+    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
     (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true rem esL esM tblM tblL)
     (hheal : healedBy esL.g.tL (2 + Δcka) t = false) :
-    SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false rem esL esM tblM tblL' :=
+    SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false rem esL esM tblM tblM :=
   { hsync with
     hlf := fun h => Bool.noConfusion h
     hhealed := fun _ => hheal
+    htbl_eq := fun _ => rfl
     hbook_out := fun i hi =>
       let ⟨hb, hm, _⟩ := hsync.hbook_out i hi
       ⟨hb, hm, fun h => Bool.noConfusion h⟩
     hbook_in := fun i hi =>
       let ⟨ss_i, hinv, hss1, hss2⟩ := hsync.hbook_in i hi
-      ⟨ss_i, activeSessInv_to_phase2 C ℓ encT idOf hinv, hss1, hss2⟩ }
+      ⟨ss_i, activeSessInv_to_phase2 C ℓ encT idOf (sL' := tblM i) hinv, hss1, hss2⟩ }
 
 private theorem SyncPaperMulti.inTransit_ep {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {ℓ : ℕ}
@@ -1679,6 +1751,7 @@ private theorem init_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleable
         htrans_ep := fun _ h => by cases h
         hlf := fun _ => hlfM
         hhealed := fun hp => hp
+        htbl_eq := fun _ => rfl
         hidL := fun P => by cases P <;> rfl
         hidM := fun P => by cases P <;> rfl
         htcurL := fun P => by cases P <;> rfl
@@ -1742,6 +1815,7 @@ private theorem init_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleable
         htrans_ep := fun _ h => by cases h
         hlf := fun _ => rfl
         hhealed := fun hp => hp
+        htbl_eq := fun _ => rfl
         hidL := fun P => by cases P <;> rfl
         hidM := fun P => by cases P <;> rfl
         htcurL := fun P => by cases P <;> rfl
@@ -1916,71 +1990,6 @@ private theorem epochQepInv_accept {St Msg C : Type} {qep : ℕ} {g : GameState 
     rw [Function.update_of_ne hQP]
     exact hqep Q
 
-private theorem activeSessInv_phase1_to_false {Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
-    (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    {phase1 : Bool} {k : BitVec 256} {ss : _} {rs : _} {bk : _} {sM sL : _}
-    (h : ActiveSessInv C ℓ encT idOf phase1 k ss rs bk sM sL) :
-    ActiveSessInv C ℓ encT idOf false k ss rs bk sM sL := by
-  cases phase1
-  · exact h
-  · exact activeSessInv_to_phase2 C ℓ encT idOf h
-
-private def StepPost2 {Pt R : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (ℓ : ℕ)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) (rem : ℕ)
-    (rL : R × EStateSlot (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32) (BitVec 256) Pt)
-    (rM : (R × EState (VP (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256) ⊕ ℕ) (RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ))
-      (LibsignalMsgPublicPart × Plain ℓ) (Header Pt × ℕ × LibsignalCiphertextWithSalt32)
-      (FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32))) ×
-      ((ℕ → Bool) × (ℕ → SessHSt Pt ℓ))) : Prop :=
-  rL.2.abort = true ∨
-  (rL.1 = rM.1.1 ∧
-    ((rL.2.abort = false ∧ rL.2.g.win = true ∧ rM.1.2.abort = false ∧ rM.1.2.g.win = true ∧
-        eraseSt rL.2.g = eraseSt rM.1.2.g) ∨
-     (∃ tblM' tblL', rM.2 = (fun _ => false, tblM') ∧ EpochQepInv qep rL.2.g ∧
-        SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false rem rL.2 rM.1.2 tblM' tblL')))
-
-private def StepPost3 {Pt R : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (ℓ : ℕ)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) (rem : ℕ)
-    (rL : R × EStateSlot (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32) (BitVec 256) Pt)
-    (r₀ r₁ : (R × EState (VP (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256) ⊕ ℕ) (RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ))
-      (LibsignalMsgPublicPart × Plain ℓ) (Header Pt × ℕ × LibsignalCiphertextWithSalt32)
-      (FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32))) ×
-      ((ℕ → Bool) × (ℕ → SessHSt Pt ℓ))) : Prop :=
-  rL.2.abort = true ∨
-  (r₁.1.2.abort = true ∧ r₁.1.2.h.lfWin = true) ∨
-  (rL.1 = r₀.1.1 ∧ rL.2.abort = false ∧ rL.2.g.win = true ∧ r₀.1.2.abort = false ∧ r₀.1.2.g.win = true ∧
-    eraseSt rL.2.g = eraseSt r₀.1.2.g) ∨
-  (rL.1 = r₀.1.1 ∧ ∃ tblM' tblL', r₀.2 = (fun _ => false, tblM') ∧ EpochQepInv qep rL.2.g ∧
-    SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false rem rL.2 r₀.1.2 tblM' tblL') ∨
-  (rL.1 = r₀.1.1 ∧ rL.1 = r₁.1.1 ∧ r₁.1.2 = r₀.1.2 ∧
-    ∃ tblM' tblL', r₀.2 = (fun _ => false, tblM') ∧ r₁.2 = (fun _ => false, tblL') ∧ EpochQepInv qep rL.2.g ∧
-      SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true rem rL.2 r₀.1.2 tblM' tblL')
-
-private theorem stepPost2_imp_stepPost3 {Pt R : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {ℓ : ℕ}
-    {encPt : Pt → List (BitVec 8)} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
-    {Δcka qep M_sess t : ℕ} {tL : Option ℕ}
-    {ks : ℕ → BitVec 256} {bs : ℕ → Bool} {rem : ℕ}
-    {rL : _} {r₀ r₁ : _}
-    (h : StepPost2 (R := R) C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem rL r₀) :
-    StepPost3 (R := R) C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem rL r₀ r₁ := by
-  rcases h with hab | ⟨heq, hwin | hsync⟩
-  · exact Or.inl hab
-  · rcases hwin with ⟨h1, h2, h3, h4, h5⟩
-    exact Or.inr (Or.inr (Or.inl ⟨heq, h1, h2, h3, h4, h5⟩))
-  · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨heq, hsync⟩)))
 
 @[simp]
 private theorem liftH_run {ι : Type} {tspec : OracleSpec.{0, 0} ι}
@@ -2009,453 +2018,6 @@ private theorem challE_auth_run {ι : Type} {tspec : OracleSpec.{0, 0} ι}
         challAllowedIn_auth_false t (s₁.epoch P)
       simp [hch, StateT.run_pure]
 
-private theorem corrEPaper_coupled_phase2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (hvg : lastLeakGuessAdmissible (2 + Δcka) tL t = true)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {phase1 : Bool} {rem : ℕ}
-    (P : Party)
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
-    (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 (rem + 1) esL esM tblM tblL)
-    (hheal_after : esL.g.corrAllowedPaper P = true →
-      ((⟨true, tL, t⟩ : Mode).policy.leakDoom esL.g (esL.g.afterCorr P) ||
-        (⟨true, tL, t⟩ : Mode).policy.corrDoom esL.g P) = false →
-      healedBy (esL.g.afterCorr P).tL (2 + Δcka) t = false)
-    (hheal_stay : esL.g.corrAllowedPaper P = false → healedBy esL.g.tL (2 + Δcka) t = false) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    Coupled2 (StepPost2 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
-      (simulateQ (keySlotFixedImpl ks)
-        ((corrEPaper (hooksSlotLocal cka prng fs mo M_sess) mo.policy P).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((corrEPaper (hooksFSMulti cka prng fs Δcka mo false false) mo.policy P).run esM)).run
-        (fun _ => false, tblM)) := by
-  intro cka prng fs mo implF
-  unfold corrEPaper
-  have hca_eq : esL.g.corrAllowedPaper P = esM.g.corrAllowedPaper P :=
-    eraseSt_corrAllowedPaper hsync.herase P
-  simp only [StateT.run_bind, StateT.run_get, pure_bind, hsync.habL, hsync.habM,
-    hsync.hwinL, hsync.hwinM, Bool.false_or]
-  by_cases hca : esL.g.corrAllowedPaper P = true
-  · have hcaM : esM.g.corrAllowedPaper P = true := hca_eq.symm.trans hca
-    simp only [hca, hcaM, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    have herase1 : eraseSt (esL.g.afterCorr P) = eraseSt (esM.g.afterCorr P) :=
-      _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_afterCorr hsync.herase P
-    have hdoom_eq :
-        (mo.policy.leakDoom esL.g (esL.g.afterCorr P) || mo.policy.corrDoom esL.g P) =
-        (mo.policy.leakDoom esM.g (esM.g.afterCorr P) || mo.policy.corrDoom esM.g P) := by
-      rw [_root_.CryptoGames.SM.Construction.AuthL11.eraseSt_leakDoom hsync.herase herase1 mo.policy,
-          _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_corrDoom hsync.herase mo.policy P]
-    by_cases hdoom : (mo.policy.leakDoom esL.g (esL.g.afterCorr P) || mo.policy.corrDoom esL.g P) = true
-    · have hdoomM : (mo.policy.leakDoom esM.g (esM.g.afterCorr P) || mo.policy.corrDoom esM.g P) = true :=
-        hdoom_eq.symm.trans hdoom
-      simp only [hdoom, hdoomM, ↓reduceIte, abortE, StateT.run_bind, StateT.run_modify,
-        pure_bind, StateT.run_pure, simulateQ_pure]
-      exact Coupled2.pure (Or.inl rfl)
-    · simp only [Bool.not_eq_true] at hdoom
-      have hdoomM : (mo.policy.leakDoom esM.g (esM.g.afterCorr P) || mo.policy.corrDoom esM.g P) = false :=
-        hdoom_eq.symm.trans hdoom
-      simp only [hdoom, hdoomM, Bool.false_eq_true, ↓reduceIte]
-      have hcd_false : mo.policy.corrDoom esL.g P = false := by
-        cases h : mo.policy.corrDoom esL.g P
-        · rfl
-        · rw [h, Bool.or_true] at hdoom; cases hdoom
-      have hvRt_L : (esL.g.st P).vR t = none := by
-        have hv := hsync.hvR_eq P
-        cases hP : (esL.g.st P).vR t with
-        | none => rfl
-        | some ro =>
-          rw [hP] at hv
-          rcases hv with ⟨_, _, _, _, hle, hP_eq⟩
-          rw [hsync.htcurL P] at hle
-          have hcd_true := corrDoom_of_receiverOf_le esL.g Δcka tL t P hvg hP_eq hle
-          rw [hcd_true] at hcd_false; cases hcd_false
-      have hvRt_M : (esM.g.st P).vR t = none := by
-        have hv := hsync.hvR_eq P; rw [hvRt_L] at hv; exact hv
-      have hrealParty_eq : ∀ (vS : Option (RatchetSenderState (BitVec 256)))
-          (fM : ℕ → Option (RatchetReceiverState (BitVec 256) (BitVec 256))),
-          (∀ ep, ((esL.g.st P).vR ep).map Prod.fst = fM ep) →
-          realParty (esL.g.st P) (esL.g.st P).γ (esL.g.st P).root vS
-            (fun ep => ((esL.g.st P).vR ep).map Prod.fst) =
-          realParty (esM.g.st P) (esM.g.st P).γ (esM.g.st P).root vS fM := by
-        intro vS fM hfM
-        dsimp only [realParty]
-        have hid_eq : (esL.g.st P).id = (esM.g.st P).id := (hsync.hidL P).trans (hsync.hidM P).symm
-        rw [hid_eq, ← hsync.hroot P, ← hsync.hγ P, ← hsync.hckaMsg P, ← hsync.htcurM P, funext hfM]
-      have hheal1 : healedBy (esL.g.afterCorr P).tL (2 + Δcka) t = false := hheal_after hca hdoom
-      have hvS_sync := hsync.hvS P
-      cases hvSL : (esL.g.st P).vS with
-      | none =>
-        rw [hvSL] at hvS_sync
-        dsimp only [hooksSlotLocal, hooksFSMulti, mo]
-        simp only [liftH_run, hvSL, hvS_sync, hvRt_M, StateT.run_bind, StateT.run_pure, pure_bind,
-          StateT.run_modify, Bool.false_eq_true, ↓reduceIte, simulateQ_pure, Option.map_none]
-        apply Coupled2.pure
-        refine Or.inr ⟨congrArg some (hrealParty_eq none _ fun ep => by
-          by_cases hep : ep = t
-          · subst hep; simp [hvRt_L, hvRt_M]
-          · have hv := hsync.hvR_ne P ep hep
-            cases hP : (esL.g.st P).vR ep with
-            | none => rw [hP] at hv; simp [hv]
-            | some ro => rw [hP] at hv; rcases hv with ⟨_, hvM⟩; simp [hvM]),
-          Or.inr ⟨tblM, tblL, rfl, epochQepInv_afterCorr P hqep, ?_⟩⟩
-        refine
-          { habL := hsync.habL, habM := hsync.habM
-            hwinL := hsync.hwinL, hwinM := hsync.hwinM
-            hbL := hsync.hbL, hbM := hsync.hbM
-            herase := herase1
-            htrans_ep := hsync.htrans_ep
-            hlf := fun h => Bool.noConfusion h
-            hhealed := fun _ => hheal1
-            hidL := hsync.hidL, hidM := hsync.hidM
-            htcurL := hsync.htcurL, htcurM := hsync.htcurM
-            hγ := hsync.hγ, hroot := hsync.hroot, hckaMsg := hsync.hckaMsg
-            hvS := hsync.hvS, hvR_hi := hsync.hvR_hi, hvR_ne := hsync.hvR_ne, hvR_eq := hsync.hvR_eq
-            hsess := hsync.hsess, hnodup := hsync.hnodup
-            hlen := Nat.le_trans (Nat.add_le_add_left (Nat.le_succ rem) _) hsync.hlen
-            hused := hsync.hused, htH_empty := hsync.htH_empty
-            htblL_lk := hsync.htblL_lk, htblM_lk := hsync.htblM_lk
-            hcache_ne := hsync.hcache_ne, hcache_lt := hsync.hcache_lt, hcache_eq := hsync.hcache_eq
-            hbook_out := fun i hi =>
-              let ⟨hb, hm, _⟩ := hsync.hbook_out i hi
-              ⟨hb, hm, fun h => Bool.noConfusion h⟩
-            hbook_in := fun i hi =>
-              let ⟨ss_i, hinv, hss1, hss2⟩ := hsync.hbook_in i hi
-              ⟨ss_i, activeSessInv_phase1_to_false C encT idOf hinv, hss1, hss2⟩ }
-      | some so =>
-        rcases so with ⟨ss, optIdx⟩
-        cases optIdx with
-        | none =>
-          rw [hvSL] at hvS_sync
-          dsimp only [hooksSlotLocal, hooksFSMulti, mo]
-          simp only [liftH_run, hvSL, hvS_sync, hvRt_M, StateT.run_bind, StateT.run_pure, pure_bind,
-            StateT.run_modify, Bool.false_eq_true, ↓reduceIte, simulateQ_pure, Option.map_some]
-          apply Coupled2.pure
-          refine Or.inr ⟨congrArg some (hrealParty_eq (some ss) _ fun ep => by
-            by_cases hep : ep = t
-            · subst hep; simp [hvRt_L, hvRt_M]
-            · have hv := hsync.hvR_ne P ep hep
-              cases hP : (esL.g.st P).vR ep with
-              | none => rw [hP] at hv; simp [hv]
-              | some ro => rw [hP] at hv; rcases hv with ⟨_, hvM⟩; simp [hvM]),
-            Or.inr ⟨tblM, tblL, rfl, epochQepInv_afterCorr P hqep, ?_⟩⟩
-          refine
-            { habL := hsync.habL, habM := hsync.habM
-              hwinL := hsync.hwinL, hwinM := hsync.hwinM
-              hbL := hsync.hbL, hbM := hsync.hbM
-              herase := herase1
-              htrans_ep := hsync.htrans_ep
-              hlf := fun h => Bool.noConfusion h
-              hhealed := fun _ => hheal1
-              hidL := hsync.hidL, hidM := hsync.hidM
-              htcurL := hsync.htcurL, htcurM := hsync.htcurM
-              hγ := hsync.hγ, hroot := hsync.hroot, hckaMsg := hsync.hckaMsg
-              hvS := hsync.hvS, hvR_hi := hsync.hvR_hi, hvR_ne := hsync.hvR_ne, hvR_eq := hsync.hvR_eq
-              hsess := hsync.hsess, hnodup := hsync.hnodup
-              hlen := Nat.le_trans (Nat.add_le_add_left (Nat.le_succ rem) _) hsync.hlen
-              hused := hsync.hused, htH_empty := hsync.htH_empty
-              htblL_lk := hsync.htblL_lk, htblM_lk := hsync.htblM_lk
-              hcache_ne := hsync.hcache_ne, hcache_lt := hsync.hcache_lt, hcache_eq := hsync.hcache_eq
-              hbook_out := fun i hi =>
-                let ⟨hb, hm, _⟩ := hsync.hbook_out i hi
-                ⟨hb, hm, fun h => Bool.noConfusion h⟩
-              hbook_in := fun i hi =>
-                let ⟨ss_i, hinv, hss1, hss2⟩ := hsync.hbook_in i hi
-                ⟨ss_i, activeSessInv_phase1_to_false C encT idOf hinv, hss1, hss2⟩ }
-        | some sIdx =>
-          rw [hvSL] at hvS_sync
-          rcases hvS_sync with ⟨hvSM, hsIdx_lt, _, _⟩
-          rcases hsync.hbook_in sIdx hsIdx_lt with ⟨ss_sIdx, hinv_sIdx, hss1, hss2⟩
-          have hss_eq : ss_sIdx = ss := hss2 P ss hvSL
-          subst hss_eq
-          have hinv_f := activeSessInv_phase1_to_false C encT idOf hinv_sIdx
-          rcases activeSessInv_corruptSender C ℓ encT idOf hinv_f with ⟨sM', hcs_eval, hinv'⟩
-          let bk_upd := Function.update esM.h.book sIdx (some { (esM.h.book sIdx).getD {} with sCorr := true })
-          refine Coupled2.eq
-            (mL' := Pure.pure (some (realParty (esL.g.st P) (esL.g.st P).γ (esL.g.st P).root
-              (some ss_sIdx) (fun ep => ((esL.g.st P).vR ep).map Prod.fst)),
-              { esL with g := esL.g.afterCorr P }))
-            (mR' := Pure.pure ((some (realParty (esM.g.st P) (esM.g.st P).γ (esM.g.st P).root
-              (some ss_sIdx) (fun ep => ((esL.g.st P).vR ep).map Prod.fst)),
-              { esM with g := esM.g.afterCorr P, h := { esM.h with book := bk_upd } }),
-              (fun _ => false, Function.update tblM sIdx sM')))
-            ?_ ?_ (Coupled2.pure ?_)
-          · dsimp only [hooksSlotLocal]
-            simp [hvSL, StateT.run_bind, StateT.run_pure, StateT.run_modify, simulateQ_pure]
-          · dsimp only [hooksFSMulti, mo, implF]
-            simp only [liftH_run, hvSM, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
-              simulateQ_bind, bind_assoc, pure_bind]
-            rw [liftFSMulti_corruptSender_eval C encT idOf sIdx esM.h tblM hcs_eval]
-            simp only [hvRt_M, bk_upd, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-              simulateQ_pure, pure_bind, Bool.false_eq_true, ↓reduceIte]
-            congr 5
-            funext ep
-            by_cases hep : ep = t
-            · subst hep; simp [hvRt_L, hvRt_M]
-            · have hv := hsync.hvR_ne P ep hep
-              cases hP : (esL.g.st P).vR ep with
-              | none => rw [hP] at hv; simp [hv]
-              | some ro => rw [hP] at hv; rcases hv with ⟨_, hvM⟩; simp [hvM]
-          · refine Or.inr ⟨congrArg some (hrealParty_eq (some ss_sIdx) _ fun _ => rfl),
-              Or.inr ⟨Function.update tblM sIdx sM', tblL, rfl, epochQepInv_afterCorr P hqep, ?_⟩⟩
-            refine
-              { habL := hsync.habL, habM := hsync.habM
-                hwinL := hsync.hwinL, hwinM := hsync.hwinM
-                hbL := hsync.hbL, hbM := hsync.hbM
-                herase := herase1
-                htrans_ep := hsync.htrans_ep
-                hlf := fun h => Bool.noConfusion h
-                hhealed := fun _ => hheal1
-                hidL := hsync.hidL, hidM := hsync.hidM
-                htcurL := hsync.htcurL, htcurM := hsync.htcurM
-                hγ := hsync.hγ, hroot := hsync.hroot, hckaMsg := hsync.hckaMsg
-                hvS := hsync.hvS, hvR_hi := hsync.hvR_hi, hvR_ne := hsync.hvR_ne, hvR_eq := hsync.hvR_eq
-                hsess := hsync.hsess, hnodup := hsync.hnodup
-                hlen := Nat.le_trans (Nat.add_le_add_left (Nat.le_succ rem) _) hsync.hlen
-                hused := hsync.hused, htH_empty := hsync.htH_empty
-                htblL_lk := hsync.htblL_lk, htblM_lk := hsync.htblM_lk
-                hcache_ne := hsync.hcache_ne, hcache_lt := hsync.hcache_lt, hcache_eq := hsync.hcache_eq
-                hbook_out := fun i hi => by
-                  dsimp only at hi
-                  have hne : i ≠ sIdx := by omega
-                  let ⟨hb, hm, _⟩ := hsync.hbook_out i hi
-                  exact ⟨by dsimp [bk_upd]; rw [Function.update_of_ne hne]; exact hb,
-                         by rw [Function.update_of_ne hne]; exact hm,
-                         fun h => Bool.noConfusion h⟩
-                hbook_in := fun i hi => by
-                  by_cases hi_eq : i = sIdx
-                  · subst hi_eq
-                    refine ⟨ss_sIdx, ?_, hss1, hss2⟩
-                    dsimp [bk_upd]
-                    rw [Function.update_self, Function.update_self]
-                    exact hinv'
-                  · let ⟨ss_i, hinv_i, hss1_i, hss2_i⟩ := hsync.hbook_in i hi
-                    refine ⟨ss_i, ?_, hss1_i, hss2_i⟩
-                    dsimp [bk_upd]
-                    rw [Function.update_of_ne hi_eq, Function.update_of_ne hi_eq]
-                    exact activeSessInv_phase1_to_false C encT idOf hinv_i }
-  · simp only [Bool.not_eq_true] at hca
-    have hcaM : esM.g.corrAllowedPaper P = false := hca_eq.symm.trans hca
-    simp only [hca, hcaM, Bool.not_false, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-    exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM, tblL, rfl, hqep,
-      { (hsync.mono_rem (Nat.le_succ rem)) with
-        hlf := fun h => Bool.noConfusion h
-        hhealed := fun _ => hheal_stay hca
-        hbook_out := fun i hi =>
-          let ⟨hb, hm, _⟩ := hsync.hbook_out i hi
-          ⟨hb, hm, fun h => Bool.noConfusion h⟩
-        hbook_in := fun i hi =>
-          let ⟨ss_i, hinv, hss1, hss2⟩ := hsync.hbook_in i hi
-          ⟨ss_i, activeSessInv_phase1_to_false C encT idOf hinv, hss1, hss2⟩ }⟩⟩)
-
-private theorem corrEPaper_coupled_phase1_stay {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (hvg : lastLeakGuessAdmissible (2 + Δcka) tL t = true)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {rem : ℕ}
-    (P : Party)
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
-    (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true (rem + 1) esL esM tblM tblL)
-    (hheal_true : esL.g.corrAllowedPaper P = true →
-      ((⟨true, tL, t⟩ : Mode).policy.leakDoom esL.g (esL.g.afterCorr P) ||
-        (⟨true, tL, t⟩ : Mode).policy.corrDoom esL.g P) = false →
-      healedBy (esL.g.afterCorr P).tL (2 + Δcka) t = true) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    let implT := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 true)
-    Coupled3 (StepPost3 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
-      (simulateQ (keySlotFixedImpl ks)
-        ((corrEPaper (hooksSlotLocal cka prng fs mo M_sess) mo.policy P).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((corrEPaper (hooksFSMulti cka prng fs Δcka mo false false) mo.policy P).run esM)).run
-        (fun _ => false, tblM))
-      ((simulateQ (pubFsMultiImpl implT)
-        ((corrEPaper (hooksFSMulti cka prng fs Δcka mo false true) mo.policy P).run esM)).run
-        (fun _ => false, tblL)) := by
-  intro cka prng fs mo implF implT
-  unfold corrEPaper
-  have hca_eq : esL.g.corrAllowedPaper P = esM.g.corrAllowedPaper P :=
-    eraseSt_corrAllowedPaper hsync.herase P
-  simp only [StateT.run_bind, StateT.run_get, pure_bind, hsync.habL, hsync.habM,
-    hsync.hwinL, hsync.hwinM, Bool.false_or]
-  by_cases hca : esL.g.corrAllowedPaper P = true
-  · have hcaM : esM.g.corrAllowedPaper P = true := hca_eq.symm.trans hca
-    simp only [hca, hcaM, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    have herase1 : eraseSt (esL.g.afterCorr P) = eraseSt (esM.g.afterCorr P) :=
-      _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_afterCorr hsync.herase P
-    have hdoom_eq :
-        (mo.policy.leakDoom esL.g (esL.g.afterCorr P) || mo.policy.corrDoom esL.g P) =
-        (mo.policy.leakDoom esM.g (esM.g.afterCorr P) || mo.policy.corrDoom esM.g P) := by
-      rw [_root_.CryptoGames.SM.Construction.AuthL11.eraseSt_leakDoom hsync.herase herase1 mo.policy,
-          _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_corrDoom hsync.herase mo.policy P]
-    by_cases hdoom : (mo.policy.leakDoom esL.g (esL.g.afterCorr P) || mo.policy.corrDoom esL.g P) = true
-    · have hdoomM : (mo.policy.leakDoom esM.g (esM.g.afterCorr P) || mo.policy.corrDoom esM.g P) = true :=
-        hdoom_eq.symm.trans hdoom
-      simp only [hdoom, hdoomM, ↓reduceIte, abortE, StateT.run_bind, StateT.run_modify,
-        pure_bind, StateT.run_pure, simulateQ_pure]
-      exact Coupled3.pure (Or.inl rfl)
-    · simp only [Bool.not_eq_true] at hdoom
-      have hdoomM : (mo.policy.leakDoom esM.g (esM.g.afterCorr P) || mo.policy.corrDoom esM.g P) = false :=
-        hdoom_eq.symm.trans hdoom
-      simp only [hdoom, hdoomM, Bool.false_eq_true, ↓reduceIte]
-      have hheal1 := hheal_true hca hdoom
-      have hcd_false : mo.policy.corrDoom esL.g P = false := by
-        cases h : mo.policy.corrDoom esL.g P
-        · rfl
-        · rw [h, Bool.or_true] at hdoom; cases hdoom
-      have hvRt_L : (esL.g.st P).vR t = none := by
-        have hv := hsync.hvR_eq P
-        cases hP : (esL.g.st P).vR t with
-        | none => rfl
-        | some ro =>
-          rw [hP] at hv
-          rcases hv with ⟨_, _, _, _, hle, hP_eq⟩
-          rw [hsync.htcurL P] at hle
-          have hcd_true := corrDoom_of_receiverOf_le esL.g Δcka tL t P hvg hP_eq hle
-          rw [hcd_true] at hcd_false; cases hcd_false
-      have hvRt_M : (esM.g.st P).vR t = none := by
-        have hv := hsync.hvR_eq P; rw [hvRt_L] at hv; exact hv
-      have hrealParty_eq : ∀ (vS : Option (RatchetSenderState (BitVec 256)))
-          (fM : ℕ → Option (RatchetReceiverState (BitVec 256) (BitVec 256))),
-          (∀ ep, ((esL.g.st P).vR ep).map Prod.fst = fM ep) →
-          realParty (esL.g.st P) (esL.g.st P).γ (esL.g.st P).root vS
-            (fun ep => ((esL.g.st P).vR ep).map Prod.fst) =
-          realParty (esM.g.st P) (esM.g.st P).γ (esM.g.st P).root vS fM := by
-        intro vS fM hfM
-        dsimp only [realParty]
-        have hid_eq : (esL.g.st P).id = (esM.g.st P).id := (hsync.hidL P).trans (hsync.hidM P).symm
-        rw [hid_eq, ← hsync.hroot P, ← hsync.hγ P, ← hsync.hckaMsg P, ← hsync.htcurM P, funext hfM]
-      have hvS_sync := hsync.hvS P
-      cases hvSL : (esL.g.st P).vS with
-      | none =>
-        rw [hvSL] at hvS_sync
-        dsimp only [hooksSlotLocal, hooksFSMulti, mo]
-        simp only [liftH_run, hvSL, hvS_sync, hvRt_M, StateT.run_bind, StateT.run_pure, pure_bind,
-          StateT.run_modify, Bool.false_eq_true, ↓reduceIte, simulateQ_pure, Option.map_none]
-        apply Coupled3.pure
-        refine Or.inr (Or.inr (Or.inr (Or.inr ⟨congrArg some (hrealParty_eq none _ fun ep => by
-            by_cases hep : ep = t
-            · subst hep; simp [hvRt_L, hvRt_M]
-            · have hv := hsync.hvR_ne P ep hep
-              cases hP : (esL.g.st P).vR ep with
-              | none => rw [hP] at hv; simp [hv]
-              | some ro => rw [hP] at hv; rcases hv with ⟨_, hvM⟩; simp [hvM]),
-          congrArg some (hrealParty_eq none _ fun ep => by
-            by_cases hep : ep = t
-            · subst hep; simp [hvRt_L, hvRt_M]
-            · have hv := hsync.hvR_ne P ep hep
-              cases hP : (esL.g.st P).vR ep with
-              | none => rw [hP] at hv; simp [hv]
-              | some ro => rw [hP] at hv; rcases hv with ⟨_, hvM⟩; simp [hvM]),
-          rfl, tblM, tblL, rfl, rfl, epochQepInv_afterCorr P hqep, ?_⟩)))
-        exact
-          { (hsync.mono_rem (Nat.le_succ rem)) with
-            habL := hsync.habL, habM := hsync.habM
-            hwinL := hsync.hwinL, hwinM := hsync.hwinM
-            hbL := hsync.hbL, hbM := hsync.hbM
-            herase := herase1
-            hhealed := fun hp => Bool.noConfusion hp }
-      | some so =>
-        rcases so with ⟨ss, optIdx⟩
-        cases optIdx with
-        | none =>
-          rw [hvSL] at hvS_sync
-          dsimp only [hooksSlotLocal, hooksFSMulti, mo]
-          simp only [liftH_run, hvSL, hvS_sync, hvRt_M, StateT.run_bind, StateT.run_pure, pure_bind,
-            StateT.run_modify, Bool.false_eq_true, ↓reduceIte, simulateQ_pure, Option.map_some]
-          apply Coupled3.pure
-          refine Or.inr (Or.inr (Or.inr (Or.inr ⟨congrArg some (hrealParty_eq (some ss) _ fun ep => by
-              by_cases hep : ep = t
-              · subst hep; simp [hvRt_L, hvRt_M]
-              · have hv := hsync.hvR_ne P ep hep
-                cases hP : (esL.g.st P).vR ep with
-                | none => rw [hP] at hv; simp [hv]
-                | some ro => rw [hP] at hv; rcases hv with ⟨_, hvM⟩; simp [hvM]),
-            congrArg some (hrealParty_eq (some ss) _ fun ep => by
-              by_cases hep : ep = t
-              · subst hep; simp [hvRt_L, hvRt_M]
-              · have hv := hsync.hvR_ne P ep hep
-                cases hP : (esL.g.st P).vR ep with
-                | none => rw [hP] at hv; simp [hv]
-                | some ro => rw [hP] at hv; rcases hv with ⟨_, hvM⟩; simp [hvM]),
-            rfl, tblM, tblL, rfl, rfl, epochQepInv_afterCorr P hqep, ?_⟩)))
-          exact
-            { (hsync.mono_rem (Nat.le_succ rem)) with
-              habL := hsync.habL, habM := hsync.habM
-              hwinL := hsync.hwinL, hwinM := hsync.hwinM
-              hbL := hsync.hbL, hbM := hsync.hbM
-              herase := herase1
-              hhealed := fun hp => Bool.noConfusion hp }
-        | some sIdx =>
-          rw [hvSL] at hvS_sync
-          rcases hvS_sync with ⟨_, _, _, hle⟩
-          rw [hsync.htcurL P] at hle
-          rw [healedBy_afterCorr_false esL.g P Δcka t hle] at hheal1
-          cases hheal1
-  · simp only [Bool.not_eq_true] at hca
-    have hcaM : esM.g.corrAllowedPaper P = false := hca_eq.symm.trans hca
-    simp only [hca, hcaM, Bool.not_false, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-    exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM, tblL, rfl, rfl, hqep,
-      hsync.mono_rem (Nat.le_succ rem)⟩))))
-
-private theorem corrEPaper_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (hvg : lastLeakGuessAdmissible (2 + Δcka) tL t = true)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {rem : ℕ}
-    (P : Party)
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
-    (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true (rem + 1) esL esM tblM tblL) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    let implT := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 true)
-    Coupled3 (StepPost3 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
-      (simulateQ (keySlotFixedImpl ks)
-        ((corrEPaper (hooksSlotLocal cka prng fs mo M_sess) mo.policy P).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((corrEPaper (hooksFSMulti cka prng fs Δcka mo false false) mo.policy P).run esM)).run
-        (fun _ => false, tblM))
-      ((simulateQ (pubFsMultiImpl implT)
-        ((corrEPaper (hooksFSMulti cka prng fs Δcka mo false true) mo.policy P).run esM)).run
-        (fun _ => false, tblL)) := by
-  intro cka prng fs mo implF implT
-  by_cases htrans : esL.g.corrAllowedPaper P = true ∧
-      (mo.policy.leakDoom esL.g (esL.g.afterCorr P) || mo.policy.corrDoom esL.g P) = false ∧
-      healedBy (esL.g.afterCorr P).tL (2 + Δcka) t = false
-  · rcases htrans with ⟨hca, hdoom, hheal_f⟩
-    have hc2 := corrEPaper_coupled_phase2 C Dh encPt encT idOf Δcka qep M_sess t tL hvg ks bs P hqep hsync
-      (fun _ _ => hheal_f) (fun hca_f => by rw [hca] at hca_f; cases hca_f)
-    exact Coupled2.to_coupled3_m2 _ hc2 fun _ _ _ => stepPost2_imp_stepPost3
-  · refine corrEPaper_coupled_phase1_stay C Dh encPt encT idOf Δcka qep M_sess t tL hvg ks bs P hqep hsync ?_
-    intro hca hdoom
-    cases hh : healedBy (esL.g.afterCorr P).tL (2 + Δcka) t
-    · exfalso; exact htrans ⟨hca, hdoom, hh⟩
-    · rfl
 
 /-! ### 8. `startSend_coupled3` and `startRecv_coupled3` -/
 
@@ -2659,17 +2221,6 @@ private theorem startRecv_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampl
         exact Coupled3.pure ⟨rfl, rfl, rfl, hbk', rfl, rfl, rfl, rfl, ⟨Tn, Or.inl rfl⟩,
           Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩)⟩
 
-/-! ### 9. `fsSend` and `fsRecv` Hook Couplings -/
-
-private theorem activeSessInv_false_set_sL {Pt : Type} [DecidableEq Pt]
-    {C : Crypto} {ℓ : ℕ} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
-    {k : BitVec 256} {ssLoc : RatchetSenderState (BitVec 256)}
-    {rsLoc : RatchetReceiverState (BitVec 256) (BitVec 256)}
-    {bk : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32)} {sM sL sL' : SessHSt Pt ℓ}
-    (hinv : ActiveSessInv C ℓ encT idOf false k ssLoc rsLoc bk sM sL) :
-    ActiveSessInv C ℓ encT idOf false k ssLoc rsLoc bk sM sL' :=
-  let ⟨stR, h⟩ := hinv
-  ⟨stR, { h with syncRML := fun hp1 => Bool.noConfusion hp1 }⟩
 
 private theorem map_withPub_rejected {ℓ : ℕ} (p : LibsignalMsgPublicPart) :
     withPub p (ReceiveResult.rejected : ReceiveResult (Plain ℓ)) =
@@ -2690,678 +2241,6 @@ private theorem hdr_ct_beq_eq {Pt : Type} [DecidableEq Pt]
   change (h1 == h2 && decide ((n1, c1) = (n2, c2))) = (h1 == h2 && (n1 == n2 && c1 == c2))
   simp [Prod.mk.injEq, hn, hc]
 
-private theorem fsRecv_coupled2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (hD : ∀ k x, C.D k (C.E k x) = x) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka M_sess t ep : ℕ) (tL : Option ℕ) (ks : ℕ → BitVec 256)
-    (ctxL : Ctx (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256) × Option ℕ)
-      (RatchetReceiverState (BitVec 256) (BitVec 256) × Option ℕ)
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-    (ctxM : Ctx (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256) ⊕ ℕ)
-      (RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ)
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-    (P : Party)
-    (hheal_f : ep = t → healedBy ctxM.tL (2 + Δcka) t = false)
-    (hL : LocalSlotState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt)
-    (hM : FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32))
-    (tblM tblL : ℕ → SessHSt Pt ℓ)
-    (rsvL : RatchetReceiverState (BitVec 256) (BitVec 256) × Option ℕ)
-    (rsvM : RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ)
-    (ssLoc : RatchetSenderState (BitVec 256))
-    (hdr : Header Pt) (e : ℕ × LibsignalCiphertextWithSalt32)
-    (recL : Option (Record (LibsignalMsgPublicPart × Plain ℓ) (Header Pt × ℕ × LibsignalCiphertextWithSalt32)))
-    (recM : Option (Record (LibsignalMsgPublicPart × Plain ℓ) (Header Pt × ℕ × LibsignalCiphertextWithSalt32)))
-    (hv : (ep ≠ t ∧ ∃ rs, rsvL = (rs, none) ∧ rsvM = .inl rs) ∨
-      (ep = t ∧ ∃ rsLoc sIdx,
-        rsvL = (rsLoc, some sIdx) ∧ rsvM = .inr sIdx ∧ sIdx < hM.sessions.length ∧
-        ActiveSessInv C ℓ encT idOf false (ks sIdx) ssLoc rsLoc
-          ((hM.book sIdx).getD {}) (tblM sIdx) (tblL sIdx))) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := fsImpl (lIdeal C protoSignalCodec ℓ encT)
-      (lAeadR C protoSignalCodec ℓ encT idOf) (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    Coupled2
-      (fun (rL : Option (Option ((RatchetReceiverState (BitVec 256) (BitVec 256) × Option ℕ) ×
-              ℕ × (LibsignalMsgPublicPart × Plain ℓ))) × LocalSlotState _ _ _ _)
-           (rM : (Option (Option ((RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ) ×
-              ℕ × (LibsignalMsgPublicPart × Plain ℓ))) × FSMultiState _ _ _ _ _) ×
-              ((ℕ → Bool) × (ℕ → SessHSt Pt ℓ))) =>
-        rL.2.usedSlot = hL.usedSlot ∧
-        rL.2.loc.cache = hL.loc.cache ∧ rL.2.loc.table = hL.loc.table ∧ rL.2.loc.sessions = hL.loc.sessions ∧
-        match rsvL with
-        | (rs, none) =>
-          ep ≠ t ∧
-          match fs.receive rs hdr e with
-          | none => rL.1 = some none ∧ rM = ((some none, hM), (fun _ => false, tblM))
-          | some (rs', idxOut, pmOut) =>
-            rL.1 = some (some ((rs', none), idxOut, pmOut)) ∧
-            rM = ((some (some (.inl rs', idxOut, pmOut)), hM), (fun _ => false, tblM))
-        | (rsLoc, some sIdx) =>
-          ep = t ∧
-          ∃ hM' tblM',
-            rM.2 = (fun _ => false, tblM') ∧
-            rM.1.2 = hM' ∧
-            hM'.cache = hM.cache ∧ hM'.table = hM.table ∧
-            hM'.sessions = hM.sessions ∧ hM'.lfWin = hM.lfWin ∧
-            (∀ i, i ≠ sIdx → hM'.book i = hM.book i ∧ tblM' i = tblM i) ∧
-            match fs.receive rsLoc hdr e with
-            | none =>
-              rL.1 = some none ∧ rM.1.1 = some none ∧
-              ActiveSessInv C ℓ encT idOf false (ks sIdx) ssLoc rsLoc
-                ((hM'.book sIdx).getD {}) (tblM' sIdx) (tblL sIdx)
-            | some (rsLoc', idxOut, pmOut) =>
-              rL.1 = some (some ((rsLoc', some sIdx), idxOut, pmOut)) ∧
-              rM.1.1 = some (some (.inr sIdx, idxOut, pmOut)) ∧
-              ActiveSessInv C ℓ encT idOf false (ks sIdx) ssLoc rsLoc'
-                ((hM'.book sIdx).getD {}) (tblM' sIdx) (tblL sIdx))
-      (simulateQ (keySlotFixedImpl ks)
-        (((hooksSlotLocal cka prng fs mo M_sess).fsRecv ctxL P ep rsvL hdr e recL).run hL))
-      ((simulateQ (pubFsMultiImpl implF)
-        (((hooksFSMulti cka prng fs Δcka mo false false).fsRecv ctxM P ep rsvM hdr e recM).run hM)).run
-        (fun _ => false, tblM)) := by
-  intro cka prng fs mo implF
-  rcases hv with ⟨hep, rs, rfl, rfl⟩ | ⟨rfl, rsLoc, sIdx, rfl, rfl, hsIdx_lt, hinv⟩
-  · dsimp only [hooksSlotLocal, hooksFSMulti]
-    cases hrec : fs.receive rs hdr e with
-    | none =>
-      simp only [StateT.run_pure, simulateQ_pure, Option.map_none]
-      exact Coupled2.pure ⟨rfl, rfl, rfl, rfl, hep, rfl, rfl⟩
-    | some o =>
-      rcases o with ⟨rs', idxOut, pmOut⟩
-      simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-        simulateQ_pure, Option.map_some]
-      exact Coupled2.pure ⟨rfl, rfl, rfl, rfl, hep, rfl, rfl⟩
-  · have hheal := hheal_f rfl
-    let bk := (hM.book sIdx).getD {}
-    cases hmatch : bk.fsTrans.find? (fun x => x.2 == (hdr, e)) with
-    | some mEntry =>
-      rcases activeSessInv_deliver C hD signalRoundTripShort_proto ℓ (ell_add_16_lt_rustLenBound hℓ)
-        encT idOf hinv hdr e hmatch with ⟨p, hpub, hdeliv⟩
-      cases hrec : fs.receive rsLoc hdr e with
-      | none =>
-        rw [hrec] at hdeliv
-        rcases hdeliv with ⟨sM', sL', hdelM, _, hinv'⟩
-        let tblM' := Function.update tblM sIdx sM'
-        have hL_eq : simulateQ (keySlotFixedImpl ks)
-            (((hooksSlotLocal cka prng fs mo M_sess).fsRecv ctxL P ep (rsLoc, some sIdx) hdr e recL).run hL) =
-            Pure.pure (some none, hL) := by
-          dsimp only [hooksSlotLocal]; simp [hrec, StateT.run_pure, simulateQ_pure]
-        have hM_eq : ((simulateQ (pubFsMultiImpl implF)
-            (((hooksFSMulti cka prng fs Δcka mo false false).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-            (fun _ => false, tblM)) =
-            Pure.pure ((some none, hM), (fun _ => false, tblM')) := by
-          dsimp only [hooksFSMulti, implF]
-          rw [StateT.run_bind, StateT.run_get]
-          simp only [pure_bind, hdr_ct_beq_eq,
-            show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = some mEntry from hmatch,
-            Option.isNone_some, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_bind, simulateQ_bind,
-            Bool.not_true, Option.isSome_some]
-          rw [liftFSMulti_deliver_some_eval C encT idOf false sIdx hdr e p hpub hM tblM hdelM]
-          simp [map_withPub_rejected, StateT.run_pure, simulateQ_pure, tblM']
-        refine Coupled2.eq hL_eq hM_eq (Coupled2.pure ?_)
-        refine ⟨rfl, rfl, rfl, rfl, rfl, hM, tblM', rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩
-        · intro i hne; simp [tblM', Function.update_of_ne hne]
-        · rw [hrec]
-          exact ⟨rfl, rfl, by simpa [tblM', bk, Function.update_self] using activeSessInv_false_set_sL (sL' := tblL sIdx) hinv'⟩
-      | some o =>
-        rcases o with ⟨rsLoc', idxOut, pmOut⟩
-        rw [hrec] at hdeliv
-        rcases hdeliv with ⟨hm1, sM', sL', hdelM, _, hpm1, hinv'⟩
-        have hpm_eq : (p, pmOut.2) = pmOut := Prod.ext hpm1.symm rfl
-        let bk' : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
-          { bk with fsTrans := bk.fsTrans.filter (·.1 != mEntry.1) }
-        let hM' := { hM with book := Function.update hM.book sIdx (some bk') }
-        let tblM' := Function.update tblM sIdx sM'
-        have hL_eq : simulateQ (keySlotFixedImpl ks)
-            (((hooksSlotLocal cka prng fs mo M_sess).fsRecv ctxL P ep (rsLoc, some sIdx) hdr e recL).run hL) =
-            Pure.pure (some (some ((rsLoc', some sIdx), idxOut, pmOut)),
-              { hL with loc := { hL.loc with lastIdx := some sIdx } }) := by
-          dsimp only [hooksSlotLocal]
-          simp [hrec, StateT.run_modify, simulateQ_pure]
-        have hM_eq : ((simulateQ (pubFsMultiImpl implF)
-            (((hooksFSMulti cka prng fs Δcka mo false false).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-            (fun _ => false, tblM)) =
-            Pure.pure ((some (some (.inr sIdx, idxOut, pmOut)), hM'), (fun _ => false, tblM')) := by
-          dsimp only [hooksFSMulti, implF]
-          rw [StateT.run_bind, StateT.run_get]
-          simp only [pure_bind, hdr_ct_beq_eq,
-            show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = some mEntry from hmatch,
-            Option.isNone_some, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_bind, simulateQ_bind,
-            Bool.not_true, Option.isSome_some]
-          rw [liftFSMulti_deliver_some_eval C encT idOf false sIdx hdr e p hpub hM tblM hdelM]
-          simp [map_withPub_accepted, hpm_eq, StateT.run_modify, StateT.run_pure,
-            simulateQ_pure, hM', tblM', bk', bk]
-        refine Coupled2.eq hL_eq hM_eq (Coupled2.pure ?_)
-        refine ⟨rfl, rfl, rfl, rfl, rfl, hM', tblM', rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩
-        · intro i hne; simp [hM', tblM', Function.update_of_ne hne]
-        · rw [hrec]
-          exact ⟨rfl, rfl, by simpa [hM', tblM', bk', Function.update_self] using activeSessInv_false_set_sL (sL' := tblL sIdx) hinv'⟩
-    | none =>
-      -- Ensure sCorr = true first (either via corruptSenderQuery or already bk.sCorr = true)
-      have hpre_corr : ∃ (hM₁ : FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32))
-          (tblM₁ : ℕ → SessHSt Pt ℓ),
-          hM₁.cache = hM.cache ∧ hM₁.table = hM.table ∧
-          hM₁.sessions = hM.sessions ∧ hM₁.lfWin = hM.lfWin ∧
-          (∀ i, i ≠ sIdx → hM₁.book i = hM.book i ∧ tblM₁ i = tblM i) ∧
-          ((hM₁.book sIdx).getD {}).sCorr = true ∧
-          ((hM₁.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none ∧
-          ActiveSessInv C ℓ encT idOf false (ks sIdx) ssLoc rsLoc
-            ((hM₁.book sIdx).getD {}) (tblM₁ sIdx) (tblL sIdx) ∧
-          ((simulateQ (pubFsMultiImpl implF)
-            (((hooksFSMulti cka prng fs Δcka mo false false).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-            (fun _ => false, tblM)) =
-          ((simulateQ (pubFsMultiImpl implF)
-            ((do
-              let res ← liftFSMulti sIdx (injectQuery (SenderState := RatchetSenderState (BitVec 256))
-                (ReceiverState := RatchetReceiverState (BitVec 256) (BitVec 256))
-                (Message := LibsignalMsgPublicPart × Plain ℓ) hdr e)
-              match res with
-              | none => pure none
-              | some .rejected => pure (some none)
-              | some (.accepted i mo') =>
-                let _ ← get
-                let drop := (Option.map (fun x : ℕ × (Header Pt × (ℕ × LibsignalCiphertextWithSalt32)) => x.1) none).getD i
-                modify fun (s : FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32)) =>
-                  let b := (s.book sIdx).getD {}
-                  let b' : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
-                    { b with fsTrans := b.fsTrans.filter (·.1 != drop) }
-                  { s with book := Function.update s.book sIdx (some b') }
-                match mo', recM with
-                | some m, _ => pure (some (some ((Sum.inr sIdx : RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ), i, m)))
-                | none, some r => pure (some (some ((Sum.inr sIdx : RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ), i, r.msg)))
-                | none, none => pure none).run hM₁)).run (fun _ => false, tblM₁)) := by
-        cases hsc : ((hM.book sIdx).getD {}).sCorr with
-        | true =>
-          refine ⟨hM, tblM, rfl, rfl, rfl, rfl, fun _ _ => ⟨rfl, rfl⟩, hsc, hmatch, hinv, ?_⟩
-          dsimp only [hooksFSMulti]
-          rw [StateT.run_bind, StateT.run_get]
-          simp only [pure_bind, hdr_ct_beq_eq,
-            show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
-            Option.isNone_none, hheal, hsc, Bool.not_true, Bool.not_false, Bool.true_and,
-            Bool.false_and, Bool.false_eq_true, ↓reduceIte, Option.isSome_none,
-            Option.map_none, Option.getD_none]
-          refine congrArg (fun f => ((simulateQ (pubFsMultiImpl implF) ((liftFSMulti sIdx (injectQuery hdr e) >>= f).run _)).run _)) ?_
-          funext res; cases res with
-          | none => rfl
-          | some rr => cases rr with
-            | rejected => rfl
-            | accepted i mo' => cases mo' <;> cases recM <;> rfl
-        | false =>
-          rcases activeSessInv_corruptSender C ℓ encT idOf hinv with ⟨sM₁, hcs_eval, hinv₁⟩
-          let bk₁ : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) := { bk with sCorr := true }
-          let hM₁ := { hM with book := Function.update hM.book sIdx (some bk₁) }
-          let tblM₁ := Function.update tblM sIdx sM₁
-          refine ⟨hM₁, tblM₁, rfl, rfl, rfl, rfl,
-            fun i hne => by simp [hM₁, tblM₁, Function.update_of_ne hne],
-            by simp [hM₁, bk₁, Function.update_self],
-            by simpa [hM₁, bk₁, bk, Function.update_self] using hmatch,
-            by simpa [hM₁, tblM₁, bk₁, bk, Function.update_self] using hinv₁,
-            ?_⟩
-          dsimp only [hooksFSMulti]
-          rw [StateT.run_bind, StateT.run_get]
-          simp only [pure_bind, hdr_ct_beq_eq,
-            show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
-            Option.isNone_none, hheal, hsc, Bool.not_false, Bool.not_true, Bool.true_and,
-            Bool.false_and, Bool.false_eq_true, ↓reduceIte, Option.isSome_none,
-            Option.map_none, Option.getD_none]
-          rw [StateT.run_bind, simulateQ_bind, StateT.run_bind]
-          rw [liftFSMulti_corruptSender_eval C encT idOf sIdx hM tblM hcs_eval]
-          simp only [pure_bind]
-          rw [StateT.run_bind, StateT.run_modify]
-          simp only [pure_bind, hM₁, tblM₁, bk₁, bk]
-          refine congrArg (fun f => ((simulateQ (pubFsMultiImpl implF) ((liftFSMulti sIdx (injectQuery hdr e) >>= f).run _)).run _)) ?_
-          funext res; cases res with
-          | none => rfl
-          | some rr => cases rr with
-            | rejected => rfl
-            | accepted i mo' => cases mo' <;> cases recM <;> rfl
-      rcases hpre_corr with ⟨hM₁, tblM₁, hc1, ht1, hs1, hlf1, hne1, hsc1, hmatch1, hinv₁, hM_unfold⟩
-      cases hpub : lPubOf protoSignalCodec e.2 with
-      | none =>
-        have hrec_none : fs.receive rsLoc hdr e = none := by
-          dsimp only [fs]; rw [lFS_receive_eq, hpub]
-        have hL_eq : simulateQ (keySlotFixedImpl ks)
-            (((hooksSlotLocal cka prng fs mo M_sess).fsRecv ctxL P ep (rsLoc, some sIdx) hdr e recL).run hL) =
-            Pure.pure (some none, hL) := by
-          dsimp only [hooksSlotLocal]; simp [hrec_none, StateT.run_pure, simulateQ_pure]
-        have hM_eq : ((simulateQ (pubFsMultiImpl implF)
-            (((hooksFSMulti cka prng fs Δcka mo false false).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-            (fun _ => false, tblM)) =
-            Pure.pure ((some none, hM₁), (fun _ => false, tblM₁)) := by
-          rw [hM_unfold]
-          dsimp only [implF]
-          simp only [StateT.run_bind, simulateQ_bind]
-          rw [liftFSMulti_inject_none_eval C encT idOf false sIdx hdr e hpub hM₁ tblM₁]
-          simp [StateT.run_pure, simulateQ_pure]
-        refine Coupled2.eq hL_eq hM_eq (Coupled2.pure ?_)
-        refine ⟨rfl, rfl, rfl, rfl, rfl, hM₁, tblM₁, rfl, rfl, hc1, ht1, hs1, hlf1, hne1, ?_⟩
-        rw [hrec_none]
-        exact ⟨rfl, rfl, hinv₁⟩
-      | some p =>
-        have hinj := activeSessInv_inject_phase2 C ℓ encT idOf hinv₁ hsc1 hdr e hmatch1 p hpub
-        cases hrec : fs.receive rsLoc hdr e with
-        | none =>
-          rw [hrec] at hinj
-          rcases hinj with ⟨sM₂, hinjM, hinv₂⟩
-          let tblM₂ := Function.update tblM₁ sIdx sM₂
-          have hL_eq : simulateQ (keySlotFixedImpl ks)
-              (((hooksSlotLocal cka prng fs mo M_sess).fsRecv ctxL P ep (rsLoc, some sIdx) hdr e recL).run hL) =
-              Pure.pure (some none, hL) := by
-            dsimp only [hooksSlotLocal]; simp [hrec, StateT.run_pure, simulateQ_pure]
-          have hM_eq : ((simulateQ (pubFsMultiImpl implF)
-              (((hooksFSMulti cka prng fs Δcka mo false false).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-              (fun _ => false, tblM)) =
-              Pure.pure ((some none, hM₁), (fun _ => false, tblM₂)) := by
-            rw [hM_unfold]
-            dsimp only [implF]
-            simp only [StateT.run_bind, simulateQ_bind]
-            rw [liftFSMulti_inject_some_eval C encT idOf false sIdx hdr e p hpub hM₁ tblM₁ hinjM]
-            simp [map_withPub_rejected, StateT.run_pure, simulateQ_pure, tblM₂]
-          refine Coupled2.eq hL_eq hM_eq (Coupled2.pure ?_)
-          refine ⟨rfl, rfl, rfl, rfl, rfl, hM₁, tblM₂, rfl, rfl, hc1, ht1, hs1, hlf1, ?_, ?_⟩
-          · intro i hne
-            rcases hne1 i hne with ⟨hb_i, ht_i⟩
-            exact ⟨hb_i, by simp [tblM₂, Function.update_of_ne hne, ht_i]⟩
-          · rw [hrec]
-            exact ⟨rfl, rfl, by simpa [tblM₂, Function.update_self] using hinv₂⟩
-        | some o =>
-          rcases o with ⟨rsLoc', idxOut, pmOut⟩
-          rw [hrec] at hinj
-          rcases hinj with ⟨sM₂, hinjM, hpm1, hinv₂⟩
-          have hpm_eq : (p, pmOut.2) = pmOut := Prod.ext hpm1.symm rfl
-          let bk₂ : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
-            { (hM₁.book sIdx).getD {} with fsTrans := ((hM₁.book sIdx).getD {}).fsTrans.filter (·.1 != idxOut) }
-          let hM₂ := { hM₁ with book := Function.update hM₁.book sIdx (some bk₂) }
-          let tblM₂ := Function.update tblM₁ sIdx sM₂
-          have hL_eq : simulateQ (keySlotFixedImpl ks)
-              (((hooksSlotLocal cka prng fs mo M_sess).fsRecv ctxL P ep (rsLoc, some sIdx) hdr e recL).run hL) =
-              Pure.pure (some (some ((rsLoc', some sIdx), idxOut, pmOut)),
-                { hL with loc := { hL.loc with lastIdx := some sIdx } }) := by
-            dsimp only [hooksSlotLocal]
-            simp [hrec, StateT.run_modify, simulateQ_pure]
-          have hM_eq : ((simulateQ (pubFsMultiImpl implF)
-              (((hooksFSMulti cka prng fs Δcka mo false false).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-              (fun _ => false, tblM)) =
-              Pure.pure ((some (some (.inr sIdx, idxOut, pmOut)), hM₂), (fun _ => false, tblM₂)) := by
-            rw [hM_unfold]
-            dsimp only [implF]
-            simp only [StateT.run_bind, simulateQ_bind]
-            rw [liftFSMulti_inject_some_eval C encT idOf false sIdx hdr e p hpub hM₁ tblM₁ hinjM]
-            simp [map_withPub_accepted, hpm_eq, StateT.run_modify,
-              StateT.run_pure, simulateQ_pure, hM₂, tblM₂, bk₂]
-          refine Coupled2.eq hL_eq hM_eq (Coupled2.pure ?_)
-          refine ⟨rfl, rfl, rfl, rfl, rfl, hM₂, tblM₂, rfl, rfl, hc1, ht1, hs1, hlf1, ?_, ?_⟩
-          · intro i hne
-            rcases hne1 i hne with ⟨hb_i, ht_i⟩
-            exact ⟨by simp [hM₂, Function.update_of_ne hne, hb_i],
-                   by simp [tblM₂, Function.update_of_ne hne, ht_i]⟩
-          · rw [hrec]
-            exact ⟨rfl, rfl, by simpa [hM₂, tblM₂, bk₂, Function.update_self] using hinv₂⟩
-
-private theorem fsRecv_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (hD : ∀ k x, C.D k (C.E k x) = x) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka M_sess t ep : ℕ) (tL : Option ℕ) (ks : ℕ → BitVec 256)
-    (ctxL : Ctx (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256) × Option ℕ)
-      (RatchetReceiverState (BitVec 256) (BitVec 256) × Option ℕ)
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-    (ctxM : Ctx (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256) ⊕ ℕ)
-      (RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ)
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-    (P : Party)
-    (hheal : healedBy ctxM.tL (2 + Δcka) t = true)
-    (hL : LocalSlotState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt)
-    (hM : FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32))
-    (tblM tblL : ℕ → SessHSt Pt ℓ)
-    (rsvL : RatchetReceiverState (BitVec 256) (BitVec 256) × Option ℕ)
-    (rsvM : RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ)
-    (ssLoc : RatchetSenderState (BitVec 256))
-    (hdr : Header Pt) (e : ℕ × LibsignalCiphertextWithSalt32)
-    (recL : Option (Record (LibsignalMsgPublicPart × Plain ℓ) (Header Pt × ℕ × LibsignalCiphertextWithSalt32)))
-    (recM : Option (Record (LibsignalMsgPublicPart × Plain ℓ) (Header Pt × ℕ × LibsignalCiphertextWithSalt32)))
-    (hv : (ep ≠ t ∧ ∃ rs, rsvL = (rs, none) ∧ rsvM = .inl rs) ∨
-      (ep = t ∧ ∃ rsLoc sIdx,
-        rsvL = (rsLoc, some sIdx) ∧ rsvM = .inr sIdx ∧ sIdx < hM.sessions.length ∧
-        ActiveSessInv C ℓ encT idOf true (ks sIdx) ssLoc rsLoc
-          ((hM.book sIdx).getD {}) (tblM sIdx) (tblL sIdx))) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := fsImpl (lIdeal C protoSignalCodec ℓ encT)
-      (lAeadR C protoSignalCodec ℓ encT idOf) (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    let implT := fsImpl (lIdeal C protoSignalCodec ℓ encT)
-      (lAeadR C protoSignalCodec ℓ encT idOf) (lChainPRG C.F) maxForwardJumps (hp 0 0 true)
-    Coupled3
-      (fun (rL : Option (Option ((RatchetReceiverState (BitVec 256) (BitVec 256) × Option ℕ) ×
-              ℕ × (LibsignalMsgPublicPart × Plain ℓ))) × LocalSlotState _ _ _ _)
-           (r₀ r₁ : (Option (Option ((RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ) ×
-              ℕ × (LibsignalMsgPublicPart × Plain ℓ))) × FSMultiState _ _ _ _ _) ×
-              ((ℕ → Bool) × (ℕ → SessHSt Pt ℓ))) =>
-        (r₁.1.1 = none ∧ r₁.1.2.lfWin = true) ∨
-        (rL.2.usedSlot = hL.usedSlot ∧
-          rL.2.loc.cache = hL.loc.cache ∧ rL.2.loc.table = hL.loc.table ∧ rL.2.loc.sessions = hL.loc.sessions ∧
-          r₁.1.2 = r₀.1.2 ∧
-          match rsvL with
-          | (rs, none) =>
-            ep ≠ t ∧
-            match fs.receive rs hdr e with
-            | none =>
-              rL.1 = some none ∧
-              r₀ = ((some none, hM), (fun _ => false, tblM)) ∧
-              r₁ = ((some none, hM), (fun _ => false, tblL))
-            | some (rs', idxOut, pmOut) =>
-              rL.1 = some (some ((rs', none), idxOut, pmOut)) ∧
-              r₀ = ((some (some (.inl rs', idxOut, pmOut)), hM), (fun _ => false, tblM)) ∧
-              r₁ = ((some (some (.inl rs', idxOut, pmOut)), hM), (fun _ => false, tblL))
-          | (rsLoc, some sIdx) =>
-            ep = t ∧
-            ∃ hM' tblM' tblL',
-              r₀ = ((r₀.1.1, hM'), (fun _ => false, tblM')) ∧
-              r₁ = ((r₁.1.1, hM'), (fun _ => false, tblL')) ∧
-              hM'.cache = hM.cache ∧ hM'.table = hM.table ∧
-              hM'.sessions = hM.sessions ∧ hM'.lfWin = hM.lfWin ∧
-              (∀ i, i ≠ sIdx → hM'.book i = hM.book i ∧ tblM' i = tblM i ∧ tblL' i = tblL i) ∧
-              match fs.receive rsLoc hdr e with
-              | none =>
-                rL.1 = some none ∧ r₀.1.1 = some none ∧ r₁.1.1 = some none ∧
-                ActiveSessInv C ℓ encT idOf true (ks sIdx) ssLoc rsLoc
-                  ((hM'.book sIdx).getD {}) (tblM' sIdx) (tblL' sIdx)
-              | some (rsLoc', idxOut, pmOut) =>
-                rL.1 = some (some ((rsLoc', some sIdx), idxOut, pmOut)) ∧
-                r₀.1.1 = some (some (.inr sIdx, idxOut, pmOut)) ∧
-                r₁.1.1 = some (some (.inr sIdx, idxOut, pmOut)) ∧
-                ActiveSessInv C ℓ encT idOf true (ks sIdx) ssLoc rsLoc'
-                  ((hM'.book sIdx).getD {}) (tblM' sIdx) (tblL' sIdx)))
-      (simulateQ (keySlotFixedImpl ks)
-        (((hooksSlotLocal cka prng fs mo M_sess).fsRecv ctxL P ep rsvL hdr e recL).run hL))
-      ((simulateQ (pubFsMultiImpl implF)
-        (((hooksFSMulti cka prng fs Δcka mo false false).fsRecv ctxM P ep rsvM hdr e recM).run hM)).run
-        (fun _ => false, tblM))
-      ((simulateQ (pubFsMultiImpl implT)
-        (((hooksFSMulti cka prng fs Δcka mo false true).fsRecv ctxM P ep rsvM hdr e recM).run hM)).run
-        (fun _ => false, tblL)) := by
-  intro cka prng fs mo implF implT
-  rcases hv with ⟨hep, rs, rfl, rfl⟩ | ⟨rfl, rsLoc, sIdx, rfl, rfl, hsIdx_lt, hinv⟩
-  · dsimp only [hooksSlotLocal, hooksFSMulti]
-    cases hrec : fs.receive rs hdr e with
-    | none =>
-      simp only [StateT.run_pure, simulateQ_pure, Option.map_none]
-      exact Coupled3.pure (Or.inr ⟨rfl, rfl, rfl, rfl, rfl, hep, rfl, rfl, rfl⟩)
-    | some o =>
-      rcases o with ⟨rs', idxOut, pmOut⟩
-      simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-        simulateQ_pure, Option.map_some]
-      exact Coupled3.pure (Or.inr ⟨rfl, rfl, rfl, rfl, rfl, hep, rfl, rfl, rfl⟩)
-  · let bk := (hM.book sIdx).getD {}
-    cases hmatch : bk.fsTrans.find? (fun x => x.2 == (hdr, e)) with
-    | some mEntry =>
-      rcases activeSessInv_deliver C hD signalRoundTripShort_proto ℓ (ell_add_16_lt_rustLenBound hℓ)
-        encT idOf hinv hdr e hmatch with ⟨p, hpub, hdeliv⟩
-      cases hrec : fs.receive rsLoc hdr e with
-      | none =>
-        rw [hrec] at hdeliv
-        rcases hdeliv with ⟨sM', sL', hdelM, hdelL_fn, hinv'⟩
-        have hdelL := hdelL_fn rfl
-        let tblM' := Function.update tblM sIdx sM'
-        let tblL' := Function.update tblL sIdx sL'
-        have hL_eq : simulateQ (keySlotFixedImpl ks)
-            (((hooksSlotLocal cka prng fs mo M_sess).fsRecv ctxL P ep (rsLoc, some sIdx) hdr e recL).run hL) =
-            Pure.pure (some none, hL) := by
-          dsimp only [hooksSlotLocal]; simp [hrec, StateT.run_pure, simulateQ_pure]
-        have h0_eq : ((simulateQ (pubFsMultiImpl implF)
-            (((hooksFSMulti cka prng fs Δcka mo false false).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-            (fun _ => false, tblM)) =
-            Pure.pure ((some none, hM), (fun _ => false, tblM')) := by
-          dsimp only [hooksFSMulti, implF]
-          rw [StateT.run_bind, StateT.run_get]
-          simp only [pure_bind, hdr_ct_beq_eq,
-            show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = some mEntry from hmatch,
-            Option.isNone_some, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_bind, simulateQ_bind,
-            Bool.not_true, Option.isSome_some]
-          rw [liftFSMulti_deliver_some_eval C encT idOf false sIdx hdr e p hpub hM tblM hdelM]
-          simp [map_withPub_rejected, StateT.run_pure, simulateQ_pure, tblM']
-        have h1_eq : ((simulateQ (pubFsMultiImpl implT)
-            (((hooksFSMulti cka prng fs Δcka mo false true).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-            (fun _ => false, tblL)) =
-            Pure.pure ((some none, hM), (fun _ => false, tblL')) := by
-          dsimp only [hooksFSMulti, implT]
-          rw [StateT.run_bind, StateT.run_get]
-          simp only [pure_bind, hdr_ct_beq_eq,
-            show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = some mEntry from hmatch,
-            Option.isNone_some, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_bind, simulateQ_bind,
-            Bool.not_true, Option.isSome_some]
-          rw [liftFSMulti_deliver_some_eval C encT idOf true sIdx hdr e p hpub hM tblL hdelL]
-          simp [map_withPub_rejected, StateT.run_pure, simulateQ_pure, tblL']
-        refine Coupled3.eq hL_eq h0_eq h1_eq (Coupled3.pure (Or.inr ?_))
-        refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hM, tblM', tblL', rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩
-        · intro i hne; simp [tblM', tblL', Function.update_of_ne hne]
-        · rw [hrec]
-          exact ⟨rfl, rfl, rfl, by simpa [tblM', tblL', bk, Function.update_self] using hinv'⟩
-      | some o =>
-        rcases o with ⟨rsLoc', idxOut, pmOut⟩
-        rw [hrec] at hdeliv
-        rcases hdeliv with ⟨hm1, sM', sL', hdelM, hdelL_fn, hpm1, hinv'⟩
-        have hdelL := hdelL_fn rfl
-        have hpm_eq : (p, pmOut.2) = pmOut := Prod.ext hpm1.symm rfl
-        let bk' : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
-          { bk with fsTrans := bk.fsTrans.filter (·.1 != mEntry.1) }
-        let hM' := { hM with book := Function.update hM.book sIdx (some bk') }
-        let tblM' := Function.update tblM sIdx sM'
-        let tblL' := Function.update tblL sIdx sL'
-        have hL_eq : simulateQ (keySlotFixedImpl ks)
-            (((hooksSlotLocal cka prng fs mo M_sess).fsRecv ctxL P ep (rsLoc, some sIdx) hdr e recL).run hL) =
-            Pure.pure (some (some ((rsLoc', some sIdx), idxOut, pmOut)),
-              { hL with loc := { hL.loc with lastIdx := some sIdx } }) := by
-          dsimp only [hooksSlotLocal]
-          simp [hrec, StateT.run_modify, simulateQ_pure]
-        have h0_eq : ((simulateQ (pubFsMultiImpl implF)
-            (((hooksFSMulti cka prng fs Δcka mo false false).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-            (fun _ => false, tblM)) =
-            Pure.pure ((some (some (.inr sIdx, idxOut, pmOut)), hM'), (fun _ => false, tblM')) := by
-          dsimp only [hooksFSMulti, implF]
-          rw [StateT.run_bind, StateT.run_get]
-          simp only [pure_bind, hdr_ct_beq_eq,
-            show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = some mEntry from hmatch,
-            Option.isNone_some, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_bind, simulateQ_bind,
-            Bool.not_true, Option.isSome_some]
-          rw [liftFSMulti_deliver_some_eval C encT idOf false sIdx hdr e p hpub hM tblM hdelM]
-          simp [map_withPub_accepted, hpm_eq, StateT.run_modify, StateT.run_pure,
-            simulateQ_pure, hM', tblM', bk', bk]
-        have h1_eq : ((simulateQ (pubFsMultiImpl implT)
-            (((hooksFSMulti cka prng fs Δcka mo false true).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-            (fun _ => false, tblL)) =
-            Pure.pure ((some (some (.inr sIdx, idxOut, pmOut)), hM'), (fun _ => false, tblL')) := by
-          dsimp only [hooksFSMulti, implT]
-          rw [StateT.run_bind, StateT.run_get]
-          simp only [pure_bind, hdr_ct_beq_eq,
-            show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = some mEntry from hmatch,
-            Option.isNone_some, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_bind, simulateQ_bind,
-            Bool.not_true, Option.isSome_some]
-          rw [liftFSMulti_deliver_some_eval C encT idOf true sIdx hdr e p hpub hM tblL hdelL]
-          simp [map_withPub_accepted, hpm_eq, StateT.run_modify, StateT.run_pure,
-            simulateQ_pure, hM', tblL', bk', bk]
-        refine Coupled3.eq hL_eq h0_eq h1_eq (Coupled3.pure (Or.inr ?_))
-        refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hM', tblM', tblL', rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩
-        · intro i hne; simp [hM', tblM', tblL', Function.update_of_ne hne]
-        · rw [hrec]
-          exact ⟨rfl, rfl, rfl, by simpa [hM', tblM', tblL', bk', Function.update_self] using hinv'⟩
-    | none =>
-      cases hpub : lPubOf protoSignalCodec e.2 with
-      | none =>
-        have hrec_none : fs.receive rsLoc hdr e = none := by
-          dsimp only [fs]; rw [lFS_receive_eq, hpub]
-        have hL_eq : simulateQ (keySlotFixedImpl ks)
-            (((hooksSlotLocal cka prng fs mo M_sess).fsRecv ctxL P ep (rsLoc, some sIdx) hdr e recL).run hL) =
-            Pure.pure (some none, hL) := by
-          dsimp only [hooksSlotLocal]; simp [hrec_none, StateT.run_pure, simulateQ_pure]
-        have h0_eq : ((simulateQ (pubFsMultiImpl implF)
-            (((hooksFSMulti cka prng fs Δcka mo false false).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-            (fun _ => false, tblM)) =
-            Pure.pure ((some none, hM), (fun _ => false, tblM)) := by
-          dsimp only [hooksFSMulti, implF]
-          rw [StateT.run_bind, StateT.run_get]
-          simp only [pure_bind, hdr_ct_beq_eq,
-            show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
-            hheal, Bool.not_true, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_bind, simulateQ_bind, Option.isSome_none]
-          rw [liftFSMulti_inject_none_eval C encT idOf false sIdx hdr e hpub hM tblM]
-          simp [StateT.run_pure, simulateQ_pure]
-        have h1_eq : ((simulateQ (pubFsMultiImpl implT)
-            (((hooksFSMulti cka prng fs Δcka mo false true).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-            (fun _ => false, tblL)) =
-            Pure.pure ((some none, hM), (fun _ => false, tblL)) := by
-          dsimp only [hooksFSMulti, implT]
-          rw [StateT.run_bind, StateT.run_get]
-          simp only [pure_bind, hdr_ct_beq_eq,
-            show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
-            Option.isNone_none, hheal, Bool.not_true, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_bind, simulateQ_bind, Option.isSome_none]
-          rw [liftFSMulti_inject_none_eval C encT idOf true sIdx hdr e hpub hM tblL]
-          simp [StateT.run_pure, simulateQ_pure]
-        refine Coupled3.eq hL_eq h0_eq h1_eq (Coupled3.pure (Or.inr ?_))
-        refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hM, tblM, tblL, rfl, rfl, rfl, rfl, rfl, rfl,
-          fun _ _ => ⟨rfl, rfl, rfl⟩, ?_⟩
-        rw [hrec_none]
-        exact ⟨rfl, rfl, rfl, hinv⟩
-      | some p =>
-        rcases activeSessInv_inject_phase1 C ℓ encT idOf hinv hdr e hmatch p hpub with
-          ⟨msg, sL', hsc_f, hcnt_lt, hinjL⟩ | hinj2
-        · -- Lookahead win on la = true!
-          let rL_val : Option (Option ((RatchetReceiverState (BitVec 256) (BitVec 256) × Option ℕ) ×
-              ℕ × (LibsignalMsgPublicPart × Plain ℓ))) × LocalSlotState _ _ _ _ :=
-            match fs.receive rsLoc hdr e with
-            | none => (some none, hL)
-            | some (rs', i, m) =>
-              (some (some ((rs', some sIdx), i, m)), { hL with loc := { hL.loc with lastIdx := some sIdx } })
-          have hL_eq : simulateQ (keySlotFixedImpl ks)
-              (((hooksSlotLocal cka prng fs mo M_sess).fsRecv ctxL P ep (rsLoc, some sIdx) hdr e recL).run hL) =
-              Pure.pure rL_val := by
-            dsimp only [hooksSlotLocal, rL_val]
-            cases hrec : fs.receive rsLoc hdr e <;>
-              simp [StateT.run_modify, StateT.run_pure, simulateQ_pure]
-          let tblL' := Function.update tblL sIdx sL'
-          have h1_eq : ((simulateQ (pubFsMultiImpl implT)
-              (((hooksFSMulti cka prng fs Δcka mo false true).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-              (fun _ => false, tblL)) =
-              Pure.pure ((none, { hM with lfWin := true }), (fun _ => false, tblL')) := by
-            dsimp only [hooksFSMulti, implT]
-            rw [StateT.run_bind, StateT.run_get]
-            simp only [pure_bind, hdr_ct_beq_eq,
-              show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
-              Option.isNone_none, hheal, Bool.not_true, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-              StateT.run_bind, simulateQ_bind, Option.isSome_none]
-            rw [liftFSMulti_inject_some_eval C encT idOf true sIdx hdr e p hpub hM tblL hinjL]
-            simp [map_withPub_accepted, StateT.run_get, StateT.run_modify, StateT.run_pure,
-              simulateQ_pure, hsc_f, hcnt_lt, tblL']
-          let m₀ := ((simulateQ (pubFsMultiImpl implF)
-            (((hooksFSMulti cka prng fs Δcka mo false false).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-            (fun _ => false, tblM))
-          exact Coupled3.eq hL_eq (bind_pure m₀).symm h1_eq
-            (Coupled3.bind_dummy_m1 m₀ fun _ => Coupled3.pure (Or.inl ⟨rfl, rfl⟩))
-        · cases hrec : fs.receive rsLoc hdr e with
-          | none =>
-            rw [hrec] at hinj2
-            rcases hinj2 with ⟨sM', sL', hinjM, hinjL, hinv'⟩
-            let tblM' := Function.update tblM sIdx sM'
-            let tblL' := Function.update tblL sIdx sL'
-            have hL_eq : simulateQ (keySlotFixedImpl ks)
-                (((hooksSlotLocal cka prng fs mo M_sess).fsRecv ctxL P ep (rsLoc, some sIdx) hdr e recL).run hL) =
-                Pure.pure (some none, hL) := by
-              dsimp only [hooksSlotLocal]; simp [hrec, StateT.run_pure, simulateQ_pure]
-            have h0_eq : ((simulateQ (pubFsMultiImpl implF)
-                (((hooksFSMulti cka prng fs Δcka mo false false).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-                (fun _ => false, tblM)) =
-                Pure.pure ((some none, hM), (fun _ => false, tblM')) := by
-              dsimp only [hooksFSMulti, implF]
-              rw [StateT.run_bind, StateT.run_get]
-              simp only [pure_bind, hdr_ct_beq_eq,
-                show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
-                hheal, Bool.not_true, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-                StateT.run_bind, simulateQ_bind, Option.isSome_none]
-              rw [liftFSMulti_inject_some_eval C encT idOf false sIdx hdr e p hpub hM tblM hinjM]
-              simp [map_withPub_rejected, StateT.run_pure, simulateQ_pure, tblM']
-            have h1_eq : ((simulateQ (pubFsMultiImpl implT)
-                (((hooksFSMulti cka prng fs Δcka mo false true).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-                (fun _ => false, tblL)) =
-                Pure.pure ((some none, hM), (fun _ => false, tblL')) := by
-              dsimp only [hooksFSMulti, implT]
-              rw [StateT.run_bind, StateT.run_get]
-              simp only [pure_bind, hdr_ct_beq_eq,
-                show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
-                Option.isNone_none, hheal, Bool.not_true, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-                StateT.run_bind, simulateQ_bind, Option.isSome_none]
-              rw [liftFSMulti_inject_some_eval C encT idOf true sIdx hdr e p hpub hM tblL hinjL]
-              simp [map_withPub_rejected, StateT.run_pure, simulateQ_pure, tblL']
-            refine Coupled3.eq hL_eq h0_eq h1_eq (Coupled3.pure (Or.inr ?_))
-            refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hM, tblM', tblL', rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩
-            · intro i hne; simp [tblM', tblL', Function.update_of_ne hne]
-            · rw [hrec]
-              exact ⟨rfl, rfl, rfl, by simpa [tblM', tblL', bk, Function.update_self] using hinv'⟩
-          | some o =>
-            rcases o with ⟨rsLoc', idxOut, pmOut⟩
-            rw [hrec] at hinj2
-            rcases hinj2 with ⟨sM', sL', hinjM, hinjL, hcnt_le, hpm1, hinv'⟩
-            have hpm_eq : (p, pmOut.2) = pmOut := Prod.ext hpm1.symm rfl
-            have hnlf : ¬ (((hM.book sIdx).getD {}).sCorr = false ∧ ((hM.book sIdx).getD {}).fsCount < idxOut) :=
-              fun ⟨hsc, hlt⟩ => Nat.not_lt.mpr (hcnt_le hsc) hlt
-            let bk' : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
-              { bk with fsTrans := bk.fsTrans.filter (·.1 != idxOut) }
-            let hM' := { hM with book := Function.update hM.book sIdx (some bk') }
-            let tblM' := Function.update tblM sIdx sM'
-            let tblL' := Function.update tblL sIdx sL'
-            have hL_eq : simulateQ (keySlotFixedImpl ks)
-                (((hooksSlotLocal cka prng fs mo M_sess).fsRecv ctxL P ep (rsLoc, some sIdx) hdr e recL).run hL) =
-                Pure.pure (some (some ((rsLoc', some sIdx), idxOut, pmOut)),
-                  { hL with loc := { hL.loc with lastIdx := some sIdx } }) := by
-              dsimp only [hooksSlotLocal]
-              simp [hrec, StateT.run_modify, simulateQ_pure]
-            have h0_eq : ((simulateQ (pubFsMultiImpl implF)
-                (((hooksFSMulti cka prng fs Δcka mo false false).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-                (fun _ => false, tblM)) =
-                Pure.pure ((some (some (.inr sIdx, idxOut, pmOut)), hM'), (fun _ => false, tblM')) := by
-              dsimp only [hooksFSMulti, implF]
-              rw [StateT.run_bind, StateT.run_get]
-              simp only [pure_bind, hdr_ct_beq_eq,
-                show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
-                hheal, Bool.not_true, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-                StateT.run_bind, simulateQ_bind, Option.isSome_none]
-              rw [liftFSMulti_inject_some_eval C encT idOf false sIdx hdr e p hpub hM tblM hinjM]
-              simp [map_withPub_accepted, hpm_eq, StateT.run_map, StateT.run_modify, StateT.run_pure,
-                simulateQ_pure, hM', tblM', bk', bk]
-            have h1_eq : ((simulateQ (pubFsMultiImpl implT)
-                (((hooksFSMulti cka prng fs Δcka mo false true).fsRecv ctxM P ep (.inr sIdx) hdr e recM).run hM)).run
-                (fun _ => false, tblL)) =
-                Pure.pure ((some (some (.inr sIdx, idxOut, pmOut)), hM'), (fun _ => false, tblL')) := by
-              dsimp only [hooksFSMulti, implT]
-              rw [StateT.run_bind, StateT.run_get]
-              simp only [pure_bind, hdr_ct_beq_eq,
-                show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
-                Option.isNone_none, hheal, Bool.not_true, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-                StateT.run_bind, simulateQ_bind, Option.isSome_none]
-              rw [liftFSMulti_inject_some_eval C encT idOf true sIdx hdr e p hpub hM tblL hinjL]
-              simp [map_withPub_accepted, hpm_eq, StateT.run_get, StateT.run_map, StateT.run_modify, StateT.run_pure,
-                simulateQ_pure,
-                hnlf, hM', tblL', bk', bk]
-            refine Coupled3.eq hL_eq h0_eq h1_eq (Coupled3.pure (Or.inr ?_))
-            refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hM', tblM', tblL', rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩
-            · intro i hne; simp [hM', tblM', tblL', Function.update_of_ne hne]
-            · rw [hrec]
-              exact ⟨rfl, rfl, rfl, by simpa [hM', tblM', tblL', bk', Function.update_self] using hinv'⟩
-
--- End of base slice
 
 /-! ### 7B. `vSend` and `transmitE` Step Couplings -/
 
@@ -3479,134 +2358,6 @@ private theorem hooksFSMulti_startSend_eq {Pt : Type} [DecidableEq Pt] [Sampleab
       fun coins => (hooksFSMulti cka prng fs Δcka mo gMain la).startSend ctx P ep γ σ (some coins)) := by
   cases r <;> (dsimp only [hooksFSMulti]; simp only [pure_bind])
 
-private theorem fsSend_inr_phase2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka : ℕ) (mo : Mode)
-    (ctx : Ctx (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256) ⊕ ℕ) (RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ)
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-    (P : Party) (ep : ℕ) (sIdx : ℕ)
-    {k : BitVec 256} {ssLoc : RatchetSenderState (BitVec 256)}
-    {rsLoc : RatchetReceiverState (BitVec 256) (BitVec 256)}
-    (hM₁ : FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32))
-    (tblM₁ tblL₁ : ℕ → SessHSt Pt ℓ)
-    (hinv : ActiveSessInv C ℓ encT idOf false k ssLoc rsLoc ((hM₁.book sIdx).getD {}) (tblM₁ sIdx) (tblL₁ sIdx))
-    (hdr : Header Pt) (pm : LibsignalMsgPublicPart × Plain ℓ) (hshort : pm.1.shortB = true) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    let o := fs.send ssLoc hdr pm
-    ∃ bk_sIdx sM' sL',
-      (simulateQ (pubFsMultiImpl implF)
-        (((hooksFSMulti cka prng fs Δcka mo false false).fsSend ctx P ep (.inr sIdx) hdr pm none).run hM₁)).run
-        (fun _ => false, tblM₁) =
-      Pure.pure ((some (.inr sIdx, o.2), { hM₁ with book := Function.update hM₁.book sIdx (some bk_sIdx) }),
-        (fun _ => false, Function.update tblM₁ sIdx sM')) ∧
-      ActiveSessInv C ℓ encT idOf false k o.1 rsLoc bk_sIdx sM' sL' := by
-  intro cka prng fs implF o
-  dsimp only [hooksFSMulti]
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  by_cases hcs_cond : (!(ctx.safeCh (2 + Δcka) P) && !((hM₁.book sIdx).getD {}).sCorr) = true
-  · simp only [hcs_cond, ↓reduceIte, Bool.false_eq_true, StateT.run_bind, simulateQ_bind]
-    rcases activeSessInv_corruptSender C ℓ encT idOf hinv with ⟨sM_cs, hcs_eval, hinv_cs⟩
-    let bk0 := (hM₁.book sIdx).getD {}
-    let bk_cs : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) := { bk0 with sCorr := true }
-    let hM_cs := { hM₁ with book := Function.update hM₁.book sIdx (some bk_cs) }
-    let tblM_cs := Function.update tblM₁ sIdx sM_cs
-    have hinv_cs' : ActiveSessInv C ℓ encT idOf false k ssLoc rsLoc
-        ((hM_cs.book sIdx).getD {}) (tblM_cs sIdx) (tblL₁ sIdx) := by
-      dsimp only [hM_cs, tblM_cs, bk_cs, bk0]
-      rw [Function.update_self, Function.update_self]
-      exact hinv_cs
-    rcases activeSessInv_transmit C signalRoundTripShort_proto ℓ
-        (ell_add_16_lt_rustLenBound hℓ) encT idOf hinv_cs' hdr pm hshort with
-      ⟨sM', sL', htx_eval, _, hinv_tx⟩
-    let cnt' := ((hM_cs.book sIdx).getD {}).fsCount + 1
-    let bk_sIdx : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
-      { (hM_cs.book sIdx).getD {} with fsCount := cnt', fsTrans := (cnt', hdr, o.2) :: ((hM_cs.book sIdx).getD {}).fsTrans }
-    refine ⟨bk_sIdx, sM', sL', ?_, hinv_tx⟩
-    rw [liftFSMulti_corruptSender_eval C encT idOf sIdx hM₁ tblM₁ hcs_eval]
-    simp only [pure_bind, StateT.run_bind, StateT.run_modify,
-      Bool.not_true, Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
-    change ((simulateQ (pubFsMultiImpl implF)
-        ((liftFSMulti sIdx (transmitQuery hdr pm)).run hM_cs)).run (fun _ => false, tblM_cs)) >>= _ = _
-    rw [liftFSMulti_transmit_eval C encT idOf false sIdx hdr pm hM_cs tblM_cs htx_eval]
-    simp [o, fs, hM_cs, tblM_cs, bk_cs, bk0, bk_sIdx, cnt', Function.update_idem,
-      StateT.run_modify, StateT.run_pure, simulateQ_pure]
-  · simp only [hcs_cond, Bool.false_eq_true, ↓reduceIte, Bool.not_true,
-      StateT.run_bind, simulateQ_bind]
-    rcases activeSessInv_transmit C signalRoundTripShort_proto ℓ
-        (ell_add_16_lt_rustLenBound hℓ) encT idOf hinv hdr pm hshort with
-      ⟨sM', sL', htx_eval, _, hinv_tx⟩
-    let bk0 := (hM₁.book sIdx).getD {}
-    let cnt' := bk0.fsCount + 1
-    let bk_sIdx : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
-      { bk0 with fsCount := cnt', fsTrans := (cnt', hdr, o.2) :: bk0.fsTrans }
-    refine ⟨bk_sIdx, sM', sL', ?_, hinv_tx⟩
-    rw [liftFSMulti_transmit_eval C encT idOf false sIdx hdr pm hM₁ tblM₁ htx_eval]
-    simp [o, fs, bk0, bk_sIdx, cnt', StateT.run_modify, StateT.run_pure, simulateQ_pure]
-
-private theorem fsSend_inr_phase1 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka : ℕ) (mo : Mode)
-    (ctx : Ctx (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256) ⊕ ℕ) (RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ)
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-    (P : Party) (ep : ℕ) (sIdx : ℕ)
-    (hsafe : ctx.safeCh (2 + Δcka) P = true)
-    {k : BitVec 256} {ssLoc : RatchetSenderState (BitVec 256)}
-    {rsLoc : RatchetReceiverState (BitVec 256) (BitVec 256)}
-    (hM₁ : FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32))
-    (tblM₁ tblL₁ : ℕ → SessHSt Pt ℓ)
-    (hinv : ActiveSessInv C ℓ encT idOf true k ssLoc rsLoc ((hM₁.book sIdx).getD {}) (tblM₁ sIdx) (tblL₁ sIdx))
-    (hdr : Header Pt) (pm : LibsignalMsgPublicPart × Plain ℓ) (hshort : pm.1.shortB = true) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    let implT := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 true)
-    let o := fs.send ssLoc hdr pm
-    ∃ bk_sIdx sM' sL',
-      (simulateQ (pubFsMultiImpl implF)
-        (((hooksFSMulti cka prng fs Δcka mo false false).fsSend ctx P ep (.inr sIdx) hdr pm none).run hM₁)).run
-        (fun _ => false, tblM₁) =
-      Pure.pure ((some (.inr sIdx, o.2), { hM₁ with book := Function.update hM₁.book sIdx (some bk_sIdx) }),
-        (fun _ => false, Function.update tblM₁ sIdx sM')) ∧
-      (simulateQ (pubFsMultiImpl implT)
-        (((hooksFSMulti cka prng fs Δcka mo false true).fsSend ctx P ep (.inr sIdx) hdr pm none).run hM₁)).run
-        (fun _ => false, tblL₁) =
-      Pure.pure ((some (.inr sIdx, o.2), { hM₁ with book := Function.update hM₁.book sIdx (some bk_sIdx) }),
-        (fun _ => false, Function.update tblL₁ sIdx sL')) ∧
-      ActiveSessInv C ℓ encT idOf true k o.1 rsLoc bk_sIdx sM' sL' := by
-  intro cka prng fs implF implT o
-  rcases activeSessInv_transmit C signalRoundTripShort_proto ℓ
-      (ell_add_16_lt_rustLenBound hℓ) encT idOf hinv hdr pm hshort with
-    ⟨sM', sL', htxM, htxL_fn, hinv_tx⟩
-  have htxL := htxL_fn rfl
-  let bk0 := (hM₁.book sIdx).getD {}
-  let cnt' := bk0.fsCount + 1
-  let bk_sIdx : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
-    { bk0 with fsCount := cnt', fsTrans := (cnt', hdr, o.2) :: bk0.fsTrans }
-  refine ⟨bk_sIdx, sM', sL', ?_, ?_, hinv_tx⟩
-  · dsimp only [hooksFSMulti]
-    simp only [StateT.run_bind, StateT.run_get, pure_bind, hsafe, Bool.not_true, Bool.false_and,
-      Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
-    rw [liftFSMulti_transmit_eval C encT idOf false sIdx hdr pm hM₁ tblM₁ htxM]
-    simp [o, fs, bk0, bk_sIdx, cnt', StateT.run_modify, StateT.run_pure, simulateQ_pure]
-  · dsimp only [hooksFSMulti]
-    simp only [StateT.run_bind, StateT.run_get, pure_bind, hsafe, Bool.not_true, Bool.false_and,
-      Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
-    rw [liftFSMulti_transmit_eval C encT idOf true sIdx hdr pm hM₁ tblL₁ htxL]
-    simp [o, fs, bk0, bk_sIdx, cnt', StateT.run_modify, StateT.run_pure, simulateQ_pure]
 
 private theorem hbook_after_reg_at_t {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
     {C : Crypto} {Dh : DHFun (BitVec 256) Pt}
@@ -3698,6 +2449,7 @@ private theorem syncPaperMulti_after_record {Pt : Type} [DecidableEq Pt] [Zero P
     (hsess_le : esM.h.sessions.length ≤ hM'.sessions.length)
     (hlf' : phase1' = true → hM'.lfWin = false)
     (hhealed' : phase1' = false → healedBy s₁L.tL (2 + Δcka) t = false)
+    (htbl_eq' : phase1' = false → tblL' = tblM')
     (hbk' : HookBookInv M_sess t tL ks rem hL' hM')
     (htH_empty' : (tL.isSome && decide (t = (⟨true, tL, t⟩ : Mode).tH)) = true →
       (Function.update esL.g.st P stL' (Party.senderOf t)).tcur < t →
@@ -3765,6 +2517,7 @@ private theorem syncPaperMulti_after_record {Pt : Type} [DecidableEq Pt] [Zero P
         · rw [hs₁_trans] at hmem; exact hsync.htrans_ep r hmem
       hlf := hlf'
       hhealed := hhealed'
+      htbl_eq := htbl_eq'
       hidL := fun Q => by
         dsimp [GameState.record]; rw [hs₁_stL]
         by_cases hQ : Q = P
@@ -3904,1069 +2657,6 @@ private theorem hooksFSMulti_startSend_some_eq {Pt : Type} [DecidableEq Pt] [Sam
         match idx? with | none => .inl (fs.initSender k) | some sIdx => .inr sIdx)) := by
   dsimp only [hooksFSMulti]
   simp only [pure_bind, bind_assoc]; rfl
-private theorem transmitE_coupled_phase2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {phase1 : Bool} {rem : ℕ}
-    (qry : Party × (LibsignalMsgPublicPart × Plain ℓ) × Option (BitVec 256))
-    (hshort : qry.2.1.1.shortB = true)
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
-    (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 (rem + 1) esL esM tblM tblL)
-    (hheal_none : esL.g.epMgmt (2 + Δcka) qep qry.1 qry.2.2.isSome = none →
-      healedBy esL.g.tL (2 + Δcka) t = false)
-    (hheal_some : ∀ s₁L, esL.g.epMgmt (2 + Δcka) qep qry.1 qry.2.2.isSome = some s₁L →
-      (⟨true, tL, t⟩ : Mode).policy.leakDoom esL.g s₁L = false →
-      healedBy s₁L.tL (2 + Δcka) t = false) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    Coupled2 (StepPost2 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
-      (simulateQ (keySlotFixedImpl ks)
-        ((transmitE (hooksSlotLocal cka prng fs mo M_sess) (2 + Δcka) qep mo.policy qry).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((transmitE (hooksFSMulti cka prng fs Δcka mo false false) (2 + Δcka) qep mo.policy qry).run esM)).run
-        (fun _ => false, tblM)) := by
-  intro cka prng fs mo implF
-  rcases qry with ⟨P, m, r⟩
-  dsimp only at hshort hheal_none hheal_some
-  unfold transmitE
-  simp only [StateT.run_bind, StateT.run_get, pure_bind, hsync.habL, hsync.habM,
-    hsync.hwinL, hsync.hwinM, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
-  have hep_sync := eraseSt_epMgmt_sync hsync.herase (2 + Δcka) qep P r.isSome
-  cases hepL : esL.g.epMgmt (2 + Δcka) qep P r.isSome with
-  | none =>
-    rw [hepL, Option.map_none] at hep_sync
-    have hepM : esM.g.epMgmt (2 + Δcka) qep P r.isSome = none :=
-      Option.map_eq_none_iff.mp hep_sync.symm
-    simp only [hepM, StateT.run_pure, simulateQ_pure]
-    exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM, tblL, rfl, hqep,
-      { (hsync.mono_rem (Nat.le_succ rem)) with
-        hlf := fun h => Bool.noConfusion h
-        hhealed := fun _ => hheal_none hepL
-        hbook_out := fun i hi =>
-          let ⟨hb, hm, _⟩ := hsync.hbook_out i hi
-          ⟨hb, hm, fun h => Bool.noConfusion h⟩
-        hbook_in := fun i hi =>
-          let ⟨ss_i, hinv, hss1, hss2⟩ := hsync.hbook_in i hi
-          ⟨ss_i, (by cases phase1; exact hinv; exact activeSessInv_to_phase2 C ℓ encT idOf hinv),
-            hss1, hss2⟩ }⟩⟩)
-  | some s₁L =>
-    rw [hepL, Option.map_some] at hep_sync
-    rcases Option.map_eq_some_iff.mp hep_sync.symm with ⟨s₁M, hepM, herase1'⟩
-    have herase1 : eraseSt s₁L = eraseSt s₁M := herase1'.symm
-    simp only [hepM]
-    have hdoom_eq : mo.policy.leakDoom esL.g s₁L = mo.policy.leakDoom esM.g s₁M :=
-      _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_leakDoom hsync.herase herase1 mo.policy
-    by_cases hdoom : mo.policy.leakDoom esL.g s₁L = true
-    · have hdoomM : mo.policy.leakDoom esM.g s₁M = true := hdoom_eq.symm.trans hdoom
-      simp only [hdoom, hdoomM, ↓reduceIte, abortE, StateT.run_bind, StateT.run_modify,
-        pure_bind, StateT.run_pure, simulateQ_pure]
-      exact Coupled2.pure (Or.inl rfl)
-    · simp only [Bool.not_eq_true] at hdoom
-      have hdoomM : mo.policy.leakDoom esM.g s₁M = false := hdoom_eq.symm.trans hdoom
-      simp only [hdoom, hdoomM, Bool.false_eq_true, ↓reduceIte]
-      have hheal1 := hheal_some s₁L hepL hdoom
-      have hs₁_stL := epMgmt_st_eq_of_some hepL
-      have hs₁_stM := epMgmt_st_eq_of_some hepM
-      have hs₁_winL := (epMgmt_win_eq_of_some hepL).trans hsync.hwinL
-      have hs₁_winM := (epMgmt_win_eq_of_some hepM).trans hsync.hwinM
-      have hs₁_bL := (epMgmt_b_eq_of_some hepL).trans hsync.hbL
-      have hs₁_bM := (epMgmt_b_eq_of_some hepM).trans hsync.hbM
-      have hs₁_trans := epMgmt_trans_eq_of_some hepL
-      unfold vSend
-      simp only [hs₁_stL, hs₁_stM, hsync.hidL P, hsync.hidM P, hsync.htcurM P, hsync.htcurL P,
-        hsync.hγ P, hsync.hroot P]
-      by_cases hsends : P.sendsIn (esL.g.epoch P + 1) = true
-      · have hs₁_ep := epMgmt_sendsIn_true hsends hepL
-        have hep'_eq : esL.g.epoch P + 1 = s₁L.epoch P := by
-          rw [hs₁_ep, Function.update_self]
-        have hs₁_ep_other : ∀ Q, Q ≠ P → s₁L.epoch Q = esL.g.epoch Q := by
-          intro Q hQ; rw [hs₁_ep, Function.update_of_ne hQ]
-        have hs₁_ep_mono : esL.g.epoch P ≤ s₁L.epoch P := by omega
-        simp only [hsends, ↓reduceIte]
-        rw [hooksSlotLocal_startSend_eq, hooksFSMulti_startSend_eq]
-        simp only [StateT.run_bind, liftH_run, simulateQ_bind, bind_assoc]
-        refine Coupled2.bind
-          ((sampleOptCoins_coupled3 (impl₀ := implF) (impl₁ := implF) ks r esL.h esM.h
-            (fun _ => false, tblM) (fun _ => false, tblM)).to_coupled2) ?_
-        rintro ⟨coins, hL0⟩ ⟨⟨coinsM, hM0⟩, s0⟩ ⟨_, hcoinsM, _, rfl, rfl, _, rfl, _⟩
-        dsimp only at hcoinsM; subst coinsM
-        dsimp only
-        let cc := cka.send (esL.g.st P).γ coins
-        let ep' := esL.g.epoch P + 1
-        have hempty_arg : ep' = t → (tL.isSome && decide (t = mo.tH)) = true →
-            esL.h.loc.sessions = [] := by
-          intro hep_t htH
-          have hPs : P = Party.senderOf t := by
-            apply party_eq_senderOf_of_sendsIn_true
-            simpa [ep', hep_t] using hsends
-          apply hsync.htH_empty htH
-          rw [← hPs, hsync.htcurL P]
-          omega
-        refine Coupled2.eq
-          (by rw [hooksSlotLocal_startSend_some_eq, StateT.run_bind, simulateQ_bind, bind_assoc])
-          (by rw [hooksFSMulti_startSend_some_eq, StateT.run_bind, simulateQ_bind, StateT.run_bind, bind_assoc]) ?_
-        refine Coupled2.bind
-          ((root_regSessOpt_coupled (impl₀ := implF) (impl₁ := implF) (s₀ := (fun _ => false, tblM))
-            (s₁ := (fun _ => false, tblM)) prng hsync.hookBookInv hempty_arg cc.2.2 (esL.g.st P).root).to_coupled2) ?_
-        rintro ⟨⟨σ', kL, idxL⟩, hL₁⟩ ⟨⟨⟨σM', kM, idxM⟩, hM₁⟩, s₁_st⟩
-          ⟨_, _, rfl, _, hbk', hcacheL_eq, hcacheM_eq, hbookM_eq, hlfM_eq, ⟨J, hsess_step⟩, hsplit⟩
-        have hsess_le : esM.h.sessions.length ≤ hM₁.sessions.length := by
-          rcases hsess_step with h | h <;> rw [h] <;> simp
-        by_cases hep_t : ep' = t
-        · simp only [hep_t, ↓reduceIte] at hsplit
-          dsimp only [ep'] at hep_t
-          rcases hsplit with ⟨sIdx, σ_out, kM_out, hrL, hrM, _, hsIdx_lt⟩
-          rcases Prod.mk.inj hrL with ⟨hσL, hrL2⟩; rcases Prod.mk.inj hrL2 with ⟨hkL, hidxL⟩
-          rcases Prod.mk.inj hrM with ⟨hσM, hrM2⟩; rcases Prod.mk.inj hrM2 with ⟨hkM, hidxM⟩
-          subst σ' kL idxL σM' kM idxM
-          have hPs : P = Party.senderOf t := by
-            apply party_eq_senderOf_of_sendsIn_true
-            simpa [hep_t] using hsends
-          have htcur_lt : (esL.g.st (Party.senderOf t)).tcur < t := by
-            rw [← hPs, hsync.htcurL P]; omega
-          have ⟨hbook_out1, hbook_in1⟩ := hbook_after_reg_at_t hsync htcur_lt hbookM_eq hsess_le
-          let hL₂ : LocalSlotState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt :=
-            { hL₁ with loc := { hL₁.loc with cache := Function.update hL₁.loc.cache t (some (cc.2.1, σ_out, ks sIdx, some sIdx)) } }
-          let hM₂ : FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32) :=
-            { hM₁ with cache := Function.update hM₁.cache t (some (cc.2.1, σ_out, kM_out, some sIdx)) }
-          let hdr : Header Pt := (t, some cc.2.1)
-          have hinv_sIdx : ActiveSessInv C ℓ encT idOf false (ks sIdx) (fs.initSender (ks sIdx))
-              (match (esL.g.st (Party.receiverOf t)).vR t with
-                | some (rs, some j) => if j = sIdx then rs else fs.initReceiver (ks sIdx)
-                | _ => fs.initReceiver (ks sIdx))
-              ((hM₂.book sIdx).getD {}) (tblM sIdx) (tblL sIdx) := by
-            have h0 := hbook_in1 sIdx hsIdx_lt
-            cases phase1
-            · exact h0
-            · exact activeSessInv_to_phase2 C ℓ encT idOf h0
-          rcases fsSend_inr_phase2 C Dh hℓ encPt encT idOf Δcka mo s₁M P t sIdx hM₂ tblM tblL
-              hinv_sIdx hdr m hshort with
-            ⟨bk_sIdx, sM', sL', hfsM_eval, hinv_after⟩
-          let o := fs.send (fs.initSender (ks sIdx)) hdr m
-          let stL' : VP _ _ _ _ _ :=
-            { esL.g.st P with tcur := t, γ := cc.1, curCkaMsg := some cc.2.1, root := σ_out,
-                              vS := some (o.1, some sIdx) }
-          let stM' : VP _ _ _ _ _ :=
-            { esM.g.st P with tcur := t, γ := cc.1, curCkaMsg := some cc.2.1, root := σ_out,
-                              vS := some (Sum.inr sIdx : RatchetSenderState (BitVec 256) ⊕ ℕ) }
-          let hM' := { hM₂ with book := Function.update hM₂.book sIdx (some bk_sIdx) }
-          refine Coupled2.eq
-            (mL' :=
-              Pure.pure (some (hdr, o.2),
-                { esL with g := s₁L.record (2 + Δcka) P stL' ⟨⟨P, s₁L.epoch P, s₁L.idx P + 1⟩, m, (hdr, o.2)⟩ false,
-                           h := hL₂ }))
-            (mR' :=
-              Pure.pure ((some (hdr, o.2),
-                { esM with g := s₁M.record (2 + Δcka) P stM' ⟨⟨P, s₁M.epoch P, s₁M.idx P + 1⟩, m, (hdr, o.2)⟩ false,
-                           h := hM' }),
-                (fun _ => false, Function.update tblM sIdx sM')))
-            (by
-            dsimp only [hooksSlotLocal]
-            simp [hep_t, StateT.run_modify, simulateQ_pure, hsync.hidL P,
-              hL₂, hdr, o, stL', cc])
-            (by
-            simp only [hep_t, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-              simulateQ_bind, simulateQ_pure, bind_assoc]
-            dsimp only [hdr, hM₂, cc] at hfsM_eval
-            rw [hfsM_eval]
-            dsimp only [fs, hM', hM₂, stM', hdr, o, cc]
-            simp [StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
-            (Coupled2.pure ?_)
-          refine Or.inr ⟨rfl, Or.inr ⟨Function.update tblM sIdx sM', Function.update tblL sIdx sL', rfl, epochQepInv_record _ _ _ _ (epochQepInv_epMgmt hqep hepL), ?_⟩⟩
-          have hs₁_ep_t : s₁L.epoch P = t := hep'_eq.symm.trans hep_t
-          exact syncPaperMulti_after_record hsync herase1 hs₁_stL hs₁_stM hs₁_winL hs₁_winM
-            hs₁_bL hs₁_bM hs₁_trans hs₁_ep_other hs₁_ep_mono
-            hs₁_ep_t.symm ⟨hsync.hidL P, hsync.hidM P⟩ ⟨hs₁_ep_t.symm, hs₁_ep_t.symm⟩
-            rfl rfl rfl ⟨rfl, rfl⟩
-            ⟨rfl, hsIdx_lt, hPs, Nat.le_refl t⟩
-            hsess_le (fun h => Bool.noConfusion h) (fun _ => hheal1) ⟨hbk'.hsess, hbk'.hnodup, hbk'.hlen, hbk'.hused, hbk'.htblL_lk, hbk'.htblM_lk⟩
-            (fun _ hlt => by subst hPs; simp [stL'] at hlt)
-            (fun ep hne => by
-              dsimp only [hL₂, hM₂, hM']
-              rw [Function.update_of_ne hne, Function.update_of_ne hne, hcacheL_eq, hcacheM_eq]
-              exact hsync.hcache_ne ep hne)
-            (fun hlt => by subst hPs; simp [stL'] at hlt)
-            (by
-              dsimp only [hL₂, hM₂, hM']
-              rw [Function.update_self, Function.update_self]
-              exact ⟨sIdx, kM_out, rfl, rfl, hsIdx_lt, rfl⟩)
-            (fun i hi => by
-              have hne : i ≠ sIdx := by dsimp [hM', hM₂] at hi; omega
-              rcases hbook_out1 i hi with ⟨hb, hm, _⟩
-              exact ⟨by dsimp [hM', hM₂]; rw [Function.update_of_ne hne]; exact hb,
-                     by rw [Function.update_of_ne hne]; exact hm,
-                     fun h => Bool.noConfusion h⟩)
-            (fun i hi => by
-              by_cases hi_eq : i = sIdx
-              · subst hi_eq
-                refine ⟨o.1, ?_, fun hlt => by subst hPs; simp [stL'] at hlt, ?_⟩
-                · dsimp [hM', hM₂]
-                  rw [Function.update_self, Function.update_self, Function.update_self]
-                  exact hinv_after
-                · intro Q ss hQ_vS
-                  by_cases hQP : Q = P
-                  · subst hQP; simp [stL'] at hQ_vS; exact hQ_vS
-                  · rw [Function.update_of_ne hQP] at hQ_vS
-                    have hv := hsync.hvS Q; rw [hQ_vS] at hv
-                    rcases hv with ⟨_, _, hQs, hle⟩
-                    subst hQs; omega
-              · refine ⟨fs.initSender (ks i), ?_, fun _ => rfl, ?_⟩
-                · dsimp [hM', hM₂]
-                  rw [Function.update_of_ne hi_eq, Function.update_of_ne hi_eq, Function.update_of_ne hi_eq]
-                  have h0 := hbook_in1 i hi
-                  cases phase1
-                  · exact h0
-                  · exact activeSessInv_to_phase2 C ℓ encT idOf h0
-                · intro Q ss hQ_vS
-                  by_cases hQP : Q = P
-                  · subst hQP; simp [stL'] at hQ_vS; exfalso; exact hi_eq hQ_vS.2.symm
-                  · rw [Function.update_of_ne hQP] at hQ_vS
-                    have hv := hsync.hvS Q; rw [hQ_vS] at hv
-                    rcases hv with ⟨_, _, hQs, hle⟩
-                    subst hQs; omega)
-        · simp only [hep_t, ↓reduceIte] at hsplit
-          rcases hsplit with ⟨σ_out, k_out, hrL, hrM, _, hhL_eq, hhM_eq⟩
-          rcases Prod.mk.inj hrL with ⟨hσL, hrL2⟩; rcases Prod.mk.inj hrL2 with ⟨hkL, hidxL⟩
-          rcases Prod.mk.inj hrM with ⟨hσM, hrM2⟩; rcases Prod.mk.inj hrM2 with ⟨hkM, hidxM⟩
-          subst σ' kL idxL σM' kM idxM hL₁ hM₁
-          let hL₂ : LocalSlotState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt :=
-            { esL.h with loc := { esL.h.loc with cache := Function.update esL.h.loc.cache ep' (some (cc.2.1, σ_out, k_out, none)) } }
-          let hM₂ : FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32) :=
-            { esM.h with cache := Function.update esM.h.cache ep' (some (cc.2.1, σ_out, k_out, none)) }
-          let hdr : Header Pt := (ep', some cc.2.1)
-          let o := fs.send (fs.initSender k_out) hdr m
-          let stL' : VP _ _ _ _ _ :=
-            { esL.g.st P with tcur := ep', γ := cc.1, curCkaMsg := some cc.2.1, root := σ_out,
-                              vS := some (o.1, (none : Option ℕ)) }
-          let stM' : VP _ _ _ _ _ :=
-            { esM.g.st P with tcur := ep', γ := cc.1, curCkaMsg := some cc.2.1, root := σ_out,
-                              vS := some (Sum.inl o.1 : RatchetSenderState (BitVec 256) ⊕ ℕ) }
-          refine Coupled2.eq
-            (mL' :=
-              Pure.pure (some (hdr, o.2),
-                { esL with g := s₁L.record (2 + Δcka) P stL' ⟨⟨P, s₁L.epoch P, s₁L.idx P + 1⟩, m, (hdr, o.2)⟩ false,
-                           h := hL₂ }))
-            (mR' :=
-              Pure.pure ((some (hdr, o.2),
-                { esM with g := s₁M.record (2 + Δcka) P stM' ⟨⟨P, s₁M.epoch P, s₁M.idx P + 1⟩, m, (hdr, o.2)⟩ false,
-                           h := hM₂ }),
-                (fun _ => false, tblM)))
-            (by
-            dsimp only [hooksSlotLocal, hL₂, hdr, o, stL', ep', cc]
-            simp [StateT.run_modify, simulateQ_pure, hsync.hidL P])
-            (by
-            dsimp only [hooksFSMulti, hM₂, hdr, o, stM', ep', cc]
-            simp [StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
-            (Coupled2.pure ?_)
-          refine Or.inr ⟨rfl, Or.inr ⟨tblM, tblL, rfl, epochQepInv_record _ _ _ _ (epochQepInv_epMgmt hqep hepL), ?_⟩⟩
-          have htcur_mono_s : (esL.g.st (Party.senderOf t)).tcur ≤
-              (Function.update esL.g.st P stL' (Party.senderOf t)).tcur := by
-            by_cases hPs : Party.senderOf t = P
-            · subst hPs; simp [stL', hsync.htcurL, ep']
-            · simp [hPs]
-          exact syncPaperMulti_after_record hsync herase1 hs₁_stL hs₁_stM hs₁_winL hs₁_winM
-            hs₁_bL hs₁_bM hs₁_trans hs₁_ep_other hs₁_ep_mono
-            hep'_eq ⟨hsync.hidL P, hsync.hidM P⟩ ⟨hep'_eq, hep'_eq⟩
-            rfl rfl rfl ⟨rfl, rfl⟩ rfl (Nat.le_refl _)
-            (fun h => Bool.noConfusion h) (fun _ => hheal1) ⟨hbk'.hsess, hbk'.hnodup, hbk'.hlen, hbk'.hused, hbk'.htblL_lk, hbk'.htblM_lk⟩
-            (fun htH hlt => hsync.htH_empty htH (Nat.lt_of_le_of_lt htcur_mono_s hlt))
-            (fun ep hne => by
-              dsimp only [hL₂, hM₂]
-              by_cases he : ep = ep'
-              · subst he; simp
-              · rw [Function.update_of_ne he, Function.update_of_ne he]; exact hsync.hcache_ne ep hne)
-            (fun hlt => by
-              dsimp only [hL₂, hM₂]
-              rw [Function.update_of_ne (Ne.symm hep_t), Function.update_of_ne (Ne.symm hep_t)]
-              exact hsync.hcache_lt (Nat.lt_of_le_of_lt htcur_mono_s hlt))
-            (by
-              dsimp only [hL₂, hM₂]
-              rw [Function.update_of_ne (Ne.symm hep_t), Function.update_of_ne (Ne.symm hep_t)]
-              exact hsync.hcache_eq)
-            (fun i hi =>
-              let ⟨hb, hm, _⟩ := hsync.hbook_out i hi
-              ⟨hb, hm, fun h => Bool.noConfusion h⟩)
-            (fun i hi => by
-              rcases hsync.hbook_in i hi with ⟨ss_i, hinv, hss1, hss2⟩
-              refine ⟨ss_i, (by cases phase1; exact hinv; exact activeSessInv_to_phase2 C ℓ encT idOf hinv),
-                fun hlt => hss1 (Nat.lt_of_le_of_lt htcur_mono_s hlt), ?_⟩
-              intro Q ss hQ_vS
-              by_cases hQP : Q = P
-              · subst hQP; simp [stL'] at hQ_vS
-              · rw [Function.update_of_ne hQP] at hQ_vS; exact hss2 Q ss hQ_vS)
-      · simp only [Bool.not_eq_true] at hsends
-        have hs₁L_eq := epMgmt_sendsIn_false hsends hepL
-        have hs₁M_eq : s₁M = esM.g := by
-          apply epMgmt_sendsIn_false _ hepM
-          have heq_ep : esM.g.epoch P = esL.g.epoch P :=
-            congrFun (congrArg GameState.epoch hsync.herase.symm) P
-          rw [heq_ep]; exact hsends
-        subst hs₁L_eq hs₁M_eq
-        simp only [hsends, Bool.false_eq_true, ↓reduceIte, pure_bind]
-        have hvS_sync := hsync.hvS P
-        let hdr : Header Pt := ((esL.g.st P).tcur, (esL.g.st P).curCkaMsg)
-        have hhdrM : ((esM.g.st P).tcur, (esM.g.st P).curCkaMsg) = hdr := by
-          simp [hdr, hsync.htcurM P, hsync.hckaMsg P]
-        cases hvSL : (esL.g.st P).vS with
-        | none =>
-          rw [hvSL] at hvS_sync
-          let ct : Header Pt × ℕ × LibsignalCiphertextWithSalt32 := (hdr, default)
-          refine Coupled2.eq
-            (mL' :=
-              Pure.pure (some ct,
-                { esL with g := esL.g.record (2 + Δcka) P (esL.g.st P) ⟨⟨P, esL.g.epoch P, esL.g.idx P + 1⟩, m, ct⟩ false }))
-            (mR' :=
-              Pure.pure ((some ct,
-                { esM with g := esM.g.record (2 + Δcka) P (esM.g.st P) ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, ct⟩ false }),
-                (fun _ => false, tblM)))
-            (by
-            simp [liftH_run, hvSL, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, hdr, ct])
-            (by
-            simp [liftH_run, hvS_sync, hhdrM, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, ct])
-            (Coupled2.pure ?_)
-          refine Or.inr ⟨rfl, Or.inr ⟨tblM, tblL, rfl, epochQepInv_record _ _ _ _ hqep, ?_⟩⟩
-          exact syncPaperMulti_after_record hsync hsync.herase rfl rfl hsync.hwinL hsync.hwinM
-            hsync.hbL hsync.hbM rfl (fun _ _ => rfl) (Nat.le_refl _)
-            (hsync.htcurL P) ⟨hsync.hidL P, hsync.hidM P⟩
-            ⟨hsync.htcurL P, (hsync.htcurM P).trans (hsync.htcurL P)⟩
-            (hsync.hγ P) (hsync.hroot P) (hsync.hckaMsg P) ⟨rfl, rfl⟩
-            (by rw [hvSL]; exact hvS_sync) (Nat.le_refl _)
-            (fun h => Bool.noConfusion h) (fun _ => hheal1)
-            (let hbk0 := hsync.hookBookInv.mono_rem (Nat.le_succ rem); ⟨hbk0.hsess, hbk0.hnodup, hbk0.hlen, hbk0.hused, hbk0.htblL_lk, hbk0.htblM_lk⟩)
-            (by simpa [Function.update_eq_self] using hsync.htH_empty)
-            hsync.hcache_ne
-            (by simpa [Function.update_eq_self] using hsync.hcache_lt)
-            hsync.hcache_eq
-            (fun i hi =>
-              let ⟨hb, hm, _⟩ := hsync.hbook_out i hi
-              ⟨hb, hm, fun h => Bool.noConfusion h⟩)
-            (fun i hi => by
-              rcases hsync.hbook_in i hi with ⟨ss_i, hinv, hss1, hss2⟩
-              refine ⟨ss_i, (by cases phase1; exact hinv; exact activeSessInv_to_phase2 C ℓ encT idOf hinv),
-                by simpa [Function.update_eq_self] using hss1, ?_⟩
-              intro Q ss hQ_vS
-              rw [Function.update_eq_self] at hQ_vS; exact hss2 Q ss hQ_vS)
-        | some so =>
-          rcases so with ⟨ss, optIdx⟩
-          cases optIdx with
-          | none =>
-            rw [hvSL] at hvS_sync
-            let o := fs.send ss hdr m
-            let stL' := { esL.g.st P with vS := some (o.1, (none : Option ℕ)) }
-            let stM' := { esM.g.st P with vS := some (Sum.inl o.1 : RatchetSenderState (BitVec 256) ⊕ ℕ) }
-            refine Coupled2.eq
-              (mL' :=
-                Pure.pure (some (hdr, o.2),
-                  { esL with g := esL.g.record (2 + Δcka) P stL' ⟨⟨P, esL.g.epoch P, esL.g.idx P + 1⟩, m, (hdr, o.2)⟩ false }))
-              (mR' :=
-                Pure.pure ((some (hdr, o.2),
-                  { esM with g := esM.g.record (2 + Δcka) P stM' ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, (hdr, o.2)⟩ false }),
-                  (fun _ => false, tblM)))
-              (by
-              dsimp only [hooksSlotLocal]
-              simp [liftH_run, hvSL, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, hdr, o, stL'])
-              (by
-              dsimp only [hooksFSMulti]
-              simp [liftH_run, hvS_sync, hhdrM, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, o, stM'])
-              (Coupled2.pure ?_)
-            refine Or.inr ⟨rfl, Or.inr ⟨tblM, tblL, rfl, epochQepInv_record _ _ _ _ hqep, ?_⟩⟩
-            have htcur_same : (Function.update esL.g.st P stL' (Party.senderOf t)).tcur =
-                (esL.g.st (Party.senderOf t)).tcur := by
-              by_cases hPs : Party.senderOf t = P
-              · subst hPs; simp [stL']
-              · simp [hPs]
-            exact syncPaperMulti_after_record hsync hsync.herase rfl rfl hsync.hwinL hsync.hwinM
-              hsync.hbL hsync.hbM rfl (fun _ _ => rfl) (Nat.le_refl _)
-              (hsync.htcurL P) ⟨hsync.hidL P, hsync.hidM P⟩
-              ⟨hsync.htcurL P, (hsync.htcurM P).trans (hsync.htcurL P)⟩
-              (hsync.hγ P) (hsync.hroot P) (hsync.hckaMsg P) ⟨rfl, rfl⟩
-              rfl (Nat.le_refl _)
-              (fun h => Bool.noConfusion h) (fun _ => hheal1)
-              (let hbk0 := hsync.hookBookInv.mono_rem (Nat.le_succ rem); ⟨hbk0.hsess, hbk0.hnodup, hbk0.hlen, hbk0.hused, hbk0.htblL_lk, hbk0.htblM_lk⟩)
-              (fun htH hlt => hsync.htH_empty htH (htcur_same ▸ hlt))
-              hsync.hcache_ne
-              (fun hlt => hsync.hcache_lt (htcur_same ▸ hlt))
-              hsync.hcache_eq
-              (fun i hi =>
-                let ⟨hb, hm, _⟩ := hsync.hbook_out i hi
-                ⟨hb, hm, fun h => Bool.noConfusion h⟩)
-              (fun i hi => by
-                rcases hsync.hbook_in i hi with ⟨ss_i, hinv, hss1, hss2⟩
-                refine ⟨ss_i, (by cases phase1; exact hinv; exact activeSessInv_to_phase2 C ℓ encT idOf hinv),
-                  fun hlt => hss1 (htcur_same ▸ hlt), ?_⟩
-                intro Q ss' hQ_vS
-                by_cases hQP : Q = P
-                · subst hQP; simp [stL'] at hQ_vS
-                · rw [Function.update_of_ne hQP] at hQ_vS; exact hss2 Q ss' hQ_vS)
-          | some sIdx =>
-            rw [hvSL] at hvS_sync
-            rcases hvS_sync with ⟨hvSM, hsIdx_lt, hPs, hle_t⟩
-            rcases hsync.hbook_in sIdx hsIdx_lt with ⟨ss_sIdx, hinv_sIdx, hss1, hss2⟩
-            have hss_eq : ss_sIdx = ss := hss2 P ss hvSL
-            subst hss_eq
-            have hinv_f : ActiveSessInv C ℓ encT idOf false (ks sIdx) ss_sIdx
-                  (match (esL.g.st (Party.receiverOf t)).vR t with
-                   | some (rs, some j) => if j = sIdx then rs else fs.initReceiver (ks sIdx)
-                   | _ => fs.initReceiver (ks sIdx))
-                ((esM.h.book sIdx).getD {}) (tblM sIdx) (tblL sIdx) := by
-              cases phase1
-              · exact hinv_sIdx
-              · exact activeSessInv_to_phase2 C ℓ encT idOf hinv_sIdx
-            rcases fsSend_inr_phase2 C Dh hℓ encPt encT idOf Δcka mo esM.g P (esM.g.st P).tcur sIdx
-                esM.h tblM tblL hinv_f hdr m hshort with
-              ⟨bk_sIdx, sM', sL', hfsM_eval, hinv_after⟩
-            let o := fs.send ss_sIdx hdr m
-            let stL' := { esL.g.st P with vS := some (o.1, some sIdx) }
-            let stM' := { esM.g.st P with vS := some (Sum.inr sIdx : RatchetSenderState (BitVec 256) ⊕ ℕ) }
-            let hM' := { esM.h with book := Function.update esM.h.book sIdx (some bk_sIdx) }
-            refine Coupled2.eq
-              (mL' :=
-                Pure.pure (some (hdr, o.2),
-                  { esL with g := esL.g.record (2 + Δcka) P stL' ⟨⟨P, esL.g.epoch P, esL.g.idx P + 1⟩, m, (hdr, o.2)⟩ false }))
-              (mR' :=
-                Pure.pure ((some (hdr, o.2),
-                  { esM with g := esM.g.record (2 + Δcka) P stM' ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, (hdr, o.2)⟩ false,
-                             h := hM' }),
-                  (fun _ => false, Function.update tblM sIdx sM')))
-              (by
-              dsimp only [hooksSlotLocal]
-              simp [liftH_run, hvSL, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, hdr, o, stL'])
-              (by
-              simp only [liftH_run, hvSM, hhdrM, StateT.run_bind, StateT.run_pure, pure_bind, simulateQ_bind, simulateQ_pure, bind_assoc]
-              dsimp only [hdr] at hfsM_eval
-              rw [hfsM_eval]
-              dsimp only [fs, hM', stM', hdr, o]
-              simp [StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
-              (Coupled2.pure ?_)
-            refine Or.inr ⟨rfl, Or.inr ⟨Function.update tblM sIdx sM', Function.update tblL sIdx sL', rfl, epochQepInv_record _ _ _ _ hqep, ?_⟩⟩
-            have htcur_same : (Function.update esL.g.st P stL' (Party.senderOf t)).tcur =
-                (esL.g.st (Party.senderOf t)).tcur := by
-              by_cases hPs' : Party.senderOf t = P
-              · subst hPs'; simp [stL']
-              · simp [hPs']
-            exact syncPaperMulti_after_record hsync hsync.herase rfl rfl hsync.hwinL hsync.hwinM
-              hsync.hbL hsync.hbM rfl (fun _ _ => rfl) (Nat.le_refl _)
-              (hsync.htcurL P) ⟨hsync.hidL P, hsync.hidM P⟩
-              ⟨hsync.htcurL P, (hsync.htcurM P).trans (hsync.htcurL P)⟩
-              (hsync.hγ P) (hsync.hroot P) (hsync.hckaMsg P) ⟨rfl, rfl⟩
-              ⟨rfl, hsIdx_lt, hPs, hle_t⟩ (Nat.le_refl _)
-              (fun h => Bool.noConfusion h) (fun _ => hheal1)
-              (let hbk0 := hsync.hookBookInv.mono_rem (Nat.le_succ rem); ⟨hbk0.hsess, hbk0.hnodup, hbk0.hlen, hbk0.hused, hbk0.htblL_lk, hbk0.htblM_lk⟩)
-              (fun htH hlt => hsync.htH_empty htH (htcur_same ▸ hlt))
-              hsync.hcache_ne
-              (fun hlt => hsync.hcache_lt (htcur_same ▸ hlt))
-              hsync.hcache_eq
-              (fun i hi => by
-                have hne : i ≠ sIdx := by dsimp [hM'] at hi; omega
-                rcases hsync.hbook_out i hi with ⟨hb, hm, _⟩
-                exact ⟨by dsimp [hM']; rw [Function.update_of_ne hne]; exact hb,
-                       by rw [Function.update_of_ne hne]; exact hm,
-                       fun h => Bool.noConfusion h⟩)
-              (fun i hi => by
-                by_cases hi_eq : i = sIdx
-                · subst hi_eq
-                  refine ⟨o.1, ?_, fun hlt => by rw [htcur_same, ← hPs] at hlt; omega, ?_⟩
-                  · dsimp [hM']
-                    rw [Function.update_self, Function.update_self, Function.update_self]
-                    exact hinv_after
-                  · intro Q ss' hQ_vS
-                    by_cases hQP : Q = P
-                    · subst hQP; simp [stL'] at hQ_vS; exact hQ_vS
-                    · rw [Function.update_of_ne hQP] at hQ_vS
-                      have hv := hsync.hvS Q; rw [hQ_vS] at hv
-                      rcases hv with ⟨_, _, hQs, _⟩
-                      exfalso; exact hQP (hQs.trans hPs.symm)
-                · rcases hsync.hbook_in i hi with ⟨ss_i, hinv_i, hss1_i, hss2_i⟩
-                  refine ⟨ss_i, ?_, fun hlt => hss1_i (htcur_same ▸ hlt), ?_⟩
-                  · dsimp [hM']
-                    rw [Function.update_of_ne hi_eq, Function.update_of_ne hi_eq, Function.update_of_ne hi_eq]
-                    cases phase1
-                    · exact hinv_i
-                    · exact activeSessInv_to_phase2 C ℓ encT idOf hinv_i
-                  · intro Q ss' hQ_vS
-                    by_cases hQP : Q = P
-                    · subst hQP; simp [stL'] at hQ_vS; exfalso; exact hi_eq hQ_vS.2.symm
-                    · rw [Function.update_of_ne hQP] at hQ_vS; exact hss2_i Q ss' hQ_vS)
-
-private theorem transmitE_coupled_phase1_stay {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {rem : ℕ}
-    (qry : Party × (LibsignalMsgPublicPart × Plain ℓ) × Option (BitVec 256))
-    (hshort : qry.2.1.1.shortB = true)
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
-    (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true (rem + 1) esL esM tblM tblL)
-    (hheal_true : ∀ s₁L, esL.g.epMgmt (2 + Δcka) qep qry.1 qry.2.2.isSome = some s₁L →
-      (⟨true, tL, t⟩ : Mode).policy.leakDoom esL.g s₁L = false →
-      healedBy s₁L.tL (2 + Δcka) t = true) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    let implT := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 true)
-    Coupled3 (StepPost3 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
-      (simulateQ (keySlotFixedImpl ks)
-        ((transmitE (hooksSlotLocal cka prng fs mo M_sess) (2 + Δcka) qep mo.policy qry).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((transmitE (hooksFSMulti cka prng fs Δcka mo false false) (2 + Δcka) qep mo.policy qry).run esM)).run
-        (fun _ => false, tblM))
-      ((simulateQ (pubFsMultiImpl implT)
-        ((transmitE (hooksFSMulti cka prng fs Δcka mo false true) (2 + Δcka) qep mo.policy qry).run esM)).run
-        (fun _ => false, tblL)) := by
-  intro cka prng fs mo implF implT
-  rcases qry with ⟨P, m, r⟩
-  dsimp only at hshort hheal_true
-  unfold transmitE
-  simp only [StateT.run_bind, StateT.run_get, pure_bind, hsync.habL, hsync.habM,
-    hsync.hwinL, hsync.hwinM, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
-  have hep_sync := eraseSt_epMgmt_sync hsync.herase (2 + Δcka) qep P r.isSome
-  cases hepL : esL.g.epMgmt (2 + Δcka) qep P r.isSome with
-  | none =>
-    rw [hepL, Option.map_none] at hep_sync
-    have hepM : esM.g.epMgmt (2 + Δcka) qep P r.isSome = none :=
-      Option.map_eq_none_iff.mp hep_sync.symm
-    simp only [hepM, StateT.run_pure, simulateQ_pure]
-    exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr
-      ⟨rfl, rfl, rfl, tblM, tblL, rfl, rfl, hqep, hsync.mono_rem (Nat.le_succ rem)⟩))))
-  | some s₁L =>
-    rw [hepL, Option.map_some] at hep_sync
-    rcases Option.map_eq_some_iff.mp hep_sync.symm with ⟨s₁M, hepM, herase1'⟩
-    have herase1 : eraseSt s₁L = eraseSt s₁M := herase1'.symm
-    simp only [hepM]
-    have hdoom_eq : mo.policy.leakDoom esL.g s₁L = mo.policy.leakDoom esM.g s₁M :=
-      _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_leakDoom hsync.herase herase1 mo.policy
-    by_cases hdoom : mo.policy.leakDoom esL.g s₁L = true
-    · have hdoomM : mo.policy.leakDoom esM.g s₁M = true := hdoom_eq.symm.trans hdoom
-      simp only [hdoom, hdoomM, ↓reduceIte, abortE, StateT.run_bind, StateT.run_modify,
-        pure_bind, StateT.run_pure, simulateQ_pure]
-      exact Coupled3.pure (Or.inl rfl)
-    · simp only [Bool.not_eq_true] at hdoom
-      have hdoomM : mo.policy.leakDoom esM.g s₁M = false := hdoom_eq.symm.trans hdoom
-      simp only [hdoom, hdoomM, Bool.false_eq_true, ↓reduceIte]
-      have hheal1 := hheal_true s₁L hepL hdoom
-      have hs₁_stL := epMgmt_st_eq_of_some hepL
-      have hs₁_stM := epMgmt_st_eq_of_some hepM
-      have hs₁_winL := (epMgmt_win_eq_of_some hepL).trans hsync.hwinL
-      have hs₁_winM := (epMgmt_win_eq_of_some hepM).trans hsync.hwinM
-      have hs₁_bL := (epMgmt_b_eq_of_some hepL).trans hsync.hbL
-      have hs₁_bM := (epMgmt_b_eq_of_some hepM).trans hsync.hbM
-      have hs₁_trans := epMgmt_trans_eq_of_some hepL
-      unfold vSend
-      simp only [hs₁_stL, hs₁_stM, hsync.hidL P, hsync.hidM P, hsync.htcurM P, hsync.htcurL P,
-        hsync.hγ P, hsync.hroot P]
-      by_cases hsends : P.sendsIn (esL.g.epoch P + 1) = true
-      · have hs₁_ep := epMgmt_sendsIn_true hsends hepL
-        have hep'_eq : esL.g.epoch P + 1 = s₁L.epoch P := by
-          rw [hs₁_ep, Function.update_self]
-        have hs₁_ep_other : ∀ Q, Q ≠ P → s₁L.epoch Q = esL.g.epoch Q := by
-          intro Q hQ; rw [hs₁_ep, Function.update_of_ne hQ]
-        have hs₁_ep_mono : esL.g.epoch P ≤ s₁L.epoch P := by omega
-        simp only [hsends, ↓reduceIte]
-        rw [hooksSlotLocal_startSend_eq, hooksFSMulti_startSend_eq, hooksFSMulti_startSend_eq]
-        simp only [StateT.run_bind, liftH_run, simulateQ_bind, bind_assoc]
-        refine Coupled3.bind
-          (sampleOptCoins_coupled3 (impl₀ := implF) (impl₁ := implT) ks r esL.h esM.h
-            (fun _ => false, tblM) (fun _ => false, tblL)) ?_
-        rintro ⟨coins, hL0⟩ ⟨⟨coinsM0, hM0⟩, s0⟩ ⟨⟨coinsM1, hM1⟩, s1⟩
-          ⟨hcoins0, hcoins1, rfl, rfl, rfl, rfl, rfl⟩
-        dsimp only at hcoins0 hcoins1; subst coinsM0 coinsM1
-        dsimp only
-        let cc := cka.send (esL.g.st P).γ coins
-        let ep' := esL.g.epoch P + 1
-        have hempty_arg : ep' = t → (tL.isSome && decide (t = mo.tH)) = true →
-            esL.h.loc.sessions = [] := by
-          intro hep_t htH
-          have hPs : P = Party.senderOf t := by
-            apply party_eq_senderOf_of_sendsIn_true
-            simpa [ep', hep_t] using hsends
-          apply hsync.htH_empty htH
-          rw [← hPs, hsync.htcurL P]
-          omega
-        refine Coupled3.eq
-          (by rw [hooksSlotLocal_startSend_some_eq, StateT.run_bind, simulateQ_bind, bind_assoc])
-          (by rw [hooksFSMulti_startSend_some_eq, StateT.run_bind, simulateQ_bind, StateT.run_bind, bind_assoc])
-          (by rw [hooksFSMulti_startSend_some_eq, StateT.run_bind, simulateQ_bind, StateT.run_bind, bind_assoc]) ?_
-        refine Coupled3.bind
-          (root_regSessOpt_coupled (impl₀ := implF) (impl₁ := implT)
-            (s₀ := (fun _ => false, tblM)) (s₁ := (fun _ => false, tblL))
-            prng hsync.hookBookInv hempty_arg cc.2.2 (esL.g.st P).root) ?_
-        rintro ⟨⟨σ', kL, idxL⟩, hL₁⟩ ⟨⟨⟨σM0, kM0, idxM0⟩, hM₁⟩, s₀_st⟩ ⟨⟨⟨σM1, kM1, idxM1⟩, hM₁'⟩, s₁_st⟩
-          ⟨hhM1_eq, rfl, rfl, hbk', hcacheL_eq, hcacheM_eq, hbookM_eq, hlfM_eq, ⟨J, hsess_step⟩, hsplit⟩
-        dsimp only at hhM1_eq; subst hM₁'
-        have hsess_le : esM.h.sessions.length ≤ hM₁.sessions.length := by
-          rcases hsess_step with h | h <;> rw [h] <;> simp
-        by_cases hep_t : ep' = t
-        · simp only [hep_t, ↓reduceIte] at hsplit
-          dsimp only [ep'] at hep_t
-          rcases hsplit with ⟨sIdx, σ_out, kM_out, hrL, hrM0, hrM1, hsIdx_lt⟩
-          rcases Prod.mk.inj hrL with ⟨hσL, hrL2⟩; rcases Prod.mk.inj hrL2 with ⟨hkL, hidxL⟩
-          rcases Prod.mk.inj hrM0 with ⟨hσM0, hrM02⟩; rcases Prod.mk.inj hrM02 with ⟨hkM0, hidxM0⟩
-          rcases Prod.mk.inj hrM1 with ⟨hσM1, hrM12⟩; rcases Prod.mk.inj hrM12 with ⟨hkM1, hidxM1⟩
-          subst σ' kL idxL σM0 kM0 idxM0 σM1 kM1 idxM1
-          have hPs : P = Party.senderOf t := by
-            apply party_eq_senderOf_of_sendsIn_true
-            simpa [hep_t] using hsends
-          have htcur_lt : (esL.g.st (Party.senderOf t)).tcur < t := by
-            rw [← hPs, hsync.htcurL P]; omega
-          have hs₁_ep_t : s₁L.epoch P = t := hep'_eq.symm.trans hep_t
-          have hsafeL : s₁L.safeCh (2 + Δcka) P = true := by
-            cases hs : s₁L.safeCh (2 + Δcka) P
-            · have hhf := healedBy_false_of_not_safeCh_le s₁L (2 + Δcka) t P (by omega) hs
-              rw [hhf] at hheal1; cases hheal1
-            · rfl
-          have hsafeM : s₁M.safeCh (2 + Δcka) P = true := by
-            rw [← _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_safeCh herase1 (2 + Δcka) P]
-            exact hsafeL
-          have ⟨hbook_out1, hbook_in1⟩ := hbook_after_reg_at_t hsync htcur_lt hbookM_eq hsess_le
-          let hL₂ : LocalSlotState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt :=
-            { hL₁ with loc := { hL₁.loc with cache := Function.update hL₁.loc.cache t (some (cc.2.1, σ_out, ks sIdx, some sIdx)) } }
-          let hM₂ : FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32) :=
-            { hM₁ with cache := Function.update hM₁.cache t (some (cc.2.1, σ_out, kM_out, some sIdx)) }
-          let hdr : Header Pt := (t, some cc.2.1)
-          rcases fsSend_inr_phase1 C Dh hℓ encPt encT idOf Δcka mo s₁M P t sIdx hsafeM hM₂ tblM tblL
-              (hbook_in1 sIdx hsIdx_lt) hdr m hshort with
-            ⟨bk_sIdx, sM', sL', hfsM0_eval, hfsM1_eval, hinv_after⟩
-          let o := fs.send (fs.initSender (ks sIdx)) hdr m
-          let stL' : VP _ _ _ _ _ :=
-            { esL.g.st P with tcur := t, γ := cc.1, curCkaMsg := some cc.2.1, root := σ_out,
-                              vS := some (o.1, some sIdx) }
-          let stM' : VP _ _ _ _ _ :=
-            { esM.g.st P with tcur := t, γ := cc.1, curCkaMsg := some cc.2.1, root := σ_out,
-                              vS := some (Sum.inr sIdx : RatchetSenderState (BitVec 256) ⊕ ℕ) }
-          let hM' := { hM₂ with book := Function.update hM₂.book sIdx (some bk_sIdx) }
-          refine Coupled3.eq
-            (mL' :=
-              Pure.pure (some (hdr, o.2),
-                { esL with g := s₁L.record (2 + Δcka) P stL' ⟨⟨P, s₁L.epoch P, s₁L.idx P + 1⟩, m, (hdr, o.2)⟩ false,
-                           h := hL₂ }))
-            (m₁' :=
-              Pure.pure ((some (hdr, o.2),
-                { esM with g := s₁M.record (2 + Δcka) P stM' ⟨⟨P, s₁M.epoch P, s₁M.idx P + 1⟩, m, (hdr, o.2)⟩ false,
-                           h := hM' }),
-                (fun _ => false, Function.update tblM sIdx sM')))
-            (m₂' :=
-              Pure.pure ((some (hdr, o.2),
-                { esM with g := s₁M.record (2 + Δcka) P stM' ⟨⟨P, s₁M.epoch P, s₁M.idx P + 1⟩, m, (hdr, o.2)⟩ false,
-                           h := hM' }),
-                (fun _ => false, Function.update tblL sIdx sL')))
-            (by
-            dsimp only [hooksSlotLocal]
-            simp [hep_t, StateT.run_modify, simulateQ_pure, hsync.hidL P,
-              hL₂, hdr, o, stL', cc])
-            (by
-            simp only [hep_t, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-              simulateQ_bind, simulateQ_pure, bind_assoc]
-            dsimp only [hdr, hM₂, cc] at hfsM0_eval
-            rw [hfsM0_eval]
-            dsimp only [fs, hM', hM₂, stM', hdr, o, cc]
-            simp [StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
-            (by
-            simp only [hep_t, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
-              simulateQ_bind, simulateQ_pure, bind_assoc]
-            dsimp only [hdr, hM₂, cc] at hfsM1_eval
-            rw [hfsM1_eval]
-            dsimp only [fs, hM', hM₂, stM', hdr, o, cc]
-            simp [StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
-            (Coupled3.pure ?_)
-          refine Or.inr (Or.inr (Or.inr (Or.inr
-            ⟨rfl, rfl, rfl, Function.update tblM sIdx sM', Function.update tblL sIdx sL', rfl, rfl, epochQepInv_record _ _ _ _ (epochQepInv_epMgmt hqep hepL), ?_⟩)))
-          exact syncPaperMulti_after_record hsync herase1 hs₁_stL hs₁_stM hs₁_winL hs₁_winM
-            hs₁_bL hs₁_bM hs₁_trans hs₁_ep_other hs₁_ep_mono
-            hs₁_ep_t.symm ⟨hsync.hidL P, hsync.hidM P⟩ ⟨hs₁_ep_t.symm, hs₁_ep_t.symm⟩
-            rfl rfl rfl ⟨rfl, rfl⟩
-            ⟨rfl, hsIdx_lt, hPs, Nat.le_refl t⟩
-            hsess_le (fun _ => by dsimp [hM', hM₂]; rw [hlfM_eq]; exact hsync.hlf rfl)
-            (fun h => Bool.noConfusion h) ⟨hbk'.hsess, hbk'.hnodup, hbk'.hlen, hbk'.hused, hbk'.htblL_lk, hbk'.htblM_lk⟩
-            (fun _ hlt => by subst hPs; simp [stL'] at hlt)
-            (fun ep hne => by
-              dsimp only [hL₂, hM₂, hM']
-              rw [Function.update_of_ne hne, Function.update_of_ne hne, hcacheL_eq, hcacheM_eq]
-              exact hsync.hcache_ne ep hne)
-            (fun hlt => by subst hPs; simp [stL'] at hlt)
-            (by
-              dsimp only [hL₂, hM₂, hM']
-              rw [Function.update_self, Function.update_self]
-              exact ⟨sIdx, kM_out, rfl, rfl, hsIdx_lt, rfl⟩)
-            (fun i hi => by
-              have hne : i ≠ sIdx := by dsimp [hM', hM₂] at hi; omega
-              rcases hbook_out1 i hi with ⟨hb, hm, hl⟩
-              exact ⟨by dsimp [hM', hM₂]; rw [Function.update_of_ne hne]; exact hb,
-                     by rw [Function.update_of_ne hne]; exact hm,
-                     fun hp => by rw [Function.update_of_ne hne]; exact hl hp⟩)
-            (fun i hi => by
-              by_cases hi_eq : i = sIdx
-              · subst hi_eq
-                refine ⟨o.1, ?_, fun hlt => by subst hPs; simp [stL'] at hlt, ?_⟩
-                · dsimp [hM', hM₂]
-                  rw [Function.update_self, Function.update_self, Function.update_self]
-                  exact hinv_after
-                · intro Q ss hQ_vS
-                  by_cases hQP : Q = P
-                  · subst hQP; simp [stL'] at hQ_vS; exact hQ_vS
-                  · rw [Function.update_of_ne hQP] at hQ_vS
-                    have hv := hsync.hvS Q; rw [hQ_vS] at hv
-                    rcases hv with ⟨_, _, hQs, _⟩
-                    subst hQs; omega
-              · refine ⟨fs.initSender (ks i), ?_, fun _ => rfl, ?_⟩
-                · dsimp [hM', hM₂]
-                  rw [Function.update_of_ne hi_eq, Function.update_of_ne hi_eq, Function.update_of_ne hi_eq]
-                  exact hbook_in1 i hi
-                · intro Q ss hQ_vS
-                  by_cases hQP : Q = P
-                  · subst hQP; simp [stL'] at hQ_vS; exfalso; exact hi_eq hQ_vS.2.symm
-                  · rw [Function.update_of_ne hQP] at hQ_vS
-                    have hv := hsync.hvS Q; rw [hQ_vS] at hv
-                    rcases hv with ⟨_, _, hQs, _⟩
-                    subst hQs; omega)
-        · simp only [hep_t, ↓reduceIte] at hsplit
-          rcases hsplit with ⟨σ_out, k_out, hrL, hrM0, hrM1, hhL_eq, hhM_eq⟩
-          rcases Prod.mk.inj hrL with ⟨hσL, hrL2⟩; rcases Prod.mk.inj hrL2 with ⟨hkL, hidxL⟩
-          rcases Prod.mk.inj hrM0 with ⟨hσM0, hrM02⟩; rcases Prod.mk.inj hrM02 with ⟨hkM0, hidxM0⟩
-          rcases Prod.mk.inj hrM1 with ⟨hσM1, hrM12⟩; rcases Prod.mk.inj hrM12 with ⟨hkM1, hidxM1⟩
-          subst σ' kL idxL σM0 kM0 idxM0 σM1 kM1 idxM1 hL₁ hM₁
-          let hL₂ : LocalSlotState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt :=
-            { esL.h with loc := { esL.h.loc with cache := Function.update esL.h.loc.cache ep' (some (cc.2.1, σ_out, k_out, none)) } }
-          let hM₂ : FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32) :=
-            { esM.h with cache := Function.update esM.h.cache ep' (some (cc.2.1, σ_out, k_out, none)) }
-          let hdr : Header Pt := (ep', some cc.2.1)
-          let o := fs.send (fs.initSender k_out) hdr m
-          let stL' : VP _ _ _ _ _ :=
-            { esL.g.st P with tcur := ep', γ := cc.1, curCkaMsg := some cc.2.1, root := σ_out,
-                              vS := some (o.1, (none : Option ℕ)) }
-          let stM' : VP _ _ _ _ _ :=
-            { esM.g.st P with tcur := ep', γ := cc.1, curCkaMsg := some cc.2.1, root := σ_out,
-                              vS := some (Sum.inl o.1 : RatchetSenderState (BitVec 256) ⊕ ℕ) }
-          refine Coupled3.eq
-            (mL' :=
-              Pure.pure (some (hdr, o.2),
-                { esL with g := s₁L.record (2 + Δcka) P stL' ⟨⟨P, s₁L.epoch P, s₁L.idx P + 1⟩, m, (hdr, o.2)⟩ false,
-                           h := hL₂ }))
-            (m₁' :=
-              Pure.pure ((some (hdr, o.2),
-                { esM with g := s₁M.record (2 + Δcka) P stM' ⟨⟨P, s₁M.epoch P, s₁M.idx P + 1⟩, m, (hdr, o.2)⟩ false,
-                           h := hM₂ }),
-                (fun _ => false, tblM)))
-            (m₂' :=
-              Pure.pure ((some (hdr, o.2),
-                { esM with g := s₁M.record (2 + Δcka) P stM' ⟨⟨P, s₁M.epoch P, s₁M.idx P + 1⟩, m, (hdr, o.2)⟩ false,
-                           h := hM₂ }),
-                (fun _ => false, tblL)))
-            (by
-            dsimp only [hooksSlotLocal, hL₂, hdr, o, stL', ep', cc]
-            simp [StateT.run_modify, simulateQ_pure, hsync.hidL P])
-            (by
-            dsimp only [hooksFSMulti, hM₂, hdr, o, stM', ep', cc]
-            simp [StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
-            (by
-            dsimp only [hooksFSMulti, hM₂, hdr, o, stM', ep', cc]
-            simp [StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
-            (Coupled3.pure ?_)
-          refine Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM, tblL, rfl, rfl, epochQepInv_record _ _ _ _ (epochQepInv_epMgmt hqep hepL), ?_⟩)))
-          have htcur_mono_s : (esL.g.st (Party.senderOf t)).tcur ≤
-              (Function.update esL.g.st P stL' (Party.senderOf t)).tcur := by
-            by_cases hPs : Party.senderOf t = P
-            · subst hPs; simp [stL', hsync.htcurL, ep']
-            · simp [hPs]
-          exact syncPaperMulti_after_record hsync herase1 hs₁_stL hs₁_stM hs₁_winL hs₁_winM
-            hs₁_bL hs₁_bM hs₁_trans hs₁_ep_other hs₁_ep_mono
-            hep'_eq ⟨hsync.hidL P, hsync.hidM P⟩ ⟨hep'_eq, hep'_eq⟩
-            rfl rfl rfl ⟨rfl, rfl⟩ rfl (Nat.le_refl _)
-            (fun _ => hsync.hlf rfl) (fun h => Bool.noConfusion h) ⟨hbk'.hsess, hbk'.hnodup, hbk'.hlen, hbk'.hused, hbk'.htblL_lk, hbk'.htblM_lk⟩
-            (fun htH hlt => hsync.htH_empty htH (Nat.lt_of_le_of_lt htcur_mono_s hlt))
-            (fun ep hne => by
-              dsimp only [hL₂, hM₂]
-              by_cases he : ep = ep'
-              · subst he; simp
-              · rw [Function.update_of_ne he, Function.update_of_ne he]; exact hsync.hcache_ne ep hne)
-            (fun hlt => by
-              dsimp only [hL₂, hM₂]
-              rw [Function.update_of_ne (Ne.symm hep_t), Function.update_of_ne (Ne.symm hep_t)]
-              exact hsync.hcache_lt (Nat.lt_of_le_of_lt htcur_mono_s hlt))
-            (by
-              dsimp only [hL₂, hM₂]
-              rw [Function.update_of_ne (Ne.symm hep_t), Function.update_of_ne (Ne.symm hep_t)]
-              exact hsync.hcache_eq)
-            hsync.hbook_out
-            (fun i hi => by
-              rcases hsync.hbook_in i hi with ⟨ss_i, hinv, hss1, hss2⟩
-              refine ⟨ss_i, hinv, fun hlt => hss1 (Nat.lt_of_le_of_lt htcur_mono_s hlt), ?_⟩
-              intro Q ss hQ_vS
-              by_cases hQP : Q = P
-              · subst hQP; simp [stL'] at hQ_vS
-              · rw [Function.update_of_ne hQP] at hQ_vS; exact hss2 Q ss hQ_vS)
-      · simp only [Bool.not_eq_true] at hsends
-        have hs₁L_eq := epMgmt_sendsIn_false hsends hepL
-        have hs₁M_eq : s₁M = esM.g := by
-          apply epMgmt_sendsIn_false _ hepM
-          have heq_ep : esM.g.epoch P = esL.g.epoch P :=
-            congrFun (congrArg GameState.epoch hsync.herase.symm) P
-          rw [heq_ep]; exact hsends
-        subst hs₁L_eq hs₁M_eq
-        simp only [hsends, Bool.false_eq_true, ↓reduceIte, pure_bind]
-        have hvS_sync := hsync.hvS P
-        let hdr : Header Pt := ((esL.g.st P).tcur, (esL.g.st P).curCkaMsg)
-        have hhdrM : ((esM.g.st P).tcur, (esM.g.st P).curCkaMsg) = hdr := by
-          simp [hdr, hsync.htcurM P, hsync.hckaMsg P]
-        cases hvSL : (esL.g.st P).vS with
-        | none =>
-          rw [hvSL] at hvS_sync
-          let ct : Header Pt × ℕ × LibsignalCiphertextWithSalt32 := (hdr, default)
-          refine Coupled3.eq
-            (mL' :=
-              Pure.pure (some ct,
-                { esL with g := esL.g.record (2 + Δcka) P (esL.g.st P) ⟨⟨P, esL.g.epoch P, esL.g.idx P + 1⟩, m, ct⟩ false }))
-            (m₁' :=
-              Pure.pure ((some ct,
-                { esM with g := esM.g.record (2 + Δcka) P (esM.g.st P) ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, ct⟩ false }),
-                (fun _ => false, tblM)))
-            (m₂' :=
-              Pure.pure ((some ct,
-                { esM with g := esM.g.record (2 + Δcka) P (esM.g.st P) ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, ct⟩ false }),
-                (fun _ => false, tblL)))
-            (by
-            simp [liftH_run, hvSL, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, hdr, ct])
-            (by
-            simp [liftH_run, hvS_sync, hhdrM, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, ct])
-            (by
-            simp [liftH_run, hvS_sync, hhdrM, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, ct])
-            (Coupled3.pure ?_)
-          refine Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM, tblL, rfl, rfl, epochQepInv_record _ _ _ _ hqep, ?_⟩)))
-          exact syncPaperMulti_after_record hsync hsync.herase rfl rfl hsync.hwinL hsync.hwinM
-            hsync.hbL hsync.hbM rfl (fun _ _ => rfl) (Nat.le_refl _)
-            (hsync.htcurL P) ⟨hsync.hidL P, hsync.hidM P⟩
-            ⟨hsync.htcurL P, (hsync.htcurM P).trans (hsync.htcurL P)⟩
-            (hsync.hγ P) (hsync.hroot P) (hsync.hckaMsg P) ⟨rfl, rfl⟩
-            (by rw [hvSL]; exact hvS_sync) (Nat.le_refl _)
-            (fun _ => hsync.hlf rfl) (fun h => Bool.noConfusion h)
-            (let hbk0 := hsync.hookBookInv.mono_rem (Nat.le_succ rem); ⟨hbk0.hsess, hbk0.hnodup, hbk0.hlen, hbk0.hused, hbk0.htblL_lk, hbk0.htblM_lk⟩)
-            (by simpa [Function.update_eq_self] using hsync.htH_empty)
-            hsync.hcache_ne
-            (by simpa [Function.update_eq_self] using hsync.hcache_lt)
-            hsync.hcache_eq
-            hsync.hbook_out
-            (fun i hi => by
-              rcases hsync.hbook_in i hi with ⟨ss_i, hinv, hss1, hss2⟩
-              refine ⟨ss_i, hinv, by simpa [Function.update_eq_self] using hss1, ?_⟩
-              intro Q ss hQ_vS
-              rw [Function.update_eq_self] at hQ_vS; exact hss2 Q ss hQ_vS)
-        | some so =>
-          rcases so with ⟨ss, optIdx⟩
-          cases optIdx with
-          | none =>
-            rw [hvSL] at hvS_sync
-            let o := fs.send ss hdr m
-            let stL' := { esL.g.st P with vS := some (o.1, (none : Option ℕ)) }
-            let stM' := { esM.g.st P with vS := some (Sum.inl o.1 : RatchetSenderState (BitVec 256) ⊕ ℕ) }
-            refine Coupled3.eq
-              (mL' :=
-                Pure.pure (some (hdr, o.2),
-                  { esL with g := esL.g.record (2 + Δcka) P stL' ⟨⟨P, esL.g.epoch P, esL.g.idx P + 1⟩, m, (hdr, o.2)⟩ false }))
-              (m₁' :=
-                Pure.pure ((some (hdr, o.2),
-                  { esM with g := esM.g.record (2 + Δcka) P stM' ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, (hdr, o.2)⟩ false }),
-                  (fun _ => false, tblM)))
-              (m₂' :=
-                Pure.pure ((some (hdr, o.2),
-                  { esM with g := esM.g.record (2 + Δcka) P stM' ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, (hdr, o.2)⟩ false }),
-                  (fun _ => false, tblL)))
-              (by
-              dsimp only [hooksSlotLocal]
-              simp [liftH_run, hvSL, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, hdr, o, stL'])
-              (by
-              dsimp only [hooksFSMulti]
-              simp [liftH_run, hvS_sync, hhdrM, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, o, stM'])
-              (by
-              dsimp only [hooksFSMulti]
-              simp [liftH_run, hvS_sync, hhdrM, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, o, stM'])
-              (Coupled3.pure ?_)
-            refine Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM, tblL, rfl, rfl, epochQepInv_record _ _ _ _ hqep, ?_⟩)))
-            have htcur_same : (Function.update esL.g.st P stL' (Party.senderOf t)).tcur =
-                (esL.g.st (Party.senderOf t)).tcur := by
-              by_cases hPs : Party.senderOf t = P
-              · subst hPs; simp [stL']
-              · simp [hPs]
-            exact syncPaperMulti_after_record hsync hsync.herase rfl rfl hsync.hwinL hsync.hwinM
-              hsync.hbL hsync.hbM rfl (fun _ _ => rfl) (Nat.le_refl _)
-              (hsync.htcurL P) ⟨hsync.hidL P, hsync.hidM P⟩
-              ⟨hsync.htcurL P, (hsync.htcurM P).trans (hsync.htcurL P)⟩
-              (hsync.hγ P) (hsync.hroot P) (hsync.hckaMsg P) ⟨rfl, rfl⟩
-              rfl (Nat.le_refl _)
-              (fun _ => hsync.hlf rfl) (fun h => Bool.noConfusion h)
-              (let hbk0 := hsync.hookBookInv.mono_rem (Nat.le_succ rem); ⟨hbk0.hsess, hbk0.hnodup, hbk0.hlen, hbk0.hused, hbk0.htblL_lk, hbk0.htblM_lk⟩)
-              (fun htH hlt => hsync.htH_empty htH (htcur_same ▸ hlt))
-              hsync.hcache_ne
-              (fun hlt => hsync.hcache_lt (htcur_same ▸ hlt))
-              hsync.hcache_eq
-              hsync.hbook_out
-              (fun i hi => by
-                rcases hsync.hbook_in i hi with ⟨ss_i, hinv, hss1, hss2⟩
-                refine ⟨ss_i, hinv, fun hlt => hss1 (htcur_same ▸ hlt), ?_⟩
-                intro Q ss' hQ_vS
-                by_cases hQP : Q = P
-                · subst hQP; simp [stL'] at hQ_vS
-                · rw [Function.update_of_ne hQP] at hQ_vS; exact hss2 Q ss' hQ_vS)
-          | some sIdx =>
-            rw [hvSL] at hvS_sync
-            rcases hvS_sync with ⟨hvSM, hsIdx_lt, hPs, hle_t⟩
-            rcases hsync.hbook_in sIdx hsIdx_lt with ⟨ss_sIdx, hinv_sIdx, hss1, hss2⟩
-            have hss_eq : ss_sIdx = ss := hss2 P ss hvSL
-            subst hss_eq
-            have hsafeL : esL.g.safeCh (2 + Δcka) P = true := by
-              cases hs : esL.g.safeCh (2 + Δcka) P
-              · have hle_ep : t ≤ esL.g.epoch P := by rw [← hsync.htcurL P]; exact hle_t
-                have hhf := healedBy_false_of_not_safeCh_le esL.g (2 + Δcka) t P hle_ep hs
-                rw [hhf] at hheal1; cases hheal1
-              · rfl
-            have hsafeM : esM.g.safeCh (2 + Δcka) P = true := by
-              rw [← _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_safeCh hsync.herase (2 + Δcka) P]
-              exact hsafeL
-            rcases fsSend_inr_phase1 C Dh hℓ encPt encT idOf Δcka mo esM.g P (esM.g.st P).tcur sIdx
-                hsafeM esM.h tblM tblL hinv_sIdx hdr m hshort with
-              ⟨bk_sIdx, sM', sL', hfsM0_eval, hfsM1_eval, hinv_after⟩
-            let o := fs.send ss_sIdx hdr m
-            let stL' : VP _ _ _ _ _ := { esL.g.st P with vS := some (o.1, some sIdx) }
-            let stM' : VP _ _ _ _ _ := { esM.g.st P with vS := some (Sum.inr sIdx : RatchetSenderState (BitVec 256) ⊕ ℕ) }
-            let hM' := { esM.h with book := Function.update esM.h.book sIdx (some bk_sIdx) }
-            refine Coupled3.eq
-              (mL' :=
-                Pure.pure (some (hdr, o.2),
-                  { esL with g := esL.g.record (2 + Δcka) P stL' ⟨⟨P, esL.g.epoch P, esL.g.idx P + 1⟩, m, (hdr, o.2)⟩ false }))
-              (m₁' :=
-                Pure.pure ((some (hdr, o.2),
-                  { esM with g := esM.g.record (2 + Δcka) P stM' ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, (hdr, o.2)⟩ false,
-                             h := hM' }),
-                  (fun _ => false, Function.update tblM sIdx sM')))
-              (m₂' :=
-                Pure.pure ((some (hdr, o.2),
-                  { esM with g := esM.g.record (2 + Δcka) P stM' ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, (hdr, o.2)⟩ false,
-                             h := hM' }),
-                  (fun _ => false, Function.update tblL sIdx sL')))
-              (by
-              dsimp only [hooksSlotLocal]
-              simp [liftH_run, hvSL, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, hdr, o, stL'])
-              (by
-              simp only [liftH_run, hvSM, hhdrM, StateT.run_bind, StateT.run_pure, pure_bind, simulateQ_bind, simulateQ_pure, bind_assoc]
-              dsimp only [hdr] at hfsM0_eval
-              rw [hfsM0_eval]
-              dsimp only [fs, hM', stM', hdr, o]
-              simp [StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
-              (by
-              simp only [liftH_run, hvSM, hhdrM, StateT.run_bind, StateT.run_pure, pure_bind, simulateQ_bind, simulateQ_pure, bind_assoc]
-              dsimp only [hdr] at hfsM1_eval
-              rw [hfsM1_eval]
-              dsimp only [fs, hM', stM', hdr, o]
-              simp [StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
-              (Coupled3.pure ?_)
-            refine Or.inr (Or.inr (Or.inr (Or.inr
-              ⟨rfl, rfl, rfl, Function.update tblM sIdx sM', Function.update tblL sIdx sL', rfl, rfl, epochQepInv_record _ _ _ _ hqep, ?_⟩)))
-            have htcur_same : (Function.update esL.g.st P stL' (Party.senderOf t)).tcur =
-                (esL.g.st (Party.senderOf t)).tcur := by
-              by_cases hPs' : Party.senderOf t = P
-              · subst hPs'; simp [stL']
-              · simp [hPs']
-            exact syncPaperMulti_after_record hsync hsync.herase rfl rfl hsync.hwinL hsync.hwinM
-              hsync.hbL hsync.hbM rfl (fun _ _ => rfl) (Nat.le_refl _)
-              (hsync.htcurL P) ⟨hsync.hidL P, hsync.hidM P⟩
-              ⟨hsync.htcurL P, (hsync.htcurM P).trans (hsync.htcurL P)⟩
-              (hsync.hγ P) (hsync.hroot P) (hsync.hckaMsg P) ⟨rfl, rfl⟩
-              ⟨rfl, hsIdx_lt, hPs, hle_t⟩ (Nat.le_refl _)
-              (fun _ => hsync.hlf rfl) (fun h => Bool.noConfusion h)
-              (let hbk0 := hsync.hookBookInv.mono_rem (Nat.le_succ rem); ⟨hbk0.hsess, hbk0.hnodup, hbk0.hlen, hbk0.hused, hbk0.htblL_lk, hbk0.htblM_lk⟩)
-              (fun htH hlt => hsync.htH_empty htH (htcur_same ▸ hlt))
-              hsync.hcache_ne
-              (fun hlt => hsync.hcache_lt (htcur_same ▸ hlt))
-              hsync.hcache_eq
-              (fun i hi => by
-                have hne : i ≠ sIdx := by dsimp [hM'] at hi; omega
-                rcases hsync.hbook_out i hi with ⟨hb, hm, hl⟩
-                exact ⟨by dsimp [hM']; rw [Function.update_of_ne hne]; exact hb,
-                       by rw [Function.update_of_ne hne]; exact hm,
-                       fun hp => by rw [Function.update_of_ne hne]; exact hl hp⟩)
-              (fun i hi => by
-                by_cases hi_eq : i = sIdx
-                · subst hi_eq
-                  refine ⟨o.1, ?_, fun hlt => by rw [htcur_same, ← hPs] at hlt; omega, ?_⟩
-                  · dsimp [hM']
-                    rw [Function.update_self, Function.update_self, Function.update_self]
-                    exact hinv_after
-                  · intro Q ss' hQ_vS
-                    by_cases hQP : Q = P
-                    · subst hQP; simp [stL'] at hQ_vS; exact hQ_vS
-                    · rw [Function.update_of_ne hQP] at hQ_vS
-                      have hv := hsync.hvS Q; rw [hQ_vS] at hv
-                      rcases hv with ⟨_, _, hQs, _⟩
-                      exfalso; exact hQP (hQs.trans hPs.symm)
-                · rcases hsync.hbook_in i hi with ⟨ss_i, hinv_i, hss1_i, hss2_i⟩
-                  refine ⟨ss_i, ?_, fun hlt => hss1_i (htcur_same ▸ hlt), ?_⟩
-                  · dsimp [hM']
-                    rw [Function.update_of_ne hi_eq, Function.update_of_ne hi_eq, Function.update_of_ne hi_eq]
-                    exact hinv_i
-                  · intro Q ss' hQ_vS
-                    by_cases hQP : Q = P
-                    · subst hQP; simp [stL'] at hQ_vS; exfalso; exact hi_eq hQ_vS.2.symm
-                    · rw [Function.update_of_ne hQP] at hQ_vS; exact hss2_i Q ss' hQ_vS)
-
-
-private theorem transmitE_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {rem : ℕ}
-    (qry : Party × (LibsignalMsgPublicPart × Plain ℓ) × Option (BitVec 256))
-    (hshort : qry.2.1.1.shortB = true)
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
-    (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true (rem + 1) esL esM tblM tblL) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    let implT := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 true)
-    Coupled3 (StepPost3 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
-      (simulateQ (keySlotFixedImpl ks)
-        ((transmitE (hooksSlotLocal cka prng fs mo M_sess) (2 + Δcka) qep mo.policy qry).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((transmitE (hooksFSMulti cka prng fs Δcka mo false false) (2 + Δcka) qep mo.policy qry).run esM)).run
-        (fun _ => false, tblM))
-      ((simulateQ (pubFsMultiImpl implT)
-        ((transmitE (hooksFSMulti cka prng fs Δcka mo false true) (2 + Δcka) qep mo.policy qry).run esM)).run
-        (fun _ => false, tblL)) := by
-  intro cka prng fs mo implF implT
-  by_cases htrans : ∃ s₁L,
-      esL.g.epMgmt (2 + Δcka) qep qry.1 qry.2.2.isSome = some s₁L ∧
-      mo.policy.leakDoom esL.g s₁L = false ∧
-      healedBy s₁L.tL (2 + Δcka) t = false
-  · rcases htrans with ⟨s₁L, hep, hdoom, hheal_f⟩
-    have hc2 := transmitE_coupled_phase2 C Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs qry hshort hqep hsync
-      (fun hnone => by rw [hep] at hnone; cases hnone)
-      (fun s₁L' hep' _ => by rw [hep] at hep'; injection hep' with heq; subst heq; exact hheal_f)
-    exact Coupled2.to_coupled3_m2 _ hc2 fun _ _ _ => stepPost2_imp_stepPost3
-  · refine transmitE_coupled_phase1_stay C Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs qry hshort hqep hsync ?_
-    intro s₁L hep hdoom
-    cases hh : healedBy s₁L.tL (2 + Δcka) t
-    · exfalso; exact htrans ⟨s₁L, hep, hdoom, hh⟩
-    · rfl
-
-
 
 /-! ### 7C.1 Deterministic `vRecv` / `commitE` / `deliverE` / `injectE` / `deliverForgeE` Run Lemmas -/
 
@@ -5367,6 +3057,7 @@ private theorem syncPaperMulti_after_vRecv_reject {Pt : Type} [DecidableEq Pt] [
     (hcacheL : hL'.loc.cache = esL.h.loc.cache)
     (hcacheM : hM'.cache = esM.h.cache)
     (hlfM : hM'.lfWin = esM.h.lfWin)
+    (htbl_eq' : phase1 = false → tblL' = tblM')
     (hbook_out' : ∀ i, hM'.sessions.length ≤ i →
       hM'.book i = none ∧ tblM' i = hInit (bs i) (.seed (ks i)) ∧
         (phase1 = true → tblL' i = hInit (bs i) (.seed (ks i))))
@@ -5384,6 +3075,7 @@ private theorem syncPaperMulti_after_vRecv_reject {Pt : Type} [DecidableEq Pt] [
       { esL with h := hL' } { esM with h := hM' } tblM' tblL' :=
   { hsync with
     hlf := fun hp => by dsimp; rw [hlfM]; exact hsync.hlf hp
+    htbl_eq := htbl_eq'
     hvS := fun Q => by
       dsimp
       have hv := hsync.hvS Q
@@ -5463,6 +3155,7 @@ private theorem syncPaperMulti_after_accept {Pt : Type} [DecidableEq Pt] [Zero P
     (hcacheL : hL'.loc.cache = esL.h.loc.cache)
     (hcacheM : hM'.cache = esM.h.cache)
     (hlfM : hM'.lfWin = esM.h.lfWin)
+    (htbl_eq' : phase1 = false → tblL' = tblM')
     (hbook_out' : ∀ i, hM'.sessions.length ≤ i →
       hM'.book i = none ∧ tblM' i = hInit (bs i) (.seed (ks i)) ∧
         (phase1 = true → tblL' i = hInit (bs i) (.seed (ks i))))
@@ -5503,6 +3196,7 @@ private theorem syncPaperMulti_after_accept {Pt : Type} [DecidableEq Pt] [Zero P
         dsimp only [GameState.accept, GameState.delete] at hr
         exact hsync.htrans_ep r (List.mem_of_mem_filter hr)
       hlf := fun hp => by dsimp; rw [hlfM]; exact hsync.hlf hp
+      htbl_eq := htbl_eq'
       hhealed := fun hp => hsync.hhealed hp
       hidL := fun Q => by
         dsimp only [GameState.accept, GameState.delete]
@@ -5645,73 +3339,1453 @@ private theorem syncPaperMulti_after_accept {Pt : Type} [DecidableEq Pt] [Zero P
         rw [hvS_stL Q] at hQv
         exact hss2 Q ss hQv }
 
-private def VRecvPost2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (ℓ : ℕ)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) (rem : ℕ)
-    (P : Party) (ep : ℕ)
-    (esL : EStateSlot (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32) (BitVec 256) Pt)
-    (esM : EState (VP (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256) ⊕ ℕ) (RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ))
-      (LibsignalMsgPublicPart × Plain ℓ) (Header Pt × ℕ × LibsignalCiphertextWithSalt32)
-      (FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32)))
-    (rL : Option (Option (VP (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256) × Option ℕ) (RatchetReceiverState (BitVec 256) (BitVec 256) × Option ℕ) ×
-      ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ))) ×
-      LocalSlotState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt)
-    (rM : (Option (Option (VP (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256) ⊕ ℕ) (RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ) ×
-      ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ))) ×
-      FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32)) ×
-      ((ℕ → Bool) × (ℕ → SessHSt Pt ℓ))) : Prop :=
-  rL.1 = none ∨
-  (rL.1 = some none ∧ rM.1.1 = some none ∧
-    ∃ tblM' tblL', rM.2 = (fun _ => false, tblM') ∧
-      SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false rem
-        { esL with h := rL.2 } { esM with h := rM.1.2 } tblM' tblL') ∨
-  (∃ stL' stM' i' m' tblM' tblL',
-    rL.1 = some (some (stL', ep, i', m')) ∧
-    rM.1.1 = some (some (stM', ep, i', m')) ∧
-    rM.2 = (fun _ => false, tblM') ∧
-    P.sendsIn ep = false ∧ ep ≤ qep + 1 ∧
-    (∀ pos : Pos, pos.epoch = ep →
-      SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false rem
-        { esL with g := esL.g.accept P stL' pos, h := rL.2 }
-        { esM with g := esM.g.accept P stM' pos, h := rM.1.2 } tblM' tblL') ∧
-    (ep ≠ t →
-      SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false rem
-        { esL with h := rL.2 } { esM with h := rM.1.2 } tblM' tblL'))
 
-private def VRecvPost3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+
+section PaperStepCoupling
+
+variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
+  {C : Crypto} {Dh : DHFun (BitVec 256) Pt}
+  {encPt : Pt → List (BitVec 8)} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
+  {Δcka qep M_sess t : ℕ} {tL : Option ℕ} {ks : ℕ → BitVec 256} {bs : ℕ → Bool}
+
+private theorem activeSessInv_phase1_to_false
+    {phase1 : Bool} {k : BitVec 256} {ss : _} {rs : _} {bk : _} {sM sL : _}
+    (h : ActiveSessInv C ℓ encT idOf phase1 k ss rs bk sM sL) :
+    ActiveSessInv C ℓ encT idOf false k ss rs bk sM sL := by
+  cases phase1
+  · exact h
+  · exact activeSessInv_to_phase2 C ℓ encT idOf h
+
+private theorem activeSessInv_to_phase_out
+    {phase1_in phase1_out : Bool} (hph : phase1_out = true → phase1_in = true)
+    {k : BitVec 256} {ss : _} {rs : _} {bk : _} {sM sL sL' : SessHSt Pt ℓ}
+    (hsL : phase1_out = true → sL' = sL)
+    (h : ActiveSessInv C ℓ encT idOf phase1_in k ss rs bk sM sL) :
+    ActiveSessInv C ℓ encT idOf phase1_out k ss rs bk sM sL' := by
+  cases phase1_out
+  · exact activeSessInv_false_set_sL (activeSessInv_phase1_to_false h)
+  · rw [hsL rfl]; cases hph rfl; exact h
+
+private def StepPost {R : Type}
     (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (ℓ : ℕ)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
     (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) (rem : ℕ)
-    (P : Party) (ep : ℕ)
-    (esL : EStateSlot (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32) (BitVec 256) Pt)
-    (esM : EState (VP (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
-      (RatchetSenderState (BitVec 256) ⊕ ℕ) (RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ))
-      (LibsignalMsgPublicPart × Plain ℓ) (Header Pt × ℕ × LibsignalCiphertextWithSalt32)
-      (FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32)))
+    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) (phase1 : Bool) (rem : ℕ)
+    (rL : R × SlotES Pt ℓ)
+    (r₀ r₁ : (R × MultiES Pt ℓ) × ((ℕ → Bool) × (ℕ → SessHSt Pt ℓ))) : Prop :=
+  rL.2.abort = true ∨
+  (phase1 = true ∧ r₁.1.2.abort = true ∧ r₁.1.2.h.lfWin = true) ∨
+  (rL.1 = r₀.1.1 ∧ rL.2.abort = false ∧ rL.2.g.win = true ∧ r₀.1.2.abort = false ∧ r₀.1.2.g.win = true ∧
+    eraseSt rL.2.g = eraseSt r₀.1.2.g) ∨
+  (∃ phase1', (phase1' = true → phase1 = true) ∧ rL.1 = r₀.1.1 ∧
+    (phase1' = true → rL.1 = r₁.1.1 ∧ r₁.1.2 = r₀.1.2) ∧
+    ∃ tblM' tblL', r₀.2 = (fun _ => false, tblM') ∧
+      (phase1' = true → r₁.2 = (fun _ => false, tblL')) ∧
+      EpochQepInv qep rL.2.g ∧
+      SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1' rem rL.2 r₀.1.2 tblM' tblL')
+
+private theorem stepPost_sync {R : Type} {phase1 : Bool} {rem : ℕ}
+    {rL : R × SlotES Pt ℓ} {r₀ r₁ : (R × MultiES Pt ℓ) × ((ℕ → Bool) × (ℕ → SessHSt Pt ℓ))}
+    {tblM' tblL' : ℕ → SessHSt Pt ℓ}
+    (h1 : rL.1 = r₀.1.1) (h2 : phase1 = true → rL.1 = r₁.1.1 ∧ r₁.1.2 = r₀.1.2)
+    (h3 : r₀.2 = (fun _ => false, tblM')) (h4 : phase1 = true → r₁.2 = (fun _ => false, tblL'))
+    (hqep : EpochQepInv qep rL.2.g)
+    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 rem rL.2 r₀.1.2 tblM' tblL') :
+    StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs phase1 rem rL r₀ r₁ :=
+  Or.inr (Or.inr (Or.inr ⟨phase1, id, h1, h2, tblM', tblL', h3, h4, hqep, hsync⟩))
+
+private theorem stepPost_false_to_true {R : Type} {rem : ℕ}
+    {rL : R × SlotES Pt ℓ} {r₀ r₁ r₂ : (R × MultiES Pt ℓ) × ((ℕ → Bool) × (ℕ → SessHSt Pt ℓ))}
+    (h : StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs false rem rL r₀ r₁) :
+    StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs true rem rL r₀ r₂ := by
+  rcases h with hab | ⟨hf, _⟩ | hwin | ⟨p', hp', h1, h2, tblM', tblL', h3, h4, hqep, hsync⟩
+  · exact Or.inl hab
+  · cases hf
+  · exact Or.inr (Or.inr (Or.inl hwin))
+  · cases p'
+    · exact Or.inr (Or.inr (Or.inr ⟨false, fun h => Bool.noConfusion h, h1,
+        fun h => Bool.noConfusion h, tblM', tblL', h3, fun h => Bool.noConfusion h, hqep, hsync⟩))
+    · cases hp' rfl
+
+private theorem Coupled3.phase2_to_phase1 {R : Type} {rem : ℕ}
+    {mL : ProbComp (R × SlotES Pt ℓ)}
+    {m₀ m₁ m₂ : ProbComp ((R × MultiES Pt ℓ) × ((ℕ → Bool) × (ℕ → SessHSt Pt ℓ)))}
+    (hc : Coupled3 (StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs false rem) mL m₀ m₁) :
+    Coupled3 (StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs true rem) mL m₀ m₂ :=
+  hc.to_coupled2.to_coupled3_m2 m₂ fun _ _ _ ⟨_, h⟩ => stepPost_false_to_true h
+
+private theorem corrEPaper_coupled_phase
+    {phase1_in phase1_out : Bool} (hph : phase1_out = true → phase1_in = true) {rem : ℕ}
+    (hvg : lastLeakGuessAdmissible (2 + Δcka) tL t = true) (P : Party)
+    {esL : SlotES Pt ℓ} {esM : MultiES Pt ℓ} {tblM tblL : ℕ → SessHSt Pt ℓ}
+    (hqep : EpochQepInv qep esL.g)
+    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1_in (rem + 1) esL esM tblM tblL)
+    (hheal_after : esL.g.corrAllowedPaper P = true →
+      ((⟨true, tL, t⟩ : Mode).policy.leakDoom esL.g (esL.g.afterCorr P) ||
+        (⟨true, tL, t⟩ : Mode).policy.corrDoom esL.g P) = false →
+      healedBy (esL.g.afterCorr P).tL (2 + Δcka) t = phase1_out)
+    (hheal_stay : esL.g.corrAllowedPaper P = false → phase1_out = false →
+      healedBy esL.g.tL (2 + Δcka) t = false) :
+    let mo : Mode := ⟨true, tL, t⟩
+    let tbl₂ := if phase1_out then tblL else tblM
+    Coupled3 (StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs phase1_out rem)
+      (simulateQ (keySlotFixedImpl ks)
+        ((corrEPaper (PaperHkL C Dh ℓ encPt encT idOf M_sess t tL) mo.policy P).run esL))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+        ((corrEPaper (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false) mo.policy P).run esM)).run
+        (fun _ => false, tblM))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1_out))
+        ((corrEPaper (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1_out) mo.policy P).run esM)).run
+        (fun _ => false, tbl₂)) := by
+  intro mo tbl₂
+  unfold corrEPaper
+  have hca_eq : esL.g.corrAllowedPaper P = esM.g.corrAllowedPaper P :=
+    eraseSt_corrAllowedPaper hsync.herase P
+  simp only [StateT.run_bind, StateT.run_get, pure_bind, hsync.habL, hsync.habM,
+    hsync.hwinL, hsync.hwinM, Bool.false_or]
+  have hsync_same : ∀ (gL' : _) (gM' : _) (her : eraseSt gL' = eraseSt gM')
+      (hstL : gL'.st = esL.g.st) (hstM : gM'.st = esM.g.st)
+      (hwL : gL'.win = false) (hwM : gM'.win = false)
+      (hbL : gL'.b = false) (hbM : gM'.b = false)
+      (hepL : gL'.epoch = esL.g.epoch) (htrL : gL'.trans = esL.g.trans)
+      (hh : phase1_out = false → healedBy gL'.tL (2 + Δcka) t = false),
+      SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1_out rem
+        { esL with g := gL' } { esM with g := gM' } tblM tbl₂ := by
+    intro gL' gM' her hstL hstM hwL hwM hbL hbM hepL htrL hh
+    refine { (hsync.mono_rem (Nat.le_succ rem)) with
+      hwinL := hwL, hwinM := hwM, hbL := hbL, hbM := hbM, herase := her
+      htrans_ep := by simpa [htrL] using hsync.htrans_ep
+      hlf := fun hp => hsync.hlf (hph hp)
+      hhealed := hh
+      htbl_eq := fun hp => by simp [tbl₂, hp]
+      hidL := by simpa [hstL] using hsync.hidL
+      hidM := by simpa [hstM] using hsync.hidM
+      htcurL := by simpa [hstL, hepL] using hsync.htcurL
+      htcurM := by simpa [hstL, hstM] using hsync.htcurM
+      hγ := by simpa [hstL, hstM] using hsync.hγ
+      hroot := by simpa [hstL, hstM] using hsync.hroot
+      hckaMsg := by simpa [hstL, hstM] using hsync.hckaMsg
+      hvS := by simpa [hstL, hstM] using hsync.hvS
+      hvR_hi := by simpa [hstL, hstM] using hsync.hvR_hi
+      hvR_ne := by simpa [hstL, hstM] using hsync.hvR_ne
+      hvR_eq := by simpa [hstL, hstM] using hsync.hvR_eq
+      htH_empty := by simpa [hstL] using hsync.htH_empty
+      hcache_lt := by simpa [hstL] using hsync.hcache_lt
+      hbook_out := fun i hi =>
+        let ⟨hb, hm, hl⟩ := hsync.hbook_out i hi
+        ⟨hb, hm, fun hp => by simpa [tbl₂, hp] using hl (hph hp)⟩
+      hbook_in := fun i hi => by
+        dsimp only
+        rw [hstL]
+        rcases hsync.hbook_in i hi with ⟨ss_i, hinv, hss1, hss2⟩
+        exact ⟨ss_i, activeSessInv_to_phase_out hph (fun hp => by simp [tbl₂, hp]) hinv, hss1, hss2⟩ }
+  by_cases hca : esL.g.corrAllowedPaper P = true
+  · have hcaM : esM.g.corrAllowedPaper P = true := hca_eq.symm.trans hca
+    simp only [hca, hcaM, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    have herase1 : eraseSt (esL.g.afterCorr P) = eraseSt (esM.g.afterCorr P) :=
+      _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_afterCorr hsync.herase P
+    have hdoom_eq :
+        (mo.policy.leakDoom esL.g (esL.g.afterCorr P) || mo.policy.corrDoom esL.g P) =
+        (mo.policy.leakDoom esM.g (esM.g.afterCorr P) || mo.policy.corrDoom esM.g P) := by
+      rw [_root_.CryptoGames.SM.Construction.AuthL11.eraseSt_leakDoom hsync.herase herase1 mo.policy,
+          _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_corrDoom hsync.herase mo.policy P]
+    by_cases hdoom : (mo.policy.leakDoom esL.g (esL.g.afterCorr P) || mo.policy.corrDoom esL.g P) = true
+    · have hdoomM := hdoom_eq.symm.trans hdoom
+      simp only [hdoom, hdoomM, ↓reduceIte, abortE, StateT.run_bind, StateT.run_modify,
+        pure_bind, StateT.run_pure, simulateQ_pure]
+      exact Coupled3.pure (Or.inl rfl)
+    · simp only [Bool.not_eq_true] at hdoom
+      have hdoomM := hdoom_eq.symm.trans hdoom
+      simp only [hdoom, hdoomM, Bool.false_eq_true, ↓reduceIte]
+      have hheal1 := hheal_after hca hdoom
+      have hcd_false : mo.policy.corrDoom esL.g P = false := by
+        cases h : mo.policy.corrDoom esL.g P
+        · rfl
+        · rw [h, Bool.or_true] at hdoom; cases hdoom
+      have hvRt_L : (esL.g.st P).vR t = none := by
+        have hv := hsync.hvR_eq P
+        cases hP : (esL.g.st P).vR t with
+        | none => rfl
+        | some ro =>
+          rw [hP] at hv; rcases hv with ⟨_, _, _, _, hle, hP_eq⟩
+          rw [hsync.htcurL P] at hle
+          have hcd_true := corrDoom_of_receiverOf_le esL.g Δcka tL t P hvg hP_eq hle
+          rw [hcd_true] at hcd_false; cases hcd_false
+      have hvRt_M : (esM.g.st P).vR t = none := by
+        have hv := hsync.hvR_eq P; rw [hvRt_L] at hv; exact hv
+      have hvR_map : ∀ ep, ((esL.g.st P).vR ep).map Prod.fst =
+          (match (esM.g.st P).vR ep with | some (.inl r) => some r | _ => none) := by
+        intro ep
+        by_cases hep : ep = t
+        · subst hep; simp [hvRt_L, hvRt_M]
+        · have hv := hsync.hvR_ne P ep hep
+          cases hP : (esL.g.st P).vR ep with
+          | none => rw [hP] at hv; simp [hv]
+          | some ro => rw [hP] at hv; rcases hv with ⟨_, hvM⟩; simp [hvM]
+      have hrealParty_eq : ∀ (vS : Option (RatchetSenderState (BitVec 256)))
+          (fM : ℕ → Option (RatchetReceiverState (BitVec 256) (BitVec 256))),
+          (∀ ep, ((esL.g.st P).vR ep).map Prod.fst = fM ep) →
+          realParty (esL.g.st P) (esL.g.st P).γ (esL.g.st P).root vS
+            (fun ep => ((esL.g.st P).vR ep).map Prod.fst) =
+          realParty (esM.g.st P) (esM.g.st P).γ (esM.g.st P).root vS fM := by
+        intro vS fM hfM; dsimp only [realParty]
+        have hid_eq : (esL.g.st P).id = (esM.g.st P).id := (hsync.hidL P).trans (hsync.hidM P).symm
+        rw [hid_eq, ← hsync.hroot P, ← hsync.hγ P, ← hsync.hckaMsg P, ← hsync.htcurM P, funext hfM]
+      have hsync_ac := hsync_same (esL.g.afterCorr P) (esM.g.afterCorr P) herase1
+        rfl rfl hsync.hwinL hsync.hwinM hsync.hbL hsync.hbM rfl rfl (fun hp => by rw [hheal1, hp])
+      have hvS_sync := hsync.hvS P
+      cases hvSL : (esL.g.st P).vS with
+      | none =>
+        rw [hvSL] at hvS_sync
+        dsimp only [PaperHkL, PaperHkM, hooksSlotLocal, hooksFSMulti, mo]
+        simp only [liftH_run, hvSL, hvS_sync, hvRt_M, StateT.run_bind, StateT.run_pure, pure_bind,
+          StateT.run_modify, Bool.false_eq_true, ↓reduceIte, simulateQ_pure, Option.map_none]
+        have hrv : ∀ ep, ((esL.g.st P).vR ep).map Prod.fst =
+            (match (esM.g.st P).vR ep with | some (.inl rs) => some rs | _ => none) := hvR_map
+        exact Coupled3.pure (stepPost_sync
+          (congrArg some (hrealParty_eq none _ fun ep => by cases h : (esM.g.st P).vR ep with
+            | none => simpa [h] using hrv ep
+            | some x => cases x <;> simpa [h] using hrv ep))
+          (fun _ => ⟨congrArg some (hrealParty_eq none _ fun ep => by cases h : (esM.g.st P).vR ep with
+            | none => simpa [h] using hrv ep
+            | some x => cases x <;> simpa [h] using hrv ep), rfl⟩)
+          rfl (fun _ => rfl) (epochQepInv_afterCorr P hqep) hsync_ac)
+      | some so =>
+        rcases so with ⟨ss, (_ | sIdx)⟩
+        · rw [hvSL] at hvS_sync
+          dsimp only [PaperHkL, PaperHkM, hooksSlotLocal, hooksFSMulti, mo]
+          simp only [liftH_run, hvSL, hvS_sync, hvRt_M, StateT.run_bind, StateT.run_pure, pure_bind,
+            StateT.run_modify, Bool.false_eq_true, ↓reduceIte, simulateQ_pure, Option.map_some]
+          exact Coupled3.pure (stepPost_sync
+            (congrArg some (hrealParty_eq (some ss) _ fun ep => by cases h : (esM.g.st P).vR ep with
+              | none => simpa [h] using hvR_map ep
+              | some x => cases x <;> simpa [h] using hvR_map ep))
+            (fun _ => ⟨congrArg some (hrealParty_eq (some ss) _ fun ep => by cases h : (esM.g.st P).vR ep with
+              | none => simpa [h] using hvR_map ep
+              | some x => cases x <;> simpa [h] using hvR_map ep), rfl⟩)
+            rfl (fun _ => rfl) (epochQepInv_afterCorr P hqep) hsync_ac)
+        · rw [hvSL] at hvS_sync
+          rcases hvS_sync with ⟨hvSM, hsIdx_lt, _, hle⟩
+          cases phase1_out with
+          | true =>
+            rw [hsync.htcurL P] at hle
+            rw [healedBy_afterCorr_false esL.g P Δcka t hle] at hheal1
+            cases hheal1
+          | false =>
+            rcases hsync.hbook_in sIdx hsIdx_lt with ⟨ss_sIdx, hinv_sIdx, hss1, hss2⟩
+            have hss_eq : ss_sIdx = ss := hss2 P ss hvSL
+            subst hss_eq
+            have hinv_f := activeSessInv_phase1_to_false hinv_sIdx
+            rcases activeSessInv_corruptSender C ℓ encT idOf hinv_f with ⟨sM', hcs_eval, hinv'⟩
+            let bk_upd := Function.update esM.h.book sIdx (some { (esM.h.book sIdx).getD {} with sCorr := true })
+            let tblM' := Function.update tblM sIdx sM'
+            dsimp only [tbl₂, Bool.false_eq_true, ↓reduceIte]
+            refine Coupled3.eq
+              (mL' := Pure.pure (some (realParty (esL.g.st P) (esL.g.st P).γ (esL.g.st P).root
+                (some ss_sIdx) (fun ep => ((esL.g.st P).vR ep).map Prod.fst)),
+                { esL with g := esL.g.afterCorr P }))
+              (m₁' := Pure.pure ((some (realParty (esM.g.st P) (esM.g.st P).γ (esM.g.st P).root
+                (some ss_sIdx) (fun ep => ((esL.g.st P).vR ep).map Prod.fst)),
+                { esM with g := esM.g.afterCorr P, h := { esM.h with book := bk_upd } }),
+                (fun _ => false, tblM')))
+              (m₂' := Pure.pure ((some (realParty (esM.g.st P) (esM.g.st P).γ (esM.g.st P).root
+                (some ss_sIdx) (fun ep => ((esL.g.st P).vR ep).map Prod.fst)),
+                { esM with g := esM.g.afterCorr P, h := { esM.h with book := bk_upd } }),
+                (fun _ => false, tblM')))
+              ?_ ?_ ?_ (Coupled3.pure (stepPost_sync (tblL' := tblM')
+                (congrArg some (hrealParty_eq (some ss_sIdx) _ fun _ => rfl)) (fun h => Bool.noConfusion h)
+                rfl (fun h => Bool.noConfusion h) (epochQepInv_afterCorr P hqep) ?_))
+            · dsimp only [PaperHkL, hooksSlotLocal]
+              simp [hvSL, StateT.run_bind, StateT.run_pure, StateT.run_modify, simulateQ_pure]
+            · dsimp only [PaperHkM, PaperImpl, hooksFSMulti, mo]
+              simp only [liftH_run, hvSM, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
+                simulateQ_bind, bind_assoc, pure_bind]
+              rw [liftFSMulti_corruptSender_eval C encT idOf sIdx esM.h tblM hcs_eval]
+              simp only [hvRt_M, bk_upd, tblM', StateT.run_bind, StateT.run_modify, StateT.run_pure,
+                simulateQ_pure, pure_bind, Bool.false_eq_true, ↓reduceIte]
+              congr 5; funext ep; cases h : (esM.g.st P).vR ep with
+              | none => simpa [h] using (hvR_map ep).symm
+              | some x => cases x <;> simpa [h] using (hvR_map ep).symm
+            · dsimp only [PaperHkM, PaperImpl, hooksFSMulti, mo]
+              simp only [liftH_run, hvSM, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
+                simulateQ_bind, bind_assoc, pure_bind]
+              rw [liftFSMulti_corruptSender_eval C encT idOf sIdx esM.h tblM hcs_eval]
+              simp only [hvRt_M, bk_upd, tblM', StateT.run_bind, StateT.run_modify, StateT.run_pure,
+                simulateQ_pure, pure_bind, Bool.false_eq_true, ↓reduceIte]
+              congr 5; funext ep; cases h : (esM.g.st P).vR ep with
+              | none => simpa [h] using (hvR_map ep).symm
+              | some x => cases x <;> simpa [h] using (hvR_map ep).symm
+            · refine { hsync_ac with
+                htbl_eq := fun _ => rfl
+                hbook_out := fun i hi => by
+                  dsimp only at hi; have hne : i ≠ sIdx := by omega
+                  let ⟨hb, hm, _⟩ := hsync.hbook_out i hi
+                  exact ⟨by dsimp [bk_upd]; rw [Function.update_of_ne hne]; exact hb,
+                         by dsimp [tblM']; rw [Function.update_of_ne hne]; exact hm,
+                         fun h => Bool.noConfusion h⟩
+                hbook_in := fun i hi => by
+                  by_cases hi_eq : i = sIdx
+                  · subst hi_eq
+                    refine ⟨ss_sIdx, ?_, hss1, hss2⟩
+                    dsimp [bk_upd, tblM']; rw [Function.update_self, Function.update_self]
+                    exact activeSessInv_false_set_sL hinv'
+                  · let ⟨ss_i, hinv_i, hss1_i, hss2_i⟩ := hsync.hbook_in i hi
+                    refine ⟨ss_i, ?_, hss1_i, hss2_i⟩
+                    dsimp [bk_upd, tblM']
+                    rw [Function.update_of_ne hi_eq, Function.update_of_ne hi_eq]
+                    exact activeSessInv_false_set_sL (activeSessInv_phase1_to_false hinv_i) }
+  · simp only [Bool.not_eq_true] at hca
+    have hcaM := hca_eq.symm.trans hca
+    simp only [hca, hcaM, Bool.not_false, ↓reduceIte, StateT.run_pure, simulateQ_pure]
+    exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl) hqep
+      (hsync_same esL.g esM.g hsync.herase rfl rfl hsync.hwinL hsync.hwinM hsync.hbL hsync.hbM
+        rfl rfl (hheal_stay hca)))
+
+private theorem corrEPaper_coupled {phase1 : Bool} {rem : ℕ}
+    (hvg : lastLeakGuessAdmissible (2 + Δcka) tL t = true) (P : Party)
+    {esL : SlotES Pt ℓ} {esM : MultiES Pt ℓ} {tblM tblL : ℕ → SessHSt Pt ℓ}
+    (hqep : EpochQepInv qep esL.g)
+    (hheal : healedBy esL.g.tL (2 + Δcka) t = phase1)
+    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 (rem + 1) esL esM tblM tblL) :
+    let mo : Mode := ⟨true, tL, t⟩
+    Coupled3 (StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs phase1 rem)
+      (simulateQ (keySlotFixedImpl ks)
+        ((corrEPaper (PaperHkL C Dh ℓ encPt encT idOf M_sess t tL) mo.policy P).run esL))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+        ((corrEPaper (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false) mo.policy P).run esM)).run
+        (fun _ => false, tblM))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1))
+        ((corrEPaper (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1) mo.policy P).run esM)).run
+        (fun _ => false, tblL)) := by
+  cases phase1
+  · rw [hsync.htbl_eq rfl]
+    exact corrEPaper_coupled_phase (phase1_out := false) (fun h => Bool.noConfusion h) hvg P hqep hsync
+      (fun _ _ => healedBy_afterCorr_false_of_false P hheal) (fun _ _ => hheal)
+  · by_cases htrans : esL.g.corrAllowedPaper P = true ∧
+        ((⟨true, tL, t⟩ : Mode).policy.leakDoom esL.g (esL.g.afterCorr P) ||
+          (⟨true, tL, t⟩ : Mode).policy.corrDoom esL.g P) = false ∧
+        healedBy (esL.g.afterCorr P).tL (2 + Δcka) t = false
+    · rcases htrans with ⟨hca, hdoom, hhf⟩
+      exact (corrEPaper_coupled_phase (phase1_out := false) (fun h => Bool.noConfusion h) hvg P hqep hsync
+        (fun _ _ => hhf) (fun hf _ => by rw [hca] at hf; cases hf)).phase2_to_phase1
+    · refine corrEPaper_coupled_phase (phase1_out := true) id hvg P hqep hsync ?_ (fun _ h => Bool.noConfusion h)
+      intro hca hdoom
+      cases hh : healedBy (esL.g.afterCorr P).tL (2 + Δcka) t
+      · exact absurd ⟨hca, hdoom, hh⟩ htrans
+      · rfl
+
+private def FsRecvPost
+    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
+    (t ep : ℕ) (ks : ℕ → BitVec 256) (phase1 : Bool)
+    (hL : LocalHSt Pt) (hM : MultiHSt Pt) (tblM tblL : ℕ → SessHSt Pt ℓ)
+    (rsvL : RatchetReceiverState (BitVec 256) (BitVec 256) × Option ℕ)
+    (ssLoc : RatchetSenderState (BitVec 256))
+    (hdr : Header Pt) (e : ℕ × LibsignalCiphertextWithSalt32)
+    (rL : Option (Option ((RatchetReceiverState (BitVec 256) (BitVec 256) × Option ℕ) ×
+            ℕ × (LibsignalMsgPublicPart × Plain ℓ))) × LocalHSt Pt)
+    (r₀ r₁ : (Option (Option ((RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ) ×
+            ℕ × (LibsignalMsgPublicPart × Plain ℓ))) × MultiHSt Pt) ×
+            ((ℕ → Bool) × (ℕ → SessHSt Pt ℓ))) : Prop :=
+  let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
+  (phase1 = true ∧ r₁.1.1 = none ∧ r₁.1.2.lfWin = true) ∨
+  (rL.2.usedSlot = hL.usedSlot ∧
+    rL.2.loc.cache = hL.loc.cache ∧ rL.2.loc.table = hL.loc.table ∧ rL.2.loc.sessions = hL.loc.sessions ∧
+    r₁.1.2 = r₀.1.2 ∧
+    match rsvL with
+    | (rs, none) =>
+      ep ≠ t ∧
+      match fs.receive rs hdr e with
+      | none =>
+        rL.1 = some none ∧
+        r₀ = ((some none, hM), (fun _ => false, tblM)) ∧
+        r₁ = ((some none, hM), (fun _ => false, tblL))
+      | some (rs', idxOut, pmOut) =>
+        rL.1 = some (some ((rs', none), idxOut, pmOut)) ∧
+        r₀ = ((some (some (.inl rs', idxOut, pmOut)), hM), (fun _ => false, tblM)) ∧
+        r₁ = ((some (some (.inl rs', idxOut, pmOut)), hM), (fun _ => false, tblL))
+    | (rsLoc, some sIdx) =>
+      ep = t ∧
+      ∃ hM' tblM' tblL',
+        r₀ = ((r₀.1.1, hM'), (fun _ => false, tblM')) ∧
+        r₁ = ((r₁.1.1, hM'), (fun _ => false, tblL')) ∧
+        (phase1 = false → tblL' = tblM') ∧
+        hM'.cache = hM.cache ∧ hM'.table = hM.table ∧
+        hM'.sessions = hM.sessions ∧ hM'.lfWin = hM.lfWin ∧
+        (∀ i, i ≠ sIdx → hM'.book i = hM.book i ∧ tblM' i = tblM i ∧ tblL' i = tblL i) ∧
+        match fs.receive rsLoc hdr e with
+        | none =>
+          rL.1 = some none ∧ r₀.1.1 = some none ∧ r₁.1.1 = some none ∧
+          ActiveSessInv C ℓ encT idOf phase1 (ks sIdx) ssLoc rsLoc
+            ((hM'.book sIdx).getD {}) (tblM' sIdx) (tblL' sIdx)
+        | some (rsLoc', idxOut, pmOut) =>
+          rL.1 = some (some ((rsLoc', some sIdx), idxOut, pmOut)) ∧
+          r₀.1.1 = some (some (.inr sIdx, idxOut, pmOut)) ∧
+          r₁.1.1 = some (some (.inr sIdx, idxOut, pmOut)) ∧
+          ActiveSessInv C ℓ encT idOf phase1 (ks sIdx) ssLoc rsLoc'
+            ((hM'.book sIdx).getD {}) (tblM' sIdx) (tblL' sIdx))
+
+private theorem fsRecv_coupled {ep : ℕ} {phase1 : Bool}
+    (hD : ∀ k x, C.D k (C.E k x) = x) (hℓ : ℓ < 10 ^ 6)
+    (ctxL : PaperCtxL Pt ℓ) (ctxM : PaperCtxM Pt ℓ) (P : Party)
+    (hheal : ep = t → healedBy ctxM.tL (2 + Δcka) t = phase1)
+    (hL : LocalHSt Pt) (hM : MultiHSt Pt) (tblM tblL : ℕ → SessHSt Pt ℓ)
+    (htbl_eq : phase1 = false → tblL = tblM)
+    (rsvL : RatchetReceiverState (BitVec 256) (BitVec 256) × Option ℕ)
+    (rsvM : RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ)
+    (ssLoc : RatchetSenderState (BitVec 256))
+    (hdr : Header Pt) (e : ℕ × LibsignalCiphertextWithSalt32)
+    (recL recM : Option (Record (LibsignalMsgPublicPart × Plain ℓ) (Header Pt × ℕ × LibsignalCiphertextWithSalt32)))
+    (hv : (ep ≠ t ∧ ∃ rs, rsvL = (rs, none) ∧ rsvM = .inl rs) ∨
+      (ep = t ∧ ∃ rsLoc sIdx,
+        rsvL = (rsLoc, some sIdx) ∧ rsvM = .inr sIdx ∧ sIdx < hM.sessions.length ∧
+        ActiveSessInv C ℓ encT idOf phase1 (ks sIdx) ssLoc rsLoc
+          ((hM.book sIdx).getD {}) (tblM sIdx) (tblL sIdx))) :
+    Coupled3 (FsRecvPost C ℓ encT idOf t ep ks phase1 hL hM tblM tblL rsvL ssLoc hdr e)
+      (simulateQ (keySlotFixedImpl ks)
+        (((PaperHkL C Dh ℓ encPt encT idOf M_sess t tL).fsRecv ctxL P ep rsvL hdr e recL).run hL))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+        (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false).fsRecv ctxM P ep rsvM hdr e recM).run hM)).run
+        (fun _ => false, tblM))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1))
+        (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1).fsRecv ctxM P ep rsvM hdr e recM).run hM)).run
+        (fun _ => false, tblL)) := by
+  let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
+  rcases hv with ⟨hep, rs, rfl, rfl⟩ | ⟨heq_ep, rsLoc, sIdx, rfl, rfl, hsIdx_lt, hinv⟩
+  · dsimp only [PaperHkL, PaperHkM, hooksSlotLocal, hooksFSMulti]
+    cases hrec : fs.receive rs hdr e with
+    | none =>
+      simp only [StateT.run_pure, simulateQ_pure, Option.map_none]
+      exact Coupled3.pure (Or.inr ⟨rfl, rfl, rfl, rfl, rfl, hep, by simp [fs, hrec]⟩)
+    | some o =>
+      rcases o with ⟨rs', idxOut, pmOut⟩
+      simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+        simulateQ_pure, Option.map_some]
+      exact Coupled3.pure (Or.inr ⟨rfl, rfl, rfl, rfl, rfl, hep, by simp [fs, hrec]⟩)
+  · subst ep
+    have hheal' := hheal rfl
+    let bk := (hM.book sIdx).getD {}
+    cases hmatch : bk.fsTrans.find? (fun x => x.2 == (hdr, e)) with
+    | some mEntry =>
+      rcases activeSessInv_deliver C hD signalRoundTripShort_proto ℓ (ell_add_16_lt_rustLenBound hℓ)
+        encT idOf hinv hdr e hmatch with ⟨p, hpub, hdeliv⟩
+      have hM_deliv_none : ∀ (la : Bool) (tbl : ℕ → SessHSt Pt ℓ) (s' : SessHSt Pt ℓ),
+          (deliverH (lAeadR C protoSignalCodec ℓ encT idOf) (lChainPRG C.F) maxForwardJumps
+            (hp 0 0 la) (DG (lChainPRG C.F)) (none : Option (SpecialOps _ _ _ ProbComp))
+            ((hdr, p), e)).run (tbl sIdx) =
+            Pure.pure (some .rejected, s') →
+          (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf la))
+            (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL la).fsRecv ctxM P t (.inr sIdx) hdr e recM).run hM)).run
+            (fun _ => false, tbl) =
+          Pure.pure ((some none, hM), (fun _ => false, Function.update tbl sIdx s')) := by
+        intro la tbl s' hdel
+        dsimp only [PaperHkM, PaperImpl, hooksFSMulti]
+        rw [StateT.run_bind, StateT.run_get]
+        simp only [pure_bind, hdr_ct_beq_eq,
+          show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = some mEntry from hmatch,
+          Option.isNone_some, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+          StateT.run_bind, simulateQ_bind, Bool.not_true, Option.isSome_some]
+        rw [liftFSMulti_deliver_some_eval C encT idOf la sIdx hdr e p hpub hM tbl hdel]
+        simp [map_withPub_rejected, StateT.run_pure, simulateQ_pure]
+      have hM_deliv_some : ∀ (la : Bool) (tbl : ℕ → SessHSt Pt ℓ) (s' : SessHSt Pt ℓ)
+          (idxOut : ℕ) (pmOut : LibsignalMsgPublicPart × Plain ℓ),
+          p = pmOut.1 →
+          (deliverH (lAeadR C protoSignalCodec ℓ encT idOf) (lChainPRG C.F) maxForwardJumps
+            (hp 0 0 la) (DG (lChainPRG C.F)) (none : Option (SpecialOps _ _ _ ProbComp))
+            ((hdr, p), e)).run (tbl sIdx) =
+            Pure.pure (some (.accepted idxOut (some pmOut.2)), s') →
+          let bk' : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
+            { bk with fsTrans := bk.fsTrans.filter (·.1 != mEntry.1) }
+          (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf la))
+            (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL la).fsRecv ctxM P t (.inr sIdx) hdr e recM).run hM)).run
+            (fun _ => false, tbl) =
+          Pure.pure ((some (some (.inr sIdx, idxOut, pmOut)),
+            { hM with book := Function.update hM.book sIdx (some bk') }),
+            (fun _ => false, Function.update tbl sIdx s')) := by
+        intro la tbl s' idxOut pmOut hpm1 hdel bk'
+        have hpm_eq : (p, pmOut.2) = pmOut := Prod.ext hpm1 rfl
+        dsimp only [PaperHkM, PaperImpl, hooksFSMulti]
+        rw [StateT.run_bind, StateT.run_get]
+        simp only [pure_bind, hdr_ct_beq_eq,
+          show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = some mEntry from hmatch,
+          Option.isNone_some, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+          StateT.run_bind, simulateQ_bind, Bool.not_true, Option.isSome_some]
+        rw [liftFSMulti_deliver_some_eval C encT idOf la sIdx hdr e p hpub hM tbl hdel]
+        simp [map_withPub_accepted, hpm_eq, StateT.run_modify, StateT.run_pure, simulateQ_pure, bk', bk]
+      cases hrec : fs.receive rsLoc hdr e with
+      | none =>
+        rw [hrec] at hdeliv
+        rcases hdeliv with ⟨sM', sL', hdelM, hdelL_fn, hinv'⟩
+        let tblM' := Function.update tblM sIdx sM'
+        let tblL' := if phase1 then Function.update tblL sIdx sL' else tblM'
+        have hL_eq : simulateQ (keySlotFixedImpl ks)
+            (((PaperHkL C Dh ℓ encPt encT idOf M_sess t tL).fsRecv ctxL P t (rsLoc, some sIdx) hdr e recL).run hL) =
+            Pure.pure (some none, hL) := by
+          dsimp only [PaperHkL, hooksSlotLocal]; simp [fs, hrec, StateT.run_pure, simulateQ_pure]
+        have h0_eq := hM_deliv_none false tblM sM' hdelM
+        have h1_eq : (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1))
+            (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1).fsRecv ctxM P t (.inr sIdx) hdr e recM).run hM)).run
+            (fun _ => false, tblL) = Pure.pure ((some none, hM), (fun _ => false, tblL')) := by
+          cases phase1
+          · rw [htbl_eq rfl]; simpa [tblL', tblM'] using h0_eq
+          · simpa [tblL'] using hM_deliv_none true tblL sL' (hdelL_fn rfl)
+        refine Coupled3.eq hL_eq h0_eq h1_eq (Coupled3.pure (Or.inr ?_))
+        refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hM, tblM', tblL', rfl, rfl,
+          fun hp => by simp [tblL', hp], rfl, rfl, rfl, rfl, ?_, ?_⟩
+        · intro i hne
+          cases phase1
+          · rw [htbl_eq rfl]; simp [tblM', tblL', Function.update_of_ne hne]
+          · simp [tblM', tblL', Function.update_of_ne hne]
+        · dsimp only [FsRecvPost]; rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec]
+          refine ⟨rfl, rfl, rfl, ?_⟩
+          cases phase1
+          · simpa [tblM', tblL', bk, Function.update_self] using activeSessInv_false_set_sL hinv'
+          · simpa [tblM', tblL', bk, Function.update_self] using hinv'
+      | some o =>
+        rcases o with ⟨rsLoc', idxOut, pmOut⟩
+        rw [hrec] at hdeliv
+        rcases hdeliv with ⟨hm1, sM', sL', hdelM, hdelL_fn, hpm1, hinv'⟩
+        let bk' : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
+          { bk with fsTrans := bk.fsTrans.filter (·.1 != mEntry.1) }
+        let hM' := { hM with book := Function.update hM.book sIdx (some bk') }
+        let tblM' := Function.update tblM sIdx sM'
+        let tblL' := if phase1 then Function.update tblL sIdx sL' else tblM'
+        have hL_eq : simulateQ (keySlotFixedImpl ks)
+            (((PaperHkL C Dh ℓ encPt encT idOf M_sess t tL).fsRecv ctxL P t (rsLoc, some sIdx) hdr e recL).run hL) =
+            Pure.pure (some (some ((rsLoc', some sIdx), idxOut, pmOut)),
+              { hL with loc := { hL.loc with lastIdx := some sIdx } }) := by
+          dsimp only [PaperHkL, hooksSlotLocal]; simp [fs, hrec, StateT.run_modify, simulateQ_pure]
+        have h0_eq := hM_deliv_some false tblM sM' idxOut pmOut hpm1.symm hdelM
+        have h1_eq : (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1))
+            (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1).fsRecv ctxM P t (.inr sIdx) hdr e recM).run hM)).run
+            (fun _ => false, tblL) =
+            Pure.pure ((some (some (.inr sIdx, idxOut, pmOut)), hM'), (fun _ => false, tblL')) := by
+          cases phase1
+          · rw [htbl_eq rfl]; simpa [tblL', tblM', hM'] using h0_eq
+          · simpa [tblL', hM'] using hM_deliv_some true tblL sL' idxOut pmOut hpm1.symm (hdelL_fn rfl)
+        refine Coupled3.eq hL_eq h0_eq h1_eq (Coupled3.pure (Or.inr ?_))
+        refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hM', tblM', tblL', rfl, rfl,
+          fun hp => by simp [tblL', hp], rfl, rfl, rfl, rfl, ?_, ?_⟩
+        · intro i hne
+          cases phase1
+          · rw [htbl_eq rfl]; simp [hM', tblM', tblL', Function.update_of_ne hne]
+          · simp [hM', tblM', tblL', Function.update_of_ne hne]
+        · dsimp only [FsRecvPost]; rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec]
+          refine ⟨rfl, rfl, rfl, ?_⟩
+          cases phase1
+          · simpa [hM', tblM', tblL', bk', Function.update_self] using activeSessInv_false_set_sL hinv'
+          · simpa [hM', tblM', tblL', bk', Function.update_self] using hinv'
+    | none =>
+      cases phase1 with
+      | false =>
+        rw [htbl_eq rfl]
+        have hpre_corr : ∃ (hM₁ : MultiHSt Pt) (tblM₁ : ℕ → SessHSt Pt ℓ),
+            hM₁.cache = hM.cache ∧ hM₁.table = hM.table ∧
+            hM₁.sessions = hM.sessions ∧ hM₁.lfWin = hM.lfWin ∧
+            (∀ i, i ≠ sIdx → hM₁.book i = hM.book i ∧ tblM₁ i = tblM i) ∧
+            ((hM₁.book sIdx).getD {}).sCorr = true ∧
+            ((hM₁.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none ∧
+            ActiveSessInv C ℓ encT idOf false (ks sIdx) ssLoc rsLoc
+              ((hM₁.book sIdx).getD {}) (tblM₁ sIdx) (tblM₁ sIdx) ∧
+            ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+              (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false).fsRecv ctxM P t (.inr sIdx) hdr e recM).run hM)).run
+              (fun _ => false, tblM)) =
+            ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+              ((do
+                let res ← liftFSMulti sIdx (injectQuery (SenderState := RatchetSenderState (BitVec 256))
+                  (ReceiverState := RatchetReceiverState (BitVec 256) (BitVec 256))
+                  (Message := LibsignalMsgPublicPart × Plain ℓ) hdr e)
+                match res with
+                | none => pure none
+                | some .rejected => pure (some none)
+                | some (.accepted i mo') =>
+                  let _ ← get
+                  let drop := (Option.map (fun x : ℕ × (Header Pt × (ℕ × LibsignalCiphertextWithSalt32)) => x.1) none).getD i
+                  modify fun (s : MultiHSt Pt) =>
+                    let b := (s.book sIdx).getD {}
+                    let b' : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
+                      { b with fsTrans := b.fsTrans.filter (·.1 != drop) }
+                    { s with book := Function.update s.book sIdx (some b') }
+                  match mo', recM with
+                  | some m, _ => pure (some (some ((Sum.inr sIdx : RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ), i, m)))
+                  | none, some r => pure (some (some ((Sum.inr sIdx : RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ), i, r.msg)))
+                  | none, none => pure none).run hM₁)).run (fun _ => false, tblM₁)) := by
+          cases hsc : ((hM.book sIdx).getD {}).sCorr with
+          | true =>
+            refine ⟨hM, tblM, rfl, rfl, rfl, rfl, fun _ _ => ⟨rfl, rfl⟩, hsc, hmatch,
+              activeSessInv_false_set_sL hinv, ?_⟩
+            dsimp only [PaperHkM, hooksFSMulti]
+            rw [StateT.run_bind, StateT.run_get]
+            simp only [pure_bind, hdr_ct_beq_eq,
+              show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
+              Option.isNone_none, hheal', hsc, Bool.not_true, Bool.not_false, Bool.true_and,
+              Bool.false_and, Bool.false_eq_true, ↓reduceIte, Option.isSome_none,
+              Option.map_none, Option.getD_none]
+            refine congrArg (fun f => ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+              ((liftFSMulti sIdx (injectQuery hdr e) >>= f).run _)).run _)) ?_
+            funext res; cases res with
+            | none => rfl
+            | some rr => cases rr with
+              | rejected => rfl
+              | accepted i mo' => cases mo' <;> cases recM <;> rfl
+          | false =>
+            rcases activeSessInv_corruptSender C ℓ encT idOf hinv with ⟨sM₁, hcs_eval, hinv₁⟩
+            let bk₁ : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) := { bk with sCorr := true }
+            let hM₁ := { hM with book := Function.update hM.book sIdx (some bk₁) }
+            let tblM₁ := Function.update tblM sIdx sM₁
+            refine ⟨hM₁, tblM₁, rfl, rfl, rfl, rfl,
+              fun i hne => by simp [hM₁, tblM₁, Function.update_of_ne hne],
+              by simp [hM₁, bk₁, Function.update_self],
+              by simpa [hM₁, bk₁, bk, Function.update_self] using hmatch,
+              by simpa [hM₁, tblM₁, bk₁, bk, Function.update_self] using activeSessInv_false_set_sL hinv₁, ?_⟩
+            dsimp only [PaperHkM, PaperImpl, hooksFSMulti]
+            rw [StateT.run_bind, StateT.run_get]
+            simp only [pure_bind, hdr_ct_beq_eq,
+              show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
+              Option.isNone_none, hheal', hsc, Bool.not_false, Bool.not_true, Bool.true_and,
+              Bool.false_and, Bool.false_eq_true, ↓reduceIte, Option.isSome_none,
+              Option.map_none, Option.getD_none]
+            rw [StateT.run_bind, simulateQ_bind, StateT.run_bind]
+            rw [liftFSMulti_corruptSender_eval C encT idOf sIdx hM tblM hcs_eval]
+            simp only [pure_bind]
+            rw [StateT.run_bind, StateT.run_modify]
+            simp only [pure_bind, hM₁, tblM₁, bk₁, bk]
+            refine congrArg (fun f => ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+              ((liftFSMulti sIdx (injectQuery hdr e) >>= f).run _)).run _)) ?_
+            funext res; cases res with
+            | none => rfl
+            | some rr => cases rr with
+              | rejected => rfl
+              | accepted i mo' => cases mo' <;> cases recM <;> rfl
+        rcases hpre_corr with ⟨hM₁, tblM₁, hc1, ht1, hs1, hlf1, hne1, hsc1, hmatch1, hinv₁, hM_unfold⟩
+        cases hpub : lPubOf protoSignalCodec e.2 with
+        | none =>
+          have hrec_none : fs.receive rsLoc hdr e = none := by dsimp only [fs]; rw [lFS_receive_eq, hpub]
+          have hL_eq : simulateQ (keySlotFixedImpl ks)
+              (((PaperHkL C Dh ℓ encPt encT idOf M_sess t tL).fsRecv ctxL P t (rsLoc, some sIdx) hdr e recL).run hL) =
+              Pure.pure (some none, hL) := by
+            dsimp only [PaperHkL, hooksSlotLocal]; simp [fs, hrec_none, StateT.run_pure, simulateQ_pure]
+          have hM_eq : (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+              (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false).fsRecv ctxM P t (.inr sIdx) hdr e recM).run hM)).run
+              (fun _ => false, tblM) = Pure.pure ((some none, hM₁), (fun _ => false, tblM₁)) := by
+            rw [hM_unfold]; dsimp only [PaperImpl]; simp only [StateT.run_bind, simulateQ_bind]
+            rw [liftFSMulti_inject_none_eval C encT idOf false sIdx hdr e hpub hM₁ tblM₁]
+            simp [StateT.run_pure, simulateQ_pure]
+          refine Coupled3.eq hL_eq hM_eq hM_eq (Coupled3.pure (Or.inr ?_))
+          refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hM₁, tblM₁, tblM₁, rfl, rfl, fun _ => rfl,
+            hc1, ht1, hs1, hlf1, fun i hne => ⟨(hne1 i hne).1, (hne1 i hne).2, (hne1 i hne).2⟩, ?_⟩
+          dsimp only [FsRecvPost]; rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec_none]
+          exact ⟨rfl, rfl, rfl, hinv₁⟩
+        | some p =>
+          have hinj := activeSessInv_inject_phase2 C ℓ encT idOf hinv₁ hsc1 hdr e hmatch1 p hpub
+          cases hrec : fs.receive rsLoc hdr e with
+          | none =>
+            rw [hrec] at hinj
+            rcases hinj with ⟨sM₂, hinjM, hinv₂⟩
+            let tblM₂ := Function.update tblM₁ sIdx sM₂
+            have hL_eq : simulateQ (keySlotFixedImpl ks)
+                (((PaperHkL C Dh ℓ encPt encT idOf M_sess t tL).fsRecv ctxL P t (rsLoc, some sIdx) hdr e recL).run hL) =
+                Pure.pure (some none, hL) := by
+              dsimp only [PaperHkL, hooksSlotLocal]; simp [fs, hrec, StateT.run_pure, simulateQ_pure]
+            have hM_eq : (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+                (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false).fsRecv ctxM P t (.inr sIdx) hdr e recM).run hM)).run
+                (fun _ => false, tblM) = Pure.pure ((some none, hM₁), (fun _ => false, tblM₂)) := by
+              rw [hM_unfold]; dsimp only [PaperImpl]; simp only [StateT.run_bind, simulateQ_bind]
+              rw [liftFSMulti_inject_some_eval C encT idOf false sIdx hdr e p hpub hM₁ tblM₁ hinjM]
+              simp [map_withPub_rejected, StateT.run_pure, simulateQ_pure, tblM₂]
+            refine Coupled3.eq hL_eq hM_eq hM_eq (Coupled3.pure (Or.inr ?_))
+            refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hM₁, tblM₂, tblM₂, rfl, rfl, fun _ => rfl,
+              hc1, ht1, hs1, hlf1, fun i hne => by
+                rcases hne1 i hne with ⟨hb_i, ht_i⟩
+                exact ⟨hb_i, by simp [tblM₂, Function.update_of_ne hne, ht_i],
+                       by simp [tblM₂, Function.update_of_ne hne, ht_i]⟩, ?_⟩
+            dsimp only [FsRecvPost]; rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec]
+            exact ⟨rfl, rfl, rfl, by simpa [tblM₂, Function.update_self] using activeSessInv_false_set_sL hinv₂⟩
+          | some o =>
+            rcases o with ⟨rsLoc', idxOut, pmOut⟩
+            rw [hrec] at hinj
+            rcases hinj with ⟨sM₂, hinjM, hpm1, hinv₂⟩
+            have hpm_eq : (p, pmOut.2) = pmOut := Prod.ext hpm1.symm rfl
+            let bk₂ : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
+              { (hM₁.book sIdx).getD {} with fsTrans := ((hM₁.book sIdx).getD {}).fsTrans.filter (·.1 != idxOut) }
+            let hM₂ := { hM₁ with book := Function.update hM₁.book sIdx (some bk₂) }
+            let tblM₂ := Function.update tblM₁ sIdx sM₂
+            have hL_eq : simulateQ (keySlotFixedImpl ks)
+                (((PaperHkL C Dh ℓ encPt encT idOf M_sess t tL).fsRecv ctxL P t (rsLoc, some sIdx) hdr e recL).run hL) =
+                Pure.pure (some (some ((rsLoc', some sIdx), idxOut, pmOut)),
+                  { hL with loc := { hL.loc with lastIdx := some sIdx } }) := by
+              dsimp only [PaperHkL, hooksSlotLocal]; simp [fs, hrec, StateT.run_modify, simulateQ_pure]
+            have hM_eq : (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+                (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false).fsRecv ctxM P t (.inr sIdx) hdr e recM).run hM)).run
+                (fun _ => false, tblM) =
+                Pure.pure ((some (some (.inr sIdx, idxOut, pmOut)), hM₂), (fun _ => false, tblM₂)) := by
+              rw [hM_unfold]; dsimp only [PaperImpl]; simp only [StateT.run_bind, simulateQ_bind]
+              rw [liftFSMulti_inject_some_eval C encT idOf false sIdx hdr e p hpub hM₁ tblM₁ hinjM]
+              simp [map_withPub_accepted, hpm_eq, StateT.run_modify, StateT.run_pure,
+                simulateQ_pure, hM₂, tblM₂, bk₂]
+            refine Coupled3.eq hL_eq hM_eq hM_eq (Coupled3.pure (Or.inr ?_))
+            refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hM₂, tblM₂, tblM₂, rfl, rfl, fun _ => rfl,
+              hc1, ht1, hs1, hlf1, fun i hne => by
+                rcases hne1 i hne with ⟨hb_i, ht_i⟩
+                exact ⟨by simp [hM₂, Function.update_of_ne hne, hb_i],
+                       by simp [tblM₂, Function.update_of_ne hne, ht_i],
+                       by simp [tblM₂, Function.update_of_ne hne, ht_i]⟩, ?_⟩
+            dsimp only [FsRecvPost]; rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec]
+            exact ⟨rfl, rfl, rfl, by simpa [hM₂, tblM₂, bk₂, Function.update_self] using activeSessInv_false_set_sL hinv₂⟩
+      | true =>
+        cases hpub : lPubOf protoSignalCodec e.2 with
+        | none =>
+          have hrec_none : fs.receive rsLoc hdr e = none := by dsimp only [fs]; rw [lFS_receive_eq, hpub]
+          have hL_eq : simulateQ (keySlotFixedImpl ks)
+              (((PaperHkL C Dh ℓ encPt encT idOf M_sess t tL).fsRecv ctxL P t (rsLoc, some sIdx) hdr e recL).run hL) =
+              Pure.pure (some none, hL) := by
+            dsimp only [PaperHkL, hooksSlotLocal]; simp [fs, hrec_none, StateT.run_pure, simulateQ_pure]
+          have hM_inj_none : ∀ (la : Bool) (tbl : ℕ → SessHSt Pt ℓ),
+              (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf la))
+                (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL la).fsRecv ctxM P t (.inr sIdx) hdr e recM).run hM)).run
+                (fun _ => false, tbl) = Pure.pure ((some none, hM), (fun _ => false, tbl)) := by
+            intro la tbl; dsimp only [PaperHkM, PaperImpl, hooksFSMulti]
+            rw [StateT.run_bind, StateT.run_get]
+            simp only [pure_bind, hdr_ct_beq_eq,
+              show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
+              Option.isNone_none, hheal', Bool.not_true, Bool.false_and, Bool.and_false,
+              Bool.false_eq_true, ↓reduceIte, StateT.run_bind, simulateQ_bind, Option.isSome_none]
+            rw [liftFSMulti_inject_none_eval C encT idOf la sIdx hdr e hpub hM tbl]
+            simp [StateT.run_pure, simulateQ_pure]
+          refine Coupled3.eq hL_eq (hM_inj_none false tblM) (hM_inj_none true tblL) (Coupled3.pure (Or.inr ?_))
+          refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hM, tblM, tblL, rfl, rfl, fun h => Bool.noConfusion h,
+            rfl, rfl, rfl, rfl, fun _ _ => ⟨rfl, rfl, rfl⟩, ?_⟩
+          dsimp only [FsRecvPost]; rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec_none]
+          exact ⟨rfl, rfl, rfl, hinv⟩
+        | some p =>
+          rcases activeSessInv_inject_phase1 C ℓ encT idOf hinv hdr e hmatch p hpub with
+            ⟨msg, sL', hsc_f, hcnt_lt, hinjL⟩ | hinj2
+          · let rL_val : Option (Option ((RatchetReceiverState (BitVec 256) (BitVec 256) × Option ℕ) ×
+                ℕ × (LibsignalMsgPublicPart × Plain ℓ))) × LocalHSt Pt :=
+              match fs.receive rsLoc hdr e with
+              | none => (some none, hL)
+              | some (rs', i, m) =>
+                (some (some ((rs', some sIdx), i, m)), { hL with loc := { hL.loc with lastIdx := some sIdx } })
+            have hL_eq : simulateQ (keySlotFixedImpl ks)
+                (((PaperHkL C Dh ℓ encPt encT idOf M_sess t tL).fsRecv ctxL P t (rsLoc, some sIdx) hdr e recL).run hL) =
+                Pure.pure rL_val := by
+              dsimp only [PaperHkL, hooksSlotLocal, rL_val]
+              cases hrec : fs.receive rsLoc hdr e <;> simp [fs, hrec, StateT.run_modify, StateT.run_pure, simulateQ_pure]
+            have h1_eq : (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf true))
+                (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL true).fsRecv ctxM P t (.inr sIdx) hdr e recM).run hM)).run
+                (fun _ => false, tblL) =
+                Pure.pure ((none, { hM with lfWin := true }), (fun _ => false, Function.update tblL sIdx sL')) := by
+              dsimp only [PaperHkM, PaperImpl, hooksFSMulti]
+              rw [StateT.run_bind, StateT.run_get]
+              simp only [pure_bind, hdr_ct_beq_eq,
+                show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
+                Option.isNone_none, hheal', Bool.not_true, Bool.false_and, Bool.and_false,
+                Bool.false_eq_true, ↓reduceIte, StateT.run_bind, simulateQ_bind, Option.isSome_none]
+              rw [liftFSMulti_inject_some_eval C encT idOf true sIdx hdr e p hpub hM tblL hinjL]
+              simp [map_withPub_accepted, StateT.run_get, StateT.run_modify, StateT.run_pure,
+                simulateQ_pure, hsc_f, hcnt_lt]
+            let m₀ := (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+              (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false).fsRecv ctxM P t (.inr sIdx) hdr e recM).run hM)).run
+              (fun _ => false, tblM)
+            exact Coupled3.eq hL_eq (bind_pure m₀).symm h1_eq
+              (Coupled3.bind_dummy_m1 m₀ fun _ => Coupled3.pure (Or.inl ⟨rfl, rfl, rfl⟩))
+          · cases hrec : fs.receive rsLoc hdr e with
+            | none =>
+              rw [hrec] at hinj2
+              rcases hinj2 with ⟨sM', sL', hinjM, hinjL, hinv'⟩
+              let tblM' := Function.update tblM sIdx sM'
+              let tblL' := Function.update tblL sIdx sL'
+              have hL_eq : simulateQ (keySlotFixedImpl ks)
+                  (((PaperHkL C Dh ℓ encPt encT idOf M_sess t tL).fsRecv ctxL P t (rsLoc, some sIdx) hdr e recL).run hL) =
+                  Pure.pure (some none, hL) := by
+                dsimp only [PaperHkL, hooksSlotLocal]; simp [fs, hrec, StateT.run_pure, simulateQ_pure]
+              have hM_inj_rej : ∀ (la : Bool) (tbl : ℕ → SessHSt Pt ℓ) (s' : SessHSt Pt ℓ),
+                  (injectH (lAeadR C protoSignalCodec ℓ encT idOf) (lChainPRG C.F) maxForwardJumps
+                    (hp 0 0 la) (DG (lChainPRG C.F)) (none : Option (SpecialOps _ _ _ ProbComp))
+                    ((hdr, p), e)).run (tbl sIdx) =
+                    Pure.pure (some .rejected, s') →
+                  (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf la))
+                    (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL la).fsRecv ctxM P t (.inr sIdx) hdr e recM).run hM)).run
+                    (fun _ => false, tbl) =
+                  Pure.pure ((some none, hM), (fun _ => false, Function.update tbl sIdx s')) := by
+                intro la tbl s' hinj_ev
+                dsimp only [PaperHkM, PaperImpl, hooksFSMulti]
+                rw [StateT.run_bind, StateT.run_get]
+                simp only [pure_bind, hdr_ct_beq_eq,
+                  show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
+                  Option.isNone_none, hheal', Bool.not_true, Bool.false_and, Bool.and_false,
+                  Bool.false_eq_true, ↓reduceIte, StateT.run_bind, simulateQ_bind, Option.isSome_none]
+                rw [liftFSMulti_inject_some_eval C encT idOf la sIdx hdr e p hpub hM tbl hinj_ev]
+                simp [map_withPub_rejected, StateT.run_pure, simulateQ_pure]
+              refine Coupled3.eq hL_eq (hM_inj_rej false tblM sM' hinjM) (hM_inj_rej true tblL sL' hinjL)
+                (Coupled3.pure (Or.inr ?_))
+              refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hM, tblM', tblL', rfl, rfl, fun h => Bool.noConfusion h,
+                rfl, rfl, rfl, rfl, fun i hne => by simp [tblM', tblL', Function.update_of_ne hne], ?_⟩
+              dsimp only [FsRecvPost]; rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec]
+              exact ⟨rfl, rfl, rfl, by simpa [tblM', tblL', bk, Function.update_self] using hinv'⟩
+            | some o =>
+              rcases o with ⟨rsLoc', idxOut, pmOut⟩
+              rw [hrec] at hinj2
+              rcases hinj2 with ⟨sM', sL', hinjM, hinjL, hcnt_le, hpm1, hinv'⟩
+              have hpm_eq : (p, pmOut.2) = pmOut := Prod.ext hpm1.symm rfl
+              have hnlf : ¬ (((hM.book sIdx).getD {}).sCorr = false ∧ ((hM.book sIdx).getD {}).fsCount < idxOut) :=
+                fun ⟨hsc, hlt⟩ => Nat.not_lt.mpr (hcnt_le hsc) hlt
+              let bk' : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
+                { bk with fsTrans := bk.fsTrans.filter (·.1 != idxOut) }
+              let hM' := { hM with book := Function.update hM.book sIdx (some bk') }
+              let tblM' := Function.update tblM sIdx sM'
+              let tblL' := Function.update tblL sIdx sL'
+              have hL_eq : simulateQ (keySlotFixedImpl ks)
+                  (((PaperHkL C Dh ℓ encPt encT idOf M_sess t tL).fsRecv ctxL P t (rsLoc, some sIdx) hdr e recL).run hL) =
+                  Pure.pure (some (some ((rsLoc', some sIdx), idxOut, pmOut)),
+                    { hL with loc := { hL.loc with lastIdx := some sIdx } }) := by
+                dsimp only [PaperHkL, hooksSlotLocal]; simp [fs, hrec, StateT.run_modify, simulateQ_pure]
+              have hM_inj_acc : ∀ (la : Bool) (tbl : ℕ → SessHSt Pt ℓ) (s' : SessHSt Pt ℓ),
+                  (injectH (lAeadR C protoSignalCodec ℓ encT idOf) (lChainPRG C.F) maxForwardJumps
+                    (hp 0 0 la) (DG (lChainPRG C.F)) (none : Option (SpecialOps _ _ _ ProbComp))
+                    ((hdr, p), e)).run (tbl sIdx) =
+                    Pure.pure (some (.accepted idxOut (some pmOut.2)), s') →
+                  (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf la))
+                    (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL la).fsRecv ctxM P t (.inr sIdx) hdr e recM).run hM)).run
+                    (fun _ => false, tbl) =
+                  Pure.pure ((some (some (.inr sIdx, idxOut, pmOut)), hM'), (fun _ => false, Function.update tbl sIdx s')) := by
+                intro la tbl s' hinj_ev
+                dsimp only [PaperHkM, PaperImpl, hooksFSMulti]
+                rw [StateT.run_bind, StateT.run_get]
+                simp only [pure_bind, hdr_ct_beq_eq,
+                  show ((hM.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e)) = none from hmatch,
+                  Option.isNone_none, hheal', Bool.not_true, Bool.false_and, Bool.and_false,
+                  Bool.false_eq_true, ↓reduceIte, StateT.run_bind, simulateQ_bind, Option.isSome_none]
+                rw [liftFSMulti_inject_some_eval C encT idOf la sIdx hdr e p hpub hM tbl hinj_ev]
+                cases la <;> simp [map_withPub_accepted, hpm_eq, StateT.run_get, StateT.run_map,
+                  StateT.run_modify, StateT.run_pure, simulateQ_pure, hnlf, hM', bk', bk]
+              refine Coupled3.eq hL_eq (hM_inj_acc false tblM sM' hinjM) (hM_inj_acc true tblL sL' hinjL)
+                (Coupled3.pure (Or.inr ?_))
+              refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hM', tblM', tblL', rfl, rfl, fun h => Bool.noConfusion h,
+                rfl, rfl, rfl, rfl, fun i hne => by simp [hM', tblM', tblL', Function.update_of_ne hne], ?_⟩
+              dsimp only [FsRecvPost]; rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec]
+              exact ⟨rfl, rfl, rfl, by simpa [hM', tblM', tblL', bk', Function.update_self] using hinv'⟩
+
+private theorem fsSend_inr {phase1_in phase1_out : Bool} (hph : phase1_out = true → phase1_in = true)
+    (hℓ : ℓ < 10 ^ 6) (ctx : PaperCtxM Pt ℓ) (P : Party) (ep sIdx : ℕ)
+    (hsafe : phase1_out = true → ctx.safeCh (2 + Δcka) P = true)
+    {k : BitVec 256} {ssLoc : RatchetSenderState (BitVec 256)}
+    {rsLoc : RatchetReceiverState (BitVec 256) (BitVec 256)}
+    (hM₁ : MultiHSt Pt) (tblM₁ tblL₁ : ℕ → SessHSt Pt ℓ)
+    (hinv : ActiveSessInv C ℓ encT idOf phase1_in k ssLoc rsLoc ((hM₁.book sIdx).getD {}) (tblM₁ sIdx) (tblL₁ sIdx))
+    (hdr : Header Pt) (pm : LibsignalMsgPublicPart × Plain ℓ) (hshort : pm.1.shortB = true) :
+    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
+    let o := fs.send ssLoc hdr pm
+    let tbl₂ := if phase1_out then tblL₁ else tblM₁
+    ∃ bk_sIdx sM' sL',
+      (phase1_out = false → sL' = sM') ∧
+      (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+        (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false).fsSend ctx P ep (.inr sIdx) hdr pm none).run hM₁)).run
+        (fun _ => false, tblM₁) =
+      Pure.pure ((some (.inr sIdx, o.2), { hM₁ with book := Function.update hM₁.book sIdx (some bk_sIdx) }),
+        (fun _ => false, Function.update tblM₁ sIdx sM')) ∧
+      (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1_out))
+        (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1_out).fsSend ctx P ep (.inr sIdx) hdr pm none).run hM₁)).run
+        (fun _ => false, tbl₂) =
+      Pure.pure ((some (.inr sIdx, o.2), { hM₁ with book := Function.update hM₁.book sIdx (some bk_sIdx) }),
+        (fun _ => false, Function.update tbl₂ sIdx sL')) ∧
+      ActiveSessInv C ℓ encT idOf phase1_out k o.1 rsLoc bk_sIdx sM' sL' := by
+  intro fs o tbl₂
+  cases phase1_out with
+  | true =>
+    cases hph rfl
+    have hsafe' := hsafe rfl
+    rcases activeSessInv_transmit C signalRoundTripShort_proto ℓ
+        (ell_add_16_lt_rustLenBound hℓ) encT idOf hinv hdr pm hshort with
+      ⟨sM', sL', htxM, htxL_fn, hinv_tx⟩
+    let bk0 := (hM₁.book sIdx).getD {}
+    let cnt' := bk0.fsCount + 1
+    let bk_sIdx : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
+      { bk0 with fsCount := cnt', fsTrans := (cnt', hdr, o.2) :: bk0.fsTrans }
+    refine ⟨bk_sIdx, sM', sL', fun h => Bool.noConfusion h, ?_, ?_, hinv_tx⟩
+    · dsimp only [PaperHkM, PaperImpl, hooksFSMulti]
+      simp only [StateT.run_bind, StateT.run_get, pure_bind, hsafe', Bool.not_true, Bool.false_and,
+        Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
+      rw [liftFSMulti_transmit_eval C encT idOf false sIdx hdr pm hM₁ tblM₁ htxM]
+      simp [o, fs, bk0, bk_sIdx, cnt', StateT.run_modify, StateT.run_pure, simulateQ_pure]
+    · dsimp only [PaperHkM, PaperImpl, hooksFSMulti, tbl₂, ↓reduceIte]
+      simp only [StateT.run_bind, StateT.run_get, pure_bind, hsafe', Bool.not_true, Bool.false_and,
+        Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
+      rw [liftFSMulti_transmit_eval C encT idOf true sIdx hdr pm hM₁ tblL₁ (htxL_fn rfl)]
+      simp [o, fs, bk0, bk_sIdx, cnt', StateT.run_modify, StateT.run_pure, simulateQ_pure]
+  | false =>
+    have hinv_f := activeSessInv_phase1_to_false hinv
+    dsimp only [tbl₂, Bool.false_eq_true, ↓reduceIte]
+    by_cases hcs_cond : (!(ctx.safeCh (2 + Δcka) P) && !((hM₁.book sIdx).getD {}).sCorr) = true
+    · rcases activeSessInv_corruptSender C ℓ encT idOf hinv_f with ⟨sM_cs, hcs_eval, hinv_cs⟩
+      let bk0 := (hM₁.book sIdx).getD {}
+      let bk_cs : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) := { bk0 with sCorr := true }
+      let hM_cs := { hM₁ with book := Function.update hM₁.book sIdx (some bk_cs) }
+      let tblM_cs := Function.update tblM₁ sIdx sM_cs
+      have hinv_cs' : ActiveSessInv C ℓ encT idOf false k ssLoc rsLoc
+          ((hM_cs.book sIdx).getD {}) (tblM_cs sIdx) (tblL₁ sIdx) := by
+        dsimp only [hM_cs, tblM_cs, bk_cs, bk0]; rw [Function.update_self, Function.update_self]; exact hinv_cs
+      rcases activeSessInv_transmit C signalRoundTripShort_proto ℓ
+          (ell_add_16_lt_rustLenBound hℓ) encT idOf hinv_cs' hdr pm hshort with
+        ⟨sM', _, htx_eval, _, hinv_tx⟩
+      let cnt' := ((hM_cs.book sIdx).getD {}).fsCount + 1
+      let bk_sIdx : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
+        { (hM_cs.book sIdx).getD {} with fsCount := cnt', fsTrans := (cnt', hdr, o.2) :: ((hM_cs.book sIdx).getD {}).fsTrans }
+      have hev : (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+          (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false).fsSend ctx P ep (.inr sIdx) hdr pm none).run hM₁)).run
+          (fun _ => false, tblM₁) =
+        Pure.pure ((some (.inr sIdx, o.2), { hM₁ with book := Function.update hM₁.book sIdx (some bk_sIdx) }),
+          (fun _ => false, Function.update tblM₁ sIdx sM')) := by
+        dsimp only [PaperHkM, PaperImpl, hooksFSMulti]
+        simp only [StateT.run_bind, StateT.run_get, pure_bind, hcs_cond, ↓reduceIte,
+          Bool.false_eq_true, simulateQ_bind]
+        rw [liftFSMulti_corruptSender_eval C encT idOf sIdx hM₁ tblM₁ hcs_eval]
+        simp only [pure_bind, StateT.run_bind, StateT.run_modify,
+          Bool.not_true, Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
+        change ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+            ((liftFSMulti sIdx (transmitQuery hdr pm)).run hM_cs)).run (fun _ => false, tblM_cs)) >>= _ = _
+        rw [liftFSMulti_transmit_eval C encT idOf false sIdx hdr pm hM_cs tblM_cs htx_eval]
+        simp [o, fs, hM_cs, tblM_cs, bk_cs, bk0, bk_sIdx, cnt', Function.update_idem,
+          StateT.run_modify, StateT.run_pure, simulateQ_pure]
+      exact ⟨bk_sIdx, sM', sM', fun _ => rfl, hev, hev, activeSessInv_false_set_sL hinv_tx⟩
+    · rcases activeSessInv_transmit C signalRoundTripShort_proto ℓ
+          (ell_add_16_lt_rustLenBound hℓ) encT idOf hinv_f hdr pm hshort with
+        ⟨sM', _, htx_eval, _, hinv_tx⟩
+      let bk0 := (hM₁.book sIdx).getD {}
+      let cnt' := bk0.fsCount + 1
+      let bk_sIdx : FSMultiBook Pt (ℕ × LibsignalCiphertextWithSalt32) :=
+        { bk0 with fsCount := cnt', fsTrans := (cnt', hdr, o.2) :: bk0.fsTrans }
+      have hev : (simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+          (((PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false).fsSend ctx P ep (.inr sIdx) hdr pm none).run hM₁)).run
+          (fun _ => false, tblM₁) =
+        Pure.pure ((some (.inr sIdx, o.2), { hM₁ with book := Function.update hM₁.book sIdx (some bk_sIdx) }),
+          (fun _ => false, Function.update tblM₁ sIdx sM')) := by
+        dsimp only [PaperHkM, PaperImpl, hooksFSMulti]
+        simp only [StateT.run_bind, StateT.run_get, pure_bind, hcs_cond, Bool.false_eq_true,
+          ↓reduceIte, Bool.not_true, simulateQ_bind]
+        rw [liftFSMulti_transmit_eval C encT idOf false sIdx hdr pm hM₁ tblM₁ htx_eval]
+        simp [o, fs, bk0, bk_sIdx, cnt', StateT.run_modify, StateT.run_pure, simulateQ_pure]
+      exact ⟨bk_sIdx, sM', sM', fun _ => rfl, hev, hev, activeSessInv_false_set_sL hinv_tx⟩
+
+private theorem transmitE_coupled_phase
+    {phase1_in phase1_out : Bool} (hph : phase1_out = true → phase1_in = true) {rem : ℕ}
+    (hℓ : ℓ < 10 ^ 6)
+    (qry : Party × (LibsignalMsgPublicPart × Plain ℓ) × Option (BitVec 256))
+    (hshort : qry.2.1.1.shortB = true)
+    {esL : SlotES Pt ℓ} {esM : MultiES Pt ℓ} {tblM tblL : ℕ → SessHSt Pt ℓ}
+    (hqep : EpochQepInv qep esL.g)
+    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1_in (rem + 1) esL esM tblM tblL)
+    (hheal_none : esL.g.epMgmt (2 + Δcka) qep qry.1 qry.2.2.isSome = none →
+      phase1_out = false → healedBy esL.g.tL (2 + Δcka) t = false)
+    (hheal_some : ∀ s₁L, esL.g.epMgmt (2 + Δcka) qep qry.1 qry.2.2.isSome = some s₁L →
+      (⟨true, tL, t⟩ : Mode).policy.leakDoom esL.g s₁L = false →
+      healedBy s₁L.tL (2 + Δcka) t = phase1_out) :
+    let mo : Mode := ⟨true, tL, t⟩
+    let tbl₂ := if phase1_out then tblL else tblM
+    Coupled3 (StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs phase1_out rem)
+      (simulateQ (keySlotFixedImpl ks)
+        ((transmitE (PaperHkL C Dh ℓ encPt encT idOf M_sess t tL) (2 + Δcka) qep mo.policy qry).run esL))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+        ((transmitE (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false) (2 + Δcka) qep mo.policy qry).run esM)).run
+        (fun _ => false, tblM))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1_out))
+        ((transmitE (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1_out) (2 + Δcka) qep mo.policy qry).run esM)).run
+        (fun _ => false, tbl₂)) := by
+  intro mo tbl₂
+  let cka := dhScheme Dh
+  let prng := rootPRNG C.F encPt
+  let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
+  rcases qry with ⟨P, m, r⟩
+  dsimp only at hshort hheal_none hheal_some
+  unfold transmitE
+  simp only [StateT.run_bind, StateT.run_get, pure_bind, hsync.habL, hsync.habM,
+    hsync.hwinL, hsync.hwinM, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+  have hep_sync := eraseSt_epMgmt_sync hsync.herase (2 + Δcka) qep P r.isSome
+  cases hepL : esL.g.epMgmt (2 + Δcka) qep P r.isSome with
+  | none =>
+    rw [hepL, Option.map_none] at hep_sync
+    have hepM : esM.g.epMgmt (2 + Δcka) qep P r.isSome = none :=
+      Option.map_eq_none_iff.mp hep_sync.symm
+    simp only [hepM, StateT.run_pure, simulateQ_pure]
+    exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl) hqep
+      { (hsync.mono_rem (Nat.le_succ rem)) with
+        hlf := fun hp => hsync.hlf (hph hp)
+        hhealed := hheal_none hepL
+        htbl_eq := fun hp => by simp [tbl₂, hp]
+        hbook_out := fun i hi =>
+          let ⟨hb, hm, hl⟩ := hsync.hbook_out i hi
+          ⟨hb, hm, fun hp => by simpa [tbl₂, hp] using hl (hph hp)⟩
+        hbook_in := fun i hi =>
+          let ⟨ss_i, hinv, hss1, hss2⟩ := hsync.hbook_in i hi
+          ⟨ss_i, activeSessInv_to_phase_out hph (fun hp => by simp [tbl₂, hp]) hinv, hss1, hss2⟩ })
+  | some s₁L =>
+    rw [hepL, Option.map_some] at hep_sync
+    rcases Option.map_eq_some_iff.mp hep_sync.symm with ⟨s₁M, hepM, herase1'⟩
+    have herase1 : eraseSt s₁L = eraseSt s₁M := herase1'.symm
+    simp only [hepM]
+    have hdoom_eq : mo.policy.leakDoom esL.g s₁L = mo.policy.leakDoom esM.g s₁M :=
+      _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_leakDoom hsync.herase herase1 mo.policy
+    by_cases hdoom : mo.policy.leakDoom esL.g s₁L = true
+    · have hdoomM := hdoom_eq.symm.trans hdoom
+      simp only [hdoom, hdoomM, ↓reduceIte, abortE, StateT.run_bind, StateT.run_modify,
+        pure_bind, StateT.run_pure, simulateQ_pure]
+      exact Coupled3.pure (Or.inl rfl)
+    · simp only [Bool.not_eq_true] at hdoom
+      have hdoomM := hdoom_eq.symm.trans hdoom
+      simp only [hdoom, hdoomM, Bool.false_eq_true, ↓reduceIte]
+      have hheal1 := hheal_some s₁L hepL hdoom
+      have hs₁_stL := epMgmt_st_eq_of_some hepL
+      have hs₁_stM := epMgmt_st_eq_of_some hepM
+      have hs₁_winL := (epMgmt_win_eq_of_some hepL).trans hsync.hwinL
+      have hs₁_winM := (epMgmt_win_eq_of_some hepM).trans hsync.hwinM
+      have hs₁_bL := (epMgmt_b_eq_of_some hepL).trans hsync.hbL
+      have hs₁_bM := (epMgmt_b_eq_of_some hepM).trans hsync.hbM
+      have hs₁_trans := epMgmt_trans_eq_of_some hepL
+      have hsafe_of_le : ∀ (hle : t ≤ s₁L.epoch P), phase1_out = true → s₁M.safeCh (2 + Δcka) P = true := by
+        intro hle hp1
+        rw [← _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_safeCh herase1 (2 + Δcka) P]
+        cases hs : s₁L.safeCh (2 + Δcka) P
+        · have hhf := healedBy_false_of_not_safeCh_le s₁L (2 + Δcka) t P hle hs
+          rw [hhf, hp1] at hheal1; cases hheal1
+        · rfl
+      unfold vSend
+      simp only [hs₁_stL, hs₁_stM, hsync.hidL P, hsync.hidM P, hsync.htcurM P, hsync.htcurL P,
+        hsync.hγ P, hsync.hroot P]
+      by_cases hsends : P.sendsIn (esL.g.epoch P + 1) = true
+      · have hs₁_ep := epMgmt_sendsIn_true hsends hepL
+        have hep'_eq : esL.g.epoch P + 1 = s₁L.epoch P := by rw [hs₁_ep, Function.update_self]
+        have hs₁_ep_other : ∀ Q, Q ≠ P → s₁L.epoch Q = esL.g.epoch Q := fun Q hQ => by
+          rw [hs₁_ep, Function.update_of_ne hQ]
+        have hs₁_ep_mono : esL.g.epoch P ≤ s₁L.epoch P := by omega
+        simp only [hsends, ↓reduceIte]
+        rw [hooksSlotLocal_startSend_eq, hooksFSMulti_startSend_eq, hooksFSMulti_startSend_eq]
+        simp only [StateT.run_bind, liftH_run, simulateQ_bind, bind_assoc]
+        refine Coupled3.bind
+          (sampleOptCoins_coupled3 (impl₀ := PaperImpl C ℓ encT idOf false)
+            (impl₁ := PaperImpl C ℓ encT idOf phase1_out) ks r esL.h esM.h
+            (fun _ => false, tblM) (fun _ => false, tbl₂)) ?_
+        rintro ⟨coins, hL0⟩ ⟨⟨coinsM0, hM0⟩, s0⟩ ⟨⟨coinsM1, hM1⟩, s1⟩
+          ⟨hcoins0, hcoins1, rfl, rfl, rfl, rfl, rfl⟩
+        dsimp only at hcoins0 hcoins1; subst coinsM0 coinsM1
+        dsimp only
+        let cc := cka.send (esL.g.st P).γ coins
+        let ep' := esL.g.epoch P + 1
+        have hempty_arg : ep' = t → (tL.isSome && decide (t = mo.tH)) = true →
+            esL.h.loc.sessions = [] := by
+          intro hep_t htH
+          have hPs := party_eq_senderOf_of_sendsIn_true P t (by simpa [ep', hep_t] using hsends)
+          apply hsync.htH_empty htH; rw [← hPs, hsync.htcurL P]; omega
+        refine Coupled3.eq
+          (by rw [hooksSlotLocal_startSend_some_eq, StateT.run_bind, simulateQ_bind, bind_assoc])
+          (by rw [hooksFSMulti_startSend_some_eq, StateT.run_bind, simulateQ_bind, StateT.run_bind, bind_assoc])
+          (by rw [hooksFSMulti_startSend_some_eq, StateT.run_bind, simulateQ_bind, StateT.run_bind, bind_assoc]) ?_
+        refine Coupled3.bind
+          (root_regSessOpt_coupled (impl₀ := PaperImpl C ℓ encT idOf false)
+            (impl₁ := PaperImpl C ℓ encT idOf phase1_out)
+            (s₀ := (fun _ => false, tblM)) (s₁ := (fun _ => false, tbl₂))
+            prng hsync.hookBookInv hempty_arg cc.2.2 (esL.g.st P).root) ?_
+        rintro ⟨⟨σ', kL, idxL⟩, hL₁⟩ ⟨⟨⟨σM0, kM0, idxM0⟩, hM₁⟩, s₀_st⟩ ⟨⟨⟨σM1, kM1, idxM1⟩, hM₁'⟩, s₁_st⟩
+          ⟨hhM1_eq, rfl, rfl, hbk', hcacheL_eq, hcacheM_eq, hbookM_eq, hlfM_eq, ⟨J, hsess_step⟩, hsplit⟩
+        dsimp only at hhM1_eq; subst hM₁'
+        have hsess_le : esM.h.sessions.length ≤ hM₁.sessions.length := by
+          rcases hsess_step with h | h <;> rw [h] <;> simp
+        by_cases hep_t : ep' = t
+        · simp only [hep_t, ↓reduceIte] at hsplit
+          dsimp only [ep'] at hep_t
+          rcases hsplit with ⟨sIdx, σ_out, kM_out, hrL, hrM0, hrM1, hsIdx_lt⟩
+          rcases Prod.mk.inj hrL with ⟨hσL, hrL2⟩; rcases Prod.mk.inj hrL2 with ⟨hkL, hidxL⟩
+          rcases Prod.mk.inj hrM0 with ⟨hσM0, hrM02⟩; rcases Prod.mk.inj hrM02 with ⟨hkM0, hidxM0⟩
+          rcases Prod.mk.inj hrM1 with ⟨hσM1, hrM12⟩; rcases Prod.mk.inj hrM12 with ⟨hkM1, hidxM1⟩
+          subst σ' kL idxL σM0 kM0 idxM0 σM1 kM1 idxM1
+          have hPs := party_eq_senderOf_of_sendsIn_true P t (by simpa [hep_t] using hsends)
+          have htcur_lt : (esL.g.st (Party.senderOf t)).tcur < t := by rw [← hPs, hsync.htcurL P]; omega
+          have hs₁_ep_t : s₁L.epoch P = t := hep'_eq.symm.trans hep_t
+          have ⟨hbook_out1, hbook_in1⟩ := hbook_after_reg_at_t hsync htcur_lt hbookM_eq hsess_le
+          let hL₂ : LocalHSt Pt :=
+            { hL₁ with loc := { hL₁.loc with cache := Function.update hL₁.loc.cache t (some (cc.2.1, σ_out, ks sIdx, some sIdx)) } }
+          let hM₂ : MultiHSt Pt :=
+            { hM₁ with cache := Function.update hM₁.cache t (some (cc.2.1, σ_out, kM_out, some sIdx)) }
+          let hdr : Header Pt := (t, some cc.2.1)
+          rcases fsSend_inr hph hℓ s₁M P t sIdx (hsafe_of_le (by omega)) hM₂ tblM tblL
+              (hbook_in1 sIdx hsIdx_lt) hdr m hshort with
+            ⟨bk_sIdx, sM', sL', hsL_eq, hfsM0_eval, hfsM1_eval, hinv_after⟩
+          let o := fs.send (fs.initSender (ks sIdx)) hdr m
+          let stL' : VP _ _ _ _ _ :=
+            { esL.g.st P with tcur := t, γ := cc.1, curCkaMsg := some cc.2.1, root := σ_out,
+                              vS := some (o.1, some sIdx) }
+          let stM' : VP _ _ _ _ _ :=
+            { esM.g.st P with tcur := t, γ := cc.1, curCkaMsg := some cc.2.1, root := σ_out,
+                              vS := some (Sum.inr sIdx : RatchetSenderState (BitVec 256) ⊕ ℕ) }
+          let hM' := { hM₂ with book := Function.update hM₂.book sIdx (some bk_sIdx) }
+          refine Coupled3.eq
+            (mL' := Pure.pure (some (hdr, o.2),
+              { esL with g := s₁L.record (2 + Δcka) P stL' ⟨⟨P, s₁L.epoch P, s₁L.idx P + 1⟩, m, (hdr, o.2)⟩ false,
+                         h := hL₂ }))
+            (m₁' := Pure.pure ((some (hdr, o.2),
+              { esM with g := s₁M.record (2 + Δcka) P stM' ⟨⟨P, s₁M.epoch P, s₁M.idx P + 1⟩, m, (hdr, o.2)⟩ false,
+                         h := hM' }), (fun _ => false, Function.update tblM sIdx sM')))
+            (m₂' := Pure.pure ((some (hdr, o.2),
+              { esM with g := s₁M.record (2 + Δcka) P stM' ⟨⟨P, s₁M.epoch P, s₁M.idx P + 1⟩, m, (hdr, o.2)⟩ false,
+                         h := hM' }), (fun _ => false, Function.update tbl₂ sIdx sL')))
+            (by dsimp only [PaperHkL, hooksSlotLocal]
+                simp [hep_t, StateT.run_modify, simulateQ_pure, hsync.hidL P, hL₂, hdr, o, stL', cc, cka, fs])
+            (by simp only [hep_t, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
+                  simulateQ_bind, simulateQ_pure, bind_assoc]
+                dsimp only [hdr, hM₂, cc, cka] at hfsM0_eval
+                rw [hfsM0_eval]; dsimp only [fs, hM', hM₂, stM', hdr, o, cc, cka]
+                simp [StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
+            (by simp only [hep_t, pure_bind, StateT.run_bind, StateT.run_modify, StateT.run_pure,
+                  simulateQ_bind, simulateQ_pure, bind_assoc]
+                dsimp only [hdr, hM₂, cc, cka] at hfsM1_eval
+                rw [hfsM1_eval]; dsimp only [fs, hM', hM₂, stM', hdr, o, cc, cka, tbl₂]
+                simp [StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
+            (Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl)
+              (epochQepInv_record (g := s₁L) _ _ _ _ (epochQepInv_epMgmt hqep hepL)) ?_))
+          exact syncPaperMulti_after_record hsync herase1 hs₁_stL hs₁_stM hs₁_winL hs₁_winM
+            hs₁_bL hs₁_bM hs₁_trans hs₁_ep_other hs₁_ep_mono
+            hs₁_ep_t.symm ⟨hsync.hidL P, hsync.hidM P⟩ ⟨hs₁_ep_t.symm, hs₁_ep_t.symm⟩
+            rfl rfl rfl ⟨rfl, rfl⟩ ⟨rfl, hsIdx_lt, hPs, Nat.le_refl t⟩
+            hsess_le
+            (fun hp => by dsimp [hM', hM₂]; rw [hlfM_eq]; exact hsync.hlf (hph hp))
+            (fun hp => by rw [hheal1, hp])
+            (fun hp => by simp [tbl₂, hp, hsL_eq hp])
+            ⟨hbk'.hsess, hbk'.hnodup, hbk'.hlen, hbk'.hused, hbk'.htblL_lk, hbk'.htblM_lk⟩
+            (fun _ hlt => by subst hPs; simp [stL'] at hlt)
+            (fun ep hne => by
+              dsimp only [hL₂, hM₂, hM']
+              rw [Function.update_of_ne hne, Function.update_of_ne hne, hcacheL_eq, hcacheM_eq]
+              exact hsync.hcache_ne ep hne)
+            (fun hlt => by subst hPs; simp [stL'] at hlt)
+            (by dsimp only [hL₂, hM₂, hM']; rw [Function.update_self, Function.update_self]
+                exact ⟨sIdx, kM_out, rfl, rfl, hsIdx_lt, rfl⟩)
+            (fun i hi => by
+              have hne : i ≠ sIdx := by dsimp [hM', hM₂] at hi; omega
+              rcases hbook_out1 i hi with ⟨hb, hm, hl⟩
+              exact ⟨by dsimp [hM', hM₂]; rw [Function.update_of_ne hne]; exact hb,
+                     by rw [Function.update_of_ne hne]; exact hm,
+                     fun hp => by rw [Function.update_of_ne hne]; simpa [tbl₂, hp] using hl (hph hp)⟩)
+            (fun i hi => by
+              by_cases hi_eq : i = sIdx
+              · subst hi_eq
+                refine ⟨o.1, ?_, fun hlt => by subst hPs; simp [stL'] at hlt, ?_⟩
+                · dsimp [hM', hM₂]; rw [Function.update_self, Function.update_self, Function.update_self]
+                  exact hinv_after
+                · intro Q ss hQ_vS
+                  by_cases hQP : Q = P
+                  · subst hQP; simp [stL'] at hQ_vS; exact hQ_vS
+                  · rw [Function.update_of_ne hQP] at hQ_vS
+                    have hv := hsync.hvS Q; rw [hQ_vS] at hv
+                    rcases hv with ⟨_, _, hQs, hle⟩; subst hQs; omega
+              · refine ⟨fs.initSender (ks i), ?_, fun _ => rfl, ?_⟩
+                · dsimp [hM', hM₂]
+                  rw [Function.update_of_ne hi_eq, Function.update_of_ne hi_eq, Function.update_of_ne hi_eq]
+                  exact activeSessInv_to_phase_out hph (fun hp => by simp [tbl₂, hp]) (hbook_in1 i hi)
+                · intro Q ss hQ_vS
+                  by_cases hQP : Q = P
+                  · subst hQP; simp [stL'] at hQ_vS; exfalso; exact hi_eq hQ_vS.2.symm
+                  · rw [Function.update_of_ne hQP] at hQ_vS
+                    have hv := hsync.hvS Q; rw [hQ_vS] at hv
+                    rcases hv with ⟨_, _, hQs, hle⟩; subst hQs; omega)
+        · simp only [hep_t, ↓reduceIte] at hsplit
+          rcases hsplit with ⟨σ_out, k_out, hrL, hrM0, hrM1, hhL_eq, hhM_eq⟩
+          rcases Prod.mk.inj hrL with ⟨hσL, hrL2⟩; rcases Prod.mk.inj hrL2 with ⟨hkL, hidxL⟩
+          rcases Prod.mk.inj hrM0 with ⟨hσM0, hrM02⟩; rcases Prod.mk.inj hrM02 with ⟨hkM0, hidxM0⟩
+          rcases Prod.mk.inj hrM1 with ⟨hσM1, hrM12⟩; rcases Prod.mk.inj hrM12 with ⟨hkM1, hidxM1⟩
+          subst σ' kL idxL σM0 kM0 idxM0 σM1 kM1 idxM1 hL₁ hM₁
+          let hL₂ : LocalHSt Pt :=
+            { esL.h with loc := { esL.h.loc with cache := Function.update esL.h.loc.cache ep' (some (cc.2.1, σ_out, k_out, none)) } }
+          let hM₂ : MultiHSt Pt :=
+            { esM.h with cache := Function.update esM.h.cache ep' (some (cc.2.1, σ_out, k_out, none)) }
+          let hdr : Header Pt := (ep', some cc.2.1)
+          let o := fs.send (fs.initSender k_out) hdr m
+          let stL' : VP _ _ _ _ _ :=
+            { esL.g.st P with tcur := ep', γ := cc.1, curCkaMsg := some cc.2.1, root := σ_out,
+                              vS := some (o.1, (none : Option ℕ)) }
+          let stM' : VP _ _ _ _ _ :=
+            { esM.g.st P with tcur := ep', γ := cc.1, curCkaMsg := some cc.2.1, root := σ_out,
+                              vS := some (Sum.inl o.1 : RatchetSenderState (BitVec 256) ⊕ ℕ) }
+          refine Coupled3.eq
+            (mL' := Pure.pure (some (hdr, o.2),
+              { esL with g := s₁L.record (2 + Δcka) P stL' ⟨⟨P, s₁L.epoch P, s₁L.idx P + 1⟩, m, (hdr, o.2)⟩ false,
+                         h := hL₂ }))
+            (m₁' := Pure.pure ((some (hdr, o.2),
+              { esM with g := s₁M.record (2 + Δcka) P stM' ⟨⟨P, s₁M.epoch P, s₁M.idx P + 1⟩, m, (hdr, o.2)⟩ false,
+                         h := hM₂ }), (fun _ => false, tblM)))
+            (m₂' := Pure.pure ((some (hdr, o.2),
+              { esM with g := s₁M.record (2 + Δcka) P stM' ⟨⟨P, s₁M.epoch P, s₁M.idx P + 1⟩, m, (hdr, o.2)⟩ false,
+                         h := hM₂ }), (fun _ => false, tbl₂)))
+            (by dsimp only [PaperHkL, hooksSlotLocal, hL₂, hdr, o, stL', ep', cc, cka, fs]
+                simp [StateT.run_modify, simulateQ_pure, hsync.hidL P])
+            (by dsimp only [PaperHkM, hooksFSMulti, hM₂, hdr, o, stM', ep', cc, cka, fs]
+                simp [StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
+            (by dsimp only [PaperHkM, hooksFSMulti, hM₂, hdr, o, stM', ep', cc, cka, fs]
+                simp [StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
+            (Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl)
+              (epochQepInv_record (g := s₁L) _ _ _ _ (epochQepInv_epMgmt hqep hepL)) ?_))
+          have htcur_mono_s : (esL.g.st (Party.senderOf t)).tcur ≤
+              (Function.update esL.g.st P stL' (Party.senderOf t)).tcur := by
+            by_cases hPs : Party.senderOf t = P
+            · subst hPs; simp [stL', hsync.htcurL, ep']
+            · simp [hPs]
+          exact syncPaperMulti_after_record hsync herase1 hs₁_stL hs₁_stM hs₁_winL hs₁_winM
+            hs₁_bL hs₁_bM hs₁_trans hs₁_ep_other hs₁_ep_mono
+            hep'_eq ⟨hsync.hidL P, hsync.hidM P⟩ ⟨hep'_eq, hep'_eq⟩
+            rfl rfl rfl ⟨rfl, rfl⟩ rfl (Nat.le_refl _)
+            (fun hp => hsync.hlf (hph hp)) (fun hp => by rw [hheal1, hp]) (fun hp => by simp [tbl₂, hp])
+            ⟨hbk'.hsess, hbk'.hnodup, hbk'.hlen, hbk'.hused, hbk'.htblL_lk, hbk'.htblM_lk⟩
+            (fun htH hlt => hsync.htH_empty htH (Nat.lt_of_le_of_lt htcur_mono_s hlt))
+            (fun ep hne => by
+              dsimp only [hL₂, hM₂]
+              by_cases he : ep = ep'
+              · subst he; simp
+              · rw [Function.update_of_ne he, Function.update_of_ne he]; exact hsync.hcache_ne ep hne)
+            (fun hlt => by
+              dsimp only [hL₂, hM₂]
+              rw [Function.update_of_ne (Ne.symm hep_t), Function.update_of_ne (Ne.symm hep_t)]
+              exact hsync.hcache_lt (Nat.lt_of_le_of_lt htcur_mono_s hlt))
+            (by dsimp only [hL₂, hM₂]
+                rw [Function.update_of_ne (Ne.symm hep_t), Function.update_of_ne (Ne.symm hep_t)]
+                exact hsync.hcache_eq)
+            (fun i hi =>
+              let ⟨hb, hm, hl⟩ := hsync.hbook_out i hi
+              ⟨hb, hm, fun hp => by simpa [tbl₂, hp] using hl (hph hp)⟩)
+            (fun i hi => by
+              rcases hsync.hbook_in i hi with ⟨ss_i, hinv, hss1, hss2⟩
+              refine ⟨ss_i, activeSessInv_to_phase_out hph (fun hp => by simp [tbl₂, hp]) hinv,
+                fun hlt => hss1 (Nat.lt_of_le_of_lt htcur_mono_s hlt), ?_⟩
+              intro Q ss hQ_vS
+              by_cases hQP : Q = P
+              · subst hQP; simp [stL'] at hQ_vS
+              · rw [Function.update_of_ne hQP] at hQ_vS; exact hss2 Q ss hQ_vS)
+      · simp only [Bool.not_eq_true] at hsends
+        have hs₁L_eq := epMgmt_sendsIn_false hsends hepL
+        have hs₁M_eq : s₁M = esM.g := by
+          apply epMgmt_sendsIn_false _ hepM
+          have heq_ep : esM.g.epoch P = esL.g.epoch P :=
+            congrFun (congrArg GameState.epoch hsync.herase.symm) P
+          rw [heq_ep]; exact hsends
+        subst hs₁L_eq hs₁M_eq
+        simp only [hsends, Bool.false_eq_true, ↓reduceIte, pure_bind]
+        have hvS_sync := hsync.hvS P
+        let hdr : Header Pt := ((esL.g.st P).tcur, (esL.g.st P).curCkaMsg)
+        have hhdrM : ((esM.g.st P).tcur, (esM.g.st P).curCkaMsg) = hdr := by
+          simp [hdr, hsync.htcurM P, hsync.hckaMsg P]
+        cases hvSL : (esL.g.st P).vS with
+        | none =>
+          rw [hvSL] at hvS_sync
+          let ct : Header Pt × ℕ × LibsignalCiphertextWithSalt32 := (hdr, default)
+          refine Coupled3.eq
+            (mL' := Pure.pure (some ct,
+              { esL with g := esL.g.record (2 + Δcka) P (esL.g.st P) ⟨⟨P, esL.g.epoch P, esL.g.idx P + 1⟩, m, ct⟩ false }))
+            (m₁' := Pure.pure ((some ct,
+              { esM with g := esM.g.record (2 + Δcka) P (esM.g.st P) ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, ct⟩ false }),
+              (fun _ => false, tblM)))
+            (m₂' := Pure.pure ((some ct,
+              { esM with g := esM.g.record (2 + Δcka) P (esM.g.st P) ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, ct⟩ false }),
+              (fun _ => false, tbl₂)))
+            (by simp [liftH_run, hvSL, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, hdr, ct])
+            (by simp [liftH_run, hvS_sync, hhdrM, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, ct])
+            (by simp [liftH_run, hvS_sync, hhdrM, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, ct])
+            (Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl)
+              (epochQepInv_record (g := esL.g) _ _ _ _ hqep) ?_))
+          exact syncPaperMulti_after_record hsync hsync.herase rfl rfl hsync.hwinL hsync.hwinM
+            hsync.hbL hsync.hbM rfl (fun _ _ => rfl) (Nat.le_refl _)
+            (hsync.htcurL P) ⟨hsync.hidL P, hsync.hidM P⟩
+            ⟨hsync.htcurL P, (hsync.htcurM P).trans (hsync.htcurL P)⟩
+            (hsync.hγ P) (hsync.hroot P) (hsync.hckaMsg P) ⟨rfl, rfl⟩
+            (by rw [hvSL]; exact hvS_sync) (Nat.le_refl _)
+            (fun hp => hsync.hlf (hph hp)) (fun hp => by rw [hheal1, hp]) (fun hp => by simp [tbl₂, hp])
+            (let hbk0 := hsync.hookBookInv.mono_rem (Nat.le_succ rem); ⟨hbk0.hsess, hbk0.hnodup, hbk0.hlen, hbk0.hused, hbk0.htblL_lk, hbk0.htblM_lk⟩)
+            (by simpa [Function.update_eq_self] using hsync.htH_empty)
+            hsync.hcache_ne (by simpa [Function.update_eq_self] using hsync.hcache_lt) hsync.hcache_eq
+            (fun i hi => let ⟨hb, hm, hl⟩ := hsync.hbook_out i hi
+              ⟨hb, hm, fun hp => by simpa [tbl₂, hp] using hl (hph hp)⟩)
+            (fun i hi => by
+              rcases hsync.hbook_in i hi with ⟨ss_i, hinv, hss1, hss2⟩
+              refine ⟨ss_i, activeSessInv_to_phase_out hph (fun hp => by simp [tbl₂, hp]) hinv,
+                by simpa [Function.update_eq_self] using hss1, ?_⟩
+              intro Q ss hQ_vS; rw [Function.update_eq_self] at hQ_vS; exact hss2 Q ss hQ_vS)
+        | some so =>
+          rcases so with ⟨ss, (_ | sIdx)⟩
+          · rw [hvSL] at hvS_sync
+            let o := fs.send ss hdr m
+            let stL' := { esL.g.st P with vS := some (o.1, (none : Option ℕ)) }
+            let stM' := { esM.g.st P with vS := some (Sum.inl o.1 : RatchetSenderState (BitVec 256) ⊕ ℕ) }
+            refine Coupled3.eq
+              (mL' := Pure.pure (some (hdr, o.2),
+                { esL with g := esL.g.record (2 + Δcka) P stL' ⟨⟨P, esL.g.epoch P, esL.g.idx P + 1⟩, m, (hdr, o.2)⟩ false }))
+              (m₁' := Pure.pure ((some (hdr, o.2),
+                { esM with g := esM.g.record (2 + Δcka) P stM' ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, (hdr, o.2)⟩ false }),
+                (fun _ => false, tblM)))
+              (m₂' := Pure.pure ((some (hdr, o.2),
+                { esM with g := esM.g.record (2 + Δcka) P stM' ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, (hdr, o.2)⟩ false }),
+                (fun _ => false, tbl₂)))
+              (by dsimp only [PaperHkL, hooksSlotLocal]
+                  simp [liftH_run, hvSL, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, hdr, o, stL', fs])
+              (by dsimp only [PaperHkM, hooksFSMulti]
+                  simp [liftH_run, hvS_sync, hhdrM, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, o, stM', fs])
+              (by dsimp only [PaperHkM, hooksFSMulti]
+                  simp [liftH_run, hvS_sync, hhdrM, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, o, stM', fs])
+              (Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl)
+                (epochQepInv_record (g := esL.g) _ _ _ _ hqep) ?_))
+            have htcur_same : (Function.update esL.g.st P stL' (Party.senderOf t)).tcur =
+                (esL.g.st (Party.senderOf t)).tcur := by
+              by_cases hPs : Party.senderOf t = P
+              · subst hPs; simp [stL']
+              · simp [hPs]
+            exact syncPaperMulti_after_record hsync hsync.herase rfl rfl hsync.hwinL hsync.hwinM
+              hsync.hbL hsync.hbM rfl (fun _ _ => rfl) (Nat.le_refl _)
+              (hsync.htcurL P) ⟨hsync.hidL P, hsync.hidM P⟩
+              ⟨hsync.htcurL P, (hsync.htcurM P).trans (hsync.htcurL P)⟩
+              (hsync.hγ P) (hsync.hroot P) (hsync.hckaMsg P) ⟨rfl, rfl⟩ rfl (Nat.le_refl _)
+              (fun hp => hsync.hlf (hph hp)) (fun hp => by rw [hheal1, hp]) (fun hp => by simp [tbl₂, hp])
+              (let hbk0 := hsync.hookBookInv.mono_rem (Nat.le_succ rem); ⟨hbk0.hsess, hbk0.hnodup, hbk0.hlen, hbk0.hused, hbk0.htblL_lk, hbk0.htblM_lk⟩)
+              (fun htH hlt => hsync.htH_empty htH (htcur_same ▸ hlt))
+              hsync.hcache_ne (fun hlt => hsync.hcache_lt (htcur_same ▸ hlt)) hsync.hcache_eq
+              (fun i hi => let ⟨hb, hm, hl⟩ := hsync.hbook_out i hi
+                ⟨hb, hm, fun hp => by simpa [tbl₂, hp] using hl (hph hp)⟩)
+              (fun i hi => by
+                rcases hsync.hbook_in i hi with ⟨ss_i, hinv, hss1, hss2⟩
+                refine ⟨ss_i, activeSessInv_to_phase_out hph (fun hp => by simp [tbl₂, hp]) hinv,
+                  fun hlt => hss1 (htcur_same ▸ hlt), ?_⟩
+                intro Q ss' hQ_vS
+                by_cases hQP : Q = P
+                · subst hQP; simp [stL'] at hQ_vS
+                · rw [Function.update_of_ne hQP] at hQ_vS; exact hss2 Q ss' hQ_vS)
+          · rw [hvSL] at hvS_sync
+            rcases hvS_sync with ⟨hvSM, hsIdx_lt, hPs, hle_t⟩
+            rcases hsync.hbook_in sIdx hsIdx_lt with ⟨ss_sIdx, hinv_sIdx, hss1, hss2⟩
+            have hss_eq : ss_sIdx = ss := hss2 P ss hvSL
+            subst hss_eq
+            rcases fsSend_inr hph hℓ esM.g P (esM.g.st P).tcur sIdx
+                (hsafe_of_le (by rw [← hsync.htcurL P]; exact hle_t)) esM.h tblM tblL
+                hinv_sIdx hdr m hshort with
+              ⟨bk_sIdx, sM', sL', hsL_eq, hfsM0_eval, hfsM1_eval, hinv_after⟩
+            let o := fs.send ss_sIdx hdr m
+            let stL' := { esL.g.st P with vS := some (o.1, some sIdx) }
+            let stM' := { esM.g.st P with vS := some (Sum.inr sIdx : RatchetSenderState (BitVec 256) ⊕ ℕ) }
+            let hM' := { esM.h with book := Function.update esM.h.book sIdx (some bk_sIdx) }
+            refine Coupled3.eq
+              (mL' := Pure.pure (some (hdr, o.2),
+                { esL with g := esL.g.record (2 + Δcka) P stL' ⟨⟨P, esL.g.epoch P, esL.g.idx P + 1⟩, m, (hdr, o.2)⟩ false }))
+              (m₁' := Pure.pure ((some (hdr, o.2),
+                { esM with g := esM.g.record (2 + Δcka) P stM' ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, (hdr, o.2)⟩ false,
+                           h := hM' }), (fun _ => false, Function.update tblM sIdx sM')))
+              (m₂' := Pure.pure ((some (hdr, o.2),
+                { esM with g := esM.g.record (2 + Δcka) P stM' ⟨⟨P, esM.g.epoch P, esM.g.idx P + 1⟩, m, (hdr, o.2)⟩ false,
+                           h := hM' }), (fun _ => false, Function.update tbl₂ sIdx sL')))
+              (by dsimp only [PaperHkL, hooksSlotLocal]
+                  simp [liftH_run, hvSL, StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, hdr, o, stL', fs])
+              (by simp only [liftH_run, hvSM, hhdrM, StateT.run_bind, StateT.run_pure, pure_bind,
+                    simulateQ_bind, simulateQ_pure, bind_assoc]
+                  dsimp only [hdr] at hfsM0_eval; rw [hfsM0_eval]
+                  dsimp only [fs, hM', stM', hdr, o]
+                  simp [StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
+              (by simp only [liftH_run, hvSM, hhdrM, StateT.run_bind, StateT.run_pure, pure_bind,
+                    simulateQ_bind, simulateQ_pure, bind_assoc]
+                  dsimp only [hdr] at hfsM1_eval; rw [hfsM1_eval]
+                  dsimp only [fs, hM', stM', hdr, o, tbl₂]
+                  simp [StateT.run_modify, StateT.run_pure, simulateQ_pure, hsync.hidM P])
+              (Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl)
+                (epochQepInv_record (g := esL.g) _ _ _ _ hqep) ?_))
+            have htcur_same : (Function.update esL.g.st P stL' (Party.senderOf t)).tcur =
+                (esL.g.st (Party.senderOf t)).tcur := by
+              by_cases hPs' : Party.senderOf t = P
+              · subst hPs'; simp [stL']
+              · simp [hPs']
+            exact syncPaperMulti_after_record hsync hsync.herase rfl rfl hsync.hwinL hsync.hwinM
+              hsync.hbL hsync.hbM rfl (fun _ _ => rfl) (Nat.le_refl _)
+              (hsync.htcurL P) ⟨hsync.hidL P, hsync.hidM P⟩
+              ⟨hsync.htcurL P, (hsync.htcurM P).trans (hsync.htcurL P)⟩
+              (hsync.hγ P) (hsync.hroot P) (hsync.hckaMsg P) ⟨rfl, rfl⟩
+              ⟨rfl, hsIdx_lt, hPs, hle_t⟩ (Nat.le_refl _)
+              (fun hp => hsync.hlf (hph hp)) (fun hp => by rw [hheal1, hp])
+              (fun hp => by simp [tbl₂, hp, hsL_eq hp])
+              (let hbk0 := hsync.hookBookInv.mono_rem (Nat.le_succ rem); ⟨hbk0.hsess, hbk0.hnodup, hbk0.hlen, hbk0.hused, hbk0.htblL_lk, hbk0.htblM_lk⟩)
+              (fun htH hlt => hsync.htH_empty htH (htcur_same ▸ hlt))
+              hsync.hcache_ne (fun hlt => hsync.hcache_lt (htcur_same ▸ hlt)) hsync.hcache_eq
+              (fun i hi => by
+                have hne : i ≠ sIdx := by dsimp [hM'] at hi; omega
+                rcases hsync.hbook_out i hi with ⟨hb, hm, hl⟩
+                exact ⟨by dsimp [hM']; rw [Function.update_of_ne hne]; exact hb,
+                       by rw [Function.update_of_ne hne]; exact hm,
+                       fun hp => by rw [Function.update_of_ne hne]; simpa [tbl₂, hp] using hl (hph hp)⟩)
+              (fun i hi => by
+                by_cases hi_eq : i = sIdx
+                · subst hi_eq
+                  refine ⟨o.1, ?_, fun hlt => by rw [htcur_same, ← hPs] at hlt; omega, ?_⟩
+                  · dsimp [hM']; rw [Function.update_self, Function.update_self, Function.update_self]
+                    exact hinv_after
+                  · intro Q ss' hQ_vS
+                    by_cases hQP : Q = P
+                    · subst hQP; simp [stL'] at hQ_vS; exact hQ_vS
+                    · rw [Function.update_of_ne hQP] at hQ_vS
+                      have hv := hsync.hvS Q; rw [hQ_vS] at hv
+                      rcases hv with ⟨_, _, hQs, _⟩; exact absurd (hQs.trans hPs.symm) hQP
+                · rcases hsync.hbook_in i hi with ⟨ss_i, hinv_i, hss1_i, hss2_i⟩
+                  refine ⟨ss_i, ?_, fun hlt => hss1_i (htcur_same ▸ hlt), ?_⟩
+                  · dsimp [hM']
+                    rw [Function.update_of_ne hi_eq, Function.update_of_ne hi_eq, Function.update_of_ne hi_eq]
+                    exact activeSessInv_to_phase_out hph (fun hp => by simp [tbl₂, hp]) hinv_i
+                  · intro Q ss' hQ_vS
+                    by_cases hQP : Q = P
+                    · subst hQP; simp [stL'] at hQ_vS; exact absurd hQ_vS.2.symm hi_eq
+                    · rw [Function.update_of_ne hQP] at hQ_vS; exact hss2_i Q ss' hQ_vS)
+
+private theorem transmitE_coupled {phase1 : Bool} {rem : ℕ}
+    (hℓ : ℓ < 10 ^ 6)
+    (qry : Party × (LibsignalMsgPublicPart × Plain ℓ) × Option (BitVec 256))
+    (hshort : qry.2.1.1.shortB = true)
+    {esL : SlotES Pt ℓ} {esM : MultiES Pt ℓ} {tblM tblL : ℕ → SessHSt Pt ℓ}
+    (hqep : EpochQepInv qep esL.g)
+    (hheal : healedBy esL.g.tL (2 + Δcka) t = phase1)
+    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 (rem + 1) esL esM tblM tblL) :
+    let mo : Mode := ⟨true, tL, t⟩
+    Coupled3 (StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs phase1 rem)
+      (simulateQ (keySlotFixedImpl ks)
+        ((transmitE (PaperHkL C Dh ℓ encPt encT idOf M_sess t tL) (2 + Δcka) qep mo.policy qry).run esL))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+        ((transmitE (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false) (2 + Δcka) qep mo.policy qry).run esM)).run
+        (fun _ => false, tblM))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1))
+        ((transmitE (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1) (2 + Δcka) qep mo.policy qry).run esM)).run
+        (fun _ => false, tblL)) := by
+  cases phase1
+  · rw [hsync.htbl_eq rfl]
+    exact transmitE_coupled_phase (phase1_out := false) (fun h => Bool.noConfusion h) hℓ qry hshort hqep hsync
+      (fun _ _ => hheal) (fun s₁L hep _ => healedBy_epMgmt_false esL.g s₁L (2 + Δcka) qep qry.1 qry.2.2.isSome t hep hheal)
+  · by_cases htrans : ∃ s₁L,
+        esL.g.epMgmt (2 + Δcka) qep qry.1 qry.2.2.isSome = some s₁L ∧
+        (⟨true, tL, t⟩ : Mode).policy.leakDoom esL.g s₁L = false ∧
+        healedBy s₁L.tL (2 + Δcka) t = false
+    · rcases htrans with ⟨s₁L, hep, hdoom, hhf⟩
+      exact (transmitE_coupled_phase (phase1_out := false) (fun h => Bool.noConfusion h) hℓ qry hshort hqep hsync
+        (fun hn _ => by rw [hep] at hn; cases hn)
+        (fun s₁L' hep' _ => by rw [hep] at hep'; injection hep' with heq; subst heq; exact hhf)).phase2_to_phase1
+    · refine transmitE_coupled_phase (phase1_out := true) id hℓ qry hshort hqep hsync
+        (fun _ h => Bool.noConfusion h) ?_
+      intro s₁L hep hdoom
+      cases hh : healedBy s₁L.tL (2 + Δcka) t
+      · exact absurd ⟨s₁L, hep, hdoom, hh⟩ htrans
+      · rfl
+
+private def VRecvPost
+    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (ℓ : ℕ)
+    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
+    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
+    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) (phase1 : Bool) (rem : ℕ)
+    (P : Party) (ep : ℕ) (esL : SlotES Pt ℓ) (esM : MultiES Pt ℓ)
     (rL : Option (Option (VP (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
       (RatchetSenderState (BitVec 256) × Option ℕ) (RatchetReceiverState (BitVec 256) (BitVec 256) × Option ℕ) ×
-      ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ))) ×
-      LocalSlotState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt)
+      ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ))) × LocalHSt Pt)
     (r₀ r₁ : (Option (Option (VP (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt CryptoGames.Ratchet.RootKey
       (RatchetSenderState (BitVec 256) ⊕ ℕ) (RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ) ×
-      ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ))) ×
-      FSMultiState Pt CryptoGames.Ratchet.RootKey (BitVec 256) Pt (ℕ × LibsignalCiphertextWithSalt32)) ×
+      ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ))) × MultiHSt Pt) ×
       ((ℕ → Bool) × (ℕ → SessHSt Pt ℓ))) : Prop :=
   rL.1 = none ∨
-  (r₁.1.1 = none ∧ r₁.1.2.lfWin = true) ∨
+  (phase1 = true ∧ r₁.1.1 = none ∧ r₁.1.2.lfWin = true) ∨
   (rL.1 = some none ∧ r₀.1.1 = some none ∧ r₁.1.1 = some none ∧ r₁.1.2 = r₀.1.2 ∧
     ∃ tblM' tblL', r₀.2 = (fun _ => false, tblM') ∧ r₁.2 = (fun _ => false, tblL') ∧
-      SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true rem
+      SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 rem
         { esL with h := rL.2 } { esM with h := r₀.1.2 } tblM' tblL') ∨
   (∃ stL' stM' i' m' tblM' tblL',
     rL.1 = some (some (stL', ep, i', m')) ∧
@@ -5721,404 +4795,38 @@ private def VRecvPost3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt
     r₀.2 = (fun _ => false, tblM') ∧ r₁.2 = (fun _ => false, tblL') ∧
     P.sendsIn ep = false ∧ ep ≤ qep + 1 ∧
     (∀ pos : Pos, pos.epoch = ep →
-      SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true rem
+      SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 rem
         { esL with g := esL.g.accept P stL' pos, h := rL.2 }
         { esM with g := esM.g.accept P stM' pos, h := r₀.1.2 } tblM' tblL') ∧
     (ep ≠ t →
-      SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true rem
+      SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 rem
         { esL with h := rL.2 } { esM with h := r₀.1.2 } tblM' tblL'))
 
-
-
-/-! ### 7C.3 `vRecv_coupled2` and `vRecv_coupled3` -/
-
-private theorem vRecv_coupled2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (hD : ∀ k x, C.D k (C.E k x) = x) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {rem : ℕ}
+private theorem vRecv_coupled {phase1 : Bool} {rem : ℕ}
+    (hD : ∀ k x, C.D k (C.E k x) = x) (hℓ : ℓ < 10 ^ 6)
     (P : Party) (c : Fig8C Pt)
     (recL recM : Option (Record (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt)))
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
+    {esL : SlotES Pt ℓ} {esM : MultiES Pt ℓ} {tblM tblL : ℕ → SessHSt Pt ℓ}
     (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false (rem + 1) esL esM tblM tblL) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    Coupled2 (VRecvPost2 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem P c.1.1 esL esM)
+    (hheal : healedBy esL.g.tL (2 + Δcka) t = phase1)
+    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 (rem + 1) esL esM tblM tblL) :
+    Coupled3 (VRecvPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs phase1 rem P c.1.1 esL esM)
       (simulateQ (keySlotFixedImpl ks)
-        ((vRecv (hooksSlotLocal cka prng fs mo M_sess) esL.g P (esL.g.st P) c recL).run esL.h))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((vRecv (hooksFSMulti cka prng fs Δcka mo false false) esM.g P (esM.g.st P) c recM).run esM.h)).run
-        (fun _ => false, tblM)) := by
-  intro cka prng fs mo implF
-  have hheal_M : healedBy esM.g.tL (2 + Δcka) t = false := by
-    rw [← _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_tL hsync.herase]
-    exact hsync.hhealed rfl
-  by_cases hgL : ((esL.g.st P).id.sendsIn c.1.1 || decide ((esL.g.st P).tcur + 1 < c.1.1)) = true
-  · have hgM : ((esM.g.st P).id.sendsIn c.1.1 || decide ((esM.g.st P).tcur + 1 < c.1.1)) = true := by
-      simpa [hsync.hidL P, hsync.hidM P, hsync.htcurM P] using hgL
-    rw [vRecv_guard_true_run _ _ _ _ _ _ _ hgL, vRecv_guard_true_run _ _ _ _ _ _ _ hgM]
-    simp only [simulateQ_pure, StateT.run_pure]
-    exact Coupled2.pure (Or.inr (Or.inl ⟨rfl, rfl, tblM, tblL, rfl, hsync.mono_rem (Nat.le_succ rem)⟩))
-  · simp only [Bool.not_eq_true] at hgL
-    have hgM : ((esM.g.st P).id.sendsIn c.1.1 || decide ((esM.g.st P).tcur + 1 < c.1.1)) = false := by
-      simpa [hsync.hidL P, hsync.hidM P, hsync.htcurM P] using hgL
-    have ⟨hsends_id, hnot_lt⟩ := Bool.or_eq_false_iff.mp hgL
-    have hsends_f : P.sendsIn c.1.1 = false := by rwa [hsync.hidL P] at hsends_id
-    have hle_tcur : c.1.1 ≤ (esL.g.st P).tcur + 1 := by
-      simp only [decide_eq_false_iff_not] at hnot_lt; omega
-    have hle_qep : c.1.1 ≤ qep + 1 :=
-      epochQepInv_vRecv_le hqep hsends_f (by rwa [hsync.htcurL P] at hle_tcur)
-    by_cases hfresh : c.1.1 = (esL.g.st P).tcur + 1
-    · have hfreshM : c.1.1 = (esM.g.st P).tcur + 1 := by rw [hsync.htcurM P]; exact hfresh
-      cases hTn : c.1.2 with
-      | none =>
-        rw [vRecv_fresh_none_run _ _ _ _ _ _ _ hgL hfresh hTn,
-            vRecv_fresh_none_run _ _ _ _ _ _ _ hgM hfreshM hTn]
-        simp only [simulateQ_pure, StateT.run_pure]
-        exact Coupled2.pure (Or.inr (Or.inl ⟨rfl, rfl, tblM, tblL, rfl, hsync.mono_rem (Nat.le_succ rem)⟩))
-      | some Tn =>
-        rw [vRecv_fresh_some_run _ _ _ _ _ _ _ Tn hgL hfresh hTn,
-            vRecv_fresh_some_run _ _ _ _ _ _ _ Tn hgM hfreshM hTn,
-            hsync.hγ P, hsync.hroot P, simulateQ_bind, simulateQ_bind, StateT.run_bind]
-        refine Coupled2.bind
-          ((startRecv_coupled3 (impl₀ := implF) (impl₁ := implF)
-            (s₀ := (fun _ => false, tblM)) (s₁ := (fun _ => false, tblM))
-            C Dh encPt encT idOf Δcka M_sess t c.1.1 rem tL ks esL.g esM.g P
-            hsync.hookBookInv hsync.hcache_ne hsync.hcache_eq
-            (esL.g.st P).γ (esL.g.st P).root Tn).to_coupled2) ?_
-        rintro ⟨r1L_val, hL₁⟩ ⟨⟨r1M_val, hM₁⟩, s1⟩
-          ⟨_, _, rfl, _, hbk1, hcacheL1, hcacheM1, hbookM1, hlfM1, ⟨J, hsess1⟩, hcases1⟩
-        have hsess_le1 : esM.h.sessions.length ≤ hM₁.sessions.length := by
-          rcases hsess1 with h | ⟨_, h⟩
-          · rw [h]
-          · rw [h]; simp
-        have htH_sess1 : (tL.isSome && decide (t = mo.tH)) = true → hM₁.sessions = esM.h.sessions := by
-          intro htH
-          rcases hsess1 with h | ⟨hf, _⟩
-          · exact h
-          · rw [htH] at hf; cases hf
-        rcases hcases1 with ⟨hrL, hrM, _, hhL, hhM⟩ | ⟨hrL, hrM, _, hhL, hhM⟩ |
-            ⟨hep_t, γ', σ', sIdx, hrL, hrM, _, hsIdx_lt⟩ | ⟨hep_ne, γ', σ', k, hrL, hrM, _, hhL, hhM⟩
-        · dsimp only at hrL hrM; subst r1L_val r1M_val
-          simp only [simulateQ_pure, StateT.run_pure]
-          exact Coupled2.pure (Or.inl rfl)
-        · dsimp only at hrL hrM hhL hhM; subst r1L_val r1M_val hL₁ hM₁
-          simp only [simulateQ_pure, StateT.run_pure]
-          exact Coupled2.pure (Or.inr (Or.inl ⟨rfl, rfl, tblM, tblL, rfl, hsync.mono_rem (Nat.le_succ rem)⟩))
-        · dsimp only at hep_t hrL hrM hsIdx_lt; subst r1L_val r1M_val
-          simp only [simulateQ_bind, StateT.run_bind]
-          have hPr : P = Party.receiverOf t := by
-            apply party_eq_receiverOf_of_sendsIn_false; simpa [hep_t] using hsends_f
-          have hvR_none : (esL.g.st (Party.receiverOf t)).vR t = none :=
-            (hsync.hvR_hi (Party.receiverOf t) t (Or.inl (by rw [← hPr]; omega))).1
-          have ⟨hbook_out1, hbook_in1⟩ := hbook_after_startRecv_at_t hsync hvR_none hbookM1 hsess_le1
-          rcases hbook_in1 sIdx hsIdx_lt with ⟨ssLoc, hinv1, hss1, hss2⟩
-          refine Coupled2.bind
-            (fsRecv_coupled2 C hD Dh hℓ encPt encT idOf Δcka M_sess t c.1.1 tL ks esL.g esM.g P
-              (fun _ => hheal_M) hL₁ hM₁ tblM tblL
-              (fs.initReceiver (ks sIdx), some sIdx) (.inr sIdx) ssLoc c.1 c.2 recL recM
-              (Or.inr ⟨hep_t, fs.initReceiver (ks sIdx), sIdx, rfl, rfl, hsIdx_lt, hinv1⟩)) ?_
-          rintro ⟨r2L_val, hL₂⟩ ⟨⟨r2M_val, hM'⟩, s2⟩
-            ⟨hused2, hcacheL2, htableL2, hsessL2, _, hM'_tmp, tblM', rfl, rfl,
-              hcacheM2, htableM2, hsessM2, hlfM2, hother2, hrec_cases⟩
-          simp only [simulateQ_pure, StateT.run_pure]
-          have hbk2 : HookBookInv M_sess t tL ks rem hL₂ hM' :=
-            { hsess := hsessM2.trans (hbk1.hsess.trans hsessL2.symm)
-              hnodup := hsessL2 ▸ hbk1.hnodup
-              hlen := hsessL2 ▸ hbk1.hlen
-              hused := fun i => by rw [hused2, hsessL2]; exact hbk1.hused i
-              htblL_lk := fun htH Ik => by rw [htableL2, hsessL2]; exact hbk1.htblL_lk htH Ik
-              htblM_lk := fun htH Ik => by rw [htableM2, hsessM2]; exact hbk1.htblM_lk htH Ik }
-          have hsess_le2 : esM.h.sessions.length ≤ hM'.sessions.length := by rw [hsessM2]; exact hsess_le1
-          have htH_sess2 : (tL.isSome && decide (t = mo.tH)) = true → hM'.sessions = esM.h.sessions :=
-            fun htH => hsessM2.trans (htH_sess1 htH)
-          have hbook_out2 : ∀ i, hM'.sessions.length ≤ i →
-              hM'.book i = none ∧ tblM' i = hInit (bs i) (.seed (ks i)) ∧
-                (false = true → tblL i = hInit (bs i) (.seed (ks i))) := by
-            intro i hi
-            rw [hsessM2] at hi
-            have hne : i ≠ sIdx := by omega
-            rw [(hother2 i hne).1, (hother2 i hne).2]
-            exact hbook_out1 i hi
-          cases hrec : fs.receive (fs.initReceiver (ks sIdx)) c.1 c.2 with
-          | none =>
-            rw [hrec] at hrec_cases
-            rcases hrec_cases with ⟨hr2L, hr2M, hinv2⟩
-            dsimp only at hr2L hr2M; subst r2L_val r2M_val
-            refine Coupled2.pure (Or.inr (Or.inl ⟨rfl, rfl, tblM', tblL, rfl, ?_⟩))
-            refine syncPaperMulti_after_vRecv_reject hsync hbk2 hsess_le2 htH_sess2
-              (hcacheL2.trans hcacheL1) (hcacheM2.trans hcacheM1) (hlfM2.trans hlfM1) hbook_out2 ?_
-            intro i hi
-            rw [hvR_none]
-            by_cases hi_eq : i = sIdx
-            · subst hi_eq; exact ⟨ssLoc, hinv2, hss1, hss2⟩
-            · rw [(hother2 i hi_eq).1, (hother2 i hi_eq).2]
-              exact hbook_in1 i (by rwa [← hsessM2])
-          | some o =>
-            rcases o with ⟨rsLoc', idxOut, pmOut⟩
-            rw [hrec] at hrec_cases
-            rcases hrec_cases with ⟨hr2L, hr2M, hinv2⟩
-            dsimp only at hr2L hr2M; subst r2L_val r2M_val
-            refine Coupled2.pure (Or.inr (Or.inr ⟨_, _, idxOut, pmOut, tblM', tblL, rfl, rfl, rfl, hsends_f, hle_qep, ?_, fun hne => absurd hep_t hne⟩))
-            intro pos hpos_ep
-            refine syncPaperMulti_after_accept hsync hpos_ep hsends_f hle_tcur
-              ⟨hsync.hidL P, hsync.hidM P⟩ ⟨(Nat.max_eq_right (show (esL.g.st P).tcur ≤ c.1.1 by omega)).symm, rfl⟩
-              rfl rfl (hsync.hckaMsg P) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
-              (Or.inr ⟨hep_t, rsLoc', sIdx, rfl, rfl, by rwa [hsessM2]⟩)
-              hbk2 hsess_le2 htH_sess2 (hcacheL2.trans hcacheL1) (hcacheM2.trans hcacheM1) (hlfM2.trans hlfM1) hbook_out2 ?_
-            intro i hi
-            have hPr_eq : Function.update esL.g.st P
-                { esL.g.st P with tcur := c.1.1, γ := γ', root := σ',
-                                  vR := Function.update (esL.g.st P).vR c.1.1 (some (rsLoc', some sIdx)) }
-                (Party.receiverOf t) =
-                { esL.g.st P with tcur := c.1.1, γ := γ', root := σ',
-                                  vR := Function.update (esL.g.st P).vR c.1.1 (some (rsLoc', some sIdx)) } := by
-              rw [← hPr, Function.update_self]
-            rw [hPr_eq]
-            dsimp only
-            rw [hep_t, Function.update_self]
-            by_cases hi_eq : i = sIdx
-            · subst hi_eq
-              simp only [↓reduceIte]
-              exact ⟨ssLoc, hinv2, hss1, hss2⟩
-            · simp only [show ¬(sIdx = i) from Ne.symm hi_eq, ↓reduceIte]
-              rw [(hother2 i hi_eq).1, (hother2 i hi_eq).2]
-              exact hbook_in1 i (by rwa [← hsessM2])
-        · dsimp only at hep_ne hrL hrM hhL hhM; subst r1L_val r1M_val hL₁ hM₁
-          simp only [simulateQ_bind, StateT.run_bind]
-          refine Coupled2.bind
-            (fsRecv_coupled2 C hD Dh hℓ encPt encT idOf Δcka M_sess t c.1.1 tL ks esL.g esM.g P
-              (fun _ => hheal_M) esL.h esM.h tblM tblL
-              (fs.initReceiver k, none) (.inl (fs.initReceiver k)) (fs.initSender (ks 0)) c.1 c.2 recL recM
-              (Or.inl ⟨hep_ne, fs.initReceiver k, rfl, rfl⟩)) ?_
-          rintro ⟨r2L_val, hL₂⟩ r2M ⟨hused2, hcacheL2, htableL2, hsessL2, _, hrec_cases⟩
-          cases hrec : fs.receive (fs.initReceiver k) c.1 c.2 with
-          | none =>
-            rw [hrec] at hrec_cases
-            rcases hrec_cases with ⟨hr2L, hr2M⟩
-            subst hr2M; dsimp only at hr2L; subst r2L_val
-            simp only [simulateQ_pure, StateT.run_pure]
-            exact Coupled2.pure (Or.inr (Or.inl ⟨rfl, rfl, tblM, tblL, rfl,
-              (hsync.mono_rem (Nat.le_succ rem)).with_hL_eq hused2 hcacheL2 htableL2 hsessL2⟩))
-          | some o =>
-            rcases o with ⟨rs', idxOut, pmOut⟩
-            rw [hrec] at hrec_cases
-            rcases hrec_cases with ⟨hr2L, hr2M⟩
-            subst hr2M; dsimp only at hr2L; subst r2L_val
-            simp only [simulateQ_pure, StateT.run_pure]
-            refine Coupled2.pure (Or.inr (Or.inr ⟨_, _, idxOut, pmOut, tblM, tblL, rfl, rfl, rfl, hsends_f, hle_qep, ?_,
-              fun _ => (hsync.mono_rem (Nat.le_succ rem)).with_hL_eq hused2 hcacheL2 htableL2 hsessL2⟩))
-            intro pos hpos_ep
-            have hsync_hL := (hsync.mono_rem (Nat.le_succ rem)).with_hL_eq hused2 hcacheL2 htableL2 hsessL2
-            refine syncPaperMulti_after_accept (hsync.with_hL_eq hused2 hcacheL2 htableL2 hsessL2)
-              hpos_ep hsends_f hle_tcur
-              ⟨hsync.hidL P, hsync.hidM P⟩ ⟨(Nat.max_eq_right (show (esL.g.st P).tcur ≤ c.1.1 by omega)).symm, rfl⟩
-              rfl rfl (hsync.hckaMsg P) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
-              (Or.inl ⟨hep_ne, rs', rfl, rfl⟩)
-              hsync_hL.hookBookInv (Nat.le_refl _) (fun _ => rfl) rfl rfl rfl
-              hsync.hbook_out ?_
-            intro i hi
-            have hvR_unch : (Function.update esL.g.st P
-                { esL.g.st P with tcur := c.1.1, γ := γ', root := σ',
-                                  vR := Function.update (esL.g.st P).vR c.1.1 (some (rs', none)) }
-                (Party.receiverOf t)).vR t = (esL.g.st (Party.receiverOf t)).vR t := by
-              by_cases hQ : Party.receiverOf t = P
-              · rw [hQ, Function.update_self]; dsimp only; rw [Function.update_of_ne (Ne.symm hep_ne)]
-              · rw [Function.update_of_ne hQ]
-            rw [hvR_unch]
-            exact hsync.hbook_in i hi
-    · have hfreshM : c.1.1 ≠ (esM.g.st P).tcur + 1 := by rw [hsync.htcurM P]; exact hfresh
-      have hep_le : c.1.1 ≤ (esL.g.st P).tcur := by omega
-      cases hvRL : (esL.g.st P).vR c.1.1 with
-      | none =>
-        have hvRM : (esM.g.st P).vR c.1.1 = none := by
-          by_cases hep_t : c.1.1 = t
-          · subst hep_t; have hv := hsync.hvR_eq P; rw [hvRL] at hv; exact hv
-          · have hv := hsync.hvR_ne P c.1.1 hep_t; rw [hvRL] at hv; exact hv
-        rw [vRecv_reuse_none_run _ _ _ _ _ _ _ hgL hfresh hvRL,
-            vRecv_reuse_none_run _ _ _ _ _ _ _ hgM hfreshM hvRM]
-        simp only [simulateQ_pure, StateT.run_pure]
-        exact Coupled2.pure (Or.inr (Or.inl ⟨rfl, rfl, tblM, tblL, rfl, hsync.mono_rem (Nat.le_succ rem)⟩))
-      | some rsvL =>
-        by_cases hep_t : c.1.1 = t
-        · have hv := hsync.hvR_eq P
-          have hvRL_t : (esL.g.st P).vR t = some rsvL := hep_t ▸ hvRL
-          rw [hvRL_t] at hv
-          rcases hv with ⟨sIdx, hopt, hvRM_t, hsIdx_lt, _, hPr⟩
-          rcases rsvL with ⟨rsLoc, optIdx⟩
-          dsimp only at hopt; subst optIdx
-          have hvRM : (esM.g.st P).vR c.1.1 = some (.inr sIdx) := by simpa [hep_t] using hvRM_t
-          rw [vRecv_reuse_some_run _ _ _ _ _ _ _ _ hgL hfresh hvRL,
-              vRecv_reuse_some_run _ _ _ _ _ _ _ _ hgM hfreshM hvRM,
-              simulateQ_bind, simulateQ_bind, StateT.run_bind]
-          have hbi_sIdx := hsync.hbook_in sIdx hsIdx_lt
-          dsimp only at hbi_sIdx
-          rw [← hPr, hvRL_t] at hbi_sIdx
-          simp only [↓reduceIte] at hbi_sIdx
-          rcases hbi_sIdx with ⟨ssLoc, hinv0, hss1, hss2⟩
-          refine Coupled2.bind
-            (fsRecv_coupled2 C hD Dh hℓ encPt encT idOf Δcka M_sess t c.1.1 tL ks esL.g esM.g P
-              (fun _ => hheal_M) esL.h esM.h tblM tblL
-              (rsLoc, some sIdx) (.inr sIdx) ssLoc c.1 c.2 recL recM
-              (Or.inr ⟨hep_t, rsLoc, sIdx, rfl, rfl, hsIdx_lt, hinv0⟩)) ?_
-          rintro ⟨r2L_val, hL₂⟩ ⟨⟨r2M_val, hM'⟩, s2⟩
-            ⟨hused2, hcacheL2, htableL2, hsessL2, _, hM'_tmp, tblM', rfl, rfl,
-              hcacheM2, htableM2, hsessM2, hlfM2, hother2, hrec_cases⟩
-          simp only [simulateQ_pure, StateT.run_pure]
-          have hbk0 := (hsync.mono_rem (Nat.le_succ rem)).hookBookInv
-          have hbk2 : HookBookInv M_sess t tL ks rem hL₂ hM' :=
-            { hsess := hsessM2.trans (hbk0.hsess.trans hsessL2.symm)
-              hnodup := hsessL2 ▸ hbk0.hnodup
-              hlen := hsessL2 ▸ hbk0.hlen
-              hused := fun i => by rw [hused2, hsessL2]; exact hbk0.hused i
-              htblL_lk := fun htH Ik => by rw [htableL2, hsessL2]; exact hbk0.htblL_lk htH Ik
-              htblM_lk := fun htH Ik => by rw [htableM2, hsessM2]; exact hbk0.htblM_lk htH Ik }
-          have hsess_le2 : esM.h.sessions.length ≤ hM'.sessions.length := by rw [hsessM2]
-          have hbook_out2 : ∀ i, hM'.sessions.length ≤ i →
-              hM'.book i = none ∧ tblM' i = hInit (bs i) (.seed (ks i)) ∧
-                (false = true → tblL i = hInit (bs i) (.seed (ks i))) := by
-            intro i hi; rw [hsessM2] at hi
-            have hne : i ≠ sIdx := by omega
-            rw [(hother2 i hne).1, (hother2 i hne).2]
-            exact hsync.hbook_out i hi
-          cases hrec : fs.receive rsLoc c.1 c.2 with
-          | none =>
-            rw [hrec] at hrec_cases
-            rcases hrec_cases with ⟨hr2L, hr2M, hinv2⟩
-            dsimp only at hr2L hr2M; subst r2L_val r2M_val
-            refine Coupled2.pure (Or.inr (Or.inl ⟨rfl, rfl, tblM', tblL, rfl, ?_⟩))
-            refine syncPaperMulti_after_vRecv_reject hsync hbk2 hsess_le2 (fun _ => hsessM2)
-              hcacheL2 hcacheM2 hlfM2 hbook_out2 ?_
-            intro i hi
-            by_cases hi_eq : i = sIdx
-            · subst hi_eq
-              rw [← hPr, hvRL_t]
-              simp only [↓reduceIte]
-              exact ⟨ssLoc, hinv2, hss1, hss2⟩
-            · rw [(hother2 i hi_eq).1, (hother2 i hi_eq).2]
-              exact hsync.hbook_in i (by rwa [← hsessM2])
-          | some o =>
-            rcases o with ⟨rsLoc', idxOut, pmOut⟩
-            rw [hrec] at hrec_cases
-            rcases hrec_cases with ⟨hr2L, hr2M, hinv2⟩
-            dsimp only at hr2L hr2M; subst r2L_val r2M_val
-            refine Coupled2.pure (Or.inr (Or.inr ⟨_, _, idxOut, pmOut, tblM', tblL, rfl, rfl, rfl, hsends_f, hle_qep, ?_, fun hne => absurd hep_t hne⟩))
-            intro pos hpos_ep
-            refine syncPaperMulti_after_accept hsync hpos_ep hsends_f hle_tcur
-              ⟨hsync.hidL P, hsync.hidM P⟩ ⟨(Nat.max_eq_left hep_le).symm, hsync.htcurM P⟩
-              (hsync.hγ P) (hsync.hroot P) (hsync.hckaMsg P) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
-              (Or.inr ⟨hep_t, rsLoc', sIdx, rfl, rfl, by rwa [hsessM2]⟩)
-              hbk2 hsess_le2 (fun _ => hsessM2) hcacheL2 hcacheM2 hlfM2 hbook_out2 ?_
-            intro i hi
-            rw [← hPr, Function.update_self]
-            dsimp only
-            rw [hep_t, Function.update_self]
-            by_cases hi_eq : i = sIdx
-            · subst hi_eq
-              simp only [↓reduceIte]
-              exact ⟨ssLoc, hinv2, hss1, hss2⟩
-            · simp only [show ¬(sIdx = i) from Ne.symm hi_eq, ↓reduceIte]
-              rw [(hother2 i hi_eq).1, (hother2 i hi_eq).2]
-              have hbi_i := hsync.hbook_in i (by rwa [← hsessM2])
-              dsimp only at hbi_i
-              rw [← hPr, hvRL_t] at hbi_i
-              simp only [show ¬(sIdx = i) from Ne.symm hi_eq, ↓reduceIte] at hbi_i
-              exact hbi_i
-        · have hv := hsync.hvR_ne P c.1.1 hep_t
-          rw [hvRL] at hv
-          rcases rsvL with ⟨rs, optIdx⟩
-          rcases hv with ⟨rfl, hvRM⟩
-          rw [vRecv_reuse_some_run _ _ _ _ _ _ _ _ hgL hfresh hvRL,
-              vRecv_reuse_some_run _ _ _ _ _ _ _ _ hgM hfreshM hvRM,
-              simulateQ_bind, simulateQ_bind, StateT.run_bind]
-          refine Coupled2.bind
-            (fsRecv_coupled2 C hD Dh hℓ encPt encT idOf Δcka M_sess t c.1.1 tL ks esL.g esM.g P
-              (fun _ => hheal_M) esL.h esM.h tblM tblL
-              (rs, none) (.inl rs) (fs.initSender (ks 0)) c.1 c.2 recL recM
-              (Or.inl ⟨hep_t, rs, rfl, rfl⟩)) ?_
-          rintro ⟨r2L_val, hL₂⟩ r2M ⟨hused2, hcacheL2, htableL2, hsessL2, _, hrec_cases⟩
-          cases hrec : fs.receive rs c.1 c.2 with
-          | none =>
-            rw [hrec] at hrec_cases
-            rcases hrec_cases with ⟨hr2L, hr2M⟩
-            subst hr2M; dsimp only at hr2L; subst r2L_val
-            simp only [simulateQ_pure, StateT.run_pure]
-            exact Coupled2.pure (Or.inr (Or.inl ⟨rfl, rfl, tblM, tblL, rfl,
-              (hsync.mono_rem (Nat.le_succ rem)).with_hL_eq hused2 hcacheL2 htableL2 hsessL2⟩))
-          | some o =>
-            rcases o with ⟨rs', idxOut, pmOut⟩
-            rw [hrec] at hrec_cases
-            rcases hrec_cases with ⟨hr2L, hr2M⟩
-            subst hr2M; dsimp only at hr2L; subst r2L_val
-            simp only [simulateQ_pure, StateT.run_pure]
-            refine Coupled2.pure (Or.inr (Or.inr ⟨_, _, idxOut, pmOut, tblM, tblL, rfl, rfl, rfl, hsends_f, hle_qep, ?_,
-              fun _ => (hsync.mono_rem (Nat.le_succ rem)).with_hL_eq hused2 hcacheL2 htableL2 hsessL2⟩))
-            intro pos hpos_ep
-            have hsync_hL := (hsync.mono_rem (Nat.le_succ rem)).with_hL_eq hused2 hcacheL2 htableL2 hsessL2
-            refine syncPaperMulti_after_accept (hsync.with_hL_eq hused2 hcacheL2 htableL2 hsessL2)
-              hpos_ep hsends_f hle_tcur
-              ⟨hsync.hidL P, hsync.hidM P⟩ ⟨(Nat.max_eq_left hep_le).symm, hsync.htcurM P⟩
-              (hsync.hγ P) (hsync.hroot P) (hsync.hckaMsg P) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
-              (Or.inl ⟨hep_t, rs', rfl, rfl⟩)
-              hsync_hL.hookBookInv (Nat.le_refl _) (fun _ => rfl) rfl rfl rfl
-              hsync.hbook_out ?_
-            intro i hi
-            have hvR_unch : (Function.update esL.g.st P
-                { esL.g.st P with vR := Function.update (esL.g.st P).vR c.1.1 (some (rs', none)) }
-                (Party.receiverOf t)).vR t = (esL.g.st (Party.receiverOf t)).vR t := by
-              by_cases hQ : Party.receiverOf t = P
-              · rw [hQ, Function.update_self]; dsimp only; rw [Function.update_of_ne (Ne.symm hep_t)]
-              · rw [Function.update_of_ne hQ]
-            rw [hvR_unch]
-            exact hsync.hbook_in i hi
-
-
-
-private theorem vRecv_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (hD : ∀ k x, C.D k (C.E k x) = x) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {rem : ℕ}
-    (P : Party) (c : Fig8C Pt)
-    (recL recM : Option (Record (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt)))
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
-    (hqep : EpochQepInv qep esL.g)
-    (hheal : healedBy esL.g.tL (2 + Δcka) t = true)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true (rem + 1) esL esM tblM tblL) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    let implT := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 true)
-    Coupled3 (VRecvPost3 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem P c.1.1 esL esM)
-      (simulateQ (keySlotFixedImpl ks)
-        ((vRecv (hooksSlotLocal cka prng fs mo M_sess) esL.g P (esL.g.st P) c recL).run esL.h))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((vRecv (hooksFSMulti cka prng fs Δcka mo false false) esM.g P (esM.g.st P) c recM).run esM.h)).run
+        ((vRecv (PaperHkL C Dh ℓ encPt encT idOf M_sess t tL) esL.g P (esL.g.st P) c recL).run esL.h))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+        ((vRecv (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false) esM.g P (esM.g.st P) c recM).run esM.h)).run
         (fun _ => false, tblM))
-      ((simulateQ (pubFsMultiImpl implT)
-        ((vRecv (hooksFSMulti cka prng fs Δcka mo false true) esM.g P (esM.g.st P) c recM).run esM.h)).run
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1))
+        ((vRecv (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1) esM.g P (esM.g.st P) c recM).run esM.h)).run
         (fun _ => false, tblL)) := by
-  intro cka prng fs mo implF implT
-  have hheal_M : healedBy esM.g.tL (2 + Δcka) t = true := by
-    rw [← _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_tL hsync.herase]
-    exact hheal
+  let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
+  let mo : Mode := ⟨true, tL, t⟩
+  have hheal_M : healedBy esM.g.tL (2 + Δcka) t = phase1 := by
+    rw [← _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_tL hsync.herase]; exact hheal
   by_cases hgL : ((esL.g.st P).id.sendsIn c.1.1 || decide ((esL.g.st P).tcur + 1 < c.1.1)) = true
   · have hgM : ((esM.g.st P).id.sendsIn c.1.1 || decide ((esM.g.st P).tcur + 1 < c.1.1)) = true := by
       simpa [hsync.hidL P, hsync.hidM P, hsync.htcurM P] using hgL
-    rw [vRecv_guard_true_run _ _ _ _ _ _ _ hgL,
-        vRecv_guard_true_run _ _ _ _ _ _ _ hgM,
+    rw [vRecv_guard_true_run _ _ _ _ _ _ _ hgL, vRecv_guard_true_run _ _ _ _ _ _ _ hgM,
         vRecv_guard_true_run _ _ _ _ _ _ _ hgM]
     simp only [simulateQ_pure, StateT.run_pure]
     exact Coupled3.pure (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, tblM, tblL, rfl, rfl,
@@ -6128,10 +4836,8 @@ private theorem vRecv_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleabl
       simpa [hsync.hidL P, hsync.hidM P, hsync.htcurM P] using hgL
     have ⟨hsends_id, hnot_lt⟩ := Bool.or_eq_false_iff.mp hgL
     have hsends_f : P.sendsIn c.1.1 = false := by rwa [hsync.hidL P] at hsends_id
-    have hle_tcur : c.1.1 ≤ (esL.g.st P).tcur + 1 := by
-      simp only [decide_eq_false_iff_not] at hnot_lt; omega
-    have hle_qep : c.1.1 ≤ qep + 1 :=
-      epochQepInv_vRecv_le hqep hsends_f (by rwa [hsync.htcurL P] at hle_tcur)
+    have hle_tcur : c.1.1 ≤ (esL.g.st P).tcur + 1 := by simp only [decide_eq_false_iff_not] at hnot_lt; omega
+    have hle_qep : c.1.1 ≤ qep + 1 := epochQepInv_vRecv_le hqep hsends_f (by rwa [hsync.htcurL P] at hle_tcur)
     by_cases hfresh : c.1.1 = (esL.g.st P).tcur + 1
     · have hfreshM : c.1.1 = (esM.g.st P).tcur + 1 := by rw [hsync.htcurM P]; exact hfresh
       cases hTn : c.1.2 with
@@ -6149,7 +4855,8 @@ private theorem vRecv_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleabl
             hsync.hγ P, hsync.hroot P,
             simulateQ_bind, simulateQ_bind, StateT.run_bind, simulateQ_bind, StateT.run_bind]
         refine Coupled3.bind
-          (startRecv_coupled3 (impl₀ := implF) (impl₁ := implT)
+          (startRecv_coupled3 (impl₀ := PaperImpl C ℓ encT idOf false)
+            (impl₁ := PaperImpl C ℓ encT idOf phase1)
             (s₀ := (fun _ => false, tblM)) (s₁ := (fun _ => false, tblL))
             C Dh encPt encT idOf Δcka M_sess t c.1.1 rem tL ks esL.g esM.g P
             hsync.hookBookInv hsync.hcache_ne hsync.hcache_eq
@@ -6158,52 +4865,43 @@ private theorem vRecv_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleabl
           ⟨hhM1_eq, rfl, rfl, hbk1, hcacheL1, hcacheM1, hbookM1, hlfM1, ⟨J, hsess1⟩, hcases1⟩
         dsimp only at hhM1_eq; subst hM₁'
         have hsess_le1 : esM.h.sessions.length ≤ hM₁.sessions.length := by
-          rcases hsess1 with h | ⟨_, h⟩
-          · rw [h]
-          · rw [h]; simp
+          rcases hsess1 with h | ⟨_, h⟩ <;> rw [h] <;> simp
         have htH_sess1 : (tL.isSome && decide (t = mo.tH)) = true → hM₁.sessions = esM.h.sessions := by
-          intro htH
-          rcases hsess1 with h | ⟨hf, _⟩
+          intro htH; rcases hsess1 with h | ⟨hf, _⟩
           · exact h
           · rw [htH] at hf; cases hf
         rcases hcases1 with ⟨hrL, hr0, hr1, hhL, hhM⟩ | ⟨hrL, hr0, hr1, hhL, hhM⟩ |
             ⟨hep_t, γ', σ', sIdx, hrL, hr0, hr1, hsIdx_lt⟩ | ⟨hep_ne, γ', σ', k, hrL, hr0, hr1, hhL, hhM⟩
         · dsimp only at hrL hr0 hr1; subst r1L_val r1₀_val r1₁_val
-          simp only [simulateQ_pure, StateT.run_pure]
-          exact Coupled3.pure (Or.inl rfl)
+          simp only [simulateQ_pure, StateT.run_pure]; exact Coupled3.pure (Or.inl rfl)
         · dsimp only at hrL hr0 hr1 hhL hhM; subst r1L_val r1₀_val r1₁_val hL₁ hM₁
           simp only [simulateQ_pure, StateT.run_pure]
           exact Coupled3.pure (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, tblM, tblL, rfl, rfl,
             hsync.mono_rem (Nat.le_succ rem)⟩)))
         · dsimp only at hep_t hrL hr0 hr1 hsIdx_lt; subst r1L_val r1₀_val r1₁_val
           simp only [simulateQ_bind, StateT.run_bind]
-          have hPr : P = Party.receiverOf t := by
-            apply party_eq_receiverOf_of_sendsIn_false; simpa [hep_t] using hsends_f
+          have hPr := party_eq_receiverOf_of_sendsIn_false P t (by simpa [hep_t] using hsends_f)
           have hvR_none : (esL.g.st (Party.receiverOf t)).vR t = none :=
             (hsync.hvR_hi (Party.receiverOf t) t (Or.inl (by rw [← hPr]; omega))).1
           have ⟨hbook_out1, hbook_in1⟩ := hbook_after_startRecv_at_t hsync hvR_none hbookM1 hsess_le1
           rcases hbook_in1 sIdx hsIdx_lt with ⟨ssLoc, hinv1, hss1, hss2⟩
           refine Coupled3.bind
-            (fsRecv_coupled3 C hD Dh hℓ encPt encT idOf Δcka M_sess t c.1.1 tL ks esL.g esM.g P
-              hheal_M hL₁ hM₁ tblM tblL
+            (fsRecv_coupled hD hℓ esL.g esM.g P (fun _ => hheal_M) hL₁ hM₁ tblM tblL hsync.htbl_eq
               (fs.initReceiver (ks sIdx), some sIdx) (.inr sIdx) ssLoc c.1 c.2 recL recM
               (Or.inr ⟨hep_t, fs.initReceiver (ks sIdx), sIdx, rfl, rfl, hsIdx_lt, hinv1⟩)) ?_
           rintro ⟨r2L_val, hL₂⟩ ⟨⟨r2₀_val, hM₂⟩, s2₀⟩ ⟨⟨r2₁_val, hM₂'⟩, s2₁⟩ hfs3
           simp only [simulateQ_pure, StateT.run_pure]
-          rcases hfs3 with ⟨hr2₁_none, hlf2⟩ |
+          rcases hfs3 with ⟨hp1, hr2₁_none, hlf2⟩ |
             ⟨hused2, hcacheL2, htableL2, hsessL2, hhM2_eq, _, hM', tblM', tblL',
-              hr0_eq, hr1_eq, hcacheM2, htableM2, hsessM2, hlfM2, hother2, hrec_cases⟩
+              hr0_eq, hr1_eq, htbl_eq', hcacheM2, htableM2, hsessM2, hlfM2, hother2, hrec_cases⟩
           · dsimp only at hr2₁_none hlf2; subst r2₁_val
-            exact Coupled3.pure (Or.inr (Or.inl ⟨rfl, hlf2⟩))
-          · rcases Prod.mk.inj hr0_eq with ⟨hr0_1, hr0_2⟩
-            rcases Prod.mk.inj hr0_1 with ⟨_, hhM_eq⟩
-            rcases Prod.mk.inj hr1_eq with ⟨hr1_1, hr1_2⟩
-            rcases Prod.mk.inj hr1_1 with ⟨_, hhM'_eq⟩
+            exact Coupled3.pure (Or.inr (Or.inl ⟨hp1, rfl, hlf2⟩))
+          · rcases Prod.mk.inj hr0_eq with ⟨hr0_1, hr0_2⟩; rcases Prod.mk.inj hr0_1 with ⟨_, hhM_eq⟩
+            rcases Prod.mk.inj hr1_eq with ⟨hr1_1, hr1_2⟩; rcases Prod.mk.inj hr1_1 with ⟨_, hhM1_eq⟩
             subst hM₂ hM₂' s2₀ s2₁
             have hbk2 : HookBookInv M_sess t tL ks rem hL₂ hM' :=
               { hsess := hsessM2.trans (hbk1.hsess.trans hsessL2.symm)
-                hnodup := hsessL2 ▸ hbk1.hnodup
-                hlen := hsessL2 ▸ hbk1.hlen
+                hnodup := hsessL2 ▸ hbk1.hnodup, hlen := hsessL2 ▸ hbk1.hlen
                 hused := fun i => by rw [hused2, hsessL2]; exact hbk1.hused i
                 htblL_lk := fun htH Ik => by rw [htableL2, hsessL2]; exact hbk1.htblL_lk htH Ik
                 htblM_lk := fun htH Ik => by rw [htableM2, hsessM2]; exact hbk1.htblM_lk htH Ik }
@@ -6212,32 +4910,28 @@ private theorem vRecv_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleabl
               fun htH => hsessM2.trans (htH_sess1 htH)
             have hbook_out2 : ∀ i, hM'.sessions.length ≤ i →
                 hM'.book i = none ∧ tblM' i = hInit (bs i) (.seed (ks i)) ∧
-                  (true = true → tblL' i = hInit (bs i) (.seed (ks i))) := by
-              intro i hi; rw [hsessM2] at hi
-              have hne : i ≠ sIdx := by omega
-              rcases hother2 i hne with ⟨hb_eq, hm_eq, hl_eq⟩
-              rw [hb_eq, hm_eq, hl_eq]
-              exact hbook_out1 i hi
+                  (phase1 = true → tblL' i = hInit (bs i) (.seed (ks i))) := by
+              intro i hi; rw [hsessM2] at hi; have hne : i ≠ sIdx := by omega
+              rcases hother2 i hne with ⟨hb_i, hm_i, hl_i⟩
+              rw [hb_i, hm_i, hl_i]; exact hbook_out1 i hi
             cases hrec : fs.receive (fs.initReceiver (ks sIdx)) c.1 c.2 with
             | none =>
-              rw [hrec] at hrec_cases
-              rcases hrec_cases with ⟨hr2L, hr2₀, hr2₁, hinv2⟩
-              dsimp only at hr2L hr2₀ hr2₁; subst r2L_val r2₀_val r2₁_val
+              rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec] at hrec_cases
+              rcases hrec_cases with ⟨hr2L, hr20, hr21, hinv2⟩
+              dsimp only at hr2L hr20 hr21; subst r2L_val r2₀_val r2₁_val
               refine Coupled3.pure (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, tblM', tblL', rfl, rfl, ?_⟩)))
               refine syncPaperMulti_after_vRecv_reject hsync hbk2 hsess_le2 htH_sess2
-                (hcacheL2.trans hcacheL1) (hcacheM2.trans hcacheM1) (hlfM2.trans hlfM1) hbook_out2 ?_
-              intro i hi
-              rw [hvR_none]
+                (hcacheL2.trans hcacheL1) (hcacheM2.trans hcacheM1) (hlfM2.trans hlfM1) htbl_eq' hbook_out2 ?_
+              intro i hi; rw [hvR_none]
               by_cases hi_eq : i = sIdx
               · subst hi_eq; exact ⟨ssLoc, hinv2, hss1, hss2⟩
-              · rcases hother2 i hi_eq with ⟨hb_eq, hm_eq, hl_eq⟩
-                rw [hb_eq, hm_eq, hl_eq]
-                exact hbook_in1 i (by rwa [← hsessM2])
+              · rcases hother2 i hi_eq with ⟨hb_i, hm_i, hl_i⟩
+                rw [hb_i, hm_i, hl_i]; exact hbook_in1 i (by rwa [← hsessM2])
             | some o =>
               rcases o with ⟨rsLoc', idxOut, pmOut⟩
-              rw [hrec] at hrec_cases
-              rcases hrec_cases with ⟨hr2L, hr2₀, hr2₁, hinv2⟩
-              dsimp only at hr2L hr2₀ hr2₁; subst r2L_val r2₀_val r2₁_val
+              rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec] at hrec_cases
+              rcases hrec_cases with ⟨hr2L, hr20, hr21, hinv2⟩
+              dsimp only at hr2L hr20 hr21; subst r2L_val r2₀_val r2₁_val
               refine Coupled3.pure (Or.inr (Or.inr (Or.inr ⟨_, _, idxOut, pmOut, tblM', tblL',
                 rfl, rfl, rfl, rfl, rfl, rfl, hsends_f, hle_qep, ?_, fun hne => absurd hep_t hne⟩)))
               intro pos hpos_ep
@@ -6245,52 +4939,41 @@ private theorem vRecv_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleabl
                 ⟨hsync.hidL P, hsync.hidM P⟩ ⟨(Nat.max_eq_right (show (esL.g.st P).tcur ≤ c.1.1 by omega)).symm, rfl⟩
                 rfl rfl (hsync.hckaMsg P) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
                 (Or.inr ⟨hep_t, rsLoc', sIdx, rfl, rfl, by rwa [hsessM2]⟩)
-                hbk2 hsess_le2 htH_sess2 (hcacheL2.trans hcacheL1) (hcacheM2.trans hcacheM1) (hlfM2.trans hlfM1) hbook_out2 ?_
+                hbk2 hsess_le2 htH_sess2 (hcacheL2.trans hcacheL1) (hcacheM2.trans hcacheM1)
+                (hlfM2.trans hlfM1) htbl_eq' hbook_out2 ?_
               intro i hi
-              have hPr_eq : Function.update esL.g.st P
-                  { esL.g.st P with tcur := c.1.1, γ := γ', root := σ',
-                                    vR := Function.update (esL.g.st P).vR c.1.1 (some (rsLoc', some sIdx)) }
-                  (Party.receiverOf t) =
-                  { esL.g.st P with tcur := c.1.1, γ := γ', root := σ',
-                                    vR := Function.update (esL.g.st P).vR c.1.1 (some (rsLoc', some sIdx)) } := by
-                rw [← hPr, Function.update_self]
-              rw [hPr_eq]
-              dsimp only
-              rw [hep_t, Function.update_self]
+              rw [← hPr, Function.update_self]; dsimp only; rw [hep_t, Function.update_self]
               by_cases hi_eq : i = sIdx
-              · subst hi_eq
-                simp only [↓reduceIte]
-                exact ⟨ssLoc, hinv2, hss1, hss2⟩
+              · subst hi_eq; simp only [↓reduceIte]; exact ⟨ssLoc, hinv2, hss1, hss2⟩
               · simp only [show ¬(sIdx = i) from Ne.symm hi_eq, ↓reduceIte]
-                rcases hother2 i hi_eq with ⟨hb_eq, hm_eq, hl_eq⟩
-                rw [hb_eq, hm_eq, hl_eq]
-                exact hbook_in1 i (by rwa [← hsessM2])
+                rcases hother2 i hi_eq with ⟨hb_i, hm_i, hl_i⟩
+                rw [hb_i, hm_i, hl_i]; exact hbook_in1 i (by rwa [← hsessM2])
         · dsimp only at hep_ne hrL hr0 hr1 hhL hhM; subst r1L_val r1₀_val r1₁_val hL₁ hM₁
           simp only [simulateQ_bind, StateT.run_bind]
           refine Coupled3.bind
-            (fsRecv_coupled3 C hD Dh hℓ encPt encT idOf Δcka M_sess t c.1.1 tL ks esL.g esM.g P
-              hheal_M esL.h esM.h tblM tblL
+            (fsRecv_coupled hD hℓ esL.g esM.g P (fun _ => hheal_M) esL.h esM.h tblM tblL hsync.htbl_eq
               (fs.initReceiver k, none) (.inl (fs.initReceiver k)) (fs.initSender (ks 0)) c.1 c.2 recL recM
               (Or.inl ⟨hep_ne, fs.initReceiver k, rfl, rfl⟩)) ?_
           rintro ⟨r2L_val, hL₂⟩ r2₀ r2₁ hfs3
-          rcases hfs3 with ⟨hr2₁_none, hlf2⟩ | ⟨hused2, hcacheL2, htableL2, hsessL2, hhM2_eq, _, hrec_cases⟩
+          rcases hfs3 with ⟨hp1, hr2₁_none, hlf2⟩ |
+            ⟨hused2, hcacheL2, htableL2, hsessL2, _, _, hrec_cases⟩
           · rcases r2₁ with ⟨⟨r2₁_val, hM₂'⟩, s2₁⟩
             dsimp only at hr2₁_none hlf2; subst r2₁_val
             simp only [simulateQ_pure, StateT.run_pure]
-            exact Coupled3.pure (Or.inr (Or.inl ⟨rfl, hlf2⟩))
+            exact Coupled3.pure (Or.inr (Or.inl ⟨hp1, rfl, hlf2⟩))
           · cases hrec : fs.receive (fs.initReceiver k) c.1 c.2 with
             | none =>
-              rw [hrec] at hrec_cases
-              rcases hrec_cases with ⟨hr2L, hr2₀, hr2₁⟩
-              subst hr2₀ hr2₁; dsimp only at hr2L; subst r2L_val
+              rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec] at hrec_cases
+              rcases hrec_cases with ⟨hr2L, hr20, hr21⟩
+              subst hr20 hr21; dsimp only at hr2L; subst r2L_val
               simp only [simulateQ_pure, StateT.run_pure]
               exact Coupled3.pure (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, tblM, tblL, rfl, rfl,
                 (hsync.mono_rem (Nat.le_succ rem)).with_hL_eq hused2 hcacheL2 htableL2 hsessL2⟩)))
             | some o =>
               rcases o with ⟨rs', idxOut, pmOut⟩
-              rw [hrec] at hrec_cases
-              rcases hrec_cases with ⟨hr2L, hr2₀, hr2₁⟩
-              subst hr2₀ hr2₁; dsimp only at hr2L; subst r2L_val
+              rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec] at hrec_cases
+              rcases hrec_cases with ⟨hr2L, hr20, hr21⟩
+              subst hr20 hr21; dsimp only at hr2L; subst r2L_val
               simp only [simulateQ_pure, StateT.run_pure]
               refine Coupled3.pure (Or.inr (Or.inr (Or.inr ⟨_, _, idxOut, pmOut, tblM, tblL,
                 rfl, rfl, rfl, rfl, rfl, rfl, hsends_f, hle_qep, ?_,
@@ -6302,8 +4985,7 @@ private theorem vRecv_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleabl
                 ⟨hsync.hidL P, hsync.hidM P⟩ ⟨(Nat.max_eq_right (show (esL.g.st P).tcur ≤ c.1.1 by omega)).symm, rfl⟩
                 rfl rfl (hsync.hckaMsg P) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
                 (Or.inl ⟨hep_ne, rs', rfl, rfl⟩)
-                hsync_hL.hookBookInv (Nat.le_refl _) (fun _ => rfl) rfl rfl rfl
-                hsync.hbook_out ?_
+                hsync_hL.hookBookInv (Nat.le_refl _) (fun _ => rfl) rfl rfl rfl hsync.htbl_eq hsync.hbook_out ?_
               intro i hi
               have hvR_unch : (Function.update esL.g.st P
                   { esL.g.st P with tcur := c.1.1, γ := γ', root := σ',
@@ -6312,8 +4994,7 @@ private theorem vRecv_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleabl
                 by_cases hQ : Party.receiverOf t = P
                 · rw [hQ, Function.update_self]; dsimp only; rw [Function.update_of_ne (Ne.symm hep_ne)]
                 · rw [Function.update_of_ne hQ]
-              rw [hvR_unch]
-              exact hsync.hbook_in i hi
+              rw [hvR_unch]; exact hsync.hbook_in i hi
     · have hfreshM : c.1.1 ≠ (esM.g.st P).tcur + 1 := by rw [hsync.htcurM P]; exact hfresh
       have hep_le : c.1.1 ≤ (esL.g.st P).tcur := by omega
       cases hvRL : (esL.g.st P).vR c.1.1 with
@@ -6334,74 +5015,61 @@ private theorem vRecv_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleabl
           have hvRL_t : (esL.g.st P).vR t = some rsvL := hep_t ▸ hvRL
           rw [hvRL_t] at hv
           rcases hv with ⟨sIdx, hopt, hvRM_t, hsIdx_lt, _, hPr⟩
-          rcases rsvL with ⟨rsLoc, optIdx⟩
-          dsimp only at hopt; subst optIdx
+          rcases rsvL with ⟨rsLoc, optIdx⟩; dsimp only at hopt; subst optIdx
           have hvRM : (esM.g.st P).vR c.1.1 = some (.inr sIdx) := by simpa [hep_t] using hvRM_t
           rw [vRecv_reuse_some_run _ _ _ _ _ _ _ _ hgL hfresh hvRL,
               vRecv_reuse_some_run _ _ _ _ _ _ _ _ hgM hfreshM hvRM,
               vRecv_reuse_some_run _ _ _ _ _ _ _ _ hgM hfreshM hvRM,
               simulateQ_bind, simulateQ_bind, StateT.run_bind, simulateQ_bind, StateT.run_bind]
           have hbi_sIdx := hsync.hbook_in sIdx hsIdx_lt
-          dsimp only at hbi_sIdx
-          rw [← hPr, hvRL_t] at hbi_sIdx
-          simp only [↓reduceIte] at hbi_sIdx
+          dsimp only at hbi_sIdx; rw [← hPr, hvRL_t] at hbi_sIdx; simp only [↓reduceIte] at hbi_sIdx
           rcases hbi_sIdx with ⟨ssLoc, hinv0, hss1, hss2⟩
           refine Coupled3.bind
-            (fsRecv_coupled3 C hD Dh hℓ encPt encT idOf Δcka M_sess t c.1.1 tL ks esL.g esM.g P
-              hheal_M esL.h esM.h tblM tblL
+            (fsRecv_coupled hD hℓ esL.g esM.g P (fun _ => hheal_M) esL.h esM.h tblM tblL hsync.htbl_eq
               (rsLoc, some sIdx) (.inr sIdx) ssLoc c.1 c.2 recL recM
               (Or.inr ⟨hep_t, rsLoc, sIdx, rfl, rfl, hsIdx_lt, hinv0⟩)) ?_
           rintro ⟨r2L_val, hL₂⟩ ⟨⟨r2₀_val, hM₂⟩, s2₀⟩ ⟨⟨r2₁_val, hM₂'⟩, s2₁⟩ hfs3
           simp only [simulateQ_pure, StateT.run_pure]
-          rcases hfs3 with ⟨hr2₁_none, hlf2⟩ |
+          rcases hfs3 with ⟨hp1, hr2₁_none, hlf2⟩ |
             ⟨hused2, hcacheL2, htableL2, hsessL2, hhM2_eq, _, hM', tblM', tblL',
-              hr0_eq, hr1_eq, hcacheM2, htableM2, hsessM2, hlfM2, hother2, hrec_cases⟩
+              hr0_eq, hr1_eq, htbl_eq', hcacheM2, htableM2, hsessM2, hlfM2, hother2, hrec_cases⟩
           · dsimp only at hr2₁_none hlf2; subst r2₁_val
-            exact Coupled3.pure (Or.inr (Or.inl ⟨rfl, hlf2⟩))
-          · rcases Prod.mk.inj hr0_eq with ⟨hr0_1, hr0_2⟩
-            rcases Prod.mk.inj hr0_1 with ⟨_, hhM_eq⟩
-            rcases Prod.mk.inj hr1_eq with ⟨hr1_1, hr1_2⟩
-            rcases Prod.mk.inj hr1_1 with ⟨_, hhM'_eq⟩
+            exact Coupled3.pure (Or.inr (Or.inl ⟨hp1, rfl, hlf2⟩))
+          · rcases Prod.mk.inj hr0_eq with ⟨hr0_1, hr0_2⟩; rcases Prod.mk.inj hr0_1 with ⟨_, hhM_eq⟩
+            rcases Prod.mk.inj hr1_eq with ⟨hr1_1, hr1_2⟩; rcases Prod.mk.inj hr1_1 with ⟨_, hhM1_eq⟩
             subst hM₂ hM₂' s2₀ s2₁
             have hbk0 := (hsync.mono_rem (Nat.le_succ rem)).hookBookInv
             have hbk2 : HookBookInv M_sess t tL ks rem hL₂ hM' :=
               { hsess := hsessM2.trans (hbk0.hsess.trans hsessL2.symm)
-                hnodup := hsessL2 ▸ hbk0.hnodup
-                hlen := hsessL2 ▸ hbk0.hlen
+                hnodup := hsessL2 ▸ hbk0.hnodup, hlen := hsessL2 ▸ hbk0.hlen
                 hused := fun i => by rw [hused2, hsessL2]; exact hbk0.hused i
                 htblL_lk := fun htH Ik => by rw [htableL2, hsessL2]; exact hbk0.htblL_lk htH Ik
                 htblM_lk := fun htH Ik => by rw [htableM2, hsessM2]; exact hbk0.htblM_lk htH Ik }
             have hsess_le2 : esM.h.sessions.length ≤ hM'.sessions.length := by rw [hsessM2]
             have hbook_out2 : ∀ i, hM'.sessions.length ≤ i →
                 hM'.book i = none ∧ tblM' i = hInit (bs i) (.seed (ks i)) ∧
-                  (true = true → tblL' i = hInit (bs i) (.seed (ks i))) := by
-              intro i hi; rw [hsessM2] at hi
-              have hne : i ≠ sIdx := by omega
-              rcases hother2 i hne with ⟨hb_eq, hm_eq, hl_eq⟩
-              rw [hb_eq, hm_eq, hl_eq]
-              exact hsync.hbook_out i hi
+                  (phase1 = true → tblL' i = hInit (bs i) (.seed (ks i))) := by
+              intro i hi; rw [hsessM2] at hi; have hne : i ≠ sIdx := by omega
+              rcases hother2 i hne with ⟨hb_i, hm_i, hl_i⟩
+              rw [hb_i, hm_i, hl_i]; exact hsync.hbook_out i hi
             cases hrec : fs.receive rsLoc c.1 c.2 with
             | none =>
-              rw [hrec] at hrec_cases
-              rcases hrec_cases with ⟨hr2L, hr2₀, hr2₁, hinv2⟩
-              dsimp only at hr2L hr2₀ hr2₁; subst r2L_val r2₀_val r2₁_val
+              rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec] at hrec_cases
+              rcases hrec_cases with ⟨hr2L, hr20, hr21, hinv2⟩
+              dsimp only at hr2L hr20 hr21; subst r2L_val r2₀_val r2₁_val
               refine Coupled3.pure (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, tblM', tblL', rfl, rfl, ?_⟩)))
               refine syncPaperMulti_after_vRecv_reject hsync hbk2 hsess_le2 (fun _ => hsessM2)
-                hcacheL2 hcacheM2 hlfM2 hbook_out2 ?_
+                hcacheL2 hcacheM2 hlfM2 htbl_eq' hbook_out2 ?_
               intro i hi
               by_cases hi_eq : i = sIdx
-              · subst hi_eq
-                rw [← hPr, hvRL_t]
-                simp only [↓reduceIte]
-                exact ⟨ssLoc, hinv2, hss1, hss2⟩
-              · rcases hother2 i hi_eq with ⟨hb_eq, hm_eq, hl_eq⟩
-                rw [hb_eq, hm_eq, hl_eq]
-                exact hsync.hbook_in i (by rwa [← hsessM2])
+              · subst hi_eq; rw [← hPr, hvRL_t]; simp only [↓reduceIte]; exact ⟨ssLoc, hinv2, hss1, hss2⟩
+              · rcases hother2 i hi_eq with ⟨hb_i, hm_i, hl_i⟩
+                rw [hb_i, hm_i, hl_i]; exact hsync.hbook_in i (by rwa [← hsessM2])
             | some o =>
               rcases o with ⟨rsLoc', idxOut, pmOut⟩
-              rw [hrec] at hrec_cases
-              rcases hrec_cases with ⟨hr2L, hr2₀, hr2₁, hinv2⟩
-              dsimp only at hr2L hr2₀ hr2₁; subst r2L_val r2₀_val r2₁_val
+              rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec] at hrec_cases
+              rcases hrec_cases with ⟨hr2L, hr20, hr21, hinv2⟩
+              dsimp only at hr2L hr20 hr21; subst r2L_val r2₀_val r2₁_val
               refine Coupled3.pure (Or.inr (Or.inr (Or.inr ⟨_, _, idxOut, pmOut, tblM', tblL',
                 rfl, rfl, rfl, rfl, rfl, rfl, hsends_f, hle_qep, ?_, fun hne => absurd hep_t hne⟩)))
               intro pos hpos_ep
@@ -6409,55 +5077,48 @@ private theorem vRecv_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleabl
                 ⟨hsync.hidL P, hsync.hidM P⟩ ⟨(Nat.max_eq_left hep_le).symm, hsync.htcurM P⟩
                 (hsync.hγ P) (hsync.hroot P) (hsync.hckaMsg P) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
                 (Or.inr ⟨hep_t, rsLoc', sIdx, rfl, rfl, by rwa [hsessM2]⟩)
-                hbk2 hsess_le2 (fun _ => hsessM2) hcacheL2 hcacheM2 hlfM2 hbook_out2 ?_
+                hbk2 hsess_le2 (fun _ => hsessM2) hcacheL2 hcacheM2 hlfM2 htbl_eq' hbook_out2 ?_
               intro i hi
-              rw [← hPr, Function.update_self]
-              dsimp only
-              rw [hep_t, Function.update_self]
+              rw [← hPr, Function.update_self]; dsimp only; rw [hep_t, Function.update_self]
               by_cases hi_eq : i = sIdx
-              · subst hi_eq
-                simp only [↓reduceIte]
-                exact ⟨ssLoc, hinv2, hss1, hss2⟩
+              · subst hi_eq; simp only [↓reduceIte]; exact ⟨ssLoc, hinv2, hss1, hss2⟩
               · simp only [show ¬(sIdx = i) from Ne.symm hi_eq, ↓reduceIte]
-                rcases hother2 i hi_eq with ⟨hb_eq, hm_eq, hl_eq⟩
-                rw [hb_eq, hm_eq, hl_eq]
+                rcases hother2 i hi_eq with ⟨hb_i, hm_i, hl_i⟩
+                rw [hb_i, hm_i, hl_i]
                 have hbi_i := hsync.hbook_in i (by rwa [← hsessM2])
-                dsimp only at hbi_i
-                rw [← hPr, hvRL_t] at hbi_i
+                dsimp only at hbi_i; rw [← hPr, hvRL_t] at hbi_i
                 simp only [show ¬(sIdx = i) from Ne.symm hi_eq, ↓reduceIte] at hbi_i
                 exact hbi_i
-        · have hv := hsync.hvR_ne P c.1.1 hep_t
-          rw [hvRL] at hv
-          rcases rsvL with ⟨rs, optIdx⟩
-          rcases hv with ⟨rfl, hvRM⟩
+        · have hv := hsync.hvR_ne P c.1.1 hep_t; rw [hvRL] at hv
+          rcases rsvL with ⟨rs, optIdx⟩; rcases hv with ⟨rfl, hvRM⟩
           rw [vRecv_reuse_some_run _ _ _ _ _ _ _ _ hgL hfresh hvRL,
               vRecv_reuse_some_run _ _ _ _ _ _ _ _ hgM hfreshM hvRM,
               vRecv_reuse_some_run _ _ _ _ _ _ _ _ hgM hfreshM hvRM,
               simulateQ_bind, simulateQ_bind, StateT.run_bind, simulateQ_bind, StateT.run_bind]
           refine Coupled3.bind
-            (fsRecv_coupled3 C hD Dh hℓ encPt encT idOf Δcka M_sess t c.1.1 tL ks esL.g esM.g P
-              hheal_M esL.h esM.h tblM tblL
+            (fsRecv_coupled hD hℓ esL.g esM.g P (fun _ => hheal_M) esL.h esM.h tblM tblL hsync.htbl_eq
               (rs, none) (.inl rs) (fs.initSender (ks 0)) c.1 c.2 recL recM
               (Or.inl ⟨hep_t, rs, rfl, rfl⟩)) ?_
           rintro ⟨r2L_val, hL₂⟩ r2₀ r2₁ hfs3
-          rcases hfs3 with ⟨hr2₁_none, hlf2⟩ | ⟨hused2, hcacheL2, htableL2, hsessL2, _, _, hrec_cases⟩
+          rcases hfs3 with ⟨hp1, hr2₁_none, hlf2⟩ |
+            ⟨hused2, hcacheL2, htableL2, hsessL2, _, _, hrec_cases⟩
           · rcases r2₁ with ⟨⟨r2₁_val, hM₂'⟩, s2₁⟩
             dsimp only at hr2₁_none hlf2; subst r2₁_val
             simp only [simulateQ_pure, StateT.run_pure]
-            exact Coupled3.pure (Or.inr (Or.inl ⟨rfl, hlf2⟩))
+            exact Coupled3.pure (Or.inr (Or.inl ⟨hp1, rfl, hlf2⟩))
           · cases hrec : fs.receive rs c.1 c.2 with
             | none =>
-              rw [hrec] at hrec_cases
-              rcases hrec_cases with ⟨hr2L, hr2₀, hr2₁⟩
-              subst hr2₀ hr2₁; dsimp only at hr2L; subst r2L_val
+              rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec] at hrec_cases
+              rcases hrec_cases with ⟨hr2L, hr20, hr21⟩
+              subst hr20 hr21; dsimp only at hr2L; subst r2L_val
               simp only [simulateQ_pure, StateT.run_pure]
               exact Coupled3.pure (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl, rfl, tblM, tblL, rfl, rfl,
                 (hsync.mono_rem (Nat.le_succ rem)).with_hL_eq hused2 hcacheL2 htableL2 hsessL2⟩)))
             | some o =>
               rcases o with ⟨rs', idxOut, pmOut⟩
-              rw [hrec] at hrec_cases
-              rcases hrec_cases with ⟨hr2L, hr2₀, hr2₁⟩
-              subst hr2₀ hr2₁; dsimp only at hr2L; subst r2L_val
+              rw [show lFS C protoSignalCodec ℓ encT idOf maxForwardJumps = fs from rfl, hrec] at hrec_cases
+              rcases hrec_cases with ⟨hr2L, hr20, hr21⟩
+              subst hr20 hr21; dsimp only at hr2L; subst r2L_val
               simp only [simulateQ_pure, StateT.run_pure]
               refine Coupled3.pure (Or.inr (Or.inr (Or.inr ⟨_, _, idxOut, pmOut, tblM, tblL,
                 rfl, rfl, rfl, rfl, rfl, rfl, hsends_f, hle_qep, ?_,
@@ -6469,8 +5130,7 @@ private theorem vRecv_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleabl
                 ⟨hsync.hidL P, hsync.hidM P⟩ ⟨(Nat.max_eq_left hep_le).symm, hsync.htcurM P⟩
                 (hsync.hγ P) (hsync.hroot P) (hsync.hckaMsg P) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
                 (Or.inl ⟨hep_t, rs', rfl, rfl⟩)
-                hsync_hL.hookBookInv (Nat.le_refl _) (fun _ => rfl) rfl rfl rfl
-                hsync.hbook_out ?_
+                hsync_hL.hookBookInv (Nat.le_refl _) (fun _ => rfl) rfl rfl rfl hsync.htbl_eq hsync.hbook_out ?_
               intro i hi
               have hvR_unch : (Function.update esL.g.st P
                   { esL.g.st P with vR := Function.update (esL.g.st P).vR c.1.1 (some (rs', none)) }
@@ -6478,183 +5138,85 @@ private theorem vRecv_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampleabl
                 by_cases hQ : Party.receiverOf t = P
                 · rw [hQ, Function.update_self]; dsimp only; rw [Function.update_of_ne (Ne.symm hep_t)]
                 · rw [Function.update_of_ne hQ]
-              rw [hvR_unch]
-              exact hsync.hbook_in i hi
+              rw [hvR_unch]; exact hsync.hbook_in i hi
 
-
-
-/-! ### 7C.4 `deliverE`, `injectE`, and `deliverForgeE` Step Couplings -/
-
-private theorem deliverE_coupled2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (hD : ∀ k x, C.D k (C.E k x) = x) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {rem : ℕ}
-    (qry : Party × Fig8C Pt)
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
+private theorem deliverE_coupled {phase1 : Bool} {rem : ℕ}
+    (hD : ∀ k x, C.D k (C.E k x) = x) (hℓ : ℓ < 10 ^ 6) (qry : Party × Fig8C Pt)
+    {esL : SlotES Pt ℓ} {esM : MultiES Pt ℓ} {tblM tblL : ℕ → SessHSt Pt ℓ}
     (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false (rem + 1) esL esM tblM tblL) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
+    (hheal : healedBy esL.g.tL (2 + Δcka) t = phase1)
+    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 (rem + 1) esL esM tblM tblL) :
     let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    Coupled2 (StepPost2 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
+    Coupled3 (StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs phase1 rem)
       (simulateQ (keySlotFixedImpl ks)
-        ((deliverE (hooksSlotLocal cka prng fs mo M_sess) maxForwardJumps mo.cfg qry).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((deliverE (hooksFSMulti cka prng fs Δcka mo false false) maxForwardJumps mo.cfg qry).run esM)).run
-        (fun _ => false, tblM)) := by
-  intro cka prng fs mo implF
+        ((deliverE (PaperHkL C Dh ℓ encPt encT idOf M_sess t tL) maxForwardJumps mo.cfg qry).run esL))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+        ((deliverE (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false) maxForwardJumps mo.cfg qry).run esM)).run
+        (fun _ => false, tblM))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1))
+        ((deliverE (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1) maxForwardJumps mo.cfg qry).run esM)).run
+        (fun _ => false, tblL)) := by
+  intro mo
   rcases qry with ⟨P, c⟩
   have hhaltL : (esL.abort || esL.g.win) = false := by simp [hsync.habL, hsync.hwinL]
   have hhaltM : (esM.abort || esM.g.win) = false := by simp [hsync.habM, hsync.hwinM]
   have htr_eq := _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_inTransit hsync.herase P.other c
   cases htrL : esL.g.inTransit P.other c with
   | none =>
-    have htrM : esM.g.inTransit P.other c = none := htr_eq.symm.trans htrL
+    have htrM := htr_eq.symm.trans htrL
     unfold deliverE
     simp only [StateT.run_bind, StateT.run_get, pure_bind, hhaltL, hhaltM, Bool.false_eq_true,
       ↓reduceIte, htrL, htrM, StateT.run_pure, simulateQ_pure]
-    exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM, tblL, rfl, hqep, hsync.mono_rem (Nat.le_succ rem)⟩⟩)
+    exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl) hqep
+      (hsync.mono_rem (Nat.le_succ rem)))
   | some r =>
-    have htrM : esM.g.inTransit P.other c = some r := htr_eq.symm.trans htrL
+    have htrM := htr_eq.symm.trans htrL
     have hr_ep : r.pos.epoch = c.1.1 := hsync.inTransit_ep htrL
     rw [deliverE_some_run _ _ _ _ P c esL r hhaltL htrL,
         deliverE_some_run _ _ _ _ P c esM r hhaltM htrM,
-        simulateQ_bind, simulateQ_bind, StateT.run_bind]
-    refine Coupled2.bind
-      (vRecv_coupled2 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs P c (some r) (some r) hqep hsync) ?_
-    rintro ⟨pL_val, hL'⟩ ⟨⟨pM_val, hM'⟩, sM⟩ hpost
-    rcases hpost with hpL | ⟨hpL, hpM, tblM', tblL', rfl, hsync'⟩ |
-        ⟨stL', stM', i', m', tblM', tblL', hpL, hpM, rfl, hsends_f, hle_qep, hacc, _⟩
-    · dsimp only at hpL; subst pL_val
-      simp only [simulateQ_pure]
-      exact Coupled2.eq rfl (bind_pure _).symm (Coupled2.bind_dummy_r _ fun _ => Coupled2.pure (Or.inl rfl))
-    · dsimp only at hpL hpM; subst pL_val pM_val
+        deliverE_some_run _ _ _ _ P c esM r hhaltM htrM,
+        simulateQ_bind, simulateQ_bind, StateT.run_bind, simulateQ_bind, StateT.run_bind]
+    refine Coupled3.bind (vRecv_coupled hD hℓ P c (some r) (some r) hqep hheal hsync) ?_
+    rintro ⟨pL_val, hL'⟩ ⟨⟨p₀_val, hM₀'⟩, s₀⟩ ⟨⟨p₁_val, hM₁'⟩, s₁⟩ hpost
+    rcases hpost with hpL | ⟨hp1, hp₁, hlf⟩ | ⟨hpL, hp₀, hp₁, hhM_eq, tblM', tblL', rfl, rfl, hsync'⟩ |
+        ⟨stL', stM', i', m', tblM', tblL', hpL, hp₀, hp₁, hhM_eq, rfl, rfl, hsends_f, hle_qep, hacc, _⟩
+    · dsimp only at hpL; subst pL_val; simp only [simulateQ_pure]
+      exact Coupled3.eq rfl (bind_pure _).symm (bind_pure _).symm
+        (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.bind_dummy_m2 _ fun _ => Coupled3.pure (Or.inl rfl))
+    · dsimp only at hp₁ hlf; subst p₁_val; simp only [simulateQ_pure, StateT.run_pure]
+      rcases pL_val with _ | _ | ⟨st', t', i', m'⟩ <;>
+        (try dsimp only; try rw [commitE_slotLocal_run]) <;>
+        simp only [pure_bind, simulateQ_pure] <;>
+        exact Coupled3.eq rfl (bind_pure _).symm rfl
+          (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.pure (Or.inr (Or.inl ⟨hp1, rfl, hlf⟩)))
+    · dsimp only at hpL hp₀ hp₁ hhM_eq; subst pL_val p₀_val p₁_val hM₁'
       simp only [simulateQ_pure, StateT.run_pure]
-      exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM', tblL', rfl, hqep, hsync'⟩⟩)
-    · dsimp only at hpL hpM; subst pL_val pM_val
+      exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl) hqep hsync')
+    · dsimp only at hpL hp₀ hp₁ hhM_eq; subst pL_val p₀_val p₁_val hM₁'
       dsimp only
-      rw [commitE_slotLocal_run, commitE_fsMulti_run]
+      rw [commitE_slotLocal_run, commitE_fsMulti_run, commitE_fsMulti_run]
       simp only [pure_bind, simulateQ_pure, StateT.run_pure,
         _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_chall hsync.herase]
-      exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM', tblL', rfl,
-        epochQepInv_accept P stL' r.pos hqep (by rwa [hr_ep]) (by rwa [hr_ep]),
-        hacc r.pos hr_ep⟩⟩)
+      exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl)
+        (epochQepInv_accept P stL' r.pos hqep (by rwa [hr_ep]) (by rwa [hr_ep])) (hacc r.pos hr_ep))
 
-private theorem deliverE_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (hD : ∀ k x, C.D k (C.E k x) = x) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {rem : ℕ}
-    (qry : Party × Fig8C Pt)
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
+private theorem injectE_coupled {phase1 : Bool} {rem : ℕ}
+    (hD : ∀ k x, C.D k (C.E k x) = x) (hℓ : ℓ < 10 ^ 6) (qry : Party × Fig8C Pt)
+    {esL : SlotES Pt ℓ} {esM : MultiES Pt ℓ} {tblM tblL : ℕ → SessHSt Pt ℓ}
     (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true (rem + 1) esL esM tblM tblL) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
+    (hheal : healedBy esL.g.tL (2 + Δcka) t = phase1)
+    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 (rem + 1) esL esM tblM tblL) :
     let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    let implT := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 true)
-    Coupled3 (StepPost3 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
+    Coupled3 (StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs phase1 rem)
       (simulateQ (keySlotFixedImpl ks)
-        ((deliverE (hooksSlotLocal cka prng fs mo M_sess) maxForwardJumps mo.cfg qry).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((deliverE (hooksFSMulti cka prng fs Δcka mo false false) maxForwardJumps mo.cfg qry).run esM)).run
+        ((injectE (PaperHkL C Dh ℓ encPt encT idOf M_sess t tL) (2 + Δcka) qep mo.cfg qry).run esL))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+        ((injectE (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false) (2 + Δcka) qep mo.cfg qry).run esM)).run
         (fun _ => false, tblM))
-      ((simulateQ (pubFsMultiImpl implT)
-        ((deliverE (hooksFSMulti cka prng fs Δcka mo false true) maxForwardJumps mo.cfg qry).run esM)).run
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1))
+        ((injectE (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1) (2 + Δcka) qep mo.cfg qry).run esM)).run
         (fun _ => false, tblL)) := by
-  cases hheal : healedBy esL.g.tL (2 + Δcka) t
-  · intro cka prng fs mo implF implT
-    exact Coupled2.to_coupled3_m2 _
-      (deliverE_coupled2 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs qry hqep
-        (syncPaperMulti_to_phase2 (tblL' := tblL) hsync hheal))
-      (fun _ _ _ h2 => stepPost2_imp_stepPost3 h2)
-  · intro cka prng fs mo implF implT
-    rcases qry with ⟨P, c⟩
-    have hhaltL : (esL.abort || esL.g.win) = false := by simp [hsync.habL, hsync.hwinL]
-    have hhaltM : (esM.abort || esM.g.win) = false := by simp [hsync.habM, hsync.hwinM]
-    have htr_eq := _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_inTransit hsync.herase P.other c
-    cases htrL : esL.g.inTransit P.other c with
-    | none =>
-      have htrM : esM.g.inTransit P.other c = none := htr_eq.symm.trans htrL
-      unfold deliverE
-      simp only [StateT.run_bind, StateT.run_get, pure_bind, hhaltL, hhaltM, Bool.false_eq_true,
-        ↓reduceIte, htrL, htrM, StateT.run_pure, simulateQ_pure]
-      exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM, tblL, rfl, rfl, hqep,
-        hsync.mono_rem (Nat.le_succ rem)⟩))))
-    | some r =>
-      have htrM : esM.g.inTransit P.other c = some r := htr_eq.symm.trans htrL
-      have hr_ep : r.pos.epoch = c.1.1 := hsync.inTransit_ep htrL
-      rw [deliverE_some_run _ _ _ _ P c esL r hhaltL htrL,
-          deliverE_some_run _ _ _ _ P c esM r hhaltM htrM,
-          deliverE_some_run _ _ _ _ P c esM r hhaltM htrM,
-          simulateQ_bind, simulateQ_bind, StateT.run_bind, simulateQ_bind, StateT.run_bind]
-      refine Coupled3.bind
-        (vRecv_coupled3 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs P c (some r) (some r) hqep hheal hsync) ?_
-      rintro ⟨pL_val, hL'⟩ ⟨⟨p₀_val, hM₀'⟩, s₀⟩ ⟨⟨p₁_val, hM₁'⟩, s₁⟩ hpost
-      rcases hpost with hpL | ⟨hp₁, hlf⟩ | ⟨hpL, hp₀, hp₁, hhM_eq, tblM', tblL', rfl, rfl, hsync'⟩ |
-          ⟨stL', stM', i', m', tblM', tblL', hpL, hp₀, hp₁, hhM_eq, rfl, rfl, hsends_f, hle_qep, hacc, _⟩
-      · dsimp only at hpL; subst pL_val
-        simp only [simulateQ_pure]
-        exact Coupled3.eq rfl (bind_pure _).symm (bind_pure _).symm
-          (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.bind_dummy_m2 _ fun _ => Coupled3.pure (Or.inl rfl))
-      · dsimp only at hp₁ hlf; subst p₁_val
-        simp only [simulateQ_pure, StateT.run_pure]
-        rcases pL_val with _ | _ | ⟨st', t', i', m'⟩
-        · simp only [simulateQ_pure]
-          exact Coupled3.eq rfl (bind_pure _).symm rfl
-            (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.pure (Or.inr (Or.inl ⟨rfl, hlf⟩)))
-        · simp only [simulateQ_pure]
-          exact Coupled3.eq rfl (bind_pure _).symm rfl
-            (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.pure (Or.inr (Or.inl ⟨rfl, hlf⟩)))
-        · dsimp only; rw [commitE_slotLocal_run]; simp only [pure_bind, simulateQ_pure]
-          exact Coupled3.eq rfl (bind_pure _).symm rfl
-            (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.pure (Or.inr (Or.inl ⟨rfl, hlf⟩)))
-      · dsimp only at hpL hp₀ hp₁ hhM_eq; subst pL_val p₀_val p₁_val hM₁'
-        simp only [simulateQ_pure, StateT.run_pure]
-        exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM', tblL', rfl, rfl, hqep, hsync'⟩))))
-      · dsimp only at hpL hp₀ hp₁ hhM_eq; subst pL_val p₀_val p₁_val hM₁'
-        dsimp only
-        rw [commitE_slotLocal_run, commitE_fsMulti_run, commitE_fsMulti_run]
-        simp only [pure_bind, simulateQ_pure, StateT.run_pure,
-          _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_chall hsync.herase]
-        exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM', tblL', rfl, rfl,
-          epochQepInv_accept P stL' r.pos hqep (by rwa [hr_ep]) (by rwa [hr_ep]),
-          hacc r.pos hr_ep⟩))))
-
-private theorem injectE_coupled2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (hD : ∀ k x, C.D k (C.E k x) = x) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {rem : ℕ}
-    (qry : Party × Fig8C Pt)
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
-    (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false (rem + 1) esL esM tblM tblL) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    Coupled2 (StepPost2 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
-      (simulateQ (keySlotFixedImpl ks)
-        ((injectE (hooksSlotLocal cka prng fs mo M_sess) (2 + Δcka) qep mo.cfg qry).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((injectE (hooksFSMulti cka prng fs Δcka mo false false) (2 + Δcka) qep mo.cfg qry).run esM)).run
-        (fun _ => false, tblM)) := by
-  intro cka prng fs mo implF
+  intro mo
   rcases qry with ⟨P, c⟩
   have hg_eq : (esL.abort || esL.g.win || (esL.g.inTransit P.other c).isSome || !(esL.g.safeInj (2 + Δcka))) =
       (esM.abort || esM.g.win || (esM.g.inTransit P.other c).isSome || !(esM.g.safeInj (2 + Δcka))) := by
@@ -6666,23 +5228,30 @@ private theorem injectE_coupled2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samplea
     unfold injectE
     simp only [StateT.run_bind, StateT.run_get, pure_bind, hgL, hgM, ↓reduceIte,
       StateT.run_pure, simulateQ_pure]
-    exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM, tblL, rfl, hqep, hsync.mono_rem (Nat.le_succ rem)⟩⟩)
+    exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl) hqep
+      (hsync.mono_rem (Nat.le_succ rem)))
   · simp only [Bool.not_eq_true] at hgL
     have hgM := hg_eq.symm.trans hgL
     rw [injectE_active_run _ _ _ _ P c esL hgL, injectE_active_run _ _ _ _ P c esM hgM,
-        simulateQ_bind, simulateQ_bind, StateT.run_bind]
-    refine Coupled2.bind
-      (vRecv_coupled2 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs P c none none hqep hsync) ?_
-    rintro ⟨pL_val, hL'⟩ ⟨⟨pM_val, hM'⟩, sM⟩ hpost
-    rcases hpost with hpL | ⟨hpL, hpM, tblM', tblL', rfl, hsync'⟩ |
-        ⟨stL', stM', i', m', tblM', tblL', hpL, hpM, rfl, hsends_f, hle_qep, hacc, hnocommit⟩
-    · dsimp only at hpL; subst pL_val
-      simp only [simulateQ_pure]
-      exact Coupled2.eq rfl (bind_pure _).symm (Coupled2.bind_dummy_r _ fun _ => Coupled2.pure (Or.inl rfl))
-    · dsimp only at hpL hpM; subst pL_val pM_val
+        injectE_active_run _ _ _ _ P c esM hgM,
+        simulateQ_bind, simulateQ_bind, StateT.run_bind, simulateQ_bind, StateT.run_bind]
+    refine Coupled3.bind (vRecv_coupled hD hℓ P c none none hqep hheal hsync) ?_
+    rintro ⟨pL_val, hL'⟩ ⟨⟨p₀_val, hM₀'⟩, s₀⟩ ⟨⟨p₁_val, hM₁'⟩, s₁⟩ hpost
+    rcases hpost with hpL | ⟨hp1, hp₁, hlf⟩ | ⟨hpL, hp₀, hp₁, hhM_eq, tblM', tblL', rfl, rfl, hsync'⟩ |
+        ⟨stL', stM', i', m', tblM', tblL', hpL, hp₀, hp₁, hhM_eq, rfl, rfl, hsends_f, hle_qep, hacc, hnocommit⟩
+    · dsimp only at hpL; subst pL_val; simp only [simulateQ_pure]
+      exact Coupled3.eq rfl (bind_pure _).symm (bind_pure _).symm
+        (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.bind_dummy_m2 _ fun _ => Coupled3.pure (Or.inl rfl))
+    · dsimp only at hp₁ hlf; subst p₁_val; simp only [simulateQ_pure, StateT.run_pure]
+      rcases pL_val with _ | _ | ⟨st', t', i', m'⟩ <;>
+        (try dsimp only; try split_ifs) <;>
+        simp only [commitE_slotLocal_run, pure_bind, simulateQ_pure] <;>
+        exact Coupled3.eq rfl (bind_pure _).symm rfl
+          (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.pure (Or.inr (Or.inl ⟨hp1, rfl, hlf⟩)))
+    · dsimp only at hpL hp₀ hp₁ hhM_eq; subst pL_val p₀_val p₁_val hM₁'
       simp only [simulateQ_pure, StateT.run_pure]
-      exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM', tblL', rfl, hqep, hsync'⟩⟩)
-    · dsimp only at hpL hpM; subst pL_val pM_val
+      exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl) hqep hsync')
+    · dsimp only at hpL hp₀ hp₁ hhM_eq; subst pL_val p₀_val p₁_val hM₁'
       dsimp only
       have hlt_f : ¬ (qep + 1 < c.1.1) := by omega
       simp only [hlt_f, ↓reduceIte]
@@ -6690,10 +5259,10 @@ private theorem injectE_coupled2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samplea
       by_cases htriv : esL.g.trivial (2 + Δcka) ⟨P.other, c.1.1, i'⟩ = true
       · have htrivM := htriv_eq.symm.trans htriv
         simp only [htriv, htrivM, ↓reduceIte]
-        rw [commitE_slotLocal_run, commitE_fsMulti_run]
+        rw [commitE_slotLocal_run, commitE_fsMulti_run, commitE_fsMulti_run]
         simp only [pure_bind, simulateQ_pure, StateT.run_pure]
-        exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM', tblL', rfl,
-          epochQepInv_accept P stL' ⟨P.other, c.1.1, i'⟩ hqep hsends_f hle_qep, hacc ⟨P.other, c.1.1, i'⟩ rfl⟩⟩)
+        exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl)
+          (epochQepInv_accept P stL' ⟨P.other, c.1.1, i'⟩ hqep hsends_f hle_qep) (hacc ⟨P.other, c.1.1, i'⟩ rfl))
       · simp only [Bool.not_eq_true] at htriv
         have htrivM := htriv_eq.symm.trans htriv
         simp only [htriv, htrivM, Bool.false_eq_true, ↓reduceIte]
@@ -6701,155 +5270,44 @@ private theorem injectE_coupled2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samplea
         · have hinj : mo.cfg.injectFull (Msg := LibsignalMsgPublicPart × Plain ℓ) c.1.1 = true := by
             simp [mo, Mode.cfg, Config.auth, hep_t]
           simp only [hinj, ↓reduceIte, simulateQ_pure, StateT.run_pure]
-          exact Coupled2.pure (Or.inr ⟨rfl, Or.inl ⟨hsync.habL, rfl, hsync.habM, rfl,
-            eraseSt_win_true hsync.herase⟩⟩)
+          exact Coupled3.pure (Or.inr (Or.inr (Or.inl ⟨rfl, hsync.habL, rfl, hsync.habM, rfl,
+            eraseSt_win_true hsync.herase⟩)))
         · have hinj : mo.cfg.injectFull (Msg := LibsignalMsgPublicPart × Plain ℓ) c.1.1 = false :=
             injectFull_auth_of_ne hep_t
           simp only [hinj, Bool.false_eq_true, ↓reduceIte, simulateQ_pure, StateT.run_pure]
-          exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM', tblL', rfl, hqep, hnocommit hep_t⟩⟩)
+          exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl) hqep (hnocommit hep_t))
 
-private theorem injectE_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (hD : ∀ k x, C.D k (C.E k x) = x) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {rem : ℕ}
-    (qry : Party × Fig8C Pt)
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
+private theorem deliverForgeE_coupled {phase1 : Bool} {rem : ℕ}
+    (hD : ∀ k x, C.D k (C.E k x) = x) (hℓ : ℓ < 10 ^ 6) (qry : Party × Fig8C Pt × Fig8C Pt)
+    {esL : SlotES Pt ℓ} {esM : MultiES Pt ℓ} {tblM tblL : ℕ → SessHSt Pt ℓ}
     (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true (rem + 1) esL esM tblM tblL) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
+    (hheal : healedBy esL.g.tL (2 + Δcka) t = phase1)
+    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 (rem + 1) esL esM tblM tblL) :
     let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    let implT := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 true)
-    Coupled3 (StepPost3 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
+    Coupled3 (StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs phase1 rem)
       (simulateQ (keySlotFixedImpl ks)
-        ((injectE (hooksSlotLocal cka prng fs mo M_sess) (2 + Δcka) qep mo.cfg qry).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((injectE (hooksFSMulti cka prng fs Δcka mo false false) (2 + Δcka) qep mo.cfg qry).run esM)).run
+        ((deliverForgeE (PaperHkL C Dh ℓ encPt encT idOf M_sess t tL) (2 + Δcka) qep mo.cfg qry).run esL))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+        ((deliverForgeE (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false) (2 + Δcka) qep mo.cfg qry).run esM)).run
         (fun _ => false, tblM))
-      ((simulateQ (pubFsMultiImpl implT)
-        ((injectE (hooksFSMulti cka prng fs Δcka mo false true) (2 + Δcka) qep mo.cfg qry).run esM)).run
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1))
+        ((deliverForgeE (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1) (2 + Δcka) qep mo.cfg qry).run esM)).run
         (fun _ => false, tblL)) := by
-  cases hheal : healedBy esL.g.tL (2 + Δcka) t
-  · intro cka prng fs mo implF implT
-    exact Coupled2.to_coupled3_m2 _
-      (injectE_coupled2 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs qry hqep
-        (syncPaperMulti_to_phase2 (tblL' := tblL) hsync hheal))
-      (fun _ _ _ h2 => stepPost2_imp_stepPost3 h2)
-  · intro cka prng fs mo implF implT
-    rcases qry with ⟨P, c⟩
-    have hg_eq : (esL.abort || esL.g.win || (esL.g.inTransit P.other c).isSome || !(esL.g.safeInj (2 + Δcka))) =
-        (esM.abort || esM.g.win || (esM.g.inTransit P.other c).isSome || !(esM.g.safeInj (2 + Δcka))) := by
-      rw [hsync.habL, hsync.habM, hsync.hwinL, hsync.hwinM,
-          _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_inTransit hsync.herase P.other c,
-          _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_safeInj hsync.herase (2 + Δcka)]
-    by_cases hgL : (esL.abort || esL.g.win || (esL.g.inTransit P.other c).isSome || !(esL.g.safeInj (2 + Δcka))) = true
-    · have hgM := hg_eq.symm.trans hgL
-      unfold injectE
-      simp only [StateT.run_bind, StateT.run_get, pure_bind, hgL, hgM, ↓reduceIte,
-        StateT.run_pure, simulateQ_pure]
-      exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM, tblL, rfl, rfl, hqep,
-        hsync.mono_rem (Nat.le_succ rem)⟩))))
-    · simp only [Bool.not_eq_true] at hgL
-      have hgM := hg_eq.symm.trans hgL
-      rw [injectE_active_run _ _ _ _ P c esL hgL,
-          injectE_active_run _ _ _ _ P c esM hgM,
-          injectE_active_run _ _ _ _ P c esM hgM,
-          simulateQ_bind, simulateQ_bind, StateT.run_bind, simulateQ_bind, StateT.run_bind]
-      refine Coupled3.bind
-        (vRecv_coupled3 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs P c none none hqep hheal hsync) ?_
-      rintro ⟨pL_val, hL'⟩ ⟨⟨p₀_val, hM₀'⟩, s₀⟩ ⟨⟨p₁_val, hM₁'⟩, s₁⟩ hpost
-      rcases hpost with hpL | ⟨hp₁, hlf⟩ | ⟨hpL, hp₀, hp₁, hhM_eq, tblM', tblL', rfl, rfl, hsync'⟩ |
-          ⟨stL', stM', i', m', tblM', tblL', hpL, hp₀, hp₁, hhM_eq, rfl, rfl, hsends_f, hle_qep, hacc, hnocommit⟩
-      · dsimp only at hpL; subst pL_val
-        simp only [simulateQ_pure]
-        exact Coupled3.eq rfl (bind_pure _).symm (bind_pure _).symm
-          (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.bind_dummy_m2 _ fun _ => Coupled3.pure (Or.inl rfl))
-      · dsimp only at hp₁ hlf; subst p₁_val
-        simp only [simulateQ_pure, StateT.run_pure]
-        rcases pL_val with _ | _ | ⟨st', t', i', m'⟩
-        · simp only [simulateQ_pure]
-          exact Coupled3.eq rfl (bind_pure _).symm rfl
-            (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.pure (Or.inr (Or.inl ⟨rfl, hlf⟩)))
-        · simp only [simulateQ_pure]
-          exact Coupled3.eq rfl (bind_pure _).symm rfl
-            (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.pure (Or.inr (Or.inl ⟨rfl, hlf⟩)))
-        · dsimp only
-          split_ifs <;> simp only [commitE_slotLocal_run, pure_bind, simulateQ_pure] <;>
-            exact Coupled3.eq rfl (bind_pure _).symm rfl
-              (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.pure (Or.inr (Or.inl ⟨rfl, hlf⟩)))
-      · dsimp only at hpL hp₀ hp₁ hhM_eq; subst pL_val p₀_val p₁_val hM₁'
-        simp only [simulateQ_pure, StateT.run_pure]
-        exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM', tblL', rfl, rfl, hqep, hsync'⟩))))
-      · dsimp only at hpL hp₀ hp₁ hhM_eq; subst pL_val p₀_val p₁_val hM₁'
-        dsimp only
-        have hlt_f : ¬ (qep + 1 < c.1.1) := by omega
-        simp only [hlt_f, ↓reduceIte]
-        have htriv_eq := _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_trivial hsync.herase (2 + Δcka) ⟨P.other, c.1.1, i'⟩
-        by_cases htriv : esL.g.trivial (2 + Δcka) ⟨P.other, c.1.1, i'⟩ = true
-        · have htrivM := htriv_eq.symm.trans htriv
-          simp only [htriv, htrivM, ↓reduceIte]
-          rw [commitE_slotLocal_run, commitE_fsMulti_run, commitE_fsMulti_run]
-          simp only [pure_bind, simulateQ_pure, StateT.run_pure]
-          exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM', tblL', rfl, rfl,
-            epochQepInv_accept P stL' ⟨P.other, c.1.1, i'⟩ hqep hsends_f hle_qep, hacc ⟨P.other, c.1.1, i'⟩ rfl⟩))))
-        · simp only [Bool.not_eq_true] at htriv
-          have htrivM := htriv_eq.symm.trans htriv
-          simp only [htriv, htrivM, Bool.false_eq_true, ↓reduceIte]
-          by_cases hep_t : c.1.1 = t
-          · have hinj : mo.cfg.injectFull (Msg := LibsignalMsgPublicPart × Plain ℓ) c.1.1 = true := by
-              simp [mo, Mode.cfg, Config.auth, hep_t]
-            simp only [hinj, ↓reduceIte, simulateQ_pure, StateT.run_pure]
-            exact Coupled3.pure (Or.inr (Or.inr (Or.inl ⟨rfl, hsync.habL, rfl, hsync.habM, rfl,
-              eraseSt_win_true hsync.herase⟩)))
-          · have hinj : mo.cfg.injectFull (Msg := LibsignalMsgPublicPart × Plain ℓ) c.1.1 = false :=
-              injectFull_auth_of_ne hep_t
-            simp only [hinj, Bool.false_eq_true, ↓reduceIte, simulateQ_pure, StateT.run_pure]
-            exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM', tblL', rfl, rfl,
-              hqep, hnocommit hep_t⟩))))
-
-private theorem deliverForgeE_coupled2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (hD : ∀ k x, C.D k (C.E k x) = x) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {rem : ℕ}
-    (qry : Party × Fig8C Pt × Fig8C Pt)
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
-    (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false (rem + 1) esL esM tblM tblL) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    Coupled2 (StepPost2 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
-      (simulateQ (keySlotFixedImpl ks)
-        ((deliverForgeE (hooksSlotLocal cka prng fs mo M_sess) (2 + Δcka) qep mo.cfg qry).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((deliverForgeE (hooksFSMulti cka prng fs Δcka mo false false) (2 + Δcka) qep mo.cfg qry).run esM)).run
-        (fun _ => false, tblM)) := by
-  intro cka prng fs mo implF
+  intro mo
   rcases qry with ⟨P, c, c'⟩
   have hhaltL : (esL.abort || esL.g.win) = false := by simp [hsync.habL, hsync.hwinL]
   have hhaltM : (esM.abort || esM.g.win) = false := by simp [hsync.habM, hsync.hwinM]
   have htr_eq := _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_inTransit hsync.herase P.other c
   cases htrL : esL.g.inTransit P.other c with
   | none =>
-    have htrM : esM.g.inTransit P.other c = none := htr_eq.symm.trans htrL
+    have htrM := htr_eq.symm.trans htrL
     unfold deliverForgeE
     simp only [StateT.run_bind, StateT.run_get, pure_bind, hhaltL, hhaltM, Bool.false_eq_true,
       ↓reduceIte, htrL, htrM, StateT.run_pure, simulateQ_pure]
-    exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM, tblL, rfl, hqep, hsync.mono_rem (Nat.le_succ rem)⟩⟩)
+    exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl) hqep
+      (hsync.mono_rem (Nat.le_succ rem)))
   | some r =>
-    have htrM : esM.g.inTransit P.other c = some r := htr_eq.symm.trans htrL
+    have htrM := htr_eq.symm.trans htrL
     have hr_ep : r.pos.epoch = c.1.1 := hsync.inTransit_ep htrL
     have hg_eq : ((esL.g.inTransit P.other c').isSome || esL.g.comp.contains r.pos || c.1 != c'.1) =
         ((esM.g.inTransit P.other c').isSome || esM.g.comp.contains r.pos || c.1 != c'.1) := by
@@ -6860,28 +5318,33 @@ private theorem deliverForgeE_coupled2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [S
       unfold deliverForgeE
       simp only [StateT.run_bind, StateT.run_get, pure_bind, hhaltL, hhaltM, Bool.false_eq_true,
         ↓reduceIte, htrL, htrM, hgL, hgM, StateT.run_pure, simulateQ_pure]
-      exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM, tblL, rfl, hqep, hsync.mono_rem (Nat.le_succ rem)⟩⟩)
+      exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl) hqep
+        (hsync.mono_rem (Nat.le_succ rem)))
     · simp only [Bool.not_eq_true] at hgL
       have hgM := hg_eq.symm.trans hgL
-      have hc1_eq : c.1 = c'.1 := by
-        have hneq : (c.1 != c'.1) = false := (Bool.or_eq_false_iff.mp hgL).2
-        exact bne_eq_false_iff_eq.mp hneq
+      have hc1_eq : c.1 = c'.1 := bne_eq_false_iff_eq.mp (Bool.or_eq_false_iff.mp hgL).2
       have hc'_ep : c'.1.1 = r.pos.epoch := by rw [← hc1_eq, hr_ep]
       rw [deliverForgeE_active_run _ _ _ _ P c c' esL r hhaltL htrL hgL,
           deliverForgeE_active_run _ _ _ _ P c c' esM r hhaltM htrM hgM,
-          simulateQ_bind, simulateQ_bind, StateT.run_bind]
-      refine Coupled2.bind
-        (vRecv_coupled2 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs P c' none none hqep hsync) ?_
-      rintro ⟨pL_val, hL'⟩ ⟨⟨pM_val, hM'⟩, sM⟩ hpost
-      rcases hpost with hpL | ⟨hpL, hpM, tblM', tblL', rfl, hsync'⟩ |
-          ⟨stL', stM', i', m', tblM', tblL', hpL, hpM, rfl, hsends_f, hle_qep, hacc, hnocommit⟩
-      · dsimp only at hpL; subst pL_val
-        simp only [simulateQ_pure]
-        exact Coupled2.eq rfl (bind_pure _).symm (Coupled2.bind_dummy_r _ fun _ => Coupled2.pure (Or.inl rfl))
-      · dsimp only at hpL hpM; subst pL_val pM_val
+          deliverForgeE_active_run _ _ _ _ P c c' esM r hhaltM htrM hgM,
+          simulateQ_bind, simulateQ_bind, StateT.run_bind, simulateQ_bind, StateT.run_bind]
+      refine Coupled3.bind (vRecv_coupled hD hℓ P c' none none hqep hheal hsync) ?_
+      rintro ⟨pL_val, hL'⟩ ⟨⟨p₀_val, hM₀'⟩, s₀⟩ ⟨⟨p₁_val, hM₁'⟩, s₁⟩ hpost
+      rcases hpost with hpL | ⟨hp1, hp₁, hlf⟩ | ⟨hpL, hp₀, hp₁, hhM_eq, tblM', tblL', rfl, rfl, hsync'⟩ |
+          ⟨stL', stM', i', m', tblM', tblL', hpL, hp₀, hp₁, hhM_eq, rfl, rfl, hsends_f, hle_qep, hacc, hnocommit⟩
+      · dsimp only at hpL; subst pL_val; simp only [simulateQ_pure]
+        exact Coupled3.eq rfl (bind_pure _).symm (bind_pure _).symm
+          (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.bind_dummy_m2 _ fun _ => Coupled3.pure (Or.inl rfl))
+      · dsimp only at hp₁ hlf; subst p₁_val; simp only [simulateQ_pure, StateT.run_pure]
+        rcases pL_val with _ | _ | ⟨st', t', i', m'⟩ <;>
+          (try dsimp only; try split_ifs) <;>
+          simp only [commitE_slotLocal_run, pure_bind, simulateQ_pure] <;>
+          exact Coupled3.eq rfl (bind_pure _).symm rfl
+            (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.pure (Or.inr (Or.inl ⟨hp1, rfl, hlf⟩)))
+      · dsimp only at hpL hp₀ hp₁ hhM_eq; subst pL_val p₀_val p₁_val hM₁'
         simp only [simulateQ_pure, StateT.run_pure]
-        exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM', tblL', rfl, hqep, hsync'⟩⟩)
-      · dsimp only at hpL hpM; subst pL_val pM_val
+        exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl) hqep hsync')
+      · dsimp only at hpL hp₀ hp₁ hhM_eq; subst pL_val p₀_val p₁_val hM₁'
         dsimp only
         have hguard_f : (decide (qep + 1 < c'.1.1) || c'.1.1 != r.pos.epoch) = false := by
           simp [hc'_ep, show ¬(qep + 1 < r.pos.epoch) by omega]
@@ -6890,10 +5353,10 @@ private theorem deliverForgeE_coupled2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [S
         by_cases htriv : esL.g.trivial (2 + Δcka) ⟨P.other, c'.1.1, i'⟩ = true
         · have htrivM := htriv_eq.symm.trans htriv
           simp only [htriv, htrivM, ↓reduceIte]
-          rw [commitE_slotLocal_run, commitE_fsMulti_run]
+          rw [commitE_slotLocal_run, commitE_fsMulti_run, commitE_fsMulti_run]
           simp only [pure_bind, simulateQ_pure, StateT.run_pure]
-          exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM', tblL', rfl,
-            epochQepInv_accept P stL' ⟨P.other, c'.1.1, i'⟩ hqep hsends_f hle_qep, hacc ⟨P.other, c'.1.1, i'⟩ rfl⟩⟩)
+          exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl)
+            (epochQepInv_accept P stL' ⟨P.other, c'.1.1, i'⟩ hqep hsends_f hle_qep) (hacc ⟨P.other, c'.1.1, i'⟩ rfl))
         · simp only [Bool.not_eq_true] at htriv
           have htrivM := htriv_eq.symm.trans htriv
           simp only [htriv, htrivM, Bool.false_eq_true, ↓reduceIte]
@@ -6901,405 +5364,138 @@ private theorem deliverForgeE_coupled2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [S
           · have hinj : mo.cfg.injectFull (Msg := LibsignalMsgPublicPart × Plain ℓ) c'.1.1 = true := by
               simp [mo, Mode.cfg, Config.auth, hep_t]
             simp only [hinj, ↓reduceIte, simulateQ_pure, StateT.run_pure]
-            exact Coupled2.pure (Or.inr ⟨rfl, Or.inl ⟨hsync.habL, rfl, hsync.habM, rfl,
-              eraseSt_win_true hsync.herase⟩⟩)
+            exact Coupled3.pure (Or.inr (Or.inr (Or.inl ⟨rfl, hsync.habL, rfl, hsync.habM, rfl,
+              eraseSt_win_true hsync.herase⟩)))
           · have hinj : mo.cfg.injectFull (Msg := LibsignalMsgPublicPart × Plain ℓ) c'.1.1 = false :=
               injectFull_auth_of_ne hep_t
             simp only [hinj, Bool.false_eq_true, ↓reduceIte, simulateQ_pure, StateT.run_pure]
-            exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM', tblL', rfl, hqep, hnocommit hep_t⟩⟩)
+            exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl) hqep (hnocommit hep_t))
 
-private theorem deliverForgeE_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (hD : ∀ k x, C.D k (C.E k x) = x) (Dh : DHFun (BitVec 256) Pt) (hℓ : ℓ < 10 ^ 6)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {rem : ℕ}
-    (qry : Party × Fig8C Pt × Fig8C Pt)
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
-    (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true (rem + 1) esL esM tblM tblL) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    let implT := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 true)
-    Coupled3 (StepPost3 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
-      (simulateQ (keySlotFixedImpl ks)
-        ((deliverForgeE (hooksSlotLocal cka prng fs mo M_sess) (2 + Δcka) qep mo.cfg qry).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((deliverForgeE (hooksFSMulti cka prng fs Δcka mo false false) (2 + Δcka) qep mo.cfg qry).run esM)).run
-        (fun _ => false, tblM))
-      ((simulateQ (pubFsMultiImpl implT)
-        ((deliverForgeE (hooksFSMulti cka prng fs Δcka mo false true) (2 + Δcka) qep mo.cfg qry).run esM)).run
-        (fun _ => false, tblL)) := by
-  cases hheal : healedBy esL.g.tL (2 + Δcka) t
-  · intro cka prng fs mo implF implT
-    exact Coupled2.to_coupled3_m2 _
-      (deliverForgeE_coupled2 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs qry hqep
-        (syncPaperMulti_to_phase2 (tblL' := tblL) hsync hheal))
-      (fun _ _ _ h2 => stepPost2_imp_stepPost3 h2)
-  · intro cka prng fs mo implF implT
-    rcases qry with ⟨P, c, c'⟩
-    have hhaltL : (esL.abort || esL.g.win) = false := by simp [hsync.habL, hsync.hwinL]
-    have hhaltM : (esM.abort || esM.g.win) = false := by simp [hsync.habM, hsync.hwinM]
-    have htr_eq := _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_inTransit hsync.herase P.other c
-    cases htrL : esL.g.inTransit P.other c with
-    | none =>
-      have htrM : esM.g.inTransit P.other c = none := htr_eq.symm.trans htrL
-      unfold deliverForgeE
-      simp only [StateT.run_bind, StateT.run_get, pure_bind, hhaltL, hhaltM, Bool.false_eq_true,
-        ↓reduceIte, htrL, htrM, StateT.run_pure, simulateQ_pure]
-      exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM, tblL, rfl, rfl, hqep,
-        hsync.mono_rem (Nat.le_succ rem)⟩))))
-    | some r =>
-      have htrM : esM.g.inTransit P.other c = some r := htr_eq.symm.trans htrL
-      have hr_ep : r.pos.epoch = c.1.1 := hsync.inTransit_ep htrL
-      have hg_eq : ((esL.g.inTransit P.other c').isSome || esL.g.comp.contains r.pos || c.1 != c'.1) =
-          ((esM.g.inTransit P.other c').isSome || esM.g.comp.contains r.pos || c.1 != c'.1) := by
-        rw [_root_.CryptoGames.SM.Construction.AuthL11.eraseSt_inTransit hsync.herase P.other c',
-            _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_comp hsync.herase]
-      by_cases hgL : ((esL.g.inTransit P.other c').isSome || esL.g.comp.contains r.pos || c.1 != c'.1) = true
-      · have hgM := hg_eq.symm.trans hgL
-        unfold deliverForgeE
-        simp only [StateT.run_bind, StateT.run_get, pure_bind, hhaltL, hhaltM, Bool.false_eq_true,
-          ↓reduceIte, htrL, htrM, hgL, hgM, StateT.run_pure, simulateQ_pure]
-        exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM, tblL, rfl, rfl, hqep,
-          hsync.mono_rem (Nat.le_succ rem)⟩))))
-      · simp only [Bool.not_eq_true] at hgL
-        have hgM := hg_eq.symm.trans hgL
-        have hc1_eq : c.1 = c'.1 := by
-          have hneq : (c.1 != c'.1) = false := (Bool.or_eq_false_iff.mp hgL).2
-          exact bne_eq_false_iff_eq.mp hneq
-        have hc'_ep : c'.1.1 = r.pos.epoch := by rw [← hc1_eq, hr_ep]
-        rw [deliverForgeE_active_run _ _ _ _ P c c' esL r hhaltL htrL hgL,
-            deliverForgeE_active_run _ _ _ _ P c c' esM r hhaltM htrM hgM,
-            deliverForgeE_active_run _ _ _ _ P c c' esM r hhaltM htrM hgM,
-            simulateQ_bind, simulateQ_bind, StateT.run_bind, simulateQ_bind, StateT.run_bind]
-        refine Coupled3.bind
-          (vRecv_coupled3 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs P c' none none hqep hheal hsync) ?_
-        rintro ⟨pL_val, hL'⟩ ⟨⟨p₀_val, hM₀'⟩, s₀⟩ ⟨⟨p₁_val, hM₁'⟩, s₁⟩ hpost
-        rcases hpost with hpL | ⟨hp₁, hlf⟩ | ⟨hpL, hp₀, hp₁, hhM_eq, tblM', tblL', rfl, rfl, hsync'⟩ |
-            ⟨stL', stM', i', m', tblM', tblL', hpL, hp₀, hp₁, hhM_eq, rfl, rfl, hsends_f, hle_qep, hacc, hnocommit⟩
-        · dsimp only at hpL; subst pL_val
-          simp only [simulateQ_pure]
-          exact Coupled3.eq rfl (bind_pure _).symm (bind_pure _).symm
-            (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.bind_dummy_m2 _ fun _ => Coupled3.pure (Or.inl rfl))
-        · dsimp only at hp₁ hlf; subst p₁_val
-          simp only [simulateQ_pure, StateT.run_pure]
-          rcases pL_val with _ | _ | ⟨st', t', i', m'⟩
-          · simp only [simulateQ_pure]
-            exact Coupled3.eq rfl (bind_pure _).symm rfl
-              (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.pure (Or.inr (Or.inl ⟨rfl, hlf⟩)))
-          · simp only [simulateQ_pure]
-            exact Coupled3.eq rfl (bind_pure _).symm rfl
-              (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.pure (Or.inr (Or.inl ⟨rfl, hlf⟩)))
-          · dsimp only
-            split_ifs <;> simp only [commitE_slotLocal_run, pure_bind, simulateQ_pure] <;>
-              exact Coupled3.eq rfl (bind_pure _).symm rfl
-                (Coupled3.bind_dummy_m1 _ fun _ => Coupled3.pure (Or.inr (Or.inl ⟨rfl, hlf⟩)))
-        · dsimp only at hpL hp₀ hp₁ hhM_eq; subst pL_val p₀_val p₁_val hM₁'
-          simp only [simulateQ_pure, StateT.run_pure]
-          exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM', tblL', rfl, rfl, hqep, hsync'⟩))))
-        · dsimp only at hpL hp₀ hp₁ hhM_eq; subst pL_val p₀_val p₁_val hM₁'
-          dsimp only
-          have hguard_f : (decide (qep + 1 < c'.1.1) || c'.1.1 != r.pos.epoch) = false := by
-            simp [hc'_ep, show ¬(qep + 1 < r.pos.epoch) by omega]
-          simp only [hguard_f, Bool.false_eq_true, ↓reduceIte]
-          have htriv_eq := _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_trivial hsync.herase (2 + Δcka) ⟨P.other, c'.1.1, i'⟩
-          by_cases htriv : esL.g.trivial (2 + Δcka) ⟨P.other, c'.1.1, i'⟩ = true
-          · have htrivM := htriv_eq.symm.trans htriv
-            simp only [htriv, htrivM, ↓reduceIte]
-            rw [commitE_slotLocal_run, commitE_fsMulti_run, commitE_fsMulti_run]
-            simp only [pure_bind, simulateQ_pure, StateT.run_pure]
-            exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM', tblL', rfl, rfl,
-              epochQepInv_accept P stL' ⟨P.other, c'.1.1, i'⟩ hqep hsends_f hle_qep, hacc ⟨P.other, c'.1.1, i'⟩ rfl⟩))))
-          · simp only [Bool.not_eq_true] at htriv
-            have htrivM := htriv_eq.symm.trans htriv
-            simp only [htriv, htrivM, Bool.false_eq_true, ↓reduceIte]
-            by_cases hep_t : c'.1.1 = t
-            · have hinj : mo.cfg.injectFull (Msg := LibsignalMsgPublicPart × Plain ℓ) c'.1.1 = true := by
-                simp [mo, Mode.cfg, Config.auth, hep_t]
-              simp only [hinj, ↓reduceIte, simulateQ_pure, StateT.run_pure]
-              exact Coupled3.pure (Or.inr (Or.inr (Or.inl ⟨rfl, hsync.habL, rfl, hsync.habM, rfl,
-                eraseSt_win_true hsync.herase⟩)))
-            · have hinj : mo.cfg.injectFull (Msg := LibsignalMsgPublicPart × Plain ℓ) c'.1.1 = false :=
-                injectFull_auth_of_ne hep_t
-              simp only [hinj, Bool.false_eq_true, ↓reduceIte, simulateQ_pure, StateT.run_pure]
-              exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM', tblL', rfl, rfl,
-                hqep, hnocommit hep_t⟩))))
-
-/-! ### 8. Dispatch, Multi-Step `OracleComp` Induction, and Per-Key `LeAdd` Assembly -/
-
-private theorem healedBy_afterCorr_false_of_false {St Msg C : Type} {g : GameState St Msg C}
-    {Δ t : ℕ} (P : Party) (h : healedBy g.tL Δ t = false) :
-    healedBy (g.afterCorr P).tL Δ t = false := by
-  unfold GameState.afterCorr
-  exact healedBy_leak_mono_false g _ Δ t h
-
-private theorem challE_coupled2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {rem : ℕ}
+private theorem challE_coupled {phase1 : Bool} {rem : ℕ}
     (qry : Party × (LibsignalMsgPublicPart × Plain ℓ) × (LibsignalMsgPublicPart × Plain ℓ) × Option (BitVec 256))
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
+    {esL : SlotES Pt ℓ} {esM : MultiES Pt ℓ} {tblM tblL : ℕ → SessHSt Pt ℓ}
     (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false (rem + 1) esL esM tblM tblL) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
+    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 (rem + 1) esL esM tblM tblL) :
     let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    Coupled2 (StepPost2 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
+    Coupled3 (StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs phase1 rem)
       (simulateQ (keySlotFixedImpl ks)
-        ((challE (hooksSlotLocal cka prng fs mo M_sess) (2 + Δcka) qep mo.cfg mo.policy qry).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((challE (hooksFSMulti cka prng fs Δcka mo false false) (2 + Δcka) qep mo.cfg mo.policy qry).run esM)).run
-        (fun _ => false, tblM)) := by
-  intro cka prng fs mo implF
-  rw [challE_auth_run, challE_auth_run]
-  simp only [simulateQ_pure, StateT.run_pure]
-  have hsync' : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false rem esL esM tblM tblL :=
-    { hsync with hlen := Nat.le_trans (Nat.add_le_add_left (Nat.le_succ rem) _) hsync.hlen }
-  exact Coupled2.pure (Or.inr ⟨rfl, Or.inr ⟨tblM, tblL, rfl, hqep, hsync'⟩⟩)
-
-private theorem challE_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ}
-    (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) {rem : ℕ}
-    (qry : Party × (LibsignalMsgPublicPart × Plain ℓ) × (LibsignalMsgPublicPart × Plain ℓ) × Option (BitVec 256))
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
-    (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true (rem + 1) esL esM tblM tblL) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    let implT := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 true)
-    Coupled3 (StepPost3 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
-      (simulateQ (keySlotFixedImpl ks)
-        ((challE (hooksSlotLocal cka prng fs mo M_sess) (2 + Δcka) qep mo.cfg mo.policy qry).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((challE (hooksFSMulti cka prng fs Δcka mo false false) (2 + Δcka) qep mo.cfg mo.policy qry).run esM)).run
+        ((challE (PaperHkL C Dh ℓ encPt encT idOf M_sess t tL) (2 + Δcka) qep mo.cfg mo.policy qry).run esL))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+        ((challE (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false) (2 + Δcka) qep mo.cfg mo.policy qry).run esM)).run
         (fun _ => false, tblM))
-      ((simulateQ (pubFsMultiImpl implT)
-        ((challE (hooksFSMulti cka prng fs Δcka mo false true) (2 + Δcka) qep mo.cfg mo.policy qry).run esM)).run
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1))
+        ((challE (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1) (2 + Δcka) qep mo.cfg mo.policy qry).run esM)).run
         (fun _ => false, tblL)) := by
-  intro cka prng fs mo implF implT
+  intro mo
   rw [challE_auth_run, challE_auth_run, challE_auth_run]
   simp only [simulateQ_pure, StateT.run_pure]
-  have hsync' : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true rem esL esM tblM tblL :=
-    { hsync with hlen := Nat.le_trans (Nat.add_le_add_left (Nat.le_succ rem) _) hsync.hlen }
-  exact Coupled3.pure (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl, tblM, tblL, rfl, rfl, hqep, hsync'⟩))))
+  exact Coupled3.pure (stepPost_sync rfl (fun _ => ⟨rfl, rfl⟩) rfl (fun _ => rfl) hqep
+    (hsync.mono_rem (Nat.le_succ rem)))
 
-private theorem implEDFPaper_inr_coupled2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (ℓ : ℕ) (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-    (hD : ∀ k x, C.D k (C.E k x) = x)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (hℓ : ℓ < 10 ^ 6)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
+private theorem implEDFPaper_inr_coupled_healed {phase1 : Bool} {rem : ℕ}
+    (hD : ∀ k x, C.D k (C.E k x) = x) (hℓ : ℓ < 10 ^ 6)
     (hvg : lastLeakGuessAdmissible (2 + Δcka) tL t = true)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) (rem : ℕ)
     (qry : (specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)).Domain)
     (hbad : _root_.CryptoVerification.LibsignalSession.HeadlineV1.badSendMsgDF
       (St := Fig8St Pt) (Coins := BitVec 256) (C := Fig8C Pt)
       (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (.inr qry) = false)
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
+    {esL : SlotES Pt ℓ} {esM : MultiES Pt ℓ} {tblM tblL : ℕ → SessHSt Pt ℓ}
     (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false (rem + 1) esL esM tblM tblL) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
-    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
+    (hheal : healedBy esL.g.tL (2 + Δcka) t = phase1)
+    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 (rem + 1) esL esM tblM tblL) :
     let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    Coupled2 (StepPost2 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
-      (simulateQ (keySlotFixedImpl ks)
-        ((implEDFPaper (hooksSlotLocal cka prng fs mo M_sess) (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy (.inr qry)).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((implEDFPaper (hooksFSMulti cka prng fs Δcka mo false false) (2 + Δcka) qep maxForwardJumps mo.cfg mo.policy (.inr qry)).run esM)).run
-        (fun _ => false, tblM)) := by
-  intro cka prng fs mo implF
-  have hms : fs.maxSkip = maxForwardJumps := rfl
-  rw [hms]
-  have hheal0 : healedBy esL.g.tL (2 + Δcka) t = false := hsync.hhealed rfl
-  rcases qry with ((((qryTx | qryCh) | qryDel) | qryInj) | P) | qryDf
-  · have hshA : atomicShortPubB qryTx.2.1.1 = true := by
-      rcases qryTx with ⟨_, m, _⟩
-      simpa [_root_.CryptoVerification.LibsignalSession.HeadlineV1.badSendMsgDF] using hbad
-    have hsh : qryTx.2.1.1.shortB = true :=
-      Computational.Proofs.ReductionDsl.Fig8Atomic.atomicShortPubB_imp_shortB hshA
-    exact transmitE_coupled_phase2 C Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs qryTx hsh hqep hsync
-      (fun _ => hheal0) (fun s₁L hep _ => healedBy_epMgmt_false esL.g s₁L (2 + Δcka) qep qryTx.1 qryTx.2.2.isSome t hep hheal0)
-  · exact challE_coupled2 C Dh encPt encT idOf Δcka qep M_sess t tL ks bs qryCh hqep hsync
-  · exact deliverE_coupled2 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs qryDel hqep hsync
-  · exact injectE_coupled2 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs qryInj hqep hsync
-  · exact corrEPaper_coupled_phase2 C Dh encPt encT idOf Δcka qep M_sess t tL hvg ks bs P hqep hsync
-      (fun _ _ => healedBy_afterCorr_false_of_false P hheal0) (fun _ => hheal0)
-  · exact deliverForgeE_coupled2 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs qryDf hqep hsync
-
-private theorem implEDFPaper_inr_coupled3 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (ℓ : ℕ) (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-    (hD : ∀ k x, C.D k (C.E k x) = x)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (hℓ : ℓ < 10 ^ 6)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (hvg : lastLeakGuessAdmissible (2 + Δcka) tL t = true)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool) (rem : ℕ)
-    (qry : (specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)).Domain)
-    (hbad : _root_.CryptoVerification.LibsignalSession.HeadlineV1.badSendMsgDF
-      (St := Fig8St Pt) (Coins := BitVec 256) (C := Fig8C Pt)
-      (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (.inr qry) = false)
-    {esL : _} {esM : _} {tblM tblL : ℕ → SessHSt Pt ℓ}
-    (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true (rem + 1) esL esM tblM tblL) :
-    let cka := dhScheme Dh
-    let prng := rootPRNG C.F encPt
     let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
-    let mo : Mode := ⟨true, tL, t⟩
-    let implF := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 false)
-    let implT := _root_.CryptoVerification.E2E.Signed.SessionFS.fsImpl
-      (lIdeal C protoSignalCodec ℓ encT) (lAeadR C protoSignalCodec ℓ encT idOf)
-      (lChainPRG C.F) maxForwardJumps (hp 0 0 true)
-    Coupled3 (StepPost3 C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs rem)
+    Coupled3 (StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs phase1 rem)
       (simulateQ (keySlotFixedImpl ks)
-        ((implEDFPaper (hooksSlotLocal cka prng fs mo M_sess) (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy (.inr qry)).run esL))
-      ((simulateQ (pubFsMultiImpl implF)
-        ((implEDFPaper (hooksFSMulti cka prng fs Δcka mo false false) (2 + Δcka) qep maxForwardJumps mo.cfg mo.policy (.inr qry)).run esM)).run
+        ((implEDFPaper (PaperHkL C Dh ℓ encPt encT idOf M_sess t tL) (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy (.inr qry)).run esL))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+        ((implEDFPaper (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false) (2 + Δcka) qep maxForwardJumps mo.cfg mo.policy (.inr qry)).run esM)).run
         (fun _ => false, tblM))
-      ((simulateQ (pubFsMultiImpl implT)
-        ((implEDFPaper (hooksFSMulti cka prng fs Δcka mo false true) (2 + Δcka) qep maxForwardJumps mo.cfg mo.policy (.inr qry)).run esM)).run
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1))
+        ((implEDFPaper (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1) (2 + Δcka) qep maxForwardJumps mo.cfg mo.policy (.inr qry)).run esM)).run
         (fun _ => false, tblL)) := by
-  intro cka prng fs mo implF implT
+  intro mo fs
   have hms : fs.maxSkip = maxForwardJumps := rfl
   rw [hms]
   rcases qry with ((((qryTx | qryCh) | qryDel) | qryInj) | P) | qryDf
   · have hshA : atomicShortPubB qryTx.2.1.1 = true := by
       rcases qryTx with ⟨_, m, _⟩
       simpa [_root_.CryptoVerification.LibsignalSession.HeadlineV1.badSendMsgDF] using hbad
-    have hsh : qryTx.2.1.1.shortB = true :=
-      Computational.Proofs.ReductionDsl.Fig8Atomic.atomicShortPubB_imp_shortB hshA
-    exact transmitE_coupled3 C Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs qryTx hsh hqep hsync
-  · exact challE_coupled3 C Dh encPt encT idOf Δcka qep M_sess t tL ks bs qryCh hqep hsync
-  · exact deliverE_coupled3 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs qryDel hqep hsync
-  · exact injectE_coupled3 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs qryInj hqep hsync
-  · exact corrEPaper_coupled3 C Dh encPt encT idOf Δcka qep M_sess t tL hvg ks bs P hqep hsync
-  · exact deliverForgeE_coupled3 C hD Dh hℓ encPt encT idOf Δcka qep M_sess t tL ks bs qryDf hqep hsync
+    exact transmitE_coupled hℓ qryTx (atomicShortPubB_imp_shortB hshA) hqep hheal hsync
+  · exact challE_coupled qryCh hqep hsync
+  · exact deliverE_coupled hD hℓ qryDel hqep hheal hsync
+  · exact injectE_coupled hD hℓ qryInj hqep hheal hsync
+  · exact corrEPaper_coupled hvg P hqep hheal hsync
+  · exact deliverForgeE_coupled hD hℓ qryDf hqep hheal hsync
 
-private theorem run_coupled_phase2 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (ℓ : ℕ) (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-    (hD : ∀ k x, C.D k (C.E k x) = x)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (hℓ : ℓ < 10 ^ 6)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
+private theorem implEDFPaper_inr_coupled {phase1 : Bool} {rem : ℕ}
+    (hD : ∀ k x, C.D k (C.E k x) = x) (hℓ : ℓ < 10 ^ 6)
     (hvg : lastLeakGuessAdmissible (2 + Δcka) tL t = true)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool)
+    (qry : (specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)).Domain)
+    (hbad : _root_.CryptoVerification.LibsignalSession.HeadlineV1.badSendMsgDF
+      (St := Fig8St Pt) (Coins := BitVec 256) (C := Fig8C Pt)
+      (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (.inr qry) = false)
+    {esL : SlotES Pt ℓ} {esM : MultiES Pt ℓ} {tblM tblL : ℕ → SessHSt Pt ℓ}
+    (hqep : EpochQepInv qep esL.g)
+    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 (rem + 1) esL esM tblM tblL) :
+    let mo : Mode := ⟨true, tL, t⟩
+    let fs := lFS C protoSignalCodec ℓ encT idOf maxForwardJumps
+    Coupled3 (StepPost C Dh ℓ encPt encT idOf Δcka qep M_sess t tL ks bs phase1 rem)
+      (simulateQ (keySlotFixedImpl ks)
+        ((implEDFPaper (PaperHkL C Dh ℓ encPt encT idOf M_sess t tL) (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy (.inr qry)).run esL))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf false))
+        ((implEDFPaper (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL false) (2 + Δcka) qep maxForwardJumps mo.cfg mo.policy (.inr qry)).run esM)).run
+        (fun _ => false, tblM))
+      ((simulateQ (pubFsMultiImpl (PaperImpl C ℓ encT idOf phase1))
+        ((implEDFPaper (PaperHkM C Dh ℓ encPt encT idOf Δcka t tL phase1) (2 + Δcka) qep maxForwardJumps mo.cfg mo.policy (.inr qry)).run esM)).run
+        (fun _ => false, tblL)) := by
+  cases phase1
+  · exact implEDFPaper_inr_coupled_healed hD hℓ hvg qry hbad hqep (hsync.hhealed rfl) hsync
+  · cases hheal : healedBy esL.g.tL (2 + Δcka) t
+    · exact (implEDFPaper_inr_coupled_healed (phase1 := false) hD hℓ hvg qry hbad hqep hheal
+        (syncPaperMulti_to_phase2 hsync hheal)).phase2_to_phase1
+    · exact implEDFPaper_inr_coupled_healed hD hℓ hvg qry hbad hqep hheal hsync
+
+private def LePhase (phase1 : Bool) (cL cM cL2 : ProbComp Bool) : Prop :=
+  if phase1 then LeAdd cL cM cL2 else LeOne cL cM
+
+private theorem Coupled3.to_lePhase {phase1 : Bool} {α β₁ β₂ : Type} {R : α → β₁ → β₂ → Prop}
+    {mL : ProbComp α} {m₁ : ProbComp β₁} {m₂ : ProbComp β₂}
+    {kL : α → ProbComp Bool} {k₁ : β₁ → ProbComp Bool} {k₂ : β₂ → ProbComp Bool}
+    (hc : Coupled3 R mL m₁ m₂)
+    (hk : ∀ a b₁ b₂, R a b₁ b₂ → LePhase phase1 (kL a) (k₁ b₁) (k₂ b₂)) :
+    LePhase phase1 (mL >>= kL) (m₁ >>= k₁) (m₂ >>= k₂) := by
+  cases phase1
+  · exact hc.to_coupled2.to_leOne fun a b₁ ⟨b₂, hr⟩ => hk a b₁ b₂ hr
+  · exact hc.to_leAdd hk
+
+private theorem run_coupled {phase1 : Bool}
+    (hD : ∀ k x, C.D k (C.E k x) = x) (hℓ : ℓ < 10 ^ 6)
+    (hvg : lastLeakGuessAdmissible (2 + Δcka) tL t = true)
     (q_rem : ℕ)
     (oa : AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
     (hq : oa.IsQueryBoundP (fun x => x.isRight = true) q_rem)
     (hsh : SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) oa)
-    (esL : _) (esM : _) (tblM tblL : ℕ → SessHSt Pt ℓ)
+    (esL : SlotES Pt ℓ) (esM : MultiES Pt ℓ) (tblM tblL : ℕ → SessHSt Pt ℓ)
     (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs false q_rem esL esM tblM tblL) :
-    LeOne
-      (runSlotFixed (dhScheme Dh) (rootPRNG C.F encPt)
-        (lFS C protoSignalCodec ℓ encT idOf maxForwardJumps) Δcka qep M_sess ⟨true, tL, t⟩ oa esL ks)
-      (runMultiPaper C Dh encPt encT idOf Δcka qep ⟨true, tL, t⟩ false oa esM (fun _ => false, tblM)) := by
-  induction oa using OracleComp.inductionOn generalizing q_rem esL esM tblM tblL with
-  | pure _ =>
-    simp only [runSlotFixed, runMultiPaper, simulateQ_pure, StateT.run_pure, pure_bind,
-      Bool.false_eq_true, ↓reduceIte, map_pure, LeOne]
-    have hauth : authOut (2 + Δcka) (⟨true, tL, t⟩ : Mode).policy esL =
-        authOut (2 + Δcka) (⟨true, tL, t⟩ : Mode).policy esM := by
-      simp only [authOut, hsync.habL, hsync.habM, hsync.hwinL, hsync.hwinM,
-        _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_authOK hsync.herase]
-    rw [hauth]
-  | query_bind x cont ih =>
-    unfold SendMsgsOkDF at hsh
-    rw [isQueryBoundP_query_bind_iff] at hq hsh
-    unfold runSlotFixed runMultiPaper
-    rw [simulateQ_query_bind, simulateQ_query_bind]
-    dsimp only [OracleQuery.input_query, OracleQuery.cont_query, id_eq, liftM, monadLift]
-    rw [StateT.run_bind, StateT.run_bind, bind_assoc, bind_assoc,
-      simulateQ_bind, simulateQ_bind, StateT.run_bind, map_bind]
-    rcases x with n | qry
-    · have hq' : ∀ u, (cont u).IsQueryBoundP (fun x => x.isRight = true) q_rem := by
-        intro u; simpa using hq.2 u
-      have hsh' : ∀ u, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (cont u) := by
-        intro u; unfold SendMsgsOkDF; simpa [_root_.CryptoVerification.LibsignalSession.HeadlineV1.badSendMsgDF] using hsh.2 u
-      rw [implEDFPaper_inl_run, implEDFPaper_inl_run, simulateQ_query_bind, simulateQ_query_bind]
-      simp only [OracleQuery.input_query, OracleQuery.cont_query, id_eq, liftM, monadLift,
-        keySlotFixedImpl, QueryImpl.add_apply_inl, QueryImpl.ofLift_apply,
-        pubFsMultiImpl_inl_run, simulateQ_pure, StateT.run_bind, StateT.run_pure,
-        bind_assoc, pure_bind]
-      exact leOne_bind (liftM (OracleSpec.query (spec := unifSpec) n)) fun u _ =>
-        ih u q_rem (hq' u) (hsh' u) esL esM tblM tblL hqep hsync
-    · cases q_rem with
-      | zero => simp at hq
-      | succ q' =>
-        have hq' : ∀ u, (cont u).IsQueryBoundP (fun x => x.isRight = true) q' := by
-          intro u; simpa using hq.2 u
-        have hbad : _root_.CryptoVerification.LibsignalSession.HeadlineV1.badSendMsgDF
-            (St := Fig8St Pt) (Coins := BitVec 256) (C := Fig8C Pt)
-            (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (.inr qry) = false := by
-          rcases hsh.1 with h0 | h0
-          · exact Bool.eq_false_iff.mpr h0
-          · omega
-        have hsh' : ∀ u, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (cont u) := by
-          intro u; unfold SendMsgsOkDF; simpa [hbad] using hsh.2 u
-        have hstep2 := implEDFPaper_inr_coupled2 ℓ C Dh hD encPt encT idOf hℓ
-          Δcka qep M_sess t tL hvg ks bs q' qry hbad hqep hsync
-        refine hstep2.to_leOne fun rL rM hpost => ?_
-        rcases hpost with habL | ⟨hans, hwin | ⟨tblM', tblL', hstM, hqep', hsync'⟩⟩
-        · exact leOne_slot_abort_terminal _ _ _ _ _ _ _ (cont rL.1) rL.2 ks habL
-        · rcases hwin with ⟨hab1, hw1, hab2, hw2, her⟩
-          rw [hans]
-          exact leOne_both_halt_terminal C Dh encPt encT idOf Δcka qep M_sess ⟨true, tL, t⟩
-            (cont rM.1.1) rL.2 rM.1.2 ks rM.2 (by simp [hw1]) (hab1.trans hab2.symm) (hw1.trans hw2.symm) her
-        · rw [hans, hstM]
-          exact ih rM.1.1 q' (hq' rM.1.1) (hsh' rM.1.1) rL.2 rM.1.2 tblM' tblL' hqep' hsync'
-
-private theorem run_coupled_phase1 {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (ℓ : ℕ) (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-    (hD : ∀ k x, C.D k (C.E k x) = x)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (hℓ : ℓ < 10 ^ 6)
-    (Δcka qep M_sess t : ℕ) (tL : Option ℕ)
-    (hvg : lastLeakGuessAdmissible (2 + Δcka) tL t = true)
-    (ks : ℕ → BitVec 256) (bs : ℕ → Bool)
-    (q_rem : ℕ)
-    (oa : AdversaryDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-    (hq : oa.IsQueryBoundP (fun x => x.isRight = true) q_rem)
-    (hsh : SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) oa)
-    (esL : _) (esM : _) (tblM tblL : ℕ → SessHSt Pt ℓ)
-    (hqep : EpochQepInv qep esL.g)
-    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs true q_rem esL esM tblM tblL) :
-    LeAdd
+    (hsync : SyncPaperMulti C Dh ℓ encPt encT idOf Δcka M_sess t tL ks bs phase1 q_rem esL esM tblM tblL) :
+    LePhase phase1
       (runSlotFixed (dhScheme Dh) (rootPRNG C.F encPt)
         (lFS C protoSignalCodec ℓ encT idOf maxForwardJumps) Δcka qep M_sess ⟨true, tL, t⟩ oa esL ks)
       (runMultiPaper C Dh encPt encT idOf Δcka qep ⟨true, tL, t⟩ false oa esM (fun _ => false, tblM))
-      (runMultiPaper C Dh encPt encT idOf Δcka qep ⟨true, tL, t⟩ true oa esM (fun _ => false, tblL)) := by
-  induction oa using OracleComp.inductionOn generalizing q_rem esL esM tblM tblL with
+      (runMultiPaper C Dh encPt encT idOf Δcka qep ⟨true, tL, t⟩ phase1 oa esM (fun _ => false, tblL)) := by
+  induction oa using OracleComp.inductionOn generalizing phase1 q_rem esL esM tblM tblL with
   | pure _ =>
-    refine leAdd_of_le_main ?_
-    simp only [runSlotFixed, runMultiPaper, simulateQ_pure, StateT.run_pure, pure_bind,
-      Bool.false_eq_true, ↓reduceIte, map_pure, LeOne]
     have hauth : authOut (2 + Δcka) (⟨true, tL, t⟩ : Mode).policy esL =
         authOut (2 + Δcka) (⟨true, tL, t⟩ : Mode).policy esM := by
       simp only [authOut, hsync.habL, hsync.habM, hsync.hwinL, hsync.hwinM,
         _root_.CryptoGames.SM.Construction.AuthL11.eraseSt_authOK hsync.herase]
-    rw [hauth]
+    cases phase1
+    · simp only [LePhase, Bool.false_eq_true, ↓reduceIte, runSlotFixed, runMultiPaper,
+        simulateQ_pure, StateT.run_pure, pure_bind, map_pure, LeOne, hauth]; exact le_rfl
+    · refine leAdd_of_le_main ?_
+      simp only [runSlotFixed, runMultiPaper, simulateQ_pure, StateT.run_pure, pure_bind,
+        Bool.false_eq_true, ↓reduceIte, map_pure, LeOne, hauth]; exact le_rfl
   | query_bind x cont ih =>
     unfold SendMsgsOkDF at hsh
     rw [isQueryBoundP_query_bind_iff] at hq hsh
@@ -7311,49 +5507,60 @@ private theorem run_coupled_phase1 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sampl
       simulateQ_bind, simulateQ_bind, simulateQ_bind,
       StateT.run_bind, StateT.run_bind, map_bind, map_bind]
     rcases x with n | qry
-    · have hq' : ∀ u, (cont u).IsQueryBoundP (fun x => x.isRight = true) q_rem := by
-        intro u; simpa using hq.2 u
-      have hsh' : ∀ u, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (cont u) := by
-        intro u; unfold SendMsgsOkDF; simpa [_root_.CryptoVerification.LibsignalSession.HeadlineV1.badSendMsgDF] using hsh.2 u
+    · have hq' : ∀ u, (cont u).IsQueryBoundP (fun x => x.isRight = true) q_rem := fun u => by simpa using hq.2 u
+      have hsh' : ∀ u, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (cont u) :=
+        fun u => by unfold SendMsgsOkDF; simpa [_root_.CryptoVerification.LibsignalSession.HeadlineV1.badSendMsgDF] using hsh.2 u
       rw [implEDFPaper_inl_run, implEDFPaper_inl_run, implEDFPaper_inl_run,
         simulateQ_query_bind, simulateQ_query_bind, simulateQ_query_bind]
       simp only [OracleQuery.input_query, OracleQuery.cont_query, id_eq, liftM, monadLift,
         keySlotFixedImpl, QueryImpl.add_apply_inl, QueryImpl.ofLift_apply,
         pubFsMultiImpl_inl_run, simulateQ_pure, StateT.run_bind, StateT.run_pure,
         bind_assoc, pure_bind]
-      exact leAdd_bind (liftM (OracleSpec.query (spec := unifSpec) n)) fun u _ =>
-        ih u q_rem (hq' u) (hsh' u) esL esM tblM tblL hqep hsync
+      cases phase1
+      · exact leOne_bind (liftM (OracleSpec.query (spec := unifSpec) n)) fun u _ =>
+          ih u (phase1 := false) q_rem (hq' u) (hsh' u) esL esM tblM tblL hqep hsync
+      · exact leAdd_bind (liftM (OracleSpec.query (spec := unifSpec) n)) fun u _ =>
+          ih u (phase1 := true) q_rem (hq' u) (hsh' u) esL esM tblM tblL hqep hsync
     · cases q_rem with
       | zero => simp at hq
       | succ q' =>
-        have hq' : ∀ u, (cont u).IsQueryBoundP (fun x => x.isRight = true) q' := by
-          intro u; simpa using hq.2 u
+        have hq' : ∀ u, (cont u).IsQueryBoundP (fun x => x.isRight = true) q' := fun u => by simpa using hq.2 u
         have hbad : _root_.CryptoVerification.LibsignalSession.HeadlineV1.badSendMsgDF
             (St := Fig8St Pt) (Coins := BitVec 256) (C := Fig8C Pt)
             (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (.inr qry) = false := by
           rcases hsh.1 with h0 | h0
           · exact Bool.eq_false_iff.mpr h0
           · omega
-        have hsh' : ∀ u, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (cont u) := by
-          intro u; unfold SendMsgsOkDF; simpa [hbad] using hsh.2 u
-        have hstep3 := implEDFPaper_inr_coupled3 ℓ C Dh hD encPt encT idOf hℓ
-          Δcka qep M_sess t tL hvg ks bs q' qry hbad hqep hsync
-        refine hstep3.to_leAdd fun rL r₀ r₁ hpost => ?_
-        rcases hpost with habL | ⟨habR, hlfR⟩ | ⟨hans, hab1, hw1, hab2, hw2, her⟩ |
-            ⟨hans, tblM', tblL', hst0, hqep', hsync2⟩ |
-            ⟨hans0, hans1, hes1, tblM', tblL', hst0, hst1, hqep', hsync1⟩
-        · exact leAdd_of_le_main (leOne_slot_abort_terminal _ _ _ _ _ _ _ (cont rL.1) rL.2 ks habL)
-        · exact leAdd_of_la_one (evalDist_runMultiPaper_true_eq_one_of_lfWin C Dh encPt encT idOf
+        have hsh' : ∀ u, SendMsgsOkDF (fun m : LibsignalMsgPublicPart × Plain ℓ => atomicShortPubB m.1) (cont u) :=
+          fun u => by unfold SendMsgsOkDF; simpa [hbad] using hsh.2 u
+        refine (implEDFPaper_inr_coupled hD hℓ hvg qry hbad hqep hsync).to_lePhase fun rL r₀ r₁ hpost => ?_
+        rcases hpost with habL | ⟨hp1, habR, hlfR⟩ | ⟨hans, hab1, hw1, hab2, hw2, her⟩ |
+            ⟨phase1', hph', hans0, h1_eq, tblM', tblL', hst0, hst1, hqep', hsync'⟩
+        · cases phase1
+          · exact leOne_slot_abort_terminal _ _ _ _ _ _ _ (cont rL.1) rL.2 ks habL
+          · exact leAdd_of_le_main (leOne_slot_abort_terminal _ _ _ _ _ _ _ (cont rL.1) rL.2 ks habL)
+        · subst hp1
+          exact leAdd_of_la_one (evalDist_runMultiPaper_true_eq_one_of_lfWin C Dh encPt encT idOf
             Δcka qep ⟨true, tL, t⟩ (cont r₁.1.1) r₁.1.2 r₁.2 habR hlfR)
         · rw [hans]
-          exact leAdd_both_halt_terminal C Dh encPt encT idOf Δcka qep M_sess ⟨true, tL, t⟩
+          have h1 := leOne_both_halt_terminal C Dh encPt encT idOf Δcka qep M_sess ⟨true, tL, t⟩
             (cont r₀.1.1) rL.2 r₀.1.2 ks r₀.2 (by simp [hw1]) (hab1.trans hab2.symm) (hw1.trans hw2.symm) her
-        · rw [hans, hst0]
-          exact leAdd_of_le_main (run_coupled_phase2 ℓ C Dh hD encPt encT idOf hℓ
-            Δcka qep M_sess t tL hvg ks bs q' (cont r₀.1.1) (hq' r₀.1.1) (hsh' r₀.1.1)
-            rL.2 r₀.1.2 tblM' tblL' hqep' hsync2)
-        · rw [← hans0, ← hans1, hes1, hst0, hst1]
-          exact ih rL.1 q' (hq' rL.1) (hsh' rL.1) rL.2 r₀.1.2 tblM' tblL' hqep' hsync1
+          cases phase1
+          · exact h1
+          · exact leAdd_of_le_main h1
+        · cases phase1'
+          · rw [hans0, hst0]
+            have hrec := ih r₀.1.1 (phase1 := false) q' (hq' r₀.1.1) (hsh' r₀.1.1) rL.2 r₀.1.2 tblM' tblL' hqep' hsync'
+            cases phase1
+            · exact hrec
+            · exact leAdd_of_le_main hrec
+          · cases hph' rfl
+            rcases h1_eq rfl with ⟨hans1, hes1⟩
+            rw [← hans0, ← hans1, hes1, hst0, hst1 rfl]
+            exact ih rL.1 (phase1 := true) q' (hq' rL.1) (hsh' rL.1) rL.2 r₀.1.2 tblM' tblL' hqep' hsync'
+
+end PaperStepCoupling
+
 
 private theorem localAuthDFPaper_perKey_coupling {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (ℓ : ℕ) (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
@@ -7403,11 +5610,9 @@ private theorem localAuthDFPaper_perKey_coupling {Pt : Type} [DecidableEq Pt] [Z
   rw [hr1, hst0, hst1]
   cases hp1 : healedBy (none : Option ℕ) (2 + Δcka) t
   · rw [hp1] at hsync0
-    exact leAdd_of_le_main (run_coupled_phase2 ℓ C Dh hD encPt encT idOf hℓ
-      Δcka qep M_sess t tL hvg ks bs q A hA_inr hsh _ r₀.1 _ _ hqep0 hsync0)
+    exact leAdd_of_le_main (run_coupled hD hℓ hvg q A hA_inr hsh _ r₀.1 _ _ hqep0 hsync0)
   · rw [hp1] at hsync0
-    exact run_coupled_phase1 ℓ C Dh hD encPt encT idOf hℓ
-      Δcka qep M_sess t tL hvg ks bs q A hA_inr hsh _ r₀.1 _ _ hqep0 hsync0
+    exact run_coupled hD hℓ hvg q A hA_inr hsh _ r₀.1 _ _ hqep0 hsync0
 
 private abbrev paperFsImpl {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (la : Bool) :=

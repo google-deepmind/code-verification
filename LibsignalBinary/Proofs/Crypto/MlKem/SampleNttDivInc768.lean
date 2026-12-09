@@ -50,7 +50,7 @@ meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 /-!
 # ML-KEM-768 Incremental `SampleNTT` Divergence & Unconditional Contracts (`SampleNttDivInc768`)
 
-Proves `Carbon.ExecAt.stop_diverge_loop` non-termination at `pl.symAddr mlkemFromSeedSym`
+Proves `AtomSep.ExecAt.stop_diverge_loop` non-termination at `pl.symAddr mlkemFromSeedSym`
 (`step_from_seed_diverge_execAt_of_onStop`), unites it with `SampleNttDivInc768Encaps` and
 `SampleNttDivInc768Decaps` to discharge `SampleNttDivBase.SampleNttDivergesAtPl`,
 `SampleNttDivBase.SampleNttStuckPost`, `CliSpqrSendExtDeps` stuckness obligations, and
@@ -69,12 +69,12 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivInc768
 
 open Arm64 (State Steps Program leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk AbiSpec Dfrac Entails ExecAt MachineRegs Reaches SepNoStop SepPersistent SepProp
+open AtomSep (AbiCallOk AbiSpec Dfrac Entails ExecAt MachineRegs Reaches SepNoStop SepPersistent SepProp
   StackBelow affine_elim emp pers_dup ptsTo ptsToUninit ptsToUninit_add pure_sepConj_elim_left
   pure_sepConj_intro_left regsOwn sepConj_assoc sepConj_emp sepConj_mono_left sepConj_mono_right
   sepExists_intro stackBelow_alloc stackBelow_shrink stopAllowed)
-open Carbon.ExecAt (stop_diverge_loop)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded step_atom_call26_frameX30)
+open AtomSep.ExecAt (stop_diverge_loop)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded step_atom_call26_frameX30)
 open VerifiedLibraries.MuslRust (memsetUninitSpec memsetUninitSpec_frameX30)
 open CryptoGames.MLKEM (Shake128MatrixTerminates Mlkem768FromSeedTerminates
   Mlkem768Encaps1Terminates Mlkem768DecapsTerminates mlkem768Incremental)
@@ -191,7 +191,7 @@ private theorem step_from_seed_to_02d0 {pl : LinkPlacement} (hpl : FromSeedPlace
   rw [show pl.atomAddr fromSeedAtom.id = pl.atomAddr fromSeedAtom.id + 0#64 by simp]
   dsimp only [spBuf, spSaveW]; ntt768_chunk_steps to 0x2c
   simp only [bv64_add_eq, wrap_sp_buf_eq rb0.sp, BitVec.add_zero]
-  refine reaches_forget_at (Carbon.Pure.leBytes64_length 0#64) (addr := rb0.sp - 0x990#64) ?_
+  refine reaches_forget_at (AtomSep.Pure.leBytes64_length 0#64) (addr := rb0.sp - 0x990#64) ?_
   have hm_buf : (ptsToUninit spBuf 8 ∗ ptsToUninit (spBuf + 8#64) 2392) = ptsToUninit spBuf 2400 := by
     rw [show (2400 : Nat) = 8 + 2392 from rfl, ptsToUninit_add (by decide)]
   have hok_memset : AbiCallOk (fun _ => False) (pl.callTarget fromSeedAtom.id 0x2c (.sym "memset" false)) (FromSeedLoadedCtx pl) memsetUninitSpec := by
@@ -206,7 +206,7 @@ private theorem step_from_seed_to_02d0 {pl : LinkPlacement} (hpl : FromSeedPlace
   refine step_atom_call26_frameX30 memsetUninitSpec_frameX30 (ctx_fromSeed pl)
     (r := { offset := 0x2c, kind := .call26, target := .sym "memset" false, addend := 0 })
     (by decide) rfl rfl rfl (by decide) (by decide) hspBuf16 (Nat.zero_le _) hok_memset ?_
-  intro rbM hcsM; rw [Carbon.atomAddr_add_off_add4]; dsimp only [memsetUninitSpec]
+  intro rbM hcsM; rw [AtomSep.atomAddr_add_off_add4]; dsimp only [memsetUninitSpec]
   refine Reaches.mono_pre
     (P' := CodeAtomLoaded fromSeedAtom pl ∗ regsOwn rbM ∗ (FromSeedLoadedCtx pl ∗ StackBelow spBuf 31264 ∗ ptsTo rb0.x0 dqSeed seed.toList))
     (by drop_frame) ?_
@@ -332,7 +332,7 @@ private theorem step_from_seed_to_hdr {pl : LinkPlacement} (hpl : FromSeedPlacem
           (by drop_frame))
       (by drop_frame)
 
-/-- `Carbon.ExecAt.stop_diverge_loop` non-termination at `pl.symAddr mlkemFromSeedSym`. -/
+/-- `AtomSep.ExecAt.stop_diverge_loop` non-termination at `pl.symAddr mlkemFromSeedSym`. -/
 theorem step_from_seed_diverge_execAt_of_onStop {onExit : ProcessOutcome → Prop} {onStop : State → Prop}
     {pl : LinkPlacement} (hpl : FromSeedPlacement pl) {rb : MachineRegs} {stackNeed : Nat}
     {dqSeed : Dfrac} {seed : List.Vector (BitVec 8) 64}
@@ -573,10 +573,7 @@ theorem mlkem768_decapsulate_reaches_stuck {onExit : ProcessOutcome → Prop} {p
     ptsToUninit sretPtr 2400 ∗ ptsTo seedPtr dqSeed seed.toList
   post := fun _ _ => ptsTo sretPtr .full (K.keyPair seed).toList ∗ ptsTo seedPtr dqSeed seed.toList
 
-@[simp] theorem mlkemFromSeedUncondCallSpec_frameX16 (K : MlKem) (s sr : BitVec 64) (dq : Dfrac) (sd : List.Vector (BitVec 8) 64) (sn : Nat) :
-    (mlkemFromSeedUncondCallSpec K s sr dq sd sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem mlkemFromSeedUncondCallSpec_frameX30 (K : MlKem) (s sr : BitVec 64) (dq : Dfrac) (sd : List.Vector (BitVec 8) 64) (sn : Nat) :
-    (mlkemFromSeedUncondCallSpec K s sr dq sd sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mlkemFromSeedUncondCallSpec
 
 /-- Unconditional (`SampleNttExcuseCtx`-backed) `encapsulate1` call specification (`rfl`-identical to
 `Incremental768.mlkemEncaps1UncondCallSpec`). -/
@@ -591,12 +588,7 @@ theorem mlkem768_decapsulate_reaches_stuck {onExit : ProcessOutcome → Prop} {p
     ptsToUninit sretPtr 961 ∗ ptsToUninit esPtr 2080 ∗ ptsToUninit ssPtr 32 ∗ ptsTo hdrPtr dqHdr hdr ∗ ptsTo randPtr dqRand rand.toList
   post := fun _ _ => MlkemEncaps1OutOwn sretPtr esPtr ssPtr (K.encaps1 hdr rand) ∗ ptsTo hdrPtr dqHdr hdr ∗ ptsTo randPtr dqRand rand.toList
 
-@[simp] theorem mlkemEncaps1UncondCallSpec_frameX16 (K : MlKem) (hp rp ep sp srp : BitVec 64)
-    (dq1 dq2 : Dfrac) (hdr : List (BitVec 8)) (rand : List.Vector (BitVec 8) 32) (sn : Nat) :
-    (mlkemEncaps1UncondCallSpec K hp rp ep sp srp dq1 dq2 hdr rand sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem mlkemEncaps1UncondCallSpec_frameX30 (K : MlKem) (hp rp ep sp srp : BitVec 64)
-    (dq1 dq2 : Dfrac) (hdr : List (BitVec 8)) (rand : List.Vector (BitVec 8) 32) (sn : Nat) :
-    (mlkemEncaps1UncondCallSpec K hp rp ep sp srp dq1 dq2 hdr rand sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mlkemEncaps1UncondCallSpec
 
 section UncondSymOk
 attribute [local irreducible] mlkem768Incremental

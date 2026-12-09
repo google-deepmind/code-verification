@@ -28,7 +28,7 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.ScalarWideBase
 
 open Arm64 (zipSimdLanes)
-open Carbon (Dfrac ptsTo ptsToU64)
+open AtomSep (Dfrac ptsTo ptsToU64)
 open VerifiedLibraries.Common (edOrderL leBytesToNat natToLeBytes)
 open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec (leBytesToNat_cons)
 open LibsignalBinary.Proofs.Crypto.Curve25519.Scalar52Base (
@@ -148,10 +148,10 @@ theorem ptsTo_leBytes64_x8 (ptr : BitVec 64) (dq : Dfrac)
      ptsToU64 (ptr + 48#64) dq w6 ∗ ptsToU64 (ptr + 56#64) dq w7) := by
   have hl : ∀ v : BitVec 64, (Arm64.leBytes64 v).length = 8 := fun _ => by simp [Arm64.leBytes64]
   dsimp only [ptsToU64]
-  rw [Carbon.ptsTo_append (by simp [hl]), hl, Carbon.ptsTo_append (by simp [hl]), hl,
-      Carbon.ptsTo_append (by simp [hl]), hl, Carbon.ptsTo_append (by simp [hl]), hl,
-      Carbon.ptsTo_append (by simp [hl]), hl, Carbon.ptsTo_append (by simp [hl]), hl,
-      Carbon.ptsTo_append (by simp [hl]), hl]
+  rw [AtomSep.ptsTo_append (by simp [hl]), hl, AtomSep.ptsTo_append (by simp [hl]), hl,
+      AtomSep.ptsTo_append (by simp [hl]), hl, AtomSep.ptsTo_append (by simp [hl]), hl,
+      AtomSep.ptsTo_append (by simp [hl]), hl, AtomSep.ptsTo_append (by simp [hl]), hl,
+      AtomSep.ptsTo_append (by simp [hl]), hl]
   simp only [BitVec.add_assoc]; rfl
 
 /-! ## 2. `wideLoW64`, `wideHiW64`, Limb Bounds, & `leBytesToNat` Decomposition -/
@@ -345,14 +345,14 @@ theorem leBytesToNat_leBytes64_x8_eq (w0 w1 w2 w3 w4 w5 w6 w7 : BitVec 64) :
 /-! ## 3. Exact Hardware Unpacking Lemmas Matching `0x018 .. 0x1ec` (`hwWide_*`) -/
 
 private theorem readSlice_leBytes64_byte (w : BitVec 64) (j : Nat) (hj : j < 8) :
-    (Carbon.Pure.readSlice (Arm64.leBytes64 w) j 1).getD 0 0#8 = BitVec.extractLsb' (8 * j) 8 w := by
+    (AtomSep.Pure.readSlice (Arm64.leBytes64 w) j 1).getD 0 0#8 = BitVec.extractLsb' (8 * j) 8 w := by
   rcases (by omega : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7) with
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
 
 private theorem byte_sh_eq_and (w : BitVec 64) (j sh : Nat) (mask : BitVec 64)
     (hj : j < 8) (hsh : sh = 8 * j)
     (hm : ∀ i : Fin 64, mask.getLsbD i.val = decide (sh ≤ i.val ∧ i.val < sh + 8)) :
-    BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w) j 1).getD 0 0#8) <<< sh =
+    BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w) j 1).getD 0 0#8) <<< sh =
       w &&& mask := by
   subst hsh
   rw [readSlice_leBytes64_byte w j hj]
@@ -377,14 +377,14 @@ private theorem byte_sh_eq_and (w : BitVec 64) (j sh : Nat) (mask : BitVec 64)
     simp
 
 private theorem byte0_eq_and (w : BitVec 64) :
-    BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w) 0 1).getD 0 0#8) =
+    BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w) 0 1).getD 0 0#8) =
       w &&& 0xff#64 := by
   simpa using byte_sh_eq_and w 0 0 0xff#64 (by decide) rfl (by decide)
 
 private theorem bfi_byte_eq_and (w : BitVec 64) (j sh : Nat) (mask : BitVec 64)
     (hj : j < 8) (hsh : sh = 8 * j)
     (hm : ∀ i : Fin 64, mask.getLsbD i.val = decide (sh ≤ i.val ∧ i.val < sh + 8)) :
-    (BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w) j 1).getD 0 0#8) &&&
+    (BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w) j 1).getD 0 0#8) &&&
       BitVec.ofNat 64 (Nat.shiftLeft 1 8 - 1)) <<< sh = w &&& mask := by
   have hall : ∀ b : BitVec 8,
       (BitVec.zeroExtend 64 b &&& BitVec.ofNat 64 (Nat.shiftLeft 1 8 - 1)) =
@@ -420,7 +420,7 @@ private theorem zext_extract0_eq_and (w mask : BitVec 64) (len : Nat)
   · rw [decide_eq_false hkl]; simp
 
 private theorem word32_eq_and (w : BitVec 64) :
-    BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w) 0 4) 0) =
+    BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w) 0 4) 0) =
       w &&& 0xffff_ffff#64 := by
   change BitVec.zeroExtend 64 (BitVec.extractLsb' 24 8 w ++ BitVec.extractLsb' 16 8 w ++
     BitVec.extractLsb' 8 8 w ++ BitVec.extractLsb' 0 8 w) = w &&& 0xffff_ffff#64
@@ -429,7 +429,7 @@ private theorem word32_eq_and (w : BitVec 64) :
   exact zext_extract0_eq_and w 0xffff_ffff#64 32 (by decide)
 
 private theorem word16_eq_and (w : BitVec 64) :
-    BitVec.zeroExtend 64 (Arm64.word16OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w) 0 2) 0) =
+    BitVec.zeroExtend 64 (Arm64.word16OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w) 0 2) 0) =
       w &&& 0xffff#64 := by
   change BitVec.zeroExtend 64 (BitVec.extractLsb' 8 8 w ++ BitVec.extractLsb' 0 8 w) = w &&& 0xffff#64
   rw [append_extractLsb' w 8 8 0 8 rfl]; exact zext_extract0_eq_and w 0xffff#64 16 (by decide)
@@ -480,10 +480,10 @@ private theorem extr_unmasked_eq (hi lo mHi mLo : BitVec 64) (sh : Nat)
           BitVec.getLsbD_of_ge hi (sh + k - 64) (by omega)]; simp
 
 theorem hwWide_lo_l0 (w0 w1 w2 w3 w4 : BitVec 64) :
-    ((BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w0) 0 4) 0) |||
-      BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w0) 4 1).getD 0 0#8) <<< 32 |||
-      BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w0) 5 1).getD 0 0#8) <<< 40 |||
-      BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w0) 6 1).getD 0 0#8) <<< 48) &&&
+    ((BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w0) 0 4) 0) |||
+      BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w0) 4 1).getD 0 0#8) <<< 32 |||
+      BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w0) 5 1).getD 0 0#8) <<< 40 |||
+      BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w0) 6 1).getD 0 0#8) <<< 48) &&&
       4503599627370495#64) = (wideLoW64 w0 w1 w2 w3 w4).l0 := by
   rw [word32_eq_and,
       byte_sh_eq_and w0 4 32 0xff_0000_0000#64 (by decide) rfl (by decide),
@@ -494,13 +494,13 @@ theorem hwWide_lo_l0 (w0 w1 w2 w3 w4 : BitVec 64) :
 
 theorem hwWide_lo_l1 (w0 w1 w2 w3 w4 : BitVec 64) :
     (BitVec.truncate 64
-      (((BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w1) 0 4) 0) |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w1) 4 1).getD 0 0#8) <<< 32) ++
-        (BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w0) 0 4) 0) |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w0) 4 1).getD 0 0#8) <<< 32 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w0) 5 1).getD 0 0#8) <<< 40 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w0) 6 1).getD 0 0#8) <<< 48 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w0) 7 1).getD 0 0#8) <<< 56)) >>> 52) &&&
+      (((BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w1) 0 4) 0) |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w1) 4 1).getD 0 0#8) <<< 32) ++
+        (BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w0) 0 4) 0) |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w0) 4 1).getD 0 0#8) <<< 32 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w0) 5 1).getD 0 0#8) <<< 40 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w0) 6 1).getD 0 0#8) <<< 48 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w0) 7 1).getD 0 0#8) <<< 56)) >>> 52) &&&
       4503599627370495#64) = (wideLoW64 w0 w1 w2 w3 w4).l1 := by
   rw [word32_eq_and, word32_eq_and,
       byte_sh_eq_and w1 4 32 0xff_0000_0000#64 (by decide) rfl (by decide),
@@ -513,10 +513,10 @@ theorem hwWide_lo_l1 (w0 w1 w2 w3 w4 : BitVec 64) :
 
 theorem hwWide_lo_l2 (w0 w1 w2 w3 w4 : BitVec 64) :
     (BitVec.truncate 64
-      ((BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w2) 0 4) 0) ++
-        (BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w1) 5 1).getD 0 0#8) <<< 40 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w1) 6 1).getD 0 0#8) <<< 48 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w1) 7 1).getD 0 0#8) <<< 56)) >>> 40) &&&
+      ((BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w2) 0 4) 0) ++
+        (BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w1) 5 1).getD 0 0#8) <<< 40 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w1) 6 1).getD 0 0#8) <<< 48 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w1) 7 1).getD 0 0#8) <<< 56)) >>> 40) &&&
       4503599627370495#64) = (wideLoW64 w0 w1 w2 w3 w4).l2 := by
   rw [word32_eq_and,
       byte_sh_eq_and w1 5 40 0xff00_0000_0000#64 (by decide) rfl (by decide),
@@ -527,12 +527,12 @@ theorem hwWide_lo_l2 (w0 w1 w2 w3 w4 : BitVec 64) :
 
 theorem hwWide_lo_l3 (w0 w1 w2 w3 w4 : BitVec 64) :
     (BitVec.truncate 64
-      ((BitVec.zeroExtend 64 (Arm64.word16OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w3) 0 2) 0) ++
-        (BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w2) 5 1).getD 0 0#8) <<< 40 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w2) 4 1).getD 0 0#8) <<< 32 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w2) 6 1).getD 0 0#8) <<< 48 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w2) 7 1).getD 0 0#8) <<< 56 |||
-         BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w2) 0 4) 0))) >>> 28)) =
+      ((BitVec.zeroExtend 64 (Arm64.word16OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w3) 0 2) 0) ++
+        (BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w2) 5 1).getD 0 0#8) <<< 40 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w2) 4 1).getD 0 0#8) <<< 32 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w2) 6 1).getD 0 0#8) <<< 48 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w2) 7 1).getD 0 0#8) <<< 56 |||
+         BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w2) 0 4) 0))) >>> 28)) =
     (wideLoW64 w0 w1 w2 w3 w4).l3 := by
   rw [word16_eq_and, word32_eq_and,
       byte_sh_eq_and w2 5 40 0xff00_0000_0000#64 (by decide) rfl (by decide),
@@ -544,13 +544,13 @@ theorem hwWide_lo_l3 (w0 w1 w2 w3 w4 : BitVec 64) :
 
 theorem hwWide_lo_l4 (w0 w1 w2 w3 w4 : BitVec 64) :
     (BitVec.truncate 64
-      ((BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w4) 0 1).getD 0 0#8) ++
-        (BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w3) 2 1).getD 0 0#8) <<< 16 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w3) 3 1).getD 0 0#8) <<< 24 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w3) 4 1).getD 0 0#8) <<< 32 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w3) 5 1).getD 0 0#8) <<< 40 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w3) 6 1).getD 0 0#8) <<< 48 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w3) 7 1).getD 0 0#8) <<< 56)) >>> 16) &&&
+      ((BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w4) 0 1).getD 0 0#8) ++
+        (BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w3) 2 1).getD 0 0#8) <<< 16 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w3) 3 1).getD 0 0#8) <<< 24 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w3) 4 1).getD 0 0#8) <<< 32 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w3) 5 1).getD 0 0#8) <<< 40 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w3) 6 1).getD 0 0#8) <<< 48 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w3) 7 1).getD 0 0#8) <<< 56)) >>> 16) &&&
       4503599627370495#64) = (wideLoW64 w0 w1 w2 w3 w4).l4 := by
   rw [byte0_eq_and,
       byte_sh_eq_and w3 2 16 0xff_0000#64 (by decide) rfl (by decide),
@@ -563,13 +563,13 @@ theorem hwWide_lo_l4 (w0 w1 w2 w3 w4 : BitVec 64) :
   exact extr_masked_eq w4 w3 _ _ 16 (by decide) (by decide) (by decide) (by decide)
 
 theorem hwWide_hi_l0 (w4 w5 w6 w7 : BitVec 64) :
-    ((BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w4) 6 1).getD 0 0#8) <<< 48 |||
-      BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w4) 5 1).getD 0 0#8) <<< 40 |||
-      BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w4) 0 1).getD 0 0#8) |||
-      (BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w4) 2 1).getD 0 0#8) <<< 16 |||
-       BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w4) 1 1).getD 0 0#8) <<< 8 |||
-       BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w4) 3 1).getD 0 0#8) <<< 24 |||
-       BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w4) 4 1).getD 0 0#8) <<< 32)) >>> 4) =
+    ((BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w4) 6 1).getD 0 0#8) <<< 48 |||
+      BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w4) 5 1).getD 0 0#8) <<< 40 |||
+      BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w4) 0 1).getD 0 0#8) |||
+      (BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w4) 2 1).getD 0 0#8) <<< 16 |||
+       BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w4) 1 1).getD 0 0#8) <<< 8 |||
+       BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w4) 3 1).getD 0 0#8) <<< 24 |||
+       BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w4) 4 1).getD 0 0#8) <<< 32)) >>> 4) =
     (wideHiW64 w4 w5 w6 w7).l0 := by
   rw [byte0_eq_and,
       byte_sh_eq_and w4 1 8 0xff00#64 (by decide) rfl (by decide),
@@ -597,12 +597,12 @@ theorem hwWide_hi_l0 (w4 w5 w6 w7 : BitVec 64) :
 
 theorem hwWide_hi_l1 (w4 w5 w6 w7 : BitVec 64) :
     (BitVec.truncate 64
-      ((((BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w5) 0 4) 0) |||
-          BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w5) 4 1).getD 0 0#8) <<< 32) &&&
+      ((((BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w5) 0 4) 0) |||
+          BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w5) 4 1).getD 0 0#8) <<< 32) &&&
          ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 8 - 1) <<< 40) |||
-         (BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w5) 5 1).getD 0 0#8) &&&
+         (BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w5) 5 1).getD 0 0#8) &&&
           BitVec.ofNat 64 (Nat.shiftLeft 1 8 - 1)) <<< 40) ++
-        BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w4) 7 1).getD 0 0#8) <<< 56) >>> 56) &&&
+        BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w4) 7 1).getD 0 0#8) <<< 56) >>> 56) &&&
       4503599627370495#64) = (wideHiW64 w4 w5 w6 w7).l1 := by
   rw [word32_eq_and,
       byte_sh_eq_and w5 4 32 0xff_0000_0000#64 (by decide) rfl (by decide),
@@ -613,10 +613,10 @@ theorem hwWide_hi_l1 (w4 w5 w6 w7 : BitVec 64) :
 
 theorem hwWide_hi_l2 (w4 w5 w6 w7 : BitVec 64) :
     (BitVec.truncate 64
-      ((BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w6) 0 4) 0) ++
-        (BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w5) 7 1).getD 0 0#8) <<< 56 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w5) 6 1).getD 0 0#8) <<< 48 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w5) 5 1).getD 0 0#8) <<< 40)) >>> 44)) =
+      ((BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w6) 0 4) 0) ++
+        (BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w5) 7 1).getD 0 0#8) <<< 56 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w5) 6 1).getD 0 0#8) <<< 48 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w5) 5 1).getD 0 0#8) <<< 40)) >>> 44)) =
     (wideHiW64 w4 w5 w6 w7).l2 := by
   rw [word32_eq_and,
       byte_sh_eq_and w5 7 56 0xff00_0000_0000_0000#64 (by decide) rfl (by decide),
@@ -637,14 +637,14 @@ theorem hwWide_hi_l3 (w4 w5 w6 w7 : BitVec 64) :
     (BitVec.truncate 64
       ((BitVec.zeroExtend 64
           (BitVec.truncate 32
-            (BitVec.zeroExtend 64 (Arm64.word16OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w7) 0 2) 0) |||
+            (BitVec.zeroExtend 64 (Arm64.word16OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w7) 0 2) 0) |||
              BitVec.zeroExtend 64
                (BitVec.truncate 32
-                 (BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w7) 2 1).getD 0 0#8) <<< 16)))) ++
-        (BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w6) 4 1).getD 0 0#8) <<< 32 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w6) 5 1).getD 0 0#8) <<< 40 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w6) 6 1).getD 0 0#8) <<< 48 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w6) 7 1).getD 0 0#8) <<< 56)) >>> 32) &&&
+                 (BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w7) 2 1).getD 0 0#8) <<< 16)))) ++
+        (BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w6) 4 1).getD 0 0#8) <<< 32 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w6) 5 1).getD 0 0#8) <<< 40 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w6) 6 1).getD 0 0#8) <<< 48 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w6) 7 1).getD 0 0#8) <<< 56)) >>> 32) &&&
       4503599627370495#64) = (wideHiW64 w4 w5 w6 w7).l3 := by
   rw [word16_eq_and,
       byte_sh_eq_and w7 2 16 0xff_0000#64 (by decide) rfl (by decide),
@@ -657,13 +657,13 @@ theorem hwWide_hi_l3 (w4 w5 w6 w7 : BitVec 64) :
   exact extr_masked_eq w7 w6 _ _ 32 (by decide) (by decide) (by decide) (by decide)
 
 theorem hwWide_hi_l4 (w4 w5 w6 w7 : BitVec 64) :
-    (((BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w7) 4 1).getD 0 0#8) <<< 32 |||
-       BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w7) 3 1).getD 0 0#8) <<< 24 |||
-       BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w7) 5 1).getD 0 0#8) <<< 40 |||
-       BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w7) 6 1).getD 0 0#8) <<< 48 |||
-       BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w7) 7 1).getD 0 0#8) <<< 56) &&&
+    (((BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w7) 4 1).getD 0 0#8) <<< 32 |||
+       BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w7) 3 1).getD 0 0#8) <<< 24 |||
+       BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w7) 5 1).getD 0 0#8) <<< 40 |||
+       BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w7) 6 1).getD 0 0#8) <<< 48 |||
+       BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w7) 7 1).getD 0 0#8) <<< 56) &&&
       ~~~(BitVec.ofNat 64 (Nat.shiftLeft 1 8 - 1) <<< 16) |||
-      (BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w7) 2 1).getD 0 0#8) &&&
+      (BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w7) 2 1).getD 0 0#8) &&&
        BitVec.ofNat 64 (Nat.shiftLeft 1 8 - 1)) <<< 16) >>> 20) =
     (wideHiW64 w4 w5 w6 w7).l4 := by
   rw [byte_sh_eq_and w7 4 32 0xff_0000_0000#64 (by decide) rfl (by decide),
@@ -804,21 +804,21 @@ private theorem append_zero64_mask64_trunc64 (x : BitVec 64) :
   simp [hk, hm ⟨k, hk⟩]
 
 private theorem lane64_append64_0 (hi lo : BitVec 64) :
-    Carbon.Pure.lane64 (hi ++ lo) 0 = lo := by
+    AtomSep.Pure.lane64 (hi ++ lo) 0 = lo := by
   apply BitVec.eq_of_getLsbD_eq; intro k hk
-  rw [Carbon.Pure.getLsbD_lane64 _ 0 k hk, Nat.zero_mul, Nat.zero_add, BitVec.getLsbD_append]
+  rw [AtomSep.Pure.getLsbD_lane64 _ 0 k hk, Nat.zero_mul, Nat.zero_add, BitVec.getLsbD_append]
   simp [hk]
 
 private theorem lane64_append64_1 (hi lo : BitVec 64) :
-    Carbon.Pure.lane64 (hi ++ lo) 1 = hi := by
+    AtomSep.Pure.lane64 (hi ++ lo) 1 = hi := by
   apply BitVec.eq_of_getLsbD_eq; intro k hk
-  rw [Carbon.Pure.getLsbD_lane64 _ 1 k hk, Nat.one_mul, BitVec.getLsbD_append]
+  rw [AtomSep.Pure.getLsbD_lane64 _ 1 k hk, Nat.one_mul, BitVec.getLsbD_append]
   simp [show ¬(64 + k < 64) by omega]
 
 private theorem eq_append_of_lane64 {v : BitVec 128} {hi lo : BitVec 64}
-    (h0 : Carbon.Pure.lane64 v 0 = lo) (h1 : Carbon.Pure.lane64 v 1 = hi) :
+    (h0 : AtomSep.Pure.lane64 v 0 = lo) (h1 : AtomSep.Pure.lane64 v 1 = hi) :
     v = hi ++ lo := by
-  apply Carbon.Pure.eq_of_lane64_eq; intro i hi2
+  apply AtomSep.Pure.eq_of_lane64_eq; intro i hi2
   rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl
   · rw [h0, lane64_append64_0]
   · rw [h1, lane64_append64_1]
@@ -860,21 +860,21 @@ theorem wide_uzp1_trees_eq_packedList (s0 s1 s2 s3 s4 : BitVec 64) :
     let seam01 := ((s0 >>> 48 &&& 15#64) ||| (s1 <<< 4))
     let seam23 := ((s2 >>> 48 &&& 15#64) ||| (s3 <<< 4))
     Arm64.leBytes128
-      (Carbon.Pure.simdUzp1_8
-        (Carbon.Pure.simdUzp1_16
-          (Carbon.Pure.simdUzp1_32 ((s0 >>> 8) ++ s0) ((s0 >>> 24) ++ (s0 >>> 16)))
-          (Carbon.Pure.simdUzp1_32 ((s0 >>> 40) ++ (s0 >>> 32)) ((s1 >>> 4) ++ seam01)))
-        (Carbon.Pure.simdUzp1_16
-          (Carbon.Pure.simdUzp1_32 ((s1 >>> 20) ++ (s1 >>> 12)) ((s1 >>> 36) ++ (s1 >>> 28)))
-          (Carbon.Pure.simdUzp1_32 (s2 ++ (s1 >>> 44)) ((s2 >>> 16) ++ (s2 >>> 8))))) ++
+      (AtomSep.Pure.simdUzp1_8
+        (AtomSep.Pure.simdUzp1_16
+          (AtomSep.Pure.simdUzp1_32 ((s0 >>> 8) ++ s0) ((s0 >>> 24) ++ (s0 >>> 16)))
+          (AtomSep.Pure.simdUzp1_32 ((s0 >>> 40) ++ (s0 >>> 32)) ((s1 >>> 4) ++ seam01)))
+        (AtomSep.Pure.simdUzp1_16
+          (AtomSep.Pure.simdUzp1_32 ((s1 >>> 20) ++ (s1 >>> 12)) ((s1 >>> 36) ++ (s1 >>> 28)))
+          (AtomSep.Pure.simdUzp1_32 (s2 ++ (s1 >>> 44)) ((s2 >>> 16) ++ (s2 >>> 8))))) ++
     Arm64.leBytes128
-      (Carbon.Pure.simdUzp1_8
-        (Carbon.Pure.simdUzp1_16
-          (Carbon.Pure.simdUzp1_32 ((s2 >>> 32) ++ (s2 >>> 24)) (seam23 ++ (s2 >>> 40)))
-          (Carbon.Pure.simdUzp1_32 ((s3 >>> 12) ++ (s3 >>> 4)) ((s3 >>> 28) ++ (s3 >>> 20))))
-        (Carbon.Pure.simdUzp1_16
-          (Carbon.Pure.simdUzp1_32 ((s3 >>> 44) ++ (s3 >>> 36)) ((s4 >>> 8) ++ s4))
-          (Carbon.Pure.simdUzp1_32 ((s4 >>> 24) ++ (s4 >>> 16)) ((s4 >>> 40) ++ (s4 >>> 32))))) =
+      (AtomSep.Pure.simdUzp1_8
+        (AtomSep.Pure.simdUzp1_16
+          (AtomSep.Pure.simdUzp1_32 ((s2 >>> 32) ++ (s2 >>> 24)) (seam23 ++ (s2 >>> 40)))
+          (AtomSep.Pure.simdUzp1_32 ((s3 >>> 12) ++ (s3 >>> 4)) ((s3 >>> 28) ++ (s3 >>> 20))))
+        (AtomSep.Pure.simdUzp1_16
+          (AtomSep.Pure.simdUzp1_32 ((s3 >>> 44) ++ (s3 >>> 36)) ((s4 >>> 8) ++ s4))
+          (AtomSep.Pure.simdUzp1_32 ((s4 >>> 24) ++ (s4 >>> 16)) ((s4 >>> 40) ++ (s4 >>> 32))))) =
     scalar52PackedList ⟨s0, s1, s2, s3, s4⟩ := by
   intro seam01 seam23
   rw [uzp1_tree_leBytes128, uzp1_tree_leBytes128]

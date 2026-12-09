@@ -90,7 +90,8 @@ theorem fillList_keys {α : Type} [BEq α] {known : List (α × DRKey)}
   induction keys generalizing m with
   | nil =>
     simp only [fillList, mem_support_pure_iff] at hm
-    subst hm; rfl
+    subst hm
+    rfl
   | cons x xs ih =>
     unfold fillList at hm
     simp only [mem_support_bind_iff] at hm
@@ -240,7 +241,8 @@ theorem fillList_update_known {α : Type} [BEq α] [LawfulBEq α]
     · subst hxy
       rw [fillList]
       have hHead : ∀ dk, ((y, dk) :: known).find? (fun p => p.1 == y) = some (y, dk) := by
-        intro dk; simp
+        intro dk
+        simp
       simp only [hNone, bind_assoc, pure_bind]
       refine (evalDistEq_bind_bind_swap (fillList known ys) sampleDRKey96 _).trans ?_
       refine evalDistEq_bind_right_of_mem_support _ fun dk _ => ?_
@@ -263,7 +265,8 @@ theorem fillList_update_known {α : Type} [BEq α] [LawfulBEq α]
       | some p =>
         simp only [bind_assoc, pure_bind]
         have hKnownY : ∀ dk, ((x, dk) :: known).find? (fun q => q.1 == y) = some p := by
-          intro dk; simp [hBeqSym, hKy]
+          intro dk
+          simp [hBeqSym, hKy]
         have hLhs :
             (fillList known ys >>= fun rest =>
               pure (((((y, p.2) :: rest).find? (fun q => q.1 == x)).map Prod.snd).getD default,
@@ -282,7 +285,8 @@ theorem fillList_update_known {α : Type} [BEq α] [LawfulBEq α]
       | none =>
         simp only [bind_assoc, pure_bind]
         have hKnownY : ∀ dk, ((x, dk) :: known).find? (fun q => q.1 == y) = none := by
-          intro dk; simp [hBeqSym, hKy]
+          intro dk
+          simp [hBeqSym, hKy]
         have hLhs :
             (fillList known ys >>= fun rest =>
               sampleDRKey96 >>= fun dky =>
@@ -551,11 +555,13 @@ private theorem isDeadReal_imp_not_clean {S : Setup} (P : Primitives) (tbl : Hnd
     unfold keyIndPartner at hs0Part
     simp only [Bool.and_eq_true, beq_iff_eq] at hs0Part
     have hPkEq : (tbl.kemKeys b0).1 = (tbl.kemKeys (spkFlatIdx S kB j)).1 := by
-      rw [← hPk0, ← hRespPk]; exact hs0Part.1.2
+      rw [← hPk0, ← hRespPk]
+      exact hs0Part.1.2
     have hbEq : b0 = spkFlatIdx S kB j := hasPkCollision_eq_false_imp hNoPk hPkEq
     subst hbEq
     have hCtR : kemCtAt P tbl (spkFlatIdx S kB j) sSlot0 = some r.hdr.kemCt := by
-      rw [← hs0Part.2]; exact hCt0
+      rw [← hs0Part.2]
+      exact hCt0
     have hTagR : respTagSlot? P tbl r.sid r.hdr.kemCt = some sSlot0 := by
       unfold respTagSlot?
       rw [hRespId]
@@ -563,7 +569,8 @@ private theorem isDeadReal_imp_not_clean {S : Setup} (P : Primitives) (tbl : Hnd
     rcases hBadR with (((hNS | hRev) | hNone) | ⟨s, hsMem, hPart, hSBad⟩) | ⟨s, hsMem, hSlotEq, hNPq⟩
     · exact absurd hSendHon (by rw [hNS]; decide)
     · exact absurd hRev (by rw [hNotRev]; decide)
-    · rw [hTagR] at hNone; simp at hNone
+    · rw [hTagR] at hNone
+      simp at hNone
     · have hsOk := hPartnerClause s hsMem
       simp only [hPart, Bool.true_eq_false, false_or] at hsOk
       unfold keyIndInitCorruptionClause at hsOk
@@ -585,8 +592,10 @@ private theorem isDeadReal_imp_not_clean {S : Setup} (P : Primitives) (tbl : Hnd
           rcases List.mem_cons.mp hsMem with rfl | hs' <;>
             rcases List.mem_cons.mp hs0Mem with rfl | hs0'
           · rfl
-          · exfalso; exact hNodup.1 (List.mem_map.mpr ⟨s0, hs0', hSidEq.symm⟩)
-          · exfalso; exact hNodup.1 (List.mem_map.mpr ⟨s, hs', hSidEq⟩)
+          · exfalso
+            exact hNodup.1 (List.mem_map.mpr ⟨s0, hs0', hSidEq.symm⟩)
+          · exfalso
+            exact hNodup.1 (List.mem_map.mpr ⟨s, hs', hSidEq⟩)
           · exact ih hNodup.2 hs' hs0'
       rw [hSEq] at hNPq
       exact absurd hs0Ok.2.2 (by rw [hNPq]; decide)
@@ -621,43 +630,83 @@ private theorem isDeadReal_mono_of_lists {S : Setup} (P : Primitives) (tbl : Hnd
     obtain ⟨s', hs'Mem, _, h1, h2, h3, h4, h5, hF, hPq, hT, hRev⟩ := hInit s hsMem
     refine ⟨s', hs'Mem, hT hsTest, ?_⟩
     rcases hBadS with ((hNF | hNPq) | hSRev) | ⟨r, hrMem, hPart, hRBad⟩
-    · left; left; left; rw [hF]; exact hNF
-    · left; left; right; rw [hPq]; exact hNPq
-    · left; right; exact hRev hSRev
+    · left
+      left
+      left
+      rw [hF]
+      exact hNF
+    · left
+      left
+      right
+      rw [hPq]
+      exact hNPq
+    · left
+      right
+      exact hRev hSRev
     · right
       obtain ⟨r', hr'Mem, _, h6, h7, h8, h9, h10, hSH, _, hRRev⟩ := hResp r hrMem
       refine ⟨r', hr'Mem, ?_, ?_⟩
-      · rw [hPartEq h1 h2 h3 h4 h5 h6 h7 h8 h9 h10]; exact hPart
+      · rw [hPartEq h1 h2 h3 h4 h5 h6 h7 h8 h9 h10]
+        exact hPart
       · rcases hRBad with hNS | hRR
-        · left; rw [hSH]; exact hNS
-        · right; exact hRRev hRR
+        · left
+          rw [hSH]
+          exact hNS
+        · right
+          exact hRRev hRR
   · right
     obtain ⟨r', hr'Mem, hRid, h6, h7, h8, h9, h10, hSH, hRT, hRRev⟩ := hResp r hrMem
     refine ⟨r', hr'Mem, hRT hrTest, ?_⟩
     rcases hBadR with (((hNS | hRR) | hNone) | ⟨s, hsMem, hPart, hSBad⟩) | ⟨s, hsMem, hSlot, hNPq⟩
-    · left; left; left; left; rw [hSH]; exact hNS
-    · left; left; left; right; exact hRRev hRR
-    · left; left; right; rw [hRid, h10]; exact hNone
-    · left; right
+    · left
+      left
+      left
+      left
+      rw [hSH]
+      exact hNS
+    · left
+      left
+      left
+      right
+      exact hRRev hRR
+    · left
+      left
+      right
+      rw [hRid, h10]
+      exact hNone
+    · left
+      right
       obtain ⟨s', hs'Mem, _, h1, h2, h3, h4, h5, hF, hPq, _, hSRev⟩ := hInit s hsMem
       refine ⟨s', hs'Mem, ?_, ?_⟩
-      · rw [hPartEq h1 h2 h3 h4 h5 h6 h7 h8 h9 h10]; exact hPart
+      · rw [hPartEq h1 h2 h3 h4 h5 h6 h7 h8 h9 h10]
+        exact hPart
       · rcases hSBad with (hSR | hNF) | hNPq
-        · left; left; exact hSRev hSR
-        · left; right; rw [hF]; exact hNF
-        · right; rw [hPq]; exact hNPq
+        · left
+          left
+          exact hSRev hSR
+        · left
+          right
+          rw [hF]
+          exact hNF
+        · right
+          rw [hPq]
+          exact hNPq
     · right
       obtain ⟨s', hs'Mem, hSid, _, _, _, _, _, _, hPq, _, _⟩ := hInit s hsMem
       refine ⟨s', hs'Mem, ?_, ?_⟩
-      · rw [hSid, hRid, h10]; exact hSlot
-      · rw [hPq]; exact hNPq
+      · rw [hSid, hRid, h10]
+        exact hSlot
+      · rw [hPq]
+        exact hNPq
 
 private theorem isDeadReal_mono_same {S : Setup} (P : Primitives) (tbl : HndlTables S)
     {st st' : KeyIndState S}
     (hs : st'.sessions = st.sessions) (hr : st'.respSessions = st.respSessions)
     (hDead : isDeadReal P tbl st = true) :
     isDeadReal P tbl st' = true := by
-  unfold isDeadReal at hDead ⊢; rw [hs, hr]; exact hDead
+  unfold isDeadReal at hDead ⊢
+  rw [hs, hr]
+  exact hDead
 
 private theorem isDeadReal_mono_cons_init {S : Setup} (P : Primitives) (tbl : HndlTables S)
     {st st' : KeyIndState S} {e : KeyIndInitiatorEntry S}
@@ -688,12 +737,14 @@ private theorem recordKeyIndResp_preserves_dead_and_clean {S : Setup} (P : Primi
   cases hF : st.sessions.find? (fun s => keyIndPartner P s r0) with
   | some s =>
     simp only [hF, StateT.run_set, mem_support_pure_iff] at hp
-    rw [hp]; exact ⟨rfl, rfl, s.drKeyRand, rfl⟩
+    rw [hp]
+    exact ⟨rfl, rfl, s.drKeyRand, rfl⟩
   | none =>
     simp only [hF, StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
       mem_support_bind_iff, mem_support_pure_iff] at hp
     rcases hp with ⟨dk, _, hEq⟩
-    rw [hEq]; exact ⟨rfl, rfl, dk.1, rfl⟩
+    rw [hEq]
+    exact ⟨rfl, rfl, dk.1, rfl⟩
 
 private theorem hndlPrfHybridInitiate_preserves_dead_and_clean {S : Setup} (P : Primitives)
     (tbl : HndlTables S) (sid : SessionId S) (u : Fin S.N_id) (sSlot : Fin S.N_send_tot)
@@ -773,11 +824,14 @@ private theorem hndlPrfHybridInitiate_preserves_dead_and_clean {S : Setup} (P : 
         rcases List.mem_map.mp hMem with ⟨e, he, hEq⟩
         have hTrue : pst.base.sessions.any (fun e => e.sid == sid) = true :=
           List.any_eq_true.mpr ⟨e, he, beq_iff_eq.mpr hEq⟩
-        rw [hAny] at hTrue; exact Bool.false_ne_true hTrue
+        rw [hAny] at hTrue
+        exact Bool.false_ne_true hTrue
       refine ⟨by rw [hBaseEq]; exact hInv.spk_pk, ?_, ?_, by rw [hBaseEq]; exact hInv.resp_pk⟩
-      · rw [hBaseEq]; dsimp only
+      · rw [hBaseEq]
+        dsimp only
         exact List.nodup_cons.mpr ⟨hNotMem, hInv.sess_nodup⟩
-      · rw [hBaseEq]; dsimp only
+      · rw [hBaseEq]
+        dsimp only
         intro s hsMem hsPq
         rcases List.mem_cons.mp hsMem with rfl | hs'
         · obtain ⟨b, hPk, hCt⟩ := hPq hsPq hInv
@@ -788,19 +842,24 @@ private theorem hndlPrfHybridInitiate_preserves_dead_and_clean {S : Setup} (P : 
   cases hAny : pst.base.sessions.any (fun e => e.sid == sid)
   · simp only [hAny, Bool.false_eq_true, ↓reduceIte] at hp
     cases hP : pst.base.principals.find? (fun (idx, _) => idx == u.val) with
-    | none => simp only [hP, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
+    | none =>
+      simp only [hP, StateT.run_pure, mem_support_pure_iff] at hp
+      rw [hp]
+      exact ⟨id, id⟩
     | some uP =>
       simp only [hP] at hp
       cases hKosk : koskBundleOk P pst.base.principals pst.base.spkBundles pst.base.opkEntries pst.base.advKeys bundle
       · simp only [hKosk, Bool.not_false, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
-        rw [hp]; exact ⟨id, id⟩
+        rw [hp]
+        exact ⟨id, id⟩
       · simp only [hKosk, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp
         by_cases hSig : (P.sigVerify (resolveSigPk P pst.base.principals bundle.ikB)
             (encodeEC bundle.spkB) bundle.spkSig &&
             P.sigVerify (resolveSigPk P pst.base.principals bundle.ikB)
               (encodeKEM bundle.pqspkB) bundle.pqspkSig) = false
         · simp only [hSig, Bool.not_false, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
-          rw [hp]; exact ⟨id, id⟩
+          rw [hp]
+          exact ⟨id, id⟩
         · have hSigT := Bool.eq_true_of_not_eq_false hSig
           simp only [hSigT, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp
           cases hHon : findHonestBundleIdx S pst.base.spkBundles bundle.pqspkB with
@@ -809,7 +868,10 @@ private theorem hndlPrfHybridInitiate_preserves_dead_and_clean {S : Setup} (P : 
               bind_assoc, pure_bind, mem_support_bind_iff] at hp
             rcases hp with ⟨coins, _, hp⟩
             cases hEnc : P.kemEncaps bundle.pqspkB coins with
-            | none => simp only [hEnc, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
+            | none =>
+              simp only [hEnc, StateT.run_pure, mem_support_pure_iff] at hp
+              rw [hp]
+              exact ⟨id, id⟩
             | some res =>
               simp only [hEnc] at hp
               refine hFinish _ res.2 pst.prfCache ?_ hAny hp
@@ -835,7 +897,10 @@ private theorem hndlPrfHybridInitiate_preserves_dead_and_clean {S : Setup} (P : 
           | some bIdx =>
             simp only [hHon] at hp
             cases hEnc : P.kemEncaps bundle.pqspkB (tbl.kemCoins (pairFlatIdx S bIdx sSlot)) with
-            | none => simp only [hEnc, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
+            | none =>
+              simp only [hEnc, StateT.run_pure, mem_support_pure_iff] at hp
+              rw [hp]
+              exact ⟨id, id⟩
             | some res =>
               have hlt : (pairFlatIdx S bIdx sSlot).val < S.N_spk_tot * S.N_send_tot :=
                 (pairFlatIdx S bIdx sSlot).isLt
@@ -859,8 +924,11 @@ private theorem hndlPrfHybridInitiate_preserves_dead_and_clean {S : Setup} (P : 
                   rw [← hEqPk, hTablePk, hHon]
                 refine ⟨bIdx, hPkB, ?_⟩
                 unfold kemCtAt kemEncAt
-                rw [← hPkB, hEnc]; rfl
-  · simp only [hAny, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
+                rw [← hPkB, hEnc]
+                rfl
+  · simp only [hAny, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
+    rw [hp]
+    exact ⟨id, id⟩
 
 private theorem hndlPrfHybridImpl_preserves_dead_and_clean {S : Setup} (P : Primitives)
     (tbl : HndlTables S) (q : KeyIndQuery S) (pst : HndlPrfState S)
@@ -868,229 +936,214 @@ private theorem hndlPrfHybridImpl_preserves_dead_and_clean {S : Setup} (P : Prim
     (hp : p ∈ support ((hndlPrfHybridImpl S P (S.N_spk_tot * S.N_send_tot) tbl q).run pst)) :
     (isDeadReal P tbl pst.base = true → isDeadReal P tbl p.2.base = true) ∧
     (CleanInv S P tbl pst.base → CleanInv S P tbl p.2.base) := by
+  have hSameBase : ∀ st', p.2.base = st' → st'.sessions = pst.base.sessions →
+      st'.respSessions = pst.base.respSessions → st'.spkBundles = pst.base.spkBundles →
+      (isDeadReal P tbl pst.base = true → isDeadReal P tbl p.2.base = true) ∧
+      (CleanInv S P tbl pst.base → CleanInv S P tbl p.2.base) := fun st' hEq hS hR hSpk => by
+    rw [hEq]
+    exact ⟨fun hD => isDeadReal_mono_same P tbl hS hR hD,
+      fun hI => ⟨hSpk ▸ hI.spk_pk, hS ▸ hI.sess_nodup, hS ▸ hI.init_hon, hR ▸ hI.resp_pk⟩⟩
+  have hAcceptTail : ∀ (kB : Fin S.N_id) (j : Fin S.N_recv) (sid : SessionId S)
+      (hSid : respBundleIdx sid = some (kB, j)) (kP : PrincipalEntry)
+      (bP : (ℕ × ℕ) × SpkBundleEntry)
+      (hB : pst.base.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) = some bP)
+      (opkPk? : Option Bytes) (hdr : HandshakeHdr) (dhPfx : Bytes) (stMid : KeyIndState S)
+      (hSMid : stMid.sessions = pst.base.sessions)
+      (hRMid : stMid.respSessions = pst.base.respSessions)
+      (hSpkMid : stMid.spkBundles = pst.base.spkBundles),
+      p ∈ support ((match findHonestCtSlot S P tbl (spkFlatIdx S kB j) hdr.kemCt with
+        | some s =>
+          let idx := pairFlatIdx S (spkFlatIdx S kB j) s
+          if idx.val < S.N_spk_tot * S.N_send_tot then do
+            let (drKey, prfCache') ← liftM (evalPrfCache pst.prfCache (idx.val, dhPfx))
+            let (_, stFinal) ← liftM ((recordKeyIndResp S P {
+              sid := sid, respIkPk := kP.ikAPk, spkPk := bP.2.spkPk, opkPk? := opkPk?,
+              pqspkPk := bP.2.pqspkPk, hdr := hdr,
+              senderHonest := (findHonestPrincipal P pst.base.principals hdr.ikAPk).isSome,
+              drKeyReal := drKey, drKeyRand := drKey }).run stMid)
+            set ({ base := stFinal, prfCache := prfCache' } : HndlPrfState S)
+            match findHonestPrincipal P pst.base.principals hdr.ikAPk with
+            | some _ => return KeyIndResponse.acceptFreshResp
+            | none => return KeyIndResponse.drKeyResp drKey
+          else do
+            let drKey := P.hkdfDerive96 (dhPfx ++ tbl.randSs idx)
+            let (_, stFinal) ← liftM ((recordKeyIndResp S P {
+              sid := sid, respIkPk := kP.ikAPk, spkPk := bP.2.spkPk, opkPk? := opkPk?,
+              pqspkPk := bP.2.pqspkPk, hdr := hdr,
+              senderHonest := (findHonestPrincipal P pst.base.principals hdr.ikAPk).isSome,
+              drKeyReal := drKey, drKeyRand := drKey }).run stMid)
+            set ({ base := stFinal, prfCache := pst.prfCache } : HndlPrfState S)
+            match findHonestPrincipal P pst.base.principals hdr.ikAPk with
+            | some _ => return KeyIndResponse.acceptFreshResp
+            | none => return KeyIndResponse.drKeyResp drKey
+        | none =>
+          match P.kemDecaps bP.2.pqspkSk hdr.kemCt with
+          | some ss => do
+            let drKey := P.hkdfDerive96 (dhPfx ++ ss)
+            let (_, stFinal) ← liftM ((recordKeyIndResp S P {
+              sid := sid, respIkPk := kP.ikAPk, spkPk := bP.2.spkPk, opkPk? := opkPk?,
+              pqspkPk := bP.2.pqspkPk, hdr := hdr,
+              senderHonest := (findHonestPrincipal P pst.base.principals hdr.ikAPk).isSome,
+              drKeyReal := drKey, drKeyRand := drKey }).run stMid)
+            set ({ base := stFinal, prfCache := pst.prfCache } : HndlPrfState S)
+            match findHonestPrincipal P pst.base.principals hdr.ikAPk with
+            | some _ => return KeyIndResponse.acceptFreshResp
+            | none => return KeyIndResponse.drKeyResp drKey
+          | none => return KeyIndResponse.noneResp :
+        StateT (HndlPrfState S) ProbComp KeyIndResponse).run pst) →
+      (isDeadReal P tbl pst.base = true → isDeadReal P tbl p.2.base = true) ∧
+      (CleanInv S P tbl pst.base → CleanInv S P tbl p.2.base) := by
+    intro kB j sid hSid kP bP hB opkPk? hdr dhPfx stMid hSMid hRMid hSpkMid hp'
+    have hFinishResp : ∀ (drKey : DRKey) (cache' : List ((Nat × Bytes) × DRKey)) (stFinal : KeyIndState S),
+        ((), stFinal) ∈ support ((recordKeyIndResp S P {
+          sid := sid, respIkPk := kP.ikAPk, spkPk := bP.2.spkPk, opkPk? := opkPk?,
+          pqspkPk := bP.2.pqspkPk, hdr := hdr,
+          senderHonest := (findHonestPrincipal P pst.base.principals hdr.ikAPk).isSome,
+          drKeyReal := drKey, drKeyRand := drKey }).run stMid) →
+        p.2 = { base := stFinal, prfCache := cache' } →
+        (isDeadReal P tbl pst.base = true → isDeadReal P tbl p.2.base = true) ∧
+        (CleanInv S P tbl pst.base → CleanInv S P tbl p.2.base) := by
+      intro drKey cache' stFinal hRec hP2
+      obtain ⟨hS, hSpk, dk, hR⟩ := recordKeyIndResp_preserves_dead_and_clean P _ _ hRec
+      rw [hSMid] at hS
+      rw [hSpkMid] at hSpk
+      rw [hRMid] at hR
+      rw [hP2]
+      dsimp only
+      refine ⟨fun hD => isDeadReal_mono_cons_resp P tbl hS hR hD, fun hInv => ?_⟩
+      have hbKey := List.find?_some hB
+      dsimp only at hbKey
+      have hbEq : bP.1 = (kB.val, j.val) := beq_iff_eq.mp hbKey
+      obtain ⟨hu, hj, hTablePk⟩ := hInv.spk_pk bP (List.mem_of_find?_eq_some hB)
+      have hFinEq : spkFlatIdx S ⟨bP.1.1, hu⟩ ⟨bP.1.2, hj⟩ = spkFlatIdx S kB j :=
+        congrArg₂ (spkFlatIdx S) (Fin.ext (congrArg Prod.fst hbEq)) (Fin.ext (congrArg Prod.snd hbEq))
+      refine ⟨hSpk ▸ hInv.spk_pk, hS ▸ hInv.sess_nodup, hS ▸ hInv.init_hon, fun r hrMem => ?_⟩
+      rw [hR] at hrMem
+      rcases List.mem_cons.mp hrMem with rfl | hr'
+      · exact ⟨kB, j, hSid, hFinEq ▸ hTablePk⟩
+      · exact hInv.resp_pk r hr'
+    cases hSlotF : findHonestCtSlot S P tbl (spkFlatIdx S kB j) hdr.kemCt with
+    | some s =>
+      have hlt : (pairFlatIdx S (spkFlatIdx S kB j) s).val < S.N_spk_tot * S.N_send_tot :=
+        (pairFlatIdx S (spkFlatIdx S kB j) s).isLt
+      simp only [hSlotF, hlt, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
+        monadLift_self, StateT.run_set, bind_assoc, pure_bind, mem_support_bind_iff] at hp'
+      rcases hp' with ⟨resPrf, _, stRec, hRec, hp'⟩
+      cases hFP : findHonestPrincipal P pst.base.principals hdr.ikAPk <;>
+        (simp only [hFP, StateT.run_pure, mem_support_pure_iff] at hp';
+         exact hFinishResp resPrf.1 resPrf.2 stRec.2 (by cases stRec.1; exact hRec) (by rw [hp']))
+    | none =>
+      simp only [hSlotF] at hp'
+      cases hDec : P.kemDecaps bP.2.pqspkSk hdr.kemCt with
+      | none =>
+        simp only [hDec, StateT.run_pure, mem_support_pure_iff] at hp'
+        rw [hp']
+        exact ⟨id, id⟩
+      | some ss =>
+        simp only [hDec, StateT.run_bind, StateT.run_monadLift, monadLift_self,
+          StateT.run_set, bind_assoc, pure_bind, mem_support_bind_iff] at hp'
+        rcases hp' with ⟨stRec, hRec, hp'⟩
+        cases hFP : findHonestPrincipal P pst.base.principals hdr.ikAPk <;>
+          (simp only [hFP, StateT.run_pure, mem_support_pure_iff] at hp';
+           exact hFinishResp _ pst.prfCache stRec.2 (by cases stRec.1; exact hRec) (by rw [hp']))
   cases q with
   | initiateOPK u i bundle =>
-    dsimp only [hndlPrfHybridImpl] at hp
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
+    dsimp only [hndlPrfHybridImpl] at hp; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
     cases hN : bundle.opkB?.isNone
     · simp only [hN, Bool.false_eq_true, ↓reduceIte] at hp
       exact hndlPrfHybridInitiate_preserves_dead_and_clean P tbl (.sendOPK u i) u _ rfl bundle pst hp
-    · simp only [hN, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
+    · simp only [hN, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
+      rw [hp]
+      exact ⟨id, id⟩
   | initiateNoOPK u i bundle =>
-    dsimp only [hndlPrfHybridImpl] at hp
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
+    dsimp only [hndlPrfHybridImpl] at hp; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
     cases hS : bundle.opkB?.isSome
     · simp only [hS, Bool.false_eq_true, ↓reduceIte] at hp
       exact hndlPrfHybridInitiate_preserves_dead_and_clean P tbl (.sendNoOPK u i) u _ rfl bundle pst hp
-    · simp only [hS, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
+    · simp only [hS, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
+      rw [hp]
+      exact ⟨id, id⟩
   | acceptOPK kB j o hdr =>
-    dsimp only [hndlPrfHybridImpl] at hp
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
-    cases h1 : (hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
-        hdr.opkId? == some (UInt32.ofNat o.val) && hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32)
-    · simp only [h1, Bool.not_false, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
-      rw [hp]; exact ⟨id, id⟩
-    · simp only [h1, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp
-      cases h2 : pst.base.usedRecvOPK.contains (kB.val, j.val, o.val)
-      · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hp
-        cases h3 : koskSenderOk P pst.base.principals pst.base.advKeys hdr.ikAPk
-        · simp only [h3, Bool.not_false, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
-          rw [hp]; exact ⟨id, id⟩
-        · simp only [h3, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp
-          cases hP : pst.base.principals.find? (fun (idx, _) => idx == kB.val) with
-          | none => simp only [hP, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
-          | some kP =>
-            simp only [hP] at hp
-            cases hB : pst.base.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with
-            | none => simp only [hB, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
-            | some bP =>
-              simp only [hB] at hp
-              cases hO : pst.base.opkEntries.find? (fun (idx, _) => idx == (kB.val, j.val, o.val)) with
-              | none => simp only [hO, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
-              | some oP =>
-                simp only [hO] at hp
-                cases hC : oP.2.consumed
-                · simp only [hC, Bool.false_eq_true, ↓reduceIte] at hp
-                  cases hPre : acceptKeysPreChecks P {
-                      ikBSk := kP.2.secIKA0, ikBPk := kP.2.ikAPk, spkBSk := bP.2.spkSk,
-                      spkBPk := bP.2.spkPk, opkBSk? := some oP.2.opkSk, pqspkBSk := bP.2.pqspkSk,
-                      pqspkBPk := bP.2.pqspkPk, trustedPeer := true,
-                      replayOk := (checkAndMarkKyberBaseKeySeen pst.base.seenKyberBaseKeys
-                        kB.val hdr.pqspkId hdr.spkId hdr.ekAPk).1, hdr := hdr }
-                  · simp only [hPre, Bool.not_false, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
-                    rw [hp]; exact ⟨id, id⟩
-                  · simp only [hPre, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp
-                    have hFinishResp : ∀ (drKey : DRKey) (cache' : List ((Nat × Bytes) × DRKey))
-                        (stFinal : KeyIndState S),
-                        ((), stFinal) ∈ support ((recordKeyIndResp S P {
-                          sid := .recvOPK kB j o, respIkPk := kP.2.ikAPk, spkPk := bP.2.spkPk,
-                          opkPk? := some oP.2.opkPk, pqspkPk := bP.2.pqspkPk, hdr := hdr,
-                          senderHonest := (findHonestPrincipal P pst.base.principals hdr.ikAPk).isSome,
-                          drKeyReal := drKey, drKeyRand := drKey }).run { pst.base with
-                            opkEntries := pst.base.opkEntries.map (fun (idx, e) =>
-                              if idx == (kB.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e)),
-                            usedRecvOPK := (kB.val, j.val, o.val) :: pst.base.usedRecvOPK,
-                            seenKyberBaseKeys := (checkAndMarkKyberBaseKeySeen pst.base.seenKyberBaseKeys
-                              kB.val hdr.pqspkId hdr.spkId hdr.ekAPk).2 }) →
-                        p.2 = { base := stFinal, prfCache := cache' } →
-                        (isDeadReal P tbl pst.base = true → isDeadReal P tbl p.2.base = true) ∧
-                        (CleanInv S P tbl pst.base → CleanInv S P tbl p.2.base) := by
-                      intro drKey cache' stFinal hRec hP2
-                      obtain ⟨hS, hSpk, dk, hR⟩ := recordKeyIndResp_preserves_dead_and_clean P _ _ hRec
-                      rw [hP2]; dsimp only
-                      constructor
-                      · intro hD
-                        exact isDeadReal_mono_cons_resp P tbl hS hR hD
-                      · intro hInv
-                        have hbMem := List.mem_of_find?_eq_some hB
-                        have hbKey := List.find?_some hB
-                        dsimp only at hbKey
-                        have hbEq : bP.1 = (kB.val, j.val) := beq_iff_eq.mp hbKey
-                        obtain ⟨hu, hj, hTablePk⟩ := hInv.spk_pk bP hbMem
-                        have hFinEq : spkFlatIdx S ⟨bP.1.1, hu⟩ ⟨bP.1.2, hj⟩ = spkFlatIdx S kB j := by
-                          apply congrArg₂ (spkFlatIdx S)
-                          · exact Fin.ext (congrArg Prod.fst hbEq)
-                          · exact Fin.ext (congrArg Prod.snd hbEq)
-                        refine ⟨by rw [hSpk]; exact hInv.spk_pk,
-                          by rw [hS]; exact hInv.sess_nodup,
-                          by rw [hS]; exact hInv.init_hon, ?_⟩
-                        rw [hR]
-                        intro r hrMem
-                        rcases List.mem_cons.mp hrMem with rfl | hr'
-                        · exact ⟨kB, j, rfl, hFinEq ▸ hTablePk⟩
-                        · exact hInv.resp_pk r hr'
-                    cases hSlotF : findHonestCtSlot S P tbl (spkFlatIdx S kB j) hdr.kemCt with
-                    | some s =>
-                      have hlt : (pairFlatIdx S (spkFlatIdx S kB j) s).val < S.N_spk_tot * S.N_send_tot :=
-                        (pairFlatIdx S (spkFlatIdx S kB j) s).isLt
-                      simp only [hSlotF, hlt, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
-                        monadLift_self, StateT.run_set, bind_assoc, pure_bind, mem_support_bind_iff] at hp
-                      rcases hp with ⟨resPrf, _, stRec, hRec, hp⟩
-                      cases hFP : findHonestPrincipal P pst.base.principals hdr.ikAPk <;>
-                        (simp only [hFP, StateT.run_pure, mem_support_pure_iff] at hp;
-                         exact hFinishResp resPrf.1 resPrf.2 stRec.2 (by cases stRec.1; exact hRec) (by rw [hp]))
-                    | none =>
-                      simp only [hSlotF] at hp
-                      cases hDec : P.kemDecaps bP.2.pqspkSk hdr.kemCt with
-                      | none => simp only [hDec, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
-                      | some ss =>
-                        simp only [hDec, StateT.run_bind, StateT.run_monadLift, monadLift_self,
-                          StateT.run_set, bind_assoc, pure_bind, mem_support_bind_iff] at hp
-                        rcases hp with ⟨stRec, hRec, hp⟩
-                        cases hFP : findHonestPrincipal P pst.base.principals hdr.ikAPk <;>
-                          (simp only [hFP, StateT.run_pure, mem_support_pure_iff] at hp;
-                           exact hFinishResp _ pst.prfCache stRec.2 (by cases stRec.1; exact hRec) (by rw [hp]))
-                · simp only [hC, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
-      · simp only [h2, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
+    dsimp only [hndlPrfHybridImpl] at hp; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
+    split_ifs at hp <;> try (simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩)
+    cases hP : pst.base.principals.find? (fun (idx, _) => idx == kB.val) with
+    | none =>
+      simp only [hP, StateT.run_pure, mem_support_pure_iff] at hp
+      rw [hp]
+      exact ⟨id, id⟩
+    | some kP =>
+      simp only [hP] at hp
+      cases hB : pst.base.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with
+      | none =>
+        simp only [hB, StateT.run_pure, mem_support_pure_iff] at hp
+        rw [hp]
+        exact ⟨id, id⟩
+      | some bP =>
+        simp only [hB] at hp
+        cases hO : pst.base.opkEntries.find? (fun (idx, _) => idx == (kB.val, j.val, o.val)) with
+        | none =>
+          simp only [hO, StateT.run_pure, mem_support_pure_iff] at hp
+          rw [hp]
+          exact ⟨id, id⟩
+        | some oP =>
+          simp only [hO] at hp
+          split_ifs at hp <;> try (simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩)
+          let stMid : KeyIndState S := { pst.base with
+            opkEntries := pst.base.opkEntries.map (fun (idx, e) =>
+              if idx == (kB.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e)),
+            usedRecvOPK := (kB.val, j.val, o.val) :: pst.base.usedRecvOPK,
+            seenKyberBaseKeys := (checkAndMarkKyberBaseKeySeen pst.base.seenKyberBaseKeys
+              kB.val hdr.pqspkId hdr.spkId hdr.ekAPk).2 }
+          exact hAcceptTail kB j (.recvOPK kB j o) rfl kP.2 bP hB (some oP.2.opkPk) hdr
+            (buildDhPrefix (P.x25519 bP.2.spkSk hdr.ikAPk) (P.x25519 kP.2.secIKA0 hdr.ekAPk)
+              (P.x25519 bP.2.spkSk hdr.ekAPk) (some (P.x25519 oP.2.opkSk hdr.ekAPk)))
+            stMid rfl rfl rfl hp
   | acceptNoOPK kB j l hdr =>
-    dsimp only [hndlPrfHybridImpl] at hp
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
-    cases h1 : (hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val &&
-        hdr.opkId? == none && hdr.ikAPk.length == 32 && hdr.ekAPk.length == 32)
-    · simp only [h1, Bool.not_false, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
-      rw [hp]; exact ⟨id, id⟩
-    · simp only [h1, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp
-      cases h2 : pst.base.usedRecvNoOPK.contains (kB.val, j.val, l.val)
-      · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hp
-        cases h3 : koskSenderOk P pst.base.principals pst.base.advKeys hdr.ikAPk
-        · simp only [h3, Bool.not_false, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
-          rw [hp]; exact ⟨id, id⟩
-        · simp only [h3, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp
-          cases hP : pst.base.principals.find? (fun (idx, _) => idx == kB.val) with
-          | none => simp only [hP, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
-          | some kP =>
-            simp only [hP] at hp
-            cases hB : pst.base.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with
-            | none => simp only [hB, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
-            | some bP =>
-              simp only [hB] at hp
-              cases hPre : acceptKeysPreChecks P {
-                  ikBSk := kP.2.secIKA0, ikBPk := kP.2.ikAPk, spkBSk := bP.2.spkSk,
-                  spkBPk := bP.2.spkPk, opkBSk? := none, pqspkBSk := bP.2.pqspkSk,
-                  pqspkBPk := bP.2.pqspkPk, trustedPeer := true,
-                  replayOk := (checkAndMarkKyberBaseKeySeen pst.base.seenKyberBaseKeys
-                    kB.val hdr.pqspkId hdr.spkId hdr.ekAPk).1, hdr := hdr }
-              · simp only [hPre, Bool.not_false, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp
-                rw [hp]; exact ⟨id, id⟩
-              · simp only [hPre, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp
-                have hFinishResp : ∀ (drKey : DRKey) (cache' : List ((Nat × Bytes) × DRKey))
-                    (stFinal : KeyIndState S),
-                    ((), stFinal) ∈ support ((recordKeyIndResp S P {
-                      sid := .recvNoOPK kB j l, respIkPk := kP.2.ikAPk, spkPk := bP.2.spkPk,
-                      opkPk? := none, pqspkPk := bP.2.pqspkPk, hdr := hdr,
-                      senderHonest := (findHonestPrincipal P pst.base.principals hdr.ikAPk).isSome,
-                      drKeyReal := drKey, drKeyRand := drKey }).run { pst.base with
-                        usedRecvNoOPK := (kB.val, j.val, l.val) :: pst.base.usedRecvNoOPK,
-                        seenKyberBaseKeys := (checkAndMarkKyberBaseKeySeen pst.base.seenKyberBaseKeys
-                          kB.val hdr.pqspkId hdr.spkId hdr.ekAPk).2 }) →
-                    p.2 = { base := stFinal, prfCache := cache' } →
-                    (isDeadReal P tbl pst.base = true → isDeadReal P tbl p.2.base = true) ∧
-                    (CleanInv S P tbl pst.base → CleanInv S P tbl p.2.base) := by
-                  intro drKey cache' stFinal hRec hP2
-                  obtain ⟨hS, hSpk, dk, hR⟩ := recordKeyIndResp_preserves_dead_and_clean P _ _ hRec
-                  rw [hP2]; dsimp only
-                  constructor
-                  · intro hD
-                    exact isDeadReal_mono_cons_resp P tbl hS hR hD
-                  · intro hInv
-                    have hbMem := List.mem_of_find?_eq_some hB
-                    have hbKey := List.find?_some hB
-                    dsimp only at hbKey
-                    have hbEq : bP.1 = (kB.val, j.val) := beq_iff_eq.mp hbKey
-                    obtain ⟨hu, hj, hTablePk⟩ := hInv.spk_pk bP hbMem
-                    have hFinEq : spkFlatIdx S ⟨bP.1.1, hu⟩ ⟨bP.1.2, hj⟩ = spkFlatIdx S kB j := by
-                      apply congrArg₂ (spkFlatIdx S)
-                      · exact Fin.ext (congrArg Prod.fst hbEq)
-                      · exact Fin.ext (congrArg Prod.snd hbEq)
-                    refine ⟨by rw [hSpk]; exact hInv.spk_pk,
-                      by rw [hS]; exact hInv.sess_nodup,
-                      by rw [hS]; exact hInv.init_hon, ?_⟩
-                    rw [hR]
-                    intro r hrMem
-                    rcases List.mem_cons.mp hrMem with rfl | hr'
-                    · exact ⟨kB, j, rfl, hFinEq ▸ hTablePk⟩
-                    · exact hInv.resp_pk r hr'
-                cases hSlotF : findHonestCtSlot S P tbl (spkFlatIdx S kB j) hdr.kemCt with
-                | some s =>
-                  have hlt : (pairFlatIdx S (spkFlatIdx S kB j) s).val < S.N_spk_tot * S.N_send_tot :=
-                    (pairFlatIdx S (spkFlatIdx S kB j) s).isLt
-                  simp only [hSlotF, hlt, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
-                    monadLift_self, StateT.run_set, bind_assoc, pure_bind, mem_support_bind_iff] at hp
-                  rcases hp with ⟨resPrf, _, stRec, hRec, hp⟩
-                  cases hFP : findHonestPrincipal P pst.base.principals hdr.ikAPk <;>
-                    (simp only [hFP, StateT.run_pure, mem_support_pure_iff] at hp;
-                     exact hFinishResp resPrf.1 resPrf.2 stRec.2 (by cases stRec.1; exact hRec) (by rw [hp]))
-                | none =>
-                  simp only [hSlotF] at hp
-                  cases hDec : P.kemDecaps bP.2.pqspkSk hdr.kemCt with
-                  | none => simp only [hDec, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
-                  | some ss =>
-                    simp only [hDec, StateT.run_bind, StateT.run_monadLift, monadLift_self,
-                      StateT.run_set, bind_assoc, pure_bind, mem_support_bind_iff] at hp
-                    rcases hp with ⟨stRec, hRec, hp⟩
-                    cases hFP : findHonestPrincipal P pst.base.principals hdr.ikAPk <;>
-                      (simp only [hFP, StateT.run_pure, mem_support_pure_iff] at hp;
-                       exact hFinishResp _ pst.prfCache stRec.2 (by cases stRec.1; exact hRec) (by rw [hp]))
-      · simp only [h2, ↓reduceIte, StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
-  | initPrin u =>
-    dsimp only [hndlPrfHybridImpl, liftKeyIndToPrf, hndlKemHybridImpl, pqxdhKeyIndImpl1KeyReal] at hp
+    dsimp only [hndlPrfHybridImpl] at hp; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hp
+    split_ifs at hp <;> try (simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩)
+    cases hP : pst.base.principals.find? (fun (idx, _) => idx == kB.val) with
+    | none =>
+      simp only [hP, StateT.run_pure, mem_support_pure_iff] at hp
+      rw [hp]
+      exact ⟨id, id⟩
+    | some kP =>
+      simp only [hP] at hp
+      cases hB : pst.base.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with
+      | none =>
+        simp only [hB, StateT.run_pure, mem_support_pure_iff] at hp
+        rw [hp]
+        exact ⟨id, id⟩
+      | some bP =>
+        simp only [hB] at hp
+        split_ifs at hp <;> try (simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩)
+        let stMid : KeyIndState S := { pst.base with
+          usedRecvNoOPK := (kB.val, j.val, l.val) :: pst.base.usedRecvNoOPK,
+          seenKyberBaseKeys := (checkAndMarkKyberBaseKeySeen pst.base.seenKyberBaseKeys
+            kB.val hdr.pqspkId hdr.spkId hdr.ekAPk).2 }
+        exact hAcceptTail kB j (.recvNoOPK kB j l) rfl kP.2 bP hB none hdr
+          (buildDhPrefix (P.x25519 bP.2.spkSk hdr.ikAPk) (P.x25519 kP.2.secIKA0 hdr.ekAPk)
+            (P.x25519 bP.2.spkSk hdr.ekAPk) none)
+          stMid rfl rfl rfl hp
+  | initPrin _ | genOPK _ _ _ =>
+    dsimp only [hndlPrfHybridImpl, liftKeyIndToPrf, hndlKemHybridImpl, pqxdhKeyIndImpl1KeyReal, pqxdhKeyIndImpl] at hp
     simp only [StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
       StateT.run_set, StateT.run_pure, bind_assoc, pure_bind] at hp
-    cases hA : pst.base.principals.any (fun (idx, _) => idx == u.val)
-    · simp only [hA, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
-        monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind,
-        mem_support_bind_iff, mem_support_pure_iff] at hp
-      rcases hp with ⟨_, _, rfl⟩
-      exact ⟨fun hD => isDeadReal_mono_same P tbl rfl rfl hD, fun hI => ⟨hI.spk_pk, hI.sess_nodup, hI.init_hon, hI.resp_pk⟩⟩
-    · simp only [hA, ↓reduceIte, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
-      rw [hp]; exact ⟨id, id⟩
+    split_ifs at hp
+    · simp only [StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
+      rw [hp]
+      exact ⟨id, id⟩
+    · simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set, StateT.run_pure,
+        bind_assoc, pure_bind, mem_support_bind_iff, mem_support_pure_iff] at hp
+      rcases hp with ⟨_, _, rfl⟩; exact hSameBase _ rfl rfl rfl rfl
   | corruptIK u =>
     dsimp only [hndlPrfHybridImpl, liftKeyIndToPrf, hndlKemHybridImpl, pqxdhKeyIndImpl] at hp
     simp only [StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
       StateT.run_set, StateT.run_pure, bind_assoc, pure_bind] at hp
     cases hF : pst.base.principals.find? (fun (idx, _) => idx == u.val) <;>
-      (simp only [hF, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-        mem_support_pure_iff] at hp; rw [hp]; exact ⟨fun hD => isDeadReal_mono_same P tbl rfl rfl hD, fun hI => ⟨hI.spk_pk, hI.sess_nodup, hI.init_hon, hI.resp_pk⟩⟩)
+      (simp only [hF, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp;
+       rw [hp]; exact
+         ⟨fun hD => isDeadReal_mono_same P tbl rfl rfl hD, fun hI =>
+           ⟨hI.spk_pk, hI.sess_nodup, hI.init_hon, hI.resp_pk⟩⟩)
   | genSPK u j =>
     dsimp only [hndlPrfHybridImpl, liftKeyIndToPrf, hndlKemHybridImpl] at hp
     simp only [StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
@@ -1098,91 +1151,71 @@ private theorem hndlPrfHybridImpl_preserves_dead_and_clean {S : Setup} (P : Prim
     cases hA : pst.base.spkBundles.any (fun (idx, _) => idx == (u.val, j.val))
     · simp only [hA, Bool.false_eq_true, ↓reduceIte] at hp
       cases hP : pst.base.principals.find? (fun (idx, _) => idx == u.val) with
-      | none => simp only [hP, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
+      | none =>
+        simp only [hP, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
+        rw [hp]
+        exact ⟨id, id⟩
       | some _ =>
         simp only [hP, StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
           StateT.run_pure, bind_assoc, pure_bind, mem_support_bind_iff, mem_support_pure_iff] at hp
         rcases hp with ⟨_, _, _, _, _, _, rfl⟩
-        refine ⟨fun hD => isDeadReal_mono_same P tbl rfl rfl hD, fun hInv => ?_⟩
-        refine ⟨?_, hInv.sess_nodup, hInv.init_hon, hInv.resp_pk⟩
-        intro x hx
-        rcases List.mem_cons.mp hx with rfl | hx'
-        · exact ⟨u.isLt, j.isLt, rfl⟩
-        · exact hInv.spk_pk x hx'
-    · simp only [hA, ↓reduceIte, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
-  | genOPK u j o =>
-    dsimp only [hndlPrfHybridImpl, liftKeyIndToPrf, hndlKemHybridImpl, pqxdhKeyIndImpl] at hp
-    simp only [StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
-      StateT.run_set, StateT.run_pure, bind_assoc, pure_bind] at hp
-    cases hA : pst.base.opkEntries.any (fun (k, _) => k == (u.val, j.val, o.val))
-    · simp only [hA, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
-        monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind,
-        mem_support_bind_iff, mem_support_pure_iff] at hp
-      rcases hp with ⟨_, _, rfl⟩
-      exact ⟨fun hD => isDeadReal_mono_same P tbl rfl rfl hD, fun hI => ⟨hI.spk_pk, hI.sess_nodup, hI.init_hon, hI.resp_pk⟩⟩
-    · simp only [hA, ↓reduceIte, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
+        exact ⟨fun hD => isDeadReal_mono_same P tbl rfl rfl hD, fun hInv =>
+          ⟨fun x hx => (List.mem_cons.mp hx).elim (fun h => h ▸ ⟨u.isLt, j.isLt, rfl⟩) (hInv.spk_pk x),
+           hInv.sess_nodup, hInv.init_hon, hInv.resp_pk⟩⟩
+    · simp only [hA, ↓reduceIte, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
+      rw [hp]
+      exact ⟨id, id⟩
   | testSession sid =>
     dsimp only [hndlPrfHybridImpl, liftKeyIndToPrf, hndlKemHybridImpl, pqxdhKeyIndImpl] at hp
     simp only [StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
       StateT.run_set, StateT.run_pure, bind_assoc, pure_bind] at hp
     cases hTest : isKeyIndSessionTestable pst.base sid
     · simp only [hTest, Bool.not_false, ↓reduceIte, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
-      rw [hp]; exact ⟨id, id⟩
+      rw [hp]
+      exact ⟨id, id⟩
     · simp only [hTest, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hp
       cases h1 : pst.base.sessions.find? (fun e => e.sid == sid) with
-      | some e =>
-        simp only [h1, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-          mem_support_pure_iff] at hp
-        rw [hp]; dsimp only
-        constructor
-        · exact isDeadReal_mono_of_lists P tbl
-            (fun s hs => by
-              refine ⟨if s.sid == sid then { s with tested := true } else s,
-                List.mem_map.mpr ⟨s, hs, rfl⟩, ?_⟩
-              split_ifs
-              · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, id⟩
-              · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, id⟩)
-            (fun r hr => ⟨r, hr, rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, id⟩)
-        · intro hInv
-          refine ⟨hInv.spk_pk, ?_, ?_, hInv.resp_pk⟩
-          · have hMap : (pst.base.sessions.map (fun s => if s.sid == sid then { s with tested := true } else s)).map (·.sid) =
-                pst.base.sessions.map (·.sid) := by
-              rw [List.map_map]; refine List.map_congr_left fun s _ => ?_
-              simp only [Function.comp_apply]; split_ifs <;> rfl
-            rw [hMap]; exact hInv.sess_nodup
-          · intro s hs
-            rcases List.mem_map.mp hs with ⟨s0, hs0, rfl⟩
-            split_ifs <;> exact hInv.init_hon s0 hs0
+      | some _ =>
+        simp only [h1, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
+        rw [hp]
+        dsimp only
+        refine ⟨isDeadReal_mono_of_lists P tbl
+            (fun s hs => ⟨if s.sid == sid then { s with tested := true } else s, List.mem_map.mpr ⟨s, hs, rfl⟩,
+              by split_ifs; · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, id⟩
+                 · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, id⟩⟩)
+            (fun r hr => ⟨r, hr, rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, id⟩),
+          fun hInv =>
+            ⟨hInv.spk_pk, ?_, fun s hs =>
+              by rcases List.mem_map.mp hs with ⟨s0, hs0, rfl⟩; split_ifs <;> exact hInv.init_hon s0 hs0, hInv.resp_pk⟩⟩
+        have hEq : (pst.base.sessions.map fun s => (if s.sid == sid then { s with tested := true } else s).sid) =
+            pst.base.sessions.map (fun s => s.sid) :=
+          List.map_congr_left fun s _ => by cases (s.sid == sid) <;> rfl
+        dsimp only
+        rw [List.map_map]
+        exact hEq.symm ▸ hInv.sess_nodup
       | none =>
         simp only [h1] at hp
         cases h2 : pst.base.respSessions.find? (fun r => r.sid == sid) with
-        | none => simp only [h2, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
-        | some r =>
-          simp only [h2, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-            mem_support_pure_iff] at hp
-          rw [hp]; dsimp only
-          constructor
-          · exact isDeadReal_mono_of_lists P tbl
+        | none =>
+          simp only [h2, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
+          rw [hp]
+          exact ⟨id, id⟩
+        | some _ =>
+          simp only [h2, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
+          rw [hp]
+          dsimp only
+          exact ⟨isDeadReal_mono_of_lists P tbl
               (fun s hs => ⟨s, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, id⟩)
-              (fun r0 hr0 => by
-                refine ⟨if r0.sid == sid then { r0 with tested := true } else r0,
-                  List.mem_map.mpr ⟨r0, hr0, rfl⟩, ?_⟩
-                split_ifs
-                · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, id⟩
-                · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, id⟩)
-          · intro hInv
-            refine ⟨hInv.spk_pk, hInv.sess_nodup, hInv.init_hon, ?_⟩
-            intro r0 hr0
-            rcases List.mem_map.mp hr0 with ⟨r1, hr1, rfl⟩
-            split_ifs <;> exact hInv.resp_pk r1 hr1
-  | roQuery _ =>
+              (fun r0 hr0 => ⟨if r0.sid == sid then { r0 with tested := true } else r0, List.mem_map.mpr ⟨r0, hr0, rfl⟩,
+                by split_ifs; · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, id⟩
+                   · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, id⟩⟩),
+            fun hInv => ⟨hInv.spk_pk, hInv.sess_nodup, hInv.init_hon,
+              fun r0 hr0 => by rcases List.mem_map.mp hr0 with ⟨r1, hr1, rfl⟩; split_ifs <;> exact hInv.resp_pk r1 hr1⟩⟩
+  | roQuery _ | revealDhSecrets =>
     dsimp only [hndlPrfHybridImpl, liftKeyIndToPrf, hndlKemHybridImpl, pqxdhKeyIndImpl] at hp
-    simp [StateT.run_pure] at hp
-    rw [hp]; exact ⟨id, id⟩
-  | revealDhSecrets =>
-    dsimp only [hndlPrfHybridImpl, liftKeyIndToPrf, hndlKemHybridImpl, pqxdhKeyIndImpl] at hp
-    simp [StateT.run_get] at hp
-    rw [hp]; exact ⟨id, id⟩
+    simp [StateT.run_pure, StateT.run_get] at hp
+    rw [hp]
+    exact ⟨id, id⟩
   | revealSessionKey sid =>
     dsimp only [hndlPrfHybridImpl, liftKeyIndToPrf, hndlKemHybridImpl, pqxdhKeyIndImpl] at hp
     simp only [StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
@@ -1193,54 +1226,50 @@ private theorem hndlPrfHybridImpl_preserves_dead_and_clean {S : Setup} (P : Prim
       cases hT : e.tested
       · simp only [hT, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set,
           StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
-        rw [hp]; dsimp only
-        constructor
-        · exact isDeadReal_mono_of_lists P tbl
-            (fun s hs => by
-              refine ⟨if s.sid == sid then { s with revealed := true } else s,
-                List.mem_map.mpr ⟨s, hs, rfl⟩, ?_⟩
-              split_ifs
-              · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, fun _ => rfl⟩
-              · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, id⟩)
-            (fun r hr => ⟨r, hr, rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, id⟩)
-        · intro hInv
-          refine ⟨hInv.spk_pk, ?_, ?_, hInv.resp_pk⟩
-          · have hMap : (pst.base.sessions.map (fun s => if s.sid == sid then { s with revealed := true } else s)).map (·.sid) =
-                pst.base.sessions.map (·.sid) := by
-              rw [List.map_map]; refine List.map_congr_left fun s _ => ?_
-              simp only [Function.comp_apply]; split_ifs <;> rfl
-            rw [hMap]; exact hInv.sess_nodup
-          · intro s hs
-            rcases List.mem_map.mp hs with ⟨s0, hs0, rfl⟩
-            split_ifs <;> exact hInv.init_hon s0 hs0
+        rw [hp]
+        dsimp only
+        refine ⟨isDeadReal_mono_of_lists P tbl
+            (fun s hs => ⟨if s.sid == sid then { s with revealed := true } else s, List.mem_map.mpr ⟨s, hs, rfl⟩,
+              by split_ifs; · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, fun _ => rfl⟩
+                 · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, id⟩⟩)
+            (fun r hr => ⟨r, hr, rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, id⟩),
+          fun hInv =>
+            ⟨hInv.spk_pk, ?_, fun s hs =>
+              by rcases List.mem_map.mp hs with ⟨s0, hs0, rfl⟩; split_ifs <;> exact hInv.init_hon s0 hs0, hInv.resp_pk⟩⟩
+        have hEq : (pst.base.sessions.map fun s => (if s.sid == sid then { s with revealed := true } else s).sid) =
+            pst.base.sessions.map (fun s => s.sid) :=
+          List.map_congr_left fun s _ => by cases (s.sid == sid) <;> rfl
+        dsimp only
+        rw [List.map_map]
+        exact hEq.symm ▸ hInv.sess_nodup
       · simp only [hT, ↓reduceIte, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
-        rw [hp]; exact ⟨id, id⟩
+        rw [hp]
+        exact ⟨id, id⟩
     | none =>
       simp only [h1] at hp
       cases h2 : pst.base.respSessions.find? (fun r => r.sid == sid) with
-      | none => simp only [h2, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
+      | none =>
+        simp only [h2, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
+        rw [hp]
+        exact ⟨id, id⟩
       | some r =>
         simp only [h2] at hp
         cases hT : r.tested
         · simp only [hT, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set,
             StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
-          rw [hp]; dsimp only
-          constructor
-          · exact isDeadReal_mono_of_lists P tbl
+          rw [hp]
+          dsimp only
+          exact ⟨isDeadReal_mono_of_lists P tbl
               (fun s hs => ⟨s, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, id⟩)
-              (fun r0 hr0 => by
-                refine ⟨if r0.sid == sid then { r0 with revealed := true } else r0,
-                  List.mem_map.mpr ⟨r0, hr0, rfl⟩, ?_⟩
-                split_ifs
-                · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, fun _ => rfl⟩
-                · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, id⟩)
-          · intro hInv
-            refine ⟨hInv.spk_pk, hInv.sess_nodup, hInv.init_hon, ?_⟩
-            intro r0 hr0
-            rcases List.mem_map.mp hr0 with ⟨r1, hr1, rfl⟩
-            split_ifs <;> exact hInv.resp_pk r1 hr1
+              (fun r0 hr0 =>
+                ⟨if r0.sid == sid then { r0 with revealed := true } else r0, List.mem_map.mpr ⟨r0, hr0, rfl⟩,
+                by split_ifs; · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, fun _ => rfl⟩
+                   · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, id⟩⟩),
+            fun hInv => ⟨hInv.spk_pk, hInv.sess_nodup, hInv.init_hon,
+              fun r0 hr0 => by rcases List.mem_map.mp hr0 with ⟨r1, hr1, rfl⟩; split_ifs <;> exact hInv.resp_pk r1 hr1⟩⟩
         · simp only [hT, ↓reduceIte, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
-          rw [hp]; exact ⟨id, id⟩
+          rw [hp]
+          exact ⟨id, id⟩
   | registerKey sk =>
     dsimp only [hndlPrfHybridImpl, liftKeyIndToPrf, hndlKemHybridImpl, pqxdhKeyIndImpl, registerAdvKey] at hp
     simp only [StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
@@ -1248,22 +1277,26 @@ private theorem hndlPrfHybridImpl_preserves_dead_and_clean {S : Setup} (P : Prim
     cases hL : (sk.length != 32) <;>
       (simp only [hL, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set,
         StateT.run_pure, pure_bind, mem_support_pure_iff] at hp;
-       rw [hp]; exact ⟨fun hD => isDeadReal_mono_same P tbl rfl rfl hD, fun hI => ⟨hI.spk_pk, hI.sess_nodup, hI.init_hon, hI.resp_pk⟩⟩)
+       rw [hp]
+       exact
+         ⟨fun hD => isDeadReal_mono_same P tbl rfl rfl hD, fun hI =>
+           ⟨hI.spk_pk, hI.sess_nodup, hI.init_hon, hI.resp_pk⟩⟩)
   | revealSpkSk u j =>
     dsimp only [hndlPrfHybridImpl, liftKeyIndToPrf, hndlKemHybridImpl, pqxdhKeyIndImpl] at hp
     simp only [StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
       StateT.run_set, StateT.run_pure, bind_assoc, pure_bind] at hp
     cases hF : pst.base.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) with
-    | none => simp only [hF, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp; rw [hp]; exact ⟨id, id⟩
+    | none =>
+      simp only [hF, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
+      rw [hp]
+      exact ⟨id, id⟩
     | some _ =>
-      simp only [hF, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-        mem_support_pure_iff] at hp
-      rw [hp]; dsimp only
-      refine ⟨fun hD => isDeadReal_mono_same P tbl rfl rfl hD, fun hInv => ?_⟩
-      refine ⟨?_, hInv.sess_nodup, hInv.init_hon, hInv.resp_pk⟩
-      intro x hx
-      rcases List.mem_map.mp hx with ⟨y, hy, rfl⟩
-      split_ifs <;> exact hInv.spk_pk y hy
+      simp only [hF, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, mem_support_pure_iff] at hp
+      rw [hp]
+      dsimp only
+      exact ⟨fun hD => isDeadReal_mono_same P tbl rfl rfl hD, fun hInv =>
+        ⟨fun x hx => by rcases List.mem_map.mp hx with ⟨y, hy, rfl⟩; split_ifs <;> exact hInv.spk_pk y hy,
+         hInv.sess_nodup, hInv.init_hon, hInv.resp_pk⟩⟩
 
 /-- Outcome of the final HKDF-PRF hybrid `F_M` for fixed `(tbl, secb)`: returns `none` when
 `allTestedCleanHndl` fails, and `some b'` otherwise. -/
@@ -1309,7 +1342,8 @@ private theorem evalDistEq_simulateQ_eq_simAbortReal {S : Setup} (P : Primitives
   | pure b' =>
     simp only [simulateQ_pure, StateT.run_pure, pure_bind]
     cases hD : isDeadReal P tbl pst.base
-    · simp only [Bool.false_eq_true, ↓reduceIte]; rfl
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      rfl
     · simp [isDeadReal_imp_not_clean P tbl hNoPk hNoCt hInv hD]
   | query_bind q k ih =>
     rcases q with uq | gq

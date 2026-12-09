@@ -20,37 +20,31 @@ import GeneratedLean.CryptoAtoms
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
-import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseCbdPure
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Base
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseCbd
+import LibsignalBinary.Proofs.Crypto.MlKem.AutoCbdEngine
 meta import GeneratedLean.CryptoAtoms
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Base
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
-meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseCbd
 
 /-!
 # Single-Iteration `rHat` AdvSIMD `cbd2` (`+0x4154 .. +0x4748`) for `neon::kyber_encapsulate` (`KyberEncapsCbdR0`)
 
-Verifies `kyberEncapsNeonAtom` `+0x4154 .. +0x4748` (Sub-Atom `5120`): samples `neonCbd2Poly16 bs`
-from `ptsTo inPtr .full bs` (`128` B) into `ptsTo (sp + 0x3250#64) .full (poly16Bytes (neonCbd2Poly16 bs))`
-while saving and restoring `x8` via `[x29, #-0x48]` (`sp + 0x80d8`), preserving all hoisted
-`EncBinomConsts` GPRs (`x3..x7`, `x8`, `x10..x16`, `x20..x28`, `x30`) and hoisted SIMD spill slots
-`[sp + 0x6a0 .. 0x6c0)` for `Ntt1024FwdBinom.kyber_encaps_fwd_binom_ok` (`LibsignalBinary`).
+Verifies `kyberEncapsNeonAtom` `+0x4154 .. +0x4748` (Sub-Atom `5120`) via `AutoCbdEngine`,
+preserving all hoisted `EncBinomConsts` GPRs (`LibsignalBinary`).
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
-set_option maxRecDepth 500000
 
 public section
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsCbdR0
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (Entails MachineRegs Reaches SepProp ptsTo ptsToUninit regsOwn sepConj_assoc subPState)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
+open AtomSep (Entails MachineRegs Reaches SepProp ptsTo ptsToUninit regsOwn subPState)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
 )
@@ -67,19 +61,14 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base (
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvBase (poly16Bytes bytesToPoly16_poly16Bytes)
 open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseCbdPure (hwCbd2OutVec)
-open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseCbd (
-  step_subAtom_lift_regs ptsTo_split128_64
+open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseCbd (step_subAtom_lift_regs)
+open LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsCbdE0 (encCbd2CstSlots)
+open LibsignalBinary.Proofs.Crypto.MlKem.AutoCbdEngine (
+  fin2_cases pass_hNext polyBounded16_2_to_3 samplePolyCbd2_size
+  cbdHalfSlots cbdPoly32Slots cbdUninit32 ptsToUninit_eq_cbdUninit32
+  cbdPoly32Slots_eq_ptsTo_poly16 cbd2CstSlotsEnc cbdScratch25Uninit ptsToUninit_eq_cbdScratch25
+  cbd_two_halves_generic
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsCbdE0 (
-  encCbd2CstSlots encCbdScratchUninit ptsToUninit_6c0_eq_cbdScratch
-  encCbdHalf0Slots encCbdHalf1Slots encCbdUninit32 encSpPolySlots
-  ptsToUninit_3250_eq_cbdUninit32 encCbdHalves_eq_spPolySlots encSpPolySlots_eq_ptsTo
-)
-
-private theorem pass_hNext {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {c rest : SepProp} {r : MachineRegs} {post : BitVec 64 → SepProp}
-    (h : ∀ r', r' = r → Reaches onExit pc (c ∗ regsOwn r ∗ rest) post) :
-    Reaches onExit pc (c ∗ regsOwn r ∗ rest) post := h r rfl
 
 @[expose] def encRhatCbdBytes : List (BitVec 8) :=
   kyber_slice_bytes%
@@ -96,152 +85,99 @@ private theorem encRhatCbdSub_loaded (pl : LinkPlacement) :
     (by decide +kernel) (by decide) (by decide) (by decide)
     (by rw [kyberEncapsNeonAtom_bytes_len]; decide) (by decide +kernel)
 
-private theorem step_enc_rhat_iter0 {onExit : ProcessOutcome → Prop} {plSub : LinkPlacement}
-    {sp curPtr : BitVec 64} {bs64 : List (BitVec 8)} {R : SepProp} {post : BitVec 64 → SepProp}
-    (rb0 : MachineRegs) (init0 : Fin 16 → BitVec 128) (hsp : sp.toNat % 16 = 0)
+set_option maxHeartbeats 800000 in
+set_option maxRecDepth 500000 in
+private theorem step_enc_rhat_half {onExit : ProcessOutcome → Prop} {plSub : LinkPlacement}
+    (half : Fin 2) {sp curPtr : BitVec 64} {bs64 : List (BitVec 8)} {R : SepProp}
+    {post : BitVec 64 → SepProp}
+    (rb0 : MachineRegs) (initH : Fin 16 → BitVec 128) (hsp : sp.toNat % 16 = 0)
     (hrsp : rb0.sp = sp) (hr29 : rb0.x29 = sp + 0x8120#64) (hr19 : rb0.x19 = sp + 0x3250#64)
-    (hr0 : rb0.x0 = 0#64) (hr9 : rb0.x9 = curPtr) (hbs64 : bs64.length = 64)
+    (hr0 : rb0.x0 = BitVec.ofNat 64 (0x100 * half.val)) (hr9 : rb0.x9 = curPtr)
+    (hbs64 : bs64.length = 64)
     (hNext : ∀ rbSB : MachineRegs,
-      Reaches onExit (plSub.atomAddr encRhatCbdSubAtom.id + 0x0090#64)
+      Reaches onExit (plSub.atomAddr encRhatCbdSubAtom.id + if half.val = 0 then 0x0090#64 else 0x05f4#64)
         (CodeAtomLoaded encRhatCbdSubAtom plSub ∗
           regsOwn { rb0 with
-            x0 := 0x100#64, x2 := sp + 0x3250#64, x9 := curPtr + 0x40#64,
-            pstate := subPState 0x100#64 0x200#64, fpsr := rbSB.fpsr, simd := rbSB.simd } ∗
-          encCbd2CstSlots sp ∗ encCbdScratchUninit sp ∗
-          encCbdHalf0Slots sp (hwCbd2OutVec bs64) ∗
+            x0 := BitVec.ofNat 64 (0x100 * (half.val + 1)),
+            x2 := sp + BitVec.ofNat 64 (0x3250 + 0x100 * half.val),
+            x9 := curPtr + 0x40#64,
+            pstate := subPState (BitVec.ofNat 64 (0x100 * (half.val + 1))) 0x200#64,
+            fpsr := rbSB.fpsr, simd := rbSB.simd } ∗
+          cbd2CstSlotsEnc sp 0x850 ∗ cbdScratch25Uninit sp 0x6c0 ∗
+          cbdHalfSlots sp (0x3250 + 0x100 * half.val) (hwCbd2OutVec bs64) ∗
           ptsTo curPtr .full bs64 ∗ ptsToUninit (sp + 0x80d8#64) 8 ∗ R) post) :
     Reaches onExit (plSub.atomAddr encRhatCbdSubAtom.id + 0x0090#64)
       (CodeAtomLoaded encRhatCbdSubAtom plSub ∗
-        regsOwn rb0 ∗ encCbd2CstSlots sp ∗ encCbdScratchUninit sp ∗
-        encCbdHalf0Slots sp init0 ∗ ptsTo curPtr .full bs64 ∗
+        regsOwn rb0 ∗ cbd2CstSlotsEnc sp 0x850 ∗ cbdScratch25Uninit sp 0x6c0 ∗
+        cbdHalfSlots sp (0x3250 + 0x100 * half.val) initH ∗ ptsTo curPtr .full bs64 ∗
         ptsToUninit (sp + 0x80d8#64) 8 ∗ R) post := by
-  have hrb : rb0 = { rb0 with
-      sp := sp, x29 := sp + 0x8120#64, x19 := sp + 0x3250#64, x0 := 0#64, x9 := curPtr } := by
-    cases rb0; simp_all
-  dsimp only [encRhatCbdSubAtom]; rw [hrb]
-  dsimp only [encCbd2CstSlots, encCbdScratchUninit, encCbdHalf0Slots]
-  ntt768_chunk_steps (chunk := 64, latch := auto) to 0x05f0
-  bupd_match_state [encCbd2CstSlots, encCbdScratchUninit, encCbdHalf0Slots] (fun rbSB =>
-    CodeAtomLoaded (subAtom 5120 encRhatCbdBytes) plSub ∗
-      regsOwn { rb0 with
-        x0 := 0x100#64, x2 := sp + 0x3250#64, x9 := curPtr + 0x40#64,
-        pstate := subPState 0x100#64 0x200#64, fpsr := rbSB.fpsr, simd := rbSB.simd } ∗
-      encCbd2CstSlots sp ∗ encCbdScratchUninit sp ∗
-      encCbdHalf0Slots sp (hwCbd2OutVec bs64) ∗
-      ptsTo curPtr .full bs64 ∗ ptsToUninit (sp + 0x80d8#64) 8 ∗ R)
-  rotate_right 1
-  · sym_branch hbr
-    refine pass_hNext fun r hr => Reaches.mono_pre ?_ (hNext r)
-    subst hr; dsimp only [encRhatCbdSubAtom]; exact Entails.refl _
-  close_bupd_eqs
-
-private theorem step_enc_rhat_iter1 {onExit : ProcessOutcome → Prop} {plSub : LinkPlacement}
-    {sp curPtr : BitVec 64} {bs64 : List (BitVec 8)} {R : SepProp} {post : BitVec 64 → SepProp}
-    (rb0 : MachineRegs) (init1 : Fin 16 → BitVec 128) (hsp : sp.toNat % 16 = 0)
-    (hrsp : rb0.sp = sp) (hr29 : rb0.x29 = sp + 0x8120#64) (hr19 : rb0.x19 = sp + 0x3250#64)
-    (hr0 : rb0.x0 = 0x100#64) (hr9 : rb0.x9 = curPtr) (hbs64 : bs64.length = 64)
-    (hNext : ∀ rbSB : MachineRegs,
-      Reaches onExit (plSub.atomAddr encRhatCbdSubAtom.id + 0x05f4#64)
-        (CodeAtomLoaded encRhatCbdSubAtom plSub ∗
-          regsOwn { rb0 with
-            x0 := 0x200#64, x2 := sp + 0x3350#64, x9 := curPtr + 0x40#64,
-            pstate := subPState 0x200#64 0x200#64, fpsr := rbSB.fpsr, simd := rbSB.simd } ∗
-          encCbd2CstSlots sp ∗ encCbdScratchUninit sp ∗
-          encCbdHalf1Slots sp (hwCbd2OutVec bs64) ∗
-          ptsTo curPtr .full bs64 ∗ ptsToUninit (sp + 0x80d8#64) 8 ∗ R) post) :
-    Reaches onExit (plSub.atomAddr encRhatCbdSubAtom.id + 0x0090#64)
-      (CodeAtomLoaded encRhatCbdSubAtom plSub ∗
-        regsOwn rb0 ∗ encCbd2CstSlots sp ∗ encCbdScratchUninit sp ∗
-        encCbdHalf1Slots sp init1 ∗ ptsTo curPtr .full bs64 ∗
-        ptsToUninit (sp + 0x80d8#64) 8 ∗ R) post := by
-  have hrb : rb0 = { rb0 with
-      sp := sp, x29 := sp + 0x8120#64, x19 := sp + 0x3250#64, x0 := 0x100#64, x9 := curPtr } := by
-    cases rb0; simp_all
-  dsimp only [encRhatCbdSubAtom]; rw [hrb]
-  dsimp only [encCbd2CstSlots, encCbdScratchUninit, encCbdHalf1Slots]
-  ntt768_chunk_steps (chunk := 64, latch := auto) to 0x05f0
-  bupd_match_state [encCbd2CstSlots, encCbdScratchUninit, encCbdHalf1Slots] (fun rbSB =>
-    CodeAtomLoaded (subAtom 5120 encRhatCbdBytes) plSub ∗
-      regsOwn { rb0 with
-        x0 := 0x200#64, x2 := sp + 0x3350#64, x9 := curPtr + 0x40#64,
-        pstate := subPState 0x200#64 0x200#64, fpsr := rbSB.fpsr, simd := rbSB.simd } ∗
-      encCbd2CstSlots sp ∗ encCbdScratchUninit sp ∗
-      encCbdHalf1Slots sp (hwCbd2OutVec bs64) ∗
-      ptsTo curPtr .full bs64 ∗ ptsToUninit (sp + 0x80d8#64) 8 ∗ R)
-  rotate_right 1
-  · sym_branch hbr
-    refine pass_hNext fun r hr => Reaches.mono_pre ?_ (hNext r)
-    subst hr; dsimp only [encRhatCbdSubAtom]; exact Entails.refl _
-  close_bupd_eqs
-
-private theorem samplePolyCbd2_size (bs : List (BitVec 8)) : (samplePolyCbd2 bs).size = 256 := by
-  simp [samplePolyCbd2]
+  let x0In := BitVec.ofNat 64 (0x100 * half.val)
+  let x0Out := BitVec.ofNat 64 (0x100 * (half.val + 1))
+  let dstOff := 0x3250 + 0x100 * half.val
+  rcases fin2_cases half with rfl | rfl
+  all_goals
+    dsimp only [x0In, x0Out, dstOff, Nat.reduceMul, Nat.reduceAdd] at *
+    have hrb : rb0 = { rb0 with
+        sp := sp, x29 := sp + 0x8120#64, x19 := sp + 0x3250#64, x0 := x0In, x9 := curPtr } := by
+      cases rb0; simp_all [x0In]
+    dsimp only [encRhatCbdSubAtom]; rw [hrb]
+    dsimp only [x0In, cbd2CstSlotsEnc, cbdScratch25Uninit, cbdHalfSlots, Nat.reduceAdd]
+    ntt768_chunk_steps (chunk := 64, latch := auto) to 0x05f0
+    bupd_match_state [cbd2CstSlotsEnc, cbdScratch25Uninit, cbdHalfSlots] (fun rbSB =>
+      CodeAtomLoaded (subAtom 5120 encRhatCbdBytes) plSub ∗
+        regsOwn { rb0 with
+          x0 := x0Out, x2 := sp + BitVec.ofNat 64 dstOff, x9 := curPtr + 0x40#64,
+          pstate := subPState x0Out 0x200#64, fpsr := rbSB.fpsr, simd := rbSB.simd } ∗
+        cbd2CstSlotsEnc sp 0x850 ∗ cbdScratch25Uninit sp 0x6c0 ∗
+        cbdHalfSlots sp dstOff (hwCbd2OutVec bs64) ∗
+        ptsTo curPtr .full bs64 ∗ ptsToUninit (sp + 0x80d8#64) 8 ∗ R)
+    rotate_right 1
+    · dsimp only [x0Out, dstOff, Nat.mul_zero, Nat.add_zero,
+        Nat.reduceMul, Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
+      sym_branch hbr
+      dsimp only [encRhatCbdSubAtom, Nat.reduceEqDiff, ↓reduceIte] at hNext ⊢
+      refine pass_hNext fun r hr => Reaches.mono_pre ?_ (hNext r)
+      subst hr; exact Entails.refl _
+    close_bupd_eqs
 
 section SubCombineR
 attribute [local irreducible]
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
-  encCbd2CstSlots encCbdScratchUninit encCbdHalf0Slots encCbdHalf1Slots encSpPolySlots
+  cbd2CstSlotsEnc cbdScratch25Uninit cbdHalfSlots cbdPoly32Slots cbdUninit32
   samplePolyCbd2 neonCbd2Poly16
 
-private theorem step_enc_rhat_cbd2_sub {onExit : ProcessOutcome → Prop} {plSub : LinkPlacement}
-    (rb0 : MachineRegs) {sp inPtr : BitVec 64} {bs : List (BitVec 8)} {R : SepProp}
-    {post : BitVec 64 → SepProp}
+set_option maxHeartbeats 400000 in
+set_option maxRecDepth 500000 in
+private theorem step_enc_rhat_zero {onExit : ProcessOutcome → Prop} {plSub : LinkPlacement}
+    (rb0 : MachineRegs) {sp inPtr : BitVec 64} {R : SepProp} {post : BitVec 64 → SepProp}
     (hsp : sp.toNat % 16 = 0)
     (hrsp : rb0.sp = sp) (hr29 : rb0.x29 = sp + 0x8120#64)
     (hr19 : rb0.x19 = sp + 0x3250#64) (hr1 : rb0.x1 = inPtr)
-    (hbs : bs.length = 128)
-    (hNext : ∀ rbS' : MachineRegs,
-      Reaches onExit (plSub.atomAddr encRhatCbdSubAtom.id + 0x05f4#64)
+    (hNext : ∀ rbH : MachineRegs,
+      Reaches onExit (plSub.atomAddr encRhatCbdSubAtom.id + 0x0090#64)
         (CodeAtomLoaded encRhatCbdSubAtom plSub ∗
-          (regsOwn { rb0 with
-            x0 := 0x200#64, x2 := sp + 0x3350#64, x9 := inPtr + 0x80#64,
-            x18 := rb0.x17 + 1#64,
-            pstate := rbS'.pstate, fpsr := rbS'.fpsr, simd := rbS'.simd } ∗
-          encCbd2CstSlots sp ∗ encCbdScratchUninit sp ∗
-          encSpPolySlots sp 0x3250 (PolyVec128 (neonCbd2Poly16 bs)) ∗
-          ptsTo inPtr .full bs ∗ ptsToUninit (sp + 0x80d8#64) 8) ∗ R) post) :
+          regsOwn { rb0 with
+            x0 := 0#64, x9 := inPtr, x18 := rb0.x17 + 1#64,
+            pstate := rbH.pstate, fpsr := rbH.fpsr, simd := rbH.simd } ∗
+          cbdHalfSlots sp 0x3250 (fun _ => 0#128) ∗
+          cbdHalfSlots sp (0x3250 + 0x100) (fun _ => 0#128) ∗ R) post) :
     Reaches onExit (plSub.atomAddr encRhatCbdSubAtom.id)
-      (CodeAtomLoaded encRhatCbdSubAtom plSub ∗
-        (regsOwn rb0 ∗ encCbd2CstSlots sp ∗ encCbdScratchUninit sp ∗
-          encCbdUninit32 sp ∗ ptsTo inPtr .full bs ∗
-          ptsToUninit (sp + 0x80d8#64) 8) ∗ R) post := by
+      (CodeAtomLoaded encRhatCbdSubAtom plSub ∗ regsOwn rb0 ∗ cbdUninit32 sp 0x3250 ∗ R) post := by
   have hrb : rb0 = { rb0 with
       sp := sp, x29 := sp + 0x8120#64, x19 := sp + 0x3250#64, x1 := inPtr } := by
     cases rb0; simp_all
-  have ht64 : (bs.take 64).length = 64 := by rw [List.length_take]; omega
-  have hd64 : (bs.drop 64).length = 64 := by rw [List.length_drop]; omega
-  dsimp only [encRhatCbdSubAtom]
-  rw [sepConj_assoc (regsOwn rb0), ptsTo_split128_64 inPtr .full hbs, hrb]
-  dsimp only [encCbdUninit32]
+  dsimp only [encRhatCbdSubAtom]; rw [hrb]; unfold cbdUninit32
   ntt768_chunk_steps (chunk := 64, latch := auto) to 0x0090
-  bupd_match_state [encCbdHalf0Slots, encCbdHalf1Slots] (fun rbH =>
+  bupd_match_state [cbdHalfSlots] (fun rbH =>
     CodeAtomLoaded (subAtom 5120 encRhatCbdBytes) plSub ∗
       regsOwn { rb0 with
         x0 := 0#64, x9 := inPtr, x18 := rb0.x17 + 1#64,
         pstate := rbH.pstate, fpsr := rbH.fpsr, simd := rbH.simd } ∗
-      encCbd2CstSlots sp ∗ encCbdScratchUninit sp ∗
-      encCbdHalf0Slots sp (fun _ => 0#128) ∗ ptsTo inPtr .full (bs.take 64) ∗
-      ptsToUninit (sp + 0x80d8#64) 8 ∗
-      (encCbdHalf1Slots sp (fun _ => 0#128) ∗ ptsTo (inPtr + 0x40#64) .full (bs.drop 64) ∗ R))
+      cbdHalfSlots sp 0x3250 (fun _ => 0#128) ∗
+      cbdHalfSlots sp (0x3250 + 0x100) (fun _ => 0#128) ∗ R)
   rotate_right 1
-  · refine step_enc_rhat_iter0
-      ({ rb0 with
-        x0 := 0#64, x9 := inPtr, x18 := rb0.x17 + 1#64,
-        pstate := _, fpsr := _, simd := _ })
-      (fun _ => 0#128) hsp hrsp hr29 hr19 rfl rfl ht64 fun rbSB0 => ?_
-    refine Reaches.mono_pre (by dsimp only; sep_perm)
-      (step_enc_rhat_iter1
-        ({ rb0 with
-          x0 := 0x100#64, x2 := sp + 0x3250#64, x9 := inPtr + 0x40#64, x18 := rb0.x17 + 1#64,
-          pstate := subPState 0x100#64 0x200#64, fpsr := rbSB0.fpsr, simd := rbSB0.simd })
-        (fun _ => 0#128) hsp hrsp hr29 hr19 rfl rfl hd64
-        (R := encCbdHalf0Slots sp (hwCbd2OutVec (bs.take 64)) ∗
-          ptsTo inPtr .full (bs.take 64) ∗ R) fun rbSB1 => ?_)
-    have hp80 : (inPtr + 0x40#64) + 0x40#64 = inPtr + 0x80#64 := by rw [BitVec.add_assoc]; rfl
-    refine Reaches.mono_pre ?_
-      (hNext { rbSB1 with pstate := subPState 0x200#64 0x200#64 })
-    dsimp only
-    rw [hp80, ← encCbdHalves_eq_spPolySlots sp, ptsTo_split128_64 inPtr .full hbs]; sep_perm
+  · refine pass_hNext fun r hr => Reaches.mono_pre ?_ (hNext r)
+    subst hr; dsimp only [encRhatCbdSubAtom]; exact Entails.refl _
   close_bupd_eqs
 
 /-- Full `rHat` `cbd2` block (`kyberEncapsNeonAtom +0x4154 .. +0x4748`), preserving all hoisted
@@ -274,24 +210,60 @@ theorem step_enc_rhat_cbd2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         ptsToUninit (sp + 0x3250#64) 0x200 ∗ ptsTo inPtr .full bs ∗
         ptsToUninit (sp + 0x80d8#64) 8 ∗ R) post := by
   have ⟨hb2, hrep⟩ := neonCbd2Poly16_spec hbs
-  have hb3 : PolyBounded16 3 (neonCbd2Poly16 bs) :=
-    ⟨hb2.1, fun i hi => ⟨by have := (hb2.2 i hi).1; omega, by have := (hb2.2 i hi).2; omega⟩⟩
-  have hfsz : (samplePolyCbd2 bs).size = 256 := samplePolyCbd2_size bs
+  have hb3 := polyBounded16_2_to_3 hb2
+  have hfsz := samplePolyCbd2_size bs
   have hconv : bytesToPoly16 (poly16Bytes (neonCbd2Poly16 bs)) = neonCbd2Poly16 bs :=
     bytesToPoly16_poly16Bytes hb2.1
-  rw [ptsToUninit_6c0_eq_cbdScratch sp, ptsToUninit_3250_eq_cbdUninit32 sp]
+  have ht64 : (bs.take 64).length = 64 := by rw [List.length_take]; omega
+  have hd64 : (bs.drop 64).length = 64 := by rw [List.length_drop]; omega
+  have hp80 : (inPtr + 0x40#64) + 0x40#64 = inPtr + 0x80#64 := by rw [BitVec.add_assoc]; rfl
+  rw [ptsToUninit_eq_cbdScratch25 sp 0x6c0, ptsToUninit_eq_cbdUninit32 sp 0x3250]
   refine Reaches.mono_pre (by sep_perm : _ ⊢
     CodeAtomLoaded kyberEncapsNeonAtom pl ∗
-      (regsOwn rb0 ∗ encCbd2CstSlots sp ∗ encCbdScratchUninit sp ∗
-        encCbdUninit32 sp ∗ ptsTo inPtr .full bs ∗ ptsToUninit (sp + 0x80d8#64) 8) ∗ R) ?_
+      (regsOwn rb0 ∗ encCbd2CstSlots sp ∗ cbdScratch25Uninit sp 0x6c0 ∗
+        cbdUninit32 sp 0x3250 ∗ ptsTo inPtr .full bs ∗ ptsToUninit (sp + 0x80d8#64) 8) ∗ R) ?_
   refine step_subAtom_lift_regs (len := 0x05f4)
-    (encRhatCbdSub_loaded pl) (by rw [BitVec.add_assoc]; rfl)
-    (fun R' hDone => step_enc_rhat_cbd2_sub rb0 hsp hrsp hr29 hr19 hr1 hbs hDone)
-    fun rbS' => ?_
-  dsimp only [Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
-  rw [encSpPolySlots_eq_ptsTo sp 0x3250, ← ptsToUninit_6c0_eq_cbdScratch sp]
-  exact Reaches.mono_pre (by sep_perm)
-    (hNext rbS' (by simp) hfsz (hconv.symm ▸ hb3) (hconv.symm ▸ hrep))
+    (ExitPre := fun rbS' =>
+      regsOwn { rb0 with
+        x0 := 0x200#64, x2 := sp + 0x3350#64, x9 := inPtr + 0x80#64, x18 := rb0.x17 + 1#64,
+        pstate := rbS'.pstate, fpsr := rbS'.fpsr, simd := rbS'.simd } ∗
+      encCbd2CstSlots sp ∗ cbdScratch25Uninit sp 0x6c0 ∗
+      cbdPoly32Slots sp 0x3250 (PolyVec128 (neonCbd2Poly16 bs)) ∗
+      ptsTo inPtr .full bs ∗ ptsToUninit (sp + 0x80d8#64) 8)
+    (encRhatCbdSub_loaded pl) (by rw [BitVec.add_assoc]; rfl) (fun R' hDone => ?_) fun rbS' => ?_
+  · refine Reaches.mono_pre (by dsimp only [encRhatCbdSubAtom, encCbd2CstSlots]; sep_perm)
+      (cbd_two_halves_generic (Cst := cbd2CstSlotsEnc sp 0x850) (Scratch := cbdScratch25Uninit sp 0x6c0)
+        (Extra := ptsToUninit (sp + 0x80d8#64) 8) (inPtr := inPtr) (R := R')
+        (mkInit := fun rbH => { rb0 with
+          x0 := 0#64, x9 := inPtr, x18 := rb0.x17 + 1#64,
+          pstate := rbH.pstate, fpsr := rbH.fpsr, simd := rbH.simd })
+        (mkH0 := fun rb0' => { rb0 with
+          x0 := 0x100#64, x2 := sp + 0x3250#64, x9 := inPtr + 0x40#64, x18 := rb0.x17 + 1#64,
+          pstate := subPState 0x100#64 0x200#64, fpsr := rb0'.fpsr, simd := rb0'.simd })
+        (mkH1 := fun rb1' => { rb0 with
+          x0 := 0x200#64, x2 := sp + 0x3350#64, x9 := inPtr + 0x80#64, x18 := rb0.x17 + 1#64,
+          pstate := rb1'.pstate, fpsr := rb1'.fpsr, simd := rb1'.simd })
+        hbs
+        (fun R'' h => step_enc_rhat_zero rb0 hsp hrsp hr29 hr19 hr1 h)
+        (fun rbH R'' h => Reaches.mono_pre (by dsimp only [Nat.mul_zero, Nat.add_zero]; sep_perm)
+          (step_enc_rhat_half ⟨0, by decide⟩ (curPtr := inPtr) (R := R'')
+            ({ rb0 with x0 := 0#64, x9 := inPtr, x18 := rb0.x17 + 1#64,
+                        pstate := rbH.pstate, fpsr := rbH.fpsr, simd := rbH.simd })
+            (fun _ => 0#128) hsp hrsp hr29 hr19 rfl rfl ht64
+            fun r => Reaches.mono_pre (by dsimp only [Nat.mul_zero, Nat.add_zero]; sep_perm) (h r)))
+        (fun rb0' R'' h => Reaches.mono_pre (by dsimp only [Nat.reduceMul, Nat.reduceAdd]; sep_perm)
+          (step_enc_rhat_half ⟨1, by decide⟩ (curPtr := inPtr + 0x40#64) (R := R'')
+            ({ rb0 with x0 := 0x100#64, x2 := sp + 0x3250#64, x9 := inPtr + 0x40#64,
+                        x18 := rb0.x17 + 1#64, pstate := subPState 0x100#64 0x200#64,
+                        fpsr := rb0'.fpsr, simd := rb0'.simd })
+            (fun _ => 0#128) hsp hrsp hr29 hr19 rfl rfl hd64
+            fun r => Reaches.mono_pre (by dsimp only [Nat.reduceMul, Nat.reduceAdd]; rw [hp80]; sep_perm)
+              (h { r with pstate := subPState 0x200#64 0x200#64 })))
+        (fun rb1' => Reaches.mono_pre (by dsimp only [encRhatCbdSubAtom, encCbd2CstSlots]; sep_perm) (hDone rb1')))
+  · dsimp only [Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
+    rw [cbdPoly32Slots_eq_ptsTo_poly16 sp 0x3250, ← ptsToUninit_eq_cbdScratch25 sp 0x6c0]
+    exact Reaches.mono_pre (by sep_perm)
+      (hNext rbS' (by simp) hfsz (hconv.symm ▸ hb3) (hconv.symm ▸ hrep))
 
 end SubCombineR
 

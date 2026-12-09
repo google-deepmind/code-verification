@@ -27,10 +27,10 @@ namespace LibsignalBinary.Proofs.Cli.IoReadFile
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails AbiCallOk CodeAtomLoaded Dfrac MachineRegs StackBelow
+open AtomSep (SepProp SepPersistent Entails AbiCallOk CodeAtomLoaded Dfrac MachineRegs StackBelow
   CalleeSavedPreserved regsOwn ptsTo ptsToU64 ptsToUninit fdOwn fdCredit fsEntries cStringOfBytes
   Reaches)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (memcpyAtom memcpy_uninit_sym_ok)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
@@ -147,7 +147,7 @@ private theorem read_file_close_ret {onExit : ProcessOutcome → Prop} {pl : Lin
         ptsToUninit (rb.sp - 128#64) 32 ∗ readSavedFrame rb ∗
         fdOwn (BitVec.ofNat 64 fd) .full (rdDesc pathBytes cloexec off) ∗
         fsEntries dqFs entries ∗ ptsTo pathPtr dqPath pathBytes ∗ sretRest)
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗ Carbon.sepExists fun rb' =>
+      (fun pc' => ⌜pc' = rb.x30⌝ ∗ AtomSep.sepExists fun rb' =>
         ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗
           StackBelow rb.sp (8432 + max m.mallocStackNeed (max m.reallocStackNeed m.freeStackNeed)) ∗
           (readFileExistingSpec m sretPtr pathPtr dqFs dqPath entries pathBytes content
@@ -205,7 +205,7 @@ theorem read_file_existing_loop {onExit : ProcessOutcome → Prop} {pl : LinkPla
     let spF := rb.sp - 8320#64
     let chunkPtr := spF + 4096#64
     let stackRem := 112 + max m.mallocStackNeed (max m.reallocStackNeed m.freeStackNeed)
-    let postGoal : BitVec 64 → SepProp := fun pc' => ⌜pc' = rb.x30⌝ ∗ Carbon.sepExists fun rb' =>
+    let postGoal : BitVec 64 → SepProp := fun pc' => ⌜pc' = rb.x30⌝ ∗ AtomSep.sepExists fun rb' =>
       ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗
         StackBelow rb.sp (8432 + max m.mallocStackNeed (max m.reallocStackNeed m.freeStackNeed)) ∗
         (readFileExistingSpec m sretPtr pathPtr dqFs dqPath entries pathBytes content
@@ -248,7 +248,7 @@ theorem read_file_existing_loop {onExit : ProcessOutcome → Prop} {pl : LinkPla
       (ptsToUninit (rb.sp - 128#64) 24 ∗ ptsToUninit (rb.sp - 104#64) 8) := by
     simpa [show (rb.sp - 128#64) + BitVec.ofNat 64 24 = rb.sp - 104#64 from by
       simp only [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl] using
-      Carbon.ptsToUninit_add (addr := rb.sp - 128#64) (m := 24) (n := 8) (by decide)
+      AtomSep.ptsToUninit_add (addr := rb.sp - 128#64) (m := 24) (n := 8) (by decide)
   intro remFuel; induction remFuel with
   | zero => intro acc _ cap _ _ _ _ hfuel _ hacc_cap hcap_max; exfalso; omega
   | succ fuel ih =>
@@ -272,7 +272,7 @@ theorem read_file_existing_loop {onExit : ProcessOutcome → Prop} {pl : LinkPla
     rw [show ptsToUninit chunkPtr 4096 = (ptsToUninit chunkPtr (BitVec.ofNat 64 want).toNat ∗
          ptsToUninit (chunkPtr + BitVec.ofNat 64 want) (4096 - want)) from by
       rw [hwant_toNat]; conv => lhs; rw [show (4096 : Nat) = want + (4096 - want) from by omega]
-      exact Carbon.ptsToUninit_add (by omega)]
+      exact AtomSep.ptsToUninit_add (by omega)]
     sym_steps 3; simp only [ze32_zero_orr, hfd_ze]
     have hstack_read : 32 ≤ stackRem := by dsimp only [stackRem]; omega
     have _hr1 : 3 ≤ (BitVec.ofNat 64 fd).toNat := by rw [hfd_nat]; exact hfd_ge
@@ -317,7 +317,7 @@ theorem read_file_existing_loop {onExit : ProcessOutcome → Prop} {pl : LinkPla
       have hcont_le : content.length ≤ FILE_CAP := by rw [hcont_eq]; omega
       have hsret_split : ptsToUninit sretPtr 24 =
           (ptsToUninit sretPtr 16 ∗ ptsToUninit (sretPtr + 16#64) 8) :=
-        Carbon.ptsToUninit_add (m := 16) (n := 8) (by decide)
+        AtomSep.ptsToUninit_add (m := 16) (n := 8) (by decide)
       refine reaches_inspect_regs fun rbEof hrbEof => ?_
       refine reaches_bupd_focus (postTarget := ctx ∗ regsOwn rbEof ∗ StackBelow spF stackRem ∗
         ptsToUninit spF 4096 ∗ ptsToUninit chunkPtr 4096 ∗ ptsToUninit (rb.sp - 128#64) 32 ∗
@@ -345,9 +345,9 @@ theorem read_file_existing_loop {onExit : ProcessOutcome → Prop} {pl : LinkPla
         physAvail slotsAvail _ cloexec _ rb rbToCl hpl hctx hsp_align hsp_bound hfd_ge hfd_lt
         (by rw [hrbToCl]) (by rw [hrbToCl]) (by rw [hrbToCl, hrbEof]; exact hcs_r) (by
           dsimp only [readFileExistingSpec]; simp only [hcont_le, ↓reduceIte]; sep_cancel
-          refine Entails.trans ?_ (Carbon.sepExists_intro _ cap); refine Entails.trans ?_ (Carbon.sepExists_intro _ ptr)
-          refine Entails.trans ?_ (Carbon.sepExists_intro _ physCur); refine Entails.trans ?_ (Carbon.sepExists_intro _ slotsCur)
-          exact Carbon.pure_sepConj_intro_left ⟨hcap_max, by omega, by omega⟩ (by sep_perm))
+          refine Entails.trans ?_ (AtomSep.sepExists_intro _ cap); refine Entails.trans ?_ (AtomSep.sepExists_intro _ ptr)
+          refine Entails.trans ?_ (AtomSep.sepExists_intro _ physCur); refine Entails.trans ?_ (AtomSep.sepExists_intro _ slotsCur)
+          exact AtomSep.pure_sepConj_intro_left ⟨hcap_max, by omega, by omega⟩ (by sep_perm))
     · have hchunk_pos : 1 ≤ chunk.length := Nat.pos_of_ne_zero fun h0 => by rw [hx0_r, h0] at hbr_eof; simp at hbr_eof
       sym_branch hbr_tbz
       · have hrb1_sp : rb_ret.sp = spF := hcs.sp_eq; have hrb1_x19 := hcs.x19_eq
@@ -379,7 +379,7 @@ theorem read_file_existing_loop {onExit : ProcessOutcome → Prop} {pl : LinkPla
             have hcont_gt : ¬ (content.length ≤ FILE_CAP) := by rw [hcontent, List.length_append]; omega
             have hsret_split8 : ptsToUninit sretPtr 24 =
                 (ptsToUninit sretPtr 8 ∗ ptsToUninit (sretPtr + 8#64) 16) :=
-              Carbon.ptsToUninit_add (m := 8) (n := 16) (by decide)
+              AtomSep.ptsToUninit_add (m := 8) (n := 16) (by decide)
             refine reaches_inspect_regs fun rbErr hrbErr => ?_
             refine reaches_bupd_focus (postTarget := ctx ∗ regsOwn rbErr ∗ StackBelow spF stackRem ∗
               ptsToUninit spF 4096 ∗ ptsToUninit chunkPtr 4096 ∗ ptsToUninit (rb.sp - 128#64) 32 ∗
@@ -409,12 +409,12 @@ theorem read_file_existing_loop {onExit : ProcessOutcome → Prop} {pl : LinkPla
                 physAvail slotsAvail _ cloexec _ rb rbToCl hpl hctx hsp_align hsp_bound hfd_ge hfd_lt
                 (by rw [hrbToCl]) (by rw [hrbToCl]) (by rw [hrbToCl, hrbChk]; exact hcs_r) (by
                   dsimp only [readFileExistingSpec]; simp only [hcont_gt, ↓reduceIte]; sep_cancel
-                  refine Entails.trans ?_ (Carbon.sepExists_intro _ physCur)
-                  refine Entails.trans ?_ (Carbon.sepExists_intro _ slotsCur)
-                  exact Carbon.pure_sepConj_intro_left ⟨by omega, by omega⟩ (by sep_perm))
+                  refine Entails.trans ?_ (AtomSep.sepExists_intro _ physCur)
+                  refine Entails.trans ?_ (AtomSep.sepExists_intro _ slotsCur)
+                  exact AtomSep.pure_sepConj_intro_left ⟨by omega, by omega⟩ (by sep_perm))
             · have hcap_nz : cap ≠ 0 := by rintro rfl; simp at hbr_cap0
               refine reaches_dealloc_vec_buf hcap_nz (by sep_cancel; try exact Entails.rfl) fun hptr_nz => ?_
-              rw [← Carbon.sepConj_assoc (P := ptsToUninit ptr cap ∗ m.Block ptr cap)]
+              rw [← AtomSep.sepConj_assoc (P := ptsToUninit ptr cap ∗ m.Block ptr cap)]
               refine reaches_inspect_regs
                 (ctx := (ptsToUninit ptr cap ∗ m.Block ptr cap) ∗ ctx) fun rbD hrbD => ?_
               refine Reaches.mono_pre (P' := ctx ∗ regsOwn rbD ∗ StackBelow spF stackRem ∗
@@ -444,10 +444,10 @@ theorem read_file_existing_loop {onExit : ProcessOutcome → Prop} {pl : LinkPla
                 (by rw [hrbToCl]) (by rw [hrbToCl])
                 (by unfold SimdUntouchedCs; rw [hrbToCl]; exact hcs_dl) (by
                   dsimp only [readFileExistingSpec]; simp only [hcont_gt, ↓reduceIte]; sep_cancel
-                  refine Entails.trans ?_ (Carbon.sepExists_intro _
+                  refine Entails.trans ?_ (AtomSep.sepExists_intro _
                     (physCur + VerifiedLibraries.Mallocng.Pure.freePhysRefund cap))
-                  refine Entails.trans ?_ (Carbon.sepExists_intro _ slotsCur)
-                  exact Carbon.pure_sepConj_intro_left ⟨by omega, by omega⟩ (by sep_perm))
+                  refine Entails.trans ?_ (AtomSep.sepExists_intro _ slotsCur)
+                  exact AtomSep.pure_sepConj_intro_left ⟨by omega, by omega⟩ (by sep_perm))
           · simp only [decide_eq_false_iff_not, BitVec.lt_def, BitVec.toNat_ofNat,
               Nat.mod_eq_of_lt (by omega : FILE_CAP - acc.length < 2 ^ 64),
               Nat.mod_eq_of_lt hchunk64] at hbr_over_cap
@@ -485,7 +485,7 @@ theorem read_file_existing_loop {onExit : ProcessOutcome → Prop} {pl : LinkPla
                 rw [hchunk_toNat]
                 conv => lhs; rw [show newCap - acc.length = chunk.length + (newCap - needed) from by
                   dsimp only [needed]; omega]
-                rw [Carbon.ptsToUninit_add (by omega), BitVec.add_assoc, bv_add_nat64 hneed64]
+                rw [AtomSep.ptsToUninit_add (by omega), BitVec.add_assoc, bv_add_nat64 hneed64]
               refine Reaches.mono_pre (P' := ctx ∗ regsOwn rbM ∗ StackBelow spF stackRem ∗
                 ptsToUninit spF 4096 ∗ ptsTo chunkPtr .full chunk ∗
                 ptsToUninit (chunkPtr + BitVec.ofNat 64 chunk.length) (want - chunk.length) ∗
@@ -542,7 +542,7 @@ theorem read_file_existing_loop {onExit : ProcessOutcome → Prop} {pl : LinkPla
                       fdOwn (BitVec.ofNat 64 fd) .full (rdDesc pathBytes cloexec (acc ++ chunk).length) ∗
                       fsEntries dqFs entries ∗ ptsTo pathPtr dqPath pathBytes ∗ m.Heap physNext slotsNext))
                     (by rw [List.length_append]; dsimp only [needed, rdDesc]; sep_cancel)
-                    (Entails.trans (Carbon.sepConj_mono happ_vec Entails.rfl) (by sep_perm))) ?_
+                    (Entails.trans (AtomSep.sepConj_mono happ_vec Entails.rfl) (by sep_perm))) ?_
               have hpm_eq : rbPostMc = { rbPostMc with
                   sp := spF, x19 := BitVec.ofNat 64 fd, x20 := newPtr,
                   x22 := BitVec.ofNat 64 newCap, x24 := sretPtr, x25 := 4096#64,

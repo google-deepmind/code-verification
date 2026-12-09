@@ -37,7 +37,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.GenericNeonLd1
 
-open Arm64 Arm64.Process Arm64.Obj Carbon Carbon.ObjLink Carbon.Pure
+open Arm64 Arm64.Process Arm64.Obj AtomSep AtomSep.ObjLink AtomSep.Pure
 open VDec.IR VDec.Lift
 
 private abbrev leBytes32 (w : BitVec 32) : List (BitVec 8) :=
@@ -122,6 +122,18 @@ private def packLdSt1Single (isLoad q post : Bool) (rm : BitVec 5) (opc : BitVec
     (sBit : Bool) (sz : BitVec 2) (rn vt : BitVec 5) : BitVec 32 :=
   (if q then 0x40000000#32 else 0#32) ||| 0x0d000000#32 |||
   (if post then 0x00800000#32 else 0#32) ||| (if isLoad then 0x00400000#32 else 0#32) |||
+  (rm.zeroExtend 32 <<< 16) ||| (opc.zeroExtend 32 <<< 13) |||
+  (if sBit then 0x00001000#32 else 0#32) ||| (sz.zeroExtend 32 <<< 10) |||
+  (rn.zeroExtend 32 <<< 5) ||| vt.zeroExtend 32
+
+private def packLdStSingleStruct (isLoad q post : Bool) (selem : Nat) (rm : BitVec 5)
+    (scale : BitVec 2) (sBit : Bool) (sz : BitVec 2) (rn vt : BitVec 5) : BitVec 32 :=
+  let rBit := selem == 2 || selem == 4
+  let opc0 := selem == 3 || selem == 4
+  let opc : BitVec 3 := (scale.zeroExtend 3 <<< 1) ||| (if opc0 then 1#3 else 0#3)
+  (if q then 0x40000000#32 else 0#32) ||| 0x0d000000#32 |||
+  (if post then 0x00800000#32 else 0#32) ||| (if isLoad then 0x00400000#32 else 0#32) |||
+  (if rBit then 0x00200000#32 else 0#32) |||
   (rm.zeroExtend 32 <<< 16) ||| (opc.zeroExtend 32 <<< 13) |||
   (if sBit then 0x00001000#32 else 0#32) ||| (sz.zeroExtend 32 <<< 10) |||
   (rn.zeroExtend 32 <<< 5) ||| vt.zeroExtend 32
@@ -668,6 +680,194 @@ info: '_private.ProofLib.Testing.VDec.GenericNeonLd1Tests.0.VDec.Testing.Generic
 -/
 #guard_msgs in #print axioms ld4St4_abi_sound
 
+/-- Covers `simdLdStSingle` (`LD2`/`ST2` and `LD4`/`ST4`) across all element widths (`B`/`H`/`S`/`D`),
+    no-offset, post-index immediate, and post-index register offset (`Xm`). -/
+private def neonSingleStruct24Insts : List (BitVec 32 × Instr) := [
+  -- Initialize v0..v3 via ld4r {v0.4s..v3.4s}, [x0]
+  (packLdStStruct 0x0d200000#32 true false true 0#5 14#4 2#2 0#5 0#5,
+   .simdLd4r true 2#2 .x0 false 0#5 0#5),
+  -- ld2 {v0.b, v1.b}[3], [x0], #2
+  (packLdStSingleStruct true false true 2 31#5 0#2 false 3#2 0#5 0#5,
+   .simdLdStSingle true false true 2 31#5 0#2 false 3#2 .x0 0#5),
+  -- st2 {v0.b, v1.b}[3], [x1], #2
+  (packLdStSingleStruct false false true 2 31#5 0#2 false 3#2 1#5 0#5,
+   .simdLdStSingle false false true 2 31#5 0#2 false 3#2 .x1 0#5),
+  -- ld2 {v0.h, v1.h}[2], [x0]
+  (packLdStSingleStruct true false false 2 0#5 1#2 true 0#2 0#5 0#5,
+   .simdLdStSingle true false false 2 0#5 1#2 true 0#2 .x0 0#5),
+  -- st2 {v0.h, v1.h}[2], [x1], x2
+  (packLdStSingleStruct false false true 2 2#5 1#2 true 0#2 1#5 0#5,
+   .simdLdStSingle false false true 2 2#5 1#2 true 0#2 .x1 0#5),
+  -- ld2 {v0.s, v1.s}[1], [x0], #8
+  (packLdStSingleStruct true false true 2 31#5 2#2 true 0#2 0#5 0#5,
+   .simdLdStSingle true false true 2 31#5 2#2 true 0#2 .x0 0#5),
+  -- st2 {v0.s, v1.s}[1], [x1], #8
+  (packLdStSingleStruct false false true 2 31#5 2#2 true 0#2 1#5 0#5,
+   .simdLdStSingle false false true 2 31#5 2#2 true 0#2 .x1 0#5),
+  -- ld2 {v0.d, v1.d}[1], [x0], #16
+  (packLdStSingleStruct true true true 2 31#5 2#2 false 1#2 0#5 0#5,
+   .simdLdStSingle true true true 2 31#5 2#2 false 1#2 .x0 0#5),
+  -- st2 {v0.d, v1.d}[1], [x1], #16
+  (packLdStSingleStruct false true true 2 31#5 2#2 false 1#2 1#5 0#5,
+   .simdLdStSingle false true true 2 31#5 2#2 false 1#2 .x1 0#5),
+  -- ld4 {v0.b..v3.b}[0], [x0], #4
+  (packLdStSingleStruct true false true 4 31#5 0#2 false 0#2 0#5 0#5,
+   .simdLdStSingle true false true 4 31#5 0#2 false 0#2 .x0 0#5),
+  -- st4 {v0.b..v3.b}[0], [x1], #4
+  (packLdStSingleStruct false false true 4 31#5 0#2 false 0#2 1#5 0#5,
+   .simdLdStSingle false false true 4 31#5 0#2 false 0#2 .x1 0#5),
+  -- ld4 {v0.h..v3.h}[1], [x0], #8
+  (packLdStSingleStruct true false true 4 31#5 1#2 false 2#2 0#5 0#5,
+   .simdLdStSingle true false true 4 31#5 1#2 false 2#2 .x0 0#5),
+  -- st4 {v0.h..v3.h}[1], [x1], #8
+  (packLdStSingleStruct false false true 4 31#5 1#2 false 2#2 1#5 0#5,
+   .simdLdStSingle false false true 4 31#5 1#2 false 2#2 .x1 0#5),
+  -- ld4 {v0.s..v3.s}[0], [x0], #16
+  (0x0dffa000#32,
+   .simdLdStSingle true false true 4 31#5 2#2 false 0#2 .x0 0#5),
+  -- st4 {v0.s, v1.s, v2.s, v3.s}[0], [x1], #16
+  (0x0dbfa020#32,
+   .simdLdStSingle false false true 4 31#5 2#2 false 0#2 .x1 0#5),
+  -- ld4 {v0.d..v3.d}[1], [x0], #32
+  (packLdStSingleStruct true true true 4 31#5 2#2 false 1#2 0#5 0#5,
+   .simdLdStSingle true true true 4 31#5 2#2 false 1#2 .x0 0#5),
+  -- st4 {v0.d..v3.d}[1], [x1], #32
+  (packLdStSingleStruct false true true 4 31#5 2#2 false 1#2 1#5 0#5,
+   .simdLdStSingle false true true 4 31#5 2#2 false 1#2 .x1 0#5)
+]
+
+private def neonSingleStruct24Atom : CodeAtom := {
+  id := { unit := "neon_generic_test", idx := 8 }
+  debugName := ".text.neon_single_struct_24"
+  bytes := encodeWords (neonSingleStruct24Insts.map Prod.fst ++ [retWord])
+  relocs := []
+}
+
+private def neonSingleStruct24CFG : FnMachCFG := {
+  entry := 0
+  blocks := [{
+    startOff := 0
+    insts := neonSingleStruct24Insts.map fun p => { inst := p.2 }
+    term := some { inst := .ret (.gpr 30#5) }
+  }]
+}
+
+private def neonSingleStruct24IR : IRFn :=
+  match liftFn neonSingleStruct24CFG (leafHints 3 1) with
+  | some fn => fn
+  | none => { name := "", entry := 0, params := [], retTys := [], allocas := [], blocks := [] }
+
+private theorem neonSingleStruct24_decompiled :
+    checkFnDecompiled neonSingleStruct24Atom neonSingleStruct24CFG (leafHints 3 1) neonSingleStruct24IR = true := by
+  decide +kernel
+
+/-- End-to-end `AbiCallOk` machine proof for
+    `ld4r {v0.4s..v3.4s}, [x0]; st4 {v0.s, v1.s, v2.s, v3.s}[0], [x1], #16; ret`. -/
+private def st4SingleAtom : CodeAtom := {
+  id := { unit := "neon_generic_test", idx := 9 }
+  debugName := ".text.neon_st4_single"
+  bytes := encodeWords [
+    packLdStStruct 0x0d200000#32 true false true 0#5 14#4 2#2 0#5 0#5,
+    0x0dbfa020#32,
+    retWord
+  ]
+  relocs := []
+}
+
+private def st4SingleCFG : FnMachCFG := {
+  entry := 0
+  blocks := [{
+    startOff := 0
+    insts := [
+      { inst := .simdLd4r true 2#2 .x0 false 0#5 0#5 },
+      { inst := .simdLdStSingle false false true 4 31#5 2#2 false 0#2 .x1 0#5 }
+    ]
+    term := some { inst := .ret (.gpr 30#5) }
+  }]
+}
+
+private def st4SingleIR : IRFn := {
+  name := ""
+  entry := 0
+  params := [.i64, .i64]
+  retTys := [.i64]
+  allocas := []
+  blocks := [{
+    params := [.i64, .i64]
+    ops := [
+      .loadQ 1,
+      .pure (.simdLd4rLane true 2#2 0) [0],
+      .pure (.simdLd4rLane true 2#2 1) [1],
+      .pure (.simdLd4rLane true 2#2 2) [2],
+      .pure (.simdLd4rLane true 2#2 3) [3],
+      .pure (.const64 16#64) [],
+      .pure .add64 [6, 0],
+      .pure (.simdPackSingle .W32 0) [5, 4, 3, 2],
+      .storeQ 8 0
+    ]
+    term := .ret [9]
+  }]
+}
+
+private theorem st4Single_decompiled :
+    checkFnDecompiled st4SingleAtom st4SingleCFG (leafHints 2 1) st4SingleIR = true := by
+  decide +kernel
+
+private def st4SingleSpec (dq : Dfrac) (srcBs oldDstBs : List (BitVec 8)) : AbiSpec := {
+  stackNeed := 0
+  pre := fun rb => ptsTo rb.x0 dq srcBs ∗ ptsTo rb.x1 .full oldDstBs
+  post := fun rb rb' =>
+    ⌜rb'.x0 = rb.x0⌝ ∗
+    ptsTo rb.x0 dq srcBs ∗
+    (∃ₛ newBs, ⌜newBs.length = 16⌝ ∗ ptsTo rb.x1 .full newBs)
+}
+
+private theorem st4Single_abi_sound
+    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (ctx : SepProp) [SepPersistent ctx]
+    (hctx : ctx ⊢ CodeAtomLoaded st4SingleAtom pl)
+    (dq : Dfrac) (srcBs oldDstBs : List (BitVec 8))
+    (hsrc : srcBs.length = 16) (hdst : oldDstBs.length = 16) :
+    AbiCallOk onExit (pl.atomAddr st4SingleAtom.id) ctx
+      (st4SingleSpec dq srcBs oldDstBs) := by
+  refine liftFnAtom_abi_sound st4SingleAtom st4SingleCFG (leafHints 2 1) st4SingleIR
+    (calleeEnvEmpty pl) (st4SingleSpec dq srcBs oldDstBs) 2 1
+    hctx st4Single_decompiled (by decide) rfl rfl rfl rfl {} calleeAbiEnv_empty ?_
+  refine irFnOk_abi2 fun ab a0 a1 => ?_
+  apply IRReaches.step_block rfl
+  · refine wpOps_step ?_
+    refine ⟨dq, srcBs, ptsTo a1 .full oldDstBs, hsrc, ?_, ?_⟩
+    · simp only [Val.as64, st4SingleIR, allocasUninit, sepConj_emp, st4SingleSpec]
+      exact Entails.rfl
+    · refine wpOps_step ?_
+      refine wpOps_step ?_
+      refine wpOps_step ?_
+      refine wpOps_step ?_
+      refine wpOps_step ?_
+      refine wpOps_step ?_
+      refine wpOps_step ?_
+      refine wpOps_step ?_
+      refine ⟨ptsTo a0 dq srcBs, .inr ⟨oldDstBs, hdst, ?_⟩, ?_⟩
+      · simp only [envGet, Val.as64]
+        exact Entails.of_eq (by sep_perm)
+      · refine wpOps.nil ?_
+        simp only [wpTerm, envGetList, envGet, evalPureOp, Val.as64, Val.as128,
+          abiCallPost, regsOfArgs, st4SingleSpec, st4SingleIR, allocasUninit, sepConj_emp]
+        refine sepPure_intro rfl ?_
+        refine Entails.trans (Entails.of_eq (sepConj_comm _ _)) ?_
+        refine sepConj_mono_right _ ?_
+        refine Entails.trans (sepPure_intro ?_ Entails.rfl)
+          (sepExists_intro (fun newBs => ⌜newBs.length = 16⌝ ∗ ptsTo a1 .full newBs) _)
+        simp only [leBytes128, leBytes64, List.length_append, List.length_cons, List.length_nil]
+  · intro _ _ _ h; exact False.elim h
+
+/--
+info: '_private.ProofLib.Testing.VDec.GenericNeonLd1Tests.0.VDec.Testing.GenericNeonLd1.st4Single_abi_sound' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms st4Single_abi_sound
+
 end NeonMemTests
 
 /-! ## 3. Negative Tests -/
@@ -700,6 +900,57 @@ private def badSizeQCFG : FnMachCFG := {
 
 private theorem badSizeQ_rejected :
     liftFn badSizeQCFG (leafHints 1 0) = none := by
+  decide +kernel
+
+/-- Single-structure `ST3` (`selem = 3`) is rejected by `liftFn` (non-power-of-two contiguous store). -/
+private def st3SingleCFG : FnMachCFG := {
+  entry := 0
+  blocks := [{
+    startOff := 0
+    insts := [
+      { inst := .simdLd4r true 2#2 .x0 false 0#5 0#5 },
+      { inst := .simdLdStSingle false false true 3 31#5 2#2 false 0#2 .x1 0#5 }
+    ]
+    term := some { inst := .ret (.gpr 30#5) }
+  }]
+}
+
+private theorem st3Single_rejected :
+    liftFn st3SingleCFG (leafHints 2 0) = none := by
+  decide +kernel
+
+/-- Architecturally reserved `simdLdStSingle` (`scale = 2, sBit = true, size = 1`) is rejected by `liftFn`. -/
+private def badSingleScaleSizeCFG : FnMachCFG := {
+  entry := 0
+  blocks := [{
+    startOff := 0
+    insts := [
+      { inst := .simdLd4r true 2#2 .x0 false 0#5 0#5 },
+      { inst := .simdLdStSingle false false false 4 0#5 2#2 true 1#2 .x1 0#5 }
+    ]
+    term := some { inst := .ret (.gpr 30#5) }
+  }]
+}
+
+private theorem badSingleScaleSize_rejected :
+    liftFn badSingleScaleSizeCFG (leafHints 2 0) = none := by
+  decide +kernel
+
+/-- Post-index `simdLdStSingle` with `rn = .sp` is rejected by `liftFn`. -/
+private def badSpPostSingleCFG : FnMachCFG := {
+  entry := 0
+  blocks := [{
+    startOff := 0
+    insts := [
+      { inst := .simdLd4r true 2#2 .x0 false 0#5 0#5 },
+      { inst := .simdLdStSingle false false true 4 31#5 2#2 false 0#2 .sp 0#5 }
+    ]
+    term := some { inst := .ret (.gpr 30#5) }
+  }]
+}
+
+private theorem badSpPostSingle_rejected :
+    liftFn badSpPostSingleCFG (leafHints 2 0) = none := by
   decide +kernel
 
 end NegativeTests

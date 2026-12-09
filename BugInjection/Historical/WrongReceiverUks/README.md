@@ -5,7 +5,7 @@
 Before `libsignal v0.91.0`, the inner `SignalMessage` of a `PreKeySignalMessage` did not bind the recipient's `(ServiceId, DeviceId)` address under the message MAC, allowing a wrong-receiver Unknown Key-Share (UKS) attack even under a trusted server (CV2F*, Section 5.4.1). Reverting fix `98794de7` restores pre-`98794de7` behavior: Alice omits protobuf field 6 (`addresses`) when sending (producing a 1758-byte PreKeySignalMessage instead of 1796 bytes in clean `v0.105.4`), and decryption skips endpoint-address verification.
 
 - **Suite:** Historical (`libsignal` fix `98794de74509`) (Blanchet, Fromherz, Jacomme, Lipp, Mera 2026 (CV2F*, ACM CCS '26), section 5.4.1 (wrong-receiver UKS, trusted server))
-- **Result:** `¬ SignalSessionSecure mutantCliElfBytes` (open; specification and binary statements typechecked, proofs left as `sorry`)
+- **Result:** `¬ SignalSessionSecure mutantCliElfBytes` (proved, `0 sorry`)
 
 ## Files
 
@@ -14,5 +14,5 @@ Before `libsignal v0.91.0`, the inner `SignalMessage` of a `PreKeySignalMessage`
 - **Recorded witness trace:** [`Witness.lean`](Witness.lean)
 - **Non-vacuity check:** [`NonVacuity.lean`](NonVacuity.lean)
 - **Top-level disproof:** [`DisproofSymbolic.lean`](DisproofSymbolic.lean)
-- **Specification-level refutation:** [`Binary/WrongReceiverUks/Nodes.lean`](../../Proofs/Binary/WrongReceiverUks/Nodes.lean) (open statement; proof left as `sorry`)
-- **Binary execution proof:** [`Binary/Cv2fstar26WrongReceiverUksCli.lean`](../../Proofs/Binary/Cv2fstar26WrongReceiverUksCli.lean) · [`Binary/WrongReceiverUks/NodesPlaced.lean`](../../Proofs/Binary/WrongReceiverUks/NodesPlaced.lean) (open statement; proof left as `sorry`)
+- **Specification-level refutation:** [`Spec/Cv2fstar26WrongReceiverUks/Top.lean`](../../Proofs/Spec/Cv2fstar26WrongReceiverUks/Top.lean)
+- **Binary execution proof:** [`Binary/Cv2fstar26WrongReceiverUksCli.lean`](../../Proofs/Binary/Cv2fstar26WrongReceiverUksCli.lean) · [`Binary/WrongReceiverUks/`](../../Proofs/Binary/WrongReceiverUks/)

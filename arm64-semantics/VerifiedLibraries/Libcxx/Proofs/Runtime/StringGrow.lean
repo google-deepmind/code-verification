@@ -43,7 +43,7 @@ public section
 
 namespace VerifiedLibraries.Libcxx
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.CxxAbi
 open VerifiedLibraries.Mallocng
 open VerifiedLibraries.MuslRust
@@ -223,21 +223,7 @@ theorem libcxxStringCapLeAt_mono (block : BitVec 64 → Nat → SepProp)
         slotsAvail - growByAndReplaceMaxSlotsCost req ≤ slots'⌝ ∗
       heap phys' slots')
 
-@[simp] theorem libcxxStringGrowByAndReplaceBudgetSpec_frameX16
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (dq : Dfrac) (bs srcBs : List (BitVec 8))
-    (physAvail slotsAvail newStack deleteStack : Nat) :
-    (libcxxStringGrowByAndReplaceBudgetSpec heap block dq bs srcBs
-      physAvail slotsAvail newStack deleteStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringGrowByAndReplaceBudgetSpec_frameX30
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (dq : Dfrac) (bs srcBs : List (BitVec 8))
-    (physAvail slotsAvail newStack deleteStack : Nat) :
-    (libcxxStringGrowByAndReplaceBudgetSpec heap block dq bs srcBs
-      physAvail slotsAvail newStack deleteStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringGrowByAndReplaceBudgetSpec
 
 /-- Parametric AAPCS64 contract for `__grow_by_and_replace` over caller-chosen `heapPre`/`heapPost`
     and `growGuard : Nat → Prop`, using `LibcxxStringCapLeAt` to bound the existing usable capacity
@@ -264,19 +250,7 @@ theorem libcxxStringCapLeAt_mono (block : BitVec 64 → Nat → SepProp)
     ptsTo rb.x7 dq srcBs ∗
     heapPost
 
-@[simp] theorem libcxxStringGrowByAndReplaceCappedSpec_frameX16 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) (bs srcBs : List (BitVec 8))
-    (growGuard : Nat → Prop) (stackNeed : Nat) :
-    (libcxxStringGrowByAndReplaceCappedSpec heapPre heapPost block dq bs srcBs
-      growGuard stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringGrowByAndReplaceCappedSpec_frameX30 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) (bs srcBs : List (BitVec 8))
-    (growGuard : Nat → Prop) (stackNeed : Nat) :
-    (libcxxStringGrowByAndReplaceCappedSpec heapPre heapPost block dq bs srcBs
-      growGuard stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringGrowByAndReplaceCappedSpec
 
 /-! ## 3. Internal Arithmetic, BitVec, & SSO Word Helpers -/
 
@@ -362,9 +336,9 @@ private theorem sso_to_words {strPtr : BitVec 64} {bs slack : List (BitVec 8)}
       Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoAll24 bs slack) 0) ++
       Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoAll24 bs slack) 8) ++
       Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoAll24 bs slack) 16) := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega),
-        Carbon.Pure.leBytes64_word64OfBytesLE (by omega),
-        Carbon.Pure.leBytes64_word64OfBytesLE (by omega)]
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega),
+        AtomSep.Pure.leBytes64_word64OfBytesLE (by omega),
+        AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)]
     apply List.ext_getElem
     · simp [hall_len]
     · intro i hi1 hi2
@@ -394,7 +368,7 @@ private theorem sso_w0_byte0 {bs slack : List (BitVec 8)}
     (Arm64.word64OfBytesLE (ssoAll24 bs slack) 0).extractLsb' 0 8 =
       BitVec.ofNat 8 (bs.length * 2) := by
   have hall : (ssoAll24 bs slack).length = 24 := ssoAll24_length hlen hslack
-  have hslice := Carbon.Pure.leBytes64_word64OfBytesLE (xs := ssoAll24 bs slack) (off := 0) (by omega)
+  have hslice := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := ssoAll24 bs slack) (off := 0) (by omega)
   have h0 : (Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoAll24 bs slack) 0))[0]'(by simp) =
       ((ssoAll24 bs slack).drop 0 |>.take 8)[0]'(by simp [hall]) := by
     simp [hslice]

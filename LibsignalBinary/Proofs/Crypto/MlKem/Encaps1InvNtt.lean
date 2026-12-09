@@ -52,8 +52,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNtt
 open Arm64 (leBytes128)
 open Arm64.Obj (pageOf)
 open Arm64.Process (ProcessOutcome)
-open Carbon (MachineRegs SepProp Reaches Dfrac regsOwn ptsTo ptsToUninit)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (MachineRegs SepProp Reaches Dfrac regsOwn ptsTo ptsToUninit)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.MLKEM (
   Poly Poly16 zeroPoly polyAdd polyInvNtt vecDotNtt neonInvNttMontgomery16
 )
@@ -185,7 +185,7 @@ private theorem step_p4_post_body {onExit : ProcessOutcome → Prop}
   · by_cases hm15 : m = 15
     · subst hm15; exfalso; exact absurd hbr (by decide)
     · simp only [hm15, ↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       conv => arg 2; rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x76a8#64)).atomAddr (subAtom 14 p4PostBytes).id + 0#64 =
         pl.atomAddr encapsulate1SerializedAtom.id + 0x76a8#64 by
           change (pl.atomAddr encapsulate1SerializedAtom.id + 0x76a8#64) + 0#64 = _; rw [BitVec.add_zero]]
@@ -195,7 +195,7 @@ private theorem step_p4_post_body {onExit : ProcessOutcome → Prop}
           (by subst hrb1; exact hx7_sub) (by subst hrb1; exact hx10_add) (by subst hrb1; exact hx15_add))
   · by_cases hm15 : m = 15
     · subst hm15; simp only [↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       conv => arg 2; rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x76a8#64)).atomAddr (subAtom 14 p4PostBytes).id + 0x80#64 =
         pl.atomAddr encapsulate1SerializedAtom.id + 0x7728#64 by
           change (pl.atomAddr encapsulate1SerializedAtom.id + 0x76a8#64) + 0x80#64 = _; rw [BitVec.add_assoc]; rfl]
@@ -225,7 +225,7 @@ private theorem vecSlotsFrom_pair (base : BitVec 64) (dq : Dfrac) (vecs : Fin 32
   rw [hmod0, hmod1, h16, show 32 * m + 16 + 16 = 32 * (m + 1) by omega, show 2 * m + 1 + 1 = 2 * (m + 1) by omega]
 
 private theorem vecSlotsFrom_zero (base : BitVec 64) (dq : Dfrac) (vecs : Fin 32 → BitVec 128)
-    (off k : Nat) : vecSlotsFrom base dq vecs off k 0 = Carbon.emp := rfl
+    (off k : Nat) : vecSlotsFrom base dq vecs off k 0 = AtomSep.emp := rfl
 
 section PostLoopIrred
 
@@ -272,10 +272,10 @@ private theorem step_p4_post_loop {onExit : ProcessOutcome → Prop}
     by_cases hrem0 : rem' = 0
     · subst hrem0
       have hm15 : m = 15 := by omega
-      subst hm15; simp only [↓reduceIte, Nat.mul_zero, vecSlotsFrom_zero, Carbon.emp_sepConj]
+      subst hm15; simp only [↓reduceIte, Nat.mul_zero, vecSlotsFrom_zero, AtomSep.emp_sepConj]
       refine Reaches.mono_pre ?_ (hcont rb1 hp1)
       rw [vecSlotsFrom_pair uAddr .full _ 15 0 (by decide), vecSlotsFrom_pair eAddr dqE _ 15 0 (by decide)]
-      simp only [Nat.mul_zero, vecSlotsFrom_zero, Carbon.sepConj_emp]
+      simp only [Nat.mul_zero, vecSlotsFrom_zero, AtomSep.sepConj_emp]
       invntt_frame
     · have hm15 : m ≠ 15 := by omega
       simp only [hm15, ↓reduceIte]
@@ -348,7 +348,7 @@ private theorem step_p4_row_next {onExit : ProcessOutcome → Prop}
   sym_branch hbr <;> subst hx8_def hx9_def hx11_def hx12_def
   · rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl
     · simp only [Nat.reduceEqDiff, ↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       conv => arg 2; rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x76a8#64)).atomAddr (subAtom 14 p4PostBytes).id - 0x19f8#64 =
         pl.atomAddr encapsulate1SerializedAtom.id + 0x5cb0#64 by
           change (pl.atomAddr encapsulate1SerializedAtom.id + 0x76a8#64) - 0x19f8#64 = _
@@ -362,7 +362,7 @@ private theorem step_p4_row_next {onExit : ProcessOutcome → Prop}
           (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl)
           (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl))
     · simp only [Nat.reduceEqDiff, ↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       conv => arg 2; rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x76a8#64)).atomAddr (subAtom 14 p4PostBytes).id - 0x19f8#64 =
         pl.atomAddr encapsulate1SerializedAtom.id + 0x5cb0#64 by
           change (pl.atomAddr encapsulate1SerializedAtom.id + 0x76a8#64) - 0x19f8#64 = _
@@ -380,7 +380,7 @@ private theorem step_p4_row_next {onExit : ProcessOutcome → Prop}
     · exfalso; exact absurd hbr (by decide)
     · exfalso; exact absurd hbr (by decide)
     · simp only [↓reduceIte] at hcont
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       conv => arg 2; rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x76a8#64)).atomAddr (subAtom 14 p4PostBytes).id + 0x9c#64 =
         pl.atomAddr encapsulate1SerializedAtom.id + 0x7744#64 by
           change (pl.atomAddr encapsulate1SerializedAtom.id + 0x76a8#64) + 0x9c#64 = _; rw [BitVec.add_assoc]; rfl]

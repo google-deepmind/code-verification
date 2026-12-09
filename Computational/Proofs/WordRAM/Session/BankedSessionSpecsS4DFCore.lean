@@ -27,6 +27,7 @@ public import Computational.Proofs.WordRAM.Session.AutoSessBankedStage34  -- pro
 public import Computational.Proofs.WordRAM.Session.BankedSessionCanonQ  -- proof-setup: allow-public-import isNonChalTag appears in exported signatures
 public import Computational.Proofs.WordRAM.Session.BankedSessionPhaseQ  -- proof-setup: allow-public-import PhaseQSpec and StagePhaseQBound appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.BankedSessionSpecs  -- proof-setup: allow-public-import AllGameQueriesWhere, sessFig8DFAnsCap, sessFig8DFQPred, sessPhaseTimeK, and sessPhaseTimeStd appear in exported signatures
+public import Computational.Proofs.WordRAM.Session.BankedSessionSpecsFig8Core  -- proof-setup: allow-public-import Fig8LikePhasesClosedProp appears in exported signatures
 public import Computational.Proofs.WordRAM.Session.DynIdBase  -- proof-setup: allow-public-import defaultIdKey, dynExtOps, dynInTy, elimDynRed, instDynRed, and pureOpLiftFig8 appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.DynIdsCompile  -- proof-setup: allow-public-import dynFig8SingleRed appears in exported signatures
 public import Computational.Proofs.WordRAM.Session.DynIdsTransducers  -- proof-setup: allow-public-import compileDynOuterDFRed and dynFig8SmDFCodecCode appear in exported signatures
@@ -148,6 +149,8 @@ open Computational.Proofs.WordRAM.Session.BankedSessionCanonQ (ckaSessQueryCode_
 open Computational.Proofs.WordRAM.Session.BankedSessionPhaseQ (QueryCodeClampOKOn)
 open Computational.Proofs.WordRAM.Session.BankedSessionSpecs (AllGameQueriesWhere
   sessFig8DFAnsCap sessFig8DFQPred sessPhaseTimeK sessPhaseTimeStd sessQueryMaxF8)
+open Computational.Proofs.WordRAM.Session.BankedSessionSpecsFig8Core (Fig8LikeDesSer3Prop
+  Fig8LikePhasesClosedProp dynFig8Like_phases_core fig8Like_desSerOKG_3phases)
 open Computational.Proofs.WordRAM.Session.DynIdBase (defaultIdKey dynExtOps dynInTy
   elimDynComp_cost_le_two elimDynRed instDynComp_cost instDynRed pureOpLiftFig8)
 open Computational.Proofs.WordRAM.Session.DynIdsCompile (dynFig8SingleRed
@@ -296,6 +299,7 @@ theorem sessFig8DFQPred_to_outerDFQinOf {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt
         hCt k c2 (lt_of_lt_of_le hNat60.2.1 hk) (lt_of_lt_of_le hNat60.2.2 hk)⟩
   exact ⟨hFitK w hpow, hFit, hFitK 60 le_rfl⟩
 
+
 private theorem outerDFRMatch_pair_encode_and_len {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
     [Inhabited Pt] (hLaw : LawfulBitCodec Pt)
     (t : (Fig8DFG Pt ℓ).Domain) (r : (fig8SmCodecDF ℓ Pt).R.denote) (outBits : List Bool)
@@ -313,25 +317,9 @@ private theorem outerDFRMatch_pair_encode_and_len {ℓ w n q : ℕ} {Pt : Type} 
   · rw [fig8SmRTSer_bits_inl_none]; rcases t with ((((_ | _) | _) | _) | _) | _ <;> rfl
   · change _ = [false]; rcases t with ((((_ | _) | _) | _) | _) | _ <;> rfl
   · change _ = [false]; rcases t with ((((_ | _) | _) | _) | _) | _ <;> rfl
-  · rcases t with ((((q0 | q1) | q2) | q3) | q4) | q5 <;> rcases r with ct? | (rr? | st?)
-    · exact (fig8SmRTSer_bits_arm0_eq w ct?).symm
-    · exact hm'.elim
-    · exact hm'.elim
-    · exact (fig8SmRTSer_bits_arm0_eq w ct?).symm
-    · exact hm'.elim
-    · exact hm'.elim
-    · exact hm'.elim
-    · exact (fig8SmRTSer_bits_arm1 w rr?).symm
-    · exact hm'.elim
-    · exact hm'.elim
-    · exact (fig8SmRTSer_bits_arm1 w rr?).symm
-    · exact hm'.elim
-    · exact hm'.elim
-    · exact hm'.elim
-    · exact (fig8SmRTSer_bits_arm2 w st?).symm
-    · exact hm'.elim
-    · exact (fig8SmRTSer_bits_arm1 w rr?).symm
-    · exact hm'.elim
+  · rcases t with ((((q0 | q1) | q2) | q3) | q4) | q5 <;> rcases r with ct? | (rr? | st?) <;>
+      first | exact hm'.elim | exact (fig8SmRTSer_bits_arm0_eq w ct?).symm
+            | exact (fig8SmRTSer_bits_arm1 w rr?).symm | exact (fig8SmRTSer_bits_arm2 w st?).symm
 
 /-! ## §2. Bank Ceiling, Cost-Lift, & Fuel-Sum Bounds -/
 
@@ -350,145 +338,66 @@ theorem outerDF_wPrimExtra_sum_le {ℓ n_red qep q : ℕ} (hℓ : ℓ < 10 ^ 6) 
   have hqXS := Nat.mul_le_mul_left q hXS
   nlinarith
 
+
 private theorem outerDFBankCeiling_le_bankSz {ℓ w n qep q : ℕ}
     (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) :
     Hmax (outerHB ℓ n) (outerDFDelta ℓ n q) q + outerDFTS ℓ n q ≤ bankSz w := by
-  have hBank : 4 * (2 * sessionRAMTimeMax ℓ qep q n + n + 2) < bankSz w :=
-    sessionRAMTimeMax_four_mul_lt_bankSize hWin.1 hW
-  have hJumps : maxForwardJumps = 25000 := rfl
+  have hBank := sessionRAMTimeMax_four_mul_lt_bankSize hWin.1 hW
   have hRatch : 102400000 * (q + 3) ^ 2 ≤ ratchetCostBudgetN (q + 2) (qep + 1) := by
-    unfold ratchetCostBudgetN; rw [hJumps]
-    calc 102400000 * (q + 3) ^ 2 = 4096 * (q + 2 + 1) ^ 2 * 25000 := by ring
-      _ ≤ 4096 * (q + 2 + 1) ^ 2 * (25000 + (Nat.log 2 (qep + 1) + 1)) :=
-          Nat.mul_le_mul_left _ (by omega)
-  have hTimeGe : 65536 * (102400000 * (q + 3) ^ 2) + 1024 * ((q + 3) * (n + 1)) ≤
-      sessionRAMTimeMax ℓ qep q n := by
-    unfold sessionRAMTimeMax ramTime ramTimeK ramQueryIOK ramTime0
-    have p16 : (2 ^ 16 : ℕ) = 65536 := by norm_num
-    have h64 := Nat.mul_le_mul_left 65536 hRatch
-    have hqn : 1024 * ((q + 3) * (n + 1)) = 1024 * ((q + 2 + 1) * (n + 1)) := by ring
-    rw [p16, hqn]; omega
-  have hTS_le : outerDFTS ℓ n q ≤ 200 * n + 8192 * ℓ + 1099511627776 * (q + 2) + 2048 := by
-    have h2 : (2 ^ 40 : ℕ) = 1099511627776 := by norm_num
-    unfold outerDFTS; rw [h2]; split_ifs
-    · exact Nat.le_add_left 2048 _
-    · exact Nat.le_add_right _ 2048
-  have hHmax : Hmax (outerHB ℓ n) (outerDFDelta ℓ n q) q =
-      (2 * n + 36 * ℓ + 68723671104) +
-        (q + 2) * (736 * n + 1052672 * ℓ + 4294967296 + 42880953483264 * (q + 2)) := by
-    unfold Hmax outerHB outerFB outerDFDelta outerDFTD outerPhaseCostCap outerDFXS
-      Computational.Proofs.WordRAM.Session.LinkSlices.sessQueryMaxF8
-    have p20 : (2 ^ 20 : ℕ) = 1048576 := by norm_num
-    have p22 : (2 ^ 22 : ℕ) = 4194304 := by norm_num
-    have p32 : (2 ^ 32 : ℕ) = 4294967296 := by norm_num
-    have p36 : (2 ^ 36 : ℕ) = 68719476736 := by norm_num
-    have p40 : (2 ^ 40 : ℕ) = 1099511627776 := by norm_num
-    have p42 : (2 ^ 42 : ℕ) = 4398046511104 := by norm_num
-    rw [p20, p22, p32, p36, p40, p42]; ring
-  have hℓ_le : ℓ ≤ 1000000 := by norm_num at hℓ; omega
-  have hDeltaLe : (q + 2) * (736 * n + 1052672 * ℓ + 4294967296 + 42880953483264 * (q + 2)) ≤
-      736 * ((q + 2) * n) + (q + 2) * (1052672 * 1000000 + 4294967296 +
-        42880953483264 * (q + 2)) :=
-    (Nat.mul_le_mul_left (q + 2) (Nat.add_le_add_right (Nat.add_le_add_right
-      (Nat.add_le_add_left (Nat.mul_le_mul_left 1052672 hℓ_le) (736 * n)) 4294967296) _)).trans
-      (le_of_eq (by ring))
-  have hN : 2 * n + 736 * ((q + 2) * n) + 200 * n ≤ 8 * (1024 * ((q + 3) * (n + 1))) := by
-    have hL : 2 * n + 736 * ((q + 2) * n) + 200 * n = 736 * (q * n) + 1674 * n := by ring
-    have hR : 8 * (1024 * ((q + 3) * (n + 1))) =
-        8192 * (q * n) + 24576 * n + 8192 * q + 24576 := by ring
-    rw [hL, hR]; omega
-  have hQ : (36 * 1000000 + 68723671104) +
-      (q + 2) * (1052672 * 1000000 + 4294967296 + 42880953483264 * (q + 2)) +
-      (8192 * 1000000 + 1099511627776 * (q + 2) + 2048) ≤
-      8 * (65536 * (102400000 * (q + 3) ^ 2)) := by
-    have hLHS : (36 * 1000000 + 68723671104) +
-        (q + 2) * (1052672 * 1000000 + 4294967296 + 42880953483264 * (q + 2)) +
-        (8192 * 1000000 + 1099511627776 * (q + 2) + 2048) =
-        42880953483264 * (q * q) + 173680292528128 * q + 175913722796352 := by ring
-    have hRHS : 8 * (65536 * (102400000 * (q + 3) ^ 2)) =
-        53687091200000 * (q * q) + 322122547200000 * q + 483183820800000 := by ring
-    rw [hLHS, hRHS]
-    exact Nat.add_le_add (Nat.add_le_add (Nat.mul_le_mul_right _ (by norm_num))
-      (Nat.mul_le_mul_right _ (by norm_num))) (by norm_num)
+    unfold ratchetCostBudgetN maxForwardJumps; norm_num; nlinarith [Nat.zero_le (Nat.log 2 (qep + 1))]
+  have hTimeGe : 65536 * (102400000 * (q + 3) ^ 2) + 1024 * ((q + 3) * (n + 1)) ≤ sessionRAMTimeMax ℓ qep q n := by
+    unfold sessionRAMTimeMax ramTime ramTimeK ramQueryIOK ramTime0; nlinarith
+  have hTS : outerDFTS ℓ n q ≤ 200 * n + 8192 * ℓ + 2 ^ 40 * (q + 2) + 2048 := by
+    rcases q with _ | m <;> dsimp only [outerDFTS] <;> simp only [↓reduceIte, Nat.add_eq_zero_iff, one_ne_zero, and_false] <;> nlinarith
   have hCeil : Hmax (outerHB ℓ n) (outerDFDelta ℓ n q) q + outerDFTS ℓ n q ≤
       4 * (2 * sessionRAMTimeMax ℓ qep q n + n + 2) := by
-    rw [hHmax]
-    calc (2 * n + 36 * ℓ + 68723671104) +
-          (q + 2) * (736 * n + 1052672 * ℓ + 4294967296 + 42880953483264 * (q + 2)) +
-          outerDFTS ℓ n q
-        ≤ (2 * n + 36 * 1000000 + 68723671104) +
-            (736 * ((q + 2) * n) + (q + 2) * (1052672 * 1000000 + 4294967296 +
-              42880953483264 * (q + 2))) +
-            (200 * n + 8192 * 1000000 + 1099511627776 * (q + 2) + 2048) :=
-          Nat.add_le_add (Nat.add_le_add (Nat.add_le_add_right (Nat.add_le_add_left
-            (Nat.mul_le_mul_left 36 hℓ_le) _) _) hDeltaLe)
-            (hTS_le.trans (Nat.add_le_add_right (Nat.add_le_add_right
-              (Nat.add_le_add_left (Nat.mul_le_mul_left 8192 hℓ_le) _) _) _))
-      _ = (2 * n + 736 * ((q + 2) * n) + 200 * n) +
-            ((36 * 1000000 + 68723671104) +
-              (q + 2) * (1052672 * 1000000 + 4294967296 + 42880953483264 * (q + 2)) +
-              (8192 * 1000000 + 1099511627776 * (q + 2) + 2048)) := by ring
-      _ ≤ 8 * (1024 * ((q + 3) * (n + 1))) + 8 * (65536 * (102400000 * (q + 3) ^ 2)) :=
-          Nat.add_le_add hN hQ
-      _ = 8 * (65536 * (102400000 * (q + 3) ^ 2) + 1024 * ((q + 3) * (n + 1))) := by ring
-      _ ≤ 8 * sessionRAMTimeMax ℓ qep q n := Nat.mul_le_mul_left 8 hTimeGe
-      _ ≤ 4 * (2 * sessionRAMTimeMax ℓ qep q n + n + 2) := by omega
+    dsimp only [Hmax, outerHB, outerFB, outerDFDelta, outerDFTD, outerPhaseCostCap, outerDFXS,
+      Computational.Proofs.WordRAM.Session.LinkSlices.sessQueryMaxF8]
+    have hℓQ := Nat.mul_le_mul_right (q + 2) hℓ.le
+    nlinarith [Nat.zero_le (q * q), Nat.zero_le (q * n), Nat.zero_le q, Nat.zero_le n, Nat.zero_le ℓ]
   exact hCeil.trans (Nat.le_of_lt hBank)
 
 private theorem expr_renameM_cost_eq {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)}
-    (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S} (e : Expr O Γ t) :
-    (Expr.renameM ξ e).cost = e.cost := by
+    (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S} (e : Expr O Γ t) : (Expr.renameM ξ e).cost = e.cost := by
   induction e generalizing Δ <;> simp only [Expr.renameM, Expr.cost, *]
 
 private theorem comp_renameM_cost_eq {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u)
-    {t : Ty S} (c : Comp O I Γ t) :
-    (Comp.renameM ξ c).cost = c.cost := by
+    {t : Ty S} (c : Comp O I Γ t) : (Comp.renameM ξ c).cost = c.cost := by
   induction c generalizing Δ <;> simp only [Comp.renameM, Comp.cost, expr_renameM_cost_eq, *]
 
 private theorem liftReC_cost_le_twenty {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hw0 : 0 < w)
-    {ιW : Type} {W : OracleSpec ιW}
+    [Zero Pt] [SampleableType Pt] (hw0 : 0 < w) {ιW : Type} {W : OracleSpec ιW}
     {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
     {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
     {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {rIn : Ty (atomicSig ℓ Pt)}
     (R_id : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
       (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) rIn .unit .bool .bool) :
     let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let R_id_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-      (fig8ToSessOps K decT R_id))
+    let R_id_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R_id))
     ∀ q, R_id_re.totalCost q ≤ 20 * R_id.totalCost q := by
   intro f R_id_re q
-  have hc := atomicSessionOps_cost_pos (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-  have hP := postLe_sessTblL ℓ Pt W C K Dh encPt encT decT lam
   have hPhase20 : ∀ {Γ t} (cm : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Γ t),
       (reSampC f (dropSamplePtC (Computational.Proofs.ReductionDsl.OpQuery.liftC (withAtomicSmp I)
         (TEmbed.mid (sessPrimSpec ℓ Pt) W) (sessTblL ℓ Pt W C K Dh encPt encT decT lam)
-        (ptStbl ℓ Pt W I) (inlOpsC (inlOpsC cm))) (noSamplePt_liftC W I _ _))).cost ≤ 20 * cm.cost := by
-    intro Γ t cm
+        (ptStbl ℓ Pt W I) (inlOpsC (inlOpsC cm))) (noSamplePt_liftC W I _ _))).cost ≤ 20 * cm.cost := fun cm => by
     rw [cost_reSampC]
     have e2 := liftC_cost_le (I := withAtomicSmp I) (E := TEmbed.mid (sessPrimSpec ℓ Pt) W)
-      (stbl := ptStbl ℓ Pt W I) hc hP (inlOpsC (inlOpsC cm))
+      (stbl := ptStbl ℓ Pt W I)
+      (atomicSessionOps_cost_pos (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam))
+      (postLe_sessTblL ℓ Pt W C K Dh encPt encT decT lam) (inlOpsC (inlOpsC cm))
     simp only [inlOpsC_cost] at e2; exact (dropSamplePtC_cost _ _).trans_le e2
   have hI : R_id_re.init.cost ≤ 20 * R_id.init.cost := hPhase20 R_id.init
   have hH0 : R_id_re.handle.cost ≤ 20 * R_id.handle.cost := hPhase20 R_id.handle
   have hF : R_id_re.finish.cost ≤ 20 * R_id.finish.cost := hPhase20 R_id.finish
-  have huEq : (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I) f).uCost =
-      (withAtomicSmp I).uCost := rfl
   have hMax : max (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I) f).uCost
       (R_id_re.handle.cost + (fig8SmCodecDF ℓ Pt).codecCost) ≤
-      20 * max (withAtomicSmp I).uCost (R_id.handle.cost + (fig8SmCodecDF ℓ Pt).codecCost) := by
-    rw [huEq]
-    exact max_le (le_trans (Nat.le_mul_of_pos_left _ (by decide))
-        (Nat.mul_le_mul_left 20 (le_max_left _ _)))
+      20 * max (withAtomicSmp I).uCost (R_id.handle.cost + (fig8SmCodecDF ℓ Pt).codecCost) :=
+    max_le (le_trans (Nat.le_mul_of_pos_left _ (by decide)) (Nat.mul_le_mul_left 20 (le_max_left _ _)))
       (le_trans (by omega) (Nat.mul_le_mul_left 20 (le_max_right _ _)))
   rw [CostedReduction.totalCost, CostedReduction.totalCost]
-  calc R_id_re.init.cost + q * max _ _ + R_id_re.finish.cost
-      ≤ 20 * R_id.init.cost + q * (20 * max _ _) + 20 * R_id.finish.cost :=
-        Nat.add_le_add (Nat.add_le_add hI (Nat.mul_le_mul_left q hMax)) hF
-    _ = 20 * (R_id.init.cost + q * max _ _ + R_id.finish.cost) := by ring
+  have hqM := Nat.mul_le_mul_left q hMax; nlinarith
 
 theorem dynFig8SingleRed_re_totalCost_le {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] (hw0 : 0 < w)
@@ -523,112 +432,25 @@ theorem elimDynRed_re_totalCost_le {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt] [De
     let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
       (fig8ToSessOps K decT (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext)))
     R_re.totalCost q ≤ 40 * R_stat.totalCost q + 4000 * (q + 2) := by
-  subst hInst; intro f R_re
-  let LiftF := pureOpLiftFig8 ℓ Pt C Dh encPt encT lam
+  subst hInst; intro f R_re; let LiftF := pureOpLiftFig8 ℓ Pt C Dh encPt encT lam
   have h20 := liftReC_cost_le_twenty (W := W) (K := K) (decT := decT) hw0 (elimDynRed LiftF R_ext) q
-  have hEI := elimDynComp_cost_le_two LiftF R_ext.init
-  have hEH := elimDynComp_cost_le_two LiftF R_ext.handle
+  have hEI := elimDynComp_cost_le_two LiftF R_ext.init; have hEH := elimDynComp_cost_le_two LiftF R_ext.handle
   have hEF := elimDynComp_cost_le_two LiftF R_ext.finish
-  have hCI := instDynComp_cost LiftF idA idB R_ext.init
-  have hCH := instDynComp_cost LiftF idA idB R_ext.handle
+  have hCI := instDynComp_cost LiftF idA idB R_ext.init; have hCH := instDynComp_cost LiftF idA idB R_ext.handle
   have hCF := instDynComp_cost LiftF idA idB R_ext.finish
-  have hI_src : (elimDynRed LiftF R_ext).init.cost ≤
-      2 * (instDynRed LiftF idA idB R_ext).init.cost + 50 := by
-    unfold elimDynRed instDynRed
-    simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, comp_renameM_cost_eq]; omega
-  have hH_src : (elimDynRed LiftF R_ext).handle.cost ≤
-      2 * (instDynRed LiftF idA idB R_ext).handle.cost + 50 := by
-    unfold elimDynRed instDynRed
-    simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2, Expr.v3, comp_renameM_cost_eq]; omega
-  have hF_src : (elimDynRed LiftF R_ext).finish.cost ≤
-      2 * (instDynRed LiftF idA idB R_ext).finish.cost + 50 := by
-    unfold elimDynRed instDynRed
-    simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2, comp_renameM_cost_eq]; omega
-  have hMax : max (withAtomicSmp I).uCost
-      ((elimDynRed LiftF R_ext).handle.cost + (fig8SmCodecDF ℓ Pt).codecCost) ≤
-      2 * max (withAtomicSmp I).uCost
-        ((instDynRed LiftF idA idB R_ext).handle.cost + (fig8SmCodecDF ℓ Pt).codecCost) + 50 :=
-    max_le (le_trans (Nat.le_mul_of_pos_left _ (by decide))
-        (le_trans (Nat.mul_le_mul_left 2 (le_max_left _ _)) (Nat.le_add_right _ 50)))
-      ((show _ ≤ 2 * (_ + _) + 50 by omega).trans (Nat.add_le_add_right (Nat.mul_le_mul_left 2
-        (le_max_right _ _)) 50))
-  have hSrcTot : (elimDynRed LiftF R_ext).totalCost q ≤
-      2 * (instDynRed LiftF idA idB R_ext).totalCost q + 50 * (q + 2) := by
-    rw [CostedReduction.totalCost, CostedReduction.totalCost]
-    calc _ ≤ (2 * _ + 50) + q * (2 * max _ _ + 50) + (2 * _ + 50) :=
-          Nat.add_le_add (Nat.add_le_add hI_src (Nat.mul_le_mul_left q hMax)) hF_src
-      _ = 2 * (_ + q * max _ _ + _) + 50 * (q + 2) := by ring
+  have hI_src : (elimDynRed LiftF R_ext).init.cost ≤ 2 * (instDynRed LiftF idA idB R_ext).init.cost + 50 := by
+    unfold elimDynRed instDynRed; simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, comp_renameM_cost_eq]; omega
+  have hH_src : (elimDynRed LiftF R_ext).handle.cost ≤ 2 * (instDynRed LiftF idA idB R_ext).handle.cost + 50 := by
+    unfold elimDynRed instDynRed; simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2, Expr.v3, comp_renameM_cost_eq]; omega
+  have hF_src : (elimDynRed LiftF R_ext).finish.cost ≤ 2 * (instDynRed LiftF idA idB R_ext).finish.cost + 50 := by
+    unfold elimDynRed instDynRed; simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2, comp_renameM_cost_eq]; omega
+  have hMax : max (withAtomicSmp I).uCost ((elimDynRed LiftF R_ext).handle.cost + (fig8SmCodecDF ℓ Pt).codecCost) ≤
+      2 * max (withAtomicSmp I).uCost ((instDynRed LiftF idA idB R_ext).handle.cost + (fig8SmCodecDF ℓ Pt).codecCost) + 50 :=
+    max_le (by have := le_max_left (withAtomicSmp I).uCost ((instDynRed LiftF idA idB R_ext).handle.cost + (fig8SmCodecDF ℓ Pt).codecCost); omega)
+      (by have := le_max_right (withAtomicSmp I).uCost ((instDynRed LiftF idA idB R_ext).handle.cost + (fig8SmCodecDF ℓ Pt).codecCost); omega)
+  have hSrcTot : (elimDynRed LiftF R_ext).totalCost q ≤ 2 * (instDynRed LiftF idA idB R_ext).totalCost q + 50 * (q + 2) := by
+    rw [CostedReduction.totalCost, CostedReduction.totalCost]; have hqM := Nat.mul_le_mul_left q hMax; nlinarith
   dsimp only [LiftF, R_re, f] at *; omega
-
-theorem outerDF_time_sum_le_sessPhaseTimeStd {ℓ w n_red qep q : ℕ} {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    (hw0 : 0 < w) (hℓ : ℓ < 10 ^ 6)
-    {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)]
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (I : Iface (atomicSig ℓ Pt) (unifSpec + W))
-    (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I))
-    (R₀ : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
-      (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) (dynInTy .unit) .unit .bool .bool)
-    (hTotLe :
-      let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-      (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-        (fig8ToSessOps K decT R₀))).totalCost q ≤
-        20 * ratchetCostBudgetN q (qep + 1) + 4000 * (q + 2) ∨
-      35 * (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-        (fig8ToSessOps K decT R₀))).totalCost q ≤ 8 * 2 ^ 40 * (q + 3) ^ 2) :
-    let T := compileDynOuterDFRed C K Dh encPt encT decT lam I w hw0 n_red q qc R₀
-    T.tInit + q * T.tStep + T.tFin ≤
-      sessPhaseTimeStd ℓ q q (ratchetCostBudgetN q (qep + 1)) n_red := by
-  intro T
-  let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-  let E := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-  let EC := sessBaseExtCodeC w hw0 qc
-  let EC_re := reSampEC f EC
-  let RL := liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R₀)
-  let R_re := reSampR f RL
-  let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n_red) (outerDFTS ℓ n_red q)
-  let rc_re := nativeRC E EC_re R_re cc (outerFB ℓ n_red) (outerHB ℓ n_red) outerDst
-    (outerDFXI ℓ q) (outerDFXS ℓ n_red q) outerDFXF
-  have hTeq : T = compileRedB 35 w E EC_re R_re rc_re := by
-    change compileRedB 35 w E EC RL _ = _
-    exact (compileRedB_reSampR f 35 w E EC RL _).symm.trans
-      (congrArg _ (nativeRC_reSampR f E EC RL cc (outerFB ℓ n_red) (outerHB ℓ n_red) outerDst
-        (outerDFXI ℓ q) (outerDFXS ℓ n_red q) outerDFXF).symm)
-  have htSum : T.tInit + q * T.tStep + T.tFin ≤
-      35 * R_re.totalCost q +
-        (phaseOverhead rc_re.init + q * phaseOverhead rc_re.step + phaseOverhead rc_re.fin) := by
-    rw [hTeq]
-    have hEq : (compileRedB 35 w E EC_re R_re rc_re).tInit +
-        q * (compileRedB 35 w E EC_re R_re rc_re).tStep +
-        (compileRedB 35 w E EC_re R_re rc_re).tFin =
-        35 * (R_re.init.cost + q * R_re.handle.cost + R_re.finish.cost) +
-          (phaseOverhead rc_re.init + q * phaseOverhead rc_re.step + phaseOverhead rc_re.fin) := by
-      dsimp only [compileRedB, mkTransducer, phaseFuel, phaseOverhead]; ring
-    rw [hEq, CostedReduction.totalCost]
-    exact Nat.add_le_add_right (Nat.mul_le_mul_left 35 (Nat.add_le_add_right
-      (Nat.add_le_add_left (Nat.mul_le_mul_left q
-        (le_trans (Nat.le_add_right _ _) (le_max_right _ _))) _) _)) _
-  have hover := (nativeRC_phaseOverhead_sum E EC_re R_re cc (outerFB ℓ n_red) (outerHB ℓ n_red)
-    outerDst (outerDFXI ℓ q) (outerDFXS ℓ n_red q) outerDFXF q).trans_le
-    (outerDF_phaseOverhead_le_ratchetCostBudgetN (qep := qep) hℓ)
-  refine htSum.trans ?_; unfold sessPhaseTimeStd
-  have hFinish : 65536 * ratchetCostBudgetN q (qep + 1) + 8 * 2 ^ 40 * (q + 3) ^ 2 +
-      1024 * (q + 1) * (n_red + 1) ≤
-      65536 * ratchetCostBudgetN q (qep + 1) + 8 * 2 ^ 40 * (q + 3) ^ 2 +
-      2 ^ 24 * (q + 2) * (ℓ + 1) + 1024 * (q + 1) * (n_red + 1) + 1024 := by omega
-  rcases hTotLe with h20 | hQuad
-  · have h35 : 35 * R_re.totalCost q ≤ 700 * ratchetCostBudgetN q (qep + 1) + 140000 * (q + 2) :=
-      (Nat.mul_le_mul_left 35 h20).trans (by ring_nf; exact le_rfl)
-    have hq2 : 140000 * (q + 2) ≤ 8 * 2 ^ 40 * (q + 3) ^ 2 := by
-      have : (q + 3) ^ 2 = q * q + 6 * q + 9 := by ring
-      exact (Nat.mul_le_mul_left 140000 (by omega)).trans
-        (Nat.mul_le_mul_right _ (by norm_num : 140000 ≤ 8 * 2 ^ 40))
-    exact (Nat.add_le_add (h35.trans (Nat.add_le_add_left hq2 _)) hover).trans
-      ((le_of_eq (by ring)).trans hFinish)
-  · exact (Nat.add_le_add hQuad (hover.trans (Nat.add_le_add_right
-      (Nat.mul_le_mul_right _ (by decide : 64836 ≤ 65536)) _))).trans
-      ((le_of_eq (by ring)).trans hFinish)
 
 @[expose] def outerDFXSTight (ℓ n q : ℕ) : ℕ :=
   330 * n + 2 ^ 20 * ℓ + 2 ^ 42 * (q + 2)
@@ -655,98 +477,94 @@ theorem outerDFXSTight_le_outerDFXS (ℓ n q : ℕ) :
         (dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n) (outerDFTS ℓ n q))
         (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) xS outerDFXF)) R₀
 
+
+private theorem compileDynOuterDFRedAtXS_eq_and_tSum {ℓ w n q xS : ℕ} {Pt : Type} [BitCodec Pt]
+    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (hw0 : 0 < w)
+    {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)]
+    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+    (I : Iface (atomicSig ℓ Pt) (unifSpec + W))
+    (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I))
+    (R₀ : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
+      (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) (dynInTy .unit) .unit .bool .bool) :
+    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
+    let E := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
+    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
+    let RL := liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R₀)
+    let R_re := reSampR f RL
+    let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n) (outerDFTS ℓ n q)
+    let rc_re := nativeRC E EC_re R_re cc (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) xS outerDFXF
+    let T := compileDynOuterDFRedAtXS C K Dh encPt encT decT lam I w hw0 n q qc xS R₀
+    T = compileRedB 35 w E EC_re R_re rc_re ∧
+    T.tInit + q * T.tStep + T.tFin ≤
+      35 * R_re.totalCost q + (phaseOverhead rc_re.init + q * phaseOverhead rc_re.step + phaseOverhead rc_re.fin) := by
+  intro f E EC_re RL R_re cc rc_re T
+  have hTeq : T = compileRedB 35 w E EC_re R_re rc_re := by
+    change compileRedB 35 w E (sessBaseExtCodeC w hw0 qc) RL _ = _
+    exact (compileRedB_reSampR f 35 w E _ RL _).symm.trans
+      (congrArg _ (nativeRC_reSampR f E _ RL cc (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) xS outerDFXF).symm)
+  refine ⟨hTeq, ?_⟩
+  rw [hTeq]
+  have hEq : (compileRedB 35 w E EC_re R_re rc_re).tInit + q * (compileRedB 35 w E EC_re R_re rc_re).tStep +
+      (compileRedB 35 w E EC_re R_re rc_re).tFin =
+      35 * (R_re.init.cost + q * R_re.handle.cost + R_re.finish.cost) +
+        (phaseOverhead rc_re.init + q * phaseOverhead rc_re.step + phaseOverhead rc_re.fin) := by
+    dsimp only [compileRedB, mkTransducer, phaseFuel, phaseOverhead]; ring
+  rw [hEq, CostedReduction.totalCost]
+  have hH : R_re.handle.cost ≤ max (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I) f).uCost
+      (R_re.handle.cost + (fig8SmCodecDF ℓ Pt).codecCost) :=
+    le_trans (Nat.le_add_right _ _) (le_max_right _ _)
+  have hqH := Nat.mul_le_mul_left q hH; nlinarith
+
+theorem outerDF_time_sum_le_sessPhaseTimeStd {ℓ w n_red qep q : ℕ} {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (hw0 : 0 < w) (hℓ : ℓ < 10 ^ 6)
+    {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)]
+    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+    (I : Iface (atomicSig ℓ Pt) (unifSpec + W))
+    (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I))
+    (R₀ : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
+      (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) (dynInTy .unit) .unit .bool .bool)
+    (hTotLe :
+      let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
+      (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+        (fig8ToSessOps K decT R₀))).totalCost q ≤
+        20 * ratchetCostBudgetN q (qep + 1) + 4000 * (q + 2) ∨
+      35 * (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+        (fig8ToSessOps K decT R₀))).totalCost q ≤ 8 * 2 ^ 40 * (q + 3) ^ 2) :
+    let T := compileDynOuterDFRed C K Dh encPt encT decT lam I w hw0 n_red q qc R₀
+    T.tInit + q * T.tStep + T.tFin ≤
+      sessPhaseTimeStd ℓ q q (ratchetCostBudgetN q (qep + 1)) n_red := by
+  intro T
+  let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
+  let E := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
+  let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
+  let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R₀))
+  let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n_red) (outerDFTS ℓ n_red q)
+  have ⟨_, htSum⟩ := compileDynOuterDFRedAtXS_eq_and_tSum (n := n_red) (q := q) (xS := outerDFXS ℓ n_red q)
+    hw0 C K Dh encPt encT decT lam I qc R₀
+  have hover := (nativeRC_phaseOverhead_sum E EC_re R_re cc (outerFB ℓ n_red) (outerHB ℓ n_red) outerDst
+    (outerDFXI ℓ q) (outerDFXS ℓ n_red q) outerDFXF q).trans_le (outerDF_phaseOverhead_le_ratchetCostBudgetN (qep := qep) hℓ)
+  refine htSum.trans ?_; unfold sessPhaseTimeStd
+  rcases hTotLe with h20 | hQuad
+  · have hq2 : 140000 * (q + 2) ≤ 8 * 2 ^ 40 * (q + 3) ^ 2 := by nlinarith
+    nlinarith
+  · nlinarith
+
 private theorem outerDF_tight_phaseOverhead_le_700 {ℓ qep q n : ℕ} (hℓ : ℓ < 10 ^ 6) :
     (q + 2) * (outerDFTD ℓ n + outerDFTS ℓ n q) +
       outerDFXI ℓ q + q * outerDFXSTight ℓ n q + outerDFXF + (27 + 15 * q) ≤
       64836 * ratchetCostBudgetN q (qep + 1) + 700 * (q + 1) * (n + 1) := by
   have hR : 6639471968256 * (q + 1) ^ 2 ≤ 64836 * ratchetCostBudgetN q (qep + 1) := by
-    have hJ : maxForwardJumps = 25000 := rfl
-    unfold ratchetCostBudgetN
-    calc 6639471968256 * (q + 1) ^ 2 = 64836 * 2 ^ 12 * (q + 1) ^ 2 * 25001 := by ring
-      _ ≤ 64836 * 2 ^ 12 * (q + 1) ^ 2 * (maxForwardJumps + (Nat.log 2 (qep + 1) + 1)) :=
-          Nat.mul_le_mul_left _ (by omega)
-      _ = 64836 * (2 ^ 12 * (q + 1) ^ 2 * (maxForwardJumps + (Nat.log 2 (qep + 1) + 1))) := by ring
-  have hℓ6 : ℓ ≤ 10 ^ 6 := hℓ.le
+    unfold ratchetCostBudgetN maxForwardJumps; norm_num; nlinarith [Nat.zero_le (Nat.log 2 (qep + 1))]
+  have hℓQ := Nat.mul_le_mul_right (q + 2) hℓ.le
   rcases q with _ | m
-  · dsimp only [outerDFTD, outerDFTS, outerDFXI, outerDFXSTight, outerDFXF]
-    simp only [↓reduceIte]
-    have h1 : 2 * (4096 * ℓ + 2 ^ 32 + 2048) + (2 ^ 20 * ℓ + 2 ^ 32 * 2) + 2 ^ 25 + 27 ≤
-        6639471968256 * (0 + 1) ^ 2 := by
-      have p20 : (2 ^ 20 : ℕ) = 1048576 := by norm_num
-      have p25 : (2 ^ 25 : ℕ) = 33554432 := by norm_num
-      have p32 : (2 ^ 32 : ℕ) = 4294967296 := by norm_num
-      rw [p20, p25, p32]; nlinarith
-    have hSplit : (0 + 2) * (136 * n + 4096 * ℓ + 2 ^ 32 + 2048) +
-        (2 ^ 20 * ℓ + 2 ^ 32 * (0 + 2)) + 0 * (330 * n + 2 ^ 20 * ℓ + 2 ^ 42 * (0 + 2)) +
-        2 ^ 25 + (27 + 15 * 0) =
-        272 * n + (2 * (4096 * ℓ + 2 ^ 32 + 2048) + (2 ^ 20 * ℓ + 2 ^ 32 * 2) + 2 ^ 25 + 27) := by ring
-    rw [hSplit, Nat.add_comm (64836 * _)]
-    exact Nat.add_le_add (by omega) (h1.trans hR)
+  · dsimp only [outerDFTD, outerDFTS, outerDFXI, outerDFXSTight, outerDFXF]; simp only [↓reduceIte]; nlinarith
   · dsimp only [outerDFTD, outerDFTS, outerDFXI, outerDFXSTight, outerDFXF]
     simp only [Nat.add_eq_zero_iff, one_ne_zero, and_false, ↓reduceIte]
-    have hC1 : (m + 1 + 2) * (4096 * ℓ + 2 ^ 32 + (8192 * ℓ + 2 ^ 40 * (m + 1 + 2))) ≤
-        (m + 3) * (4096 * 10 ^ 6 + 2 ^ 32 + (8192 * 10 ^ 6 + 2 ^ 40 * (m + 3))) :=
-      Nat.mul_le_mul_left (m + 3) (Nat.add_le_add (Nat.add_le_add_right (Nat.mul_le_mul_left 4096 hℓ6) _)
-        (Nat.add_le_add_right (Nat.mul_le_mul_left 8192 hℓ6) _))
-    have hC2 : (m + 1) * (2 ^ 20 * ℓ + 2 ^ 42 * (m + 1 + 2)) ≤
-        (m + 1) * (2 ^ 20 * 10 ^ 6 + 2 ^ 42 * (m + 3)) :=
-      Nat.mul_le_mul_left (m + 1) (Nat.add_le_add_right (Nat.mul_le_mul_left (2 ^ 20) hℓ6) _)
-    have hN : ((m + 3) * 336 + (m + 1) * 330) * n ≤ 700 * (m + 1 + 1) * (n + 1) := by nlinarith
-    have hId : (m + 3) * (4096 * 10 ^ 6 + 2 ^ 32 + (8192 * 10 ^ 6 + 2 ^ 40 * (m + 3))) +
-        (2 ^ 20 * 10 ^ 6 + 2 ^ 32 * (m + 3)) + (m + 1) * (2 ^ 20 * 10 ^ 6 + 2 ^ 42 * (m + 3)) +
-        2 ^ 25 + (27 + 15 * (m + 1)) ≤ 6639471968256 * (m + 1 + 1) ^ 2 := by nlinarith
-    have hSplit :
-        (m + 1 + 2) * (136 * n + 4096 * ℓ + 2 ^ 32 + (200 * n + 8192 * ℓ + 2 ^ 40 * (m + 1 + 2))) +
-          (2 ^ 20 * ℓ + 2 ^ 32 * (m + 1 + 2)) +
-          (m + 1) * (330 * n + 2 ^ 20 * ℓ + 2 ^ 42 * (m + 1 + 2)) + 2 ^ 25 + (27 + 15 * (m + 1)) =
-        ((m + 3) * 336 + (m + 1) * 330) * n +
-          ((m + 1 + 2) * (4096 * ℓ + 2 ^ 32 + (8192 * ℓ + 2 ^ 40 * (m + 1 + 2))) +
-            (2 ^ 20 * ℓ + 2 ^ 32 * (m + 3)) +
-            (m + 1) * (2 ^ 20 * ℓ + 2 ^ 42 * (m + 1 + 2)) + 2 ^ 25 + (27 + 15 * (m + 1))) := by ring
-    rw [hSplit, Nat.add_comm (64836 * _)]
-    exact Nat.add_le_add hN
-      ((Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add hC1
-        (Nat.add_le_add_right (Nat.mul_le_mul_left (2 ^ 20) hℓ6) _)) hC2) _) _).trans (hId.trans hR))
-
-private theorem compileRedB_nativeRC_r_progs_fuels_aux {S : Sig} {O : Ops S} {ι : Type}
-    {T : OracleSpec ι} {I : Iface S T} {κ : Type} {G : OracleSpec κ} {Cd : GameCodec S G}
-    {rIn aIn aOut out : Ty S} (B w : ℕ)
-    (E : Computational.Proofs.WordRAM.Compile.ExprCompile.ExtCode O)
-    (EC : Computational.Proofs.WordRAM.Compile.CompCompile.ExtCodeC O I)
-    (R : CostedReduction O I G Cd rIn aIn aOut out)
-    (pcI pcF : Computational.Proofs.WordRAM.Compile.CompileRed.PhaseCode)
-    (preS sufS : RAMProgram numRegs) (ptrS lenS : Fin numRegs)
-    (offsS : List ℕ) (dstS roomS tPreS tSufS xS₁ xS₂ : ℕ) :
-    let pcS₁ : Computational.Proofs.WordRAM.Compile.CompileRed.PhaseCode :=
-      ⟨preS, sufS, ptrS, lenS, offsS, dstS, roomS, tPreS, tSufS, xS₁⟩
-    let pcS₂ : Computational.Proofs.WordRAM.Compile.CompileRed.PhaseCode :=
-      ⟨preS, sufS, ptrS, lenS, offsS, dstS, roomS, tPreS, tSufS, xS₂⟩
-    let T₁ := compileRedB B w E EC R ⟨pcI, pcS₁, pcF⟩
-    let T₂ := compileRedB B w E EC R ⟨pcI, pcS₂, pcF⟩
-    T₁.r = T₂.r ∧ HEq T₁.initP T₂.initP ∧ HEq T₁.handleP T₂.handleP ∧
-    HEq T₁.finishP T₂.finishP ∧ T₁.tInit = T₂.tInit ∧ T₁.tFin = T₂.tFin := by
-  intro pcS₁ pcS₂ T₁ T₂
-  have hr : T₁.r = T₂.r :=
-    (show T₁.r = numRegs from rfl).trans (show T₂.r = numRegs from rfl).symm
-  have hi : HEq T₁.initP T₂.initP :=
-    (show HEq T₁.initP (compilePhase w E EC pcI R.init) from HEq.rfl).trans
-      (show HEq T₂.initP (compilePhase w E EC pcI R.init) from HEq.rfl).symm
-  let pMid : RAMProgram numRegs :=
-    preS ++ Computational.Proofs.WordRAM.Compile.CompCompile.compileComp w E EC R.handle offsS dstS
-      preS.length ++ (sufS ++ [.halt ptrS lenS])
-  have hs : HEq T₁.handleP T₂.handleP :=
-    (show HEq T₁.handleP pMid from HEq.rfl).trans
-      (show HEq T₂.handleP pMid from HEq.rfl).symm
-  have hf : HEq T₁.finishP T₂.finishP :=
-    (show HEq T₁.finishP (compilePhase w E EC pcF R.finish) from HEq.rfl).trans
-      (show HEq T₂.finishP (compilePhase w E EC pcF R.finish) from HEq.rfl).symm
-  have htI : T₁.tInit = T₂.tInit :=
-    (show T₁.tInit = phaseFuel B pcI R.init from rfl).trans
-      (show T₂.tInit = phaseFuel B pcI R.init from rfl).symm
-  have htF : T₁.tFin = T₂.tFin :=
-    (show T₁.tFin = phaseFuel B pcF R.finish from rfl).trans
-      (show T₂.tFin = phaseFuel B pcF R.finish from rfl).symm
-  exact ⟨hr, hi, hs, hf, htI, htF⟩
+    have hℓM := Nat.mul_le_mul_left (m + 1) hℓ.le
+    nlinarith [Nat.zero_le (m * m), Nat.zero_le (m * n), Nat.zero_le m, Nat.zero_le n, Nat.zero_le ℓ]
 
 private theorem compileRedB_nativeRC_r_progs_fuels {S : Sig} {O : Ops S} {ι : Type}
     {T : OracleSpec ι} {I : Iface S T} {κ : Type} {G : OracleSpec κ} {Cd : GameCodec S G}
@@ -759,18 +577,7 @@ private theorem compileRedB_nativeRC_r_progs_fuels {S : Sig} {O : Ops S} {ι : T
     let T₂ := compileRedB B w E EC R (nativeRC E EC R cc FB HB dst xI xS₂ xF)
     T₁.r = T₂.r ∧ HEq T₁.initP T₂.initP ∧ HEq T₁.handleP T₂.handleP ∧
     HEq T₁.finishP T₂.finishP ∧ T₁.tInit = T₂.tInit ∧ T₁.tFin = T₂.tFin :=
-  compileRedB_nativeRC_r_progs_fuels_aux B w E EC R
-    (Computational.Proofs.WordRAM.Session.SpkExtCode.initPCN cc FB HB dst
-      (compReq E EC R.init) xI (compLen E EC R.init) rIn aIn)
-    (Computational.Proofs.WordRAM.Session.SpkExtCode.finishPCN cc FB dst
-      (compReq E EC R.finish) xF (compLen E EC R.finish) aOut out)
-    (cc.des Cd.Q 0 ++ Computational.Proofs.WordRAM.Compile.Phase.stStoreCode FB)
-    (Computational.Proofs.WordRAM.Compile.Phase.pairLoadCode dst ++
-      (Computational.Proofs.WordRAM.Compile.Phase.serPreCode ++
-        cc.ser Cd.R (cc.desLen Cd.Q + 5 + compLen E EC R.handle + 7 + 2)))
-    Computational.Proofs.WordRAM.Compile.Phase.regOut
-    Computational.Proofs.WordRAM.Compile.Phase.regLen
-    [0, 1] dst (compReq E EC R.handle) (cc.tD + 5) (7 + (2 + cc.tS)) xS₁ xS₂
+  ⟨rfl, HEq.rfl, HEq.rfl, HEq.rfl, rfl, rfl⟩
 
 theorem compileDynOuterDFRedAtXS_progs_fuels {ℓ w n q : ℕ} {Pt : Type}
     [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -818,67 +625,30 @@ theorem outerDF_tight_time_sum_le_sessPhaseTimeK_700 {ℓ w n_red qep q : ℕ} {
   intro T T_tight
   let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
   let E := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-  let EC := sessBaseExtCodeC w hw0 qc
-  let EC_re := reSampEC f EC
-  let RL := liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R₀)
-  let R_re := reSampR f RL
+  let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
+  let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R₀))
   let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n_red) (outerDFTS ℓ n_red q)
-  let rc_std := nativeRC E EC_re R_re cc (outerFB ℓ n_red) (outerHB ℓ n_red) outerDst
-    (outerDFXI ℓ q) (outerDFXS ℓ n_red q) outerDFXF
-  let rc_tight := nativeRC E EC_re R_re cc (outerFB ℓ n_red) (outerHB ℓ n_red) outerDst
-    (outerDFXI ℓ q) (outerDFXSTight ℓ n_red q) outerDFXF
-  have hTeq : T = compileRedB 35 w E EC_re R_re rc_std := by
-    change compileRedB 35 w E EC RL _ = _
-    exact (compileRedB_reSampR f 35 w E EC RL _).symm.trans
-      (congrArg _ (nativeRC_reSampR f E EC RL cc _ _ _ _ _ _).symm)
-  have hTeq_tight : T_tight = compileRedB 35 w E EC_re R_re rc_tight := by
-    change compileRedB 35 w E EC RL _ = _
-    exact (compileRedB_reSampR f 35 w E EC RL _).symm.trans
-      (congrArg _ (nativeRC_reSampR f E EC RL cc _ _ _ _ _ _).symm)
+  have ⟨hTeq, _⟩ := compileDynOuterDFRedAtXS_eq_and_tSum (n := n_red) (q := q) (xS := outerDFXS ℓ n_red q)
+    hw0 C K Dh encPt encT decT lam I qc R₀
+  have ⟨hTeq_t, htSum_t⟩ := compileDynOuterDFRedAtXS_eq_and_tSum (n := n_red) (q := q) (xS := outerDFXSTight ℓ n_red q)
+    hw0 C K Dh encPt encT decT lam I qc R₀
+  have hPF := compileDynOuterDFRedAtXS_progs_fuels (n := n_red) (q := q) C K Dh encPt encT decT lam I hw0 qc
+    (outerDFXSTight ℓ n_red q) R₀
   have htStepLe : T_tight.tStep ≤ T.tStep := by
-    rw [congrArg OracleRAMTransducer.tStep hTeq_tight, congrArg OracleRAMTransducer.tStep hTeq]
-    change (cc.tD + 5) + (35 * R_re.handle.cost + outerDFXSTight ℓ n_red q) + (7 + (2 + cc.tS)) + 1 ≤
-      (cc.tD + 5) + (35 * R_re.handle.cost + outerDFXS ℓ n_red q) + (7 + (2 + cc.tS)) + 1
+    have hT0 : T = compileDynOuterDFRedAtXS C K Dh encPt encT decT lam I w hw0 n_red q qc (outerDFXS ℓ n_red q) R₀ := rfl
+    rw [hT0, congrArg OracleRAMTransducer.tStep hTeq_t, congrArg OracleRAMTransducer.tStep hTeq]
+    dsimp only [compileRedB, mkTransducer, nativeRC, Computational.Proofs.WordRAM.Session.SpkExtCode.handlePCN, phaseFuel]
     have := outerDFXSTight_le_outerDFXS ℓ n_red q; omega
-  have htSum : T.tInit + q * T_tight.tStep + T.tFin ≤
-      35 * R_re.totalCost q +
-        (phaseOverhead rc_tight.init + q * phaseOverhead rc_tight.step + phaseOverhead rc_tight.fin) := by
-    have hPF := compileDynOuterDFRedAtXS_progs_fuels (n := n_red) (q := q) C K Dh encPt encT decT
-      lam I hw0 qc (outerDFXSTight ℓ n_red q) R₀
-    have htI : T.tInit = T_tight.tInit := hPF.2.2.2.2.1.symm
-    have htF : T.tFin = T_tight.tFin := hPF.2.2.2.2.2.symm
-    rw [htI, htF, hTeq_tight]
-    have hEq : (compileRedB 35 w E EC_re R_re rc_tight).tInit +
-        q * (compileRedB 35 w E EC_re R_re rc_tight).tStep +
-        (compileRedB 35 w E EC_re R_re rc_tight).tFin =
-        35 * (R_re.init.cost + q * R_re.handle.cost + R_re.finish.cost) +
-          (phaseOverhead rc_tight.init + q * phaseOverhead rc_tight.step + phaseOverhead rc_tight.fin) := by
-      dsimp only [compileRedB, mkTransducer, phaseFuel, phaseOverhead]; ring
-    rw [hEq, CostedReduction.totalCost]
-    exact Nat.add_le_add_right (Nat.mul_le_mul_left 35 (Nat.add_le_add_right
-      (Nat.add_le_add_left (Nat.mul_le_mul_left q
-        (le_trans (Nat.le_add_right _ _) (le_max_right _ _))) _) _)) _
-  have hover := (nativeRC_phaseOverhead_sum E EC_re R_re cc (outerFB ℓ n_red) (outerHB ℓ n_red)
-    outerDst (outerDFXI ℓ q) (outerDFXSTight ℓ n_red q) outerDFXF q).trans_le
-    (outerDF_tight_phaseOverhead_le_700 (qep := qep) hℓ)
-  have h35 : 35 * R_re.totalCost q ≤ 700 * ratchetCostBudgetN q (qep + 1) + 140000 * (q + 2) :=
-    (Nat.mul_le_mul_left 35 h20).trans (by ring_nf; exact le_rfl)
-  have hq2 : 140000 * (q + 2) ≤ 8 * 2 ^ 40 * (q + 3) ^ 2 := by
-    have : (q + 3) ^ 2 = q * q + 6 * q + 9 := by ring
-    exact (Nat.mul_le_mul_left 140000 (by omega)).trans
-      (Nat.mul_le_mul_right _ (by norm_num : 140000 ≤ 8 * 2 ^ 40))
-  refine ⟨htStepLe, htSum.trans ?_,
+  have hover := (nativeRC_phaseOverhead_sum E EC_re R_re cc (outerFB ℓ n_red) (outerHB ℓ n_red) outerDst
+    (outerDFXI ℓ q) (outerDFXSTight ℓ n_red q) outerDFXF q).trans_le (outerDF_tight_phaseOverhead_le_700 (qep := qep) hℓ)
+  refine ⟨htStepLe, ?_,
     (Nat.add_le_add_right (Nat.add_le_add_left (Nat.mul_le_mul_left q
-      (Nat.div_le_div_right (outerDFXSTight_le_outerDFXS ℓ n_red q))) _) _).trans
-      (outerDF_wPrimExtra_sum_le hℓ)⟩
-  unfold sessPhaseTimeK
-  have hAdd5 : ∀ a b c d e : ℕ, a + b + d ≤ a + b + c + d + e := fun a b c d e => by omega
-  have hF := hAdd5 (65536 * ratchetCostBudgetN q (qep + 1)) (8 * 2 ^ 40 * (q + 3) ^ 2)
-    (2 ^ 24 * (q + 2) * (ℓ + 1)) (700 * (q + 1) * (n_red + 1)) 1024
-  exact (Nat.add_le_add (h35.trans (Nat.add_le_add_left hq2 _)) hover).trans
-    ((le_of_eq (by ring)).trans hF)
+      (Nat.div_le_div_right (outerDFXSTight_le_outerDFXS ℓ n_red q))) _) _).trans (outerDF_wPrimExtra_sum_le hℓ)⟩
+  rw [← hPF.2.2.2.2.1, ← hPF.2.2.2.2.2]; unfold sessPhaseTimeK
+  have hq2 : 140000 * (q + 2) ≤ 8 * 2 ^ 40 * (q + 3) ^ 2 := by nlinarith
+  nlinarith
 
-/-! ## §3. Polymorphic `DesSerOKG`, Zero-Fuel HaltStep, & 3-Phase Closers -/
+/-! ## §3. Polymorphic `DesSerOKG`, Zero-Fuel HaltStep, & Unified 3-Phase Closer -/
 
 private theorem outerDFTD_ge_stepTD {ℓ w n : ℕ} (hw192 : w ≤ 192) :
     fig8StepTD ℓ w n ≤ outerDFTD ℓ n := by
@@ -918,6 +688,7 @@ private theorem mkTransducer_progs_eq_s4 {i₁ h₁ f₁ i₂ h₂ f₂ : RAMPro
   injection h with _ hi hh hf
   exact ⟨hi, hh, hf⟩
 
+
 private theorem outerDFSlice_haltStep_zero {ℓ w n tD tS FB HB dst xI xS xF Δ B bankSize : ℕ}
     {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (hWin : RAMWordWindow w) (_hLaw : LawfulBitCodec Pt)
@@ -947,26 +718,21 @@ private theorem outerDFSlice_haltStep_zero {ℓ w n tD tS FB HB dst xI xS xF Δ 
     let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
     let J_re := reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I) f
     let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I w hw0 hBij
-    letI := BR.domCodec
-    letI := BR.pairCodec
+    letI := BR.domCodec; letI := BR.pairCodec
     let E := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC := sessBaseExtCodeC w hw0 qc
-    let EC_re := reSampEC f EC
+    let EC := sessBaseExtCodeC w hw0 qc; let EC_re := reSampEC f EC
     let RL := liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R₀)
-    let R_re := reSampR f RL
-    let rc := nativeRC E EC RL cc FB HB dst xI xS xF
+    let R_re := reSampR f RL; let rc := nativeRC E EC RL cc FB HB dst xI xS xF
     let p_red := mkSessRedParams w hw0 qc rc
     ∀ (Ans : AnsPred J_re) (e : WireIso (wireSpec J_re) W_chal) (ansW : W_chal.Domain → ℕ),
       ShortAnsNonemptyAt W_chal ansW →
       ExtOKCHaltOn (ShortAnsAt (wireSpec J_re) (ansW ∘ e.toQ))
         (fun g => sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
           (decT := decT) (lam := lam) (I := I) g = true) w RAMMacros.none (aEnc ℓ Pt) Ans 35 E EC_re →
-      LayoutOK FB HB dst (compReq E EC_re R_re.init) →
-      LayoutOK FB HB dst (compReq E EC_re R_re.finish) →
+      LayoutOK FB HB dst (compReq E EC_re R_re.init) → LayoutOK FB HB dst (compReq E EC_re R_re.finish) →
       tD + (35 * R_re.init.cost + xI) ≤ Δ → tD + (35 * R_re.finish.cost + xF) ≤ Δ →
       ∀ (Reach : ℕ → R_re.σ.denote → Prop)
-        (XI : Env [dynInTy .unit] → ℕ) (_ : CompXB Ans E EC_re R_re.init XI)
-        (_ : XI (.cons x .nil) ≤ xI)
+        (XI : Env [dynInTy .unit] → ℕ) (_ : CompXB Ans E EC_re R_re.init XI) (_ : XI (.cons x .nil) ≤ xI)
         (XF : Env [R_re.σ, .bool] → ℕ) (_ : CompXB Ans E EC_re R_re.finish XF)
         (_ : ∀ k s b, k ≤ 0 → Reach k s → XF (.cons s (.cons b .nil)) ≤ xF),
       compFitsW w (aEnc ℓ Pt) Ans R_re.init (.cons x .nil) →
@@ -983,8 +749,7 @@ private theorem outerDFSlice_haltStep_zero {ℓ w n tD tS FB HB dst xI xS xF Δ 
           {bs : List Bool} (_ : ∃ b : Bool, bs = BitCodec.encode b),
         RAMPhaseRawHaltsAt (r := numRegs) W_chal w RAMMacros.none (compileFig8Adv w p_red R₀).finishP tFinish
           qFinish ansW (fun out _ => PostFin bs s out) snap bs) →
-      let InvT := fun k snap s =>
-        (InvN w (aEnc ℓ Pt) HB Δ 0 R_re.σ k snap s ∧ Reach k s) ∧ ∀ a ∈ snap.touched, a < B
+      let InvT := fun k snap s => (InvN w (aEnc ℓ Pt) HB Δ 0 R_re.σ k snap s ∧ Reach k s) ∧ ∀ a ∈ snap.touched, a < B
       RAMPhaseHaltsStepAt (r := numRegs) W_chal w (compileFig8Adv w p_red R₀).initP tInit qInit bankSize ansW
         (fun s => ∀ a ∈ s, a < bankSize) (fun out snap => ∃ s, PostInit out s ∧ InvT 0 snap s)
         (RAMSnapshot.empty numRegs) (BitCodec.encode x) ∧
@@ -992,50 +757,36 @@ private theorem outerDFSlice_haltStep_zero {ℓ w n tD tS FB HB dst xI xS xF Δ 
           (_ : InvT (k + 1) snap s) {bs : List Bool}
           (_ : ∃ t : (Fig8DFG Pt ℓ).Domain, Q_in t ∧ bs = BitCodec.encode t),
         RAMPhaseHaltsStepAt (r := numRegs) W_chal w (compileFig8Adv w p_red R₀).handleP tHandle qHandle bankSize
-          ansW (fun s => ∀ a ∈ s, a < bankSize)
-          (fun out snap' => ∃ s', PostStep bs out s s' ∧ InvT k snap' s') snap bs) ∧
+          ansW (fun s => ∀ a ∈ s, a < bankSize) (fun out snap' => ∃ s', PostStep bs out s s' ∧ InvT k snap' s') snap bs) ∧
       (∀ {k : ℕ} (_ : k ≤ 0) {snap : RAMSnapshot numRegs} {s : R_re.σ.denote}
           (_ : InvT k snap s) {bs : List Bool} (_ : ∃ b : Bool, bs = BitCodec.encode b),
         RAMPhaseHaltsStepAt (r := numRegs) W_chal w (compileFig8Adv w p_red R₀).finishP tFinish qFinish bankSize
           ansW (fun s => ∀ a ∈ s, a < bankSize) (fun out _ => PostFin bs s out) snap bs) := by
-  intro hw0 f J_re BR
-  let _ := BR.domCodec; let _ := BR.pairCodec
+  intro hw0 f J_re BR; let _ := BR.domCodec; let _ := BR.pairCodec
   intro E EC EC_re RL R_re rc p_red Ans e ansW hNE hEC hLI hLF hΔI hΔF
-    Reach XI hXI hXI_le XF hXF hXF_le hFitsI hFitsF
-    tInit tHandle tFinish qInit qHandle qFinish PostInit PostStep PostFin hInitH hFinH InvT
+    Reach XI hXI hXI_le XF hXF hXF_le hFitsI hFitsF tInit tHandle tFinish qInit qHandle qFinish
+    PostInit PostStep PostFin hInitH hFinH InvT
   obtain ⟨htDEq, htSEq, hdesB, hdesLenB, _, _, hserEq, hserLenEq⟩ := hccEq
-  have hrcEq := (nativeRC_reSampR f E EC RL cc FB HB dst xI xS xF).symm
-  have hTeq : compileFig8Adv w p_red R₀ =
-      compileRedB 35 w E EC_re R_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF) := by
+  have hTeq : compileFig8Adv w p_red R₀ = compileRedB 35 w E EC_re R_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF) := by
     change compileRedB 35 w E EC RL rc = _
-    exact (compileRedB_reSampR f 35 w E EC RL rc).symm.trans (congrArg _ hrcEq)
+    exact (compileRedB_reSampR f 35 w E EC RL rc).symm.trans (congrArg _ (nativeRC_reSampR f E EC RL cc FB HB dst xI xS xF).symm)
   have ⟨hInitEq, _, hFinEq⟩ :
-      @Eq (RAMProgram numRegs) (compileFig8Adv w p_red R₀).initP
-        (compileRedB 35 w E EC_re R_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF)).initP ∧
-      @Eq (RAMProgram numRegs) (compileFig8Adv w p_red R₀).handleP
-        (compileRedB 35 w E EC_re R_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF)).handleP ∧
-      @Eq (RAMProgram numRegs) (compileFig8Adv w p_red R₀).finishP
-        (compileRedB 35 w E EC_re R_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF)).finishP :=
+      @Eq (RAMProgram numRegs) (compileFig8Adv w p_red R₀).initP (compileRedB 35 w E EC_re R_re _).initP ∧
+      @Eq (RAMProgram numRegs) (compileFig8Adv w p_red R₀).handleP (compileRedB 35 w E EC_re R_re _).handleP ∧
+      @Eq (RAMProgram numRegs) (compileFig8Adv w p_red R₀).finishP (compileRedB 35 w E EC_re R_re _).finishP :=
     mkTransducer_progs_eq_s4 hTeq
   let P_wire := ShortAnsAt (wireSpec J_re) (ansW ∘ e.toQ)
-  have hROps0 := reSamp_liftFig8_redOps f hOps
+  have hROps0 := reSamp_liftFig8_redOps f hOps; have hQFlat := reSamp_liftFig8_queriesIn_flat f R₀
   have hSubOp : ∀ o : (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op,
-      sessPureOpB o → sessLiftOpPred
-        (fun p => Computational.Proofs.WordRAM.Compile.CompMFTable.compMFOpB p = true) o := by
+      sessPureOpB o → sessLiftOpPred (fun p => Computational.Proofs.WordRAM.Compile.CompMFTable.compMFOpB p = true) o := by
     rintro ((((p | _) | _) | _) | _) ho; exact ho; all_goals exact ho.elim
-  have hQFlat := reSamp_liftFig8_queriesIn_flat f R₀
-  have hGenI := compileComp_sessPureExtCode_ok35HT P_wire hWin EC_re hEC hXI
-    (compOps_mono_34 hSubOp _ hROps0.1) hQFlat.init
-  have hGenF := compileComp_sessPureExtCode_ok35HT P_wire hWin EC_re hEC hXF
-    (compOps_mono_34 hSubOp _ hROps0.2.2) hQFlat.finish
+  have hGenI := compileComp_sessPureExtCode_ok35HT P_wire hWin EC_re hEC hXI (compOps_mono_34 hSubOp _ hROps0.1) hQFlat.init
+  have hGenF := compileComp_sessPureExtCode_ok35HT P_wire hWin EC_re hEC hXF (compOps_mono_34 hSubOp _ hROps0.2.2) hQFlat.finish
   have htD_ge : w + 2200 ≤ tD := by dsimp only [fig8StepTD] at htD; omega
-  have hWH' : Fits w (Hmax HB Δ 0 + cc.tS) := htSEq ▸ hWH
-  have hB' : Hmax HB Δ 0 + cc.tS ≤ B := htSEq ▸ hB
-  have hdstB : FB + dst < B := by have : HB < B := by unfold Hmax at hB; omega
-                                  have := hLI.2.2; omega
+  have hWH' : Fits w (Hmax HB Δ 0 + cc.tS) := htSEq ▸ hWH; have hB' : Hmax HB Δ 0 + cc.tS ≤ B := htSEq ▸ hB
+  have hdstB : FB + dst < B := by unfold Hmax at hB; have := hLI.2.2; omega
   refine nativeRC_phases_haltStep_of_raw_halts W_chal hw0 hNE hBank hInitH ?_
-    (fun {k} hk => False.elim (Nat.not_lt_zero k hk))
-    (fun {k} hk => False.elim (Nat.not_lt_zero k hk)) hFinH ?_
+    (fun {k} hk => (Nat.not_lt_zero k hk).elim) (fun {k} hk => (Nat.not_lt_zero k hk).elim) hFinH ?_
   · rw [hInitEq]
     have hInI : InOK w HB (BitCodec.encode x) := inOK_of_len_le_34 hw0 (hrIn.enc_len_le x)
       (lt_of_lt_of_le (by decide : 512 < 2 ^ 64) (Nat.pow_le_pow_right (by decide) hWin.1)) hHB512
@@ -1043,46 +794,47 @@ private theorem outerDFSlice_haltStep_zero {ℓ w n tD tS FB HB dst xI xS xF Δ 
       (compilePhase w E EC_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF).init R_re.init) 1 HB
       (blockAt_initN_des w E EC_re R_re cc FB HB dst xI xS xF)
     have hlI := hGenI.1 [1] dst (1 + cc.desLen (dynInTy .unit) + 5)
-    have hblkSI := blockAt_initN_ser w E EC_re R_re cc FB HB dst xI xS xF hlI
-    rw [hserEq] at hblkSI
-    have hSerI0 := hserLenEq ▸ fig8SmSer_unit_serNatOKPT (ℓ := ℓ) (Pt := Pt) (spec := wireSpec J_re)
-      (M := RAMMacros.none) (HB := 0) (Hmax := Hmax HB Δ 0) (tS := cc.tS)
-      (P := fun _ => True) (Extra := fun _ => True) hw0 (by rw [htSEq]; omega) hblkSI
-    have hSerIHB := hserLenEq ▸ fig8SmSer_unit_serNatOKPT (ℓ := ℓ) (Pt := Pt) (spec := wireSpec J_re)
-      (M := RAMMacros.none) (HB := HB) (Hmax := Hmax HB Δ 0) (tS := cc.tS)
-      (P := fun _ => True) (Extra := fun _ => True) hw0 (by rw [htSEq]; omega) hblkSI
+    have hblkSI := hserEq ▸ blockAt_initN_ser w E EC_re R_re cc FB HB dst xI xS xF hlI
+    have hSerI := fun hb => hserLenEq ▸ fig8SmSer_unit_serNatOKPT (ℓ := ℓ) (Pt := Pt) (spec := wireSpec J_re)
+      (M := RAMMacros.none) (HB := hb) (Hmax := Hmax HB Δ 0) (tS := cc.tS) (P := fun _ => True)
+      (Extra := fun _ => True) hw0 (by rw [htSEq]; omega) hblkSI
     have hDSI := desSerOK_nativeRC_init_34 w hw0 RAMMacros.none (aEnc ℓ Pt) E EC_re R_re cc FB HB
       dst xI xS xF Δ 0 (35 * R_re.init.cost + xI) hlI (fun bs v => bs = BitCodec.encode v)
       (fun _ => ()) (fun bs u => bs = BitCodec.encode u) hWH' hLI (htDEq ▸ hΔI) hDesI.1
-      hSerIHB.toSerNatOKP (fun _ _ _ => rfl) (BitCodec.encode x) x hInI rfl
-    intro outBits c_end
-    exact nativeRC_init_touched_lt e ansW E EC_re R_re cc FB HB dst xI xS xF Δ 0 hB' hWH' hLI
-      (htDEq ▸ hΔI) hDSI hInI rfl hDesI (fun _ _ => trivial) hSerI0 hXI_le hGenI hFitsI tInit hdstB
-  · intro k hk snap s ⟨hinv, hR⟩ htch bs ⟨b, hbs⟩; subst hbs; rw [hFinEq]
+      (hSerI HB).toSerNatOKP (fun _ _ _ => rfl) (BitCodec.encode x) x hInI rfl
+    exact fun _ _ => nativeRC_init_touched_lt e ansW E EC_re R_re cc FB HB dst xI xS xF Δ 0 hB' hWH' hLI
+      (htDEq ▸ hΔI) hDSI hInI rfl hDesI (fun _ _ => trivial) (hSerI 0) hXI_le hGenI hFitsI tInit hdstB
+  · rintro k hk snap s ⟨hinv, hR⟩ htch _ ⟨b, rfl⟩; rw [hFinEq]
     have hInF : InOK w HB (BitCodec.encode b) :=
       inOK_of_len_le_34 (n := 1) hw0 (by rw [encode_bool_length]) (fits_one hw0) (by omega)
-    have hblkDF := blockAt_finN_des w E EC_re R_re cc FB HB dst xI xS xF; rw [hdesB] at hblkDF
     have hDesF := hdesLenB.symm ▸ phaseDesCode_bool_desOKT (spec := wireSpec J_re) hw0 hPt
-      RAMMacros.none (compilePhase w E EC_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF).fin
-      R_re.finish) 0 HB cc.tD (by rw [htDEq]; omega) hblkDF
+      RAMMacros.none (compilePhase w E EC_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF).fin R_re.finish)
+      0 HB cc.tD (by rw [htDEq]; omega) (hdesB ▸ blockAt_finN_des w E EC_re R_re cc FB HB dst xI xS xF)
     have hlF := hGenF.1 [0, 1] dst (cc.desLen .bool + 5)
-    have hblkSF := blockAt_finN_ser w E EC_re R_re cc FB HB dst xI xS xF hlF; rw [hserEq] at hblkSF
-    have hSerF0 := hserLenEq ▸ fig8SmSer_bool_serNatOKPT (ℓ := ℓ) (Pt := Pt) (spec := wireSpec J_re)
-      (M := RAMMacros.none) (HB := 0) (Hmax := Hmax HB Δ 0) (tS := cc.tS)
-      (P := fun _ => True) (Extra := fun _ => True) hw0 (htSEq ▸ htS_min) hblkSF
-    have hSerFHB := hserLenEq ▸ fig8SmSer_bool_serNatOKPT (ℓ := ℓ) (Pt := Pt) (spec := wireSpec J_re)
-      (M := RAMMacros.none) (HB := HB) (Hmax := Hmax HB Δ 0) (tS := cc.tS)
-      (P := fun _ => True) (Extra := fun _ => True) hw0 (htSEq ▸ htS_min) hblkSF
+    have hblkSF := hserEq ▸ blockAt_finN_ser w E EC_re R_re cc FB HB dst xI xS xF hlF
+    have hSerF := fun hb => hserLenEq ▸ fig8SmSer_bool_serNatOKPT (ℓ := ℓ) (Pt := Pt) (spec := wireSpec J_re)
+      (M := RAMMacros.none) (HB := hb) (Hmax := Hmax HB Δ 0) (tS := cc.tS) (P := fun _ => True)
+      (Extra := fun _ => True) hw0 (htSEq ▸ htS_min) hblkSF
     have hDSF := desSerOKG_nativeRC_finish_34 w RAMMacros.none (aEnc ℓ Pt) Ans E EC_re R_re cc
       FB HB dst xI xS xF Δ 0 (35 * R_re.finish.cost + xF) hlF
       (fun bs' b' => bs' = BitCodec.encode b') (nativeWire false).decodeOut (fun _ => True)
       (fun bs' v => bs' = BitCodec.encode v) hWH' hLF (htDEq ▸ hΔF) hDesF.1 k hk snap s hinv
-      (BitCodec.encode b) b hInF rfl (fun _ _ => trivial) hSerFHB.toSerNatOKP
+      (BitCodec.encode b) b hInF rfl (fun _ _ => trivial) (hSerF HB).toSerNatOKP
       (fun _ v _ hbs' => hbs' ▸ nativeWire_decodeOut_eq lawfulBitCodec_bool false v)
-    intro outBits c_end
-    exact nativeRC_finish_touched_lt e ansW E EC_re R_re cc FB HB dst xI xS xF Δ 0 hB' hWH' hLF
-      (htDEq ▸ hΔF) hk ⟨hinv, htch⟩ hDSF hInF rfl hDesF (fun _ _ => trivial) hSerF0
+    exact fun _ _ => nativeRC_finish_touched_lt e ansW E EC_re R_re cc FB HB dst xI xS xF Δ 0 hB' hWH' hLF
+      (htDEq ▸ hΔF) hk ⟨hinv, htch⟩ hDSF hInF rfl hDesF (fun _ _ => trivial) (hSerF 0)
       (hXF_le k s b hk hR) hGenF (hFitsF k s b hk hR) tFinish hdstB
+
+attribute [local irreducible]
+  Computational.Proofs.WordRAM.Native.SessLayPt.sLayPtDesCode
+  Computational.Proofs.WordRAM.Session.Fig8ChallCodecs.sLayPtDesCodeCap
+  Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.fig8SmDFQDesCode
+  Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.fig8SmRSerCode
+  Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.phaseDesCode
+  Computational.Proofs.WordRAM.Session.FsPhaseCodec.phaseDesCode
+  Computational.Proofs.WordRAM.Compile.QueryGN.codeQueryN
+  Computational.Proofs.WordRAM.Session.Fig8ChallCodecs.codeQueryNPost
+  sessPureExtCode
 
 private theorem outerDF_desSerOKG_3phases {ℓ w n qep q : ℕ} {Pt : Type}
     [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -1107,8 +859,6 @@ private theorem outerDF_desSerOKG_3phases {ℓ w n qep q : ℕ} {Pt : Type}
     let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
       (fig8ToSessOps K decT R₀))
     let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n) (outerDFTS ℓ n q)
-    let rc_re := nativeRC E EC_re R_re cc (outerFB ℓ n) (outerHB ℓ n) outerDst
-      (outerDFXI ℓ q) xS outerDFXF
     let AnsJ : AnsPred J_re := Ans
     RedGenOK1 35 w RAMMacros.none (aEnc ℓ Pt) AnsJ E EC_re R_re →
     ∀ (x : (dynInTy (ℓ := ℓ) (Pt := Pt) .unit).denote) (Q_in : (Fig8DFG Pt ℓ).Domain → Prop),
@@ -1128,123 +878,54 @@ private theorem outerDF_desSerOKG_3phases {ℓ w n qep q : ℕ} {Pt : Type}
         ∀ v ∈ gsupp J_re AnsJ
           (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))),
         Fig8DFRMatch t v.1 ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1) →
-      DesSerOKG J_re w RAMMacros.none (aEnc ℓ Pt) AnsJ rc_re.init
-        (compilePhase w E EC_re rc_re.init R_re.init) (compLen E EC_re R_re.init)
-        (35 * R_re.init.cost + outerDFXI ℓ q) (RAMSnapshot.empty numRegs) (BitCodec.encode x)
-        R_re.init (.cons x .nil) id
-        (fun p z => (() = z.1) ∧ InvN w (aEnc ℓ Pt) (outerHB ℓ n) (outerDFDelta ℓ n q) q R_re.σ q p.2 z.2) ∧
-      (∀ (k : ℕ) (_ : k < q) (snap : RAMSnapshot numRegs) (s : R_re.σ.denote),
-        InvN w (aEnc ℓ Pt) (outerHB ℓ n) (outerDFDelta ℓ n q) q R_re.σ (k + 1) snap s →
-        Reach (k + 1) s → ∀ (t : (Fig8DFG Pt ℓ).Domain), Q_in t →
-          DesSerOKG J_re w RAMMacros.none (aEnc ℓ Pt) AnsJ rc_re.step
-            (compilePhase w E EC_re rc_re.step R_re.handle) (compLen E EC_re R_re.handle)
-            (35 * R_re.handle.cost + xS) snap (BitCodec.encode t) R_re.handle
-            (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)) id
-            (fun p v => p.1 = (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits v.1 ∧
-              InvN w (aEnc ℓ Pt) (outerHB ℓ n) (outerDFDelta ℓ n q) q R_re.σ k p.2 v.2)) ∧
-      (∀ (k : ℕ) (_ : k ≤ q) (snap : RAMSnapshot numRegs) (s : R_re.σ.denote),
-        InvN w (aEnc ℓ Pt) (outerHB ℓ n) (outerDFDelta ℓ n q) q R_re.σ k snap s → ∀ (b : Bool),
-          DesSerOKG J_re w RAMMacros.none (aEnc ℓ Pt) AnsJ rc_re.fin
-            (compilePhase w E EC_re rc_re.fin R_re.finish) (compLen E EC_re R_re.finish)
-            (35 * R_re.finish.cost + outerDFXF) snap (BitCodec.encode b) R_re.finish
-            (.cons s (.cons b .nil)) id (fun p o => (nativeWire false).decodeOut p.1 = o)) := by
+      Fig8LikeDesSer3Prop (q := q) (fig8SmCodecDF ℓ Pt) (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits
+        hWin C K Dh encPt encT decT lam hBij qc AnsJ R₀ cc
+        (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) xS outerDFXF
+        (outerDFDelta ℓ n q) x Q_in Reach := by
   intro hw0 f J_re BR; let _ := BR.domCodec; let _ := BR.pairCodec
-  intro E EC_re R_re cc rc_re AnsJ hGen x Q_in hQin hLI hLS hLF hΔI hΔS hΔF
+  intro E EC_re R_re cc AnsJ hGen x Q_in hQin hLI hLS hLF hΔI hΔS hΔF
     Reach XI hXI XS hXS XF hXF hOutM2
-  have hPt := (ptBitsOf_spec hPtF).2
+  have hPt := (ptBitsOf_spec hPtF).2; have hQMaxFit := fig8_hQMaxFit hWin hℓ hW
+  have htD_ge := outerDFTD_ge_stepTD (ℓ := ℓ) (n := n) hWin.2
   let tD := outerDFTD ℓ n; let tS := outerDFTS ℓ n q; let FB := outerFB ℓ n
   let HB := outerHB ℓ n; let dst := outerDst; let xI := outerDFXI ℓ q
   let xF := outerDFXF; let Δ := outerDFDelta ℓ n q
-  have hQMaxFit := fig8_hQMaxFit hWin hℓ hW
-  have hWH := outerDF_hWidth hWin hℓ hW
-  have htD_ge := outerDFTD_ge_stepTD (ℓ := ℓ) (n := n) hWin.2
-  have htS_min := outerDFTS_ge_142 ℓ n q
+  let rc_re := nativeRC E EC_re R_re cc FB HB dst xI xS xF
+  obtain ⟨hcc1, hcc2, hcc3, hcc4, _, _, hcc7, hcc8⟩ :=
+    dynFig8SmDFCodecCode_ccEq (ℓ := ℓ) (Pt := Pt) (tD := tD) (tS := tS) hw0
   have hrIn := dynFig8SmDFCodecCode_initDesSpec (ℓ := ℓ) (Pt := Pt) (tD := tD) (tS := tS)
     hw0 hWin.1 hPt (by have := hWin.2; dsimp only [tD, outerDFTD]; omega)
-  have hInI : InOK w HB (BitCodec.encode x) := inOK_of_len_le_34 hw0 (hrIn.enc_len_le x)
-    (lt_of_lt_of_le (by decide : 512 < 2 ^ 64) (Nat.pow_le_pow_right (by decide) hWin.1))
-    (outerHB_ge_513 ℓ n)
-  have hDesI := hrIn.desOKT (spec := wireSpec J_re) RAMMacros.none
-    (compilePhase w E EC_re rc_re.init R_re.init) 1 HB
-    (blockAt_initN_des w E EC_re R_re cc FB HB dst xI xS xF)
-  have hlI := (hGen.init hXI).1 [1] dst (1 + cc.desLen (dynInTy .unit) + 5)
-  have hSerIHB := (fig8SmSer_unit_serNatOKPT (ℓ := ℓ) (Pt := Pt) (spec := wireSpec J_re)
-    (M := RAMMacros.none) (HB := HB) (Hmax := Hmax HB Δ q) (tS := cc.tS)
-    (P := fun _ => True) (Extra := fun _ => True) hw0 (le_trans (by decide : 20 ≤ 142) htS_min)
-    (blockAt_initN_ser w E EC_re R_re cc FB HB dst xI xS xF hlI)).toSerNatOKP
-  refine ⟨desSerOKG_of_desSerOK (Ans := AnsJ) (cm := R_re.init)
-    (desSerOK_nativeRC_init_34 w hw0 RAMMacros.none (aEnc ℓ Pt) E EC_re R_re cc FB HB
-      dst xI xS xF Δ q (35 * R_re.init.cost + xI) hlI (fun bs v => bs = BitCodec.encode v)
-      (fun _ => ()) (fun bs u => bs = BitCodec.encode u) hWH hLI hΔI hDesI.1
-      hSerIHB (fun _ _ _ => rfl) (BitCodec.encode x) x hInI rfl), ?_, ?_⟩
-  · intro k hk snap s hinv hR t ht
-    have htS_pos := dfStepTS_le_outerDFTS (n := n) hWin.2 hℓ (Nat.lt_of_le_of_lt (Nat.zero_le k) hk)
-    obtain ⟨_, htLen⟩ := hQin t ht
-    have hInS := inOK_of_len_le_34 hw0 htLen hQMaxFit
-      ((Nat.add_le_add_left (by decide : 1 ≤ 4) _).trans (outerHB_ge_qMax ℓ n))
-    have hDesS : DesOK (spec := wireSpec J_re) w RAMMacros.none (aEnc ℓ Pt)
-        (compilePhase w E EC_re rc_re.step R_re.handle) 0 (cc.desLen (fig8SmCodecDF ℓ Pt).Q)
-        HB cc.tD (fig8SmCodecDF ℓ Pt).Q
-        (fun bs' vR => ∃ t' : (Fig8DFG Pt ℓ).Domain,
-          Q_in t' ∧ bs' = BitCodec.encode t' ∧ vR = (fig8SmCodecDF ℓ Pt).qenc t') :=
-      (fig8SmDFCodecCode_step_desOKT65 (spec := wireSpec J_re) hw0 hPt RAMMacros.none
-        (compilePhase w E EC_re rc_re.step R_re.handle) 0 HB cc.tD cc.tS Q_in
-        (fun t' ht' => by
-          obtain ⟨hnf', hl'⟩ := hQin t' ht'
-          refine ⟨hnf', fits_mono hl' hQMaxFit, ?_⟩
-          change 67 * (BitCodec.encode t').length + w + 2124 ≤ tD
-          dsimp only [fig8StepTD, sessQueryMaxF8,
-            Computational.Proofs.WordRAM.Session.LinkSlices.sessQueryMaxF8] at htD_ge hl'
-          have := Nat.mul_le_mul_left 67 hl'; omega)
-        (by change 3 ≤ tD; dsimp only [fig8StepTD] at htD_ge; omega)
-        (blockAt_stepN_des w E EC_re R_re cc FB HB dst xI xS xF)).1
-    have hlS := (hGen.handle hXS).1 [0, 1] dst (cc.desLen (fig8SmCodecDF ℓ Pt).Q + 5)
-    have hSerSHB := (fig8SmRSerCode_serNatOKPT_outBound (ℓ := ℓ) (Pt := Pt) (spec := wireSpec J_re)
-      (M := RAMMacros.none) (HB := HB) (Hmax := Hmax HB Δ q) (tS := cc.tS)
-      (P := fun r => Fig8DFRMatch t r ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q r)
-      (Extra := fun c => Repr w (aEnc ℓ Pt) HB (c.data.regs regHp) c.data.mem (fig8SmCodecDF ℓ Pt).Q
-        ((fig8SmCodecDF ℓ Pt).qenc t) (c.data.mem (FB + 1)))
-      hw0 (fun _ h => h.2) htS_pos
-      (blockAt_stepN_ser w E EC_re R_re cc FB HB dst xI xS xF hlS)).toSerNatOKP
-    exact desSerOKG_nativeRC_handle_34 w RAMMacros.none (aEnc ℓ Pt) AnsJ E EC_re R_re cc
-      FB HB dst xI xS xF Δ q (35 * R_re.handle.cost + xS) hlS _
-      (fun r => (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits r) id
-      (fun r => Fig8DFRMatch t r ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q r)
-      (fun bs' r => bs' = (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits r)
-      hWH hLS hΔS hDesS k hk snap s hinv (BitCodec.encode t) ((fig8SmCodecDF ℓ Pt).qenc t)
-      hInS ⟨t, ht, rfl, rfl⟩ (hOutM2 k t s hk ht hR) hSerSHB (fun _ _ _ hbs' => hbs')
-  · intro k hk snap s hinv b
-    have hInF : InOK w HB (BitCodec.encode b) :=
-      inOK_of_len_le_34 (n := 1) hw0 (by rw [encode_bool_length]) (fits_one hw0)
-        (by have := outerHB_ge_513 ℓ n; omega)
-    have hDesF := (phaseDesCode_bool_desOKT (ℓ := ℓ) (Pt := Pt) (spec := wireSpec J_re) hw0 hPt
-      RAMMacros.none (compilePhase w E EC_re rc_re.fin R_re.finish) 0 HB cc.tD
-      (by change w + 72 ≤ tD; dsimp only [fig8StepTD] at htD_ge; omega)
-      (blockAt_finN_des w E EC_re R_re cc FB HB dst xI xS xF)).1
-    have hlF := (hGen.finish hXF).1 [0, 1] dst (cc.desLen .bool + 5)
-    have hSerFHB := (fig8SmSer_bool_serNatOKPT (ℓ := ℓ) (Pt := Pt) (spec := wireSpec J_re)
-      (M := RAMMacros.none) (HB := HB) (Hmax := Hmax HB Δ q) (tS := cc.tS)
-      (P := fun _ => True) (Extra := fun _ => True) hw0 htS_min
-      (blockAt_finN_ser w E EC_re R_re cc FB HB dst xI xS xF hlF)).toSerNatOKP
-    exact desSerOKG_nativeRC_finish_34 w RAMMacros.none (aEnc ℓ Pt) AnsJ E EC_re R_re cc
-      FB HB dst xI xS xF Δ q (35 * R_re.finish.cost + xF) hlF
-      (fun bs' b' => bs' = BitCodec.encode b') (nativeWire false).decodeOut (fun _ => True)
-      (fun bs' v => bs' = BitCodec.encode v) hWH hLF hΔF hDesF k hk snap s hinv
-      (BitCodec.encode b) b hInF rfl (fun _ _ => trivial) hSerFHB
-      (fun _ v _ hbs' => hbs' ▸ nativeWire_decodeOut_eq lawfulBitCodec_bool false v)
+  exact fig8Like_desSerOKG_3phases (fig8SmCodecDF ℓ Pt) Fig8DFRMatch
+    (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q)
+    hWin hPtF hℓ hW hBij qc Ans R₀ cc tD tS FB HB dst xI xS xF Δ
+    ⟨hcc1, hcc2, hcc3, hcc4, hcc7, hcc8⟩ hrIn (outerDF_hWidth hWin hℓ hW)
+    (by change w + 72 ≤ tD; dsimp only [fig8StepTD] at htD_ge; omega)
+    (outerDFTS_ge_142 ℓ n q) (outerHB_ge_513 ℓ n)
+    ((Nat.add_le_add_left (by decide : 1 ≤ 4) _).trans (outerHB_ge_qMax ℓ n))
+    hGen x Q_in hQin
+    (fig8SmDFCodecCode_step_desOKT65 (spec := wireSpec J_re) hw0 hPt RAMMacros.none
+      (compilePhase w E EC_re rc_re.step R_re.handle) 0 HB cc.tD cc.tS Q_in
+      (fun t' ht' => let ⟨hnf', hl'⟩ := hQin t' ht'; ⟨hnf', fits_mono hl' hQMaxFit, by
+        change 67 * (BitCodec.encode t').length + w + 2124 ≤ tD
+        dsimp only [fig8StepTD, sessQueryMaxF8, Computational.Proofs.WordRAM.Session.LinkSlices.sessQueryMaxF8] at htD_ge hl'
+        have := Nat.mul_le_mul_left 67 hl'; omega⟩)
+      (by change 3 ≤ tD; dsimp only [fig8StepTD] at htD_ge; omega)
+      (blockAt_stepN_des w E EC_re R_re cc FB HB dst xI xS xF)).1
+    (fun k hk t =>
+      have hlS := (hGen.handle hXS).1 [0, 1] dst (cc.desLen (fig8SmCodecDF ℓ Pt).Q + 5)
+      (fig8SmRSerCode_serNatOKPT_outBound (ℓ := ℓ) (Pt := Pt) (spec := wireSpec J_re)
+        (M := RAMMacros.none) (HB := HB) (Hmax := Hmax HB Δ q) (tS := cc.tS)
+        (P := fun r => Fig8DFRMatch t r ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q r)
+        (Extra := fun c => Repr w (aEnc ℓ Pt) HB (c.data.regs regHp) c.data.mem
+          (fig8SmCodecDF ℓ Pt).Q ((fig8SmCodecDF ℓ Pt).qenc t) (c.data.mem (FB + 1)))
+        hw0 (fun _ h => h.2)
+        (dfStepTS_le_outerDFTS (n := n) hWin.2 hℓ (Nat.lt_of_le_of_lt (Nat.zero_le k) hk))
+        (blockAt_stepN_ser w E EC_re R_re cc FB HB dst xI xS xF hlS)).toSerNatOKP)
+    hLI hLS hLF hΔI hΔS hΔF Reach XI hXI XS hXS XF hXF hOutM2
 
-attribute [local irreducible]
-  Computational.Proofs.WordRAM.Native.SessLayPt.sLayPtDesCode
-  Computational.Proofs.WordRAM.Session.Fig8ChallCodecs.sLayPtDesCodeCap
-  Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.fig8SmDFQDesCode
-  Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.fig8SmRSerCode
-  Computational.Proofs.WordRAM.Session.FsPhaseCodec.phaseDesCode
-  Computational.Proofs.WordRAM.Compile.QueryGN.codeQueryN
-  Computational.Proofs.WordRAM.Session.Fig8ChallCodecs.codeQueryNPost
-  sessPureExtCode
-
-/-- Polymorphic unclamped 3-phase closer over abstract challenger `W` (`CkaG` / `PrngG`). -/
-private theorem dynOuterDF_unclamped_phases_core {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt]
+/-- Unified 3-phase closer over abstract challenger `W` covering both unclamped (`CkaG` / `PrngG`)
+and clamped (`FsG` / `Fig8DFG`) modes via `hMode`. -/
+private theorem dynOuterDF_phases_core {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt]
     [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
     [OracleRangeCodec W]
@@ -1265,7 +946,7 @@ private theorem dynOuterDF_unclamped_phases_core {ℓ w n qep q : ℕ} {Pt : Typ
       (pos_of_ramWordWindow hWin) (sessOpAnsCap ℓ) chalQC)
     (capChal : (g₀ : I_chal.Tag) → (I_chal.dom g₀).denote → (I_chal.cod g₀).denote → Prop)
     (R₀ : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I_chal)
-      (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) (dynInTy .unit) .unit .bool .bool)
+      (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) (dynInTy .unit) .unit .bool .bool) (xS : ℕ)
     (hOps : RedOps (fun o => fig8UnliftedOpB o = true) R₀)
     {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
     (hbPrim_ne : ShortAnsNonemptyAt (sessPrimSpec ℓ Pt) bPrim)
@@ -1276,357 +957,112 @@ private theorem dynOuterDF_unclamped_phases_core {ℓ w n qep q : ℕ} {Pt : Typ
     let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I_chal w hw0
     let J_re := reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I_chal) f
     let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I_chal w hw0 wb
-    letI := BR.domCodec
-    letI := BR.pairCodec
+    letI := BR.domCodec; letI := BR.pairCodec
     let E := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
     let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
     let RL := liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I_chal (fig8ToSessOps K decT R₀)
     let R_re := reSampR f RL
-    let Ans : AnsPred J_re := sessAnsPred_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    let T := compileDynOuterDFRedAtXS C K Dh encPt encT decT lam I_chal w hw0 n q qc xS R₀
+    let A₀ : AnsPred J_re := sessAnsPred_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) wb (sessOpAnsCap ℓ) capChal
-    let T := compileDynOuterDFRed C K Dh encPt encT decT lam I_chal w hw0 n q qc R₀
-    let Q_init : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim W C K Dh encPt encT decT lam I_chal)
-          (fun _ => 0) R_re.init
-        qGame := Comp.queries (I := J_re) (wFig8Game W C K Dh encPt encT decT lam I_chal)
-          (fun _ => 0) R_re.init
-        bPrimWords := 512, wPrimExtra := outerDFXI ℓ q / 1024 }
-    let Q_step : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim W C K Dh encPt encT decT lam I_chal)
-          (fun _ => 0) R_re.handle
-        qGame := Comp.queries (I := J_re) (wFig8Game W C K Dh encPt encT decT lam I_chal)
-          (fun _ => 0) R_re.handle
-        bPrimWords := 512, wPrimExtra := outerDFXS ℓ n q / 1024 }
-    let Q_fin : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim W C K Dh encPt encT decT lam I_chal)
-          (fun _ => 0) R_re.finish
-        qGame := Comp.queries (I := J_re) (wFig8Game W C K Dh encPt encT decT lam I_chal)
-          (fun _ => 0) R_re.finish
-        bPrimWords := 512, wPrimExtra := outerDFXF / 1024 }
-    (∀ g₀ x' y', Ans (.inr (.inr g₀)) x' y') →
-    RedGenOK1 35 w RAMMacros.none (aEnc ℓ Pt) Ans E EC_re R_re →
-    (∀ (P_can : ∀ q : (wireSpec J_re).Domain, (wireSpec J_re).Range q → Prop)
-       (Q_dom' : ∀ g : J_re.Tag, (J_re.dom g).denote → Prop) (qBufOK' : ℕ → List Bool → Prop),
-      (∀ (g : J_re.Tag) x', Q_dom' g x' →
-        qBufOK' (BitCodec.encode (⟨g, x'⟩ : (wireSpec J_re).Domain)).length
-          (BitCodec.encode (⟨g, x'⟩ : (wireSpec J_re).Domain))) →
-      QueryCodeCanonOn (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-        P_can Q_dom' qBufOK' w (aEnc ℓ Pt) Ans 35
-        (fun g => sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) (I := I_chal) g = true) (reSampQC f qc)) →
-    (∀ (P_ht : ∀ q : (wireSpec J_re).Domain, (wireSpec J_re).Range q → Prop),
-      (∀ g x' y' o, sessOpOfBaseTag g = some o → P_ht ⟨g, x'⟩ y' →
-        sessWireAnsA (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) wb (sessOpAnsCap ℓ o) g x' y') →
-      (∀ g₀ x' y', P_ht ⟨.inr (.inr g₀), x'⟩ y' → Ans (.inr (.inr g₀)) x' y') →
-      ExtOKCHaltOn P_ht
-        (fun g => sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) (I := I_chal) g = true)
-        w RAMMacros.none (aEnc ℓ Pt) Ans 35 E EC_re) →
-    ∀ (x : (dynInTy (ℓ := ℓ) (Pt := Pt) .unit).denote) (Q_in : (Fig8DFG Pt ℓ).Domain → Prop)
-      (ansPredIn : (gq : (Fig8DFG Pt ℓ).Domain) → (Fig8DFG Pt ℓ).Range gq → Prop)
-      (Q_dom : ∀ g : J_re.Tag, (J_re.dom g).denote → Prop) (qBufOK : ℕ → List Bool → Prop),
-      (∀ t, Q_in t → natFieldsFit w (fig8SmCodecDF ℓ Pt).Q (fig8SmCodecDF ℓ Pt).qenc t ∧
-        (BitCodec.encode t).length ≤ sessQueryMaxF8 ℓ n) →
-      (∀ (g : J_re.Tag) x', Q_dom g x' →
-        qBufOK (BitCodec.encode (⟨g, x'⟩ : (wireSpec J_re).Domain)).length
-          (BitCodec.encode (⟨g, x'⟩ : (wireSpec J_re).Domain))) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.init) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.handle) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.finish) →
-      outerDFTD ℓ n + (35 * R_re.init.cost + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q →
-      outerDFTD ℓ n + (35 * R_re.handle.cost + outerDFXS ℓ n q) ≤ outerDFDelta ℓ n q →
-      outerDFTD ℓ n + (35 * R_re.finish.cost + outerDFXF) ≤ outerDFDelta ℓ n q →
-      ∀ (Reach : ℕ → R_re.σ.denote → Prop)
-        (XI : Env [dynInTy .unit] → ℕ) (_ : CompXB Ans E EC_re R_re.init XI)
-        (_ : XI (.cons x .nil) ≤ outerDFXI ℓ q)
-        (XS : Env [R_re.σ, (fig8SmCodecDF ℓ Pt).Q] → ℕ) (_ : CompXB Ans E EC_re R_re.handle XS)
-        (_ : ∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-          XS (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)) ≤ outerDFXS ℓ n q)
-        (XF : Env [R_re.σ, .bool] → ℕ) (_ : CompXB Ans E EC_re R_re.finish XF)
-        (_ : ∀ k s b, k ≤ q → Reach k s → XF (.cons s (.cons b .nil)) ≤ outerDFXF),
-      (∀ v ∈ gsupp J_re Ans (wireEval R_re.init (.cons x .nil)), Reach q v.2) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        ∀ v ∈ gsupp J_re Ans
-          (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))),
-        Fig8DFRMatch t v.1 ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1 ∧
-        ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits v.1).length ≤ ansG_in t ∧
-        ansPredIn t ((fig8SmCodecDF ℓ Pt).rdec t v.1) ∧ Reach k v.2) →
-      compFitsW w (aEnc ℓ Pt) Ans R_re.init (.cons x .nil) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))) →
-      (∀ k s b, k ≤ q → Reach k s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) →
-      WireQDom J_re Ans Q_dom (wireEval R_re.init (.cons x .nil)) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        WireQDom J_re Ans Q_dom
-          (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)))) →
-      (∀ k s b, k ≤ q → Reach k s →
-        WireQDom J_re Ans Q_dom (wireEval R_re.finish (.cons s (.cons b .nil)))) →
-      ∃ Inv : ℕ → RAMSnapshot numRegs → Prop,
-        (RAMPhaseHaltsStepAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w T.initP T.tInit Q_init.qTotal
-          (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-          (fun aBits snap₀ => BitCodec.encode ((nativeWire ()).decodeOut aBits) = [] ∧ Inv q snap₀)
-          (RAMSnapshot.empty numRegs) (BitCodec.encode x) ∧
-         RAMPhaseCanonQueriesWhere (r := numRegs) (sessPrimSpec ℓ Pt + W) w qBufOK T.initP T.tInit
-          (ansBudgetSum bPrim ansG_out) (RAMSnapshot.empty numRegs) (BitCodec.encode x) ∧
-         StagePhaseQBound (r₀ := numRegs) (sessPrimSpec ℓ Pt) W w bPrim ansG_out T.initP T.tInit Q_init
-          (RAMSnapshot.empty numRegs) (BitCodec.encode x)) ∧
-        (∀ (fuel : ℕ) (snap : RAMSnapshot numRegs), Inv (fuel + 1) snap →
-          ∀ gq : (Fig8DFG Pt ℓ).Domain, Q_in gq →
-            RAMPhaseHaltsStepAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w T.handleP T.tStep Q_step.qTotal
-              (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-              (fun outBits snap' =>
-                outBits.length ≤ ansG_in gq ∧
-                BitCodec.encode (⟨gq, (gameOf (Fig8DFG Pt ℓ)).decR gq outBits⟩ :
-                  Σ q', (Fig8DFG Pt ℓ).Range q') = BitCodec.encode gq ++ outBits ∧
-                ansPredIn gq ((gameOf (Fig8DFG Pt ℓ)).decR gq outBits) ∧ Inv fuel snap')
-              snap (BitCodec.encode gq) ∧
-            RAMPhaseCanonQueriesWhere (r := numRegs) (sessPrimSpec ℓ Pt + W) w qBufOK T.handleP T.tStep
-              (ansBudgetSum bPrim ansG_out) snap (BitCodec.encode gq) ∧
-            StagePhaseQBound (r₀ := numRegs) (sessPrimSpec ℓ Pt) W w bPrim ansG_out T.handleP T.tStep
-              Q_step snap (BitCodec.encode gq)) ∧
-        (∀ (fuel : ℕ) (snap : RAMSnapshot numRegs), Inv fuel snap → ∀ b : Bool,
-          RAMPhaseHaltsStepAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w T.finishP T.tFin Q_fin.qTotal
-            (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-            (fun _ _ => True) snap [b] ∧
-          RAMPhaseCanonQueriesWhere (r := numRegs) (sessPrimSpec ℓ Pt + W) w qBufOK T.finishP T.tFin
-            (ansBudgetSum bPrim ansG_out) snap [b] ∧
-          StagePhaseQBound (r₀ := numRegs) (sessPrimSpec ℓ Pt) W w bPrim ansG_out T.finishP T.tFin
-            Q_fin snap [b]) := by
+    ∀ (Ans : AnsPred J_re),
+      (∀ g₀ x' y', ShortAnsAt (wireSpec J_re) (ansBudgetSum bPrim ansG_out ∘ (WireIso.ofBij BR).toQ)
+        ⟨.inr (.inr g₀), x'⟩ y' → capChal g₀ x' y') →
+      (A₀ = Ans ⊕'
+        (Σ' (clFn : (g : J_re.Tag) → (J_re.dom g).denote → (J_re.cod g).denote → (J_re.cod g).denote),
+          (∀ g x' y', A₀ g x' y' → Ans g x' (clFn g x' y')) ∧
+          (∀ g x' y', isNonChalTag g → (A₀ g x' y' ↔ Ans g x' y')) ∧
+          (∀ g x' y', isNonChalTag g → clFn g x' y' = y') ∧
+          QueryCodeOKOn (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+            w RAMMacros.none (aEnc ℓ Pt) Ans 35
+            (fun g => sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+              (decT := decT) (lam := lam) (I := I_chal) g = true) (reSampQC f qc) ∧
+          QueryCodeClampOKOn (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+            A₀ clFn w (aEnc ℓ Pt) Ans 35
+            (fun g => sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+              (decT := decT) (lam := lam) (I := I_chal) g = true) (reSampQC f qc) ∧
+          RedLoopQueriesIn isNonChalTag R_re)) →
+      RedGenOK1 35 w RAMMacros.none (aEnc ℓ Pt) Ans E EC_re R_re →
+      (∀ (P_can : ∀ q : (wireSpec J_re).Domain, (wireSpec J_re).Range q → Prop)
+         (Q_dom' : ∀ g : J_re.Tag, (J_re.dom g).denote → Prop) (qBufOK' : ℕ → List Bool → Prop),
+        (∀ (g : J_re.Tag) x', Q_dom' g x' →
+          qBufOK' (BitCodec.encode (⟨g, x'⟩ : (wireSpec J_re).Domain)).length
+            (BitCodec.encode (⟨g, x'⟩ : (wireSpec J_re).Domain))) →
+        QueryCodeCanonOn (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+          P_can Q_dom' qBufOK' w (aEnc ℓ Pt) Ans 35
+          (fun g => sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+            (decT := decT) (lam := lam) (I := I_chal) g = true) (reSampQC f qc)) →
+      (∀ (P_ht : ∀ q : (wireSpec J_re).Domain, (wireSpec J_re).Range q → Prop),
+        (∀ g x' y' o, sessOpOfBaseTag g = some o → P_ht ⟨g, x'⟩ y' →
+          sessWireAnsA (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+            (decT := decT) (lam := lam) wb (sessOpAnsCap ℓ o) g x' y') →
+        (∀ g₀ x' y', P_ht ⟨.inr (.inr g₀), x'⟩ y' → capChal g₀ x' y') →
+        ExtOKCHaltOn P_ht
+          (fun g => sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+            (encT := encT) (decT := decT) (lam := lam) (I := I_chal) g = true)
+          w RAMMacros.none (aEnc ℓ Pt) Ans 35 E EC_re) →
+      Fig8LikePhasesClosedProp (ℓ := ℓ) (w := w) (n := n) (q := q)
+        (fig8SmCodecDF ℓ Pt) Fig8DFRMatch
+        (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q)
+        hWin C K Dh encPt encT decT lam wb qc Ans R₀
+        T.initP T.handleP T.finishP T.tInit T.tStep T.tFin
+        (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) xS outerDFXF
+        (outerDFTD ℓ n + (35 * R_re.init.cost + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q)
+        (outerDFTD ℓ n + (35 * R_re.handle.cost + xS) ≤ outerDFDelta ℓ n q)
+        (outerDFTD ℓ n + (35 * R_re.finish.cost + outerDFXF) ≤ outerDFDelta ℓ n q)
+        bPrim ansG_in ansG_out := by
   intro hw0 f J_re BR; let _ := BR.domCodec; let _ := BR.pairCodec
-  intro E EC_re RL R_re Ans T Q_init Q_step Q_fin hChalAns hGen hqcCanFn hEC_htFn
-    x Q_in ansPredIn Q_dom qBufOK hQin hqBuf hLI hLS hLF hΔI hΔS hΔF
-    Reach XI hXI hXI_le XS hXS hXS_le XF hXF hXF_le
-    hReachI hOutM hFitsI hFitsS hFitsF hQfI hQfS hQfF
+  intro E EC_re RL R_re T A₀ Ans hChalPA hMode hGen hqcCanFn hEC_htFn
   have hPt := (ptBitsOf_spec hPtF).2
-  let e := WireIso.ofBij BR
-  let ansW := ansBudgetSum bPrim ansG_out
   let tD := outerDFTD ℓ n; let tS := outerDFTS ℓ n q; let FB := outerFB ℓ n
   let HB := outerHB ℓ n; let dst := outerDst; let xI := outerDFXI ℓ q
-  let xS := outerDFXS ℓ n q; let xF := outerDFXF; let Δ := outerDFDelta ℓ n q
-  let B_ceil := Hmax HB Δ q + tS
+  let xF := outerDFXF; let Δ := outerDFDelta ℓ n q; let B_ceil := Hmax HB Δ q + tS
   let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 tD tS
-  have hQMaxFit := fig8_hQMaxFit hWin hℓ hW
-  have hWH := outerDF_hWidth hWin hℓ hW
-  have hBank := outerDFBankCeiling_le_bankSz hWin hℓ hW
-  have htD_ge := outerDFTD_ge_stepTD (ℓ := ℓ) (n := n) hWin.2
-  have htS_min := outerDFTS_ge_142 ℓ n q
-  have hrIn := dynFig8SmDFCodecCode_initDesSpec (ℓ := ℓ) (Pt := Pt) (tD := tD) (tS := tS)
-    hw0 hWin.1 hPt (by have := hWin.2; dsimp only [tD, outerDFTD]; omega)
-  have hNE := shortAnsNonemptyAt_sum hbPrim_ne (shortAnsNonemptyAt_optRange hSplit hDflt hansG_lo)
-  have hCapOp_ans := sessOpOfBaseTag_ansB_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) hw0 wb hbPrim_le ansG_out
-  have hNonChal := shortAnsAt_opCap_nonChal (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) hw0 hSplit wb hbPrim_le ansG_out
-  have hPA : ∀ g x' y', ShortAnsAt (wireSpec J_re) (ansW ∘ e.toQ) ⟨g, x'⟩ y' → Ans g x' y' := by
-    rintro (g₁ | (g₂ | g₀)) x' y' hS
-    · exact hNonChal.1 g₁ x' y' hS
-    · exact hNonChal.2 g₂ x' y' hS
-    · exact hChalAns g₀ x' y'
   let rc_re := nativeRC E EC_re R_re cc FB HB dst xI xS xF
-  have hTeq : T = compileRedB 35 w E EC_re R_re rc_re := by
-    change compileRedB 35 w E _ RL _ = _
-    exact (compileRedB_reSampR f 35 w E _ RL _).symm.trans
-      (congrArg _ (nativeRC_reSampR f E _ RL cc FB HB dst xI xS xF).symm)
-  have ⟨hInitEq, hStepEq, hFinEq⟩ :
-      @Eq (RAMProgram numRegs) T.initP (compileRedB 35 w E EC_re R_re rc_re).initP ∧
+  have ⟨hTeq, _⟩ := compileDynOuterDFRedAtXS_eq_and_tSum (n := n) (q := q) (xS := xS) hw0
+    C K Dh encPt encT decT lam I_chal qc R₀
+  have hProgs : @Eq (RAMProgram numRegs) T.initP (compileRedB 35 w E EC_re R_re rc_re).initP ∧
       @Eq (RAMProgram numRegs) T.handleP (compileRedB 35 w E EC_re R_re rc_re).handleP ∧
       @Eq (RAMProgram numRegs) T.finishP (compileRedB 35 w E EC_re R_re rc_re).finishP :=
     mkTransducer_progs_eq_s4 hTeq
   have htInitEq : T.tInit = rc_re.init.tPre + (35 * R_re.init.cost + xI) + rc_re.init.tSuf + 1 := by
-    rw [hTeq]; rfl
+    dsimp only [T]; rw [hTeq]; rfl
   have htStepEq : T.tStep = rc_re.step.tPre + (35 * R_re.handle.cost + xS) + rc_re.step.tSuf + 1 := by
-    rw [hTeq]; rfl
+    dsimp only [T]; rw [hTeq]; rfl
   have htFinEq : T.tFin = rc_re.fin.tPre + (35 * R_re.finish.cost + xF) + rc_re.fin.tSuf + 1 := by
-    rw [hTeq]; rfl
-  have hROps := reSamp_liftFig8_redOps f hOps
-  have hQFlat := reSamp_liftFig8_queriesIn_flat f R₀
-  have hExpr := fun {Γ' t'} (e' : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ' t') he' =>
-    compileExpr_sessPureExtCode_ok hWin.1 (B := 35) (by decide) (by have := hWin.2; omega)
-      RAMMacros.none e' he'
-  have hSampOK := atomicSampCodeR_ok35' (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-    (I := J_re) (qc := BR.domCodec) (ac := BR.pairCodec) (M := RAMMacros.none) Ans hWin.1 rfl
-  have hqcCan := hqcCanFn (ShortAnsAt (wireSpec J_re) (ansW ∘ e.toQ)) Q_dom qBufOK hqBuf
-  have hEC_eq := reSampEC_sessBaseExtCodeC_eq (ℓ := ℓ) (Pt := Pt) w hw0 qc
-  have hCanI := ecEq_canonOn_exprOn E EC_re _ _ hEC_eq hExpr hSampOK hqcCan le_rfl hXI hROps.1 hQFlat.init
-  have hCanS := ecEq_canonOn_exprOn E EC_re _ _ hEC_eq hExpr hSampOK hqcCan le_rfl hXS hROps.2.1 hQFlat.handle
-  have hCanF := ecEq_canonOn_exprOn E EC_re _ _ hEC_eq hExpr hSampOK hqcCan le_rfl hXF hROps.2.2 hQFlat.finish
-  have hXQ1024 : ∀ (g : J_re.Tag), sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (I := I_chal) g = true →
-      ∀ (x' : (J_re.dom g).denote),
-        1024 * BankedSessionPhaseQ.wtStageExtra (G := W) w bPrim 512 (e.toQ ⟨g, x'⟩) ≤
-        (reSampQC f qc).XQ g x' := by
-    rcases hqcXQ with ⟨chalQC, rfl⟩
-    exact mul_1024_wtStageExtra_le_opCap_XQ hWin.1 hw0 wb chalQC hbPrim_le
-  obtain ⟨hWtP, hWtG, hWtSum⟩ := wtStage_toQ_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) hw0 wb
-  obtain ⟨hDSGI, hStepBundle, hFinBundle⟩ := outerDF_desSerOKG_3phases hWin hPtF hℓ hW wb qc Ans R₀
-    xS hGen x Q_in hQin hLI hLS hLF hΔI hΔS hΔF Reach XI hXI XS hXS XF hXF
-    (fun k t s hk ht hR v hv => ⟨(hOutM k t s hk ht hR v hv).1, (hOutM k t s hk ht hR v hv).2.1⟩)
-  have hPhaseOKI : PhaseOKG w RAMMacros.none (aEnc ℓ Pt) Ans
-      (compilePhase w E EC_re rc_re.init R_re.init) T.tInit (RAMSnapshot.empty numRegs)
-      (BitCodec.encode x) R_re.init (.cons x .nil) id _ :=
-    htInitEq ▸ phaseOKG_of_genOKC (hGen.init hXI) rc_re.init le_rfl (RAMSnapshot.empty numRegs)
-      (BitCodec.encode x) (.cons x .nil) hXI_le id _ hDSGI hFitsI
-  have hRawI : RAMPhaseRawHaltsAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w RAMMacros.none T.initP T.tInit
-      Q_init.qTotal ansW
-      (fun _ snap => ∃ s, True ∧ (InvN w (aEnc ℓ Pt) HB Δ q R_re.σ q snap s ∧ Reach q s))
-      (RAMSnapshot.empty numRegs) (BitCodec.encode x) := by
-    rw [hInitEq]
-    exact ramPhaseRawHaltsAt_of_phaseOKG_q_wireIso e w RAMMacros.none (aEnc ℓ Pt) Ans
-      (fun _ _ => True) _ T.tInit Q_init.qTotal ansW _ _ R_re.init (.cons x .nil) id _ _ hPhaseOKI
-      (compQFit_true Ans R_re.init _) (fun g x' y' _ hS => hPA g x' y' hS)
-      (comp_queries_le_add hWtSum R_re.init)
-      (fun _ snap v _ hv ⟨_, hinv⟩ => ⟨v.2, trivial, hinv, hReachI v hv⟩)
-  have hRawS : ∀ {k : ℕ} (_ : k < q) {snap : RAMSnapshot numRegs} {s : R_re.σ.denote},
-      InvN w (aEnc ℓ Pt) HB Δ q R_re.σ (k + 1) snap s ∧ Reach (k + 1) s →
-      ∀ {bs : List Bool}, (∃ t : (Fig8DFG Pt ℓ).Domain, Q_in t ∧ bs = BitCodec.encode t) →
-        RAMPhaseRawHaltsAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w RAMMacros.none T.handleP T.tStep
-          Q_step.qTotal ansW
-          (fun outBits snap' => ∃ s',
-            (∀ gq, bs = BitCodec.encode gq → Q_in gq →
-              outBits.length ≤ ansG_in gq ∧
-              BitCodec.encode (⟨gq, (gameOf (Fig8DFG Pt ℓ)).decR gq outBits⟩ :
-                Σ q', (Fig8DFG Pt ℓ).Range q') = BitCodec.encode gq ++ outBits ∧
-              ansPredIn gq ((gameOf (Fig8DFG Pt ℓ)).decR gq outBits)) ∧
-            (InvN w (aEnc ℓ Pt) HB Δ q R_re.σ k snap' s' ∧ Reach k s')) snap bs := by
-    intro k hk snap s ⟨hinv, hR⟩ bs ⟨t, ht, hbs⟩; subst hbs; rw [hStepEq]
-    have hPOKS : PhaseOKG w RAMMacros.none (aEnc ℓ Pt) Ans
-        (compilePhase w E EC_re rc_re.step R_re.handle) T.tStep snap (BitCodec.encode t)
-        R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)) id _ :=
-      htStepEq ▸ phaseOKG_of_genOKC (hGen.handle hXS) rc_re.step le_rfl snap (BitCodec.encode t)
-        (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)) (hXS_le k t s hk ht hR) id _
-        (hStepBundle k hk snap s hinv hR t ht) (hFitsS k t s hk ht hR)
-    refine ramPhaseRawHaltsAt_of_phaseOKG_q_wireIso e w RAMMacros.none (aEnc ℓ Pt) Ans
-      (fun _ _ => True) _ T.tStep Q_step.qTotal ansW _ _ R_re.handle
-      (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)) id _ _ hPOKS
-      (compQFit_true Ans R_re.handle _) (fun g x' y' _ hS => hPA g x' y' hS)
-      (comp_queries_le_add hWtSum R_re.handle) ?_
-    intro outBits snap' v _ hv ⟨hout, hinv'⟩
-    obtain ⟨hm, hbnd, hbitsLe, hansP, hR'⟩ := hOutM k t s hk ht hR v hv
-    refine ⟨v.2, fun gq hgq _ => ?_, hinv', hR'⟩
-    have hqEq := fig8DFG_domain_encode_inj hLaw hgq; subst hqEq
-    obtain ⟨_, hpair, hdec⟩ := outerDFRMatch_pair_encode_and_len hLaw gq v.1 outBits hout hm hbnd
-    exact ⟨by dsimp only [id] at hout; rw [hout]; exact hbitsLe, hpair, hdec ▸ hansP⟩
-  have hRawF : ∀ {k : ℕ} (_ : k ≤ q) {snap : RAMSnapshot numRegs} {s : R_re.σ.denote},
-      InvN w (aEnc ℓ Pt) HB Δ q R_re.σ k snap s ∧ Reach k s →
-      ∀ {bs : List Bool}, (∃ b : Bool, bs = BitCodec.encode b) →
-        RAMPhaseRawHaltsAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w RAMMacros.none T.finishP T.tFin
-          Q_fin.qTotal ansW (fun _ _ => True) snap bs := by
-    intro k hk snap s ⟨hinv, hR⟩ bs ⟨b, hbs⟩; subst hbs; rw [hFinEq]
-    have hPOKF : PhaseOKG w RAMMacros.none (aEnc ℓ Pt) Ans
-        (compilePhase w E EC_re rc_re.fin R_re.finish) T.tFin snap (BitCodec.encode b)
-        R_re.finish (.cons s (.cons b .nil)) id _ :=
-      htFinEq ▸ phaseOKG_of_genOKC (hGen.finish hXF) rc_re.fin le_rfl snap (BitCodec.encode b)
-        (.cons s (.cons b .nil)) (hXF_le k s b hk hR) id _ (hFinBundle k hk snap s hinv b)
-        (hFitsF k s b hk hR)
-    exact ramPhaseRawHaltsAt_of_phaseOKG_q_wireIso e w RAMMacros.none (aEnc ℓ Pt) Ans
-      (fun _ _ => True) _ T.tFin Q_fin.qTotal ansW _ _ R_re.finish (.cons s (.cons b .nil))
-      id _ _ hPOKF (compQFit_true Ans R_re.finish _) (fun g x' y' _ hS => hPA g x' y' hS)
-      (comp_queries_le_add hWtSum R_re.finish) (fun _ _ _ _ _ _ => trivial)
-  let InvT := fun k snap s =>
-    (InvN w (aEnc ℓ Pt) HB Δ q R_re.σ k snap s ∧ Reach k s) ∧ ∀ a ∈ snap.touched, a < B_ceil
-  have hHalts :
-      RAMPhaseHaltsStepAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w T.initP T.tInit Q_init.qTotal
-        (bankSz w) ansW (fun s => ∀ a ∈ s, a < bankSz w)
-        (fun _ snap => ∃ s, True ∧ InvT q snap s) (RAMSnapshot.empty numRegs) (BitCodec.encode x) ∧
-      (∀ {k : ℕ} (_ : k < q) {snap : RAMSnapshot numRegs} {s : R_re.σ.denote}
-          (_ : InvT (k + 1) snap s) {bs : List Bool}
-          (_ : ∃ t : (Fig8DFG Pt ℓ).Domain, Q_in t ∧ bs = BitCodec.encode t),
-        RAMPhaseHaltsStepAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w T.handleP T.tStep Q_step.qTotal
-          (bankSz w) ansW (fun s => ∀ a ∈ s, a < bankSz w)
-          (fun outBits snap' => ∃ s',
-            (∀ gq, bs = BitCodec.encode gq → Q_in gq →
-              outBits.length ≤ ansG_in gq ∧
-              BitCodec.encode (⟨gq, (gameOf (Fig8DFG Pt ℓ)).decR gq outBits⟩ :
-                Σ q', (Fig8DFG Pt ℓ).Range q') = BitCodec.encode gq ++ outBits ∧
-              ansPredIn gq ((gameOf (Fig8DFG Pt ℓ)).decR gq outBits)) ∧ InvT k snap' s') snap bs) ∧
-      (∀ {k : ℕ} (_ : k ≤ q) {snap : RAMSnapshot numRegs} {s : R_re.σ.denote}
-          (_ : InvT k snap s) {bs : List Bool} (_ : ∃ b : Bool, bs = BitCodec.encode b),
-        RAMPhaseHaltsStepAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w T.finishP T.tFin Q_fin.qTotal
-          (bankSz w) ansW (fun s => ∀ a ∈ s, a < bankSz w) (fun _ _ => True) snap bs) := by
-    have hEC_ht := hEC_htFn (ShortAnsAt (wireSpec J_re) (ansW ∘ e.toQ))
-      (fun g x' y' o ho hS => shortAnsAt_le_sessWireAnsA hw0 hSplit wb e ansW g
-        (sessOpAnsCap ℓ o) (fun z => hCapOp_ans g z o ho) x' y' hS)
-      (fun g₀ x' y' _ => hChalAns g₀ x' y')
-    by_cases hq0 : q = 0
-    · subst hq0
-      exact outerDFSlice_haltStep_zero hWin hLaw hPt wb qc cc (dynFig8SmDFCodecCode_ccEq hw0) hrIn
-        R₀ hOps x Q_in htD_ge htS_min (outerHB_ge_513 ℓ n) le_rfl hBank hWH Ans e ansW hNE hEC_ht
-        hLI hLF hΔI hΔF Reach XI hXI hXI_le XF hXF hXF_le hFitsI hFitsF hRawI hRawF
-    · exact outerDFSlice_phases_haltStep_of_ext (ℓ := ℓ) (w := w) (n := n) (qep := q) (q := q)
-        (tD := tD) (tS := tS) (FB := FB) (HB := HB) (dst := dst) (xI := xI) (xS := xS) (xF := xF)
-        (Δ := Δ) (B := B_ceil) (bankSize := bankSz w) hWin hLaw hPt wb cc
-        (dynFig8SmDFCodecCode_ccEq hw0) hrIn qc R₀ hOps x Q_in hQin hQMaxFit htD_ge htS_min
-        (dfStepTS_le_outerDFTS hWin.2 hℓ (Nat.pos_of_ne_zero hq0)) (outerHB_ge_513 ℓ n)
-        (outerHB_ge_qMax ℓ n) le_rfl hBank hWH Ans e ansW hNE hEC_ht hLI hLS hLF hΔI hΔS hΔF Reach
-        XI hXI hXI_le XS hXS hXS_le XF hXF hXF_le
-        (fun k t s hk ht hR v hv => ⟨(hOutM k t s hk ht hR v hv).1, (hOutM k t s hk ht hR v hv).2.1⟩)
-        hFitsI hFitsS hFitsF hRawI hRawS hRawF
-  obtain ⟨hHaltI, hHaltS, hHaltF⟩ := hHalts
-  refine ⟨fun k snap => k ≤ q ∧ ∃ s, InvT k snap s, ⟨?_, ?_, ?_⟩, ?_, ?_⟩
-  · exact ramPhaseHaltsStepAt_mono_post (fun _ _ ⟨s, _, hI⟩ => ⟨rfl, le_rfl, s, hI⟩) hHaltI
-  · rw [hInitEq]
-    exact ramPhaseCanonQueriesWhere_of_desSerOKG_wireIso e ansW w (aEnc ℓ Pt) Ans Q_dom qBufOK
-      rc_re.init R_re.init hCanI le_rfl (35 * R_re.init.cost + xI) T.tInit
-      (RAMSnapshot.empty numRegs) (BitCodec.encode x) (.cons x .nil)
-      (Nat.add_le_add_left hXI_le _) id _ hFitsI hQfI hDSGI
-  · rw [hInitEq]
-    exact stagePhaseQBound_of_phaseOKG_wireIso e bPrim ansG_out w (aEnc ℓ Pt) Ans (fun _ _ => True)
-      _ T.tInit (RAMSnapshot.empty numRegs) (BitCodec.encode x) R_re.init (.cons x .nil)
-      id _ hPhaseOKI (fun g x' y' _ hS => hPA g x' y' hS) (compQFit_true Ans R_re.init _)
-      _ _ hWtP hWtG (xI / 1024)
-      (wCost_mono_rem (ecEq_wCost_of_compXB_div E EC_re _ _ hEC_eq (by decide) hXQ1024 hXI
-        hQFlat.init (.cons x .nil)) (Nat.div_le_div_right hXI_le))
-  · rintro fuel snap ⟨hfuel, s, hInvT⟩ gq hq_in
-    have hk : fuel < q := by omega
-    have hDSS := hStepBundle fuel hk snap s hInvT.1.1 hInvT.1.2 gq hq_in
-    have hPOKS : PhaseOKG w RAMMacros.none (aEnc ℓ Pt) Ans
-        (compilePhase w E EC_re rc_re.step R_re.handle) T.tStep snap (BitCodec.encode gq)
-        R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc gq) .nil)) id _ :=
-      htStepEq ▸ phaseOKG_of_genOKC (hGen.handle hXS) rc_re.step le_rfl snap (BitCodec.encode gq)
-        (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc gq) .nil))
-        (hXS_le fuel gq s hk hq_in hInvT.1.2) id _ hDSS (hFitsS fuel gq s hk hq_in hInvT.1.2)
-    refine ⟨ramPhaseHaltsStepAt_mono_post
-      (fun _ _ ⟨s', hp, hI'⟩ => let ⟨h1, h2, h3⟩ := hp gq rfl hq_in; ⟨h1, h2, h3, Nat.le_of_lt hk, s', hI'⟩)
-      (hHaltS hk hInvT ⟨gq, hq_in, rfl⟩), ?_, ?_⟩
-    · rw [hStepEq]
-      exact ramPhaseCanonQueriesWhere_of_desSerOKG_wireIso e ansW w (aEnc ℓ Pt) Ans Q_dom qBufOK
-        rc_re.step R_re.handle hCanS le_rfl (35 * R_re.handle.cost + xS) T.tStep snap
-        (BitCodec.encode gq) (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc gq) .nil))
-        (Nat.add_le_add_left (hXS_le fuel gq s hk hq_in hInvT.1.2) _) id _
-        (hFitsS fuel gq s hk hq_in hInvT.1.2) (hQfS fuel gq s hk hq_in hInvT.1.2) hDSS
-    · rw [hStepEq]
-      exact stagePhaseQBound_of_phaseOKG_wireIso e bPrim ansG_out w (aEnc ℓ Pt) Ans (fun _ _ => True)
-        _ T.tStep snap (BitCodec.encode gq) R_re.handle
-        (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc gq) .nil)) id _ hPOKS
-        (fun g x' y' _ hS => hPA g x' y' hS) (compQFit_true Ans R_re.handle _)
-        _ _ hWtP hWtG (xS / 1024)
-        (wCost_mono_rem (ecEq_wCost_of_compXB_div E EC_re _ _ hEC_eq (by decide) hXQ1024 hXS
-          hQFlat.handle _) (Nat.div_le_div_right (hXS_le fuel gq s hk hq_in hInvT.1.2)))
-  · rintro fuel snap ⟨hfuel, s, hInvT⟩ b
-    have hDSF := hFinBundle fuel hfuel snap s hInvT.1.1 b
-    have hPOKF : PhaseOKG w RAMMacros.none (aEnc ℓ Pt) Ans
-        (compilePhase w E EC_re rc_re.fin R_re.finish) T.tFin snap (BitCodec.encode b)
-        R_re.finish (.cons s (.cons b .nil)) id _ :=
-      htFinEq ▸ phaseOKG_of_genOKC (hGen.finish hXF) rc_re.fin le_rfl snap (BitCodec.encode b)
-        (.cons s (.cons b .nil)) (hXF_le fuel s b hfuel hInvT.1.2) id _ hDSF
-        (hFitsF fuel s b hfuel hInvT.1.2)
-    refine ⟨hHaltF hfuel hInvT ⟨b, rfl⟩, ?_, ?_⟩
-    · rw [hFinEq]
-      exact ramPhaseCanonQueriesWhere_of_desSerOKG_wireIso e ansW w (aEnc ℓ Pt) Ans Q_dom qBufOK
-        rc_re.fin R_re.finish hCanF le_rfl (35 * R_re.finish.cost + xF) T.tFin snap
-        (BitCodec.encode b) (.cons s (.cons b .nil))
-        (Nat.add_le_add_left (hXF_le fuel s b hfuel hInvT.1.2) _) id _
-        (hFitsF fuel s b hfuel hInvT.1.2) (hQfF fuel s b hfuel hInvT.1.2) hDSF
-    · rw [hFinEq]
-      exact stagePhaseQBound_of_phaseOKG_wireIso e bPrim ansG_out w (aEnc ℓ Pt) Ans (fun _ _ => True)
-        _ T.tFin snap (BitCodec.encode b) R_re.finish (.cons s (.cons b .nil)) id _ hPOKF
-        (fun g x' y' _ hS => hPA g x' y' hS) (compQFit_true Ans R_re.finish _)
-        _ _ hWtP hWtG (xF / 1024)
-        (wCost_mono_rem (ecEq_wCost_of_compXB_div E EC_re _ _ hEC_eq (by decide) hXQ1024 hXF
-          hQFlat.finish _) (Nat.div_le_div_right (hXF_le fuel s b hfuel hInvT.1.2)))
+    dsimp only [T]; rw [hTeq]; rfl
+  have hQMaxFit := fig8_hQMaxFit hWin hℓ hW; have hWH := outerDF_hWidth hWin hℓ hW
+  have hBank := outerDFBankCeiling_le_bankSz hWin hℓ hW
+  have htD_ge := outerDFTD_ge_stepTD (ℓ := ℓ) (n := n) hWin.2; have htS_min := outerDFTS_ge_142 ℓ n q
+  have hrIn := dynFig8SmDFCodecCode_initDesSpec (ℓ := ℓ) (Pt := Pt) (tD := tD) (tS := tS)
+    hw0 hWin.1 hPt (by have := hWin.2; dsimp only [tD, outerDFTD]; omega)
+  refine dynFig8Like_phases_core (fig8SmCodecDF ℓ Pt) Fig8DFRMatch
+    (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q)
+    (fig8DFG_domain_encode_inj hLaw)
+    (fun t r outBits hout hm hbnd => (outerDFRMatch_pair_encode_and_len hLaw t r outBits hout hm hbnd).2)
+    hSplit hDflt hWin C K Dh encPt encT decT lam wb qc hqcXQ capChal R₀ hOps cc tD tS FB HB dst
+    xI xS xF Δ _ _ _ T.initP T.handleP T.finishP T.tInit T.tStep T.tFin
+    hbPrim_ne hbPrim_le hansG_lo hProgs htInitEq htStepEq htFinEq
+    (fun h1 h2 h3 => ⟨h1, h2, h3⟩) Ans hChalPA hMode hGen hqcCanFn hEC_htFn
+    (fun x Q_in hQin hLI hLS hLF hΔI hΔS hΔF Reach XI hXI XS hXS XF hXF hOutM2 =>
+      outerDF_desSerOKG_3phases hWin hPtF hℓ hW wb qc Ans R₀ xS hGen x Q_in hQin
+        hLI hLS hLF hΔI hΔS hΔF Reach XI hXI XS hXS XF hXF hOutM2)
+    (fun x Q_in hQin hNE hEC_ht hLI hLS hLF hΔI hΔS hΔF Reach XI hXI hXI_le XS hXS hXS_le
+        XF hXF hXF_le hOutM2 hFitsI hFitsS hFitsF {qI qS qF PostStep} hRawI hRawS hRawF => by
+      by_cases hq0 : q = 0
+      · subst hq0
+        exact outerDFSlice_haltStep_zero hWin hLaw hPt wb qc cc (dynFig8SmDFCodecCode_ccEq hw0) hrIn
+          R₀ hOps x Q_in htD_ge htS_min (outerHB_ge_513 ℓ n) le_rfl hBank hWH Ans (WireIso.ofBij BR)
+          (ansBudgetSum bPrim ansG_out) hNE hEC_ht hLI hLF hΔI hΔF Reach XI hXI hXI_le XF hXF hXF_le
+          hFitsI hFitsF hRawI hRawF
+      · exact outerDFSlice_phases_haltStep_of_ext (ℓ := ℓ) (w := w) (n := n) (qep := q) (q := q)
+          (tD := tD) (tS := tS) (FB := FB) (HB := HB) (dst := dst) (xI := xI) (xS := xS) (xF := xF)
+          (Δ := Δ) (B := B_ceil) (bankSize := bankSz w) hWin hLaw hPt wb cc
+          (dynFig8SmDFCodecCode_ccEq hw0) hrIn qc R₀ hOps x Q_in hQin hQMaxFit htD_ge htS_min
+          (dfStepTS_le_outerDFTS hWin.2 hℓ (Nat.pos_of_ne_zero hq0)) (outerHB_ge_513 ℓ n)
+          (outerHB_ge_qMax ℓ n) le_rfl hBank hWH Ans (WireIso.ofBij BR)
+          (ansBudgetSum bPrim ansG_out) hNE hEC_ht hLI hLS hLF hΔI hΔS hΔF Reach
+          XI hXI hXI_le XS hXS hXS_le XF hXF hXF_le hOutM2 hFitsI hFitsS hFitsF hRawI hRawS hRawF)
 
 theorem dynOuterDF_cka_phases_closed {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -1648,126 +1084,38 @@ theorem dynOuterDF_cka_phases_closed {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec
     let qc := ckaSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) ckaPrngAnsCap
     let f := sessReSampFn ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w hw0
-    let J_re := reSampI (sessBaseIface ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt)) f
-    let BR := sessReSampWireBij ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w hw0
-      (ckaWireBij ℓ Pt)
-    letI := BR.domCodec
-    letI := BR.pairCodec
-    let E := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let RL := liftSessBaseRed ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt)
-      (fig8ToSessOps K decT R₀)
-    let R_re := reSampR f RL
-    let Ans : AnsPred J_re := ckaChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (sessOpAnsCap ℓ) ckaPrngAnsCap
+    let R_re := reSampR f (liftSessBaseRed ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam
+      (ckaTargetIface ℓ Pt) (fig8ToSessOps K decT R₀))
     let T := compileDynOuterDFRed C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w hw0 n q qc R₀
-    let Q_init : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim (CkaG Pt) C K Dh encPt encT decT lam
-          (ckaTargetIface ℓ Pt)) (fun _ => 0) R_re.init
-        qGame := Comp.queries (I := J_re) (wFig8Game (CkaG Pt) C K Dh encPt encT decT lam
-          (ckaTargetIface ℓ Pt)) (fun _ => 0) R_re.init
-        bPrimWords := 512, wPrimExtra := outerDFXI ℓ q / 1024 }
-    let Q_step : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim (CkaG Pt) C K Dh encPt encT decT lam
-          (ckaTargetIface ℓ Pt)) (fun _ => 0) R_re.handle
-        qGame := Comp.queries (I := J_re) (wFig8Game (CkaG Pt) C K Dh encPt encT decT lam
-          (ckaTargetIface ℓ Pt)) (fun _ => 0) R_re.handle
-        bPrimWords := 512, wPrimExtra := outerDFXS ℓ n q / 1024 }
-    let Q_fin : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim (CkaG Pt) C K Dh encPt encT decT lam
-          (ckaTargetIface ℓ Pt)) (fun _ => 0) R_re.finish
-        qGame := Comp.queries (I := J_re) (wFig8Game (CkaG Pt) C K Dh encPt encT decT lam
-          (ckaTargetIface ℓ Pt)) (fun _ => 0) R_re.finish
-        bPrimWords := 512, wPrimExtra := outerDFXF / 1024 }
-    ∀ (x : (dynInTy (ℓ := ℓ) (Pt := Pt) .unit).denote) (Q_in : (Fig8DFG Pt ℓ).Domain → Prop)
-      (ansPredIn : (gq : (Fig8DFG Pt ℓ).Domain) → (Fig8DFG Pt ℓ).Range gq → Prop)
-      (Q_dom : ∀ g : J_re.Tag, (J_re.dom g).denote → Prop) (qBufOK : ℕ → List Bool → Prop),
-      (∀ t, Q_in t → natFieldsFit w (fig8SmCodecDF ℓ Pt).Q (fig8SmCodecDF ℓ Pt).qenc t ∧
-        (BitCodec.encode t).length ≤ sessQueryMaxF8 ℓ n) →
-      (∀ (g : J_re.Tag) x', Q_dom g x' →
-        qBufOK (BitCodec.encode (⟨g, x'⟩ : (wireSpec J_re).Domain)).length
-          (BitCodec.encode (⟨g, x'⟩ : (wireSpec J_re).Domain))) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.init) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.handle) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.finish) →
-      outerDFTD ℓ n + (35 * R_re.init.cost + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q →
-      outerDFTD ℓ n + (35 * R_re.handle.cost + outerDFXS ℓ n q) ≤ outerDFDelta ℓ n q →
-      outerDFTD ℓ n + (35 * R_re.finish.cost + outerDFXF) ≤ outerDFDelta ℓ n q →
-      ∀ (Reach : ℕ → R_re.σ.denote → Prop)
-        (XI : Env [dynInTy .unit] → ℕ) (_ : CompXB Ans E EC_re R_re.init XI)
-        (_ : XI (.cons x .nil) ≤ outerDFXI ℓ q)
-        (XS : Env [R_re.σ, (fig8SmCodecDF ℓ Pt).Q] → ℕ) (_ : CompXB Ans E EC_re R_re.handle XS)
-        (_ : ∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-          XS (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)) ≤ outerDFXS ℓ n q)
-        (XF : Env [R_re.σ, .bool] → ℕ) (_ : CompXB Ans E EC_re R_re.finish XF)
-        (_ : ∀ k s b, k ≤ q → Reach k s → XF (.cons s (.cons b .nil)) ≤ outerDFXF),
-      (∀ v ∈ gsupp J_re Ans (wireEval R_re.init (.cons x .nil)), Reach q v.2) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        ∀ v ∈ gsupp J_re Ans
-          (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))),
-        Fig8DFRMatch t v.1 ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1 ∧
-        ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits v.1).length ≤ ansG_in t ∧
-        ansPredIn t ((fig8SmCodecDF ℓ Pt).rdec t v.1) ∧ Reach k v.2) →
-      compFitsW w (aEnc ℓ Pt) Ans R_re.init (.cons x .nil) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))) →
-      (∀ k s b, k ≤ q → Reach k s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) →
-      WireQDom J_re Ans Q_dom (wireEval R_re.init (.cons x .nil)) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        WireQDom J_re Ans Q_dom
-          (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)))) →
-      (∀ k s b, k ≤ q → Reach k s →
-        WireQDom J_re Ans Q_dom (wireEval R_re.finish (.cons s (.cons b .nil)))) →
-      ∃ Inv : ℕ → RAMSnapshot T.r → Prop,
-        (RAMPhaseHaltsStepAt (sessPrimSpec ℓ Pt + CkaG Pt) w T.initP T.tInit Q_init.qTotal
-          (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-          (fun aBits snap₀ => BitCodec.encode ((nativeWire ()).decodeOut aBits) = [] ∧ Inv q snap₀)
-          (RAMSnapshot.empty T.r) (BitCodec.encode x) ∧
-         RAMPhaseCanonQueriesWhere (sessPrimSpec ℓ Pt + CkaG Pt) w qBufOK T.initP T.tInit
-          (ansBudgetSum bPrim ansG_out) (RAMSnapshot.empty T.r) (BitCodec.encode x) ∧
-         StagePhaseQBound (sessPrimSpec ℓ Pt) (CkaG Pt) w bPrim ansG_out T.initP T.tInit Q_init
-          (RAMSnapshot.empty T.r) (BitCodec.encode x)) ∧
-        (∀ (fuel : ℕ) (snap : RAMSnapshot T.r), Inv (fuel + 1) snap →
-          ∀ gq : (Fig8DFG Pt ℓ).Domain, Q_in gq →
-            RAMPhaseHaltsStepAt (sessPrimSpec ℓ Pt + CkaG Pt) w T.handleP T.tStep Q_step.qTotal
-              (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-              (fun outBits snap' =>
-                outBits.length ≤ ansG_in gq ∧
-                BitCodec.encode (⟨gq, (gameOf (Fig8DFG Pt ℓ)).decR gq outBits⟩ :
-                  Σ q', (Fig8DFG Pt ℓ).Range q') = BitCodec.encode gq ++ outBits ∧
-                ansPredIn gq ((gameOf (Fig8DFG Pt ℓ)).decR gq outBits) ∧ Inv fuel snap')
-              snap (BitCodec.encode gq) ∧
-            RAMPhaseCanonQueriesWhere (sessPrimSpec ℓ Pt + CkaG Pt) w qBufOK T.handleP T.tStep
-              (ansBudgetSum bPrim ansG_out) snap (BitCodec.encode gq) ∧
-            StagePhaseQBound (sessPrimSpec ℓ Pt) (CkaG Pt) w bPrim ansG_out T.handleP T.tStep
-              Q_step snap (BitCodec.encode gq)) ∧
-        (∀ (fuel : ℕ) (snap : RAMSnapshot T.r), Inv fuel snap → ∀ b : Bool,
-          RAMPhaseHaltsStepAt (sessPrimSpec ℓ Pt + CkaG Pt) w T.finishP T.tFin Q_fin.qTotal
-            (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-            (fun _ _ => True) snap [b] ∧
-          RAMPhaseCanonQueriesWhere (sessPrimSpec ℓ Pt + CkaG Pt) w qBufOK T.finishP T.tFin
-            (ansBudgetSum bPrim ansG_out) snap [b] ∧
-          StagePhaseQBound (sessPrimSpec ℓ Pt) (CkaG Pt) w bPrim ansG_out T.finishP T.tFin
-            Q_fin snap [b]) := by
+    Fig8LikePhasesClosedProp (ℓ := ℓ) (w := w) (n := n) (q := q)
+      (fig8SmCodecDF ℓ Pt) Fig8DFRMatch
+      (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q)
+      hWin C K Dh encPt encT decT lam (ckaWireBij ℓ Pt) qc
+      (ckaChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) (sessOpAnsCap ℓ) ckaPrngAnsCap) R₀
+      T.initP T.handleP T.finishP T.tInit T.tStep T.tFin
+      (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF
+      (outerDFTD ℓ n + (35 * R_re.init.cost + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q)
+      (outerDFTD ℓ n + (35 * R_re.handle.cost + outerDFXS ℓ n q) ≤ outerDFDelta ℓ n q)
+      (outerDFTD ℓ n + (35 * R_re.finish.cost + outerDFXF) ≤ outerDFDelta ℓ n q)
+      bPrim ansG_in ansG_out := by
   have hPt := (ptBitsOf_spec hPtF).2
   have hPtLe : ∀ pt : Pt, (BitCodec.encode pt).length ≤ 512 := fun pt => (hPt pt).le.trans (ptBitsOf_spec hPtF).1
-  have hcapOp := fits_sessOpAnsCap (ℓ := ℓ) (fits_outerPrimCap hWin hℓ)
-  have hcapChal := fits_ckaPrngAnsCap hWin.1
+  have hcapOp := fits_sessOpAnsCap (ℓ := ℓ) (fits_outerPrimCap hWin hℓ); have hcapChal := fits_ckaPrngAnsCap hWin.1
   let hw0 := pos_of_ramWordWindow hWin
-  exact dynOuterDF_unclamped_phases_core ckaG_sigma_split
+  exact dynOuterDF_phases_core ckaG_sigma_split
     (fun gq => by rcases gq with (((_ | _) | _) | _) | _ <;> exact ⟨none, by rw [encode_option_none_len]⟩)
     hWin hLaw hPtF hℓ hW C K Dh encPt encT decT lam (ckaWireBij ℓ Pt)
     (ckaSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) ckaPrngAnsCap) ⟨_, rfl⟩ _
-    R₀ hOps hbPrim_ne hbPrim_le (ansG_in := ansG_in) hansG_lo
-    (fun g₀ x' y' => ((ckaWireBij ℓ Pt).back_fwd g₀ x' y') ▸
+    R₀ (outerDFXS ℓ n q) hOps hbPrim_ne hbPrim_le (ansG_in := ansG_in) hansG_lo
+    (ckaChalAnsA_opCap (sessOpAnsCap ℓ) ckaPrngAnsCap)
+    (fun g₀ x' y' _ => ((ckaWireBij ℓ Pt).back_fwd g₀ x' y') ▸
       cka_chalAns_opCap hPtLe (sessOpAnsCap ℓ) g₀ x' ((ckaWireBij ℓ Pt).ansFwd g₀ x' y'))
+    (PSum.inl rfl)
     (fig8RedGenOK1_cka_opCap hWin.1 hWin.2 hcapOp hcapChal hLaw hPt R₀ hOps)
-    (fun P_can Q_dom' qBufOK' hq => ckaSessQueryCode_opCap_canonOn (B := 35) hw0 hcapOp hcapChal
-      hLaw hPt P_can Q_dom' qBufOK' hq)
-    (fun P_ht h1 h2 => ckaSessExtCodeC_extOKCHaltOn_closed hWin hcapOp hcapChal hLaw hPt
-      RAMMacros.none _ P_ht h1 h2)
+    (fun P_can Q_dom' qBufOK' hq => ckaSessQueryCode_opCap_canonOn (B := 35) hw0 hcapOp hcapChal hLaw hPt P_can Q_dom' qBufOK' hq)
+    (fun P_ht h1 h2 => ckaSessExtCodeC_extOKCHaltOn_closed hWin hcapOp hcapChal hLaw hPt RAMMacros.none _ P_ht h1 h2)
 
 theorem dynOuterDF_prng_phases_closed {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -1789,525 +1137,36 @@ theorem dynOuterDF_prng_phases_closed {ℓ w n qep q : ℕ} {Pt : Type} [BitCode
     let qc := prngSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) ckaPrngAnsCap
     let f := sessReSampFn ℓ Pt (PrngG Pt) C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) w hw0
-    let J_re := reSampI (sessBaseIface ℓ Pt (PrngG Pt) C K Dh encPt encT decT lam (prngTargetIface ℓ Pt)) f
-    let BR := sessReSampWireBij ℓ Pt (PrngG Pt) C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) w hw0
-      (prngWireBij ℓ Pt)
-    letI := BR.domCodec
-    letI := BR.pairCodec
-    let E := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let RL := liftSessBaseRed ℓ Pt (PrngG Pt) C K Dh encPt encT decT lam (prngTargetIface ℓ Pt)
-      (fig8ToSessOps K decT R₀)
-    let R_re := reSampR f RL
-    let Ans : AnsPred J_re := prngChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (sessOpAnsCap ℓ) ckaPrngAnsCap
+    let R_re := reSampR f (liftSessBaseRed ℓ Pt (PrngG Pt) C K Dh encPt encT decT lam
+      (prngTargetIface ℓ Pt) (fig8ToSessOps K decT R₀))
     let T := compileDynOuterDFRed C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) w hw0 n q qc R₀
-    let Q_init : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim (PrngG Pt) C K Dh encPt encT decT lam
-          (prngTargetIface ℓ Pt)) (fun _ => 0) R_re.init
-        qGame := Comp.queries (I := J_re) (wFig8Game (PrngG Pt) C K Dh encPt encT decT lam
-          (prngTargetIface ℓ Pt)) (fun _ => 0) R_re.init
-        bPrimWords := 512, wPrimExtra := outerDFXI ℓ q / 1024 }
-    let Q_step : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim (PrngG Pt) C K Dh encPt encT decT lam
-          (prngTargetIface ℓ Pt)) (fun _ => 0) R_re.handle
-        qGame := Comp.queries (I := J_re) (wFig8Game (PrngG Pt) C K Dh encPt encT decT lam
-          (prngTargetIface ℓ Pt)) (fun _ => 0) R_re.handle
-        bPrimWords := 512, wPrimExtra := outerDFXS ℓ n q / 1024 }
-    let Q_fin : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim (PrngG Pt) C K Dh encPt encT decT lam
-          (prngTargetIface ℓ Pt)) (fun _ => 0) R_re.finish
-        qGame := Comp.queries (I := J_re) (wFig8Game (PrngG Pt) C K Dh encPt encT decT lam
-          (prngTargetIface ℓ Pt)) (fun _ => 0) R_re.finish
-        bPrimWords := 512, wPrimExtra := outerDFXF / 1024 }
-    ∀ (x : (dynInTy (ℓ := ℓ) (Pt := Pt) .unit).denote) (Q_in : (Fig8DFG Pt ℓ).Domain → Prop)
-      (ansPredIn : (gq : (Fig8DFG Pt ℓ).Domain) → (Fig8DFG Pt ℓ).Range gq → Prop)
-      (Q_dom : ∀ g : J_re.Tag, (J_re.dom g).denote → Prop) (qBufOK : ℕ → List Bool → Prop),
-      (∀ t, Q_in t → natFieldsFit w (fig8SmCodecDF ℓ Pt).Q (fig8SmCodecDF ℓ Pt).qenc t ∧
-        (BitCodec.encode t).length ≤ sessQueryMaxF8 ℓ n) →
-      (∀ (g : J_re.Tag) x', Q_dom g x' →
-        qBufOK (BitCodec.encode (⟨g, x'⟩ : (wireSpec J_re).Domain)).length
-          (BitCodec.encode (⟨g, x'⟩ : (wireSpec J_re).Domain))) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.init) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.handle) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.finish) →
-      outerDFTD ℓ n + (35 * R_re.init.cost + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q →
-      outerDFTD ℓ n + (35 * R_re.handle.cost + outerDFXS ℓ n q) ≤ outerDFDelta ℓ n q →
-      outerDFTD ℓ n + (35 * R_re.finish.cost + outerDFXF) ≤ outerDFDelta ℓ n q →
-      ∀ (Reach : ℕ → R_re.σ.denote → Prop)
-        (XI : Env [dynInTy .unit] → ℕ) (_ : CompXB Ans E EC_re R_re.init XI)
-        (_ : XI (.cons x .nil) ≤ outerDFXI ℓ q)
-        (XS : Env [R_re.σ, (fig8SmCodecDF ℓ Pt).Q] → ℕ) (_ : CompXB Ans E EC_re R_re.handle XS)
-        (_ : ∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-          XS (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)) ≤ outerDFXS ℓ n q)
-        (XF : Env [R_re.σ, .bool] → ℕ) (_ : CompXB Ans E EC_re R_re.finish XF)
-        (_ : ∀ k s b, k ≤ q → Reach k s → XF (.cons s (.cons b .nil)) ≤ outerDFXF),
-      (∀ v ∈ gsupp J_re Ans (wireEval R_re.init (.cons x .nil)), Reach q v.2) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        ∀ v ∈ gsupp J_re Ans
-          (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))),
-        Fig8DFRMatch t v.1 ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1 ∧
-        ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits v.1).length ≤ ansG_in t ∧
-        ansPredIn t ((fig8SmCodecDF ℓ Pt).rdec t v.1) ∧ Reach k v.2) →
-      compFitsW w (aEnc ℓ Pt) Ans R_re.init (.cons x .nil) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))) →
-      (∀ k s b, k ≤ q → Reach k s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) →
-      WireQDom J_re Ans Q_dom (wireEval R_re.init (.cons x .nil)) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        WireQDom J_re Ans Q_dom
-          (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)))) →
-      (∀ k s b, k ≤ q → Reach k s →
-        WireQDom J_re Ans Q_dom (wireEval R_re.finish (.cons s (.cons b .nil)))) →
-      ∃ Inv : ℕ → RAMSnapshot T.r → Prop,
-        (RAMPhaseHaltsStepAt (sessPrimSpec ℓ Pt + PrngG Pt) w T.initP T.tInit Q_init.qTotal
-          (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-          (fun aBits snap₀ => BitCodec.encode ((nativeWire ()).decodeOut aBits) = [] ∧ Inv q snap₀)
-          (RAMSnapshot.empty T.r) (BitCodec.encode x) ∧
-         RAMPhaseCanonQueriesWhere (sessPrimSpec ℓ Pt + PrngG Pt) w qBufOK T.initP T.tInit
-          (ansBudgetSum bPrim ansG_out) (RAMSnapshot.empty T.r) (BitCodec.encode x) ∧
-         StagePhaseQBound (sessPrimSpec ℓ Pt) (PrngG Pt) w bPrim ansG_out T.initP T.tInit Q_init
-          (RAMSnapshot.empty T.r) (BitCodec.encode x)) ∧
-        (∀ (fuel : ℕ) (snap : RAMSnapshot T.r), Inv (fuel + 1) snap →
-          ∀ gq : (Fig8DFG Pt ℓ).Domain, Q_in gq →
-            RAMPhaseHaltsStepAt (sessPrimSpec ℓ Pt + PrngG Pt) w T.handleP T.tStep Q_step.qTotal
-              (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-              (fun outBits snap' =>
-                outBits.length ≤ ansG_in gq ∧
-                BitCodec.encode (⟨gq, (gameOf (Fig8DFG Pt ℓ)).decR gq outBits⟩ :
-                  Σ q', (Fig8DFG Pt ℓ).Range q') = BitCodec.encode gq ++ outBits ∧
-                ansPredIn gq ((gameOf (Fig8DFG Pt ℓ)).decR gq outBits) ∧ Inv fuel snap')
-              snap (BitCodec.encode gq) ∧
-            RAMPhaseCanonQueriesWhere (sessPrimSpec ℓ Pt + PrngG Pt) w qBufOK T.handleP T.tStep
-              (ansBudgetSum bPrim ansG_out) snap (BitCodec.encode gq) ∧
-            StagePhaseQBound (sessPrimSpec ℓ Pt) (PrngG Pt) w bPrim ansG_out T.handleP T.tStep
-              Q_step snap (BitCodec.encode gq)) ∧
-        (∀ (fuel : ℕ) (snap : RAMSnapshot T.r), Inv fuel snap → ∀ b : Bool,
-          RAMPhaseHaltsStepAt (sessPrimSpec ℓ Pt + PrngG Pt) w T.finishP T.tFin Q_fin.qTotal
-            (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-            (fun _ _ => True) snap [b] ∧
-          RAMPhaseCanonQueriesWhere (sessPrimSpec ℓ Pt + PrngG Pt) w qBufOK T.finishP T.tFin
-            (ansBudgetSum bPrim ansG_out) snap [b] ∧
-          StagePhaseQBound (sessPrimSpec ℓ Pt) (PrngG Pt) w bPrim ansG_out T.finishP T.tFin
-            Q_fin snap [b]) := by
-  have hPt := (ptBitsOf_spec hPtF).2
-  have hcapOp := fits_sessOpAnsCap (ℓ := ℓ) (fits_outerPrimCap hWin hℓ)
-  have hcapChal := fits_ckaPrngAnsCap hWin.1
-  let hw0 := pos_of_ramWordWindow hWin
-  exact dynOuterDF_unclamped_phases_core prngG_sigma_split
+    Fig8LikePhasesClosedProp (ℓ := ℓ) (w := w) (n := n) (q := q)
+      (fig8SmCodecDF ℓ Pt) Fig8DFRMatch
+      (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q)
+      hWin C K Dh encPt encT decT lam (prngWireBij ℓ Pt) qc
+      (prngChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) (sessOpAnsCap ℓ) ckaPrngAnsCap) R₀
+      T.initP T.handleP T.finishP T.tInit T.tStep T.tFin
+      (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF
+      (outerDFTD ℓ n + (35 * R_re.init.cost + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q)
+      (outerDFTD ℓ n + (35 * R_re.handle.cost + outerDFXS ℓ n q) ≤ outerDFDelta ℓ n q)
+      (outerDFTD ℓ n + (35 * R_re.finish.cost + outerDFXF) ≤ outerDFDelta ℓ n q)
+      bPrim ansG_in ansG_out := by
+  have hPt := (ptBitsOf_spec hPtF).2; have hcapOp := fits_sessOpAnsCap (ℓ := ℓ) (fits_outerPrimCap hWin hℓ)
+  have hcapChal := fits_ckaPrngAnsCap hWin.1; let hw0 := pos_of_ramWordWindow hWin
+  exact dynOuterDF_phases_core prngG_sigma_split
     (fun gq => by rcases gq with ((_ | _) | _) | _ <;> exact ⟨none, by rw [encode_option_none_len]⟩)
     hWin hLaw hPtF hℓ hW C K Dh encPt encT decT lam (prngWireBij ℓ Pt)
     (prngSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) ckaPrngAnsCap) ⟨_, rfl⟩ _
-    R₀ hOps hbPrim_ne hbPrim_le (ansG_in := ansG_in) hansG_lo
-    (fun g₀ x' y' => ((prngWireBij ℓ Pt).back_fwd g₀ x' y') ▸
+    R₀ (outerDFXS ℓ n q) hOps hbPrim_ne hbPrim_le (ansG_in := ansG_in) hansG_lo
+    (prngChalAnsA_opCap (sessOpAnsCap ℓ) ckaPrngAnsCap)
+    (fun g₀ x' y' _ => ((prngWireBij ℓ Pt).back_fwd g₀ x' y') ▸
       prng_chalAns_opCap (sessOpAnsCap ℓ) g₀ x' ((prngWireBij ℓ Pt).ansFwd g₀ x' y'))
+    (PSum.inl rfl)
     (fig8RedGenOK1_prng_opCap hWin.1 hWin.2 hcapOp hcapChal hLaw hPt R₀ hOps)
-    (fun P_can Q_dom' qBufOK' hq => prngSessQueryCode_opCap_canonOn (B := 35) hw0 hcapOp hcapChal
-      hLaw hPt P_can Q_dom' qBufOK' hq)
-    (fun P_ht h1 h2 => prngSessExtCodeC_extOKCHaltOn_closed hWin hcapOp hcapChal hLaw hPt
-      RAMMacros.none _ P_ht h1 h2)
-
-/-- Polymorphic clamped 3-phase closer over abstract challenger `W` (`FsG` / `Fig8DFG`). -/
-private theorem dynOuterDF_clamped_phases_core {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt]
-    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
-    [OracleRangeCodec W]
-    (hSplit : ∀ (gq : W.Domain) (a : W.Range gq),
-      BitCodec.encode (⟨gq, a⟩ : Σ q', W.Range q') =
-        BitCodec.encode gq ++ (OracleRangeCodec.codec (G := W) gq).encode a)
-    (hDflt : ∀ gq : W.Domain, ∃ a : W.Range gq,
-      ((OracleRangeCodec.codec (G := W) gq).encode a).length ≤ 1)
-    (hWin : RAMWordWindow w) (hLaw : LawfulBitCodec Pt)
-    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    {I_chal : Iface (atomicSig ℓ Pt) (unifSpec + W)} (wb : WireBij W I_chal)
-    (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I_chal))
-    (hqcXQ : ∃ chalQC, qc = mkSessQueryCodeOfChal_opCap (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) wb w
-      (pos_of_ramWordWindow hWin) (sessOpAnsCap ℓ) chalQC)
-    (capTag : I_chal.Tag → ℕ)
-    (R₀ : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I_chal)
-      (Fig8DFG Pt ℓ) (fig8SmCodecDF ℓ Pt) (dynInTy .unit) .unit .bool .bool) (xS : ℕ)
-    (hOps : RedOps (fun o => fig8UnliftedOpB o = true) R₀)
-    {bPrim : (sessPrimSpec ℓ Pt).Domain → ℕ}
-    (hbPrim_ne : ShortAnsNonemptyAt (sessPrimSpec ℓ Pt) bPrim)
-    (hbPrim_le : ∀ pq, bPrim pq ≤ sessOpAnsCap ℓ pq.1)
-    {ansG_in : (Fig8DFG Pt ℓ).Domain → ℕ} {ansG_out : W.Domain → ℕ}
-    (hansG_lo : ∀ gq, 1 ≤ ansG_out gq)
-    (hansG_hi : ∀ g₀ x', ansG_out (wb.toQ g₀ x') ≤ capTag g₀) :
-    let hw0 := pos_of_ramWordWindow hWin
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I_chal w hw0
-    let J_re := reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I_chal) f
-    let BR := sessReSampWireBij ℓ Pt W C K Dh encPt encT decT lam I_chal w hw0 wb
-    letI := BR.domCodec
-    letI := BR.pairCodec
-    let E := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let RL := liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I_chal (fig8ToSessOps K decT R₀)
-    let R_re := reSampR f RL
-    let T := compileDynOuterDFRedAtXS C K Dh encPt encT decT lam I_chal w hw0 n q qc xS R₀
-    let Q_init : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim W C K Dh encPt encT decT lam I_chal)
-          (fun _ => 0) R_re.init
-        qGame := Comp.queries (I := J_re) (wFig8Game W C K Dh encPt encT decT lam I_chal)
-          (fun _ => 0) R_re.init
-        bPrimWords := 512, wPrimExtra := outerDFXI ℓ q / 1024 }
-    let Q_step : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim W C K Dh encPt encT decT lam I_chal)
-          (fun _ => 0) R_re.handle
-        qGame := Comp.queries (I := J_re) (wFig8Game W C K Dh encPt encT decT lam I_chal)
-          (fun _ => 0) R_re.handle
-        bPrimWords := 512, wPrimExtra := xS / 1024 }
-    let Q_fin : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim W C K Dh encPt encT decT lam I_chal)
-          (fun _ => 0) R_re.finish
-        qGame := Comp.queries (I := J_re) (wFig8Game W C K Dh encPt encT decT lam I_chal)
-          (fun _ => 0) R_re.finish
-        bPrimWords := 512, wPrimExtra := outerDFXF / 1024 }
-    let A₀ : AnsPred J_re := sessAnsPred_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) wb (sessOpAnsCap ℓ)
-      (fun g₀ x y => sessWireAnsA (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) wb (capTag g₀) (.inr (.inr g₀)) x y)
-    ∀ (Ans : AnsPred J_re)
-      (clFn : (g : J_re.Tag) → (J_re.dom g).denote → (J_re.cod g).denote → (J_re.cod g).denote),
-      (∀ g x' y', A₀ g x' y' → Ans g x' (clFn g x' y')) →
-      (∀ g x' y', isNonChalTag g → (A₀ g x' y' ↔ Ans g x' y')) →
-      (∀ g x' y', isNonChalTag g → clFn g x' y' = y') →
-      RedGenOK1 35 w RAMMacros.none (aEnc ℓ Pt) Ans E EC_re R_re →
-      QueryCodeOKOn (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-        w RAMMacros.none (aEnc ℓ Pt) Ans 35
-        (fun g => sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) (I := I_chal) g = true) (reSampQC f qc) →
-      QueryCodeClampOKOn (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-        A₀ clFn w (aEnc ℓ Pt) Ans 35
-        (fun g => sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) (I := I_chal) g = true) (reSampQC f qc) →
-      (∀ (P_can : ∀ q : (wireSpec J_re).Domain, (wireSpec J_re).Range q → Prop)
-         (Q_dom' : ∀ g : J_re.Tag, (J_re.dom g).denote → Prop) (qBufOK' : ℕ → List Bool → Prop),
-        (∀ (g : J_re.Tag) x', Q_dom' g x' →
-          qBufOK' (BitCodec.encode (⟨g, x'⟩ : (wireSpec J_re).Domain)).length
-            (BitCodec.encode (⟨g, x'⟩ : (wireSpec J_re).Domain))) →
-        QueryCodeCanonOn (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-          P_can Q_dom' qBufOK' w (aEnc ℓ Pt) Ans 35
-          (fun g => sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) (I := I_chal) g = true) (reSampQC f qc)) →
-      (∀ (P_ht : ∀ q : (wireSpec J_re).Domain, (wireSpec J_re).Range q → Prop),
-        (∀ g x' y' o, sessOpOfBaseTag g = some o → P_ht ⟨g, x'⟩ y' →
-          sessWireAnsA (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) wb (sessOpAnsCap ℓ o) g x' y') →
-        (∀ g₀ x' y', P_ht ⟨.inr (.inr g₀), x'⟩ y' →
-          sessWireAnsA (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) wb (capTag g₀) (.inr (.inr g₀)) x' y') →
-        ExtOKCHaltOn P_ht
-          (fun g => sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) (I := I_chal) g = true)
-          w RAMMacros.none (aEnc ℓ Pt) Ans 35 E EC_re) →
-      RedLoopQueriesIn isNonChalTag R_re →
-      ∀ (x : (dynInTy (ℓ := ℓ) (Pt := Pt) .unit).denote) (Q_in : (Fig8DFG Pt ℓ).Domain → Prop)
-        (ansPredIn : (gq : (Fig8DFG Pt ℓ).Domain) → (Fig8DFG Pt ℓ).Range gq → Prop)
-        (Q_dom : ∀ g : J_re.Tag, (J_re.dom g).denote → Prop) (qBufOK : ℕ → List Bool → Prop),
-        (∀ t, Q_in t → natFieldsFit w (fig8SmCodecDF ℓ Pt).Q (fig8SmCodecDF ℓ Pt).qenc t ∧
-          (BitCodec.encode t).length ≤ sessQueryMaxF8 ℓ n) →
-        (∀ (g : J_re.Tag) x', Q_dom g x' →
-          qBufOK (BitCodec.encode (⟨g, x'⟩ : (wireSpec J_re).Domain)).length
-            (BitCodec.encode (⟨g, x'⟩ : (wireSpec J_re).Domain))) →
-        LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.init) →
-        LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.handle) →
-        LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.finish) →
-        outerDFTD ℓ n + (35 * R_re.init.cost + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q →
-        outerDFTD ℓ n + (35 * R_re.handle.cost + xS) ≤ outerDFDelta ℓ n q →
-        outerDFTD ℓ n + (35 * R_re.finish.cost + outerDFXF) ≤ outerDFDelta ℓ n q →
-        ∀ (Reach : ℕ → R_re.σ.denote → Prop)
-          (XI : Env [dynInTy .unit] → ℕ) (_ : CompXB Ans E EC_re R_re.init XI)
-          (_ : XI (.cons x .nil) ≤ outerDFXI ℓ q)
-          (XS : Env [R_re.σ, (fig8SmCodecDF ℓ Pt).Q] → ℕ) (_ : CompXB Ans E EC_re R_re.handle XS)
-          (_ : ∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-            XS (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)) ≤ xS)
-          (XF : Env [R_re.σ, .bool] → ℕ) (_ : CompXB Ans E EC_re R_re.finish XF)
-          (_ : ∀ k s b, k ≤ q → Reach k s → XF (.cons s (.cons b .nil)) ≤ outerDFXF),
-        (∀ v ∈ gsupp J_re Ans (wireEval R_re.init (.cons x .nil)), Reach q v.2) →
-        (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-          ∀ v ∈ gsupp J_re Ans
-            (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))),
-          Fig8DFRMatch t v.1 ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1 ∧
-          ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits v.1).length ≤ ansG_in t ∧
-          ansPredIn t ((fig8SmCodecDF ℓ Pt).rdec t v.1) ∧ Reach k v.2) →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.init (.cons x .nil) →
-        (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-          compFitsW w (aEnc ℓ Pt) Ans R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))) →
-        (∀ k s b, k ≤ q → Reach k s →
-          compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) →
-        WireQDom J_re Ans Q_dom (wireEval R_re.init (.cons x .nil)) →
-        (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-          WireQDom J_re Ans Q_dom
-            (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)))) →
-        (∀ k s b, k ≤ q → Reach k s →
-          WireQDom J_re Ans Q_dom (wireEval R_re.finish (.cons s (.cons b .nil)))) →
-        ∃ Inv : ℕ → RAMSnapshot numRegs → Prop,
-          (RAMPhaseHaltsStepAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w T.initP T.tInit Q_init.qTotal
-            (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-            (fun aBits snap₀ => BitCodec.encode ((nativeWire ()).decodeOut aBits) = [] ∧ Inv q snap₀)
-            (RAMSnapshot.empty numRegs) (BitCodec.encode x) ∧
-           RAMPhaseCanonQueriesWhere (r := numRegs) (sessPrimSpec ℓ Pt + W) w qBufOK T.initP T.tInit
-            (ansBudgetSum bPrim ansG_out) (RAMSnapshot.empty numRegs) (BitCodec.encode x) ∧
-           StagePhaseQBound (r₀ := numRegs) (sessPrimSpec ℓ Pt) W w bPrim ansG_out T.initP T.tInit Q_init
-            (RAMSnapshot.empty numRegs) (BitCodec.encode x)) ∧
-          (∀ (fuel : ℕ) (snap : RAMSnapshot numRegs), Inv (fuel + 1) snap →
-            ∀ gq : (Fig8DFG Pt ℓ).Domain, Q_in gq →
-              RAMPhaseHaltsStepAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w T.handleP T.tStep Q_step.qTotal
-                (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-                (fun outBits snap' =>
-                  outBits.length ≤ ansG_in gq ∧
-                  BitCodec.encode (⟨gq, (gameOf (Fig8DFG Pt ℓ)).decR gq outBits⟩ :
-                    Σ q', (Fig8DFG Pt ℓ).Range q') = BitCodec.encode gq ++ outBits ∧
-                  ansPredIn gq ((gameOf (Fig8DFG Pt ℓ)).decR gq outBits) ∧ Inv fuel snap')
-                snap (BitCodec.encode gq) ∧
-              RAMPhaseCanonQueriesWhere (r := numRegs) (sessPrimSpec ℓ Pt + W) w qBufOK T.handleP T.tStep
-                (ansBudgetSum bPrim ansG_out) snap (BitCodec.encode gq) ∧
-              StagePhaseQBound (r₀ := numRegs) (sessPrimSpec ℓ Pt) W w bPrim ansG_out T.handleP T.tStep
-                Q_step snap (BitCodec.encode gq)) ∧
-          (∀ (fuel : ℕ) (snap : RAMSnapshot numRegs), Inv fuel snap → ∀ b : Bool,
-            RAMPhaseHaltsStepAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w T.finishP T.tFin Q_fin.qTotal
-              (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-              (fun _ _ => True) snap [b] ∧
-            RAMPhaseCanonQueriesWhere (r := numRegs) (sessPrimSpec ℓ Pt + W) w qBufOK T.finishP T.tFin
-              (ansBudgetSum bPrim ansG_out) snap [b] ∧
-            StagePhaseQBound (r₀ := numRegs) (sessPrimSpec ℓ Pt) W w bPrim ansG_out T.finishP T.tFin
-              Q_fin snap [b]) := by
-  intro hw0 f J_re BR; let _ := BR.domCodec; let _ := BR.pairCodec
-  intro E EC_re RL R_re T Q_init Q_step Q_fin A₀ Ans clFn
-    hA_clamp hEqAns hIdNonChal hGen hqcOK hqcClamp hqcCanFn hEC_htFn hNoChal
-    x Q_in ansPredIn Q_dom qBufOK hQin hqBuf hLI hLS hLF hΔI hΔS hΔF
-    Reach XI hXI hXI_le XS hXS hXS_le XF hXF hXF_le
-    hReachI hOutM hFitsI hFitsS hFitsF hQfI hQfS hQfF
-  have hPt := (ptBitsOf_spec hPtF).2
-  let e := WireIso.ofBij BR
-  let ansW := ansBudgetSum bPrim ansG_out
-  let tD := outerDFTD ℓ n; let tS := outerDFTS ℓ n q; let FB := outerFB ℓ n
-  let HB := outerHB ℓ n; let dst := outerDst; let xI := outerDFXI ℓ q
-  let xF := outerDFXF; let Δ := outerDFDelta ℓ n q
-  let B_ceil := Hmax HB Δ q + tS
-  let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 tD tS
-  have hQMaxFit := fig8_hQMaxFit hWin hℓ hW
-  have hWH := outerDF_hWidth hWin hℓ hW
-  have hBank := outerDFBankCeiling_le_bankSz hWin hℓ hW
-  have htD_ge := outerDFTD_ge_stepTD (ℓ := ℓ) (n := n) hWin.2
-  have htS_min := outerDFTS_ge_142 ℓ n q
-  have hrIn := dynFig8SmDFCodecCode_initDesSpec (ℓ := ℓ) (Pt := Pt) (tD := tD) (tS := tS)
-    hw0 hWin.1 hPt (by have := hWin.2; dsimp only [tD, outerDFTD]; omega)
-  have hNE := shortAnsNonemptyAt_sum hbPrim_ne (shortAnsNonemptyAt_optRange hSplit hDflt hansG_lo)
-  have hCapOp_ans := sessOpOfBaseTag_ansB_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) hw0 wb hbPrim_le ansG_out
-  have hCapTag_ans : ∀ g₀ x', ansW (e.toQ ⟨.inr (.inr g₀), x'⟩) ≤ capTag g₀ := hansG_hi
-  have hNonChal := shortAnsAt_opCap_nonChal (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) hw0 hSplit wb hbPrim_le ansG_out
-  have hPA₀ : ∀ g x' y', ShortAnsAt (wireSpec J_re) (ansW ∘ e.toQ) ⟨g, x'⟩ y' → A₀ g x' y' := by
-    rintro (g₁ | (g₂ | g₀)) x' y' hS
-    · exact hNonChal.1 g₁ x' y' hS
-    · exact hNonChal.2 g₂ x' y' hS
-    · exact shortAnsAt_le_sessWireAnsA hw0 hSplit wb e ansW (.inr (.inr g₀)) (capTag g₀)
-        (hCapTag_ans g₀) x' y' hS
-  let rc_re := nativeRC E EC_re R_re cc FB HB dst xI xS xF
-  have hTeq : T = compileRedB 35 w E EC_re R_re rc_re := by
-    change compileRedB 35 w E _ RL _ = _
-    exact (compileRedB_reSampR f 35 w E _ RL _).symm.trans
-      (congrArg _ (nativeRC_reSampR f E _ RL cc FB HB dst xI xS xF).symm)
-  have ⟨hInitEq, hStepEq, hFinEq⟩ :
-      @Eq (RAMProgram numRegs) T.initP (compileRedB 35 w E EC_re R_re rc_re).initP ∧
-      @Eq (RAMProgram numRegs) T.handleP (compileRedB 35 w E EC_re R_re rc_re).handleP ∧
-      @Eq (RAMProgram numRegs) T.finishP (compileRedB 35 w E EC_re R_re rc_re).finishP :=
-    mkTransducer_progs_eq_s4 hTeq
-  have htInitEq : T.tInit = rc_re.init.tPre + (35 * R_re.init.cost + xI) + rc_re.init.tSuf + 1 := by
-    rw [hTeq]; rfl
-  have htStepEq : T.tStep = rc_re.step.tPre + (35 * R_re.handle.cost + xS) + rc_re.step.tSuf + 1 := by
-    rw [hTeq]; rfl
-  have htFinEq : T.tFin = rc_re.fin.tPre + (35 * R_re.finish.cost + xF) + rc_re.fin.tSuf + 1 := by
-    rw [hTeq]; rfl
-  have hROps := reSamp_liftFig8_redOps f hOps
-  have hQFlat := reSamp_liftFig8_queriesIn_flat f R₀
-  have hExpr := fun {Γ' t'} (e' : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ' t') he' =>
-    compileExpr_sessPureExtCode_ok hWin.1 (B := 35) (by decide) (by have := hWin.2; omega)
-      RAMMacros.none e' he'
-  have hSampOK := atomicSampCodeR_ok35' (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-    (I := J_re) (qc := BR.domCodec) (ac := BR.pairCodec) (M := RAMMacros.none) Ans hWin.1 rfl
-  have hqcCan := hqcCanFn (ShortAnsAt (wireSpec J_re) (ansW ∘ e.toQ)) Q_dom qBufOK hqBuf
-  have hEC_eq := reSampEC_sessBaseExtCodeC_eq (ℓ := ℓ) (Pt := Pt) w hw0 qc
-  have hCanI := ecEq_canonOn_exprOn E EC_re _ _ hEC_eq hExpr hSampOK hqcCan le_rfl hXI hROps.1 hQFlat.init
-  have hCanS := ecEq_canonOn_exprOn E EC_re _ _ hEC_eq hExpr hSampOK hqcCan le_rfl hXS hROps.2.1 hQFlat.handle
-  have hCanF := ecEq_canonOn_exprOn E EC_re _ _ hEC_eq hExpr hSampOK hqcCan le_rfl hXF hROps.2.2 hQFlat.finish
-  have hClampI := ecEq_clampOKOn_exprOn hEqAns hIdNonChal E EC_re _ _ hEC_eq hExpr hSampOK hqcOK
-    hqcClamp le_rfl hXI hROps.1 hQFlat.init (noChalInLoops_of_loopQueriesIn hNoChal.1)
-  have hClampS := ecEq_clampOKOn_exprOn hEqAns hIdNonChal E EC_re _ _ hEC_eq hExpr hSampOK hqcOK
-    hqcClamp le_rfl hXS hROps.2.1 hQFlat.handle (noChalInLoops_of_loopQueriesIn hNoChal.2.1)
-  have hClampF := ecEq_clampOKOn_exprOn hEqAns hIdNonChal E EC_re _ _ hEC_eq hExpr hSampOK hqcOK
-    hqcClamp le_rfl hXF hROps.2.2 hQFlat.finish (noChalInLoops_of_loopQueriesIn hNoChal.2.2)
-  have hXQ1024 : ∀ (g : J_re.Tag), sessFlatTag (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (I := I_chal) g = true →
-      ∀ (x' : (J_re.dom g).denote),
-        1024 * BankedSessionPhaseQ.wtStageExtra (G := W) w bPrim 512 (e.toQ ⟨g, x'⟩) ≤
-        (reSampQC f qc).XQ g x' := by
-    rcases hqcXQ with ⟨chalQC, rfl⟩
-    exact mul_1024_wtStageExtra_le_opCap_XQ hWin.1 hw0 wb chalQC hbPrim_le
-  obtain ⟨hWtP, hWtG, hWtSum⟩ := wtStage_toQ_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) hw0 wb
-  obtain ⟨hDSGI, hStepBundle, hFinBundle⟩ := outerDF_desSerOKG_3phases hWin hPtF hℓ hW wb qc Ans R₀
-    xS hGen x Q_in hQin hLI hLS hLF hΔI hΔS hΔF Reach XI hXI XS hXS XF hXF
-    (fun k t s hk ht hR v hv => ⟨(hOutM k t s hk ht hR v hv).1, (hOutM k t s hk ht hR v hv).2.1⟩)
-  have hRawI : RAMPhaseRawHaltsAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w RAMMacros.none T.initP T.tInit
-      Q_init.qTotal ansW
-      (fun _ snap => ∃ s, True ∧ (InvN w (aEnc ℓ Pt) HB Δ q R_re.σ q snap s ∧ Reach q s))
-      (RAMSnapshot.empty numRegs) (BitCodec.encode x) := by
-    rw [hInitEq]
-    exact desSerOKG_clamped_rawHalts_wireIso e w (aEnc ℓ Pt) Ans A₀ clFn (fun _ _ => True)
-      rc_re.init R_re.init hClampI le_rfl (35 * R_re.init.cost + xI) T.tInit Q_init.qTotal
-      htInitEq.symm.le ansW (RAMSnapshot.empty numRegs) (BitCodec.encode x) (.cons x .nil)
-      (Nat.add_le_add_left hXI_le _) id _ _ hFitsI hDSGI
-      (fun g x' a _ hS => hPA₀ g x' a hS) (fun g x' a _ ha => hA_clamp g x' a ha)
-      (compQFit_true Ans R_re.init _) (comp_queries_le_add hWtSum R_re.init)
-      (fun _ snap v hv ⟨_, hinv⟩ => ⟨v.2, trivial, hinv, hReachI v hv⟩)
-  have hRawS : ∀ {k : ℕ} (_ : k < q) {snap : RAMSnapshot numRegs} {s : R_re.σ.denote},
-      InvN w (aEnc ℓ Pt) HB Δ q R_re.σ (k + 1) snap s ∧ Reach (k + 1) s →
-      ∀ {bs : List Bool}, (∃ t : (Fig8DFG Pt ℓ).Domain, Q_in t ∧ bs = BitCodec.encode t) →
-        RAMPhaseRawHaltsAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w RAMMacros.none T.handleP T.tStep
-          Q_step.qTotal ansW
-          (fun outBits snap' => ∃ s',
-            (∀ gq, bs = BitCodec.encode gq → Q_in gq →
-              outBits.length ≤ ansG_in gq ∧
-              BitCodec.encode (⟨gq, (gameOf (Fig8DFG Pt ℓ)).decR gq outBits⟩ :
-                Σ q', (Fig8DFG Pt ℓ).Range q') = BitCodec.encode gq ++ outBits ∧
-              ansPredIn gq ((gameOf (Fig8DFG Pt ℓ)).decR gq outBits)) ∧
-            (InvN w (aEnc ℓ Pt) HB Δ q R_re.σ k snap' s' ∧ Reach k s')) snap bs := by
-    intro k hk snap s ⟨hinv, hR⟩ bs ⟨t, ht, hbs⟩; subst hbs; rw [hStepEq]
-    refine desSerOKG_clamped_rawHalts_wireIso e w (aEnc ℓ Pt) Ans A₀ clFn (fun _ _ => True)
-      rc_re.step R_re.handle hClampS le_rfl (35 * R_re.handle.cost + xS) T.tStep Q_step.qTotal
-      htStepEq.symm.le ansW snap (BitCodec.encode t) (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))
-      (Nat.add_le_add_left (hXS_le k t s hk ht hR) _) id _ _ (hFitsS k t s hk ht hR)
-      (hStepBundle k hk snap s hinv hR t ht)
-      (fun g x' a _ hS => hPA₀ g x' a hS) (fun g x' a _ ha => hA_clamp g x' a ha)
-      (compQFit_true Ans R_re.handle _) (comp_queries_le_add hWtSum R_re.handle) ?_
-    intro outBits snap' v hv ⟨hout, hinv'⟩
-    obtain ⟨hm, hbnd, hbitsLe, hansP, hR'⟩ := hOutM k t s hk ht hR v hv
-    refine ⟨v.2, fun gq hgq _ => ?_, hinv', hR'⟩
-    have hqEq := fig8DFG_domain_encode_inj hLaw hgq; subst hqEq
-    obtain ⟨_, hpair, hdec⟩ := outerDFRMatch_pair_encode_and_len hLaw gq v.1 outBits hout hm hbnd
-    exact ⟨by dsimp only [id] at hout; rw [hout]; exact hbitsLe, hpair, hdec ▸ hansP⟩
-  have hRawF : ∀ {k : ℕ} (_ : k ≤ q) {snap : RAMSnapshot numRegs} {s : R_re.σ.denote},
-      InvN w (aEnc ℓ Pt) HB Δ q R_re.σ k snap s ∧ Reach k s →
-      ∀ {bs : List Bool}, (∃ b : Bool, bs = BitCodec.encode b) →
-        RAMPhaseRawHaltsAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w RAMMacros.none T.finishP T.tFin
-          Q_fin.qTotal ansW (fun _ _ => True) snap bs := by
-    intro k hk snap s ⟨hinv, hR⟩ bs ⟨b, hbs⟩; subst hbs; rw [hFinEq]
-    exact desSerOKG_clamped_rawHalts_wireIso e w (aEnc ℓ Pt) Ans A₀ clFn (fun _ _ => True)
-      rc_re.fin R_re.finish hClampF le_rfl (35 * R_re.finish.cost + xF) T.tFin Q_fin.qTotal
-      htFinEq.symm.le ansW snap (BitCodec.encode b) (.cons s (.cons b .nil))
-      (Nat.add_le_add_left (hXF_le k s b hk hR) _) id _ _ (hFitsF k s b hk hR)
-      (hFinBundle k hk snap s hinv b)
-      (fun g x' a _ hS => hPA₀ g x' a hS) (fun g x' a _ ha => hA_clamp g x' a ha)
-      (compQFit_true Ans R_re.finish _) (comp_queries_le_add hWtSum R_re.finish)
-      (fun _ _ _ _ _ => trivial)
-  let InvT := fun k snap s =>
-    (InvN w (aEnc ℓ Pt) HB Δ q R_re.σ k snap s ∧ Reach k s) ∧ ∀ a ∈ snap.touched, a < B_ceil
-  have hHalts :
-      RAMPhaseHaltsStepAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w T.initP T.tInit Q_init.qTotal
-        (bankSz w) ansW (fun s => ∀ a ∈ s, a < bankSz w)
-        (fun _ snap => ∃ s, True ∧ InvT q snap s) (RAMSnapshot.empty numRegs) (BitCodec.encode x) ∧
-      (∀ {k : ℕ} (_ : k < q) {snap : RAMSnapshot numRegs} {s : R_re.σ.denote}
-          (_ : InvT (k + 1) snap s) {bs : List Bool}
-          (_ : ∃ t : (Fig8DFG Pt ℓ).Domain, Q_in t ∧ bs = BitCodec.encode t),
-        RAMPhaseHaltsStepAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w T.handleP T.tStep Q_step.qTotal
-          (bankSz w) ansW (fun s => ∀ a ∈ s, a < bankSz w)
-          (fun outBits snap' => ∃ s',
-            (∀ gq, bs = BitCodec.encode gq → Q_in gq →
-              outBits.length ≤ ansG_in gq ∧
-              BitCodec.encode (⟨gq, (gameOf (Fig8DFG Pt ℓ)).decR gq outBits⟩ :
-                Σ q', (Fig8DFG Pt ℓ).Range q') = BitCodec.encode gq ++ outBits ∧
-              ansPredIn gq ((gameOf (Fig8DFG Pt ℓ)).decR gq outBits)) ∧ InvT k snap' s') snap bs) ∧
-      (∀ {k : ℕ} (_ : k ≤ q) {snap : RAMSnapshot numRegs} {s : R_re.σ.denote}
-          (_ : InvT k snap s) {bs : List Bool} (_ : ∃ b : Bool, bs = BitCodec.encode b),
-        RAMPhaseHaltsStepAt (r := numRegs) (sessPrimSpec ℓ Pt + W) w T.finishP T.tFin Q_fin.qTotal
-          (bankSz w) ansW (fun s => ∀ a ∈ s, a < bankSz w) (fun _ _ => True) snap bs) := by
-    have hEC_ht := hEC_htFn (ShortAnsAt (wireSpec J_re) (ansW ∘ e.toQ))
-      (fun g x' y' o ho hS => shortAnsAt_le_sessWireAnsA hw0 hSplit wb e ansW g
-        (sessOpAnsCap ℓ o) (fun z => hCapOp_ans g z o ho) x' y' hS)
-      (fun g₀ x' y' hS => shortAnsAt_le_sessWireAnsA hw0 hSplit wb e ansW (.inr (.inr g₀))
-        (capTag g₀) (hCapTag_ans g₀) x' y' hS)
-    by_cases hq0 : q = 0
-    · subst hq0
-      exact outerDFSlice_haltStep_zero hWin hLaw hPt wb qc cc (dynFig8SmDFCodecCode_ccEq hw0) hrIn
-        R₀ hOps x Q_in htD_ge htS_min (outerHB_ge_513 ℓ n) le_rfl hBank hWH Ans e ansW hNE hEC_ht
-        hLI hLF hΔI hΔF Reach XI hXI hXI_le XF hXF hXF_le hFitsI hFitsF hRawI hRawF
-    · exact outerDFSlice_phases_haltStep_of_ext (ℓ := ℓ) (w := w) (n := n) (qep := q) (q := q)
-        (tD := tD) (tS := tS) (FB := FB) (HB := HB) (dst := dst) (xI := xI) (xS := xS) (xF := xF)
-        (Δ := Δ) (B := B_ceil) (bankSize := bankSz w) hWin hLaw hPt wb cc
-        (dynFig8SmDFCodecCode_ccEq hw0) hrIn qc R₀ hOps x Q_in hQin hQMaxFit htD_ge htS_min
-        (dfStepTS_le_outerDFTS hWin.2 hℓ (Nat.pos_of_ne_zero hq0)) (outerHB_ge_513 ℓ n)
-        (outerHB_ge_qMax ℓ n) le_rfl hBank hWH Ans e ansW hNE hEC_ht hLI hLS hLF hΔI hΔS hΔF Reach
-        XI hXI hXI_le XS hXS hXS_le XF hXF hXF_le
-        (fun k t s hk ht hR v hv => ⟨(hOutM k t s hk ht hR v hv).1, (hOutM k t s hk ht hR v hv).2.1⟩)
-        hFitsI hFitsS hFitsF hRawI hRawS hRawF
-  obtain ⟨hHaltI, hHaltS, hHaltF⟩ := hHalts
-  refine ⟨fun k snap => k ≤ q ∧ ∃ s, InvT k snap s, ⟨?_, ?_, ?_⟩, ?_, ?_⟩
-  · exact ramPhaseHaltsStepAt_mono_post (fun _ _ ⟨s, _, hI⟩ => ⟨rfl, le_rfl, s, hI⟩) hHaltI
-  · rw [hInitEq]
-    exact ramPhaseCanonQueriesWhere_of_desSerOKG_wireIso e ansW w (aEnc ℓ Pt) Ans Q_dom qBufOK
-      rc_re.init R_re.init hCanI le_rfl (35 * R_re.init.cost + xI) T.tInit
-      (RAMSnapshot.empty numRegs) (BitCodec.encode x) (.cons x .nil)
-      (Nat.add_le_add_left hXI_le _) id _ hFitsI hQfI hDSGI
-  · rw [hInitEq]
-    exact stagePhaseQBound_of_desSerOKG_clamped_wireIso e bPrim ansG_out w (aEnc ℓ Pt) Ans A₀
-      clFn (fun _ _ => True) rc_re.init R_re.init hClampI le_rfl (35 * R_re.init.cost + xI)
-      T.tInit htInitEq.symm.le (RAMSnapshot.empty numRegs) (BitCodec.encode x) (.cons x .nil)
-      (Nat.add_le_add_left hXI_le _) id _ hFitsI hDSGI
-      (fun g x' a _ hS => hPA₀ g x' a hS) (fun g x' a _ ha => hA_clamp g x' a ha)
-      (compQFit_true Ans R_re.init _) _ _ hWtP hWtG (xI / 1024)
-      (wCost_mono_rem (ecEq_wCost_of_compXB_div E EC_re _ _ hEC_eq (by decide) hXQ1024 hXI
-        hQFlat.init (.cons x .nil)) (Nat.div_le_div_right hXI_le))
-  · rintro fuel snap ⟨hfuel, s, hInvT⟩ gq hq_in
-    have hk : fuel < q := by omega
-    have hDSS := hStepBundle fuel hk snap s hInvT.1.1 hInvT.1.2 gq hq_in
-    refine ⟨ramPhaseHaltsStepAt_mono_post
-      (fun _ _ ⟨s', hp, hI'⟩ => let ⟨h1, h2, h3⟩ := hp gq rfl hq_in; ⟨h1, h2, h3, Nat.le_of_lt hk, s', hI'⟩)
-      (hHaltS hk hInvT ⟨gq, hq_in, rfl⟩), ?_, ?_⟩
-    · rw [hStepEq]
-      exact ramPhaseCanonQueriesWhere_of_desSerOKG_wireIso e ansW w (aEnc ℓ Pt) Ans Q_dom qBufOK
-        rc_re.step R_re.handle hCanS le_rfl (35 * R_re.handle.cost + xS) T.tStep snap
-        (BitCodec.encode gq) (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc gq) .nil))
-        (Nat.add_le_add_left (hXS_le fuel gq s hk hq_in hInvT.1.2) _) id _
-        (hFitsS fuel gq s hk hq_in hInvT.1.2) (hQfS fuel gq s hk hq_in hInvT.1.2) hDSS
-    · rw [hStepEq]
-      exact stagePhaseQBound_of_desSerOKG_clamped_wireIso e bPrim ansG_out w (aEnc ℓ Pt) Ans A₀
-        clFn (fun _ _ => True) rc_re.step R_re.handle hClampS le_rfl (35 * R_re.handle.cost + xS)
-        T.tStep htStepEq.symm.le snap (BitCodec.encode gq)
-        (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc gq) .nil))
-        (Nat.add_le_add_left (hXS_le fuel gq s hk hq_in hInvT.1.2) _) id _
-        (hFitsS fuel gq s hk hq_in hInvT.1.2) hDSS
-        (fun g x' a _ hS => hPA₀ g x' a hS) (fun g x' a _ ha => hA_clamp g x' a ha)
-        (compQFit_true Ans R_re.handle _) _ _ hWtP hWtG (xS / 1024)
-        (wCost_mono_rem (ecEq_wCost_of_compXB_div E EC_re _ _ hEC_eq (by decide) hXQ1024 hXS
-          hQFlat.handle _) (Nat.div_le_div_right (hXS_le fuel gq s hk hq_in hInvT.1.2)))
-  · rintro fuel snap ⟨hfuel, s, hInvT⟩ b
-    have hDSF := hFinBundle fuel hfuel snap s hInvT.1.1 b
-    refine ⟨hHaltF hfuel hInvT ⟨b, rfl⟩, ?_, ?_⟩
-    · rw [hFinEq]
-      exact ramPhaseCanonQueriesWhere_of_desSerOKG_wireIso e ansW w (aEnc ℓ Pt) Ans Q_dom qBufOK
-        rc_re.fin R_re.finish hCanF le_rfl (35 * R_re.finish.cost + xF) T.tFin snap
-        (BitCodec.encode b) (.cons s (.cons b .nil))
-        (Nat.add_le_add_left (hXF_le fuel s b hfuel hInvT.1.2) _) id _
-        (hFitsF fuel s b hfuel hInvT.1.2) (hQfF fuel s b hfuel hInvT.1.2) hDSF
-    · rw [hFinEq]
-      exact stagePhaseQBound_of_desSerOKG_clamped_wireIso e bPrim ansG_out w (aEnc ℓ Pt) Ans A₀
-        clFn (fun _ _ => True) rc_re.fin R_re.finish hClampF le_rfl (35 * R_re.finish.cost + xF)
-        T.tFin htFinEq.symm.le snap (BitCodec.encode b) (.cons s (.cons b .nil))
-        (Nat.add_le_add_left (hXF_le fuel s b hfuel hInvT.1.2) _) id _
-        (hFitsF fuel s b hfuel hInvT.1.2) hDSF
-        (fun g x' a _ hS => hPA₀ g x' a hS) (fun g x' a _ ha => hA_clamp g x' a ha)
-        (compQFit_true Ans R_re.finish _) _ _ hWtP hWtG (xF / 1024)
-        (wCost_mono_rem (ecEq_wCost_of_compXB_div E EC_re _ _ hEC_eq (by decide) hXQ1024 hXF
-          hQFlat.finish _) (Nat.div_le_div_right (hXF_le fuel s b hfuel hInvT.1.2)))
+    (fun P_can Q_dom' qBufOK' hq => prngSessQueryCode_opCap_canonOn (B := 35) hw0 hcapOp hcapChal hLaw hPt P_can Q_dom' qBufOK' hq)
+    (fun P_ht h1 h2 => prngSessExtCodeC_extOKCHaltOn_closed hWin hcapOp hcapChal hLaw hPt RAMMacros.none _ P_ht h1 h2)
 
 theorem dynOuterDF_fs_phases_closed {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -2332,128 +1191,49 @@ theorem dynOuterDF_fs_phases_closed {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec 
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ)
       (fsAnsCap ℓ q n) fsCapNat
     let f := sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0
-    let J_re := reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)) f
-    let BR := sessReSampWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)
-      w hw0 (fsaeadHeaderWireBij ℓ Pt)
-    let E := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let RL := liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)
-      (fig8ToSessOps K decT R₀)
-    let R_re := reSampR f RL
-    let Ans : AnsPred J_re := fsChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) w (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat
+    let R_re := reSampR f (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
+      (fsaeadHeaderIface ℓ Pt) (fig8ToSessOps K decT R₀))
     let T := compileDynOuterDFRed C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0 n q qc R₀
-    let Q_init : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim (FsG Pt ℓ) C K Dh encPt encT decT lam
-          (fsaeadHeaderIface ℓ Pt)) (fun _ => 0) R_re.init
-        qGame := Comp.queries (I := J_re) (wFig8Game (FsG Pt ℓ) C K Dh encPt encT decT lam
-          (fsaeadHeaderIface ℓ Pt)) (fun _ => 0) R_re.init
-        bPrimWords := 512, wPrimExtra := outerDFXI ℓ q / 1024 }
-    let Q_step : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim (FsG Pt ℓ) C K Dh encPt encT decT lam
-          (fsaeadHeaderIface ℓ Pt)) (fun _ => 0) R_re.handle
-        qGame := Comp.queries (I := J_re) (wFig8Game (FsG Pt ℓ) C K Dh encPt encT decT lam
-          (fsaeadHeaderIface ℓ Pt)) (fun _ => 0) R_re.handle
-        bPrimWords := 512, wPrimExtra := outerDFXS ℓ n q / 1024 }
-    let Q_fin : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim (FsG Pt ℓ) C K Dh encPt encT decT lam
-          (fsaeadHeaderIface ℓ Pt)) (fun _ => 0) R_re.finish
-        qGame := Comp.queries (I := J_re) (wFig8Game (FsG Pt ℓ) C K Dh encPt encT decT lam
-          (fsaeadHeaderIface ℓ Pt)) (fun _ => 0) R_re.finish
-        bPrimWords := 512, wPrimExtra := outerDFXF / 1024 }
     RedLoopQueriesIn isNonChalTag R_re →
-    ∀ (x : (dynInTy (ℓ := ℓ) (Pt := Pt) .unit).denote) (Q_in : (Fig8DFG Pt ℓ).Domain → Prop)
-      (ansPredIn : (gq : (Fig8DFG Pt ℓ).Domain) → (Fig8DFG Pt ℓ).Range gq → Prop)
-      (Q_dom : ∀ g : J_re.Tag, (J_re.dom g).denote → Prop) (qBufOK : ℕ → List Bool → Prop),
-      (∀ t, Q_in t → natFieldsFit w (fig8SmCodecDF ℓ Pt).Q (fig8SmCodecDF ℓ Pt).qenc t ∧
-        (BitCodec.encode t).length ≤ sessQueryMaxF8 ℓ n) →
-      (∀ (g : J_re.Tag) x', Q_dom g x' →
-        qBufOK (@BitCodec.encode (wireSpec J_re).Domain BR.domCodec ⟨g, x'⟩).length
-          (@BitCodec.encode (wireSpec J_re).Domain BR.domCodec ⟨g, x'⟩)) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.init) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.handle) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.finish) →
-      outerDFTD ℓ n + (35 * R_re.init.cost + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q →
-      outerDFTD ℓ n + (35 * R_re.handle.cost + outerDFXS ℓ n q) ≤ outerDFDelta ℓ n q →
-      outerDFTD ℓ n + (35 * R_re.finish.cost + outerDFXF) ≤ outerDFDelta ℓ n q →
-      ∀ (Reach : ℕ → R_re.σ.denote → Prop)
-        (XI : Env [dynInTy .unit] → ℕ) (_ : CompXB Ans E EC_re R_re.init XI)
-        (_ : XI (.cons x .nil) ≤ outerDFXI ℓ q)
-        (XS : Env [R_re.σ, (fig8SmCodecDF ℓ Pt).Q] → ℕ) (_ : CompXB Ans E EC_re R_re.handle XS)
-        (_ : ∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-          XS (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)) ≤ outerDFXS ℓ n q)
-        (XF : Env [R_re.σ, .bool] → ℕ) (_ : CompXB Ans E EC_re R_re.finish XF)
-        (_ : ∀ k s b, k ≤ q → Reach k s → XF (.cons s (.cons b .nil)) ≤ outerDFXF),
-      (∀ v ∈ gsupp J_re Ans (wireEval R_re.init (.cons x .nil)), Reach q v.2) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        ∀ v ∈ gsupp J_re Ans
-          (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))),
-        Fig8DFRMatch t v.1 ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1 ∧
-        ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits v.1).length ≤ ansG_in t ∧
-        ansPredIn t ((fig8SmCodecDF ℓ Pt).rdec t v.1) ∧ Reach k v.2) →
-      compFitsW w (aEnc ℓ Pt) Ans R_re.init (.cons x .nil) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))) →
-      (∀ k s b, k ≤ q → Reach k s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) →
-      WireQDom J_re Ans Q_dom (wireEval R_re.init (.cons x .nil)) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        WireQDom J_re Ans Q_dom
-          (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)))) →
-      (∀ k s b, k ≤ q → Reach k s →
-        WireQDom J_re Ans Q_dom (wireEval R_re.finish (.cons s (.cons b .nil)))) →
-      ∃ Inv : ℕ → RAMSnapshot T.r → Prop,
-        (RAMPhaseHaltsStepAt (sessPrimSpec ℓ Pt + FsG Pt ℓ) w T.initP T.tInit Q_init.qTotal
-          (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-          (fun aBits snap₀ => BitCodec.encode ((nativeWire ()).decodeOut aBits) = [] ∧ Inv q snap₀)
-          (RAMSnapshot.empty T.r) (BitCodec.encode x) ∧
-         RAMPhaseCanonQueriesWhere (sessPrimSpec ℓ Pt + FsG Pt ℓ) w qBufOK T.initP T.tInit
-          (ansBudgetSum bPrim ansG_out) (RAMSnapshot.empty T.r) (BitCodec.encode x) ∧
-         StagePhaseQBound (sessPrimSpec ℓ Pt) (FsG Pt ℓ) w bPrim ansG_out T.initP T.tInit Q_init
-          (RAMSnapshot.empty T.r) (BitCodec.encode x)) ∧
-        (∀ (fuel : ℕ) (snap : RAMSnapshot T.r), Inv (fuel + 1) snap →
-          ∀ gq : (Fig8DFG Pt ℓ).Domain, Q_in gq →
-            RAMPhaseHaltsStepAt (sessPrimSpec ℓ Pt + FsG Pt ℓ) w T.handleP T.tStep Q_step.qTotal
-              (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-              (fun outBits snap' =>
-                outBits.length ≤ ansG_in gq ∧
-                BitCodec.encode (⟨gq, (gameOf (Fig8DFG Pt ℓ)).decR gq outBits⟩ :
-                  Σ q', (Fig8DFG Pt ℓ).Range q') = BitCodec.encode gq ++ outBits ∧
-                ansPredIn gq ((gameOf (Fig8DFG Pt ℓ)).decR gq outBits) ∧ Inv fuel snap')
-              snap (BitCodec.encode gq) ∧
-            RAMPhaseCanonQueriesWhere (sessPrimSpec ℓ Pt + FsG Pt ℓ) w qBufOK T.handleP T.tStep
-              (ansBudgetSum bPrim ansG_out) snap (BitCodec.encode gq) ∧
-            StagePhaseQBound (sessPrimSpec ℓ Pt) (FsG Pt ℓ) w bPrim ansG_out T.handleP T.tStep
-              Q_step snap (BitCodec.encode gq)) ∧
-        (∀ (fuel : ℕ) (snap : RAMSnapshot T.r), Inv fuel snap → ∀ b : Bool,
-          RAMPhaseHaltsStepAt (sessPrimSpec ℓ Pt + FsG Pt ℓ) w T.finishP T.tFin Q_fin.qTotal
-            (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-            (fun _ _ => True) snap [b] ∧
-          RAMPhaseCanonQueriesWhere (sessPrimSpec ℓ Pt + FsG Pt ℓ) w qBufOK T.finishP T.tFin
-            (ansBudgetSum bPrim ansG_out) snap [b] ∧
-          StagePhaseQBound (sessPrimSpec ℓ Pt) (FsG Pt ℓ) w bPrim ansG_out T.finishP T.tFin
-            Q_fin snap [b]) := by
-  intro hw0 qc f J_re BR E EC_re RL R_re Ans T Q_init Q_step Q_fin
-  have hPt := (ptBitsOf_spec hPtF).2
-  have hcapOp := fits_sessOpAnsCap (ℓ := ℓ) (fits_outerPrimCap hWin hℓ)
-  have hcapTag := fits_fsAnsCap hWin hℓ hq32 hW
-  have hcapNat := fits_fsCapNat hWin
-  have hqcOK := fsSessQueryCode_opCap_okOn (ℓ := ℓ) (Pt := Pt) (B := 35) (C := C) (K := K) (Dh := Dh)
+    Fig8LikePhasesClosedProp (ℓ := ℓ) (w := w) (n := n) (q := q)
+      (fig8SmCodecDF ℓ Pt) Fig8DFRMatch
+      (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q)
+      hWin C K Dh encPt encT decT lam (fsaeadHeaderWireBij ℓ Pt) qc
+      (fsChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) w (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat) R₀
+      T.initP T.handleP T.finishP T.tInit T.tStep T.tFin
+      (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) (outerDFXS ℓ n q) outerDFXF
+      (outerDFTD ℓ n + (35 * R_re.init.cost + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q)
+      (outerDFTD ℓ n + (35 * R_re.handle.cost + outerDFXS ℓ n q) ≤ outerDFDelta ℓ n q)
+      (outerDFTD ℓ n + (35 * R_re.finish.cost + outerDFXF) ≤ outerDFDelta ℓ n q)
+      bPrim ansG_in ansG_out := by
+  dsimp only; intro hNoChal
+  have hPt := (ptBitsOf_spec hPtF).2; have hcapOp := fits_sessOpAnsCap (ℓ := ℓ) (fits_outerPrimCap hWin hℓ)
+  have hcapTag := fits_fsAnsCap hWin hℓ hq32 hW; have hcapNat := fits_fsCapNat hWin
+  let hw0 := pos_of_ramWordWindow hWin
+  let BR := sessReSampWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)
+    w hw0 (fsaeadHeaderWireBij ℓ Pt)
+  have hqcCC := fsSessQueryCode_opCap_canonClamp (ℓ := ℓ) (Pt := Pt) (B := 35) (C := C) (K := K) (Dh := Dh)
     (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hw0 hcapOp hcapTag hcapNat hLaw hPt
-    RAMMacros.none
-  have hqcCC := fsSessQueryCode_opCap_canonClamp (ℓ := ℓ) (Pt := Pt) (B := 35) (C := C) (K := K)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hw0 hcapOp hcapTag
-    hcapNat hLaw hPt
-  exact dynOuterDF_clamped_phases_core fsG_sigma_split
+  exact dynOuterDF_phases_core fsG_sigma_split
     (fun gq => by rcases gq with ((((_ | _) | _) | _) | _) | _ <;> exact ⟨none, by rw [encode_option_none_len]⟩)
-    hWin hLaw hPtF hℓ hW C K Dh encPt encT decT lam (fsaeadHeaderWireBij ℓ Pt) qc ⟨_, rfl⟩
-    (fsAnsCap ℓ q n) R₀ (outerDFXS ℓ n q) hOps hbPrim_ne hbPrim_le hansG_lo hansG_hi
-    Ans (fsClampFn hw0 fsCapNat) (fsAnsA₀_to_A_clamp hw0 hcapTag hcapNat)
-    (fsAnsA₀_eq_on_nonChal (sessOpAnsCap ℓ) (fsAnsCap ℓ q n)) (fsClampFn_eq_on_nonChal hw0)
-    (fig8RedGenOK1_fs_opCap hWin.1 hWin.2 hcapOp hcapTag hcapNat hLaw hPt R₀ hOps)
-    hqcOK hqcCC.1 hqcCC.2
-    (fun P_ht h1 h2 => fsSessExtCodeC_extOKCHaltOn_closed hWin hcapOp hcapTag hcapNat hLaw hPt
-      RAMMacros.none E P_ht h1 h2)
+    hWin hLaw hPtF hℓ hW C K Dh encPt encT decT lam (fsaeadHeaderWireBij ℓ Pt)
+    (fsSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat)
+    ⟨_, rfl⟩
+    (fun g₀ x y => sessWireAnsA (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) (fsaeadHeaderWireBij ℓ Pt) (fsAnsCap ℓ q n g₀) (.inr (.inr g₀)) x y)
+    R₀ (outerDFXS ℓ n q) hOps hbPrim_ne hbPrim_le (ansG_in := ansG_in) hansG_lo
+    (fsChalAnsA_opCap w (sessOpAnsCap ℓ) (fsAnsCap ℓ q n) fsCapNat)
+    (fun g₀ x' y' hS => shortAnsAt_le_sessWireAnsA hw0 fsG_sigma_split (fsaeadHeaderWireBij ℓ Pt)
+      (WireIso.ofBij BR) (ansBudgetSum bPrim ansG_out) (.inr (.inr g₀)) (fsAnsCap ℓ q n g₀) (hansG_hi g₀) x' y' hS)
+    (PSum.inr ⟨fsClampFn hw0 fsCapNat, fsAnsA₀_to_A_clamp hw0 hcapTag hcapNat,
+      fsAnsA₀_eq_on_nonChal (sessOpAnsCap ℓ) (fsAnsCap ℓ q n), fsClampFn_eq_on_nonChal hw0,
+      fsSessQueryCode_opCap_okOn (ℓ := ℓ) (Pt := Pt) (B := 35) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hw0 hcapOp hcapTag hcapNat hLaw hPt RAMMacros.none,
+      hqcCC.1, hNoChal⟩)
+    (fig8RedGenOK1_fs_opCap hWin.1 hWin.2 hcapOp hcapTag hcapNat hLaw hPt R₀ hOps) hqcCC.2
+    (fun P_ht h1 h2 => fsSessExtCodeC_extOKCHaltOn_closed hWin hcapOp hcapTag hcapNat hLaw hPt RAMMacros.none _ P_ht h1 h2)
 
 theorem dynOuterDF_df_phases_closed_at_xS {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt]
     [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -2478,128 +1258,49 @@ theorem dynOuterDF_df_phases_closed_at_xS {ℓ w n qep q : ℕ} {Pt : Type} [Bit
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ)
       (fig8DFAnsCap ℓ q n) fig8CapNat
     let f := sessReSampFn ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) w hw0
-    let J_re := reSampI (sessBaseIface ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt)) f
-    let BR := sessReSampWireBij ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt)
-      w hw0 (fig8SmDFWireBij ℓ Pt)
-    let E := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let RL := liftSessBaseRed ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt)
-      (fig8ToSessOps K decT R₀)
-    let R_re := reSampR f RL
-    let Ans : AnsPred J_re := dfChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) w (sessOpAnsCap ℓ) (fig8DFAnsCap ℓ q n) fig8CapNat
+    let R_re := reSampR f (liftSessBaseRed ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam
+      (fig8SmIfaceDF ℓ Pt) (fig8ToSessOps K decT R₀))
     let T := compileDynOuterDFRedAtXS C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) w hw0 n q qc xS R₀
-    let Q_init : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam
-          (fig8SmIfaceDF ℓ Pt)) (fun _ => 0) R_re.init
-        qGame := Comp.queries (I := J_re) (wFig8Game (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam
-          (fig8SmIfaceDF ℓ Pt)) (fun _ => 0) R_re.init
-        bPrimWords := 512, wPrimExtra := outerDFXI ℓ q / 1024 }
-    let Q_step : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam
-          (fig8SmIfaceDF ℓ Pt)) (fun _ => 0) R_re.handle
-        qGame := Comp.queries (I := J_re) (wFig8Game (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam
-          (fig8SmIfaceDF ℓ Pt)) (fun _ => 0) R_re.handle
-        bPrimWords := 512, wPrimExtra := xS / 1024 }
-    let Q_fin : PhaseQSpec :=
-      { qPrim := Comp.queries (I := J_re) (wFig8Prim (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam
-          (fig8SmIfaceDF ℓ Pt)) (fun _ => 0) R_re.finish
-        qGame := Comp.queries (I := J_re) (wFig8Game (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam
-          (fig8SmIfaceDF ℓ Pt)) (fun _ => 0) R_re.finish
-        bPrimWords := 512, wPrimExtra := outerDFXF / 1024 }
     RedLoopQueriesIn isNonChalTag R_re →
-    ∀ (x : (dynInTy (ℓ := ℓ) (Pt := Pt) .unit).denote) (Q_in : (Fig8DFG Pt ℓ).Domain → Prop)
-      (ansPredIn : (gq : (Fig8DFG Pt ℓ).Domain) → (Fig8DFG Pt ℓ).Range gq → Prop)
-      (Q_dom : ∀ g : J_re.Tag, (J_re.dom g).denote → Prop) (qBufOK : ℕ → List Bool → Prop),
-      (∀ t, Q_in t → natFieldsFit w (fig8SmCodecDF ℓ Pt).Q (fig8SmCodecDF ℓ Pt).qenc t ∧
-        (BitCodec.encode t).length ≤ sessQueryMaxF8 ℓ n) →
-      (∀ (g : J_re.Tag) x', Q_dom g x' →
-        qBufOK (@BitCodec.encode (wireSpec J_re).Domain BR.domCodec ⟨g, x'⟩).length
-          (@BitCodec.encode (wireSpec J_re).Domain BR.domCodec ⟨g, x'⟩)) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.init) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.handle) →
-      LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E EC_re R_re.finish) →
-      outerDFTD ℓ n + (35 * R_re.init.cost + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q →
-      outerDFTD ℓ n + (35 * R_re.handle.cost + xS) ≤ outerDFDelta ℓ n q →
-      outerDFTD ℓ n + (35 * R_re.finish.cost + outerDFXF) ≤ outerDFDelta ℓ n q →
-      ∀ (Reach : ℕ → R_re.σ.denote → Prop)
-        (XI : Env [dynInTy .unit] → ℕ) (_ : CompXB Ans E EC_re R_re.init XI)
-        (_ : XI (.cons x .nil) ≤ outerDFXI ℓ q)
-        (XS : Env [R_re.σ, (fig8SmCodecDF ℓ Pt).Q] → ℕ) (_ : CompXB Ans E EC_re R_re.handle XS)
-        (_ : ∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-          XS (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)) ≤ xS)
-        (XF : Env [R_re.σ, .bool] → ℕ) (_ : CompXB Ans E EC_re R_re.finish XF)
-        (_ : ∀ k s b, k ≤ q → Reach k s → XF (.cons s (.cons b .nil)) ≤ outerDFXF),
-      (∀ v ∈ gsupp J_re Ans (wireEval R_re.init (.cons x .nil)), Reach q v.2) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        ∀ v ∈ gsupp J_re Ans
-          (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))),
-        Fig8DFRMatch t v.1 ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1 ∧
-        ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits v.1).length ≤ ansG_in t ∧
-        ansPredIn t ((fig8SmCodecDF ℓ Pt).rdec t v.1) ∧ Reach k v.2) →
-      compFitsW w (aEnc ℓ Pt) Ans R_re.init (.cons x .nil) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil))) →
-      (∀ k s b, k ≤ q → Reach k s →
-        compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) →
-      WireQDom J_re Ans Q_dom (wireEval R_re.init (.cons x .nil)) →
-      (∀ k t s, k < q → Q_in t → Reach (k + 1) s →
-        WireQDom J_re Ans Q_dom
-          (wireEval R_re.handle (.cons s (.cons ((fig8SmCodecDF ℓ Pt).qenc t) .nil)))) →
-      (∀ k s b, k ≤ q → Reach k s →
-        WireQDom J_re Ans Q_dom (wireEval R_re.finish (.cons s (.cons b .nil)))) →
-      ∃ Inv : ℕ → RAMSnapshot T.r → Prop,
-        (RAMPhaseHaltsStepAt (sessPrimSpec ℓ Pt + Fig8DFG Pt ℓ) w T.initP T.tInit Q_init.qTotal
-          (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-          (fun aBits snap₀ => BitCodec.encode ((nativeWire ()).decodeOut aBits) = [] ∧ Inv q snap₀)
-          (RAMSnapshot.empty T.r) (BitCodec.encode x) ∧
-         RAMPhaseCanonQueriesWhere (sessPrimSpec ℓ Pt + Fig8DFG Pt ℓ) w qBufOK T.initP T.tInit
-          (ansBudgetSum bPrim ansG_out) (RAMSnapshot.empty T.r) (BitCodec.encode x) ∧
-         StagePhaseQBound (sessPrimSpec ℓ Pt) (Fig8DFG Pt ℓ) w bPrim ansG_out T.initP T.tInit Q_init
-          (RAMSnapshot.empty T.r) (BitCodec.encode x)) ∧
-        (∀ (fuel : ℕ) (snap : RAMSnapshot T.r), Inv (fuel + 1) snap →
-          ∀ gq : (Fig8DFG Pt ℓ).Domain, Q_in gq →
-            RAMPhaseHaltsStepAt (sessPrimSpec ℓ Pt + Fig8DFG Pt ℓ) w T.handleP T.tStep Q_step.qTotal
-              (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-              (fun outBits snap' =>
-                outBits.length ≤ ansG_in gq ∧
-                BitCodec.encode (⟨gq, (gameOf (Fig8DFG Pt ℓ)).decR gq outBits⟩ :
-                  Σ q', (Fig8DFG Pt ℓ).Range q') = BitCodec.encode gq ++ outBits ∧
-                ansPredIn gq ((gameOf (Fig8DFG Pt ℓ)).decR gq outBits) ∧ Inv fuel snap')
-              snap (BitCodec.encode gq) ∧
-            RAMPhaseCanonQueriesWhere (sessPrimSpec ℓ Pt + Fig8DFG Pt ℓ) w qBufOK T.handleP T.tStep
-              (ansBudgetSum bPrim ansG_out) snap (BitCodec.encode gq) ∧
-            StagePhaseQBound (sessPrimSpec ℓ Pt) (Fig8DFG Pt ℓ) w bPrim ansG_out T.handleP T.tStep
-              Q_step snap (BitCodec.encode gq)) ∧
-        (∀ (fuel : ℕ) (snap : RAMSnapshot T.r), Inv fuel snap → ∀ b : Bool,
-          RAMPhaseHaltsStepAt (sessPrimSpec ℓ Pt + Fig8DFG Pt ℓ) w T.finishP T.tFin Q_fin.qTotal
-            (bankSz w) (ansBudgetSum bPrim ansG_out) (fun s => ∀ a ∈ s, a < bankSz w)
-            (fun _ _ => True) snap [b] ∧
-          RAMPhaseCanonQueriesWhere (sessPrimSpec ℓ Pt + Fig8DFG Pt ℓ) w qBufOK T.finishP T.tFin
-            (ansBudgetSum bPrim ansG_out) snap [b] ∧
-          StagePhaseQBound (sessPrimSpec ℓ Pt) (Fig8DFG Pt ℓ) w bPrim ansG_out T.finishP T.tFin
-            Q_fin snap [b]) := by
-  intro hw0 qc f J_re BR E EC_re RL R_re Ans T Q_init Q_step Q_fin
-  have hPt := (ptBitsOf_spec hPtF).2
-  have hcapOp := fits_sessOpAnsCap (ℓ := ℓ) (fits_outerPrimCap hWin hℓ)
-  have hcapTag := fits_fig8DFAnsCap hWin hℓ hq32 hW
-  have hcapNat := fits_fig8CapNat hWin
-  have hqcOK := dfSessQueryCode_opCap_okOn (ℓ := ℓ) (Pt := Pt) (B := 35) (C := C) (K := K) (Dh := Dh)
+    Fig8LikePhasesClosedProp (ℓ := ℓ) (w := w) (n := n) (q := q)
+      (fig8SmCodecDF ℓ Pt) Fig8DFRMatch
+      (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q)
+      hWin C K Dh encPt encT decT lam (fig8SmDFWireBij ℓ Pt) qc
+      (dfChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) w (sessOpAnsCap ℓ) (fig8DFAnsCap ℓ q n) fig8CapNat) R₀
+      T.initP T.handleP T.finishP T.tInit T.tStep T.tFin
+      (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) xS outerDFXF
+      (outerDFTD ℓ n + (35 * R_re.init.cost + outerDFXI ℓ q) ≤ outerDFDelta ℓ n q)
+      (outerDFTD ℓ n + (35 * R_re.handle.cost + xS) ≤ outerDFDelta ℓ n q)
+      (outerDFTD ℓ n + (35 * R_re.finish.cost + outerDFXF) ≤ outerDFDelta ℓ n q)
+      bPrim ansG_in ansG_out := by
+  dsimp only; intro hNoChal
+  have hPt := (ptBitsOf_spec hPtF).2; have hcapOp := fits_sessOpAnsCap (ℓ := ℓ) (fits_outerPrimCap hWin hℓ)
+  have hcapTag := fits_fig8DFAnsCap hWin hℓ hq32 hW; have hcapNat := fits_fig8CapNat hWin
+  let hw0 := pos_of_ramWordWindow hWin
+  let BR := sessReSampWireBij ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt)
+    w hw0 (fig8SmDFWireBij ℓ Pt)
+  have hqcCC := dfSessQueryCode_opCap_canonClamp (ℓ := ℓ) (Pt := Pt) (B := 35) (C := C) (K := K) (Dh := Dh)
     (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hw0 hcapOp hcapTag hcapNat hLaw hPt
-    RAMMacros.none
-  have hqcCC := dfSessQueryCode_opCap_canonClamp (ℓ := ℓ) (Pt := Pt) (B := 35) (C := C) (K := K)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hw0 hcapOp hcapTag
-    hcapNat hLaw hPt
-  exact dynOuterDF_clamped_phases_core fig8DFG_sigma_split
+  exact dynOuterDF_phases_core fig8DFG_sigma_split
     (fun gq => by rcases gq with ((((_ | _) | _) | _) | _) | _ <;> exact ⟨none, by rw [encode_option_none_len]⟩)
-    hWin hLaw hPtF hℓ hW C K Dh encPt encT decT lam (fig8SmDFWireBij ℓ Pt) qc ⟨_, rfl⟩
-    (fig8DFAnsCap ℓ q n) R₀ xS hOps hbPrim_ne hbPrim_le hansG_lo hansG_hi
-    Ans (dfClampFn hw0 fig8CapNat) (dfAnsA₀_to_A_clamp hw0 hcapTag hcapNat)
-    (dfAnsA₀_eq_on_nonChal (sessOpAnsCap ℓ) (fig8DFAnsCap ℓ q n)) (dfClampFn_eq_on_nonChal hw0)
-    (fig8RedGenOK1_df_opCap hWin.1 hWin.2 hcapOp hcapTag hcapNat hLaw hPt R₀ hOps)
-    hqcOK hqcCC.1 hqcCC.2
-    (fun P_ht h1 h2 => dfSessExtCodeC_extOKCHaltOn_closed hWin hcapOp hcapTag hcapNat hLaw hPt
-      RAMMacros.none E P_ht h1 h2)
+    hWin hLaw hPtF hℓ hW C K Dh encPt encT decT lam (fig8SmDFWireBij ℓ Pt)
+    (dfSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) w hw0 (sessOpAnsCap ℓ) (fig8DFAnsCap ℓ q n) fig8CapNat)
+    ⟨_, rfl⟩
+    (fun g₀ x y => sessWireAnsA (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) (fig8SmDFWireBij ℓ Pt) (fig8DFAnsCap ℓ q n g₀) (.inr (.inr g₀)) x y)
+    R₀ xS hOps hbPrim_ne hbPrim_le (ansG_in := ansG_in) hansG_lo
+    (dfChalAnsA_opCap w (sessOpAnsCap ℓ) (fig8DFAnsCap ℓ q n) fig8CapNat)
+    (fun g₀ x' y' hS => shortAnsAt_le_sessWireAnsA hw0 fig8DFG_sigma_split (fig8SmDFWireBij ℓ Pt)
+      (WireIso.ofBij BR) (ansBudgetSum bPrim ansG_out) (.inr (.inr g₀)) (fig8DFAnsCap ℓ q n g₀) (hansG_hi g₀) x' y' hS)
+    (PSum.inr ⟨dfClampFn hw0 fig8CapNat, dfAnsA₀_to_A_clamp hw0 hcapTag hcapNat,
+      dfAnsA₀_eq_on_nonChal (sessOpAnsCap ℓ) (fig8DFAnsCap ℓ q n), dfClampFn_eq_on_nonChal hw0,
+      dfSessQueryCode_opCap_okOn (ℓ := ℓ) (Pt := Pt) (B := 35) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hw0 hcapOp hcapTag hcapNat hLaw hPt RAMMacros.none,
+      hqcCC.1, hNoChal⟩)
+    (fig8RedGenOK1_df_opCap hWin.1 hWin.2 hcapOp hcapTag hcapNat hLaw hPt R₀ hOps) hqcCC.2
+    (fun P_ht h1 h2 => dfSessExtCodeC_extOKCHaltOn_closed hWin hcapOp hcapTag hcapNat hLaw hPt RAMMacros.none _ P_ht h1 h2)
 
 /-! ## §4. Semantic `hQOutSem` Closers (`PrngG` & Clamped `FsG`) -/
 
@@ -2761,93 +1462,61 @@ theorem clamped_fs_hQOutSem {ℓ w n_red qep q qOut : ℕ} {Pt : Type}
           (fun qy => qy.isRight = true) qOut := by
   intro hw0 qc T
   let f := sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0
-  let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n_red)
-    (outerDFTS ℓ n_red q)
+  let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n_red) (outerDFTS ℓ n_red q)
   refine clamped_sess_hQOutSem_of_desSer hWin C K Dh encPt encT decT lam (fsaeadHeaderWireBij ℓ Pt)
     (fsaeadHeader_fwdU ℓ Pt) qc hPrim R_dyn cc (outerFB ℓ n_red) (outerHB ℓ n_red) outerDst
     (outerDFXI ℓ q) (outerDFXS ℓ n_red q) outerDFXF (outerDFDelta ℓ n_red q)
     (outerDFQinOf Pt ℓ w n_red) (sessQueryMaxF8 ℓ n_red) (sessFig8DFQPred ℓ n_red)
-    (fun _ ht => sessFig8DFQPred_to_outerDFQinOf hWin ht) T ?_ ?_ hEvalQOut
-  · change compileRedB 35 w _ _ _ _ = _
-    exact (compileRedB_reSampR f 35 w _ _ _ _).symm.trans
-      (congrArg _ (nativeRC_reSampR f _ _ _ _ _ _ _ _ _ _).symm)
-  · intro idA idB
-    let J_re := reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-      (fsaeadHeaderIface ℓ Pt)) f
-    let BR := sessReSampWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-      (fsaeadHeaderIface ℓ Pt) w hw0 (fsaeadHeaderWireBij ℓ Pt)
-    let _ := BR.domCodec; let _ := BR.pairCodec
-    let e := WireIso.ofBij BR
-    let E := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-      (fsaeadHeaderIface ℓ Pt) (fig8ToSessOps K decT R_dyn))
-    let Ans : AnsPred J_re := fsChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) w (sessOpAnsCap ℓ) (fsAnsCap ℓ q n_red) fsCapNat
-    let A₀ : AnsPred J_re := fsAnsA₀_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (sessOpAnsCap ℓ) (fsAnsCap ℓ q n_red)
-    let clFn := fsClampFn (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) hw0 fsCapNat
-    have hPt := (ptBitsOf_spec hPtF).2
-    have hcapOp := fits_sessOpAnsCap (ℓ := ℓ) (fits_outerPrimCap hWin hℓ)
-    have hcapTag := fits_fsAnsCap hWin hℓ hq32 hW
-    have hcapNat := fits_fsCapNat hWin
-    obtain ⟨Reach_dyn, hNat, hOutM, ⟨XS, hXS, hXS_le⟩, ⟨XF, hXF, hXF_le⟩, hFitsS, hFitsF⟩ :=
-      hNat6 idA idB
-    have hRB := hNat.toRB (by decide) (by have := hWin.2; omega)
-    obtain ⟨XI, hXI, hXI_le⟩ := hNat.xInit
-    have hGen : RedGenOK1 35 w RAMMacros.none (aEnc ℓ Pt) Ans E EC_re R_re :=
-      fig8RedGenOK1_fs_opCap hWin.1 hWin.2 hcapOp hcapTag hcapNat hLaw hPt R_dyn hOps
-    have hROps := reSamp_liftFig8_redOps f hOps
-    have hQFlat := reSamp_liftFig8_queriesIn_flat f R_dyn
-    have hExpr := fun {Γ' t'} (e' : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ' t')
-        he' => compileExpr_sessPureExtCode_ok hWin.1 (B := 35) (by decide)
-          (by have := hWin.2; omega) RAMMacros.none e' he'
-    have hSampOK := atomicSampCodeR_ok35' (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (I := J_re) (qc := BR.domCodec) (ac := BR.pairCodec) (M := RAMMacros.none) Ans hWin.1 rfl
-    have hqcOK := fsSessQueryCode_opCap_okOn (ℓ := ℓ) (Pt := Pt) (B := 35) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hw0 hcapOp hcapTag hcapNat hLaw hPt
-      RAMMacros.none
-    have hqcCC := fsSessQueryCode_opCap_canonClamp (ℓ := ℓ) (Pt := Pt) (B := 35) (C := C) (K := K)
-      (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hw0 hcapOp hcapTag
-      hcapNat hLaw hPt
-    have hEC_eq := reSampEC_sessBaseExtCodeC_eq (ℓ := ℓ) (Pt := Pt) w hw0 qc
-    have hEqNC : ∀ (g : J_re.Tag) (x' : (J_re.dom g).denote) (y' : (J_re.cod g).denote),
-        isNonChalTag g → (A₀ g x' y' ↔ Ans g x' y') :=
-      fsAnsA₀_eq_on_nonChal (ℓ := ℓ) (w := w) (capNat := fsCapNat) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (sessOpAnsCap ℓ)
-        (fsAnsCap ℓ q n_red)
-    have hIdNC : ∀ (g : J_re.Tag) (x' : (J_re.dom g).denote) (y' : (J_re.cod g).denote),
-        isNonChalTag g → clFn g x' y' = y' :=
-      fsClampFn_eq_on_nonChal (ℓ := ℓ) (capNat := fsCapNat) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hw0
-    have hNonChal := shortAnsAt_opCap_nonChal (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) hw0 fsG_sigma_split (fsaeadHeaderWireBij ℓ Pt)
-      hbPrim_le ansG_out
-    obtain ⟨hDSGI, hStepB, hFinB⟩ := outerDF_desSerOKG_3phases hWin hPtF hℓ hW
-      (fsaeadHeaderWireBij ℓ Pt) qc Ans R_dyn (outerDFXS ℓ n_red q) hGen ((idA, idB), ())
-      (outerDFQinOf Pt ℓ w n_red) (outerDFQinOf_hQin (Pt := Pt) (ℓ := ℓ) (w := w) (n := n_red))
-      hNat.layInit hNat.layStep hNat.layFin hNat.ΔInit hNat.ΔStep hNat.ΔFin Reach_dyn XI hXI XS hXS
-      XF hXF hOutM
-    refine ⟨Ans, A₀, clFn, Reach_dyn, XI, XS, XF, hIdNC, ?_, fsAnsA₀_to_A_clamp hw0 hcapTag hcapNat,
-      ecEq_clampOKOn_exprOn hEqNC hIdNC E EC_re _ _ hEC_eq hExpr hSampOK hqcOK hqcCC.1 le_rfl
-        hXI hROps.1 hQFlat.init (noChalInLoops_of_loopQueriesIn hNoChal.1),
-      ecEq_clampOKOn_exprOn hEqNC hIdNC E EC_re _ _ hEC_eq hExpr hSampOK hqcOK hqcCC.1 le_rfl
-        hXS hROps.2.1 hQFlat.handle (noChalInLoops_of_loopQueriesIn hNoChal.2.1),
-      ecEq_clampOKOn_exprOn hEqNC hIdNC E EC_re _ _ hEC_eq hExpr hSampOK hqcOK hqcCC.1 le_rfl
-        hXF hROps.2.2 hQFlat.finish (noChalInLoops_of_loopQueriesIn hNoChal.2.2),
-      hXI_le, hRB.fitsInit, hRB.reachInit, hDSGI,
-      fun k t snap s hk ht hinv hR =>
-        ⟨hXS_le k t s hk ht hR, hFitsS k t s hk ht hR, hRB.reachStep k s hk hR t ht,
-         desSerOKG_mono_gsupp (hStepB k hk snap s hinv hR t ht) fun p v hv ⟨hout, hinv'⟩ =>
-           let ⟨hm, hbnd⟩ := hOutM k t s hk ht hR v hv
-           ⟨(outerDFRMatch_pair_encode_and_len hLaw t v.1 p.1 hout hm hbnd).2.2, hinv'⟩⟩,
-      fun k snap s b hk hinv hR =>
-        ⟨hXF_le k s b hk hR, hFitsF k s b hk hR, hFinB k hk snap s hinv b⟩⟩
-    rintro (g₁ | (g₂ | g₀)) x' y' hS
-    · exact hNonChal.1 g₁ x' y' hS
-    · exact hNonChal.2 g₂ x' y' hS
-    · exact shortAnsAt_le_sessWireAnsA hw0 fsG_sigma_split (fsaeadHeaderWireBij ℓ Pt) e
-        (ansBudgetSum bPrim ansG_out) (.inr (.inr g₀)) (fsAnsCap ℓ q n_red g₀) (hansG_hi g₀) x' y' hS
+    (fun _ ht => sessFig8DFQPred_to_outerDFQinOf hWin ht) T
+    (compileDynOuterDFRedAtXS_eq_and_tSum (n := n_red) (q := q) (xS := outerDFXS ℓ n_red q)
+      hw0 C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) qc R_dyn).1 ?_ hEvalQOut
+  intro idA idB
+  let J_re := reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)) f
+  let BR := sessReSampWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0 (fsaeadHeaderWireBij ℓ Pt)
+  let _ := BR.domCodec; let _ := BR.pairCodec; let e := WireIso.ofBij BR
+  let E := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w; let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
+  let R_re := reSampR f (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) (fig8ToSessOps K decT R_dyn))
+  let Ans : AnsPred J_re := fsChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w (sessOpAnsCap ℓ) (fsAnsCap ℓ q n_red) fsCapNat
+  let A₀ : AnsPred J_re := fsAnsA₀_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (sessOpAnsCap ℓ) (fsAnsCap ℓ q n_red)
+  let clFn := fsClampFn (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hw0 fsCapNat
+  have hPt := (ptBitsOf_spec hPtF).2; have hcapOp := fits_sessOpAnsCap (ℓ := ℓ) (fits_outerPrimCap hWin hℓ)
+  have hcapTag := fits_fsAnsCap hWin hℓ hq32 hW; have hcapNat := fits_fsCapNat hWin
+  obtain ⟨Reach_dyn, hNat, hOutM, ⟨XS, hXS, hXS_le⟩, ⟨XF, hXF, hXF_le⟩, hFitsS, hFitsF⟩ := hNat6 idA idB
+  have hRB := hNat.toRB (by decide) (by have := hWin.2; omega); obtain ⟨XI, hXI, hXI_le⟩ := hNat.xInit
+  have hGen := fig8RedGenOK1_fs_opCap (K := K) (decT := decT) hWin.1 hWin.2 hcapOp hcapTag hcapNat hLaw hPt R_dyn hOps
+  have hROps := reSamp_liftFig8_redOps f hOps; have hQFlat := reSamp_liftFig8_queriesIn_flat f R_dyn
+  have hExpr := fun {Γ' t'} (e' : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ' t') he' =>
+    compileExpr_sessPureExtCode_ok hWin.1 (B := 35) (by decide) (by have := hWin.2; omega) RAMMacros.none e' he'
+  have hSampOK := atomicSampCodeR_ok35' (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+    (I := J_re) (qc := BR.domCodec) (ac := BR.pairCodec) (M := RAMMacros.none) Ans hWin.1 rfl
+  have hqcOK := fsSessQueryCode_opCap_okOn (ℓ := ℓ) (Pt := Pt) (B := 35) (C := C) (K := K) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hw0 hcapOp hcapTag hcapNat hLaw hPt RAMMacros.none
+  have hqcCC := fsSessQueryCode_opCap_canonClamp (ℓ := ℓ) (Pt := Pt) (B := 35) (C := C) (K := K) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hw0 hcapOp hcapTag hcapNat hLaw hPt
+  have hEC_eq := reSampEC_sessBaseExtCodeC_eq (ℓ := ℓ) (Pt := Pt) w hw0 qc
+  have hEqNC : ∀ g x' y', isNonChalTag g → (A₀ g x' y' ↔ Ans g x' y') :=
+    fsAnsA₀_eq_on_nonChal (sessOpAnsCap ℓ) (fsAnsCap ℓ q n_red)
+  have hIdNC : ∀ g x' y', isNonChalTag g → clFn g x' y' = y' := fsClampFn_eq_on_nonChal hw0
+  have hNonChal := shortAnsAt_opCap_nonChal (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    hw0 fsG_sigma_split (fsaeadHeaderWireBij ℓ Pt) hbPrim_le ansG_out
+  obtain ⟨hDSGI, hStepB, hFinB⟩ := outerDF_desSerOKG_3phases hWin hPtF hℓ hW (fsaeadHeaderWireBij ℓ Pt) qc Ans R_dyn
+    (outerDFXS ℓ n_red q) hGen ((idA, idB), ()) (outerDFQinOf Pt ℓ w n_red)
+    (outerDFQinOf_hQin (Pt := Pt) (ℓ := ℓ) (w := w) (n := n_red))
+    hNat.layInit hNat.layStep hNat.layFin hNat.ΔInit hNat.ΔStep hNat.ΔFin Reach_dyn XI hXI XS hXS XF hXF hOutM
+  refine ⟨Ans, A₀, clFn, Reach_dyn, XI, XS, XF, hIdNC, ?_, fsAnsA₀_to_A_clamp hw0 hcapTag hcapNat,
+    ecEq_clampOKOn_exprOn hEqNC hIdNC E EC_re _ _ hEC_eq hExpr hSampOK hqcOK hqcCC.1 le_rfl hXI hROps.1 hQFlat.init (noChalInLoops_of_loopQueriesIn hNoChal.1),
+    ecEq_clampOKOn_exprOn hEqNC hIdNC E EC_re _ _ hEC_eq hExpr hSampOK hqcOK hqcCC.1 le_rfl hXS hROps.2.1 hQFlat.handle (noChalInLoops_of_loopQueriesIn hNoChal.2.1),
+    ecEq_clampOKOn_exprOn hEqNC hIdNC E EC_re _ _ hEC_eq hExpr hSampOK hqcOK hqcCC.1 le_rfl hXF hROps.2.2 hQFlat.finish (noChalInLoops_of_loopQueriesIn hNoChal.2.2),
+    hXI_le, hRB.fitsInit, hRB.reachInit, hDSGI,
+    fun k t snap s hk ht hinv hR => ⟨hXS_le k t s hk ht hR, hFitsS k t s hk ht hR, hRB.reachStep k s hk hR t ht,
+      desSerOKG_mono_gsupp (hStepB k hk snap s hinv hR t ht) fun p v hv ⟨hout, hinv'⟩ =>
+        let ⟨hm, hbnd⟩ := hOutM k t s hk ht hR v hv
+        ⟨(outerDFRMatch_pair_encode_and_len hLaw t v.1 p.1 hout hm hbnd).2.2, hinv'⟩⟩,
+    fun k snap s b hk hinv hR => ⟨hXF_le k s b hk hR, hFitsF k s b hk hR, hFinB k hk snap s hinv b⟩⟩
+  rintro (g₁ | (g₂ | g₀)) x' y' hS
+  · exact hNonChal.1 g₁ x' y' hS
+  · exact hNonChal.2 g₂ x' y' hS
+  · exact shortAnsAt_le_sessWireAnsA hw0 fsG_sigma_split (fsaeadHeaderWireBij ℓ Pt) e
+      (ansBudgetSum bPrim ansG_out) (.inr (.inr g₀)) (fsAnsCap ℓ q n_red g₀) (hansG_hi g₀) x' y' hS
 
 end Computational.Proofs.WordRAM.Session.BankedSessionSpecsS4DFCore

@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bug-Injection Catalogs | libsignal Formal Verification</title>
-  <meta name="description" content="Standalone HTML catalogs for the historical libsignal vulnerabilities (2 proved Cheval '26 + 2 open CV2F* CCS '26), synthetic spec-audit mutants (17 Symbolic + 5 Computational boundary), and spec-blind natural mutants (46 evaluated) used to audit our libsignal ARM64 verification theorems.">
+  <meta name="description" content="Standalone HTML catalogs for the historical libsignal vulnerabilities (4 proved: 2 Cheval '26 + 2 CV2F* CCS '26), synthetic spec-audit mutants (17 Symbolic + 5 Computational boundary), and spec-blind natural mutants (46 evaluated) used to audit our libsignal ARM64 verification theorems.">
   <style>
     :root {
       --bg-canvas: #f7f8fa;
@@ -204,8 +204,8 @@
 
     <div class="summary-strip" aria-label="Suite summary metrics">
       <div class="stat">
-        <span class="stat-num">31 Proved</span>
-        <span class="stat-label">Total <code>0 sorry</code> ELF disproofs (2 historical + 17 synthetic + 12 natural)</span>
+        <span class="stat-num">33 Proved</span>
+        <span class="stat-label">Total <code>0 sorry</code> ELF disproofs (4 historical + 17 synthetic + 12 natural)</span>
       </div>
       <div class="stat">
         <span class="stat-num">17 + 5</span>
@@ -225,15 +225,15 @@
       <a class="catalog-card" href="historical/index.html">
         <div class="card-top">
           <span class="pill pill-accent">Real Upstream CVEs</span>
-          <span class="pill pill-verified">2 Proved + 2 Open</span>
+          <span class="pill pill-verified">4 / 4 Proved</span>
         </div>
-        <h2>Historical Upstream Bugs (2 + 2)</h2>
+        <h2>Historical Upstream Bugs (4)</h2>
         <p>
           Standalone walkthroughs with ported <code>v0.105.4</code> Rust diffs, concrete CLI witness
-          traces, and specification diagrams for the two proved Cheval, Jacomme, and Richards (2026)
-          disproofs&mdash;<code>SmallSubgroup</code> (<code>5293caa6</code>) and
-          <code>WeakState</code> (<code>cd361186</code>)&mdash;plus the two open CV2F&starf; CCS &rsquo;26
-          UKS entries&mdash;<code>WrongReceiverUks</code> (<code>98794de7</code>) and
+          traces, and specification diagrams for all four proved historical disproofs: the two Cheval,
+          Jacomme, and Richards (2026) bugs&mdash;<code>SmallSubgroup</code> (<code>5293caa6</code>)
+          and <code>WeakState</code> (<code>cd361186</code>)&mdash;and the two CV2F&starf; CCS &rsquo;26
+          UKS bugs&mdash;<code>WrongReceiverUks</code> (<code>98794de7</code>) and
           <code>WrongSenderUks</code> (<code>81afdfe2</code>).
         </p>
         <div class="card-meta">
@@ -282,7 +282,7 @@
     <section class="note-box" aria-label="Lean proofs and build pipeline">
       <h3>Complete Lean Proof Index &amp; Replay Pipeline</h3>
       <p>
-        All 31 kernel-proved ELF-direct disproofs (<code>&not; SignalSessionSecure mutantCliElfBytes</code>,
+        All 33 kernel-proved ELF-direct disproofs (<code>&not; SignalSessionSecure mutantCliElfBytes</code>,
         <code>0 sorry</code>, standard Lean axioms only) and their machine-free specification halves,
         non-vacuity checks, and stock-link replay workflow are indexed in
         <code>BugInjection/README.md</code> and <code>BugInjection/PIPELINE.md</code>.

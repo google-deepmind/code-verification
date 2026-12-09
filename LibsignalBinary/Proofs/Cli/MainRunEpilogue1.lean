@@ -37,7 +37,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRunEpilogue1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails Reaches ReachesAt MachineRegs CalleeSavedPreserved
   regsOwn StackBelow stackBelow_free_uninit
   emp ptsTo ptsToU64 ptsToUninit ptsTo_nil ptsToUninit_add
@@ -45,7 +45,7 @@ open Carbon (
   sepExists_intro sepConj_assoc sepConj_mono_left
   pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
@@ -345,8 +345,8 @@ theorem reaches_open_vec_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     Reaches onExit pc P post := by
   refine Reaches.mono_pre (Entails.trans hperm
     (sepConj_mono_left R (rustVecU8Own_open_slice block hdrPtr .full bs))) ?_
-  rw [Carbon.sepExists_sepConj_left]; apply Reaches.exists_left; intro cap
-  rw [Carbon.sepExists_sepConj_left]; apply Reaches.exists_left; intro bufPtr
+  rw [AtomSep.sepExists_sepConj_left]; apply Reaches.exists_left; intro cap
+  rw [AtomSep.sepExists_sepConj_left]; apply Reaches.exists_left; intro bufPtr
   rw [sepConj_assoc]; apply Reaches.pure_left
   rintro ⟨hhdr, hle, hc63, hne, hbnd, _⟩
   exact reaches_vecTail_to_raw block cap bufPtr bs hle hne hbnd
@@ -367,7 +367,7 @@ theorem reaches_open_boxSlice_raw {onExit : ProcessOutcome → Prop} {pc : BitVe
     Reaches onExit pc P post := by
   refine Reaches.mono_pre hperm ?_
   unfold RustBoxSliceOwn
-  rw [Carbon.sepExists_sepConj_left]; apply Reaches.exists_left; intro bufPtr
+  rw [AtomSep.sepExists_sepConj_left]; apply Reaches.exists_left; intro bufPtr
   rw [sepConj_assoc]; apply Reaches.pure_left
   rintro ⟨hhdr, hlen63, hne, hbnd⟩
   have hk' := hk bufPtr hhdr hlen63 hne hbnd
@@ -638,7 +638,7 @@ theorem run_err_cleanup_2c54_at {onExit : ProcessOutcome → Prop} {pl : LinkPla
   rw [hrb]
   sym_branch hcbzB
   · have hb0 : bCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hcbzB
-    subst hb0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]
+    subst hb0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]
     sym_bind_regs rbA
     exact Reaches.mono_pre (by sep_perm)
       (run_err_cleanup_2c68_at m rb0 rbA spF storesPtr pPtr pCap st' pa sa remCap

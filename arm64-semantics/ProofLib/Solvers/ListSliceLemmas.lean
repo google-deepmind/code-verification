@@ -36,7 +36,7 @@ register_simp_attr list_solve_elem
 
 public section
 
-namespace Carbon.Solvers
+namespace AtomSep.Solvers
 
 universe u v
 
@@ -152,7 +152,7 @@ theorem list_ne_nil_of_len_pos {α : Type u} {xs : List α} (h : 0 < xs.length) 
 theorem split_decidable (p q : Prop) [Decidable p] (h1 : p → q) (h2 : ¬p → q) : q :=
   if h : p then h1 h else h2 h
 
-/-! ## 2. Bridges from Standard `List` / `Carbon.Pure` Operations to `sliceSeg` -/
+/-! ## 2. Bridges from Standard `List` / `AtomSep.Pure` Operations to `sliceSeg` -/
 
 theorem take_eq_sliceSeg {α : Type u} (xs : List α) (n : Nat) :
     xs.take n = sliceSeg xs 0 n := by
@@ -172,22 +172,22 @@ theorem len_extract_eq {α : Type u} (xs : List α) (s e : Nat) :
   rw [extract_eq_sliceSeg, sliceSeg_length]
 
 theorem readSlice_eq_sliceSeg (bs : List (BitVec 8)) (off len : Nat) :
-    Carbon.Pure.readSlice bs off len = sliceSeg bs off len :=
+    AtomSep.Pure.readSlice bs off len = sliceSeg bs off len :=
   rfl
 
 theorem writeSlice_eq_append (bs : List (BitVec 8)) (off : Nat) (patch : List (BitVec 8)) :
-    Carbon.Pure.writeSlice bs off patch =
+    AtomSep.Pure.writeSlice bs off patch =
       bs.take off ++ (patch ++ bs.drop (off + patch.length)) := by
-  simp [Carbon.Pure.writeSlice, List.append_assoc]
+  simp [AtomSep.Pure.writeSlice, List.append_assoc]
 
 theorem readSlice_length_uncond (bs : List (BitVec 8)) (off len : Nat) :
-    (Carbon.Pure.readSlice bs off len).length = min len (bs.length - off) := by
-  simp [Carbon.Pure.readSlice]
+    (AtomSep.Pure.readSlice bs off len).length = min len (bs.length - off) := by
+  simp [AtomSep.Pure.readSlice]
 
 theorem writeSlice_length_uncond (bs : List (BitVec 8)) (off : Nat) (patch : List (BitVec 8)) :
-    (Carbon.Pure.writeSlice bs off patch).length =
+    (AtomSep.Pure.writeSlice bs off patch).length =
       min off bs.length + patch.length + (bs.length - (off + patch.length)) := by
-  simp [Carbon.Pure.writeSlice]; omega
+  simp [AtomSep.Pure.writeSlice]; omega
 
 theorem set_eq_slices_of_lt {α : Type u} (xs : List α) {i : Nat} (v : α) (h : i < xs.length) :
     xs.set i v = xs.take i ++ ([v] ++ xs.drop (i + 1)) := by
@@ -433,26 +433,26 @@ theorem getD_replicate_of_ge {α : Type u} (n : Nat) (v d : α) (i : Nat) (h : n
 theorem leBytes16_word16OfBytesLE_seg {xs : List (BitVec 8)} {off : Nat}
     (h : off + 2 ≤ xs.length) :
     Arm64.leBytes16 (Arm64.word16OfBytesLE xs off) = sliceSeg xs off 2 :=
-  Carbon.Pure.leBytes16_word16OfBytesLE h
+  AtomSep.Pure.leBytes16_word16OfBytesLE h
 
 theorem leBytes32_word32OfBytesLE_seg {xs : List (BitVec 8)} {off : Nat}
     (h : off + 4 ≤ xs.length) :
     Arm64.leBytes32 (Arm64.word32OfBytesLE xs off) = sliceSeg xs off 4 :=
-  Carbon.Pure.leBytes32_word32OfBytesLE h
+  AtomSep.Pure.leBytes32_word32OfBytesLE h
 
 theorem leBytes64_word64OfBytesLE_seg {xs : List (BitVec 8)} {off : Nat}
     (h : off + 8 ≤ xs.length) :
     Arm64.leBytes64 (Arm64.word64OfBytesLE xs off) = sliceSeg xs off 8 :=
-  Carbon.Pure.leBytes64_word64OfBytesLE h
+  AtomSep.Pure.leBytes64_word64OfBytesLE h
 
 theorem leBytes128_word128OfBytesLE_seg {xs : List (BitVec 8)} {off : Nat}
     (h : off + 16 ≤ xs.length) :
     Arm64.leBytes128 (Arm64.word128OfBytesLE xs off) = sliceSeg xs off 16 :=
-  Carbon.Pure.leBytes128_word128OfBytesLE h
+  AtomSep.Pure.leBytes128_word128OfBytesLE h
 
 theorem bytesOfWordLE_wordOfBytesLE_seg {xs : List (BitVec 8)} {off : Nat}
     (h : off + 4 ≤ xs.length) :
     Arm64.Obj.bytesOfWordLE (Arm64.Obj.wordOfBytesLE xs off) = sliceSeg xs off 4 :=
-  Carbon.Pure.bytesOfWordLE_wordOfBytesLE h
+  AtomSep.Pure.bytesOfWordLE_wordOfBytesLE h
 
-end Carbon.Solvers
+end AtomSep.Solvers

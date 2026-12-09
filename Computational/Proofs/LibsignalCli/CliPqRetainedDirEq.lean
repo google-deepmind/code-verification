@@ -1018,7 +1018,7 @@ theorem cliPqReceive_dir_eq_proj {S : SignalPqxdh.Setup} {l l' : Nat}
                   hrun, ha_dir, ha_proj]
                 rcases pqRecvWhisperModel W st body rc with _ | (_ | ⟨st', out⟩) <;> rfl
           · have hnp : c.head? ≠ some wirePrekey := fun hc => by simp [hc] at hpk
-            have hrun := (hCli st hwf).2.2.2.2 c rc hclen hwh hnp
+            have hrun := (hCli st hwf).2.2.2.2.1 c rc hclen hwh hnp
             by_cases hc_cap : c.length > stdinCapBytes <;> {
               simp only [hc_cap, ↓reduceIte] at hrun
               rw [hinp_dir, hinp_proj, hrun]
@@ -1055,7 +1055,7 @@ theorem cliPqReceive_dir_eq_proj {S : SignalPqxdh.Setup} {l l' : Nat}
                   rcases ha with ⟨rfl, rfl, rfl⟩
                   exact ⟨x, g', hst' ▸ hwf', hp, rfl, hpaths, by rw [hst']⟩
           · have hnp : c.head? ≠ some wirePrekey := fun hc => by simp [hc] at hpk
-            have hrun := (hCli st hwf).2.2.2.2 c rc hclen hwh hnp
+            have hrun := (hCli st hwf).2.2.2.2.1 c rc hclen hwh hnp
             by_cases hc_cap : c.length > stdinCapBytes <;> {
               simp only [hc_cap, ↓reduceIte] at hrun
               rw [hinp_dir, hrun] at ha
@@ -1069,6 +1069,71 @@ theorem cliPqReceive_dir_eq_proj {S : SignalPqxdh.Setup} {l l' : Nat}
       dsimp only
       rcases hdec : bhDecodePreKeyMsgE c with _ | m
       ·
+        by_cases hmal : bhMalformedPreKeyForBob (!s.bin.bytes.isEmpty) bi.hdr c = true
+        · rw [hmal]
+          simp only [↓reduceIte]
+          apply wrapCall
+          rcases hInv with rfl | ⟨x, g, hwf, habk, hp, hbytes, hpaths, hdir⟩
+          · set d0 := cliPqxdhDirBobBeforeAccept bi sigs
+            have hwf0 := wfPq_cliPqDirB0_ret W bi sigs
+            have hraw_eq : cliPqDirRaw W (cliPqDirOf bi sigs (cliPartyStateB0 W bi sigs).bin)
+                (cliPartyStateB0 W bi sigs).bin.bytes = encodeDir W d0 := by
+              simp only [cliPqDirOf, cliPartyStateB0, List.isEmpty_nil, ↓reduceIte, hraw]
+              exact cliPqDirRawSpec_nil_eq_encodeDir W d0
+            obtain ⟨body, hc_eq, hrej⟩ := pksmRejectedAt_of_bhMalformedPreKeyForBob (st := d0)
+              hmal (fun _ => rfl) (fun h => by simp [cliPartyStateB0] at h)
+            have hbody : body.length < 2 ^ 32 := by rw [hc_eq] at hclen; simp at hclen; omega
+            have hinp_dir : cliPqDirInputs (cliPartyStateB0 W bi sigs).dir
+                (.recv (partyAddress (cliPartyStateB0 W bi sigs).bin.party.other)) []
+                (HMAC.keyToBytes32 rc) c = pqRecvInputs W d0 (wirePrekey :: body) rc := by
+              simp [cliPqDirInputs, pqRecvInputs, pqInputs, cliPartyStateB0, d0,
+                cliPqxdhDirBobBeforeAccept, hc_eq]
+            have hinp_proj : cliPqInputs W (cliPqDirOf bi sigs (cliPartyStateB0 W bi sigs).bin)
+                (cliPartyStateB0 W bi sigs).bin.bytes
+                (.recv (partyAddress (cliPartyStateB0 W bi sigs).bin.party.other)) []
+                (HMAC.keyToBytes32 rc) c = pqRecvInputs W d0 (wirePrekey :: body) rc := by
+              unfold cliPqInputs
+              rw [hraw_eq]
+              simp [pqRecvInputs, pqInputs, cliPartyStateB0, d0,
+                cliPqxdhDirBobBeforeAccept, hc_eq]
+            have hrun := (hCli d0 hwf0).2.2.2.2.2 body rc hbody hrej
+            by_cases hc_cap : (wirePrekey :: body).length > stdinCapBytes <;> {
+              simp only [hc_cap, ↓reduceIte] at hrun
+              apply cliPqRecv_of_after_eq c rc
+              · rw [hinp_dir, hinp_proj, hrun]; rfl
+              · intro dir' recB pt ep' ha; rw [hinp_dir, hrun] at ha; cases ha }
+          · obtain ⟨hp1, _, _, _, _, _⟩ := cliPqDirB1_props_ret bi sigs
+            set d1 := cliPqxdhDirBobAfterAccept bi sigs
+            set st : PqParty := { d1 with session := some (x, g) }
+            have hne_emp : s.bin.bytes.isEmpty = false := by
+              rw [hbytes]; exact encodeRecordX_isEmpty_eq_false (fun _ => x) g
+            obtain ⟨body, hc_eq, hrej⟩ := pksmRejectedAt_of_bhMalformedPreKeyForBob (st := st)
+              hmal (fun h => by simp [hne_emp] at h) (fun _ x0 g0 hsess => by
+                rcases Option.some.inj hsess with ⟨rfl, rfl⟩
+                obtain ⟨⟨g₀, hR, _, hgs⟩, _, _⟩ := hwf.1 x g rfl
+                exact ⟨habk, by rw [← hgs, (reachPq_invCli hR).sessionVersion_eq]; rfl⟩)
+            have hbody : body.length < 2 ^ 32 := by rw [hc_eq] at hclen; simp at hclen; omega
+            have hraw_eq : cliPqDirRaw W (cliPqDirOf bi sigs s.bin) s.bin.bytes = encodeDir W st := by
+              simp only [cliPqDirOf, hp, hbytes, encodeRecordX_isEmpty_eq_false,
+                Bool.false_eq_true, ↓reduceIte, hraw]
+              exact cliPqDirRawSpec_encodeRecordX_eq_encodeDir W d1 x g
+            have hstP : st.party = .B := hp1
+            have hinp_dir : cliPqDirInputs s.dir (.recv (partyAddress s.bin.party.other)) []
+                (HMAC.keyToBytes32 rc) c = pqRecvInputs W st (wirePrekey :: body) rc := by
+              simp [cliPqDirInputs, pqRecvInputs, pqInputs, hdir, hp, hstP, hc_eq]
+            have hinp_proj : cliPqInputs W (cliPqDirOf bi sigs s.bin) s.bin.bytes
+                (.recv (partyAddress s.bin.party.other)) [] (HMAC.keyToBytes32 rc) c =
+                pqRecvInputs W st (wirePrekey :: body) rc := by
+              simp [cliPqInputs, pqRecvInputs, pqInputs, hraw_eq, hp, hstP, hc_eq]
+            have hrun := (hCli st hwf).2.2.2.2.2 body rc hbody hrej
+            by_cases hc_cap : (wirePrekey :: body).length > stdinCapBytes <;> {
+              simp only [hc_cap, ↓reduceIte] at hrun
+              apply cliPqRecv_of_after_eq c rc
+              · rw [hinp_dir, hinp_proj, hrun]; rfl
+              · intro dir' recB pt ep' ha; rw [hinp_dir, hrun] at ha; cases ha }
+        simp only [Bool.not_eq_true] at hmal
+        rw [hmal]
+        simp only [Bool.false_eq_true, ↓reduceIte]
         by_cases hemp : (s.bin.bytes.isEmpty || s.bin.epochs.epoch == 0) = true
         · simp [hemp]
         · simp only [Bool.not_eq_true] at hemp
@@ -3013,7 +3078,7 @@ theorem cliStepLocalSM_step_proj {S : SignalPqxdh.Setup} {l : Nat} {Pt : Type}
   · cases p with
     | A =>
       dsimp only [Dir.cliStepLocalSM, Dir.cliStepLocalSMM, cliStepLocalSM]
-      by_cases hd : (bhDecodePreKeyMsgE c).isSome = true
+      by_cases hd : (c.head? == some wirePrekey) = true
       · simp only [hd, ↓reduceIte, StateT.run_pure, map_pure, Prod.map_apply, id_eq,
           support_pure, Set.mem_singleton_iff]
         exact ⟨trivial, fun _ hz => hz ▸ hInv⟩
@@ -3025,6 +3090,22 @@ theorem cliStepLocalSM_step_proj {S : SignalPqxdh.Setup} {l : Nat} {Pt : Type}
           bhPartneredInTransitA true bi.meA.regId bi.hdr c (mapSt CliPartyState.bin gs) =
             bhPartneredInTransitA true bi.meA.regId bi.hdr c gs := rfl
       rw [hit_eq]
+      by_cases hmal : bhMalformedPreKeyForBob im.bobAccepted bi.hdr c = true
+      · simp only [hmal, ↓reduceIte]
+        obtain ⟨hstep_eq, hstep_inv⟩ :=
+          cliRunStdSM_step_proj hCli hl qep decT encT cds kst hInv i bi im gs hbi higs
+            (.inl (.inr (.B, c)))
+        constructor
+        · rw [StateT.run_bind, StateT.run_bind, StateT.run_bind, StateT.run_bind]
+          simp only [StateT.run_pure, bind_pure_comp, Functor.map_map]
+          rw [← hstep_eq, Functor.map_map]
+          rfl
+        · intro z hz
+          rw [StateT.run_bind, StateT.run_bind] at hz
+          simp only [StateT.run_pure, bind_pure_comp, support_map, Set.mem_image] at hz
+          rcases hz with ⟨w, hw, rfl⟩
+          exact hstep_inv w hw
+      simp only [Bool.not_eq_true] at hmal; rw [hmal]; simp only [Bool.false_eq_true, ↓reduceIte]
       by_cases hb : (!im.bobAccepted) = true
       · simp only [hb, ↓reduceIte, StateT.run_pure, map_pure, Prod.map_apply, id_eq,
           support_pure, Set.mem_singleton_iff]

@@ -51,8 +51,7 @@ open Symbolic.Swarm.TRREF.SpqrSemOf (bytesToVec)
       if r.withOpk then [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))] else []
     kyberOneTime := []
     kyberLastResort := if p = r.alice then [] else
-      [(r.kpkId, ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)),
-        bytesToVec 3168 (r.kyberSecB.drop 1),
+      [(r.kpkId, ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)), bytesToVec 3168 (r.kyberSecB.drop 1),
         bytesToVec 64 (r.opaqueBytes (setupPublic r 7)), 0⟩, [])] }
 
 theorem pqDirInv_init {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
@@ -84,8 +83,7 @@ theorem pqDirInv_init {interp : ExternInterpretation} {P : PEParams} {r : Protoc
     simp only [↓reduceIte, cliTextBytes_eq_signalTextBytes, addrOf_eq_addrE, peerNameOf_eq_nameE_other,
       hidA, IdentityKey.serialize, PublicKey.serialize, djbKey, ecKey, hpidA,
       List.map_nil, List.flatten_nil, List.append_nil, List.cons_append, List.nil_append]; rfl
-  · refine ⟨rfl, rfl, rfl, fun h => absurd h.symm hr.1, fun _ => ?_,
-      (fun _ _ hs => by cases hs), ?_⟩
+  · refine ⟨rfl, rfl, rfl, fun h => absurd h.symm hr.1, fun _ => ?_, (fun _ _ hs => by cases hs), ?_⟩
     · refine ⟨by simp [initPqParty, hr.1.symm], rfl, ?_, ⟨[], by simp [initPqParty, hr.1.symm],
         by simp, by simp⟩⟩
       cases hop : r.withOpk
@@ -105,8 +103,7 @@ theorem pqDirInv_init {interp : ExternInterpretation} {P : PEParams} {r : Protoc
         simp only [cliTextBytes_eq_signalTextBytes, addrOf_eq_addrE, peerNameOf_eq_nameE_other,
           hidB, IdentityKey.serialize, PublicKey.serialize, djbKey, ecKey, hpidB]; rfl
       have hspk_eq : CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure.encode
-          ⟨r.spkId, ecKey (pubBytes interp (secretBytes r 2)), secretBytes r 2,
-            r.opaqueBytes (setupPublic r 5), 0⟩ =
+          ⟨r.spkId, ecKey (pubBytes interp (secretBytes r 2)), secretBytes r 2, r.opaqueBytes (setupPublic r 5), 0⟩ =
           signedRecordBytes P.C r.spkId
             ⟨bytesToVec 32 (secretBytes r 2), bytesToVec 64 (r.opaqueBytes (setupPublic r 5)), 0⟩ := by
         unfold signedRecordBytes
@@ -115,8 +112,7 @@ theorem pqDirInv_init {interp : ExternInterpretation} {P : PEParams} {r : Protoc
           ⟨r.kpkId, DY.Libsignal.Composed.Refinement.kyberKey (r.opaqueBytes (setupPublic r 6)),
             DY.Libsignal.Composed.Refinement.kyberKey (r.kyberSecB.drop 1),
             r.opaqueBytes (setupPublic r 7), 0⟩ =
-          kyberRecordBytes r.kpkId
-            ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)),
+          kyberRecordBytes r.kpkId ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)),
              bytesToVec 3168 (r.kyberSecB.drop 1),
              bytesToVec 64 (r.opaqueBytes (setupPublic r 7)), 0⟩ := by
         unfold kyberRecordBytes CryptoVerification.E2E.kyberKey
@@ -283,13 +279,11 @@ theorem filesOf_clear_session_encodeDirFor (P : PEParams) {aA aB : Address}
 
 theorem pqPartyInvFor_clear_same {interp : ExternInterpretation} {P : PEParams}
     {aA aB : Address} {r : ProtocolSetup} {accepted : List HwBytes} {p : Participant}
-    {st : PqParty} {d : DirectorySnapshot}
-    (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
+    {st : PqParty} {d : DirectorySnapshot} (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
     (h : PqPartyInvFor interp P aA aB r accepted p st d) :
     PqPartyInvFor interp P aA aB r accepted p { st with session := none }
       (fun path => if SamePath path (sessionPathOfPair r.alice aA aB p) then none else d path) := by
-  refine ⟨h.party_eq, h.me_eq, h.peerId_eq, h.alice_stores, h.bob_stores,
-    (fun _ _ hs => by cases hs), ?_⟩
+  refine ⟨h.party_eq, h.me_eq, h.peerId_eq, h.alice_stores, h.bob_stores, (fun _ _ hs => by cases hs), ?_⟩
   rw [h.dir_eq, sessionPathOfPair_eq_sessionFile, ← h.party_eq]
   exact filesOf_clear_session_encodeDirFor P hv st
 
@@ -326,8 +320,7 @@ theorem pqDirInv_clear {interp : ExternInterpretation} {P : PEParams} {r : Proto
           exact pqPartyInv_clear_same hB
         · rw [hbo] at hB
           rcases hB with ⟨d₀, hB₀, hag⟩
-          have hd_eq :
-              (fun path => if SamePath path (sessionPathOf r r.bob) then none else t.dirs r.bob path) =
+          have hd_eq : (fun path => if SamePath path (sessionPathOf r r.bob) then none else t.dirs r.bob path) =
               (fun path => if SamePath path (sessionPathOf r r.bob) then none else d₀ path) := by
             funext path
             cases hsp : SamePath path (sessionPathOf r r.bob)

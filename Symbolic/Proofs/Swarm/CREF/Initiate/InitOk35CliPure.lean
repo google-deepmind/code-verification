@@ -42,22 +42,22 @@ open DY.Libsignal.TripleRatchet (x25519LowOrder)
 open DY.Libsignal.HwEvents (MachineEvent)
 open CryptoProofLib.Refinement (ExternInterpretation)
 
+open Symbolic.Swarm.Leaves.IC12Stage1MP (runTrace_snoc)
+
 /-- External primitive laws required by `session_initiate` (`ExternContractsHoldCli`). -/
 abbrev PureExternContracts (interp : ExternInterpretation) : Prop :=
   ExternCryptoLawsHold interp ∧ X25519PubCanonical interp ∧ X25519TorsionShiftsRejected interp
 
 theorem ini_opkChoice (interpretation : ExternInterpretation) (hext : PureExternContracts interpretation) (r : ProtocolSetup) (hwf : ProtocolSetupWF r)
     {S : OpaqueSymbolSemantics} (who : List Participant) (g : Ghost) (ms : List Move) (acc : List MachineEvent)
-    (bundle : HwBytes) (ds : List HwBytes)
-    (hm : MatchedPrefix interpretation r S who g ms acc)
+    (bundle : HwBytes) (ds : List HwBytes) (hm : MatchedPrefix interpretation r S who g ms acc)
     (hhon : HonestBundle interpretation r bundle) (hok : IniOkBin bundle ds) :
     ∃ (ms_opk : List Move) (oi : Option Nat) (opk : Option DY.Bytes),
       (ms_opk = [] ∨ ∃ t, ms_opk = [.attackerSend t] ∧ t.AttackerKnows (runTraceMoves r ms)) ∧
       MatchedPrefix interpretation r S who g (ms ++ ms_opk) acc ∧
       NetOpt (runTraceMoves r (ms ++ ms_opk)) oi opk ∧
       (opk.all fun o => !x25519LowOrder o) = true ∧
-      ∀ g' : Ghost, g'.addr = g.addr →
-        (∀ i j, i < (runTraceMoves r (ms ++ ms_opk)).length → g'.σ i j = g.σ i j) →
+      ∀ g' : Ghost, g'.addr = g.addr → (∀ i j, i < (runTraceMoves r (ms ++ ms_opk)).length → g'.σ i j = g.σ i j) →
         PreKeyBundleLayoutMatches interpretation S g' bundle
           (received (runTraceMoves r (ms ++ ms_opk)) ([14, 15, 20, 21] ++ oi.toList)) := by
   have hNe : r.alice ≠ r.bob := hwf.1
@@ -88,10 +88,8 @@ theorem ini_opkChoice (interpretation : ExternInterpretation) (hext : PureExtern
           rfl
         · intro g' haddr hσ
           have hC' := compat_of_sigma_eq_lt hNe (ms ++ []) hm.1 haddr hσ
-          rw [received_setupHandles_some r (ms ++ []) hNe
-            (runTrace_getMessageSentAt_25 r (ms ++ []) hNe hWith)]
-          refine ⟨bundleCore_of_honestBundle interpretation r hNe _ g' hC' bundle hhon hok.bundle_len,
-            h1, ?_⟩
+          rw [received_setupHandles_some r (ms ++ []) hNe (runTrace_getMessageSentAt_25 r (ms ++ []) hNe hWith)]
+          refine ⟨bundleCore_of_honestBundle interpretation r hNe _ g' hC' bundle hhon hok.bundle_len, h1, ?_⟩
           rw [gamma_setupPublic_8 interpretation r hNe hWith _ g' hC', ← hBytes]
           exact hslice
       · let opkTerm := DY.X25519.x25519Variant (setupPublic r 8) (keyVariation opkBytes)
@@ -99,24 +97,21 @@ theorem ini_opkChoice (interpretation : ExternInterpretation) (hext : PureExtern
         have hknows : opkTerm.AttackerKnows (runTraceMoves r ms) :=
           attackerKnows_x25519Variant_opkPub r ms hNe hWith (keyVariation opkBytes)
         have hreach' : (runTraceMoves r (ms ++ ms_opk)).Reachable reachability := by
-          rw [Symbolic.Swarm.Leaves.IC12Stage1MP.runTrace_snoc]
+          rw [runTrace_snoc]
           exact attackerSend_reachable hreach_ms hknows
         have hsent : (runTraceMoves r (ms ++ ms_opk)).getMessageSentAt (runTraceMoves r ms).length =
             some opkTerm := by
-          rw [Symbolic.Swarm.Leaves.IC12Stage1MP.runTrace_snoc]
+          rw [runTrace_snoc]
           exact getMessageSentAt_attackerSend _ _
-        refine ⟨ms_opk, some (runTraceMoves r ms).length, some opkTerm,
-          Or.inr ⟨opkTerm, rfl, hknows⟩,
+        refine ⟨ms_opk, some (runTraceMoves r ms).length, some opkTerm, Or.inr ⟨opkTerm, rfl, hknows⟩,
           Symbolic.Swarm.Leaves.IC12Stage1MP.matchedPrefix_attackerSend hm hreach', ?_, ?_, ?_⟩
-        · simp only [ms_opk, NetOpt, Symbolic.Swarm.Leaves.IC12Stage1MP.runTrace_snoc,
-            Symbolic.Swarm.Leaves.IC12Stage1MP.attackerSend_next]
+        · simp only [ms_opk, NetOpt, runTrace_snoc, Symbolic.Swarm.Leaves.IC12Stage1MP.attackerSend_next]
           exact at?_append_self _ _
         · simp [Option.all, opkTerm, x25519LowOrder_x25519Variant_opkPub r hNe hWith]
         · intro g' haddr hσ
           have hC' := compat_of_sigma_eq_lt hNe (ms ++ ms_opk) hm.1 haddr hσ
           rw [received_setupHandles_some r (ms ++ ms_opk) hNe hsent]
-          refine ⟨bundleCore_of_honestBundle interpretation r hNe _ g' hC' bundle hhon hok.bundle_len,
-            h1, ?_⟩
+          refine ⟨bundleCore_of_honestBundle interpretation r hNe _ g' hC' bundle hhon hok.bundle_len, h1, ?_⟩
           dsimp only [opkTerm]
           rw [gamma_x25519Variant_opkPub hEq hPubCanon hwf hWith _ g' hC' hlen32 huOf]
           exact hslice
@@ -125,25 +120,21 @@ theorem ini_opkChoice (interpretation : ExternInterpretation) (hext : PureExtern
       have hknows : opkTerm.AttackerKnows (runTraceMoves r ms) :=
         attackerKnows_compHwLit opkBytes (runTraceMoves r ms)
       have hreach' : (runTraceMoves r (ms ++ ms_opk)).Reachable reachability := by
-        rw [Symbolic.Swarm.Leaves.IC12Stage1MP.runTrace_snoc]
+        rw [runTrace_snoc]
         exact attackerSend_reachable hreach_ms hknows
-      have hsent : (runTraceMoves r (ms ++ ms_opk)).getMessageSentAt (runTraceMoves r ms).length =
-          some opkTerm := by
-        rw [Symbolic.Swarm.Leaves.IC12Stage1MP.runTrace_snoc]
+      have hsent : (runTraceMoves r (ms ++ ms_opk)).getMessageSentAt (runTraceMoves r ms).length = some opkTerm := by
+        rw [runTrace_snoc]
         exact getMessageSentAt_attackerSend _ _
-      refine ⟨ms_opk, some (runTraceMoves r ms).length, some opkTerm,
-        Or.inr ⟨opkTerm, rfl, hknows⟩,
+      refine ⟨ms_opk, some (runTraceMoves r ms).length, some opkTerm, Or.inr ⟨opkTerm, rfl, hknows⟩,
         Symbolic.Swarm.Leaves.IC12Stage1MP.matchedPrefix_attackerSend hm hreach', ?_, ?_, ?_⟩
-      · simp only [ms_opk, NetOpt, Symbolic.Swarm.Leaves.IC12Stage1MP.runTrace_snoc,
-          Symbolic.Swarm.Leaves.IC12Stage1MP.attackerSend_next]
+      · simp only [ms_opk, NetOpt, runTrace_snoc, Symbolic.Swarm.Leaves.IC12Stage1MP.attackerSend_next]
         exact at?_append_self _ _
       · dsimp only [Option.all, opkTerm, compHwLit]
         rw [hlowLit]; rfl
       · intro g' haddr hσ
         have hC' := compat_of_sigma_eq_lt hNe (ms ++ ms_opk) hm.1 haddr hσ
         rw [received_setupHandles_some r (ms ++ ms_opk) hNe hsent]
-        refine ⟨bundleCore_of_honestBundle interpretation r hNe _ g' hC' bundle hhon hok.bundle_len,
-          h1, ?_⟩
+        refine ⟨bundleCore_of_honestBundle interpretation r hNe _ g' hC' bundle hhon hok.bundle_len, h1, ?_⟩
         dsimp only [opkTerm]
         rw [gamma_compHwLit]
         exact hslice

@@ -896,6 +896,8 @@ mod tests {
             },
             arg_count: 0,
             ret_count: 0,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }
@@ -910,6 +912,8 @@ mod tests {
             },
             arg_count: 0,
             ret_count: 0,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }

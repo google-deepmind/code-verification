@@ -60,7 +60,7 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk CodeAtomLoaded Dfrac Entails GName
   RODataAtomLoaded Reaches SepPersistent SepProp StackBelow
   pers_dup ptsTo ptsToU8 ptsToUninit
@@ -69,7 +69,7 @@ open Carbon (
   sepConj_mono_left sepConj_mono_right
   sepExists_elim sepExists_intro
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost
@@ -91,7 +91,7 @@ open LibsignalBinary.Proofs.Spqr.BundleLoadedCtx (SpqrFullLoadedCtx)
 open LibsignalBinary.Proofs.LinkBase (
   CliAllLoadedCtx LibsignalCliFullPlacement LibsignalCliStaticLoaded
 )
-open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2)
+open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2OnExit cliMkMallocngGib2)
 open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (CliSpqrSendLoadedCtx allocFormatInnerSym)
 open LibsignalBinary.Proofs.Cli.SpqrSendExtDeps (CliSpqrSendBudgets allocFmtFormatInnerErrSpec)
 open LibsignalBinary.Proofs.Cli.LinkBudgets (cliSpqrSendBudgets)
@@ -118,8 +118,10 @@ open LibsignalBinary.Proofs.Cli.LinkExtProtocol3d (
   reallocPhysCost_le_2120500 reallocSlotsCost_le_36 stringRecvAt_to_doubleOwn
 )
 open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (
-  cliStartupPlacement_of_full panicHookExtraPlacement_of_full
-  staticLoaded_to_panicHookExtra staticLoaded_to_runtime
+  CliNonProtocolLoaded CliNonProtocolNoMlKemLoaded cliStartupPlacement_of_full
+  libsignalCliStaticLoaded_to_nonProtocol nonProtocol_to_noMlKem
+  noMlKem_to_cliAll noMlKem_to_panicHook noMlKem_to_panicHookExtra
+  noMlKem_to_runtime noMlKem_to_spqrFull panicHookExtraPlacement_of_full
 )
 open LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt1 (
   allocCliStringVtableAtom allocCliStringWriteStrAtom allocCliWriteStrStack
@@ -545,6 +547,66 @@ theorem alloc_fmt_format_inner_err_ok {onExit : ProcessOutcome → Prop} {pl : L
           hbw)
   exact hfi rb B.fmtInnerStack hsp (Nat.le_refl _)
 
+/-- `onExit`-polymorphic `CliNonProtocolNoMlKemLoaded` variant of `cli_spqr_fmt_inner_err_bounded_ok`. -/
+theorem cli_spqr_fmt_inner_err_bounded_of_nonProtocolNoMlKem {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat}
+    {phdrBytes tdataBytes : List (BitVec 8)}
+    (hfull : LibsignalCliFullPlacement pl entryAddr)
+    (hrt : RuntimeSatisfiesModule pl)
+    (hplRtFmt : CliRuntimeFmtPlacement pl)
+    (i : Inputs) (sp0 : BitVec 64) (γ : GName)
+    {ctx : SepProp} [SepPersistent ctx]
+    (hstat : ctx ⊢ CliNonProtocolNoMlKemLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hctxRtFmt : ctx ⊢ CliRuntimeFmtCtx pl)
+    (hm : ctx ⊢ (cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ).Ctx)
+    (piecesPtr argsPtr errPtr sretPtr : BitVec 64) (dqErr : Dfrac) (err : Error) (pa sa : Nat)
+    (hpieces : piecesPtr = pl.atomAddr str1_1_off567Atom.id)
+    (herr_len : match err with | .invalidParams msg => msg.toUTF8.data.toList.length ≤ 1048576 | _ => True) :
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr allocFormatInnerSym) ctx
+      (allocFmtFormatInnerErrSpec pl m.Heap m.Block piecesPtr argsPtr errPtr sretPtr dqErr err
+        pa sa cliSpqrSendBudgets.fmtInnerPhys cliSpqrSendBudgets.fmtInnerSlots
+        cliSpqrSendBudgets.fmtInnerStack) := by
+  dsimp only
+  have hspqr : ctx ⊢ SpqrFullLoadedCtx pl := noMlKem_to_spqrFull hstat
+  have hcli : ctx ⊢ CliAllLoadedCtx pl := noMlKem_to_cliAll hstat
+  exact alloc_fmt_format_inner_err_ok
+    (cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ) cliSpqrSendBudgets
+    piecesPtr argsPtr errPtr sretPtr dqErr err pa sa hpieces herr_len
+    ⟨by change 64 ≤ 4960; decide, by change 4880 ≤ 4960; decide⟩
+    (by decide) (by decide)
+    (by change 1024 + 4880 + (144 + Nat.max 64 4960) ≤ cliSpqrSendBudgets.fmtInnerStack
+        dsimp [cliSpqrSendBudgets]; decide)
+    hplRtFmt hrt hfull.spqrFull.errorFmt (Entails.trans hspqr (by unfold SpqrFullLoadedCtx; sep_cancel))
+    hfull.panicHook (panicHookExtraPlacement_of_full hfull) (noMlKem_to_runtime hstat)
+    hctxRtFmt (noMlKem_to_panicHook hstat)
+    (noMlKem_to_panicHookExtra hstat) (Entails.trans hcli (by unfold CliAllLoadedCtx; sep_cancel)) hm
+
+/-- `CliNonProtocolLoaded` variant of `cli_spqr_fmt_inner_err_bounded_ok`. -/
+theorem cli_spqr_fmt_inner_err_bounded_of_nonProtocol {pl : LinkPlacement}
+    {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat}
+    {phdrBytes tdataBytes : List (BitVec 8)}
+    (hfull : LibsignalCliFullPlacement pl entryAddr)
+    (hrt : RuntimeSatisfiesModule pl)
+    (hplRtFmt : CliRuntimeFmtPlacement pl)
+    (i : Inputs) (Q : Outcome → Prop) (sp0 : BitVec 64) (γ : GName)
+    {ctx : SepProp} [SepPersistent ctx]
+    (hstat : ctx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hctxRtFmt : ctx ⊢ CliRuntimeFmtCtx pl)
+    (hm : ctx ⊢ (cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ).Ctx)
+    (piecesPtr argsPtr errPtr sretPtr : BitVec 64) (dqErr : Dfrac) (err : Error) (pa sa : Nat)
+    (hpieces : piecesPtr = pl.atomAddr str1_1_off567Atom.id)
+    (herr_len : match err with | .invalidParams msg => msg.toUTF8.data.toList.length ≤ 1048576 | _ => True) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr allocFormatInnerSym) ctx
+      (allocFmtFormatInnerErrSpec pl m.Heap m.Block piecesPtr argsPtr errPtr sretPtr dqErr err
+        pa sa cliSpqrSendBudgets.fmtInnerPhys cliSpqrSendBudgets.fmtInnerSlots
+        cliSpqrSendBudgets.fmtInnerStack) :=
+  cli_spqr_fmt_inner_err_bounded_of_nonProtocolNoMlKem hfull hrt hplRtFmt i sp0 γ
+    (nonProtocol_to_noMlKem hstat) hctxRtFmt hm piecesPtr argsPtr errPtr sretPtr dqErr err pa sa
+    hpieces herr_len
+
 /-- Concrete `.gib2` CLI contract for `alloc::fmt::format::format_inner` on
 `Cli.str1_1_off567Atom` (`"post-quantum ratchet send error: {e}"`) with `.invalidParams msg`
 bounded by `1,048,576` UTF-8 bytes under `CliRuntimeFmtCtx` + `CliRuntimeFmtPlacement`
@@ -568,20 +630,9 @@ theorem cli_spqr_fmt_inner_err_bounded_ok {pl : LinkPlacement}
     AbiCallOk onExit (pl.symAddr allocFormatInnerSym) ctx
       (allocFmtFormatInnerErrSpec pl m.Heap m.Block piecesPtr argsPtr errPtr sretPtr dqErr err
         pa sa cliSpqrSendBudgets.fmtInnerPhys cliSpqrSendBudgets.fmtInnerSlots
-        cliSpqrSendBudgets.fmtInnerStack) := by
-  dsimp only
-  have hspqr : ctx ⊢ SpqrFullLoadedCtx pl := Entails.trans hstat (by unfold LibsignalCliStaticLoaded; sep_cancel)
-  have hcli : ctx ⊢ CliAllLoadedCtx pl := Entails.trans hstat (by unfold LibsignalCliStaticLoaded; sep_cancel)
-  exact alloc_fmt_format_inner_err_ok
-    (cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ) cliSpqrSendBudgets
-    piecesPtr argsPtr errPtr sretPtr dqErr err pa sa hpieces herr_len
-    ⟨by change 64 ≤ 4960; decide, by change 4880 ≤ 4960; decide⟩
-    (by decide) (by decide)
-    (by change 1024 + 4880 + (144 + Nat.max 64 4960) ≤ cliSpqrSendBudgets.fmtInnerStack
-        dsimp [cliSpqrSendBudgets]; decide)
-    hplRtFmt hrt hfull.spqrFull.errorFmt (Entails.trans hspqr (by unfold SpqrFullLoadedCtx; sep_cancel))
-    hfull.panicHook (panicHookExtraPlacement_of_full hfull) (staticLoaded_to_runtime hstat)
-    hctxRtFmt (Entails.trans hstat (by unfold LibsignalCliStaticLoaded; sep_cancel))
-    (staticLoaded_to_panicHookExtra hstat) (Entails.trans hcli (by unfold CliAllLoadedCtx; sep_cancel)) hm
+        cliSpqrSendBudgets.fmtInnerStack) :=
+  cli_spqr_fmt_inner_err_bounded_of_nonProtocol hfull hrt hplRtFmt i Q sp0 γ
+    (libsignalCliStaticLoaded_to_nonProtocol hstat) hctxRtFmt hm piecesPtr argsPtr errPtr sretPtr
+    dqErr err pa sa hpieces herr_len
 
 end LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt

@@ -17,6 +17,7 @@ public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvMemoP
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvMemoDagWalkSend -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvMemoTrace -- proof-setup: allow-public-import
 import BugInjection.Proofs.Spec.RealPrims.NoCollision
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvSpqrRealCertDefs
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert0
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert1
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert2
@@ -26,6 +27,8 @@ import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert6
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert7
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert8
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert9
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert10
 import DyLeanLemmas.DY.Bytes.Basic
 
 /-!
@@ -83,22 +86,28 @@ open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealLi
    spqrSendMsgHybrid spqrSendMsgHybrid_eq_real spqrSendStateHybrid spqrSendStateHybrid_eq_real)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert0
   (bob3_ck2_ok bob3_recv_ok hr_recv_0_ok hr_send_0_ok hr_recv_1_ok hr_send_1_ok hr_recv_2_ok hr_send_2_ok hr_recv_3_ok hr_send_3_ok hr_recv_4_ok hr_send_4_ok hr_recv_5_ok hr_send_5_ok hr_recv_6_ok hr_send_6_ok hr_recv_7_ok hr_send_7_ok hr_recv_8_ok hr_send_8_ok hr_recv_9_ok hr_send_9_ok initA2B_ok initB2A_ok send0_step_ok send1_step_ok)
+open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCertDefs
+  (ownKeyOrExtra ownKeyRange_trans ownKey_of_range)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert1
-  (ownKey_fast_5 ownKey_fast_7 ownKey_fast_9)
+  (ownKey_fast_5 ownKey_fast_7)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert2
-  (ownKey_fast_11 ownKey_fast_13)
+  (ownKey_fast_9 ownKey_fast_11)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert3
-  (ownKey_fast_15)
+  (ownKey_fast_13)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert4
-  (ownKey_fast_17)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert5
-  (ownKey_fast_19)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert6
   (ownKey_fast_21)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert7
-  (ownKey_fast_23)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert8
+open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert5
+  (ownKey_range_23_lo)
+open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert6
   (ownKey_fast_24)
+open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert7
+  (ownKey_fast_15)
+open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert8
+  (ownKey_fast_17)
+open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert9
+  (ownKey_fast_19)
+open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert10
+  (ownKey_range_23_hi)
 
 export Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealExtra
   (extraOwnSaltFor)
@@ -328,14 +337,14 @@ private noncomputable def ownKeyAtOk (k : Nat) : Bool :=
     | none => false
 
 private theorem ownKeyAtOk_of_c1 {k : Nat}
-    (h : ∀ {i : Nat}, i < k → RecvSpqrRealCert1.ownKeyOrExtra k i = true) :
+    (h : ∀ {i : Nat}, i < k → ownKeyOrExtra k i = true) :
     ownKeyAtOk k = true := by
   unfold ownKeyAtOk
   rw [allSpqrBytes24_eq]
   apply List.all_eq_true.mpr
   intro i hi
   have hf := h (List.mem_range.mp hi)
-  unfold RecvSpqrRealCert1.ownKeyOrExtra ownKeyItemHybrid at hf
+  unfold ownKeyOrExtra ownKeyItemHybrid at hf
   simp only [Bool.or_eq_true] at hf ⊢
   rcases hf with hany | hex
   · left
@@ -349,173 +358,22 @@ private theorem ownKeyAtOk_of_c1 {k : Nat}
       simp only [he] at hex ⊢
       rwa [bytesEq_eq_beq] at hex
 
-private theorem ownKeyAtOk_of_c2 {k : Nat}
-    (h : ∀ {i : Nat}, i < k → RecvSpqrRealCert2.ownKeyOrExtra k i = true) :
-    ownKeyAtOk k = true := by
-  unfold ownKeyAtOk
-  rw [allSpqrBytes24_eq]
-  apply List.all_eq_true.mpr
-  intro i hi
-  have hf := h (List.mem_range.mp hi)
-  unfold RecvSpqrRealCert2.ownKeyOrExtra ownKeyItemHybrid at hf
-  simp only [Bool.or_eq_true] at hf ⊢
-  rcases hf with hany | hex
-  · left
-    obtain ⟨s_id, hmem, hbeq⟩ := List.any_eq_true.mp hany
-    refine List.any_eq_true.mpr ⟨s_id, hmem, ?_⟩
-    rwa [bytesEq_eq_beq] at hbeq
-  · right
-    cases he : extraOwnSaltFor k with
-    | none => simp only [he] at hex; cases hex
-    | some eb =>
-      simp only [he] at hex ⊢
-      rwa [bytesEq_eq_beq] at hex
-
-private theorem ownKeyAtOk_of_c3 {k : Nat}
-    (h : ∀ {i : Nat}, i < k → RecvSpqrRealCert3.ownKeyOrExtra k i = true) :
-    ownKeyAtOk k = true := by
-  unfold ownKeyAtOk
-  rw [allSpqrBytes24_eq]
-  apply List.all_eq_true.mpr
-  intro i hi
-  have hf := h (List.mem_range.mp hi)
-  unfold RecvSpqrRealCert3.ownKeyOrExtra ownKeyItemHybrid at hf
-  simp only [Bool.or_eq_true] at hf ⊢
-  rcases hf with hany | hex
-  · left
-    obtain ⟨s_id, hmem, hbeq⟩ := List.any_eq_true.mp hany
-    refine List.any_eq_true.mpr ⟨s_id, hmem, ?_⟩
-    rwa [bytesEq_eq_beq] at hbeq
-  · right
-    cases he : extraOwnSaltFor k with
-    | none => simp only [he] at hex; cases hex
-    | some eb =>
-      simp only [he] at hex ⊢
-      rwa [bytesEq_eq_beq] at hex
-
-private theorem ownKeyAtOk_of_c4 {k : Nat}
-    (h : ∀ {i : Nat}, i < k → RecvSpqrRealCert4.ownKeyOrExtra k i = true) :
-    ownKeyAtOk k = true := by
-  unfold ownKeyAtOk
-  rw [allSpqrBytes24_eq]
-  apply List.all_eq_true.mpr
-  intro i hi
-  have hf := h (List.mem_range.mp hi)
-  unfold RecvSpqrRealCert4.ownKeyOrExtra ownKeyItemHybrid at hf
-  simp only [Bool.or_eq_true] at hf ⊢
-  rcases hf with hany | hex
-  · left
-    obtain ⟨s_id, hmem, hbeq⟩ := List.any_eq_true.mp hany
-    refine List.any_eq_true.mpr ⟨s_id, hmem, ?_⟩
-    rwa [bytesEq_eq_beq] at hbeq
-  · right
-    cases he : extraOwnSaltFor k with
-    | none => simp only [he] at hex; cases hex
-    | some eb =>
-      simp only [he] at hex ⊢
-      rwa [bytesEq_eq_beq] at hex
-
-private theorem ownKeyAtOk_of_c5 {k : Nat}
-    (h : ∀ {i : Nat}, i < k → RecvSpqrRealCert5.ownKeyOrExtra k i = true) :
-    ownKeyAtOk k = true := by
-  unfold ownKeyAtOk
-  rw [allSpqrBytes24_eq]
-  apply List.all_eq_true.mpr
-  intro i hi
-  have hf := h (List.mem_range.mp hi)
-  unfold RecvSpqrRealCert5.ownKeyOrExtra ownKeyItemHybrid at hf
-  simp only [Bool.or_eq_true] at hf ⊢
-  rcases hf with hany | hex
-  · left
-    obtain ⟨s_id, hmem, hbeq⟩ := List.any_eq_true.mp hany
-    refine List.any_eq_true.mpr ⟨s_id, hmem, ?_⟩
-    rwa [bytesEq_eq_beq] at hbeq
-  · right
-    cases he : extraOwnSaltFor k with
-    | none => simp only [he] at hex; cases hex
-    | some eb =>
-      simp only [he] at hex ⊢
-      rwa [bytesEq_eq_beq] at hex
-
-private theorem ownKeyAtOk_of_c6 {k : Nat}
-    (h : ∀ {i : Nat}, i < k → RecvSpqrRealCert6.ownKeyOrExtra k i = true) :
-    ownKeyAtOk k = true := by
-  unfold ownKeyAtOk
-  rw [allSpqrBytes24_eq]
-  apply List.all_eq_true.mpr
-  intro i hi
-  have hf := h (List.mem_range.mp hi)
-  unfold RecvSpqrRealCert6.ownKeyOrExtra ownKeyItemHybrid at hf
-  simp only [Bool.or_eq_true] at hf ⊢
-  rcases hf with hany | hex
-  · left
-    obtain ⟨s_id, hmem, hbeq⟩ := List.any_eq_true.mp hany
-    refine List.any_eq_true.mpr ⟨s_id, hmem, ?_⟩
-    rwa [bytesEq_eq_beq] at hbeq
-  · right
-    cases he : extraOwnSaltFor k with
-    | none => simp only [he] at hex; cases hex
-    | some eb =>
-      simp only [he] at hex ⊢
-      rwa [bytesEq_eq_beq] at hex
-
-private theorem ownKeyAtOk_of_c7 {k : Nat}
-    (h : ∀ {i : Nat}, i < k → RecvSpqrRealCert7.ownKeyOrExtra k i = true) :
-    ownKeyAtOk k = true := by
-  unfold ownKeyAtOk
-  rw [allSpqrBytes24_eq]
-  apply List.all_eq_true.mpr
-  intro i hi
-  have hf := h (List.mem_range.mp hi)
-  unfold RecvSpqrRealCert7.ownKeyOrExtra ownKeyItemHybrid at hf
-  simp only [Bool.or_eq_true] at hf ⊢
-  rcases hf with hany | hex
-  · left
-    obtain ⟨s_id, hmem, hbeq⟩ := List.any_eq_true.mp hany
-    refine List.any_eq_true.mpr ⟨s_id, hmem, ?_⟩
-    rwa [bytesEq_eq_beq] at hbeq
-  · right
-    cases he : extraOwnSaltFor k with
-    | none => simp only [he] at hex; cases hex
-    | some eb =>
-      simp only [he] at hex ⊢
-      rwa [bytesEq_eq_beq] at hex
-
-private theorem ownKeyAtOk_of_c8 {k : Nat}
-    (h : ∀ {i : Nat}, i < k → RecvSpqrRealCert8.ownKeyOrExtra k i = true) :
-    ownKeyAtOk k = true := by
-  unfold ownKeyAtOk
-  rw [allSpqrBytes24_eq]
-  apply List.all_eq_true.mpr
-  intro i hi
-  have hf := h (List.mem_range.mp hi)
-  unfold RecvSpqrRealCert8.ownKeyOrExtra ownKeyItemHybrid at hf
-  simp only [Bool.or_eq_true] at hf ⊢
-  rcases hf with hany | hex
-  · left
-    obtain ⟨s_id, hmem, hbeq⟩ := List.any_eq_true.mp hany
-    refine List.any_eq_true.mpr ⟨s_id, hmem, ?_⟩
-    rwa [bytesEq_eq_beq] at hbeq
-  · right
-    cases he : extraOwnSaltFor k with
-    | none => simp only [he] at hex; cases hex
-    | some eb =>
-      simp only [he] at hex ⊢
-      rwa [bytesEq_eq_beq] at hex
+private theorem ownKey_fast_23 {i : Nat} (hi : i < 23) : ownKeyOrExtra 23 i = true :=
+  ownKey_of_range (ownKeyRange_trans ownKey_range_23_lo ownKey_range_23_hi) hi
 
 private theorem ownKeys_spqr_ok : whisperOrReplayIndices.all ownKeyAtOk = true := by
   simp only [whisperOrReplayIndices, List.all_cons, List.all_nil, Bool.and_true,
     ownKeyAtOk_of_c1 ownKey_fast_5,
     ownKeyAtOk_of_c1 ownKey_fast_7,
     ownKeyAtOk_of_c1 ownKey_fast_9,
-    ownKeyAtOk_of_c2 ownKey_fast_11,
-    ownKeyAtOk_of_c2 ownKey_fast_13,
-    ownKeyAtOk_of_c3 ownKey_fast_15,
-    ownKeyAtOk_of_c4 ownKey_fast_17,
-    ownKeyAtOk_of_c5 ownKey_fast_19,
-    ownKeyAtOk_of_c6 ownKey_fast_21,
-    ownKeyAtOk_of_c7 ownKey_fast_23,
-    ownKeyAtOk_of_c8 ownKey_fast_24]
+    ownKeyAtOk_of_c1 ownKey_fast_11,
+    ownKeyAtOk_of_c1 ownKey_fast_13,
+    ownKeyAtOk_of_c1 ownKey_fast_15,
+    ownKeyAtOk_of_c1 ownKey_fast_17,
+    ownKeyAtOk_of_c1 ownKey_fast_19,
+    ownKeyAtOk_of_c1 ownKey_fast_21,
+    ownKeyAtOk_of_c1 ownKey_fast_23,
+    ownKeyAtOk_of_c1 ownKey_fast_24]
 
 /-! ## 3. Unconditional `gamma'` & `gamma` Bridges via `mlkemFastHybrid` -/
 

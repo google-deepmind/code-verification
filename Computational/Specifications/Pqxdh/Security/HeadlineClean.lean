@@ -13,32 +13,12 @@ public import Computational.Specifications.Complexity.InSec
 public import Computational.Specifications.Pqxdh.Security.AbstractInSec
 
 /-!
-# Clean Modular One-Key PQXDH Security Statements (Lemma 1)
+# One-Key PQXDH Scenario, Budgets, and Security Predicates (Lemma 1)
 
-**Trusted: the statement.** Layer 2 & Layer 3 clean modular specification for Lemma 1
-(`PqxdhKeyIndSecure`, `PqxdhAuth1KeySecure`, `PqxdhCorrectAndSecure`), unfolded directly by
-`SignalPqxdh.Security.headlineδ` in `Computational/Theorems/Lemmas.lean`. Its import closure
-contains only `Complexity/*`, `Assumptions/*`, `Pqxdh/*`, `MainSecurity/*`,
-`LibsignalBinary/Specifications/*`, and Mathlib/VCVio — nothing from `ReductionDsl/` or `Proofs/`.
-
-## Structure
-
-* **Cryptographic scenario (`PqxdhScenario`):** bundles `SetupFits32 S`, the abstract primitive
-  tuple `P`, the KEM decapsulation-failure bound `δ_kem` (`DEV-PQ21`), `CryptoWellFormedPrimitivesδ`,
-  `SpqrOutBounded`, and `KemDeltaCorrect` into one self-documenting record.
-* **Machine requirements & reduction overhead (`pqxdhKeyIndMachineReq`, `pqxdhAuthMachineReq`,
-  `PqxdhKeyIndOverhead`, `PqxdhAuth1KeyOverhead`):** isolates the Word-RAM parameters (`single`
-  bank cap `2 ^ (w - 4)`, wire floor `ramWireMin` / `authWireMin`, wire ceiling `ramWireMax`,
-  transdichotomous addressability, split-aware `pqxdhTimeH`, and linked advice `pqxdhDescH`).
-* **One-screen Layer 3 headlines (`≤ 15` lines each):** `PqxdhKeyIndSecureAt`,
-  `PqxdhAuth1KeySecureAt`, `PqxdhCorrectAndSecureAt`, and their `PqxdhAdvice.default`
-  instantiations (`2 ^ 27` / `2 ^ 30` bits), capturing both random-oracle-HKDF key
-  indistinguishability (`DEV-PQ14`) and unpartnered first-message payload privacy/authentication
-  (`DEV-C5`).
-* **Kernel-checked zero-drift equivalences (`std3`-only):** `pqxdhKeyIndSecureAt_iff_abstract`,
-  `pqxdhAuth1KeySecureAt_iff_abstract`, and `pqxdhCorrectAndSecure_iff_abstract`
-  (`Computational/Proofs/IntermediateSpecs/LegacyHeadlines/HeadlineEquiv.lean`) prove exact logical
-  equivalence with the retired monolithic statement.
+**Trusted: the statement.** Supporting scenario, machine-requirement, reduction-overhead, and
+parameterized security definitions for Lemma 1 (`PqxdhScenario`, `pqxdhKeyIndMachineReq`,
+`pqxdhAuthMachineReq`, `PqxdhKeyIndSecureAt`, `PqxdhAuth1KeySecureAt`, `PqxdhCorrectAndSecureAt`),
+used by `Computational/Specifications/Pqxdh/Security/ReadableHeadline.lean`.
 -/
 
 @[expose] public section
@@ -53,10 +33,8 @@ open SignalPqxdh SignalPqxdh.Security
 
 /-! ## 1. Cryptographic scenario, machine requirements, and reduction overhead -/
 
-/-- Well-formed classical (`-D DH`) PQXDH cryptographic instantiation at setup `S`: bundles the
-32-bit setup capacity bound, abstract primitives `P`, KEM decapsulation-failure bound `δ_kem`
-(`DEV-PQ21`), cryptographic well-formedness, unguarded SPQR output growth bound, and
-`δ_kem`-correctness. -/
+/-- Well-formed PQXDH cryptographic instantiation at setup `S` in the classical DH regime, bundling
+primitives, KEM decapsulation-failure bound `δ_kem` (`DEV-PQ21`), and algebraic/length invariants. -/
 structure PqxdhScenario (S : Setup) where
   /-- Abstract cryptographic primitive implementation (`X25519`, `XEdDSA`, `Kyber-1024`, `HKDF`,
   `AES-CBC`, `HMAC`, `SPQR`). -/
@@ -72,9 +50,7 @@ structure PqxdhScenario (S : Setup) where
   /-- Honest KEM exchange fails with probability at most `δ_kem` (`DEV-PQ21`). -/
   hKem : KemDeltaCorrect P δ_kem
 
-/-- Word-RAM machine requirements for Lemma 1a (`KeyInd`): `single` address bank (`2 ^ (w - 4)`),
-wire floor `ramWireMin = 2 ^ 16`, boundary I/O allowance `n + 2 ^ 18`, direct adversary advice
-check `Fits w D_A`, and addressability over `16 * pqxdhAddrBudget`. -/
+/-- Word-RAM machine requirements for Lemma 1a (`KeyInd`). -/
 def pqxdhKeyIndMachineReq (S : Setup) (b : QueryBudget) : MachineReq where
   minWire := ramWireMin
   bankCap := .single
@@ -83,10 +59,8 @@ def pqxdhKeyIndMachineReq (S : Setup) (b : QueryBudget) : MachineReq where
   reductionAdvice := 0
   linkFactor := 1
 
-/-- Word-RAM machine requirements for Lemma 1b (`Auth1Key`): `single` address bank (`2 ^ (w - 4)`),
-wire floor `authWireMin = 2 ^ 19` (covering `8192`-byte `PreKeyMsg` blobs), boundary I/O allowance
-`max (n + 2 ^ 18) (2 ^ 20)`, direct adversary advice check `Fits w D_A`, and addressability over
-`16 * pqxdhAddrBudget`. -/
+/-- Word-RAM machine requirements for Lemma 1b (`Auth1Key`), with wire floor `authWireMin` covering
+8192-byte `PreKeyMsg` blobs. -/
 def pqxdhAuthMachineReq (S : Setup) (b : QueryBudget) : MachineReq where
   minWire := authWireMin
   bankCap := .single
@@ -166,13 +140,11 @@ noncomputable def auth1KeyInSecBound {S : Setup} (sc : PqxdhScenario S) (b : Que
 
 end PqxdhScenario
 
-/-! ## 2. Clean Layer 3 headlines (`≤ 15` lines each) -/
+/-! ## 2. Parameterized security predicates -/
 
-/-- **Lemma 1a (Clean One-Key PQXDH `KeyInd` Security, parameterized by `D_red`).**
-In the classical (`-D DH`) single-scalar corruption regime with random-oracle HKDF (`DEV-PQ14`) and
-δ-correct KEM (`DEV-PQ21`), every admissible Word-RAM adversary `A` within wire cap `ramWireMax`
-has `KeyInd1KeyRoAdvantage` bounded by the 3 standalone primitive insecurities (`GapSig`,
-`KemShCr`, `GapDh`) plus KEM decapsulation failure. -/
+/-- **Lemma 1a (`KeyInd`, parameterized by reduction advice `D_red`).** In the classical DH regime
+with random-oracle HKDF (`DEV-PQ14`) and δ-correct KEM (`DEV-PQ21`), bounds `KeyInd1KeyRoAdvantage`
+by `GapSig`, `KemShCr`, `GapDh`, and KEM decapsulation failure for adversaries within `ramWireMax`. -/
 def PqxdhKeyIndSecureAt (D_red : ℕ) (S : Setup) : Prop :=
   ∀ (sc : PqxdhScenario S)
     (b : QueryBudget)
@@ -183,11 +155,9 @@ def PqxdhKeyIndSecureAt (D_red : ℕ) (S : Setup) : Prop :=
       let ov := pqxdhKeyIndOverhead D_red S b res
       sc.keyIndRoAdvantage A.1 ≤ sc.keyIndInSecBound b res ov
 
-/-- **Lemma 1b (Clean One-Key PQXDH `Auth` Security, parameterized by `D_red`).**
-Closes unpartnered first-message payload privacy and authentication (`DEV-C5`) in the classical
-(`-D DH`) regime with δ-correct KEM (`DEV-PQ21`): every admissible Word-RAM `AuthAdversary` within
-wire cap `ramWireMax` has `Auth1KeyAdvantage` bounded by the 7 standalone primitive insecurities
-plus KEM decapsulation failure. -/
+/-- **Lemma 1b (`Auth1Key`, parameterized by reduction advice `D_red`).** Unpartnered first-message
+payload privacy and authentication (`DEV-C5`) in the classical DH regime with δ-correct KEM
+(`DEV-PQ21`), bounded by the seven primitives plus KEM decapsulation failure. -/
 def PqxdhAuth1KeySecureAt (D_red : ℕ) (S : Setup) : Prop :=
   ∀ (sc : PqxdhScenario S)
     (b : QueryBudget)
@@ -198,23 +168,22 @@ def PqxdhAuth1KeySecureAt (D_red : ℕ) (S : Setup) : Prop :=
       let ov := pqxdhAuthOverhead D_red S b res
       sc.auth1KeyAdvantage A.1 ≤ sc.auth1KeyInSecBound b res ov
 
-/-- **Lemma 1 (Clean Top-Level PQXDH Correctness and Security, parameterized by `advice`).**
-Combines functional correctness (`PqxdhCorrect`) for all well-formed primitives with both `KeyInd`
-and 1-key `Auth` (`DEV-C5`) computational security for all setups `S`. -/
+/-- **Lemma 1 (PQXDH correctness and security, parameterized by `advice`).** Combines functional
+correctness for all well-formed primitives with `KeyInd` and first-message `Auth` (`DEV-C5`)
+security for all setups `S`. -/
 def PqxdhCorrectAndSecureAt (advice : PqxdhAdvice) : Prop :=
   (∀ P : Primitives, WellFormedPrimitivesδ P → PqxdhCorrect P) ∧
   (∀ S : Setup, PqxdhKeyIndSecureAt advice.keyInd S ∧ PqxdhAuth1KeySecureAt advice.auth S)
 
-/-- Clean Lemma 1a (`KeyInd`) instantiated at `PqxdhAdvice.default` (`2 ^ 27` bits). -/
+/-- Lemma 1a (`KeyInd`) at `PqxdhAdvice.default` (`2 ^ 27` bits). -/
 abbrev PqxdhKeyIndSecure (S : Setup) : Prop :=
   PqxdhKeyIndSecureAt PqxdhAdvice.default.keyInd S
 
-/-- Clean Lemma 1b (`Auth1Key`) instantiated at `PqxdhAdvice.default` (`2 ^ 30` bits). -/
+/-- Lemma 1b (`Auth1Key`) at `PqxdhAdvice.default` (`2 ^ 30` bits). -/
 abbrev PqxdhAuth1KeySecure (S : Setup) : Prop :=
   PqxdhAuth1KeySecureAt PqxdhAdvice.default.auth S
 
-/-- Clean Lemma 1 top-level correctness and security instantiated at `PqxdhAdvice.default`
-(`keyInd = 2 ^ 27`, `auth = 2 ^ 30`). -/
+/-- Lemma 1 correctness and security at `PqxdhAdvice.default` (`keyInd = 2 ^ 27`, `auth = 2 ^ 30`). -/
 abbrev PqxdhCorrectAndSecure : Prop :=
   PqxdhCorrectAndSecureAt PqxdhAdvice.default
 

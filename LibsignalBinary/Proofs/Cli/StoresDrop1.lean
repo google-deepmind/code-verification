@@ -37,13 +37,13 @@ namespace LibsignalBinary.Proofs.Cli.StoresDrop1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails
   Reaches ReachesAt regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsTo_append
   ptsToUninit_add ptsTo_uninit_of_full sepExists_mono pure_sepConj_elim_left pure_sepConj_intro_left
   emp_sepConj sepConj_mono_left sepConj_mono_right bupd_frame_r
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoGames.LibsignalSession (PublicKey IdentityKey SignalMessage)
 open CryptoGames.LibsignalSessionApi (KyberPayload PreKeySignalMessage)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
@@ -279,13 +279,7 @@ instance instSepPersistentCliStoresDropLoadedCtx (pl : LinkPlacement) :
   pre := fun rb => ⌜rb.x0 = ptr ∧ ptr ≠ 0#64⌝ ∗ ptsToUninit ptr req ∗ block ptr req ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
 
-theorem freeBlockNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (ptr : BitVec 64) (req pa sa sn : Nat) : (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem freeBlockNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (ptr : BitVec 64) (req pa sa sn : Nat) : (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockNoRefundSpec
 
 theorem dealloc_no_refund_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (ptr : BitVec 64) (req pa sa : Nat)
@@ -299,13 +293,35 @@ theorem dealloc_no_refund_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl 
   exact m.Heap_mono (Nat.le_add_right _ _) (Nat.le_refl _)
 
 theorem pure_eq_true {P : Prop} (h : P) : (⌜P⌝ : SepProp) = ⌜True⌝ :=
-  congrArg Carbon.pure (propext ⟨fun _ => trivial, fun _ => h⟩)
+  congrArg AtomSep.pure (propext ⟨fun _ => trivial, fun _ => h⟩)
 
 theorem reaches_bind_framed {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
     {P A Q Frame : SepProp} {post : BitVec 64 → SepProp}
     (hperm : P ⊢ A ∗ Frame) (hstep : ReachesAt onExit pc nextPc A Q)
     (hcont : Reaches onExit nextPc (Q ∗ Frame) post) : Reaches onExit pc P post :=
   Reaches.mono_pre hperm (ReachesAt.to_reaches (ReachesAt.frame Frame hstep) hcont)
+
+theorem reaches_finish_tail_dealloc_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx P R : SepProp} [SepPersistent ctx]
+    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (freeSN : Nat)
+    (rb0 rb1 : MachineRegs) (ptr : BitVec 64) (req pa sa stackCap : Nat)
+    (hdealloc : AbiCallOk onExit (pl.symAddr rustDeallocSym) ctx
+      (freeBlockNoRefundSpec heap block ptr req pa sa freeSN))
+    (hsp0 : rb0.sp.toNat % 16 = 0) (hcap : freeSN ≤ stackCap)
+    (hx30 : rb1.x30 = rb0.x30) (hcs01 : CalleeSavedPreserved rb0 rb1) (hpre : ptr ≠ 0#64 ∧ rb1.x0 = ptr)
+    (hframe : P ⊢ ctx ∗ regsOwn rb1 ∗ StackBelow rb0.sp stackCap ∗
+      ((ptsToUninit ptr req ∗ block ptr req ∗ heap pa sa) ∗ R)) :
+    Reaches onExit (pl.symAddr rustDeallocSym) P
+      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
+        regsOwn rb' ∗ StackBelow rb0.sp stackCap ∗ (R ∗ heap pa sa)) := by
+  have hsp1 : rb1.sp = rb0.sp := hcs01.sp_eq
+  have hcall := (hdealloc.frame R) rb1 stackCap (hsp1 ▸ hsp0) hcap
+  dsimp only [AbiSpec.frame, freeBlockNoRefundSpec] at hcall
+  rw [hsp1, hx30, pure_eq_true ⟨hpre.2, hpre.1⟩] at hcall
+  refine Reaches.mono_pre (Entails.trans hframe (by sep_frame)) (Reaches.mono_post ?_ hcall)
+  intro pc'; refine sepConj_mono_right _ (sepExists_mono fun rb2 => ?_)
+  exact pure_sepConj_elim_left fun hcs12 =>
+    pure_sepConj_intro_left (CalleeSavedPreserved.trans hcs01 hcs12) (by sep_perm)
 
 theorem reaches_finish_tail_dealloc {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx P R : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
@@ -317,16 +333,9 @@ theorem reaches_finish_tail_dealloc {onExit : ProcessOutcome → Prop} {pl : Lin
       ((ptsToUninit ptr req ∗ m.Block ptr req ∗ m.Heap pa sa) ∗ R)) :
     Reaches onExit (pl.symAddr rustDeallocSym) P
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-        regsOwn rb' ∗ StackBelow rb0.sp stackCap ∗ (R ∗ m.Heap pa sa)) := by
-  have hsp1 : rb1.sp = rb0.sp := hcs01.sp_eq
-  have hdealloc := dealloc_no_refund_in_runtime_ctx m ptr req pa sa hpl hrt hm
-  have hcall := (hdealloc.frame R) rb1 stackCap (hsp1 ▸ hsp0) hcap
-  dsimp only [AbiSpec.frame, freeBlockNoRefundSpec] at hcall
-  rw [hsp1, hx30, pure_eq_true ⟨hpre.2, hpre.1⟩] at hcall
-  refine Reaches.mono_pre (Entails.trans hframe (by sep_frame)) (Reaches.mono_post ?_ hcall)
-  intro pc'; refine sepConj_mono_right _ (sepExists_mono fun rb2 => ?_)
-  exact pure_sepConj_elim_left fun hcs12 =>
-    pure_sepConj_intro_left (CalleeSavedPreserved.trans hcs01 hcs12) (by sep_perm)
+        regsOwn rb' ∗ StackBelow rb0.sp stackCap ∗ (R ∗ m.Heap pa sa)) :=
+  reaches_finish_tail_dealloc_gen m.Heap m.Block m.freeStackNeed rb0 rb1 ptr req pa sa stackCap
+    (dealloc_no_refund_in_runtime_ctx m ptr req pa sa hpl hrt hm) hsp0 hcap hx30 hcs01 hpre hframe
 
 theorem reaches_forget_ptsTo {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R : SepProp} {bs : List (BitVec 8)} (p : BitVec 64) (n : Nat)
@@ -471,8 +480,7 @@ local macro "unpack_cs" h:ident : tactic => `(tactic|
   pre := fun _ => emp
   post := fun _ _ => emp
 
-theorem noopRetSpec_frameX16 : noopRetSpec.FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem noopRetSpec_frameX30 : noopRetSpec.FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames noopRetSpec
 
 theorem drop_glue_get_identity_closure_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (hctx : ctx ⊢ CliStoresDropLoadedCtx pl) :
@@ -500,12 +508,6 @@ theorem raw_waker_noop_wake_handshake_atom_ok {onExit : ProcessOutcome → Prop}
   pre := fun _ => emp
   post := fun _ rb' => ⌜rb'.x0 = vtableAddr ∧ rb'.x1 = 0#64⌝
 
-theorem rawWakerNoopCloneSpec_frameX16 (vt : BitVec 64) :
-    (rawWakerNoopCloneSpec vt).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rawWakerNoopCloneSpec_frameX30 (vt : BitVec 64) :
-    (rawWakerNoopCloneSpec vt).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 theorem raw_waker_noop_clone_ratchet_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (hctx : ctx ⊢ CliStoresDropLoadedCtx pl) :
     AbiCallOk onExit (pl.atomAddr ratchetNoopCloneAtom.id) ctx
@@ -530,7 +532,7 @@ private theorem prostStackBytes_len : ∀ es : List ProstStackEntry, (prostStack
   | [] => rfl
   | e :: es => by
     simp only [prostStackBytes, prostStackEntryBytes, List.length_append, List.length_cons,
-      Carbon.length_leBytes64, prostStackBytes_len es]; omega
+      AtomSep.length_leBytes64, prostStackBytes_len es]; omega
 
 private theorem speTag_decode_facts {k : Nat} (hk : k < 11) :
     (speTagBaseWord + BitVec.ofNat 64 k).msb = true ∧
@@ -556,18 +558,6 @@ private theorem lsl5_mul32 {cap : Nat} (h : 32 * cap ≤ MAX_MALLOC_REQ) :
     ⌜rb.x0 = boxPtr ∧ ProstKindNonOwning kindBytes⌝ ∗
     ProstDecodeErrorInnerOwn block boxPtr kindBytes cap es ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
-
-theorem dropGlueDecodeErrorInnerSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (boxPtr : BitVec 64) (kindBytes : List (BitVec 8))
-    (cap : Nat) (es : List ProstStackEntry) (pa sa fn : Nat) :
-    (dropGlueDecodeErrorInnerSpec heap block boxPtr kindBytes cap es pa sa fn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropGlueDecodeErrorInnerSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (boxPtr : BitVec 64) (kindBytes : List (BitVec 8))
-    (cap : Nat) (es : List ProstStackEntry) (pa sa fn : Nat) :
-    (dropGlueDecodeErrorInnerSpec heap block boxPtr kindBytes cap es pa sa fn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 theorem cli_drop_glue_decode_error_inner_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
@@ -645,15 +635,7 @@ theorem cli_drop_glue_decode_error_inner_atom_ok {onExit : ProcessOutcome → Pr
     ⌜rb.x0 = boxPtr⌝ ∗ ProstDecodeErrorBoxOwn block maxStackCap boxPtr ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
 
-theorem dropGlueDecodeErrorBoxSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (boxPtr : BitVec 64) (maxStackCap pa sa fn : Nat) :
-    (dropGlueDecodeErrorBoxSpec heap block boxPtr maxStackCap pa sa fn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropGlueDecodeErrorBoxSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (boxPtr : BitVec 64) (maxStackCap pa sa fn : Nat) :
-    (dropGlueDecodeErrorBoxSpec heap block boxPtr maxStackCap pa sa fn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueDecodeErrorBoxSpec
 
 theorem cli_drop_glue_decode_error_box_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)

@@ -27,7 +27,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt1
 
 open Arm64.Process (ProcessOutcome)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Generated.Runtime (
   lanon_d9d3cc0569bd3fb98ad6d8d5fdbbd918_34Atom

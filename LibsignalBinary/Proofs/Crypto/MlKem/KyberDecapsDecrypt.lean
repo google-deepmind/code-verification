@@ -44,11 +44,11 @@ export LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsDecrypt0a (
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac MachineRegs Reaches SepProp StackBelow
   ptsTo ptsToUninit regsOwn
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.MLKEM (
   Poly zeroPoly polySub polyInvNtt vecDotNtt
   byteDecodeMod decodeAndDecompress compressAndEncode bytesToPoly16
@@ -207,7 +207,7 @@ theorem step_decaps_decrypt {onExit : ProcessOutcome → Prop}
       ptsToUninit (spF + 0x6750#64) 512 ∗ ptsToUninit (spF + 0x6f50#64) 512 ∗
       ptsTo (spF + 0x7770#64) .full sHat0Bs ∗ ptsTo (spF + 0x7970#64) .full sHat1Bs ∗
       ptsTo (spF + 0x7b70#64) .full sHat2Bs ∗ ptsTo (spF + 0x7d70#64) .full sHat3Bs ∗ _)
-    (by sep_rw [h8b0_part]; sep_rw [h40e0_part]; sep_rw [h7f70_part]; sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_rw [h8b0_part]; sep_rw [h40e0_part]; sep_rw [h7f70_part]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_decaps_decrypt_msg hpl hsp hx29 hx20 hx26 hx0 hx1 hx2 hspF_al hspF_va hBs hBu
     hs0 hs1 hs2 hs3 hu0 hu1 hu2 hu3 hs0_b hs1_b hs2_b hs3_b hu0_b hu1_b hu2_b hu3_b
     hs0_r hs1_r hs2_r hs3_r hu0_r hu1_r hu2_r hu3_r
@@ -237,7 +237,7 @@ theorem step_decaps_decrypt {onExit : ProcessOutcome → Prop}
           (polyInvNtt (vecDotNtt 4 sHat uHat)))) ∗
       ptsToUninit (spF + 0x7770#64) 32 ∗
       ptsToUninit (spF + 0x8700#64) 32 ∗ _)
-    (by sep_rw [h10c0_64]; sep_rw [h38e0_2820]; sep_rw [h7770_32]; sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_rw [h10c0_64]; sep_rw [h38e0_2820]; sep_rw [h7770_32]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_decaps_hashes hpl hk hspF_va hspF_al hm'_len hsp1 hx29_1 hx20_1 hx23_1 hx24_1 hx26_1
     fun rb2 hsp2 hx29_2 hx19_2 hx20_2 hx22_2 hx24_2 hx26_2 => ?_
   -- 3. +0x3c04 .. +0x408c: step_decaps_pk_deser
@@ -251,7 +251,7 @@ theorem step_decaps_decrypt {onExit : ProcessOutcome → Prop}
       ptsTo (spF + 0x8a0#64) .full (leBytes128 0x0b0a0a09080707060504040302010100#128) ∗
       ptsToUninit (spF + 0x10c0#64) 512 ∗
       ptsToUninit (spF + 0x58e0#64) 0x800 ∗ _)
-    (by sep_rw [h10c0_512]; sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_rw [h10c0_512]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_decaps_pk_deser hpl hspF_va hspF_al hsp2 hx29_2 hx19_2 hx20_2 hx22_2 hx24_2 hx26_2
     fun rbOut tHat0Bs tHat1Bs tHat2Bs tHat3Bs
         hsp_out hx29_out hx20_out hx22_out hx26_out

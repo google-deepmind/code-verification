@@ -42,13 +42,13 @@ namespace LibsignalBinary.Proofs.Cli.ParseDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk
   CodeAtomLoaded RODataAtomLoaded
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   fdCredit fsEntries
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (ErrnoOwn memcpyAtom)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
@@ -348,14 +348,14 @@ theorem cliAddressOwn_to_ref (block : BitVec 64 → Nat → SepProp)
         CliAddressRef block ptr dq nameBytes devId ∗
         ptsTo (ptr + 25#64) dq pad7 := by
   unfold CliAddressOwn CliAddressRef
-  apply Carbon.sepExists_elim; intro pad7
-  apply Carbon.pure_sepConj_elim_left; rintro ⟨hbnd, hlen⟩
+  apply AtomSep.sepExists_elim; intro pad7
+  apply AtomSep.pure_sepConj_elim_left; rintro ⟨hbnd, hlen⟩
   refine Entails.trans ?_
-    (Carbon.sepExists_intro (fun p => ⌜p.length = 7⌝ ∗
+    (AtomSep.sepExists_intro (fun p => ⌜p.length = 7⌝ ∗
       (⌜ptr.toNat + 32 ≤ 2 ^ 64⌝ ∗ RustVecU8Own block ptr dq nameBytes ∗
         ptsToU8 (ptr + 24#64) dq devId) ∗ ptsTo (ptr + 25#64) dq p) pad7)
-  exact Carbon.pure_sepConj_intro_left hlen
-    (Carbon.sepConj_mono_left _ (Carbon.pure_sepConj_intro_left hbnd Entails.rfl) |>.trans
+  exact AtomSep.pure_sepConj_intro_left hlen
+    (AtomSep.sepConj_mono_left _ (AtomSep.pure_sepConj_intro_left hbnd Entails.rfl) |>.trans
       (by sep_perm))
 
 /-- `88`-byte `SignedPreKeyRecordStructure` / `SignedPreKeyRecord` / `KyberPreKeyRecord`
@@ -475,11 +475,7 @@ on input slice `(filePtr, fileBs)`:
   pre := fun _ => emp
   post := fun _ rb' => ⌜rb'.x0 = 1568#64⌝
 
-theorem kemPublicKeyLengthSpec_frameX16 : kemPublicKeyLengthSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem kemPublicKeyLengthSpec_frameX30 : kemPublicKeyLengthSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kemPublicKeyLengthSpec
 
 /-- `AbiSpec` for `ServiceId::parse_from_service_id_string`
 (matching `Protocol.CoreKeysAddr.serviceIdParseSpec` 1-to-1). -/
@@ -493,13 +489,7 @@ theorem kemPublicKeyLengthSpec_frameX30 : kemPublicKeyLengthSpec.FrameX30 :=
   post := fun _ _ =>
     ServiceIdOptOwn sretPtr .full (serviceIdParse uuidTryParse str) ∗ ptsTo strPtr dqStr str
 
-theorem serviceIdParseSpec_frameX16 (sretPtr strPtr : BitVec 64) (dq : Dfrac)
-    (str : List (BitVec 8)) : (serviceIdParseSpec sretPtr strPtr dq str).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem serviceIdParseSpec_frameX30 (sretPtr strPtr : BitVec 64) (dq : Dfrac)
-    (str : List (BitVec 8)) : (serviceIdParseSpec sretPtr strPtr dq str).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames serviceIdParseSpec
 
 /-! ## 4. Static Placement (`CliParsePlacement`), Loaded Context (`CliParseLoadedCtx`), & ExtDeps -/
 

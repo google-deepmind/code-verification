@@ -32,14 +32,14 @@ namespace LibsignalBinary.Proofs.Spqr.KeyHistoryDrop
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches ReachesAt
   sepConj_mono_left
   bupd_mono bupd_frame_r
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_add ptsToUninit_zero
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoVerification.LibsignalSpqrV1 (ChainEpoch)
@@ -66,17 +66,7 @@ loops and `.jump26` tail-calls preserve caller heap budgets independent of hidde
   post := fun _ _ =>
     heap physAvail slotsAvail
 
-theorem freeBlockNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
-    (req physAvail slotsAvail stackNeed : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem freeBlockNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
-    (req physAvail slotsAvail stackNeed : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockNoRefundSpec
 
 theorem dealloc_no_refund_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} (m : MallocngIface onExit pl)
@@ -379,20 +369,6 @@ theorem madd_112_eq (bufPtr : BitVec 64) {k : Nat} (hk : k * 112 < 2 ^ 64) :
   post := fun _ _ =>
     ptsToUninit basePtr (es.length * 112) ∗
     heap physAvail slotsAvail
-
-theorem dropSliceChainEpochSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (basePtr : BitVec 64) (es : List ChainEpoch)
-    (physAvail slotsAvail freeStackNeed : Nat) :
-    (dropSliceChainEpochSpec heap block basePtr es
-      physAvail slotsAvail freeStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropSliceChainEpochSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (basePtr : BitVec 64) (es : List ChainEpoch)
-    (physAvail slotsAvail freeStackNeed : Nat) :
-    (dropSliceChainEpochSpec heap block basePtr es
-      physAvail slotsAvail freeStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 local macro "drop_ce_vec_stage" m:ident phys:ident slots:ident fsn:ident hdealloc:ident
     hspIn:ident hx20In:ident hcsIn:ident hcsCall:ident

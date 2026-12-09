@@ -15,6 +15,7 @@ import DY.Bytes.Basic
 import DY.ALaCarte.Basic
 import DyLeanLemmas.DY.Bytes.Basic
 import Symbolic.Specifications.Model.EquationalTheory.Trunc
+import Symbolic.Proofs.Swarm.CREF.GammaBridge
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.G1.G1RepPtAtomsTR
 import Symbolic.Proofs.Swarm.Leaves.IC14_Stage1Trials
@@ -35,6 +36,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR.G1
 
+open DY.ALaCarte.Container (PartialFunDep)
+
 cref_open
 open DY.Libsignal.TripleRatchet (TRState TRSignalMsg parseTrSignalMsg trMsgKeys)
 
@@ -43,127 +46,10 @@ open DY.Libsignal (HwBytes)
 open DY.Libsignal.TripleRatchet (computeMac hmac)
 open CryptoProofLib.Refinement (ExternInterpretation)
 
-unseal DY.Bytes in
-private instance subRandomG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subLit0G1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subConcat0G1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction concretizeConcat (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subDhPkG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subDhG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKdf0G1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSym0G1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSym i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, symFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subTrunc0G1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction concretizeTrunc (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subVariant0G1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrInitG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrSendStateG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrSendKeyG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrSendMsgG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrRecvStateG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrRecvState S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrRecvKeyG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrRecvKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrChainKeyG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subTrWire0G1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemPkG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemPk S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemEncapG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemEncap i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemSSG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemSS i S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemRejG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemRej S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subVkG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeVk S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSignG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSign S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-
 /-! ## `notSpqrHeaded`, `notOpaqueHeaded`, and self-memo membership -/
 
 /-- `u` is not headed by any of the seven SPQR constructors. -/
-@[expose] def notSpqrHeaded (u : DY.Bytes) : Prop :=
-  (u.view? DY.Spqr.InitState.SubF).isNone = true ∧
+@[expose] def notSpqrHeaded (u : DY.Bytes) : Prop := (u.view? DY.Spqr.InitState.SubF).isNone = true ∧
   (u.view? DY.Spqr.SendState.SubF).isNone = true ∧
   (u.view? DY.Spqr.SendKey.SubF).isNone = true ∧
   (u.view? DY.Spqr.SendMsg.SubF).isNone = true ∧
@@ -171,8 +57,7 @@ private instance subSignG1R (i : ExternInterpretation) (S : OpaqueSymbolSemantic
   (u.view? DY.Spqr.RecvKey.SubF).isNone = true ∧
   (u.view? DY.Spqr.ChainKey.SubF).isNone = true
 
-theorem notSpqrHeaded_computeMac (mk ik1 ik2 w : DY.Bytes) :
-    notSpqrHeaded (computeMac mk ik1 ik2 w) := by
+theorem notSpqrHeaded_computeMac (mk ik1 ik2 w : DY.Bytes) : notSpqrHeaded (computeMac mk ik1 ik2 w) := by
   change notSpqrHeaded (({ input := hmac mk (Concat.concat ik1 (Concat.concat ik2 w)) } :
     DY.Trunc.Trunc8.SubF DY.Bytes).pack)
   unfold notSpqrHeaded
@@ -186,15 +71,13 @@ theorem notSpqrHeaded_computeMac (mk ik1 ik2 w : DY.Bytes) :
   · rw [DY.BytesView.view?_pack_eq_none DY.Spqr.ChainKey.SubF]; rfl
 
 /-- `u` is not headed by an opaque KEM or signature constructor. -/
-@[expose] def notOpaqueHeaded (u : DY.Bytes) : Prop :=
-  (u.view? DY.PQKem.Pk.SubF).isNone = true ∧
+@[expose] def notOpaqueHeaded (u : DY.Bytes) : Prop := (u.view? DY.PQKem.Pk.SubF).isNone = true ∧
   (u.view? DY.PQKem.Encap.SubF).isNone = true ∧
   (u.view? DY.PQKem.SharedSecret.SubF).isNone = true ∧
   (u.view? DY.Signature.Vk.SubF).isNone = true ∧
   (u.view? DY.Signature.Sign.SubF).isNone = true
 
-theorem notOpaqueHeaded_computeMac (mk ik1 ik2 w : DY.Bytes) :
-    notOpaqueHeaded (computeMac mk ik1 ik2 w) := by
+theorem notOpaqueHeaded_computeMac (mk ik1 ik2 w : DY.Bytes) : notOpaqueHeaded (computeMac mk ik1 ik2 w) := by
   change notOpaqueHeaded (({ input := hmac mk (Concat.concat ik1 (Concat.concat ik2 w)) } :
     DY.Trunc.Trunc8.SubF DY.Bytes).pack)
   unfold notOpaqueHeaded
@@ -212,8 +95,7 @@ private theorem partialFunDep_node_self_memo
     (gF : DY.Bytes.PartialFunction SubF ConcretizedTerm) [DY.Bytes.SubFunction gF (concretizeAll i S g)]
     (hg : ∀ (x : SubF DY.Bytes) (rec : ∀ y : DY.Bytes, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x → ConcretizedTerm),
       ((BytesView.pack x : DY.Bytes), (gF x rec).shape, (gF x rec).bytes) ∈ (gF x rec).memo) :
-    DY.ALaCarte.Container.PartialFunDep SubF (g := DY.BytesF)
-      (fun u : DY.Bytes =>
+    PartialFunDep SubF (g := DY.BytesF) (fun u : DY.Bytes =>
         gamma i S g u ≠ [] →
         notSpqrHeaded u → notOpaqueHeaded u →
         (u, (gamma' i S g u).shape, gamma i S g u) ∈ (gamma' i S g u).memo) := by
@@ -224,10 +106,8 @@ private theorem partialFunDep_node_self_memo
   rw [DY.Bytes.rec_eq gF (concretizeAll i S g) x]
   exact hg x _
 
-private theorem random_self_memo_step
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (x : DY.Random.Random DY.Bytes)
-    (hne : gamma i S g (BytesView.pack x) ≠ []) :
+private theorem random_self_memo_step (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (x : DY.Random.Random DY.Bytes) (hne : gamma i S g (BytesView.pack x) ≠ []) :
     (BytesView.pack x, (gamma' i S g (BytesView.pack x)).shape,
       gamma i S g (BytesView.pack x)) ∈ (gamma' i S g (BytesView.pack x)).memo := by
   change ((BytesView.pack x).rec (concretizeAll i S g)).bytes ≠ [] at hne
@@ -243,10 +123,8 @@ private theorem random_self_memo_step
     simp only [hsz, ↓reduceIte, node, List.mem_cons, true_or]
 
 unseal DY.Bytes in
-private theorem partialFunDep_random_self_memo
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.ALaCarte.Container.PartialFunDep DY.Random.Random (g := DY.BytesF)
-      (fun u : DY.Bytes =>
+private theorem partialFunDep_random_self_memo (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
+    PartialFunDep DY.Random.Random (g := DY.BytesF) (fun u : DY.Bytes =>
         gamma i S g u ≠ [] →
         notSpqrHeaded u → notOpaqueHeaded u →
         (u, (gamma' i S g u).shape, gamma i S g u) ∈ (gamma' i S g u).memo) := by
@@ -257,8 +135,7 @@ private theorem partialFunDep_random_self_memo
 private theorem spqr_absurd_step
     {SubF : Type → Type} [SubBytesFunctor SubF] [BytesFunctor.Has SubF]
     (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (hproj : ∀ u : DY.Bytes, notSpqrHeaded u → (u.view? SubF).isNone = true)
-    (x : SubF DY.Bytes)
+    (hproj : ∀ u : DY.Bytes, notSpqrHeaded u → (u.view? SubF).isNone = true) (x : SubF DY.Bytes)
     (hns : notSpqrHeaded (BytesView.pack x)) :
     (BytesView.pack x, (gamma' i S g (BytesView.pack x)).shape,
       gamma i S g (BytesView.pack x)) ∈ (gamma' i S g (BytesView.pack x)).memo := by
@@ -271,8 +148,7 @@ private theorem partialFunDep_spqr_absurd
     {SubF : Type → Type} [SubBytesFunctor SubF] [BytesFunctor.Has SubF]
     (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (hproj : ∀ u : DY.Bytes, notSpqrHeaded u → (u.view? SubF).isNone = true) :
-    DY.ALaCarte.Container.PartialFunDep SubF (g := DY.BytesF)
-      (fun u : DY.Bytes =>
+    PartialFunDep SubF (g := DY.BytesF) (fun u : DY.Bytes =>
         gamma i S g u ≠ [] →
         notSpqrHeaded u → notOpaqueHeaded u →
         (u, (gamma' i S g u).shape, gamma i S g u) ∈ (gamma' i S g u).memo) := by
@@ -283,8 +159,7 @@ private theorem partialFunDep_spqr_absurd
 private theorem opaque_absurd_step
     {SubF : Type → Type} [SubBytesFunctor SubF] [BytesFunctor.Has SubF]
     (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (hproj : ∀ u : DY.Bytes, notOpaqueHeaded u → (u.view? SubF).isNone = true)
-    (x : SubF DY.Bytes)
+    (hproj : ∀ u : DY.Bytes, notOpaqueHeaded u → (u.view? SubF).isNone = true) (x : SubF DY.Bytes)
     (hno : notOpaqueHeaded (BytesView.pack x)) :
     (BytesView.pack x, (gamma' i S g (BytesView.pack x)).shape,
       gamma i S g (BytesView.pack x)) ∈ (gamma' i S g (BytesView.pack x)).memo := by
@@ -297,8 +172,7 @@ private theorem partialFunDep_opaque_absurd
     {SubF : Type → Type} [SubBytesFunctor SubF] [BytesFunctor.Has SubF]
     (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (hproj : ∀ u : DY.Bytes, notOpaqueHeaded u → (u.view? SubF).isNone = true) :
-    DY.ALaCarte.Container.PartialFunDep SubF (g := DY.BytesF)
-      (fun u : DY.Bytes =>
+    PartialFunDep SubF (g := DY.BytesF) (fun u : DY.Bytes =>
         gamma i S g u ≠ [] →
         notSpqrHeaded u → notOpaqueHeaded u →
         (u, (gamma' i S g u).shape, gamma i S g u) ∈ (gamma' i S g u).memo) := by
@@ -317,8 +191,7 @@ theorem self_mem_memo_of_notSpqrHeaded
     gamma i S g u ≠ [] →
     notSpqrHeaded u → notOpaqueHeaded u →
     (u, (gamma' i S g u).shape, gamma i S g u) ∈ (gamma' i S g u).memo
-  have hpack : ∀ {SubF : Type → Type} [DY.ALaCarte.FunctorSizeOf SubF]
-      [DY.ALaCarte.SubFunctorTC SubF DY.BytesF]
+  have hpack : ∀ {SubF : Type → Type} [DY.ALaCarte.FunctorSizeOf SubF] [DY.ALaCarte.SubFunctorTC SubF DY.BytesF]
       (v : SubF (DY.ALaCarte.ContainerFor DY.BytesF)),
       M (DY.ALaCarte.Container.pack SubF v) →
       M (DY.ALaCarte.Container.pack DY.BytesF (DY.ALaCarte.SubFunctorTC.inj (g := DY.BytesF) v)) := by
@@ -406,13 +279,11 @@ theorem self_mem_memo_of_notSpqrHeaded
 /-! ## Memo propagation for `computeMac` and `whisperTrials` -/
 
 theorem parseTrSignalMsg_eq_concat
-    {t : DY.Bytes} {msg : TRSignalMsg}
-    (hparse : parseTrSignalMsg t = some msg) :
+    {t : DY.Bytes} {msg : TRSignalMsg} (hparse : parseTrSignalMsg t = some msg) :
     t = Concat.concat msg.wire msg.mac :=
   (parseTrSignalMsg_eq_some_concat_and_mac_length_le_8_tr32 hparse).1
 
-private theorem g1Rep_length_hmacWith
-    (F : ByteSpecs.ShaState → List (BitVec 8) → ByteSpecs.ShaState)
+private theorem g1Rep_length_hmacWith (F : ByteSpecs.ShaState → List (BitVec 8) → ByteSpecs.ShaState)
     (k m : List (BitVec 8)) :
     (ByteSpecs.hmacWith F k m).length = 32 := by
   unfold ByteSpecs.hmacWith ByteSpecs.sha256With
@@ -440,8 +311,7 @@ theorem gamma_computeMac_ne_nil (i : ExternInterpretation) (S : OpaqueSymbolSema
   cases hlen
 
 theorem memo_rhs_subset_memo_concat (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (l r : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes}
-    (he : e ∈ (gamma' i S g r).memo) :
+    (l r : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes} (he : e ∈ (gamma' i S g r).memo) :
     e ∈ (gamma' i S g (Concat.concat l r)).memo := by
   unfold gamma' at he ⊢
   rw [show Concat.concat l r = ({ lhs := l, rhs := r } : DY.Concat.Concat.SubF DY.Bytes).pack from rfl,
@@ -456,17 +326,14 @@ theorem self_mem_memo_computeMac_tr (i : ExternInterpretation) (S : OpaqueSymbol
   change (cmac, (gamma' i S g cmac).shape, (gamma' i S g cmac).bytes) ∈ (gamma' i S g cmac).memo
   unfold cmac computeMac gamma'
   rw [show DY.Trunc.trunc8 (hmac mk (Concat.concat ik1 (Concat.concat ik2 w))) =
-      ({ input := hmac mk (Concat.concat ik1 (Concat.concat ik2 w)) } :
-        DY.Trunc.Trunc8.SubF DY.Bytes).pack from rfl,
+      ({ input := hmac mk (Concat.concat ik1 (Concat.concat ik2 w)) } : DY.Trunc.Trunc8.SubF DY.Bytes).pack from rfl,
       DY.Bytes.rec_eq concretizeTrunc (concretizeAll i S g)]
   simp [concretizeTrunc, node]
 
 theorem computeMac_mem_whisperTrialTerms
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {tr : ExecTrace} {salts : List DY.Bytes} {st : TRState} {msg : TRSignalMsg}
-    {salt seed : DY.Bytes}
-    (hst : st ∈ availableStates r tr)
-    (hsalt : salt ∈ salts)
+    {salt seed : DY.Bytes} (hst : st ∈ availableStates r tr) (hsalt : salt ∈ salts)
     (hseed : recvSeed st msg = some seed) :
     computeMac (trMsgKeys salt seed).macKey st.peerIk st.myIk msg.wire ∈
       (whisperTrials interpretation r S g tr msg).flatMap (trialTerms salts msg) := by
@@ -478,8 +345,7 @@ theorem computeMac_mem_whisperTrialTerms
     · next c fresh hrc =>
       simp only [Option.map_eq_some_iff] at hseed
       obtain ⟨⟨s, c'⟩, hcmk, rfl⟩ := hseed
-      exact Symbolic.Swarm.CREF.Stage1Trials.computeMac_mem_whisperTrialTerms_of_recvChainFor
-        hver hst hrc hcmk hsalt
+      exact Symbolic.Swarm.CREF.Stage1Trials.computeMac_mem_whisperTrialTerms_of_recvChainFor hver hst hrc hcmk hsalt
   · cases hseed
 
 /-! ## Plaintext-atom exclusion and MAC shape agreement -/
@@ -508,56 +374,42 @@ theorem computeMac_not_mem_ptAtoms
 `whisperTrials`, byte equality `gamma msg₀.mac = gamma cmac` implies
 `(gamma' msg₀.mac).shape = (gamma' cmac).shape` whenever `msg₀.mac` is not a plaintext atom or
 `cmac` is not attacker-known. -/
-theorem g1_noSelfMemo_len8_of_notSpqrHeaded
-    (interpretation : ExternInterpretation)
+theorem g1_noSelfMemo_len8_of_notSpqrHeaded (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
-    (b : HwBytes) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
-    (_ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hns : notSpqrHeaded msg₀.mac) (hno : notOpaqueHeaded msg₀.mac)
+    (b : HwBytes) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (_ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
+    (hparse₀ : parseTrSignalMsg t₀ = some msg₀) (hns : notSpqrHeaded msg₀.mac) (hno : notOpaqueHeaded msg₀.mac)
     (hNotMemo : ¬MemoCollisionOn interpretation r₀ S g
       (fun u => u.AttackerKnows (runTraceMoves r₀ ms)) (runTraceMoves r₀ ms) (runVis r₀ ms)
       (t₀ :: (whisperTrials interpretation r₀ S g (runTraceMoves r₀ ms) msg₀).flatMap
         (trialTerms (honestSalts r₀ ms) msg₀)) [])
     (st₁ : TRState) (hst₁ : st₁ ∈ availableStates r₀ (runTraceMoves r₀ ms))
     (salt₁ : DY.Bytes) (hsalt₁ : salt₁ ∈ honestSalts r₀ ms)
-    (seed₁ : DY.Bytes) (hseed₁ : recvSeed st₁ msg₀ = some seed₁)
-    (hpt : msg₀.mac ∉ plaintextTerms (runVis r₀ ms) ∨
-      ¬(computeMac (trMsgKeys salt₁ seed₁).macKey st₁.peerIk st₁.myIk msg₀.wire).AttackerKnows
-        (runTraceMoves r₀ ms))
-    (hMacEq : gamma interpretation S g msg₀.mac =
-      gamma interpretation S g
+    (seed₁ : DY.Bytes) (hseed₁ : recvSeed st₁ msg₀ = some seed₁) (hpt : msg₀.mac ∉ plaintextTerms (runVis r₀ ms) ∨
+      ¬(computeMac (trMsgKeys salt₁ seed₁).macKey st₁.peerIk st₁.myIk msg₀.wire).AttackerKnows (runTraceMoves r₀ ms))
+    (hMacEq : gamma interpretation S g msg₀.mac = gamma interpretation S g
         (computeMac (trMsgKeys salt₁ seed₁).macKey st₁.peerIk st₁.myIk msg₀.wire)) :
-    (gamma' interpretation S g msg₀.mac).shape =
-      (gamma' interpretation S g
+    (gamma' interpretation S g msg₀.mac).shape = (gamma' interpretation S g
         (computeMac (trMsgKeys salt₁ seed₁).macKey st₁.peerIk st₁.myIk msg₀.wire)).shape := by
   by_contra hne
   apply hNotMemo
   unfold MemoCollisionOn
   dsimp only
   let cmac := computeMac (trMsgKeys salt₁ seed₁).macKey st₁.peerIk st₁.myIk msg₀.wire
-  have ht₀_cat : t₀ = Concat.concat msg₀.wire msg₀.mac :=
-    parseTrSignalMsg_eq_concat hparse₀
+  have ht₀_cat : t₀ = Concat.concat msg₀.wire msg₀.mac := parseTrSignalMsg_eq_concat hparse₀
   have hmac_ne_nil : gamma interpretation S g msg₀.mac ≠ [] := by
     rw [hMacEq]
     exact gamma_computeMac_ne_nil interpretation S g _ _ _ _
-  have hmac_mem_mac :
-      (msg₀.mac, (gamma' interpretation S g msg₀.mac).shape,
-        gamma interpretation S g msg₀.mac) ∈
+  have hmac_mem_mac : (msg₀.mac, (gamma' interpretation S g msg₀.mac).shape, gamma interpretation S g msg₀.mac) ∈
       (gamma' interpretation S g msg₀.mac).memo :=
     self_mem_memo_of_notSpqrHeaded interpretation S g msg₀.mac hmac_ne_nil hns hno
-  have hmac_mem_t₀ :
-      (msg₀.mac, (gamma' interpretation S g msg₀.mac).shape,
-        gamma interpretation S g msg₀.mac) ∈
+  have hmac_mem_t₀ : (msg₀.mac, (gamma' interpretation S g msg₀.mac).shape, gamma interpretation S g msg₀.mac) ∈
       (gamma' interpretation S g t₀).memo := by
     rw [ht₀_cat]
     exact memo_rhs_subset_memo_concat interpretation S g msg₀.wire msg₀.mac hmac_mem_mac
-  have hcmac_mem :
-      (cmac, (gamma' interpretation S g cmac).shape, gamma interpretation S g cmac) ∈
+  have hcmac_mem : (cmac, (gamma' interpretation S g cmac).shape, gamma interpretation S g cmac) ∈
       (gamma' interpretation S g cmac).memo :=
     self_mem_memo_computeMac_tr interpretation S g _ _ _ _
-  have hcmac_rt : cmac ∈
-      (whisperTrials interpretation r₀ S g (runTraceMoves r₀ ms) msg₀).flatMap
+  have hcmac_rt : cmac ∈ (whisperTrials interpretation r₀ S g (runTraceMoves r₀ ms) msg₀).flatMap
         (trialTerms (honestSalts r₀ ms) msg₀) :=
     computeMac_mem_whisperTrialTerms hst₁ hsalt₁ hseed₁
   have hinj : assumedInjective cmac = true := by

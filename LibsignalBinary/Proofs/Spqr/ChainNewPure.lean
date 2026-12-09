@@ -32,13 +32,13 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.ChainNewPure
 
 open Arm64
-open Carbon (
+open AtomSep (
   Dfrac SepProp Entails
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   sepExists_intro sepConj_mono sepConj_mono_left sepConj_mono_right
   pure_sepConj_intro_left ptsTo_append ptsTo_nil ptsToUninit_zero
 )
-open Carbon.Pure (leBytes128_word128OfBytesLE)
+open AtomSep.Pure (leBytes128_word128OfBytesLE)
 open CryptoVerification.LibsignalSpqrV1 (
   Direction KeyHistory ChainEpochDirection ChainEpoch Chain
 )
@@ -50,11 +50,11 @@ open LibsignalBinary.Proofs.Spqr.ChainDefs (
 )
 
 /-- Preserves callee-saved SIMD registers `d8..d15` across calls. -/
-abbrev SimdPreserved (rb0 rb : Carbon.MachineRegs) : Prop :=
-  Carbon.CalleeSavedPreserved rb0 { rb0 with simd := rb.simd }
+abbrev SimdPreserved (rb0 rb : AtomSep.MachineRegs) : Prop :=
+  AtomSep.CalleeSavedPreserved rb0 { rb0 with simd := rb.simd }
 
-theorem SimdPreserved.of_cs {rb0 rb rb' : Carbon.MachineRegs}
-    (h0 : SimdPreserved rb0 rb) (hcs : Carbon.CalleeSavedPreserved rb rb') :
+theorem SimdPreserved.of_cs {rb0 rb rb' : AtomSep.MachineRegs}
+    (h0 : SimdPreserved rb0 rb) (hcs : AtomSep.CalleeSavedPreserved rb rb') :
     SimdPreserved rb0 rb' :=
   { d8_eq := hcs.d8_eq.trans h0.d8_eq
     d9_eq := hcs.d9_eq.trans h0.d9_eq
@@ -72,10 +72,10 @@ meta def evalByCsPreservedNew : Lean.Elab.Tactic.Tactic := fun _ =>
   Lean.Elab.Tactic.withMainContext do
     let g ← Lean.Elab.Tactic.getMainGoal
     let tgt := (← Lean.Meta.whnf (← Lean.instantiateMVars (← g.getType))).cleanupAnnotations
-    if !tgt.isAppOfArity ``Carbon.CalleeSavedPreserved 2 then
+    if !tgt.isAppOfArity ``AtomSep.CalleeSavedPreserved 2 then
       Lean.Meta.throwTacticEx `by_cs_preserved g m!"not CalleeSavedPreserved"
     try
-      g.assign (← Carbon.SymExecImpl.proveCalleeSavedPreserved (tgt.getArg! 0) (tgt.getArg! 1))
+      g.assign (← AtomSep.SymExecImpl.proveCalleeSavedPreserved (tgt.getArg! 0) (tgt.getArg! 1))
       Lean.Elab.Tactic.replaceMainGoal []
     catch _ =>
       Lean.Elab.Tactic.evalTactic (← `(tactic| (
@@ -87,10 +87,10 @@ meta def evalByCsPreservedNew : Lean.Elab.Tactic.Tactic := fun _ =>
                 if !ldecl.isImplementationDetail then
                   let ty := (← Lean.Meta.whnf (← Lean.instantiateMVars ldecl.type)).cleanupAnnotations
                   if ldecl.hasValue then
-                    if !ty.isConstOf ``Carbon.MachineRegs then
+                    if !ty.isConstOf ``AtomSep.MachineRegs then
                       toClear := toClear.push ldecl.fvarId
                   else
-                    if !ty.isAppOfArity ``Carbon.CalleeSavedPreserved 2 then
+                    if !ty.isAppOfArity ``AtomSep.CalleeSavedPreserved 2 then
                       toClear := toClear.push ldecl.fvarId
             mvarId.tryClearMany toClear
         refine {
@@ -98,7 +98,7 @@ meta def evalByCsPreservedNew : Lean.Elab.Tactic.Tactic := fun _ =>
           d12_eq := ?_, d13_eq := ?_, d14_eq := ?_, d15_eq := ?_
         }
         all_goals (
-          repeat (cases ‹Carbon.CalleeSavedPreserved _ _›)
+          repeat (cases ‹AtomSep.CalleeSavedPreserved _ _›)
           dsimp +zetaDelta only at *
           simp_all +zetaDelta only []))))
 
@@ -215,7 +215,7 @@ theorem pack_new_chainEpochDirOwn (block : BitVec 64 → Nat → SepProp)
     apply Entails.trans _ (sepExists_intro _ pNext)
     refine Entails.trans ?_ (pure_sepConj_intro_left hnext_phi Entails.rfl)
     simp only [hnext_len, show ¬ (32 = 0) by decide, ite_false, ite_true, Nat.sub_self,
-      ptsToUninit_zero, Carbon.emp_sepConj]
+      ptsToUninit_zero, AtomSep.emp_sepConj]
     sep_perm
   have hprev_intro :
       (ptsToU64 (dirPtr + 0x18#64) .full 72#64 ∗
@@ -240,7 +240,7 @@ theorem pack_new_chainEpochDirOwn (block : BitVec 64 → Nat → SepProp)
     apply Entails.trans _ (sepExists_intro _ pPrev)
     refine Entails.trans ?_ (pure_sepConj_intro_left hprev_phi Entails.rfl)
     simp only [List.length_nil, show ¬ (72 = 0) by decide, ite_false, ite_true, Nat.sub_zero,
-      ptsTo_nil, BitVec.add_zero, Carbon.emp_sepConj,
+      ptsTo_nil, BitVec.add_zero, AtomSep.emp_sepConj,
       show dirPtr + 0x18#64 + 8#64 = dirPtr + 0x20#64 from addr_add_nat_add dirPtr 24 8,
       show dirPtr + 0x18#64 + 16#64 = dirPtr + 0x28#64 from addr_add_nat_add dirPtr 24 16]
     sep_perm

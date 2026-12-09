@@ -17,6 +17,7 @@ public import BugInjection.Proofs.Spec.CliExec.CompHooks0
 public import BugInjection.Proofs.Spec.CliExec.RadixMemAux
 public import BugInjection.Proofs.Spec.CliExec.RadixMemLine
 public import BugInjection.Proofs.Spec.CliExec.PlacedExecCore
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.PrebuildPlaced
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlaced
@@ -48,13 +49,14 @@ open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlaced (ElfFullValidPlaced
 set_option linter.dupNamespace false in
 export Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (
   ElfFullSpecPlaced headerElfOfFullPlaced addrsOfFullPlaced prebuiltOfFullPlaced
-  MkCkpt ckptInit initFastStateFromBasePlaced_congr
+  MkCkpt ckptInit initFastStateFromBasePlacedProcess_congr
   treeL treeR isFullDepth3 treeSub3 mkDepth3 eq_mkDepth3
   isFullDepth4 treeSub4 mkDepth4 eq_mkDepth4
   runElfChunkPlacedLHS runElfChunkPlacedRHS
   checkElfFinalChunkPlacedExited0 checkElfFinalChunkPlacedExited checkElfFinalChunkPlacedAborted
   ElfCkptReachablePlaced
 )
+export Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (initFastStateFromBasePlaced_congr)
 
 /-- Direct-ELF execution (`cliProgElf _ = Program.pureMem`) has zero extern interception stubs. -/
 def stubsOfCliElfAddrs (_addrs : CliElfAddrs) : List (String × Nat) :=

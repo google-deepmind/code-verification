@@ -33,6 +33,7 @@ import VCVio.OracleComp.Constructions.SampleableType.Measure
 import VCVio.OracleComp.SimSemantics.StateT.StateProjection
 import VCVio.ProgramLogic.Unary.HoareTriple
 public import Computational.Proofs.ReductionDsl.Fig8Atomic -- proof-setup: allow-public-import
+import Computational.Proofs.Tactics.RdslBoundTactic
 
 /-!
 # Snapshot Seed Derivation, Known-Seed Decryption, and SPQR Wrappers
@@ -1314,18 +1315,7 @@ theorem cost_candK1EntryE {Γ : List (Ty ASig)}
     (candK1EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) eE qBE yE nE nNatE lckNatE).cost ≤
       eE.cost + qBE.cost + yE.cost + nE.cost + nNatE.cost + lckNatE.cost + 20300 := by
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod PK (.prod U32 (.prod .nat .nat))))
-  let Γck := Ty.prod BV256 U32 :: drRecvChainT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ
-  have hck := cost_ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γck)
-    (.fst .v0) (sOpPure .u32ToNat (.snd .v0))
-    (.fst (.snd (.snd (.snd (.snd .v2))))) (.snd (.snd (.snd (.snd (.snd .v2)))))
-  unfold candK1EntryE
-  generalize ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γck) _ _ _ _ = eck at hck ⊢
-  simp only [cost_eLet, gpRecvChains, boolEq, Expr.cost, cost_sOpPure, AtomicPureOp.cost,
-    Expr.v0, Expr.v1, Expr.v2] at hck ⊢
-  omega
+  rdsl_ub! using [cost_ckCandNatE, cost_sOpPure]
 
 theorem descBits_candK1EntryE {Γ : List (Ty ASig)}
     (eE : Expr AOps Γ (snapT ℓ Pt)) (qBE : Expr AOps Γ .bool)
@@ -1340,20 +1330,7 @@ theorem descBits_candK1EntryE {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits nE +
       atomicExprDescBits atomicSessionOpDescBits nNatE +
       atomicExprDescBits atomicSessionOpDescBits lckNatE + 1400 := by
-  have hbits := small_bits_bounds
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod PK (.prod U32 (.prod .nat .nat))))
-  let Γck := Ty.prod BV256 U32 :: drRecvChainT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ
-  have hck := descBits_ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γck)
-    (.fst .v0) (sOpPure .u32ToNat (.snd .v0))
-    (.fst (.snd (.snd (.snd (.snd .v2))))) (.snd (.snd (.snd (.snd (.snd .v2)))))
-  unfold candK1EntryE
-  generalize ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γck) _ _ _ _ = eck at hck ⊢
-  simp only [descBits_eLet, descBits_sOpPure, gpRecvChains, boolEq, candT, BV256, U32,
-    Expr.v0, Expr.v1, Expr.v2, atomicExprDescBits, atomicPureOpDescBits,
-    atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hck ⊢
-  omega
+  rdsl_ub! using [descBits_ckCandNatE, descBits_sOpPure]
 
 @[expose] def candK3EntryE {Γ : List (Ty ASig)}
     (eE : Expr AOps Γ (snapT ℓ Pt)) (qOtherBE : Expr AOps Γ .bool)
@@ -1408,18 +1385,7 @@ theorem cost_candK3EntryE {Γ : List (Ty ASig)}
     (candK3EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) eE qOtherBE yE nNatE lckNatE).cost ≤
       eE.cost + qOtherBE.cost + yE.cost + nNatE.cost + lckNatE.cost + 420 := by
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod PK (.prod .nat .nat)))
-  let Γsc := drSenderChainT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ
-  have hck := cost_ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γsc)
-    (.fst (.snd .v0)) (sOpPure .u32ToNat (.snd (.snd .v0)))
-    (.fst (.snd (.snd (.snd .v1)))) (.snd (.snd (.snd (.snd .v1))))
-  unfold candK3EntryE
-  generalize ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γsc) _ _ _ _ = eck at hck ⊢
-  simp only [cost_eLet, gpSenderChain, boolEq, Expr.cost, cost_sOpPure, AtomicPureOp.cost,
-    Expr.v0, Expr.v1] at hck ⊢
-  omega
+  rdsl_ub! using [cost_ckCandNatE, cost_sOpPure]
 
 theorem descBits_candK3EntryE {Γ : List (Ty ASig)}
     (eE : Expr AOps Γ (snapT ℓ Pt)) (qOtherBE : Expr AOps Γ .bool)
@@ -1432,20 +1398,7 @@ theorem descBits_candK3EntryE {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits yE +
       atomicExprDescBits atomicSessionOpDescBits nNatE +
       atomicExprDescBits atomicSessionOpDescBits lckNatE + 1100 := by
-  have hbits := small_bits_bounds
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod PK (.prod .nat .nat)))
-  let Γsc := drSenderChainT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ
-  have hck := descBits_ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γsc)
-    (.fst (.snd .v0)) (sOpPure .u32ToNat (.snd (.snd .v0)))
-    (.fst (.snd (.snd (.snd .v1)))) (.snd (.snd (.snd (.snd .v1))))
-  unfold candK3EntryE
-  generalize ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γsc) _ _ _ _ = eck at hck ⊢
-  simp only [descBits_eLet, descBits_sOpPure, gpSenderChain, boolEq, candT, BV256,
-    Expr.v0, Expr.v1, atomicExprDescBits, atomicPureOpDescBits,
-    atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hck ⊢
-  omega
+  rdsl_ub! using [descBits_ckCandNatE, descBits_sOpPure]
 
 @[expose] def candK2EntryE {Γ : List (Ty ASig)}
     (eE : Expr AOps Γ (snapT ℓ Pt)) (qBE : Expr AOps Γ .bool)
@@ -1525,21 +1478,7 @@ theorem cost_candK2EntryE {Γ : List (Ty ASig)}
     (candK2EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) eE qBE tE yE nNatE lckNatE).cost ≤
       eE.cost + qBE.cost + tE.cost + yE.cost + nNatE.cost + lckNatE.cost + 320 := by
-  have hbits := small_bits_bounds
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod .nat (.prod PK (.prod .nat .nat))))
-  let Γrc := Ty.prod BV256 BV256 :: drSenderChainT (ℓ := ℓ) (Pt := Pt) ::
-    ghostPartsT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ
-  have hck := cost_ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γrc)
-    (.snd .v0) (.nat 0)
-    (.fst (.snd (.snd (.snd (.snd .v3))))) (.snd (.snd (.snd (.snd (.snd .v3)))))
-  unfold candK2EntryE
-  generalize ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γrc) _ _ _ _ = eck at hck ⊢
-  simp only [cost_eLet, gpSenderChain, gpRootKey, boolEq, sendsInE,
-    Expr.cost, cost_sOpPure, cost_sOpSym, AtomicPureOp.cost, AtomicSymOp.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, hbits.1, hbits.2.1, hbits.2.2.1] at hck ⊢
-  omega
+  rdsl_ub! using [cost_ckCandNatE, cost_sOpPure, cost_sOpSym]
 
 theorem descBits_candK2EntryE {Γ : List (Ty ASig)}
     (eE : Expr AOps Γ (snapT ℓ Pt)) (qBE : Expr AOps Γ .bool)
@@ -1554,23 +1493,7 @@ theorem descBits_candK2EntryE {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits yE +
       atomicExprDescBits atomicSessionOpDescBits nNatE +
       atomicExprDescBits atomicSessionOpDescBits lckNatE + 1400 := by
-  have hbits := small_bits_bounds
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod .nat (.prod PK (.prod .nat .nat))))
-  let Γrc := Ty.prod BV256 BV256 :: drSenderChainT (ℓ := ℓ) (Pt := Pt) ::
-    ghostPartsT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ
-  have hck := descBits_ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γrc)
-    (.snd .v0) (.nat 0)
-    (.fst (.snd (.snd (.snd (.snd .v3))))) (.snd (.snd (.snd (.snd (.snd .v3)))))
-  unfold candK2EntryE
-  generalize ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γrc) _ _ _ _ = eck at hck ⊢
-  simp only [descBits_eLet, descBits_sOpPure, descBits_sOpSym,
-    gpSenderChain, gpRootKey, boolEq, sendsInE, candT, BV256,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-    atomicExprDescBits, atomicPureOpDescBits, atomicSymOpDescBits,
-    atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hck ⊢
-  omega
+  rdsl_ub! using [descBits_ckCandNatE, descBits_sOpPure, descBits_sOpSym]
 
 @[expose] def candK4InnerE {Γ : List (Ty ASig)}
     (ePrevE : Expr AOps Γ (snapT ℓ Pt)) (qOtherBE : Expr AOps Γ .bool)
@@ -1667,22 +1590,7 @@ theorem cost_candK4InnerE {Γ : List (Ty ASig)}
       (decT := decT) (lam := lam) ePrevE qOtherBE tE rcSrkE scCurPrivE nNatE lckNatE).cost ≤
       ePrevE.cost + qOtherBE.cost + tE.cost + rcSrkE.cost + scCurPrivE.cost +
       nNatE.cost + lckNatE.cost + 380 := by
-  have hbits := small_bits_bounds
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod .nat (.prod PK (.prod BV256 (.prod .nat .nat)))))
-  let Γrc2 := Ty.prod BV256 BV256 :: Ty.prod BV256 BV256 ::
-    drSenderChainT (ℓ := ℓ) (Pt := Pt) :: ghostPartsT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ
-  have hck := cost_ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γrc2)
-    (.snd .v0) (.nat 0)
-    (.fst (.snd (.snd (.snd (.snd (.snd .v4))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd .v4))))))
-  unfold candK4InnerE
-  generalize ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γrc2) _ _ _ _ = eck at hck ⊢
-  simp only [cost_eLet, gpSenderChain, gpRootKey, boolEq, sendsInE,
-    Expr.cost, cost_sOpPure, cost_sOpSym, AtomicPureOp.cost, AtomicSymOp.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, hbits.1, hbits.2.1, hbits.2.2.1] at hck ⊢
-  omega
+  rdsl_ub! using [cost_ckCandNatE, cost_sOpPure, cost_sOpSym]
 
 theorem descBits_candK4InnerE {Γ : List (Ty ASig)}
     (ePrevE : Expr AOps Γ (snapT ℓ Pt)) (qOtherBE : Expr AOps Γ .bool)
@@ -1698,24 +1606,7 @@ theorem descBits_candK4InnerE {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits scCurPrivE +
       atomicExprDescBits atomicSessionOpDescBits nNatE +
       atomicExprDescBits atomicSessionOpDescBits lckNatE + 1750 := by
-  have hbits := small_bits_bounds
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod .nat (.prod PK (.prod BV256 (.prod .nat .nat)))))
-  let Γrc2 := Ty.prod BV256 BV256 :: Ty.prod BV256 BV256 ::
-    drSenderChainT (ℓ := ℓ) (Pt := Pt) :: ghostPartsT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ
-  have hck := descBits_ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γrc2)
-    (.snd .v0) (.nat 0)
-    (.fst (.snd (.snd (.snd (.snd (.snd .v4))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd .v4))))))
-  unfold candK4InnerE
-  generalize ckCandNatE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γrc2) _ _ _ _ = eck at hck ⊢
-  simp only [descBits_eLet, descBits_sOpPure, descBits_sOpSym,
-    gpSenderChain, gpRootKey, boolEq, sendsInE, candT, BV256,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4,
-    atomicExprDescBits, atomicPureOpDescBits, atomicSymOpDescBits,
-    atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hck ⊢
-  omega
+  rdsl_ub! using [descBits_ckCandNatE, descBits_sOpPure, descBits_sOpSym]
 
 @[expose] def candK4EntryE (Ls : ℕ) {Γ : List (Ty ASig)}
     (snapsE : Expr AOps Γ (.list (snapT ℓ Pt)))
@@ -1815,38 +1706,7 @@ theorem cost_candK4EntryE (Ls : ℕ) {Γ : List (Ty ASig)}
       (decT := decT) (lam := lam) Ls snapsE eCurE qOtherBE tE yE nNatE lckNatE).cost ≤
       snapsE.cost + eCurE.cost + qOtherBE.cost + tE.cost + yE.cost +
       nNatE.cost + lckNatE.cost + 420 * Ls + 320 := by
-  let tB := Ty.prod (.list (snapT ℓ Pt))
-    (.prod (snapT ℓ Pt) (.prod .bool (.prod .nat (.prod PK (.prod .nat .nat)))))
-  let Γrc := drRecvChainT (ℓ := ℓ) (Pt := Pt) :: drSenderChainT (ℓ := ℓ) (Pt := Pt) ::
-    ghostPartsT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ
-  let Γin := snapT ℓ Pt :: Ty.opt (candT ℓ Pt) :: Γrc
-  have hin := cost_candK4InnerE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γin)
-    .v0 (.fst (.snd (.snd .v5))) (.fst (.snd (.snd (.snd .v5))))
-    (.fst .v2) (.snd (.fst .v3))
-    (.fst (.snd (.snd (.snd (.snd (.snd .v5))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd .v5))))))
-  have hfs := cost_findSomeOptB (O' := AOps) Ls (.fst (.v3 : Expr AOps Γrc tB))
-    (candK4InnerE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) (Γ := Γin)
-      .v0 (.fst (.snd (.snd .v5))) (.fst (.snd (.snd (.snd .v5))))
-      (.fst .v2) (.snd (.fst .v3))
-      (.fst (.snd (.snd (.snd (.snd (.snd .v5))))))
-      (.snd (.snd (.snd (.snd (.snd (.snd .v5)))))))
-  have hgl := cost_getLastOptB (O' := AOps) 5
-    (gpRecvChains (.v1 : Expr AOps (drSenderChainT (ℓ := ℓ) (Pt := Pt) ::
-      ghostPartsT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ) _))
-  unfold candK4EntryE
-  generalize findSomeOptB (O' := AOps) Ls _ _ = efs at hfs ⊢
-  generalize candK4InnerE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γin) _ _ _ _ _ _ _ = ein at hin hfs
-  generalize getLastOptB (O' := AOps) 5 _ = egl at hgl ⊢
-  simp only [cost_eLet, gpSenderChain, gpRecvChains, boolEq,
-    Expr.cost, cost_sOpPure, AtomicPureOp.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v5] at hin hfs hgl ⊢
-  have hmul : Ls * (ein.cost + 5) ≤ 420 * Ls := by
-    rw [Nat.mul_comm 420 Ls]; exact Nat.mul_le_mul_left Ls (by omega)
-  omega
+  rdsl_ub! using [cost_findSomeOptB, cost_candK4InnerE, cost_getLastOptB, cost_sOpPure]
 
 theorem descBits_candK4EntryE (Ls : ℕ) {Γ : List (Ty ASig)}
     (snapsE : Expr AOps Γ (.list (snapT ℓ Pt)))
@@ -1864,40 +1724,7 @@ theorem descBits_candK4EntryE (Ls : ℕ) {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits nNatE +
       atomicExprDescBits atomicSessionOpDescBits lckNatE +
       2 * bits Ls + 3000 := by
-  have hbits := small_bits_bounds
-  let tB := Ty.prod (.list (snapT ℓ Pt))
-    (.prod (snapT ℓ Pt) (.prod .bool (.prod .nat (.prod PK (.prod .nat .nat)))))
-  let Γrc := drRecvChainT (ℓ := ℓ) (Pt := Pt) :: drSenderChainT (ℓ := ℓ) (Pt := Pt) ::
-    ghostPartsT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ
-  let Γin := snapT ℓ Pt :: Ty.opt (candT ℓ Pt) :: Γrc
-  have hin := descBits_candK4InnerE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γin)
-    .v0 (.fst (.snd (.snd .v5))) (.fst (.snd (.snd (.snd .v5))))
-    (.fst .v2) (.snd (.fst .v3))
-    (.fst (.snd (.snd (.snd (.snd (.snd .v5))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd .v5))))))
-  have hfs := descBits_findSomeOptB (O' := AOps) atomicSessionOpDescBits Ls
-    (.fst (.v3 : Expr AOps Γrc tB))
-    (candK4InnerE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) (Γ := Γin)
-      .v0 (.fst (.snd (.snd .v5))) (.fst (.snd (.snd (.snd .v5))))
-      (.fst .v2) (.snd (.fst .v3))
-      (.fst (.snd (.snd (.snd (.snd (.snd .v5))))))
-      (.snd (.snd (.snd (.snd (.snd (.snd .v5)))))))
-  have hgl := descBits_getLastOptB (O' := AOps) atomicSessionOpDescBits 5
-    (gpRecvChains (.v1 : Expr AOps (drSenderChainT (ℓ := ℓ) (Pt := Pt) ::
-      ghostPartsT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ) _))
-  unfold candK4EntryE
-  generalize findSomeOptB (O' := AOps) Ls _ _ = efs at hfs ⊢
-  generalize candK4InnerE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γin) _ _ _ _ _ _ _ = ein at hin hfs
-  generalize getLastOptB (O' := AOps) 5 _ = egl at hgl ⊢
-  simp only [descBits_eLet, descBits_sOpPure, gpSenderChain, gpRecvChains, boolEq,
-    candT, drRecvChainT, PK, BV256, U32,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v5,
-    atomicExprDescBits, atomicPureOpDescBits,
-    atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hin hfs hgl ⊢
-  omega
+  rdsl_ub! using [descBits_findSomeOptB, descBits_candK4InnerE, descBits_getLastOptB, descBits_sOpPure]
 
 @[expose] def snapCandE (Ls Lck : ℕ) {Γ : List (Ty ASig)}
     (snapsE : Expr AOps Γ (.list (snapT ℓ Pt)))
@@ -2012,82 +1839,9 @@ theorem cost_snapCandE (Ls Lck : ℕ) {Γ : List (Ty ASig)}
       (decT := decT) (lam := lam) Ls Lck snapsE qBE tE wE).cost ≤
       snapsE.cost + qBE.cost + tE.cost + wE.cost +
         ℓ / 32 + bits Lck + 420 * (Ls * Ls) + 22000 * Ls + 1200 := by
-  let tOut := Ty.prod (.list (snapT ℓ Pt)) (.prod .bool (.prod .nat (B 32)))
-  let tIn := Ty.prod (.list (snapT ℓ Pt))
-    (.prod .bool (.prod .bool (.prod .nat (.prod PK (.prod U32 (.prod .nat .nat))))))
-  let Γin := tIn :: signalParsedT (ℓ := ℓ) (Pt := Pt) :: tOut :: Γ
-  let Γf := snapT ℓ Pt :: Ty.opt (candT ℓ Pt) :: Γin
-  let b : Expr AOps Γf tIn := .v2
-  let eb1 := candK1EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd (.snd b))))) (.fst (.snd (.snd (.snd (.snd (.snd b))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  let eb3 := candK3EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd (.snd b)))
-    (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  let eb2 := candK2EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd b)))) (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  let eb4 := candK4EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) Ls (.fst b) .v0 (.fst (.snd (.snd b)))
-    (.fst (.snd (.snd (.snd b)))) (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hb1 := cost_candK1EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd (.snd b))))) (.fst (.snd (.snd (.snd (.snd (.snd b))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hb3 := cost_candK3EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd (.snd b)))
-    (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hb2 := cost_candK2EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd b)))) (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hb4 := cost_candK4EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) Ls (.fst b) .v0 (.fst (.snd (.snd b)))
-    (.fst (.snd (.snd (.snd b)))) (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hf1 := cost_findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb1
-  have hf3 := cost_findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb3
-  have hf2 := cost_findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb2
-  have hf4 := cost_findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb4
-  change eb1.cost ≤ _ at hb1; change eb3.cost ≤ _ at hb3
-  change eb2.cost ≤ _ at hb2; change eb4.cost ≤ _ at hb4
-  unfold snapCandE
-  change (eLet _ (.caseOpt _ .none (eLet _ (orElseOptE (orElseOptE (orElseOptE
-    (findSomeOptB Ls (.fst .v0) eb1) (findSomeOptB Ls (.fst .v0) eb3))
-    (findSomeOptB Ls (.fst .v0) eb2)) (findSomeOptB Ls (.fst .v0) eb4))))).cost ≤ _
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb1 = ef1 at hf1 ⊢
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb3 = ef3 at hf3 ⊢
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb2 = ef2 at hf2 ⊢
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb4 = ef4 at hf4 ⊢
-  generalize eb1 = x1 at hb1 hf1; generalize eb3 = x3 at hb3 hf3
-  generalize eb2 = x2 at hb2 hf2; generalize eb4 = x4 at hb4 hf4
-  simp only [b, Expr.cost, Expr.v0, Expr.v2] at hb1 hb3 hb2 hb4 hf1 hf3 hf2 hf4
-  have hm1 : Ls * (x1.cost + 5) ≤ 20400 * Ls := by
-    rw [Nat.mul_comm 20400 Ls]; exact Nat.mul_le_mul_left Ls (by omega)
-  have hm3 : Ls * (x3.cost + 5) ≤ 500 * Ls := by
-    rw [Nat.mul_comm 500 Ls]; exact Nat.mul_le_mul_left Ls (by omega)
-  have hm2 : Ls * (x2.cost + 5) ≤ 400 * Ls := by
-    rw [Nat.mul_comm 400 Ls]; exact Nat.mul_le_mul_left Ls (by omega)
-  have hm4 : Ls * (x4.cost + 5) ≤ 420 * (Ls * Ls) + 400 * Ls := by
-    calc Ls * (x4.cost + 5) ≤ Ls * (420 * Ls + 400) := Nat.mul_le_mul_left Ls (by omega)
-      _ = 420 * (Ls * Ls) + 400 * Ls := by
-        rw [Nat.mul_add, Nat.mul_left_comm Ls 420 Ls, Nat.mul_comm Ls 400]
-  simp only [cost_eLet, orElseOptE, otherE, Expr.cost, cost_sOpPure, AtomicPureOp.cost,
-    Expr.v0, Expr.v1]
-  omega
+  rdsl_ub_step! using [cost_findSomeOptB, cost_candK1EntryE, cost_candK3EntryE,
+    cost_candK2EntryE, cost_candK4EntryE, cost_sOpPure]
+  nlinarith
 
 theorem descBits_snapCandE (Ls Lck : ℕ) {Γ : List (Ty ASig)}
     (snapsE : Expr AOps Γ (.list (snapT ℓ Pt)))
@@ -2100,80 +1854,8 @@ theorem descBits_snapCandE (Ls Lck : ℕ) {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits tE +
       atomicExprDescBits atomicSessionOpDescBits wE +
       10 * bits Ls + 2 * bits Lck + 10000 := by
-  have hbits := small_bits_bounds
-  let tOut := Ty.prod (.list (snapT ℓ Pt)) (.prod .bool (.prod .nat (B 32)))
-  let tIn := Ty.prod (.list (snapT ℓ Pt))
-    (.prod .bool (.prod .bool (.prod .nat (.prod PK (.prod U32 (.prod .nat .nat))))))
-  let Γin := tIn :: signalParsedT (ℓ := ℓ) (Pt := Pt) :: tOut :: Γ
-  let Γf := snapT ℓ Pt :: Ty.opt (candT ℓ Pt) :: Γin
-  let b : Expr AOps Γf tIn := .v2
-  let eb1 := candK1EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd (.snd b))))) (.fst (.snd (.snd (.snd (.snd (.snd b))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  let eb3 := candK3EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd (.snd b)))
-    (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  let eb2 := candK2EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd b)))) (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  let eb4 := candK4EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) Ls (.fst b) .v0 (.fst (.snd (.snd b)))
-    (.fst (.snd (.snd (.snd b)))) (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hb1 := descBits_candK1EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd (.snd b))))) (.fst (.snd (.snd (.snd (.snd (.snd b))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hb3 := descBits_candK3EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd (.snd b)))
-    (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hb2 := descBits_candK2EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd b)))) (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hb4 := descBits_candK4EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) Ls (.fst b) .v0 (.fst (.snd (.snd b)))
-    (.fst (.snd (.snd (.snd b)))) (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hf1 := descBits_findSomeOptB (O' := AOps) atomicSessionOpDescBits Ls
-    (.fst (.v0 : Expr AOps Γin tIn)) eb1
-  have hf3 := descBits_findSomeOptB (O' := AOps) atomicSessionOpDescBits Ls
-    (.fst (.v0 : Expr AOps Γin tIn)) eb3
-  have hf2 := descBits_findSomeOptB (O' := AOps) atomicSessionOpDescBits Ls
-    (.fst (.v0 : Expr AOps Γin tIn)) eb2
-  have hf4 := descBits_findSomeOptB (O' := AOps) atomicSessionOpDescBits Ls
-    (.fst (.v0 : Expr AOps Γin tIn)) eb4
-  change atomicExprDescBits atomicSessionOpDescBits eb1 ≤ _ at hb1
-  change atomicExprDescBits atomicSessionOpDescBits eb3 ≤ _ at hb3
-  change atomicExprDescBits atomicSessionOpDescBits eb2 ≤ _ at hb2
-  change atomicExprDescBits atomicSessionOpDescBits eb4 ≤ _ at hb4
-  unfold snapCandE
-  change atomicExprDescBits atomicSessionOpDescBits
-    (eLet _ (.caseOpt _ .none (eLet _ (orElseOptE (orElseOptE (orElseOptE
-      (findSomeOptB Ls (.fst .v0) eb1) (findSomeOptB Ls (.fst .v0) eb3))
-      (findSomeOptB Ls (.fst .v0) eb2)) (findSomeOptB Ls (.fst .v0) eb4))))) ≤ _
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb1 = ef1 at hf1 ⊢
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb3 = ef3 at hf3 ⊢
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb2 = ef2 at hf2 ⊢
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb4 = ef4 at hf4 ⊢
-  generalize eb1 = x1 at hb1 hf1; generalize eb3 = x3 at hb3 hf3
-  generalize eb2 = x2 at hb2 hf2; generalize eb4 = x4 at hb4 hf4
-  simp only [b, descBits_eLet, descBits_sOpPure, orElseOptE, otherE, candT, BV256,
-    Expr.v0, Expr.v1, Expr.v2, atomicExprDescBits, atomicPureOpDescBits,
-    atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hb1 hb3 hb2 hb4 hf1 hf3 hf2 hf4 ⊢
-  omega
+  rdsl_ub! using [descBits_findSomeOptB, descBits_candK1EntryE, descBits_candK3EntryE,
+    descBits_candK2EntryE, descBits_candK4EntryE, descBits_sOpPure]
 
 @[expose, reducible] def candK4CurT (ℓ : ℕ) (Pt : Type) : Ty (atomicSig ℓ Pt) :=
   .prod (PK (ℓ := ℓ) (Pt := Pt)) (BV256 (ℓ := ℓ) (Pt := Pt))
@@ -2251,16 +1933,7 @@ theorem cost_candK4CurE {Γ : List (Ty ASig)}
     (candK4CurE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) eCurE qOtherBE tE yE).cost ≤
       eCurE.cost + qOtherBE.cost + tE.cost + yE.cost + 320 := by
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod .nat PK))
-  have hgl := cost_getLastOptB (O' := AOps) 5
-    (gpRecvChains (.v1 : Expr AOps (drSenderChainT (ℓ := ℓ) (Pt := Pt) ::
-      ghostPartsT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ) _))
-  unfold candK4CurE
-  generalize getLastOptB (O' := AOps) 5 _ = egl at hgl ⊢
-  simp only [cost_eLet, gpSenderChain, gpRecvChains, boolEq,
-    Expr.cost, cost_sOpPure, AtomicPureOp.cost,
-    Expr.v0, Expr.v1, Expr.v2] at hgl ⊢
-  omega
+  rdsl_ub! using [cost_getLastOptB, cost_sOpPure]
 
 theorem descBits_candK4CurE {Γ : List (Ty ASig)}
     (eCurE : Expr AOps Γ (snapT ℓ Pt)) (qOtherBE : Expr AOps Γ .bool)
@@ -2272,19 +1945,7 @@ theorem descBits_candK4CurE {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits qOtherBE +
       atomicExprDescBits atomicSessionOpDescBits tE +
       atomicExprDescBits atomicSessionOpDescBits yE + 1300 := by
-  have hbits := small_bits_bounds
-  let tB := Ty.prod (snapT ℓ Pt) (.prod .bool (.prod .nat PK))
-  have hgl := descBits_getLastOptB (O' := AOps) atomicSessionOpDescBits 5
-    (gpRecvChains (.v1 : Expr AOps (drSenderChainT (ℓ := ℓ) (Pt := Pt) ::
-      ghostPartsT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ) _))
-  unfold candK4CurE
-  generalize getLastOptB (O' := AOps) 5 _ = egl at hgl ⊢
-  simp only [descBits_eLet, descBits_sOpPure, gpSenderChain, gpRecvChains, boolEq,
-    candK4CurT, drRecvChainT, PK, BV256, U32,
-    Expr.v0, Expr.v1, Expr.v2,
-    atomicExprDescBits, atomicPureOpDescBits,
-    atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hgl ⊢
-  omega
+  rdsl_ub! using [descBits_getLastOptB, descBits_sOpPure]
 
 @[expose] def snapCandFastE (Ls Lck : ℕ) {Γ : List (Ty ASig)}
     (snapsE : Expr AOps Γ (.list (snapT ℓ Pt)))
@@ -2419,96 +2080,8 @@ theorem cost_snapCandFastE (Ls Lck : ℕ) {Γ : List (Ty ASig)}
       (decT := decT) (lam := lam) Ls Lck snapsE qBE tE wE).cost ≤
       snapsE.cost + qBE.cost + tE.cost + wE.cost +
         ℓ / 32 + bits Lck + 22200 * Ls + 1200 := by
-  let tOut := Ty.prod (.list (snapT ℓ Pt)) (.prod .bool (.prod .nat (B 32)))
-  let tIn := Ty.prod (.list (snapT ℓ Pt))
-    (.prod .bool (.prod .bool (.prod .nat (.prod PK (.prod U32 (.prod .nat .nat))))))
-  let Γin := tIn :: signalParsedT (ℓ := ℓ) (Pt := Pt) :: tOut :: Γ
-  let Γf := snapT ℓ Pt :: Ty.opt (candT ℓ Pt) :: Γin
-  let Γfc := snapT ℓ Pt :: Ty.opt (candK4CurT ℓ Pt) :: Γin
-  let Γk4s := candK4CurT ℓ Pt :: Γin
-  let Γfi := snapT ℓ Pt :: Ty.opt (candT ℓ Pt) :: Γk4s
-  let b : Expr AOps Γf tIn := .v2
-  let bc : Expr AOps Γfc tIn := .v2
-  let eb1 := candK1EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd (.snd b))))) (.fst (.snd (.snd (.snd (.snd (.snd b))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  let eb3 := candK3EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd (.snd b)))
-    (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  let eb2 := candK2EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd b)))) (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  let eb4c := candK4CurE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γfc) .v0 (.fst (.snd (.snd bc)))
-    (.fst (.snd (.snd (.snd bc)))) (.fst (.snd (.snd (.snd (.snd bc)))))
-  let eb4i := candK4InnerE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γfi) .v0 (.fst (.snd (.snd .v3)))
-    (.fst (.snd (.snd (.snd .v3)))) (.fst .v2) (.snd .v2)
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))
-  have hb1 := cost_candK1EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd (.snd b))))) (.fst (.snd (.snd (.snd (.snd (.snd b))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hb3 := cost_candK3EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd (.snd b)))
-    (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hb2 := cost_candK2EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd b)))) (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hb4c := cost_candK4CurE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γfc) .v0 (.fst (.snd (.snd bc)))
-    (.fst (.snd (.snd (.snd bc)))) (.fst (.snd (.snd (.snd (.snd bc)))))
-  have hb4i := cost_candK4InnerE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γfi) .v0 (.fst (.snd (.snd .v3)))
-    (.fst (.snd (.snd (.snd .v3)))) (.fst .v2) (.snd .v2)
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))
-  have hf1 := cost_findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb1
-  have hf3 := cost_findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb3
-  have hf2 := cost_findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb2
-  have hf4c := cost_findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb4c
-  have hf4i := cost_findSomeOptB (O' := AOps) Ls (.fst (.v1 : Expr AOps Γk4s tIn)) eb4i
-  change eb1.cost ≤ _ at hb1; change eb3.cost ≤ _ at hb3
-  change eb2.cost ≤ _ at hb2; change eb4c.cost ≤ _ at hb4c; change eb4i.cost ≤ _ at hb4i
-  unfold snapCandFastE
-  change (eLet _ (.caseOpt _ .none (eLet _ (orElseOptE (orElseOptE (orElseOptE
-    (findSomeOptB Ls (.fst .v0) eb1) (findSomeOptB Ls (.fst .v0) eb3))
-    (findSomeOptB Ls (.fst .v0) eb2))
-    (.caseOpt (findSomeOptB Ls (.fst .v0) eb4c) .none (findSomeOptB Ls (.fst .v1) eb4i)))))).cost ≤ _
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb1 = ef1 at hf1 ⊢
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb3 = ef3 at hf3 ⊢
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb2 = ef2 at hf2 ⊢
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb4c = ef4c at hf4c ⊢
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v1 : Expr AOps Γk4s tIn)) eb4i = ef4i at hf4i ⊢
-  generalize eb1 = x1 at hb1 hf1; generalize eb3 = x3 at hb3 hf3
-  generalize eb2 = x2 at hb2 hf2; generalize eb4c = x4c at hb4c hf4c
-  generalize eb4i = x4i at hb4i hf4i
-  simp only [b, bc, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hb1 hb3 hb2 hb4c hb4i hf1 hf3 hf2 hf4c hf4i
-  have hm1 : Ls * (x1.cost + 5) ≤ 20400 * Ls := by
-    rw [Nat.mul_comm 20400 Ls]; exact Nat.mul_le_mul_left Ls (by omega)
-  have hm3 : Ls * (x3.cost + 5) ≤ 500 * Ls := by
-    rw [Nat.mul_comm 500 Ls]; exact Nat.mul_le_mul_left Ls (by omega)
-  have hm2 : Ls * (x2.cost + 5) ≤ 400 * Ls := by
-    rw [Nat.mul_comm 400 Ls]; exact Nat.mul_le_mul_left Ls (by omega)
-  have hm4c : Ls * (x4c.cost + 5) ≤ 400 * Ls := by
-    rw [Nat.mul_comm 400 Ls]; exact Nat.mul_le_mul_left Ls (by omega)
-  have hm4i : Ls * (x4i.cost + 5) ≤ 450 * Ls := by
-    rw [Nat.mul_comm 450 Ls]; exact Nat.mul_le_mul_left Ls (by omega)
-  simp only [cost_eLet, orElseOptE, otherE, Expr.cost, cost_sOpPure, AtomicPureOp.cost,
-    Expr.v0, Expr.v1]
-  omega
+  rdsl_ub! using [cost_findSomeOptB, cost_candK1EntryE, cost_candK3EntryE,
+    cost_candK2EntryE, cost_candK4CurE, cost_candK4InnerE, cost_sOpPure]
 
 theorem descBits_snapCandFastE (Ls Lck : ℕ) {Γ : List (Ty ASig)}
     (snapsE : Expr AOps Γ (.list (snapT ℓ Pt)))
@@ -2521,97 +2094,8 @@ theorem descBits_snapCandFastE (Ls Lck : ℕ) {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits tE +
       atomicExprDescBits atomicSessionOpDescBits wE +
       10 * bits Ls + 2 * bits Lck + 10000 := by
-  have hbits := small_bits_bounds
-  let tOut := Ty.prod (.list (snapT ℓ Pt)) (.prod .bool (.prod .nat (B 32)))
-  let tIn := Ty.prod (.list (snapT ℓ Pt))
-    (.prod .bool (.prod .bool (.prod .nat (.prod PK (.prod U32 (.prod .nat .nat))))))
-  let Γin := tIn :: signalParsedT (ℓ := ℓ) (Pt := Pt) :: tOut :: Γ
-  let Γf := snapT ℓ Pt :: Ty.opt (candT ℓ Pt) :: Γin
-  let Γfc := snapT ℓ Pt :: Ty.opt (candK4CurT ℓ Pt) :: Γin
-  let Γk4s := candK4CurT ℓ Pt :: Γin
-  let Γfi := snapT ℓ Pt :: Ty.opt (candT ℓ Pt) :: Γk4s
-  let b : Expr AOps Γf tIn := .v2
-  let bc : Expr AOps Γfc tIn := .v2
-  let eb1 := candK1EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd (.snd b))))) (.fst (.snd (.snd (.snd (.snd (.snd b))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  let eb3 := candK3EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd (.snd b)))
-    (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  let eb2 := candK2EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd b)))) (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  let eb4c := candK4CurE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γfc) .v0 (.fst (.snd (.snd bc)))
-    (.fst (.snd (.snd (.snd bc)))) (.fst (.snd (.snd (.snd (.snd bc)))))
-  let eb4i := candK4InnerE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γfi) .v0 (.fst (.snd (.snd .v3)))
-    (.fst (.snd (.snd (.snd .v3)))) (.fst .v2) (.snd .v2)
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))
-  have hb1 := descBits_candK1EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd (.snd b))))) (.fst (.snd (.snd (.snd (.snd (.snd b))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hb3 := descBits_candK3EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd (.snd b)))
-    (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hb2 := descBits_candK2EntryE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γf) .v0 (.fst (.snd b))
-    (.fst (.snd (.snd (.snd b)))) (.fst (.snd (.snd (.snd (.snd b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd b)))))))
-  have hb4c := descBits_candK4CurE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γfc) .v0 (.fst (.snd (.snd bc)))
-    (.fst (.snd (.snd (.snd bc)))) (.fst (.snd (.snd (.snd (.snd bc)))))
-  have hb4i := descBits_candK4InnerE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) (Γ := Γfi) .v0 (.fst (.snd (.snd .v3)))
-    (.fst (.snd (.snd (.snd .v3)))) (.fst .v2) (.snd .v2)
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))
-  have hf1 := descBits_findSomeOptB (O' := AOps) atomicSessionOpDescBits Ls
-    (.fst (.v0 : Expr AOps Γin tIn)) eb1
-  have hf3 := descBits_findSomeOptB (O' := AOps) atomicSessionOpDescBits Ls
-    (.fst (.v0 : Expr AOps Γin tIn)) eb3
-  have hf2 := descBits_findSomeOptB (O' := AOps) atomicSessionOpDescBits Ls
-    (.fst (.v0 : Expr AOps Γin tIn)) eb2
-  have hf4c := descBits_findSomeOptB (O' := AOps) atomicSessionOpDescBits Ls
-    (.fst (.v0 : Expr AOps Γin tIn)) eb4c
-  have hf4i := descBits_findSomeOptB (O' := AOps) atomicSessionOpDescBits Ls
-    (.fst (.v1 : Expr AOps Γk4s tIn)) eb4i
-  change atomicExprDescBits atomicSessionOpDescBits eb1 ≤ _ at hb1
-  change atomicExprDescBits atomicSessionOpDescBits eb3 ≤ _ at hb3
-  change atomicExprDescBits atomicSessionOpDescBits eb2 ≤ _ at hb2
-  change atomicExprDescBits atomicSessionOpDescBits eb4c ≤ _ at hb4c
-  change atomicExprDescBits atomicSessionOpDescBits eb4i ≤ _ at hb4i
-  unfold snapCandFastE
-  change atomicExprDescBits atomicSessionOpDescBits
-    (eLet _ (.caseOpt _ .none (eLet _ (orElseOptE (orElseOptE (orElseOptE
-      (findSomeOptB Ls (.fst .v0) eb1) (findSomeOptB Ls (.fst .v0) eb3))
-      (findSomeOptB Ls (.fst .v0) eb2))
-      (.caseOpt (findSomeOptB Ls (.fst .v0) eb4c) .none
-        (findSomeOptB Ls (.fst .v1) eb4i)))))) ≤ _
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb1 = ef1 at hf1 ⊢
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb3 = ef3 at hf3 ⊢
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb2 = ef2 at hf2 ⊢
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v0 : Expr AOps Γin tIn)) eb4c = ef4c at hf4c ⊢
-  generalize findSomeOptB (O' := AOps) Ls (.fst (.v1 : Expr AOps Γk4s tIn)) eb4i = ef4i at hf4i ⊢
-  generalize eb1 = x1 at hb1 hf1; generalize eb3 = x3 at hb3 hf3
-  generalize eb2 = x2 at hb2 hf2; generalize eb4c = x4c at hb4c hf4c
-  generalize eb4i = x4i at hb4i hf4i
-  simp only [b, bc, descBits_eLet, descBits_sOpPure, orElseOptE, otherE, candT, candK4CurT,
-    PK, BV256, Expr.v0, Expr.v1, Expr.v2, Expr.v3, atomicExprDescBits, atomicPureOpDescBits,
-    atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hb1 hb3 hb2 hb4c hb4i hf1 hf3 hf2 hf4c hf4i ⊢
-  omega
+  rdsl_ub! using [descBits_findSomeOptB, descBits_candK1EntryE, descBits_candK3EntryE,
+    descBits_candK2EntryE, descBits_candK4CurE, descBits_candK4InnerE, descBits_sOpPure]
 
 end CandidateCombinators
 
@@ -2750,18 +2234,7 @@ theorem knownSeedBAtomicC_cost_tight_linear {ι : Type} {T : OracleSpec ι} (I' 
       (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE).cost ≤
       snapsE.cost + qBE.cost + tE.cost + wE.cost +
         ℓ / 32 + bits Kc + 28 * Kc + 22200 * L + 1400 := by
-  have hcand := cost_snapCandFastE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L Kc snapsE qBE tE wE
-  let Γr := Ty.prod BV256 .nat :: candT ℓ Pt :: Γ
-  have hiter := cost_chainSeedIterC_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) I' Kc (.v0 : Expr AOps Γr (.prod BV256 .nat))
-  unfold knownSeedBAtomicC candFinishIterC
-  generalize snapCandFastE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L Kc snapsE qBE tE wE = ec at hcand ⊢
-  generalize chainSeedIterC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) I' Kc (.v0 : Expr AOps Γr (.prod BV256 .nat)) = ci at hiter ⊢
-  simp only [Comp.cost, Expr.cost, cost_sOpPure, AtomicPureOp.cost, Expr.v0] at hiter ⊢
-  omega
+  rdsl_ub! using [cost_snapCandFastE, cost_chainSeedIterC_tight, cost_sOpPure]
 
 private theorem linear_cost_le_quad_cost (L : ℕ) :
     22200 * L ≤ 420 * (L * L) + 22000 * L := by
@@ -2779,11 +2252,9 @@ theorem knownSeedBAtomicC_cost_tight {ι : Type} {T : OracleSpec ι} (I' : Iface
       (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE).cost ≤
       snapsE.cost + qBE.cost + tE.cost + wE.cost +
         ℓ / 32 + bits Kc + 28 * Kc + 420 * (L * L) + 22000 * L + 1400 := by
-  refine Nat.le_trans (knownSeedBAtomicC_cost_tight_linear (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE) ?_
-  have hL := linear_cost_le_quad_cost L
-  generalize snapsE.cost + qBE.cost + tE.cost + wE.cost + ℓ / 32 + bits Kc + 28 * Kc = base
-  omega
+  have := knownSeedBAtomicC_cost_tight_linear (C := C) (K := K) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE
+  have := linear_cost_le_quad_cost L; omega
 
 theorem knownSeedBAtomicC_cost_linear {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     (L Kc : ℕ) {Γ : List (Ty ASig)}
@@ -2793,10 +2264,9 @@ theorem knownSeedBAtomicC_cost_linear {ι : Type} {T : OracleSpec ι} (I' : Ifac
       (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE).cost ≤
       snapsE.cost + qBE.cost + tE.cost + wE.cost +
         2 * (ℓ / 32) + 80000 * L + 30 * Kc + 50000 := by
-  have ht := knownSeedBAtomicC_cost_tight_linear (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have := knownSeedBAtomicC_cost_tight_linear (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE
-  have hb := bits_le_succ_local Kc
-  omega
+  have := bits_le_succ_local Kc; omega
 
 theorem knownSeedBAtomicC_cost {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     (L Kc : ℕ) {Γ : List (Ty ASig)}
@@ -2806,10 +2276,9 @@ theorem knownSeedBAtomicC_cost {ι : Type} {T : OracleSpec ι} (I' : Iface ASig 
       (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE).cost ≤
       snapsE.cost + qBE.cost + tE.cost + wE.cost +
         2 * (ℓ / 32) + 80000 * L + 600 * (L * L) + 30 * Kc + 50000 := by
-  have ht := knownSeedBAtomicC_cost_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have := knownSeedBAtomicC_cost_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE
-  have hb := bits_le_succ_local Kc
-  omega
+  have := bits_le_succ_local Kc; omega
 
 theorem knownSeedBAtomicC_descBits_le {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     (L Kc : ℕ) (sB : I'.smp.Samp → ℕ) (qB : I'.Tag → ℕ) {Γ : List (Ty ASig)}
@@ -2823,21 +2292,7 @@ theorem knownSeedBAtomicC_descBits_le {ι : Type} {T : OracleSpec ι} (I' : Ifac
       atomicExprDescBits atomicSessionOpDescBits tE +
       atomicExprDescBits atomicSessionOpDescBits wE +
       10 * bits L + 4 * bits Kc + 10600 := by
-  have hbits := small_bits_bounds
-  have hcand := descBits_snapCandFastE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L Kc snapsE qBE tE wE
-  let Γr := Ty.prod BV256 .nat :: candT ℓ Pt :: Γ
-  have hiter := descBits_chainSeedIterC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) I' Kc sB qB (.v0 : Expr AOps Γr (.prod BV256 .nat))
-  unfold knownSeedBAtomicC candFinishIterC
-  generalize snapCandFastE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L Kc snapsE qBE tE wE = ec at hcand ⊢
-  generalize chainSeedIterC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) I' Kc (.v0 : Expr AOps Γr (.prod BV256 .nat)) = ci at hiter ⊢
-  simp only [descBits_sOpPure, B, Expr.v0,
-    atomicCompDescBits, atomicExprDescBits, atomicPureOpDescBits,
-    atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hiter ⊢
-  omega
+  rdsl_ub! using [descBits_snapCandFastE, descBits_chainSeedIterC, descBits_sOpPure]
 
 /-- Computes `snapshotMessageKeySeedBFast` via five non-nested bounded scans and at most one `chainSeedIterC` walk. -/
 @[expose] def knownSeedBAtomicFastC {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T) (L Kc : ℕ)
@@ -2877,10 +2332,9 @@ theorem knownSeedBAtomicFastC_eval_snapEnc (idA idB : IdentityKey)
     (hq : qBE.eval ρ = partyEnc Q) (ht : tE.eval ρ = t) (hw : wE.eval ρ = w) :
     (knownSeedBAtomicFastC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE).eval ρ =
-      pure (SanOracleCore.snapshotMessageKeySeedB Kc (paramsV1 C K idA idB) snaps Q t w) := by
-  rw [knownSeedBAtomicFastC_eval_snapEnc_fast idA idB I' L Kc snapsE qBE tE wE ρ snaps Q t w
-    hlen hWF hsnaps hq ht hw,
-    snapshotMessageKeySeedBFast_eq_snapshotMessageKeySeedB Kc (paramsV1 C K idA idB) snaps Q t w]
+      pure (SanOracleCore.snapshotMessageKeySeedB Kc (paramsV1 C K idA idB) snaps Q t w) :=
+  knownSeedBAtomicC_eval_snapEnc idA idB I' L Kc snapsE qBE tE wE ρ snaps Q t w
+    hlen hWF hsnaps hq ht hw
 
 theorem knownSeedBAtomicFastC_eval_fast (idA idB : IdentityKey)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T) (L Kc : ℕ)
@@ -2895,9 +2349,8 @@ theorem knownSeedBAtomicFastC_eval_fast (idA idB : IdentityKey)
       (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE).eval ρ =
       pure (snapshotMessageKeySeedBFast Kc (paramsV1 C K idA idB) snaps Q t w) := by
   have hmap : snaps.map (fun e => (partyToBool e.1, (e.2.1, e.2.2))) =
-      snaps.map (snapEnc (ℓ := ℓ) (Pt := Pt)) := by
-    refine List.map_congr_left fun e _ => ?_
-    simp [snapEnc, partyToBool_eq_partyEnc]
+      snaps.map (snapEnc (ℓ := ℓ) (Pt := Pt)) :=
+    List.map_congr_left fun e _ => by simp [snapEnc, partyToBool_eq_partyEnc]
   exact knownSeedBAtomicFastC_eval_snapEnc_fast idA idB I' L Kc snapsE qBE tE wE ρ snaps Q t w
     hlen hWF (hsnaps.trans hmap) (hq.trans (partyToBool_eq_partyEnc Q)) ht hw
 
@@ -2912,18 +2365,16 @@ theorem knownSeedBAtomicFastC_eval (idA idB : IdentityKey)
     (hq : qBE.eval ρ = partyToBool Q) (ht : tE.eval ρ = t) (hw : wE.eval ρ = w) :
     (knownSeedBAtomicFastC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE).eval ρ =
-      pure (SanOracleCore.snapshotMessageKeySeedB Kc (paramsV1 C K idA idB) snaps Q t w) := by
-  rw [knownSeedBAtomicFastC_eval_fast idA idB I' L Kc snapsE qBE tE wE ρ snaps Q t w
-    hlen hWF hsnaps hq ht hw,
-    snapshotMessageKeySeedBFast_eq_snapshotMessageKeySeedB Kc (paramsV1 C K idA idB) snaps Q t w]
+      pure (SanOracleCore.snapshotMessageKeySeedB Kc (paramsV1 C K idA idB) snaps Q t w) :=
+  knownSeedBAtomicC_eval idA idB I' L Kc snapsE qBE tE wE ρ snaps Q t w hlen hWF hsnaps hq ht hw
 
 @[simp] theorem knownSeedBAtomicFastC_queries {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     (L Kc : ℕ) (wt : I'.Tag → ℕ) (ws : I'.smp.Samp → ℕ) {Γ : List (Ty ASig)}
     (snapsE : Expr AOps Γ (.list (snapT ℓ Pt)))
     (qBE : Expr AOps Γ .bool) (tE : Expr AOps Γ .nat) (wE : Expr AOps Γ (B 32)) :
     (knownSeedBAtomicFastC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE).queries wt ws = 0 := by
-  simp [knownSeedBAtomicFastC, candFinishIterC, Comp.queries, queries_chainSeedIterC]
+      (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE).queries wt ws = 0 :=
+  knownSeedBAtomicC_queries I' L Kc wt ws snapsE qBE tE wE
 
 theorem knownSeedBAtomicFastC_cost_tight {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     (L Kc : ℕ) {Γ : List (Ty ASig)}
@@ -2932,19 +2383,8 @@ theorem knownSeedBAtomicFastC_cost_tight {ι : Type} {T : OracleSpec ι} (I' : I
     (knownSeedBAtomicFastC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE).cost ≤
       snapsE.cost + qBE.cost + tE.cost + wE.cost +
-        ℓ / 32 + bits Kc + 28 * Kc + 22200 * L + 1400 := by
-  have hcand := cost_snapCandFastE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L Kc snapsE qBE tE wE
-  let Γr := Ty.prod BV256 .nat :: candT ℓ Pt :: Γ
-  have hiter := cost_chainSeedIterC_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) I' Kc (.v0 : Expr AOps Γr (.prod BV256 .nat))
-  unfold knownSeedBAtomicFastC candFinishIterC
-  generalize snapCandFastE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L Kc snapsE qBE tE wE = ec at hcand ⊢
-  generalize chainSeedIterC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) I' Kc (.v0 : Expr AOps Γr (.prod BV256 .nat)) = ci at hiter ⊢
-  simp only [Comp.cost, Expr.cost, cost_sOpPure, AtomicPureOp.cost, Expr.v0] at hiter ⊢
-  omega
+        ℓ / 32 + bits Kc + 28 * Kc + 22200 * L + 1400 :=
+  knownSeedBAtomicC_cost_tight_linear I' L Kc snapsE qBE tE wE
 
 theorem knownSeedBAtomicFastC_cost {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     (L Kc : ℕ) {Γ : List (Ty ASig)}
@@ -2953,11 +2393,8 @@ theorem knownSeedBAtomicFastC_cost {ι : Type} {T : OracleSpec ι} (I' : Iface A
     (knownSeedBAtomicFastC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE).cost ≤
       snapsE.cost + qBE.cost + tE.cost + wE.cost +
-        2 * (ℓ / 32) + 80000 * L + 30 * Kc + 50000 := by
-  have ht := knownSeedBAtomicFastC_cost_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) I' L Kc snapsE qBE tE wE
-  have hb := bits_le_succ_local Kc
-  omega
+        2 * (ℓ / 32) + 80000 * L + 30 * Kc + 50000 :=
+  knownSeedBAtomicC_cost_linear I' L Kc snapsE qBE tE wE
 
 theorem knownSeedBAtomicFastC_descBits_le {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     (L Kc : ℕ) (sB : I'.smp.Samp → ℕ) (qB : I'.Tag → ℕ) {Γ : List (Ty ASig)}
@@ -2970,22 +2407,8 @@ theorem knownSeedBAtomicFastC_descBits_le {ι : Type} {T : OracleSpec ι} (I' : 
       atomicExprDescBits atomicSessionOpDescBits qBE +
       atomicExprDescBits atomicSessionOpDescBits tE +
       atomicExprDescBits atomicSessionOpDescBits wE +
-      10 * bits L + 4 * bits Kc + 10600 := by
-  have hbits := small_bits_bounds
-  have hcand := descBits_snapCandFastE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L Kc snapsE qBE tE wE
-  let Γr := Ty.prod BV256 .nat :: candT ℓ Pt :: Γ
-  have hiter := descBits_chainSeedIterC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) I' Kc sB qB (.v0 : Expr AOps Γr (.prod BV256 .nat))
-  unfold knownSeedBAtomicFastC candFinishIterC
-  generalize snapCandFastE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) L Kc snapsE qBE tE wE = ec at hcand ⊢
-  generalize chainSeedIterC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) I' Kc (.v0 : Expr AOps Γr (.prod BV256 .nat)) = ci at hiter ⊢
-  simp only [descBits_sOpPure, B, Expr.v0,
-    atomicCompDescBits, atomicExprDescBits, atomicPureOpDescBits,
-    atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hiter ⊢
-  omega
+      10 * bits L + 4 * bits Kc + 10600 :=
+  knownSeedBAtomicC_descBits_le I' L Kc sB qB snapsE qBE tE wE
 
 end KnownSeedAtomic
 
@@ -3253,31 +2676,16 @@ theorem kDecryptAtomicE_cost (idA idB : IdentityKey) (B_cap : ℕ) {Γ : List (T
       (decT := decT) (lam := lam) idA idB B_cap qBE wE c'E seedE).cost ≤
       qBE.cost + wE.cost + c'E.cost + seedE.cost +
         10 * (ℓ / 32) + 2 * bits B_cap + 650 := by
-  let tB := Ty.prod .bool (.prod (B 32) (.prod (fig8CtT (ℓ := ℓ) (Pt := Pt)) (B 32)))
-  let Γlp := wireSaltCtT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ
-  let Γm := Ty.prod BV256 (.prod BV256 (.prod BV128 U32)) ::
-    signalParsedT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ
-  have hlpub := lPubOfExpr_cost ℓ Pt C Dh encPt encT lam
-    (.v0 : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γlp _)
-  have hab := cost_optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γm)
-    (paramsV1 C K idA idB).addrAB (serializedPartyAddresses_len_le_36 .A .B)
-  have hba := cost_optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γm)
-    (paramsV1 C K idA idB).addrBA (serializedPartyAddresses_len_le_36 .B .A)
-  unfold kDecryptAtomicE kDecryptAtomicPE
-  generalize lPubOfExpr ℓ Pt C Dh encPt encT lam
-    (.v0 : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γlp _) = elp at hlpub ⊢
-  generalize optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γm)
-    (paramsV1 C K idA idB).addrAB = eab at hab ⊢
-  generalize optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γm)
-    (paramsV1 C K idA idB).addrBA = eba at hba ⊢
-  simp only [cost_eLet, liftFig8Expr_cost, cost_idKeyAtomLitE, minN, CryptoGames.SM.leN,
-    Expr.cost, cost_sOpPure, cost_sOpSym, AtomicPureOp.cost, AtomicSymOp.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hlpub ⊢
-  omega
+  have hab : ∀ {Δ}, (optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ)
+      (paramsV1 C K idA idB).addrAB).cost ≤ 70 :=
+    fun {_} => cost_optBytesLitE _ (serializedPartyAddresses_len_le_36 .A .B)
+  have hba : ∀ {Δ}, (optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ)
+      (paramsV1 C K idA idB).addrBA).cost ≤ 70 :=
+    fun {_} => cost_optBytesLitE _ (serializedPartyAddresses_len_le_36 .B .A)
+  rdsl_ub! using [liftFig8Expr_cost, lPubOfExpr_cost, hab, hba,
+    cost_idKeyAtomLitE, cost_sOpPure, cost_sOpSym]
 
 theorem kDecryptAtomicE_descBits_le (idA idB : IdentityKey) (B_cap : ℕ) {Γ : List (Ty ASig)}
     (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
@@ -3291,43 +2699,18 @@ theorem kDecryptAtomicE_descBits_le (idA idB : IdentityKey) (B_cap : ℕ) {Γ : 
       atomicExprDescBits atomicSessionOpDescBits c'E +
       atomicExprDescBits atomicSessionOpDescBits seedE +
       4 * bits B_cap + 5200 := by
-  have hbits := small_bits_bounds
-  let tB := Ty.prod .bool (.prod (B 32) (.prod (fig8CtT (ℓ := ℓ) (Pt := Pt)) (B 32)))
-  let Γlp := wireSaltCtT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ
-  let Γm := Ty.prod BV256 (.prod BV256 (.prod BV128 U32)) ::
-    signalParsedT (ℓ := ℓ) (Pt := Pt) :: tB :: Γ
-  have hlpub := lPubOfExpr_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (lam := lam)
-    (.v0 : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γlp _)
-  have hab := descBits_optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γm)
-    (paramsV1 C K idA idB).addrAB (serializedPartyAddresses_len_le_36 .A .B)
-  have hba := descBits_optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γm)
-    (paramsV1 C K idA idB).addrBA (serializedPartyAddresses_len_le_36 .B .A)
-  have hidA := idKeyAtomLitE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γm) idA
-  have hidB := idKeyAtomLitE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γm) idB
-  unfold kDecryptAtomicE kDecryptAtomicPE
-  generalize lPubOfExpr ℓ Pt C Dh encPt encT lam
-    (.v0 : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γlp _) = elp at hlpub ⊢
-  generalize optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γm)
-    (paramsV1 C K idA idB).addrAB = eab at hab ⊢
-  generalize optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γm)
-    (paramsV1 C K idA idB).addrBA = eba at hba ⊢
-  generalize idKeyAtomLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γm) idA = eia at hidA ⊢
-  generalize idKeyAtomLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γm) idB = eib at hidB ⊢
-  simp only [descBits_eLet, liftFig8Expr_descBits, descBits_sOpPure, descBits_sOpSym,
-    minN, CryptoGames.SM.leN, kDecOutT, lpubT, PlainT, PtT, U32, B, BV256,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-    atomicExprDescBits, atomicPureOpDescBits, atomicSymOpDescBits,
-    atomicTyDescBits, atomicSortDescBits, varIdx, Nat.reduceAdd] at hlpub ⊢
-  omega
+  have hab : ∀ {Δ}, atomicExprDescBits atomicSessionOpDescBits
+      (optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ)
+        (paramsV1 C K idA idB).addrAB) ≤ 350 :=
+    fun {_} => descBits_optBytesLitE _ (serializedPartyAddresses_len_le_36 .A .B)
+  have hba : ∀ {Δ}, atomicExprDescBits atomicSessionOpDescBits
+      (optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ)
+        (paramsV1 C K idA idB).addrBA) ≤ 350 :=
+    fun {_} => descBits_optBytesLitE _ (serializedPartyAddresses_len_le_36 .B .A)
+  rdsl_ub! using [liftFig8Expr_descBits, lPubOfExpr_descBits_le, hab, hba,
+    idKeyAtomLitE_descBits_le, descBits_sOpPure, descBits_sOpSym]
 
 @[expose] def knownSeedDecryptAtomicC (idA idB : IdentityKey) (L Kc B_cap : ℕ)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T) {Γ : List (Ty ASig)}
@@ -3434,23 +2817,7 @@ theorem knownSeedDecryptAtomicC_cost_linear (idA idB : IdentityKey) (L Kc B_cap 
       snapsE.cost + qBE.cost + tE.cost + wE.cost + c'E.cost +
         11 * (ℓ / 32) + bits Kc + 2 * bits B_cap +
         30 * Kc + 22200 * L + 2200 := by
-  let tB := Ty.prod (.list (snapT ℓ Pt))
-    (.prod .bool (.prod .nat (.prod (B 32) (fig8CtT (ℓ := ℓ) (Pt := Pt)))))
-  let Γ1 := tB :: Γ
-  let Γ3 := B 32 :: Ty.opt (B 32) :: Γ1
-  have hsd := knownSeedBAtomicC_cost_tight_linear (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) I' L Kc (Γ := Γ1)
-    (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0))))
-  have hkd := kDecryptAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB B_cap (Γ := Γ3)
-    (.fst (.snd .v2)) (.fst (.snd (.snd (.snd .v2)))) (.snd (.snd (.snd (.snd .v2)))) .v0
-  unfold knownSeedDecryptAtomicC
-  generalize knownSeedBAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) I' L Kc (Γ := Γ1) _ _ _ _ = esd at hsd ⊢
-  generalize kDecryptAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB B_cap (Γ := Γ3) _ _ _ _ = ekd at hkd ⊢
-  simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2] at hsd hkd ⊢
-  omega
+  rdsl_ub! using [knownSeedBAtomicC_cost_tight_linear, kDecryptAtomicE_cost]
 
 theorem knownSeedDecryptAtomicC_cost (idA idB : IdentityKey) (L Kc B_cap : ℕ)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T) {Γ : List (Ty ASig)}
@@ -3462,12 +2829,9 @@ theorem knownSeedDecryptAtomicC_cost (idA idB : IdentityKey) (L Kc B_cap : ℕ)
       snapsE.cost + qBE.cost + tE.cost + wE.cost + c'E.cost +
         11 * (ℓ / 32) + bits Kc + 2 * bits B_cap +
         30 * Kc + 420 * (L * L) + 22000 * L + 2200 := by
-  refine Nat.le_trans (knownSeedDecryptAtomicC_cost_linear (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB L Kc B_cap I' snapsE qBE tE wE c'E) ?_
-  have hL := linear_cost_le_quad_cost L
-  generalize snapsE.cost + qBE.cost + tE.cost + wE.cost + c'E.cost +
-    11 * (ℓ / 32) + bits Kc + 2 * bits B_cap + 30 * Kc = base
-  omega
+  have := knownSeedDecryptAtomicC_cost_linear (C := C) (K := K) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB L Kc B_cap I' snapsE qBE tE wE c'E
+  have := linear_cost_le_quad_cost L; omega
 
 theorem knownSeedDecryptAtomicC_descBits_le (idA idB : IdentityKey) (L Kc B_cap : ℕ)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
@@ -3484,28 +2848,7 @@ theorem knownSeedDecryptAtomicC_descBits_le (idA idB : IdentityKey) (L Kc B_cap 
       atomicExprDescBits atomicSessionOpDescBits wE +
       atomicExprDescBits atomicSessionOpDescBits c'E +
       10 * bits L + 4 * bits Kc + 4 * bits B_cap + 16500 := by
-  have hbits := small_bits_bounds
-  let tB := Ty.prod (.list (snapT ℓ Pt))
-    (.prod .bool (.prod .nat (.prod (B 32) (fig8CtT (ℓ := ℓ) (Pt := Pt)))))
-  let Γ1 := tB :: Γ
-  let Γ3 := B 32 :: Ty.opt (B 32) :: Γ1
-  have hsd := knownSeedBAtomicC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) I' L Kc sB qB (Γ := Γ1)
-    (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0))))
-  have hkd := kDecryptAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB B_cap (Γ := Γ3)
-    (.fst (.snd .v2)) (.fst (.snd (.snd (.snd .v2)))) (.snd (.snd (.snd (.snd .v2)))) .v0
-  unfold knownSeedDecryptAtomicC
-  generalize knownSeedBAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) I' L Kc (Γ := Γ1) _ _ _ _ = esd at hsd ⊢
-  generalize kDecryptAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB B_cap (Γ := Γ3) _ _ _ _ = ekd at hkd ⊢
-  dsimp only [snapT, fig8CtT, fig8HdrT, lctT, wireSaltCtT, kDecOutT, lpubT, PlainT,
-    GhostStT, PK, PtT, U32, U64, B, BV256]
-  simp only [Expr.v0, Expr.v2,
-    atomicCompDescBits, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits,
-    varIdx, Nat.reduceAdd] at hsd hkd ⊢
-  omega
+  rdsl_ub! using [knownSeedBAtomicC_descBits_le, kDecryptAtomicE_descBits_le]
 
 /-- Linear-cost atomic computation for snapshot seed lookup followed by `simKDecryptFig8`. -/
 @[expose] def knownSeedDecryptAtomicFastC (idA idB : IdentityKey) (L Kc B_cap : ℕ)
@@ -3541,33 +2884,9 @@ theorem knownSeedDecryptAtomicFastC_eval_snapEnc_fast (idA idB : IdentityKey) (L
       pure (((snapshotMessageKeySeedBFast Kc (paramsV1 C K idA idB) snaps Q t w).map
         (simKDecryptFig8 (paramsV1 C K idA idB) ℓ B_cap (partyEnc Q) w c')).map
           (Option.map kDecOutV)) := by
-  unfold knownSeedDecryptAtomicFastC
-  dsimp only [Comp.eval]
-  rw [pure_bind]
-  have hsd := knownSeedBAtomicFastC_eval_snapEnc_fast (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) idA idB I' L Kc
-    (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0))))
-    (.cons (t := Ty.prod (.list (snapT ℓ Pt))
-        (.prod .bool (.prod .nat (.prod (B 32) (fig8CtT (ℓ := ℓ) (Pt := Pt))))))
-      (snapsE.eval ρ, (qBE.eval ρ, (tE.eval ρ, (wE.eval ρ, c'E.eval ρ)))) ρ)
-    snaps Q t w hlen hWF
-    (by simp [Expr.eval, hsnaps, Expr.v0])
-    (by simp [Expr.eval, hq, Expr.v0])
-    (by simp [Expr.eval, ht, Expr.v0])
-    (by simp [Expr.eval, hw, Expr.v0])
-  dsimp only [Expr.eval]
-  rw [hsd, pure_bind]
-  rcases hopt : snapshotMessageKeySeedBFast Kc (paramsV1 C K idA idB) snaps Q t w with
-    _ | seed
-  · rfl
-  · have hlen32 := snapshotMessageKeySeedBFast_length_32 Kc (paramsV1 C K idA idB) snaps Q t w hWF hopt
-    simp only [Expr.eval, Expr.v0, Env.get_cons_zero, Option.map]
-    rw [kDecryptAtomicE_eval idA idB B_cap _ _ _ _ _ Q w c' seed
-      (by simp [Expr.eval, hq, Expr.v2])
-      (by simp [Expr.eval, hw, Expr.v2])
-      (by simp [Expr.eval, hc', Expr.v2])
-      rfl hlen32]
-    cases simKDecryptFig8 (paramsV1 C K idA idB) ℓ B_cap (partyEnc Q) w c' seed <;> rfl
+  rw [snapshotMessageKeySeedBFast_eq_snapshotMessageKeySeedB Kc (paramsV1 C K idA idB) snaps Q t w]
+  exact knownSeedDecryptAtomicC_eval_snapEnc idA idB L Kc B_cap I' snapsE qBE tE wE c'E ρ
+    snaps Q t w c' hsnaps hlen hq ht hw hc' hWF
 
 theorem knownSeedDecryptAtomicFastC_eval_snapEnc (idA idB : IdentityKey) (L Kc B_cap : ℕ)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T) {Γ : List (Ty ASig)}
@@ -3584,10 +2903,9 @@ theorem knownSeedDecryptAtomicFastC_eval_snapEnc (idA idB : IdentityKey) (L Kc B
       (decT := decT) (lam := lam) idA idB L Kc B_cap I' snapsE qBE tE wE c'E).eval ρ =
       pure (((SanOracleCore.snapshotMessageKeySeedB Kc (paramsV1 C K idA idB) snaps Q t w).map
         (simKDecryptFig8 (paramsV1 C K idA idB) ℓ B_cap (partyEnc Q) w c')).map
-          (Option.map kDecOutV)) := by
-  rw [knownSeedDecryptAtomicFastC_eval_snapEnc_fast idA idB L Kc B_cap I' snapsE qBE tE wE c'E ρ
-    snaps Q t w c' hsnaps hlen hq ht hw hc' hWF,
-    snapshotMessageKeySeedBFast_eq_snapshotMessageKeySeedB Kc (paramsV1 C K idA idB) snaps Q t w]
+          (Option.map kDecOutV)) :=
+  knownSeedDecryptAtomicC_eval_snapEnc idA idB L Kc B_cap I' snapsE qBE tE wE c'E ρ
+    snaps Q t w c' hsnaps hlen hq ht hw hc' hWF
 
 theorem knownSeedDecryptAtomicFastC_eval_fast (idA idB : IdentityKey) (L Kc B_cap : ℕ)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T) {Γ : List (Ty ASig)}
@@ -3605,13 +2923,9 @@ theorem knownSeedDecryptAtomicFastC_eval_fast (idA idB : IdentityKey) (L Kc B_ca
       pure (((snapshotMessageKeySeedBFast Kc (paramsV1 C K idA idB) snaps Q t w).map
         (simKDecryptFig8 (paramsV1 C K idA idB) ℓ B_cap (partyToBool Q) w c')).map
           (Option.map kDecOutV)) := by
-  have hmap : snaps.map (fun e => (partyToBool e.1, (e.2.1, e.2.2))) =
-      snaps.map (snapEnc (ℓ := ℓ) (Pt := Pt)) := by
-    refine List.map_congr_left fun e _ => ?_
-    simp [snapEnc, partyToBool_eq_partyEnc]
-  rw [partyToBool_eq_partyEnc Q]
-  exact knownSeedDecryptAtomicFastC_eval_snapEnc_fast idA idB L Kc B_cap I' snapsE qBE tE wE c'E ρ
-    snaps Q t w c' (hsnaps.trans hmap) hlen (hq.trans (partyToBool_eq_partyEnc Q)) ht hw hc' hWF
+  rw [snapshotMessageKeySeedBFast_eq_snapshotMessageKeySeedB Kc (paramsV1 C K idA idB) snaps Q t w]
+  exact knownSeedDecryptAtomicC_eval idA idB L Kc B_cap I' snapsE qBE tE wE c'E ρ
+    snaps Q t w c' hlen hWF hsnaps hq ht hw hc'
 
 theorem knownSeedDecryptAtomicFastC_eval (idA idB : IdentityKey) (L Kc B_cap : ℕ)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T) {Γ : List (Ty ASig)}
@@ -3628,10 +2942,9 @@ theorem knownSeedDecryptAtomicFastC_eval (idA idB : IdentityKey) (L Kc B_cap : �
       (decT := decT) (lam := lam) idA idB L Kc B_cap I' snapsE qBE tE wE c'E).eval ρ =
       pure (((SanOracleCore.snapshotMessageKeySeedB Kc (paramsV1 C K idA idB) snaps Q t w).map
         (simKDecryptFig8 (paramsV1 C K idA idB) ℓ B_cap (partyToBool Q) w c')).map
-          (Option.map kDecOutV)) := by
-  rw [knownSeedDecryptAtomicFastC_eval_fast idA idB L Kc B_cap I' snapsE qBE tE wE c'E ρ
-    snaps Q t w c' hlen hWF hsnaps hq ht hw hc',
-    snapshotMessageKeySeedBFast_eq_snapshotMessageKeySeedB Kc (paramsV1 C K idA idB) snaps Q t w]
+          (Option.map kDecOutV)) :=
+  knownSeedDecryptAtomicC_eval idA idB L Kc B_cap I' snapsE qBE tE wE c'E ρ
+    snaps Q t w c' hlen hWF hsnaps hq ht hw hc'
 
 @[simp] theorem knownSeedDecryptAtomicFastC_queries (idA idB : IdentityKey) (L Kc B_cap : ℕ)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
@@ -3640,8 +2953,8 @@ theorem knownSeedDecryptAtomicFastC_eval (idA idB : IdentityKey) (L Kc B_cap : �
     (qBE : Expr AOps Γ .bool) (tE : Expr AOps Γ .nat) (wE : Expr AOps Γ (B 32))
     (c'E : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt))) :
     (knownSeedDecryptAtomicFastC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) idA idB L Kc B_cap I' snapsE qBE tE wE c'E).queries wt ws = 0 := by
-  simp [knownSeedDecryptAtomicFastC, Comp.queries]
+      (decT := decT) (lam := lam) idA idB L Kc B_cap I' snapsE qBE tE wE c'E).queries wt ws = 0 :=
+  knownSeedDecryptAtomicC_queries idA idB L Kc B_cap I' wt ws snapsE qBE tE wE c'E
 
 theorem knownSeedDecryptAtomicFastC_cost (idA idB : IdentityKey) (L Kc B_cap : ℕ)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T) {Γ : List (Ty ASig)}
@@ -3652,24 +2965,8 @@ theorem knownSeedDecryptAtomicFastC_cost (idA idB : IdentityKey) (L Kc B_cap : �
       (decT := decT) (lam := lam) idA idB L Kc B_cap I' snapsE qBE tE wE c'E).cost ≤
       snapsE.cost + qBE.cost + tE.cost + wE.cost + c'E.cost +
         11 * (ℓ / 32) + bits Kc + 2 * bits B_cap +
-        30 * Kc + 22200 * L + 2200 := by
-  let tB := Ty.prod (.list (snapT ℓ Pt))
-    (.prod .bool (.prod .nat (.prod (B 32) (fig8CtT (ℓ := ℓ) (Pt := Pt)))))
-  let Γ1 := tB :: Γ
-  let Γ3 := B 32 :: Ty.opt (B 32) :: Γ1
-  have hsd := knownSeedBAtomicFastC_cost_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) I' L Kc (Γ := Γ1)
-    (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0))))
-  have hkd := kDecryptAtomicE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB B_cap (Γ := Γ3)
-    (.fst (.snd .v2)) (.fst (.snd (.snd (.snd .v2)))) (.snd (.snd (.snd (.snd .v2)))) .v0
-  unfold knownSeedDecryptAtomicFastC
-  generalize knownSeedBAtomicFastC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) I' L Kc (Γ := Γ1) _ _ _ _ = esd at hsd ⊢
-  generalize kDecryptAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB B_cap (Γ := Γ3) _ _ _ _ = ekd at hkd ⊢
-  simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2] at hsd hkd ⊢
-  omega
+        30 * Kc + 22200 * L + 2200 :=
+  knownSeedDecryptAtomicC_cost_linear idA idB L Kc B_cap I' snapsE qBE tE wE c'E
 
 theorem knownSeedDecryptAtomicFastC_descBits_le (idA idB : IdentityKey) (L Kc B_cap : ℕ)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
@@ -3685,29 +2982,8 @@ theorem knownSeedDecryptAtomicFastC_descBits_le (idA idB : IdentityKey) (L Kc B_
       atomicExprDescBits atomicSessionOpDescBits tE +
       atomicExprDescBits atomicSessionOpDescBits wE +
       atomicExprDescBits atomicSessionOpDescBits c'E +
-      10 * bits L + 4 * bits Kc + 4 * bits B_cap + 16500 := by
-  have hbits := small_bits_bounds
-  let tB := Ty.prod (.list (snapT ℓ Pt))
-    (.prod .bool (.prod .nat (.prod (B 32) (fig8CtT (ℓ := ℓ) (Pt := Pt)))))
-  let Γ1 := tB :: Γ
-  let Γ3 := B 32 :: Ty.opt (B 32) :: Γ1
-  have hsd := knownSeedBAtomicFastC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) I' L Kc sB qB (Γ := Γ1)
-    (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0))))
-  have hkd := kDecryptAtomicE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB B_cap (Γ := Γ3)
-    (.fst (.snd .v2)) (.fst (.snd (.snd (.snd .v2)))) (.snd (.snd (.snd (.snd .v2)))) .v0
-  unfold knownSeedDecryptAtomicFastC
-  generalize knownSeedBAtomicFastC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) I' L Kc (Γ := Γ1) _ _ _ _ = esd at hsd ⊢
-  generalize kDecryptAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB B_cap (Γ := Γ3) _ _ _ _ = ekd at hkd ⊢
-  dsimp only [snapT, fig8CtT, fig8HdrT, lctT, wireSaltCtT, kDecOutT, lpubT, PlainT,
-    GhostStT, PK, PtT, U32, U64, B, BV256]
-  simp only [Expr.v0, Expr.v2,
-    atomicCompDescBits, atomicExprDescBits, atomicTyDescBits, atomicSortDescBits,
-    varIdx, Nat.reduceAdd] at hsd hkd ⊢
-  omega
+      10 * bits L + 4 * bits Kc + 4 * bits B_cap + 16500 :=
+  knownSeedDecryptAtomicC_descBits_le idA idB L Kc B_cap I' sB qB snapsE qBE tE wE c'E
 
 end KDecryptAndCombined
 
@@ -3991,23 +3267,7 @@ theorem mkPubRawAtomicC_cost {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     {Γ : List (Ty ASig)} (inpE : Expr AOps Γ (.prod (B 32) (.prod BV512 (.prod U32 (.opt (B 32)))))) :
     (mkPubRawAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) I' inpE).cost ≤ inpE.cost + 2144100 := by
-  have h1 := spqrSendAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) I'
-    (Γ := (.prod (B 32) (.prod BV512 (.prod U32 (.opt (B 32))))) :: Γ)
-    (.pair (.fst .v0) (.fst (.snd .v0)))
-  have h2 := effSaltE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam)
-    (Γ := (.prod (B 32) (.prod (.opt BV256) (B 32))) ::
-      (.opt (.prod (B 32) (.prod (.opt BV256) (B 32)))) ::
-      (.prod (B 32) (.prod BV512 (.prod U32 (.opt (B 32))))) :: Γ)
-    (.fst (.snd .v0))
-  unfold mkPubRawAtomicC
-  generalize spqrSendAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) I' _ = cs at h1 ⊢
-  generalize effSaltE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) _ = es at h2 ⊢
-  simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2] at h1 h2 ⊢
-  omega
+  rdsl_ub! using [spqrSendAtomicC_cost, effSaltE_cost]
 
 theorem mkPubRawAtomicC_descBits_le {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     (sB : I'.smp.Samp → ℕ) (qB : I'.Tag → ℕ) {Γ : List (Ty ASig)}
@@ -4016,23 +3276,7 @@ theorem mkPubRawAtomicC_descBits_le {ι : Type} {T : OracleSpec ι} (I' : Iface 
       (mkPubRawAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) I' inpE) ≤
       atomicExprDescBits atomicSessionOpDescBits inpE + 25700 := by
-  have hbits := small_bits_bounds
-  let t0 := Ty.prod (S := ASig) (B 32) (.prod BV512 (.prod U32 (.opt (B 32))))
-  let tRes := Ty.prod (S := ASig) (B 32) (.prod (.opt BV256) (B 32))
-  have h1 := spqrSendAtomicC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) I' sB qB (Γ := t0 :: Γ)
-    (.pair (.fst .v0) (.fst (.snd .v0)))
-  have h2 := effSaltE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := tRes :: (.opt tRes) :: t0 :: Γ) (.fst (.snd .v0))
-  unfold mkPubRawAtomicC
-  generalize spqrSendAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) I' _ = cs at h1 ⊢
-  generalize effSaltE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) _ = es at h2 ⊢
-  simp only [atomicCompDescBits, atomicExprDescBits, B, U32, BV256, BV512,
-    atomicTyDescBits, atomicSortDescBits, Expr.v0, Expr.v2, varIdx, Nat.reduceAdd] at h1 h2 ⊢
-  omega
+  rdsl_ub! using [spqrSendAtomicC_descBits_le, effSaltE_descBits_le]
 
 theorem mkPubRawAtomicC_eval {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     {Γ : List (Ty ASig)} (inpE : Expr AOps Γ (.prod (B 32) (.prod BV512 (.prod U32 (.opt (B 32))))))
@@ -4098,16 +3342,11 @@ theorem mkPubInpE_cost (idA idB : IdentityKey) {Γ : List (Ty ASig)}
     (mkPubInpE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB sBaseE qBE rqE pnE).cost ≤
       sBaseE.cost + qBE.cost + rqE.cost + pnE.cost + 120 := by
-  let tB := Ty.prod (simBaseT ℓ Pt) (.prod .bool (.prod BV512 U32))
-  have hab := cost_optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := tB :: Γ)
-    (paramsV1 C K idA idB).addrAB (serializedPartyAddresses_len_le_36 .A .B)
-  unfold mkPubInpE
-  generalize optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := tB :: Γ)
-    (paramsV1 C K idA idB).addrAB = eab at hab ⊢
-  simp only [cost_eLet, pGet, ssPq, ssUnackA, Expr.cost, Expr.v0]
-  omega
+  have hab : ∀ {Δ}, (optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ)
+      (paramsV1 C K idA idB).addrAB).cost ≤ 70 :=
+    fun {_} => cost_optBytesLitE _ (serializedPartyAddresses_len_le_36 .A .B)
+  rdsl_ub! using [hab]
 
 theorem mkPubInpE_descBits_le (idA idB : IdentityKey) {Γ : List (Ty ASig)}
     (sBaseE : Expr AOps Γ (simBaseT ℓ Pt)) (qBE : Expr AOps Γ .bool)
@@ -4119,18 +3358,12 @@ theorem mkPubInpE_descBits_le (idA idB : IdentityKey) {Γ : List (Ty ASig)}
       atomicExprDescBits atomicSessionOpDescBits qBE +
       atomicExprDescBits atomicSessionOpDescBits rqE +
       atomicExprDescBits atomicSessionOpDescBits pnE + 750 := by
-  have hbits := small_bits_bounds
-  let tB := Ty.prod (simBaseT ℓ Pt) (.prod .bool (.prod BV512 U32))
-  have hab := descBits_optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := tB :: Γ)
-    (paramsV1 C K idA idB).addrAB (serializedPartyAddresses_len_le_36 .A .B)
-  unfold mkPubInpE
-  generalize optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := tB :: Γ)
-    (paramsV1 C K idA idB).addrAB = eab at hab ⊢
-  simp only [descBits_eLet, pGet, ssPq, ssUnackA, B, Expr.v0,
-    atomicExprDescBits, atomicTyDescBits, atomicSortDescBits, varIdx]
-  omega
+  have hab : ∀ {Δ}, atomicExprDescBits atomicSessionOpDescBits
+      (optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ)
+        (paramsV1 C K idA idB).addrAB) ≤ 350 :=
+    fun {_} => descBits_optBytesLitE _ (serializedPartyAddresses_len_le_36 .A .B)
+  rdsl_ub! using [hab]
 
 /-- Atomic SPQR send and public header wrapper for `LibsignalSim.mkPub`. -/
 @[expose] def mkPubAtomicC {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
@@ -4254,22 +3487,15 @@ theorem addrCheckE_cost (idA idB : IdentityKey) {Γ : List (Ty ASig)}
     (qBE : Expr AOps Γ .bool) (addrs : Expr AOps Γ (.opt (B 32))) :
     (addrCheckE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB qBE addrs).cost ≤ qBE.cost + addrs.cost + 300 := by
-  have hab := cost_optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
-    (paramsV1 C K idA idB).addrAB (serializedPartyAddresses_len_le_36 .A .B)
-  have hba := cost_optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
-    (paramsV1 C K idA idB).addrBA (serializedPartyAddresses_len_le_36 .B .A)
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  unfold addrCheckE
-  generalize optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
-    (paramsV1 C K idA idB).addrAB = eab at hab ⊢
-  generalize optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
-    (paramsV1 C K idA idB).addrBA = eba at hba ⊢
-  simp only [cost_eLet, Expr.cost, cost_sOpPure, AtomicPureOp.cost, hp32, Expr.v0, Expr.v1]
-  omega
+  have hab : ∀ {Δ}, (optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ)
+      (paramsV1 C K idA idB).addrAB).cost ≤ 70 :=
+    fun {_} => cost_optBytesLitE _ (serializedPartyAddresses_len_le_36 .A .B)
+  have hba : ∀ {Δ}, (optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ)
+      (paramsV1 C K idA idB).addrBA).cost ≤ 70 :=
+    fun {_} => cost_optBytesLitE _ (serializedPartyAddresses_len_le_36 .B .A)
+  rdsl_ub! using [hab, hba, cost_sOpPure]
 
 theorem addrCheckE_descBits_le (idA idB : IdentityKey) {Γ : List (Ty ASig)}
     (qBE : Expr AOps Γ .bool) (addrs : Expr AOps Γ (.opt (B 32))) :
@@ -4278,23 +3504,17 @@ theorem addrCheckE_descBits_le (idA idB : IdentityKey) {Γ : List (Ty ASig)}
         (decT := decT) (lam := lam) idA idB qBE addrs) ≤
       atomicExprDescBits atomicSessionOpDescBits qBE +
       atomicExprDescBits atomicSessionOpDescBits addrs + 900 := by
-  have hbits := small_bits_bounds
-  have hab := descBits_optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
-    (paramsV1 C K idA idB).addrAB (serializedPartyAddresses_len_le_36 .A .B)
-  have hba := descBits_optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
-    (paramsV1 C K idA idB).addrBA (serializedPartyAddresses_len_le_36 .B .A)
-  unfold addrCheckE
-  generalize optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
-    (paramsV1 C K idA idB).addrAB = eab at hab ⊢
-  generalize optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)
-    (paramsV1 C K idA idB).addrBA = eba at hba ⊢
-  simp only [descBits_eLet, atomicExprDescBits, descBits_sOpPure, atomicPureOpDescBits,
-    Expr.v0, Expr.v1, varIdx, Nat.reduceAdd]
-  omega
+  have hab : ∀ {Δ}, atomicExprDescBits atomicSessionOpDescBits
+      (optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ)
+        (paramsV1 C K idA idB).addrAB) ≤ 350 :=
+    fun {_} => descBits_optBytesLitE _ (serializedPartyAddresses_len_le_36 .A .B)
+  have hba : ∀ {Δ}, atomicExprDescBits atomicSessionOpDescBits
+      (optBytesLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ)
+        (paramsV1 C K idA idB).addrBA) ≤ 350 :=
+    fun {_} => descBits_optBytesLitE _ (serializedPartyAddresses_len_le_36 .B .A)
+  rdsl_ub! using [hab, hba, descBits_sOpPure]
 
 @[expose] def parseBodyE (Bc : ℕ) {Γ : List (Ty ASig)} :
     Expr AOps
@@ -4319,38 +3539,13 @@ theorem addrCheckE_descBits_le (idA idB : IdentityKey) {Γ : List (Ty ASig)}
 theorem parseBodyE_cost (Bc : ℕ) {Γ : List (Ty ASig)} :
     (parseBodyE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) (Γ := Γ) Bc).cost ≤ 2 * bits Bc + 350 := by
-  have hbits := small_bits_bounds
-  have hs := effSaltE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam)
-    (Γ := (.prod (B 32) (.opt BV256)) :: (.opt (.prod (B 32) (.opt BV256))) ::
-      (signalParsedT (ℓ := ℓ) (Pt := Pt)) :: (.prod .bool (.prod (B 32) (B 32))) :: Γ)
-    (.snd .v0)
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  have hp8 : ((8 : ℕ+) : ℕ) = 8 := rfl
-  unfold parseBodyE
-  generalize effSaltE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) _ = es at hs ⊢
-  simp only [Expr.cost, cost_sOpPure, cost_sOpPtDec, AtomicPureOp.cost, hp32, hp8,
-    Expr.v0, Expr.v2, Expr.v3] at hs ⊢
-  omega
+  rdsl_ub! using [effSaltE_cost, cost_sOpPure, cost_sOpPtDec]
 
 theorem parseBodyE_descBits_le (Bc : ℕ) {Γ : List (Ty ASig)} :
     atomicExprDescBits atomicSessionOpDescBits
       (parseBodyE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
         (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) Bc) ≤ 4 * bits Bc + 1200 := by
-  have hbits := small_bits_bounds
-  have hb8p : bits ((8 : ℕ+) : ℕ) = 4 := hbits.2.2.2.2.2.2.2.1
-  have hs := effSaltE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam)
-    (Γ := (.prod (B 32) (.opt BV256)) :: (.opt (.prod (B 32) (.opt BV256))) ::
-      (signalParsedT (ℓ := ℓ) (Pt := Pt)) :: (.prod .bool (.prod (B 32) (B 32))) :: Γ)
-    (.snd .v0)
-  unfold parseBodyE
-  generalize effSaltE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) _ = es at hs ⊢
-  simp only [atomicExprDescBits, descBits_sOpPure, descBits_sOpPtDec, atomicPureOpDescBits,
-    Expr.v0, Expr.v2, Expr.v3, varIdx, Nat.reduceAdd, hb8p] at hs ⊢
-  omega
+  rdsl_ub! using [effSaltE_descBits_le, descBits_sOpPure, descBits_sOpPtDec]
 
 @[expose] def parseRecvRawAtomicC {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     (idA idB : IdentityKey) (Bc : ℕ) {Γ : List (Ty ASig)}
@@ -4375,28 +3570,7 @@ theorem parseRecvRawAtomicC_cost {ι : Type} {T : OracleSpec ι} (I' : Iface ASi
     (parseRecvRawAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) I' idA idB Bc inpE).cost ≤
       inpE.cost + ℓ / 32 + 2 * bits Bc + 131201200 := by
-  have hbits := small_bits_bounds
-  have hb9 : bits 9 = 4 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  let t0 := Ty.prod (S := ASig) .bool (.prod (B 32) (B 32))
-  let Γ1 := t0 :: Γ
-  let Γ2 := signalParsedT (ℓ := ℓ) (Pt := Pt) :: Γ1
-  have hac := addrCheckE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ2) (.fst .v1) (.snd (.snd (.snd .v0)))
-  have hspqr := spqrRecvAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) I' (Γ := Γ2) (.pair (.fst (.snd .v1)) (.fst (.snd (.snd .v0))))
-  have hbody := parseBodyE_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) Bc
-  unfold parseRecvRawAtomicC
-  generalize addrCheckE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ2) _ _ = eac at hac ⊢
-  generalize spqrRecvAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) I' (Γ := Γ2) _ = cspqr at hspqr ⊢
-  generalize parseBodyE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) Bc = ebody at hbody ⊢
-  have h32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  simp only [Comp.cost, Expr.cost, cost_sOpPure, AtomicPureOp.cost, hb9, h32,
-    Expr.v0, Expr.v1] at hac hspqr hbody ⊢
-  omega
+  rdsl_ub! using [addrCheckE_cost, spqrRecvAtomicC_cost, parseBodyE_cost, cost_sOpPure]
 
 theorem parseRecvRawAtomicC_descBits_le {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     (idA idB : IdentityKey) (Bc : ℕ) (sB : I'.smp.Samp → ℕ) (qB : I'.Tag → ℕ)
@@ -4405,29 +3579,8 @@ theorem parseRecvRawAtomicC_descBits_le {ι : Type} {T : OracleSpec ι} (I' : If
       (parseRecvRawAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) I' idA idB Bc inpE) ≤
       atomicExprDescBits atomicSessionOpDescBits inpE + 4 * bits Bc + 95000 := by
-  have hbits := small_bits_bounds
-  have hb9 : bits 9 = 4 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  let t0 := Ty.prod (S := ASig) .bool (.prod (B 32) (B 32))
-  let Γ1 := t0 :: Γ
-  let Γ2 := signalParsedT (ℓ := ℓ) (Pt := Pt) :: Γ1
-  have hac := addrCheckE_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ2) (.fst .v1) (.snd (.snd (.snd .v0)))
-  have hspqr := spqrRecvAtomicC_descBits_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) I' sB qB (Γ := Γ2)
-    (.pair (.fst (.snd .v1)) (.fst (.snd (.snd .v0))))
-  have hbody := parseBodyE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) Bc
-  unfold parseRecvRawAtomicC
-  generalize addrCheckE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) idA idB (Γ := Γ2) _ _ = eac at hac ⊢
-  generalize spqrRecvAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) I' (Γ := Γ2) _ = cspqr at hspqr ⊢
-  generalize parseBodyE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) Bc = ebody at hbody ⊢
-  simp only [atomicCompDescBits, atomicExprDescBits, descBits_sOpPure, atomicPureOpDescBits,
-    parseOutT, lctT, wireSaltCtT, B, U64, BV256, PK, PtT, atomicTyDescBits, atomicSortDescBits,
-    Expr.v0, Expr.v1, varIdx, Nat.reduceAdd, hb9] at hac hspqr hbody ⊢
-  omega
+  rdsl_ub! using [addrCheckE_descBits_le, spqrRecvAtomicC_descBits_le,
+    parseBodyE_descBits_le, descBits_sOpPure]
 
 private theorem ite_lt_eq_min' (a b : ℕ) : (if decide (a < b) = true then a else b) = min a b := by
   by_cases h : a < b

@@ -43,11 +43,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedNttESetup
 
 open Arm64 (leBytes64 leBytes128 word32OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails MachineRegs Reaches SepProp StackBelow
   ptsTo ptsTo_append ptsToUninit regsOwn
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement RelocSite relocSiteAt)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement RelocSite relocSiteAt)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
 )
@@ -315,7 +315,7 @@ private theorem step_e_prf {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   rw [show (0x0180 : Nat) = 8 + (8 + (8 + (8 + 352))) from rfl,
       sp_uninit_split sp 0x6cf0 8 376, sp_uninit_split sp 0x6cf8 8 368,
       sp_uninit_split sp 0x6d00 8 360, sp_uninit_split sp 0x6d08 8 352]
-  rw [← Carbon.sepConj_assoc, Carbon.sepConj_comm _ (FromSeedLoadedCtx pl), Carbon.sepConj_assoc]
+  rw [← AtomSep.sepConj_assoc, AtomSep.sepConj_comm _ (FromSeedLoadedCtx pl), AtomSep.sepConj_assoc]
   refine with_kp_subAtom (start := 0x4ec4) (len := 0x0030) (endOff := 0x4ef4)
     (ePrf5_sub pl) (by decide) fun _ exitSub2 => ?_
   sym_block to 0x0030

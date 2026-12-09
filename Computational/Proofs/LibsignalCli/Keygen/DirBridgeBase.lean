@@ -47,7 +47,7 @@ open CryptoVerification.E2E (
   kyberKey lenField msgField shortCiphertext u8Vec uint32Field wirePrekey wireWhisper
 )
 open CryptoVerification.SignalSession (
-  CliRun FsReadEquiv Inputs InputsFsValid OutcomeDirReadEquiv PqParty PqSessionMatches
+  CliRun FsReadEquiv Inputs InputsFsValid OutcomeDirReadEquiv PksmRejectedAt PqParty PqSessionMatches
   PqxdhPartyInSpecDomain cliProcessInputs filesOf pqInitInputs pqRecvInputs pqSendInputs
   stdinCapBytes
 )
@@ -55,7 +55,7 @@ open CryptoVerification.SignalSession (
 /-! ## 1. Total `FsReadEquiv` specification seam -/
 
 /-- Total `FsReadEquiv` preservation satisfied by `patchRunWithKeygen`, scoped to the exact
-5-clause domain of `CliSpecPqxdh` (definitionally matching `KeygenPatchRun.CliPqxdhSpecInputs`). -/
+6-clause domain of `CliSpecPqxdh` (definitionally matching `KeygenPatchRun.CliPqxdhSpecInputs`). -/
 @[expose] def CliSpecDirReadEquivTotal (run₀ : CliRun) (W : PEParams) : Prop :=
   ∀ i₁ i₂ : Inputs,
     (∃ st : PqParty, PqxdhPartyInSpecDomain W st ∧
@@ -72,7 +72,10 @@ open CryptoVerification.SignalSession (
           i₁ = pqRecvInputs W st (wirePrekey :: m.bytes) rc) ∨
         (∃ (c : List (BitVec 8)) (rc : BitVec 256),
           c.length < 2 ^ 32 ∧ c.head? ≠ some wireWhisper ∧ c.head? ≠ some wirePrekey ∧
-          i₁ = pqRecvInputs W st c rc))) →
+          i₁ = pqRecvInputs W st c rc) ∨
+        (∃ (body : List (BitVec 8)) (rc : BitVec 256),
+          body.length < 2 ^ 32 ∧ PksmRejectedAt st body ∧
+          i₁ = pqRecvInputs W st (wirePrekey :: body) rc))) →
     InputsFsValid i₂ →
     i₁.argv = i₂.argv →
     i₁.stdin = i₂.stdin →

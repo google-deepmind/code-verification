@@ -86,8 +86,7 @@ theorem prom_accBlk_callStarts {b : HwBytes} {mid : List MachineEvent} {pt : HwB
 theorem prom_oneMove_recvStep {r : ProtocolSetup} {ms₀ δ : List Move}
     {b : HwBytes} {mid : List MachineEvent} {pt : HwBytes}
     (hδ : OneMove (RpkStep r.bob (promAccBlk b mid pt)) (runTraceMoves r ms₀) δ)
-    (hnoBobStart : ∀ pre m post, δ = pre ++ m :: post →
-      MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre →
+    (hnoBobStart : ∀ pre m post, δ = pre ++ m :: post → MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre →
       ¬ BobStartBy r.bob m) :
     OneMove (RecvStep r.bob (promAccBlk b mid pt)) (runTraceMoves r ms₀) δ := by
   obtain ⟨pre, m, post, rfl, hpre, ⟨hact, _, hacc⟩, hpost⟩ := hδ
@@ -101,11 +100,9 @@ theorem prom_oneMove_recvStep {r : ProtocolSetup} {ms₀ δ : List Move}
 `TRNsBound` holds on `ms₀ ++ δ`. -/
 theorem prom_book {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {acc mid : List MachineEvent} {b pt : HwBytes} {g : Ghost} {ms₀ δ : List Move}
-    {sent accepted : List HwBytes}
-    (hδ : OneMove (RecvStep r.bob (promAccBlk b mid pt)) (runTraceMoves r ms₀) δ)
+    {sent accepted : List HwBytes} (hδ : OneMove (RecvStep r.bob (promAccBlk b mid pt)) (runTraceMoves r ms₀) δ)
     (hmid : mid = [] ∨ ∃ rb : HwBytes, mid = [.rng rb] ∧ rb.length = 32)
-    (hb : CBook interpretation r S g ms₀ sent accepted acc)
-    (hns' : TR.TRNsBound r (ms₀ ++ δ) sent) :
+    (hb : CBook interpretation r S g ms₀ sent accepted acc) (hns' : TR.TRNsBound r (ms₀ ++ δ) sent) :
     CBook interpretation r S g (ms₀ ++ δ) sent accepted (acc ++ promAccBlk b mid pt) := by
   obtain ⟨pre, m, post, rfl, hpre, ⟨hact, hrk, _⟩, hpost⟩ := hδ
   have hq1 : Symbolic.Swarm.CREF.CliPure.RpkCli.XplQuiet.QuietExt (runTraceMoves r ms₀) (runTraceMoves r (ms₀ ++ pre)) := by
@@ -130,8 +127,7 @@ theorem prom_book {interpretation : ExternInterpretation} {r : ProtocolSetup} {S
   · rw [hbd]
     exact hb.2.2
 
-theorem prom_invisible_nil :
-    ∀ (δ : List Move) (tr : ExecTrace), MovesFrom InvisibleNoEffect tr δ →
+theorem prom_invisible_nil : ∀ (δ : List Move) (tr : ExecTrace), MovesFrom InvisibleNoEffect tr δ →
       (runMoves δ tr).2 = [] ∧ visActorsFrom δ tr = []
   | [], _, _ => ⟨rfl, rfl⟩
   | m :: δ, tr, ⟨⟨hv, _⟩, hδ⟩ => by
@@ -145,16 +141,14 @@ theorem prom_invisible_nil :
 /-- Entry hypotheses on the session-promotion branch of `session_recv_prekey` under `CReadyPure`. -/
 structure PromEntryHyps (interpretation : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (who : List Participant) (ok : Nat → Bool)
-    (j : Nat) (e' : PromTurn) (acc : List MachineEvent)
-    (rec b : HwBytes) : Prop where
+    (j : Nat) (e' : PromTurn) (acc : List MachineEvent) (rec b : HwBytes) : Prop where
   ready : CReadyPure interpretation r S who ok e'.records e'.sent e'.accepted e'.opkUsed acc
   who_at : who[j]? = some r.bob
   rec_lookup : e'.records r.bob = some rec
   rec_len : rec.length < 2 ^ 32 - 2 ^ 20
   pm : EligibleForSessionPromotion rec b
   canon : TR.PureTRRecordCanon r r.bob rec
-  rec4 : ∃ rr : RecordRec, rec = recordBytes rr ∧
-    rr.current.sessionVersion = 4#32 ∧ rr.current.receiverChains ≠ [] ∧
+  rec4 : ∃ rr : RecordRec, rec = recordBytes rr ∧ rr.current.sessionVersion = 4#32 ∧ rr.current.receiverChains ≠ [] ∧
     rr.current.senderChain.isSome = true ∧ rr.current.pendingKyberPreKey = none
   sent_eq : e'.sent = TR.sentBodies acc
   hon : HonestIdentity interpretation r b
@@ -164,15 +158,13 @@ structure PromEntryHyps (interpretation : ExternInterpretation) (r : ProtocolSet
 structure PromAcceptCall (interpretation : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (who : List Participant) (ok : Nat → Bool)
     (j : Nat) (e' : PromTurn) (mid acc : List MachineEvent)
-    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields)
-    (sess sess' : Session (List (BitVec 8)))
+    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields) (sess sess' : Session (List (BitVec 8)))
     (coins : BitVec 256) (expected : Option (List (BitVec 8))) (pt : List (BitVec 8)) : Prop where
   entry : PromEntryHyps interpretation r S who ok j e' acc rec b
   hj : (callStarts acc).length = j
   out : PromBinAcceptOut interpretation r rec b mid sm pf sess sess' coins expected pt
   ver : pf.inner.messageVersion = 4#8
-  nodraw : mid = [] →
-    pureDrawsCoins
+  nodraw : mid = [] → pureDrawsCoins
       (Proofs.libsignal.Hooks2.cryptoOf' interpretation) sess.state pf.inner.senderRatchetKey = false
 
 abbrev PromAcceptCallBy₂ := PromAcceptCall
@@ -183,8 +175,7 @@ theorem PromAcceptCall.hmid {interpretation : ExternInterpretation} {r : Protoco
     {rec b : HwBytes} {sm : StateAndMessage} {pf : PreKeyFields}
     {sess sess' : Session (List (BitVec 8))}
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
-    (hC : PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf
-      sess sess' coins expected pt) :
+    (hC : PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt) :
     mid = [] ∨ ∃ rb : HwBytes, mid = [.rng rb] ∧ rb.length = 32 := by
   rcases hC.out.hcoins with ⟨_, hnil⟩ | ⟨rb, hmid, hlen, _, _⟩
   · exact Or.inl hnil
@@ -197,11 +188,9 @@ when `ok j = true`, a `Clean` explanation. -/
 @[expose] def PromExplainOK (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (who : List Participant) (ok : Nat → Bool) : Prop :=
   ∀ (j : Nat) (e' : PromTurn) (mid acc : List MachineEvent)
-    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields)
-    (sess sess' : Session (List (BitVec 8)))
+    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields) (sess sess' : Session (List (BitVec 8)))
     (coins : BitVec 256) (expected : Option (List (BitVec 8))) (pt : List (BitVec 8)),
-    PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf
-      sess sess' coins expected pt →
+    PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt →
     ¬ CollisionAt interpretation r S who ok (acc ++ promAccBlk b mid pt) →
     (∃ g ms, MatchedPrefix interpretation r S who g ms (acc ++ promAccBlk b mid pt)) ∧
     (ok j = true → ∃ g ms, Clean interpretation r S who ok g ms (acc ++ promAccBlk b mid pt))
@@ -211,8 +200,7 @@ when `ok j = true`, a `Clean` explanation. -/
     (who : List Participant) (ok : Nat → Bool)
     (p : Participant) (rec st' : HwBytes) (sent : List HwBytes) (acc blk : List MachineEvent) :
     Prop :=
-  ∀ g ms₀ δ,
-    Clean interpretation r S who ok g (ms₀ ++ δ) (acc ++ blk) →
+  ∀ g ms₀ δ, Clean interpretation r S who ok g (ms₀ ++ δ) (acc ++ blk) →
     XplBlock interpretation r S who g ms₀ δ acc blk →
     OneMove (RecvStep p blk) (runTraceMoves r ms₀) δ →
     CHistRole interpretation r S g ms₀ →
@@ -226,11 +214,9 @@ abbrev PromNewRecBy₂ := PromNewRec
 @[expose] def PromNewRecOK (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (who : List Participant) (ok : Nat → Bool) : Prop :=
   ∀ (j : Nat) (e' : PromTurn) (mid acc : List MachineEvent)
-    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields)
-    (sess sess' : Session (List (BitVec 8)))
+    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields) (sess sess' : Session (List (BitVec 8)))
     (coins : BitVec 256) (expected : Option (List (BitVec 8))) (pt : List (BitVec 8)),
-    PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf
-      sess sess' coins expected pt →
+    PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt →
     ¬ CollisionAt interpretation r S who ok (acc ++ promAccBlk b mid pt) →
     PromNewRec interpretation r S who ok r.bob rec sm.state e'.sent acc (promAccBlk b mid pt)
 
@@ -240,8 +226,7 @@ abbrev PromNewRecByOK₂ := PromNewRecOK
 @[expose] def PromHistStep (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (who : List Participant) (ok : Nat → Bool)
     (p : Participant) (rec st' : HwBytes) (acc blk : List MachineEvent) : Prop :=
-  ∀ g ms₀ δ,
-    Clean interpretation r S who ok g (ms₀ ++ δ) (acc ++ blk) →
+  ∀ g ms₀ δ, Clean interpretation r S who ok g (ms₀ ++ δ) (acc ++ blk) →
     XplBlock interpretation r S who g ms₀ δ acc blk →
     OneMove (RecvStep p blk) (runTraceMoves r ms₀) δ →
     CHistRole interpretation r S g ms₀ →
@@ -253,11 +238,9 @@ abbrev PromNewRecByOK₂ := PromNewRecOK
 @[expose] def PromHistOK (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (who : List Participant) (ok : Nat → Bool) : Prop :=
   ∀ (j : Nat) (e' : PromTurn) (mid acc : List MachineEvent)
-    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields)
-    (sess sess' : Session (List (BitVec 8)))
+    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields) (sess sess' : Session (List (BitVec 8)))
     (coins : BitVec 256) (expected : Option (List (BitVec 8))) (pt : List (BitVec 8)),
-    PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf
-      sess sess' coins expected pt →
+    PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt →
     ¬ CollisionAt interpretation r S who ok (acc ++ promAccBlk b mid pt) →
     PromHistStep interpretation r S who ok r.bob rec sm.state acc (promAccBlk b mid pt)
 
@@ -265,37 +248,29 @@ abbrev PromNewRecByOK₂ := PromNewRecOK
 @[expose] def PromOpkOK (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (who : List Participant) (ok : Nat → Bool) : Prop :=
   ∀ (j : Nat) (e' : PromTurn) (mid acc : List MachineEvent)
-    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields)
-    (sess sess' : Session (List (BitVec 8)))
+    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields) (sess sess' : Session (List (BitVec 8)))
     (coins : BitVec 256) (expected : Option (List (BitVec 8))) (pt : List (BitVec 8)),
-    PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf
-      sess sess' coins expected pt →
+    PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt →
     ¬ CollisionAt interpretation r S who ok (acc ++ promAccBlk b mid pt) →
     COpkRelC interpretation r S who ok e'.opkUsed (acc ++ promAccBlk b mid pt)
 
 /-- Obligation that an accepting promote call with `mid = []` has `pureDrawsCoins = false`. -/
 @[expose] def PromNoDrawOK (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (who : List Participant) (ok : Nat → Bool) : Prop :=
-  ∀ (j : Nat) (e' : PromTurn) (acc : List MachineEvent)
-    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields)
+  ∀ (j : Nat) (e' : PromTurn) (acc : List MachineEvent) (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields)
     (sess sess' : Session (List (BitVec 8)))
     (coins : BitVec 256) (expected : Option (List (BitVec 8))) (pt : List (BitVec 8)),
-    PromAcceptCall interpretation r S who ok j e' [] acc rec b sm pf
-      sess sess' coins expected pt →
-    pureDrawsCoins
-      (Proofs.libsignal.Hooks2.cryptoOf' interpretation) sess.state pf.inner.senderRatchetKey = false
+    PromAcceptCall interpretation r S who ok j e' [] acc rec b sm pf sess sess' coins expected pt →
+    pureDrawsCoins (Proofs.libsignal.Hooks2.cryptoOf' interpretation) sess.state pf.inner.senderRatchetKey = false
 
 /-! ## Entry extraction under `CReadyPure` -/
 
 theorem prom_canon_v4_sent_of_clean {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
-    {e' : PromTurn} {acc : List MachineEvent}
-    (hwf : ProtocolSetupWF r)
-    (hbob : PureBobKyberNone r e'.records)
+    {e' : PromTurn} {acc : List MachineEvent} (hwf : ProtocolSetupWF r) (hbob : PureBobKyberNone r e'.records)
     (hR : CReadyPure interpretation r S who ok e'.records e'.sent e'.accepted e'.opkUsed acc) :
     ∀ rec, e'.records r.bob = some rec → SingleSession rec → rec.length < 2 ^ 32 - 2 ^ 20 →
-    TR.PureTRRecordCanon r r.bob rec ∧
-      (∃ rr : RecordRec, rec = recordBytes rr ∧
+    TR.PureTRRecordCanon r r.bob rec ∧ (∃ rr : RecordRec, rec = recordBytes rr ∧
         rr.current.sessionVersion = 4#32 ∧ rr.current.receiverChains ≠ [] ∧
         rr.current.senderChain.isSome = true ∧ rr.current.pendingKyberPreKey = none) ∧
       e'.sent = TR.sentBodies acc := by
@@ -314,14 +289,10 @@ theorem prom_canon_v4_sent_of_clean {interpretation : ExternInterpretation}
 /-- Extract `PromEntryHyps` directly from `CReadyPure` and `EligibleForSessionPromotion rec b`. -/
 theorem prom_entry_hyps_pure {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
-    {j : Nat} {e' : PromTurn} {acc : List MachineEvent} {rec b : HwBytes}
-    (hwf : ProtocolSetupWF r)
+    {j : Nat} {e' : PromTurn} {acc : List MachineEvent} {rec b : HwBytes} (hwf : ProtocolSetupWF r)
     (hR : CReadyPure interpretation r S who ok e'.records e'.sent e'.accepted e'.opkUsed acc)
-    (hwho : who[j]? = some r.bob)
-    (hrec : e'.records r.bob = some rec)
-    (hlen : rec.length < 2 ^ 32 - 2 ^ 20)
-    (hpm : EligibleForSessionPromotion rec b)
-    (hhon : HonestIdentity interpretation r b)
+    (hwho : who[j]? = some r.bob) (hrec : e'.records r.bob = some rec) (hlen : rec.length < 2 ^ 32 - 2 ^ 20)
+    (hpm : EligibleForSessionPromotion rec b) (hhon : HonestIdentity interpretation r b)
     (hpqh : ∀ q, parsePreKeyWire b = some q → PqFromHonest e'.sent q.message) :
     PromEntryHyps interpretation r S who ok j e' acc rec b := by
   have ⟨rr, _, hrec_bytes, hprev_nil, _⟩ := hpm

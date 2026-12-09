@@ -12,7 +12,6 @@ module
 public import Computational.Proofs.WordRAM.Session.Fig8PhaseCost  -- proof-setup: allow-public-import PhaseLe / fig8SrcCap / fig8PhaseCostCap / v1SessionRedsHaltedClamped appear in public signatures
 public import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeBase  -- proof-setup: allow-public-import redFSAuthMultiBucketAtomic / compileFsMultiAtomic appear in public signatures
 import Computational.Proofs.SessionCostedFig8.BundlesMultiFsRouterCostB
-import Computational.Proofs.SessionCostedFig8.BundlesAdapters
 
 /-!
 # `hCost` for all ten Fig8 sim-cert fields (`Session/Fig8SimHCost`, C7C)
@@ -23,16 +22,12 @@ per-phase static cost bound `hCost` (`R_re.{init,handle,finish}.cost ≤ fig8Pha
 router `redFSAuth` (`compileFsMultiAtomic`). This file:
 
 * `§1` proves the per-phase bound for `compileFsMultiAtomic` (`compileFsMultiAtomic_phaseLe`):
-  every phase is `≤ 12 * fig8AtomicStepBound q qep`, via `substQueryComp_cost_le` (router query
-  macro `≤ 3·qCost + 76·10⁶`, `≤ 1` query each), `compilePureAuxRed_phaseLe` and the per-phase
-  query (`≤ 2`) and list-loop (`≤ 50`) counts of `redFSAuthMultiBucketProg`;
+  every phase is `≤ 12 * fig8AtomicStepBound q qep`;
 * `§2` lifts it to `fig8RedsInst.redFSAuth` and the epoch-clamped family
   (`clamped_redFSAuth_phaseLe`, cap `12 * fig8SrcCap q`, again `qep`-free);
-* `§3` the `240 * fig8SrcCap q ≤ 2 ^ 40 * (q + 2)` arithmetic for `q < 2 ^ 192`, with a `q = 0`
-  slack witness;
+* `§3` the `240 * fig8SrcCap q ≤ 2 ^ 40 * (q + 2)` arithmetic for `q < 2 ^ 192`;
 * `§4` the ten consumer wrappers `fig8SimHCost_<field>`, each returning **exactly** the `hCost`
-  argument of `fig8Sim_of_simCert` for `R₀ := (v1SessionRedsHaltedClamped … qep q).fig8.<field> …`
-  from the `Fig8Slice` width hypotheses `hWin`, `hW` and the `Fig8UnliftSimHoles` guards.
+  argument of `fig8Sim_of_simCert` for `R₀ := (v1SessionRedsHaltedClamped … qep q).fig8.<field> …`.
 
 No new constants: the cap is the frozen `fig8PhaseCostCap q = 2 ^ 40 * (q + 2)`.
 -/
@@ -47,30 +42,30 @@ open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
 open CryptoGames.CBC (Plain)
 open CryptoGames.FSAEAD (RatchetSenderState RatchetReceiverState)
 open CryptoGames.PRFPRNG (prngSMCodec)
+open CryptoGames.SM (admissibleLastLeakGuesses)
 open CryptoGames.SM.Construction (fsaeadMultiHeaderAdIface)
 open CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart LibsignalCiphertextWithSalt32)
 open CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C)
-open CryptoVerification.E2E (Bytes)
+open CryptoVerification.E2E (Bytes v1SessionRedsHaltedClamped)
 open CryptoVerification.E2E.RAM (sessionRAMTimeMax CkaG PrngG FsG Fig8G)
+open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open MainSecurity (BitCodec RAMWidthOK RAMWordWindow)
-open ReductionDsl (Sig Ty Var Ops Iface GameCodec Expr Comp CostedReduction atomicFig8Ops
-  atomicSig atomicSamplers bits fsaeadHeaderIface ckaTargetIface prngTargetIface fig8SmIface
-  fig8SmCodec AtomicUnifBase)
+open ReductionDsl (Sig Ty Var Ops Iface Expr Comp CostedReduction atomicFig8Ops atomicSamplers bits
+  fsaeadHeaderIface ckaTargetIface prngTargetIface fig8SmIface AtomicUnifBase)
 
 namespace Computational.Proofs.WordRAM.Session.Fig8SimHCost
 
-open Computational.Proofs.WordRAM.Session.Fig8PhaseCost (PhaseLe PhaseLe.mono
-  compilePureAuxRed_phaseLe fig8AtomicStepBound_mono fig8SrcCap fig8_hCost_of_phaseLe
-  fig8_q_lt_of_slice clamped_fig8_cases dummyFig8SmRed_phaseLe clamped_challSim_phaseLe
-  clamped_privRedB_phaseLe clamped_redCKAAuth_phaseLe clamped_redPRNGAuth_phaseLe
-  clamped_redCKAPriv_phaseLe clamped_redCKAPrivU_phaseLe clamped_redPRNGPriv_phaseLe
-  clamped_redFSPriv_phaseLe clamped_redFSPrivCoin_phaseLe twenty_fig8SrcCap_le)
+open Computational.Proofs.WordRAM.Session.Fig8PhaseCost (PhaseLe compilePureAuxRed_phaseLe
+  fig8AtomicStepBound_mono fig8SrcCap fig8_hCost_of_phaseLe fig8_q_lt_of_slice clamped_fig8_cases
+  dummyFig8SmRed_phaseLe clamped_challSim_phaseLe clamped_privRedB_phaseLe
+  clamped_redCKAAuth_phaseLe clamped_redPRNGAuth_phaseLe clamped_redCKAPriv_phaseLe
+  clamped_redCKAPrivU_phaseLe clamped_redPRNGPriv_phaseLe clamped_redFSPriv_phaseLe
+  clamped_redFSPrivCoin_phaseLe twenty_fig8SrcCap_le)
 open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxBundle compCostW compilePureAuxComp
   compilePureAuxRed compilePureAuxComp_queries_le)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampR)
-open Computational.Proofs.WordRAM.Session.Fig8Compile (fig8ToSessOps liftSessBaseRed
-  sessReSampFn)
+open Computational.Proofs.WordRAM.Session.Fig8Compile (fig8ToSessOps liftSessBaseRed sessReSampFn)
 open Computational.Proofs.WordRAM.Session.Fig8RedParamsInst (fig8PhaseCostCap)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
 open Computational.Proofs.ReductionDsl.Fig8WeightedParts (fig8AtomicStepBound)
@@ -78,22 +73,19 @@ open Computational.Proofs.ReductionDsl.Fig8ExcessCosts (ckaOpC ckaSampC)
 open Computational.Proofs.SessionCostedFig8.ProgBoundsDefs (const_le_fig8AtomicStepBound
   ckaOpMacro_cost_le)
 open Computational.Proofs.SessionCostedFig8.Bundles (fig8CkaOpsShallow fig8RedsInst
-  fig8SplitIn_cost fig8AdaptQ_cost fig8AdaptR_cost)
+  fig8SplitIn_cost)
 open Computational.Proofs.SessionCostedFig8.BundlesAdapters (ckaToFig8Adapters)
 open Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase (fsMultiQueryC fsMultiQueryC_tr
   fsMultiQueryC_ch fsMultiQueryC_cs fsMultiQueryC_cr fsMultiQueryC_dl fsMultiQueryC_ij
-  compListMNodes envId1 envFst2 envId1_cost envFst2_cost substQueryComp substQueryRed
-  substQueryComp_cost_le initRouterStExpr routerQueryMacro fsaeadMultiAtomicIface
+  compListMNodes compQueryCount envId1 envFst2 envId1_cost envFst2_cost substQueryComp
+  substQueryRed substQueryComp_cost_le initRouterStExpr routerQueryMacro fsaeadMultiAtomicIface
   fsMultiSampMacro fsMultiPureAuxBundle compileFsMultiAtomic)
 open Computational.Proofs.SessionCostedFig8.BundlesMultiFsRouterCostB
   (routerQueryMacro_cost_queries)
 open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeBase (redFSAuthMultiBucketShallow
   redFSAuthMultiBucketAtomic redFSAuthMultiBucketProg_parts_le
   redFSAuthMultiBucketProg_listM_and_qCount)
-open Computational.Proofs.SessionCostedHalt (clampFig8CostedReds dummyFig8CostedReds)
-open CryptoVerification.E2E (v1SessionRedsHaltedClamped)
-open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
-open _root_.CryptoGames.SM (admissibleLastLeakGuesses)
+open Computational.Proofs.SessionCostedHalt (clampFig8CostedReds)
 
 /-! ## §1. `compileFsMultiAtomic`: per-phase bound -/
 
@@ -101,8 +93,7 @@ private theorem comp_queries_const_mul' {S : Sig} {O : Ops S} {ι : Type} {T : O
     {I : Iface S T} (K : ℕ) {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
     c.queries (fun _ => K) (fun _ => 0) = K * c.queries (fun _ => 1) (fun _ => 0) := by
   induction c with
-  | ret _ | sample _ _ => simp [Comp.queries]
-  | query _ _ => simp [Comp.queries]
+  | ret _ | sample _ _ | query _ _ => simp [Comp.queries]
   | bind _ _ ih1 ih2 => simp only [Comp.queries, ih1, ih2]; ring
   | ite _ c d ih1 ih2 | caseOpt _ c d ih1 ih2 | caseSum _ c d ih1 ih2 =>
     simp only [Comp.queries, ih1, ih2]
@@ -110,8 +101,8 @@ private theorem comp_queries_const_mul' {S : Sig} {O : Ops S} {ι : Type} {T : O
       with h | h
     · rw [max_eq_right h, max_eq_right (Nat.mul_le_mul_left K h)]
     · rw [max_eq_left h, max_eq_left (Nat.mul_le_mul_left K h)]
-  | iter n _ _ ih | foldM n _ _ _ ih | findM n _ _ ih | anyM n _ _ ih
-  | mapM n _ _ ih | consumeFirstM n _ _ _ ih =>
+  | iter _ _ _ ih | foldM _ _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih
+  | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih =>
     simp only [Comp.queries, ih]; ring
 
 private theorem compListMNodes_renameM' {S : Sig} {O : Ops S}
@@ -129,14 +120,13 @@ private theorem compListMNodes_compilePureAuxComp_le' {S₁ S₂ : Sig} {O₁ : 
     {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t) :
     compListMNodes (compilePureAuxComp M c) ≤ compListMNodes c := by
   induction c with
-  | sample s e =>
+  | sample s _ =>
     simp only [compilePureAuxComp, compListMNodes,
       Computational.Proofs.ReductionDsl.MacroLift.callMacroAux, compListMNodes_renameM', hSamp s]
     omega
-  | query g e =>
+  | query g _ =>
     simp only [compilePureAuxComp, compListMNodes,
-      Computational.Proofs.ReductionDsl.MacroLift.callMacroAux, compListMNodes_renameM',
-      hQuery g]
+      Computational.Proofs.ReductionDsl.MacroLift.callMacroAux, compListMNodes_renameM', hQuery g]
     omega
   | _ => simp only [compilePureAuxComp, compListMNodes]; omega
 
@@ -182,7 +172,6 @@ theorem compileFsMultiAtomic_phaseLe (stage la : Bool) (j qep qR B0 : ℕ)
   obtain ⟨hℓ, hj, _⟩ := hP
   let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))
   let A := ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam
-  -- (a) the pure-aux compiled reduction `R'`: phase cost, queries, list loops.
   have hR' : PhaseLe (compilePureAuxRed M A R) (fig8AtomicStepBound q qep) := by
     refine compilePureAuxRed_phaseLe M A R (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0)
       (ckaOpMacro_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ B0) ?_ ?_ hparts ?_ ?_
@@ -204,41 +193,34 @@ theorem compileFsMultiAtomic_phaseLe (stage la : Bool) (j qep qR B0 : ℕ)
       omega
     · have h1 := SessionCostedFig8.BundlesAdapters.fig8AdaptQ_cost ℓ Pt C Dh encPt encT lam
       have h2 := SessionCostedFig8.BundlesAdapters.fig8AdaptR_cost ℓ Pt C Dh encPt encT lam
-      exact (Nat.add_le_add h1 h2).trans (by norm_num)
+      exact (Nat.add_le_add h1 h2).trans (by decide)
   have hSQ : ∀ s, (M.sampMacro s).queries (fun _ => 1) (fun _ => 0) ≤ (fun _ => 0) s :=
     fun s => by cases s <;> rfl
   have hQQ : ∀ g, (M.queryMacro g).queries (fun _ => 1) (fun _ => 0) ≤ (fun _ => 1) g :=
     fun g => by cases g <;> (dsimp [M, fsMultiPureAuxBundle, Comp.queries]; omega)
-  have hqi := compilePureAuxComp_queries_le M _ _ _ _ hSQ hQQ R.init
-  have hqh := compilePureAuxComp_queries_le M _ _ _ _ hSQ hQQ R.handle
-  have hqf := compilePureAuxComp_queries_le M _ _ _ _ hSQ hQQ R.finish
   have hQi : (compilePureAuxRed M A R).init.queries (fun _ => 1) (fun _ => 0) ≤
       R.init.queries (fun _ => 1) (fun _ => 0) := by
     simp only [compilePureAuxRed, Comp.queries, Comp.renameM_queries, zero_add, add_zero]
-    exact hqi
+    exact compilePureAuxComp_queries_le M _ _ _ _ hSQ hQQ R.init
   have hQh : (compilePureAuxRed M A R).handle.queries (fun _ => 1) (fun _ => 0) ≤
       R.handle.queries (fun _ => 1) (fun _ => 0) := by
     simp only [compilePureAuxRed, Comp.queries, Comp.renameM_queries, zero_add, add_zero]
-    exact hqh
+    exact compilePureAuxComp_queries_le M _ _ _ _ hSQ hQQ R.handle
   have hQf : (compilePureAuxRed M A R).finish.queries (fun _ => 1) (fun _ => 0) ≤
       R.finish.queries (fun _ => 1) (fun _ => 0) := by
     simp only [compilePureAuxRed, Comp.queries, Comp.renameM_queries, zero_add, add_zero]
-    exact hqf
+    exact compilePureAuxComp_queries_le M _ _ _ _ hSQ hQQ R.finish
   have hSL : ∀ s, compListMNodes (M.sampMacro s) = 0 := fun s => by cases s <;> rfl
   have hQL : ∀ g, compListMNodes (M.queryMacro g) = 0 := fun g => by cases g <;> rfl
   have hLi : compListMNodes (compilePureAuxRed M A R).init ≤ compListMNodes R.init := by
-    dsimp [compilePureAuxRed, Comp.wkTop2]
-    simp only [compListMNodes_renameM', zero_add]
+    dsimp [compilePureAuxRed, Comp.wkTop2]; simp only [compListMNodes_renameM', zero_add]
     exact compListMNodes_compilePureAuxComp_le' M hSL hQL R.init
   have hLh : compListMNodes (compilePureAuxRed M A R).handle ≤ compListMNodes R.handle := by
-    dsimp [compilePureAuxRed, Comp.wkTop3]
-    simp only [compListMNodes_renameM', zero_add]
+    dsimp [compilePureAuxRed, Comp.wkTop3]; simp only [compListMNodes_renameM', zero_add]
     exact compListMNodes_compilePureAuxComp_le' M hSL hQL R.handle
   have hLf : compListMNodes (compilePureAuxRed M A R).finish ≤ compListMNodes R.finish := by
-    dsimp [compilePureAuxRed, Comp.wkTop3]
-    simp only [compListMNodes_renameM', zero_add]
+    dsimp [compilePureAuxRed, Comp.wkTop3]; simp only [compListMNodes_renameM', zero_add]
     exact compListMNodes_compilePureAuxComp_le' M hSL hQL R.finish
-  -- (b) the router substitution, per phase.
   have hsPos : ∀ s, 1 ≤ (fsaeadMultiAtomicIface ℓ Pt qep qR B0).smp.sCost s := fun s => by
     rcases s with _ | N | (_ | _) <;>
       (dsimp [fsaeadMultiAtomicIface, atomicSamplers, ReductionDsl.unifSamplers,
@@ -254,24 +236,17 @@ theorem compileFsMultiAtomic_phaseLe (stage la : Bool) (j qep qR B0 : ℕ)
   have hrInit : (initRouterStExpr ℓ Pt C Dh encPt encT lam (Γ := [.unit])).cost ≤ 10 := by
     dsimp [initRouterStExpr, Expr.cost]; omega
   generalize compilePureAuxRed M A R = R' at hR' hQi hQh hQf hLi hLh hLf
-  have hi := substQueryComp_cost_le (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0)
-    (I₂ := fsaeadHeaderIface ℓ Pt)
-    (fun s {_} e => Comp.sample (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      (I := fsaeadHeaderIface ℓ Pt) s e)
-    (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR) (fun _ => 76000000)
-    hsPos hSamp hQuery envId1 envId1_cost (initRouterStExpr ℓ Pt C Dh encPt encT lam) R'.init
-  have hh := substQueryComp_cost_le (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0)
-    (I₂ := fsaeadHeaderIface ℓ Pt)
-    (fun s {_} e => Comp.sample (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      (I := fsaeadHeaderIface ℓ Pt) s e)
-    (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR) (fun _ => 76000000)
-    hsPos hSamp hQuery envFst2 envFst2_cost (.snd (.var .zero)) R'.handle
-  have hf := substQueryComp_cost_le (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0)
-    (I₂ := fsaeadHeaderIface ℓ Pt)
-    (fun s {_} e => Comp.sample (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      (I := fsaeadHeaderIface ℓ Pt) s e)
-    (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR) (fun _ => 76000000)
-    hsPos hSamp hQuery envFst2 envFst2_cost (.snd (.var .zero)) R'.finish
+  have mkSubst := fun {Γ Δ t} {env} {henv} {rInit} (c : Comp _ _ Γ t) =>
+    substQueryComp_cost_le (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0)
+      (I₂ := fsaeadHeaderIface ℓ Pt)
+      (fun s {_} e => Comp.sample (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+        (I := fsaeadHeaderIface ℓ Pt) s e)
+      (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR) (fun _ => 76000000)
+      hsPos hSamp hQuery env henv (Δ := Δ) rInit c
+  have hi := mkSubst (env := envId1) (henv := envId1_cost)
+    (rInit := initRouterStExpr ℓ Pt C Dh encPt encT lam) R'.init
+  have hh := mkSubst (env := envFst2) (henv := envFst2_cost) (rInit := .snd (.var .zero)) R'.handle
+  have hf := mkSubst (env := envFst2) (henv := envFst2_cost) (rInit := .snd (.var .zero)) R'.finish
   rw [comp_queries_const_mul'] at hi hh hf
   simp only [Expr.cost] at hh hf
   obtain ⟨hc1, hc2, hc3⟩ := hR'
@@ -296,11 +271,7 @@ theorem redFSAuthMultiBucketAtomic_phaseLe (stage la : Bool) (idx q qep qR B0 : 
       let R := redFSAuthMultiBucketShallow ℓ Pt C Dh encPt encT idOf lam (q + 1) B0 qep gMain la
         tL par
       compListMNodes R.init + compListMNodes R.handle + compListMNodes R.finish ≤ 50 ∧
-        _root_.Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.compQueryCount R.init +
-          _root_.Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.compQueryCount
-            R.handle +
-          _root_.Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.compQueryCount
-            R.finish ≤ 60 := by
+        compQueryCount R.init + compQueryCount R.handle + compQueryCount R.finish ≤ 60 := by
     dsimp only [redFSAuthMultiBucketShallow]
     exact redFSAuthMultiBucketProg_listM_and_qCount (q + 1) B0 1 qep maxForwardJumps gMain la tL
       par
@@ -384,7 +355,6 @@ theorem twoforty_fig8SrcCap_le {q : ℕ} (hq : q < 2 ^ 192) :
   norm_num at h1 ⊢
   nlinarith
 
-
 /-! ## §4. The ten `hCost` consumer wrappers (exact `fig8Sim_of_simCert` shape) -/
 
 section Wrappers
@@ -397,42 +367,32 @@ variable {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
 
 include hWin hW
 
-theorem fig8SimHCost_challSim :
-    let hw0 : 0 < w := pos_of_ramWordWindow hWin
-    let f := sessReSampFn ℓ Pt (Fig8G Pt ℓ) C K Dh encPt encT decT lam (fig8SmIface ℓ Pt) w hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt (Fig8G Pt ℓ) C K Dh encPt encT decT lam
-      (fig8SmIface ℓ Pt) (fig8ToSessOps K decT
-        (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-          q).fig8.challSim))
-    R_re.init.cost ≤ fig8PhaseCostCap q ∧ R_re.handle.cost ≤ fig8PhaseCostCap q ∧
-      R_re.finish.cost ≤ fig8PhaseCostCap q :=
+set_option quotPrecheck false in
+local notation "clampedF8" =>
+  (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).fig8
+set_option quotPrecheck false in
+local notation "fig8HCost" W:arg I:arg R:arg =>
+  let hw0 : 0 < w := pos_of_ramWordWindow hWin
+  let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
+  let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+    (fig8ToSessOps K decT R))
+  R_re.init.cost ≤ fig8PhaseCostCap q ∧ R_re.handle.cost ≤ fig8PhaseCostCap q ∧
+    R_re.finish.cost ≤ fig8PhaseCostCap q
+
+theorem fig8SimHCost_challSim : fig8HCost (Fig8G Pt ℓ) (fig8SmIface ℓ Pt) (clampedF8).challSim :=
   fig8_hCost_of_phaseLe hWin _
     (clamped_challSim_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q)
     (twenty_fig8SrcCap_le (fig8_q_lt_of_slice hWin hW))
 
 theorem fig8SimHCost_privRedB (i : ℕ) (hi : i < qep + 1 + 1) :
-    let hw0 : 0 < w := pos_of_ramWordWindow hWin
-    let f := sessReSampFn ℓ Pt (Fig8G Pt ℓ) C K Dh encPt encT decT lam (fig8SmIface ℓ Pt) w hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt (Fig8G Pt ℓ) C K Dh encPt encT decT lam
-      (fig8SmIface ℓ Pt) (fig8ToSessOps K decT
-        ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-          q).fig8.privRedB i)))
-    R_re.init.cost ≤ fig8PhaseCostCap q ∧ R_re.handle.cost ≤ fig8PhaseCostCap q ∧
-      R_re.finish.cost ≤ fig8PhaseCostCap q :=
+    fig8HCost (Fig8G Pt ℓ) (fig8SmIface ℓ Pt) ((clampedF8).privRedB i) :=
   fig8_hCost_of_phaseLe hWin _
     (clamped_privRedB_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q i (by omega))
     (twenty_fig8SrcCap_le (fig8_q_lt_of_slice hWin hW))
 
 theorem fig8SimHCost_redCKAAuth (tL : Option ℕ)
     (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) (qep + 1 + 1)) :
-    let hw0 : 0 < w := pos_of_ramWordWindow hWin
-    let f := sessReSampFn ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam
-      (ckaTargetIface ℓ Pt) (fig8ToSessOps K decT
-        ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-          q).fig8.redCKAAuth tL)))
-    R_re.init.cost ≤ fig8PhaseCostCap q ∧ R_re.handle.cost ≤ fig8PhaseCostCap q ∧
-      R_re.finish.cost ≤ fig8PhaseCostCap q :=
+    fig8HCost (CkaG Pt) (ckaTargetIface ℓ Pt) ((clampedF8).redCKAAuth tL) :=
   fig8_hCost_of_phaseLe hWin _
     (clamped_redCKAAuth_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q tL htL)
     (twenty_fig8SrcCap_le (fig8_q_lt_of_slice hWin hW))
@@ -440,15 +400,7 @@ theorem fig8SimHCost_redCKAAuth (tL : Option ℕ)
 theorem fig8SimHCost_redPRNGAuth (tL : Option ℕ)
     (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) (qep + 1 + 1)) (t : ℕ)
     (ht : t ∈ Finset.Ico (CryptoGames.SM.Construction.healEpoch tL) (qep + 1 + 2)) :
-    let hw0 : 0 < w := pos_of_ramWordWindow hWin
-    let f := sessReSampFn ℓ Pt (PrngG Pt) C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) w
-      hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt (PrngG Pt) C K Dh encPt encT decT lam
-      (prngTargetIface ℓ Pt) (fig8ToSessOps K decT
-        ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-          q).fig8.redPRNGAuth tL t)))
-    R_re.init.cost ≤ fig8PhaseCostCap q ∧ R_re.handle.cost ≤ fig8PhaseCostCap q ∧
-      R_re.finish.cost ≤ fig8PhaseCostCap q :=
+    fig8HCost (PrngG Pt) (prngTargetIface ℓ Pt) ((clampedF8).redPRNGAuth tL t) :=
   fig8_hCost_of_phaseLe hWin _
     (clamped_redPRNGAuth_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q tL htL t
       (Finset.mem_Ico.mp ht).2)
@@ -456,96 +408,44 @@ theorem fig8SimHCost_redPRNGAuth (tL : Option ℕ)
 
 theorem fig8SimHCost_redFSAuth (stage la : Bool) (j : ℕ) (tL : Option ℕ) (t : ℕ)
     (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) (qep + 1 + 1)) :
-    let hw0 : 0 < w := pos_of_ramWordWindow hWin
-    let f := sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w
-      hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-      (fsaeadHeaderIface ℓ Pt) (fig8ToSessOps K decT
-        ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-          q).fig8.redFSAuth stage la j tL t)))
-    R_re.init.cost ≤ fig8PhaseCostCap q ∧ R_re.handle.cost ≤ fig8PhaseCostCap q ∧
-      R_re.finish.cost ≤ fig8PhaseCostCap q :=
+    fig8HCost (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt) ((clampedF8).redFSAuth stage la j tL t) :=
   fig8_hCost_of_phaseLe hWin _
     (clamped_redFSAuth_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q stage la j tL t htL)
     (twoforty_fig8SrcCap_le (fig8_q_lt_of_slice hWin hW))
 
 theorem fig8SimHCost_redCKAPriv (tL : Option ℕ) (i : ℕ) (hi : i < qep + 1 + 1)
     (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) i) :
-    let hw0 : 0 < w := pos_of_ramWordWindow hWin
-    let f := sessReSampFn ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam
-      (ckaTargetIface ℓ Pt) (fig8ToSessOps K decT
-        ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-          q).fig8.redCKAPriv tL i)))
-    R_re.init.cost ≤ fig8PhaseCostCap q ∧ R_re.handle.cost ≤ fig8PhaseCostCap q ∧
-      R_re.finish.cost ≤ fig8PhaseCostCap q :=
+    fig8HCost (CkaG Pt) (ckaTargetIface ℓ Pt) ((clampedF8).redCKAPriv tL i) :=
   fig8_hCost_of_phaseLe hWin _
     (clamped_redCKAPriv_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q tL i (by omega) htL)
     (twenty_fig8SrcCap_le (fig8_q_lt_of_slice hWin hW))
 
 theorem fig8SimHCost_redCKAPrivU (tL : Option ℕ) (i : ℕ) (hi : i < qep + 1 + 1)
     (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) i) :
-    let hw0 : 0 < w := pos_of_ramWordWindow hWin
-    let f := sessReSampFn ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam
-      (ckaTargetIface ℓ Pt) (fig8ToSessOps K decT
-        ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-          q).fig8.redCKAPrivU tL i)))
-    R_re.init.cost ≤ fig8PhaseCostCap q ∧ R_re.handle.cost ≤ fig8PhaseCostCap q ∧
-      R_re.finish.cost ≤ fig8PhaseCostCap q :=
+    fig8HCost (CkaG Pt) (ckaTargetIface ℓ Pt) ((clampedF8).redCKAPrivU tL i) :=
   fig8_hCost_of_phaseLe hWin _
     (clamped_redCKAPrivU_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q tL i (by omega) htL)
     (twenty_fig8SrcCap_le (fig8_q_lt_of_slice hWin hW))
 
 theorem fig8SimHCost_redPRNGPriv (tL : Option ℕ) (i : ℕ) (hi : i < qep + 1 + 1)
     (htL : tL ∈ admissibleLastLeakGuesses (2 + 1) i) :
-    let hw0 : 0 < w := pos_of_ramWordWindow hWin
-    let f := sessReSampFn ℓ Pt (PrngG Pt) C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) w
-      hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt (PrngG Pt) C K Dh encPt encT decT lam
-      (prngTargetIface ℓ Pt) (fig8ToSessOps K decT
-        ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-          q).fig8.redPRNGPriv tL i)))
-    R_re.init.cost ≤ fig8PhaseCostCap q ∧ R_re.handle.cost ≤ fig8PhaseCostCap q ∧
-      R_re.finish.cost ≤ fig8PhaseCostCap q :=
+    fig8HCost (PrngG Pt) (prngTargetIface ℓ Pt) ((clampedF8).redPRNGPriv tL i) :=
   fig8_hCost_of_phaseLe hWin _
     (clamped_redPRNGPriv_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q tL i (by omega) htL)
     (twenty_fig8SrcCap_le (fig8_q_lt_of_slice hWin hW))
 
 theorem fig8SimHCost_redFSPriv (i : ℕ) (hi : i < qep + 1 + 1) :
-    let hw0 : 0 < w := pos_of_ramWordWindow hWin
-    let f := sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w
-      hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-      (fsaeadHeaderIface ℓ Pt) (fig8ToSessOps K decT
-        ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-          q).fig8.redFSPriv i)))
-    R_re.init.cost ≤ fig8PhaseCostCap q ∧ R_re.handle.cost ≤ fig8PhaseCostCap q ∧
-      R_re.finish.cost ≤ fig8PhaseCostCap q :=
+    fig8HCost (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt) ((clampedF8).redFSPriv i) :=
   fig8_hCost_of_phaseLe hWin _
     (clamped_redFSPriv_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q i (by omega))
     (twenty_fig8SrcCap_le (fig8_q_lt_of_slice hWin hW))
 
 theorem fig8SimHCost_redFSPrivCoin (i : ℕ) (hi : i < qep + 1 + 1) :
-    let hw0 : 0 < w := pos_of_ramWordWindow hWin
-    let f := sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w
-      hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-      (fsaeadHeaderIface ℓ Pt) (fig8ToSessOps K decT
-        ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep
-          q).fig8.redFSPrivCoin i)))
-    R_re.init.cost ≤ fig8PhaseCostCap q ∧ R_re.handle.cost ≤ fig8PhaseCostCap q ∧
-      R_re.finish.cost ≤ fig8PhaseCostCap q :=
+    fig8HCost (FsG Pt ℓ) (fsaeadHeaderIface ℓ Pt) ((clampedF8).redFSPrivCoin i) :=
   fig8_hCost_of_phaseLe hWin _
     (clamped_redFSPrivCoin_phaseLe ℓ C K idA idB Dh encPt encT decT lam qep q i (by omega))
     (twenty_fig8SrcCap_le (fig8_q_lt_of_slice hWin hW))
 
 end Wrappers
-
-/-! ## §5. Satisfiability witnesses for the slice width hypotheses (regimes A/B)
-
-The wrappers' only non-guard hypotheses are `hWin` and `hW`; they are exactly the `Fig8Slice`
-hypotheses and the only consequence used is `q < 2 ^ 192`, which holds in both regimes. -/
-
 
 end Computational.Proofs.WordRAM.Session.Fig8SimHCost

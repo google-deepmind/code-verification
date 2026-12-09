@@ -11,6 +11,7 @@ module
 
 public import Symbolic.Proofs.Swarm.COMPOSED.CompTrace -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.UA.ClassicalBridge -- proof-setup: allow-public-import
+import Symbolic.Proofs.DyWP.CompStepWP
 import DY.ALaCarte.Basic
 import DY.Trace.Basic
 import DY.Trace.Monad
@@ -74,16 +75,13 @@ def isBreak : PQXDHEvent → Bool
   | _ => false
 
 /-- No `BrokenDH`, `BrokenKEM`, or dishonest `IdentityRegistered` event is logged in `tr`. -/
-def NoBreak (tr : ExecTrace) : Prop :=
-  ∀ ev : PQXDHEvent, tr.EventLogged ev → isBreak ev = false
+def NoBreak (tr : ExecTrace) : Prop := ∀ ev : PQXDHEvent, tr.EventLogged ev → isBreak ev = false
 
 theorem noBreak_nil : NoBreak (Trace.nil : ExecTrace) := by
   rintro _ ⟨_, h⟩
-  simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
-    DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
+  simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?, DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
 
-theorem noBreak_append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace}
-    (hok : NoBreak tr) (e : E)
+theorem noBreak_append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} (hok : NoBreak tr) (e : E)
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option PQXDHEntry) = none) :
     NoBreak (tr.append e) :=
   fun ev h => hok ev ((eventLogged_append_other_iff hnone).1 h)
@@ -98,360 +96,155 @@ theorem noBreak_append_pqEv {tr : ExecTrace} (hok : NoBreak tr) (ev₀ : PQXDHEv
 /-! ## Primitive `Preserves NoBreak` combinators -/
 
 theorem NoBreak.preserves_storeLocalState_pq (me : Participant) (st : PQXDHState) :
-    CompTrace.Preserves NoBreak (PersistentLocalState.storeLocalState me st) := by
-  intro _ hok
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk]
-  exact noBreak_append_other hok (PQStE me st) rfl
+    CompTrace.Preserves NoBreak (PersistentLocalState.storeLocalState me st) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_storeLocalState_pq fun _ h => noBreak_append_other h (PQStE me st) rfl
 
 theorem NoBreak.preserves_logEvent_pq (ev : PQXDHEvent) (hev : isBreak ev = false) :
-    CompTrace.Preserves NoBreak (ProtocolEvent.logEvent ev) := by
-  intro _ hok
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_bind,
-    DY.Traceful.run_mk, DY.Traceful.run_pure]
-  exact noBreak_append_pqEv hok ev hev
+    CompTrace.Preserves NoBreak (ProtocolEvent.logEvent ev) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_logEvent_pq fun _ h => noBreak_append_pqEv h ev hev
 
-theorem NoBreak.preserves_sendMessage (msg : Bytes) :
-    CompTrace.Preserves NoBreak (Network.sendMessage msg) := by
-  intro _ hok
-  simp only [DY.Network.sendMessage_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk]
-  exact noBreak_append_other hok (NetE msg) rfl
+theorem NoBreak.preserves_sendMessage (msg : Bytes) : CompTrace.Preserves NoBreak (Network.sendMessage msg) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_sendMessage (fun _ m h => noBreak_append_other h (NetE m) rfl) msg
 
-theorem NoBreak.preserves_genRand (n : Nat) :
-    CompTrace.Preserves NoBreak (Random.genRand n) := by
-  intro _ hok
-  simp only [DY.Random.genRand_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_bind,
-    DY.Traceful.run_mk, DY.Traceful.run_pure]
-  exact noBreak_append_other hok (RndE n) rfl
+theorem NoBreak.preserves_genRand (n : Nat) : CompTrace.Preserves NoBreak (Random.genRand n) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_genRand (fun _ k h => noBreak_append_other h (RndE k) rfl) n
 
 theorem NoBreak.preserves_storeLocalState_tr (me : Participant) (st : TRState) :
-    CompTrace.Preserves NoBreak (PersistentLocalState.storeLocalState me st) := by
-  intro _ hok
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk]
-  exact noBreak_append_other hok (TRStE me st) rfl
+    CompTrace.Preserves NoBreak (PersistentLocalState.storeLocalState me st) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_storeLocalState_tr fun _ h => noBreak_append_other h (TRStE me st) rfl
 
-theorem NoBreak.preserves_logEvent_tr (ev : TREvent) :
-    CompTrace.Preserves NoBreak (ProtocolEvent.logEvent ev) := by
-  intro _ hok
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_bind,
-    DY.Traceful.run_mk, DY.Traceful.run_pure]
-  exact noBreak_append_other hok (TREvE ev) rfl
+theorem NoBreak.preserves_logEvent_tr (ev : TREvent) : CompTrace.Preserves NoBreak (ProtocolEvent.logEvent ev) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_logEvent_tr fun _ h => noBreak_append_other h (TREvE ev) rfl
 
-theorem NoBreak.preserves_logEvent_c (ev : ComposedEvent) :
-    CompTrace.Preserves NoBreak (ProtocolEvent.logEvent ev) := by
-  intro _ hok
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_bind,
-    DY.Traceful.run_mk, DY.Traceful.run_pure]
-  exact noBreak_append_other hok (CEvE ev) rfl
+theorem NoBreak.preserves_logEvent_c (ev : ComposedEvent) : CompTrace.Preserves NoBreak (ProtocolEvent.logEvent ev) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_logEvent_c fun _ h => noBreak_append_other h (CEvE ev) rfl
 
 /-! ## The non-break transitions preserve `NoBreak` -/
 
 theorem NoBreak.preserves_getKey (p : Participant) (stateIdx : Nat) (kind : KeyKind) :
-    CompTrace.Preserves NoBreak (DY.Libsignal.PQXDH.getKey p stateIdx kind) := by
-  unfold DY.Libsignal.PQXDH.getKey
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.getLocalState_pq p stateIdx) fun _ => ?_
-  exact CompTrace.Preserves.bind (CompTrace.Preserves.guardP _) fun _ => CompTrace.Preserves.pure _
+    CompTrace.Preserves NoBreak (DY.Libsignal.PQXDH.getKey p stateIdx kind) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_getKey p stateIdx kind
 
 theorem NoBreak.preserves_logMessageKeyAndStore (me : Participant) (s : SessionInfo)
-    (dir : KeyDir) (seed pqSalt : Bytes) (counter : UInt32)
-    (rIdx childStateIdx : Nat) (st : TRState) :
+    (dir : KeyDir) (seed pqSalt : Bytes) (counter : UInt32) (rIdx childStateIdx : Nat) (st : TRState) :
     CompTrace.Preserves NoBreak
-      (DY.Libsignal.TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt counter rIdx childStateIdx st) := by
-  unfold DY.Libsignal.TripleRatchet.logMessageKeyAndStore
-  refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-  exact NoBreak.preserves_storeLocalState_tr me st
+      (DY.Libsignal.TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt counter rIdx childStateIdx st) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_logMessageKeyAndStore (fun _ e h => noBreak_append_other h (TREvE e) rfl)
+    (fun _ p s h => noBreak_append_other h (TRStE p s) rfl)
+    me s dir seed pqSalt counter rIdx childStateIdx st
 
 theorem NoBreak.preserves_logSkippedKeys (s : SessionInfo) (ratchetKey : Bytes)
-    (rIdx sourceStateIdx : Nat) :
-    ∀ (count : Nat) (ck : Bytes) (idx : UInt32),
-      CompTrace.Preserves NoBreak
-        (DY.Libsignal.TripleRatchet.logSkippedKeys s ratchetKey rIdx sourceStateIdx ck idx count)
-  | 0, _, _ => by
-    unfold DY.Libsignal.TripleRatchet.logSkippedKeys
-    exact CompTrace.Preserves.pure ()
-  | count + 1, ck, idx => by
-    unfold DY.Libsignal.TripleRatchet.logSkippedKeys
-    refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-    exact NoBreak.preserves_logSkippedKeys s ratchetKey rIdx sourceStateIdx count (DY.Libsignal.TripleRatchet.kdfCk ck).1 (idx + 1)
+    (rIdx sourceStateIdx : Nat) (count : Nat) (ck : Bytes) (idx : UInt32) :
+    CompTrace.Preserves NoBreak
+      (DY.Libsignal.TripleRatchet.logSkippedKeys s ratchetKey rIdx sourceStateIdx ck idx count) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_logSkippedKeys
+    (fun _ e h => noBreak_append_other h (TREvE e) rfl) s ratchetKey rIdx sourceStateIdx count ck idx
 
 theorem NoBreak.preserves_dhRatchetStep (st : TRState) (peerRatchetKey : Bytes) :
-    CompTrace.Preserves NoBreak (DY.Libsignal.TripleRatchet.dhRatchetStep st peerRatchetKey) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.guardP _) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_genRand 32) fun _ => ?_
-  exact CompTrace.Preserves.pure _
+    CompTrace.Preserves NoBreak (DY.Libsignal.TripleRatchet.dhRatchetStep st peerRatchetKey) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_dhRatchetStep
+    (fun _ k h => noBreak_append_other h (RndE k) rfl) st peerRatchetKey
 
 theorem NoBreak.preserves_ensureReceiverChain (st : TRState) (peerRatchetKey : Bytes) :
-    CompTrace.Preserves NoBreak (DY.Libsignal.TripleRatchet.ensureReceiverChain st peerRatchetKey) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
-  split
-  · exact CompTrace.Preserves.pure _
-  · refine CompTrace.Preserves.bind (NoBreak.preserves_dhRatchetStep st peerRatchetKey) fun ⟨_, _⟩ => ?_
-    exact CompTrace.Preserves.pure _
-  · exact CompTrace.Preserves.failure
+    CompTrace.Preserves NoBreak (DY.Libsignal.TripleRatchet.ensureReceiverChain st peerRatchetKey) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_ensureReceiverChain
+    (fun _ k h => noBreak_append_other h (RndE k) rfl) st peerRatchetKey
 
-theorem NoBreak.preserves_registerIdentity (p : Participant) :
-    CompTrace.Preserves NoBreak (registerIdentity p) := by
-  unfold DY.Libsignal.PQXDH.registerIdentity
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.requireTracePredicate _) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_genRand 32) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_pq _ (by rfl)) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_sendMessage _) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_sendMessage _) fun _ => ?_
-  exact NoBreak.preserves_storeLocalState_pq p _
+theorem NoBreak.preserves_registerIdentity (p : Participant) : CompTrace.Preserves NoBreak (registerIdentity p) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_registerIdentity (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ k h => noBreak_append_other h (RndE k) rfl) (fun _ _ _ _ h => noBreak_append_pqEv h _ rfl)
+    (fun _ p _ h => noBreak_append_other h (PQStE p _) rfl) p
 
 theorem NoBreak.preserves_genSignedPrekey (b : Participant) (idStateIdx : Nat) :
-    CompTrace.Preserves NoBreak (genSignedPrekey b idStateIdx) := by
-  unfold DY.Libsignal.PQXDH.genSignedPrekey
-  refine CompTrace.Preserves.bind (NoBreak.preserves_getKey b idStateIdx .identity) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_genRand 32) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_genRand 64) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_pq _ (by rfl)) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_storeLocalState_pq b _) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_sendMessage _) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_sendMessage _) fun _ => ?_
-  exact CompTrace.Preserves.pure _
+    CompTrace.Preserves NoBreak (genSignedPrekey b idStateIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_genSignedPrekey (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ k h => noBreak_append_other h (RndE k) rfl) (fun _ _ _ h => noBreak_append_pqEv h _ rfl)
+    (fun _ p _ h => noBreak_append_other h (PQStE p _) rfl) b idStateIdx
 
 theorem NoBreak.preserves_genPQPrekey (b : Participant) (idStateIdx : Nat) :
-    CompTrace.Preserves NoBreak (genPQPrekey b idStateIdx) := by
-  unfold DY.Libsignal.PQXDH.genPQPrekey
-  refine CompTrace.Preserves.bind (NoBreak.preserves_getKey b idStateIdx .identity) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_genRand 64) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_genRand 64) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_pq _ (by rfl)) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_storeLocalState_pq b _) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_sendMessage _) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_sendMessage _) fun _ => ?_
-  exact CompTrace.Preserves.pure _
+    CompTrace.Preserves NoBreak (genPQPrekey b idStateIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_genPQPrekey (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ k h => noBreak_append_other h (RndE k) rfl) (fun _ _ _ h => noBreak_append_pqEv h _ rfl)
+    (fun _ p _ h => noBreak_append_other h (PQStE p _) rfl) b idStateIdx
 
-theorem NoBreak.preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
-    (bh : BundleHandles) :
-    CompTrace.Preserves NoBreak (aliceStart a b idStateIdx regIdxB bh) := by
-  intro tr hok
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.aliceStart_eq_inline]
-  refine CompTrace.bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hok
-    (noBreak_append_other hok (RndE 32) rfl) ?_
-  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-  have hok2 : NoBreak ((tr.append (RndE 32)).append (RndE 32)) :=
-    noBreak_append_other (noBreak_append_other hok (RndE 32) rfl) (RndE 32) rfl
-  refine (show CompTrace.Preserves NoBreak _ by
-    refine CompTrace.Preserves.bind (NoBreak.preserves_genRand 32) fun _ => ?_
-    refine CompTrace.Preserves.bind (NoBreak.preserves_sendMessage _) fun _ => ?_
-    refine CompTrace.Preserves.bind (NoBreak.preserves_sendMessage _) fun _ => ?_
-    refine CompTrace.Preserves.bind CompTrace.Preserves.traceLength fun _ => ?_
-    refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_pq _ (by rfl)) fun _ => ?_
-    refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-    refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_c _) fun _ => ?_
-    exact NoBreak.preserves_storeLocalState_tr a _) _ hok2
+theorem NoBreak.preserves_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat) (bh : BundleHandles) :
+    CompTrace.Preserves NoBreak (aliceStart a b idStateIdx regIdxB bh) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_aliceStart (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ k h => noBreak_append_other h (RndE k) rfl) (fun _ _ _ _ _ _ _ _ _ _ _ h => noBreak_append_pqEv h _ rfl)
+    (fun _ e h => noBreak_append_other h (TREvE e) rfl) (fun _ e h => noBreak_append_other h (CEvE e) rfl)
+    (fun _ p s h => noBreak_append_other h (TRStE p s) rfl) a b idStateIdx regIdxB bh
 
 theorem NoBreak.preserves_bobStart (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
     (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    CompTrace.Preserves NoBreak (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  intro tr hok
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.Composed.bobStart_eq_inline]
-  refine CompTrace.bind_bobHandshake_at b a kh regIdxA mh.ek mh.ct tr hok ?_
-  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-  refine (show CompTrace.Preserves NoBreak _ by
-    refine CompTrace.Preserves.bind (CompTrace.Preserves.receiveSignalMsg mh.msg) fun _ => ?_
-    refine CompTrace.Preserves.bind (NoBreak.preserves_ensureReceiverChain _ _) fun ⟨_, _, _⟩ => ?_
-    dsimp only
-    split
-    · split
-      · refine CompTrace.Preserves.bind (NoBreak.preserves_sendMessage _) fun _ => ?_
-        refine CompTrace.Preserves.bind (CompTrace.Preserves.receiveMessage pqIdx) fun _ => ?_
-        refine CompTrace.Preserves.bind (CompTrace.Preserves.verifyMacAndDecrypt _ _ _ _) fun _ => ?_
-        split
-        · refine CompTrace.Preserves.bind (CompTrace.Preserves.requireTracePredicate _) fun _ => ?_
-          refine CompTrace.Preserves.bind
-            (NoBreak.preserves_logEvent_pq _ (by rfl)) fun _ => ?_
-          refine CompTrace.Preserves.bind CompTrace.Preserves.traceLength fun _ => ?_
-          refine CompTrace.Preserves.bind
-            (NoBreak.preserves_logEvent_pq _ (by rfl)) fun _ => ?_
-          split
-          · refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-            refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-            refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_c _) fun _ => ?_
-            refine CompTrace.Preserves.bind CompTrace.Preserves.traceLength fun _ => ?_
-            refine CompTrace.Preserves.bind (NoBreak.preserves_logSkippedKeys _ _ _ _ _ _ _) fun _ => ?_
-            refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-            exact NoBreak.preserves_logMessageKeyAndStore b _ .receiver _ _ _ _ _ _
-          · refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_c _) fun _ => ?_
-            refine CompTrace.Preserves.bind CompTrace.Preserves.traceLength fun _ => ?_
-            refine CompTrace.Preserves.bind (NoBreak.preserves_logSkippedKeys _ _ _ _ _ _ _) fun _ => ?_
-            refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-            exact NoBreak.preserves_logMessageKeyAndStore b _ .receiver _ _ _ _ _ _
-        · refine CompTrace.Preserves.bind CompTrace.Preserves.traceLength fun _ => ?_
-          refine CompTrace.Preserves.bind
-            (NoBreak.preserves_logEvent_pq _ (by rfl)) fun _ => ?_
-          split
-          · refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-            refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-            refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_c _) fun _ => ?_
-            refine CompTrace.Preserves.bind CompTrace.Preserves.traceLength fun _ => ?_
-            refine CompTrace.Preserves.bind (NoBreak.preserves_logSkippedKeys _ _ _ _ _ _ _) fun _ => ?_
-            refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-            exact NoBreak.preserves_logMessageKeyAndStore b _ .receiver _ _ _ _ _ _
-          · refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_c _) fun _ => ?_
-            refine CompTrace.Preserves.bind CompTrace.Preserves.traceLength fun _ => ?_
-            refine CompTrace.Preserves.bind (NoBreak.preserves_logSkippedKeys _ _ _ _ _ _ _) fun _ => ?_
-            refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-            exact NoBreak.preserves_logMessageKeyAndStore b _ .receiver _ _ _ _ _ _
-      · exact CompTrace.Preserves.failure
-    · exact CompTrace.Preserves.failure) _ hok
+    CompTrace.Preserves NoBreak (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_bobStart (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ k h => noBreak_append_other h (RndE k) rfl) (fun _ _ _ h => noBreak_append_pqEv h _ rfl)
+    (fun _ _ _ _ _ _ _ _ _ _ _ h => noBreak_append_pqEv h _ rfl) (fun _ e h => noBreak_append_other h (TREvE e) rfl)
+    (fun _ e h => noBreak_append_other h (CEvE e) rfl)
+    (fun _ p s h => noBreak_append_other h (TRStE p s) rfl) b a kh regIdxA mh pqIdx spqrMsgIdx
 
 theorem NoBreak.preserves_messageEncrypt (me : Participant) (stH coinsLen pqIdx : Nat) :
-    CompTrace.Preserves NoBreak
-      (DY.Libsignal.TripleRatchet.messageEncrypt me stH coinsLen pqIdx) := by
-  unfold DY.Libsignal.TripleRatchet.messageEncrypt
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.getLocalState_tr me stH) fun _ => ?_
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.guardP _) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_genRand 32) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_genRand coinsLen) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_sendMessage _) fun _ => ?_
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.receiveMessage pqIdx) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_logMessageKeyAndStore me _ .sender _ _ _ _ _ _) fun _ => ?_
-  exact NoBreak.preserves_sendMessage _
+    CompTrace.Preserves NoBreak (DY.Libsignal.TripleRatchet.messageEncrypt me stH coinsLen pqIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_messageEncrypt (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ k h => noBreak_append_other h (RndE k) rfl) (fun _ e h => noBreak_append_other h (TREvE e) rfl)
+    (fun _ p s h => noBreak_append_other h (TRStE p s) rfl) me stH coinsLen pqIdx
 
 theorem NoBreak.preserves_messageEncryptAbort (me : Participant) (stH : Nat) :
-    CompTrace.Preserves NoBreak
-      (DY.Libsignal.TripleRatchet.messageEncryptAbort me stH) := by
-  unfold DY.Libsignal.TripleRatchet.messageEncryptAbort
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.getLocalState_tr me stH) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_genRand 32) fun _ => ?_
-  exact CompTrace.Preserves.failure
+    CompTrace.Preserves NoBreak (DY.Libsignal.TripleRatchet.messageEncryptAbort me stH) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_messageEncryptAbort
+    (fun _ k h => noBreak_append_other h (RndE k) rfl) me stH
 
-theorem NoBreak.preserves_messageDecrypt (me : Participant) (stH msgH pqIdx : Nat)
-    (spqrMsgIdx : UInt32) :
-    CompTrace.Preserves NoBreak
-      (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.getLocalState_tr me stH) fun _ => ?_
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.receiveSignalMsg msgH) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_ensureReceiverChain _ _) fun ⟨_, _, _⟩ => ?_
-  dsimp only
-  split
-  · split
-    · refine CompTrace.Preserves.bind (NoBreak.preserves_sendMessage _) fun _ => ?_
-      refine CompTrace.Preserves.bind (CompTrace.Preserves.receiveMessage pqIdx) fun _ => ?_
-      refine CompTrace.Preserves.bind (CompTrace.Preserves.verifyMacAndDecrypt _ _ _ _) fun _ => ?_
-      split
-      · refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-        refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-        refine CompTrace.Preserves.bind (NoBreak.preserves_logSkippedKeys _ _ _ _ _ _ _) fun _ => ?_
-        refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-        exact NoBreak.preserves_logMessageKeyAndStore me _ .receiver _ _ _ _ _ _
-      · refine CompTrace.Preserves.bind (NoBreak.preserves_logSkippedKeys _ _ _ _ _ _ _) fun _ => ?_
-        refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-        exact NoBreak.preserves_logMessageKeyAndStore me _ .receiver _ _ _ _ _ _
-    · exact CompTrace.Preserves.failure
-  · exact CompTrace.Preserves.failure
+theorem NoBreak.preserves_messageDecrypt (me : Participant) (stH msgH pqIdx : Nat) (spqrMsgIdx : UInt32) :
+    CompTrace.Preserves NoBreak (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_messageDecrypt (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ k h => noBreak_append_other h (RndE k) rfl) (fun _ e h => noBreak_append_other h (TREvE e) rfl)
+    (fun _ p s h => noBreak_append_other h (TRStE p s) rfl) me stH msgH pqIdx spqrMsgIdx
 
-theorem NoBreak.preserves_messageDecryptSkipped (me : Participant)
-    (stH msgH evH pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    CompTrace.Preserves NoBreak
-      (DY.Libsignal.TripleRatchet.messageDecryptSkipped me stH msgH evH pqIdx spqrMsgIdx) := by
-  unfold DY.Libsignal.TripleRatchet.messageDecryptSkipped
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.getLocalState_tr me stH) fun _ => ?_
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.receiveSignalMsg msgH) fun _ => ?_
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.getEntry evH) fun ⟨ev⟩ => ?_
-  cases ev with
-  | SkippedKeyStored _ _ _ _ _ _ =>
-    dsimp only
-    refine CompTrace.Preserves.bind (CompTrace.Preserves.guardP _) fun _ => ?_
-    refine CompTrace.Preserves.bind (CompTrace.Preserves.guardTrace _) fun _ => ?_
-    split
-    · refine CompTrace.Preserves.bind (NoBreak.preserves_sendMessage _) fun _ => ?_
-      refine CompTrace.Preserves.bind (CompTrace.Preserves.receiveMessage pqIdx) fun _ => ?_
-      refine CompTrace.Preserves.bind (CompTrace.Preserves.verifyMacAndDecrypt _ _ _ _) fun _ => ?_
-      refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-      refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-      exact NoBreak.preserves_logMessageKeyAndStore me _ .receiver _ _ _ _ _ _
-    · exact CompTrace.Preserves.failure
-  | _ => exact CompTrace.Preserves.failure
+theorem NoBreak.preserves_messageDecryptSkipped (me : Participant) (stH msgH evH pqIdx : Nat) (spqrMsgIdx : UInt32) :
+    CompTrace.Preserves NoBreak (DY.Libsignal.TripleRatchet.messageDecryptSkipped me stH msgH evH pqIdx spqrMsgIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_messageDecryptSkipped (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ e h => noBreak_append_other h (TREvE e) rfl)
+    (fun _ p s h => noBreak_append_other h (TRStE p s) rfl) me stH msgH evH pqIdx spqrMsgIdx
 
 theorem NoBreak.preserves_exposeKey (me : Participant) (stH : Nat) (k : KeyComponent) :
-    CompTrace.Preserves NoBreak
-      (DY.Libsignal.TripleRatchet.exposeKey me stH k) := by
-  unfold DY.Libsignal.TripleRatchet.exposeKey
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.getLocalState_tr me stH) fun _ => ?_
-  cases k with
-  | ckr pk =>
-    dsimp only
-    split
-    · exact CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ =>
-        NoBreak.preserves_sendMessage _
-    · exact CompTrace.Preserves.failure
-  | _ =>
-    exact CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ =>
-      NoBreak.preserves_sendMessage _
+    CompTrace.Preserves NoBreak (DY.Libsignal.TripleRatchet.exposeKey me stH k) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_exposeKey (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ e h => noBreak_append_other h (TREvE e) rfl) me stH k
 
 theorem NoBreak.preserves_exposeSpqr (me : Participant) (stH : Nat) :
-    CompTrace.Preserves NoBreak
-      (DY.Libsignal.TripleRatchet.exposeSpqr me stH) := by
-  unfold DY.Libsignal.TripleRatchet.exposeSpqr
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.getLocalState_tr me stH) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-  exact NoBreak.preserves_sendMessage _
+    CompTrace.Preserves NoBreak (DY.Libsignal.TripleRatchet.exposeSpqr me stH) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_exposeSpqr (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ e h => noBreak_append_other h (TREvE e) rfl) me stH
 
 theorem NoBreak.preserves_exposeSkipped (evH : Nat) :
-    CompTrace.Preserves NoBreak
-      (DY.Libsignal.TripleRatchet.exposeSkipped evH) := by
-  unfold DY.Libsignal.TripleRatchet.exposeSkipped
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.getEntry evH) fun ⟨ev⟩ => ?_
-  cases ev with
-  | SkippedKeyStored _ _ _ _ _ _ =>
-    dsimp only
-    refine CompTrace.Preserves.bind (CompTrace.Preserves.guardTrace _) fun _ => ?_
-    refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_tr _) fun _ => ?_
-    exact NoBreak.preserves_sendMessage _
-  | _ => exact CompTrace.Preserves.failure
+    CompTrace.Preserves NoBreak (DY.Libsignal.TripleRatchet.exposeSkipped evH) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_exposeSkipped (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ e h => noBreak_append_other h (TREvE e) rfl) evH
 
 theorem NoBreak.preserves_compromiseSPK (b : Participant) (stateIdx : Nat) :
-    CompTrace.Preserves NoBreak (compromiseSPK b stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromiseSPK
-  refine CompTrace.Preserves.bind (NoBreak.preserves_getKey b stateIdx .signedPrekey) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_pq _ (by rfl)) fun _ => ?_
-  exact NoBreak.preserves_sendMessage _
+    CompTrace.Preserves NoBreak (compromiseSPK b stateIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_compromiseSPK (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ _ _ h => noBreak_append_pqEv h _ rfl) b stateIdx
 
 theorem NoBreak.preserves_compromisePQSPK (b : Participant) (stateIdx : Nat) :
-    CompTrace.Preserves NoBreak (compromisePQSPK b stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromisePQSPK
-  refine CompTrace.Preserves.bind (NoBreak.preserves_getKey b stateIdx .pqPrekey) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_pq _ (by rfl)) fun _ => ?_
-  exact NoBreak.preserves_sendMessage _
+    CompTrace.Preserves NoBreak (compromisePQSPK b stateIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_compromisePQSPK (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ _ _ h => noBreak_append_pqEv h _ rfl) b stateIdx
 
 theorem NoBreak.preserves_compromiseOPK (b : Participant) (stateIdx : Nat) :
-    CompTrace.Preserves NoBreak (compromiseOPK b stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromiseOPK
-  refine CompTrace.Preserves.bind (NoBreak.preserves_getKey b stateIdx .oneTimePrekey) fun _ => ?_
-  refine CompTrace.Preserves.bind (CompTrace.Preserves.guardTrace _) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_pq _ (by rfl)) fun _ => ?_
-  exact NoBreak.preserves_sendMessage _
+    CompTrace.Preserves NoBreak (compromiseOPK b stateIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_compromiseOPK (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ _ _ h => noBreak_append_pqEv h _ rfl) b stateIdx
 
-theorem NoBreak.preserves_genOneTimePrekey (b : Participant) :
-    CompTrace.Preserves NoBreak (genOneTimePrekey b) := by
-  unfold DY.Libsignal.PQXDH.genOneTimePrekey
-  refine CompTrace.Preserves.bind (NoBreak.preserves_genRand 32) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_pq _ (by rfl)) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_storeLocalState_pq b _) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_sendMessage _) fun _ => ?_
-  exact CompTrace.Preserves.pure _
+theorem NoBreak.preserves_genOneTimePrekey (b : Participant) : CompTrace.Preserves NoBreak (genOneTimePrekey b) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_genOneTimePrekey (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ k h => noBreak_append_other h (RndE k) rfl) (fun _ _ _ h => noBreak_append_pqEv h _ rfl)
+    (fun _ p _ h => noBreak_append_other h (PQStE p _) rfl) b
 
 theorem NoBreak.preserves_compromiseIK (p : Participant) (stateIdx : Nat) :
-    CompTrace.Preserves NoBreak (compromiseIK p stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromiseIK
-  refine CompTrace.Preserves.bind (NoBreak.preserves_getKey p stateIdx .identity) fun _ => ?_
-  refine CompTrace.Preserves.bind (NoBreak.preserves_logEvent_pq _ (by rfl)) fun _ => ?_
-  exact NoBreak.preserves_sendMessage _
+    CompTrace.Preserves NoBreak (compromiseIK p stateIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_compromiseIK (fun _ m h => noBreak_append_other h (NetE m) rfl)
+    (fun _ _ _ h => noBreak_append_pqEv h _ rfl) p stateIdx
 
 /-! ## Unconstrained `Step` vs CLI-Allowed Steps -/
 
@@ -462,8 +255,7 @@ theorem not_noBreak_runTrace_breakDH (r : ProtocolSetup) : ¬ NoBreak (runTrace 
     rw [← (DY.ReachabilityConfig.HasStep.pf_step
       (config1 := PQXDH.breakDH.reachability) (config2 := reachability) ())]
     dsimp only [PQXDH.breakDH.reachability, PQXDH.breakDH]
-    rw [DY.ProtocolEvent.logEvent_eq_1,
-      DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk]
+    rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk]
     dsimp only
     rw [DY.Traceful.run_pure]
   have hlog : (runTrace r [.breakDH]).EventLogged PQXDHEvent.BrokenDH := by
@@ -478,8 +270,7 @@ theorem not_noBreak_runTrace_breakKEM (r : ProtocolSetup) : ¬ NoBreak (runTrace
     rw [← (DY.ReachabilityConfig.HasStep.pf_step
       (config1 := PQXDH.breakKEM.reachability) (config2 := reachability) ())]
     dsimp only [PQXDH.breakKEM.reachability, PQXDH.breakKEM]
-    rw [DY.ProtocolEvent.logEvent_eq_1,
-      DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk]
+    rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk]
     dsimp only
     rw [DY.Traceful.run_pure]
   have hlog : (runTrace r [.breakKEM]).EventLogged PQXDHEvent.BrokenKEM := by
@@ -489,8 +280,7 @@ theorem not_noBreak_runTrace_breakKEM (r : ProtocolSetup) : ¬ NoBreak (runTrace
 
 /-- Post-setup steps permitted by `MatchesEvents` on `BreakFree` CLI events: invisible, party, or
 leak steps (excluding `.setup` and break/inversion/corrupt-identity steps). -/
-def Step.CliAllowed (s : Step) : Prop :=
-  s.cls = .invisible ∨ s.cls = .party ∨ s.IsLeak
+def Step.CliAllowed (s : Step) : Prop := s.cls = .invisible ∨ s.cls = .party ∨ s.IsLeak
 
 theorem NoBreak.preserves_setupAct (a b : Participant) (withOpk : Bool) :
     CompTrace.Preserves NoBreak (Refinement.setupAct a b withOpk) := by
@@ -547,8 +337,7 @@ theorem noBreak_runSteps : ∀ (ss : List Step) {tr : ExecTrace},
     (∀ s ∈ ss, s.cls = .setup ∨ Step.CliAllowed s) → NoBreak tr → NoBreak (runSteps ss tr)
   | [], _, _, h => h
   | s :: ss, _, hss, h =>
-    noBreak_runSteps ss (fun x hx => hss x (List.mem_cons_of_mem s hx))
-      (NoBreak.next (hss s List.mem_cons_self) h)
+    noBreak_runSteps ss (fun x hx => hss x (List.mem_cons_of_mem s hx)) (NoBreak.next (hss s List.mem_cons_self) h)
 
 theorem noBreak_runTrace_of_allowed (r : ProtocolSetup) {ss : List Step}
     (hss : ∀ s ∈ ss, Step.CliAllowed s) : NoBreak (runTrace r ss) :=
@@ -558,8 +347,7 @@ theorem MatchesEventsAt.cliAllowed {interp : ExternInterpretation} {r : Protocol
     {S : OpaqueSymbolSemantics} {g : Ghost}
     {initIds : Option DY.Libsignal.Composed.Refinement.BundlePreKeyIds}
     {tr : ExecTrace} {ss : List Step} {evs : List CliEvent} {vis : List VisEntry}
-    (hm : DY.Libsignal.Composed.Refinement.MatchesEventsAt interp r S g initIds tr ss evs vis)
-    (hbf : BreakFree evs) :
+    (hm : DY.Libsignal.Composed.Refinement.MatchesEventsAt interp r S g initIds tr ss evs vis) (hbf : BreakFree evs) :
     ∀ s ∈ ss, Step.CliAllowed s := by
   revert hbf
   induction hm with
@@ -617,16 +405,14 @@ theorem NoBreak.not_logged {tr : ExecTrace} (h : NoBreak tr) {ev : PQXDHEvent}
   rw [h ev hl] at hb
   exact Bool.false_ne_true hb
 
-theorem NoBreak.not_brokenDH {tr : ExecTrace} (h : NoBreak tr) :
-    ¬ tr.EventLogged PQXDHEvent.BrokenDH :=
+theorem NoBreak.not_brokenDH {tr : ExecTrace} (h : NoBreak tr) : ¬ tr.EventLogged PQXDHEvent.BrokenDH :=
   h.not_logged rfl
 
 theorem NoBreak.not_brokenDH_at {tr : ExecTrace} (h : NoBreak tr) (j : Nat) :
     ¬ tr.EventLoggedAt PQXDHEvent.BrokenDH j :=
   fun hj => h.not_brokenDH ⟨j, hj⟩
 
-theorem NoBreak.not_brokenKEM {tr : ExecTrace} (h : NoBreak tr) :
-    ¬ tr.EventLogged PQXDHEvent.BrokenKEM :=
+theorem NoBreak.not_brokenKEM {tr : ExecTrace} (h : NoBreak tr) : ¬ tr.EventLogged PQXDHEvent.BrokenKEM :=
   h.not_logged rfl
 
 theorem NoBreak.not_corruptIdentity {tr : ExecTrace} (h : NoBreak tr) (p : Participant)
@@ -653,8 +439,7 @@ theorem not_explains_of_break {ev : PQXDHEvent} (hb : isBreak ev = true)
 
 theorem NoBreak.thm7Excuse_iff {tr : ExecTrace} (h : NoBreak tr) {b : Participant}
     {ikB spk pqpk : Bytes} {i : Nat} :
-    AliceHandshakeWasCompromised b ikB spk pqpk i tr ↔
-      ∃ j, tr.EventLoggedAt (PQXDHEvent.CompromisedIK b ikB) j ∧
+    AliceHandshakeWasCompromised b ikB spk pqpk i tr ↔ ∃ j, tr.EventLoggedAt (PQXDHEvent.CompromisedIK b ikB) j ∧
         (j < i ∨ (tr.EventLogged (PQXDHEvent.CompromisedSPK b spk) ∧
           tr.EventLogged (PQXDHEvent.CompromisedPQSPK b pqpk))) := by
   constructor
@@ -669,11 +454,9 @@ theorem NoBreak.thm7Excuse_iff {tr : ExecTrace} (h : NoBreak tr) {b : Participan
 
 theorem NoBreak.thm9Excuse_iff {tr : ExecTrace} (h : NoBreak tr) {b a : Participant}
     {ikB ikA spk pqpk : Bytes} {opk : Option Bytes} {i : Nat} :
-    BobHandshakeWasCompromised b a ikB ikA spk pqpk opk i tr ↔
-      LoggedBefore (PQXDHEvent.CompromisedIK a ikA) i tr ∨
+    BobHandshakeWasCompromised b a ikB ikA spk pqpk opk i tr ↔ LoggedBefore (PQXDHEvent.CompromisedIK a ikA) i tr ∨
       LoggedBefore (PQXDHEvent.CompromisedSPK b spk) i tr ∨
-      (tr.EventLogged (PQXDHEvent.CompromisedIK b ikB) ∧
-        tr.EventLogged (PQXDHEvent.CompromisedSPK b spk) ∧
+      (tr.EventLogged (PQXDHEvent.CompromisedIK b ikB) ∧ tr.EventLogged (PQXDHEvent.CompromisedSPK b spk) ∧
         OPKAbsentOrCompromised b opk i tr ∧
         tr.EventLogged (PQXDHEvent.CompromisedPQSPK b pqpk)) := by
   constructor
@@ -691,8 +474,7 @@ theorem NoBreak.thm9Excuse_iff {tr : ExecTrace} (h : NoBreak tr) {b a : Particip
 
 theorem NoBreak.thm8Excuse_iff {tr : ExecTrace} (h : NoBreak tr) {b a : Participant}
     {ikA spk : Bytes} {i : Nat} :
-    HandshakeAuthWasCompromised b a ikA spk i tr ↔
-      LoggedBefore (PQXDHEvent.CompromisedIK a ikA) i tr ∨
+    HandshakeAuthWasCompromised b a ikA spk i tr ↔ LoggedBefore (PQXDHEvent.CompromisedIK a ikA) i tr ∨
       LoggedBefore (PQXDHEvent.CompromisedSPK b spk) i tr := by
   constructor
   · rintro (h0 | h1 | ⟨j, hj, _⟩)
@@ -703,9 +485,7 @@ theorem NoBreak.thm8Excuse_iff {tr : ExecTrace} (h : NoBreak tr) {b a : Particip
     · exact Or.inl h0
     · exact Or.inr (Or.inl h1)
 
-theorem NoBreak.compromised_iff {tr : ExecTrace} (h : NoBreak tr)
-    (k : Bytes) :
-    Cheval.CompromisedKey tr k ↔
+theorem NoBreak.compromised_iff {tr : ExecTrace} (h : NoBreak tr) (k : Bytes) : Cheval.CompromisedKey tr k ↔
       (∃ s i, tr.EventLogged (TREvent.ExposedRK s k i)) ∨
       (∃ s i, tr.EventLogged (TREvent.ExposedDHs s k i)) ∨
       (∃ s ns i, tr.EventLogged (TREvent.ExposedCKs s k ns i)) ∨
@@ -731,8 +511,7 @@ theorem NoBreak.compromised_iff {tr : ExecTrace} (h : NoBreak tr)
 
 theorem NoBreak.hndlPremise_iff {tr : ExecTrace} (h : NoBreak tr) {a b : Participant}
     {ikA ikB spk pqpk : Bytes} {i : Nat} :
-    HNDLPremise a b ikA ikB spk pqpk i tr ↔
-      ¬ tr.EventLogged (PQXDHEvent.CompromisedIK a ikA) ∧
+    HNDLPremise a b ikA ikB spk pqpk i tr ↔ ¬ tr.EventLogged (PQXDHEvent.CompromisedIK a ikA) ∧
       ¬ tr.EventLogged (PQXDHEvent.CompromisedIK b ikB) ∧
       ¬ tr.EventLogged (PQXDHEvent.CompromisedSPK b spk) ∧
       ¬ tr.EventLogged (PQXDHEvent.CompromisedPQSPK b pqpk) := by
@@ -746,8 +525,7 @@ theorem NoBreak.fsPremise_of_hndlPremise {tr : ExecTrace} (h : NoBreak tr) {a b 
     {ikA ikB spk pqpk : Bytes} {i : Nat} (hp : HNDLPremise a b ikA ikB spk pqpk i tr) :
     FSPremise a b ikA ikB spk pqpk i tr := by
   obtain ⟨_, _, hIKA, hIKB, hSPK, hPQ⟩ := hp
-  exact ⟨fun j hj => absurd ⟨j, hj⟩ hIKA, fun j hj => absurd ⟨j, hj⟩ hIKB, hSPK, hPQ,
-    h.not_brokenDH, h.not_brokenKEM⟩
+  exact ⟨fun j hj => absurd ⟨j, hj⟩ hIKA, fun j hj => absurd ⟨j, hj⟩ hIKB, hSPK, hPQ, h.not_brokenDH, h.not_brokenKEM⟩
 
 theorem NoBreak.hndlQuery_of_forwardSecrecyQuery {tr : ExecTrace} (h : NoBreak tr)
     {Knows : Bytes → Prop} (hfs : ForwardSecrecyQuery tr Knows) : HNDLQuery tr Knows :=
@@ -760,8 +538,7 @@ section
 variable {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
   {ss : List Step} {vis : List VisEntry} {evs : List CliEvent}
 
-theorem thm7Excuse_runTrace_iff (hex : Explains interp r S g ss vis evs)
-    (hbf : BreakFree evs)
+theorem thm7Excuse_runTrace_iff (hex : Explains interp r S g ss vis evs) (hbf : BreakFree evs)
     {b : Participant} {ikB spk pqpk : Bytes} {i : Nat} :
     AliceHandshakeWasCompromised b ikB spk pqpk i (runTrace r ss) ↔
       ∃ j, (runTrace r ss).EventLoggedAt (PQXDHEvent.CompromisedIK b ikB) j ∧
@@ -769,8 +546,7 @@ theorem thm7Excuse_runTrace_iff (hex : Explains interp r S g ss vis evs)
           (runTrace r ss).EventLogged (PQXDHEvent.CompromisedPQSPK b pqpk))) :=
   (noBreak_explains hex hbf).thm7Excuse_iff
 
-theorem thm9Excuse_runTrace_iff (hex : Explains interp r S g ss vis evs)
-    (hbf : BreakFree evs)
+theorem thm9Excuse_runTrace_iff (hex : Explains interp r S g ss vis evs) (hbf : BreakFree evs)
     {b a : Participant} {ikB ikA spk pqpk : Bytes} {opk : Option Bytes} {i : Nat} :
     BobHandshakeWasCompromised b a ikB ikA spk pqpk opk i (runTrace r ss) ↔
       LoggedBefore (PQXDHEvent.CompromisedIK a ikA) i (runTrace r ss) ∨
@@ -781,19 +557,15 @@ theorem thm9Excuse_runTrace_iff (hex : Explains interp r S g ss vis evs)
         (runTrace r ss).EventLogged (PQXDHEvent.CompromisedPQSPK b pqpk)) :=
   (noBreak_explains hex hbf).thm9Excuse_iff
 
-theorem thm8Excuse_runTrace_iff (hex : Explains interp r S g ss vis evs)
-    (hbf : BreakFree evs)
+theorem thm8Excuse_runTrace_iff (hex : Explains interp r S g ss vis evs) (hbf : BreakFree evs)
     {b a : Participant} {ikA spk : Bytes} {i : Nat} :
     HandshakeAuthWasCompromised b a ikA spk i (runTrace r ss) ↔
       LoggedBefore (PQXDHEvent.CompromisedIK a ikA) i (runTrace r ss) ∨
       LoggedBefore (PQXDHEvent.CompromisedSPK b spk) i (runTrace r ss) :=
   (noBreak_explains hex hbf).thm8Excuse_iff
 
-theorem compromised_runTrace_iff (hex : Explains interp r S g ss vis evs)
-    (hbf : BreakFree evs)
-    (k : Bytes) :
-    Cheval.CompromisedKey (runTrace r ss) k ↔
-      (∃ s i, (runTrace r ss).EventLogged (TREvent.ExposedRK s k i)) ∨
+theorem compromised_runTrace_iff (hex : Explains interp r S g ss vis evs) (hbf : BreakFree evs) (k : Bytes) :
+    Cheval.CompromisedKey (runTrace r ss) k ↔ (∃ s i, (runTrace r ss).EventLogged (TREvent.ExposedRK s k i)) ∨
       (∃ s i, (runTrace r ss).EventLogged (TREvent.ExposedDHs s k i)) ∨
       (∃ s ns i, (runTrace r ss).EventLogged (TREvent.ExposedCKs s k ns i)) ∨
       (∃ s nr i, (runTrace r ss).EventLogged (TREvent.ExposedCKr s k nr i)) ∨
@@ -801,8 +573,7 @@ theorem compromised_runTrace_iff (hex : Explains interp r S g ss vis evs)
       Cheval.HandshakeRootCompromised (runTrace r ss) k :=
   (noBreak_explains hex hbf).compromised_iff k
 
-theorem hndlPremise_runTrace_iff (hex : Explains interp r S g ss vis evs)
-    (hbf : BreakFree evs)
+theorem hndlPremise_runTrace_iff (hex : Explains interp r S g ss vis evs) (hbf : BreakFree evs)
     {a b : Participant} {ikA ikB spk pqpk : Bytes} {i : Nat} :
     HNDLPremise a b ikA ikB spk pqpk i (runTrace r ss) ↔
       ¬ (runTrace r ss).EventLogged (PQXDHEvent.CompromisedIK a ikA) ∧
@@ -811,25 +582,21 @@ theorem hndlPremise_runTrace_iff (hex : Explains interp r S g ss vis evs)
       ¬ (runTrace r ss).EventLogged (PQXDHEvent.CompromisedPQSPK b pqpk) :=
   (noBreak_explains hex hbf).hndlPremise_iff
 
-theorem fsPremise_of_hndlPremise_runTrace (hex : Explains interp r S g ss vis evs)
-    (hbf : BreakFree evs)
+theorem fsPremise_of_hndlPremise_runTrace (hex : Explains interp r S g ss vis evs) (hbf : BreakFree evs)
     {a b : Participant} {ikA ikB spk pqpk : Bytes} {i : Nat}
     (hp : HNDLPremise a b ikA ikB spk pqpk i (runTrace r ss)) :
     FSPremise a b ikA ikB spk pqpk i (runTrace r ss) :=
   (noBreak_explains hex hbf).fsPremise_of_hndlPremise hp
 
-theorem hndlQuery_of_forwardSecrecyQuery_runTrace (hex : Explains interp r S g ss vis evs)
-    (hbf : BreakFree evs)
-    {Knows : Bytes → Prop}
-    (hfs : ForwardSecrecyQuery (runTrace r ss) Knows) : HNDLQuery (runTrace r ss) Knows :=
+theorem hndlQuery_of_forwardSecrecyQuery_runTrace (hex : Explains interp r S g ss vis evs) (hbf : BreakFree evs)
+    {Knows : Bytes → Prop} (hfs : ForwardSecrecyQuery (runTrace r ss) Knows) : HNDLQuery (runTrace r ss) Knows :=
   (noBreak_explains hex hbf).hndlQuery_of_forwardSecrecyQuery hfs
 
 /-- On `BreakFree` CLI traces, the first nine queries of `AllSecurityQueriesHoldOnHwTrace` already
 imply `HNDLQuery`. -/
 theorem asmSecure_iff_without_hndl (interp : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (evs : List CliEvent) (hbf : BreakFree evs) :
-    AllSecurityQueriesHoldOnHwTrace interp r S evs ↔
-      ∀ g ss vis, Explains interp r S g ss vis evs →
+    AllSecurityQueriesHoldOnHwTrace interp r S evs ↔ ∀ g ss vis, Explains interp r S g ss vis evs →
         let tr := runTrace r ss
         let Knows := HwAttackerKnows r vis
         Cheval.FSQuery tr Knows ∧
@@ -847,17 +614,14 @@ theorem asmSecure_iff_without_hndl (interp : ExternInterpretation) (r : Protocol
     exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
   · intro h g ss vis hex
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := h g ss vis hex
-    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9,
-      hndlQuery_of_forwardSecrecyQuery_runTrace hex hbf h7⟩
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, hndlQuery_of_forwardSecrecyQuery_runTrace hex hbf h7⟩
 
 /-- Every `CollisionAfterExplainedPrefix` witness on `BreakFree` CLI events has an explained prefix
 whose model trace satisfies `NoBreak`. -/
 theorem exists_noBreak_prefix_of_collisionAtCli {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {evs : List CliEvent} (hcol : Cli.CollisionAfterExplainedPrefix interp r S evs)
     (hbf : BreakFree evs) :
-    ∃ evs₁ ev evs₂ g ss vis,
-      evs = evs₁ ++ .run ev :: evs₂ ∧
-      Explains interp r S g ss vis evs₁ ∧
+    ∃ evs₁ ev evs₂ g ss vis, evs = evs₁ ++ .run ev :: evs₂ ∧ Explains interp r S g ss vis evs₁ ∧
       NoBreak (runTrace r ss) := by
   obtain ⟨evs₁, ev, evs₂, g, ss, vis, heq, hex, _⟩ := hcol
   have hbf₁ : BreakFree evs₁ := (breakFree_append.mp (heq ▸ hbf)).1

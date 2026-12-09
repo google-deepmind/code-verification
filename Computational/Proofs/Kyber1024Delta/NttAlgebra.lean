@@ -60,7 +60,8 @@ private theorem getD_set! {α : Type} (arr : Array α) (k : Nat) (v : α) (idx :
     (arr.set! k v).getD idx d = if idx = k ∧ k < arr.size then v else arr.getD idx d := by
   by_cases hk : k < arr.size
   · by_cases hidx : idx = k
-    · subst hidx; simp [Array.set!, Array.setIfInBounds, Array.getD, hk]
+    · subst hidx
+      simp [Array.set!, Array.setIfInBounds, Array.getD, hk]
     · by_cases hi : idx < arr.size
       · simp [Array.set!, Array.setIfInBounds, Array.getD, hk, hi, hidx, Ne.symm hidx]
       · simp [Array.set!, Array.setIfInBounds, hk, hi, hidx]
@@ -118,8 +119,7 @@ private theorem inner_butterfly_spec {α : Type} (start len m : Nat)
   | succ m ih =>
     obtain ⟨hsz_m, hget_m⟩ := ih (by omega)
     dsimp only
-    rw [List.range_succ, List.foldl_append]
-    simp only [List.foldl_cons, List.foldl_nil]
+    rw [List.range_succ, List.foldl_append]; simp only [List.foldl_cons, List.foldl_nil]
     set prev := (List.range m).foldl
       (fun a off =>
         let j := start + off
@@ -128,33 +128,24 @@ private theorem inner_butterfly_spec {α : Type} (start len m : Nat)
     have hj_lt : start + m < 256 := by omega
     have hjl_lt : start + m + len < 256 := by omega
     have hprev_j : prev.getD (start + m) d = cur.getD (start + m) d := by
-      rw [hget_m (start + m) hj_lt]
-      have c1 : ¬ (start ≤ start + m ∧ start + m < start + m) := by omega
-      have c2 : ¬ (start + len ≤ start + m ∧ start + m < start + len + m) := by omega
-      simp only [c1, c2, ↓reduceIte]
+      rw [hget_m _ hj_lt]; split_ifs <;> first | rfl | omega
     have hprev_jl : prev.getD (start + m + len) d = cur.getD (start + m + len) d := by
-      rw [hget_m (start + m + len) hjl_lt]
-      have c1 : ¬ (start ≤ start + m + len ∧ start + m + len < start + m) := by omega
-      have c2 : ¬ (start + len ≤ start + m + len ∧ start + m + len < start + len + m) := by omega
-      simp only [c1, c2, ↓reduceIte]
+      rw [hget_m _ hjl_lt]; split_ifs <;> first | rfl | omega
     refine ⟨by rw [size_set!, size_set!, hsz_m], fun idx hidx => ?_⟩
     rw [getD_set!, getD_set!, size_set!, hsz_m, hprev_j, hprev_jl]
     by_cases heq2 : idx = start + m + len
     · subst heq2
-      have hne1 : ¬ (start ≤ start + m + len ∧ start + m + len < start + (m + 1)) := by omega
-      have hok2 : start + len ≤ start + m + len ∧ start + m + len < start + len + (m + 1) := by omega
-      have hsub : start + m + len - len = start + m := by omega
-      simp only [true_and, hjl_lt, hne1, hok2, ↓reduceIte, hsub]
+      simp only [true_and, hjl_lt, show ¬ (start ≤ start + m + len ∧ start + m + len < start + (m + 1)) by omega,
+        show start + len ≤ start + m + len ∧ start + m + len < start + len + (m + 1) by omega,
+        ↓reduceIte, show start + m + len - len = start + m by omega]
     · simp only [heq2, false_and, ↓reduceIte]
       by_cases heq1 : idx = start + m
       · subst heq1
-        have hok1 : start ≤ start + m ∧ start + m < start + (m + 1) := by omega
-        simp only [true_and, hj_lt, hok1, ↓reduceIte]
-      · simp only [heq1, false_and, ↓reduceIte, hget_m idx hidx]
-        have he1 : (start ≤ idx ∧ idx < start + (m + 1)) ↔ (start ≤ idx ∧ idx < start + m) := by omega
-        have he2 : (start + len ≤ idx ∧ idx < start + len + (m + 1)) ↔
-            (start + len ≤ idx ∧ idx < start + len + m) := by omega
-        simp only [he1, he2]
+        simp only [true_and, hj_lt, show start ≤ start + m ∧ start + m < start + (m + 1) by omega, ↓reduceIte]
+      · simp only [heq1, false_and, ↓reduceIte, hget_m idx hidx,
+          show (start ≤ idx ∧ idx < start + (m + 1)) ↔ (start ≤ idx ∧ idx < start + m) by omega,
+          show (start + len ≤ idx ∧ idx < start + len + (m + 1)) ↔
+            (start + len ≤ idx ∧ idx < start + len + m) by omega]
 
 private theorem outer_butterfly_spec {α : Type} (len nBlocks b : Nat)
     (pairFn : Nat → α → α → α × α) (d : α) (arr : Array α)
@@ -180,14 +171,11 @@ private theorem outer_butterfly_spec {α : Type} (len nBlocks b : Nat)
         else
           arr.getD idx d := by
   induction b with
-  | zero =>
-    refine ⟨hsize, fun idx _ => ?_⟩
-    simp
+  | zero => exact ⟨hsize, fun _ _ => by simp⟩
   | succ b ih =>
     obtain ⟨hsz_b, hget_b⟩ := ih (by omega)
     dsimp only
-    rw [List.range_succ, List.foldl_append]
-    simp only [List.foldl_cons, List.foldl_nil]
+    rw [List.range_succ, List.foldl_append]; simp only [List.foldl_cons, List.foldl_nil]
     set prev := (List.range b).foldl
       (fun cur blk =>
         let start := blk * 2 * len
@@ -199,20 +187,19 @@ private theorem outer_butterfly_spec {α : Type} (len nBlocks b : Nat)
           cur) arr
     have hmul_b : b * 2 * len = b * (2 * len) := Nat.mul_assoc b 2 len
     have hb_succ : (b + 1) * (2 * len) = b * (2 * len) + 2 * len := Nat.succ_mul b (2 * len)
-    have hb_le : (b + 1) * (2 * len) ≤ 256 := by
-      calc (b + 1) * (2 * len)
-          ≤ nBlocks * (2 * len) := Nat.mul_le_mul_right (2 * len) hb
-        _ = 256 := by rw [Nat.mul_comm]; exact hblocks
-    have hbnd : b * 2 * len + 2 * len ≤ 256 := by omega
+    have hb_le : (b + 1) * (2 * len) ≤ 256 :=
+      (Nat.mul_le_mul_right (2 * len) hb).trans (by rw [Nat.mul_comm]; exact hblocks.le)
     obtain ⟨hsz_in, hget_in⟩ :=
-      inner_butterfly_spec (b * 2 * len) len len (pairFn b) d prev hsz_b hlen (Nat.le_refl _) hbnd
+      inner_butterfly_spec (b * 2 * len) len len (pairFn b) d prev hsz_b hlen (Nat.le_refl _) (by omega)
+    have hprev : ∀ k < 256, ¬ (k < b * (2 * len)) → prev.getD k d = arr.getD k d := fun k hk hnl => by
+      rw [hget_b k hk]
+      simp [hnl]
     refine ⟨hsz_in, fun idx hidx => ?_⟩
     rw [hget_in idx hidx]
     by_cases hlo : idx < b * (2 * len)
-    · have c1 : ¬ (b * 2 * len ≤ idx ∧ idx < b * 2 * len + len) := by omega
-      have c2 : ¬ (b * 2 * len + len ≤ idx ∧ idx < b * 2 * len + len + len) := by omega
-      have hlo' : idx < (b + 1) * (2 * len) := by omega
-      simp only [c1, c2, hlo, hlo', ↓reduceIte, hget_b idx hidx]
+    · simp only [show ¬ (b * 2 * len ≤ idx ∧ idx < b * 2 * len + len) by omega,
+        show ¬ (b * 2 * len + len ≤ idx ∧ idx < b * 2 * len + len + len) by omega,
+        hlo, show idx < (b + 1) * (2 * len) by omega, ↓reduceIte, hget_b idx hidx]
     · by_cases hhi : idx < (b + 1) * (2 * len)
       · have hblk : idx / (2 * len) = b := Nat.div_eq_of_lt_le (by omega) hhi
         have hrem_eq : idx % (2 * len) = idx - b * (2 * len) := by
@@ -220,26 +207,16 @@ private theorem outer_butterfly_spec {α : Type} (len nBlocks b : Nat)
           rw [hblk, Nat.mul_comm (2 * len) b] at hd
           omega
         by_cases hhalf : idx < b * 2 * len + len
-        · have c1 : b * 2 * len ≤ idx ∧ idx < b * 2 * len + len := by omega
-          have hmod : idx % (2 * len) < len := by omega
-          have hp1 : prev.getD idx d = arr.getD idx d := by
-            rw [hget_b idx hidx]; simp only [hlo, ↓reduceIte]
-          have hp2 : prev.getD (idx + len) d = arr.getD (idx + len) d := by
-            have hnl : ¬ (idx + len < b * (2 * len)) := by omega
-            rw [hget_b (idx + len) (by omega)]; simp only [hnl, ↓reduceIte]
-          simp only [c1, hhi, hblk, hmod, and_self, ↓reduceIte, hp1, hp2]
-        · have c1 : ¬ (b * 2 * len ≤ idx ∧ idx < b * 2 * len + len) := by omega
-          have c2 : b * 2 * len + len ≤ idx ∧ idx < b * 2 * len + len + len := by omega
-          have hmod : ¬ (idx % (2 * len) < len) := by omega
-          have hp1 : prev.getD (idx - len) d = arr.getD (idx - len) d := by
-            have hnl : ¬ (idx - len < b * (2 * len)) := by omega
-            rw [hget_b (idx - len) (by omega)]; simp only [hnl, ↓reduceIte]
-          have hp2 : prev.getD idx d = arr.getD idx d := by
-            rw [hget_b idx hidx]; simp only [hlo, ↓reduceIte]
-          simp only [c1, c2, hhi, hblk, hmod, and_self, ↓reduceIte, hp1, hp2]
-      · have c1 : ¬ (b * 2 * len ≤ idx ∧ idx < b * 2 * len + len) := by omega
-        have c2 : ¬ (b * 2 * len + len ≤ idx ∧ idx < b * 2 * len + len + len) := by omega
-        simp only [c1, c2, hhi, hlo, ↓reduceIte, hget_b idx hidx]
+        · simp only [show b * 2 * len ≤ idx ∧ idx < b * 2 * len + len by omega, and_self,
+            hhi, hblk, show idx % (2 * len) < len by omega, ↓reduceIte,
+            hprev idx hidx hlo, hprev (idx + len) (by omega) (by omega)]
+        · simp only [show ¬ (b * 2 * len ≤ idx ∧ idx < b * 2 * len + len) by omega,
+            show b * 2 * len + len ≤ idx ∧ idx < b * 2 * len + len + len by omega, and_self,
+            hhi, hblk, show ¬ (idx % (2 * len) < len) by omega, ↓reduceIte,
+            hprev (idx - len) (by omega) (by omega), hprev idx hidx hlo]
+      · simp only [show ¬ (b * 2 * len ≤ idx ∧ idx < b * 2 * len + len) by omega,
+          show ¬ (b * 2 * len + len ≤ idx ∧ idx < b * 2 * len + len + len) by omega,
+          hhi, hlo, ↓reduceIte, hget_b idx hidx]
 
 private theorem butterflyStage_size {α : Type} {len : Nat} (pairFn : Nat → α → α → α × α)
     (d : α) {arr : Array α}
@@ -261,7 +238,9 @@ private theorem butterflyStage_getD {α : Type} {len : Nat} (pairFn : Nat → α
   have hblocks : 2 * len * (256 / (2 * len)) = 256 := Nat.mul_div_cancel' hdiv
   have h := (outer_butterfly_spec len (256 / (2 * len)) (256 / (2 * len))
     pairFn d arr hsize hlen hblocks (Nat.le_refl _)).2 idx hidx
-  have hlt : idx < (256 / (2 * len)) * (2 * len) := by rw [Nat.mul_comm, hblocks]; exact hidx
+  have hlt : idx < (256 / (2 * len)) * (2 * len) := by
+    rw [Nat.mul_comm, hblocks]
+    exact hidx
   unfold butterflyStage
   dsimp only at h ⊢
   rw [h]
@@ -350,7 +329,7 @@ theorem polySub_isCanonical (a b : Poly) : IsCanonicalPoly (polySub a b) := by
   exact Nat.mod_lt _ (by decide : 0 < mlkemQ)
 
 private theorem nttStage_isCanonical {len kInit : Nat} {f : Poly}
-    (hf : f.size = 256) (hlen : 0 < len) (hdiv : 2 * len ∣ 256) :
+    (hf : f.size = 256) (hlen : 0 < len := by decide) (hdiv : 2 * len ∣ 256 := by decide) :
     IsCanonicalPoly (nttStage len kInit f).1 := by
   rw [nttStage_eq_butterfly]
   dsimp only
@@ -361,30 +340,28 @@ private theorem nttStage_isCanonical {len kInit : Nat} {f : Poly}
 
 theorem polyNtt_isCanonical {f : Poly} (hf : f.size = 256) : IsCanonicalPoly (polyNtt f) := by
   unfold polyNtt
-  have h1 := (nttStage_isCanonical (len := 128) (kInit := 1) hf (by decide) (by decide)).1
-  rcases hf1 : nttStage 128 1 f with ⟨f1, k1⟩; rw [hf1] at h1; dsimp only at h1 ⊢
-  have h2 := (nttStage_isCanonical (len := 64) (kInit := k1) h1 (by decide) (by decide)).1
-  rcases hf2 : nttStage 64 k1 f1 with ⟨f2, k2⟩; rw [hf2] at h2; dsimp only at h2 ⊢
-  have h3 := (nttStage_isCanonical (len := 32) (kInit := k2) h2 (by decide) (by decide)).1
-  rcases hf3 : nttStage 32 k2 f2 with ⟨f3, k3⟩; rw [hf3] at h3; dsimp only at h3 ⊢
-  have h4 := (nttStage_isCanonical (len := 16) (kInit := k3) h3 (by decide) (by decide)).1
-  rcases hf4 : nttStage 16 k3 f3 with ⟨f4, k4⟩; rw [hf4] at h4; dsimp only at h4 ⊢
-  have h5 := (nttStage_isCanonical (len := 8) (kInit := k4) h4 (by decide) (by decide)).1
-  rcases hf5 : nttStage 8 k4 f4 with ⟨f5, k5⟩; rw [hf5] at h5; dsimp only at h5 ⊢
-  have h6 := (nttStage_isCanonical (len := 4) (kInit := k5) h5 (by decide) (by decide)).1
-  rcases hf6 : nttStage 4 k5 f5 with ⟨f6, k6⟩; rw [hf6] at h6; dsimp only at h6 ⊢
-  have h7 := nttStage_isCanonical (len := 2) (kInit := k6) h6 (by decide) (by decide)
-  rcases hf7 : nttStage 2 k6 f6 with ⟨f7, k7⟩; rw [hf7] at h7; exact h7
+  dsimp only
+  let p1 := nttStage 128 1 f; have h1 := (nttStage_isCanonical (len := 128) (kInit := 1) hf).1
+  let p2 := nttStage 64 p1.2 p1.1
+  have h2 := (nttStage_isCanonical (len := 64) (kInit := p1.2) h1).1
+  let p3 := nttStage 32 p2.2 p2.1
+  have h3 := (nttStage_isCanonical (len := 32) (kInit := p2.2) h2).1
+  let p4 := nttStage 16 p3.2 p3.1
+  have h4 := (nttStage_isCanonical (len := 16) (kInit := p3.2) h3).1
+  let p5 := nttStage 8 p4.2 p4.1
+  have h5 := (nttStage_isCanonical (len := 8) (kInit := p4.2) h4).1
+  let p6 := nttStage 4 p5.2 p5.1
+  have h6 := (nttStage_isCanonical (len := 4) (kInit := p5.2) h5).1
+  exact nttStage_isCanonical (len := 2) (kInit := p6.2) h6
 
 private theorem invNttStage_size {len kInit : Nat} {f : Poly}
-    (hf : f.size = 256) (hlen : 0 < len) (hdiv : 2 * len ∣ 256) :
+    (hf : f.size = 256) (hlen : 0 < len := by decide) (hdiv : 2 * len ∣ 256 := by decide) :
     (invNttStage len kInit f).1.size = 256 := by
   rw [invNttStage_eq_butterfly]
-  dsimp only
   exact butterflyStage_size _ 0 hf hlen hdiv
 
 private theorem invNttStage_isCanonical {len kInit : Nat} {f : Poly}
-    (hf : IsCanonicalPoly f) (hlen : 0 < len) (hdiv : 2 * len ∣ 256) :
+    (hf : IsCanonicalPoly f) (hlen : 0 < len := by decide) (hdiv : 2 * len ∣ 256 := by decide) :
     IsCanonicalPoly (invNttStage len kInit f).1 := by
   rw [invNttStage_eq_butterfly]
   dsimp only
@@ -395,24 +372,24 @@ private theorem invNttStage_isCanonical {len kInit : Nat} {f : Poly}
 
 theorem polyInvNtt_isCanonical {f : Poly} (hf : f.size = 256) : IsCanonicalPoly (polyInvNtt f) := by
   unfold polyInvNtt
-  have s1 := invNttStage_size (len := 2) (kInit := 127) hf (by decide) (by decide)
-  rcases e1 : invNttStage 2 127 f with ⟨f1, k1⟩; rw [e1] at s1; dsimp only at s1 ⊢
-  have s2 := invNttStage_size (len := 4) (kInit := k1) s1 (by decide) (by decide)
-  rcases e2 : invNttStage 4 k1 f1 with ⟨f2, k2⟩; rw [e2] at s2; dsimp only at s2 ⊢
-  have s3 := invNttStage_size (len := 8) (kInit := k2) s2 (by decide) (by decide)
-  rcases e3 : invNttStage 8 k2 f2 with ⟨f3, k3⟩; rw [e3] at s3; dsimp only at s3 ⊢
-  have s4 := invNttStage_size (len := 16) (kInit := k3) s3 (by decide) (by decide)
-  rcases e4 : invNttStage 16 k3 f3 with ⟨f4, k4⟩; rw [e4] at s4; dsimp only at s4 ⊢
-  have s5 := invNttStage_size (len := 32) (kInit := k4) s4 (by decide) (by decide)
-  rcases e5 : invNttStage 32 k4 f4 with ⟨f5, k5⟩; rw [e5] at s5; dsimp only at s5 ⊢
-  have s6 := invNttStage_size (len := 64) (kInit := k5) s5 (by decide) (by decide)
-  rcases e6 : invNttStage 64 k5 f5 with ⟨f6, k6⟩; rw [e6] at s6; dsimp only at s6 ⊢
-  have s7 := invNttStage_size (len := 128) (kInit := k6) s6 (by decide) (by decide)
-  rcases e7 : invNttStage 128 k6 f6 with ⟨f7, k7⟩; rw [e7] at s7; dsimp only at s7 ⊢
+  dsimp only
+  let p1 := invNttStage 2 127 f; have s1 : p1.1.size = 256 := invNttStage_size (len := 2) (kInit := 127) hf
+  let p2 := invNttStage 4 p1.2 p1.1
+  have s2 : p2.1.size = 256 := invNttStage_size (len := 4) (kInit := p1.2) s1
+  let p3 := invNttStage 8 p2.2 p2.1
+  have s3 : p3.1.size = 256 := invNttStage_size (len := 8) (kInit := p2.2) s2
+  let p4 := invNttStage 16 p3.2 p3.1
+  have s4 : p4.1.size = 256 := invNttStage_size (len := 16) (kInit := p3.2) s3
+  let p5 := invNttStage 32 p4.2 p4.1
+  have s5 : p5.1.size = 256 := invNttStage_size (len := 32) (kInit := p4.2) s4
+  let p6 := invNttStage 64 p5.2 p5.1
+  have s6 : p6.1.size = 256 := invNttStage_size (len := 64) (kInit := p5.2) s5
+  let p7 := invNttStage 128 p6.2 p6.1
+  have s7 : p7.1.size = 256 := invNttStage_size (len := 128) (kInit := p6.2) s6
+  change IsCanonicalPoly (p7.1.map fun c => (c * 3303) % mlkemQ)
   refine ⟨by simp [s7], fun i hi => ?_⟩
-  have hget : (f7.map fun c => (c * 3303) % mlkemQ).getD i 0 = (f7.getD i 0 * 3303) % mlkemQ := by
-    simp [Array.getD, s7, hi]
-  rw [hget]
+  rw [show (p7.1.map fun c => (c * 3303) % mlkemQ).getD i 0 =
+    (p7.1.getD i 0 * 3303) % mlkemQ by simp [Array.getD, s7, hi]]
   exact Nat.mod_lt _ (by decide : 0 < mlkemQ)
 
 theorem polyNttMul_isCanonical (a b : Poly) : IsCanonicalPoly (polyNttMul a b) := by
@@ -471,11 +448,16 @@ theorem negacyclicMul_comm (a b : ZPoly) : negacyclicMul a b = negacyclicMul b a
   dsimp only [swapIdx]
   by_cases hij : i.val ≤ j.val
   · have h2 : j.val - i.val ≤ j.val := by omega
-    have hi_eq : (⟨j.val - (j.val - i.val), by omega⟩ : Fin 256) = i := by ext; dsimp; omega
+    have hi_eq : (⟨j.val - (j.val - i.val), by omega⟩ : Fin 256) = i := by
+      ext
+      dsimp
+      omega
     simp only [hij, h2, ↓reduceDIte, hi_eq, mul_comm]
   · have h2 : ¬ (256 + j.val - i.val ≤ j.val) := by omega
     have hi_eq : (⟨256 + j.val - (256 + j.val - i.val), by omega⟩ : Fin 256) = i := by
-      ext; dsimp; omega
+      ext
+      dsimp
+      omega
     simp only [hij, h2, ↓reduceDIte, hi_eq, mul_comm]
 
 theorem negacyclicMul_add_left (a b c : ZPoly) :
@@ -590,75 +572,56 @@ private def zPolyNtt (f : ZPoly) : ZPoly := zNttPrefix 7 f
 private def zPolyInvNtt (f : ZPoly) : ZPoly :=
   fun i => (3303 : ZMod mlkemQ) * zInvNttSuffix 7 f i
 
+private theorem nttStage_step {len k k' : Nat} {f : Poly} {p : ZPoly}
+    (hf : f.size = 256 ∧ toZPoly f = p)
+    (hlen : 0 < len := by decide) (hdiv : 2 * len ∣ 256 := by decide)
+    (hk : k + 256 / (2 * len) = k' := by decide) :
+    (nttStage len k f).1.size = 256 ∧
+    toZPoly (nttStage len k f).1 = zNttStage len k p ∧
+    (nttStage len k f).2 = k' := by
+  have ht := toZPoly_nttStage (kInit := k) hf.1 hlen hdiv
+  exact ⟨(nttStage_isCanonical hf.1 hlen hdiv).1, ht.1.trans (congrArg _ hf.2), ht.2.trans hk⟩
+
 private theorem toZPoly_polyNtt_eq {f : Poly} (hf : f.size = 256) :
     toZPoly (polyNtt f) = zPolyNtt (toZPoly f) := by
   unfold polyNtt zPolyNtt
-  have c1 := (nttStage_isCanonical (len := 128) (kInit := 1) hf (by decide) (by decide)).1
-  rcases toZPoly_nttStage (len := 128) (kInit := 1) hf (by decide) (by decide) with ⟨z1, hk1⟩
-  rcases e1 : nttStage 128 1 f with ⟨f1, k1⟩; rw [e1] at c1 z1 hk1; dsimp only at c1 z1 hk1 ⊢
-  subst hk1
-  have c2 := (nttStage_isCanonical (len := 64) (kInit := 2) c1 (by decide) (by decide)).1
-  rcases toZPoly_nttStage (len := 64) (kInit := 2) c1 (by decide) (by decide) with ⟨z2, hk2⟩
-  rcases e2 : nttStage 64 2 f1 with ⟨f2, k2⟩; rw [e2] at c2 z2 hk2; dsimp only at c2 z2 hk2 ⊢
-  subst hk2
-  have c3 := (nttStage_isCanonical (len := 32) (kInit := 4) c2 (by decide) (by decide)).1
-  rcases toZPoly_nttStage (len := 32) (kInit := 4) c2 (by decide) (by decide) with ⟨z3, hk3⟩
-  rcases e3 : nttStage 32 4 f2 with ⟨f3, k3⟩; rw [e3] at c3 z3 hk3; dsimp only at c3 z3 hk3 ⊢
-  subst hk3
-  have c4 := (nttStage_isCanonical (len := 16) (kInit := 8) c3 (by decide) (by decide)).1
-  rcases toZPoly_nttStage (len := 16) (kInit := 8) c3 (by decide) (by decide) with ⟨z4, hk4⟩
-  rcases e4 : nttStage 16 8 f3 with ⟨f4, k4⟩; rw [e4] at c4 z4 hk4; dsimp only at c4 z4 hk4 ⊢
-  subst hk4
-  have c5 := (nttStage_isCanonical (len := 8) (kInit := 16) c4 (by decide) (by decide)).1
-  rcases toZPoly_nttStage (len := 8) (kInit := 16) c4 (by decide) (by decide) with ⟨z5, hk5⟩
-  rcases e5 : nttStage 8 16 f4 with ⟨f5, k5⟩; rw [e5] at c5 z5 hk5; dsimp only at c5 z5 hk5 ⊢
-  subst hk5
-  have c6 := (nttStage_isCanonical (len := 4) (kInit := 32) c5 (by decide) (by decide)).1
-  rcases toZPoly_nttStage (len := 4) (kInit := 32) c5 (by decide) (by decide) with ⟨z6, hk6⟩
-  rcases e6 : nttStage 4 32 f5 with ⟨f6, k6⟩; rw [e6] at c6 z6 hk6; dsimp only at c6 z6 hk6 ⊢
-  subst hk6
-  rcases toZPoly_nttStage (len := 2) (kInit := 64) c6 (by decide) (by decide) with ⟨z7, _⟩
-  rcases e7 : nttStage 2 64 f6 with ⟨f7, k7⟩; rw [e7] at z7; dsimp only at z7 ⊢
-  rw [z7, z6, z5, z4, z3, z2, z1]
-  rfl
+  have h1 := nttStage_step (len := 128) (k := 1) (k' := 2) ⟨hf, rfl⟩
+  have h2 := nttStage_step (len := 64) (k := 2) (k' := 4) ⟨h1.1, h1.2.1⟩
+  have h3 := nttStage_step (len := 32) (k := 4) (k' := 8) ⟨h2.1, h2.2.1⟩
+  have h4 := nttStage_step (len := 16) (k := 8) (k' := 16) ⟨h3.1, h3.2.1⟩
+  have h5 := nttStage_step (len := 8) (k := 16) (k' := 32) ⟨h4.1, h4.2.1⟩
+  have h6 := nttStage_step (len := 4) (k := 32) (k' := 64) ⟨h5.1, h5.2.1⟩
+  have h7 := nttStage_step (len := 2) (k := 64) (k' := 128) ⟨h6.1, h6.2.1⟩
+  simpa only [h1.2.2, h2.2.2, h3.2.2, h4.2.2, h5.2.2, h6.2.2, zNttPrefix, Nat.reducePow, Nat.reduceDiv] using h7.2.1
+
+private theorem invNttStage_step {len k k' : Nat} {f : Poly} {p : ZPoly}
+    (hf : IsCanonicalPoly f ∧ toZPoly f = p)
+    (hlen : 0 < len := by decide) (hdiv : 2 * len ∣ 256 := by decide)
+    (hk : k - 256 / (2 * len) = k' := by decide) :
+    IsCanonicalPoly (invNttStage len k f).1 ∧
+    toZPoly (invNttStage len k f).1 = zInvNttStage len k p ∧
+    (invNttStage len k f).2 = k' := by
+  have ht := toZPoly_invNttStage (kInit := k) hf.1 hlen hdiv
+  exact ⟨invNttStage_isCanonical hf.1 hlen hdiv, ht.1.trans (congrArg _ hf.2), ht.2.trans hk⟩
 
 private theorem toZPoly_polyInvNtt_eq {f : Poly} (hf : IsCanonicalPoly f) :
     toZPoly (polyInvNtt f) = zPolyInvNtt (toZPoly f) := by
   unfold polyInvNtt zPolyInvNtt
-  have c1 := invNttStage_isCanonical (len := 2) (kInit := 127) hf (by decide) (by decide)
-  rcases toZPoly_invNttStage (len := 2) (kInit := 127) hf (by decide) (by decide) with ⟨z1, hk1⟩
-  rcases e1 : invNttStage 2 127 f with ⟨f1, k1⟩; rw [e1] at c1 z1 hk1; dsimp only at c1 z1 hk1 ⊢
-  subst hk1
-  have c2 := invNttStage_isCanonical (len := 4) (kInit := 63) c1 (by decide) (by decide)
-  rcases toZPoly_invNttStage (len := 4) (kInit := 63) c1 (by decide) (by decide) with ⟨z2, hk2⟩
-  rcases e2 : invNttStage 4 63 f1 with ⟨f2, k2⟩; rw [e2] at c2 z2 hk2; dsimp only at c2 z2 hk2 ⊢
-  subst hk2
-  have c3 := invNttStage_isCanonical (len := 8) (kInit := 31) c2 (by decide) (by decide)
-  rcases toZPoly_invNttStage (len := 8) (kInit := 31) c2 (by decide) (by decide) with ⟨z3, hk3⟩
-  rcases e3 : invNttStage 8 31 f2 with ⟨f3, k3⟩; rw [e3] at c3 z3 hk3; dsimp only at c3 z3 hk3 ⊢
-  subst hk3
-  have c4 := invNttStage_isCanonical (len := 16) (kInit := 15) c3 (by decide) (by decide)
-  rcases toZPoly_invNttStage (len := 16) (kInit := 15) c3 (by decide) (by decide) with ⟨z4, hk4⟩
-  rcases e4 : invNttStage 16 15 f3 with ⟨f4, k4⟩; rw [e4] at c4 z4 hk4; dsimp only at c4 z4 hk4 ⊢
-  subst hk4
-  have c5 := invNttStage_isCanonical (len := 32) (kInit := 7) c4 (by decide) (by decide)
-  rcases toZPoly_invNttStage (len := 32) (kInit := 7) c4 (by decide) (by decide) with ⟨z5, hk5⟩
-  rcases e5 : invNttStage 32 7 f4 with ⟨f5, k5⟩; rw [e5] at c5 z5 hk5; dsimp only at c5 z5 hk5 ⊢
-  subst hk5
-  have c6 := invNttStage_isCanonical (len := 64) (kInit := 3) c5 (by decide) (by decide)
-  rcases toZPoly_invNttStage (len := 64) (kInit := 3) c5 (by decide) (by decide) with ⟨z6, hk6⟩
-  rcases e6 : invNttStage 64 3 f5 with ⟨f6, k6⟩; rw [e6] at c6 z6 hk6; dsimp only at c6 z6 hk6 ⊢
-  subst hk6
-  have c7 := invNttStage_isCanonical (len := 128) (kInit := 1) c6 (by decide) (by decide)
-  rcases toZPoly_invNttStage (len := 128) (kInit := 1) c6 (by decide) (by decide) with ⟨z7, _⟩
-  rcases e7 : invNttStage 128 1 f6 with ⟨f7, k7⟩; rw [e7] at c7 z7; dsimp only at c7 z7 ⊢
+  have h1 := invNttStage_step (len := 2) (k := 127) (k' := 63) ⟨hf, rfl⟩
+  have h2 := invNttStage_step (len := 4) (k := 63) (k' := 31) ⟨h1.1, h1.2.1⟩
+  have h3 := invNttStage_step (len := 8) (k := 31) (k' := 15) ⟨h2.1, h2.2.1⟩
+  have h4 := invNttStage_step (len := 16) (k := 15) (k' := 7) ⟨h3.1, h3.2.1⟩
+  have h5 := invNttStage_step (len := 32) (k := 7) (k' := 3) ⟨h4.1, h4.2.1⟩
+  have h6 := invNttStage_step (len := 64) (k := 3) (k' := 1) ⟨h5.1, h5.2.1⟩
+  have h7 := invNttStage_step (len := 128) (k := 1) (k' := 0) ⟨h6.1, h6.2.1⟩
+  simp only [h1.2.2, h2.2.2, h3.2.2, h4.2.2, h5.2.2, h6.2.2]
+  set f7 := (invNttStage 128 1 (invNttStage 64 3 (invNttStage 32 7
+    (invNttStage 16 15 (invNttStage 8 31 (invNttStage 4 63 (invNttStage 2 127 f).1).1).1).1).1).1).1
   funext i
   have hget : (f7.map fun c => (c * 3303) % mlkemQ).getD i.val 0 = (f7.getD i.val 0 * 3303) % mlkemQ := by
-    simp [Array.getD, c7.1, i.isLt]
-  have hf7_eq : ((f7.getD i.val 0 : Nat) : ZMod mlkemQ) = zInvNttSuffix 7 (toZPoly f) i := by
-    change toZPoly f7 i = zInvNttSuffix 7 (toZPoly f) i
-    rw [z7, z6, z5, z4, z3, z2, z1]
-    rfl
+    simp [Array.getD, h7.1.1, i.isLt]
+  have hf7_eq : (f7.getD i.val 0 : ZMod mlkemQ) = zInvNttSuffix 7 (toZPoly f) i :=
+    congrFun h7.2.1 i
   simp only [toZPoly, hget, natCast_mod_q]
   push_cast
   rw [hf7_eq, mul_comm]
@@ -691,15 +654,11 @@ private theorem zInvNttStage_smul (len kInit : Nat) (c : ZMod mlkemQ) (f : ZPoly
 
 private theorem zNttPrefix_add (n : Nat) (f g : ZPoly) :
     zNttPrefix n (f + g) = zNttPrefix n f + zNttPrefix n g := by
-  induction n with
-  | zero => rfl
-  | succ s ih => simp only [zNttPrefix, ih, zNttStage_add]
+  induction n with | zero => rfl | succ s ih => simp only [zNttPrefix, ih, zNttStage_add]
 
 private theorem zNttPrefix_smul (n : Nat) (c : ZMod mlkemQ) (f : ZPoly) :
     zNttPrefix n (c • f) = c • zNttPrefix n f := by
-  induction n with
-  | zero => rfl
-  | succ s ih => simp only [zNttPrefix, ih, zNttStage_smul]
+  induction n with | zero => rfl | succ s ih => simp only [zNttPrefix, ih, zNttStage_smul]
 
 private theorem zInvNttSuffix_add (n : Nat) (f g : ZPoly) :
     zInvNttSuffix n (f + g) = zInvNttSuffix n f + zInvNttSuffix n g := by
@@ -781,7 +740,8 @@ private theorem butterfly_pair_lo {len idx : Nat} (hlen : 0 < len) (hlo : idx % 
   have hrl_mod : (r + len) % (2 * len) = r + len := Nat.mod_eq_of_lt hrl_lt
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · rw [hadd_2len, Nat.add_mul_div_left _ _ (by omega : 0 < 2 * len), hrl_div, Nat.zero_add]
-  · rw [hadd_2len, Nat.add_mul_mod_self_left, hrl_mod]; omega
+  · rw [hadd_2len, Nat.add_mul_mod_self_left, hrl_mod]
+    omega
   · rw [hidx_len, Nat.add_mul_div_left _ _ hlen, hr_div_len, Nat.zero_add]
   · rw [hidx_len, Nat.add_mul_mod_self_left, hr_mod_len]
   · rw [hadd_2len, Nat.add_mul_mod_self_left, hrl_mod, hidx_len, Nat.add_mul_mod_self_left, hr_mod_len]
@@ -811,113 +771,99 @@ private theorem butterfly_pair_hi {len idx : Nat} (hlen : 0 < len) (hhi : ¬ (id
   have hr'_mod_2len : r' % (2 * len) = r' := Nat.mod_eq_of_lt (by omega)
   refine ⟨hlen_le_idx, ?_, ?_, ?_, ?_, ?_⟩
   · rw [hsub_2len, Nat.add_mul_div_left _ _ (by omega : 0 < 2 * len), hr'_div_2len, Nat.zero_add]
-  · rw [hsub_2len, Nat.add_mul_mod_self_left, hr'_mod_2len]; exact hr'_lt
+  · rw [hsub_2len, Nat.add_mul_mod_self_left, hr'_mod_2len]
+    exact hr'_lt
   · rw [hidx_len, Nat.add_mul_div_left _ _ hlen, hr'_div_len, Nat.zero_add]
   · rw [hsub_2len, Nat.add_mul_mod_self_left, hr'_mod_2len, hidx_len, Nat.add_mul_mod_self_left, hr'_mod_len]
-  · rw [hidx_len, Nat.add_mul_mod_self_left, hr'_mod_len]; exact hr_eq
+  · rw [hidx_len, Nat.add_mul_mod_self_left, hr'_mod_len]
+    exact hr_eq
+
+private theorem butterfly_fin_hi {len : Nat} {idx : Fin 256}
+    (hlen : 0 < len) (hdiv : 2 * len ∣ 256) (hlo : idx.val % (2 * len) < len) :
+    let idxHi : Fin 256 := ⟨(idx.val + len) % 256, Nat.mod_lt _ (by decide)⟩
+    idxHi.val / (2 * len) = idx.val / (2 * len) ∧
+    ¬ (idxHi.val % (2 * len) < len) ∧
+    (⟨(idxHi.val - len) % 256, Nat.mod_lt _ (by decide)⟩ : Fin 256) = idx ∧
+    idxHi.val % (2 * len) = idx.val % len + len := by
+  have hmod : (idx.val + len) % 256 = idx.val + len := Nat.mod_eq_of_lt (butterfly_add_lt hdiv idx.isLt hlo)
+  obtain ⟨h1, h2, _, _, h5⟩ := butterfly_pair_lo hlen hlo
+  refine ⟨by simp [hmod, h1], by simp [hmod, h2], ?_, by simp [hmod, h5]⟩
+  ext
+  simp [hmod, Nat.mod_eq_of_lt idx.isLt]
+
+private theorem butterfly_fin_lo {len : Nat} {idx : Fin 256}
+    (hlen : 0 < len) (hhi : ¬ (idx.val % (2 * len) < len)) :
+    let idxLo : Fin 256 := ⟨(idx.val - len) % 256, Nat.mod_lt _ (by decide)⟩
+    idxLo.val / (2 * len) = idx.val / (2 * len) ∧
+    idxLo.val % (2 * len) < len ∧
+    (⟨(idxLo.val + len) % 256, Nat.mod_lt _ (by decide)⟩ : Fin 256) = idx ∧
+    idxLo.val % (2 * len) = idx.val % len := by
+  obtain ⟨hle, h1, h2, _, h4, _⟩ := butterfly_pair_hi hlen hhi
+  have hmod : (idx.val - len) % 256 = idx.val - len := Nat.mod_eq_of_lt (by omega)
+  refine ⟨by simp [hmod, h1], by simp [hmod, h2], ?_, by simp [hmod, h4]⟩
+  ext
+  simp [hmod, Nat.sub_add_cancel hle, Nat.mod_eq_of_lt idx.isLt]
 
 private theorem zInvNttStage_zNttStage {s : Nat} (hs : s < 7) (f : ZPoly) :
     zInvNttStage (128 / 2 ^ s) (2 * 2 ^ s - 1) (zNttStage (128 / 2 ^ s) (2 ^ s) f) =
       (2 : ZMod mlkemQ) • f := by
   obtain ⟨hlen, _, _, hmul, _⟩ := stage_arith_props ⟨s, hs⟩
+  dsimp only at hlen hmul
   set len := 128 / 2 ^ s
   have hdiv : 2 * len ∣ 256 := ⟨2 ^ s, hmul.symm⟩
   funext idx
-  have hblk_lt : idx.val / (2 * len) < 2 ^ s := by
-    have hidx : idx.val < (2 * len) * 2 ^ s := by rw [hmul]; exact idx.isLt
-    exact Nat.div_lt_of_lt_mul hidx
-  have hzeta := fipsZetas_inv_pair hs hblk_lt
+  have hzeta :=
+    fipsZetas_inv_pair hs (Nat.div_lt_of_lt_mul (show idx.val < 2 * len * 2 ^ s by rw [hmul]; exact idx.isLt))
   change zInvNttStage len (2 * 2 ^ s - 1) (zNttStage len (2 ^ s) f) idx = 2 * f idx
   by_cases hlo : idx.val % (2 * len) < len
-  · obtain ⟨hdiv_hi, hrem_hi, _, _, _⟩ := butterfly_pair_lo hlen hlo
-    have hadd_lt : idx.val + len < 256 := butterfly_add_lt hdiv idx.isLt hlo
-    have hmod_hi : (idx.val + len) % 256 = idx.val + len := Nat.mod_eq_of_lt hadd_lt
-    let idxHi : Fin 256 := ⟨idx.val + len, hadd_lt⟩
-    have hfin_hi : (⟨(idx.val + len) % 256, Nat.mod_lt _ (by decide)⟩ : Fin 256) = idxHi := by
-      ext; exact hmod_hi
-    have hsub_back :
-        (⟨(idxHi.val - len) % 256, Nat.mod_lt _ (by decide)⟩ : Fin 256) = idx := by
-      ext; dsimp [idxHi]; rw [Nat.add_sub_cancel, Nat.mod_eq_of_lt idx.isLt]
-    simp only [zInvNttStage, hlo, ↓reduceIte, hfin_hi]
-    have hd_hi : idxHi.val / (2 * len) = idx.val / (2 * len) := hdiv_hi
-    have hr_hi : ¬ (idxHi.val % (2 * len) < len) := hrem_hi
-    simp only [zNttStage, hlo, hr_hi, hd_hi, ↓reduceIte, hfin_hi, hsub_back]
+  · obtain ⟨hd, hr, hback, _⟩ := butterfly_fin_hi hlen hdiv hlo
+    simp only [zInvNttStage, zNttStage, hlo, hr, hd, hback, ↓reduceIte]
     ring
-  · obtain ⟨hlen_le, hdiv_lo, hrem_lo, _, _, _⟩ := butterfly_pair_hi hlen hlo
-    have hsub_lt : idx.val - len < 256 := by omega
-    have hmod_lo : (idx.val - len) % 256 = idx.val - len := Nat.mod_eq_of_lt hsub_lt
-    let idxLo : Fin 256 := ⟨idx.val - len, hsub_lt⟩
-    have hfin_lo : (⟨(idx.val - len) % 256, Nat.mod_lt _ (by decide)⟩ : Fin 256) = idxLo := by
-      ext; exact hmod_lo
-    have hadd_back :
-        (⟨(idxLo.val + len) % 256, Nat.mod_lt _ (by decide)⟩ : Fin 256) = idx := by
-      ext; dsimp [idxLo]; rw [Nat.sub_add_cancel hlen_le, Nat.mod_eq_of_lt idx.isLt]
-    simp only [zInvNttStage, hlo, ↓reduceIte, hfin_lo]
-    have hd_lo : idxLo.val / (2 * len) = idx.val / (2 * len) := hdiv_lo
-    have hr_lo : idxLo.val % (2 * len) < len := hrem_lo
-    simp only [zNttStage, hlo, hr_lo, hd_lo, ↓reduceIte, hfin_lo, hadd_back]
+  · obtain ⟨hd, hr, hback, _⟩ := butterfly_fin_lo hlen hlo
+    simp only [zInvNttStage, zNttStage, hlo, hr, hd, hback, ↓reduceIte]
     set z1 : ZMod mlkemQ := (fipsZetas.getD (2 ^ s + idx.val / (2 * len)) 0 : ZMod mlkemQ)
     set z2 : ZMod mlkemQ := (fipsZetas.getD (2 * 2 ^ s - 1 - idx.val / (2 * len)) 0 : ZMod mlkemQ)
-    calc z2 * (f idxLo - z1 * f idx - (f idxLo + z1 * f idx))
-        = -2 * (z1 * z2) * f idx := by ring
-      _ = -2 * (-1) * f idx := by rw [hzeta]
-      _ = 2 * f idx := by ring
+    rw [← sub_eq_zero]
+    calc _ = (-2 * f idx) * (z1 * z2 + 1) := by ring
+      _ = 0 := by
+        rw [hzeta]
+        ring
 
 private theorem zNttStage_zInvNttStage {s : Nat} (hs : s < 7) (f : ZPoly) :
     zNttStage (128 / 2 ^ s) (2 ^ s) (zInvNttStage (128 / 2 ^ s) (2 * 2 ^ s - 1) f) =
       (2 : ZMod mlkemQ) • f := by
   obtain ⟨hlen, _, _, hmul, _⟩ := stage_arith_props ⟨s, hs⟩
+  dsimp only at hlen hmul
   set len := 128 / 2 ^ s
   have hdiv : 2 * len ∣ 256 := ⟨2 ^ s, hmul.symm⟩
   funext idx
-  have hblk_lt : idx.val / (2 * len) < 2 ^ s := by
-    have hidx : idx.val < (2 * len) * 2 ^ s := by rw [hmul]; exact idx.isLt
-    exact Nat.div_lt_of_lt_mul hidx
-  have hzeta := fipsZetas_inv_pair hs hblk_lt
+  have hzeta :=
+    fipsZetas_inv_pair hs (Nat.div_lt_of_lt_mul (show idx.val < 2 * len * 2 ^ s by rw [hmul]; exact idx.isLt))
   change zNttStage len (2 ^ s) (zInvNttStage len (2 * 2 ^ s - 1) f) idx = 2 * f idx
+  set z1 : ZMod mlkemQ := (fipsZetas.getD (2 ^ s + idx.val / (2 * len)) 0 : ZMod mlkemQ)
+  set z2 : ZMod mlkemQ := (fipsZetas.getD (2 * 2 ^ s - 1 - idx.val / (2 * len)) 0 : ZMod mlkemQ)
   by_cases hlo : idx.val % (2 * len) < len
-  · obtain ⟨hdiv_hi, hrem_hi, _, _, _⟩ := butterfly_pair_lo hlen hlo
-    have hadd_lt : idx.val + len < 256 := butterfly_add_lt hdiv idx.isLt hlo
-    have hmod_hi : (idx.val + len) % 256 = idx.val + len := Nat.mod_eq_of_lt hadd_lt
-    let idxHi : Fin 256 := ⟨idx.val + len, hadd_lt⟩
-    have hfin_hi : (⟨(idx.val + len) % 256, Nat.mod_lt _ (by decide)⟩ : Fin 256) = idxHi := by
-      ext; exact hmod_hi
-    have hsub_back :
-        (⟨(idxHi.val - len) % 256, Nat.mod_lt _ (by decide)⟩ : Fin 256) = idx := by
-      ext; dsimp [idxHi]; rw [Nat.add_sub_cancel, Nat.mod_eq_of_lt idx.isLt]
-    simp only [zNttStage, hlo, ↓reduceIte, hfin_hi]
-    have hd_hi : idxHi.val / (2 * len) = idx.val / (2 * len) := hdiv_hi
-    have hr_hi : ¬ (idxHi.val % (2 * len) < len) := hrem_hi
-    simp only [zInvNttStage, hlo, hr_hi, hd_hi, ↓reduceIte, hfin_hi, hsub_back]
-    set z1 : ZMod mlkemQ := (fipsZetas.getD (2 ^ s + idx.val / (2 * len)) 0 : ZMod mlkemQ)
-    set z2 : ZMod mlkemQ := (fipsZetas.getD (2 * 2 ^ s - 1 - idx.val / (2 * len)) 0 : ZMod mlkemQ)
-    calc f idx + f idxHi + z1 * (z2 * (f idxHi - f idx))
-        = f idx + f idxHi + (z1 * z2) * (f idxHi - f idx) := by ring
-      _ = f idx + f idxHi + (-1) * (f idxHi - f idx) := by rw [hzeta]
-      _ = 2 * f idx := by ring
-  · obtain ⟨hlen_le, hdiv_lo, hrem_lo, _, _, _⟩ := butterfly_pair_hi hlen hlo
-    have hsub_lt : idx.val - len < 256 := by omega
-    have hmod_lo : (idx.val - len) % 256 = idx.val - len := Nat.mod_eq_of_lt hsub_lt
-    let idxLo : Fin 256 := ⟨idx.val - len, hsub_lt⟩
-    have hfin_lo : (⟨(idx.val - len) % 256, Nat.mod_lt _ (by decide)⟩ : Fin 256) = idxLo := by
-      ext; exact hmod_lo
-    have hadd_back :
-        (⟨(idxLo.val + len) % 256, Nat.mod_lt _ (by decide)⟩ : Fin 256) = idx := by
-      ext; dsimp [idxLo]; rw [Nat.sub_add_cancel hlen_le, Nat.mod_eq_of_lt idx.isLt]
-    simp only [zNttStage, hlo, ↓reduceIte, hfin_lo]
-    have hr_lo : idxLo.val % (2 * len) < len := hrem_lo
-    simp only [zInvNttStage, hlo, hr_lo, ↓reduceIte, hfin_lo, hadd_back]
-    set z1 : ZMod mlkemQ := (fipsZetas.getD (2 ^ s + idx.val / (2 * len)) 0 : ZMod mlkemQ)
-    set z2 : ZMod mlkemQ := (fipsZetas.getD (2 * 2 ^ s - 1 - idx.val / (2 * len)) 0 : ZMod mlkemQ)
-    calc f idxLo + f idx - z1 * (z2 * (f idx - f idxLo))
-        = f idxLo + f idx - (z1 * z2) * (f idx - f idxLo) := by ring
-      _ = f idxLo + f idx - (-1) * (f idx - f idxLo) := by rw [hzeta]
-      _ = 2 * f idx := by ring
+  · obtain ⟨hd, hr, hback, _⟩ := butterfly_fin_hi hlen hdiv hlo
+    simp only [zNttStage, zInvNttStage, hlo, hr, hd, hback, ↓reduceIte]
+    rw [← sub_eq_zero]
+    calc _ = (f ⟨(idx.val + len) % 256, _⟩ - f idx) * (z1 * z2 + 1) := by ring
+      _ = 0 := by
+        rw [hzeta]
+        ring
+  · obtain ⟨_, hr, hback, _⟩ := butterfly_fin_lo hlen hlo
+    simp only [zNttStage, zInvNttStage, hlo, hr, hback, ↓reduceIte]
+    rw [← sub_eq_zero]
+    calc _ = -(f idx - f ⟨(idx.val - len) % 256, _⟩) * (z1 * z2 + 1) := by ring
+      _ = 0 := by
+        rw [hzeta]
+        ring
 
 private theorem zInvNttSuffix_zNttPrefix {n : Nat} (hn : n ≤ 7) (f : ZPoly) :
     zInvNttSuffix n (zNttPrefix n f) = ((2 : ZMod mlkemQ) ^ n) • f := by
   induction n with
-  | zero => funext idx; simp [zInvNttSuffix, zNttPrefix]
+  | zero =>
+    funext idx
+    simp [zInvNttSuffix, zNttPrefix]
   | succ s ih =>
     simp only [zInvNttSuffix, zNttPrefix, zInvNttStage_zNttStage (by omega : s < 7),
       zInvNttSuffix_smul, ih (by omega)]
@@ -928,7 +874,9 @@ private theorem zInvNttSuffix_zNttPrefix {n : Nat} (hn : n ≤ 7) (f : ZPoly) :
 private theorem zNttPrefix_zInvNttSuffix {n : Nat} (hn : n ≤ 7) (f : ZPoly) :
     zNttPrefix n (zInvNttSuffix n f) = ((2 : ZMod mlkemQ) ^ n) • f := by
   induction n generalizing f with
-  | zero => funext idx; simp [zInvNttSuffix, zNttPrefix]
+  | zero =>
+    funext idx
+    simp [zInvNttSuffix, zNttPrefix]
   | succ s ih =>
     simp only [zInvNttSuffix, zNttPrefix, ih (by omega), zNttStage_smul,
       zNttStage_zInvNttStage (by omega : s < 7)]
@@ -942,21 +890,15 @@ private theorem zPolyInvNtt_zPolyNtt (f : ZPoly) : zPolyInvNtt (zPolyNtt f) = f 
   funext idx
   simp only [Pi.smul_apply, smul_eq_mul]
   have hinv : (3303 : ZMod mlkemQ) * (2 : ZMod mlkemQ) ^ 7 = 1 := by decide
-  calc (3303 : ZMod mlkemQ) * ((2 : ZMod mlkemQ) ^ 7 * f idx)
-      = ((3303 : ZMod mlkemQ) * (2 : ZMod mlkemQ) ^ 7) * f idx := by ring
-    _ = 1 * f idx := by rw [hinv]
-    _ = f idx := one_mul _
+  rw [← mul_assoc, hinv, one_mul]
 
 private theorem zPolyNtt_zPolyInvNtt (f : ZPoly) : zPolyNtt (zPolyInvNtt f) = f := by
-  have hsmul : zPolyInvNtt f = (3303 : ZMod mlkemQ) • zInvNttSuffix 7 f := rfl
-  rw [hsmul, zPolyNtt, zNttPrefix_smul, zNttPrefix_zInvNttSuffix (Nat.le_refl 7)]
+  change zNttPrefix 7 ((3303 : ZMod mlkemQ) • zInvNttSuffix 7 f) = f
+  rw [zNttPrefix_smul, zNttPrefix_zInvNttSuffix (Nat.le_refl 7)]
   funext idx
   simp only [Pi.smul_apply, smul_eq_mul]
   have hinv : (3303 : ZMod mlkemQ) * (2 : ZMod mlkemQ) ^ 7 = 1 := by decide
-  calc (3303 : ZMod mlkemQ) * ((2 : ZMod mlkemQ) ^ 7 * f idx)
-      = ((3303 : ZMod mlkemQ) * (2 : ZMod mlkemQ) ^ 7) * f idx := by ring
-    _ = 1 * f idx := by rw [hinv]
-    _ = f idx := one_mul _
+  rw [← mul_assoc, hinv, one_mul]
 
 /-! ### 7-Stage CRT Degree-2 Evaluation & Quadratic Extension `Quad γ` -/
 
@@ -1053,137 +995,71 @@ private theorem zNttPrefix_crt {s : Nat} (hs : s ≤ 7) (f : ZPoly) (idx : Fin 2
   induction s generalizing idx with
   | zero =>
     dsimp only [zNttPrefix]
-    have hmod : idx.val % 256 = idx.val := Nat.mod_eq_of_lt idx.isLt
-    simp [hmod]
+    simp [Nat.mod_eq_of_lt idx.isLt]
   | succ s ih =>
     have hs7 : s < 7 := by omega
     obtain ⟨hlen, hw_old, hw_new, hmul_old, hmul_new⟩ := stage_arith_props ⟨s, hs7⟩
     set len := 128 / 2 ^ s
     have hdiv : 2 * len ∣ 256 := ⟨2 ^ s, hmul_old.symm⟩
-    have hblk_new_lt : idx.val / len < 2 ^ (s + 1) := by
-      have hidx : idx.val < len * 2 ^ (s + 1) := by rw [hmul_new]; exact idx.isLt
-      exact Nat.div_lt_of_lt_mul hidx
-    have hpow2 : 2 ^ (s + 1) = 2 * 2 ^ s := by ring
+    have hblk_new_lt : idx.val / len < 2 ^ (s + 1) := Nat.div_lt_of_lt_mul (hmul_new.symm ▸ idx.isLt)
     dsimp only [zNttPrefix]
     rw [← hw_new]
-    change zNttStage len (2 ^ s) (zNttPrefix s f) idx =
-      ∑ m ∈ Finset.range (2 ^ (s + 1)),
-        f ⟨(m * len + idx.val % len) % 256, Nat.mod_lt _ (by decide)⟩ *
-          stageRoot (s + 1) (idx.val / len) ^ m
-    have hrhs_split :
-        (∑ m ∈ Finset.range (2 ^ (s + 1)),
-          f ⟨(m * len + idx.val % len) % 256, Nat.mod_lt _ (by decide)⟩ *
-            stageRoot (s + 1) (idx.val / len) ^ m) =
+    set ρ := stageRoot (s + 1) (idx.val / len)
+    have hmerge :
         (∑ m ∈ Finset.range (2 ^ s),
-          f ⟨(2 * m * len + idx.val % len) % 256, Nat.mod_lt _ (by decide)⟩ *
-            stageRoot (s + 1) (idx.val / len) ^ (2 * m)) +
-        (∑ m ∈ Finset.range (2 ^ s),
-          f ⟨((2 * m + 1) * len + idx.val % len) % 256, Nat.mod_lt _ (by decide)⟩ *
-            stageRoot (s + 1) (idx.val / len) ^ (2 * m + 1)) := by
-      have hrange : Finset.range (2 ^ (s + 1)) = Finset.range (2 * 2 ^ s) := congrArg Finset.range hpow2
-      rw [hrange, sum_range_even_odd]
-    rw [hrhs_split]
+          f ⟨(m * (2 * len) + idx.val % len) % 256, Nat.mod_lt _ (by decide)⟩ * (ρ ^ 2) ^ m) +
+        ρ * (∑ m ∈ Finset.range (2 ^ s),
+          f ⟨(m * (2 * len) + (idx.val % len + len)) % 256, Nat.mod_lt _ (by decide)⟩ * (ρ ^ 2) ^ m) =
+        ∑ m ∈ Finset.range (2 ^ (s + 1)),
+          f ⟨(m * len + idx.val % len) % 256, Nat.mod_lt _ (by decide)⟩ * ρ ^ m := by
+      rw [show Finset.range (2 ^ (s + 1)) = Finset.range (2 * 2 ^ s) by congr 1; ring,
+        sum_range_even_odd, Finset.mul_sum]
+      refine add_congr_eq (Finset.sum_congr rfl fun m _ => ?_) (Finset.sum_congr rfl fun m _ => ?_)
+      · rw [show m * (2 * len) + idx.val % len = 2 * m * len + idx.val % len by ring, pow_mul]
+      · rw [show m * (2 * len) + (idx.val % len + len) = (2 * m + 1) * len + idx.val % len by ring]
+        calc ρ * (f _ * (ρ ^ 2) ^ m) = f _ * (ρ * (ρ ^ 2) ^ m) := by ring
+          _ = f _ * ρ ^ (2 * m + 1) := by rw [← pow_mul, mul_comm ρ, ← pow_succ]
+    change zNttStage len (2 ^ s) (zNttPrefix s f) idx = _
+    rw [← hmerge]
     by_cases hlo : idx.val % (2 * len) < len
-    · obtain ⟨hdiv_hi, _, hblk_new, hrem_lo, hrem_hi⟩ := butterfly_pair_lo hlen hlo
-      have hadd_lt : idx.val + len < 256 := butterfly_add_lt hdiv idx.isLt hlo
-      have hmod_hi : (idx.val + len) % 256 = idx.val + len := Nat.mod_eq_of_lt hadd_lt
-      let idxHi : Fin 256 := ⟨idx.val + len, hadd_lt⟩
-      have hfin_hi : (⟨(idx.val + len) % 256, Nat.mod_lt _ (by decide)⟩ : Fin 256) = idxHi := by
-        ext; exact hmod_hi
-      have hpar : (idx.val / len) % 2 = 0 := by rw [hblk_new]; omega
-      have hhalf : (idx.val / len) / 2 = idx.val / (2 * len) := by rw [hblk_new]; omega
-      have hroot_pos : stageRoot (s + 1) (idx.val / len) =
-          (fipsZetas.getD (2 ^ s + idx.val / (2 * len)) 0 : ZMod mlkemQ) := by
-        unfold stageRoot
-        rw [ite_eq_right (Nat.succ_ne_zero s)]
-        dsimp only
-        rw [ite_eq_left hpar, Nat.add_sub_cancel, hhalf]
-      have hsq : stageRoot s (idx.val / (2 * len)) = stageRoot (s + 1) (idx.val / len) ^ 2 := by
-        rw [← hhalf, stageRoot_sq hs7 hblk_new_lt]
-      have hd_hi : idxHi.val / (2 * len) = idx.val / (2 * len) := hdiv_hi
-      have hr_hi : idxHi.val % (2 * len) = idx.val % len + len := hrem_hi
-      simp only [zNttStage, hlo, ↓reduceIte, hfin_hi, ih (by omega) idx, ih (by omega) idxHi]
-      simp only [← hw_old, hd_hi, ← hrem_lo, hr_hi, ← hroot_pos, hsq, Finset.mul_sum]
-      refine add_congr_eq ?_ ?_
-      · refine Finset.sum_congr rfl fun m _ => ?_
-        have hidx_eq : 2 * m * len + idx.val % len = m * (2 * len) + idx.val % len := by ring
-        rw [hidx_eq, pow_mul]
-      · refine Finset.sum_congr rfl fun m _ => ?_
-        have hidx_eq : (2 * m + 1) * len + idx.val % len = m * (2 * len) + (idx.val % len + len) := by ring
-        rw [hidx_eq]
-        set ρ := stageRoot (s + 1) (idx.val / len)
-        have hpow_odd : ρ * (ρ ^ 2) ^ m = ρ ^ (2 * m + 1) := by ring
-        calc ρ * (f ⟨(m * (2 * len) + (idx.val % len + len)) % 256, _⟩ * (ρ ^ 2) ^ m)
-            = f ⟨(m * (2 * len) + (idx.val % len + len)) % 256, _⟩ * (ρ * (ρ ^ 2) ^ m) := by ring
-          _ = f ⟨(m * (2 * len) + (idx.val % len + len)) % 256, _⟩ * ρ ^ (2 * m + 1) := by rw [hpow_odd]
-    · obtain ⟨_, hdiv_lo, _, hblk_new, hrem_lo, hrem_hi⟩ := butterfly_pair_hi hlen hlo
-      have hsub_lt : idx.val - len < 256 := by omega
-      have hmod_lo : (idx.val - len) % 256 = idx.val - len := Nat.mod_eq_of_lt hsub_lt
-      let idxLo : Fin 256 := ⟨idx.val - len, hsub_lt⟩
-      have hfin_lo : (⟨(idx.val - len) % 256, Nat.mod_lt _ (by decide)⟩ : Fin 256) = idxLo := by
-        ext; exact hmod_lo
-      have hpar : (idx.val / len) % 2 ≠ 0 := by rw [hblk_new]; omega
-      have hhalf : (idx.val / len) / 2 = idx.val / (2 * len) := by rw [hblk_new]; omega
-      have hroot_neg : stageRoot (s + 1) (idx.val / len) =
-          -(fipsZetas.getD (2 ^ s + idx.val / (2 * len)) 0 : ZMod mlkemQ) := by
-        unfold stageRoot
-        rw [ite_eq_right (Nat.succ_ne_zero s)]
-        dsimp only
-        rw [ite_eq_right hpar, Nat.add_sub_cancel, hhalf]
-      have hzeta_eq : (fipsZetas.getD (2 ^ s + idx.val / (2 * len)) 0 : ZMod mlkemQ) =
-          -stageRoot (s + 1) (idx.val / len) := by
-        rw [hroot_neg, neg_neg]
-      have hsq : stageRoot s (idx.val / (2 * len)) = stageRoot (s + 1) (idx.val / len) ^ 2 := by
-        rw [← hhalf, stageRoot_sq hs7 hblk_new_lt]
-      have hd_lo : idxLo.val / (2 * len) = idx.val / (2 * len) := hdiv_lo
-      have hr_lo : idxLo.val % (2 * len) = idx.val % len := hrem_lo
-      simp only [zNttStage, hlo, ↓reduceIte, hfin_lo, ih (by omega) idxLo, ih (by omega) idx]
-      simp only [← hw_old, hd_lo, hr_lo, hrem_hi, hzeta_eq, hsq]
-      have hsub_neg : ∀ x y : ZMod mlkemQ, x - (-stageRoot (s + 1) (idx.val / len)) * y =
-          x + stageRoot (s + 1) (idx.val / len) * y := fun x y => by ring
-      rw [hsub_neg, Finset.mul_sum]
-      refine add_congr_eq ?_ ?_
-      · refine Finset.sum_congr rfl fun m _ => ?_
-        have hidx_eq : 2 * m * len + idx.val % len = m * (2 * len) + idx.val % len := by ring
-        rw [hidx_eq, pow_mul]
-      · refine Finset.sum_congr rfl fun m _ => ?_
-        have hidx_eq : (2 * m + 1) * len + idx.val % len = m * (2 * len) + (idx.val % len + len) := by ring
-        rw [hidx_eq]
-        set ρ := stageRoot (s + 1) (idx.val / len)
-        have hpow_odd : ρ * (ρ ^ 2) ^ m = ρ ^ (2 * m + 1) := by ring
-        calc ρ * (f ⟨(m * (2 * len) + (idx.val % len + len)) % 256, _⟩ * (ρ ^ 2) ^ m)
-            = f ⟨(m * (2 * len) + (idx.val % len + len)) % 256, _⟩ * (ρ * (ρ ^ 2) ^ m) := by ring
-          _ = f ⟨(m * (2 * len) + (idx.val % len + len)) % 256, _⟩ * ρ ^ (2 * m + 1) := by rw [hpow_odd]
+    · obtain ⟨_, _, hblk_new, hrem_lo, _⟩ := butterfly_pair_lo hlen hlo
+      obtain ⟨hd_hi, _, _, hr_hi⟩ := butterfly_fin_hi hlen hdiv hlo
+      have hhalf : (idx.val / len) / 2 = idx.val / (2 * len) := by
+        rw [hblk_new]
+        omega
+      have hroot : ρ = (fipsZetas.getD (2 ^ s + idx.val / (2 * len)) 0 : ZMod mlkemQ) := by
+        simp only [ρ, stageRoot, Nat.succ_ne_zero, ↓reduceIte, show (idx.val / len) % 2 = 0 by rw [hblk_new]; omega,
+          Nat.add_sub_cancel, hhalf]
+      have hsq : stageRoot s (idx.val / (2 * len)) = ρ ^ 2 := by rw [← hhalf, stageRoot_sq hs7 hblk_new_lt]
+      have hw_old' : 2 * len = 256 / 2 ^ s := hw_old
+      simp only [zNttStage, hlo, ↓reduceIte]
+      simp only [ih (by omega) idx, ih (by omega) ⟨(idx.val + len) % 256, _⟩,
+        ← hw_old', hd_hi, ← hrem_lo, hr_hi, ← hroot, hsq]
+    · obtain ⟨_, _, _, hblk_new, _, hrem_hi⟩ := butterfly_pair_hi hlen hlo
+      obtain ⟨hd_lo, _, _, hr_lo⟩ := butterfly_fin_lo hlen hlo
+      have hhalf : (idx.val / len) / 2 = idx.val / (2 * len) := by
+        rw [hblk_new]
+        omega
+      have hzeta_eq : (fipsZetas.getD (2 ^ s + idx.val / (2 * len)) 0 : ZMod mlkemQ) = -ρ := by
+        have hneg : ρ = -(fipsZetas.getD (2 ^ s + idx.val / (2 * len)) 0 : ZMod mlkemQ) := by
+          simp only [ρ, stageRoot, Nat.succ_ne_zero, ↓reduceIte,
+            show (idx.val / len) % 2 ≠ 0 by rw [hblk_new]; omega, Nat.add_sub_cancel, hhalf]
+        rw [hneg, neg_neg]
+      have hsq : stageRoot s (idx.val / (2 * len)) = ρ ^ 2 := by rw [← hhalf, stageRoot_sq hs7 hblk_new_lt]
+      have hw_old' : 2 * len = 256 / 2 ^ s := hw_old
+      simp only [zNttStage, hlo, ↓reduceIte]
+      simp only [ih (by omega) ⟨(idx.val - len) % 256, _⟩, ih (by omega) idx,
+        ← hw_old', hd_lo, hr_lo, hrem_hi, hzeta_eq, hsq, neg_mul, sub_neg_eq_add]
 
-private theorem zPolyNtt_even (f : ZPoly) (p : Fin 128) :
-    zPolyNtt f ⟨2 * p.val, by omega⟩ =
+private theorem zPolyNtt_bit (f : ZPoly) (p : Fin 128) (b : Fin 2) :
+    zPolyNtt f ⟨2 * p.val + b.val, by omega⟩ =
       ∑ m ∈ Finset.range 128,
-        f ⟨(2 * m) % 256, Nat.mod_lt _ (by decide)⟩ * stageRoot 7 p.val ^ m := by
-  have h := zNttPrefix_crt (Nat.le_refl 7) f ⟨2 * p.val, by omega⟩
-  have hw : 256 / 2 ^ 7 = 2 := by decide
-  have hp2 : 2 ^ 7 = 128 := by decide
-  have hdiv : (2 * p.val) / 2 = p.val := by omega
-  have hrem : (2 * p.val) % 2 = 0 := by omega
+        f ⟨(2 * m + b.val) % 256, Nat.mod_lt _ (by decide)⟩ * stageRoot 7 p.val ^ m := by
+  have h := zNttPrefix_crt (Nat.le_refl 7) f ⟨2 * p.val + b.val, by omega⟩
   dsimp only at h
-  rw [zPolyNtt, h, hw, hp2, hdiv, hrem]
-  refine Finset.sum_congr rfl fun m _ => ?_
-  have hm : m * 2 + 0 = 2 * m := by omega
-  rw [hm]
-
-private theorem zPolyNtt_odd (f : ZPoly) (p : Fin 128) :
-    zPolyNtt f ⟨2 * p.val + 1, by omega⟩ =
-      ∑ m ∈ Finset.range 128,
-        f ⟨(2 * m + 1) % 256, Nat.mod_lt _ (by decide)⟩ * stageRoot 7 p.val ^ m := by
-  have h := zNttPrefix_crt (Nat.le_refl 7) f ⟨2 * p.val + 1, by omega⟩
-  have hw : 256 / 2 ^ 7 = 2 := by decide
-  have hp2 : 2 ^ 7 = 128 := by decide
-  have hdiv : (2 * p.val + 1) / 2 = p.val := by omega
-  have hrem : (2 * p.val + 1) % 2 = 1 := by omega
-  dsimp only at h
-  rw [zPolyNtt, h, hw, hp2, hdiv, hrem]
-  refine Finset.sum_congr rfl fun m _ => ?_
-  have hm : m * 2 + 1 = 2 * m + 1 := by omega
-  rw [hm]
+  rw [zPolyNtt, h, show 256 / 2 ^ 7 = 2 by decide, show 2 ^ 7 = 128 by decide,
+    show (2 * p.val + b.val) / 2 = p.val by omega, show (2 * p.val + b.val) % 2 = b.val by omega]
+  exact Finset.sum_congr rfl fun m _ => by rw [show m * 2 + b.val = 2 * m + b.val by omega]
 
 /-! ### Quadratic Ring `Quad γ ≅ ℤ_3329[X]/(X^2 - γ)` for Base-Case Convolution -/
 
@@ -1192,34 +1068,30 @@ private structure Quad (γ : ZMod mlkemQ) where
   re : ZMod mlkemQ
   im : ZMod mlkemQ
 
-private instance instZeroQuad (γ : ZMod mlkemQ) : Zero (Quad γ) := ⟨⟨0, 0⟩⟩
-private instance instOneQuad (γ : ZMod mlkemQ) : One (Quad γ) := ⟨⟨1, 0⟩⟩
-private instance instAddQuad (γ : ZMod mlkemQ) : Add (Quad γ) := ⟨fun x y => ⟨x.re + y.re, x.im + y.im⟩⟩
-private instance instNegQuad (γ : ZMod mlkemQ) : Neg (Quad γ) := ⟨fun x => ⟨-x.re, -x.im⟩⟩
-private instance instSubQuad (γ : ZMod mlkemQ) : Sub (Quad γ) := ⟨fun x y => ⟨x.re - y.re, x.im - y.im⟩⟩
-private instance instMulQuad (γ : ZMod mlkemQ) : Mul (Quad γ) :=
+private instance (γ : ZMod mlkemQ) : Zero (Quad γ) := ⟨⟨0, 0⟩⟩
+private instance (γ : ZMod mlkemQ) : One (Quad γ) := ⟨⟨1, 0⟩⟩
+private instance (γ : ZMod mlkemQ) : Add (Quad γ) := ⟨fun x y => ⟨x.re + y.re, x.im + y.im⟩⟩
+private instance (γ : ZMod mlkemQ) : Neg (Quad γ) := ⟨fun x => ⟨-x.re, -x.im⟩⟩
+private instance (γ : ZMod mlkemQ) : Sub (Quad γ) := ⟨fun x y => ⟨x.re - y.re, x.im - y.im⟩⟩
+private instance (γ : ZMod mlkemQ) : Mul (Quad γ) :=
   ⟨fun x y => ⟨x.re * y.re + γ * (x.im * y.im), x.re * y.im + x.im * y.re⟩⟩
-private instance instNatCastQuad (γ : ZMod mlkemQ) : NatCast (Quad γ) := ⟨fun n => ⟨n, 0⟩⟩
-private instance instIntCastQuad (γ : ZMod mlkemQ) : IntCast (Quad γ) := ⟨fun z => ⟨z, 0⟩⟩
+private instance (γ : ZMod mlkemQ) : NatCast (Quad γ) := ⟨fun n => ⟨n, 0⟩⟩
+private instance (γ : ZMod mlkemQ) : IntCast (Quad γ) := ⟨fun z => ⟨z, 0⟩⟩
 
-private theorem quad_zero_re (γ : ZMod mlkemQ) : (0 : Quad γ).re = 0 := rfl
-private theorem quad_zero_im (γ : ZMod mlkemQ) : (0 : Quad γ).im = 0 := rfl
-private theorem quad_one_re (γ : ZMod mlkemQ) : (1 : Quad γ).re = 1 := rfl
-private theorem quad_one_im (γ : ZMod mlkemQ) : (1 : Quad γ).im = 0 := rfl
-private theorem quad_add_re {γ : ZMod mlkemQ} (x y : Quad γ) : (x + y).re = x.re + y.re := rfl
-private theorem quad_add_im {γ : ZMod mlkemQ} (x y : Quad γ) : (x + y).im = x.im + y.im := rfl
-private theorem quad_neg_re {γ : ZMod mlkemQ} (x : Quad γ) : (-x).re = -x.re := rfl
-private theorem quad_neg_im {γ : ZMod mlkemQ} (x : Quad γ) : (-x).im = -x.im := rfl
-private theorem quad_sub_re {γ : ZMod mlkemQ} (x y : Quad γ) : (x - y).re = x.re - y.re := rfl
-private theorem quad_sub_im {γ : ZMod mlkemQ} (x y : Quad γ) : (x - y).im = x.im - y.im := rfl
-private theorem quad_mul_re {γ : ZMod mlkemQ} (x y : Quad γ) :
-    (x * y).re = x.re * y.re + γ * (x.im * y.im) := rfl
-private theorem quad_mul_im {γ : ZMod mlkemQ} (x y : Quad γ) :
-    (x * y).im = x.re * y.im + x.im * y.re := rfl
-private theorem quad_natCast_re (γ : ZMod mlkemQ) (n : Nat) : (n : Quad γ).re = n := rfl
-private theorem quad_natCast_im (γ : ZMod mlkemQ) (n : Nat) : (n : Quad γ).im = 0 := rfl
-private theorem quad_intCast_re (γ : ZMod mlkemQ) (z : Int) : (z : Quad γ).re = z := rfl
-private theorem quad_intCast_im (γ : ZMod mlkemQ) (z : Int) : (z : Quad γ).im = 0 := rfl
+private theorem quad_zero_re {γ} : (0 : Quad γ).re = 0 := rfl
+private theorem quad_zero_im {γ} : (0 : Quad γ).im = 0 := rfl
+private theorem quad_one_re {γ} : (1 : Quad γ).re = 1 := rfl
+private theorem quad_one_im {γ} : (1 : Quad γ).im = 0 := rfl
+private theorem quad_add_re {γ} (x y : Quad γ) : (x + y).re = x.re + y.re := rfl
+private theorem quad_add_im {γ} (x y : Quad γ) : (x + y).im = x.im + y.im := rfl
+private theorem quad_neg_re {γ} (x : Quad γ) : (-x).re = -x.re := rfl
+private theorem quad_neg_im {γ} (x : Quad γ) : (-x).im = -x.im := rfl
+private theorem quad_mul_re {γ} (x y : Quad γ) : (x * y).re = x.re * y.re + γ * (x.im * y.im) := rfl
+private theorem quad_mul_im {γ} (x y : Quad γ) : (x * y).im = x.re * y.im + x.im * y.re := rfl
+private theorem quad_natCast_re {γ} (n : Nat) : (n : Quad γ).re = n := rfl
+private theorem quad_natCast_im {γ} (n : Nat) : (n : Quad γ).im = 0 := rfl
+private theorem quad_intCast_re {γ} (z : Int) : (z : Quad γ).re = z := rfl
+private theorem quad_intCast_im {γ} (z : Int) : (z : Quad γ).im = 0 := rfl
 
 private instance instCommRingQuad (γ : ZMod mlkemQ) : CommRing (Quad γ) where
   nsmul n x := ⟨n • x.re, n • x.im⟩
@@ -1248,17 +1120,15 @@ private instance instCommRingQuad (γ : ZMod mlkemQ) : CommRing (Quad γ) where
     ext <;> simp [quad_natCast_re, quad_natCast_im, quad_add_re, quad_add_im, quad_one_re, quad_one_im]
   intCast_ofNat n := by ext <;> simp [quad_intCast_re, quad_intCast_im, quad_natCast_re, quad_natCast_im]
   intCast_negSucc n := by
-    ext <;> simp [quad_intCast_re, quad_intCast_im, quad_neg_re, quad_neg_im,
-      quad_natCast_re, quad_natCast_im, Int.cast_negSucc]
+    ext <;> simp [quad_intCast_re, quad_intCast_im, quad_neg_re, quad_neg_im, quad_natCast_re,
+      quad_natCast_im, Int.cast_negSucc]
 
 private def quadConst (γ : ZMod mlkemQ) : ZMod mlkemQ →+* Quad γ where
   toFun c := ⟨c, 0⟩
   map_one' := rfl
   map_mul' a b := by ext <;> simp only [quad_mul_re, quad_mul_im] <;> ring
   map_zero' := rfl
-  map_add' a b := by ext <;> simp [quad_add_re, quad_add_im]
-
-private theorem quadConst_apply (γ c : ZMod mlkemQ) : quadConst γ c = ⟨c, 0⟩ := rfl
+  map_add' _ _ := by ext <;> simp [quad_add_re, quad_add_im]
 
 private def quadX (γ : ZMod mlkemQ) : Quad γ := ⟨0, 1⟩
 
@@ -1266,17 +1136,14 @@ private theorem quadX_sq (γ : ZMod mlkemQ) : quadX γ ^ 2 = ⟨γ, 0⟩ := by
   rw [sq]
   ext <;> simp only [quad_mul_re, quad_mul_im, quadX] <;> ring
 
-private theorem quadX_pow_even (γ : ZMod mlkemQ) (m : Nat) :
-    quadX γ ^ (2 * m) = ⟨γ ^ m, 0⟩ := by
+private theorem quadX_pow_even (γ : ZMod mlkemQ) (m : Nat) : quadX γ ^ (2 * m) = ⟨γ ^ m, 0⟩ := by
   induction m with
   | zero => rfl
   | succ k ih =>
-    have h : 2 * (k + 1) = 2 * k + 2 := by omega
-    rw [h, pow_add, ih, quadX_sq]
+    rw [show 2 * (k + 1) = 2 * k + 2 by omega, pow_add, ih, quadX_sq]
     ext <;> simp only [quad_mul_re, quad_mul_im, pow_succ] <;> ring
 
-private theorem quadX_pow_odd (γ : ZMod mlkemQ) (m : Nat) :
-    quadX γ ^ (2 * m + 1) = ⟨0, γ ^ m⟩ := by
+private theorem quadX_pow_odd (γ : ZMod mlkemQ) (m : Nat) : quadX γ ^ (2 * m + 1) = ⟨0, γ ^ m⟩ := by
   rw [pow_add, pow_one, quadX_pow_even, quadX]
   ext <;> simp only [quad_mul_re, quad_mul_im] <;> ring
 
@@ -1287,59 +1154,49 @@ private theorem evalQuad_eq_zPolyNttPair (f : ZPoly) (p : Fin 128) :
     evalQuad (stageRoot 7 p.val) f =
       ⟨zPolyNtt f ⟨2 * p.val, by omega⟩, zPolyNtt f ⟨2 * p.val + 1, by omega⟩⟩ := by
   set γ := stageRoot 7 p.val
-  have huniv :
-      evalQuad γ f =
-        ∑ k ∈ Finset.range (2 * 128),
-          quadConst γ (f ⟨k % 256, Nat.mod_lt _ (by decide)⟩) * quadX γ ^ k := by
-    unfold evalQuad
-    refine Finset.sum_bij' (fun (i : Fin 256) _ => i.val)
-      (fun k hk => ⟨k, Finset.mem_range.mp hk⟩)
-      (fun i _ => Finset.mem_range.mpr i.isLt)
-      (fun _ _ => Finset.mem_univ _)
-      (fun i _ => by ext; rfl)
-      (fun _ _ => rfl) ?_
-    intro i _
-    have hmod : (⟨i.val % 256, Nat.mod_lt _ (by decide)⟩ : Fin 256) = i := by
-      ext; exact Nat.mod_eq_of_lt i.isLt
-    rw [hmod]
-  rw [huniv, sum_range_even_odd, zPolyNtt_even, zPolyNtt_odd]
+  have huniv : evalQuad γ f =
+      ∑ k ∈ Finset.range (2 * 128),
+        quadConst γ (f ⟨k % 256, Nat.mod_lt _ (by decide)⟩) * quadX γ ^ k := by
+    refine Finset.sum_bij' (fun (i : Fin 256) _ => i.val) (fun k hk => ⟨k, Finset.mem_range.mp hk⟩)
+      (fun i _ => Finset.mem_range.mpr i.isLt) (fun _ _ => Finset.mem_univ _)
+      (fun _ _ => rfl) (fun _ _ => rfl) fun i _ => ?_
+    rw [show (⟨i.val % 256, Nat.mod_lt _ (by decide)⟩ : Fin 256) = i by ext; exact Nat.mod_eq_of_lt i.isLt]
+  rw [huniv, sum_range_even_odd]
+  have he : zPolyNtt f ⟨2 * p.val, by omega⟩ =
+      ∑ m ∈ Finset.range 128, f ⟨(2 * m) % 256, Nat.mod_lt _ (by decide)⟩ * γ ^ m :=
+    zPolyNtt_bit f p 0
+  have ho : zPolyNtt f ⟨2 * p.val + 1, by omega⟩ =
+      ∑ m ∈ Finset.range 128, f ⟨(2 * m + 1) % 256, Nat.mod_lt _ (by decide)⟩ * γ ^ m :=
+    zPolyNtt_bit f p 1
+  rw [he, ho]
+  set sEven := ∑ m ∈ Finset.range 128, f ⟨(2 * m) % 256, Nat.mod_lt _ (by decide)⟩ * γ ^ m
+  set sOdd := ∑ m ∈ Finset.range 128, f ⟨(2 * m + 1) % 256, Nat.mod_lt _ (by decide)⟩ * γ ^ m
   have heven :
       (∑ m ∈ Finset.range 128,
-        quadConst γ (f ⟨(2 * m) % 256, Nat.mod_lt _ (by decide)⟩) * quadX γ ^ (2 * m)) =
-      ⟨∑ m ∈ Finset.range 128, f ⟨(2 * m) % 256, Nat.mod_lt _ (by decide)⟩ * γ ^ m, 0⟩ := by
-    rw [show (⟨∑ m ∈ Finset.range 128, f ⟨(2 * m) % 256, Nat.mod_lt _ (by decide)⟩ * γ ^ m, 0⟩ : Quad γ) =
-        quadConst γ (∑ m ∈ Finset.range 128, f ⟨(2 * m) % 256, Nat.mod_lt _ (by decide)⟩ * γ ^ m) from rfl,
-      map_sum]
-    refine Finset.sum_congr rfl fun m _ => ?_
-    rw [quadX_pow_even]
-    ext <;> simp [quadConst_apply, quad_mul_re, quad_mul_im]
+        quadConst γ (f ⟨(2 * m) % 256, Nat.mod_lt _ (by decide)⟩) * quadX γ ^ (2 * m)) = ⟨sEven, 0⟩ := by
+    rw [show (⟨sEven, 0⟩ : Quad γ) = quadConst γ sEven from rfl, map_sum]
+    exact Finset.sum_congr rfl fun m _ => by
+      rw [quadX_pow_even]
+      ext <;> simp [quadConst, quad_mul_re, quad_mul_im]
   have hodd :
       (∑ m ∈ Finset.range 128,
-        quadConst γ (f ⟨(2 * m + 1) % 256, Nat.mod_lt _ (by decide)⟩) * quadX γ ^ (2 * m + 1)) =
-      ⟨0, ∑ m ∈ Finset.range 128, f ⟨(2 * m + 1) % 256, Nat.mod_lt _ (by decide)⟩ * γ ^ m⟩ := by
-    have hmulX :
-        (⟨0, ∑ m ∈ Finset.range 128, f ⟨(2 * m + 1) % 256, Nat.mod_lt _ (by decide)⟩ * γ ^ m⟩ : Quad γ) =
-          quadConst γ (∑ m ∈ Finset.range 128, f ⟨(2 * m + 1) % 256, Nat.mod_lt _ (by decide)⟩ * γ ^ m) * quadX γ := by
-      rw [quadConst_apply, quadX]
-      ext <;> simp [quad_mul_re, quad_mul_im]
-    rw [hmulX, map_sum, Finset.sum_mul]
-    refine Finset.sum_congr rfl fun m _ => ?_
-    rw [quadX_pow_odd]
-    ext <;> simp [quadConst_apply, quadX, quad_mul_re, quad_mul_im]
+        quadConst γ (f ⟨(2 * m + 1) % 256, Nat.mod_lt _ (by decide)⟩) * quadX γ ^ (2 * m + 1)) = ⟨0, sOdd⟩ := by
+    rw [show (⟨0, sOdd⟩ : Quad γ) = quadConst γ sOdd * quadX γ by
+        ext <;> simp [quadConst, quadX, quad_mul_re, quad_mul_im], map_sum, Finset.sum_mul]
+    exact Finset.sum_congr rfl fun m _ => by
+      rw [quadX_pow_odd]
+      ext <;> simp [quadConst, quadX, quad_mul_re, quad_mul_im]
   rw [heven, hodd]
-  ext <;> simp [quad_add_re, quad_add_im, γ]
+  ext <;> simp [quad_add_re, quad_add_im]
 
 private theorem evalQuad_negacyclicMul (p : Fin 128) (a b : ZPoly) :
     evalQuad (stageRoot 7 p.val) (negacyclicMul a b) =
       evalQuad (stageRoot 7 p.val) a * evalQuad (stageRoot 7 p.val) b := by
   set γ := stageRoot 7 p.val
   have hX256 : quadX γ ^ 256 = -1 := by
-    have h256 : (256 : Nat) = 2 * 128 := rfl
-    rw [h256, quadX_pow_even, stageRoot7_pow_128 p]
+    rw [show (256 : Nat) = 2 * 128 from rfl, quadX_pow_even, stageRoot7_pow_128 p]
     ext <;> simp [quad_neg_re, quad_neg_im, quad_one_re, quad_one_im]
-  unfold evalQuad
-  rw [Finset.sum_mul]
-  simp_rw [Finset.mul_sum]
+  unfold evalQuad; rw [Finset.sum_mul]; simp_rw [Finset.mul_sum]
   have hinner : ∀ i : Fin 256,
       (∑ v : Fin 256, (quadConst γ (a i) * quadX γ ^ i.val) * (quadConst γ (b v) * quadX γ ^ v.val)) =
       ∑ j : Fin 256,
@@ -1349,40 +1206,27 @@ private theorem evalQuad_negacyclicMul (p : Fin 128) (a b : ZPoly) :
     refine Finset.sum_bij'
       (fun (v : Fin 256) _ => ⟨(i.val + v.val) % 256, Nat.mod_lt _ (by decide)⟩)
       (fun (j : Fin 256) _ => ⟨(256 + j.val - i.val) % 256, Nat.mod_lt _ (by decide)⟩)
-      (fun _ _ => Finset.mem_univ _)
-      (fun _ _ => Finset.mem_univ _)
-      (fun v _ => by ext; dsimp; omega)
-      (fun j _ => by ext; dsimp; omega) ?_
-    intro v _
+      (fun _ _ => Finset.mem_univ _) (fun _ _ => Finset.mem_univ _)
+      (fun v _ => by ext; dsimp; omega) (fun j _ => by ext; dsimp; omega) fun v _ => ?_
     dsimp only
     by_cases hsum : i.val + v.val < 256
-    · have hmod : (i.val + v.val) % 256 = i.val + v.val := Nat.mod_eq_of_lt hsum
-      have hij : i.val ≤ (i.val + v.val) % 256 := by omega
-      have hv_eq : (⟨(i.val + v.val) % 256 - i.val, by omega⟩ : Fin 256) = v := by ext; dsimp; omega
-      simp only [hij, ↓reduceDIte, hv_eq]
-      rw [hmod, map_mul, pow_add]
+    · simp only [show i.val ≤ (i.val + v.val) % 256 by omega, ↓reduceDIte,
+        show (⟨(i.val + v.val) % 256 - i.val, by omega⟩ : Fin 256) = v by ext; dsimp; omega]
+      rw [Nat.mod_eq_of_lt hsum, map_mul, pow_add]
       ring
-    · have hij : ¬ (i.val ≤ (i.val + v.val) % 256) := by omega
-      have hv_eq : (⟨256 + (i.val + v.val) % 256 - i.val, by omega⟩ : Fin 256) = v := by
-        ext; dsimp; omega
+    · simp only [show ¬ (i.val ≤ (i.val + v.val) % 256) by omega, ↓reduceDIte,
+        show (⟨256 + (i.val + v.val) % 256 - i.val, by omega⟩ : Fin 256) = v by ext; dsimp; omega]
       have hpow : quadX γ ^ i.val * quadX γ ^ v.val = -(quadX γ ^ ((i.val + v.val) % 256)) := by
-        have hsplit : i.val + v.val = 256 + (i.val + v.val) % 256 := by omega
-        calc quadX γ ^ i.val * quadX γ ^ v.val
-            = quadX γ ^ (i.val + v.val) := (pow_add _ _ _).symm
-          _ = quadX γ ^ 256 * quadX γ ^ ((i.val + v.val) % 256) := by rw [← pow_add, ← hsplit]
-          _ = (-1) * quadX γ ^ ((i.val + v.val) % 256) := by rw [hX256]
-          _ = -(quadX γ ^ ((i.val + v.val) % 256)) := by ring
-      simp only [hij, ↓reduceDIte, hv_eq]
+        conv_lhs => rw [← pow_add, show i.val + v.val = 256 + (i.val + v.val) % 256 by omega, pow_add, hX256]
+        ring
       rw [map_neg, map_mul]
-      calc quadConst γ (a i) * quadX γ ^ i.val * (quadConst γ (b v) * quadX γ ^ v.val)
-          = quadConst γ (a i) * quadConst γ (b v) * (quadX γ ^ i.val * quadX γ ^ v.val) := by ring
-        _ = quadConst γ (a i) * quadConst γ (b v) * -(quadX γ ^ ((i.val + v.val) % 256)) := by rw [hpow]
-        _ = -(quadConst γ (a i) * quadConst γ (b v)) * quadX γ ^ ((i.val + v.val) % 256) := by ring
-  simp_rw [hinner]
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  unfold negacyclicMul
-  rw [map_sum, Finset.sum_mul]
+      calc (quadConst γ (a i) * quadX γ ^ i.val) * (quadConst γ (b v) * quadX γ ^ v.val)
+          = (quadConst γ (a i) * quadConst γ (b v)) * (quadX γ ^ i.val * quadX γ ^ v.val) := by ring
+        _ = -(quadConst γ (a i) * quadConst γ (b v)) * quadX γ ^ ((i.val + v.val) % 256) := by
+          rw [hpow]
+          ring
+  simp_rw [hinner]; rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun j _ => by unfold negacyclicMul; rw [map_sum, Finset.sum_mul]
 
 private def zPolyNttMul (f g : ZPoly) : ZPoly :=
   fun idx =>
@@ -1436,10 +1280,16 @@ private theorem zPolyNtt_negacyclicMul (a b : ZPoly) :
   rw [evalQuad_eq_zPolyNttPair, evalQuad_eq_zPolyNttPair, evalQuad_eq_zPolyNttPair] at heval
   dsimp only [zPolyNttMul]
   by_cases hpar : idx.val % 2 = 0
-  · have hidx_eq : idx = ⟨2 * p.val, by omega⟩ := by ext; dsimp [p]; omega
+  · have hidx_eq : idx = ⟨2 * p.val, by omega⟩ := by
+      ext
+      dsimp [p]
+      omega
     simp only [hpar, ↓reduceIte]
     exact (congrArg (zPolyNtt (negacyclicMul a b)) hidx_eq).trans (congrArg Quad.re heval)
-  · have hidx_eq : idx = ⟨2 * p.val + 1, by omega⟩ := by ext; dsimp [p]; omega
+  · have hidx_eq : idx = ⟨2 * p.val + 1, by omega⟩ := by
+      ext
+      dsimp [p]
+      omega
     simp only [hpar, ↓reduceIte]
     exact (congrArg (zPolyNtt (negacyclicMul a b)) hidx_eq).trans (congrArg Quad.im heval)
 
@@ -1473,37 +1323,34 @@ theorem toZPoly_polyInvNtt_polyAdd {a b : Poly} (ha : IsCanonicalPoly a) (hb : I
   ring
 
 theorem toZPoly_polyNtt_zeroPoly : toZPoly (polyNtt zeroPoly) = 0 := by
-  rw [toZPoly_polyNtt_eq zeroPoly_isCanonical.1, toZPoly_zeroPoly]
-  have h0 : (0 : ZPoly) = (0 : ZMod mlkemQ) • (0 : ZPoly) := by funext i; simp
-  rw [h0, zPolyNtt, zNttPrefix_smul]
+  rw [toZPoly_polyNtt_eq zeroPoly_isCanonical.1, toZPoly_zeroPoly,
+    show (0 : ZPoly) = (0 : ZMod mlkemQ) • (0 : ZPoly) by funext i; simp, zPolyNtt, zNttPrefix_smul]
   funext i
   simp
 
 theorem toZPoly_polyInvNtt_zeroPoly : toZPoly (polyInvNtt zeroPoly) = 0 := by
-  rw [toZPoly_polyInvNtt_eq zeroPoly_isCanonical, toZPoly_zeroPoly]
-  have h0 : (0 : ZPoly) = (0 : ZMod mlkemQ) • (0 : ZPoly) := by funext i; simp
+  rw [toZPoly_polyInvNtt_eq zeroPoly_isCanonical, toZPoly_zeroPoly,
+    show (0 : ZPoly) = (0 : ZMod mlkemQ) • (0 : ZPoly) by funext i; simp]
   funext i
-  rw [zPolyInvNtt, h0, zInvNttSuffix_smul]
+  rw [zPolyInvNtt, zInvNttSuffix_smul]
   simp
 
 theorem toZPoly_polyNtt_polySub {a b : Poly} (ha : a.size = 256) (hb : b.size = 256) :
     toZPoly (polyNtt (polySub a b)) = toZPoly (polyNtt a) - toZPoly (polyNtt b) := by
   rw [toZPoly_polyNtt_eq (polySub_isCanonical a b).1, toZPoly_polyNtt_eq ha,
-    toZPoly_polyNtt_eq hb, toZPoly_polySub, sub_eq_add_neg]
-  have hneg : -toZPoly b = (-1 : ZMod mlkemQ) • toZPoly b := by
-    funext i; simp
-  rw [hneg, zPolyNtt, zNttPrefix_add, zNttPrefix_smul]
+    toZPoly_polyNtt_eq hb, toZPoly_polySub, sub_eq_add_neg,
+    show -toZPoly b = (-1 : ZMod mlkemQ) • toZPoly b by funext i; simp,
+    zPolyNtt, zNttPrefix_add, zNttPrefix_smul]
   funext i
   simp [zPolyNtt, sub_eq_add_neg]
 
 theorem toZPoly_polyInvNtt_polySub {a b : Poly} (ha : IsCanonicalPoly a) (hb : IsCanonicalPoly b) :
     toZPoly (polyInvNtt (polySub a b)) = toZPoly (polyInvNtt a) - toZPoly (polyInvNtt b) := by
   rw [toZPoly_polyInvNtt_eq (polySub_isCanonical a b), toZPoly_polyInvNtt_eq ha,
-    toZPoly_polyInvNtt_eq hb, toZPoly_polySub, sub_eq_add_neg]
-  have hneg : -toZPoly b = (-1 : ZMod mlkemQ) • toZPoly b := by
-    funext i; simp
+    toZPoly_polyInvNtt_eq hb, toZPoly_polySub, sub_eq_add_neg,
+    show -toZPoly b = (-1 : ZMod mlkemQ) • toZPoly b by funext i; simp]
   funext i
-  rw [zPolyInvNtt, hneg, zInvNttSuffix_add, zInvNttSuffix_smul]
+  rw [zPolyInvNtt, zInvNttSuffix_add, zInvNttSuffix_smul]
   simp only [zPolyInvNtt, Pi.add_apply, Pi.smul_apply, smul_eq_mul, Pi.sub_apply]
   ring
 

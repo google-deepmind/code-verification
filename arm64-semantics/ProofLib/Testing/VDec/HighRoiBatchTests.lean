@@ -46,7 +46,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.HighRoiBatch
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 /-! ## Shared Generic Fixtures -/
 
@@ -185,7 +185,7 @@ private theorem evalMonadicFuel_materialized_test (callees : CalleeEnv) :
         rw [hzero, BitVec.add_zero]; simp [MemWidth.bytes, hlen0])]
       have hzero : BitVec.ofInt 64 0 = 0#64 := rfl
       rw [hzero, BitVec.add_zero]
-      simp [Carbon.Pure.readSlice, ← hlen0]
+      simp [AtomSep.Pure.readSlice, ← hlen0]
     · simp only [MProg.ret_bind, envGetList, envGet, decodeLoadVal]
       have hm : AllocaRegionsMatch ab [8] (allocasInitToRWRegions ab [bs0] 0 ++ []) :=
         AllocaRegionsMatch_allocasInitToRWRegions ab [] (allocas := [8]) (bss := [bs0]) ⟨hlen0, trivial⟩
@@ -208,7 +208,7 @@ private theorem liftFnAtom_monadic_ctx_alloca_materialized_test
     (honly : OnlyArgsRets 1 1 abiSpec)
     (hnonnull : hints.layout.allAllocasNonNull = true)
     (halign : hints.layout.allAllocasAligned8 = true)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr)
     (hpre : ∀ rb, ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn [] ∗ regionsOwn [] ∗ emp))
     (hmprog : ∀ rb ab bss, AllocaBaseOk fn.allocas ab → AllocasBytesMatch fn.allocas bss →
@@ -235,14 +235,14 @@ private theorem rwRegions_multi_stepping_test
     (hlen2 : 32 ≤ bs2.length) (hpatch : patch.length = 8)
     (ro : List ReadRegion) :
     readRWRegions [RWRegion.init a1 bs1, RWRegion.init a2 bs2] a2 .X64 =
-      .hit (Carbon.Pure.readSlice bs2 0 8) ∧
+      .hit (AtomSep.Pure.readSlice bs2 0 8) ∧
     readRWRegions16 [RWRegion.init a1 bs1, RWRegion.init a2 bs2] a2 =
-      .hit (Carbon.Pure.readSlice bs2 0 16) ∧
+      .hit (AtomSep.Pure.readSlice bs2 0 16) ∧
     readRWRegions32 [RWRegion.init a1 bs1, RWRegion.init a2 bs2] a2 =
-      .hit (Carbon.Pure.readSlice bs2 0 32) ∧
+      .hit (AtomSep.Pure.readSlice bs2 0 32) ∧
     writeRWRegions [RWRegion.init a1 bs1, RWRegion.init a2 bs2] a2 patch =
-      some [RWRegion.init a1 bs1, RWRegion.init a2 (Carbon.Pure.writeSlice bs2 0 patch)] ∧
-    readStateMem16 ro [RWRegion.init a2 bs2] a2 = some (Carbon.Pure.readSlice bs2 0 16) := by
+      some [RWRegion.init a1 bs1, RWRegion.init a2 (AtomSep.Pure.writeSlice bs2 0 patch)] ∧
+    readStateMem16 ro [RWRegion.init a2 bs2] a2 = some (AtomSep.Pure.readSlice bs2 0 16) := by
   have ha1 : (RWRegion.init a1 bs1).1.toNat + (RWRegion.init a1 bs1).2.length ≤ 2 ^ 64 := by
     simp only [RWRegion.init, List.length_map]; exact h1
   have ha2_8 : a2.toNat + (MemWidth.X64).bytes ≤ 2 ^ 64 := by simp [MemWidth.bytes]; omega
@@ -284,9 +284,9 @@ private theorem readRWRegions_init_and_miss_cons_test
     (a1 a2 : BitVec 64) (bs1 bs2 : List (BitVec 8))
     (hmiss : ¬ ((a2 - a1).toNat + 16 ≤ bs1.length))
     (h2 : 16 ≤ bs2.length) :
-    readRWRegions [RWRegion.init a2 bs2] a2 .X64 = .hit (Carbon.Pure.readSlice bs2 0 8) ∧
+    readRWRegions [RWRegion.init a2 bs2] a2 .X64 = .hit (AtomSep.Pure.readSlice bs2 0 8) ∧
     readRWRegions16 [RWRegion.init a1 bs1, RWRegion.init a2 bs2] a2 =
-      .hit (Carbon.Pure.readSlice bs2 0 16) := by
+      .hit (AtomSep.Pure.readSlice bs2 0 16) := by
   constructor
   · rw [readRWRegions_init]; simp [MemWidth.bytes]; omega
   · rw [readRWRegions16_miss_cons (by simp only [RWRegion.init, List.length_map]; exact hmiss)]
@@ -309,8 +309,8 @@ private theorem ro_consistent_and_mprog_load_ro_test
         MProg.ret (b8, b16, b4))
       [RWRegion.init rwAddr rwBs] (ptsTo bufAddr dq bufBs ∗ R)
       (fun res rw' =>
-        ⌜res = (Carbon.Pure.readSlice bufBs 0 8, Carbon.Pure.readSlice bufBs 0 16,
-                Carbon.Pure.readSlice bufBs 0 4)⌝ ∗
+        ⌜res = (AtomSep.Pure.readSlice bufBs 0 8, AtomSep.Pure.readSlice bufBs 0 16,
+                AtomSep.Pure.readSlice bufBs 0 4)⌝ ∗
         rwRegionsOwn rw' ∗ regionsOwn [(vtAddr, .discarded, vtBs), (bufAddr, dq, bufBs)] ∗
         ptsTo bufAddr dq bufBs ∗ R) := by
   apply MProgOk.extract_ro_consistent
@@ -334,7 +334,7 @@ private theorem readStateMem_ro_and_va_bound_test
     (hno : ∀ r ∈ rw, ¬ ((addr - r.1).toNat + 8 ≤ r.2.length))
     (hbnd : (addr - roBase).toNat + 8 ≤ roBs.length) :
     readStateMem ((roBase, roBs) :: roRest) rw addr .X64 =
-      some (Carbon.Pure.readSlice roBs (addr - roBase).toNat 8) ∧
+      some (AtomSep.Pure.readSlice roBs (addr - roBase).toNat 8) ∧
     (ptsTo roBase dq roBs ⊢ ⌜roBase.toNat + roBs.length ≤ USER_VA_LIMIT⌝ ∗ ptsTo roBase dq roBs) :=
   ⟨readStateMem_ro_of_noOverlap (w := .X64) hno hbnd, ptsTo_extract_va_bound hpos⟩
 
@@ -383,7 +383,7 @@ private theorem liftFnAtom_disjoint_and_alloca_va_tests
     (hentryBin : sp0AllocaHints.blockIns[m.entry]? = some entryBin)
     (hlocs : entryBin.ssaLocs = abiEntryLocs 1)
     (hnoAllocas : fn.allocas = [])
-    (hcallees : CalleeAbiEnv onExit atom pl ctx 0 m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx 0 m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hcallAddr : CalleeAddrOk onExit ctx 0 callees.hasCallAddr)
     (hstack : abiSpec.stackNeed = 32 + 0)
     (honly : OnlyArgsRets 1 1 abiSpec)
@@ -460,7 +460,7 @@ private theorem mprog_mono_bupd_autofocus_test (callees : CalleeEnv)
     F1 ∗ F2 ∗ ptsToUninit p1 8 ∗ ptsToU32 p2 .full v2 ∗ ptsToU64 p3 .full 7#64 ∗
       ptsToU64 p4 .full (v4a + 1#64) ∗ ptsToU64 (p4 + 8#64) .full (v4b + 2#64))
   · exact Entails.trans (by sep_perm)
-      ((sepConj_mono (ptsToU64_to_uninit p1 9#64) Entails.rfl).trans
+      ((sepConj_mono (VDec.IR.ptsToU64_to_uninit p1 9#64) Entails.rfl).trans
         ((bupd_frame_r _ _).trans (bupd_mono (by sep_perm))))
   · apply mprog_ret_frame
     exact Entails.rfl
@@ -546,7 +546,7 @@ private theorem large_mcs_65488_regression_test
     (hlocs : entryBin.ssaLocs = abiEntryLocs 1)
     (hstack : abiSpec.stackNeed = 32 + 65488)
     (honly : OnlyArgsRets 1 1 abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx 65488 m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx 65488 m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hcallAddr : CalleeAddrOk onExit ctx 65488 callees.hasCallAddr)
     (hir : IRFnOkAlloca fn callees (abiCallSpec 1 1 abiSpec))
     (hpre : ∀ rb, abiSpec.pre rb ⊢ |==> (rwRegionsOwn [] ∗ regionsOwn [] ∗ emp))
@@ -769,7 +769,7 @@ private def sampleHighBlk (base : BitVec 64) (ro : List ReadRegion) (rw : List R
 
 private theorem vdec_step_blk_have_test (base : BitVec 64) (bs : List (BitVec 8))
     (ro : List ReadRegion) (hlen : 16 ≤ bs.length) :
-    sampleHighBlk base ro [RWRegion.init base bs] = some (Carbon.Pure.readSlice bs 8 8) := by
+    sampleHighBlk base ro [RWRegion.init base bs] = some (AtomSep.Pure.readSlice bs 8 8) := by
   vdec_step_blk [sampleHighBlk]
   rw [readStateMem_rw_hit]
   rw [readRWRegions_init_hit (by

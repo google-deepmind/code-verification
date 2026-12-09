@@ -42,6 +42,9 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 open Symbolic.Swarm.TRREF.GrowthRecord (DRCaps extLen_add_pq_le_encodeRecord extLen_decrypt_le
   encodeRecord_lt_of_growth)
 
+open DY.Libsignal.Refinement (sha256CompressFunction)
+open Symbolic.Swarm.TRREF.SpqrSemOf (spqrModelOf)
+
 /-- Projection of an `SpqrModel` to `CryptoGames.LibsignalSession.Spqr`. -/
 @[expose] def pureSpqr (M : SpqrModel) : Spqr (List (BitVec 8)) (List (BitVec 8)) :=
   ⟨fun _ _ => [], M.send, M.recv, M.sendPanics, M.recvPanics⟩
@@ -59,27 +62,22 @@ theorem pq_length_le_encodeRecord_pure (s : Session (List (BitVec 8))) :
 theorem pq_length_lt_of_hrec_pure (sess : Session (List (BitVec 8)))
     (hrec : (encodeRecord ⟨some sess⟩).length < 2 ^ 32 - 2 ^ 20) :
     sess.state.pqRatchetState.length < 2 ^ 32 :=
-  Nat.lt_of_le_of_lt (pq_length_le_encodeRecord_pure sess)
-    (Nat.lt_of_lt_of_le hrec (Nat.sub_le _ _))
+  Nat.lt_of_le_of_lt (pq_length_le_encodeRecord_pure sess) (Nat.lt_of_lt_of_le hrec (Nat.sub_le _ _))
 
 /-- One successful `recv` step at `spqrModelOf i` preserves `SpqrOooBounded` and grows the PQ
 state by at most `2^17` bytes. -/
 theorem spqrModelOf_recv_growth_pure (i : ExternInterpretation) (pq m pq' : List (BitVec 8))
-    (salt : CryptoGames.HKDF.Salt)
-    (hb : SpqrOooBounded pq) (hlen : pq.length < 2 ^ 32)
-    (h : (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf i)).recv pq m = .ok (pq', salt)) :
+    (salt : CryptoGames.HKDF.Salt) (hb : SpqrOooBounded pq) (hlen : pq.length < 2 ^ 32)
+    (h : (pureSpqr (spqrModelOf i)).recv pq m = .ok (pq', salt)) :
     SpqrOooBounded pq' ∧ pq'.length ≤ pq.length + 2 ^ 17 := by
-  change (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf i).recv pq m = .ok (pq', salt) at h
-  unfold Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf Symbolic.Swarm.TRREF.SpqrSemOf.spqrV1WithMac
-    CryptoVerification.LibsignalSpqrV1.toSpqrModel at h
+  change (spqrModelOf i).recv pq m = .ok (pq', salt) at h
+  unfold spqrModelOf Symbolic.Swarm.TRREF.SpqrSemOf.spqrV1WithMac CryptoVerification.LibsignalSpqrV1.toSpqrModel at h
   dsimp only at h
-  cases hr : CryptoVerification.LibsignalSpqrV1.recv
-      (Symbolic.Swarm.TRREF.SpqrSemOf.spqrDepsWithMac
-        (DY.Libsignal.Refinement.sha256CompressFunction i)
+  cases hr : CryptoVerification.LibsignalSpqrV1.recv (Symbolic.Swarm.TRREF.SpqrSemOf.spqrDepsWithMac
+        (sha256CompressFunction i)
         (Symbolic.Swarm.TRREF.SpqrSemOf.mlkemOf i)
         (Symbolic.Swarm.TRREF.SpqrSemOf.hmacFnOf i))
-      (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith
-        (DY.Libsignal.Refinement.sha256CompressFunction i))
+      (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith (sha256CompressFunction i))
       pq m with
   | error e =>
     rw [hr] at h
@@ -93,42 +91,33 @@ theorem spqrModelOf_recv_growth_pure (i : ExternInterpretation) (pq m pq' : List
       | none => intro h; cases h
       | some s => intro h; cases h; rfl
     subst hst
-    have hB : Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvB
-        (DY.Libsignal.Refinement.sha256CompressFunction i)
+    have hB : Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvB (sha256CompressFunction i)
         (Symbolic.Swarm.TRREF.SpqrSemOf.mlkemOf i)
         (Symbolic.Swarm.TRREF.SpqrSemOf.hmacFnOf i) pq m = some (r.state, r.key) := by
-      simp only [Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvB,
-        Symbolic.Swarm.TRREF.SpqrSemOf.spqrV1RecvWithMac,
+      simp only [Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvB, Symbolic.Swarm.TRREF.SpqrSemOf.spqrV1RecvWithMac,
         CryptoVerification.LibsignalSpqrV1.toSpqrRecvModel, hr]
     exact Symbolic.Swarm.TRREF.GrowthRecvPure.spqr_recv_growth _ _ _ pq m r.state r.key hb hlen hB
 
 /-- Polymorphic post-state characterization of `storedSession` after `messageDecryptSignalW`. -/
 theorem storedSession_decryptW_post_pure {Addr Key : Type} (C : Crypto) (W : AesW)
     (spqr : Spqr (List (BitVec 8)) Key) (ser : Addr → Addr → Option (List (BitVec 8)))
-    (msg : SignalMessage) (rem loc : Addr) (coins : BitVec 256)
-    (sess : Session (List (BitVec 8))) :
-    storedSession sess (messageDecryptSignalW C W spqr ser (inMemAnswers sess) msg rem loc coins).2
-      = sess ∨
-      ∃ (st' : SessionState (List (BitVec 8))) (salt : CryptoGames.HKDF.Salt),
-        storedSession sess
+    (msg : SignalMessage) (rem loc : Addr) (coins : BitVec 256) (sess : Session (List (BitVec 8))) :
+    storedSession sess (messageDecryptSignalW C W spqr ser (inMemAnswers sess) msg rem loc coins).2 = sess ∨
+      ∃ (st' : SessionState (List (BitVec 8))) (salt : CryptoGames.HKDF.Salt), storedSession sess
             (messageDecryptSignalW C W spqr ser (inMemAnswers sess) msg rem loc coins).2 =
           { sess with state := st', pendingPreKey := none, pendingKyberPreKey := none } ∧
         spqr.recv sess.state.pqRatchetState msg.pqRatchet = .ok (st'.pqRatchetState, salt) ∧
         ((∀ c ∈ sess.state.receiverChains, c.messageKeys.length ≤ maxMessageKeys) →
           ∀ c ∈ st'.receiverChains, c.messageKeys.length ≤ maxMessageKeys) ∧
         (SeedsLen32 sess.state → SeedsLen32 st') ∧
-        (sess.state.receiverChains.length ≤ maxReceiverChains →
-          st'.receiverChains.length ≤ maxReceiverChains) := by
+        (sess.state.receiverChains.length ≤ maxReceiverChains → st'.receiverChains.length ≤ maxReceiverChains) := by
   rcases Proofs.libsignal.SR.MsgX.TopPure.storedSession_decryptW_cases C W spqr ser
       msg rem loc coins sess with h | ⟨pt, st', htr, h⟩
   · exact Or.inl h
   · right
-    obtain ⟨_, _, _, newPq, salt, -, -, hspqr, -, hst', -⟩ :=
-      Proofs.libsignal.RngG.R3.decryptW_ok_branch htr
-    obtain ⟨-, -, -, hSeeds, -, hLe, -, -⟩ :=
-      Proofs.libsignal.RngG.R3.tryDecryptFromRecordW_ok_state_props htr
-    refine ⟨st', salt, h, ?_,
-      fun hMk => Proofs.libsignal.SR.MsgX.TopPure.msgKeysLe_of_tryDecryptFromRecordW hMk htr,
+    obtain ⟨_, _, _, newPq, salt, -, -, hspqr, -, hst', -⟩ := Proofs.libsignal.RngG.R3.decryptW_ok_branch htr
+    obtain ⟨-, -, -, hSeeds, -, hLe, -, -⟩ := Proofs.libsignal.RngG.R3.tryDecryptFromRecordW_ok_state_props htr
+    refine ⟨st', salt, h, ?_, fun hMk => Proofs.libsignal.SR.MsgX.TopPure.msgKeysLe_of_tryDecryptFromRecordW hMk htr,
       hSeeds, hLe⟩
     rw [hst']
     exact hspqr
@@ -137,21 +126,17 @@ theorem storedSession_decryptW_post_pure {Addr Key : Type} (C : Crypto) (W : Aes
 `pureSpqr (spqrModelOf i)`. -/
 theorem encodeRecord_storedSession_decryptW_lt_pure {Addr : Type} (C : Crypto) (W : AesW)
     (i : ExternInterpretation) (ser : Addr → Addr → Option (List (BitVec 8)))
-    (msg : SignalMessage) (rem loc : Addr) (coins : BitVec 256)
-    (sess : Session (List (BitVec 8)))
+    (msg : SignalMessage) (rem loc : Addr) (coins : BitVec 256) (sess : Session (List (BitVec 8)))
     (hcaps : DRCaps sess) (hooo : SpqrOooBounded sess.state.pqRatchetState)
     (hrec : (encodeRecord ⟨some sess⟩).length < 2 ^ 32 - 2 ^ 20) :
-    (encodeRecord ⟨some (storedSession sess
-      (messageDecryptSignalW C W (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf i)) ser
+    (encodeRecord ⟨some (storedSession sess (messageDecryptSignalW C W (pureSpqr (spqrModelOf i)) ser
         (inMemAnswers sess) msg rem loc coins).2)⟩).length < 2 ^ 32 := by
-  rcases storedSession_decryptW_post_pure C W
-      (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf i)) ser msg rem loc coins sess with
+  rcases storedSession_decryptW_post_pure C W (pureSpqr (spqrModelOf i)) ser msg rem loc coins sess with
     h | ⟨st', salt, h, hrecv, hMk, hSeeds, hLe⟩
   · rw [h]
     exact Nat.lt_of_lt_of_le hrec (Nat.sub_le _ _)
   · rw [h]
-    have hgrow := (spqrModelOf_recv_growth_pure i _ _ _ salt hooo
-      (pq_length_lt_of_hrec_pure sess hrec) hrecv).2
+    have hgrow := (spqrModelOf_recv_growth_pure i _ _ _ salt hooo (pq_length_lt_of_hrec_pure sess hrec) hrecv).2
     refine encodeRecord_lt_of_growth sess
       { sess with state := st', pendingPreKey := none, pendingKyberPreKey := none } ?_
       (extLen_decrypt_le sess st') hgrow hrec
@@ -164,15 +149,11 @@ theorem encodeRecord_storedSession_decryptW_lt_pure {Addr : Type} (C : Crypto) (
 `pureSpqr (spqrModelOf i)`. -/
 theorem spqrOooBounded_storedSession_decryptW_pure {Addr : Type} (C : Crypto) (W : AesW)
     (i : ExternInterpretation) (ser : Addr → Addr → Option (List (BitVec 8)))
-    (msg : SignalMessage) (rem loc : Addr) (coins : BitVec 256)
-    (sess : Session (List (BitVec 8)))
-    (hooo : SpqrOooBounded sess.state.pqRatchetState)
-    (hlen : sess.state.pqRatchetState.length < 2 ^ 32) :
-    SpqrOooBounded (storedSession sess
-      (messageDecryptSignalW C W (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf i)) ser
+    (msg : SignalMessage) (rem loc : Addr) (coins : BitVec 256) (sess : Session (List (BitVec 8)))
+    (hooo : SpqrOooBounded sess.state.pqRatchetState) (hlen : sess.state.pqRatchetState.length < 2 ^ 32) :
+    SpqrOooBounded (storedSession sess (messageDecryptSignalW C W (pureSpqr (spqrModelOf i)) ser
         (inMemAnswers sess) msg rem loc coins).2).state.pqRatchetState := by
-  rcases storedSession_decryptW_post_pure C W
-      (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf i)) ser msg rem loc coins sess with
+  rcases storedSession_decryptW_post_pure C W (pureSpqr (spqrModelOf i)) ser msg rem loc coins sess with
     h | ⟨st', salt, h, hrecv, -, -, -⟩
   · rw [h]; exact hooo
   · rw [h]; exact (spqrModelOf_recv_growth_pure i _ _ _ salt hooo hlen hrecv).1

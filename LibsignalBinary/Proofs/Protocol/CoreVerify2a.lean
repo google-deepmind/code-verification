@@ -41,7 +41,7 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.CoreVerify2a
 
 open Arm64
-open Carbon (SepProp Dfrac AbiSpec ptsTo)
+open AtomSep (SepProp Dfrac AbiSpec ptsTo)
 open VerifiedLibraries.Common (
   edOrderL leBytesToNat natToLeBytes
   edBasepoint edAdd edNeg edSmul encodeEd fpInv recoverXEven
@@ -170,21 +170,7 @@ trailing `< 128`-byte buffer `rem`, and total streamed byte count `totalBytes`. 
     PublicKeyAt pkPtr dqPk pk ∗ ptsTo msgPtr dqMsg msgBs ∗ ptsTo sigPtr dqSig sigBs ∗
     heap pa sa
 
-@[simp] theorem publicKeyVerifySigSpec_frameX16
-    (sigVerify : PublicKey → List (BitVec 8) → List (BitVec 8) → Bool)
-    (heap : Nat → Nat → SepProp)
-    (pkPtr msgPtr sigPtr : BitVec 64) (dqPk dqMsg dqSig : Dfrac)
-    (pk : PublicKey) (msgBs sigBs : List (BitVec 8)) (pa sa sn : Nat) :
-    (publicKeyVerifySigSpec sigVerify heap pkPtr msgPtr sigPtr dqPk dqMsg dqSig pk msgBs sigBs pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem publicKeyVerifySigSpec_frameX30
-    (sigVerify : PublicKey → List (BitVec 8) → List (BitVec 8) → Bool)
-    (heap : Nat → Nat → SepProp)
-    (pkPtr msgPtr sigPtr : BitVec 64) (dqPk dqMsg dqSig : Dfrac)
-    (pk : PublicKey) (msgBs sigBs : List (BitVec 8)) (pa sa sn : Nat) :
-    (publicKeyVerifySigSpec sigVerify heap pkPtr msgPtr sigPtr dqPk dqMsg dqSig pk msgBs sigBs pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames publicKeyVerifySigSpec
 
 /-- `PublicKey::verify_signature_for_multipart_message` on a 1-element `&[msg]` slice array at
 `partsPtr` (`x2 = 1#64`, `stackNeed := 1248 + 8192`). -/
@@ -210,19 +196,7 @@ trailing `< 128`-byte buffer `rem`, and total streamed byte count `totalBytes`. 
       (Arm64.leBytes64 msgPtr ++ Arm64.leBytes64 (BitVec.ofNat 64 msgBs.length)) ∗
     ptsTo msgPtr dqMsg msgBs ∗ ptsTo sigPtr dqSig sigBs ∗ sha512Inv
 
-@[simp] theorem publicKeyVerifySigMultipart1Spec_frameX16 (sha512Inv : SepProp)
-    (pkPtr partsPtr msgPtr sigPtr : BitVec 64) (dqPk dqParts dqMsg dqSig : Dfrac)
-    (pk : PublicKey) (msgBs sigBs : List (BitVec 8)) :
-    (publicKeyVerifySigMultipart1Spec sha512Inv pkPtr partsPtr msgPtr sigPtr
-      dqPk dqParts dqMsg dqSig pk msgBs sigBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem publicKeyVerifySigMultipart1Spec_frameX30 (sha512Inv : SepProp)
-    (pkPtr partsPtr msgPtr sigPtr : BitVec 64) (dqPk dqParts dqMsg dqSig : Dfrac)
-    (pk : PublicKey) (msgBs sigBs : List (BitVec 8)) :
-    (publicKeyVerifySigMultipart1Spec sha512Inv pkPtr partsPtr msgPtr sigPtr
-      dqPk dqParts dqMsg dqSig pk msgBs sigBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames publicKeyVerifySigMultipart1Spec
 
 /-! ## 3. Pure SHA-512 Streaming, Padding, & Bitwise Lemmas -/
 

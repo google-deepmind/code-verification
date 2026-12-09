@@ -39,9 +39,9 @@ namespace VerifiedLibraries.FrcCli
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.Pure
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.Pure
+open AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 /-- Pure symbol-resolution and veneer-absence side conditions for `mainAtom` and its `FrcCli`
@@ -117,29 +117,7 @@ def frcMainModeSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (⌜(rb'.x0.truncate 32).signExtend 64 = 2#64 ∧ maxIn < stdin.length⌝ ∗
       stdoutStream [])
 
-theorem frcMainModeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {maxIn maxOut : Nat}
-    (m : MallocngIface onExit pl) (stdio : FrcStdioIface onExit pl)
-    (codec : FrcCCodecIface onExit pl maxIn maxOut)
-    (arg1 stdin : List (BitVec 8)) (argv1Ptr : BitVec 64)
-    (physInit slotsInit : Nat)
-    (acceptPred : List (BitVec 8) → List (BitVec 8) → Prop)
-    (rejectPred : List (BitVec 8) → Prop) :
-    (frcMainModeSpec m stdio codec arg1 stdin argv1Ptr physInit slotsInit
-      acceptPred rejectPred).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem frcMainModeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {maxIn maxOut : Nat}
-    (m : MallocngIface onExit pl) (stdio : FrcStdioIface onExit pl)
-    (codec : FrcCCodecIface onExit pl maxIn maxOut)
-    (arg1 stdin : List (BitVec 8)) (argv1Ptr : BitVec 64)
-    (physInit slotsInit : Nat)
-    (acceptPred : List (BitVec 8) → List (BitVec 8) → Prop)
-    (rejectPred : List (BitVec 8) → Prop) :
-    (frcMainModeSpec m stdio codec arg1 stdin argv1Ptr physInit slotsInit
-      acceptPred rejectPred).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames frcMainModeSpec
 
 /-- Combined persistent context for `mainAtom` and all its callees. -/
 def FrcMainFullCtx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

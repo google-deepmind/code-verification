@@ -1,6 +1,6 @@
 # Synthetic Bug-Injection Mutants
 
-In addition to the two historical `libsignal` bugs ([`../../Historical/README.md`](../../Historical/README.md)),
+In addition to the four historical `libsignal` bugs ([`../../Historical/README.md`](../../Historical/README.md)),
 this directory contains **17 synthetic regression mutants** registered in [`bugs.toml`](bugs.toml).
 Each mutant is a forward Rust patch against `libsignal v0.105.4` (or `libsignal-session`'s CLI
 wrapper via `cli_patch` or `patch_target = "libsignal-session"`) stored under
@@ -277,10 +277,11 @@ A separate boundary case `synthetic-spqr-key-drop` (not part of the 17 mutants a
 `MessageKeyGenerator::generate_keys` to discard the Sparse Post-Quantum Ratchet (`spqr`) message
 key `pqr_key` and call `MessageKeys::derive_keys(&seed, None, counter)`. `SignalSessionSecure`
 ([`Symbolic/Specifications/Security/Binary.lean`](../../../Symbolic/Specifications/Security/Binary.lean))
-constructs `OpaqueSymbolSemantics` via `withRealSpqr interp T` (`T : SetupSymbolSemantics` in
-[`Symbolic/Specifications/Refinement/ElfBinding.lean`](../../../Symbolic/Specifications/Refinement/ElfBinding.lean)),
-setting all seven SPQR fields to the real SPQR V1 semantics (`realSpqr*`) and `vk` to
-`pubBytes interp`; byte-accurate SPQR V1 functional correctness and post-quantum game security of
-the `libsignal-cli` ELF (including mixing `pqr_key` into `MessageKeys::derive_keys`) are proved in
+fixes all 11 fields of `OpaqueSymbolSemantics` via the closed definition `realOpaqueSem interp`
+([`Symbolic/Specifications/Refinement/ElfBinding.lean`](../../../Symbolic/Specifications/Refinement/ElfBinding.lean),
+with zero existential `SetupSymbolSemantics`), setting all seven SPQR fields to the real SPQR V1
+semantics (`realSpqr*Kg`), `vk` to `pubBytes interp`, `kemPk`/`kemDecap` to Round-3 Kyber-1024,
+and `sign` to XEdDSA; byte-accurate SPQR V1 functional correctness and post-quantum game security of
+the `libsignal-cli` ELF (including mixing `pqr_key` into `MessageKeys::derive_keys`) are also proved in
 `Computational` (`libsignal_cli_pq_binary_correct` and `libsignal_cli_pq_secure_elf_binary` in
 [`Computational/Theorems/Main.lean`](../../../Computational/Theorems/Main.lean)).

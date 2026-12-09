@@ -354,11 +354,19 @@ theorem roShadowQueryC_eval_sim
       (.fst (.snd .v0)) (.snd (.snd (.snd .v0)))).eval ρ₁ >>= _ = _
     rw [hSearch, pure_bind]
     cases (roList.find? (fun p => p.1 == sec)).map Prod.snd <;> rfl
+  have hInsStep : ∀ (hF : roList.find? (fun p => p.1 == sec) = none) (dk),
+      ∃ tbl', (avlInsertAtPathC (I := A.toIface) roCap
+        (.fst (.snd .v2)) (.snd .v1) (.snd (.snd (.snd .v2))) .v0).eval
+        (.cons dk (.cons hitNone ρ₁)) = pure tbl' ∧
+        RoCacheAvlInv K roCap ((sec, dk) :: roList) tbl' := fun hF dk => by
+    obtain ⟨tbl', hInsEval, hRel'⟩ := hIns (by simp [hF]) hLtK hRoom dk
+    refine ⟨tbl', ?_, hRel'⟩
+    rw [avlInsertAtPathC_eval_congr (I := A.toIface) roCap
+      (.fst (.snd .v2)) (.snd .v1) (.snd (.snd (.snd .v2))) .v0 (.cons dk (.cons hitNone ρ₁))]
+    simpa only [Expr.eval, Env.get, Expr.v0, Expr.v1, Expr.v2, ρ₁, hitNone] using hInsEval
   refine ⟨?_, ?_⟩
   · rw [hLhsEval, hRhs]
     simp only [hkdfOrRoC, letV, caseOptV, bindV, ↓reduceIte, Comp.eval, pure_bind]
-    let ρLeg : Env [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192] :=
-      .cons stLegacy (.cons sec .nil)
     have hFindEq :
         (eFind K (stRo (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.v
             (.zero : Var [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192] keyIndStateTy)))
@@ -369,64 +377,38 @@ theorem roShadowQueryC_eval_sim
                 (_root_.SignalPqxdh.LegacyCosted.B 192)))).eval
           (.cons ((Expr.var (.succ .zero) :
               Expr pqxdhOps [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192]
-                (_root_.SignalPqxdh.LegacyCosted.B 192)).eval ρLeg) ρLeg) =
-        roList.find? (fun p => p.1 == sec) := by
-      simp only [eFind, stRo, eqB, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.v,
-        Expr.eval, Env.get, ρLeg]
-      change List.find? (fun x => x.1 == sec) ((stRoList stLegacy).take K) = _
-      rw [hTake]
-    dsimp only [ρLeg] at hFindEq
+                (_root_.SignalPqxdh.LegacyCosted.B 192)).eval
+            (.cons stLegacy (.cons (t := _root_.SignalPqxdh.LegacyCosted.B 192) sec .nil)))
+            (.cons stLegacy (.cons (t := _root_.SignalPqxdh.LegacyCosted.B 192) sec .nil))) =
+          roList.find? (fun p => p.1 == sec) := by
+      simp only [eFind, stRo, eqB, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.v, Expr.eval]
+      change List.find? (fun x => x.1 == sec) ((stRoList stLegacy).take K) = _; rw [hTake]
     rw [hFindEq]
     cases hF : roList.find? (fun p => p.1 == sec) with
     | some p =>
-      rcases p with ⟨k, dk⟩
       simp only [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.v, Option.map_some,
-        map_pure, Expr.eval, Env.get]
-      rw [← hRoLegacy]
-      rfl
+        map_pure, Expr.eval, Env.get]; rw [← hRoLegacy]; rfl
     | none =>
       simp only [Option.map_none, map_bind]
-      rw [sampleDrKey96AtomicC_eval_eq, mapSamp_eval tl.hfwd .drKey96]
-      have hDrId : embedVal (_root_.SignalPqxdh.LegacyCosted.PSamp.drKey96.ty) = id :=
-        funext embedVal_drKey
-      rw [hDrId, id_map]
+      rw [sampleDrKey96AtomicC_eval_eq, mapSamp_eval tl.hfwd .drKey96,
+        (funext embedVal_drKey : embedVal _root_.SignalPqxdh.LegacyCosted.PSamp.drKey96.ty = id), id_map]
       simp only [sDrKey96, Comp.eval]
-      congr 1; funext dk
-      obtain ⟨tbl', hInsEval, _⟩ := hIns (by simp [hF]) hLtK hRoom dk
-      have hIns' : (avlInsertAtPathC (I := A.toIface) roCap
-          (.fst (.snd .v2)) (.snd .v1) (.snd (.snd (.snd .v2))) .v0).eval
-          (.cons dk (.cons hitNone ρ₁)) = pure tbl' := by
-        rw [avlInsertAtPathC_eval_congr (I := A.toIface) roCap
-          (.fst (.snd .v2)) (.snd .v1) (.snd (.snd (.snd .v2))) .v0
-          (.cons dk (.cons hitNone ρ₁))]
-        simpa only [Expr.eval, Env.get, Expr.v0, Expr.v1, Expr.v2, ρ₁, hitNone] using hInsEval
+      refine bind_congr fun dk => ?_
+      obtain ⟨tbl', hIns', _⟩ := hInsStep hF dk
       rw [hIns', pure_bind, map_pure]
       simp only [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.v, Expr.eval, Env.get]
-      rw [← hRoLegacy]
-      rfl
-  · intro out hOut
-    rw [hLhsEval] at hOut
+      rw [← hRoLegacy]; rfl
+  · intro out hOut; rw [hLhsEval] at hOut
     cases hF : roList.find? (fun p => p.1 == sec) with
-    | some p =>
-      rcases p with ⟨k, dk⟩
+    | some _ =>
       simp only [hF, Option.map_some, support_pure, Set.mem_singleton_iff] at hOut
-      subst hOut
-      exact ⟨hInv, Nat.le_succ _⟩
+      subst hOut; exact ⟨hInv, Nat.le_succ _⟩
     | none =>
       simp only [hF, Option.map_none, MonadAttach.mem_support_bind] at hOut
       rcases hOut with ⟨dk, _, tbl', hTblMem, hOutMem⟩
-      obtain ⟨tbl'', hInsEval, hRel'⟩ := hIns (by simp [hF]) hLtK hRoom dk
-      have hIns' : (avlInsertAtPathC (I := A.toIface) roCap
-          (.fst (.snd .v2)) (.snd .v1) (.snd (.snd (.snd .v2))) .v0).eval
-          (.cons dk (.cons hitNone ρ₁)) = pure tbl'' := by
-        rw [avlInsertAtPathC_eval_congr (I := A.toIface) roCap
-          (.fst (.snd .v2)) (.snd .v1) (.snd (.snd (.snd .v2))) .v0
-          (.cons dk (.cons hitNone ρ₁))]
-        simpa only [Expr.eval, Env.get, Expr.v0, Expr.v1, Expr.v2, ρ₁, hitNone] using hInsEval
-      rw [hIns', support_pure, Set.mem_singleton_iff] at hTblMem
-      subst hTblMem
-      simp only [support_pure, Set.mem_singleton_iff] at hOutMem
-      subst hOutMem
+      obtain ⟨tbl'', hIns', hRel'⟩ := hInsStep hF dk
+      rw [hIns', support_pure, Set.mem_singleton_iff] at hTblMem; subst hTblMem
+      simp only [support_pure, Set.mem_singleton_iff] at hOutMem; subst hOutMem
       exact ⟨hRel', Nat.le_refl _⟩
 
 /-- Shared `KeyIndCore` state invariant combining `BaseOnlineLenInv`, `stRo` length bound, and `RoCacheAvlInv`. -/
@@ -559,12 +541,8 @@ theorem dispatchKeyIndQ_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomic
     (c : Comp pqAtomicOps I [A, B] R) (env : Env Γ) :
     (runAt2 aE bE c).eval env = c.eval (.cons (aE.eval env) (.cons (bE.eval env) .nil)) := by
   simp only [runAt2, Comp.eval, pure_bind]
-  have ha := exprRename_eval aE (fun {a} => Var.succ) env (.cons (bE.eval env) env) (fun _ => rfl)
-  rw [ha]
-  refine compRename_eval c _ _ _ fun v => ?_
-  match v with
-  | .zero => rfl
-  | .succ .zero => rfl
+  rw [exprRename_eval aE .succ env _ (fun _ => rfl)]
+  exact compRename_eval c _ _ _ fun v => by rcases v with _ | _ | v <;> first | rfl | nomatch v
 
 @[simp] theorem runAt3_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {Γ : List (Ty pqAtomicSig)} {A B C R : Ty pqAtomicSig}
@@ -573,14 +551,9 @@ theorem dispatchKeyIndQ_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomic
     (runAt3 aE bE cE m).eval env =
       m.eval (.cons (aE.eval env) (.cons (bE.eval env) (.cons (cE.eval env) .nil))) := by
   simp only [runAt3, Comp.eval, pure_bind]
-  have hb := exprRename_eval bE (fun {a} => Var.succ) env (.cons (cE.eval env) env) (fun _ => rfl)
-  rw [hb]
-  have ha := exprRename_eval aE (fun {a} v => v.succ.succ) env
-    (.cons (bE.eval env) (.cons (cE.eval env) env)) (fun _ => rfl)
-  rw [ha]
-  refine compRename_eval m _ _ _ fun v => ?_
-  match v with
-  | .zero | .succ .zero | .succ (.succ .zero) => rfl
+  rw [exprRename_eval bE .succ env _ (fun _ => rfl),
+    exprRename_eval aE (fun v => .succ (.succ v)) env _ (fun _ => rfl)]
+  exact compRename_eval m _ _ _ fun v => by rcases v with _ | _ | _ | v <;> first | rfl | nomatch v
 
 @[simp] theorem runAt4_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {Γ : List (Ty pqAtomicSig)} {A B C D R : Ty pqAtomicSig}
@@ -591,17 +564,10 @@ theorem dispatchKeyIndQ_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomic
       m.eval (.cons (aE.eval env) (.cons (bE.eval env)
         (.cons (cE.eval env) (.cons (dE.eval env) .nil)))) := by
   simp only [runAt4, Comp.eval, pure_bind]
-  have hc := exprRename_eval cE (fun {a} => Var.succ) env (.cons (dE.eval env) env) (fun _ => rfl)
-  rw [hc]
-  have hb := exprRename_eval bE (fun {a} v => v.succ.succ) env
-    (.cons (cE.eval env) (.cons (dE.eval env) env)) (fun _ => rfl)
-  rw [hb]
-  have ha := exprRename_eval aE (fun {a} v => v.succ.succ.succ) env
-    (.cons (bE.eval env) (.cons (cE.eval env) (.cons (dE.eval env) env))) (fun _ => rfl)
-  rw [ha]
-  refine compRename_eval m _ _ _ fun v => ?_
-  match v with
-  | .zero | .succ .zero | .succ (.succ .zero) | .succ (.succ (.succ .zero)) => rfl
+  rw [exprRename_eval cE .succ env _ (fun _ => rfl),
+    exprRename_eval bE (fun v => .succ (.succ v)) env _ (fun _ => rfl),
+    exprRename_eval aE (fun v => .succ (.succ (.succ v))) env _ (fun _ => rfl)]
+  exact compRename_eval m _ _ _ fun v => by rcases v with _ | _ | _ | _ | v <;> first | rfl | nomatch v
 
 @[simp] theorem runAt5_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {Γ : List (Ty pqAtomicSig)} {A B C D E R : Ty pqAtomicSig}
@@ -612,22 +578,11 @@ theorem dispatchKeyIndQ_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomic
       m.eval (.cons (aE.eval env) (.cons (bE.eval env) (.cons (cE.eval env)
         (.cons (dE.eval env) (.cons (eE.eval env) .nil))))) := by
   simp only [runAt5, Comp.eval, pure_bind]
-  have hd := exprRename_eval dE (fun {a} => Var.succ) env (.cons (eE.eval env) env) (fun _ => rfl)
-  rw [hd]
-  have hc := exprRename_eval cE (fun {a} v => v.succ.succ) env
-    (.cons (dE.eval env) (.cons (eE.eval env) env)) (fun _ => rfl)
-  rw [hc]
-  have hb := exprRename_eval bE (fun {a} v => v.succ.succ.succ) env
-    (.cons (cE.eval env) (.cons (dE.eval env) (.cons (eE.eval env) env))) (fun _ => rfl)
-  rw [hb]
-  have ha := exprRename_eval aE (fun {a} v => v.succ.succ.succ.succ) env
-    (.cons (bE.eval env) (.cons (cE.eval env) (.cons (dE.eval env) (.cons (eE.eval env) env))))
-    (fun _ => rfl)
-  rw [ha]
-  refine compRename_eval m _ _ _ fun v => ?_
-  match v with
-  | .zero | .succ .zero | .succ (.succ .zero)
-  | .succ (.succ (.succ .zero)) | .succ (.succ (.succ (.succ .zero))) => rfl
+  rw [exprRename_eval dE .succ env _ (fun _ => rfl),
+    exprRename_eval cE (fun v => .succ (.succ v)) env _ (fun _ => rfl),
+    exprRename_eval bE (fun v => .succ (.succ (.succ v))) env _ (fun _ => rfl),
+    exprRename_eval aE (fun v => .succ (.succ (.succ (.succ v)))) env _ (fun _ => rfl)]
+  exact compRename_eval m _ _ _ fun v => by rcases v with _ | _ | _ | _ | _ | v <;> first | rfl | nomatch v
 
 @[simp] theorem runAt6_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {Γ : List (Ty pqAtomicSig)} {A B C D E F R : Ty pqAtomicSig}
@@ -638,26 +593,12 @@ theorem dispatchKeyIndQ_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomic
       m.eval (.cons (aE.eval env) (.cons (bE.eval env) (.cons (cE.eval env)
         (.cons (dE.eval env) (.cons (eE.eval env) (.cons (fE.eval env) .nil)))))) := by
   simp only [runAt6, Comp.eval, pure_bind]
-  have he := exprRename_eval eE (fun {a} => Var.succ) env (.cons (fE.eval env) env) (fun _ => rfl)
-  rw [he]
-  have hd := exprRename_eval dE (fun {a} v => v.succ.succ) env
-    (.cons (eE.eval env) (.cons (fE.eval env) env)) (fun _ => rfl)
-  rw [hd]
-  have hc := exprRename_eval cE (fun {a} v => v.succ.succ.succ) env
-    (.cons (dE.eval env) (.cons (eE.eval env) (.cons (fE.eval env) env))) (fun _ => rfl)
-  rw [hc]
-  have hb := exprRename_eval bE (fun {a} v => v.succ.succ.succ.succ) env
-    (.cons (cE.eval env) (.cons (dE.eval env) (.cons (eE.eval env) (.cons (fE.eval env) env))))
-    (fun _ => rfl)
-  rw [hb]
-  have ha := exprRename_eval aE (fun {a} v => v.succ.succ.succ.succ.succ) env
-    (.cons (bE.eval env) (.cons (cE.eval env) (.cons (dE.eval env)
-      (.cons (eE.eval env) (.cons (fE.eval env) env))))) (fun _ => rfl)
-  rw [ha]
-  refine compRename_eval m _ _ _ fun v => ?_
-  match v with
-  | .zero | .succ .zero | .succ (.succ .zero) | .succ (.succ (.succ .zero))
-  | .succ (.succ (.succ (.succ .zero))) | .succ (.succ (.succ (.succ (.succ .zero)))) => rfl
+  rw [exprRename_eval eE .succ env _ (fun _ => rfl),
+    exprRename_eval dE (fun v => .succ (.succ v)) env _ (fun _ => rfl),
+    exprRename_eval cE (fun v => .succ (.succ (.succ v))) env _ (fun _ => rfl),
+    exprRename_eval bE (fun v => .succ (.succ (.succ (.succ v)))) env _ (fun _ => rfl),
+    exprRename_eval aE (fun v => .succ (.succ (.succ (.succ (.succ v))))) env _ (fun _ => rfl)]
+  exact compRename_eval m _ _ _ fun v => by rcases v with _ | _ | _ | _ | _ | _ | v <;> first | rfl | nomatch v
 
 section FuelIdentity
 

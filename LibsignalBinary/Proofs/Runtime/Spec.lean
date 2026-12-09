@@ -30,9 +30,9 @@ namespace LibsignalBinary.Proofs.Runtime.Spec
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac AbiCallOk CodeAtomLoaded RODataAtomLoaded
+open AtomSep (SepProp SepPersistent Dfrac AbiCallOk CodeAtomLoaded RODataAtomLoaded
   GotSlotFrozen ptsTo)
-open Carbon.ObjLink (LinkPlacement TargetRef)
+open AtomSep.ObjLink (LinkPlacement TargetRef)
 open VerifiedLibraries.MuslRust (syscall_cpAtom syscall_cp_cAtom syscall_retAtom errno_locationAtom
   memcpyAtom raiseSigabrtSpec abortSpec)
 open VerifiedLibraries.Mallocng (MallocngIface freeBudgetSpec freeBlockBudgetSpec)

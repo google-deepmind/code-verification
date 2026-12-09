@@ -24,9 +24,9 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon.Testing.AdvSimdFp
+namespace AtomSep.Testing.AdvSimdFp
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink
 
 @[expose] def wordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
   ws.flatMap Arm64.leBytes32
@@ -97,4 +97,4 @@ example (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (rb0 : MachineRe
       (fun _ => ⌜True⌝) := by
   sym_step
 
-end Carbon.Testing.AdvSimdFp
+end AtomSep.Testing.AdvSimdFp

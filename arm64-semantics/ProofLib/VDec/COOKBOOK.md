@@ -1,8 +1,10 @@
 # `ProofLib.VDec` Proof Cookbook
 
-Copy-pasteable recipes for proving compiled AArch64 `CodeAtom`s with `ProofLib.VDec`. Every recipe uses exact `ProofLib.VDec` APIs and ends in standard `Carbon.AbiCallOk` with zero TCB edits and strict `[propext, Classical.choice, Quot.sound]` axioms.
+> **Starting a new proof?** Start with the canonical **ProofLib V2** workflow (`arm64-decompile --v2` + `ProofLib.VDec.V2` + `ProofLib.ABI.V2` + `ProofLib.IPM`): see [**`V2/COOKBOOK.md`**](V2/COOKBOOK.md), [`V2/README.md`](V2/README.md), and [`V2/AGENT_MEMORY.md`](V2/AGENT_MEMORY.md). It reuses `LowIR` and `FnCert` verbatim while supporting FP/SIMD `v0..v7` args/returns/callees, all 17 memory ops, and eliminating manual `AbiSpec`, `FrameX16`/`FrameX30`, `veneerAt`, `CalleeAbiEnv`, and `sep_perm` boilerplate. Use the V1 recipes below when maintaining V1 extraction/lens/`MProg`/`LowIR` proofs or running `AutoEquiv` cross-opt transfer.
 
-**Subdirectory references**: [`IR/`](IR/README.md) · [`Extract/`](Extract/README.md) · [`Lift/`](Lift/README.md) · [`Transfer/`](Transfer/README.md) · [Overview & Architecture](README.md)
+Copy-pasteable V1 recipes for proving compiled AArch64 `CodeAtom`s with `ProofLib.VDec`. Every recipe uses exact `ProofLib.VDec` APIs and ends in standard `AtomSep.AbiCallOk` with zero TCB edits and strict `[propext, Classical.choice, Quot.sound]` axioms.
+
+**Subdirectory references**: [`V2/COOKBOOK.md`](V2/COOKBOOK.md) · [`V2/`](V2/README.md) · [`IR/`](IR/README.md) · [`Extract/`](Extract/README.md) · [`Lift/`](Lift/README.md) · [`Transfer/`](Transfer/README.md) · [Overview & Architecture](README.md)
 
 | If your function has... | Start with |
 |---|---|
@@ -13,7 +15,7 @@ Copy-pasteable recipes for proving compiled AArch64 `CodeAtom`s with `ProofLib.V
 | An already-verified `-O1`/reference atom to transfer to `-O3` or a monomorphized clone | [Recipe 5](#recipe-5-cross-optimization-and-clone-equivalence-transfer-autoequiv) |
 | A large switch or multi-arm dispatcher (`≥ 25` blocks / `≥ 150` insns) | [Recipe 6](#recipe-6-splitting-large-dispatchers-across-parallel-arm-modules---split-arms) |
 
-> **Preflight (`< 100 ms`):** Run `./tools/dev/lean-sig/lean-sig doctor --build` before starting a proof. Never abandon VDec over a missing binary; `arm64-decompile` lives at `tools/target/release/arm64-decompile` (`tools/Cargo.toml`) and builds in ~20 s. Pair VDec proofs with `bv_solve`/`bv_smt`, `slice_smt`, and `limb_smt` ([`ProofLib/BV/README.md`](../BV/README.md)), plus the deterministic solvers in `ProofLib/Solvers/` (`list_solve`, `nat_ring`, `nat_divmod`, `cond_solve`, `enc_cursor_solve`).
+> **Preflight (`< 100 ms`):** Run `.agents/skills/lean-ide/lean-ide doctor --build` before starting a proof. Never abandon VDec over a missing binary; `arm64-decompile` lives at `tools/target/release/arm64-decompile` (`tools/Cargo.toml`) and builds in ~20 s. Pair VDec proofs with `bv_solve`/`bv_smt`, `slice_smt`, and `limb_smt` ([`ProofLib/BV/README.md`](../BV/README.md)), plus the deterministic solvers in `ProofLib/Solvers/` (`list_solve`, `nat_ring`, `nat_divmod`, `cond_solve`, `enc_cursor_solve`).
 
 ---
 
@@ -39,7 +41,7 @@ import ProofLib.VDec.Extract.Bridge
 import ProofLib.VDec.High.Fuse
 import MyPkg.Generated.ReadWidgetDecomp
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 -- 1. Certify acyclic extraction once (for cyclic loops, skip this and use `liftFnAtom_pure_sound` with fuel).
 theorem readWidget_extracted :
@@ -88,7 +90,7 @@ import ProofLib.VDec.High.Lens
 import MyPkg.Generated.WidgetLenses      -- generated via `shared_lenses` or `--emit-lenses`
 import MyPkg.Generated.CursorStepDecomp
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
 
 -- Generated in WidgetLenses.lean (O(F) sorted schema + `writeOptPatches` codec):
 --   WidgetCursor.countLens : FieldLens (BitVec 64) := FieldLens.u64 0
@@ -148,7 +150,7 @@ import ProofLib.VDec.Extract.MonadicBridge
 import ProofLib.VDec.Lift.AbiBridge
 import MyPkg.Generated.CallWithBufDecomp
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 -- 1. Bind `symSigs` entries (SymId 0 = `ext_combine`) in a `CalleeEnv`.
 @[expose] def callWithBufCallees (pl : LinkPlacement) (mcs : Nat) : CalleeEnv :=
@@ -183,7 +185,7 @@ private theorem callWithBuf_mprog_ok (pl : LinkPlacement) (mcs : Nat)
     apply MProgOk.pure_left; rintro rfl
     refine MProgOk.readMem (readStateMem_init16_w0 [] (ab 0) _ _ []) ?_
     refine MProgOk.ret_reclaim (ab := ab) (allocas := callWithBufIR.allocas) ?_ ?_
-    · exact ⟨rfl, by simp [words2Bytes, Carbon.Pure.leBytes64_length], trivial⟩
+    · exact ⟨rfl, by simp [words2Bytes, AtomSep.Pure.leBytes64_length], trivial⟩
     · simp [callWithBufIR, rwRegionsOwn, regionsOwn, abiCallPost, callWithBufSpec]; exact bupd_intro _
 
 -- 3. Discharge `CalleeAbiEnv` and lift with `liftFnAtom_monadic_sound_withMaxCalleeStack`.
@@ -219,17 +221,25 @@ theorem callWithBuf_abi_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacemen
   refine mprog_or_left_sep ?_ ?_               -- split framed (P1 ∨ₛ P2) ∗ R
   exact mprog_ret_noalloca (by sep_perm)       -- or mprog_ret_alloca / mprog_ret_frame
   ```
-  Pass a bare `AbiSpec`, an `IRCallSpec`, a local `hasCall` proof, or omit the argument to auto-discover from local hypotheses. For borrowed fractional-ownership reads (`ptsTo addr dq bs`) directly out of `P` without an `ro` entry, use `mprog_load_ptsTo_dq` / `mprog_load16_ptsTo_dq` / `mprog_load_u{8,16,32,64}_dq` together with `mprog_bupd_sub`, `mprog_exists_sub`, and `mprog_pull_pure`. `MProgOk.tailCall` (and `tailCall_reclaim`) accept a `|==>` update in `hret`, matching `MProgOk.ret`.
-- **Declarative lifting (`vdec_lift`)**: For concise `CodeAtom → AbiCallOk` setup without writing explicit `liftFnAtom_*` + `CalleeAbiEnv` + `readCallArgVals` boilerplate, import `ProofLib.VDec.Extract.LiftMacro` and invoke:
+  Pass a bare `AbiSpec`, an `IRCallSpec`, a local `hasCall` proof, or omit the argument to auto-discover from local hypotheses (use `mprog_call{0,1,2}_with_ro` when the callee borrows or restores resources from `regionsOwn ro`). For borrowed fractional-ownership reads (`ptsTo addr dq bs`) and sub-slice updates directly in `P` without an `ro` entry, [`ProofLib.VDec.Extract.MProgTheory`](Extract/MProgTheory.lean) (re-exported by `MonadicBridge` and `MProgAuto`) provides:
+  - **Sub-resource & logical rules**: `MProgOk.conseq_sub` (`mprog_conseq_sub`), `MProgOk.bupd_sub` (`mprog_bupd_sub`), `MProgOk.exists_sub` (`mprog_exists_sub`), `MProgOk.pull_pure` (`mprog_pull_pure` / `mprog_pure_left_ent`), `MProgOk.or_left` / `MProgOk.or_left_sep` / `MProgOk.or_left_ent` / `MProgOk.or_sub_eq`, and `MProgOk.false_left`.
+  - **Reclamation & `RWRegion`/alloca movement**: `MProgOk.reclaim_ptsTo` (and `reclaim_ptsTo_{u8,u16,u32,u64,pair64}`), `MProgOk.{push_rw_init,pop_rw_init,push_rw_uninit,pop_rw_uninit}`, `MProgOk.{rw_perm,rw_swap}`, and `MProgOk.{unpack_allocas,unpack_alloca1,unpack_alloca2}`.
+  - **Exact & sub-slice `ptsTo` / `ptsToUninit` memory rules (zero `2^64` obligation)**: `hpre`-first `MProgOk.load{,16,32,N}_ptsTo` and `MProgOk.store_ptsTo{,Uninit}`, sub-slice loads `MProgOk.readMem{,16,32,N}_ptsTo_slice_at` / `MProgOk.readMem_ptsTo_byte_at` (plus `*_zero` / `*_eq`), sub-slice stores `MProgOk.writeMem_ptsTo_slice_at` / `*_zero`, and `MProgOk.writeMem_ptsToUninit_keep_{at,zero}`.
+  - **Read-only (`ro`) `base + off` loads (zero `2^64` obligation)**: `MProgOk.readMem{,16,32,N}_ro_mem_at` (`mprog_load{,16,32,N}_ro_mem_at`) and `MProgOk.readMem_ro_byte_at` (`mprog_load_ro_byte_at`).
+  `MProgOk.tailCall` (and `tailCall_reclaim`) accept a `|==>` update in `hret`, matching `MProgOk.ret`.
+- **Declarative lifting (`vdec_lift`) & `MProgAuto` tactics**: For concise `CodeAtom → AbiCallOk` setup without writing explicit `liftFnAtom_*` + `CalleeAbiEnv` + `readCallArgVals` boilerplate, import [`ProofLib.VDec.Extract.LiftMacro`](Extract/LiftMacro.lean) and invoke:
   ```lean
   vdec_lift monadic myAtom myCFG myHints myIR (2, 1)
     (mcs := mcs, callees := myCallees pl mcs, callee_entries := [h0],
      fuel := fun _ => 16, decompiled := my_decompiled, eq := myMonadic_eq)
   ```
-  (Supports flags `sret`, `alloca`, `alloca_bounds`, `alloca_mod16` and options `mcs`, `callees`, `hcallees`, `callee_entries`, `decompiled`, `all64`, `hctx`, `ro`, `rw`, `frame`, `fuel`, `eq`.)
+  - **Modes**: `ir`, `monadic`, `pure`, `pure_reg`, `state`, and `state_void` (with arity `(a, r)` or `a` for `pure`/`pure_reg`/`state`/`state_void`).
+  - **Flags**: `sret`, `alloca`, `alloca_bounds`, `alloca_mod16`, `va`, `materialized`, `alloca_va`, `alloca_materialized`, `alloca_va_materialized`, `extract`, `pair_rel`, `disjoint`, `ctx`, `conseq`, `bupd`.
+  - **Key options**: `mcs`, `callees`, `hcallees`, `callee_entries`, `hcall_addr`, `call_addrs`, `decompiled`, `all64`, `hctx`, `locs`, `stack`, `stack_dq`, `ir_spec`, `ro`, `rw`, `rw_in`, `rw_out`, `frame`, `fuel`, `eq`, `refines`, `prog`, `extracted`, `pre`, `ret`, `ret_rel`, `hneed`, `honly`, `hpre`, `hpost`, `eval`.
+  - **Automated `MProgOk` tactics ([`ProofLib.VDec.Extract.MProgAuto`](Extract/MProgAuto.lean))**: `mprog_steps [n]` (auto-step pure, exact/sub-slice `ptsTo`, `ro`, and `rw` load/store, and bind chains), `mprog_branch [h]` (split `if`/`ite` guards), `mprog_or_left` (split any `A ∨ₛ B` atom anywhere in `P`), `mprog_ret` (discharge `MProg.ret` + framing), `mprog_call_auto [spec] [with r0 ...]` (auto-discover and step `MProg.call`/`doCall`/`tailCall`), `mprog_open_inv [h | [h1, ...]]`, `mprog_peel_fuel [h]` / `mprog_unfold_fuel [h]` (peel or unfold fuel-indexed recursive loops), `mprog_rw_load` / `mprog_rw_store` (dispatch RW-region reads/writes via `NoOvl`), `mprog_alloca_to_pre` (move uninit alloca slots into `P`), `mprog_store_uninit` (write into `ptsToUninit` buffers), `mprog_store_slice` (write into a sub-slice of `ptsTo` in `P`), and `mprog_load_slice` / `mprog_load_byte_at` (read a 1/2/4/8/16/32/N-byte slice out of `ptsTo` in `P`).
 - **5+ callees & dead panic call sites**: Use `calleeAbiEnv_5`..`calleeAbiEnv_8` or the arbitrary-arity `callee_abi_env [h0, h1, ...]` / `callee_abi_env_with_addr [...]` macros instead of manual `match i` on `calleeAbiEnv_ofList`. Bind dead-only panic symbols with `calleeEntryOk_data` (`fun _ => False`, requiring zero `veneerAt` hypotheses); for symbols called at multiple offsets (including dead panic sites), use `calleeEntryOk_abi_atOffsets [0x84, ...]` / `calleeEntryOk_abi_sret_atOffsets`.
 - **Symbolic `maxCalleeStack`, `sp+0` `allocas`, & exact mod-16 per-alloca alignment**: `liftFnAtom_monadic_*_withMaxCalleeStack_alloca*` discharge `allAllocasNonNull` automatically for symbolic `base + calleeStack` bounds via `FrameLayout.allAllocasNonNull_withMaxCalleeStack*`. When a frame has 2- or 4-byte-aligned allocas (where `allAllocasAligned8 = false`) or mixed alignments (e.g. `sp + 8` alongside `sp + 108`), use `liftFnAtom_*_alloca_bounds_mod16` (or `vdec_lift ... (alloca_mod16, ...)`) to obtain `AllocaBaseBoundsMod16Ok`, providing exact `(ab i).toNat % 16 = off % 16` plus `.align{2,4,8}`, `.or_mask_eq_add`, and `.or_one_eq_add_one` (`ab i ||| 1#64 = ab i + 1#64`).
-- **SIMD / `.rodata` kernels**: Pair `evalMProgPure_{load,load16,store}_do_rw_singleton` / `evalMProgPure_load16_do_ro*` with `MProgOk.extract_ro_readStateMem16` (or `rwRegionsOwn_regionsOwn_readStateMem16`, handling multiple `.discarded` `.rodata` tables against mutable `rw` regions via `ptsTo_agree`) and `@[simp] VDec.IR.evalSimdTblVal_eq_carbon`.
+- **SIMD / `.rodata` kernels**: Pair `evalMProgPure_{load,load16,store}_do_rw_singleton` / `evalMProgPure_load16_do_ro*` with `MProgOk.extract_ro_readStateMem16` (or `rwRegionsOwn_regionsOwn_readStateMem16`, handling multiple `.discarded` `.rodata` tables against mutable `rw` regions via `ptsTo_agree`) and `@[simp] VDec.IR.evalSimdTblVal_eq_atomsep`.
 - **Jump tables (`Term.switch`)**: `arm64-decompile` recovers `.rodata` jump tables into `Term.switch`. Both `evalPureFuel` / `extractPure` (Recipe 1) and `evalMonadicFuel` (Recipe 3) step `Term.switch` via `lookupSwitch`; bind any `.rodata` symbol in `symSigs` with `calleeEntryOk_data` (or pull `.rodata` from `ctx` into `roOf`).
 - **7–8 args / `sret` / indirect `blr`**: Use `liftFnAtom_monadic_abi7` / `liftFnAtom_monadic_abi8`, `liftFnAtom_monadic_sret_sound*`, or `calleeEnvOfListWithAddr` + `abiCallSpecAddr` + `calleeAddrOk_abi` for `blr`/`br`.
 
@@ -246,7 +256,7 @@ import ProofLib.VDec.IR.Tactics
 import ProofLib.VDec.IR.Loop
 import ProofLib.VDec.Extract.LiftMacro
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift
 
 private theorem scanLoop_ir_ok (pl : LinkPlacement) (n : Nat) :
     IRFnOk scanLoopIR (scanLoopCallees pl) (abiCallSpec 2 1 (scanLoopSpec n)) := by
@@ -274,7 +284,7 @@ private theorem scanLoop_ir_ok (pl : LinkPlacement) (n : Nat) :
 
 ## Recipe 5: Cross-Optimization and Clone Equivalence Transfer (`AutoEquiv`)
 
-Verify a reference atom (`-O1` or canonical clone) once, then transfer `Carbon.AbiCallOk` to an optimized target (`-O3`, LICM, `k`-way unroll, inlined callee, or monomorphized clone) via `arm64-decompile --prove-equiv --z3-check` (or `[[equiv]]` in `decompile.toml`) and `VDec.Transfer.AutoEquiv`.
+Verify a reference atom (`-O1` or canonical clone) once, then transfer `AtomSep.AbiCallOk` to an optimized target (`-O3`, LICM, `k`-way unroll, inlined callee, or monomorphized clone) via `arm64-decompile --prove-equiv --z3-check` (or `[[equiv]]` in `decompile.toml`) and `VDec.Transfer.AutoEquiv`.
 
 ```lean
 import ProofLib.VDec.Transfer.AutoEquiv
@@ -314,11 +324,11 @@ theorem myLoop_licm_refines (callees : CalleeEnv) (cfg c : BitVec 64) (dq : Dfra
 
 ## Recipe 6: Splitting Large Dispatchers Across Parallel Arm Modules (`--split-arms`)
 
-Never pack a large switch or cascaded-branch dispatcher (`≥ 25` basic blocks or `≥ 150` instructions) into a single multi-thousand-line proof file. First inspect its CFG with `lean-sig disasm --split-plan`, then generate independent per-arm `module` scaffolds with `arm64-decompile --split-arms`:
+Never pack a large switch or cascaded-branch dispatcher (`≥ 25` basic blocks or `≥ 150` instructions) into a single multi-thousand-line proof file. First inspect its disassembly with `arm64-dev disasm`, then generate independent per-arm `module` scaffolds with `arm64-decompile --split-arms`:
 
 ```bash
-# 1. Inspect basic blocks and monolith risk:
-./tools/dev/lean-sig/lean-sig disasm MyPkg/Generated/WidgetAtoms.lean dispatch_tag --split-plan
+# 1. Inspect disassembly, offsets, and relocations:
+.agents/skills/lean-ide/arm64-dev disasm MyPkg/Generated/WidgetAtoms.lean dispatch_tag
 
 # 2. Emit sharded *Decomp.lean plus parallel arm proof modules (Common + Arm0..ArmK + Dispatch):
 ./tools/target/release/arm64-decompile \
@@ -331,7 +341,7 @@ Never pack a large switch or cascaded-branch dispatcher (`≥ 25` basic blocks o
   --max-arms 8
 ```
 
-This writes `Common.lean` (shared state & postcondition types), `Arm0.lean`..`Arm{K-1}.lean` (disjoint `module` leaves, each privately importing `DispatchTagDecomp` and proving one balanced arm group in `~300–600` LOC), and `Dispatch.lean` (thin glue composing all arms). Assign each `Arm<k>.lean` to an independent worker using `lean-sig check <ArmK.lean> --decl <fn>_arm<k>_ok --no-build-stale-deps`, then clean up any linter warnings in one pass with `lean-sig autofix-lints`.
+This writes `Common.lean` (shared state & postcondition types), `Arm0.lean`..`Arm{K-1}.lean` (disjoint `module` leaves, each privately importing `DispatchTagDecomp` and proving one balanced arm group in `~300–600` LOC), and `Dispatch.lean` (thin glue composing all arms). Assign each `Arm<k>.lean` to an independent worker using `.agents/skills/lean-ide/lean-ide check <ArmK.lean> --decl <fn>_arm<k>_ok`, then clean up any linter warnings in one pass with `.agents/skills/lean-ide/lean-ide fix <ArmK.lean>`.
 
 ---
 

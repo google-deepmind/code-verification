@@ -32,12 +32,12 @@ namespace LibsignalBinary.Proofs.Spqr.ChunkedRecvEkCt2Compare
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
   ptsTo ptsToU64 regsOwn StackBelow Reaches
   sepConj_emp ptsTo_nil ptsTo_append
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1 (compare_prefix)
 open LibsignalBinary.Proofs.Spqr.RelocOwn (add_ofNat_bound)
 open LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement (ekSentCt1RecvRecvCt2ChunkAtom isNonZeroAtom)
@@ -173,10 +173,10 @@ private theorem word128_pair_xor_eq_zero_iff {m c : List (BitVec 8)}
   · rintro ⟨h16, h0⟩
     have hb0 := congrArg leBytes128 h0
     have hb16 := congrArg leBytes128 h16
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-        Carbon.Pure.leBytes128_word128OfBytesLE (by omega)] at hb0
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-        Carbon.Pure.leBytes128_word128OfBytesLE (by omega)] at hb16
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+        AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)] at hb0
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+        AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)] at hb16
     simp only [List.drop_zero] at hb0
     rw [List.take_of_length_le (by simp; omega), List.take_of_length_le (by simp; omega)] at hb16
     rw [← List.take_append_drop 16 m, ← List.take_append_drop 16 c, hb0.symm, hb16.symm]

@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.UnackPrekeyOmitted.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `UnackPrekeyOmitted`. -/
@@ -19,9 +21,19 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.UnackPrekeyOmitted.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.UnackPrekeyOmitted.FastInputs (
-  uoFastKgInpA uoKgFilesA uoFastKgInpB uoKgFilesB uoFastInp0 uoFiles0
-  uoFastInp1 uoFiles1 uoFastOut1
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.UnackPrekeyOmitted.FastInputs (
+  uoFastKgInpARaw uoFastKgInpBRaw uoFastInp0Raw uoFastInp1Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.UnackPrekeyOmitted.FastInputs (
+  uoKgFilesA uoKgFilesB uoFiles0 uoFiles1 uoFastOut1
+)
+
+def uoFastKgInpA : Inputs := toCliInputs uoFastKgInpARaw
+def uoFastKgInpB : Inputs := toCliInputs uoFastKgInpBRaw
+def uoFastInp0 : Inputs := toCliInputs uoFastInp0Raw
+def uoFastInp1 : Inputs := toCliInputs uoFastInp1Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.UnackPrekeyOmitted.Files

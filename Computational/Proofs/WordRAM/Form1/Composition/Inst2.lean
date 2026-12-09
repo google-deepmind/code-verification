@@ -23,10 +23,7 @@ import VCVio.OracleComp.EvalDist.Measure
 /-!
 # Two-stage `prefixRed` word-RAM lifting, wire bijection, and re-sampling (`Composition/Inst2`)
 
-Untrusted, proofs only. Provides `e2eSessionReSampFn`, `e2eSessionTargetIfaceR`, `prefixLiftIface`,
-`prefixWireBij`, `prefixSampCode` (`SampCodeOK` at `B = 35`), pureified lifts `liftPureRed` /
-`liftPureRed2` with op-size / active-tag / `122×` cost / `MP.sim` evaluation lemmas, `reSampR2`
-query-bound and `stageOneAsProbComp` transfer, `ExtraPureMFTblOK`, and `stageOneModelImpl`.
+Untrusted, proofs only.
 -/
 
 public section
@@ -62,7 +59,7 @@ open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampI reSampC reSampR
 open Computational.Proofs.WordRAM.Compile.ReSampDist (eval1_reSampR2)
 open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (RedOps)
 open Computational.Proofs.WordRAM.Compile.CodeSizeFuel (Red2Ops)
-open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn)
+open Computational.Proofs.WordRAM.Compile.CompCompileOn (queriesIn_true)
 open Computational.Proofs.WordRAM.Compile.CompileSimOn (RedQueriesIn)
 open Computational.Proofs.WordRAM.Compile.CompileSim2On (RedQueriesIn2)
 open Computational.Proofs.WordRAM.Compile.LiftOpsOn (CompOps.mono redOps_inlRed red2Ops_inlRed2
@@ -101,17 +98,12 @@ theorem fwdU_e2eSessionTargetIfaceR_wQ {bPt : BitCodec Pt} (w : ℕ) (hw0 : 0 < 
   fwdU_e2eSessionTargetIface_wQ ℓ Pt n
 
 @[expose] def e2eSessionWireBijR (w : ℕ) (hw0 : 0 < w) :
-    WireBij (SessG ℓ) (e2eSessionTargetIfaceR ℓ Pt w hw0) where
-  toQ := e2eSessionToQ ℓ Pt
-  enc_eq := (e2eSessionWireBij ℓ Pt).enc_eq
-  ofQ := e2eSessionOfQ ℓ Pt
-  ofQ_toQ := (e2eSessionWireBij ℓ Pt).ofQ_toQ
-  toQ_ofQ := (e2eSessionWireBij ℓ Pt).toQ_ofQ
-  ansBack := e2eSessionAnsBack ℓ Pt
-  dec_heq := (e2eSessionWireBij ℓ Pt).dec_heq
-  ansFwd := e2eSessionAnsFwd ℓ Pt
-  back_fwd := (e2eSessionWireBij ℓ Pt).back_fwd
-  fwd_back := (e2eSessionWireBij ℓ Pt).fwd_back
+    WireBij (SessG ℓ) (e2eSessionTargetIfaceR ℓ Pt w hw0) :=
+  let B := e2eSessionWireBij ℓ Pt
+  { toQ := e2eSessionToQ ℓ Pt, enc_eq := B.enc_eq, ofQ := e2eSessionOfQ ℓ Pt,
+    ofQ_toQ := B.ofQ_toQ, toQ_ofQ := B.toQ_ofQ, ansBack := e2eSessionAnsBack ℓ Pt,
+    dec_heq := B.dec_heq, ansFwd := e2eSessionAnsFwd ℓ Pt,
+    back_fwd := B.back_fwd, fwd_back := B.fwd_back }
 
 abbrev prefixLiftIface (MP : ModelPrimArgs ℓ Pt) (w : ℕ) (hw0 : 0 < w) :
     Iface (atomicSig ℓ Pt) (unifSpec + (MPrimG ℓ Pt + SessG ℓ)) :=
@@ -122,11 +114,13 @@ abbrev prefixLiftIface (MP : ModelPrimArgs ℓ Pt) (w : ℕ) (hw0 : 0 < w) :
   e2eWireBij ℓ Pt (SessG ℓ) MP (e2eSessionTargetIfaceR ℓ Pt w hw0) (e2eSessionWireBijR ℓ Pt w hw0)
 
 instance instBitCodecPrefixLiftDom (MP : ModelPrimArgs ℓ Pt) (w : ℕ) (hw0 : 0 < w) :
-    BitCodec (Σ g : (prefixLiftIface ℓ Pt MP w hw0).Tag, ((prefixLiftIface ℓ Pt MP w hw0).dom g).denote) :=
+    BitCodec (Σ g : (prefixLiftIface ℓ Pt MP w hw0).Tag,
+      ((prefixLiftIface ℓ Pt MP w hw0).dom g).denote) :=
   (prefixWireBij ℓ Pt MP w hw0).domCodec
 
 instance instBitCodecPrefixLiftPair (MP : ModelPrimArgs ℓ Pt) (w : ℕ) (hw0 : 0 < w) :
-    BitCodec (Σ q : (Σ g : (prefixLiftIface ℓ Pt MP w hw0).Tag, ((prefixLiftIface ℓ Pt MP w hw0).dom g).denote),
+    BitCodec (Σ q : (Σ g : (prefixLiftIface ℓ Pt MP w hw0).Tag,
+        ((prefixLiftIface ℓ Pt MP w hw0).dom g).denote),
       (wireSpec (prefixLiftIface ℓ Pt MP w hw0)).Range q) :=
   (prefixWireBij ℓ Pt MP w hw0).pairCodec
 
@@ -156,94 +150,79 @@ end ReSampSession
 
 section PureifyLift
 
-private theorem untabled_isPure_modelRawTbl {ℓ : ℕ} {Pt : Type} {ιW : Type} {W : OracleSpec ιW}
-    (MP : ModelPrimArgs ℓ Pt)
-    (o : (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT).Op)
-    (h : modelRawTbl ℓ Pt W MP o = none) : IsPureE2EOp o := by
+variable {ℓ : ℕ} {Pt : Type} {ιW κ : Type} {W : OracleSpec ιW}
+  {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {G : OracleSpec κ}
+  {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut : Ty (atomicSig ℓ Pt)}
+
+local macro "E2EO(" mp:term ")" : term =>
+  `(atomicE2EOps ℓ (Pt := Pt) ($mp).P ($mp).sp.C ($mp).sp.K ($mp).sp.decT ($mp).sp.encT)
+
+private theorem untabled_isPure_modelRawTbl (MP : ModelPrimArgs ℓ Pt)
+    (o : (E2EO(MP)).Op) (h : modelRawTbl ℓ Pt W MP o = none) : IsPureE2EOp o := by
   rcases o with (_ | (_ | _)) | ((⟨⟩ | ⟨⟩) | _ | (_ | _))
   · trivial
   all_goals cases h
 
-theorem redOps_isPure_liftRestRed {ℓ : ℕ} {Pt : Type} {ιW κ : Type} {W : OracleSpec ιW}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {G : OracleSpec κ}
-    {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (MP : ModelPrimArgs ℓ Pt)
-    (R : CostedReduction (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
-      I G Cd rIn aIn aOut out) :
-    RedOps IsPureE2EOp (liftRestRed I (modelE ℓ Pt W) (modelRawTbl ℓ Pt W MP) (noStbl I) (e2eRest ℓ Pt W) R) :=
+theorem redOps_isPure_liftRestRed {out : Ty (atomicSig ℓ Pt)} (MP : ModelPrimArgs ℓ Pt)
+    (R : CostedReduction (E2EO(MP)) I G Cd rIn aIn aOut out) :
+    RedOps IsPureE2EOp
+      (liftRestRed I (modelE ℓ Pt W) (modelRawTbl ℓ Pt W MP) (noStbl I) (e2eRest ℓ Pt W) R) :=
   Inst1.redOps_isPure_liftRestRed ℓ Pt W MP R
 
-theorem red2Ops_isPure_liftRestRed2 {ℓ : ℕ} {Pt : Type} {ιW κ : Type} {W : OracleSpec ιW}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {G : OracleSpec κ}
-    {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)}
-    (MP : ModelPrimArgs ℓ Pt)
-    (R : TwoStageCostedReduction (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
-      I G Cd rIn aIn aOut ch rIn2 out) :
-    Red2Ops IsPureE2EOp (liftRestRed2 I (modelE ℓ Pt W) (modelRawTbl ℓ Pt W MP) (noStbl I) (e2eRest ℓ Pt W) R) :=
-  red2Ops_inlRed2 _ _ _ (red2Ops_liftRed2_of_untabled (Inst1.tblPostOps_isPureE2EOp ℓ Pt W MP) (untabled_isPure_modelRawTbl MP) R)
+theorem red2Ops_isPure_liftRestRed2 {ch rIn2 out : Ty (atomicSig ℓ Pt)} (MP : ModelPrimArgs ℓ Pt)
+    (R : TwoStageCostedReduction (E2EO(MP)) I G Cd rIn aIn aOut ch rIn2 out) :
+    Red2Ops IsPureE2EOp
+      (liftRestRed2 I (modelE ℓ Pt W) (modelRawTbl ℓ Pt W MP) (noStbl I) (e2eRest ℓ Pt W) R) :=
+  red2Ops_inlRed2 _ _ _
+    (red2Ops_liftRed2_of_untabled (Inst1.tblPostOps_isPureE2EOp ℓ Pt W MP)
+      (untabled_isPure_modelRawTbl MP) R)
 
-@[expose] def liftPureRed {ℓ : ℕ} {Pt : Type} {ιW κ : Type} {W : OracleSpec ιW}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {G : OracleSpec κ}
-    {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (MP : ModelPrimArgs ℓ Pt)
-    (R : CostedReduction (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
-      I G Cd rIn aIn aOut out) :
+@[expose] def liftPureRed {out : Ty (atomicSig ℓ Pt)} (MP : ModelPrimArgs ℓ Pt)
+    (R : CostedReduction (E2EO(MP)) I G Cd rIn aIn aOut out) :
     CostedReduction (atomicPureOps ℓ Pt) (e2eIface ℓ Pt W MP I) G Cd rIn aIn aOut out :=
   pureifyRed (liftRestRed I (modelE ℓ Pt W) (modelRawTbl ℓ Pt W MP) (noStbl I) (e2eRest ℓ Pt W) R)
     (redOps_isPure_liftRestRed MP R)
 
-@[expose] def liftPureRed2 {ℓ : ℕ} {Pt : Type} {ιW κ : Type} {W : OracleSpec ιW}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {G : OracleSpec κ}
-    {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)}
-    (MP : ModelPrimArgs ℓ Pt)
-    (R : TwoStageCostedReduction (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
-      I G Cd rIn aIn aOut ch rIn2 out) :
-    TwoStageCostedReduction (atomicPureOps ℓ Pt) (e2eIface ℓ Pt W MP I) G Cd rIn aIn aOut ch rIn2 out :=
-  pureifyRed2 (liftRestRed2 I (modelE ℓ Pt W) (modelRawTbl ℓ Pt W MP) (noStbl I) (e2eRest ℓ Pt W) R)
+@[expose] def liftPureRed2 {ch rIn2 out : Ty (atomicSig ℓ Pt)} (MP : ModelPrimArgs ℓ Pt)
+    (R : TwoStageCostedReduction (E2EO(MP)) I G Cd rIn aIn aOut ch rIn2 out) :
+    TwoStageCostedReduction (atomicPureOps ℓ Pt) (e2eIface ℓ Pt W MP I) G Cd
+      rIn aIn aOut ch rIn2 out :=
+  pureifyRed2
+    (liftRestRed2 I (modelE ℓ Pt W) (modelRawTbl ℓ Pt W MP) (noStbl I) (e2eRest ℓ Pt W) R)
     (red2Ops_isPure_liftRestRed2 MP R)
 
-private theorem tabled_or_bounded_of_opSize_le {ℓ : ℕ} {Pt : Type} {ιW : Type} {W : OracleSpec ιW}
-    (MP : ModelPrimArgs ℓ Pt) (Z : ℕ)
-    (o : (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT).Op)
-    (hsz : (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT).opSize o ≤ Z) :
+private theorem tabled_or_bounded_of_opSize_le (MP : ModelPrimArgs ℓ Pt) (Z : ℕ)
+    (o : (E2EO(MP)).Op) (hsz : (E2EO(MP)).opSize o ≤ Z) :
     (modelRawTbl ℓ Pt W MP o).isSome = true ∨
-      Sum.elim (Sum.elim (fun p : AtomicPureOp => p.opSize ≤ Z) (fun _ => False)) (fun _ => False) o := by
+      Sum.elim (Sum.elim (fun p : AtomicPureOp => p.opSize ≤ Z) (fun _ => False))
+        (fun _ => False) o := by
   rcases o with (_ | (_ | _)) | ((⟨⟩ | ⟨⟩) | _ | (_ | _))
   · exact Or.inr hsz
   all_goals exact Or.inl rfl
 
-theorem redOps_liftPureRed_opSize_le {ℓ : ℕ} {Pt : Type} {ιW κ : Type} {W : OracleSpec ιW}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {G : OracleSpec κ}
-    {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (MP : ModelPrimArgs ℓ Pt)
-    (R : CostedReduction (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
-      I G Cd rIn aIn aOut out) {Z : ℕ} (hsz : R.size ≤ Z) :
+theorem redOps_liftPureRed_opSize_le {out : Ty (atomicSig ℓ Pt)} (MP : ModelPrimArgs ℓ Pt)
+    (R : CostedReduction (E2EO(MP)) I G Cd rIn aIn aOut out) {Z : ℕ} (hsz : R.size ≤ Z) :
     RedOps (fun o => (atomicPureOps ℓ Pt).opSize o ≤ Z) (liftPureRed MP R) := by
-  have h0 := redOps_opSize_le R hsz
+  have h0 := redOps_opSize_le R hsz; have hM := tabled_or_bounded_of_opSize_le (W := W) MP Z
   unfold liftPureRed pureifyRed
-  exact redOps_redUnInl _ _ (redOps_redUnInl _ _ (redOps_inlRed _ _ _ (redOps_liftRed
-    (Inst1.tblPostOps_pureOpSize_le ℓ Pt W MP Z) R
-    ⟨CompOps.mono (tabled_or_bounded_of_opSize_le MP Z) _ h0.1,
-     CompOps.mono (tabled_or_bounded_of_opSize_le MP Z) _ h0.2.1,
-     CompOps.mono (tabled_or_bounded_of_opSize_le MP Z) _ h0.2.2⟩)))
+  exact redOps_redUnInl _ _ (redOps_redUnInl _ _ (redOps_inlRed _ _ _
+    (redOps_liftRed (Inst1.tblPostOps_pureOpSize_le ℓ Pt W MP Z) R
+      ⟨CompOps.mono hM _ h0.1, CompOps.mono hM _ h0.2.1, CompOps.mono hM _ h0.2.2⟩)))
 
-theorem red2Ops_liftPureRed2_opSize_le {ℓ : ℕ} {Pt : Type} {ιW κ : Type} {W : OracleSpec ιW}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {G : OracleSpec κ}
-    {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)}
+theorem red2Ops_liftPureRed2_opSize_le {ch rIn2 out : Ty (atomicSig ℓ Pt)}
     (MP : ModelPrimArgs ℓ Pt)
-    (R : TwoStageCostedReduction (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
-      I G Cd rIn aIn aOut ch rIn2 out) {Z : ℕ} (hsz : R.size ≤ Z) :
+    (R : TwoStageCostedReduction (E2EO(MP)) I G Cd rIn aIn aOut ch rIn2 out)
+    {Z : ℕ} (hsz : R.size ≤ Z) :
     Red2Ops (fun o => (atomicPureOps ℓ Pt).opSize o ≤ Z) (liftPureRed2 MP R) := by
-  have h0 := red2Ops_opSize_le R hsz
+  have h0 := red2Ops_opSize_le R hsz; have hM := tabled_or_bounded_of_opSize_le (W := W) MP Z
   unfold liftPureRed2 pureifyRed2
-  exact red2Ops_red2UnInl _ _ (red2Ops_red2UnInl _ _ (red2Ops_inlRed2 _ _ _ (red2Ops_liftRed2
-    (Inst1.tblPostOps_pureOpSize_le ℓ Pt W MP Z) R
-    ⟨CompOps.mono (tabled_or_bounded_of_opSize_le MP Z) _ h0.1,
-     CompOps.mono (tabled_or_bounded_of_opSize_le MP Z) _ h0.2.1,
-     CompOps.mono (tabled_or_bounded_of_opSize_le MP Z) _ h0.2.2.1,
-     CompOps.mono (tabled_or_bounded_of_opSize_le MP Z) _ h0.2.2.2.1,
-     CompOps.mono (tabled_or_bounded_of_opSize_le MP Z) _ h0.2.2.2.2.1,
-     CompOps.mono (tabled_or_bounded_of_opSize_le MP Z) _ h0.2.2.2.2.2⟩)))
+  exact red2Ops_red2UnInl _ _ (red2Ops_red2UnInl _ _ (red2Ops_inlRed2 _ _ _
+    (red2Ops_liftRed2 (Inst1.tblPostOps_pureOpSize_le ℓ Pt W MP Z) R
+      ⟨CompOps.mono hM _ h0.1, CompOps.mono hM _ h0.2.1, CompOps.mono hM _ h0.2.2.1,
+       CompOps.mono hM _ h0.2.2.2.1, CompOps.mono hM _ h0.2.2.2.2.1,
+       CompOps.mono hM _ h0.2.2.2.2.2⟩)))
+
+end PureifyLift
 
 @[expose] def isNonHmacE2EOp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} :
@@ -259,58 +238,51 @@ theorem red2Ops_liftPureRed2_opSize_le {ℓ : ℕ} {Pt : Type} {ιW κ : Type} {
   | .inl (.inr (.inr _)) => True
   | .inr _ => False
 
-private theorem queriesIn_true {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T} :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t), QueriesIn (fun _ => True) c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => trivial
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => ⟨queriesIn_true c, queriesIn_true k⟩
-  | _, _, .iter _ _ body | _, _, .findM _ _ body | _, _, .anyM _ _ body | _, _, .mapM _ _ body
-  | _, _, .consumeFirstM _ _ body _ | _, _, .foldM _ _ _ body => queriesIn_true body
+section ActiveLift
 
-theorem redQueriesIn_liftPureRed {ℓ : ℕ} {Pt : Type} {ιW κ : Type} {W : OracleSpec ιW}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {G : OracleSpec κ}
-    {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (MP : ModelPrimArgs ℓ Pt)
-    (R : CostedReduction (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
+variable {ℓ : ℕ} {Pt : Type} {ιW κ : Type} {W : OracleSpec ιW}
+  {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {G : OracleSpec κ}
+  {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut : Ty (atomicSig ℓ Pt)}
+
+theorem redQueriesIn_liftPureRed {out : Ty (atomicSig ℓ Pt)} (MP : ModelPrimArgs ℓ Pt)
+    (R : CostedReduction
+      (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
       I G Cd rIn aIn aOut out)
     (hNH : RedOps (fun o => isNonHmacE2EOp o = true) R) :
     RedQueriesIn e2eActiveTag (liftPureRed MP R) := by
+  let hM : ∀ o, isNonHmacE2EOp o = true → (modelRawTbl ℓ Pt W MP o).isSome = true →
+      isNonHmacE2EOp o = true := fun _ ho _ => ho
   have hInl : RedQueriesIn e2eActiveTag
       (liftRestRed I (modelE ℓ Pt W) (modelRawTbl ℓ Pt W MP) (noStbl I) (e2eRest ℓ Pt W) R) :=
     redQueriesIn_inlRed _ _ _ (redQueriesIn_liftRed (fun _ hs => nomatch hs) R
-      ⟨CompOps.mono (fun o ho (_ : (modelRawTbl ℓ Pt W MP o).isSome = true) => ho) _ hNH.1,
-       CompOps.mono (fun o ho (_ : (modelRawTbl ℓ Pt W MP o).isSome = true) => ho) _ hNH.2.1,
-       CompOps.mono (fun o ho (_ : (modelRawTbl ℓ Pt W MP o).isSome = true) => ho) _ hNH.2.2⟩
+      ⟨CompOps.mono hM _ hNH.1, CompOps.mono hM _ hNH.2.1, CompOps.mono hM _ hNH.2.2⟩
       ⟨queriesIn_true _, queriesIn_true _, queriesIn_true _⟩)
   have hp := queriesIn_pureifyRed _ (redOps_isPure_liftRestRed MP R) hInl.init hInl.handle hInl.finish
   exact ⟨hp.1, hp.2.1, hp.2.2⟩
 
-theorem redQueriesIn2_liftPureRed2 {ℓ : ℕ} {Pt : Type} {ιW κ : Type} {W : OracleSpec ιW}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {G : OracleSpec κ}
-    {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)}
-    (MP : ModelPrimArgs ℓ Pt)
-    (R : TwoStageCostedReduction (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
+theorem redQueriesIn2_liftPureRed2 {ch rIn2 out : Ty (atomicSig ℓ Pt)} (MP : ModelPrimArgs ℓ Pt)
+    (R : TwoStageCostedReduction
+      (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
       I G Cd rIn aIn aOut ch rIn2 out)
     (hNH : Red2Ops (fun o => isNonHmacE2EOp o = true) R) :
     RedQueriesIn2 e2eActiveTag (liftPureRed2 MP R) := by
+  let hM : ∀ o, isNonHmacE2EOp o = true → (modelRawTbl ℓ Pt W MP o).isSome = true →
+      isNonHmacE2EOp o = true := fun _ ho _ => ho
   have hInl : RedQueriesIn2 e2eActiveTag
       (liftRestRed2 I (modelE ℓ Pt W) (modelRawTbl ℓ Pt W MP) (noStbl I) (e2eRest ℓ Pt W) R) :=
     redQueriesIn2_inlRed2 _ _ _ (redQueriesIn2_liftRed2 (fun _ hs => nomatch hs) R
-      ⟨CompOps.mono (fun o ho (_ : (modelRawTbl ℓ Pt W MP o).isSome = true) => ho) _ hNH.1,
-       CompOps.mono (fun o ho (_ : (modelRawTbl ℓ Pt W MP o).isSome = true) => ho) _ hNH.2.1,
-       CompOps.mono (fun o ho (_ : (modelRawTbl ℓ Pt W MP o).isSome = true) => ho) _ hNH.2.2.1,
-       CompOps.mono (fun o ho (_ : (modelRawTbl ℓ Pt W MP o).isSome = true) => ho) _ hNH.2.2.2.1,
-       CompOps.mono (fun o ho (_ : (modelRawTbl ℓ Pt W MP o).isSome = true) => ho) _ hNH.2.2.2.2.1,
-       CompOps.mono (fun o ho (_ : (modelRawTbl ℓ Pt W MP o).isSome = true) => ho) _ hNH.2.2.2.2.2⟩
-      ⟨queriesIn_true _, queriesIn_true _, queriesIn_true _, queriesIn_true _, queriesIn_true _, queriesIn_true _⟩)
-  have hp := queriesIn_pureifyRed2 _ (red2Ops_isPure_liftRestRed2 MP R) hInl.init hInl.handlePre
-    hInl.chDone hInl.resume hInl.handlePost hInl.finish
+      ⟨CompOps.mono hM _ hNH.1, CompOps.mono hM _ hNH.2.1, CompOps.mono hM _ hNH.2.2.1,
+       CompOps.mono hM _ hNH.2.2.2.1, CompOps.mono hM _ hNH.2.2.2.2.1,
+       CompOps.mono hM _ hNH.2.2.2.2.2⟩
+      ⟨queriesIn_true _, queriesIn_true _, queriesIn_true _, queriesIn_true _, queriesIn_true _,
+       queriesIn_true _⟩)
+  have hp := queriesIn_pureifyRed2 _ (red2Ops_isPure_liftRestRed2 MP R)
+    hInl.init hInl.handlePre hInl.chDone hInl.resume hInl.handlePost hInl.finish
   exact ⟨hp.1, hp.2.1, hp.2.2.1, hp.2.2.2.1, hp.2.2.2.2.1, hp.2.2.2.2.2⟩
 
-end PureifyLift
+end ActiveLift
 
 /-! ## 3. Lifted static cost (`≤ 122 * c`) and `ModelTblOK` -/
-
-section CostAndModelCls
 
 theorem atomicE2EOps_one_le_cost {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -318,13 +290,10 @@ theorem atomicE2EOps_one_le_cost {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primit
     1 ≤ (atomicE2EOps ℓ (Pt := Pt) P C K decT encT).cost o :=
   Inst1.atomicE2EOps_one_le_cost ℓ P C K decT encT o
 
-/-- Post-expression cost bound `post.cost + 4 ≤ 60 * O.cost o` (covers `pqxdhRawPost .kemKeyGen`,
-where `post.cost = 9477` and `60 * 160 = 9600`). -/
 @[expose] def PostLe60 {S : Sig} {O : Ops S} {ι' : Type} {T' : OracleSpec ι'}
     (tbl : Computational.Proofs.ReductionDsl.OpQuery.OpQTbl O T') : Prop :=
   ∀ o (h : (tbl o).isSome = true), ((tbl o).get h).post.cost + 4 ≤ 60 * O.cost o
 
-/-- `liftC` multiplies static `Comp.cost` by at most `122` under `PostLe60 tbl`. -/
 theorem liftC_cost_le122 {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι}
     {T' : OracleSpec ι'} {I : Iface S T}
     {Emb : Computational.Proofs.ReductionDsl.OpQuery.TEmbed T T'}
@@ -339,44 +308,44 @@ theorem liftPureRed2_totalCost_le122 {ℓ : ℕ} {Pt : Type} {ιW κ : Type} {W 
     {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {G : OracleSpec κ}
     {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)}
     (MP : ModelPrimArgs ℓ Pt)
-    (R : TwoStageCostedReduction (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
+    (R : TwoStageCostedReduction
+      (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
       I G Cd rIn aIn aOut ch rIn2 out) (q : ℕ) :
     (liftPureRed2 MP R).totalCost q ≤ 122 * R.totalCost q := by
   rw [liftPureRed2, pureifyRed2_totalCost, liftRestRed2, inlRed2_totalCost]
-  have hP := Inst1.modelRawTbl_postLe60 ℓ Pt W MP
-  have hi := liftC_cost_le122 (I := I) (Emb := modelE ℓ Pt W) (stbl := noStbl I) atomicE2EOps_one_le_cost hP R.init
-  have hpre := liftC_cost_le122 (I := I) (Emb := modelE ℓ Pt W) (stbl := noStbl I) atomicE2EOps_one_le_cost hP R.handlePre
-  have hcd := liftC_cost_le122 (I := I) (Emb := modelE ℓ Pt W) (stbl := noStbl I) atomicE2EOps_one_le_cost hP R.chDone
-  have hres := liftC_cost_le122 (I := I) (Emb := modelE ℓ Pt W) (stbl := noStbl I) atomicE2EOps_one_le_cost hP R.resume
-  have hpost := liftC_cost_le122 (I := I) (Emb := modelE ℓ Pt W) (stbl := noStbl I) atomicE2EOps_one_le_cost hP R.handlePost
-  have hf := liftC_cost_le122 (I := I) (Emb := modelE ℓ Pt W) (stbl := noStbl I) atomicE2EOps_one_le_cost hP R.finish
-  have hmax : max I.uCost (max (Computational.Proofs.ReductionDsl.OpQuery.liftC I (modelE ℓ Pt W) (modelRawTbl ℓ Pt W MP) (noStbl I) R.handlePre).cost
-      (Computational.Proofs.ReductionDsl.OpQuery.liftC I (modelE ℓ Pt W) (modelRawTbl ℓ Pt W MP) (noStbl I) R.handlePost).cost + Cd.codecCost) ≤
+  have hC := fun {Γ t} (c : Comp _ I Γ t) =>
+    liftC_cost_le122 (I := I) (Emb := modelE ℓ Pt W) (stbl := noStbl I)
+      atomicE2EOps_one_le_cost (Inst1.modelRawTbl_postLe60 ℓ Pt W MP) c
+  have hi := hC R.init; have hpre := hC R.handlePre; have hcd := hC R.chDone
+  have hres := hC R.resume; have hpost := hC R.handlePost; have hf := hC R.finish
+  have hmax : max I.uCost (max
+      (Computational.Proofs.ReductionDsl.OpQuery.liftC I (modelE ℓ Pt W) (modelRawTbl ℓ Pt W MP) (noStbl I) R.handlePre).cost
+      (Computational.Proofs.ReductionDsl.OpQuery.liftC I (modelE ℓ Pt W) (modelRawTbl ℓ Pt W MP) (noStbl I) R.handlePost).cost +
+      Cd.codecCost) ≤
       122 * max I.uCost (max R.handlePre.cost R.handlePost.cost + Cd.codecCost) := by omega
-  have hm := Nat.mul_le_mul_left q hmax
-  rw [Nat.mul_left_comm q 122] at hm
+  have hm := Nat.mul_le_mul_left q hmax; rw [Nat.mul_left_comm q 122] at hm
   dsimp only [liftRed2]
   simp only [TwoStageCostedReduction.totalCost, Computational.Proofs.ReductionDsl.OpQuery.withOpQ_uCost]
   omega
 
-theorem modelTblOK_modelRawTbl {ℓ : ℕ} {Pt : Type} {ιW : Type} (W : OracleSpec ιW) (MP : ModelPrimArgs ℓ Pt) :
-    ModelTblOK (W := W) (modelRawTbl ℓ Pt W MP) :=
+theorem modelTblOK_modelRawTbl {ℓ : ℕ} {Pt : Type} {ιW : Type} (W : OracleSpec ιW)
+    (MP : ModelPrimArgs ℓ Pt) : ModelTblOK (W := W) (modelRawTbl ℓ Pt W MP) :=
   Inst1.modelTblOK_modelRawTbl ℓ Pt W MP
-
-end CostAndModelCls
 
 /-! ## 4. `reSampR2` distribution, `support`, and non-coin `IsQueryBoundP` transfer -/
 
 section ReSampTransfer
 
 private theorem support_simulateQ_coin {ι : Type} {T : OracleSpec ι}
-    (coin : QueryImpl unifSpec (OracleComp T)) (hc : ∀ n (u : unifSpec.Range n), u ∈ support (coin n))
+    (coin : QueryImpl unifSpec (OracleComp T))
+    (hc : ∀ n (u : unifSpec.Range n), u ∈ support (coin n))
     {α : Type} (p : ProbComp α) : support (simulateQ coin p) = support p := by
   induction p using OracleComp.inductionOn with
   | pure _ => simp
   | query_bind n _ ih =>
     ext x; simp only [simulateQ_bind, simulateQ_spec_query, mem_support_bind_iff]
-    exact ⟨fun ⟨u, _, hx⟩ => ⟨u, mem_support_query n u, ih u ▸ hx⟩, fun ⟨u, _, hx⟩ => ⟨u, hc n u, (ih u).symm ▸ hx⟩⟩
+    exact ⟨fun ⟨u, _, hx⟩ => ⟨u, mem_support_query n u, ih u ▸ hx⟩,
+      fun ⟨u, _, hx⟩ => ⟨u, hc n u, (ih u).symm ▸ hx⟩⟩
 
 private theorem isQueryBoundP_simulateQ_coin_zero {ι : Type} {T : OracleSpec ι}
     (coin : QueryImpl unifSpec (OracleComp T)) {q : ι → Prop} [DecidablePred q]
@@ -384,7 +353,17 @@ private theorem isQueryBoundP_simulateQ_coin_zero {ι : Type} {T : OracleSpec ι
     (simulateQ coin p).IsQueryBoundP q 0 := by
   induction p using OracleComp.inductionOn with
   | pure _ => simp
-  | query_bind n _ ih => simp only [simulateQ_bind, simulateQ_spec_query]; exact isQueryBoundP_bind_of_zero (hq0 n) fun u _ => ih u
+  | query_bind n _ ih =>
+    simp only [simulateQ_bind, simulateQ_spec_query]
+    exact isQueryBoundP_bind_of_zero (hq0 n) fun u _ => ih u
+
+private theorem iqb_bind_zero_iff {ι : Type} {T : OracleSpec ι} {q : ι → Prop} [DecidablePred q]
+    {α β : Type} {p₁ p₂ : OracleComp T α} {k₁ k₂ : α → OracleComp T β} {m : ℕ}
+    (h1 : p₁.IsQueryBoundP q 0) (h2 : p₂.IsQueryBoundP q 0) (hs : support p₁ = support p₂)
+    (hk : ∀ x, IsQueryBoundP (k₁ x) q m ↔ IsQueryBoundP (k₂ x) q m) :
+    IsQueryBoundP (p₁ >>= k₁) q m ↔ IsQueryBoundP (p₂ >>= k₂) q m :=
+  ⟨fun h => isQueryBoundP_bind_of_zero h2 fun x hx => (hk x).1 (isQueryBoundP_of_bind_of_zero h1 h x (hs.symm ▸ hx)),
+   fun h => isQueryBoundP_bind_of_zero h1 fun x hx => (hk x).2 (isQueryBoundP_of_bind_of_zero h2 h x (hs ▸ hx))⟩
 
 private theorem isQueryBoundP_eval_reSampC_cps {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (f : SampFn I) (hf : ∀ s x, f s x =ᵈ I.smp.samp s x)
@@ -396,87 +375,78 @@ private theorem isQueryBoundP_eval_reSampC_cps {S : Sig} {O : Ops S} {ι : Type}
       ∀ m, IsQueryBoundP ((reSampC f c).eval ρ >>= k₁) q m ↔ IsQueryBoundP (c.eval ρ >>= k₂) q m := by
   induction c with
   | ret e => intro ρ _ _ _ hk m; simp only [reSampC, Comp.eval, pure_bind]; exact hk (e.eval ρ) m
-  | bind _ _ ih₁ ih₂ => intro ρ _ k₁ k₂ hk m; simp only [reSampC, Comp.eval, bind_assoc]; exact ih₁ ρ _ _ (fun x m' => ih₂ (.cons x ρ) k₁ k₂ hk m') m
-  | ite b _ _ ih₁ ih₂ => intro ρ _ k₁ k₂ hk m; simp only [reSampC, Comp.eval]; cases b.eval ρ <;> [exact ih₂ ρ k₁ k₂ hk m; exact ih₁ ρ k₁ k₂ hk m]
-  | caseOpt e _ _ ihn ihs => intro ρ _ k₁ k₂ hk m; simp only [reSampC, Comp.eval]; cases e.eval ρ with | none => exact ihn ρ k₁ k₂ hk m | some x => exact ihs (.cons x ρ) k₁ k₂ hk m
-  | caseSum e _ _ ihl ihr => intro ρ _ k₁ k₂ hk m; simp only [reSampC, Comp.eval]; cases e.eval ρ with | inl x => exact ihl (.cons x ρ) k₁ k₂ hk m | inr y => exact ihr (.cons y ρ) k₁ k₂ hk m
+  | bind _ _ ih₁ ih₂ =>
+    intro ρ _ k₁ k₂ hk m; simp only [reSampC, Comp.eval, bind_assoc]
+    exact ih₁ ρ _ _ (fun x m' => ih₂ (.cons x ρ) k₁ k₂ hk m') m
+  | ite b _ _ ih₁ ih₂ =>
+    intro ρ _ k₁ k₂ hk m; simp only [reSampC, Comp.eval]
+    cases b.eval ρ <;> [exact ih₂ ρ k₁ k₂ hk m; exact ih₁ ρ k₁ k₂ hk m]
+  | caseOpt e _ _ ihn ihs =>
+    intro ρ _ k₁ k₂ hk m; simp only [reSampC, Comp.eval]
+    cases e.eval ρ with | none => exact ihn ρ k₁ k₂ hk m | some x => exact ihs (.cons x ρ) k₁ k₂ hk m
+  | caseSum e _ _ ihl ihr =>
+    intro ρ _ k₁ k₂ hk m; simp only [reSampC, Comp.eval]
+    cases e.eval ρ with | inl x => exact ihl (.cons x ρ) k₁ k₂ hk m | inr y => exact ihr (.cons y ρ) k₁ k₂ hk m
   | sample s e =>
     intro ρ _ _ _ hk m; dsimp only [reSampC, Comp.eval, reSampI, Iface.liftP]
-    have hZ1 := isQueryBoundP_simulateQ_coin_zero I.fwdU hq0 (f s (e.eval ρ))
-    have hZ2 := isQueryBoundP_simulateQ_coin_zero I.fwdU hq0 (I.smp.samp s (e.eval ρ))
-    have hS : support (simulateQ I.fwdU (f s (e.eval ρ))) = support (simulateQ I.fwdU (I.smp.samp s (e.eval ρ))) := by
-      rw [support_simulateQ_coin I.fwdU hcSupp, support_simulateQ_coin I.fwdU hcSupp]; exact support_eq_of_evalDistEq (hf s (e.eval ρ))
-    exact ⟨fun h1 => isQueryBoundP_bind_of_zero hZ2 fun o ho => (hk o m).1 (isQueryBoundP_of_bind_of_zero hZ1 h1 o (hS.symm ▸ ho)),
-      fun h2 => isQueryBoundP_bind_of_zero hZ1 fun o ho => (hk o m).2 (isQueryBoundP_of_bind_of_zero hZ2 h2 o (hS ▸ ho))⟩
+    exact iqb_bind_zero_iff (isQueryBoundP_simulateQ_coin_zero I.fwdU hq0 _)
+      (isQueryBoundP_simulateQ_coin_zero I.fwdU hq0 _)
+      (by rw [support_simulateQ_coin I.fwdU hcSupp, support_simulateQ_coin I.fwdU hcSupp]
+          exact support_eq_of_evalDistEq (hf s (e.eval ρ)))
+      (fun x => hk x m)
   | query _ _ =>
     intro ρ _ _ _ hk m; dsimp only [reSampC, Comp.eval, reSampI]
     rw [bind_map_left, bind_map_left, isQueryBoundP_query_bind_iff, isQueryBoundP_query_bind_iff]
     exact and_congr Iff.rfl (forall_congr' fun _ => hk _ _)
   | iter cnt e body ih =>
-    intro ρ β k₁ k₂ hk m; simp only [reSampC, Comp.eval]
-    have go : ∀ n a (k₁' k₂' : _ → OracleComp T β), (∀ x m', IsQueryBoundP (k₁' x) q m' ↔ IsQueryBoundP (k₂' x) q m') →
-        ∀ m', IsQueryBoundP (iterM (fun a => (reSampC f body).eval (.cons a ρ)) n a >>= k₁') q m' ↔ IsQueryBoundP (iterM (fun a => body.eval (.cons a ρ)) n a >>= k₂') q m' := by
-      intro n; induction n with
-      | zero => intro a _ _ hk' m'; simp only [iterM, pure_bind]; exact hk' a m'
-      | succ _ ihn => intro a k₁' k₂' hk' m'; simp only [iterM, bind_assoc]; exact ih (.cons a ρ) _ _ (fun a' => ihn a' k₁' k₂' hk') m'
-    exact go cnt (e.eval ρ) k₁ k₂ hk m
-  | findM _ _ p ih =>
-    intro ρ β k₁ k₂ hk m; simp only [reSampC, Comp.eval]
-    have go : ∀ xs (k₁' k₂' : _ → OracleComp T β), (∀ x m', IsQueryBoundP (k₁' x) q m' ↔ IsQueryBoundP (k₂' x) q m') →
-        ∀ m', IsQueryBoundP (findML (fun x => (reSampC f p).eval (.cons x ρ)) xs >>= k₁') q m' ↔ IsQueryBoundP (findML (fun x => p.eval (.cons x ρ)) xs >>= k₂') q m' := by
-      intro xs; induction xs with
-      | nil => intro _ _ hk' m'; simp only [findML, pure_bind]; exact hk' none m'
-      | cons x _ ihx => intro k₁' k₂' hk' m'; simp only [findML, bind_assoc]; refine ih (.cons x ρ) _ _ (fun b m'' => ?_) m'
-                        cases b; exact ihx k₁' k₂' hk' m''; simpa only [↓reduceIte, pure_bind] using hk' (some x) m''
-    exact go _ k₁ k₂ hk m
-  | anyM _ _ p ih =>
-    intro ρ β k₁ k₂ hk m; simp only [reSampC, Comp.eval]
-    have go : ∀ xs (k₁' k₂' : _ → OracleComp T β), (∀ x m', IsQueryBoundP (k₁' x) q m' ↔ IsQueryBoundP (k₂' x) q m') →
-        ∀ m', IsQueryBoundP (anyML (fun x => (reSampC f p).eval (.cons x ρ)) xs >>= k₁') q m' ↔ IsQueryBoundP (anyML (fun x => p.eval (.cons x ρ)) xs >>= k₂') q m' := by
-      intro xs; induction xs with
-      | nil => intro _ _ hk' m'; simp only [anyML, pure_bind]; exact hk' false m'
-      | cons x _ ihx => intro k₁' k₂' hk' m'; simp only [anyML, bind_assoc]; refine ih (.cons x ρ) _ _ (fun b m'' => ?_) m'
-                        cases b; exact ihx k₁' k₂' hk' m''; simpa only [↓reduceIte, pure_bind] using hk' true m''
-    exact go _ k₁ k₂ hk m
-  | mapM _ _ g ih =>
-    intro ρ β k₁ k₂ hk m; simp only [reSampC, Comp.eval]
-    have go : ∀ xs (k₁' k₂' : _ → OracleComp T β), (∀ x m', IsQueryBoundP (k₁' x) q m' ↔ IsQueryBoundP (k₂' x) q m') →
-        ∀ m', IsQueryBoundP (mapML (fun x => (reSampC f g).eval (.cons x ρ)) xs >>= k₁') q m' ↔ IsQueryBoundP (mapML (fun x => g.eval (.cons x ρ)) xs >>= k₂') q m' := by
-      intro xs; induction xs with
-      | nil => intro _ _ hk' m'; simp only [mapML, pure_bind]; exact hk' [] m'
-      | cons x _ ihx => intro k₁' k₂' hk' m'; simp only [mapML, bind_assoc]
-                        exact ih (.cons x ρ) _ _ (fun y m'' => ihx (fun ys => k₁' (y :: ys)) (fun ys => k₂' (y :: ys)) (fun ys m''' => by simpa only [pure_bind] using hk' (y :: ys) m''') m'') m'
-    exact go _ k₁ k₂ hk m
-  | consumeFirstM _ _ p mk ih =>
-    intro ρ β k₁ k₂ hk m; simp only [reSampC, Comp.eval]
-    have go : ∀ xs (k₁' k₂' : _ → OracleComp T β), (∀ x m', IsQueryBoundP (k₁' x) q m' ↔ IsQueryBoundP (k₂' x) q m') →
-        ∀ m', IsQueryBoundP (consumeFirstML (fun x => (reSampC f p).eval (.cons x ρ)) (fun x => mk.eval (.cons x ρ)) xs >>= k₁') q m' ↔
-          IsQueryBoundP (consumeFirstML (fun x => p.eval (.cons x ρ)) (fun x => mk.eval (.cons x ρ)) xs >>= k₂') q m' := by
-      intro xs; induction xs with
-      | nil => intro _ _ hk' m'; simp only [consumeFirstML, pure_bind]; exact hk' (false, []) m'
-      | cons x _ ihx => intro k₁' k₂' hk' m'; simp only [consumeFirstML, bind_assoc]; refine ih (.cons x ρ) _ _ (fun b m'' => ?_) m'
-                        cases b
-                        · simp only [Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
-                          exact ihx (fun r => k₁' (r.1, x :: r.2)) (fun r => k₂' (r.1, x :: r.2)) (fun r m''' => by simpa only [pure_bind] using hk' (r.1, x :: r.2) m''') m''
-                        · simpa only [↓reduceIte, pure_bind] using hk' (true, mk.eval (.cons x ρ) :: _) m''
-    exact go _ k₁ k₂ hk m
-  | foldM _ _ z g ih =>
-    intro ρ β k₁ k₂ hk m; simp only [reSampC, Comp.eval]
-    have go : ∀ xs acc (k₁' k₂' : _ → OracleComp T β), (∀ x m', IsQueryBoundP (k₁' x) q m' ↔ IsQueryBoundP (k₂' x) q m') →
-        ∀ m', IsQueryBoundP (foldML (fun x a => (reSampC f g).eval (.cons x (.cons a ρ))) acc xs >>= k₁') q m' ↔
-          IsQueryBoundP (foldML (fun x a => g.eval (.cons x (.cons a ρ))) acc xs >>= k₂') q m' := by
-      intro xs; induction xs with
-      | nil => intro acc _ _ hk' m'; simp only [foldML, pure_bind]; exact hk' acc m'
-      | cons x _ ihx => intro acc k₁' k₂' hk' m'; simp only [foldML, bind_assoc]; exact ih (.cons x (.cons acc ρ)) _ _ (fun acc' => ihx acc' k₁' k₂' hk') m'
-    exact go _ (z.eval ρ) k₁ k₂ hk m
-
-private theorem isQueryBoundP_eval_reSampC_iff {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} (f : SampFn I) (hf : ∀ s x, f s x =ᵈ I.smp.samp s x)
-    (hcSupp : ∀ n (u : unifSpec.Range n), u ∈ support (I.fwdU n))
-    {q : ι → Prop} [DecidablePred q] (hq0 : ∀ n, (I.fwdU n).IsQueryBoundP q 0)
-    {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) (ρ : Env Γ) (m : ℕ) :
-    IsQueryBoundP ((reSampC f c).eval ρ) q m ↔ IsQueryBoundP (c.eval ρ) q m := by
-  simpa only [bind_pure] using isQueryBoundP_eval_reSampC_cps f hf hcSupp hq0 c ρ pure pure (fun _ _ => Iff.rfl) m
+    intro ρ _ k₁ k₂ hk m; simp only [reSampC, Comp.eval]; generalize e.eval ρ = a
+    induction cnt generalizing a k₁ k₂ m with
+    | zero => simpa only [iterM, pure_bind] using hk a m
+    | succ _ ihn => simp only [iterM, bind_assoc]; exact ih (.cons a ρ) _ _ (fun a' m' => ihn k₁ k₂ hk m' a') m
+  | findM k l p ih =>
+    intro ρ _ k₁ k₂ hk m; simp only [reSampC, Comp.eval]; generalize (l.eval ρ).take k = xs
+    induction xs generalizing k₁ k₂ m with
+    | nil => simpa only [findML, pure_bind] using hk none m
+    | cons x _ ihx =>
+      simp only [findML, bind_assoc]
+      exact ih (.cons x ρ) _ _ (fun b m'' => by
+        cases b; · exact ihx _ _ hk m''
+        · simpa only [↓reduceIte, pure_bind] using hk (some x) m'') m
+  | anyM k l p ih =>
+    intro ρ _ k₁ k₂ hk m; simp only [reSampC, Comp.eval]; generalize (l.eval ρ).take k = xs
+    induction xs generalizing k₁ k₂ m with
+    | nil => simpa only [anyML, pure_bind] using hk false m
+    | cons x _ ihx =>
+      simp only [anyML, bind_assoc]
+      exact ih (.cons x ρ) _ _ (fun b m'' => by
+        cases b; · exact ihx _ _ hk m''
+        · simpa only [↓reduceIte, pure_bind] using hk true m'') m
+  | mapM k l g ih =>
+    intro ρ _ k₁ k₂ hk m; simp only [reSampC, Comp.eval]; generalize (l.eval ρ).take k = xs
+    induction xs generalizing k₁ k₂ m with
+    | nil => simpa only [mapML, pure_bind] using hk [] m
+    | cons x _ ihx =>
+      simp only [mapML, bind_assoc]
+      exact ih (.cons x ρ) _ _ (fun y m'' => ihx (fun ys => k₁ (y :: ys)) (fun ys => k₂ (y :: ys))
+        (fun ys m''' => by simpa only [pure_bind] using hk (y :: ys) m''') m'') m
+  | consumeFirstM k l p mk ih =>
+    intro ρ _ k₁ k₂ hk m; simp only [reSampC, Comp.eval]; generalize (l.eval ρ).take k = xs
+    induction xs generalizing k₁ k₂ m with
+    | nil => simpa only [consumeFirstML, pure_bind] using hk (false, []) m
+    | cons x _ ihx =>
+      simp only [consumeFirstML, bind_assoc]
+      refine ih (.cons x ρ) _ _ (fun b m'' => ?_) m
+      cases b
+      · simp only [Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
+        exact ihx (fun r => k₁ (r.1, x :: r.2)) (fun r => k₂ (r.1, x :: r.2))
+          (fun r m''' => by simpa only [pure_bind] using hk (r.1, x :: r.2) m''') m''
+      · simpa only [↓reduceIte, pure_bind] using hk (true, mk.eval (.cons x ρ) :: _) m''
+  | foldM k l z g ih =>
+    intro ρ _ k₁ k₂ hk m; simp only [reSampC, Comp.eval]
+    generalize (l.eval ρ).take k = xs; generalize z.eval ρ = acc
+    induction xs generalizing acc k₁ k₂ m with
+    | nil => simpa only [foldML, pure_bind] using hk acc m
+    | cons x _ ihx => simp only [foldML, bind_assoc]; exact ih (.cons x (.cons acc ρ)) _ _ (fun acc' m' => ihx k₁ k₂ hk m' acc') m
 
 theorem isQueryBoundP_eval2_reSampR2_iff {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι}
     {I : Iface S T} {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
@@ -487,50 +457,57 @@ theorem isQueryBoundP_eval2_reSampR2_iff {S : Sig} {O : Ops S} {ι κ : Type} {T
     (st : Mid G aOut.denote R.π.denote R.σ.denote ch.denote) (y : rIn2.denote) (fuel : ℕ)
     (dflt : aOut.denote) (m : ℕ) :
     IsQueryBoundP ((reSampR2 f R).eval2 st y fuel dflt) q m ↔ IsQueryBoundP (R.eval2 st y fuel dflt) q m := by
+  have hIff := fun {Γ t} (c : Comp O I Γ t) ρ m' =>
+    (by simpa only [bind_pure] using isQueryBoundP_eval_reSampC_cps f hf hcSupp hq0 c ρ pure pure (fun _ _ => Iff.rfl) m' :
+      IsQueryBoundP ((reSampC f c).eval ρ) q m' ↔ IsQueryBoundP (c.eval ρ) q m')
   have hFuel : ∀ (oa : OracleComp (unifSpec + G) aOut.denote) (fl : ℕ) (s : R.σ.denote)
       {β : Type} (k₁ k₂ : aOut.denote × R.σ.denote → OracleComp T β),
       (∀ p m', IsQueryBoundP (k₁ p) q m' ↔ IsQueryBoundP (k₂ p) q m') →
       ∀ m', IsQueryBoundP (_root_.ReductionDsl.runFuel (C := Cd) (reSampC f R.handlePost) dflt oa fl s >>= k₁) q m' ↔
         IsQueryBoundP (_root_.ReductionDsl.runFuel (C := Cd) R.handlePost dflt oa fl s >>= k₂) q m' := by
     intro oa; induction oa using OracleComp.inductionOn with
-    | pure b => intro _ s _ _ _ hk m'; simp only [Computational.Proofs.ReductionDsl.OpQuery.runFuel_pure', pure_bind]; exact hk (b, s) m'
+    | pure b => intro _ s _ _ _ hk m'; simpa only [Computational.Proofs.ReductionDsl.OpQuery.runFuel_pure', pure_bind] using hk (b, s) m'
     | query_bind t _ ih =>
       intro fl s _ k₁ k₂ hk m'; rcases t with n | gt
       · rw [Computational.Proofs.ReductionDsl.OpQuery.runFuel_inl', Computational.Proofs.ReductionDsl.OpQuery.runFuel_inl', bind_assoc, bind_assoc]
-        dsimp only [reSampI]
-        exact ⟨fun h1 => isQueryBoundP_bind_of_zero (hq0 n) fun u _ => (ih u fl s k₁ k₂ hk m').1 (isQueryBoundP_of_bind_of_zero (hq0 n) h1 u (hcSupp n u)),
-          fun h2 => isQueryBoundP_bind_of_zero (hq0 n) fun u _ => (ih u fl s k₁ k₂ hk m').2 (isQueryBoundP_of_bind_of_zero (hq0 n) h2 u (hcSupp n u))⟩
+        exact iqb_bind_zero_iff (hq0 n) (hq0 n) rfl fun u => ih u fl s k₁ k₂ hk m'
       · cases fl with
-        | zero => rw [Computational.Proofs.ReductionDsl.OpQuery.runFuel_inr_zero', Computational.Proofs.ReductionDsl.OpQuery.runFuel_inr_zero', pure_bind, pure_bind]; exact hk (dflt, s) m'
+        | zero =>
+          rw [Computational.Proofs.ReductionDsl.OpQuery.runFuel_inr_zero', Computational.Proofs.ReductionDsl.OpQuery.runFuel_inr_zero', pure_bind, pure_bind]
+          exact hk (dflt, s) m'
         | succ fl =>
           rw [Computational.Proofs.ReductionDsl.OpQuery.runFuel_inr_succ', Computational.Proofs.ReductionDsl.OpQuery.runFuel_inr_succ', bind_assoc, bind_assoc]
           exact isQueryBoundP_eval_reSampC_cps f hf hcSupp hq0 R.handlePost (.cons s (.cons (Cd.qenc gt) .nil)) _ _
             (fun p m'' => ih (Cd.rdec gt p.1) fl p.2 k₁ k₂ hk m'') m'
   rcases st with ⟨b, s⟩ | ⟨gt, _, pv, s, k⟩
   · dsimp only [reSampR2, TwoStageCostedReduction.eval2]; simp only [pure_bind]
-    exact isQueryBoundP_eval_reSampC_iff f hf hcSupp hq0 R.finish (.cons s (.cons b (.cons y .nil))) m
+    exact hIff R.finish (.cons s (.cons b (.cons y .nil))) m
   · dsimp only [reSampR2, TwoStageCostedReduction.eval2]
     exact isQueryBoundP_eval_reSampC_cps f hf hcSupp hq0 R.resume (.cons s (.cons pv (.cons y .nil))) _ _
       (fun p m' => hFuel (k (Cd.rdec gt p.1)) fuel p.2 _ _
-        (fun p' m'' => isQueryBoundP_eval_reSampC_iff f hf hcSupp hq0 R.finish (.cons p'.2 (.cons p'.1 (.cons y .nil))) m'') m') m
+        (fun p' m'' => hIff R.finish (.cons p'.2 (.cons p'.1 (.cons y .nil))) m'') m') m
 
 theorem stageOne_reSampR2_deq {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
-    {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)}
-    (w : ℕ) (hw0 : 0 < w)
-    (R : TwoStageCostedReduction (atomicE2EOps ℓ (Pt := Pt) P C K decT encT) (e2eSessionTargetIface ℓ Pt) G Cd rIn aIn aOut ch rIn2 out)
-    (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) (fuel : ℕ) (dflt : aOut.denote) :
+    {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt}
+    {encT : Pt → PublicKey} {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
+    {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)} (w : ℕ) (hw0 : 0 < w)
+    (R : TwoStageCostedReduction (atomicE2EOps ℓ (Pt := Pt) P C K decT encT)
+      (e2eSessionTargetIface ℓ Pt) G Cd rIn aIn aOut ch rIn2 out)
+    (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote)
+    (x : rIn.denote) (fuel : ℕ) (dflt : aOut.denote) :
     stageOneAsProbComp ((reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) R).eval1 Adv x fuel dflt) =ᵈ
       stageOneAsProbComp (R.eval1 Adv x fuel dflt) := by
   refine (eval1_reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) (atomicSampR_deq w hw0) R Adv x fuel dflt).probComp _ fun _ => ?_
   dsimp only [e2eSessionTargetIface]; simp only [ProbComp.uniformFin_def]; exact EvalDistEq.refl _
 
 theorem support_stageOne_reSampR2 {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
-    {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)}
-    (w : ℕ) (hw0 : 0 < w)
-    (R : TwoStageCostedReduction (atomicE2EOps ℓ (Pt := Pt) P C K decT encT) (e2eSessionTargetIface ℓ Pt) G Cd rIn aIn aOut ch rIn2 out)
-    (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) (fuel : ℕ) (dflt : aOut.denote) :
+    {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt}
+    {encT : Pt → PublicKey} {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
+    {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)} (w : ℕ) (hw0 : 0 < w)
+    (R : TwoStageCostedReduction (atomicE2EOps ℓ (Pt := Pt) P C K decT encT)
+      (e2eSessionTargetIface ℓ Pt) G Cd rIn aIn aOut ch rIn2 out)
+    (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote)
+    (x : rIn.denote) (fuel : ℕ) (dflt : aOut.denote) :
     support (stageOneAsProbComp ((reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) R).eval1 Adv x fuel dflt)) =
       support (stageOneAsProbComp (R.eval1 Adv x fuel dflt)) :=
   support_eq_of_evalDistEq (stageOne_reSampR2_deq w hw0 R Adv x fuel dflt)
@@ -546,8 +523,10 @@ section CompiledPrefix
   extraTbl.OK w (@sEnc (atomicSig ℓ Pt) _) 35 ∧ ∀ o, compUncoveredOp o = true → extraTbl.Covers o
 
 @[expose] def stageOneModelImpl {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    [Inhabited Pt] (MP : ModelPrimArgs ℓ Pt) : QueryImpl (unifSpec + (MPrimG ℓ Pt + SessG ℓ)) ProbComp :=
-  (QueryImpl.ofLift unifSpec ProbComp + (fun q => pure (bhModelSmDefault q) : QueryImpl (SessG ℓ) ProbComp)) ∘ₛ MP.sim (SessG ℓ)
+    [Inhabited Pt] (MP : ModelPrimArgs ℓ Pt) :
+    QueryImpl (unifSpec + (MPrimG ℓ Pt + SessG ℓ)) ProbComp :=
+  (QueryImpl.ofLift unifSpec ProbComp +
+    (fun q => pure (bhModelSmDefault q) : QueryImpl (SessG ℓ) ProbComp)) ∘ₛ MP.sim (SessG ℓ)
 
 theorem simulateQ_liftPureRed2_eval1 {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [Inhabited Pt] {ιW κ : Type} {W : OracleSpec ιW}

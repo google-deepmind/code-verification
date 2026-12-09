@@ -65,6 +65,8 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsStart4
 
+open DY.Libsignal.PQXDH (agree)
+
 set_option maxRecDepth 200000
 
 open scoped DY.Libsignal.Composed
@@ -85,8 +87,7 @@ attribute [local instance]
 open DY
 open DY.Libsignal.PQXDH.Refinement (wirePrekeyTag)
 open DY.Libsignal.Composed.Refinement
-  (setupPublic setupSecret runTrace honestSaltsOf
-   PreKeyFields parsePreKeyWire preKeySpqrIndex
+  (setupPublic setupSecret runTrace honestSaltsOf PreKeyFields parsePreKeyWire preKeySpqrIndex
    bobDoneBaseKeys availableStates ownKeys
    bobTrials trialTerms gamma)
 open Symbolic.Proofs.Tests.Refinement.Cli.NonVacuityHelpers
@@ -94,19 +95,16 @@ open Symbolic.Proofs.Tests.Refinement.Cli.NonVacuityHelpers
    decide_nvEk1152_nvDk2400 decide_nvDk2400_nvEk1152)
 open Symbolic.Proofs.Tests.CliNonvacuity.Witness (myInterp)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionDag
-  (trStateProxyRoots macTerms
-   r0Comp r0_eq_comp S0_eq_comp myGhost_eq_comp)
+  (trStateProxyRoots macTerms r0Comp r0_eq_comp S0_eq_comp myGhost_eq_comp)
 open Symbolic.Proofs.Tests.CliNonvacuity.RecvNoCollision
   (extractMacSeed? noBobStartCollisionBool noReselectCollisionBool)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionDefs
   (r0 S0 myGhost msExposed)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionCliModel04 (pkMsg1)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux
-  (msPre4 msPre6 msPre8 trAt visAt saltsAt
-   runTrace_take_eq honestSalts_take_eq)
+  (msPre4 msPre6 msPre8 trAt visAt saltsAt runTrace_take_eq honestSalts_take_eq)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionSteps
-  (msg1Term msg1Sig msgReply0Term msg2Term x4Rep
-   parse_msg1Term parse_msgReply0Term parse_msg2Term
+  (msg1Term msg1Sig msgReply0Term msg2Term x4Rep parse_msg1Term parse_msgReply0Term parse_msg2Term
    kemDecap_eq_fast symDec_eq_fast
    ite_sessionInfo_eq_fast ite_bytes_composed_eq_fast ite_bytes_tr_eq_fast)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux
@@ -119,8 +117,7 @@ open Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux
    storedRatchetKeysNoSkipped
    storedRatchetKeys_trAt_4 storedRatchetKeys_trAt_6 storedRatchetKeys_trAt_10)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.Checkers
-  (noMemoCollisionHsTableBool noMemoCollisionTableBool noMacForgeryTableBool
-   noBobStartCollisionBool_of_table
+  (noMemoCollisionHsTableBool noMemoCollisionTableBool noMacForgeryTableBool noBobStartCollisionBool_of_table
    noReselectCollisionTableBool noReselectCollisionBool_of_table)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.Cli
   (cliTable cliTable_sound cliGamma gamma_comp_eq_cliGamma)
@@ -159,10 +156,9 @@ private theorem bobTrials_call4_or_nil {p : PreKeyFields} (hp_id : p.preKeyId = 
         let pqsk := setupSecret r0Comp 4
         let ss := (DY.Libsignal.PQXDH.errToOption (DY.PQKem.kemDecap pqsk x4Rep.ct)).getD
           (DY.PQKem.kemRejKey pqsk x4Rep.ct)
-        DY.Libsignal.PQXDH.pqxdhKdf (DY.Libsignal.PQXDH.pqxdhIkm
-          (DY.Libsignal.PQXDH.agree (setupPublic r0Comp 0) (setupSecret r0Comp 2))
-          (DY.Libsignal.PQXDH.agree x4Rep.ek (setupSecret r0Comp 1))
-          (DY.Libsignal.PQXDH.agree x4Rep.ek (setupSecret r0Comp 2))
+        DY.Libsignal.PQXDH.pqxdhKdf (DY.Libsignal.PQXDH.pqxdhIkm (agree (setupPublic r0Comp 0) (setupSecret r0Comp 2))
+          (agree x4Rep.ek (setupSecret r0Comp 1))
+          (agree x4Rep.ek (setupSecret r0Comp 2))
           none ss)
       let c : DY.Libsignal.TripleRatchet.RecvChain :=
         { ratchetKey := msg1Sig.ratchetKey
@@ -180,8 +176,7 @@ private theorem bobTrials_call4_or_nil {p : PreKeyFields} (hp_id : p.preKeyId = 
            extra := [keys.rk, keys.ck, keys.pqr, c.chainKey, c'.chainKey] ++
              DY.Libsignal.TripleRatchet.skippedSeeds c msg1Sig.counter
            ownSalts := own, seed? := some seed }]) := by
-  unfold bobTrials
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.ikAPubTerm
+  unfold bobTrials DY.Libsignal.Composed.Refinement.ProtocolSetup.ikAPubTerm
     DY.Libsignal.Composed.Refinement.ProtocolSetup.ikBPubTerm
     DY.Libsignal.Composed.Refinement.ProtocolSetup.ikBSecTerm
     DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSecTerm
@@ -192,41 +187,31 @@ private theorem bobTrials_call4_or_nil {p : PreKeyFields} (hp_id : p.preKeyId = 
   · exact .inl rfl
   · exact .inr rfl
 
-private theorem noBobStartMemo_call4 {p : PreKeyFields}
-    (hp_id : p.preKeyId = none) (hp_idx : preKeySpqrIndex p = 2) :
-    noMemoCollisionTableBool cliTable cliGamma r0Comp (trAt 4) (visAt 4)
-      ([x4Rep.ek, x4Rep.ct, x4Rep.msg] ++
+private theorem noBobStartMemo_call4 {p : PreKeyFields} (hp_id : p.preKeyId = none) (hp_idx : preKeySpqrIndex p = 2) :
+    noMemoCollisionTableBool cliTable cliGamma r0Comp (trAt 4) (visAt 4) ([x4Rep.ek, x4Rep.ct, x4Rep.msg] ++
         (bobTrials r0Comp (trAt 4) p x4Rep msg1Sig).flatMap (trialTerms (saltsAt 4) msg1Sig)) [] = true := by
   rcases bobTrials_call4_or_nil hp_id with h | h <;> rw [h]
   · dsimp (config := { zeta := false }) only [noMemoCollisionTableBool]
-    simp (config := { zeta := false }) only [
-      storedStates_trAt_4, storedSecrets_trAt_4,
+    simp (config := { zeta := false }) only [ storedStates_trAt_4, storedSecrets_trAt_4,
       sendTerms_visAt_4, plaintextTerms_visAt_4]
     close_eval_table; decide +kernel
   · dsimp (config := { zeta := false }) only [noMemoCollisionTableBool]
-    simp (config := { zeta := false }) only [
-      hp_idx,
-      setupPublic_r0Comp_0, setupPublic_r0Comp_2,
+    simp (config := { zeta := false }) only [ hp_idx, setupPublic_r0Comp_0, setupPublic_r0Comp_2,
       setupSecret_r0Comp_1, setupSecret_r0Comp_2, setupSecret_r0Comp_4,
       storedStates_trAt_4, storedSecrets_trAt_4,
       sendTerms_visAt_4, plaintextTerms_visAt_4, saltsAt_4_eq]
     close_eval_table; decide +kernel
 
-private theorem noBobStartMac_call4 {p : PreKeyFields}
-    (hp_id : p.preKeyId = none) (hp_idx : preKeySpqrIndex p = 2) :
-    noMacForgeryTableBool cliGamma (saltsAt 4) msg1Sig
-      (bobTrials r0Comp (trAt 4) p x4Rep msg1Sig) = true := by
+private theorem noBobStartMac_call4 {p : PreKeyFields} (hp_id : p.preKeyId = none) (hp_idx : preKeySpqrIndex p = 2) :
+    noMacForgeryTableBool cliGamma (saltsAt 4) msg1Sig (bobTrials r0Comp (trAt 4) p x4Rep msg1Sig) = true := by
   rcases bobTrials_call4_or_nil hp_id with h | h <;> rw [h]
   · decide +kernel
-  · simp (config := { zeta := false }) only [
-      hp_idx,
-      setupPublic_r0Comp_0, setupPublic_r0Comp_2,
+  · simp (config := { zeta := false }) only [ hp_idx, setupPublic_r0Comp_0, setupPublic_r0Comp_2,
       setupSecret_r0Comp_1, setupSecret_r0Comp_2, setupSecret_r0Comp_4,
       saltsAt_4_eq]
     close_eval_table; decide +kernel
 
-theorem noBobStartCollision_call4 {p : PreKeyFields}
-    (hp : parsePreKeyWire (wirePrekeyTag :: pkMsg1.bytes) = some p) :
+theorem noBobStartCollision_call4 {p : PreKeyFields} (hp : parsePreKeyWire (wirePrekeyTag :: pkMsg1.bytes) = some p) :
     noBobStartCollisionBool myInterp r0 S0 myGhost
       (runTrace r0 msPre4) (visAt 4) (honestSaltsOf r0 msPre4) p x4Rep = true := by
   have hp_id : p.preKeyId = none := by
@@ -253,8 +238,7 @@ theorem noReselectCollision_call4 :
     storedRatchetKeys_trAt_4, storedRatchetKeysNoSkipped, availableStates, storedStates_trAt_4]
   close_eval_table; decide +kernel
 
-theorem bobDoneBaseKey_call4 :
-    ((bobDoneBaseKeys (runTrace r0 msPre4)).any fun ek =>
+theorem bobDoneBaseKey_call4 : ((bobDoneBaseKeys (runTrace r0 msPre4)).any fun ek =>
       gamma myInterp S0 myGhost ek == gamma myInterp S0 myGhost x4Rep.ek) = true := by
   rw [show msPre4 = msExposed.take 4 from rfl, runTrace_take_eq 4, bobDoneBaseKeys_trAt_4]
   simp

@@ -39,8 +39,8 @@ namespace VerifiedLibraries.Mallocng
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 private theorem freeBlockSlotOpenPostSepAt_to_open {vg : VaGranularity} {γ : GName} {pl : LinkPlacement}
@@ -83,10 +83,10 @@ private theorem freeBlockOpenPostSepAt_to_heap {vg : VaGranularity} {γ : GName}
   rintro ⟨_hsl, _hptr, hpost⟩
   have href_le : refund ≤ unmapPages * 4096 := href ▸ hpost.mmap_and_refund.2
   let physExtra' := physExtra + (unmapPages * 4096 - refund)
-  let slotsExtra' := slotsExtra + (if 0 < unmapPages then 2 else 0)
+  let slotsExtra' := slotsExtra + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0)
   have hphys_eq : (physAvail + physExtra) + unmapPages * 4096 = (physAvail + refund) + physExtra' := by
     dsimp only [physExtra']; omega
-  have hslots_eq : (slotsAvail + slotsExtra) + (if 0 < unmapPages then 2 else 0) =
+  have hslots_eq : (slotsAvail + slotsExtra) + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0) =
       slotsAvail + slotsExtra' := by
     dsimp only [slotsExtra']; omega
   have hcap' : 4096 * st'.metaAreas.length +
@@ -100,10 +100,10 @@ private theorem freeBlockOpenPostSepAt_to_heap {vg : VaGranularity} {γ : GName}
   exact mallocngHeap_intro_free_at st' (physAvail + refund) slotsAvail physExtra' slotsExtra'
     (allocId :: retiredIds) hpost.inv hcap'
 
-/-- Full granularity-parameterized open-state non-null `__libc_free(ptr)` proof (`ptr ≠ 0#64`). -/
-theorem step_free_nonnull_0_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+/-- Core (non-`mremap`) granularity-parameterized open-state non-null `__libc_free(ptr)` proof. -/
+theorem step_free_nonnull_0_core_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {γ : GName} {pl : LinkPlacement}
-    (hpl : MallocngPlacement pl) (deps : MallocngDepsIfaceAt vg onExit pl)
+    (hpl : MallocngPlacement pl) (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {rb0 : MachineRegs} {st : Pure.MallocngState}
     {ptr : BitVec 64} {req physB slotsB : Nat}
     {retiredIds : List Nat}
@@ -236,6 +236,36 @@ theorem step_free_nonnull_0_at {vg : VaGranularity} {onExit : ProcessOutcome →
   rw [hgmo_eq]
   sep_frame
 
+/-- Full granularity-parameterized open-state non-null `__libc_free(ptr)` proof (`ptr ≠ 0#64`). -/
+theorem step_free_nonnull_0_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {γ : GName} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (deps : MallocngDepsIfaceAt vg onExit pl)
+    {rb0 : MachineRegs} {st : Pure.MallocngState}
+    {ptr : BitVec 64} {req physB slotsB : Nat}
+    {retiredIds : List Nat}
+    (hcode_lf : ctx ⊢ CodeAtomLoaded libc_freeAtom pl)
+    (hcode_nf : ctx ⊢ CodeAtomLoaded nontrivial_freeAtom pl)
+    (hsc_ro : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl)
+    (hnl0 : ctx ⊢ ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8])
+    (hdeps_ctx : ctx ⊢ deps.Ctx)
+    (hinv : Pure.MallocngStateInv st)
+    (hsp0 : rb0.sp.toNat % 16 = 0)
+    (hx0_in : rb0.x0 = ptr) (hptr_nz : ptr ≠ 0#64) :
+    Reaches onExit (pl.atomAddr libc_freeAtom.id)
+      (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp 1680 ∗
+        ptsToUninit ptr req ∗
+        MallocngBlock γ ptr req ∗
+        ghostNatMapAuth γ st.allocTable ∗
+        sepList (fun aid => ghostNatMapFrag γ aid .full []) retiredIds ∗
+        ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
+        ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗
+        allocMetaStateSepAt vg pl st physB slotsB ∗
+        sepList (groupSepAt vg) st.groups)
+      (freeHeapRetPost rb0
+        (∃ₛ allocId : Nat, freeBlockOpenPostSepAt vg γ pl st ptr allocId req retiredIds physB slotsB)) :=
+  step_free_nonnull_0_core_at hpl deps.toCore hcode_lf hcode_nf hsc_ro hnl0 hdeps_ctx
+    hinv hsp0 hx0_in hptr_nz
+
 /-- Full `.gib64` open-state non-null `__libc_free(ptr)` proof (`ptr ≠ 0#64`). -/
 theorem step_free_nonnull_0 {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {γ : GName} {pl : LinkPlacement}
@@ -342,35 +372,15 @@ def freeBlockOpenSpec (γ : GName) (pl : LinkPlacement)
   unfold freeBlockOpenSpecAt freeBlockOpenSpec
   simp [allocMetaStateSepAt_gib64, groupSepAt_gib64, freeBlockOpenPostSepAt_gib64]
 
-theorem freeBlockOpenSpecAt_frameX16 (vg : VaGranularity) (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (req : Nat) (st : Pure.MallocngState)
-    (retiredIds : List Nat) (physB slotsB : Nat) (stackNeed : Nat := 1680) :
-    (freeBlockOpenSpecAt vg γ pl ptr req st retiredIds physB slotsB stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockOpenSpecAt
 
-theorem freeBlockOpenSpecAt_frameX30 (vg : VaGranularity) (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (req : Nat) (st : Pure.MallocngState)
-    (retiredIds : List Nat) (physB slotsB : Nat) (stackNeed : Nat := 1680) :
-    (freeBlockOpenSpecAt vg γ pl ptr req st retiredIds physB slotsB stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockOpenSpec
 
-theorem freeBlockOpenSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (req : Nat) (st : Pure.MallocngState)
-    (retiredIds : List Nat) (physB slotsB : Nat) (stackNeed : Nat := 1680) :
-    (freeBlockOpenSpec γ pl ptr req st retiredIds physB slotsB stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem freeBlockOpenSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (req : Nat) (st : Pure.MallocngState)
-    (retiredIds : List Nat) (physB slotsB : Nat) (stackNeed : Nat := 1680) :
-    (freeBlockOpenSpec γ pl ptr req st retiredIds physB slotsB stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-/-- Granularity-parameterized open-state `AbiCallOk` for `__libc_free(ptr)` (`ptr ≠ 0#64`). -/
-theorem libc_free_block_open_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+/-- Core granularity-parameterized open-state `AbiCallOk` for `__libc_free(ptr)` (`ptr ≠ 0#64`). -/
+theorem libc_free_block_open_core_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {γ : GName} {pl : LinkPlacement}
     (hpl : MallocngPlacement pl)
-    (deps : MallocngDepsIfaceAt vg onExit pl)
+    (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     (hcode_lf : ctx ⊢ CodeAtomLoaded libc_freeAtom pl)
     (hcode_nf : ctx ⊢ CodeAtomLoaded nontrivial_freeAtom pl)
     (hsc_ro : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl)
@@ -395,11 +405,49 @@ theorem libc_free_block_open_ok_at {vg : VaGranularity} {onExit : ProcessOutcome
       (by sep_frame)
     rintro ⟨hx0, hptr_nz, hinv⟩
     refine Reaches.mono_pre (by sep_frame)
-      (step_free_nonnull_0_at hpl deps hcode_lf hcode_nf hsc_ro hnl0 hdeps_ctx
+      (step_free_nonnull_0_core_at hpl deps hcode_lf hcode_nf hsc_ro hnl0 hdeps_ctx
         hinv hsp0 hx0 hptr_nz)
   exact AbiCallOk.conseq
     (spec := freeBlockOpenSpecAt vg γ pl ptr req st retiredIds physB slotsB 1680)
     hstack (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hbase
+
+/-- Granularity-parameterized open-state `AbiCallOk` for `__libc_free(ptr)` (`ptr ≠ 0#64`). -/
+theorem libc_free_block_open_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {γ : GName} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl)
+    (deps : MallocngDepsIfaceAt vg onExit pl)
+    (hcode_lf : ctx ⊢ CodeAtomLoaded libc_freeAtom pl)
+    (hcode_nf : ctx ⊢ CodeAtomLoaded nontrivial_freeAtom pl)
+    (hsc_ro : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl)
+    (hnl0 : ctx ⊢ ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8])
+    (hdeps_ctx : ctx ⊢ deps.Ctx)
+    (ptr : BitVec 64) (req : Nat) (st : Pure.MallocngState)
+    (retiredIds : List Nat) (physB slotsB : Nat)
+    (stackNeed : Nat := 1680) (hstack : 1680 ≤ stackNeed := by decide) :
+    AbiCallOk onExit (pl.symAddr "__libc_free") ctx
+      (freeBlockOpenSpecAt vg γ pl ptr req st retiredIds physB slotsB stackNeed) :=
+  libc_free_block_open_core_ok_at hpl deps.toCore hcode_lf hcode_nf hsc_ro hnl0 hdeps_ctx
+    ptr req st retiredIds physB slotsB stackNeed hstack
+
+/-- Core granularity-parameterized open-state `AbiCallOk` for `free(ptr)` (`ptr ≠ 0#64`). -/
+theorem free_block_open_core_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {γ : GName} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl)
+    (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    (hcode_wrap : ctx ⊢ CodeAtomLoaded freeAtom pl)
+    (hcode_lf : ctx ⊢ CodeAtomLoaded libc_freeAtom pl)
+    (hcode_nf : ctx ⊢ CodeAtomLoaded nontrivial_freeAtom pl)
+    (hsc_ro : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl)
+    (hnl0 : ctx ⊢ ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8])
+    (hdeps_ctx : ctx ⊢ deps.Ctx)
+    (ptr : BitVec 64) (req : Nat) (st : Pure.MallocngState)
+    (retiredIds : List Nat) (physB slotsB : Nat)
+    (stackNeed : Nat := 1680) (hstack : 1680 ≤ stackNeed := by decide) :
+    AbiCallOk onExit (pl.symAddr "free") ctx
+      (freeBlockOpenSpecAt vg γ pl ptr req st retiredIds physB slotsB stackNeed) :=
+  free_wrap_sym_ok hpl hcode_wrap
+    (libc_free_block_open_core_ok_at hpl deps hcode_lf hcode_nf hsc_ro hnl0 hdeps_ctx
+      ptr req st retiredIds physB slotsB stackNeed hstack)
 
 /-- Granularity-parameterized open-state `AbiCallOk` for `free(ptr)` (`ptr ≠ 0#64`). -/
 theorem free_block_open_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
@@ -462,6 +510,86 @@ theorem free_block_open_ok {onExit : ProcessOutcome → Prop}
 
 /-! ## Predicate-Parameterized (`MallocngHeapPAt vg`) `free` Contracts -/
 
+/-- Core granularity-parameterized `__libc_free(ptr)` on a non-null block stepping
+    `MallocngHeapPAt vg P → MallocngHeapPAt vg Q`. -/
+theorem libc_free_block_pq_core_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {P Q : HeapStatePred} {γ : GName} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    (hcode_lf : ctx ⊢ CodeAtomLoaded libc_freeAtom pl)
+    (hcode_nf : ctx ⊢ CodeAtomLoaded nontrivial_freeAtom pl)
+    (hsc_ro : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl)
+    (hnl0 : ctx ⊢ ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8])
+    (hdeps_ctx : ctx ⊢ deps.Ctx)
+    (ptr : BitVec 64) (req physAvail slotsAvail : Nat)
+    (hfree : ∀ (st st2 : Pure.MallocngState) (pe se gPos idx allocId off unmapPages : Nat)
+      (hgPos : gPos < st.groups.length) (hidx : idx < (st.groups[gPos]'hgPos).slots.length),
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      (st.groups[gPos]'hgPos).slots[idx]'hidx = .userAlloc allocId req off →
+      ptr = (st.groups[gPos]'hgPos).slotAddr idx + BitVec.ofNat 64 (16 * off) →
+      FreeBlockOpenPost st gPos idx allocId req off st2 unmapPages →
+      Q st2 (physAvail + Pure.freePhysRefund req)
+        (pe + (unmapPages * 4096 - Pure.freePhysRefund req))
+        slotsAvail (se + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0))) :
+    AbiCallOk onExit (pl.symAddr "__libc_free") ctx
+      (freeBlockStepSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg Q γ pl)
+        (MallocngBlock γ) ptr req physAvail slotsAvail 1680) := by
+  apply AbiCallOk.of_exact_stack
+  intro rb0 hsp0
+  dsimp only [freeBlockStepSpec, freeBlockBudgetSpec]
+  refine Reaches.assert_pure (φ := rb0.x0 = ptr ∧ ptr ≠ 0#64) (by sep_frame)
+    fun ⟨hx0, hptr_nz⟩ => ?_
+  conv => lhs; unfold MallocngHeapPAt; simp only [sepExists_sepConj_right]
+  refine Reaches.exists_left fun st => Reaches.exists_left fun pe =>
+    Reaches.exists_left fun se => Reaches.exists_left fun retiredIds => ?_
+  refine Reaches.assert_pure
+    (φ := Pure.MallocngStateInv st ∧
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg ∧
+      P st physAvail pe slotsAvail se)
+    (by sep_frame) fun ⟨hinv, hcap, hP⟩ => ?_
+  have hopen := libc_free_block_open_core_ok_at (vg := vg) (γ := γ) hpl deps hcode_lf hcode_nf
+    hsc_ro hnl0 hdeps_ctx ptr req st retiredIds (physAvail + pe) (slotsAvail + se)
+    1680 (by decide) rb0 1680 hsp0 (Nat.le_refl _)
+  refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hopen)
+  · dsimp only [freeBlockOpenSpecAt]
+    unfold allocMetaStateSepAt
+    have hp_in : rb0.x0 = ptr ∧ ptr ≠ 0#64 ∧ Pure.MallocngStateInv st := ⟨hx0, hptr_nz, hinv⟩
+    sep_frame
+  · intro pc'
+    refine sepConj_mono_right _ (sepExists_mono fun rb' => sepConj_mono_right _
+      (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
+    dsimp only [freeBlockOpenSpecAt]
+    refine sepExists_elim fun allocId => ?_
+    unfold freeBlockOpenPostSepAt
+    refine sepExists_elim fun gPos => sepExists_elim fun idx => sepExists_elim fun off =>
+      sepExists_elim fun hgPos => sepExists_elim fun hidx =>
+      sepExists_elim fun st2 => sepExists_elim fun unmapPages => ?_
+    refine pure_sepConj_elim_left fun ⟨hsl, hptr_eq, hpost⟩ => ?_
+    have href_le : Pure.freePhysRefund req ≤ unmapPages * 4096 := hpost.mmap_and_refund.2
+    let pe' := pe + (unmapPages * 4096 - Pure.freePhysRefund req)
+    let se' := se + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0)
+    have hp_eq : (physAvail + pe) + unmapPages * 4096 = (physAvail + Pure.freePhysRefund req) + pe' := by
+      dsimp only [pe']; omega
+    have hs_eq : (slotsAvail + se) + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0) = slotsAvail + se' := by
+      dsimp only [se']; omega
+    have hcap' : 4096 * st2.metaAreas.length + (st2.groups.map Pure.GroupDesc.physBytes).sum +
+        (physAvail + Pure.freePhysRefund req) + pe' ≤ maxHeapPhysInit vg := by
+      have := hpost.meta_next.1
+      have := hpost.phys_sum
+      dsimp only [pe']; omega
+    have hQ' := hfree st st2 pe se gPos idx allocId off unmapPages hgPos hidx hinv hcap hP
+      hsl hptr_eq hpost
+    rw [hp_eq, hs_eq]
+    unfold allocMetaStateSepAt MallocngHeapPAt
+    refine Entails.trans ?_ (sepExists_intro _ st2)
+    refine Entails.trans ?_ (sepExists_intro _ pe')
+    refine Entails.trans ?_ (sepExists_intro _ se')
+    refine Entails.trans ?_ (sepExists_intro _ (allocId :: retiredIds))
+    exact pure_sepConj_intro_left ⟨hpost.inv, hcap', hQ'⟩ (by sep_frame)
+
 /-- Granularity-parameterized `__libc_free(ptr)` on a non-null block stepping
     `MallocngHeapPAt vg P → MallocngHeapPAt vg Q`, matching `Realloc.lean`'s `h_free`. -/
 theorem libc_free_block_pq_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
@@ -484,63 +612,42 @@ theorem libc_free_block_pq_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutco
       FreeBlockOpenPost st gPos idx allocId req off st2 unmapPages →
       Q st2 (physAvail + Pure.freePhysRefund req)
         (pe + (unmapPages * 4096 - Pure.freePhysRefund req))
-        slotsAvail (se + (if 0 < unmapPages then 2 else 0))) :
+        slotsAvail (se + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0))) :
     AbiCallOk onExit (pl.symAddr "__libc_free") ctx
       (freeBlockStepSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg Q γ pl)
-        (MallocngBlock γ) ptr req physAvail slotsAvail 1680) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb0 hsp0
-  dsimp only [freeBlockStepSpec, freeBlockBudgetSpec]
-  refine Reaches.assert_pure (φ := rb0.x0 = ptr ∧ ptr ≠ 0#64) (by sep_frame)
-    fun ⟨hx0, hptr_nz⟩ => ?_
-  conv => lhs; unfold MallocngHeapPAt; simp only [sepExists_sepConj_right]
-  refine Reaches.exists_left fun st => Reaches.exists_left fun pe =>
-    Reaches.exists_left fun se => Reaches.exists_left fun retiredIds => ?_
-  refine Reaches.assert_pure
-    (φ := Pure.MallocngStateInv st ∧
+        (MallocngBlock γ) ptr req physAvail slotsAvail 1680) :=
+  libc_free_block_pq_core_sym_ok_at hpl deps.toCore hcode_lf hcode_nf hsc_ro hnl0 hdeps_ctx
+    ptr req physAvail slotsAvail hfree
+
+/-- Core granularity-parameterized `free(ptr)` on a non-null block stepping `P → Q`. -/
+theorem free_block_pq_core_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {P Q : HeapStatePred} {γ : GName} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    (hcode_wrap : ctx ⊢ CodeAtomLoaded freeAtom pl)
+    (hcode_lf : ctx ⊢ CodeAtomLoaded libc_freeAtom pl)
+    (hcode_nf : ctx ⊢ CodeAtomLoaded nontrivial_freeAtom pl)
+    (hsc_ro : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl)
+    (hnl0 : ctx ⊢ ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8])
+    (hdeps_ctx : ctx ⊢ deps.Ctx)
+    (ptr : BitVec 64) (req physAvail slotsAvail : Nat)
+    (hfree : ∀ (st st2 : Pure.MallocngState) (pe se gPos idx allocId off unmapPages : Nat)
+      (hgPos : gPos < st.groups.length) (hidx : idx < (st.groups[gPos]'hgPos).slots.length),
+      Pure.MallocngStateInv st →
       4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
-        physAvail + pe ≤ maxHeapPhysInit vg ∧
-      P st physAvail pe slotsAvail se)
-    (by sep_frame) fun ⟨hinv, hcap, hP⟩ => ?_
-  have hopen := libc_free_block_open_ok_at (vg := vg) (γ := γ) hpl deps hcode_lf hcode_nf
-    hsc_ro hnl0 hdeps_ctx ptr req st retiredIds (physAvail + pe) (slotsAvail + se)
-    1680 (by decide) rb0 1680 hsp0 (Nat.le_refl _)
-  refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hopen)
-  · dsimp only [freeBlockOpenSpecAt]
-    unfold allocMetaStateSepAt
-    have hp_in : rb0.x0 = ptr ∧ ptr ≠ 0#64 ∧ Pure.MallocngStateInv st := ⟨hx0, hptr_nz, hinv⟩
-    sep_frame
-  · intro pc'
-    refine sepConj_mono_right _ (sepExists_mono fun rb' => sepConj_mono_right _
-      (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
-    dsimp only [freeBlockOpenSpecAt]
-    refine sepExists_elim fun allocId => ?_
-    unfold freeBlockOpenPostSepAt
-    refine sepExists_elim fun gPos => sepExists_elim fun idx => sepExists_elim fun off =>
-      sepExists_elim fun hgPos => sepExists_elim fun hidx =>
-      sepExists_elim fun st2 => sepExists_elim fun unmapPages => ?_
-    refine pure_sepConj_elim_left fun ⟨hsl, hptr_eq, hpost⟩ => ?_
-    have href_le : Pure.freePhysRefund req ≤ unmapPages * 4096 := hpost.mmap_and_refund.2
-    let pe' := pe + (unmapPages * 4096 - Pure.freePhysRefund req)
-    let se' := se + (if 0 < unmapPages then 2 else 0)
-    have hp_eq : (physAvail + pe) + unmapPages * 4096 = (physAvail + Pure.freePhysRefund req) + pe' := by
-      dsimp only [pe']; omega
-    have hs_eq : (slotsAvail + se) + (if 0 < unmapPages then 2 else 0) = slotsAvail + se' := by
-      dsimp only [se']; omega
-    have hcap' : 4096 * st2.metaAreas.length + (st2.groups.map Pure.GroupDesc.physBytes).sum +
-        (physAvail + Pure.freePhysRefund req) + pe' ≤ maxHeapPhysInit vg := by
-      have := hpost.meta_next.1
-      have := hpost.phys_sum
-      dsimp only [pe']; omega
-    have hQ' := hfree st st2 pe se gPos idx allocId off unmapPages hgPos hidx hinv hcap hP
-      hsl hptr_eq hpost
-    rw [hp_eq, hs_eq]
-    unfold allocMetaStateSepAt MallocngHeapPAt
-    refine Entails.trans ?_ (sepExists_intro _ st2)
-    refine Entails.trans ?_ (sepExists_intro _ pe')
-    refine Entails.trans ?_ (sepExists_intro _ se')
-    refine Entails.trans ?_ (sepExists_intro _ (allocId :: retiredIds))
-    exact pure_sepConj_intro_left ⟨hpost.inv, hcap', hQ'⟩ (by sep_frame)
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      (st.groups[gPos]'hgPos).slots[idx]'hidx = .userAlloc allocId req off →
+      ptr = (st.groups[gPos]'hgPos).slotAddr idx + BitVec.ofNat 64 (16 * off) →
+      FreeBlockOpenPost st gPos idx allocId req off st2 unmapPages →
+      Q st2 (physAvail + Pure.freePhysRefund req)
+        (pe + (unmapPages * 4096 - Pure.freePhysRefund req))
+        slotsAvail (se + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0))) :
+    AbiCallOk onExit (pl.symAddr "free") ctx
+      (freeBlockStepSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg Q γ pl)
+        (MallocngBlock γ) ptr req physAvail slotsAvail 1680) :=
+  free_wrap_sym_ok hpl hcode_wrap
+    (libc_free_block_pq_core_sym_ok_at hpl deps hcode_lf hcode_nf hsc_ro hnl0 hdeps_ctx
+      ptr req physAvail slotsAvail hfree)
 
 /-- Granularity-parameterized `free(ptr)` on a non-null block stepping `P → Q`. -/
 theorem free_block_pq_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
@@ -564,7 +671,7 @@ theorem free_block_pq_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
       FreeBlockOpenPost st gPos idx allocId req off st2 unmapPages →
       Q st2 (physAvail + Pure.freePhysRefund req)
         (pe + (unmapPages * 4096 - Pure.freePhysRefund req))
-        slotsAvail (se + (if 0 < unmapPages then 2 else 0))) :
+        slotsAvail (se + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0))) :
     AbiCallOk onExit (pl.symAddr "free") ctx
       (freeBlockStepSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg Q γ pl)
         (MallocngBlock γ) ptr req physAvail slotsAvail 1680) :=
@@ -598,10 +705,10 @@ theorem free_null_p_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → 
       (freeNullBudgetSpec (MallocngHeapPAt vg P γ pl) physAvail slotsAvail 1680) :=
   free_wrap_sym_ok hpl hcode_wrap (libc_free_null_p_sym_ok_at hpl hcode_lf physAvail slotsAvail)
 
-/-- Unified `__libc_free(p)` (`freeBudgetSpec`) over `MallocngHeapPAt vg P`. -/
-theorem libc_free_p_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+/-- Core unified `__libc_free(p)` (`freeBudgetSpec`) over `MallocngHeapPAt vg P`. -/
+theorem libc_free_p_core_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {P : HeapStatePred} {γ : GName} {pl : LinkPlacement}
-    (hpl : MallocngPlacement pl) (deps : MallocngDepsIfaceAt vg onExit pl)
+    (hpl : MallocngPlacement pl) (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     (hcode_lf : ctx ⊢ CodeAtomLoaded libc_freeAtom pl)
     (hcode_nf : ctx ⊢ CodeAtomLoaded nontrivial_freeAtom pl)
     (hsc_ro : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl)
@@ -621,7 +728,7 @@ theorem libc_free_p_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → 
       FreeBlockOpenPost st gPos idx allocId req off st2 unmapPages →
       P st2 (physAvail + Pure.freePhysRefund req)
         (pe + (unmapPages * 4096 - Pure.freePhysRefund req))
-        slotsAvail (se + (if 0 < unmapPages then 2 else 0))) :
+        slotsAvail (se + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0))) :
     AbiCallOk onExit (pl.symAddr "__libc_free") ctx
       (freeBudgetSpec (MallocngHeapPAt vg P γ pl) (MallocngBlock γ) refund physAvail slotsAvail 1680) := by
   apply AbiCallOk.of_exact_stack
@@ -653,7 +760,7 @@ theorem libc_free_p_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → 
     refine Reaches.assert_pure (φ := rb0.x0 ≠ 0#64 ∧ refund = Pure.freePhysRefund req) (by sep_frame)
       fun ⟨hne, href⟩ => ?_
     subst href
-    have hblk := libc_free_block_pq_sym_ok_at (vg := vg) (P := P) (Q := P) (γ := γ)
+    have hblk := libc_free_block_pq_core_sym_ok_at (vg := vg) (P := P) (Q := P) (γ := γ)
       hpl deps hcode_lf hcode_nf hsc_ro hnl0 hdeps_ctx rb0.x0 req physAvail slotsAvail
       (fun st st2 pe se gPos idx allocId off unmapPages hgPos hidx =>
         hfree rb0.x0 req st st2 pe se gPos idx allocId off unmapPages hgPos hidx hne)
@@ -662,6 +769,66 @@ theorem libc_free_p_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → 
     dsimp only [freeBlockStepSpec, freeBlockBudgetSpec]
     have hp : rb0.x0 = rb0.x0 ∧ rb0.x0 ≠ 0#64 := ⟨rfl, hne⟩
     sep_frame
+
+/-- Unified `__libc_free(p)` (`freeBudgetSpec`) over `MallocngHeapPAt vg P`. -/
+theorem libc_free_p_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {P : HeapStatePred} {γ : GName} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (deps : MallocngDepsIfaceAt vg onExit pl)
+    (hcode_lf : ctx ⊢ CodeAtomLoaded libc_freeAtom pl)
+    (hcode_nf : ctx ⊢ CodeAtomLoaded nontrivial_freeAtom pl)
+    (hsc_ro : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl)
+    (hnl0 : ctx ⊢ ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8])
+    (hdeps_ctx : ctx ⊢ deps.Ctx)
+    (refund physAvail slotsAvail : Nat)
+    (hfree : ∀ (p : BitVec 64) (req : Nat) (st st2 : Pure.MallocngState)
+      (pe se gPos idx allocId off unmapPages : Nat)
+      (hgPos : gPos < st.groups.length) (hidx : idx < (st.groups[gPos]'hgPos).slots.length),
+      p ≠ 0#64 →
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      (st.groups[gPos]'hgPos).slots[idx]'hidx = .userAlloc allocId req off →
+      p = (st.groups[gPos]'hgPos).slotAddr idx + BitVec.ofNat 64 (16 * off) →
+      FreeBlockOpenPost st gPos idx allocId req off st2 unmapPages →
+      P st2 (physAvail + Pure.freePhysRefund req)
+        (pe + (unmapPages * 4096 - Pure.freePhysRefund req))
+        slotsAvail (se + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0))) :
+    AbiCallOk onExit (pl.symAddr "__libc_free") ctx
+      (freeBudgetSpec (MallocngHeapPAt vg P γ pl) (MallocngBlock γ) refund physAvail slotsAvail 1680) :=
+  libc_free_p_core_sym_ok_at hpl deps.toCore hcode_lf hcode_nf hsc_ro hnl0 hdeps_ctx
+    refund physAvail slotsAvail hfree
+
+/-- Core unified `free(p)` (`freeBudgetSpec`) over `MallocngHeapPAt vg P`. -/
+theorem free_p_core_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {P : HeapStatePred} {γ : GName} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    (hcode_wrap : ctx ⊢ CodeAtomLoaded freeAtom pl)
+    (hcode_lf : ctx ⊢ CodeAtomLoaded libc_freeAtom pl)
+    (hcode_nf : ctx ⊢ CodeAtomLoaded nontrivial_freeAtom pl)
+    (hsc_ro : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl)
+    (hnl0 : ctx ⊢ ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8])
+    (hdeps_ctx : ctx ⊢ deps.Ctx)
+    (refund physAvail slotsAvail : Nat)
+    (hfree : ∀ (p : BitVec 64) (req : Nat) (st st2 : Pure.MallocngState)
+      (pe se gPos idx allocId off unmapPages : Nat)
+      (hgPos : gPos < st.groups.length) (hidx : idx < (st.groups[gPos]'hgPos).slots.length),
+      p ≠ 0#64 →
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      (st.groups[gPos]'hgPos).slots[idx]'hidx = .userAlloc allocId req off →
+      p = (st.groups[gPos]'hgPos).slotAddr idx + BitVec.ofNat 64 (16 * off) →
+      FreeBlockOpenPost st gPos idx allocId req off st2 unmapPages →
+      P st2 (physAvail + Pure.freePhysRefund req)
+        (pe + (unmapPages * 4096 - Pure.freePhysRefund req))
+        slotsAvail (se + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0))) :
+    AbiCallOk onExit (pl.symAddr "free") ctx
+      (freeBudgetSpec (MallocngHeapPAt vg P γ pl) (MallocngBlock γ) refund physAvail slotsAvail 1680) :=
+  free_wrap_sym_ok hpl hcode_wrap
+    (libc_free_p_core_sym_ok_at hpl deps hcode_lf hcode_nf hsc_ro hnl0 hdeps_ctx
+      refund physAvail slotsAvail hfree)
 
 /-- Unified `free(p)` (`freeBudgetSpec`) over `MallocngHeapPAt vg P`. -/
 theorem free_p_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
@@ -687,7 +854,7 @@ theorem free_p_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
       FreeBlockOpenPost st gPos idx allocId req off st2 unmapPages →
       P st2 (physAvail + Pure.freePhysRefund req)
         (pe + (unmapPages * 4096 - Pure.freePhysRefund req))
-        slotsAvail (se + (if 0 < unmapPages then 2 else 0))) :
+        slotsAvail (se + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0))) :
     AbiCallOk onExit (pl.symAddr "free") ctx
       (freeBudgetSpec (MallocngHeapPAt vg P γ pl) (MallocngBlock γ) refund physAvail slotsAvail 1680) :=
   free_wrap_sym_ok hpl hcode_wrap

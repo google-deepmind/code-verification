@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 theorem markVacatedSlotFreedState_last0_sc {st : Pure.MallocngState} {gPos idx : Nat}
     (hlast0_sc : ∀ g ∈ st.groups, g.sc < 48 → g.lastIdx = 0 → 0 < g.mapPages → (28 ≤ g.sc ∨ (g.sc = 27 ∧ g.mapPages = 1))) :
@@ -153,18 +153,18 @@ theorem step_free_llsc_loop_478 {onExit : ProcessOutcome → Prop} {ctx F : SepP
   induction k generalizing rb with
   | zero =>
     rw [show rb = { etaRegs rb with x2 := mAddr + 28#64, x1 := bit.zeroExtend 64 } by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx2, hx1, Carbon.SimdRegs.eta_eq rb.simd]]; unfold ptsToU32; sym_steps 3; sym_stxr hk
+      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx2, hx1, AtomSep.SimdRegs.eta_eq rb.simd]]; unfold ptsToU32; sym_steps 3; sym_stxr hk
     · sym_step; refine reaches_with_regs ?_; intro rb1; exact Reaches.mono_pre (by unfold ptsToU32; rw [horr]; sep_frame)
-        (hcont rb1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Carbon.SimdRegs.eta_eq rb.simd).symm)
+        (hcont rb1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (AtomSep.SimdRegs.eta_eq rb.simd).symm)
     · omega
   | succ k ih =>
     rw [show rb = { etaRegs rb with x2 := mAddr + 28#64, x1 := bit.zeroExtend 64 } by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx2, hx1, Carbon.SimdRegs.eta_eq rb.simd]]; unfold ptsToU32; sym_steps 3; sym_stxr _hk
+      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx2, hx1, AtomSep.SimdRegs.eta_eq rb.simd]]; unfold ptsToU32; sym_steps 3; sym_stxr _hk
     · sym_step; refine reaches_with_regs ?_; intro rb1; exact Reaches.mono_pre (by unfold ptsToU32; rw [horr]; sep_frame)
-        (hcont rb1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Carbon.SimdRegs.eta_eq rb.simd).symm)
+        (hcont rb1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (AtomSep.SimdRegs.eta_eq rb.simd).symm)
     · sym_step; refine reaches_with_regs ?_; intro rb1; exact Reaches.mono_pre (by unfold ptsToU32; simp only [Nat.add_sub_cancel]; sep_frame)
         (ih rb1 rfl rfl fun rb' hsp hx19 hx20 hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 hx29 hx30 hsimd =>
-          hcont rb' hsp hx19 hx20 hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 hx29 hx30 (hsimd.trans (Carbon.SimdRegs.eta_eq rb.simd).symm))
+          hcont rb' hsp hx19 hx20 hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 hx29 hx30 (hsimd.trans (AtomSep.SimdRegs.eta_eq rb.simd).symm))
 
 theorem vacated_metaAddr_props {st : Pure.MallocngState} {gPos idx : Nat} (hvac : Pure.VacatedSlotState st gPos idx) :
     let g := st.groups[gPos]'hvac.1

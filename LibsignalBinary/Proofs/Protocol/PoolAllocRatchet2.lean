@@ -15,6 +15,7 @@ public import LibsignalBinary.Proofs.Common.PoolPotentialCoreRatchet -- proof-se
 public import LibsignalBinary.Proofs.Protocol.DoubleRatchet2e -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DoubleRatchet2g -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Common.PoolPotentialCore
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Spatial `RatchetPoolHeap`, `mkRatchetPoolIface`, & Prepend/Trim Bridge (`Protocol.PoolAllocRatchet2`)
@@ -32,12 +33,12 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAllocRatchet2
 
 open Arm64 (USER_VA_LIMIT leBytes32 leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails Dfrac GName AbiSpec AbiCallOk Reaches ReachesAt
+open AtomSep (SepProp SepPersistent Entails Dfrac GName AbiSpec AbiCallOk Reaches ReachesAt
   MachineRegs CalleeSavedPreserved StackBelow emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   ptsToUninit_add ptsToUninit_zero regsOwn sepExists_intro sepExists_elim sepExists_mono
   pure_sepConj_elim_left pure_sepConj_intro_left emp_sepConj sepConj_emp
   sepConj_mono_right step_atom_call26_frameX30)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt
   memmoveInBufSpec memmoveInBufSpec_frameX16 memmoveInBufSpec_frameX30)
 open VerifiedLibraries.Mallocng (Gib2IfacePred MallocngPlacement MallocngDepsIfaceAt MallocngIface
@@ -191,15 +192,7 @@ theorem mkRatchetPoolIface_ctx_eq {onExit : ProcessOutcome → Prop} {pl : LinkP
     ptsToUninit ptr 32 ∗ MallocngBlock γ ptr 32 ∗
     RatchetPoolHeap γ pl gid0 paFloor saFloor remSeeds pa sa
 
-@[simp] theorem rdlAllocSeed32Spec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (gid0 paFloor saFloor remSeeds pa sa : Nat) :
-    (rdlAllocSeed32Spec γ pl gid0 paFloor saFloor remSeeds pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rdlAllocSeed32Spec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (gid0 paFloor saFloor remSeeds pa sa : Nat) :
-    (rdlAllocSeed32Spec γ pl gid0 paFloor saFloor remSeeds pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlAllocSeed32Spec
 
 theorem rust_alloc_seed32_ratchetPool_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -409,7 +402,7 @@ private theorem mk_vec_prepend_zero_3cc {onExit : ProcessOutcome → Prop} {pl :
       ptsToU64 (elemPtr + 64#64) .full 0#64 ∗ ptsTo seedBuf .full kNew.seed ∗ m.Block seedBuf 32
     have hok_f : AbiCallOk onExit
         (pl.callTarget ratchetConsumeMessageKeyAtom.id 0x4fc (.sym growOneChainSym false)) ctx fSpec := by
-      unfold Carbon.ObjLink.LinkPlacement.callTarget; rw [hven4fc]
+      unfold AtomSep.ObjLink.LinkPlacement.callTarget; rw [hven4fc]
       exact grow_one_chain_fresh_sym_ok m (elemPtr + 48#64) mkBuf pa sa hpl halloc hrt hm
     refine Reaches.mono_pre
       (show _ ⊢ ctx ∗ regsOwn r4fc ∗ StackBelow r4fc.sp stackRem ∗ fSpec.pre r4fc ∗ fFrame by

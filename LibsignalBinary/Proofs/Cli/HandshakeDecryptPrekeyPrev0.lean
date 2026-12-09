@@ -37,8 +37,8 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev0
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec SepProp Dfrac ptsTo)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (AbiSpec SepProp Dfrac ptsTo)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MMAP_THRESHOLD mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd.Pure (rawVecGrowCap)
@@ -561,16 +561,6 @@ theorem sessionDecode_bounds_of_archiveBounded (pops : CliProtocolModelOps) {sd 
       (dataPtr + BitVec.ofNat 64 (bs.length - bs'.length)) bs' ∗
     ptsTo dataPtr dq bs ∗ m.Heap physAvail slotsAvail
 
-@[simp] theorem handshakeDecodeVarintSomeSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (bs bs' : List (BitVec 8)) (val : BitVec 64) (pa sa : Nat) :
-    (handshakeDecodeVarintSomeSpec m bufPtrPtr slicePtr dataPtr dq bs bs' val pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem handshakeDecodeVarintSomeSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (bs bs' : List (BitVec 8)) (val : BitVec 64) (pa sa : Nat) :
-    (handshakeDecodeVarintSomeSpec m bufPtrPtr slicePtr dataPtr dq bs bs' val pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames handshakeDecodeVarintSomeSpec
 
 end LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev0

@@ -28,7 +28,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Count Overrides & Page-Aligned Length (`0x3f0 .. 0x43c` + `0x558 .. 0x62c`) -/
 
@@ -154,7 +154,7 @@ theorem step_5e4_to_43c {onExit : ProcessOutcome → Prop} {ctx F : SepProp} [Se
         rb.simd.v8 rb.simd.v9 rb.simd.v10 rb.simd.v11 rb.simd.v12 rb.simd.v13 rb.simd.v14 rb.simd.v15
         rb.simd.v16 rb.simd.v17 rb.simd.v18 rb.simd.v19 rb.simd.v20 rb.simd.v21 rb.simd.v22 rb.simd.v23
         rb.simd.v24 rb.simd.v25 rb.simd.v26 rb.simd.v27 rb.simd.v28 rb.simd.v29 rb.simd.v30 rb.simd.v31) := by
-    conv => lhs; rw [MachineRegs.eta_eq rb, hx3, hx4, hx20, hx24, hx25, hx26, Carbon.SimdRegs.eta_eq rb.simd]
+    conv => lhs; rw [MachineRegs.eta_eq rb, hx3, hx4, hx20, hx24, hx25, hx26, AtomSep.SimdRegs.eta_eq rb.simd]
   rw [hrb]
   sym_steps 5; rw [show 0xffffffffffffffec#64 = 0#64 - BitVec.ofNat 64 20 from rfl,
     show (4095#64 : BitVec 64) = 0x1000#64 - 1#64 from rfl,
@@ -173,7 +173,7 @@ theorem step_5e4_to_43c {onExit : ProcessOutcome → Prop} {ctx F : SepProp} [Se
     exact hcont _ 1 (Arm64.Process.pageAlignUp (req + 20))
       ⟨hsc7, hsc, by omega, by omega, Or.inr ⟨rfl, hsc28, rfl⟩⟩
       (Or.inl ⟨hlt_str, rfl, rfl⟩)
-      rfl rfl rfl rfl rfl hx24.symm rfl rfl (Carbon.SimdRegs.eta_eq rb.simd).symm
+      rfl rfl rfl rfl rfl hx24.symm rfl rfl (AtomSep.SimdRegs.eta_eq rb.simd).symm
   · have hge_str : Pure.sizeClassStride sc + 16 ≤ Arm64.Process.pageAlignUp (req + 20) := by
       have := BitVec.le_def.mp (BitVec.not_lt.mp (by simpa [BitVec.ult] using hlo_str :
         ¬ BitVec.ofNat 64 (Arm64.Process.pageAlignUp (req + 20)) < BitVec.ofNat 64 (Pure.sizeClassStride sc + 16)))
@@ -185,7 +185,7 @@ theorem step_5e4_to_43c {onExit : ProcessOutcome → Prop} {ctx F : SepProp} [Se
     · exact hcont _ cnt (Arm64.Process.pageAlignUp (cnt * Pure.sizeClassStride sc + 16))
         ⟨hsc7, hsc, hcnt1, hcnt32, Or.inl ⟨hprod, rfl, hc1_27⟩⟩
         (Or.inr ⟨hge_str, Or.inl ⟨rfl, rfl⟩⟩)
-        rfl rfl rfl rfl rfl hx24.symm rfl rfl (Carbon.SimdRegs.eta_eq rb.simd).symm
+        rfl rfl rfl rfl rfl hx24.symm rfl rfl (AtomSep.SimdRegs.eta_eq rb.simd).symm
     · have hge_16k : 16384 ≤ Arm64.Process.pageAlignUp (req + 20) := by
         have := BitVec.le_def.mp (BitVec.not_lt.mp (by simpa [BitVec.ult] using hlo_16k :
           ¬ BitVec.ofNat 64 (Arm64.Process.pageAlignUp (req + 20)) < 16384#64))
@@ -229,13 +229,13 @@ theorem step_5e4_to_43c {onExit : ProcessOutcome → Prop} {ctx F : SepProp} [Se
           (Or.inr ⟨hge_str, Or.inr ⟨hge_16k, rfl, rfl⟩⟩)
           (by subst hrb1; rfl) hx20_1 (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl)
           (by subst hrb1; exact hx24.symm) hx26_1 (by subst hrb1; rfl)
-          (by subst hrb1; exact (Carbon.SimdRegs.eta_eq rb.simd).symm)
+          (by subst hrb1; exact (AtomSep.SimdRegs.eta_eq rb.simd).symm)
       · exact hcont rb1 cnt (Arm64.Process.pageAlignUp (cnt * Pure.sizeClassStride sc + 16))
           ⟨hsc7, hsc, hcnt1, hcnt32, Or.inl ⟨hprod, rfl, hc1_27⟩⟩
           (Or.inr ⟨hge_str, Or.inl ⟨rfl, rfl⟩⟩)
           (by subst hrb1; rfl) hx20_1 (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl)
           (by subst hrb1; exact hx24.symm) hx26_1 (by subst hrb1; rfl)
-          (by subst hrb1; exact (Carbon.SimdRegs.eta_eq rb.simd).symm)
+          (by subst hrb1; exact (AtomSep.SimdRegs.eta_eq rb.simd).symm)
 
 private abbrev etaSimdMid (s : SimdRegs) : SimdRegs :=
   SimdRegs.mk s.v0 s.v1 s.v2 s.v3 s.v4 s.v5 s.v6 s.v7
@@ -272,7 +272,7 @@ private theorem step_40c_to_43c {onExit : ProcessOutcome → Prop} {ctx F : SepP
       (BitVec.ofNat 64 cnt) rb.x21 rb.x22 rb.x23 (BitVec.ofNat 64 (Pure.sizeClassStride sc))
       (BitVec.ofNat 64 req) rb.x26 (BitVec.ofNat 64 (Pure.sizeClassStride sc))
       rb.x28 rb.x29 rb.x30 rb.sp rb.pstate rb.fpsr (etaSimdMid rb.simd) := by
-    conv => lhs; rw [MachineRegs.eta_eq rb, hx4, hx20, hx24, hx25, hx27, Carbon.SimdRegs.eta_eq rb.simd]
+    conv => lhs; rw [MachineRegs.eta_eq rb, hx4, hx20, hx24, hx25, hx27, AtomSep.SimdRegs.eta_eq rb.simd]
   rw [hrb]; sym_steps 1; rw [hsmull]; sym_steps 10
   rw [show 0xfffffffffffffff0#64 = 0#64 - BitVec.ofNat 64 16 from rfl,
       show (4095#64 : BitVec 64) = 0x1000#64 - 1#64 from rfl,
@@ -286,7 +286,7 @@ private theorem step_40c_to_43c {onExit : ProcessOutcome → Prop} {ctx F : SepP
         (RootCntInUseGuard.of_post5e4_eq hp)
         (by subst hrb1; exact g19) g20 (by subst hrb1; exact g21)
         (by subst hrb1; exact g22) (by subst hrb1; exact g23) (g24.trans (by subst hrb1; exact hx24.symm))
-        g26 (by subst hrb1; exact gsp) (gsm.trans (by subst hrb1; exact (Carbon.SimdRegs.eta_eq rb.simd).symm))
+        g26 (by subst hrb1; exact gsp) (gsm.trans (by subst hrb1; exact (AtomSep.SimdRegs.eta_eq rb.simd).symm))
   · have hnot : ¬ (cnt ≤ 7 ∧ rb.x5 = 0#64) := by
       rintro ⟨hc7, hx5_0⟩
       rw [hx5_0] at hne5e4
@@ -296,7 +296,7 @@ private theorem step_40c_to_43c {onExit : ProcessOutcome → Prop} {ctx F : SepP
     exact hcont _ cnt (Arm64.Process.pageAlignUp (cnt * Pure.sizeClassStride sc + 16))
       ⟨hsc7, hsc, hcnt1, hcnt32, Or.inl ⟨hprod, rfl, hc1_27⟩⟩
       (Or.inl ⟨hnot, rfl, rfl⟩) (Or.inl rfl)
-      rfl rfl rfl rfl rfl hx24.symm rfl rfl (Carbon.SimdRegs.eta_eq rb.simd).symm
+      rfl rfl rfl rfl rfl hx24.symm rfl rfl (AtomSep.SimdRegs.eta_eq rb.simd).symm
 
 private theorem evalPureInstr?_ccmp_w64 (pc : BitVec 64) (rn rm : Reg) (nzcv : BitVec 4)
     (cond : CondCode) (rb : MachineRegs) :
@@ -398,7 +398,7 @@ private theorem step_override_400_to_43c {vg : VaGranularity} {onExit : ProcessO
         rb_c.x16 rb_c.x17 rb_c.x18 rb_c.x19 (BitVec.ofNat 64 c') rb_c.x21 rb_c.x22 rb_c.x23
         (BitVec.ofNat 64 (Pure.sizeClassStride sc)) (BitVec.ofNat 64 req) rb_c.x26 rb_c.x27
         rb_c.x28 rb_c.x29 rb_c.x30 rb_c.sp rb_c.pstate rb_c.fpsr (etaSimdMid rb_c.simd) := by
-      conv => lhs; rw [MachineRegs.eta_eq rb_c, k0, k4, k20, k24, k25, Carbon.SimdRegs.eta_eq rb_c.simd]
+      conv => lhs; rw [MachineRegs.eta_eq rb_c, k0, k4, k20, k24, k25, AtomSep.SimdRegs.eta_eq rb_c.simd]
     rw [hrb_c]; sym_steps 1; rw [hmul_c]; sym_steps 6
     rw [show 0xfffffffffffffff0#64 = 0#64 - BitVec.ofNat 64 16 from rfl,
         show (4095#64 : BitVec 64) = 0x1000#64 - 1#64 from rfl,
@@ -413,7 +413,7 @@ private theorem step_override_400_to_43c {vg : VaGranularity} {onExit : ProcessO
         (g21.trans (by subst hrb_d; exact k21)) (g22.trans (by subst hrb_d; exact k22))
         (g23.trans (by subst hrb_d; exact k23)) (g24.trans (by subst hrb_d; rfl))
         g26 (gsp.trans (by subst hrb_d; exact ksp))
-        (gsm.trans (by subst hrb_d; exact (Carbon.SimdRegs.eta_eq rb_c.simd).symm.trans ksm))
+        (gsm.trans (by subst hrb_d; exact (AtomSep.SimdRegs.eta_eq rb_c.simd).symm.trans ksm))
   have hrb_a : rb_a = MachineRegs.mk (BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc))
       rb_a.x1 rb_a.x2 rb_a.x3 4096#64 rb_a.x5 (BitVec.ofNat 64 (4 * cnt)) rb_a.x7 rb_a.x8 rb_a.x9 rb_a.x10 rb_a.x11
       rb_a.x12 rb_a.x13 rb_a.x14 rb_a.x15 rb_a.x16 rb_a.x17 rb_a.x18 rb_a.x19
@@ -421,7 +421,7 @@ private theorem step_override_400_to_43c {vg : VaGranularity} {onExit : ProcessO
       (BitVec.ofNat 64 (Pure.sizeClassStride sc)) (BitVec.ofNat 64 req) rb_a.x26
       (BitVec.ofNat 64 (Pure.sizeClassStride sc)) rb_a.x28 rb_a.x29 rb_a.x30 rb_a.sp rb_a.pstate
       rb_a.fpsr (etaSimdMid rb_a.simd) := by
-    conv => lhs; rw [MachineRegs.eta_eq rb_a, i0, i4, i6, i20, i21, i24, i25, i27, Carbon.SimdRegs.eta_eq rb_a.simd]
+    conv => lhs; rw [MachineRegs.eta_eq rb_a, i0, i4, i6, i20, i21, i24, i25, i27, AtomSep.SimdRegs.eta_eq rb_a.simd]
   rw [hrb_a]; sym_steps 1
   refine step_atom_pure_noReloc (off := 0x404)
     (inst := .condCompareReg .W64 true (.gpr 2#5) (.gpr 6#5) 2#4 .NE)
@@ -437,25 +437,25 @@ private theorem step_override_400_to_43c {vg : VaGranularity} {onExit : ProcessO
           (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 s.val)) &&& 3#64) == 1#32) = true →
             s.val % 4 = 1) ⟨sc, hsc⟩ (by simpa using hm1)
       sym_steps 1; sym_branch hls1
-      · exact hgo_40c _ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Carbon.SimdRegs.eta_eq rb_a.simd).symm
+      · exact hgo_40c _ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (AtomSep.SimdRegs.eta_eq rb_a.simd).symm
       · sym_steps 3
         exact hgo_5c8 _ 2 hlt_u (Or.inr (Or.inl ⟨hmod1, ofNat64_not_le_imp_gt hprod (by omega) hls1, rfl⟩)) (Or.inl rfl)
           (cnt_override_570_prod hsc (Or.inr (Or.inl ⟨hmod1, rfl⟩)))
-          rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Carbon.SimdRegs.eta_eq rb_a.simd).symm
+          rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (AtomSep.SimdRegs.eta_eq rb_a.simd).symm
     · sym_steps 1; sym_branch hm2
       · have hmod2 : sc % 4 = 2 :=
           (by decide : ∀ s : Fin 48,
             (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 s.val)) &&& 3#64) == 2#32) = true →
               s.val % 4 = 2) ⟨sc, hsc⟩ (by simpa using hm2)
         sym_steps 1; sym_branch hls2
-        · exact hgo_40c _ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Carbon.SimdRegs.eta_eq rb_a.simd).symm
+        · exact hgo_40c _ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (AtomSep.SimdRegs.eta_eq rb_a.simd).symm
         · sym_steps 2
           exact hgo_5c8 _ 3 hlt_u (Or.inr (Or.inr (Or.inl ⟨hmod2, ofNat64_not_le_imp_gt hprod (by omega) hls2, rfl⟩)))
             (Or.inr (Or.inl rfl))
             (cnt_override_570_prod hsc (Or.inr (Or.inr ⟨hmod2, rfl⟩)))
-            rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Carbon.SimdRegs.eta_eq rb_a.simd).symm
+            rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (AtomSep.SimdRegs.eta_eq rb_a.simd).symm
       · sym_branch hnz1
-        · exact hgo_40c _ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Carbon.SimdRegs.eta_eq rb_a.simd).symm
+        · exact hgo_40c _ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (AtomSep.SimdRegs.eta_eq rb_a.simd).symm
         · have hmod0 : sc % 4 = 0 :=
             (by decide : ∀ s : Fin 48,
               (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 s.val)) &&& 3#64) != 0#32) = false →
@@ -466,16 +466,16 @@ private theorem step_override_400_to_43c {vg : VaGranularity} {onExit : ProcessO
               (Or.inr (Or.inr (Or.inr ⟨hmod0, Or.inl ⟨ofNat64_lt_true_imp_gt (by omega) hhi3, rfl⟩⟩)))
               (Or.inr (Or.inl rfl))
               (cnt_override_570_prod hsc (Or.inl ⟨hmod0, Or.inl rfl⟩))
-              rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Carbon.SimdRegs.eta_eq rb_a.simd).symm
+              rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (AtomSep.SimdRegs.eta_eq rb_a.simd).symm
           · sym_steps 1; sym_branch hls0
-            · exact hgo_40c _ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Carbon.SimdRegs.eta_eq rb_a.simd).symm
+            · exact hgo_40c _ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (AtomSep.SimdRegs.eta_eq rb_a.simd).symm
             · sym_steps 3
               exact hgo_5c8 _ 5 hlt_u
                 (Or.inr (Or.inr (Or.inr ⟨hmod0, Or.inr ⟨ofNat64_not_le_imp_gt hprod (by omega) hls0, rfl⟩⟩)))
                 (Or.inr (Or.inr rfl))
                 (cnt_override_570_prod hsc (Or.inl ⟨hmod0, Or.inr rfl⟩))
-                rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Carbon.SimdRegs.eta_eq rb_a.simd).symm
-  · exact hgo_40c _ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Carbon.SimdRegs.eta_eq rb_a.simd).symm
+                rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (AtomSep.SimdRegs.eta_eq rb_a.simd).symm
+  · exact hgo_40c _ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (AtomSep.SimdRegs.eta_eq rb_a.simd).symm
 
 /-- Steps `alloc_slot+0x3f0 .. 0x43c` + `0x558 .. 0x62c` into `0x43c` with `RootMmapPre`,
     `RootMmapChoice`, and `RootCntInUseGuard`. -/
@@ -513,7 +513,7 @@ theorem step_override_3f0_to_43c {vg : VaGranularity} {onExit : ProcessOutcome �
       rb.x8 rb.x9 rb.x10 rb.x11 rb.x12 rb.x13 rb.x14 rb.x15 rb.x16 rb.x17 rb.x18 rb.x19
       rb.x20 (BitVec.ofNat 64 sc) (Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtomId)) rb.x23
       rb.x24 rb.x25 rb.x26 rb.x27 rb.x28 rb.x29 rb.x30 rb.sp rb.pstate rb.fpsr (etaSimdMid rb.simd) := by
-    conv => lhs; rw [MachineRegs.eta_eq rb, hx21, hx22, hmca, Carbon.SimdRegs.eta_eq rb.simd]
+    conv => lhs; rw [MachineRegs.eta_eq rb, hx21, hx22, hmca, AtomSep.SimdRegs.eta_eq rb.simd]
   rw [hrb0]; sym_steps 3; sym_branch hne_558
   · have hsc_ev : (sc + 1 < 48) ∧ (sc < 32 ∧ sc % 2 = 0) := by
       revert hne_558; refine (fun (s' : Fin 48) (hs' : s'.val = sc) => ?_) ⟨sc, hsc⟩ rfl
@@ -548,7 +548,7 @@ theorem step_override_3f0_to_43c {vg : VaGranularity} {onExit : ProcessOutcome �
       hcont rb' cnt' pgLen hpre (by subst hrb_u; exact hch) (hx2_u ▸ hig) (g19.trans (by subst hrb_u; rfl)) g20 g21
         (g22.trans (by subst hrb_u; exact hx22.symm)) (g23.trans (by subst hrb_u; rfl)) g24 g26
         (gsp.trans (by subst hrb_u; rfl))
-        (gsm.trans (by subst hrb_u; exact (Carbon.SimdRegs.eta_eq rb.simd).symm))
+        (gsm.trans (by subst hrb_u; exact (AtomSep.SimdRegs.eta_eq rb.simd).symm))
   · have hnev : ¬ (sc < 32 ∧ sc % 2 = 0) := by
       revert hne_558; refine (fun (s' : Fin 48) (hs' : s'.val = sc) => ?_) ⟨sc, hsc⟩ rfl
       rw [← hs']; clear hs'; revert s'; decide
@@ -562,7 +562,7 @@ theorem step_override_3f0_to_43c {vg : VaGranularity} {onExit : ProcessOutcome �
       hcont rb' cnt' pgLen hpre (by subst hrb_u; exact hch) (hx2_u ▸ hig) (g19.trans (by subst hrb_u; rfl)) g20 g21
         (g22.trans (by subst hrb_u; exact hx22.symm)) (g23.trans (by subst hrb_u; rfl)) g24 g26
         (gsp.trans (by subst hrb_u; rfl))
-        (gsm.trans (by subst hrb_u; exact (Carbon.SimdRegs.eta_eq rb.simd).symm))
+        (gsm.trans (by subst hrb_u; exact (AtomSep.SimdRegs.eta_eq rb.simd).symm))
 
 end VerifiedLibraries.Mallocng
 

@@ -168,7 +168,8 @@ open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanGame (KeptInv keptIn
   keptInv_send keptInv_recv fig8PartyInv_receive lFig8_receive_vS_and_idx GameSanInv
   gameSanInv_init gameSanInv_transmitImpl gameSanInv_deliverImpl gameSanInv_injectImpl)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanCoupling (simParseRecvC_tryFrom_and_idx
-  evalCKClamp_index_le)
+  evalCKClamp_index_le simulateQ_runner_eq_of_inv SanInv SanRunner
+  semSendHook_sanInv_gen semRecvHook_sanInv_gen semCorrHookDedup_sanInv_gen)
 open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeSanSem
   (simDeliverForgeOracleSan_inr_inl_eq simDeliverForgeOracleSan_inr_inr_eq_of_support
    run'_simulateQ_simDeliverForgeOracleDedup_eq_public)
@@ -587,88 +588,54 @@ theorem dfBucketSanInv_init {PQ PQC Pt : Type} [Zero Pt] {ℓ : ℕ}
   hchains R g hg := by cases R <;> simp [initSimC, initSim] at hg ⊢; subst hg; rfl
   hhonest _ hwc := nomatch hwc
 
-private theorem modify_mem_inv {α : Type} {Pred : α → Prop} {cs : List α} {ci : ℕ} {f : α → α}
-    (hcs : ∀ x ∈ cs, Pred x) (hf : ∀ x, Pred x → Pred (f x)) : ∀ y ∈ cs.modify ci f, Pred y := by
-  induction cs generalizing ci with
-  | nil => intro _ hy; simp at hy
-  | cons a xs ih =>
-    cases ci <;> (intro y hy; dsimp only [List.modify] at hy; rcases List.mem_cons.mp hy with rfl | hy)
-    · exact hf _ (hcs _ (List.mem_cons_self ..))
-    · exact hcs y (List.mem_cons_of_mem _ hy)
-    · exact hcs _ (List.mem_cons_self ..)
-    · exact ih (fun x hx => hcs x (List.mem_cons_of_mem _ hx)) y hy
+private theorem DFBucketSanInv.toSanInv {PQ Pt : Type} {ℓ q m : ℕ}
+    {sC : LibsignalToModularSchemeSimState PQ Pt ℓ} {ms : BucketState Pt ℓ}
+    (h : DFBucketSanInv q m sC ms) : SanInv q m sC ms.2.1 :=
+  ⟨h.hgame, h.hkept, h.hchains, h.hhonest⟩
 
-private theorem onAcceptPure_last_le {PQ Pt : Type} {ℓ M : ℕ} (qep : ℕ) (Q : Party) (w : Bytes)
-    (isDel : Bool) (t i : ℕ) (m : Plain ℓ) (ci? : Option ℕ) (Tpk : PublicKey) (pq' : PQ)
-    (s : SimState PQ Pt ℓ) (hs : ∀ R, ∀ g ∈ s.chains R, g.last ≤ M) (hi : i ≤ M) :
-    ∀ R, ∀ g ∈ (onAcceptPure qep Q w isDel t i m ci? Tpk pq' s).2.chains R, g.last ≤ M := by
-  have hacc : ∀ {g : GhostChain}, g.last ≤ M → (g.accept i).last ≤ M := by
-    intro g hg; unfold GhostChain.accept; split_ifs <;> assumption
-  let cs' : List GhostChain := match ci? with
-    | some ci => (s.chains Q).modify ci (·.accept i)
-    | none => pushChain (s.chains Q)
-        (GhostChain.accept { key := some Tpk, epoch := t, last := 0, skipped := [] } i)
-  have hcs : ∀ g ∈ cs', g.last ≤ M := by
-    rcases ci? with _ | ci
-    · intro g hgm; rcases List.mem_append.mp (List.mem_of_mem_drop hgm) with hm | hm
-      · exact hs Q g hm
-      · rw [List.mem_singleton.mp hm]; exact hacc (Nat.zero_le M)
-    · exact modify_mem_inv (hs Q) (fun _ hg => hacc hg)
-  have hu : ∀ R, ∀ g ∈ Function.update s.chains Q cs' R, g.last ≤ M := fun R => by
-    by_cases hR : R = Q
-    · subst hR; simpa using hcs
-    · simpa [Function.update_of_ne hR] using hs R
-  unfold onAcceptPure; cases isDel
-  · simp only [Bool.false_eq_true, ↓reduceIte]; split_ifs <;> first | exact hs | exact hu
-  · simp only [↓reduceIte]; rcases s.mir.inTransit Q.other w with _ | _ <;> first | exact hs | exact hu
+private theorem DFBucketSanInv.ofSanInv {PQ Pt : Type} {ℓ q m : ℕ}
+    {sC : LibsignalToModularSchemeSimState PQ Pt ℓ} {ms : BucketState Pt ℓ}
+    (h : SanInv q m sC ms.2.1) : DFBucketSanInv q m sC ms :=
+  ⟨h.hgame, h.hkept, h.hchains, h.hhonest⟩
 
-private theorem onAnswerPure_last_le {PQ Pt : Type} {ℓ M : ℕ} (qep : ℕ) (Q : Party) (w : Bytes)
-    (isDel : Bool) (ci? : Option ℕ) (Tpk : PublicKey) (pq' : PQ)
-    (res : Option (RecvResult (LibsignalMsgPublicPart × Plain ℓ))) (s : SimState PQ Pt ℓ)
-    (hs : ∀ R, ∀ g ∈ s.chains R, g.last ≤ M)
-    (hres : ∀ t i pm, res = some (.accepted t i pm) → i ≤ M) :
-    ∀ R, ∀ g ∈ (onAnswerPure qep Q w isDel ci? Tpk pq' res s).2.chains R, g.last ≤ M := by
-  rcases res with _ | (_ | ⟨t, i, pm⟩)
-  · exact hs
-  · exact hs
-  · exact onAcceptPure_last_le qep Q w isDel t i ((pm.map (·.2)).getD default) ci? Tpk pq' s hs
-      (hres t i pm rfl)
-
-private theorem getD_mem_of_findIdx?_eq_some {α : Type} {p : α → Bool} {cs : List α} {ci : ℕ}
-    (d : α) (h : cs.findIdx? p = some ci) : cs.getD ci d ∈ cs := by
-  induction cs generalizing ci with
-  | nil => simp at h
-  | cons a xs ih =>
-    rw [List.findIdx?_cons] at h; by_cases ha : p a = true
-    · simp only [ha, ↓reduceIte, Option.some.injEq] at h; subst h; simp [List.getD]
-    · simp only [ha, Bool.false_eq_true, ↓reduceIte, Option.map_eq_some_iff] at h
-      obtain ⟨j, hj, rfl⟩ := h; exact List.mem_cons_of_mem a (ih hj)
-
-private theorem rejects_false_le {g : GhostChain} {i : ℕ} (h : g.rejects i = false) :
-    i ≤ g.last + 25001 := by
-  unfold GhostChain.rejects at h; by_cases hle : i ≤ g.last
-  · omega
-  · simp only [hle, ↓reduceIte, Bool.or_eq_false_iff, decide_eq_false_iff_not] at h; omega
-
-section HookBucketSanInv
+section HookSanInv
 
 variable {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType PQC]
   {ℓ q m qep : ℕ} {tL : Option ℕ} {par : Bool}
   (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
   (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt)
 
-private theorem runBucketDF_semDrawSendCoins {α : Type} (r : Option PQC)
-    (k : PQC × Option (BitVec 256) →
-      AdversaryCompDF (SimFig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (SimFig8C Pt) α)
-    (ms : BucketState Pt ℓ) {x : α × BucketState Pt ℓ}
-    (hx : x ∈ support (runBucketDF P Dh encPt encT lam qep tL par
-      (semDrawSendCoins (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) r >>= k) ms)) :
-    ∃ rq rc, x ∈ support (runBucketDF P Dh encPt encT lam qep tL par (k (rq, rc)) ms) := by
-  cases r <;>
-    (dsimp only [semDrawSendCoins, deliverForgeSemHook, runBucketDF] at hx ⊢;
-     simp only [bind_assoc, pure_bind, simulateQ_bind, StateT.run_bind,
-       bucketImplDF_liftM_probComp, mem_support_bind_iff] at hx;
-     obtain ⟨c, -, hx⟩ := hx; exact ⟨_, _, hx⟩)
+private theorem bucketSanRunner :
+    SanRunner (St := BucketState Pt ℓ) (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) q
+      (bucketImplDF P Dh encPt encT lam qep tL par) (fun ms => ms.2.1) where
+  hSamplePqc k st _ hx := by
+    simp only [deliverForgeSemHook, simulateQ_bind, StateT.run_bind, bucketImplDF_liftM_probComp,
+      bind_assoc, pure_bind, mem_support_bind_iff] at hx
+    obtain ⟨rq, -, hx⟩ := hx; exact ⟨rq, hx⟩
+  hSampleBv256 k st _ hx := by
+    simp only [deliverForgeSemHook, simulateQ_bind, StateT.run_bind, bucketImplDF_liftM_probComp,
+      bind_assoc, pure_bind, mem_support_bind_iff] at hx
+    obtain ⟨rc, -, hx⟩ := hx; exact ⟨rc, hx⟩
+  hSendCoins hx := by
+    dsimp only [deliverForgeSemHook] at hx
+    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx
+    exact congrArg Prod.snd hx
+  hTr hg hx := by
+    dsimp only [deliverForgeSemHook] at hx
+    simp only [simulateQ_bind, StateT.run_bind,
+      mem_support_bind_iff, simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx
+    obtain ⟨⟨res, ms'⟩, htr, rfl⟩ := hx
+    exact runBucketDF_transmitQueryDF_inv P Dh encPt encT lam _ _ _ _ ms' res hg htr
+  hCh hg hx := by
+    dsimp only [deliverForgeSemHook] at hx
+    simp only [simulateQ_bind, StateT.run_bind,
+      mem_support_bind_iff, simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx
+    obtain ⟨⟨res, ms'⟩, hch, rfl⟩ := hx
+    exact runBucketDF_challQueryDF_inv P Dh encPt encT lam _ _ _ _ _ ms' res hg hch
+  hDl hg hx := runBucketDF_onDl_inv P Dh encPt encT lam _ _ _ _ _ _ _ hg hx
+  hIj hg hx := runBucketDF_onIj_inv P Dh encPt encT lam _ _ _ _ _ _ _ hg hx
+  hCr hg hx := runBucketDF_onCr_inv P Dh encPt encT lam _ _ _ _ _ _ hg hx
+  hProbe hg hx := runBucketDF_onProbe_inv P Dh encPt encT lam _ _ _ _ _ _ hg hx
 
 private theorem semSendHook_bucket_dfSanInv
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : List (Fig8C Pt)) (ms : BucketState Pt ℓ)
@@ -676,294 +643,27 @@ private theorem semSendHook_bucket_dfSanInv
     (hInv : DFBucketSanInv q (m + 1) sC ms) :
     ∀ x ∈ support (runBucketDF P Dh encPt encT lam qep tL par
         (semSendHook P Dh encPt encT lam (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) qep sC ex Q m₀ chal r) ms),
-      DFBucketSanInv q m x.1.2.1 x.2 := by
-  rintro ⟨⟨out₁, sC₁, ex₁⟩, ms₁⟩ hx; have hm1 : m + 1 ≤ q := hInv.hgame.hm; have hInv0 := hInv.mono (Nat.le_succ m)
-  unfold semSendHook at hx
-  by_cases href : (sC.base.stopped || sC.base.mir.win || !noBobSendInEpoch0 sC.base.mir Q) = true
-  · simp only [href, ↓reduceIte, runBucketDF, simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
-  · simp only [href, Bool.false_eq_true, ↓reduceIte] at hx
-    rcases hep : sC.base.mir.epMgmt 3 qep Q r.isSome with _ | s₁ <;> simp only [hep] at hx
-    · simp only [runBucketDF, simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-      rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
-    · by_cases hch : (chal.isSome && !s₁.safeCh 3 Q) = true
-      · simp only [hch, ↓reduceIte, runBucketDF, simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-        rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
-      · simp only [hch, Bool.false_eq_true, ↓reduceIte] at hx
-        obtain ⟨rq, rc, hx⟩ := runBucketDF_semDrawSendCoins P Dh encPt encT lam r _ ms hx
-        change _ ∈ support (runBucketDF P Dh encPt encT lam qep tL par (pure (ex, ex) >>= _) ms) at hx; rw [pure_bind] at hx
-        rcases hmk : mkPub P sC.base Q rq (if s₁.epoch Q ≠ sC.base.mir.epoch Q then BitVec.ofNat 32 (sC.base.mir.idx Q - 1) else sC.base.pn Q) with _ | ⟨pq', pub⟩ <;> simp only [hmk] at hx
-        · simp only [runBucketDF, simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-          rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
-        · have hpost : ∀ (c : Fig8C Pt), GameSanInv q m ms₁.2.1 → c.2.1 ≤ q - m →
-              sC₁ = scPostSendPure P Dh encPt encT lam sC s₁ Q m₀ chal.isSome pq'
-                (if s₁.epoch Q ≠ sC.base.mir.epoch Q then BitVec.ofNat 32 (sC.base.mir.idx Q - 1) else sC.base.pn Q) c →
-              DFBucketSanInv q m sC₁ ms₁ := by
-            intro c hg' hc hsC₁; subst hsC₁; refine ⟨hg', ?_, hInv0.hchains, ?_⟩
-            · intro R; unfold scPostSendPure; by_cases hR : R = Q
-              · subst hR; simp only [Function.update_self]; exact (keptInv_send (hInv.hkept R)).mono (Nat.mul_le_mul_left 25000 (by omega))
-              · simp only [Function.update_of_ne hR]; exact hInv0.hkept R
-            · intro wc hwc; unfold scPostSendPure at hwc; rcases List.mem_cons.mp hwc with rfl | hwc
-              · exact hc
-              · exact hInv0.hhonest wc hwc
-          cases chal with
-          | none =>
-            dsimp only [deliverForgeSemHook] at hx
-            simp only [runBucketDF, simulateQ_bind, StateT.run_bind, bind_assoc, pure_bind, mem_support_bind_iff] at hx
-            obtain ⟨⟨res, ms'⟩, htr, hEq⟩ := hx
-            obtain ⟨hg', hc⟩ := runBucketDF_transmitQueryDF_inv P Dh encPt encT lam Q (pub, m₀) rc ms ms' res hInv.hgame htr
-            rcases res with _ | c <;> simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hEq
-            · rcases hEq with ⟨⟨_, rfl, _⟩, rfl⟩; exact ⟨hg', hInv0.hkept, hInv0.hchains, hInv0.hhonest⟩
-            · rcases hEq with ⟨⟨_, hsC₁, _⟩, rfl⟩; exact hpost c hg' (hc c rfl) hsC₁
-          | some m₁ =>
-            dsimp only [deliverForgeSemHook] at hx
-            simp only [runBucketDF, simulateQ_bind, StateT.run_bind, bind_assoc, pure_bind, mem_support_bind_iff] at hx
-            obtain ⟨⟨res, ms'⟩, hch', hEq⟩ := hx
-            obtain ⟨hg', hc⟩ := runBucketDF_challQueryDF_inv P Dh encPt encT lam Q (pub, m₀) (pub, m₁) rc ms ms' res hInv.hgame hch'
-            rcases res with _ | c <;> simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hEq
-            · rcases hEq with ⟨⟨_, rfl, _⟩, rfl⟩; exact ⟨hg', hInv0.hkept, hInv0.hchains, hInv0.hhonest⟩
-            · rcases hEq with ⟨⟨_, hsC₁, _⟩, rfl⟩; exact hpost c hg' (hc c rfl) hsC₁
-
-private theorem semFwdAnswerHook_bucket_dfSanInv (ms : BucketState Pt ℓ) (Q : Party) (w : Bytes)
-    (isDel : Bool) (hg : GameSanInv q (m + 1) ms.2.1)
-    (sC' : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : List (Fig8C Pt))
-    (ci? : Option ℕ) (Tpk : PublicKey) (pq' : PQ) (c' : SimFig8C Pt)
-    (hk' : ∀ R, KeptInv (25000 * (q - (m + 1))) (sC'.kept R))
-    (hch' : ∀ R, ∀ g ∈ sC'.base.chains R, g.last ≤ 25001 * (q - m))
-    (hhon' : ∀ wc ∈ sC'.base.honest, wc.2.2.1 ≤ q - m) (hc' : c'.2.1 ≤ 25001 * (q - m)) :
-    ∀ x ∈ support (runBucketDF P Dh encPt encT lam qep tL par
-        (semFwdAnswerHook P Dh encPt encT lam (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) qep sC' ex Q w isDel ci? Tpk pq' c') ms),
-      DFBucketSanInv q m x.1.2.1 x.2 := by
-  rintro ⟨⟨_, sC₁, _⟩, ms₁⟩ hx
-  let idOf : Party → IdentityKey := fun R => if R == Party.A then P.idA else P.idB
-  let fig := lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam
-  have hm1 : m + 1 ≤ q := hg.hm; have hsubK : 25000 * (q - (m + 1)) + 25000 = 25000 * (q - m) := by omega
-  unfold semFwdAnswerHook at hx; dsimp only at hx
-  have hfin : ∀ (res : Option (RecvResult (LibsignalMsgPublicPart × Plain ℓ))),
-      GameSanInv q m ms₁.2.1 → (∀ t i pm, res = some (.accepted t i pm) → i = c'.2.1) →
-      sC₁ = { (match res with
-         | some (.accepted _ _ _) => { sC' with kept := Function.update sC'.kept Q (Kept.recv (fig := fig) (fs := lFS P.C P.codec ℓ encT idOf 25000) c' (sC'.kept Q)) }
-         | _ => sC') with base := (onAnswerPure qep Q w isDel ci? Tpk pq' res sC'.base).2 } →
-      DFBucketSanInv q m sC₁ ms₁ := by
-    intro res hg' hi_eq hsC₁; subst hsC₁
-    have hhon_oa : ∀ wc ∈ (onAnswerPure qep Q w isDel ci? Tpk pq' res sC'.base).2.honest, wc.2.2.1 ≤ q - m := by
-      rcases res with _ | (_ | ⟨t, i, pm⟩)
-      · exact hhon'
-      · exact hhon'
-      · dsimp only [onAnswerPure, onAcceptPure]; cases isDel
-        · simp only [Bool.false_eq_true, ↓reduceIte]; split_ifs <;> exact hhon'
-        · simp only [↓reduceIte]; rcases sC'.base.mir.inTransit Q.other w with _ | _ <;> exact hhon'
-    refine ⟨hg', ?_, onAnswerPure_last_le qep Q w isDel ci? Tpk pq' res sC'.base hch' (fun t i pm hr => (hi_eq t i pm hr) ▸ hc'), hhon_oa⟩
-    rcases res with _ | (_ | ⟨t, i, pm⟩)
-    · exact fun R => (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega))
-    · exact fun R => (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega))
-    · intro R; by_cases hR : R = Q
-      · subst hR; change KeptInv _ (Function.update sC'.kept R _ R); rw [Function.update_self]; exact hsubK ▸ keptInv_recv (hk' R)
-      · change KeptInv _ (Function.update sC'.kept Q _ R); rw [Function.update_of_ne hR]; exact (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega))
-  by_cases hinT : (sC'.base.honest.any fun wc => decide (wc.2 = c') && (sC'.base.mir.inTransit Q.other wc.1).isSome) = true
-  · simp only [hinT, ↓reduceIte, runBucketDF, simulateQ_bind, StateT.run_bind, mem_support_bind_iff, simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    obtain ⟨⟨⟨res, ex₂⟩, ms'⟩, hdl, ⟨_, hsC₁, _⟩, rfl⟩ := hx
-    obtain ⟨hg', hi_eq⟩ := runBucketDF_onDl_inv P Dh encPt encT lam Q c' ex ex₂ ms ms₁ res hg hdl; exact hfin res hg' hi_eq hsC₁
-  · simp only [hinT, Bool.false_eq_true, ↓reduceIte, runBucketDF, simulateQ_bind, StateT.run_bind, mem_support_bind_iff, simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    obtain ⟨⟨⟨res, ex₂⟩, ms'⟩, hij, ⟨_, hsC₁, _⟩, rfl⟩ := hx
-    obtain ⟨hg', hi_eq⟩ := runBucketDF_onIj_inv P Dh encPt encT lam Q c' ex ex₂ ms ms₁ res hg hij; exact hfin res hg' hi_eq hsC₁
-
-private theorem semResyncHook_bucket_dfSanInv (ms : BucketState Pt ℓ) (Q : Party) (w : Bytes)
-    (hg : GameSanInv q (m + 1) ms.2.1) (sC' : LibsignalToModularSchemeSimState PQ Pt ℓ)
-    (ex : List (Fig8C Pt)) (ci? : Option ℕ) (Tpk : PublicKey) (pq' : PQ) (c : SimFig8C Pt)
-    (r : Option (ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ)))
-    (hk' : ∀ R, KeptInv (25000 * (q - (m + 1))) (sC'.kept R))
-    (hch' : ∀ R, ∀ g ∈ sC'.base.chains R, g.last ≤ 25001 * (q - m))
-    (hhon' : ∀ wc ∈ sC'.base.honest, wc.2.2.1 ≤ q - m)
-    (hr_le : ∀ t_r i_r pm, r = some (t_r, i_r, pm) → i_r ≤ 25001 * (q - m)) :
-    ∀ x ∈ support (runBucketDF P Dh encPt encT lam qep tL par
-        (semResyncHook P Dh encPt encT lam (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) qep sC' ex Q w ci? Tpk pq' c r) ms),
-      DFBucketSanInv q m x.1.2.1 x.2 := by
-  rintro ⟨⟨_, sC₁, _⟩, ms₁⟩ hx; have hm1 : m + 1 ≤ q := hg.hm; have hsubK : 25000 * (q - (m + 1)) + 25000 = 25000 * (q - m) := by omega
-  unfold semResyncHook at hx; rcases r with _ | ⟨t_r, i_r, pub_r, m_r⟩
-  · simp only [runBucketDF, simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact ⟨hg.mono (Nat.le_succ m), fun R => (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega)), hch', hhon'⟩
-  · simp only [runBucketDF, simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at hx
-    obtain ⟨⟨⟨res, ex₂⟩, ms'⟩, hdl, hx⟩ := hx; obtain ⟨hg', -⟩ := runBucketDF_onDl_inv P Dh encPt encT lam Q c ex ex₂ ms ms' res hg hdl
-    rcases res with _ | (_ | ⟨t', i', pm'⟩) <;> simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    · rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact ⟨hg', fun R => (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega)), hch', hhon'⟩
-    · rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact ⟨hg', fun R => (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega)), hch', hhon'⟩
-    · rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩
-      have hhon_oa : ∀ wc ∈ (onAcceptPure qep Q w true t_r i_r m_r ci? Tpk pq' sC'.base).2.honest, wc.2.2.1 ≤ q - m := by
-        dsimp only [onAcceptPure]; rcases sC'.base.mir.inTransit Q.other w with _ | _ <;> exact hhon'
-      refine ⟨hg', ?_, onAcceptPure_last_le qep Q w true t_r i_r m_r ci? Tpk pq' sC'.base hch' (hr_le t_r i_r (pub_r, m_r) rfl), hhon_oa⟩
-      intro R; dsimp only; by_cases hR : R = Q
-      · subst hR; simp only [Function.update_self]; exact hsubK ▸ keptInv_recv (hk' R)
-      · simp only [Function.update_of_ne hR]; exact (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega))
-
-private theorem semFwdHook_bucket_dfSanInv (B : ℕ) (ms : BucketState Pt ℓ) (Q : Party) (w : Bytes)
-    (isDel : Bool) (hg : GameSanInv q (m + 1) ms.2.1)
-    (sC' : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : List (Fig8C Pt))
-    (ci? : Option ℕ) (Tpk : PublicKey) (pq' : PQ) (hc : Option (SimFig8C Pt)) (c' : SimFig8C Pt)
-    (hk' : ∀ R, KeptInv (25000 * (q - (m + 1))) (sC'.kept R))
-    (hch' : ∀ R, ∀ g ∈ sC'.base.chains R, g.last ≤ 25001 * (q - m))
-    (hhon' : ∀ wc ∈ sC'.base.honest, wc.2.2.1 ≤ q - m) (hc' : c'.2.1 ≤ 25001 * (q - m)) :
-    ∀ x ∈ support (runBucketDF P Dh encPt encT lam qep tL par
-        (semFwdHook P Dh encPt encT lam (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ))
-          qep B sC' ex Q w isDel ci? Tpk pq' hc c') ms),
-      DFBucketSanInv q m x.1.2.1 x.2 := by
-  intro x hx; have hm1 : m + 1 ≤ q := hg.hm; unfold semFwdHook at hx; rcases hc with _ | c
-  · exact semFwdAnswerHook_bucket_dfSanInv P Dh encPt encT lam ms Q w isDel hg
-      sC' ex ci? Tpk pq' c' hk' hch' hhon' hc' x hx
-  · dsimp only at hx; split at hx
-    · rcases hev : evalCKClamp P Dh encPt encT lam B sC' Q w c c' with _ | r <;> simp only [hev] at hx
-      · rcases x with ⟨⟨_, sC₁, _⟩, ms₁⟩
-        simp only [runBucketDF, simulateQ_bind, StateT.run_bind, mem_support_bind_iff,
-          simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-        obtain ⟨⟨ex₂, ms'⟩, hpr, ⟨_, rfl, _⟩, rfl⟩ := hx
-        exact ⟨runBucketDF_onProbe_inv P Dh encPt encT lam Q c' ex ex₂ ms ms₁ hg hpr,
-          fun R => (hk' R).mono (Nat.mul_le_mul_left 25000 (by omega)), hch', hhon'⟩
-      · exact semResyncHook_bucket_dfSanInv P Dh encPt encT lam ms Q w hg sC' ex ci? Tpk pq' c r hk' hch'
-          hhon' (fun t_r i_r pm hr =>
-            (evalCKClamp_index_le P Dh encPt encT lam sC' Q w c c' (hr ▸ hev)).trans hc') x hx
-    · exact semFwdAnswerHook_bucket_dfSanInv P Dh encPt encT lam ms Q w isDel hg
-        sC' ex ci? Tpk pq' c' hk' hch' hhon' hc' x hx
+      DFBucketSanInv q m x.1.2.1 x.2 := fun x hx =>
+  DFBucketSanInv.ofSanInv (semSendHook_sanInv_gen (bucketSanRunner (q := q) (qep := qep) (tL := tL) (par := par)
+    P Dh encPt encT lam) P Dh encPt encT lam sC ex ms Q m₀ chal r hInv.toSanInv x hx)
 
 theorem semRecvHook_bucket_dfSanInv (decT : PublicKey → Option Pt) (B : ℕ)
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : List (Fig8C Pt)) (ms : BucketState Pt ℓ)
     (Q : Party) (w : Bytes) (isDel : Bool) (hInv : DFBucketSanInv q (m + 1) sC ms) :
     ∀ x ∈ support (runBucketDF P Dh encPt encT lam qep tL par
-        (semRecvHook P Dh encPt encT decT lam
-          (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) qep B sC ex Q w isDel) ms),
-      DFBucketSanInv q m x.1.2.1 x.2 := by
-  rintro ⟨⟨_, sC₁, _⟩, ms₁⟩ hx
-  have hm1 : m + 1 ≤ q := hInv.hgame.hm; have hInv0 := hInv.mono (Nat.le_succ m)
-  unfold semRecvHook at hx
-  by_cases href : (sC.base.stopped || sC.base.mir.win ||
-      (isDel && (sC.base.mir.inTransit Q.other w).isNone) ||
-      (!isDel && ((sC.base.mir.inTransit Q.other w).isSome ||
-        !(sC.base.mir.safeInj 3) || !(ratchetKeyAdmissible P.codec decT encT w)))) = true
-  · simp only [href, ↓reduceIte, runBucketDF, simulateQ_pure, StateT.run_pure, support_pure,
-      Set.mem_singleton_iff, Prod.mk.injEq] at hx; rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
-  · simp only [href, Bool.false_eq_true, ↓reduceIte] at hx
-    rcases hp : simParseRecvC P decT (2 ^ 32) (partyEnc Q) (sC.base.pq Q) w with
-      _ | ⟨pq', i, pk, T?, lct⟩ <;> simp only [hp] at hx
-    · simp only [runBucketDF, simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff,
-        Prod.mk.injEq] at hx; rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
-    · obtain ⟨_, -, _, hlct_i, _⟩ :=
-        simParseRecvC_tryFrom_and_idx P decT Q (sC.base.pq Q) pq' w i pk T? lct hp
-      let hcOpt : Option (SimFig8C Pt) := Option.map (fun (wc : Bytes × SimFig8C Pt) => wc.2)
-        (sC.base.honest.find? fun wc => wc.1 == w && Party.senderOf wc.2.1.1 == Q.other)
-      have hmkC : ∀ (t : ℕ) (T : Option Pt), i ≤ 25001 * (q - m) →
-          (match hcOpt with
-            | some c => if c.2.2.2 = lct.2.2 then c else ((t, T), lct)
-            | none => ((t, T), lct)).2.1 ≤ 25001 * (q - m) := fun t T hi_le => by
-        cases hhc : hcOpt
-        · dsimp only; omega
-        · obtain ⟨wc, hfind, rfl⟩ := Option.map_eq_some_iff.mp hhc
-          have hwc := hInv.hhonest wc (List.mem_of_find?_eq_some hfind)
-          dsimp only; by_cases hct : wc.2.2.2.2 = lct.2.2 <;> simp only [hct, ↓reduceIte] <;> omega
-      rcases hidx : (sC.base.chains Q).findIdx? (fun g => g.key == some pk) with _ | ci <;>
-        simp only [hidx] at hx
-      · let sA (amb : Bool) :=
-          { sC with base := if amb then { sC.base with amb := sC.base.amb + 1 } else sC.base }
-        have hsAmb_k : ∀ amb R, KeptInv (25000 * (q - (m + 1))) ((sA amb).kept R) := by
-          intro amb; cases amb <;> exact hInv.hkept
-        have hsAmb_c : ∀ amb R, ∀ g ∈ (sA amb).base.chains R, g.last ≤ 25001 * (q - m) := by
-          intro amb; cases amb <;> exact hInv0.hchains
-        have hsAmb_h : ∀ amb, ∀ wc ∈ (sA amb).base.honest, wc.2.2.1 ≤ q - m := by
-          intro amb; cases amb <;> exact hInv0.hhonest
-        have hsAmb_inv : ∀ amb, DFBucketSanInv q m (sA amb) ms := fun amb =>
-          ⟨hInv0.hgame, fun R => (hsAmb_k amb R).mono (Nat.mul_le_mul_left 25000 (by omega)),
-            hsAmb_c amb, hsAmb_h amb⟩
-        by_cases hc1 : ((((sC.base.honest.find? fun wc =>
-              wc.1 == w && Party.senderOf wc.2.1.1 == Q.other).map (·.2)).map
-            fun c => decide (c.1.1 ≠ sC.base.mir.epoch Q + 1)) == some true &&
-           (((sC.base.honest.find? fun wc =>
-              wc.1 == w && Party.senderOf wc.2.1.1 == Q.other).map (·.2)).map
-            fun c => decide (c.2.2.2 = lct.2.2)) == some true) = true
-        · simp only [hc1, ↓reduceIte, runBucketDF, simulateQ_pure, StateT.run_pure, support_pure,
-            Set.mem_singleton_iff, Prod.mk.injEq] at hx; rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
-        · simp only [hc1, Bool.false_eq_true, ↓reduceIte] at hx
-          by_cases hz : (T? == some 0) = true
-          · simp only [hz, ↓reduceIte, runBucketDF, simulateQ_pure, StateT.run_pure, support_pure,
-              Set.mem_singleton_iff, Prod.mk.injEq] at hx; rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
-          · simp only [hz, Bool.false_eq_true, ↓reduceIte] at hx
-            by_cases hc2 : (inReceiveOnlyEpoch sC.base.mir Q || decide (25000 < i - 1) ||
-                decide (2 ^ 32 ≤ i)) = true
-            · simp only [hc2, ↓reduceIte, runBucketDF, simulateQ_pure, StateT.run_pure, support_pure,
-                Set.mem_singleton_iff, Prod.mk.injEq] at hx; rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hsAmb_inv _
-            · simp only [hc2, Bool.false_eq_true, ↓reduceIte] at hx
-              have hnot : ¬ 25000 < i - 1 := fun hlt => hc2 (by simp [hlt])
-              have hi_le : i ≤ 25001 * (q - m) := by omega
-              rcases hT : T? with _ | T₀ <;> simp only [hT] at hx
-              · simp only [runBucketDF, simulateQ_pure, StateT.run_pure, support_pure,
-                  Set.mem_singleton_iff, Prod.mk.injEq] at hx; rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hsAmb_inv _
-              · by_cases hev_b : ((((sC.base.honest.find? fun wc =>
-                      wc.1 == w && Party.senderOf wc.2.1.1 == Q.other).map (·.2)).map
-                    fun c => decide (c.1.1 ≠ sC.base.mir.epoch Q + 1)) == some true) = true
-                · simp only [hev_b, ↓reduceIte] at hx; unfold semFwdEvictHook at hx
-                  have hsAmb_mir : (if (inReceiveOnlyEpoch sC.base.mir Q ||
-                        (Q == Party.A && (sC.base.chains Q).any fun x => x.key.isNone)) = true then
-                      { sC.base with amb := sC.base.amb + 1 } else sC.base).mir = sC.base.mir := by
-                    split_ifs <;> rfl
-                  rw [hsAmb_mir] at hx
-                  by_cases hev2 : (isDel && !sC.base.mir.safeInj 3) = true
-                  · simp only [hev2, ↓reduceIte, runBucketDF, simulateQ_bind, StateT.run_bind,
-                      mem_support_bind_iff, simulateQ_pure, StateT.run_pure, support_pure,
-                      Set.mem_singleton_iff, Prod.mk.injEq] at hx
-                    obtain ⟨⟨ex₂, ms'⟩, hpr, ⟨_, rfl, _⟩, rfl⟩ := hx
-                    exact ⟨runBucketDF_onProbe_inv P Dh encPt encT lam Q
-                        ((sC.base.mir.epoch Q + 1, some T₀), lct) ex ex₂ ms ms₁ hInv.hgame hpr,
-                      (hsAmb_inv _).hkept, hsAmb_c _, hsAmb_h _⟩
-                  · simp only [hev2, Bool.false_eq_true, ↓reduceIte] at hx
-                    exact semFwdAnswerHook_bucket_dfSanInv P Dh encPt encT lam ms Q w isDel hInv.hgame
-                      _ ex none pk pq' ((sC.base.mir.epoch Q + 1, some T₀), lct)
-                      (hsAmb_k _) (hsAmb_c _) (hsAmb_h _) (by dsimp only; omega) _ hx
-                · simp only [hev_b, Bool.false_eq_true, ↓reduceIte] at hx
-                  exact semFwdHook_bucket_dfSanInv P Dh encPt encT lam B ms Q w isDel hInv.hgame
-                    _ ex none pk pq' hcOpt _ (hsAmb_k _) (hsAmb_c _) (hsAmb_h _)
-                    (hmkC (sC.base.mir.epoch Q + 1) (some T₀) hi_le) _ hx
-      · by_cases hrej : ((sC.base.chains Q).getD ci ⟨none, 0, 0, []⟩).rejects i = true
-        · simp only [hrej, ↓reduceIte, runBucketDF, simulateQ_pure, StateT.run_pure, support_pure,
-            Set.mem_singleton_iff, Prod.mk.injEq] at hx; rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
-        · simp only [hrej, Bool.false_eq_true, ↓reduceIte] at hx
-          have hgl := hInv.hchains Q _ (getD_mem_of_findIdx?_eq_some ⟨none, 0, 0, []⟩ hidx)
-          have hle := rejects_false_le (Bool.eq_false_iff.mpr hrej)
-          exact semFwdHook_bucket_dfSanInv P Dh encPt encT lam B ms Q w isDel hInv.hgame
-            sC ex (some ci) pk pq' hcOpt _ hInv.hkept hInv0.hchains hInv0.hhonest
-            (hmkC (((sC.base.chains Q).getD ci ⟨none, 0, 0, []⟩).epoch) T? (by omega)) _ hx
+        (semRecvHook P Dh encPt encT decT lam (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) qep B sC ex Q w isDel) ms),
+      DFBucketSanInv q m x.1.2.1 x.2 := fun x hx =>
+  DFBucketSanInv.ofSanInv (semRecvHook_sanInv_gen (bucketSanRunner (q := q) (qep := qep) (tL := tL) (par := par)
+    P Dh encPt encT lam) P Dh encPt encT decT lam sC ex ms Q w isDel hInv.toSanInv x hx)
 
 theorem semCorrHookDedup_bucket_dfSanInv
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : List (Fig8C Pt)) (ms : BucketState Pt ℓ)
     (Q : Party) (hInv : DFBucketSanInv q (m + 1) sC ms) :
     ∀ x ∈ support (runBucketDF P Dh encPt encT lam qep tL par
         (semCorrHookDedup P Dh encT (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) sC ex Q) ms),
-      DFBucketSanInv q m x.1.2.1 x.2 := by
-  rintro ⟨⟨_, sC₁, _⟩, ms₁⟩ hx
-  have hm1 : m + 1 ≤ q := hInv.hgame.hm; have hInv0 := hInv.mono (Nat.le_succ m)
-  unfold semCorrHookDedup at hx
-  by_cases href : (sC.base.stopped || sC.base.mir.win || !sC.base.mir.corrAllowed Q ||
-      inReceiveOnlyEpoch sC.base.mir Q || !noAliceCorrWhileAliceBelowEpoch10 sC.base.mir Q) = true
-  · simp only [href, ↓reduceIte, runBucketDF, simulateQ_pure, StateT.run_pure, support_pure,
-      Set.mem_singleton_iff, Prod.mk.injEq] at hx; rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact hInv0
-  · simp only [href, Bool.false_eq_true, ↓reduceIte, runBucketDF, simulateQ_bind, StateT.run_bind,
-      mem_support_bind_iff] at hx
-    obtain ⟨⟨⟨res, ex₂⟩, ms'⟩, hcr, hx⟩ := hx
-    obtain ⟨hg', hst_eq⟩ := runBucketDF_onCr_inv P Dh encPt encT lam Q ex ex₂ ms ms' res hInv.hgame hcr
-    rcases res with _ | fig8st <;>
-      simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    · rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; exact ⟨hg', hInv0.hkept, hInv0.hchains, hInv0.hhonest⟩
-    · rcases hx with ⟨⟨_, rfl, _⟩, rfl⟩; refine ⟨hg', fun R => ?_, fun R g hg => ?_, hInv0.hhonest⟩
-      · dsimp only; by_cases hR : R = Q
-        · subst hR; simp only [Function.update_self, hst_eq fig8st rfl]
-          exact (keptInv_ofSt (hInv.hgame.hparty R)).mono (Nat.mul_le_mul_left 25000 (by omega))
-        · simp only [Function.update_of_ne hR]; exact hInv0.hkept R
-      · dsimp only at hg
-        by_cases hB0 : (Q == Party.B && sC.base.mir.epoch Party.B == 0) = true <;>
-          simp only [hB0, ↓reduceIte, Bool.false_eq_true] at hg
-        · rcases hγ : fig8st.γ with _ | x <;> simp only [hγ] at hg
-          · exact hInv0.hchains R g hg
-          · by_cases hR : R = .A
-            · subst hR; simp only [Function.update_self, List.mem_map] at hg
-              obtain ⟨g₀, hg₀, rfl⟩ := hg; split_ifs <;> exact hInv0.hchains .A g₀ hg₀
-            · simp only [Function.update_of_ne hR] at hg; exact hInv0.hchains R g hg
-        · exact hInv0.hchains R g hg
+      DFBucketSanInv q m x.1.2.1 x.2 := fun x hx =>
+  DFBucketSanInv.ofSanInv (semCorrHookDedup_sanInv_gen (bucketSanRunner (q := q) (qep := qep) (tL := tL) (par := par)
+    P Dh encPt encT lam) P Dh encT sC ex ms Q hInv.toSanInv x hx)
 
 private theorem simDeliverForgeOracleDedup_step_bucket_dfSanInv (decT : PublicKey → Option Pt) (B : ℕ)
     (t : (CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) PQC Bytes).Domain)
@@ -1009,29 +709,16 @@ theorem simulateQ_runBucketDF_eq_of_inv {St : Type}
     (st : St) (ms : BucketState Pt ℓ) (hInv : DFBucketSanInv q m (proj st) ms) :
     runBucketDF P Dh encPt encT lam qep tL par ((simulateQ O₁ oa).run st) ms =
       runBucketDF P Dh encPt encT lam qep tL par ((simulateQ O₂ oa).run st) ms := by
-  induction oa using OracleComp.inductionOn generalizing m st ms with
-  | pure a => simp only [runBucketDF, simulateQ_pure, StateT.run_pure]
-  | query_bind q_in mx ih =>
-    have hq' := (isQueryBoundP_query_bind_iff _ q_in mx m).mp hq
-    dsimp only [runBucketDF] at hstepEq hstepInv ⊢
-    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-      id_map, StateT.run_bind]
-    rcases q_in with n | t
-    · have hinl : (bucketImplDF P Dh encPt encT lam qep tL par (.inl n)).run ms =
-          (query (spec := unifSpec) n >>= fun u => pure (u, ms)) :=
-        bucketImplDF_inl P Dh encPt encT lam qep tL par n ms
-      rw [hinl₁ n, hinl₂ n]
-      simp only [stateT_lift_run, query, OracleQuery.input_query, OracleQuery.cont_query, id_map,
-        simulateQ_bind, simulateQ_query, simulateQ_pure, StateT.run_bind, StateT.run_pure,
-        hinl, bind_assoc, pure_bind]
-      exact bind_congr fun u => ih u m (by simpa [isGameQuery] using hq'.2 u) st ms hInv
-    · have hm_pos : 0 < m := by simpa [isGameQuery] using hq'.1
-      rcases m with _ | m'
-      · omega
-      rw [hstepEq m' t st ms hInv]
-      exact bind_congr_of_forall_mem_support _ fun x hx =>
-        ih x.1.1 m' (by simpa [isGameQuery] using hq'.2 x.1.1) x.1.2 x.2
-          (hstepInv m' t st ms hInv x hx)
+  exact simulateQ_runner_eq_of_inv (bucketImplDF P Dh encPt encT lam qep tL par) O₁ O₂
+    (fun n st ms => by
+      rw [hinl₁ n]; simp only [stateT_lift_run, query, OracleQuery.input_query, OracleQuery.cont_query,
+        id_map, simulateQ_bind, simulateQ_query, simulateQ_pure, StateT.run_bind, StateT.run_pure]
+      dsimp only [StateT.run]; rw [bucketImplDF_inl]; simp only [bind_assoc, pure_bind]; rfl)
+    (fun n st ms => by
+      rw [hinl₂ n]; simp only [stateT_lift_run, query, OracleQuery.input_query, OracleQuery.cont_query,
+        id_map, simulateQ_bind, simulateQ_query, simulateQ_pure, StateT.run_bind, StateT.run_pure]
+      dsimp only [StateT.run]; rw [bucketImplDF_inl]; simp only [bind_assoc, pure_bind]; rfl)
+    (fun m st ms => DFBucketSanInv q m (proj st) ms) hstepEq hstepInv oa m hq st ms hInv
 
 private theorem simulateQ_runBucketDF_simDeliverForgeOracleSan_eq
     (decT : PublicKey → Option Pt) (B T Kc Bsk : ℕ) {α : Type}
@@ -1063,7 +750,7 @@ private theorem simulateQ_runBucketDF_simDeliverForgeOracleSan_eq
     obtain ⟨-, hst_eq⟩ := runBucketDF_onCr_inv P Dh encPt encT lam Q ex ex' ms ms' res hInv'.hgame hx
     rw [hst_eq fig8st hres] at hv; exact ((hInv'.hgame.hparty Q).2 t_ep v hv).mono (by omega)
 
-end HookBucketSanInv
+end HookSanInv
 
 theorem forgeGameBucketPaper_challSimDF'Paper_simDeliverForgeClampSan_eq
     {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}

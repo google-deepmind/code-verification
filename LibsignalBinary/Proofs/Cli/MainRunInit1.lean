@@ -46,14 +46,14 @@ namespace LibsignalBinary.Proofs.Cli.MainRunInit1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches ReachesAt
   MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit
   ptsTo_nil ptsTo_append ptsToUninit_zero ptsToUninit_add fdCredit fsEntries
   pers_dup sepExists_intro sepExists_elim sepConj_assoc sepConj_mono_left
   pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (AtomId CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded ObjDataAtom)
+open AtomSep.ObjLink (AtomId CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded ObjDataAtom)
 open VerifiedLibraries.MuslRust (memcpyAtom)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (PublicKey SignalProtocolError)
@@ -65,7 +65,7 @@ open LibsignalBinary.Proofs.Protocol.DefsLayout (
 open LibsignalBinary.Proofs.Cli.Coins (CoinsState)
 open LibsignalBinary.Proofs.Cli.IoBase (IoLoadedCtx)
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (
-  CliHrmLoadedCtx CliMainCodeCtx CliMainDataCtx CliMainDataCtxPart1 CliMainDataCtxPart2
+  CliMainCoreLoadedCtx CliMainCodeCtx CliMainDataCtx CliMainDataCtxPart1 CliMainDataCtxPart2
 )
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
   CliAddressOwn StoresState StoresOwn CliCallOwn CliRunResultOwn CliHwStorageInv
@@ -73,7 +73,7 @@ open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
 open LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout (CurvePubKeyResultOwn)
 open LibsignalBinary.Proofs.Cli.ExtDepsProtocol (CliProtocolModelOps)
 open LibsignalBinary.Proofs.Cli.HrmSpecs (
-  CliAllPlacement CliAllLoadedCtx cliAllLoadedCtx_to_hrm cliAllLoadedCtx_to_storesDrop
+  CliAllPlacement CliAllLoadedCtx cliAllLoadedCtx_to_mainCore cliAllLoadedCtx_to_storesDrop
   CliHrmModelOps cliRunAtom
 )
 open LibsignalBinary.Proofs.Cli.StoresDrop1 (
@@ -134,23 +134,23 @@ theorem sp_off_props {base : BitVec 64} (off sz : Nat)
 
 theorem hrm_to_cli_run {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ CliAllLoadedCtx pl) :
     ctx ⊢ CodeAtomLoaded cliRunAtom pl :=
-  Entails.trans (cliAllLoadedCtx_to_hrm h) (by unfold CliHrmLoadedCtx CliMainCodeCtx; sep_cancel)
+  Entails.trans (cliAllLoadedCtx_to_mainCore h) (by unfold CliMainCoreLoadedCtx CliMainCodeCtx; sep_cancel)
 
 theorem hrm_to_memcpy {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ CliAllLoadedCtx pl) :
     ctx ⊢ CodeAtomLoaded memcpyAtom pl :=
-  Entails.trans (cliAllLoadedCtx_to_hrm h) (by unfold CliHrmLoadedCtx; sep_cancel)
+  Entails.trans (cliAllLoadedCtx_to_mainCore h) (by unfold CliMainCoreLoadedCtx; sep_cancel)
 
 theorem hrm_to_io {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ CliAllLoadedCtx pl) :
     ctx ⊢ IoLoadedCtx pl :=
-  Entails.trans (cliAllLoadedCtx_to_hrm h) (by unfold CliHrmLoadedCtx; sep_cancel)
+  Entails.trans (cliAllLoadedCtx_to_mainCore h) (by unfold CliMainCoreLoadedCtx; sep_cancel)
 
 theorem hrm_to_main_data1 {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ CliAllLoadedCtx pl) :
     ctx ⊢ CliMainDataCtxPart1 pl :=
-  Entails.trans (cliAllLoadedCtx_to_hrm h) (by unfold CliHrmLoadedCtx CliMainDataCtx; sep_cancel)
+  Entails.trans (cliAllLoadedCtx_to_mainCore h) (by unfold CliMainCoreLoadedCtx CliMainDataCtx; sep_cancel)
 
 theorem hrm_to_main_data2 {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ CliAllLoadedCtx pl) :
     ctx ⊢ CliMainDataCtxPart2 pl :=
-  Entails.trans (cliAllLoadedCtx_to_hrm h) (by unfold CliHrmLoadedCtx CliMainDataCtx; sep_cancel)
+  Entails.trans (cliAllLoadedCtx_to_mainCore h) (by unfold CliMainCoreLoadedCtx CliMainDataCtx; sep_cancel)
 
 theorem extract_ro_pts_bnd {atom : ObjDataAtom} {pl : LinkPlacement} {ctx : SepProp}
     (hro : ctx ⊢ RODataAtomLoaded atom pl)
@@ -202,7 +202,7 @@ theorem cliAddr_reattach_stp (block : BitVec 64 → Nat → SepProp)
       CliAddrDetached block name dev q0 q1) ⊢
       CliAddressOwn block dst .full name dev := by
   rw [ptsTo_append (by simp [leBytes128])]
-  simp only [Carbon.length_leBytes128, sepConj_assoc]
+  simp only [AtomSep.length_leBytes128, sepConj_assoc]
   exact cliAddr_reattach_qpair block hdst
 
 theorem reaches_forget_u64_2 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -475,7 +475,7 @@ theorem reaches_exit_cliRunSub {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   have hpc : (shiftAtomPl pl cliRunAtom.id subAtom.id startOff).atomAddr subAtom.id + BitVec.ofNat 64 localEnd =
       pl.atomAddr cliRunAtom.id + targetOff := by
     rw [shiftAtomPl_atomAddr_self, BitVec.add_assoc, ← BitVec.ofNat_add, htgt]
-  rw [hpc]; exact Reaches.mono_pre (Entails.trans hperm (Carbon.sepConj_elim_right _ _)) hk
+  rw [hpc]; exact Reaches.mono_pre (Entails.trans hperm (AtomSep.sepConj_elim_right _ _)) hk
 
 @[expose] def cliRunSub2aa8Atom : CodeAtom :=
   { id := { unit := "__cli_run_sub", idx := 0x2aa8 }, align := 4,
@@ -648,7 +648,7 @@ theorem run_init_err_2bf0_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   refine reaches_pack_err_sret pl m.Block sretPtr hsret (by sep_frame; exact Entails.rfl) ?_
   sym_branch hcbzL
   · have hl0 : lCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hcbzL
-    subst hl0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]
+    subst hl0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]
     refine reaches_exit_cliRunSub cliRunSub2aa8Atom 0x2aa8 0x1ac 0x2c54#64 rfl (by sep_frame; exact Entails.rfl) ?_
     sym_bind_regs rbA
     refine reaches_bind_framed (by sep_frame; exact Entails.rfl)
@@ -717,7 +717,7 @@ theorem run_init_err_2b78_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (by sep_frame; exact Entails.rfl) ?_
   sym_steps to 0x0d4; sym_branch hcbzR
   · have hr0 : rCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hcbzR
-    subst hr0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]
+    subst hr0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]
     sym_steps to 0x148
     refine reaches_exit_cliRunSub cliRunSub2aa8Atom 0x2aa8 0x148 0x2bf0#64 rfl (by sep_frame; exact Entails.rfl) ?_
     sym_bind_regs rbA

@@ -57,6 +57,9 @@ cref_hide_foreign_instances
 namespace Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure
 open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPureRcv
 
+open DY.Libsignal.TripleRatchet (traceLength)
+open DY.ProtocolEvent (logEvent_eq_1)
+
 cref_open
 cref_open_tr
 open DY DY.Comparse DY.Literal DY.Libsignal
@@ -126,26 +129,25 @@ private theorem provRIdx2Inv_bobStart (b a : Participant) (kh : DY.Libsignal.PQX
       (ev : E) (k : Traceful α) (t : ExecTrace),
       ((ProtocolEvent.logEvent ev >>= fun _ => k).run t).2.val =
         (k.run (t.append (⟨ev⟩ : ProtocolEvent.ExecEntryT E))).2.val := fun ev k t => by
-    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1]
+    simp only [logEvent_eq_1, DY.appendEntry_eq_1]
     rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_assoc_snd,
       Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd, DY.Traceful.run_mk]
     dsimp only
     rw [Symbolic.Swarm.COMPOSED.CompTrace.run_pure_bind_snd]
   have htl_run : ∀ {α : Type} (f : Nat → Traceful α) (t : ExecTrace),
-      ((DY.Libsignal.TripleRatchet.traceLength >>= f).run t).2.val = ((f t.length).run t).2.val := fun f t => by
-    unfold DY.Libsignal.TripleRatchet.traceLength
+      ((traceLength >>= f).run t).2.val = ((f t.length).run t).2.val := fun f t => by
+    unfold traceLength
     rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd, DY.Traceful.run_mk]
   have huniq_st : spb_RecvKeysUnique st.recv := spb_recvKeysUnique_singleton c1
-  have hTail : ∀ (t : ExecTrace) (opkOpt : Option DY.Bytes), spb_ProvRIdx2Inv t →
-      spb_ProvRIdx2Inv ((do
-        let doneIdx ← DY.Libsignal.TripleRatchet.traceLength
+  have hTail : ∀ (t : ExecTrace) (opkOpt : Option DY.Bytes), spb_ProvRIdx2Inv t → spb_ProvRIdx2Inv ((do
+        let doneIdx ← traceLength
         ProtocolEvent.logEvent (DY.Libsignal.PQXDH.PQXDHEvent.BobDone b a o.ikB o.ikA o.spk o.pqpk opkOpt o.ek o.ct o.keys)
         if true = true then
           ProtocolEvent.logEvent (TREvent.DHRatchet b st.peer msg.ratchetKey (dhPk st.dhs))
           ProtocolEvent.logEvent (TREvent.HonestDH (st.sessionInfo b) st.dhs (st.rIdx - 2))
         ProtocolEvent.logEvent (DY.Libsignal.Composed.ComposedEvent.HandshakeSession (st.sessionInfo b) doneIdx)
         let skipped := msg.counter.toNat - c1.index.toNat
-        let childIdx := (← DY.Libsignal.TripleRatchet.traceLength) + skipped + 2
+        let childIdx := (← traceLength) + skipped + 2
         DY.Libsignal.TripleRatchet.logSkippedKeys (st.sessionInfo b) msg.ratchetKey c1.rIdx childIdx c1.chainKey c1.index skipped
         ProtocolEvent.logEvent (TREvent.Received b st.peer msg.ratchetKey msg.counter m)
         DY.Libsignal.TripleRatchet.logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt
@@ -237,7 +239,7 @@ private theorem provRIdx2Inv_messageDecrypt (me : Participant) (stH msgH pqIdx :
       spb_recvKeysUnique_drop _ (spb_recvKeysUnique_append_singleton huniq₀ hfind)
     have hlog_run : ∀ {α : Type} (ev : TREvent) (k : Traceful α) (t : ExecTrace),
         ((ProtocolEvent.logEvent ev >>= fun _ => k).run t).2.val = (k.run (t.append (TREvE ev))).2.val := fun ev k t => by
-      simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1]
+      simp only [logEvent_eq_1, DY.appendEntry_eq_1]
       rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_assoc_snd,
         Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd, DY.Traceful.run_mk]
       dsimp only
@@ -262,8 +264,7 @@ private theorem provRIdx2Inv_messageEncrypt (me : Participant) (stH coinsLen pqI
       DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact spb_provRIdx2Inv_append_other rfl rfl h
   have hsend : ∀ m : DY.Bytes, Preserves spb_ProvRIdx2Inv (DY.Network.sendMessage m) := fun _ _ h => by
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
     exact spb_provRIdx2Inv_append_other rfl rfl h
   refine prov_bind_getLocalState_tr me stH fun st tr₀ hInv₀ hst₀ => ?_
   have huniq := hInv₀.1 me st stH hst₀
@@ -274,22 +275,18 @@ private theorem provRIdx2Inv_messageEncrypt (me : Participant) (stH coinsLen pqI
     Preserves.bind (hsend _) fun _ =>
     Preserves.bind (Preserves.receiveMessage pqIdx) fun _ =>
     Preserves.bind (fun _ h => by
-      simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-        DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+      simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
       exact spb_provRIdx2Inv_append_tr (by intro _ _ _ _ _ _; nofun) h) fun _ =>
     Preserves.bind (spb_provRIdx2Inv_logMessageKeyAndStore me _ .sender _ _ _ _ _ _ rfl huniq) fun _ =>
       hsend _
 
 private theorem provRIdx2Inv_reachable {tr : ExecTrace} (hreach : tr.Reachable reachability) : spb_ProvRIdx2Inv tr := by
   have hsend : ∀ m : DY.Bytes, Preserves spb_ProvRIdx2Inv (DY.Network.sendMessage m) := fun _ _ h => by
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
     exact spb_provRIdx2Inv_append_other rfl rfl h
-  have hlog_tr : ∀ (ev : TREvent),
-      (∀ s pk n seed rIdx src, ev ≠ TREvent.SkippedKeyStored s pk n seed rIdx src) →
+  have hlog_tr : ∀ (ev : TREvent), (∀ s pk n seed rIdx src, ev ≠ TREvent.SkippedKeyStored s pk n seed rIdx src) →
       Preserves spb_ProvRIdx2Inv (ProtocolEvent.logEvent ev) := fun ev hev _ h => by
-    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-      DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+    simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact spb_provRIdx2Inv_append_tr hev h
   exact spb_provRIdx2Inv_inertOnNonTR.reachable_induction spb_provRIdx2Inv_nil
     spb_provRIdx2Inv_aliceStart provRIdx2Inv_bobStart
@@ -345,9 +342,7 @@ theorem rIdx_eq_two_of_provB
     {s : SessionInfo} {pk seed : DY.Bytes} {n : UInt32} {rIdx srcIdx skIdx : Nat}
     {p_src : Participant} {st_src : TRState} {c₀ : RecvChain}
     (hlog : tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx srcIdx) skIdx)
-    (hst_src : TR.G1.TRStateStoredAt p_src st_src srcIdx tr)
-    (hc₀_mem : c₀ ∈ st_src.recv)
-    (hrk₀ : c₀.ratchetKey = pk)
+    (hst_src : TR.G1.TRStateStoredAt p_src st_src srcIdx tr) (hc₀_mem : c₀ ∈ st_src.recv) (hrk₀ : c₀.ratchetKey = pk)
     (hlt : n < c₀.index) :
     rIdx = 2 := by
   have hInv := provRIdx2Inv_reachable hreach
@@ -390,23 +385,18 @@ theorem trStateStoredAt_of_mem_availableStates_provB {r₀ : ProtocolSetup} {tr 
 
 theorem honestSkelUniq_skipped
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (g : Ghost) (ms : List Move)
-    (p₀ : Participant) (st_s st₀ : TRState) (msg₀ : TRSignalMsg)
-    (mkSeed : DY.Bytes) (rIdx srcIdx skIdx : Nat)
-    (hreach : (runTraceMoves r₀ ms).Reachable reachability)
+    (g : Ghost) (ms : List Move) (p₀ : Participant) (st_s st₀ : TRState) (msg₀ : TRSignalMsg)
+    (mkSeed : DY.Bytes) (rIdx srcIdx skIdx : Nat) (hreach : (runTraceMoves r₀ ms).Reachable reachability)
     (hKem32 : TR.G1.Spine.AliceKemLen32 interpretation S g (runTraceMoves r₀ ms))
-    (hst_s : st_s ∈ availableStates r₀ (runTraceMoves r₀ ms))
-    (hlog : (runTraceMoves r₀ ms).EventLoggedAt
+    (hst_s : st_s ∈ availableStates r₀ (runTraceMoves r₀ ms)) (hlog : (runTraceMoves r₀ ms).EventLoggedAt
       (TREvent.SkippedKeyStored (st₀.sessionInfo p₀) msg₀.ratchetKey msg₀.counter mkSeed rIdx srcIdx) skIdx)
-    (hsh : (gamma' interpretation S g (kdfCk st_s.cks).2).shape =
-      (gamma' interpretation S g mkSeed).shape) :
+    (hsh : (gamma' interpretation S g (kdfCk st_s.cks).2).shape = (gamma' interpretation S g mkSeed).shape) :
     (kdfCk st_s.cks).2 = mkSeed := by
   obtain ⟨p_s, i_s, hst_s_at⟩ := trStateStoredAt_of_mem_availableStates_provB hst_s
   obtain ⟨rk1, k, j, hcks, hrk⟩ := TR.G1.stCksIsCreateChain_of_stored hreach hst_s_at
   have hX : TR.G1.Spine.RootX (runTraceMoves r₀ ms) (createChain rk1 k st_s.dhs).2 :=
     .inl ⟨p_s, st_s, i_s, j, hst_s_at, hcks, rk1, k, rfl, hrk⟩
-  have hckOut : TR.G1.Spine.ckOut true (chainKeyAt (createChain rk1 k st_s.dhs).2 j) =
-      (kdfCk st_s.cks).2 := by
+  have hckOut : TR.G1.Spine.ckOut true (chainKeyAt (createChain rk1 k st_s.dhs).2 j) = (kdfCk st_s.cks).2 := by
     rw [← hcks]; rfl
   have hRkTwin : TR.G1.Spine.RkTwinStmt interpretation S g (runTraceMoves r₀ ms) :=
     TR.G1.Spine.rkTwin interpretation S g hreach
@@ -414,16 +404,13 @@ theorem honestSkelUniq_skipped
   have hRootTwin : TR.G1.Spine.RootTwinStmt interpretation S g (runTraceMoves r₀ ms) :=
     TR.G1.Spine.rootTwin interpretation S g hreach hKem32 hRkTwin
   have heq := TR.G1.Spine.twin_root interpretation S g hreach hRootTwin hX j true
-    (good_of_skippedKeyStored hreach hlog)
-    (fun _ he => he) (fun _ he => he)
+    (good_of_skippedKeyStored hreach hlog) (fun _ he => he) (fun _ he => he)
     (by rw [hckOut]; exact hsh)
   rw [← hckOut]; exact heq
 
 /-- Every `SkippedKeyStored` seed `mkSeed` on a reachable trace is a role-`false` `SpineRkK` term. -/
-theorem spineRkK_of_skippedKeyStored
-    (r₀ : ProtocolSetup) (ms : List Move) {s : SessionInfo} {pk mkSeed : DY.Bytes}
-    {n : UInt32} {rIdx srcIdx skIdx : Nat}
-    (hreach : (runTraceMoves r₀ ms).Reachable reachability)
+theorem spineRkK_of_skippedKeyStored (r₀ : ProtocolSetup) (ms : List Move) {s : SessionInfo} {pk mkSeed : DY.Bytes}
+    {n : UInt32} {rIdx srcIdx skIdx : Nat} (hreach : (runTraceMoves r₀ ms).Reachable reachability)
     (hlog : (runTraceMoves r₀ ms).EventLoggedAt (TREvent.SkippedKeyStored s pk n mkSeed rIdx srcIdx) skIdx) :
     TR.G1.Spine.SpineRkK (·.AttackerKnows (runTraceMoves r₀ ms))
       (TR.G1.Spine.LoggedIkmRk (runTraceMoves r₀ ms)) false mkSeed := by
@@ -440,8 +427,7 @@ theorem spineRkK_of_skippedKeyStored
     exact .ckStep2 (spineRkK_chainKeyAt _ hc₀_sp)
   · have hrIdx2 : rIdx = 2 := rIdx_eq_two_of_provB hreach hlog hst_src hc₀_mem hrk₀ hlt
     have hInv := Symbolic.Swarm.COMPOSED.CompRatchet.compScheduleInv_reachable hreach
-    obtain ⟨_, _, _, ⟨doneIdx₁, ikm₁, dh₁₁, hses₁, _, _, hrecv₁⟩, _⟩ :=
-      hInv.stateOK p_src st_src srcIdx hst_src
+    obtain ⟨_, _, _, ⟨doneIdx₁, ikm₁, dh₁₁, hses₁, _, _, hrecv₁⟩, _⟩ := hInv.stateOK p_src st_src srcIdx hst_src
     obtain ⟨_, _, _, ck₀₁, hroot₁, hck₁⟩ := hrecv₁ c₀ hc₀_mem
     obtain ⟨_, _, doneIdx₂, ikm₂, dh₁₂, ck₀₂, hses₂, hroot₂, hmk⟩ :=
       hInv.eventOK (TREvent.SkippedKeyStored s pk n mkSeed rIdx srcIdx) ⟨skIdx, hlog⟩
@@ -464,11 +450,9 @@ theorem spineRkK_of_skippedKeyStored
     exact .ckStep2 (spineRkK_chainKeyAt _ hck₀_sp)
 
 open Symbolic.Swarm.COMPOSED.CompRatchet in
-theorem skippedFreshAliasExclB_of_reach
-    (interpretation : ExternInterpretation)
+theorem skippedFreshAliasExclB_of_reach (interpretation : ExternInterpretation)
     {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ms₁ : List Move} {τ₁ : List MachineEvent}
-    (hreach : (runTraceMoves r₀ ms₁).Reachable reachability) :
+    {g : Ghost} {ms₁ : List Move} {τ₁ : List MachineEvent} (hreach : (runTraceMoves r₀ ms₁).Reachable reachability) :
     SkippedFreshAliasExclB interpretation r₀ S g ms₁ τ₁ := by
   intro p _stateIdx₀ _body m st₀ st_prov _t₀ pk seed _k_own msg₀ rIdx srcIdx skIdx c₀ _c_ex
     _htry _ht₀ _hparse₀ hver₀ hctr₀ _hNotCol₀ _hst₀ hst_prov _hik_eq hseed_pk _hk_def hlog _hγ_pk
@@ -497,8 +481,7 @@ theorem skippedFreshAliasExclB_of_reach
     exact hsp
   have hInv := compScheduleInv_reachable hreach
   obtain ⟨p_prov, j_prov, hst_prov_at⟩ := TR.G1.trStateStoredAt_of_mem_availableStates hst_prov
-  obtain ⟨hrIdx_pos, _, _, ⟨_, ikm_p, dh₁_p, _, hrk_p, _, _⟩, _⟩ :=
-    hInv.stateOK p_prov st_prov j_prov hst_prov_at
+  obtain ⟨hrIdx_pos, _, _, ⟨_, ikm_p, dh₁_p, _, hrk_p, _, _⟩, _⟩ := hInv.stateOK p_prov st_prov j_prov hst_prov_at
   obtain ⟨_, _, _, ikm_e, dh₁_e, ck₀_e, _, hroot_e, hseed_e⟩ :=
     hInv.eventOK (TREvent.SkippedKeyStored (st₀.sessionInfo p) pk (UInt32.ofBitVec m.counter) seed rIdx srcIdx)
       ⟨skIdx, hlog⟩

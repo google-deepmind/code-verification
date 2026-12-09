@@ -48,6 +48,8 @@ set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF.TR
 
+open DY.ProtocolEvent (logEvent_eq_1)
+
 cref_open
 open DY.Libsignal.TripleRatchet (SessionInfo KeyComponent RecvChain findRecvChain)
 open DY.Libsignal.TripleRatchet
@@ -59,8 +61,7 @@ local notation "TREntry" => DY.ProtocolEvent.ExecEntryT TREvent
 
 /-! ## Composed Run Algebra -/
 
-theorem runTrace_eq (r : ProtocolSetup) (ms : List Move) :
-    runTraceMoves r ms = (runMoves ms (setupTrace r)).1 := rfl
+theorem runTrace_eq (r : ProtocolSetup) (ms : List Move) : runTraceMoves r ms = (runMoves ms (setupTrace r)).1 := rfl
 
 theorem compromisesCurrentFrom_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace),
     compromisesCurrentFrom tr (ms₁ ++ ms₂) =
@@ -71,26 +72,22 @@ theorem compromisesCurrentFrom_append : ∀ (ms₁ ms₂ : List Move) (tr : Exec
       compromisesCurrentFrom_append ms₁ ms₂ (m.next tr), Bool.and_assoc]
 
 theorem compromisesCurrent_append (r : ProtocolSetup) (ms₁ ms₂ : List Move) :
-    compromisesCurrentFrom (setupTrace r) (ms₁ ++ ms₂) = true ↔
-      compromisesCurrentFrom (setupTrace r) ms₁ = true ∧
+    compromisesCurrentFrom (setupTrace r) (ms₁ ++ ms₂) = true ↔ compromisesCurrentFrom (setupTrace r) ms₁ = true ∧
         compromisesCurrentFrom (runTraceMoves r ms₁) ms₂ = true := by
   simp [compromisesCurrentFrom_append, runTrace_eq]
 
-theorem ownSaltsFrom_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace),
-    ownSaltsFrom tr (ms₁ ++ ms₂) =
+theorem ownSaltsFrom_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace), ownSaltsFrom tr (ms₁ ++ ms₂) =
       (ownSaltsFrom tr ms₁ && ownSaltsFrom (runMoves ms₁ tr).1 ms₂)
   | [], _, _ => by simp [ownSaltsFrom]
   | m :: ms₁, ms₂, tr => by
     simp only [List.cons_append, ownSaltsFrom, runMoves_cons_fst,
       ownSaltsFrom_append ms₁ ms₂ (m.next tr), Bool.and_assoc]
 
-theorem ownSalts_append (r : ProtocolSetup) (ms₁ ms₂ : List Move) :
-    ownSaltsFrom (setupTrace r) (ms₁ ++ ms₂) = true ↔
+theorem ownSalts_append (r : ProtocolSetup) (ms₁ ms₂ : List Move) : ownSaltsFrom (setupTrace r) (ms₁ ++ ms₂) = true ↔
       ownSaltsFrom (setupTrace r) ms₁ = true ∧ ownSaltsFrom (runTraceMoves r ms₁) ms₂ = true := by
   simp [ownSaltsFrom_append, runTrace_eq]
 
-theorem movesAnchored_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace),
-    MovesAnchored (ms₁ ++ ms₂) tr ↔
+theorem movesAnchored_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace), MovesAnchored (ms₁ ++ ms₂) tr ↔
       MovesAnchored ms₁ tr ∧ MovesAnchored ms₂ (runMoves ms₁ tr).1
   | [], _, _ => by simp [MovesAnchored]
   | m :: ms₁, ms₂, tr => by
@@ -141,12 +138,10 @@ theorem modelRun_snoc_of (r : ProtocolSetup) (ms : List Move) (m : Move) (hrun :
     (hsetup : m.isSetup = false) (hreach : (m.next (runTraceMoves r ms)).Reachable reachability)
     (hanch : m.LogsSessionCompletion (runTraceMoves r ms))
     (hcc : compromisesCurrentFrom (runTraceMoves r ms) [m] = true)
-    (hos : ownSaltsFrom (runTraceMoves r ms) [m] = true)
-    (hpeer : m.MatchesSetupPeer r := by trivial)
+    (hos : ownSaltsFrom (runTraceMoves r ms) [m] = true) (hpeer : m.MatchesSetupPeer r := by trivial)
     (hsl : m.stateLoad? = none := by rfl) :
     ModelRun r (ms ++ [m]) := by
-  refine modelRun_snoc_of_old hrun ?_ hpeer
-    (Stage1Wire.stateFaithful_snoc_of_stateLoad_none hrun.2.2.2.2.2.2 hsl)
+  refine modelRun_snoc_of_old hrun ?_ hpeer (Stage1Wire.stateFaithful_snoc_of_stateLoad_none hrun.2.2.2.2.2.2 hsl)
   obtain ⟨hlen, hns, ⟨_, hanc, -⟩, hcc0, hos0, -⟩ := hrun
   refine ⟨hlen, fun m' hm => ?_, ⟨?_, ?_⟩, ?_, ?_⟩
   · rcases List.mem_append.mp hm with hm | hm
@@ -159,23 +154,20 @@ theorem modelRun_snoc_of (r : ProtocolSetup) (ms : List Move) (m : Move) (hrun :
   · rw [ownSalts_append]; exact ⟨hos0, hos⟩
 
 theorem modelRun_snoc_exposeKey (r : ProtocolSetup) (ms : List Move) (me : Participant) (stH : Nat)
-    (k : KeyComponent) (hrun : ModelRun r ms)
-    (hcurr : isCurrentSnapshot (runTraceMoves r ms) stH = true) :
+    (k : KeyComponent) (hrun : ModelRun r ms) (hcurr : isCurrentSnapshot (runTraceMoves r ms) stH = true) :
     ModelRun r (ms ++ [.exposeKey me stH k]) :=
   modelRun_snoc_of r ms _ hrun rfl
     (by rw [exposeKey_next_eq]; exact exposeKey_reachable hrun.2.2.1.1) trivial
     (by simp [compromisesCurrentFrom, hcurr]) (by simp [ownSaltsFrom])
 
 theorem modelRun_snoc_exposeSpqr (r : ProtocolSetup) (ms : List Move) (me : Participant) (stH : Nat)
-    (hrun : ModelRun r ms)
-    (hcurr : isCurrentSnapshot (runTraceMoves r ms) stH = true) :
+    (hrun : ModelRun r ms) (hcurr : isCurrentSnapshot (runTraceMoves r ms) stH = true) :
     ModelRun r (ms ++ [.exposeSpqr me stH]) :=
   modelRun_snoc_of r ms _ hrun rfl
     (by rw [exposeSpqr_next_eq]; exact exposeSpqr_reachable hrun.2.2.1.1) trivial
     (by simp [compromisesCurrentFrom, hcurr]) (by simp [ownSaltsFrom])
 
-theorem modelRun_snoc_exposeSkipped (r : ProtocolSetup) (ms : List Move) (skIdx : Nat)
-    (hrun : ModelRun r ms) :
+theorem modelRun_snoc_exposeSkipped (r : ProtocolSetup) (ms : List Move) (skIdx : Nat) (hrun : ModelRun r ms) :
     ModelRun r (ms ++ [.exposeSkipped skIdx]) :=
   modelRun_snoc_of r ms _ hrun rfl
     (by rw [exposeSkipped_next_eq]; exact exposeSkipped_reachable hrun.2.2.1.1) trivial
@@ -183,8 +175,7 @@ theorem modelRun_snoc_exposeSkipped (r : ProtocolSetup) (ms : List Move) (skIdx 
 
 /-! ## Visible Entries of Exposure Moves -/
 
-theorem run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    ((x >>= f).run tr).1 =
+theorem run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) : ((x >>= f).run tr).1 =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).1
       | none => none := by
@@ -193,8 +184,7 @@ theorem run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (
   · rfl
   · rcases (f a).run tr1.val with ⟨_, _⟩; rfl
 
-theorem run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    ((x >>= f).run tr).2.val =
+theorem run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) : ((x >>= f).run tr).2.val =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).2.val
       | none => (x.run tr).2.val := by
@@ -208,8 +198,7 @@ theorem getLocalState_fst (me : Participant) (stH : Nat) (tr : ExecTrace) :
       match (tr.at? stH : Option StEntry) with
       | some ⟨⟨p, st⟩⟩ => if p = me then some st else none
       | none => none := by
-  simp only [DY.PersistentLocalState.getLocalState_eq_1,
-    DY.PersistentGlobalState.getGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1,
     DY.getEntry_eq_1]
   unfold _root_.guard
   rw [run_bind_fst, run_bind_fst, run_bind_snd, Traceful.run_mk]
@@ -226,8 +215,7 @@ theorem getLocalState_fst (me : Participant) (stH : Nat) (tr : ExecTrace) :
 
 theorem getLocalState_snd (me : Participant) (stH : Nat) (tr : ExecTrace) :
     ((PersistentLocalState.getLocalState me stH : Traceful TRState).run tr).2.val = tr := by
-  simp only [DY.PersistentLocalState.getLocalState_eq_1,
-    DY.PersistentGlobalState.getGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1,
     DY.getEntry_eq_1]
   unfold _root_.guard
   rw [run_bind_snd, run_bind_fst, run_bind_snd, Traceful.run_mk]
@@ -245,8 +233,7 @@ private theorem proj_inj {E : Type} [ExecTraceTypes.Has E] (e : E) :
     (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E) = some e := by
   rw [TraceEntryHas.inj_proj_eq]
 
-theorem exposeSkipped_trace (evH : Nat) (t : ExecTrace) :
-    ((TripleRatchet.exposeSkipped evH).run t).2.val = t ∨
+theorem exposeSkipped_trace (evH : Nat) (t : ExecTrace) : ((TripleRatchet.exposeSkipped evH).run t).2.val = t ∨
     ∃ s seed n r, ((TripleRatchet.exposeSkipped evH).run t).2.val =
       (t.append (⟨.ExposedMK s seed n r⟩ : TREntry)).append (⟨seed⟩ : Network.ExecEntryT) := by
   unfold TripleRatchet.exposeSkipped
@@ -256,7 +243,7 @@ theorem exposeSkipped_trace (evH : Nat) (t : ExecTrace) :
     split
     · simp only [Traceful.run_bind, TripleRatchet.guardTrace, Traceful.run_mk]
       split
-      · simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_bind,
+      · simp only [logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_bind,
           Traceful.run_mk, Traceful.run_pure]
         exact Or.inr ⟨_, _, _, _, rfl⟩
       · left; rfl
@@ -272,14 +259,12 @@ theorem exposeSkipped_trace (evH : Nat) (t : ExecTrace) :
 theorem newIndices_append_pair {E₁ E₂ : Type} [ExecTraceTypes.Has E₁] [ExecTraceTypes.Has E₂]
     (tr : ExecTrace) (e₁ : E₁) (e₂ : E₂) :
     newIndices tr ((tr.append e₁).append e₂) = [tr.length, tr.length + 1] := by
-  rw [newIndices_append (by simp [length_append']) e₂,
-    newIndices_append (Nat.le_refl _) e₁]
+  rw [newIndices_append (by simp [length_append']) e₂, newIndices_append (Nat.le_refl _) e₁]
   simp [newIndices, length_append']
 
 /-- `exposures` over an appended Triple Ratchet exposure-event and message pair produces a single
 `.leakRecord` entry anchored at `tr.length`. -/
-theorem exposures_append_tr_pair (tr : ExecTrace) (ev : TREvent) (msg : DY.Bytes)
-    (hev : IsAnyExposureEv ev) :
+theorem exposures_append_tr_pair (tr : ExecTrace) (ev : TREvent) (msg : DY.Bytes) (hev : IsAnyExposureEv ev) :
     exposures tr ((tr.append (⟨ev⟩ : TREntry)).append (⟨msg⟩ : Network.ExecEntryT)) =
       [⟨.leak, [msg], .leakRecord, some tr.length⟩] := by
   unfold exposures
@@ -290,8 +275,7 @@ theorem exposures_append_tr_pair (tr : ExecTrace) (ev : TREvent) (msg : DY.Bytes
         Option E₂) = (TraceEntryHas.proj (TraceEntryHas.inj (⟨ev⟩ : TREntry) : ExecTrace.Entry)) :=
     fun {_ _} => by rw [at?_append_lt _ _ hlt, at?_append_length]
   have hA1 : ∀ {E₂ : Type} [ExecTraceTypes.Has E₂],
-      (((tr.append (⟨ev⟩ : TREntry)).append (⟨msg⟩ : Network.ExecEntryT)).at? (tr.length + 1) :
-        Option E₂) =
+      (((tr.append (⟨ev⟩ : TREntry)).append (⟨msg⟩ : Network.ExecEntryT)).at? (tr.length + 1) : Option E₂) =
         (TraceEntryHas.proj (TraceEntryHas.inj (⟨msg⟩ : Network.ExecEntryT) : ExecTrace.Entry)) :=
     fun {_ _} => by
       have hlen : tr.length + 1 = (tr.append (⟨ev⟩ : TREntry)).length := by
@@ -327,7 +311,7 @@ theorem visOf_exposeSpqr {p : Participant} {stateIdx : Nat} {st : TRState} {tr :
         (⟨st.spqr⟩ : Network.ExecEntryT) := by
     rw [exposeSpqr_next_eq]; unfold TripleRatchet.exposeSpqr
     rw [run_bind_snd, hget, getLocalState_snd]
-    simp [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
+    simp [logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   rw [hnext]; exact exposures_append_tr_pair tr _ _ trivial
 
@@ -341,7 +325,7 @@ theorem visOf_exposeKey_rk {p : Participant} {stateIdx : Nat} {st : TRState} {tr
         (⟨st.rk⟩ : Network.ExecEntryT) := by
     rw [exposeKey_next_eq]; unfold TripleRatchet.exposeKey
     rw [run_bind_snd, hget, getLocalState_snd]
-    simp [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
+    simp [logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   rw [hnext]; exact exposures_append_tr_pair tr _ _ trivial
 
@@ -355,7 +339,7 @@ theorem visOf_exposeKey_dhs {p : Participant} {stateIdx : Nat} {st : TRState} {t
         (⟨st.dhs⟩ : Network.ExecEntryT) := by
     rw [exposeKey_next_eq]; unfold TripleRatchet.exposeKey
     rw [run_bind_snd, hget, getLocalState_snd]
-    simp [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
+    simp [logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   rw [hnext]; exact exposures_append_tr_pair tr _ _ trivial
 
@@ -369,7 +353,7 @@ theorem visOf_exposeKey_cks {p : Participant} {stateIdx : Nat} {st : TRState} {t
         (⟨st.cks⟩ : Network.ExecEntryT) := by
     rw [exposeKey_next_eq]; unfold TripleRatchet.exposeKey
     rw [run_bind_snd, hget, getLocalState_snd]
-    simp [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
+    simp [logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   rw [hnext]; exact exposures_append_tr_pair tr _ _ trivial
 
@@ -385,7 +369,7 @@ theorem visOf_exposeKey_ckr {p : Participant} {stateIdx : Nat} {st : TRState}
         (⟨c.chainKey⟩ : Network.ExecEntryT) := by
     rw [exposeKey_next_eq]; unfold TripleRatchet.exposeKey
     rw [run_bind_snd, hget, getLocalState_snd]
-    simp [hf, DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
+    simp [hf, logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   rw [hnext]; exact exposures_append_tr_pair tr _ _ trivial
 
@@ -400,15 +384,14 @@ theorem visOf_exposeSkipped {skIdx : Nat} {tr : ExecTrace}
       (tr.append (⟨.ExposedMK s seed n rIdx⟩ : TREntry)).append (⟨seed⟩ : Network.ExecEntryT) := by
     rw [exposeSkipped_next_eq]; unfold TripleRatchet.exposeSkipped
     simp only [Traceful.run_bind, DY.getEntry_eq_1, Traceful.run_mk, hat, guardTrace, hru, ↓reduceIte,
-      DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_pure]
+      logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_pure]
   rw [hnext]; exact exposures_append_tr_pair tr _ _ trivial
 
 /-! ## `AppendsOnlyExposure` for Exposure Moves -/
 
 /-- Every entry appended is not a stored-state snapshot (`StEntry`), and any protocol event entry
 (`TREntry`) is an exposure event (`IsAnyExposureEv`). -/
-@[expose] def IsExposureEntry (ent : ExecTrace.Entry) : Prop :=
-  (TraceEntryHas.proj ent : Option StEntry) = none ∧
+@[expose] def IsExposureEntry (ent : ExecTrace.Entry) : Prop := (TraceEntryHas.proj ent : Option StEntry) = none ∧
   ∀ ev : TREntry, TraceEntryHas.proj ent = some ev → IsAnyExposureEv ev.ev
 
 /-- Every entry appended from `t` to `t'` satisfies `IsExposureEntry`. -/
@@ -426,8 +409,7 @@ theorem AppendsOnlyExposure.trans {t t1 t2 : ExecTrace}
   · rw [← Trace.at_le t1 t2 i hl b.1]; exact a.2 i hl hi
   · exact b.2 i h (by omega)
 
-theorem AppendsOnlyExposure.pair (t : ExecTrace) (ev : TREvent) (msg : DY.Bytes)
-    (hev : IsAnyExposureEv ev) :
+theorem AppendsOnlyExposure.pair (t : ExecTrace) (ev : TREvent) (msg : DY.Bytes) (hev : IsAnyExposureEv ev) :
     AppendsOnlyExposure t ((t.append (⟨ev⟩ : TREntry)).append (⟨msg⟩ : Network.ExecEntryT)) := by
   refine ⟨Trace.le_trans _ _ _ (Trace.append_le _ _) (Trace.append_le _ _), fun i h hi => ?_⟩
   have hlen : (((t.append (⟨ev⟩ : TREntry)).append (⟨msg⟩ : Network.ExecEntryT))).length =
@@ -450,13 +432,12 @@ theorem exposeSpqr_appendsOnlyExposure (me : Participant) (stH : Nat) (t : ExecT
   · exact AppendsOnlyExposure.refl t
   · dsimp only
     by_cases hp : p = me
-    · simp only [hp, ↓reduceIte, DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
+    · simp only [hp, ↓reduceIte, logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
         Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
       exact AppendsOnlyExposure.pair t _ _ trivial
     · simp only [hp, ↓reduceIte]; exact AppendsOnlyExposure.refl t
 
-theorem exposeKey_appendsOnlyExposure (me : Participant) (stH : Nat) (k : KeyComponent)
-    (t : ExecTrace) :
+theorem exposeKey_appendsOnlyExposure (me : Participant) (stH : Nat) (k : KeyComponent) (t : ExecTrace) :
     AppendsOnlyExposure t ((TripleRatchet.exposeKey me stH k).run t).2.val := by
   unfold TripleRatchet.exposeKey
   rw [run_bind_snd, getLocalState_fst, getLocalState_snd]
@@ -467,14 +448,14 @@ theorem exposeKey_appendsOnlyExposure (me : Participant) (stH : Nat) (k : KeyCom
     · simp only [hp, ↓reduceIte]
       cases k with
       | rk | dhs | cks =>
-        simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
+        simp only [logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
           Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
         exact AppendsOnlyExposure.pair t _ _ trivial
       | ckr pk =>
         cases hf : findRecvChain st.recv pk with
         | none => simp only [hf, Traceful.run_failure]; exact AppendsOnlyExposure.refl t
         | some c =>
-          simp only [hf, DY.ProtocolEvent.logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
+          simp only [hf, logEvent_eq_1, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
             Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
           exact AppendsOnlyExposure.pair t _ _ trivial
     · simp only [hp, ↓reduceIte]; exact AppendsOnlyExposure.refl t
@@ -487,8 +468,7 @@ theorem exposeSkipped_appendsOnlyExposure (evH : Nat) (t : ExecTrace) :
 
 /-! ## Preservation of `TRRecordStateInv` and `TRNsBound` -/
 
-private theorem at?_stEntry_of_appendsOnlyExposure {t t' : ExecTrace}
-    (h : AppendsOnlyExposure t t') (i : Nat) :
+private theorem at?_stEntry_of_appendsOnlyExposure {t t' : ExecTrace} (h : AppendsOnlyExposure t t') (i : Nat) :
     (t'.at? i : Option StEntry) = (t.at? i : Option StEntry) := by
   by_cases hi : i < t.length
   · have hi' : i < t'.length := Nat.lt_of_lt_of_le hi (Trace.length_le t t' h.1)
@@ -503,8 +483,7 @@ theorem getLocalState_fst_of_appendsOnlyExposure {t t' : ExecTrace}
       ((PersistentLocalState.getLocalState me stH : Traceful TRState).run t).1 := by
   rw [getLocalState_fst, getLocalState_fst, at?_stEntry_of_appendsOnlyExposure h]
 
-theorem isCurrentSnapshot_of_appendsOnlyExposure {t t' : ExecTrace}
-    (h : AppendsOnlyExposure t t') (stateIdx : Nat) :
+theorem isCurrentSnapshot_of_appendsOnlyExposure {t t' : ExecTrace} (h : AppendsOnlyExposure t t') (stateIdx : Nat) :
     isCurrentSnapshot t' stateIdx = isCurrentSnapshot t stateIdx := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
   rw [at?_stEntry_of_appendsOnlyExposure h stateIdx]
@@ -530,16 +509,14 @@ theorem isCurrentSnapshot_of_appendsOnlyExposure {t t' : ExecTrace}
 
 theorem trNsBound_of_appendsOnlyExposure
     {r₀ : ProtocolSetup} {ms ms' : List Move} {sent : List HwBytes}
-    (hexp : AppendsOnlyExposure (runTraceMoves r₀ ms) (runTraceMoves r₀ ms'))
-    (hbnd : TRNsBound r₀ ms sent) :
+    (hexp : AppendsOnlyExposure (runTraceMoves r₀ ms) (runTraceMoves r₀ ms')) (hbnd : TRNsBound r₀ ms sent) :
     TRNsBound r₀ ms' sent := by
   intro p stateIdx st hget
   rw [getLocalState_fst_of_appendsOnlyExposure hexp] at hget
   exact hbnd p stateIdx st hget
 
 theorem forall₂_append {α β : Type} {R : α → β → Prop}
-    {l₁ l₁' : List α} {l₂ l₂' : List β}
-    (h1 : List.Forall₂ R l₁ l₂) (h2 : List.Forall₂ R l₁' l₂') :
+    {l₁ l₁' : List α} {l₂ l₂' : List β} (h1 : List.Forall₂ R l₁ l₂) (h2 : List.Forall₂ R l₁' l₂') :
     List.Forall₂ R (l₁ ++ l₁') (l₂ ++ l₂') := by
   induction h1 with
   | nil => exact h2

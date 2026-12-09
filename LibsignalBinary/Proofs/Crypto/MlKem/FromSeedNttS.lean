@@ -52,11 +52,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedNttS
 
 open Arm64 (leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails MachineRegs Reaches SepProp SimdRegs StackBelow
   ptsTo ptsToUninit regsOwn subPState
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
 )
@@ -122,9 +122,9 @@ private theorem sLoop_enter {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   have hDup : (CodeAtomLoaded generateKeypairAtom pl ∗ RODataAtomLoaded zetaAtom pl ∗ regsOwn rb ∗ R) ⊢
       CodeAtomLoaded sLoopSubAtom (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x37f8#64)) ∗
       regsOwn rb ∗ (CodeAtomLoaded generateKeypairAtom pl ∗ RODataAtomLoaded zetaAtom pl ∗ R) := by
-    conv => lhs; lhs; rw [Carbon.pers_dup (CodeAtomLoaded generateKeypairAtom pl)]
+    conv => lhs; lhs; rw [AtomSep.pers_dup (CodeAtomLoaded generateKeypairAtom pl)]
     exact Entails.trans
-      (Carbon.sepConj_mono (Carbon.sepConj_mono hSub (Entails.refl _)) (Entails.refl _))
+      (AtomSep.sepConj_mono (AtomSep.sepConj_mono hSub (Entails.refl _)) (Entails.refl _))
       (by sep_perm)
   rw [show pl.atomAddr generateKeypairAtom.id + 0x4dc4#64 =
       (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x37f8#64)).atomAddr sLoopSubAtom.id + 0x15cc#64 by
@@ -133,7 +133,7 @@ private theorem sLoop_enter {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
 
 private theorem drop_loop_sub (subP mainP zP rP restP : SepProp) :
     (subP ∗ rP ∗ (mainP ∗ zP ∗ restP)) ⊢ mainP ∗ zP ∗ rP ∗ restP :=
-  Entails.trans (Carbon.sepConj_elim_right _ _) (by sep_perm)
+  Entails.trans (AtomSep.sepConj_elim_right _ _) (by sep_perm)
 
 private theorem step_nttS_branch_taken {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {rb : MachineRegs} {idx1 : BitVec 64} {R : SepProp} {post : BitVec 64 → SepProp}
@@ -194,9 +194,9 @@ theorem polyVec3Sep_mkVec3 (base : BitVec 64) (dq : Dfrac) (p0 p1 p2 : Poly16) :
        ptsTo (base + 0x0200#64) dq (poly32Bytes (PolyVec128 p1)) ∗
        ptsTo (base + 0x0400#64) dq (poly32Bytes (PolyVec128 p2))) := by
   unfold polyVec3Sep
-  exact congrArg₂ Carbon.sepConj
+  exact congrArg₂ AtomSep.sepConj
     (congrArg (ptsTo base dq) (congrArg poly32Bytes (congrArg PolyVec128 rfl)))
-    (congrArg₂ Carbon.sepConj
+    (congrArg₂ AtomSep.sepConj
       (congrArg (ptsTo (base + 0x0200#64) dq) (congrArg poly32Bytes (congrArg PolyVec128 rfl)))
       (congrArg (ptsTo (base + 0x0400#64) dq) (congrArg poly32Bytes (congrArg PolyVec128 rfl))))
 
@@ -472,14 +472,14 @@ end LoopIrreducible
 theorem ctx_code_zeta (pl : LinkPlacement) :
     FromSeedLoadedCtx pl ⊢
       FromSeedLoadedCtx pl ∗ CodeAtomLoaded generateKeypairAtom pl ∗ RODataAtomLoaded zetaAtom pl := by
-  conv => lhs; rw [Carbon.pers_dup (FromSeedLoadedCtx pl)]
-  refine Carbon.sepConj_mono (Entails.refl _) ?_
-  conv => lhs; rw [Carbon.pers_dup (FromSeedLoadedCtx pl)]
-  exact Carbon.sepConj_mono (ctx_genKp pl) (ctx_zeta pl)
+  conv => lhs; rw [AtomSep.pers_dup (FromSeedLoadedCtx pl)]
+  refine AtomSep.sepConj_mono (Entails.refl _) ?_
+  conv => lhs; rw [AtomSep.pers_dup (FromSeedLoadedCtx pl)]
+  exact AtomSep.sepConj_mono (ctx_genKp pl) (ctx_zeta pl)
 
 theorem drop_code_zeta (pl : LinkPlacement) :
     (FromSeedLoadedCtx pl ∗ CodeAtomLoaded generateKeypairAtom pl ∗ RODataAtomLoaded zetaAtom pl) ⊢
       FromSeedLoadedCtx pl :=
-  Carbon.sepConj_elim_left _ _
+  AtomSep.sepConj_elim_left _ _
 
 end LibsignalBinary.Proofs.Crypto.MlKem.FromSeedNttS

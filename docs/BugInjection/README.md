@@ -9,11 +9,11 @@ zero external network requests or build steps.
 - **[Landing Page (`index.html`)](index.html)** — entry point linking into all three catalogs below.
 - **[Historical Upstream Bugs (`historical/index.html`)](historical/index.html)** — plain-language
   walkthroughs, ported `v0.105.4` Rust diffs, concrete CLI witness traces, specification diagrams,
-  and verified Lean proof references for all **4 registered historical `libsignal` vulnerabilities**:
-  the **2 proved** Cheval, Jacomme, and Richards (2026) ELF-direct disproofs—[`SmallSubgroup` (`5293caa6`)](historical/small-subgroup.html)
-  and [`WeakState` (`cd361186`)](historical/weak-state.html)—and the **2 open** CV2F★ ACM CCS '26
-  Unknown Key-Share (UKS) entries (witnesses and `NonVacuity.lean` checked; specification and binary
-  proofs open)—[`WrongReceiverUks` (`98794de7`)](historical/wrong-receiver-uks.html)
+  and verified Lean proof references for all **4 proved historical `libsignal` vulnerabilities**
+  (`0 sorry`, standard Lean axioms only):
+  the **2** Cheval, Jacomme, and Richards (2026) ELF-direct disproofs—[`SmallSubgroup` (`5293caa6`)](historical/small-subgroup.html)
+  and [`WeakState` (`cd361186`)](historical/weak-state.html)—and the **2** CV2F★ ACM CCS '26
+  Unknown Key-Share (UKS) ELF-direct disproofs—[`WrongReceiverUks` (`98794de7`)](historical/wrong-receiver-uks.html)
   and [`WrongSenderUks` (`81afdfe2`)](historical/wrong-sender-uks.html) (matching
   [`BugInjection/Historical/README.md`](../../BugInjection/Historical/README.md) and
   [`BugInjection/Historical/bugs.toml`](../../BugInjection/Historical/bugs.toml)).
@@ -33,7 +33,7 @@ zero external network requests or build steps.
   together with the **15 Stage-1 real upstream `signalapp/libsignal` vulnerabilities (2024–2026)**
   that inspired them.
 
-For the complete Lean proof index for all 31 proved bugs and the build/replay pipeline, see
+For the complete Lean proof index for all 33 proved bugs and the build/replay pipeline, see
 [`BugInjection/README.md`](../../BugInjection/README.md) and
 [`BugInjection/PIPELINE.md`](../../BugInjection/PIPELINE.md).
 

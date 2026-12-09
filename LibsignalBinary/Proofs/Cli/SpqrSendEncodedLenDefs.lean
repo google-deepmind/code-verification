@@ -31,7 +31,7 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendEncodedLenDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Dfrac Entails ptsToU64 Reaches)
+open AtomSep (SepProp Dfrac Entails ptsToU64 Reaches)
 open CryptoVerification.LibsignalSpqrV1 (PolynomialEncoder PolynomialDecoder)
 open CryptoVerification.SpqrV1.ProtoRepr (varintLen u32VarintFieldEncodedLen
   i32VarintFieldEncodedLen bytesFieldEncodedLen varintLen_bounds)

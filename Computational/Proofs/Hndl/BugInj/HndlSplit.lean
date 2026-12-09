@@ -239,18 +239,14 @@ theorem hndlCollisionBound_mono {P : Primitives} {ε₁ ε₂ : ℝ≥0∞}
   ⟨fun t => (h.1 t).trans hle, fun t => (h.2 t).trans hle⟩
 
 theorem hndlCollisionBound_of_cwf {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P) :
-    HndlCollisionBound P (1 / (2 : ℝ≥0∞) ^ 250) := by
-  refine ⟨hP.ec_coll_bound, fun targetPk => (hP.kem_coll_bound targetPk).trans ?_⟩
-  have hpow : (2 : ℝ≥0∞) ^ 250 ≤ (2 : ℝ≥0∞) ^ 255 := by
-    exact pow_le_pow_right₀ (by norm_num) (by decide)
-  exact ENNReal.div_le_div_left hpow 1
+    HndlCollisionBound P (1 / (2 : ℝ≥0∞) ^ 250) :=
+  ⟨hP.ec_coll_bound, fun t => (hP.kem_coll_bound t).trans
+    (ENNReal.div_le_div_left (pow_le_pow_right₀ (by norm_num) (by decide)) 1)⟩
 
 theorem hndlCollisionBound_standard_of_cwf {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P) :
-    HndlCollisionBound P (1 / (2 : ℝ≥0∞) ^ 20) := by
-  refine hndlCollisionBound_mono (hndlCollisionBound_of_cwf hP) ?_
-  have hpow : (2 : ℝ≥0∞) ^ 20 ≤ (2 : ℝ≥0∞) ^ 250 := by
-    exact pow_le_pow_right₀ (by norm_num) (by decide)
-  exact ENNReal.div_le_div_left hpow 1
+    HndlCollisionBound P (1 / (2 : ℝ≥0∞) ^ 20) :=
+  hndlCollisionBound_mono (hndlCollisionBound_of_cwf hP)
+    (ENNReal.div_le_div_left (pow_le_pow_right₀ (by norm_num) (by decide)) 1)
 
 /-! ## 3. Closed-form post-quantum HNDL bound and `HndlSecure` -/
 
@@ -339,9 +335,7 @@ theorem hndlSecureInClass_of_reductions {S : Setup} {b : QueryBudget} {P : Primi
   | _                  => False
 
 instance {S : Setup} : DecidablePred (@isKeyIndGenSpkQuery S) := fun q => by
-  rcases q with _ | q
-  · simp only [isKeyIndGenSpkQuery]; infer_instance
-  · cases q <;> simp only [isKeyIndGenSpkQuery] <;> infer_instance
+  unfold isKeyIndGenSpkQuery; rcases q with _ | q <;> (try cases q) <;> exact inferInstance
 
 /-- Query predicate selecting `.revealDhSecrets` queries on `unifSpec + keyIndSpec S`. -/
 @[expose] def isKeyIndRevealDhQuery {S : Setup} : (Nat ⊕ KeyIndQuery S) → Prop
@@ -349,9 +343,7 @@ instance {S : Setup} : DecidablePred (@isKeyIndGenSpkQuery S) := fun q => by
   | _                     => False
 
 instance {S : Setup} : DecidablePred (@isKeyIndRevealDhQuery S) := fun q => by
-  rcases q with _ | q
-  · simp only [isKeyIndRevealDhQuery]; infer_instance
-  · cases q <;> simp only [isKeyIndRevealDhQuery] <;> infer_instance
+  unfold isKeyIndRevealDhQuery; rcases q with _ | q <;> (try cases q) <;> exact inferInstance
 
 /-- Query predicate selecting `.testSession` queries on `unifSpec + keyIndSpec S`. -/
 @[expose] def isKeyIndTestQuery {S : Setup} : (Nat ⊕ KeyIndQuery S) → Prop
@@ -359,9 +351,7 @@ instance {S : Setup} : DecidablePred (@isKeyIndRevealDhQuery S) := fun q => by
   | _                     => False
 
 instance {S : Setup} : DecidablePred (@isKeyIndTestQuery S) := fun q => by
-  rcases q with _ | q
-  · simp only [isKeyIndTestQuery]; infer_instance
-  · cases q <;> simp only [isKeyIndTestQuery] <;> infer_instance
+  unfold isKeyIndTestQuery; rcases q with _ | q <;> (try cases q) <;> exact inferInstance
 
 /-- Parameter profile for a post-quantum HNDL conditional-disproof attack. -/
 structure HndlAttackProfile where
@@ -460,17 +450,8 @@ theorem pqxdhHndlBound_piMinHndl_exact :
     (42 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 20 + (12 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 40 := by
   unfold pqxdhHndlBound SignalPqxdh.Security.kemDecapsFailureTerm piMinHndl
   have hc := piMinHndl_setup_counts
-  simp only [hc.1, hc.2.2.2.1, hc.2.2.2.2.2, Nat.cast_ofNat]
-  have h1 : (2 : ℝ≥0∞) * 2 * 2 * (1 / (2 : ℝ≥0∞) ^ 20) = (8 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 20 := by
-    rw [mul_one_div]; norm_num
-  have h2 : (((6 * (6 - 1) + 2 * (2 - 1) + 2 * (2 - 1) : ℕ) : ℝ≥0∞)) * (1 / (2 : ℝ≥0∞) ^ 20) =
-      (34 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 20 := by
-    rw [mul_one_div]; norm_num
-  have h3 : (2 : ℝ≥0∞) * 2 * 2 * (1 / (2 : ℝ≥0∞) ^ 40) = (8 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 40 := by
-    rw [mul_one_div]; norm_num
-  have h4 : (2 : ℝ≥0∞) * 2 * (1 / (2 : ℝ≥0∞) ^ 40) = (4 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 40 := by
-    rw [mul_one_div]; norm_num
-  rw [h1, h2, h3, h4, ← ENNReal.add_div, add_assoc, ← ENNReal.add_div]
+  simp only [hc.1, hc.2.2.2.1, hc.2.2.2.2.2, Nat.cast_ofNat, mul_one_div]
+  rw [← ENNReal.add_div, add_assoc, ← ENNReal.add_div]
   norm_num
 
 /-- Quantitative non-vacuity audit: the `piMinHndl` HNDL bound under `StandardHndlHard` is
@@ -483,22 +464,18 @@ theorem pqxdhHndlBound_piMinHndl_lt_two_pow_neg14 :
   rw [pqxdhHndlBound_piMinHndl_exact]
   have h20_ne0 : (2 : ℝ≥0∞) ^ 20 ≠ 0 := by positivity
   have h20_top : (2 : ℝ≥0∞) ^ 20 ≠ ⊤ := ENNReal.pow_ne_top ENNReal.ofNat_ne_top
-  have h14_ne0 : (2 : ℝ≥0∞) ^ 14 ≠ 0 := by positivity
-  have h14_top : (2 : ℝ≥0∞) ^ 14 ≠ ⊤ := ENNReal.pow_ne_top ENNReal.ofNat_ne_top
-  have h40_ne0 : (2 : ℝ≥0∞) ^ 40 ≠ 0 := by positivity
-  have h40_top : (2 : ℝ≥0∞) ^ 40 ≠ ⊤ := ENNReal.pow_ne_top ENNReal.ofNat_ne_top
-  have h12 : (12 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 40 ≤ (1 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 20 := by
-    rw [ENNReal.div_le_iff_le_mul (Or.inl h40_ne0) (Or.inl h40_top)]
-    have hsplit : (2 : ℝ≥0∞) ^ 40 = (2 : ℝ≥0∞) ^ 20 * (2 : ℝ≥0∞) ^ 20 := by
-      rw [← pow_add]
-    rw [hsplit, ← mul_assoc, ENNReal.div_mul_cancel h20_ne0 h20_top, one_mul]
+  have h12 : (12 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 40 ≤ 1 / (2 : ℝ≥0∞) ^ 20 := by
+    rw [ENNReal.div_le_iff_le_mul (Or.inl (by positivity)) (Or.inl (ENNReal.pow_ne_top ENNReal.ofNat_ne_top)),
+      show (2 : ℝ≥0∞) ^ 40 = 2 ^ 20 * 2 ^ 20 by rw [← pow_add],
+      ← mul_assoc, ENNReal.div_mul_cancel h20_ne0 h20_top, one_mul]
     norm_num
-  calc (42 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 20 + (12 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 40
-      ≤ (42 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 20 + (1 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 20 := by gcongr
-    _ = (43 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 20 := by rw [← ENNReal.add_div]; norm_num
-    _ < (64 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 20 :=
-        ENNReal.div_lt_div_right h20_ne0 h20_top (by norm_num)
-    _ = (1 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 14 := by
+  calc (42 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 20 + 12 / (2 : ℝ≥0∞) ^ 40
+      ≤ 42 / (2 : ℝ≥0∞) ^ 20 + 1 / (2 : ℝ≥0∞) ^ 20 := by gcongr
+    _ = 43 / (2 : ℝ≥0∞) ^ 20 := by
+      rw [← ENNReal.add_div]
+      norm_num
+    _ < 64 / (2 : ℝ≥0∞) ^ 20 := ENNReal.div_lt_div_right h20_ne0 h20_top (by norm_num)
+    _ = 1 / (2 : ℝ≥0∞) ^ 14 := by
         rw [show (64 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 20 = (64 * 1) / (64 * (2 : ℝ≥0∞) ^ 14) by norm_num,
           ENNReal.mul_div_mul_left _ _ (by norm_num) ENNReal.ofNat_ne_top]
 
@@ -597,116 +574,84 @@ theorem cond_disproof_hndl_piMin
   q_prf  := 0
   q_prim := 0
 
-private theorem boolBias_eq_zero_of_prob_true_half (E : ProbComp Bool)
-    (h : 𝒟[E] {true} = 1 / 2) : 𝒟[E].boolBias = 0 := by
-  rw [MeasureTheory.Measure.boolBias_eq_two_mul_absDiff_half_of_isProbabilityMeasure, h,
-    ENNReal.absDiff_self, mul_zero]
+private theorem boolBias_bind_uniformBool_zero (body : Bool → ProbComp Bool)
+    (hsum : 𝒟[body true] {true} + 𝒟[body false] {true} = 1) :
+    𝒟[($ᵗ Bool : ProbComp Bool) >>= body].boolBias = 0 := by
+  rw [MeasureTheory.Measure.boolBias_eq_two_mul_absDiff_half_of_isProbabilityMeasure,
+    evalDist_bind_of_discrete,
+    MeasureTheory.Measure.bind_apply (measurableSet_singleton true) Measurable.of_discrete.aemeasurable,
+    MeasureTheory.lintegral_fintype, Fintype.sum_bool]
+  have hT : 𝒟[($ᵗ Bool : ProbComp Bool)] {true} = 1 / 2 := by simp
+  have hF : 𝒟[($ᵗ Bool : ProbComp Bool)] {false} = 1 / 2 := by simp
+  rw [hT, hF, ← add_mul, hsum, one_mul, ENNReal.absDiff_self, mul_zero]
+
+private theorem evalDist_bind_const_true {α : Type} (mx : ProbComp α) (f : α → ProbComp Bool)
+    (c : ℝ≥0∞) (hf : ∀ x, 𝒟[f x] {true} = c) : 𝒟[mx >>= f] {true} = c := by
+  let _ : MeasurableSpace α := ⊤
+  have _ : DiscreteMeasurableSpace α := ⟨fun _ => trivial⟩
+  rw [evalDist_bind_of_discrete,
+    MeasureTheory.Measure.bind_apply (measurableSet_singleton true) Measurable.of_discrete.aemeasurable]
+  simp only [hf, MeasureTheory.lintegral_const, MeasureTheory.measure_univ, mul_one]
 
 theorem kemIndCca_const_eq_zero (P : Primitives) (b₀ : Bool) :
     KemIndCca P (constKemIndCcaAdv b₀) = 0 := by
   unfold KemIndCca kemIndCcaExp constKemIndCcaAdv
-  apply boolBias_eq_zero_of_prob_true_half
+  apply boolBias_bind_uniformBool_zero
   let _ : MeasurableSpace (Bytes × Bytes) := ⊤
   have _ : DiscreteMeasurableSpace (Bytes × Bytes) := ⟨fun _ => trivial⟩
   let _ : MeasurableSpace Bytes := ⊤
   have _ : DiscreteMeasurableSpace Bytes := ⟨fun _ => trivial⟩
+  let inner : Bool → (Bytes × Bytes) → Bytes → ProbComp Bool := fun b p r =>
+    match P.kemEncaps p.1 r with
+    | none => ($ᵗ Bool : ProbComp Bool)
+    | some _ => do let _ ← sampleBytes32; pure (b₀ == b)
   let body : Bool → ProbComp Bool := fun b => do
-    let (pk, sk) ← sampleKemKeyGen P
-    let r ← sampleCoins32
+    let (pk, sk) ← sampleKemKeyGen P; let r ← sampleCoins32
     let some (ss0, ctStar) := P.kemEncaps pk r | do let coin ← $ᵗ Bool; return coin
     let ss1 ← sampleBytes32
-    let ssStar := if b then ss0 else ss1
+    let _ssStar := if b then ss0 else ss1
     let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
       if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps sk ct)
     let b' ← simulateQ (primBaseImpl P + decImpl) (pure b₀)
     return (b' == b)
-  change 𝒟[($ᵗ Bool : ProbComp Bool) >>= body] {true} = 1 / 2
-  rw [evalDist_bind_of_discrete,
-    MeasureTheory.Measure.bind_apply (measurableSet_singleton true)
-      Measurable.of_discrete.aemeasurable,
-    MeasureTheory.lintegral_fintype, Fintype.sum_bool]
-  have hhalfT : 𝒟[($ᵗ Bool : ProbComp Bool)] {true} = 1 / 2 := by simp
-  have hhalfF : 𝒟[($ᵗ Bool : ProbComp Bool)] {false} = 1 / 2 := by simp
-  simp only [hhalfT, hhalfF, ← add_mul]
-  have hsum : 𝒟[body true] {true} + 𝒟[body false] {true} = 1 := by
-    let inner : Bool → (Bytes × Bytes) → Bytes → ProbComp Bool := fun b p r =>
-      match P.kemEncaps p.1 r with
-      | none => ($ᵗ Bool : ProbComp Bool)
-      | some _ => do let _ ← sampleBytes32; pure (b₀ == b)
-    have hbody : ∀ b, body b = (sampleKemKeyGen P >>= fun p => sampleCoins32 >>= fun r => inner b p r) := by
-      intro b
-      unfold body inner
-      congr 1; funext ⟨pk, sk⟩; dsimp only; congr 1; funext r
-      cases P.kemEncaps pk r with
-      | none => simp
-      | some sc => simp [simulateQ_pure]
-    rw [hbody true, hbody false]
-    simp only [evalDist_bind_of_discrete,
-      MeasureTheory.Measure.bind_apply (measurableSet_singleton true)
-        Measurable.of_discrete.aemeasurable]
+  have hbody : ∀ b, body b = (sampleKemKeyGen P >>= fun p => sampleCoins32 >>= fun r => inner b p r) := by
+    intro b
+    unfold body inner
+    congr 1
+    funext ⟨pk, sk⟩
+    dsimp only
+    congr 1
+    funext r
+    cases P.kemEncaps pk r <;> simp [simulateQ_pure]
+  change 𝒟[body true] {true} + 𝒟[body false] {true} = 1
+  rw [hbody true, hbody false]
+  simp only [evalDist_bind_of_discrete,
+    MeasureTheory.Measure.bind_apply (measurableSet_singleton true) Measurable.of_discrete.aemeasurable]
+  rw [← MeasureTheory.lintegral_add_left Measurable.of_discrete]
+  have hpt : ∀ p : Bytes × Bytes,
+      (∫⁻ r, 𝒟[inner true p r] {true} ∂𝒟[sampleCoins32]) +
+      (∫⁻ r, 𝒟[inner false p r] {true} ∂𝒟[sampleCoins32]) = 1 := by
+    intro p
     rw [← MeasureTheory.lintegral_add_left Measurable.of_discrete]
-    have hpt : ∀ p : Bytes × Bytes,
-        (∫⁻ r, 𝒟[inner true p r] {true} ∂𝒟[sampleCoins32]) +
-        (∫⁻ r, 𝒟[inner false p r] {true} ∂𝒟[sampleCoins32]) = 1 := by
-      intro p
-      rw [← MeasureTheory.lintegral_add_left Measurable.of_discrete]
-      have hpt2 : ∀ r : Bytes, 𝒟[inner true p r] {true} + 𝒟[inner false p r] {true} = 1 := by
-        intro r
-        unfold inner
-        cases P.kemEncaps p.1 r with
-        | none =>
-          simp only [hhalfT, ENNReal.add_halves]
-        | some _ =>
-          simp only [evalDist_bind_of_discrete,
-            MeasureTheory.Measure.bind_apply (measurableSet_singleton true)
-              Measurable.of_discrete.aemeasurable,
-            MeasureTheory.lintegral_const, MeasureTheory.measure_univ, mul_one]
-          cases b₀ <;> simp
-      simp only [hpt2, MeasureTheory.lintegral_const, MeasureTheory.measure_univ, mul_one]
-    simp only [hpt, MeasureTheory.lintegral_const, MeasureTheory.measure_univ, mul_one]
-  rw [hsum, one_mul]
+    have hpt2 : ∀ r : Bytes, 𝒟[inner true p r] {true} + 𝒟[inner false p r] {true} = 1 := by
+      intro r
+      unfold inner
+      cases P.kemEncaps p.1 r with
+      | none => simp [ENNReal.inv_two_add_inv_two]
+      | some _ =>
+        rw [evalDist_bind_const_true sampleBytes32 _ _ (fun _ => rfl),
+          evalDist_bind_const_true sampleBytes32 _ _ (fun _ => rfl)]
+        cases b₀ <;> simp
+    simp only [hpt2, MeasureTheory.lintegral_const, MeasureTheory.measure_univ, mul_one]
+  simp only [hpt, MeasureTheory.lintegral_const, MeasureTheory.measure_univ, mul_one]
 
 theorem hkdfPrf_const_eq_zero (P : Primitives) (b₀ : Bool) :
     HkdfPrf P (constHkdfPrfAdv b₀) = 0 := by
   unfold HkdfPrf hkdfPrfExp constHkdfPrfAdv
-  have hEq :
-      (do
-        let b ← ($ᵗ Bool : ProbComp Bool)
-        let ss ← sampleBytes32
-        let prfImpl : QueryImpl hkdfPrfSpec (StateT (List (Bytes × DRKey)) ProbComp) :=
-          fun (.eval pfx) => do
-            if b then
-              return P.hkdfDerive96 (pfx ++ ss)
-            else
-              let cache ← get
-              match cache.find? (fun (x, _) => x == pfx) with
-              | some (_, dk) => return dk
-              | none =>
-                let dk ← liftM sampleDRKey96
-                set ((pfx, dk) :: cache)
-                return dk
-        let fullImpl := (primBaseImpl P).liftTarget (StateT (List (Bytes × DRKey)) ProbComp) + prfImpl
-        let (b', _) ← (simulateQ fullImpl (pure b₀)).run []
-        return (b' == b)) =
-      (do
-        let b ← ($ᵗ Bool : ProbComp Bool)
-        let _ ← sampleBytes32
-        pure (b₀ == b)) := by
-    simp [simulateQ_pure, StateT.run_pure]
-  rw [hEq]
-  apply boolBias_eq_zero_of_prob_true_half
-  let _ : MeasurableSpace Bytes := ⊤
-  have _ : DiscreteMeasurableSpace Bytes := ⟨fun _ => trivial⟩
-  rw [evalDist_bind_of_discrete,
-    MeasureTheory.Measure.bind_apply (measurableSet_singleton true)
-      Measurable.of_discrete.aemeasurable,
-    MeasureTheory.lintegral_fintype, Fintype.sum_bool]
-  have hhalfT : 𝒟[($ᵗ Bool : ProbComp Bool)] {true} = 1 / 2 := by simp
-  have hhalfF : 𝒟[($ᵗ Bool : ProbComp Bool)] {false} = 1 / 2 := by simp
-  simp only [hhalfT, hhalfF, ← add_mul, evalDist_bind_of_discrete,
-    MeasureTheory.Measure.bind_apply (measurableSet_singleton true)
-      Measurable.of_discrete.aemeasurable,
-    MeasureTheory.lintegral_const, MeasureTheory.measure_univ, mul_one]
+  simp only [simulateQ_pure, StateT.run_pure, pure_bind]
+  apply boolBias_bind_uniformBool_zero
+  rw [evalDist_bind_const_true sampleBytes32 _ _ (fun _ => rfl),
+    evalDist_bind_const_true sampleBytes32 _ _ (fun _ => rfl)]
   cases b₀ <;> simp
 
 /-- **Non-vacuity of `StandardHndlHard`:** for every `CryptoWellFormedPrimitivesδ P` with

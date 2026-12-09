@@ -30,7 +30,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.StatesFromPbReloc
 
 open Arm64
-open Carbon (SepProp Entails emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
+open AtomSep (SepProp Entails emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   sepConj_assoc emp_sepConj sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_intro sepExists_elim sepExists_sepConj_left sepExists_sepConj_right
   pure_intro pure_elim pure_sepConj_elim_left pure_sepConj_intro_left assert_pure_left

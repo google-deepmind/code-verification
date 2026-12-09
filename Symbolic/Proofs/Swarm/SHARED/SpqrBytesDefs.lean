@@ -43,20 +43,17 @@ when `salt = none` and `v.toList` when `salt = some v`) or `none` on error. -/
       some (st', keyBytes, msg)
   | none => none
 
-@[expose] def spqrSendStateB (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (st coins : Bytes) : Bytes :=
+@[expose] def spqrSendStateB (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st coins : Bytes) : Bytes :=
   match spqrSendB F K mac st coins with
   | some (st', _, _) => st'
   | none => []
 
-@[expose] def spqrSendKeyB (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (st coins : Bytes) : Bytes :=
+@[expose] def spqrSendKeyB (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st coins : Bytes) : Bytes :=
   match spqrSendB F K mac st coins with
   | some (_, key, _) => key
   | none => []
 
-@[expose] def spqrSendMsgB (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (st coins : Bytes) : Bytes :=
+@[expose] def spqrSendMsgB (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st coins : Bytes) : Bytes :=
   match spqrSendB F K mac st coins with
   | some (_, _, msg) => msg
   | none => []
@@ -69,14 +66,12 @@ on error. -/
   | .ok (st', key?) => some (st', key?)
   | .error _ => none
 
-@[expose] def spqrRecvStateB (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (st msg : Bytes) : Bytes :=
+@[expose] def spqrRecvStateB (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st msg : Bytes) : Bytes :=
   match spqrRecvB F K mac st msg with
   | some (st', _) => st'
   | none => []
 
-@[expose] def spqrRecvKeyB (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (st msg : Bytes) : Bytes :=
+@[expose] def spqrRecvKeyB (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st msg : Bytes) : Bytes :=
   match spqrRecvB F K mac st msg with
   | some (_, some k) => k
   | _ => []
@@ -89,8 +84,7 @@ on error. -/
 
 /-- Serialized initial SPQR V1 state (`initialState` with `version = .v1`, `minVersion = .v1`, and
 `DEFAULT_CHAIN_PARAMS`) for authentication key `k` and 1-byte direction parameter `p`. -/
-@[expose] def spqrInitB (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (k p : Bytes) : Bytes :=
+@[expose] def spqrInitB (F : ShaCompress) (K : MlKem) (mac : HmacFn) (k p : Bytes) : Bytes :=
   match spqrDirOfParams? p with
   | some dir =>
       match initialState (spqrDepsWithMac F K mac)
@@ -105,17 +99,14 @@ on error. -/
 
 /-- Encode `idx : BitVec 32` as 4 little-endian bytes. -/
 @[expose] def spqrLeBytes4 (idx : BitVec 32) : Bytes :=
-  [BitVec.ofNat 8 idx.toNat,
-   BitVec.ofNat 8 (idx.toNat >>> 8),
-   BitVec.ofNat 8 (idx.toNat >>> 16),
+  [BitVec.ofNat 8 idx.toNat, BitVec.ofNat 8 (idx.toNat >>> 8), BitVec.ofNat 8 (idx.toNat >>> 16),
    BitVec.ofNat 8 (idx.toNat >>> 24)]
 
 /-- Decode 4 little-endian bytes to `BitVec 32`. -/
 @[expose] def spqrIdxOfBytes? (idxBytes : Bytes) : Option (BitVec 32) :=
   match idxBytes with
   | [b0, b1, b2, b3] =>
-      some (BitVec.ofNat 32
-        (b0.toNat + (b1.toNat <<< 8) + (b2.toNat <<< 16) + (b3.toNat <<< 24)))
+      some (BitVec.ofNat 32 (b0.toNat + (b1.toNat <<< 8) + (b2.toNat <<< 16) + (b3.toNat <<< 24)))
   | _ => none
 
 /-- Epoch-0 chain key at 4-byte little-endian index `idxBytes` on `dir.switch` for authentication

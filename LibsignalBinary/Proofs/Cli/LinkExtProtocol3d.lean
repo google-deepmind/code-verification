@@ -43,7 +43,7 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtProtocol3d
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CalleeSavedPreserved CodeAtomLoaded Dfrac Entails MachineRegs
   RODataAtomLoaded Reaches SepPersistent SepProp StackBelow affine_elim
   bupd_frame_l bupd_frame_r bupd_intro emp length_leBytes64
@@ -54,7 +54,7 @@ open Carbon (
   sepConj_mono_left sepConj_mono_right
   sepExists_elim sepExists_intro sepExists_mono sepExists_sepConj_left sepExists_sepConj_right
 )
-open Carbon.ObjLink (LinkPlacement ObjDataAtom)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost
@@ -471,7 +471,7 @@ theorem format_inner_tpl1_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   all_goals try (exfalso; (first | rw [_hal1] at htbnz_al | rw [_hal2] at htbnz_al); cases htbnz_al; done)
   apply Reaches.with_ctx_ptsTo_discarded (Entails.trans hro hb0)
   sym_steps 1
-  apply Carbon.Reaches.drop_discarded_after_regs
+  apply AtomSep.Reaches.drop_discarded_after_regs
   sym_branch hcbz_tag0
   all_goals try (exfalso; rw [hcbz0] at hcbz_tag0; cases hcbz_tag0; done)
   sym_steps 5
@@ -483,7 +483,7 @@ theorem format_inner_tpl1_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       rw [← BitVec.ofNat_add]]
   apply Reaches.with_ctx_ptsTo_discarded (Entails.trans hro hb1)
   sym_steps 1
-  apply Carbon.Reaches.drop_discarded_after_regs
+  apply AtomSep.Reaches.drop_discarded_after_regs
   sym_branch hcbz_c0
   all_goals try (exfalso; cases hcbz_c0; done)
   sym_steps 1
@@ -575,7 +575,7 @@ theorem format_inner_tpl1_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   rw [show 1 + lit0.length + 1 = 2 + lit0.length by omega]
   apply Reaches.with_ctx_ptsTo_discarded (Entails.trans hro hb2)
   sym_steps 1
-  apply Carbon.Reaches.drop_discarded_after_regs
+  apply AtomSep.Reaches.drop_discarded_after_regs
   sym_branch hcbz_end
   all_goals try (exfalso; cases hcbz_end; done)
   sym_steps 3
@@ -734,7 +734,7 @@ theorem format_inner_tpl1_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         (ptsToUninit_add (addr := rb.sp - 96#64) (m := 24) (n := 8) (by decide)).symm
       sep_rw [Entails.of_eq hj1, Entails.of_eq hj2]
       sym_stack_free; sym_ret
-      rw [Carbon.Pure.leBytes128_append]
+      rw [AtomSep.Pure.leBytes128_append]
       have hsret_u64 : ptsTo sretPtr .full
           (leBytes64 (BitVec.ofNat 64 capF) ++ leBytes64 bufF) =
           (ptsToU64 sretPtr .full (BitVec.ofNat 64 capF) ∗

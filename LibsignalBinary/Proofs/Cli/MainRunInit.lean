@@ -52,8 +52,8 @@ namespace LibsignalBinary.Proofs.Cli.MainRunInit
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent CalleeSavedPreserved Dfrac AbiCallOk Entails Reaches ReachesAt MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add fdCredit fsEntries emp_sepConj sepConj_mono_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac AbiCallOk Entails Reaches ReachesAt MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add fdCredit fsEntries emp_sepConj sepConj_mono_left)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30 memcpy_uninit_sym_ok)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
@@ -398,9 +398,9 @@ private theorem run_init_2584_to_2744_at {onExit : ProcessOutcome → Prop} {pl 
       refine reaches_mat_uninit (spF + 0x380#64) 7 (by sep_frame; exact Entails.rfl) fun bs7 h7 => ?_
       rcases bsB31 with _ | ⟨pb31, _ | _⟩ <;> try (exfalso; simp at hB31; done)
       rcases bs7 with _ | ⟨pb0, _ | ⟨pb1, _ | ⟨pb2, _ | ⟨pb3, _ | ⟨pb4, _ | ⟨pb5, _ | ⟨pb6, _ | _⟩⟩⟩⟩⟩⟩⟩ <;> try (exfalso; simp at h7; done)
-      have r32 (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 4) : ptsTo p .full bs = ptsToU32 p .full (word32OfBytesLE bs 0) := by dsimp only [ptsToU32]; rw [Carbon.Pure.leBytes32_word32OfBytesLE (xs := bs) (off := 0) (by omega), List.drop_zero, List.take_of_length_le (by omega)]
-      have r16 (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 2) : ptsTo p .full bs = ptsToU16 p .full (word16OfBytesLE bs 0) := by dsimp only [ptsToU16]; rw [Carbon.Pure.leBytes16_word16OfBytesLE (xs := bs) (off := 0) (by omega), List.drop_zero, List.take_of_length_le (by omega)]
-      have r64 (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 8) : ptsTo p .full bs = ptsToU64 p .full (word64OfBytesLE bs 0) := by dsimp only [ptsToU64]; rw [Carbon.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega), List.drop_zero, List.take_of_length_le (by omega)]
+      have r32 (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 4) : ptsTo p .full bs = ptsToU32 p .full (word32OfBytesLE bs 0) := by dsimp only [ptsToU32]; rw [AtomSep.Pure.leBytes32_word32OfBytesLE (xs := bs) (off := 0) (by omega), List.drop_zero, List.take_of_length_le (by omega)]
+      have r16 (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 2) : ptsTo p .full bs = ptsToU16 p .full (word16OfBytesLE bs 0) := by dsimp only [ptsToU16]; rw [AtomSep.Pure.leBytes16_word16OfBytesLE (xs := bs) (off := 0) (by omega), List.drop_zero, List.take_of_length_le (by omega)]
+      have r64 (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 8) : ptsTo p .full bs = ptsToU64 p .full (word64OfBytesLE bs 0) := by dsimp only [ptsToU64]; rw [AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega), List.drop_zero, List.take_of_length_le (by omega)]
       sep_rw [Entails.of_eq (r32 (spF + 0x0e0#64) bsE0 hE0)]; sep_rw [Entails.of_eq (r32 (spF + 0x0e4#64) bsE4 hE4)]; sep_rw [Entails.of_eq (r64 (spF + 0x0e8#64) bsQ15 hQ15)]; sep_rw [Entails.of_eq (r32 (spF + 0x11c#64) bsId hId)]
       sep_rw [Entails.of_eq (r32 (spF + 0x300#64) bsW9 hW9)]; sep_rw [Entails.of_eq (r16 (spF + 0x304#64) bsH13 hH13)]; sep_rw [Entails.of_eq (r64 (spF + 0x320#64) bsQ23 hQ23)]; sym_bind_regs rb7
       exact Reaches.mono_pre (by dsimp only [StageCPre, Nat.reduceAdd, ptsToU8, ptsToU16, ptsToU32, ptsToU64]; simp only [BitVec.add_assoc]; sep_cancel)

@@ -80,8 +80,7 @@ open DY.Libsignal.Composed.Refinement
 open Symbolic.Proofs.Tests.Shared.Composed.Runs
   (registerIdentityTr genSignedPrekeyTr genPQPrekeyTr)
 open Symbolic.Proofs.Tests.Shared.Composed.HonestSession
-  (ikA ikB spkB pqskB spkNonce pqNonce keys1 stA4
-   t11 t12 t11_length t12_length t12_exposedCKr_at t12_ck_sent_at)
+  (ikA ikB spkB pqskB spkNonce pqNonce keys1 stA4 t11 t12 t11_length t12_length t12_exposedCKr_at t12_ck_sent_at)
 open Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon
   (keys1_eq_pqxdhKdf)
 open Symbolic.Proofs.Tests.CliNonvacuity.Witness (myInterp)
@@ -101,8 +100,7 @@ open Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux
   (t1Pure t2Pure t3Pure t4Pure t4_eq_pure)
 
 /-- The visible `.leak` entry emitted by `move7_leakCkr` at trace index `72` of `t12`. -/
-@[expose] def leakCkrEntry : VisEntry :=
-  ⟨.leak, [keys1.ck], .leakRecord, some 72⟩
+@[expose] def leakCkrEntry : VisEntry := ⟨.leak, [keys1.ck], .leakRecord, some 72⟩
 
 private theorem length_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     (tr.append e).length = tr.length + 1 := by
@@ -124,12 +122,9 @@ private theorem at?_append_self {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTrac
     rw [DY.Trace.length_eq_2]; omega
   simp only [Trace.at?, hlt, DY.Trace.at_eq_2, ↓reduceDIte]
 
-private theorem newIndices_nil_getMessageSentAt_append {E1 : Type} [ExecTraceTypes.Has E1]
-    (tr : ExecTrace) (e : E1) :
-    ((newIndices Trace.nil (tr.append e)).filterMap
-        fun i => (tr.append e).getMessageSentAt i) =
-      ((newIndices Trace.nil tr).filterMap
-        fun i => tr.getMessageSentAt i) ++
+private theorem newIndices_nil_getMessageSentAt_append {E1 : Type} [ExecTraceTypes.Has E1] (tr : ExecTrace) (e : E1) :
+    ((newIndices Trace.nil (tr.append e)).filterMap fun i => (tr.append e).getMessageSentAt i) =
+      ((newIndices Trace.nil tr).filterMap fun i => tr.getMessageSentAt i) ++
       (((TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
           Option Network.ExecEntryT)).map (·.msg)).toList := by
   simp only [DY.Trace.getMessageSentAt_eq_1]
@@ -143,16 +138,12 @@ private theorem newIndices_nil_getMessageSentAt_append {E1 : Type} [ExecTraceTyp
   · cases (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option Network.ExecEntryT) <;>
       rfl
 
-private theorem setupSent_r0_eq :
-    setupSent r0 =
-      [DY.DiffieHellman.dhPk ikA, DY.Signature.vk ikA,
+private theorem setupSent_r0_eq : setupSent r0 = [DY.DiffieHellman.dhPk ikA, DY.Signature.vk ikA,
        DY.DiffieHellman.dhPk ikB, DY.Signature.vk ikB,
        DY.DiffieHellman.dhPk spkB,
-       DY.Signature.sign ikB spkNonce
-         (DY.Libsignal.PQXDH.encodeEC (DY.DiffieHellman.dhPk spkB)),
+       DY.Signature.sign ikB spkNonce (DY.Libsignal.PQXDH.encodeEC (DY.DiffieHellman.dhPk spkB)),
        DY.PQKem.kemPk pqskB,
-       DY.Signature.sign ikB pqNonce
-         (DY.Libsignal.PQXDH.encodeKEM (DY.PQKem.kemPk pqskB))] := by
+       DY.Signature.sign ikB pqNonce (DY.Libsignal.PQXDH.encodeKEM (DY.PQKem.kemPk pqskB))] := by
   rw [setupSent, setupTrace_r0_eq, t4_eq_pure]
   have hnil : newIndices (Trace.nil : ExecTrace) Trace.nil = [] := by
     simp [newIndices]
@@ -237,8 +228,7 @@ private theorem matchesEventsAt_env_step {initIds : Option BundlePreKeyIds} {tr 
       rw [← hx] at hinv
       exact (hcls hinv).elim
 
-theorem bytesMatchEntry_leakCkrEntry :
-    BytesMatchEntry myInterp r0 S0 myGhost .leak ckrBytes leakCkrEntry := by
+theorem bytesMatchEntry_leakCkrEntry : BytesMatchEntry myInterp r0 S0 myGhost .leak ckrBytes leakCkrEntry := by
   have hm := explains_exposed.2.2.2
   dsimp only [DY.Libsignal.Composed.Refinement.MatchesEvents,
     msExposed, msHonest, msLeaks, msTail, evsExposed, evsHonest,
@@ -284,9 +274,7 @@ theorem hwAttackerKnows_keys1_ck : HwAttackerKnows r0 (visAt 11) keys1.ck := by
   unfold HwAttackerKnows
   rw [DY.Fixpoint.mkLeastFixpoint_eq_1]
   exact fun _ hstep =>
-    hstep keys1.ck
-      (Or.inr (Or.inr ⟨leakCkrEntry, leakCkrEntry_mem_visAt_11,
-        List.mem_singleton.mpr rfl, trivial⟩))
+    hstep keys1.ck (Or.inr (Or.inr ⟨leakCkrEntry, leakCkrEntry_mem_visAt_11, List.mem_singleton.mpr rfl, trivial⟩))
 
 theorem leakEvCkr_mem_evsExposed : .env (.leak "alice" ckrBytes) ∈ evsExposed := by
   simp [evsExposed, leakEvCkr]
@@ -302,8 +290,7 @@ theorem hwAttackerKnows_leak_nonvacuous_proof :
       HwAttackerKnows r vis t :=
   ⟨myInterp, r0, S0, myGhost, msExposed, visAt 11, evsExposed, keys1.ck, "alice", ckrBytes,
     explains_exposed, leakEvCkr_mem_evsExposed,
-    ⟨leakCkrEntry, leakCkrEntry_mem_visAt_11, rfl, List.mem_singleton.mpr rfl,
-      bytesMatchEntry_leakCkrEntry⟩,
+    ⟨leakCkrEntry, leakCkrEntry_mem_visAt_11, rfl, List.mem_singleton.mpr rfl, bytesMatchEntry_leakCkrEntry⟩,
     keys1_ck_not_mem_setupSent, hwAttackerKnows_keys1_ck⟩
 
 end Symbolic.Proofs.Tests.CliNonvacuity.HwAttackerKnows

@@ -26,8 +26,8 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.KeygenPlacement
 
-open Carbon (SepProp SepPersistent CodeAtomLoaded)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (SepProp SepPersistent CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Generated.Cli (
   rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13encode_varintINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECs1I412x8Eqqt_13libsignal_cliAtom
   rNvYNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage27SignedPreKeyRecordStructureNtNtCslxaXlBbp2xk_5prost7message7Message13encode_to_vecCs1I412x8Eqqt_13libsignal_cliAtom

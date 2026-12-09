@@ -39,12 +39,12 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsWireMsg5a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails AbiSpec emp ptsTo ptsToU64 ptsToUninit
   ptsTo_append ptsToUninit_add sepExists
   emp_sepConj pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ MMAP_THRESHOLD mallocPhysCost mallocSlotsCost
@@ -574,36 +574,6 @@ theorem vecU8CapOwn_close_copy (vecPtr bufPtr : BitVec 64) (cap : Nat)
       addrOwn ∗
       heap physAfter slotsAfter
 
-@[simp] theorem signalMessageNewCallSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (macKeyPtr localAddrOptPtr remoteAddrPtr srkPtr ctPtr localIkPtr remoteIkPtr pqMsgPtr
-      sretPtr : BitVec 64)
-    (dqMac dqSrk dqCt dqLik dqRik dqPq : Dfrac)
-    (ver : BitVec 8) (macKey : BitVec 256)
-    (addrOwn : SepProp) (serializedAddrs : Option (List (BitVec 8)))
-    (srk : PublicKey) (counter prevCounter : BitVec 32)
-    (ct pqMsg : List (BitVec 8)) (localIk remoteIk : IdentityKey)
-    (pa sa pn sln sn : Nat) :
-    (signalMessageNewCallSpec F heap block macKeyPtr localAddrOptPtr remoteAddrPtr srkPtr ctPtr
-      localIkPtr remoteIkPtr pqMsgPtr sretPtr dqMac dqSrk dqCt dqLik dqRik dqPq ver macKey
-      addrOwn serializedAddrs srk counter prevCounter ct pqMsg localIk remoteIk
-      pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem signalMessageNewCallSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (macKeyPtr localAddrOptPtr remoteAddrPtr srkPtr ctPtr localIkPtr remoteIkPtr pqMsgPtr
-      sretPtr : BitVec 64)
-    (dqMac dqSrk dqCt dqLik dqRik dqPq : Dfrac)
-    (ver : BitVec 8) (macKey : BitVec 256)
-    (addrOwn : SepProp) (serializedAddrs : Option (List (BitVec 8)))
-    (srk : PublicKey) (counter prevCounter : BitVec 32)
-    (ct pqMsg : List (BitVec 8)) (localIk remoteIk : IdentityKey)
-    (pa sa pn sln sn : Nat) :
-    (signalMessageNewCallSpec F heap block macKeyPtr localAddrOptPtr remoteAddrPtr srkPtr ctPtr
-      localIkPtr remoteIkPtr pqMsgPtr sretPtr dqMac dqSrk dqCt dqLik dqRik dqPq ver macKey
-      addrOwn serializedAddrs srk counter prevCounter ct pqMsg localIk remoteIk
-      pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames signalMessageNewCallSpec
 
 end LibsignalBinary.Proofs.Protocol.CodecsWireMsg5a

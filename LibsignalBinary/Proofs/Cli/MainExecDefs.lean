@@ -38,14 +38,14 @@ namespace LibsignalBinary.Proofs.Cli.MainExecDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk MachineRegs CalleeSavedPreserved
   ValidRelFilePath cStringOfBytes updateFsEntries
   emp ptsTo ptsToU64 ptsToUninit ptsTo_append
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_mono sepConj_mono_left sepConj_mono_right
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.LibsignalTripleRatchetRepr (uuidTryParse)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeSatisfiesModule RuntimeLoadedCtx)
@@ -64,7 +64,7 @@ open LibsignalBinary.Proofs.Cli.HrmSpecs (
   CliAllPlacement CliAllLoadedCtx DirChanges HrmEval cliRunSpec cliRunAtom
 )
 open LibsignalBinary.Generated.Cli (
-  cst8Atom
+  mainAtom cst8Atom
   lanon_003f00a79e91920624d59726495b7b90_46Atom
   lanon_003f00a79e91920624d59726495b7b90_47Atom
   lanon_003f00a79e91920624d59726495b7b90_48Atom
@@ -103,17 +103,7 @@ abbrev addressAtom := rNvCs1I412x8Eqqt_13libsignal_cli7addressAtom
     ptsTo strPtr dqStr bs ∗
     m.Heap (physAvail - optAllocPhysCost allocLen) (slotsAvail - optAllocSlotsCost allocLen)
 
-@[simp] theorem cliAddressSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr strPtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (cliAddressSpec m sretPtr strPtr dq bs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cliAddressSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr strPtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (cliAddressSpec m sretPtr strPtr dq bs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliAddressSpec
 
 /-- `"coins"` (`5` B, `lanon_003f00a79e91920624d59726495b7b90_97Atom`). -/
 @[expose] def coinsPathBytes : List (BitVec 8) :=
@@ -277,6 +267,7 @@ structure MainCalleeDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (abortEnv : SepProp) : Prop where
   placement : CliAllPlacement pl
   loadedCtx : ctx ⊢ CliAllLoadedCtx pl
+  mainCode : ctx ⊢ CodeAtomLoaded mainAtom pl
   runtime : RuntimeSatisfiesModule pl
   runtimeCtx : ctx ⊢ RuntimeLoadedCtx pl
   mallocCtx : ctx ⊢ m.Ctx
@@ -368,7 +359,7 @@ private theorem ptsToU64_five_eq_hdr (ptr : BitVec 64) (w0 w1 w2 w3 w4 : BitVec 
       ptsTo_append (by change 16 + 8 ≤ 2 ^ 64; decide),
       ptsTo_append (by change 8 + 8 ≤ 2 ^ 64; decide),
       h1, h2, h3, h4]
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
 
 theorem dirOwn_to_hdrBytes (block : BitVec 64 → Nat → SepProp)
     (ptr pathPtr : BitVec 64) (pathLen : Nat) (changed : DirChanges) :

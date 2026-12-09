@@ -31,12 +31,12 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Sha2.Compress512HwBase
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp SepPersistent SimdRegs ptsTo Entails
   sepConj_mono_left sepConj_mono_right pers_dup
 )
-open Carbon.Pure (simdAdd64 simdExt lane8 lane64 eq_of_lane64_eq)
-open Carbon.ObjLink (
+open AtomSep.Pure (simdAdd64 simdExt lane8 lane64 eq_of_lane64_eq)
+open AtomSep.ObjLink (
   LinkPlacement RODataAtomLoaded
   roDataAtomLoaded_noRelocs roDataAtomLoaded_extract_slice
 )
@@ -63,16 +63,16 @@ theorem leBytes128_eq_u128ToBytesLE (v : BitVec 128) :
     have hi : i < 16 := by simpa [length_u128ToBytesLE] using h2
     have hl : (Arm64.leBytes128 v)[i]'h1 = (Arm64.leBytes128 v).getD i 0#8 := by
       simp [List.getD, List.getElem?_eq_getElem h1]
-    rw [hl, Carbon.Pure.getD_leBytes128 v i, getElem_u128ToBytesLE v i hi]
+    rw [hl, AtomSep.Pure.getD_leBytes128 v i, getElem_u128ToBytesLE v i hi]
     apply BitVec.eq_of_getLsbD_eq; intro k hk
-    rw [Carbon.Pure.getLsbD_lane8 v i k hk, BitVec.getLsbD_extractLsb']
+    rw [AtomSep.Pure.getLsbD_lane8 v i k hk, BitVec.getLsbD_extractLsb']
     simp only [hk, decide_true, Bool.true_and]; congr 1; omega
 
 theorem word128OfBytesLE_eq_bytesToU128LE {bs : List (BitVec 8)} (h : bs.length = 16) :
     Arm64.word128OfBytesLE bs 0 = bytesToU128LE bs := by
   have h1 : Arm64.leBytes128 (Arm64.word128OfBytesLE bs 0) =
       Arm64.leBytes128 (bytesToU128LE bs) := by
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
         List.drop_zero, List.take_of_length_le (by omega),
         leBytes128_eq_u128ToBytesLE, u128ToBytesLE_bytesToU128LE h]
   simpa using congrArg (fun xs => Arm64.word128OfBytesLE xs 0) h1
@@ -88,7 +88,7 @@ private theorem extractLsb'_64_64_eq (v : BitVec 128) :
 
 @[simp] theorem simdAdd64_eq_simdAdd2D (x y : BitVec 128) :
     simdAdd64 x y = simdAdd2D x y := by
-  dsimp only [simdAdd64, Carbon.Pure.simdMap2_64, Carbon.Pure.ofFn64, Carbon.Pure.lane64, simdAdd2D]
+  dsimp only [simdAdd64, AtomSep.Pure.simdMap2_64, AtomSep.Pure.ofFn64, AtomSep.Pure.lane64, simdAdd2D]
   rw [extractLsb'_0_64_eq x, extractLsb'_0_64_eq y,
       extractLsb'_64_64_eq x, extractLsb'_64_64_eq y]
   simp
@@ -98,10 +98,10 @@ private theorem mask64_128_lsb : ∀ k ∈ List.range 64,
 
 @[simp] theorem zipSimdLanes_add64_eq_simdAdd2D (x y : BitVec 128) :
     Arm64.zipSimdLanes true 64 x y (fun a b => a + b) = simdAdd2D x y := by
-  rw [Carbon.zipSimdLanes_true_64]
+  rw [AtomSep.zipSimdLanes_true_64]
   apply eq_of_lane64_eq; intro i hi
-  rw [Carbon.Pure.lane64_foldl_range 2 _ hi, ← simdAdd64_eq_simdAdd2D,
-      Carbon.Pure.lane64_simdAdd64 x y hi]
+  rw [AtomSep.Pure.lane64_foldl_range 2 _ hi, ← simdAdd64_eq_simdAdd2D,
+      AtomSep.Pure.lane64_simdAdd64 x y hi]
   simp only [hi, ↓reduceIte]
   have hset64 : ∀ a b : BitVec 128, (a + b).setWidth 64 = a.setWidth 64 + b.setWidth 64 := by
     intro a b; apply BitVec.eq_of_toNat_eq
@@ -113,7 +113,7 @@ private theorem mask64_128_lsb : ∀ k ∈ List.range 64,
       ((v >>> (i * 64)) &&& 0xffffffffffffffff#128).setWidth 64 = lane64 v i := by
     intro v; apply BitVec.eq_of_getLsbD_eq; intro k hk
     have h64 := mask64_128_lsb k (List.mem_range.mpr hk)
-    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_and, Carbon.Pure.getLsbD_lane64 v i k hk,
+    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_and, AtomSep.Pure.getLsbD_lane64 v i k hk,
         BitVec.getLsbD_ushiftRight]
     simp [hk, h64]
   rw [hm x, hm y]
@@ -321,13 +321,13 @@ private theorem roData_lanon_iterK (pl : LinkPlacement) (iter : Nat) (hiter : it
   rw [show 128 + 32 * (4 * iter + 0) = 128 + 128 * iter by omega,
       show 8 + 2 * (4 * iter + 0) = 8 * (iter + 1) + 0 by omega,
       show 8 * (iter + 1) + 0 + 1 = 8 * (iter + 1) + 1 by omega] at h0
-  rw [show 128 + 32 * (4 * iter + 1) = (128 + 128 * iter) + 32 by omega, ← Carbon.atomAddr_add_off_add,
+  rw [show 128 + 32 * (4 * iter + 1) = (128 + 128 * iter) + 32 by omega, ← AtomSep.atomAddr_add_off_add,
       show 8 + 2 * (4 * iter + 1) = 8 * (iter + 1) + 2 by omega,
       show 8 * (iter + 1) + 2 + 1 = 8 * (iter + 1) + 3 by omega] at h1
-  rw [show 128 + 32 * (4 * iter + 2) = (128 + 128 * iter) + 64 by omega, ← Carbon.atomAddr_add_off_add,
+  rw [show 128 + 32 * (4 * iter + 2) = (128 + 128 * iter) + 64 by omega, ← AtomSep.atomAddr_add_off_add,
       show 8 + 2 * (4 * iter + 2) = 8 * (iter + 1) + 4 by omega,
       show 8 * (iter + 1) + 4 + 1 = 8 * (iter + 1) + 5 by omega] at h2
-  rw [show 128 + 32 * (4 * iter + 3) = (128 + 128 * iter) + 96 by omega, ← Carbon.atomAddr_add_off_add,
+  rw [show 128 + 32 * (4 * iter + 3) = (128 + 128 * iter) + 96 by omega, ← AtomSep.atomAddr_add_off_add,
       show 8 + 2 * (4 * iter + 3) = 8 * (iter + 1) + 6 by omega,
       show 8 * (iter + 1) + 6 + 1 = 8 * (iter + 1) + 7 by omega] at h3
   exact pers_pair h0 (pers_pair h1 (pers_pair h2 h3))

@@ -33,54 +33,50 @@ namespace Symbolic.Proofs.Tests.Model.ExplanationTightness.Unconditional
 
 open DY DY.Libsignal DY.Libsignal.Composed
 
+open Proven.ForwardSecrecy (forward_secrecy)
+open Proven.Handshake (alice_initiator_secrecy bob_responder_secrecy)
+
 theorem handshakeForwardSecrecy_withoutPQSPK : Scope.HandshakeForwardSecrecy_withoutPQSPK :=
-  Scope.handshakeForwardSecrecy_withoutPQSPK_of_real
-    Proven.Handshake.alice_initiator_secrecy Proven.Handshake.bob_responder_secrecy
+  Scope.handshakeForwardSecrecy_withoutPQSPK_of_real alice_initiator_secrecy bob_responder_secrecy
 
 theorem handshakeForwardSecrecy_withoutKEM : Scope.HandshakeForwardSecrecy_withoutKEM :=
-  Scope.handshakeForwardSecrecy_withoutKEM_of_real
-    Proven.Handshake.alice_initiator_secrecy Proven.Handshake.bob_responder_secrecy
+  Scope.handshakeForwardSecrecy_withoutKEM_of_real alice_initiator_secrecy bob_responder_secrecy
 
 theorem sessionIndependence_withoutKEM : Scope.SessionIndependence_withoutKEM :=
-  Scope.sessionIndependence_withoutKEM_of_real
-    Proven.Handshake.alice_initiator_secrecy Proven.Handshake.bob_responder_secrecy
+  Scope.sessionIndependence_withoutKEM_of_real alice_initiator_secrecy bob_responder_secrecy
 
 theorem sessionIndependence_withoutPQSPK : Scope.SessionIndependence_withoutPQSPK :=
-  Scope.sessionIndependence_withoutPQSPK_of_real
-    Proven.Handshake.alice_initiator_secrecy Proven.Handshake.bob_responder_secrecy
+  Scope.sessionIndependence_withoutPQSPK_of_real alice_initiator_secrecy bob_responder_secrecy
 
 theorem sessionIndependence_withoutOPK : Scope.SessionIndependence_withoutOPK :=
-  Scope.sessionIndependence_withoutOPK_of_real
-    Proven.Handshake.alice_initiator_secrecy Proven.Handshake.bob_responder_secrecy
+  Scope.sessionIndependence_withoutOPK_of_real alice_initiator_secrecy bob_responder_secrecy
 
 theorem kciResistance_withoutIK : Scope.KCIResistance_withoutIK :=
   Scope.kciResistance_withoutIK_of_real Proven.Handshake.authentication
 
 theorem forwardSecrecy_compromisedWithoutDHs : Compromised.ForwardSecrecyWithout (some .dhs) :=
-  Compromised.forwardSecrecy_compromisedWithoutDHs_of_real Proven.ForwardSecrecy.forward_secrecy
+  Compromised.forwardSecrecy_compromisedWithoutDHs_of_real forward_secrecy
 
 theorem forwardSecrecy_compromisedWithoutBDH : Compromised.ForwardSecrecyWithout (some .bdh) :=
-  Compromised.forwardSecrecy_compromisedWithoutBDH_of_real Proven.ForwardSecrecy.forward_secrecy
+  Compromised.forwardSecrecy_compromisedWithoutBDH_of_real forward_secrecy
 
-theorem forwardSecrecy_bdhStoredOnly :
-    Compromised.ForwardSecrecyWithBDH Compromised.HonestDHStoredOnly :=
-  Compromised.forwardSecrecy_bdhStoredOnly_of_real Proven.ForwardSecrecy.forward_secrecy
+theorem forwardSecrecy_bdhStoredOnly : Compromised.ForwardSecrecyWithBDH Compromised.HonestDHStoredOnly :=
+  Compromised.forwardSecrecy_bdhStoredOnly_of_real forward_secrecy
 
 theorem postCompromiseSecurity_bdhStoredOnly :
     Compromised.PostCompromiseSecurityWithBDH Compromised.HonestDHStoredOnly :=
-  Compromised.postCompromiseSecurity_bdhStoredOnly_of_real
-    Proven.PostCompromiseSecurity.post_compromise_security
+  Compromised.postCompromiseSecurity_bdhStoredOnly_of_real Proven.PostCompromiseSecurity.post_compromise_security
 
 theorem responderSecrecy_withoutCks : Handshake.ResponderSecrecy_withoutCks :=
-  Handshake.responderSecrecy_withoutCks_of_real Proven.Handshake.alice_initiator_secrecy
+  Handshake.responderSecrecy_withoutCks_of_real alice_initiator_secrecy
 
 theorem initiatorSecrecy_withoutCks : Handshake.InitiatorSecrecy_withoutCks :=
-  Handshake.initiatorSecrecy_withoutCks_of_real Proven.Handshake.bob_responder_secrecy
+  Handshake.initiatorSecrecy_withoutCks_of_real bob_responder_secrecy
 
 theorem responderSecrecy_withoutRk : Handshake.ResponderSecrecy_withoutRk :=
-  Handshake.responderSecrecy_withoutRk_of_real Proven.Handshake.alice_initiator_secrecy
+  Handshake.responderSecrecy_withoutRk_of_real alice_initiator_secrecy
 
 theorem initiatorSecrecy_withoutRk : Handshake.InitiatorSecrecy_withoutRk :=
-  Handshake.initiatorSecrecy_withoutRk_of_real Proven.Handshake.bob_responder_secrecy
+  Handshake.initiatorSecrecy_withoutRk_of_real bob_responder_secrecy
 
 end Symbolic.Proofs.Tests.Model.ExplanationTightness.Unconditional

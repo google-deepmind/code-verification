@@ -36,7 +36,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon
+open Arm64 Arm64.Process AtomSep
 
 /-! ## Private Pointer-Arithmetic & Separation Helpers -/
 

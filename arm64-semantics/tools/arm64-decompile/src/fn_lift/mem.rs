@@ -228,6 +228,75 @@ impl FnLiftState {
         }
     }
 
+    fn lift_read_stack_arg_scalar(
+        &mut self,
+        rw: RegWidth,
+        mw: MemWidth,
+        signed: bool,
+        rt: Reg,
+        id: usize,
+        byte_off: usize,
+    ) -> Result<()> {
+        let shifted = if byte_off == 0 {
+            id
+        } else {
+            self.emit1(PureOp::Lsr64Imm((byte_off * 8) as u8), id)
+        };
+        match (rw, mw, signed) {
+            (RegWidth::W64, MemWidth::X64, _) => self.write_gpr(rt, SymVal::Ssa(shifted, IrTy::I64)),
+            (RegWidth::W32, MemWidth::X64, _) | (RegWidth::W32, MemWidth::W32, _) => {
+                let v32 = self.emit1(PureOp::Trunc64to32, shifted);
+                self.write_gpr(rt, SymVal::Ssa(v32, IrTy::I32))
+            }
+            (RegWidth::W64, MemWidth::W32, false) => {
+                let v32 = self.emit1(PureOp::Trunc64to32, shifted);
+                let v64 = self.emit1(PureOp::Zext32to64, v32);
+                self.write_gpr(rt, SymVal::Ssa(v64, IrTy::I64))
+            }
+            (RegWidth::W64, MemWidth::W32, true) => {
+                let v32 = self.emit1(PureOp::Trunc64to32, shifted);
+                let v64 = self.emit1(PureOp::Sext32to64, v32);
+                self.write_gpr(rt, SymVal::Ssa(v64, IrTy::I64))
+            }
+            (RegWidth::W32, MemWidth::H16, false) => {
+                let v32 = self.emit1(PureOp::Trunc64to32, shifted);
+                let res = self.emit1(PureOp::Zext16to32, v32);
+                self.write_gpr(rt, SymVal::Ssa(res, IrTy::I32))
+            }
+            (RegWidth::W32, MemWidth::H16, true) => {
+                let v32 = self.emit1(PureOp::Trunc64to32, shifted);
+                let res = self.emit1(PureOp::Sext16to32, v32);
+                self.write_gpr(rt, SymVal::Ssa(res, IrTy::I32))
+            }
+            (RegWidth::W64, MemWidth::H16, false) => {
+                let res = self.emit1(PureOp::Zext16to64, shifted);
+                self.write_gpr(rt, SymVal::Ssa(res, IrTy::I64))
+            }
+            (RegWidth::W64, MemWidth::H16, true) => {
+                let res = self.emit1(PureOp::Sext16to64, shifted);
+                self.write_gpr(rt, SymVal::Ssa(res, IrTy::I64))
+            }
+            (RegWidth::W32, MemWidth::B8, false) => {
+                let v32 = self.emit1(PureOp::Trunc64to32, shifted);
+                let res = self.emit1(PureOp::Zext8to32, v32);
+                self.write_gpr(rt, SymVal::Ssa(res, IrTy::I32))
+            }
+            (RegWidth::W32, MemWidth::B8, true) => {
+                let v32 = self.emit1(PureOp::Trunc64to32, shifted);
+                let res = self.emit1(PureOp::Sext8to32, v32);
+                self.write_gpr(rt, SymVal::Ssa(res, IrTy::I32))
+            }
+            (RegWidth::W64, MemWidth::B8, false) => {
+                let res = self.emit1(PureOp::Zext8to64, shifted);
+                self.write_gpr(rt, SymVal::Ssa(res, IrTy::I64))
+            }
+            (RegWidth::W64, MemWidth::B8, true) => {
+                let res = self.emit1(PureOp::Sext8to64, shifted);
+                self.write_gpr(rt, SymVal::Ssa(res, IrTy::I64))
+            }
+        }
+    }
+
     pub(super) fn lift_ldr(
         &mut self,
         lay: &FrameLayout,
@@ -293,6 +362,16 @@ impl FnLiftState {
                         bail!("32-bit load from private slot {} expected i32, got {:?}", slot_id, other);
                     }
                 }
+            }
+        }
+        if let AddrMode::Offset(rn, imm) | AddrMode::UnscaledOffset(rn, imm) = addr {
+            if let Some((slot_idx, byte_off)) =
+                self.resolve_direct_stack_arg(lay, rn, imm, mw.bytes())
+            {
+                let Some(id) = self.stack_args.get(slot_idx).copied().flatten() else {
+                    bail!("uninitialized incoming stackArg slot {}", slot_idx);
+                };
+                return self.lift_read_stack_arg_scalar(rw, mw, signed, rt, id, byte_off);
             }
         }
         self.lift_ldr_gen(lay, rw, mw, signed, rt, addr)
@@ -438,6 +517,15 @@ impl FnLiftState {
             }
             self.write_gpr(rt1, sv1)?;
             self.write_gpr(rt2, sv2)
+        } else if let Some((s1, s2)) = self.resolve_direct_stack_arg_pair(lay, rn, imm) {
+            let Some(id1) = self.stack_args.get(s1).copied().flatten() else {
+                bail!("ldp uninitialized incoming stackArg slot {}", s1);
+            };
+            let Some(id2) = self.stack_args.get(s2).copied().flatten() else {
+                bail!("ldp uninitialized incoming stackArg slot {}", s2);
+            };
+            self.write_gpr(rt1, SymVal::Ssa(id1, IrTy::I64))?;
+            self.write_gpr(rt2, SymVal::Ssa(id2, IrTy::I64))
         } else {
             self.lift_ldp_gen(lay, rt1, rt2, AddrMode::Offset(rn, imm))
         }
@@ -522,6 +610,18 @@ impl FnLiftState {
         if rt1 == rt2 {
             bail!("ldp duplicate targets");
         }
+        if let AddrMode::Offset(rn, imm) = addr {
+            if let Some((slot_idx, 0)) = self.resolve_direct_stack_arg(lay, rn, imm, 8) {
+                let Some(w64_id) = self.stack_args.get(slot_idx).copied().flatten() else {
+                    bail!("ldp32 uninitialized incoming stackArg slot {}", slot_idx);
+                };
+                let v1_id = self.emit1(PureOp::Trunc64to32, w64_id);
+                let hi_id = self.emit1(PureOp::Lsr64Imm(32), w64_id);
+                let v2_id = self.emit1(PureOp::Trunc64to32, hi_id);
+                self.write_gpr(rt1, SymVal::Ssa(v1_id, IrTy::I32))?;
+                return self.write_gpr(rt2, SymVal::Ssa(v2_id, IrTy::I32));
+            }
+        }
         let (addr_id, wb) = self.lift_addr_mode(lay, addr)?;
         if let Some((wb_reg, _)) = wb {
             if rt1 == wb_reg || rt2 == wb_reg {
@@ -554,6 +654,20 @@ impl FnLiftState {
     ) -> Result<()> {
         if rt1 == rt2 {
             bail!("ldpsw duplicate targets");
+        }
+        if let AddrMode::Offset(rn, imm) = addr {
+            if let Some((slot_idx, 0)) = self.resolve_direct_stack_arg(lay, rn, imm, 8) {
+                let Some(w64_id) = self.stack_args.get(slot_idx).copied().flatten() else {
+                    bail!("ldpsw uninitialized incoming stackArg slot {}", slot_idx);
+                };
+                let lo32_id = self.emit1(PureOp::Trunc64to32, w64_id);
+                let v1_id = self.emit1(PureOp::Sext32to64, lo32_id);
+                let hi64_id = self.emit1(PureOp::Lsr64Imm(32), w64_id);
+                let hi32_id = self.emit1(PureOp::Trunc64to32, hi64_id);
+                let v2_id = self.emit1(PureOp::Sext32to64, hi32_id);
+                self.write_gpr(rt1, SymVal::Ssa(v1_id, IrTy::I64))?;
+                return self.write_gpr(rt2, SymVal::Ssa(v2_id, IrTy::I64));
+            }
         }
         let (addr_id, wb) = self.lift_addr_mode(lay, addr)?;
         if let Some((wb_reg, _)) = wb {

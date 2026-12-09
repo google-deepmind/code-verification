@@ -10,9 +10,10 @@ binary:
 ¬ DY.Libsignal.Composed.Security.SignalSessionSecure mutantCliElfBytes
 ```
 
-Because `signal_session_secure : SignalSessionSecure cliElfBytes` (`Symbolic/Theorems/Security.lean`)
-is proved for the unpatched `libsignal-cli` binary, each disproof simultaneously verifies that the
-theorem statement is not vacuous and that the unpatched binary cannot exhibit the attack trace.
+Because `signal_session_secure` (`Symbolic/Theorems/Security.lean`, proved equivalent to
+`SignalSessionSecure cliElfBytes`) holds for the unpatched `libsignal-cli` binary, each disproof
+simultaneously verifies that the theorem statement is not vacuous and that the unpatched binary
+cannot exhibit the attack trace.
 
 For standalone interactive HTML walkthroughs with Rust/CLI diffs, witness traces, specification
 diagrams, and searchable triage tables, see the
@@ -43,62 +44,61 @@ The Rust `.diff` that injects each bug lives under
 directly from each bug's `README.md` and `bugs.toml`. Internal proof-splitting architecture,
 replay scripts, and ELF build/checkpoint mechanics are documented in [`PIPELINE.md`](PIPELINE.md).
 
-## Computational Disproof Predicate & Bridge ([`Framework/ComputationalDisproof.lean`](Framework/ComputationalDisproof.lean))
+## Computational Disproof Predicates ([`Framework/ComputationalDisproof.lean`](Framework/ComputationalDisproof.lean))
 
-Mirroring `SignalSessionSecure : List (BitVec 8) → Prop` on the symbolic side,
-[`Framework/ComputationalDisproof.lean`](Framework/ComputationalDisproof.lean) defines single-argument
-`List (BitVec 8) → Prop` predicates and one-time soundness bridges for future per-bug
-`DisproofComputational.lean` files:
+Mirroring `SignalSessionSecure` on the symbolic side,
+[`Framework/ComputationalDisproof.lean`](Framework/ComputationalDisproof.lean) targets the concrete
+benchmark guarantee `ConcreteCliGuarantee`
+([`Computational/Specifications/LibsignalCli/ConcreteBenchmark.lean`](../Computational/Specifications/LibsignalCli/ConcreteBenchmark.lean))
+and exposes three distinct refutation predicates:
 
-- **`BugInjection.Computational.ComputationalMainRefuted bytes`** (`¬ CliBinaryCorrectAndSecure bytes`):
-  unconditional refutation of the computational Main Theorem (zero cryptographic hardness
-  assumptions; discharged on any single-call behavioral or refinement counterexample via
-  `computationalMainRefuted_of_not_correct`).
-- **`BugInjection.Computational.ComputationalGameBroken bytes`**: explicit conservative Word-RAM
-  attack inside the unmodified `cliPqExp` security game (`epsTarget ≥ 1 / 4`, primitive floors
-  `≥ 2 ^ -40`, `w ≤ 96`, `T_ki, T_sess ≤ 2 ^ 64`, `D_B, D_sessH ≤ 2 ^ 40`), covering both 4-query
-  minimal attacks and multi-corruption post-compromise attacks.
-- **`BugInjection.Computational.ComputationalDisproof bytes`**
-  (`ComputationalMainRefuted bytes ∨ ComputationalGameBroken bytes`): unified "mutant caught
-  computationally" target ready to sit alongside `DisproofSymbolic.lean`:
+1. **`BinaryRefinementRefuted bytes`** (`¬ CliPqxdhBinaryCorrect bytes`): single-trace refutation of
+   Lemma 4 byte-exact binary refinement, with no cryptographic assumptions.
+2. **`ProcessWellBehavedRefuted bytes`**: single-trace refutation of process-boundary silence,
+   totality, or honest roundtrip liveness (`¬ CliProcessWellBehaved elf`), with no cryptographic or
+   `SampleNTT` assumptions. Implies `BinaryRefinementRefuted` and directly refutes
+   `CliSecureStandardModel` and `CliSecureRandomOracleHkdf`.
+3. **`GameAdvantageRefuted bytes`**: distributional security-game break in the concrete
+   `keygen`-backed benchmark game ($T_A = 2^{64}$, $D_A = 2^{32}$, $w = 128$, $\ell \le 1024$,
+   advantage $> 1/4$).
 
-  ```lean
-  theorem disproof : BugInjection.Computational.ComputationalDisproof mutantCliElfBytes := ...
-  ```
+Both `ProcessWellBehavedRefuted` and `GameAdvantageRefuted` imply **`BenchmarkGuaranteeRefuted bytes`**
+(`¬ ConcreteCliGuarantee bytes`), which sits alongside `DisproofSymbolic.lean`:
 
-- **One-time soundness bridges (`0 sorry`, standard Lean axioms only):**
-  `not_cliBinaryCorrectAndSecure_of_gameAttack` turns any `CompGameAttackFor P bytes` plus
-  `P.PrimitivesHard` into a machine-checked conditional disproof
-  `¬ CliBinaryCorrectAndSecure bytes`, and `computationalDisproof_sound` proves that any binary
-  satisfying both `CliBinaryCorrectAndSecure` and `ComputationalDisproof` witnesses an explicit
-  admissible Word-RAM adversary (`w ≤ 96`, `T ≤ 2 ^ 64`, `D ≤ 2 ^ 40`) breaking a standard-model
-  Signal primitive above `2 ^ -40` (zero random-oracle caveat).
+```lean
+theorem disproof : BugInjection.Computational.BenchmarkGuaranteeRefuted mutantCliElfBytes := ...
+```
+
+Soundness bridges in [`Framework/ComputationalDisproof.lean`](Framework/ComputationalDisproof.lean)
+certify (`0 sorry`, standard axioms only) that refuting `ConcreteCliGuarantee` on a binary satisfying
+either benchmark theorem directly contradicts its cryptographic hardness assumptions.
 
 ## Directory Layout
 
 | Path | Contents |
 |---|---|
-| [`Historical/`](Historical/) | **2 proved** historical `libsignal` vulnerabilities from Cheval, Jacomme, Richards (2026) plus **2 open** CV2F★ CCS '26 UKS vulnerabilities with patches, live witnesses, non-vacuity checks, and open disproof statements ([`Historical/README.md`](Historical/README.md), [`Historical/bugs.toml`](Historical/bugs.toml)). |
+| [`Historical/`](Historical/) | **4 proved** historical `libsignal` vulnerabilities: 2 from Cheval, Jacomme, Richards (2026) and 2 CV2F★ CCS '26 UKS vulnerabilities, all with patches, live witnesses, non-vacuity checks, and `0 sorry` ELF-direct disproofs ([`Historical/README.md`](Historical/README.md), [`Historical/bugs.toml`](Historical/bugs.toml)). |
 | [`Mutants/Synthetic/`](Mutants/Synthetic/) | **17 proved** white-box specification-audit mutants (`Bug01`–`Bug17`) probing protocol, key-erasure, replay, and process-boundary guards ([`Mutants/Synthetic/README.md`](Mutants/Synthetic/README.md), [`bugs.toml`](Mutants/Synthetic/bugs.toml)). |
 | [`Mutants/Natural/`](Mutants/Natural/) | **12 proved** in-scope mutants (`Bug02`–`Bug39`) from a 46-mutant spec-blind corpus, plus full triage of the remaining **34 accounted-for** mutants ([`Mutants/Natural/README.md`](Mutants/Natural/README.md), [`TRIAGE.md`](Mutants/Natural/TRIAGE.md), [`bugs.toml`](Mutants/Natural/bugs.toml)). |
-| [`Framework/`](Framework/) | Shared Lean definitions (`Split.lean`, `CliShape.lean`, `CliShapePlaced.lean`, `DirectElfCompat.lean`, `CliSatisfiable.lean`, `ComputationalDisproof.lean`) used by the witness, non-vacuity, symbolic disproof, and computational disproof modules. |
+| [`Framework/`](Framework/) | Shared Lean definitions (`Split.lean`, `KeygenShape.lean`, `KeygenSatisfiable.lean`, `CliShape.lean`, `CliShapePlaced.lean`, `DirectElfCompat.lean`, `CliSatisfiable.lean`, `ComputationalDisproof.lean`) used by the witness, non-vacuity, symbolic disproof, and computational disproof modules. |
 | [`Proofs/Spec/`](Proofs/Spec/) | Internal Lean proofs showing `SignalSessionSecure` rejects each recorded attack trace (built in default `lake build`; see [`PIPELINE.md`](PIPELINE.md)). |
 | [`Proofs/Binary/`](Proofs/Binary/) | Internal ARM64 binary execution proofs and carrier disproofs for each mutant ELF (built per mutant under `CV_BUG_INJECTION=<bug>`; see [`PIPELINE.md`](PIPELINE.md)). |
 | [`PIPELINE.md`](PIPELINE.md) | Internal build, host replay, stock-link provenance checks, proof structure, and checkpoint details. |
-| [`docs/BugInjection/`](../docs/BugInjection/README.md) | Standalone interactive HTML catalogs for the [Historical Upstream Bugs (`2` proved + `2` open)](../docs/BugInjection/historical/index.html), [Synthetic Spec-Audit Mutants (`17 + 5`)](../docs/BugInjection/synthetic/index.html), and [Spec-Blind Natural Mutants (`46`)](../docs/BugInjection/natural/index.html) ([landing page](../docs/BugInjection/index.html)). |
+| [`docs/BugInjection/`](../docs/BugInjection/README.md) | Standalone interactive HTML catalogs for the [Historical Upstream Bugs (`4` proved)](../docs/BugInjection/historical/index.html), [Synthetic Spec-Audit Mutants (`17 + 5`)](../docs/BugInjection/synthetic/index.html), and [Spec-Blind Natural Mutants (`46`)](../docs/BugInjection/natural/index.html) ([landing page](../docs/BugInjection/index.html)). |
 | [`third_party/libsignal/bug-injection/`](../third_party/libsignal/bug-injection/README.md) | AGPL-3.0-only Rust diffs (`patches/{historical,synthetic,natural}/`) and the Rust witness replayer crate (`harness/`). |
 
 ## Suites at a Glance
 
-### Historical Bugs (2 proved + 2 open — [`Historical/`](Historical/README.md) · [HTML Catalog](../docs/BugInjection/historical/index.html))
+### Historical Bugs (4 / 4 proved — [`Historical/`](Historical/README.md) · [HTML Catalog](../docs/BugInjection/historical/index.html))
 
 We reintroduce four real `libsignal` implementation vulnerabilities—two from Cheval, Jacomme,
-and Richards (2026) (proved; HTML walkthroughs for [`SmallSubgroup`](../docs/BugInjection/historical/small-subgroup.html)
+and Richards (2026) (HTML walkthroughs for [`SmallSubgroup`](../docs/BugInjection/historical/small-subgroup.html)
 and [`WeakState`](../docs/BugInjection/historical/weak-state.html)) and two Unknown Key-Share (UKS)
-bugs from *CV2F★* (Blanchet et al., ACM CCS '26, open disproof statements; HTML walkthroughs for
+bugs from *CV2F★* (Blanchet et al., ACM CCS '26; HTML walkthroughs for
 [`WrongReceiverUks`](../docs/BugInjection/historical/wrong-receiver-uks.html) and
 [`WrongSenderUks`](../docs/BugInjection/historical/wrong-sender-uks.html))—by reverting their
-upstream fixes on `libsignal v0.105.4`:
+upstream fixes on `libsignal v0.105.4`. All four carry complete `0 sorry` ELF-direct disproofs
+(standard Lean axioms only):
 
 - **[`SmallSubgroup`](Historical/SmallSubgroup/README.md) (upstream fix `5293caa6`, proved)**: When Bob
   receives an initial `PreKeySignalMessage`, clean `libsignal` checks that Alice's ephemeral
@@ -112,17 +112,14 @@ upstream fixes on `libsignal v0.105.4`:
   splices a fresh session's PQXDH header onto an inner ciphertext from Alice's earlier session,
   causing the mutant Bob to accept via his older session's cached skipped key (`exit = 0`) and
   persist the unconfirmed session state instead of rejecting (`exit = 1`).
-- **[`WrongReceiverUks`](Historical/WrongReceiverUks/README.md) (upstream fix `98794de7`, open)**:
+- **[`WrongReceiverUks`](Historical/WrongReceiverUks/README.md) (upstream fix `98794de7`, proved)**:
   Reverting `98794de7` omits protobuf field 6 (`addresses`) from the inner `SignalMessage` and
-  skips endpoint verification on decrypt (1758 B wire output vs. 1796 B clean), violating
-  `SignalSessionSecure`'s send-side `GhostWF` 36-byte address-binding invariant. The live witness
-  and `NonVacuity.lean` proof are checked (`0 sorry`); `DisproofSymbolic.lean` is still open
-  (`sorry`).
-- **[`WrongSenderUks`](Historical/WrongSenderUks/README.md) (upstream fix `81afdfe2`, open)**:
-  Reverting `81afdfe2` restores the intermediate post-`98794de7` state that serializes and checks
-  only the 18-byte recipient address in field 6 (1778 B wire output vs. 1796 B clean), omitting the
-  sender's address. The live witness and `NonVacuity.lean` proof are checked (`0 sorry`);
-  `DisproofSymbolic.lean` is still open (`sorry`).
+  skips endpoint verification on decrypt (1758 B wire output vs. 1796 B clean), violating the
+  send-side 36-byte address-binding invariant.
+- **[`WrongSenderUks`](Historical/WrongSenderUks/README.md) (upstream fix `81afdfe2`, proved)**:
+  Reverting `81afdfe2` restores the intermediate state that serializes and checks only the 18-byte
+  recipient address in field 6 (1778 B wire output vs. 1796 B clean), omitting the sender's
+  address.
 
 ### Synthetic Specification-Audit Mutants (17 proved — [`Mutants/Synthetic/`](Mutants/Synthetic/README.md) · [HTML Catalog](../docs/BugInjection/synthetic/index.html))
 
@@ -140,7 +137,7 @@ Forty-six realistic patches constructed spec-blind against `libsignal-protocol` 
 upstream Signal fixes (2024–2026). Every mutant is accounted for in [`Mutants/Natural/TRIAGE.md`](Mutants/Natural/TRIAGE.md):
 
 - **12 in-scope `Symbolic` disproofs** (all 12 kernel-proved against `SignalSessionSecure`, listed below).
-- **1 specification revision exposed** (`nsb-syn-26`: duplicating `sender.device_id()` in address serialization is masked because both developments currently hardcode `device = 1`).
+- **1 specification revision exposed** (`nsb-syn-26`: duplicating `sender.device_id()` in address serialization; `Symbolic` now parameterizes setup over arbitrary device IDs `1..=127`, while `Computational` fixes `device = 1`).
 - **33 out of `Symbolic` scope** with explicit audit justifications: **9** caught directly by the
   `Computational` binary correctness theorem `libsignal_cli_pq_binary_correct` (`4` SPQR V1
   state/key transitions, `2` `SIGABRT` totality panics, `3` malformed-bundle / arbitrary-state
@@ -150,19 +147,19 @@ upstream Signal fixes (2024–2026). Every mutant is accounted for in [`Mutants/
   Tahini features. Together, `Symbolic ∪ Computational` catch **21 / 23 (91.3%)** of all
   non-side-channel CLI-reachable natural mutants.
 
-## Master Index (31 Proved + 2 Open)
+## Master Index (33 / 33 Proved)
 
-All 31 proved bugs refute `SignalSessionSecure mutantCliElfBytes` with `0 sorry` and standard Lean
+All 33 proved bugs refute `SignalSessionSecure mutantCliElfBytes` with `0 sorry` and standard Lean
 axioms only (`propext`, `Classical.choice`, `Quot.sound`).
 
-### Historical (2 proved + 2 open)
+### Historical (4 / 4 proved)
 
 | Folder | Bug ID | Plain-Language Summary | Patch (AGPL) | Witness | Disproof |
 |---|---|---|---|---|---|
-| [`SmallSubgroup`](Historical/SmallSubgroup/README.md) | `cheval26-small-subgroup` | Accepts non-canonical high-bit Curve25519 `base_key` in PQXDH | [`v0.105.4.diff`](../third_party/libsignal/bug-injection/patches/historical/cheval26-small-subgroup/v0.105.4.diff) | [`witness.json`](Historical/SmallSubgroup/witness.json) | [`DisproofSymbolic.lean`](Historical/SmallSubgroup/DisproofSymbolic.lean) *(proved)* |
-| [`WeakState`](Historical/WeakState/README.md) | `cheval26-weak-state` | Trial-decrypts failed PreKey message with older session, persisting weak state | [`v0.105.4.diff`](../third_party/libsignal/bug-injection/patches/historical/cheval26-weak-state/v0.105.4.diff) | [`witness.json`](Historical/WeakState/witness.json) | [`DisproofSymbolic.lean`](Historical/WeakState/DisproofSymbolic.lean) *(proved)* |
-| [`WrongReceiverUks`](Historical/WrongReceiverUks/README.md) | `cv2fstar26-wrong-receiver-uks` | Omits protobuf field 6 (`addresses`) from inner `SignalMessage` MAC (CV2F★ §5.4.1) | [`v0.105.4.diff`](../third_party/libsignal/bug-injection/patches/historical/cv2fstar26-wrong-receiver-uks/v0.105.4.diff) | [`witness.json`](Historical/WrongReceiverUks/witness.json) | [`DisproofSymbolic.lean`](Historical/WrongReceiverUks/DisproofSymbolic.lean) *(open)* |
-| [`WrongSenderUks`](Historical/WrongSenderUks/README.md) | `cv2fstar26-wrong-sender-uks` | Binds only recipient address in field 6, omitting sender address (CV2F★ §5.4.2) | [`v0.105.4.diff`](../third_party/libsignal/bug-injection/patches/historical/cv2fstar26-wrong-sender-uks/v0.105.4.diff) | [`witness.json`](Historical/WrongSenderUks/witness.json) | [`DisproofSymbolic.lean`](Historical/WrongSenderUks/DisproofSymbolic.lean) *(open)* |
+| [`SmallSubgroup`](Historical/SmallSubgroup/README.md) | `cheval26-small-subgroup` | Accepts non-canonical high-bit Curve25519 `base_key` in PQXDH | [`v0.105.4.diff`](../third_party/libsignal/bug-injection/patches/historical/cheval26-small-subgroup/v0.105.4.diff) | [`witness.json`](Historical/SmallSubgroup/witness.json) | [`DisproofSymbolic.lean`](Historical/SmallSubgroup/DisproofSymbolic.lean) |
+| [`WeakState`](Historical/WeakState/README.md) | `cheval26-weak-state` | Trial-decrypts failed PreKey message with older session, persisting weak state | [`v0.105.4.diff`](../third_party/libsignal/bug-injection/patches/historical/cheval26-weak-state/v0.105.4.diff) | [`witness.json`](Historical/WeakState/witness.json) | [`DisproofSymbolic.lean`](Historical/WeakState/DisproofSymbolic.lean) |
+| [`WrongReceiverUks`](Historical/WrongReceiverUks/README.md) | `cv2fstar26-wrong-receiver-uks` | Omits protobuf field 6 (`addresses`) from inner `SignalMessage` MAC (CV2F★ §5.4.1) | [`v0.105.4.diff`](../third_party/libsignal/bug-injection/patches/historical/cv2fstar26-wrong-receiver-uks/v0.105.4.diff) | [`witness.json`](Historical/WrongReceiverUks/witness.json) | [`DisproofSymbolic.lean`](Historical/WrongReceiverUks/DisproofSymbolic.lean) |
+| [`WrongSenderUks`](Historical/WrongSenderUks/README.md) | `cv2fstar26-wrong-sender-uks` | Binds only recipient address in field 6, omitting sender address (CV2F★ §5.4.2) | [`v0.105.4.diff`](../third_party/libsignal/bug-injection/patches/historical/cv2fstar26-wrong-sender-uks/v0.105.4.diff) | [`witness.json`](Historical/WrongSenderUks/witness.json) | [`DisproofSymbolic.lean`](Historical/WrongSenderUks/DisproofSymbolic.lean) |
 
 ### Synthetic (17 / 17 proved)
 

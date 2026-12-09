@@ -40,7 +40,7 @@ namespace LibsignalBinary.Proofs.Protocol.CryptoHkdf1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails Dfrac AbiSpec AbiCallOk Reaches
   CodeAtomLoaded bupd_mono bupd_frame_r bupd_intro
   emp ptsTo ptsToU8 ptsToU64 ptsToUninit
@@ -48,7 +48,7 @@ open Carbon (
   sepConj_assoc sepConj_comm sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_sepConj_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memsetUninitSpec)
 open CryptoGames (effectiveHkdfSalt fit32_toList_of_length_le)
 open CryptoGames.HMAC (ShaState sha256IV chunks64 hmacWith)
@@ -312,17 +312,7 @@ theorem hmacSha256Bytes_stream32_ge32 (F : ShaCompress) (prk prev info padRest :
     ptsTo outPtr .full prk ∗ HmacSha256Own F (outPtr + 32#64) prk [] ∗
     HkdfSaltMem saltPtr dqSalt salt? ∗ ptsTo ikmPtr dqIkm ikm ∗ shaInv
 
-theorem hkdfExtractSpec_frameX16 (F : ShaCompress) (shaInv : SepProp)
-    (outPtr saltPtr ikmPtr : BitVec 64) (dqSalt dqIkm : Dfrac)
-    (salt? : Option (List (BitVec 8))) (ikm : List (BitVec 8)) :
-    (hkdfExtractSpec F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm salt? ikm).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem hkdfExtractSpec_frameX30 (F : ShaCompress) (shaInv : SepProp)
-    (outPtr saltPtr ikmPtr : BitVec 64) (dqSalt dqIkm : Dfrac)
-    (salt? : Option (List (BitVec 8))) (ikm : List (BitVec 8)) :
-    (hkdfExtractSpec F shaInv outPtr saltPtr ikmPtr dqSalt dqIkm salt? ikm).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames hkdfExtractSpec
 
 theorem reaches_spec_pure {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B : SepProp} {φ : Prop} {post : BitVec 64 → SepProp}
@@ -341,7 +331,7 @@ theorem bind_reaches_frame' {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     (hsplit : P = (R ∗ A))
     (h1 : Reaches onExit pc A (fun pc' => ⌜pc' = midPc⌝ ∗ B))
     (h2 : Reaches onExit midPc (B ∗ R) post) : Reaches onExit pc P post := by
-  rw [hsplit, sepConj_comm]; exact (Carbon.ReachesAt.frame R h1).to_reaches h2
+  rw [hsplit, sepConj_comm]; exact (AtomSep.ReachesAt.frame R h1).to_reaches h2
 
 theorem merge_hmac_parts7 (base a1 a2 a3 a4 a5 a6 : BitVec 64)
     (b1 b2 : List (BitVec 8)) (posB : BitVec 8) (stIn : ShaState) (nblkW : BitVec 64)
@@ -363,12 +353,12 @@ theorem merge_hmac_parts7 (base a1 a2 a3 a4 a5 a6 : BitVec 64)
       ← sepConj_assoc, ptsTo_merge_at base .full _ [posB] 63 (by simp [hb12]) (by simp),
       ← sepConj_assoc, ptsTo_merge_at base .full _ _ 64 (by simp; omega) (by simp),
       ← sepConj_assoc, ptsTo_merge_at base .full _ _ 96 (by simp; omega)
-        (by simp [Carbon.Pure.leBytes64_length]),
+        (by simp [AtomSep.Pure.leBytes64_length]),
       ← sepConj_assoc, ptsTo_merge_at base .full _ _ 104
-        (by simp [Carbon.Pure.leBytes64_length]; omega) (by simp),
+        (by simp [AtomSep.Pure.leBytes64_length]; omega) (by simp),
       ptsTo_merge_at base .full _ _ 136
-        (by simp [Carbon.Pure.leBytes64_length]; omega)
-        (by simp [Carbon.Pure.leBytes64_length]), ht]
+        (by simp [AtomSep.Pure.leBytes64_length]; omega)
+        (by simp [AtomSep.Pure.leBytes64_length]), ht]
 
 theorem merge_bytes144_at (base a1 a2 a3 a4 : BitVec 64) (bs : List (BitVec 8))
     (ha1 : a1 = base + 32#64) (ha2 : a2 = base + 64#64)
@@ -381,16 +371,16 @@ theorem merge_bytes144_at (base a1 a2 a3 a4 : BitVec 64) (bs : List (BitVec 8))
       ptsTo a4 .full (leBytes128 (word128OfBytesLE bs 128))) =
     ptsTo base .full bs := by
   rw [ha1, ha2, ha3, ha4, ← sepConj_assoc,
-      ptsTo_merge_at base .full _ _ 32 (by simp [Carbon.Pure.leBytes128_length])
-        (by simp [Carbon.Pure.leBytes128_length]),
+      ptsTo_merge_at base .full _ _ 32 (by simp [AtomSep.Pure.leBytes128_length])
+        (by simp [AtomSep.Pure.leBytes128_length]),
       ← sepConj_assoc,
-      ptsTo_merge_at base .full _ _ 64 (by simp [Carbon.Pure.leBytes128_length])
-        (by simp [Carbon.Pure.leBytes128_length]),
+      ptsTo_merge_at base .full _ _ 64 (by simp [AtomSep.Pure.leBytes128_length])
+        (by simp [AtomSep.Pure.leBytes128_length]),
       ← sepConj_assoc,
-      ptsTo_merge_at base .full _ _ 96 (by simp [Carbon.Pure.leBytes128_length])
-        (by simp [Carbon.Pure.leBytes128_length]),
-      ptsTo_merge_at base .full _ _ 128 (by simp [Carbon.Pure.leBytes128_length])
-        (by simp [Carbon.Pure.leBytes128_length])]
+      ptsTo_merge_at base .full _ _ 96 (by simp [AtomSep.Pure.leBytes128_length])
+        (by simp [AtomSep.Pure.leBytes128_length]),
+      ptsTo_merge_at base .full _ _ 128 (by simp [AtomSep.Pure.leBytes128_length])
+        (by simp [AtomSep.Pure.leBytes128_length])]
   congr 1; simp only [List.append_assoc]
   exact (bytes144_chunks9 bs hlen).symm
 
@@ -474,7 +464,7 @@ private theorem wpOps_load8_slice {callees : CalleeEnv} {ab : AllocaId → BitVe
 private theorem leBytes128_chunk {bs : List (BitVec 8)} {off : Nat} (h : off + 16 ≤ bs.length) :
     leBytes128 (word128OfBytesLE ((bs.drop off).take 16) 0) = (bs.drop off).take 16 := by
   have hl : ((bs.drop off).take 16).length = 16 := by simp; omega
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega)]; simp [hl]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]; simp [hl]
 
 private theorem ptsTo_merge_32_leBytes (dst : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 32) :
     (ptsTo dst .full (leBytes128 (word128OfBytesLE ((bs.drop 0).take 16) 0)) ∗
@@ -525,7 +515,7 @@ private theorem ptsToUninit_split5 (p : BitVec 64) :
         ptsToUninit (p + 96#64) 32 ∗ ptsToUninit (p + 128#64) 16) := by
   rw [show (144 : Nat) = 32 + (32 + (32 + (32 + 16))) from rfl, ptsToUninit_add (by decide),
       ptsToUninit_add (by decide), ptsToUninit_add (by decide), ptsToUninit_add (by decide)]
-  simp only [Carbon.atomAddr_add_off_add, Nat.reduceAdd]
+  simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
 
 private theorem demote_take_at (base : BitVec 64) (bs : List (BitVec 8)) (n : Nat)
     (hn : n ≤ bs.length) (hbs : bs.length ≤ 2 ^ 64) :
@@ -738,20 +728,20 @@ private theorem extract_from_ir8 {pl : LinkPlacement} (F : ShaCompress) (shaInv 
   have h176_a := (ha_k 176 (by decide)).2 (by decide)
   have hsp152 : ptsToUninit (ab 0 + 176#64) 152 =
       (ptsToUninit (ab 0 + 176#64) 144 ∗ ptsToUninit (ab 0 + 320#64) 8) := by
-    rw [show (152 : Nat) = 144 + 8 from rfl, ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add]
+    rw [show (152 : Nat) = 144 + 8 from rfl, ptsToUninit_add (by decide), AtomSep.atomAddr_add_off_add]
   have hsp152_5 : ptsToUninit (ab 0 + 176#64) 152 =
       ((ptsToUninit (ab 0 + 176#64) 32 ∗ ptsToUninit (ab 0 + 208#64) 32 ∗
         ptsToUninit (ab 0 + 240#64) 32 ∗ ptsToUninit (ab 0 + 272#64) 32 ∗
         ptsToUninit (ab 0 + 304#64) 16) ∗ ptsToUninit (ab 0 + 320#64) 8) := by
-    rw [hsp152, ptsToUninit_split5 (ab 0 + 176#64)]; simp only [Carbon.atomAddr_add_off_add, Nat.reduceAdd]
+    rw [hsp152, ptsToUninit_split5 (ab 0 + 176#64)]; simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
   ext_blk
   refine wpOps_sub (A := ptsToUninit (ab 0 + 176#64) 152) (by ir_pull_frame) (Entails.of_eq hsp152_5) ?_
   ext_loadPQ bs1, 96; ext_loadQ bs1, 128; ext_storePQ (ab 0 + 272#64)
   ext_loadPQ bs1, 32; ext_storeQ (ab 0 + 304#64); ext_storePQ (ab 0 + 208#64)
   ext_loadPQ bs1, 64; ext_storePQ (ab 0 + 240#64); ext_loadPQ bs1, 0; ext_storePQ (ab 0 + 176#64)
-  simp only [Carbon.atomAddr_add_off_add, Nat.reduceAdd]
+  simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
   have hm176 := ptsTo_merge_144_leBytes (ab 0 + 176#64) bs1 hbs1
-  simp only [Carbon.atomAddr_add_off_add, Nat.reduceAdd] at hm176
+  simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd] at hm176
   refine wpOps_bupd_sub (A := ptsTo (ab 0 + 144#64) .full (List.replicate 32 0#8)) (by ir_pull_frame)
     (ptsTo_demote_eq (ab 0 + 144#64) _ rfl) ?_
   refine wpOps_bupd_sub (A := ptsTo (ab 0 + 176#64) .full bs1) (by rw [← hm176]; ir_pull_frame)
@@ -777,7 +767,7 @@ private theorem extract_from_ir8 {pl : LinkPlacement} (F : ShaCompress) (shaInv 
           ptsToUninit (outPtr + 96#64) 32 ∗ ptsToUninit (outPtr + 128#64) 32 ∗
           ptsToUninit (outPtr + 160#64) 16)) := by
       rw [show (176 : Nat) = 32 + 144 from rfl, ptsToUninit_add (by decide), ptsToUninit_split5 (outPtr + 32#64)]
-      simp only [Carbon.atomAddr_add_off_add, Nat.reduceAdd]
+      simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
     refine wpOps_sub (A := ptsToUninit outPtr 176) (by ir_pull_frame) (Entails.of_eq hspOut176) ?_
     set bsPrk := hmacSha256Bytes F prk [] bufPadPrk
     have hbsPrk : bsPrk.length = 144 := hmacSha256Bytes_length F prk [] bufPadPrk hpadPrk
@@ -786,9 +776,9 @@ private theorem extract_from_ir8 {pl : LinkPlacement} (F : ShaCompress) (shaInv 
     ext_loadQ bsPrk, 64; ext_loadQ bsPrk, 16; ext_storePQ (outPtr + 96#64); ext_loadQ bsPrk, 0; ext_storePQ (outPtr + 32#64)
     ext_loadPQ prk, 0
     refine wpOps_storePairQ_uninit_at (addr := outPtr) (by simp [envGet]) rfl rfl (by ir_pull_frame) ?_
-    simp only [Carbon.atomAddr_add_off_add, Nat.reduceAdd]
+    simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
     have hmOut := ptsTo_merge_144_leBytes (outPtr + 32#64) bsPrk hbsPrk
-    simp only [Carbon.atomAddr_add_off_add, Nat.reduceAdd] at hmOut
+    simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd] at hmOut
     have hmPrk := ptsTo_merge_32_leBytes outPtr prk hprk32
     have hout32_n : (outPtr + 32#64).toNat = outPtr.toNat + 32 := by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; simp; omega
     refine wpOps_sub (A := ptsTo outPtr .full prk) (by rw [← hmPrk]; ir_pull_frame) Entails.rfl ?_
@@ -797,13 +787,13 @@ private theorem extract_from_ir8 {pl : LinkPlacement} (F : ShaCompress) (shaInv 
     refine wpOps_bupd_sub (A := ptsTo (ab 0) .full bs1) (by ir_pull_frame) (ptsTo_demote_eq _ bs1 hbs1) ?_
     refine wpOps_bupd_sub (A := ptsTo (ab 0 + 144#64) .full prk) (by ir_pull_frame) (ptsTo_demote_eq _ prk hprk32) ?_
     refine wpOps_bupd_sub (A := ptsToU64 (ab 0 + 176#64) .full 0#64) (by ir_pull_frame)
-      (by unfold ptsToU64; exact ptsTo_demote_eq _ _ (n := 8) (by simp [Carbon.Pure.leBytes64_length])) ?_
+      (by unfold ptsToU64; exact ptsTo_demote_eq _ _ (n := 8) (by simp [AtomSep.Pure.leBytes64_length])) ?_
     refine wpOps_bupd_sub (A := ptsTo (ab 0 + 184#64) .full bsPrk) (by ir_pull_frame) (ptsTo_demote_eq _ bsPrk hbsPrk) ?_
     ir_pure; ir_ret
-    simp only [ExtractIRPost, abiCallPost, hkdfExtractSpec, protoHkdfExtractIR, allocasUninit, Carbon.sepConj_emp]
+    simp only [ExtractIRPost, abiCallPost, hkdfExtractSpec, protoHkdfExtractIR, allocasUninit, AtomSep.sepConj_emp]
     rw [show (336 : Nat) = 144 + (32 + (8 + (144 + 8))) from rfl, ptsToUninit_add (by decide),
         ptsToUninit_add (by decide), ptsToUninit_add (by decide), ptsToUninit_add (by decide)]
-    simp only [Carbon.atomAddr_add_off_add, Nat.reduceAdd]; sep_perm
+    simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]; sep_perm
 
 private theorem extract_from_ir1 {pl : LinkPlacement} (F : ShaCompress) (shaInv : SepProp)
     (outPtr saltPtr ikmPtr : BitVec 64) (dqSalt dqIkm : Dfrac)
@@ -835,11 +825,11 @@ private theorem extract_from_ir1 {pl : LinkPlacement} (F : ShaCompress) (shaInv 
       List.drop_nil, List.nil_append, List.getElem_take, List.getElem_drop, List.append_assoc]
     rw [List.getElem_append_right (by omega)]; simp [hpad0]
   refine wpOps_load8_slice (base := ab 0 + 48#64) (bs := (bs0.drop 48).take 16) (off := 15) (by simp; omega) (by simp)
-    (by rw [leBytes128_chunk (by omega : 48 + 16 ≤ bs0.length), Carbon.atomAddr_add_off_add]; ir_pull_frame)
+    (by rw [leBytes128_chunk (by omega : 48 + 16 ≤ bs0.length), AtomSep.atomAddr_add_off_add]; ir_pull_frame)
     (by simp [envGet, BitVec.add_assoc]) ?_
   rw [hbs0_63]; ir_pure; ext_loadQ bs0, 0; ext_storePQ (ab 0); ext_loadQ bs0, 64
   refine wpOps_storePairQ_uninit_at (addr := ab 0 + 64#64) (by simp [envGet]) rfl rfl (by ir_pull_frame) ?_
-  simp only [Carbon.atomAddr_add_off_add, Nat.reduceAdd]
+  simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
   have hm0 := ptsTo_merge_144_leBytes (ab 0) bs0 hbs0
   rw [leBytes128_chunk (by omega : 48 + 16 ≤ bs0.length)] at hm0
   have hspBs0 : ptsTo (ab 0) .full bs0 =
@@ -851,13 +841,13 @@ private theorem extract_from_ir1 {pl : LinkPlacement} (F : ShaCompress) (shaInv 
     rw [hmacBytes_split F (ab 0) .full saltEff [] bufPad0 (by omega) hpad0']
     simp only [List.length_nil, Nat.zero_div, Nat.zero_mod, Nat.mul_zero, List.drop_nil, List.take_nil,
       chunks64_of_length_lt (by simp : ([] : List (BitVec 8)).length < 64), List.foldl_nil,
-      ptsTo_nil, Carbon.emp_sepConj, BitVec.add_zero]
+      ptsTo_nil, AtomSep.emp_sepConj, BitVec.add_zero]
   refine wpOps_sub (A := ptsTo (ab 0) .full bs0) (by rw [← hm0]; ir_pull_frame) (Entails.of_eq hspBs0) ?_
   refine wpOps_bupd_sub (A := ptsToU64 (ab 0 + 176#64) .full 0#64 ∗ ptsTo (ab 0 + 184#64) .full bs0) (by ir_pull_frame)
     (by
-      unfold ptsToU64; rw [show ab 0 + 184#64 = (ab 0 + 176#64) + 8#64 by rw [Carbon.atomAddr_add_off_add],
-        ptsTo_merge_at (ab 0 + 176#64) .full _ _ 8 (by simp [Carbon.Pure.leBytes64_length]) (by omega)]
-      exact ptsTo_demote_eq (ab 0 + 176#64) _ (n := 152) (by simp [Carbon.Pure.leBytes64_length, hbs0])) ?_
+      unfold ptsToU64; rw [show ab 0 + 184#64 = (ab 0 + 176#64) + 8#64 by rw [AtomSep.atomAddr_add_off_add],
+        ptsTo_merge_at (ab 0 + 176#64) .full _ _ 8 (by simp [AtomSep.Pure.leBytes64_length]) (by omega)]
+      exact ptsTo_demote_eq (ab 0 + 176#64) _ (n := 152) (by simp [AtomSep.Pure.leBytes64_length, hbs0])) ?_
   ir_pure; ir_branch_bv hge
   · have hge64 : 64 ≤ ikm.length := by
       have h := of_decide_eq_true hge
@@ -955,7 +945,7 @@ private theorem hkdf_extract_ir_ok {pl : LinkPlacement} (F : ShaCompress) (shaIn
       (ptsToUninit (ab 0) 144 ∗ ptsToUninit (ab 0 + 144#64) 32 ∗ ptsToUninit (ab 0 + 176#64) 152 ∗ ptsToUninit (ab 0 + 328#64) 8) := by
     rw [show (336 : Nat) = 144 + (32 + (152 + 8)) from rfl, ptsToUninit_add (by decide),
         ptsToUninit_add (by decide), ptsToUninit_add (by decide)]
-    simp only [Carbon.atomAddr_add_off_add, Nat.reduceAdd]
+    simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
   ext_blk
   refine wpOps_sub (A := ptsToUninit (ab 0) 336) (by ir_pull_frame) (Entails.of_eq hsp336) ?_
   ext_storePQ (ab 0 + 144#64)
@@ -964,8 +954,8 @@ private theorem hkdf_extract_ir_ok {pl : LinkPlacement} (F : ShaCompress) (shaIn
   | none =>
     dsimp only [HkdfSaltRegs, HkdfSaltMem] at hsaltR ⊢; subst hsaltR
     refine wpOps_call_hmacNew (outPtr := ab 0 + 176#64) (keyPtr := ab 0 + 144#64) (key := List.replicate 32 0#8)
-      (by simp [envGet]) (by simp [envGet, ConditionHolds, Carbon.subPState_z])
-      (by simp [envGet, ConditionHolds, Carbon.subPState_z]) ⟨h176_a, by omega, by simp; omega, by decide⟩
+      (by simp [envGet]) (by simp [envGet, ConditionHolds, AtomSep.subPState_z])
+      (by simp [envGet, ConditionHolds, AtomSep.subPState_z]) ⟨h176_a, by omega, by simp; omega, by decide⟩
       (by ir_pull_frame) fun _ => ?_; ir_pure
     refine wpOps_load64_at (addr := ab 0 + 176#64) (v := 0#64) (by simp [envGet, BitVec.add_assoc])
       (by ir_pull_frame) ?_; ir_pure
@@ -979,8 +969,8 @@ private theorem hkdf_extract_ir_ok {pl : LinkPlacement} (F : ShaCompress) (shaIn
   | some salt =>
     dsimp only [HkdfSaltRegs, HkdfSaltMem] at hsaltR ⊢
     rcases hsaltR with ⟨ha1, hne0, rfl, hsaltNw, hsaltMax⟩; subst a1
-    have hcond : ConditionHolds .EQ (Carbon.subPState saltPtr 0#64) = false := by
-      simp [ConditionHolds, Carbon.subPState_z, hne0]
+    have hcond : ConditionHolds .EQ (AtomSep.subPState saltPtr 0#64) = false := by
+      simp [ConditionHolds, AtomSep.subPState_z, hne0]
     refine wpOps_call_hmacNew (outPtr := ab 0 + 176#64) (keyPtr := saltPtr) (key := salt)
       (by simp [envGet]) (by simp [envGet, hcond]) (by simp [envGet, hcond])
       ⟨h176_a, by omega, hsaltNw, hsaltMax⟩ (by ir_pull_frame) fun _ => ?_; ir_pure

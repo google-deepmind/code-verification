@@ -12,7 +12,6 @@ module
 public import BugInjection.Framework.CliShapePlaced -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Spec.Common.CoinsFresh
 public import BugInjection.Proofs.Spec.SyntheticDhRatchetNoSendStep.DefsI0
-public import BugInjection.Proofs.Spec.SyntheticDhRatchetNoSendStep.I0Laws
 public import BugInjection.Proofs.Spec.SyntheticDhRatchetNoSendStep.PtNoCollision
 public import BugInjection.Proofs.Spec.SyntheticDhRatchetNoSendStep.NoPrefixExplains
 public import BugInjection.Proofs.Spec.SyntheticDhRatchetNoSendStep.RecvMemoBobStart
@@ -20,14 +19,13 @@ import BugInjection.Proofs.Spec.Common.RealPrimsImplHalf
 import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrimsWitness
 
 /-!
-# Top-Level Spec-Half Disproof for `synthetic-dh-ratchet-no-send-step`
+# Top-Level Real-Primitive Spec-Half Disproof for `synthetic-dh-ratchet-no-send-step`
 
 Exports the real-primitive + real-SPQR specification-half disproof
 (`spec_half_real_spqr`, `not_signalSessionSecureReal_of_implHalf`,
 `not_explains_trace_real`, `not_kyberMismatchOn_clean2_real`,
 `coinsFresh_real_dhRatchetNoSendStepCli`, `cliSetupMatchesRealPinned_satisfiable`)
-alongside the legacy `cliCompFitsPinned`, `spec_half_pinned`, and
-`not_signalSessionSecurePlaced_of_implHalf` exports for `DhRatchetNoSendStepCli`.
+for `DhRatchetNoSendStepCli`.
 -/
 
 @[expose] public section
@@ -38,94 +36,23 @@ namespace Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.Top
 
 open DY.Libsignal.HwEvents (CliEvent RunEvent)
 open DY.Libsignal.Composed.Refinement (ProtocolSetup ProtocolSetupWF secretBytes)
-open DY.Libsignal.Composed.Refinement.Cli
-  (CliTraces CliTurn CoinsFresh ExternContractsHoldCli InvertsGuarded NextEventCollides
-   RealPrimsMatch elfRel initDirs realCliHooks)
-open Symbolic.BugInjection
-  (CliSetupMatchesReal PQXDHSpqrSetup cliCompShape cliCompShapeReal fillFresh)
+open DY.Libsignal.Composed.Refinement.Cli (CoinsFresh NextEventCollides realCliHooks)
+open Symbolic.BugInjection (PQXDHSpqrSetup cliCompShape cliCompShapeReal fillFresh)
 open Symbolic.BugInjection.Proofs.Common.RealPrimsImplHalf
   (cliSetupMatchesReal_of_plausible compRecordsReal compRecordsReal_randomsAt)
-open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.DefsI0
-  (dhRatchetI0 dhRatchetHooks0)
-open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.I0Laws
-  (dhRatchetI0_externContractsHoldCli dhRatchetI0_hooksAgree)
 open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.PtNoCollision
-  (not_nextEventCollides_send not_nextEventCollides_send_real)
+  (not_nextEventCollides_send_real)
 open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.NoPrefixExplains
-  (dhEv0 dhEv1 dhEv2 dhEv3 not_explains_prefix4 not_explains_prefix4_real)
+  (dhEv0 dhEv1 dhEv2 dhEv3 not_explains_prefix4_real)
 open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.RecvCleanExplain (gClean xClean)
 open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.RecvMemoBobStart
-  (KyberMismatchOn not_nextEventCollides_ev2 not_nextEventCollides_ev2_real)
+  (KyberMismatchOn not_nextEventCollides_ev2_real)
 open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.RecvPeelPins (dhP0)
-
-abbrev cliCompFitsPinned : cliCompShape.Interp → ProtocolSetup → Prop :=
-  Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.DefsI0.cliCompFitsPinned
-
-theorem cliCompFitsPinned_sub_fits :
-    ∀ iw r, cliCompFitsPinned iw r →
-      Symbolic.BugInjection.Synthetic.Witnesses.DhRatchetNoSendStepCli.fits iw r :=
-  Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.I0Laws.cliCompFitsPinned_sub_fits
-
-theorem cliCompFitsPinned_satisfiable :
-    ∃ iw r, cliCompFitsPinned iw r :=
-  Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.I0Laws.cliCompFitsPinned_satisfiable
 
 private theorem trace_eq_prefix4 :
     ∃ e4, Symbolic.BugInjection.Synthetic.Witnesses.DhRatchetNoSendStepCli.trace =
       [.run dhEv0, .run dhEv1, .run dhEv2, .run dhEv3, e4] :=
   ⟨_, rfl⟩
-
-theorem spec_half_pinned :
-    cliCompShape.SpecHalf cliCompFitsPinned
-      Symbolic.BugInjection.Synthetic.Witnesses.DhRatchetNoSendStepCli.trace := by
-  intro ⟨interp, W⟩ r hfit
-  have hbase := hfit.1
-  obtain ⟨⟨hc, hi_eq, _, ⟨ha, _⟩, _, _⟩, _, _⟩ := hfit
-  subst hi_eq
-  refine ⟨hc.1, ?_⟩
-  intro S _ hor
-  have hfit0 : cliCompFitsPinned (dhRatchetI0, dhRatchetHooks0) r :=
-    ⟨hbase, dhRatchetI0_externContractsHoldCli, dhRatchetI0_hooksAgree⟩
-  obtain ⟨e4, htr_eq⟩ := trace_eq_prefix4
-  rcases hor with ⟨g, ss, vis, hex⟩ | ⟨evs₁, ev, evs₂, g, ss, vis, hsplit, hex, hcol⟩
-  · rw [htr_eq] at hex
-    exact not_explains_prefix4 r S g ss vis [e4] ha hex
-  · have hsp := htr_eq.symm.trans hsplit
-    rcases evs₁ with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, rest⟩⟩⟩⟩
-    · simp only [List.nil_append, List.cons.injEq, CliEvent.run.injEq] at hsp
-      rcases hsp with ⟨rfl, _⟩
-      have hcmd0 : dhEv0.cmd = .init ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ "bundle" := rfl
-      unfold NextEventCollides at hcol
-      rw [hcmd0] at hcol
-      exact hcol
-    · simp only [List.cons_append, List.nil_append, List.cons.injEq, CliEvent.run.injEq] at hsp
-      rcases hsp with ⟨rfl, rfl, _⟩
-      have hcmd1 : dhEv1.cmd = .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ := rfl
-      exact not_nextEventCollides_send r S g ss vis [.run dhEv0] dhEv1 evs₂
-        hfit0 hsplit hex ⟨_, hcmd1⟩ hcol
-    · simp only [List.cons_append, List.nil_append, List.cons.injEq, CliEvent.run.injEq] at hsp
-      rcases hsp with ⟨rfl, rfl, rfl, _⟩
-      exact not_nextEventCollides_ev2 hfit0 hex hcol
-    · simp only [List.cons_append, List.nil_append, List.cons.injEq, CliEvent.run.injEq] at hsp
-      rcases hsp with ⟨rfl, rfl, rfl, rfl, _⟩
-      have hcmd3 : dhEv3.cmd = .send ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩ := rfl
-      exact not_nextEventCollides_send r S g ss vis
-        [.run dhEv0, .run dhEv1, .run dhEv2] dhEv3 evs₂
-        hfit0 hsplit hex ⟨_, hcmd3⟩ hcol
-    · rcases rest with _ | ⟨x4, rest'⟩
-      · simp only [List.cons_append, List.nil_append, List.cons.injEq] at hsp
-        rcases hsp with ⟨rfl, rfl, rfl, rfl, _⟩
-        exact not_explains_prefix4 r S g ss vis [] ha hex
-      · have hlen := congrArg List.length hsp
-        simp at hlen
-
-theorem coinsFresh_dhRatchetNoSendStepCli :
-    ∀ iw r, cliCompFitsPinned iw r →
-      DY.Libsignal.Composed.Refinement.Cli.CoinsFresh r
-        Symbolic.BugInjection.Synthetic.Witnesses.DhRatchetNoSendStepCli.trace :=
-  fun _ _ hf => Symbolic.BugInjection.Proofs.Common.CoinsFresh.coinsFresh_of_compFits hf.1.1 (by decide +kernel)
-
-/-! ## Real-Primitive + Real-SPQR Stage-5 Disproof -/
 
 abbrev CliSetupMatchesRealPinned :
     PQXDHSpqrSetup → cliCompShape.Interp → ProtocolSetup → Prop :=

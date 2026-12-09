@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace ProofLib.Testing.FastDataBytesSortedTest
 
-open Arm64 Carbon.ObjLink
+open Arm64 AtomSep.ObjLink
 
 private def hdrBytes : List (BitVec 8) :=
   [0x7f#8, 0x45#8, 0x4c#8, 0x46#8, 0x02#8, 0x01#8, 0x01#8, 0x00#8] ++
@@ -243,16 +243,16 @@ info: '_private.ProofLib.Testing.FastDataBytesSortedTest.0.ProofLib.Testing.Fast
 #guard_msgs in
 #print axioms big_reloc_68k_4250_with_loads_ok
 
-/-- info: 'Carbon.ObjLink.fastDataAtomRealizesSlice_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'AtomSep.ObjLink.fastDataAtomRealizesSlice_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
-#print axioms Carbon.ObjLink.fastDataAtomRealizesSlice_sound
+#print axioms AtomSep.ObjLink.fastDataAtomRealizesSlice_sound
 
-/-- info: 'Carbon.ObjLink.fastCheckPhdrSliceRODataAtom_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'AtomSep.ObjLink.fastCheckPhdrSliceRODataAtom_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
-#print axioms Carbon.ObjLink.fastCheckPhdrSliceRODataAtom_sound
+#print axioms AtomSep.ObjLink.fastCheckPhdrSliceRODataAtom_sound
 
-/-- info: 'Carbon.ObjLink.fastCheckRODataAtomWithLoads_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'AtomSep.ObjLink.fastCheckRODataAtomWithLoads_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
-#print axioms Carbon.ObjLink.fastCheckRODataAtomWithLoads_sound
+#print axioms AtomSep.ObjLink.fastCheckRODataAtomWithLoads_sound
 
 end ProofLib.Testing.FastDataBytesSortedTest

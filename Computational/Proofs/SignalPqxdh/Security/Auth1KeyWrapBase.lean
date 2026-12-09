@@ -135,6 +135,7 @@ open OracleComp OracleSpec ENNReal
     let (drKey, roCache') ← liftM (evalHkdfOrRo useRo P st.roCache secrets)
     let dhRatchet := P.x25519 bEntry.spkSk msg.ephAPk
     let ((rk1, ck1_0), rootRoCache') ← liftM (evalRootKdfOrRo useRo P st.rootRoCache drKey.rootKey dhRatchet)
+    set { st with roCache := roCache', rootRoCache := rootRoCache' }
     let mkSeed := P.chainKdfSeed ck1_0
     let ck1_1 := P.chainKdfNext ck1_0
     let some (_pqrStB, spqrSalt?) := P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg
@@ -208,6 +209,7 @@ open OracleComp OracleSpec ENNReal
     let (drKey, roCache') ← liftM (evalHkdfOrRo useRo P st.roCache secrets)
     let dhRatchet := P.x25519 bEntry.spkSk msg.ephAPk
     let ((rk1, ck1_0), rootRoCache') ← liftM (evalRootKdfOrRo useRo P st.rootRoCache drKey.rootKey dhRatchet)
+    set { st with roCache := roCache', rootRoCache := rootRoCache' }
     let mkSeed := P.chainKdfSeed ck1_0
     let ck1_1 := P.chainKdfNext ck1_0
     let some (_pqrStB, spqrSalt?) := P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg

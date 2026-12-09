@@ -25,7 +25,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## 3. Pure Runs for Return Registers & Edge Locations -/
 
@@ -174,6 +174,279 @@ private noncomputable def materialize64_any_run {pl : LinkPlacement} {lay : Fram
   | (r, .i32) :: rest, .i32 v :: vrest => rb.readReg32 r = v ∧ valsMatchRetRegs rb rest vrest
   | _, _ => False
 
+/-- Agreement between a SIMD return register list `vrs : List VReg` in `rb` and `.v128` `Val`s. -/
+@[expose] def valsMatchRetVRegs (rb : MachineRegs) : List VReg → List Val → Prop
+  | [], [] => True
+  | v :: rest, .v128 q :: vrest => rb.readVReg128 v = q ∧ valsMatchRetVRegs rb rest vrest
+  | _, _ => False
+
+/-- Agreement between function return locations `(retRegs, retVRegs)` and `retVals`.
+    Reduces definitionally to `valsMatchRetRegs rb retRegs retVals` when `retVRegs = []`. -/
+@[expose, reducible] def valsMatchRetLocs (rb : MachineRegs) (retRegs : List (Reg × Ty))
+    (retVRegs : List VReg) (retVals : List Val) : Prop :=
+  match retVRegs with
+  | [] => valsMatchRetRegs rb retRegs retVals
+  | _ :: _ =>
+      ∃ gprVals vVals,
+        retVals = gprVals ++ vVals ∧
+        valsMatchRetRegs rb retRegs gprVals ∧
+        valsMatchRetVRegs rb retVRegs vVals
+
+@[simp] theorem valsMatchRetLocs_nil (rb : MachineRegs) (retRegs : List (Reg × Ty))
+    (retVals : List Val) :
+    valsMatchRetLocs rb retRegs [] retVals = valsMatchRetRegs rb retRegs retVals := rfl
+
+theorem liftFnReadRetVRegs_sound {pl : LinkPlacement} {lay : FrameLayout} {rb0 : MachineRegs}
+    {st : FnLiftState} {env : List Val} {rb : MachineRegs} {atomBase : BitVec 64}
+    (hrel : FnStateRel pl lay rb0 st env rb atomBase) :
+    ∀ {vrs : List VReg} {vids : List Nat},
+      liftFnReadRetVRegs st vrs = some vids →
+      (∀ id ∈ vids, id < st.nextId) ∧
+      valsMatchRetVRegs rb vrs (envGetList env (vids.map (toDeBruijn st.nextId)))
+  | [], _, h => by
+      simp only [liftFnReadRetVRegs, Option.some.injEq] at h
+      subst h
+      exact ⟨(fun _ hm => nomatch hm), trivial⟩
+  | v :: rest, vids, h => by
+      unfold liftFnReadRetVRegs at h
+      cases hv : st.readVreg v with
+      | none => simp [hv] at h
+      | some id =>
+        simp only [hv, bind, Option.bind] at h
+        cases hrest : liftFnReadRetVRegs st rest with
+        | none => simp [hrest] at h
+        | some restIds =>
+          simp only [hrest, Option.some.injEq] at h
+          subst h
+          have ⟨hid_lt, hval⟩ := hrel.vreg_ok v id hv
+          have ⟨hmem, hvm⟩ := liftFnReadRetVRegs_sound hrel hrest
+          refine ⟨fun x hm => (List.mem_cons.mp hm).elim (fun he => he ▸ hid_lt) (hmem x), ?_⟩
+          rw [List.map_cons, envGetList_cons', hval]
+          exact ⟨rfl, hvm⟩
+
+private theorem v128_reconstruct_eq (v128 : BitVec 128) :
+    (((v128.truncate 64).zeroExtend 128 &&& 0xffffffffffffffff#128) |||
+      (((v128 >>> 64).truncate 64).zeroExtend 128 <<< 64)) = v128 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
+    BitVec.zeroExtend, BitVec.truncate, BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight]
+  by_cases h64 : i < 64
+  · have hmask : (0xffffffffffffffff#128).getLsbD i = true := by
+      rw [BitVec.getLsbD_eq_getElem?_getD, BitVec.getElem?_eq_getElem (by omega),
+        Option.getD_some, BitVec.getElem_eq_testBit_toNat]
+      change Nat.testBit (2 ^ 64 - 1) i = true
+      rw [Nat.testBit_two_pow_sub_one]
+      exact decide_eq_true h64
+    simp [h64, hmask, hi]
+  · have hsub : i - 64 < 64 := by omega
+    have hsub128 : i - 64 < 128 := by omega
+    have h64sub : 64 + (i - 64) = i := by omega
+    simp [h64, hsub, hsub128, h64sub, hi]
+
+noncomputable def fnReadVregOrUndef_run {pl : LinkPlacement} {lay : FrameLayout}
+    {callees : CalleeEnv} {rb0 : MachineRegs} {st : FnLiftState} {rb : MachineRegs}
+    (vn : VReg) :
+    FnPureRun pl lay callees rb0 st (st.readVregOrUndef vn).2 rb (fun env' =>
+      (st.readVregOrUndef vn).1 < (st.readVregOrUndef vn).2.nextId ∧
+      envGet env' (toDeBruijn (st.readVregOrUndef vn).2.nextId (st.readVregOrUndef vn).1) =
+        .v128 (rb.readVReg128 vn)) := by
+  unfold FnLiftState.readVregOrUndef
+  cases hv : st.readVreg vn with
+  | some id =>
+      exact
+        { delta := []
+          revOps_eq := rfl
+          nextId_le := Nat.le_refl _
+          spOff_eq := rfl
+          slots_eq := rfl
+          run := fun env P rest k hrel hwp =>
+            ⟨env, hrel, fun _ _ => rfl, hrel.vreg_ok vn id hv, hwp⟩ }
+  | none =>
+      let p1 := st.pushOp .undef64
+      let p2 := p1.2.pushOp .undef64
+      let p3 := p2.2.emit1 .fmovDFrom64 p1.1
+      let p4 := p3.2.emit2 .fmovHiDFrom64 p3.1 p2.1
+      let v128 : BitVec 128 := rb.readVReg128 vn
+      let vLo : BitVec 64 := v128.truncate 64
+      let vHi : BitVec 64 := (v128 >>> 64).truncate 64
+      have hdb1 : toDeBruijn (st.nextId + 2) st.nextId = 1 := by unfold toDeBruijn; omega
+      have hdb2a : toDeBruijn (st.nextId + 3) (st.nextId + 2) = 0 := by unfold toDeBruijn; omega
+      have hdb2b : toDeBruijn (st.nextId + 3) (st.nextId + 1) = 1 := by unfold toDeBruijn; omega
+      exact
+        { delta :=
+            [.pure .fmovHiDFrom64 [toDeBruijn (st.nextId + 3) (st.nextId + 2),
+                                   toDeBruijn (st.nextId + 3) (st.nextId + 1)],
+             .pure .fmovDFrom64 [toDeBruijn (st.nextId + 2) st.nextId],
+             .undef64, .undef64]
+          revOps_eq := rfl
+          nextId_le := by dsimp [FnLiftState.emit1, FnLiftState.emit2, FnLiftState.pushOp]; omega
+          spOff_eq := rfl
+          slots_eq := rfl
+          run := fun env P rest k hrel hwp => by
+            dsimp only [List.reverse, List.reverseAux, List.cons_append, List.nil_append] at hwp
+            have hwp1 := wpOps_undef64_inv hwp vLo
+            have hwp2 := wpOps_undef64_inv hwp1 vHi
+            have hwp3 := wpOps_pure_inv hwp2
+            dsimp only [envGetList] at hwp3
+            rw [hdb1] at hwp3
+            dsimp only [envGet, List.getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
+              Option.getD_some, evalPureOp, Val.as64] at hwp3
+            have hwp4 := wpOps_pure_inv hwp3
+            dsimp only [envGetList] at hwp4
+            rw [hdb2a, hdb2b] at hwp4
+            dsimp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+              Option.getD_some, evalPureOp, Val.as128, Val.as64] at hwp4
+            rw [v128_reconstruct_eq v128] at hwp4
+            have hrel1 := fnStateRel_pushOp hrel .undef64 (.i64 vLo)
+            have hrel2 := fnStateRel_pushOp hrel1 .undef64 (.i64 vHi)
+            have hrel3 := fnStateRel_pushOp hrel2 (.pure .fmovDFrom64 [toDeBruijn (st.nextId + 2) st.nextId])
+              (.v128 (vLo.zeroExtend 128))
+            have hrel4 := fnStateRel_pushOp hrel3
+              (.pure .fmovHiDFrom64 [toDeBruijn (st.nextId + 3) (st.nextId + 2),
+                                     toDeBruijn (st.nextId + 3) (st.nextId + 1)])
+              (.v128 v128)
+            refine ⟨.v128 v128 :: .v128 (vLo.zeroExtend 128) :: .i64 vHi :: .i64 vLo :: env,
+              hrel4, ?_, ?_, hwp4⟩
+            · intro id hid
+              dsimp only [FnLiftState.emit1, FnLiftState.emit2, FnLiftState.pushOp]
+              rw [envGet_cons_succ _ _ (st.nextId + 3) id (by omega)]
+              rw [envGet_cons_succ _ _ (st.nextId + 2) id (by omega)]
+              rw [envGet_cons_succ _ _ (st.nextId + 1) id (by omega)]
+              exact envGet_cons_succ _ env st.nextId id hid
+            · dsimp only [FnLiftState.emit1, FnLiftState.emit2, FnLiftState.pushOp]
+              exact ⟨by omega, envGet_cons_zero _ _ (st.nextId + 3)⟩ }
+
+noncomputable def liftCallVArgsAux_run {pl : LinkPlacement} {lay : FrameLayout}
+    {callees : CalleeEnv} {rb0 : MachineRegs} {rb : MachineRegs} :
+    ∀ {i n : Nat} {st st' : FnLiftState} {ids : List Nat},
+      liftCallVArgsAux i n st = (ids, st') →
+      FnPureRun pl lay callees rb0 st st' rb (fun env' =>
+        (∀ id ∈ ids, id < st'.nextId) ∧
+        valsMatchCallVArgs rb i n (envGetList env' (ids.map (toDeBruijn st'.nextId))))
+  | _, 0, st, st', ids, h => by
+      simp only [liftCallVArgsAux, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact (FnPureRun.refl (pl := pl) lay callees rb0 st rb).map fun _ _ =>
+        ⟨(fun _ hm => nomatch hm), trivial⟩
+  | i, n + 1, st, st', ids, h => by
+      unfold liftCallVArgsAux at h
+      dsimp only at h
+      cases hrest : liftCallVArgsAux (i + 1) n (st.readVregOrUndef (BitVec.ofNat 5 i)).2 with
+      | mk restIds st2 =>
+        rw [hrest] at h
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+        have pr1 := fnReadVregOrUndef_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0)
+          (st := st) (rb := rb) (BitVec.ofNat 5 i)
+        have pr2 := liftCallVArgsAux_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0)
+          (rb := rb) hrest
+        refine (pr1.bind pr2).map fun env2 ⟨⟨env1, ⟨hid1, hval1⟩, hpres12⟩, ⟨hmem2, hvm2⟩⟩ => ?_
+        have hid1' : (st.readVregOrUndef (BitVec.ofNat 5 i)).1 < st2.nextId :=
+          Nat.lt_of_lt_of_le hid1 pr2.nextId_le
+        have hv2 : envGet env2 (toDeBruijn st2.nextId (st.readVregOrUndef (BitVec.ofNat 5 i)).1) =
+            .v128 (rb.readVReg128 (BitVec.ofNat 5 i)) := by
+          rw [hpres12 _ hid1, hval1]
+        refine ⟨fun id hm => (List.mem_cons.mp hm).elim (fun he => he ▸ hid1') (hmem2 id), ?_⟩
+        rw [List.map_cons, envGetList_cons', hv2]
+        exact ⟨rfl, hvm2⟩
+
+private theorem envGetList_append (env : List Val) :
+    ∀ (xs ys : List Nat), envGetList env (xs ++ ys) = envGetList env xs ++ envGetList env ys
+  | [], _ => rfl
+  | _ :: xs, ys => congrArg (List.cons _) (envGetList_append env xs ys)
+
+private theorem envGetList_map_congr {env1 env2 : List Val} {n1 n2 : Nat}
+    (hpres : ∀ id, id < n1 → envGet env2 (toDeBruijn n2 id) = envGet env1 (toDeBruijn n1 id)) :
+    ∀ {ids : List Nat}, (∀ id ∈ ids, id < n1) →
+      envGetList env2 (ids.map (toDeBruijn n2)) = envGetList env1 (ids.map (toDeBruijn n1))
+  | [], _ => rfl
+  | id :: rest, hlt => by
+      rw [List.map_cons, List.map_cons, envGetList_cons', envGetList_cons',
+        hpres id (hlt id (List.mem_cons_self ..)),
+        envGetList_map_congr hpres (fun x hx => hlt x (List.mem_cons_of_mem _ hx))]
+
+noncomputable def liftCallAllArgs_run {pl : LinkPlacement} {lay : FrameLayout}
+    {callees : CalleeEnv} {rb0 : MachineRegs} {st st' : FnLiftState} {rb : MachineRegs}
+    {isSret : Bool} {argCount vargCount : Nat} {ids : List Nat}
+    (hvalid : lay.checkValid = true)
+    (h : liftCallAllArgs lay isSret argCount vargCount st = some (ids, st')) :
+    FnPureRun pl lay callees rb0 st st' rb (fun env' =>
+      (∀ id ∈ ids, id < st'.nextId) ∧
+      valsMatchCallArgsAll isSret rb argCount vargCount
+        (envGetList env' (ids.map (toDeBruijn st'.nextId)))) := by
+  cases vargCount with
+  | zero =>
+    unfold liftCallAllArgs at h
+    cases isSret with
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at h
+      exact (liftCallArgsAux_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid h).map
+        fun _ ⟨hm, hvm⟩ => ⟨hm, by simpa [valsMatchCallArgsAll, valsMatchCallArgsBy] using hvm⟩
+    | true =>
+      simp only [↓reduceIte] at h
+      cases hx8 : st.readReg64 lay (.gpr 8#5) with
+      | none => simp [hx8] at h
+      | some px8 =>
+        rcases px8 with ⟨x8Id, st0⟩; simp only [hx8, bind, Option.bind] at h
+        cases hargs : liftCallArgsAux lay 0 argCount st0 with
+        | none => simp [hargs] at h
+        | some pa =>
+          rcases pa with ⟨argIds, st1⟩; simp only [hargs, Option.some.injEq] at h
+          obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+          exact (liftCallArgsSret_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hx8 hargs).map
+            fun _ ⟨hm, hvm⟩ => ⟨hm, by simpa [valsMatchCallArgsAll, valsMatchCallArgsBy] using hvm⟩
+  | succ vac' =>
+    unfold liftCallAllArgs at h
+    have hstep : ∀ {gprIds : List Nat} {st1 : FnLiftState},
+        FnPureRun pl lay callees rb0 st st1 rb (fun env1 =>
+          (∀ id ∈ gprIds, id < st1.nextId) ∧
+          valsMatchCallArgsBy isSret rb argCount (envGetList env1 (gprIds.map (toDeBruijn st1.nextId)))) →
+        (let (vIds, st2) := liftCallVArgsAux 0 (vac' + 1) st1; some (gprIds ++ vIds, st2)) = some (ids, st') →
+        FnPureRun pl lay callees rb0 st st' rb (fun env' =>
+          (∀ id ∈ ids, id < st'.nextId) ∧
+          valsMatchCallArgsAll isSret rb argCount (vac' + 1)
+            (envGetList env' (ids.map (toDeBruijn st'.nextId)))) := by
+      intro gprIds st1 prG hrest
+      cases hv : liftCallVArgsAux 0 (vac' + 1) st1 with
+      | mk vIds st2 =>
+        rw [hv] at hrest
+        simp only [Option.some.injEq] at hrest
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj hrest
+        have prV := liftCallVArgsAux_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0) (rb := rb) hv
+        refine (prG.bind prV).map fun env2 ⟨⟨env1, ⟨hmemG, hvmG⟩, hpres12⟩, ⟨hmemV, hvmV⟩⟩ => ?_
+        have hmemAll : ∀ id ∈ gprIds ++ vIds, id < st2.nextId := fun id hm =>
+          (List.mem_append.mp hm).elim
+            (fun h1 => Nat.lt_of_lt_of_le (hmemG id h1) prV.nextId_le)
+            (hmemV id)
+        have hEqG : envGetList env2 (gprIds.map (toDeBruijn st2.nextId)) =
+            envGetList env1 (gprIds.map (toDeBruijn st1.nextId)) :=
+          envGetList_map_congr hpres12 hmemG
+        refine ⟨hmemAll, envGetList env2 (gprIds.map (toDeBruijn st2.nextId)),
+          envGetList env2 (vIds.map (toDeBruijn st2.nextId)), ?_, hEqG ▸ hvmG, hvmV⟩
+        rw [List.map_append, envGetList_append]
+    cases isSret with
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, bind, Option.bind] at h
+      cases hargs : liftCallArgsAux lay 0 argCount st with
+      | none => simp [hargs] at h
+      | some pa =>
+        rcases pa with ⟨gprIds, st1⟩; simp only [hargs] at h
+        exact hstep
+          ((liftCallArgsAux_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hargs).map
+            fun _ ⟨hm, hvm⟩ => ⟨hm, by simpa [valsMatchCallArgsBy] using hvm⟩) h
+    | true =>
+      simp only [↓reduceIte, bind, Option.bind] at h
+      cases hx8 : st.readReg64 lay (.gpr 8#5) with
+      | none => simp [hx8] at h
+      | some px8 =>
+        rcases px8 with ⟨x8Id, st0⟩; simp only [hx8] at h
+        cases hargs : liftCallArgsAux lay 0 argCount st0 with
+        | none => simp [hargs] at h
+        | some pa =>
+          rcases pa with ⟨argIds, st1⟩; simp only [hargs] at h
+          exact hstep
+            ((liftCallArgsSret_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hx8 hargs).map
+              fun _ ⟨hm, hvm⟩ => ⟨hm, by simpa [valsMatchCallArgsBy] using hvm⟩) h
+
 noncomputable def fnReadRetRegs_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv}
     {rb0 : MachineRegs} {st st' : FnLiftState} {rb : MachineRegs}
     {regs : List (Reg × Ty)} {ids : List Nat}
@@ -212,10 +485,10 @@ noncomputable def fnReadRetRegs_run {pl : LinkPlacement} {lay : FrameLayout} {ca
           rw [List.map_cons, envGetList_cons', hv2]
           exact ⟨rfl, hvm2⟩
 
-/-- Pointwise agreement between one location (`.i64` GPR/slot, `.i32` private slot, or `.v128` VReg)
-    in `st`/`rb` and a materialized SSA value in `env`. -/
+/-- Pointwise agreement between one location (`.i64` GPR/slot/stackArg, `.i32` private slot, or `.v128` VReg)
+    in `st`/`rb`/`stackArgs` and a materialized SSA value in `env`. -/
 private def ssaLocValOk (pl : LinkPlacement) (rb0 rb : MachineRegs) (st : FnLiftState) (env : List Val) (n : Nat)
-    (loc : Loc) (ty : Ty) (val : Val) (atomBase : BitVec 64 := 0#64) : Prop :=
+    (loc : Loc) (ty : Ty) (val : Val) (atomBase : BitVec 64 := 0#64) (stackArgs : List (Option Nat) := []) : Prop :=
   match loc, ty with
   | .gpr idx, .i64 => idx.toNat < 31 ∧ val = .i64 (rb.readReg64 (.gpr idx))
   | .slot sid, .i64 =>
@@ -226,6 +499,9 @@ private def ssaLocValOk (pl : LinkPlacement) (rb0 rb : MachineRegs) (st : FnLift
       ∃ idSrc, (st.slots[sid]?).join = some (.ssa idSrc .i32) ∧
         val = envGet env (toDeBruijn n idSrc)
   | .vreg idx, .v128 => val = .v128 (rb.readVReg128 idx)
+  | .stackArg sidx, .i64 =>
+      ∃ idSrc, (stackArgs[sidx]?).join = some idSrc ∧
+        val = envGet env (toDeBruijn n idSrc)
   | _, _ => False
 
 /-- Allowed block-entry SSA parameter type predicate matching `FnHints.allBlockIn64`. -/
@@ -234,15 +510,17 @@ private def locFullWidthTy : Loc × Ty → Prop
   | (.slot _, .i64) => True
   | (.slot _, .i32) => True
   | (.vreg _, .v128) => True
+  | (.stackArg _, .i64) => True
   | _ => False
 
 private theorem ssaLocValOk_slots_congr {pl : LinkPlacement} {rb0 rb : MachineRegs}
-    {st st1 : FnLiftState} {env : List Val} {n : Nat} {loc : Loc} {ty : Ty} {val : Val} {atomBase : BitVec 64}
+    {st st1 : FnLiftState} {env : List Val} {n : Nat} {loc : Loc} {ty : Ty} {val : Val}
+    {atomBase : BitVec 64} {stackArgs : List (Option Nat)}
     (hsl : st1.slots = st.slots)
-    (h : ssaLocValOk pl rb0 rb st1 env n loc ty val atomBase) :
-    ssaLocValOk pl rb0 rb st env n loc ty val atomBase := by
+    (h : ssaLocValOk pl rb0 rb st1 env n loc ty val atomBase stackArgs) :
+    ssaLocValOk pl rb0 rb st env n loc ty val atomBase stackArgs := by
   cases loc with
-  | gpr _ | vreg _ => cases ty <;> exact h
+  | gpr _ | vreg _ | stackArg _ => cases ty <;> exact h
   | slot sid =>
     cases ty with
     | i32 =>
@@ -255,33 +533,63 @@ private theorem ssaLocValOk_slots_congr {pl : LinkPlacement} {rb0 rb : MachineRe
 
 private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv}
     {rb0 : MachineRegs} {atomBase : BitVec 64} {st st' : FnLiftState} {rb : MachineRegs}
-    {locs : List (Loc × Ty)} {ids : List Nat}
+    {locs : List (Loc × Ty)} {ids : List Nat} {stackArgs : List (Option Nat)}
     (hvalid : lay.checkValid = true)
     (hall64 : ∀ p ∈ locs, locFullWidthTy p)
-    (h : liftReadLocList lay st locs = some (ids, st')) :
+    (h : liftReadLocList lay st locs stackArgs = some (ids, st')) :
     FnPureRunAt pl lay callees rb0 atomBase st st' rb (fun env' =>
       ids.length = locs.length ∧
-      (∀ id ∈ ids, id < st'.nextId) ∧
+      ((∀ (sidx id : Nat), (stackArgs[sidx]?).join = some id → id < st.nextId) →
+        ∀ id ∈ ids, id < st'.nextId) ∧
       ∀ (k : Nat) (loc : Loc) (ty : Ty) (id : Nat),
         locs[k]? = some (loc, ty) →
         ids[k]? = some id →
-        ssaLocValOk pl rb0 rb st env' st'.nextId loc ty (envGet env' (toDeBruijn st'.nextId id)) atomBase) := by
+        ssaLocValOk pl rb0 rb st env' st'.nextId loc ty (envGet env' (toDeBruijn st'.nextId id)) atomBase stackArgs) := by
   induction locs generalizing st ids with
   | nil =>
     simp only [liftReadLocList, Option.some.injEq] at h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
     exact (FnPureRunAt.refl (pl := pl) lay callees rb0 atomBase st rb).map fun _ _ =>
-      ⟨rfl, (fun _ hm => nomatch hm), fun _ _ _ _ hl _ => by simp at hl⟩
+      ⟨rfl, (fun _ _ hm => nomatch hm), fun _ _ _ _ hl _ => by simp at hl⟩
   | cons pair rest ih =>
     rcases pair with ⟨loc, ty⟩
     have hty_ok : locFullWidthTy (loc, ty) := hall64 (loc, ty) (List.mem_cons_self ..)
     unfold liftReadLocList at h
     cases hget : st.getLoc loc with
     | none =>
-      simp only [hget] at h
       cases loc with
-      | slot _ => simp at h
+      | stackArg sidx =>
+        cases ty with
+        | i32 | v128 | flags => cases hty_ok
+        | i64 =>
+          simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, bind, Option.bind] at h
+          cases hid1 : (stackArgs[sidx]?).join with
+          | none => simp [hid1] at h
+          | some id1 =>
+            simp only [hid1] at h
+            cases hrest : liftReadLocList lay st rest stackArgs with
+            | none => simp [hrest] at h
+            | some p2 =>
+              rcases p2 with ⟨restIds, st2⟩; simp only [hrest, Option.some.injEq] at h
+              obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+              have pr2 := ih (fun p hp => hall64 p (List.mem_cons_of_mem _ hp)) hrest
+              refine pr2.map fun env2 ⟨hlen2, hmem2, hloc2⟩ => ?_
+              refine ⟨by simp [hlen2], fun hsa_lt id hm =>
+                (List.mem_cons.mp hm).elim
+                  (fun he => he ▸ Nat.lt_of_lt_of_le (hsa_lt sidx id1 hid1) pr2.nextId_le)
+                  (hmem2 hsa_lt id), ?_⟩
+              intro k' loc' ty' id' hlk hidk
+              cases k' with
+              | zero =>
+                simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at hlk hidk
+                rcases hlk with ⟨rfl, rfl⟩; subst hidk
+                exact ⟨id1, hid1, rfl⟩
+              | succ k'' =>
+                simp only [List.getElem?_cons_succ] at hlk hidk
+                exact hloc2 k'' loc' ty' id' hlk hidk
+      | slot _ => simp [hget] at h
       | vreg vidx =>
+        simp only [hget] at h
         cases ty with
         | i32 | i64 | flags => cases hty_ok
         | v128 =>
@@ -290,7 +598,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
           let p3 := p2.2.emit1 .fmovDFrom64 p1.1
           let p4 := p3.2.emit2 .fmovHiDFrom64 p3.1 p2.1
           simp only [bind, Option.bind] at h
-          cases hrest : liftReadLocList lay p4.2 rest with
+          cases hrest : liftReadLocList lay p4.2 rest stackArgs with
           | none => simp [p1, p2, p3, p4, hrest] at h
           | some prest =>
             rcases prest with ⟨restIds, st2⟩
@@ -369,7 +677,8 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
             have hv2 : envGet env2 (toDeBruijn st2.nextId p4.1) = .v128 (rb.readVReg128 vidx) := by
               rw [hpres12 p4.1 hid1, hval1]
             refine ⟨by simp [hlen2],
-              fun id hm => (List.mem_cons.mp hm).elim (fun he => he ▸ hid1') (hmem2 id), ?_⟩
+              fun hsa_lt id hm => (List.mem_cons.mp hm).elim (fun he => he ▸ hid1')
+                (hmem2 (fun s i hg => Nat.lt_of_lt_of_le (hsa_lt s i hg) pr1.nextId_le) id), ?_⟩
             intro k loc' ty' id' hlk hidk
             cases k with
             | zero =>
@@ -380,13 +689,14 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
               simp only [List.getElem?_cons_succ] at hlk hidk
               exact ssaLocValOk_slots_congr pr1.slots_eq (hloc2 k' loc' ty' id' hlk hidk)
       | gpr idx =>
+        simp only [hget] at h
         cases ty with
         | i32 | v128 | flags => cases hty_ok
         | i64 =>
           by_cases hlt31 : idx.toNat < 31
           · simp only [hlt31, ↓reduceIte, bind, Option.bind] at h
             let p1 := st.pushOp .undef64
-            cases hrest : liftReadLocList lay p1.2 rest with
+            cases hrest : liftReadLocList lay p1.2 rest stackArgs with
             | none => simp [p1, hrest] at h
             | some p2 =>
               rcases p2 with ⟨restIds, st2⟩; simp only [p1, hrest, Option.some.injEq] at h
@@ -410,7 +720,8 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
               have hv2 : envGet env2 (toDeBruijn st2.nextId p1.1) = .i64 (rb.readReg64 (.gpr idx)) := by
                 rw [hpres12 p1.1 hid1, hval1]
               refine ⟨by simp [hlen2],
-                fun id hm => (List.mem_cons.mp hm).elim (fun he => he ▸ hid1') (hmem2 id), ?_⟩
+                fun hsa_lt id hm => (List.mem_cons.mp hm).elim (fun he => he ▸ hid1')
+                  (hmem2 (fun s i hg => Nat.lt_of_lt_of_le (hsa_lt s i hg) pr1.nextId_le) id), ?_⟩
               intro k loc' ty' id' hlk hidk
               cases k with
               | zero =>
@@ -422,9 +733,10 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
                 exact ssaLocValOk_slots_congr pr1.slots_eq (hloc2 k' loc' ty' id' hlk hidk)
           · simp [hlt31] at h
     | some sv =>
-      simp only [hget, bind, Option.bind] at h
       cases loc with
+      | stackArg _ => simp [FnLiftState.getLoc] at hget
       | vreg vidx =>
+        simp only [hget, bind, Option.bind] at h
         cases ty with
         | i32 | i64 | flags => cases hty_ok
         | v128 =>
@@ -435,7 +747,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
             simp only [hvg, Option.map_some, Option.some.injEq] at hget
             subst hget
             dsimp only at h
-            cases hrest : liftReadLocList lay st rest with
+            cases hrest : liftReadLocList lay st rest stackArgs with
             | none => simp [hrest] at h
             | some p2 =>
               rcases p2 with ⟨restIds, st2⟩; simp only [hrest, Option.some.injEq] at h
@@ -454,7 +766,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
                   have hv2 : envGet env2 (toDeBruijn st2.nextId id1) = .v128 (rb.readVReg128 vidx) := by
                     rw [hpres02 id1 hid1, hv1]
                   refine ⟨env2, hrel2, hpres02, ⟨by simp [hlen2],
-                    fun id hm => (List.mem_cons.mp hm).elim (fun he => he ▸ hid1') (hmem2 id), ?_⟩, hk⟩
+                    fun hsa_lt id hm => (List.mem_cons.mp hm).elim (fun he => he ▸ hid1') (hmem2 hsa_lt id), ?_⟩, hk⟩
                   intro k' loc' ty' id' hlk hidk
                   cases k' with
                   | zero =>
@@ -465,6 +777,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
                     simp only [List.getElem?_cons_succ] at hlk hidk
                     exact hloc2 k'' loc' ty' id' hlk hidk }
       | gpr idx =>
+        simp only [hget, bind, Option.bind] at h
         cases ty with
         | i32 | v128 | flags => cases hty_ok
         | i64 =>
@@ -473,12 +786,11 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
           | none => simp [hmat] at h
           | some p1 =>
             rcases p1 with ⟨id1, st1⟩; simp only [hmat] at h
-            cases hrest : liftReadLocList lay st1 rest with
+            cases hrest : liftReadLocList lay st1 rest stackArgs with
             | none => simp [hrest] at h
             | some p2 =>
               rcases p2 with ⟨restIds, st2⟩; simp only [hrest, Option.some.injEq] at h
               obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
-              have pr2 := ih (fun p hp => hall64 p (List.mem_cons_of_mem _ hp)) hrest
               have hlt31 : idx.toNat < 31 := by
                 unfold FnLiftState.getLoc at hget
                 by_cases h31 : idx.toNat < 31
@@ -490,12 +802,14 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
               have pr1 := (materialize64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb)
                 (v := rb.readReg64 (.gpr idx)) hvalid hmat
                 (fun _ _ hrel => hrel.gpr_ok idx sv hlt31 hgpr)).atBase atomBase
+              have pr2 := ih (fun p hp => hall64 p (List.mem_cons_of_mem _ hp)) hrest
               refine (pr1.bind pr2).map fun env2 ⟨⟨env1, ⟨hid1, hval1⟩, hpres12⟩, ⟨hlen2, hmem2, hloc2⟩⟩ => ?_
               have hid1' : id1 < st2.nextId := Nat.lt_of_lt_of_le hid1 pr2.nextId_le
               have hv2 : envGet env2 (toDeBruijn st2.nextId id1) = .i64 (rb.readReg64 (.gpr idx)) := by
                 rw [hpres12 id1 hid1, hval1]
               refine ⟨by simp [hlen2],
-                fun id hm => (List.mem_cons.mp hm).elim (fun he => he ▸ hid1') (hmem2 id), ?_⟩
+                fun hsa_lt id hm => (List.mem_cons.mp hm).elim (fun he => he ▸ hid1')
+                  (hmem2 (fun s i hg => Nat.lt_of_lt_of_le (hsa_lt s i hg) pr1.nextId_le) id), ?_⟩
               intro k loc' ty' id' hlk hidk
               cases k with
               | zero =>
@@ -506,6 +820,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
                 simp only [List.getElem?_cons_succ] at hlk hidk
                 exact ssaLocValOk_slots_congr pr1.slots_eq (hloc2 k' loc' ty' id' hlk hidk)
       | slot sid =>
+        simp only [hget, bind, Option.bind] at h
         cases ty with
         | v128 | flags => cases hty_ok
         | i32 =>
@@ -517,7 +832,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
             | i64 | v128 | flags => simp at h
             | i32 =>
               dsimp only at h
-              cases hrest : liftReadLocList lay st rest with
+              cases hrest : liftReadLocList lay st rest stackArgs with
               | none => simp [hrest] at h
               | some p2 =>
                 rcases p2 with ⟨restIds, st2⟩; simp only [hrest, Option.some.injEq] at h
@@ -535,7 +850,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
                     obtain ⟨env2, hrel2, hpres02, ⟨hlen2, hmem2, hloc2⟩, hk⟩ := pr2.run env P rest k hrel hwp
                     have hid1' : id1 < st2.nextId := Nat.lt_of_lt_of_le hid1 pr2.nextId_le
                     refine ⟨env2, hrel2, hpres02, ⟨by simp [hlen2],
-                      fun id hm => (List.mem_cons.mp hm).elim (fun he => he ▸ hid1') (hmem2 id), ?_⟩, hk⟩
+                      fun hsa_lt id hm => (List.mem_cons.mp hm).elim (fun he => he ▸ hid1') (hmem2 hsa_lt id), ?_⟩, hk⟩
                     intro k' loc' ty' id' hlk hidk
                     cases k' with
                     | zero =>
@@ -550,7 +865,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
           have hnon32 : ∀ id, sv ≠ .ssa id .i32 := by
             intro id heq; subst heq; simp at h
           have h' : (do let (id1, st1) ← materialize64 lay st sv
-                        let (restIds, st2) ← liftReadLocList lay st1 rest
+                        let (restIds, st2) ← liftReadLocList lay st1 rest stackArgs
                         some (id1 :: restIds, st2)) = some (ids, st') := by
             cases sv with
             | entrySp _ | savedCallee _ | savedD _ | symPage _ _ _ | gotPage _ _ | codeAnchor _ | codeTarget _ _ _ => exact h
@@ -562,15 +877,15 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
           | none => simp [hmat] at h'
           | some p1 =>
             rcases p1 with ⟨id1, st1⟩; simp only [hmat, bind, Option.bind] at h'
-            cases hrest : liftReadLocList lay st1 rest with
+            cases hrest : liftReadLocList lay st1 rest stackArgs with
             | none => simp [hrest] at h'
             | some p2 =>
               rcases p2 with ⟨restIds, st2⟩; simp only [hrest, Option.some.injEq] at h'
               obtain ⟨rfl, rfl⟩ := Prod.mk.inj h'
-              have pr2 := ih (fun p hp => hall64 p (List.mem_cons_of_mem _ hp)) hrest
               have hsl : (st.slots[sid]?).join = some sv := hget
               have pr1 := materialize64_any_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) (atomBase := atomBase) hvalid hmat
                 (fun _ hrel => hrel.slots_wf sid sv hsl)
+              have pr2 := ih (fun p hp => hall64 p (List.mem_cons_of_mem _ hp)) hrest
               refine {
                 delta := (pr1.bind pr2).delta
                 revOps_eq := (pr1.bind pr2).revOps_eq
@@ -584,7 +899,8 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
                   have hwf_sv : symValWf st.nextId sv := hrel.slots_wf sid sv hsl
                   have hwf_sv1 : symValWf st1.nextId sv := symValWf_mono pr1.nextId_le hwf_sv
                   refine ⟨env2, hrel2, hpres02, ⟨by simp [hlen2],
-                    fun id hm => (List.mem_cons.mp hm).elim (fun he => he ▸ hid1') (hmem2 id), ?_⟩, hk⟩
+                    fun hsa_lt id hm => (List.mem_cons.mp hm).elim (fun he => he ▸ hid1')
+                      (hmem2 (fun s i hg => Nat.lt_of_lt_of_le (hsa_lt s i hg) pr1.nextId_le) id), ?_⟩, hk⟩
                   intro k' loc' ty' id' hlk hidk
                   cases k' with
                   | zero =>
@@ -600,21 +916,27 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
 
 /-- **Edge Transition Pure Run (`liftFnJumpArgs_run`)**:
     verifies edge agreement against target `bin`, produces `FnStateRel` for the target's
-    initialized `stTgt`, AND proves the `|==>` transition on `framePrivateOwn`. -/
+    initialized `stTgt`, proves the `|==>` transition on `framePrivateOwn`, AND preserves
+    `StackArgsRel` across the edge. -/
 noncomputable def liftFnJumpArgs_run {pl : LinkPlacement} {hints : FnHints} {callees : CalleeEnv}
     {rb0 : MachineRegs} {atomBase : BitVec 64} {st st1 : FnLiftState} {rb : MachineRegs}
-    {bid : Nat} {dArgs : List Nat}
+    {bid : Nat} {dArgs : List Nat} {stackArgs : List (Option Nat)}
     (hvalid : hints.layout.checkValid = true)
     (hall64 : hints.allBlockIn64 = true)
-    (h : liftFnJumpArgs hints st bid = some (dArgs, st1)) :
+    (h : liftFnJumpArgs hints st bid stackArgs = some (dArgs, st1)) :
     FnPureRunAt pl hints.layout callees rb0 atomBase st st1 rb (fun env1 =>
       ∃ bin, hints.blockIns[bid]? = some bin ∧
-        (∀ d ∈ dArgs, d < st1.nextId) ∧
+        ((∀ (sidx id : Nat), (stackArgs[sidx]?).join = some id → id < st.nextId) →
+          ∀ d ∈ dArgs, d < st1.nextId) ∧
         ∀ (stTgt : FnLiftState) (paramTys : List Ty),
           initFnBlockState hints.layout bin = some (stTgt, paramTys) →
           FnStateRel pl hints.layout rb0 stTgt (envGetList env1 dArgs).reverse rb atomBase ∧
           (framePrivateOwn pl hints.layout rb0 env1 st1.nextId st1.slots atomBase ⊢
-            |==> framePrivateOwn pl hints.layout rb0 (envGetList env1 dArgs).reverse stTgt.nextId stTgt.slots atomBase)) := by
+            |==> framePrivateOwn pl hints.layout rb0 (envGetList env1 dArgs).reverse stTgt.nextId stTgt.slots atomBase) ∧
+          (∀ (stackVals : List (BitVec 64)) (stTgtSA : List (Option Nat)),
+            StackArgsRel hints.layout stackVals stackArgs st1.nextId env1 →
+            blockStackArgs hints.layout bin = some stTgtSA →
+            StackArgsRel hints.layout stackVals stTgtSA stTgt.nextId (envGetList env1 dArgs).reverse)) := by
   unfold liftFnJumpArgs at h
   cases hbin : hints.blockIns[bid]? with
   | none => simp [hbin] at h
@@ -644,19 +966,18 @@ noncomputable def liftFnJumpArgs_run {pl : LinkPlacement} {hints : FnHints} {cal
           have h2 := h1 p hp
           rcases p with ⟨l, t⟩
           cases l <;> cases t <;> simp [locFullWidthTy] at h2 ⊢
-        cases hr : liftReadLocList hints.layout st bin.ssaLocs with
+        cases hr : liftReadLocList hints.layout st bin.ssaLocs stackArgs with
         | none => simp [hr] at h
         | some p =>
           rcases p with ⟨ssaIds, stA⟩; simp only [hr] at h
           have pr := liftReadLocList_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) (atomBase := atomBase) hvalid hbin64 hr
           have hsym_spec := checkSymLocs_spec hsym
-          -- helper building target FnStateRel + framePrivateOwn transition once `dArgs` and `st1` are fixed
+          -- helper building target FnStateRel + framePrivateOwn transition + StackArgsRel once `dArgs` and `st1` are fixed
           have hbuild : ∀ (env1 : List Val) (dArgs0 : List Nat),
               FnStateRel pl hints.layout rb0 stA env1 rb atomBase →
               ssaIds.length = bin.ssaLocs.length →
-              (∀ id ∈ ssaIds, id < stA.nextId) →
               (∀ (k : Nat) (loc : Loc) (ty : Ty) (id : Nat), bin.ssaLocs[k]? = some (loc, ty) → ssaIds[k]? = some id →
-                ssaLocValOk pl rb0 rb st env1 stA.nextId loc ty (envGet env1 (toDeBruijn stA.nextId id)) atomBase) →
+                ssaLocValOk pl rb0 rb st env1 stA.nextId loc ty (envGet env1 (toDeBruijn stA.nextId id)) atomBase stackArgs) →
               (∀ (id : Nat), id < st.nextId →
                 envGet env1 (toDeBruijn stA.nextId id) = envGet env1 (toDeBruijn stA.nextId id)) →
               (if bin.hasFlags then
@@ -673,8 +994,12 @@ noncomputable def liftFnJumpArgs_run {pl : LinkPlacement} {hints : FnHints} {cal
                   initFnBlockState hints.layout bin = some (stTgt, paramTys) →
                   FnStateRel pl hints.layout rb0 stTgt (envGetList env1 dArgs0).reverse rb atomBase ∧
                   (framePrivateOwn pl hints.layout rb0 env1 stA.nextId stA.slots atomBase ⊢
-                    |==> framePrivateOwn pl hints.layout rb0 (envGetList env1 dArgs0).reverse stTgt.nextId stTgt.slots atomBase)) := by
-            intro env1 dArgs0 hrelA hlen_ids _hmem_ids hloc_ok _ hdArgs_spec env0 hrel0 stTgt paramTys hinit
+                    |==> framePrivateOwn pl hints.layout rb0 (envGetList env1 dArgs0).reverse stTgt.nextId stTgt.slots atomBase) ∧
+                  (∀ (stackVals : List (BitVec 64)) (stTgtSA : List (Option Nat)),
+                    StackArgsRel hints.layout stackVals stackArgs stA.nextId env1 →
+                    blockStackArgs hints.layout bin = some stTgtSA →
+                    StackArgsRel hints.layout stackVals stTgtSA stTgt.nextId (envGetList env1 dArgs0).reverse)) := by
+            intro env1 dArgs0 hrelA hlen_ids hloc_ok _ hdArgs_spec env0 hrel0 stTgt paramTys hinit
             obtain ⟨hdT, hvdT, hspT, hspLo, hspHi, hspAl, hslLenT, _, hflNext, hgprT, hvregT, hslotT⟩ :=
               initFnBlockState_spec hinit
             let targetArgs := envGetList env1 dArgs0
@@ -826,7 +1151,26 @@ noncomputable def liftFnJumpArgs_run {pl : LinkPlacement} {hints : FnHints} {cal
                         rw [hrev_k]; exact hdenSrc v hdv
                       exact pure_sepConj_intro_left hdenT Entails.rfl
                     · simp [slotOwn, hw]; exact Entails.rfl
-            exact ⟨hrelTgt, hbupd⟩
+            have hsaTgt : ∀ (stackVals : List (BitVec 64)) (stTgtSA : List (Option Nat)),
+                StackArgsRel hints.layout stackVals stackArgs stA.nextId env1 →
+                blockStackArgs hints.layout bin = some stTgtSA →
+                StackArgsRel hints.layout stackVals stTgtSA stTgt.nextId targetArgs.reverse := by
+              intro stackVals stTgtSA hsa1 hba
+              obtain ⟨hlen_sa, hok_sa⟩ := blockStackArgs_spec hba
+              refine ⟨hlen_sa, fun sidx id hget => ?_⟩
+              obtain ⟨k, hk, hgetk, hid_eq⟩ := hok_sa sidx id hget
+              subst hid_eq
+              have hkid : id < ssaIds.length := by omega
+              have hsrc : ssaIds[id]? = some ssaIds[id] := List.getElem?_eq_getElem hkid
+              obtain ⟨idSrc, hsrcSA, hvalEq⟩ := hloc_ok id (.stackArg sidx) .i64 ssaIds[id] hgetk hsrc
+              obtain ⟨_, v, hv_get, henvSrc⟩ := hsa1.ok sidx idSrc hsrcSA
+              have hta_k := hget_ssa id ssaIds[id] hsrc
+              have hrev_k := envGet_reverse_of_getElem?' targetArgs id _ hta_k
+              rw [hta_len] at hrev_k
+              refine ⟨hk_lt_next id hk, v, hv_get, ?_⟩
+              dsimp only [toDeBruijn] at hrev_k ⊢
+              exact hrev_k.trans (hvalEq.trans henvSrc)
+            exact ⟨hrelTgt, hbupd, hsaTgt⟩
           by_cases hfl : bin.hasFlags = true
           · simp only [hfl, ↓reduceIte] at h
             cases hstf : stA.flags with
@@ -840,14 +1184,14 @@ noncomputable def liftFnJumpArgs_run {pl : LinkPlacement} {hints : FnHints} {cal
                 pr.run env0 P rest k hrel0 hwp
               obtain ⟨hfid_lt, hfeq⟩ := hrel1.flags_ok fid hstf
               refine ⟨env1, hrel1, hpres01, ⟨bin, rfl, ?_, ?_⟩, hk⟩
-              · intro d hd
+              · intro hsa_lt d hd
                 simp only [List.mem_map] at hd
                 rcases hd with ⟨id, hm, rfl⟩
                 rcases List.mem_append.mp hm with hm1 | hm2
-                · have := hmem_ids id hm1; unfold toDeBruijn; omega
+                · have := hmem_ids hsa_lt id hm1; unfold toDeBruijn; omega
                 · simp only [List.mem_singleton] at hm2; subst hm2; unfold toDeBruijn; omega
               · refine hbuild env1 ((ssaIds ++ [fid]).map (toDeBruijn stA.nextId)) hrel1
-                  hlen_ids hmem_ids hloc_ok (fun _ _ => rfl) ?_ env0 hrel0
+                  hlen_ids hloc_ok (fun _ _ => rfl) ?_ env0 hrel0
                 simp only [hfl, ↓reduceIte]
                 refine ⟨by simp [hlen_ids], fun k' id' hk' => ?_, ?_⟩
                 · have hklt : k' < ssaIds.length := (List.getElem?_eq_some_iff.mp hk').1
@@ -868,12 +1212,12 @@ noncomputable def liftFnJumpArgs_run {pl : LinkPlacement} {hints : FnHints} {cal
             obtain ⟨env1, hrel1, hpres01, ⟨hlen_ids, hmem_ids, hloc_ok⟩, hk⟩ :=
               pr.run env0 P rest k hrel0 hwp
             refine ⟨env1, hrel1, hpres01, ⟨bin, rfl, ?_, ?_⟩, hk⟩
-            · intro d hd
+            · intro hsa_lt d hd
               simp only [List.mem_map] at hd
               rcases hd with ⟨id, hm, rfl⟩
-              have := hmem_ids id hm; unfold toDeBruijn; omega
+              have := hmem_ids hsa_lt id hm; unfold toDeBruijn; omega
             · refine hbuild env1 (ssaIds.map (toDeBruijn stA.nextId)) hrel1
-                hlen_ids hmem_ids hloc_ok (fun _ _ => rfl) ?_ env0 hrel0
+                hlen_ids hloc_ok (fun _ _ => rfl) ?_ env0 hrel0
               simp only [hflf, Bool.false_eq_true, ↓reduceIte]
               refine ⟨by simp [hlen_ids], fun k' id' hk' => ?_⟩
               have hmap : (ssaIds.map (toDeBruijn stA.nextId))[k']? = some (toDeBruijn stA.nextId id') := by

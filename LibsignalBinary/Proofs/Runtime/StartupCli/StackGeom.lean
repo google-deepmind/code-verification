@@ -28,7 +28,7 @@ namespace LibsignalBinary.Proofs.Runtime.StartupCli.StackGeom
 open Arm64 ProofLib
 open Arm64.Process (ProcessInputs AuxvValid alignUp16 packCStringList argBytes argLimit
   ARG_MAX STK_LIM STACK_BASE_MIN TASK_SIZE)
-open Carbon.Process (platformCStringBytes execveStackBaseNat execveStackBase scanAuxvPairs
+open AtomSep.Process (platformCStringBytes execveStackBaseNat execveStackBase scanAuxvPairs
   scanAuxvPairs_of_not_mem scanAuxvPairs_of_mem_pairwise)
 open LibsignalBinary.Proofs.Runtime.StartupCli.Defs (
   cstrTotalBytes cstrFlatBytes cstrAddrsFrom
@@ -152,7 +152,7 @@ theorem length_flatMap_bytesLE8 (ws : List (BitVec 64)) :
   induction ws with
   | nil => rfl
   | cons w ws ih =>
-    simp only [List.flatMap_cons, List.length_append, List.length_cons, Carbon.Pure.bytesLE_length, ih]; omega
+    simp only [List.flatMap_cons, List.length_append, List.length_cons, AtomSep.Pure.bytesLE_length, ih]; omega
 
 theorem length_transparentTableWords (inputs : ProcessInputs)
     (phdrAddr : BitVec 64) (phent phnum : Nat) (entryAddr : BitVec 64) :

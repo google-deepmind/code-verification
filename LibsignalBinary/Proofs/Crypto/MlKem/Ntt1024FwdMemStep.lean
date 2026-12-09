@@ -36,9 +36,9 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdMemStep
 open Lean Meta
 open Arm64 (Instr Reg VReg AddrMode SimdMemSize MemWidth RegWidth ConditionHolds
   leBytes16 leBytes32 leBytes64 leBytes128)
-open Carbon (Dfrac SepProp sepConj emp Reaches regsOwn MachineRegs SimdRegs ptsTo
+open AtomSep (Dfrac SepProp sepConj emp Reaches regsOwn MachineRegs SimdRegs ptsTo
   checkMemSPAligned evalAddrModePure applyAddrWritebackPure)
-open Carbon.ObjLink (CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtomLoaded)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Step (
   extractBoolLit? mkRbVHelper mkRbGHelper
 )
@@ -140,8 +140,8 @@ partial def canonBv64Addr (e : Expr) : MetaM (Expr × UInt64 × Expr) := do
       let lhs := ec.getArg! 4; let dE := ec.getArg! 5
       let (root, c1, h1) ← canonBv64Addr lhs
       let c2 : UInt64 := c1 + d.toUInt64
-      let c1E := Carbon.SymExecImpl.mkBv64OfNat c1.toNat
-      let c2E := Carbon.SymExecImpl.mkBv64OfNat c2.toNat
+      let c1E := AtomSep.SymExecImpl.mkBv64OfNat c1.toNat
+      let c2E := AtomSep.SymExecImpl.mkBv64OfNat c2.toNat
       let hc ← mkExpectedTypeHint (← mkEqRefl c2E) (← mkEq (← mkAppM ``HAdd.hAdd #[c1E, dE]) c2E)
       let hRaw := mkAppN (mkConst ``add_assoc_bv64) #[lhs, root, c1E, dE, c2E, h1, hc]
       return (root, c2, ← mkExpectedTypeHint hRaw (← mkEq e (← mkAppM ``HAdd.hAdd #[root, c2E])))
@@ -150,23 +150,23 @@ partial def canonBv64Addr (e : Expr) : MetaM (Expr × UInt64 × Expr) := do
       let lhs := ec.getArg! 4; let dE := ec.getArg! 5
       let (root, c1, h1) ← canonBv64Addr lhs
       let c2 : UInt64 := c1 - d.toUInt64
-      let c1E := Carbon.SymExecImpl.mkBv64OfNat c1.toNat
-      let c2E := Carbon.SymExecImpl.mkBv64OfNat c2.toNat
+      let c1E := AtomSep.SymExecImpl.mkBv64OfNat c1.toNat
+      let c2E := AtomSep.SymExecImpl.mkBv64OfNat c2.toNat
       let hc ← mkExpectedTypeHint (← mkEqRefl c2E) (← mkEq (← mkAppM ``HSub.hSub #[c1E, dE]) c2E)
       let hRaw := mkAppN (mkConst ``sub_lit_bv64) #[lhs, root, c1E, dE, c2E, h1, hc]
       return (root, c2, ← mkExpectedTypeHint hRaw (← mkEq e (← mkAppM ``HAdd.hAdd #[root, c2E])))
-  let rhs0 ← mkAppM ``HAdd.hAdd #[ec, Carbon.SymExecImpl.mkBv64OfNat 0]
+  let rhs0 ← mkAppM ``HAdd.hAdd #[ec, AtomSep.SymExecImpl.mkBv64OfNat 0]
   return (ec, 0, ← mkExpectedTypeHint (mkApp (mkConst ``add_zero_bv64) ec) (← mkEq e rhs0))
 
 def mkCleanAddrExpr (e : Expr) : MetaM (Expr × Expr) := do
   if let some (64, v) ← evalGroundBvM? e then
-    let clean := Carbon.SymExecImpl.mkBv64OfNat v
+    let clean := AtomSep.SymExecImpl.mkBv64OfNat v
     return (clean, ← mkExpectedTypeHint (← mkEqRefl clean) (← mkEq e clean))
   let (root, off, h) ← canonBv64Addr e
   if off == 0 then
     let h0 := mkApp (mkConst ``BitVec.add_zero) (mkNatLit 64) |>.app root
     return (root, ← mkEqTrans h h0)
-  let clean ← mkAppM ``HAdd.hAdd #[root, Carbon.SymExecImpl.mkBv64OfNat off.toNat]
+  let clean ← mkAppM ``HAdd.hAdd #[root, AtomSep.SymExecImpl.mkBv64OfNat off.toNat]
   return (clean, h)
 
 def evalFastSymGpr? (pcCanon instExpr ic rbExpr : Expr) (f34 sv32 : Array Expr) :
@@ -174,7 +174,7 @@ def evalFastSymGpr? (pcCanon instExpr ic rbExpr : Expr) (f34 sv32 : Array Expr) 
   let mkRbG := mkRbGHelper rbExpr f34 sv32
   let readReg64Opt (rE : Expr) : Option Expr :=
     match extractGprIdx? rE with
-    | some none => some (Carbon.SymExecImpl.mkBv64OfNat 0)
+    | some none => some (AtomSep.SymExecImpl.mkBv64OfNat 0)
     | some (some i) => some f34[i]!
     | none => none
   if ic.isAppOfArity ``Arm64.Instr.logicalShift 7 then
@@ -200,13 +200,13 @@ def evalFastSymGpr? (pcCanon instExpr ic rbExpr : Expr) (f34 sv32 : Array Expr) 
     let some hw := evalNatOpt? (ic.getArg! 4) | return none
     if opC.isConstOf ``Arm64.MoveWideOp.MOVZ then
       let mask := if wC.isConstOf ``Arm64.RegWidth.W32 then 0xffffffff else (2 ^ 64 - 1)
-      let rbNext := mkRbG dIdx (Carbon.SymExecImpl.mkBv64OfNat ((imm16 <<< hw) &&& mask))
-      let nextPc ← mkAppM ``HAdd.hAdd #[pcCanon, Carbon.SymExecImpl.mkBv64OfNat 4]
-      let pairTy := mkApp2 (mkConst ``Prod [0, 0]) Carbon.SymExecImpl.bv64Type (mkConst ``MachineRegs)
+      let rbNext := mkRbG dIdx (AtomSep.SymExecImpl.mkBv64OfNat ((imm16 <<< hw) &&& mask))
+      let nextPc ← mkAppM ``HAdd.hAdd #[pcCanon, AtomSep.SymExecImpl.mkBv64OfNat 4]
+      let pairTy := mkApp2 (mkConst ``Prod [0, 0]) AtomSep.SymExecImpl.bv64Type (mkConst ``MachineRegs)
       let rhs := mkApp2 (mkConst ``Option.some [0]) pairTy
-        (mkApp4 (mkConst ``Prod.mk [0, 0]) Carbon.SymExecImpl.bv64Type (mkConst ``MachineRegs)
+        (mkApp4 (mkConst ``Prod.mk [0, 0]) AtomSep.SymExecImpl.bv64Type (mkConst ``MachineRegs)
           nextPc rbNext)
-      let lhs := mkApp3 (mkConst ``Carbon.evalPureInstr?) pcCanon instExpr rbExpr
+      let lhs := mkApp3 (mkConst ``AtomSep.evalPureInstr?) pcCanon instExpr rbExpr
       let hEval ← mkExpectedTypeHint (← mkEqRefl rhs) (← mkEq lhs rhs)
       return some (rbNext, hEval)
     return none
@@ -221,11 +221,11 @@ def evalFastSymGpr? (pcCanon instExpr ic rbExpr : Expr) (f34 sv32 : Array Expr) 
       let some (12, imm12) := evalGroundBv? imm12E | return none
       let some sh := extractBoolLit? shE | return none
       let immVal := if sh then imm12 <<< 12 else imm12
-      let rawSum ← mkAppM ``HAdd.hAdd #[nVal, Carbon.SymExecImpl.mkBv64OfNat immVal]
+      let rawSum ← mkAppM ``HAdd.hAdd #[nVal, AtomSep.SymExecImpl.mkBv64OfNat immVal]
       let (cleanSum, hClean) ← mkCleanAddrExpr rawSum
       let zextImm := mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 12) (mkNatLit 64) imm12E
       let shZext ← mkAppM ``HShiftLeft.hShiftLeft #[zextImm, mkNatLit 12]
-      let iteImm ← mkAppOptM ``ite #[Carbon.SymExecImpl.bv64Type,
+      let iteImm ← mkAppOptM ``ite #[AtomSep.SymExecImpl.bv64Type,
         ← mkEq shE (toExpr true), none, shZext, zextImm]
       let lhsSum ← mkAppM ``HAdd.hAdd #[mkApp2 (mkConst ``MachineRegs.readReg64) rbExpr rn, iteImm]
       let hRes ← mkExpectedTypeHint hClean (← mkEq lhsSum cleanSum)
@@ -245,7 +245,7 @@ def evalFastSymGpr? (pcCanon instExpr ic rbExpr : Expr) (f34 sv32 : Array Expr) 
       let some mVal := readReg64Opt rm | return none
       let some amt := evalNatOpt? amtE | return none
       let some (64, mv) ← evalGroundBvM? mVal | return none
-      let shLit := Carbon.SymExecImpl.mkBv64OfNat ((mv <<< (amt % 64)) % (2 ^ 64))
+      let shLit := AtomSep.SymExecImpl.mkBv64OfNat ((mv <<< (amt % 64)) % (2 ^ 64))
       let rawSum ← mkAppM ``HAdd.hAdd #[nVal, shLit]
       let (cleanSum, hClean) ← mkCleanAddrExpr rawSum
       let rmSh := mkApp3 (mkConst ``Arm64.shift64)
@@ -265,12 +265,12 @@ def evalFastSymGpr? (pcCanon instExpr ic rbExpr : Expr) (f34 sv32 : Array Expr) 
       let some (64, mv) ← evalGroundBvM? maskE | return none
       let resNat :=
         if wC.isConstOf ``Arm64.RegWidth.W32 then (nv ||| mv) &&& 0xffffffff else (nv ||| mv) % (2 ^ 64)
-      let rbNext := mkRbG dIdx (Carbon.SymExecImpl.mkBv64OfNat resNat)
-      let nextPc ← mkAppM ``HAdd.hAdd #[pcCanon, Carbon.SymExecImpl.mkBv64OfNat 4]
-      let pairTy := mkApp2 (mkConst ``Prod [0, 0]) Carbon.SymExecImpl.bv64Type (mkConst ``MachineRegs)
+      let rbNext := mkRbG dIdx (AtomSep.SymExecImpl.mkBv64OfNat resNat)
+      let nextPc ← mkAppM ``HAdd.hAdd #[pcCanon, AtomSep.SymExecImpl.mkBv64OfNat 4]
+      let pairTy := mkApp2 (mkConst ``Prod [0, 0]) AtomSep.SymExecImpl.bv64Type (mkConst ``MachineRegs)
       let rhs := mkApp2 (mkConst ``Option.some [0]) pairTy
-        (mkApp4 (mkConst ``Prod.mk [0, 0]) Carbon.SymExecImpl.bv64Type (mkConst ``MachineRegs) nextPc rbNext)
-      let lhs := mkApp3 (mkConst ``Carbon.evalPureInstr?) pcCanon instExpr rbExpr
+        (mkApp4 (mkConst ``Prod.mk [0, 0]) AtomSep.SymExecImpl.bv64Type (mkConst ``MachineRegs) nextPc rbNext)
+      let lhs := mkApp3 (mkConst ``AtomSep.evalPureInstr?) pcCanon instExpr rbExpr
       return some (rbNext, ← mkExpectedTypeHint (← mkEqRefl rhs) (← mkEq lhs rhs))
     return none
   else return none
@@ -356,7 +356,7 @@ partial def rwPtsTo1InTail? (cur targetRoot : Expr) (targetOff : UInt64)
     unless payload.isAppOfArity expectFn 1 do return none
     let val := payload.getArg! 0; let (pRoot, pOff, hPts) ← canonBv64Addr ptsAddr
     unless pOff == targetOff && pRoot.cleanupAnnotations == targetRoot.cleanupAnnotations do return none
-    let empE := mkConst ``Carbon.emp
+    let empE := mkConst ``AtomSep.emp
     let hIn ← mkExpectedTypeHint (mkApp (mkConst ``pull_sep_here_last) work)
       (← mkEq cur (mkApp2 (mkConst ``sepConj) work empE))
     match newVal? with
@@ -401,7 +401,7 @@ partial def rwAdjPair128InTail? (cur : Expr) (targetRoot : Expr) (off1 off2 : UI
       if dq1.cleanupAnnotations == dq2.cleanupAnnotations then
         let new1 := mkApp3 (mkConst ``ptsTo) pa1 dq1 (mkApp (mkConst ``leBytes128) v1New)
         let new2 := mkApp3 (mkConst ``ptsTo) pa2 dq1 (mkApp (mkConst ``leBytes128) v2New)
-        let empE := mkConst ``Carbon.emp
+        let empE := mkConst ``AtomSep.emp
         let rOut := mkApp2 (mkConst ``sepConj) new1 new2
         let hIn ← mkExpectedTypeHint (mkApp2 (mkConst ``pull_pair_here_last) lhs rhsW)
           (← mkEq cur (mkApp2 (mkConst ``sepConj) lhs (mkApp2 (mkConst ``sepConj) rhsW empE)))
@@ -476,7 +476,7 @@ def evalAddrModeFast? (addrMode rbC : Expr) (f34 sv32 : Array Expr) :
   let ac := (← whnf addrMode).cleanupAnnotations
   let readReg64Opt (rE : Expr) : Option Expr :=
     match extractGprIdx? rE with
-    | some none => some (Carbon.SymExecImpl.mkBv64OfNat 0)
+    | some none => some (AtomSep.SymExecImpl.mkBv64OfNat 0)
     | some (some i) => some f34[i]!
     | none => none
   let amProj := mkApp2 (mkConst ``evalAddrModePure) rbC addrMode
@@ -523,7 +523,7 @@ def evalAddrModeFast? (addrMode rbC : Expr) (f34 sv32 : Array Expr) :
       else none
     let some ext := extOpt | return none
     let offV := (Arm64.extendVal .W64 (BitVec.ofNat 64 idxNat) ext amt).toNat
-    let ea ← mkAppM ``HAdd.hAdd #[baseVal, Carbon.SymExecImpl.mkBv64OfNat offV]
+    let ea ← mkAppM ``HAdd.hAdd #[baseVal, AtomSep.SymExecImpl.mkBv64OfNat offV]
     let hea ← mkExpectedTypeHint (← mkEqRefl ea) (← mkEq (mkProj ``Prod 0 amProj) ea)
     let hwb ← mkExpectedTypeHint (← mkEqRefl rbC) (← mkEq wbLhs rbC)
     return some (baseReg, ea, hea, rbC, hwb)
@@ -563,9 +563,9 @@ def tryFastMemOrBranchStep? (subGoal : MVarId) (onExit midPost : Expr)
           let tgtLit := mkNatLit tgtOff
           let hcond ← mkExpectedTypeHint (← mkEqRefl (toExpr true))
             (← mkEq (mkApp2 (mkConst ``ConditionHolds) condE (mkProj ``MachineRegs 32 rbC)) (toExpr true))
-          let tgtBv := Carbon.SymExecImpl.mkBv64OfNat tgtOff
+          let tgtBv := AtomSep.SymExecImpl.mkBv64OfNat tgtOff
           let htgt ← mkExpectedTypeHint (← mkEqRefl tgtBv)
-            (← mkEq (← mkAppM ``HAdd.hAdd #[Carbon.SymExecImpl.mkBv64OfNat curOff, deltaE]) tgtBv)
+            (← mkEq (← mkAppM ``HAdd.hAdd #[AtomSep.SymExecImpl.mkBv64OfNat curOff, deltaE]) tgtBv)
           let nextPre := mkApp2 (mkConst ``sepConj) ctxExpr (mkApp2 (mkConst ``sepConj) regOld rTail)
           let nextMVar ← mkFreshExprSyntheticOpaqueMVar
             (mkApp4 (mkConst ``Reaches) onExit (mkNextPc tgtOff) nextPre midPost) (← subGoal.getTag)
@@ -575,11 +575,11 @@ def tryFastMemOrBranchStep? (subGoal : MVarId) (onExit midPost : Expr)
               hw, hDecLit, hcond, htgt, nextMVar])
           return some nextMVar.mvarId!
         else if holds? == some false then
-          let nextPcAdd ← mkAppM ``HAdd.hAdd #[pcCur, Carbon.SymExecImpl.mkBv64OfNat 4]
-          let pairTy := mkApp2 (mkConst ``Prod [0, 0]) Carbon.SymExecImpl.bv64Type (mkConst ``MachineRegs)
+          let nextPcAdd ← mkAppM ``HAdd.hAdd #[pcCur, AtomSep.SymExecImpl.mkBv64OfNat 4]
+          let pairTy := mkApp2 (mkConst ``Prod [0, 0]) AtomSep.SymExecImpl.bv64Type (mkConst ``MachineRegs)
           let rhs := mkApp2 (mkConst ``Option.some [0]) pairTy
-            (mkApp4 (mkConst ``Prod.mk [0, 0]) Carbon.SymExecImpl.bv64Type (mkConst ``MachineRegs) nextPcAdd rbC)
-          let lhs := mkApp3 (mkConst ``Carbon.evalPureInstr?) pcCur instExpr rbC
+            (mkApp4 (mkConst ``Prod.mk [0, 0]) AtomSep.SymExecImpl.bv64Type (mkConst ``MachineRegs) nextPcAdd rbC)
+          let lhs := mkApp3 (mkConst ``AtomSep.evalPureInstr?) pcCur instExpr rbC
           let hEval ← mkExpectedTypeHint (← mkEqRefl rhs) (← mkEq lhs rhs)
           let hoff4 ← mkEqRefl off4Lit
           let nextPre := mkApp2 (mkConst ``sepConj) ctxExpr (mkApp2 (mkConst ``sepConj) regOld rTail)
@@ -598,7 +598,7 @@ def tryFastMemOrBranchStep? (subGoal : MVarId) (onExit midPost : Expr)
       let some (baseReg, ea, hea, rbWb, hwb) ← evalAddrModeFast? addrMode rbC f34 sv32 | return none
       let some hsp ← proveSpAlignedFast? instExpr rbC baseReg | return none
       let (eaRoot, eaOff, hEa) ← canonBv64Addr ea
-      let (fWb, svWb) := Carbon.SymExecImpl.extractMachineRegsFields rbWb
+      let (fWb, svWb) := AtomSep.SymExecImpl.extractMachineRegsFields rbWb
       let hw ← mkExpectedTypeHint (← mkEqRefl wLit) (← mkEq w0Expr wLit)
       let hoffAl ← mkDecideProof (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
       let hoffBnd ← mkDecideProof (← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[offLit, mkNatLit 4], segLenExpr])
@@ -609,7 +609,7 @@ def tryFastMemOrBranchStep? (subGoal : MVarId) (onExit midPost : Expr)
         if szC.isConstOf ``SimdMemSize.Q128 then
           let some p ← rwPtsTo1InTail? rTail eaRoot eaOff ``leBytes128 none | return none
           let hAddr := mkAppN (mkConst ``addr_eq_of_canon)
-            #[ea, p.ptsAddr, eaRoot, Carbon.SymExecImpl.mkBv64OfNat eaOff.toNat, hEa, p.hPts]
+            #[ea, p.ptsAddr, eaRoot, AtomSep.SymExecImpl.mkBv64OfNat eaOff.toNat, hEa, p.hPts]
           let rbNext := mkRbVHelper fWb svWb vtIdx p.val
           let regNew := mkApp (mkConst ``regsOwn) rbNext
           let hrb' ← mkExpectedTypeHint (← mkEqRefl rbNext)
@@ -633,7 +633,7 @@ def tryFastMemOrBranchStep? (subGoal : MVarId) (onExit midPost : Expr)
             else (``leBytes64, 64, ``step_seg_ldr64_simd)
           let some p ← rwPtsTo1InTail? rTail eaRoot eaOff expFn none | return none
           let hAddr := mkAppN (mkConst ``addr_eq_of_canon)
-            #[ea, p.ptsAddr, eaRoot, Carbon.SymExecImpl.mkBv64OfNat eaOff.toNat, hEa, p.hPts]
+            #[ea, p.ptsAddr, eaRoot, AtomSep.SymExecImpl.mkBv64OfNat eaOff.toNat, hEa, p.hPts]
           let zextRaw := mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit wBits) (mkNatLit 128) p.val
           let (vNew, hVal) ← match ← evalGroundBvM? p.val with
             | some (_, litV) =>
@@ -665,7 +665,7 @@ def tryFastMemOrBranchStep? (subGoal : MVarId) (onExit midPost : Expr)
         let some p ← rwPtsTo1InTail? rTail eaRoot eaOff ``leBytes128 (some vNew) | return none
         unless p.dq.cleanupAnnotations.isConstOf ``Dfrac.full do return none
         let hAddr := mkAppN (mkConst ``addr_eq_of_canon)
-          #[ea, p.ptsAddr, eaRoot, Carbon.SymExecImpl.mkBv64OfNat eaOff.toNat, hEa, p.hPts]
+          #[ea, p.ptsAddr, eaRoot, AtomSep.SymExecImpl.mkBv64OfNat eaOff.toNat, hEa, p.hPts]
         let hv ← mkExpectedTypeHint (← mkEqRefl vNew)
           (← mkEq (mkApp2 (mkConst ``MachineRegs.readVReg128) rbC vt) vNew)
         let regNew := mkApp (mkConst ``regsOwn) rbWb
@@ -688,11 +688,11 @@ def tryFastMemOrBranchStep? (subGoal : MVarId) (onExit midPost : Expr)
         let some (some rtIdx) := extractGprIdx? rt | return none
         let some p ← rwPtsTo1InTail? rTail eaRoot eaOff ``leBytes16 none | return none
         let hAddr := mkAppN (mkConst ``addr_eq_of_canon)
-          #[ea, p.ptsAddr, eaRoot, Carbon.SymExecImpl.mkBv64OfNat eaOff.toNat, hEa, p.hPts]
+          #[ea, p.ptsAddr, eaRoot, AtomSep.SymExecImpl.mkBv64OfNat eaOff.toNat, hEa, p.hPts]
         let zextRaw := mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 16) (mkNatLit 64) p.val
         let (vNew, hVal) ← match ← evalGroundBvM? p.val with
           | some (_, litV) =>
-            let lit64 := Carbon.SymExecImpl.mkBv64OfNat litV
+            let lit64 := AtomSep.SymExecImpl.mkBv64OfNat litV
             Pure.pure (lit64, ← mkExpectedTypeHint (← mkEqRefl lit64) (← mkEq zextRaw lit64))
           | none => Pure.pure (zextRaw, ← mkEqRefl zextRaw)
         let rbNext := mkRbGHelper rbWb fWb svWb rtIdx vNew
@@ -719,7 +719,7 @@ def tryFastMemOrBranchStep? (subGoal : MVarId) (onExit midPost : Expr)
       let some (baseReg, ea, hea, rbWb, hwb) ← evalAddrModeFast? addrMode rbC f34 sv32 | return none
       let some hsp ← proveSpAlignedFast? instExpr rbC baseReg | return none
       let (eaRoot, eaOff, hEa1) ← canonBv64Addr ea
-      let ea16 ← mkAppM ``HAdd.hAdd #[ea, Carbon.SymExecImpl.mkBv64OfNat 16]
+      let ea16 ← mkAppM ``HAdd.hAdd #[ea, AtomSep.SymExecImpl.mkBv64OfNat 16]
       let (_, eaOff2, hEa2) ← canonBv64Addr ea16
       let hw ← mkExpectedTypeHint (← mkEqRefl wLit) (← mkEq w0Expr wLit)
       let hoffAl ← mkDecideProof (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
@@ -732,10 +732,10 @@ def tryFastMemOrBranchStep? (subGoal : MVarId) (onExit midPost : Expr)
         let hPull2 := mkAppN (mkConst ``pull_sep2_combine)
           #[rTail, p1.oldAtom, p1.residual, p2.oldAtom, p2.residual, p1.hIn, p2.hIn]
         let hAddr1 := mkAppN (mkConst ``addr_eq_of_canon)
-          #[ea, p1.ptsAddr, eaRoot, Carbon.SymExecImpl.mkBv64OfNat eaOff.toNat, hEa1, p1.hPts]
+          #[ea, p1.ptsAddr, eaRoot, AtomSep.SymExecImpl.mkBv64OfNat eaOff.toNat, hEa1, p1.hPts]
         let hAddr2 := mkAppN (mkConst ``addr_eq_of_canon)
-          #[ea16, p2.ptsAddr, eaRoot, Carbon.SymExecImpl.mkBv64OfNat eaOff2.toNat, hEa2, p2.hPts]
-        let (fWb, svWb) := Carbon.SymExecImpl.extractMachineRegsFields rbWb
+          #[ea16, p2.ptsAddr, eaRoot, AtomSep.SymExecImpl.mkBv64OfNat eaOff2.toNat, hEa2, p2.hPts]
+        let (fWb, svWb) := AtomSep.SymExecImpl.extractMachineRegsFields rbWb
         let svMid := svWb.set! vt1Idx p1.val
         let rbNext := mkRbVHelper fWb svMid vt2Idx p2.val
         let regNew := mkApp (mkConst ``regsOwn) rbNext
@@ -759,10 +759,10 @@ def tryFastMemOrBranchStep? (subGoal : MVarId) (onExit midPost : Expr)
         let some pair ← rwAdjPair128InTail? rTail eaRoot eaOff eaOff2 v1New v2New | return none
         unless pair.dq.cleanupAnnotations.isConstOf ``Dfrac.full do return none
         let hAddr1 := mkAppN (mkConst ``addr_eq_of_canon)
-          #[ea, pair.ptsAddr1, eaRoot, Carbon.SymExecImpl.mkBv64OfNat eaOff.toNat,
+          #[ea, pair.ptsAddr1, eaRoot, AtomSep.SymExecImpl.mkBv64OfNat eaOff.toNat,
             hEa1, pair.hPts1]
         let hAddr2 := mkAppN (mkConst ``addr_eq_of_canon)
-          #[ea16, pair.ptsAddr2, eaRoot, Carbon.SymExecImpl.mkBv64OfNat eaOff2.toNat,
+          #[ea16, pair.ptsAddr2, eaRoot, AtomSep.SymExecImpl.mkBv64OfNat eaOff2.toNat,
             hEa2, pair.hPts2]
         let hv1 ← mkExpectedTypeHint (← mkEqRefl v1New)
           (← mkEq (mkApp2 (mkConst ``MachineRegs.readVReg128) rbC vt1) v1New)

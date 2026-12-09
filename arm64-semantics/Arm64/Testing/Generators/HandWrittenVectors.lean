@@ -878,6 +878,191 @@ def extendedFpSimdAtomicsAndBoundaryCases : Array IsaTestCase := #[
       (29, 0x3f800000_7f800000_00000000_00000000#128), -- lane 2 = +Inf (-0.0 * +Inf -> defaultNaN + IOC)
       (30, 0xffffffffffffffff_ffffffffffffffff#128),
       (31, 0x0000000000000000_8000000080000000#128)  -- [-0.0f, -0.0f] -> -0.0f
+    ]),
+
+  -- AdvSIMD LD2/LD3/LD4 and ST2/ST3/ST4 single-structure lane transfers across B/H/S/D,
+  -- no-offset, post-index #imm & Xm, high lanes (Q=1, S=1), and V30..V1 wrap-around
+  makeAsmTestCase
+    "SimdFpBoundary/LdSt234_SingleStruct_AllWidths_PostIdx_Wrap"
+    "st4 {v0.s, v1.s, v2.s, v3.s}[0], [x1], #16\nst4 {v1.s, v2.s, v3.s, v4.s}[0], [x20], #16\nst2 {v0.b, v1.b}[15], [x1], #2\nst3 {v2.h, v3.h, v4.h}[5], [x1], #6\nst4 {v0.d, v1.d, v2.d, v3.d}[1], [x1], x2\nst2 {v3.s, v4.s}[3], [x1]\nst3 {v0.b, v1.b, v2.b}[9], [x3], x4\nld2 {v10.b, v11.b}[13], [x5], #2\nld3 {v12.h, v13.h, v14.h}[6], [x5], #6\nld4 {v15.s, v16.s, v17.s, v18.s}[2], [x5], #16\nld4 {v30.d, v31.d, v0.d, v1.d}[1], [x6], x2\nld3 {v19.s, v20.s, v21.s}[1], [x6]\nld2 {v22.d, v23.d}[0], [x7], #16"
+    (regs := [
+      (1, dataBase + 64#64),
+      (2, 32#64),
+      (3, dataBase + 128#64),
+      (4, 16#64),
+      (5, dataBase),
+      (6, dataBase + 16#64),
+      (7, dataBase + 32#64),
+      (20, dataBase + 144#64)
+    ])
+    (vregs := [
+      (0, 0x0f0e0d0c0b0a0908_0706050403020100#128),
+      (1, 0x1f1e1d1c1b1a1918_1716151413121110#128),
+      (2, 0x2f2e2d2c2b2a2928_2726252423222120#128),
+      (3, 0x3f3e3d3c3b3a3938_3736353433323130#128),
+      (4, 0x4f4e4d4c4b4a4948_4746454443424140#128),
+      (10, 0xaaaaaaaaaaaaaaaa_aaaaaaaaaaaaaaaa#128),
+      (11, 0xbbbbbbbbbbbbbbbb_bbbbbbbbbbbbbbbb#128),
+      (12, 0xcccccccccccccccc_cccccccccccccccc#128),
+      (13, 0xdddddddddddddddd_dddddddddddddddd#128),
+      (14, 0xeeeeeeeeeeeeeeee_eeeeeeeeeeeeeeee#128),
+      (15, 0x1111111111111111_1111111111111111#128),
+      (16, 0x2222222222222222_2222222222222222#128),
+      (17, 0x3333333333333333_3333333333333333#128),
+      (18, 0x4444444444444444_4444444444444444#128),
+      (19, 0x5555555555555555_5555555555555555#128),
+      (20, 0x6666666666666666_6666666666666666#128),
+      (21, 0x7777777777777777_7777777777777777#128),
+      (22, 0x8888888888888888_8888888888888888#128),
+      (23, 0x9999999999999999_9999999999999999#128),
+      (30, 0x123456789abcdef0_fedcba9876543210#128),
+      (31, 0x0fedcba987654321_0123456789abcdef#128)
+    ])
+    (memInitU64 := [
+      (dataBase, 0x0807060504030201#64),
+      (dataBase + 8#64, 0x100f0e0d0c0b0a09#64),
+      (dataBase + 16#64, 0x1817161514131211#64),
+      (dataBase + 24#64, 0x201f1e1d1c1b1a19#64),
+      (dataBase + 32#64, 0x2827262524232221#64),
+      (dataBase + 40#64, 0x302f2e2d2c2b2a29#64),
+      (dataBase + 48#64, 0x3837363534333231#64),
+      (dataBase + 56#64, 0x403f3e3d3c3b3a39#64)
+    ])
+    (memWatchU64 := [
+      dataBase + 64#64, dataBase + 72#64, dataBase + 80#64, dataBase + 88#64,
+      dataBase + 96#64, dataBase + 104#64, dataBase + 112#64, dataBase + 120#64,
+      dataBase + 128#64, dataBase + 144#64, dataBase + 152#64
+    ]),
+
+  -- AdvSIMD LD2R and LD3R across B/H/S/D, 64-bit & 128-bit, no-offset, post-index #imm/Xm, and V30..V1 wrap
+  makeAsmTestCase
+    "SimdFpBoundary/Ld2r_Ld3r_AllWidths_PostIdx_Wrap"
+    "ld2r {v0.16b, v1.16b}, [x1]\nld2r {v2.8h, v3.8h}, [x1], #4\nld2r {v4.2s, v5.2s}, [x1], x2\nld2r {v31.2d, v0.2d}, [x3], #16\nld3r {v6.8b, v7.8b, v8.8b}, [x4]\nld3r {v9.4h, v10.4h, v11.4h}, [x4], #6\nld3r {v12.4s, v13.4s, v14.4s}, [x5], x2\nld3r {v30.1d, v31.1d, v0.1d}, [x6], #24"
+    (regs := [
+      (1, dataBase),
+      (2, 8#64),
+      (3, dataBase + 16#64),
+      (4, dataBase + 8#64),
+      (5, dataBase + 24#64),
+      (6, dataBase + 32#64)
+    ])
+    (vregs := [
+      (0, 0xffffffffffffffff_ffffffffffffffff#128),
+      (4, 0xffffffffffffffff_ffffffffffffffff#128),
+      (5, 0xffffffffffffffff_ffffffffffffffff#128),
+      (6, 0xffffffffffffffff_ffffffffffffffff#128),
+      (30, 0xffffffffffffffff_ffffffffffffffff#128),
+      (31, 0xffffffffffffffff_ffffffffffffffff#128)
+    ])
+    (memInitU64 := [
+      (dataBase, 0x0807060504030201#64),
+      (dataBase + 8#64, 0x100f0e0d0c0b0a09#64),
+      (dataBase + 16#64, 0x1817161514131211#64),
+      (dataBase + 24#64, 0x201f1e1d1c1b1a19#64),
+      (dataBase + 32#64, 0x2827262524232221#64),
+      (dataBase + 40#64, 0x302f2e2d2c2b2a29#64),
+      (dataBase + 48#64, 0x3837363534333231#64),
+      (dataBase + 56#64, 0x403f3e3d3c3b3a39#64)
+    ]),
+
+  -- AdvSIMD vector and scalar by indexed element (integer, widening, saturating, RDM, DotProd)
+  makeAsmTestCase
+    "SimdFpBoundary/SimdElem_Int_Widening_Saturating_Rdm_DotProd"
+    "mul v0.8h, v1.8h, v2.h[7]\nmla v3.4s, v4.4s, v20.s[3]\nmls v5.4h, v6.4h, v7.h[2]\nsmlal v8.4s, v1.4h, v2.h[5]\nsmlal2 v9.4s, v1.8h, v2.h[6]\numlal v10.2d, v4.2s, v20.s[1]\numlsl2 v11.2d, v4.4s, v20.s[2]\nsmull v12.4s, v6.4h, v7.h[3]\numull2 v13.2d, v4.4s, v20.s[0]\nsqdmulh v14.8h, v1.8h, v2.h[4]\nsqrdmulh s15, s4, v20.s[3]\nsqrdmlah v16.4s, v4.4s, v20.s[2]\nsqrdmlsh h17, h1, v2.h[1]\nsqdmull d18, s4, v20.s[1]\nsqdmlal v19.4s, v1.4h, v2.h[0]\nsqdmlsl s21, h1, v2.h[3]\nsdot v22.4s, v1.16b, v20.4b[3]\nudot v23.2s, v4.8b, v20.4b[2]"
+    (vregs := [
+      (1,  0x80007fff_fff00010_80008000_0001ffff#128),
+      (2,  0x80007fff_1234abcd_0005fffe_80000003#128),
+      (3,  0x11111111_22222222_33333333_44444444#128),
+      (4,  0x80000000_7fffffff_ffff0001_00000007#128),
+      (5,  0xffffffff_ffffffff_10002000_30004000#128),
+      (6,  0xdeadbeef_cafebabe_7fff8000_0004fffc#128),
+      (7,  0x00000000_00000000_80000002_fffd0003#128),
+      (8,  0x00000010_00000020_00000030_00000040#128),
+      (9,  0x7ffffff0_80000010_00000001_ffffffff#128),
+      (10, 0x0000000000000100_0000000000000200#128),
+      (11, 0x0000000100000000_0000000200000000#128),
+      (16, 0x7fffffff_80000000_00000100_fffffe00#128),
+      (17, 0xffffffffffffffff_ffffffffffff7fff#128),
+      (19, 0x7fffffff_80000000_00000000_12345678#128),
+      (20, 0x80000000_7fffffff_00000003_fffffffd#128),
+      (21, 0xffffffffffffffff_ffffffff80000000#128),
+      (22, 0x00000001_00000002_00000003_00000004#128),
+      (23, 0xffffffffffffffff_0000000500000006#128)
+    ]),
+
+  -- AdvSIMD vector and scalar by indexed element FP (half/single/double precision, FMLA/FMLS/FMUL/FMULX)
+  makeAsmTestCase
+    "SimdFpBoundary/SimdElem_Fp_Half_Single_Double_Fmulx"
+    "fmla v0.4s, v1.4s, v20.s[2]\nfmls v2.2d, v3.2d, v21.d[1]\nfmul v4.4s, v1.4s, v20.s[3]\nfmul s5, s1, v20.s[1]\nfmul d6, d3, v21.d[0]\nfmulx v7.4s, v8.4s, v9.s[1]\nfmulx d10, d11, v12.d[1]\nfmla v13.8h, v14.8h, v15.h[6]\nfmls v16.4h, v14.4h, v15.h[3]\nfmul h17, h14, v15.h[7]\nfmulx h18, h19, v15.h[0]"
+    (vregs := [
+      (0,  0x3f800000_bf800000_40000000_00000000#128),
+      (1,  0x40400000_c0200000_3f000000_80000000#128),
+      (2,  0x4008000000000000_bff0000000000000#128),
+      (3,  0x4010000000000000_3ff8000000000000#128),
+      (8,  0x7f800000_ff800000_00000000_80000000#128), -- [+Inf, -Inf, +0, -0]
+      (9,  0x00000000_00000000_80000000_7f800000#128), -- lane 1 = -0.0f
+      (11, 0xffffffffffffffff_7ff0000000000000#128),   -- +Inf f64
+      (12, 0x8000000000000000_3ff0000000000000#128),   -- lane 1 = -0.0 f64
+      (13, 0x3c00_bc00_4000_c000_3800_0000_8000_4200#128),
+      (14, 0x4200_c200_3c00_3800_7bff_0001_bc00_4000#128),
+      (15, 0x7c00_4000_bc00_3c00_4200_3800_c000_8000#128), -- lane 0 = -0.0h, lane 7 = +Inf h
+      (19, 0xffffffffffffffff_ffffffffffff7c00#128),   -- +Inf h -> Inf * -0.0 = -2.0h
+      (20, 0x40200000_3f400000_bf800000_3f800000#128),
+      (21, 0xc000000000000000_4004000000000000#128)
+    ]),
+
+  -- AdvSIMD scalar shift by immediate (64-bit shifts, SRI/SLI, saturating shifts, narrowing, fixed-point)
+  makeAsmTestCase
+    "SimdFpBoundary/SimdScalar_ShiftImm_Sat_Narrow_Fixed"
+    "sshr d0, d1, #7\nushr d2, d1, #13\nssra d3, d1, #5\nusra d4, d1, #9\nsrshr d5, d1, #11\nurshr d6, d1, #3\nsrsra d7, d1, #4\nursra d8, d1, #6\nsri d9, d1, #16\nsli d10, d1, #12\nsqshl b11, b1, #3\nuqshl h12, h1, #5\nsqshlu s13, s1, #7\nsqshrn s14, d1, #16\nsqrshrn h15, s1, #8\nuqshrn b16, h1, #4\nuqrshrn s17, d1, #20\nsqshrun h18, s1, #6\nsqrshrun b19, h1, #3\nscvtf s20, s21, #4\nucvtf d22, d23, #8\nfcvtzs s24, s25, #3\nfcvtzu d26, d27, #5"
+    (vregs := [
+      (1,  0xdeadbeefcafebabe_800123456789abcd#128),
+      (3,  0xffffffffffffffff_0000000000001000#128),
+      (4,  0xffffffffffffffff_0000000000002000#128),
+      (7,  0xffffffffffffffff_0000000000003000#128),
+      (8,  0xffffffffffffffff_0000000000004000#128),
+      (9,  0xffffffffffffffff_1122334455667788#128),
+      (10, 0xffffffffffffffff_aabbccddeeff0011#128),
+      (21, 0xffffffffffffffff_fffffffffffffe00#128),
+      (23, 0xffffffffffffffff_0000000000001234#128),
+      (25, 0xffffffffffffffff_ffffffffc1280000#128), -- -10.5f
+      (27, 0xffffffffffffffff_4029000000000000#128)  -- +12.5
+    ]),
+
+  -- AdvSIMD scalar three-same, three-different, two-reg misc, and pairwise FP
+  makeAsmTestCase
+    "SimdFpBoundary/SimdScalar_ThreeSame_ThreeDiff_Misc_Pairwise"
+    "add d0, d1, d2\nsub d3, d1, d2\nsqadd b4, b1, b2\nuqsub h5, h1, h2\nsshl d6, d1, d7\nushl d8, d1, d7\nsqshl s9, s1, s7\ncmgt d10, d1, d2\ncmhi d11, d1, d2\ncmge d12, d1, d2\ncmhs d13, d1, d2\ncmtst d14, d1, d2\ncmeq d15, d1, d2\nsqdmulh s16, s1, s2\nsqdmull d17, s1, s2\nsqdmlal d18, s1, s2\nsqdmlsl s19, h1, h2\nsuqadd d20, d1\nsqabs s21, s1\nabs d22, d1\nneg d23, d2\ncmlt d24, d1, #0\ncmgt d25, d2, #0\nsqxtn s26, d1\nuqxtn h27, s2\nsqxtun b28, h1\nfcvtxn s29, d30\nfrecpe s30, s31\nfrsqrte d31, d31"
+    (vregs := [
+      (1,  0xdeadbeefcafebabe_800000007fffffff#128),
+      (2,  0x1122334455667788_0000000000007fff#128),
+      (7,  0xffffffffffffffff_fffffffffffffffd#128), -- shift = -3
+      (18, 0xffffffffffffffff_7fffffffffffffff#128),
+      (19, 0xffffffffffffffff_ffffffff80000000#128),
+      (20, 0xffffffffffffffff_7fffffffffffffff#128),
+      (30, 0xffffffffffffffff_3ff0000000000001#128), -- 1.0 + 2^-52 (inexact in f32 -> odd LSB)
+      (31, 0xffffffffffffffff_4010000000000000#128)  -- 4.0 (f64) / 0x00000000 (f32 -> +Inf + DZC)
+    ]),
+
+  -- AdvSIMD scalar FP special operations: FMULX, FCMEQ/GE/GT, FACGE/GT, FRECPS/FRSQRTS (incl. NaN op1 sign flip),
+  -- FCVT{N,M,A,P}{S,U}, FCM* #0.0, FRECPE/FRSQRTE/FRECPX edge cases, FMAXNMP/FMINNMP/FMAXP/FMINP
+  makeAsmTestCase
+    "SimdFpBoundary/SimdScalar_Fp_Recip_Cmp_Cvt_Pairwise"
+    "fmulx s0, s1, s2\nfmulx d3, d4, d5\nfcmeq s6, s1, s2\nfcmge d7, d4, d5\nfcmgt s8, s9, s10\nfacge s11, s9, s10\nfacgt d12, d13, d14\nfrecps s15, s9, s10\nfrsqrts d16, d13, d14\nfrecps s15, s28, s10\nfrsqrts d16, d27, d14\nfcvtns s17, s9\nfcvtmu d18, d13\nfcvtas s19, s10\nfcvtpu d20, d14\nfcmgt s21, s9, #0.0\nfcmle d22, d13, #0.0\nfcmeq s23, s2, #0.0\nfrecpe d24, d14\nfrsqrte s25, s9\nfrecpx d26, d13\nfrecpx s27, s2\nfmaxnmp s28, v29.2s\nfminnmp d29, v30.2d\nfmaxp s30, v31.2s\nfminp d31, v30.2d"
+    (vregs := [
+      (1,  0xffffffffffffffff_ffffffff7f800000#128), -- +Inf f32
+      (2,  0xffffffffffffffff_ffffffff80000000#128), -- -0.0 f32
+      (4,  0xffffffffffffffff_fff0000000000000#128), -- -Inf f64
+      (5,  0xffffffffffffffff_0000000000000000#128), -- +0.0 f64
+      (9,  0xffffffffffffffff_ffffffffc0600000#128), -- -3.5f
+      (10, 0xffffffffffffffff_ffffffff40200000#128), -- +2.5f
+      (13, 0xffffffffffffffff_bff4000000000000#128), -- -1.25
+      (14, 0xffffffffffffffff_0008000000000000#128), -- subnormal f64
+      (27, 0xffffffffffffffff_7ff8000000000005#128), -- +qNaN f64 (FRSQRTS flips sign to -qNaN per ASL)
+      (28, 0xffffffffffffffff_ffffffff7fc00003#128), -- +qNaN f32 (FRECPS flips sign to -qNaN per ASL)
+      (29, 0x0000000000000000_7fc00001_40400000#128), -- [3.0f, qNaN]
+      (30, 0x7ff8000000000001_c010000000000000#128), -- [-4.0, qNaN]
+      (31, 0x0000000000000000_80000000_00000000#128)  -- [+0.0f, -0.0f]
     ])
 ]
 

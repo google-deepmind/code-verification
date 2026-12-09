@@ -32,12 +32,12 @@ namespace LibsignalBinary.Proofs.Crypto.Aes.Armv8Expand
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk Reaches ExecAt
   regsOwn StackBelow ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit Entails
   ptsTo_append sepConj_assoc sepConj_mono_left sepConj_mono_right sepConj_elim_right pers_dup
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement CodeAtomLoaded RODataAtomLoaded roDataAtomLoaded_extract_slice
 )
 open LibsignalBinary.Generated.Protocol (
@@ -59,11 +59,11 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Defs (
 attribute [local irreducible] evalAesOp
 
 /-- Short alias for the monomorphized `aes::armv8::expand::expand_key::<32, 15>` code atom. -/
-abbrev armv8ExpandKeyAtom : Carbon.ObjLink.CodeAtom :=
+abbrev armv8ExpandKeyAtom : AtomSep.ObjLink.CodeAtom :=
   rINvNtNtCsb7bNH8B6C8Z_3aes5armv86expand10expand_keyKj20_Kjf_ECs9gJywVhUl3q_13signal_cryptoAtom
 
 /-- Short alias for the 40-byte `.rodata` `RCON` table atom (`[u32; 10]`). -/
-abbrev aesRconAtom : Carbon.ObjLink.ObjDataAtom :=
+abbrev aesRconAtom : AtomSep.ObjLink.ObjDataAtom :=
   lanon_b2e906ae7460179022d5dd0225b3d3a2_12Atom
 
 /-! ## 1. `expandWords60At` 60-Word Stack Layout & 3-Slot Split/Fold -/
@@ -442,16 +442,6 @@ private theorem expandRemWords_52_eq (keyBytes : List (BitVec 8)) :
     ⌜rb'.x0 = outPtr⌝ ∗
     (roundKeys15At outPtr .full (armv8ExpandKey keyBytes) ∗ ptsTo keyPtr dqKey keyBytes)
 
-theorem armv8ExpandKey15Spec_frameX16 (outPtr keyPtr : BitVec 64) (dqKey : Dfrac)
-    (keyBytes : List (BitVec 8)) (oldOut : Vector (BitVec 128) 15) :
-    (armv8ExpandKey15Spec outPtr keyPtr dqKey keyBytes oldOut).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem armv8ExpandKey15Spec_frameX30 (outPtr keyPtr : BitVec 64) (dqKey : Dfrac)
-    (keyBytes : List (BitVec 8)) (oldOut : Vector (BitVec 128) 15) :
-    (armv8ExpandKey15Spec outPtr keyPtr dqKey keyBytes oldOut).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- `AbiSpec` for `expand_key::<32, 15>` over uninitialized `ptsToUninit outPtr 240`. -/
 @[expose] def armv8ExpandKey15UninitSpec (outPtr keyPtr : BitVec 64) (dqKey : Dfrac)
     (keyBytes : List (BitVec 8)) : AbiSpec where
@@ -463,15 +453,7 @@ theorem armv8ExpandKey15Spec_frameX30 (outPtr keyPtr : BitVec 64) (dqKey : Dfrac
     ⌜rb'.x0 = outPtr⌝ ∗
     (roundKeys15At outPtr .full (armv8ExpandKey keyBytes) ∗ ptsTo keyPtr dqKey keyBytes)
 
-theorem armv8ExpandKey15UninitSpec_frameX16 (outPtr keyPtr : BitVec 64) (dqKey : Dfrac)
-    (keyBytes : List (BitVec 8)) :
-    (armv8ExpandKey15UninitSpec outPtr keyPtr dqKey keyBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem armv8ExpandKey15UninitSpec_frameX30 (outPtr keyPtr : BitVec 64) (dqKey : Dfrac)
-    (keyBytes : List (BitVec 8)) :
-    (armv8ExpandKey15UninitSpec outPtr keyPtr dqKey keyBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames armv8ExpandKey15UninitSpec
 
 /-- Persistent context for `expand_key::<32, 15>`: code atom + `.rodata` `RCON` table. -/
 @[expose] def Armv8ExpandKeyCtx (pl : LinkPlacement) : SepProp :=

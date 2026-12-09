@@ -25,7 +25,7 @@ public import Arm64.Trusted.ISA.Semantics
   `↦₁₂₈`, `↦ₛ`, `↦₆₄*`, read-only `↦₈ᵣ`/`↦ᵣ`, `PROT_NONE` `↦₈ₙ`, lazy-free `↦₈ₗ`), regions
   (`InRegion`, `memRegion`), and downward stack frames (`stackFrameAt`, `stackFrame`).
 - **Scoping:** All notations are `scoped` inside `namespace Specs.Dsl` so downstream proof modules
-  importing both `Specs.Dsl` and `ProofLib` experience zero notation collisions with `Carbon`.
+  importing both `Specs.Dsl` and `ProofLib` experience zero notation collisions with `AtomSep`.
 -/
 
 set_option autoImplicit false

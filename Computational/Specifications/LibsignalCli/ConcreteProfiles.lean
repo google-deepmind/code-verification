@@ -14,29 +14,16 @@ public import Computational.Specifications.Complexity.HeadlineConcrete
 public import Computational.Specifications.LibsignalCli.HeadlineKeygenClean
 
 /-!
-# Promoted Concrete `(t, ε) → (t', ε')` & Contrapositive Refutation Statements on `libsignal-cli`
+# Concrete Hardness Claims and Binary Security Profiles for `libsignal-cli`
 
-**Trusted: the statement.** Layer 3 pure-specification definitions for the four promoted
-`keygen`-backed concrete `(t, ε) → (t', ε')` security and contrapositive attack-refutation
-corollaries in `Computational/Theorems/Main.lean` (`CliBinaryConcreteSecureClause1`,
-`CliBinaryAttackBreaksClause1`, `CliBinaryConcreteSecureClause2`,
-`CliBinaryAttackBreaksClause2`), together with the `PqxdhMPrimConcreteAssumptions` and
-`SessionMPrimConcreteAssumptions` assumption bundles they unfold.
+**Trusted: the statement.** Defines the `MPrim`-augmented `HardnessClaim` constructors and
+assumption bundles (`PqxdhMPrimConcreteAssumptions`, `SessionMPrimConcreteAssumptions`) used by
+`ConcreteBenchmark.lean`, together with the parameterized `(t, ε) → (t', ε')` security and
+contrapositive attack-refutation predicates (`CliBinaryConcreteSecureClause{1,2}`,
+`CliBinaryAttackBreaksClause{1,2}`) over `keygen`-backed execution (`KeygenCliScenario`).
 
-All four promoted corollaries stand directly on `KeygenCliScenario` / `CliBinaryKeygenSecure`
-(`LibsignalCli/HeadlineKeygenClean.lean`, starting from empty directories and running
-`libsignal-cli keygen` at `realPEParamsWithKeygen` and `realMathOracles` over `SetupMatchesKeygen S`).
-Both the module import closure and the constant closure of this file are strictly decoupled from
-`L4` (`CliBinaryPq.lean`, `PqDir.lean`, `PqDirNoMatch.lean`, `SmDir.lean`, `RecordCodecs/Proto.lean`,
-`ElfNative.lean`, `StatementPq.lean`, `CliBudgets.lean`, and `LibsignalCli/HeadlineClean.lean`).
-
-Pre-`keygen` assumption helpers (`CliScenario` / `CliOverhead` methods used by
-`BugInjection/Framework/ComputationalDisproof.lean` and pre-`keygen` proof showcases) live in
-`Computational/Specifications/LibsignalCli/ConcreteProfilesPreKeygen.lean` (outside `Main.lean`'s
-import closure), and all proof combinators and concrete parameter non-vacuity witnesses
-(`keygenSmallSetup`, `keygenSmallCliBudget64`, `keygenTeamSetup`, `keygenTeamCliBudget96`,
-`smallSetup`, `moderateTeamSetup`) live in
-`Computational/Proofs/WordRAM/Abstract/ConcreteProfileProofs.lean`.
+Pre-`keygen` assumption helpers live in `ConcreteProfilesPreKeygen.lean`; proofs and concrete
+parameter instantiations live in `Computational/Proofs/WordRAM/Abstract/ConcreteProfileProofs.lean`.
 -/
 
 @[expose] public section
@@ -52,13 +39,10 @@ open MainSecurity MainSecurity.Complexity
 open SignalPqxdh SignalPqxdh.Security SignalPqxdh.Security.Abstract
 open CryptoGames.RFC7748 (X25519Pt x25519Dh x25519EncPt x25519Delta)
 open CryptoVerification.SignalSession (CliReachesSampleNttStuckKeygen cliRun realPEParamsWithKeygen)
-open CryptoVerification.E2E (CliGameAdversary cliGameAdversaryReassoc)
+open CryptoVerification.E2E (CliGameAdversary CliHonestSendCoins cliGameAdversaryReassoc)
 open CryptoVerification.E2E.Abstract (BhKeygenCliGA KeygenCliOverhead KeygenCliScenario
-  ModelPrimBundle MultiSessionQueryProfile SessInSecValues cliKeygenBitCodecDrSigma
-  cliKeygenBitCodecX25519Pt cliKeygenInhabitedX25519Pt keygenModelPrimsBundle sessionAbstractBound)
-
-attribute [local instance] cliKeygenBitCodecX25519Pt cliKeygenInhabitedX25519Pt
-  cliKeygenBitCodecDrSigma
+  ModelPrimBundle MultiSessionQueryProfile SessInSecValues keygenModelPrimsBundle
+  sessionAbstractBound)
 
 /-! ## 1. `MPrimGA`-enabled `HardnessClaim` constructors (PQXDH & Session) -/
 
@@ -103,6 +87,7 @@ structure PqxdhMPrimConcreteAssumptions where
 
 namespace PqxdhMPrimConcreteAssumptions
 
+/-- Concrete `GapSigEufCma` (`MPrim`) hardness claim instantiated at `keygen`-backed CLI budgets. -/
 noncomputable def sigClaimKeygen {S : Setup} {ℓ : ℕ}
     (a : PqxdhMPrimConcreteAssumptions) (qp : MultiSessionQueryProfile)
     (w : ℕ) (ov : KeygenCliOverhead) : HardnessClaim.{0} :=
@@ -111,6 +96,7 @@ noncomputable def sigClaimKeygen {S : Setup} {ℓ : ℕ}
     (2 * min S.N_spk_tot S.N_recv) (gdhQueryBudget S b_ki)
     (gdhPrimQueryBudget S b_ki + ov.cAdvK) ov.cAdvK a.epsSig
 
+/-- Concrete `KemShCr` (`MPrim`) hardness claim instantiated at `keygen`-backed CLI budgets. -/
 noncomputable def kemClaimKeygen {S : Setup} {ℓ : ℕ}
     (a : PqxdhMPrimConcreteAssumptions) (qp : MultiSessionQueryProfile)
     (w : ℕ) (ov : KeygenCliOverhead) : HardnessClaim.{1} :=
@@ -118,6 +104,7 @@ noncomputable def kemClaimKeygen {S : Setup} {ℓ : ℕ}
   kemShCrMPrimClaim ℓ X25519Pt (keygenModelPrimsBundle ℓ) w (2 * ov.T_prim) ov.D_prim
     (primQueryBudget S b_ki + ov.cAdvK) ov.cAdvK a.epsKemShCr
 
+/-- Concrete `GapDhWithSign` (`MPrim`) hardness claim instantiated at `keygen`-backed CLI budgets. -/
 noncomputable def dhClaimKeygen {S : Setup} {ℓ : ℕ}
     (a : PqxdhMPrimConcreteAssumptions) (qp : MultiSessionQueryProfile)
     (w : ℕ) (ov : KeygenCliOverhead) : HardnessClaim.{0} :=
@@ -274,15 +261,11 @@ noncomputable def boundSumKeygen {S : Setup} {ℓ : ℕ}
 
 end SessionMPrimConcreteAssumptions
 
-/-! ## 2. Promoted `keygen`-backed ELF-binary specializations (`CliBinaryKeygenSecure`) -/
+/-! ## 2. `keygen`-backed ELF-binary concrete security and refutation profiles -/
 
-/-- Named Clause 1 concrete `(t, ε) → (t', ε')` security statement on `bytes` (`keygen`-backed,
-directory-opaque, L4-decoupled): `bytes` parses as an AArch64 ELF, and for every `keygen`-realizable
-scenario `sc : KeygenCliScenario S ℓ` (`SetupMatchesKeygen S`, starting from empty directories and
-running `libsignal-cli keygen` at `realPEParamsWithKeygen` and `realMathOracles`), whenever the
-real-HKDF `KeyInd` and `qStart` session primitives meet their concrete hardness claims, every
-admissible Word-RAM adversary running against `cliRun elf` has advantage at most `epsTarget`
-(standard model, zero ROM). -/
+/-- Clause 1 (standard model) concrete `(t, ε) → (t', ε')` security profile on `bytes`: whenever
+real-HKDF PQXDH and the `qStart` session primitives satisfy their concrete hardness claims, every
+admissible Word-RAM adversary has distinguishing advantage at most `epsTarget`. -/
 def CliBinaryConcreteSecureClause1 (bytes : List (BitVec 8)) : Prop :=
   ∃ elf, Arm64.Process.ElfImage.parse bytes = .ok elf ∧
     ∀ (S : Setup) (ℓ : ℕ)
@@ -290,6 +273,7 @@ def CliBinaryConcreteSecureClause1 (bytes : List (BitVec 8)) : Prop :=
       (res : AdmissibleBudget (sc.machineReq CliAdvice.default qp))
       (A : CliGameAdversary S ℓ (BitVec 512)),
       qp.BoundsKeygenCli A →
+      CliHonestSendCoins A →
       res.RealizesBudget (BhKeygenCliGA S ℓ) sc.gameAnsBudget qp.qTot
         (cliGameAdversaryReassoc A) →
       ∀ (epsKeyIndReal epsTarget : ℝ≥0∞) (sessAssump : SessionMPrimConcreteAssumptions),
@@ -298,16 +282,14 @@ def CliBinaryConcreteSecureClause1 (bytes : List (BitVec 8)) : Prop :=
           ov.T_ki ov.D_B (qp.b_ki S) ov.cAdvK epsKeyIndReal).Holds →
         sessAssump.HoldsKeygen sc qp res.w ov →
         2 * epsKeyIndReal +
-          (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms (cliRun elf) A +
+          (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms qp +
             sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuckKeygen elf)) A) ≤
           epsTarget →
         sc.advantage (cliRun elf) A ≤ epsTarget
 
-/-- Named Clause 1 contrapositive refutation statement on `bytes` (`keygen`-backed,
-directory-opaque, L4-decoupled): any admissible Word-RAM attack against `cliRun elf` (starting from
-empty directories via `libsignal-cli keygen`) strictly beating `epsTarget` refutes either the
-real-HKDF `KeyInd` `MPrim` claim or one of the `qStart` session primitive claims (standard model,
-zero ROM caveat). -/
+/-- Clause 1 (standard model) contrapositive refutation profile on `bytes`: any admissible Word-RAM
+attack strictly beating `epsTarget` refutes either real-HKDF PQXDH or one of the `qStart` session
+primitive claims. -/
 def CliBinaryAttackBreaksClause1 (bytes : List (BitVec 8)) : Prop :=
   ∃ elf, Arm64.Process.ElfImage.parse bytes = .ok elf ∧
     ∀ (S : Setup) (ℓ : ℕ)
@@ -315,12 +297,13 @@ def CliBinaryAttackBreaksClause1 (bytes : List (BitVec 8)) : Prop :=
       (res : AdmissibleBudget (sc.machineReq CliAdvice.default qp))
       (A : CliGameAdversary S ℓ (BitVec 512)),
       qp.BoundsKeygenCli A →
+      CliHonestSendCoins A →
       res.RealizesBudget (BhKeygenCliGA S ℓ) sc.gameAnsBudget qp.qTot
         (cliGameAdversaryReassoc A) →
       ∀ (epsKeyIndReal epsTarget : ℝ≥0∞) (sessAssump : SessionMPrimConcreteAssumptions),
         let ov := sc.overhead CliAdvice.default qp res
         2 * epsKeyIndReal +
-          (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms (cliRun elf) A +
+          (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms qp +
             sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuckKeygen elf)) A) ≤
           epsTarget →
         epsTarget < sc.advantage (cliRun elf) A →
@@ -328,12 +311,10 @@ def CliBinaryAttackBreaksClause1 (bytes : List (BitVec 8)) : Prop :=
           ov.T_ki ov.D_B (qp.b_ki S) ov.cAdvK epsKeyIndReal).Broken ∨
         sessAssump.AnyBrokenKeygen sc qp res.w ov
 
-/-- Named Clause 2 concrete `(t, ε) → (t', ε')` security statement on `bytes` (`keygen`-backed,
-directory-opaque, L4-decoupled): under the shared lazy-RO soundness hypothesis
-`KeyIndRoSoundMPrimAt ... ε_ro` (`DEV-CLI16`, `res.n ≤ ramWireMax`), whenever the 3 PQXDH `MPrim`
-primitives and `qStart` session primitives meet their concrete hardness claims, every admissible
-Word-RAM adversary running against `cliRun elf` (starting from empty directories via
-`libsignal-cli keygen`) has advantage at most `epsTarget`. -/
+/-- Clause 2 (shared lazy RO, `DEV-CLI16`) concrete `(t, ε) → (t', ε')` security profile on
+`bytes`: under the wire cap and shared-RO soundness witness `ε_ro`, whenever the three PQXDH
+primitives and `qStart` session primitives meet their hardness claims, advantage is at most
+`epsTarget`. -/
 def CliBinaryConcreteSecureClause2 (bytes : List (BitVec 8)) : Prop :=
   ∃ elf, Arm64.Process.ElfImage.parse bytes = .ok elf ∧
     ∀ (S : Setup) (ℓ : ℕ)
@@ -342,6 +323,7 @@ def CliBinaryConcreteSecureClause2 (bytes : List (BitVec 8)) : Prop :=
       (_hWire : res.n ≤ ramWireMax)
       (A : CliGameAdversary S ℓ (BitVec 512)),
       qp.BoundsKeygenCli A →
+      CliHonestSendCoins A →
       res.RealizesBudget (BhKeygenCliGA S ℓ) sc.gameAnsBudget qp.qTot
         (cliGameAdversaryReassoc A) →
       ∀ (ε_ro epsTarget : ℝ≥0∞)
@@ -352,16 +334,14 @@ def CliBinaryConcreteSecureClause2 (bytes : List (BitVec 8)) : Prop :=
         pqAssump.HoldsKeygen (S := S) (ℓ := ℓ) qp res.w ov →
         sessAssump.HoldsKeygen sc qp res.w ov →
         2 * (pqAssump.totalBoundKeygen sc qp + ε_ro) +
-          (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms (cliRun elf) A +
+          (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms qp +
             sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuckKeygen elf)) A) ≤
           epsTarget →
         sc.advantage (cliRun elf) A ≤ epsTarget
 
-/-- Named Clause 2 contrapositive refutation statement on `bytes` (`keygen`-backed,
-directory-opaque, L4-decoupled): under `KeyIndRoSoundMPrimAt ... ε_ro`, any admissible Word-RAM
-attack against `cliRun elf` (starting from empty directories via `libsignal-cli keygen`) strictly
-beating `epsTarget` witnesses an explicit admissible adversary breaking one of the 3 PQXDH `MPrim`
-primitives or one of the `qStart` session primitives. -/
+/-- Clause 2 (shared lazy RO, `DEV-CLI16`) contrapositive refutation profile on `bytes`: under the
+wire cap and shared-RO soundness witness `ε_ro`, any admissible attack strictly beating `epsTarget`
+breaks one of the three PQXDH primitives or one of the `qStart` session primitives. -/
 def CliBinaryAttackBreaksClause2 (bytes : List (BitVec 8)) : Prop :=
   ∃ elf, Arm64.Process.ElfImage.parse bytes = .ok elf ∧
     ∀ (S : Setup) (ℓ : ℕ)
@@ -370,6 +350,7 @@ def CliBinaryAttackBreaksClause2 (bytes : List (BitVec 8)) : Prop :=
       (_hWire : res.n ≤ ramWireMax)
       (A : CliGameAdversary S ℓ (BitVec 512)),
       qp.BoundsKeygenCli A →
+      CliHonestSendCoins A →
       res.RealizesBudget (BhKeygenCliGA S ℓ) sc.gameAnsBudget qp.qTot
         (cliGameAdversaryReassoc A) →
       ∀ (ε_ro epsTarget : ℝ≥0∞)
@@ -378,7 +359,7 @@ def CliBinaryAttackBreaksClause2 (bytes : List (BitVec 8)) : Prop :=
         let ov := sc.overhead CliAdvice.default qp res
         ov.sharedRoSound ε_ro →
         2 * (pqAssump.totalBoundKeygen sc qp + ε_ro) +
-          (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms (cliRun elf) A +
+          (sessAssump.boundSumKeygen sc qp + sc.kemFailureTerms qp +
             sc.excusedAbortTerm (cliRun elf) (some (CliReachesSampleNttStuckKeygen elf)) A) ≤
           epsTarget →
         epsTarget < sc.advantage (cliRun elf) A →

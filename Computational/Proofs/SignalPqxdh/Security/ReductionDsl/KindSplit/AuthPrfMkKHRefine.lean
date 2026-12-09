@@ -755,6 +755,48 @@ section BaseIdealPres
     (env : Env Γ) (w : Var Γ τ) :
     env.get ((@Ext.refl Γ).wk w) = env.get w := rfl
 
+private theorem supp_ret_f {Γ : List (Ty pqSig)} {t : Ty pqSig} {e : Expr pqxdhOps Γ t} {ρ : Env Γ} {P : t.denote → Prop}
+    (h : P (e.eval ρ)) : ∀ x ∈ support ((Comp.ret (I := pqPrimIface) e).eval ρ), P x := fun x hx => by
+  simp only [Comp.eval, mem_support_pure_iff] at hx; exact hx ▸ h
+
+private theorem supp_letV_f {Γ : List (Ty pqSig)} {a t : Ty pqSig} {e : Expr pqxdhOps Γ a}
+    {k : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) t} {ρ : Env Γ} {P : t.denote → Prop}
+    (h : ∀ x ∈ support ((k .zero).eval (.cons (e.eval ρ) ρ)), P x) :
+    ∀ x ∈ support ((letV e k).eval ρ), P x := fun x hx =>
+  h x (by simpa only [letV_eval] using hx)
+
+private theorem supp_bind_any_f {Γ : List (Ty pqSig)} {a t : Ty pqSig} {c : Comp pqxdhOps pqPrimIface Γ a}
+    {k : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) t} {ρ : Env Γ} {P : t.denote → Prop}
+    (h : ∀ u, ∀ x ∈ support ((k .zero).eval (.cons u ρ)), P x) :
+    ∀ x ∈ support ((bindV c k).eval ρ), P x := fun x hx => by
+  simp only [bindV_eval, mem_support_bind_iff] at hx; rcases hx with ⟨u, _, hxu⟩; exact h u x hxu
+
+private theorem supp_ite_f {Γ : List (Ty pqSig)} {t : Ty pqSig} {b : Expr pqxdhOps Γ .bool}
+    {c₁ c₂ : Comp pqxdhOps pqPrimIface Γ t} {ρ : Env Γ} {P : t.denote → Prop}
+    (h₁ : ∀ x ∈ support (c₁.eval ρ), P x) (h₂ : ∀ x ∈ support (c₂.eval ρ), P x) :
+    ∀ x ∈ support ((Comp.ite b c₁ c₂).eval ρ), P x := fun x hx => by
+  simp only [Comp.eval] at hx; split_ifs at hx; exact h₁ x hx; exact h₂ x hx
+
+private theorem supp_caseOptV_f {Γ : List (Ty pqSig)} {a t : Ty pqSig} {e : Expr pqxdhOps Γ (.opt a)}
+    {cN : Comp pqxdhOps pqPrimIface Γ t} {cS : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) t}
+    {ρ : Env Γ} {P : t.denote → Prop}
+    (hN : ∀ x ∈ support (cN.eval ρ), P x) (hS : ∀ u, ∀ x ∈ support ((cS .zero).eval (.cons u ρ)), P x) :
+    ∀ x ∈ support ((caseOptV e cN cS).eval ρ), P x := fun x hx => by
+  simp only [caseOptV_eval] at hx
+  cases he : e.eval ρ with
+  | none => rw [he] at hx; exact hN x hx
+  | some u => rw [he] at hx; exact hS u x hx
+
+local macro "fixedKB_idealS_tac" d1:ident d2:ident : tactic => `(tactic| (
+  unfold $d1 $d2
+  repeat' (first
+    | apply supp_letV_f
+    | apply supp_ite_f
+    | (apply supp_caseOptV_f; rotate_left; intro _)
+    | (apply supp_bind_any_f; intro _)
+    | (apply supp_ret_f; simp only [fhstSetBase, ahsfUpd, ahsfMkSlots, ahsUpd, ahsMk, ahsfHybrid,
+        ahsIdealSessions, v, Expr.eval, env_cons_get_ext_step, env_get_ext_refl]))))
+
 set_option linter.unusedSimpArgs false in
 theorem initPrin1KeyFixedKB_idealS (F : AuthKindFuels)
     {Γ₁ Γ₂ Δ : List (Ty pqSig)}
@@ -762,17 +804,7 @@ theorem initPrin1KeyFixedKB_idealS (F : AuthKindFuels)
     [h₁ : Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ) :
     ∀ rsf ∈ support ((initPrin1KeyFixedKB F fhst u).eval env),
       rsf.2.1.2.2.2 = (env.get (h₁.wk fhst)).1.2.2.2 := by
-  intro out hout
-  simp only [initPrin1KeyFixedKB, initPrin1KeyFixedB, letV_eval, bindV_eval, Comp.eval] at hout
-  split_ifs at hout
-  · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout
-    subst hout; rfl
-  · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout
-    subst hout; rfl
-  · simp only [mem_support_bind_iff, mem_support_pure_iff] at hout
-    rcases hout with ⟨_, _, _, _, rfl⟩
-    simp only [fhstSetBase, ahsfUpd, ahsfMkSlots, ahsUpd, ahsMk, ahsfHybrid,
-      ahsIdealSessions, v, Expr.eval, env_cons_get_ext_step, env_get_ext_refl]
+  fixedKB_idealS_tac initPrin1KeyFixedKB initPrin1KeyFixedB
 
 set_option linter.unusedSimpArgs false in
 theorem corruptFixedKB_idealS (F : AuthKindFuels)
@@ -781,18 +813,7 @@ theorem corruptFixedKB_idealS (F : AuthKindFuels)
     [h₁ : Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ) :
     ∀ rsf ∈ support ((corruptFixedKB F fhst u).eval env),
       rsf.2.1.2.2.2 = (env.get (h₁.wk fhst)).1.2.2.2 := by
-  intro out hout
-  simp only [corruptFixedKB, corruptFixedB, letV_eval, caseOptV_eval, Comp.eval] at hout
-  split_ifs at hout
-  · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout
-    subst hout; rfl
-  · split at hout
-    · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout
-      subst hout; rfl
-    · simp only [mem_support_pure_iff] at hout
-      subst hout
-      simp only [fhstSetBase, ahsfUpd, ahsfMkSlots, ahsUpd, ahsMk, ahsfHybrid,
-        ahsIdealSessions, v, Expr.eval, env_cons_get_ext_step, env_get_ext_refl]
+  fixedKB_idealS_tac corruptFixedKB corruptFixedB
 
 set_option linter.unusedSimpArgs false in
 theorem genSpkFixedKB_idealS (F : AuthKindFuels)
@@ -804,13 +825,10 @@ theorem genSpkFixedKB_idealS (F : AuthKindFuels)
   intro out hout
   simp only [genSpkFixedKB, genSpkFixedB, letV_eval, caseOptV_eval, bindV_eval, Comp.eval] at hout
   split_ifs at hout
-  · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout
-    subst hout; rfl
-  · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout
-    subst hout; rfl
+  · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout; subst hout; rfl
+  · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout; subst hout; rfl
   · split at hout
-    · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout
-      subst hout; rfl
+    · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout; subst hout; rfl
     · simp only [mem_support_bind_iff, mem_support_pure_iff] at hout
       rcases hout with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩
       simp only [fhstSetBase, ahsfUpd, ahsfMkSlots, ahsUpd, ahsMk, ahsfHybrid,
@@ -823,17 +841,7 @@ theorem genOpkFixedKB_idealS (F : AuthKindFuels)
     [h₁ : Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ) :
     ∀ rsf ∈ support ((genOpkFixedKB F fhst x).eval env),
       rsf.2.1.2.2.2 = (env.get (h₁.wk fhst)).1.2.2.2 := by
-  intro out hout
-  simp only [genOpkFixedKB, genOpkFixedB, letV_eval, bindV_eval, Comp.eval] at hout
-  split_ifs at hout
-  · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout
-    subst hout; rfl
-  · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout
-    subst hout; rfl
-  · simp only [mem_support_bind_iff, mem_support_pure_iff] at hout
-    rcases hout with ⟨_, _, _, _, rfl⟩
-    simp only [fhstSetBase, ahsfUpd, ahsfMkSlots, ahsUpd, ahsMk, ahsfHybrid,
-      ahsIdealSessions, v, Expr.eval, env_cons_get_ext_step, env_get_ext_refl]
+  fixedKB_idealS_tac genOpkFixedKB genOpkFixedB
 
 set_option linter.unusedSimpArgs false in
 theorem registerFixedKB_idealS
@@ -845,10 +853,8 @@ theorem registerFixedKB_idealS
   intro out hout
   simp only [registerFixedKB, registerFixedB, letV_eval, bindV_eval, Comp.eval] at hout
   split_ifs at hout
-  · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout
-    subst hout; rfl
-  · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout
-    subst hout; rfl
+  · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout; subst hout; rfl
+  · simp only [v, Expr.eval, env_cons_get_ext_step, mem_support_pure_iff] at hout; subst hout; rfl
   · simp only [mem_support_bind_iff, mem_support_pure_iff] at hout
     rcases hout with ⟨_, _, _, _, rfl⟩
     simp only [fhstSetBase, ahsfUpd, ahsfMkSlots, ahsUpd, ahsMk, ahsfHybrid,
@@ -1019,6 +1025,12 @@ theorem hl_ite' {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
   · exact ht
   · exact hf
 
+private theorem hl_iteC' {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {β : PT} {P : β.denote → Prop}
+    {c : Expr pqxdhOps Γ .bool} {t f : Comp pqxdhOps I Γ β} {ρ : Env Γ}
+    (ht : HoldsOnLeaves P (t.eval ρ)) (hf : HoldsOnLeaves P (f.eval ρ)) :
+    HoldsOnLeaves P ((Comp.iteC c t f).eval ρ) := hl_ite' ht hf
+
 theorem hl_caseOptV' {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     {Γ : List PT} {α β : PT} {P : β.denote → Prop}
     {e : Expr pqxdhOps Γ (.opt α)} {n : Comp pqxdhOps I Γ β}
@@ -1075,54 +1087,36 @@ theorem hl_ret' {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     HoldsOnLeaves P ((Comp.ret e : Comp pqxdhOps I Γ β).eval ρ) :=
   HoldsOnLeaves.pure h
 
+local macro "hl_walk_mk" : tactic => `(tactic| (
+  repeat' first
+    | with_reducible refine hl_letV' fun _ => ?_
+    | with_reducible refine hl_bindV' fun _ => ?_
+    | with_reducible refine hl_ite' ?_ ?_
+    | with_reducible refine hl_caseOptV' ?_ fun _ => ?_))
+
 theorem recvFinishTagRunC_idealS (S : Setup) (K : ℕ) {I0 : IdealList}
     {Γ₁ Δ : List PT} (tag : Var Γ₁ recvFinishTagTy) [h₁ : Ext Γ₁ Δ]
     (res? : Expr pqxdhOps Δ recvFinishResTy) (ρ : Env Δ)
     (hTag : TagIdealEq I0 (ρ.get (h₁.wk tag))) :
     HoldsOnLeaves (fun p => p.2.2.2.2 = I0) ((recvFinishTagRunC S K tag res?).eval ρ) := by
   unfold recvFinishTagRunC
-  refine hl_letV' fun rOpt => ?_
-  refine hl_caseSumV_eq (fun opkT hT => ?_) (fun noOpkT hT => ?_)
+  refine hl_letV' fun rOpt => hl_caseSumV_eq (fun opkT hT => ?_) (fun noOpkT hT => ?_)
   · have hT' : ρ.get (h₁.wk tag) = .inl opkT := by simpa [v, Expr.eval] using hT
-    rw [hT'] at hTag
-    dsimp only [TagIdealEq] at hTag
+    rw [hT'] at hTag; dsimp only [TagIdealEq] at hTag
     iterate 6 refine hl_letV' fun _ => ?_
     refine hl_letV_eq' fun hstDec hhst => ?_
     have hhstI : hstDec.2.2.2 = I0 := by
-      have : hstDec = opkT.2.2.2.2.2.2 := by
-        simpa [v, Expr.eval] using hhst
+      have : hstDec = opkT.2.2.2.2.2.2 := by simpa [v, Expr.eval] using hhst
       rw [this]; exact hTag
-    refine hl_letV' fun _ => ?_
-    refine hl_caseOptV' (hl_ret' (by simpa [v, Expr.eval] using hhstI)) fun _ => ?_
-    iterate 7 refine hl_letV' fun _ => ?_
-    refine hl_bindV' fun _ => ?_
-    refine hl_caseOptV' (hl_ret' (by simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval] using hhstI))
-      fun _ => ?_
-    refine hl_ite' ?_ (hl_ret' (by simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval] using hhstI))
-    refine hl_letV' fun _ => ?_
-    refine hl_bindV' fun _ => ?_
-    refine hl_letV' fun _ => ?_
-    exact hl_ret' (by simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval] using hhstI)
+    hl_walk_mk <;> exact hl_ret' (by simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval] using hhstI)
   · have hT' : ρ.get (h₁.wk tag) = .inr noOpkT := by simpa [v, Expr.eval] using hT
-    rw [hT'] at hTag
-    dsimp only [TagIdealEq] at hTag
+    rw [hT'] at hTag; dsimp only [TagIdealEq] at hTag
     iterate 5 refine hl_letV' fun _ => ?_
     refine hl_letV_eq' fun hstDec hhst => ?_
     have hhstI : hstDec.2.2.2 = I0 := by
-      have : hstDec = noOpkT.2.2.2.2.2 := by
-        simpa [v, Expr.eval] using hhst
+      have : hstDec = noOpkT.2.2.2.2.2 := by simpa [v, Expr.eval] using hhst
       rw [this]; exact hTag
-    refine hl_letV' fun _ => ?_
-    refine hl_caseOptV' (hl_ret' (by simpa [v, Expr.eval] using hhstI)) fun _ => ?_
-    iterate 6 refine hl_letV' fun _ => ?_
-    refine hl_bindV' fun _ => ?_
-    refine hl_caseOptV' (hl_ret' (by simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval] using hhstI))
-      fun _ => ?_
-    refine hl_ite' ?_ (hl_ret' (by simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval] using hhstI))
-    refine hl_letV' fun _ => ?_
-    refine hl_bindV' fun _ => ?_
-    refine hl_letV' fun _ => ?_
-    exact hl_ret' (by simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval] using hhstI)
+    hl_walk_mk <;> exact hl_ret' (by simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval] using hhstI)
 
 private theorem hl_ret_some_prep {Γ : List PT} (I0 : IdealList)
     (e : Expr pqxdhOps Γ preparedAuthRecvTy) (ρ : Env Γ)
@@ -1146,23 +1140,15 @@ theorem prepareAuthHybridRecvC_idealS (S : Setup) (K : ℕ) (opk : Bool)
   change HoldsOnLeaves (fun prep? : (Ty.opt preparedAuthRecvTy).denote =>
       ∀ prep, prep? = some prep → PrepIdealEq I0 prep) _
   unfold prepareAuthHybridRecvC
-  refine hl_letV' fun _ => ?_
-  refine hl_ite' (hNone _) ?_
+  refine hl_letV' fun _ => hl_ite' (hNone _) ?_
   iterate 3 refine hl_letV' fun _ => ?_
-  refine hl_ite' (hNone _) ?_
-  refine hl_ite' (hNone _) ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_ite' (hNone _) ?_
-  refine hl_caseOptV' (hNone _) fun _ => ?_
-  refine hl_caseOptV' (hNone _) fun _ => ?_
+  refine hl_ite' (hNone _) (hl_ite' (hNone _) (hl_bindV' fun _ =>
+    hl_ite' (hNone _) (hl_caseOptV' (hNone _) fun _ => hl_caseOptV' (hNone _) fun _ => ?_)))
   iterate 3 refine hl_letV' fun _ => ?_
   cases opk
   · rw [ite_eq_right Bool.false_ne_true]
     iterate 2 refine hl_bindV' fun _ => ?_
-    refine hl_ite' (hNone _) ?_
-    refine hl_bindV' fun _ => ?_
-    refine hl_caseOptV' (hNone _) fun _ => ?_
-    refine hl_letV' fun _ => ?_
+    refine hl_ite' (hNone _) (hl_bindV' fun _ => hl_caseOptV' (hNone _) fun _ => hl_letV' fun _ => ?_)
     refine hl_letV_eq' fun hstDec hhst => ?_
     have hhstI : hstDec.2.2.2 = I0 := by
       simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval, I0] using congrArg (fun q => q.2.2.2) hhst
@@ -1172,20 +1158,13 @@ theorem prepareAuthHybridRecvC_idealS (S : Setup) (K : ℕ) (opk : Bool)
     iterate 5 refine hl_letV' fun _ => ?_
     iterate 2 refine hl_bindV' fun _ => ?_
     refine hl_letV_eq' fun fTag hfTag => ?_
-    have hTagI : TagIdealEq I0 fTag := by
-      subst hfTag
-      simpa [TagIdealEq, v, Expr.eval] using hhstI
+    have hTagI : TagIdealEq I0 fTag := by subst hfTag; simpa [TagIdealEq, v, Expr.eval] using hhstI
     exact hl_ret_some_prep I0 _ _
       ⟨by simpa [v, Expr.eval] using hhstI, by simpa [v, Expr.eval] using hTagI⟩
   · rw [ite_eq_left rfl]
-    refine hl_caseOptV' (hNone _) fun _ => ?_
-    refine hl_letV' fun _ => ?_
-    refine hl_ite' (hNone _) ?_
+    refine hl_caseOptV' (hNone _) fun _ => hl_letV' fun _ => hl_ite' (hNone _) ?_
     iterate 2 refine hl_bindV' fun _ => ?_
-    refine hl_ite' (hNone _) ?_
-    refine hl_bindV' fun _ => ?_
-    refine hl_caseOptV' (hNone _) fun _ => ?_
-    refine hl_letV' fun _ => ?_
+    refine hl_ite' (hNone _) (hl_bindV' fun _ => hl_caseOptV' (hNone _) fun _ => hl_letV' fun _ => ?_)
     refine hl_letV_eq' fun hstDec hhst => ?_
     have hhstI : hstDec.2.2.2 = I0 := by
       simpa [ahsUpd, ahsMk, ahsIdealSessions, v, Expr.eval, I0] using congrArg (fun q => q.2.2.2) hhst
@@ -1195,9 +1174,7 @@ theorem prepareAuthHybridRecvC_idealS (S : Setup) (K : ℕ) (opk : Bool)
     iterate 5 refine hl_letV' fun _ => ?_
     iterate 2 refine hl_bindV' fun _ => ?_
     refine hl_letV_eq' fun fTag hfTag => ?_
-    have hTagI : TagIdealEq I0 fTag := by
-      subst hfTag
-      simpa [TagIdealEq, v, Expr.eval] using hhstI
+    have hTagI : TagIdealEq I0 fTag := by subst hfTag; simpa [TagIdealEq, v, Expr.eval] using hhstI
     exact hl_ret_some_prep I0 _ _
       ⟨by simpa [v, Expr.eval] using hhstI, by simpa [v, Expr.eval] using hTagI⟩
 
@@ -1217,11 +1194,8 @@ theorem finishAuthRecvMkC_idealS (S : Setup) (K : ℕ) {I0 : IdealList}
     have : fTag = (ρ.get (h₂.wk prep)).2.2.2.2.2.2.2.2.2 := by
       simpa [parFinishTag, v, Expr.eval] using hfTag
     rw [this]; exact hPrep.2
-  refine hl_letV' fun _ => ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_letV' fun _ => ?_
-  refine hl_bindV_leaves (recvFinishTagRunC_idealS S K _ _ _ hTag) fun out hout => ?_
-  exact HoldsOnLeaves.pure hout
+  refine hl_letV' fun _ => hl_bindV' fun _ => hl_letV' fun _ =>
+    hl_bindV_leaves (recvFinishTagRunC_idealS S K _ _ _ hTag) fun _ hout => HoldsOnLeaves.pure hout
 
 /-- Leaf predicate for `authMkRecvPreKB`: finished leaves preserve `I0`, paused leaves carry a
 recv continuation whose `prep` has ideal sessions `I0`. -/
@@ -1260,22 +1234,15 @@ theorem finishRecvUnmatchedMkPreC_idealS (S : Setup) (K : ℕ) {I0 : IdealList}
     HoldsOnLeaves (MkRecvPreLeafOk I0)
       ((finishRecvUnmatchedMkPreC S K core msg prep drKey rk1 spqrSalt? rSlot rc').eval ρ) := by
   unfold finishRecvUnmatchedMkPreC
-  iterate 11 refine hl_letV' fun _ => ?_
-  refine hl_ite' ?_ (hl_ite' ?_ ?_)
-  · refine hl_bindV' fun _ => ?_
-    refine hl_ite' ?_ ?_
-    · refine hl_ret' ?_
-      dsimp only [MkRecvPreLeafOk, v, Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero]
-      exact ⟨_, rfl, hPrep⟩
-    · refine hl_bindV' fun _ => ?_
-      refine hl_bindV_leaves (finishAuthRecvMkC_idealS S K _ _ _ _ _ _ _ _ _ hPrep) fun res hres => ?_
-      exact hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres
-  · iterate 2 refine hl_bindV' fun _ => ?_
-    refine hl_bindV_leaves (finishAuthRecvMkC_idealS S K _ _ _ _ _ _ _ _ _ hPrep) fun res hres => ?_
-    exact hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres
-  · iterate 3 refine hl_bindV' fun _ => ?_
-    refine hl_bindV_leaves (finishAuthRecvMkC_idealS S K _ _ _ _ _ _ _ _ _ hPrep) fun res hres => ?_
-    exact hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres
+  repeat' first
+    | (with_reducible refine hl_bindV_leaves ?_ fun _ hres => hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres
+       focus (exact finishAuthRecvMkC_idealS S K _ _ _ _ _ _ _ _ _ hPrep))
+    | with_reducible refine hl_letV' fun _ => ?_
+    | with_reducible refine hl_bindV' fun _ => ?_
+    | with_reducible refine hl_ite' ?_ ?_
+  refine hl_ret' ?_
+  dsimp only [MkRecvPreLeafOk, v, Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero]
+  exact ⟨_, rfl, hPrep⟩
 
 theorem authMkRecvPreKB_idealS (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List PT}
@@ -1290,8 +1257,7 @@ theorem authMkRecvPreKB_idealS (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
   refine hl_letV_eq' fun fhst hfhst => ?_
   have hfhstI : fhst.1.2.2.2 = I0 := by
     simpa [mkcFhst, v, Expr.eval, I0] using congrArg (fun q => q.1.2.2.2) hfhst
-  refine hl_letV' fun _ => ?_
-  refine hl_letV_eq' fun hst hhst => ?_
+  refine hl_letV' fun _ => hl_letV_eq' fun hst hhst => ?_
   have hhstI : hst.2.2.2 = I0 := by
     have : hst = fhst.1 := by simpa [ahsfHybrid, v, Expr.eval] using hhst
     rw [this]; exact hfhstI
@@ -1300,71 +1266,49 @@ theorem authMkRecvPreKB_idealS (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
   refine hl_caseOptV_eq
     (fun _ => hl_ret' (by simpa [MkRecvPreLeafOk, mkcMk, ahsfUpd, ahsfMkSlots, ahsfHybrid, v, Expr.eval] using hfhstI))
     fun prep hp => ?_
-  have hp' : prep? = some prep := by simpa [v, Expr.eval] using hp
   have hPrep : PrepIdealEq I0 prep := by
-    have h0 := hprep? prep hp'
-    simpa [hhstI] using h0
-  refine hl_letV' fun _ => ?_
-  refine hl_letV_eq' fun fTag hfTag => ?_
+    simpa [hhstI] using hprep? prep (by simpa [v, Expr.eval] using hp)
+  refine hl_letV' fun _ => hl_letV_eq' fun fTag hfTag => ?_
   have hTag : TagIdealEq I0 fTag := by
     have : fTag = prep.2.2.2.2.2.2.2.2.2 := by simpa [parFinishTag, v, Expr.eval] using hfTag
     rw [this]; exact hPrep.2
-  refine hl_letV' fun _ => ?_
-  refine hl_ite' ?_ ?_
+  refine hl_letV' fun _ => hl_ite' ?_ ?_
   · refine hl_caseOptV' ?_ fun _ => ?_
     · iterate 3 refine hl_bindV' fun _ => ?_
-      refine hl_caseOptV' ?_ fun _ => ?_
-      · refine hl_bindV_leaves (recvFinishTagRunC_idealS S K_on _ _ _ hTag) fun out hout => ?_
-        exact hl_ret_mkRecv_slots _ _ _ _ _ _ _ _ _ hout
-      · iterate 2 refine hl_letV' fun _ => ?_
-        exact finishRecvUnmatchedMkPreC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep
+      refine hl_caseOptV'
+        (hl_bindV_leaves (recvFinishTagRunC_idealS S K_on _ _ _ hTag) fun _ hout => hl_ret_mkRecv_slots _ _ _ _ _ _ _ _ _ hout)
+        fun _ => hl_letV' fun _ => hl_letV' fun _ => finishRecvUnmatchedMkPreC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep
     · refine hl_ite' ?_ ?_
-      · refine hl_bindV' fun _ => ?_
-        refine hl_caseOptV' ?_ fun _ => ?_
-        · refine hl_bindV_leaves (recvFinishTagRunC_idealS S K_on _ _ _ hTag) fun out hout => ?_
-          exact hl_ret_mkRecv_slots _ _ _ _ _ _ _ _ _ hout
-        · iterate 3 refine hl_letV' fun _ => ?_
-          refine hl_ite' (hl_ite' ?_ ?_) (hl_ite' (hl_ite' ?_ ?_) ?_)
-          · refine hl_bindV_leaves (finishAuthRecvMkC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep) fun res hres => ?_
-            exact hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres
-          · refine hl_caseOptV' ?_ fun _ => ?_
-            · refine hl_ret' ?_
-              dsimp only [MkRecvPreLeafOk, v, Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero]
-              exact ⟨_, rfl, hPrep⟩
-            · refine hl_bindV_leaves (finishAuthRecvMkC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep) fun res hres => ?_
-              exact hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres
-          · refine hl_bindV_leaves (finishAuthRecvMkC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep) fun res hres => ?_
-            exact hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres
-          · refine hl_caseOptV' ?_ fun _ => ?_
-            · refine hl_bindV' fun _ => ?_
-              refine hl_letV' fun _ => ?_
-              refine hl_bindV_leaves (finishAuthRecvMkC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep) fun res hres => ?_
-              exact hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres
-            · refine hl_bindV_leaves (finishAuthRecvMkC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep) fun res hres => ?_
-              exact hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres
-          · refine hl_bindV' fun _ => ?_
-            refine hl_bindV_leaves (finishAuthRecvMkC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep) fun res hres => ?_
-            exact hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres
+      · refine hl_bindV' fun _ => hl_caseOptV'
+          (hl_bindV_leaves (recvFinishTagRunC_idealS S K_on _ _ _ hTag) fun _ hout => hl_ret_mkRecv_slots _ _ _ _ _ _ _ _ _ hout)
+          fun _ => ?_
+        iterate 3 refine hl_letV' fun _ => ?_
+        refine hl_ite'
+          (hl_ite'
+            (hl_bindV_leaves (finishAuthRecvMkC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep) fun _ hres => hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres)
+            (hl_caseOptV'
+              (hl_ret' (by dsimp only [MkRecvPreLeafOk, v, Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero]; exact ⟨_, rfl, hPrep⟩))
+              fun _ => hl_bindV_leaves (finishAuthRecvMkC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep) fun _ hres => hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres))
+          (hl_ite'
+            (hl_ite'
+              (hl_bindV_leaves (finishAuthRecvMkC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep) fun _ hres => hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres)
+              (hl_caseOptV'
+                (hl_bindV' fun _ => hl_letV' fun _ => hl_bindV_leaves
+                    (finishAuthRecvMkC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep) fun _ hres => hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres)
+                fun _ => hl_bindV_leaves (finishAuthRecvMkC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep) fun _ hres => hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres))
+            (hl_bindV' fun _ => hl_bindV_leaves
+                (finishAuthRecvMkC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep) fun _ hres => hl_ret_mkRecv_updSlots _ _ _ _ _ _ _ hres))
       · iterate 2 refine hl_bindV' fun _ => ?_
-        refine hl_caseOptV' ?_ fun _ => ?_
-        · refine hl_bindV_leaves (recvFinishTagRunC_idealS S K_on _ _ _ hTag) fun out hout => ?_
-          exact hl_ret_mkRecv_slots _ _ _ _ _ _ _ _ _ hout
-        · iterate 2 refine hl_letV' fun _ => ?_
-          exact finishRecvUnmatchedMkPreC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep
-  · refine hl_bindV' fun _ => ?_
-    iterate 2 refine hl_letV' fun _ => ?_
-    refine hl_bindV' fun _ => ?_
+        refine hl_caseOptV'
+          (hl_bindV_leaves (recvFinishTagRunC_idealS S K_on _ _ _ hTag) fun _ hout => hl_ret_mkRecv_slots _ _ _ _ _ _ _ _ _ hout)
+          fun _ => hl_letV' fun _ => hl_letV' fun _ => finishRecvUnmatchedMkPreC_idealS S K_on _ _ _ _ _ _ _ _ _ hPrep
+  · refine hl_bindV' fun _ => hl_letV' fun _ => hl_letV' fun _ => hl_bindV' fun _ => ?_
     iterate 3 refine hl_letV' fun _ => ?_
     iterate 3 refine hl_bindV' fun _ => ?_
-    refine hl_caseOptV' ?_ fun _ => ?_
-    · refine hl_bindV_leaves (recvFinishTagRunC_idealS S K_on _ _ _ hTag) fun out hout => ?_
-      exact hl_ret_mkRecv_slots _ _ _ _ _ _ _ _ _ hout
-    · refine hl_bindV' fun _ => ?_
-      refine hl_letV' fun _ => ?_
-      refine hl_bindV' fun _ => ?_
-      refine hl_letV' fun _ => ?_
-      refine hl_bindV_leaves (recvFinishTagRunC_idealS S K_on _ _ _ hTag) fun out hout => ?_
-      exact hl_ret_mkRecv_slots _ _ _ _ _ _ _ _ _ hout
+    refine hl_caseOptV'
+      (hl_bindV_leaves (recvFinishTagRunC_idealS S K_on _ _ _ hTag) fun _ hout => hl_ret_mkRecv_slots _ _ _ _ _ _ _ _ _ hout)
+      fun _ => hl_bindV' fun _ => hl_letV' fun _ => hl_bindV' fun _ => hl_letV' fun _ =>
+        hl_bindV_leaves (recvFinishTagRunC_idealS S K_on _ _ _ hTag) fun _ hout => hl_ret_mkRecv_slots _ _ _ _ _ _ _ _ _ hout
 
 theorem prfMkStepPostC_recv_idealS (S : Setup) (K : ℕ) {I0 : IdealList}
     {Γ₁ Γ₂ Δ : List PT}
@@ -1385,8 +1329,8 @@ theorem prfMkStepPostC_recv_idealS (S : Setup) (K : ℕ) {I0 : IdealList}
       have : prep = y.2.2.2.2.1 := by simpa [v, Expr.eval] using hprepEq
       rw [this]; exact hPrep
     iterate 8 refine hl_letV' fun _ => ?_
-    refine hl_bindV_leaves (finishAuthRecvMkC_idealS S K _ _ _ _ _ _ _ _ _ hp) fun res hres => ?_
-    exact HoldsOnLeaves.pure hres
+    exact hl_bindV_leaves (finishAuthRecvMkC_idealS S K _ _ _ _ _ _ _ _ _ hp) fun _ hres =>
+      HoldsOnLeaves.pure hres
 
 /-- Leaf predicate for `authMkSendPreKB`: paused leaves carry a send continuation whose `fhst`
 has ideal sessions `I0` (finished `.inl` leaves already carry their own recomputed shadow). -/
@@ -1414,60 +1358,39 @@ theorem authMkSendPreKB_idealS (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
   refine hl_letV_eq' fun fhst hfhst => ?_
   have hfhstI : fhst.1.2.2.2 = I0 := by
     simpa [mkcFhst, v, Expr.eval, I0] using congrArg (fun q => q.1.2.2.2) hfhst
-  refine hl_letV' fun _ => ?_
-  refine hl_letV_eq' fun noneDone hnd => ?_
-  have hND : MkSendPreLeafOk I0 noneDone := by
-    subst hnd; trivial
-  refine hl_ite' (hl_ret' hND) ?_
-  iterate 2 refine hl_letV' fun _ => ?_
-  refine hl_ite' (hl_ret' hND) ?_
+  refine hl_letV' fun _ => hl_letV_eq' fun noneDone hnd => ?_
+  have hND : MkSendPreLeafOk I0 noneDone := by subst hnd; trivial
+  refine hl_ite' (hl_ret' hND) (hl_letV' fun _ => hl_letV' fun _ => hl_ite' (hl_ret' hND) ?_)
   iterate 4 refine hl_letV' fun _ => ?_
   iterate 2 refine hl_ite' (hl_ret' hND) ?_
-  refine hl_caseOptV' (hl_ret' hND) fun _ => ?_
-  refine hl_letV' fun _ => ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_letV' fun _ => ?_
-  refine hl_ite' (hl_ret' hND) ?_
-  refine hl_letV' fun _ => ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_ite' (hl_ret' hND) ?_
+  refine hl_caseOptV' (hl_ret' hND) fun _ => hl_letV' fun _ => hl_bindV' fun _ => hl_letV' fun _ =>
+    hl_ite' (hl_ret' hND) (hl_letV' fun _ => hl_bindV' fun _ => hl_ite' (hl_ret' hND) ?_)
   iterate 7 refine hl_bindV' fun _ => ?_
-  refine hl_ite' (hl_ret' hND) ?_
-  refine hl_bindV' fun _ => ?_
-  refine hl_caseOptV' (hl_ret' hND) fun _ => ?_
+  refine hl_ite' (hl_ret' hND) (hl_bindV' fun _ => hl_caseOptV' (hl_ret' hND) fun _ => ?_)
   iterate 2 refine hl_letV' fun _ => ?_
   iterate 3 refine hl_bindV' fun _ => ?_
   iterate 3 refine hl_letV' fun _ => ?_
-  refine hl_ite' ?_ ?_
-  · iterate 3 refine hl_bindV' fun _ => ?_
-    refine hl_caseOptV' (hl_ret' hND) fun _ => ?_
-    iterate 4 refine hl_letV' fun _ => ?_
-    refine hl_letV_eq' fun fhst' hfhst' => ?_
-    have hfhst'I : fhst'.1.2.2.2 = I0 := by
-      simpa [ahsfUpdSlots, ahsfMkSlots, ahsfHybrid, v, Expr.eval, hfhstI] using
-        congrArg (fun q => q.1.2.2.2) hfhst'
-    refine hl_ite' ?_ (hl_ite' ?_ ?_)
-    · refine hl_bindV' fun _ => ?_
-      refine hl_ret' ?_
-      dsimp only [MkSendPreLeafOk, v, Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero]
-      exact ⟨_, rfl, hfhst'I⟩
-    · iterate 3 refine hl_bindV' fun _ => ?_
-      exact hl_ret_mkSend_inl I0 _ _
-    · iterate 4 refine hl_bindV' fun _ => ?_
-      exact hl_ret_mkSend_inl I0 _ _
-  · iterate 4 refine hl_bindV' fun _ => ?_
-    refine hl_letV' fun _ => ?_
-    refine hl_bindV' fun _ => ?_
-    iterate 2 refine hl_letV' fun _ => ?_
-    iterate 2 refine hl_bindV' fun _ => ?_
+  refine hl_ite' ?_ (by
+    iterate 4 refine hl_bindV' fun _ => ?_
+    refine hl_letV' fun _ => hl_bindV' fun _ => hl_letV' fun _ => hl_letV' fun _ =>
+      hl_bindV' fun _ => hl_bindV' fun _ => ?_
     iterate 3 refine hl_letV' fun _ => ?_
     iterate 3 refine hl_bindV' fun _ => ?_
-    refine hl_caseOptV' (hl_ret' hND) fun _ => ?_
-    iterate 2 refine hl_letV' fun _ => ?_
-    refine hl_bindV' fun _ => ?_
-    refine hl_letV' fun _ => ?_
-    iterate 2 refine hl_bindV' fun _ => ?_
-    exact hl_ret_mkSend_inl I0 _ _
+    refine hl_caseOptV' (hl_ret' hND) fun _ => hl_letV' fun _ => hl_letV' fun _ =>
+      hl_bindV' fun _ => hl_letV' fun _ => hl_bindV' fun _ => hl_bindV' fun _ => hl_ret_mkSend_inl I0 _ _)
+  iterate 3 refine hl_bindV' fun _ => ?_
+  refine hl_caseOptV' (hl_ret' hND) fun _ => ?_
+  iterate 4 refine hl_letV' fun _ => ?_
+  refine hl_letV_eq' fun fhst' hfhst' => ?_
+  have hfhst'I : fhst'.1.2.2.2 = I0 := by
+    simpa [ahsfUpdSlots, ahsfMkSlots, ahsfHybrid, v, Expr.eval, hfhstI] using
+      congrArg (fun q => q.1.2.2.2) hfhst'
+  refine hl_ite' ?_ (hl_ite'
+    (hl_bindV' fun _ => hl_bindV' fun _ => hl_bindV' fun _ => hl_ret_mkSend_inl I0 _ _)
+    (hl_bindV' fun _ => hl_bindV' fun _ => hl_bindV' fun _ => hl_bindV' fun _ => hl_ret_mkSend_inl I0 _ _))
+  refine hl_bindV' fun _ => hl_ret' ?_
+  dsimp only [MkSendPreLeafOk, v, Expr.eval, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero]
+  exact ⟨_, rfl, hfhst'I⟩
 
 end MkLeaves
 
@@ -1565,23 +1488,17 @@ theorem prfMkStepPostC_ce
     (prfMkStepPostC S K cont' mk').eval ρ' = (prfMkStepPostC S K cont mk).eval ρ := by
   ceAuto [finishAuthSendMkC_ce, finishAuthRecvMkC_ce]
 
-private theorem authMkSendPreKB_false_ce
-    {core' : Var Γ₁' prfMkCoreTy} {core : Var Γ₁ prfMkCoreTy}
-    {x' : Var Γ₂' sendQTy} {x : Var Γ₂ sendQTy}
-    [Ext Γ₁' Δ'] [Ext Γ₁ Δ] [Ext Γ₂' Δ'] [Ext Γ₂ Δ]
-    (hcore : ρ'.get (Ext.wk core') = ρ.get (Ext.wk core))
-    (hx : ρ'.get (Ext.wk x') = ρ.get (Ext.wk x)) :
+private theorem authMkSendPreKB_false_ce {core' : Var Γ₁' prfMkCoreTy} {core : Var Γ₁ prfMkCoreTy}
+    {x' : Var Γ₂' sendQTy} {x : Var Γ₂ sendQTy} [Ext Γ₁' Δ'] [Ext Γ₁ Δ] [Ext Γ₂' Δ'] [Ext Γ₂ Δ]
+    (hcore : ρ'.get (Ext.wk core') = ρ.get (Ext.wk core)) (hx : ρ'.get (Ext.wk x') = ρ.get (Ext.wk x)) :
     (AuthCoreKArmsBase.authMkSendPreKB S K_on K_ro false core' x').eval ρ' =
       (AuthCoreKArmsBase.authMkSendPreKB S K_on K_ro false core x).eval ρ := by
   ceAuto [findHonestC_ce, koskBundleOkC_ce, resolveSigPkC_ce, checkBundleSpkHonIdealC_ce,
     hkdfRoC_ce, rootRoC_ce, finishAuthHybridSendC_ce, finishAuthSendMkC_ce]
 
-private theorem authMkSendPreKB_true_ce
-    {core' : Var Γ₁' prfMkCoreTy} {core : Var Γ₁ prfMkCoreTy}
-    {x' : Var Γ₂' sendQTy} {x : Var Γ₂ sendQTy}
-    [Ext Γ₁' Δ'] [Ext Γ₁ Δ] [Ext Γ₂' Δ'] [Ext Γ₂ Δ]
-    (hcore : ρ'.get (Ext.wk core') = ρ.get (Ext.wk core))
-    (hx : ρ'.get (Ext.wk x') = ρ.get (Ext.wk x)) :
+private theorem authMkSendPreKB_true_ce {core' : Var Γ₁' prfMkCoreTy} {core : Var Γ₁ prfMkCoreTy}
+    {x' : Var Γ₂' sendQTy} {x : Var Γ₂ sendQTy} [Ext Γ₁' Δ'] [Ext Γ₁ Δ] [Ext Γ₂' Δ'] [Ext Γ₂ Δ]
+    (hcore : ρ'.get (Ext.wk core') = ρ.get (Ext.wk core)) (hx : ρ'.get (Ext.wk x') = ρ.get (Ext.wk x)) :
     (AuthCoreKArmsBase.authMkSendPreKB S K_on K_ro true core' x').eval ρ' =
       (AuthCoreKArmsBase.authMkSendPreKB S K_on K_ro true core x).eval ρ := by
   ceAuto [findHonestC_ce, koskBundleOkC_ce, resolveSigPkC_ce, checkBundleSpkHonIdealC_ce,
@@ -1599,23 +1516,17 @@ theorem authMkSendPreKB_ce
   · exact authMkSendPreKB_false_ce hcore hx
   · exact authMkSendPreKB_true_ce hcore hx
 
-private theorem authMkRecvPreKB_false_ce
-    {core' : Var Γ₁' prfMkCoreTy} {core : Var Γ₁ prfMkCoreTy}
-    {x' : Var Γ₂' recvQTy} {x : Var Γ₂ recvQTy}
-    [Ext Γ₁' Δ'] [Ext Γ₁ Δ] [Ext Γ₂' Δ'] [Ext Γ₂ Δ]
-    (hcore : ρ'.get (Ext.wk core') = ρ.get (Ext.wk core))
-    (hx : ρ'.get (Ext.wk x') = ρ.get (Ext.wk x)) :
+private theorem authMkRecvPreKB_false_ce {core' : Var Γ₁' prfMkCoreTy} {core : Var Γ₁ prfMkCoreTy}
+    {x' : Var Γ₂' recvQTy} {x : Var Γ₂ recvQTy} [Ext Γ₁' Δ'] [Ext Γ₁ Δ] [Ext Γ₂' Δ'] [Ext Γ₂ Δ]
+    (hcore : ρ'.get (Ext.wk core') = ρ.get (Ext.wk core)) (hx : ρ'.get (Ext.wk x') = ρ.get (Ext.wk x)) :
     (AuthCoreKArmsBase.authMkRecvPreKB S K_on K_ro false core' x').eval ρ' =
       (AuthCoreKArmsBase.authMkRecvPreKB S K_on K_ro false core x).eval ρ := by
   ceAuto [prepareAuthHybridRecvC_ce, recvFinishTagRunC_ce, finishRecvUnmatchedMkPreC_ce,
     finishAuthRecvMkC_ce, hkdfRoC_ce, rootRoC_ce]
 
-private theorem authMkRecvPreKB_true_ce
-    {core' : Var Γ₁' prfMkCoreTy} {core : Var Γ₁ prfMkCoreTy}
-    {x' : Var Γ₂' recvQTy} {x : Var Γ₂ recvQTy}
-    [Ext Γ₁' Δ'] [Ext Γ₁ Δ] [Ext Γ₂' Δ'] [Ext Γ₂ Δ]
-    (hcore : ρ'.get (Ext.wk core') = ρ.get (Ext.wk core))
-    (hx : ρ'.get (Ext.wk x') = ρ.get (Ext.wk x)) :
+private theorem authMkRecvPreKB_true_ce {core' : Var Γ₁' prfMkCoreTy} {core : Var Γ₁ prfMkCoreTy}
+    {x' : Var Γ₂' recvQTy} {x : Var Γ₂ recvQTy} [Ext Γ₁' Δ'] [Ext Γ₁ Δ] [Ext Γ₂' Δ'] [Ext Γ₂ Δ]
+    (hcore : ρ'.get (Ext.wk core') = ρ.get (Ext.wk core)) (hx : ρ'.get (Ext.wk x') = ρ.get (Ext.wk x)) :
     (AuthCoreKArmsBase.authMkRecvPreKB S K_on K_ro true core' x').eval ρ' =
       (AuthCoreKArmsBase.authMkRecvPreKB S K_on K_ro true core x).eval ρ := by
   ceAuto [prepareAuthHybridRecvC_ce, recvFinishTagRunC_ce, finishRecvUnmatchedMkPreC_ce,
@@ -1807,40 +1718,34 @@ theorem mem_support_bind_ret {ι : Type} {T : OracleSpec.{0, 0} ι}
 private abbrev φMk (P : Primitives) :=
   primElimL _root_.SignalPqxdh.Costed.msgKeyPrfOracle.spec P
 
+local macro "simp_ckx" : tactic => `(tactic|
+  simp only [v, Expr.eval, Env.get, ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero])
+
 set_option linter.unusedSimpArgs false in
 private theorem mkSendOnline_pre_elim (S : Setup) (F : AuthKindFuels) (P : Primitives) (opk : Bool)
     (xv : (embedTy _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sendQTy).denote)
     (sR : (Ty.prod (embedTy prfMkStTy) roBothAvlTy).denote)
-    (shv : shA.denote) (qv : ((authCodec S).Q).denote)
-    (hInv : MkElimInv P (sR, shv)) :
+    (shv : shA.denote) (qv : ((authCodec S).Q).denote) (hInv : MkElimInv P (sR, shv)) :
     simulateQ (φMk P)
       ((AuthCoreKArmsH.liftPrfMk1
-        (letV (.fst (.fst (.var .zero))) fun s =>
-         letV (.snd (.fst (.var (.succ .zero)))) fun x =>
-         letV (.snd (.var (.succ (.succ .zero)))) fun sh =>
-         letV (.fst (v s)) fun _bud =>
+        (letV (.fst (.fst (.var .zero))) fun s => letV (.snd (.fst (.var (.succ .zero)))) fun x =>
+         letV (.snd (.var (.succ (.succ .zero)))) fun sh => letV (.fst (v s)) fun _bud =>
          letV (.snd (v s)) fun core =>
          bindV (liftPrimComp (AuthCoreKArmsH.authMkSendPreKB S F.K_on F.K_ro opk core x sh)) fun preSh =>
-         letV (.fst (v preSh)) fun _pre =>
-         letV (.snd (v preSh)) fun _sh1 =>
+         letV (.fst (v preSh)) fun _pre => letV (.snd (v preSh)) fun _sh1 =>
          AuthCoreKArmsH.mkPostRunC S F.K_on (.succ (.succ (.succ (.succ .zero))))
            (.succ (.succ (.succ .zero))) (.succ .zero) .zero)
-        (.pair (.pair (.fst .v1) .v0) .v2)).eval
-        (.cons xv (.cons sR (.cons shv (.cons qv .nil))))) =
+        (.pair (.pair (.fst .v1) .v0) .v2)).eval (.cons xv (.cons sR (.cons shv (.cons qv .nil))))) =
       (fun tv => (tv, embedVal idealShadowTy (shOf P (mkOutIdealS tv)))) <$>
         simulateQ (φMk P)
           ((AuthCoreKArms.liftPrfMk1
-            (letV (.fst (.var .zero)) fun s =>
-             letV (.snd (.var (.succ .zero))) fun x =>
-             letV (.fst (v s)) fun _bud =>
-             letV (.snd (v s)) fun core =>
+            (letV (.fst (.var .zero)) fun s => letV (.snd (.var (.succ .zero))) fun x =>
+             letV (.fst (v s)) fun _bud => letV (.snd (v s)) fun core =>
              bindV (liftPrimComp (AuthCoreKArms.authMkSendPreKB S F.K_on F.K_ro opk core x)) fun _pre =>
              AuthCoreKArms.mkPostRunC S F.K_on (.succ (.succ .zero)) (.succ .zero) .zero)
-            (.pair (.fst .v1) .v0)).eval
-            (.cons xv (.cons sR (.cons qv .nil)))) := by
+            (.pair (.fst .v1) .v0)).eval (.cons xv (.cons sR (.cons qv .nil)))) := by
   rw [liftPrfMk1H_eval, liftPrfMk1_eval, simulateQ_map, simulateQ_map,
-    simulateQ_evalPrfMk1, simulateQ_evalPrfMk1, toCostedMk_map, toCostedMk_map,
-    toCostedMk_map, Functor.map_map]
+    simulateQ_evalPrfMk1, simulateQ_evalPrfMk1, toCostedMk_map, toCostedMk_map, toCostedMk_map, Functor.map_map]
   apply congrArg toCostedMk
   simp only [Expr.v0, Expr.v1, Expr.v2, Expr.eval, Env.get,
     AuthCoreKArmsH.authMkSendPreKB, AuthCoreKArms.authMkSendPreKB]
@@ -1852,88 +1757,69 @@ private theorem mkSendOnline_pre_elim (S : Setup) (F : AuthKindFuels) (P : Primi
     simulateQ_liftPrimComp P (AuthCoreKArmsBase.authMkSendPreKB S F.K_on F.K_ro opk _ _)]
   have hI0 : ShElimInv P (projVal idealShadowTy shv) (projVal prfMkStTy sR.1).2.2.2.2.1.2.2.2 := by
     simpa only [MkElimInv, mkIdealS_eq_projVal] using hInv
-  have hSh0 : projVal idealShadowTy shv = shOf P (projVal prfMkStTy sR.1).2.2.2.2.1.2.2.2 := hI0
   rw [authMkSendPre_elim S F.K_on F.K_ro opk P _ _ _ _
       (by simpa only [ahsIdealSessions, ahsfHybrid, mkcFhst, v, Expr.eval,
         ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero] using hI0),
     embedPrim_map, bind_map_left]
-  refine bind_eq_bind_support ?_ fun preVal hPreSupp => ?_
-  · apply congrArg embedPrim; apply congrArg (simulateQ (primElim0 P))
-    exact authMkSendPreKB_ce (hcore := rfl) (hx := rfl)
-  have hPreRaw := mem_support_simulateQ (primElim0 P) _ (mem_support_embedPrim _ _ hPreSupp)
-  have hLeaf := AllLeaves_mem_support
-    (allLeaves_of_holdsOnLeaves (authMkSendPreKB_idealS S F.K_on F.K_ro opk _ _ _)) hPreRaw
+  refine bind_eq_bind_support
+    (congrArg embedPrim (congrArg (simulateQ (primElim0 P)) (authMkSendPreKB_ce (hcore := rfl) (hx := rfl))))
+    fun preVal hPreSupp => ?_
+  have hLeaf := AllLeaves_mem_support (allLeaves_of_holdsOnLeaves (authMkSendPreKB_idealS S F.K_on F.K_ro opk _ _ _))
+    (mem_support_simulateQ (primElim0 P) _ (mem_support_embedPrim _ _ hPreSupp))
   rcases preVal with ⟨resp, core'⟩ | ⟨salt?, cont⟩
   · simp only [withShMkPre, AuthCoreKArmsH.mkPostRunC, AuthCoreKArms.mkPostRunC,
       caseSumV_eval, comp_ret_eval, v, Expr.eval, Env.get, ckx_step_wk, ckx_refl_wk,
-      ckx_get_succ, ckx_get_zero, simulateQ_pure, map_pure, mkOutIdealS_embedVal]
-    rfl
-  · dsimp only [MkSendPreLeafOk] at hLeaf
-    obtain ⟨sCont, hContEq, hContI⟩ := hLeaf
+      ckx_get_succ, ckx_get_zero, simulateQ_pure, map_pure, mkOutIdealS_embedVal]; rfl
+  · obtain ⟨sCont, hContEq, hContI⟩ := hLeaf
     simp only [Env.get, ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero] at hContI
     simp only [withShMkPre, AuthCoreKArmsH.mkPostRunC, AuthCoreKArms.mkPostRunC,
       caseSumV_eval, comp_ite_eval, comp_ret_eval, letV_eval, bindV_eval, natEq, v, Expr.eval,
       Env.get, ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero]
     by_cases hBud : (projVal prfMkStTy sR.1).1 = 0
     · simp only [hBud, decide_true, ↓reduceIte, aNone_eval, simulateQ_pure, map_pure,
-        mkOutIdealS_embedVal, hSh0]
-      rfl
+        mkOutIdealS_embedVal, show projVal idealShadowTy shv = shOf P _ from hI0]; rfl
     · simp only [hBud, decide_false, Bool.false_eq_true, ↓reduceIte, simulateQ_bind, map_bind]
-      refine bind_eq_bind_support ?_ fun mkVal _ => ?_
-      · apply congrArg (simulateQ (primElimL msgKeyPrfOracle.spec P))
-        exact queryDeriveMk_ce _ _ _ _ (by simp only [v, Expr.eval, Env.get,
-          ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero])
+      refine bind_eq_bind_support
+        (congrArg (simulateQ (primElimL msgKeyPrfOracle.spec P)) (queryDeriveMk_ce _ _ _ _ (by simp_ckx)))
+        fun mkVal _ => ?_
       rw [simulateQ_liftPrimComp P (prfMkStepPostHC S F.K_on _ _ _),
         simulateQ_liftPrimComp P (prfMkStepPostC S F.K_on _ _),
-        prfMkStepPost_elim_send S F.K_on P _ _ _ _ sCont
-          (by simp only [v, Expr.eval, Env.get, ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero];
-              exact hContEq)
-          (by simp only [v, Expr.eval, Env.get, ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero];
-              rw [hContI]; exact hI0),
+        prfMkStepPost_elim_send S F.K_on P _ _ _ _ sCont (by simp_ckx; exact hContEq)
+          (by simp_ckx; rw [hContI]; exact hI0),
         embedPrim_map, bind_map_left]
-      refine bind_eq_bind_support ?_ fun postVal _ => ?_
-      · apply congrArg embedPrim; apply congrArg (simulateQ (primElim0 P))
-        exact prfMkStepPostC_ce (hcont := rfl) (hmk := rfl)
+      refine bind_eq_bind_support
+        (congrArg embedPrim (congrArg (simulateQ (primElim0 P)) (prfMkStepPostC_ce (hcont := rfl) (hmk := rfl))))
+        fun postVal _ => ?_
       simp only [withShM, comp_ret_eval, v, Expr.eval, Env.get, ckx_step_wk, ckx_refl_wk,
-        ckx_get_succ, ckx_get_zero, simulateQ_pure, map_pure, mkOutIdealS_embedVal]
-      rfl
+        ckx_get_succ, ckx_get_zero, simulateQ_pure, map_pure, mkOutIdealS_embedVal]; rfl
 
 set_option linter.unusedSimpArgs false in
 private theorem mkRecvOnline_pre_elim (S : Setup) (F : AuthKindFuels) (P : Primitives) (opk : Bool)
     (xv : (embedTy _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.recvQTy).denote)
     (sR : (Ty.prod (embedTy prfMkStTy) roBothAvlTy).denote)
-    (shv : shA.denote) (qv : ((authCodec S).Q).denote)
-    (hInv : MkElimInv P (sR, shv)) :
+    (shv : shA.denote) (qv : ((authCodec S).Q).denote) (hInv : MkElimInv P (sR, shv)) :
     simulateQ (φMk P)
       ((AuthCoreKArmsH.liftPrfMk1
-        (letV (.fst (.fst (.var .zero))) fun s =>
-         letV (.snd (.fst (.var (.succ .zero)))) fun x =>
-         letV (.snd (.var (.succ (.succ .zero)))) fun sh =>
-         letV (.fst (v s)) fun _bud =>
+        (letV (.fst (.fst (.var .zero))) fun s => letV (.snd (.fst (.var (.succ .zero)))) fun x =>
+         letV (.snd (.var (.succ (.succ .zero)))) fun sh => letV (.fst (v s)) fun _bud =>
          letV (.snd (v s)) fun core =>
          bindV (liftPrimComp
            (bindV (AuthCoreKArmsH.authMkRecvPreKB S F.K_on F.K_ro opk core x sh) fun r =>
              .ret (.pair (v r) (v sh)))) fun preSh =>
-         letV (.fst (v preSh)) fun _pre =>
-         letV (.snd (v preSh)) fun _sh1 =>
+         letV (.fst (v preSh)) fun _pre => letV (.snd (v preSh)) fun _sh1 =>
          AuthCoreKArmsH.mkPostRunC S F.K_on (.succ (.succ (.succ (.succ .zero))))
            (.succ (.succ (.succ .zero))) (.succ .zero) .zero)
-        (.pair (.pair (.fst .v1) .v0) .v2)).eval
-        (.cons xv (.cons sR (.cons shv (.cons qv .nil))))) =
+        (.pair (.pair (.fst .v1) .v0) .v2)).eval (.cons xv (.cons sR (.cons shv (.cons qv .nil))))) =
       (fun tv => (tv, embedVal idealShadowTy (shOf P (mkOutIdealS tv)))) <$>
         simulateQ (φMk P)
           ((AuthCoreKArms.liftPrfMk1
-            (letV (.fst (.var .zero)) fun s =>
-             letV (.snd (.var (.succ .zero))) fun x =>
-             letV (.fst (v s)) fun _bud =>
-             letV (.snd (v s)) fun core =>
+            (letV (.fst (.var .zero)) fun s => letV (.snd (.var (.succ .zero))) fun x =>
+             letV (.fst (v s)) fun _bud => letV (.snd (v s)) fun core =>
              bindV (liftPrimComp (AuthCoreKArms.authMkRecvPreKB S F.K_on F.K_ro opk core x)) fun _pre =>
              AuthCoreKArms.mkPostRunC S F.K_on (.succ (.succ .zero)) (.succ .zero) .zero)
-            (.pair (.fst .v1) .v0)).eval
-            (.cons xv (.cons sR (.cons qv .nil)))) := by
+            (.pair (.fst .v1) .v0)).eval (.cons xv (.cons sR (.cons qv .nil)))) := by
   rw [liftPrfMk1H_eval, liftPrfMk1_eval, simulateQ_map, simulateQ_map,
-    simulateQ_evalPrfMk1, simulateQ_evalPrfMk1, toCostedMk_map, toCostedMk_map,
-    toCostedMk_map, Functor.map_map]
+    simulateQ_evalPrfMk1, simulateQ_evalPrfMk1, toCostedMk_map, toCostedMk_map, toCostedMk_map, Functor.map_map]
   apply congrArg toCostedMk
   simp only [Expr.v0, Expr.v1, Expr.v2, Expr.eval, Env.get,
     AuthCoreKArmsH.authMkRecvPreKB, AuthCoreKArms.authMkRecvPreKB]
@@ -1951,80 +1837,61 @@ private theorem mkRecvOnline_pre_elim (S : Setup) (F : AuthKindFuels) (P : Primi
         ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero] using hI0)]
   have hBindPure : ∀ {α : Type} (m : OracleComp PrimBaseSpec α) (sh0 : idealShadowTy.denote),
       (m >>= fun x => simulateQ (primElim0 P) (pure (x, sh0))) = (fun r => (r, sh0)) <$> m := by
-    intro α m sh0
-    simp only [simulateQ_pure, map_eq_bind_pure_comp, Function.comp_def]
+    intro _ _ _; simp only [simulateQ_pure, map_eq_bind_pure_comp, Function.comp_def]
   simp only [Comp.eval, v, Expr.eval, Env.get, ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero]
   rw [hBindPure, embedPrim_map, bind_map_left]
-  refine bind_eq_bind_support ?_ fun preVal hPreSupp => ?_
-  · apply congrArg embedPrim; apply congrArg (simulateQ (primElim0 P))
-    exact authMkRecvPreKB_ce (hcore := rfl) (hx := rfl)
-  have hPreRaw := mem_support_simulateQ (primElim0 P) _ (mem_support_embedPrim _ _ hPreSupp)
-  have hLeaf := AllLeaves_mem_support
-    (allLeaves_of_holdsOnLeaves (authMkRecvPreKB_idealS S F.K_on F.K_ro opk _ _ _)) hPreRaw
+  refine bind_eq_bind_support
+    (congrArg embedPrim (congrArg (simulateQ (primElim0 P)) (authMkRecvPreKB_ce (hcore := rfl) (hx := rfl))))
+    fun preVal hPreSupp => ?_
+  have hLeaf := AllLeaves_mem_support (allLeaves_of_holdsOnLeaves (authMkRecvPreKB_idealS S F.K_on F.K_ro opk _ _ _))
+    (mem_support_simulateQ (primElim0 P) _ (mem_support_embedPrim _ _ hPreSupp))
   rcases preVal with ⟨resp, core'⟩ | ⟨salt?, cont⟩
   · dsimp only [MkRecvPreLeafOk] at hLeaf
     simp only [Env.get, ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero] at hLeaf
     have hSh1 : projVal idealShadowTy shv = shOf P core'.2.2.2.1.2.2.2 := by rw [hLeaf]; exact hSh0
     simp only [AuthCoreKArmsH.mkPostRunC, AuthCoreKArms.mkPostRunC,
       caseSumV_eval, comp_ret_eval, v, Expr.eval, Env.get, ckx_step_wk, ckx_refl_wk,
-      ckx_get_succ, ckx_get_zero, simulateQ_pure, map_pure, mkOutIdealS_embedVal, hSh1]
-    rfl
-  · dsimp only [MkRecvPreLeafOk] at hLeaf
-    obtain ⟨yCont, hContEq, hContPrep⟩ := hLeaf
+      ckx_get_succ, ckx_get_zero, simulateQ_pure, map_pure, mkOutIdealS_embedVal, hSh1]; rfl
+  · obtain ⟨yCont, hContEq, hContPrep⟩ := hLeaf
     simp only [Env.get, ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero] at hContPrep
     simp only [AuthCoreKArmsH.mkPostRunC, AuthCoreKArms.mkPostRunC,
       caseSumV_eval, comp_ite_eval, comp_ret_eval, letV_eval, bindV_eval, natEq, v, Expr.eval,
       Env.get, ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero]
     by_cases hBud : (projVal prfMkStTy sR.1).1 = 0
     · simp only [hBud, decide_true, ↓reduceIte, aNone_eval, simulateQ_pure, map_pure,
-        mkOutIdealS_embedVal, hSh0]
-      rfl
+        mkOutIdealS_embedVal, hSh0]; rfl
     · simp only [hBud, decide_false, Bool.false_eq_true, ↓reduceIte, simulateQ_bind, map_bind]
-      refine bind_eq_bind_support ?_ fun mkVal _ => ?_
-      · apply congrArg (simulateQ (primElimL msgKeyPrfOracle.spec P))
-        exact queryDeriveMk_ce _ _ _ _ (by simp only [v, Expr.eval, Env.get,
-          ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero])
+      refine bind_eq_bind_support
+        (congrArg (simulateQ (primElimL msgKeyPrfOracle.spec P)) (queryDeriveMk_ce _ _ _ _ (by simp_ckx)))
+        fun mkVal _ => ?_
       rw [simulateQ_liftPrimComp P (prfMkStepPostHC S F.K_on _ _ _),
         simulateQ_liftPrimComp P (prfMkStepPostC S F.K_on _ _),
-        prfMkStepPost_elim_recv S F.K_on P _ _ _ _ yCont
-          (by simp only [v, Expr.eval, Env.get, ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero];
-              exact hContEq),
+        prfMkStepPost_elim_recv S F.K_on P _ _ _ _ yCont (by simp_ckx; exact hContEq),
         embedPrim_map, bind_map_left]
-      refine bind_eq_bind_support ?_ fun postVal hPostSupp => ?_
-      · apply congrArg embedPrim; apply congrArg (simulateQ (primElim0 P))
-        exact prfMkStepPostC_ce (hcont := rfl) (hmk := rfl)
-      have hPostRaw := mem_support_simulateQ (primElim0 P) _ (mem_support_embedPrim _ _ hPostSupp)
+      refine bind_eq_bind_support
+        (congrArg embedPrim (congrArg (simulateQ (primElim0 P)) (prfMkStepPostC_ce (hcont := rfl) (hmk := rfl))))
+        fun postVal hPostSupp => ?_
       have hPostI := AllLeaves_mem_support
-        (allLeaves_of_holdsOnLeaves
-          (prfMkStepPostC_recv_idealS S F.K_on _ _ _ yCont
-            (by simp only [Env.get, ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero];
-                exact hContEq)
-            hContPrep))
-        hPostRaw
-      have hSh2 : projVal idealShadowTy shv = shOf P postVal.2.2.2.2.1.2.2.2 := by
-        rw [hPostI]; exact hSh0
+        (allLeaves_of_holdsOnLeaves (prfMkStepPostC_recv_idealS S F.K_on _ _ _ yCont
+          (by simp_ckx; exact hContEq) hContPrep))
+        (mem_support_simulateQ (primElim0 P) _ (mem_support_embedPrim _ _ hPostSupp))
+      have hSh2 : projVal idealShadowTy shv = shOf P postVal.2.2.2.2.1.2.2.2 := by rw [hPostI]; exact hSh0
       simp only [comp_ret_eval, v, Expr.eval, Env.get, ckx_step_wk, ckx_refl_wk,
-        ckx_get_succ, ckx_get_zero, simulateQ_pure, map_pure, mkOutIdealS_embedVal, hSh2]
-      rfl
+        ckx_get_succ, ckx_get_zero, simulateQ_pure, map_pure, mkOutIdealS_embedVal, hSh2]; rfl
 
 private theorem prfMsgKeys1KeyKindProgH_init_sim (S : Setup) (b : QueryBudget) (P : Primitives)
     (x : Unit) :
-    simulateQ (φMk P)
-        (Prod.map id Prod.fst <$>
+    simulateQ (φMk P) (Prod.map id Prod.fst <$>
           ((AuthCoreKArmsH.prfMsgKeys1KeyKindProgH S b).init.eval (.cons x .nil))) =
-      simulateQ (φMk P)
-        ((AuthCoreKArms.prfMsgKeys1KeyKindProg S b).init.eval (.cons x .nil)) ∧
+      simulateQ (φMk P) ((AuthCoreKArms.prfMsgKeys1KeyKindProg S b).init.eval (.cons x .nil)) ∧
     ∀ as' ∈ support (simulateQ (φMk P)
         ((AuthCoreKArmsH.prfMsgKeys1KeyKindProgH S b).init.eval (.cons x .nil))),
       MkElimInv P as'.2 := by
   dsimp only [AuthCoreKArmsH.prfMsgKeys1KeyKindProgH, AuthCoreKArms.prfMsgKeys1KeyKindProg]
   refine ⟨?_, ?_⟩
   · rw [shadowInitC_eval, Functor.map_map]
-    have hEq : (AuthCoreKArmsH.prfMkKindInitC S b).eval (.cons x .nil) =
-        (AuthCoreKArms.prfMkKindInitC S b).eval (.cons x .nil) := rfl
-    rw [hEq]
-    simp only [Prod.map, id_eq, Prod.mk.eta]
-    exact congrArg (simulateQ (φMk P)) (id_map _)
+    change simulateQ (φMk P) ((fun p => (p.1, p.2)) <$> (AuthCoreKArms.prfMkKindInitC S b).eval _) = _
+    simp only [Prod.mk.eta]; exact congrArg (simulateQ (φMk P)) (id_map _)
   · intro as' has'
     have h0 := mem_support_simulateQ (φMk P) _ has'
     rw [shadowInitC_eval, support_map, Set.mem_image] at h0
@@ -2038,160 +1905,91 @@ private theorem prfMsgKeys1KeyKindProgH_init_sim (S : Setup) (b : QueryBudget) (
         (comp_queries_zero_of_zero (fun _ => rfl) _) (.cons () .nil)]
     rw [support_map, Set.mem_image] at huMap
     obtain ⟨v0, hv0, rfl⟩ := huMap
-    simp only [prfMsgKeysInitDslK, bindV_eval, Comp.eval, mem_support_bind_iff,
-      mem_support_pure_iff] at hv0
-    rcases hv0 with ⟨idx, _, secb, _, rfl⟩
-    simp only [Expr.eval, Env.get, Expr.v0, mem_support_pure_iff] at hp2
-    subst hp2
+    simp only [prfMsgKeysInitDslK, bindV_eval, Comp.eval, mem_support_bind_iff, mem_support_pure_iff] at hv0
+    rcases hv0 with ⟨_, _, _, _, rfl⟩
+    simp only [Expr.eval, Env.get, Expr.v0, mem_support_pure_iff] at hp2; subst hp2
     dsimp only [MkElimInv, ShElimInv, mkIdealS]
-    rw [embedVal_snd, embedVal_snd, embedVal_snd, embedVal_snd, embedVal_snd, projVal_embedVal]
-    rfl
-
-private abbrev MkHandleGoal (S : Setup) (b : QueryBudget) (P : Primitives)
-    (sR : (Ty.prod (embedTy prfMkStTy) roBothAvlTy).denote) (shv : shA.denote)
-    (t : AuthQuery S) : Prop :=
-  let F := AuthKindFuels.ofBudget S b
-  simulateQ (φMk P) (Prod.map id Prod.fst <$>
-      (AuthCoreKArmsH.prfMkKindHandleC S F).eval
-        (.cons (sR, shv) (.cons ((authCodec S).qenc t) .nil))) =
-    simulateQ (φMk P)
-      ((AuthCoreKArms.prfMkKindHandleC S F).eval
-        (.cons sR (.cons ((authCodec S).qenc t) .nil))) ∧
-  ∀ p ∈ support (simulateQ (φMk P)
-      ((AuthCoreKArmsH.prfMkKindHandleC S F).eval
-        (.cons (sR, shv) (.cons ((authCodec S).qenc t) .nil)))),
-    MkElimInv P p.2
+    rw [embedVal_snd, embedVal_snd, embedVal_snd, embedVal_snd, embedVal_snd, projVal_embedVal]; rfl
 
 set_option linter.constructorNameAsVariable false in
-private theorem prfMkHandle_sendOPK (S : Setup) (b : QueryBudget) (P : Primitives)
-    (sR : (Ty.prod (embedTy prfMkStTy) roBothAvlTy).denote) (shv : shA.denote)
-    (u i bu m0 m1) (hInv : MkElimInv P (sR, shv)) :
-    MkHandleGoal S b P sR shv (.sendOPK u i bu m0 m1) := by
-  let F := AuthKindFuels.ofBudget S b
-  dsimp only [MkHandleGoal, AuthCoreKArmsH.prfMkKindHandleC, AuthCoreKArms.prfMkKindHandleC]
-  refine forgetSim_dispatchAuthQ (φMk P) (MkElimInv P) sR shv (.sendOPK u i bu m0 m1)
-    _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
-  obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendOPK (S := S) u i bu m0 m1
-  rw [hD, hD]
-  exact shadowBindC_sync_sendQ S (φMk P) P
-    (fun s : (embedTy prfMkStTy).denote => (projVal authHybridStateFixedTy s.2.2.2.2).1.2.2.2)
-    _ _ _ xv sR shv _ (mkSendOnline_pre_elim S F P true xv sR shv _ hInv)
-
-set_option linter.constructorNameAsVariable false in
-private theorem prfMkHandle_sendNoOPK (S : Setup) (b : QueryBudget) (P : Primitives)
-    (sR : (Ty.prod (embedTy prfMkStTy) roBothAvlTy).denote) (shv : shA.denote)
-    (u i bu m0 m1) (hInv : MkElimInv P (sR, shv)) :
-    MkHandleGoal S b P sR shv (.sendNoOPK u i bu m0 m1) := by
-  let F := AuthKindFuels.ofBudget S b
-  dsimp only [MkHandleGoal, AuthCoreKArmsH.prfMkKindHandleC, AuthCoreKArms.prfMkKindHandleC]
-  refine forgetSim_dispatchAuthQ (φMk P) (MkElimInv P) sR shv (.sendNoOPK u i bu m0 m1)
-    _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
-  obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendNoOPK (S := S) u i bu m0 m1
-  rw [hD, hD]
-  exact shadowBindC_sync_sendQ S (φMk P) P
-    (fun s : (embedTy prfMkStTy).denote => (projVal authHybridStateFixedTy s.2.2.2.2).1.2.2.2)
-    _ _ _ xv sR shv _ (mkSendOnline_pre_elim S F P false xv sR shv _ hInv)
-
-set_option linter.constructorNameAsVariable false in
-private theorem prfMkHandle_recvOPK (S : Setup) (b : QueryBudget) (P : Primitives)
-    (sR : (Ty.prod (embedTy prfMkStTy) roBothAvlTy).denote) (shv : shA.denote)
-    (k j o msg) (hInv : MkElimInv P (sR, shv)) :
-    MkHandleGoal S b P sR shv (.recvOPK k j o msg) := by
-  let F := AuthKindFuels.ofBudget S b
-  dsimp only [MkHandleGoal, AuthCoreKArmsH.prfMkKindHandleC, AuthCoreKArms.prfMkKindHandleC]
-  refine forgetSim_dispatchAuthQ (φMk P) (MkElimInv P) sR shv (.recvOPK k j o msg)
-    _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
-  obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvOPK (S := S) k j o msg
-  rw [hD, hD]
-  exact shadowBindC_sync_recvQ S (φMk P) P
-    (fun s : (embedTy prfMkStTy).denote => (projVal authHybridStateFixedTy s.2.2.2.2).1.2.2.2)
-    _ _ _ xv sR shv _ (mkRecvOnline_pre_elim S F P true xv sR shv _ hInv)
-
-set_option linter.constructorNameAsVariable false in
-private theorem prfMkHandle_recvNoOPK (S : Setup) (b : QueryBudget) (P : Primitives)
-    (sR : (Ty.prod (embedTy prfMkStTy) roBothAvlTy).denote) (shv : shA.denote)
-    (k j l msg) (hInv : MkElimInv P (sR, shv)) :
-    MkHandleGoal S b P sR shv (.recvNoOPK k j l msg) := by
-  let F := AuthKindFuels.ofBudget S b
-  dsimp only [MkHandleGoal, AuthCoreKArmsH.prfMkKindHandleC, AuthCoreKArms.prfMkKindHandleC]
-  refine forgetSim_dispatchAuthQ (φMk P) (MkElimInv P) sR shv (.recvNoOPK k j l msg)
-    _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
-  obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvNoOPK (S := S) k j l msg
-  rw [hD, hD]
-  exact shadowBindC_sync_recvQ S (φMk P) P
-    (fun s : (embedTy prfMkStTy).denote => (projVal authHybridStateFixedTy s.2.2.2.2).1.2.2.2)
-    _ _ _ xv sR shv _ (mkRecvOnline_pre_elim S F P false xv sR shv _ hInv)
-
-set_option linter.constructorNameAsVariable false in
+set_option maxHeartbeats 400000 in
 private theorem prfMkHandle_other (S : Setup) (b : QueryBudget) (P : Primitives)
-    (sR : (Ty.prod (embedTy prfMkStTy) roBothAvlTy).denote) (shv : shA.denote)
-    (t : AuthQuery S)
-    (hNotSess : match t with
-      | .sendOPK .. | .sendNoOPK .. | .recvOPK .. | .recvNoOPK .. => False
-      | _ => True)
+    (sR : ((embedTy prfMkStTy).prod roBothAvlTy).denote) (shv : idealShadowTy.denote) (t : AuthQuery S)
     (hInv : MkElimInv P (sR, shv)) :
-    MkHandleGoal S b P sR shv t := by
+    simulateQ (φMk P) (Prod.map id Prod.fst <$>
+          ((AuthCoreKArmsH.prfMsgKeys1KeyKindProgH S b).handle.eval
+            (.cons (sR, shv) (.cons ((authCodec S).qenc t) .nil)))) =
+      simulateQ (φMk P) ((AuthCoreKArms.prfMsgKeys1KeyKindProg S b).handle.eval
+        (.cons sR (.cons ((authCodec S).qenc t) .nil))) ∧
+    ∀ rs' ∈ support (simulateQ (φMk P)
+        ((AuthCoreKArmsH.prfMsgKeys1KeyKindProgH S b).handle.eval
+          (.cons (sR, shv) (.cons ((authCodec S).qenc t) .nil)))),
+      MkElimInv P rs'.2 := by
   let F := AuthKindFuels.ofBudget S b
-  dsimp only [MkHandleGoal, AuthCoreKArmsH.prfMkKindHandleC, AuthCoreKArms.prfMkKindHandleC]
+  dsimp only [AuthCoreKArmsH.prfMsgKeys1KeyKindProgH, AuthCoreKArms.prfMsgKeys1KeyKindProg,
+    AuthCoreKArmsH.prfMkKindHandleC, AuthCoreKArms.prfMkKindHandleC]
   refine forgetSim_dispatchAuthQ (φMk P) (MkElimInv P) sR shv t
     _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
   cases t with
-  | sendOPK => exact False.elim hNotSess
-  | sendNoOPK => exact False.elim hNotSess
-  | recvOPK => exact False.elim hNotSess
-  | recvNoOPK => exact False.elim hNotSess
+  | sendOPK u i bu m0 m1 =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendOPK (S := S) u i bu m0 m1; rw [hD, hD]
+    exact shadowBindC_sync_sendQ S (φMk P) P
+      (fun s : (embedTy prfMkStTy).denote => (projVal authHybridStateFixedTy s.2.2.2.2).1.2.2.2)
+      _ _ _ xv sR shv _ (mkSendOnline_pre_elim S F P true xv sR shv _ hInv)
+  | sendNoOPK u i bu m0 m1 =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendNoOPK (S := S) u i bu m0 m1; rw [hD, hD]
+    exact shadowBindC_sync_sendQ S (φMk P) P
+      (fun s : (embedTy prfMkStTy).denote => (projVal authHybridStateFixedTy s.2.2.2.2).1.2.2.2)
+      _ _ _ xv sR shv _ (mkSendOnline_pre_elim S F P false xv sR shv _ hInv)
+  | recvOPK k j o msg =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvOPK (S := S) k j o msg; rw [hD, hD]
+    exact shadowBindC_sync_recvQ S (φMk P) P
+      (fun s : (embedTy prfMkStTy).denote => (projVal authHybridStateFixedTy s.2.2.2.2).1.2.2.2)
+      _ _ _ xv sR shv _ (mkRecvOnline_pre_elim S F P true xv sR shv _ hInv)
+  | recvNoOPK k j l msg =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvNoOPK (S := S) k j l msg; rw [hD, hD]
+    exact shadowBindC_sync_recvQ S (φMk P) P
+      (fun s : (embedTy prfMkStTy).denote => (projVal authHybridStateFixedTy s.2.2.2.2).1.2.2.2)
+      _ _ _ xv sR shv _ (mkRecvOnline_pre_elim S F P false xv sR shv _ hInv)
   | initPrin u =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_initPrin (S := S) u
-    rw [hD, hD, mkBaseArmC_H_eq]
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_initPrin (S := S) u; rw [hD, hD, mkBaseArmC_H_eq]
     exact shadowArmC_sim (φMk P) P mkIdealS _ xv sR shv _ hInv
       (mkBaseArmC_idealS S (fun fhst u => initPrin1KeyFixedKB F fhst u)
-        (fun _ _ _ h => initPrin1KeyFixedKB_idealS F _ _ _ _ h) xv sR _)
+          (fun _ _ _ h => initPrin1KeyFixedKB_idealS F _ _ _ _ h) xv sR _)
   | corruptIK u =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_corruptIK (S := S) u
-    rw [hD, hD, mkBaseArmC_H_eq]
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_corruptIK (S := S) u; rw [hD, hD, mkBaseArmC_H_eq]
     exact shadowArmC_sim (φMk P) P mkIdealS _ xv sR shv _ hInv
       (mkBaseArmC_idealS S (fun fhst u => corruptFixedKB F fhst u)
-        (fun _ _ _ h => corruptFixedKB_idealS F _ _ _ _ h) xv sR _)
+          (fun _ _ _ h => corruptFixedKB_idealS F _ _ _ _ h) xv sR _)
   | genSPK u j =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genSPK (S := S) u j
-    rw [hD, hD, mkBaseArmC_H_eq]
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genSPK (S := S) u j; rw [hD, hD, mkBaseArmC_H_eq]
     exact shadowArmC_sim (φMk P) P mkIdealS _ xv sR shv _ hInv
       (mkBaseArmC_idealS S (fun fhst x => genSpkFixedKB F fhst x)
-        (fun _ _ _ h => genSpkFixedKB_idealS F _ _ _ _ h) xv sR _)
+          (fun _ _ _ h => genSpkFixedKB_idealS F _ _ _ _ h) xv sR _)
   | genOPK k j o =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genOPK (S := S) k j o
-    rw [hD, hD, mkBaseArmC_H_eq]
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_genOPK (S := S) k j o; rw [hD, hD, mkBaseArmC_H_eq]
     exact shadowArmC_sim (φMk P) P mkIdealS _ xv sR shv _ hInv
       (mkBaseArmC_idealS S (fun fhst x => genOpkFixedKB F fhst x)
-        (fun _ _ _ h => genOpkFixedKB_idealS F _ _ _ _ h) xv sR _)
+          (fun _ _ _ h => genOpkFixedKB_idealS F _ _ _ _ h) xv sR _)
   | roQuery sec =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roQuery (S := S) sec
-    rw [hD, hD, mkRebuildE_H_eq]
-    refine shadowArmC_sim (φMk P) P mkIdealS _ xv sR shv _ hInv ?_
-    intro p hp
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roQuery (S := S) sec; rw [hD, hD, mkRebuildE_H_eq]
+    refine shadowArmC_sim (φMk P) P mkIdealS _ xv sR shv _ hInv fun p hp => ?_
     obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
     exact roFixedShadowArmC_idealS aiPrfMk F.K_cap _ _ _ roOut hro
   | roRootQuery rk dh =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roRootQuery (S := S) rk dh
-    rw [hD, hD, mkRebuildE_H_eq]
-    refine shadowArmC_sim (φMk P) P mkIdealS _ xv sR shv _ hInv ?_
-    intro p hp
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_roRootQuery (S := S) rk dh; rw [hD, hD, mkRebuildE_H_eq]
+    refine shadowArmC_sim (φMk P) P mkIdealS _ xv sR shv _ hInv fun p hp => ?_
     obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
     exact roRootFixedShadowArmC_idealS aiPrfMk F.K_cap _ _ _ roOut hro
   | revealDhSecrets =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_revealDhSecrets (S := S)
-    rw [hD, hD]
-    refine shadowArmC_sim (φMk P) P mkIdealS _ xv sR shv _ hInv ?_
-    intro p hp
-    change p ∈ support (pure _) at hp
-    rw [mem_support_pure_iff] at hp
-    subst hp; rfl
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_revealDhSecrets (S := S); rw [hD, hD]
+    refine shadowArmC_sim (φMk P) P mkIdealS _ xv sR shv _ hInv fun p hp => ?_
+    change p ∈ support (pure _) at hp; rw [mem_support_pure_iff] at hp; subst hp; rfl
   | registerKey sk =>
-    obtain ⟨xv, hD⟩ := dispatchAuthQEval_registerKey (S := S) sk
-    rw [hD, hD, mkBaseArmC_H_eq]
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_registerKey (S := S) sk; rw [hD, hD, mkBaseArmC_H_eq]
     exact shadowArmC_sim (φMk P) P mkIdealS _ xv sR shv _ hInv
       (mkBaseArmC_idealS S (fun fhst sk => registerFixedKB fhst sk)
-        (fun _ _ _ h => registerFixedKB_idealS _ _ _ _ h) xv sR _)
+          (fun _ _ _ h => registerFixedKB_idealS _ _ _ _ h) xv sR _)
 
 private theorem prfMsgKeys1KeyKindProgH_forgetSim_aux (S : Setup) (b : QueryBudget) (P : Primitives)
     (x : Unit) :
@@ -2204,24 +2002,8 @@ private theorem prfMsgKeys1KeyKindProgH_forgetSim_aux (S : Setup) (b : QueryBudg
   hFinish := fun _ s' bOut _ _ => by
     rcases s' with ⟨sR, shv⟩
     dsimp only [AuthCoreKArmsH.prfMsgKeys1KeyKindProgH, AuthCoreKArms.prfMsgKeys1KeyKindProg]
-    rw [shadowFstC_eval]
-    rfl
-  hHandle := fun _ s' t _ _ hInv => by
-    rcases s' with ⟨sR, shv⟩
-    dsimp only [AuthCoreKArmsH.prfMsgKeys1KeyKindProgH, AuthCoreKArms.prfMsgKeys1KeyKindProg]
-    cases t with
-    | sendOPK u i bu m0 m1 => exact prfMkHandle_sendOPK S b P sR shv u i bu m0 m1 hInv
-    | sendNoOPK u i bu m0 m1 => exact prfMkHandle_sendNoOPK S b P sR shv u i bu m0 m1 hInv
-    | recvOPK k j o msg => exact prfMkHandle_recvOPK S b P sR shv k j o msg hInv
-    | recvNoOPK k j l msg => exact prfMkHandle_recvNoOPK S b P sR shv k j l msg hInv
-    | initPrin u => exact prfMkHandle_other S b P sR shv (.initPrin u) trivial hInv
-    | corruptIK u => exact prfMkHandle_other S b P sR shv (.corruptIK u) trivial hInv
-    | genSPK u j => exact prfMkHandle_other S b P sR shv (.genSPK u j) trivial hInv
-    | genOPK k j o => exact prfMkHandle_other S b P sR shv (.genOPK k j o) trivial hInv
-    | roQuery sec => exact prfMkHandle_other S b P sR shv (.roQuery sec) trivial hInv
-    | roRootQuery rk dh => exact prfMkHandle_other S b P sR shv (.roRootQuery rk dh) trivial hInv
-    | revealDhSecrets => exact prfMkHandle_other S b P sR shv .revealDhSecrets trivial hInv
-    | registerKey sk => exact prfMkHandle_other S b P sR shv (.registerKey sk) trivial hInv
+    rw [shadowFstC_eval]; rfl
+  hHandle := fun _ ⟨sR, shv⟩ t _ _ hInv => prfMkHandle_other S b P sR shv t hInv
 
 /-- **One-stage `ForgetSimUnderPhi` witness** for `prfMsgKeys1KeyKindProgH` over `primElimL`. -/
 theorem prfMsgKeys1KeyKindProgH_forgetSim (S : Setup) (b : QueryBudget) (P : Primitives)

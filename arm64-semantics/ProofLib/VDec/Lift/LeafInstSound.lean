@@ -18,7 +18,7 @@ import ProofLib.Sep.Tactics
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
 - **Exports**:
   - `liftLeafInst_delta`: every `liftLeafInst` appends ops to `st.revOps`.
-  - `liftLeafInst_sound`: single-instruction forward simulation from `wpOps` to `Carbon.Reaches`.
+  - `liftLeafInst_sound`: single-instruction forward simulation from `wpOps` to `AtomSep.Reaches`.
 -/
 
 public section
@@ -27,17 +27,17 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## 1. Slice & Memory Encoding Helpers -/
 
 private theorem readSlice_full (bs : List (BitVec 8)) :
-    Carbon.Pure.readSlice bs 0 bs.length = bs := by
-  simp [Carbon.Pure.readSlice]
+    AtomSep.Pure.readSlice bs 0 bs.length = bs := by
+  simp [AtomSep.Pure.readSlice]
 
 private theorem writeSlice_full (oldBs newBs : List (BitVec 8)) (h : newBs.length = oldBs.length) :
-    Carbon.Pure.writeSlice oldBs 0 newBs = newBs := by
-  simp [Carbon.Pure.writeSlice, h]
+    AtomSep.Pure.writeSlice oldBs 0 newBs = newBs := by
+  simp [AtomSep.Pure.writeSlice, h]
 
 private theorem encodeStoreVal_eq_encodeMemSizedPure_sub (sz : MemWidth) (v : BitVec 64)
     (h : sz ≠ .X64) :
@@ -111,7 +111,7 @@ private theorem step_atom_ldr_exact {onExit : ProcessOutcome → Prop}
       codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (leBytes32 (word32OfBytesLE atom.bytes off)) := sepConj_elim_left _ _
   have hfin' : evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb
-      (Carbon.Pure.readSlice bs 0 width) =
+      (AtomSep.Pure.readSlice bs 0 width) =
       some (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4), rb') := by
     rw [← hlen, readSlice_full]; exact hfin
   refine Reaches.step_evalMemRead_slice_in_ctx (off := 0) (width := width)

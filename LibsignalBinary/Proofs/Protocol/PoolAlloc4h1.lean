@@ -46,8 +46,8 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.PoolAlloc4h1
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (GName)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (GName)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngPlacement mkMallocngIfaceGib2)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)

@@ -34,8 +34,8 @@ namespace CaseStudies.Hashbrown
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries
 open VerifiedLibraries.Mallocng
 open VerifiedLibraries.MuslRust
@@ -172,13 +172,7 @@ def exitCodeFnSpec (retByte : BitVec 8) (fnStack : Nat) (fnPre fnPost : SepProp)
   pre := fun _ => fnPre
   post := fun _ rb' => ⌜rb'.x0.truncate 8 = retByte⌝ ∗ fnPost
 
-theorem exitCodeFnSpec_frameX16 (retByte : BitVec 8) (fnStack : Nat) (fnPre fnPost : SepProp) :
-    (exitCodeFnSpec retByte fnStack fnPre fnPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem exitCodeFnSpec_frameX30 (retByte : BitVec 8) (fnStack : Nat) (fnPre fnPost : SepProp) :
-    (exitCodeFnSpec retByte fnStack fnPre fnPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames exitCodeFnSpec
 
 /-- AAPCS64 contract for `__rust_begin_short_backtrace(f: fn() -> ExitCode) -> ExitCode` (`x0 = f`). -/
 def backtraceSpec (fnAddr : BitVec 64) (retByte : BitVec 8) (fnStack : Nat)
@@ -187,15 +181,7 @@ def backtraceSpec (fnAddr : BitVec 64) (retByte : BitVec 8) (fnStack : Nat)
   pre := fun rb => ⌜rb.x0 = fnAddr⌝ ∗ fnPre
   post := fun _ rb' => ⌜rb'.x0.truncate 8 = retByte⌝ ∗ fnPost
 
-theorem backtraceSpec_frameX16 (fnAddr : BitVec 64) (retByte : BitVec 8) (fnStack : Nat)
-    (fnPre fnPost : SepProp) :
-    (backtraceSpec fnAddr retByte fnStack fnPre fnPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem backtraceSpec_frameX30 (fnAddr : BitVec 64) (retByte : BitVec 8) (fnStack : Nat)
-    (fnPre fnPost : SepProp) :
-    (backtraceSpec fnAddr retByte fnStack fnPre fnPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames backtraceSpec
 
 attribute [local simp]
   exitCodeFnSpec_frameX16 exitCodeFnSpec_frameX30
@@ -377,17 +363,7 @@ private def onceLockStdoutCleanupInitNonnullSpec (pl : LinkPlacement)
     ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
     StdoutPayloadDummy pl
 
-@[local simp]
-private theorem onceLockStdoutCleanupInitNonnullSpec_frameX16 (pl : LinkPlacement)
-    (dqLse : Dfrac) (lseFlag : BitVec 8) :
-    (onceLockStdoutCleanupInitNonnullSpec pl dqLse lseFlag).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[local simp]
-private theorem onceLockStdoutCleanupInitNonnullSpec_frameX30 (pl : LinkPlacement)
-    (dqLse : Dfrac) (lseFlag : BitVec 8) :
-    (onceLockStdoutCleanupInitNonnullSpec pl dqLse lseFlag).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames onceLockStdoutCleanupInitNonnullSpec
 
 private theorem sp_sub64_bounds {sp : BitVec 64}
     (hsp : sp.toNat % 16 = 0) (hbnd : 64 ≤ sp.toNat) :
@@ -615,13 +591,13 @@ private theorem resolve_stdoutGlobal_off (pl : LinkPlacement) (off : Int) :
   simp [LinkPlacement.resolveTarget, stdoutGlobalAddr]
 
 private theorem readSlice16_word0_hb (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
-  rw [show Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
+  rw [show AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
     List.take_of_length_le (by simp [leBytes64]), word64OfBytesLE_append_leBytes64_zero]
 
 private theorem readSlice16_word8_hb (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
-  rw [show Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
+  rw [show AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
     List.take_of_length_le (by simp [leBytes64]), word64OfBytesLE_append_leBytes64_eight]
   exact (List.append_nil (leBytes64 b)) ▸ word64OfBytesLE_append_leBytes64_zero b []
 
@@ -1150,32 +1126,6 @@ def hashbrownMainSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
       fdOwn 2#64 dq2 e2 ∗
       m.Heap (Pure.hashbrownNetBudget origStdin.length) 64
 
-theorem hashbrownMainSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
-    (rs : RustStdIface onExit pl m)
-    (tp auxvPtr : BitVec 64)
-    (dqCap dqLse dqThr dqLibc dqAuxv dqPanic dqRoot dqPoison dq1 dq2 : Dfrac)
-    (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64))
-    (origStdin outInit errInit : List (BitVec 8)) (e1 e2 : FdEntry)
-    (physInit slotsInit : Nat) :
-    (hashbrownMainSpec pl m ta rs tp auxvPtr
-      dqCap dqLse dqThr dqLibc dqAuxv dqPanic dqRoot dqPoison dq1 dq2
-      lseFlag thrByte auxPairs origStdin outInit errInit e1 e2 physInit slotsInit).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem hashbrownMainSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
-    (rs : RustStdIface onExit pl m)
-    (tp auxvPtr : BitVec 64)
-    (dqCap dqLse dqThr dqLibc dqAuxv dqPanic dqRoot dqPoison dq1 dq2 : Dfrac)
-    (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64))
-    (origStdin outInit errInit : List (BitVec 8)) (e1 e2 : FdEntry)
-    (physInit slotsInit : Nat) :
-    (hashbrownMainSpec pl m ta rs tp auxvPtr
-      dqCap dqLse dqThr dqLibc dqAuxv dqPanic dqRoot dqPoison dq1 dq2
-      lseFlag thrByte auxPairs origStdin outInit errInit e1 e2 physInit slotsInit).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 private def cMainLsSpec (s : Nat) (dPtr vtPtr argc64 argv64 : BitVec 64)
     (spatialPre : SepProp) (postFn : BitVec 64 → SepProp) : AbiSpec where
   stackNeed := s
@@ -1184,17 +1134,7 @@ private def cMainLsSpec (s : Nat) (dPtr vtPtr argc64 argv64 : BitVec 64)
     spatialPre
   post := fun _ rb' => postFn rb'.x0
 
-@[local simp]
-private theorem cMainLsSpec_frameX16 (s : Nat) (dPtr vtPtr argc64 argv64 : BitVec 64)
-    (spatialPre : SepProp) (postFn : BitVec 64 → SepProp) :
-    (cMainLsSpec s dPtr vtPtr argc64 argv64 spatialPre postFn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[local simp]
-private theorem cMainLsSpec_frameX30 (s : Nat) (dPtr vtPtr argc64 argv64 : BitVec 64)
-    (spatialPre : SepProp) (postFn : BitVec 64 → SepProp) :
-    (cMainLsSpec s dPtr vtPtr argc64 argv64 spatialPre postFn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames cMainLsSpec
 
 private theorem cliExitByte_eq_zero_or_one (stdin : List (BitVec 8)) :
     cliExitByte stdin = 0#8 ∨ cliExitByte stdin = 1#8 := by

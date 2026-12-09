@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Syscalls.Common
+public import Arm64.Trusted.Syscalls.Include.Uapi
 
 /-!
 # Linux `fstat` Syscall
@@ -48,20 +48,13 @@ unmapped, so `!s.mem.canWrite statbuf 128` also rejects `access_ok` overflows). 
 def execFstat (s : State) : State :=
   let rawFd   := s.readReg32 Reg.x0
   let statbuf := s.readReg64 Reg.x1
-  if rawFd.slt 0#32 then (s.writeReg64 Reg.x0 (-EBADF)).advancePC
-  else
-    let fd := rawFd.zeroExtend 64
-    match s.fs.fds fd with
-    | none =>
-      if fd < 3#64 then s.setStatus (.Exception "unmodeled stdio fd")
-      else (s.writeReg64 Reg.x0 (-EBADF)).advancePC
-    | some desc =>
-      if desc.kind != .localFile && desc.kind != .localDir then
-        s.setStatus (.Exception "unmodeled non-file fd")
-      else
-        let entry := if desc.kind == .localDir then .dir else (s.fs.files desc.path).getD (.file [])
-        if !s.mem.canWrite statbuf 128 then
-          (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
-        else ((s.setMem (s.mem.writeBytes statbuf (encodeLinuxStat entry))).writeReg64 Reg.x0 0#64).advancePC
+  withOpenFd s rawFd fun _ desc =>
+    if desc.kind != .localFile && desc.kind != .localDir then
+      s.setStatus (.Exception "unmodeled non-file fd")
+    else
+      let entry := if desc.kind == .localDir then .dir else (s.fs.files desc.path).getD (.file [])
+      if !s.mem.canWrite statbuf 128 then
+        (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+      else ((s.setMem (s.mem.writeBytes statbuf (encodeLinuxStat entry))).writeReg64 Reg.x0 0#64).advancePC
 
 end Arm64

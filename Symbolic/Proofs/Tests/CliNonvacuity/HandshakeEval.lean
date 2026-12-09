@@ -78,8 +78,7 @@ open Symbolic.Proofs.Tests.CliNonvacuity.Witness
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionEval (decEqBytesFast)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeModel (wire0)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeSteps
-  (m0Of m1Of msPrefix2 setupTrace_false_eq setupTrace_true_eq
-   m0_next_false m0_next_true m1_next_false m1_next_true)
+  (m0Of m1Of msPrefix2 setupTrace_false_eq setupTrace_true_eq m0_next_false m0_next_true m1_next_false m1_next_true)
 
 attribute [local instance]
   DY.Libsignal.Composed.instBytesFunctor_symbolic
@@ -115,8 +114,7 @@ theorem mkRecords_eq_comp (withOpk : Bool) : mkRecords withOpk = mkRecordsComp w
 @[expose] def p0Fields (withOpk : Bool) : PreKeyFields :=
   (parsePreKeyWire (wire0 withOpk)).get (by cases withOpk <;> decide +kernel)
 
-theorem parsePreKeyWire_wire0 (withOpk : Bool) :
-    parsePreKeyWire (wire0 withOpk) = some (p0Fields withOpk) :=
+theorem parsePreKeyWire_wire0 (withOpk : Bool) : parsePreKeyWire (wire0 withOpk) = some (p0Fields withOpk) :=
   (Option.some_get _).symm
 
 @[expose] def honestPreKeyRep (withOpk : Bool) : PreKeyRep :=
@@ -146,8 +144,7 @@ theorem honestSalts_msPrefix2_false :
     rw [t5_length]
     iterate 4 refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (DY.Trace.append_le _ _) ?_
     have hlen : ((t5.append (RndE 32)).append (RndE 32)).length = 33 := by
-      simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
-        t5_length]
+      simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t5_length]
     exact hlen ▸ DY.Trace.at?_append _ _
   simp only [Nat.reduceAdd, DY.Trace.getMessageSentAt_eq_1, hat33]
   rfl
@@ -168,8 +165,7 @@ theorem honestSalts_msPrefix2_true :
     rw [t5Opk_length]
     iterate 4 refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (DY.Trace.append_le _ _) ?_
     have hlen : ((t5Opk.append (RndE 32)).append (RndE 32)).length = 37 := by
-      simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
-        t5Opk_length]
+      simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t5Opk_length]
     exact hlen ▸ DY.Trace.at?_append _ _
   simp only [Nat.reduceAdd, DY.Trace.getMessageSentAt_eq_1, hat37]
   rfl
@@ -179,8 +175,7 @@ theorem honestSalts_msPrefix2_true :
 section UnsealHelpers
 unseal DY.Bytes
 
-theorem zeroKey_ne_spqrSendKey (st coins : DY.Bytes) :
-    DY.Spqr.zeroKey ≠ (DY.Spqr.spqrSend st coins).2.1 := by
+theorem zeroKey_ne_spqrSendKey (st coins : DY.Bytes) : DY.Spqr.zeroKey ≠ (DY.Spqr.spqrSend st coins).2.1 := by
   intro h
   have h1 := congrArg (fun b => (b.view? DY.Literal.Literal.SubF).isSome) h
   have hz : (DY.Spqr.zeroKey.view? DY.Literal.Literal.SubF).isSome = true := by
@@ -204,8 +199,7 @@ theorem zeroKey_ne_spqrSendKey (st coins : DY.Bytes) :
 
 theorem symDec_ne_salt {stS : TRState}
     {coins salt pq m : DY.Bytes} (hne : salt ≠ pq) :
-    DY.SymEnc.symDec (trMsgKeys salt (kdfCk stS.cks).2).cipherKey
-      (trMsgKeys salt (kdfCk stS.cks).2).iv
+    DY.SymEnc.symDec (trMsgKeys salt (kdfCk stS.cks).2).cipherKey (trMsgKeys salt (kdfCk stS.cks).2).iv
       (encSig stS coins pq m).ciphertext = none := by
   dsimp only [encSig, DY.SymEnc.symDec, DY.SymEnc.symEnc, DY.SymEnc.instCanSymEncBytes]
   rw [DY.BytesView.view_pack]
@@ -217,8 +211,7 @@ theorem symDec_ne_salt {stS : TRState}
     DY.KdfExtract.kdfExtract, DY.BytesView.view_pack, Option.some.injEq,
     DY.KdfExtract.KdfExtract.SubF.mk.injEq] at h1
   have h2 := congrArg (fun b : DY.Bytes => b.view? DY.KdfExtract.KdfExtract.SubF) h1.1
-  simp only [DY.BytesView.view_pack, Option.some.injEq,
-    DY.KdfExtract.KdfExtract.SubF.mk.injEq] at h2
+  simp only [DY.BytesView.view_pack, Option.some.injEq, DY.KdfExtract.KdfExtract.SubF.mk.injEq] at h2
   exact h2.1
 
 end UnsealHelpers

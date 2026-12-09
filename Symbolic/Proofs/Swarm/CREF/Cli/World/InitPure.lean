@@ -66,30 +66,24 @@ theorem normalizePath_head_slash (dir rest : String)
   simp [Arm64.normalizePath, hsplit, hne]
 
 private theorem head?_of_mem_nonEmptyPrefixes :
-    ∀ {segs pref : Arm64.FsPath}, pref ∈ Arm64.FsPath.nonEmptyPrefixes segs →
-      pref.head? = segs.head?
+    ∀ {segs pref : Arm64.FsPath}, pref ∈ Arm64.FsPath.nonEmptyPrefixes segs → pref.head? = segs.head?
   | [], _, h => nomatch h
   | s :: rest, pref, h => by
     change pref ∈ [s] :: (Arm64.FsPath.nonEmptyPrefixes rest).map (s :: ·) at h
     rw [List.mem_cons, List.mem_map] at h
     rcases h with rfl | ⟨q, _, rfl⟩ <;> rfl
 
-private theorem entries_foldl_anc_of_head_ne {target : Arm64.FsPath} {d : String}
-    (ht : target.head? = some d) :
-    ∀ (prefs : List Arm64.FsPath) (fs : Arm64.FsState),
-      (∀ pref ∈ prefs, pref.head? ≠ some d) →
-      (prefs.foldl (fun acc pref => acc.setEntry pref (some .dir)) fs).entries target =
-        fs.entries target
+private theorem entries_foldl_anc_of_head_ne {target : Arm64.FsPath} {d : String} (ht : target.head? = some d) :
+    ∀ (prefs : List Arm64.FsPath) (fs : Arm64.FsState), (∀ pref ∈ prefs, pref.head? ≠ some d) →
+      (prefs.foldl (fun acc pref => acc.setEntry pref (some .dir)) fs).entries target = fs.entries target
   | [], fs, _ => rfl
   | pref :: prefs, fs, hne => by
     have hne0 : target ≠ pref := fun heq =>
       hne pref (List.mem_cons_self ..) (heq ▸ ht)
-    rw [List.foldl_cons, entries_foldl_anc_of_head_ne ht prefs _
-      (fun q hq => hne q (List.mem_cons_of_mem _ hq))]
+    rw [List.foldl_cons, entries_foldl_anc_of_head_ne ht prefs _ (fun q hq => hne q (List.mem_cons_of_mem _ hq))]
     simp [Arm64.FsState.setEntry, hne0]
 
-private theorem entries_foldl_files_of_head_ne {target : Arm64.FsPath} {d : String}
-    (ht : target.head? = some d) :
+private theorem entries_foldl_files_of_head_ne {target : Arm64.FsPath} {d : String} (ht : target.head? = some d) :
     ∀ (files : List (String × HwBytes)) (fs : Arm64.FsState),
       (∀ f ∈ files, (Arm64.normalizePath f.1).head? ≠ some d) →
       (files.foldl (fun fs (p, bs) =>
@@ -98,23 +92,19 @@ private theorem entries_foldl_files_of_head_ne {target : Arm64.FsPath} {d : Stri
         withAnc.setFile p (some (.file bs))) fs).entries target = fs.entries target
   | [], fs, _ => rfl
   | (p, bs) :: rest, fs, hne => by
-    have hp_ne : (Arm64.normalizePath p).head? ≠ some d :=
-      hne (p, bs) (List.mem_cons_self ..)
-    have hanc : ∀ pref ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast,
-        pref.head? ≠ some d := by
+    have hp_ne : (Arm64.normalizePath p).head? ≠ some d := hne (p, bs) (List.mem_cons_self ..)
+    have hanc : ∀ pref ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast, pref.head? ≠ some d := by
       intro pref hpref
       rw [head?_of_mem_nonEmptyPrefixes (List.dropLast_subset _ hpref)]
       exact hp_ne
     have hfile_ne : (target == Arm64.normalizePath p) = false := beq_false_of_ne fun heq =>
       hp_ne (heq ▸ ht)
-    rw [List.foldl_cons, entries_foldl_files_of_head_ne ht rest _
-      (fun f hf => hne f (List.mem_cons_of_mem _ hf))]
+    rw [List.foldl_cons, entries_foldl_files_of_head_ne ht rest _ (fun f hf => hne f (List.mem_cons_of_mem _ hf))]
     simp only [Arm64.FsState.setFile, Arm64.FsState.setEntry, hfile_ne]
     exact entries_foldl_anc_of_head_ne ht _ fs hanc
 
 private theorem initFsState_entries_of_head_ne {inp : Arm64.Process.ProcessInputs}
-    {target : Arm64.FsPath} {d : String}
-    (ht : target.head? = some d) (hdirs : inp.dirs = [])
+    {target : Arm64.FsPath} {d : String} (ht : target.head? = some d) (hdirs : inp.dirs = [])
     (hfiles : ∀ f ∈ inp.files, (Arm64.normalizePath f.1).head? ≠ some d) :
     (Arm64.Process.initFsState inp).entries target = ({} : Arm64.FsState).entries target := by
   unfold Arm64.Process.initFsState
@@ -122,8 +112,7 @@ private theorem initFsState_entries_of_head_ne {inp : Arm64.Process.ProcessInput
   exact entries_foldl_files_of_head_ne ht inp.files ({} : Arm64.FsState) hfiles
 
 theorem filesOf_eq_none_of_head_ne {files : List (String × HwBytes)} {p d : String}
-    (hp : (Arm64.normalizePath p).head? = some d)
-    (hfiles : ∀ f ∈ files, (Arm64.normalizePath f.1).head? ≠ some d) :
+    (hp : (Arm64.normalizePath p).head? = some d) (hfiles : ∀ f ∈ files, (Arm64.normalizePath f.1).head? ≠ some d) :
     filesOf files p = none := by
   unfold filesOf fsView
   split
@@ -144,8 +133,7 @@ theorem normalizePath_oneTimePreKeyFile_head (id : BitVec 32) :
     (Arm64.normalizePath (oneTimePreKeyFile id)).head? = some "one-time-pre-keys" :=
   normalizePath_head_slash "one-time-pre-keys" (toString id.toNat) (by decide) (by decide)
 
-private theorem commonFiles_head_ne_sessions (interp : ExternInterpretation) (r : ProtocolSetup)
-    (p : Participant) :
+private theorem commonFiles_head_ne_sessions (interp : ExternInterpretation) (r : ProtocolSetup) (p : Participant) :
     ∀ f ∈ commonFiles interp r p, (Arm64.normalizePath f.1).head? ≠ some "sessions" := by
   intro f hf
   simp only [commonFiles, List.mem_cons, List.not_mem_nil, or_false] at hf
@@ -188,13 +176,11 @@ private theorem bobPreKeyFiles_head_ne_sessions (interp : ExternInterpretation) 
       rw [normalizePath_oneTimePreKeyFile_head]
       decide
 
-theorem initDirs_sessionPathOf_eq_none (interp : ExternInterpretation) (r : ProtocolSetup)
-    (p q : Participant) :
+theorem initDirs_sessionPathOf_eq_none (interp : ExternInterpretation) (r : ProtocolSetup) (p q : Participant) :
     initDirs interp r p (sessionPathOf r q) = none := by
   unfold initDirs
   split
-  · exact filesOf_eq_none_of_head_ne (normalizePath_sessionPathOf_head r q)
-      (commonFiles_head_ne_sessions interp r p)
+  · exact filesOf_eq_none_of_head_ne (normalizePath_sessionPathOf_head r q) (commonFiles_head_ne_sessions interp r p)
   · split
     · refine filesOf_eq_none_of_head_ne (normalizePath_sessionPathOf_head r q) fun f hf => ?_
       rcases List.mem_append.mp hf with h1 | h2

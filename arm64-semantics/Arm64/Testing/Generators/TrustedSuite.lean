@@ -105,8 +105,8 @@ def checkPreEncodedCase (tc : DiffTestCase) : Bool := Id.run do
     | some inst =>
       if encode inst != some w then
         return false
-  let (prog, st) := tc.toInitialState
-  let sf := execUntilPC tc.maxSteps prog tc.exitPC st
+  let st := tc.toInitialState
+  let sf := execUntilPC tc.maxSteps tc.exitPC st
   return sf.pc == tc.exitPC
 
 end Testing.TrustedSuite

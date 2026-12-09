@@ -98,8 +98,7 @@ open Symbolic.Proofs.Tests.CliNonvacuity.Witness
   (myInterp length_hmacWith_32 length_myInterp_dhPk length_myInterp_dh le_length_myInterp_aesEnc
    length_myInterp_kyberEncap_take length_myInterp_kyberEncap_drop)
 open DY.Libsignal.Composed.Refinement
-  (OpaqueSymbolSemantics Ghost ConcretizedTerm
-   node opaqueNode spqrKeyNode
+  (OpaqueSymbolSemantics Ghost ConcretizedTerm node opaqueNode spqrKeyNode
    concretizeRandom concretizeLit concretizeConcat concretizeDhPk concretizeDh
    concretizeKdf concretizeSym concretizeTrunc concretizeVariant
    concretizeKemPk concretizeKemEncap concretizeKemSS concretizeKemRej concretizeVk concretizeSign
@@ -109,11 +108,9 @@ open DY.Libsignal.Composed.Refinement
 
 /-! ## `RandAt`, `MemoRandAt`, and `TermRandAt` Constructor Lemmas -/
 
-@[expose] def RandAt (tr : ExecTrace) (ts sz : Nat) : Prop :=
-  (tr.at? ts : Option DY.Random.ExecEntryT) = some ⟨sz⟩
+@[expose] def RandAt (tr : ExecTrace) (ts sz : Nat) : Prop := (tr.at? ts : Option DY.Random.ExecEntryT) = some ⟨sz⟩
 
-theorem RandAt.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {ts sz : Nat} (h : RandAt tr ts sz) :
-    RandAt tr' ts sz := by
+theorem RandAt.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {ts sz : Nat} (h : RandAt tr ts sz) : RandAt tr' ts sz := by
   have hat := DY.Trace.at?_le (EntryT := DY.Random.ExecEntryT) tr tr' ts hle
   unfold RandAt at h ⊢; rw [h] at hat; exact hat
 
@@ -156,8 +153,7 @@ private theorem rec_eq_concretizeAll
     (pf : DY.Bytes.PartialFunction F ConcretizedTerm) (x : F DY.Bytes)
     (hsub : DY.Bytes.SubFunction pf (concretizeAll i S g) := by
       refine @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => ?_⟩
-      simp -failIfUnchanged only [concretizeAll,
-        DY.Libsignal.Composed.Refinement.allFuns,
+      simp -failIfUnchanged only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
         DY.Libsignal.Composed.Refinement.litFuns,
         DY.Libsignal.Composed.Refinement.concatFuns,
         DY.Libsignal.Composed.Refinement.dhFuns,
@@ -444,8 +440,7 @@ theorem composed_attackerKnows_ind {tr : ExecTrace} {Q : DY.Bytes → Prop}
     (hkemEncap_fst_elim : ∀ c : DY.PQKem.Encap.SubF DY.Bytes, Q c.pack → Q c.pk ∧ Q c.entropy)
     (hkemEncap_snd : ∀ pk e, DY.Bytes.AttackerKnows (DY.PQKem.kemEncap pk e).2 tr → Q pk → Q e → Q (DY.PQKem.kemEncap pk e).2)
     (hkemRej : ∀ sk ct, DY.Bytes.AttackerKnows (DY.PQKem.kemRejKey sk ct) tr → Q sk → Q ct → Q (DY.PQKem.kemRejKey sk ct))
-    (hvk : ∀ sk, Q sk → Q (DY.Signature.vk sk))
-    (hsign : ∀ sk n m, Q sk → Q n → Q m → Q (DY.Signature.sign sk n m))
+    (hvk : ∀ sk, Q sk → Q (DY.Signature.vk sk)) (hsign : ∀ sk n m, Q sk → Q n → Q m → Q (DY.Signature.sign sk n m))
     (hspqrInit : ∀ authKey params, Q authKey → Q params → Q (DY.Spqr.spqrInit authKey params))
     (hspqrInit_elim : ∀ s : DY.Spqr.InitState.SubF DY.Bytes, Q s.pack → Q s.authKey ∧ Q s.params)
     (hspqrChainKey : ∀ authKey params idx, Q authKey → Q params → Q idx → Q (DY.Spqr.spqrChainKey authKey params idx))

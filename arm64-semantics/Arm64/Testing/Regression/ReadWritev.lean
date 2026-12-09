@@ -11,6 +11,7 @@ module
 
 public import Arm64
 public import Arm64.Trusted.Process
+public import Arm64.Testing.Harness.SyscallExec
 
 /-!
 # Linux AArch64 `readv` and `writev` Regression Tests
@@ -26,9 +27,9 @@ namespace Arm64.Testing.Regression.ReadWritev
 
 open Arm64
 
-/-- Dispatch a 3-argument Linux AArch64 supervisor call through `execSyscall`. -/
+/-- Dispatch a 3-argument Linux AArch64 supervisor call through `execSyscallDefault`. -/
 def call3 (s : State) (nr x0 x1 x2 : BitVec 64) : State :=
-  execSyscall ((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2)
+  execSyscallDefault ((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2)
 
 def isExceptionStatus : ExecStatus → Bool
   | .Exception _ => true

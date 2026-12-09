@@ -41,7 +41,7 @@ variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inha
   [SampleableType PQC] {ℓ : ℕ}
 
 /-- Closes `deliver` on a known chain in case 3a when `predictReceive` succeeds by splitting on whether Fig. 8 accepts the salt-replaced record. -/
-theorem closeByStateC_deliver_known_resync {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_deliver_known_resync (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -52,9 +52,8 @@ theorem closeByStateC_deliver_known_resync {α : Type} (P : Params PQ PQC) (Inv 
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -85,30 +84,28 @@ theorem closeByStateC_deliver_known_resync {α : Type} (P : Params PQ PQC) (Inv 
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
       s_R sC s_fig8 false ec winBefore := by
   have hspec := KeptInv.evalCK_spec P Inv Dh encPt encT idOf lam qep q r hX hDh hid x₀ s_R sC s_fig8
     ec winBefore epExp hinv hinv.hsim.hmeta.hwin_fig8 Q w c (c.1, c.2.1, c.2.2.1, effectiveHkdfSalt32 salt)
     hc_mem hc_sender (by rw [htr_mir]; rfl) rfl rfl rfl
   rcases ev with _ | x
-  · exact closeByStateC_deliver_known_resync_reject
+  · exact closeByStateCK_deliver_known_resync_reject
       P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt hinj hdum hz hid lam qep q r hS hq32 δ
-      hδ hr post Q w cont x₀ s_R sC s_fig8 ec winBefore epExp hinv htr_mir c hc_mem hc_sender
+      hδ hr Q w E x₀ s_R sC s_fig8 ec winBefore epExp hinv htr_mir c hc_mem hc_sender
       hhonC hlen hparse haddrs hspqr hpan hfind hrej hsalt hsafe heval
       (hspec.1 heval) (fun x hx => by cases hx) ih
   · rcases hspec.2 x heval with ⟨st', hfig', pm, hfig⟩ | ⟨hfig', hfig⟩
-    · exact closeByStateC_deliver_known_resync_accept
+    · exact closeByStateCK_deliver_known_resync_accept
         P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt hinj hdum hz hid lam qep q r hS hq32 δ
-        hδ hr post Q w cont x₀ s_R sC s_fig8 ec winBefore epExp hinv htr_mir c hc_mem hc_sender
+        hδ hr Q w E x₀ s_R sC s_fig8 ec winBefore epExp hinv htr_mir c hc_mem hc_sender
         hhonC hlen hparse haddrs hspqr hpan hfind hrej hsalt hsafe heval
         hfig' hfig ih
-    · exact closeByStateC_deliver_known_resync_reject
+    · exact closeByStateCK_deliver_known_resync_reject
         P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt hinj hdum hz hid lam qep q r hS hq32 δ
-        hδ hr post Q w cont x₀ s_R sC s_fig8 ec winBefore epExp hinv htr_mir c hc_mem hc_sender
+        hδ hr Q w E x₀ s_R sC s_fig8 ec winBefore epExp hinv htr_mir c hc_mem hc_sender
         hhonC hlen hparse haddrs hspqr hpan hfind hrej hsalt hsafe heval
         hfig' (fun _ _ => hfig) ih
 

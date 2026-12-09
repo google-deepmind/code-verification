@@ -11,17 +11,10 @@ module
 
 public import Computational.Proofs.LibsignalCli.HeadlineSession  -- proof-setup: allow-public-import v1SessionRedsHaltedClamped appears in exported #48/#49 package signatures
 public import Computational.Proofs.WordRAM.Session.Fig8SimResidualInst  -- proof-setup: allow-public-import Fig8SimPkg, fsCertAns, fsQC, fig8XI/XS/XF, and fig8QinOf appear in exported #48/#49 signatures
-import Computational.Proofs.ReductionDsl.PureAuxMacroLift
-import Computational.Proofs.ReductionDsl.SM.RedFS
-import Computational.Proofs.SessionCostedFig8.Bundles
-import Computational.Proofs.SessionCostedFig8.BundlesAdapters
-import Computational.Proofs.WordRAM.Compile.GsuppFiniteA
-import Computational.Proofs.WordRAM.Session.Fig8AstOps
 import Computational.Proofs.WordRAM.Session.Fig8CkaAdaptersSOK
 import Computational.Proofs.WordRAM.Session.Fig8CkaEngineSOK
 import Computational.Proofs.WordRAM.Session.Fig8FsHooksSOK
 import Computational.Proofs.WordRAM.Session.Fig8LiftReSOK
-import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
 import Computational.Proofs.WordRAM.Session.Fig8SimFsEngine
 import Computational.Proofs.WordRAM.Session.Fig8SimFsExtEpoch
 import Computational.Proofs.WordRAM.Session.Fig8SimFsMacroA
@@ -71,7 +64,9 @@ open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
 open Computational.Proofs.WordRAM.Session.OuterDFCkaDFAdapters (fig8SplitIn_sessOK_sessDynKit)
 open Computational.Proofs.WordRAM.Session.Fig8AstOps (exprOps_ckaOpMacro exprOps_fig8AdaptQ
   exprOps_fig8AdaptR exprOps_fig8SplitIn redOps_compilePureAuxRed sessDynKit)
-open Computational.Proofs.WordRAM.Session.Fig8CkaAdaptersSOK (adaptQVal adaptRVal ckaCompilePureAuxRed_finish_sessOK ckaCompilePureAuxRed_handle_sessOK ckaCompilePureAuxRed_init_sessOK fig8AdaptR_match_and_outBound)
+open Computational.Proofs.WordRAM.Session.Fig8CkaAdaptersSOK (adaptQVal adaptRVal
+  ckaCompilePureAuxRed_finish_sessOK ckaCompilePureAuxRed_handle_sessOK
+  ckaCompilePureAuxRed_init_sessOK fig8AdaptR_match_and_outBound)
 open Computational.Proofs.WordRAM.Session.Fig8CkaEngineSOK (liftReE_cpa_noOp)
 open Computational.Proofs.WordRAM.Session.Fig8ExtCode (fig8UnliftedOpB)
 open Computational.Proofs.WordRAM.Session.Fig8FsHooksSOK (FsEs FsEsSrcTy FsSig)
@@ -120,22 +115,27 @@ private abbrev FsHandleCtx (ℓ : ℕ) (Pt : Type) : List (Ty (FsSig ℓ Pt)) :=
      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)]
 
+private abbrev FsSrcRedTy (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
+    (idOf : Party → IdentityKey) (lam : Pt) (q : ℕ) :=
+  CostedReduction
+    (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (fsB0 q))
+    (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+      (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+      ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
+    (Fig8G Pt ℓ)
+    (ckaSMCodec (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+      (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
+    .unit .unit .bool .bool
+
 private abbrev fsRsrc {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
     (idOf : Party → IdentityKey) (lam : Pt) (q qep' i : ℕ) :
-    CostedReduction
-      (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (fsB0 q))
-      (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (Fig8G Pt ℓ)
-      (ckaSMCodec (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool :=
+    FsSrcRedTy ℓ Pt C Dh encPt encT idOf lam q :=
   redFSPrivUniProg (q + 1) (fsB0 q) 1 qep' maxForwardJumps i
 
 private noncomputable def redFSPrivUniCommon_fig8SimPkg
@@ -149,19 +149,7 @@ private noncomputable def redFSPrivUniCommon_fig8SimPkg
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey) (lam : Pt)
     {qep' i : ℕ} (hqep : qep' ≤ q + 5) (hi : i < qep' + 1)
-    (Rsrc : CostedReduction
-      (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (fsB0 q))
-      (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (Fig8G Pt ℓ)
-      (ckaSMCodec (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
+    (Rsrc : FsSrcRedTy ℓ Pt C Dh encPt encT idOf lam q)
     (hEqInit : Rsrc.σ = (fsRsrc (ℓ := ℓ) C Dh encPt encT idOf lam q qep' i).σ ∧
       HEq Rsrc.init (fsRsrc (ℓ := ℓ) C Dh encPt encT idOf lam q qep' i).init ∧
       HEq Rsrc.handle (fsRsrc (ℓ := ℓ) C Dh encPt encT idOf lam q qep' i).handle)

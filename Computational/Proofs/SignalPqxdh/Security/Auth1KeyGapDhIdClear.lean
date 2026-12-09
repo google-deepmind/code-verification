@@ -137,7 +137,7 @@ theorem fgRunSendAuthPure_clearAuthSecSign (P : Primitives)
         congr 1; funext x
         congr 1; funext y
         cases P.spqrInitSend x.1.pqrKey spqrCoins with
-        | none => simp only [pure_bind]
+        | none => simp only [pure_bind]; rfl
         | some z =>
           rcases z with ⟨_, _, _⟩
           simp only [pure_bind]; rfl
@@ -156,7 +156,7 @@ theorem fgFinishRecvStep2AuthPure_clearAuthSecSign (S : Setup) (P : Primitives) 
   simp only [hk, clearAuthSecSign_base_principals, findHonestPrincipal_take_map_clearTargetPrinSecSign]
   cases P.aeadDec (P.deriveMsgKeys mkSeed spqrSalt?)
       (firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt with
-  | none => simp only [pure_bind]
+  | none => simp only [pure_bind]; rfl
   | some pt =>
     dsimp only
     have hSt : ({ clearAuthSecSign tIdx st with
@@ -187,7 +187,7 @@ theorem fgFinishRecvAuthPure_clearAuthSecSign (S : Setup) (P : Primitives)
   congr 1; funext dkL
   congr 1; funext rkOut
   cases P.spqrInitRecv dkL.1.pqrKey msg.pqRatchetMsg with
-  | none => simp only [pure_bind]
+  | none => simp only [pure_bind]; rfl
   | some spqr =>
     dsimp only
     exact fgFinishRecvStep2AuthPure_clearAuthSecSign S P tIdx msg kEntry kEntry' hk _ _ _ _ _ _ _

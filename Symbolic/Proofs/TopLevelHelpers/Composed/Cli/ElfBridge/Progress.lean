@@ -317,7 +317,7 @@ theorem cliElfProgress_of_extendedCorrect {elf : ElfImage}
             simp only [hcs, List.head?_cons, Option.some.injEq] at hh
             exact hpk ⟨tl, hh ▸ hcs⟩
         exact progress_of_outcomeOrExcusedAbort
-          (((hextElf.pqxdh_correct defaultExtras).1 st hwf₀).2.2.2.2 c.stdin rc hlen_lt hnw hnp)
+          (((hextElf.pqxdh_correct defaultExtras).1 st hwf₀).2.2.2.2.1 c.stdin rc hlen_lt hnw hnp)
           heq_recv₀ hvis (filesVisibleRaw_pqRecvInputs realPEParams st c.stdin rc)
 
 end Symbolic.Proofs.TopLevelHelpers.Composed.Cli.ElfBridge.Progress

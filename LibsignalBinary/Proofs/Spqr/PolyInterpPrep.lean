@@ -41,10 +41,10 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.PolyInterpPrep
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit regsOwn StackBelow Reaches
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit regsOwn StackBelow Reaches
   sepConj_assoc sepConj_comm sepConj_emp emp_sepConj false_elim sepConj_mono sepConj_mono_left sepConj_mono_right sepConj_elim_right pure_sepConj_elim_left pure_sepConj_intro_left
   sepExists_intro sepExists_elim sepExists_sepConj_left bupd_mono bupd_frame_r bupd_sepConj ptsTo_uninit_of_full ptsTo_append ptsToUninit_add ptsToUninit_zero Reaches_ptsTo_va_bound Reaches_ptsToUninit_va_bound)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memsetUninitSpec memsetUninitSpec_frameX16 memsetUninitSpec_frameX30)
@@ -224,11 +224,11 @@ theorem trunc16_zext16 (v : BitVec 16) : (BitVec.zeroExtend 64 v).truncate 16 = 
   apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [BitVec.truncate_eq_setWidth, hk]
 theorem trunc16_mov_w (v : BitVec 16) : (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) ||| BitVec.zeroExtend 64 v))).truncate 16 = v := by
   apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [BitVec.truncate_eq_setWidth, hk]
-theorem resolveTarget_atom_0 {pl : LinkPlacement} {id : Carbon.ObjLink.AtomId} : pl.resolveTarget (.atom id 0) 0 = pl.atomAddr id := by
+theorem resolveTarget_atom_0 {pl : LinkPlacement} {id : AtomSep.ObjLink.AtomId} : pl.resolveTarget (.atom id 0) 0 = pl.atomAddr id := by
   change (pl.atomAddr id + 0#64) + 0#64 = _; rw [BitVec.add_zero, BitVec.add_zero]
-theorem resolveTarget_atom_8 {pl : LinkPlacement} {id : Carbon.ObjLink.AtomId} : pl.resolveTarget (.atom id 0) 8 = pl.atomAddr id + 8#64 := by
+theorem resolveTarget_atom_8 {pl : LinkPlacement} {id : AtomSep.ObjLink.AtomId} : pl.resolveTarget (.atom id 0) 8 = pl.atomAddr id + 8#64 := by
   change (pl.atomAddr id + 0#64) + 8#64 = _; rw [BitVec.add_zero]
-theorem resolveTarget_atom_16 {pl : LinkPlacement} {id : Carbon.ObjLink.AtomId} : pl.resolveTarget (.atom id 0) 16 = pl.atomAddr id + 16#64 := by
+theorem resolveTarget_atom_16 {pl : LinkPlacement} {id : AtomSep.ObjLink.AtomId} : pl.resolveTarget (.atom id 0) 16 = pl.atomAddr id + 16#64 := by
   change (pl.atomAddr id + 0#64) + 16#64 = _; rw [BitVec.add_zero]
 theorem pack_storage_hw_ready (pl : LinkPlacement) (halign : (pl.atomAddr storageAtom.id).toNat % 8 = 0) (hbnd : (pl.atomAddr storageAtom.id).toNat + 24 ≤ 2 ^ 48) : (ptsToU8 (pl.atomAddr storageAtom.id) .full 1#8 ∗
       ptsTo (pl.atomAddr storageAtom.id + 1#64) .full (List.replicate 7 0#8) ∗ ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗
@@ -320,10 +320,7 @@ theorem pack_raw_post {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (m
     let req := 2 * (pts.length + 1)
     PolyLagrangePrepRawPost m sretPtr pts ∗ ptsTo ptsPtr dq (ptListLeBytes pts) ∗
     m.Heap (physAvail - mallocPhysCost req) (slotsAvail - mallocSlotsCost req) ∗ SpqrCpuStorageHwReady pl
-theorem polyLagrangePrepRawReadySpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (m : MallocngIface onExit pl) (sretPtr ptsPtr : BitVec 64) (dq : Dfrac) (pts : List Pt) (pa sa aSN : Nat) :
-    (polyLagrangePrepRawReadySpec pl m sretPtr ptsPtr dq pts pa sa aSN).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem polyLagrangePrepRawReadySpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (m : MallocngIface onExit pl) (sretPtr ptsPtr : BitVec 64) (dq : Dfrac) (pts : List Pt) (pa sa aSN : Nat) :
-    (polyLagrangePrepRawReadySpec pl m sretPtr ptsPtr dq pts pa sa aSN).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyLagrangePrepRawReadySpec
 @[expose] def polyLagrangePrepReadySpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (m : MallocngIface onExit pl) (sretPtr ptsPtr : BitVec 64) (dq : Dfrac) (pts : List Pt)
     (physAvail slotsAvail allocSN : Nat) : AbiSpec where
   stackNeed := 336 + allocSN
@@ -332,10 +329,7 @@ theorem polyLagrangePrepRawReadySpec_frameX30 {onExit : ProcessOutcome → Prop}
     let req := 2 * (pts.length + 1)
     PolyOwn m.Block sretPtr .full (polyLagrangePrepVal pts) ∗ ptsTo ptsPtr dq (ptListLeBytes pts) ∗
     m.Heap (physAvail - mallocPhysCost req) (slotsAvail - mallocSlotsCost req) ∗ SpqrCpuStorageHwReady pl
-theorem polyLagrangePrepReadySpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (m : MallocngIface onExit pl) (sretPtr ptsPtr : BitVec 64) (dq : Dfrac) (pts : List Pt) (pa sa aSN : Nat) :
-    (polyLagrangePrepReadySpec pl m sretPtr ptsPtr dq pts pa sa aSN).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem polyLagrangePrepReadySpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (m : MallocngIface onExit pl) (sretPtr ptsPtr : BitVec 64) (dq : Dfrac) (pts : List Pt) (pa sa aSN : Nat) :
-    (polyLagrangePrepReadySpec pl m sretPtr ptsPtr dq pts pa sa aSN).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyLagrangePrepReadySpec
 @[expose] def polyLagrangePrepRawOnceInvSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (m : MallocngIface onExit pl) (sretPtr ptsPtr : BitVec 64) (dq : Dfrac) (pts : List Pt)
     (physAvail slotsAvail allocSN : Nat) (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8) (hwcapStackNeed : Nat) (hwcapInv : SepProp) : AbiSpec where
   stackNeed := 464 + allocSN + hwcapStackNeed
@@ -349,12 +343,7 @@ theorem polyLagrangePrepReadySpec_frameX30 {onExit : ProcessOutcome → Prop} (p
     PolyLagrangePrepRawPost m sretPtr pts ∗ ptsTo ptsPtr dq (ptListLeBytes pts) ∗
     m.Heap (physAvail - mallocPhysCost req) (slotsAvail - mallocSlotsCost req) ∗
     ptsToU8 lseAddr dqLse lseFlag ∗ SpqrOnceStorageInv pl ∗ hwcapInv
-theorem polyLagrangePrepRawOnceInvSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (m : MallocngIface onExit pl) (sretPtr ptsPtr : BitVec 64) (dq : Dfrac) (pts : List Pt)
-    (pa sa aSN : Nat) (lse : BitVec 64) (dqL : Dfrac) (flg : BitVec 8) (hwSN : Nat) (hwI : SepProp) :
-    (polyLagrangePrepRawOnceInvSpec pl m sretPtr ptsPtr dq pts pa sa aSN lse dqL flg hwSN hwI).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem polyLagrangePrepRawOnceInvSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (m : MallocngIface onExit pl) (sretPtr ptsPtr : BitVec 64) (dq : Dfrac) (pts : List Pt)
-    (pa sa aSN : Nat) (lse : BitVec 64) (dqL : Dfrac) (flg : BitVec 8) (hwSN : Nat) (hwI : SepProp) :
-    (polyLagrangePrepRawOnceInvSpec pl m sretPtr ptsPtr dq pts pa sa aSN lse dqL flg hwSN hwI).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyLagrangePrepRawOnceInvSpec
 @[expose] def polyLagrangePrepOnceInvSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (m : MallocngIface onExit pl) (sretPtr ptsPtr : BitVec 64) (dq : Dfrac) (pts : List Pt)
     (physAvail slotsAvail allocSN : Nat) (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8) (hwcapStackNeed : Nat) (hwcapInv : SepProp) : AbiSpec where
   stackNeed := 464 + allocSN + hwcapStackNeed
@@ -364,25 +353,20 @@ theorem polyLagrangePrepRawOnceInvSpec_frameX30 {onExit : ProcessOutcome → Pro
     PolyOwn m.Block sretPtr .full (polyLagrangePrepVal pts) ∗ ptsTo ptsPtr dq (ptListLeBytes pts) ∗
     m.Heap (physAvail - mallocPhysCost req) (slotsAvail - mallocSlotsCost req) ∗
     ptsToU8 lseAddr dqLse lseFlag ∗ SpqrOnceStorageInv pl ∗ hwcapInv
-theorem polyLagrangePrepOnceInvSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (m : MallocngIface onExit pl) (sretPtr ptsPtr : BitVec 64) (dq : Dfrac) (pts : List Pt)
-    (pa sa aSN : Nat) (lse : BitVec 64) (dqL : Dfrac) (flg : BitVec 8) (hwSN : Nat) (hwI : SepProp) :
-    (polyLagrangePrepOnceInvSpec pl m sretPtr ptsPtr dq pts pa sa aSN lse dqL flg hwSN hwI).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem polyLagrangePrepOnceInvSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (m : MallocngIface onExit pl) (sretPtr ptsPtr : BitVec 64) (dq : Dfrac) (pts : List Pt)
-    (pa sa aSN : Nat) (lse : BitVec 64) (dqL : Dfrac) (flg : BitVec 8) (hwSN : Nat) (hwI : SepProp) :
-    (polyLagrangePrepOnceInvSpec pl m sretPtr ptsPtr dq pts pa sa aSN lse dqL flg hwSN hwI).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyLagrangePrepOnceInvSpec
 
 /-! ## 5. Inner & Outer Loop Proofs for `Poly::lagrange_interpolate_prepare` -/
-private def checkNoRelocInstr (atom : Carbon.ObjLink.CodeAtom) (off : Nat) (inst : Instr) : Bool :=
-  (off % 4 == 0) && decide (off + 4 ≤ atom.bytes.length) && (Carbon.ObjLink.relocSiteAt atom.relocs off == none) &&
+private def checkNoRelocInstr (atom : AtomSep.ObjLink.CodeAtom) (off : Nat) (inst : Instr) : Bool :=
+  (off % 4 == 0) && decide (off + 4 ≤ atom.bytes.length) && (AtomSep.ObjLink.relocSiteAt atom.relocs off == none) &&
   (Nat.max atom.align 4 % 4 == 0) && (Arm64.decode (word32OfBytesLE atom.bytes off) == some inst)
 set_option maxRecDepth 16384 in
 private theorem prep_xtn_ok_13c : checkNoRelocInstr polyLagrangePrepAtom 0x13c (.simdTwoRegMisc false false 0#2 0b10010#5 3#5 2#5) = true := rfl
-private theorem step_xtn_8b {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx] {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement} {rb : MachineRegs} {R : SepProp}
+private theorem step_xtn_8b {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx] {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement} {rb : MachineRegs} {R : SepProp}
     {off : Nat} (rn rd : VReg) {post : BitVec 64 → SepProp} (hcode : ctx ⊢ CodeAtomLoaded atom pl) (hok : checkNoRelocInstr atom off (.simdTwoRegMisc false false 0#2 0b10010#5 rn rd) = true)
     (hcont : Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4)) (ctx ∗ regsOwn (rb.writeVReg128 rd (Arm64.narrowSimdLanes false 8 0#128 (rb.readVReg128 rn) fun w => w)) ∗ R) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ R) post := by
-  simp only [checkNoRelocInstr, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hok; rcases hok with ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩; refine Carbon.ObjLink.step_atom_pure_noReloc hcode h1 h2 h3 h4 h5 rfl ?_
-  rw [Carbon.atomAddr_add_off_add4]; exact hcont
+  simp only [checkNoRelocInstr, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hok; rcases hok with ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩; refine AtomSep.ObjLink.step_atom_pure_noReloc hcode h1 h2 h3 h4 h5 rfl ?_
+  rw [AtomSep.atomAddr_add_off_add4]; exact hcont
 private theorem forget_simd_0_4 {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {ctx R : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
     (hk : ∀ v0 v1 v2 v3 v4 : BitVec 128, Reaches onExit pc (ctx ∗ regsOwn { rb with
       simd := { rb.simd with v0 := v0, v1 := v1, v2 := v2, v3 := v3, v4 := v4 } } ∗ R) post) : Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) post := hk rb.simd.v0 rb.simd.v1 rb.simd.v2 rb.simd.v3 rb.simd.v4

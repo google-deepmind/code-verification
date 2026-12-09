@@ -51,8 +51,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNtt37Step
 open Lean Meta Elab Tactic
 open Arm64 (leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac MachineRegs Reaches SepProp ptsTo regsOwn)
-open Carbon.SymExecImpl (evalClosedBitVecNat?)
+open AtomSep (Dfrac MachineRegs Reaches SepProp ptsTo regsOwn)
+open AtomSep.SymExecImpl (evalClosedBitVecNat?)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (dup8x16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps (
   simdAdd8h simdSub8h simdMul8h simdMla8h simdSqdmulh8h simdSshr8h
@@ -77,33 +77,33 @@ theorem bind_regs2 {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {rb : Mac
     Reaches onExit pc (P ∗ regsOwn rb ∗ R) post := h rb rfl
 
 theorem with_sub_front {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx sub regs R : SepProp} {post : BitVec 64 → SepProp} [Carbon.SepPersistent ctx]
+    {ctx sub regs R : SepProp} {post : BitVec 64 → SepProp} [AtomSep.SepPersistent ctx]
     (hcal : ctx ⊢ sub)
     (hcont : Reaches onExit pc (sub ∗ regs ∗ ctx ∗ R) post) :
     Reaches onExit pc (ctx ∗ regs ∗ R) post := by
   refine Reaches.mono_pre ?_ hcont
   have hd : ctx ⊢ sub ∗ ctx := by
-    conv => lhs; rw [Carbon.pers_dup ctx]
-    exact Carbon.Entails.trans (Carbon.sepConj_mono_right ctx hcal)
-      (Carbon.Entails.of_eq (Carbon.sepConj_comm ctx sub))
-  refine Carbon.Entails.trans (Carbon.sepConj_mono_left (regs ∗ R) hd) ?_
-  apply Carbon.Entails.of_eq
-  rw [Carbon.sepConj_assoc sub ctx (regs ∗ R), ← Carbon.sepConj_assoc ctx regs R,
-      Carbon.sepConj_comm ctx regs, Carbon.sepConj_assoc regs ctx R]
+    conv => lhs; rw [AtomSep.pers_dup ctx]
+    exact AtomSep.Entails.trans (AtomSep.sepConj_mono_right ctx hcal)
+      (AtomSep.Entails.of_eq (AtomSep.sepConj_comm ctx sub))
+  refine AtomSep.Entails.trans (AtomSep.sepConj_mono_left (regs ∗ R) hd) ?_
+  apply AtomSep.Entails.of_eq
+  rw [AtomSep.sepConj_assoc sub ctx (regs ∗ R), ← AtomSep.sepConj_assoc ctx regs R,
+      AtomSep.sepConj_comm ctx regs, AtomSep.sepConj_assoc regs ctx R]
 
 theorem drop_sub_front {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {sub regs ctx R : SepProp} {post : BitVec 64 → SepProp}
     (hcont : Reaches onExit pc (ctx ∗ regs ∗ R) post) :
     Reaches onExit pc (sub ∗ regs ∗ ctx ∗ R) post := by
-  refine Reaches.mono_pre (Carbon.Entails.trans (Carbon.sepConj_elim_right sub _) ?_) hcont
-  apply Carbon.Entails.of_eq
-  rw [← Carbon.sepConj_assoc regs ctx R, Carbon.sepConj_comm regs ctx, Carbon.sepConj_assoc ctx regs R]
+  refine Reaches.mono_pre (AtomSep.Entails.trans (AtomSep.sepConj_elim_right sub _) ?_) hcont
+  apply AtomSep.Entails.of_eq
+  rw [← AtomSep.sepConj_assoc regs ctx R, AtomSep.sepConj_comm regs ctx, AtomSep.sepConj_assoc ctx regs R]
 
 theorem pull_uninit4 {a b c u r : SepProp} :
     (a ∗ b ∗ c ∗ u ∗ r) = (u ∗ (a ∗ b ∗ c ∗ r)) := by
-  rw [← Carbon.sepConj_assoc c u r, Carbon.sepConj_comm c u, Carbon.sepConj_assoc u c r,
-      ← Carbon.sepConj_assoc b u (c ∗ r), Carbon.sepConj_comm b u, Carbon.sepConj_assoc u b (c ∗ r),
-      ← Carbon.sepConj_assoc a u (b ∗ c ∗ r), Carbon.sepConj_comm a u, Carbon.sepConj_assoc u a (b ∗ c ∗ r)]
+  rw [← AtomSep.sepConj_assoc c u r, AtomSep.sepConj_comm c u, AtomSep.sepConj_assoc u c r,
+      ← AtomSep.sepConj_assoc b u (c ∗ r), AtomSep.sepConj_comm b u, AtomSep.sepConj_assoc u b (c ∗ r),
+      ← AtomSep.sepConj_assoc a u (b ∗ c ∗ r), AtomSep.sepConj_comm a u, AtomSep.sepConj_assoc u a (b ∗ c ∗ r)]
 
 theorem sep_congr_l {a a' : SepProp} (b : SepProp) (h : a = a') : (a ∗ b) = (a' ∗ b) :=
   congrArg (· ∗ b) h
@@ -463,31 +463,31 @@ private meta partial def foldVecExpr (e : Expr) : FoldM (Expr × Option Expr) :=
 
 private meta partial def foldSepPre (e : Expr) : FoldM (Expr × Option Expr) := do
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     let l := ec.getArg! 0; let r := ec.getArg! 1
     let (l', hl?) ← foldSepPre l; let (r', hr?) ← foldSepPre r
-    let fn := mkConst ``Carbon.sepConj
+    let fn := mkConst ``AtomSep.sepConj
     match hl?, hr? with
     | none, none => return (e, none)
     | some hl, none => return (mkApp2 fn l' r, some (mkAppN (mkConst ``sep_congr_l) #[l, l', r, hl]))
     | none, some hr => return (mkApp2 fn l r', some (mkAppN (mkConst ``sep_congr_r) #[l, r, r', hr]))
     | some hl, some hr => return (mkApp2 fn l' r', some (mkAppN (mkConst ``sep_congr_lr) #[l, l', r, r', hl, hr]))
-  if ec.isAppOfArity ``Carbon.ptsTo 3 then
+  if ec.isAppOfArity ``AtomSep.ptsTo 3 then
     let (addr, dq, bs) := (ec.getArg! 0, ec.getArg! 1, (ec.getArg! 2).cleanupAnnotations)
     if bs.isAppOfArity ``Arm64.leBytes128 1 then
       let v := bs.getArg! 0; let (v', hv?) ← foldVecExpr v
       if let some hv := hv? then
-        return (mkApp3 (mkConst ``Carbon.ptsTo) addr dq (mkApp (mkConst ``Arm64.leBytes128) v'),
+        return (mkApp3 (mkConst ``AtomSep.ptsTo) addr dq (mkApp (mkConst ``Arm64.leBytes128) v'),
           some (mkAppN (mkConst ``ptsTo128_congr) #[addr, dq, v, v', hv]))
     return (e, none)
-  if ec.isAppOfArity ``Carbon.regsOwn 1 then
+  if ec.isAppOfArity ``AtomSep.regsOwn 1 then
     let rb := (ec.getArg! 0).cleanupAnnotations
-    if rb.isAppOfArity ``Carbon.MachineRegs.mk 35 then
+    if rb.isAppOfArity ``AtomSep.MachineRegs.mk 35 then
       let rbArgs := rb.getAppArgs; let simd := rbArgs[34]!.cleanupAnnotations
-      if simd.isAppOfArity ``Carbon.SimdRegs.mk 32 then
+      if simd.isAppOfArity ``AtomSep.SimdRegs.mk 32 then
         let sArgs := simd.getAppArgs
-        let mut curOrig := mkConst ``Carbon.SimdRegs.mk
-        let mut curNew := mkConst ``Carbon.SimdRegs.mk
+        let mut curOrig := mkConst ``AtomSep.SimdRegs.mk
+        let mut curNew := mkConst ``AtomSep.SimdRegs.mk
         let mut hSimd? : Option Expr := none
         for k in [:32] do
           let vk := sArgs[k]!; let (vk', hvk?) ← foldVecExpr vk
@@ -498,23 +498,23 @@ private meta partial def foldSepPre (e : Expr) : FoldM (Expr × Option Expr) := 
             | some hf, some hx => Pure.pure (some (← liftM (mkCongr hf hx)))
           curOrig := mkApp curOrig vk; curNew := mkApp curNew vk'
         if let some hSimd := hSimd? then
-          let mkHead := mkAppN (mkConst ``Carbon.MachineRegs.mk) (rbArgs.extract 0 34)
+          let mkHead := mkAppN (mkConst ``AtomSep.MachineRegs.mk) (rbArgs.extract 0 34)
           let hRb ← liftM (mkCongrArg mkHead hSimd)
-          let hRo ← liftM (mkCongrArg (mkConst ``Carbon.regsOwn) hRb)
-          return (mkApp (mkConst ``Carbon.regsOwn) (mkApp mkHead curNew), some hRo)
+          let hRo ← liftM (mkCongrArg (mkConst ``AtomSep.regsOwn) hRb)
+          return (mkApp (mkConst ``AtomSep.regsOwn) (mkApp mkHead curNew), some hRo)
     return (e, none)
   return (e, none)
 
 meta def foldGoalInvNtt (mvarId : MVarId) : MetaM MVarId :=
   mvarId.withContext do
     let tgt := (← instantiateMVars (← mvarId.getType)).cleanupAnnotations
-    unless tgt.isAppOfArity ``Carbon.Reaches 4 do return mvarId
+    unless tgt.isAppOfArity ``AtomSep.Reaches 4 do return mvarId
     let (onExit, pc, pre, post) := (tgt.getArg! 0, tgt.getArg! 1, tgt.getArg! 2, tgt.getArg! 3)
     let ((pre', hEq?), _) ← (foldSepPre pre).run {}
     let some hEq := hEq? | return mvarId
-    let hImp := mkApp3 (mkConst ``Carbon.Entails.of_eq) pre pre' hEq
-    let mNext ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pc pre' post)
-    mvarId.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, pc, pre, pre', post, hImp, mNext])
+    let hImp := mkApp3 (mkConst ``AtomSep.Entails.of_eq) pre pre' hEq
+    let mNext ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc pre' post)
+    mvarId.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, pc, pre, pre', post, hImp, mNext])
     return mNext.mvarId!
 
 elab "invntt_fold" : tactic => withMainContext do
@@ -529,26 +529,26 @@ theorem add_off16 (b d1 d2 : BitVec 64) (h : d1 + 16#64 = d2) :
     (b + d1) + 16#64 = b + d2 := by rw [BitVec.add_assoc, h]
 
 theorem evalPure_simdSshr8h_1 (pc : BitVec 64) (rn rd : Arm64.VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdImmShift true false 3#4 7#3 0#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdImmShift true false 3#4 7#3 0#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdSshr8h (rb.readVReg128 rn) 1)) :=
   LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdShifts.evalPure_simdSshr8h pc 3#4 7#3 rn rd rb 1 rfl rfl
 
 theorem evalPure_simdSshr8h_11 (pc : BitVec 64) (rn rd : Arm64.VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdImmShift true false 2#4 5#3 0#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdImmShift true false 2#4 5#3 0#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdSshr8h (rb.readVReg128 rn) 11)) :=
   LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdShifts.evalPure_simdSshr8h pc 2#4 5#3 rn rd rb 11 rfl rfl
 
 theorem evalPure_movz32_0 (pc : BitVec 64) (rd : Arm64.Reg) (imm16 : BitVec 16) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.moveWide .W32 .MOVZ rd imm16 0) rb =
+    AtomSep.evalPureInstr? pc (.moveWide .W32 .MOVZ rd imm16 0) rb =
       some (pc + 4#64, rb.writeReg64 rd (imm16.zeroExtend 64)) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalMoveWidePure, MachineRegs.writeReg]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalMoveWidePure, MachineRegs.writeReg]
   congr 3; apply BitVec.eq_of_getLsbD_eq; intro i _; simp [BitVec.truncate_eq_setWidth, BitVec.zeroExtend]
 
 theorem evalPure_mov64_xzr (pc : BitVec 64) (rd rm : Arm64.Reg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.logicalShift .W64 .ORR rd .xzr rm .LSL 0) rb =
+    AtomSep.evalPureInstr? pc (.logicalShift .W64 .ORR rd .xzr rm .LSL 0) rb =
       some (pc + 4#64, rb.writeReg64 rd (rb.readReg64 rm)) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalLogicalShiftPure, Carbon.evalLogicalPure,
-    Carbon.applyOptPState, Arm64.shiftVal, Arm64.shift64, MachineRegs.writeReg,
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalLogicalShiftPure, AtomSep.evalLogicalPure,
+    AtomSep.applyOptPState, Arm64.shiftVal, Arm64.shift64, MachineRegs.writeReg,
     MachineRegs.readReg, MachineRegs.readReg64]; simp
 
 meta structure FastNttAtomFacts where
@@ -565,7 +565,7 @@ private meta def regToExprFast : Arm64.Reg → Expr
 
 private meta def mkClosedDecideFast (dCache : IO.Ref (ExprMap Expr)) (prop : Expr) : MetaM Expr := do
   if let some h := (← dCache.get)[prop]? then return h
-  let some h ← Carbon.SymExecImpl.mkCheckedDecideProof? prop | throwError "mkClosedDecideFast failed: {prop}"
+  let some h ← AtomSep.SymExecImpl.mkCheckedDecideProof? prop | throwError "mkClosedDecideFast failed: {prop}"
   dCache.modify (·.insert prop h); return h
 
 private meta def instrToExprFast? (inst : Arm64.Instr) : Option Expr :=
@@ -620,7 +620,7 @@ meta def mkHa2Proof? (a1 a2 : Expr) : MetaM (Option Expr) := do
       if let (some v1, some v2) := (← evalClosedBitVecNat? 64 d1, ← evalClosedBitVecNat? 64 d2) then
         if (v1.toNat + 16) % (2 ^ 64) == v2.toNat then
           let hAdd16 ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkApp (mkConst ``BitVec) (mkNatLit 64)) d2)
-            (← mkEq (← mkAppM ``HAdd.hAdd #[d1, Carbon.SymExecImpl.mkBv64OfNat 16]) d2)
+            (← mkEq (← mkAppM ``HAdd.hAdd #[d1, AtomSep.SymExecImpl.mkBv64OfNat 16]) d2)
           return some (mkAppN (mkConst ``add_off16) #[b1, d1, d2, hAdd16])
   return none
 

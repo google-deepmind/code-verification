@@ -574,10 +574,4 @@ theorem not_toSpqrModel_recvPanics_empty (D : SpqrApiDeps) (hkdf : HkdfFn) (msg 
   simp only [toSpqrModel, recvPanicsB, recv_empty_state]
   cases CryptoVerification.LibsignalSpqr.msgPreambleOk msg <;> decide
 
-/-! ## Kernel-checked guards -/
-
-section Guards
-
-end Guards
-
 end CryptoVerification.LibsignalSpqrV1

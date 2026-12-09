@@ -38,8 +38,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust.Pure
 open VerifiedLibraries.MuslRust.MemcpyTac
 open VerifiedLibraries.MuslRust.MemmoveTac
@@ -55,12 +55,12 @@ private meta def evalMemmoveStoreInbufTo : Lean.Elab.Tactic.Tactic
       let offSliceExpr ← Lean.Elab.Tactic.elabTermEnsuringType offSliceStx (Lean.mkConst ``Nat)
       let targetExpr ← Lean.Elab.Tactic.elabTerm targetStx none
       let g :: restGoals ← Lean.Elab.Tactic.getUnsolvedGoals | Lean.Elab.Tactic.throwNoGoalsToBeSolved
-      let (w, sideGoals, contGoal) ← Carbon.SymExecImpl.withStepperRecDepth do
+      let (w, sideGoals, contGoal) ← AtomSep.SymExecImpl.withStepperRecDepth do
         let (baseExpr, targetPc, hPc0, rb, _) ← parseMemmoveGoal g off
         let (instExpr, hAlign, hBound, hNone, hDec) ← decodeMemmoveAt off
-        let hSp ← Carbon.SymExecImpl.proveCheckMemSPAligned instExpr rb
+        let hSp ← AtomSep.SymExecImpl.proveCheckMemSPAligned instExpr rb
         let some (_eaNorm, _bsNorm, bsLen, _pcNorm, _rbNorm, hWrite) ←
-            Carbon.SymExecImpl.evalMemWriteMeta? baseExpr targetPc instExpr rb off
+            AtomSep.SymExecImpl.evalMemWriteMeta? baseExpr targetPc instExpr rb off
           | Lean.throwError "memmove_store_inbuf_to: evalMemWrite? failed at {off}"
         let (sgs, cg) ← applyMemcpyThm g ``step_memmove_store_inbuf
           #[(`off, Lean.mkNatLit off), (`offSlice, offSliceExpr), (`inst, instExpr),
@@ -75,24 +75,24 @@ private meta def evalMemmoveStoreInbufTo : Lean.Elab.Tactic.Tactic
 
 private theorem fwd_writeSlice_len {bufBs : List (BitVec 8)} {dstOff srcOff k n : Nat}
     (hdst : dstOff + n ≤ bufBs.length) (hsrc : srcOff + n ≤ bufBs.length) (hk : k ≤ n) :
-    (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff k)).length =
+    (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff k)).length =
       bufBs.length :=
-  Carbon.Pure.writeSlice_length (by rw [Carbon.Pure.readSlice_length (by omega)]; omega)
+  AtomSep.Pure.writeSlice_length (by rw [AtomSep.Pure.readSlice_length (by omega)]; omega)
 
 private theorem bwd_writeSlice_len {bufBs : List (BitVec 8)} {dstOff srcOff n rem : Nat}
     (hdst : dstOff + n ≤ bufBs.length) (hsrc : srcOff + n ≤ bufBs.length) (hrem : rem ≤ n) :
-    (Carbon.Pure.writeSlice bufBs (dstOff + rem)
-      (Carbon.Pure.readSlice bufBs (srcOff + rem) (n - rem))).length = bufBs.length :=
-  Carbon.Pure.writeSlice_length (by rw [Carbon.Pure.readSlice_length (by omega)]; omega)
+    (AtomSep.Pure.writeSlice bufBs (dstOff + rem)
+      (AtomSep.Pure.readSlice bufBs (srcOff + rem) (n - rem))).length = bufBs.length :=
+  AtomSep.Pure.writeSlice_length (by rw [AtomSep.Pure.readSlice_length (by omega)]; omega)
 
 private theorem fwd_store1_target {bufBs : List (BitVec 8)} {dstOff srcOff n : Nat} (k : Nat)
     (hle : dstOff ≤ srcOff) (hdst : dstOff + n ≤ bufBs.length)
     (hsrc : srcOff + n ≤ bufBs.length) (hkw : k + 1 ≤ n) :
-    Carbon.Pure.writeSlice (FwdBufBs bufBs dstOff srcOff k) (dstOff + k)
-      [(((Carbon.Pure.readSlice (FwdBufBs bufBs dstOff srcOff k) (srcOff + k) 1).getD 0 0#8).zeroExtend 64).truncate 8] =
+    AtomSep.Pure.writeSlice (FwdBufBs bufBs dstOff srcOff k) (dstOff + k)
+      [(((AtomSep.Pure.readSlice (FwdBufBs bufBs dstOff srcOff k) (srcOff + k) 1).getD 0 0#8).zeroExtend 64).truncate 8] =
     FwdBufBs bufBs dstOff srcOff (k + 1) := by
   have hlen : (FwdBufBs bufBs dstOff srcOff k).length = bufBs.length :=
-    Carbon.Pure.writeSlice_length (by rw [Carbon.Pure.readSlice_length (by omega)]; omega)
+    AtomSep.Pure.writeSlice_length (by rw [AtomSep.Pure.readSlice_length (by omega)]; omega)
   rw [encode_b8_zext (by rw [hlen]; omega)]
   unfold FwdBufBs
   rw [fwd_read_eq hle hdst hsrc hkw]
@@ -101,12 +101,12 @@ private theorem fwd_store1_target {bufBs : List (BitVec 8)} {dstOff srcOff n : N
 private theorem fwd_store8_target {bufBs : List (BitVec 8)} {dstOff srcOff n : Nat} (k : Nat)
     (hle : dstOff ≤ srcOff) (hdst : dstOff + n ≤ bufBs.length)
     (hsrc : srcOff + n ≤ bufBs.length) (hkw : k + 8 ≤ n) :
-    Carbon.Pure.writeSlice (FwdBufBs bufBs dstOff srcOff k) (dstOff + k)
+    AtomSep.Pure.writeSlice (FwdBufBs bufBs dstOff srcOff k) (dstOff + k)
       (Arm64.leBytes64 (Arm64.word64OfBytesLE
-        (Carbon.Pure.readSlice (FwdBufBs bufBs dstOff srcOff k) (srcOff + k) 8) 0)) =
+        (AtomSep.Pure.readSlice (FwdBufBs bufBs dstOff srcOff k) (srcOff + k) 8) 0)) =
     FwdBufBs bufBs dstOff srcOff (k + 8) := by
   have hlen : (FwdBufBs bufBs dstOff srcOff k).length = bufBs.length :=
-    Carbon.Pure.writeSlice_length (by rw [Carbon.Pure.readSlice_length (by omega)]; omega)
+    AtomSep.Pure.writeSlice_length (by rw [AtomSep.Pure.readSlice_length (by omega)]; omega)
   rw [encode_x64_readSlice (by rw [hlen]; omega)]
   unfold FwdBufBs
   rw [fwd_read_eq hle hdst hsrc hkw]
@@ -115,11 +115,11 @@ private theorem fwd_store8_target {bufBs : List (BitVec 8)} {dstOff srcOff n : N
 private theorem bwd_store1_target {bufBs : List (BitVec 8)} {dstOff srcOff n : Nat} (rem : Nat)
     (hle : srcOff ≤ dstOff) (hdst : dstOff + n ≤ bufBs.length)
     (hsrc : srcOff + n ≤ bufBs.length) (hrem : rem + 1 ≤ n) :
-    Carbon.Pure.writeSlice (BwdBufBs bufBs dstOff srcOff n (rem + 1)) (dstOff + rem)
-      [(((Carbon.Pure.readSlice (BwdBufBs bufBs dstOff srcOff n (rem + 1)) (srcOff + rem) 1).getD 0 0#8).zeroExtend 64).truncate 8] =
+    AtomSep.Pure.writeSlice (BwdBufBs bufBs dstOff srcOff n (rem + 1)) (dstOff + rem)
+      [(((AtomSep.Pure.readSlice (BwdBufBs bufBs dstOff srcOff n (rem + 1)) (srcOff + rem) 1).getD 0 0#8).zeroExtend 64).truncate 8] =
     BwdBufBs bufBs dstOff srcOff n rem := by
   have hlen : (BwdBufBs bufBs dstOff srcOff n (rem + 1)).length = bufBs.length :=
-    Carbon.Pure.writeSlice_length (by rw [Carbon.Pure.readSlice_length (by omega)]; omega)
+    AtomSep.Pure.writeSlice_length (by rw [AtomSep.Pure.readSlice_length (by omega)]; omega)
   rw [encode_b8_zext (by rw [hlen]; omega)]
   have hrd := bwd_read_eq (w := 1) hle hdst hsrc hrem (by omega)
   have hwr := bwd_write_step (w := 1) hdst hsrc hrem (by omega)
@@ -131,13 +131,13 @@ private theorem bwd_store1_target {bufBs : List (BitVec 8)} {dstOff srcOff n : N
 private theorem bwd_store8_target {bufBs : List (BitVec 8)} {dstOff srcOff n : Nat} (r0 r1 : Nat)
     (hle : srcOff ≤ dstOff) (hdst : dstOff + n ≤ bufBs.length)
     (hsrc : srcOff + n ≤ bufBs.length) (hr1 : r1 ≤ n) (hw : 8 ≤ r1) (hr0 : r1 - 8 = r0) :
-    Carbon.Pure.writeSlice (BwdBufBs bufBs dstOff srcOff n r1) (dstOff + r0)
+    AtomSep.Pure.writeSlice (BwdBufBs bufBs dstOff srcOff n r1) (dstOff + r0)
       (Arm64.leBytes64 (Arm64.word64OfBytesLE
-        (Carbon.Pure.readSlice (BwdBufBs bufBs dstOff srcOff n r1) (srcOff + r0) 8) 0)) =
+        (AtomSep.Pure.readSlice (BwdBufBs bufBs dstOff srcOff n r1) (srcOff + r0) 8) 0)) =
     BwdBufBs bufBs dstOff srcOff n r0 := by
   subst hr0
   have hlen : (BwdBufBs bufBs dstOff srcOff n r1).length = bufBs.length :=
-    Carbon.Pure.writeSlice_length (by rw [Carbon.Pure.readSlice_length (by omega)]; omega)
+    AtomSep.Pure.writeSlice_length (by rw [AtomSep.Pure.readSlice_length (by omega)]; omega)
   rw [encode_x64_readSlice (by rw [hlen]; omega)]
   unfold BwdBufBs
   rw [bwd_read_eq (w := 8) hle hdst hsrc hr1 hw]
@@ -177,7 +177,7 @@ private theorem memmove_fwd_tail_inbuf {onExit : ProcessOutcome → Prop} {pl : 
         StackBelow rb0.sp cap)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
         regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff n)) ∗
+        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
           ⌜rb'.x0 = rb0.x0⌝)) := by
   induction tailLeft generalizing idx rb with
   | zero =>
@@ -189,7 +189,7 @@ private theorem memmove_fwd_tail_inbuf {onExit : ProcessOutcome → Prop} {pl : 
       refine Reaches.mono_pre
         (P' := CodeAtomLoaded memmoveAtom pl ∗ regsOwn _ ∗
           StackBelow rb0.sp cap ∗
-          ptsTo base .full (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff n)))
+          ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)))
         (by sep_cancel) ?_
       apply memmove_ret_inbuf rb0
       · exact hx7
@@ -211,10 +211,10 @@ private theorem memmove_fwd_tail_inbuf {onExit : ProcessOutcome → Prop} {pl : 
       exact hne (by simpa using heq)
     · have hbuf_len := fwd_writeSlice_len hdst_bound hsrc_bound (k := kBase + idx) (by omega)
       memmove_load 0xac (srcOff + (kBase + idx)) 1
-        (by rw [hx4, hx1, Carbon.atomAddr_add_off_add, Nat.add_assoc])
+        (by rw [hx4, hx1, AtomSep.atomAddr_add_off_add, Nat.add_assoc])
       memmove_store_inbuf_to 0xb0 (dstOff + (kBase + idx))
         (FwdBufBs bufBs dstOff srcOff (kBase + idx + 1))
-        (by rw [hx2, hx1, Carbon.atomAddr_add_off_add, Nat.add_assoc])
+        (by rw [hx2, hx1, AtomSep.atomAddr_add_off_add, Nat.add_assoc])
         (fwd_store1_target (kBase + idx) hle hdst_bound hsrc_bound (by omega))
       sym_steps 2
       rw [show (kBase + idx) + 1 = kBase + (idx + 1) by omega]
@@ -251,7 +251,7 @@ private theorem memmove_fwd_words_inbuf {onExit : ProcessOutcome → Prop} {pl :
         StackBelow rb0.sp cap)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
         regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff n)) ∗
+        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
           ⌜rb'.x0 = rb0.x0⌝)) := by
   induction wordsLeft generalizing wIdx rb with
   | zero =>
@@ -269,11 +269,11 @@ private theorem memmove_fwd_words_inbuf {onExit : ProcessOutcome → Prop} {pl :
         hle hdst_bound hsrc_bound hn_lt (by rw [Nat.add_zero, hw_eq]; omega)
       · rfl
       · change rb.x1 + rb.x5 = base + BitVec.ofNat 64 (dstOff + (k + wIdx * 8))
-        rw [hx1, hx5, Carbon.atomAddr_add_off_add, Nat.add_assoc]
+        rw [hx1, hx5, AtomSep.atomAddr_add_off_add, Nat.add_assoc]
       · change rb.x0 - (rb.x3 <<< 3) = BitVec.ofNat 64 (0 + rem % 8)
         rw [hx0, hx3, sub_lsl3_div8_eq hrem_lt, Nat.zero_add]
       · change rb.x4 + rb.x5 = base + BitVec.ofNat 64 (srcOff + (k + wIdx * 8))
-        rw [hx4, hx5, Carbon.atomAddr_add_off_add, Nat.add_assoc]
+        rw [hx4, hx5, AtomSep.atomAddr_add_off_add, Nat.add_assoc]
       · exact hx7
       · exact hx30
       · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -283,10 +283,10 @@ private theorem memmove_fwd_words_inbuf {onExit : ProcessOutcome → Prop} {pl :
     · have hdiv_le : (rem / 8) * 8 ≤ rem := Nat.div_mul_le_self rem 8
       have hbuf_len := fwd_writeSlice_len hdst_bound hsrc_bound (k := k + wIdx * 8) (by omega)
       memmove_load 0x78 (srcOff + (k + wIdx * 8)) 8
-        (by rw [hx4, hx5, Carbon.atomAddr_add_off_add, Nat.add_assoc])
+        (by rw [hx4, hx5, AtomSep.atomAddr_add_off_add, Nat.add_assoc])
       memmove_store_inbuf_to 0x7c (dstOff + (k + wIdx * 8))
         (FwdBufBs bufBs dstOff srcOff (k + wIdx * 8 + 8))
-        (by rw [hx1, hx5, Carbon.atomAddr_add_off_add, Nat.add_assoc])
+        (by rw [hx1, hx5, AtomSep.atomAddr_add_off_add, Nat.add_assoc])
         (fwd_store8_target (k + wIdx * 8) hle hdst_bound hsrc_bound (by omega))
       sym_steps 1
       rw [show (k + wIdx * 8) + 8 = k + (wIdx + 1) * 8 by omega]
@@ -331,7 +331,7 @@ private theorem memmove_fwd_head_inbuf {onExit : ProcessOutcome → Prop} {pl : 
         StackBelow rb0.sp cap)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
         regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff n)) ∗
+        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
           ⌜rb'.x0 = rb0.x0⌝)) := by
   induction rem generalizing k rb with
   | zero =>
@@ -361,7 +361,7 @@ private theorem memmove_fwd_head_inbuf {onExit : ProcessOutcome → Prop} {pl : 
         refine Reaches.mono_pre
           (P' := CodeAtomLoaded memmoveAtom pl ∗ regsOwn _ ∗
             StackBelow rb0.sp cap ∗
-            ptsTo base .full (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff n)))
+            ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)))
           (by sep_cancel) ?_
         apply memmove_ret_inbuf rb0
         · exact hx7
@@ -397,8 +397,8 @@ private theorem memmove_fwd_head_inbuf {onExit : ProcessOutcome → Prop} {pl : 
       sym_branch hdone
       · exfalso
         have hne43 : rb.x4 ≠ rb.x3 := by
-          rw [hx4, hx3, ← Carbon.atomAddr_add_off_add base srcOff k,
-              ← Carbon.atomAddr_add_off_add base srcOff n]
+          rw [hx4, hx3, ← AtomSep.atomAddr_add_off_add base srcOff k,
+              ← AtomSep.atomAddr_add_off_add base srcOff n]
           intro h
           have hk_eq := (add_ofNat_eq_iff (base + BitVec.ofNat 64 srcOff) (by omega) hn_lt).mp h
           omega
@@ -412,11 +412,11 @@ private theorem memmove_fwd_head_inbuf {onExit : ProcessOutcome → Prop} {pl : 
         sym_steps 1
         apply ih (k + 1) (by omega)
         · change rb.x1 + 1#64 = base + BitVec.ofNat 64 (dstOff + (k + 1))
-          rw [hx1, Carbon.atomAddr_add_off_add, Nat.add_assoc]
+          rw [hx1, AtomSep.atomAddr_add_off_add, Nat.add_assoc]
         · exact hx2
         · exact hx3
         · change rb.x4 + 1#64 = base + BitVec.ofNat 64 (srcOff + (k + 1))
-          rw [hx4, Carbon.atomAddr_add_off_add, Nat.add_assoc]
+          rw [hx4, AtomSep.atomAddr_add_off_add, Nat.add_assoc]
         · exact hx7
         · exact hx30
         · exact CalleeSavedPreserved.trans hcs ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
@@ -441,7 +441,7 @@ private theorem memmove_fwd_inbuf {onExit : ProcessOutcome → Prop} {pl : LinkP
         ptsTo base .full bufBs ∗ StackBelow rb0.sp cap)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
         regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff n)) ∗
+        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
           ⌜rb'.x0 = rb0.x0⌝)) := by
   conv => arg 3; rw [← fwdBufBs_zero bufBs dstOff srcOff]
   sym_branch hmisalign
@@ -459,9 +459,9 @@ private theorem memmove_fwd_inbuf {onExit : ProcessOutcome → Prop} {pl : LinkP
     apply memmove_fwd_head_inbuf n 0 rb0 hle hdst_bound hsrc_bound hn_lt (Nat.zero_add _)
     · change rb.x0 = base + BitVec.ofNat 64 (dstOff + 0); rw [hx0, Nat.add_zero]
     · change rb.x5 + (rb.x2 <<< 1) = base + BitVec.ofNat 64 (srcOff + n)
-      rw [hx5, hx2, memmove_src_end, Carbon.atomAddr_add_off_add]
+      rw [hx5, hx2, memmove_src_end, AtomSep.atomAddr_add_off_add]
     · change rb.x4 + rb.x3 = base + BitVec.ofNat 64 (srcOff + n)
-      rw [hx4, hx3, Carbon.atomAddr_add_off_add]
+      rw [hx4, hx3, AtomSep.atomAddr_add_off_add]
     · change rb.x4 = base + BitVec.ofNat 64 (srcOff + 0); rw [hx4, Nat.add_zero]
     · exact hx7
     · exact hx30
@@ -488,7 +488,7 @@ private theorem memmove_bwd_bytes_inbuf {onExit : ProcessOutcome → Prop} {pl :
         StackBelow rb0.sp cap)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
         regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff n)) ∗
+        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
           ⌜rb'.x0 = rb0.x0⌝)) := by
   induction rem generalizing rb with
   | zero =>
@@ -497,7 +497,7 @@ private theorem memmove_bwd_bytes_inbuf {onExit : ProcessOutcome → Prop} {pl :
       refine Reaches.mono_pre
         (P' := CodeAtomLoaded memmoveAtom pl ∗ regsOwn _ ∗
           StackBelow rb0.sp cap ∗
-          ptsTo base .full (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff n)))
+          ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)))
         (by sep_cancel) ?_
       apply memmove_ret_inbuf rb0
       · exact hx7.trans hx7_0.symm
@@ -516,10 +516,10 @@ private theorem memmove_bwd_bytes_inbuf {onExit : ProcessOutcome → Prop} {pl :
         rw [bv64_ofNat_sub (show 1 ≤ rem + 1 by omega), Nat.add_sub_cancel]
       have hbuf_len := bwd_writeSlice_len hdst_bound hsrc_bound hrem_le
       memmove_load 0xc8 (srcOff + rem) 1
-        (by rw [hx4, hx3, hx3', Carbon.atomAddr_add_off_add])
+        (by rw [hx4, hx3, hx3', AtomSep.atomAddr_add_off_add])
       memmove_store_inbuf_to 0xcc (dstOff + rem)
         (BwdBufBs bufBs dstOff srcOff n rem)
-        (by rw [hx7, hx3, hx3', Carbon.atomAddr_add_off_add])
+        (by rw [hx7, hx3, hx3', AtomSep.atomAddr_add_off_add])
         (bwd_store1_target rem hle hdst_bound hsrc_bound hrem_le)
       sym_steps 1
       apply ih (by omega)
@@ -552,7 +552,7 @@ private theorem memmove_bwd_words_inbuf {onExit : ProcessOutcome → Prop} {pl :
         StackBelow rb0.sp cap)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
         regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff n)) ∗
+        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
           ⌜rb'.x0 = rb0.x0⌝)) := by
   induction words generalizing rb with
   | zero =>
@@ -582,10 +582,10 @@ private theorem memmove_bwd_words_inbuf {onExit : ProcessOutcome → Prop} {pl :
       have hbuf_len := bwd_writeSlice_len hdst_bound hsrc_bound
         (rem := remOrig % 8 + (words + 1) * 8) (by omega)
       memmove_load 0x104 (srcOff + (remOrig % 8 + words * 8)) 8
-        (by rw [hx4, hx1, hx1', Carbon.atomAddr_add_off_add])
+        (by rw [hx4, hx1, hx1', AtomSep.atomAddr_add_off_add])
       memmove_store_inbuf_to 0x108 (dstOff + (remOrig % 8 + words * 8))
         (BwdBufBs bufBs dstOff srcOff n (remOrig % 8 + words * 8))
-        (by rw [hx7, hx1, hx1', Carbon.atomAddr_add_off_add])
+        (by rw [hx7, hx1, hx1', AtomSep.atomAddr_add_off_add])
         (bwd_store8_target (remOrig % 8 + words * 8) (remOrig % 8 + (words + 1) * 8)
           hle hdst_bound hsrc_bound (by omega) (by omega) (by omega))
       apply ih (by omega)
@@ -627,7 +627,7 @@ private theorem memmove_bwd_tail_inbuf {onExit : ProcessOutcome → Prop} {pl : 
         StackBelow rb0.sp cap)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
         regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff n)) ∗
+        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
           ⌜rb'.x0 = rb0.x0⌝)) := by
   induction rem generalizing rb with
   | zero =>
@@ -648,7 +648,7 @@ private theorem memmove_bwd_tail_inbuf {onExit : ProcessOutcome → Prop} {pl : 
         refine Reaches.mono_pre
           (P' := CodeAtomLoaded memmoveAtom pl ∗ regsOwn _ ∗
             StackBelow rb0.sp cap ∗
-            ptsTo base .full (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff n)))
+            ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)))
           (by sep_cancel) ?_
         apply memmove_ret_inbuf rb0
         · exact hx7.trans hx7_0.symm
@@ -682,11 +682,11 @@ private theorem memmove_bwd_tail_inbuf {onExit : ProcessOutcome → Prop} {pl : 
           rw [bv64_ofNat_sub (show 1 ≤ rem + 1 by omega), Nat.add_sub_cancel]
         have hbuf_len := bwd_writeSlice_len hdst_bound hsrc_bound hrem_le
         memmove_load 0xe8 (srcOff + rem) 1
-          (by rw [hx4, hx3, hx2', Carbon.atomAddr_add_off_add])
+          (by rw [hx4, hx3, hx2', AtomSep.atomAddr_add_off_add])
         sym_steps 1
         memmove_store_inbuf_to 0xf0 (dstOff + rem)
           (BwdBufBs bufBs dstOff srcOff n rem)
-          (by simp only [hx7, hx3, BitVec.ofNat_add, BitVec.add_sub_cancel, Carbon.atomAddr_add_off_add])
+          (by simp only [hx7, hx3, BitVec.ofNat_add, BitVec.add_sub_cancel, AtomSep.atomAddr_add_off_add])
           (bwd_store1_target rem hle hdst_bound hsrc_bound hrem_le)
         sym_steps 1
         apply ih (by omega)
@@ -715,7 +715,7 @@ private theorem memmove_bwd_inbuf {onExit : ProcessOutcome → Prop} {pl : LinkP
         ptsTo base .full bufBs ∗ StackBelow rb0.sp cap)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
         regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        (ptsTo base .full (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff n)) ∗
+        (ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff n)) ∗
           ⌜rb'.x0 = rb0.x0⌝)) := by
   conv => arg 3; rw [← bwdBufBs_full bufBs dstOff srcOff n]
   sym_branch halign
@@ -738,14 +738,8 @@ private theorem memmove_bwd_inbuf {onExit : ProcessOutcome → Prop} {pl : LinkP
 
 /-! ## 2. `memmove` Specifications & `@[fn_spec "memmove"]` Theorems -/
 
-theorem memmoveUninitSpec_frameX16 (dq : Dfrac) (srcBs : List (BitVec 8)) :
-    (memmoveUninitSpec dq srcBs).FrameX16 := memcpyUninitSpec_frameX16 dq srcBs
-theorem memmoveUninitSpec_frameX30 (dq : Dfrac) (srcBs : List (BitVec 8)) :
-    (memmoveUninitSpec dq srcBs).FrameX30 := memcpyUninitSpec_frameX30 dq srcBs
-theorem memmoveSpec_frameX16 (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) :
-    (memmoveSpec dq dstBs srcBs).FrameX16 := memcpySpec_frameX16 dq dstBs srcBs
-theorem memmoveSpec_frameX30 (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) :
-    (memmoveSpec dq dstBs srcBs).FrameX30 := memcpySpec_frameX30 dq dstBs srcBs
+#derive_abi_frames memmoveUninitSpec
+#derive_abi_frames memmoveSpec
 
 /-- Disjoint `memmove(dst, src, n)` into `ptsToUninit dst n` with `dst ≠ src ∨ n = 0`
     (`stackNeed := 0`). -/
@@ -763,10 +757,7 @@ def memmoveUninitNeSpec (dq : Dfrac) (srcBs : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x1 dq srcBs ∗
     ⌜rb'.x0 = rb.x0⌝
 
-theorem memmoveUninitNeSpec_frameX16 (dq : Dfrac) (srcBs : List (BitVec 8)) :
-    (memmoveUninitNeSpec dq srcBs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem memmoveUninitNeSpec_frameX30 (dq : Dfrac) (srcBs : List (BitVec 8)) :
-    (memmoveUninitNeSpec dq srcBs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames memmoveUninitNeSpec
 
 /-- Overlapping or non-overlapping `memmove(base + dstOff, base + srcOff, n)` inside a
     single mutable buffer `ptsTo base .full bufBs` (`stackNeed := 0`). -/
@@ -783,16 +774,11 @@ def memmoveInBufSpec (base : BitVec 64) (bufBs : List (BitVec 8))
     ptsTo base .full bufBs
   post := fun rb rb' =>
     ptsTo base .full
-      (Carbon.Pure.writeSlice bufBs dstOff
-        (Carbon.Pure.readSlice bufBs srcOff rb.x2.toNat)) ∗
+      (AtomSep.Pure.writeSlice bufBs dstOff
+        (AtomSep.Pure.readSlice bufBs srcOff rb.x2.toNat)) ∗
     ⌜rb'.x0 = rb.x0⌝
 
-theorem memmoveInBufSpec_frameX16 (base : BitVec 64) (bufBs : List (BitVec 8))
-    (dstOff srcOff : Nat) :
-    (memmoveInBufSpec base bufBs dstOff srcOff).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem memmoveInBufSpec_frameX30 (base : BitVec 64) (bufBs : List (BitVec 8))
-    (dstOff srcOff : Nat) :
-    (memmoveInBufSpec base bufBs dstOff srcOff).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames memmoveInBufSpec
 
 /-- `memmoveAtom` satisfies `memmoveUninitNeSpec dq srcBs`. -/
 theorem memmove_uninit_ne_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -966,7 +952,7 @@ private theorem ptsTo_split3 (addr : BitVec 64) {b1 b2 b3 : List (BitVec 8)}
         ptsTo (addr + BitVec.ofNat 64 b1.length) .full b2 ∗
         ptsTo (addr + BitVec.ofNat 64 (b1.length + b2.length)) .full b3) := by
   rw [List.append_assoc, ptsTo_append (by rw [List.length_append]; omega),
-      ptsTo_append (by omega), Carbon.atomAddr_add_off_add]
+      ptsTo_append (by omega), AtomSep.atomAddr_add_off_add]
 
 private theorem addr_off_len_bound {base : BitVec 64} {off n bufLen : Nat}
     (hn_pos : 0 < n) (hoff : off + n ≤ bufLen) (hbase : base.toNat + bufLen ≤ 2 ^ 64) :
@@ -983,46 +969,46 @@ private theorem addr_off_len_bound {base : BitVec 64} {off n bufLen : Nat}
 private theorem ptsTo_writeSlice_split_lt (base : BitVec 64) (bufBs midBs : List (BitVec 8))
     {dstOff srcOff n : Nat} (hdisj : dstOff + n ≤ srcOff) (hsrc : srcOff + n ≤ bufBs.length)
     (hmid : midBs.length = n) (hlen : bufBs.length ≤ 2 ^ 64) :
-    ptsTo base .full (Carbon.Pure.writeSlice bufBs dstOff midBs) =
+    ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff midBs) =
       (ptsTo base .full (bufBs.take dstOff) ∗
         ptsTo (base + BitVec.ofNat 64 dstOff) .full midBs ∗
         (ptsTo (base + BitVec.ofNat 64 (dstOff + n)) .full
-          (Carbon.Pure.readSlice bufBs (dstOff + n) (srcOff - (dstOff + n))) ∗
-          ptsTo (base + BitVec.ofNat 64 srcOff) .full (Carbon.Pure.readSlice bufBs srcOff n) ∗
+          (AtomSep.Pure.readSlice bufBs (dstOff + n) (srcOff - (dstOff + n))) ∗
+          ptsTo (base + BitVec.ofNat 64 srcOff) .full (AtomSep.Pure.readSlice bufBs srcOff n) ∗
           ptsTo (base + BitVec.ofNat 64 (srcOff + n)) .full (bufBs.drop (srcOff + n)))) := by
   have htake : (bufBs.take dstOff).length = dstOff := List.length_take_of_le (by omega)
   have hdrop : (bufBs.drop (dstOff + n)).length = bufBs.length - (dstOff + n) := List.length_drop
-  have hm : (Carbon.Pure.readSlice bufBs (dstOff + n) (srcOff - (dstOff + n))).length =
-      srcOff - (dstOff + n) := Carbon.Pure.readSlice_length (by omega)
-  have hs : (Carbon.Pure.readSlice bufBs srcOff n).length = n := Carbon.Pure.readSlice_length hsrc
+  have hm : (AtomSep.Pure.readSlice bufBs (dstOff + n) (srcOff - (dstOff + n))).length =
+      srcOff - (dstOff + n) := AtomSep.Pure.readSlice_length (by omega)
+  have hs : (AtomSep.Pure.readSlice bufBs srcOff n).length = n := AtomSep.Pure.readSlice_length hsrc
   have ht : (bufBs.drop (srcOff + n)).length = bufBs.length - (srcOff + n) := List.length_drop
-  unfold Carbon.Pure.writeSlice
+  unfold AtomSep.Pure.writeSlice
   rw [hmid, ptsTo_split3 base (by rw [htake, hmid, hdrop]; omega), htake, hmid]
   congr 2; congr 1
   rw [drop_split_slice n hdisj,
       ptsTo_split3 (base + BitVec.ofNat 64 (dstOff + n)) (by rw [hm, hs, ht]; omega),
-      Carbon.atomAddr_add_off_add, Carbon.atomAddr_add_off_add, hm, hs,
+      AtomSep.atomAddr_add_off_add, AtomSep.atomAddr_add_off_add, hm, hs,
       show dstOff + n + (srcOff - (dstOff + n)) = srcOff by omega,
       show dstOff + n + (srcOff - (dstOff + n) + n) = srcOff + n by omega]
 
 private theorem ptsTo_writeSlice_split_gt (base : BitVec 64) (bufBs midBs : List (BitVec 8))
     {dstOff srcOff n : Nat} (hdisj : srcOff + n ≤ dstOff) (hdst : dstOff + n ≤ bufBs.length)
     (hmid : midBs.length = n) (hlen : bufBs.length ≤ 2 ^ 64) :
-    ptsTo base .full (Carbon.Pure.writeSlice bufBs dstOff midBs) =
+    ptsTo base .full (AtomSep.Pure.writeSlice bufBs dstOff midBs) =
       ((ptsTo base .full (bufBs.take srcOff) ∗
-          ptsTo (base + BitVec.ofNat 64 srcOff) .full (Carbon.Pure.readSlice bufBs srcOff n) ∗
+          ptsTo (base + BitVec.ofNat 64 srcOff) .full (AtomSep.Pure.readSlice bufBs srcOff n) ∗
           ptsTo (base + BitVec.ofNat 64 (srcOff + n)) .full
-            (Carbon.Pure.readSlice bufBs (srcOff + n) (dstOff - (srcOff + n)))) ∗
+            (AtomSep.Pure.readSlice bufBs (srcOff + n) (dstOff - (srcOff + n)))) ∗
         ptsTo (base + BitVec.ofNat 64 dstOff) .full midBs ∗
         ptsTo (base + BitVec.ofNat 64 (dstOff + n)) .full (bufBs.drop (dstOff + n))) := by
   have htake_d : (bufBs.take dstOff).length = dstOff := List.length_take_of_le (by omega)
   have htake_s : (bufBs.take srcOff).length = srcOff := List.length_take_of_le (by omega)
-  have hs : (Carbon.Pure.readSlice bufBs srcOff n).length = n :=
-    Carbon.Pure.readSlice_length (by omega)
-  have hm : (Carbon.Pure.readSlice bufBs (srcOff + n) (dstOff - (srcOff + n))).length =
-      dstOff - (srcOff + n) := Carbon.Pure.readSlice_length (by omega)
+  have hs : (AtomSep.Pure.readSlice bufBs srcOff n).length = n :=
+    AtomSep.Pure.readSlice_length (by omega)
+  have hm : (AtomSep.Pure.readSlice bufBs (srcOff + n) (dstOff - (srcOff + n))).length =
+      dstOff - (srcOff + n) := AtomSep.Pure.readSlice_length (by omega)
   have ht : (bufBs.drop (dstOff + n)).length = bufBs.length - (dstOff + n) := List.length_drop
-  unfold Carbon.Pure.writeSlice
+  unfold AtomSep.Pure.writeSlice
   rw [hmid, ptsTo_split3 base (by rw [htake_d, hmid, ht]; omega), htake_d, hmid]
   congr 1
   rw [take_split_slice hdisj (by omega),
@@ -1070,21 +1056,21 @@ theorem memmove_in_buf_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
     have hx2_eq : rb.x2 = BitVec.ofNat 64 rb.x2.toNat := by
       rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
     by_cases hdisj1 : dstOff + rb.x2.toNat ≤ srcOff
-    · let dstSlice := Carbon.Pure.readSlice bufBs dstOff rb.x2.toNat
-      let srcSlice := Carbon.Pure.readSlice bufBs srcOff rb.x2.toNat
+    · let dstSlice := AtomSep.Pure.readSlice bufBs dstOff rb.x2.toNat
+      let srcSlice := AtomSep.Pure.readSlice bufBs srcOff rb.x2.toNat
       let R := ptsTo base .full (bufBs.take dstOff) ∗
         ptsTo (base + BitVec.ofNat 64 (dstOff + rb.x2.toNat)) .full
-          (Carbon.Pure.readSlice bufBs (dstOff + rb.x2.toNat) (srcOff - (dstOff + rb.x2.toNat))) ∗
+          (AtomSep.Pure.readSlice bufBs (dstOff + rb.x2.toNat) (srcOff - (dstOff + rb.x2.toNat))) ∗
         ptsTo (base + BitVec.ofNat 64 (srcOff + rb.x2.toNat)) .full (bufBs.drop (srcOff + rb.x2.toNat))
-      have hdst_len : dstSlice.length = rb.x2.toNat := Carbon.Pure.readSlice_length hdst_bound
-      have hsrc_len : srcSlice.length = rb.x2.toNat := Carbon.Pure.readSlice_length hsrc_bound
+      have hdst_len : dstSlice.length = rb.x2.toNat := AtomSep.Pure.readSlice_length hdst_bound
+      have hsrc_len : srcSlice.length = rb.x2.toNat := AtomSep.Pure.readSlice_length hsrc_bound
       have hhd_dst := addr_off_len_bound hn_pos hdst_bound hbase_bound
       have hhd_src := addr_off_len_bound hn_pos hsrc_bound hbase_bound
       have hpre_eq : ptsTo base .full bufBs =
           (ptsTo base .full (bufBs.take dstOff) ∗
             ptsTo (base + BitVec.ofNat 64 dstOff) .full dstSlice ∗
             (ptsTo (base + BitVec.ofNat 64 (dstOff + rb.x2.toNat)) .full
-              (Carbon.Pure.readSlice bufBs (dstOff + rb.x2.toNat) (srcOff - (dstOff + rb.x2.toNat))) ∗
+              (AtomSep.Pure.readSlice bufBs (dstOff + rb.x2.toNat) (srcOff - (dstOff + rb.x2.toNat))) ∗
               ptsTo (base + BitVec.ofNat 64 srcOff) .full srcSlice ∗
               ptsTo (base + BitVec.ofNat 64 (srcOff + rb.x2.toNat)) .full
                 (bufBs.drop (srcOff + rb.x2.toNat)))) := by
@@ -1106,21 +1092,21 @@ theorem memmove_in_buf_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
             hx0, hx1]
         sep_frame
     · by_cases hdisj2 : srcOff + rb.x2.toNat ≤ dstOff
-      · let dstSlice := Carbon.Pure.readSlice bufBs dstOff rb.x2.toNat
-        let srcSlice := Carbon.Pure.readSlice bufBs srcOff rb.x2.toNat
+      · let dstSlice := AtomSep.Pure.readSlice bufBs dstOff rb.x2.toNat
+        let srcSlice := AtomSep.Pure.readSlice bufBs srcOff rb.x2.toNat
         let R := ptsTo base .full (bufBs.take srcOff) ∗
           ptsTo (base + BitVec.ofNat 64 (srcOff + rb.x2.toNat)) .full
-            (Carbon.Pure.readSlice bufBs (srcOff + rb.x2.toNat) (dstOff - (srcOff + rb.x2.toNat))) ∗
+            (AtomSep.Pure.readSlice bufBs (srcOff + rb.x2.toNat) (dstOff - (srcOff + rb.x2.toNat))) ∗
           ptsTo (base + BitVec.ofNat 64 (dstOff + rb.x2.toNat)) .full (bufBs.drop (dstOff + rb.x2.toNat))
-        have hdst_len : dstSlice.length = rb.x2.toNat := Carbon.Pure.readSlice_length hdst_bound
-        have hsrc_len : srcSlice.length = rb.x2.toNat := Carbon.Pure.readSlice_length hsrc_bound
+        have hdst_len : dstSlice.length = rb.x2.toNat := AtomSep.Pure.readSlice_length hdst_bound
+        have hsrc_len : srcSlice.length = rb.x2.toNat := AtomSep.Pure.readSlice_length hsrc_bound
         have hhd_dst := addr_off_len_bound hn_pos hdst_bound hbase_bound
         have hhd_src := addr_off_len_bound hn_pos hsrc_bound hbase_bound
         have hpre_eq : ptsTo base .full bufBs =
             ((ptsTo base .full (bufBs.take srcOff) ∗
                 ptsTo (base + BitVec.ofNat 64 srcOff) .full srcSlice ∗
                 ptsTo (base + BitVec.ofNat 64 (srcOff + rb.x2.toNat)) .full
-                  (Carbon.Pure.readSlice bufBs (srcOff + rb.x2.toNat) (dstOff - (srcOff + rb.x2.toNat)))) ∗
+                  (AtomSep.Pure.readSlice bufBs (srcOff + rb.x2.toNat) (dstOff - (srcOff + rb.x2.toNat)))) ∗
               ptsTo (base + BitVec.ofNat 64 dstOff) .full dstSlice ∗
               ptsTo (base + BitVec.ofNat 64 (dstOff + rb.x2.toNat)) .full
                 (bufBs.drop (dstOff + rb.x2.toNat))) := by

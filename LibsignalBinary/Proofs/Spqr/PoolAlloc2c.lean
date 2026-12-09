@@ -50,13 +50,13 @@ namespace LibsignalBinary.Proofs.Spqr.PoolAlloc2c
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk Dfrac Entails GName Reaches SepPersistent SepProp
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn
   pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_mono_left sepExists_elim sepExists_intro
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngBlock)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
@@ -241,7 +241,7 @@ theorem recv_key_gt_ac_pool {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       AbiCallOk onExit (pl.atomAddr hkdfToSliceAtom.id) ctx
         (hkdfToSliceCallSpec F shaInv dqS dqK dqI sPtr kPtr iPtr oPtr salt ikm info okmLen hs))
     (c : RecvLinkCtx (mSharedSha env shaInv gid0 ma0 m0 paFloor saFloor))
-    (rb : Carbon.MachineRegs) (paAvail saAvail : Nat)
+    (rb : AtomSep.MachineRegs) (paAvail saAvail : Nat)
     (hgt_ctr : c.targetLink.recv.ctr < c.idx)
     (hnoP_api : !(SpqrApiResult.ofChainResult
       (c.ch.recvKey (spqrHkdfWith F) c.epoch c.idx)).isPanic = true)
@@ -258,7 +258,7 @@ theorem recv_key_gt_ac_pool {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     let stackNeed := chainRecvKeyPoolSN hs
     let spF := c.rb0.sp - 128#64
     Reaches onExit (pl.atomAddr chainRecvKeyAtom.id + 0xac#64)
-      (ctx ∗ regsOwn rb ∗ Carbon.StackBelow spF (stackNeed - 128) ∗
+      (ctx ∗ regsOwn rb ∗ AtomSep.StackBelow spF (stackNeed - 128) ∗
         ptsToUninit spF 48 ∗ CalleeSavedSlotsRecv128 c.rb0 ∗
         SpqrByteVecOwn m.Block (c.linkPtr + 0x38#64) .full c.targetLink.recv.next ∗
         ptsToU64 (c.linkPtr + 0x50#64) .full (BitVec.ofNat 64 c.capP) ∗

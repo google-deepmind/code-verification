@@ -234,7 +234,7 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonClampIn (clampExprSize
   redOpsB_pqMFOpB_clampIn1 redQueriesIn2_clampIn2 redQueriesIn_clampIn1 runEqD2_clampIn2
   size_clampIn1_le size_clampIn2_le totalQueries_clampIn2)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.KernelSimCompile (AuthCanonKernelSimAns AuthHmDomShort
-  AuthMkDomShort AuthSigDdhDomShort SpqrOutBounded2 auBg1 authAdvLinkAtP_of_canonKernelSimAns
+  AuthMkDomShort AuthSigDdhDomShort SpqrOutBounded2 auBg1
   pqECNatAuthPrim pqECNatAuthSigDdh pqECNatPrfHmac pqECNatPrfMk pqECNatReSamp)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.KeyIndKernelSim (canonAuCkR canonAuCpaR2 canonAuGdhR canonAuHmR canonAuMkR canonAuShcrR2 canonAuSigR canonKiGdhR canonKiSigR keyIndNativePrimAns keyIndNativePrimAns_of_ansPred keyIndNativeSigDdhAns keyIndNativeSigDdhAns_of_ansPred kernelSim1_mono_ans kernelSim2_mono_ans pqAuthPrim_tight_wireCompat pqAuthSigDdh_tight_wireCompat redOpsB_pqSigDdhToAuthR redOpsB_reSampR)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthKernelSim (CompiledSim1 CompiledSim2Q)
@@ -2674,45 +2674,6 @@ theorem spqrOutBounded2_2pow17_of_linear {P : Primitives}
    fun k m stB salt? hk hm hr =>
      let h1 := hRecv k m stB salt? hr
      by omega⟩
-
-/-- **Unconditional `AuthAdvLinkSpqr` directly from `AuthCanonKernelSimG`** at
-`authAnsCap = 2 ^ 23` and `(B_msg, B_pt, B_ct) = (2 ^ 17, 2 ^ 17, 2 ^ 17)` (`B_st = 2 ^ 17 + 8192`),
-covering all 19 `AuthPTag`s + challenger tags via `AnswersInSInv` (`PqAuthAnsBg` `pb_bits_le` pair
-and triple bounds) while keeping `AuthDomShort (2 ^ 17) (2 ^ 17) (2 ^ 17)` unchanged. -/
-theorem authAdvLinkSpqr_of_canonKernelSim {S : Setup} {b : QueryBudget} {w n : Nat}
-    (hW : RAMWordWindow w) {R : AuthReds} {A : BoundedAdv (AuthAdversary S) b}
-    (hFit : AllGameQueriesFit n A.1.run)
-    (hSim : AuthCanonKernelSimG S b w n authAnsCap (2 ^ 17) (2 ^ 17) (2 ^ 17)
-      (by have := hW.1; omega) R A) :
-    AuthAdvLinkSpqr S (auth1KeyKindDslFamily S).R.eval b w R A :=
-  fun P hP hSpqr =>
-    authAdvLinkAtP_of_canonKernelSimAns (B_st := 2 ^ 17 + 8192) (by have := hW.1; omega)
-      (by decide : 2 ^ 17 ≤ authAnsCap)
-      (by decide : 9 * ((2 ^ 17 + 8192) + 2 ^ 17) + 296 ≤ authAnsCap)
-      (by decide : 9 * (2 ^ 17 + 24) + 2 ≤ authAnsCap)
-      (by decide : 9 * 2 ^ 17 + 3 ≤ authAnsCap)
-      (fun g _ y hy => le_trans
-        (pqAuthPrimAnsBridge.layEnc_length_le_of_wordCodec_le Nat.one_pos g y hy)
-        (auBg1_le_auPTagCapG authAnsCap g))
-      (fun g _ y hy => le_trans
-        (pqAuthSigDdhAnsBridge.layEnc_length_le_of_wordCodec_le Nat.one_pos g y hy)
-        (by rcases g with t | (_ | ⟨⟩)
-            · exact auBg1_le_auPTagCapG authAnsCap t
-            · exact le_rfl
-            · dsimp only [auAuthSigDdhCapG, authSigDdhBg]; decide))
-      (fun g _ y hy => le_trans
-        (pqPrfMkAnsBridge.layEnc_length_le_of_wordCodec_le Nat.one_pos g y hy)
-        (by rcases g with t | _
-            · exact auBg1_le_auPTagCapG authAnsCap t
-            · exact le_rfl))
-      (fun g _ y hy => le_trans
-        (pqPrfHmacAnsBridge.layEnc_length_le_of_wordCodec_le Nat.one_pos g y hy)
-        (by rcases g with t | _
-            · exact auBg1_le_auPTagCapG authAnsCap t
-            · exact le_rfl))
-      hFit hSim (authSigGdhHPrimCap_proved S b A) hP
-      (spqrOutBounded2_2pow17_of_linear hSpqr.1 hSpqr.2)
-      (authPrfCpaHElim_proved S P b A)
 
 end HoistedLinks
 

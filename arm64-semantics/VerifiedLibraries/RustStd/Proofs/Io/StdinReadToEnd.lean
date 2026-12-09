@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 attribute [local simp]
@@ -109,21 +109,7 @@ def stdinReadToEndSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
       stdinStream [] ∗
       m.Heap physFinal slotsFinal
 
-theorem stdinReadToEndSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (selfPtr vecPtr oldPtr : BitVec 64)
-    (dqSelf dqLse dqPanic : Dfrac) (lseFlag : BitVec 8) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) :
-    (stdinReadToEndSpec pl m selfPtr vecPtr oldPtr dqSelf dqLse dqPanic lseFlag origStdin
-      physAvail slotsAvail allocStackNeed reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdinReadToEndSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (selfPtr vecPtr oldPtr : BitVec 64)
-    (dqSelf dqLse dqPanic : Dfrac) (lseFlag : BitVec 8) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) :
-    (stdinReadToEndSpec pl m selfPtr vecPtr oldPtr dqSelf dqLse dqPanic lseFlag origStdin
-      physAvail slotsAvail allocStackNeed reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdinReadToEndSpec
 
 private theorem stdinBase_br_bounds {base : BitVec 64}
     (hal : base.toNat % 8 = 0) (hbnd : base.toNat + 56 ≤ 2 ^ 48) :

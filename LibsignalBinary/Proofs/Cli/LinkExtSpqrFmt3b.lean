@@ -33,13 +33,13 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt3b
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CalleeSavedPreserved CodeAtomLoaded Dfrac Entails MachineRegs
   RODataAtomLoaded Reaches SepPersistent SepProp StackBelow emp_sepConj
   ptsTo ptsToU32 ptsToUninit ptsTo_append ptsTo_nil ptsToUninit_add regsOwn
   sepConj_assoc sepConj_mono_right
 )
-open Carbon.ObjLink (LinkPlacement roDataAtomLoaded_extract_slice)
+open AtomSep.ObjLink (LinkPlacement roDataAtomLoaded_extract_slice)
 open VerifiedLibraries.RustStd (
   formatterBytes lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_203Atom
 )
@@ -423,7 +423,7 @@ private theorem u32_disp_at_ac (E : U32DispEnv pl vt bufPtr valPtr vdq v fmtPtr 
     zeroExtend64_ofNat32 (by omega : q % 100 < 2 ^ 32), and_ffff_ofNat64 hr_lt]
   sym_steps 3
   let twoBs := leBytes16 (BitVec.truncate 16 (BitVec.zeroExtend 64
-    (word16OfBytesLE (Carbon.Pure.readSlice (twoDigitsAscii (q % 100)) 0 2) 0)))
+    (word16OfBytesLE (AtomSep.Pure.readSlice (twoDigitsAscii (q % 100)) 0 2) 0)))
   have htwo_len : twoBs.length = 2 := rfl
   have hmerge2 :
       (ptsTo (bufPtr + BitVec.ofNat 64 (pos - 2)) .full twoBs ∗
@@ -468,7 +468,7 @@ private theorem u32_disp_step_48 (E : U32DispEnv pl vt bufPtr valPtr vdq v fmtPt
       rb_next.x12.truncate 32 = 0xd1b71759#32 → rb_next.x13.truncate 32 = 10000#32 →
       rb_next.x14.truncate 32 = 5243#32 → rb_next.x15.truncate 32 = 100#32 →
       rb_next.x16 = bufPtr → rb_next.x17.truncate 32 = 9999999#32 →
-      rb_next.pstate = Carbon.subPState (BitVec.ofNat 32 n) 9999999#32 →
+      rb_next.pstate = AtomSep.subPState (BitVec.ofNat 32 n) 9999999#32 →
       U32DispSaved rb rb_next fmtPtr →
       Reaches onExit (pl.atomAddr rNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmtAtom.id + 0x88#64)
         (ctx ∗ regsOwn rb_next ∗ U32DispFrame vt rb bufPtr valPtr vdq v fmtPtr dataPtr fdq flags prec (pos - 4) (fourBs ++ suffixBs) rem)
@@ -516,9 +516,9 @@ private theorem u32_disp_step_48 (E : U32DispEnv pl vt bufPtr valPtr vdq v fmtPt
   sym_step; rw [and_ffff_ofNat64 hlo_lt]
   sym_step; rw [← bv64_slot_8 bufPtr hpos_lo]; sym_step; rw [bv64_slot_8 bufPtr hpos_lo]
   let hiBs := leBytes16 (BitVec.truncate 16 (BitVec.zeroExtend 64
-    (word16OfBytesLE (Carbon.Pure.readSlice (twoDigitsAscii ((n % 10000) / 100)) 0 2) 0)))
+    (word16OfBytesLE (AtomSep.Pure.readSlice (twoDigitsAscii ((n % 10000) / 100)) 0 2) 0)))
   let loBs := leBytes16 (BitVec.truncate 16 (BitVec.zeroExtend 64
-    (word16OfBytesLE (Carbon.Pure.readSlice (twoDigitsAscii ((n % 10000) % 100)) 0 2) 0)))
+    (word16OfBytesLE (AtomSep.Pure.readSlice (twoDigitsAscii ((n % 10000) % 100)) 0 2) 0)))
   have hhi_len : hiBs.length = 2 := rfl; have hlo_len : loBs.length = 2 := rfl
   have hmerge4 : (ptsTo (bufPtr + BitVec.ofNat 64 (pos - 4)) .full hiBs ∗
       ptsTo ((bufPtr + BitVec.ofNat 64 (pos - 4)) + 2#64) .full loBs ∗
@@ -662,7 +662,7 @@ theorem bfmt_display_u32_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       ⟨rfl, hx1, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       fun fourBs1 rb1 hlen1 hx8_1 hx9_1 hx10_1 hx11_1 hx12_1 hx13_1 hx14_1 hx15_1 hx16_1 hx17_1 hpst1 hsaved1 => ?_
     simp only [List.append_nil]
-    have hp1 : rb1 = { rb1 with pstate := Carbon.subPState (BitVec.ofNat 32 v.toNat) 9999999#32 } := by
+    have hp1 : rb1 = { rb1 with pstate := AtomSep.subPState (BitVec.ofNat 32 v.toNat) 9999999#32 } := by
       cases rb1; dsimp only at hpst1; subst hpst1; rfl
     rw [hp1]; sym_branch hhi1
     · have hv_gt : 9999999 < v.toNat := by
@@ -672,7 +672,7 @@ theorem bfmt_display_u32_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         hx8_1 hx9_1 hx10_1 (by dsimp only; rw [hx11_1, truncate32_ofNat64])
         hx12_1 hx13_1 hx14_1 hx15_1 hx16_1 hx17_1 (u32DispSaved_step hsaved1 hsaved1.sp_eq)
         fun fourBs2 rb2 hlen2 hx8_2 hx9_2 hx10_2 hx11_2 _ _ _ _ _ _ hpst2 hsaved2 => ?_
-      have hp2 : rb2 = { rb2 with pstate := Carbon.subPState (BitVec.ofNat 32 (v.toNat / 10000)) 9999999#32 } := by
+      have hp2 : rb2 = { rb2 with pstate := AtomSep.subPState (BitVec.ofNat 32 (v.toNat / 10000)) 9999999#32 } := by
         cases rb2; dsimp only at hpst2; subst hpst2; rfl
       rw [hp2]; sym_branch hhi2
       · exfalso

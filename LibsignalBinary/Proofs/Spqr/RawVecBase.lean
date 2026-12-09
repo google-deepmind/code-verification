@@ -32,12 +32,12 @@ namespace LibsignalBinary.Proofs.Spqr.RawVecBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Entails
   emp ptsTo ptsToU64 ptsToUninit Reaches
   sepExists_intro bupd_mono false_elim sepConj_assoc ptsTo_append
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund
@@ -211,19 +211,7 @@ attribute [local simp]
     block newPtr newReq ∗
     heap (physAvail - allocPhys newReq) (slotsAvail - allocSlots newReq)
 
-theorem finishGrowFreshUnifiedSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq : Nat) (allocPhys allocSlots : Nat → Nat)
-    (outPtr : BitVec 64) (physAvail slotsAvail allocStackNeed : Nat) :
-    (finishGrowFreshUnifiedSpec heap block maxReq allocPhys allocSlots
-      outPtr physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem finishGrowFreshUnifiedSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq : Nat) (allocPhys allocSlots : Nat → Nat)
-    (outPtr : BitVec 64) (physAvail slotsAvail allocStackNeed : Nat) :
-    (finishGrowFreshUnifiedSpec heap block maxReq allocPhys allocSlots
-      outPtr physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames finishGrowFreshUnifiedSpec
 
 /-- Parametric growth contract for `RawVecInner::finish_grow` (`rfl`-equal to
 `finishGrowReallocSpec` at `(MAX_MALLOC_REQ, reallocPhysCost, reallocSlotsCost, freePhysRefund)`). -/
@@ -272,21 +260,7 @@ theorem finishGrowFreshUnifiedSpec_frameX30 (heap : Nat → Nat → SepProp)
     heap (physAvail - reallocPhys newReq + freeRefund oldReq)
       (slotsAvail - reallocSlots newReq)
 
-theorem finishGrowReallocUnifiedSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq : Nat) (reallocPhys reallocSlots freeRefund : Nat → Nat)
-    (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (finishGrowReallocUnifiedSpec heap block maxReq reallocPhys reallocSlots freeRefund
-      outPtr oldPtr bs physAvail slotsAvail reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem finishGrowReallocUnifiedSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq : Nat) (reallocPhys reallocSlots freeRefund : Nat → Nat)
-    (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (finishGrowReallocUnifiedSpec heap block maxReq reallocPhys reallocSlots freeRefund
-      outPtr oldPtr bs physAvail slotsAvail reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames finishGrowReallocUnifiedSpec
 
 theorem spqr_finish_grow_fresh_unified_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -575,19 +549,7 @@ attribute [local simp]
       ptsToUninit newPtr newReq ∗ block newPtr newReq ∗
       heap (physAvail - allocPhys newReq) (slotsAvail - allocSlots newReq)
 
-theorem doReserveFreshUnifiedSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq : Nat) (allocPhys allocSlots : Nat → Nat)
-    (selfPtr oldPtr : BitVec 64) (elemAlign elemSize physAvail slotsAvail allocStackNeed : Nat) :
-    (doReserveFreshUnifiedSpec heap block maxReq allocPhys allocSlots selfPtr oldPtr
-      elemAlign elemSize physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem doReserveFreshUnifiedSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq : Nat) (allocPhys allocSlots : Nat → Nat)
-    (selfPtr oldPtr : BitVec 64) (elemAlign elemSize physAvail slotsAvail allocStackNeed : Nat) :
-    (doReserveFreshUnifiedSpec heap block maxReq allocPhys allocSlots selfPtr oldPtr
-      elemAlign elemSize physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doReserveFreshUnifiedSpec
 
 /-- Parametric growth contract for `RawVecInner::do_reserve_and_handle` (`rfl`-equal to
 `doReserveGrowSpec` at `(MAX_MALLOC_REQ, reallocPhysCost, reallocSlotsCost, freePhysRefund)`). -/
@@ -625,21 +587,7 @@ theorem doReserveFreshUnifiedSpec_frameX30 (heap : Nat → Nat → SepProp)
       heap (physAvail - reallocPhys newReq + freeRefund oldReq)
         (slotsAvail - reallocSlots newReq)
 
-theorem doReserveGrowUnifiedSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq : Nat) (reallocPhys reallocSlots freeRefund : Nat → Nat)
-    (selfPtr oldPtr : BitVec 64) (elemAlign elemSize oldCap : Nat) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (doReserveGrowUnifiedSpec heap block maxReq reallocPhys reallocSlots freeRefund selfPtr oldPtr
-      elemAlign elemSize oldCap bs physAvail slotsAvail reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem doReserveGrowUnifiedSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq : Nat) (reallocPhys reallocSlots freeRefund : Nat → Nat)
-    (selfPtr oldPtr : BitVec 64) (elemAlign elemSize oldCap : Nat) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (doReserveGrowUnifiedSpec heap block maxReq reallocPhys reallocSlots freeRefund selfPtr oldPtr
-      elemAlign elemSize oldCap bs physAvail slotsAvail reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doReserveGrowUnifiedSpec
 
 theorem spqr_do_reserve_fresh_unified_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

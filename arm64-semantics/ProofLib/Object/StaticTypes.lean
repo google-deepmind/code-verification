@@ -23,7 +23,7 @@ public import ProofLib.Object.Types
 
 @[expose] public section
 
-namespace Carbon.ObjLink
+namespace AtomSep.ObjLink
 
 /-- Classification and generated-constant names for one static ELF64 memory interval. -/
 inductive StaticAtomKind where
@@ -78,6 +78,6 @@ structure StaticElfConfig where
   entries : Array StaticAtomEntry
   deriving Repr, Inhabited
 
-end Carbon.ObjLink
+end AtomSep.ObjLink
 
 end

@@ -39,6 +39,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR.G1
 
+open Symbolic.Swarm.CREF.TR.G1 (shape_dhPk_tr)
+
 cref_open
 open DY DY.Comparse DY.DiffieHellman
 open DY.Libsignal.TripleRatchet
@@ -174,7 +176,7 @@ theorem not_notRandDhPkShape_dhPk_randTerm32 (i : ExternInterpretation) (S : Opa
     (t : Nat) : ¬NotRandDhPkShape i S g (dhPk (randTerm t 32)) := by
   rintro (h1 | ⟨a₀, heq, ha₀⟩)
   · apply h1 (randTerm t 32)
-    rw [Symbolic.Swarm.CREF.TR.G1.shape_dhPk_tr, termShapeId_randTerm32 t i S g]
+    rw [shape_dhPk_tr, termShapeId_randTerm32 t i S g]
   · have ha₀_eq : randTerm t 32 = a₀ := dhPk_inj_peel heq
     subst ha₀_eq
     exact ha₀ t (termShapeId_randTerm32 t i S g)
@@ -196,10 +198,10 @@ private theorem dh_shape_eq_pack_or_dhPk_peel (i : ExternInterpretation) (S : Op
   dsimp only; split
   · refine .inr ⟨(gamma' i S g a).shape, (gamma' i S g sk).shape, ?_⟩; rw [shape_dh_pack_hsb]; dsimp only
     change ({ pk := (gamma' i S g (dhPk a)).shape, sk := (gamma' i S g sk).shape } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack = _
-    rw [Symbolic.Swarm.CREF.TR.G1.shape_dhPk_tr]; rfl
+    rw [shape_dhPk_tr]; rfl
   · refine .inr ⟨(gamma' i S g sk).shape, (gamma' i S g a).shape, ?_⟩; rw [shape_dh_pack_hsb]; dsimp only
     change ({ pk := (gamma' i S g (dhPk sk)).shape, sk := (gamma' i S g a).shape } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack = _
-    rw [Symbolic.Swarm.CREF.TR.G1.shape_dhPk_tr]; rfl
+    rw [shape_dhPk_tr]; rfl
 
 private theorem dh_dhPk_randTerm_shape_cases_peel (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (a : DY.Bytes) (t : Nat) :
@@ -213,10 +215,10 @@ private theorem dh_dhPk_randTerm_shape_cases_peel (i : ExternInterpretation) (S 
   rw [hva]; dsimp only; split
   · left; rw [shape_dh_pack_hsb]; dsimp only
     change ({ pk := (gamma' i S g (dhPk a)).shape, sk := (gamma' i S g (randTerm t 32)).shape } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack = _
-    rw [Symbolic.Swarm.CREF.TR.G1.shape_dhPk_tr, termShapeId_randTerm32 t i S g]; rfl
+    rw [shape_dhPk_tr, termShapeId_randTerm32 t i S g]; rfl
   · right; rw [shape_dh_pack_hsb]; dsimp only
     change ({ pk := (gamma' i S g (dhPk (randTerm t 32))).shape, sk := (gamma' i S g a).shape } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack = _
-    rw [Symbolic.Swarm.CREF.TR.G1.shape_dhPk_tr, termShapeId_randTerm32 t i S g]; rfl
+    rw [shape_dhPk_tr, termShapeId_randTerm32 t i S g]; rfl
 
 /-- General DH `.shape` inversion for `NotRandDhPkShape`: if `NotRandDhPkShape i S g k₂` holds and
 `(DiffieHellman.dh k₁ (randTerm t₁ 32)).shape = (DiffieHellman.dh k₂ (randTerm t₂ 32)).shape`,
@@ -235,7 +237,7 @@ theorem dh_shape_eq_of_notRandDhPkShape (i : ExternInterpretation) (S : OpaqueSy
       · rw [shape_dh_pack_hsb, termShapeId_randTerm32 t₂ i S g]
       · rw [hv] at hpack; dsimp only at hpack
         have hsh_eq : (gamma' i S g (dhPk a)).shape = (gamma' i S g k₂).shape := congrArg (fun x => (gamma' i S g x).shape) hpack
-        rw [Symbolic.Swarm.CREF.TR.G1.shape_dhPk_tr] at hsh_eq
+        rw [shape_dhPk_tr] at hsh_eq
         exact False.elim (hne₂ (gamma' i S g a).shape hsh_eq.symm)
     rw [hrhs] at hdh
     rcases dh_shape_eq_pack_or_dhPk_peel i S g k₁ (randTerm t₁ 32) with hlhs | ⟨s₀, s₁, hlhs⟩
@@ -272,8 +274,7 @@ theorem dh_shape_eq_of_notRandDhPkShape (i : ExternInterpretation) (S : OpaqueSy
       · exact ⟨.inr ⟨a₁, rfl, fun t => hsk_eq ▸ ha₂ t⟩, randTerm_timestamp_inj_peel hpk_inj⟩
 
 theorem dh_eq_of_shape_eq_dh_dhPk_randTerm32 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {k₁ : DY.Bytes} {t₁ t_m t₀ : Nat}
-    (hdh : (gamma' i S g (DiffieHellman.dh k₁ (randTerm t₁ 32))).shape =
+    {k₁ : DY.Bytes} {t₁ t_m t₀ : Nat} (hdh : (gamma' i S g (DiffieHellman.dh k₁ (randTerm t₁ 32))).shape =
       (gamma' i S g (DiffieHellman.dh (dhPk (randTerm t_m 32)) (randTerm t₀ 32))).shape) :
     (∃ t_k : Nat, k₁ = dhPk (randTerm t_k 32)) ∧
     DiffieHellman.dh k₁ (randTerm t₁ 32) = DiffieHellman.dh (dhPk (randTerm t_m 32)) (randTerm t₀ 32) := by
@@ -294,8 +295,7 @@ end UnsealedNotRandDhPk
 either `(randTerm t_dhs 32).AttackerKnows T` or both `(dhPk (randTerm t_dhs 32)).AttackerKnows T`
 and `X25519.normalizeX25519Key pk = dhPk a₀` with `a₀.AttackerKnows T`. -/
 theorem dh_not_termShapeId_attackerKnows_cases (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {T : ExecTrace} (hreach : ReachableTrace T) {pk dh_u : DY.Bytes} {t_dhs : Nat}
-    (hpk_ak : pk.AttackerKnows T)
+    {T : ExecTrace} (hreach : ReachableTrace T) {pk dh_u : DY.Bytes} {t_dhs : Nat} (hpk_ak : pk.AttackerKnows T)
     (hdh_u_ak : dh_u.AttackerKnows T)
     (hdh_sh : (gamma' i S g dh_u).shape = (gamma' i S g (DiffieHellman.dh (X25519.normalizeX25519Key pk) (randTerm t_dhs 32))).shape) :
     (randTerm t_dhs 32).AttackerKnows T ∨
@@ -318,7 +318,7 @@ theorem dh_not_termShapeId_attackerKnows_cases (i : ExternInterpretation) (S : O
     · exact .inl hr_ak
     · have hview_k : DY.Bytes.view? (gamma' i S g (X25519.normalizeX25519Key pk)).shape DY.DiffieHellman.DhPk.SubF =
           some { sk := (gamma' i S g s0).shape } := by
-        rw [← hpk₀_sh, Symbolic.Swarm.CREF.TR.G1.shape_dhPk_tr]; exact DY.BytesView.view_pack (SubF := DY.DiffieHellman.DhPk.SubF) _
+        rw [← hpk₀_sh, shape_dhPk_tr]; exact DY.BytesView.view_pack (SubF := DY.DiffieHellman.DhPk.SubF) _
       obtain ⟨sk_k, hk_eq, _⟩ := view?_dhPk_shape_eq_some_inv i S g (X25519.normalizeX25519Key pk) _ hview_k
       have hv_sk : (dhPk sk_k).view? DY.DiffieHellman.DhPk.SubF = some { sk := sk_k } :=
         DY.BytesView.view_pack (SubF := DY.DiffieHellman.DhPk.SubF) { sk := sk_k }
@@ -375,8 +375,7 @@ theorem dh_not_termShapeId_attackerKnows_cases (i : ExternInterpretation) (S : O
 `¬(v.variation = 0 ∧ v.torsion = 0)` and `DY.Bytes.view? v.key DY.X25519.Variant.SubF = none`. -/
 theorem variant_variation_ne_zero_of_attackerKnows_reachable_peel
     {tr : ExecTrace} (hreach : ReachableTrace tr)
-    {u : DY.Bytes} (hu : u.AttackerKnows tr)
-    (v : DY.X25519.Variant.SubF DY.Bytes)
+    {u : DY.Bytes} (hu : u.AttackerKnows tr) (v : DY.X25519.Variant.SubF DY.Bytes)
     (hview : u.view? DY.X25519.Variant.SubF = some v) :
     ¬(v.variation = 0 ∧ v.torsion = 0) ∧ DY.Bytes.view? v.key DY.X25519.Variant.SubF = none := by
   have hpack := DY.Bytes.pack_view? DY.X25519.Variant.SubF u

@@ -40,13 +40,13 @@ namespace LibsignalBinary.Proofs.Cli.MainRunInit2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches ReachesAt MachineRegs
   regsOwn StackBelow emp ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit
   ptsTo_append ptsToUninit_add fdCredit fsEntries
   sepConj_emp sepConj_assoc sepConj_mono_right
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (speTagBaseWord)
@@ -121,7 +121,7 @@ theorem run_init_err_2b28_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   refine reaches_enter_cliRunSub cliRunSub2aa8Atom 0x2aa8 0x080 cliRunSub2aa8Atom_ok rfl (by sep_frame; exact Entails.rfl) ?_
   sym_steps to 0x084; sym_branch hcbzS
   · have hs0 : sCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hcbzS
-    subst hs0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]
+    subst hs0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]
     refine reaches_exit_cliRunSub cliRunSub2aa8Atom 0x2aa8 0x0d0 0x2b78#64 rfl (by sep_frame; exact Entails.rfl) ?_
     rw [ptsToUninit_add (addr := spF + 0x188#64) (m := 8) (n := 8) (by decide)]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]; sym_bind_regs rbA
@@ -205,7 +205,7 @@ theorem run_init_err_2adc_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   refine reaches_enter_cliRunSub cliRunSub2aa8Atom 0x2aa8 0x034 cliRunSub2aa8Atom_ok rfl (by sep_frame; exact Entails.rfl) ?_
   sym_branch hcbzK
   · have hk0 : kCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hcbzK
-    subst hk0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]; sym_steps to 0x080
+    subst hk0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]; sym_steps to 0x080
     refine reaches_exit_cliRunSub cliRunSub2aa8Atom 0x2aa8 0x080 0x2b28#64 rfl (by sep_frame; exact Entails.rfl) ?_
     refine reaches_forget_u64 (spF + 0x188#64) m188 (by sep_frame; exact Entails.rfl) ?_
     refine reaches_merge_uninit (spF + 0x188#64) 8 8 (by decide)
@@ -300,7 +300,7 @@ theorem ptsToU64_eq_u32_pair (p : BitVec 64) (dq : Dfrac) (w : BitVec 64) :
 theorem ptsTo_reg4_eq (p : BitVec 64) (b0 b1 b2 b3 : BitVec 8) :
     ptsTo p .full [b0, b1, b2, b3] = ptsToU32 p .full (ofLe32 b0 b1 b2 b3) := by
   have hle : leBytes32 (ofLe32 b0 b1 b2 b3) = [b0, b1, b2, b3] :=
-    Carbon.Pure.leBytes32_word32OfBytesLE (xs := [b0, b1, b2, b3]) (off := 0) (by simp)
+    AtomSep.Pure.leBytes32_word32OfBytesLE (xs := [b0, b1, b2, b3]) (off := 0) (by simp)
   dsimp only [ptsToU32]; rw [hle]
 
 theorem ptsTo_32_to_4u64 (p : BitVec 64) {bs : List (BitVec 8)} (h32 : bs.length = 32) :
@@ -309,8 +309,8 @@ theorem ptsTo_32_to_4u64 (p : BitVec 64) {bs : List (BitVec 8)} (h32 : bs.length
        ptsToU64 (p + 16#64) .full (word64OfBytesLE bs 16) ∗ ptsToU64 (p + 24#64) .full (word64OfBytesLE bs 24)) := by
   have hcat : bs = leBytes64 (word64OfBytesLE bs 0) ++ (leBytes64 (word64OfBytesLE bs 8) ++
       (leBytes64 (word64OfBytesLE bs 16) ++ leBytes64 (word64OfBytesLE bs 24))) := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega), Carbon.Pure.leBytes64_word64OfBytesLE (by omega),
-        Carbon.Pure.leBytes64_word64OfBytesLE (by omega), Carbon.Pure.leBytes64_word64OfBytesLE (by omega),
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), AtomSep.Pure.leBytes64_word64OfBytesLE (by omega),
+        AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), AtomSep.Pure.leBytes64_word64OfBytesLE (by omega),
         List.drop_zero, List.take_of_length_le (l := bs.drop 24) (by simp [h32])]
     have s0 := (List.take_append_drop 8 bs).symm
     have s1 : bs.drop 8 = (bs.drop 8).take 8 ++ bs.drop 16 := by
@@ -335,7 +335,7 @@ theorem splitSigned_eq {file keyRaw sig : List (BitVec 8)} {id : BitVec 32}
 
 theorem le128_w128_le128 (q : BitVec 128) :
     leBytes128 (word128OfBytesLE (leBytes128 q) 0) = leBytes128 q := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (xs := leBytes128 q) (off := 0) (by simp)]; simp
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := leBytes128 q) (off := 0) (by simp)]; simp
 
 theorem le32_tr32_ze64 (b : BitVec 8) :
     leBytes32 (BitVec.truncate 32 (BitVec.zeroExtend 64 b)) = leBytes32 (b.zeroExtend 32) := by
@@ -698,7 +698,7 @@ theorem run_init_err_2aa8_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   refine reaches_enter_cliRunSub cliRunSub2aa8Atom 0x2aa8 0x000 cliRunSub2aa8Atom_ok rfl (by sep_frame; exact Entails.rfl) ?_
   sym_steps to 0x004; sym_branch hcbzO
   · have ho0 : oCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hcbzO
-    subst ho0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]; sym_steps to 0x034
+    subst ho0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]; sym_steps to 0x034
     refine reaches_exit_cliRunSub cliRunSub2aa8Atom 0x2aa8 0x034 0x2adc#64 rfl (by sep_frame; exact Entails.rfl) ?_
     refine reaches_forget_ptsTo (spF + 0x150#64) 16 (by sep_frame; exact Entails.rfl) rfl ?_
     refine reaches_forget_u64 (spF + 0x190#64) m190 (by sep_frame; exact Entails.rfl) ?_

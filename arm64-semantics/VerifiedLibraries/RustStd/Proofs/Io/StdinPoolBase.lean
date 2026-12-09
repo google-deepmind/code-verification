@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 /-! ## 1. Step-Indexed `malloc` / `__rdl_alloc` & Generic-Heap `__rdl_realloc` -/
@@ -58,15 +58,7 @@ def mallocInitStepSpec (initHeap : Nat → Nat → Nat → SepProp)
     initHeap (k + 1) (physAvail - Mallocng.Pure.mallocPhysCost req)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost req)
 
-theorem mallocInitStepSpec_frameX16 (initHeap : Nat → Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (k physAvail slotsAvail stackNeed : Nat) :
-    (mallocInitStepSpec initHeap block k physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mallocInitStepSpec_frameX30 (initHeap : Nat → Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (k physAvail slotsAvail stackNeed : Nat) :
-    (mallocInitStepSpec initHeap block k physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mallocInitStepSpec
 
 /-- Non-OOM startup-step contract for `__rdl_alloc(size, align)` / `__rust_alloc(size, align)`
     on `align ≤ 16 ∧ align ≤ size`, advancing `initHeap k` to `initHeap (k + 1)`. -/
@@ -96,15 +88,7 @@ def rdlAllocInitStepSpec (initHeap : Nat → Nat → Nat → SepProp)
     initHeap (k + 1) (physAvail - Mallocng.Pure.mallocPhysCost req)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost req)
 
-theorem rdlAllocInitStepSpec_frameX16 (initHeap : Nat → Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (k physAvail slotsAvail stackNeed : Nat) :
-    (rdlAllocInitStepSpec initHeap block k physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rdlAllocInitStepSpec_frameX30 (initHeap : Nat → Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (k physAvail slotsAvail stackNeed : Nat) :
-    (rdlAllocInitStepSpec initHeap block k physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlAllocInitStepSpec
 
 attribute [local simp]
   mallocInitStepSpec_frameX16 mallocInitStepSpec_frameX30
@@ -217,13 +201,13 @@ theorem rdl_realloc_grow_gen_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
     · sym_steps
       sym_stack_free
       have hx19_restore :
-          word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 rb.x20 ++ leBytes64 rb.x19) 0 16) 8 =
+          word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 rb.x20 ++ leBytes64 rb.x19) 0 16) 8 =
             rb.x19 := by
-        simp [Carbon.Pure.readSlice, List.take_of_length_le]
+        simp [AtomSep.Pure.readSlice, List.take_of_length_le]
       have hx20_restore :
-          word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 rb.x20 ++ leBytes64 rb.x19) 0 16) 0 =
+          word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 rb.x20 ++ leBytes64 rb.x19) 0 16) 0 =
             rb.x20 := by
-        simp [Carbon.Pure.readSlice, List.take_of_length_le]
+        simp [AtomSep.Pure.readSlice, List.take_of_length_le]
       rw [hx19_restore, hx20_restore]
       have hpre_exact :
           rb.x0 ≠ 0#64 ∧ bs.length ≤ oldReq ∧ oldReq ≤ rb.x3.toNat ∧
@@ -355,17 +339,7 @@ def stdinFirstPoolInitSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacemen
     initHeap 1 (physAvail - Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP)
 
-theorem stdinFirstPoolInitSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (initHeap : Nat → Nat → Nat → SepProp)
-    (dqLse : Dfrac) (lseFlag : BitVec 8) (physAvail slotsAvail allocStackNeed : Nat) :
-    (stdinFirstPoolInitSpec pl m initHeap dqLse lseFlag physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdinFirstPoolInitSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (initHeap : Nat → Nat → Nat → SepProp)
-    (dqLse : Dfrac) (lseFlag : BitVec 8) (physAvail slotsAvail allocStackNeed : Nat) :
-    (stdinFirstPoolInitSpec pl m initHeap dqLse lseFlag physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdinFirstPoolInitSpec
 
 def stdinInitClosurePoolPre (pl : LinkPlacement)
     (initHeap : Nat → Nat → Nat → SepProp) (closurePtr slotPtr : BitVec 64)
@@ -542,19 +516,7 @@ def stdinInitializeIncompletePoolSpec {onExit : ProcessOutcome → Prop} (pl : L
     initHeap 1 (physAvail - Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP)
 
-theorem stdinInitializeIncompletePoolSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    (pl : LinkPlacement) (m : MallocngIface onExit pl) (initHeap : Nat → Nat → Nat → SepProp)
-    (dqLse : Dfrac) (lseFlag : BitVec 8) (physAvail slotsAvail allocStackNeed : Nat) :
-    (stdinInitializeIncompletePoolSpec pl m initHeap dqLse lseFlag
-      physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdinInitializeIncompletePoolSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    (pl : LinkPlacement) (m : MallocngIface onExit pl) (initHeap : Nat → Nat → Nat → SepProp)
-    (dqLse : Dfrac) (lseFlag : BitVec 8) (physAvail slotsAvail allocStackNeed : Nat) :
-    (stdinInitializeIncompletePoolSpec pl m initHeap dqLse lseFlag
-      physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdinInitializeIncompletePoolSpec
 
 private def StdinVtabSlotPool (pl : LinkPlacement) : SepProp :=
   ptsToU64 (pl.atomAddr stdinInitVtableDataAtom.id + 0x20#64) .discarded

@@ -9,20 +9,15 @@ limitations under the License.
 
 module
 
--- proof-setup: allow-public-import (consolidated AutoCompHaltedKindStageAux signature dependencies)
-public import Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindStageAux
+-- proof-setup: allow-public-import (consolidated HaltedKindV2Dr signature dependencies)
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2Dr
 -- proof-setup: allow-public-import (`DrSendKCOK`, `GhostSnapWFW` in exported statements)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSendKCOK
 
 /-!
 # Challenge send stage over `DrSendKCOK` (`HaltedKindChStageKCOKDrSend`, #66/#67 GENERIC-KOK)
 
-Untrusted, proofs only.
-
-`chStage_kcok_of_drSend` instantiates `chStage_kcok`'s `hCall` / `hQC` with C7C-PF's
-`wk1_drSendStageCallC_kcok_of` (premise `DrSendKCOK … Bds Wct`). The ciphertext cap is `Wct ℓ`
-and the budget is `6 + Bep + Bds ℓ`. The only extra premise is `hW`: the epoch-management post on
-`some s1` gives `GhostSnapWFW epMax` on the sending party's ghost state in `s1`.
+Untrusted, proofs only. Thin re-export of `HaltedKindV2Dr.chStage_kcok_of_drSend`.
 -/
 
 public section
@@ -47,22 +42,18 @@ open Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter (liftE2ECoinComp liftE2E
 open Computational.Proofs.E2E.Dsl.DrSessionSimBookkeeping (e2eGsTy)
 open Computational.Proofs.E2E.Dsl.HaltedDrSessionSimStepsAux (drChSendStageC)
 open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (liftTy liftCtx)
-open Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindStageAux (ChP1 ChP3
-  SendGuardPre chC0 chC1 chEpE chGuardCtx chStage_kcok)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSendKCOK (DrSendKCOK
-  wk1_drSendStageCallC_kcok_of)
-
-variable {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-  {MP : ModelPrimArgs ℓ Pt} {w : ℕ} {hWin : RAMWordWindow w} {cap : ℕ}
-  {qc : QueryCode (compKindIface S ℓ Pt MP w (hwPos hWin))}
-  {Q_dom : ∀ g : (compKindIface S ℓ Pt MP w (hwPos hWin)).Tag,
-    ((compKindIface S ℓ Pt MP w (hwPos hWin)).dom g).denote → Prop}
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSendKCOK (DrSendKCOK)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2Dr (ChP1 SendGuardPre chC0 chC1
+  chEpE)
 
 /-- **Challenge send-stage `KCOK` over `DrSendKCOK`.** -/
-theorem chStage_kcok_of_drSend {Bds Wct : ℕ → ℕ}
-    (hSend : DrSendKCOK S ℓ w cap Pt MP hWin qc Q_dom Bds Wct)
-    {epMax : ℕ} (hFep : Fits w (epMax + 1)) (hEpB : epMax + 1 ≤ 2 ^ 144)
-    (k L q Δ qep : ℕ)
+theorem chStage_kcok_of_drSend {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
+    [Zero Pt] {MP : ModelPrimArgs ℓ Pt} {w : ℕ} {hWin : RAMWordWindow w} {cap : ℕ}
+    {qc : QueryCode (compKindIface S ℓ Pt MP w (hwPos hWin))}
+    {Q_dom : ∀ g : (compKindIface S ℓ Pt MP w (hwPos hWin)).Tag,
+      ((compKindIface S ℓ Pt MP w (hwPos hWin)).dom g).denote → Prop}
+    {Bds Wct : ℕ → ℕ} (hSend : DrSendKCOK S ℓ w cap Pt MP hWin qc Q_dom Bds Wct)
+    {epMax : ℕ} (hFep : Fits w (epMax + 1)) (hEpB : epMax + 1 ≤ 2 ^ 144) (k L q Δ qep : ℕ)
     (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 768) (hF : Fits w (q + Δ + k + 2 ^ 33))
     (εR : Env (liftCtx (Pt := Pt) (chC0 ℓ)) →
       Shp (liftTy (Pt := Pt) (.prod .bool (.prod CryptoVerification.E2E.Costed.PlainT
@@ -83,15 +74,6 @@ theorem chStage_kcok_of_drSend {Bds Wct : ℕ → ℕ}
         (drChSendStageC MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT q Δ qep))
       (fun _ y => ∀ v, y = some v → (aEnc ℓ Pt (.bytes 32) v.2.1).length ≤ Wct ℓ)
       (6 + Bep + Bds ℓ) :=
-  chStage_kcok k L q Δ qep (Wct ℓ) hPt hF εR εT hG hEp hQEp
-    (wk1_drSendStageCallC_kcok_of hSend hFep hEpB (Γ := chGuardCtx ℓ)
-      (P := ChP3 (MP := MP) Rs QEp) fun ρ h _ => by
-        rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩
-        obtain ⟨⟨h1, hq⟩, he⟩ := h
-        rw [he]
-        exact hW _ _ h1 hq)
-    fun _ _ _ h => h.2
-
-#print axioms chStage_kcok_of_drSend
+  HaltedKindV2Dr.chStage_kcok_of_drSend hSend hFep hEpB k L q Δ qep hPt hF εR εT hG hEp hQEp hW
 
 end Computational.Proofs.WordRAM.Form1.Composition.HaltedKindChStageKCOKDrSend

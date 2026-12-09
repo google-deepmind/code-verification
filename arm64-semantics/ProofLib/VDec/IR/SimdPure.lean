@@ -32,7 +32,7 @@ open Arm64
 
 /-! ## 1. Encoding Validity & Read-Modify-Write Predicates -/
 
-/-- Whether a `simdThreeSame` encoding is modeled by `Arm64.Program.evalInst`. -/
+/-- Whether a `simdThreeSame` encoding is modeled by `Arm64.execInstPure`. -/
 @[expose] def validSimdThreeSame (q u : Bool) (size : BitVec 2) (opc : BitVec 5) : Bool :=
   if opc == 0b00011#5 then true
   else if size == 0b11#2 && !q then false
@@ -58,7 +58,7 @@ open Arm64
   (opc == 0b01111#5 && size != 0b11#2) ||
   (opc == 0b10010#5 && size != 0b11#2)
 
-/-- Whether a `simdTwoRegMisc` encoding is modeled by `Arm64.Program.evalInst`. -/
+/-- Whether a `simdTwoRegMisc` encoding is modeled by `Arm64.execInstPure`. -/
 @[expose] def validSimdTwoRegMisc (q u : Bool) (size : BitVec 2) (opc : BitVec 5) : Bool :=
   if !u && opc == 0b00000#5 && size != 0b11#2 then true
   else if u && opc == 0b00000#5 && size.toNat < 2 then true
@@ -84,7 +84,7 @@ open Arm64
   (opc == 0b00011#5 && !(size == 0b11#2 && !q)) ||
   (q && (opc == 0b10010#5 || opc == 0b10100#5) && size != 0b11#2)
 
-/-- Whether a `simdImmShift` encoding with `immh != 0` is modeled by `Arm64.Program.evalInst`. -/
+/-- Whether a `simdImmShift` encoding with `immh != 0` is modeled by `Arm64.execInstPure`. -/
 @[expose] def validSimdImmShift (q op : Bool) (immh : BitVec 4) (opc : BitVec 5) : Bool :=
   if immh == 0#4 then false
   else if !op && opc == 0b01010#5 && !(immh.getLsbD 3 && !q) then true
@@ -110,12 +110,12 @@ open Arm64
   let cmode := opc.extractLsb' 1 4
   !opc.getLsbD 0 && ((cmode &&& 0b1001#4) == 0b0001#4 || (cmode &&& 0b1101#4) == 0b1001#4)
 
-/-- Whether a `simdAcrossLanes` encoding is modeled by `Arm64.Program.evalInst`. -/
+/-- Whether a `simdAcrossLanes` encoding is modeled by `Arm64.execInstPure`. -/
 @[expose] def validSimdAcrossLanes (q u : Bool) (size : BitVec 2) (opc : BitVec 5) : Bool :=
   !(size == 0b10#2 && !q) && size != 0b11#2 &&
   (opc == 0b00011#5 || (!u && opc == 0b11011#5) || opc == 0b01010#5 || opc == 0b11010#5)
 
-/-- Whether a `simdPermute` encoding is modeled by `Arm64.Program.evalInst`. -/
+/-- Whether a `simdPermute` encoding is modeled by `Arm64.execInstPure`. -/
 @[expose] def validSimdPermute (q : Bool) (size : BitVec 2) (opc : BitVec 3) : Bool :=
   !(opc == 0b000#3 || opc == 0b100#3) && !(size == 0b11#2 && !q)
 
@@ -123,7 +123,7 @@ open Arm64
 @[expose] def validSimdExt (q : Bool) (imm4 : BitVec 4) : Bool :=
   !(!q && imm4.getLsbD 3)
 
-/-- Whether a `simdThreeDiff` encoding is modeled by `Arm64.Program.evalInst`. -/
+/-- Whether a `simdThreeDiff` encoding is modeled by `Arm64.execInstPure`. -/
 @[expose] def validSimdThreeDiffOp (size : BitVec 2) (opc : BitVec 4) : Bool :=
   size != 3#2 &&
   opc != 9#4 && opc != 11#4 && opc != 13#4 && opc != 14#4 && opc != 15#4
@@ -551,5 +551,26 @@ open Arm64
         | 2 => raw1.truncate 64
         | _ => (raw1 >>> 64).truncate 64
   replicateSimdElem q msz elem64
+
+/-- Pure lane packer for `PureOp.simdPackSingle` (`ST2`/`ST4` single-structure).
+    Packs lane `idx` (of width `w`) from `args` (2 or 4 128-bit vectors) into a contiguous
+    little-endian bitvector (`BitVec 128`, truncated by the caller to 32/64/128 bits). -/
+@[expose] def evalSimdPackSingleBits (w : MemWidth) (idx : Nat) (vs : List (BitVec 128)) : BitVec 128 :=
+  let esize := w.bytes * 8
+  (vs.foldl (fun (p : Nat × BitVec 128) v =>
+    let lane := getSimdLane v esize idx
+    (p.1 + 1, p.2 ||| (lane <<< (p.1 * esize)))) (0, 0#128)).2
+
+/-- Pure lane updater for `PureOp.simdSetLaneFromChunk` (`LD2`/`LD4` single-structure).
+    Extracts element `s` of width `w` from `raw128` and inserts it into lane `idx` of `oldV`. -/
+@[expose] def evalSimdSetLaneFromChunkVal (w : MemWidth) (idx s : Nat)
+    (oldV raw128 : BitVec 128) : BitVec 128 :=
+  let elem : BitVec 128 :=
+    match w with
+    | .B8  => ((raw128 >>> (s * 8)).truncate 8).zeroExtend 128
+    | .H16 => ((raw128 >>> (s * 16)).truncate 16).zeroExtend 128
+    | .W32 => ((raw128 >>> (s * 32)).truncate 32).zeroExtend 128
+    | .X64 => ((raw128 >>> (s * 64)).truncate 64).zeroExtend 128
+  setSimdLane oldV (w.bytes * 8) idx elem
 
 end VDec.IR

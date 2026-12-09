@@ -43,11 +43,11 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendArmHeaderReceived1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved Reaches
+open AtomSep (AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved Reaches
   emp ptsTo ptsToU64 ptsToUninit regsOwn StackBelow ptsTo_append ptsToUninit_add
   sepConj_assoc sepConj_mono sepExists_intro sepExists_sepConj_left sepExists_sepConj_right
   sepOr_intro_right pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (callocNonOomSpec rdlAllocZeroedSpec_frameX16
@@ -367,7 +367,7 @@ theorem header_received_to_05d4 {onExit : ProcessOutcome → Prop} {pl : LinkPla
   let z16 := leBytes128 0#128
   have hz32_join : (ptsTo (sp + 0x1be0#64) .full z16 ∗ ptsTo (sp + 0x1bf0#64) .full z16) =
       ptsTo (sp + 0x1be0#64) .full (List.replicate 32 0#8) := by
-    have hz_len : z16.length = 16 := Carbon.Pure.leBytes128_length 0#128
+    have hz_len : z16.length = 16 := AtomSep.Pure.leBytes128_length 0#128
     rw [show List.replicate 32 (0#8 : BitVec 8) = z16 ++ z16 by decide,
         ptsTo_append (by rw [hz_len]; dsimp [sp]; bv_omega), hz_len,
         show sp + 0x1be0#64 + BitVec.ofNat 64 16 = sp + 0x1bf0#64 by bv_omega]

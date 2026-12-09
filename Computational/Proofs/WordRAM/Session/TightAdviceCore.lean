@@ -484,228 +484,138 @@ theorem pureOpLenTight_ge_48 (o : AtomicPureOp) : 48 ≤ pureOpLenTight o := by
 theorem pureOpWTight_ge_16 (ℓ : ℕ) (o : AtomicPureOp) : 16 ≤ pureOpWTight ℓ o := by
   cases o <;> dsimp only [pureOpWTight] <;> omega
 
+private theorem tblBoth_orElse {ℓ N : ℕ} {Pt : Type} {t₁ t₂ : InlineTbl (atomicPureOps ℓ Pt)}
+    (h₁ : TblLenBnd t₁ pureOpLenTight ∧ TblWBnd t₁ N (pureOpWTight ℓ))
+    (h₂ : TblLenBnd t₂ pureOpLenTight ∧ TblWBnd t₂ N (pureOpWTight ℓ)) :
+    TblLenBnd (t₁.orElse t₂) pureOpLenTight ∧ TblWBnd (t₁.orElse t₂) N (pureOpWTight ℓ) :=
+  ⟨h₁.1.orElse h₂.1, h₁.2.orElse h₂.2⟩
+
+private theorem tblBoth_of {ℓ N R L : ℕ} {Pt : Type} {t : InlineTbl (atomicPureOps ℓ Pt)}
+    {X : (o : AtomicPureOp) → ((atomicPureOps ℓ Pt).dom o).denote → ℕ} {W : AtomicPureOp → ℕ}
+    (ht : TblBnd t X R L N W)
+    (hL : ∀ o io, t o = some io → L ≤ pureOpLenTight o)
+    (hW : ∀ o io, t o = some io → W o ≤ pureOpWTight ℓ o) :
+    TblLenBnd t pureOpLenTight ∧ TblWBnd t N (pureOpWTight ℓ) :=
+  ⟨.of_tblBnd_some ht hL, .of_tblBnd_some ht hW⟩
+
+private theorem tblBoth_compMFTbl {ℓ w N : ℕ} {Pt : Type} [BitCodec Pt]
+    (hw64 : 64 ≤ w) (hN : 15 ≤ N) (hwN : w ≤ N) :
+    TblLenBnd (compMFTbl ℓ Pt w) pureOpLenTight ∧ TblWBnd (compMFTbl ℓ Pt w) N (pureOpWTight ℓ) := by
+  have h0 := tblBoth_of (compMFTbl0_bnd ℓ Pt w hw64 hN hwN)
+    (fun o _ _ => pureOpLenTight_ge_48 o) (fun o _ _ => pureOpWTight_ge_16 ℓ o)
+  have hLit := tblBoth_orElse
+    (tblBoth_of (atomicLitTbl_tblBnd_K ℓ Pt w compLitK hw64 hN (compSz ℓ Pt w))
+      (fun o _ h => by cases o <;> first | (simp [atomicLitTbl] at h; done) | (dsimp only [litL, compLitK, pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+      (fun o _ h => by cases o <;> first | (simp [atomicLitTbl] at h; done) | (dsimp only [litWK, compLitK, pureOpWTight]; omega)))
+    (tblBoth_orElse
+      (tblBoth_of (atomicFixedLitTbl_bnd ℓ Pt w hw64 hN (compSz ℓ Pt w))
+        (fun o _ _ => (by omega : 30 ≤ 48).trans (pureOpLenTight_ge_48 o))
+        (fun o _ h => by cases o <;> first | (simp [atomicFixedLitTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+      (tblBoth_of (atomicBv512LitTbl_bnd1540 ℓ Pt w hw64 hN (compSz ℓ Pt w))
+        (fun o _ _ => (by omega : 42 ≤ 48).trans (pureOpLenTight_ge_48 o))
+        (fun o _ h => by cases o <;> first | (simp [atomicBv512LitTbl] at h; done) | (dsimp only [pureOpWTight]; omega))))
+  have hPK := tblBoth_orElse
+    (tblBoth_of (atomicWireInnerTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ => le_rfl))
+      (fun o _ h => by cases o <;> first | (simp [atomicWireInnerTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega))
+      (fun o _ h => by cases o <;> first | (simp [atomicWireInnerTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+    (tblBoth_orElse
+      (tblBoth_of (atomicParsePreKeyTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ => le_rfl))
+        (fun o _ h => by cases o <;> first | (simp [atomicParsePreKeyTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega))
+        (fun o _ h => by cases o <;> first | (simp [atomicParsePreKeyTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+      (tblBoth_orElse
+        (tblBoth_of (atomicPartneredInnerTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ => le_rfl))
+          (fun o _ h => by cases o <;> first | (simp [atomicPartneredInnerTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega))
+          (fun o _ h => by cases o <;> first | (simp [atomicPartneredInnerTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+        (tblBoth_orElse
+          (tblBoth_of (atomicSpqrStateJoinTbl_bnd ℓ Pt w hw64 hN hwN (compSz ℓ Pt w) (compSz_spqrJoin_ge ℓ Pt w))
+            (fun o _ h => by cases o <;> first | (simp [atomicSpqrStateJoinTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega))
+            (fun o _ h => by cases o <;> first | (simp [atomicSpqrStateJoinTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+          (tblBoth_of (atomicSignalMsgParseTbl_bnd ℓ Pt w hw64 hwN (compSz ℓ Pt w) (fun _ => le_rfl) (fun _ => le_rfl))
+            (fun o _ h => by cases o <;> first | (simp [atomicSignalMsgParseTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega))
+            (fun _ _ _ => Nat.zero_le _)))))
+  have hXL := tblBoth_orElse
+    (tblBoth_of (atomicFinValTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ _ => le_rfl))
+      (fun o _ h => by cases o <;> first | (simp [atomicFinValTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+      (fun _ _ _ => Nat.zero_le _))
+    (tblBoth_orElse
+      (tblBoth_of (atomicConvTbl_bnd ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w))
+        (fun o _ h => by cases o <;> first | (simp [atomicConvTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+        (fun o _ h => by cases o <;> first | (simp [atomicConvTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+      (tblBoth_orElse
+        (tblBoth_of (atomicBeConvTbl_bnd16 ℓ Pt w hN (compSz ℓ Pt w))
+          (fun o _ h => by cases o <;> first | (simp [atomicBeConvTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+          (fun o _ _ => pureOpWTight_ge_16 ℓ o))
+        (tblBoth_orElse
+          (tblBoth_of (atomicKeySerTbl_bnd ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w))
+            (fun o _ h => by cases o <;> first | (simp [atomicKeySerTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+            (fun o _ h => by cases o <;> first | (simp [atomicKeySerTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+          (tblBoth_orElse
+            (tblBoth_of (atomicKeyDeserTbl_bnd84 ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w))
+              (fun o _ h => by cases o <;> first | (simp [atomicKeyDeserTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+              (fun o _ h => by cases o <;> first | (simp [atomicKeyDeserTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+            (tblBoth_orElse
+              (tblBoth_of (atomicSplitWhisperTbl_bnd22 ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ => le_rfl))
+                (fun o _ h => by cases o <;> first | (simp [atomicSplitWhisperTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+                (fun o _ h => by cases o <;> first | (simp [atomicSplitWhisperTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+              (tblBoth_orElse
+                (tblBoth_of (atomicPlainTbl_bnd77 ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w) (compSz_plain_ge ℓ Pt w))
+                  (fun o _ h => by cases o <;> first | (simp [atomicPlainTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+                  (fun o _ h => by cases o <;> first | (simp [atomicPlainTbl] at h; done) | exact le_rfl))
+                (tblBoth_orElse
+                  (tblBoth_of (atomicWrapWhisperTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (compSz_wrapWhisper_ge ℓ Pt w))
+                    (fun o _ h => by cases o <;> first | (simp [atomicWrapWhisperTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+                    (fun o _ h => by cases o <;> first | (simp [atomicWrapWhisperTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+                  (tblBoth_orElse
+                    (tblBoth_of (atomicSpqrAssembleTbl_bnd ℓ Pt w hw64 hN hwN (compSz ℓ Pt w))
+                      (fun o _ h => by cases o <;> first | (simp [atomicSpqrAssembleTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega))
+                      (fun o _ h => by cases o <;> first | (simp [atomicSpqrAssembleTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+                    (tblBoth_orElse
+                      (tblBoth_of (atomicSpqrPreambleTbl_bnd0 ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ => le_rfl))
+                        (fun o _ h => by cases o <;> first | (simp [atomicSpqrPreambleTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega))
+                        (fun _ _ _ => Nat.zero_le _))
+                      (tblBoth_orElse
+                        (tblBoth_of (atomicWrapPreKeyTbl_bnd ℓ Pt w hw64 hN hwN (compSz ℓ Pt w) (compSz_wrapPreKey_ge ℓ Pt w))
+                          (fun o _ h => by cases o <;> first | (simp [atomicWrapPreKeyTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega))
+                          (fun o _ h => by cases o <;> first | (simp [atomicWrapPreKeyTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+                        (tblBoth_orElse
+                          (tblBoth_of (atomicGhostStateFullTbl_bnd0 ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ => le_rfl) (fun _ => le_rfl))
+                            (fun o _ h => by cases o <;> first | (simp [atomicGhostStateFullTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega))
+                            (fun _ _ _ => Nat.zero_le _))
+                          hPK)))))))))))
+  have hXR := tblBoth_orElse
+    (tblBoth_of (atomicBytesTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (compSz_bytes_ge ℓ Pt w))
+      (fun o _ h => by cases o <;> first | (simp [atomicBytesTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+      (fun o _ h => by cases o <;> first | (simp [atomicBytesTbl] at h; done) | exact le_rfl))
+    (tblBoth_orElse
+      (tblBoth_of (atomicBytesLtTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ _ _ => le_rfl))
+        (fun o _ h => by cases o <;> first | (simp [atomicBytesLtTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+        (fun o _ h => by cases o <;> first | (simp [atomicBytesLtTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+      (tblBoth_orElse
+        (tblBoth_of (atomicDeconvTbl_bnd ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w))
+          (fun o _ h => by cases o <;> first | (simp [atomicDeconvTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+          (fun o _ h => by cases o <;> first | (simp [atomicDeconvTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+        (tblBoth_orElse
+          (tblBoth_of (atomicVarintTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (compSz_varint_ge ℓ Pt w))
+            (fun o _ h => by cases o <;> first | (simp [atomicVarintTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+            (fun o _ h => by cases o <;> first | (simp [atomicVarintTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+          (tblBoth_orElse
+            (tblBoth_of (atomicWordConvExtraTbl_bnd ℓ Pt w hw64 hN hwN (compSz ℓ Pt w))
+              (fun o _ h => by cases o <;> first | (simp [atomicWordConvExtraTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+              (fun o _ h => by cases o <;> first | (simp [atomicWordConvExtraTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
+            (tblBoth_of (atomicBytesAppendTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (compSz_append_ge ℓ Pt w))
+              (fun o _ h => by cases o <;> first | (simp [atomicBytesAppendTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+              (fun o _ h => by cases o <;> first | (simp [atomicBytesAppendTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))))))
+  exact tblBoth_orElse (tblBoth_orElse h0 hLit) (tblBoth_orElse hXL hXR)
+
 private theorem tblLenBnd_compMFTbl {ℓ w N : ℕ} {Pt : Type} [BitCodec Pt]
     (hw64 : 64 ≤ w) (hN : 15 ≤ N) (hwN : w ≤ N) :
-    TblLenBnd (compMFTbl ℓ Pt w) pureOpLenTight := by
-  have h0 : TblLenBnd (compMFTbl0 ℓ Pt w) pureOpLenTight :=
-    .of_tblBnd_some (compMFTbl0_bnd ℓ Pt w hw64 hN hwN) (fun o _ _ => pureOpLenTight_ge_48 o)
-  have hLit : TblLenBnd (compLitAllTbl ℓ Pt w) pureOpLenTight :=
-    TblLenBnd.orElse
-      (.of_tblBnd_some (atomicLitTbl_tblBnd_K ℓ Pt w compLitK hw64 hN (compSz ℓ Pt w))
-        (fun o _ h => by
-          cases o <;> first
-            | (simp [atomicLitTbl] at h; done)
-            | (dsimp only [litL, compLitK, pureOpLenTight, isCompMFTbl0Op]
-               simp only [Bool.false_eq_true, ↓reduceIte]; omega)))
-      (TblLenBnd.orElse
-        (.of_tblBnd_some (atomicFixedLitTbl_bnd ℓ Pt w hw64 hN (compSz ℓ Pt w))
-          (fun o _ _ => (by omega : 30 ≤ 48).trans (pureOpLenTight_ge_48 o)))
-        (.of_tblBnd_some (atomicBv512LitTbl_bnd1540 ℓ Pt w hw64 hN (compSz ℓ Pt w))
-          (fun o _ _ => (by omega : 42 ≤ 48).trans (pureOpLenTight_ge_48 o))))
-  have hPK : TblLenBnd (compPreKeyTbl ℓ Pt w) pureOpLenTight :=
-    TblLenBnd.orElse
-      (.of_tblBnd_some (atomicWireInnerTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ => le_rfl))
-        (fun o _ h => by cases o <;> first | (simp [atomicWireInnerTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega)))
-      (TblLenBnd.orElse
-        (.of_tblBnd_some (atomicParsePreKeyTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ => le_rfl))
-          (fun o _ h => by cases o <;> first | (simp [atomicParsePreKeyTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega)))
-        (TblLenBnd.orElse
-          (.of_tblBnd_some (atomicPartneredInnerTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ => le_rfl))
-            (fun o _ h => by cases o <;> first | (simp [atomicPartneredInnerTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega)))
-          (TblLenBnd.orElse
-            (.of_tblBnd_some (atomicSpqrStateJoinTbl_bnd ℓ Pt w hw64 hN hwN (compSz ℓ Pt w)
-              (compSz_spqrJoin_ge ℓ Pt w))
-              (fun o _ h => by cases o <;> first | (simp [atomicSpqrStateJoinTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega)))
-            (.of_tblBnd_some (atomicSignalMsgParseTbl_bnd ℓ Pt w hw64 hwN (compSz ℓ Pt w)
-              (fun _ => le_rfl) (fun _ => le_rfl))
-              (fun o _ h => by cases o <;> first | (simp [atomicSignalMsgParseTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega))))))
-  have hXL : TblLenBnd
-      ((atomicFinValTbl ℓ Pt w).orElse ((atomicConvTbl ℓ Pt w).orElse
-        ((atomicBeConvTbl ℓ Pt w).orElse ((atomicKeySerTbl ℓ Pt w).orElse
-          ((atomicKeyDeserTbl ℓ Pt w).orElse ((atomicSplitWhisperTbl ℓ Pt w).orElse
-            ((atomicPlainTbl ℓ Pt w).orElse ((atomicWrapWhisperTbl ℓ Pt w).orElse
-              ((atomicSpqrAssembleTbl ℓ Pt w).orElse ((atomicSpqrPreambleTbl ℓ Pt w).orElse
-                ((atomicWrapPreKeyTbl ℓ Pt w).orElse ((atomicGhostStateFullTbl ℓ Pt w).orElse
-                  (compPreKeyTbl ℓ Pt w))))))))))))) pureOpLenTight :=
-    TblLenBnd.orElse
-      (.of_tblBnd_some (atomicFinValTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ _ => le_rfl))
-        (fun o _ h => by cases o <;> first | (simp [atomicFinValTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega)))
-      (TblLenBnd.orElse
-        (.of_tblBnd_some (atomicConvTbl_bnd ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w))
-          (fun o _ h => by cases o <;> first | (simp [atomicConvTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega)))
-        (TblLenBnd.orElse
-          (.of_tblBnd_some (atomicBeConvTbl_bnd16 ℓ Pt w hN (compSz ℓ Pt w))
-            (fun o _ h => by cases o <;> first | (simp [atomicBeConvTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega)))
-          (TblLenBnd.orElse
-            (.of_tblBnd_some (atomicKeySerTbl_bnd ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w))
-              (fun o _ h => by cases o <;> first | (simp [atomicKeySerTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega)))
-            (TblLenBnd.orElse
-              (.of_tblBnd_some (atomicKeyDeserTbl_bnd84 ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w))
-                (fun o _ h => by cases o <;> first | (simp [atomicKeyDeserTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega)))
-              (TblLenBnd.orElse
-                (.of_tblBnd_some (atomicSplitWhisperTbl_bnd22 ℓ Pt w hN hwN (compSz ℓ Pt w)
-                  (fun _ => le_rfl))
-                  (fun o _ h => by cases o <;> first | (simp [atomicSplitWhisperTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega)))
-                (TblLenBnd.orElse
-                  (.of_tblBnd_some (atomicPlainTbl_bnd77 ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w)
-                    (compSz_plain_ge ℓ Pt w))
-                    (fun o _ h => by cases o <;> first | (simp [atomicPlainTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega)))
-                  (TblLenBnd.orElse
-                    (.of_tblBnd_some (atomicWrapWhisperTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w)
-                      (compSz_wrapWhisper_ge ℓ Pt w))
-                      (fun o _ h => by cases o <;> first | (simp [atomicWrapWhisperTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega)))
-                    (TblLenBnd.orElse
-                      (.of_tblBnd_some (atomicSpqrAssembleTbl_bnd ℓ Pt w hw64 hN hwN (compSz ℓ Pt w))
-                        (fun o _ h => by cases o <;> first | (simp [atomicSpqrAssembleTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega)))
-                      (TblLenBnd.orElse
-                        (.of_tblBnd_some (atomicSpqrPreambleTbl_bnd0 ℓ Pt w hN hwN (compSz ℓ Pt w)
-                          (fun _ => le_rfl))
-                          (fun o _ h => by cases o <;> first | (simp [atomicSpqrPreambleTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega)))
-                        (TblLenBnd.orElse
-                          (.of_tblBnd_some (atomicWrapPreKeyTbl_bnd ℓ Pt w hw64 hN hwN (compSz ℓ Pt w)
-                            (compSz_wrapPreKey_ge ℓ Pt w))
-                            (fun o _ h => by cases o <;> first | (simp [atomicWrapPreKeyTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega)))
-                          (TblLenBnd.orElse
-                            (.of_tblBnd_some (atomicGhostStateFullTbl_bnd0 ℓ Pt w hN hwN (compSz ℓ Pt w)
-                              (fun _ => le_rfl) (fun _ => le_rfl))
-                              (fun o _ h => by cases o <;> first | (simp [atomicGhostStateFullTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; omega)))
-                            hPK)))))))))))
-  have hXR : TblLenBnd
-      ((atomicBytesTbl ℓ Pt w).orElse ((atomicBytesLtTbl ℓ Pt w).orElse
-        ((atomicDeconvTbl ℓ Pt w).orElse ((atomicVarintTbl ℓ Pt w).orElse
-          ((atomicWordConvExtraTbl ℓ Pt w).orElse (atomicBytesAppendTbl ℓ Pt w))))))
-      pureOpLenTight :=
-    TblLenBnd.orElse
-      (.of_tblBnd_some (atomicBytesTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (compSz_bytes_ge ℓ Pt w))
-        (fun o _ h => by cases o <;> first | (simp [atomicBytesTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega)))
-      (TblLenBnd.orElse
-        (.of_tblBnd_some (atomicBytesLtTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ _ _ => le_rfl))
-          (fun o _ h => by cases o <;> first | (simp [atomicBytesLtTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega)))
-        (TblLenBnd.orElse
-          (.of_tblBnd_some (atomicDeconvTbl_bnd ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w))
-            (fun o _ h => by cases o <;> first | (simp [atomicDeconvTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega)))
-          (TblLenBnd.orElse
-            (.of_tblBnd_some (atomicVarintTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w)
-              (compSz_varint_ge ℓ Pt w))
-              (fun o _ h => by cases o <;> first | (simp [atomicVarintTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega)))
-            (TblLenBnd.orElse
-              (.of_tblBnd_some (atomicWordConvExtraTbl_bnd ℓ Pt w hw64 hN hwN (compSz ℓ Pt w))
-                (fun o _ h => by cases o <;> first | (simp [atomicWordConvExtraTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega)))
-              (.of_tblBnd_some (atomicBytesAppendTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w)
-                (compSz_append_ge ℓ Pt w))
-                (fun o _ h => by cases o <;> first | (simp [atomicBytesAppendTbl] at h; done) | (dsimp only [pureOpLenTight, isCompMFTbl0Op]; simp only [Bool.false_eq_true, ↓reduceIte]; omega)))))))
-  exact TblLenBnd.orElse (TblLenBnd.orElse h0 hLit) (TblLenBnd.orElse hXL hXR)
+    TblLenBnd (compMFTbl ℓ Pt w) pureOpLenTight :=
+  (tblBoth_compMFTbl hw64 hN hwN).1
 
 private theorem tblWBnd_compMFTbl {ℓ w N : ℕ} {Pt : Type} [BitCodec Pt]
     (hw64 : 64 ≤ w) (hN : 15 ≤ N) (hwN : w ≤ N) :
-    TblWBnd (compMFTbl ℓ Pt w) N (pureOpWTight ℓ) := by
-  have h0 : TblWBnd (compMFTbl0 ℓ Pt w) N (pureOpWTight ℓ) :=
-    .of_tblBnd_some (compMFTbl0_bnd ℓ Pt w hw64 hN hwN) (fun o _ _ => pureOpWTight_ge_16 ℓ o)
-  have hLit : TblWBnd (compLitAllTbl ℓ Pt w) N (pureOpWTight ℓ) :=
-    TblWBnd.orElse
-      (.of_tblBnd_some (atomicLitTbl_tblBnd_K ℓ Pt w compLitK hw64 hN (compSz ℓ Pt w))
-        (fun o _ h => by
-          cases o <;> first
-            | (simp [atomicLitTbl] at h; done)
-            | (dsimp only [litWK, compLitK, pureOpWTight]; omega)))
-      (TblWBnd.orElse
-        (.of_tblBnd_some (atomicFixedLitTbl_bnd ℓ Pt w hw64 hN (compSz ℓ Pt w))
-          (fun o _ h => by cases o <;> first | (simp [atomicFixedLitTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-        (.of_tblBnd_some (atomicBv512LitTbl_bnd1540 ℓ Pt w hw64 hN (compSz ℓ Pt w))
-          (fun o _ h => by cases o <;> first | (simp [atomicBv512LitTbl] at h; done) | (dsimp only [pureOpWTight]; omega))))
-  have hPK : TblWBnd (compPreKeyTbl ℓ Pt w) N (pureOpWTight ℓ) :=
-    TblWBnd.orElse
-      (.of_tblBnd_some (atomicWireInnerTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ => le_rfl))
-        (fun o _ h => by cases o <;> first | (simp [atomicWireInnerTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-      (TblWBnd.orElse
-        (.of_tblBnd_some (atomicParsePreKeyTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ => le_rfl))
-          (fun o _ h => by cases o <;> first | (simp [atomicParsePreKeyTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-        (TblWBnd.orElse
-          (.of_tblBnd_some (atomicPartneredInnerTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ => le_rfl))
-            (fun o _ h => by cases o <;> first | (simp [atomicPartneredInnerTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-          (TblWBnd.orElse
-            (.of_tblBnd_some (atomicSpqrStateJoinTbl_bnd ℓ Pt w hw64 hN hwN (compSz ℓ Pt w)
-              (compSz_spqrJoin_ge ℓ Pt w))
-              (fun o _ h => by cases o <;> first | (simp [atomicSpqrStateJoinTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-            (.of_tblBnd_some (atomicSignalMsgParseTbl_bnd ℓ Pt w hw64 hwN (compSz ℓ Pt w)
-              (fun _ => le_rfl) (fun _ => le_rfl))
-              (fun _ _ _ => Nat.zero_le _)))))
-  have hXL : TblWBnd
-      ((atomicFinValTbl ℓ Pt w).orElse ((atomicConvTbl ℓ Pt w).orElse
-        ((atomicBeConvTbl ℓ Pt w).orElse ((atomicKeySerTbl ℓ Pt w).orElse
-          ((atomicKeyDeserTbl ℓ Pt w).orElse ((atomicSplitWhisperTbl ℓ Pt w).orElse
-            ((atomicPlainTbl ℓ Pt w).orElse ((atomicWrapWhisperTbl ℓ Pt w).orElse
-              ((atomicSpqrAssembleTbl ℓ Pt w).orElse ((atomicSpqrPreambleTbl ℓ Pt w).orElse
-                ((atomicWrapPreKeyTbl ℓ Pt w).orElse ((atomicGhostStateFullTbl ℓ Pt w).orElse
-                  (compPreKeyTbl ℓ Pt w))))))))))))) N (pureOpWTight ℓ) :=
-    TblWBnd.orElse
-      (.of_tblBnd_some (atomicFinValTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ _ => le_rfl))
-        (fun _ _ _ => Nat.zero_le _))
-      (TblWBnd.orElse
-        (.of_tblBnd_some (atomicConvTbl_bnd ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w))
-          (fun o _ h => by cases o <;> first | (simp [atomicConvTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-        (TblWBnd.orElse
-          (.of_tblBnd_some (atomicBeConvTbl_bnd16 ℓ Pt w hN (compSz ℓ Pt w))
-            (fun o _ _ => pureOpWTight_ge_16 ℓ o))
-          (TblWBnd.orElse
-            (.of_tblBnd_some (atomicKeySerTbl_bnd ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w))
-              (fun o _ h => by cases o <;> first | (simp [atomicKeySerTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-            (TblWBnd.orElse
-              (.of_tblBnd_some (atomicKeyDeserTbl_bnd84 ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w))
-                (fun o _ h => by cases o <;> first | (simp [atomicKeyDeserTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-              (TblWBnd.orElse
-                (.of_tblBnd_some (atomicSplitWhisperTbl_bnd22 ℓ Pt w hN hwN (compSz ℓ Pt w)
-                  (fun _ => le_rfl))
-                  (fun o _ h => by cases o <;> first | (simp [atomicSplitWhisperTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-                (TblWBnd.orElse
-                  (.of_tblBnd_some (atomicPlainTbl_bnd77 ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w)
-                    (compSz_plain_ge ℓ Pt w))
-                    (fun o _ h => by cases o <;> first | (simp [atomicPlainTbl] at h; done) | exact le_rfl))
-                  (TblWBnd.orElse
-                    (.of_tblBnd_some (atomicWrapWhisperTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w)
-                      (compSz_wrapWhisper_ge ℓ Pt w))
-                      (fun o _ h => by cases o <;> first | (simp [atomicWrapWhisperTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-                    (TblWBnd.orElse
-                      (.of_tblBnd_some (atomicSpqrAssembleTbl_bnd ℓ Pt w hw64 hN hwN (compSz ℓ Pt w))
-                        (fun o _ h => by cases o <;> first | (simp [atomicSpqrAssembleTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-                      (TblWBnd.orElse
-                        (.of_tblBnd_some (atomicSpqrPreambleTbl_bnd0 ℓ Pt w hN hwN (compSz ℓ Pt w)
-                          (fun _ => le_rfl))
-                          (fun _ _ _ => Nat.zero_le _))
-                        (TblWBnd.orElse
-                          (.of_tblBnd_some (atomicWrapPreKeyTbl_bnd ℓ Pt w hw64 hN hwN (compSz ℓ Pt w)
-                            (compSz_wrapPreKey_ge ℓ Pt w))
-                            (fun o _ h => by cases o <;> first | (simp [atomicWrapPreKeyTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-                          (TblWBnd.orElse
-                            (.of_tblBnd_some (atomicGhostStateFullTbl_bnd0 ℓ Pt w hN hwN (compSz ℓ Pt w)
-                              (fun _ => le_rfl) (fun _ => le_rfl))
-                              (fun _ _ _ => Nat.zero_le _))
-                            hPK)))))))))))
-  have hXR : TblWBnd
-      ((atomicBytesTbl ℓ Pt w).orElse ((atomicBytesLtTbl ℓ Pt w).orElse
-        ((atomicDeconvTbl ℓ Pt w).orElse ((atomicVarintTbl ℓ Pt w).orElse
-          ((atomicWordConvExtraTbl ℓ Pt w).orElse (atomicBytesAppendTbl ℓ Pt w))))))
-      N (pureOpWTight ℓ) :=
-    TblWBnd.orElse
-      (.of_tblBnd_some (atomicBytesTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (compSz_bytes_ge ℓ Pt w))
-        (fun o _ h => by cases o <;> first | (simp [atomicBytesTbl] at h; done) | exact le_rfl))
-      (TblWBnd.orElse
-        (.of_tblBnd_some (atomicBytesLtTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w) (fun _ _ _ => le_rfl))
-          (fun o _ h => by cases o <;> first | (simp [atomicBytesLtTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-        (TblWBnd.orElse
-          (.of_tblBnd_some (atomicDeconvTbl_bnd ℓ Pt w (by omega) hN hwN (compSz ℓ Pt w))
-            (fun o _ h => by cases o <;> first | (simp [atomicDeconvTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-          (TblWBnd.orElse
-            (.of_tblBnd_some (atomicVarintTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w)
-              (compSz_varint_ge ℓ Pt w))
-              (fun o _ h => by cases o <;> first | (simp [atomicVarintTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-            (TblWBnd.orElse
-              (.of_tblBnd_some (atomicWordConvExtraTbl_bnd ℓ Pt w hw64 hN hwN (compSz ℓ Pt w))
-                (fun o _ h => by cases o <;> first | (simp [atomicWordConvExtraTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))
-              (.of_tblBnd_some (atomicBytesAppendTbl_bnd ℓ Pt w hN hwN (compSz ℓ Pt w)
-                (compSz_append_ge ℓ Pt w))
-                (fun o _ h => by cases o <;> first | (simp [atomicBytesAppendTbl] at h; done) | (dsimp only [pureOpWTight]; omega)))))))
-  exact TblWBnd.orElse (TblWBnd.orElse h0 hLit) (TblWBnd.orElse hXL hXR)
+    TblWBnd (compMFTbl ℓ Pt w) N (pureOpWTight ℓ) :=
+  (tblBoth_compMFTbl hw64 hN hwN).2
 
 /-- `ExtOpLen pureOpLenTight` for `compEMF`. -/
 theorem compEMF_extOpLen {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] (hw64 : 64 ≤ w) :
@@ -992,159 +902,75 @@ theorem reSampEC_extCodeCLBy {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec �
 
 theorem exprLen_le_tightExprLen {S : Sig} {O : Ops S} {opL : O.Op → ℕ} {E : ExtCode O}
     (hE : ExtOpLen opL E) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), exprLen E e ≤ tightExprLen opL e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | _, _, .op o a => (hE.op o _).trans (Nat.add_le_add_right (exprLen_le_tightExprLen hE a) _)
-  | _, _, .findB K l q =>
-      (hE.findB K _ _).trans (by
-        have := exprLen_le_tightExprLen hE l; have := exprLen_le_tightExprLen hE q
-        dsimp only [tightExprLen]; omega)
-  | _, _, .anyB K l q =>
-      (hE.anyB K _ _).trans (by
-        have := exprLen_le_tightExprLen hE l; have := exprLen_le_tightExprLen hE q
-        dsimp only [tightExprLen]; omega)
-  | _, _, .mapB K l f =>
-      (hE.mapB K _ _).trans (by
-        have := exprLen_le_tightExprLen hE l; have := exprLen_le_tightExprLen hE f
-        dsimp only [tightExprLen]; omega)
-  | _, _, .foldrB K l z f =>
-      (hE.foldrB K _ _ _).trans (by
-        have := exprLen_le_tightExprLen hE l; have := exprLen_le_tightExprLen hE z
-        have := exprLen_le_tightExprLen hE f
-        dsimp only [tightExprLen]; omega)
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by
-      have := exprLen_le_tightExprLen hE a; dsimp only [exprLen, tightExprLen]; omega
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .tget a b | _, _, .letE a b => by
-      have := exprLen_le_tightExprLen hE a; have := exprLen_le_tightExprLen hE b
-      dsimp only [exprLen, tightExprLen]; omega
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .tset a b c => by
-      have := exprLen_le_tightExprLen hE a; have := exprLen_le_tightExprLen hE b
-      have := exprLen_le_tightExprLen hE c
-      dsimp only [exprLen, tightExprLen]; omega
+    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), exprLen E e ≤ tightExprLen opL e := by
+  intro _ _ e
+  induction e with
+  | op o a iha => exact (hE.op o _).trans (Nat.add_le_add_right iha _)
+  | findB K _ _ ihl ihq => exact (hE.findB K _ _).trans (by dsimp only [tightExprLen]; omega)
+  | anyB K _ _ ihl ihq => exact (hE.anyB K _ _).trans (by dsimp only [tightExprLen]; omega)
+  | mapB K _ _ ihl ihf => exact (hE.mapB K _ _).trans (by dsimp only [tightExprLen]; omega)
+  | foldrB K _ _ _ ihl ihz ihf => exact (hE.foldrB K _ _ _).trans (by dsimp only [tightExprLen]; omega)
+  | _ => dsimp only [exprLen, tightExprLen]; omega
 
 theorem compLen_le_tightCompLen {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} {opL : O.Op → ℕ} {sL : ℕ} {qL : I.Tag → ℕ}
     {E : ExtCode O} {EC : ExtCodeC O I} (hE : ExtOpLen opL E) (hEC : ExtCodeCLBy sL qL EC) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      compLen E EC c ≤ tightCompLen opL sL qL c
-  | _, _, .ret e => exprLen_le_tightExprLen hE e
-  | _, _, .bind c k => by
-      have := compLen_le_tightCompLen hE hEC c; have := compLen_le_tightCompLen hE hEC k
-      dsimp only [compLen, Computational.Proofs.WordRAM.Compile.CompCompile.compileComp.compLen,
-        tightCompLen] at *; omega
-  | _, _, .ite b c d => (hEC.ite _ _ _).trans (by
-      have := exprLen_le_tightExprLen hE b
-      have := compLen_le_tightCompLen hE hEC c; have := compLen_le_tightCompLen hE hEC d
-      dsimp only [compLen, tightCompLen] at *; omega)
-  | _, _, .caseOpt e n s => (hEC.caseOpt _ _ _).trans (by
-      have := exprLen_le_tightExprLen hE e
-      have := compLen_le_tightCompLen hE hEC n; have := compLen_le_tightCompLen hE hEC s
-      dsimp only [compLen, tightCompLen] at *; omega)
-  | _, _, .caseSum e l r => (hEC.caseSum _ _ _).trans (by
-      have := exprLen_le_tightExprLen hE e
-      have := compLen_le_tightCompLen hE hEC l; have := compLen_le_tightCompLen hE hEC r
-      dsimp only [compLen, tightCompLen] at *; omega)
-  | _, _, .sample s e => (hEC.sample s _).trans (by
-      have := exprLen_le_tightExprLen hE e; dsimp only [compLen, tightCompLen] at *; omega)
-  | _, _, .query g e => (hEC.query g _).trans (by
-      have := exprLen_le_tightExprLen hE e; dsimp only [compLen, tightCompLen] at *; omega)
-  | _, _, .iter n e body => (hEC.iter n _ _).trans (by
-      have := exprLen_le_tightExprLen hE e; have := compLen_le_tightCompLen hE hEC body
-      dsimp only [compLen, tightCompLen] at *; omega)
-  | _, _, .findM K l p => (hEC.findM K _ _).trans (by
-      have := exprLen_le_tightExprLen hE l; have := compLen_le_tightCompLen hE hEC p
-      dsimp only [compLen, tightCompLen] at *; omega)
-  | _, _, .anyM K l p => (hEC.anyM K _ _).trans (by
-      have := exprLen_le_tightExprLen hE l; have := compLen_le_tightCompLen hE hEC p
-      dsimp only [compLen, tightCompLen] at *; omega)
-  | _, _, .mapM K l f => (hEC.mapM K _ _).trans (by
-      have := exprLen_le_tightExprLen hE l; have := compLen_le_tightCompLen hE hEC f
-      dsimp only [compLen, tightCompLen] at *; omega)
-  | _, _, .consumeFirstM K l p mk => (hEC.consumeFirstM K _ _ _).trans (by
-      have := exprLen_le_tightExprLen hE l; have := compLen_le_tightCompLen hE hEC p
-      have := exprLen_le_tightExprLen hE mk
-      dsimp only [compLen, tightCompLen] at *; omega)
-  | _, _, .foldM K l z f => (hEC.foldM K _ _ _).trans (by
+      compLen E EC c ≤ tightCompLen opL sL qL c := by
+  intro _ _ c
+  induction c with
+  | ret e => exact exprLen_le_tightExprLen hE e
+  | bind => dsimp only [compLen, Computational.Proofs.WordRAM.Compile.CompCompile.compileComp.compLen, tightCompLen] at *; omega
+  | ite b => have := exprLen_le_tightExprLen hE b; exact (hEC.ite _ _ _).trans (by dsimp only [compLen, tightCompLen] at *; omega)
+  | caseOpt e => have := exprLen_le_tightExprLen hE e; exact (hEC.caseOpt _ _ _).trans (by dsimp only [compLen, tightCompLen] at *; omega)
+  | caseSum e => have := exprLen_le_tightExprLen hE e; exact (hEC.caseSum _ _ _).trans (by dsimp only [compLen, tightCompLen] at *; omega)
+  | sample s e => have := exprLen_le_tightExprLen hE e; exact (hEC.sample s _).trans (by dsimp only [compLen, tightCompLen] at *; omega)
+  | query g e => have := exprLen_le_tightExprLen hE e; exact (hEC.query g _).trans (by dsimp only [compLen, tightCompLen] at *; omega)
+  | iter n e => have := exprLen_le_tightExprLen hE e; exact (hEC.iter n _ _).trans (by dsimp only [compLen, tightCompLen] at *; omega)
+  | findM K l => have := exprLen_le_tightExprLen hE l; exact (hEC.findM K _ _).trans (by dsimp only [compLen, tightCompLen] at *; omega)
+  | anyM K l => have := exprLen_le_tightExprLen hE l; exact (hEC.anyM K _ _).trans (by dsimp only [compLen, tightCompLen] at *; omega)
+  | mapM K l => have := exprLen_le_tightExprLen hE l; exact (hEC.mapM K _ _).trans (by dsimp only [compLen, tightCompLen] at *; omega)
+  | consumeFirstM K l _ mk =>
+      have := exprLen_le_tightExprLen hE l; have := exprLen_le_tightExprLen hE mk
+      exact (hEC.consumeFirstM K _ _ _).trans (by dsimp only [compLen, tightCompLen] at *; omega)
+  | foldM K l z =>
       have := exprLen_le_tightExprLen hE l; have := exprLen_le_tightExprLen hE z
-      have := compLen_le_tightCompLen hE hEC f
-      dsimp only [compLen, tightCompLen] at *; omega)
+      exact (hEC.foldM K _ _ _).trans (by dsimp only [compLen, tightCompLen] at *; omega)
 
 theorem tightExprLen_mono {S : Sig} {O : Ops S} {opL₁ opL₂ : O.Op → ℕ}
     (h : ∀ o, opL₁ o ≤ opL₂ o) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t),
-      tightExprLen opL₁ e ≤ tightExprLen opL₂ e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | _, _, .op o a => Nat.add_le_add (tightExprLen_mono h a) (h o)
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by have := tightExprLen_mono h a; dsimp only [tightExprLen]; omega
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      have := tightExprLen_mono h a; have := tightExprLen_mono h b; dsimp only [tightExprLen]; omega
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      have := tightExprLen_mono h a; have := tightExprLen_mono h b; have := tightExprLen_mono h c
-      dsimp only [tightExprLen]; omega
+      tightExprLen opL₁ e ≤ tightExprLen opL₂ e := by
+  intro _ _ e; induction e <;> (simp only [tightExprLen]; (try have := h ‹_›); omega)
 
 theorem tightCompLen_mono {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {opL₁ opL₂ : O.Op → ℕ} {sL₁ sL₂ : ℕ} {qL₁ qL₂ : I.Tag → ℕ}
     (ho : ∀ o, opL₁ o ≤ opL₂ o) (hs : sL₁ ≤ sL₂) (hq : ∀ g, qL₁ g ≤ qL₂ g) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      tightCompLen opL₁ sL₁ qL₁ c ≤ tightCompLen opL₂ sL₂ qL₂ c
-  | _, _, .ret e => tightExprLen_mono ho e
-  | _, _, .sample _ e => Nat.add_le_add (tightExprLen_mono ho e) hs
-  | _, _, .query g e => Nat.add_le_add (tightExprLen_mono ho e) (hq g)
-  | _, _, .bind c k => by
-      have := tightCompLen_mono ho hs hq c; have := tightCompLen_mono ho hs hq k
-      dsimp only [tightCompLen]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have := tightExprLen_mono ho b
-      have := tightCompLen_mono ho hs hq c; have := tightCompLen_mono ho hs hq d
-      dsimp only [tightCompLen]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have := tightExprLen_mono ho e; have := tightCompLen_mono ho hs hq b
-      dsimp only [tightCompLen]; omega
-  | _, _, .consumeFirstM _ l p mk => by
-      have := tightExprLen_mono ho l; have := tightCompLen_mono ho hs hq p
-      have := tightExprLen_mono ho mk; dsimp only [tightCompLen]; omega
-  | _, _, .foldM _ l z f => by
-      have := tightExprLen_mono ho l; have := tightExprLen_mono ho z
-      have := tightCompLen_mono ho hs hq f; dsimp only [tightCompLen]; omega
+      tightCompLen opL₁ sL₁ qL₁ c ≤ tightCompLen opL₂ sL₂ qL₂ c := by
+  intro _ _ c
+  induction c with
+  | query g e => exact Nat.add_le_add (tightExprLen_mono ho e) (hq g)
+  | consumeFirstM _ l _ mk =>
+    have := tightExprLen_mono ho l; have := tightExprLen_mono ho mk; dsimp only [tightCompLen]; omega
+  | foldM _ l z =>
+    have := tightExprLen_mono ho l; have := tightExprLen_mono ho z; dsimp only [tightCompLen]; omega
+  | _ => simp only [tightCompLen]; (try have := tightExprLen_mono ho ‹Expr _ _ _›); omega
 
 theorem exprOpW_mono {S : Sig} {O : Ops S} {w₁ w₂ : O.Op → ℕ} (h : ∀ o, w₁ o ≤ w₂ o) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), exprOpW w₁ e ≤ exprOpW w₂ e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | _, _, .op o a => Nat.add_le_add (h o) (exprOpW_mono h a)
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => exprOpW_mono h a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => Nat.add_le_add (exprOpW_mono h a) (exprOpW_mono h b)
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c =>
-      Nat.add_le_add (Nat.add_le_add (exprOpW_mono h a) (exprOpW_mono h b)) (exprOpW_mono h c)
+    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), exprOpW w₁ e ≤ exprOpW w₂ e := by
+  intro _ _ e; induction e <;> (simp only [exprOpW]; (try have := h ‹_›); omega)
 
 theorem compOpW_mono {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {w₁ w₂ : O.Op → ℕ} (h : ∀ o, w₁ o ≤ w₂ o) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t), compOpW w₁ c ≤ compOpW w₂ c
-  | _, _, .ret e | _, _, .sample _ e | _, _, .query _ e => exprOpW_mono h e
-  | _, _, .bind c k => Nat.add_le_add (compOpW_mono h c) (compOpW_mono h k)
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d =>
-      Nat.add_le_add (Nat.add_le_add (exprOpW_mono h b) (compOpW_mono h c)) (compOpW_mono h d)
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b =>
-      Nat.add_le_add (exprOpW_mono h e) (compOpW_mono h b)
-  | _, _, .consumeFirstM _ l p mk =>
-      Nat.add_le_add (Nat.add_le_add (exprOpW_mono h l) (compOpW_mono h p)) (exprOpW_mono h mk)
-  | _, _, .foldM _ l z f =>
-      Nat.add_le_add (Nat.add_le_add (exprOpW_mono h l) (exprOpW_mono h z)) (compOpW_mono h f)
+    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t), compOpW w₁ c ≤ compOpW w₂ c := by
+  intro _ _ c
+  induction c with
+  | consumeFirstM _ l _ mk =>
+    have := exprOpW_mono h l; have := exprOpW_mono h mk; dsimp only [compOpW]; omega
+  | foldM _ l z =>
+    have := exprOpW_mono h l; have := exprOpW_mono h z; dsimp only [compOpW]; omega
+  | _ => simp only [compOpW]; (try have := exprOpW_mono h ‹Expr _ _ _›); omega
 
 end TightLengths
 
@@ -1156,224 +982,55 @@ section Transfers
 
 @[simp] theorem tightExprLen_renameM {S : Sig} {O : Ops S} (opL : O.Op → ℕ) :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (e : Expr O Γ t),
-      tightExprLen opL (e.renameM ξ) = tightExprLen opL e
-  | _, _, _, _, .var _ | _, _, _, _, .unit | _, _, _, _, .bool _ | _, _, _, _, .nat _
-  | _, _, _, _, .none | _, _, _, _, .nil => rfl
-  | _, _, _, ξ, .op _ a | _, _, _, ξ, .mulK _ a | _, _, _, ξ, .divK _ a | _, _, _, ξ, .modK _ a
-  | _, _, _, ξ, .not a | _, _, _, ξ, .fst a | _, _, _, ξ, .snd a | _, _, _, ξ, .inl a
-  | _, _, _, ξ, .inr a | _, _, _, ξ, .some a | _, _, _, ξ, .len a | _, _, _, ξ, .tconst a => by
-      dsimp only [Expr.renameM, tightExprLen]; rw [tightExprLen_renameM opL ξ a]
-  | _, _, _, ξ, .add a b | _, _, _, ξ, .sub a b | _, _, _, ξ, .lt a b | _, _, _, ξ, .eqN a b
-  | _, _, _, ξ, .and a b | _, _, _, ξ, .pair a b | _, _, _, ξ, .cons a b | _, _, _, ξ, .take a b
-  | _, _, _, ξ, .appendL _ a b | _, _, _, ξ, .tget a b => by
-      dsimp only [Expr.renameM, tightExprLen]
-      rw [tightExprLen_renameM opL ξ a, tightExprLen_renameM opL ξ b]
-  | _, _, _, ξ, .letE a b | _, _, _, ξ, .findB _ a b | _, _, _, ξ, .anyB _ a b
-  | _, _, _, ξ, .mapB _ a b => by
-      dsimp only [Expr.renameM, tightExprLen]
-      rw [tightExprLen_renameM opL ξ a, tightExprLen_renameM opL (liftRen ξ) b]
-  | _, _, _, ξ, .ite a b c | _, _, _, ξ, .tset a b c => by
-      dsimp only [Expr.renameM, tightExprLen]
-      rw [tightExprLen_renameM opL ξ a, tightExprLen_renameM opL ξ b, tightExprLen_renameM opL ξ c]
-  | _, _, _, ξ, .caseOpt a b c => by
-      dsimp only [Expr.renameM, tightExprLen]
-      rw [tightExprLen_renameM opL ξ a, tightExprLen_renameM opL ξ b,
-        tightExprLen_renameM opL (liftRen ξ) c]
-  | _, _, _, ξ, .caseSum a b c => by
-      dsimp only [Expr.renameM, tightExprLen]
-      rw [tightExprLen_renameM opL ξ a, tightExprLen_renameM opL (liftRen ξ) b,
-        tightExprLen_renameM opL (liftRen ξ) c]
-  | _, _, _, ξ, .foldrB _ a b c => by
-      dsimp only [Expr.renameM, tightExprLen]
-      rw [tightExprLen_renameM opL ξ a, tightExprLen_renameM opL ξ b,
-        tightExprLen_renameM opL (liftRen (liftRen ξ)) c]
+      tightExprLen opL (e.renameM ξ) = tightExprLen opL e := by
+  intro _ Δ _ ξ e; induction e generalizing Δ <;> simp only [Expr.renameM, tightExprLen, *]
 
 @[simp] theorem tightCompLen_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (opL : O.Op → ℕ) (sL : ℕ) (qL : I.Tag → ℕ) :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t),
-      tightCompLen opL sL qL (c.renameM ξ) = tightCompLen opL sL qL c
-  | _, _, _, ξ, .ret e | _, _, _, ξ, .sample _ e | _, _, _, ξ, .query _ e => by
-      dsimp only [Comp.renameM, tightCompLen]; rw [tightExprLen_renameM]
-  | _, _, _, ξ, .bind c k => by
-      dsimp only [Comp.renameM, tightCompLen]
-      rw [tightCompLen_renameM opL sL qL ξ c, tightCompLen_renameM opL sL qL (liftRen ξ) k]
-  | _, _, _, ξ, .ite b c d => by
-      dsimp only [Comp.renameM, tightCompLen]
-      rw [tightExprLen_renameM, tightCompLen_renameM opL sL qL ξ c,
-        tightCompLen_renameM opL sL qL ξ d]
-  | _, _, _, ξ, .caseOpt e n s => by
-      dsimp only [Comp.renameM, tightCompLen]
-      rw [tightExprLen_renameM, tightCompLen_renameM opL sL qL ξ n,
-        tightCompLen_renameM opL sL qL (liftRen ξ) s]
-  | _, _, _, ξ, .caseSum e l r => by
-      dsimp only [Comp.renameM, tightCompLen]
-      rw [tightExprLen_renameM, tightCompLen_renameM opL sL qL (liftRen ξ) l,
-        tightCompLen_renameM opL sL qL (liftRen ξ) r]
-  | _, _, _, ξ, .iter _ e b | _, _, _, ξ, .findM _ e b | _, _, _, ξ, .anyM _ e b
-  | _, _, _, ξ, .mapM _ e b => by
-      dsimp only [Comp.renameM, tightCompLen]
-      rw [tightExprLen_renameM, tightCompLen_renameM opL sL qL (liftRen ξ) b]
-  | _, _, _, ξ, .consumeFirstM _ l p mk => by
-      dsimp only [Comp.renameM, tightCompLen]
-      rw [tightExprLen_renameM, tightCompLen_renameM opL sL qL (liftRen ξ) p, tightExprLen_renameM]
-  | _, _, _, ξ, .foldM _ l z f => by
-      dsimp only [Comp.renameM, tightCompLen]
-      rw [tightExprLen_renameM, tightExprLen_renameM,
-        tightCompLen_renameM opL sL qL (liftRen (liftRen ξ)) f]
+      tightCompLen opL sL qL (c.renameM ξ) = tightCompLen opL sL qL c := by
+  intro _ Δ _ ξ c
+  induction c generalizing Δ <;> simp only [Comp.renameM, tightCompLen, tightExprLen_renameM, *]
 
 @[simp] theorem exprLitW_renameM {S : Sig} {O : Ops S} :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (e : Expr O Γ t),
-      exprLitW (e.renameM ξ) = exprLitW e
-  | _, _, _, _, .var _ | _, _, _, _, .unit | _, _, _, _, .bool _ | _, _, _, _, .nat _
-  | _, _, _, _, .none | _, _, _, _, .nil => rfl
-  | _, _, _, ξ, .op _ a | _, _, _, ξ, .mulK _ a | _, _, _, ξ, .divK _ a | _, _, _, ξ, .modK _ a
-  | _, _, _, ξ, .not a | _, _, _, ξ, .fst a | _, _, _, ξ, .snd a | _, _, _, ξ, .inl a
-  | _, _, _, ξ, .inr a | _, _, _, ξ, .some a | _, _, _, ξ, .len a | _, _, _, ξ, .tconst a => by
-      dsimp only [Expr.renameM, exprLitW]; rw [exprLitW_renameM ξ a]
-  | _, _, _, ξ, .add a b | _, _, _, ξ, .sub a b | _, _, _, ξ, .lt a b | _, _, _, ξ, .eqN a b
-  | _, _, _, ξ, .and a b | _, _, _, ξ, .pair a b | _, _, _, ξ, .cons a b | _, _, _, ξ, .take a b
-  | _, _, _, ξ, .appendL _ a b | _, _, _, ξ, .tget a b => by
-      dsimp only [Expr.renameM, exprLitW]; rw [exprLitW_renameM ξ a, exprLitW_renameM ξ b]
-  | _, _, _, ξ, .letE a b | _, _, _, ξ, .findB _ a b | _, _, _, ξ, .anyB _ a b
-  | _, _, _, ξ, .mapB _ a b => by
-      dsimp only [Expr.renameM, exprLitW]; rw [exprLitW_renameM ξ a, exprLitW_renameM (liftRen ξ) b]
-  | _, _, _, ξ, .ite a b c | _, _, _, ξ, .tset a b c => by
-      dsimp only [Expr.renameM, exprLitW]
-      rw [exprLitW_renameM ξ a, exprLitW_renameM ξ b, exprLitW_renameM ξ c]
-  | _, _, _, ξ, .caseOpt a b c => by
-      dsimp only [Expr.renameM, exprLitW]
-      rw [exprLitW_renameM ξ a, exprLitW_renameM ξ b, exprLitW_renameM (liftRen ξ) c]
-  | _, _, _, ξ, .caseSum a b c => by
-      dsimp only [Expr.renameM, exprLitW]
-      rw [exprLitW_renameM ξ a, exprLitW_renameM (liftRen ξ) b, exprLitW_renameM (liftRen ξ) c]
-  | _, _, _, ξ, .foldrB _ a b c => by
-      dsimp only [Expr.renameM, exprLitW]
-      rw [exprLitW_renameM ξ a, exprLitW_renameM ξ b, exprLitW_renameM (liftRen (liftRen ξ)) c]
+      exprLitW (e.renameM ξ) = exprLitW e := by
+  intro _ Δ _ ξ e; induction e generalizing Δ <;> simp only [Expr.renameM, exprLitW, *]
 
 @[simp] theorem compLitW_renameM' {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t),
-      compLitW (c.renameM ξ) = compLitW c
-  | _, _, _, ξ, .ret e | _, _, _, ξ, .sample _ e | _, _, _, ξ, .query _ e => by
-      dsimp only [Comp.renameM, compLitW]; rw [exprLitW_renameM]
-  | _, _, _, ξ, .bind c k => by
-      dsimp only [Comp.renameM, compLitW]
-      rw [compLitW_renameM' ξ c, compLitW_renameM' (liftRen ξ) k]
-  | _, _, _, ξ, .ite b c d => by
-      dsimp only [Comp.renameM, compLitW]
-      rw [exprLitW_renameM, compLitW_renameM' ξ c, compLitW_renameM' ξ d]
-  | _, _, _, ξ, .caseOpt e n s => by
-      dsimp only [Comp.renameM, compLitW]
-      rw [exprLitW_renameM, compLitW_renameM' ξ n, compLitW_renameM' (liftRen ξ) s]
-  | _, _, _, ξ, .caseSum e l r => by
-      dsimp only [Comp.renameM, compLitW]
-      rw [exprLitW_renameM, compLitW_renameM' (liftRen ξ) l, compLitW_renameM' (liftRen ξ) r]
-  | _, _, _, ξ, .iter _ e b | _, _, _, ξ, .findM _ e b | _, _, _, ξ, .anyM _ e b
-  | _, _, _, ξ, .mapM _ e b => by
-      dsimp only [Comp.renameM, compLitW]
-      rw [exprLitW_renameM, compLitW_renameM' (liftRen ξ) b]
-  | _, _, _, ξ, .consumeFirstM _ l p mk => by
-      dsimp only [Comp.renameM, compLitW]
-      rw [exprLitW_renameM, compLitW_renameM' (liftRen ξ) p, exprLitW_renameM]
-  | _, _, _, ξ, .foldM _ l z f => by
-      dsimp only [Comp.renameM, compLitW]
-      rw [exprLitW_renameM, exprLitW_renameM, compLitW_renameM' (liftRen (liftRen ξ)) f]
+      compLitW (c.renameM ξ) = compLitW c := by
+  intro _ Δ _ ξ c
+  induction c generalizing Δ <;> simp only [Comp.renameM, compLitW, exprLitW_renameM, *]
 
 @[simp] theorem exprOpW_renameM {S : Sig} {O : Ops S} (opW : O.Op → ℕ) :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (e : Expr O Γ t),
-      exprOpW opW (e.renameM ξ) = exprOpW opW e
-  | _, _, _, _, .var _ | _, _, _, _, .unit | _, _, _, _, .bool _ | _, _, _, _, .nat _
-  | _, _, _, _, .none | _, _, _, _, .nil => rfl
-  | _, _, _, ξ, .op _ a | _, _, _, ξ, .mulK _ a | _, _, _, ξ, .divK _ a | _, _, _, ξ, .modK _ a
-  | _, _, _, ξ, .not a | _, _, _, ξ, .fst a | _, _, _, ξ, .snd a | _, _, _, ξ, .inl a
-  | _, _, _, ξ, .inr a | _, _, _, ξ, .some a | _, _, _, ξ, .len a | _, _, _, ξ, .tconst a => by
-      dsimp only [Expr.renameM, exprOpW]; rw [exprOpW_renameM opW ξ a]
-  | _, _, _, ξ, .add a b | _, _, _, ξ, .sub a b | _, _, _, ξ, .lt a b | _, _, _, ξ, .eqN a b
-  | _, _, _, ξ, .and a b | _, _, _, ξ, .pair a b | _, _, _, ξ, .cons a b | _, _, _, ξ, .take a b
-  | _, _, _, ξ, .appendL _ a b | _, _, _, ξ, .tget a b => by
-      dsimp only [Expr.renameM, exprOpW]; rw [exprOpW_renameM opW ξ a, exprOpW_renameM opW ξ b]
-  | _, _, _, ξ, .letE a b | _, _, _, ξ, .findB _ a b | _, _, _, ξ, .anyB _ a b
-  | _, _, _, ξ, .mapB _ a b => by
-      dsimp only [Expr.renameM, exprOpW]
-      rw [exprOpW_renameM opW ξ a, exprOpW_renameM opW (liftRen ξ) b]
-  | _, _, _, ξ, .ite a b c | _, _, _, ξ, .tset a b c => by
-      dsimp only [Expr.renameM, exprOpW]
-      rw [exprOpW_renameM opW ξ a, exprOpW_renameM opW ξ b, exprOpW_renameM opW ξ c]
-  | _, _, _, ξ, .caseOpt a b c => by
-      dsimp only [Expr.renameM, exprOpW]
-      rw [exprOpW_renameM opW ξ a, exprOpW_renameM opW ξ b, exprOpW_renameM opW (liftRen ξ) c]
-  | _, _, _, ξ, .caseSum a b c => by
-      dsimp only [Expr.renameM, exprOpW]
-      rw [exprOpW_renameM opW ξ a, exprOpW_renameM opW (liftRen ξ) b,
-        exprOpW_renameM opW (liftRen ξ) c]
-  | _, _, _, ξ, .foldrB _ a b c => by
-      dsimp only [Expr.renameM, exprOpW]
-      rw [exprOpW_renameM opW ξ a, exprOpW_renameM opW ξ b,
-        exprOpW_renameM opW (liftRen (liftRen ξ)) c]
+      exprOpW opW (e.renameM ξ) = exprOpW opW e := by
+  intro _ Δ _ ξ e; induction e generalizing Δ <;> simp only [Expr.renameM, exprOpW, *]
 
 @[simp] theorem compOpW_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (opW : O.Op → ℕ) :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t),
-      compOpW opW (c.renameM ξ) = compOpW opW c
-  | _, _, _, ξ, .ret e | _, _, _, ξ, .sample _ e | _, _, _, ξ, .query _ e => by
-      dsimp only [Comp.renameM, compOpW]; rw [exprOpW_renameM]
-  | _, _, _, ξ, .bind c k => by
-      dsimp only [Comp.renameM, compOpW]
-      rw [compOpW_renameM opW ξ c, compOpW_renameM opW (liftRen ξ) k]
-  | _, _, _, ξ, .ite b c d => by
-      dsimp only [Comp.renameM, compOpW]
-      rw [exprOpW_renameM, compOpW_renameM opW ξ c, compOpW_renameM opW ξ d]
-  | _, _, _, ξ, .caseOpt e n s => by
-      dsimp only [Comp.renameM, compOpW]
-      rw [exprOpW_renameM, compOpW_renameM opW ξ n, compOpW_renameM opW (liftRen ξ) s]
-  | _, _, _, ξ, .caseSum e l r => by
-      dsimp only [Comp.renameM, compOpW]
-      rw [exprOpW_renameM, compOpW_renameM opW (liftRen ξ) l, compOpW_renameM opW (liftRen ξ) r]
-  | _, _, _, ξ, .iter _ e b | _, _, _, ξ, .findM _ e b | _, _, _, ξ, .anyM _ e b
-  | _, _, _, ξ, .mapM _ e b => by
-      dsimp only [Comp.renameM, compOpW]
-      rw [exprOpW_renameM, compOpW_renameM opW (liftRen ξ) b]
-  | _, _, _, ξ, .consumeFirstM _ l p mk => by
-      dsimp only [Comp.renameM, compOpW]
-      rw [exprOpW_renameM, compOpW_renameM opW (liftRen ξ) p, exprOpW_renameM]
-  | _, _, _, ξ, .foldM _ l z f => by
-      dsimp only [Comp.renameM, compOpW]
-      rw [exprOpW_renameM, exprOpW_renameM, compOpW_renameM opW (liftRen (liftRen ξ)) f]
+      compOpW opW (c.renameM ξ) = compOpW opW c := by
+  intro _ Δ _ ξ c
+  induction c generalizing Δ <;> simp only [Comp.renameM, compOpW, exprOpW_renameM, *]
 
 @[simp] theorem tightCompLen_reSampC {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (f : SampFn I) (opL : O.Op → ℕ) (sL : ℕ) (qL : I.Tag → ℕ) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      tightCompLen (I := reSampI I f) opL sL qL (reSampC f c) = tightCompLen opL sL qL c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => rfl
-  | _, _, .bind c k => by
-      dsimp only [reSampC, tightCompLen]
-      rw [tightCompLen_reSampC f opL sL qL c, tightCompLen_reSampC f opL sL qL k]
-  | _, _, .ite _ c d | _, _, .caseOpt _ c d | _, _, .caseSum _ c d => by
-      dsimp only [reSampC, tightCompLen]
-      rw [tightCompLen_reSampC f opL sL qL c, tightCompLen_reSampC f opL sL qL d]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      dsimp only [reSampC, tightCompLen]; rw [tightCompLen_reSampC f opL sL qL b]
+      tightCompLen (I := reSampI I f) opL sL qL (reSampC f c) = tightCompLen opL sL qL c := by
+  intro _ _ c; induction c <;> simp only [reSampC, tightCompLen, *] <;> rfl
 
 @[simp] theorem compLitW_reSampC {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (f : SampFn I) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t), compLitW (reSampC f c) = compLitW c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => rfl
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      dsimp only [reSampC, compLitW]; rw [compLitW_reSampC f c, compLitW_reSampC f k]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      dsimp only [reSampC, compLitW]; rw [compLitW_reSampC f b]
+    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t), compLitW (reSampC f c) = compLitW c := by
+  intro _ _ c; induction c <;> simp only [reSampC, compLitW, *] <;> rfl
 
 @[simp] theorem compOpW_reSampC {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (f : SampFn I) (opW : O.Op → ℕ) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t), compOpW opW (reSampC f c) = compOpW opW c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => rfl
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      dsimp only [reSampC, compOpW]; rw [compOpW_reSampC f opW c, compOpW_reSampC f opW k]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      dsimp only [reSampC, compOpW]; rw [compOpW_reSampC f opW b]
+    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t), compOpW opW (reSampC f c) = compOpW opW c := by
+  intro _ _ c; induction c <;> simp only [reSampC, compOpW, *] <;> rfl
 
 @[simp] theorem tightCompLen_dropSamplePtC {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
     {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
@@ -1381,57 +1038,51 @@ section Transfers
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
       (c : Comp O (withAtomicSmp J) Γ t) (h : noSamp isSamplePt c = true),
       tightCompLen (I := withBaseSmp J) opL sL qL (dropSamplePtC c h) =
-        tightCompLen (I := withAtomicSmp J) opL sL qL c
-  | _, _, .ret _, _ | _, _, .query _ _, _ => rfl
-  | _, _, .sample s _, h => by
-      cases s with
-      | bool | index _ => rfl
-      | base u => cases u with | bv128 | bv256 | bv512 => rfl | pt => exact nomatch h
-  | _, _, .bind c k, h | _, _, .ite _ c k, h | _, _, .caseOpt _ c k, h | _, _, .caseSum _ c k, h => by
-      dsimp only [dropSamplePtC, tightCompLen]
-      rw [tightCompLen_dropSamplePtC opL sL qL c (Bool.and_eq_true_iff.mp h).1,
-        tightCompLen_dropSamplePtC opL sL qL k (Bool.and_eq_true_iff.mp h).2]
-  | _, _, .iter _ _ b, h | _, _, .findM _ _ b, h | _, _, .anyM _ _ b, h | _, _, .mapM _ _ b, h
-  | _, _, .consumeFirstM _ _ b _, h | _, _, .foldM _ _ _ b, h => by
-      dsimp only [dropSamplePtC, tightCompLen]; rw [tightCompLen_dropSamplePtC opL sL qL b h]
+        tightCompLen (I := withAtomicSmp J) opL sL qL c := by
+  intro _ _ c h
+  induction c with
+  | ret _ | query _ _ => rfl
+  | sample s _ => rcases s with _ | _ | (_ | _ | _ | _) <;> first | rfl | exact nomatch h
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
+    dsimp only [dropSamplePtC, tightCompLen]; rw [ih1 h1, ih2 h2]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+    dsimp only [dropSamplePtC, tightCompLen]; rw [ih h]
 
 @[simp] theorem compLitW_dropSamplePtC {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
     {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
     {J : Iface (atomicSig ℓ Pt) T} :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
       (c : Comp O (withAtomicSmp J) Γ t) (h : noSamp isSamplePt c = true),
-      compLitW (dropSamplePtC c h) = compLitW c
-  | _, _, .ret _, _ | _, _, .query _ _, _ => rfl
-  | _, _, .sample s _, h => by
-      cases s with
-      | bool | index _ => rfl
-      | base u => cases u with | bv128 | bv256 | bv512 => rfl | pt => exact nomatch h
-  | _, _, .bind c k, h | _, _, .ite _ c k, h | _, _, .caseOpt _ c k, h | _, _, .caseSum _ c k, h => by
-      dsimp only [dropSamplePtC, compLitW]
-      rw [compLitW_dropSamplePtC c (Bool.and_eq_true_iff.mp h).1,
-        compLitW_dropSamplePtC k (Bool.and_eq_true_iff.mp h).2]
-  | _, _, .iter _ _ b, h | _, _, .findM _ _ b, h | _, _, .anyM _ _ b, h | _, _, .mapM _ _ b, h
-  | _, _, .consumeFirstM _ _ b _, h | _, _, .foldM _ _ _ b, h => by
-      dsimp only [dropSamplePtC, compLitW]; rw [compLitW_dropSamplePtC b h]
+      compLitW (dropSamplePtC c h) = compLitW c := by
+  intro _ _ c h
+  induction c with
+  | ret _ | query _ _ => rfl
+  | sample s _ => rcases s with _ | _ | (_ | _ | _ | _) <;> first | rfl | exact nomatch h
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
+    dsimp only [dropSamplePtC, compLitW]; rw [ih1 h1, ih2 h2]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+    dsimp only [dropSamplePtC, compLitW]; rw [ih h]
 
 @[simp] theorem compOpW_dropSamplePtC {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
     {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
     {J : Iface (atomicSig ℓ Pt) T} (opW : O.Op → ℕ) :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
       (c : Comp O (withAtomicSmp J) Γ t) (h : noSamp isSamplePt c = true),
-      compOpW opW (dropSamplePtC c h) = compOpW opW c
-  | _, _, .ret _, _ | _, _, .query _ _, _ => rfl
-  | _, _, .sample s _, h => by
-      cases s with
-      | bool | index _ => rfl
-      | base u => cases u with | bv128 | bv256 | bv512 => rfl | pt => exact nomatch h
-  | _, _, .bind c k, h | _, _, .ite _ c k, h | _, _, .caseOpt _ c k, h | _, _, .caseSum _ c k, h => by
-      dsimp only [dropSamplePtC, compOpW]
-      rw [compOpW_dropSamplePtC opW c (Bool.and_eq_true_iff.mp h).1,
-        compOpW_dropSamplePtC opW k (Bool.and_eq_true_iff.mp h).2]
-  | _, _, .iter _ _ b, h | _, _, .findM _ _ b, h | _, _, .anyM _ _ b, h | _, _, .mapM _ _ b, h
-  | _, _, .consumeFirstM _ _ b _, h | _, _, .foldM _ _ _ b, h => by
-      dsimp only [dropSamplePtC, compOpW]; rw [compOpW_dropSamplePtC opW b h]
+      compOpW opW (dropSamplePtC c h) = compOpW opW c := by
+  intro _ _ c h
+  induction c with
+  | ret _ | query _ _ => rfl
+  | sample s _ => rcases s with _ | _ | (_ | _ | _ | _) <;> first | rfl | exact nomatch h
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
+    dsimp only [dropSamplePtC, compOpW]; rw [ih1 h1, ih2 h2]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+    dsimp only [dropSamplePtC, compOpW]; rw [ih h]
 
 @[simp] theorem tightCompLen_dropSamplePtC_pt {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
     {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
@@ -1444,20 +1095,19 @@ section Transfers
         opL sL qL
         (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC c h) =
       tightCompLen (I := Computational.Proofs.WordRAM.Session.LiftCompileSessPt.withAtomicSmp J)
-        opL sL qL c
-  | _, _, .ret _, _ | _, _, .query _ _, _ => rfl
-  | _, _, .sample s _, h => by
-      cases s with
-      | bool | index _ => rfl
-      | base u => cases u with | bv128 | bv256 | bv512 => rfl | pt => exact nomatch h
-  | _, _, .bind c k, h | _, _, .ite _ c k, h | _, _, .caseOpt _ c k, h | _, _, .caseSum _ c k, h => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC, tightCompLen]
-      rw [tightCompLen_dropSamplePtC_pt opL sL qL c (Bool.and_eq_true_iff.mp h).1,
-        tightCompLen_dropSamplePtC_pt opL sL qL k (Bool.and_eq_true_iff.mp h).2]
-  | _, _, .iter _ _ b, h | _, _, .findM _ _ b, h | _, _, .anyM _ _ b, h | _, _, .mapM _ _ b, h
-  | _, _, .consumeFirstM _ _ b _, h | _, _, .foldM _ _ _ b, h => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC, tightCompLen]
-      rw [tightCompLen_dropSamplePtC_pt opL sL qL b h]
+        opL sL qL c := by
+  intro _ _ c h
+  induction c with
+  | ret _ | query _ _ => rfl
+  | sample s _ => rcases s with _ | _ | (_ | _ | _ | _) <;> first | rfl | exact nomatch h
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
+    dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC, tightCompLen]
+    rw [ih1 h1, ih2 h2]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+    dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC, tightCompLen]
+    rw [ih h]
 
 @[simp] theorem compLitW_dropSamplePtC_pt {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
     {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
@@ -1467,20 +1117,19 @@ section Transfers
       (h : Computational.Proofs.WordRAM.Session.LiftCompileSessPt.noSamp
         Computational.Proofs.WordRAM.Session.LiftCompileSessPt.isSamplePt c = true),
       compLitW (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC c h) =
-        compLitW c
-  | _, _, .ret _, _ | _, _, .query _ _, _ => rfl
-  | _, _, .sample s _, h => by
-      cases s with
-      | bool | index _ => rfl
-      | base u => cases u with | bv128 | bv256 | bv512 => rfl | pt => exact nomatch h
-  | _, _, .bind c k, h | _, _, .ite _ c k, h | _, _, .caseOpt _ c k, h | _, _, .caseSum _ c k, h => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC, compLitW]
-      rw [compLitW_dropSamplePtC_pt c (Bool.and_eq_true_iff.mp h).1,
-        compLitW_dropSamplePtC_pt k (Bool.and_eq_true_iff.mp h).2]
-  | _, _, .iter _ _ b, h | _, _, .findM _ _ b, h | _, _, .anyM _ _ b, h | _, _, .mapM _ _ b, h
-  | _, _, .consumeFirstM _ _ b _, h | _, _, .foldM _ _ _ b, h => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC, compLitW]
-      rw [compLitW_dropSamplePtC_pt b h]
+        compLitW c := by
+  intro _ _ c h
+  induction c with
+  | ret _ | query _ _ => rfl
+  | sample s _ => rcases s with _ | _ | (_ | _ | _ | _) <;> first | rfl | exact nomatch h
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
+    dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC, compLitW]
+    rw [ih1 h1, ih2 h2]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+    dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC, compLitW]
+    rw [ih h]
 
 @[simp] theorem compOpW_dropSamplePtC_pt {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
     {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
@@ -1490,325 +1139,132 @@ section Transfers
       (h : Computational.Proofs.WordRAM.Session.LiftCompileSessPt.noSamp
         Computational.Proofs.WordRAM.Session.LiftCompileSessPt.isSamplePt c = true),
       compOpW opW (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC c h) =
-        compOpW opW c
-  | _, _, .ret _, _ | _, _, .query _ _, _ => rfl
-  | _, _, .sample s _, h => by
-      cases s with
-      | bool | index _ => rfl
-      | base u => cases u with | bv128 | bv256 | bv512 => rfl | pt => exact nomatch h
-  | _, _, .bind c k, h | _, _, .ite _ c k, h | _, _, .caseOpt _ c k, h | _, _, .caseSum _ c k, h => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC, compOpW]
-      rw [compOpW_dropSamplePtC_pt opW c (Bool.and_eq_true_iff.mp h).1,
-        compOpW_dropSamplePtC_pt opW k (Bool.and_eq_true_iff.mp h).2]
-  | _, _, .iter _ _ b, h | _, _, .findM _ _ b, h | _, _, .anyM _ _ b, h | _, _, .mapM _ _ b, h
-  | _, _, .consumeFirstM _ _ b _, h | _, _, .foldM _ _ _ b, h => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC, compOpW]
-      rw [compOpW_dropSamplePtC_pt opW b h]
+        compOpW opW c := by
+  intro _ _ c h
+  induction c with
+  | ret _ | query _ _ => rfl
+  | sample s _ => rcases s with _ | _ | (_ | _ | _ | _) <;> first | rfl | exact nomatch h
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
+    dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC, compOpW]
+    rw [ih1 h1, ih2 h2]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+    dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.dropSamplePtC, compOpW]
+    rw [ih h]
 
 @[simp] theorem tightExprLen_inlOpsE {S : Sig} {O₁ O₂ : Ops S} (opL : (Ops.sum O₁ O₂).Op → ℕ) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O₁ Γ t),
-      tightExprLen opL (inlOpsE (O₂ := O₂) e) = tightExprLen (fun o => opL (.inl o)) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op o a => congrArg (· + opL (.inl o)) (tightExprLen_inlOpsE (O₂ := O₂) opL a)
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a
-  | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by dsimp only [inlOpsE, tightExprLen]; rw [tightExprLen_inlOpsE (O₂ := O₂) opL a]
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [inlOpsE, tightExprLen]
-      rw [tightExprLen_inlOpsE (O₂ := O₂) opL a, tightExprLen_inlOpsE (O₂ := O₂) opL b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [inlOpsE, tightExprLen]
-      rw [tightExprLen_inlOpsE (O₂ := O₂) opL a, tightExprLen_inlOpsE (O₂ := O₂) opL b,
-        tightExprLen_inlOpsE (O₂ := O₂) opL c]
+      tightExprLen opL (inlOpsE (O₂ := O₂) e) = tightExprLen (fun o => opL (.inl o)) e := by
+  intro _ _ e
+  induction e with
+  | op _ _ ih => dsimp only [inlOpsE, tightExprLen]; exact congrArg (· + _) ih
+  | _ => simp_all only [inlOpsE, tightExprLen]
 
 @[simp] theorem tightCompLen_inlOpsC {S : Sig} {O₁ O₂ : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (opL : (Ops.sum O₁ O₂).Op → ℕ) (sL : ℕ) (qL : I.Tag → ℕ) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O₁ I Γ t),
       tightCompLen opL sL qL (inlOpsC (O₂ := O₂) c) =
-        tightCompLen (fun o => opL (.inl o)) sL qL c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => by
-      dsimp only [inlOpsC, tightCompLen]; rw [tightExprLen_inlOpsE]
-  | _, _, .bind c k => by
-      dsimp only [inlOpsC, tightCompLen]
-      rw [tightCompLen_inlOpsC (O₂ := O₂) opL sL qL c, tightCompLen_inlOpsC (O₂ := O₂) opL sL qL k]
-  | _, _, .ite _ c d | _, _, .caseOpt _ c d | _, _, .caseSum _ c d => by
-      dsimp only [inlOpsC, tightCompLen]
-      rw [tightExprLen_inlOpsE, tightCompLen_inlOpsC (O₂ := O₂) opL sL qL c,
-        tightCompLen_inlOpsC (O₂ := O₂) opL sL qL d]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b => by
-      dsimp only [inlOpsC, tightCompLen]
-      rw [tightExprLen_inlOpsE, tightCompLen_inlOpsC (O₂ := O₂) opL sL qL b]
-  | _, _, .consumeFirstM _ _ p _ => by
-      dsimp only [inlOpsC, tightCompLen]
-      rw [tightExprLen_inlOpsE, tightCompLen_inlOpsC (O₂ := O₂) opL sL qL p, tightExprLen_inlOpsE]
-  | _, _, .foldM _ _ _ f => by
-      dsimp only [inlOpsC, tightCompLen]
-      rw [tightExprLen_inlOpsE, tightExprLen_inlOpsE, tightCompLen_inlOpsC (O₂ := O₂) opL sL qL f]
+        tightCompLen (fun o => opL (.inl o)) sL qL c := by
+  intro _ _ c; induction c <;> simp_all only [inlOpsC, tightCompLen, tightExprLen_inlOpsE]
 
 @[simp] theorem exprLitW_inlOpsE {S : Sig} {O₁ O₂ : Ops S} :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O₁ Γ t), exprLitW (inlOpsE (O₂ := O₂) e) = exprLitW e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op _ a => exprLitW_inlOpsE (O₂ := O₂) a
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a
-  | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by dsimp only [inlOpsE, exprLitW]; rw [exprLitW_inlOpsE (O₂ := O₂) a]
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [inlOpsE, exprLitW]
-      rw [exprLitW_inlOpsE (O₂ := O₂) a, exprLitW_inlOpsE (O₂ := O₂) b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [inlOpsE, exprLitW]
-      rw [exprLitW_inlOpsE (O₂ := O₂) a, exprLitW_inlOpsE (O₂ := O₂) b,
-        exprLitW_inlOpsE (O₂ := O₂) c]
+    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O₁ Γ t), exprLitW (inlOpsE (O₂ := O₂) e) = exprLitW e := by
+  intro _ _ e
+  induction e with
+  | op _ _ ih => exact ih
+  | _ => simp_all only [inlOpsE, exprLitW]
 
 @[simp] theorem compLitW_inlOpsC {S : Sig} {O₁ O₂ : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O₁ I Γ t), compLitW (inlOpsC (O₂ := O₂) c) = compLitW c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => by
-      dsimp only [inlOpsC, compLitW]; rw [exprLitW_inlOpsE]
-  | _, _, .bind c k => by
-      dsimp only [inlOpsC, compLitW]; rw [compLitW_inlOpsC (O₂ := O₂) c, compLitW_inlOpsC (O₂ := O₂) k]
-  | _, _, .ite _ c d | _, _, .caseOpt _ c d | _, _, .caseSum _ c d => by
-      dsimp only [inlOpsC, compLitW]
-      rw [exprLitW_inlOpsE, compLitW_inlOpsC (O₂ := O₂) c, compLitW_inlOpsC (O₂ := O₂) d]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b => by
-      dsimp only [inlOpsC, compLitW]; rw [exprLitW_inlOpsE, compLitW_inlOpsC (O₂ := O₂) b]
-  | _, _, .consumeFirstM _ _ p _ => by
-      dsimp only [inlOpsC, compLitW]
-      rw [exprLitW_inlOpsE, compLitW_inlOpsC (O₂ := O₂) p, exprLitW_inlOpsE]
-  | _, _, .foldM _ _ _ f => by
-      dsimp only [inlOpsC, compLitW]
-      rw [exprLitW_inlOpsE, exprLitW_inlOpsE, compLitW_inlOpsC (O₂ := O₂) f]
+    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O₁ I Γ t), compLitW (inlOpsC (O₂ := O₂) c) = compLitW c := by
+  intro _ _ c; induction c <;> simp_all only [inlOpsC, compLitW, exprLitW_inlOpsE]
 
 @[simp] theorem exprOpW_inlOpsE {S : Sig} {O₁ O₂ : Ops S} (opW : (Ops.sum O₁ O₂).Op → ℕ) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O₁ Γ t),
-      exprOpW opW (inlOpsE (O₂ := O₂) e) = exprOpW (fun o => opW (.inl o)) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op o a => congrArg (opW (.inl o) + ·) (exprOpW_inlOpsE (O₂ := O₂) opW a)
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a
-  | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by dsimp only [inlOpsE, exprOpW]; rw [exprOpW_inlOpsE (O₂ := O₂) opW a]
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [inlOpsE, exprOpW]
-      rw [exprOpW_inlOpsE (O₂ := O₂) opW a, exprOpW_inlOpsE (O₂ := O₂) opW b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [inlOpsE, exprOpW]
-      rw [exprOpW_inlOpsE (O₂ := O₂) opW a, exprOpW_inlOpsE (O₂ := O₂) opW b,
-        exprOpW_inlOpsE (O₂ := O₂) opW c]
+      exprOpW opW (inlOpsE (O₂ := O₂) e) = exprOpW (fun o => opW (.inl o)) e := by
+  intro _ _ e
+  induction e with
+  | op _ _ ih => dsimp only [inlOpsE, exprOpW]; exact congrArg (_ + ·) ih
+  | _ => simp_all only [inlOpsE, exprOpW]
 
 @[simp] theorem compOpW_inlOpsC {S : Sig} {O₁ O₂ : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (opW : (Ops.sum O₁ O₂).Op → ℕ) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O₁ I Γ t),
-      compOpW opW (inlOpsC (O₂ := O₂) c) = compOpW (fun o => opW (.inl o)) c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => by
-      dsimp only [inlOpsC, compOpW]; rw [exprOpW_inlOpsE]
-  | _, _, .bind c k => by
-      dsimp only [inlOpsC, compOpW]
-      rw [compOpW_inlOpsC (O₂ := O₂) opW c, compOpW_inlOpsC (O₂ := O₂) opW k]
-  | _, _, .ite _ c d | _, _, .caseOpt _ c d | _, _, .caseSum _ c d => by
-      dsimp only [inlOpsC, compOpW]
-      rw [exprOpW_inlOpsE, compOpW_inlOpsC (O₂ := O₂) opW c, compOpW_inlOpsC (O₂ := O₂) opW d]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b => by
-      dsimp only [inlOpsC, compOpW]; rw [exprOpW_inlOpsE, compOpW_inlOpsC (O₂ := O₂) opW b]
-  | _, _, .consumeFirstM _ _ p _ => by
-      dsimp only [inlOpsC, compOpW]
-      rw [exprOpW_inlOpsE, compOpW_inlOpsC (O₂ := O₂) opW p, exprOpW_inlOpsE]
-  | _, _, .foldM _ _ _ f => by
-      dsimp only [inlOpsC, compOpW]
-      rw [exprOpW_inlOpsE, exprOpW_inlOpsE, compOpW_inlOpsC (O₂ := O₂) opW f]
+      compOpW opW (inlOpsC (O₂ := O₂) c) = compOpW (fun o => opW (.inl o)) c := by
+  intro _ _ c; induction c <;> simp_all only [inlOpsC, compOpW, exprOpW_inlOpsE]
 
 @[simp] theorem tightExprLen_inlOpsE_pt {S : Sig} {O₁ O₂ : Ops S} (opL : (Ops.sum O₁ O₂).Op → ℕ) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O₁ Γ t),
       tightExprLen opL (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE (O₂ := O₂) e) =
-        tightExprLen (fun o => opL (.inl o)) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op o a => congrArg (· + opL (.inl o)) (tightExprLen_inlOpsE_pt (O₂ := O₂) opL a)
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a
-  | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE, tightExprLen]
-      rw [tightExprLen_inlOpsE_pt (O₂ := O₂) opL a]
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE, tightExprLen]
-      rw [tightExprLen_inlOpsE_pt (O₂ := O₂) opL a, tightExprLen_inlOpsE_pt (O₂ := O₂) opL b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE, tightExprLen]
-      rw [tightExprLen_inlOpsE_pt (O₂ := O₂) opL a, tightExprLen_inlOpsE_pt (O₂ := O₂) opL b,
-        tightExprLen_inlOpsE_pt (O₂ := O₂) opL c]
+        tightExprLen (fun o => opL (.inl o)) e := by
+  intro _ _ e
+  induction e with
+  | op _ _ ih =>
+    dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE, tightExprLen]
+    exact congrArg (· + _) ih
+  | _ => simp_all only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE, tightExprLen]
 
 @[simp] theorem tightCompLen_inlOpsC_pt {S : Sig} {O₁ O₂ : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (opL : (Ops.sum O₁ O₂).Op → ℕ) (sL : ℕ) (qL : I.Tag → ℕ) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O₁ I Γ t),
       tightCompLen opL sL qL (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC (O₂ := O₂) c) =
-        tightCompLen (fun o => opL (.inl o)) sL qL c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, tightCompLen]
-      rw [tightExprLen_inlOpsE_pt]
-  | _, _, .bind c k => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, tightCompLen]
-      rw [tightCompLen_inlOpsC_pt (O₂ := O₂) opL sL qL c,
-        tightCompLen_inlOpsC_pt (O₂ := O₂) opL sL qL k]
-  | _, _, .ite _ c d | _, _, .caseOpt _ c d | _, _, .caseSum _ c d => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, tightCompLen]
-      rw [tightExprLen_inlOpsE_pt, tightCompLen_inlOpsC_pt (O₂ := O₂) opL sL qL c,
-        tightCompLen_inlOpsC_pt (O₂ := O₂) opL sL qL d]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, tightCompLen]
-      rw [tightExprLen_inlOpsE_pt, tightCompLen_inlOpsC_pt (O₂ := O₂) opL sL qL b]
-  | _, _, .consumeFirstM _ _ p _ => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, tightCompLen]
-      rw [tightExprLen_inlOpsE_pt, tightCompLen_inlOpsC_pt (O₂ := O₂) opL sL qL p,
-        tightExprLen_inlOpsE_pt]
-  | _, _, .foldM _ _ _ f => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, tightCompLen]
-      rw [tightExprLen_inlOpsE_pt, tightExprLen_inlOpsE_pt,
-        tightCompLen_inlOpsC_pt (O₂ := O₂) opL sL qL f]
+        tightCompLen (fun o => opL (.inl o)) sL qL c := by
+  intro _ _ c; induction c <;> simp_all only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, tightCompLen, tightExprLen_inlOpsE_pt]
 
 @[simp] theorem exprLitW_inlOpsE_pt {S : Sig} {O₁ O₂ : Ops S} :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O₁ Γ t),
       exprLitW (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE (O₂ := O₂) e) =
-        exprLitW e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op _ a => exprLitW_inlOpsE_pt (O₂ := O₂) a
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a
-  | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE, exprLitW]
-      rw [exprLitW_inlOpsE_pt (O₂ := O₂) a]
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE, exprLitW]
-      rw [exprLitW_inlOpsE_pt (O₂ := O₂) a, exprLitW_inlOpsE_pt (O₂ := O₂) b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE, exprLitW]
-      rw [exprLitW_inlOpsE_pt (O₂ := O₂) a, exprLitW_inlOpsE_pt (O₂ := O₂) b,
-        exprLitW_inlOpsE_pt (O₂ := O₂) c]
+        exprLitW e := by
+  intro _ _ e
+  induction e with
+  | op _ _ ih => exact ih
+  | _ => simp_all only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE, exprLitW]
 
 @[simp] theorem compLitW_inlOpsC_pt {S : Sig} {O₁ O₂ : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O₁ I Γ t),
       compLitW (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC (O₂ := O₂) c) =
-        compLitW c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, compLitW]
-      rw [exprLitW_inlOpsE_pt]
-  | _, _, .bind c k => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, compLitW]
-      rw [compLitW_inlOpsC_pt (O₂ := O₂) c, compLitW_inlOpsC_pt (O₂ := O₂) k]
-  | _, _, .ite _ c d | _, _, .caseOpt _ c d | _, _, .caseSum _ c d => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, compLitW]
-      rw [exprLitW_inlOpsE_pt, compLitW_inlOpsC_pt (O₂ := O₂) c, compLitW_inlOpsC_pt (O₂ := O₂) d]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, compLitW]
-      rw [exprLitW_inlOpsE_pt, compLitW_inlOpsC_pt (O₂ := O₂) b]
-  | _, _, .consumeFirstM _ _ p _ => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, compLitW]
-      rw [exprLitW_inlOpsE_pt, compLitW_inlOpsC_pt (O₂ := O₂) p, exprLitW_inlOpsE_pt]
-  | _, _, .foldM _ _ _ f => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, compLitW]
-      rw [exprLitW_inlOpsE_pt, exprLitW_inlOpsE_pt, compLitW_inlOpsC_pt (O₂ := O₂) f]
+        compLitW c := by
+  intro _ _ c; induction c <;> simp_all only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, compLitW, exprLitW_inlOpsE_pt]
 
 @[simp] theorem exprOpW_inlOpsE_pt {S : Sig} {O₁ O₂ : Ops S} (opW : (Ops.sum O₁ O₂).Op → ℕ) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O₁ Γ t),
       exprOpW opW (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE (O₂ := O₂) e) =
-        exprOpW (fun o => opW (.inl o)) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op o a => congrArg (opW (.inl o) + ·) (exprOpW_inlOpsE_pt (O₂ := O₂) opW a)
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a
-  | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE, exprOpW]
-      rw [exprOpW_inlOpsE_pt (O₂ := O₂) opW a]
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE, exprOpW]
-      rw [exprOpW_inlOpsE_pt (O₂ := O₂) opW a, exprOpW_inlOpsE_pt (O₂ := O₂) opW b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE, exprOpW]
-      rw [exprOpW_inlOpsE_pt (O₂ := O₂) opW a, exprOpW_inlOpsE_pt (O₂ := O₂) opW b,
-        exprOpW_inlOpsE_pt (O₂ := O₂) opW c]
+        exprOpW (fun o => opW (.inl o)) e := by
+  intro _ _ e
+  induction e with
+  | op _ _ ih =>
+    dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE, exprOpW]
+    exact congrArg (_ + ·) ih
+  | _ => simp_all only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsE, exprOpW]
 
 @[simp] theorem compOpW_inlOpsC_pt {S : Sig} {O₁ O₂ : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (opW : (Ops.sum O₁ O₂).Op → ℕ) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O₁ I Γ t),
       compOpW opW (Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC (O₂ := O₂) c) =
-        compOpW (fun o => opW (.inl o)) c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, compOpW]
-      rw [exprOpW_inlOpsE_pt]
-  | _, _, .bind c k => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, compOpW]
-      rw [compOpW_inlOpsC_pt (O₂ := O₂) opW c, compOpW_inlOpsC_pt (O₂ := O₂) opW k]
-  | _, _, .ite _ c d | _, _, .caseOpt _ c d | _, _, .caseSum _ c d => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, compOpW]
-      rw [exprOpW_inlOpsE_pt, compOpW_inlOpsC_pt (O₂ := O₂) opW c,
-        compOpW_inlOpsC_pt (O₂ := O₂) opW d]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, compOpW]
-      rw [exprOpW_inlOpsE_pt, compOpW_inlOpsC_pt (O₂ := O₂) opW b]
-  | _, _, .consumeFirstM _ _ p _ => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, compOpW]
-      rw [exprOpW_inlOpsE_pt, compOpW_inlOpsC_pt (O₂ := O₂) opW p, exprOpW_inlOpsE_pt]
-  | _, _, .foldM _ _ _ f => by
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, compOpW]
-      rw [exprOpW_inlOpsE_pt, exprOpW_inlOpsE_pt, compOpW_inlOpsC_pt (O₂ := O₂) opW f]
+        compOpW (fun o => opW (.inl o)) c := by
+  intro _ _ c; induction c <;> simp_all only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.inlOpsC, compOpW, exprOpW_inlOpsE_pt]
 
 @[simp] theorem tightCompLen_inlR {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     (I : Iface S T) (Rt : RestQ S T) (opL : O.Op → ℕ) (sL : ℕ)
     (qL : (Iface.addRest I Rt).Tag → ℕ) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
       tightCompLen opL sL qL (Comp.inlR I Rt c) =
-        tightCompLen opL sL (fun g => qL (.inl g)) c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => rfl
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      dsimp only [Comp.inlR, tightCompLen]
-      rw [tightCompLen_inlR I Rt opL sL qL c, tightCompLen_inlR I Rt opL sL qL k]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      dsimp only [Comp.inlR, tightCompLen]; rw [tightCompLen_inlR I Rt opL sL qL b]
+        tightCompLen opL sL (fun g => qL (.inl g)) c := by
+  intro _ _ c; induction c <;> simp only [Comp.inlR, tightCompLen, *] <;> rfl
 
 @[simp] theorem compLitW_inlR {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     (I : Iface S T) (Rt : RestQ S T) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      compLitW (Comp.inlR I Rt c) = compLitW c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => rfl
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      dsimp only [Comp.inlR, compLitW]; rw [compLitW_inlR I Rt c, compLitW_inlR I Rt k]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      dsimp only [Comp.inlR, compLitW]; rw [compLitW_inlR I Rt b]
+      compLitW (Comp.inlR I Rt c) = compLitW c := by
+  intro _ _ c; induction c <;> simp only [Comp.inlR, compLitW, *] <;> rfl
 
 @[simp] theorem compOpW_inlR {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     (I : Iface S T) (Rt : RestQ S T) (opW : O.Op → ℕ) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      compOpW opW (Comp.inlR I Rt c) = compOpW opW c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => rfl
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      dsimp only [Comp.inlR, compOpW]; rw [compOpW_inlR I Rt opW c, compOpW_inlR I Rt opW k]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      dsimp only [Comp.inlR, compOpW]; rw [compOpW_inlR I Rt opW b]
+      compOpW opW (Comp.inlR I Rt c) = compOpW opW c := by
+  intro _ _ c; induction c <;> simp only [Comp.inlR, compOpW, *] <;> rfl
 
 private theorem tightCompLen_mkPtEqRet {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
@@ -1829,9 +1285,7 @@ private theorem compOpW_mkPtEqRet {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero
     (hp : PtEqTagWit td tc)
     (e : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ td) :
     compOpW (sessOpWTight ℓ) (mkPtEqRet (J := J) hp e) = exprOpW (sessOpWTight ℓ) e := by
-  rcases hp with ⟨rfl, rfl⟩
-  change 0 + exprOpW (sessOpWTight ℓ) e = exprOpW (sessOpWTight ℓ) e
-  exact Nat.zero_add _
+  rcases hp with ⟨rfl, rfl⟩; exact Nat.zero_add _
 
 private theorem compLitW_mkPtEqRet {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
@@ -1853,25 +1307,16 @@ theorem tightCompLen_unqueryPtEqC_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Z
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
       (c : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) J Γ t),
       tightCompLen hop2OpLenTight sL qL (unqueryPtEqC ptEqTag? c) ≤
-        tightCompLen hop2OpLenTight sL qL c
-  | _, _, .ret _ | _, _, .sample _ _ => le_rfl
-  | _, _, .query g e => by
-      dsimp only [unqueryPtEqC]
-      cases h : ptEqTag? g with
-      | none => exact le_rfl
-      | some hp =>
-        have h48 : 48 ≤ qL g := hq g (by simp [h])
-        rw [tightCompLen_mkPtEqRet hp e]
-        dsimp only [tightCompLen]
-        omega
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      have := tightCompLen_unqueryPtEqC_le (sL := sL) ptEqTag? hq c
-      have := tightCompLen_unqueryPtEqC_le (sL := sL) ptEqTag? hq k
-      dsimp only [unqueryPtEqC, tightCompLen]; omega
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      have := tightCompLen_unqueryPtEqC_le (sL := sL) ptEqTag? hq b
-      dsimp only [unqueryPtEqC, tightCompLen]; omega
+        tightCompLen hop2OpLenTight sL qL c := by
+  intro _ _ c
+  induction c with
+  | query g e =>
+    dsimp only [unqueryPtEqC]
+    cases h : ptEqTag? g with
+    | none => exact le_rfl
+    | some hp =>
+      have := hq g (by simp [h]); rw [tightCompLen_mkPtEqRet hp e]; dsimp only [tightCompLen]; omega
+  | _ => simp only [unqueryPtEqC, tightCompLen]; omega
 
 theorem compOpW_unqueryPtEqC_eq {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
@@ -1880,19 +1325,11 @@ theorem compOpW_unqueryPtEqC_eq {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero P
     (ptEqTag? : (g : J.Tag) → Option (PtEqTagWit (J.dom g) (J.cod g))) :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
       (c : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) J Γ t),
-      compOpW (sessOpWTight ℓ) (unqueryPtEqC ptEqTag? c) = compOpW (sessOpWTight ℓ) c
-  | _, _, .ret _ | _, _, .sample _ _ => rfl
-  | _, _, .query g e => by
-      dsimp only [unqueryPtEqC]
-      cases ptEqTag? g with
-      | none => rfl
-      | some hp => exact compOpW_mkPtEqRet hp e
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      dsimp only [unqueryPtEqC, compOpW]
-      rw [compOpW_unqueryPtEqC_eq ptEqTag? c, compOpW_unqueryPtEqC_eq ptEqTag? k]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      dsimp only [unqueryPtEqC, compOpW]; rw [compOpW_unqueryPtEqC_eq ptEqTag? b]
+      compOpW (sessOpWTight ℓ) (unqueryPtEqC ptEqTag? c) = compOpW (sessOpWTight ℓ) c := by
+  intro _ _ c
+  induction c with
+  | query g e => dsimp only [unqueryPtEqC]; cases ptEqTag? g with | none => rfl | some hp => exact compOpW_mkPtEqRet hp e
+  | _ => simp only [unqueryPtEqC, compOpW, *]
 
 theorem compLitW_unqueryPtEqC_eq {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
@@ -1901,19 +1338,11 @@ theorem compLitW_unqueryPtEqC_eq {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero 
     (ptEqTag? : (g : J.Tag) → Option (PtEqTagWit (J.dom g) (J.cod g))) :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
       (c : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) J Γ t),
-      compLitW (unqueryPtEqC ptEqTag? c) = compLitW c
-  | _, _, .ret _ | _, _, .sample _ _ => rfl
-  | _, _, .query g e => by
-      dsimp only [unqueryPtEqC]
-      cases ptEqTag? g with
-      | none => rfl
-      | some hp => exact compLitW_mkPtEqRet hp e
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      dsimp only [unqueryPtEqC, compLitW]
-      rw [compLitW_unqueryPtEqC_eq ptEqTag? c, compLitW_unqueryPtEqC_eq ptEqTag? k]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      dsimp only [unqueryPtEqC, compLitW]; rw [compLitW_unqueryPtEqC_eq ptEqTag? b]
+      compLitW (unqueryPtEqC ptEqTag? c) = compLitW c := by
+  intro _ _ c
+  induction c with
+  | query g e => dsimp only [unqueryPtEqC]; cases ptEqTag? g with | none => rfl | some hp => exact compLitW_mkPtEqRet hp e
+  | _ => simp only [unqueryPtEqC, compLitW, *]
 
 /-! ### §4.2 `elimDynExpr` / `elimDynComp` -/
 
@@ -1936,49 +1365,22 @@ theorem tightExprLen_elimDynExpr_le {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig 
     (hSer : ∀ {Δ} (e : Expr O Δ _), tightExprLen opL (L.mkPure .idKeySerialize e) ≤ tightExprLen opL e + 94)
     (hCat : ∀ {Δ} (e : Expr O Δ _), tightExprLen opL (L.mkPure (.bytesCat 33 33) e) ≤ tightExprLen opL e + 94) :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr (dynExtOps O) Γ t),
-      tightExprLen opL (elimDynExpr L e) ≤ tightExprLen (dynOpLen opL) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | _, _, .op (Sum.inl _) a =>
-      Nat.add_le_add_right (tightExprLen_elimDynExpr_le L opL hSer hCat a) _
-  | _, _, .op (Sum.inr (.idKey isB)) a => by
-      have iha := tightExprLen_elimDynExpr_le L opL hSer hCat a
-      cases isB <;>
-        (dsimp only [elimDynExpr, tightExprLen, dynOpLen]
-         simp only [Bool.false_eq_true, ↓reduceIte, tightExprLen]; omega)
-  | Γ, _, .op (Sum.inr (.lIds66 odd)) a => by
-      have iha := tightExprLen_elimDynExpr_le L opL hSer hCat a
-      let vIds : Expr O (.unit :: (Γ ++ [IdsT ℓ Pt])) (IdsT ℓ Pt) := .var (.succ (botVar Γ))
+      tightExprLen opL (elimDynExpr L e) ≤ tightExprLen (dynOpLen opL) e := by
+  intro _ _ e
+  induction e with
+  | @op Γ o a iha =>
+    rcases o with o | ⟨isB⟩ | ⟨odd⟩
+    · exact Nat.add_le_add_right iha _
+    · cases isB <;> (dsimp only [elimDynExpr, tightExprLen, dynOpLen]; simp only [Bool.false_eq_true, ↓reduceIte, tightExprLen]; omega)
+    · let vIds : Expr O (.unit :: (Γ ++ [IdsT ℓ Pt])) (IdsT ℓ Pt) := .var (.succ (botVar Γ))
       let s1 := if odd then Expr.fst vIds else Expr.snd vIds
       let s2 := if odd then Expr.snd vIds else Expr.fst vIds
-      have hs1 := hSer s1
-      have hs2 := hSer s2
+      have hs1 := hSer s1; have hs2 := hSer s2
       have hc := hCat (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))
-      change tightExprLen opL (elimDynExpr L a) +
-        tightExprLen opL (L.mkPure (.bytesCat 33 33)
-          (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))) + 6 ≤
-        tightExprLen (dynOpLen opL) a + 336
-      cases odd <;>
-        (dsimp only [s1, s2, vIds, tightExprLen] at hs1 hs2 hc ⊢
-         simp only [Bool.false_eq_true, ↓reduceIte, tightExprLen] at hs1 hs2 hc ⊢
-         omega)
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by
-      have := tightExprLen_elimDynExpr_le L opL hSer hCat a
-      dsimp only [elimDynExpr, tightExprLen]; omega
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      have := tightExprLen_elimDynExpr_le L opL hSer hCat a
-      have := tightExprLen_elimDynExpr_le L opL hSer hCat b
-      dsimp only [elimDynExpr, tightExprLen]; omega
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      have := tightExprLen_elimDynExpr_le L opL hSer hCat a
-      have := tightExprLen_elimDynExpr_le L opL hSer hCat b
-      have := tightExprLen_elimDynExpr_le L opL hSer hCat c
-      dsimp only [elimDynExpr, tightExprLen]; omega
+      change tightExprLen opL (elimDynExpr L a) + tightExprLen opL (L.mkPure (.bytesCat 33 33)
+        (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))) + 6 ≤ tightExprLen (dynOpLen opL) a + 336
+      cases odd <;> (dsimp only [s1, s2, vIds, tightExprLen] at hs1 hs2 hc ⊢; simp only [Bool.false_eq_true, ↓reduceIte, tightExprLen] at hs1 hs2 hc ⊢; omega)
+  | _ => dsimp only [elimDynExpr, tightExprLen]; omega
 
 theorem tightCompLen_elimDynComp_le {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
     (L : PureOpLift ℓ Pt O) {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
@@ -1986,78 +1388,40 @@ theorem tightCompLen_elimDynComp_le {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig 
     (hSer : ∀ {Δ} (e : Expr O Δ _), tightExprLen opL (L.mkPure .idKeySerialize e) ≤ tightExprLen opL e + 94)
     (hCat : ∀ {Δ} (e : Expr O Δ _), tightExprLen opL (L.mkPure (.bytesCat 33 33) e) ≤ tightExprLen opL e + 94) :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (c : Comp (dynExtOps O) I Γ t),
-      tightCompLen opL sL qL (elimDynComp L c) ≤ tightCompLen (dynOpLen opL) sL qL c
-  | _, _, .ret e => tightExprLen_elimDynExpr_le L opL hSer hCat e
-  | _, _, .sample _ e | _, _, .query _ e =>
-      Nat.add_le_add_right (tightExprLen_elimDynExpr_le L opL hSer hCat e) _
-  | _, _, .bind c k => by
-      have := tightCompLen_elimDynComp_le L opL sL qL hSer hCat c
-      have := tightCompLen_elimDynComp_le L opL sL qL hSer hCat k
-      dsimp only [elimDynComp, tightCompLen]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have := tightExprLen_elimDynExpr_le L opL hSer hCat b
-      have := tightCompLen_elimDynComp_le L opL sL qL hSer hCat c
-      have := tightCompLen_elimDynComp_le L opL sL qL hSer hCat d
-      dsimp only [elimDynComp, tightCompLen]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have := tightExprLen_elimDynExpr_le L opL hSer hCat e
-      have := tightCompLen_elimDynComp_le L opL sL qL hSer hCat b
-      dsimp only [elimDynComp, tightCompLen]; omega
-  | _, _, .consumeFirstM _ l p mk => by
-      have := tightExprLen_elimDynExpr_le L opL hSer hCat l
-      have := tightCompLen_elimDynComp_le L opL sL qL hSer hCat p
-      have := tightExprLen_elimDynExpr_le L opL hSer hCat mk
-      dsimp only [elimDynComp, tightCompLen]; omega
-  | _, _, .foldM _ l z f => by
-      have := tightExprLen_elimDynExpr_le L opL hSer hCat l
-      have := tightExprLen_elimDynExpr_le L opL hSer hCat z
-      have := tightCompLen_elimDynComp_le L opL sL qL hSer hCat f
-      dsimp only [elimDynComp, tightCompLen]; omega
+      tightCompLen opL sL qL (elimDynComp L c) ≤ tightCompLen (dynOpLen opL) sL qL c := by
+  intro _ _ c
+  induction c with
+  | consumeFirstM _ l _ mk =>
+    have := tightExprLen_elimDynExpr_le L opL hSer hCat l
+    have := tightExprLen_elimDynExpr_le L opL hSer hCat mk; dsimp only [elimDynComp, tightCompLen]; omega
+  | foldM _ l z =>
+    have := tightExprLen_elimDynExpr_le L opL hSer hCat l
+    have := tightExprLen_elimDynExpr_le L opL hSer hCat z; dsimp only [elimDynComp, tightCompLen]; omega
+  | _ =>
+    simp only [elimDynComp, tightCompLen]
+    (try have := tightExprLen_elimDynExpr_le L opL hSer hCat ‹Expr _ _ _›); omega
 
 theorem exprOpW_elimDynExpr_le {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
     (L : PureOpLift ℓ Pt O) (opW : O.Op → ℕ)
     (hSer : ∀ {Δ} (e : Expr O Δ _), exprOpW opW (L.mkPure .idKeySerialize e) ≤ exprOpW opW e + 88)
     (hCat : ∀ {Δ} (e : Expr O Δ _), exprOpW opW (L.mkPure (.bytesCat 33 33) e) ≤ exprOpW opW e + 156) :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr (dynExtOps O) Γ t),
-      exprOpW opW (elimDynExpr L e) ≤ exprOpW (dynOpW opW) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | _, _, .op (Sum.inl _) a => Nat.add_le_add_left (exprOpW_elimDynExpr_le L opW hSer hCat a) _
-  | _, _, .op (Sum.inr (.idKey isB)) a => by
-      have iha := exprOpW_elimDynExpr_le L opW hSer hCat a
-      cases isB <;>
-        (dsimp only [elimDynExpr, exprOpW, dynOpW]
-         simp only [Bool.false_eq_true, ↓reduceIte, exprOpW]; omega)
-  | Γ, _, .op (Sum.inr (.lIds66 odd)) a => by
-      have iha := exprOpW_elimDynExpr_le L opW hSer hCat a
-      let vIds : Expr O (.unit :: (Γ ++ [IdsT ℓ Pt])) (IdsT ℓ Pt) := .var (.succ (botVar Γ))
+      exprOpW opW (elimDynExpr L e) ≤ exprOpW (dynOpW opW) e := by
+  intro _ _ e
+  induction e with
+  | @op Γ o a iha =>
+    rcases o with o | ⟨isB⟩ | ⟨odd⟩
+    · exact Nat.add_le_add_left iha _
+    · cases isB <;> (dsimp only [elimDynExpr, exprOpW, dynOpW]; simp only [Bool.false_eq_true, ↓reduceIte, exprOpW]; omega)
+    · let vIds : Expr O (.unit :: (Γ ++ [IdsT ℓ Pt])) (IdsT ℓ Pt) := .var (.succ (botVar Γ))
       let s1 := if odd then Expr.fst vIds else Expr.snd vIds
       let s2 := if odd then Expr.snd vIds else Expr.fst vIds
-      have hs1 := hSer s1
-      have hs2 := hSer s2
+      have hs1 := hSer s1; have hs2 := hSer s2
       have hc := hCat (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))
-      change exprOpW opW (elimDynExpr L a) +
-        exprOpW opW (L.mkPure (.bytesCat 33 33)
-          (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))) ≤
-        332 + exprOpW (dynOpW opW) a
-      cases odd <;>
-        (dsimp only [s1, s2, vIds, exprOpW] at hs1 hs2 hc ⊢
-         simp only [Bool.false_eq_true, ↓reduceIte, exprOpW] at hs1 hs2 hc ⊢
-         omega)
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => exprOpW_elimDynExpr_le L opW hSer hCat a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b =>
-      Nat.add_le_add (exprOpW_elimDynExpr_le L opW hSer hCat a)
-        (exprOpW_elimDynExpr_le L opW hSer hCat b)
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c =>
-      Nat.add_le_add
-        (Nat.add_le_add (exprOpW_elimDynExpr_le L opW hSer hCat a)
-          (exprOpW_elimDynExpr_le L opW hSer hCat b))
-        (exprOpW_elimDynExpr_le L opW hSer hCat c)
+      change exprOpW opW (elimDynExpr L a) + exprOpW opW (L.mkPure (.bytesCat 33 33)
+        (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))) ≤ 332 + exprOpW (dynOpW opW) a
+      cases odd <;> (dsimp only [s1, s2, vIds, exprOpW] at hs1 hs2 hc ⊢; simp only [Bool.false_eq_true, ↓reduceIte, exprOpW] at hs1 hs2 hc ⊢; omega)
+  | _ => dsimp only [elimDynExpr, exprOpW]; omega
 
 theorem compOpW_elimDynComp_le {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
     (L : PureOpLift ℓ Pt O) {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
@@ -2065,99 +1429,48 @@ theorem compOpW_elimDynComp_le {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ P
     (hSer : ∀ {Δ} (e : Expr O Δ _), exprOpW opW (L.mkPure .idKeySerialize e) ≤ exprOpW opW e + 88)
     (hCat : ∀ {Δ} (e : Expr O Δ _), exprOpW opW (L.mkPure (.bytesCat 33 33) e) ≤ exprOpW opW e + 156) :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (c : Comp (dynExtOps O) I Γ t),
-      compOpW opW (elimDynComp L c) ≤ compOpW (dynOpW opW) c
-  | _, _, .ret e | _, _, .sample _ e | _, _, .query _ e => exprOpW_elimDynExpr_le L opW hSer hCat e
-  | _, _, .bind c k =>
-      Nat.add_le_add (compOpW_elimDynComp_le L opW hSer hCat c)
-        (compOpW_elimDynComp_le L opW hSer hCat k)
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d =>
-      Nat.add_le_add
-        (Nat.add_le_add (exprOpW_elimDynExpr_le L opW hSer hCat b)
-          (compOpW_elimDynComp_le L opW hSer hCat c))
-        (compOpW_elimDynComp_le L opW hSer hCat d)
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b =>
-      Nat.add_le_add (exprOpW_elimDynExpr_le L opW hSer hCat e)
-        (compOpW_elimDynComp_le L opW hSer hCat b)
-  | _, _, .consumeFirstM _ l p mk =>
-      Nat.add_le_add
-        (Nat.add_le_add (exprOpW_elimDynExpr_le L opW hSer hCat l)
-          (compOpW_elimDynComp_le L opW hSer hCat p))
-        (exprOpW_elimDynExpr_le L opW hSer hCat mk)
-  | _, _, .foldM _ l z f =>
-      Nat.add_le_add
-        (Nat.add_le_add (exprOpW_elimDynExpr_le L opW hSer hCat l)
-          (exprOpW_elimDynExpr_le L opW hSer hCat z))
-        (compOpW_elimDynComp_le L opW hSer hCat f)
+      compOpW opW (elimDynComp L c) ≤ compOpW (dynOpW opW) c := by
+  intro _ _ c
+  induction c with
+  | consumeFirstM _ l _ mk =>
+    have := exprOpW_elimDynExpr_le L opW hSer hCat l
+    have := exprOpW_elimDynExpr_le L opW hSer hCat mk; dsimp only [elimDynComp, compOpW]; omega
+  | foldM _ l z =>
+    have := exprOpW_elimDynExpr_le L opW hSer hCat l
+    have := exprOpW_elimDynExpr_le L opW hSer hCat z; dsimp only [elimDynComp, compOpW]; omega
+  | _ =>
+    simp only [elimDynComp, compOpW]
+    (try have := exprOpW_elimDynExpr_le L opW hSer hCat ‹Expr _ _ _›); omega
 
 theorem exprLitW_elimDynExpr_le {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
     (L : PureOpLift ℓ Pt O)
     (hSer : ∀ {Δ} (e : Expr O Δ _), exprLitW (L.mkPure .idKeySerialize e) = exprLitW e)
     (hCat : ∀ {Δ} (e : Expr O Δ _), exprLitW (L.mkPure (.bytesCat 33 33) e) = exprLitW e) :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr (dynExtOps O) Γ t),
-      exprLitW (elimDynExpr L e) = exprLitW e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op (Sum.inl _) a => exprLitW_elimDynExpr_le L hSer hCat a
-  | _, _, .op (Sum.inr (.idKey isB)) a => by
-      have iha := exprLitW_elimDynExpr_le L hSer hCat a
-      cases isB <;>
-        (dsimp only [elimDynExpr, exprLitW]
-         simp only [Bool.false_eq_true, ↓reduceIte, exprLitW]; omega)
-  | Γ, _, .op (Sum.inr (.lIds66 odd)) a => by
-      have iha := exprLitW_elimDynExpr_le L hSer hCat a
-      let vIds : Expr O (.unit :: (Γ ++ [IdsT ℓ Pt])) (IdsT ℓ Pt) := .var (.succ (botVar Γ))
+      exprLitW (elimDynExpr L e) = exprLitW e := by
+  intro _ _ e
+  induction e with
+  | @op Γ o a iha =>
+    rcases o with o | ⟨isB⟩ | ⟨odd⟩
+    · exact iha
+    · cases isB <;> (dsimp only [elimDynExpr, exprLitW]; simp only [Bool.false_eq_true, ↓reduceIte, exprLitW]; omega)
+    · let vIds : Expr O (.unit :: (Γ ++ [IdsT ℓ Pt])) (IdsT ℓ Pt) := .var (.succ (botVar Γ))
       let s1 := if odd then Expr.fst vIds else Expr.snd vIds
       let s2 := if odd then Expr.snd vIds else Expr.fst vIds
-      have hs1 := hSer s1
-      have hs2 := hSer s2
+      have hs1 := hSer s1; have hs2 := hSer s2
       have hc := hCat (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))
-      change exprLitW (elimDynExpr L a) +
-        exprLitW (L.mkPure (.bytesCat 33 33)
-          (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))) =
-        exprLitW a
-      cases odd <;>
-        (dsimp only [s1, s2, vIds, exprLitW] at hs1 hs2 hc ⊢
-         simp only [Bool.false_eq_true, ↓reduceIte, exprLitW] at hs1 hs2 hc ⊢
-         omega)
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by dsimp only [elimDynExpr, exprLitW]; rw [exprLitW_elimDynExpr_le L hSer hCat a]
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [elimDynExpr, exprLitW]
-      rw [exprLitW_elimDynExpr_le L hSer hCat a, exprLitW_elimDynExpr_le L hSer hCat b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [elimDynExpr, exprLitW]
-      rw [exprLitW_elimDynExpr_le L hSer hCat a, exprLitW_elimDynExpr_le L hSer hCat b,
-        exprLitW_elimDynExpr_le L hSer hCat c]
+      change exprLitW (elimDynExpr L a) + exprLitW (L.mkPure (.bytesCat 33 33)
+        (.pair (L.mkPure .idKeySerialize s1) (L.mkPure .idKeySerialize s2))) = exprLitW a
+      cases odd <;> (dsimp only [s1, s2, vIds, exprLitW] at hs1 hs2 hc ⊢; simp only [Bool.false_eq_true, ↓reduceIte, exprLitW] at hs1 hs2 hc ⊢; omega)
+  | _ => simp only [elimDynExpr, exprLitW, *]
 
 theorem compLitW_elimDynComp_eq' {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
     (L : PureOpLift ℓ Pt O) {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
     (hSer : ∀ {Δ} (e : Expr O Δ _), exprLitW (L.mkPure .idKeySerialize e) = exprLitW e)
     (hCat : ∀ {Δ} (e : Expr O Δ _), exprLitW (L.mkPure (.bytesCat 33 33) e) = exprLitW e) :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (c : Comp (dynExtOps O) I Γ t),
-      compLitW (elimDynComp L c) = compLitW c
-  | _, _, .ret e | _, _, .sample _ e | _, _, .query _ e => exprLitW_elimDynExpr_le L hSer hCat e
-  | _, _, .bind c k => by
-      dsimp only [elimDynComp, compLitW]
-      rw [compLitW_elimDynComp_eq' L hSer hCat c, compLitW_elimDynComp_eq' L hSer hCat k]
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      dsimp only [elimDynComp, compLitW]
-      rw [exprLitW_elimDynExpr_le L hSer hCat b, compLitW_elimDynComp_eq' L hSer hCat c,
-        compLitW_elimDynComp_eq' L hSer hCat d]
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [elimDynComp, compLitW]
-      rw [exprLitW_elimDynExpr_le L hSer hCat e, compLitW_elimDynComp_eq' L hSer hCat b]
-  | _, _, .consumeFirstM _ l p mk => by
-      dsimp only [elimDynComp, compLitW]
-      rw [exprLitW_elimDynExpr_le L hSer hCat l, compLitW_elimDynComp_eq' L hSer hCat p,
-        exprLitW_elimDynExpr_le L hSer hCat mk]
-  | _, _, .foldM _ l z f => by
-      dsimp only [elimDynComp, compLitW]
-      rw [exprLitW_elimDynExpr_le L hSer hCat l, exprLitW_elimDynExpr_le L hSer hCat z,
-        compLitW_elimDynComp_eq' L hSer hCat f]
+      compLitW (elimDynComp L c) = compLitW c := by
+  intro _ _ c; induction c <;> simp only [elimDynComp, compLitW, exprLitW_elimDynExpr_le L hSer hCat, *]
 
 /-! ### §4.3 `compilePureExpr`/`compilePureComp` and `compilePureAuxExpr`/`compilePureAuxComp` -/
 
@@ -2166,26 +1479,9 @@ theorem tightExprLen_compilePureExpr {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ :
     (M : PureMacroBundle O₁ O₂ I₁ I₂) (opL₂ : O₂.Op → ℕ) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
       tightExprLen opL₂ (compilePureExpr M e) =
-        tightExprLen (fun o => tightExprLen opL₂ (M.opMacro o) + 6) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op o a => by
-      dsimp only [compilePureExpr, tightExprLen, Expr.wkTop1]
-      rw [tightExprLen_renameM, tightExprLen_compilePureExpr M opL₂ a]
-      omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by dsimp only [compilePureExpr, tightExprLen]; rw [tightExprLen_compilePureExpr M opL₂ a]
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [compilePureExpr, tightExprLen]
-      rw [tightExprLen_compilePureExpr M opL₂ a, tightExprLen_compilePureExpr M opL₂ b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [compilePureExpr, tightExprLen]
-      rw [tightExprLen_compilePureExpr M opL₂ a, tightExprLen_compilePureExpr M opL₂ b,
-        tightExprLen_compilePureExpr M opL₂ c]
+        tightExprLen (fun o => tightExprLen opL₂ (M.opMacro o) + 6) e := by
+  intro _ _ e
+  induction e <;> (simp only [compilePureExpr, tightExprLen, Expr.wkTop1, tightExprLen_renameM, *]; try omega)
 
 theorem tightCompLen_compilePureComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
@@ -2194,62 +1490,21 @@ theorem tightCompLen_compilePureComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t),
       tightCompLen opL₂ sL₂ qL₂ (compilePureComp M c) ≤
         tightCompLen (fun o => tightExprLen opL₂ (M.opMacro o) + 6) sL₁
-          (fun g => tightCompLen opL₂ sL₂ qL₂ (M.queryMacro g) + 6) c
-  | _, _, .ret e => le_of_eq (tightExprLen_compilePureExpr M opL₂ e)
-  | _, _, .sample s e => by
-      dsimp only [compilePureComp, tightCompLen, compWkTop1]
-      rw [tightCompLen_renameM, tightExprLen_compilePureExpr]
-      have := hS s; omega
-  | _, _, .query g e => by
-      dsimp only [compilePureComp, tightCompLen, compWkTop1]
-      rw [tightCompLen_renameM, tightExprLen_compilePureExpr]
-      omega
-  | _, _, .bind c k => by
-      have := tightCompLen_compilePureComp M opL₂ sL₂ qL₂ hS c
-      have := tightCompLen_compilePureComp M opL₂ sL₂ qL₂ hS k
-      dsimp only [compilePureComp, tightCompLen]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have := tightCompLen_compilePureComp M opL₂ sL₂ qL₂ hS c
-      have := tightCompLen_compilePureComp M opL₂ sL₂ qL₂ hS d
-      dsimp only [compilePureComp, tightCompLen]; rw [tightExprLen_compilePureExpr]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have := tightCompLen_compilePureComp M opL₂ sL₂ qL₂ hS b
-      dsimp only [compilePureComp, tightCompLen]; rw [tightExprLen_compilePureExpr]; omega
-  | _, _, .consumeFirstM _ l p mk => by
-      have := tightCompLen_compilePureComp M opL₂ sL₂ qL₂ hS p
-      dsimp only [compilePureComp, tightCompLen]
-      rw [tightExprLen_compilePureExpr, tightExprLen_compilePureExpr]; omega
-  | _, _, .foldM _ l z f => by
-      have := tightCompLen_compilePureComp M opL₂ sL₂ qL₂ hS f
-      dsimp only [compilePureComp, tightCompLen]
-      rw [tightExprLen_compilePureExpr, tightExprLen_compilePureExpr]; omega
+          (fun g => tightCompLen opL₂ sL₂ qL₂ (M.queryMacro g) + 6) c := by
+  intro _ _ c
+  induction c <;> (
+    simp only [compilePureComp, tightCompLen, compWkTop1, tightCompLen_renameM,
+      tightExprLen_compilePureExpr]
+    (try have := hS ‹_›); omega)
 
 theorem tightExprLen_compilePureAuxExpr {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
     (M : PureAuxBundle S₁ S₂ O₁ O₂ I₁ I₂ auxT) (opL₂ : O₂.Op → ℕ) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
       tightExprLen opL₂ (compilePureAuxExpr M e) =
-        tightExprLen (fun o => tightExprLen opL₂ (M.opMacro o) + 6) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op o a => by
-      dsimp only [compilePureAuxExpr, tightExprLen, callPureMacroAux]
-      rw [tightExprLen_renameM, tightExprLen_compilePureAuxExpr M opL₂ a]
-      omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by
-      dsimp only [compilePureAuxExpr, tightExprLen]; rw [tightExprLen_compilePureAuxExpr M opL₂ a]
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [compilePureAuxExpr, tightExprLen]
-      rw [tightExprLen_compilePureAuxExpr M opL₂ a, tightExprLen_compilePureAuxExpr M opL₂ b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [compilePureAuxExpr, tightExprLen]
-      rw [tightExprLen_compilePureAuxExpr M opL₂ a, tightExprLen_compilePureAuxExpr M opL₂ b,
-        tightExprLen_compilePureAuxExpr M opL₂ c]
+        tightExprLen (fun o => tightExprLen opL₂ (M.opMacro o) + 6) e := by
+  intro _ _ e
+  induction e <;> (simp only [compilePureAuxExpr, tightExprLen, callPureMacroAux, tightExprLen_renameM, *]; try omega)
 
 theorem tightCompLen_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -2258,87 +1513,30 @@ theorem tightCompLen_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O�
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t),
       tightCompLen opL₂ sL₂ qL₂ (compilePureAuxComp M c) ≤
         tightCompLen (fun o => tightExprLen opL₂ (M.opMacro o) + 6) sL₁
-          (fun g => tightCompLen opL₂ sL₂ qL₂ (M.queryMacro g) + 6) c
-  | _, _, .ret e => le_of_eq (tightExprLen_compilePureAuxExpr M opL₂ e)
-  | _, _, .sample s e => by
-      dsimp only [compilePureAuxComp, tightCompLen, callMacroAux]
-      rw [tightCompLen_renameM, tightExprLen_compilePureAuxExpr]
-      have := hS s; omega
-  | _, _, .query g e => by
-      dsimp only [compilePureAuxComp, tightCompLen, callMacroAux]
-      rw [tightCompLen_renameM, tightExprLen_compilePureAuxExpr]
-      omega
-  | _, _, .bind c k => by
-      have := tightCompLen_compilePureAuxComp M opL₂ sL₂ qL₂ hS c
-      have := tightCompLen_compilePureAuxComp M opL₂ sL₂ qL₂ hS k
-      dsimp only [compilePureAuxComp, tightCompLen]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have := tightCompLen_compilePureAuxComp M opL₂ sL₂ qL₂ hS c
-      have := tightCompLen_compilePureAuxComp M opL₂ sL₂ qL₂ hS d
-      dsimp only [compilePureAuxComp, tightCompLen]; rw [tightExprLen_compilePureAuxExpr]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have := tightCompLen_compilePureAuxComp M opL₂ sL₂ qL₂ hS b
-      dsimp only [compilePureAuxComp, tightCompLen]; rw [tightExprLen_compilePureAuxExpr]; omega
-  | _, _, .consumeFirstM _ l p mk => by
-      have := tightCompLen_compilePureAuxComp M opL₂ sL₂ qL₂ hS p
-      dsimp only [compilePureAuxComp, tightCompLen]
-      rw [tightExprLen_compilePureAuxExpr, tightExprLen_compilePureAuxExpr]; omega
-  | _, _, .foldM _ l z f => by
-      have := tightCompLen_compilePureAuxComp M opL₂ sL₂ qL₂ hS f
-      dsimp only [compilePureAuxComp, tightCompLen]
-      rw [tightExprLen_compilePureAuxExpr, tightExprLen_compilePureAuxExpr]; omega
+          (fun g => tightCompLen opL₂ sL₂ qL₂ (M.queryMacro g) + 6) c := by
+  intro _ _ c
+  induction c <;> (
+    simp only [compilePureAuxComp, tightCompLen, callMacroAux, tightCompLen_renameM,
+      tightExprLen_compilePureAuxExpr]
+    (try have := hS ‹_›); omega)
 
 theorem exprOpW_compilePureExpr {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
     (M : PureMacroBundle O₁ O₂ I₁ I₂) (opW₂ : O₂.Op → ℕ) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
       exprOpW opW₂ (compilePureExpr M e) =
-        exprOpW (fun o => exprOpW opW₂ (M.opMacro o)) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op o a => by
-      dsimp only [compilePureExpr, exprOpW, Expr.wkTop1]
-      rw [exprOpW_renameM, exprOpW_compilePureExpr M opW₂ a]; omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by dsimp only [compilePureExpr, exprOpW]; rw [exprOpW_compilePureExpr M opW₂ a]
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [compilePureExpr, exprOpW]
-      rw [exprOpW_compilePureExpr M opW₂ a, exprOpW_compilePureExpr M opW₂ b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [compilePureExpr, exprOpW]
-      rw [exprOpW_compilePureExpr M opW₂ a, exprOpW_compilePureExpr M opW₂ b,
-        exprOpW_compilePureExpr M opW₂ c]
+        exprOpW (fun o => exprOpW opW₂ (M.opMacro o)) e := by
+  intro _ _ e
+  induction e <;> (simp only [compilePureExpr, exprOpW, Expr.wkTop1, exprOpW_renameM, *]; try omega)
 
 theorem exprLitW_compilePureExpr {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
     (M : PureMacroBundle O₁ O₂ I₁ I₂) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
       exprLitW (compilePureExpr M e) =
-        exprLitW e + exprOpW (fun o => exprLitW (M.opMacro o)) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op o a => by
-      dsimp only [compilePureExpr, exprLitW, exprOpW, Expr.wkTop1]
-      rw [exprLitW_renameM, exprLitW_compilePureExpr M a]; omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a => by
-      dsimp only [compilePureExpr, exprLitW, exprOpW]; rw [exprLitW_compilePureExpr M a]; omega
-  | _, _, .not a | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a
-  | _, _, .len a | _, _, .tconst a => by
-      dsimp only [compilePureExpr, exprLitW, exprOpW]; rw [exprLitW_compilePureExpr M a]
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [compilePureExpr, exprLitW, exprOpW]
-      rw [exprLitW_compilePureExpr M a, exprLitW_compilePureExpr M b]; omega
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [compilePureExpr, exprLitW, exprOpW]
-      rw [exprLitW_compilePureExpr M a, exprLitW_compilePureExpr M b, exprLitW_compilePureExpr M c]
-      omega
+        exprLitW e + exprOpW (fun o => exprLitW (M.opMacro o)) e := by
+  intro _ _ e
+  induction e <;> (simp only [compilePureExpr, exprLitW, exprOpW, Expr.wkTop1, exprLitW_renameM, *]; try omega)
 
 theorem compOpW_compilePureComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
@@ -2347,30 +1545,10 @@ theorem compOpW_compilePureComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops 
     (hQ : ∀ g, compOpW opW₂ (M.queryMacro g) = 0) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t),
       compOpW opW₂ (compilePureComp M c) =
-        compOpW (fun o => exprOpW opW₂ (M.opMacro o)) c
-  | _, _, .ret e => exprOpW_compilePureExpr M opW₂ e
-  | _, _, .sample s e => by
-      dsimp only [compilePureComp, compOpW, compWkTop1]
-      rw [compOpW_renameM, hS s, exprOpW_compilePureExpr]; omega
-  | _, _, .query g e => by
-      dsimp only [compilePureComp, compOpW, compWkTop1]
-      rw [compOpW_renameM, hQ g, exprOpW_compilePureExpr]; omega
-  | _, _, .bind c k => by
-      dsimp only [compilePureComp, compOpW]
-      rw [compOpW_compilePureComp M opW₂ hS hQ c, compOpW_compilePureComp M opW₂ hS hQ k]
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      dsimp only [compilePureComp, compOpW]
-      rw [exprOpW_compilePureExpr, compOpW_compilePureComp M opW₂ hS hQ c,
-        compOpW_compilePureComp M opW₂ hS hQ d]
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [compilePureComp, compOpW]
-      rw [exprOpW_compilePureExpr, compOpW_compilePureComp M opW₂ hS hQ b]
-  | _, _, .consumeFirstM _ l p mk => by
-      dsimp only [compilePureComp, compOpW]
-      rw [exprOpW_compilePureExpr, compOpW_compilePureComp M opW₂ hS hQ p, exprOpW_compilePureExpr]
-  | _, _, .foldM _ l z f => by
-      dsimp only [compilePureComp, compOpW]
-      rw [exprOpW_compilePureExpr, exprOpW_compilePureExpr, compOpW_compilePureComp M opW₂ hS hQ f]
+        compOpW (fun o => exprOpW opW₂ (M.opMacro o)) c := by
+  intro _ _ c
+  induction c <;> (simp only [compilePureComp, compOpW, compWkTop1, compOpW_renameM,
+    exprOpW_compilePureExpr, *]; try omega)
 
 theorem compLitW_compilePureComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
@@ -2379,86 +1557,28 @@ theorem compLitW_compilePureComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops
     (hQ : ∀ g, compLitW (M.queryMacro g) = 0) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t),
       compLitW (compilePureComp M c) =
-        compLitW c + compOpW (fun o => exprLitW (M.opMacro o)) c
-  | _, _, .ret e => exprLitW_compilePureExpr M e
-  | _, _, .sample s e => by
-      dsimp only [compilePureComp, compLitW, compOpW, compWkTop1]
-      rw [compLitW_renameM', hS s, exprLitW_compilePureExpr]; omega
-  | _, _, .query g e => by
-      dsimp only [compilePureComp, compLitW, compOpW, compWkTop1]
-      rw [compLitW_renameM', hQ g, exprLitW_compilePureExpr]; omega
-  | _, _, .bind c k => by
-      dsimp only [compilePureComp, compLitW, compOpW]
-      rw [compLitW_compilePureComp M hS hQ c, compLitW_compilePureComp M hS hQ k]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      dsimp only [compilePureComp, compLitW, compOpW]
-      rw [exprLitW_compilePureExpr, compLitW_compilePureComp M hS hQ c,
-        compLitW_compilePureComp M hS hQ d]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [compilePureComp, compLitW, compOpW]
-      rw [exprLitW_compilePureExpr, compLitW_compilePureComp M hS hQ b]; omega
-  | _, _, .consumeFirstM _ l p mk => by
-      dsimp only [compilePureComp, compLitW, compOpW]
-      rw [exprLitW_compilePureExpr, compLitW_compilePureComp M hS hQ p, exprLitW_compilePureExpr]
-      omega
-  | _, _, .foldM _ l z f => by
-      dsimp only [compilePureComp, compLitW, compOpW]
-      rw [exprLitW_compilePureExpr, exprLitW_compilePureExpr, compLitW_compilePureComp M hS hQ f]
-      omega
+        compLitW c + compOpW (fun o => exprLitW (M.opMacro o)) c := by
+  intro _ _ c
+  induction c <;> (simp only [compilePureComp, compLitW, compOpW, compWkTop1, compLitW_renameM',
+    exprLitW_compilePureExpr, *]; try omega)
 
 theorem exprOpW_compilePureAuxExpr {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
     (M : PureAuxBundle S₁ S₂ O₁ O₂ I₁ I₂ auxT) (opW₂ : O₂.Op → ℕ) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
       exprOpW opW₂ (compilePureAuxExpr M e) =
-        exprOpW (fun o => exprOpW opW₂ (M.opMacro o)) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op o a => by
-      dsimp only [compilePureAuxExpr, exprOpW, callPureMacroAux]
-      rw [exprOpW_renameM, exprOpW_compilePureAuxExpr M opW₂ a]; omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by
-      dsimp only [compilePureAuxExpr, exprOpW]; rw [exprOpW_compilePureAuxExpr M opW₂ a]
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [compilePureAuxExpr, exprOpW]
-      rw [exprOpW_compilePureAuxExpr M opW₂ a, exprOpW_compilePureAuxExpr M opW₂ b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [compilePureAuxExpr, exprOpW]
-      rw [exprOpW_compilePureAuxExpr M opW₂ a, exprOpW_compilePureAuxExpr M opW₂ b,
-        exprOpW_compilePureAuxExpr M opW₂ c]
+        exprOpW (fun o => exprOpW opW₂ (M.opMacro o)) e := by
+  intro _ _ e
+  induction e <;> (simp only [compilePureAuxExpr, exprOpW, callPureMacroAux, exprOpW_renameM, *]; try omega)
 
 theorem exprLitW_compilePureAuxExpr {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
     (M : PureAuxBundle S₁ S₂ O₁ O₂ I₁ I₂ auxT) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
       exprLitW (compilePureAuxExpr M e) =
-        exprLitW e + exprOpW (fun o => exprLitW (M.opMacro o)) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op o a => by
-      dsimp only [compilePureAuxExpr, exprLitW, exprOpW, callPureMacroAux]
-      rw [exprLitW_renameM, exprLitW_compilePureAuxExpr M a]; omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a => by
-      dsimp only [compilePureAuxExpr, exprLitW, exprOpW]; rw [exprLitW_compilePureAuxExpr M a]; omega
-  | _, _, .not a | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a
-  | _, _, .len a | _, _, .tconst a => by
-      dsimp only [compilePureAuxExpr, exprLitW, exprOpW]; rw [exprLitW_compilePureAuxExpr M a]
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [compilePureAuxExpr, exprLitW, exprOpW]
-      rw [exprLitW_compilePureAuxExpr M a, exprLitW_compilePureAuxExpr M b]; omega
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [compilePureAuxExpr, exprLitW, exprOpW]
-      rw [exprLitW_compilePureAuxExpr M a, exprLitW_compilePureAuxExpr M b,
-        exprLitW_compilePureAuxExpr M c]
-      omega
+        exprLitW e + exprOpW (fun o => exprLitW (M.opMacro o)) e := by
+  intro _ _ e
+  induction e <;> (simp only [compilePureAuxExpr, exprLitW, exprOpW, callPureMacroAux, exprLitW_renameM, *]; try omega)
 
 theorem compOpW_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -2467,32 +1587,10 @@ theorem compOpW_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : O
     (hQ : ∀ g, compOpW opW₂ (M.queryMacro g) = 0) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t),
       compOpW opW₂ (compilePureAuxComp M c) =
-        compOpW (fun o => exprOpW opW₂ (M.opMacro o)) c
-  | _, _, .ret e => exprOpW_compilePureAuxExpr M opW₂ e
-  | _, _, .sample s e => by
-      dsimp only [compilePureAuxComp, compOpW, callMacroAux]
-      rw [compOpW_renameM, hS s, exprOpW_compilePureAuxExpr]; omega
-  | _, _, .query g e => by
-      dsimp only [compilePureAuxComp, compOpW, callMacroAux]
-      rw [compOpW_renameM, hQ g, exprOpW_compilePureAuxExpr]; omega
-  | _, _, .bind c k => by
-      dsimp only [compilePureAuxComp, compOpW]
-      rw [compOpW_compilePureAuxComp M opW₂ hS hQ c, compOpW_compilePureAuxComp M opW₂ hS hQ k]
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      dsimp only [compilePureAuxComp, compOpW]
-      rw [exprOpW_compilePureAuxExpr, compOpW_compilePureAuxComp M opW₂ hS hQ c,
-        compOpW_compilePureAuxComp M opW₂ hS hQ d]
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [compilePureAuxComp, compOpW]
-      rw [exprOpW_compilePureAuxExpr, compOpW_compilePureAuxComp M opW₂ hS hQ b]
-  | _, _, .consumeFirstM _ l p mk => by
-      dsimp only [compilePureAuxComp, compOpW]
-      rw [exprOpW_compilePureAuxExpr, compOpW_compilePureAuxComp M opW₂ hS hQ p,
-        exprOpW_compilePureAuxExpr]
-  | _, _, .foldM _ l z f => by
-      dsimp only [compilePureAuxComp, compOpW]
-      rw [exprOpW_compilePureAuxExpr, exprOpW_compilePureAuxExpr,
-        compOpW_compilePureAuxComp M opW₂ hS hQ f]
+        compOpW (fun o => exprOpW opW₂ (M.opMacro o)) c := by
+  intro _ _ c
+  induction c <;> (simp only [compilePureAuxComp, compOpW, callMacroAux, compOpW_renameM,
+    exprOpW_compilePureAuxExpr, *]; try omega)
 
 theorem compLitW_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -2501,34 +1599,10 @@ theorem compLitW_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : 
     (hQ : ∀ g, compLitW (M.queryMacro g) = 0) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t),
       compLitW (compilePureAuxComp M c) =
-        compLitW c + compOpW (fun o => exprLitW (M.opMacro o)) c
-  | _, _, .ret e => exprLitW_compilePureAuxExpr M e
-  | _, _, .sample s e => by
-      dsimp only [compilePureAuxComp, compLitW, compOpW, callMacroAux]
-      rw [compLitW_renameM', hS s, exprLitW_compilePureAuxExpr]; omega
-  | _, _, .query g e => by
-      dsimp only [compilePureAuxComp, compLitW, compOpW, callMacroAux]
-      rw [compLitW_renameM', hQ g, exprLitW_compilePureAuxExpr]; omega
-  | _, _, .bind c k => by
-      dsimp only [compilePureAuxComp, compLitW, compOpW]
-      rw [compLitW_compilePureAuxComp M hS hQ c, compLitW_compilePureAuxComp M hS hQ k]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      dsimp only [compilePureAuxComp, compLitW, compOpW]
-      rw [exprLitW_compilePureAuxExpr, compLitW_compilePureAuxComp M hS hQ c,
-        compLitW_compilePureAuxComp M hS hQ d]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [compilePureAuxComp, compLitW, compOpW]
-      rw [exprLitW_compilePureAuxExpr, compLitW_compilePureAuxComp M hS hQ b]; omega
-  | _, _, .consumeFirstM _ l p mk => by
-      dsimp only [compilePureAuxComp, compLitW, compOpW]
-      rw [exprLitW_compilePureAuxExpr, compLitW_compilePureAuxComp M hS hQ p,
-        exprLitW_compilePureAuxExpr]
-      omega
-  | _, _, .foldM _ l z f => by
-      dsimp only [compilePureAuxComp, compLitW, compOpW]
-      rw [exprLitW_compilePureAuxExpr, exprLitW_compilePureAuxExpr,
-        compLitW_compilePureAuxComp M hS hQ f]
-      omega
+        compLitW c + compOpW (fun o => exprLitW (M.opMacro o)) c := by
+  intro _ _ c
+  induction c <;> (simp only [compilePureAuxComp, compLitW, compOpW, callMacroAux, compLitW_renameM',
+    exprLitW_compilePureAuxExpr, *]; try omega)
 
 /-! ### §4.4 `liftE` / `liftC` Transfers (Zero Overhead on `qFree` Subexpressions!) -/
 
@@ -2619,96 +1693,29 @@ theorem tightCompLen_liftE_le {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleS
     (hPost : TblPostLen6 tbl opL) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t),
       tightCompLen opL sL qL (liftE I E tbl stbl e) ≤
-        liftExprLen tbl opL (fun g => qL (.inl g)) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => by
-      dsimp only [liftE, liftExprLen, qFree, ↓reduceIte, tightCompLen]; exact le_rfl
-  | Γ, _, .op o a => by
-      have iha := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost a
-      by_cases his : (tbl o).isSome = true
-      · have hp := hPost o his
-        have hpe := tightExprLen_postE opL ((tbl o).get his) (Γ := Γ)
-        have hqf : qFree tbl (.op o a) = false := by simp [qFree, his]
-        dsimp only [liftE, liftExprLen]
-        simp only [his, hqf, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, tightCompLen, tightExprLen]
-        change tightCompLen opL sL qL (liftE I E tbl stbl a) +
-            (6 + qL (.inl ⟨o, his⟩) + tightExprLen opL (((tbl o).get his).postE Γ) + 6) + 6 ≤
-          liftExprLen tbl opL (fun g => qL (.inl g)) a + qL (.inl ⟨o, his⟩) + 24
-        omega
-      · have hnot : (tbl o).isSome = false := Bool.eq_false_iff.mpr his
-        have hqf : qFree tbl (.op o a) = qFree tbl a := by
-          dsimp only [qFree]; cases ho : tbl o <;> simp_all
-        cases ha : qFree tbl a with
-        | true =>
-          dsimp only [liftE, guardQ, liftExprLen]
-          simp only [hnot, hqf, ha, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, tightCompLen]
-          exact le_rfl
-        | false =>
-          dsimp only [liftE, guardQ, liftExprLen]
-          simp only [hnot, hqf, ha, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, tightCompLen,
-            tightExprLen]
-          omega
-  | _, _, .mulK k a | _, _, .divK k a | _, _, .modK k a => by
-      have iha := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost a
-      dsimp only [liftE, guardQ, liftExprLen]
-      split_ifs <;> simp only [tightCompLen, tightExprLen] at * <;> omega
-  | _, _, .not a | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a
-  | _, _, .len a | _, _, .tconst a => by
-      have iha := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost a
-      dsimp only [liftE, guardQ, liftExprLen]
-      split_ifs <;> simp only [tightCompLen, tightExprLen] at * <;> omega
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .tget a b => by
-      have iha := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost a
-      have ihb := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost b
-      dsimp only [liftE, guardQ, liftExprLen]
-      split_ifs <;>
-        simp only [tightCompLen, tightExprLen, Comp.wk1, tightCompLen_renameM] at * <;> omega
-  | _, _, .appendL _ a b => by
-      have iha := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost a
-      have ihb := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost b
-      dsimp only [liftE, guardQ, liftExprLen]
-      split_ifs <;>
-        simp only [tightCompLen, tightExprLen, Comp.wk1, tightCompLen_renameM] at * <;> omega
-  | _, _, .letE a b => by
-      have iha := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost a
-      have ihb := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost b
-      dsimp only [liftE, guardQ, liftExprLen]
-      split_ifs <;> simp only [tightCompLen, tightExprLen] at * <;> omega
-  | _, _, .ite c a b => by
-      have ihc := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost c
-      have iha := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost a
-      have ihb := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost b
-      dsimp only [liftE, guardQ, liftExprLen]
-      split_ifs <;>
-        simp only [tightCompLen, tightExprLen, Comp.wk1, tightCompLen_renameM] at * <;> omega
-  | _, _, .caseOpt e n s | _, _, .caseSum e n s => by
-      have ihe := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost e
-      have ihn := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost n
-      have ihs := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost s
-      dsimp only [liftE, guardQ, liftExprLen]
-      split_ifs <;>
-        simp only [tightCompLen, tightExprLen, Comp.wk1, tightCompLen_renameM] at * <;> omega
-  | _, _, .findB _ l q | _, _, .anyB _ l q | _, _, .mapB _ l q => by
-      have ihl := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost l
-      have ihq := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost q
-      dsimp only [liftE, guardQ, liftExprLen]
-      split_ifs <;>
-        simp only [tightCompLen, tightExprLen, tightCompLen_renameM] at * <;> omega
-  | _, _, .foldrB _ l z f => by
-      have ihl := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost l
-      have ihz := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost z
-      have ihf := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost f
-      dsimp only [liftE, guardQ, liftExprLen]
-      split_ifs <;>
-        simp only [tightCompLen, tightExprLen, Comp.wk2, tightCompLen_renameM] at * <;> omega
-  | _, _, .tset m i a => by
-      have ihm := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost m
-      have ihi := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost i
-      have iha := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost a
-      dsimp only [liftE, guardQ, liftExprLen]
-      split_ifs <;>
-        simp only [tightCompLen, tightExprLen, Comp.wk1, Comp.wk2, tightCompLen_renameM] at * <;>
-        omega
+        liftExprLen tbl opL (fun g => qL (.inl g)) e := by
+  intro _ _ e
+  induction e with
+  | @op Γ o a iha =>
+    by_cases his : (tbl o).isSome = true
+    · have hp := hPost o his
+      have hpe := tightExprLen_postE opL ((tbl o).get his) (Γ := Γ)
+      have hqf : qFree tbl (.op o a) = false := by simp [qFree, his]
+      dsimp only [liftE, liftExprLen]
+      simp only [his, hqf, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, tightCompLen, tightExprLen]
+      change tightCompLen opL sL qL (liftE I E tbl stbl a) +
+          (6 + qL (.inl ⟨o, his⟩) + tightExprLen opL (((tbl o).get his).postE Γ) + 6) + 6 ≤
+        liftExprLen tbl opL (fun g => qL (.inl g)) a + qL (.inl ⟨o, his⟩) + 24
+      omega
+    · have hnot : (tbl o).isSome = false := Bool.eq_false_iff.mpr his
+      have hqf : qFree tbl (.op o a) = qFree tbl a := by dsimp only [qFree]; cases ho : tbl o <;> simp_all
+      cases ha : qFree tbl a <;>
+        (dsimp only [liftE, guardQ, liftExprLen]
+         simp only [hnot, hqf, ha, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, tightCompLen, tightExprLen] at *; omega)
+  | _ =>
+    dsimp only [liftE, guardQ, liftExprLen]
+    (try split_ifs) <;>
+      (try simp only [qFree, tightCompLen, tightExprLen, Comp.wk1, Comp.wk2, tightCompLen_renameM] at *) <;> omega
 
 /-- Exact post-lift computation length upper bound computed directly on a pre-lift `Comp` (adds `0`
 on every `qFree tbl` argument expression). -/
@@ -2759,326 +1766,155 @@ theorem tightCompLen_liftC_le {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleS
     (stbl : SampQTbl I T') (opL : O.Op → ℕ) (sL : ℕ) (qL : (withOpQ I E tbl stbl).Tag → ℕ)
     (hPost : TblPostLen6 tbl opL) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      tightCompLen opL sL qL (liftC I E tbl stbl c) ≤ liftCompLen I E tbl stbl opL sL qL c
-  | _, _, .ret e => tightCompLen_liftE_le I E tbl stbl opL sL qL hPost e
-  | _, _, .bind c k => by
-      have := tightCompLen_liftC_le I E tbl stbl opL sL qL hPost c
-      have := tightCompLen_liftC_le I E tbl stbl opL sL qL hPost k
-      dsimp only [liftC, liftCompLen, tightCompLen]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have hb := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost b
-      have hc := tightCompLen_liftC_le I E tbl stbl opL sL qL hPost c
-      have hd := tightCompLen_liftC_le I E tbl stbl opL sL qL hPost d
-      dsimp only [liftC, liftCompLen]
-      cases hq : qFree tbl b with
-      | true =>
-        have hle := liftExprLen_of_qFree tbl opL (fun g => qL (.inl g)) b hq
-        simp only [↓reduceIte, tightCompLen]; omega
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte, tightCompLen, tightExprLen, Comp.wk1,
-          tightCompLen_renameM] at *; omega
-  | _, _, .sample s e => by
-      have he := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost e
-      dsimp only [liftC, liftCompLen]
-      by_cases hs : (stbl s).isSome = true
-      · cases hq : qFree tbl e with
-        | true =>
-          have hle := liftExprLen_of_qFree tbl opL (fun g => qL (.inl g)) e hq
-          simp only [hs, ↓reduceDIte, ↓reduceIte]
-          rw [hle]
-          change tightExprLen opL e + qL (.inr (.inl ⟨s, hs⟩)) ≤
-            tightExprLen opL e + qL (.inr (.inl ⟨s, hs⟩)) + 0
-          omega
-        | false =>
-          simp only [hs, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte] at *
-          dsimp only [tightCompLen, tightExprLen] at *; omega
-      · have hns : (stbl s).isSome = false := Bool.eq_false_iff.mpr hs
-        cases hq : qFree tbl e with
-        | true =>
-          have hle := liftExprLen_of_qFree tbl opL (fun g => qL (.inl g)) e hq
-          simp only [hns, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]
-          rw [hle]
-          change tightExprLen opL e + sL ≤ tightExprLen opL e + sL + 0
-          omega
-        | false =>
-          simp only [hns, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte] at *
-          dsimp only [tightCompLen, tightExprLen] at *; omega
-  | _, _, .query g e => by
-      have he := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost e
-      dsimp only [liftC, liftCompLen]
-      cases hq : qFree tbl e with
-      | true =>
-        have hle := liftExprLen_of_qFree tbl opL (fun g => qL (.inl g)) e hq
-        simp only [↓reduceIte]
-        rw [hle]
-        change tightExprLen opL e + qL (.inr (.inr g)) ≤ tightExprLen opL e + qL (.inr (.inr g)) + 0
-        omega
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte] at *
-        dsimp only [tightCompLen, tightExprLen] at *; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have he := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost e
-      have hb := tightCompLen_liftC_le I E tbl stbl opL sL qL hPost b
-      dsimp only [liftC, liftCompLen]
-      cases hq : qFree tbl e with
-      | true =>
-        have hle := liftExprLen_of_qFree tbl opL (fun g => qL (.inl g)) e hq
-        simp only [↓reduceIte, tightCompLen]; omega
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte, tightCompLen, tightExprLen,
-          tightCompLen_renameM] at *; omega
-  | _, _, .consumeFirstM _ l p mk => by
-      have hl := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost l
-      have hp := tightCompLen_liftC_le I E tbl stbl opL sL qL hPost p
-      have hmk := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost mk
-      dsimp only [liftC, liftCompLen]
-      cases hq : (qFree tbl l && qFree tbl mk) with
-      | true =>
-        obtain ⟨hql, hqmk⟩ := Bool.and_eq_true_iff.mp hq
-        have hl' := liftExprLen_of_qFree tbl opL (fun g => qL (.inl g)) l hql
-        have hmk' := liftExprLen_of_qFree tbl opL (fun g => qL (.inl g)) mk hqmk
-        simp only [↓reduceIte, tightCompLen]; omega
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte, tightCompLen, tightExprLen,
-          tightCompLen_renameM] at *; omega
-  | _, _, .foldM _ l z f => by
-      have hl := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost l
-      have hz := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost z
-      have hf := tightCompLen_liftC_le I E tbl stbl opL sL qL hPost f
-      dsimp only [liftC, liftCompLen]
-      cases hq : (qFree tbl l && qFree tbl z) with
-      | true =>
-        obtain ⟨hql, hqz⟩ := Bool.and_eq_true_iff.mp hq
-        have hl' := liftExprLen_of_qFree tbl opL (fun g => qL (.inl g)) l hql
-        have hz' := liftExprLen_of_qFree tbl opL (fun g => qL (.inl g)) z hqz
-        simp only [↓reduceIte, tightCompLen]; omega
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte, tightCompLen, tightExprLen, Comp.wk1,
-          tightCompLen_renameM] at *; omega
+      tightCompLen opL sL qL (liftC I E tbl stbl c) ≤ liftCompLen I E tbl stbl opL sL qL c := by
+  intro _ _ c
+  induction c with
+  | ret e => exact tightCompLen_liftE_le I E tbl stbl opL sL qL hPost e
+  | bind => dsimp only [liftC, liftCompLen, tightCompLen]; omega
+  | consumeFirstM _ l _ mk =>
+    have := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost l
+    have := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost mk
+    dsimp only [liftC, liftCompLen]; split_ifs with hq
+    · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hq
+      rw [liftExprLen_of_qFree _ _ _ _ h1, liftExprLen_of_qFree _ _ _ _ h2]; dsimp only [tightCompLen]; omega
+    · simp only [tightCompLen, tightExprLen, tightCompLen_renameM] at *; omega
+  | foldM _ l z =>
+    have := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost l
+    have := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost z
+    dsimp only [liftC, liftCompLen]; split_ifs with hq
+    · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp hq
+      rw [liftExprLen_of_qFree _ _ _ _ h1, liftExprLen_of_qFree _ _ _ _ h2]; dsimp only [tightCompLen]; omega
+    · simp only [tightCompLen, tightExprLen, Comp.wk1, tightCompLen_renameM] at *; omega
+  | sample s e =>
+    have := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost e
+    dsimp only [liftC, liftCompLen]
+    by_cases hs : (stbl s).isSome = true <;> cases hq : qFree tbl e
+    · simp only [hs, hq, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, tightCompLen, tightExprLen] at *; omega
+    · rw [liftExprLen_of_qFree tbl opL (fun g => qL (.inl g)) e hq]
+      simp only [hs, ↓reduceDIte, ↓reduceIte, tightCompLen]; exact le_rfl
+    · simp only [hs, hq, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, tightCompLen, tightExprLen] at *; omega
+    · rw [liftExprLen_of_qFree tbl opL (fun g => qL (.inl g)) e hq]
+      simp only [hs, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, tightCompLen]; exact le_rfl
+  | query g e =>
+    have := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost e
+    dsimp only [liftC, liftCompLen]
+    cases hq : qFree tbl e
+    · simp only [hq, Bool.false_eq_true, ↓reduceIte, tightCompLen, tightExprLen] at *; omega
+    · rw [liftExprLen_of_qFree tbl opL (fun g => qL (.inl g)) e hq]
+      simp only [↓reduceIte, tightCompLen]; exact le_rfl
+  | _ =>
+    have := tightCompLen_liftE_le I E tbl stbl opL sL qL hPost ‹Expr _ _ _›
+    dsimp only [liftC, liftCompLen]
+    cases hq : qFree tbl ‹Expr _ _ _› with
+    | true =>
+      have := liftExprLen_of_qFree tbl opL (fun g => qL (.inl g)) ‹Expr _ _ _› hq
+      simp only [hq, ↓reduceIte, tightCompLen] at *; omega
+    | false =>
+      simp only [hq, Bool.false_eq_true, ↓reduceIte, tightCompLen, tightExprLen, Comp.wk1, tightCompLen_renameM] at *; omega
 
 theorem compOpW_liftE_le {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι}
     {T' : OracleSpec ι'} (I : Iface S T) (E : TEmbed T T') (tbl : OpQTbl O T')
     (stbl : SampQTbl I T') (opW : O.Op → ℕ) (hPost : TblPostOpW0 tbl opW) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t),
-      compOpW opW (liftE I E tbl stbl e) ≤ exprOpW opW e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | Γ, _, .op o a => by
-      have iha := compOpW_liftE_le I E tbl stbl opW hPost a
-      by_cases his : (tbl o).isSome = true
-      · have hp := hPost o his
-        have hpe := exprOpW_postE opW ((tbl o).get his) (Γ := Γ)
-        dsimp only [liftE]
-        simp only [his, ↓reduceDIte, compOpW, exprOpW]
-        change compOpW opW (liftE I E tbl stbl a) +
-            (0 + exprOpW opW (((tbl o).get his).postE Γ)) ≤ opW o + exprOpW opW a
-        omega
-      · have hnot : (tbl o).isSome = false := Bool.eq_false_iff.mpr his
-        dsimp only [liftE]
-        simp only [hnot, Bool.false_eq_true, ↓reduceDIte, guardQ]
-        split_ifs <;> simp only [compOpW, exprOpW] at * <;> omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => by
-      have iha := compOpW_liftE_le I E tbl stbl opW hPost a
-      dsimp only [liftE, guardQ]
+      compOpW opW (liftE I E tbl stbl e) ≤ exprOpW opW e := by
+  intro _ _ e
+  induction e with
+  | @op Γ o a iha =>
+    by_cases his : (tbl o).isSome = true
+    · have hp := hPost o his
+      have hpe := exprOpW_postE opW ((tbl o).get his) (Γ := Γ)
+      dsimp only [liftE]; simp only [his, ↓reduceDIte, compOpW, exprOpW]
+      change compOpW opW (liftE I E tbl stbl a) + (0 + exprOpW opW (((tbl o).get his).postE Γ)) ≤ opW o + exprOpW opW a
+      omega
+    · have hnot : (tbl o).isSome = false := Bool.eq_false_iff.mpr his
+      dsimp only [liftE]; simp only [hnot, Bool.false_eq_true, ↓reduceDIte, guardQ]
       split_ifs <;> simp only [compOpW, exprOpW] at * <;> omega
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      have iha := compOpW_liftE_le I E tbl stbl opW hPost a
-      have ihb := compOpW_liftE_le I E tbl stbl opW hPost b
-      dsimp only [liftE, guardQ]
-      split_ifs <;>
-        simp only [compOpW, exprOpW, Comp.wk1, compOpW_renameM] at * <;> omega
-  | _, _, .ite c a b | _, _, .caseOpt c a b | _, _, .caseSum c a b | _, _, .foldrB _ c a b
-  | _, _, .tset c a b => by
-      have ihc := compOpW_liftE_le I E tbl stbl opW hPost c
-      have iha := compOpW_liftE_le I E tbl stbl opW hPost a
-      have ihb := compOpW_liftE_le I E tbl stbl opW hPost b
-      dsimp only [liftE, guardQ]
-      split_ifs <;>
-        simp only [compOpW, exprOpW, Comp.wk1, Comp.wk2, compOpW_renameM] at * <;> omega
+  | _ =>
+    dsimp only [liftE, guardQ]
+    (try split_ifs) <;> (try simp only [compOpW, exprOpW, Comp.wk1, Comp.wk2, compOpW_renameM] at *) <;> omega
 
 theorem compOpW_liftC_le {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι}
     {T' : OracleSpec ι'} (I : Iface S T) (E : TEmbed T T') (tbl : OpQTbl O T')
     (stbl : SampQTbl I T') (opW : O.Op → ℕ) (hPost : TblPostOpW0 tbl opW) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      compOpW opW (liftC I E tbl stbl c) ≤ compOpW opW c
-  | _, _, .ret e => compOpW_liftE_le I E tbl stbl opW hPost e
-  | _, _, .bind c k => by
-      have := compOpW_liftC_le I E tbl stbl opW hPost c
-      have := compOpW_liftC_le I E tbl stbl opW hPost k
-      dsimp only [liftC, compOpW]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have hb := compOpW_liftE_le I E tbl stbl opW hPost b
-      have hc := compOpW_liftC_le I E tbl stbl opW hPost c
-      have hd := compOpW_liftC_le I E tbl stbl opW hPost d
-      dsimp only [liftC]
-      cases hq : qFree tbl b <;>
-        (simp only [Bool.false_eq_true, ↓reduceIte, compOpW, exprOpW, Comp.wk1, compOpW_renameM] at *;
-         omega)
-  | _, _, .sample s e => by
-      have he := compOpW_liftE_le I E tbl stbl opW hPost e
-      dsimp only [liftC]
-      by_cases hs : (stbl s).isSome = true
-      · cases hq : qFree tbl e with
-        | true => simp only [hs, ↓reduceDIte, ↓reduceIte]; exact le_rfl
-        | false =>
-          simp only [hs, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte] at *
-          dsimp only [compOpW, exprOpW] at *; omega
-      · have hns : (stbl s).isSome = false := Bool.eq_false_iff.mpr hs
-        cases hq : qFree tbl e with
-        | true => simp only [hns, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]; exact le_rfl
-        | false =>
-          simp only [hns, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte] at *
-          dsimp only [compOpW, exprOpW] at *; omega
-  | _, _, .query g e => by
-      have he := compOpW_liftE_le I E tbl stbl opW hPost e
-      dsimp only [liftC]
-      cases hq : qFree tbl e with
-      | true => simp only [↓reduceIte]; exact le_rfl
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte] at *
-        dsimp only [compOpW, exprOpW] at *; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have he := compOpW_liftE_le I E tbl stbl opW hPost e
-      have hb := compOpW_liftC_le I E tbl stbl opW hPost b
-      dsimp only [liftC]
-      cases hq : qFree tbl e <;>
-        (simp only [Bool.false_eq_true, ↓reduceIte, compOpW, exprOpW, compOpW_renameM] at *; omega)
-  | _, _, .consumeFirstM _ l p mk => by
-      have hl := compOpW_liftE_le I E tbl stbl opW hPost l
-      have hp := compOpW_liftC_le I E tbl stbl opW hPost p
-      have hmk := compOpW_liftE_le I E tbl stbl opW hPost mk
-      dsimp only [liftC]
-      cases hq : (qFree tbl l && qFree tbl mk) <;>
-        (simp only [Bool.false_eq_true, ↓reduceIte, compOpW, exprOpW, compOpW_renameM] at *; omega)
-  | _, _, .foldM _ l z f => by
-      have hl := compOpW_liftE_le I E tbl stbl opW hPost l
-      have hz := compOpW_liftE_le I E tbl stbl opW hPost z
-      have hf := compOpW_liftC_le I E tbl stbl opW hPost f
-      dsimp only [liftC]
-      cases hq : (qFree tbl l && qFree tbl z) <;>
-        (simp only [Bool.false_eq_true, ↓reduceIte, compOpW, exprOpW, Comp.wk1, compOpW_renameM] at *;
-         omega)
+      compOpW opW (liftC I E tbl stbl c) ≤ compOpW opW c := by
+  intro _ _ c
+  induction c with
+  | ret e => exact compOpW_liftE_le I E tbl stbl opW hPost e
+  | bind => dsimp only [liftC, compOpW]; omega
+  | consumeFirstM _ l _ mk =>
+    have := compOpW_liftE_le I E tbl stbl opW hPost l
+    have := compOpW_liftE_le I E tbl stbl opW hPost mk
+    dsimp only [liftC]; split_ifs <;> simp only [compOpW, exprOpW, compOpW_renameM] at * <;> omega
+  | foldM _ l z =>
+    have := compOpW_liftE_le I E tbl stbl opW hPost l
+    have := compOpW_liftE_le I E tbl stbl opW hPost z
+    dsimp only [liftC]; split_ifs <;> simp only [compOpW, exprOpW, Comp.wk1, compOpW_renameM] at * <;> omega
+  | sample s e =>
+    have := compOpW_liftE_le I E tbl stbl opW hPost e
+    dsimp only [liftC]
+    by_cases hs : (stbl s).isSome = true <;> cases hq : qFree tbl e <;>
+      (simp only [hs, hq, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, compOpW] at *; first | exact le_rfl | (dsimp only [exprOpW]; omega))
+  | query g e =>
+    have := compOpW_liftE_le I E tbl stbl opW hPost e
+    dsimp only [liftC]
+    cases hq : qFree tbl e <;>
+      (simp only [hq, Bool.false_eq_true, ↓reduceIte, compOpW] at *; first | exact le_rfl | (dsimp only [exprOpW]; omega))
+  | _ =>
+    have := compOpW_liftE_le I E tbl stbl opW hPost ‹Expr _ _ _›
+    dsimp only [liftC]; split_ifs <;> simp only [compOpW, exprOpW, Comp.wk1, compOpW_renameM] at * <;> omega
 
 theorem compLitW_liftE_le {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι}
     {T' : OracleSpec ι'} (I : Iface S T) (E : TEmbed T T') (tbl : OpQTbl O T')
     (stbl : SampQTbl I T') (hPost : TblPostLitW0 tbl) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t),
-      compLitW (liftE I E tbl stbl e) ≤ 2 * exprLitW e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => by
-      simp [liftE, compLitW, exprLitW]
-  | Γ, _, .op o a => by
-      have iha := compLitW_liftE_le I E tbl stbl hPost a
-      by_cases his : (tbl o).isSome = true
-      · have hp := hPost o his
-        have hpe := exprLitW_postE ((tbl o).get his) (Γ := Γ)
-        dsimp only [liftE]
-        simp only [his, ↓reduceDIte, compLitW, exprLitW]
-        change compLitW (liftE I E tbl stbl a) +
-            (0 + exprLitW (((tbl o).get his).postE Γ)) ≤ 2 * exprLitW a
-        omega
-      · have hnot : (tbl o).isSome = false := Bool.eq_false_iff.mpr his
-        dsimp only [liftE]
-        simp only [hnot, Bool.false_eq_true, ↓reduceDIte, guardQ]
-        split_ifs <;> simp only [compLitW, exprLitW] at * <;> omega
-  | _, _, .mulK k a | _, _, .divK k a | _, _, .modK k a => by
-      have iha := compLitW_liftE_le I E tbl stbl hPost a
-      dsimp only [liftE, guardQ]
+      compLitW (liftE I E tbl stbl e) ≤ 2 * exprLitW e := by
+  intro _ _ e
+  induction e with
+  | @op Γ o a iha =>
+    by_cases his : (tbl o).isSome = true
+    · have hp := hPost o his
+      have hpe := exprLitW_postE ((tbl o).get his) (Γ := Γ)
+      dsimp only [liftE]; simp only [his, ↓reduceDIte, compLitW, exprLitW]
+      change compLitW (liftE I E tbl stbl a) + (0 + exprLitW (((tbl o).get his).postE Γ)) ≤ 2 * exprLitW a
+      omega
+    · have hnot : (tbl o).isSome = false := Bool.eq_false_iff.mpr his
+      dsimp only [liftE]; simp only [hnot, Bool.false_eq_true, ↓reduceDIte, guardQ]
       split_ifs <;> simp only [compLitW, exprLitW] at * <;> omega
-  | _, _, .not a | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a
-  | _, _, .len a | _, _, .tconst a => by
-      have iha := compLitW_liftE_le I E tbl stbl hPost a
-      dsimp only [liftE, guardQ]
-      split_ifs <;> simp only [compLitW, exprLitW] at * <;> omega
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      have iha := compLitW_liftE_le I E tbl stbl hPost a
-      have ihb := compLitW_liftE_le I E tbl stbl hPost b
-      dsimp only [liftE, guardQ]
-      split_ifs <;>
-        simp only [compLitW, exprLitW, Comp.wk1, compLitW_renameM'] at * <;> omega
-  | _, _, .ite c a b | _, _, .caseOpt c a b | _, _, .caseSum c a b | _, _, .foldrB _ c a b
-  | _, _, .tset c a b => by
-      have ihc := compLitW_liftE_le I E tbl stbl hPost c
-      have iha := compLitW_liftE_le I E tbl stbl hPost a
-      have ihb := compLitW_liftE_le I E tbl stbl hPost b
-      dsimp only [liftE, guardQ]
-      split_ifs <;>
-        simp only [compLitW, exprLitW, Comp.wk1, Comp.wk2, compLitW_renameM'] at * <;> omega
+  | _ =>
+    dsimp only [liftE, guardQ]
+    (try split_ifs) <;> (try simp only [compLitW, exprLitW, Comp.wk1, Comp.wk2, compLitW_renameM'] at *) <;> omega
 
 theorem compLitW_liftC_le' {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι}
     {T' : OracleSpec ι'} (I : Iface S T) (E : TEmbed T T') (tbl : OpQTbl O T')
     (stbl : SampQTbl I T') (hPost : TblPostLitW0 tbl) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      compLitW (liftC I E tbl stbl c) ≤ 3 * compLitW c
-  | _, _, .ret e => (compLitW_liftE_le I E tbl stbl hPost e).trans (by dsimp only [compLitW]; omega)
-  | _, _, .bind c k => by
-      have := compLitW_liftC_le' I E tbl stbl hPost c
-      have := compLitW_liftC_le' I E tbl stbl hPost k
-      dsimp only [liftC, compLitW]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have hb := compLitW_liftE_le I E tbl stbl hPost b
-      have hc := compLitW_liftC_le' I E tbl stbl hPost c
-      have hd := compLitW_liftC_le' I E tbl stbl hPost d
-      dsimp only [liftC]
-      cases hq : qFree tbl b <;>
-        (simp only [Bool.false_eq_true, ↓reduceIte, compLitW, exprLitW, Comp.wk1, compLitW_renameM'] at *;
-         omega)
-  | _, _, .sample s e => by
-      have he := compLitW_liftE_le I E tbl stbl hPost e
-      dsimp only [liftC]
-      by_cases hs : (stbl s).isSome = true
-      · cases hq : qFree tbl e with
-        | true =>
-          simp only [hs, ↓reduceDIte, ↓reduceIte]
-          change exprLitW e ≤ 3 * exprLitW e; omega
-        | false =>
-          simp only [hs, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte] at *
-          dsimp only [compLitW, exprLitW] at *; omega
-      · have hns : (stbl s).isSome = false := Bool.eq_false_iff.mpr hs
-        cases hq : qFree tbl e with
-        | true =>
-          simp only [hns, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]
-          change exprLitW e ≤ 3 * exprLitW e; omega
-        | false =>
-          simp only [hns, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte] at *
-          dsimp only [compLitW, exprLitW] at *; omega
-  | _, _, .query g e => by
-      have he := compLitW_liftE_le I E tbl stbl hPost e
-      dsimp only [liftC]
-      cases hq : qFree tbl e with
-      | true =>
-        simp only [↓reduceIte]
-        change exprLitW e ≤ 3 * exprLitW e; omega
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte] at *
-        dsimp only [compLitW, exprLitW] at *; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have he := compLitW_liftE_le I E tbl stbl hPost e
-      have hb := compLitW_liftC_le' I E tbl stbl hPost b
-      dsimp only [liftC]
-      cases hq : qFree tbl e <;>
-        (simp only [Bool.false_eq_true, ↓reduceIte, compLitW, exprLitW, compLitW_renameM'] at *; omega)
-  | _, _, .consumeFirstM _ l p mk => by
-      have hl := compLitW_liftE_le I E tbl stbl hPost l
-      have hp := compLitW_liftC_le' I E tbl stbl hPost p
-      have hmk := compLitW_liftE_le I E tbl stbl hPost mk
-      dsimp only [liftC]
-      cases hq : (qFree tbl l && qFree tbl mk) <;>
-        (simp only [Bool.false_eq_true, ↓reduceIte, compLitW, exprLitW, compLitW_renameM'] at *; omega)
-  | _, _, .foldM _ l z f => by
-      have hl := compLitW_liftE_le I E tbl stbl hPost l
-      have hz := compLitW_liftE_le I E tbl stbl hPost z
-      have hf := compLitW_liftC_le' I E tbl stbl hPost f
-      dsimp only [liftC]
-      cases hq : (qFree tbl l && qFree tbl z) <;>
-        (simp only [Bool.false_eq_true, ↓reduceIte, compLitW, exprLitW, Comp.wk1, compLitW_renameM'] at *;
-         omega)
+      compLitW (liftC I E tbl stbl c) ≤ 3 * compLitW c := by
+  intro _ _ c
+  induction c with
+  | ret e => exact (compLitW_liftE_le I E tbl stbl hPost e).trans (by dsimp only [compLitW]; omega)
+  | bind => dsimp only [liftC, compLitW]; omega
+  | consumeFirstM _ l _ mk =>
+    have := compLitW_liftE_le I E tbl stbl hPost l
+    have := compLitW_liftE_le I E tbl stbl hPost mk
+    dsimp only [liftC]; split_ifs <;> simp only [compLitW, exprLitW, compLitW_renameM'] at * <;> omega
+  | foldM _ l z =>
+    have := compLitW_liftE_le I E tbl stbl hPost l
+    have := compLitW_liftE_le I E tbl stbl hPost z
+    dsimp only [liftC]; split_ifs <;> simp only [compLitW, exprLitW, Comp.wk1, compLitW_renameM'] at * <;> omega
+  | sample s e =>
+    have := compLitW_liftE_le I E tbl stbl hPost e
+    dsimp only [liftC]
+    by_cases hs : (stbl s).isSome = true <;> cases hq : qFree tbl e <;>
+      (simp only [hs, hq, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, compLitW] at *; first | (change exprLitW e ≤ 3 * exprLitW e; omega) | (dsimp only [exprLitW]; omega))
+  | query g e =>
+    have := compLitW_liftE_le I E tbl stbl hPost e
+    dsimp only [liftC]
+    cases hq : qFree tbl e <;>
+      (simp only [hq, Bool.false_eq_true, ↓reduceIte, compLitW] at *; first | (change exprLitW e ≤ 3 * exprLitW e; omega) | (dsimp only [exprLitW]; omega))
+  | _ =>
+    have := compLitW_liftE_le I E tbl stbl hPost ‹Expr _ _ _›
+    dsimp only [liftC]; split_ifs <;> simp only [compLitW, exprLitW, Comp.wk1, compLitW_renameM'] at * <;> omega
 
 end Transfers
 

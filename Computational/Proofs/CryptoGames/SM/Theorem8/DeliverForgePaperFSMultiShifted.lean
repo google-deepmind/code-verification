@@ -94,10 +94,11 @@ open _root_.CryptoGames.SM.Engine (
 open _root_.CryptoGames.SM.Construction (
   PartyState sampleT mkParties
   FSMultiSpec FSMultiState FSMultiBook
-  liftFSMulti lookupMultiF regSessMulti regSessOptMulti rootFSMulti hooksFSMulti initFSMultiRaw)
+  liftFSMulti lookupMultiF regSessMulti regSessOptMulti rootFSMulti hooksFSMulti initFSMultiRaw
+  runFSMultiDFPaper)
 open _root_.CryptoGames.SM.Construction.DeliverForge (
-  afterCorrShifted corrEShiftedPaper injectEB1 deliverForgeE deliverForgeEB1
-  implEDFShiftedPaperGen)
+  afterCorrShifted corrEShiftedPaper corrEPaper injectEB1 deliverForgeE deliverForgeEB1
+  implEDFShiftedPaperGen implEDFPaper)
 open _root_.CryptoVerification.LibsignalSession.HeadlineV1 (badSendMsgDF)
 open _root_.CryptoVerification.E2E.Signed.SessionQueries (fsInjQ)
 open Computational.Proofs.HeadlineV1.DeliverForgePaperShiftedStage2 (runFSMultiDFShiftedPaper)
@@ -198,7 +199,7 @@ private theorem zeroPost_simulateQ_run_budget
         exact (hInr qr k st (by omega) hnb' hst).bind fun z hz =>
           ih z.1 rem' (k + 1) (by omega) (hq_cont z.1) (hbad_cont z.1) z.2 hz
 
-private def badMultiQuery {SS RS T M E : Type} (M_cap tStar : ℕ) (okM : M → Bool) :
+@[expose] def badMultiQuery {SS RS T M E : Type} (M_cap tStar : ℕ) (okM : M → Bool) :
     (unifSpec + FSMultiSpec SS RS T M E).Domain → Bool
   | .inl _ => false
   | .inr ⟨sIdx, q⟩ =>
@@ -625,6 +626,56 @@ private theorem fsSend_zeroPost
   | inr sIdx =>
     rcases hssv sIdx rfl with ⟨hsIdx_lt, hhdr_eq⟩
     have hsIdx_cap : ¬ M_cap ≤ sIdx := by have := hhk.len_le; omega
+    have hSendTail : ∀ h' : FSMultiState T RSt K I E,
+        h'.sessions = h.sessions → h'.cache = h.cache →
+        ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
+          (fun z => z.2.sessions = h.sessions ∧ z.2.cache = h.cache ∧
+            ∀ v' e, z.1 = some (v', e) → ∀ sIdx', v' = .inr sIdx' → (.inr sIdx : SS ⊕ ℕ) = .inr sIdx')
+          ((do
+            let e? ← match pair with
+              | some (m₀, m₁) => liftFSMulti sIdx (challengeQuery (SenderState := SS) (ReceiverState := RS) hdr m₀ m₁)
+              | none => liftFSMulti sIdx (transmitQuery (SenderState := SS) (ReceiverState := RS) hdr m)
+            match e? with
+            | none => return (none : Option ((SS ⊕ ℕ) × E))
+            | some e =>
+              modify fun st : FSMultiState T RSt K I E =>
+                let b := (st.book sIdx).getD {}
+                let cnt' := b.fsCount + 1
+                let b' : FSMultiBook T E := { b with fsCount := cnt', fsTrans := (cnt', hdr, e) :: b.fsTrans }
+                { st with book := Function.update st.book sIdx (some b') }
+              return some (.inr sIdx, e)).run h') := by
+      intro h' hse' hca'
+      have hTailStep : ∀ (mx : TComp (FSMultiSpec SS RS T M E) (Option E × FSMultiState T RSt K I E)),
+          ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
+            (fun z => z.2 = h') mx →
+          ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
+            (fun z => z.2.sessions = h.sessions ∧ z.2.cache = h.cache ∧
+              ∀ v' e, z.1 = some (v', e) → ∀ sIdx', v' = .inr sIdx' → (.inr sIdx : SS ⊕ ℕ) = .inr sIdx')
+            (mx >>= fun p =>
+              (match p.1 with
+              | none => return (none : Option ((SS ⊕ ℕ) × E))
+              | some e => do
+                modify fun st : FSMultiState T RSt K I E =>
+                  let b := (st.book sIdx).getD {}
+                  let cnt' := b.fsCount + 1
+                  let b' : FSMultiBook T E := { b with fsCount := cnt', fsTrans := (cnt', hdr, e) :: b.fsTrans }
+                  { st with book := Function.update st.book sIdx (some b') }
+                return some (.inr sIdx, e) :
+                StateT (FSMultiState T RSt K I E) (TComp (FSMultiSpec SS RS T M E))
+                  (Option ((SS ⊕ ℕ) × E))).run p.2) := fun mx hmx =>
+        hmx.bind fun ⟨e?, h2⟩ hh2 => by
+          dsimp only at hh2; subst hh2; rcases e? with _ | e
+          · exact ZeroPost.pure ⟨hse', hca', fun _ _ hs => by cases hs⟩
+          · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
+            exact ZeroPost.pure ⟨hse', hca', fun _ _ hs _ hv => by
+              simp only [Option.some.injEq, Prod.mk.injEq] at hs; rcases hs with ⟨rfl, _⟩; exact hv⟩
+      rcases pair with _ | ⟨m₀, m₁⟩
+      · simp only [StateT.run_bind]
+        exact hTailStep _ (liftFSMulti_query_zeroPost M_cap mo.tStar okM sIdx _
+          (by simp [badMultiQuery, hsIdx_cap, encBadMsg, queryADOutsideClass, hm, hhdr_eq]) h')
+      · simp only [StateT.run_bind]
+        exact hTailStep _ (liftFSMulti_query_zeroPost M_cap mo.tStar okM sIdx _
+          (by simp [badMultiQuery, hsIdx_cap, encBadMsg, queryADOutsideClass, hm.1, hm.2, hhdr_eq]) h')
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     by_cases hcond : (!(ctx.safeCh (2 + Δcka) P) && !((h.book sIdx).getD {}).sCorr) = true
     · simp only [hcond, ↓reduceIte]
@@ -644,53 +695,9 @@ private theorem fsSend_zeroPost
           exact ZeroPost.pure ⟨rfl, rfl, fun _ _ hs => by cases hs⟩
         | some _ =>
           simp only [StateT.run_bind, StateT.run_modify, pure_bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          rcases pair with _ | ⟨m₀, m₁⟩
-          · simp only [StateT.run_bind]
-            refine (liftFSMulti_query_zeroPost M_cap mo.tStar okM sIdx _
-              (by simp [badMultiQuery, hsIdx_cap, encBadMsg, queryADOutsideClass, hm, hhdr_eq]) _).bind
-              fun ⟨e?, h2⟩ hh2 => ?_
-            dsimp only at hh2; subst hh2
-            rcases e? with _ | e
-            · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ hs => by cases hs⟩
-            · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-              exact ZeroPost.pure ⟨rfl, rfl, fun _ _ hs _ hv => by
-                simp only [Option.some.injEq, Prod.mk.injEq] at hs
-                rcases hs with ⟨rfl, _⟩; exact hv⟩
-          · simp only [StateT.run_bind]
-            refine (liftFSMulti_query_zeroPost M_cap mo.tStar okM sIdx _
-              (by simp [badMultiQuery, hsIdx_cap, encBadMsg, queryADOutsideClass, hm.1, hm.2, hhdr_eq]) _).bind
-              fun ⟨e?, h2⟩ hh2 => ?_
-            dsimp only at hh2; subst hh2
-            rcases e? with _ | e
-            · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ hs => by cases hs⟩
-            · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-              exact ZeroPost.pure ⟨rfl, rfl, fun _ _ hs _ hv => by
-                simp only [Option.some.injEq, Prod.mk.injEq] at hs
-                rcases hs with ⟨rfl, _⟩; exact hv⟩
+          exact hSendTail _ rfl rfl
     · simp only [hcond, ↓reduceIte, Bool.not_true, Bool.false_eq_true]
-      rcases pair with _ | ⟨m₀, m₁⟩
-      · simp only [StateT.run_bind]
-        refine (liftFSMulti_query_zeroPost M_cap mo.tStar okM sIdx _
-          (by simp [badMultiQuery, hsIdx_cap, encBadMsg, queryADOutsideClass, hm, hhdr_eq]) _).bind
-          fun ⟨e?, h2⟩ hh2 => ?_
-        dsimp only at hh2; subst hh2
-        rcases e? with _ | e
-        · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ hs => by cases hs⟩
-        · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-          exact ZeroPost.pure ⟨rfl, rfl, fun _ _ hs _ hv => by
-            simp only [Option.some.injEq, Prod.mk.injEq] at hs
-            rcases hs with ⟨rfl, _⟩; exact hv⟩
-      · simp only [StateT.run_bind]
-        refine (liftFSMulti_query_zeroPost M_cap mo.tStar okM sIdx _
-          (by simp [badMultiQuery, hsIdx_cap, encBadMsg, queryADOutsideClass, hm.1, hm.2, hhdr_eq]) _).bind
-          fun ⟨e?, h2⟩ hh2 => ?_
-        dsimp only at hh2; subst hh2
-        rcases e? with _ | e
-        · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ hs => by cases hs⟩
-        · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-          exact ZeroPost.pure ⟨rfl, rfl, fun _ _ hs _ hv => by
-            simp only [Option.some.injEq, Prod.mk.injEq] at hs
-            rcases hs with ⟨rfl, _⟩; exact hv⟩
+      exact hSendTail h rfl rfl
 
 private theorem fsRecv_zeroPost
     {KC Γ CCoins T I KR RSt K SS RS M E : Type}
@@ -722,7 +729,55 @@ private theorem fsRecv_zeroPost
     rcases hrsv sIdx rfl with ⟨hsIdx_lt, hhdr_eq⟩
     have hsIdx_cap : ¬ M_cap ≤ sIdx := by have := hhk.len_le; omega
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    by_cases hcond : ((((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))).isNone &&
+    set matched : Option (ℕ × Header T × E) := ((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))
+    have hRecvTail : ∀ h' : FSMultiState T RSt K I E,
+        h'.sessions = h.sessions → h'.cache = h.cache →
+        ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
+          (fun (z : Option (Option ((RS ⊕ ℕ) × ℕ × M)) × FSMultiState T RSt K I E) =>
+            z.2.sessions = h.sessions ∧ z.2.cache = h.cache ∧
+            ∀ v' i m, z.1 = some (some (v', i, m)) → ∀ sIdx', v' = .inr sIdx' → (.inr sIdx : RS ⊕ ℕ) = .inr sIdx')
+          ((do
+            let res ← if matched.isSome then liftFSMulti sIdx (deliverQuery (SenderState := SS) (ReceiverState := RS) hdr e)
+              else liftFSMulti sIdx (injectQuery (SenderState := SS) (ReceiverState := RS) hdr e)
+            match res with
+            | none => return (none : Option (Option ((RS ⊕ ℕ) × ℕ × M)))
+            | some .rejected => return some none
+            | some (.accepted i mo') =>
+              let s1 ← get
+              let bk1 := (s1.book sIdx).getD {}
+              if la && matched.isNone && (!bk1.sCorr) && bk1.fsCount < i then
+                modify fun st : FSMultiState T RSt K I E => { st with lfWin := true }
+                return none
+              else
+                let drop := (matched.map (fun (x : ℕ × Header T × E) => x.1)).getD i
+                modify fun st : FSMultiState T RSt K I E =>
+                  let b := (st.book sIdx).getD {}
+                  let b' : FSMultiBook T E := { b with fsTrans := b.fsTrans.filter (·.1 != drop) }
+                  { st with book := Function.update st.book sIdx (some b') }
+                match mo', rec with
+                | some m, _ => return some (some ((.inr sIdx : RS ⊕ ℕ), i, m))
+                | none, some r => return some (some ((.inr sIdx : RS ⊕ ℕ), i, r.msg))
+                | none, none => return none : HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) _).run h') := by
+      intro h' hse' hca'
+      cases matched.isSome <;> simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind] <;>
+        (refine (liftFSMulti_query_zeroPost M_cap mo.tStar okM sIdx _
+            (by simp [badMultiQuery, hsIdx_cap, encBadMsg, queryADOutsideClass, hhdr_eq]) h').bind
+            fun ⟨res, h2⟩ hh2 => ?_;
+         dsimp only at hh2; subst hh2; rcases res with _ | (_ | ⟨i, mo'⟩)
+         · exact ZeroPost.pure ⟨hse', hca', fun _ _ _ hs => by cases hs⟩
+         · exact ZeroPost.pure ⟨hse', hca', fun _ _ _ hs => by cases hs⟩
+         · simp only [StateT.run_bind, StateT.run_get, pure_bind]; split_ifs
+           · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
+             exact ZeroPost.pure ⟨hse', hca', fun _ _ _ hs => by cases hs⟩
+           · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
+             rcases mo' with _ | m
+             · rcases rec with _ | rec0
+               · exact ZeroPost.pure ⟨hse', hca', fun _ _ _ hs => by cases hs⟩
+               · exact ZeroPost.pure ⟨hse', hca', fun _ _ _ hs _ hv => by
+                   simp only [Option.some.injEq, Prod.mk.injEq] at hs; rcases hs with ⟨rfl, _, _⟩; exact hv⟩
+             · exact ZeroPost.pure ⟨hse', hca', fun _ _ _ hs _ hv => by
+                 simp only [Option.some.injEq, Prod.mk.injEq] at hs; rcases hs with ⟨rfl, _, _⟩; exact hv⟩)
+    by_cases hcond : (matched.isNone &&
         !(healedBy ctx.tL (2 + Δcka) t') && !((h.book sIdx).getD {}).sCorr) = true
     · simp only [hcond, ↓reduceIte]
       cases la with
@@ -741,101 +796,9 @@ private theorem fsRecv_zeroPost
           exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
         | some _ =>
           simp only [StateT.run_bind, StateT.run_modify, pure_bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          cases hm_some : (((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))).isSome with
-          | true =>
-            simp only [↓reduceIte, StateT.run_bind]
-            refine (liftFSMulti_query_zeroPost M_cap mo.tStar okM sIdx _
-              (by simp [badMultiQuery, hsIdx_cap, encBadMsg, queryADOutsideClass, hhdr_eq]) _).bind
-              fun ⟨res, h2⟩ hh2 => ?_
-            dsimp only at hh2; subst hh2
-            rcases res with _ | (_ | ⟨i, mo'⟩)
-            · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-            · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-            · simp only [StateT.run_bind, StateT.run_get, pure_bind]
-              split_ifs
-              · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-                exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-              · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-                rcases mo' with _ | m
-                · rcases rec with _ | rec0
-                  · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-                  · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs _ hv => by
-                      simp only [Option.some.injEq, Prod.mk.injEq] at hs
-                      rcases hs with ⟨rfl, _, _⟩; exact hv⟩
-                · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs _ hv => by
-                    simp only [Option.some.injEq, Prod.mk.injEq] at hs
-                    rcases hs with ⟨rfl, _, _⟩; exact hv⟩
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind]
-            refine (liftFSMulti_query_zeroPost M_cap mo.tStar okM sIdx _
-              (by simp [badMultiQuery, hsIdx_cap, encBadMsg, queryADOutsideClass, hhdr_eq]) _).bind
-              fun ⟨res, h2⟩ hh2 => ?_
-            dsimp only at hh2; subst hh2
-            rcases res with _ | (_ | ⟨i, mo'⟩)
-            · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-            · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-            · simp only [StateT.run_bind, StateT.run_get, pure_bind]
-              split_ifs
-              · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-                exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-              · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-                rcases mo' with _ | m
-                · rcases rec with _ | rec0
-                  · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-                  · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs _ hv => by
-                      simp only [Option.some.injEq, Prod.mk.injEq] at hs
-                      rcases hs with ⟨rfl, _, _⟩; exact hv⟩
-                · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs _ hv => by
-                    simp only [Option.some.injEq, Prod.mk.injEq] at hs
-                    rcases hs with ⟨rfl, _, _⟩; exact hv⟩
+          exact hRecvTail _ rfl rfl
     · simp only [hcond, ↓reduceIte, Bool.not_true, Bool.false_eq_true]
-      cases hm_some : (((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))).isSome with
-      | true =>
-        simp only [↓reduceIte, StateT.run_bind]
-        refine (liftFSMulti_query_zeroPost M_cap mo.tStar okM sIdx _
-          (by simp [badMultiQuery, hsIdx_cap, encBadMsg, queryADOutsideClass, hhdr_eq]) _).bind
-          fun ⟨res, h2⟩ hh2 => ?_
-        dsimp only at hh2; subst hh2
-        rcases res with _ | (_ | ⟨i, mo'⟩)
-        · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-        · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-        · simp only [StateT.run_bind, StateT.run_get, pure_bind]
-          split_ifs
-          · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-            exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-          · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-            rcases mo' with _ | m
-            · rcases rec with _ | rec0
-              · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-              · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs _ hv => by
-                  simp only [Option.some.injEq, Prod.mk.injEq] at hs
-                  rcases hs with ⟨rfl, _, _⟩; exact hv⟩
-            · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs _ hv => by
-                simp only [Option.some.injEq, Prod.mk.injEq] at hs
-                rcases hs with ⟨rfl, _, _⟩; exact hv⟩
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind]
-        refine (liftFSMulti_query_zeroPost M_cap mo.tStar okM sIdx _
-          (by simp [badMultiQuery, hsIdx_cap, encBadMsg, queryADOutsideClass, hhdr_eq]) _).bind
-          fun ⟨res, h2⟩ hh2 => ?_
-        dsimp only at hh2; subst hh2
-        rcases res with _ | (_ | ⟨i, mo'⟩)
-        · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-        · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-        · simp only [StateT.run_bind, StateT.run_get, pure_bind]
-          split_ifs
-          · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-            exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-          · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-            rcases mo' with _ | m
-            · rcases rec with _ | rec0
-              · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs => by cases hs⟩
-              · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs _ hv => by
-                  simp only [Option.some.injEq, Prod.mk.injEq] at hs
-                  rcases hs with ⟨rfl, _, _⟩; exact hv⟩
-            · exact ZeroPost.pure ⟨rfl, rfl, fun _ _ _ hs _ hv => by
-                simp only [Option.some.injEq, Prod.mk.injEq] at hs
-                rcases hs with ⟨rfl, _, _⟩; exact hv⟩
+      exact hRecvTail h rfl rfl
 
 private theorem reveal_zeroPost
     {KC Γ CCoins T I KR RSt K SS RS M E : Type}
@@ -1288,6 +1251,75 @@ private theorem deliverE_zeroPost
           dsimp only
           split_ifs <;> exact hh2 ▸ hs1_ok s₁ rfl Q
 
+private theorem vRecv_injForge_step_zeroPost
+    {KC Γ CCoins T I KR RSt K SS RS M E : Type}
+    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (M_cap k : ℕ) (okM : M → Bool)
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (la : Bool)
+    (P : Party) (c : Header T × E)
+    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E))
+    (hcap : k + 1 ≤ M_cap) (hinv : MultiInv mo.tStar k es)
+    {k_res : Option (Option (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) × ℕ × ℕ × M)) →
+      StateT (EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E))
+        (TComp (FSMultiSpec SS RS T M E)) (Option (RecvResult M))}
+    (hnone : k_res none = (do abortE; return none))
+    (hsnone : k_res (some none) = return some .rejected)
+    (hcont : ∀ st' t' i' m' es1,
+      HkInv mo.tStar (k + 1) es1.h →
+      (∀ Q, PartyInv mo.tStar es1.h.sessions.length (es.g.st Q)) →
+      PartyInv mo.tStar es1.h.sessions.length st' →
+      es1.g = es.g →
+      ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
+        (fun z => MultiInv mo.tStar (k + 1) z.2) ((k_res (some (some (st', t', i', m')))).run es1)) :
+    ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
+      (fun (z : Option (RecvResult M) × EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E)) =>
+        MultiInv mo.tStar (k + 1) z.2)
+      ((liftH (vRecv (hooksFSMulti cka prng fs Δcka mo false la) es.g P (es.g.st P) c none) >>= k_res).run es) := by
+  simp only [StateT.run_bind]
+  refine (liftH_zeroPost (vRecv_zeroPost M_cap k okM cka prng fs Δcka mo la es.g P
+    (es.g.st P) c none es.h hinv.hk hcap (hinv.st_ok P))).bind
+    fun ⟨res, es1⟩ ⟨⟨hhk1, hge1, hst'⟩, hg1, _⟩ => ?_
+  dsimp only at hhk1 hge1 hst' hg1 ⊢
+  have hst_es1 : ∀ Q, PartyInv mo.tStar es1.h.sessions.length (es.g.st Q) :=
+    fun Q => (hinv.st_ok Q).mono_len hge1
+  rcases res with _ | (_ | ⟨st', t', i', m'⟩)
+  · rw [hnone]; simp only [abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind]
+    exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
+  · rw [hsnone]; exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
+  · exact hcont st' t' i' m' es1 hhk1 hst_es1 (hst' st' t' i' m' rfl) hg1
+
+private theorem commitE_acc_zeroPost
+    {KC Γ CCoins T I KR RSt K SS RS M E : Type}
+    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (M_cap k : ℕ) (okM : M → Bool)
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (la : Bool)
+    (P : Party) (st' : VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) (t' i' : ℕ) (m' : M)
+    (es es1 : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E))
+    (hhk1 : HkInv mo.tStar (k + 1) es1.h)
+    (hst_es1 : ∀ Q, PartyInv mo.tStar es1.h.sessions.length (es.g.st Q))
+    (hst' : PartyInv mo.tStar es1.h.sessions.length st')
+    (hg1 : es1.g = es.g)
+    {k_com : Option (Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) →
+      StateT (EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E))
+        (TComp (FSMultiSpec SS RS T M E)) (Option (RecvResult M))}
+    (hnone : k_com none = return none)
+    (hsome : ∀ s₁, k_com (some s₁) = (do modify fun st => { st with g := s₁ }; return some (.accepted t' i' (some m')))) :
+    ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
+      (fun (z : Option (RecvResult M) × EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E)) =>
+        MultiInv mo.tStar (k + 1) z.2)
+      ((commitE (hooksFSMulti cka prng fs Δcka mo false la) es.g P (es.g.st P) st' ⟨P.other, t', i'⟩ >>= k_com).run es1) := by
+  simp only [StateT.run_bind]
+  refine (commitE_st_zeroPost M_cap okM cka prng fs Δcka mo la es.g P (es.g.st P)
+    st' ⟨P.other, t', i'⟩ es1 hst_es1 hst').bind fun ⟨s₁?, es2⟩ ⟨hh2, hg2, hs1_ok⟩ => ?_
+  dsimp only at hh2 hg2 hs1_ok ⊢
+  rcases s₁? with _ | s₁
+  · rw [hnone]; exact ZeroPost.pure ⟨hh2 ▸ hhk1, fun Q => hh2 ▸ hg2 ▸ hg1 ▸ hst_es1 Q⟩
+  · rw [hsome]; exact ZeroPost.pure ⟨hh2 ▸ hhk1, fun Q => hh2 ▸ hs1_ok s₁ rfl Q⟩
+
 private theorem injectE_zeroPost
     {KC Γ CCoins T I KR RSt K SS RS M E : Type}
     [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
@@ -1301,39 +1333,16 @@ private theorem injectE_zeroPost
     ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
       (fun z => MultiInv mo.tStar (k + 1) z.2)
       ((injectE (hooksFSMulti cka prng fs Δcka mo false la) Δ qep cfg q).run es) := by
-  rcases q with ⟨P, c⟩
-  unfold injectE
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  rcases q with ⟨P, c⟩; unfold injectE; simp only [StateT.run_bind, StateT.run_get, pure_bind]
   split_ifs
   · simp only [StateT.run_pure]; exact ZeroPost.pure (hinv.mono_k (Nat.le_succ k))
-  · simp only [StateT.run_bind]
-    refine (liftH_zeroPost (vRecv_zeroPost M_cap k okM cka prng fs Δcka mo la es.g P
-      (es.g.st P) c none es.h hinv.hk hcap (hinv.st_ok P))).bind
-      fun ⟨res, es1⟩ ⟨⟨hhk1, hge1, hst'⟩, hg1, _⟩ => ?_
-    dsimp only at hhk1 hge1 hst' hg1 ⊢
-    have hst_es1 : ∀ Q, PartyInv mo.tStar es1.h.sessions.length (es.g.st Q) :=
-      fun Q => (hinv.st_ok Q).mono_len hge1
-    rcases res with _ | (_ | ⟨st', t', i', m'⟩)
-    · dsimp only
-      simp only [abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind]
-      exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
-    · dsimp only
-      exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
-    · dsimp only
-      split_ifs
-      · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
-      · simp only [StateT.run_bind]
-        refine (commitE_st_zeroPost M_cap okM cka prng fs Δcka mo la es.g P (es.g.st P)
-          st' ⟨P.other, t', i'⟩ es1 hst_es1 (hst' st' t' i' m' rfl)).bind
-          fun ⟨s₁?, es2⟩ ⟨hh2, hg2, hs1_ok⟩ => ?_
-        dsimp only at hh2 hg2 hs1_ok ⊢
-        rcases s₁? with _ | s₁
-        · dsimp only
-          exact ZeroPost.pure ⟨hh2 ▸ hhk1, fun Q => hh2 ▸ hg2 ▸ hg1 ▸ hst_es1 Q⟩
-        · dsimp only
-          exact ZeroPost.pure ⟨hh2 ▸ hhk1, fun Q => hh2 ▸ hs1_ok s₁ rfl Q⟩
-      · exact ZeroPost.pure ⟨hhk1, fun Q => by dsimp only; exact hg1 ▸ hst_es1 Q⟩
-      · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
+  · refine vRecv_injForge_step_zeroPost M_cap k okM cka prng fs Δcka mo la P c es hcap hinv rfl rfl
+      fun st' t' i' m' es1 hhk1 hst_es1 hst' hg1 => ?_
+    dsimp only; split_ifs
+    · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
+    · exact commitE_acc_zeroPost M_cap k okM cka prng fs Δcka mo la P st' t' i' m' es es1 hhk1 hst_es1 hst' hg1 rfl (fun _ => rfl)
+    · exact ZeroPost.pure ⟨hhk1, fun Q => by dsimp only; exact hg1 ▸ hst_es1 Q⟩
+    · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
 
 private theorem injectEB1_zeroPost
     {KC Γ CCoins T I KR RSt K SS RS M E : Type}
@@ -1348,39 +1357,16 @@ private theorem injectEB1_zeroPost
     ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
       (fun z => MultiInv mo.tStar (k + 1) z.2)
       ((injectEB1 (hooksFSMulti cka prng fs Δcka mo false la) qep tStar' cfg q).run es) := by
-  rcases q with ⟨P, c⟩
-  unfold injectEB1
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  rcases q with ⟨P, c⟩; unfold injectEB1; simp only [StateT.run_bind, StateT.run_get, pure_bind]
   split_ifs
   · simp only [StateT.run_pure]; exact ZeroPost.pure (hinv.mono_k (Nat.le_succ k))
-  · simp only [StateT.run_bind]
-    refine (liftH_zeroPost (vRecv_zeroPost M_cap k okM cka prng fs Δcka mo la es.g P
-      (es.g.st P) c none es.h hinv.hk hcap (hinv.st_ok P))).bind
-      fun ⟨res, es1⟩ ⟨⟨hhk1, hge1, hst'⟩, hg1, _⟩ => ?_
-    dsimp only at hhk1 hge1 hst' hg1 ⊢
-    have hst_es1 : ∀ Q, PartyInv mo.tStar es1.h.sessions.length (es.g.st Q) :=
-      fun Q => (hinv.st_ok Q).mono_len hge1
-    rcases res with _ | (_ | ⟨st', t', i', m'⟩)
-    · dsimp only
-      simp only [abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind]
-      exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
-    · dsimp only
-      exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
-    · dsimp only
-      split_ifs
-      · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
-      · simp only [StateT.run_bind]
-        refine (commitE_st_zeroPost M_cap okM cka prng fs Δcka mo la es.g P (es.g.st P)
-          st' ⟨P.other, t', i'⟩ es1 hst_es1 (hst' st' t' i' m' rfl)).bind
-          fun ⟨s₁?, es2⟩ ⟨hh2, hg2, hs1_ok⟩ => ?_
-        dsimp only at hh2 hg2 hs1_ok ⊢
-        rcases s₁? with _ | s₁
-        · dsimp only
-          exact ZeroPost.pure ⟨hh2 ▸ hhk1, fun Q => hh2 ▸ hg2 ▸ hg1 ▸ hst_es1 Q⟩
-        · dsimp only
-          exact ZeroPost.pure ⟨hh2 ▸ hhk1, fun Q => hh2 ▸ hs1_ok s₁ rfl Q⟩
-      · exact ZeroPost.pure ⟨hhk1, fun Q => by dsimp only; exact hg1 ▸ hst_es1 Q⟩
-      · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
+  · refine vRecv_injForge_step_zeroPost M_cap k okM cka prng fs Δcka mo la P c es hcap hinv rfl rfl
+      fun st' t' i' m' es1 hhk1 hst_es1 hst' hg1 => ?_
+    dsimp only; split_ifs
+    · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
+    · exact commitE_acc_zeroPost M_cap k okM cka prng fs Δcka mo la P st' t' i' m' es es1 hhk1 hst_es1 hst' hg1 rfl (fun _ => rfl)
+    · exact ZeroPost.pure ⟨hhk1, fun Q => by dsimp only; exact hg1 ▸ hst_es1 Q⟩
+    · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
 
 private theorem injectEGen_zeroPost
     {KC Γ CCoins T I KR RSt K SS RS M E : Type}
@@ -1399,6 +1385,39 @@ private theorem injectEGen_zeroPost
   · exact injectE_zeroPost M_cap k okM cka prng fs Δcka Δ qep mo la cfg q es hcap hinv
   · exact injectEB1_zeroPost M_cap k okM cka prng fs Δcka qep tStar' mo la cfg q es hcap hinv
 
+private theorem corrE_body_zeroPost
+    {KC Γ CCoins T I KR RSt K SS RS M E : Type}
+    [DecidableEq T] [DecidableEq I] [DecidableEq E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (M_cap k : ℕ) (okM : M → Bool)
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (la : Bool)
+    (P : Party)
+    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E))
+    (hcap : k + 1 ≤ M_cap) (hinv : MultiInv mo.tStar k es)
+    (gUpd : Ctx Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ) M E) (hgUpd : gUpd.st = es.g.st) :
+    ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
+      (fun (z : Option (PartyState Γ T RSt SS RS) × EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E)) =>
+        MultiInv mo.tStar (k + 1) z.2)
+      ((do
+        match ← liftH ((hooksFSMulti cka prng fs Δcka mo false la).reveal es.g P (es.g.st P)) with
+        | none => abortE; return (none : Option (PartyState Γ T RSt SS RS))
+        | some st => modify fun s => { s with g := gUpd }; return some st :
+        StateT (EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E))
+          (TComp (FSMultiSpec SS RS T M E)) (Option (PartyState Γ T RSt SS RS))).run es) := by
+  simp only [StateT.run_bind]
+  refine (liftH_zeroPost (reveal_zeroPost M_cap k okM cka prng fs Δcka mo la es.g P
+    (es.g.st P) es.h hinv.hk (by omega) (hinv.st_ok P))).bind
+    fun ⟨stOpt, es1⟩ ⟨⟨hse1, hca1⟩, hg1, _⟩ => ?_
+  dsimp only at hse1 hca1 hg1 ⊢
+  have hhk1 : HkInv mo.tStar (k + 1) es1.h :=
+    ⟨hse1 ▸ hinv.hk.len_le.trans (Nat.le_succ k), fun t'' ent idx' hent hidx' => by
+      rw [hca1] at hent; rw [hse1]; exact hinv.hk.cache_ok t'' ent idx' hent hidx'⟩
+  rcases stOpt with _ | st
+  · simp only [abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind]
+    exact ZeroPost.pure ⟨hhk1, fun Q => by dsimp only; rw [hg1, hse1]; exact hinv.st_ok Q⟩
+  · exact ZeroPost.pure ⟨hhk1, fun Q => by dsimp only; rw [hgUpd, hse1]; exact hinv.st_ok Q⟩
+
 private theorem corrEShiftedPaper_zeroPost
     {KC Γ CCoins T I KR RSt K SS RS M E : Type}
     [DecidableEq T] [DecidableEq I] [DecidableEq E]
@@ -1412,27 +1431,34 @@ private theorem corrEShiftedPaper_zeroPost
     ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
       (fun z => MultiInv mo.tStar (k + 1) z.2)
       ((corrEShiftedPaper l (hooksFSMulti cka prng fs Δcka mo false la) π P).run es) := by
-  unfold corrEShiftedPaper
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  unfold corrEShiftedPaper; simp only [StateT.run_bind, StateT.run_get, pure_bind]
   split_ifs
   · simp only [StateT.run_pure]; exact ZeroPost.pure (hinv.mono_k (Nat.le_succ k))
   · simp only [abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind]
     exact ZeroPost.pure ⟨hinv.hk.mono_k (Nat.le_succ k), hinv.st_ok⟩
-  · simp only [StateT.run_bind]
-    refine (liftH_zeroPost (reveal_zeroPost M_cap k okM cka prng fs Δcka mo la es.g P
-      (es.g.st P) es.h hinv.hk (by omega) (hinv.st_ok P))).bind
-      fun ⟨stOpt, es1⟩ ⟨⟨hse1, hca1⟩, hg1, _⟩ => ?_
-    dsimp only at hse1 hca1 hg1 ⊢
-    have hhk1 : HkInv mo.tStar (k + 1) es1.h :=
-      ⟨hse1 ▸ hinv.hk.len_le.trans (Nat.le_succ k), fun t'' ent idx' hent hidx' => by
-        rw [hca1] at hent; rw [hse1]; exact hinv.hk.cache_ok t'' ent idx' hent hidx'⟩
-    rcases stOpt with _ | st
-    · dsimp only
-      simp only [abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind]
-      exact ZeroPost.pure ⟨hhk1, fun Q => by dsimp only; rw [hg1, hse1]; exact hinv.st_ok Q⟩
-    · dsimp only
-      exact ZeroPost.pure ⟨hhk1, fun Q => by
-        dsimp only; rw [afterCorrShifted_st_eq, hse1]; exact hinv.st_ok Q⟩
+  · exact corrE_body_zeroPost M_cap k okM cka prng fs Δcka mo la P es hcap hinv
+      (afterCorrShifted l es.g P) (afterCorrShifted_st_eq l es.g P)
+
+private theorem corrEPaper_zeroPost
+    {KC Γ CCoins T I KR RSt K SS RS M E : Type}
+    [DecidableEq T] [DecidableEq I] [DecidableEq E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (M_cap k : ℕ) (okM : M → Bool)
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ) (mo : Mode) (la : Bool) (π : Policy)
+    (P : Party)
+    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E))
+    (hcap : k + 1 ≤ M_cap) (hinv : MultiInv mo.tStar k es) :
+    ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
+      (fun z => MultiInv mo.tStar (k + 1) z.2)
+      ((corrEPaper (hooksFSMulti cka prng fs Δcka mo false la) π P).run es) := by
+  unfold corrEPaper; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  split_ifs
+  · simp only [StateT.run_pure]; exact ZeroPost.pure (hinv.mono_k (Nat.le_succ k))
+  · simp only [abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind]
+    exact ZeroPost.pure ⟨hinv.hk.mono_k (Nat.le_succ k), hinv.st_ok⟩
+  · exact corrE_body_zeroPost M_cap k okM cka prng fs Δcka mo la P es hcap hinv
+      (es.g.afterCorr P) (by simp [GameState.afterCorr, GameState.leak])
 
 private theorem deliverForgeE_zeroPost
     {KC Γ CCoins T I KR RSt K SS RS M E : Type}
@@ -1447,46 +1473,21 @@ private theorem deliverForgeE_zeroPost
     ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
       (fun z => MultiInv mo.tStar (k + 1) z.2)
       ((deliverForgeE (hooksFSMulti cka prng fs Δcka mo false la) Δ qep cfg q).run es) := by
-  rcases q with ⟨P, c, c'⟩
-  unfold deliverForgeE
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  rcases q with ⟨P, c, c'⟩; unfold deliverForgeE; simp only [StateT.run_bind, StateT.run_get, pure_bind]
   split_ifs
   · simp only [StateT.run_pure]; exact ZeroPost.pure (hinv.mono_k (Nat.le_succ k))
   · cases es.g.inTransit P.other c with
-    | none =>
-      dsimp only; exact ZeroPost.pure (hinv.mono_k (Nat.le_succ k))
+    | none => exact ZeroPost.pure (hinv.mono_k (Nat.le_succ k))
     | some r =>
-      dsimp only
-      split_ifs
+      dsimp only; split_ifs
       · simp only [StateT.run_pure]; exact ZeroPost.pure (hinv.mono_k (Nat.le_succ k))
-      · simp only [StateT.run_bind]
-        refine (liftH_zeroPost (vRecv_zeroPost M_cap k okM cka prng fs Δcka mo la es.g P
-          (es.g.st P) c' none es.h hinv.hk hcap (hinv.st_ok P))).bind
-          fun ⟨res, es1⟩ ⟨⟨hhk1, hge1, hst'⟩, hg1, _⟩ => ?_
-        dsimp only at hhk1 hge1 hst' hg1 ⊢
-        have hst_es1 : ∀ Q, PartyInv mo.tStar es1.h.sessions.length (es.g.st Q) :=
-          fun Q => (hinv.st_ok Q).mono_len hge1
-        rcases res with _ | (_ | ⟨st', t', i', m'⟩)
-        · dsimp only
-          simp only [abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind]
-          exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
-        · dsimp only
-          exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
-        · dsimp only
-          split_ifs
-          · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
-          · simp only [StateT.run_bind]
-            refine (commitE_st_zeroPost M_cap okM cka prng fs Δcka mo la es.g P (es.g.st P)
-              st' ⟨P.other, t', i'⟩ es1 hst_es1 (hst' st' t' i' m' rfl)).bind
-              fun ⟨s₁?, es2⟩ ⟨hh2, hg2, hs1_ok⟩ => ?_
-            dsimp only at hh2 hg2 hs1_ok ⊢
-            rcases s₁? with _ | s₁
-            · dsimp only
-              exact ZeroPost.pure ⟨hh2 ▸ hhk1, fun Q => hh2 ▸ hg2 ▸ hg1 ▸ hst_es1 Q⟩
-            · dsimp only
-              exact ZeroPost.pure ⟨hh2 ▸ hhk1, fun Q => hh2 ▸ hs1_ok s₁ rfl Q⟩
-          · exact ZeroPost.pure ⟨hhk1, fun Q => by dsimp only; exact hg1 ▸ hst_es1 Q⟩
-          · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
+      · refine vRecv_injForge_step_zeroPost M_cap k okM cka prng fs Δcka mo la P c' es hcap hinv rfl rfl
+          fun st' t' i' m' es1 hhk1 hst_es1 hst' hg1 => ?_
+        dsimp only; split_ifs
+        · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
+        · exact commitE_acc_zeroPost M_cap k okM cka prng fs Δcka mo la P st' t' i' m' es es1 hhk1 hst_es1 hst' hg1 rfl (fun _ => rfl)
+        · exact ZeroPost.pure ⟨hhk1, fun Q => by dsimp only; exact hg1 ▸ hst_es1 Q⟩
+        · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
 
 private theorem deliverForgeEB1_zeroPost
     {KC Γ CCoins T I KR RSt K SS RS M E : Type}
@@ -1501,46 +1502,21 @@ private theorem deliverForgeEB1_zeroPost
     ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
       (fun z => MultiInv mo.tStar (k + 1) z.2)
       ((deliverForgeEB1 (hooksFSMulti cka prng fs Δcka mo false la) qep tStar' cfg q).run es) := by
-  rcases q with ⟨P, c, c'⟩
-  unfold deliverForgeEB1
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  rcases q with ⟨P, c, c'⟩; unfold deliverForgeEB1; simp only [StateT.run_bind, StateT.run_get, pure_bind]
   split_ifs
   · simp only [StateT.run_pure]; exact ZeroPost.pure (hinv.mono_k (Nat.le_succ k))
   · cases es.g.inTransit P.other c with
-    | none =>
-      dsimp only; exact ZeroPost.pure (hinv.mono_k (Nat.le_succ k))
+    | none => exact ZeroPost.pure (hinv.mono_k (Nat.le_succ k))
     | some r =>
-      dsimp only
-      split_ifs
+      dsimp only; split_ifs
       · simp only [StateT.run_pure]; exact ZeroPost.pure (hinv.mono_k (Nat.le_succ k))
-      · simp only [StateT.run_bind]
-        refine (liftH_zeroPost (vRecv_zeroPost M_cap k okM cka prng fs Δcka mo la es.g P
-          (es.g.st P) c' none es.h hinv.hk hcap (hinv.st_ok P))).bind
-          fun ⟨res, es1⟩ ⟨⟨hhk1, hge1, hst'⟩, hg1, _⟩ => ?_
-        dsimp only at hhk1 hge1 hst' hg1 ⊢
-        have hst_es1 : ∀ Q, PartyInv mo.tStar es1.h.sessions.length (es.g.st Q) :=
-          fun Q => (hinv.st_ok Q).mono_len hge1
-        rcases res with _ | (_ | ⟨st', t', i', m'⟩)
-        · dsimp only
-          simp only [abortE, StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind]
-          exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
-        · dsimp only
-          exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
-        · dsimp only
-          split_ifs
-          · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
-          · simp only [StateT.run_bind]
-            refine (commitE_st_zeroPost M_cap okM cka prng fs Δcka mo la es.g P (es.g.st P)
-              st' ⟨P.other, t', i'⟩ es1 hst_es1 (hst' st' t' i' m' rfl)).bind
-              fun ⟨s₁?, es2⟩ ⟨hh2, hg2, hs1_ok⟩ => ?_
-            dsimp only at hh2 hg2 hs1_ok ⊢
-            rcases s₁? with _ | s₁
-            · dsimp only
-              exact ZeroPost.pure ⟨hh2 ▸ hhk1, fun Q => hh2 ▸ hg2 ▸ hg1 ▸ hst_es1 Q⟩
-            · dsimp only
-              exact ZeroPost.pure ⟨hh2 ▸ hhk1, fun Q => hh2 ▸ hs1_ok s₁ rfl Q⟩
-          · exact ZeroPost.pure ⟨hhk1, fun Q => by dsimp only; exact hg1 ▸ hst_es1 Q⟩
-          · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
+      · refine vRecv_injForge_step_zeroPost M_cap k okM cka prng fs Δcka mo la P c' es hcap hinv rfl rfl
+          fun st' t' i' m' es1 hhk1 hst_es1 hst' hg1 => ?_
+        dsimp only; split_ifs
+        · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
+        · exact commitE_acc_zeroPost M_cap k okM cka prng fs Δcka mo la P st' t' i' m' es es1 hhk1 hst_es1 hst' hg1 rfl (fun _ => rfl)
+        · exact ZeroPost.pure ⟨hhk1, fun Q => by dsimp only; exact hg1 ▸ hst_es1 Q⟩
+        · exact ZeroPost.pure ⟨hhk1, fun Q => hg1 ▸ hst_es1 Q⟩
 
 private theorem deliverForgeEGen_zeroPost
     {KC Γ CCoins T I KR RSt K SS RS M E : Type}
@@ -1592,6 +1568,68 @@ private theorem implEDFShiftedPaperGen_inr_zeroPost
   · exact corrEShiftedPaper_zeroPost M_cap k okM l cka prng fs Δcka mo la π q5 es hcap hinv
   · exact deliverForgeEGen_zeroPost M_cap k okM b1 cka prng fs Δcka (2 + Δcka) qep tStar' mo la
       cfg q6 es hcap hinv
+
+private theorem implEDFPaper_inr_zeroPost
+    {KC Γ CCoins T I KR RSt K SS RS M E : Type}
+    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
+    [SampleableType CCoins] [SampleableType I] [SampleableType K]
+    (M_cap k : ℕ) {okB okM : M → Bool} (hok : ∀ m, okB m = true → okM m = true)
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep maxSkip : ℕ)
+    (mo : Mode) (la : Bool) (cfg : Config M) (π : Policy)
+    (qr : (_root_.CryptoGames.SM.Construction.DeliverForge.specDF
+      (PartyState Γ T RSt SS RS) M CCoins (Header T × E)).Domain)
+    (es : EState (VP Γ T RSt (SS ⊕ ℕ) (RS ⊕ ℕ)) M (Header T × E) (FSMultiState T RSt K I E))
+    (hcap : k + 1 ≤ M_cap)
+    (hnb : badSendMsgDF (St := PartyState Γ T RSt SS RS) (Coins := CCoins) (C := Header T × E)
+      okB (.inr qr) = false)
+    (hinv : MultiInv mo.tStar k es) :
+    ZeroPost (badMultiQuery (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_cap mo.tStar okM)
+      (fun z => MultiInv mo.tStar (k + 1) z.2)
+      ((implEDFPaper (hooksFSMulti cka prng fs Δcka mo false la)
+        (2 + Δcka) qep maxSkip cfg π (.inr qr)).run es) := by
+  rcases qr with ((((q1 | q2) | q3) | q4) | q5) | q6
+  · have hm : okM q1.2.1 = true := hok _ (by simpa [badSendMsgDF] using hnb)
+    exact transmitE_zeroPost M_cap k okM cka prng fs Δcka qep mo la π q1 es hcap hm hinv
+  · have hm01 : okB q2.2.1 = true ∧ okB q2.2.2.1 = true := by
+      simpa [badSendMsgDF, Bool.or_eq_false_iff] using hnb
+    exact challE_zeroPost M_cap k okM cka prng fs Δcka qep mo la cfg π q2 es hcap
+      ⟨hok _ hm01.1, hok _ hm01.2⟩ hinv
+  · exact deliverE_zeroPost M_cap k okM cka prng fs Δcka maxSkip mo la cfg q3 es hcap hinv
+  · exact injectE_zeroPost M_cap k okM cka prng fs Δcka (2 + Δcka) qep mo la cfg q4 es hcap hinv
+  · exact corrEPaper_zeroPost M_cap k okM cka prng fs Δcka mo la π q5 es hcap hinv
+  · exact deliverForgeE_zeroPost M_cap k okM cka prng fs Δcka (2 + Δcka) qep mo la cfg q6 es hcap hinv
+
+theorem redFSAuthDFPaperMulti_badMultiQuery_zero
+    {KC Γ CCoins T I KR RSt K SS RS M E : Type}
+    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
+    [SampleableType KR] [SampleableType KC] [SampleableType CCoins]
+    [SampleableType I] [SampleableType K]
+    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
+    (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I)
+    {okB okM : M → Bool} (hok : ∀ m, okB m = true → okM m = true)
+    (q Δcka qep : ℕ) (tL : Option ℕ) (t : ℕ) (ht0 : 0 < t) (la : Bool)
+    (A : SchemeAdversaryDF Γ T RSt SS RS M CCoins E)
+    (hq : MakesAtMostQueriesDF A q) (hsh : SendMsgsOkDF okB A) :
+    (redFSAuthDFPaperMulti cka prng fs lam Δcka qep la tL t A).IsQueryBoundP
+      (fun x => badMultiQuery q t okM x = true) 0 := by
+  have hq' : A.IsQueryBoundP (fun x => x.isRight = true) q :=
+    hq.of_imp fun x hx => by cases x <;> exact hx
+  let mo : Mode := ⟨true, tL, t⟩
+  let impl := implEDFPaper (hooksFSMulti cka prng fs Δcka mo false la)
+    (2 + Δcka) qep fs.maxSkip mo.cfg mo.policy
+  unfold redFSAuthDFPaperMulti runFSMultiDFPaper
+  rw [bind_assoc]
+  exact ((initFSMultiRaw_zeroPost q okM cka prng fs lam mo false ht0).bind fun es₀ hes₀ =>
+    (zeroPost_simulateQ_run_budget
+      (badSendMsgDF (St := PartyState Γ T RSt SS RS) (Coins := CCoins) (C := Header T × E) okB)
+      (badMultiQuery q mo.tStar okM) q (MultiInv mo.tStar) impl
+      (fun u k st _ hst => coinsE_zeroPost q k okM mo u st hst)
+      (fun qr k st hcap hnb hst =>
+        implEDFPaper_inr_zeroPost q k hok cka prng fs Δcka qep fs.maxSkip mo la
+          mo.cfg mo.policy qr st hcap hnb hst)
+      q 0 A (by omega) hq' hsh es₀ hes₀).bind fun _ _ =>
+        ZeroPost.pure (Post := fun _ => True) trivial).1
 
 private theorem redFSAuthDFShiftedPaperMultiGen_badMultiQuery_zero
     {KC Γ CCoins T I KR RSt K SS RS M E : Type}

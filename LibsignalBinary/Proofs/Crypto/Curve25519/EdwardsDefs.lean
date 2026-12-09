@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Shared Curve25519 / Ed25519 Memory Layouts & Cross-Module `AbiSpec`s (`EdwardsDefs`)
@@ -26,7 +27,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs
 
-open Carbon (
+open AtomSep (
   SepProp Dfrac AbiSpec ptsTo ptsToUninit ptsToU8 ptsToU64 emp sepExists
 )
 open VerifiedLibraries.Common (
@@ -89,9 +90,9 @@ theorem ptsTo_ed51Bytes_eq (ptr : BitVec 64) (dq : Dfrac) (pt : Ed51Point) :
     ptsTo ptr dq (ed51Bytes pt) = ed51PtsTo ptr dq pt := by
   dsimp only [ed51Bytes, ed51PtsTo]
   simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp)]
-  rw [Carbon.ptsTo_append (by simp)]
-  rw [Carbon.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
   simp only [Field51Base.length_fe51Bytes, BitVec.add_assoc]
   rfl
 
@@ -266,13 +267,7 @@ structure AffineNiels51 where
     ptsTo uPtr dqU (fe51Bytes u) ∗
     ptsTo vPtr dqV (fe51Bytes v)
 
-theorem fe51SqrtRatioISpec_frameX16 (outPtr uPtr vPtr : BitVec 64) (dqU dqV : Dfrac)
-    (u v : Fe51) : (fe51SqrtRatioISpec outPtr uPtr vPtr dqU dqV u v).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem fe51SqrtRatioISpec_frameX30 (outPtr uPtr vPtr : BitVec 64) (dqU dqV : Dfrac)
-    (u v : Fe51) : (fe51SqrtRatioISpec outPtr uPtr vPtr dqU dqV u v).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fe51SqrtRatioISpec
 
 /-- Postcondition memory layout for `Option<EdwardsPoint>` (`168` bytes: 8B tag + 160B payload). -/
 @[expose] def optEd51PtsTo (outPtr : BitVec 64) : Option EdPoint → SepProp
@@ -301,13 +296,7 @@ theorem fe51SqrtRatioISpec_frameX30 (outPtr uPtr vPtr : BitVec 64) (dqU dqV : Df
     optEd51PtsTo outPtr (decodeEdDalek yBytes) ∗
     ptsTo inPtr dqIn yBytes
 
-theorem decompressSpec_frameX16 (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
-    (yBytes : List (BitVec 8)) : (decompressSpec outPtr inPtr dqIn yBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem decompressSpec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
-    (yBytes : List (BitVec 8)) : (decompressSpec outPtr inPtr dqIn yBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames decompressSpec
 
 /-- AAPCS64 `x8`-sret contract for `EdwardsPoint::compress(out_x8, self_x0)` -> `encodeEd P`. -/
 @[expose] def edwardsCompressSpec (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
@@ -325,15 +314,7 @@ theorem decompressSpec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
     ptsTo outPtr .full (encodeEd P) ∗
     ptsTo selfPtr dqSelf (ed51Bytes pt)
 
-theorem edwardsCompressSpec_frameX16 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : Ed51Point) (P : EdPoint) :
-    (edwardsCompressSpec outPtr selfPtr dqSelf pt P).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edwardsCompressSpec_frameX30 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : Ed51Point) (P : EdPoint) :
-    (edwardsCompressSpec outPtr selfPtr dqSelf pt P).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames edwardsCompressSpec
 
 /-- AAPCS64 `x8`-sret contract for `EdwardsPoint::to_montgomery(out_x8, self_x0)` -> `edToMontU P`. -/
 @[expose] def edwardsToMontgomerySpec (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
@@ -351,15 +332,7 @@ theorem edwardsCompressSpec_frameX30 (outPtr selfPtr : BitVec 64) (dqSelf : Dfra
     ptsTo outPtr .full (natToLeBytes 32 (edToMontU P)) ∗
     ptsTo selfPtr dqSelf (ed51Bytes pt)
 
-theorem edwardsToMontgomerySpec_frameX16 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : Ed51Point) (P : EdPoint) :
-    (edwardsToMontgomerySpec outPtr selfPtr dqSelf pt P).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edwardsToMontgomerySpec_frameX30 (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac)
-    (pt : Ed51Point) (P : EdPoint) :
-    (edwardsToMontgomerySpec outPtr selfPtr dqSelf pt P).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames edwardsToMontgomerySpec
 
 /-- AAPCS64 contract for `<EdwardsPoint as ConstantTimeEq>::ct_eq(a_x0, b_x1)`. -/
 @[expose] def edwardsCtEqSpec (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac)
@@ -379,15 +352,7 @@ theorem edwardsToMontgomerySpec_frameX30 (outPtr selfPtr : BitVec 64) (dqSelf : 
     ptsTo ptrA dqA (ed51Bytes ptA) ∗
     ptsTo ptrB dqB (ed51Bytes ptB)
 
-theorem edwardsCtEqSpec_frameX16 (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac)
-    (ptA ptB : Ed51Point) (P Q : EdPoint) :
-    (edwardsCtEqSpec ptrA ptrB dqA dqB ptA ptB P Q).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edwardsCtEqSpec_frameX30 (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac)
-    (ptA ptB : Ed51Point) (P Q : EdPoint) :
-    (edwardsCtEqSpec ptrA ptrB dqA dqB ptA ptB P Q).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames edwardsCtEqSpec
 
 /-- AAPCS64 `x8`-sret contract for `EdwardsPoint::mul_base_clamped(out_x8, bytes_x0)`:
     clamps the 32-byte buffer `[scalarPtr]` in-place to `clampScalarBytes bs` and writes
@@ -409,14 +374,6 @@ theorem edwardsCtEqSpec_frameX30 (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac)
       ptsTo outPtr .full (ed51Bytes pt)) ∗
     ptsTo scalarPtr .full (clampScalarBytes bs)
 
-theorem edwardsMulBaseClampedSpec_frameX16 (outPtr scalarPtr : BitVec 64)
-    (bs : List (BitVec 8)) :
-    (edwardsMulBaseClampedSpec outPtr scalarPtr bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem edwardsMulBaseClampedSpec_frameX30 (outPtr scalarPtr : BitVec 64)
-    (bs : List (BitVec 8)) :
-    (edwardsMulBaseClampedSpec outPtr scalarPtr bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames edwardsMulBaseClampedSpec
 
 end LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs

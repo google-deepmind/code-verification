@@ -34,7 +34,7 @@ namespace LibsignalBinary.Proofs.Spqr.ChainAddEpochPure
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec Dfrac SepProp Entails Reaches
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   sepExists_intro sepConj_mono_left sepConj_mono_right
@@ -106,21 +106,7 @@ open LibsignalBinary.Proofs.Spqr.ChainNewPure (madd_112_eq)
     heap (physAvail - chainAddEpochPhysCost ch.links.length)
       (slotsAvail - chainAddEpochSlotsCost ch.links.length)
 
-theorem chainAddEpochSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr esPtr : BitVec 64) (ch : Chain) (es : EpochSecret)
-    (physAvail slotsAvail hkdfStackNeed allocStackNeed reallocStackNeed freeStackNeed : Nat) :
-    (chainAddEpochSpec F heap block selfPtr esPtr ch es
-      physAvail slotsAvail hkdfStackNeed allocStackNeed reallocStackNeed freeStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem chainAddEpochSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr esPtr : BitVec 64) (ch : Chain) (es : EpochSecret)
-    (physAvail slotsAvail hkdfStackNeed allocStackNeed reallocStackNeed freeStackNeed : Nat) :
-    (chainAddEpochSpec F heap block selfPtr esPtr ch es
-      physAvail slotsAvail hkdfStackNeed allocStackNeed reallocStackNeed freeStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainAddEpochSpec
 
 /-! ## 2. Arithmetic, Byte-Vector, & `VecDeque::push_back` Spatial Lemmas -/
 
@@ -397,7 +383,7 @@ theorem vecDeque_reserve_back_slot (block : BitVec 64 → Nat → SepProp)
       rw [chainEpochSliceOwn_append,
         show bufPtr + BitVec.ofNat 64 (head * 112) + BitVec.ofNat 64 (links.length * 112) = slotPtr by
           rw [hslot_eq, Nat.add_mul]; exact addr_add_nat_add bufPtr (head * 112) (links.length * 112)]
-      simp only [ChainEpochSliceOwn, Carbon.sepConj_emp]; sep_perm
+      simp only [ChainEpochSliceOwn, AtomSep.sepConj_emp]; sep_perm
   · by_cases heq : head + links.length = cap1
     · have hle0 : head + links.length ≤ cap1 := Nat.le_of_eq heq
       have hnot_le1 : ¬ (head + (links ++ [newLink]).length ≤ cap1) := by simp; omega
@@ -407,13 +393,13 @@ theorem vecDeque_reserve_back_slot (block : BitVec 64 → Nat → SepProp)
         ptsToUninit (bufPtr + BitVec.ofNat 64 (1 * 112)) ((head - 1) * 112) ∗ block bufPtr (cap1 * 112), ?_, hpack_after _ ?_⟩
       · simp only [hc_ne0, hle0, ite_false, ite_true, hslot_eq]
         rw [show cap1 - (head + links.length) = 0 by omega, Nat.zero_mul, ptsToUninit_zero,
-          show head * 112 = 112 + (head - 1) * 112 by omega, ptsToUninit_add (by omega), Nat.one_mul, Carbon.emp_sepConj]
+          show head * 112 = 112 + (head - 1) * 112 by omega, ptsToUninit_add (by omega), Nat.one_mul, AtomSep.emp_sepConj]
         sep_perm
       · simp only [hc_ne0, hnot_le1, ite_false, ite_true]
         rw [show (links ++ [newLink]).length - (cap1 - head) = 1 by simp; omega,
           show cap1 - head = links.length by omega, List.take_left, List.drop_left,
           List.length_append, List.length_singleton, hslot_eq]
-        simp only [ChainEpochSliceOwn, Carbon.sepConj_emp]; sep_perm
+        simp only [ChainEpochSliceOwn, AtomSep.sepConj_emp]; sep_perm
     · have hnot_le0 : ¬ (head + links.length ≤ cap1) := by omega
       have hnot_le1 : ¬ (head + (links ++ [newLink]).length ≤ cap1) := by simp; omega
       let firstLen := cap1 - head; let wrapLen := links.length - firstLen
@@ -435,6 +421,6 @@ theorem vecDeque_reserve_back_slot (block : BitVec 64 → Nat → SepProp)
           List.drop_append_of_le_length (by omega : firstLen ≤ links.length),
           chainEpochSliceOwn_append, List.length_drop, show links.length - firstLen = wrapLen from rfl,
           List.length_append, List.length_singleton, ← hslot_eq]
-        simp only [ChainEpochSliceOwn, Carbon.sepConj_emp]; sep_perm
+        simp only [ChainEpochSliceOwn, AtomSep.sepConj_emp]; sep_perm
 
 end LibsignalBinary.Proofs.Spqr.ChainAddEpochPure

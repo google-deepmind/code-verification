@@ -12,12 +12,21 @@ module
 public import LibsignalBinary.Proofs.Wire.BytesDefs
 import LibsignalBinary.Proofs.Wire.BytesStaticPromotable
 import LibsignalBinary.Proofs.Wire.BytesPromotableCow
+import LibsignalBinary.Proofs.Wire.WireV2Defs
 import ProofLib
+import ProofLib.ABI.V2
+import ProofLib.VDec.V2
+import GeneratedLean.VDec.WireBytesSharedVIsUniqueDecomp
+import GeneratedLean.VDec.WireBytesSharedVDropDecomp
+import GeneratedLean.VDec.WireBytesSharedVCloneDecomp
+import GeneratedLean.VDec.WireBytesSharedVToMutDecomp
+import GeneratedLean.VDec.WireBytesSharedVToVecDecomp
 
 /-!
 # `bytes_mut` Shared Vtable Function Proofs (`Wire.BytesSharedMut`)
 
-Proves the 8 `bytes_mut::shared_v_*` contracts of `WireBytesContracts` (`LibsignalBinary`):
+Proves the 8 `bytes_mut::shared_v_*` contracts of `WireBytesContracts` (`LibsignalBinary`)
+via ProofLib V2 (`wp_steps` / `wp_call` / `wp_tail_call` / `liftFn_abi_liveVen`):
 - `shared_v_is_unique`,
 - `shared_v_drop` (shared decrement and last-reference deallocation of `vec` + 40B header),
 - `shared_v_clone`,
@@ -33,12 +42,13 @@ namespace LibsignalBinary.Proofs.Wire.BytesSharedMut
 
 open Arm64 (USER_VA_LIMIT countLeadingZeros leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
-  SepProp SepPersistent Dfrac Entails AbiCallOk Reaches
+open AtomSep (
+  SepProp SepPersistent Dfrac Entails AbiCallOk
   ptsTo ptsToU8 ptsToU64 ptsToUninit CodeAtomLoaded
-  bupd_mono bupd_sepConj ptsToUninit_add array_leBytes128_append64
+  array_leBytes128_append64
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
+open AtomSep.ABI.V2 (CallSig CallSpec FnSpecAt)
 open VerifiedLibraries.Mallocng (freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost freePhysRefund
@@ -68,13 +78,37 @@ open LibsignalBinary.Proofs.Wire.BytesDefs (
   sharedVToVecUniqueSpec sharedVToVecSharedSpec
 )
 open LibsignalBinary.Proofs.Wire.BytesStaticPromotable (
-  reaches_pull_pure_4 max_malloc_req_lt_pow63 getLsbD_63_false_of_lt
-  ptsToU64_to_uninit8 ptsToU64_pair_eq ptsToU64_pair_at16_eq
-  reaches_bupd_perm add_sub_cancel_off add_neg_one_eq_sub_one
+  max_malloc_req_lt_pow63 getLsbD_63_false_of_lt
+  ptsToU64_pair_eq add_sub_cancel_off add_neg_one_eq_sub_one
 )
 open LibsignalBinary.Proofs.Wire.BytesPromotableCow (
-  getLsbD_63_false_of_toNat_lt readSlice_pair64_w0 readSlice_pair64_w8
-  writeSlice_zero_readSlice_eq bv_sub_ofNat_eq
+  getLsbD_63_false_of_toNat_lt writeSlice_zero_readSlice_eq bv_sub_ofNat_eq
+)
+open LibsignalBinary.Proofs.Wire.WireV2Defs (
+  abiC abiSret fnSpecAt_of_abi liftFn_abi_liveVen
+  argsMatch_c1 argsMatch_sret3
+  isAligned_X64_of_mod8 ptsToU64_five_to_uninit40 ptsToUninit_split24
+  entails_pure_and_left ldadd8CallSpec
+)
+open GeneratedLean.VDec.WireBytesSharedVIsUniqueDecomp (
+  wireBytesSharedVIsUniqueMachCFG wireBytesSharedVIsUniqueHints
+  wireBytesSharedVIsUniqueIR wireBytesSharedVIsUnique_decompiled
+)
+open GeneratedLean.VDec.WireBytesSharedVDropDecomp (
+  wireBytesSharedVDropMachCFG wireBytesSharedVDropHints
+  wireBytesSharedVDropIR wireBytesSharedVDrop_decompiled
+)
+open GeneratedLean.VDec.WireBytesSharedVCloneDecomp (
+  wireBytesSharedVCloneMachCFG wireBytesSharedVCloneHints
+  wireBytesSharedVCloneIR wireBytesSharedVClone_decompiled
+)
+open GeneratedLean.VDec.WireBytesSharedVToMutDecomp (
+  wireBytesSharedVToMutMachCFG wireBytesSharedVToMutHints
+  wireBytesSharedVToMutIR wireBytesSharedVToMut_decompiled
+)
+open GeneratedLean.VDec.WireBytesSharedVToVecDecomp (
+  wireBytesSharedVToVecMachCFG wireBytesSharedVToVecHints
+  wireBytesSharedVToVecIR wireBytesSharedVToVec_decompiled
 )
 
 /-! ## 1. 40-Byte `bytes_mut::Shared` Header Helpers -/
@@ -90,48 +124,8 @@ theorem shared_plus32_mod8 {sharedPtr : BitVec 64}
 theorem bytesMutSharedHeader_to_uninit40
     (addr vecCap vecPtr vecLen origRepr refCnt : BitVec 64) :
     BytesMutSharedHeaderOwn addr vecCap vecPtr vecLen origRepr refCnt ⊢
-      |==> ptsToUninit addr 40 := by
-  unfold BytesMutSharedHeaderOwn
-  have h0 := ptsToU64_to_uninit8 addr vecCap
-  have h8 := ptsToU64_to_uninit8 (addr + 8#64) vecPtr
-  have h16 := ptsToU64_to_uninit8 (addr + 16#64) vecLen
-  have h24 := ptsToU64_to_uninit8 (addr + 24#64) origRepr
-  have h32 := ptsToU64_to_uninit8 (addr + 32#64) refCnt
-  have hstep :
-      (ptsToU64 addr .full vecCap ∗ ptsToU64 (addr + 8#64) .full vecPtr ∗
-        ptsToU64 (addr + 16#64) .full vecLen ∗ ptsToU64 (addr + 24#64) .full origRepr ∗
-        ptsToU64 (addr + 32#64) .full refCnt) ⊢
-      |==> (ptsToUninit addr 8 ∗ ptsToUninit (addr + 8#64) 8 ∗
-        ptsToUninit (addr + 16#64) 8 ∗ ptsToUninit (addr + 24#64) 8 ∗
-        ptsToUninit (addr + 32#64) 8) := by
-    refine Entails.trans
-      (Carbon.sepConj_mono h0 (Carbon.sepConj_mono h8
-        (Carbon.sepConj_mono h16 (Carbon.sepConj_mono h24 h32)))) ?_
-    refine Entails.trans
-      (Carbon.sepConj_mono Entails.rfl (Carbon.sepConj_mono Entails.rfl
-        (Carbon.sepConj_mono Entails.rfl (bupd_sepConj _ _)))) ?_
-    refine Entails.trans
-      (Carbon.sepConj_mono Entails.rfl (Carbon.sepConj_mono Entails.rfl (bupd_sepConj _ _))) ?_
-    refine Entails.trans (Carbon.sepConj_mono Entails.rfl (bupd_sepConj _ _)) ?_
-    exact bupd_sepConj _ _
-  refine Entails.trans hstep (bupd_mono ?_)
-  have e32 : (addr + 24#64) + 8#64 = addr + 32#64 := by rw [BitVec.add_assoc]; rfl
-  have e24 : (addr + 16#64) + 8#64 = addr + 24#64 := by rw [BitVec.add_assoc]; rfl
-  have e16 : (addr + 8#64) + 8#64 = addr + 16#64 := by rw [BitVec.add_assoc]; rfl
-  have m4 : (ptsToUninit (addr + 24#64) 8 ∗ ptsToUninit (addr + 32#64) 8) =
-      ptsToUninit (addr + 24#64) 16 := by
-    rw [← e32]; exact (ptsToUninit_add (addr := addr + 24#64) (m := 8) (n := 8) (by omega)).symm
-  have m3 : (ptsToUninit (addr + 16#64) 8 ∗ ptsToUninit (addr + 24#64) 16) =
-      ptsToUninit (addr + 16#64) 24 := by
-    rw [← e24]; exact (ptsToUninit_add (addr := addr + 16#64) (m := 8) (n := 16) (by omega)).symm
-  have m2 : (ptsToUninit (addr + 8#64) 8 ∗ ptsToUninit (addr + 16#64) 24) =
-      ptsToUninit (addr + 8#64) 32 := by
-    rw [← e16]; exact (ptsToUninit_add (addr := addr + 8#64) (m := 8) (n := 24) (by omega)).symm
-  have m1 : (ptsToUninit addr 8 ∗ ptsToUninit (addr + 8#64) 32) =
-      ptsToUninit addr 40 :=
-    (ptsToUninit_add (addr := addr) (m := 8) (n := 32) (by omega)).symm
-  rw [m4, m3, m2, m1]
-  exact Entails.rfl
+      |==> ptsToUninit addr 40 :=
+  ptsToU64_five_to_uninit40 addr vecCap vecPtr vecLen origRepr refCnt
 
 private theorem inline_data_zero_off_eq (cap : BitVec 64) :
     (1#64 ||| ((let raw := 64#64 - BitVec.ofNat 64 (countLeadingZeros (cap >>> 10))
@@ -140,6 +134,33 @@ private theorem inline_data_zero_off_eq (cap : BitVec 64) :
   simp [bytesMutInlineData, bytesMutOrigCapRepr]
 
 /-! ## 2. `shared_v_is_unique`, `shared_v_drop`, and `shared_v_clone` -/
+
+private theorem sharedVIsUnique_liveVen {pl : LinkPlacement} :
+    ∀ off ∈ wireBytesSharedVIsUniqueMachCFG.liveCallOffsets,
+      pl.veneerAt rNvNtCs4UbzI4zCyis_5bytes9bytes_mut18shared_v_is_uniqueAtom.id off = none := by
+  intro off hoff
+  rw [show wireBytesSharedVIsUniqueMachCFG.liveCallOffsets = [] by decide] at hoff
+  cases hoff
+
+private theorem sharedVDrop_liveVen {pl : LinkPlacement} (hpl : WireBytesPlacement pl) :
+    ∀ off ∈ wireBytesSharedVDropMachCFG.liveCallOffsets,
+      pl.veneerAt rNvNtCs4UbzI4zCyis_5bytes9bytes_mut13shared_v_dropAtom.id off = none := by
+  intro off hoff
+  rw [show wireBytesSharedVDropMachCFG.liveCallOffsets = [0x1c, 0x3c, 0x54] by decide] at hoff
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
+  rcases hoff with rfl | rfl | rfl
+  · exact hpl.ven_shared_v_drop_ldadd
+  · exact hpl.ven_shared_v_drop_dealloc1
+  · exact hpl.ven_shared_v_drop_dealloc2
+
+private theorem sharedVClone_liveVen {pl : LinkPlacement} (hpl : WireBytesPlacement pl) :
+    ∀ off ∈ wireBytesSharedVCloneMachCFG.liveCallOffsets,
+      pl.veneerAt rNvNtCs4UbzI4zCyis_5bytes9bytes_mut14shared_v_cloneAtom.id off = none := by
+  intro off hoff
+  rw [show wireBytesSharedVCloneMachCFG.liveCallOffsets = [0x28] by decide] at hoff
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
+  rcases hoff with rfl
+  exact hpl.ven_shared_v_clone_ldadd
 
 theorem shared_v_is_unique_holds {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -150,14 +171,24 @@ theorem shared_v_is_unique_holds {onExit : ProcessOutcome → Prop} {pl : LinkPl
   rw [hpl.sym_shared_v_is_unique]
   have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs4UbzI4zCyis_5bytes9bytes_mut18shared_v_is_uniqueAtom pl :=
     Entails.trans hctx (by unfold WireBytesLoadedCtx; sep_cancel)
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [sharedVIsUniqueSpec]
-  refine reaches_pull_pure_4 fun ⟨hx0, hdal, hdbnd, hshal, hshbnd⟩ => ?_
+  let spec := sharedVIsUniqueSpec dataPtr sharedPtr refCnt dqData dqRc
+  refine liftFn_abi_liveVen _ wireBytesSharedVIsUniqueMachCFG wireBytesSharedVIsUniqueHints
+    wireBytesSharedVIsUniqueIR spec (abiC 1 1 spec) 0 hcode sharedVIsUnique_liveVen
+    wireBytesSharedVIsUnique_decompiled (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+    (hstack := by dsimp only [spec, sharedVIsUniqueSpec, wireBytesSharedVIsUniqueHints, abiC, CallSig.c])
+  intro ab args _ hmatch
+  obtain ⟨a0, rfl⟩ := argsMatch_c1 hmatch
+  dsimp only [spec, sharedVIsUniqueSpec, abiC, CallSpec.a64, CallSpec.listGetD,
+    AtomSep.ABI.V2.AbiVal.as64, VDec.V2.abiValsOfVals, VDec.V2.abiValOfVal, List.map,
+    wireBytesSharedVIsUniqueIR, VDec.IR.allocasUninit]
+  iIntros [#hctx [[hpre [hdata hrc]] _]]
+  iDestruct hpre as %hpre
+  rcases hpre with ⟨hx0, hdal, hdbnd, hshal, hshbnd⟩
   subst hx0
-  have hal32 := shared_plus32_mod8 hshal hshbnd
-  sym_steps
-  sym_ret
+  have _ := isAligned_X64_of_mod8 hdal
+  dsimp only [ptsToU64]
+  wp_steps
+  wp_ret
 
 theorem shared_v_drop_dec_holds {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -171,27 +202,40 @@ theorem shared_v_drop_dec_holds {onExit : ProcessOutcome → Prop} {pl : LinkPla
   rw [hpl.sym_shared_v_drop]
   have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs4UbzI4zCyis_5bytes9bytes_mut13shared_v_dropAtom pl :=
     Entails.trans hctx (by unfold WireBytesLoadedCtx; sep_cancel)
-  have hven_ldadd := hpl.ven_shared_v_drop_ldadd
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [sharedVDropDecSpec]
-  refine reaches_pull_pure_4 fun ⟨hx0, hshal, hshbnd, hrc_ne⟩ => ?_
+  let spec := sharedVDropDecSpec lseAddr dqLse lseFlag sharedPtr refCnt
+  let ldSpec := ldadd8CallSpec lseAddr dqLse lseFlag refCnt
+  have hldV2 : ctx ⊢ FnSpecAt onExit (pl.symAddr "__aarch64_ldadd8_rel") ldSpec :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => entails_pure_and_left) hldadd
+  refine liftFn_abi_liveVen _ wireBytesSharedVDropMachCFG wireBytesSharedVDropHints
+    wireBytesSharedVDropIR spec (abiC 1 0 spec) 0 hcode (sharedVDrop_liveVen hpl)
+    wireBytesSharedVDrop_decompiled (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+    (hstack := by dsimp only [spec, sharedVDropDecSpec, wireBytesSharedVDropHints, abiC, CallSig.c])
+  intro ab args _ hmatch
+  obtain ⟨a0, rfl⟩ := argsMatch_c1 hmatch
+  dsimp only [spec, sharedVDropDecSpec, abiC, CallSpec.a64, CallSpec.listGetD,
+    AtomSep.ABI.V2.AbiVal.as64, VDec.V2.abiValsOfVals, VDec.V2.abiValOfVal, List.map,
+    wireBytesSharedVDropIR, VDec.IR.allocasUninit]
+  iIntros [#hctx [[hpre [hlse hrc]] _]]
+  iDestruct hpre as %hpre
+  rcases hpre with ⟨hx0, hshal, hshbnd, hrc_ne⟩
   subst hx0
   have hal32 := shared_plus32_mod8 hshal hshbnd
-  sym_stack_alloc 32
-  sym_steps
-  sym_call hldadd
-  sym_open_inv as ⟨hx0_ret, _hld⟩
-  rw [hx0_ret]
-  sym_steps
-  sym_branch hbr_ne1
-  · sym_steps
-    sym_stack_free
+  iDestruct (hldV2) with [#hctx] as #hldC
+  wp_steps
+  wp_call ldSpec
+  dsimp only [ldSpec, ldadd8CallSpec, CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64]
+  iSplitL [hlse hrc]
+  · iSplit; · exact hal32
+    iFrame
+  iIntros %rv [hrv_p [hlse' hrc']]
+  iDestruct hrv_p as %hrv_p; rw [hrv_p]
+  wp_steps
+  wp_branch hbr_ne
+  · wp_steps
     rw [add_neg_one_eq_sub_one refCnt]
-    sym_ret
-  · exfalso
-    simp only [bne_eq_false_iff_eq] at hbr_ne1
-    exact hrc_ne hbr_ne1
+    wp_ret
+  · exfalso; simp only [AtomSep.conditionHolds_NE_subPState, bne_eq_false_iff_eq] at hbr_ne
+    exact hrc_ne hbr_ne
 
 theorem shared_v_drop_last_holds {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -213,36 +257,82 @@ theorem shared_v_drop_last_holds {onExit : ProcessOutcome → Prop} {pl : LinkPl
   rw [hpl.sym_shared_v_drop]
   have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs4UbzI4zCyis_5bytes9bytes_mut13shared_v_dropAtom pl :=
     Entails.trans hctx (by unfold WireBytesLoadedCtx; sep_cancel)
-  have hven_ldadd := hpl.ven_shared_v_drop_ldadd
-  have hven_d1 := hpl.ven_shared_v_drop_dealloc1
-  have hven_d2 := hpl.ven_shared_v_drop_dealloc2
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [sharedVDropLastSpec, BytesMutSharedHeaderOwn]
-  refine reaches_pull_pure_4 fun ⟨hx0, hsh_nz, hshal, hshbnd, hvec_nz, hcap1, hcap64⟩ => ?_
+  let spec := sharedVDropLastSpec heap block lseAddr dqLse lseFlag sharedPtr vecPtr vecLen origRepr
+    vecCap physAvail slotsAvail freeStackNeed
+  let ldSpec := ldadd8CallSpec lseAddr dqLse lseFlag 1#64
+  let d1Spec := freeBlockBudgetSpec heap block vecPtr vecCap physAvail slotsAvail freeStackNeed
+  let d2Spec := freeBlockBudgetSpec heap block sharedPtr 40
+    (physAvail + freePhysRefund vecCap) slotsAvail freeStackNeed
+  have hldV2 : ctx ⊢ FnSpecAt onExit (pl.symAddr "__aarch64_ldadd8_rel") ldSpec :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => entails_pure_and_left) hldadd
+  have hd1V2 : ctx ⊢ FnSpecAt onExit
+      (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc") (abiC 3 0 d1Spec) :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hdealloc1
+  have hd2V2 : ctx ⊢ FnSpecAt onExit
+      (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc") (abiC 3 0 d2Spec) :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hdealloc2
+  refine liftFn_abi_liveVen _ wireBytesSharedVDropMachCFG wireBytesSharedVDropHints
+    wireBytesSharedVDropIR spec (abiC 1 0 spec) freeStackNeed hcode (sharedVDrop_liveVen hpl)
+    wireBytesSharedVDrop_decompiled (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+    (hstack := by dsimp only [spec, sharedVDropLastSpec, wireBytesSharedVDropHints, abiC, CallSig.c])
+  intro ab args _ hmatch
+  obtain ⟨a0, rfl⟩ := argsMatch_c1 hmatch
+  dsimp only [spec, sharedVDropLastSpec, BytesMutSharedHeaderOwn, abiC, CallSpec.a64,
+    CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64, VDec.V2.abiValsOfVals, VDec.V2.abiValOfVal,
+    List.map, wireBytesSharedVDropIR, VDec.IR.allocasUninit]
+  iIntros [#hctx [[hpre [hlse [[hcap [hvec [hvlen [horig hrc]]]] [hvecu [hblk1 [hblk2 hheap]]]]]] _]]
+  iDestruct hpre as %hpre
+  rcases hpre with ⟨hx0, hsh_nz, hshal, hshbnd, hvec_nz, hcap1, hcap64⟩
   subst hx0
   have hal32 := shared_plus32_mod8 hshal hshbnd
-  sym_stack_alloc 32
-  sym_steps
-  sym_call hldadd
-  sym_open_inv as ⟨hx0_ret, _hld⟩
-  rw [hx0_ret]
-  sym_steps
-  sym_branch hbr_capz
+  have _ := isAligned_X64_of_mod8 hal32
+  iDestruct (hldV2) with [#hctx] as #hldC
+  iDestruct (hd1V2) with [#hctx] as #hd1C
+  iDestruct (hd2V2) with [#hctx] as #hd2C
+  wp_steps
+  wp_call ldSpec
+  dsimp only [ldSpec, ldadd8CallSpec, CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64]
+  iSplitL [hlse hrc]
+  · iSplit; · exact hal32
+    iFrame
+  iIntros %rv [hrv_p [hlse' hrc']]
+  iDestruct hrv_p as %hrv_p; rw [hrv_p]
+  wp_steps
+  wp_branch hbr_ne
+  · exfalso; simp at hbr_ne
+  dsimp only [ptsToU64]
+  wp_steps
+  wp_branch hbr_capz
   · exfalso
     simp only [beq_iff_eq] at hbr_capz
     have hz : (BitVec.ofNat 64 vecCap).toNat = 0 := by rw [hbr_capz]; rfl
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap64] at hz
-    omega
-  · sym_steps
-    sym_call hdealloc1
-    sym_steps
-    sym_stack_free
-    have hhdr := bytesMutSharedHeader_to_uninit40
-      rb.x0 (BitVec.ofNat 64 vecCap) vecPtr vecLen origRepr 0#64
-    unfold BytesMutSharedHeaderOwn at hhdr
-    refine reaches_bupd_perm (by sep_frame; exact Entails.rfl) hhdr ?_
-    sym_call hdealloc2
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap64] at hz; omega
+  wp_steps
+  wp_call (abiC 3 0 d1Spec)
+  · exact Nat.le_refl _
+  dsimp only [abiC, d1Spec, freeBlockBudgetSpec, CallSpec.a64, CallSpec.listGetD,
+    AtomSep.ABI.V2.AbiVal.as64]
+  iSplitL [hvecu hblk1 hheap]
+  · iSplit; · exact ⟨rfl, hvec_nz⟩
+    iFrame
+  iIntros hheap'
+  wp_jump
+  wp_steps
+  iCombine horig hrc' as h24_32
+  iCombine hvlen h24_32 as h16_32
+  iCombine hvec h16_32 as h8_32
+  iCombine hcap h8_32 as hhdr
+  iMod (ptsToU64_five_to_uninit40 a0 (BitVec.ofNat 64 vecCap) vecPtr vecLen origRepr
+      (1#64 + 0xffffffffffffffff#64)) with [hhdr] as hush
+  wp_tail_call (abiC 3 0 d2Spec)
+  · dsimp only [abiC, d2Spec, freeBlockBudgetSpec, wireBytesSharedVDropHints]; omega
+  dsimp only [abiC, d2Spec, freeBlockBudgetSpec, CallSpec.a64, CallSpec.listGetD,
+    AtomSep.ABI.V2.AbiVal.as64]
+  iSplitL [hush hblk2 hheap']
+  · iSplit; · exact ⟨rfl, hsh_nz⟩
+    iFrame
+  iIntros %_ret hpost
+  iFrame
 
 theorem shared_v_clone_holds {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -257,26 +347,58 @@ theorem shared_v_clone_holds {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   rw [hpl.sym_shared_v_clone]
   have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs4UbzI4zCyis_5bytes9bytes_mut14shared_v_cloneAtom pl :=
     Entails.trans hctx (by unfold WireBytesLoadedCtx; sep_cancel)
-  have hven_ldadd := hpl.ven_shared_v_clone_ldadd
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [sharedVCloneSpec, BytesValOwn]
-  refine reaches_pull_pure_4
-    fun ⟨hx0, hx1, hx2, hx8, hdbnd, hshal, hshbnd, href63, hsret32⟩ => ?_
+  let spec := sharedVCloneSpec pl lseAddr dqLse lseFlag dataPtr sharedPtr ptr len sretPtr
+    refCnt dqData
+  let ldSpec := ldadd8CallSpec lseAddr dqLse lseFlag refCnt
+  have hldV2 : ctx ⊢ FnSpecAt onExit (pl.symAddr "__aarch64_ldadd8_relax") ldSpec :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => entails_pure_and_left) hldadd
+  refine liftFn_abi_liveVen _ wireBytesSharedVCloneMachCFG wireBytesSharedVCloneHints
+    wireBytesSharedVCloneIR spec (abiSret 3 spec) 0 hcode (sharedVClone_liveVen hpl)
+    wireBytesSharedVClone_decompiled (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+    (hstack := by dsimp only [spec, sharedVCloneSpec, wireBytesSharedVCloneHints, abiSret, CallSig.sret])
+  intro ab args _ hmatch
+  obtain ⟨s0, a0, a1, a2, rfl⟩ := argsMatch_sret3 hmatch
+  dsimp only [spec, sharedVCloneSpec, BytesValOwn, abiSret, CallSpec.a64, CallSpec.listGetD,
+    AtomSep.ABI.V2.AbiVal.as64, VDec.V2.abiValsOfVals, VDec.V2.abiValOfVal, List.map,
+    wireBytesSharedVCloneIR, VDec.IR.allocasUninit]
+  iIntros [#hctx [[hpre [hlse [hdata [hrc hsret]]]] _]]
+  iDestruct hpre as %hpre
+  rcases hpre with ⟨hx0, hx1, hx2, hx8, hdbnd, hshal, hshbnd, href63, hsret32⟩
   subst hx0 hx1 hx2 hx8
   have hal32 := shared_plus32_mod8 hshal hshbnd
   have href_b63 := getLsbD_63_false_of_toNat_lt href63
-  sym_stack_alloc 48
-  sym_steps
-  sym_call hldadd
-  sym_open_inv as ⟨hx0_ret, _hld⟩
-  rw [hx0_ret]
-  sym_steps
-  rw [ptsToU64_pair_eq rb.x8, ptsToU64_pair_at16_eq rb.x8]
-  sym_stack_free
-  sym_ret
+  iDestruct (hldV2) with [#hctx] as #hldC
+  dsimp only [ptsToU64]
+  wp_steps
+  wp_call ldSpec
+  dsimp only [ldSpec, ldadd8CallSpec, CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64]
+  iSplitL [hlse hrc]
+  · iSplit; · exact hal32
+    iFrame
+  iIntros %rv [hrv_p [hlse' hrc']]
+  iDestruct hrv_p as %hrv_p; rw [hrv_p]
+  wp_steps
+  wp_branch hbr63
+  · exfalso; rw [BitVec.getLsbD_eq_getElem (by omega)] at href_b63; simp [href_b63] at hbr63
+  wp_steps
+  wp_ret
 
 /-! ## 3. `shared_v_to_mut` (Unique In-Place & Shared Copy-on-Write) -/
+
+private def sharedVToMutDead : List Nat := [8, 9, 10, 11]
+
+private theorem sharedVToMut_liveVen {pl : LinkPlacement} (hpl : WireBytesPlacement pl) :
+    ∀ off ∈ (wireBytesSharedVToMutMachCFG.markDeadBlocks sharedVToMutDead).liveCallOffsets,
+      pl.veneerAt rNvNtCs4UbzI4zCyis_5bytes9bytes_mut15shared_v_to_mutAtom.id off = none := by
+  intro off hoff
+  rw [show (wireBytesSharedVToMutMachCFG.markDeadBlocks sharedVToMutDead).liveCallOffsets =
+      [0x58, 0x68, 0x7c, 0x90] by decide] at hoff
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
+  rcases hoff with rfl | rfl | rfl | rfl
+  · exact hpl.ven_shared_v_to_mut_shim
+  · exact hpl.ven_shared_v_to_mut_alloc
+  · exact hpl.ven_shared_v_to_mut_memcpy
+  · exact hpl.ven_shared_v_to_mut_ldadd1
 
 theorem shared_v_to_mut_unique_holds {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -288,47 +410,44 @@ theorem shared_v_to_mut_unique_holds {onExit : ProcessOutcome → Prop} {pl : Li
   rw [hpl.sym_shared_v_to_mut]
   have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs4UbzI4zCyis_5bytes9bytes_mut15shared_v_to_mutAtom pl :=
     Entails.trans hctx (by unfold WireBytesLoadedCtx; sep_cancel)
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [sharedVToMutUniqueSpec, BytesMutSharedHeaderOwn, BytesMutValOwn]
-  refine reaches_pull_pure_4
-    fun ⟨hx0, hx1, hx2, hx8, hshal, hshbnd, hptr, hoff_le, hvec_bnd, hcap64, hsret32⟩ => ?_
-  subst hptr
-  subst hx0 hx8
+  let spec := sharedVToMutUniqueSpec sharedPtr vecPtr ptr vecLen origRepr sretPtr off len vecCap
+  refine liftFn_abi_liveVen _
+    (wireBytesSharedVToMutMachCFG.markDeadBlocks sharedVToMutDead)
+    wireBytesSharedVToMutHints
+    (wireBytesSharedVToMutIR.markDeadBlocks sharedVToMutDead)
+    spec (abiSret 3 spec) 0 hcode (sharedVToMut_liveVen hpl)
+    (VDec.Lift.checkFnDecompiled_markDeadBlocks sharedVToMutDead wireBytesSharedVToMut_decompiled)
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+    (hstack := by dsimp only [spec, sharedVToMutUniqueSpec, wireBytesSharedVToMutHints, abiSret, CallSig.sret])
+  intro ab args _ hmatch
+  obtain ⟨s0, a0, a1, a2, rfl⟩ := argsMatch_sret3 hmatch
+  dsimp only [spec, sharedVToMutUniqueSpec, BytesMutSharedHeaderOwn, BytesMutValOwn, abiSret,
+    CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64, VDec.V2.abiValsOfVals,
+    VDec.V2.abiValOfVal, List.map, wireBytesSharedVToMutIR, VDec.IR.IRFn.markDeadBlocks,
+    VDec.IR.allocasUninit]
+  iIntros [#hctx [[hpre [[hcap [hvec [hvlen [horig hrc]]]] hsret]] _]]
+  iDestruct hpre as %hpre
+  rcases hpre with ⟨hx0, hx1, hx2, hx8, hshal, hshbnd, hptr, hoff_le, hvec_bnd, hcap64, hsret32⟩
+  subst hx0 hx1 hx2 hx8 hptr
   have hal32 := shared_plus32_mod8 hshal hshbnd
-  have hpair_in :
-      (ptsToU64 rb.x0 .full (BitVec.ofNat 64 vecCap) ∗
-        (ptsToU64 (rb.x0 + 8#64) .full vecPtr ∗
-          (ptsToU64 (rb.x0 + 16#64) .full vecLen ∗
-            (ptsToU64 (rb.x0 + 24#64) .full origRepr ∗
-              ptsToU64 (rb.x0 + 32#64) .full 1#64)))) =
-      (ptsTo rb.x0 .full (leBytes64 (BitVec.ofNat 64 vecCap) ++ leBytes64 vecPtr) ∗
-        (ptsToU64 (rb.x0 + 16#64) .full vecLen ∗
-          (ptsToU64 (rb.x0 + 24#64) .full origRepr ∗
-            ptsToU64 (rb.x0 + 32#64) .full 1#64))) := by
-    rw [ptsToU64_pair_eq]
-    exact (Carbon.sepConj_assoc _ _ _).symm
-  sym_stack_alloc 64
-  sep_rw [Entails.of_eq hpair_in]
-  sym_steps
-  rw [hx1, hx2]
-  try rw [readSlice_pair64_w0, readSlice_pair64_w8]
-  rw [add_sub_cancel_off vecPtr off]
-  have hge :
-      (BitVec.ofNat 64 off).toNat ≤ (BitVec.ofNat 64 vecCap).toNat := by
+  have _ := isAligned_X64_of_mod8 hal32
+  have hge : (BitVec.ofNat 64 off).toNat ≤ (BitVec.ofNat 64 vecCap).toNat := by
     rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt hcap64]
     exact hoff_le
-  have hsub := bv_sub_ofNat_eq hoff_le hcap64
-  sym_branch hbr_hs
-  · rw [hsub]
-    sym_steps
-    rw [ptsToU64_pair_eq rb.x0, ptsToU64_pair_eq rb.x8, ptsToU64_pair_at16_eq rb.x8]
-    sym_stack_free
-    sym_ret
+  dsimp only [ptsToU64]
+  wp_steps
+  wp_branch hbr_ne
+  · exfalso; simp at hbr_ne
+  wp_steps
+  wp_branch hbr_cs
+  · rw [add_sub_cancel_off vecPtr off, bv_sub_ofNat_eq hoff_le hcap64]
+    wp_steps
+    wp_ret
   · exfalso
-    simp only [BitVec.le_def, decide_eq_false_iff_not] at hbr_hs
-    exact hbr_hs hge
+    rw [add_sub_cancel_off vecPtr off] at hbr_cs
+    simp only [AtomSep.conditionHolds_CS_subPState, decide_eq_false_iff_not, BitVec.le_def] at hbr_cs
+    exact hbr_cs hge
 
 theorem shared_v_to_mut_shared_holds {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -349,79 +468,141 @@ theorem shared_v_to_mut_shared_holds {onExit : ProcessOutcome → Prop} {pl : Li
   rw [hpl.sym_shared_v_to_mut]
   have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs4UbzI4zCyis_5bytes9bytes_mut15shared_v_to_mutAtom pl :=
     Entails.trans hctx (by unfold WireBytesLoadedCtx; sep_cancel)
-  have hven_shim := hpl.ven_shared_v_to_mut_shim
-  have hven_alloc := hpl.ven_shared_v_to_mut_alloc
-  have hven_memcpy := hpl.ven_shared_v_to_mut_memcpy
-  have hven_ldadd := hpl.ven_shared_v_to_mut_ldadd1
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [sharedVToMutSharedSpec, BytesMutValOwn]
-  refine reaches_pull_pure_4
-    fun ⟨hx0, hx1, hx2, hx8, hshal, hshbnd, hrc_ne, hn1, hnMax, hsrc, hsret32, hphys, hslots⟩ => ?_
-  subst hx0 hx1 hx8
+  let spec := sharedVToMutSharedSpec heap block lseAddr dqLse lseFlag sharedPtr ptr sretPtr refCnt
+    dqSrc bs physAvail slotsAvail allocStackNeed
+  let aSpec := rdlAllocSpec heap block physAvail slotsAvail allocStackNeed
+  let mSpec := memcpyUninitSpec dqSrc bs
+  let ldSpec := ldadd8CallSpec lseAddr dqLse lseFlag refCnt
+  have hshimV2 : ctx ⊢ FnSpecAt onExit
+      (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2")
+      (abiC 0 0 rustNoAllocShimSpec) :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hshim
+  have hallocV2 : ctx ⊢ FnSpecAt onExit
+      (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc") (abiC 2 1 aSpec) :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) halloc
+  have hmemcpyV2 : ctx ⊢ FnSpecAt onExit (pl.symAddr "memcpy") (abiC 3 1 mSpec) :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hmemcpy
+  have hldV2 : ctx ⊢ FnSpecAt onExit (pl.symAddr "__aarch64_ldadd8_rel") ldSpec :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => entails_pure_and_left) hldadd
+  refine liftFn_abi_liveVen _
+    (wireBytesSharedVToMutMachCFG.markDeadBlocks sharedVToMutDead)
+    wireBytesSharedVToMutHints
+    (wireBytesSharedVToMutIR.markDeadBlocks sharedVToMutDead)
+    spec (abiSret 3 spec) allocStackNeed hcode (sharedVToMut_liveVen hpl)
+    (VDec.Lift.checkFnDecompiled_markDeadBlocks sharedVToMutDead wireBytesSharedVToMut_decompiled)
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+    (hstack := by dsimp only [spec, sharedVToMutSharedSpec, wireBytesSharedVToMutHints, abiSret, CallSig.sret])
+  intro ab args _ hmatch
+  obtain ⟨s0, a0, a1, a2, rfl⟩ := argsMatch_sret3 hmatch
+  dsimp only [spec, sharedVToMutSharedSpec, BytesMutValOwn, abiSret, CallSpec.a64,
+    CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64, VDec.V2.abiValsOfVals, VDec.V2.abiValOfVal,
+    List.map, wireBytesSharedVToMutIR, VDec.IR.IRFn.markDeadBlocks, VDec.IR.allocasUninit]
+  iIntros [#hctx [[hpre [hlse [hrc [hsrc [hsret hheap]]]]] _]]
+  iDestruct hpre as %hpre
+  rcases hpre with ⟨hx0, hx1, hx2, hx8, hshal, hshbnd, hrc_ne, hn1, hnMax, hsrc_bnd, hsret32, hphys, hslots⟩
+  subst hx0 hx1 hx2 hx8
   have hal32 := shared_plus32_mod8 hshal hshbnd
+  have _ := isAligned_X64_of_mod8 hal32
   have hn_lt63 : bs.length < 2 ^ 63 := Nat.lt_of_le_of_lt hnMax max_malloc_req_lt_pow63
   have hn_b63 := getLsbD_63_false_of_lt hn_lt63
   have hn_toNat : (BitVec.ofNat 64 bs.length).toNat = bs.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  sym_stack_alloc 64
-  sym_steps
-  rw [hx2]
-  sym_branch hbr_ne1
-  · sym_steps
-    sym_branch hbr_z
+  iDestruct (hshimV2) with [#hctx] as #hshimC
+  iDestruct (hallocV2) with [#hctx] as #hallocC
+  iDestruct (hmemcpyV2) with [#hctx] as #hmemcpyC
+  iDestruct (hldV2) with [#hctx] as #hldC
+  dsimp only [ptsToU64]
+  wp_steps
+  wp_branch hbr_ne
+  · wp_steps
+    wp_branch hbr63
+    · exfalso; rw [BitVec.getLsbD_eq_getElem (by omega)] at hn_b63; simp [hn_b63] at hbr63
+    wp_steps
+    wp_branch hbr_z
     · exfalso
       simp only [beq_iff_eq] at hbr_z
       have hz : (BitVec.ofNat 64 bs.length).toNat = 0 := by rw [hbr_z]; rfl
       omega
-    · sym_call hshim
-      sym_steps
-      have hpure_alloc :
-          1 ≤ (BitVec.ofNat 64 bs.length).toNat ∧
-          (BitVec.ofNat 64 bs.length).toNat ≤ MAX_MALLOC_REQ ∧
-          (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)).toNat ≤ 16 ∧
-          (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)).toNat ≤
-            (BitVec.ofNat 64 bs.length).toNat ∧
-          mallocPhysCost (BitVec.ofNat 64 bs.length).toNat ≤ physAvail ∧
-          mallocSlotsCost (BitVec.ofNat 64 bs.length).toNat ≤ slotsAvail := by
-        rw [hn_toNat]
-        change 1 ≤ bs.length ∧ bs.length ≤ MAX_MALLOC_REQ ∧ 1 ≤ 16 ∧ 1 ≤ bs.length ∧
-          mallocPhysCost bs.length ≤ physAvail ∧ mallocSlotsCost bs.length ≤ slotsAvail
-        exact ⟨hn1, hnMax, by omega, hn1, hphys, hslots⟩
-      sym_call halloc
-      rw [hn_toNat]
-      sym_open_inv as ⟨hnew_nz, hnew_al, hnew_va, hnew_64⟩
-      let newPtr := rb_ret.x0
-      sym_branch hbr_null
-      · exfalso; simp only [beq_iff_eq] at hbr_null; exact hnew_nz hbr_null
-      · sym_steps
-        have hpure_cpy :
-            bs.length = (BitVec.ofNat 64 bs.length).toNat ∧
-            newPtr.toNat + (BitVec.ofNat 64 bs.length).toNat ≤ 2 ^ 64 ∧
-            rb.x1.toNat + (BitVec.ofNat 64 bs.length).toNat ≤ 2 ^ 64 := by
-          rw [hn_toNat]; exact ⟨rfl, hnew_64, hsrc⟩
-        conv => arg 3; rw [← hn_toNat]
-        sym_call hmemcpy
-        rw [hn_toNat]
-        sym_steps
-        sym_call hldadd
-        sym_open_inv as ⟨hx0_ret, _hld⟩
-        rw [hx0_ret]
-        sym_steps
-        sym_branch hbr_eq1
-        · exfalso; simp only [beq_iff_eq] at hbr_eq1; exact hrc_ne hbr_eq1
-        · sym_steps
-          rw [add_neg_one_eq_sub_one refCnt,
-              ptsToU64_pair_eq rb.x8, ptsToU64_pair_at16_eq rb.x8,
-              ← inline_data_zero_off_eq (BitVec.ofNat 64 bs.length)]
-          sym_stack_free
-          sym_ret
-          sym_pack_post [newPtr] <;> (try (dsimp only [newPtr]; omega))
-  · exfalso
-    simp only [bne_eq_false_iff_eq] at hbr_ne1
-    exact hrc_ne hbr_ne1
+    wp_steps
+    wp_call (abiC 0 0 rustNoAllocShimSpec)
+    dsimp only [abiC, rustNoAllocShimSpec]
+    iSplitL []
+    · iPureIntro
+    iIntros _
+    wp_steps
+    wp_call (abiC 2 1 aSpec)
+    · exact Nat.le_refl _
+    dsimp only [abiC, aSpec, rdlAllocSpec, CallSpec.a64, CallSpec.listGetD,
+      AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL [hheap]
+    · iSplit
+      · rw [hn_toNat]
+        exact ⟨hn1, hnMax, by decide, by change 1 ≤ bs.length; omega, hphys, hslots⟩
+      · iFrame
+    iIntros %newPtr [hnew_p [hbuf [hblk hheap']]]
+    iDestruct hnew_p as %hnew_p
+    rcases hnew_p with ⟨hnew_nz, hnew_al, hnew_va, hnew_64⟩
+    rw [hn_toNat] at hnew_va hnew_64
+    wp_steps
+    wp_branch hbr_null
+    · exfalso; exact hnew_nz (beq_iff_eq.mp hbr_null)
+    wp_steps
+    wp_call (abiC 3 1 mSpec)
+    dsimp only [abiC, mSpec, memcpyUninitSpec, CallSpec.a64, CallSpec.listGetD,
+      AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL [hsrc hbuf]
+    · iSplit
+      · rw [hn_toNat]; exact ⟨rfl, hnew_64, hsrc_bnd⟩
+      · iFrame
+    iIntros %_mc [hdst [hsrc' _]]
+    wp_steps
+    wp_call ldSpec
+    dsimp only [ldSpec, ldadd8CallSpec, CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL [hlse hrc]
+    · iSplit; · exact hal32
+      iFrame
+    iIntros %rv [hrv_p [hlse' hrc']]
+    iDestruct hrv_p as %hrv_p; rw [hrv_p]
+    wp_steps
+    wp_branch hbr_eq
+    · exfalso; simp only [AtomSep.conditionHolds_EQ_subPState, beq_iff_eq] at hbr_eq
+      exact hrc_ne hbr_eq
+    wp_jump
+    wp_steps
+    wp_jump
+    wp_steps
+    wp_ret
+    rw [hn_toNat, add_neg_one_eq_sub_one refCnt,
+        show BitVec.zeroExtend 64 0x40#32 = 64#64 from rfl,
+        show BitVec.zeroExtend 64 7#32 = 7#64 from rfl,
+        show BitVec.zeroExtend 64 1#32 = 1#64 from rfl]
+    simp only [AtomSep.conditionHolds_CC_subPState, inline_data_zero_off_eq]
+    iExists newPtr
+    iSplit; · exact ⟨hnew_nz, hnew_al, hnew_va, hnew_64⟩
+    dsimp only [ptsToU64]
+    iFrame!
+  · exfalso; simp only [AtomSep.conditionHolds_NE_subPState, bne_eq_false_iff_eq] at hbr_ne
+    exact hrc_ne hbr_ne
 
 /-! ## 4. `shared_v_to_vec` (Unique `mem::take` + `memmove` & Shared Copy-on-Write) -/
+
+private def sharedVToVecDead : List Nat := [3, 10, 11, 12, 13]
+
+private theorem sharedVToVec_liveVen {pl : LinkPlacement} (hpl : WireBytesPlacement pl) :
+    ∀ off ∈ (wireBytesSharedVToVecMachCFG.markDeadBlocks sharedVToVecDead).liveCallOffsets,
+      pl.veneerAt rNvNtCs4UbzI4zCyis_5bytes9bytes_mut15shared_v_to_vecAtom.id off = none := by
+  intro off hoff
+  rw [show (wireBytesSharedVToVecMachCFG.markDeadBlocks sharedVToVecDead).liveCallOffsets =
+      [0x58, 0x8c, 0x9c, 0xc0, 0xd0, 0xe4, 0xf8] by decide] at hoff
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
+  rcases hoff with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact hpl.ven_shared_v_to_vec_ldadd1
+  · exact hpl.ven_shared_v_to_vec_dealloc2
+  · exact hpl.ven_shared_v_to_vec_memmove
+  · exact hpl.ven_shared_v_to_vec_shim
+  · exact hpl.ven_shared_v_to_vec_alloc
+  · exact hpl.ven_shared_v_to_vec_memcpy
+  · exact hpl.ven_shared_v_to_vec_ldadd2
 
 theorem shared_v_to_vec_unique_holds {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -442,63 +623,104 @@ theorem shared_v_to_vec_unique_holds {onExit : ProcessOutcome → Prop} {pl : Li
   rw [hpl.sym_shared_v_to_vec]
   have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs4UbzI4zCyis_5bytes9bytes_mut15shared_v_to_vecAtom pl :=
     Entails.trans hctx (by unfold WireBytesLoadedCtx; sep_cancel)
-  have hven_ldadd := hpl.ven_shared_v_to_vec_ldadd1
-  have hven_d2 := hpl.ven_shared_v_to_vec_dealloc2
-  have hven_mv := hpl.ven_shared_v_to_vec_memmove
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [sharedVToVecUniqueSpec, BytesMutSharedHeaderOwn, VecU8HeaderOwn]
-  refine reaches_pull_pure_4
-    fun ⟨hx0, hx1, hx2, hx8, hsh_nz, hshal, hshbnd, hptr, hle, hcap63, hvec_bnd, hsret24⟩ => ?_
-  subst hptr
-  subst hx0 hx8
+  let spec := sharedVToVecUniqueSpec heap block lseAddr dqLse lseFlag sharedPtr vecPtr ptr vecLen
+    origRepr sretPtr bufBs off len physAvail slotsAvail freeStackNeed
+  let ldSpec := ldadd8CallSpec lseAddr dqLse lseFlag 1#64
+  let dSpec := freeBlockBudgetSpec heap block sharedPtr 40 physAvail slotsAvail freeStackNeed
+  let mvSpec := memmoveInBufSpec vecPtr bufBs 0 off
+  have hldV2 : ctx ⊢ FnSpecAt onExit (pl.symAddr "__aarch64_ldadd8_rel") ldSpec :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => entails_pure_and_left) hldadd
+  have hdV2 : ctx ⊢ FnSpecAt onExit
+      (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc") (abiC 3 0 dSpec) :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hdealloc
+  have hmvV2 : ctx ⊢ FnSpecAt onExit (pl.symAddr "memmove") (abiC 3 1 mvSpec) :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hmemmove
+  refine liftFn_abi_liveVen _
+    (wireBytesSharedVToVecMachCFG.markDeadBlocks sharedVToVecDead)
+    wireBytesSharedVToVecHints
+    (wireBytesSharedVToVecIR.markDeadBlocks sharedVToVecDead)
+    spec (abiSret 3 spec) freeStackNeed hcode (sharedVToVec_liveVen hpl)
+    (VDec.Lift.checkFnDecompiled_markDeadBlocks sharedVToVecDead wireBytesSharedVToVec_decompiled)
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+    (hstack := by dsimp only [spec, sharedVToVecUniqueSpec, wireBytesSharedVToVecHints, abiSret, CallSig.sret])
+  intro ab args _ hmatch
+  obtain ⟨s0, a0, a1, a2, rfl⟩ := argsMatch_sret3 hmatch
+  dsimp only [spec, sharedVToVecUniqueSpec, BytesMutSharedHeaderOwn, VecU8HeaderOwn, abiSret,
+    CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64, VDec.V2.abiValsOfVals,
+    VDec.V2.abiValOfVal, List.map, wireBytesSharedVToVecIR, VDec.IR.IRFn.markDeadBlocks,
+    VDec.IR.allocasUninit]
+  iIntros [#hctx [[hpre [hlse [[hcap [hvec [hvlen [horig hrc]]]] [hblk [hbuf [hsret hheap]]]]]] _]]
+  iDestruct hpre as %hpre
+  rcases hpre with ⟨hx0, hx1, hx2, hx8, hsh_nz, hshal, hshbnd, hptr, hle, hcap63, hvec_bnd, hsret24⟩
+  subst hx0 hx1 hx2 hx8 hptr
   have hal32 := shared_plus32_mod8 hshal hshbnd
+  have _ := isAligned_X64_of_mod8 hal32
   have hlen_toNat : (BitVec.ofNat 64 len).toNat = len := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hpair_in :
-      (ptsToU64 rb.x0 .full (BitVec.ofNat 64 bufBs.length) ∗
-        (ptsToU64 (rb.x0 + 8#64) .full vecPtr ∗
-          (ptsToU64 (rb.x0 + 16#64) .full vecLen ∗
-            (ptsToU64 (rb.x0 + 24#64) .full origRepr ∗
-              ptsToU64 (rb.x0 + 32#64) .full 1#64)))) =
-      (ptsTo rb.x0 .full (leBytes64 (BitVec.ofNat 64 bufBs.length) ++ leBytes64 vecPtr) ∗
-        (ptsToU64 (rb.x0 + 16#64) .full vecLen ∗
-          (ptsToU64 (rb.x0 + 24#64) .full origRepr ∗
-            ptsToU64 (rb.x0 + 32#64) .full 1#64))) := by
-    rw [ptsToU64_pair_eq]
-    exact (Carbon.sepConj_assoc _ _ _).symm
-  have hsret_split :
-      ptsToUninit rb.x8 24 = (ptsToUninit rb.x8 16 ∗ ptsToUninit (rb.x8 + 16#64) 8) :=
-    ptsToUninit_add (addr := rb.x8) (m := 16) (n := 8) (by omega)
-  sym_stack_alloc 64
-  sep_rw [Entails.of_eq hpair_in]
-  rw [hsret_split]
-  sym_steps
-  rw [hx1, hx2, array_leBytes128_append64 vecPtr (BitVec.ofNat 64 bufBs.length),
-      ptsToU64_pair_eq rb.x8, ptsToU64_pair_eq rb.x0]
-  sym_call hldadd
-  sym_open_inv as ⟨hx0_ret, _hld⟩
-  rw [hx0_ret]
-  sym_steps
-  have hhdr := bytesMutSharedHeader_to_uninit40 rb.x0 0#64 1#64 0#64 origRepr 0#64
-  unfold BytesMutSharedHeaderOwn at hhdr
-  refine reaches_bupd_perm (by sep_frame; exact Entails.rfl) hhdr ?_
-  sym_call hdealloc
-  sym_steps
-  have hpure_mv :
-      vecPtr = vecPtr + BitVec.ofNat 64 0 ∧
-      vecPtr + BitVec.ofNat 64 off = vecPtr + BitVec.ofNat 64 off ∧
-      0 + (BitVec.ofNat 64 len).toNat ≤ bufBs.length ∧
-      off + (BitVec.ofNat 64 len).toNat ≤ bufBs.length ∧
-      (BitVec.ofNat 64 len).toNat < 2 ^ 63 ∧
-      vecPtr.toNat + bufBs.length ≤ 2 ^ 64 := by
-    rw [hlen_toNat]
-    exact ⟨by simp, rfl, by omega, hle, by omega, hvec_bnd⟩
-  sym_call hmemmove
-  rw [hlen_toNat, writeSlice_zero_readSlice_eq bufBs off len hle]
-  sym_steps
-  sym_stack_free
-  sym_ret
+  iDestruct (hldV2) with [#hctx] as #hldC
+  iDestruct (hdV2) with [#hctx] as #hdC
+  iDestruct (hmvV2) with [#hctx] as #hmvC
+  dsimp only [ptsToU64]
+  wp_steps
+  wp_branch hbr_ne
+  · exfalso; simp at hbr_ne
+  iCombine hcap hvec as hpair
+  iDestruct (AtomSep.Entails.of_eq (ptsToU64_pair_eq a0 (BitVec.ofNat 64 bufBs.length) vecPtr).symm) with [hpair] as hpair16
+  iDestruct (AtomSep.Entails.of_eq (AtomSep.ptsToUninit_add (addr := s0) (m := 16) (n := 8) (by omega))) with [hsret] as [hsret0 hsret16]
+  wp_steps
+  iDestruct (AtomSep.Entails.of_eq (ptsToU64_pair_eq a0 (BitVec.ofNat 64 bufBs.length) vecPtr)) with [hpair16] as [hcap' hvec']
+  dsimp only [ptsToU64]
+  wp_steps
+  wp_call ldSpec
+  dsimp only [ldSpec, ldadd8CallSpec, CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64]
+  iSplitL [hlse hrc]
+  · iSplit; · exact hal32
+    iFrame
+  iIntros %rv [hrv_p [hlse' hrc']]
+  iDestruct hrv_p as %hrv_p; rw [hrv_p]
+  wp_steps
+  wp_branch hbr_ne2
+  · exfalso; simp at hbr_ne2
+  dsimp only [ptsToU64]
+  wp_steps
+  wp_branch hbr_z
+  · wp_steps
+    iCombine horig hrc' as h24_32
+    iCombine hvlen h24_32 as h16_32
+    iCombine hvec' h16_32 as h8_32
+    iCombine hcap' h8_32 as hhdr
+    iMod (ptsToU64_five_to_uninit40 a0 0#64 (BitVec.zeroExtend 64 1#32) 0#64 origRepr
+        (1#64 + 0xffffffffffffffff#64)) with [hhdr] as hush
+    wp_call (abiC 3 0 dSpec)
+    · exact Nat.le_refl _
+    dsimp only [abiC, dSpec, freeBlockBudgetSpec, CallSpec.a64, CallSpec.listGetD,
+      AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL [hush hblk hheap]
+    · iSplit; · exact ⟨rfl, hsh_nz⟩
+      iFrame
+    iIntros hheap'
+    wp_jump
+    have h128 : leBytes128 (word128OfBytesLE (leBytes64 (BitVec.ofNat 64 bufBs.length) ++ leBytes64 vecPtr) 0) =
+        leBytes64 (BitVec.ofNat 64 bufBs.length) ++ leBytes64 vecPtr := by
+      rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp)]
+      simp only [List.drop_zero, List.take_of_length_le (show (leBytes64 (BitVec.ofNat 64 bufBs.length) ++ leBytes64 vecPtr).length ≤ 16 by simp)]
+    rw [h128]
+    iDestruct (AtomSep.Entails.of_eq (ptsToU64_pair_eq s0 (BitVec.ofNat 64 bufBs.length) vecPtr)) with [hsret0] as [hs0 hs8]
+    dsimp only [ptsToU64]
+    wp_steps
+    wp_call (abiC 3 1 mvSpec)
+    dsimp only [abiC, mvSpec, memmoveInBufSpec, CallSpec.a64, CallSpec.listGetD,
+      AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL [hbuf]
+    · iSplit
+      · rw [hlen_toNat]
+        exact ⟨by simp, rfl, by omega, hle, by omega, hvec_bnd⟩
+      · iFrame
+    iIntros %_mv [hbuf' _]
+    rw [hlen_toNat, writeSlice_zero_readSlice_eq bufBs off len hle]
+    wp_steps
+    wp_ret
+  · exfalso; simp at hbr_z
 
 theorem shared_v_to_vec_shared_holds {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -519,71 +741,112 @@ theorem shared_v_to_vec_shared_holds {onExit : ProcessOutcome → Prop} {pl : Li
   rw [hpl.sym_shared_v_to_vec]
   have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs4UbzI4zCyis_5bytes9bytes_mut15shared_v_to_vecAtom pl :=
     Entails.trans hctx (by unfold WireBytesLoadedCtx; sep_cancel)
-  have hven_shim := hpl.ven_shared_v_to_vec_shim
-  have hven_alloc := hpl.ven_shared_v_to_vec_alloc
-  have hven_memcpy := hpl.ven_shared_v_to_vec_memcpy
-  have hven_ldadd := hpl.ven_shared_v_to_vec_ldadd2
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [sharedVToVecSharedSpec, VecU8HeaderOwn]
-  refine reaches_pull_pure_4
-    fun ⟨hx0, hx1, hx2, hx8, hshal, hshbnd, hrc_ne, hn1, hnMax, hsrc, hsret24, hphys, hslots⟩ => ?_
-  subst hx0 hx1 hx8
+  let spec := sharedVToVecSharedSpec heap block lseAddr dqLse lseFlag sharedPtr ptr sretPtr refCnt
+    dqSrc bs physAvail slotsAvail allocStackNeed
+  let aSpec := rdlAllocSpec heap block physAvail slotsAvail allocStackNeed
+  let mSpec := memcpyUninitSpec dqSrc bs
+  let ldSpec := ldadd8CallSpec lseAddr dqLse lseFlag refCnt
+  have hshimV2 : ctx ⊢ FnSpecAt onExit
+      (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2")
+      (abiC 0 0 rustNoAllocShimSpec) :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hshim
+  have hallocV2 : ctx ⊢ FnSpecAt onExit
+      (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc") (abiC 2 1 aSpec) :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) halloc
+  have hmemcpyV2 : ctx ⊢ FnSpecAt onExit (pl.symAddr "memcpy") (abiC 3 1 mSpec) :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hmemcpy
+  have hldV2 : ctx ⊢ FnSpecAt onExit (pl.symAddr "__aarch64_ldadd8_rel") ldSpec :=
+    fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => entails_pure_and_left) hldadd
+  refine liftFn_abi_liveVen _
+    (wireBytesSharedVToVecMachCFG.markDeadBlocks sharedVToVecDead)
+    wireBytesSharedVToVecHints
+    (wireBytesSharedVToVecIR.markDeadBlocks sharedVToVecDead)
+    spec (abiSret 3 spec) allocStackNeed hcode (sharedVToVec_liveVen hpl)
+    (VDec.Lift.checkFnDecompiled_markDeadBlocks sharedVToVecDead wireBytesSharedVToVec_decompiled)
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+    (hstack := by dsimp only [spec, sharedVToVecSharedSpec, wireBytesSharedVToVecHints, abiSret, CallSig.sret])
+  intro ab args _ hmatch
+  obtain ⟨s0, a0, a1, a2, rfl⟩ := argsMatch_sret3 hmatch
+  dsimp only [spec, sharedVToVecSharedSpec, VecU8HeaderOwn, abiSret, CallSpec.a64,
+    CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64, VDec.V2.abiValsOfVals, VDec.V2.abiValOfVal,
+    List.map, wireBytesSharedVToVecIR, VDec.IR.IRFn.markDeadBlocks, VDec.IR.allocasUninit]
+  iIntros [#hctx [[hpre [hlse [hrc [hsrc [hsret hheap]]]]] _]]
+  iDestruct hpre as %hpre
+  rcases hpre with ⟨hx0, hx1, hx2, hx8, hshal, hshbnd, hrc_ne, hn1, hnMax, hsrc_bnd, hsret24, hphys, hslots⟩
+  subst hx0 hx1 hx2 hx8
   have hal32 := shared_plus32_mod8 hshal hshbnd
+  have _ := isAligned_X64_of_mod8 hal32
   have hn_lt63 : bs.length < 2 ^ 63 := Nat.lt_of_le_of_lt hnMax max_malloc_req_lt_pow63
   have hn_b63 := getLsbD_63_false_of_lt hn_lt63
   have hn_toNat : (BitVec.ofNat 64 bs.length).toNat = bs.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  sym_stack_alloc 64
-  sym_steps
-  rw [hx2]
-  sym_branch hbr_ne1
-  · sym_steps
-    sym_branch hbr_z
+  iDestruct (hshimV2) with [#hctx] as #hshimC
+  iDestruct (hallocV2) with [#hctx] as #hallocC
+  iDestruct (hmemcpyV2) with [#hctx] as #hmemcpyC
+  iDestruct (hldV2) with [#hctx] as #hldC
+  dsimp only [ptsToU64]
+  wp_steps
+  wp_branch hbr_ne
+  · wp_steps
+    wp_branch hbr63
+    · exfalso; rw [BitVec.getLsbD_eq_getElem (by omega)] at hn_b63; simp [hn_b63] at hbr63
+    wp_steps
+    wp_branch hbr_z
     · exfalso
       simp only [beq_iff_eq] at hbr_z
       have hz : (BitVec.ofNat 64 bs.length).toNat = 0 := by rw [hbr_z]; rfl
       omega
-    · sym_call hshim
-      sym_steps
-      have hpure_alloc :
-          1 ≤ (BitVec.ofNat 64 bs.length).toNat ∧
-          (BitVec.ofNat 64 bs.length).toNat ≤ MAX_MALLOC_REQ ∧
-          (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)).toNat ≤ 16 ∧
-          (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)).toNat ≤
-            (BitVec.ofNat 64 bs.length).toNat ∧
-          mallocPhysCost (BitVec.ofNat 64 bs.length).toNat ≤ physAvail ∧
-          mallocSlotsCost (BitVec.ofNat 64 bs.length).toNat ≤ slotsAvail := by
-        rw [hn_toNat]
-        change 1 ≤ bs.length ∧ bs.length ≤ MAX_MALLOC_REQ ∧ 1 ≤ 16 ∧ 1 ≤ bs.length ∧
-          mallocPhysCost bs.length ≤ physAvail ∧ mallocSlotsCost bs.length ≤ slotsAvail
-        exact ⟨hn1, hnMax, by omega, hn1, hphys, hslots⟩
-      sym_call halloc
-      rw [hn_toNat]
-      sym_open_inv as ⟨hnew_nz, hnew_al, hnew_va, hnew_64⟩
-      let newPtr := rb_ret.x0
-      sym_branch hbr_null
-      · exfalso; simp only [beq_iff_eq] at hbr_null; exact hnew_nz hbr_null
-      · sym_steps
-        have hpure_cpy :
-            bs.length = (BitVec.ofNat 64 bs.length).toNat ∧
-            newPtr.toNat + (BitVec.ofNat 64 bs.length).toNat ≤ 2 ^ 64 ∧
-            rb.x1.toNat + (BitVec.ofNat 64 bs.length).toNat ≤ 2 ^ 64 := by
-          rw [hn_toNat]; exact ⟨rfl, hnew_64, hsrc⟩
-        conv => arg 3; rw [← hn_toNat]
-        sym_call hmemcpy
-        rw [hn_toNat]
-        sym_steps
-        sym_call hldadd
-        sym_open_inv as ⟨hx0_ret, _hld⟩
-        rw [hx0_ret]
-        sym_steps
-        rw [add_neg_one_eq_sub_one refCnt, ptsToU64_pair_eq rb.x8]
-        sym_stack_free
-        sym_ret
-        sym_pack_post [newPtr] <;> (try (dsimp only [newPtr]; omega))
-  · exfalso
-    simp only [bne_eq_false_iff_eq] at hbr_ne1
-    exact hrc_ne hbr_ne1
+    wp_steps
+    wp_call (abiC 0 0 rustNoAllocShimSpec)
+    dsimp only [abiC, rustNoAllocShimSpec]
+    iSplitL []
+    · iPureIntro
+    iIntros _
+    wp_steps
+    wp_call (abiC 2 1 aSpec)
+    · exact Nat.le_refl _
+    dsimp only [abiC, aSpec, rdlAllocSpec, CallSpec.a64, CallSpec.listGetD,
+      AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL [hheap]
+    · iSplit
+      · rw [hn_toNat]
+        exact ⟨hn1, hnMax, by decide, by change 1 ≤ bs.length; omega, hphys, hslots⟩
+      · iFrame
+    iIntros %newPtr [hnew_p [hbuf [hblk hheap']]]
+    iDestruct hnew_p as %hnew_p
+    rcases hnew_p with ⟨hnew_nz, hnew_al, hnew_va, hnew_64⟩
+    rw [hn_toNat] at hnew_va hnew_64
+    wp_steps
+    wp_branch hbr_null
+    · exfalso; exact hnew_nz (beq_iff_eq.mp hbr_null)
+    wp_steps
+    wp_call (abiC 3 1 mSpec)
+    dsimp only [abiC, mSpec, memcpyUninitSpec, CallSpec.a64, CallSpec.listGetD,
+      AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL [hsrc hbuf]
+    · iSplit
+      · rw [hn_toNat]; exact ⟨rfl, hnew_64, hsrc_bnd⟩
+      · iFrame
+    iIntros %_mc [hdst [hsrc' _]]
+    wp_steps
+    wp_call ldSpec
+    dsimp only [ldSpec, ldadd8CallSpec, CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64]
+    iSplitL [hlse hrc]
+    · iSplit; · exact hal32
+      iFrame
+    iIntros %rv [hrv_p [hlse' hrc']]
+    iDestruct hrv_p as %hrv_p; rw [hrv_p]
+    wp_steps
+    wp_branch hbr_ne2
+    · wp_steps
+      wp_ret
+      rw [hn_toNat, add_neg_one_eq_sub_one refCnt]
+      iExists newPtr
+      iSplit; · exact ⟨hnew_nz, hnew_al, hnew_va, hnew_64⟩
+      iFrame!
+    · exfalso; simp only [AtomSep.conditionHolds_NE_subPState, bne_eq_false_iff_eq] at hbr_ne2
+      exact hrc_ne hbr_ne2
+  · exfalso; simp only [AtomSep.conditionHolds_NE_subPState, bne_eq_false_iff_eq] at hbr_ne
+    exact hrc_ne hbr_ne
 
 end LibsignalBinary.Proofs.Wire.BytesSharedMut

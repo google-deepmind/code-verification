@@ -36,10 +36,10 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendEncryptPure
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp MachineRegs CalleeSavedPreserved ptsTo ptsToU64
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open CryptoGames.AES256 (aes256Enc)
@@ -218,7 +218,7 @@ theorem otrEncryptPure_eq_model {C : Crypto} {K : MlKem}
   have hnp_pure : spqr.sendPanics otr.pqrState paddedTape = false := by
     rw [hpanics, spqrV1_eq]
     exact sendPanicsPureB_of_sendPanicsB hnp
-  unfold Mut.exec OutgoingTripleRatchet.encrypt otrEncryptPure
+  unfold Mut.exec OutgoingTripleRatchet.encrypt otrEncryptPure SpqrSendExtDeps.otrEncryptPureWith
   rw [hsend, hE]
   dsimp only [StateM, Id.run, ExceptT.run, StateT.run, Bind.bind, ExceptT.bind, ExceptT.bindCont,
     StateT.bind, Pure.pure, ExceptT.pure, StateT.pure, MonadState.get, get, getThe,

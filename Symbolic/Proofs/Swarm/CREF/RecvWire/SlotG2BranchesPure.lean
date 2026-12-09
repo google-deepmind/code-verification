@@ -53,6 +53,9 @@ open Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure
 open Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepAtPure
 open DY.Libsignal.Composed.Refinement.Cli (ExternContractsHoldCli)
 
+open DY.Libsignal.PQXDH (serializedIk)
+open Symbolic.Swarm.CREF.CliPureRcv.TRPure (knows_setupPublic)
+
 cref_open
 cref_open_tr
 
@@ -116,15 +119,13 @@ theorem recvWireStepWitness_of_noRatchet_branch
     (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes g_rw.sess)
     (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
     (hrc : g_rw.sess.state.receiverChains[ci]? = some rc) (hrc_key : rc.senderRatchetKey = m.senderRatchetKey)
-    (hck : rc.chainKey = some ck) (hstep_idx : ck.index ≤ m.counter)
-    (hrecv_spqr : (spqrModelOf interpretation).recv
+    (hck : rc.chainKey = some ck) (hstep_idx : ck.index ≤ m.counter) (hrecv_spqr : (spqrModelOf interpretation).recv
         g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
     (heval : TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
         (Proofs.libsignal.SR.interpW interpretation) (spqrModelOf interpretation) g_rw
         (Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.purePinCoins none) =
         some (r.state, r.message))
-    (hIW : InstallWitnessTR r₀ (runTraceMoves r₀ ms₁))
-    (hPkD : NoRatchetPkDispatchAtSt interpretation r₀ S g ms₁ acc)
+    (hIW : InstallWitnessTR r₀ (runTraceMoves r₀ ms₁)) (hPkD : NoRatchetPkDispatchAtSt interpretation r₀ S g ms₁ acc)
     (hwho : who[callCount (runVis r₀ ms₁)]? = some p) :
     RecvWireRawWitness interpretation r₀ S who g ms₁ acc [] p body r.message := by
   have hmp_nil : MatchedPrefix interpretation r₀ S who g ms₁ (acc ++ []) := by simpa only [List.append_nil] using hmp
@@ -156,17 +157,14 @@ theorem recvWireStepWitness_of_noRatchet_branch
   have hst₀_avail : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms₁) :=
     Symbolic.Swarm.CREF.TR.RecvHistStep2.mem_availableStates_of_at? r₀ ms₁
       (Symbolic.Swarm.CREF.TR.FreshSigma.at?_eq_some_of_getLocalState_some hst₀)
-  have hRkLens₀ : ∀ c ∈ st₀.recv, (gamma interpretation S g c.ratchetKey).length = 32 :=
-    hRkLensAll₀ st₀ hst₀_avail
+  have hRkLens₀ : ∀ c ∈ st₀.recv, (gamma interpretation S g c.ratchetKey).length = 32 := hRkLensAll₀ st₀ hst₀_avail
   obtain ⟨_hrk_sess, _hcks_sess, _hdhs_sess, hloc_ser, ⟨rem0, hrem0, hrem_ser⟩, _hrc_sess⟩ :=
     stateRel_sessionToRecordRec_extract_TR interpretation S g st₀ g_rw.sess hrel₀_sess
   have hst₀_rci : TrStateRkCkIk r₀ st₀ := trStateRkCkIk_of_getLocalState hmp.2.1 hst₀
   have hCkLens : ∀ c ∈ st₀.recv, (gamma interpretation S g c.chainKey).length = 32 :=
     hst₀_rci.recv_ck_len interpretation S g hwf hmp.1
-  have hNodupSym : (st₀.recv.map RecvChain.ratchetKey).Nodup :=
-    nodup_ratchetKey_of_stateRel_tr hrel₀_sess hnd₀_sess.1
-  have hctr₀ : msg₀.counter = UInt32.ofBitVec m.counter :=
-    UInt32.ext (((ht.2.2.2 msg₀ hparse₀).2.2.2 m htry).2.2.2.1)
+  have hNodupSym : (st₀.recv.map RecvChain.ratchetKey).Nodup := nodup_ratchetKey_of_stateRel_tr hrel₀_sess hnd₀_sess.1
+  have hctr₀ : msg₀.counter = UInt32.ofBitVec m.counter := UInt32.ext (((ht.2.2.2 msg₀ hparse₀).2.2.2 m htry).2.2.2.1)
   obtain ⟨_ci₀, _ch, c, _mks', seed, c', _hch0, hc0, hfind₀, _hsrk0, _htheir, _hck, _hch_ck,
       hcons₀_bv, hSeedEq, hCntEq, _hc'_rk, _hc'_rIdx, _hR2Eq, _hRel_lit, _hMks'⟩ :=
     stateRel_and_consumeMessageKey_of_existing_tr interpretation S g hrel₀_sess hNodupSym hCkLens
@@ -212,8 +210,7 @@ theorem recvWireStepWitness_of_noRatchet_branch
   have hpeer_ser : remIk.serialize = gamma interpretation S g st₀.peerIk := hrem_ser.trans hks₀.peerIk_ser
   have hmy_ser : g_rw.sess.state.localIdentity.serialize = gamma interpretation S g st₀.myIk := hloc_ser.trans hks₀.myIk_ser
   have hwire₀_take : gamma interpretation S g msg₀.wire = body.take (body.length - 8) := (ht.2.2.2 msg₀ hparse₀).1
-  have hm_ser : m.serialized = body :=
-    tryFrom_serialized_eq_slotG2 htry
+  have hm_ser : m.serialized = body := tryFrom_serialized_eq_slotG2 htry
   have hMacBytes : body.drop (body.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₀.wire) := by
     have hmac_ver : m.verifyMac (cryptoOf' interpretation).F remIk g_rw.sess.state.localIdentity
@@ -226,12 +223,12 @@ theorem recvWireStepWitness_of_noRatchet_branch
     exact gamma_computeMac_tr interpretation S g (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₀.wire
       remIk g_rw.sess.state.localIdentity ((mkGen.generateKeys (cryptoOf' interpretation).F pqrKey).macKey)
       hkey_mk hpeer_ser hmy_ser (body.take (body.length - 8)) hwire₀_take.symm
-  have hik0_kn : (DY.Libsignal.PQXDH.serializedIk (setupPublic r₀ 0)).AttackerKnows (runTraceMoves r₀ ms₁) :=
+  have hik0_kn : (serializedIk (setupPublic r₀ 0)).AttackerKnows (runTraceMoves r₀ ms₁) :=
     Concat.attacker_knows_concat _ _ _ (Literal.attacker_knows_literalToBytes _ _)
-      (Symbolic.Swarm.CREF.CliPureRcv.TRPure.knows_setupPublic r₀ hwf.1 ms₁ 0 (Or.inl rfl))
-  have hik2_kn : (DY.Libsignal.PQXDH.serializedIk (setupPublic r₀ 2)).AttackerKnows (runTraceMoves r₀ ms₁) :=
+      (knows_setupPublic r₀ hwf.1 ms₁ 0 (Or.inl rfl))
+  have hik2_kn : (serializedIk (setupPublic r₀ 2)).AttackerKnows (runTraceMoves r₀ ms₁) :=
     Concat.attacker_knows_concat _ _ _ (Literal.attacker_knows_literalToBytes _ _)
-      (Symbolic.Swarm.CREF.CliPureRcv.TRPure.knows_setupPublic r₀ hwf.1 ms₁ 2 (Or.inr rfl))
+      (knows_setupPublic r₀ hwf.1 ms₁ 2 (Or.inr rfl))
   have hPeerK : st₀.peerIk.AttackerKnows (runTraceMoves r₀ ms₁) := hst₀_rci.peerIk.elim (· ▸ hik0_kn) (· ▸ hik2_kn)
   have hMyK : st₀.myIk.AttackerKnows (runTraceMoves r₀ ms₁) := hst₀_rci.myIk.elim (· ▸ hik0_kn) (· ▸ hik2_kn)
   have hHist : RecvHistInvTR interpretation S g r₀ ms₁ := hat.hist
@@ -242,8 +239,7 @@ theorem recvWireStepWitness_of_noRatchet_branch
   obtain ⟨t_m, msg', pqSalt, ptTerm, spqr', key, spqrMsgIdx,
       ht_m_rep, hpqSalt_kn, ht_m_kn, hparse', hver', hrk', hctr',
       hspqr_step, _hspqr'_gam, hmac', hdec', ht_m_gam, hpt_gam⟩ :=
-    noRatchet_decryptWitness_of_g1_disj_at interpretation hExt.1
-      r₀ S hS g p stateIdx₀ ms₁ (acc ++ []) sent
+    noRatchet_decryptWitness_of_g1_disj_at interpretation hExt.1 r₀ S hS g p stateIdx₀ ms₁ (acc ++ []) sent
       recBytes body r.message rec₀ st₀ g_rw t₁ msg₁ m c.ratchetKey seed k_own newPqrState pqrKey
       hmp_nil hfit_nil hsent_nil hrecBytes₀ hrel₀'_rec₀ hst₀ hcanon_q hpq htry ht₁_rep hparse₁ hver₁ hrk₁
       hMacBytes₁ hPeerK hMyK hDecOk hrecv_spqr hDisj
@@ -253,8 +249,7 @@ theorem recvWireStepWitness_of_noRatchet_branch
   have hmp₁ := matchedPrefix_decrypt_noRatchet_two_attackerSend
     hmp_nil hpqSalt_kn ht_m_kn hcur₀ hst₀ hparse' hver' hfind' hcons'
     hspqr_step hmac' hdec' ht_m_gam hpt_gam hwho ht_m_rep
-  exact ⟨g, stateIdx₀, spqrMsgIdx, pqSalt, t_m,
-    Move.decrypt p stateIdx₀ ((runTraceMoves r₀ ms₁).length + 1)
+  exact ⟨g, stateIdx₀, spqrMsgIdx, pqSalt, t_m, Move.decrypt p stateIdx₀ ((runTraceMoves r₀ ms₁).length + 1)
       (runTraceMoves r₀ ms₁).length spqrMsgIdx false,
     cbadSigmaFrame_refl g (runTraceMoves r₀ ms₁).length, ht_m_rep, hpqSalt_kn, hcur₀,
     Or.inl rfl, by simpa using hmp₁⟩
@@ -274,16 +269,14 @@ theorem recvWireStepWitness_of_ratchetDH_branch
     (t : DY.Bytes) (ht : t ∈ recvRepresentations interpretation r₀ S g ms₁ body)
     (hnocol : ¬ RecvCollision interpretation r₀ S g ms₁ t) (hwire : g_rw.wireBytes = wireWhisperTag :: body)
     (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes g_rw.sess)
-    (hrng_len : rngBytes.length = 32)
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
+    (hrng_len : rngBytes.length = 32) (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
     (hrc_none : ∀ rc ∈ g_rw.sess.state.receiverChains, rc.senderRatchetKey ≠ m.senderRatchetKey)
     (hrecv_spqr : (spqrModelOf interpretation).recv
         g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
     (heval : TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
         (Proofs.libsignal.SR.interpW interpretation) (spqrModelOf interpretation) g_rw
         (Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.purePinCoins (some rngBytes)) = some (r.state, r.message))
-    (hABS' : G1cAttackerBuiltSeedExcl' interpretation r₀ S g ms₁)
-    (hwho : who[callCount (runVis r₀ ms₁)]? = some p) :
+    (hABS' : G1cAttackerBuiltSeedExcl' interpretation r₀ S g ms₁) (hwho : who[callCount (runVis r₀ ms₁)]? = some p) :
     RecvWireRawWitness interpretation r₀ S who g ms₁ acc [.rng rngBytes] p body r.message := by
   have hmp_nil : MatchedPrefix interpretation r₀ S who g ms₁ (acc ++ []) := by simpa only [List.append_nil] using hmp
   have hsent_nil : sent = sentBodies (acc ++ []) := by simpa only [List.append_nil] using hsent
@@ -299,8 +292,7 @@ theorem recvWireStepWitness_of_ratchetDH_branch
       interpretation body rngBytes r g_rw m newPqrState pqrKey
       hwire htry hrc_none hrecv_spqr heval
   obtain ⟨msg₀, hparse₀⟩ := Option.isSome_iff_exists.mp ht.2.2.1
-  have hctr₀ : msg₀.counter = UInt32.ofBitVec m.counter :=
-    UInt32.ext (((ht.2.2.2 msg₀ hparse₀).2.2.2 m htry).2.2.2.1)
+  have hctr₀ : msg₀.counter = UInt32.ofBitVec m.counter := UInt32.ext (((ht.2.2.2 msg₀ hparse₀).2.2.2 m htry).2.2.2.1)
   let g' : Ghost := { g with σ := updateFreshAt g.σ ((runTraceMoves r₀ ms₁).length + 2) 32 rngBytes }
   have hRun : ModelRun r₀ ms₁ := hmp.2.1
   have hreach : (runTraceMoves r₀ ms₁).Reachable reachability := hRun.2.2.1.1
@@ -317,14 +309,12 @@ theorem recvWireStepWitness_of_ratchetDH_branch
   obtain ⟨_hrk_sess, _hcks_sess, _hdhs_sess, hloc_ser, ⟨rem0, hrem0, hrem_ser⟩, _hrc_sess⟩ :=
     stateRel_sessionToRecordRec_extract_TR interpretation S g' st₀ g_rw.sess hrel₀'
   have hst₀_rci : TrStateRkCkIk r₀ st₀ := trStateRkCkIk_of_getLocalState hmp'.2.1 hst₀
-  have hRkLen : (gamma interpretation S g' st₀.rk).length = 32 :=
-    hst₀_rci.rk_len interpretation S g' hwf hmp'.1
+  have hRkLen : (gamma interpretation S g' st₀.rk).length = 32 := hst₀_rci.rk_len interpretation S g' hwf hmp'.1
   have hCkLens : ∀ c ∈ st₀.recv, (gamma interpretation S g' c.chainKey).length = 32 :=
     hst₀_rci.recv_ck_len interpretation S g' hwf hmp'.1
   have hTheir' : m.senderRatchetKey.bytes.toList = gamma interpretation S g' msg₀.ratchetKey :=
     ((ht.2.2.2 msg₀ hparse₀).2.2.2 m htry).2.1.symm.trans _hrk_gam.symm
-  have hPkLen : (gamma interpretation S g' msg₀.ratchetKey).length = 32 :=
-    hTheir' ▸ m.senderRatchetKey.bytes.2
+  have hPkLen : (gamma interpretation S g' msg₀.ratchetKey).length = 32 := hTheir' ▸ m.senderRatchetKey.bytes.2
   have hTheir : m.senderRatchetKey = ⟨vec32 (gamma interpretation S g' msg₀.ratchetKey)⟩ := by
     cases hmk : m.senderRatchetKey with | mk b =>
     have hb : b.toList = (vec32 (gamma interpretation S g' msg₀.ratchetKey)).toList := by
@@ -365,12 +355,10 @@ theorem recvWireStepWitness_of_ratchetDH_branch
   have hk_own_gam : gamma interpretation S g' k_own = spqrKeyBytes (saltToBytes pqrKey) :=
     (spqrRecv_step_gamma_state_and_key interpretation hceh r₀ S hS g' ms₁ body st₀ g_rw t msg₀ m
       newPqrState pqrKey hpq_sess ht₀' hparse₀ htry hrecv_spqr).2
-  have hver₀_nat : msg₀.version.toNat = m.messageVersion.toNat :=
-    ((ht₀'.2.2.2 msg₀ hparse₀).2.2.2 m htry).2.2.2.2
+  have hver₀_nat : msg₀.version.toNat = m.messageVersion.toNat := ((ht₀'.2.2.2 msg₀ hparse₀).2.2.2 m htry).2.2.2.2
   have hver_g : g_rw.sess.state.version.toNat = 4 := by
     unfold SessionState.version; rw [hver_sess]; rfl
-  have hver₀ : msg₀.version = messageVersion :=
-    UInt8.ext (hver₀_nat.trans (hVer.symm.trans hver_g))
+  have hver₀ : msg₀.version = messageVersion := UInt8.ext (hver₀_nat.trans (hVer.symm.trans hver_g))
   have hseed : recvSeed st₀ msg₀ = some seed := by
     unfold recvSeed
     simp only [hver₀, ↓reduceIte, recvChainFor, hfind₀, hlow₀, Bool.false_eq_true]
@@ -385,8 +373,7 @@ theorem recvWireStepWitness_of_ratchetDH_branch
     rw [h] at hSeedEq hCntEq; dsimp only at hSeedEq hCntEq; subst hSeedEq hCntEq; rfl
   obtain ⟨hck_mk, hmk_mk, hiv_mk, _⟩ :=
     gamma_trMsgKeys_eq_generateKeys interpretation S g' k_own seed m.counter pqrKey hk_own_gam
-  have hDecOk :
-      interpretation aesCbcDecryptSymbol
+  have hDecOk : interpretation aesCbcDecryptSymbol
         [m.ciphertext, gamma interpretation S g' (trMsgKeys k_own seed).cipherKey,
          (gamma interpretation S g' (trMsgKeys k_own seed).iv).take 16] = some r.message := by
     rw [← hck_mk, ← hiv_mk]
@@ -397,16 +384,12 @@ theorem recvWireStepWitness_of_ratchetDH_branch
         ⟨gamma interpretation S g' seed, m.counter⟩ pqrKey).iv m.ciphertext = some r.message
     rw [← hmkGen_eq]; exact hDec
   rw [hRem] at hrem0; injection hrem0 with hrem_eq; subst hrem_eq
-  have hpeer_ser : remIk.serialize = gamma interpretation S g' st₀.peerIk :=
-    hrem_ser.trans hks₀'.peerIk_ser
+  have hpeer_ser : remIk.serialize = gamma interpretation S g' st₀.peerIk := hrem_ser.trans hks₀'.peerIk_ser
   have hmy_ser : g_rw.sess.state.localIdentity.serialize = gamma interpretation S g' st₀.myIk :=
     hloc_ser.trans hks₀'.myIk_ser
-  have hwire₀_take : gamma interpretation S g' msg₀.wire = body.take (body.length - 8) :=
-    (ht₀'.2.2.2 msg₀ hparse₀).1
-  have hm_ser : m.serialized = body :=
-    tryFrom_serialized_eq_slotG2 htry
-  have hMacBytes :
-      body.drop (body.length - 8) =
+  have hwire₀_take : gamma interpretation S g' msg₀.wire = body.take (body.length - 8) := (ht₀'.2.2.2 msg₀ hparse₀).1
+  have hm_ser : m.serialized = body := tryFrom_serialized_eq_slotG2 htry
+  have hMacBytes : body.drop (body.length - 8) =
         gamma interpretation S g' (computeMac (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₀.wire) := by
     have hmac_ver : m.verifyMac (cryptoOf' interpretation).F remIk g_rw.sess.state.localIdentity
         (mkGen.generateKeys (cryptoOf' interpretation).F pqrKey).macKey = true :=
@@ -432,32 +415,29 @@ theorem recvWireStepWitness_of_ratchetDH_branch
       ⟨_hst_lt.2.2.2.2.2.1, _hmsg_lt.2.2.2.2⟩
   have hkeys_lt := stampsLt_trMsgKeys hk_own_lt hseed_lt
   have hmac_term_lt := stampsLt_computeMac hkeys_lt.2.1 _hst_lt.2.1 _hst_lt.1 _hmsg_lt.1
-  have hMacBytes₁ :
-      body.drop (body.length - 8) =
+  have hMacBytes₁ : body.drop (body.length - 8) =
         gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₀.wire) := by
     rw [← gamma_updateFreshAt_of_stampsLt interpretation S g ((runTraceMoves r₀ ms₁).length + 2) 32 rngBytes _ hmac_term_lt]
     exact hMacBytes
-  have hDecOk₁ :
-      interpretation aesCbcDecryptSymbol
+  have hDecOk₁ : interpretation aesCbcDecryptSymbol
         [m.ciphertext, gamma interpretation S g (trMsgKeys k_own seed).cipherKey,
          (gamma interpretation S g (trMsgKeys k_own seed).iv).take 16] = some r.message := by
     rw [← gamma_updateFreshAt_of_stampsLt interpretation S g ((runTraceMoves r₀ ms₁).length + 2) 32 rngBytes _ hkeys_lt.1,
         ← gamma_updateFreshAt_of_stampsLt interpretation S g ((runTraceMoves r₀ ms₁).length + 2) 32 rngBytes _ hkeys_lt.2.2]
     exact hDecOk
-  have hik0_kn : (DY.Libsignal.PQXDH.serializedIk (setupPublic r₀ 0)).AttackerKnows (runTraceMoves r₀ ms₁) :=
+  have hik0_kn : (serializedIk (setupPublic r₀ 0)).AttackerKnows (runTraceMoves r₀ ms₁) :=
     Concat.attacker_knows_concat _ _ _ (Literal.attacker_knows_literalToBytes _ _)
-      (Symbolic.Swarm.CREF.CliPureRcv.TRPure.knows_setupPublic r₀ hwf.1 ms₁ 0 (Or.inl rfl))
-  have hik2_kn : (DY.Libsignal.PQXDH.serializedIk (setupPublic r₀ 2)).AttackerKnows (runTraceMoves r₀ ms₁) :=
+      (knows_setupPublic r₀ hwf.1 ms₁ 0 (Or.inl rfl))
+  have hik2_kn : (serializedIk (setupPublic r₀ 2)).AttackerKnows (runTraceMoves r₀ ms₁) :=
     Concat.attacker_knows_concat _ _ _ (Literal.attacker_knows_literalToBytes _ _)
-      (Symbolic.Swarm.CREF.CliPureRcv.TRPure.knows_setupPublic r₀ hwf.1 ms₁ 2 (Or.inr rfl))
+      (knows_setupPublic r₀ hwf.1 ms₁ 2 (Or.inr rfl))
   have hPeerK : st₀.peerIk.AttackerKnows (runTraceMoves r₀ ms₁) := hst₀_rci.peerIk.elim (· ▸ hik0_kn) (· ▸ hik2_kn)
   have hMyK : st₀.myIk.AttackerKnows (runTraceMoves r₀ ms₁) := hst₀_rci.myIk.elim (· ▸ hik0_kn) (· ▸ hik2_kn)
   have hDisjRks := recv_mac_authentic_or_rkSwap_seed_known_of_not_collision_explains'
     interpretation hceh r₀ S g ms₁ body r.message m hEx hABS' hreach
     htry t msg₀ ht hparse₀ hnocol st₀ hst_avail hfind₀ seed hseed k_own hk_own hMacBytes₁ hDecOk₁
   have hHon : PqFromHonest (sentBodies (acc ++ [])) body := hsent_nil ▸ hpq
-  have hBridge₁ := hDisjRks.elim
-    (fun hRkSwap => TR.PureRecvEval.spqrRecv_step_bridge_ratchetDH_rkSwap_nw_pure
+  have hBridge₁ := hDisjRks.elim (fun hRkSwap => TR.PureRecvEval.spqrRecv_step_bridge_ratchetDH_rkSwap_nw_pure
       interpretation hceh r₀ S hS g p stateIdx₀ ms₁ (acc ++ []) recBytes body r.message
       rec₀ st₀ g_rw t msg₀ m seed k_own c' newPqrState pqrKey
       hmp_nil hfit_nil hrecBytes₀ hrel₀ hst₀ hcanon_q hHon htry ht hparse₀ hver₀ hctr₀ hcons₀
@@ -475,8 +455,7 @@ theorem recvWireStepWitness_of_ratchetDH_branch
   have ht_m_lt : StampsLt interpretation S g ((runTraceMoves r₀ ms₁).length + 2) t_m :=
     traceEntriesLt_knows htr_lt ht_m_kn
   have hmsg'_lt := stampsLt_parseTrSignalMsg ht_m_lt hparse'
-  have hrk_c_lt : StampsLt interpretation S g ((runTraceMoves r₀ ms₁).length + 2) rk_c :=
-    hrk' ▸ hmsg'_lt.2.2.1
+  have hrk_c_lt : StampsLt interpretation S g ((runTraceMoves r₀ ms₁).length + 2) rk_c := hrk' ▸ hmsg'_lt.2.2.1
   have hpt_lt := stampsLt_symDec hdec' hmsg'_lt.2.2.2.1
   have hγ_rk_c : gamma interpretation S g' rk_c = gamma interpretation S g' msg₀.ratchetKey := by
     rw [gamma_updateFreshAt_of_stampsLt interpretation S g ((runTraceMoves r₀ ms₁).length + 2) 32 rngBytes rk_c hrk_c_lt,
@@ -520,8 +499,7 @@ theorem recvWireStepWitness_of_ratchetDH_branch
     hspqr_step' hmac_eq' hdec' ht_m_gam hrng_gam hpt_gam hwho ht_m_rep'
   have hfr : CBadSigmaFrame g g' (runTraceMoves r₀ ms₁).length :=
     cBadSigmaFrame_updateFreshAt g (n := (runTraceMoves r₀ ms₁).length) (ts := (runTraceMoves r₀ ms₁).length + 2) (by omega) 32 rngBytes
-  exact ⟨g', stateIdx₀, spqrMsgIdx, pqSalt, t_m,
-    Move.decrypt p stateIdx₀ ((runTraceMoves r₀ ms₁).length + 1)
+  exact ⟨g', stateIdx₀, spqrMsgIdx, pqSalt, t_m, Move.decrypt p stateIdx₀ ((runTraceMoves r₀ ms₁).length + 1)
       (runTraceMoves r₀ ms₁).length spqrMsgIdx false,
     hfr, ht_m_rep, hpqSalt_kn, hcur₀, Or.inl rfl, by simpa using hmp₁⟩
 

@@ -25,7 +25,7 @@ public section
 
 namespace ProofLib.Testing.EncCursorSolverTest
 
-open Specs.Codec Carbon.Solvers
+open Specs.Codec AtomSep.Solvers
 
 /-! ## 1. `Specs.Codec.Enc` Combinators (Intro, Inversion, Uniqueness, Inclusion) -/
 

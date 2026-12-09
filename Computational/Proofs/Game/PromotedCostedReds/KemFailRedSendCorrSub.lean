@@ -16,6 +16,7 @@ import LibsignalBinary.Proofs.SpqrV1Sync.TopInSync
 import Computational.Proofs.E2E.Dsl.ClampsLossless
 import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidCodec
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8State
+import Computational.Proofs.Game.PromotedCostedReds.KemFailBadHalted
 
 /-!
 # Atomic Send-Step Helpers for `KemFailRed`
@@ -432,36 +433,9 @@ variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
 local notation "ASig" => atomicSig ℓ Pt
 local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 
-private def pack16 (b0 b1 : BitVec 8) : BitVec 16 :=
-  (b1.zeroExtend 16 <<< 8) ||| b0.zeroExtend 16
+open Computational.Proofs.Game.PromotedCostedReds.KemFailBadHalted
+  (issue1275ScanStepFn issue1275ScanStepFn_iter_none honestExchangeFails_eval_core)
 
-private theorem pack16_extract0 (b0 b1 : BitVec 8) :
-    (pack16 b0 b1).extractLsb' 0 8 = b0 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [pack16, hi]; omega
-
-private theorem pack16_extract8 (b0 b1 : BitVec 8) :
-    (pack16 b0 b1).extractLsb' 8 8 = b1 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have h16 : 8 + i < 16 := by omega
-  have h8 : ¬ (8 + i < 8) := by omega
-  simp [pack16, hi, h16, h8]
-private theorem pack16_inj {a0 a1 b0 b1 : BitVec 8} :
-    pack16 a0 a1 = pack16 b0 b1 ↔ a0 = b0 ∧ a1 = b1 := by
-  refine ⟨fun h => ⟨by simpa [pack16_extract0] using congrArg (·.extractLsb' 0 8) h,
-    by simpa [pack16_extract8] using congrArg (·.extractLsb' 8 8) h⟩, ?_⟩
-  rintro ⟨rfl, rfl⟩; rfl
-private theorem pack16_beq (a0 a1 b0 b1 : BitVec 8) :
-    (pack16 a0 a1 == pack16 b0 b1) = ([a0, a1] == [b0, b1]) := by
-  rw [Bool.eq_iff_iff]; simp [pack16_inj]
-private def issue1275ScanStepFn : Bytes × Option Bool → Bytes × Option Bool
-  | (rem, some b) => (rem, some b)
-  | (rem, none) =>
-    if 1 < rem.length then
-      let p2 := rem.take 2
-      let isCont := (p2 == [0x00#8, 0x00#8]) || (p2 == [0xff#8, 0xff#8])
-      let isFlip := (p2 == [0x00#8, 0x01#8]) || ((p2 == [0x00#8, 0x02#8]) || (p2 == [0xff#8, 0xfe#8]))
-      if isCont then (rem.drop 2, none) else (rem, some isFlip)
-    else (rem, some false)
 omit [SampleableType Pt] in
 private theorem issue1275ScanStepE_eval {Γ : List (Ty ASig)} (ρ : Env Γ)
     (st : (Ty.prod (B (ℓ := ℓ) (Pt := Pt) 512) (Ty.opt .bool)).denote) :
@@ -477,75 +451,6 @@ private theorem issue1275ScanStepE_eval {Γ : List (Ty ASig)} (ρ : Env Γ)
         SimFig8State.eval_sOpPure, _root_.ReductionDsl.AtomicPureOp.eval, hlen, decide_false,
         Bool.false_eq_true, ↓reduceIte]
   · rfl
-private theorem issue1275ScanStepFn_iter_some (n : ℕ) (rem : Bytes) (b : Bool) :
-    issue1275ScanStepFn^[n] (rem, some b) = (rem, some b) := by
-  induction n with
-  | zero => rfl
-  | succ n ih => rw [Function.iterate_succ_apply, issue1275ScanStepFn, ih]
-
-private theorem issue1275_two_byte_step (b0 b1 : BitVec 8) (rest : Bytes) :
-    let p2 := [b0, b1]
-    let isCont := (p2 == [0x00#8, 0x00#8]) || (p2 == [0xff#8, 0xff#8])
-    let isFlip := (p2 == [0x00#8, 0x01#8]) ||
-      ((p2 == [0x00#8, 0x02#8]) || (p2 == [0xff#8, 0xfe#8]))
-    CryptoVerification.LibsignalSpqrV1.issue1275NeedsFlip (b0 :: b1 :: rest) =
-      if isCont then CryptoVerification.LibsignalSpqrV1.issue1275NeedsFlip rest else isFlip := by
-  dsimp only
-  rw [CryptoVerification.LibsignalSpqrV1.issue1275NeedsFlip]
-  change (let w := pack16 b0 b1
-    if (w == pack16 0x00#8 0x00#8 || w == pack16 0xff#8 0xff#8) = true then _
-    else if (w == pack16 0x01#8 0x00#8 || w == pack16 0x02#8 0x00#8 ||
-      w == pack16 0xfe#8 0xff#8) = true then false
-    else if (w == pack16 0x00#8 0x01#8 || w == pack16 0x00#8 0x02#8 ||
-      w == pack16 0xff#8 0xfe#8) = true then true
-    else false) = _
-  simp only [pack16_beq]
-  cases hc : ([b0, b1] == [0x00#8, 0x00#8] || [b0, b1] == [0xff#8, 0xff#8])
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    by_cases hf : ([b0, b1] == [0x00#8, 0x01#8] ||
-        ([b0, b1] == [0x00#8, 0x02#8] || [b0, b1] == [0xff#8, 0xfe#8])) = true
-    · simp only [Bool.or_eq_true, beq_iff_eq, List.cons.injEq, and_true] at hf
-      clear hc
-      rcases hf with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
-    · have hf' : ([b0, b1] == [0x00#8, 0x01#8] || [b0, b1] == [0x00#8, 0x02#8] ||
-          [b0, b1] == [0xff#8, 0xfe#8]) = false := by
-        revert hf; cases ([b0, b1] == [0x00#8, 0x01#8]) <;>
-          cases ([b0, b1] == [0x00#8, 0x02#8]) <;>
-          cases ([b0, b1] == [0xff#8, 0xfe#8]) <;> decide
-      have hf'' : ([b0, b1] == [0x00#8, 0x01#8] ||
-          ([b0, b1] == [0x00#8, 0x02#8] || [b0, b1] == [0xff#8, 0xfe#8])) = false := by
-        simpa [Bool.or_assoc] using hf'
-      rw [hf', hf'']
-      cases ([b0, b1] == [0x01#8, 0x00#8] || [b0, b1] == [0x02#8, 0x00#8] ||
-        [b0, b1] == [0xfe#8, 0xff#8]) <;> rfl
-  · rfl
-
-private theorem issue1275ScanStepFn_iter_none (n : ℕ) :
-    ∀ (rem : Bytes), rem.length ≤ 2 * n →
-      ((issue1275ScanStepFn^[n] (rem, none)).2).getD false =
-        CryptoVerification.LibsignalSpqrV1.issue1275NeedsFlip rem := by
-  induction n with
-  | zero =>
-    intro rem hlen
-    cases rem with
-    | nil => rfl
-    | cons _ _ => simp at hlen
-  | succ n ih =>
-    intro rem hlen
-    rw [Function.iterate_succ_apply]
-    rcases rem with _ | ⟨b0, _ | ⟨b1, rest⟩⟩
-    · simp [issue1275ScanStepFn, issue1275ScanStepFn_iter_some,
-        CryptoVerification.LibsignalSpqrV1.issue1275NeedsFlip]
-    · simp [issue1275ScanStepFn, issue1275ScanStepFn_iter_some,
-        CryptoVerification.LibsignalSpqrV1.issue1275NeedsFlip]
-    · have hgt : 1 < (b0 :: b1 :: rest).length := by simp
-      have hrest : rest.length ≤ 2 * n := by simp at hlen; omega
-      rw [issue1275_two_byte_step b0 b1 rest]
-      simp only [issue1275ScanStepFn, hgt, ↓reduceIte, List.take_succ_cons, List.take_zero,
-        List.drop_succ_cons, List.drop_zero]
-      split
-      · exact ih rest hrest
-      · rw [issue1275ScanStepFn_iter_some]; rfl
 
 private def swapPairsStepFn : Bytes × Bytes → Bytes × Bytes
   | (rem, acc) =>
@@ -567,11 +472,6 @@ private theorem swapPairsStepE_eval {Γ : List (Ty ASig)} (ρ : Env Γ)
       SimFig8State.eval_sOpPure, _root_.ReductionDsl.AtomicPureOp.eval, hlen, decide_false,
       Bool.false_eq_true, ↓reduceIte]
 
-private theorem swapAdjacentPairs_length :
-    ∀ xs : Bytes, (CryptoVerification.LibsignalSpqrV1.swapAdjacentPairs xs).length = xs.length
-  | [] | [_] => rfl
-  | _ :: _ :: rest => by
-    simp [CryptoVerification.LibsignalSpqrV1.swapAdjacentPairs, swapAdjacentPairs_length rest]
 private theorem swapPairsStepFn_iter (n : ℕ) :
     ∀ (rem acc : Bytes), rem.length = 2 * n → acc.length + 2 * n ≤ 2048 →
       swapPairsStepFn^[n] (rem, acc) =
@@ -651,41 +551,6 @@ theorem issue1275FixEsC_eval {Γ : List (Ty ASig)}
         ← hScan, esD, hlen,
         show (es.drop 2048).take 32 = es.drop 2048 from List.take_of_length_le (by simp [hlen])]
 
-private theorem flipEndianness_length (es : Bytes) (hlen : es.length = 2080) :
-    (CryptoVerification.LibsignalSpqrV1.flipEndiannessOfEncapsulationStateBytes es).length = 2080 := by
-  simp [CryptoVerification.LibsignalSpqrV1.flipEndiannessOfEncapsulationStateBytes,
-    swapAdjacentPairs_length, hlen]
-
-private theorem issue1275_except_eq (es : Bytes) (hlen : es.length = 2080) :
-    CryptoVerification.LibsignalSpqrV1.potentially_fix_state_incorrectly_encoded_by_libcrux_issue_1275 es =
-      .ok (potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes es) ∧
-    ((potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes es).getD es).length = 2080 := by
-  unfold CryptoVerification.LibsignalSpqrV1.potentially_fix_state_incorrectly_encoded_by_libcrux_issue_1275
-    potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes
-    CryptoVerification.LibsignalSpqrV1.flip_endianness_of_encapsulation_state
-  have hNe : (es.length != CryptoVerification.LibsignalSpqrV1.ENCAPSULATION_STATE_SIZE) = false := by
-    simp [CryptoVerification.LibsignalSpqrV1.ENCAPSULATION_STATE_SIZE, hlen]
-  have hBad : (es.length % 2 != 0 || !(es.length > 32)) = false := by simp [hlen]
-  simp only [hNe, Bool.false_eq_true, ↓reduceIte]
-  cases CryptoVerification.LibsignalSpqrV1.issue1275NeedsFlip
-      ((es.drop 1536).take (2080 - 32 - 1536))
-  · exact ⟨rfl, hlen⟩
-  · simp only [↓reduceIte, hBad, Bool.false_eq_true, Option.getD_some,
-      flipEndianness_length es hlen]
-    exact ⟨rfl, trivial⟩
-
-private theorem bytesToKey32_beq_iff {a b : Bytes} (ha : a.length = 32) (hb : b.length = 32) :
-    (!(CryptoGames.HKDF.bytesToKey32 a == CryptoGames.HKDF.bytesToKey32 b)) = decide (a ≠ b) := by
-  suffices h : (CryptoGames.HKDF.bytesToKey32 a = CryptoGames.HKDF.bytesToKey32 b) ↔ a = b by
-    by_cases hab : a = b <;> simp [hab, h]
-  constructor
-  · intro heq
-    calc a = CryptoGames.HMAC.keyToBytes32 (CryptoGames.HKDF.bytesToKey32 a) :=
-            (SimFig8LoopAndCost.keyToBytes32_bytesToKey32 a ha).symm
-      _ = CryptoGames.HMAC.keyToBytes32 (CryptoGames.HKDF.bytesToKey32 b) := by rw [heq]
-      _ = b := SimFig8LoopAndCost.keyToBytes32_bytesToKey32 b hb
-  · intro rfl; rfl
-
 theorem honestExchangeFailsAtomicC_eval {Γ : List (Ty ASig)}
     (seedE : Expr AOps Γ BV512) (randE : Expr AOps Γ BV256) (ρ : Env Γ)
     (seed : BitVec 512) (rand : BitVec 256)
@@ -693,91 +558,26 @@ theorem honestExchangeFailsAtomicC_eval {Γ : List (Ty ASig)}
     (honestExchangeFailsAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) seedE randE).eval ρ =
       pure (K.honestExchangeFails ⟨coinBytes seed, coinBytes_length seed⟩ (keyToBytesVec32 rand)) := by
-  set seedVec : List.Vector (BitVec 8) 64 := ⟨coinBytes seed, coinBytes_length seed⟩
-  set mVec : List.Vector (BitVec 8) 32 := keyToBytesVec32 rand
-  have hGen : CryptoVerification.LibsignalSpqrV1.generate K seedVec.toList =
-      let (hdr, ek, dk) := K.fromSeed seedVec
-      .ok ({ ek := ek.toList, dk := dk.toList, hdr := hdr.toList }, []) := by
-    unfold CryptoVerification.LibsignalSpqrV1.generate
-    have htk : seedVec.toList.take CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE =
-        coinBytes seed :=
-      List.take_of_length_le (by simp [seedVec, coinBytes_length,
-        CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE])
-    have hdrp : seedVec.toList.drop CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE = [] :=
-      List.drop_eq_nil_of_le (by simp [seedVec, coinBytes_length,
-        CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE])
-    rw [htk, hdrp]
-    simp [CryptoVerification.LibsignalSpqrV1.bytesToVector?,
-      CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE, coinBytes_length, seedVec]
   simp only [honestExchangeFailsAtomicC, Comp.eval, Expr.eval,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get,
     hs, hr, SimFig8State.eval_sOpSpqr, SimFig8State.eval_sOpPure,
     _root_.ReductionDsl.AtomicSpqrKemOp.eval, _root_.ReductionDsl.AtomicPureOp.eval, pure_bind]
-  unfold MlKem.honestExchangeFails
-  rw [hGen]
-  rcases hFrom : K.fromSeed seedVec with ⟨hdr, ek, dk⟩
-  dsimp only
-  have hEnc1Rhs : CryptoVerification.LibsignalSpqrV1.encaps1 K hdr.toList mVec.toList =
-      match K.encaps1 hdr.toList mVec with
-      | none => .error .encaps1Failed
-      | some (ct1, es, ss) => .ok ((ct1.toList, es.toList, ss.toList), []) := by
-    unfold CryptoVerification.LibsignalSpqrV1.encaps1
-    have htk : mVec.toList.take CryptoVerification.LibsignalSpqrV1.SHARED_SECRET_SIZE = mVec.toList :=
-      List.take_of_length_le (by simp [CryptoVerification.LibsignalSpqrV1.SHARED_SECRET_SIZE])
-    have hdrp : mVec.toList.drop CryptoVerification.LibsignalSpqrV1.SHARED_SECRET_SIZE = [] :=
-      List.drop_eq_nil_of_le (by simp [CryptoVerification.LibsignalSpqrV1.SHARED_SECRET_SIZE])
-    rw [htk, hdrp]
-    simp only [CryptoVerification.LibsignalSpqrV1.bytesToVector?,
-      CryptoVerification.LibsignalSpqrV1.SHARED_SECRET_SIZE, List.Vector.toList_length, ↓reduceDIte]
-    generalize_proofs pf
-    have hV : ⟨mVec.toList, pf⟩ = mVec := Subtype.ext rfl
-    rw [hV]
-    rcases K.encaps1 hdr.toList mVec with _ | ⟨ct1, es, ss⟩ <;> rfl
-  rw [hEnc1Rhs]
-  rcases hE1 : K.encaps1 hdr.toList mVec with _ | ⟨ct1, es, ssB⟩
-  · rfl
-  · simp only [Option.map_some, CryptoVerification.LibsignalSpqrV1.ek_matches_header]
-    have hIteF {α : Type} {P : Prop} [Decidable P] (h : ¬ P) (a b : α) :
-        (if P then a else b) = b := by split <;> [exact absurd ‹_› h; rfl]
-    have hIteT {α : Type} {P : Prop} [Decidable P] (h : P) (a b : α) :
-        (if P then a else b) = a := by split <;> [rfl; exact absurd h ‹_›]
-    by_cases hPk : K.validPkBytes hdr.toList ek.toList = true
-    · refine Eq.trans (hIteF (by simp [hPk]) _ _)
-        (Eq.trans ?_ (congrArg pure (hIteF (by simp [hPk]) _ _).symm))
-      refine Eq.trans (congrArg (· >>= _) (issue1275FixEsC_eval _ _ es.toList rfl es.2)) ?_
-      rw [pure_bind]
-      obtain ⟨hFixOk, hEs'Len⟩ := issue1275_except_eq es.toList es.2
-      set es' := (potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes es.toList).getD es.toList
-      have hVecEq {n : ℕ} (v : List.Vector (BitVec 8) n) (h : v.toList.length = n) :
-          (⟨v.toList, h⟩ : List.Vector (BitVec 8) n) = v := Subtype.ext rfl
-      have hEnc2Rhs : CryptoVerification.LibsignalSpqrV1.encaps2 K ek.toList es.toList =
-          .ok (K.encaps2 ⟨es', hEs'Len⟩ ek).toList := by
-        unfold CryptoVerification.LibsignalSpqrV1.encaps2
-          CryptoVerification.LibsignalSpqrV1.bytesToVector?
-        rw [hFixOk]
-        dsimp only [Bind.bind, Except.bind]
-        rw [show (potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes es.toList).getD es.toList =
-          es' from rfl]
-        simp only [CryptoVerification.LibsignalSpqrV1.ENCAPSULATION_STATE_SIZE,
-          CryptoVerification.LibsignalSpqrV1.ENCAPSULATION_KEY_SIZE, hEs'Len,
-          List.Vector.toList_length, ↓reduceDIte]
-        rfl
-      rw [hEnc2Rhs]; dsimp only
-      set ct2 := K.encaps2 ⟨es', hEs'Len⟩ ek
-      have hDecRhs : CryptoVerification.LibsignalSpqrV1.decaps K dk.toList ct1.toList ct2.toList =
-          .ok (K.decaps dk ct1 ct2).toList := by
-        unfold CryptoVerification.LibsignalSpqrV1.decaps
-          CryptoVerification.LibsignalSpqrV1.bytesToVector?
-        simp only [CryptoVerification.LibsignalSpqrV1.CIPHERTEXT1_SIZE,
-          CryptoVerification.LibsignalSpqrV1.CIPHERTEXT2_SIZE,
-          CryptoVerification.LibsignalSpqrV1.DECAPSULATION_KEY_SIZE,
-          List.Vector.toList_length, ↓reduceDIte]
-        rfl
-      rw [hDecRhs]; dsimp only
-      simp only [hEs'Len, List.Vector.toList_length, ↓reduceDIte, hVecEq]
-      exact congrArg pure (bytesToKey32_beq_iff (K.decaps dk ct1 ct2).2 ssB.2)
-    · exact Eq.trans (hIteT (by simp [hPk]) _ _)
-        (congrArg pure (hIteT (by simp [hPk]) _ _).symm)
+  refine Eq.trans ?_ (honestExchangeFails_eval_core K seed rand
+    (fun hdr ek dk x =>
+      (issue1275FixEsC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) (.fst (.snd .v0))).eval
+        (Env.cons (t := .prod (B 960) (.prod (B 2080) BV256)) x
+          (Env.cons (t := .prod (ReductionDsl.AtomicSpqrKemOp.kem768FromSeed.cod ℓ Pt) BV256)
+            ((hdr, ek, dk), rand) ρ)))
+    (fun _ _ _ _ es _ hlen => issue1275FixEsC_eval _ _ es rfl hlen))
+  cases K.encaps1 _ _ with
+  | none => rfl
+  | some _ =>
+    simp only [Option.map_some, List.Vector.toList_length, ↓reduceDIte]
+    split_ifs
+    · rfl
+    · refine bind_congr fun _ => congrArg pure ?_
+      split_ifs <;> simp only [List.Vector.toList_length, ↓reduceDIte]
 
 omit [SampleableType Pt] in
 theorem isKeysUnsampledV1E_eval {Γ : List (Ty ASig)}

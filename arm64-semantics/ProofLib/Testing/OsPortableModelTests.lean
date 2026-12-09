@@ -32,9 +32,9 @@ import ProofLib.Core.World
 
 set_option autoImplicit false
 
-namespace Carbon.Testing.OsPortable
+namespace AtomSep.Testing.OsPortable
 
-open Arm64 Arm64.Process Carbon
+open Arm64 Arm64.Process AtomSep
 
 /-! ## 1. `CpuFrag` + `LinuxUR` = `MachineFrag` Compatibility Checks -/
 
@@ -609,4 +609,4 @@ example {onExit : ProcessOutcome → Prop} {s0 : State}
     ProcessPartialRunsTo Program.pureMem s0 onExit :=
   linuxMachineModel_safeForever_to_processPartialRunsTo h
 
-end Carbon.Testing.OsPortable
+end AtomSep.Testing.OsPortable

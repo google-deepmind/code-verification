@@ -180,7 +180,8 @@ private theorem det_step_halts {ι : Type} {spec : OracleSpec ι}
   refine ⟨ht, hq, hs, hm, hpre, fun st hst => ?_⟩
   rw [hstep] at hst
   simp only [supportAnsAt, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hst
-  subst hst; exact hnext
+  subst hst
+  exact hnext
 
 private theorem det_halt_halts {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
@@ -196,7 +197,8 @@ private theorem det_halt_halts {ι : Type} {spec : OracleSpec ι}
   refine ⟨ht, hq, hs, hm, hpre, fun st hst => ?_⟩
   rw [hstep] at hst
   simp only [supportAnsAt, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hst
-  subst hst; exact ⟨ht', hq', hs', hm', hpost⟩
+  subst hst
+  exact ⟨ht', hq', hs', hm', hpost⟩
 
 private theorem ramCanonQueriesWhere_of_noQuery {ι : Type} (spec : OracleSpec ι)
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
@@ -263,10 +265,14 @@ private theorem unpackWords_zero_one {w : ℕ} (hw : 64 ≤ w) (mem : ℕ → �
   rw [hwf, show List.range 1 = [0] from rfl]
   simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, Nat.add_zero, h0]
   apply List.ext_getElem
-  · simp [wordBits]; omega
+  · simp [wordBits]
+    omega
   · intro i _ h2
-    have hi : i = 0 := by simp at h2; omega
-    subst hi; simp [wordBits]
+    have hi : i = 0 := by
+      simp at h2
+      omega
+    subst hi
+    simp [wordBits]
 
 private theorem pConstFalse_phase {ι : Type} (W : OracleSpec ι)
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
@@ -309,10 +315,12 @@ private theorem pConstFalse_phase {ι : Type} (W : OracleSpec ι)
   have hs2 : ramStepWithin (spec := W) w RAMMacros.none (f + 6) pConstFalse c₂ = pure (.next c₃) := by
     have hr0 : c₂.data.regs 0 = 0 := by simp [c₂, c₁, RAMData.set]
     have hr1 : c₂.data.regs 1 = 0 := by simp [c₂, RAMData.set]
-    unfold ramStepWithin ramStep
-    simp only [show c₂.pc = 2 from rfl, pConstFalse, List.getElem?_cons_succ,
-      List.getElem?_cons_zero, ramInstrPreCost, show c₂.time = 2 from rfl,
-      show 2 + 1 ≤ f + 6 by omega, ↓reduceIte, hr0, hr1, pure_bind, c₃]
+    have hpc : c₂.pc = 2 := rfl
+    have ht : c₂.time = 2 := rfl
+    simp only [ramStepWithin, ramStep, pConstFalse, hpc, ht, ramInstrPreCost,
+      List.getElem?_cons_succ, List.getElem?_cons_zero, hr0, hr1,
+      show 2 + 1 ≤ f + 6 by omega, ↓reduceIte, pure_bind]
+    rfl
   have hs3 : ramStepWithin (spec := W) w RAMMacros.none (f + 6) pConstFalse c₃ = pure (.next c₄) := by
     simp [ramStepWithin, ramStep, pConstFalse, c₃, hb1.2, ramInstrPreCost, c₄]
   have hs4 : ramStepWithin (spec := W) w RAMMacros.none (f + 6) pConstFalse c₄ =
@@ -321,58 +329,51 @@ private theorem pConstFalse_phase {ι : Type} (W : OracleSpec ι)
     have hr1 : c₄.data.regs 1 = 1 := by simp [c₄, RAMData.set]
     have hunp : unpackWords w c₄.data.mem 0 1 = [false] :=
       unpackWords_zero_one hw c₄.data.mem (by simp [c₄, c₃, RAMData.set])
-    unfold ramStepWithin ramStep
-    simp only [show c₄.pc = 4 from rfl, pConstFalse, List.getElem?_cons_succ,
-      List.getElem?_cons_zero, ramInstrPreCost, show c₄.time = 4 from rfl, hr0, hr1, hwf1,
-      show 4 + (1 + 1) ≤ f + 6 by omega, ↓reduceIte, show Fits w (0 + 1) from hb1.2, hunp,
-      pure_bind, c₅]
-  have hm0 : ∀ a ∈ c₀.touched, a < 2 ^ (w - 4) := by
-    intro a ha
+    have hpc : c₄.pc = 4 := rfl
+    have ht : c₄.time = 4 := rfl
+    simp only [ramStepWithin, ramStep, pConstFalse, hpc, ht, ramInstrPreCost,
+      List.getElem?_cons_succ, List.getElem?_cons_zero, hr0, hr1, hwf1,
+      show 4 + (1 + 1) ≤ f + 6 by omega, show Fits w (0 + 1) from hb1.2, hunp,
+      ↓reduceIte, pure_bind, show 4 + 1 + 1 = 6 by decide]
+    rfl
+  have hm0 : ∀ a ∈ c₀.touched, a < 2 ^ (w - 4) := fun a ha => by
     simp only [c₀, snap, RAMSnapshot.empty, Finset.empty_union, Finset.mem_range] at ha
     omega
-  have hm3 : ∀ a ∈ c₃.touched, a < 2 ^ (w - 4) := by
-    intro a ha; rcases Finset.mem_insert.mp ha with rfl | ha'
-    · exact hb0.1
-    · exact hm0 a ha'
-  have hm5 : ∀ a ∈ c₅.touched, a < 2 ^ (w - 4) := by
-    intro a ha; rcases Finset.mem_union.mp ha with ha1 | ha2
-    · exact hm3 a ha1
-    · simp only [Finset.mem_Ico] at ha2; have : a = 0 := by omega
-      subst a; exact hb0.1
-  have hcard0 : c₀.touched.card ≤ ws.length + 1 := by
-    simp [c₀, snap, RAMSnapshot.empty]
+  have hm3 : ∀ a ∈ c₃.touched, a < 2 ^ (w - 4) := fun a ha =>
+    (Finset.mem_insert.mp ha).elim (fun h => h ▸ hb0.1) (hm0 a)
+  have hm5 : ∀ a ∈ c₅.touched, a < 2 ^ (w - 4) := fun a ha =>
+    (Finset.mem_union.mp ha).elim (hm3 a) fun ha2 => by
+      simp only [Finset.mem_Ico] at ha2
+      have h0 := hb0.1
+      omega
+  have hcard0 : c₀.touched.card ≤ ws.length + 1 := by simp [c₀, snap, RAMSnapshot.empty]
   have hcard3 : c₃.touched.card ≤ n_in + 3 := by
-    have h := Finset.card_insert_le 0 c₀.touched
+    have := Finset.card_insert_le 0 c₀.touched
     change (insert 0 c₀.touched).card ≤ _
     omega
   have hcard5 : c₅.touched.card ≤ n_in + 4 := by
-    have u := Finset.card_union_le c₃.touched (Finset.Ico 0 1)
-    have cI : (Finset.Ico 0 1).card = 1 := by simp
+    have := Finset.card_union_le c₃.touched (Finset.Ico 0 1); have : (Finset.Ico 0 1).card = 1 := by simp
     dsimp only [c₅, c₄]
     omega
-  have hh4 : ramRunHaltsAt W w pConstFalse (f + 6) Q Sp ansBudget
-      (fun touched => ∀ a ∈ touched, a < 2 ^ (w - 4)) post (f + 2) c₄ :=
-    det_halt_halts hs4 (by dsimp only [c₄]; omega) (Nat.zero_le _)
-      (by dsimp only [c₄]; omega) hm3
-      (by simp [ramQueryPreOK, pConstFalse, c₄])
-      (by show 6 ≤ f + 6; omega) (Nat.zero_le _) (by omega) hm5 (hPost _)
-  have hh3 := det_step_halts hs3 (by dsimp only [c₃]; omega) (Nat.zero_le _) (by omega) hm3
-    (by simp [ramQueryPreOK, pConstFalse, c₃]) hh4
-  have hh2 := det_step_halts hs2 (by dsimp only [c₂]; omega) (Nat.zero_le _)
-    (by change c₀.touched.card ≤ Sp; omega) hm0
-    (by simp [ramQueryPreOK, pConstFalse, c₂]) hh3
-  have hh1 := det_step_halts hs1 (by dsimp only [c₁]; omega) (Nat.zero_le _)
-    (by change c₀.touched.card ≤ Sp; omega) hm0
-    (by simp [ramQueryPreOK, pConstFalse, c₁]) hh2
-  have hh0 := det_step_halts hs0 (by dsimp only [c₀]; omega) (Nat.zero_le _) (by omega) hm0
-    (by simp [ramQueryPreOK, pConstFalse, c₀]) hh1
-  have hRun : ramRunWithin (spec := W) w RAMMacros.none pConstFalse (f + 6) (f + 6) c₀ =
-      pure (some ([false], c₅)) := by
-    simp only [ramRunWithin, hs0, hs1, hs2, hs3, hs4, pure_bind]
+  have hh4 := det_halt_halts (memOK := fun S => ∀ a ∈ S, a < 2 ^ (w - 4))
+    (ansBudget := ansBudget) (Q := Q) (Sp := Sp) (fuel := f + 1) hs4
+    (by dsimp only [c₄]; omega) (Nat.zero_le _) (by dsimp only [c₄]; omega) hm3
+    (by simp [ramQueryPreOK, pConstFalse, c₄]) (by show 6 ≤ f + 6; omega) (Nat.zero_le _) (by omega) hm5 (hPost _)
+  have hh0 :=
+    det_step_halts hs0
+      (by dsimp only [c₀]; omega) (Nat.zero_le _) (by omega) hm0 (by simp [ramQueryPreOK, pConstFalse, c₀]) <|
+    det_step_halts hs1
+      (by dsimp only [c₁]; omega) (Nat.zero_le _) (by change c₀.touched.card ≤ Sp; omega) hm0
+                                                                                   (by simp [ramQueryPreOK, pConstFalse, c₁]) <|
+    det_step_halts hs2
+      (by dsimp only [c₂]; omega) (Nat.zero_le _) (by change c₀.touched.card ≤ Sp; omega) hm0
+                                                                                   (by simp [ramQueryPreOK, pConstFalse, c₂]) <|
+    det_step_halts hs3
+      (by dsimp only [c₃]; omega) (Nat.zero_le _) (by omega) hm3 (by simp [ramQueryPreOK, pConstFalse, c₃]) hh4
   refine ⟨⟨c₀, hLoad, hh0⟩, c₅, ?_⟩
   unfold ramRunPhase
   rw [show RAMSnapshot.empty 2 = snap from rfl, hLoad]
-  exact hRun
+  simp only [ramRunWithin, hs0, hs1, hs2, hs3, hs4, pure_bind]
 
 private theorem targetRAMWithin_constFalse {ι : Type} (W : OracleSpec ι) {In : Type}
     [BitCodec In] [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
@@ -510,57 +511,49 @@ theorem lawfulBitCodec_hkdfPrfQuery : LawfulBitCodec HkdfPrfQuery := by
   intro q rest
   cases q with
   | eval3 d1 d2 d3 =>
-      change (do
-        let (t, r) ← dec Nat (enc (0 : Nat) ++ enc d1 ++ enc d2 ++ enc d3 ++ rest)
-        match t with
-        | 0 => do
-            let (a1, r) ← dec (List.Vector UInt8 32) r
-            let (a2, r) ← dec (List.Vector UInt8 32) r
-            let (a3, r) ← dec (List.Vector UInt8 32) r
-            some (HkdfPrfQuery.eval3 a1 a2 a3, r)
-        | 1 => do
-            let (a1, r) ← dec (List.Vector UInt8 32) r
-            let (a2, r) ← dec (List.Vector UInt8 32) r
-            let (a3, r) ← dec (List.Vector UInt8 32) r
-            let (a4, r) ← dec (List.Vector UInt8 32) r
-            some (HkdfPrfQuery.eval4 a1 a2 a3 a4, r)
-        | _ => none) = some (HkdfPrfQuery.eval3 d1 d2 d3, rest)
-      simp only [dec, enc, List.append_assoc]
-      rw [lawfulBitCodec_nat 0]
-      dsimp only [Bind.bind, Option.bind]
-      rw [lawfulBitCodec_vec32 d1]
-      dsimp only [Bind.bind, Option.bind]
-      rw [lawfulBitCodec_vec32 d2]
-      dsimp only [Bind.bind, Option.bind]
-      rw [lawfulBitCodec_vec32 d3]
-      rfl
+    change (do
+      let (tag, r1) ← dec Nat (enc (0 : Nat) ++ enc d1 ++ enc d2 ++ enc d3 ++ rest)
+      match tag with
+      | 0 => do
+        let (a, r2) ← dec (List.Vector UInt8 32) r1; let (b, r3) ← dec (List.Vector UInt8 32) r2
+        let (c, r4) ← dec (List.Vector UInt8 32) r3; some (HkdfPrfQuery.eval3 a b c, r4)
+      | 1 => do
+        let (a, r2) ← dec (List.Vector UInt8 32) r1; let (b, r3) ← dec (List.Vector UInt8 32) r2
+        let (c, r4) ← dec (List.Vector UInt8 32) r3; let (d, r5) ← dec (List.Vector UInt8 32) r4
+        some (HkdfPrfQuery.eval4 a b c d, r5)
+      | _ => none) = some (HkdfPrfQuery.eval3 d1 d2 d3, rest)
+    simp only [dec, enc, List.append_assoc]
+    rw [lawfulBitCodec_nat 0]
+    dsimp only [Bind.bind, Option.bind]
+    rw [lawfulBitCodec_vec32 d1]
+    dsimp only [Bind.bind, Option.bind]
+    rw [lawfulBitCodec_vec32 d2]
+    dsimp only [Bind.bind, Option.bind]
+    rw [lawfulBitCodec_vec32 d3]
+    rfl
   | eval4 d1 d2 d3 d4 =>
-      change (do
-        let (t, r) ← dec Nat (enc (1 : Nat) ++ enc d1 ++ enc d2 ++ enc d3 ++ enc d4 ++ rest)
-        match t with
-        | 0 => do
-            let (a1, r) ← dec (List.Vector UInt8 32) r
-            let (a2, r) ← dec (List.Vector UInt8 32) r
-            let (a3, r) ← dec (List.Vector UInt8 32) r
-            some (HkdfPrfQuery.eval3 a1 a2 a3, r)
-        | 1 => do
-            let (a1, r) ← dec (List.Vector UInt8 32) r
-            let (a2, r) ← dec (List.Vector UInt8 32) r
-            let (a3, r) ← dec (List.Vector UInt8 32) r
-            let (a4, r) ← dec (List.Vector UInt8 32) r
-            some (HkdfPrfQuery.eval4 a1 a2 a3 a4, r)
-        | _ => none) = some (HkdfPrfQuery.eval4 d1 d2 d3 d4, rest)
-      simp only [dec, enc, List.append_assoc]
-      rw [lawfulBitCodec_nat 1]
-      dsimp only [Bind.bind, Option.bind]
-      rw [lawfulBitCodec_vec32 d1]
-      dsimp only [Bind.bind, Option.bind]
-      rw [lawfulBitCodec_vec32 d2]
-      dsimp only [Bind.bind, Option.bind]
-      rw [lawfulBitCodec_vec32 d3]
-      dsimp only [Bind.bind, Option.bind]
-      rw [lawfulBitCodec_vec32 d4]
-      rfl
+    change (do
+      let (tag, r1) ← dec Nat (enc (1 : Nat) ++ enc d1 ++ enc d2 ++ enc d3 ++ enc d4 ++ rest)
+      match tag with
+      | 0 => do
+        let (a, r2) ← dec (List.Vector UInt8 32) r1; let (b, r3) ← dec (List.Vector UInt8 32) r2
+        let (c, r4) ← dec (List.Vector UInt8 32) r3; some (HkdfPrfQuery.eval3 a b c, r4)
+      | 1 => do
+        let (a, r2) ← dec (List.Vector UInt8 32) r1; let (b, r3) ← dec (List.Vector UInt8 32) r2
+        let (c, r4) ← dec (List.Vector UInt8 32) r3; let (d, r5) ← dec (List.Vector UInt8 32) r4
+        some (HkdfPrfQuery.eval4 a b c d, r5)
+      | _ => none) = some (HkdfPrfQuery.eval4 d1 d2 d3 d4, rest)
+    simp only [dec, enc, List.append_assoc]
+    rw [lawfulBitCodec_nat 1]
+    dsimp only [Bind.bind, Option.bind]
+    rw [lawfulBitCodec_vec32 d1]
+    dsimp only [Bind.bind, Option.bind]
+    rw [lawfulBitCodec_vec32 d2]
+    dsimp only [Bind.bind, Option.bind]
+    rw [lawfulBitCodec_vec32 d3]
+    dsimp only [Bind.bind, Option.bind]
+    rw [lawfulBitCodec_vec32 d4]
+    rfl
 
 theorem lawfulBitCodec_hkdfPrfSigma :
     LawfulBitCodec (Σ q : hkdfPrfSpec.Domain, hkdfPrfSpec.Range q) :=
@@ -568,8 +561,7 @@ theorem lawfulBitCodec_hkdfPrfSigma :
 
 theorem lawfulBitCodec_rootKdfPrfQuery : LawfulBitCodec RootKdfPrfQuery := by
   intro ⟨dh⟩ rest
-  change (dec Bytes (enc dh ++ rest)).map (fun (dh', r) => (RootKdfPrfQuery.eval dh', r)) =
-    some (.eval dh, rest)
+  change (dec Bytes (enc dh ++ rest)).map (fun (dh', r) => (RootKdfPrfQuery.eval dh', r)) = some (.eval dh, rest)
   simp only [dec, enc]
   rw [lawfulBitCodec_bytes dh]
   rfl
@@ -585,43 +577,28 @@ collisions against `HkdfPrf`. -/
 theorem hkdfPrfQuery_buildIkm_injective (ss : Bytes) :
     Function.Injective (fun q : HkdfPrfQuery => q.buildIkm ss) := by
   intro q₁ q₂ hEq
-  cases q₁ with
-  | eval3 a1 a2 a3 =>
-      cases q₂ with
-      | eval3 b1 b2 b3 =>
-          simp only [HkdfPrfQuery.buildIkm, buildSecrets, List.append_assoc] at hEq
-          have h1 := List.append_cancel_left hEq
-          have h2 := List.append_inj h1 (by simp [a1.toList_length, b1.toList_length])
-          have h3 := List.append_inj h2.2 (by simp [a2.toList_length, b2.toList_length])
-          have h4 := List.append_inj h3.2 (by simp [a3.toList_length, b3.toList_length])
-          have e1 : a1 = b1 := Subtype.ext h2.1
-          have e2 : a2 = b2 := Subtype.ext h3.1
-          have e3 : a3 = b3 := Subtype.ext h4.1
-          subst e1; subst e2; subst e3; rfl
-      | eval4 b1 b2 b3 b4 =>
-          have hlen := congrArg List.length hEq
-          simp [HkdfPrfQuery.buildIkm, buildSecrets, F_X25519, a1.toList_length, a2.toList_length,
-            a3.toList_length, b1.toList_length, b2.toList_length, b3.toList_length,
-            b4.toList_length] at hlen
-  | eval4 a1 a2 a3 a4 =>
-      cases q₂ with
-      | eval3 b1 b2 b3 =>
-          have hlen := congrArg List.length hEq
-          simp [HkdfPrfQuery.buildIkm, buildSecrets, F_X25519, a1.toList_length, a2.toList_length,
-            a3.toList_length, a4.toList_length, b1.toList_length, b2.toList_length,
-            b3.toList_length] at hlen
-      | eval4 b1 b2 b3 b4 =>
-          simp only [HkdfPrfQuery.buildIkm, buildSecrets, List.append_assoc] at hEq
-          have h1 := List.append_cancel_left hEq
-          have h2 := List.append_inj h1 (by simp [a1.toList_length, b1.toList_length])
-          have h3 := List.append_inj h2.2 (by simp [a2.toList_length, b2.toList_length])
-          have h4 := List.append_inj h3.2 (by simp [a3.toList_length, b3.toList_length])
-          have h5 := List.append_inj h4.2 (by simp [a4.toList_length, b4.toList_length])
-          have e1 : a1 = b1 := Subtype.ext h2.1
-          have e2 : a2 = b2 := Subtype.ext h3.1
-          have e3 : a3 = b3 := Subtype.ext h4.1
-          have e4 : a4 = b4 := Subtype.ext h5.1
-          subst e1; subst e2; subst e3; subst e4; rfl
+  cases q₁ <;> cases q₂
+  · simp only [HkdfPrfQuery.buildIkm, buildSecrets, List.append_assoc] at hEq
+    have h1 := List.append_cancel_left hEq
+    have h2 := List.append_inj h1 (by simp)
+    have h3 := List.append_inj h2.2 (by simp)
+    have h4 := List.append_inj h3.2 (by simp)
+    have e1 := Subtype.ext h2.1; have e2 := Subtype.ext h3.1; have e3 := Subtype.ext h4.1
+    subst e1 e2 e3
+    rfl
+  · have := congrArg List.length hEq
+    simp [HkdfPrfQuery.buildIkm, buildSecrets, F_X25519] at this
+  · have := congrArg List.length hEq
+    simp [HkdfPrfQuery.buildIkm, buildSecrets, F_X25519] at this
+  · simp only [HkdfPrfQuery.buildIkm, buildSecrets, List.append_assoc] at hEq
+    have h1 := List.append_cancel_left hEq
+    have h2 := List.append_inj h1 (by simp)
+    have h3 := List.append_inj h2.2 (by simp)
+    have h4 := List.append_inj h3.2 (by simp)
+    have h5 := List.append_inj h4.2 (by simp)
+    have e1 := Subtype.ext h2.1; have e2 := Subtype.ext h3.1; have e3 := Subtype.ext h4.1; have e4 := Subtype.ext h5.1
+    subst e1 e2 e3 e4
+    rfl
 
 /-! ## 4. Honest-Answer `ShortAnsAt` / `ShortAns` Witnesses -/
 
@@ -640,7 +617,8 @@ private theorem encode_uint32_len (u : UInt32) : (BitCodec.encode u).length = 32
 
 private theorem encode_option_some_len {α : Type} [BitCodec α] (x : α) :
     (BitCodec.encode (some x)).length = 1 + (BitCodec.encode x).length := by
-  simp [BitCodec.encode]; omega
+  simp [BitCodec.encode]
+  omega
 
 private theorem encode_prod_len {α β : Type} [BitCodec α] [BitCodec β] (p : α × β) :
     (BitCodec.encode p).length = (BitCodec.encode p.1).length + (BitCodec.encode p.2).length :=
@@ -743,13 +721,26 @@ theorem kemCca_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
   change (BitCodec.encode a).length ≤ 2 ^ 17
   dsimp only [decImpl] at ha
   split_ifs at ha
-  · simp only [support_pure, Set.mem_singleton_iff] at ha; subst ha
-    change 1 ≤ 2 ^ 17; decide
-  · simp only [support_pure, Set.mem_singleton_iff] at ha; subst ha
+  · simp only [support_pure, Set.mem_singleton_iff] at ha
+    subst ha
+    change 1 ≤ 2 ^ 17
+    decide
+  · simp only [support_pure, Set.mem_singleton_iff] at ha
+    subst ha
     rcases heq : P.kemDecaps sk ct with _ | ss
-    · change 1 ≤ 2 ^ 17; decide
+    · change 1 ≤ 2 ^ 17
+      decide
     · have hsl := hP.kemDecaps_len sk ct ss heq
-      rw [encode_option_some_len, encode_bytes_len, hsl]; decide
+      rw [encode_option_some_len, encode_bytes_len, hsl]
+      decide
+
+private theorem mem_support_liftM_sampleBytes32 {σ : Type} {x : Bytes} {s s' : σ}
+    (hx : (x, s') ∈ support ((liftM sampleBytes32 : StateT σ ProbComp Bytes).run s)) :
+    x.length = 32 ∧ s' = s := by
+  change (x, s') ∈ support (sampleBytes32 >>= fun a => pure (a, s)) at hx
+  simp only [sampleBytes32, support_bind, Set.mem_iUnion, support_map, Set.mem_image,
+    support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
+  obtain ⟨_, ⟨_, -, rfl⟩, rfl, rfl⟩ := hx; exact ⟨by simp [word256ToBytes], rfl⟩
 
 /-- Cache invariant for `hkdfPrfExp`'s lazy random-world cache. -/
 @[expose] def HkdfCacheShort (cache : List (HkdfPrfQuery × DRKey)) : Prop :=
@@ -788,17 +779,14 @@ theorem hkdfPrf_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P
         change (dk, s') ∈ support (sampleDRKey96 >>= fun a => pure (a, s)) at hdk
         simp only [sampleDRKey96, sampleBytes32, support_bind, Set.mem_iUnion, support_map,
           Set.mem_image, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hdk
-        obtain ⟨dk', ⟨rk, ⟨_, -, rfl⟩, ck, ⟨_, -, rfl⟩, pk, ⟨_, -, rfl⟩, rfl⟩, rfl, -⟩ := hdk
+        obtain ⟨_, ⟨_, ⟨_, -, rfl⟩, _, ⟨_, -, rfl⟩, _, ⟨_, -, rfl⟩, rfl⟩, rfl, -⟩ := hdk
         simp [word256ToBytes]
-      refine ⟨(encode_drKey_len_le hdkLen).trans (by decide), fun e he => ?_⟩
-      rcases List.mem_cons.mp he with rfl | hrest
-      · exact hdkLen
-      · exact hs e hrest
+      exact ⟨(encode_drKey_len_le hdkLen).trans (by decide),
+        fun e he => (List.mem_cons.mp he).elim (fun h => h ▸ hdkLen) (hs e)⟩
     · rw [hfind] at hout
       simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
       subst hout
-      have hdk := hs (q', dk) (List.mem_of_find?_eq_some hfind)
-      exact ⟨(encode_drKey_len_le hdk).trans (by decide), hs⟩
+      exact ⟨(encode_drKey_len_le (hs (q', dk) (List.mem_of_find?_eq_some hfind))).trans (by decide), hs⟩
   · dsimp only [impl] at hout
     simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
     subst hout
@@ -829,6 +817,10 @@ theorem rootKdfPrf_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPrimitives�
     ∀ s, RootKdfCacheShort s → ∀ q out, out ∈ support ((impl q).run s) →
       ShortAnsAt rootKdfPrfSpec rootKdfPrfAnsBudget q out.1 ∧ RootKdfCacheShort out.2 := by
   intro impl s hs ⟨dh⟩ out hout
+  have hPair : ∀ p : Bytes × Bytes, p.1.length ≤ 32 → p.2.length ≤ 32 →
+      (BitCodec.encode p).length ≤ 2 ^ 17 := fun p h1 h2 => by
+    rw [encode_prod_len, encode_bytes_len, encode_bytes_len]
+    omega
   rw [shortAnsAt_sigmaCodec_iff]
   change (BitCodec.encode out.1).length ≤ 2 ^ 17 ∧ RootKdfCacheShort out.2
   cases b
@@ -839,53 +831,31 @@ theorem rootKdfPrf_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPrimitives�
       simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, support_bind, Set.mem_iUnion,
         support_pure, Set.mem_singleton_iff] at hout
       obtain ⟨⟨rk1, s1⟩, hrk1, ⟨ck1, s2⟩, hck1, _, rfl, rfl⟩ := hout
-      have h1 : rk1.length ≤ 32 := by
-        change (rk1, s1) ∈ support (sampleBytes32 >>= fun a => pure (a, s)) at hrk1
-        simp only [sampleBytes32, support_bind, Set.mem_iUnion, support_map, Set.mem_image,
-          support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hrk1
-        obtain ⟨_, ⟨_, -, rfl⟩, rfl, -⟩ := hrk1
-        simp [word256ToBytes]
-      have h2 : ck1.length ≤ 32 := by
-        change (ck1, s2) ∈ support (sampleBytes32 >>= fun a => pure (a, s1)) at hck1
-        simp only [sampleBytes32, support_bind, Set.mem_iUnion, support_map, Set.mem_image,
-          support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hck1
-        obtain ⟨_, ⟨_, -, rfl⟩, rfl, -⟩ := hck1
-        simp [word256ToBytes]
-      refine ⟨?_, fun e he => ?_⟩
-      · dsimp only
-        rw [encode_prod_len, encode_bytes_len, encode_bytes_len]
-        dsimp only
-        omega
-      · rcases List.mem_cons.mp he with rfl | hrest
-        · exact ⟨h1, h2⟩
-        · exact hs e hrest
+      have h1 := (mem_support_liftM_sampleBytes32 hrk1).1.le
+      have h2 := (mem_support_liftM_sampleBytes32 hck1).1.le
+      exact ⟨hPair (rk1, ck1) h1 h2, fun e he => (List.mem_cons.mp he).elim (fun h => h ▸ ⟨h1, h2⟩) (hs e)⟩
     · rw [hfind] at hout
       simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
       subst hout
       have hp := hs (d, p) (List.mem_of_find?_eq_some hfind)
-      dsimp only at hp
-      refine ⟨?_, hs⟩
-      dsimp only
-      rw [encode_prod_len, encode_bytes_len, encode_bytes_len]
-      omega
+      exact ⟨hPair p hp.1 hp.2, hs⟩
   · dsimp only [impl] at hout
     simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
     subst hout
     have hr := rootCreateChain_byte_lens hP rk dh
-    refine ⟨?_, hs⟩
-    dsimp only
-    rw [encode_prod_len, encode_bytes_len, encode_bytes_len, hr.1, hr.2]
-    decide
+    exact ⟨hPair _ hr.1.le hr.2.le, hs⟩
 
 private theorem natToBits_length_le : ∀ m k, k < 2 ^ m → (natToBits k).length ≤ m
   | 0, k, hk => by
       have : k = 0 := by omega
-      subst this; simp [natToBits]
+      subst this
+      simp [natToBits]
   | m + 1, 0, _ => by simp [natToBits]
   | m + 1, k + 1, hk => by
       rw [natToBits, List.length_cons]
       have hdiv : (k + 1) / 2 < 2 ^ m := by
-        rw [Nat.pow_succ] at hk; omega
+        rw [Nat.pow_succ] at hk
+        omega
       have := natToBits_length_le m ((k + 1) / 2) hdiv
       omega
 
@@ -896,10 +866,13 @@ private theorem encode_nat_len_le {m k : ℕ} (hk : k < 2 ^ m) :
     intro bs
     induction bs with
     | nil => rfl
-    | cons _ _ ih => simp [ih]; omega
+    | cons _ _ ih =>
+      simp [ih]
+      omega
   rw [List.length_append, hfm]
   have := natToBits_length_le m k hk
-  simp; omega
+  simp
+  omega
 
 private theorem encode_tag_len_le {k : ℕ} (hk : k < 16) : (enc k).length ≤ 10 :=
   encode_nat_len_le (m := 4) (by omega)
@@ -940,6 +913,106 @@ theorem hndlKeyInd_dhSecretsResp_shortAns (S : Setup) (b : QueryBudget) (n : ℕ
     (BitCodec.encode opkSks).length + (BitCodec.encode ekSks).length ≤ _
   omega
 
+private def keyIndRespLenBound (S : Setup) (b : QueryBudget) : KeyIndResponse → ℕ
+  | .dhSecretsResp _ _ _ _ => 290 * min (min b.q_on b.q_total) S.N_dh + 14
+  | .hdrResp _ | .initUnfreshResp _ _ | .bundleResp _ => 2 ^ 15
+  | _ => 2 ^ 10
+
+private theorem encode_keyIndResponse_len_le (S : Setup) (b : QueryBudget) (r : KeyIndResponse)
+    (hr : match r with
+      | .noneResp | .acceptFreshResp => True
+      | .initPrinResp a x | .corrResp a x => a.length ≤ 32 ∧ x.length ≤ 32
+      | .pkResp pk | .spkSkResp pk => pk.length ≤ 32
+      | .drKeyResp dk => dk.rootKey.length ≤ 32 ∧ dk.chainKey.length ≤ 32 ∧ dk.pqrKey.length ≤ 32
+      | .hdrResp h => h.ikAPk.length ≤ 32 ∧ h.ekAPk.length ≤ 32 ∧ h.kemCt.length ≤ 1568
+      | .initUnfreshResp dk h =>
+          dk.rootKey.length ≤ 32 ∧ dk.chainKey.length ≤ 32 ∧ dk.pqrKey.length ≤ 32 ∧
+          h.ikAPk.length ≤ 32 ∧ h.ekAPk.length ≤ 32 ∧ h.kemCt.length ≤ 1568
+      | .bundleResp pb =>
+          pb.ikB.length ≤ 32 ∧ pb.spkB.length ≤ 32 ∧ pb.spkSig.length ≤ 64 ∧
+          (∀ p, pb.opkB? = some p → p.2.length ≤ 32) ∧ pb.pqspkB.length ≤ 1568 ∧
+          pb.pqspkSig.length ≤ 64
+      | .dhSecretsResp a x c d =>
+          (∀ y ∈ a, y.length ≤ 32) ∧ (∀ y ∈ x, y.length ≤ 32) ∧
+          (∀ y ∈ c, y.length ≤ 32) ∧ (∀ y ∈ d, y.length ≤ 32) ∧
+          a.length + x.length + c.length + d.length ≤ min (min b.q_on b.q_total) S.N_dh) :
+    (BitCodec.encode r).length ≤ keyIndRespLenBound S b r := by
+  have hopt32 : ∀ o : Option UInt32, (enc o).length ≤ 33 := fun o => by
+    rcases o with _ | u; · simp [enc, BitCodec.encode]
+    · change (true :: BitCodec.encode u).length ≤ 33
+      simp [encode_uint32_len]
+  have htag : ∀ k < 16, (enc k).length ≤ 10 := fun _ hk => encode_tag_len_le hk
+  cases r with
+  | dhSecretsResp a x c d =>
+    have h9 := htag 9 (by omega)
+    have h1 := encode_scalar_list_len_le a hr.1
+    have h2 := encode_scalar_list_len_le x hr.2.1
+    have h3 := encode_scalar_list_len_le c hr.2.2.1
+    have h4 := encode_scalar_list_len_le d hr.2.2.2.1
+    change (enc (9 : Nat) ++ enc a ++ enc x ++ enc c ++ enc d).length ≤ _
+    simp only [List.length_append, keyIndRespLenBound]
+    change (enc (9 : Nat)).length + (BitCodec.encode a).length +
+      (BitCodec.encode x).length + (BitCodec.encode c).length + (BitCodec.encode d).length ≤ _
+    have := hr.2.2.2.2
+    omega
+  | noneResp =>
+    have := htag 0 (by omega)
+    change (enc (0 : Nat)).length ≤ 2 ^ 10
+    omega
+  | acceptFreshResp =>
+    have := htag 7 (by omega)
+    change (enc (7 : Nat)).length ≤ 2 ^ 10
+    omega
+  | initPrinResp a x =>
+    have := htag 1 (by omega); change (enc (1 : Nat) ++ enc a ++ enc x).length ≤ 2 ^ 10
+    simp only [List.length_append, enc, encode_bytes_len] at this ⊢
+    omega
+  | pkResp pk =>
+    have := htag 2 (by omega); change (enc (2 : Nat) ++ enc pk).length ≤ 2 ^ 10
+    simp only [List.length_append, enc, encode_bytes_len] at this ⊢
+    omega
+  | corrResp a x =>
+    have := htag 3 (by omega); change (enc (3 : Nat) ++ enc a ++ enc x).length ≤ 2 ^ 10
+    simp only [List.length_append, enc, encode_bytes_len] at this ⊢
+    omega
+  | spkSkResp sk =>
+    have := htag 10 (by omega); change (enc (10 : Nat) ++ enc sk).length ≤ 2 ^ 10
+    simp only [List.length_append, enc, encode_bytes_len] at this ⊢
+    omega
+  | drKeyResp dk =>
+    have := htag 8 (by omega)
+    change (enc (8 : Nat) ++ (enc dk.rootKey ++ enc dk.chainKey ++ enc dk.pqrKey)).length ≤ 2 ^ 10
+    simp only [List.length_append, enc, encode_bytes_len] at this ⊢
+    omega
+  | hdrResp h =>
+    have := htag 5 (by omega); have ho := hopt32 h.opkId?
+    change (enc (5 : Nat) ++ (enc h.ikAPk ++ enc h.ekAPk ++ enc h.spkId ++ enc h.opkId? ++
+      enc h.pqspkId ++ enc h.kemCt)).length ≤ 2 ^ 15
+    simp only [List.length_append, enc, encode_bytes_len, encode_uint32_len] at this ho ⊢
+    omega
+  | initUnfreshResp dk h =>
+    have := htag 6 (by omega); have ho := hopt32 h.opkId?
+    change (enc (6 : Nat) ++ (enc dk.rootKey ++ enc dk.chainKey ++ enc dk.pqrKey) ++
+      (enc h.ikAPk ++ enc h.ekAPk ++ enc h.spkId ++ enc h.opkId? ++
+        enc h.pqspkId ++ enc h.kemCt)).length ≤ 2 ^ 15
+    simp only [List.length_append, enc, encode_bytes_len, encode_uint32_len] at this ho ⊢
+    omega
+  | bundleResp pb =>
+    obtain ⟨_, _, _, hopk, _, _⟩ := hr
+    have hopkB : (enc pb.opkB?).length ≤ 323 := by
+      rcases hop : pb.opkB? with _ | ⟨uid, opk⟩
+      · simp [enc, BitCodec.encode]
+      · have hp := hopk (uid, opk) hop
+        dsimp only at hp
+        change (true :: (BitCodec.encode uid ++ BitCodec.encode opk)).length ≤ 323
+        simp only [List.length_cons, List.length_append, encode_uint32_len, encode_bytes_len]
+        omega
+    have := htag 4 (by omega)
+    change (enc (4 : Nat) ++ (enc pb.ikB ++ enc pb.spkId ++ enc pb.spkB ++ enc pb.spkSig ++
+      enc pb.opkB? ++ enc pb.pqspkId ++ enc pb.pqspkB ++ enc pb.pqspkSig)).length ≤ 2 ^ 15
+    simp only [List.length_append, enc, encode_bytes_len, encode_uint32_len] at this hopkB ⊢
+    omega
+
 /-- **All 11 nominal `KeyIndResponse` constructors** (including `.dhSecretsResp`) satisfy
 `ShortAns (keyIndSpec S) (hndlKeyIndAnsBound S b n)` for every `n`. -/
 theorem hndlKeyInd_nominal_shortAns (S : Setup) (b : QueryBudget) (n : ℕ)
@@ -962,81 +1035,11 @@ theorem hndlKeyInd_nominal_shortAns (S : Setup) (b : QueryBudget) (n : ℕ)
           (∀ y ∈ c, y.length ≤ 32) ∧ (∀ y ∈ d, y.length ≤ 32) ∧
           a.length + x.length + c.length + d.length ≤ min (min b.q_on b.q_total) S.N_dh) :
     ShortAns (keyIndSpec S) (hndlKeyIndAnsBound S b n) q r := by
-  have hopt32 : ∀ o : Option UInt32, (enc o).length ≤ 33 := fun o => by
-    rcases o with _ | u
-    · simp [enc, BitCodec.encode]
-    · change (true :: BitCodec.encode u).length ≤ 33
-      simp [encode_uint32_len]
-  cases r with
-  | dhSecretsResp a x c d =>
-      exact hndlKeyInd_dhSecretsResp_shortAns S b n q a x c d hr.1 hr.2.1 hr.2.2.1 hr.2.2.2.1
-        hr.2.2.2.2
-  | noneResp =>
-      unfold ShortAns hndlKeyIndAnsBound; rw [shortAnsAt_singleOracleSigma_iff]
-      have h0 : (enc (0 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (0 : Nat)).length ≤ _; omega
-  | acceptFreshResp =>
-      unfold ShortAns hndlKeyIndAnsBound; rw [shortAnsAt_singleOracleSigma_iff]
-      have h7 : (enc (7 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (7 : Nat)).length ≤ _; omega
-  | initPrinResp a x =>
-      unfold ShortAns hndlKeyIndAnsBound; rw [shortAnsAt_singleOracleSigma_iff]
-      have h1 : (enc (1 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (1 : Nat) ++ enc a ++ enc x).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len] at h1 ⊢; omega
-  | pkResp pk =>
-      unfold ShortAns hndlKeyIndAnsBound; rw [shortAnsAt_singleOracleSigma_iff]
-      have h2 : (enc (2 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (2 : Nat) ++ enc pk).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len] at h2 ⊢; omega
-  | corrResp a x =>
-      unfold ShortAns hndlKeyIndAnsBound; rw [shortAnsAt_singleOracleSigma_iff]
-      have h3 : (enc (3 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (3 : Nat) ++ enc a ++ enc x).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len] at h3 ⊢; omega
-  | spkSkResp sk =>
-      unfold ShortAns hndlKeyIndAnsBound; rw [shortAnsAt_singleOracleSigma_iff]
-      have h10 : (enc (10 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (10 : Nat) ++ enc sk).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len] at h10 ⊢; omega
-  | drKeyResp dk =>
-      unfold ShortAns hndlKeyIndAnsBound; rw [shortAnsAt_singleOracleSigma_iff]
-      have h8 : (enc (8 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (8 : Nat) ++ (enc dk.rootKey ++ enc dk.chainKey ++ enc dk.pqrKey)).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len] at h8 ⊢; omega
-  | hdrResp h =>
-      unfold ShortAns hndlKeyIndAnsBound; rw [shortAnsAt_singleOracleSigma_iff]
-      have h5 : (enc (5 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      have ho := hopt32 h.opkId?
-      change (enc (5 : Nat) ++ (enc h.ikAPk ++ enc h.ekAPk ++ enc h.spkId ++ enc h.opkId? ++
-        enc h.pqspkId ++ enc h.kemCt)).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len, encode_uint32_len] at h5 ho ⊢
-      omega
-  | initUnfreshResp dk h =>
-      unfold ShortAns hndlKeyIndAnsBound; rw [shortAnsAt_singleOracleSigma_iff]
-      have h6 : (enc (6 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      have ho := hopt32 h.opkId?
-      change (enc (6 : Nat) ++ (enc dk.rootKey ++ enc dk.chainKey ++ enc dk.pqrKey) ++
-        (enc h.ikAPk ++ enc h.ekAPk ++ enc h.spkId ++ enc h.opkId? ++
-          enc h.pqspkId ++ enc h.kemCt)).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len, encode_uint32_len] at h6 ho ⊢
-      omega
-  | bundleResp pb =>
-      unfold ShortAns hndlKeyIndAnsBound; rw [shortAnsAt_singleOracleSigma_iff]
-      obtain ⟨h1, h2, h3, hopk, h5, h6⟩ := hr
-      have hopkB : (enc pb.opkB?).length ≤ 323 := by
-        rcases hop : pb.opkB? with _ | ⟨uid, opk⟩
-        · simp [enc, BitCodec.encode]
-        · have hp := hopk (uid, opk) hop
-          dsimp only at hp
-          change (true :: (BitCodec.encode uid ++ BitCodec.encode opk)).length ≤ 323
-          simp only [List.length_cons, List.length_append, encode_uint32_len, encode_bytes_len]
-          omega
-      have h4 : (enc (4 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (4 : Nat) ++ (enc pb.ikB ++ enc pb.spkId ++ enc pb.spkB ++ enc pb.spkSig ++
-        enc pb.opkB? ++ enc pb.pqspkId ++ enc pb.pqspkB ++ enc pb.pqspkSig)).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len, encode_uint32_len] at h4 hopkB ⊢
-      omega
+  unfold ShortAns
+  rw [shortAnsAt_singleOracleSigma_iff]
+  have h := encode_keyIndResponse_len_le S b r hr
+  unfold hndlKeyIndAnsBound
+  cases r <;> simp only [keyIndRespLenBound] at h <;> omega
 
 /-- **Per-query `ShortAnsAt` for `hndlKeyIndAnsBudget S b n`:** every honest nominal
 `KeyIndResponse` emitted by `pqxdhKeyIndImpl1KeyHndl` on query `q` satisfies
@@ -1071,86 +1074,13 @@ theorem hndlKeyInd_nominal_shortAnsAt (S : Setup) (b : QueryBudget) (n : ℕ)
           (∀ y ∈ c, y.length ≤ 32) ∧ (∀ y ∈ d, y.length ≤ 32) ∧
           a.length + x.length + c.length + d.length ≤ min (min b.q_on b.q_total) S.N_dh) :
     ShortAnsAt (keyIndSpec S) (hndlKeyIndAnsBudget S b n) q r := by
-  have hge1024 : 2 ^ 10 ≤ hndlKeyIndAnsBudget S b n q := by
-    cases q <;> (simp only [hndlKeyIndAnsBudget, hndlKeyIndAnsBound]; omega)
-  have hopt32 : ∀ o : Option UInt32, (enc o).length ≤ 33 := fun o => by
-    rcases o with _ | u
-    · simp [enc, BitCodec.encode]
-    · change (true :: BitCodec.encode u).length ≤ 33
-      simp [encode_uint32_len]
   rw [shortAnsAt_singleOracleSigma_iff]
-  cases r with
-  | dhSecretsResp a x c d =>
-      cases q <;> try exact False.elim hMatch
-      have h := hndlKeyInd_dhSecretsResp_shortAns S b n .revealDhSecrets a x c d
-        hr.1 hr.2.1 hr.2.2.1 hr.2.2.2.1 hr.2.2.2.2
-      unfold ShortAns at h; rw [shortAnsAt_singleOracleSigma_iff] at h
-      simpa [hndlKeyIndAnsBudget] using h
-  | noneResp =>
-      have h0 : (enc (0 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (0 : Nat)).length ≤ _; omega
-  | acceptFreshResp =>
-      have h7 : (enc (7 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (7 : Nat)).length ≤ _; omega
-  | initPrinResp a x =>
-      have h1 : (enc (1 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (1 : Nat) ++ enc a ++ enc x).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len] at h1 ⊢; omega
-  | pkResp pk =>
-      have h2 : (enc (2 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (2 : Nat) ++ enc pk).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len] at h2 ⊢; omega
-  | corrResp a x =>
-      have h3 : (enc (3 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (3 : Nat) ++ enc a ++ enc x).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len] at h3 ⊢; omega
-  | spkSkResp sk =>
-      have h10 : (enc (10 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (10 : Nat) ++ enc sk).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len] at h10 ⊢; omega
-  | drKeyResp dk =>
-      have h8 : (enc (8 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (8 : Nat) ++ (enc dk.rootKey ++ enc dk.chainKey ++ enc dk.pqrKey)).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len] at h8 ⊢; omega
-  | hdrResp h =>
-      have hge15 : 2 ^ 15 ≤ hndlKeyIndAnsBudget S b n q := by
-        cases q <;> try exact False.elim hMatch
-        all_goals simp [hndlKeyIndAnsBudget]
-      have h5 : (enc (5 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      have ho := hopt32 h.opkId?
-      change (enc (5 : Nat) ++ (enc h.ikAPk ++ enc h.ekAPk ++ enc h.spkId ++ enc h.opkId? ++
-        enc h.pqspkId ++ enc h.kemCt)).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len, encode_uint32_len] at h5 ho ⊢
-      omega
-  | initUnfreshResp dk h =>
-      have hge15 : 2 ^ 15 ≤ hndlKeyIndAnsBudget S b n q := by
-        cases q <;> try exact False.elim hMatch
-        all_goals simp [hndlKeyIndAnsBudget]
-      have h6 : (enc (6 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      have ho := hopt32 h.opkId?
-      change (enc (6 : Nat) ++ (enc dk.rootKey ++ enc dk.chainKey ++ enc dk.pqrKey) ++
-        (enc h.ikAPk ++ enc h.ekAPk ++ enc h.spkId ++ enc h.opkId? ++
-          enc h.pqspkId ++ enc h.kemCt)).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len, encode_uint32_len] at h6 ho ⊢
-      omega
-  | bundleResp pb =>
-      have hge15 : 2 ^ 15 ≤ hndlKeyIndAnsBudget S b n q := by
-        cases q <;> try exact False.elim hMatch
-        simp [hndlKeyIndAnsBudget]
-      obtain ⟨h1, h2, h3, hopk, h5, h6⟩ := hr
-      have hopkB : (enc pb.opkB?).length ≤ 323 := by
-        rcases hop : pb.opkB? with _ | ⟨uid, opk⟩
-        · simp [enc, BitCodec.encode]
-        · have hp := hopk (uid, opk) hop
-          dsimp only at hp
-          change (true :: (BitCodec.encode uid ++ BitCodec.encode opk)).length ≤ 323
-          simp only [List.length_cons, List.length_append, encode_uint32_len, encode_bytes_len]
-          omega
-      have h4 : (enc (4 : Nat)).length ≤ 10 := encode_tag_len_le (by omega)
-      change (enc (4 : Nat) ++ (enc pb.ikB ++ enc pb.spkId ++ enc pb.spkB ++ enc pb.spkSig ++
-        enc pb.opkB? ++ enc pb.pqspkId ++ enc pb.pqspkB ++ enc pb.pqspkSig)).length ≤ _
-      simp only [List.length_append, enc, encode_bytes_len, encode_uint32_len] at h4 hopkB ⊢
-      omega
+  have h : (BitCodec.encode r).length ≤ keyIndRespLenBound S b r := by
+    cases r <;> exact encode_keyIndResponse_len_le S b _ hr
+  cases r <;> cases q <;> first
+    | exact False.elim hMatch
+    | (simp only [keyIndRespLenBound] at h
+       simp only [hndlKeyIndAnsBudget, hndlKeyIndAnsBound]; omega)
 
 /-! ## 5. Concrete `piMin`-Style Sanity Check (`pqxdhHndlKeyIndBoundδ < 1 / 4`), `w = 64` Window,
 Hybrid ROM Non-Vacuity, and Freshness Separation -/
@@ -1187,90 +1117,36 @@ theorem pqxdhHndlKeyIndBoundδ_lt_quarter (P : Primitives) (δ : ℝ≥0∞) (w 
     pqxdhHndlKeyIndBoundδ hndlPiMinSetup P hndlPiMinBudget δ w T D < 1 / 4 := by
   unfold pqxdhHndlKeyIndBoundδ pqxdhHndlKeyIndAdvantageBoundActiveδ pqxdhHndlKeyIndBoundActive
     kemDecapsFailureTerm activeSpkCount activeSendCount
-  have hn1 : min hndlPiMinBudget.q_on hndlPiMinSetup.N_spk_tot = 16 := by decide
-  have hn2 : min hndlPiMinBudget.q_on hndlPiMinSetup.N_send_tot = 16 := by decide
-  have hn3 : hndlPiMinSetup.N_send_tot = 32 := by decide
-  have hn4 : hndlPiMinSetup.N_spk_tot = 16 := by decide
-  rw [hn1, hn2, hn3, hn4]
+  rw [show min hndlPiMinBudget.q_on hndlPiMinSetup.N_spk_tot = 16 by decide,
+    show min hndlPiMinBudget.q_on hndlPiMinSetup.N_send_tot = 16 by decide,
+    show hndlPiMinSetup.N_send_tot = 32 by decide, show hndlPiMinSetup.N_spk_tot = 16 by decide]
   dsimp only
-  have h16 : ((16 : ℕ) : ℝ≥0∞) = 16 := by norm_num
-  have h32 : ((32 : ℕ) : ℝ≥0∞) = 32 := by norm_num
-  have h240 : ((16 * (16 - 1) : ℕ) : ℝ≥0∞) = 240 := by norm_num
-  rw [h16, h32, h240]
-  have hMono :
-      2 * (16 : ℝ≥0∞) * (16 : ℝ≥0∞) *
-        InSecKemIndCca P w T D (hndlKemDecQueryBudget hndlPiMinSetup hndlPiMinBudget)
-          (primQueryBudget hndlPiMinSetup hndlPiMinBudget) +
-      2 * (16 : ℝ≥0∞) * (16 : ℝ≥0∞) *
-        InSecHkdfPrf P w T D (hndlHkdfPrfQueryBudget hndlPiMinSetup hndlPiMinBudget)
-          (primQueryBudget hndlPiMinSetup hndlPiMinBudget) +
-      (16 : ℝ≥0∞) * (16 : ℝ≥0∞) *
-        InSecKemShCr P w (2 * T) D (primQueryBudget hndlPiMinSetup hndlPiMinBudget) +
-      (240 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 256 +
-      (240 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 251 +
-      2 * (32 : ℝ≥0∞) * (16 : ℝ≥0∞) * δ ≤
-      2 * (16 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) +
-      2 * (16 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) +
-      (16 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) +
-      (240 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 256 +
-      (240 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 251 +
-      2 * (32 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) := by
-    gcongr
-  refine lt_of_le_of_lt hMono ?_
+  rw [show ((16 : ℕ) : ℝ≥0∞) = 16 by norm_num, show ((32 : ℕ) : ℝ≥0∞) = 32 by norm_num,
+    show ((16 * (16 - 1) : ℕ) : ℝ≥0∞) = 240 by norm_num]
   have h2ne0 : (2 : ℝ≥0∞) ≠ 0 := by norm_num
   have h2neTop : (2 : ℝ≥0∞) ≠ ⊤ := by norm_num
-  have hPow256 : (2 : ℝ≥0∞) ^ 256 = (2 : ℝ≥0∞) ^ 216 * (2 : ℝ≥0∞) ^ 40 := by rw [← pow_add]
-  have hPow251 : (2 : ℝ≥0∞) ^ 251 = (2 : ℝ≥0∞) ^ 211 * (2 : ℝ≥0∞) ^ 40 := by rw [← pow_add]
-  have hPow40 : (2 : ℝ≥0∞) ^ 40 = (2 : ℝ≥0∞) ^ 38 * (2 : ℝ≥0∞) ^ 2 := by rw [← pow_add]
-  have hColl1 : (240 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 256 ≤ 1 / (2 : ℝ≥0∞) ^ 40 := by
-    rw [ENNReal.div_le_iff (ENNReal.pow_ne_zero h2ne0 256) (ENNReal.pow_ne_top h2neTop)]
-    calc (240 : ℝ≥0∞)
-        ≤ (2 : ℝ≥0∞) ^ 8 := by norm_num
-      _ ≤ (2 : ℝ≥0∞) ^ 216 := pow_le_pow_right₀ (by norm_num) (by decide)
-      _ = 1 / (2 : ℝ≥0∞) ^ 40 * (2 : ℝ≥0∞) ^ 256 := by
-          rw [mul_comm, mul_one_div, hPow256,
-            ENNReal.mul_div_cancel_right (ENNReal.pow_ne_zero h2ne0 40) (ENNReal.pow_ne_top h2neTop)]
-  have hColl2 : (240 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 251 ≤ 1 / (2 : ℝ≥0∞) ^ 40 := by
-    rw [ENNReal.div_le_iff (ENNReal.pow_ne_zero h2ne0 251) (ENNReal.pow_ne_top h2neTop)]
-    calc (240 : ℝ≥0∞)
-        ≤ (2 : ℝ≥0∞) ^ 8 := by norm_num
-      _ ≤ (2 : ℝ≥0∞) ^ 211 := pow_le_pow_right₀ (by norm_num) (by decide)
-      _ = 1 / (2 : ℝ≥0∞) ^ 40 * (2 : ℝ≥0∞) ^ 251 := by
-          rw [mul_comm, mul_one_div, hPow251,
-            ENNReal.mul_div_cancel_right (ENNReal.pow_ne_zero h2ne0 40) (ENNReal.pow_ne_top h2neTop)]
-  have hSumLe :
-      2 * (16 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) +
-      2 * (16 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) +
-      (16 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) +
-      (240 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 256 +
-      (240 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 251 +
-      2 * (32 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) ≤
-      (2306 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) := by
-    have hStep :
-        2 * (16 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) +
-        2 * (16 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) +
-        (16 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) +
-        (240 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 256 +
-        (240 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 251 +
-        2 * (32 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) ≤
-        2 * (16 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) +
-        2 * (16 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) +
-        (16 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) +
-        1 / (2 : ℝ≥0∞) ^ 40 +
-        1 / (2 : ℝ≥0∞) ^ 40 +
-        2 * (32 : ℝ≥0∞) * (16 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) := by gcongr
-    refine hStep.trans_eq ?_
-    ring
-  refine lt_of_le_of_lt hSumLe ?_
-  rw [mul_one_div, ENNReal.div_lt_iff (Or.inl (ENNReal.pow_ne_zero h2ne0 40))
-    (Or.inl (ENNReal.pow_ne_top h2neTop))]
-  have h4 : (4 : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 2 := by norm_num
-  calc (2306 : ℝ≥0∞)
-      < (2 : ℝ≥0∞) ^ 12 := by norm_num
-    _ ≤ (2 : ℝ≥0∞) ^ 38 := pow_le_pow_right₀ (by norm_num) (by decide)
-    _ = 1 / 4 * (2 : ℝ≥0∞) ^ 40 := by
-        rw [mul_comm, mul_one_div, hPow40, h4,
-          ENNReal.mul_div_cancel_right (ENNReal.pow_ne_zero h2ne0 2) (ENNReal.pow_ne_top h2neTop)]
+  have hColl : ∀ k, 48 ≤ k → (240 : ℝ≥0∞) / (2 : ℝ≥0∞) ^ k ≤ 1 / (2 : ℝ≥0∞) ^ 40 := fun k hk => by
+    rw [ENNReal.div_le_iff (ENNReal.pow_ne_zero h2ne0 k) (ENNReal.pow_ne_top h2neTop)]
+    calc (240 : ℝ≥0∞) ≤ (2 : ℝ≥0∞) ^ 8 := by norm_num
+      _ ≤ (2 : ℝ≥0∞) ^ (k - 40) := pow_le_pow_right₀ (by norm_num) (by omega)
+      _ = 1 / (2 : ℝ≥0∞) ^ 40 * (2 : ℝ≥0∞) ^ k := by
+        rw [mul_comm, mul_one_div, show (2 : ℝ≥0∞) ^ k =
+          (2 : ℝ≥0∞) ^ (k - 40) * (2 : ℝ≥0∞) ^ 40 by rw [← pow_add, Nat.sub_add_cancel (by omega)],
+          ENNReal.mul_div_cancel_right (ENNReal.pow_ne_zero h2ne0 40) (ENNReal.pow_ne_top h2neTop)]
+  have hColl1 := hColl 256 (by decide)
+  have hColl2 := hColl 251 (by decide)
+  calc _ ≤ 2 * (16 : ℝ≥0∞) * 16 * (1 / 2 ^ 40) + 2 * 16 * 16 * (1 / 2 ^ 40) +
+          16 * 16 * (1 / 2 ^ 40) + 1 / 2 ^ 40 + 1 / 2 ^ 40 + 2 * 32 * 16 * (1 / 2 ^ 40) := by gcongr
+    _ = (2306 : ℝ≥0∞) * (1 / (2 : ℝ≥0∞) ^ 40) := by ring
+    _ < 1 / 4 := by
+      rw [mul_one_div, ENNReal.div_lt_iff (Or.inl (ENNReal.pow_ne_zero h2ne0 40))
+        (Or.inl (ENNReal.pow_ne_top h2neTop))]
+      calc (2306 : ℝ≥0∞) < (2 : ℝ≥0∞) ^ 12 := by norm_num
+        _ ≤ (2 : ℝ≥0∞) ^ 38 := pow_le_pow_right₀ (by norm_num) (by decide)
+        _ = 1 / 4 * (2 : ℝ≥0∞) ^ 40 := by
+          rw [mul_comm, mul_one_div, show (2 : ℝ≥0∞) ^ 40 = (2 : ℝ≥0∞) ^ 38 * (2 : ℝ≥0∞) ^ 2 by rw [← pow_add],
+            show (4 : ℝ≥0∞) = (2 : ℝ≥0∞) ^ 2 by norm_num,
+            ENNReal.mul_div_cancel_right (ENNReal.pow_ne_zero h2ne0 2) (ENNReal.pow_ne_top h2neTop)]
 
 private theorem ramWidthOK_of_mul_lt_pow {w T n : ℕ} (h : (T + n + 1) * (w + 1) < 2 ^ w) :
     RAMWidthOK w T n := by
@@ -1316,7 +1192,8 @@ theorem qro80_hndl_headline_window_nonempty (w : ℕ) (hwLo : 160 ≤ w) (hwHi :
   have hPow160 : (2 : ℕ) ^ 160 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hwLo
   have hlogLe : ∀ {x k : ℕ}, x < 2 ^ (k + 1) → Nat.log 2 x ≤ k := fun {x k} h => by
     by_cases hx : x = 0
-    · subst hx; simp
+    · subst hx
+      simp
     · exact Nat.lt_succ_iff.mp (Nat.log_lt_of_lt_pow hx h)
   have hS_dh : hndlPiMinSetup.N_dh = 116 := rfl
   have hS_sess : hndlPiMinSetup.N_sess_tot = 160 := rfl
@@ -1538,39 +1415,17 @@ def w64HndlFourQueries : List (keyIndSpec hndlPiMinSetup).Domain :=
    .initPrin ⟨1, by decide⟩,
    .corruptIK ⟨1, by decide⟩]
 
-private theorem enc_hndl_init0 (S : Setup) (h0 : 0 < S.N_id) :
-    BitCodec.encode (KeyIndQuery.initPrin ⟨0, h0⟩ : KeyIndQuery S) = [false, false, false, false] := by
-  simp [BitCodec.encode, enc, natToBits]
-
 private theorem dec_hndl_init0 (S : Setup) (h0 : 0 < S.N_id) :
-    BitCodec.decode (α := KeyIndQuery S) [false, false, false, false] =
-      some (.initPrin ⟨0, h0⟩, []) := by
+    BitCodec.decode (α := KeyIndQuery S) [false, false, false, false] = some (.initPrin ⟨0, h0⟩, []) := by
   simp [BitCodec.decode, dec, instBitCodecNat.decodeFramedBits, bitsToNat, h0]
-
-private theorem enc_hndl_corr0 (S : Setup) (h0 : 0 < S.N_id) :
-    BitCodec.encode (KeyIndQuery.corruptIK ⟨0, h0⟩ : KeyIndQuery S) =
-      [true, true, false, false, false, false] := by
-  simp [BitCodec.encode, enc, natToBits]
 
 private theorem dec_hndl_corr0 (S : Setup) (h0 : 0 < S.N_id) :
-    BitCodec.decode (α := KeyIndQuery S) [true, true, false, false, false, false] =
-      some (.corruptIK ⟨0, h0⟩, []) := by
+    BitCodec.decode (α := KeyIndQuery S) [true, true, false, false, false, false] = some (.corruptIK ⟨0, h0⟩, []) := by
   simp [BitCodec.decode, dec, instBitCodecNat.decodeFramedBits, bitsToNat, h0]
 
-private theorem enc_hndl_init1 (S : Setup) (h1 : 1 < S.N_id) :
-    BitCodec.encode (KeyIndQuery.initPrin ⟨1, h1⟩ : KeyIndQuery S) =
-      [false, false, true, true, false, false] := by
-  simp [BitCodec.encode, enc, natToBits]
-
 private theorem dec_hndl_init1 (S : Setup) (h1 : 1 < S.N_id) :
-    BitCodec.decode (α := KeyIndQuery S) [false, false, true, true, false, false] =
-      some (.initPrin ⟨1, h1⟩, []) := by
+    BitCodec.decode (α := KeyIndQuery S) [false, false, true, true, false, false] = some (.initPrin ⟨1, h1⟩, []) := by
   simp [BitCodec.decode, dec, instBitCodecNat.decodeFramedBits, bitsToNat, h1]
-
-private theorem enc_hndl_corr1 (S : Setup) (h1 : 1 < S.N_id) :
-    BitCodec.encode (KeyIndQuery.corruptIK ⟨1, h1⟩ : KeyIndQuery S) =
-      [true, true, false, false, true, true, false, false] := by
-  simp [BitCodec.encode, enc, natToBits]
 
 private theorem dec_hndl_corr1 (S : Setup) (h1 : 1 < S.N_id) :
     BitCodec.decode (α := KeyIndQuery S) [true, true, false, false, true, true, false, false] =
@@ -1586,45 +1441,49 @@ theorem w64_hndl_fourQuery_smallT :
       ¬ IsQueryBoundP oa (fun q => q matches .inr _) 3 ∧
       GameAdvRAMWithinBudget (keyIndSpec hndlPiMinSetup) 64 (2 ^ 16)
         (hndlKeyIndAnsBudget hndlPiMinSetup hndlPiMinBudget (2 ^ 16)) 1024 4 1024 oa := by
-  have he0 := enc_hndl_init0 hndlPiMinSetup (by decide)
+  have he0 : BitCodec.encode (KeyIndQuery.initPrin ⟨0, by decide⟩ : KeyIndQuery hndlPiMinSetup) = [false,
+                                                           false, false, false] := by
+    simp [BitCodec.encode, enc, natToBits]
+  have he1 : BitCodec.encode (KeyIndQuery.corruptIK ⟨0, by decide⟩ : KeyIndQuery hndlPiMinSetup) = [true,
+                                                            true, false, false, false, false] := by
+    simp [BitCodec.encode, enc, natToBits]
+  have he2 : BitCodec.encode (KeyIndQuery.initPrin ⟨1, by decide⟩ : KeyIndQuery hndlPiMinSetup) = [false,
+                                                           false, true, true, false, false] := by
+    simp [BitCodec.encode, enc, natToBits]
+  have he3 : BitCodec.encode (KeyIndQuery.corruptIK ⟨1, by decide⟩ : KeyIndQuery hndlPiMinSetup) = [true,
+                                                            true, false, false, true, true, false, false] := by
+    simp [BitCodec.encode, enc, natToBits]
   have hd0 := dec_hndl_init0 hndlPiMinSetup (by decide)
-  have he1 := enc_hndl_corr0 hndlPiMinSetup (by decide)
   have hd1 := dec_hndl_corr0 hndlPiMinSetup (by decide)
-  have he2 := enc_hndl_init1 hndlPiMinSetup (by decide)
   have hd2 := dec_hndl_init1 hndlPiMinSetup (by decide)
-  have he3 := enc_hndl_corr1 hndlPiMinSetup (by decide)
   have hd3 := dec_hndl_corr1 hndlPiMinSetup (by decide)
   have hMap : w64HndlFourQueries.map BitCodec.encode =
-      [[false, false, false, false],
-       [true, true, false, false, false, false],
-       [false, false, true, true, false, false],
-       [true, true, false, false, true, true, false, false]] := by
+      [[false, false, false, false], [true, true, false, false, false, false],
+       [false, false, true, true, false, false], [true, true, false, false, true, true, false, false]] := by
     simp [w64HndlFourQueries, he0, he1, he2, he3]
   refine ⟨Computational.Proofs.WordRAM.Abstract.NonVacuityWitness.seqQueriesComp
       (keyIndSpec hndlPiMinSetup) w64HndlFourQueries,
-    by
-      intro hB
-      refine Computational.Proofs.WordRAM.Abstract.NonVacuityWitness.not_isQueryBoundP_seqQueriesComp_lt
-        (keyIndSpec hndlPiMinSetup) w64HndlFourQueries
-        (by intro q hq; simp only [w64HndlFourQueries, List.mem_cons, List.not_mem_nil, or_false] at hq
-            rcases hq with rfl | rfl | rfl | rfl <;> exact ⟨.noneResp⟩)
-        3 (by decide) ?_
-      convert hB using 1
-      funext q; cases q <;> rfl,
+    fun hB => Computational.Proofs.WordRAM.Abstract.NonVacuityWitness.not_isQueryBoundP_seqQueriesComp_lt
+      (keyIndSpec hndlPiMinSetup) w64HndlFourQueries
+      (fun q hq => by simp only [w64HndlFourQueries, List.mem_cons, List.not_mem_nil,
+                       or_false] at hq; rcases hq with rfl | rfl | rfl | rfl <;> exact ⟨.noneResp⟩)
+      3 (by decide) (by convert hB using 1; funext q; cases q <;> rfl),
     Computational.Proofs.WordRAM.Abstract.NonVacuityWitness.gameAdvRAMWithinAt_seqQueries
-      (keyIndSpec hndlPiMinSetup)
-      (hndlKeyIndAnsBudget hndlPiMinSetup hndlPiMinBudget (2 ^ 16))
+      (keyIndSpec hndlPiMinSetup) (hndlKeyIndAnsBudget hndlPiMinSetup hndlPiMinBudget (2 ^ 16))
       w64HndlFourQueries (by decide) le_rfl ?_ ?_ (by decide)
-      (by rw [hMap]
-          exact Computational.Proofs.WordRAM.Abstract.NonVacuityWitness.ramProgramBits_pMultiQuery_le
-            _ (by decide) (by decide))⟩
+      (by rw [hMap]; exact Computational.Proofs.WordRAM.Abstract.NonVacuityWitness.ramProgramBits_pMultiQuery_le _
+                     (by decide) (by decide))⟩
   · intro q hq
     simp only [w64HndlFourQueries, List.mem_cons, List.not_mem_nil, or_false] at hq
     rcases hq with rfl | rfl | rfl | rfl
-    · rw [he0, hd0]; refine ⟨by decide, by decide, by decide, rfl, by decide⟩
-    · rw [he1, hd1]; refine ⟨by decide, by decide, by decide, rfl, by decide⟩
-    · rw [he2, hd2]; refine ⟨by decide, by decide, by decide, rfl, by decide⟩
-    · rw [he3, hd3]; refine ⟨by decide, by decide, by decide, rfl, by decide⟩
+    · refine
+        ⟨by rw [he0]; decide, by rw [he0]; decide, by rw [he0]; decide, by rw [he0]; exact hd0, by rw [he0]; decide⟩
+    · refine
+        ⟨by rw [he1]; decide, by rw [he1]; decide, by rw [he1]; decide, by rw [he1]; exact hd1, by rw [he1]; decide⟩
+    · refine
+        ⟨by rw [he2]; decide, by rw [he2]; decide, by rw [he2]; decide, by rw [he2]; exact hd2, by rw [he2]; decide⟩
+    · refine
+        ⟨by rw [he3]; decide, by rw [he3]; decide, by rw [he3]; decide, by rw [he3]; exact hd3, by rw [he3]; decide⟩
   · simp only [w64HndlFourQueries, List.map_cons, List.map_nil, he0, he1, he2, he3]
     decide
 

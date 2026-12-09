@@ -53,11 +53,9 @@ structure PromBinAcceptOut (interpretation : ExternInterpretation) (r : Protocol
     (coins : BitVec 256) (expected : Option (List (BitVec 8))) (pt : List (BitVec 8)) : Prop where
   hpf : parsePreKeyWire b = some pf
   hcan_in : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q rec sess
-  hcoins : (coins = 0#256 ∧ mid = []) ∨
-    (∃ rb : List (BitVec 8), mid = [.rng rb] ∧ rb.length = 32 ∧
+  hcoins : (coins = 0#256 ∧ mid = []) ∨ (∃ rb : List (BitVec 8), mid = [.rng rb] ∧ rb.length = 32 ∧
       coins = Symbolic.Swarm.CREF.CliPure.RpkCli.pinCoins (some rb) ∧
-      pureDrawsCoins (Proofs.libsignal.Hooks2.cryptoOf' interpretation) sess.state
-        pf.inner.senderRatchetKey = true)
+      pureDrawsCoins (Proofs.libsignal.Hooks2.cryptoOf' interpretation) sess.state pf.inner.senderRatchetKey = true)
   hdecOk : PureDecryptCoinsOk
     (Proofs.libsignal.Hooks2.cryptoOf' interpretation) sess.state pf.inner.senderRatchetKey coins
   hexec : Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW
@@ -75,8 +73,7 @@ structure PromBinAcceptOut (interpretation : ExternInterpretation) (r : Protocol
 
 theorem prom_recordBytes_ne_nil (rr : RecordRec) : recordBytes rr ≠ [] := by
   intro h
-  dsimp only [recordBytes, msgField,
-    DY.Libsignal.Refinement.encodeField] at h
+  dsimp only [recordBytes, msgField, DY.Libsignal.Refinement.encodeField] at h
   rw [Swarm.Phase0WholeFunctionBridge.paddedVarint_zero_of_lt_128 (by decide : 1 * 8 + 2 < 128)] at h
   nomatch h
 

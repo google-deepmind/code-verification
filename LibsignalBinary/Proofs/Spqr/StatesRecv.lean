@@ -27,14 +27,13 @@ public import LibsignalBinary.Proofs.Spqr.ChunkedRecvNoHdr -- proof-setup: allow
 public import LibsignalBinary.Proofs.Spqr.ChunkedRecvEkSimple -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ChunkedRecvEkHdrSent -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ChunkedRecvEkCt2 -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Spqr.StatesRecvArmSimpleAux
-import LibsignalBinary.Proofs.Spqr.StatesRecvArmSimple
-import LibsignalBinary.Proofs.Spqr.StatesRecvArmSendEkKeys
-import LibsignalBinary.Proofs.Spqr.StatesRecvArmSendEkHdr
-import LibsignalBinary.Proofs.Spqr.StatesRecvArmSendEkCt1
-import LibsignalBinary.Proofs.Spqr.StatesRecvArmEkSentCt1
-import LibsignalBinary.Proofs.Spqr.StatesRecvArmSendCt
-import LibsignalBinary.Proofs.Spqr.StatesRecvArmCt1Sampled
+import LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmsSimple
+import LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmsSimple2
+import LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmsSendEk1
+import LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmHeaderSent
+import LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmEkSentCt1
+import LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmsSendCt
+import LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmCt1Sampled
 
 /-!
 # SPQR v1.6.0 `States::recv` Top-Level Assembly (`StatesRecv`)
@@ -53,7 +52,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.StatesRecv
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
   emp ptsToUninit regsOwn StackBelow Reaches
   sepConj_emp pers_dup
@@ -61,7 +60,7 @@ open Carbon (
   sepExists_intro sepExists_mono sepExists_sepConj_left sepExists_sepConj_right
   pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open CryptoGames.LibsignalSession (ShaCompress)
@@ -115,19 +114,22 @@ open LibsignalBinary.Proofs.Spqr.ChunkedRecvEkCt2 (
   ekSentCt1PhysNeed ekSentCt1SlotsNeed ekSentCt1StackNeed
   ek_sent_ct1_recv_recv_ct2_chunk_ok
 )
-open LibsignalBinary.Proofs.Spqr.StatesRecvArmSimpleAux (RecvPostOut)
-open LibsignalBinary.Proofs.Spqr.StatesRecvArmSimple (
-  arm_keysUnsampled_ok arm_headerReceived_ok arm_ct2Sampled_ok
-  arm_ekReceivedCt1Sampled_ok SplitCt1AckMsgOwn arm_ekReceivedCt1Sampled_ct1Ack_reaches
+open LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmsSimple (
+  arm_keysUnsampled_ok arm_headerReceived_ok
 )
-open LibsignalBinary.Proofs.Spqr.StatesRecvArmSendEkKeys (arm_keysSampled_ok)
-open LibsignalBinary.Proofs.Spqr.StatesRecvArmSendEkHdr (arm_headerSent_ok)
-open LibsignalBinary.Proofs.Spqr.StatesRecvArmSendEkCt1 (arm_ct1Received_ok)
-open LibsignalBinary.Proofs.Spqr.StatesRecvArmEkSentCt1 (arm_ekSentCt1Received_ok)
-open LibsignalBinary.Proofs.Spqr.StatesRecvArmSendCt (
+open LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmsSimple2 (
+  RecvPostOut SplitCt1AckMsgOwn arm_ct2Sampled_ok
+  arm_ekReceivedCt1Sampled_ok arm_ekReceivedCt1Sampled_ct1Ack_reaches
+)
+open LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmsSendEk1 (
+  arm_keysSampled_ok arm_ct1Received_ok
+)
+open LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmHeaderSent (arm_headerSent_ok)
+open LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmEkSentCt1 (arm_ekSentCt1Received_ok)
+open LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmsSendCt (
   arm_noHeaderReceived_ok arm_ct1Acknowledged_ok
 )
-open LibsignalBinary.Proofs.Spqr.StatesRecvArmCt1Sampled (arm_ct1Sampled_ok)
+open LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmCt1Sampled (arm_ct1Sampled_ok)
 
 /-! ## 1. Concrete `SpqrChunkedRecvContracts` Bundle & Resource Budgets -/
 
@@ -253,27 +255,7 @@ and returning `MessageOwn` with no `.ct1Ack` payload side condition. -/
       heap physAfter slotsAfter ∗
       extraPost
 
-@[simp]
-theorem statesRecvCt1AckByteSpec_frameX16 (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (outPtr selfPtr msgPtr : BitVec 64) (dqMsg : Dfrac)
-    (st : States spqrPolyApi (spqrAuthApi F)) (msg : Message spqrPolyApi)
-    (extraPre extraPost : SepProp)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (statesRecvCt1AckByteSpec F K heap block outPtr selfPtr msgPtr dqMsg st msg
-      extraPre extraPost physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem statesRecvCt1AckByteSpec_frameX30 (F : ShaCompress) (K : MlKem)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (outPtr selfPtr msgPtr : BitVec 64) (dqMsg : Dfrac)
-    (st : States spqrPolyApi (spqrAuthApi F)) (msg : Message spqrPolyApi)
-    (extraPre extraPost : SepProp)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (statesRecvCt1AckByteSpec F K heap block outPtr selfPtr msgPtr dqMsg st msg
-      extraPre extraPost physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames statesRecvCt1AckByteSpec
 
 /-- 11-arm `States::recv` contract parameterized by `SpqrChunkedRecvContracts` and `LogFilterOff`. -/
 theorem states_recv_atom_log_ok_of_contracts {F : ShaCompress} {K : MlKem}
@@ -397,7 +379,7 @@ theorem states_recv_atom_ok {F : ShaCompress} {K : MlKem}
     refine sepConj_mono_right _ (sepConj_mono_right _
       (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
     rw [sepConj_emp]
-    exact Carbon.sepConj_elim_left _ _
+    exact AtomSep.sepConj_elim_left _ _
 
 /-- Unconditional 11-arm `States::recv` contract on `MessageOwnCt1AckByte` (no `hno_ack` needed). -/
 theorem states_recv_atom_ct1AckByte_log_ok {F : ShaCompress} {K : MlKem}
@@ -456,7 +438,8 @@ theorem states_recv_atom_ct1AckByte_log_ok {F : ShaCompress} {K : MlKem}
     refine Reaches.mono_post ?_ (hcall rb cap hsp hneed)
     intro _
     refine sepConj_mono_right _ (sepExists_mono fun _ => ?_)
-    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+    refine sepConj_mono_right _ (Entails.trans (AtomSep.sepConj_elim_right ctx _)
+      (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
     dsimp only [RecvPostOut, statesRecvCt1AckByteSpec, spqrStatesRecvPhysNeed,
       spqrStatesRecvSlotsNeed, contracts]
     refine sepExists_mono fun _ => sepExists_mono fun _ => ?_
@@ -468,9 +451,9 @@ theorem states_recv_atom_ct1AckByte_log_ok {F : ShaCompress} {K : MlKem}
       unfold SplitCt1AckMsgOwn MessageOwnCt1AckByte; dsimp only
       refine sepConj_mono_right _ (sepConj_mono_right _ ?_)
       exact sepExists_intro
-        (fun t => ⌜t.length = 38⌝ ∗ Carbon.ptsToU8 (msgPtr + 8#64) dqMsg 4#8 ∗
-          Carbon.ptsToU8 (msgPtr + 9#64) dqMsg (if b then 1#8 else 0#8) ∗
-          Carbon.ptsTo (msgPtr + 0x0a#64) dqMsg t)
+        (fun t => ⌜t.length = 38⌝ ∗ AtomSep.ptsToU8 (msgPtr + 8#64) dqMsg 4#8 ∗
+          AtomSep.ptsToU8 (msgPtr + 9#64) dqMsg (if b then 1#8 else 0#8) ∗
+          AtomSep.ptsTo (msgPtr + 0x0a#64) dqMsg t)
         tail38
     sep_rw [hmsg_ent]
     sep_perm
@@ -532,6 +515,6 @@ theorem states_recv_atom_ct1AckByte_ok {F : ShaCompress} {K : MlKem}
     refine sepConj_mono_right _ (sepConj_mono_right _
       (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
     rw [sepConj_emp]
-    exact Carbon.sepConj_elim_left _ _
+    exact AtomSep.sepConj_elim_left _ _
 
 end LibsignalBinary.Proofs.Spqr.StatesRecv

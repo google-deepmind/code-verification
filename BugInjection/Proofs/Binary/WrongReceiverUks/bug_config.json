@@ -1,0 +1,75 @@
+{
+  "bug_id": "cv2fstar26-wrong-receiver-uks",
+  "impl_subdir": "WrongReceiverUks",
+  "spec_ident": "wruSpec",
+  "valid_thm": "wruSpec_valid",
+  "impl_trace_mod": "",
+  "base_mode": "sub4",
+  "calls": {
+    "100": {
+      "run_thm": "wruRunK0",
+      "real_inp_expr": "wruFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf wruKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wruFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "wruKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wruFastKgInpA",
+        "wruKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "wruRunK1",
+      "real_inp_expr": "wruFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf wruKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wruFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "wruKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wruFastKgInpB",
+        "wruKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "wruRun0",
+      "real_inp_expr": "wruFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf wruFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wruFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "wruFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wruFastInp0",
+        "wruFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "wruRun1",
+      "real_inp_expr": "wruFastInp1",
+      "real_out_expr": ".exited 0 wruFastOut1 (filesOf wruFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wruFastInp1",
+      "default_fast_stdout": "wruFastOut1",
+      "default_out_files": "wruFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wruFastInp1",
+        "wruFastOut1",
+        "wruFiles1"
+      ],
+      "exit_code": 0
+    }
+  }
+}

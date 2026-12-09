@@ -11,7 +11,6 @@ module
 
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Kdf
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.ProtoPB
-import all Init.Data.Range.Basic
 
 /-!
 # SPQR V1: Authenticator (`spqr/src/authenticator.rs`, `src/authenticator/serialize.rs`)
@@ -40,10 +39,12 @@ bitwise XOR differences over `lhs.zip rhs` without the `lhs.length ≤ rhs.lengt
 def compare_prefix (lhs rhs : Bytes) : BitVec 8 :=
   isNonZero ((lhs.zip rhs).foldl (fun r (a, b) => r ||| (a ^^^ b)) 0#8)
 
+/-- When `lhs.length ≤ rhs.length`, `compare lhs rhs` succeeds with `compare_prefix lhs rhs`. -/
 theorem compare_eq_ok_prefix {lhs rhs : Bytes} (h : lhs.length ≤ rhs.length) :
     compare lhs rhs = .ok (compare_prefix lhs rhs) := by
   simp [compare, compare_prefix, h]
 
+/-- `sha256With F m` always produces a 32-byte digest. -/
 @[simp]
 theorem length_sha256With (F : ShaState → List (BitVec 8) → ShaState) (m : Bytes) :
     (sha256With F m).length = 32 := by
@@ -53,6 +54,7 @@ theorem length_sha256With (F : ShaState → List (BitVec 8) → ShaState) (m : B
   rcases l with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, _ | ⟨x7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     first | rfl | cases hl
 
+/-- `hmacWith F k m` always produces a 32-byte MAC tag. -/
 @[simp]
 theorem length_hmacWith (F : ShaState → List (BitVec 8) → ShaState) (k m : Bytes) :
     (hmacWith F k m).length = 32 := by
@@ -61,6 +63,7 @@ theorem length_hmacWith (F : ShaState → List (BitVec 8) → ShaState) (k m : B
 
 /-! ## Types and constants (`spqr/src/authenticator.rs`) -/
 
+/-- 32-byte authenticator MAC value (`[u8; 32]`). -/
 abbrev Mac := Bytes
 
 /-- Panic site in `libcrux-hmac 0.0.8` (`src/impl_hacl.rs:12,14`): `u32` length unwrap when
@@ -89,14 +92,18 @@ structure Authenticator where
 
 namespace Authenticator
 
+/-- Byte length of an SPQR authenticator MAC (`32`). -/
 abbrev macSize : ℕ := 32
 
+/-- Domain-separation label for `Authenticator::update` HKDF info. -/
 def updateLabel : Bytes :=
   "Signal_PQCKA_V1_MLKEM768:Authenticator Update".toList.map fun c => BitVec.ofNat 8 c.toNat
 
+/-- Domain-separation label for ciphertext MACs (`Authenticator::mac_ct`). -/
 def ctLabel : Bytes :=
   "Signal_PQCKA_V1_MLKEM768:ciphertext".toList.map fun c => BitVec.ofNat 8 c.toNat
 
+/-- Domain-separation label for header MACs (`Authenticator::mac_hdr`). -/
 def hdrLabel : Bytes :=
   "Signal_PQCKA_V1_MLKEM768:ekheader".toList.map fun c => BitVec.ofNat 8 c.toNat
 
@@ -115,11 +122,13 @@ def new (F : ShaState → List (BitVec 8) → ShaState) (rootKey : Bytes) (ep : 
   let result : Authenticator := { rootKey := List.replicate 32 0, macKey := List.replicate 32 0 }
   result.update F ep rootKey
 
+/-- Unchecked HMAC-SHA256 ciphertext MAC without the `2^32` length panic guard. -/
 def macCtUnchecked (F : ShaState → List (BitVec 8) → ShaState)
     (self : Authenticator) (ep : Epoch) (ct : Bytes) : Mac :=
   let ctMacData := ctLabel ++ toBEBytes 8 ep ++ ct
   (hmacWith F self.macKey ctMacData).take macSize
 
+/-- `macCtUnchecked` always returns a 32-byte MAC. -/
 @[simp]
 theorem length_macCtUnchecked (F : ShaState → List (BitVec 8) → ShaState)
     (self : Authenticator) (ep : Epoch) (ct : Bytes) :
@@ -137,6 +146,7 @@ def macCt (F : ShaState → List (BitVec 8) → ShaState)
   else
     .error hmacU32UnwrapPanic
 
+/-- Under `2^32` length bounds, `macCt` succeeds with `macCtUnchecked`. -/
 theorem macCt_of_lt (F : ShaState → List (BitVec 8) → ShaState)
     (self : Authenticator) (ep : Epoch) (ct : Bytes)
     (hk : self.macKey.length < 2 ^ 32)
@@ -144,6 +154,7 @@ theorem macCt_of_lt (F : ShaState → List (BitVec 8) → ShaState)
     self.macCt F ep ct = .ok (self.macCtUnchecked F ep ct) := by
   simp only [macCt, hk, hd, and_self, ↓reduceIte]
 
+/-- Unchecked prefix ciphertext-MAC verification returning `AuthError.invalidCtMac` on mismatch. -/
 def verifyCt_prefix (F : ShaState → List (BitVec 8) → ShaState)
     (self : Authenticator) (ep : Epoch) (ct expectedMac : Bytes) : Except AuthError Unit :=
   if compare_prefix expectedMac (self.macCtUnchecked F ep ct) != 0#8 then
@@ -161,11 +172,13 @@ def verifyCt (F : ShaState → List (BitVec 8) → ShaState)
   let c ← compare expectedMac mac
   return if c != 0#8 then .error .invalidCtMac else .ok ()
 
+/-- `verifyCt` with `AuthError` mapped into top-level SPQR `Error`. -/
 def verifyCtError (F : ShaState → List (BitVec 8) → ShaState)
     (self : Authenticator) (ep : Epoch) (ct expectedMac : Bytes) :
       Except SpqrPanic (Except Error Unit) :=
   (self.verifyCt F ep ct expectedMac).map (Except.mapError AuthError.toError)
 
+/-- Under length bounds (`expectedMac.length ≤ 32`), `verifyCt` succeeds with `verifyCt_prefix`. -/
 theorem verifyCt_eq_ok_prefix (F : ShaState → List (BitVec 8) → ShaState)
     (self : Authenticator) (ep : Epoch) (ct expectedMac : Bytes)
     (hk : self.macKey.length < 2 ^ 32)
@@ -177,11 +190,13 @@ theorem verifyCt_eq_ok_prefix (F : ShaState → List (BitVec 8) → ShaState)
   simp [verifyCt, macCt_of_lt F self ep ct hk hd, compare_eq_ok_prefix hm', verifyCt_prefix,
      Bind.bind, Except.bind, pure, Except.pure]
 
+/-- Unchecked HMAC-SHA256 header MAC without the `2^32` length panic guard. -/
 def macHdrUnchecked (F : ShaState → List (BitVec 8) → ShaState)
     (self : Authenticator) (ep : Epoch) (hdr : Bytes) : Mac :=
   let ctMacData := hdrLabel ++ toBEBytes 8 ep ++ hdr
   (hmacWith F self.macKey ctMacData).take macSize
 
+/-- `macHdrUnchecked` always returns a 32-byte MAC. -/
 @[simp]
 theorem length_macHdrUnchecked (F : ShaState → List (BitVec 8) → ShaState)
     (self : Authenticator) (ep : Epoch) (hdr : Bytes) :
@@ -199,6 +214,7 @@ def macHdr (F : ShaState → List (BitVec 8) → ShaState)
   else
     .error hmacU32UnwrapPanic
 
+/-- Under `2^32` length bounds, `macHdr` succeeds with `macHdrUnchecked`. -/
 theorem macHdr_of_lt (F : ShaState → List (BitVec 8) → ShaState)
     (self : Authenticator) (ep : Epoch) (hdr : Bytes)
     (hk : self.macKey.length < 2 ^ 32)
@@ -206,6 +222,7 @@ theorem macHdr_of_lt (F : ShaState → List (BitVec 8) → ShaState)
     self.macHdr F ep hdr = .ok (self.macHdrUnchecked F ep hdr) := by
   simp only [macHdr, hk, hd, and_self, ↓reduceIte]
 
+/-- Unchecked prefix header-MAC verification returning `AuthError.invalidHdrMac` on mismatch. -/
 def verifyHdr_prefix (F : ShaState → List (BitVec 8) → ShaState)
     (self : Authenticator) (ep : Epoch) (hdr expectedMac : Bytes) : Except AuthError Unit :=
   if compare_prefix expectedMac (self.macHdrUnchecked F ep hdr) != 0#8 then
@@ -222,11 +239,13 @@ def verifyHdr (F : ShaState → List (BitVec 8) → ShaState)
   let c ← compare expectedMac mac
   return if c != 0#8 then .error .invalidHdrMac else .ok ()
 
+/-- `verifyHdr` with `AuthError` mapped into top-level SPQR `Error`. -/
 def verifyHdrError (F : ShaState → List (BitVec 8) → ShaState)
     (self : Authenticator) (ep : Epoch) (hdr expectedMac : Bytes) :
       Except SpqrPanic (Except Error Unit) :=
   (self.verifyHdr F ep hdr expectedMac).map (Except.mapError AuthError.toError)
 
+/-- Under length bounds (`expectedMac.length ≤ 32`), `verifyHdr` succeeds with `verifyHdr_prefix`. -/
 theorem verifyHdr_eq_ok_prefix (F : ShaState → List (BitVec 8) → ShaState)
     (self : Authenticator) (ep : Epoch) (hdr expectedMac : Bytes)
     (hk : self.macKey.length < 2 ^ 32)
@@ -238,12 +257,15 @@ theorem verifyHdr_eq_ok_prefix (F : ShaState → List (BitVec 8) → ShaState)
   simp [verifyHdr, macHdr_of_lt F self ep hdr hk hd, compare_eq_ok_prefix hm', verifyHdr_prefix,
     Bind.bind, Except.bind, pure, Except.pure]
 
+/-- Serializes an `Authenticator` into its protobuf representation `ProtoAuthenticator`. -/
 def intoPb (self : Authenticator) : ProtoAuthenticator :=
   { rootKey := self.rootKey, macKey := self.macKey }
 
+/-- Deserializes a `ProtoAuthenticator` into an `Authenticator`. -/
 def fromPb (pb : ProtoAuthenticator) : Authenticator :=
   { rootKey := pb.rootKey, macKey := pb.macKey }
 
+/-- `fromPb ∘ intoPb` is the identity on `Authenticator`. -/
 @[simp]
 theorem fromPb_intoPb (a : Authenticator) : fromPb (intoPb a) = a := rfl
 

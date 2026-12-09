@@ -557,6 +557,7 @@ dependencies = [
  "clap",
  "isa-oracle",
  "object",
+ "rustc-demangle",
  "sail-aarch64",
  "serde",
  "serde_json",

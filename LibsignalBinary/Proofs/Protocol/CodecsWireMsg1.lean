@@ -38,11 +38,11 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsWireMsg1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk Reaches
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk Reaches
   CodeAtomLoaded emp ptsTo ptsToU32 ptsToU64 ptsToUninit ptsTo_nil ptsTo_append
   ptsToUninit_add sepConj_assoc sepExists sepExists_intro
   pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
@@ -144,17 +144,7 @@ theorem serializeProtocolAddresses_some_length {uuidParse : UuidParser}
     SerializeAddressesPost m sretPtr
       (serializeProtocolAddresses uuidTryParse sName sDev rName rDev) physAvail slotsAvail
 
-@[simp] theorem serializeAddressesSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr senderPtr recipientPtr : BitVec 64)
-    (dqS dqR : Dfrac) (sName rName : List (BitVec 8)) (sDev rDev : BitVec 32) (pa sa : Nat) :
-    (serializeAddressesSpec m sretPtr senderPtr recipientPtr dqS dqR sName rName sDev rDev pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases serializeProtocolAddresses uuidTryParse sName sDev rName rDev <;> rfl⟩
-
-@[simp] theorem serializeAddressesSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr senderPtr recipientPtr : BitVec 64)
-    (dqS dqR : Dfrac) (sName rName : List (BitVec 8)) (sDev rDev : BitVec 32) (pa sa : Nat) :
-    (serializeAddressesSpec m sretPtr senderPtr recipientPtr dqS dqR sName rName sDev rDev pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases serializeProtocolAddresses uuidTryParse sName sDev rName rDev <;> rfl⟩
+#derive_abi_frames serializeAddressesSpec
 
 /-! ## 2. `P053` `SignalMessage::serialize_addresses` (`0-sorry`) -/
 
@@ -228,21 +218,21 @@ private theorem pack_addr_own (block : BitVec 64 → Nat → SepProp)
 
 set_option maxRecDepth 2000 in
 set_option maxHeartbeats 400000 in
-/-- `P053`: `SignalMessage::serialize_addresses` satisfies `serializeAddressesSpec` (`0-sorry`). -/
-theorem serialize_addresses_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+/-- `P053`: `SignalMessage::serialize_addresses` satisfies `serializeAddressesSpec` (`0-sorry`),
+taking `CodeAtomLoaded serializeAddressesAtom pl` directly without requiring the other
+`SignalMessage` atoms. -/
+theorem serialize_addresses_atom_of_code_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
     (sretPtr senderPtr recipientPtr : BitVec 64)
     (dqS dqR : Dfrac) (sName rName : List (BitVec 8)) (sDev rDev : BitVec 32)
     (physAvail slotsAvail : Nat)
     (hpl : ProtocolPlacementCore pl) (rt : RuntimeSatisfiesModule pl)
     (wire : ProtocolExtWire onExit pl ctx m)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcode : ctx ⊢ CodeAtomLoaded serializeAddressesAtom pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     AbiCallOk onExit (pl.atomAddr serializeAddressesAtom.id) ctx
       (serializeAddressesSpec m sretPtr senderPtr recipientPtr
         dqS dqR sName rName sDev rDev physAvail slotsAvail) := by
-  have hcode : ctx ⊢ CodeAtomLoaded serializeAddressesAtom pl :=
-    Entails.trans hcodecs (by unfold ProtocolCodecsCtx; sep_cancel)
   have v30 := hpl.no_veneers serializeAddressesAtom.id 0x30
   have v50 := hpl.no_veneers serializeAddressesAtom.id 0x50
   have v88 := hpl.no_veneers serializeAddressesAtom.id 0x88
@@ -282,7 +272,7 @@ theorem serialize_addresses_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
           ptsTo ((rb.sp - 128#64) + 45#64) .full tail16) := by
       change ptsTo _ .full ([2#8] ++ tail16) = _
       rw [ptsTo_append (by simp [htail16]; try omega), List.length_singleton,
-          Carbon.atomAddr_add_off_add (rb.sp - 128#64) 44 1]
+          AtomSep.atomAddr_add_off_add (rb.sp - 128#64) 44 1]
     rw [h17split, ptsToUninit_add (addr := rb.x0) (m := 8) (n := 16) (by decide)]
     refine reaches_mat_uninit (rb.x0 + 8#64) 16 (by sep_cancel; exact Entails.rfl) fun stail hstail => ?_
     sym_block to 0x7c
@@ -297,7 +287,7 @@ theorem serialize_addresses_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
       pack_addr_own m.Block rb.x1 dqS sName sDev sPad sCap sBuf hs32 hsPad4 hsHdr24 hsLe hsCap63 hsBufNe hsBufBnd,
       pack_addr_own m.Block rb.x2 dqR rName rDev rPad rCap rBuf hr32 hrPad4 hrHdr24 hrLe hrCap63 hrBufNe hrBufBnd]
     stack_frame join (rb.sp - 128#64); sym_stack_free; sym_ret
-    refine Entails.trans ?_ (Carbon.bupd_intro _)
+    refine Entails.trans ?_ (AtomSep.bupd_intro _)
     sep_cancel
     refine Entails.trans ?_ (sepExists_intro _ stail)
     refine pure_sepConj_intro_left ⟨by omega, hstail⟩ ?_; sep_cancel
@@ -309,11 +299,11 @@ theorem serialize_addresses_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
           ptsTo ((rb.sp - 128#64) + 45#64) .full sid1.2.toList) := by
       change ptsTo _ .full ([kindByte sid1.1] ++ sid1.2.toList) = _
       rw [ptsTo_append (by simp [hl1]; try omega), List.length_singleton,
-          Carbon.atomAddr_add_off_add (rb.sp - 128#64) 44 1]
+          AtomSep.atomAddr_add_off_add (rb.sp - 128#64) 44 1]
     rw [h17split1]; sym_steps; sym_branch hbr1
     · exfalso; rw [beq_iff_eq] at hbr1; exact kindByte_zext32_ne_two sid1.1 hbr1
     · sym_steps
-      rw [Carbon.Pure.leBytes128_word128OfBytesLE (by simp [hl1]), List.drop_zero,
+      rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp [hl1]), List.drop_zero,
           List.take_of_length_le (Nat.le_of_eq hl1), hx8_parse]
       refine reaches_bupd_frame (ptsTo_demote_eq ((rb.sp - 128#64) + 44#64) [kindByte sid1.1] rfl) (by sep_perm) ?_
       refine reaches_bupd_frame (ptsTo_demote_eq ((rb.sp - 128#64) + 45#64) sid1.2.toList hl1) (by sep_perm) ?_
@@ -338,7 +328,7 @@ theorem serialize_addresses_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
               ptsTo ((rb.sp - 128#64) + 45#64) .full tail16) := by
           change ptsTo _ .full ([2#8] ++ tail16) = _
           rw [ptsTo_append (by simp [htail16]; try omega), List.length_singleton,
-              Carbon.atomAddr_add_off_add (rb.sp - 128#64) 44 1]
+              AtomSep.atomAddr_add_off_add (rb.sp - 128#64) 44 1]
         rw [h17split, ptsToUninit_add (addr := rb.x0) (m := 8) (n := 16) (by decide)]
         refine reaches_mat_uninit (rb.x0 + 8#64) 16 (by sep_cancel; exact Entails.rfl) fun stail hstail => ?_
         sym_block to 0x7c
@@ -349,7 +339,7 @@ theorem serialize_addresses_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
           pack_addr_own m.Block rb.x1 dqS sName sDev sPad sCap sBuf hs32 hsPad4 hsHdr24 hsLe hsCap63 hsBufNe hsBufBnd,
           pack_addr_own m.Block rb.x2 dqR rName rDev rPad rCap rBuf hr32 hrPad4 hrHdr24 hrLe hrCap63 hrBufNe hrBufBnd]
         stack_frame join (rb.sp - 128#64); sym_stack_free; sym_ret
-        refine Entails.trans ?_ (Carbon.bupd_intro _)
+        refine Entails.trans ?_ (AtomSep.bupd_intro _)
         sep_cancel
         refine Entails.trans ?_ (sepExists_intro _ stail)
         refine pure_sepConj_intro_left ⟨by omega, hstail⟩ ?_; sep_cancel
@@ -365,10 +355,10 @@ theorem serialize_addresses_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
               ptsTo ((rb.sp - 128#64) + 45#64) .full sid2.2.toList) := by
           change ptsTo _ .full ([kindByte sid2.1] ++ sid2.2.toList) = _
           rw [ptsTo_append (by simp [hl2]; try omega), List.length_singleton,
-              Carbon.atomAddr_add_off_add (rb.sp - 128#64) 44 1]
+              AtomSep.atomAddr_add_off_add (rb.sp - 128#64) 44 1]
         rw [h17split2]; sym_steps; sym_branch hbr2
         · sym_steps
-          rw [Carbon.Pure.leBytes128_word128OfBytesLE (by simp [hl2]), List.drop_zero,
+          rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp [hl2]), List.drop_zero,
               List.take_of_length_le (Nat.le_of_eq hl2)]
           sym_call hshim; sym_steps
           have hpure_alloc : 1 ≤ (36#64 : BitVec 64).toNat ∧
@@ -399,8 +389,8 @@ theorem serialize_addresses_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
               conv_lhs => rw [← List.take_append_drop 1 (leBytes32 sDev)]
               have ht1 : (leBytes32 sDev).take 1 = [sDev.truncate 8] := by
                 unfold leBytes32; simp; apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-              rw [ht1, ptsTo_append (by simp [Carbon.Pure.leBytes32_length] at hs32 ⊢; try omega),
-                  List.length_singleton, Carbon.atomAddr_add_off_add rb.x1 24 1]
+              rw [ht1, ptsTo_append (by simp [AtomSep.Pure.leBytes32_length] at hs32 ⊢; try omega),
+                  List.length_singleton, AtomSep.atomAddr_add_off_add rb.x1 24 1]
             have hdevR : ptsToU32 (rb.x2 + 24#64) dqR rDev =
                 (ptsTo (rb.x2 + 24#64) dqR [rDev.truncate 8] ∗
                   ptsTo (rb.x2 + 25#64) dqR ((leBytes32 rDev).drop 1)) := by
@@ -408,16 +398,16 @@ theorem serialize_addresses_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
               conv_lhs => rw [← List.take_append_drop 1 (leBytes32 rDev)]
               have ht1 : (leBytes32 rDev).take 1 = [rDev.truncate 8] := by
                 unfold leBytes32; simp; apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-              rw [ht1, ptsTo_append (by simp [Carbon.Pure.leBytes32_length] at hr32 ⊢; try omega),
-                  List.length_singleton, Carbon.atomAddr_add_off_add rb.x2 24 1]
+              rw [ht1, ptsTo_append (by simp [AtomSep.Pure.leBytes32_length] at hr32 ⊢; try omega),
+                  List.length_singleton, AtomSep.atomAddr_add_off_add rb.x2 24 1]
             sep_rw [hdevS, hdevR]; sym_block to 0xe0
             have hlo16 : leBytes128 (word128OfBytesLE (sid1.2.toList ++ sid2.2.toList) 0) =
                 sid1.2.toList := by
-              rw [Carbon.Pure.leBytes128_word128OfBytesLE (by simp [hl1, hl2]), List.drop_zero,
+              rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp [hl1, hl2]), List.drop_zero,
                   List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
             have hhi16 : leBytes128 (word128OfBytesLE (sid1.2.toList ++ sid2.2.toList) 16) =
                 sid2.2.toList := by
-              rw [Carbon.Pure.leBytes128_word128OfBytesLE (by simp [hl1, hl2]),
+              rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp [hl1, hl2]),
                   List.drop_append, List.drop_of_length_le (l := sid1.2.toList) (by omega),
                   List.nil_append, hl1, Nat.sub_self, List.drop_zero,
                   List.take_of_length_le (by omega)]
@@ -428,8 +418,8 @@ theorem serialize_addresses_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
             have hsret_split : ∀ b : BitVec 64,
                 ptsTo rb.x0 .full (leBytes64 36#64 ++ leBytes64 b) =
                   (ptsToU64 rb.x0 .full 36#64 ∗ ptsToU64 (rb.x0 + 8#64) .full b) := fun b => by
-              rw [ptsTo_append (by simp [Carbon.Pure.leBytes64_length]; try omega),
-                  Carbon.Pure.leBytes64_length]; rfl
+              rw [ptsTo_append (by simp [AtomSep.Pure.leBytes64_length]; try omega),
+                  AtomSep.Pure.leBytes64_length]; rfl
             rw [hsret_split]
             refine reaches_bupd_frame (ptsTo_demote_eq (rb.sp - 128#64) sid1.2.toList hl1) (by sep_perm) ?_
             refine reaches_bupd_frame (ptsTo_demote_eq ((rb.sp - 128#64) + 16#64) sid2.2.toList hl2) (by sep_perm) ?_
@@ -439,11 +429,28 @@ theorem serialize_addresses_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
               pack_addr_own m.Block rb.x1 dqS sName sDev sPad sCap sBuf hs32 hsPad4 hsHdr24 hsLe hsCap63 hsBufNe hsBufBnd,
               pack_addr_own m.Block rb.x2 dqR rName rDev rPad rCap rBuf hr32 hrPad4 hrHdr24 hrLe hrCap63 hrBufNe hrBufBnd]
             stack_frame join (rb.sp - 128#64); sym_stack_free; sym_ret
-            refine Entails.trans ?_ (Carbon.bupd_intro _)
+            refine Entails.trans ?_ (AtomSep.bupd_intro _)
             sep_cancel
             refine Entails.trans ?_ (sepExists_intro _ rb_ret.x0)
             refine pure_sepConj_intro_left ⟨by omega, by simp [addrBytes], hbuf_ne, by omega⟩ ?_
             sep_cancel
         · exfalso; rw [bne_eq_false_iff_eq] at hbr2; exact kindByte_zext32_ne_two sid2.1 hbr2
+
+/-- `P053`: `SignalMessage::serialize_addresses` satisfies `serializeAddressesSpec` (`0-sorry`). -/
+theorem serialize_addresses_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (sretPtr senderPtr recipientPtr : BitVec 64)
+    (dqS dqR : Dfrac) (sName rName : List (BitVec 8)) (sDev rDev : BitVec 32)
+    (physAvail slotsAvail : Nat)
+    (hpl : ProtocolPlacementCore pl) (rt : RuntimeSatisfiesModule pl)
+    (wire : ProtocolExtWire onExit pl ctx m)
+    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
+    AbiCallOk onExit (pl.atomAddr serializeAddressesAtom.id) ctx
+      (serializeAddressesSpec m sretPtr senderPtr recipientPtr
+        dqS dqR sName rName sDev rDev physAvail slotsAvail) :=
+  serialize_addresses_atom_of_code_ok m sretPtr senderPtr recipientPtr
+    dqS dqR sName rName sDev rDev physAvail slotsAvail
+    hpl rt wire hcore (Entails.trans hcodecs (by unfold ProtocolCodecsCtx; sep_cancel)) hrt hm
 
 end LibsignalBinary.Proofs.Protocol.CodecsWireMsg1

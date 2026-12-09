@@ -39,11 +39,11 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendKemHelpers
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Qp Dfrac Entails AbiSpec AbiCallOk Reaches emp ptsTo ptsToU16 ptsToU64 ptsToUninit
+open AtomSep (SepProp SepPersistent Qp Dfrac Entails AbiSpec AbiCallOk Reaches emp ptsTo ptsToU16 ptsToU64 ptsToUninit
   ptsTo_append ptsTo_halve ptsTo_agree ptsTo_va_bound ptsTo_uninit_of_full ptsToUninit_add extract_pers bupd_frame_r
   sepConj_emp sepConj_comm sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_intro sepExists_elim sepExists_sepConj_left pure_sepConj_elim_left pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyAtom memcpyUninitSpec memcpy_uninit_sym_ok)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
@@ -93,10 +93,7 @@ set_option maxRecDepth 100000
   pre := fun rb => ⌜rb.x0 = dstPtr ∧ rb.x1.toNat = oldDst.length ∧ dstPtr.toNat + oldDst.length ≤ 2 ^ 64⌝ ∗ ptsTo dstPtr .full oldDst ∗ CoinsState pl dqTape nextPtr tape
   post := fun _ _ => let nowLen := min tape.length oldDst.length
     ptsTo dstPtr .full (coinsDraw tape oldDst.length).1 ∗ CoinsState pl dqTape (nextPtr + BitVec.ofNat 64 nowLen) (tape.drop nowLen)
-@[simp] theorem coinsFillDropSpec_frameX16 (pl : LinkPlacement) (dqTape : Dfrac) (dstPtr nextPtr : BitVec 64) (oldDst tape : List (BitVec 8)) :
-    (coinsFillDropSpec pl dqTape dstPtr nextPtr oldDst tape).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem coinsFillDropSpec_frameX30 (pl : LinkPlacement) (dqTape : Dfrac) (dstPtr nextPtr : BitVec 64) (oldDst tape : List (BitVec 8)) :
-    (coinsFillDropSpec pl dqTape dstPtr nextPtr oldDst tape).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames coinsFillDropSpec
 theorem ctx_coins_fill_drop_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (dqTape : Dfrac) (dstPtr nextPtr : BitVec 64)
     (oldDst tape : List (BitVec 8)) (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
@@ -109,10 +106,7 @@ theorem ctx_coins_fill_drop_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   stackNeed := sn
   pre := fun rb => ⌜rb.x0 = ptr ∧ ptr ≠ 0#64⌝ ∗ ptsToUninit ptr req ∗ block ptr req ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
-@[simp] theorem freeBlockNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem freeBlockNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockNoRefundSpec
 theorem ctx_dealloc_no_refund_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (hrt : RuntimeSatisfiesModule pl)
     (hrt_ctx : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) (ptr : BitVec 64) (req pa sa : Nat) :
@@ -195,22 +189,22 @@ theorem leBytes64_rev64_eq_u64ToBeBytes (w : BitVec 64) :
 
 theorem leBytes128_word128_exact {xs : List (BitVec 8)} (h : xs.length = 16) :
     leBytes128 (word128OfBytesLE xs 0) = xs := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
 theorem leBytes128_lo_of_32 {xs : List (BitVec 8)} (h : xs.length = 32) :
-    leBytes128 (word128OfBytesLE xs 0) = xs.take 16 := by rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero]
+    leBytes128 (word128OfBytesLE xs 0) = xs.take 16 := by rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero]
 theorem leBytes128_hi_of_32 {xs : List (BitVec 8)} (h : xs.length = 32) :
     leBytes128 (word128OfBytesLE xs 16) = xs.drop 16 := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.take_of_length_le (by simp [h])]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.take_of_length_le (by simp [h])]
 theorem ptsToU64_pair_eq_ptsTo16 (p a b : BitVec 64) :
     (ptsToU64 p .full a ∗ ptsToU64 (p + 8#64) .full b) = ptsTo p .full (leBytes64 a ++ leBytes64 b) := by
   have h := ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes64 a) (bs2 := leBytes64 b) (by simp)
   rw [show (leBytes64 a).length = 8 by simp] at h; exact h.symm
 @[simp] theorem word64_readSlice_pair_0 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
-  simp [Carbon.Pure.readSlice, List.take_of_length_le (by simp : (leBytes64 a ++ leBytes64 b).length ≤ 16)]
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
+  simp [AtomSep.Pure.readSlice, List.take_of_length_le (by simp : (leBytes64 a ++ leBytes64 b).length ≤ 16)]
 @[simp] theorem word64_readSlice_pair_8 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
-  simp [Carbon.Pure.readSlice, List.take_of_length_le (by simp : (leBytes64 a ++ leBytes64 b).length ≤ 16)]
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
+  simp [AtomSep.Pure.readSlice, List.take_of_length_le (by simp : (leBytes64 a ++ leBytes64 b).length ≤ 16)]
 @[simp] theorem word128_leBytes64_pair (a b : BitVec 64) :
     leBytes128 (word128OfBytesLE (leBytes64 a ++ leBytes64 b) 0) = leBytes64 a ++ leBytes64 b := leBytes128_word128_exact (by simp)
 
@@ -284,8 +278,8 @@ private theorem ofNat64_inj_lt63 {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63)
     Nat.mod_eq_of_lt (show b < 2 ^ 64 by omega)] at h; exact h
 
 private theorem leBytes64_inj {x y : BitVec 64} (h : leBytes64 x = leBytes64 y) : x = y := by
-  have hx := Carbon.Pure.word64OfBytesLE_leBytes64 x
-  rw [h] at hx; exact hx.symm.trans (Carbon.Pure.word64OfBytesLE_leBytes64 y)
+  have hx := AtomSep.Pure.word64OfBytesLE_leBytes64 x
+  rw [h] at hx; exact hx.symm.trans (AtomSep.Pure.word64OfBytesLE_leBytes64 y)
 
 theorem vecU8_half_split (block : BitVec 64 → Nat → SepProp)
     (hdrPtr : BitVec 64) (cap : Nat) (bufPtr : BitVec 64) (bs : List (BitVec 8))

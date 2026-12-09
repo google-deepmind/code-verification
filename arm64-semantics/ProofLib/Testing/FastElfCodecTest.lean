@@ -13,6 +13,7 @@ public import ProofLib.Process.StaticCarve
 public meta import ProofLib.Process.StaticCarve
 public import Arm64.Trusted.Surface.IncludeBytes
 public import Specs.Codec
+import ProofLib.Logic.DslSymbolLookup
 
 /-!
 # Regression & Soundness Tests for `ProofLib.Process.FastElf` & `StaticCarve`
@@ -41,9 +42,9 @@ namespace ProofLib.Testing.FastElfCodecTest
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.Process
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.Process
+open AtomSep.ObjLink
 
 /-! ## 1. WHNF Guards & Strided List Primitives -/
 
@@ -874,6 +875,197 @@ theorem widget_world_init_gib2 {img : ElfImage} {inputs : ProcessInputs} {s0 : S
 #guard_msgs in
 example : widgetLoadedCtx ⊢ vaSlotsAt .gib2 2 := by
   extract_loaded_ctx
+
+/-! ## `STB_LOCAL` Symbol Lookup & Global-Over-Local Precedence Tests -/
+
+/-- `STB_LOCAL` `STT_FUNC` symbol `"loc"` (entry 1, `< sh_info = 2`) in `widgetElfBytes` resolves
+    to `0x410000` via `findSymbolAddr_of_fastCheckSymbol`. -/
+private theorem widget_stb_local_loc_resolves {img : ElfImage}
+    (hparse : ElfImage.parse widgetElfBytes = .ok img) :
+    Specs.Dsl.findSymbolAddr? img "loc" = some 0x410000#64 :=
+  AtomSep.DslBridge.findSymbolAddr_of_fastCheckSymbol
+    (target := [0x6c#8, 0x6f#8, 0x63#8]) hparse (by decide)
+
+/-- Global `STT_FUNC` symbol `"widget"` in `widgetElfBytes` still resolves to `0x410008`. -/
+private theorem widget_stb_global_resolves {img : ElfImage}
+    (hparse : ElfImage.parse widgetElfBytes = .ok img) :
+    Specs.Dsl.findSymbolAddr? img "widget" = some 0x410008#64 :=
+  AtomSep.DslBridge.findSymbolAddr_of_fastCheckSymbol
+    (target := [0x77#8, 0x69#8, 0x64#8, 0x67#8, 0x65#8, 0x74#8]) hparse (by decide)
+
+/-- Variant of `widgetElfBytes` where entry 1 is an `STB_LOCAL` `STT_FUNC` named `"alpha"` at
+    `0x410008` shadowing entry 2 (`STB_GLOBAL` `STT_FUNC` `"alpha"` at `0x410000`). -/
+def widgetShadowSymtab : List (BitVec 8) :=
+  mkSym 0 0 0 0 0 0 ++
+  mkSym 5 0x02 0 1 0x410008 4 ++
+  mkSym 5 0x12 0 1 0x410000 8 ++
+  mkSym 11 0x12 0 1 0x410008 4
+
+def widgetShadowElfBytes : List (BitVec 8) :=
+  widgetHdrBytes ++
+  List.replicate (0x200 - 232) 0#8 ++
+  widgetRoSlice ++
+  widgetGot0Slice ++
+  List.replicate (0x1000 - 0x210) 0#8 ++
+  alphaCodeSlice ++
+  widgetCodeSlice ++
+  List.replicate (0x2000 - 0x100c) 0#8 ++
+  widgetRwSlice ++
+  widgetStrtab ++
+  List.replicate 4 0#8 ++
+  widgetShadowSymtab ++
+  widgetShdrs
+
+/-- Global-over-local precedence: when both an `STB_LOCAL` `"alpha"` (`0x410008`) and an
+    `STB_GLOBAL` `"alpha"` (`0x410000`) appear in `.symtab`, `findSymbolAddr?` resolves to the
+    global address `0x410000` (and rejects `0x410008`). -/
+private theorem widget_global_beats_local_precedence {img : ElfImage}
+    (hparse : ElfImage.parse widgetShadowElfBytes = .ok img) :
+    Specs.Dsl.findSymbolAddr? img "alpha" = some 0x410000#64 :=
+  AtomSep.DslBridge.findSymbolAddr_of_fastCheckSymbol
+    (target := [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8]) hparse (by decide)
+
+example :
+    AtomSep.DslBridge.fastCheckSymbol widgetShadowElfBytes
+      [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8] 0x410008#64 = false := by
+  decide
+
+/-! ## Ambiguous Local-Only Symbol Fail-Closed Regression Tests -/
+
+example :
+    filterUnambiguousSymbols [("a", 0x10#64), ("b", 0x20#64)] =
+      [("a", 0x10#64), ("b", 0x20#64)] := rfl
+
+example :
+    filterUnambiguousSymbols [("a", 0x10#64), ("a", 0x10#64), ("b", 0x20#64)] =
+      [("a", 0x10#64), ("a", 0x10#64), ("b", 0x20#64)] := rfl
+
+example :
+    filterUnambiguousSymbols [("a", 0x10#64), ("a", 0x14#64), ("b", 0x20#64)] =
+      [("b", 0x20#64)] := rfl
+
+/-- Section headers identical to `widgetShdrs`, except `.symtab` `sh_info = 3` (entries 0..2 are
+    `STB_LOCAL`, entry 3 is `STB_GLOBAL`). -/
+def widgetShdrsLocal3 : List (BitVec 8) :=
+  mkShdr 0 0 0 0 0 0 0 0 0 0 ++
+  mkShdr 0 3 0 0 0x2008 20 0 0 1 0 ++
+  mkShdr 0 2 0 0 0x2020 96 1 3 8 24
+
+/-- Build a `widgetElfBytes` variant with custom `.symtab` and section headers. -/
+def mkWidgetElfVariant (symtab shdrs : List (BitVec 8)) : List (BitVec 8) :=
+  widgetHdrBytes ++
+  List.replicate (0x200 - 232) 0#8 ++
+  widgetRoSlice ++
+  widgetGot0Slice ++
+  List.replicate (0x1000 - 0x210) 0#8 ++
+  alphaCodeSlice ++
+  widgetCodeSlice ++
+  List.replicate (0x2000 - 0x100c) 0#8 ++
+  widgetRwSlice ++
+  widgetStrtab ++
+  List.replicate 4 0#8 ++
+  symtab ++
+  shdrs
+
+/-- Two `STB_LOCAL` `STT_FUNC` entries named `"loc"` at distinct addresses (`0x410000`, `0x410008`)
+    with no global `"loc"`, plus one `STB_GLOBAL` `"widget"` at `0x410008`. -/
+def widgetAmbigLocalElfBytes : List (BitVec 8) :=
+  mkWidgetElfVariant
+    (mkSym 0 0 0 0 0 0 ++
+     mkSym 1 0x02 0 1 0x410000 4 ++
+     mkSym 1 0x02 0 1 0x410008 4 ++
+     mkSym 11 0x12 0 1 0x410008 4)
+    widgetShdrsLocal3
+
+/-- Ambiguous local-only symbol `"loc"` fails closed (`none`) in `findSymbolAddr?`. -/
+private theorem widget_ambig_local_fails_closed {img : ElfImage}
+    (hparse : ElfImage.parse widgetAmbigLocalElfBytes = .ok img) :
+    Specs.Dsl.findSymbolAddr? img "loc" = none := by
+  have hsym := AtomSep.DslBridge.elfImage_parse_symbols hparse
+  have hval :
+      (match parseSymtab widgetAmbigLocalElfBytes widgetAmbigLocalElfBytes.length
+          (listReadU64LE widgetAmbigLocalElfBytes 40)
+          (listReadU16LE widgetAmbigLocalElfBytes 58)
+          (listReadU16LE widgetAmbigLocalElfBytes 60) with
+       | .ok syms => syms == [("widget", 0x410008#64)]
+       | .error _ => false) = true := by
+    decide +kernel
+  rw [hsym] at hval
+  have hsyms : img.symbols = [("widget", 0x410008#64)] := beq_iff_eq.mp hval
+  unfold Specs.Dsl.findSymbolAddr?
+  rw [hsyms]
+  rfl
+
+/-- No `ElfLib.subroutineOk` contract can be proved for an ambiguous local-only static name. -/
+private theorem widget_ambig_local_not_subroutineOk {α : Type} (spec : Specs.Dsl.Spec α) :
+    ¬ Specs.Dsl.ElfLib.subroutineOk ⟨widgetAmbigLocalElfBytes⟩ "loc" spec := by
+  rintro ⟨img, entry, hparse, hsym, _⟩
+  rw [widget_ambig_local_fails_closed hparse] at hsym
+  cases hsym
+
+example :
+    AtomSep.DslBridge.fastCheckSymbol widgetAmbigLocalElfBytes
+      [0x6c#8, 0x6f#8, 0x63#8] 0x410000#64 = false := by
+  decide
+
+example :
+    AtomSep.DslBridge.fastCheckSymbol widgetAmbigLocalElfBytes
+      [0x6c#8, 0x6f#8, 0x63#8] 0x410008#64 = false := by
+  decide
+
+/-- Unrelated global `"widget"` still resolves in a binary containing ambiguous local `"loc"`. -/
+private theorem widget_ambig_local_global_still_resolves {img : ElfImage}
+    (hparse : ElfImage.parse widgetAmbigLocalElfBytes = .ok img) :
+    Specs.Dsl.findSymbolAddr? img "widget" = some 0x410008#64 :=
+  AtomSep.DslBridge.findSymbolAddr_of_fastCheckSymbol
+    (target := [0x77#8, 0x69#8, 0x64#8, 0x67#8, 0x65#8, 0x74#8]) hparse (by decide)
+
+/-- Two `STB_LOCAL` `STT_FUNC` entries named `"loc"` at the same address (`0x410000`) with no
+    global `"loc"` remain unambiguous and resolve to `0x410000`. -/
+def widgetSameAddrLocalElfBytes : List (BitVec 8) :=
+  mkWidgetElfVariant
+    (mkSym 0 0 0 0 0 0 ++
+     mkSym 1 0x02 0 1 0x410000 4 ++
+     mkSym 1 0x02 0 1 0x410000 4 ++
+     mkSym 11 0x12 0 1 0x410008 4)
+    widgetShdrsLocal3
+
+private theorem widget_same_addr_local_resolves {img : ElfImage}
+    (hparse : ElfImage.parse widgetSameAddrLocalElfBytes = .ok img) :
+    Specs.Dsl.findSymbolAddr? img "loc" = some 0x410000#64 :=
+  AtomSep.DslBridge.findSymbolAddr_of_fastCheckSymbol
+    (target := [0x6c#8, 0x6f#8, 0x63#8]) hparse (by decide)
+
+example :
+    AtomSep.DslBridge.fastCheckSymbol widgetSameAddrLocalElfBytes
+      [0x6c#8, 0x6f#8, 0x63#8] 0x410008#64 = false := by
+  decide
+
+/-- Two `STB_LOCAL` `"alpha"` entries at distinct addresses (`0x410004`, `0x410008`) alongside an
+    `STB_GLOBAL` `"alpha"` at `0x410000`: global precedence still resolves `"alpha"` to `0x410000`. -/
+def widgetGlobalOverAmbigLocalElfBytes : List (BitVec 8) :=
+  mkWidgetElfVariant
+    (mkSym 0 0 0 0 0 0 ++
+     mkSym 5 0x02 0 1 0x410004 4 ++
+     mkSym 5 0x02 0 1 0x410008 4 ++
+     mkSym 5 0x12 0 1 0x410000 8)
+    widgetShdrsLocal3
+
+private theorem widget_global_beats_ambig_local {img : ElfImage}
+    (hparse : ElfImage.parse widgetGlobalOverAmbigLocalElfBytes = .ok img) :
+    Specs.Dsl.findSymbolAddr? img "alpha" = some 0x410000#64 :=
+  AtomSep.DslBridge.findSymbolAddr_of_fastCheckSymbol
+    (target := [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8]) hparse (by decide)
+
+example :
+    AtomSep.DslBridge.fastCheckSymbol widgetGlobalOverAmbigLocalElfBytes
+      [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8] 0x410004#64 = false := by
+  decide
+
+example :
+    AtomSep.DslBridge.fastCheckSymbol widgetGlobalOverAmbigLocalElfBytes
+      [0x61#8, 0x6c#8, 0x70#8, 0x68#8, 0x61#8] 0x410008#64 = false := by
+  decide
 
 end ProofLib.Testing.FastElfCodecTest
 

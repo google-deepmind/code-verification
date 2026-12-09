@@ -50,17 +50,14 @@ open Symbolic.Swarm.COMPOSED
 
 theorem cHist_aliceStart {interpretation : ExternInterpretation} (hext : PureExternContracts interpretation) {r : ProtocolSetup} (hwf : ProtocolSetupWF r)
     {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move} {acc : List MachineEvent}
-    {bundle : HwBytes} {ds : List HwBytes} (bh : PQXDH.BundleHandles)
-    (hhon : HonestBundle interpretation r bundle)
-    (hds_lens : ds.map List.length = initiateFullDrawLengths)
-    (hm : MatchedPrefix interpretation r S who g
+    {bundle : HwBytes} {ds : List HwBytes} (bh : PQXDH.BundleHandles) (hhon : HonestBundle interpretation r bundle)
+    (hds_lens : ds.map List.length = initiateFullDrawLengths) (hm : MatchedPrefix interpretation r S who g
       (ms ++ [.aliceStart r.alice r.bob 4 6 bh 35])
       (acc ++ (.recv bundle :: ds.map MachineEvent.rng)))
     (hch : CHist interpretation r S g ms) :
     CHist interpretation r S g (ms ++ [.aliceStart r.alice r.bob 4 6 bh 35]) := by
   obtain ⟨hlens, hlow, hbf, hhist⟩ := hch
-  have hbf' : TR.SkippedInstallByteFresh interpretation S g r
-      (ms ++ [.aliceStart r.alice r.bob 4 6 bh 35]) :=
+  have hbf' : TR.SkippedInstallByteFresh interpretation S g r (ms ++ [.aliceStart r.alice r.bob 4 6 bh 35]) :=
     RpkCli.Skr.skippedInstallByteFresh_snoc_of_noNewSk' interpretation S g r ms _
       (RpkCli.Skr.noNewSkSnoc_aliceStart r ms r.alice r.bob 4 6 bh 35) hbf
   let tr := runTraceMoves r ms
@@ -89,8 +86,7 @@ theorem cHist_aliceStart {interpretation : ExternInterpretation} (hext : PureExt
       simpa [initiateFullDrawLengths] using h
     have hF_all := hm.2.2.2.2.2
     rw [runVis_snoc, vis_aliceStart_35 h_ok] at hF_all
-    have hlen35 :
-        ((.recv bundle :: ds.map MachineEvent.rng) : List MachineEvent).length =
+    have hlen35 : ((.recv bundle :: ds.map MachineEvent.rng) : List MachineEvent).length =
         ((⟨.recv, received tr ([bh.spk, bh.spkSig, bh.pqpk, bh.pqpkSig] ++ bh.opk.toList), .bundle, none⟩ : VisEntry) ::
           (rngEntry (randTerm tr.length 32) :: kyberCoinEntries (randTerm (tr.length + 1) 32) ++
             [{ rngEntry (randTerm (tr.length + 2) 32) with anchor := some (tr.length + 5) }])).length := by
@@ -146,8 +142,7 @@ theorem cHist_aliceStart {interpretation : ExternInterpretation} (hext : PureExt
 
 theorem b2_encodeRecord_ne_nil (s : Session (List (BitVec 8))) :
     CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩ ≠ [] := by
-  unfold CryptoVerification.E2E.Record.encodeRecord
-    CryptoVerification.E2E.Record.msgField
+  unfold CryptoVerification.E2E.Record.encodeRecord CryptoVerification.E2E.Record.msgField
     CryptoVerification.E2E.Record.lenField
   have hk : CryptoVerification.LibsignalProtoCodec.encodeKey 1 .lengthDelimited = [0x0a#8] := rfl
   rw [hk]
@@ -163,14 +158,11 @@ theorem ne_nil_of_pureAliceInitPending {interpretation : ExternInterpretation} {
   rw [← henc]
   exact b2_encodeRecord_ne_nil sess
 
-theorem ini_ok_roleSnapshots {r : ProtocolSetup} {ms₀ pre post : List Move}
-    (bh : PQXDH.BundleHandles)
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
+theorem ini_ok_roleSnapshots {r : ProtocolSetup} {ms₀ pre post : List Move} (bh : PQXDH.BundleHandles)
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
       ((Move.aliceStart r.alice r.bob 4 6 bh 35).next (runMoves pre (runTraceMoves r ms₀)).1) post)
     (hrole₀ : RoleSnapshots r (runTraceMoves r ms₀)) :
-    RoleSnapshots r
-      (runTraceMoves r (ms₀ ++ (pre ++ Move.aliceStart r.alice r.bob 4 6 bh 35 :: post))) := by
+    RoleSnapshots r (runTraceMoves r (ms₀ ++ (pre ++ Move.aliceStart r.alice r.bob 4 6 bh 35 :: post))) := by
   have hrole_pre : RoleSnapshots r (runMoves pre (runTraceMoves r ms₀)).1 :=
     roleSnapshots_of_movesFrom_invisibleNoEffect hpre hrole₀
   have hrole_mid : RoleSnapshots r
@@ -185,21 +177,17 @@ theorem ini_ok_roleSnapshots {r : ProtocolSetup} {ms₀ pre post : List Move}
 /-- Per-explanation `PureCRelAt` step across an accepted `initiate` block at `shown = 35`. -/
 theorem ini_ok_step_pureCRelAt (interpretation : ExternInterpretation)
     (hext : PureExternContracts interpretation) (r : ProtocolSetup) (hwf : ProtocolSetupWF r)
-    {who : List Participant}
-    (records : Participant → Option HwBytes) (sent accepted : List HwBytes)
+    {who : List Participant} (records : Participant → Option HwBytes) (sent accepted : List HwBytes)
     (acc : List MachineEvent) (bundle : HwBytes) (ds : List HwBytes) (recState : HwBytes)
-    (hhon : HonestBundle interpretation r bundle)
-    (hV1 : AliceInitiatedV1PostPure interpretation r bundle ds recState)
+    (hhon : HonestBundle interpretation r bundle) (hV1 : AliceInitiatedV1PostPure interpretation r bundle ds recState)
     (hlens : ds.map List.length = initiateFullDrawLengths)
     {g : Ghost} {ms₀ pre post : List Move} (bh : PQXDH.BundleHandles)
     (hm_mid : MatchedPrefix interpretation r (compSemOf interpretation r) who g
       (ms₀ ++ pre ++ [.aliceStart r.alice r.bob 4 6 bh 35])
       (acc ++ (.recv bundle :: ds.map MachineEvent.rng)))
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
       ((Move.aliceStart r.alice r.bob 4 6 bh 35).next (runMoves pre (runTraceMoves r ms₀)).1) post)
-    (hrel₀ : PureCRelAt interpretation r (compSemOf interpretation r) g ms₀
-      records sent accepted acc) :
+    (hrel₀ : PureCRelAt interpretation r (compSemOf interpretation r) g ms₀ records sent accepted acc) :
     PureCRelAt interpretation r (compSemOf interpretation r) g
       (ms₀ ++ (pre ++ Move.aliceStart r.alice r.bob 4 6 bh 35 :: post))
       (fun q => if q = r.alice then some recState else records q) sent accepted
@@ -211,39 +199,29 @@ theorem ini_ok_step_pureCRelAt (interpretation : ExternInterpretation)
     b2_quietPost hpost
   have hpend_mid : PureAliceInitPending interpretation r S g
       (ms₀ ++ pre ++ [.aliceStart r.alice r.bob 4 6 bh 35]) recState :=
-    initiate_post_bridge interpretation hext r hwf g (ms₀ ++ pre) acc
-      bundle ds recState bh hhon hV1 hlens hm_mid
+    initiate_post_bridge interpretation hext r hwf g (ms₀ ++ pre) acc bundle ds recState bh hhon hV1 hlens hm_mid
   have hpend_full : PureAliceInitPending interpretation r S g
       (ms₀ ++ (pre ++ Move.aliceStart r.alice r.bob 4 6 bh 35 :: post)) recState :=
     XplQuiet.quiet_pureAliceInitPending hq_post hpend_mid
   obtain ⟨hrecs₀, ⟨hsent₀, hns₀, hacc1₀, hacc2₀⟩, hch₀, hrole₀⟩ := hrel₀
-  have hch_pre : CHist interpretation r S g (ms₀ ++ pre) :=
-    XplQuiet.quiet_cHist hq_pre hch₀
+  have hch_pre : CHist interpretation r S g (ms₀ ++ pre) := XplQuiet.quiet_cHist hq_pre hch₀
   have hch_mid : CHist interpretation r S g (ms₀ ++ pre ++ [.aliceStart r.alice r.bob 4 6 bh 35]) :=
     cHist_aliceStart hext hwf bh hhon hlens hm_mid hch_pre
-  have hch_full : CHist interpretation r S g
-      (ms₀ ++ (pre ++ Move.aliceStart r.alice r.bob 4 6 bh 35 :: post)) :=
+  have hch_full : CHist interpretation r S g (ms₀ ++ (pre ++ Move.aliceStart r.alice r.bob 4 6 bh 35 :: post)) :=
     XplQuiet.quiet_cHist hq_post hch_mid
-  have hns_pre : b2NsInv sent.length (runTraceMoves r (ms₀ ++ pre)) :=
-    b2NsInv_quiet hq_pre hns₀
-  have hns_mid : b2NsInv sent.length
-      (runTraceMoves r (ms₀ ++ pre ++ [.aliceStart r.alice r.bob 4 6 bh 35])) := by
+  have hns_pre : b2NsInv sent.length (runTraceMoves r (ms₀ ++ pre)) := b2NsInv_quiet hq_pre hns₀
+  have hns_mid : b2NsInv sent.length (runTraceMoves r (ms₀ ++ pre ++ [.aliceStart r.alice r.bob 4 6 bh 35])) := by
     rw [TR.runTrace_snoc]
     exact b2NsInv_next_aliceStart r.alice r.bob 4 6 bh 35 hns_pre
-  have hns_full : TR.TRNsBound r
-      (ms₀ ++ (pre ++ Move.aliceStart r.alice r.bob 4 6 bh 35 :: post)) sent :=
+  have hns_full : TR.TRNsBound r (ms₀ ++ (pre ++ Move.aliceStart r.alice r.bob 4 6 bh 35 :: post)) sent :=
     b2NsInv_quiet hq_post hns_mid
-  have hbd_eq : bobDoneBaseKeys
-      (runTraceMoves r (ms₀ ++ (pre ++ Move.aliceStart r.alice r.bob 4 6 bh 35 :: post))) =
+  have hbd_eq : bobDoneBaseKeys (runTraceMoves r (ms₀ ++ (pre ++ Move.aliceStart r.alice r.bob 4 6 bh 35 :: post))) =
       bobDoneBaseKeys (runTraceMoves r ms₀) := by
     rw [XplQuiet.quiet_bobDoneBaseKeys hq_post, TR.runTrace_snoc,
         bobDoneBaseKeys_next_aliceStart, XplQuiet.quiet_bobDoneBaseKeys hq_pre]
-  have hsent_eq : TR.sentBodies (acc ++ (.recv bundle :: ds.map MachineEvent.rng)) =
-      TR.sentBodies acc := by
+  have hsent_eq : TR.sentBodies (acc ++ (.recv bundle :: ds.map MachineEvent.rng)) = TR.sentBodies acc := by
     rw [TR.sentBodies_append, ini_sentBodies_nil, List.append_nil]
-  refine ⟨fun p bs hpb => ?_,
-    ⟨hsent₀.trans hsent_eq.symm, hns_full,
-      by rw [hbd_eq]; exact hacc1₀,
+  refine ⟨fun p bs hpb => ?_, ⟨hsent₀.trans hsent_eq.symm, hns_full, by rw [hbd_eq]; exact hacc1₀,
       by rw [hbd_eq]; exact hacc2₀⟩,
     hch_full,
     ini_ok_roleSnapshots bh hpre hpost hrole₀⟩
@@ -251,8 +229,7 @@ theorem ini_ok_step_pureCRelAt (interpretation : ExternInterpretation)
   · subst hp
     simp only [↓reduceIte, Option.some.injEq] at hpb
     subst hpb
-    exact ⟨Or.inl rfl, ne_nil_of_pureAliceInitPending hpend_full,
-      Or.inl (Or.inr ⟨rfl, hpend_full⟩)⟩
+    exact ⟨Or.inl rfl, ne_nil_of_pureAliceInitPending hpend_full, Or.inl (Or.inr ⟨rfl, hpend_full⟩)⟩
   · simp only [hp, ↓reduceIte] at hpb
     obtain ⟨hwho_p, hne_p, hrel_p⟩ := hrecs₀ p bs hpb
     refine ⟨hwho_p, hne_p, ini_pureCRecRelH_mono (fun b' hb' => ?_) hrel_p⟩
@@ -265,29 +242,24 @@ theorem ini_ok_step_pureCRelAt (interpretation : ExternInterpretation)
     exact XplQuiet.quiet_pureCRecRel hq_post hb'_mid
 
 theorem ini_no_readColMove_in_initOk_delta {interpretation : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {ms_opk : List Move}
-    (hms : ms_opk = [] ∨ ∃ t, ms_opk = [.attackerSend t])
+    {S : OpaqueSymbolSemantics} {g : Ghost} {ms_opk : List Move} (hms : ms_opk = [] ∨ ∃ t, ms_opk = [.attackerSend t])
     (a b : Participant) (idStateIdx regIdxB : Nat) (bh : PQXDH.BundleHandles) (shown : Nat) :
     ∀ m ∈ (ms_opk ++ [Move.aliceStart a b idStateIdx regIdxB bh shown]),
       ∀ pre e, ¬ MoveReadsCollidingMsg interpretation r S g pre e m := by
   intro m hm pre e hc
   rcases hms with rfl | ⟨t, rfl⟩ <;>
-    simp only [List.nil_append, List.singleton_append, List.mem_cons, List.not_mem_nil,
-      or_false] at hm
+    simp only [List.nil_append, List.singleton_append, List.mem_cons, List.not_mem_nil, or_false] at hm
   · subst hm; exact hc
   · rcases hm with rfl | rfl <;> exact hc
 
 theorem ini_clean_reject {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms : List Move}
-    {acc : List MachineEvent} (bundle : HwBytes) (ds : List HwBytes)
-    (hc : Clean interpretation r S who ok g ms acc)
+    {acc : List MachineEvent} (bundle : HwBytes) (ds : List HwBytes) (hc : Clean interpretation r S who ok g ms acc)
     (hok : ok (callStarts acc).length = false) :
-    Clean interpretation r S who ok g
-      (Sanitize.sanitizeMoves (setupTrace r) ms ++ [.reject (ds.map List.length)])
+    Clean interpretation r S who ok g (Sanitize.sanitizeMoves (setupTrace r) ms ++ [.reject (ds.map List.length)])
       (acc ++ (.recv bundle :: ds.map MachineEvent.rng)) := by
   have hex := ini_explains_reject interpretation r S who ok g ms acc bundle ds hc.1 hok
-  have hnrc_s : ¬ ReadCollision interpretation r S g
-      (Sanitize.sanitizeMoves (setupTrace r) ms) acc :=
+  have hnrc_s : ¬ ReadCollision interpretation r S g (Sanitize.sanitizeMoves (setupTrace r) ms) acc :=
     mt Sanitize.readCollision_sanitizeMoves_iff.mp hc.2
   have hnrc' : ¬ ReadCollision interpretation r S g
       (Sanitize.sanitizeMoves (setupTrace r) ms ++ [.reject (ds.map List.length)])
@@ -302,8 +274,7 @@ theorem ini_clean_initOk (interpretation : ExternInterpretation)
     (who : List Participant) (ok : Nat → Bool) (g : Ghost) (ms : List Move)
     (acc : List MachineEvent) (bundle : HwBytes) (ds : List HwBytes)
     (hc : Clean interpretation r (compSemOf interpretation r) who ok g ms acc)
-    (hwho : who[(callStarts acc).length]? = some r.alice)
-    (hok_call : ok (callStarts acc).length = true)
+    (hwho : who[(callStarts acc).length]? = some r.alice) (hok_call : ok (callStarts acc).length = true)
     (hhon : HonestBundle interpretation r bundle) (hok : IniOkBin bundle ds) :
     let ms₀ := Sanitize.sanitizeMoves (setupTrace r) ms
     ∃ (ms_opk : List Move) (bh : DY.Libsignal.PQXDH.BundleHandles) (g' : Ghost),
@@ -315,19 +286,16 @@ theorem ini_clean_initOk (interpretation : ExternInterpretation)
   intro ms₀
   let S := compSemOf interpretation r
   obtain ⟨ms_opk, bh, g', hms, haddr, hσ, hex'⟩ :=
-    ini_explains_initOk interpretation hext r hwf who ok g ms acc bundle ds
-      hc.1 hwho hok_call hhon hok
+    ini_explains_initOk interpretation hext r hwf who ok g ms acc bundle ds hc.1 hwho hok_call hhon hok
   have hframe : CBadSigmaFrame g g' (runTraceMoves r ms).length := ⟨fun ts hts len => hσ ts len hts, haddr⟩
-  have hc_g' : Clean interpretation r S who ok g' ms acc :=
-    cbadG2_cleanBy_transfer hframe hc
+  have hc_g' : Clean interpretation r S who ok g' ms acc := cbadG2_cleanBy_transfer hframe hc
   have hnrc_s : ¬ ReadCollision interpretation r S g' ms₀ acc :=
     mt Sanitize.readCollision_sanitizeMoves_iff.mp hc_g'.2
   have hms_shape : ms_opk = [] ∨ ∃ t, ms_opk = [.attackerSend t] := by
     rcases hms with rfl | ⟨t, rfl, _⟩
     · exact Or.inl rfl
     · exact Or.inr ⟨t, rfl⟩
-  have hnrc' : ¬ ReadCollision interpretation r S g'
-      (ms₀ ++ (ms_opk ++ [.aliceStart r.alice r.bob 4 6 bh 35]))
+  have hnrc' : ¬ ReadCollision interpretation r S g' (ms₀ ++ (ms_opk ++ [.aliceStart r.alice r.bob 4 6 bh 35]))
       (acc ++ (.recv bundle :: ds.map MachineEvent.rng)) :=
     not_readCollision_append_noAccept hnrc_s
       (fun e he pt heq => by subst heq; exact ini_no_accept_in_blk bundle ds _ he rfl)
@@ -338,8 +306,7 @@ theorem ini_clean_initOk (interpretation : ExternInterpretation)
 theorem ini_ok_bka {r : ProtocolSetup} (hwf : ProtocolSetupWF r)
     {records : Participant → Option HwBytes} {accepted : List HwBytes} (recState : HwBytes)
     (hbka : BobRecordBaseKeyInAccepted r records accepted) :
-    BobRecordBaseKeyInAccepted r
-      (fun q => if q = r.alice then some recState else records q) accepted := by
+    BobRecordBaseKeyInAccepted r (fun q => if q = r.alice then some recState else records q) accepted := by
   intro rr hrr
   simp only [hwf.1.symm, ↓reduceIte] at hrr
   exact hbka rr hrr
@@ -362,16 +329,13 @@ theorem ini_pureCRelAt_aliceStart_of_35 {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {records : Participant → Option HwBytes}
     {sent accepted : List HwBytes} {acc : List MachineEvent} {g : Ghost}
     {ms₀ pre post : List Move} {a b : Participant} {idStateIdx regIdxB : Nat}
-    {bh : PQXDH.BundleHandles} {shown : Nat}
-    (hrel : PureCRelAt interpretation r S g
+    {bh : PQXDH.BundleHandles} {shown : Nat} (hrel : PureCRelAt interpretation r S g
       (ms₀ ++ (pre ++ Move.aliceStart a b idStateIdx regIdxB bh 35 :: post))
       records sent accepted acc) :
-    PureCRelAt interpretation r S g
-      (ms₀ ++ (pre ++ Move.aliceStart a b idStateIdx regIdxB bh shown :: post))
+    PureCRelAt interpretation r S g (ms₀ ++ (pre ++ Move.aliceStart a b idStateIdx regIdxB bh shown :: post))
       records sent accepted acc := by
   have htr := ini_runTrace_aliceStart_eq_35 r ms₀ pre post a b idStateIdx regIdxB bh shown
-  have hq : XplQuiet.QuietExt
-      (runTraceMoves r (ms₀ ++ (pre ++ Move.aliceStart a b idStateIdx regIdxB bh 35 :: post)))
+  have hq : XplQuiet.QuietExt (runTraceMoves r (ms₀ ++ (pre ++ Move.aliceStart a b idStateIdx regIdxB bh 35 :: post)))
       (runTraceMoves r (ms₀ ++ (pre ++ Move.aliceStart a b idStateIdx regIdxB bh shown :: post))) := by
     rw [htr]
     exact XplQuiet.quietExt_refl _
@@ -393,11 +357,9 @@ theorem newBobSinfo_of_b2Frame_alice {r : ProtocolSetup} (hab : r.alice ≠ r.bo
 theorem bks_ini_ok {interpretation : ExternInterpretation} {r : ProtocolSetup} (hwf : ProtocolSetupWF r)
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms₀ pre post : List Move} (bh : PQXDH.BundleHandles)
     (shown : Nat) {records records' : Participant → Option HwBytes}
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
       ((Move.aliceStart r.alice r.bob 4 6 bh 35).next (runMoves pre (runTraceMoves r ms₀)).1) post)
-    (hrec : records' r.bob = records r.bob)
-    (hbks : BobRecordBaseKeyInSession interpretation r S g ms₀ records) :
+    (hrec : records' r.bob = records r.bob) (hbks : BobRecordBaseKeyInSession interpretation r S g ms₀ records) :
     BobRecordBaseKeyInSession interpretation r S g
       (ms₀ ++ (pre ++ Move.aliceStart r.alice r.bob 4 6 bh shown :: post)) records' := by
   have hpre_noeff : MovesFrom (fun tr m => NoSessionEffect tr m) (runTraceMoves r ms₀) pre :=
@@ -406,8 +368,7 @@ theorem bks_ini_ok {interpretation : ExternInterpretation} {r : ProtocolSetup} (
       (runTraceMoves r (ms₀ ++ pre ++ [.aliceStart r.alice r.bob 4 6 bh 35])) post := by
     rw [TR.runTrace_snoc, TR.runTrace_append]
     exact movesFrom_mono (fun _ _ h => h.2) _ _ hpost
-  have hbks1 : BobRecordBaseKeyInSession interpretation r S g (ms₀ ++ pre) records :=
-    bks_frame hpre_noeff rfl hbks
+  have hbks1 : BobRecordBaseKeyInSession interpretation r S g (ms₀ ++ pre) records := bks_frame hpre_noeff rfl hbks
   have hnew_as : NewBobSinfo r.bob (runTraceMoves r (ms₀ ++ pre))
       (runTraceMoves r (ms₀ ++ pre ++ [.aliceStart r.alice r.bob 4 6 bh 35])) := by
     rw [TR.runTrace_snoc]

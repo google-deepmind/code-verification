@@ -42,6 +42,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR.G1
 
+open DY.Libsignal.PQXDH (aliceAgreement)
+
 cref_open
 open DY DY.Comparse DY.DiffieHellman DY.Literal DY.X25519
 open DY.Libsignal.TripleRatchet
@@ -79,14 +81,12 @@ theorem lkk_kdfExtract_inj {s₁ i₁ s₂ i₂ : DY.Bytes}
   change DY.Bytes.view? (KdfExtract.kdfExtract s₂ i₂) _ = _ at h2
   rw [h, h2] at h1; injection h1 with h1; cases h1; exact ⟨rfl, rfl⟩
 
-theorem lkk_trWireMsg_pack_inj {w₁ w₂ : TrWire.TrWireMsg.SubF DY.Bytes}
-    (h : w₁.pack = w₂.pack) : w₁ = w₂ := by
+theorem lkk_trWireMsg_pack_inj {w₁ w₂ : TrWire.TrWireMsg.SubF DY.Bytes} (h : w₁.pack = w₂.pack) : w₁ = w₂ := by
   have h1 : DY.Bytes.view? w₁.pack DY.TrWire.TrWireMsg.SubF = some w₁ := DY.BytesView.view_pack w₁
   have h2 : DY.Bytes.view? w₂.pack DY.TrWire.TrWireMsg.SubF = some w₂ := DY.BytesView.view_pack w₂
   rw [h, h2] at h1; injection h1 with h1; exact h1.symm
 
-theorem lkk_concat_ne_literal (l r : DY.Bytes) (b : ByteArray) :
-    Concat.concat l r ≠ Literal.literalToBytes b := by
+theorem lkk_concat_ne_literal (l r : DY.Bytes) (b : ByteArray) : Concat.concat l r ≠ Literal.literalToBytes b := by
   intro h; have h1 := DY.BytesView.view_pack (SubF := DY.Concat.Concat.SubF) { lhs := l, rhs := r }
   change DY.Bytes.view? (Concat.concat l r) _ = _ at h1
   have h2 : DY.Bytes.view? (Literal.literalToBytes b) DY.Concat.Concat.SubF = none :=
@@ -102,8 +102,7 @@ theorem lkk_kdfExtract_ne_literal (s i : DY.Bytes) (b : ByteArray) :
     DY.BytesView.view?_pack_eq_none _ _
   rw [h, h2] at h1; contradiction
 
-theorem lkk_kdfExtract_ne_concat (s i l r : DY.Bytes) :
-    KdfExtract.kdfExtract s i ≠ Concat.concat l r := by
+theorem lkk_kdfExtract_ne_concat (s i l r : DY.Bytes) : KdfExtract.kdfExtract s i ≠ Concat.concat l r := by
   intro h
   have h1 := DY.BytesView.view_pack (SubF := DY.Concat.Concat.SubF) { lhs := l, rhs := r }
   change DY.Bytes.view? (Concat.concat l r) _ = _ at h1
@@ -115,8 +114,7 @@ theorem lkk_dhPk_view_variant (sk : DY.Bytes) :
     DY.Bytes.view? (DY.DiffieHellman.dhPk sk) DY.X25519.Variant.SubF = none :=
   DY.BytesView.view?_pack_eq_none _ _
 
-theorem lkk_dhPk_inj {x y : DY.Bytes}
-    (h : DY.DiffieHellman.dhPk x = DY.DiffieHellman.dhPk y) : x = y := by
+theorem lkk_dhPk_inj {x y : DY.Bytes} (h : DY.DiffieHellman.dhPk x = DY.DiffieHellman.dhPk y) : x = y := by
   have hv := congrArg (fun b : DY.Bytes => b.view? DY.DiffieHellman.DhPk.SubF) h
   dsimp only [DiffieHellman.dhPk, DiffieHellman.CanDH.dhPk] at hv
   simp only [BytesView.view_pack, Option.some.injEq, DY.DiffieHellman.DhPk.SubF.mk.injEq] at hv
@@ -156,8 +154,7 @@ end LkkInjectivity
 /-- On a reachable trace, attacker knowledge of `(trMsgKeys pqSalt (kdfCk ck).2).macKey` implies
 attacker knowledge of `(kdfCk ck).2`. -/
 theorem seed_known_of_macKey_known_tr {T : ExecTrace} (hT : ReachableTrace T)
-    {pqSalt ck : DY.Bytes}
-    (hmk : ((trMsgKeys pqSalt (kdfCk ck).2).macKey).AttackerKnows T) :
+    {pqSalt ck : DY.Bytes} (hmk : ((trMsgKeys pqSalt (kdfCk ck).2).macKey).AttackerKnows T) :
     ((kdfCk ck).2).AttackerKnows T := by
   dsimp only [trMsgKeys, hkdfBlock2, hmac] at hmk
   rcases kdfInputValidTR_of_attackerKnows_reachable hT hmk with
@@ -180,8 +177,7 @@ theorem ratchetKey_honest_or_macKey_known_tr {T : ExecTrace} (hT : ReachableTrac
     {t pqSalt seed peerIk myIk : DY.Bytes} {msg : TRSignalMsg}
     (ht : t.AttackerKnows T) (hparse : parseTrSignalMsg t = some msg)
     (hmacEq : msg.mac = computeMac (trMsgKeys pqSalt seed).macKey peerIk myIk msg.wire) :
-    (∃ ts : Nat, msg.ratchetKey = dhPk (randTerm ts 32)) ∨
-      ((trMsgKeys pqSalt seed).macKey).AttackerKnows T := by
+    (∃ ts : Nat, msg.ratchetKey = dhPk (randTerm ts 32)) ∨ ((trMsgKeys pqSalt seed).macKey).AttackerKnows T := by
   obtain ⟨x₀, hsplit, _hx₀, hpack, hrk_eq, _hct_eq, _hpq_eq⟩ := parseTrSignalMsg_unpack hparse
   have hsp_ak := Concat.attacker_knows_split t (t.length - Trunc.trunc8Length) T ht
   rw [hsplit] at hsp_ak
@@ -211,8 +207,7 @@ theorem ratchetKey_honest_or_macKey_known_tr {T : ExecTrace} (hT : ReachableTrac
 attacker-known. -/
 theorem seed_known_of_forgedMac_tr {T : ExecTrace} (hT : ReachableTrace T)
     {t pqSalt ck peerIk myIk : DY.Bytes} {msg : TRSignalMsg}
-    (ht : t.AttackerKnows T) (hparse : parseTrSignalMsg t = some msg)
-    (hmacEq : msg.mac =
+    (ht : t.AttackerKnows T) (hparse : parseTrSignalMsg t = some msg) (hmacEq : msg.mac =
       computeMac (trMsgKeys pqSalt (kdfCk ck).2).macKey peerIk myIk msg.wire)
     (hj : LitJunk msg.ratchetKey) :
     ((kdfCk ck).2).AttackerKnows T := by
@@ -224,8 +219,7 @@ theorem seed_known_of_forgedMac_tr {T : ExecTrace} (hT : ReachableTrace T)
 attacker-known. -/
 theorem seed_known_of_forgedMac_variant_tr {T : ExecTrace} (hT : ReachableTrace T)
     {t pqSalt ck peerIk myIk : DY.Bytes} {msg : TRSignalMsg} {x : DY.X25519.Variant.SubF DY.Bytes}
-    (ht : t.AttackerKnows T) (hparse : parseTrSignalMsg t = some msg)
-    (hmacEq : msg.mac =
+    (ht : t.AttackerKnows T) (hparse : parseTrSignalMsg t = some msg) (hmacEq : msg.mac =
       computeMac (trMsgKeys pqSalt (kdfCk ck).2).macKey peerIk myIk msg.wire)
     (hVar : msg.ratchetKey.view? DY.X25519.Variant.SubF = some x) :
     ((kdfCk ck).2).AttackerKnows T := by
@@ -265,11 +259,9 @@ comes from an attacker-known `ck` or is stored in a `TRState`. -/
 /-- A chain base for ratchet key `pk`: a fresh `randTerm`, a receiving-half-step chain key
 `(createChain rk pk (randTerm t 32)).2`, or an `aliceStart` handshake chain base
 `(aliceAgreement ikA (randTerm t 32) ikB pk pqpk opk e).2.ck`. -/
-@[expose] def ChainBaseTR (pk b : DY.Bytes) : Prop :=
-  (∃ i n, b = randTerm i n) ∨
+@[expose] def ChainBaseTR (pk b : DY.Bytes) : Prop := (∃ i n, b = randTerm i n) ∨
   (∃ rk t, b = (createChain rk pk (randTerm t 32)).2) ∨
-  (∃ ikA ikB pqpk opk t e,
-    b = (DY.Libsignal.PQXDH.aliceAgreement ikA (randTerm t 32) ikB pk pqpk opk e).2.ck)
+  (∃ ikA ikB pqpk opk t e, b = (aliceAgreement ikA (randTerm t 32) ikB pk pqpk opk e).2.ck)
 
 theorem lkk_chainBase_root {pk b : DY.Bytes} (hb : ChainBaseTR pk b) :
     Symbolic.Swarm.COMPOSED.CompRatchet.IsChainRoot b := by
@@ -280,11 +272,9 @@ theorem lkk_chainBase_root {pk b : DY.Bytes} (hb : ChainBaseTR pk b) :
 
 /-- `chainKeyAt` is injective in `(base, depth)` over chain bases. -/
 theorem chainKeyAt_base_inj_tr {pk pk' b b' : DY.Bytes} {k k' : Nat}
-    (hb : ChainBaseTR pk b) (hb' : ChainBaseTR pk' b')
-    (h : chainKeyAt b' k' = chainKeyAt b k) : k' = k ∧ b' = b := by
+    (hb : ChainBaseTR pk b) (hb' : ChainBaseTR pk' b') (h : chainKeyAt b' k' = chainKeyAt b k) : k' = k ∧ b' = b := by
   obtain ⟨hb_eq, hk_eq⟩ :=
-    Symbolic.Swarm.COMPOSED.CompRatchet.chainKeyAt_root_inj (lkk_chainBase_root hb')
-      (lkk_chainBase_root hb) h
+    Symbolic.Swarm.COMPOSED.CompRatchet.chainKeyAt_root_inj (lkk_chainBase_root hb') (lkk_chainBase_root hb) h
   exact ⟨hk_eq, hb_eq⟩
 
 /-- For a `LitJunk` ratchet key and `randTerm` secrets, the `dh` swap case cannot occur, so equal
@@ -300,13 +290,11 @@ theorem createChain_snd_litJunk_tr {rk pk rk' pk' : DY.Bytes} {t t' : Nat} (hj :
 
 theorem aliceAgreement_ck_litJunk_tr {ikA ikB pk pqpk e ikA' ikB' pk' pqpk' e' : DY.Bytes}
     {opk opk' : Option DY.Bytes} {t t' : Nat} (hj : LitJunk pk)
-    (h : (DY.Libsignal.PQXDH.aliceAgreement ikA' (randTerm t' 32) ikB' pk' pqpk' opk' e').2.ck =
-         (DY.Libsignal.PQXDH.aliceAgreement ikA (randTerm t 32) ikB pk pqpk opk e).2.ck) :
-    DY.X25519.normalizeX25519Key pk' = DY.X25519.normalizeX25519Key pk ∧
-      randTerm t' 32 = randTerm t 32 := by
+    (h : (aliceAgreement ikA' (randTerm t' 32) ikB' pk' pqpk' opk' e').2.ck =
+         (aliceAgreement ikA (randTerm t 32) ikB pk pqpk opk e).2.ck) :
+    DY.X25519.normalizeX25519Key pk' = DY.X25519.normalizeX25519Key pk ∧ randTerm t' 32 = randTerm t 32 := by
   have hikm := Symbolic.Swarm.COMPOSED.CompTermAlgebra.pqxdhKdf_ck_inj h
-  obtain ⟨_, _, hdh, _, _, _⟩ :=
-    Symbolic.Swarm.COMPOSED.CompTermAlgebra.pqxdhIkm_inj_kem hikm
+  obtain ⟨_, _, hdh, _, _, _⟩ := Symbolic.Swarm.COMPOSED.CompTermAlgebra.pqxdhIkm_inj_kem hikm
   exact lkk_dh_eq (hj t') hdh
 
 /-! ## Trace invariant `SInvTR` -/
@@ -322,19 +310,15 @@ theorem aliceAgreement_ck_litJunk_tr {ikA ikB pk pqpk e ikA' ikB' pk' pqpk' e' :
 /-- The sending chain key descends from `randTerm`, or from a sending half-step
 `(createChain rk pk st.dhs).2` whose root output is `st.rk`. -/
 @[expose] def CksOKTR (st : TRState) : Prop :=
-  (∃ i n k, st.cks = chainKeyAt (randTerm i n) k) ∨
-    ∃ rk pk k, st.cks = chainKeyAt (createChain rk pk st.dhs).2 k ∧
+  (∃ i n k, st.cks = chainKeyAt (randTerm i n) k) ∨ ∃ rk pk k, st.cks = chainKeyAt (createChain rk pk st.dhs).2 k ∧
       st.rk = (createChain rk pk st.dhs).1
 
 /-- Trace invariant tracking `ChainOKTR` and attacker knowledge for chains and skipped keys on
 `LitJunk` ratchet keys. -/
 structure SInvTR (tr : ExecTrace) : Prop where
-  recv : ∀ p st i, TRStateStoredAt p st i tr → ∀ c ∈ st.recv,
-    ChainOKTR tr c.ratchetKey c.chainKey ∨
-    ∃ ikA ikB pqpk opk t e,
-      c.chainKey = (DY.Libsignal.PQXDH.aliceAgreement ikA (randTerm t 32) ikB c.ratchetKey pqpk opk e).2.ck
-  skip : ∀ s pk n seed rIdx src j,
-    tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) j →
+  recv : ∀ p st i, TRStateStoredAt p st i tr → ∀ c ∈ st.recv, ChainOKTR tr c.ratchetKey c.chainKey ∨
+    ∃ ikA ikB pqpk opk t e, c.chainKey = (aliceAgreement ikA (randTerm t 32) ikB c.ratchetKey pqpk opk e).2.ck
+  skip : ∀ s pk n seed rIdx src j, tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) j →
     ∃ ck, seed = (kdfCk ck).2 ∧ ChainOKTR tr pk ck
   cks : ∀ p st i, TRStateStoredAt p st i tr → CksOKTR st
 
@@ -351,8 +335,7 @@ theorem attackerKnows_chainKeyAt_tr {tr : ExecTrace} :
     ∀ (k : Nat) {ck : DY.Bytes}, ck.AttackerKnows tr → (chainKeyAt ck k).AttackerKnows tr
   | 0, _, hck => hck
   | k + 1, ck, hck =>
-    attackerKnows_chainKeyAt_tr k (ck := (kdfCk ck).1)
-      (KdfExtract.attacker_knows_kdfExtract ck (litByte 0x02) tr hck
+    attackerKnows_chainKeyAt_tr k (ck := (kdfCk ck).1) (KdfExtract.attacker_knows_kdfExtract ck (litByte 0x02) tr hck
         (Literal.attacker_knows_literalToBytes _ tr))
 
 theorem ChainOKTR.known {tr : ExecTrace} {pk ck : DY.Bytes} (h : ChainOKTR tr pk ck)
@@ -366,8 +349,7 @@ theorem ChainOKTR.known {tr : ExecTrace} {pk ck : DY.Bytes} (h : ChainOKTR tr pk
 ratchet key. -/
 theorem skippedSeedKnownTR_of_sinv {tr : ExecTrace} (hI : SInvTR tr)
     {evIdx : Nat} {ses : SessionInfo} {pk : DY.Bytes} {n : UInt32} {seed : DY.Bytes}
-    {rIdx src : Nat}
-    (hlog : tr.EventLoggedAt (TREvent.SkippedKeyStored ses pk n seed rIdx src) evIdx)
+    {rIdx src : Nat} (hlog : tr.EventLoggedAt (TREvent.SkippedKeyStored ses pk n seed rIdx src) evIdx)
     (hj : LitJunk pk) :
     pk.AttackerKnows tr ∧ seed.AttackerKnows tr := by
   obtain ⟨ck, rfl, hok⟩ := hI.skip ses pk n seed rIdx src evIdx hlog

@@ -39,14 +39,14 @@ namespace LibsignalBinary.Proofs.Protocol.SessionMerge2a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU8 ptsToU64 ptsToUninit StackBelow regsOwn Reaches ReachesAt
   sepConj_mono_left sepConj_mono_right sepExists_intro
   pure_sepConj_intro_left
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_add bupd_frame_r
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (rustDeallocSym)
@@ -196,19 +196,7 @@ theorem chainMergeSubStack_bounds {onExit : ProcessOutcome → Prop} {pl : LinkP
         ProstDecodeErrLeOwn m.Block 2 rb'.x0 ∗
         m.Heap pa sa
 
-@[simp] theorem chainMergeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (wt : WireType) (depth : Nat)
-    (chainPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (ch : ProtoChainData) (bs : List (BitVec 8)) (pa sa : Nat) :
-    (chainMergeSpec m wt depth chainPtr bufPtrPtr slicePtr dataPtr dq ch bs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeChain depth wt ch bs <;> rfl⟩
-
-@[simp] theorem chainMergeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (wt : WireType) (depth : Nat)
-    (chainPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (ch : ProtoChainData) (bs : List (BitVec 8)) (pa sa : Nat) :
-    (chainMergeSpec m wt depth chainPtr bufPtrPtr slicePtr dataPtr dq ch bs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeChain depth wt ch bs <;> rfl⟩
+#derive_abi_frames chainMergeSpec
 
 /-! ## 2. Shared `Reaches`, Dealloc, Byte-Read, & `decodeKey` Helpers -/
 
@@ -277,15 +265,7 @@ theorem bv64_ofNat_sub {n k : Nat} (hle : k ≤ n) (hn : n < 2 ^ 64) :
     ⌜rb.x0 = ptr ∧ ptr ≠ 0#64⌝ ∗ ptsToUninit ptr req ∗ block ptr req ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
 
-@[simp] theorem freeBlockNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem freeBlockNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockNoRefundSpec
 
 theorem dealloc_no_refund_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)

@@ -9,18 +9,12 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.IntermediateSpecs.LegacyHeadlines.LibsignalCli
 public import Computational.Proofs.IntermediateSpecs.LegacyHeadlines.Session
-public import Computational.Proofs.WordRAM.Form1.Composition.BankedPrefixLink -- proof-setup: allow-public-import SessionPrefixChainInLeafClassesSlack appears in public signatures
-public import Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink -- proof-setup: allow-public-import SessLeafMPrimBoundB appears in public signatures
-public import Computational.Proofs.WordRAM.Form1.Composition.PrefixSessExecSlack -- proof-setup: allow-public-import CompiledHaltedPrefixWordsForNative appears in public signatures
 public import Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight -- proof-setup: allow-public-import relocPhaseBitsTight, relocTransducer1BitsTight, relocTransducer2BitsTight appear in public policy and site-aware cap helpers
 public import Computational.Proofs.WordRAM.Link.TransducerLink2 -- proof-setup: allow-public-import advQuerySitesAux and advHaltSitesAux appear in public site-aware relocation cap helpers
-public import Computational.Proofs.WordRAM.Session.DynSpkOuterCoinTight -- proof-setup: allow-public-import dynSessionRAMFamilyTight appears in public signatures
-public import Computational.Proofs.WordRAM.Session.LinkInst -- proof-setup: allow-public-import pos_of_ramWordWindow appears in public signatures
 public import Computational.Proofs.WordRAM.Session.TightAdviceBudget -- proof-setup: allow-public-import Red1StaticCap, Red2StaticCap, SessChainBudget, red1Bits, red1Len, red2Bits, red2Len appear in public signatures
 public import Computational.Proofs.WordRAM.Session.TightAdviceChainPolicy -- proof-setup: allow-public-import StageRelocPolicy, SessRelocBudget, Red1RelocCap, Red2RelocCap appear in public signatures
-public import Computational.Proofs.WordRAM.Session.TightAdviceChainWire -- proof-setup: allow-public-import DynSessionRelocCapsAt, DynSessionStaticCapsAt, SessionLeafFamilySlackHolesAt, SessAffineBudget appear in public signatures
+public import Computational.Proofs.WordRAM.Session.TightAdviceChainWire -- proof-setup: allow-public-import DynSessionRelocCapsAt, DynSessionStaticCapsAt, SessAffineBudget appear in public signatures
 
 /-!
 # `RelocTight` → `TightAdviceChainPolicy.StageRelocPolicy` Bridge (`TightAdviceRelocPolicy`)
@@ -36,17 +30,14 @@ bit bounds from `RelocTight.{step1MkCode_instrBits_tight, step2MkCodeG_instrBits
    * Proves the universal affine upper bounds
      `relocTightPolicy.cost1 R ≤ red1Bits R + 5372 * red1Len R + 1518` and
      `relocTightPolicy.cost2 R ≤ red2Bits R + 5372 * red2Len R + 3036` (`≤ ... + 4000`).
-   * Feeds `relocTightPolicy` into `TightAdviceChainWire.{sessionSecureAbstractAt,
-     sessionPrefixChainSlack, hSessFamSlack}_tight35_of_relocPolicy_and_tight36Caps` (and
-     `sessLeafMPrimBoundB_tight35_of_words_and_tight36Caps`), dropping Session advice from
-     `2 ^ 36` (`8` GiB) to **`2 ^ 35` (`4` GiB)** with **zero** new per-reduction proofs.
+   * Feeds `relocTightPolicy` into `TightAdviceChainWire.sessionSecureAbstractAt_tight35_of_relocPolicy_and_tight36Caps`,
+     dropping Session advice from `2 ^ 36` (`8` GiB) to **`2 ^ 35` (`4` GiB)** with **zero** new per-reduction proofs.
 2. **Site-aware `443`-slope `D_sess = 2 ^ 33` (`1` GiB) ready bridge (`§3`):**
    * Proves `relocTightPolicy_hRefuse_tight33` (`1048575 + 5372 * 405 + 1518 + 127000 ≤ 3500000`)
      to instantiate `sessRelocBudget_tight33 : SessRelocBudget relocTightPolicy`.
    * Exports `red1RelocCap_relocTight_of_sites` / `red2RelocCap_relocTight_of_sites` (slope `443`,
-     query-site weight `4929`, halt-site weight `1409`) and the `2 ^ 33` closers
-     `{sessionSecureAbstractAt, sessionPrefixChainSlack, hSessFamSlack}_tight33_of_relocCaps` and
-     `sessLeafMPrimBoundB_tight33_of_words_and_relocCaps`.
+     query-site weight `4929`, halt-site weight `1409`) and the `2 ^ 33` standalone closer
+     `sessionSecureAbstractAt_tight33_of_relocCaps`.
 -/
 
 public section
@@ -57,29 +48,18 @@ namespace Computational.Proofs.WordRAM.Session.TightAdviceRelocPolicy
 
 open _root_.CryptoGames.RFC7748 (X25519Pt)
 open _root_.CryptoVerification.E2E.Abstract (SessionSecureAbstractAt)
-open _root_.MainSecurity (BitCodec OracleRAMTransducer RAMInstr RAMProgram RAMWordWindow
+open _root_.MainSecurity (BitCodec OracleRAMTransducer RAMInstr RAMProgram
   TwoStageRAMTransducer ramProgramBits)
-open _root_.SignalPqxdh (Setup)
-open Computational.Proofs.WordRAM.Form1.Composition.BankedPrefixLink
-  (SessionPrefixChainInLeafClassesSlack)
-open Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink (SessLeafMPrimBoundB)
-open Computational.Proofs.WordRAM.Form1.Composition.PrefixSessExecSlack
-  (CompiledHaltedPrefixWordsForNative)
 open Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight
   (relocPhaseBitsTight relocTransducer1BitsTight relocTransducer2BitsTight
    step1MkCode_instrBits_tight step2MkCodeG_instrBits_tight)
 open Computational.Proofs.WordRAM.Link.TransducerLink2 (advHaltSitesAux advQuerySitesAux)
-open Computational.Proofs.WordRAM.Session.DynSpkOuterCoinTight (dynSessionRAMFamilyTight)
-open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
 open Computational.Proofs.WordRAM.Session.TightAdviceBudget
   (red1Bits red1Len red2Bits red2Len)
 open Computational.Proofs.WordRAM.Session.TightAdviceChainPolicy
   (Red1RelocCap Red2RelocCap SessRelocBudget StageRelocPolicy)
 open Computational.Proofs.WordRAM.Session.TightAdviceChainWire
-  (DynSessionRelocCapsAt DynSessionStaticCapsAt SessAffineBudget SessionLeafFamilySlackHolesAt
-   hSessFamSlack_tight33_of_relocPolicy hSessFamSlack_tight35_of_relocPolicy_and_tight36Caps
-   sessLeafMPrimBoundB_of_words_and_relocCaps sessionPrefixChainSlack_tight33_of_relocPolicy
-   sessionPrefixChainSlack_tight35_of_relocPolicy_and_tight36Caps
+  (DynSessionRelocCapsAt DynSessionStaticCapsAt SessAffineBudget
    sessionSecureAbstractAt_tight33_of_relocPolicy
    sessionSecureAbstractAt_tight35_of_relocPolicy_and_tight36Caps)
 
@@ -175,40 +155,6 @@ theorem sessionSecureAbstractAt_tight35_x25519_of_tight36Caps {ℓ : ℕ}
     SessionSecureAbstractAt (Pt := X25519Pt) (2 ^ 35) ℓ :=
   sessionSecureAbstractAt_tight35_of_tight36Caps hCaps
 
-/-- **Multi-Session Prefix Chain Theorem at `D_sess = 2 ^ 35` (`4` GiB)** directly from `tight36`
-static caps. -/
-theorem sessionPrefixChainSlack_tight35_of_tight36Caps {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] {ℓ : ℕ}
-    (hCaps : DynSessionStaticCapsAt Pt ℓ .tight36) :
-    SessionPrefixChainInLeafClassesSlack (2 ^ 35) ℓ
-      (fun w n hWin => dynSessionRAMFamilyTight ℓ Pt w (pos_of_ramWordWindow hWin) n) :=
-  sessionPrefixChainSlack_tight35_of_relocPolicy_and_tight36Caps relocTightPolicy
-    relocTightPolicy_cost1_le_5372_4000 relocTightPolicy_cost2_le_5372_4000 hCaps
-
-/-- **Packaged `hSessFamSlack` Closer at `D_sess = 2 ^ 35` (`4` GiB)** directly from `tight36`
-static caps, ready for 1-line plug-in to `ModelTightAdviceClosed` / CLI. -/
-theorem hSessFamSlack_tight35_of_tight36Caps {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] {ℓ : ℕ}
-    (hCaps : DynSessionStaticCapsAt Pt ℓ .tight36) :
-    SessionLeafFamilySlackHolesAt Pt (2 ^ 35) ℓ :=
-  hSessFamSlack_tight35_of_relocPolicy_and_tight36Caps relocTightPolicy
-    relocTightPolicy_cost1_le_5372_4000 relocTightPolicy_cost2_le_5372_4000 hCaps
-
-/-- **`#67 COMP-SESS-1` (`SessLeafMPrimBoundB D_comp (2 ^ 35) S ℓ`) Closer** directly from
-`CompiledHaltedPrefixWordsForNative D_comp` and `tight36` static caps. -/
-theorem sessLeafMPrimBoundB_tight35_of_words_and_tight36Caps {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
-    (D_comp : ℕ) (S : Setup) (ℓ : ℕ)
-    (hComp : CompiledHaltedPrefixWordsForNative (Pt := Pt) D_comp S ℓ)
-    (hCaps : DynSessionStaticCapsAt Pt ℓ .tight36) :
-    SessLeafMPrimBoundB (Pt := Pt) D_comp (2 ^ 35) S ℓ :=
-  sessLeafMPrimBoundB_of_words_and_relocCaps D_comp sessRelocBudget_tight35 S ℓ hComp
-    (fun hℓ hLaw hPtF C K Dh encPt encT decT qep q hq32 w n_red hWin hnMin hWRAM =>
-      SessAffineBudget.tight35_5372_4000.liftStaticCaps relocTightPolicy
-        relocTightPolicy_cost1_le_5372_4000 relocTightPolicy_cost2_le_5372_4000
-        ⟨le_rfl, le_rfl⟩ ⟨le_rfl, le_rfl⟩ ⟨le_rfl, le_rfl⟩ ⟨le_rfl, le_rfl⟩ ⟨le_rfl, le_rfl⟩
-        (hCaps hℓ hLaw hPtF C K Dh encPt encT decT qep q hq32 w n_red hWin hnMin hWRAM))
-
 /-! ## §3. Site-Aware `443`-Slope `D_sess = 2 ^ 33` (`1` GiB) Ready Bridge -/
 
 /-- `refuseCorrB0Transducer` (`red1Bits < 2^20`, `red1Len ≤ 405`) fits under `3,500,000` bits
@@ -301,31 +247,5 @@ theorem sessionSecureAbstractAt_tight33_x25519_of_relocCaps {ℓ : ℕ}
     (hCaps : DynSessionRelocCapsAt X25519Pt ℓ sessRelocBudget_tight33) :
     SessionSecureAbstractAt (Pt := X25519Pt) (2 ^ 33) ℓ :=
   sessionSecureAbstractAt_tight33_of_relocCaps hCaps
-
-/-- **Site-Aware Multi-Session Prefix Chain Theorem at `D_sess = 2 ^ 33` (`1` GiB)**. -/
-theorem sessionPrefixChainSlack_tight33_of_relocCaps {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] {ℓ : ℕ}
-    (hCaps : DynSessionRelocCapsAt Pt ℓ sessRelocBudget_tight33) :
-    SessionPrefixChainInLeafClassesSlack (2 ^ 33) ℓ
-      (fun w n hWin => dynSessionRAMFamilyTight ℓ Pt w (pos_of_ramWordWindow hWin) n) :=
-  sessionPrefixChainSlack_tight33_of_relocPolicy relocTightPolicy
-    relocTightPolicy_hRefuse_tight33 hCaps
-
-/-- **Site-Aware Packaged `hSessFamSlack` Closer at `D_sess = 2 ^ 33` (`1` GiB)**. -/
-theorem hSessFamSlack_tight33_of_relocCaps {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] {ℓ : ℕ}
-    (hCaps : DynSessionRelocCapsAt Pt ℓ sessRelocBudget_tight33) :
-    SessionLeafFamilySlackHolesAt Pt (2 ^ 33) ℓ :=
-  hSessFamSlack_tight33_of_relocPolicy relocTightPolicy
-    relocTightPolicy_hRefuse_tight33 hCaps
-
-/-- **Site-Aware `#67 COMP-SESS-1` (`SessLeafMPrimBoundB D_comp (2 ^ 33) S ℓ`) Closer**. -/
-theorem sessLeafMPrimBoundB_tight33_of_words_and_relocCaps {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
-    (D_comp : ℕ) (S : Setup) (ℓ : ℕ)
-    (hComp : CompiledHaltedPrefixWordsForNative (Pt := Pt) D_comp S ℓ)
-    (hCaps : DynSessionRelocCapsAt Pt ℓ sessRelocBudget_tight33) :
-    SessLeafMPrimBoundB (Pt := Pt) D_comp (2 ^ 33) S ℓ :=
-  sessLeafMPrimBoundB_of_words_and_relocCaps D_comp sessRelocBudget_tight33 S ℓ hComp hCaps
 
 end Computational.Proofs.WordRAM.Session.TightAdviceRelocPolicy

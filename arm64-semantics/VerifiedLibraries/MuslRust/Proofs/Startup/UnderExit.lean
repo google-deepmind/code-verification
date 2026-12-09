@@ -30,8 +30,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- Non-returning AAPCS64 contract for `_Exit(status)`: consumes the process output streams and
     filesystem state together with the pure `onExit` obligation for `(rb.x0.truncate 32).signExtend 64`,
@@ -52,17 +52,7 @@ def underExitSpec (onExit : ProcessOutcome → Prop)
     fsEntries dq entries
   post := fun _ _ => ⌜False⌝
 
-theorem underExitSpec_frameX16 (onExit : ProcessOutcome → Prop)
-    (outBytes errBytes : List (BitVec 8))
-    (dq : Dfrac) (entries : FsPath → Option FsEntry) :
-    (underExitSpec onExit outBytes errBytes dq entries).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem underExitSpec_frameX30 (onExit : ProcessOutcome → Prop)
-    (outBytes errBytes : List (BitVec 8))
-    (dq : Dfrac) (entries : FsPath → Option FsEntry) :
-    (underExitSpec onExit outBytes errBytes dq entries).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames underExitSpec
 
 /-- `exitAtom` (`_Exit`) terminates the process via `SYS_exit_group` with exit code
     `(rb.x0.truncate 32).signExtend 64`, establishing `Reaches` for any `post`. -/

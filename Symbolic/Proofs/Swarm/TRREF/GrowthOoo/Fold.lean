@@ -40,8 +40,7 @@ abbrev PbOoo_fold {V1StatePB : Type} (statePb : PqRatchetStatePB V1StatePB) : Pr
   (∀ c ∈ statePb.chain, ∀ p ∈ c.params, p.maxOooKeysOrDefault.toNat ≤ 2000) ∧
   (∀ v ∈ statePb.versionNegotiation, ∀ p ∈ v.chainParams, p.maxOooKeysOrDefault.toNat ≤ 2000)
 
-theorem spqrOooBounded_encodeState
-    (F : ShaCompress) (K : MlKem) (mac : HmacFn)
+theorem spqrOooBounded_encodeState (F : ShaCompress) (K : MlKem) (mac : HmacFn)
     (statePb : PqRatchetStatePB (spqrDepsWithMac F K mac).V1StatePB)
     (hlen : ((spqrDepsWithMac F K mac).encodeState statePb).length < 2 ^ 64)
     (hch : ∀ c ∈ statePb.chain, ∀ p ∈ c.params, p.maxOooKeysOrDefault.toNat ≤ 2000)
@@ -73,14 +72,11 @@ private theorem ofChainResult_ok_fold {α : Type} {r : ChainResult α} {a : α}
   | error e => cases h
   | ok v => cases h; rfl
 
-theorem intoPb_params_mem_fold {c : Chain} {p : ChainParamsPB} (hp : p ∈ c.intoPb.params) :
-    p = c.params :=
+theorem intoPb_params_mem_fold {c : Chain} {p : ChainParamsPB} (hp : p ∈ c.intoPb.params) : p = c.params :=
   (Option.some.inj hp).symm
 
-theorem pbOoo_of_decodeState_fold
-    (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (st : Bytes) (statePb : PqRatchetStatePB (spqrDepsWithMac F K mac).V1StatePB)
-    (hb : SpqrOooBounded st)
+theorem pbOoo_of_decodeState_fold (F : ShaCompress) (K : MlKem) (mac : HmacFn)
+    (st : Bytes) (statePb : PqRatchetStatePB (spqrDepsWithMac F K mac).V1StatePB) (hb : SpqrOooBounded st)
     (hdec : decodeState (spqrDepsWithMac F K mac) st = .ok statePb) :
     PbOoo_fold statePb := by
   unfold decodeState at hdec; split at hdec
@@ -158,11 +154,9 @@ theorem chain_sendKey_params_fold {hkdf : HkdfFn} {c c' : Chain} {ep : Epoch} {o
 /-- `sendAfterStates` keeps `versionNegotiation` unchanged and produces a `chainPb` whose
 parameters come from `statePb.chain` or `statePb.versionNegotiation`. -/
 theorem sendAfterStates_ooo_fold {D : SpqrApiDeps} {hkdf : HkdfFn} {statePb : PqRatchetStatePB D.V1StatePB}
-    {msg : D.MessageV1} {key : Option EpochSecret} {state : D.States} {out : Send}
-    (hooo : PbOoo_fold statePb)
+    {msg : D.MessageV1} {key : Option EpochSecret} {state : D.States} {out : Send} (hooo : PbOoo_fold statePb)
     (h : sendAfterStates D hkdf statePb msg key state = .ok out) :
-    ∃ chainPb : Option ChainPB,
-      (∀ c ∈ chainPb, ∀ p ∈ c.params, p.maxOooKeysOrDefault.toNat ≤ 2000) ∧
+    ∃ chainPb : Option ChainPB, (∀ c ∈ chainPb, ∀ p ∈ c.params, p.maxOooKeysOrDefault.toNat ≤ 2000) ∧
       out.state = D.encodeState {
         inner := some (D.statesIntoPb state)
         versionNegotiation := statePb.versionNegotiation
@@ -181,8 +175,7 @@ theorem sendAfterStates_ooo_fold {D : SpqrApiDeps} {hkdf : HkdfFn} {statePb : Pq
       · cases hj
       · cases hj; rfl
   have hC1 : ∀ c1 : Chain, c1.params.maxOooKeysOrDefault.toNat ≤ 2000 → jpC1 c1 = .ok out →
-      ∃ chainPb : Option ChainPB,
-        (∀ c ∈ chainPb, ∀ p ∈ c.params, p.maxOooKeysOrDefault.toNat ≤ 2000) ∧
+      ∃ chainPb : Option ChainPB, (∀ c ∈ chainPb, ∀ p ∈ c.params, p.maxOooKeysOrDefault.toNat ≤ 2000) ∧
         out.state = D.encodeState {
           inner := some (D.statesIntoPb state)
           versionNegotiation := statePb.versionNegotiation
@@ -197,10 +190,8 @@ theorem sendAfterStates_ooo_fold {D : SpqrApiDeps} {hkdf : HkdfFn} {statePb : Pq
       cases hc
       rw [intoPb_params_mem_fold hp, chain_sendKey_params_fold (ofChainResult_ok_fold h2)]
       exact hc1
-  have hC : ∀ ch : Option Chain, (∀ c0 ∈ ch, c0.params.maxOooKeysOrDefault.toNat ≤ 2000) →
-      jpC ch = .ok out →
-      ∃ chainPb : Option ChainPB,
-        (∀ c ∈ chainPb, ∀ p ∈ c.params, p.maxOooKeysOrDefault.toNat ≤ 2000) ∧
+  have hC : ∀ ch : Option Chain, (∀ c0 ∈ ch, c0.params.maxOooKeysOrDefault.toNat ≤ 2000) → jpC ch = .ok out →
+      ∃ chainPb : Option ChainPB, (∀ c ∈ chainPb, ∀ p ∈ c.params, p.maxOooKeysOrDefault.toNat ≤ 2000) ∧
         out.state = D.encodeState {
           inner := some (D.statesIntoPb state)
           versionNegotiation := statePb.versionNegotiation

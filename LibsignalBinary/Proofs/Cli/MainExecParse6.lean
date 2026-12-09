@@ -40,18 +40,17 @@ namespace LibsignalBinary.Proofs.Cli.MainExecParse6
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome bytesOfString)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails CodeAtomLoaded MachineRegs StackBelow
   CalleeSavedPreserved Reaches
   ptsTo ptsToU64 ptsToUninit ptsTo_append regsOwn
   pure_sepConj_intro_left sepConj_mono_left sepConj_elim_left pers_dup
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.SignalSession (PrintableAsciiArg ArgvShapeOk ArgvFitsInitialStack)
-open LibsignalBinary.Proofs.Cli.Base (CliLoadedCtx)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmLoadedCtx)
-open LibsignalBinary.Proofs.Cli.HrmSpecs (cliAllLoadedCtx_to_hrm)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliMainCoreLoadedCtx)
+open LibsignalBinary.Proofs.Cli.HrmSpecs (cliAllLoadedCtx_to_mainCore)
 open LibsignalBinary.Proofs.Cli.IoDefs (
   IO_STEP_PHYS IO_STEP_SLOTS readSavedFrame reaches_inspect_regs
   readSlice_zero_leBytes64_pair readSlice_zero_leBytes64_pair_append
@@ -132,12 +131,10 @@ theorem main_parse_malformed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     Reaches onExit (pl.atomAddr mainAtom.id)
       (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp (mainStackNeed m rstk) ∗
         m.Heap physAvail slotsAvail ∗ rest)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ Carbon.sepExists fun rb' =>
+      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ AtomSep.sepExists fun rb' =>
         ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗
           StackBelow rb0.sp (mainStackNeed m rstk) ∗ postRes rb') := by
-  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl :=
-    Entails.trans (cliAllLoadedCtx_to_hrm deps.loadedCtx)
-      (by unfold CliHrmLoadedCtx CliLoadedCtx; sep_cancel)
+  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := deps.mainCode
   obtain ⟨hargs_le, harg_len_le⟩ := argvFitsInitialStack_count_and_len hfit
   have hn_le : pairs.length ≤ 2048 := hpairs_len ▸ hargs_le
   have hutf8 : ∀ k (hk : k < pairs.length),
@@ -170,7 +167,7 @@ theorem main_parse_malformed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
           ptsToUninit (rb0.sp - 1248#64) 1152 ∗ readSavedFrame rb0 ∗
           MainCstrBufOwn m.Block cstrBufPtr pairs ∗
           MainStrVecOwn m.Block strCap strBufPtr pairs ∗ m.Heap pa' sa' ∗ rest)
-        (fun pc' => ⌜pc' = rb0.x30⌝ ∗ Carbon.sepExists fun rb' =>
+        (fun pc' => ⌜pc' = rb0.x30⌝ ∗ AtomSep.sepExists fun rb' =>
           ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗
             StackBelow rb0.sp (mainStackNeed m rstk) ∗ postRes rb') := by
     intro rbE hspE h19E h20E h23E h24E hsimdE
@@ -227,7 +224,7 @@ theorem main_parse_malformed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
           MainStrVecOwn m.Block strCap strBufPtr pairs ∗ m.Heap pa' sa' ∗ rest)
         (by
           subst hp; rw [hhead]; unfold ptsToU64
-          rw [eq_true hpure_vec]; simp only [Carbon.pure_true, Carbon.emp_sepConj]
+          rw [eq_true hpure_vec]; simp only [AtomSep.pure_true, AtomSep.emp_sepConj]
           sep_perm) ?_
       exact hexit2 rbE (by rw [hrbE]) (by rw [hrbE]) (by rw [hrbE])
         (by rw [hrbE]) (by rw [hrbE, hp]; rfl) (by rw [hrbE]; exact hsimdC)
@@ -255,7 +252,7 @@ theorem main_parse_malformed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
             m.Block strBufPtr (16 * strCap) ∗ m.Heap pa' sa' ∗
             ptsTo p0 .discarded [b0, b1, b2, b3] ∗ rest))
         (by
-          subst hbs4; conv_lhs => rw [pers_dup ctx, Carbon.sepConj_assoc]
+          subst hbs4; conv_lhs => rw [pers_dup ctx, AtomSep.sepConj_assoc]
           exact Entails.trans (sepConj_mono_left _ hslice0) (by sep_perm))
         (Reaches.pure_left fun ⟨_, _, _⟩ => ?_)
       rw [hrbCur2]
@@ -279,7 +276,7 @@ theorem main_parse_malformed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
             (Entails.trans (Q := postVec ∗ ptsTo p0 .discarded [b0, b1, b2, b3])
               (by
                 dsimp only [postVec]; subst hp hbs4; rw [hhead]; unfold ptsToU64
-                rw [eq_true hpure_vec]; simp only [Carbon.pure_true, Carbon.emp_sepConj]
+                rw [eq_true hpure_vec]; simp only [AtomSep.pure_true, AtomSep.emp_sepConj]
                 sep_perm)
               (sepConj_elim_left _ _)) ?_
           exact hexit2 rbE (by rw [hrbE]) (by rw [hrbE]) (by rw [hrbE])
@@ -359,7 +356,7 @@ theorem main_parse_malformed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
               m.Block strBufPtr (16 * strCap) ∗ m.Heap pa' sa' ∗
               ptsTo p0 .discarded [b0, b1, b2, b3] ∗ rest))
           (by
-            subst hbs4; conv_lhs => rw [pers_dup ctx, Carbon.sepConj_assoc]
+            subst hbs4; conv_lhs => rw [pers_dup ctx, AtomSep.sepConj_assoc]
             exact Entails.trans (sepConj_mono_left _ hslice0) (by sep_perm))
           (Reaches.pure_left fun ⟨_, _, _⟩ => ?_)
         rw [hrbCur4]
@@ -375,7 +372,7 @@ theorem main_parse_malformed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
             (Entails.trans (Q := postVec ∗ ptsTo p0 .discarded [b0, b1, b2, b3])
               (by
                 dsimp only [postVec]; subst hp hbs4; rw [hhead]; unfold ptsToU64
-                rw [eq_true hpure_vec]; simp only [Carbon.pure_true, Carbon.emp_sepConj]
+                rw [eq_true hpure_vec]; simp only [AtomSep.pure_true, AtomSep.emp_sepConj]
                 sep_perm)
               (sepConj_elim_left _ _)) ?_
           exact hexit2 rbE (by rw [hrbE]) (by rw [hrbE]) (by rw [hrbE])
@@ -396,7 +393,7 @@ theorem main_parse_malformed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
               MainStrVecOwn m.Block strCap strBufPtr pairs ∗ m.Heap pa' sa' ∗ rest)
             (by
               subst hp; rw [hhead]; unfold ptsToU64
-              rw [eq_true hpure_vec]; simp only [Carbon.pure_true, Carbon.emp_sepConj]
+              rw [eq_true hpure_vec]; simp only [AtomSep.pure_true, AtomSep.emp_sepConj]
               sep_perm) ?_
           exact hexit2 rbE (by rw [hrbE]) (by rw [hrbE]) (by rw [hrbE])
             (by rw [hrbE]) (by rw [hrbE, hp]) (by rw [hrbE]; exact hsimdC)
@@ -426,15 +423,15 @@ theorem main_parse_malformed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
                 ptsTo p0 .discarded [b0, b1, b2, b3] ∗
                 ptsTo (p0 + 4#64) .discarded [b4, b5] ∗ rest))
             (by
-              subst hbs6; conv_lhs => rw [pers_dup ctx, Carbon.sepConj_assoc]
+              subst hbs6; conv_lhs => rw [pers_dup ctx, AtomSep.sepConj_assoc]
               refine Entails.trans (sepConj_mono_left _ hslice0) ?_
               rw [hsplit6]; sep_perm)
             (Reaches.pure_left fun ⟨_, _, _⟩ => ?_)
           rw [hrbCur5]
           sym_steps 7
           refine step_main_ccmp_1e8 hcode ?_
-          dsimp only [Carbon.evalCondComparePure, Carbon.evalAddSubNoCarry,
-            Carbon.applyOptPState, MachineRegs.setPState,
+          dsimp only [AtomSep.evalCondComparePure, AtomSep.evalAddSubNoCarry,
+            AtomSep.applyOptPState, MachineRegs.setPState,
             MachineRegs.readReg, MachineRegs.readReg64, MachineRegs.readGpr, Arm64.Reg.fromZRBits]
           sym_branch hbr_kg
           · refine reaches_inspect_regs fun rbE hrbE => ?_
@@ -448,7 +445,7 @@ theorem main_parse_malformed_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
                   (ptsTo p0 .discarded [b0, b1, b2, b3] ∗ ptsTo (p0 + 4#64) .discarded [b4, b5]))
                 (by
                   dsimp only [postVec]; subst hp hbs6; rw [hhead]; unfold ptsToU64
-                  rw [eq_true hpure_vec]; simp only [Carbon.pure_true, Carbon.emp_sepConj]
+                  rw [eq_true hpure_vec]; simp only [AtomSep.pure_true, AtomSep.emp_sepConj]
                   sep_perm)
                 (sepConj_elim_left _ _)) ?_
             exact hexit2 rbE (by rw [hrbE]) (by rw [hrbE]) (by rw [hrbE])

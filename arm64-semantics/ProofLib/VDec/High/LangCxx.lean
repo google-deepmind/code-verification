@@ -41,7 +41,7 @@ set_option autoImplicit false
 
 namespace VDec.High
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Extract
 
 /-! ## 1. `CxxVtable` & `CxxMethodSlot` (Itanium ABI Virtual Dispatch) -/
 
@@ -83,26 +83,26 @@ private theorem flatMap_leBytes64_length (xs : List (BitVec 64)) :
   induction xs with
   | nil => rfl
   | cons x rest ih =>
-    simp [List.flatMap_cons, Carbon.Pure.leBytes64_length, ih, Nat.succ_mul]
+    simp [List.flatMap_cons, AtomSep.Pure.leBytes64_length, ih, Nat.succ_mul]
     omega
 
 private theorem readSlice_flatMap_leBytes64 :
     ∀ (xs : List (BitVec 64)) (k : Nat) (hk : k < xs.length),
-      Carbon.Pure.readSlice (xs.flatMap Arm64.leBytes64) (k * 8) 8 = Arm64.leBytes64 (xs[k]'hk)
+      AtomSep.Pure.readSlice (xs.flatMap Arm64.leBytes64) (k * 8) 8 = Arm64.leBytes64 (xs[k]'hk)
   | [], _, hk => absurd hk (Nat.not_lt_zero _)
   | x :: rest, 0, _ => by
-    unfold Carbon.Pure.readSlice
+    unfold AtomSep.Pure.readSlice
     simp only [Nat.zero_mul, List.drop_zero, List.flatMap_cons, List.getElem_cons_zero]
-    rw [List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-      List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+    rw [List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+      List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
   | x :: rest, k + 1, hk => by
-    unfold Carbon.Pure.readSlice
+    unfold AtomSep.Pure.readSlice
     simp only [List.flatMap_cons, List.getElem_cons_succ]
     have hmul : (k + 1) * 8 = 8 + k * 8 := by omega
     have hdrop8 : (Arm64.leBytes64 x ++ rest.flatMap Arm64.leBytes64).drop 8 =
         rest.flatMap Arm64.leBytes64 := by
       rw [List.drop_append]
-      simp [Carbon.Pure.leBytes64_length]
+      simp [AtomSep.Pure.leBytes64_length]
     rw [hmul, ← List.drop_drop, hdrop8]
     exact readSlice_flatMap_leBytes64 rest k (Nat.lt_of_succ_lt_succ hk)
 
@@ -161,7 +161,8 @@ theorem MProgOk.vcall_slot0
     (hpre : rwRegionsOwn rw ∗ regionsOwn (vt.toSepRegion dq :: roRest) ∗ P ⊢ |==> (spec.pre args ∗ R))
     (hpost : spec.post args [] ∗ R ⊢ |==>
       (rwRegionsOwn rwOut ∗ regionsOwn (vt.toSepRegion dq :: roRest) ∗ POut))
-    (hk : MProgOk callees (vt.toSepRegion dq :: roRest) tailPost kNil rwOut POut Q) :
+    (hk : MProgOk callees (vt.toSepRegion dq :: roRest) tailPost kNil rwOut POut Q)
+    (hsret : spec.isSret = false := by rfl) :
     MProgOk callees (vt.toSepRegion dq :: roRest) tailPost
       (do
         let bs1 ← MProg.load obj .X64
@@ -173,12 +174,13 @@ theorem MProgOk.vcall_slot0
   simp only [MProg.load, MProg.doCallIndirect, Bind.bind, MProg.readMem_bind, MProg.ret_bind,
     MProg.callIndirect_bind]
   refine MProgOk.readMem hvptr ?_
-  rw [Carbon.Pure.word64OfBytesLE_leBytes64]
+  rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
   refine MProgOk.readMem (vt.readSlot_state_miss dq roRest rw slot hslot hlen64 hmiss) ?_
-  rw [Carbon.Pure.word64OfBytesLE_leBytes64]
+  rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
   refine MProgOk.callIndirect haddr hpre (rwOf := fun _ => rwOut) (pOf := fun _ => POut)
     (fun rv hlen _ => by cases rv with | nil => exact hpost | cons _ _ => simp at hlen)
     (fun rv hlen _ => by cases rv with | nil => exact hk | cons _ _ => simp at hlen)
+    hsret
 
 /-- One-line `MProgOk` rule for a C++ virtual tail-call (`br xN`) through `obj`'s vptr at `slot`:
     loads `vptr` from `[obj + 0]`, loads `fnPtr` from `[vptr + slot.byteOff]`, and discharges
@@ -197,7 +199,8 @@ theorem MProgOk.vtail_slot
     (hmiss : readRWRegions rw (vt.base + BitVec.ofNat 64 slot.byteOff) .X64 = .miss)
     (haddr : callees.hasCallAddr (vt.slots[slot.slotIdx]'hslot) spec)
     (hpre : rwRegionsOwn rw ∗ regionsOwn (vt.toSepRegion dq :: roRest) ∗ P ⊢ |==> (spec.pre args ∗ R))
-    (htail : ∀ rv : List Val, spec.post args rv ∗ R ⊢ tailPost rv) :
+    (htail : ∀ rv : List Val, spec.post args rv ∗ R ⊢ tailPost rv)
+    (hsret : spec.isSret = false := by rfl) :
     MProgOk callees (vt.toSepRegion dq :: roRest) tailPost
       (do
         let bs1 ← MProg.load obj .X64
@@ -205,10 +208,10 @@ theorem MProgOk.vtail_slot
         MProg.tailCallIndirect (Arm64.word64OfBytesLE bs2 0) args) rw P Q := by
   simp only [MProg.load, Bind.bind, MProg.readMem_bind, MProg.ret_bind]
   refine MProgOk.readMem hvptr ?_
-  rw [Carbon.Pure.word64OfBytesLE_leBytes64]
+  rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
   refine MProgOk.readMem (vt.readSlot_state_miss dq roRest rw slot hslot hlen64 hmiss) ?_
-  rw [Carbon.Pure.word64OfBytesLE_leBytes64]
-  exact MProgOk.tailCallIndirect haddr hpre (fun rv => Entails.trans (htail rv) (bupd_intro _))
+  rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
+  exact MProgOk.tailCallIndirect haddr hpre (fun rv => Entails.trans (htail rv) (bupd_intro _)) hsret
 
 /-- `IRFnOk` monadic bridge specialized to `abiCallSpecAddr` for 1-arg functions terminating via
     an indirect virtual tail-call (`Term.tailCallIndirect`), where `abiCallPostAddr` is
@@ -291,7 +294,7 @@ theorem liftFnAtom_monadic_addr1_sound_withMaxCalleeStack
     (hrets : hints.retRegs = VDec.Lift.abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : VDec.Lift.OnlyArgsRets 1 retCount abiSpec)
-    (hcallees : VDec.Lift.CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : VDec.Lift.CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -306,13 +309,14 @@ theorem liftFnAtom_monadic_addr1_sound_withMaxCalleeStack
         (allocaTailReclaim ab fn.allocas))
     (hret : retCount ≤ 2 := by decide)
     (hcallAddr : VDec.Lift.CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
-      by intro _ _ _ _ h; exact False.elim h) :
+      by intro _ _ _ _ h; exact False.elim h)
+    (hretV : hints.retVRegs = [] := by rfl) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec :=
   VDec.Lift.liftFnAtom_sound atom m { hints with layout := { hints.layout with maxCalleeStack := mcs } }
     fn callees (VDec.Lift.abiCallSpecAddr 1 retCount abiSpec) abiSpec entryBin
     hctx (VDec.Lift.checkFnDecompiled_withMaxCalleeStack mcs hdec)
     (VDec.Lift.allBlockIn64_withMaxCalleeStack mcs hall64) hentryBin hcallees
-    (VDec.Lift.fnAbiBridge_of_only_addr hlocs hrets hstack honly hret)
+    (VDec.Lift.fnAbiBridge_of_only_addr hlocs hrets hstack honly hret hretV)
     (irFnOk_of_evalMonadicFuel_addr1 hpre hmprog) hcallAddr
 
 /-! ## 2. `LibcxxStringObj` (SSO vs. Long `24B` Tagged-Union `StructCodec`) -/
@@ -351,7 +355,7 @@ theorem LibcxxStringObj.encodeBytes_length (s : LibcxxStringObj) :
   | short bs hlen =>
     simp [LibcxxStringObj.encodeBytes]; omega
   | long cap _ _ _ sz _ dataPtr =>
-    simp [LibcxxStringObj.encodeBytes, Carbon.Pure.leBytes64_length]
+    simp [LibcxxStringObj.encodeBytes, AtomSep.Pure.leBytes64_length]
 
 /-- Decode a 24-byte buffer into `LibcxxStringObj` by inspecting `byte0 &&& 1#8`. -/
 @[expose] def LibcxxStringObj.decodeBytes (bs : List (BitVec 8)) : Option LibcxxStringObj :=
@@ -374,25 +378,25 @@ theorem LibcxxStringObj.encodeBytes_length (s : LibcxxStringObj) :
 
 private theorem word64_concat3_0 (a b c : BitVec 64) :
     Arm64.word64OfBytesLE (Arm64.leBytes64 a ++ Arm64.leBytes64 b ++ Arm64.leBytes64 c) 0 = a := by
-  have h := Carbon.Pure.word64OfBytesLE_leBytes64 a
+  have h := AtomSep.Pure.word64OfBytesLE_leBytes64 a
   unfold Arm64.word64OfBytesLE Arm64.word32OfBytesLE Arm64.leBytes64 at h ⊢
   simpa using h
 
 private theorem word64_concat3_8 (a b c : BitVec 64) :
     Arm64.word64OfBytesLE (Arm64.leBytes64 a ++ Arm64.leBytes64 b ++ Arm64.leBytes64 c) 8 = b := by
-  have h := Carbon.Pure.word64OfBytesLE_leBytes64 b
+  have h := AtomSep.Pure.word64OfBytesLE_leBytes64 b
   unfold Arm64.word64OfBytesLE Arm64.word32OfBytesLE Arm64.leBytes64 at h ⊢
   simpa using h
 
 private theorem word64_concat3_16 (a b c : BitVec 64) :
     Arm64.word64OfBytesLE (Arm64.leBytes64 a ++ Arm64.leBytes64 b ++ Arm64.leBytes64 c) 16 = c := by
-  have h := Carbon.Pure.word64OfBytesLE_leBytes64 c
+  have h := AtomSep.Pure.word64OfBytesLE_leBytes64 c
   unfold Arm64.word64OfBytesLE Arm64.word32OfBytesLE Arm64.leBytes64 at h ⊢
   simpa using h
 
 private theorem leBytes64_concat3_get0 (a b c : BitVec 64) :
     (Arm64.leBytes64 a ++ Arm64.leBytes64 b ++ Arm64.leBytes64 c)[0]'(by
-      simp [Carbon.Pure.leBytes64_length]) = a.extractLsb' 0 8 := by
+      simp [AtomSep.Pure.leBytes64_length]) = a.extractLsb' 0 8 := by
   unfold Arm64.leBytes64; rfl
 
 /-- Verified `24B` tagged-union `StructCodec` for LLVM `libc++` `std::basic_string<char>`. -/
@@ -426,7 +430,7 @@ private theorem leBytes64_concat3_get0 (a b c : BitVec 64) :
         unfold LibcxxStringObj.decodeBytes LibcxxStringObj.encodeBytes
         have h24 : (Arm64.leBytes64 (BitVec.ofNat 64 (cap + 1)) ++
             Arm64.leBytes64 (BitVec.ofNat 64 sz) ++ Arm64.leBytes64 dataPtr).length = 24 := by
-          simp [Carbon.Pure.leBytes64_length]
+          simp [AtomSep.Pure.leBytes64_length]
         simp only [h24, ↓reduceDIte]
         have hcap1 : cap + 1 < 2 ^ 64 := by omega
         have hsz64 : sz < 2 ^ 64 := by omega
@@ -474,7 +478,7 @@ theorem LibcxxStringObj.decodeSize_eq (s : LibcxxStringObj) :
     (if ((s.tagByte.zeroExtend 32 &&& 1#32) == 0#32) then
       s.tagByte.zeroExtend 64 >>> 1
     else
-      Arm64.word64OfBytesLE (Carbon.Pure.readSlice s.encodeBytes 8 8) 0) =
+      Arm64.word64OfBytesLE (AtomSep.Pure.readSlice s.encodeBytes 8 8) 0) =
     BitVec.ofNat 64 s.size := by
   cases s with
   | short bs hlen =>
@@ -513,12 +517,12 @@ theorem LibcxxStringObj.decodeSize_eq (s : LibcxxStringObj) :
       have hodd : (cap + 1) % 2 = 1 := by omega
       simp [Nat.testBit_zero, hodd] at hn
     simp only [htag, Bool.false_eq_true, ↓reduceIte]
-    unfold Carbon.Pure.readSlice
-    rw [List.append_assoc, List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-      List.drop_eq_nil_of_le (by simp [Carbon.Pure.leBytes64_length]), List.nil_append,
-      List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-      List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length]),
-      Carbon.Pure.word64OfBytesLE_leBytes64]
+    unfold AtomSep.Pure.readSlice
+    rw [List.append_assoc, List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+      List.drop_eq_nil_of_le (by simp [AtomSep.Pure.leBytes64_length]), List.nil_append,
+      List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+      List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length]),
+      AtomSep.Pure.word64OfBytesLE_leBytes64]
 
 /-- Read byte 0 (`tagByte`) from a head `libcxxStringCodec` RW region. -/
 theorem LibcxxStringObj.readTag_head (ro : List ReadRegion) (base : BitVec 64)
@@ -544,12 +548,12 @@ theorem LibcxxStringObj.readTag_head (ro : List ReadRegion) (base : BitVec 64)
 theorem LibcxxStringObj.readWord1_head (ro : List ReadRegion) (base : BitVec 64)
     (s : LibcxxStringObj) (rest : List RWRegion) :
     readStateMem ro ((base, libcxxStringCodec.encode s) :: rest) (base + 0x8#64) .X64 =
-      some (Carbon.Pure.readSlice s.encodeBytes 8 8) := by
+      some (AtomSep.Pure.readSlice s.encodeBytes 8 8) := by
   unfold readStateMem readRWRegions libcxxStringCodec StructCodec.ofBytes
   have h8 : (base + 0x8#64 - base).toNat = 8 := by bv_omega
   simp only [h8, Arm64.MemWidth.bytes, List.length_map, s.encodeBytes_length,
     show decide (8 + 8 ≤ 24) = true from rfl, ↓reduceIte]
-  unfold readOptSlice Carbon.Pure.readSlice
+  unfold readOptSlice AtomSep.Pure.readSlice
   rw [← List.map_drop, ← List.map_take, readOptBytes_map_some]
 
 /-- Read word 2 (`+16`: long `__data_` pointer) from a head Long `libcxxStringCodec` RW region. -/
@@ -568,9 +572,9 @@ theorem LibcxxStringObj.readLongDataPtr_head (ro : List ReadRegion) (base : BitV
   have hd : (Arm64.leBytes64 (BitVec.ofNat 64 (cap + 1)) ++
       Arm64.leBytes64 (BitVec.ofNat 64 sz) ++ Arm64.leBytes64 dataPtr).drop 16 =
       Arm64.leBytes64 dataPtr := by
-    rw [List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-      List.drop_eq_nil_of_le (by simp [Carbon.Pure.leBytes64_length]), List.nil_append]
-  rw [hd, List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+    rw [List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+      List.drop_eq_nil_of_le (by simp [AtomSep.Pure.leBytes64_length]), List.nil_append]
+  rw [hd, List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
 
 /-- Writing a new `size` to `[this + 8]` on a Long `LibcxxStringObj` updates only the `size` field. -/
 theorem LibcxxStringObj.writeLongSize_head (base : BitVec 64)
@@ -586,19 +590,19 @@ theorem LibcxxStringObj.writeLongSize_head (base : BitVec 64)
   unfold writeRWRegions libcxxStringCodec StructCodec.ofBytes writeOptSlice
     LibcxxStringObj.encodeBytes
   have h8 : (base + 0x8#64 - base).toNat = 8 := by bv_omega
-  simp only [h8, Carbon.Pure.leBytes64_length, List.length_map, List.length_append,
+  simp only [h8, AtomSep.Pure.leBytes64_length, List.length_map, List.length_append,
     show decide (8 + 8 ≤ 8 + 8 + 8) = true from rfl, ↓reduceIte]
   rw [← List.map_take, ← List.map_drop, ← List.map_append, ← List.map_append]
   have ht : (Arm64.leBytes64 (BitVec.ofNat 64 (cap + 1)) ++
       Arm64.leBytes64 (BitVec.ofNat 64 sz) ++ Arm64.leBytes64 dataPtr).take 8 =
       Arm64.leBytes64 (BitVec.ofNat 64 (cap + 1)) := by
-    rw [List.append_assoc, List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-      List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+    rw [List.append_assoc, List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+      List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
   have hd : (Arm64.leBytes64 (BitVec.ofNat 64 (cap + 1)) ++
       Arm64.leBytes64 (BitVec.ofNat 64 sz) ++ Arm64.leBytes64 dataPtr).drop (8 + 8) =
       Arm64.leBytes64 dataPtr := by
-    rw [List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-      List.drop_eq_nil_of_le (by simp [Carbon.Pure.leBytes64_length]), List.nil_append]
+    rw [List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+      List.drop_eq_nil_of_le (by simp [AtomSep.Pure.leBytes64_length]), List.nil_append]
   rw [ht, hd]
 
 /-! ## 3. `LibcxxVectorHeader` & `LibcxxByteVector` (`24B` 3-Pointer Header + `RustSlice` Bridge) -/
@@ -618,9 +622,9 @@ structure LibcxxVectorHeader where
         some ⟨Arm64.word64OfBytesLE bs 0, Arm64.word64OfBytesLE bs 8, Arm64.word64OfBytesLE bs 16⟩
       else none)
     (fun h => Arm64.leBytes64 h.beginPtr ++ Arm64.leBytes64 h.endPtr ++ Arm64.leBytes64 h.capPtr)
-    (fun _ => by simp [Carbon.Pure.leBytes64_length])
+    (fun _ => by simp [AtomSep.Pure.leBytes64_length])
     (fun h => by
-      simp only [List.length_append, Carbon.Pure.leBytes64_length, ↓reduceIte,
+      simp only [List.length_append, AtomSep.Pure.leBytes64_length, ↓reduceIte,
         word64_concat3_0, word64_concat3_8, word64_concat3_16])
 
 /-- Logical `std::vector<uint8_t>` view bridging initialized prefix `elems` to `RustSlice` and
@@ -666,11 +670,11 @@ theorem LibcxxVectorHeader.readWord0_head (ro : List ReadRegion) (base : BitVec 
       some (Arm64.leBytes64 h.beginPtr) := by
   unfold readStateMem readRWRegions libcxxVectorHeaderCodec StructCodec.ofBytes readOptSlice
   simp only [BitVec.sub_self, BitVec.toNat_ofNat, Nat.zero_mod, Arm64.MemWidth.bytes,
-    List.length_map, List.length_append, Carbon.Pure.leBytes64_length,
+    List.length_map, List.length_append, AtomSep.Pure.leBytes64_length,
     show decide (0 + 8 ≤ 8 + 8 + 8) = true from rfl, ↓reduceIte, List.drop_zero, ← List.map_take,
     readOptBytes_map_some]
-  rw [List.append_assoc, List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-    List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+  rw [List.append_assoc, List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+    List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
 
 theorem LibcxxVectorHeader.readWord1_head (ro : List ReadRegion) (base : BitVec 64)
     (h : LibcxxVectorHeader) (rest : List RWRegion) :
@@ -679,12 +683,12 @@ theorem LibcxxVectorHeader.readWord1_head (ro : List ReadRegion) (base : BitVec 
   unfold readStateMem readRWRegions libcxxVectorHeaderCodec StructCodec.ofBytes readOptSlice
   have h8 : (base + 0x8#64 - base).toNat = 8 := by bv_omega
   simp only [h8, Arm64.MemWidth.bytes, List.length_map, List.length_append,
-    Carbon.Pure.leBytes64_length, show decide (8 + 8 ≤ 8 + 8 + 8) = true from rfl, ↓reduceIte,
+    AtomSep.Pure.leBytes64_length, show decide (8 + 8 ≤ 8 + 8 + 8) = true from rfl, ↓reduceIte,
     ← List.map_drop, ← List.map_take, readOptBytes_map_some]
-  rw [List.append_assoc, List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-    List.drop_eq_nil_of_le (by simp [Carbon.Pure.leBytes64_length]), List.nil_append,
-    List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-    List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+  rw [List.append_assoc, List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+    List.drop_eq_nil_of_le (by simp [AtomSep.Pure.leBytes64_length]), List.nil_append,
+    List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+    List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
 
 theorem LibcxxVectorHeader.readWord2_head (ro : List ReadRegion) (base : BitVec 64)
     (h : LibcxxVectorHeader) (rest : List RWRegion) :
@@ -693,11 +697,11 @@ theorem LibcxxVectorHeader.readWord2_head (ro : List ReadRegion) (base : BitVec 
   unfold readStateMem readRWRegions libcxxVectorHeaderCodec StructCodec.ofBytes readOptSlice
   have h16 : (base + 0x10#64 - base).toNat = 16 := by bv_omega
   simp only [h16, Arm64.MemWidth.bytes, List.length_map, List.length_append,
-    Carbon.Pure.leBytes64_length, show decide (16 + 8 ≤ 8 + 8 + 8) = true from rfl, ↓reduceIte,
+    AtomSep.Pure.leBytes64_length, show decide (16 + 8 ≤ 8 + 8 + 8) = true from rfl, ↓reduceIte,
     ← List.map_drop, ← List.map_take, readOptBytes_map_some]
-  rw [List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-    List.drop_eq_nil_of_le (by simp [Carbon.Pure.leBytes64_length]), List.nil_append,
-    List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+  rw [List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+    List.drop_eq_nil_of_le (by simp [AtomSep.Pure.leBytes64_length]), List.nil_append,
+    List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
 
 theorem LibcxxVectorHeader.writeWord1_head (base : BitVec 64) (h : LibcxxVectorHeader)
     (newW1 : BitVec 64) (rest : List RWRegion) :
@@ -706,17 +710,17 @@ theorem LibcxxVectorHeader.writeWord1_head (base : BitVec 64) (h : LibcxxVectorH
     some ((base, libcxxVectorHeaderCodec.encode { h with endPtr := newW1 }) :: rest) := by
   unfold writeRWRegions libcxxVectorHeaderCodec StructCodec.ofBytes writeOptSlice
   have h8 : (base + 0x8#64 - base).toNat = 8 := by bv_omega
-  simp only [h8, Carbon.Pure.leBytes64_length, List.length_map, List.length_append,
+  simp only [h8, AtomSep.Pure.leBytes64_length, List.length_map, List.length_append,
     show decide (8 + 8 ≤ 8 + 8 + 8) = true from rfl, ↓reduceIte]
   rw [← List.map_take, ← List.map_drop, ← List.map_append, ← List.map_append]
   have ht : (Arm64.leBytes64 h.beginPtr ++ Arm64.leBytes64 h.endPtr ++ Arm64.leBytes64 h.capPtr).take
       8 = Arm64.leBytes64 h.beginPtr := by
-    rw [List.append_assoc, List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-      List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+    rw [List.append_assoc, List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+      List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
   have hd : (Arm64.leBytes64 h.beginPtr ++ Arm64.leBytes64 h.endPtr ++ Arm64.leBytes64 h.capPtr).drop
       (8 + 8) = Arm64.leBytes64 h.capPtr := by
-    rw [List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-      List.drop_eq_nil_of_le (by simp [Carbon.Pure.leBytes64_length]), List.nil_append]
+    rw [List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+      List.drop_eq_nil_of_le (by simp [AtomSep.Pure.leBytes64_length]), List.nil_append]
   rw [ht, hd]
 
 theorem LibcxxVectorHeader.writeWord2_head (base : BitVec 64) (h : LibcxxVectorHeader)
@@ -726,15 +730,15 @@ theorem LibcxxVectorHeader.writeWord2_head (base : BitVec 64) (h : LibcxxVectorH
     some ((base, libcxxVectorHeaderCodec.encode { h with capPtr := newW2 }) :: rest) := by
   unfold writeRWRegions libcxxVectorHeaderCodec StructCodec.ofBytes writeOptSlice
   have h16 : (base + 0x10#64 - base).toNat = 16 := by bv_omega
-  simp only [h16, Carbon.Pure.leBytes64_length, List.length_map, List.length_append,
+  simp only [h16, AtomSep.Pure.leBytes64_length, List.length_map, List.length_append,
     show decide (16 + 8 ≤ 8 + 8 + 8) = true from rfl, ↓reduceIte]
   rw [← List.map_take, ← List.map_drop, ← List.map_append, ← List.map_append]
   have ht : (Arm64.leBytes64 h.beginPtr ++ Arm64.leBytes64 h.endPtr ++ Arm64.leBytes64 h.capPtr).take
       16 = Arm64.leBytes64 h.beginPtr ++ Arm64.leBytes64 h.endPtr := by
-    rw [List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-      List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+    rw [List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+      List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
   have hd : (Arm64.leBytes64 h.beginPtr ++ Arm64.leBytes64 h.endPtr ++ Arm64.leBytes64 h.capPtr).drop
-      (16 + 8) = [] := List.drop_eq_nil_of_le (by simp [Carbon.Pure.leBytes64_length])
+      (16 + 8) = [] := List.drop_eq_nil_of_le (by simp [AtomSep.Pure.leBytes64_length])
   rw [ht, hd, List.append_nil]
 
 theorem LibcxxVectorHeader.miss_head (base addr : BitVec 64) (h : LibcxxVectorHeader)
@@ -745,7 +749,7 @@ theorem LibcxxVectorHeader.miss_head (base addr : BitVec 64) (h : LibcxxVectorHe
       ((Arm64.leBytes64 h.beginPtr ++ Arm64.leBytes64 h.endPtr ++ Arm64.leBytes64 h.capPtr).map
         some).length) := by
     have hw : 1 ≤ w.bytes := by cases w <;> decide
-    simp only [List.length_map, List.length_append, Carbon.Pure.leBytes64_length]
+    simp only [List.length_map, List.length_append, AtomSep.Pure.leBytes64_length]
     omega
   simp only [decide_eq_false hgt]; rfl
 

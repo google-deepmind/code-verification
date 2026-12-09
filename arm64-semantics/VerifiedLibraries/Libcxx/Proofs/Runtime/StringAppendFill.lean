@@ -43,7 +43,7 @@ public section
 
 namespace VerifiedLibraries.Libcxx
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.CxxAbi VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 /-! ## 1. Growth Budget Guard & Return-Value Specification -/
@@ -76,17 +76,7 @@ open VerifiedLibraries.CxxAbi VerifiedLibraries.Mallocng VerifiedLibraries.MuslR
     LibcxxStringAt block rb.x0 (bs ++ List.replicate rb.x1.toNat (rb.x2.truncate 8)) ∗
     heapPost
 
-@[simp] theorem libcxxStringAppendFillRetSpec_frameX16 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
-    (countGuard : Nat → Prop) (stackNeed : Nat) :
-    (libcxxStringAppendFillRetSpec heapPre heapPost block bs countGuard stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringAppendFillRetSpec_frameX30 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
-    (countGuard : Nat → Prop) (stackNeed : Nat) :
-    (libcxxStringAppendFillRetSpec heapPre heapPost block bs countGuard stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringAppendFillRetSpec
 
 /-! ## 2. Internal BitVec, Capacity, & Separation-Logic Helpers -/
 
@@ -331,14 +321,14 @@ private theorem sso_parts_eq_three_u64 {strPtr : BitVec 64} {bs slack : List (Bi
         Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoAll24 bs slack) 16) := by
       have h0 : Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoAll24 bs slack) 0) =
           (ssoAll24 bs slack).take 8 := by
-        rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega)]
+        rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)]
         simp
       have h8 : Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoAll24 bs slack) 8) =
           ((ssoAll24 bs slack).drop 8).take 8 := by
-        rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega)]
+        rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)]
       have h16 : Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoAll24 bs slack) 16) =
           ((ssoAll24 bs slack).drop 16).take 8 := by
-        rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega)]
+        rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)]
       rw [h0, h8, h16]
       have hd16 : ((ssoAll24 bs slack).drop 16).take 8 = (ssoAll24 bs slack).drop 16 := by
         apply List.take_of_length_le
@@ -373,7 +363,7 @@ private theorem sso_w0_extract8 {bs slack : List (BitVec 8)}
   have hall_len : (ssoAll24 bs slack).length = 24 := ssoAll24_length hlen hslack
   have hle : Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoAll24 bs slack) 0) =
       (ssoAll24 bs slack).take 8 := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega)]
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)]
     simp
   have h0 : (Arm64.leBytes64 (Arm64.word64OfBytesLE (ssoAll24 bs slack) 0))[0]'(by simp) =
       ((ssoAll24 bs slack).take 8)[0]'(by simp [hall_len]) := by

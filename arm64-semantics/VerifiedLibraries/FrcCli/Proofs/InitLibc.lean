@@ -31,9 +31,9 @@ namespace VerifiedLibraries.FrcCli
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
-open Carbon.Process
+open AtomSep
+open AtomSep.ObjLink
+open AtomSep.Process
 
 /-! ## 1. Placement, Context, Globals, & `frcInitLibcSpec` -/
 
@@ -131,17 +131,7 @@ def frcInitLibcSpec (pl : LinkPlacement) (sp0 : BitVec 64) (inputs : ProcessInpu
       0#8 ∗
     FrcInitLibcGlobalsPost pl
 
-theorem frcInitLibcSpec_frameX16 (pl : LinkPlacement) (sp0 : BitVec 64) (inputs : ProcessInputs)
-    (phdrAddr : BitVec 64) (phnum : Nat) (entryAddr : BitVec 64)
-    (phdrBytes : List (BitVec 8)) (oldTp : BitVec 64) :
-    (frcInitLibcSpec pl sp0 inputs phdrAddr phnum entryAddr phdrBytes oldTp).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem frcInitLibcSpec_frameX30 (pl : LinkPlacement) (sp0 : BitVec 64) (inputs : ProcessInputs)
-    (phdrAddr : BitVec 64) (phnum : Nat) (entryAddr : BitVec 64)
-    (phdrBytes : List (BitVec 8)) (oldTp : BitVec 64) :
-    (frcInitLibcSpec pl sp0 inputs phdrAddr phnum entryAddr phdrBytes oldTp).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames frcInitLibcSpec
 
 /-! ## 2. Assembling `MallocngLibcAuxvCtx` from `ExecveStackLayout` & `LibcPostInitCtx` -/
 
@@ -152,7 +142,7 @@ private theorem encodeAuxvPairs_length (pairs : List (BitVec 64 × BitVec 64)) :
   | cons p ps ih =>
     rcases p with ⟨k, v⟩
     simp only [VerifiedLibraries.MuslRust.encodeAuxvPairs, List.length_append,
-      Carbon.Pure.leBytes64_length, ih, List.length_cons]
+      AtomSep.Pure.leBytes64_length, ih, List.length_cons]
     omega
 
 private theorem execveAuxvPtr_bound {sp0 : BitVec 64} {inputs : ProcessInputs}
@@ -214,7 +204,7 @@ private theorem execveStackLayout_encodeAuxvPairs_drop {sp0 : BitVec 64} {inputs
         (auxvPtr + BitVec.ofNat 64 (16 * pairs.length)) +
           BitVec.ofNat 64 (leBytes64 0#64).length =
           auxvPtr + BitVec.ofNat 64 (16 * pairs.length + 8) := by
-      rw [Carbon.Pure.leBytes64_length, BitVec.add_assoc, ← BitVec.ofNat_add]
+      rw [AtomSep.Pure.leBytes64_length, BitVec.add_assoc, ← BitVec.ofNat_add]
     rw [ptsTo_append (by decide), haddr]
     exact hnull
   | succ rem' ih =>
@@ -233,10 +223,10 @@ private theorem execveStackLayout_encodeAuxvPairs_drop {sp0 : BitVec 64} {inputs
     have haddr8 :
         (auxvPtr + BitVec.ofNat 64 (16 * k)) + BitVec.ofNat 64 (leBytes64 tag).length =
           auxvPtr + BitVec.ofNat 64 (16 * k + 8) := by
-      rw [Carbon.Pure.leBytes64_length, BitVec.add_assoc, ← BitVec.ofNat_add]
+      rw [AtomSep.Pure.leBytes64_length, BitVec.add_assoc, ← BitVec.ofNat_add]
     have hp16 :
         E ⊢ ptsTo (auxvPtr + BitVec.ofNat 64 (16 * k)) .discarded (leBytes64 tag ++ leBytes64 val) := by
-      rw [ptsTo_append (by rw [Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes64_length]; decide),
+      rw [ptsTo_append (by rw [AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes64_length]; decide),
         haddr8]
       exact hentry
     have htail := ih (k + 1) (by omega)
@@ -246,7 +236,7 @@ private theorem execveStackLayout_encodeAuxvPairs_drop {sp0 : BitVec 64} {inputs
             (VerifiedLibraries.MuslRust.encodeAuxvPairs (pairs.drop (k + 1))) :=
       Entails.trans (sepAnd_intro hp16 htail) (Entails.of_eq (pers_and_eq_sepConj _ _))
     have h16_len : (leBytes64 tag ++ leBytes64 val).length = 16 := by
-      rw [List.length_append, Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes64_length]
+      rw [List.length_append, AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes64_length]
     have haddr16 :
         (auxvPtr + BitVec.ofNat 64 (16 * k)) +
           BitVec.ofNat 64 (leBytes64 tag ++ leBytes64 val).length =
@@ -366,7 +356,7 @@ private theorem pure_scanAuxvPairs_init_eq_process (pairs : List (BitVec 64 × B
     (tag : BitVec 64) (htag : tag.toNat < VerifiedLibraries.Musl.Pure.auxCnt) :
     (VerifiedLibraries.Musl.Pure.scanAuxvPairs pairs
       VerifiedLibraries.Musl.Pure.initAuxTable)[tag.toNat]'(by simp [htag]) =
-      Carbon.Process.scanAuxvPairs pairs tag := by
+      AtomSep.Process.scanAuxvPairs pairs tag := by
   rw [pure_scanAuxvPairs_eq_foldl pairs VerifiedLibraries.Musl.Pure.initAuxTable tag
     VerifiedLibraries.Musl.Pure.initAuxTable_length htag]
   have hz : VerifiedLibraries.Musl.Pure.initAuxTable[tag.toNat]'(by simp [htag]) = 0#64 := by
@@ -478,11 +468,11 @@ private theorem init_libc_tail_at_0xd4
     (hsys_len : sysinfoBs.length = sysinfoAtom.size)
     (hpf_len : progFullBs.length = progname_fullAtom.size)
     (hp_len : progBs.length = prognameAtom.size) (hlibc_len : libcBs.length = libcAtom.size)
-    (hlibc2 : Carbon.Pure.readSlice libcBs 2 2 = [0#8, 0#8])
-    (hlibc8 : Carbon.Pure.readSlice libcBs 8 8 = leBytes64 (execveAuxvPtr sp0 inputs))
-    (hlibc16 : Carbon.Pure.readSlice libcBs 0x10 8 = leBytes64 0#64)
-    (hlibc40 : Carbon.Pure.readSlice libcBs 0x28 8 = leBytes64 0#64)
-    (hlibc48 : Carbon.Pure.readSlice libcBs 0x30 8 = leBytes64 4096#64) :
+    (hlibc2 : AtomSep.Pure.readSlice libcBs 2 2 = [0#8, 0#8])
+    (hlibc8 : AtomSep.Pure.readSlice libcBs 8 8 = leBytes64 (execveAuxvPtr sp0 inputs))
+    (hlibc16 : AtomSep.Pure.readSlice libcBs 0x10 8 = leBytes64 0#64)
+    (hlibc40 : AtomSep.Pure.readSlice libcBs 0x28 8 = leBytes64 0#64)
+    (hlibc48 : AtomSep.Pure.readSlice libcBs 0x30 8 = leBytes64 4096#64) :
     let sp' := rb0.sp - 0x180#64
     Reaches onExit (pl.atomAddr init_libcAtom.id + 0xd4#64)
       ((CodeAtomLoaded init_libcAtom pl ∗ calleeCtx) ∗ regsOwn rb ∗ StackBelow sp' 64 ∗
@@ -535,8 +525,8 @@ private theorem init_libc_tail_at_0xd4
       (∀ i < (BitVec.ofNat 64 phnum).toNat, word32OfBytesLE phdrBytes (56 * i) ≠ 7#32) ∧
       (pl.atomAddr builtin_tlsAtom.id).toNat + VerifiedLibraries.Musl.Pure.builtinTlsBytes ≤ 2 ^ 64 ∧
       stackSzBs.length = default_stacksizeAtom.size ∧ libcBs.length = libcAtom.size ∧
-      Carbon.Pure.readSlice libcBs 0x10 8 = leBytes64 0#64 ∧
-      Carbon.Pure.readSlice libcBs 0x28 8 = leBytes64 0#64 ∧
+      AtomSep.Pure.readSlice libcBs 0x10 8 = leBytes64 0#64 ∧
+      AtomSep.Pure.readSlice libcBs 0x28 8 = leBytes64 0#64 ∧
       sysinfoBs.length = sysinfoAtom.size := by
     refine ⟨by omega, haux_bnd, hw24, hw32, hw40, ?_, ?_, ?_, hpl.builtin_tls_bound,
       hstack_len, hlibc_len, hlibc16, hlibc40, hsys_len⟩
@@ -544,7 +534,7 @@ private theorem init_libc_tail_at_0xd4
     · rw [hphnum_toNat]; exact hphdr_bound
     · rw [hphnum_toNat]; exact hno_tls
   sym_call htls; sym_step; sym_call hssp; sym_steps 2
-  rw [show Carbon.Pure.readSlice (tblFinal.flatMap leBytes64) 88 16 =
+  rw [show AtomSep.Pure.readSlice (tblFinal.flatMap leBytes64) 88 16 =
       leBytes64 (tblFinal[11]'(by rw [htbl_len]; decide)) ++
         leBytes64 (tblFinal[12]'(by rw [htbl_len]; decide)) from
       VerifiedLibraries.MuslRust.InitLibcInternal.readSlice16_flatMap_leBytes64 tblFinal 11
@@ -552,7 +542,7 @@ private theorem init_libc_tail_at_0xd4
     word64OfBytesLE_append_leBytes64_zero, word64OfBytesLE_append_leBytes64_eight,
     word64OfBytesLE_leBytes64, htbl_uid]
   sym_steps 3
-  rw [show Carbon.Pure.readSlice (tblFinal.flatMap leBytes64) 104 16 =
+  rw [show AtomSep.Pure.readSlice (tblFinal.flatMap leBytes64) 104 16 =
       leBytes64 (tblFinal[13]'(by rw [htbl_len]; decide)) ++
         leBytes64 (tblFinal[14]'(by rw [htbl_len]; decide)) from
       VerifiedLibraries.MuslRust.InitLibcInternal.readSlice16_flatMap_leBytes64 tblFinal 13
@@ -560,39 +550,39 @@ private theorem init_libc_tail_at_0xd4
     word64OfBytesLE_append_leBytes64_zero, word64OfBytesLE_append_leBytes64_eight,
     word64OfBytesLE_leBytes64, htbl_gid]
   sym_steps 2
-  rw [show Carbon.Pure.readSlice (tblFinal.flatMap leBytes64) 184 8 =
+  rw [show AtomSep.Pure.readSlice (tblFinal.flatMap leBytes64) 184 8 =
       leBytes64 (tblFinal[23]'(by rw [htbl_len]; decide)) from
       VerifiedLibraries.MuslRust.InitLibcInternal.readSlice_flatMap_leBytes64 tblFinal 23
         (by rw [htbl_len]; decide),
     word64OfBytesLE_leBytes64, htbl_sec]
   sym_steps 4; dsimp only [sp']; sym_stack_free; rw [BitVec.sub_add_cancel]
-  let libcMid := Carbon.Pure.writeSlice libcBs 0x18 (leBytes64 0xe0#64 ++ leBytes64 8#64)
-  let libcOut := Carbon.Pure.writeSlice libcMid 0 [1#8]
+  let libcMid := AtomSep.Pure.writeSlice libcBs 0x18 (leBytes64 0xe0#64 ++ leBytes64 8#64)
+  let libcOut := AtomSep.Pure.writeSlice libcMid 0 [1#8]
   have hcsz : libcAtom.size = 104 := rfl
   have hmid_w : 0x18 + (leBytes64 0xe0#64 ++ leBytes64 8#64).length ≤ libcBs.length := by
-    rw [List.length_append, Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes64_length,
+    rw [List.length_append, AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes64_length,
       hlibc_len, hcsz]; decide
   have hmid_len : libcMid.length = 104 := by
     dsimp only [libcMid]
-    rw [Carbon.Pure.writeSlice_length hmid_w, hlibc_len, hcsz]
+    rw [AtomSep.Pure.writeSlice_length hmid_w, hlibc_len, hcsz]
   have hout_w : 0 + ([1#8] : List (BitVec 8)).length ≤ libcMid.length := by
     rw [hmid_len]; decide
   have hout_len : libcOut.length = 104 := by
     dsimp only [libcOut]
-    rw [Carbon.Pure.writeSlice_length hout_w, hmid_len]
-  have hout2 : Carbon.Pure.readSlice libcOut 2 2 = [0#8, 0#8] := by
+    rw [AtomSep.Pure.writeSlice_length hout_w, hmid_len]
+  have hout2 : AtomSep.Pure.readSlice libcOut 2 2 = [0#8, 0#8] := by
     dsimp only [libcOut, libcMid]
-    rw [Carbon.Pure.readSlice_writeSlice_disjoint hout_w (Or.inr (by decide)),
-      Carbon.Pure.readSlice_writeSlice_disjoint hmid_w (Or.inl (by decide)), hlibc2]
-  have hout8 : Carbon.Pure.readSlice libcOut 8 8 = leBytes64 (execveAuxvPtr sp0 inputs) := by
+    rw [AtomSep.Pure.readSlice_writeSlice_disjoint hout_w (Or.inr (by decide)),
+      AtomSep.Pure.readSlice_writeSlice_disjoint hmid_w (Or.inl (by decide)), hlibc2]
+  have hout8 : AtomSep.Pure.readSlice libcOut 8 8 = leBytes64 (execveAuxvPtr sp0 inputs) := by
     dsimp only [libcOut, libcMid]
-    rw [Carbon.Pure.readSlice_writeSlice_disjoint hout_w (Or.inr (by decide)),
-      Carbon.Pure.readSlice_writeSlice_disjoint hmid_w (Or.inl (by decide)), hlibc8]
-  have hout48 : Carbon.Pure.readSlice libcOut 0x30 8 = leBytes64 4096#64 := by
+    rw [AtomSep.Pure.readSlice_writeSlice_disjoint hout_w (Or.inr (by decide)),
+      AtomSep.Pure.readSlice_writeSlice_disjoint hmid_w (Or.inl (by decide)), hlibc8]
+  have hout48 : AtomSep.Pure.readSlice libcOut 0x30 8 = leBytes64 4096#64 := by
     dsimp only [libcOut, libcMid]
-    rw [Carbon.Pure.readSlice_writeSlice_disjoint hout_w (Or.inr (by decide)),
-      Carbon.Pure.readSlice_writeSlice_disjoint hmid_w
-        (Or.inr (by rw [List.length_append, Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes64_length]; decide)),
+    rw [AtomSep.Pure.readSlice_writeSlice_disjoint hout_w (Or.inr (by decide)),
+      AtomSep.Pure.readSlice_writeSlice_disjoint hmid_w
+        (Or.inr (by rw [List.length_append, AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes64_length]; decide)),
       hlibc48]
   sym_ret
   have hfreeze :
@@ -659,7 +649,7 @@ private theorem init_libc_basename_loop
     · sym_step; apply VerifiedLibraries.MuslRust.InitLibcInternal.with_cur_regs; intro rb1
       refine Reaches.mono_pre ?_
         (ih rb1 (curPtr + 1#64) (leBytes64 (curPtr + 1#64))
-          (framePreserved_of_mk hf) rfl rfl hnn' (Carbon.Pure.leBytes64_length _)); sep_cancel
+          (framePreserved_of_mk hf) rfl rfl hnn' (AtomSep.Pure.leBytes64_length _)); sep_cancel
     · sym_branch hzero
       · apply VerifiedLibraries.MuslRust.InitLibcInternal.with_cur_regs; intro rb1
         refine Reaches.mono_pre ?_
@@ -697,10 +687,10 @@ private theorem init_libc_at_0x88
     (hsys_len : sysinfoBs.length = sysinfoAtom.size)
     (hpf_len : progFullBs.length = progname_fullAtom.size)
     (hp_len : progBs.length = prognameAtom.size) (hlibc_len : libcBs.length = libcAtom.size)
-    (hlibc2 : Carbon.Pure.readSlice libcBs 2 2 = [0#8, 0#8])
-    (hlibc8 : Carbon.Pure.readSlice libcBs 8 8 = leBytes64 (execveAuxvPtr sp0 inputs))
-    (hlibc16 : Carbon.Pure.readSlice libcBs 0x10 8 = leBytes64 0#64)
-    (hlibc40 : Carbon.Pure.readSlice libcBs 0x28 8 = leBytes64 0#64) :
+    (hlibc2 : AtomSep.Pure.readSlice libcBs 2 2 = [0#8, 0#8])
+    (hlibc8 : AtomSep.Pure.readSlice libcBs 8 8 = leBytes64 (execveAuxvPtr sp0 inputs))
+    (hlibc16 : AtomSep.Pure.readSlice libcBs 0x10 8 = leBytes64 0#64)
+    (hlibc40 : AtomSep.Pure.readSlice libcBs 0x28 8 = leBytes64 0#64) :
     let sp' := rb0.sp - 0x180#64
     Reaches onExit (pl.atomAddr init_libcAtom.id + 0x88#64)
       ((CodeAtomLoaded init_libcAtom pl ∗ calleeCtx) ∗ regsOwn rb ∗ StackBelow sp' 64 ∗
@@ -730,38 +720,38 @@ private theorem init_libc_at_0x88
     (by sep_cancel) ExecveStackLayout.argv0_cstr_ptsTo fun s0 => ?_
   rw [sepConj_assoc]; refine Reaches.pure_left fun ⟨_, hnn, hbase_nz⟩ => ?_
   have _hbase_beq : (execveArgvStrBase inputs == 0#64) = false := beq_eq_false_iff_ne.mpr hbase_nz
-  have hrb_sp : rb = { rb with sp := sp' } := by rw [Carbon.MachineRegs.eta_eq rb, hsp_eq]
+  have hrb_sp : rb = { rb with sp := sp' } := by rw [AtomSep.MachineRegs.eta_eq rb, hsp_eq]
   have hf' : FrcInitLibcFramePreserved rb0 { rb with sp := sp' } := hrb_sp ▸ hf
   rw [hrb_sp, hx19]; sym_steps 3
-  rw [show Carbon.Pure.readSlice (tblFinal.flatMap leBytes64) 48 8 =
+  rw [show AtomSep.Pure.readSlice (tblFinal.flatMap leBytes64) 48 8 =
       leBytes64 (tblFinal[6]'(by rw [htbl_len]; decide)) from
       VerifiedLibraries.MuslRust.InitLibcInternal.readSlice_flatMap_leBytes64 tblFinal 6
         (by rw [htbl_len]; decide),
     word64OfBytesLE_leBytes64, htbl6]
   sym_steps 10
-  let libcBs' := Carbon.Pure.writeSlice libcBs 48 (leBytes64 4096#64)
+  let libcBs' := AtomSep.Pure.writeSlice libcBs 48 (leBytes64 4096#64)
   have hcsz : libcAtom.size = 104 := rfl
   have hw48 : 48 + (leBytes64 4096#64).length ≤ libcBs.length := by
-    rw [Carbon.Pure.leBytes64_length, hlibc_len, hcsz]; decide
+    rw [AtomSep.Pure.leBytes64_length, hlibc_len, hcsz]; decide
   have hlibc'_len : libcBs'.length = libcAtom.size := by
     dsimp only [libcBs']
-    rw [Carbon.Pure.writeSlice_length hw48, hlibc_len]
-  have hlibc'2 : Carbon.Pure.readSlice libcBs' 2 2 = [0#8, 0#8] := by
+    rw [AtomSep.Pure.writeSlice_length hw48, hlibc_len]
+  have hlibc'2 : AtomSep.Pure.readSlice libcBs' 2 2 = [0#8, 0#8] := by
     dsimp only [libcBs']
-    rw [Carbon.Pure.readSlice_writeSlice_disjoint hw48 (Or.inl (by decide)), hlibc2]
-  have hlibc'8 : Carbon.Pure.readSlice libcBs' 8 8 = leBytes64 (execveAuxvPtr sp0 inputs) := by
+    rw [AtomSep.Pure.readSlice_writeSlice_disjoint hw48 (Or.inl (by decide)), hlibc2]
+  have hlibc'8 : AtomSep.Pure.readSlice libcBs' 8 8 = leBytes64 (execveAuxvPtr sp0 inputs) := by
     dsimp only [libcBs']
-    rw [Carbon.Pure.readSlice_writeSlice_disjoint hw48 (Or.inl (by decide)), hlibc8]
-  have hlibc'16 : Carbon.Pure.readSlice libcBs' 0x10 8 = leBytes64 0#64 := by
+    rw [AtomSep.Pure.readSlice_writeSlice_disjoint hw48 (Or.inl (by decide)), hlibc8]
+  have hlibc'16 : AtomSep.Pure.readSlice libcBs' 0x10 8 = leBytes64 0#64 := by
     dsimp only [libcBs']
-    rw [Carbon.Pure.readSlice_writeSlice_disjoint hw48 (Or.inl (by decide)), hlibc16]
-  have hlibc'40 : Carbon.Pure.readSlice libcBs' 0x28 8 = leBytes64 0#64 := by
+    rw [AtomSep.Pure.readSlice_writeSlice_disjoint hw48 (Or.inl (by decide)), hlibc16]
+  have hlibc'40 : AtomSep.Pure.readSlice libcBs' 0x28 8 = leBytes64 0#64 := by
     dsimp only [libcBs']
-    rw [Carbon.Pure.readSlice_writeSlice_disjoint hw48 (Or.inl (by decide)), hlibc40]
-  have hlibc'48 : Carbon.Pure.readSlice libcBs' 0x30 8 = leBytes64 4096#64 := by
+    rw [AtomSep.Pure.readSlice_writeSlice_disjoint hw48 (Or.inl (by decide)), hlibc40]
+  have hlibc'48 : AtomSep.Pure.readSlice libcBs' 0x30 8 = leBytes64 4096#64 := by
     dsimp only [libcBs']
-    have h8 : (leBytes64 4096#64).length = 8 := Carbon.Pure.leBytes64_length _
-    simpa [h8] using Carbon.Pure.readSlice_writeSlice_same hw48
+    have h8 : (leBytes64 4096#64).length = 8 := AtomSep.Pure.leBytes64_length _
+    simpa [h8] using AtomSep.Pure.readSlice_writeSlice_same hw48
   apply VerifiedLibraries.MuslRust.InitLibcInternal.with_cur_regs; intro rb_c0
   refine Reaches.mono_pre ?_
     (init_libc_basename_loop onExit pl calleeCtx
@@ -778,7 +768,7 @@ private theorem init_libc_at_0x88
         ptsTo (pl.symAddr "__libc") .full libcBs' ∗ BssDataAtomInit main_tlsAtom pl ∗
         BssDataAtomInit builtin_tlsAtom pl ∗ tpidrOwn .full oldTp)
       rb0 s0 rb_c0 (execveArgvStrBase inputs) (leBytes64 (execveArgvStrBase inputs)) _
-      (framePreserved_of_mk hf') rfl rfl hnn (Carbon.Pure.leBytes64_length _)
+      (framePreserved_of_mk hf') rfl rfl hnn (AtomSep.Pure.leBytes64_length _)
       (fun rb_d4 progBs_out hf_d4 hp_out =>
         Reaches.mono_pre (by sep_cancel)
           (init_libc_tail_at_0xd4 onExit pl calleeCtx rb0 rb_d4 sp0 inputs phdrAddr phnum entryAddr
@@ -786,7 +776,7 @@ private theorem init_libc_at_0x88
             (leBytes64 (execveArgvStrBase inputs)) progBs_out libcBs' hpl (htls libcBs') hssp
             hsp0 hsp_bound hf_d4 hphnum_lt hphdr_len hphdr_bound hno_tls htbl_len htbl3 htbl4 htbl5
             htbl_uid htbl_gid htbl_sec hstack_len henv_len hhw_len hsys_len
-            (Carbon.Pure.leBytes64_length _) hp_out hlibc'_len
+            (AtomSep.Pure.leBytes64_length _) hp_out hlibc'_len
             hlibc'2 hlibc'8 hlibc'16 hlibc'40 hlibc'48))); sep_cancel
 
 private theorem init_libc_at_0x60
@@ -820,10 +810,10 @@ private theorem init_libc_at_0x60
     (hsys_len : sysinfoBs.length = sysinfoAtom.size)
     (hpf_len : progFullBs.length = progname_fullAtom.size)
     (hp_len : progBs.length = prognameAtom.size) (hlibc_len : libcBs.length = libcAtom.size)
-    (hlibc2 : Carbon.Pure.readSlice libcBs 2 2 = [0#8, 0#8])
-    (hlibc8 : Carbon.Pure.readSlice libcBs 8 8 = leBytes64 (execveAuxvPtr sp0 inputs))
-    (hlibc16 : Carbon.Pure.readSlice libcBs 0x10 8 = leBytes64 0#64)
-    (hlibc40 : Carbon.Pure.readSlice libcBs 0x28 8 = leBytes64 0#64) :
+    (hlibc2 : AtomSep.Pure.readSlice libcBs 2 2 = [0#8, 0#8])
+    (hlibc8 : AtomSep.Pure.readSlice libcBs 8 8 = leBytes64 (execveAuxvPtr sp0 inputs))
+    (hlibc16 : AtomSep.Pure.readSlice libcBs 0x10 8 = leBytes64 0#64)
+    (hlibc40 : AtomSep.Pure.readSlice libcBs 0x28 8 = leBytes64 0#64) :
     let sp' := rb0.sp - 0x180#64
     Reaches onExit (pl.atomAddr init_libcAtom.id + 0x60#64)
       ((CodeAtomLoaded init_libcAtom pl ∗ calleeCtx) ∗ regsOwn rb ∗ StackBelow sp' 64 ∗
@@ -848,7 +838,7 @@ private theorem init_libc_at_0x60
     rw [VerifiedLibraries.MuslRust.InitLibcInternal.flatMap_leBytes64_length, htbl_len]; rfl
   have _ : hwcapBs.length = 8 := hhw_len
   have _ : sysinfoBs.length = 8 := hsys_len
-  have hrb_sp : rb = { rb with sp := sp' } := by rw [Carbon.MachineRegs.eta_eq rb, hsp_eq]
+  have hrb_sp : rb = { rb with sp := sp' } := by rw [AtomSep.MachineRegs.eta_eq rb, hsp_eq]
   have hf' : FrcInitLibcFramePreserved rb0 { rb with sp := sp' } := hrb_sp ▸ hf
   rw [hrb_sp]; sym_steps 4; sym_branch _hsys
   · apply VerifiedLibraries.MuslRust.InitLibcInternal.with_cur_regs; intro rb_88
@@ -857,7 +847,7 @@ private theorem init_libc_at_0x60
         phdrBytes oldTp tblFinal stackSzBs environBs _ sysinfoBs progFullBs progBs libcBs
         hpl (fun libcBs' => htls libcBs' sysinfoBs) hssp hsp0 hsp_bound (framePreserved_of_mk hf')
         hx19 hphnum_lt hphdr_len hphdr_bound hno_tls htbl_len htbl3 htbl4 htbl5 htbl6 htbl_uid
-        htbl_gid htbl_sec hstack_len henv_len (Carbon.Pure.leBytes64_length _) hsys_len
+        htbl_gid htbl_sec hstack_len henv_len (AtomSep.Pure.leBytes64_length _) hsys_len
         hpf_len hp_len hlibc_len hlibc2 hlibc8 hlibc16 hlibc40)
   · sym_steps 3; apply VerifiedLibraries.MuslRust.InitLibcInternal.with_cur_regs; intro rb_88
     refine Reaches.mono_pre (by sep_cancel)
@@ -865,8 +855,8 @@ private theorem init_libc_at_0x60
         phdrBytes oldTp tblFinal stackSzBs environBs _ _ progFullBs progBs libcBs
         hpl (fun libcBs' => htls libcBs' _) hssp hsp0 hsp_bound (framePreserved_of_mk hf') hx19
         hphnum_lt hphdr_len hphdr_bound hno_tls htbl_len htbl3 htbl4 htbl5 htbl6 htbl_uid htbl_gid
-        htbl_sec hstack_len henv_len (Carbon.Pure.leBytes64_length _)
-        (Carbon.Pure.leBytes64_length _) hpf_len hp_len hlibc_len hlibc2 hlibc8 hlibc16 hlibc40)
+        htbl_sec hstack_len henv_len (AtomSep.Pure.leBytes64_length _)
+        (AtomSep.Pure.leBytes64_length _) hpf_len hp_len hlibc_len hlibc2 hlibc8 hlibc16 hlibc40)
 
 private theorem aux_table_slots_of_valid {inputs : ProcessInputs}
     (phdrAddr : BitVec 64) (phnum : Nat) (entryAddr : BitVec 64) (hv : inputs.Valid) :
@@ -882,12 +872,12 @@ private theorem aux_table_slots_of_valid {inputs : ProcessInputs}
     tbl[13]'(by simp [tbl]; decide) = tbl[14]'(by simp [tbl]; decide) ∧
     tbl[23]'(by simp [tbl]; decide) = 0#64 := by
   intro pairs tbl
-  have hscan := Carbon.Process.scanAuxvPairs_execveAuxvEntries phdrAddr 56 phnum entryAddr hv.2.1.1
+  have hscan := AtomSep.Process.scanAuxvPairs_execveAuxvEntries phdrAddr 56 phnum entryAddr hv.2.1.1
   dsimp only at hscan
   rcases hscan with ⟨_, h3, h4, h5, h6, _, _, _, h11, h12, h13, h14, _, _, _, h23, _, _, _, _,
     huid_eq, hgid_eq, _⟩
   have heq : ∀ (tag : BitVec 64) (htag : tag.toNat < VerifiedLibraries.Musl.Pure.auxCnt),
-      tbl[tag.toNat]'(by simp [tbl, htag]) = Carbon.Process.scanAuxvPairs pairs tag :=
+      tbl[tag.toNat]'(by simp [tbl, htag]) = AtomSep.Process.scanAuxvPairs pairs tag :=
     fun tag htag => pure_scanAuxvPairs_init_eq_process pairs tag htag
   refine ⟨by simp [tbl], (heq 3#64 (by decide)).trans h3, (heq 4#64 (by decide)).trans h4,
     (heq 5#64 (by decide)).trans h5, (heq 6#64 (by decide)).trans h6,
@@ -954,7 +944,7 @@ private theorem init_libc_auxv_step_body
           ptsTo (sp' + 0x30#64) .full ((tbl.flatMap leBytes64).take (8 * e.1.toNat)) ∗
           ptsTo ((sp' + 0x30#64) + BitVec.ofNat 64 (8 * e.1.toNat + 8)) .full
             ((tbl.flatMap leBytes64).drop (8 * e.1.toNat + 8))) := by
-      rw [Carbon.ptsTo_split_slice (base := sp' + 0x30#64) hbnd_off hlen_64,
+      rw [AtomSep.ptsTo_split_slice (base := sp' + 0x30#64) hbnd_off hlen_64,
         VerifiedLibraries.MuslRust.InitLibcInternal.readSlice_flatMap_leBytes64 tbl e.1.toNat
           (htbl_len ▸ hlt),
         ← bv_shiftLeft3_eq_ofNat_mul8 hlt, sepConj_left_comm]
@@ -969,10 +959,10 @@ private theorem init_libc_auxv_step_body
         ptsTo (sp' + 0x30#64) .full
           ((VerifiedLibraries.Musl.Pure.updateAuxSlot tbl e.1 e.2).flatMap leBytes64) := by
       have hbnd_w : 8 * e.1.toNat + (leBytes64 e.2).length ≤ (tbl.flatMap leBytes64).length := by
-        rw [Carbon.Pure.leBytes64_length]; exact hbnd_off
-      have h1 := Carbon.ptsTo_writeSlice_recombine (base := sp' + 0x30#64) (dq := .full)
+        rw [AtomSep.Pure.leBytes64_length]; exact hbnd_off
+      have h1 := AtomSep.ptsTo_writeSlice_recombine (base := sp' + 0x30#64) (dq := .full)
         hbnd_w hlen_64
-      rw [Carbon.Pure.leBytes64_length] at h1
+      rw [AtomSep.Pure.leBytes64_length] at h1
       rw [sepConj_left_comm, bv_shiftLeft3_eq_ofNat_mul8 hlt, h1,
         VerifiedLibraries.MuslRust.InitLibcInternal.writeSlice_flatMap_leBytes64 tbl e.1.toNat e.2
           (htbl_len ▸ hlt),
@@ -1024,7 +1014,7 @@ private theorem init_libc_auxv_loop
     let rb_58' : MachineRegs :=
       { rb_58 with x20 := execveAuxvPtr sp0 inputs +
           BitVec.ofNat 64 (16 * (execveAuxvEntries inputs phdrAddr 56 phnum entryAddr).length) }
-    have hrb58 : rb_58 = rb_58' := by rw [Carbon.MachineRegs.eta_eq rb_58, hx20_end]
+    have hrb58 : rb_58 = rb_58' := by rw [AtomSep.MachineRegs.eta_eq rb_58, hx20_end]
     have hf58' : FrcInitLibcFramePreserved rb0 rb_58' := hrb58 ▸ hf_58
     rw [hrb58]; dsimp only [rb_58']; sym_steps 2
     apply VerifiedLibraries.MuslRust.InitLibcInternal.with_cur_regs; intro rb_60
@@ -1054,7 +1044,7 @@ private theorem init_libc_auxv_loop
     dsimp only [ptsToU64]
     let rb_58' : MachineRegs :=
       { rb_58 with x9 := sp' + 0x30#64, x20 := execveAuxvPtr sp0 inputs + BitVec.ofNat 64 (16 * (k + 1)) }
-    have hrb58 : rb_58 = rb_58' := by rw [Carbon.MachineRegs.eta_eq rb_58, hx9_58, hx20_58]
+    have hrb58 : rb_58 = rb_58' := by rw [AtomSep.MachineRegs.eta_eq rb_58, hx9_58, hx20_58]
     have hf58' : FrcInitLibcFramePreserved rb0 rb_58' := hrb58 ▸ hf_58
     rw [hrb58]; dsimp only [rb_58']; sym_step; sym_branch hnz
     · apply VerifiedLibraries.MuslRust.InitLibcInternal.with_cur_regs; intro rb_next
@@ -1115,7 +1105,7 @@ private theorem init_libc_envp_loop
     dsimp only [ptsToU64]
     have hrb : rb = { rb with
         x20 := execveEnvpPtr sp0 inputs + BitVec.ofNat 64 (8 * inputs.envp.length) } := by
-      rw [Carbon.MachineRegs.eta_eq rb, hx20, hj]
+      rw [AtomSep.MachineRegs.eta_eq rb, hx20, hj]
     have hf' : FrcInitLibcFramePreserved rb0 { rb with
         x20 := execveEnvpPtr sp0 inputs + BitVec.ofNat 64 (8 * inputs.envp.length) } := hrb ▸ hf
     rw [hrb]; sym_steps 2; apply VerifiedLibraries.MuslRust.InitLibcInternal.with_cur_regs; intro rb_34
@@ -1129,7 +1119,7 @@ private theorem init_libc_envp_loop
       (by sep_cancel) (ExecveStackLayout.envp_ptr_ptsTo hj) ?_
     dsimp only [ptsToU64]
     have hrb : rb = { rb with x20 := execveEnvpPtr sp0 inputs + BitVec.ofNat 64 (8 * j) } := by
-      rw [Carbon.MachineRegs.eta_eq rb, hx20]
+      rw [AtomSep.MachineRegs.eta_eq rb, hx20]
     have hf' : FrcInitLibcFramePreserved rb0 { rb with
         x20 := execveEnvpPtr sp0 inputs + BitVec.ofNat 64 (8 * j) } := hrb ▸ hf
     rw [hrb]; sym_step; sym_branch hnz
@@ -1257,7 +1247,7 @@ theorem frc_init_libc_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlace
     { rb_34 with x19 := execveArgvStrBase inputs, x20 := execveAuxvPtr sp0 inputs, sp := rb0.sp - 0x180#64 }
   have hrb34 : rb_34 = rb_34' := by
     unfold FrcInitLibcFramePreserved at hf_34
-    rw [Carbon.MachineRegs.eta_eq rb_34, hx19_34, hx20_34, hf_34.sp_eq]
+    rw [AtomSep.MachineRegs.eta_eq rb_34, hx19_34, hx20_34, hf_34.sp_eq]
   have hf_34' : FrcInitLibcFramePreserved rb0 rb_34' := hrb34 ▸ hf_34
   rw [hrb34]; dsimp only [rb_34']; sym_steps 2
   have hk0 : 0 < (execveAuxvEntries inputs phdrAddr 56 phnum entryAddr).length := by simp; omega
@@ -1268,29 +1258,29 @@ theorem frc_init_libc_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlace
   · exact absurd (beq_iff_eq.mp hz0)
       (execveAuxvEntries_tag_ne_zero phdrAddr 56 phnum entryAddr hv.2.1.1 _ (List.getElem_mem hk0))
   · sym_step; apply VerifiedLibraries.MuslRust.InitLibcInternal.with_cur_regs; intro rb_48
-    let libcBs0 := Carbon.Pure.writeSlice (List.replicate libcAtom.size 0#8) 8
+    let libcBs0 := AtomSep.Pure.writeSlice (List.replicate libcAtom.size 0#8) 8
       (leBytes64 (execveAuxvPtr sp0 inputs))
     have hw8 : 8 + (leBytes64 (execveAuxvPtr sp0 inputs)).length ≤
         (List.replicate libcAtom.size 0#8).length := by
-      rw [Carbon.Pure.leBytes64_length, List.length_replicate]; decide
+      rw [AtomSep.Pure.leBytes64_length, List.length_replicate]; decide
     have hlibc0_len : libcBs0.length = libcAtom.size := by
       dsimp only [libcBs0]
-      rw [Carbon.Pure.writeSlice_length hw8, List.length_replicate]
-    have hlibc0_2 : Carbon.Pure.readSlice libcBs0 2 2 = [0#8, 0#8] := by
+      rw [AtomSep.Pure.writeSlice_length hw8, List.length_replicate]
+    have hlibc0_2 : AtomSep.Pure.readSlice libcBs0 2 2 = [0#8, 0#8] := by
       dsimp only [libcBs0]
-      rw [Carbon.Pure.readSlice_writeSlice_disjoint hw8 (Or.inl (by decide))]; decide
-    have hlibc0_8 : Carbon.Pure.readSlice libcBs0 8 8 = leBytes64 (execveAuxvPtr sp0 inputs) := by
+      rw [AtomSep.Pure.readSlice_writeSlice_disjoint hw8 (Or.inl (by decide))]; decide
+    have hlibc0_8 : AtomSep.Pure.readSlice libcBs0 8 8 = leBytes64 (execveAuxvPtr sp0 inputs) := by
       dsimp only [libcBs0]
-      have h8 : (leBytes64 (execveAuxvPtr sp0 inputs)).length = 8 := Carbon.Pure.leBytes64_length _
-      simpa [h8] using Carbon.Pure.readSlice_writeSlice_same hw8
-    have hlibc0_16 : Carbon.Pure.readSlice libcBs0 0x10 8 = leBytes64 0#64 := by
+      have h8 : (leBytes64 (execveAuxvPtr sp0 inputs)).length = 8 := AtomSep.Pure.leBytes64_length _
+      simpa [h8] using AtomSep.Pure.readSlice_writeSlice_same hw8
+    have hlibc0_16 : AtomSep.Pure.readSlice libcBs0 0x10 8 = leBytes64 0#64 := by
       dsimp only [libcBs0]
-      rw [Carbon.Pure.readSlice_writeSlice_disjoint hw8
-        (Or.inr (by rw [Carbon.Pure.leBytes64_length]; decide))]; decide
-    have hlibc0_40 : Carbon.Pure.readSlice libcBs0 0x28 8 = leBytes64 0#64 := by
+      rw [AtomSep.Pure.readSlice_writeSlice_disjoint hw8
+        (Or.inr (by rw [AtomSep.Pure.leBytes64_length]; decide))]; decide
+    have hlibc0_40 : AtomSep.Pure.readSlice libcBs0 0x28 8 = leBytes64 0#64 := by
       dsimp only [libcBs0]
-      rw [Carbon.Pure.readSlice_writeSlice_disjoint hw8
-        (Or.inr (by rw [Carbon.Pure.leBytes64_length]; decide))]; decide
+      rw [AtomSep.Pure.readSlice_writeSlice_disjoint hw8
+        (Or.inr (by rw [AtomSep.Pure.leBytes64_length]; decide))]; decide
     obtain ⟨htbl_len, htbl3, htbl4, htbl5, htbl6, htbl_uid, htbl_gid, htbl_sec⟩ :=
       aux_table_slots_of_valid phdrAddr phnum entryAddr hv
     have hk_rem0 : 0 + (((execveAuxvEntries inputs phdrAddr 56 phnum entryAddr).length - 1) + 1) =
@@ -1323,7 +1313,7 @@ theorem frc_init_libc_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlace
             (List.replicate prognameAtom.size 0#8) libcBs0 hpl
             (fun libcBs' sysinfoBs' => htls stackSzBs _ libcBs' sysinfoBs') hssp hsp0 hsp_bound
             hf_60 hx19_60 hphnum_lt hphdr_len hphdr_bound hno_tls htbl_len htbl3 htbl4 htbl5 htbl6
-            htbl_uid htbl_gid htbl_sec hstack_len (Carbon.Pure.leBytes64_length _)
+            htbl_uid htbl_gid htbl_sec hstack_len (AtomSep.Pure.leBytes64_length _)
             List.length_replicate List.length_replicate List.length_replicate List.length_replicate
             hlibc0_len hlibc0_2 hlibc0_8 hlibc0_16 hlibc0_40))
     exact Reaches.mono_pre (by sep_cancel) hloop0

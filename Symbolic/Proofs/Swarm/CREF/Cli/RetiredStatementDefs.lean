@@ -39,8 +39,7 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 
 /-- Every parsed pre-key wire message carries Alice's identity key (`DEV-PQS-IDENTITY`). -/
 @[expose] def HonestIdentity (interpretation : ExternInterpretation) (r : ProtocolSetup) (b : HwBytes) : Prop :=
-  ∀ p, parsePreKeyWire b = some p →
-    p.identityKey.take 33 = ecKey (pubBytes interpretation (secretBytes r 0))
+  ∀ p, parsePreKeyWire b = some p → p.identityKey.take 33 = ecKey (pubBytes interpretation (secretBytes r 0))
 
 /-- Event-block index of `opk_removed` in `session_recv_prekey`. -/
 abbrev opkRemovedIdx : Nat := 42
@@ -49,7 +48,6 @@ abbrev opkRemovedIdx : Nat := 42
 abbrev kyberUsedIdx : Nat := 0
 
 /-- Serialized session record with `previous = []` (`DEV-C-PREV`). -/
-@[expose] def SingleSession (rec : HwBytes) : Prop :=
-  ∃ rr, rec = recordBytes rr ∧ rr.previous = []
+@[expose] def SingleSession (rec : HwBytes) : Prop := ∃ rr, rec = recordBytes rr ∧ rr.previous = []
 
 end DY.Libsignal.Composed.Refinement

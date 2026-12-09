@@ -251,6 +251,7 @@ pub fn validate_monadic_ir(ir: &IrFn) -> Result<MonadicPlan> {
                     target,
                     args,
                     ret_count,
+                    ..
                 } => {
                     check_db(&env_tys, *target, bi)?;
                     for &db in args {
@@ -362,7 +363,7 @@ pub fn validate_monadic_ir(ir: &IrFn) -> Result<MonadicPlan> {
                 }
                 has_call = true;
             }
-            Term::TailCallIndirect { target, args } => {
+            Term::TailCallIndirect { target, args, .. } => {
                 check_db(&env_tys, *target, bi)?;
                 for &db in args {
                     check_db(&env_tys, db, bi)?;
@@ -562,7 +563,7 @@ fn compute_monadic_block_liveness(blk: &BasicBlock) -> Vec<bool> {
                 mark(&mut live, total, db);
             }
         }
-        Term::TailCallIndirect { target, args } => {
+        Term::TailCallIndirect { target, args, .. } => {
             mark(&mut live, total, *target);
             for &db in args {
                 mark(&mut live, total, db);
@@ -796,7 +797,7 @@ fn fmt_fallback_term_cont(ir_expr: &str, blk: &BasicBlock, sym_expr: &str, ab_ex
                 idxs.join(", ")
             )
         }
-        Term::TailCallIndirect { target, args } => {
+        Term::TailCallIndirect { target, args, .. } => {
             let idxs: Vec<String> = args.iter().map(|i| i.to_string()).collect();
             format!(
                 "fun env => .tailCallIndirect (envGet env {}).as64 (envGetList env [{}])",
@@ -1274,6 +1275,7 @@ where
                 sym,
                 args,
                 ret_count,
+                ..
             } => {
                 let rv_name = format!("rv{}", op_idx);
                 let arg_vals = fmt_val_args(args, env)?;
@@ -1304,15 +1306,22 @@ where
                 target,
                 args,
                 ret_count,
+                is_sret,
+                ..
             } => {
                 let rv_name = format!("rv{}", op_idx);
                 let (tname, tty) = lookup_env(env, *target)?;
                 let tgt_expr = coerce_as64(tname, tty);
                 let arg_vals = fmt_val_args(args, env)?;
+                let call_fn = if *is_sret {
+                    "MProg.doCallIndirectSret"
+                } else {
+                    "MProg.doCallIndirect"
+                };
                 writeln!(
                     s,
-                    "{}let {} ← MProg.doCallIndirect {} {} {}",
-                    indent, rv_name, tgt_expr, arg_vals, ret_count
+                    "{}let {} ← {} {} {} {}",
+                    indent, rv_name, call_fn, tgt_expr, arg_vals, ret_count
                 )
                 .unwrap();
                 return emit_call_continuation(
@@ -1459,6 +1468,8 @@ fn emit_monadic_tv_tactics(
                             | PureOp::SimdDeinterleave { .. }
                             | PureOp::SimdInterleave { .. }
                             | PureOp::SimdLd4rLane { .. }
+                            | PureOp::SimdPackSingle { .. }
+                            | PureOp::SimdSetLaneFromChunk { .. }
                     );
                     if needs_abstract_step && !args.is_empty() {
                         let m = args.len();
@@ -1797,20 +1808,29 @@ fn emit_monadic_tv_tactics(
                 env.push((vname, ParamTy::I32));
             }
             Op::Call { ret_count, .. } | Op::CallIndirect { ret_count, .. } => {
-                let is_indirect = matches!(op, Op::CallIndirect { .. });
                 let rv_name = format!("rv{}", op_idx);
-                if is_indirect {
-                    lines.push("rw [evalMonadicOps_callIndirect_step, MProg.callIndirect_bind]".to_string());
-                    lines.push(format!(
-                        "refine congrArg (MProg.callIndirect _ _ _) (funext fun {} => ?_)",
-                        rv_name
-                    ));
-                } else {
-                    lines.push("rw [evalMonadicOps_call_step, MProg.call_bind]".to_string());
-                    lines.push(format!(
-                        "refine congrArg (MProg.call _ _ _) (funext fun {} => ?_)",
-                        rv_name
-                    ));
+                match op {
+                    Op::CallIndirect { is_sret: true, .. } => {
+                        lines.push("rw [evalMonadicOps_callIndirectSret_step, MProg.callIndirectSret_bind]".to_string());
+                        lines.push(format!(
+                            "refine congrArg (MProg.callIndirectSret _ _ _) (funext fun {} => ?_)",
+                            rv_name
+                        ));
+                    }
+                    Op::CallIndirect { is_sret: false, .. } => {
+                        lines.push("rw [evalMonadicOps_callIndirect_step, MProg.callIndirect_bind]".to_string());
+                        lines.push(format!(
+                            "refine congrArg (MProg.callIndirect _ _ _) (funext fun {} => ?_)",
+                            rv_name
+                        ));
+                    }
+                    _ => {
+                        lines.push("rw [evalMonadicOps_call_step, MProg.call_bind]".to_string());
+                        lines.push(format!(
+                            "refine congrArg (MProg.call _ _ _) (funext fun {} => ?_)",
+                            rv_name
+                        ));
+                    }
                 }
 
                 let rem_ops = &blk.ops[op_idx + 1..];
@@ -1988,7 +2008,11 @@ fn emit_fallback_indep_have(
                 lines.push("  rw [evalMonadicOps_call_step, evalMonadicOps_call_step]".to_string());
                 lines.push("  refine congrArg (MProg.call _ _ _) (funext fun _ => ?_)".to_string());
             }
-            Op::CallIndirect { .. } => {
+            Op::CallIndirect { is_sret: true, .. } => {
+                lines.push("  rw [evalMonadicOps_callIndirectSret_step, evalMonadicOps_callIndirectSret_step]".to_string());
+                lines.push("  refine congrArg (MProg.callIndirectSret _ _ _) (funext fun _ => ?_)".to_string());
+            }
+            Op::CallIndirect { is_sret: false, .. } => {
                 lines.push("  rw [evalMonadicOps_callIndirect_step, evalMonadicOps_callIndirect_step]".to_string());
                 lines.push("  refine congrArg (MProg.callIndirect _ _ _) (funext fun _ => ?_)".to_string());
             }
@@ -2308,7 +2332,7 @@ pub fn emit_monadic_shard_block(
                 writeln!(s, "{}MProg.callNoRet {} {}", indent, sym, arg_vals).unwrap();
                 Ok(())
             }
-            Term::TailCallIndirect { target, args } => {
+            Term::TailCallIndirect { target, args, .. } => {
                 let (tname, tty) = lookup_env(env, *target)?;
                 let tgt_expr = coerce_as64(tname, tty);
                 let arg_vals = fmt_val_args(args, env)?;
@@ -2495,7 +2519,7 @@ pub fn emit_monadic_shard_block(
 /// Pre-normalizes `MProg` smart-constructor binds (`MProg.load`, `MProg.load16`, `MProg.store`,
 /// `MProg.doCall`, ...) to raw constructors with `zeta := false` so subsequent `refine congrArg`
 /// steps never unfold `MProg.bind` across deep `let`-chains.
-const MPROG_EFFECT_PRENORM_DSIMP: &str = "try dsimp (config := { zeta := false }) only [MProg.load, MProg.load16, MProg.load32, MProg.loadN, MProg.store, MProg.loadAtomic, MProg.storeAtomic, MProg.atomicRmw, MProg.cas, MProg.stxr, MProg.doCall, MProg.doCallIndirect, MProg.undef64M, Bind.bind, SeqRight.seqRight, MProg.bind]";
+const MPROG_EFFECT_PRENORM_DSIMP: &str = "try dsimp (config := { zeta := false }) only [MProg.load, MProg.load16, MProg.load32, MProg.loadN, MProg.store, MProg.loadAtomic, MProg.storeAtomic, MProg.atomicRmw, MProg.cas, MProg.stxr, MProg.doCall, MProg.doCallIndirect, MProg.doCallIndirectSret, MProg.undef64M, Bind.bind, SeqRight.seqRight, MProg.bind]";
 
 /// Whether `blk` emits at least one effectful `MProg` step requiring `zeta := false`
 /// smart-constructor pre-normalization before `evalMonadicOps_*_step`.
@@ -2673,7 +2697,7 @@ fn emit_acyclic_monadic_section(
                     writeln!(s, "{}MProg.callNoRet {} {}", indent, sym, arg_vals).unwrap();
                     Ok(())
                 }
-                Term::TailCallIndirect { target, args } => {
+                Term::TailCallIndirect { target, args, .. } => {
                     let (tname, tty) = lookup_env(env, *target)?;
                     let tgt_expr = coerce_as64(tname, tty);
                     let arg_vals = fmt_val_args(args, env)?;
@@ -3681,7 +3705,7 @@ fn emit_fuel_monadic_section(
                         writeln!(s, "{}MProg.callNoRet {} {}", indent, sym, arg_vals).unwrap();
                         Ok(())
                     }
-                    Term::TailCallIndirect { target, args } => {
+                    Term::TailCallIndirect { target, args, .. } => {
                         let (tname, tty) = lookup_env(env, *target)?;
                         let tgt_expr = coerce_as64(tname, tty);
                         let arg_vals = fmt_val_args(args, env)?;
@@ -4666,6 +4690,7 @@ mod tests {
                         sym: 0,
                         args: vec![0, 1],
                         ret_count: 1,
+                vret_count: 0,
                     },
                     Op::Load {
                         width: MemWidth::X64,
@@ -4707,6 +4732,7 @@ mod tests {
                             sym: 0,
                             args: vec![0, 1],
                             ret_count: 1,
+                vret_count: 0,
                         },
                     ],
                     term: Term::CondBr {
@@ -4869,6 +4895,7 @@ mod tests {
                             sym: 0,
                             args: vec![0, 1],
                             ret_count: 1,
+                vret_count: 0,
                         },
                     ],
                     term: Term::CondBr {
@@ -4916,6 +4943,7 @@ mod tests {
                         sym: 0,
                         args: vec![0],
                         ret_count: 0,
+                vret_count: 0,
                     }],
                     term: Term::CondBr {
                         cond: Cond::NeZero64(0),

@@ -41,7 +41,7 @@ public section
 
 namespace VerifiedLibraries.Libcxx
 
-open Carbon
+open AtomSep
 open Arm64
 
 /-! ## 1. Internal Arithmetic & Memory-Merging Helpers -/

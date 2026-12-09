@@ -16,6 +16,7 @@ public import LibsignalBinary.Specifications.LibsignalE2E.State
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 public import Computational.Proofs.ReductionDsl.Size -- proof-setup: allow-public-import
+import Computational.Proofs.Tactics.RdslBoundTactic
 
 /-!
 # Base Combinators and Cost Bounds for KEM-Failure Session Tracking
@@ -740,67 +741,45 @@ private theorem swapPairsStep64E_cost (emb : KemTrackOpEmbed ℓ Pt C K O) {Γ :
 private theorem swapChunk64StepC_cost (emb : KemTrackOpEmbed ℓ Pt C K O)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T} {Γ : List (Ty ASig)} :
     (swapChunk64StepC emb (I := I) (Γ := Γ)).cost ≤ 26320 := by
-  have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
-  have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
-  have hp2112 : (((2048 : ℕ+) + 64 : ℕ+) : ℕ) = 2112 := rfl
-  have hs64 := swapPairsStep64E_cost emb (Γ := .prod (B 2048) (B 2048) :: Γ)
-  dsimp only [swapChunk64StepC]
-  generalize swapPairsStep64E emb (Γ := .prod (B 2048) (B 2048) :: Γ) = e64 at hs64 ⊢
-  simp only [Comp.cost, emb.cost_pureE, AtomicPureOp.cost, Expr.cost, Expr.v0, Expr.v1,
-    hb63, hb64, hb2048, hp64, hp2048, hp2112, List.length_nil, hs64]
-  omega
+  rdsl_ub_step [swapChunk64StepC, AtomicPureOp.cost]
+    using [swapPairsStep64E_cost, KemTrackOpEmbed.cost_pureE]
+  simp only [PNat.add_coe, PNat.val_ofNat, List.length_nil, hb2048]; omega
 
 theorem issue1275FixEsC_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (esE : Expr O Γ (B 2080)) :
     (issue1275FixEsC emb (I := I) esE).cost ≤ esE.cost + 1148000 := by
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  have hp512 : ((512 : ℕ+) : ℕ) = 512 := rfl
-  have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
-  have hp2080 : ((2080 : ℕ+) : ℕ) = 2080 := rfl
-  have hp2080' : (((2048 : ℕ+) + 32 : ℕ+) : ℕ) = 2080 := rfl
-  have hscan := issue1275ScanStepE_cost emb (Γ := B 2080 :: Γ)
-  have hchunk := swapChunk64StepC_cost emb (I := I) (Γ := .prod (B 512) (.opt .bool) :: B 2080 :: Γ)
-  dsimp only [issue1275FixEsC]
-  generalize issue1275ScanStepE emb (Γ := B 2080 :: Γ) = eScan at hscan ⊢
-  generalize swapChunk64StepC emb (I := I)
-    (Γ := .prod (B 512) (.opt .bool) :: B 2080 :: Γ) = cChunk at hchunk ⊢
-  simp only [Comp.cost, emb.cost_pureE, AtomicPureOp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2,
-    hb1536, hb2048, hp32, hp512, hp2048, hp2080, hp2080', List.length_nil] at hscan hchunk ⊢
-  omega
+  rdsl_ub_step [issue1275FixEsC, AtomicPureOp.cost]
+    using [issue1275ScanStepE_cost, swapChunk64StepC_cost, KemTrackOpEmbed.cost_pureE]
+  simp only [PNat.add_coe, PNat.val_ofNat, List.length_nil]; omega
 
 theorem honestExchangeFailsC_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (seedE : Expr O Γ BV512) (randE : Expr O Γ BV256) :
     (honestExchangeFailsC emb (I := I) seedE randE).cost ≤ seedE.cost + randE.cost + 1149000 := by
-  let Γ1 := Ty.prod (AtomicSpqrKemOp.kem768FromSeed.cod ℓ Pt) BV256 :: Γ
-  let Γ2 := Ty.prod (B 960) (.prod (B 2080) BV256) :: Γ1
-  have hfix := issue1275FixEsC_cost_le emb (I := I) (Γ := Γ2) (.fst (.snd .v0))
-  dsimp only [honestExchangeFailsC]
-  generalize issue1275FixEsC emb (I := I) (Γ := Γ2) (.fst (.snd .v0)) = cFix at hfix ⊢
-  simp only [Comp.cost, Expr.cost, emb.cost_spqrE, emb.cost_pureE,
+  have hfix := issue1275FixEsC_cost_le emb (I := I)
+    (Γ := .prod (B 960) (.prod (B 2080) BV256) ::
+      .prod (AtomicSpqrKemOp.kem768FromSeed.cod ℓ Pt) BV256 :: Γ) (.fst (.snd .v0))
+  simp only [honestExchangeFailsC, Comp.cost, Expr.cost, emb.cost_spqrE, emb.cost_pureE,
     AtomicSpqrKemOp.cost, AtomicPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hfix ⊢
   omega
 
 theorem initKemFailTrackE_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O)
     {Γ : List (Ty ASig)} (pqrKeyE : Expr O Γ BV256) :
     (initKemFailTrackE emb pqrKeyE).cost ≤ pqrKeyE.cost + 3500 := by
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  simp only [initKemFailTrackE, initV1BraidStE, emb.cost_spqrE, emb.cost_pureE,
-    AtomicSpqrKemOp.cost, AtomicPureOp.cost, Expr.cost, Expr.v0, hb0, hp32, List.length_nil]
-  omega
+  rdsl_ub_step [initKemFailTrackE, initV1BraidStE, AtomicSpqrKemOp.cost, AtomicPureOp.cost]
+    using [KemTrackOpEmbed.cost_spqrE, KemTrackOpEmbed.cost_pureE]
+  simp only [PNat.val_ofNat, List.length_nil]; omega
 
 theorem initKemFailSessionTrackE_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O)
     {Γ : List (Ty ASig)} (pqrKeyE : Expr O Γ BV256) :
     (initKemFailSessionTrackE emb pqrKeyE).cost ≤ pqrKeyE.cost + 3505 := by
-  have h := initKemFailTrackE_cost_le emb pqrKeyE
-  simp only [initKemFailSessionTrackE, Expr.cost]; omega
+  rdsl_ub [initKemFailSessionTrackE] using [initKemFailTrackE_cost_le]
 
 private theorem encRandBvE_cost (emb : KemTrackOpEmbed ℓ Pt C K O)
     {Γ : List (Ty ASig)} (rqE : Expr O Γ BV512) :
     (encRandBvE emb rqE).cost = rqE.cost + 192 := by
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
+  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl; have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
   simp only [encRandBvE, emb.cost_pureE, AtomicPureOp.cost, hp32, hp64]
 
 theorem nextKemCandC_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O)
@@ -808,49 +787,29 @@ theorem nextKemCandC_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O)
     (trE : Expr O Γ (kemTrackT ℓ Pt)) (qBE : Expr O Γ .bool) (rqE : Expr O Γ BV512) :
     (nextKemCandC emb (I := I) trE qBE rqE).cost ≤
       trE.cost + qBE.cost + rqE.cost + 1150000 := by
-  have hp1 : ((1 : ℕ+) : ℕ) = 1 := rfl
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  let Γ0 := Ty.prod (kemTrackT ℓ Pt) (.prod .bool BV512) :: Γ
-  let Γ1 := Ty.sum BV512 (.prod BV512 BV256) :: Γ0
-  let Γ2 := BV512 :: Γ1
-  have hhef := honestExchangeFailsC_cost_le emb (I := I) (Γ := Γ2) .v0
-    (encRandBvE emb (.snd (.snd .v2)))
-  dsimp only [nextKemCandC]
-  generalize honestExchangeFailsC emb (I := I) (Γ := Γ2) .v0
-    (encRandBvE emb (.snd (.snd .v2))) = cHef at hhef ⊢
-  simp only [Comp.cost, Expr.cost, encRandBvE_cost, boolEqE, ekSideIsAE, isHeaderReceivedV1E,
-    pGet, trE_cand, trE_st, trE_e, trE_c, emb.cost_pureE, AtomicPureOp.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb1, hb2, hp1, hp32, List.length_cons, List.length_nil] at hhef ⊢
-  omega
+  rdsl_ub_step [nextKemCandC, boolEqE, ekSideIsAE, isHeaderReceivedV1E, pGet,
+      trE_cand, trE_st, trE_e, trE_c, AtomicPureOp.cost]
+    using [honestExchangeFailsC_cost_le, encRandBvE_cost, KemTrackOpEmbed.cost_pureE]
+  simp only [PNat.val_ofNat, List.length_cons, List.length_nil]; omega
 
 theorem stepKemFailSendPairC_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O) (q : ℕ)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T} {Γ : List (Ty ASig)}
     (trE : Expr O Γ (kemTrackT ℓ Pt)) (qBE : Expr O Γ .bool) (rqE : Expr O Γ BV512) :
     (stepKemFailSendPairC emb q (I := I) trE qBE rqE).cost ≤
       trE.cost + qBE.cost + rqE.cost + q + 1155000 := by
-  have hp1 : ((1 : ℕ+) : ℕ) = 1 := rfl
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  let Γ0 := Ty.prod (kemTrackT ℓ Pt) (.prod .bool BV512) :: Γ
-  have hcand := nextKemCandC_cost_le emb (I := I) (Γ := Γ0)
-    (.fst .v0) (.fst (.snd .v0)) (.snd (.snd .v0))
-  dsimp only [stepKemFailSendPairC]
-  generalize nextKemCandC emb (I := I) (Γ := Γ0)
-    (.fst .v0) (.fst (.snd .v0)) (.snd (.snd .v0)) = cCand at hcand ⊢
-  simp only [Comp.cost, stepPostKemSendE, nextKemCoinsE, isKeysUnsampledV1E, isHeaderReceivedV1E,
-    encRandBvE_cost, trMk, pGet, pSet, trE_e, trE_c, trE_st, trE_sentB, trE_sendCtr,
-    emb.cost_spqrE, emb.cost_pureE, AtomicSpqrKemOp.cost, AtomicPureOp.cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, hb1, hp1, hp32, List.length_cons, List.length_nil] at hcand ⊢
-  omega
+  rdsl_ub_step [stepKemFailSendPairC, stepPostKemSendE, nextKemCoinsE, isKeysUnsampledV1E,
+      isHeaderReceivedV1E, trMk, pGet, pSet, trE_e, trE_c, trE_st, trE_sentB, trE_sendCtr,
+      AtomicSpqrKemOp.cost, AtomicPureOp.cost]
+    using [nextKemCandC_cost_le, encRandBvE_cost, KemTrackOpEmbed.cost_spqrE,
+      KemTrackOpEmbed.cost_pureE]
+  simp only [PNat.val_ofNat, List.length_cons, List.length_nil]; omega
 
 theorem stepKemFailSendC_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O) (q : ℕ)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T} {Γ : List (Ty ASig)}
     (trE : Expr O Γ (kemTrackT ℓ Pt)) (qBE : Expr O Γ .bool) (rqE : Expr O Γ BV512) :
     (stepKemFailSendC emb q (I := I) trE qBE rqE).cost ≤
       trE.cost + qBE.cost + rqE.cost + q + 1160000 := by
-  have h := stepKemFailSendPairC_cost_le emb q (I := I) trE qBE rqE
-  dsimp only [stepKemFailSendC]
-  generalize stepKemFailSendPairC emb q (I := I) trE qBE rqE = cPair at h ⊢
-  simp only [Comp.cost, trCandIsSomeE, trE_cand, Expr.cost, Expr.v0]; omega
+  rdsl_ub [stepKemFailSendC, trCandIsSomeE, trE_cand] using [stepKemFailSendPairC_cost_le]
 
 @[simp] theorem prependHonestWireE_cost {Γ : List (Ty ASig)}
     (trOutE : Expr O Γ (kemTrackT ℓ Pt)) (hwE : Expr O Γ (.list (honestWireEntryT ℓ Pt)))
@@ -862,8 +821,8 @@ theorem stepKemFailSendC_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O) (q : ℕ)
 private theorem b64Take48ToB32E_cost (emb : KemTrackOpEmbed ℓ Pt C K O)
     {Γ : List (Ty ASig)} (suf : Expr O Γ (B 64)) :
     (b64Take48ToB32E emb suf).cost ≤ suf.cost + 200 := by
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  simp only [b64Take48ToB32E, emb.cost_pureE, AtomicPureOp.cost, Expr.cost, hb3, hp32]; omega
+  rdsl_ub_step [b64Take48ToB32E, AtomicPureOp.cost] using [KemTrackOpEmbed.cost_pureE]
+  simp only [PNat.val_ofNat]; omega
 
 theorem listNthOptB_cost_le (L : ℕ) {t : Ty ASig} {Γ : List (Ty ASig)}
     (xsE : Expr O Γ (.list t)) (jE : Expr O Γ .nat) :
@@ -892,41 +851,25 @@ theorem stepKemFailDeliverE_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O) (L : �
     (jE : Expr O Γ .nat) :
     (stepKemFailDeliverE emb L trE qBE jE).cost ≤
       trE.cost + qBE.cost + jE.cost + 40 * L + 8000 := by
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  let Γ0 := Ty.prod (kemTrackT ℓ Pt) (.prod .bool .nat) :: Γ
-  let Γ1 := kemSentEntryT ℓ Pt :: Γ0
-  let Γ2 := Ty.prod (.opt (.prod U64 BV256)) (B 32) :: Γ1
-  have hnth := listNthOptB_cost_le (O := O) L (t := kemSentEntryT ℓ Pt) (Γ := Γ0)
-    (trE_sentB (.fst .v0)) (.snd (.snd .v0))
-  have hb1 := b64Take48ToB32E_cost emb (Γ := Γ1) (.snd (.fst .v0))
-  have hb2 := b64Take48ToB32E_cost emb (Γ := Γ2) (.snd (.fst .v1))
-  dsimp only [stepKemFailDeliverE]
-  generalize listNthOptB (O := O) L (trE_sentB (.fst .v0)) (.snd (.snd .v0)) = eNth at hnth ⊢
-  generalize b64Take48ToB32E emb (Γ := Γ1) (.snd (.fst .v0)) = eb1 at hb1 ⊢
-  generalize b64Take48ToB32E emb (Γ := Γ2) (.snd (.fst .v1)) = eb2 at hb2 ⊢
-  simp only [pGet, pSet, trE_e, trE_c, trE_st, trE_sentB,
-    emb.cost_spqrE, emb.cost_pureE, AtomicSpqrKemOp.cost, AtomicPureOp.cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, hp32, List.length_cons, List.length_nil] at hnth hb1 hb2 ⊢
-  omega
+  rdsl_ub_step [stepKemFailDeliverE, pGet, pSet, trE_e, trE_c, trE_st, trE_sentB,
+      AtomicSpqrKemOp.cost, AtomicPureOp.cost]
+    using [listNthOptB_cost_le, b64Take48ToB32E_cost, KemTrackOpEmbed.cost_spqrE,
+      KemTrackOpEmbed.cost_pureE]
+  simp only [PNat.val_ofNat, List.length_cons, List.length_nil]; omega
 
 theorem stepKemFailDeliverC_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O) (L : ℕ)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T} {Γ : List (Ty ASig)}
     (trE : Expr O Γ (kemTrackT ℓ Pt)) (qBE : Expr O Γ .bool) (jE : Expr O Γ .nat) :
     (stepKemFailDeliverC emb L (I := I) trE qBE jE).cost ≤
       trE.cost + qBE.cost + jE.cost + 40 * L + 8001 := by
-  have h := stepKemFailDeliverE_cost_le emb L trE qBE jE
-  simp only [stepKemFailDeliverC, Comp.cost]; omega
+  rdsl_ub [stepKemFailDeliverC] using [stepKemFailDeliverE_cost_le]
 
 theorem stepKemSessionDeliverOptE_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O) (L : ℕ)
     {Γ : List (Ty ASig)} (stE : Expr O Γ (kemSessionTrackT ℓ Pt)) (qBE : Expr O Γ .bool)
     (jOptE : Expr O Γ (.opt .nat)) :
     (stepKemSessionDeliverOptE emb L stE qBE jOptE).cost ≤
       stE.cost + qBE.cost + jOptE.cost + 40 * L + 8020 := by
-  let Γ1 := Ty.nat :: Ty.prod (kemSessionTrackT ℓ Pt) (.prod .bool (.opt .nat)) :: Γ
-  have h := stepKemFailDeliverE_cost_le emb L (Γ := Γ1) (.fst (.fst .v1)) (.fst (.snd .v1)) .v0
-  dsimp only [stepKemSessionDeliverOptE]
-  generalize stepKemFailDeliverE emb L (Γ := Γ1) (.fst (.fst .v1)) (.fst (.snd .v1)) .v0 = eD at h ⊢
-  simp only [Expr.cost, Expr.v0, Expr.v1] at h ⊢; omega
+  rdsl_ub [stepKemSessionDeliverOptE] using [stepKemFailDeliverE_cost_le]
 
 theorem kemOnDeliverPostE_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O) (L : ℕ)
     {Γ : List (Ty ASig)} (qBE : Expr O Γ .bool) (jOptE : Expr O Γ (.opt .nat))
@@ -934,74 +877,50 @@ theorem kemOnDeliverPostE_cost_le (emb : KemTrackOpEmbed ℓ Pt C K O) (L : ℕ)
     (trE : Expr O Γ (kemTrackT ℓ Pt)) :
     (kemOnDeliverPostE emb L qBE jOptE rrOptE trE).cost ≤
       qBE.cost + jOptE.cost + rrOptE.cost + trE.cost + 40 * L + 8040 := by
-  let t0 := Ty.prod .bool (.prod (.opt .nat) (.prod (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))) (kemTrackT ℓ Pt)))
-  let Γ3 := Ty.nat :: Ty.prod .nat (.prod .nat (.opt (_root_.ReductionDsl.PlainT (ℓ := ℓ) (Pt := Pt)))) ::
-    recvResultT (ℓ := ℓ) (Pt := Pt) :: t0 :: Γ
-  have h := stepKemFailDeliverE_cost_le emb L (Γ := Γ3) (.snd (.snd (.snd .v3))) (.fst .v3) .v0
-  dsimp only [kemOnDeliverPostE]
-  generalize stepKemFailDeliverE emb L (Γ := Γ3) (.snd (.snd (.snd .v3))) (.fst .v3) .v0 = eD at h ⊢
-  simp only [Expr.cost, Expr.v0, Expr.v2, Expr.v3] at h ⊢; omega
+  rdsl_ub [kemOnDeliverPostE] using [stepKemFailDeliverE_cost_le]
 
 private theorem issue1275ScanStepE_size (emb : KemTrackOpEmbed ℓ Pt C K O) {Γ : List (Ty ASig)} :
     (issue1275ScanStepE emb (Γ := Γ)).size ≤ 78 := by
   simp only [issue1275ScanStepE, bytes2EqLitE, boolOrE, emb.size_pureE, AtomicPureOp.opSize,
-    List.length_cons, List.length_nil, Expr.size, Expr.v0, Expr.v1, hb1, hb2]
-  decide
+    List.length_cons, List.length_nil, Expr.size, Expr.v0, Expr.v1, hb1, hb2]; decide
 
 private theorem swapPairsStep64E_size (emb : KemTrackOpEmbed ℓ Pt C K O) {Γ : List (Ty ASig)} :
     (swapPairsStep64E emb (Γ := Γ)).size ≤ 33 := by
-  simp only [swapPairsStep64E, emb.size_pureE, AtomicPureOp.opSize, Expr.size, Expr.v0, hb1, hb2]
-  decide
+  simp only [swapPairsStep64E, emb.size_pureE, AtomicPureOp.opSize, Expr.size, Expr.v0, hb1, hb2]; decide
 
 private theorem swapChunk64StepC_size (emb : KemTrackOpEmbed ℓ Pt C K O)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T} {Γ : List (Ty ASig)} :
     (swapChunk64StepC emb (I := I) (Γ := Γ)).size ≤ 82 := by
-  have hs64 := swapPairsStep64E_size emb (Γ := .prod (B 2048) (B 2048) :: Γ)
-  dsimp only [swapChunk64StepC]
-  generalize swapPairsStep64E emb (Γ := .prod (B 2048) (B 2048) :: Γ) = e64 at hs64 ⊢
-  simp only [Comp.size, emb.size_pureE, AtomicPureOp.opSize, List.length_nil,
-    Expr.size, Expr.v0, Expr.v1, hb32, hb63, hb64]
-  omega
+  rdsl_ub_step [swapChunk64StepC, AtomicPureOp.opSize]
+    using [swapPairsStep64E_size, KemTrackOpEmbed.size_pureE]
+  simp only [List.length_nil]; omega
 
 theorem issue1275FixEsC_size_le (emb : KemTrackOpEmbed ℓ Pt C K O)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (esE : Expr O Γ (B 2080)) :
     (issue1275FixEsC emb (I := I) esE).size ≤ esE.size + 240 := by
-  have hscan := issue1275ScanStepE_size emb (Γ := B 2080 :: Γ)
-  have hchunk := swapChunk64StepC_size emb (I := I) (Γ := .prod (B 512) (.opt .bool) :: B 2080 :: Γ)
-  dsimp only [issue1275FixEsC]
-  generalize issue1275ScanStepE emb (Γ := B 2080 :: Γ) = eScan at hscan ⊢
-  generalize swapChunk64StepC emb (I := I)
-    (Γ := .prod (B 512) (.opt .bool) :: B 2080 :: Γ) = cChunk at hchunk ⊢
-  simp only [Comp.size, emb.size_pureE, AtomicPureOp.opSize, List.length_nil,
-    Expr.size, Expr.v0, Expr.v1, Expr.v2, hb32, hb256, hb1536, hb2048] at hscan hchunk ⊢
-  omega
+  rdsl_ub_step [issue1275FixEsC, AtomicPureOp.opSize]
+    using [issue1275ScanStepE_size, swapChunk64StepC_size, KemTrackOpEmbed.size_pureE]
+  simp only [List.length_nil]; omega
 
 theorem honestExchangeFailsC_size_le (emb : KemTrackOpEmbed ℓ Pt C K O)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (seedE : Expr O Γ BV512) (randE : Expr O Γ BV256) :
     (honestExchangeFailsC emb (I := I) seedE randE).size ≤ seedE.size + randE.size + 310 := by
-  let Γ1 := Ty.prod (AtomicSpqrKemOp.kem768FromSeed.cod ℓ Pt) BV256 :: Γ
-  let Γ2 := Ty.prod (B 960) (.prod (B 2080) BV256) :: Γ1
-  have hfix := issue1275FixEsC_size_le emb (I := I) (Γ := Γ2) (.fst (.snd .v0))
-  dsimp only [honestExchangeFailsC]
-  generalize issue1275FixEsC emb (I := I) (Γ := Γ2) (.fst (.snd .v0)) = cFix at hfix ⊢
-  simp only [Comp.size, Expr.size, emb.size_spqrE, emb.size_pureE, AtomicPureOp.opSize,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hfix ⊢
-  omega
+  rdsl_ub [honestExchangeFailsC, AtomicPureOp.opSize]
+    using [issue1275FixEsC_size_le, KemTrackOpEmbed.size_spqrE, KemTrackOpEmbed.size_pureE]
 
 theorem initKemFailTrackE_size_le (emb : KemTrackOpEmbed ℓ Pt C K O)
     {Γ : List (Ty ASig)} (pqrKeyE : Expr O Γ BV256) :
     (initKemFailTrackE emb pqrKeyE).size ≤ pqrKeyE.size + 75 := by
-  simp only [initKemFailTrackE, initV1BraidStE, emb.size_spqrE, emb.size_pureE, AtomicPureOp.opSize,
-    List.length_nil, Expr.size, Expr.v0, hb0]
-  omega
+  rdsl_ub_step [initKemFailTrackE, initV1BraidStE, AtomicPureOp.opSize]
+    using [KemTrackOpEmbed.size_spqrE, KemTrackOpEmbed.size_pureE]
+  simp only [List.length_nil]; omega
 
 theorem initKemFailSessionTrackE_size_le (emb : KemTrackOpEmbed ℓ Pt C K O)
     {Γ : List (Ty ASig)} (pqrKeyE : Expr O Γ BV256) :
     (initKemFailSessionTrackE emb pqrKeyE).size ≤ pqrKeyE.size + 77 := by
-  have h := initKemFailTrackE_size_le emb pqrKeyE
-  simp only [initKemFailSessionTrackE, Expr.size]; omega
+  rdsl_ub [initKemFailSessionTrackE] using [initKemFailTrackE_size_le]
 
 private theorem encRandBvE_size (emb : KemTrackOpEmbed ℓ Pt C K O)
     {Γ : List (Ty ASig)} (rqE : Expr O Γ BV512) :
@@ -1013,45 +932,29 @@ theorem nextKemCandC_size_le (emb : KemTrackOpEmbed ℓ Pt C K O)
     (trE : Expr O Γ (kemTrackT ℓ Pt)) (qBE : Expr O Γ .bool) (rqE : Expr O Γ BV512) :
     (nextKemCandC emb (I := I) trE qBE rqE).size ≤
       trE.size + qBE.size + rqE.size + 420 := by
-  let Γ0 := Ty.prod (kemTrackT ℓ Pt) (.prod .bool BV512) :: Γ
-  let Γ1 := Ty.sum BV512 (.prod BV512 BV256) :: Γ0
-  let Γ2 := BV512 :: Γ1
-  have hhef := honestExchangeFailsC_size_le emb (I := I) (Γ := Γ2) .v0
-    (encRandBvE emb (.snd (.snd .v2)))
-  dsimp only [nextKemCandC]
-  generalize honestExchangeFailsC emb (I := I) (Γ := Γ2) .v0
-    (encRandBvE emb (.snd (.snd .v2))) = cHef at hhef ⊢
-  simp only [Comp.size, Expr.size, encRandBvE_size, boolEqE, ekSideIsAE, isHeaderReceivedV1E,
-    pGet, trE_cand, trE_st, trE_e, trE_c, emb.size_pureE, AtomicPureOp.opSize,
-    List.length_cons, List.length_nil, Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb1, hb2] at hhef ⊢
-  omega
+  rdsl_ub_step [nextKemCandC, boolEqE, ekSideIsAE, isHeaderReceivedV1E, pGet,
+      trE_cand, trE_st, trE_e, trE_c, AtomicPureOp.opSize]
+    using [honestExchangeFailsC_size_le, encRandBvE_size, KemTrackOpEmbed.size_pureE]
+  simp only [List.length_cons, List.length_nil]; omega
 
 theorem stepKemFailSendPairC_size_le (emb : KemTrackOpEmbed ℓ Pt C K O) (q : ℕ)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T} {Γ : List (Ty ASig)}
     (trE : Expr O Γ (kemTrackT ℓ Pt)) (qBE : Expr O Γ .bool) (rqE : Expr O Γ BV512) :
     (stepKemFailSendPairC emb q (I := I) trE qBE rqE).size ≤
       trE.size + qBE.size + rqE.size + 850 + bits (q + 1) := by
-  let Γ0 := Ty.prod (kemTrackT ℓ Pt) (.prod .bool BV512) :: Γ
-  have hcand := nextKemCandC_size_le emb (I := I) (Γ := Γ0)
-    (.fst .v0) (.fst (.snd .v0)) (.snd (.snd .v0))
-  dsimp only [stepKemFailSendPairC]
-  generalize nextKemCandC emb (I := I) (Γ := Γ0)
-    (.fst .v0) (.fst (.snd .v0)) (.snd (.snd .v0)) = cCand at hcand ⊢
-  simp only [Comp.size, stepPostKemSendE, nextKemCoinsE, isKeysUnsampledV1E, isHeaderReceivedV1E,
-    encRandBvE_size, trMk, pGet, pSet, trE_e, trE_c, trE_st, trE_sentB, trE_sendCtr,
-    emb.size_spqrE, emb.size_pureE, AtomicPureOp.opSize, List.length_cons, List.length_nil,
-    Expr.size, Expr.v0, Expr.v1, Expr.v2, hb1] at hcand ⊢
-  omega
+  rdsl_ub_step [stepKemFailSendPairC, stepPostKemSendE, nextKemCoinsE, isKeysUnsampledV1E,
+      isHeaderReceivedV1E, trMk, pGet, pSet, trE_e, trE_c, trE_st, trE_sentB, trE_sendCtr,
+      AtomicPureOp.opSize]
+    using [nextKemCandC_size_le, encRandBvE_size, KemTrackOpEmbed.size_spqrE,
+      KemTrackOpEmbed.size_pureE]
+  simp only [List.length_cons, List.length_nil]; omega
 
 theorem stepKemFailSendC_size_le (emb : KemTrackOpEmbed ℓ Pt C K O) (q : ℕ)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T} {Γ : List (Ty ASig)}
     (trE : Expr O Γ (kemTrackT ℓ Pt)) (qBE : Expr O Γ .bool) (rqE : Expr O Γ BV512) :
     (stepKemFailSendC emb q (I := I) trE qBE rqE).size ≤
       trE.size + qBE.size + rqE.size + 880 + bits (q + 1) := by
-  have h := stepKemFailSendPairC_size_le emb q (I := I) trE qBE rqE
-  dsimp only [stepKemFailSendC]
-  generalize stepKemFailSendPairC emb q (I := I) trE qBE rqE = cPair at h ⊢
-  simp only [Comp.size, trCandIsSomeE, trE_cand, Expr.size, Expr.v0] at h ⊢; omega
+  rdsl_ub [stepKemFailSendC, trCandIsSomeE, trE_cand] using [stepKemFailSendPairC_size_le]
 
 @[simp] theorem prependHonestWireE_size {Γ : List (Ty ASig)}
     (trOutE : Expr O Γ (kemTrackT ℓ Pt)) (hwE : Expr O Γ (.list (honestWireEntryT ℓ Pt)))
@@ -1063,7 +966,7 @@ theorem stepKemFailSendC_size_le (emb : KemTrackOpEmbed ℓ Pt C K O) (q : ℕ)
 private theorem b64Take48ToB32E_size (emb : KemTrackOpEmbed ℓ Pt C K O)
     {Γ : List (Ty ASig)} (suf : Expr O Γ (B 64)) :
     (b64Take48ToB32E emb suf).size ≤ suf.size + 24 := by
-  simp only [b64Take48ToB32E, emb.size_pureE, AtomicPureOp.opSize, Expr.size, hb3]; omega
+  rdsl_ub [b64Take48ToB32E, AtomicPureOp.opSize] using [KemTrackOpEmbed.size_pureE]
 
 theorem listNthOptB_size_le (L : ℕ) {t : Ty ASig} {Γ : List (Ty ASig)}
     (xsE : Expr O Γ (.list t)) (jE : Expr O Γ .nat) :
@@ -1092,40 +995,25 @@ theorem stepKemFailDeliverE_size_le (emb : KemTrackOpEmbed ℓ Pt C K O) (L : �
     (jE : Expr O Γ .nat) :
     (stepKemFailDeliverE emb L trE qBE jE).size ≤
       trE.size + qBE.size + jE.size + 310 + 2 * bits L := by
-  let Γ0 := Ty.prod (kemTrackT ℓ Pt) (.prod .bool .nat) :: Γ
-  let Γ1 := kemSentEntryT ℓ Pt :: Γ0
-  let Γ2 := Ty.prod (.opt (.prod U64 BV256)) (B 32) :: Γ1
-  have hnth := listNthOptB_size_le (O := O) L (t := kemSentEntryT ℓ Pt) (Γ := Γ0)
-    (trE_sentB (.fst .v0)) (.snd (.snd .v0))
-  have hb1 := b64Take48ToB32E_size emb (Γ := Γ1) (.snd (.fst .v0))
-  have hb2 := b64Take48ToB32E_size emb (Γ := Γ2) (.snd (.fst .v1))
-  dsimp only [stepKemFailDeliverE]
-  generalize listNthOptB (O := O) L (trE_sentB (.fst .v0)) (.snd (.snd .v0)) = eNth at hnth ⊢
-  generalize b64Take48ToB32E emb (Γ := Γ1) (.snd (.fst .v0)) = eb1 at hb1 ⊢
-  generalize b64Take48ToB32E emb (Γ := Γ2) (.snd (.fst .v1)) = eb2 at hb2 ⊢
-  simp only [pGet, pSet, trE_e, trE_c, trE_st, trE_sentB,
-    emb.size_spqrE, emb.size_pureE, AtomicPureOp.opSize, List.length_cons, List.length_nil,
-    Expr.size, Expr.v0, Expr.v1, Expr.v2] at hnth hb1 hb2 ⊢
-  omega
+  rdsl_ub_step [stepKemFailDeliverE, pGet, pSet, trE_e, trE_c, trE_st, trE_sentB,
+      AtomicPureOp.opSize]
+    using [listNthOptB_size_le, b64Take48ToB32E_size, KemTrackOpEmbed.size_spqrE,
+      KemTrackOpEmbed.size_pureE]
+  simp only [List.length_cons, List.length_nil]; omega
 
 theorem stepKemFailDeliverC_size_le (emb : KemTrackOpEmbed ℓ Pt C K O) (L : ℕ)
     {ι : Type} {T : OracleSpec ι} {I : Iface ASig T} {Γ : List (Ty ASig)}
     (trE : Expr O Γ (kemTrackT ℓ Pt)) (qBE : Expr O Γ .bool) (jE : Expr O Γ .nat) :
     (stepKemFailDeliverC emb L (I := I) trE qBE jE).size ≤
       trE.size + qBE.size + jE.size + 315 + 2 * bits L := by
-  have h := stepKemFailDeliverE_size_le emb L trE qBE jE
-  simp only [stepKemFailDeliverC, Comp.size]; omega
+  rdsl_ub [stepKemFailDeliverC] using [stepKemFailDeliverE_size_le]
 
 theorem stepKemSessionDeliverOptE_size_le (emb : KemTrackOpEmbed ℓ Pt C K O) (L : ℕ)
     {Γ : List (Ty ASig)} (stE : Expr O Γ (kemSessionTrackT ℓ Pt)) (qBE : Expr O Γ .bool)
     (jOptE : Expr O Γ (.opt .nat)) :
     (stepKemSessionDeliverOptE emb L stE qBE jOptE).size ≤
       stE.size + qBE.size + jOptE.size + 335 + 2 * bits L := by
-  let Γ1 := Ty.nat :: Ty.prod (kemSessionTrackT ℓ Pt) (.prod .bool (.opt .nat)) :: Γ
-  have h := stepKemFailDeliverE_size_le emb L (Γ := Γ1) (.fst (.fst .v1)) (.fst (.snd .v1)) .v0
-  dsimp only [stepKemSessionDeliverOptE]
-  generalize stepKemFailDeliverE emb L (Γ := Γ1) (.fst (.fst .v1)) (.fst (.snd .v1)) .v0 = eD at h ⊢
-  simp only [Expr.size, Expr.v0, Expr.v1] at h ⊢; omega
+  rdsl_ub [stepKemSessionDeliverOptE] using [stepKemFailDeliverE_size_le]
 
 theorem kemOnDeliverPostE_size_le (emb : KemTrackOpEmbed ℓ Pt C K O) (L : ℕ)
     {Γ : List (Ty ASig)} (qBE : Expr O Γ .bool) (jOptE : Expr O Γ (.opt .nat))
@@ -1133,13 +1021,7 @@ theorem kemOnDeliverPostE_size_le (emb : KemTrackOpEmbed ℓ Pt C K O) (L : ℕ)
     (trE : Expr O Γ (kemTrackT ℓ Pt)) :
     (kemOnDeliverPostE emb L qBE jOptE rrOptE trE).size ≤
       qBE.size + jOptE.size + rrOptE.size + trE.size + 356 + 2 * bits L := by
-  let t0 := Ty.prod .bool (.prod (.opt .nat) (.prod (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))) (kemTrackT ℓ Pt)))
-  let Γ3 := Ty.nat :: Ty.prod .nat (.prod .nat (.opt (_root_.ReductionDsl.PlainT (ℓ := ℓ) (Pt := Pt)))) ::
-    recvResultT (ℓ := ℓ) (Pt := Pt) :: t0 :: Γ
-  have h := stepKemFailDeliverE_size_le emb L (Γ := Γ3) (.snd (.snd (.snd .v3))) (.fst .v3) .v0
-  dsimp only [kemOnDeliverPostE]
-  generalize stepKemFailDeliverE emb L (Γ := Γ3) (.snd (.snd (.snd .v3))) (.fst .v3) .v0 = eD at h ⊢
-  simp only [Expr.size, Expr.v0, Expr.v2, Expr.v3] at h ⊢; omega
+  rdsl_ub [kemOnDeliverPostE] using [stepKemFailDeliverE_size_le]
 
 end CostAndSizeBounds
 

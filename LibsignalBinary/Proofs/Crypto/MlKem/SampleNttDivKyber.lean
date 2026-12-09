@@ -46,7 +46,7 @@ meta import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge
 # Round-3 Kyber-1024 `SampleNTT` Non-Terminating Divergence Contracts (`SampleNttDivKyber`)
 
 Proves end-to-end machine-level `SampleNTT` divergence (`SampleNttDivergesAtPl` /
-`SampleNttStuckPost` / `SampleNttExcuseCtx` via `Carbon.ExecAt.stop_diverge_loop`) for
+`SampleNttStuckPost` / `SampleNttExcuseCtx` via `AtomSep.ExecAt.stop_diverge_loop`) for
 `libcrux_ml_kem::mlkem1024::kyber::encapsulate` (`kyberEncapsSym`) and
 `libcrux_ml_kem::mlkem1024::kyber::decapsulate` (`kyberDecapsSym`) when
 `¬ Kyber1024EncapsTerminates pkBs` / `¬ Kyber1024DecapsTerminates dkBs`, and exports
@@ -62,11 +62,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivKyber
 
 open Arm64 (leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac Entails ExecAt MachineRegs Reaches SepNoStop SepPersistent SepProp
+open AtomSep (AbiSpec AbiCallOk Dfrac Entails ExecAt MachineRegs Reaches SepNoStop SepPersistent SepProp
   StackBelow emp pers_dup ptsTo ptsTo_append ptsToUninit pure_sepConj_intro_left regsOwn
   sepConj_assoc sepConj_emp sepConj_mono_left sepConj_mono_right sepExists_intro stopAllowed
   step_atom_jump26)
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open CryptoGames.MLKEM (Kyber1024EncapsTerminates Kyber1024DecapsTerminates Kyber1024KeyGenTerminates
   kyber1024Encaps kyber1024Decaps kyber1024KeyPair byteDecodeMod decodeAndDecompress polyNtt)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (sha3_256List)
@@ -132,9 +132,9 @@ private theorem replicate_row_split (sp : BitVec 64) (off : Nat) :
        ptsTo (sp + BitVec.ofNat 64 (off + 0x400)) .full (List.replicate 512 0#8) ∗ ptsTo (sp + BitVec.ofNat 64 (off + 0x600)) .full (List.replicate 512 0#8)) := by
   have hr := fun m n : Nat => List.replicate_add m n 0#8
   rw [show (0x800 : Nat) = 512 + (512 + (512 + 512)) from rfl, hr 512 _, ptsTo_append (by simp only [List.length_replicate]; decide),
-      List.length_replicate, Carbon.atomAddr_add_off_add sp off 512, hr 512 _, ptsTo_append (by simp only [List.length_replicate]; decide),
-      List.length_replicate, Carbon.atomAddr_add_off_add sp (off + 512) 512, hr 512 512, ptsTo_append (by simp only [List.length_replicate]; decide),
-      List.length_replicate, Carbon.atomAddr_add_off_add sp (off + 512 + 512) 512,
+      List.length_replicate, AtomSep.atomAddr_add_off_add sp off 512, hr 512 _, ptsTo_append (by simp only [List.length_replicate]; decide),
+      List.length_replicate, AtomSep.atomAddr_add_off_add sp (off + 512) 512, hr 512 512, ptsTo_append (by simp only [List.length_replicate]; decide),
+      List.length_replicate, AtomSep.atomAddr_add_off_add sp (off + 512 + 512) 512,
       show off + 512 = off + 0x200 from rfl, show off + 0x200 + 512 = off + 0x400 by omega, show off + 0x400 + 512 = off + 0x600 by omega]
 
 private theorem replicate_8192_split16_at (sp : BitVec 64) (base : Nat) :
@@ -149,12 +149,12 @@ private theorem replicate_8192_split16_at (sp : BitVec 64) (base : Nat) :
        ptsTo (sp + BitVec.ofNat 64 (base + 0x1c00)) .full (List.replicate 512 0#8) ∗ ptsTo (sp + BitVec.ofNat 64 (base + 0x1e00)) .full (List.replicate 512 0#8)) := by
   have hr := fun m n : Nat => List.replicate_add m n 0#8
   rw [show (0x2000 : Nat) = 0x800 + (0x800 + (0x800 + 0x800)) from rfl,
-      hr 0x800 _, ptsTo_append (by simp only [List.length_replicate]; decide), List.length_replicate, Carbon.atomAddr_add_off_add sp base 0x800,
-      hr 0x800 _, ptsTo_append (by simp only [List.length_replicate]; decide), List.length_replicate, Carbon.atomAddr_add_off_add sp (base + 0x800) 0x800,
-      hr 0x800 0x800, ptsTo_append (by simp only [List.length_replicate]; decide), List.length_replicate, Carbon.atomAddr_add_off_add sp (base + 0x800 + 0x800) 0x800,
+      hr 0x800 _, ptsTo_append (by simp only [List.length_replicate]; decide), List.length_replicate, AtomSep.atomAddr_add_off_add sp base 0x800,
+      hr 0x800 _, ptsTo_append (by simp only [List.length_replicate]; decide), List.length_replicate, AtomSep.atomAddr_add_off_add sp (base + 0x800) 0x800,
+      hr 0x800 0x800, ptsTo_append (by simp only [List.length_replicate]; decide), List.length_replicate, AtomSep.atomAddr_add_off_add sp (base + 0x800 + 0x800) 0x800,
       show base + 0x800 + 0x800 = base + 0x1000 by omega, show base + 0x1000 + 0x800 = base + 0x1800 by omega,
       replicate_row_split sp base, replicate_row_split sp (base + 0x800), replicate_row_split sp (base + 0x1000), replicate_row_split sp (base + 0x1800)]
-  simp only [Nat.add_assoc, Nat.reduceAdd, Carbon.sepConj_assoc]
+  simp only [Nat.add_assoc, Nat.reduceAdd, AtomSep.sepConj_assoc]
 
 private theorem swap_row_pre (ctx reg c s u0 u1 u2 u3 p0 p1 p2 p3 tail : SepProp) :
     (ctx ∗ (reg ∗ (u0 ∗ (u1 ∗ (u2 ∗ (u3 ∗ (p0 ∗ (p1 ∗ (p2 ∗ (p3 ∗ (c ∗ (s ∗ tail)))))))))))) ⊢
@@ -310,7 +310,7 @@ private theorem step_decaps_samplentt_div {pl : LinkPlacement} (hpl : Kyber1024P
     conv_lhs => rw [h1]
     rw [ptsTo_append (by rw [ht3072, List.length_append, hrho_len, hd3104]; decide),
         ht3072, show BitVec.ofNat 64 3072 = 0xc00#64 from rfl,
-        ptsTo_append (by rw [hrho_len, hd3104]; decide), hrho_len, Carbon.atomAddr_add_off_add skPtr 0xc00 32]
+        ptsTo_append (by rw [hrho_len, hd3104]; decide), hrho_len, AtomSep.atomAddr_add_off_add skPtr 0xc00 32]
   have ha80_split : ptsToUninit (spF + 0xa80#64) 0x2e60 =
       (ptsToUninit (spF + 0xa80#64) 0x640 ∗ ptsToUninit (spF + 0x10c0#64) 2176 ∗ ptsToUninit (spF + 0x1940#64) 0x1fa0) := by
     rw [show (0x2e60 : Nat) = 0x640 + (2176 + 0x1fa0) from rfl,
@@ -375,7 +375,7 @@ private theorem step_decaps_samplentt_div {pl : LinkPlacement} (hpl : Kyber1024P
 
 /-! ## 3. Top-Level `stop_diverge_loop`, `SampleNttStuckPost`, & `AbiCallOk` Contracts -/
 
-/-- `Carbon.ExecAt.stop_diverge_loop` closure at `pl.symAddr kyberEncapsSym` when
+/-- `AtomSep.ExecAt.stop_diverge_loop` closure at `pl.symAddr kyberEncapsSym` when
 `¬ Kyber1024EncapsTerminates pkBs`. -/
 theorem kyber1024_encaps_execAt_of_stop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hpl : Kyber1024Placement pl) (hkeccak : KeccakNeonPlacement pl)
@@ -394,7 +394,7 @@ theorem kyber1024_encaps_execAt_of_stop {onExit : ProcessOutcome → Prop} {pl :
   obtain ⟨i₀, hi₀, hprev, hnot_row⟩ := exists_first_div_row (rho := rho) hdiv
   let sp1 := rb.sp - 160#64
   let spF := (sp1 - 32768#64) - 224#64
-  refine Carbon.ExecAt.stop_diverge_loop
+  refine AtomSep.ExecAt.stop_diverge_loop
     (pc_hdr := pl.atomAddr kyberEncapsNeonAtom.id + 0x29bc#64)
     (pc_mid := fun _ => pl.atomAddr kyberEncapsNeonAtom.id + 0x2a08#64)
     (Inv := EncLoopInv pl (Kyber1024LoadedCtx pl) spF (spF + 0x8120#64) rho i₀)
@@ -411,7 +411,7 @@ theorem kyber1024_encaps_execAt_of_stop {onExit : ProcessOutcome → Prop} {pl :
       dsimp only [Kyber1024LoadedCtx]; sep_cancel
     have hneon : Kyber1024LoadedCtx pl ⊢ CodeAtomLoaded kyberEncapsNeonAtom pl := by
       dsimp only [Kyber1024LoadedCtx]; sep_cancel
-    have hshr : StackBelow rb.sp stackNeed ⊢ StackBelow rb.sp 34288 := Carbon.stackBelow_shrink hstack
+    have hshr : StackBelow rb.sp stackNeed ⊢ StackBelow rb.sp 34288 := AtomSep.stackBelow_shrink hstack
     have hdup : (Kyber1024LoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed ∗
           ptsTo rb.x0 dqPk pkBs ∗ ptsTo rb.x1 dqCoins coinsBs ∗ ptsToUninit rb.x8 1600) ⊢
         (CodeAtomLoaded kyberEncapsAtom pl ∗ Kyber1024LoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp 34288 ∗
@@ -454,7 +454,7 @@ theorem kyber1024_encaps_execAt_of_stop {onExit : ProcessOutcome → Prop} {pl :
     rw [hpk_len, ← hx0] at hbs
     exact ⟨hrun, Or.inl ⟨hpc, hbs.symm ▸ hdiv⟩, hsteps⟩
 
-/-- `Carbon.ExecAt.stop_diverge_loop` closure at `pl.symAddr kyberDecapsSym` when
+/-- `AtomSep.ExecAt.stop_diverge_loop` closure at `pl.symAddr kyberDecapsSym` when
 `¬ Kyber1024DecapsTerminates dkBs`. -/
 theorem kyber1024_decaps_execAt_of_stop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hpl : Kyber1024Placement pl) (hkeccak : KeccakNeonPlacement pl)
@@ -473,7 +473,7 @@ theorem kyber1024_decaps_execAt_of_stop {onExit : ProcessOutcome → Prop} {pl :
   obtain ⟨i₀, hi₀, hprev, hnot_row⟩ := exists_first_div_row (rho := rho) hdiv
   let sp1 := rb.sp - 160#64
   let spF := (sp1 - 32768#64) - 2032#64
-  refine Carbon.ExecAt.stop_diverge_loop
+  refine AtomSep.ExecAt.stop_diverge_loop
     (pc_hdr := pl.atomAddr kyberDecapsNeonAtom.id + 0x632c#64)
     (pc_mid := fun _ => pl.atomAddr kyberDecapsNeonAtom.id + 0x6378#64)
     (Inv := DecLoopInv pl (Kyber1024LoadedCtx pl) spF (spF + 0x8830#64) rho i₀)
@@ -490,7 +490,7 @@ theorem kyber1024_decaps_execAt_of_stop {onExit : ProcessOutcome → Prop} {pl :
       dsimp only [Kyber1024LoadedCtx]; sep_cancel
     have hneon : Kyber1024LoadedCtx pl ⊢ CodeAtomLoaded kyberDecapsNeonAtom pl := by
       dsimp only [Kyber1024LoadedCtx]; sep_cancel
-    have hshr : StackBelow rb.sp stackNeed ⊢ StackBelow rb.sp 36096 := Carbon.stackBelow_shrink hstack
+    have hshr : StackBelow rb.sp stackNeed ⊢ StackBelow rb.sp 36096 := AtomSep.stackBelow_shrink hstack
     have hdup : (Kyber1024LoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed ∗
           ptsTo rb.x0 dqDk dkBs ∗ ptsTo rb.x1 dqCt ctBs ∗ ptsToUninit rb.x8 32) ⊢
         (CodeAtomLoaded kyberDecapsAtom pl ∗ Kyber1024LoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp 36096 ∗
@@ -613,10 +613,7 @@ theorem kyber1024_decaps_stuck_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     ptsToUninit sretPtr 1600 ∗ ptsTo pkPtr dqPk pkBs ∗ ptsTo coinsPtr dqCoins coinsBs
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem kyber1024EncapsulateStuckSpec_frameX16 (sret pk c : BitVec 64) (dq1 dq2 : Dfrac) (b1 b2 : List (BitVec 8)) (sn : Nat) :
-    (kyber1024EncapsulateStuckSpec sret pk c dq1 dq2 b1 b2 sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem kyber1024EncapsulateStuckSpec_frameX30 (sret pk c : BitVec 64) (dq1 dq2 : Dfrac) (b1 b2 : List (BitVec 8)) (sn : Nat) :
-    (kyber1024EncapsulateStuckSpec sret pk c dq1 dq2 b1 b2 sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kyber1024EncapsulateStuckSpec
 
 /-- Stuckness `AbiSpec` for `kyber::decapsulate` when `¬ Kyber1024DecapsTerminates dk`. -/
 @[expose] def kyber1024DecapsulateStuckSpec (stackNeed : Nat) (dkPtr ctPtr sretPtr : BitVec 64)
@@ -627,10 +624,7 @@ theorem kyber1024_decaps_stuck_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     ptsTo dkPtr dqDk dk ∗ ptsTo ctPtr dqCt ct ∗ ptsToUninit sretPtr 32
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem kyber1024DecapsulateStuckSpec_frameX16 (sn : Nat) (dkP ctP srP : BitVec 64) (dq1 dq2 : Dfrac) (dk ct : List (BitVec 8)) :
-    (kyber1024DecapsulateStuckSpec sn dkP ctP srP dq1 dq2 dk ct).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem kyber1024DecapsulateStuckSpec_frameX30 (sn : Nat) (dkP ctP srP : BitVec 64) (dq1 dq2 : Dfrac) (dk ct : List (BitVec 8)) :
-    (kyber1024DecapsulateStuckSpec sn dkP ctP srP dq1 dq2 dk ct).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kyber1024DecapsulateStuckSpec
 
 private theorem reaches_any_of_stuck {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {pc : BitVec 64} {ctx Rest P_core : SepProp} [SepPersistent ctx]
@@ -695,10 +689,8 @@ theorem kyber1024_decaps_diverge_stuck_ok {onExit : ProcessOutcome → Prop}
   post := fun _ _ => let (ctBs, ssBs) := kyber1024Encaps pkBs coinsBs
     ptsTo sretPtr .full (ctBs ++ ssBs) ∗ ptsTo pkPtr dqPk pkBs ∗ ptsTo coinsPtr dqCoins coinsBs
 
-@[simp] theorem kyber1024EncapsulateUncondSpec_frameX16 (sr pk c : BitVec 64) (dq1 dq2 : Dfrac) (b1 b2 : List (BitVec 8)) (sn : Nat) :
-    (kyber1024EncapsulateUncondSpec sr pk c dq1 dq2 b1 b2 sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem kyber1024EncapsulateUncondSpec_frameX30 (sr pk c : BitVec 64) (dq1 dq2 : Dfrac) (b1 b2 : List (BitVec 8)) (sn : Nat) :
-    (kyber1024EncapsulateUncondSpec sr pk c dq1 dq2 b1 b2 sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+set_option maxRecDepth 4096 in
+#derive_abi_frames kyber1024EncapsulateUncondSpec
 
 section UncondSpecs
 attribute [local irreducible] kyber1024Encaps kyber1024Decaps
@@ -769,15 +761,7 @@ end UncondSpecs
     ptsToUninit sretPtr 4736 ∗ ptsTo seedPtr dqSeed seed.toList
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem kyber1024KeyGenStuckSpec_frameX16 (sret seedP : BitVec 64) (dq : Dfrac)
-    (seed : List.Vector (BitVec 8) 64) (sn : Nat) :
-    (kyber1024KeyGenStuckSpec sret seedP dq seed sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kyber1024KeyGenStuckSpec_frameX30 (sret seedP : BitVec 64) (dq : Dfrac)
-    (seed : List.Vector (BitVec 8) 64) (sn : Nat) :
-    (kyber1024KeyGenStuckSpec sret seedP dq seed sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kyber1024KeyGenStuckSpec
 
 /-- Unconditional `AbiSpec` for `mlkem1024::kyber::generate_key_pair` without
 `Kyber1024KeyGenTerminates` (`4,736` B indirect output `[sk(3168) ‖ pk(1568)]`). -/
@@ -793,15 +777,8 @@ end UncondSpecs
     ⌜Kyber1024KeyGenTerminates seed⌝ ∗
     ptsTo sretPtr .full (sk ++ pk) ∗ ptsTo seedPtr dqSeed seed.toList
 
-@[simp] theorem kyber1024KeyGenUncondSpec_frameX16 (sret seedP : BitVec 64) (dq : Dfrac)
-    (seed : List.Vector (BitVec 8) 64) (sn : Nat) :
-    (kyber1024KeyGenUncondSpec sret seedP dq seed sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kyber1024KeyGenUncondSpec_frameX30 (sret seedP : BitVec 64) (dq : Dfrac)
-    (seed : List.Vector (BitVec 8) 64) (sn : Nat) :
-    (kyber1024KeyGenUncondSpec sret seedP dq seed sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+set_option maxRecDepth 4096 in
+#derive_abi_frames kyber1024KeyGenUncondSpec
 
 private theorem reaches_any_of_kg_stuck {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {pc : BitVec 64} {ctx Rest P_core : SepProp} [SepPersistent ctx]
@@ -866,7 +843,7 @@ theorem kyber1024_keygen_div_sym_ok {onExit : ProcessOutcome → Prop}
     · exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
         (pure_sepConj_intro_left ⟨hx8, hx0, hterm, hbSeed, hbSret⟩ Entails.rfl)))
     · intro _
-      exact sepConj_mono_right _ (Carbon.sepExists_mono fun _ =>
+      exact sepConj_mono_right _ (AtomSep.sepExists_mono fun _ =>
         sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
           (pure_sepConj_intro_left hterm Entails.rfl))))
   · subst hx8 hx0

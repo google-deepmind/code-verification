@@ -17,9 +17,9 @@ import ProofLib.Sep.Tactics
 # `AbiSpec` & `AbiCallOk` Bridge for `VDec.Extract` (`VDec.Extract.Bridge`)
 
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
-- **Purpose**: Defines `pureAbiSpec` and `pureRegAbiSpec` directly as `Carbon.AbiSpec`s and
+- **Purpose**: Defines `pureAbiSpec` and `pureRegAbiSpec` directly as `AtomSep.AbiSpec`s and
   composes `evalPureFuel_sound` / `extractPure_sound` with `VDec.Lift.liftFnAtom_abi_sound` to
-  produce `Carbon.AbiCallOk` with zero manual IR proofs.
+  produce `AtomSep.AbiCallOk` with zero manual IR proofs.
 -/
 
 public section
@@ -28,7 +28,7 @@ set_option autoImplicit false
 
 namespace VDec.Extract
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift
 
 /-- Read-only `AbiSpec` for a pure function reading `regsOf rb` and returning `retFn rb` in `x0`. -/
 @[expose] def pureAbiSpec (stackNeed : Nat)
@@ -236,7 +236,7 @@ theorem irFnOk_of_evalPureFuel_reg {fn : IRFn} {callees : CalleeEnv}
           pure_sepConj_intro_right rfl Entails.rfl
         exact Entails.trans h (by sep_perm))
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for read-only functions via `evalPureFuel`
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for read-only functions via `evalPureFuel`
     (works for both acyclic DAGs and fuel-indexed loops). -/
 theorem liftFnAtom_pure_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -270,7 +270,7 @@ theorem liftFnAtom_pure_sound
     calleeAbiEnv_empty
     (irFnOk_of_evalPureFuel harg hnoAllocas heval)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for register-only functions via `evalPureFuel`. -/
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for register-only functions via `evalPureFuel`. -/
 theorem liftFnAtom_pure_reg_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     {flavor : AbiFlavor}
@@ -583,7 +583,7 @@ theorem irFnOk_of_evalPureFuel_pairRel {fn : IRFn} {callees : CalleeEnv}
       rw [hregs]
       exact Entails.trans (by sep_perm) (pure_sepConj_intro_left hrel Entails.rfl)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for relational 2-register (`x0`, `x1`)
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for relational 2-register (`x0`, `x1`)
     read-only functions via `evalPureFuel`. -/
 theorem liftFnAtom_pure_pairRel_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]

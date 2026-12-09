@@ -37,8 +37,7 @@ open DY.Libsignal.Composed.Refinement.Cli (ExternContractsHoldCli)
 theorem rcv_ikShape_of_cryptoEquations {interpretation : ExternInterpretation}
     (heq : ExternCryptoLawsHold interpretation) (r : ProtocolSetup) :
     Symbolic.Swarm.CREF.TR.IkShape interpretation r :=
-  ⟨heq.x25519_public_key_length (clamp (secretBytes r 0)),
-   heq.x25519_public_key_length (clamp (secretBytes r 2))⟩
+  ⟨heq.x25519_public_key_length (clamp (secretBytes r 0)), heq.x25519_public_key_length (clamp (secretBytes r 2))⟩
 
 theorem rcv_ikShape_of_externCli {interpretation : ExternInterpretation}
     (hcli : ExternContractsHoldCli interpretation) (r : ProtocolSetup) :

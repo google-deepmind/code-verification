@@ -36,8 +36,7 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.HwEvents (MachineEvent StateAndMessage)
 
 /-- Advances `CReadyPure` across an accepting, non-colliding `.preKey` promote call. -/
-theorem slot_rpk_prom_accept_pure
-    (interpretation : ExternInterpretation)
+theorem slot_rpk_prom_accept_pure (interpretation : ExternInterpretation)
     (hext : DY.Libsignal.Composed.Refinement.Cli.ExternContractsHoldCli interpretation)
     (r : ProtocolSetup) (hwf : ProtocolSetupWF r) (S : OpaqueSymbolSemantics)
     (hS : SemReady interpretation r S) (hSeq : S = compSemOf interpretation r)
@@ -46,13 +45,10 @@ theorem slot_rpk_prom_accept_pure
     {rec b : HwBytes} {sm : StateAndMessage} {pf : PreKeyFields}
     {sess sess' : Session (List (BitVec 8))}
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
-    (hC : PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf
-      sess sess' coins expected pt)
+    (hC : PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt)
     (hcol : ¬ CollisionAt interpretation r S who ok (acc ++ promAccBlk b mid pt)) :
     (∃ g ms, MatchedPrefix interpretation r S who g ms (acc ++ promAccBlk b mid pt)) ∧
-    (ok j = true →
-      CReadyPure interpretation r S who ok
-        (fun q => if q = r.bob then some sm.state else e'.records q)
+    (ok j = true → CReadyPure interpretation r S who ok (fun q => if q = r.bob then some sm.state else e'.records q)
         e'.sent e'.accepted e'.opkUsed (acc ++ promAccBlk b mid pt)) :=
   cEntry_recvPrekey_prom_of_noDraw_and_ver interpretation hext r hwf S hS hSeq
     prom_noDrawOK_proved prom_versionOK_proved hC hcol

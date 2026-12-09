@@ -42,10 +42,10 @@ namespace LibsignalBinary.Proofs.Spqr.PolyEval
 open Arm64
 open Arm64.Obj (pageOf)
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow
   Reaches sepConj_assoc sepConj_emp sepConj_mono_left sepConj_mono_right sepConj_elim_right pure_sepConj_intro_left sepExists_sepConj_left bupd_frame_r ptsTo_uninit_of_full
   ptsToUninit_add ptsTo_append ptsTo_nil)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund mallocRetainedCost
   mallocPhysCost_eq_refund_add_retained mallocRetainedCost_le)
@@ -204,12 +204,6 @@ theorem ptsTo_gf16_focus (base : BitVec 64) (dq : Dfrac) (gs : List GF16) (idx :
     ⌜rb'.x0.truncate 16 = (polyComputeAtVal p x).value⌝ ∗
     ptsTo coeffsPtr dq (gf16ListLeBytes p.coefficients) ∗ SpqrCpuStorageHwReady pl ∗
     m.Heap (physAvail - polyComputeAtPhysCost len) (slotsAvail - polyComputeAtSlotsCost len)
-theorem polyComputeAtReadySpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (m : MallocngIface onExit pl) (coeffsPtr : BitVec 64) (dq : Dfrac) (p : Poly) (x :
-    GF16) (pA sA aS dS rS : Nat) : (polyComputeAtReadySpec m coeffsPtr dq p x pA sA aS dS rS).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem polyComputeAtReadySpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (m : MallocngIface onExit pl) (coeffsPtr : BitVec 64) (dq : Dfrac) (p : Poly) (x :
-    GF16) (pA sA aS dS rS : Nat) : (polyComputeAtReadySpec m coeffsPtr dq p x pA sA aS dS rS).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 /-- Postcondition state of `use_accelerated::STORAGE` after `Poly::compute_at` on `SpqrOnceStorageInv pl`. -/
 @[expose] def polyComputeAtOncePost (pl : LinkPlacement) (len : Nat) : SepProp := if len = 0 then SpqrOnceStorageInv pl else SpqrCpuStorageHwReady pl
 theorem polyComputeAtOncePost_to_inv (pl : LinkPlacement) (len : Nat) : polyComputeAtOncePost pl len ⊢ SpqrOnceStorageInv pl := by
@@ -272,14 +266,7 @@ theorem polyComputeAtOncePost_to_inv (pl : LinkPlacement) (len : Nat) : polyComp
     ptsTo coeffsPtr dq (gf16ListLeBytes p.coefficients) ∗ ptsToU8 lseAddr dqLse lseFlag ∗
     polyComputeAtOncePost pl len ∗ hwcapInv ∗
     m.Heap (physAvail - polyComputeAtPhysCost len) (slotsAvail - polyComputeAtSlotsCost len)
-theorem polyComputeAtOnceInvSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (m : MallocngIface onExit pl) (cP : BitVec 64) (dq : Dfrac) (p : Poly) (x : GF16)
-    (pA sA aS dS rS : Nat) (lA : BitVec 64) (dL : Dfrac) (lF : BitVec 8) (hS : Nat) (hI : SepProp) : (polyComputeAtOnceInvSpec m cP dq p x pA sA aS dS rS lA dL lF hS hI).FrameX16
-    :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem polyComputeAtOnceInvSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (m : MallocngIface onExit pl) (cP : BitVec 64) (dq : Dfrac) (p : Poly) (x : GF16)
-    (pA sA aS dS rS : Nat) (lA : BitVec 64) (dL : Dfrac) (lF : BitVec 8) (hS : Nat) (hI : SepProp) : (polyComputeAtOnceInvSpec m cP dq p x pA sA aS dS rS lA dL lF hS hI).FrameX30
-    :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyComputeAtOnceInvSpec
 
 /-! ## 2. `AbiCallOk` Proofs for `Poly::compute_at` (`polyComputeAtAtom`) -/
 section Proofs
@@ -337,9 +324,9 @@ private theorem orr2_zext16 (v : BitVec 16) : (BitVec.zeroExtend 64 (BitVec.trun
 private theorem orr_wzr0 : (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) ||| BitVec.zeroExtend 64 (BitVec.truncate 32
   0#64)))).truncate 16 = 0#16 := rfl
 private theorem trunc_zext16 (v : BitVec 16) : (BitVec.zeroExtend 64 v).truncate 16 = v := by apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [BitVec.truncate_eq_setWidth, hk]
-private theorem res_atom8 (pl : LinkPlacement) (id : Carbon.ObjLink.AtomId) : pl.resolveTarget (.atom id 0) 8 = pl.atomAddr id + 8#64 := by
+private theorem res_atom8 (pl : LinkPlacement) (id : AtomSep.ObjLink.AtomId) : pl.resolveTarget (.atom id 0) 8 = pl.atomAddr id + 8#64 := by
   change (pl.atomAddr id + 0#64) + 8#64 = _; rw [BitVec.add_zero]
-private theorem res_atom16 (pl : LinkPlacement) (id : Carbon.ObjLink.AtomId) : pl.resolveTarget (.atom id 0) 16 = pl.atomAddr id + 16#64 := by
+private theorem res_atom16 (pl : LinkPlacement) (id : AtomSep.ObjLink.AtomId) : pl.resolveTarget (.atom id 0) 16 = pl.atomAddr id + 16#64 := by
   change (pl.atomAddr id + 0#64) + 16#64 = _; rw [BitVec.add_zero]
 omit [SepPersistent ctx] in
 private theorem drop_ro_u16 {regs : SepProp} {a : BitVec 64} {v : BitVec 16} {rest : SepProp} : (ctx ∗ regs ∗ ptsToU16 a .discarded v ∗ rest) ⊢ (ctx ∗ regs ∗ rest) :=
@@ -577,7 +564,7 @@ private theorem poly_compute_at_core (A : AllocIface onExit pl ctx)
     cases rb60; dsimp only at hr0 hr19 hr20 hr29 hrsp; subst hr0 hr19 hr20 hr29 hrsp; rfl
   rw [hrb60]; dsimp only [evalAddr, stackSlots, gf16Slice, spF]; sym_steps to 0x74; rw [res_atom16, hr21]; let fR : SepProp := savedRegs spF rb ∗ A.Block xsPtr (2 * xsCap
     p.coefficients.length) ∗ A.Heap pM sM; refine apply_at_pc (hmid spF xsPtr fR postG _ hspF (simd_congr hs60) rfl rfl rfl rfl rfl rfl rfl ?_)
-    (by rw [← ptsTo_xs0]; dsimp only [stackSlots, gf16Slice, stAddr, fR, ptsToU16, spF, storageAtom, Carbon.ObjLink.ObjDataAtom.id]; sep_perm); intro rb268 xsEnd lenW hsimd268
+    (by rw [← ptsTo_xs0]; dsimp only [stackSlots, gf16Slice, stAddr, fR, ptsToU16, spF, storageAtom, AtomSep.ObjLink.ObjDataAtom.id]; sep_perm); intro rb268 xsEnd lenW hsimd268
     hr268_x20 hr268_sp hxs_le; dsimp only [SimdSaved] at hsimd268
   have hrb268 : rb268 = { rb268 with sp := spF } := by cases rb268; dsimp only at hr268_sp; subst hr268_sp; rfl
   rw [hrb268]; have hcap_max := xsCap_max hrm; have hcap_ge2 := xsCap_ge2 p.coefficients.length; refine apply_at_pc (reclaim_mid_xs A.Block _ spF xsPtr lenW sC (xsCap
@@ -861,7 +848,7 @@ theorem poly_compute_at_ready_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
   · dsimp only [polyComputeAtReadySpec, polyComputeAtReadyUnifiedSpec, A,
       SpqrPolyExtDeps.toAllocIface, AllocIface.ofMallocng]
     rw [polyComputeAtPhysNeedGen_malloc, polyComputeAtSlotsCostGen_malloc]
-    exact Carbon.pure_sepConj_elim_left fun ⟨h1, h2, h3, h4, h5, h6, h7⟩ =>
+    exact AtomSep.pure_sepConj_elim_left fun ⟨h1, h2, h3, h4, h5, h6, h7⟩ =>
       pure_sepConj_intro_left ⟨h1, h2, h3, h4, by decide, h5, h6, h7⟩ Entails.rfl
   · dsimp only [polyComputeAtReadySpec, polyComputeAtReadyUnifiedSpec, A,
       SpqrPolyExtDeps.toAllocIface, AllocIface.ofMallocng]
@@ -881,7 +868,7 @@ theorem poly_compute_at_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
   · dsimp only [polyComputeAtOnceInvSpec, polyComputeAtOnceInvUnifiedSpec, A,
       SpqrPolyExtDeps.toAllocIface, AllocIface.ofMallocng]
     rw [polyComputeAtPhysNeedGen_malloc, polyComputeAtSlotsCostGen_malloc]
-    exact Carbon.pure_sepConj_elim_left fun ⟨h1, h2, h3, h4, h5, h6, h7⟩ =>
+    exact AtomSep.pure_sepConj_elim_left fun ⟨h1, h2, h3, h4, h5, h6, h7⟩ =>
       pure_sepConj_intro_left ⟨h1, h2, h3, h4, by decide, h5, h6, h7⟩ Entails.rfl
   · dsimp only [polyComputeAtOnceInvSpec, polyComputeAtOnceInvUnifiedSpec, A,
       SpqrPolyExtDeps.toAllocIface, AllocIface.ofMallocng]

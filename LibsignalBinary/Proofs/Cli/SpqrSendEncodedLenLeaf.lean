@@ -36,9 +36,9 @@ public section
 namespace LibsignalBinary.Proofs.Cli.SpqrSendEncodedLenLeaf
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac Entails sepExists_mono
+open AtomSep (AbiCallOk SepProp SepPersistent Dfrac Entails sepExists_mono
   pure_sepConj_elim_left pure_sepConj_intro_left pers_dup)
-open Carbon.ObjLink (AtomId CodeAtom ObjDataAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded
+open AtomSep.ObjLink (AtomId CodeAtom ObjDataAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded
   maskDeadSyms noDeadSymRelocs codeAtomLoaded_maskDeadSyms dataAtomRealizesSlice
   dataAtomRealizesBytes)
 open CryptoVerification.LibsignalSpqrV1 (PolynomialEncoder PolynomialDecoder ProtoPolynomialEncoder
@@ -136,7 +136,7 @@ private theorem dataAtomRealizesBytes_noReloc (a1 a2 : ObjDataAtom) (pl1 pl2 : L
   | zero => intro off r s; simp only [dataAtomRealizesBytes, hsz]
   | succ m ih =>
     intro off r s
-    simp only [dataAtomRealizesBytes, hsz, hr1, hr2, Carbon.ObjLink.relocSiteAt, List.find?_nil]
+    simp only [dataAtomRealizesBytes, hsz, hr1, hr2, AtomSep.ObjLink.relocSiteAt, List.find?_nil]
     split
     · rfl
     · cases r <;> cases s <;> simp [ih]
@@ -170,7 +170,7 @@ private theorem cliCtx_to_spqrEncLenCtx {pl : LinkPlacement} {ctx : SepProp} [Se
     (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
     ctx ⊢ LibsignalBinary.Proofs.Spqr.ProtoVarintBase.ProtoEncodedLenCodeCtx (encLenPl pl) := by
   have hsplit : ∀ {A B : SepProp}, (ctx ⊢ A) → (ctx ⊢ B) → (ctx ⊢ A ∗ B) := fun hA hB =>
-    Entails.trans (Entails.of_eq (pers_dup ctx)) (Carbon.sepConj_mono hA hB)
+    Entails.trans (Entails.of_eq (pers_dup ctx)) (AtomSep.sepConj_mono hA hB)
   have hproj : ∀ (a1 a2 : CodeAtom), (CliSpqrSendLoadedCtx pl ⊢ CodeAtomLoaded a1 pl) →
       (hno : noDeadSymRelocs [LibsignalBinary.Proofs.Spqr.Defs.spqrDecodeVarintSlowSym] a1.relocs = true := by decide) →
       (hself : remapAtomId encLenPairs a2.id = a1.id := by decide) →

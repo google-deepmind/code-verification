@@ -35,12 +35,12 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtProtocol2a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk Reaches Entails
   regsOwn StackBelow ptsTo ptsToUninit ptsToU64 emp
   ptsTo_append ptsToUninit_add
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyAtom memcpyUninitSpec memcpy_uninit_sym_ok)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
@@ -50,12 +50,10 @@ open VerifiedLibraries.RustStd.Pure (
   rawVecGrowCap rawVecGrowCap_ge_eight rawVecGrowCap_ge_req
 )
 open LibsignalBinary.Proofs.LinkBase (
-  CliAllLoadedCtx cliAllLoadedCtx_to_hrm cliAllLoadedCtx_to_spqrSend
+  CliAllLoadedCtx cliAllLoadedCtx_to_fmtHelpers cliAllLoadedCtx_to_spqrSend
 )
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeSatisfiesModule RuntimeLoadedCtx)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (
-  CliHrmLoadedCtx CliHandshakeCodeCtx CliRatchetCodeCtx
-)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmFmtHelpersCtx)
 open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (
   CliSpqrSendLoadedCtx ratchetFinishGrowAtom ratchetDoReserveAtom ratchetStringWriteStrAtom
 )
@@ -97,19 +95,7 @@ open LibsignalBinary.Proofs.Cli.LinkExtProtocol2a1 (
       ptsTo srcPtr sdq bs ∗
       heap pa' sa'
 
-@[simp] theorem stringWriteStrSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (hdrPtr bufPtr : BitVec 64) (oldCap : Nat)
-    (curBs : List (BitVec 8)) (srcPtr : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8))
-    (pa sa asn rsn : Nat) :
-    (stringWriteStrSpec heap block hdrPtr bufPtr oldCap curBs srcPtr sdq bs pa sa asn rsn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem stringWriteStrSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (hdrPtr bufPtr : BitVec 64) (oldCap : Nat)
-    (curBs : List (BitVec 8)) (srcPtr : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8))
-    (pa sa asn rsn : Nat) :
-    (stringWriteStrSpec heap block hdrPtr bufPtr oldCap curBs srcPtr sdq bs pa sa asn rsn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stringWriteStrSpec
 
 private theorem ws_bounds_of_newCap {oldCap curLen addLen : Nat}
     (hcur : curLen ≤ oldCap) (hold : oldCap ≤ MAX_MALLOC_REQ)
@@ -416,14 +402,14 @@ theorem ratchet_string_write_str_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     AbiCallOk onExit (pl.atomAddr ratchetStringWriteStrAtom.id) ctx
       (stringWriteStrSpec m.Heap m.Block hdrPtr bufPtr oldCap curBs srcPtr sdq bs
         pa sa m.mallocStackNeed m.reallocStackNeed) := by
-  have hhrm := cliAllLoadedCtx_to_hrm hcli_ctx
+  have hfmtH := cliAllLoadedCtx_to_fmtHelpers hcli_ctx
   have hspqr := cliAllLoadedCtx_to_spqrSend hcli_ctx
   have hcode : ctx ⊢ CodeAtomLoaded ratchetStringWriteStrAtom pl :=
     Entails.trans hspqr (by unfold CliSpqrSendLoadedCtx; sep_cancel)
   have hdr_code : ctx ⊢ CodeAtomLoaded ratchetDoReserveAtom pl :=
-    Entails.trans hhrm (by unfold CliHrmLoadedCtx CliRatchetCodeCtx; sep_cancel)
+    Entails.trans hfmtH (by unfold CliHrmFmtHelpersCtx; sep_cancel)
   have hfg_code : ctx ⊢ CodeAtomLoaded ratchetFinishGrowAtom pl :=
-    Entails.trans hhrm (by unfold CliHrmLoadedCtx CliRatchetCodeCtx; sep_cancel)
+    Entails.trans hfmtH (by unfold CliHrmFmtHelpersCtx; sep_cancel)
   have hmemcpy : ∀ (dq : Dfrac) (srcBs : List (BitVec 8)),
       AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs) := fun dq srcBs =>
     AbiCallOk.mono_ctx (Entails.trans hrt_ctx (by unfold RuntimeLoadedCtx; sep_cancel))
@@ -461,13 +447,13 @@ theorem handshake_string_write_str_ok {onExit : ProcessOutcome → Prop} {pl : L
     AbiCallOk onExit (pl.atomAddr handshakeStringWriteStrAtom.id) ctx
       (stringWriteStrSpec m.Heap m.Block hdrPtr bufPtr oldCap curBs srcPtr sdq bs
         pa sa m.mallocStackNeed m.reallocStackNeed) := by
-  have hhrm := cliAllLoadedCtx_to_hrm hcli_ctx
+  have hfmtH := cliAllLoadedCtx_to_fmtHelpers hcli_ctx
   have hcode : ctx ⊢ CodeAtomLoaded handshakeStringWriteStrAtom pl :=
     Entails.trans hfmt_ctx (by unfold CliRuntimeFmtCtx; sep_cancel)
   have hdr_code : ctx ⊢ CodeAtomLoaded handshakeDoReserveAtom pl :=
-    Entails.trans hhrm (by unfold CliHrmLoadedCtx CliHandshakeCodeCtx; sep_cancel)
+    Entails.trans hfmtH (by unfold CliHrmFmtHelpersCtx; sep_cancel)
   have hfg_code : ctx ⊢ CodeAtomLoaded handshakeFinishGrowAtom pl :=
-    Entails.trans hhrm (by unfold CliHrmLoadedCtx CliHandshakeCodeCtx; sep_cancel)
+    Entails.trans hfmtH (by unfold CliHrmFmtHelpersCtx; sep_cancel)
   have hmemcpy : ∀ (dq : Dfrac) (srcBs : List (BitVec 8)),
       AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs) := fun dq srcBs =>
     AbiCallOk.mono_ctx (Entails.trans hrt_ctx (by unfold RuntimeLoadedCtx; sep_cancel))

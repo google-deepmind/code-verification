@@ -813,9 +813,12 @@ private theorem recvTailKC_hwp (S : Setup) (K_on K_ro : ℕ) (opk : Bool) {t : A
     hwp_queryPrim .chainKdfSeed fun _ _ => hwp_queryPrim .chainKdfNext fun ck11 hck11 => ?_
   have hckLen := honest_chainKdfNext hck11
   refine hwp_queryPrim (.spqrInitRecv 32 authMaxWireLen) fun _ _ =>
-    hwp_caseOptV (hwp_ret hNone) fun _ _ => hwp_queryPrim (.deriveMsgKeys 32) fun _ _ =>
+    hwp_caseOptV (hwp_ret ⟨trivial, ckBaseInv_hs_stUpd _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      hBase.prin_ok hBase.spk_ok hBase.opk_ok hdr.2 hrkOut.2⟩) fun _ _ =>
+    hwp_queryPrim (.deriveMsgKeys 32) fun _ _ =>
     hwp_queryPrim (.aeadDec 8318 authMaxWireLen authMaxWireLen) fun _ hpt? =>
-    hwp_caseOptV (hwp_ret hNone) fun pt hpt_eq => ?_
+    hwp_caseOptV (hwp_ret ⟨trivial, ckBaseInv_hs_stUpd _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      hBase.prin_ok hBase.spk_ok hBase.opk_ok hdr.2 hrkOut.2⟩) fun pt hpt_eq => ?_
   have hptLen := honest_aeadDec hpt? hpt_eq
   refine hwp_bindV_triv _ (findHonestC_noVarLen S K_on st _) fun snd? =>
     hwp_letE fun _ hst' => hwp_ret ⟨?_, ?_⟩

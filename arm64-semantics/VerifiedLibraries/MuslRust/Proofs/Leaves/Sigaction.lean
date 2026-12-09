@@ -32,9 +32,9 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.Reaches
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.Reaches
+open AtomSep.ObjLink
 
 /-! ## `signal`, `__sysv_signal`, and `bsd_signal` (`sysv_signalAtom`, `stackNeed := 544`) -/
 
@@ -70,15 +70,7 @@ def signalSpec (pl : LinkPlacement) (dqThr : Dfrac) (thrByte : BitVec 8)
     MuslSigactionGlobals pl ∗
     ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte]
 
-@[simp] theorem signalSpec_frameX16 (pl : LinkPlacement) (dqThr : Dfrac) (thrByte : BitVec 8)
-    (acts : BitVec 32 → SigAction) :
-    (signalSpec pl dqThr thrByte acts).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem signalSpec_frameX30 (pl : LinkPlacement) (dqThr : Dfrac) (thrByte : BitVec 8)
-    (acts : BitVec 32 → SigAction) :
-    (signalSpec pl dqThr thrByte acts).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames signalSpec
 
 private def signalZero16 : List (BitVec 8) := leBytes64 0#64 ++ leBytes64 0#64
 private def signalTail12 : List (BitVec 8) := leBytes32 0#32 ++ leBytes64 0#64

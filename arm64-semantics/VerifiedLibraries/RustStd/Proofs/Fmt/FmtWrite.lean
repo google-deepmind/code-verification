@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-! ## Single-Argument `"{}\n"` Callback & Relational Contract -/
 
@@ -63,17 +63,7 @@ def fmtArgSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
       ⌜vt.onWrite s argBytes s' failed ∧ rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
       vt.recv dataPtr s' failed
 
-theorem fmtArgSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (argStackNeed : Nat) (argRes : SepProp)
-    (argBytes : List (BitVec 8)) (valPtr fmtPtr dataPtr : BitVec 64) (s : σ) :
-    (fmtArgSpec vt argStackNeed argRes argBytes valPtr fmtPtr dataPtr s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem fmtArgSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (argStackNeed : Nat) (argRes : SepProp)
-    (argBytes : List (BitVec 8)) (valPtr fmtPtr dataPtr : BitVec 64) (s : σ) :
-    (fmtArgSpec vt argStackNeed argRes argBytes valPtr fmtPtr dataPtr s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fmtArgSpec
 
 /-- AAPCS64 specification for `core::fmt::write(dataPtr, vt.vtablePtr, templatePtr, argsPtr)`
     on the single-argument newline template `[0xc0#8, 0x01#8, 0x0a#8, 0x00#8]`. -/
@@ -94,19 +84,7 @@ def fmtWriteSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
       ⌜FmtWriteOneLineRel vt.onWrite argBytes s s' failed ∧
         rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗ vt.recv dataPtr s' failed
 
-theorem fmtWriteSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (argStackNeed : Nat) (argRes : SepProp)
-    (argBytes : List (BitVec 8)) (dataPtr templatePtr : BitVec 64) (tdq : Dfrac)
-    (argsPtr valPtr fmtFn : BitVec 64) (adq : Dfrac) (s : σ) :
-    (fmtWriteSpec vt argStackNeed argRes argBytes dataPtr templatePtr tdq argsPtr valPtr fmtFn adq s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem fmtWriteSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (argStackNeed : Nat) (argRes : SepProp)
-    (argBytes : List (BitVec 8)) (dataPtr templatePtr : BitVec 64) (tdq : Dfrac)
-    (argsPtr valPtr fmtFn : BitVec 64) (adq : Dfrac) (s : σ) :
-    (fmtWriteSpec vt argStackNeed argRes argBytes dataPtr templatePtr tdq argsPtr valPtr fmtFn adq s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fmtWriteSpec
 
 /-! ## Indirect Call (`BLR Xn`) & Memory Split/Merge Helpers -/
 

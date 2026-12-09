@@ -21,7 +21,7 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementWeak.Inj
 /-!
 # Inject step: known chain
 
-Proves `closeByStateC_inject_knownChain` for `closeByStateC_inject_step` when the injected wire's sender ratchet key matches an existing chain of `Q`.
+Proves `closeByStateCK_inject_knownChain` for `closeByStateCK_inject_step` when the injected wire's sender ratchet key matches an existing chain of `Q`.
 -/
 
 public section
@@ -53,7 +53,7 @@ private theorem kc_fwdCPure_false_honest_irrel (P : Params PQ PQC) (ℓ : ℕ) (
   unfold fwdCPure
   cases honestC <;> simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
-private theorem closeByStateC_inject_knownChain_core {α : Type} (P : Params PQ PQC)
+private theorem closeByStateCK_inject_knownChain_core (P : Params PQ PQC)
     (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
@@ -61,9 +61,8 @@ private theorem closeByStateC_inject_knownChain_core {α : Type} (P : Params PQ 
     (hinj : Function.Injective encT)
     (hid : idOf .A = P.idA ∧ idOf .B = P.idB)
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (δ : ℝ≥0∞)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -108,11 +107,9 @@ private theorem closeByStateC_inject_knownChain_core {α : Type} (P : Params PQ 
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   have hmeta := hinv.hsim.hmeta
   have hpq' : InvB Inv q r pq' := InvB.recv hS (hinv.hsim.hpqInv Q) hspqr
@@ -208,8 +205,8 @@ private theorem closeByStateC_inject_knownChain_core {α : Type} (P : Params PQ 
       none c_mk (sC, s_fig8, false) = _
     rw [hmkC]
   by_cases hrej : g.rejects i = true
-  · refine closeByStateC_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀ Q w
-      cont s_R sC s_fig8 ec winBefore epExp hinv hguard
+  · refine closeByStateCK_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀ Q w
+      E s_R sC s_fig8 ec winBefore epExp hinv hguard
       (fun rc => (hstep_all rc).1 hrej)
       huse
       (fun k => by
@@ -234,8 +231,8 @@ private theorem closeByStateC_inject_knownChain_core {α : Type} (P : Params PQ 
           SM.Config.h1 Q c s_fig8 = (some .rejected, s_fig8) := by
         unfold injectPure
         simp only [hguard_fig8, Bool.false_eq_true, ↓reduceIte, hfig]
-      refine closeByStateC_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀ Q w
-        cont s_R sC s_fig8 ec winBefore epExp hinv hguard
+      refine closeByStateCK_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀ Q w
+        E s_R sC s_fig8 ec winBefore epExp hinv hguard
         (fun rc => by
           have h2 := (hstep_all rc).2 hrej_f
           dsimp only at h2
@@ -382,8 +379,8 @@ private theorem closeByStateC_inject_knownChain_core {α : Type} (P : Params PQ 
           rw [hrec_rc] at hrcv
           cases hrcv
           exact Or.inr (Or.inl htriv_R)
-        exact closeByStateC_inr_const_rc_same_amb P ℓ Dh encPt encT decT idOf lam qep q δ post
-          (.inl (.inr (Q, w))) cont s_R s_R' sC sC' s_fig8 s_fig8' false false ec ec winBefore
+        exact closeByStateCK_inr_const_rc_same_amb P ℓ Dh encPt encT decT idOf lam qep q δ
+          (.inl (.inr (Q, w))) E s_R s_R' sC sC' s_fig8 s_fig8' false false ec ec winBefore
           (some (.accepted g.epoch i (some m))) hD0 hstepR (hstepC none)
           (fun idx _ => hstepC (some idx)) rfl hrem
           (ih _ s_R' sC' s_fig8' false ec winBefore epExp hinv')
@@ -455,8 +452,8 @@ private theorem closeByStateC_inject_knownChain_core {α : Type} (P : Params PQ 
           simp only [hguard_R, Bool.false_eq_true, ↓reduceIte, hrcv_R, hnot_gt,
             show s_R.trivial 3 ⟨Q.other, g.epoch, i⟩ = false from htriv_R]
           rfl
-        exact closeByStateC_inr_both_win_const_rc P ℓ Dh encPt encT decT idOf lam qep q δ post
-          (.inl (.inr (Q, w))) cont s_R { s_R with win := true } sC sC s_fig8 s_fig8' false false
+        exact closeByStateCK_inr_both_win_const_rc P ℓ Dh encPt encT decT idOf lam qep q δ
+          (.inl (.inr (Q, w))) E s_R { s_R with win := true } sC sC s_fig8 s_fig8' false false
           ec ec winBefore (some .rejected) hstepR hSim rfl rfl
 
 theorem knownChainC_trivAccept_keptInv_fig8Sync (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
@@ -520,7 +517,7 @@ theorem knownChainC_trivAccept_keptInv_fig8Sync (P : Params PQ PQC) (Inv : ℕ �
       (fun hw => hw) (fun _ hwc => hwc)⟩
 
 /-- Closes an `inject` query whose sender ratchet key matches an existing chain of `Q`, handling rejection, non-trivial Fig. 8 win, and trivial acceptance. -/
-theorem closeByStateC_inject_knownChain {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_inject_knownChain (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -531,9 +528,8 @@ theorem closeByStateC_inject_knownChain {α : Type} (P : Params PQ PQC) (Inv : �
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -554,14 +550,12 @@ theorem closeByStateC_inject_knownChain {α : Type} (P : Params PQ PQC) (Inv : �
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
-  exact closeByStateC_inject_knownChain_core P Inv ℓ Dh encPt encT decT idOf hinj hid lam qep q r hS δ
-    post Q w cont x₀ s_R sC s_fig8 ec winBefore epExp hinv hguard hlen hparse haddrs hspqr hpan hfind
+  exact closeByStateCK_inject_knownChain_core P Inv ℓ Dh encPt encT decT idOf hinj hid lam qep q r hS δ
+    Q w E x₀ s_R sC s_fig8 ec winBefore epExp hinv hguard hlen hparse haddrs hspqr hpan hfind
     (knownChainC_trivAccept_keptInv_fig8Sync P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt hinj
       hdum hz hid lam qep q r hS hq32 hr Q w x₀ s_R sC s_fig8 ec winBefore epExp hinv hguard hlen
       hparse haddrs hspqr hpan hfind)

@@ -158,7 +158,7 @@ end VerifiedLibraries.RustStd.Pure.SwissTable.SwissTableState
 
 namespace VerifiedLibraries.RustStd.Collections
 
-open Arm64 Arm64.Process Carbon VerifiedLibraries.RustStd VerifiedLibraries.RustStd.Pure.SwissTable
+open Arm64 Arm64.Process AtomSep VerifiedLibraries.RustStd VerifiedLibraries.RustStd.Pure.SwissTable
 
 /-! ## Private BitVec & `ptsToUninit` Joining Helpers -/
 

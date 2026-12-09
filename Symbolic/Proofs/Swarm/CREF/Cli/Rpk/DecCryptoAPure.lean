@@ -56,8 +56,7 @@ private theorem nck_length_hmacWith (F : ByteSpecs.ShaState → List (BitVec 8) 
   unfold CryptoGames.HMAC.hmacWith CryptoGames.HMAC.sha256With
   exact shaState_flatMap_length_pure _
 
-theorem vec32_toList_of_length_eq_32 (b : List (BitVec 8)) (hb : b.length = 32) :
-    (vec32 b).toList = b :=
+theorem vec32_toList_of_length_eq_32 (b : List (BitVec 8)) (hb : b.length = 32) : (vec32 b).toList = b :=
   vec32_toList_of_length_32' b hb
 
 private theorem extractLsb'_zero_bytesToKey32_cons_dc (b : BitVec 8) (acc : BitVec 256) :
@@ -68,14 +67,11 @@ private theorem extractLsb'_zero_bytesToKey32_cons_dc (b : BitVec 8) (acc : BitV
   have h256 : i < 256 := by omega
   simp [hi, h256]
 
-private theorem extractLsb'_succ_bytesToKey32_cons_dc (b : BitVec 8) (acc : BitVec 256) (j : Nat)
-    (hj : j + 1 < 32) :
-    ((acc <<< 8) ||| b.zeroExtend 256).extractLsb' (8 * (j + 1)) 8 =
-      acc.extractLsb' (8 * j) 8 :=
+private theorem extractLsb'_succ_bytesToKey32_cons_dc (b : BitVec 8) (acc : BitVec 256) (j : Nat) (hj : j + 1 < 32) :
+    ((acc <<< 8) ||| b.zeroExtend 256).extractLsb' (8 * (j + 1)) 8 = acc.extractLsb' (8 * j) 8 :=
   _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.extractLsb'_succ_bytesToKey32_cons b acc j hj
 
-private theorem extractLsb'_bytesToKey32_dc (bs : List (BitVec 8)) (j : Nat)
-    (hj : j < bs.length) (h32 : j < 32) :
+private theorem extractLsb'_bytesToKey32_dc (bs : List (BitVec 8)) (j : Nat) (hj : j < bs.length) (h32 : j < 32) :
     (bytesToKey32 bs).extractLsb' (8 * j) 8 = bs[j] := by
   induction bs generalizing j with
   | nil => simp at hj
@@ -94,8 +90,7 @@ theorem keyToBytes32_bytesToKey32_of_length_eq_32 (b : List (BitVec 8)) (hb : b.
   exact extractLsb'_bytesToKey32_dc b j h2 (by omega)
 
 @[simp]
-theorem length_keyToBytes32 (k : BitVec 256) :
-    (keyToBytes32 k).length = 32 := by
+theorem length_keyToBytes32 (k : BitVec 256) : (keyToBytes32 k).length = 32 := by
   simp [keyToBytes32]
 
 private theorem extractLsb'_append_zero {w : Nat} (hi : BitVec w) (lo : BitVec 8) :
@@ -113,8 +108,7 @@ private theorem extractLsb'_append_add8 {w : Nat} (hi : BitVec w) (lo : BitVec 8
 private theorem extractLsb'_self_8 (x : BitVec 8) : x.extractLsb' 0 8 = x := by
   ext i hi; simp
 
-private theorem extractLsb'_concat_adj {w : Nat} (v : BitVec w) (s₂ s₁ n₂ n₁ : Nat)
-    (h : s₂ = s₁ + n₁) :
+private theorem extractLsb'_concat_adj {w : Nat} (v : BitVec w) (s₂ s₁ n₂ n₁ : Nat) (h : s₂ = s₁ + n₁) :
     v.extractLsb' s₂ n₂ ++ v.extractLsb' s₁ n₁ = v.extractLsb' s₁ (n₂ + n₁) := by
   subst h
   ext i hi
@@ -132,21 +126,18 @@ theorem blockToBytesLE_bytesToBlock_of_length_eq_16 (b : List (BitVec 8)) (hb : 
   have hs {w : Nat} (x : BitVec w) (y : BitVec 8) :
       ((x.setWidth 128) <<< 8) ||| y.setWidth 128 = (x ++ y).setWidth 128 := by
     ext i hi
-    simp only [BitVec.getElem_or, BitVec.getElem_shiftLeft, BitVec.getElem_setWidth,
-      BitVec.getLsbD_append]
+    simp only [BitVec.getElem_or, BitVec.getElem_shiftLeft, BitVec.getElem_setWidth, BitVec.getLsbD_append]
     by_cases h8 : i < 8
     · simp [h8]
     · simp [h8, BitVec.getLsbD_of_ge y i (by omega)]
-  have hfold :
-      CBC.bytesToBlock [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] =
+  have hfold : CBC.bytesToBlock [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] =
         b15 ++ b14 ++ b13 ++ b12 ++ b11 ++ b10 ++ b9 ++ b8 ++
         b7 ++ b6 ++ b5 ++ b4 ++ b3 ++ b2 ++ b1 ++ b0 := by
     dsimp only [CBC.bytesToBlock, List.foldr, BitVec.zeroExtend]
     rw [h0]
     repeat rw [hs]
     exact BitVec.setWidth_eq _
-  have hlist (v : CBC.Block) :
-      CBC.blockToBytesLE v =
+  have hlist (v : CBC.Block) : CBC.blockToBytesLE v =
         [v.extractLsb' 0 8, v.extractLsb' 8 8, v.extractLsb' 16 8, v.extractLsb' 24 8,
          v.extractLsb' 32 8, v.extractLsb' 40 8, v.extractLsb' 48 8, v.extractLsb' 56 8,
          v.extractLsb' 64 8, v.extractLsb' 72 8, v.extractLsb' 80 8, v.extractLsb' 88 8,
@@ -154,19 +145,16 @@ theorem blockToBytesLE_bytesToBlock_of_length_eq_16 (b : List (BitVec 8)) (hb : 
   rw [hfold, hlist]
   simp only [extractLsb'_append_add8, extractLsb'_append_zero, extractLsb'_self_8]
 
-theorem bytesToKey32_keyToBytes32 (k : BitVec 256) :
-    bytesToKey32 (keyToBytes32 k) = k := by
+theorem bytesToKey32_keyToBytes32 (k : BitVec 256) : bytesToKey32 (keyToBytes32 k) = k := by
   have h0 (x : BitVec 8) : ((0 : BitVec 256) <<< 8) ||| x.setWidth 256 = x.setWidth 256 := by simp
   have hs {w : Nat} (x : BitVec w) (y : BitVec 8) :
       ((x.setWidth 256) <<< 8) ||| y.setWidth 256 = (x ++ y).setWidth 256 := by
     ext i hi
-    simp only [BitVec.getElem_or, BitVec.getElem_shiftLeft, BitVec.getElem_setWidth,
-      BitVec.getLsbD_append]
+    simp only [BitVec.getElem_or, BitVec.getElem_shiftLeft, BitVec.getElem_setWidth, BitVec.getLsbD_append]
     by_cases h8 : i < 8
     · simp [h8]
     · simp [h8, BitVec.getLsbD_of_ge y i (by omega)]
-  change bytesToKey32
-    [k.extractLsb' 0 8, k.extractLsb' 8 8, k.extractLsb' 16 8, k.extractLsb' 24 8,
+  change bytesToKey32 [k.extractLsb' 0 8, k.extractLsb' 8 8, k.extractLsb' 16 8, k.extractLsb' 24 8,
      k.extractLsb' 32 8, k.extractLsb' 40 8, k.extractLsb' 48 8, k.extractLsb' 56 8,
      k.extractLsb' 64 8, k.extractLsb' 72 8, k.extractLsb' 80 8, k.extractLsb' 88 8,
      k.extractLsb' 96 8, k.extractLsb' 104 8, k.extractLsb' 112 8, k.extractLsb' 120 8,
@@ -216,8 +204,7 @@ theorem hkdf_64_whisperRatchet (F : ShaCompress) (salt : Salt) (ikm : List (BitV
   · rw [h64, List.take_left' ht1_len]
   · rw [h64, List.drop_left' ht1_len, List.take_of_length_le (by omega)]
 
-private theorem clampScalar_toList_cons32
-    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15
+private theorem clampScalar_toList_cons32 (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15
      b16 b17 b18 b19 b20 b21 b22 b23 b24 b25 b26 b27 b28 b29 b30 b31 : BitVec 8)
     (hl : [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15,
            b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31].length = 32) :
@@ -227,8 +214,7 @@ private theorem clampScalar_toList_cons32
        b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30,
        (b31 &&& 0x7f#8) ||| 0x40#8] := rfl
 
-private theorem clamp_cons32
-    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15
+private theorem clamp_cons32 (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15
      b16 b17 b18 b19 b20 b21 b22 b23 b24 b25 b26 b27 b28 b29 b30 b31 : BitVec 8) :
     clamp [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15,
            b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31] =
@@ -261,14 +247,11 @@ theorem clampScalar_toList_eq_clamp (b : List (BitVec 8)) (hb : b.length = 32) :
     (Ratchet.clampScalar (vec32 b)).toList = clamp b := by
   rw [clampScalar_toList_eq_clamp_toList, vec32_toList_of_length_eq_32 b hb]
 
-theorem rootCreateChain_of_rel_lowOrder
-    (interpretation : ExternInterpretation)
-    (E D : CBC.AesKey → CBC.Block → CBC.Block)
-    (rk : RootKey) (their : PublicKey) (our : PrivateKey)
+theorem rootCreateChain_of_rel_lowOrder (interpretation : ExternInterpretation)
+    (E D : CBC.AesKey → CBC.Block → CBC.Block) (rk : RootKey) (their : PublicKey) (our : PrivateKey)
     (hzero : ((cryptoOf' interpretation E D).X (Ratchet.clampScalar our.bytes) their.bytes).toList =
       List.replicate 32 0#8) :
-    rootCreateChain (cryptoOf' interpretation E D) rk their our =
-      .error .invalidKeyAgreement := by
+    rootCreateChain (cryptoOf' interpretation E D) rk their our = .error .invalidKeyAgreement := by
   unfold rootCreateChain Ratchet.createChain
   simp [hzero]
 

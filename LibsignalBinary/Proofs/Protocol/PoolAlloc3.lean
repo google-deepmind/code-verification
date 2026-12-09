@@ -13,6 +13,8 @@ public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.AllocGrow -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProstSpecs -- proof-setup: allow-public-import
@@ -25,6 +27,7 @@ public import LibsignalBinary.Proofs.Protocol.SessionEncode -- proof-setup: allo
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc3a -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Protocol.PoolAlloc2a
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Pooled `SessionRecord::serialize` (`P060`) in `128 MiB / 16,384 Slots` (`Protocol.PoolAlloc3`)
@@ -44,15 +47,19 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.PoolAlloc3
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac GName Entails AbiSpec AbiCallOk ptsToUninit
+open AtomSep (SepProp SepPersistent Dfrac GName Entails AbiSpec AbiCallOk ptsToUninit
   sepExists_intro pure_sepConj_intro_left pure_sepConj_elim_left)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngIface mkMallocngIfaceGib2)
 open VerifiedLibraries.Mallocng.Pure (MMAP_THRESHOLD mallocPhysCost mallocSlotsCost)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolAllocDropCtx
-  ProtocolCodecsCtx ProtocolSessionCtx)
+  ProtocolSessionCoreCtx)
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
+open LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (
+  ProtocolSessionSerializeCtx ProtocolSessionSerializeCoreCtx protocolSessionSerializeCtx_to_core
+)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own ProtoMessageKeyData ProtoChainData
   ProtoSessionData SessionStructureOwn SessionRecordRawOwn ResultNeg2AnyErrOwn)
 open LibsignalBinary.Proofs.Protocol.CodecsProstSpecs (ProtocolProstPrimitives)
@@ -62,6 +69,7 @@ open LibsignalBinary.Proofs.Protocol.SessionClone0 (vecU8ClonePhysCost vecU8Clon
   optChainKeyClonePhysCost optChainKeyCloneSlotsCost
   optPendingPreKeyClonePhysCost optPendingPreKeyCloneSlotsCost
   optPendingKyberClonePhysCost optPendingKyberCloneSlotsCost SessionStructureCloneBounded)
+open LibsignalBinary.Proofs.Protocol.SessionClone1 (protoChainCloneAtom protoChainCloneCostSpec)
 open LibsignalBinary.Proofs.Protocol.SessionClone2 (sessionStructureCloneAtom chainSliceCost)
 open LibsignalBinary.Proofs.Protocol.SessionClone (optChainCost vecChainCost
   sessionStructureCloneCostSpec session_structure_clone_gen_ok)
@@ -112,11 +120,11 @@ export PoolAlloc3a (amortizedProtoChainCloneSpec amortizedSessionCloneSlotsCost6
 @[expose] def amortizedSessionStructureCloneSpec (heap : Nat → Nat → SepProp)
     (dstBlock srcBlock : BitVec 64 → Nat → SepProp)
     (sretPtr srcPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData)
-    (physAvail slotsAvail allocStackNeed : Nat) : AbiSpec :=
+    (physAvail slotsAvail allocStackNeed : Nat) (chainStack : Nat := 208) : AbiSpec :=
   sessionStructureCloneCostSpec heap dstBlock srcBlock
     (fun sd => CLONE_WARMUP_PHYS + amortizedSessionClonePhysCost sd)
     (fun sd => CLONE_WARMUP_SLOTS + amortizedSessionCloneSlotsCost64 sd)
-    sretPtr srcPtr dq sd physAvail slotsAvail allocStackNeed
+    sretPtr srcPtr dq sd physAvail slotsAvail allocStackNeed chainStack
 
 private theorem optChainCost_amPhys (opt : Option ProtoChainData) :
     optChainCost amortizedProtoChainClonePhys opt = amortizedOptChainClonePhys opt := by
@@ -146,20 +154,27 @@ private theorem vecChainCost_amSlots64 (chs : List ProtoChainData) :
   by_cases h0 : chs.length = 0 <;>
     simp [vecChainCost, amortizedVecChainCloneSlots64, chainSliceCost_amSlots64, h0]
 
-theorem amortized_session_structure_clone_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
+theorem amortized_session_structure_clone_of_chain_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {chainStack : Nat}
     (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
     (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
     (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
     (srcBlock : BitVec 64 → Nat → SepProp) (sretPtr srcPtr : BitVec 64) (dq : Dfrac)
     (sd : ProtoSessionData) (physAvail slotsAvail : Nat)
-    (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCtx pl)
+    (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionSerializeCoreCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
-    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx) :
+    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
+    (hchain : ∀ (pa5 sa5 : Nat) (sret src : BitVec 64) (ch : ProtoChainData) (pa sa : Nat),
+      let m := mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
+      AbiCallOk onExit (pl.atomAddr protoChainCloneAtom.id) ctx
+        (protoChainCloneCostSpec (CodecCloneHeap64 γ pl pa5 sa5) m.Block srcBlock
+          amortizedProtoChainClonePhys amortizedProtoChainCloneSlots64
+          sret src dq ch pa sa m.mallocStackNeed chainStack))
+    (hcs_ge : 208 ≤ chainStack := by decide) :
     let m := mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
     AbiCallOk onExit (pl.atomAddr sessionStructureCloneAtom.id) ctx
       (amortizedSessionStructureCloneSpec m.Heap m.Block srcBlock sretPtr srcPtr dq sd
-        physAvail slotsAvail m.mallocStackNeed) := by
+        physAvail slotsAvail m.mallocStackNeed chainStack) := by
   intro m
   let chPhys0 := amortizedOptChainClonePhys sd.senderChain + amortizedVecChainClonePhys sd.receiverChains
   let chSlots0 := amortizedOptChainCloneSlots64 sd.senderChain + amortizedVecChainCloneSlots64 sd.receiverChains
@@ -177,8 +192,7 @@ theorem amortized_session_structure_clone_atom_ok {onExit : ProcessOutcome → P
     chPhys0 chSlots0 pa5 sa5 hpl hctx hrt hm
     (fun pa sa => rust_alloc_std64_cloneHeap_in_runtime_ctx hplM muslDeps auxvPtr pairs randPtr rand16
       secureByte γ hpl.runtime hrt hm pa5 sa5 pa sa)
-    (fun sret src ch pa sa => amortized_proto_chain_clone_cloneHeap_ok hplM muslDeps auxvPtr pairs
-      randPtr rand16 secureByte γ pa5 sa5 srcBlock sret src dq ch pa sa hpl hctx hrt hm)
+    (hchain pa5 sa5)
     (by dsimp only [amortizedSessionClonePhysCost]; omega)
     (by dsimp only [amortizedSessionCloneSlotsCost64]; omega)
     (fun _ => by rw [optChainCost_amPhys, vecChainCost_amPhys])
@@ -203,6 +217,27 @@ theorem amortized_session_structure_clone_atom_ok {onExit : ProcessOutcome → P
           amortizedVecChainCloneSlots64 sd.receiverChains = 0 := by dsimp only [chSlots0]; omega
       rw [hzP, hzS]
       exact exit_codecCloneHeap64 γ pl pa5 sa5 0 0)
+    hcs_ge
+
+theorem amortized_session_structure_clone_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (srcBlock : BitVec 64 → Nat → SepProp) (sretPtr srcPtr : BitVec 64) (dq : Dfrac)
+    (sd : ProtoSessionData) (physAvail slotsAvail : Nat)
+    (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionSerializeCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx) :
+    let m := mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
+    AbiCallOk onExit (pl.atomAddr sessionStructureCloneAtom.id) ctx
+      (amortizedSessionStructureCloneSpec m.Heap m.Block srcBlock sretPtr srcPtr dq sd
+        physAvail slotsAvail m.mallocStackNeed) :=
+  amortized_session_structure_clone_of_chain_ok (chainStack := 208) hplM muslDeps auxvPtr pairs
+    randPtr rand16 secureByte γ srcBlock sretPtr srcPtr dq sd physAvail slotsAvail hpl
+    (Entails.trans hctx protocolSessionSerializeCtx_to_core) hrt hm
+    (fun pa5 sa5 sret src ch pa sa => amortized_proto_chain_clone_cloneHeap_ok hplM muslDeps auxvPtr
+      pairs randPtr rand16 secureByte γ pa5 sa5 srcBlock sret src dq ch pa sa hpl hctx hrt hm)
 
 @[expose] def optAmortizedSessionClonePhys : Option ProtoSessionData → Nat
   | none => 0
@@ -262,8 +297,9 @@ theorem session_record_serialize_amortized_exact_atom_ok {onExit : ProcessOutcom
     (physAvail slotsAvail : Nat)
     (hpl : ProtocolPlacementCore pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
+    (hser : ctx ⊢ ProtocolSessionSerializeCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (hext : ProtocolProstPrimitives onExit pl ctx
@@ -277,9 +313,9 @@ theorem session_record_serialize_amortized_exact_atom_ok {onExit : ProcessOutcom
     (fun sd => CLONE_WARMUP_PHYS + amortizedSessionClonePhysCost sd)
     (fun sd => CLONE_WARMUP_SLOTS + amortizedSessionCloneSlotsCost64 sd)
     sretPtr recPtr dqRec prev curr physAvail slotsAvail
-    hpl halloc hcodecs hsess hrt hm hext
+    hpl halloc hcodecs hsess (Entails.trans hser protocolSessionSerializeCtx_to_core) hrt hm hext
     (fun sret src sd pa sa => amortized_session_structure_clone_atom_ok hplM muslDeps auxvPtr pairs
-      randPtr rand16 secureByte γ m.Block sret src dqRec sd pa sa hpl hsess hrt hm)
+      randPtr rand16 secureByte γ m.Block sret src dqRec sd pa sa hpl hser hrt hm)
   have heq : sessionRecordSerializeCostSpec m
       (fun sd => CLONE_WARMUP_PHYS + amortizedSessionClonePhysCost sd)
       (fun sd => CLONE_WARMUP_SLOTS + amortizedSessionCloneSlotsCost64 sd)
@@ -290,6 +326,54 @@ theorem session_record_serialize_amortized_exact_atom_ok {onExit : ProcessOutcom
       amortizedSerializePhysCost, amortizedSerializeSlotsCost64]
     rw [optSessCost_amPhys, optSessCost_amSlots64]
   exact heq ▸ h
+
+theorem session_record_serialize_amortized_budget_of_chain_sym_ok {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {chainStack : Nat}
+    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (physNeed slotsNeed stackNeed : Nat)
+    (sretPtr recPtr : BitVec 64) (dqRec : Dfrac)
+    (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData)
+    (physAvail slotsAvail : Nat)
+    (hbnd : SessionRecordSerializeBounded prev curr)
+    (hphys : amortizedSerializePhysCost prev curr ≤ physNeed)
+    (hslots : amortizedSerializeSlotsCost64 prev curr ≤ slotsNeed)
+    (hstack : sessionRecordSerializeStackNeed
+      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) chainStack ≤ stackNeed)
+    (hpl : ProtocolPlacementCore pl)
+    (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
+    (hserCore : ctx ⊢ ProtocolSessionSerializeCoreCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
+    (hext : ProtocolProstPrimitives onExit pl ctx
+      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ))
+    (hchain : ∀ (pa5 sa5 : Nat) (sret src : BitVec 64) (ch : ProtoChainData) (pa sa : Nat),
+      let m := mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
+      AbiCallOk onExit (pl.atomAddr protoChainCloneAtom.id) ctx
+        (protoChainCloneCostSpec (CodecCloneHeap64 γ pl pa5 sa5) m.Block m.Block
+          amortizedProtoChainClonePhys amortizedProtoChainCloneSlots64
+          sret src dqRec ch pa sa m.mallocStackNeed chainStack))
+    (hcs_ge : 208 ≤ chainStack := by decide) :
+    let m := mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
+    AbiCallOk onExit (pl.symAddr sessionRecordSerializeSym) ctx
+      (sessionRecordSerializeBudgetSpec m sessEnc physNeed slotsNeed stackNeed
+        sretPtr recPtr dqRec prev curr physAvail slotsAvail) := by
+  intro m
+  rw [sessionRecordSerializeSym, hpl.sym_34]
+  exact session_record_serialize_budget_of_cost_ok hbnd
+    (by dsimp only [amortizedSerializePhysCost] at hphys; rwa [optSessCost_amPhys])
+    (by dsimp only [amortizedSerializeSlotsCost64] at hslots; rwa [optSessCost_amSlots64]) hstack
+    (session_record_serialize_exact_gen_atom_ok m
+      (fun sd => CLONE_WARMUP_PHYS + amortizedSessionClonePhysCost sd)
+      (fun sd => CLONE_WARMUP_SLOTS + amortizedSessionCloneSlotsCost64 sd)
+      sretPtr recPtr dqRec prev curr physAvail slotsAvail hpl halloc hcodecs hsess hserCore hrt hm hext
+      (fun sret src sd pa sa => amortized_session_structure_clone_of_chain_ok hplM muslDeps auxvPtr
+        pairs randPtr rand16 secureByte γ m.Block sret src dqRec sd pa sa hpl hserCore hrt hm
+        hchain hcs_ge)
+      hcs_ge)
 
 theorem session_record_serialize_amortized_budget_sym_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -307,8 +391,9 @@ theorem session_record_serialize_amortized_budget_sym_ok {onExit : ProcessOutcom
       (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
+    (hser : ctx ⊢ ProtocolSessionSerializeCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (hext : ProtocolProstPrimitives onExit pl ctx
@@ -316,18 +401,13 @@ theorem session_record_serialize_amortized_budget_sym_ok {onExit : ProcessOutcom
     let m := mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
     AbiCallOk onExit (pl.symAddr sessionRecordSerializeSym) ctx
       (sessionRecordSerializeBudgetSpec m sessEnc physNeed slotsNeed stackNeed
-        sretPtr recPtr dqRec prev curr physAvail slotsAvail) := by
-  intro m
-  rw [sessionRecordSerializeSym, hpl.sym_34]
-  exact session_record_serialize_budget_of_cost_ok hbnd
-    (by dsimp only [amortizedSerializePhysCost] at hphys; rwa [optSessCost_amPhys])
-    (by dsimp only [amortizedSerializeSlotsCost64] at hslots; rwa [optSessCost_amSlots64]) hstack
-    (session_record_serialize_exact_gen_atom_ok m
-      (fun sd => CLONE_WARMUP_PHYS + amortizedSessionClonePhysCost sd)
-      (fun sd => CLONE_WARMUP_SLOTS + amortizedSessionCloneSlotsCost64 sd)
-      sretPtr recPtr dqRec prev curr physAvail slotsAvail hpl halloc hcodecs hsess hrt hm hext
-      (fun sret src sd pa sa => amortized_session_structure_clone_atom_ok hplM muslDeps auxvPtr pairs
-        randPtr rand16 secureByte γ m.Block sret src dqRec sd pa sa hpl hsess hrt hm))
+        sretPtr recPtr dqRec prev curr physAvail slotsAvail) :=
+  session_record_serialize_amortized_budget_of_chain_sym_ok (chainStack := 208) hplM muslDeps
+    auxvPtr pairs randPtr rand16 secureByte γ physNeed slotsNeed stackNeed sretPtr recPtr dqRec
+    prev curr physAvail slotsAvail hbnd hphys hslots hstack hpl halloc hcodecs hsess
+    (Entails.trans hser protocolSessionSerializeCtx_to_core) hrt hm hext
+    (fun pa5 sa5 sret src ch pa sa => amortized_proto_chain_clone_cloneHeap_ok hplM muslDeps auxvPtr
+      pairs randPtr rand16 secureByte γ pa5 sa5 _ sret src dqRec ch pa sa hpl hser hrt hm)
 
 /-! ## 1. Pooled Codec Budget Constants (`109 MiB` / `12,960` VMA Slots) & Size Guard -/
 
@@ -575,21 +655,48 @@ theorem amortizedSerialize_pool_bounds {prev : List (List (BitVec 8))}
       SessionRecordRawOwn m.Block recPtr dqRec prev curr ∗
       m.Heap pa sa
 
-@[simp] theorem sessionRecordSerializePoolSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl)
-    (enc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8)))
-    (sretPtr recPtr : BitVec 64) (dq : Dfrac) (prev : List (List (BitVec 8)))
-    (curr : Option ProtoSessionData) (pa sa cp cs : Nat) :
-    (sessionRecordSerializePoolSpec m enc sretPtr recPtr dq prev curr pa sa cp cs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionRecordSerializePoolSpec
 
-@[simp] theorem sessionRecordSerializePoolSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl)
-    (enc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8)))
-    (sretPtr recPtr : BitVec 64) (dq : Dfrac) (prev : List (List (BitVec 8)))
-    (curr : Option ProtoSessionData) (pa sa cp cs : Nat) :
-    (sessionRecordSerializePoolSpec m enc sretPtr recPtr dq prev curr pa sa cp cs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+theorem session_record_serialize_pool_of_chain_sym_ok {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {chainStack : Nat}
+    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (sretPtr recPtr : BitVec 64) (dqRec : Dfrac)
+    (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData)
+    (physAvail slotsAvail codecPhys codecSlots : Nat)
+    (hbnd : PoolSerializeBounded prev curr)
+    (hcp : CODEC_POOL_PHYS ≤ codecPhys) (hcs : CODEC_POOL_SLOTS ≤ codecSlots)
+    (hpl : ProtocolPlacementCore pl)
+    (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
+    (hserCore : ctx ⊢ ProtocolSessionSerializeCoreCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
+    (hext : ProtocolProstPrimitives onExit pl ctx
+      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ))
+    (hchain : ∀ (pa5 sa5 : Nat) (sret src : BitVec 64) (ch : ProtoChainData) (pa sa : Nat),
+      let m := mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
+      AbiCallOk onExit (pl.atomAddr protoChainCloneAtom.id) ctx
+        (protoChainCloneCostSpec (CodecCloneHeap64 γ pl pa5 sa5) m.Block m.Block
+          amortizedProtoChainClonePhys amortizedProtoChainCloneSlots64
+          sret src dqRec ch pa sa m.mallocStackNeed chainStack))
+    (hcs_ge : 208 ≤ chainStack := by decide)
+    (hcs_le : 1248 + chainStack ≤ 32768 := by decide) :
+    let m := mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
+    AbiCallOk onExit (pl.symAddr sessionRecordSerializeSym) ctx
+      (sessionRecordSerializePoolSpec m sessEnc sretPtr recPtr dqRec prev curr
+        physAvail slotsAvail codecPhys codecSlots) := by
+  intro m
+  obtain ⟨hp_le, hs_le⟩ := amortizedSerialize_pool_bounds hbnd
+  have hst := sessionRecordSerializeStackNeed_le_max m 32768 (chainStack := chainStack) hcs_le
+  exact session_record_serialize_amortized_budget_of_chain_sym_ok hplM muslDeps auxvPtr pairs
+    randPtr rand16 secureByte γ codecPhys codecSlots
+    (32768 + Nat.max 64 (Nat.max m.mallocStackNeed (Nat.max m.reallocStackNeed m.freeStackNeed)))
+    sretPtr recPtr dqRec prev curr physAvail slotsAvail
+    hbnd.1 (Nat.le_trans hp_le hcp) (Nat.le_trans hs_le hcs) hst
+    hpl halloc hcodecs hsess hserCore hrt hm hext hchain hcs_ge
 
 theorem session_record_serialize_pool_sym_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -603,8 +710,9 @@ theorem session_record_serialize_pool_sym_ok {onExit : ProcessOutcome → Prop}
     (hcp : CODEC_POOL_PHYS ≤ codecPhys) (hcs : CODEC_POOL_SLOTS ≤ codecSlots)
     (hpl : ProtocolPlacementCore pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
+    (hser : ctx ⊢ ProtocolSessionSerializeCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (hext : ProtocolProstPrimitives onExit pl ctx
@@ -615,12 +723,12 @@ theorem session_record_serialize_pool_sym_ok {onExit : ProcessOutcome → Prop}
         physAvail slotsAvail codecPhys codecSlots) := by
   intro m
   obtain ⟨hp_le, hs_le⟩ := amortizedSerialize_pool_bounds hbnd
-  have hst := sessionRecordSerializeStackNeed_le_max m 32768 (by decide)
+  have hst := sessionRecordSerializeStackNeed_le_max m 32768 (chainStack := 208) (by decide)
   exact session_record_serialize_amortized_budget_sym_ok hplM muslDeps auxvPtr pairs randPtr rand16
     secureByte γ codecPhys codecSlots
     (32768 + Nat.max 64 (Nat.max m.mallocStackNeed (Nat.max m.reallocStackNeed m.freeStackNeed)))
     sretPtr recPtr dqRec prev curr physAvail slotsAvail
     hbnd.1 (Nat.le_trans hp_le hcp) (Nat.le_trans hs_le hcs) hst
-    hpl halloc hcodecs hsess hrt hm hext
+    hpl halloc hcodecs hsess hser hrt hm hext
 
 end LibsignalBinary.Proofs.Protocol.PoolAlloc3

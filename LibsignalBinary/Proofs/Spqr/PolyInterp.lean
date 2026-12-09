@@ -41,10 +41,10 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.PolyInterp
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches
   sepConj_assoc sepConj_comm sepConj_emp emp_sepConj sepConj_mono sepConj_mono_left sepConj_mono_right pure_sepConj_intro_left sepExists_intro sepExists_elim bupd_mono bupd_frame_l bupd_frame_r
   bupd_sepConj ptsTo_uninit_of_full ptsToUninit_add Reaches_ptsTo_va_bound)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memsetUninitSpec)
@@ -266,10 +266,6 @@ theorem lagrangeInterpolateComplete_eq_ok {self : Poly} {pts : List Pt} {i : Nat
   post := fun _ _ =>
     ptsTo coeffsPtr .full (gf16ListLeBytes (polyLagrangeCompVal self pts i).coefficients) ∗
     ptsTo ptsPtr dq (ptListLeBytes pts) ∗ SpqrCpuStorageHwReady pl
-theorem polyLagrangeCompReadySpec_frameX16 (pl : LinkPlacement) (coeffsPtr ptsPtr : BitVec 64) (dq : Dfrac) (self : Poly) (pts : List Pt) (i : Nat) :
-    (polyLagrangeCompReadySpec pl coeffsPtr ptsPtr dq self pts i).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem polyLagrangeCompReadySpec_frameX30 (pl : LinkPlacement) (coeffsPtr ptsPtr : BitVec 64) (dq : Dfrac) (self : Poly) (pts : List Pt) (i : Nat) :
-    (polyLagrangeCompReadySpec pl coeffsPtr ptsPtr dq self pts i).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 @[expose] def polyLagrangeCompOnceInvSpec (pl : LinkPlacement) (coeffsPtr ptsPtr : BitVec 64) (dq : Dfrac) (self : Poly) (pts : List Pt) (i : Nat)
     (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8) (hwcapStackNeed : Nat) (hwcapInv : SepProp) : AbiSpec where
   stackNeed := 304 + hwcapStackNeed
@@ -280,10 +276,7 @@ theorem polyLagrangeCompReadySpec_frameX30 (pl : LinkPlacement) (coeffsPtr ptsPt
   post := fun _ _ =>
     ptsTo coeffsPtr .full (gf16ListLeBytes (polyLagrangeCompVal self pts i).coefficients) ∗
     ptsTo ptsPtr dq (ptListLeBytes pts) ∗ ptsToU8 lseAddr dqLse lseFlag ∗ SpqrCpuStorageHwReady pl ∗ hwcapInv
-theorem polyLagrangeCompOnceInvSpec_frameX16 (pl : LinkPlacement) (cPtr pPtr : BitVec 64) (dq : Dfrac) (self : Poly) (pts : List Pt) (i : Nat)
-    (lse : BitVec 64) (dqL : Dfrac) (flg : BitVec 8) (hwSN : Nat) (hwI : SepProp) : (polyLagrangeCompOnceInvSpec pl cPtr pPtr dq self pts i lse dqL flg hwSN hwI).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem polyLagrangeCompOnceInvSpec_frameX30 (pl : LinkPlacement) (cPtr pPtr : BitVec 64) (dq : Dfrac) (self : Poly) (pts : List Pt) (i : Nat)
-    (lse : BitVec 64) (dqL : Dfrac) (flg : BitVec 8) (hwSN : Nat) (hwI : SepProp) : (polyLagrangeCompOnceInvSpec pl cPtr pPtr dq self pts i lse dqL flg hwSN hwI).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyLagrangeCompOnceInvSpec
 private theorem lsr56_unred_eq' (a b1 b2 : BitVec 16) : mul2UnreducedOut a b1 b2 >>> 56 = BitVec.zeroExtend 64 (((polyMul b1 a) >>> 24).truncate 8) := lsr56_unred_eq a b1 b2
 private theorem lsr32_unred_eq' (a b1 b2 : BitVec 16) : mul2UnreducedOut a b1 b2 >>> 32 = BitVec.zeroExtend 64 (polyMul b1 a) := lsr32_unred_eq a b1 b2
 private theorem comp_mul1_reduce_eq (a b : GF16) :

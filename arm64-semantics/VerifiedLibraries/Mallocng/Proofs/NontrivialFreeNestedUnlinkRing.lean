@@ -19,7 +19,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Link-Field Exposure & Singleton Ring Unlink (`+0x104 .. +0x178`) -/
 
@@ -114,7 +114,7 @@ theorem step_singleton_zero_120 {vg : VaGranularity} {onExit : ProcessOutcome �
     rw [allocMetaStateSepAt_eq_active_split pl stUnl hsc48 physBudget slotsBudget, ← active_addr_lsl3 ctxAddr hsc48, hact_unl0, hnon_eq]
   rw [hctx_st, hgrp_eq, groupSep_eq_pair16 g,
       show rb = { etaRegs rb with x0 := g.metaAddr, x8 := BitVec.ofNat 64 g.sc, x19 := g.metaAddr, x20 := Arm64.Obj.pageOf ctxAddr } by
-        dsimp only [etaRegs, g, ctxAddr]; conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx8, hx19, hx20, Carbon.SimdRegs.eta_eq rb.simd]]
+        dsimp only [etaRegs, g, ctxAddr]; conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx8, hx19, hx20, AtomSep.SimdRegs.eta_eq rb.simd]]
   sym_step; rw [hpl.sym_malloc_context, hmca, add_pageOf_lo12Of]; sym_steps 6
   -- At `+0x264`:
   sym_steps 2; rw [hpl.sym_malloc_context, hmca, add_pageOf_lo12Of]; sym_steps 2
@@ -191,7 +191,7 @@ theorem step_okay_to_free_104 {vg : VaGranularity} {onExit : ProcessOutcome → 
         (nontrivialFreeRecPostAt vg pl rb0 st (st.groups[gPos]'hvac.1) physBudget slotsBudget stackRem) := by
     intro rb1 hcs1 hx8_1 hx19_1 hx20_1
     rw [hctx_st, show rb1 = { etaRegs rb1 with x8 := BitVec.ofNat 64 g.sc, x19 := g.metaAddr, x20 := Arm64.Obj.pageOf ctxAddr } by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb1, hx8_1, hx19_1, hx20_1, Carbon.SimdRegs.eta_eq rb1.simd]]
+      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb1, hx8_1, hx19_1, hx20_1, AtomSep.SimdRegs.eta_eq rb1.simd]]
     sym_step; rw [hpl.sym_malloc_context, hmca, add_pageOf_lo12Of]; sym_steps 2
     refine reaches_with_regs_u ?_; intro rb2
     refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb2 ∗ allocMetaStateSepAt vg pl st physBudget slotsBudget ∗
@@ -202,7 +202,7 @@ theorem step_okay_to_free_104 {vg : VaGranularity} {onExit : ProcessOutcome → 
   rw [show rb = { etaRegs rb with
         x0 := BitVec.ofNat 64 g.sc, x1 := (1#32 <<< idx).zeroExtend 64,
         x8 := BitVec.ofNat 64 g.sc, x19 := g.metaAddr } by
-      dsimp only [etaRegs, g]; conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx1, hx8, hx19, Carbon.SimdRegs.eta_eq rb.simd]]
+      dsimp only [etaRegs, g]; conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx1, hx8, hx19, AtomSep.SimdRegs.eta_eq rb.simd]]
   sym_step; sym_step; rw [hpl.sym_malloc_context, hmca]; sym_step
   sym_branch hls
   · -- `110: b.ls 0x130` taken (`7 ≤ g.sc < 39`)
@@ -364,7 +364,7 @@ theorem step_ring_unlink_194 {vg : VaGranularity} {onExit : ProcessOutcome → P
     rw [hctx_st, show rb1 = { etaRegs rb1 with
           x0 := activeHeadMetaAddr st g.sc, x1 := ctxAddr,
           x3 := BitVec.ofNat 64 g.sc + 10#64, x8 := BitVec.ofNat 64 g.sc, x19 := g.metaAddr, x20 := Arm64.Obj.pageOf ctxAddr } by
-        dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb1, hx0_1, hx1_1, hx3_1, hx8_1, hx19_1, hx20_1, Carbon.SimdRegs.eta_eq rb1.simd]]
+        dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb1, hx0_1, hx1_1, hx3_1, hx8_1, hx19_1, hx20_1, AtomSep.SimdRegs.eta_eq rb1.simd]]
     rcases hhead_cases with ⟨hr0, hact_st, hact_unl, hPos, hhPos, hact_hg, hav0_h, hna_h, hm_ne_h, hm_al_h, hm_lim_h, hg8_bnd_h, gid_h, rest_h, hring_h, hgid_h, hsc_h, hact_le_h⟩ | ⟨_, hact_ne, hact_same⟩
     · -- `rIdx = 0` (`g` is ring head): `1b4` branches to `258`, updates `ctx.active[g.sc] := g.nextMeta`, zeroes `[x19]`, activates new head at `264`
       have hctx_unl : allocMetaStateSepAt vg pl stUnl physBudget slotsBudget =
@@ -417,7 +417,7 @@ theorem step_ring_unlink_194 {vg : VaGranularity} {onExit : ProcessOutcome → P
   rw [show rb = { etaRegs rb with
         x0 := activeHeadMetaAddr st g.sc, x4 := g.nextMeta,
         x8 := BitVec.ofNat 64 g.sc, x19 := g.metaAddr, x20 := Arm64.Obj.pageOf ctxAddr } by
-      dsimp only [etaRegs, g, ctxAddr]; conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx4, hx8, hx19, hx20, Carbon.SimdRegs.eta_eq rb.simd]]
+      dsimp only [etaRegs, g, ctxAddr]; conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx4, hx8, hx19, hx20, AtomSep.SimdRegs.eta_eq rb.simd]]
   rcases hn_cases with ⟨gp, _, _, hgp_eq_p, hgn_eq_gp, hgp_al, hgp_lim, hgrp_pre, hgrp_post⟩ |
       ⟨gp, _, gn, _, _, _, _, hgp_eq_p, hgn_eq_n, hgp_al, hgp_lim, hgn_al, hgn_lim, hgrp_pre, hgrp_post⟩
   · -- 2-element ring (`gp` is both `prev` and `next` of `g`):

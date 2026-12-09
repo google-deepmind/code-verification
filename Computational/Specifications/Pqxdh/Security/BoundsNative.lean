@@ -17,8 +17,11 @@ public import Computational.Specifications.Assumptions.Assumptions
 # DSL-free PQXDH advantage bounds, query classifiers, and step budgets
 
 **Trusted in part.** See `Computational/docs/TRUSTED_BASE.md`. Every definition except the static
-`pqxdhKeyIndAdvantageBoundδ` (9 of 10) is unfolded by the word-RAM headline statements
-(`HeadlineAbstract.lean`, `HeadlineRAM.lean`). Imports nothing from `Reductions/ReductionDsl/`.
+`pqxdhKeyIndAdvantageBoundδ` (9 of 10, including `pqxdhKeyIndAdvantageBoundActiveδ` which adds
+`kemDecapsFailureTermActive`) is unfolded by the promoted word-RAM headline statements
+(`Pqxdh/Security/HeadlineClean.lean`, `Composition/HeadlineClean.lean`,
+`LibsignalCli/HeadlineKeygenClean.lean`, `LibsignalCli/HeadlineClean.lean`). Imports nothing from
+`Proofs/ReductionDsl/`.
 
 * Advantage bounds and query budgets: `pqxdhKeyIndAdvantageBoundδ`,
   `pqxdhKeyIndAdvantageBoundActiveδ`, `pqxdhAuthAdvantageBoundδ`, and `authGdhQueryBudget`.
@@ -48,7 +51,8 @@ noncomputable def pqxdhKeyIndAdvantageBoundδ (S : Setup) (δ : ℝ≥0∞)
 budget `q_on`. -/
 noncomputable def pqxdhKeyIndAdvantageBoundActiveδ (S : Setup) (q_on : Nat) (δ : ℝ≥0∞)
     (epsSig epsKemShCr epsGapDh : ℝ≥0∞) : ℝ≥0∞ :=
-  pqxdhKeyIndBoundActive S q_on epsSig epsKemShCr epsGapDh + kemDecapsFailureTerm S δ
+  pqxdhKeyIndBoundActive S q_on epsSig epsKemShCr epsGapDh +
+    kemDecapsFailureTermActive S q_on δ
 
 /-- Advantage bound for `Auth` under a δ-correct KEM: `pqxdhAuthBound` plus a single
     `kemDecapsFailureTerm S δ` across all KEM decapsulations in the game. -/

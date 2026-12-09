@@ -82,21 +82,17 @@ attribute [local instance 2000]
 /-- `root` is the base of the sending chain (`st'.cks = chainKeyAt root j'`) of a stored `TRState`
 on `T`, paired with `st'.rk = (createChain rk1 k st'.dhs).1` and `root = (createChain rk1 k st'.dhs).2`. -/
 @[expose] def HonestSendRoot (T : ExecTrace) (root : DY.Bytes) : Prop :=
-  ∃ (p' : Participant) (st' : TRState) (i' j' : Nat),
-    TRStateStoredAt p' st' i' T ∧ st'.cks = chainKeyAt root j' ∧
+  ∃ (p' : Participant) (st' : TRState) (i' j' : Nat), TRStateStoredAt p' st' i' T ∧ st'.cks = chainKeyAt root j' ∧
     ∃ (rk1 k : DY.Bytes), root = (createChain rk1 k st'.dhs).2 ∧ st'.rk = (createChain rk1 k st'.dhs).1
 
 /-- Pairing invariant between a receiving chain's parent root key `rk'` and DH secret timestamp `t`:
 either `rk'` is from `st0` in `dhRatchetStep` (matching `StRkDhsInv`), or `rk'` is Bob's PQXDH
 handshake root key and `randTerm t 32` is Bob's signed prekey secret from `bobStart`. -/
-def RkDhsPair (T : ExecTrace) (rk' : DY.Bytes) (t : Nat) : Prop :=
-  (∃ t_rk, rk' = randTerm t_rk 32) ∨
+def RkDhsPair (T : ExecTrace) (rk' : DY.Bytes) (t : Nat) : Prop := (∃ t_rk, rk' = randTerm t_rk 32) ∨
   (∃ rk_p pk_p, rk' = (createChain rk_p pk_p (randTerm t 32)).1) ∨
-  ((∃ (dh1 dh2 dh3 : DY.Bytes) (dh4 : Option DY.Bytes) (ss : DY.Bytes),
-      rk' = (DY.Libsignal.PQXDH.pqxdhKdf
+  ((∃ (dh1 dh2 dh3 : DY.Bytes) (dh4 : Option DY.Bytes) (ss : DY.Bytes), rk' = (DY.Libsignal.PQXDH.pqxdhKdf
         (DY.Libsignal.PQXDH.pqxdhIkm dh1 dh2 dh3 dh4 ss)).rk) ∧
-   ∃ (b : Participant) (idx : Nat),
-     CompTrace.PQXDHStoredAt T b { kind := .signedPrekey, sk := randTerm t 32 } idx)
+   ∃ (b : Participant) (idx : Nat), CompTrace.PQXDHStoredAt T b { kind := .signedPrekey, sk := randTerm t 32 } idx)
 
 /-- A ratchet receiving chain (`createChain rk' c.ratchetKey (randTerm t 32)`): its root key `rk'`
 lies in `RkTree T` with `RkDhsPair T rk' t`, its `chainKey` is `chainKeyAt root j`, and either
@@ -119,8 +115,7 @@ is `AttackerKnows T`. -/
 
 /-- Receiving-chain spine invariant on `T`: either a `createChain` ratchet receiving chain
 (`CreateSpine T c`) or a PQXDH base receiving chain (`BaseSpine T c`). -/
-@[expose] def RecvChainSpine (T : ExecTrace) (c : RecvChain) : Prop :=
-  CreateSpine T c ∨ BaseSpine T c
+@[expose] def RecvChainSpine (T : ExecTrace) (c : RecvChain) : Prop := CreateSpine T c ∨ BaseSpine T c
 
 /-- Full state-side root and receiving-chain spine invariant for a stored `TRState`. -/
 @[expose] def StRkSpine (T : ExecTrace) (st : TRState) : Prop :=
@@ -129,15 +124,13 @@ is `AttackerKnows T`. -/
 /-- Every stored state's sending chain `st.cks` is `chainKeyAt (createChain rk1 k st.dhs).2 j`
 paired with `st.rk = (createChain rk1 k st.dhs).1`. -/
 @[expose] def StCksIsCreateChain (st : TRState) : Prop :=
-  ∃ (rk1 k : DY.Bytes) (j : Nat),
-    st.cks = chainKeyAt (createChain rk1 k st.dhs).2 j ∧
+  ∃ (rk1 k : DY.Bytes) (j : Nat), st.cks = chainKeyAt (createChain rk1 k st.dhs).2 j ∧
     st.rk = (createChain rk1 k st.dhs).1
 
 /-- Skipped-key seed spine invariant on `T`: every logged `SkippedKeyStored` seed comes from a
 chain `c` that either satisfies `CreateSpine T c` or is a `BaseSpine` chain whose root `ck` is
 already `AttackerKnows T` (since `logSkippedKeys` runs only after `verifyMacAndDecrypt`). -/
-@[expose] def ActiveRecvChainSpine (T : ExecTrace) (c : RecvChain) : Prop :=
-  CreateSpine T c ∨
+@[expose] def ActiveRecvChainSpine (T : ExecTrace) (c : RecvChain) : Prop := CreateSpine T c ∨
   ∃ (dh1 dh2 dh3 : DY.Bytes) (dh4 : Option DY.Bytes) (pk_kem r_kem : DY.Bytes) (j : Nat),
     c.chainKey = chainKeyAt (DY.Libsignal.PQXDH.pqxdhKdf
       (DY.Libsignal.PQXDH.pqxdhIkm dh1 dh2 dh3 dh4 (PQKem.kemEncap pk_kem r_kem).2)).ck j ∧
@@ -149,8 +142,7 @@ already `AttackerKnows T` (since `logSkippedKeys` runs only after `verifyMacAndD
 
 /-! ## `chainKeyAt` Algebraic and Injectivity Helpers -/
 
-theorem chainKeyAt_add (ck : DY.Bytes) : ∀ (m n : Nat),
-    chainKeyAt (chainKeyAt ck m) n = chainKeyAt ck (m + n)
+theorem chainKeyAt_add (ck : DY.Bytes) : ∀ (m n : Nat), chainKeyAt (chainKeyAt ck m) n = chainKeyAt ck (m + n)
   | 0, n => by simp [chainKeyAt]
   | m + 1, n => by
     simp only [chainKeyAt, Nat.succ_add]
@@ -183,12 +175,10 @@ theorem activeRecvChainSpine_kdfCk_fst {T : ExecTrace} {c : RecvChain}
     ActiveRecvChainSpine T { c with chainKey := (kdfCk c.chainKey).1, index := idx' } :=
   activeRecvChainSpine_advance hc 1 idx'
 
-theorem chainKeyAt_concat_base_inj {s₁ a₁ b₁ s₂ a₂ b₂ : DY.Bytes} :
-    ∀ (j₁ j₂ : Nat),
+theorem chainKeyAt_concat_base_inj {s₁ a₁ b₁ s₂ a₂ b₂ : DY.Bytes} : ∀ (j₁ j₂ : Nat),
       chainKeyAt (KdfExtract.kdfExtract s₁ (Concat.concat a₁ b₁)) j₁ =
       chainKeyAt (KdfExtract.kdfExtract s₂ (Concat.concat a₂ b₂)) j₂ →
-      KdfExtract.kdfExtract s₁ (Concat.concat a₁ b₁) =
-        KdfExtract.kdfExtract s₂ (Concat.concat a₂ b₂) ∧ j₁ = j₂
+      KdfExtract.kdfExtract s₁ (Concat.concat a₁ b₁) = KdfExtract.kdfExtract s₂ (Concat.concat a₂ b₂) ∧ j₁ = j₂
   | 0, 0, h => ⟨h, rfl⟩
   | 0, j₂ + 1, h => by
     rw [chainKeyAt, chainKeyAt_succ_eq_kdfCk_fst] at h
@@ -205,8 +195,7 @@ theorem chainKeyAt_concat_base_inj {s₁ a₁ b₁ s₂ a₂ b₂ : DY.Bytes} :
     exact ⟨hbase, congrArg Nat.succ hj⟩
 
 theorem createChain_snd_ne_pqxdhKdf_ck (rk pk sk ikm : DY.Bytes) (j₁ j₂ : Nat) :
-    chainKeyAt (createChain rk pk sk).2 j₁ ≠
-      chainKeyAt (DY.Libsignal.PQXDH.pqxdhKdf ikm).ck j₂ := by
+    chainKeyAt (createChain rk pk sk).2 j₁ ≠ chainKeyAt (DY.Libsignal.PQXDH.pqxdhKdf ikm).ck j₂ := by
   intro h
   have hbase := (chainKeyAt_concat_base_inj j₁ j₂ h).1
   have hi := (kdfExtract_inj_rk hbase).2
@@ -269,8 +258,7 @@ theorem pqxdhKdf_ck_ne_st_rk {T : ExecTrace} {bound : Nat} {st : TRState}
       exact concat_ne_literal_rk _ _ _ hi.symm
 
 theorem createChain_snd_chainKeyAt_eq_imp_prk_eq {rk₁ pk₁ sk₁ rk₂ pk₂ sk₂ : DY.Bytes}
-    {j₁ j₂ : Nat}
-    (h : chainKeyAt (createChain rk₁ pk₁ sk₁).2 j₁ = chainKeyAt (createChain rk₂ pk₂ sk₂).2 j₂) :
+    {j₁ j₂ : Nat} (h : chainKeyAt (createChain rk₁ pk₁ sk₁).2 j₁ = chainKeyAt (createChain rk₂ pk₂ sk₂).2 j₂) :
     (createChain rk₁ pk₁ sk₁).2 = (createChain rk₂ pk₂ sk₂).2 ∧
     hmac rk₁ (DiffieHellman.dh (X25519.normalizeX25519Key pk₁) sk₁) =
       hmac rk₂ (DiffieHellman.dh (X25519.normalizeX25519Key pk₂) sk₂) := by
@@ -286,18 +274,15 @@ every `c ∈ st.recv` satisfies `RecvChainSpine T c`. -/
 
 /-- Trace invariant for `RkSpine`: every stored state satisfies `StSpineInv T st` and every
 logged `SkippedKeyStored` event satisfies `SkippedSeedSpine T seed`. -/
-@[expose] def JRkSpine (T tr : ExecTrace) : Prop :=
-  (∀ p st i, TRStateStoredAt p st i tr → StSpineInv T st) ∧
-  (∀ i s pk n seed rIdx src,
-    tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) i →
+@[expose] def JRkSpine (T tr : ExecTrace) : Prop := (∀ p st i, TRStateStoredAt p st i tr → StSpineInv T st) ∧
+  (∀ i s pk n seed rIdx src, tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) i →
     SkippedSeedSpine T seed)
 
 theorem JRkSpine_nil (T : ExecTrace) : JRkSpine T Trace.nil :=
   ⟨fun _ _ _ h => by simp [TRStateStoredAt, Trace.at?, DY.Trace.length_eq_1] at h,
    fun _ _ _ _ _ _ _ h => by simp [DY.Trace.EventLoggedAt_eq_1, Trace.at?, DY.Trace.length_eq_1] at h⟩
 
-theorem JRkSpine_append_other {T tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] {e : E}
-    (h : JRkSpine T tr)
+theorem JRkSpine_append_other {T tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] {e : E} (h : JRkSpine T tr)
     (hdr : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option CompTrace.TREntry) = none := by rfl)
     (hst : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option CompTrace.TRStEntry) = none := by rfl) :
     JRkSpine T (tr.append e) :=
@@ -326,8 +311,7 @@ theorem messageDecrypt_honestCks_or_seed_attackerKnows {tr : ExecTrace} (hreach 
     (ht_ak : t.AttackerKnows tr) (hparse : parseTrSignalMsg t = some msg)
     (hmac_eq : msg.mac = computeMac (trMsgKeys pqSalt seed).macKey peerIk myIk msg.wire)
     (hseed : seed = KdfExtract.kdfExtract ck (litByte 0x01)) :
-    (∃ (me : Participant) (st_s : TRState) (stH : Nat),
-      TRStateStoredAt me st_s stH tr ∧ st_s.cks = ck) ∨
+    (∃ (me : Participant) (st_s : TRState) (stH : Nat), TRStateStoredAt me st_s stH tr ∧ st_s.cks = ck) ∨
     seed.AttackerKnows tr := by
   obtain ⟨x, hsplit, _, hpack, _, _, _⟩ := parseTrSignalMsg_unpack hparse
   have hsp_ak := Concat.attacker_knows_split t (t.length - Trunc.trunc8Length) tr ht_ak
@@ -390,8 +374,7 @@ theorem kdfProv_litByte01_of_reachable {T : ExecTrace} (hT : ReachableTrace T) {
 
 theorem honestSendRoot_of_stored_cks_eq {T tr : ExecTrace} (hle : tr ≤ T) (hJ : JRkSpine T tr)
     {me : Participant} {st₁ : TRState} {idx₁ : Nat} (hst₁ : TRStateStoredAt me st₁ idx₁ tr)
-    {rk' pk sk : DY.Bytes} {m : Nat}
-    (hcks : st₁.cks = chainKeyAt (createChain rk' pk sk).2 m) :
+    {rk' pk sk : DY.Bytes} {m : Nat} (hcks : st₁.cks = chainKeyAt (createChain rk' pk sk).2 m) :
     HonestSendRoot T (createChain rk' pk sk).2 := by
   obtain ⟨rk1, k_pk, j_s, hcks_create, hrk_create⟩ := (hJ.1 me st₁ idx₁ hst₁).1
   have hroot_eq : (createChain rk' pk sk).2 = (createChain rk1 k_pk st₁.dhs).2 :=
@@ -400,8 +383,7 @@ theorem honestSendRoot_of_stored_cks_eq {T tr : ExecTrace} (hle : tr ≤ T) (hJ 
 
 theorem honestKdfOut_pqxdhKdf_ck_succ_imp_ak {T tr : ExecTrace}
     (hreach : ReachableTrace tr) (hle : tr ≤ T) (hJ : JRkSpine T tr)
-    {ikm : DY.Bytes} {m : Nat}
-    (hout : HonestKdfOut tr (chainKeyAt (DY.Libsignal.PQXDH.pqxdhKdf ikm).ck (m + 1))) :
+    {ikm : DY.Bytes} {m : Nat} (hout : HonestKdfOut tr (chainKeyAt (DY.Libsignal.PQXDH.pqxdhKdf ikm).ck (m + 1))) :
     (DY.Libsignal.PQXDH.pqxdhKdf ikm).ck.AttackerKnows T := by
   obtain ⟨me, st₁, idx₁, hst₁, hrk | hcks | ⟨c₁, hc₁, hck₁⟩⟩ := hout
   · have hst₁_dhs : StRkDhsInv T tr.length st₁ := ((JRk_reachable hreach hle).2.1 me st₁ idx₁ hst₁).1
@@ -415,8 +397,7 @@ theorem honestKdfOut_pqxdhKdf_ck_succ_imp_ak {T tr : ExecTrace}
     · obtain ⟨hbase, hj_eq⟩ := chainKeyAt_concat_base_inj (m + 1) j₁ (hck₁.trans hc₁_eq)
       rcases hj₁_or_ak with rfl | hak
       · exact False.elim (Nat.succ_ne_zero m hj_eq)
-      · have hbase' : (DY.Libsignal.PQXDH.pqxdhKdf ikm).ck =
-            (DY.Libsignal.PQXDH.pqxdhKdf
+      · have hbase' : (DY.Libsignal.PQXDH.pqxdhKdf ikm).ck = (DY.Libsignal.PQXDH.pqxdhKdf
               (DY.Libsignal.PQXDH.pqxdhIkm dh1 dh2 dh3 dh4 (PQKem.kemEncap pk_kem r_kem).2)).ck := hbase
         rw [hbase']; exact hak
 
@@ -436,8 +417,7 @@ theorem chainKeyAt_pqxdhKdf_ck_ak_imp_ak {T tr : ExecTrace}
 
 /-- Step lemma for a PQXDH base receiving chain: when `verifyMacAndDecrypt` succeeds on a seed
 derived from `(pqxdhKdf ikm).ck`, the root chain key `(pqxdhKdf ikm).ck` is `AttackerKnows T`. -/
-theorem acceptedBaseChain_ckAK {T tr : ExecTrace}
-    (hreach : ReachableTrace tr) (hle : tr ≤ T) (hJ : JRkSpine T tr)
+theorem acceptedBaseChain_ckAK {T tr : ExecTrace} (hreach : ReachableTrace tr) (hle : tr ≤ T) (hJ : JRkSpine T tr)
     {t pqSalt seed peerIk myIk ikm : DY.Bytes} {msg : TRSignalMsg} {k : Nat}
     (ht_ak : t.AttackerKnows tr) (hparse : parseTrSignalMsg t = some msg)
     (hmac_eq : msg.mac = computeMac (trMsgKeys pqSalt seed).macKey peerIk myIk msg.wire)
@@ -451,13 +431,11 @@ theorem acceptedBaseChain_ckAK {T tr : ExecTrace}
     rcases kdfProv_litByte01_of_reachable hreach hseed_ak with hck_ak | ⟨j_ev, ses, pk_ev, n_ev, rIdx, src, hev⟩
     · exact chainKeyAt_pqxdhKdf_ck_ak_imp_ak hreach hle hJ k hck_ak
     · obtain ⟨c₁, hc₁_active, hseed_eq⟩ := hJ.2 j_ev ses pk_ev n_ev _ rIdx src hev
-      have hck_eq : chainKeyAt (DY.Libsignal.PQXDH.pqxdhKdf ikm).ck k = c₁.chainKey :=
-        (kdfExtract_inj_rk hseed_eq).1
+      have hck_eq : chainKeyAt (DY.Libsignal.PQXDH.pqxdhKdf ikm).ck k = c₁.chainKey := (kdfExtract_inj_rk hseed_eq).1
       rcases hc₁_active with ⟨rk₁, t₁, j₁, _, _, hc₁_eq, _⟩ | ⟨dh1, dh2, dh3, dh4, pk_kem, r_kem, j₁, hc₁_eq, hak⟩
       · exact False.elim (createChain_snd_ne_pqxdhKdf_ck rk₁ c₁.ratchetKey (randTerm t₁ 32) ikm j₁ k
           (hck_eq.trans hc₁_eq).symm)
-      · have hbase : (DY.Libsignal.PQXDH.pqxdhKdf ikm).ck =
-            (DY.Libsignal.PQXDH.pqxdhKdf
+      · have hbase : (DY.Libsignal.PQXDH.pqxdhKdf ikm).ck = (DY.Libsignal.PQXDH.pqxdhKdf
               (DY.Libsignal.PQXDH.pqxdhIkm dh1 dh2 dh3 dh4 (PQKem.kemEncap pk_kem r_kem).2)).ck :=
           (chainKeyAt_concat_base_inj k j₁ (hck_eq.trans hc₁_eq)).1
         rw [hbase]; exact hak
@@ -506,8 +484,7 @@ theorem acceptedChain_honest_or_prkAK {T tr : ExecTrace}
     {t pqSalt seed peerIk myIk rk' pk : DY.Bytes} {msg : TRSignalMsg} {t_dhs k : Nat}
     (ht_ak : t.AttackerKnows tr) (hparse : parseTrSignalMsg t = some msg)
     (hmac_eq : msg.mac = computeMac (trMsgKeys pqSalt seed).macKey peerIk myIk msg.wire)
-    (hseed : seed = KdfExtract.kdfExtract
-      (chainKeyAt (createChain rk' pk (randTerm t_dhs 32)).2 k) (litByte 0x01)) :
+    (hseed : seed = KdfExtract.kdfExtract (chainKeyAt (createChain rk' pk (randTerm t_dhs 32)).2 k) (litByte 0x01)) :
     HonestSendRoot T (createChain rk' pk (randTerm t_dhs 32)).2 ∨
     (hmac rk' (DiffieHellman.dh (X25519.normalizeX25519Key pk) (randTerm t_dhs 32))).AttackerKnows T := by
   rcases messageDecrypt_honestCks_or_seed_attackerKnows hreach ht_ak hparse hmac_eq hseed with
@@ -646,8 +623,7 @@ theorem PQRkSpineAt.verifyMacAndDecrypt {T tr : ExecTrace} (st : TRState) (msg :
     erw [Traceful.run_mk]; exact ⟨hJ, fun _ _ => hmac⟩
 
 theorem PQRkSpineAt.logSkippedKeys {T : ExecTrace} (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Nat) :
-    ∀ (k : Nat) (c : RecvChain) (n : UInt32) {tr : ExecTrace},
-      ActiveRecvChainSpine T c →
+    ∀ (k : Nat) (c : RecvChain) (n : UInt32) {tr : ExecTrace}, ActiveRecvChainSpine T c →
       PQRkSpineAt T tr (fun _ _ => True) (DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src c.chainKey n k)
   | 0, _, _, _, _ => by simp only [DY.Libsignal.TripleRatchet.logSkippedKeys]; exact PQRkSpineAt.pure () trivial
   | k + 1, c, n, _, hc => by
@@ -792,11 +768,9 @@ theorem PQRkSpineAt.messageDecryptSkipped {T tr : ExecTrace} (me : Participant) 
           PQRkSpineAt.logMessageKeyAndStore me _ _ _ _ _ _ _ ⟨hst.1, hst.2⟩
   | _ => exact PQRkSpineAt.failure
 
-theorem PQRkSpineAt.messageDecrypt {T tr : ExecTrace}
-    (hreach : ReachableTrace tr) (hle_tr_T : tr ≤ T)
+theorem PQRkSpineAt.messageDecrypt {T tr : ExecTrace} (hreach : ReachableTrace tr) (hle_tr_T : tr ≤ T)
     (me : Participant) (stH msgH pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    PQRkSpineAt T tr (fun _ _ => True)
-      (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
+    PQRkSpineAt T tr (fun _ _ => True) (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
   intro hJ_init hle_end
   refine (?_ : PQRkSpineAt T tr (fun _ _ => True)
     (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx)) hJ_init hle_end
@@ -816,8 +790,7 @@ theorem PQRkSpineAt.messageDecrypt {T tr : ExecTrace}
   have hc_active : ActiveRecvChainSpine T c := by
     rcases hpre.2.2.1 with (hcreate | ⟨dh1, dh2, dh3, dh4, pk_kem, r_kem, j, hck_eq, _⟩) | ⟨hc_pk, hc_ck⟩
     · exact .inl hcreate
-    · have hseed_base : seed = KdfExtract.kdfExtract
-          (chainKeyAt (DY.Libsignal.PQXDH.pqxdhKdf
+    · have hseed_base : seed = KdfExtract.kdfExtract (chainKeyAt (DY.Libsignal.PQXDH.pqxdhKdf
             (DY.Libsignal.PQXDH.pqxdhIkm dh1 dh2 dh3 dh4 (PQKem.kemEncap pk_kem r_kem).2)).ck (j + d))
           (litByte 0x01) := by
         rw [hseed_eq, hck_eq, chainKeyAt_add]
@@ -893,9 +866,7 @@ theorem JRkSpine_preserves_aliceStart {T tr : ExecTrace}
   exact .inr ⟨_, _, _, _, _, _, 0, rfl, .inl rfl⟩
 
 theorem JRkSpine_logSkippedKeys_preserves {T : ExecTrace} (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Nat) :
-    ∀ (k : Nat) (c : RecvChain) (n : UInt32) (tr : ExecTrace),
-      ActiveRecvChainSpine T c →
-      JRkSpine T tr →
+    ∀ (k : Nat) (c : RecvChain) (n : UInt32) (tr : ExecTrace), ActiveRecvChainSpine T c → JRkSpine T tr →
       JRkSpine T ((DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src c.chainKey n k).run tr).2.val
   | 0, _, _, _, _, hJ => by unfold DY.Libsignal.TripleRatchet.logSkippedKeys; rw [Traceful.run_pure]; exact hJ
   | k + 1, c, n, tr, hc, hJ => by
@@ -1021,8 +992,7 @@ theorem JRkSpine_preserves_bobStart {T tr : ExecTrace} (hreach : ReachableTrace 
     rw [hc'_eq]
     exact activeRecvChainSpine_imp_recvChainSpine (activeRecvChainSpine_advance hc_active (d + 1) (msg.counter + 1))
   have hst_base : StSpineInv T st :=
-    ⟨⟨(createChain keys.rk msg.ratchetKey (randTerm t_sS 32)).1, msg.ratchetKey, 0, rfl, rfl⟩,
-     fun c0 hc0 => by
+    ⟨⟨(createChain keys.rk msg.ratchetKey (randTerm t_sS 32)).1, msg.ratchetKey, 0, rfl, rfl⟩, fun c0 hc0 => by
        dsimp [st, CompInv.CompPresBob.bobRatchetedSt] at hc0
        rw [List.mem_singleton] at hc0; subst hc0; exact hc_spine⟩
   have hst_final : StSpineInv T { st with recv := setRecvChain st.recv c', spqr := spqr' } :=
@@ -1038,8 +1008,7 @@ theorem JRkSpine_preserves_bobStart {T tr : ExecTrace} (hreach : ReachableTrace 
       exact JRkSpine_bobStart_commit (JRkSpine_append_other hJ₂) b a sB (randTerm t_sS 32) sQ (some oSk) ikA ek ct keys msg dhs spqr' seed pqSalt m c' hc_active hst_final
     · rw [ite_eq_right_iff.mpr fun h => absurd h hused]; dsimp only; exact hJ₂
 
-theorem jRkSpine_reachable {T tr : ExecTrace} (hreach : ReachableTrace tr) (hle : tr ≤ T) :
-    JRkSpine T tr := by
+theorem jRkSpine_reachable {T tr : ExecTrace} (hreach : ReachableTrace tr) (hle : tr ≤ T) : JRkSpine T tr := by
   induction hreach with
   | Base => exact JRkSpine_nil T
   | @Step tr_prev input hPre hReachPre ih =>

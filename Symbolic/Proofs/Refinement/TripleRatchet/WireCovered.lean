@@ -41,14 +41,12 @@ open DY.Libsignal.Refinement DY.TrWire
 @[expose] def withSentinel (v : EncodingVariation) : EncodingVariation :=
   { v with fields := .known 0 0 0 :: v.fields }
 
-theorem withSentinel_ne_canonical (v : EncodingVariation) :
-    withSentinel v ≠ canonicalVariation := by
+theorem withSentinel_ne_canonical (v : EncodingVariation) : withSentinel v ≠ canonicalVariation := by
   intro h
   have := congrArg EncodingVariation.fields h
   simp [withSentinel, canonicalVariation] at this
 
-theorem encode_withFields (v : EncodingVariation) (fs : List FieldItem)
-    (f : WireFields) (it : FieldItem) :
+theorem encode_withFields (v : EncodingVariation) (fs : List FieldItem) (f : WireFields) (it : FieldItem) :
     it.encode { v with fields := fs } f = it.encode v f := by
   cases it with
   | known t kp vp =>
@@ -73,10 +71,8 @@ theorem trItemEncode_of_itemWF (addr pq : HwBytes) (v : EncodingVariation) (fs :
     simp only [trItemEncode]
     exact encode_withFields v fs f _
 
-theorem flatMap_trItemEncode (addr pq : HwBytes) (v : EncodingVariation) (fs : List FieldItem)
-    (f : WireFields) :
-    ∀ l : List FieldItem, (∀ it ∈ l, ItemWF v f it) →
-      l.flatMap (trItemEncode addr { v with fields := fs } f pq) =
+theorem flatMap_trItemEncode (addr pq : HwBytes) (v : EncodingVariation) (fs : List FieldItem) (f : WireFields) :
+    ∀ l : List FieldItem, (∀ it ∈ l, ItemWF v f it) → l.flatMap (trItemEncode addr { v with fields := fs } f pq) =
         l.flatMap (FieldItem.encode v f)
   | [] => fun _ => rfl
   | it :: l => fun h => by
@@ -98,8 +94,7 @@ theorem trWireBytes_withSentinel (addr pq : HwBytes) (v : EncodingVariation) (f 
 `mac` represent `b` as `trWireBytes addr v f pq ++ mac` for all `addr` and `pq`. -/
 theorem trWireBytes_covered_uniform (b : HwBytes) (m : SignalMessage)
     (h : SignalMessage.tryFrom protoSignalCodec b = .ok m) :
-    ∃ v f mac, v ≠ canonicalVariation ∧ (∀ addr pq, b = trWireBytes addr v f pq ++ mac) ∧
-      mac.length = macLength ∧
+    ∃ v f mac, v ≠ canonicalVariation ∧ (∀ addr pq, b = trWireBytes addr v f pq ++ mac) ∧ mac.length = macLength ∧
       3 ≤ f.version ∧ f.version ≤ 4 ∧ f.ratchetKey.length = 32 ∧ f.counter < 2 ^ 32 ∧
       f.previousCounter < 2 ^ 32 ∧
       m.messageVersion.toNat = f.version ∧ m.senderRatchetKey.bytes.toList = f.ratchetKey ∧
@@ -113,8 +108,7 @@ theorem trWireBytes_covered_uniform (b : HwBytes) (m : SignalMessage)
 
 /-- For `canonicalVariation`, `trWireBytes` appends non-empty `pq_ratchet` and `addresses`
 fields after `encodeWith canonicalVariation f`. -/
-theorem trWireBytes_canonical (addr pq : HwBytes) (f : WireFields) :
-    trWireBytes addr canonicalVariation f pq =
+theorem trWireBytes_canonical (addr pq : HwBytes) (f : WireFields) : trWireBytes addr canonicalVariation f pq =
       encodeWith canonicalVariation f ++
         (if pq = [] then [] else encodeField 5 0 0 (.bytes pq)) ++
         (if addr = [] then [] else encodeField 6 0 0 (.bytes addr)) := by
@@ -124,8 +118,7 @@ theorem trWireBytes_canonical (addr pq : HwBytes) (f : WireFields) :
 
 section Fold
 
-variable (interpretation : CryptoProofLib.Refinement.ExternInterpretation) (S : OpaqueSymbolSemantics)
-  (g : Ghost)
+variable (interpretation : CryptoProofLib.Refinement.ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
 
 unseal DY.Bytes in
 instance instSubFunctionGLit0 : DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) :=
@@ -144,8 +137,7 @@ instance instSubFunctionGTrWire0 : DY.Bytes.SubFunction (concretizeTrWire g) (co
     simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 /-- Unfolds `gamma` on `trWireMsg` using the ghost `addresses` bytes `g.addr`. -/
-theorem gamma_trWireMsg (v : UInt8) (rk : DY.Bytes) (c pc : UInt32) (ct pq : DY.Bytes)
-    (ev : EncodingVariation) :
+theorem gamma_trWireMsg (v : UInt8) (rk : DY.Bytes) (c pc : UInt32) (ct pq : DY.Bytes) (ev : EncodingVariation) :
     gamma interpretation S g (DY.TrWire.trWireMsg v rk c pc ct pq ev) =
       trWireBytes (g.addr (DY.TrWire.trWireMsg v rk c pc ct pq ev)) ev
         { version := v.toNat, ratchetKey := gamma interpretation S g rk,

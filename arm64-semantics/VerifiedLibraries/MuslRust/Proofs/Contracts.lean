@@ -29,8 +29,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-! ## 1. Thread-Local `errno` (`ErrnoOwn`) & Post-Init `__libc` Read-Only Context -/
 
@@ -60,8 +60,7 @@ def dummyNoopSpec : AbiSpec where
   pre := fun _ => emp
   post := fun _ _ => emp
 
-theorem dummyNoopSpec_frameX16 : dummyNoopSpec.FrameX16 := ⟨fun _ _ => rfl, fun _ _ => fun _ => rfl⟩
-theorem dummyNoopSpec_frameX30 : dummyNoopSpec.FrameX30 := ⟨fun _ _ => rfl, fun _ _ => fun _ => rfl⟩
+#derive_abi_frames dummyNoopSpec
 
 /-- Contract for `_init` / `_fini` (`crti.o` + `crtn.o`, `16`-byte stack frame, no-op). -/
 def initFiniNoopSpec : AbiSpec where
@@ -69,10 +68,7 @@ def initFiniNoopSpec : AbiSpec where
   pre := fun _ => emp
   post := fun _ _ => emp
 
-theorem initFiniNoopSpec_frameX16 : initFiniNoopSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem initFiniNoopSpec_frameX30 : initFiniNoopSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames initFiniNoopSpec
 
 /-- Contract for `__set_thread_area(tp)`: writes `TPIDR_EL0 := rb.x0` and returns `0`. -/
 def setThreadAreaSpec (oldTp : BitVec 64) : AbiSpec where
@@ -80,10 +76,7 @@ def setThreadAreaSpec (oldTp : BitVec 64) : AbiSpec where
   pre := fun _ => tpidrOwn .full oldTp
   post := fun rb rb' => tpidrOwn .full rb.x0 ∗ ⌜rb'.x0 = 0#64⌝
 
-theorem setThreadAreaSpec_frameX16 (oldTp : BitVec 64) : (setThreadAreaSpec oldTp).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem setThreadAreaSpec_frameX30 (oldTp : BitVec 64) : (setThreadAreaSpec oldTp).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames setThreadAreaSpec
 
 /-- Contract for `__errno_location(void)`: reads `TPIDR_EL0 = tp` and returns `tp - 0xa4#64`. -/
 def errnoLocationSpec (tp : BitVec 64) : AbiSpec where
@@ -91,10 +84,7 @@ def errnoLocationSpec (tp : BitVec 64) : AbiSpec where
   pre := fun _ => tpidrOwn .discarded tp
   post := fun _ rb' => tpidrOwn .discarded tp ∗ ⌜rb'.x0 = tp - 0xa4#64⌝
 
-theorem errnoLocationSpec_frameX16 (tp : BitVec 64) : (errnoLocationSpec tp).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem errnoLocationSpec_frameX30 (tp : BitVec 64) : (errnoLocationSpec tp).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames errnoLocationSpec
 
 /-! ## 3. `__syscall_ret` Contracts (`stackNeed := 32` for GCC Frame) -/
 
@@ -108,10 +98,7 @@ def syscallRetOkSpec : AbiSpec where
   pre := fun rb => ⌜rb.x0 < syscallErrThreshold⌝
   post := fun rb rb' => ⌜rb'.x0 = rb.x0⌝
 
-theorem syscallRetOkSpec_frameX16 : syscallRetOkSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem syscallRetOkSpec_frameX30 : syscallRetOkSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames syscallRetOkSpec
 
 /-- General contract for `__syscall_ret(r)` across success and negative-errno (`ErrnoOwn`). -/
 def syscallRetSpec : AbiSpec where
@@ -120,10 +107,7 @@ def syscallRetSpec : AbiSpec where
   post := fun rb rb' =>
     ErrnoOwn ∗ ⌜rb'.x0 = if rb.x0 < syscallErrThreshold then rb.x0 else -1#64⌝
 
-theorem syscallRetSpec_frameX16 : syscallRetSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem syscallRetSpec_frameX30 : syscallRetSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames syscallRetSpec
 
 /-! ## 4. Single-Threaded `__lock` / `__unlock` Contracts -/
 
@@ -134,10 +118,7 @@ def lockNoopSpec (libcAddr : BitVec 64) (dqLibc : Dfrac) : AbiSpec where
   pre := fun _ => ptsTo (libcAddr + 3#64) dqLibc [0#8]
   post := fun _ _ => ptsTo (libcAddr + 3#64) dqLibc [0#8]
 
-theorem lockNoopSpec_frameX16 (libcAddr : BitVec 64) (dqLibc : Dfrac) :
-    (lockNoopSpec libcAddr dqLibc).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem lockNoopSpec_frameX30 (libcAddr : BitVec 64) (dqLibc : Dfrac) :
-    (lockNoopSpec libcAddr dqLibc).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames lockNoopSpec
 
 /-- Single-threaded `__unlock(l)`: when `*l = 0#32` (`ptsToU32 rb.x0 dqLock 0#32`),
     returns in 4 instructions without modifying `*l` or touching stack. -/
@@ -146,10 +127,7 @@ def unlockNoopSpec (dqLock : Dfrac) : AbiSpec where
   pre := fun rb => ptsToU32 rb.x0 dqLock 0#32
   post := fun rb _ => ptsToU32 rb.x0 dqLock 0#32
 
-theorem unlockNoopSpec_frameX16 (dqLock : Dfrac) : (unlockNoopSpec dqLock).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem unlockNoopSpec_frameX30 (dqLock : Dfrac) : (unlockNoopSpec dqLock).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames unlockNoopSpec
 
 /-! ## 5. `getauxval` & `sysconf(_SC_PAGESIZE)` Contracts -/
 
@@ -183,15 +161,7 @@ def getauxvalSpec (libcAddr auxvPtr : BitVec 64) (dqLibc dqAuxv : Dfrac)
     ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗
     ErrnoOwn
 
-theorem getauxvalSpec_frameX16 (libcAddr auxvPtr : BitVec 64) (dqLibc dqAuxv : Dfrac)
-    (pairs : List (BitVec 64 × BitVec 64)) :
-    (getauxvalSpec libcAddr auxvPtr dqLibc dqAuxv pairs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem getauxvalSpec_frameX30 (libcAddr auxvPtr : BitVec 64) (dqLibc dqAuxv : Dfrac)
-    (pairs : List (BitVec 64 × BitVec 64)) :
-    (getauxvalSpec libcAddr auxvPtr dqLibc dqAuxv pairs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames getauxvalSpec
 
 /-- Contract for `sysconf(_SC_PAGESIZE = 30)`: reads `[libcAddr + 0x30] = pageSize` (`4096#64`)
     and returns `4096#64` (`stackNeed := 400`). -/
@@ -204,12 +174,7 @@ def sysconfPagesizeSpec (libcAddr : BitVec 64) (dqLibc : Dfrac) : AbiSpec where
     ⌜rb'.x0 = 4096#64⌝ ∗
     ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64
 
-theorem sysconfPagesizeSpec_frameX16 (libcAddr : BitVec 64) (dqLibc : Dfrac) :
-    (sysconfPagesizeSpec libcAddr dqLibc).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem sysconfPagesizeSpec_frameX30 (libcAddr : BitVec 64) (dqLibc : Dfrac) :
-    (sysconfPagesizeSpec libcAddr dqLibc).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sysconfPagesizeSpec
 
 /-! ## 6. Memory Routine Contracts (`memset`, `memcpy`, `memmove`) -/
 
@@ -223,10 +188,7 @@ def memsetUninitSpec : AbiSpec where
     ptsTo rb.x0 .full (List.replicate rb.x2.toNat (rb.x1.truncate 8)) ∗
     ⌜rb'.x0 = rb.x0⌝
 
-theorem memsetUninitSpec_frameX16 : memsetUninitSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem memsetUninitSpec_frameX30 : memsetUninitSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames memsetUninitSpec
 
 /-- Contract for `memset(dst, c, n)` overwriting `ptsTo dst .full oldBs` (`stackNeed := 0`). -/
 def memsetSpec (oldBs : List (BitVec 8)) : AbiSpec where
@@ -238,10 +200,7 @@ def memsetSpec (oldBs : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x0 .full (List.replicate rb.x2.toNat (rb.x1.truncate 8)) ∗
     ⌜rb'.x0 = rb.x0⌝
 
-theorem memsetSpec_frameX16 (oldBs : List (BitVec 8)) : (memsetSpec oldBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem memsetSpec_frameX30 (oldBs : List (BitVec 8)) : (memsetSpec oldBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames memsetSpec
 
 /-- Contract for `memcpy(dst, src, n)` into `ptsToUninit dst n` (`stackNeed := 0`). -/
 def memcpyUninitSpec (dq : Dfrac) (srcBs : List (BitVec 8)) : AbiSpec where
@@ -257,10 +216,7 @@ def memcpyUninitSpec (dq : Dfrac) (srcBs : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x1 dq srcBs ∗
     ⌜rb'.x0 = rb.x0⌝
 
-theorem memcpyUninitSpec_frameX16 (dq : Dfrac) (srcBs : List (BitVec 8)) :
-    (memcpyUninitSpec dq srcBs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem memcpyUninitSpec_frameX30 (dq : Dfrac) (srcBs : List (BitVec 8)) :
-    (memcpyUninitSpec dq srcBs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames memcpyUninitSpec
 
 /-- Contract for `memcpy(dst, src, n)` overwriting `ptsTo dst .full dstBs` (`stackNeed := 0`). -/
 def memcpySpec (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) : AbiSpec where
@@ -277,10 +233,7 @@ def memcpySpec (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x1 dq srcBs ∗
     ⌜rb'.x0 = rb.x0⌝
 
-theorem memcpySpec_frameX16 (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) :
-    (memcpySpec dq dstBs srcBs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem memcpySpec_frameX30 (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) :
-    (memcpySpec dq dstBs srcBs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames memcpySpec
 
 /-- Disjoint `memmove(dst, src, n)` into `ptsToUninit dst n` (`stackNeed := 0`). -/
 def memmoveUninitSpec (dq : Dfrac) (srcBs : List (BitVec 8)) : AbiSpec :=
@@ -308,10 +261,7 @@ def muslStdinReadSpec (rem : List (BitVec 8)) : AbiSpec where
     ptsToUninit (rb.x1 + BitVec.ofNat 64 chunk.length) (rb.x2.toNat - chunk.length) ∗
     stdinStream (rem.drop n)
 
-theorem muslStdinReadSpec_frameX16 (rem : List (BitVec 8)) :
-    (muslStdinReadSpec rem).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem muslStdinReadSpec_frameX30 (rem : List (BitVec 8)) :
-    (muslStdinReadSpec rem).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames muslStdinReadSpec
 
 /-- Contract for `write(1, buf, count)` (`stackNeed := 32`), clamped to `MAX_RW_COUNT`. -/
 def muslStdoutWriteSpec (dq : Dfrac) (bs outBytes : List (BitVec 8)) : AbiSpec where
@@ -327,10 +277,7 @@ def muslStdoutWriteSpec (dq : Dfrac) (bs outBytes : List (BitVec 8)) : AbiSpec w
     ptsTo rb.x1 dq bs ∗
     stdoutStream (outBytes ++ bs.take n)
 
-theorem muslStdoutWriteSpec_frameX16 (dq : Dfrac) (bs outBytes : List (BitVec 8)) :
-    (muslStdoutWriteSpec dq bs outBytes).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem muslStdoutWriteSpec_frameX30 (dq : Dfrac) (bs outBytes : List (BitVec 8)) :
-    (muslStdoutWriteSpec dq bs outBytes).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames muslStdoutWriteSpec
 
 /-! ## 8. Virtual Memory Contracts (`mmap`, `mprotect`, `munmap`, `mremap`) & `MuslAllocDepsIface` -/
 
@@ -355,8 +302,7 @@ def mmapAnonRwSpec : AbiSpec where
     ptsToUninit rb'.x0 pgLen ∗
     anonRange rb'.x0 pgLen
 
-theorem mmapAnonRwSpec_frameX16 : mmapAnonRwSpec.FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem mmapAnonRwSpec_frameX30 : mmapAnonRwSpec.FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mmapAnonRwSpec
 
 /-- Anonymous `PROT_READ | PROT_WRITE` `mmap(NULL, len, 3, 0x22 | 0x20022, -1, 0)` (`stackNeed := 64`),
     producing Linux's zero-filled `ptsTo rb'.x0 .full (List.replicate pgLen 0#8)` pages. -/
@@ -380,11 +326,7 @@ def mmapAnonRwZeroSpec : AbiSpec where
     ptsTo rb'.x0 .full (List.replicate pgLen 0#8) ∗
     anonRange rb'.x0 pgLen
 
-theorem mmapAnonRwZeroSpec_frameX16 : mmapAnonRwZeroSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mmapAnonRwZeroSpec_frameX30 : mmapAnonRwZeroSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mmapAnonRwZeroSpec
 
 /-- Anonymous `PROT_NONE` `mmap(NULL, len, 0, 0x22 | 0x20022, -1, 0)` (`stackNeed := 64`). -/
 def mmapAnonProtNoneSpec : AbiSpec where
@@ -406,10 +348,7 @@ def mmapAnonProtNoneSpec : AbiSpec where
     protNoneRange rb'.x0 pgLen ∗
     anonRange rb'.x0 pgLen
 
-theorem mmapAnonProtNoneSpec_frameX16 : mmapAnonProtNoneSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem mmapAnonProtNoneSpec_frameX30 : mmapAnonProtNoneSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mmapAnonProtNoneSpec
 
 /-- `MAP_FIXED | MAP_PRIVATE | MAP_ANON` `PROT_NONE` `mmap(addr, len, 0, 0x32, -1, 0)` (`stackNeed := 64`),
     replacing a `MunmapRegion P addr pgLen refund` with a `protNoneRange` guard region. -/
@@ -434,10 +373,7 @@ def mmapFixedProtNoneSpec (P : SepProp) (refund : Nat) : AbiSpec where
     anonRange rb.x0 pgLen ∗
     physMem refund
 
-theorem mmapFixedProtNoneSpec_frameX16 (P : SepProp) (refund : Nat) :
-    (mmapFixedProtNoneSpec P refund).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem mmapFixedProtNoneSpec_frameX30 (P : SepProp) (refund : Nat) :
-    (mmapFixedProtNoneSpec P refund).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mmapFixedProtNoneSpec
 
 /-- Page-aligned `mprotect(addr, len, PROT_NONE = 0)` over `ptsToUninit` (`stackNeed := 48`). -/
 def mprotectUninitToProtNoneSpec (libcAddr : BitVec 64) (dqLibc : Dfrac) : AbiSpec where
@@ -456,10 +392,7 @@ def mprotectUninitToProtNoneSpec (libcAddr : BitVec 64) (dqLibc : Dfrac) : AbiSp
     ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗
     protNoneRange rb.x0 pgLen
 
-theorem mprotectUninitToProtNoneSpec_frameX16 (libcAddr : BitVec 64) (dqLibc : Dfrac) :
-    (mprotectUninitToProtNoneSpec libcAddr dqLibc).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem mprotectUninitToProtNoneSpec_frameX30 (libcAddr : BitVec 64) (dqLibc : Dfrac) :
-    (mprotectUninitToProtNoneSpec libcAddr dqLibc).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mprotectUninitToProtNoneSpec
 
 /-- Page-aligned `mprotect(addr, len, PROT_READ | PROT_WRITE = 3)` promoting `protNoneRange` to
     `ptsToUninit` (`stackNeed := 48`). -/
@@ -480,10 +413,7 @@ def mprotectProtNoneToUninitSpec (libcAddr : BitVec 64) (dqLibc : Dfrac) : AbiSp
     ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗
     ptsToUninit rb.x0 pgLen
 
-theorem mprotectProtNoneToUninitSpec_frameX16 (libcAddr : BitVec 64) (dqLibc : Dfrac) :
-    (mprotectProtNoneToUninitSpec libcAddr dqLibc).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem mprotectProtNoneToUninitSpec_frameX30 (libcAddr : BitVec 64) (dqLibc : Dfrac) :
-    (mprotectProtNoneToUninitSpec libcAddr dqLibc).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mprotectProtNoneToUninitSpec
 
 /-- Page-aligned `munmap(addr, len)` over `MunmapRegion P addr pgLen refund` (`stackNeed := 64`). -/
 def munmapSpec (P : SepProp) (refund : Nat) : AbiSpec where
@@ -499,10 +429,7 @@ def munmapSpec (P : SepProp) (refund : Nat) : AbiSpec where
     ⌜rb'.x0 = 0#64⌝ ∗
     physMem refund
 
-theorem munmapSpec_frameX16 (P : SepProp) (refund : Nat) :
-    (munmapSpec P refund).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem munmapSpec_frameX30 (P : SepProp) (refund : Nat) :
-    (munmapSpec P refund).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames munmapSpec
 
 /-- Growing `mremap(oldAddr, oldLen, newLen, MREMAP_MAYMOVE = 1)` (`stackNeed := 144`):
     either succeeds at `rb'.x0 ≠ -1#64` (transferring `bs` and extending with `ptsToUninit`)
@@ -544,10 +471,7 @@ def mremapMaymoveSpec (bs : List (BitVec 8)) : AbiSpec where
       physMem (newPg - oldPg) ∗
       vaSlots 2))
 
-theorem mremapMaymoveSpec_frameX16 (bs : List (BitVec 8)) :
-    (mremapMaymoveSpec bs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem mremapMaymoveSpec_frameX30 (bs : List (BitVec 8)) :
-    (mremapMaymoveSpec bs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mremapMaymoveSpec
 
 /-- Existential bundle of all `MuslRust` leaf routines invoked by `VerifiedLibraries.Mallocng`
     (`__errno_location`, `__lock`, `__unlock`, `memcpy`, `mmap`, `mprotect`, `munmap`, `mremap`),
@@ -605,10 +529,7 @@ def mmapAnonRwSpecAt (vg : VaGranularity) : AbiSpec where
     ptsToUninit rb'.x0 pgLen ∗
     anonRange rb'.x0 pgLen
 
-theorem mmapAnonRwSpecAt_frameX16 (vg : VaGranularity) : (mmapAnonRwSpecAt vg).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem mmapAnonRwSpecAt_frameX30 (vg : VaGranularity) : (mmapAnonRwSpecAt vg).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mmapAnonRwSpecAt
 
 /-- Granularity-parameterized zero-filled `mmap(NULL, len, 3, 0x22 | 0x20022, -1, 0)`. -/
 def mmapAnonRwZeroSpecAt (vg : VaGranularity) : AbiSpec where
@@ -631,10 +552,7 @@ def mmapAnonRwZeroSpecAt (vg : VaGranularity) : AbiSpec where
     ptsTo rb'.x0 .full (List.replicate pgLen 0#8) ∗
     anonRange rb'.x0 pgLen
 
-theorem mmapAnonRwZeroSpecAt_frameX16 (vg : VaGranularity) :
-    (mmapAnonRwZeroSpecAt vg).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem mmapAnonRwZeroSpecAt_frameX30 (vg : VaGranularity) :
-    (mmapAnonRwZeroSpecAt vg).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mmapAnonRwZeroSpecAt
 
 /-- Granularity-parameterized `PROT_NONE` `mmap(NULL, len, 0, 0x22 | 0x20022, -1, 0)`. -/
 def mmapAnonProtNoneSpecAt (vg : VaGranularity) : AbiSpec where
@@ -656,10 +574,7 @@ def mmapAnonProtNoneSpecAt (vg : VaGranularity) : AbiSpec where
     protNoneRange rb'.x0 pgLen ∗
     anonRange rb'.x0 pgLen
 
-theorem mmapAnonProtNoneSpecAt_frameX16 (vg : VaGranularity) :
-    (mmapAnonProtNoneSpecAt vg).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem mmapAnonProtNoneSpecAt_frameX30 (vg : VaGranularity) :
-    (mmapAnonProtNoneSpecAt vg).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mmapAnonProtNoneSpecAt
 
 /-- Granularity-parameterized growing `mremap(oldAddr, oldLen, newLen, MREMAP_MAYMOVE = 1)`. -/
 def mremapMaymoveSpecAt (vg : VaGranularity) (bs : List (BitVec 8)) : AbiSpec where
@@ -699,10 +614,7 @@ def mremapMaymoveSpecAt (vg : VaGranularity) (bs : List (BitVec 8)) : AbiSpec wh
       physMem (newPg - oldPg) ∗
       vaSlotsAt vg 2))
 
-theorem mremapMaymoveSpecAt_frameX16 (vg : VaGranularity) (bs : List (BitVec 8)) :
-    (mremapMaymoveSpecAt vg bs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem mremapMaymoveSpecAt_frameX30 (vg : VaGranularity) (bs : List (BitVec 8)) :
-    (mremapMaymoveSpecAt vg bs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mremapMaymoveSpecAt
 
 /-- Granularity-parameterized `MuslAllocDepsIface`. -/
 structure MuslAllocDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
@@ -738,6 +650,62 @@ structure MuslAllocDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome →
 
 attribute [instance] MuslAllocDepsIfaceAt.isPers
 
+/-- Non-`mremap` core subset of `MuslAllocDepsIfaceAt`, for binaries that omit `realloc`/`mremap`. -/
+structure MuslAllocCoreDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
+    (pl : LinkPlacement) where
+  Ctx : SepProp
+  [isPers : SepPersistent Ctx]
+  errno_location_ok : ∀ tp : BitVec 64,
+    AbiCallOk onExit (pl.symAddr "__errno_location") Ctx (errnoLocationSpec tp)
+  lock_ok : ∀ dqLibc : Dfrac,
+    AbiCallOk onExit (pl.symAddr "__lock") Ctx (lockNoopSpec (pl.symAddr "__libc") dqLibc)
+  unlock_ok : ∀ dqLock : Dfrac,
+    AbiCallOk onExit (pl.symAddr "__unlock") Ctx (unlockNoopSpec dqLock)
+  memcpy_uninit_ok : ∀ (dq : Dfrac) (srcBs : List (BitVec 8)),
+    AbiCallOk onExit (pl.symAddr "memcpy") Ctx (memcpyUninitSpec dq srcBs)
+  memcpy_ok : ∀ (dq : Dfrac) (dstBs srcBs : List (BitVec 8)),
+    AbiCallOk onExit (pl.symAddr "memcpy") Ctx (memcpySpec dq dstBs srcBs)
+  mmap_anon_rw_ok :
+    AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapAnonRwSpecAt vg)
+  mmap_anon_rw_zero_ok :
+    AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapAnonRwZeroSpecAt vg)
+  mmap_anon_protNone_ok :
+    AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapAnonProtNoneSpecAt vg)
+  mmap_fixed_protNone_ok : ∀ (P : SepProp) (refund : Nat),
+    AbiCallOk onExit (pl.symAddr "mmap") Ctx (mmapFixedProtNoneSpec P refund)
+  mprotect_uninit_to_protNone_ok : ∀ dqLibc : Dfrac,
+    AbiCallOk onExit (pl.symAddr "mprotect") Ctx (mprotectUninitToProtNoneSpec (pl.symAddr "__libc") dqLibc)
+  mprotect_protNone_to_uninit_ok : ∀ dqLibc : Dfrac,
+    AbiCallOk onExit (pl.symAddr "mprotect") Ctx (mprotectProtNoneToUninitSpec (pl.symAddr "__libc") dqLibc)
+  munmap_ok : ∀ (P : SepProp) (refund : Nat),
+    AbiCallOk onExit (pl.symAddr "munmap") Ctx (munmapSpec P refund)
+
+attribute [instance] MuslAllocCoreDepsIfaceAt.isPers
+
+/-- Forget `mremap_maymove_ok` to view any `MuslAllocDepsIfaceAt` as a `MuslAllocCoreDepsIfaceAt`. -/
+def MuslAllocDepsIfaceAt.toCore {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (d : MuslAllocDepsIfaceAt vg onExit pl) :
+    MuslAllocCoreDepsIfaceAt vg onExit pl where
+  Ctx := d.Ctx
+  isPers := d.isPers
+  errno_location_ok := d.errno_location_ok
+  lock_ok := d.lock_ok
+  unlock_ok := d.unlock_ok
+  memcpy_uninit_ok := d.memcpy_uninit_ok
+  memcpy_ok := d.memcpy_ok
+  mmap_anon_rw_ok := d.mmap_anon_rw_ok
+  mmap_anon_rw_zero_ok := d.mmap_anon_rw_zero_ok
+  mmap_anon_protNone_ok := d.mmap_anon_protNone_ok
+  mmap_fixed_protNone_ok := d.mmap_fixed_protNone_ok
+  mprotect_uninit_to_protNone_ok := d.mprotect_uninit_to_protNone_ok
+  mprotect_protNone_to_uninit_ok := d.mprotect_protNone_to_uninit_ok
+  munmap_ok := d.munmap_ok
+
+@[simp] theorem MuslAllocDepsIfaceAt.toCore_ctx {vg : VaGranularity}
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (d : MuslAllocDepsIfaceAt vg onExit pl) :
+    d.toCore.Ctx = d.Ctx := rfl
+
 /-! ## 10. Signal Masking, `raise(SIGABRT)`, & `abort()` Contracts (`D1.A`) -/
 
 /-- Raw 64-bit application signal mask stored in musl's `.rodata.app_mask` (`0xfffffffc7fffffff`). -/
@@ -767,10 +735,7 @@ def blockAppSigsUninitSpec (mask pend : BitVec 64) : AbiSpec where
     sigPendingOwn pend ∗
     ptsTo rb.x0 .full (leBytes64 mask)
 
-theorem blockAppSigsUninitSpec_frameX16 (mask pend : BitVec 64) :
-    (blockAppSigsUninitSpec mask pend).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem blockAppSigsUninitSpec_frameX30 (mask pend : BitVec 64) :
-    (blockAppSigsUninitSpec mask pend).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames blockAppSigsUninitSpec
 
 /-- AAPCS64 contract for `__block_all_sigs(NULL)` (`rb.x0 = 0#64`, `stackNeed := 0`). -/
 def blockAllSigsNullSpec (mask pend : BitVec 64) : AbiSpec where
@@ -784,10 +749,7 @@ def blockAllSigsNullSpec (mask pend : BitVec 64) : AbiSpec where
     sigMaskOwn ((mask ||| muslAllMaskRaw) &&& ~~~SIG_UNBLOCKABLE_MASK) ∗
     sigPendingOwn pend
 
-theorem blockAllSigsNullSpec_frameX16 (mask pend : BitVec 64) :
-    (blockAllSigsNullSpec mask pend).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem blockAllSigsNullSpec_frameX30 (mask pend : BitVec 64) :
-    (blockAllSigsNullSpec mask pend).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames blockAllSigsNullSpec
 
 /-- Normal-return AAPCS64 contract for `__restore_sigs(set)` when no pending signal becomes
     deliverable (`stackNeed := 0`). -/
@@ -805,10 +767,7 @@ def restoreSigsSpec (dqSet : Dfrac) (setBs : List (BitVec 8)) (mask pend : BitVe
     sigMaskOwn (word64OfBytesLE setBs 0 &&& ~~~SIG_UNBLOCKABLE_MASK) ∗
     sigPendingOwn pend
 
-theorem restoreSigsSpec_frameX16 (dqSet : Dfrac) (setBs : List (BitVec 8)) (mask pend : BitVec 64) :
-    (restoreSigsSpec dqSet setBs mask pend).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem restoreSigsSpec_frameX30 (dqSet : Dfrac) (setBs : List (BitVec 8)) (mask pend : BitVec 64) :
-    (restoreSigsSpec dqSet setBs mask pend).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames restoreSigsSpec
 
 /-- Non-returning `SIGABRT`-delivery AAPCS64 contract for `__restore_sigs(set)` when `SIGABRT` is
     pending (`sigPendingOwn SIGABRT_BIT`), unblocked in `oldMask`, and has `SIG_DFL` disposition. -/
@@ -832,16 +791,7 @@ def restoreSigsDeliverSigabrtSpec (onExit : ProcessOutcome → Prop)
     fsEntries dqFs entries
   post := fun _ _ => ⌜False⌝
 
-theorem restoreSigsDeliverSigabrtSpec_frameX16 (onExit : ProcessOutcome → Prop)
-    (dqSet dqFs : Dfrac) (oldMask mask : BitVec 64) (acts : BitVec 32 → SigAction)
-    (outBytes errBytes : List (BitVec 8)) (entries : FsPath → Option FsEntry) :
-    (restoreSigsDeliverSigabrtSpec onExit dqSet dqFs oldMask mask acts outBytes errBytes entries).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem restoreSigsDeliverSigabrtSpec_frameX30 (onExit : ProcessOutcome → Prop)
-    (dqSet dqFs : Dfrac) (oldMask mask : BitVec 64) (acts : BitVec 32 → SigAction)
-    (outBytes errBytes : List (BitVec 8)) (entries : FsPath → Option FsEntry) :
-    (restoreSigsDeliverSigabrtSpec onExit dqSet dqFs oldMask mask acts outBytes errBytes entries).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames restoreSigsDeliverSigabrtSpec
 
 /-- Non-returning AAPCS64 contract for `raise(SIGABRT)` (`w0 = 6`, `stackNeed := 192` = `160` local
     frame + `32` `__syscall_ret`): blocks application signals, queues `SIGABRT` via `tkill(1, 6)`,
@@ -867,16 +817,7 @@ def raiseSigabrtSpec (onExit : ProcessOutcome → Prop)
     fsEntries dqFs entries
   post := fun _ _ => ⌜False⌝
 
-theorem raiseSigabrtSpec_frameX16 (onExit : ProcessOutcome → Prop)
-    (tp : BitVec 64) (dqTid dqFs : Dfrac) (acts : BitVec 32 → SigAction) (mask : BitVec 64)
-    (outBytes errBytes : List (BitVec 8)) (entries : FsPath → Option FsEntry) :
-    (raiseSigabrtSpec onExit tp dqTid dqFs acts mask outBytes errBytes entries).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem raiseSigabrtSpec_frameX30 (onExit : ProcessOutcome → Prop)
-    (tp : BitVec 64) (dqTid dqFs : Dfrac) (acts : BitVec 32 → SigAction) (mask : BitVec 64)
-    (outBytes errBytes : List (BitVec 8)) (entries : FsPath → Option FsEntry) :
-    (raiseSigabrtSpec onExit tp dqTid dqFs acts mask outBytes errBytes entries).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames raiseSigabrtSpec
 
 /-- Non-returning AAPCS64 contract for musl `abort()` (`stackNeed := 256` = `64` local frame +
     `192` `raise(6)`): immediately terminates with `.Signaled 6#7` (`exitCode = 134#64`,
@@ -901,16 +842,7 @@ def abortSpec (onExit : ProcessOutcome → Prop)
     fsEntries dqFs entries
   post := fun _ _ => ⌜False⌝
 
-theorem abortSpec_frameX16 (onExit : ProcessOutcome → Prop)
-    (tp : BitVec 64) (dqTid dqFs : Dfrac) (acts : BitVec 32 → SigAction) (mask : BitVec 64)
-    (outBytes errBytes : List (BitVec 8)) (entries : FsPath → Option FsEntry) :
-    (abortSpec onExit tp dqTid dqFs acts mask outBytes errBytes entries).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem abortSpec_frameX30 (onExit : ProcessOutcome → Prop)
-    (tp : BitVec 64) (dqTid dqFs : Dfrac) (acts : BitVec 32 → SigAction) (mask : BitVec 64)
-    (outBytes errBytes : List (BitVec 8)) (entries : FsPath → Option FsEntry) :
-    (abortSpec onExit tp dqTid dqFs acts mask outBytes errBytes entries).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames abortSpec
 
 end VerifiedLibraries.MuslRust
 end

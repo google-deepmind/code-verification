@@ -46,6 +46,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.CliPure
 
+open CryptoVerification.E2E.Record (encSession)
+
 cref_open
 open DY.Libsignal.HwEvents (MachineEvent StateAndMessage)
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
@@ -68,8 +70,7 @@ theorem prom_accept_newOoo
     SpqrOooBounded (pqStateOf sm.state) := by
   obtain ⟨hooo_in, hpqlen_in⟩ := ooo_of_cref_trRecordCanon_sess hC.entry.canon hC.out.hcan_in
   rw [pqStateOf_of_wireRecCanon_and_encodeRecord hC.out.hwrc hC.out.hstate]
-  exact (spqrOooBounded_recvPrekey_promote
-    (Proofs.libsignal.Hooks2.cryptoOf' interpretation)
+  exact (spqrOooBounded_recvPrekey_promote (Proofs.libsignal.Hooks2.cryptoOf' interpretation)
     (Proofs.libsignal.SR.interpW interpretation)
     interpretation expected pf.inner .preKey coins sess sess'.state pt
     hC.out.hexec hooo_in hpqlen_in).1
@@ -81,8 +82,7 @@ theorem prom_noBobStart
     (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc (promAccBlk b mid pt))
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
     (hbook : CBook interpretation r S g ms₀ e'.sent e'.accepted acc)
-    (hpath : PathFaithful interpretation r S g (ms₀ ++ (pre ++ m :: post))
-      (acc ++ promAccBlk b mid pt)) :
+    (hpath : PathFaithful interpretation r S g (ms₀ ++ (pre ++ m :: post)) (acc ++ promAccBlk b mid pt)) :
     ¬ BobStartBy r.bob m := by
   intro hbs
   have hm_path : m.prekeyPath? = some false := by
@@ -106,14 +106,12 @@ theorem prom_noBobStart
       some (.recv b) := by
     rw [hcc, callStarts_append, prom_accBlk_callStarts hC.hmid,
       List.getElem?_append_right (le_refl _), Nat.sub_self, List.getElem?_cons_zero]
-  have hbk_acc : pf.baseKey.take 33 ∈ e'.accepted :=
-    prom_baseKey_in_accepted hC.entry hC.out.hpf
+  have hbk_acc : pf.baseKey.take 33 ∈ e'.accepted := prom_baseKey_in_accepted hC.entry hC.out.hpf
   obtain ⟨ek, hek, heq⟩ := hbook.2.2.1 _ hbk_acc
   have hq1 : Symbolic.Swarm.CREF.CliPure.RpkCli.XplQuiet.QuietExt (runTraceMoves r ms₀) (runTraceMoves r (ms₀ ++ pre)) := by
     rw [TR.runTrace_append]
     exact Symbolic.Swarm.CREF.CliPure.RpkCli.XplQuiet.quietExt_of_movesFrom _ pre (movesFrom_mono (fun _ _ h => h.2) _ _ hpre)
-  have hdone : ∃ ek ∈ bobDoneBaseKeys
-      (runTraceMoves r ((ms₀ ++ (pre ++ m :: post)).take (ms₀.length + pre.length))),
+  have hdone : ∃ ek ∈ bobDoneBaseKeys (runTraceMoves r ((ms₀ ++ (pre ++ m :: post)).take (ms₀.length + pre.length))),
       ecKey (gamma interpretation S g ek) = pf.baseKey.take 33 := by
     rw [htake, Symbolic.Swarm.CREF.CliPure.RpkCli.XplQuiet.quiet_bobDoneBaseKeys hq1]
     exact ⟨ek, hek, heq.symm⟩
@@ -122,8 +120,7 @@ theorem prom_noBobStart
 /-- Every explanation `δ` of the promote accept block is `DeltaFaithful r.bob`. -/
 theorem prom_accept_faithful
     (hC : PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt)
-    {g : Ghost} {ms₀ δ : List Move}
-    (hB : XplBlock interpretation r S who g ms₀ δ acc (promAccBlk b mid pt))
+    {g : Ghost} {ms₀ δ : List Move} (hB : XplBlock interpretation r S who g ms₀ δ acc (promAccBlk b mid pt))
     (hrf : RoleFaithful r who (ms₀ ++ δ)) :
     DeltaFaithful r.bob (runTraceMoves r ms₀) δ := by
   have hhead : ∀ e ∈ (promAccBlk b mid pt).head?, eventKind e = .recv ∨ eventKind e = .pt := by
@@ -131,12 +128,10 @@ theorem prom_accept_faithful
     rw [List.head?_cons, Option.mem_def, Option.some.injEq] at he
     subst he
     exact Or.inl rfl
-  have htail : ∀ e ∈ (promAccBlk b mid pt).tail,
-      eventKind e ≠ .recv ∧ eventKind e ≠ .pt ∧ eventKind e ≠ .leak := by
+  have htail : ∀ e ∈ (promAccBlk b mid pt).tail, eventKind e ≠ .recv ∧ eventKind e ≠ .pt ∧ eventKind e ≠ .leak := by
     intro e he
     rcases (prom_accBlk_shape hC.hmid).tail e he with h | h <;> rw [h] <;> simp
-  obtain ⟨pre, m, post, rfl, hpre, ⟨_, _, hm⟩, hpost⟩ :=
-    xpl_oneMove hB hhead (List.cons_ne_nil _ _) htail
+  obtain ⟨pre, m, post, rfl, hpre, ⟨_, _, hm⟩, hpost⟩ := xpl_oneMove hB hhead (List.cons_ne_nil _ _) htail
   obtain ⟨hpreV, hpreA⟩ := prom_invisible_nil pre (runTraceMoves r ms₀) hpre
   obtain ⟨_, hpostA⟩ := prom_invisible_nil post _ hpost
   obtain ⟨v, hv, hvk, _⟩ := xpl_head_entry hm (e := .recv b) rfl
@@ -149,8 +144,7 @@ theorem prom_accept_faithful
     rcases hp : m.party? with _ | p
     · exact Or.inl rfl
     · refine Or.inr (Or.inr ?_)
-      have hrf' := hrf (ms₀.length + pre.length) m p
-        (by
+      have hrf' := hrf (ms₀.length + pre.length) m p (by
           rw [← List.append_assoc, List.getElem?_append_right (by simp)]
           simp)
         hp
@@ -171,15 +165,13 @@ end AcceptFacts
 
 /-! ## `BobRecordBaseKeyInAccepted` and `PureBobKyberNone` preservation -/
 
-private theorem prom2_encSession_length_le (s : Session HwBytes) :
-    (CryptoVerification.E2E.Record.encSession s).length ≤
+private theorem prom2_encSession_length_le (s : Session HwBytes) : (encSession s).length ≤
       (CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩).length :=
   _root_.Symbolic.Proofs.Swarm.SharedHelpers.encSession_le_encodeRecord s
 
 private theorem prom2_encReceiverChain_length_le (s : Session HwBytes)
     (rc : ReceiverChain) (hrc : rc ∈ s.state.receiverChains) :
-    (CryptoVerification.E2E.Record.encReceiverChain rc).length ≤
-      (CryptoVerification.E2E.Record.encSession s).length :=
+    (CryptoVerification.E2E.Record.encReceiverChain rc).length ≤ (encSession s).length :=
   _root_.Symbolic.Proofs.Swarm.SharedHelpers.encReceiverChain_le_encSession s rc hrc
 
 private theorem prom2_seed_length_le_encReceiverChain (rc : ReceiverChain)
@@ -196,8 +188,7 @@ theorem prom_bks_rec_accept {interpretation : ExternInterpretation} {r : Protoco
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
     (hC : PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt) :
     ∀ rr, (fun q => if q = r.bob then some sm.state else e'.records q) r.bob = some (recordBytes rr) →
-      ∃ rr₀, e'.records r.bob = some (recordBytes rr₀) ∧
-        rr.current.aliceBaseKey = rr₀.current.aliceBaseKey := by
+      ∃ rr₀, e'.records r.bob = some (recordBytes rr₀) ∧ rr.current.aliceBaseKey = rr₀.current.aliceBaseKey := by
   intro rr hrr
   simp only [↓reduceIte, Option.some.injEq] at hrr
   have hrec_in : rec = recordBytes (sessionToRecordRecPending sess) :=
@@ -209,7 +200,7 @@ theorem prom_bks_rec_accept {interpretation : ExternInterpretation} {r : Protoco
   obtain ⟨_, _, _, _, _, hpq₁, _⟩ := hG₁
   have hpq_eq : sess₁.state.pqRatchetState = sess'.state.pqRatchetState :=
     Symbolic.Swarm.TRREF.EncodeRecordPqInj.encodeRecord_pq_inj_of_eq hrc₁_bytes hC.out.hstate h62
-  have hsess'_len : (CryptoVerification.E2E.Record.encSession sess').length < 2 ^ 62 := by
+  have hsess'_len : (encSession sess').length < 2 ^ 62 := by
     have hle := prom2_encSession_length_le sess'
     rw [← hC.out.hstate] at hle
     omega
@@ -218,8 +209,7 @@ theorem prom_bks_rec_accept {interpretation : ExternInterpretation} {r : Protoco
     exact recordBytes_sessionToRecordRecPending_eq_encodeRecord sess'
       (by rw [hC.out.halice]; omega)
       (by rw [← hpq_eq]; omega)
-      (fun rc hrc mk hmk => Nat.lt_of_le_of_lt
-        (Nat.le_trans (prom2_seed_length_le_encReceiverChain rc mk hmk)
+      (fun rc hrc mk hmk => Nat.lt_of_le_of_lt (Nat.le_trans (prom2_seed_length_le_encReceiverChain rc mk hmk)
           (prom2_encReceiverChain_length_le sess' rc hrc))
         (by omega))
       (fun rc hrc => Nat.lt_of_le_of_lt (prom2_encReceiverChain_length_le sess' rc hrc) (by omega))
@@ -240,8 +230,7 @@ theorem prom_bka_accept {interpretation : ExternInterpretation} {r : ProtocolSet
     {sess sess' : Session (List (BitVec 8))}
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
     (hC : PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt) :
-    BobRecordBaseKeyInAccepted r
-      (fun q => if q = r.bob then some sm.state else e'.records q) e'.accepted := by
+    BobRecordBaseKeyInAccepted r (fun q => if q = r.bob then some sm.state else e'.records q) e'.accepted := by
   intro rr hrr
   obtain ⟨rr₀, hrr₀, heq⟩ := prom_bks_rec_accept hC rr hrr
   rw [heq]
@@ -292,15 +281,11 @@ theorem prom_accept_cRel {interpretation : ExternInterpretation} {r : ProtocolSe
     TR.sendsFit_append hrel.sendsFit (prom_accBlk_sendsFit hC.hmid),
     prom_bka_accept hC, prom_bkn_accept hC, fun g ms hc => ?_⟩
   have hmp := hc.matched
-  obtain ⟨ms₀, δ, rfl, hpre, hmatch⟩ :=
-    matchedPrefix_split hmp hhead (matchedPrefix_prefix_reachable hmp)
-  have hc₀ : Clean interpretation r S who ok g ms₀ acc :=
-    clean_prefix (matchedPrefix_length_eq hpre) hc
+  obtain ⟨ms₀, δ, rfl, hpre, hmatch⟩ := matchedPrefix_split hmp hhead (matchedPrefix_prefix_reachable hmp)
+  have hc₀ : Clean interpretation r S who ok g ms₀ acc := clean_prefix (matchedPrefix_length_eq hpre) hc
   obtain ⟨hrecs₀, hbook₀, hch₀, hrole₀⟩ := (hrel.clean g ms₀ hc₀).1
-  have hB : XplBlock interpretation r S who g ms₀ δ acc (promAccBlk b mid pt) :=
-    ⟨hpre, hmp.2.1, hmatch⟩
-  have hdf : DeltaFaithful r.bob (runTraceMoves r ms₀) δ :=
-    prom_accept_faithful hC hB hc.role
+  have hB : XplBlock interpretation r S who g ms₀ δ acc (promAccBlk b mid pt) := ⟨hpre, hmp.2.1, hmatch⟩
+  have hdf : DeltaFaithful r.bob (runTraceMoves r ms₀) δ := prom_accept_faithful hC hB hc.role
   have hrpk := xplInv_rpk hB hdf (prom_accBlk_shape hC.hmid)
   have h1 : OneMove (RecvStep r.bob (promAccBlk b mid pt)) (runTraceMoves r ms₀) δ :=
     prom_oneMove_recvStep hrpk (fun pre m post hδ hpreM =>
@@ -327,27 +312,20 @@ theorem prom_accept_cRel {interpretation : ExternInterpretation} {r : ProtocolSe
 /-- Per-call accepting promote step under `CReadyPure` from the four accept-branch obligations. -/
 theorem cEntry_recvPrekey_prom_call
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {ok : Nat → Bool}
-    (hxpl : PromExplainOK interpretation r S who ok)
-    (hnew : PromNewRecOK interpretation r S who ok)
-    (hhist : PromHistOK interpretation r S who ok)
+    {who : List Participant} {ok : Nat → Bool} (hxpl : PromExplainOK interpretation r S who ok)
+    (hnew : PromNewRecOK interpretation r S who ok) (hhist : PromHistOK interpretation r S who ok)
     (hopk : PromOpkOK interpretation r S who ok)
     {j : Nat} {e' : PromTurn} {mid acc : List MachineEvent}
     {rec b : HwBytes} {sm : StateAndMessage} {pf : PreKeyFields}
     {sess sess' : Session (List (BitVec 8))}
     {coins : BitVec 256} {expected : Option (List (BitVec 8))} {pt : List (BitVec 8)}
-    (hC : PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf
-      sess sess' coins expected pt)
+    (hC : PromAcceptCall interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt)
     (hcol : ¬ CollisionAt interpretation r S who ok (acc ++ promAccBlk b mid pt)) :
     (∃ g ms, MatchedPrefix interpretation r S who g ms (acc ++ promAccBlk b mid pt)) ∧
-    (ok j = true →
-      CReadyPure interpretation r S who ok
-        (fun q => if q = r.bob then some sm.state else e'.records q)
+    (ok j = true → CReadyPure interpretation r S who ok (fun q => if q = r.bob then some sm.state else e'.records q)
         e'.sent e'.accepted e'.opkUsed (acc ++ promAccBlk b mid pt)) := by
-  obtain ⟨hmp_ex, hclean_ex⟩ :=
-    hxpl j e' mid acc rec b sm pf sess sess' coins expected pt hC hcol
-  refine ⟨hmp_ex, fun hok_j => ⟨hclean_ex hok_j,
-    prom_accept_cRel hC
+  obtain ⟨hmp_ex, hclean_ex⟩ := hxpl j e' mid acc rec b sm pf sess sess' coins expected pt hC hcol
+  refine ⟨hmp_ex, fun hok_j => ⟨hclean_ex hok_j, prom_accept_cRel hC
       (hnew j e' mid acc rec b sm pf sess sess' coins expected pt hC hcol)
       (hhist j e' mid acc rec b sm pf sess sess' coins expected pt hC hcol),
     hopk j e' mid acc rec b sm pf sess sess' coins expected pt hC hcol⟩⟩

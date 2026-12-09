@@ -35,7 +35,7 @@ open Arm64 (
   zipSimdLanes mapSimdLanes narrowSimdLanes getSimdLane
   anyZipSimdLane aslSignedSatFlag aslRShr simdLaneSInt simdLaneUInt intToSimdLane fpsrQC
 )
-open Carbon (
+open AtomSep (
   MachineRegs Reaches regsOwn sepConj
   evalPureInstr? evalSimdImmShiftPure? evalSimdThreeSamePure? evalSimdTwoRegMiscPure?
   liftSimdResult? liftSimdSatResult?
@@ -346,9 +346,9 @@ theorem add_self_add_ushr63_eq_rotateLeft1 (a : BitVec 64) :
     (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
     evalSimdThreeSamePure? pc true false 2#2 rm 22#5 rn rd rb =
       some (pc + 4#64,
-        (rb.writeVReg128 rd (Carbon.Pure.simdSqdmulh32 (rb.readVReg128 rn) (rb.readVReg128 rm))).orFpsr
+        (rb.writeVReg128 rd (AtomSep.Pure.simdSqdmulh32 (rb.readVReg128 rn) (rb.readVReg128 rm))).orFpsr
           (if (List.range 4).any (fun i =>
-              Carbon.Pure.sqdmulh32Sat (Carbon.Pure.lane32 (rb.readVReg128 rn) i) (Carbon.Pure.lane32 (rb.readVReg128 rm) i))
+              AtomSep.Pure.sqdmulh32Sat (AtomSep.Pure.lane32 (rb.readVReg128 rn) i) (AtomSep.Pure.lane32 (rb.readVReg128 rm) i))
            then fpsrQC else 0#32)) := by
   dsimp only [evalSimdThreeSamePure?]
   simp (config := { decide := true }) only [↓reduceIte]
@@ -356,7 +356,7 @@ theorem add_self_add_ushr63_eq_rotateLeft1 (a : BitVec 64) :
   have hflags :
       evalSimdThreeSameExtSatFlags true false 2#2 22#5 (rb.readVReg128 rn) (rb.readVReg128 rm) =
         some (if (List.range 4).any (fun i =>
-            Carbon.Pure.sqdmulh32Sat (Carbon.Pure.lane32 (rb.readVReg128 rn) i) (Carbon.Pure.lane32 (rb.readVReg128 rm) i))
+            AtomSep.Pure.sqdmulh32Sat (AtomSep.Pure.lane32 (rb.readVReg128 rn) i) (AtomSep.Pure.lane32 (rb.readVReg128 rm) i))
           then fpsrQC else 0#32) := by
     dsimp only [evalSimdThreeSameExtSatFlags]
     simp (config := { decide := true }) only [↓reduceIte]
@@ -366,18 +366,18 @@ theorem add_self_add_ushr63_eq_rotateLeft1 (a : BitVec 64) :
             (aslRShr (2 * simdLaneSInt (8 <<< (2#2).toNat) a * simdLaneSInt (8 <<< (2#2).toNat) b)
               (8 <<< (2#2).toNat) false)) =
         (List.range 4).any (fun i =>
-          Carbon.Pure.sqdmulh32Sat (Carbon.Pure.lane32 (rb.readVReg128 rn) i) (Carbon.Pure.lane32 (rb.readVReg128 rm) i)) := by
+          AtomSep.Pure.sqdmulh32Sat (AtomSep.Pure.lane32 (rb.readVReg128 rn) i) (AtomSep.Pure.lane32 (rb.readVReg128 rm) i)) := by
       change (List.range 4).any (fun i =>
           aslSignedSatFlag 32 (aslRShr
             (2 * simdLaneSInt 32 (((rb.readVReg128 rn) >>> (i * 32)) &&& 0xffffffff#128) *
                  simdLaneSInt 32 (((rb.readVReg128 rm) >>> (i * 32)) &&& 0xffffffff#128)) 32 false)) =
         (List.range 4).any (fun i =>
-          Carbon.Pure.sqdmulh32Sat (Carbon.Pure.lane32 (rb.readVReg128 rn) i) (Carbon.Pure.lane32 (rb.readVReg128 rm) i))
+          AtomSep.Pure.sqdmulh32Sat (AtomSep.Pure.lane32 (rb.readVReg128 rn) i) (AtomSep.Pure.lane32 (rb.readVReg128 rm) i))
       congr 1; funext i
       rw [simdLaneSInt32_eq_sLane32, simdLaneSInt32_eq_sLane32]
-      dsimp only [aslSignedSatFlag, aslRShr, Carbon.Pure.sqdmulh32Sat, Carbon.Pure.sLane32]
+      dsimp only [aslSignedSatFlag, aslRShr, AtomSep.Pure.sqdmulh32Sat, AtomSep.Pure.sLane32]
       simp (config := { decide := true }) only [↓reduceIte]
-      let q := (2 * (Carbon.Pure.lane32 (rb.readVReg128 rn) i).toInt * (Carbon.Pure.lane32 (rb.readVReg128 rm) i).toInt) / 4294967296
+      let q := (2 * (AtomSep.Pure.lane32 (rb.readVReg128 rn) i).toInt * (AtomSep.Pure.lane32 (rb.readVReg128 rm) i).toInt) / 4294967296
       change (decide (2147483647 < q) || decide (q < -2147483648)) = decide (2147483647 < q ∨ q < -2147483648)
       by_cases h1 : 2147483647 < q <;> by_cases h2 : q < -2147483648 <;> simp [h1, h2]
     exact congrArg (fun b : Bool => some (if b then fpsrQC else 0#32)) hany

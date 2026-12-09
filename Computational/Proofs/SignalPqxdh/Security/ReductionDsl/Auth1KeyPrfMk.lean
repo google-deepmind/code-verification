@@ -13,7 +13,6 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyPrf
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfMkEval -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfCost
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfMkShallow
-import Computational.Proofs.SignalPqxdh.Security.AuthSubHops1to3H2
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfMkDecomp
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfMkLeaves
 import VCVio.EvalDist.Monad.Basic

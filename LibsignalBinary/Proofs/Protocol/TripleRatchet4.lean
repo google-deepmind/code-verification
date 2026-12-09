@@ -40,11 +40,11 @@ namespace LibsignalBinary.Proofs.Protocol.TripleRatchet4
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp
   SepPersistent Entails Reaches regsOwn emp ptsTo ptsToU8 ptsToU64 ptsToUninit
   ptsToUninit_add ptsToUninit_zero sepExists_intro pure_sepConj_intro_left sepConj_assoc
   emp_sepConj sepConj_emp)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoGames.HMAC (keyToBytes32)
 open CryptoGames.HKDF (bytesToKey32)
 open CryptoGames.LibsignalSession (djbType PublicKey PrivateKey KeyPair IdentityKey ChainKey
@@ -232,17 +232,7 @@ theorem protoSenderChainDecode_ofSenderChain {sc : SenderChain}
     RemoteIkExactResultOwn pl sretPtr .full res ∗
     SessionStructureOwn block selfPtr dq sd
 
-@[simp] theorem sessionStateRemoteIkExactSpec_frameX16 (pl : LinkPlacement)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr selfPtr : BitVec 64) (dq : Dfrac)
-    (sd : ProtoSessionData) (sn : Nat) :
-    (sessionStateRemoteIkExactSpec pl block sretPtr selfPtr dq sd sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionStateRemoteIkExactSpec_frameX30 (pl : LinkPlacement)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr selfPtr : BitVec 64) (dq : Dfrac)
-    (sd : ProtoSessionData) (sn : Nat) :
-    (sessionStateRemoteIkExactSpec pl block sretPtr selfPtr dq sd sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionStateRemoteIkExactSpec
 
 /-! ## 3. `P118` Pure Models, Canonical `AbiSpec`, & `LibsignalSession` Soundness -/
 
@@ -397,30 +387,14 @@ theorem otrSessionAfter_ofSession (s : Session (List (BitVec 8)))
       SessionStructureOwn block statePtr .full (otrSessionAfter sd) ∗
       heap pa sa
 
-@[simp] theorem otrFromSessionStateSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (fExt : ProtoSessionData → Except SignalProtocolError (OutgoingTripleRatchet (List (BitVec 8))))
-    (fAfter : ProtoSessionData → ProtoSessionData)
-    (sretPtr statePtr : BitVec 64) (sd : ProtoSessionData)
-    (pa sa pn sln sn : Nat) :
-    (otrFromSessionStateSpec heap block fExt fAfter sretPtr statePtr sd pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem otrFromSessionStateSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (fExt : ProtoSessionData → Except SignalProtocolError (OutgoingTripleRatchet (List (BitVec 8))))
-    (fAfter : ProtoSessionData → ProtoSessionData)
-    (sretPtr statePtr : BitVec 64) (sd : ProtoSessionData)
-    (pa sa pn sln sn : Nat) :
-    (otrFromSessionStateSpec heap block fExt fAfter sretPtr statePtr sd pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames otrFromSessionStateSpec
 
 /-! ## 4. `.rodata` & Error-Exit Seam Lemmas for `P118` (`0x263f50`) -/
 
 theorem cst16_off120_extract (pl : LinkPlacement) :
     RODataAtomLoaded cst16_off120Atom pl ⊢
       ptsTo (pl.atomAddr cst16_off120AtomId) .discarded cst16_off120Atom.bytes :=
-  Carbon.ObjLink.roDataAtomLoaded_noRelocs (by decide) (by decide)
+  AtomSep.ObjLink.roDataAtomLoaded_noRelocs (by decide) (by decide)
 
 theorem cst16_off120_le128 :
     leBytes128 (word128OfBytesLE cst16_off120Atom.bytes 0) =
@@ -445,7 +419,7 @@ theorem pack_otr_err20 {block : BitVec 64 → Nat → SepProp} {sretPtr : BitVec
   refine Entails.trans ?_ (sepExists_intro _ tail144)
   rw [pure_eq_emp ⟨hsret200, htail144⟩, emp_sepConj]
   refine Entails.trans ?_
-    (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_left _ (sepExists_intro _ (.copy 20 payload40))))
+    (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_left _ (sepExists_intro _ (.copy 20 payload40))))
   dsimp only
   rw [pure_eq_emp hmatch, emp_sepConj, pure_eq_emp ⟨hsret48, hcopy20, hpl40⟩, emp_sepConj]
   simp only [BitVec.ofNat, OfNat.ofNat, BitVec.add_assoc]
@@ -515,9 +489,9 @@ theorem otr_err_tail_19c {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   rw [hsplit200]
   dsimp only [OtrSavedStack]
   sym_steps to 0x1a4
-  apply Carbon.Reaches.with_ctx_ptsTo_discarded hcst120
+  apply AtomSep.Reaches.with_ctx_ptsTo_discarded hcst120
   sym_step
-  apply Carbon.Reaches.drop_discarded_after_regs
+  apply AtomSep.Reaches.drop_discarded_after_regs
   sym_steps
   forget_ptsTo_merge (rb0.x8 + 0x10#64) (rb0.x8 + 0x20#64) 16 24
   refine reaches_mat_uninit (rb0.x8 + 0x10#64) 40 (by sep_frame; exact Entails.rfl) fun payload40 hpl40 => ?_
@@ -570,9 +544,9 @@ theorem otr_err_tail_1e0 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   rw [hsplit200]
   dsimp only [OtrSavedStack]
   sym_steps to 0x1f0
-  apply Carbon.Reaches.with_ctx_ptsTo_discarded hcst120
+  apply AtomSep.Reaches.with_ctx_ptsTo_discarded hcst120
   sym_step
-  apply Carbon.Reaches.drop_discarded_after_regs
+  apply AtomSep.Reaches.drop_discarded_after_regs
   sym_steps
   forget_ptsTo_merge (rb0.x8 + 0x1f#64) (rb0.x8 + 0x20#64) 1 24
   forget_ptsTo_merge (rb0.x8 + 0x1b#64) (rb0.x8 + 0x1f#64) 4 25

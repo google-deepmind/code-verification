@@ -23,8 +23,6 @@ import Computational.Proofs.SpecLemmas.SignalPqxdh.Game
 import Computational.Proofs.GameHop.Swap
 import Computational.Proofs.SignalPqxdh.Security.AuthHopInterface
 import Computational.Proofs.SignalPqxdh.Security.AuthSubHops1to3
-import Computational.Proofs.SignalPqxdh.Security.AuthSubHops1to3C
-import Computational.Proofs.SignalPqxdh.Security.AuthSubHops1to3E
 
 /-!
 # Evaluation Equivalence and Wiring for `prfHmacRedProg`

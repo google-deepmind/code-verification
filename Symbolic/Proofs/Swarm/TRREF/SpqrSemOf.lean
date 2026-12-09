@@ -50,14 +50,11 @@ abbrev SpqrSem : Type := OpaqueSymbolSemantics
 
 /-! ## Authenticator and SPQR Model Wrappers -/
 
-abbrev HmacFn : Type :=
-  List (BitVec 8) → List (BitVec 8) → Option (List (BitVec 8))
+abbrev HmacFn : Type := List (BitVec 8) → List (BitVec 8) → Option (List (BitVec 8))
 
-@[expose] def hmacFnOfSha (F : ShaCompress) : HmacFn :=
-  fun key data => some (hmacWith F key data)
+@[expose] def hmacFnOfSha (F : ShaCompress) : HmacFn := fun key data => some (hmacWith F key data)
 
-@[expose] def hmacFnOf (i : ExternInterpretation) : HmacFn :=
-  fun key data => i libcruxHmacSymbol [key, data]
+@[expose] def hmacFnOf (i : ExternInterpretation) : HmacFn := fun key data => i libcruxHmacSymbol [key, data]
 
 @[expose] def bytesToVec (n : Nat) (bs : List (BitVec 8)) : List.Vector (BitVec 8) n :=
   ⟨(bs ++ List.replicate n 0#8).take n, by
@@ -70,17 +67,14 @@ abbrev HmacFn : Type :=
   encaps1 hdr rand :=
     match i mlkem768Encaps1Symbol [hdr, rand.toList] with
     | some o =>
-        some (bytesToVec 960 (o.take 960),
-              bytesToVec 2080 ((o.drop 960).take 2080),
-              bytesToVec 32 (o.drop 3040))
+        some (bytesToVec 960 (o.take 960), bytesToVec 2080 ((o.drop 960).take 2080), bytesToVec 32 (o.drop 3040))
     | none => none
   encaps2 es ek :=
     bytesToVec 128 ((i mlkem768Encaps2Symbol [es.toList, ek.toList]).getD [])
   decaps dk ct1 ct2 :=
     bytesToVec 32 ((i mlkem768DecapsSymbol [dk.toList, ct1.toList, ct2.toList]).getD [])
 
-@[expose] def macCtWithMac (mac : HmacFn) (self : Authenticator) (ep : Epoch) (ct : Bytes) :
-    Except SpqrPanic Bytes :=
+@[expose] def macCtWithMac (mac : HmacFn) (self : Authenticator) (ep : Epoch) (ct : Bytes) : Except SpqrPanic Bytes :=
   let body := Authenticator.ctLabel ++ toBEBytes 8 ep ++ ct
   if self.macKey.length < 2 ^ 32 ∧ body.length < 2 ^ 32 then
     match mac self.macKey body with
@@ -95,8 +89,7 @@ abbrev HmacFn : Type :=
     .error hmacU32UnwrapPanic
 
 @[scoped simp]
-theorem macCtWithMac_hmacFnOfSha (F : ShaCompress)
-    (self : Authenticator) (ep : Epoch) (ct : Bytes) :
+theorem macCtWithMac_hmacFnOfSha (F : ShaCompress) (self : Authenticator) (ep : Epoch) (ct : Bytes) :
     macCtWithMac (hmacFnOfSha F) self ep ct = self.macCt F ep ct := by
   simp [macCtWithMac, Authenticator.macCt, Authenticator.macCtUnchecked,
     Authenticator.macSize, hmacFnOfSha, length_hmacWith]
@@ -117,8 +110,7 @@ theorem macCtWithMac_hmacFnOfSha (F : ShaCompress)
     .error hmacU32UnwrapPanic
 
 @[scoped simp]
-theorem macHdrWithMac_hmacFnOfSha (F : ShaCompress)
-    (self : Authenticator) (ep : Epoch) (hdr : Bytes) :
+theorem macHdrWithMac_hmacFnOfSha (F : ShaCompress) (self : Authenticator) (ep : Epoch) (hdr : Bytes) :
     macHdrWithMac (hmacFnOfSha F) self ep hdr = self.macHdr F ep hdr := by
   simp [macHdrWithMac, Authenticator.macHdr, Authenticator.macHdrUnchecked,
     Authenticator.macSize, hmacFnOfSha, length_hmacWith]
@@ -132,8 +124,7 @@ theorem macHdrWithMac_hmacFnOfSha (F : ShaCompress)
 @[scoped simp]
 theorem verifyCtErrorWithMac_hmacFnOfSha (F : ShaCompress)
     (self : Authenticator) (ep : Epoch) (ct expectedMac : Bytes) :
-    verifyCtErrorWithMac (hmacFnOfSha F) self ep ct expectedMac =
-      self.verifyCtError F ep ct expectedMac := by
+    verifyCtErrorWithMac (hmacFnOfSha F) self ep ct expectedMac = self.verifyCtError F ep ct expectedMac := by
   unfold verifyCtErrorWithMac Authenticator.verifyCtError Authenticator.verifyCt
   rw [macCtWithMac_hmacFnOfSha]
   cases self.macCt F ep ct with
@@ -155,8 +146,7 @@ theorem verifyCtErrorWithMac_hmacFnOfSha (F : ShaCompress)
 @[scoped simp]
 theorem verifyHdrErrorWithMac_hmacFnOfSha (F : ShaCompress)
     (self : Authenticator) (ep : Epoch) (hdr expectedMac : Bytes) :
-    verifyHdrErrorWithMac (hmacFnOfSha F) self ep hdr expectedMac =
-      self.verifyHdrError F ep hdr expectedMac := by
+    verifyHdrErrorWithMac (hmacFnOfSha F) self ep hdr expectedMac = self.verifyHdrError F ep hdr expectedMac := by
   unfold verifyHdrErrorWithMac Authenticator.verifyHdrError Authenticator.verifyHdr
   rw [macHdrWithMac_hmacFnOfSha]
   cases self.macHdr F ep hdr with
@@ -182,8 +172,7 @@ theorem verifyHdrErrorWithMac_hmacFnOfSha (F : ShaCompress)
   hkdf_to_vec := hkdfToVec F
 
 @[scoped simp]
-theorem spqrAuthApiWithMac_hmacFnOfSha (F : ShaCompress) :
-    spqrAuthApiWithMac F (hmacFnOfSha F) = spqrAuthApi F := by
+theorem spqrAuthApiWithMac_hmacFnOfSha (F : ShaCompress) : spqrAuthApiWithMac F (hmacFnOfSha F) = spqrAuthApi F := by
   unfold spqrAuthApiWithMac spqrAuthApi
   simp
 
@@ -253,8 +242,7 @@ theorem spqrDepsWithMac_hmacFnOfSha (F : ShaCompress) (K : MlKem) :
   toSpqrModel (spqrDepsWithMac F K mac) (spqrHkdfWith F)
 
 @[scoped simp]
-theorem spqrV1WithMac_hmacFnOfSha (F : ShaCompress) (K : MlKem) :
-    spqrV1WithMac F K (hmacFnOfSha F) = spqrV1 F K := by
+theorem spqrV1WithMac_hmacFnOfSha (F : ShaCompress) (K : MlKem) : spqrV1WithMac F K (hmacFnOfSha F) = spqrV1 F K := by
   unfold spqrV1WithMac spqrV1 spqrV1Assembled
   rw [spqrDepsWithMac_hmacFnOfSha]
 
@@ -273,20 +261,17 @@ theorem spqrV1WithMac_hmacFnOfSha (F : ShaCompress) (K : MlKem) :
       some (st', keyBytes, msg)
   | none => none
 
-@[expose] def spqrSendStateB (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (st coins : Bytes) : Bytes :=
+@[expose] def spqrSendStateB (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st coins : Bytes) : Bytes :=
   match spqrSendB F K mac st coins with
   | some (st', _, _) => st'
   | none => []
 
-@[expose] def spqrSendKeyB (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (st coins : Bytes) : Bytes :=
+@[expose] def spqrSendKeyB (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st coins : Bytes) : Bytes :=
   match spqrSendB F K mac st coins with
   | some (_, key, _) => key
   | none => []
 
-@[expose] def spqrSendMsgB (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (st coins : Bytes) : Bytes :=
+@[expose] def spqrSendMsgB (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st coins : Bytes) : Bytes :=
   match spqrSendB F K mac st coins with
   | some (_, _, msg) => msg
   | none => []
@@ -297,14 +282,12 @@ theorem spqrV1WithMac_hmacFnOfSha (F : ShaCompress) (K : MlKem) :
   | .ok (st', key?) => some (st', key?)
   | .error _ => none
 
-@[expose] def spqrRecvStateB (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (st msg : Bytes) : Bytes :=
+@[expose] def spqrRecvStateB (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st msg : Bytes) : Bytes :=
   match spqrRecvB F K mac st msg with
   | some (st', _) => st'
   | none => []
 
-@[expose] def spqrRecvKeyB (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (st msg : Bytes) : Bytes :=
+@[expose] def spqrRecvKeyB (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st msg : Bytes) : Bytes :=
   match spqrRecvB F K mac st msg with
   | some (_, some k) => k
   | _ => []
@@ -395,14 +378,12 @@ end GammaSpqr
 theorem spqrKeyBytes_nil : spqrKeyBytes [] = List.replicate 32 0#8 := by
   simp [spqrKeyBytes]
 
-theorem spqrKeyBytes_of_length_32 {k : HwBytes} (hk : k.length = 32) :
-    spqrKeyBytes k = k := by
+theorem spqrKeyBytes_of_length_32 {k : HwBytes} (hk : k.length = 32) : spqrKeyBytes k = k := by
   unfold spqrKeyBytes
   rw [← hk, List.take_append_of_le_length (Nat.le_refl _), List.take_length]
 
 @[scoped simp]
-theorem spqrKeyBytes_saltToBytes (s : Salt) :
-    spqrKeyBytes (saltToBytes s) =
+theorem spqrKeyBytes_saltToBytes (s : Salt) : spqrKeyBytes (saltToBytes s) =
       match s with
       | some v => v.toList
       | none => List.replicate 32 0#8 := by
@@ -427,8 +408,7 @@ theorem spqrSendOf_of_send_some (i : ExternInterpretation)
       | some (st', salt?, msg) => some (st', saltToBytes salt?, msg)
       | none => none) = some (st', saltToBytes salt?, msg)
     rw [hsend]
-  unfold spqrSendStateOf spqrSendKeyOf spqrSendMsgOf
-    spqrSendStateB spqrSendKeyB spqrSendMsgB
+  unfold spqrSendStateOf spqrSendKeyOf spqrSendMsgOf spqrSendStateB spqrSendKeyB spqrSendMsgB
   rw [hB]
   exact ⟨rfl, rfl, rfl⟩
 

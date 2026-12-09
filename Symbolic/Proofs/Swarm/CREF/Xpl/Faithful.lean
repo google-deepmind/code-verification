@@ -61,13 +61,11 @@ open CryptoProofLib.Refinement (ExternInterpretation)
   | [], _ => []
   | m :: ms, tr => List.replicate (m.vis tr).length (moveActor m) ++ visActorsFrom ms (m.next tr)
 
-theorem visActorsFrom_append :
-    ∀ (ms δ : List Move) (tr : ExecTrace),
+theorem visActorsFrom_append : ∀ (ms δ : List Move) (tr : ExecTrace),
       visActorsFrom (ms ++ δ) tr = visActorsFrom ms tr ++ visActorsFrom δ (runMoves ms tr).1
   | [], _, _ => rfl
   | m :: ms, δ, tr => by
-    simp only [List.cons_append, visActorsFrom, runMoves, visActorsFrom_append ms δ (m.next tr),
-      List.append_assoc]
+    simp only [List.cons_append, visActorsFrom, runMoves, visActorsFrom_append ms δ (m.next tr), List.append_assoc]
 
 /-- Two optional actor tags agree when equal or when at least one is `none`. -/
 @[expose] def ActorAgrees (a l : Option Participant) : Prop := a = none ∨ l = none ∨ a = l
@@ -77,13 +75,11 @@ theorem visActorsFrom_append :
   | _, [] => True
   | tr, m :: δ => P tr m ∧ MovesFrom P (m.next tr) δ
 
-theorem movesFrom_append (P : ExecTrace → Move → Prop) :
-    ∀ (ms δ : List Move) (tr : ExecTrace),
+theorem movesFrom_append (P : ExecTrace → Move → Prop) : ∀ (ms δ : List Move) (tr : ExecTrace),
       MovesFrom P tr (ms ++ δ) ↔ MovesFrom P tr ms ∧ MovesFrom P (runMoves ms tr).1 δ
   | [], _, _ => by simp [MovesFrom, runMoves]
   | m :: ms, δ, tr => by
-    simp only [List.cons_append, MovesFrom, runMoves, movesFrom_append P ms δ (m.next tr),
-      and_assoc]
+    simp only [List.cons_append, MovesFrom, runMoves, movesFrom_append P ms δ (m.next tr), and_assoc]
 
 theorem movesFrom_mono {P Q : ExecTrace → Move → Prop} (hPQ : ∀ tr m, P tr m → Q tr m) :
     ∀ (tr : ExecTrace) (δ : List Move), MovesFrom P tr δ → MovesFrom Q tr δ
@@ -93,8 +89,7 @@ theorem movesFrom_mono {P Q : ExecTrace → Move → Prop} (hPQ : ∀ tr m, P tr
 /-- Every new trace index produced by `m` from `tr` holds no stored `TRState`, no session-related
 `PQXDHEvent` (`NonSessionPQAt`), no `TREvent`, and no `ComposedEvent`. -/
 @[expose] def NoSessionEffect (tr : ExecTrace) (m : Move) : Prop :=
-  ∀ i ∈ newIndices tr (m.next tr),
-    ((m.next tr).at? i : Option (PersistentGlobalState.State.ExecEntryT
+  ∀ i ∈ newIndices tr (m.next tr), ((m.next tr).at? i : Option (PersistentGlobalState.State.ExecEntryT
         (PersistentLocalState.LocalState TRState))) = none ∧
       Symbolic.Proofs.Swarm.CREF.Cli.MoveBrkLemmas.NonSessionPQAt (m.next tr) i ∧
       ((m.next tr).at? i : Option (ProtocolEvent.ExecEntryT TREvent)) = none ∧
@@ -169,8 +164,7 @@ theorem xpl_forall₂_append_split {α β : Type} {R : α → β → Prop} :
 
 /-- Decomposition of `δ` into one move `m` satisfying `Q` surrounded by `InvisibleNoEffect` moves. -/
 @[expose] def OneMove (Q : ExecTrace → Move → Prop) (tr : ExecTrace) (δ : List Move) : Prop :=
-  ∃ pre m post, δ = pre ++ m :: post ∧
-    MovesFrom InvisibleNoEffect tr pre ∧ Q (runMoves pre tr).1 m ∧
+  ∃ pre m post, δ = pre ++ m :: post ∧ MovesFrom InvisibleNoEffect tr pre ∧ Q (runMoves pre tr).1 m ∧
     MovesFrom InvisibleNoEffect (m.next (runMoves pre tr).1) post
 
 end Symbolic.Swarm.CREF

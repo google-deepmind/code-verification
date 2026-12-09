@@ -36,11 +36,11 @@ namespace LibsignalBinary.Proofs.Spqr.PolySortedSet
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs StackBelow CalleeSavedPreserved emp ptsTo ptsToU16 ptsToU64
+open AtomSep (AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs StackBelow CalleeSavedPreserved emp ptsTo ptsToU16 ptsToU64
   ptsToUninit regsOwn Reaches sepConj_assoc sepConj_comm sepConj_emp emp_sepConj sepConj_mono sepConj_mono_left
   sepConj_mono_right pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro sepExists_elim bupd_intro
   ptsToUninit_add ptsTo_append ptsTo_nil)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ MMAP_THRESHOLD mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost)
 open VerifiedLibraries.MuslRust (memmoveInBufSpec memmoveInBufSpec_frameX16 memmoveInBufSpec_frameX30)
@@ -228,8 +228,8 @@ theorem ptListLeBytes_insert (xs : List Pt) (ins : Nat) (p : Pt) :
 
 theorem writeSlice_memmove_shift (xs : List Pt) (ins : Nat) (hins : ins < xs.length) (extra4 : List (BitVec 8)) (hex4 : extra4.length = 4) :
     ∃ mid4 : List (BitVec 8), mid4.length = 4 ∧
-      Carbon.Pure.writeSlice (ptListLeBytes xs ++ extra4) ((ins + 1) * 4)
-        (Carbon.Pure.readSlice (ptListLeBytes xs ++ extra4) (ins * 4) ((xs.length - ins) * 4)) =
+      AtomSep.Pure.writeSlice (ptListLeBytes xs ++ extra4) ((ins + 1) * 4)
+        (AtomSep.Pure.readSlice (ptListLeBytes xs ++ extra4) (ins * 4) ((xs.length - ins) * 4)) =
       ptListLeBytes (xs.take ins) ++ mid4 ++ ptListLeBytes (xs.drop ins) := by
   have hbytes : ptListLeBytes xs = ptListLeBytes (xs.take ins) ++ ptListLeBytes (xs.drop ins) := by
     conv_lhs => rw [← List.take_append_drop ins xs, ptListLeBytes_append]
@@ -238,7 +238,7 @@ theorem writeSlice_memmove_shift (xs : List Pt) (ins : Nat) (hins : ins < xs.len
   have hsuf_len : suf.length = (xs.length - ins) * 4 := by simp [suf, ptListLeBytes_length]
   have hsuf_ge4 : 4 ≤ suf.length := by omega
   refine ⟨suf.take 4, by simp [List.length_take_of_le hsuf_ge4], ?_⟩
-  rw [hbytes, List.append_assoc]; unfold Carbon.Pure.writeSlice Carbon.Pure.readSlice
+  rw [hbytes, List.append_assoc]; unfold AtomSep.Pure.writeSlice AtomSep.Pure.readSlice
   have hread : ((pre ++ (suf ++ extra4)).drop (ins * 4)).take ((xs.length - ins) * 4) = suf := by rw [← hpre_len, List.drop_left, ← hsuf_len, List.take_left]
   have htake : (pre ++ (suf ++ extra4)).take ((ins + 1) * 4) = pre ++ suf.take 4 := by
     rw [show (ins + 1) * 4 = pre.length + 4 by omega, List.take_append, List.take_of_length_le (Nat.le_add_right pre.length 4),
@@ -262,10 +262,10 @@ theorem simdCalleeSaved_of_cs {a b b' c : MachineRegs} (h1 : SimdCalleeSaved a b
   simdCalleeSaved_trans h1 (simdCalleeSaved_trans hb ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     h2.d8_eq, h2.d9_eq, h2.d10_eq, h2.d11_eq, h2.d12_eq, h2.d13_eq, h2.d14_eq, h2.d15_eq⟩⟩)
 
-theorem readSlice_leBytes64_pair (a b : BitVec 64) : Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice Arm64.leBytes64; rfl
-theorem ldp_pair_fst (a b : BitVec 64) : word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by rw [readSlice_leBytes64_pair]; simp
-theorem ldp_pair_snd (a b : BitVec 64) : word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by rw [readSlice_leBytes64_pair]; simp
+theorem readSlice_leBytes64_pair (a b : BitVec 64) : AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice Arm64.leBytes64; rfl
+theorem ldp_pair_fst (a b : BitVec 64) : word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by rw [readSlice_leBytes64_pair]; simp
+theorem ldp_pair_snd (a b : BitVec 64) : word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by rw [readSlice_leBytes64_pair]; simp
 
 theorem add_ofNat_bound {ptr : BitVec 64} {n1 n2 : Nat} (hbnd : ptr.toNat + (n1 + n2) ≤ 2 ^ 64) : (ptr + BitVec.ofNat 64 n1).toNat + n2 ≤ 2 ^ 64 := by
   by_cases hn2 : n2 = 0
@@ -395,7 +395,7 @@ theorem reaches_pull_exists_pure_mid4 {onExit : ProcessOutcome → Prop} {pc : B
     {P : α → Prop} {D : α → SepProp} {rest : SepProp} {post : BitVec 64 → SepProp}
     (hk : ∀ x : α, P x → Reaches onExit pc (A ∗ B ∗ C ∗ D x ∗ rest) post) : Reaches onExit pc (A ∗ B ∗ C ∗ (∃ₛ x : α, ⌜P x⌝ ∗ D x) ∗ rest) post := by
   refine Reaches.mono_pre (by sep_perm : (A ∗ B ∗ C ∗ (∃ₛ x : α, ⌜P x⌝ ∗ D x) ∗ rest) ⊢ (∃ₛ x : α, ⌜P x⌝ ∗ D x) ∗ (A ∗ B ∗ C ∗ rest)) ?_
-  rw [Carbon.sepExists_sepConj_left]; apply Reaches.exists_left; intro x; rw [sepConj_assoc]
+  rw [AtomSep.sepExists_sepConj_left]; apply Reaches.exists_left; intro x; rw [sepConj_assoc]
   exact Reaches.pure_left fun hp => Reaches.mono_pre (by sep_perm : (D x ∗ (A ∗ B ∗ C ∗ rest)) ⊢ (A ∗ B ∗ C ∗ D x ∗ rest)) (hk x hp)
 
 theorem truncate32_zeroExtend64_u16 (u : BitVec 16) : BitVec.truncate 32 (u.zeroExtend 64) = u.zeroExtend 32 := by
@@ -426,14 +426,14 @@ theorem last_pt_addr_eq (bufPtr : BitVec 64) {len : Nat} (hlen1 : 1 ≤ len) :
   exact ⟨by rw [BitVec.add_assoc, h1], by rw [BitVec.add_assoc, BitVec.add_assoc, h2]⟩
 
 theorem ord_cmp_w10_eq (a b : BitVec 16) :
-    let ps := Carbon.subPState (a.zeroExtend 32) (b.zeroExtend 32)
+    let ps := AtomSep.subPState (a.zeroExtend 32) (b.zeroExtend 32)
     let cset := if Arm64.ConditionHolds .HI ps then 1#64 else 0#64
     let csinv := BitVec.zeroExtend 64 (if Arm64.ConditionHolds .CS ps then BitVec.truncate 32 cset else ~~~0#32)
     (csinv &&& 0xff#64) = (if a.toNat = b.toNat then 0#64 else if b.toNat < a.toNat then 1#64 else 0xff#64) := by
   dsimp only
   have ha : a.toNat < 2 ^ 32 := Nat.lt_trans a.isLt (by decide)
   have hb : b.toNat < 2 ^ 32 := Nat.lt_trans b.isLt (by decide)
-  simp only [Carbon.conditionHolds_HI_subPState, Carbon.conditionHolds_CS_subPState, BitVec.lt_def, BitVec.le_def,
+  simp only [AtomSep.conditionHolds_HI_subPState, AtomSep.conditionHolds_CS_subPState, BitVec.lt_def, BitVec.le_def,
     BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
   rcases Nat.lt_trichotomy a.toNat b.toNat with hlt | heq | hgt
   · simp [show a.toNat ≠ b.toNat by omega, show ¬ (b.toNat < a.toNat) by omega, show ¬ (b.toNat ≤ a.toNat) by omega]
@@ -441,15 +441,15 @@ theorem ord_cmp_w10_eq (a b : BitVec 16) :
   · simp [hgt, show a.toNat ≠ b.toNat by omega, Nat.le_of_lt hgt]
 
 theorem skip_cond_eq {nec len : Nat} {idx : BitVec 16} (hnec64 : nec < 2 ^ 64) (hlen64 : len < 2 ^ 64) :
-    let ps1 := Carbon.subPState (BitVec.ofNat 64 nec) (idx.zeroExtend 64)
-    let ps2 := if Arm64.ConditionHolds .LS ps1 then Carbon.subPState (BitVec.ofNat 64 len) (BitVec.ofNat 64 nec)
+    let ps1 := AtomSep.subPState (BitVec.ofNat 64 nec) (idx.zeroExtend 64)
+    let ps2 := if Arm64.ConditionHolds .LS ps1 then AtomSep.subPState (BitVec.ofNat 64 len) (BitVec.ofNat 64 nec)
       else { n := false, z := false, c := false, v := false }
     Arm64.ConditionHolds .CS ps2 = decide (idx.toNat ≥ nec ∧ len ≥ nec) := by
   dsimp only; have hidx64 : idx.toNat < 2 ^ 64 := Nat.lt_trans idx.isLt (by decide)
-  simp only [Carbon.conditionHolds_LS_subPState, BitVec.le_def, BitVec.toNat_ofNat,
+  simp only [AtomSep.conditionHolds_LS_subPState, BitVec.le_def, BitVec.toNat_ofNat,
     BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth, Nat.mod_eq_of_lt hnec64, Nat.mod_eq_of_lt hidx64]
   by_cases hle : nec ≤ idx.toNat
-  · simp only [hle, decide_true, ↓reduceIte, Carbon.conditionHolds_CS_subPState,
+  · simp only [hle, decide_true, ↓reduceIte, AtomSep.conditionHolds_CS_subPState,
       BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnec64, Nat.mod_eq_of_lt hlen64]
     by_cases hlen_ge : nec ≤ len <;> simp [hlen_ge]
   · have : Arm64.ConditionHolds .CS { n := false, z := false, c := false, v := false } = false := rfl
@@ -462,44 +462,44 @@ theorem step_atom_ccmp_6c {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (hcont : Reaches onExit (pl.atomAddr polyDecoderAddChunkAtom.id + BitVec.ofNat 64 0x70)
       (ctx ∗ regsOwn { rb with
         pstate := if Arm64.ConditionHolds .LS rb.pstate then
-          Carbon.subPState rb.x28 rb.x9 else { n := false, z := false, c := false, v := false } } ∗ R) post) :
+          AtomSep.subPState rb.x28 rb.x9 else { n := false, z := false, c := false, v := false } } ∗ R) post) :
     Reaches onExit (pl.atomAddr polyDecoderAddChunkAtom.id + BitVec.ofNat 64 0x6c) (ctx ∗ regsOwn rb ∗ R) post := by
   let pc := pl.atomAddr polyDecoderAddChunkAtom.id + BitVec.ofNat 64 0x6c
   let word := Arm64.word32OfBytesLE polyDecoderAddChunkAtom.bytes 0x6c
   let ps' : PState := if Arm64.ConditionHolds .LS rb.pstate then
-    Carbon.subPState rb.x28 rb.x9 else { n := false, z := false, c := false, v := false }
+    AtomSep.subPState rb.x28 rb.x9 else { n := false, z := false, c := false, v := false }
   have hw := Entails.trans hcode
-    (Carbon.ObjLink.codeAtomLoaded_word_noReloc (off := 0x6c) (by atom_decide) (by atom_decide) (by atom_decide) (by atom_decide))
+    (AtomSep.ObjLink.codeAtomLoaded_word_noReloc (off := 0x6c) (by atom_decide) (by atom_decide) (by atom_decide) (by atom_decide))
   have hpure : (ctx ∗ regsOwn rb ∗ R) ⊢ ⌜pc.toNat % 4 = 0⌝ :=
-    Entails.trans (Carbon.sepConj_elim_left ctx _) (Entails.trans hw (Carbon.sepConj_elim_left _ _))
-  have hcode_at : ctx ⊢ Carbon.codeAt pc (Arm64.leBytes32 word) := Entails.trans hw (Carbon.sepConj_elim_right _ _)
+    Entails.trans (AtomSep.sepConj_elim_left ctx _) (Entails.trans hw (AtomSep.sepConj_elim_left _ _))
+  have hcode_at : ctx ⊢ AtomSep.codeAt pc (Arm64.leBytes32 word) := Entails.trans hw (AtomSep.sepConj_elim_right _ _)
   refine Reaches.assert_pure hpure fun halign => ?_
   have hw_eq : word = 0xfa499380#32 := by dsimp [word]; atom_decide
   have hdec : Arm64.decode 0xfa499380#32 = some (.condCompareReg .W64 true (.gpr 28#5) (.gpr 9#5) 0#4 .LS) := by decide
   rw [hw_eq] at hcode_at
-  have hpre : (ctx ∗ regsOwn rb ∗ R) = ((Carbon.codeAt pc (Arm64.leBytes32 0xfa499380#32) ∗ regsOwn rb) ∗ (ctx ∗ R)) := by
-    (conv_lhs => rw [Carbon.extract_pers_eq hcode_at]); simp only [sepConj_assoc]; rw [Carbon.sepConj_left_comm ctx (regsOwn rb)]
-  have hstep : Carbon.ReachesAt onExit pc (pc + 4#64)
-      (Carbon.codeAt pc (Arm64.leBytes32 0xfa499380#32) ∗ regsOwn rb) (regsOwn (rb.setPState ps')) := by
+  have hpre : (ctx ∗ regsOwn rb ∗ R) = ((AtomSep.codeAt pc (Arm64.leBytes32 0xfa499380#32) ∗ regsOwn rb) ∗ (ctx ∗ R)) := by
+    (conv_lhs => rw [AtomSep.extract_pers_eq hcode_at]); simp only [sepConj_assoc]; rw [AtomSep.sepConj_left_comm ctx (regsOwn rb)]
+  have hstep : AtomSep.ReachesAt onExit pc (pc + 4#64)
+      (AtomSep.codeAt pc (Arm64.leBytes32 0xfa499380#32) ∗ regsOwn rb) (regsOwn (rb.setPState ps')) := by
     refine Reaches.step_pure_instr halign hdec fun s hrun hpc hrb => ?_
-    have heq : Program.pureMem.evalInst (.condCompareReg .W64 true (.gpr 28#5) (.gpr 9#5) 0#4 .LS) s =
+    have heq : execInstPure (.condCompareReg .W64 true (.gpr 28#5) (.gpr 9#5) 0#4 .LS) s =
         ((rb.setPState ps').applyToState s).setPC (pc + 4#64) := by
-      (conv_lhs => rw [← Carbon.MachineRegs.applyToState_ofState s, hrb])
-      dsimp only [CpuProgram.evalInst, execInstWithSvc, execCondCompare]
+      (conv_lhs => rw [← AtomSep.MachineRegs.applyToState_ofState s, hrb])
+      dsimp only [execInstPure, execCondCompare]
       change (if Arm64.ConditionHolds .LS rb.pstate then
           let (_, optPs) := Arm64.evalAddSub .W64 .SUBS rb.x28 rb.x9 none
           let s1 := match optPs with | some ps => (rb.applyToState s).setPState ps | none => rb.applyToState s
           s1.advancePC
         else ((rb.applyToState s).setPState (PState.ofBits4 0#4)).advancePC) = _
       have hp0 : PState.ofBits4 0#4 = { n := false, z := false, c := false, v := false } := by decide
-      rw [← Carbon.evalAddSubNoCarry_eq, hp0]; dsimp only [Carbon.evalAddSubNoCarry, ps']
+      rw [← AtomSep.evalAddSubNoCarry_eq, hp0]; dsimp only [AtomSep.evalAddSubNoCarry, ps']
       by_cases hls : Arm64.ConditionHolds .LS rb.pstate <;>
-        simp only [hls, Bool.false_eq_true, ↓reduceIte, ← Carbon.MachineRegs.applyToState_setPState,
-          Carbon.MachineRegs.advancePC_applyToState _ s hpc]
+        simp only [hls, Bool.false_eq_true, ↓reduceIte, ← AtomSep.MachineRegs.applyToState_setPState,
+          AtomSep.MachineRegs.advancePC_applyToState _ s hpc]
     generalize hrb' : rb.setPState ps' = rb' at heq ⊢
     dsimp only; rw [heq]; simp [hrun]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  rw [hpre]; refine Carbon.ReachesAt.to_reaches (Carbon.ReachesAt.frame (ctx ∗ R) hstep) ?_
-  rw [Carbon.sepConj_left_comm (regsOwn (rb.setPState ps')) ctx R,
+  rw [hpre]; refine AtomSep.ReachesAt.to_reaches (AtomSep.ReachesAt.frame (ctx ∗ R) hstep) ?_
+  rw [AtomSep.sepConj_left_comm (regsOwn (rb.setPState ps')) ctx R,
     show pc + 4#64 = pl.atomAddr polyDecoderAddChunkAtom.id + BitVec.ofNat 64 0x70 by dsimp [pc]; rw [BitVec.add_assoc]; rfl]
   exact hcont
 

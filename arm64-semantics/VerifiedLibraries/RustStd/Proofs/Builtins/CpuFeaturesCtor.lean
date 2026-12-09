@@ -28,8 +28,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- Contract for `__init_cpu_features_constructor.isra.0(hwcap_flagged : x0, hwcap2_ptr : x1)`:
     reads `[x1]` (when bit 62 of `x0` is set) and stores a non-zero CPU feature bitmask (bit 63 set)
@@ -44,15 +44,7 @@ def initCpuFeaturesConstructorSpec (featAddr : BitVec 64) (dqArg : Dfrac)
     ptsToU64 rb.x1 dqArg hwcap2 ∗
     ∃ₛ featVal : BitVec 64, ⌜featVal ≠ 0#64⌝ ∗ ptsToU64 featAddr .full featVal
 
-theorem initCpuFeaturesConstructorSpec_frameX16 (featAddr : BitVec 64) (dqArg : Dfrac)
-    (hwcap2 prevFeat : BitVec 64) :
-    (initCpuFeaturesConstructorSpec featAddr dqArg hwcap2 prevFeat).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem initCpuFeaturesConstructorSpec_frameX30 (featAddr : BitVec 64) (dqArg : Dfrac)
-    (hwcap2 prevFeat : BitVec 64) :
-    (initCpuFeaturesConstructorSpec featAddr dqArg hwcap2 prevFeat).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames initCpuFeaturesConstructorSpec
 
 theorem or_bit63_ne_zero (v : BitVec 64) :
     (v ||| 0x8000000000000000#64) ≠ 0#64 := by
@@ -133,7 +125,7 @@ private theorem ctor_from_21c {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   rw [hx3, hsp_cur]
   sym_steps 5
   have hread16 : ∀ a b : BitVec 64,
-      Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b :=
+      AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b :=
     fun _ _ => rfl
   simp only [hread16, word64OfBytesLE_append_leBytes64_zero,
     word64OfBytesLE_append_leBytes64_eight, word64OfBytesLE_leBytes64]
@@ -224,7 +216,7 @@ private theorem ctor_from_88 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       Add.add (Obj.pageOf (pl.atomAddr aarch64_cpu_featuresAtom.id))
         (Obj.lo12Of (pl.atomAddr aarch64_cpu_featuresAtom.id)) =
       pl.atomAddr aarch64_cpu_featuresAtom.id :=
-    Carbon.Pure.pageOf_add_lo12Of _
+    AtomSep.Pure.pageOf_add_lo12Of _
   refine ctor_gen_regs_x3 hx3_init ⟨hhi.1, hhi.2.1, hhi.2.2.1, hhi.2.2.2.1, hhi.2.2.2.2.1, hhi.2.2.2.2.2⟩ ?_
   clear rb_cur hhi hx3_init; intro rb_cur hx3 hhi
   sym_steps 10; norm_regs

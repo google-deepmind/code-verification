@@ -43,6 +43,12 @@ cref_hide_foreign_instances
 namespace Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
 open Symbolic.Swarm.CREF.TR
 
+open CryptoGames.HKDF (bytesToKey32)
+open CryptoGames.Ratchet (chainHmac)
+open DY.Libsignal.TripleRatchet (anyEventOnTrace anyEventOnTrace_eq_at?)
+open DY.TraceEntryHas (proj)
+open Symbolic.Swarm.CREF.TR (serializedKey)
+
 cref_open
 open DY DY.Comparse DY.Literal DY.Libsignal
 open DY.Libsignal.TripleRatchet (SessionInfo RecvChain setRecvChain chainKeyAt kdfCk litByte)
@@ -64,11 +70,10 @@ theorem recChainOfErased_modelRecvChainOfTr (interpretation : ExternInterpretati
     (c : RecvChain) (hrk : (gamma interpretation S g c.ratchetKey).length = 32)
     (hck : (gamma interpretation S g c.chainKey).length = 32) :
     recChainOfErased (modelRecvChainOfTr interpretation S g c) =
-      { senderRatchetKey := Symbolic.Swarm.CREF.TR.serializedKey (gamma interpretation S g c.ratchetKey), senderRatchetKeyPrivate := []
+      { senderRatchetKey := serializedKey (gamma interpretation S g c.ratchetKey), senderRatchetKeyPrivate := []
         chainKey := some (c.index.toBitVec, gamma interpretation S g c.chainKey), messageKeys := [] } := by
   unfold recChainOfErased modelRecvChainOfTr
-  simp only [Option.map_some, PublicKey.serialize, djbType,
-    Symbolic.Swarm.CREF.TR.serializedKey, ecKey,
+  simp only [Option.map_some, PublicKey.serialize, djbType, serializedKey, ecKey,
     keyToBytes32_bytesToKey32_tr _ hck, vec32_toList_of_length_eq_tr hrk]; rfl
 theorem receiverChains_of_stateRel_tr {interpretation : ExternInterpretation} {S : SpqrSem} {g : Ghost}
     {st : TRState} {s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))}
@@ -84,13 +89,12 @@ theorem rkLens_of_stateRel_tr {interpretation : ExternInterpretation} {S : SpqrS
   intro c hc
   have h1 := congrArg (List.map ChainRec.senderRatchetKey) (receiverChains_of_stateRel_tr hrel)
   simp only [sessionOf, List.map_map, Function.comp_def] at h1
-  have hmem : Symbolic.Swarm.CREF.TR.serializedKey (gamma interpretation S g c.ratchetKey) ∈
-      List.map (fun x => Symbolic.Swarm.CREF.TR.serializedKey (gamma interpretation S g x.ratchetKey)) st.recv :=
+  have hmem : serializedKey (gamma interpretation S g c.ratchetKey) ∈
+      List.map (fun x => serializedKey (gamma interpretation S g x.ratchetKey)) st.recv :=
     List.mem_map_of_mem hc
   rw [← h1, List.mem_map] at hmem
   obtain ⟨rc, _, hrc⟩ := hmem
-  unfold recChainOfErased eraseRecvChain PublicKey.serialize
-    Symbolic.Swarm.CREF.TR.serializedKey ecKey at hrc
+  unfold recChainOfErased eraseRecvChain PublicKey.serialize serializedKey ecKey at hrc
   dsimp only at hrc
   injection hrc with _ hbytes
   rw [← hbytes]
@@ -119,13 +123,12 @@ theorem stateRel_of_recvMap_tr (interpretation : ExternInterpretation) (S : Spqr
   have heq := (stateRel_sessionToRecordRec_iff_tr interpretation S g st s).mp hrel
   rw [stateRel_sessionToRecordRec_iff_tr]
   have hrc' : (chains'.map eraseRecvChain).map recChainOfErased = recv'.map fun c =>
-      ({ senderRatchetKey := Symbolic.Swarm.CREF.TR.serializedKey (gamma interpretation S g c.ratchetKey), senderRatchetKeyPrivate := []
+      ({ senderRatchetKey := serializedKey (gamma interpretation S g c.ratchetKey), senderRatchetKeyPrivate := []
          chainKey := some (c.index.toBitVec, gamma interpretation S g c.chainKey), messageKeys := [] } : ChainRec) := by
     rw [hMap', List.map_map]
     exact List.map_congr_left fun c hc => recChainOfErased_modelRecvChainOfTr interpretation S g c (hRkLens' c hc) (hCkLens' c hc)
-  have hrc'' : chains'.map (fun rc => { receiverChainToChainRec rc with messageKeys := [] }) =
-      recv'.map fun c =>
-        ({ senderRatchetKey := Symbolic.Swarm.CREF.TR.serializedKey (gamma interpretation S g c.ratchetKey), senderRatchetKeyPrivate := []
+  have hrc'' : chains'.map (fun rc => { receiverChainToChainRec rc with messageKeys := [] }) = recv'.map fun c =>
+        ({ senderRatchetKey := serializedKey (gamma interpretation S g c.ratchetKey), senderRatchetKeyPrivate := []
            chainKey := some (c.index.toBitVec, gamma interpretation S g c.chainKey), messageKeys := [] } : ChainRec) := by
     rw [← hrc', List.map_map]; rfl
   simp only [eraseSkipped, eraseUnmodelled, sessionToSessionRec, List.map_map] at heq ⊢
@@ -145,8 +148,7 @@ theorem stateRel_sessionToRecordRec_congr_tr {interpretation : ExternInterpretat
 theorem stateRel_of_decrypt_update_tr {interpretation : ExternInterpretation} {S : SpqrSem} {g : Ghost} {st' : TRState}
     {s s' : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))} {r2 : RatchetState} {newPqrState : List (BitVec 8)}
     (hr2_root : r2.rootKey = (ratchetStateOf s.state).rootKey) (hr2_prev : r2.previousCounter = (ratchetStateOf s.state).previousCounter)
-    (hr2_send : r2.senderChain = (ratchetStateOf s.state).senderChain)
-    (hs' : s'.state = { s.state with
+    (hr2_send : r2.senderChain = (ratchetStateOf s.state).senderChain) (hs' : s'.state = { s.state with
       rootKey := r2.rootKey, previousCounter := r2.previousCounter, senderChain := r2.senderChain,
       receiverChains := r2.receiverChains, pqRatchetState := newPqrState, pendingPreKey := false })
     (hrel : StateRel interpretation S g st' (sessionToRecordRec
@@ -163,7 +165,7 @@ theorem nodup_ratchetKey_of_stateRel_tr {interpretation : ExternInterpretation} 
       rec.current.receiverChains.map ChainRec.senderRatchetKey := by
     simp [eraseSkipped, eraseUnmodelled, List.map_map, Function.comp_def]
   have hrhs : (sessionOf interpretation (gamma interpretation S g) st).receiverChains.map ChainRec.senderRatchetKey =
-      (st.recv.map RecvChain.ratchetKey).map (fun pk => Symbolic.Swarm.CREF.TR.serializedKey (gamma interpretation S g pk)) := by
+      (st.recv.map RecvChain.ratchetKey).map (fun pk => serializedKey (gamma interpretation S g pk)) := by
     simp [sessionOf, List.map_map, Function.comp_def]
   rw [hlhs, hrhs] at h1; rw [h1] at hnd; exact List.Nodup.of_map _ hnd
 
@@ -172,7 +174,7 @@ theorem receiverChains_getElem?_of_map_erase_tr {interpretation : ExternInterpre
     (hMap : rcs.map eraseRecvChain = recv.map (modelRecvChainOfTr interpretation S g)) (hRc : rcs[i]? = some rc) :
     ∃ c : RecvChain, recv[i]? = some c ∧ eraseRecvChain rc = modelRecvChainOfTr interpretation S g c ∧
       rc.senderRatchetKey = ⟨vec32 (gamma interpretation S g c.ratchetKey)⟩ ∧
-      rc.chainKey = some ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g c.chainKey), c.index.toBitVec⟩ := by
+      rc.chainKey = some ⟨bytesToKey32 (gamma interpretation S g c.chainKey), c.index.toBitVec⟩ := by
   have hAt := congrArg (fun l : List ReceiverChain => l[i]?) hMap
   simp only [List.getElem?_map, hRc, Option.map_some] at hAt
   cases hRecv : recv[i]? with
@@ -192,7 +194,7 @@ theorem findReceiverChainKey_some_of_map_erase_tr {interpretation : ExternInterp
       r.findReceiverChainIndex their = some ci ∧ r.receiverChains[ci]? = some rc ∧
       st.recv[ci]? = some c ∧ rc.senderRatchetKey = their ∧
       their = ⟨vec32 (gamma interpretation S g c.ratchetKey)⟩ ∧
-      ck = ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g c.chainKey), c.index.toBitVec⟩ ∧
+      ck = ⟨bytesToKey32 (gamma interpretation S g c.chainKey), c.index.toBitVec⟩ ∧
       rc.chainKey = some ck := by
   obtain ⟨ci, rc, hci, hrc, hsrk, hck⟩ := findReceiverChainKey_ok_some r their ck hFind
   obtain ⟨c, hc, _, hsrk_c, hck_c⟩ := receiverChains_getElem?_of_map_erase_tr hMap hrc
@@ -237,37 +239,36 @@ theorem length_gamma_chainKeyAt_tr (interpretation : ExternInterpretation) (S : 
   | succ m ih => simpa [chainKeyAt] using ih (kdfCk ckTerm).1 (length_gamma_kdfCk_fst_tr interpretation S g ckTerm)
 theorem chainStep_eq_gamma_kdfCk_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (ckTerm : DY.Bytes) (hLen : (gamma interpretation S g ckTerm).length = 32) :
-    CryptoGames.Ratchet.chainHmac (sha256CompressFunction interpretation)
-        (CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g ckTerm)) CryptoGames.Ratchet.chainKeySeed =
+    chainHmac (sha256CompressFunction interpretation)
+        (bytesToKey32 (gamma interpretation S g ckTerm)) CryptoGames.Ratchet.chainKeySeed =
       gamma interpretation S g (kdfCk ckTerm).1 ∧
-    CryptoGames.Ratchet.chainHmac (sha256CompressFunction interpretation)
-        (CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g ckTerm)) CryptoGames.Ratchet.messageKeySeed =
+    chainHmac (sha256CompressFunction interpretation)
+        (bytesToKey32 (gamma interpretation S g ckTerm)) CryptoGames.Ratchet.messageKeySeed =
       gamma interpretation S g (kdfCk ckTerm).2 := by
-  unfold CryptoGames.Ratchet.chainHmac kdfCk
+  unfold chainHmac kdfCk
   rw [keyToBytes32_bytesToKey32_tr _ hLen, gamma_hmac_tr, gamma_hmac_tr, gamma_litByte_tr, gamma_litByte_tr]
   exact ⟨rfl, rfl⟩
 theorem step1_key_eq_gamma_kdfCk_fst_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (ckTerm : DY.Bytes) (idx : BitVec 32) (hLen : (gamma interpretation S g ckTerm).length = 32) :
-    step1 (sha256CompressFunction interpretation) ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g ckTerm), idx⟩ =
-      ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g (kdfCk ckTerm).1), idx + 1⟩ := by
+    step1 (sha256CompressFunction interpretation) ⟨bytesToKey32 (gamma interpretation S g ckTerm), idx⟩ =
+      ⟨bytesToKey32 (gamma interpretation S g (kdfCk ckTerm).1), idx + 1⟩ := by
   unfold step1; rw [(chainStep_eq_gamma_kdfCk_tr interpretation S g ckTerm hLen).1]
 theorem chainStepN_eq_gamma_chainKeyAt_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (ckTerm : DY.Bytes) (idx : BitVec 32) (n : Nat) (hLen : (gamma interpretation S g ckTerm).length = 32) :
-    (chainStepN (sha256CompressFunction interpretation) n
-      ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g ckTerm), idx⟩).key =
-      CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g (chainKeyAt ckTerm n)) := by
+    (chainStepN (sha256CompressFunction interpretation) n ⟨bytesToKey32 (gamma interpretation S g ckTerm), idx⟩).key =
+      bytesToKey32 (gamma interpretation S g (chainKeyAt ckTerm n)) := by
   induction n generalizing ckTerm idx with
   | zero => rfl
   | succ m ih =>
     simp only [chainStepN, chainKeyAt]
     change (chainStepN (sha256CompressFunction interpretation) m
-      (step1 (sha256CompressFunction interpretation) ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g ckTerm), idx⟩)).key = _
+      (step1 (sha256CompressFunction interpretation) ⟨bytesToKey32 (gamma interpretation S g ckTerm), idx⟩)).key = _
     rw [step1_key_eq_gamma_kdfCk_fst_tr interpretation S g ckTerm idx hLen]
     exact ih (kdfCk ckTerm).1 (idx + 1) (length_gamma_kdfCk_fst_tr interpretation S g ckTerm)
 theorem chainStepN_messageKeys_seed_eq_gamma_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (ckTerm : DY.Bytes) (idx : BitVec 32) (n : Nat) (hLen : (gamma interpretation S g ckTerm).length = 32) :
     ((chainStepN (sha256CompressFunction interpretation) n
-      ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g ckTerm), idx⟩).messageKeys
+      ⟨bytesToKey32 (gamma interpretation S g ckTerm), idx⟩).messageKeys
         (sha256CompressFunction interpretation)).seed =
       gamma interpretation S g (kdfCk (chainKeyAt ckTerm n)).2 := by
   unfold ChainKey.messageKeys; rw [chainStepN_eq_gamma_chainKeyAt_tr interpretation S g ckTerm idx n hLen]
@@ -275,9 +276,8 @@ theorem chainStepN_messageKeys_seed_eq_gamma_tr (interpretation : ExternInterpre
     (length_gamma_chainKeyAt_tr interpretation S g ckTerm n hLen)).2
 theorem skippedKeys_mem_gamma_kdfCk_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (ckTerm : DY.Bytes) (idx : BitVec 32) (n : Nat) (hLen : (gamma interpretation S g ckTerm).length = 32)
-    (k : MessageKeyGenerator)
-    (hk : k ∈ skippedKeys (sha256CompressFunction interpretation) n
-      ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g ckTerm), idx⟩) :
+    (k : MessageKeyGenerator) (hk : k ∈ skippedKeys (sha256CompressFunction interpretation) n
+      ⟨bytesToKey32 (gamma interpretation S g ckTerm), idx⟩) :
     ∃ j < n, k.counter = idx + BitVec.ofNat 32 j ∧
       k.seed = gamma interpretation S g (kdfCk (chainKeyAt ckTerm j)).2 := by
   induction n generalizing ckTerm idx with
@@ -285,8 +285,8 @@ theorem skippedKeys_mem_gamma_kdfCk_tr (interpretation : ExternInterpretation) (
   | succ m ih =>
     simp only [skippedKeys, List.mem_append, List.mem_singleton] at hk
     change k ∈ skippedKeys (sha256CompressFunction interpretation) m
-        (step1 (sha256CompressFunction interpretation) ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g ckTerm), idx⟩) ∨
-      k = (ChainKey.mk (CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g ckTerm)) idx).messageKeys
+        (step1 (sha256CompressFunction interpretation) ⟨bytesToKey32 (gamma interpretation S g ckTerm), idx⟩) ∨
+      k = (ChainKey.mk (bytesToKey32 (gamma interpretation S g ckTerm)) idx).messageKeys
         (sha256CompressFunction interpretation) at hk
     rw [step1_key_eq_gamma_kdfCk_fst_tr interpretation S g ckTerm idx hLen] at hk
     rcases hk with hTail | rfl
@@ -350,11 +350,10 @@ theorem isCurrentSnapshot_decTailTr_last (tr_pre : ExecTrace) (me : Participant)
       ((tr_pre.length + (n.toNat - c.index.toNat) + 2) + 1) = 0 := by rw [decTailTr_length]; omega
   rw [hlen]; rfl
 theorem someEventOnTraceB_append_non_tr_a2 {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
-    (P : TREvent → Bool) : (DY.Libsignal.TripleRatchet.anyEventOnTrace DY.Libsignal.TripleRatchet.TREvent) (tr.append e) P = (DY.Libsignal.TripleRatchet.anyEventOnTrace DY.Libsignal.TripleRatchet.TREvent) tr P := by
+    (hnone : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
+    (P : TREvent → Bool) : (anyEventOnTrace DY.Libsignal.TripleRatchet.TREvent) (tr.append e) P = (anyEventOnTrace DY.Libsignal.TripleRatchet.TREvent) tr P := by
   apply Bool.eq_iff_iff.mpr
-  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?,
-      DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
+  rw [anyEventOnTrace_eq_at?, anyEventOnTrace_eq_at?]
   simp only [List.any_eq_true, List.mem_range, at?_append_non_entry tr e hnone]
   refine ⟨fun ⟨i, _, hp⟩ => ⟨i, ?_, hp⟩, fun ⟨i, hi, hp⟩ =>
     ⟨i, by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega, hp⟩⟩
@@ -362,10 +361,9 @@ theorem someEventOnTraceB_append_non_tr_a2 {E : Type} [ExecTraceTypes.Has E] (tr
   · rw [h] at hp; cases hp
   · have := Trace.at?_eq_some_implies_length_le (EntryT := TREntry) tr i; rwa [h] at this
 theorem someEventOnTraceB_append_trEntry_a2 (tr : ExecTrace) (ev : TREvent) (P : TREvent → Bool) :
-    (DY.Libsignal.TripleRatchet.anyEventOnTrace DY.Libsignal.TripleRatchet.TREvent) (tr.append (⟨ev⟩ : TREntry)) P = ((DY.Libsignal.TripleRatchet.anyEventOnTrace DY.Libsignal.TripleRatchet.TREvent) tr P || P ev) := by
+    (anyEventOnTrace DY.Libsignal.TripleRatchet.TREvent) (tr.append (⟨ev⟩ : TREntry)) P = ((anyEventOnTrace DY.Libsignal.TripleRatchet.TREvent) tr P || P ev) := by
   apply Bool.eq_iff_iff.mpr
-  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?,
-      DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
+  rw [anyEventOnTrace_eq_at?, anyEventOnTrace_eq_at?]
   simp only [List.any_eq_true, List.mem_range, Bool.or_eq_true]
   constructor
   · rintro ⟨i, hi, hp⟩
@@ -380,7 +378,7 @@ theorem someEventOnTraceB_append_trEntry_a2 (tr : ExecTrace) (ev : TREvent) (P :
     · refine ⟨tr.length, by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega, ?_⟩
       rwa [Trace.at?_append]
 theorem skippedKeyUsedB_append_non_tr_a2 {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
+    (hnone : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
     (skIdx : Nat) : skippedKeyUsedB (tr.append e) skIdx = skippedKeyUsedB tr skIdx :=
   someEventOnTraceB_append_non_tr_a2 tr e hnone _
 theorem skippedKeyUsedB_append_trEntry_other_a2 (tr : ExecTrace) (ev : TREvent)
@@ -403,12 +401,11 @@ theorem skippedKeyUsedB_decTailTr (tr_pre : ExecTrace) (me : Participant) (state
   rw [skippedKeyUsedB_append_non_tr_a2 _ _ rfl, skippedKeyUsedB_append_trEntry_other_a2 _ _ (fun _ _ h => by cases h),
       skippedKeyUsedB_append_trEntry_other_a2 _ _ (fun _ _ h => by cases h), skippedKeyUsedB_logSkippedKeysTr]
 theorem receiverKeyUsedB_append_non_tr_a2 {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
+    (hnone : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
     (s : SessionInfo) (seed : DY.Bytes) (cnt : UInt32) (rIdx : Nat) :
     receiverKeyUsedB (tr.append e) s seed cnt rIdx = receiverKeyUsedB tr s seed cnt rIdx :=
   someEventOnTraceB_append_non_tr_a2 tr e hnone _
-theorem receiverKeyUsedB_append_trEntry_other_a2 (tr : ExecTrace) (ev : TREvent)
-    (hne : ∀ s1 seed1 pq1 cnt1 r1 st1,
+theorem receiverKeyUsedB_append_trEntry_other_a2 (tr : ExecTrace) (ev : TREvent) (hne : ∀ s1 seed1 pq1 cnt1 r1 st1,
       ev ≠ TREvent.MessageKey s1 .receiver seed1 pq1 cnt1 r1 st1)
     (s : SessionInfo) (seed : DY.Bytes) (cnt : UInt32) (rIdx : Nat) :
     receiverKeyUsedB (tr.append (⟨ev⟩ : TREntry)) s seed cnt rIdx = receiverKeyUsedB tr s seed cnt rIdx := by
@@ -422,8 +419,7 @@ theorem receiverKeyUsedB_append_trEntry_other_a2 (tr : ExecTrace) (ev : TREvent)
 theorem receiverKeyUsedB_append_messageKey_receiver_a2 (tr : ExecTrace)
     (s0 : SessionInfo) (seed0 pq0 : DY.Bytes) (cnt0 : UInt32) (r0 st0 : Nat)
     (s : SessionInfo) (seed : DY.Bytes) (cnt : UInt32) (rIdx : Nat) :
-    receiverKeyUsedB (tr.append (⟨TREvent.MessageKey s0 .receiver seed0 pq0 cnt0 r0 st0⟩ : TREntry))
-      s seed cnt rIdx =
+    receiverKeyUsedB (tr.append (⟨TREvent.MessageKey s0 .receiver seed0 pq0 cnt0 r0 st0⟩ : TREntry)) s seed cnt rIdx =
       (receiverKeyUsedB tr s seed cnt rIdx || decide (s0 = s ∧ seed0 = seed ∧ cnt0 = cnt ∧ r0 = rIdx)) := by
   unfold receiverKeyUsedB; rw [someEventOnTraceB_append_trEntry_a2]
 theorem receiverKeyUsedB_logSkippedKeysTr (s : SessionInfo) (pk : DY.Bytes) (rIdx srcIdx : Nat)
@@ -452,7 +448,7 @@ theorem eventLoggedAt_decTailTr_lt (tr_pre : ExecTrace) (me : Participant) (stat
   simp only [DY.Trace.EventLoggedAt_eq_1]
   rw [at?_trEntry_decTailTr_lt _ _ _ _ _ _ _ _ _ _ _ _ hi]
 theorem eventLoggedAt_append_non_tr_a2 {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
+    (hnone : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
     (ev : TREvent) (i : Nat) : (tr.append e).EventLoggedAt ev i ↔ tr.EventLoggedAt ev i := by
   simp only [DY.Trace.EventLoggedAt_eq_1]
   rw [at?_append_non_entry tr e hnone]

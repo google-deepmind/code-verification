@@ -22,7 +22,7 @@ public import ProofLib.Logic.Core
 
 public section
 
-namespace Carbon
+namespace AtomSep
 
 /-! ## Persistence Extraction & Duplication Combinators -/
 
@@ -111,6 +111,12 @@ theorem bupd_frame_mid {L P Q R : SepProp} (h : P ⊢ |==> Q) :
   have h1 : (P ∗ R) ⊢ |==> (Q ∗ R) :=
     Entails.trans (sepConj_mono_left R h) (bupd_frame_r Q R)
   exact Entails.trans (sepConj_mono_right L h1) (bupd_frame_l L (Q ∗ R))
+
+/-- Combine two basic updates / view shifts (`|==>` / `bupd`) across a separating conjunction (`∗`). -/
+theorem bupd_sep_pair {P1 Q1 P2 Q2 : SepProp}
+    (h1 : P1 ⊢ |==> Q1) (h2 : P2 ⊢ |==> Q2) :
+    (P1 ∗ P2) ⊢ |==> (Q1 ∗ Q2) :=
+  Entails.trans (sepConj_mono h1 h2) (bupd_sepConj Q1 Q2)
 
 /-! ## Big Separating Conjunction (`sepBig`) -/
 
@@ -201,4 +207,4 @@ theorem bupd_sepBig (ps : List SepProp) :
     simp only [List.map_cons, sepBig_cons]
     exact Entails.trans (sepConj_mono_right (|==> P) ih) (bupd_sepConj P (sepBig ps))
 
-end Carbon
+end AtomSep

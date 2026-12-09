@@ -41,4 +41,24 @@ extern const size_t frc_max_in;
 /* Output cap passed to `frc_codec` (`Budget.maxOut`), defined once per RFC implementation. */
 extern const size_t frc_max_out;
 
+/* ---------- multi-subcommand CLI router (`frc_subcmds.c`) ---------- */
+
+/* Single-subcommand handler: runs on `in[0..in_len)` with output cap `max_out`. On success stores
+ * a `malloc`ed buffer (or `NULL` when `*out_len == 0`) in `*out` and its length (at most
+ * `max_out`) in `*out_len`, returning `FRC_OK`. Otherwise returns `FRC_REJECT`. */
+typedef int (*frc_codec_fn)(const unsigned char *in, size_t in_len, size_t max_out,
+                            unsigned char **out, size_t *out_len);
+
+/* One entry in a multi-subcommand dispatch table (`argv[1]` -> `fn`). */
+struct frc_subcmd {
+  const char *name;
+  frc_codec_fn fn;
+};
+
+/* Route `argv[1]` against `cmds[0..n_cmds)` (returning `FRC_USAGE` on `argc != 2` or mismatch),
+ * read `stdin` up to `max_in`, invoke the matched `fn`, write `stdout`, and return the matching
+ * `FRC_*` status code. */
+int frc_cli_run_subcmds(int argc, char **argv, const struct frc_subcmd *cmds, size_t n_cmds,
+                        size_t max_in, size_t max_out);
+
 #endif

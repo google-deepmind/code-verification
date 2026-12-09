@@ -21,7 +21,7 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject
 /-!
 # Inject step on an honest wire from an evicted epoch
 
-Proves `closeByStateC_inject_evicted_honest`, closing the inject step when the wire belongs to an
+Proves `closeByStateCK_inject_evicted_honest`, closing the inject step when the wire belongs to an
 evicted honest epoch under either a matching salt or a `DEV-LS36` salt mismatch.
 -/
 
@@ -45,8 +45,8 @@ variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inha
   [SampleableType PQC] {ℓ : ℕ}
 
 /-- Dispatches the `DEV-LS36` evicted-epoch salt-mismatch subcase of
-`closeByStateC_inject_evicted_honest`. -/
-theorem closeByStateC_inject_evicted_saltMismatch {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+`closeByStateCK_inject_evicted_honest`. -/
+theorem closeByStateCK_inject_evicted_saltMismatch (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -57,9 +57,8 @@ theorem closeByStateC_inject_evicted_saltMismatch {α : Type} (P : Params PQ PQC
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -85,28 +84,26 @@ theorem closeByStateC_inject_evicted_saltMismatch {α : Type} (P : Params PQ PQC
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   cases hinw : inReceiveOnlyEpoch sC.base.mir Q
   · by_cases hbound : (25000 < h.counter.toNat + 1 - 1 ∨ 2 ^ 32 ≤ h.counter.toNat + 1)
-    · exact closeByStateC_inject_evictedMismatch_reject
+    · exact closeByStateCK_inject_evictedMismatch_reject
         P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt hinj hdum hz hid lam qep q r hS hq32
-        δ hδ hr post Q w cont x₀ s_R sC s_fig8 ec winBefore epExp hinv hguard hlen hparse haddrs
+        δ hδ hr Q w E x₀ s_R sC s_fig8 ec winBefore epExp hinv hguard hlen hparse haddrs
         hspqr hpan hfind hevict c hfind_hon hmis hinw hbound ih
-    · exact closeByStateC_inject_evictedMismatch_forward
+    · exact closeByStateCK_inject_evictedMismatch_forward
         P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt hinj hdum hz hid lam qep q r hS hq32
-        δ hδ hr post Q w cont x₀ s_R sC s_fig8 ec winBefore epExp hinv hguard hlen hparse haddrs
+        δ hδ hr Q w E x₀ s_R sC s_fig8 ec winBefore epExp hinv hguard hlen hparse haddrs
         hspqr hpan hfind hevict c hfind_hon hmis hinw hbound ih
-  · exact closeByStateC_inject_evictedMismatch_inWin
+  · exact closeByStateCK_inject_evictedMismatch_inWin
       P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt hinj hdum hz hid lam qep q r hS hq32 δ
-      hδ hr post Q w cont x₀ s_R sC s_fig8 ec winBefore epExp hinv hguard hlen hparse haddrs
+      hδ hr Q w E x₀ s_R sC s_fig8 ec winBefore epExp hinv hguard hlen hparse haddrs
       hspqr hpan hfind hevict c hfind_hon hmis hinw ih
 
-private theorem closeByStateC_inject_evicted_honest_core {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+private theorem closeByStateCK_inject_evicted_honest_core (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -117,9 +114,8 @@ private theorem closeByStateC_inject_evicted_honest_core {α : Type} (P : Params
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -142,18 +138,14 @@ private theorem closeByStateC_inject_evicted_honest_core {α : Type} (P : Params
       sC.base.honest.find? (fun wc => wc.1 == w && Party.senderOf wc.2.1.1 == Q.other) =
         some (w, c) →
       c.2.2.2 ≠ effectiveHkdfSalt32 salt →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-        (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-          (.inr (.inl (.inr (Q, w))))) >>= cont)
+      CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
         s_R sC s_fig8 false ec winBefore)
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   have hmeta := hinv.hsim.hmeta
   have hM := libX25519Rel_model hX
@@ -224,8 +216,8 @@ private theorem closeByStateC_inject_evicted_honest_core {α : Type} (P : Params
     have hspur_salt : spurBadSingle P encPt Dh Q rk_base T_base w_c salt
         (epExp c.1.1) (epExp (maxActiveEp sC.base.mir Q)) = false := by
       rw [← spurBadSingle_effSalt, ← hsm]; exact hspur_false
-    refine closeByStateC_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀
-      Q w_c cont s_R sC s_fig8 ec winBefore epExp hinv hguard ?_ ?_ ?_ ?_ ih
+    refine closeByStateCK_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀
+      Q w_c E s_R sC s_fig8 ec winBefore epExp hinv hguard ?_ ?_ ?_ ?_ ih
     · intro rc
       exact receive_evicted_honest_eq_none P Dh encPt encT hX Q (s_R.st Q)
         hparty_R hver_R hloc_R hrem_R rk_base T_base (epExp (maxActiveEp sC.base.mir Q))
@@ -244,7 +236,7 @@ private theorem closeByStateC_inject_evicted_honest_core {α : Type} (P : Params
         hfind_hon, hevict, hsm]
 
 /-- Closes `CloseByStateC` for an injected wire matching an honest record from an evicted epoch. -/
-theorem closeByStateC_inject_evicted_honest {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_inject_evicted_honest (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -255,9 +247,8 @@ theorem closeByStateC_inject_evicted_honest {α : Type} (P : Params PQ PQC) (Inv
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -279,17 +270,15 @@ theorem closeByStateC_inject_evicted_honest {α : Type} (P : Params PQ PQC) (Inv
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
-  exact closeByStateC_inject_evicted_honest_core P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt
-    hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC s_fig8 ec winBefore epExp
+  exact closeByStateCK_inject_evicted_honest_core P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt
+    hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w E x₀ s_R sC s_fig8 ec winBefore epExp
     hinv hguard hlen hparse haddrs hspqr hpan hfind hevict
-    (fun c hfind_hon hmis => closeByStateC_inject_evicted_saltMismatch P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD
-      hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC s_fig8 ec winBefore
+    (fun c hfind_hon hmis => closeByStateCK_inject_evicted_saltMismatch P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD
+      hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w E x₀ s_R sC s_fig8 ec winBefore
       epExp hinv hguard hlen hparse haddrs hspqr hpan hfind hevict c hfind_hon hmis ih)
     ih
 

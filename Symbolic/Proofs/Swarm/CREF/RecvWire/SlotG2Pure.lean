@@ -119,8 +119,7 @@ theorem slotG2_skipped_trace_sidecars_and_st_prov_or_bobStart_at (interpretation
       k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms₁) st_prov msg₀ ∧
       st_prov.peerIk.AttackerKnows (runTraceMoves r₀ ms₁) ∧ st_prov.myIk.AttackerKnows (runTraceMoves r₀ ms₁) ∧
       ((∀ msg, msg.version = messageVersion → msg.ratchetKey = pk → msg.counter = msg₀.counter → recvSeed st_prov msg = some seed) ∨
-       (∃ (p_src : Participant) (c₀ : RecvChain),
-         TR.G1.TRStateStoredAt p_src st_prov srcIdx (runTraceMoves r₀ ms₁) ∧
+       (∃ (p_src : Participant) (c₀ : RecvChain), TR.G1.TRStateStoredAt p_src st_prov srcIdx (runTraceMoves r₀ ms₁) ∧
          st_prov.sessionInfo p_src = st₀.sessionInfo p ∧ st_prov.initiator = false ∧
          c₀ ∈ st_prov.recv ∧ c₀.ratchetKey = pk ∧ c₀.rIdx = rIdx ∧ msg₀.counter < c₀.index)) := by
   have hRun : ModelRun r₀ ms₁ := hmp.2.1
@@ -147,16 +146,13 @@ set_option maxHeartbeats 400000 in
 theorem skipped_g1_inputs_of_takeSkippedKey_atK
     (interpretation : ExternInterpretation) (hExt : ExternContractsHoldCli interpretation)
     (r₀ : ProtocolSetup) (hwf : ProtocolSetupWF r₀) (S : OpaqueSymbolSemantics) (hS : S = compSemOf interpretation r₀)
-    {who : List Participant}
-    (p : Participant) (recBytes body : HwBytes) (evs acc : List MachineEvent)
+    {who : List Participant} (p : Participant) (recBytes body : HwBytes) (evs acc : List MachineEvent)
     (g : Ghost) (ms₁ : List Move) (rec₀ : RecordRec) (st₀ : TRState) (stateIdx₀ : Nat)
     (r : StateAndMessage) (g_rw : RecvWireGhost) (m : SignalMessage) {addr : Option HwBytes} (remIk : IdentityKey)
     (r2 : RatchetState) (mkGen : MessageKeyGenerator)
     (t₀ pk seed : DY.Bytes) (rIdx srcIdx skIdx : Nat) (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
-    (hmp : MatchedPrefix interpretation r₀ S who g ms₁ (acc ++ evs))
-    (hat : RecvAtFacts interpretation r₀ S g ms₁)
-    (hPkD : SkippedPkDispatchAtKPure interpretation r₀ S g ms₁ (acc ++ evs))
-    (hp_mem : p = r₀.alice ∨ p = r₀.bob)
+    (hmp : MatchedPrefix interpretation r₀ S who g ms₁ (acc ++ evs)) (hat : RecvAtFacts interpretation r₀ S g ms₁)
+    (hPkD : SkippedPkDispatchAtKPure interpretation r₀ S g ms₁ (acc ++ evs)) (hp_mem : p = r₀.alice ∨ p = r₀.bob)
     (hrecBytes₀ : recBytes = DY.Libsignal.Composed.Refinement.recordBytes rec₀)
     (hnorm_eq : normPending rec₀ = normPending (RecvDecStep.sessionToRecordRecPending g_rw.sess))
     (hst₀ : ((PersistentLocalState.getLocalState p stateIdx₀ : Traceful TRState).run (runTraceMoves r₀ ms₁)).1 = some st₀)
@@ -205,8 +201,7 @@ theorem skipped_g1_inputs_of_takeSkippedKey_atK
   obtain ⟨msg₀, hparse₀⟩ := Option.isSome_iff_exists.mp ht₀.2.2.1
   have hrel₀_rec₀ : StateRel interpretation S g st₀ rec₀ := by
     rw [← stateRel_normPending_iff, hnorm_eq, stateRel_normPending_iff, stateRel_sessionToRecordRecPending_iff]; exact hrel₀_sess
-  have hγ_pk : gamma interpretation S g pk = m.senderRatchetKey.bytes.toList :=
-    (List.cons.inj hlink).2
+  have hγ_pk : gamma interpretation S g pk = m.senderRatchetKey.bytes.toList := (List.cons.inj hlink).2
   obtain ⟨_, _, hpq_sess, _, _, hver_sess, _⟩ :=
     TR.PureRecvEval.pqRatchetState_eq_gamma_pending_pure interpretation S g recBytes rec₀ st₀ st₀ g_rw hrecBytes₀ hrel₀_rec₀ hcanon_q rfl
   have hctr₀ : msg₀.counter = UInt32.ofBitVec m.counter := UInt32.ext (((ht₀.2.2.2 msg₀ hparse₀).2.2.2 m htry).2.2.2.1)
@@ -227,8 +222,7 @@ theorem skipped_g1_inputs_of_takeSkippedKey_atK
     rcases mkGen with ⟨sd, ct⟩; dsimp only at hseed_gam hmk_ctr; subst hseed_gam hmk_ctr; rfl
   obtain ⟨hck_mk, hmk_mk, hiv_mk, _⟩ :=
     gamma_trMsgKeys_eq_generateKeys interpretation S g k_own seed m.counter pqrKey hk_own_gam
-  have hDecOk :
-      interpretation aesCbcDecryptSymbol
+  have hDecOk : interpretation aesCbcDecryptSymbol
         [m.ciphertext, gamma interpretation S g (trMsgKeys k_own seed).cipherKey,
          (gamma interpretation S g (trMsgKeys k_own seed).iv).take 16] = some r.message := by
     rw [← hck_mk, ← hiv_mk]
@@ -243,12 +237,9 @@ theorem skipped_g1_inputs_of_takeSkippedKey_atK
     rw [hIkEq.1]; exact hrem_ser.trans hks₀.peerIk_ser
   have hmy_ser : g_rw.sess.state.localIdentity.serialize = gamma interpretation S g st_prov.myIk := by
     rw [hIkEq.2]; exact hloc_ser.trans hks₀.myIk_ser
-  have hwire₀_take : gamma interpretation S g msg₀.wire = body.take (body.length - 8) :=
-    (ht₀.2.2.2 msg₀ hparse₀).1
-  have hm_ser : m.serialized = body :=
-    tryFrom_serialized_eq_slotG2 htry
-  have hMacBytes :
-      body.drop (body.length - 8) =
+  have hwire₀_take : gamma interpretation S g msg₀.wire = body.take (body.length - 8) := (ht₀.2.2.2 msg₀ hparse₀).1
+  have hm_ser : m.serialized = body := tryFrom_serialized_eq_slotG2 htry
+  have hMacBytes : body.drop (body.length - 8) =
         gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st_prov.peerIk st_prov.myIk msg₀.wire) := by
     have hmac_ver : m.verifyMac (cryptoOf' interpretation).F remIk g_rw.sess.state.localIdentity
         (mkGen.generateKeys (cryptoOf' interpretation).F pqrKey).macKey = true :=
@@ -265,8 +256,7 @@ theorem skipped_g1_inputs_of_takeSkippedKey_atK
       st_prov.peerIk st_prov.myIk msg₀.wire remIk g_rw.sess.state.localIdentity
       ((mkGen.generateKeys (cryptoOf' interpretation).F pqrKey).macKey)
       hkey_mk hpeer_ser hmy_ser (body.take (body.length - 8)) hwire₀_take.symm
-  have hDisp :
-      ∃ (t₁ : DY.Bytes) (msg₁ : TRSignalMsg),
+  have hDisp : ∃ (t₁ : DY.Bytes) (msg₁ : TRSignalMsg),
         t₁ ∈ recvRepresentations interpretation r₀ S g ms₁ body ∧ parseTrSignalMsg t₁ = some msg₁ ∧
         msg₁.version = messageVersion ∧ msg₁.ratchetKey = pk ∧ msg₁.counter = msg₀.counter ∧
         body.drop (body.length - 8) = gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st_prov.peerIk st_prov.myIk msg₁.wire) ∧
@@ -285,8 +275,7 @@ theorem skipped_g1_inputs_of_takeSkippedKey_atK
         hNotCol₀ hst_at hst_prov hsinfo_eq hinit_f hc₀ hc₀_rk hc₀_rIdx hlt hk_own hlog
         hIW hγ_pk hMacBytes hPeerK hMyK hDecOk
   obtain ⟨t₁, msg₁, ht₁_rep, hparse₁, hver₁, hrk₁, hctr₁, hMacBytes₁, hDisj⟩ := hDisp
-  exact ⟨t₁, msg₁, st_prov, k_own, hrel₀_rec₀,
-    hRIdxFun, hsk_pre₀'', ht₁_rep, hparse₁, hver₁, hrk₁, hctr₁.trans hctr₀,
+  exact ⟨t₁, msg₁, st_prov, k_own, hrel₀_rec₀, hRIdxFun, hsk_pre₀'', ht₁_rep, hparse₁, hver₁, hrk₁, hctr₁.trans hctr₀,
     hst_prov, hIkEq, hk_own_gam, hMacBytes₁, hPeerK, hMyK, hDecOk, hDisj⟩
 
 set_option maxHeartbeats 400000 in
@@ -298,16 +287,14 @@ theorem recvWireStepWitness_of_skipped_branchK
     (acc : List MachineEvent) (g : Ghost) (ms₁ : List Move) (r : StateAndMessage) (g_rw : RecvWireGhost) (m : SignalMessage)
     (ci : Nat) (rc : ReceiverChain) (ck : ChainKey) (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
     (hmp : MatchedPrefix interpretation r₀ S who g ms₁ acc) (hrsi : PureTRRecordStateInv interpretation r₀ S slots g ms₁ records)
-    (hat : RecvAtFacts interpretation r₀ S g ms₁)
-    (hPkD : SkippedPkDispatchAtKPure interpretation r₀ S g ms₁ acc)
+    (hat : RecvAtFacts interpretation r₀ S g ms₁) (hPkD : SkippedPkDispatchAtKPure interpretation r₀ S g ms₁ acc)
     (hsent : sent = sentBodies acc) (hfit : SrHonestVer.SendsFit acc) (hrec : records p = some recBytes)
     (hpq : PqFromHonest sent body) (t : DY.Bytes) (ht : t ∈ recvRepresentations interpretation r₀ S g ms₁ body)
     (hnocol : ¬ RecvCollision interpretation r₀ S g ms₁ t)
     (hnors : ¬ ReselectCollision interpretation r₀ S g ms₁ t) (hwire : g_rw.wireBytes = wireWhisperTag :: body)
     (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes g_rw.sess) (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
     (hrc : g_rw.sess.state.receiverChains[ci]? = some rc) (hrc_key : rc.senderRatchetKey = m.senderRatchetKey)
-    (hck : rc.chainKey = some ck) (hskip_idx : m.counter < ck.index)
-    (hrecv_spqr : (spqrModelOf interpretation).recv
+    (hck : rc.chainKey = some ck) (hskip_idx : m.counter < ck.index) (hrecv_spqr : (spqrModelOf interpretation).recv
         g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
     (heval : TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
         (Proofs.libsignal.SR.interpW interpretation) (spqrModelOf interpretation) g_rw 0#256 =
@@ -328,8 +315,7 @@ theorem recvWireStepWitness_of_skipped_branchK
     rw [← stateRel_sessionToRecordRecPending_iff, ← stateRel_normPending_iff, ← hnorm_eq, stateRel_normPending_iff]
     exact hrel₀
   have hsk_pre₀_sess : ∀ c ∈ (sessionToRecordRec g_rw.sess).current.receiverChains, ∀ k ∈ c.messageKeys,
-      ∃ pk rIdx srcIdx skIdx seed,
-        (runTraceMoves r₀ ms₁).EventLoggedAt
+      ∃ pk rIdx srcIdx skIdx seed, (runTraceMoves r₀ ms₁).EventLoggedAt
           (TREvent.SkippedKeyStored (st₀.sessionInfo p) pk (UInt32.ofBitVec k.1) seed rIdx srcIdx) skIdx ∧
         (!skippedKeyUsedB (runTraceMoves r₀ ms₁) skIdx) = true ∧
         (!receiverKeyUsedB (runTraceMoves r₀ ms₁) (st₀.sessionInfo p) seed (UInt32.ofBitVec k.1) rIdx) = true ∧
@@ -349,11 +335,9 @@ theorem recvWireStepWitness_of_skipped_branchK
       hwire htry hrc hrc_key hck hskip_idx hnodup_rc hrecv_spqr heval
   obtain ⟨pk, rIdx, srcIdx, skIdx, seed, hlog, hsk_at, hunused, _hru, hseed_gam, hlink, hfind_pk⟩ :=
     extract_skippedKeyStored_of_takeSkippedKey_g1 interpretation r₀ S g ms₁ rfl hsk_pre₀_sess hTake
-  obtain ⟨t₁, msg₁, st_prov, k_own, hrel₀_rec₀,
-      _hRIdxFun, _hsk_pre₀'', ht₁_rep, hparse₁, hver₁, hrk₁, hctr₁,
+  obtain ⟨t₁, msg₁, st_prov, k_own, hrel₀_rec₀, _hRIdxFun, _hsk_pre₀'', ht₁_rep, hparse₁, hver₁, hrk₁, hctr₁,
       _hst_prov, hIkEq, hk_own_gam, hMacBytes₁, hPeerK, hMyK, hDecOk, hDisj⟩ :=
-    skipped_g1_inputs_of_takeSkippedKey_atK interpretation hExt r₀ hwf S hS
-      p recBytes body [] acc g ms₁
+    skipped_g1_inputs_of_takeSkippedKey_atK interpretation hExt r₀ hwf S hS p recBytes body [] acc g ms₁
       rec₀ st₀ stateIdx₀ r g_rw m remIk r2 mkGen t pk seed rIdx srcIdx skIdx newPqrState pqrKey
       hmp_nil hat hPkD_nil hp_mem hrecBytes₀ hnorm_eq hst₀ hcur₀ hrel₀_sess hks₀ ht hnocol hnors hcanon_q
       htry hVer hRem hTake hMac hDec hrecv_spqr
@@ -361,8 +345,7 @@ theorem recvWireStepWitness_of_skipped_branchK
       hlog hseed_gam hlink
   obtain ⟨t_m, msg', pqSalt, ptTerm, spqr', key, spqrMsgIdx, ht_m_rep, hpqSalt_kn, ht_m_kn,
       hparse', hver', hrk', hctr'_msg₁, hspqr_step, _hspqr'_gam, hmac', hdec', ht_m_gam, hpt_gam⟩ :=
-    decryptWitness_of_g1_disj_at interpretation hExt.1
-      r₀ S hS g p stateIdx₀ ms₁ (acc ++ []) sent
+    decryptWitness_of_g1_disj_at interpretation hExt.1 r₀ S hS g p stateIdx₀ ms₁ (acc ++ []) sent
       recBytes body r.message rec₀ st₀ st₀ st_prov g_rw
       t₁ msg₁ m pk seed k_own newPqrState pqrKey
       hmp_nil hfit_nil hsent_nil hrecBytes₀ hrel₀_rec₀ rfl hst₀ hcanon_q hpq htry
@@ -389,13 +372,11 @@ theorem recvWireStepWitness_of_acceptCallBy₂K
     {j : Nat} {p : Participant} {records : Participant → Option HwBytes} {sent accepted : List HwBytes} {opkUsed : Bool}
     {mid acc : List MachineEvent} {rec body : HwBytes} {sm : StateAndMessage}
     (hC : PureRcvAcceptCall interpretation r₀ S who ok j p records sent accepted opkUsed acc mid rec body sm)
-    (g : Ghost) (ms₁ : List Move) (t : DY.Bytes)
-    (hc : CleanBy interpretation r₀ S who ok g ms₁ acc)
+    (g : Ghost) (ms₁ : List Move) (t : DY.Bytes) (hc : CleanBy interpretation r₀ S who ok g ms₁ acc)
     (ht : t ∈ recvRepresentations interpretation r₀ S g ms₁ body)
     (hnocol : ¬ RecvCollision interpretation r₀ S g ms₁ t)
     (hnors : RecvExcuseFree interpretation r₀ S who ok g ms₁ acc (.recv (wireWhisperTag :: body)) (mid ++ [.accept sm.message]) body t)
-    (hfresh : TRRecvFreshAll r₀ ms₁)
-    (hPkDNR : NoRatchetPkDispatchAtSt interpretation r₀ S g ms₁ acc)
+    (hfresh : TRRecvFreshAll r₀ ms₁) (hPkDNR : NoRatchetPkDispatchAtSt interpretation r₀ S g ms₁ acc)
     (hPkDSk : SkippedPkDispatchAtKPure interpretation r₀ S g ms₁ acc)
     (hABS' : G1cAttackerBuiltSeedExcl' interpretation r₀ S g ms₁) :
     RecvWireRawWitness interpretation r₀ S who g ms₁ acc mid p body sm.message := by
@@ -413,8 +394,7 @@ theorem recvWireStepWitness_of_acceptCallBy₂K
   have hrec_p : (fun q => if q = p then some rec else none) p = some rec := by simp
   have hsent : sent = sentBodies acc := (hC.hrel.book hc).1
   have hfit : SrHonestVer.SendsFit acc := hC.hrel.sendsFit
-  have hIW : InstallWitnessTR r₀ (runTraceMoves r₀ ms₁) :=
-    installWitnessTR_of_reachable r₀ ms₁ hc.matched.2.1.2.2.1.1
+  have hIW : InstallWitnessTR r₀ (runTraceMoves r₀ ms₁) := installWitnessTR_of_reachable r₀ ms₁ hc.matched.2.1.2.2.1.1
   have hwho_vis : who[callCount (runVis r₀ ms₁)]? = some p := by
     rw [matchedPrefix_callCount_eq hc.matched, hC.hj]; exact hC.hwho
   rcases hbranch with

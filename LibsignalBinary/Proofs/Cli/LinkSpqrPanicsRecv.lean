@@ -45,9 +45,9 @@ namespace LibsignalBinary.Proofs.Cli.LinkSpqrPanicsRecv
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches SepPersistent
+open AtomSep (AbiSpec AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches SepPersistent
   SepProp StackBelow emp ptsTo ptsToU32 ptsToU64 ptsToUninit ptsTo_nil regsOwn)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec
   freeBlockBudgetSpec_frameX16 freeBlockBudgetSpec_frameX30)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
@@ -260,14 +260,7 @@ theorem chainRecvKeyPhysCost_le_tight {F : ShaCompress} {authKey : List (BitVec 
     ChainOwn block selfPtr .full ch ∗ ptsToUninit sretPtr 0x20 ∗ heap pa sa ∗ abortPre
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem chainRecvKeyPanicSpec_frameX16 (F : ShaCompress) (h : Nat → Nat → SepProp)
-    (b : BitVec 64 → Nat → SepProp) (sr sf : BitVec 64) (ch : Chain) (ep : BitVec 64)
-    (i : BitVec 32) (ap : SepProp) (pa sa sn : Nat) :
-    (chainRecvKeyPanicSpec F h b sr sf ch ep i ap pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem chainRecvKeyPanicSpec_frameX30 (F : ShaCompress) (h : Nat → Nat → SepProp)
-    (b : BitVec 64 → Nat → SepProp) (sr sf : BitVec 64) (ch : Chain) (ep : BitVec 64)
-    (i : BitVec 32) (ap : SepProp) (pa sa sn : Nat) :
-    (chainRecvKeyPanicSpec F h b sr sf ch ep i ap pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainRecvKeyPanicSpec
 
 attribute [local irreducible] spqrHkdfWith
 
@@ -715,7 +708,7 @@ theorem chain_recv_key_panic_loc_ok {onExit : ProcessOutcome → Prop} {pl : Lin
             rw [Nat.add_sub_of_le hprev_le,
               show ptsToUninit prevPtr capP =
                 (ptsTo prevPtr .full ([] : List (BitVec 8)) ∗ ptsToUninit (prevPtr + 0#64) (capP - 0)) by
-                rw [ptsTo_nil, BitVec.add_zero, Nat.sub_zero, Carbon.emp_sepConj]]
+                rw [ptsTo_nil, BitVec.add_zero, Nat.sub_zero, AtomSep.emp_sepConj]]
             exact Reaches.mono_pre (by dsimp only; simp only [hcP0, ite_false]; sep_frame; exact Entails.rfl)
               (hadv_of capP prevPtr ⟨targetLink.recv.ctr, targetLink.recv.next, ⟨[]⟩⟩ pa sa _ rb1c0
                 (by dsimp only; omega) hnext_len (by dsimp only [maxBase, List.length_nil]; omega)

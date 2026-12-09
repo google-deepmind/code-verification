@@ -60,6 +60,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.Coinsplit.Lift.L06
 
+open Symbolic.Swarm.CREF.TR.RecvDec (trDhRatchetState)
+
 cref_open
 
 open CryptoProofLib.Refinement (ExternInterpretation)
@@ -84,28 +86,6 @@ open Symbolic.Swarm.CREF.CliPure.TR.PureRecvEval (pureDrawsCoins)
 open Symbolic.Swarm.CREF.Cli
 open Symbolic.Swarm.Coinsplit.Lift
 
-private theorem binarySessionDecryptOk_tryDecryptW
-    {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
-    {accepted sent : List HwBytes} {records : Participant → Option HwBytes}
-    {me : Participant} {st st' : PqParty} {d_me : DirectorySnapshot}
-    {x : RecordExtras} {g_st : GhostState HwBytes}
-    {w inner_wire out : HwBytes} {inner : SignalMessage} {rc : BitVec 256}
-    (hagree : ModelAgree interp P)
-    (hbin : BinarySessionDecryptOk (interpOfParams interp P) P r accepted sent records me st st'
-      d_me x g_st w inner_wire out inner rc) :
-    let interp' := interpOfParams interp P
-    ∃ (tag : BitVec 8) (w_tl : HwBytes) (msgType : MessageType) (s' : SessionState HwBytes),
-      w = tag :: w_tl ∧
-      RecvMsgBody (.recv w) inner_wire ∧
-      Symbolic.Swarm.CREF.TR.Pure.slots_RecordCanonical_Q
-        Symbolic.Swarm.CREF.TR.Pure.slots_NonEmptyV1Q
-        (encodeRecordUnderExtras (fun _ => x) g_st) (pqSession x g_st) ∧
-      Proofs.libsignal.SR.SessionState.tryDecryptFromRecordW
-        (cryptoOf' interp') (interpW interp') (pureSpqr (spqrModelOf interp'))
-        ((pqxdhSessionParams P).expectedAddrs g_st.party)
-        inner msgType rc (pqSession x g_st).state = (.ok out, s') :=
-  _root_.Symbolic.Swarm.Coinsplit.Lift.L05.binarySessionDecryptOk_tryDecryptW hagree hbin
-
 private theorem pinCoins_keyToBytes32 (rc : BitVec 256) :
     Symbolic.Swarm.CREF.CliPure.RpkCli.pinCoins (some (HMAC.keyToBytes32 rc)) = rc := by
   have hlen : (HMAC.keyToBytes32 rc).length = 32 := by simp [HMAC.keyToBytes32]
@@ -113,70 +93,6 @@ private theorem pinCoins_keyToBytes32 (rc : BitVec 256) :
   dsimp only
   rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
   exact Proofs.libsignal.RngG.CliPure.DecCrypto.bytesToKey32_keyToBytes32 rc
-
-private theorem seed_shape_eq_contradicts_freshAll
-    {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g₁ : Ghost} {ms₁ : List Move}
-    {me : Participant} {stateIdx₀ skIdx rIdx_s srcIdx ts : Nat}
-    {st₀ : _root_.DY.Libsignal.TripleRatchet.TRState}
-    {msg : _root_.DY.Libsignal.TripleRatchet.TRSignalMsg}
-    {seed_ratch seed_s : _root_.DY.Bytes}
-    {c' : _root_.DY.Libsignal.TripleRatchet.RecvChain}
-    (hreach : (runTraceMoves r ms₁).Reachable _root_.DY.Libsignal.Composed.reachability)
-    (hfresh : Symbolic.Swarm.CREF.TR.TRRecvFreshAll r ms₁)
-    (hme : me = r.alice ∨ me = r.bob)
-    (hst₀ : ((_root_.DY.PersistentLocalState.getLocalState me stateIdx₀ :
-        _root_.DY.Traceful _root_.DY.Libsignal.TripleRatchet.TRState).run (runTraceMoves r ms₁)).1 =
-      some st₀)
-    (hcur₀ : _root_.DY.Libsignal.TripleRatchet.isCurrentSnapshot (runTraceMoves r ms₁) stateIdx₀ = true)
-    (hcons : _root_.DY.Libsignal.TripleRatchet.consumeMessageKey
-      (Symbolic.Swarm.CREF.TR.RecvDec.trDhRatchetState st₀ msg.ratchetKey ts).2 msg.counter =
-      some (seed_ratch, c'))
-    (hsk : ((runTraceMoves r ms₁).at? skIdx : Option Symbolic.Swarm.COMPOSED.CompTrace.TREntry) =
-      some ⟨_root_.DY.Libsignal.TripleRatchet.TREvent.SkippedKeyStored
-        (st₀.sessionInfo me) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx⟩)
-    (hsh : (gamma' interp' S g₁ seed_ratch).shape = (gamma' interp' S g₁ seed_s).shape) :
-    False := by
-  have hInv := Symbolic.Swarm.COMPOSED.CompRatchet.compScheduleInv_reachable hreach
-  have hst₀_at : Symbolic.Swarm.COMPOSED.CompTrace.TRStateStoredAt me st₀ stateIdx₀ (runTraceMoves r ms₁) :=
-    Symbolic.Swarm.CREF.TR.FreshSigma.at?_eq_some_of_getLocalState_some hst₀
-  obtain ⟨hpos₀, hpar₀, _, ⟨doneIdx_c, ikm_c, dh₁_c, hs_c, hrk₀, _, _⟩, _⟩ :=
-    hInv.stateOK me st₀ stateIdx₀ hst₀_at
-  let cNew := (Symbolic.Swarm.CREF.TR.RecvDec.trDhRatchetState st₀ msg.ratchetKey ts).2
-  have hcNew_def : cNew =
-      { ratchetKey := msg.ratchetKey
-        chainKey := (_root_.DY.Libsignal.TripleRatchet.createChain st₀.rk msg.ratchetKey st₀.dhs).2
-        index := 0
-        rIdx := st₀.rIdx + 2 } := rfl
-  have hroot_c : Symbolic.Swarm.COMPOSED.CompRatchet.CompChainRootFrom1 dh₁_c ikm_c (st₀.rIdx + 1)
-      (_root_.DY.Libsignal.TripleRatchet.createChain st₀.rk msg.ratchetKey st₀.dhs).2 :=
-    Symbolic.Swarm.COMPOSED.CompRatchet.CompChainRootFrom1.of_step_pos hpos₀ hrk₀ msg.ratchetKey st₀.dhs
-  have hcNew_sched : Symbolic.Swarm.COMPOSED.CompRatchet.CompRecvChainScheduleOK dh₁_c ikm_c
-      st₀.initiator (st₀.rIdx + 2) cNew := by
-    refine ⟨by dsimp [cNew, Symbolic.Swarm.CREF.TR.RecvDec.trDhRatchetState]; omega,
-      by dsimp [cNew, Symbolic.Swarm.CREF.TR.RecvDec.trDhRatchetState]; omega,
-      by dsimp [cNew, Symbolic.Swarm.CREF.TR.RecvDec.trDhRatchetState]; omega,
-      (_root_.DY.Libsignal.TripleRatchet.createChain st₀.rk msg.ratchetKey st₀.dhs).2, hroot_c, rfl⟩
-  obtain ⟨_, _, _, _, _, ck₀_c, hroot_c', _hck_c, hseed_c, _⟩ :=
-    Symbolic.Swarm.COMPOSED.CompRatchet.consumeMessageKey_compSchedule hcNew_sched hcons
-  have hrIdx_cNew : cNew.rIdx - 1 = st₀.rIdx + 1 := rfl
-  rw [hrIdx_cNew] at hroot_c'
-  rw [← DY.Trace.EventLoggedAt_eq_1] at hsk
-  obtain ⟨_hs_pos, _, doneIdx_s, ikm_s, dh₁_s, ck₀_s, hs_s, hroot_s, hseed_s⟩ :=
-    hInv.eventOK (_root_.DY.Libsignal.TripleRatchet.TREvent.SkippedKeyStored
-      (st₀.sessionInfo me) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx) ⟨skIdx, hsk⟩
-  obtain ⟨rfl, rfl⟩ :=
-    Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.compSessionAt_same_sinfo_eq hs_c hs_s
-  have hsh_ck₀ :
-      (gamma' interp' S g₁ ck₀_c).shape = (gamma' interp' S g₁ ck₀_s).shape :=
-    Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.shape_chainKeyAt_inj' interp' S g₁ msg.counter.toNat
-      (Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.shape_kdfCk_snd_inj' interp' S g₁
-        (by rwa [← hseed_c, ← hseed_s]))
-  have hm_eq : st₀.rIdx + 1 = rIdx_s - 1 :=
-    Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep.compChainRootFrom1_depth_eq_of_shape_eq
-      interp' S g₁ hroot_c' hroot_s hsh_ck₀
-  have hrIdx_le : rIdx_s ≤ st₀.rIdx :=
-    (hfresh me stateIdx₀ st₀ hme hst₀ hcur₀).1.2.2.1 _ _ _ _ _ _ hsk
-  omega
 
 private theorem ratchet_mac_of_tryDecryptW
     {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
@@ -187,14 +103,11 @@ private theorem ratchet_mac_of_tryDecryptW
     {expected : Option HwBytes} {msgType : MessageType} {rc : BitVec 256}
     {s' : SessionState HwBytes} {g₁ : Ghost} {ms₁ : List Move} {τ_pre : List MachineEvent}
     {t : _root_.DY.Bytes} {msg : _root_.DY.Libsignal.TripleRatchet.TRSignalMsg}
-    (hext' : ExternContractsHoldCli interp')
-    (hwf : ProtocolSetupWF r)
-    (hS : S = compSemOf interp' r)
+    (hext' : ExternContractsHoldCli interp') (hwf : ProtocolSetupWF r) (hS : S = compSemOf interp' r)
     (hmp : MatchedPrefix interp' r S who g₁ ms₁ τ_pre)
     (hrsi : Symbolic.Swarm.CREF.TR.PureTRRecordStateInv interp' r S slots g₁ ms₁ rec_fn)
     (hrec : rec_fn me = some (encodeRecordUnderExtras (fun _ => x) g_st))
-    (hcan_q : Symbolic.Swarm.CREF.TR.Pure.slots_RecordCanonical_Q
-      Symbolic.Swarm.CREF.TR.Pure.slots_NonEmptyV1Q
+    (hcan_q : Symbolic.Swarm.CREF.TR.Pure.slots_RecordCanonical_Q Symbolic.Swarm.CREF.TR.Pure.slots_NonEmptyV1Q
       (encodeRecordUnderExtras (fun _ => x) g_st) (pqSession x g_st))
     (htry : SignalMessage.tryFrom protoSignalCodec inner_wire = .ok inner)
     (hdraws : pureDrawsCoins (cryptoOf' interp') (pqSession x g_st).state inner.senderRatchetKey = true)
@@ -203,8 +116,7 @@ private theorem ratchet_mac_of_tryDecryptW
       expected inner msgType rc (pqSession x g_st).state = (.ok out, s'))
     (ht : t ∈ recvRepresentations interp' r S g₁ ms₁ inner_wire)
     (hparse : _root_.DY.Libsignal.TripleRatchet.parseTrSignalMsg t = some msg) :
-    ∃ (stateIdx₀ : Nat) (st₀ : _root_.DY.Libsignal.TripleRatchet.TRState)
-      (seed_ratch k_own : _root_.DY.Bytes)
+    ∃ (stateIdx₀ : Nat) (st₀ : _root_.DY.Libsignal.TripleRatchet.TRState) (seed_ratch k_own : _root_.DY.Bytes)
       (c_ratch' : _root_.DY.Libsignal.TripleRatchet.RecvChain),
       ((_root_.DY.PersistentLocalState.getLocalState me stateIdx₀ :
           _root_.DY.Traceful _root_.DY.Libsignal.TripleRatchet.TRState).run (runTraceMoves r ms₁)).1 =
@@ -217,8 +129,7 @@ private theorem ratchet_mac_of_tryDecryptW
       msg.version = _root_.DY.Libsignal.TripleRatchet.messageVersion ∧
       _root_.DY.Libsignal.TripleRatchet.findRecvChain st₀.recv msg.ratchetKey = none ∧
       _root_.DY.X25519.x25519LowOrder msg.ratchetKey = false ∧
-      _root_.DY.Libsignal.TripleRatchet.consumeMessageKey
-        (Symbolic.Swarm.CREF.TR.RecvDec.trDhRatchetState st₀ msg.ratchetKey
+      _root_.DY.Libsignal.TripleRatchet.consumeMessageKey (trDhRatchetState st₀ msg.ratchetKey
           ((runTraceMoves r ms₁).length + 2)).2 msg.counter = some (seed_ratch, c_ratch') ∧
       recvSeed st₀ msg = some seed_ratch ∧
       k_own ∈ ownKeys r (runTraceMoves r ms₁) st₀ msg ∧
@@ -236,8 +147,7 @@ private theorem ratchet_mac_of_tryDecryptW
       g_rw hrecBytes₀ hrel₀ hcan_q rfl
   obtain ⟨hFindNone, _⟩ :=
     TR.PureRecvEval.pureDrawsCoins_cases (cryptoOf' interp') sess.state inner.senderRatchetKey hdraws
-  have hFindNone' :
-      (Proofs.libsignal.RngG.R3.ratchetStateOf (pqSession x g_st).state).findReceiverChainKey
+  have hFindNone' : (Proofs.libsignal.RngG.R3.ratchetStateOf (pqSession x g_st).state).findReceiverChainKey
         inner.senderRatchetKey = .ok none := hFindNone
   obtain ⟨remIk, r2, mkGen, newPqrState, pqrKey, hVer, hRem, hSpqr', _hDec, _hSt', hBr⟩ :=
     Proofs.libsignal.RngG.R3.decryptW_ok_branch hdecW
@@ -251,9 +161,7 @@ private theorem ratchet_mac_of_tryDecryptW
   | ratchet ck ck_adv ck_next r1 r_adv _hFind hDh hNotLt hJump hAdv hNext hSet hMkGen hMac =>
     let rngBytes := HMAC.keyToBytes32 rc
     have hrng_len : rngBytes.length = 32 := by simp [rngBytes, HMAC.keyToBytes32]
-    have hDh' :
-        Mut.exec
-          (RatchetState.dhRatchetStep (cryptoOf' interp') inner.senderRatchetKey
+    have hDh' : Mut.exec (RatchetState.dhRatchetStep (cryptoOf' interp') inner.senderRatchetKey
             (RpkCli.pinCoins (some rngBytes)))
           (Proofs.libsignal.RngG.R3.ratchetStateOf g_rw.sess.state) = (.ok ck, r1) := by
       dsimp [g_rw, promGhost]
@@ -273,20 +181,17 @@ private theorem ratchet_mac_of_tryDecryptW
       TR.SendRetCoins.stateRel_sessionToRecordRec_extract_TR interp' S g' st₀ g_rw.sess hrel₀'
     have hst₀_rci : Symbolic.Swarm.CREF.TR.RecvDecStep.TrStateRkCkIk r st₀ :=
       Symbolic.Swarm.CREF.TR.RecvDecStep.trStateRkCkIk_of_getLocalState hmp'.2.1 hst₀
-    have hRkLen : (gamma interp' S g' st₀.rk).length = 32 :=
-      hst₀_rci.rk_len interp' S g' hwf hmp'.1
+    have hRkLen : (gamma interp' S g' st₀.rk).length = 32 := hst₀_rci.rk_len interp' S g' hwf hmp'.1
     have hCkLens : ∀ c ∈ st₀.recv, (gamma interp' S g' c.chainKey).length = 32 :=
       hst₀_rci.recv_ck_len interp' S g' hwf hmp'.1
     have hTheir' : inner.senderRatchetKey.bytes.toList = gamma interp' S g' msg.ratchetKey :=
       ((ht.2.2.2 msg hparse).2.2.2 inner htry).2.1.symm.trans _hrk_gam.symm
-    have hPkLen : (gamma interp' S g' msg.ratchetKey).length = 32 :=
-      hTheir' ▸ inner.senderRatchetKey.bytes.2
+    have hPkLen : (gamma interp' S g' msg.ratchetKey).length = 32 := hTheir' ▸ inner.senderRatchetKey.bytes.2
     have hTheir : inner.senderRatchetKey = ⟨vec32 (gamma interp' S g' msg.ratchetKey)⟩ := by
       cases hmk : inner.senderRatchetKey with | mk b =>
       have hb : b.toList = (vec32 (gamma interp' S g' msg.ratchetKey)).toList := by
         rw [hmk] at hTheir'
-        exact hTheir'.trans
-          (TR.RecvDecStep.vec32_toList_of_length_eq_tr hPkLen).symm
+        exact hTheir'.trans (TR.RecvDecStep.vec32_toList_of_length_eq_tr hPkLen).symm
       exact congrArg PublicKey.mk (Subtype.ext hb)
     have ht₀' : t ∈ recvRepresentations interp' r S g' ms₁ inner_wire := by
       refine ⟨ht.1, _ht_gam.trans ht.2.1, ht.2.2.1, fun m0 hm0 => ?_⟩
@@ -306,14 +211,12 @@ private theorem ratchet_mac_of_tryDecryptW
         (hspqr' := TR.SendRetCoins.gamma_litOf interp' S g' newPqrState)
         (hFindNone := hFindNone') (hStep := hDh')
         (hNotLt := hNotLt) (hJump := hJump') (hAdv := hAdv) (hNext := hNext) (hSet := hSet)
-    have hcons₀ :
-        _root_.DY.Libsignal.TripleRatchet.consumeMessageKey
-          (Symbolic.Swarm.CREF.TR.RecvDec.trDhRatchetState st₀ msg.ratchetKey ts).2 msg.counter =
+    have hcons₀ : _root_.DY.Libsignal.TripleRatchet.consumeMessageKey
+          (trDhRatchetState st₀ msg.ratchetKey ts).2 msg.counter =
           some (seed, c') := by
       rw [hctr₀]; exact hcons₀_bv
     have hlow₀ : _root_.DY.X25519.x25519LowOrder msg.ratchetKey = false :=
-      TR.RecvDecStep.x25519LowOrder_false_of_dhRatchetStep_ok_tr
-        interp' S g' hceh (hTheir := hTheir') (hDh := hDh')
+      TR.RecvDecStep.x25519LowOrder_false_of_dhRatchetStep_ok_tr interp' S g' hceh (hTheir := hTheir') (hDh := hDh')
     have hst_avail : st₀ ∈ availableStates r (runTraceMoves r ms₁) :=
       Symbolic.Swarm.CREF.TR.RecvHistStep2.mem_availableStates_of_at? r ms₁
         (Symbolic.Swarm.CREF.TR.FreshSigma.at?_eq_some_of_getLocalState_some hst₀)
@@ -327,8 +230,7 @@ private theorem ratchet_mac_of_tryDecryptW
     have hver_sess : g_rw.sess.state.sessionVersion = 4#32 :=
       congrArg _root_.DY.Libsignal.Rust.SessionRec.sessionVersion hrel₀'.2
     have hk_own_gam :=
-      (TR.RecvDecStep.spqrRecv_step_gamma_state_and_key
-        interp' hceh r S hS g' ms₁ inner_wire st₀ g_rw t msg inner
+      (TR.RecvDecStep.spqrRecv_step_gamma_state_and_key interp' hceh r S hS g' ms₁ inner_wire st₀ g_rw t msg inner
         newPqrState pqrKey hpq_sess ht₀' hparse htry hrecv_spqr).2
     have hver₀_nat : msg.version.toNat = inner.messageVersion.toNat :=
       ((ht₀'.2.2.2 msg hparse).2.2.2 inner htry).2.2.2.2
@@ -338,11 +240,9 @@ private theorem ratchet_mac_of_tryDecryptW
       UInt8.ext (hver₀_nat.trans (hVer.symm.trans hver_g))
     have hseed : recvSeed st₀ msg = some seed := by
       unfold recvSeed
-      simp only [hver₀, ↓reduceIte, _root_.DY.Libsignal.TripleRatchet.recvChainFor,
-        hfind₀, hlow₀, Bool.false_eq_true]
-      change Option.map Prod.fst
-        (_root_.DY.Libsignal.TripleRatchet.consumeMessageKey
-          (Symbolic.Swarm.CREF.TR.RecvDec.trDhRatchetState st₀ msg.ratchetKey ts).2 msg.counter) =
+      simp only [hver₀, ↓reduceIte, _root_.DY.Libsignal.TripleRatchet.recvChainFor, hfind₀, hlow₀, Bool.false_eq_true]
+      change Option.map Prod.fst (_root_.DY.Libsignal.TripleRatchet.consumeMessageKey
+          (trDhRatchetState st₀ msg.ratchetKey ts).2 msg.counter) =
         some seed
       rw [hcons₀]; rfl
     have hmkGen_eq : mkGen = ⟨gamma interp' S g' seed, inner.counter⟩ := by
@@ -355,16 +255,14 @@ private theorem ratchet_mac_of_tryDecryptW
     dsimp [g_rw, promGhost, sess] at hrem0
     have hRem' : g_st.session.remoteIdentity = some remIk := hRem
     rw [hRem'] at hrem0; injection hrem0 with hrem_eq; subst hrem_eq
-    have hpeer_ser : remIk.serialize = gamma interp' S g' st₀.peerIk :=
-      hrem_ser.trans hks₀'.peerIk_ser
+    have hpeer_ser : remIk.serialize = gamma interp' S g' st₀.peerIk := hrem_ser.trans hks₀'.peerIk_ser
     have hmy_ser : g_rw.sess.state.localIdentity.serialize = gamma interp' S g' st₀.myIk :=
       hloc_ser.trans hks₀'.myIk_ser
     have hwire₀_take : gamma interp' S g' msg.wire = inner_wire.take (inner_wire.length - 8) :=
       (ht₀'.2.2.2 msg hparse).1
     have hm_ser : inner.serialized = inner_wire :=
       Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.tryFrom_serialized_eq_slotG2 htry
-    have hMacBytes :
-        inner_wire.drop (inner_wire.length - 8) =
+    have hMacBytes : inner_wire.drop (inner_wire.length - 8) =
           gamma interp' S g' (_root_.DY.Libsignal.TripleRatchet.computeMac
             (_root_.DY.Libsignal.TripleRatchet.trMsgKeys k_own seed).macKey
             st₀.peerIk st₀.myIk msg.wire) := by
@@ -384,9 +282,8 @@ private theorem ratchet_mac_of_tryDecryptW
         ((mkGen.generateKeys (cryptoOf' interp').F pqrKey).macKey)
         hkey_mk hpeer_ser hmy_ser (inner_wire.take (inner_wire.length - 8)) hwire₀_take.symm
     have hc_lt : Symbolic.Swarm.CREF.TR.FreshSigma.ChainStampsLt interp' S g₁ ts
-        (Symbolic.Swarm.CREF.TR.RecvDec.trDhRatchetState st₀ msg.ratchetKey ts).2 :=
-      ⟨_hmsg_lt.2.2.1,
-        (Symbolic.Swarm.CREF.TR.FreshSigma.stampsLt_createChain
+        (trDhRatchetState st₀ msg.ratchetKey ts).2 :=
+      ⟨_hmsg_lt.2.2.1, (Symbolic.Swarm.CREF.TR.FreshSigma.stampsLt_createChain
           _hst_lt.2.2.1 _hmsg_lt.2.2.1 _hst_lt.2.2.2.1).2⟩
     have hseed_lt : Symbolic.Swarm.CREF.TR.FreshSigma.StampsLt interp' S g₁ ts seed :=
       (Symbolic.Swarm.CREF.TR.FreshSigma.stampsLt_consumeMessageKey hc_lt hcons₀).1
@@ -396,8 +293,7 @@ private theorem ratchet_mac_of_tryDecryptW
     have hkeys_lt := Symbolic.Swarm.CREF.TR.FreshSigma.stampsLt_trMsgKeys hk_own_lt hseed_lt
     have hmac_term_lt := Symbolic.Swarm.CREF.TR.FreshSigma.stampsLt_computeMac
       hkeys_lt.2.1 _hst_lt.2.1 _hst_lt.1 _hmsg_lt.1
-    have hMacBytes₁ :
-        gamma interp' S g₁ (_root_.DY.Libsignal.TripleRatchet.computeMac
+    have hMacBytes₁ : gamma interp' S g₁ (_root_.DY.Libsignal.TripleRatchet.computeMac
           (_root_.DY.Libsignal.TripleRatchet.trMsgKeys k_own seed).macKey
           st₀.peerIk st₀.myIk msg.wire) = gamma interp' S g₁ msg.mac := by
       rw [← Symbolic.Swarm.CREF.TR.FreshSigma.gamma_updateFreshAt_of_stampsLt
@@ -405,34 +301,6 @@ private theorem ratchet_mac_of_tryDecryptW
           ← hMacBytes, (ht.2.2.2 msg hparse).2.1]
     exact ⟨stateIdx₀, st₀, seed, k_own, c', hst₀, hcur₀, hrel₀_sess, hFindNone,
       hver₀, hfind₀, hlow₀, hcons₀, hseed, hk_own, hMacBytes₁⟩
-
-private theorem movesFrom_invisible_map_attackerSend (ext : List _root_.DY.Bytes)
-    (tr : ExecTrace) :
-    MovesFrom InvisibleNoEffect tr (ext.map .attackerSend) := by
-  induction ext generalizing tr with
-  | nil => trivial
-  | cons u rest ih =>
-    exact ⟨⟨vis_attackerSend_nil u tr, XplSteps.xpl_noEff_attackerSend u tr⟩,
-      ih ((Move.attackerSend u).next tr)⟩
-
-private theorem matchedPrefix_append_map_attackerSend
-    {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {g₁ : Ghost} {ms : List Move} {τ_pre : List MachineEvent}
-    (ext : List _root_.DY.Bytes)
-    (hext_kn : ∀ u ∈ ext, u.AttackerKnows (runTraceMoves r ms))
-    (hmp : MatchedPrefix interp' r S who g₁ ms τ_pre) :
-    MatchedPrefix interp' r S who g₁ (ms ++ ext.map .attackerSend) τ_pre := by
-  induction ext generalizing ms with
-  | nil => simpa using hmp
-  | cons u rest ih =>
-    have hcons : ms ++ (u :: rest).map Move.attackerSend =
-        (ms ++ [.attackerSend u]) ++ rest.map Move.attackerSend := by
-      simp [List.append_assoc]
-    rw [hcons]
-    have hmp₁ := matchedPrefix_attackerSend hmp (hext_kn u List.mem_cons_self)
-    have hle := Symbolic.Swarm.CREF.runTrace_le_append r ms [.attackerSend u]
-    exact ih (fun v hv =>
-      _root_.DY.Bytes.AttackerKnows_le v _ _ hle (hext_kn v (List.mem_cons_of_mem u hv))) hmp₁
 
 private theorem recvCollision_of_skipped_and_ratchet
     {interp' : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
@@ -443,8 +311,7 @@ private theorem recvCollision_of_skipped_and_ratchet
     {msg : _root_.DY.Libsignal.TripleRatchet.TRSignalMsg}
     {c_ratch' : _root_.DY.Libsignal.TripleRatchet.RecvChain}
     (hreach : (runTraceMoves r ms₁).Reachable _root_.DY.Libsignal.Composed.reachability)
-    (hfresh : Symbolic.Swarm.CREF.TR.TRRecvFreshAll r ms₁)
-    (hme : me = r.alice ∨ me = r.bob)
+    (hfresh : Symbolic.Swarm.CREF.TR.TRRecvFreshAll r ms₁) (hme : me = r.alice ∨ me = r.bob)
     (hst₀ : ((_root_.DY.PersistentLocalState.getLocalState me stateIdx₀ :
         _root_.DY.Traceful _root_.DY.Libsignal.TripleRatchet.TRState).run (runTraceMoves r ms₁)).1 =
       some st₀)
@@ -453,16 +320,13 @@ private theorem recvCollision_of_skipped_and_ratchet
     (hver : msg.version = _root_.DY.Libsignal.TripleRatchet.messageVersion)
     (hfind₀ : _root_.DY.Libsignal.TripleRatchet.findRecvChain st₀.recv msg.ratchetKey = none)
     (hlow₀ : _root_.DY.X25519.x25519LowOrder msg.ratchetKey = false)
-    (hcons₀ : _root_.DY.Libsignal.TripleRatchet.consumeMessageKey
-      (Symbolic.Swarm.CREF.TR.RecvDec.trDhRatchetState st₀ msg.ratchetKey
+    (hcons₀ : _root_.DY.Libsignal.TripleRatchet.consumeMessageKey (trDhRatchetState st₀ msg.ratchetKey
         ((runTraceMoves r ms₁).length + 2)).2 msg.counter = some (seed_ratch, c_ratch'))
-    (hseed : recvSeed st₀ msg = some seed_ratch)
-    (hk_own : k_own ∈ ownKeys r (runTraceMoves r ms₁) st₀ msg)
+    (hseed : recvSeed st₀ msg = some seed_ratch) (hk_own : k_own ∈ ownKeys r (runTraceMoves r ms₁) st₀ msg)
     (hMacBytes : gamma interp' S g₁ (_root_.DY.Libsignal.TripleRatchet.computeMac
       (_root_.DY.Libsignal.TripleRatchet.trMsgKeys k_own seed_ratch).macKey
       st₀.peerIk st₀.myIk msg.wire) = gamma interp' S g₁ msg.mac)
-    (hsk : ((runTraceMoves r ms₁).at? skIdx :
-        Option Symbolic.Swarm.COMPOSED.CompTrace.TREntry) =
+    (hsk : ((runTraceMoves r ms₁).at? skIdx : Option Symbolic.Swarm.COMPOSED.CompTrace.TREntry) =
       some ⟨_root_.DY.Libsignal.TripleRatchet.TREvent.SkippedKeyStored
         (st₀.sessionInfo me) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx⟩)
     (hmac_eq : msg.mac = _root_.DY.Libsignal.TripleRatchet.computeMac
@@ -475,18 +339,16 @@ private theorem recvCollision_of_skipped_and_ratchet
       (Symbolic.Swarm.CREF.TR.FreshSigma.at?_eq_some_of_getLocalState_some hst₀)
   by_cases hγ : gamma interp' S g₁ seed_ratch = gamma interp' S g₁ seed_s
   · by_cases hsh : (gamma' interp' S g₁ seed_ratch).shape = (gamma' interp' S g₁ seed_s).shape
-    · exact False.elim (seed_shape_eq_contradicts_freshAll hreach hfresh hme hst₀ hcur₀ hcons₀ hsk hsh)
+    · exact False.elim (L05.skipped_seed_shape_eq_false hreach hfresh hme hst₀ hcur₀ hsk hcons₀ hsh.symm)
     · obtain ⟨ks, ms_, hs_form⟩ := TR.RecvDecStep.a2b_skippedSeed_hmac hreach hsk
       obtain ⟨kc, mc, hc_form⟩ := TR.RecvDecStep.a2b_consume_seed_hmac hcons₀
       exact TR.RecvDecStep.a2b_recvCollision_of_seed_shape_ne interp' r S g₁ ms₁ [] t msg st₀
         hst_av seed_s seed_ratch pqSalt st₀.peerIk st₀.myIk ks ms_ kc mc hparse hmac_eq hseed
         hs_form hc_form hγ hsh
-  · let c_fresh := (Symbolic.Swarm.CREF.TR.RecvDec.trDhRatchetState st₀ msg.ratchetKey
-      ((runTraceMoves r ms₁).length + 2)).2
+  · let c_fresh := (trDhRatchetState st₀ msg.ratchetKey ((runTraceMoves r ms₁).length + 2)).2
     have hrc : _root_.DY.Libsignal.TripleRatchet.recvChainFor st₀.toDRState msg.ratchetKey =
         some (c_fresh, true) := by
-      simp [_root_.DY.Libsignal.TripleRatchet.recvChainFor, hfind₀, hlow₀, c_fresh,
-        Symbolic.Swarm.CREF.TR.RecvDec.trDhRatchetState]
+      simp [_root_.DY.Libsignal.TripleRatchet.recvChainFor, hfind₀, hlow₀, c_fresh, trDhRatchetState]
     have hctx := Stage1Wire.mem_whisperTrials_of_recvChainFor_fresh
       (interpretation := interp') (S := S) (g := g₁) hver hst_av hrc
     have hseed_ctx : (Stage1Wire.chainTrialCtx st₀ (ownKeys r (runTraceMoves r ms₁) st₀ msg)
@@ -516,8 +378,7 @@ private theorem recvCollision_of_skipped_and_ratchet
       rw [hsk]
     have hctx₀ := Stage1Wire.mem_whisperTrials_of_skippedKeyStored
       (interpretation := interp') (S := S) (g := g₁) hver hst_av hfind_sk hsk_lt hget_sk rfl rfl
-    exact Stage1Wire.recvCollision_of_ownSaltMacCollision hparse
-      (Stage1Wire.ownSaltMacCollision_of_cross_seed_term
+    exact Stage1Wire.recvCollision_of_ownSaltMacCollision hparse (Stage1Wire.ownSaltMacCollision_of_cross_seed_term
         hctx hseed_ctx hsalts_ctx hMacCtx hctx₀ rfl hγ hmac_eq rfl)
 
 theorem bridgeC_caseB : BridgeCCaseBSpec := by
@@ -527,8 +388,8 @@ theorem bridgeC_caseB : BridgeCCaseBSpec := by
   by_contra hnocol
   have hext' : ExternContractsHoldCli interp' := externContractsHoldCli_interpOfParams P hext
   obtain ⟨_tag, _w_tl, _msgType, s', _hw_eq, _hrb, hcan_q, hdecW⟩ :=
-    binarySessionDecryptOk_tryDecryptW hagree hbin
-  obtain ⟨hme, _hinvP, hwf_st, hsess, hrec_me, _hlen_rec, _hfrom, htry, _hbranch⟩ := hbin
+    L05.binarySessionDecryptOk_tryDecryptW hagree hbin
+  have ⟨hme, _hinvP, _hwf_st, _hsess, _hrec_me, _hlen_rec, _hfrom, htry, _hbranch⟩ := hbin
   obtain ⟨ext, m, msgIdx, k, pt, g₁, hext_kn, hm_idx, haddr, hσ, hget, hk, hrng_take, hExpl⟩ := hacc
   subst hτ₂
   have hk0 : k = 0 := by
@@ -539,82 +400,17 @@ theorem bridgeC_caseB : BridgeCCaseBSpec := by
   simp only [List.getElem?_cons_zero, Option.some.injEq, MachineEvent.accept.injEq] at hk
   subst hk
   simp only [Nat.zero_add, List.take_succ_cons, List.take_zero] at hExpl
-  let pre := ext.map Move.attackerSend
-  let ms₁ := ms ++ pre
-  have hfr : CBadSigmaFrame g g₁ (runTraceMoves r ms).length :=
-    ⟨fun ts hts len => congrFun (hσ ts hts) len, haddr⟩
-  have hc_by : CleanBy interp' r S who ok g ms τ_pre := hclean
-  have hc₁ : CleanBy interp' r S who ok g₁ ms τ_pre :=
-    cbadG2_cleanBy_transfer hfr hc_by
-  have ht_rep₁_ms : t_rep ∈ recvRepresentations interp' r S g₁ ms inner_wire :=
-    cbadG2_recvRep_of_sigmaFrame hfr hc_by.matched ht_rep
-  have hnc₁_ms : ¬ RecvCollision interp' r S g₁ ms t_rep :=
-    cbadG2_notRecvCollision_of_sigmaFrame hfr hc_by.matched ht_rep.1 hnocol
-  have hnc₁ : ¬ RecvCollision interp' r S g₁ ms₁ t_rep :=
-    not_recvCollision_append_map_attackerSend ext hext_kn hnc₁_ms
-  have ht_rep₁ : t_rep ∈ recvRepresentations interp' r S g₁ ms₁ inner_wire :=
-    ⟨_root_.DY.Bytes.AttackerKnows_le t_rep _ _
-      (Symbolic.Swarm.CREF.runTrace_le_append r ms pre) ht_rep₁_ms.1, ht_rep₁_ms.2⟩
-  have hmp₁ : MatchedPrefix interp' r S who g₁ ms₁ τ_pre :=
-    matchedPrefix_append_map_attackerSend ext hext_kn hc₁.matched
-  have hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms) pre :=
-    movesFrom_invisible_map_attackerSend ext (runTraceMoves r ms)
-  have hq : RpkCli.XplQuiet.QuietExt (runTraceMoves r ms) (runTraceMoves r ms₁) := by
-    dsimp only [ms₁]
-    rw [Symbolic.Swarm.CREF.runTrace_append]
-    exact RpkCli.XplQuiet.quietExt_of_movesFrom _ pre (movesFrom_mono (fun _ _ h => h.2) _ _ hpre)
-  obtain ⟨⟨hrec_at, _hbook_at, _hhist_at, hrole_ms⟩, _hbks⟩ := hcrel.clean g₁ ms hc₁
-  have hrole₁ : RoleSnapshots r (runTraceMoves r ms₁) :=
-    Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_roleSnapshots_of_quietPre hpre hrole_ms
-  have hfresh₀ : Symbolic.Swarm.CREF.TR.TRRecvFreshAll r ms :=
-    Symbolic.Swarm.CREF.trRecvFreshAll_of_matchedPrefix interp' hc₁.matched
-  have hfresh₁ : Symbolic.Swarm.CREF.TR.TRRecvFreshAll r ms₁ :=
-    Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.a2b_trRecvFreshAll_of_quietExt hq hfresh₀
-  let recBytes := encodeRecordUnderExtras (fun _ => x) g_st
-  obtain ⟨_hme_at, _hne_rec, hcrelH_ms⟩ := hrec_at me recBytes hrec_me
-  have hss : SingleSession recBytes :=
-    Symbolic.Swarm.CREF.Cli.Slots.singleSession_encodeRecordX_of_wfPq hwf_st hsess
-  have hcrel_ms : PureCRecRel interp' r S g₁ ms me recBytes :=
-    pureCRecRelH_single hcrelH_ms hss
-  have hcrel_ms₁ : PureCRecRel interp' r S g₁ ms₁ me recBytes :=
-    RpkCli.XplQuiet.quiet_pureCRecRel hq hcrel_ms
-  have hrsi_ex : ∃ slots, Symbolic.Swarm.CREF.TR.PureTRRecordStateInv interp' r S slots g₁ ms₁
-      (fun q => if q = me then some recBytes else none) := by
-    rcases hcrel_ms₁ with hrsi | ⟨hme_alice, hpend⟩
-    · exact ⟨pureTrSlots r, hrsi⟩
-    · exact ⟨Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.pureTrSlotsPend r,
-        Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure.trRecordStateInv_pend_of_aliceInitPending
-          hme_alice hpend⟩
-  obtain ⟨slots, hrsi⟩ := hrsi_ex
+  let ms₁ := ms ++ ext.map Move.attackerSend
+  let blk : List MachineEvent := [.recv w, .accept out]
+  obtain ⟨hnc₁, ht_rep₁, hmp₁, hrole₁, hfresh₁, hreach₁, ⟨slots, hrsi⟩, hmatch_m, hB₁, hparty_eq⟩ :=
+    L05.bridgeC_setup hwho hcrel hclean hbin ht_rep hnocol hext_kn haddr hσ hExpl
   obtain ⟨msg₀, hparse₀⟩ := Option.isSome_iff_exists.mp ht_rep₁.2.2.1
   obtain ⟨stateIdx₀, st₀, seed_ratch, k_own, c_ratch', hst₀, hcur₀, _hrel₀_sess, _hFindNone,
       hver₀, hfind₀, hlow₀, hcons₀, hseed, hk_own, hMacBytes⟩ :=
-    ratchet_mac_of_tryDecryptW (me := me) hext' hwf rfl hmp₁ hrsi (by simp only [↓reduceIte]; rfl) hcan_q htry hdraws hdecW
+    ratchet_mac_of_tryDecryptW (me := me) hext' hwf rfl hmp₁ hrsi (by simp only [↓reduceIte]) hcan_q htry hdraws hdecW
       ht_rep₁ hparse₀
-  let blk : List MachineEvent := [.recv w, .accept out]
-  have hfull_match : List.Forall₂ (EventMatchesEntry interp' r S g₁)
-      (τ_pre ++ blk) (runVis r ms₁ ++ (runMoves [m] (runTraceMoves r ms₁)).2) := by
-    rw [← Symbolic.Swarm.CREF.runVis_append]
-    exact hExpl.1.2.2.2.2.2
-  have hblk_match : List.Forall₂ (EventMatchesEntry interp' r S g₁)
-      blk (runMoves [m] (runTraceMoves r ms₁)).2 :=
-    (xpl_forall₂_append_split hmp₁.2.2.2.2.2.length_eq hfull_match).2
-  have hmatch_m : List.Forall₂ (EventMatchesEntry interp' r S g₁) blk (m.vis (runTraceMoves r ms₁)) := by
-    simpa [runMoves] using hblk_match
-  have hB₁ : XplBlock interp' r S who g₁ ms₁ ([] ++ m :: []) τ_pre blk :=
-    ⟨hmp₁, hExpl.1.2.1, hblk_match⟩
   have hacc_blk : ∃ e ∈ blk, eventKind e = .accept := ⟨.accept out, by simp [blk], rfl⟩
   have hcur_m := Symbolic.Swarm.CREF.TR.rcvCurrentSnapshot_of_xplBlock hB₁ trivial trivial hacc_blk
-  have hparty_eq : ∀ p, m.party? = some p → p = me := by
-    intro p hp
-    have hget_m : (ms₁ ++ [m])[ms₁.length]? = some m := by
-      rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-      rfl
-    have hrf := hExpl.1.2.2.1 ms₁.length m p hget_m hp
-    rw [List.take_left, Symbolic.Swarm.CREF.callCount_eq_callStarts_length hmp₁.2.2.2.2.2, hwho] at hrf
-    exact Option.some.inj hrf.symm
-  have hreach₁ : (runTraceMoves r ms₁).Reachable _root_.DY.Libsignal.Composed.reachability :=
-    b5_modelRun_reachable hmp₁.2.1
   cases m with
   | decrypt p stateIdx msgIdx' pqIdx spqrMsgIdx wrapped =>
     have hp : p = me := hparty_eq p rfl
@@ -651,7 +447,7 @@ theorem bridgeC_caseB : BridgeCCaseBSpec := by
       simpa using hcur_m
     have hacc_vis : ∃ v ∈ (Move.decryptSkipped p stateIdx msgIdx' skIdx pqIdx spqrMsgIdx wrapped).vis
         (runTraceMoves r ms₁), v.kind = .accept := by
-      obtain ⟨v, hv, hev⟩ := xpl_forall₂_mem_left hmatch_m (.accept out) (by simp [blk])
+      obtain ⟨v, hv, hev⟩ := xpl_forall₂_mem_left hmatch_m (.accept out) (by simp)
       exact ⟨v, hv, hev.1.symm⟩
     obtain ⟨st_m, t_m, msg_m, seed_s, rIdx_s, srcIdx, _spqr_m, _key_m, pqSalt, _ptTerm_m,
         hst_m, hmsg_m, hparse_m, _hver_m, hsk, _hunused, _hspqr_m, _hpqSalt_m, hmac_eq,

@@ -37,7 +37,7 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 
@@ -468,4 +468,4 @@ theorem SafeForeverState.to_all_reachable {M : MachineModel} {prefixOk : List M.
     · exact False.elim (M.sem.running_not_terminated _ _ (M.sem.step_running _ _ _ hstep) hterm)
     · exact hnext _ _ hstep
 
-end Carbon
+end AtomSep

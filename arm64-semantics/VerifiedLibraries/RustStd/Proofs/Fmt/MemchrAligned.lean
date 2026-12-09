@@ -30,7 +30,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-- Pure postcondition encoding Rust's `Option<usize>` return in `(x0, x1)`:
     `(1, idx)` for `some idx` and `x0 = 0` for `none`. -/
@@ -51,13 +51,7 @@ open Arm64 Arm64.Process Carbon Carbon.ObjLink
     ⌜memchrOptionPost (Pure.findFirstByte bs (rb.x0.truncate 8)) rb'⌝ ∗
     ptsTo ptr dq bs
 
-@[simp] theorem memchrAlignedSpec_frameX16 (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
-    (memchrAlignedSpec ptr dq bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem memchrAlignedSpec_frameX30 (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
-    (memchrAlignedSpec ptr dq bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames memchrAlignedSpec
 
 /-! ## Pure BitVec & Slice Read Helpers -/
 
@@ -65,8 +59,8 @@ private abbrev memchrAtom : CodeAtom :=
   rNvNtNtCs2kXltWtc1W_4core5slice6memchr14memchr_alignedAtom
 
 private theorem readSlice1_eq_singleton {bs : List (BitVec 8)} {idx : Nat} (h : idx < bs.length) :
-    Carbon.Pure.readSlice bs idx 1 = [bs[idx]'h] := by
-  unfold Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice bs idx 1 = [bs[idx]'h] := by
+  unfold AtomSep.Pure.readSlice
   apply List.ext_getElem
   · simp; omega
   · intro i h1 h2
@@ -76,11 +70,11 @@ private theorem readSlice1_eq_singleton {bs : List (BitVec 8)} {idx : Nat} (h : 
 
 private theorem readSlice16_eq_leBytes64_pair {bs : List (BitVec 8)} {off : Nat}
     (h : off + 16 ≤ bs.length) :
-    Carbon.Pure.readSlice bs off 16 =
+    AtomSep.Pure.readSlice bs off 16 =
       leBytes64 (word64OfBytesLE bs off) ++ leBytes64 (word64OfBytesLE bs (off + 8)) := by
-  unfold Carbon.Pure.readSlice
-  rw [Carbon.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := off) (by omega),
-    Carbon.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := off + 8) (by omega)]
+  unfold AtomSep.Pure.readSlice
+  rw [AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := off) (by omega),
+    AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := off + 8) (by omega)]
   rw [show (16 : Nat) = 8 + 8 by rfl, List.take_add, List.drop_drop]
 
 private theorem and_w0_ff_eq_zext8 (x : BitVec 64) :
@@ -185,7 +179,7 @@ private theorem memchr_tail_loop {onExit : ProcessOutcome → Prop} {pl : LinkPl
     norm_regs
     conv => arg 3; rw [hx0, hx1, hx2, hx8, hx9]
     ptsTo_focus ptr cur 1
-    have hpts1 : ptsTo (ptr + BitVec.ofNat 64 cur) dq (Carbon.Pure.readSlice bs cur 1) =
+    have hpts1 : ptsTo (ptr + BitVec.ofNat 64 cur) dq (AtomSep.Pure.readSlice bs cur 1) =
         ptsTo (ptr + BitVec.ofNat 64 cur) dq [bs[cur]'hcur_lt] := by
       rw [readSlice1_eq_singleton hcur_lt]
     sep_rw [hpts1]
@@ -325,7 +319,7 @@ private theorem memchr_swar_loop {onExit : ProcessOutcome → Prop} {pl : LinkPl
     norm_regs
     conv => arg 3; rw [hx1, hx2, hx8, hx9, hx11, hx12, hx13, hx14]
     ptsTo_focus ptr cur 16
-    have hpts16 : ptsTo (ptr + BitVec.ofNat 64 cur) dq (Carbon.Pure.readSlice bs cur 16) =
+    have hpts16 : ptsTo (ptr + BitVec.ofNat 64 cur) dq (AtomSep.Pure.readSlice bs cur 16) =
         ptsTo (ptr + BitVec.ofNat 64 cur) dq
           (leBytes64 (word64OfBytesLE bs cur) ++ leBytes64 (word64OfBytesLE bs (cur + 8))) := by
       rw [readSlice16_eq_leBytes64_pair hcur16]
@@ -385,7 +379,7 @@ private theorem memchr_swar_loop {onExit : ProcessOutcome → Prop} {pl : LinkPl
     norm_regs
     conv => arg 3; rw [hx1, hx2, hx8, hx9, hx11, hx12, hx13, hx14]
     ptsTo_focus ptr cur 16
-    have hpts16 : ptsTo (ptr + BitVec.ofNat 64 cur) dq (Carbon.Pure.readSlice bs cur 16) =
+    have hpts16 : ptsTo (ptr + BitVec.ofNat 64 cur) dq (AtomSep.Pure.readSlice bs cur 16) =
         ptsTo (ptr + BitVec.ofNat 64 cur) dq
           (leBytes64 (word64OfBytesLE bs cur) ++ leBytes64 (word64OfBytesLE bs (cur + 8))) := by
       rw [readSlice16_eq_leBytes64_pair hcur16]
@@ -519,7 +513,7 @@ private theorem memchr_prefix_loop {onExit : ProcessOutcome → Prop} {pl : Link
     norm_regs
     conv => arg 3; rw [hx0, hx1, hx2, hx8, hx9, hx10]
     ptsTo_focus ptr cur 1
-    have hpts1 : ptsTo (ptr + BitVec.ofNat 64 cur) dq (Carbon.Pure.readSlice bs cur 1) =
+    have hpts1 : ptsTo (ptr + BitVec.ofNat 64 cur) dq (AtomSep.Pure.readSlice bs cur 1) =
         ptsTo (ptr + BitVec.ofNat 64 cur) dq [bs[cur]'hcur_lt] := by
       rw [readSlice1_eq_singleton hcur_lt]
     sep_rw [hpts1]

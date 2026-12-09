@@ -27,7 +27,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 private theorem altStackInstalled_def_at (base : BitVec 64) (auxPairs : List (BitVec 64 × BitVec 64)) :
     altStackInstalled base auxPairs =
@@ -180,23 +180,7 @@ def langStartInternalAtSpec (vg : VaGranularity) (pl : LinkPlacement)
       (stdoutReentrantLockUnlocked pl ∗ stdoutLineWriterCleaned pl ∗ lineWriterPost ∗
         ptsToU32 (stdoutGlobalAddr pl + 56#64) dqOnce 0#32 ∗ postMainRest)
 
-@[simp] theorem langStartInternalAtSpec_frameX16 (vg : VaGranularity) (pl : LinkPlacement)
-    (tp auxvPtr mainDataPtr vtablePtr mainFnAddr argcVal argvVal : BitVec 64) (retCode : BitVec 32)
-    (dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot dqPoison dq1 dq2 : Dfrac)
-    (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64)) (stdinBytes : List (BitVec 8))
-    (e1 e2 : FdEntry) (m d : Nat) (P Q R : SepProp) :
-    (langStartInternalAtSpec vg pl tp auxvPtr mainDataPtr vtablePtr mainFnAddr argcVal argvVal retCode
-      dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot dqPoison dq1 dq2
-      lseFlag thrByte auxPairs stdinBytes e1 e2 m d P Q R).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem langStartInternalAtSpec_frameX30 (vg : VaGranularity) (pl : LinkPlacement)
-    (tp auxvPtr mainDataPtr vtablePtr mainFnAddr argcVal argvVal : BitVec 64) (retCode : BitVec 32)
-    (dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot dqPoison dq1 dq2 : Dfrac)
-    (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64)) (stdinBytes : List (BitVec 8))
-    (e1 e2 : FdEntry) (m d : Nat) (P Q R : SepProp) :
-    (langStartInternalAtSpec vg pl tp auxvPtr mainDataPtr vtablePtr mainFnAddr argcVal argvVal retCode
-      dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot dqPoison dq1 dq2
-      lseFlag thrByte auxPairs stdinBytes e1 e2 m d P Q R).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames langStartInternalAtSpec
 
 /-- `(vg : VaGranularity)` contract for `std::rt::lang_start_internal` when `STDOUT` stays uninitialized (`3#32`). -/
 def langStartInternalUninitAtSpec (vg : VaGranularity) (pl : LinkPlacement)
@@ -212,23 +196,7 @@ def langStartInternalUninitAtSpec (vg : VaGranularity) (pl : LinkPlacement)
       dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison lseFlag thrByte auxPairs
       (ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 0#32 ∗ stdoutInitPost ∗ postMainRest)
 
-@[simp] theorem langStartInternalUninitAtSpec_frameX16 (vg : VaGranularity) (pl : LinkPlacement)
-    (tp auxvPtr mainDataPtr vtablePtr mainFnAddr argcVal argvVal : BitVec 64) (retCode : BitVec 32)
-    (dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2 : Dfrac)
-    (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64)) (stdinBytes : List (BitVec 8))
-    (e1 e2 : FdEntry) (m s : Nat) (P Q R : SepProp) :
-    (langStartInternalUninitAtSpec vg pl tp auxvPtr mainDataPtr vtablePtr mainFnAddr argcVal argvVal retCode
-      dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2
-      lseFlag thrByte auxPairs stdinBytes e1 e2 m s P Q R).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem langStartInternalUninitAtSpec_frameX30 (vg : VaGranularity) (pl : LinkPlacement)
-    (tp auxvPtr mainDataPtr vtablePtr mainFnAddr argcVal argvVal : BitVec 64) (retCode : BitVec 32)
-    (dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2 : Dfrac)
-    (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64)) (stdinBytes : List (BitVec 8))
-    (e1 e2 : FdEntry) (m s : Nat) (P Q R : SepProp) :
-    (langStartInternalUninitAtSpec vg pl tp auxvPtr mainDataPtr vtablePtr mainFnAddr argcVal argvVal retCode
-      dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2
-      lseFlag thrByte auxPairs stdinBytes e1 e2 m s P Q R).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames langStartInternalUninitAtSpec
 
 /-! ## 2. Shared `+0x000 .. +0x394` Prefix (`lang_start_init_reaches_at` + `step_main_blr`) -/
 
@@ -599,11 +567,7 @@ def onceLockStdoutCleanupInitNonnullSpec (pl : LinkPlacement) (dqLse : Dfrac) (l
   post := fun rb _ => ptsToU8 rb.x0 .full 1#8 ∗ ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 0#32 ∗
     ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗ StdoutPayloadDummy pl
 
-@[simp] theorem onceLockStdoutCleanupInitNonnullSpec_frameX16 (pl : LinkPlacement) (dq : Dfrac) (f : BitVec 8) :
-    (onceLockStdoutCleanupInitNonnullSpec pl dq f).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem onceLockStdoutCleanupInitNonnullSpec_frameX30 (pl : LinkPlacement) (dq : Dfrac) (f : BitVec 8) :
-    (onceLockStdoutCleanupInitNonnullSpec pl dq f).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames onceLockStdoutCleanupInitNonnullSpec
 
 private theorem sp_sub64_bounds_at {sp : BitVec 64} (hsp : sp.toNat % 16 = 0) (hbnd : 64 ≤ sp.toNat) :
     (sp - 64#64 + 8#64).toNat % 8 = 0 ∧ (sp - 64#64 + 8#64).toNat + 16 ≤ 2 ^ 64 ∧
@@ -756,13 +720,13 @@ private theorem resolve_stdoutGlobal_off_at (pl : LinkPlacement) (off : Int) :
       stdoutGlobalAddr pl + BitVec.ofInt 64 off := by simp [LinkPlacement.resolveTarget, stdoutGlobalAddr]
 
 private theorem readSlice16_word0_at (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
-  rw [show Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
+  rw [show AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
     List.take_of_length_le (by simp [leBytes64]), word64OfBytesLE_append_leBytes64_zero]
 
 private theorem readSlice16_word8_at (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
-  rw [show Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
+  rw [show AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
     List.take_of_length_le (by simp [leBytes64]), word64OfBytesLE_append_leBytes64_eight]
   exact (List.append_nil (leBytes64 b)) ▸ word64OfBytesLE_append_leBytes64_zero b []
 

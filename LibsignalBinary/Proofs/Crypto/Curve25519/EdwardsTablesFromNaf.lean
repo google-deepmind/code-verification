@@ -33,13 +33,13 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesFromNaf
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac AbiCallOk AbiSpec Entails emp
   ptsTo ptsToUninit ptsToU64 ptsToU128 ptsToUninit_add
   sepConj_assoc sepConj_mono_left sepConj_mono_right sepExists
   bupd_intro
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Common (EdPoint edAdd edSmul edOnCurve)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
 open LibsignalBinary.Generated.Crypto (
@@ -88,6 +88,20 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesFromBase (
 
 attribute [local irreducible]
   Ed51Valid Proj51Valid Completed51Valid ProjNiels51Valid ProjNielsNafTable8 edSmul edOnCurve
+
+local macro (priority := high) "ir_steps_q" : tactic =>
+  `(tactic| (
+    try dsimp only [VDec.IR.wpBlock, List.reverse, List.reverseAux, List.append]
+    repeat (first | ir_step_q | ir_step_mem)
+    try (
+      (first
+        | apply VDec.IR.wpOps_nil_jump_intro
+        | apply VDec.IR.wpOps_nil_condBr_intro
+        | apply VDec.IR.wpOps_nil_ret_intro
+        | apply VDec.IR.wpOps.nil)
+      try dsimp only [VDec.IR.evalPureOp, VDec.IR.evalCond, VDec.IR.envGet, VDec.IR.envGetList,
+        VDec.IR.Val.as64, VDec.IR.Val.as32, VDec.IR.Val.as128, VDec.IR.Val.asFlags,
+        List.reverse, List.reverseAux, List.append])))
 
 private abbrev nafAtom :=
   rNvXs0_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_15NafLookupTable5NtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointEINtNtCs2kXltWtc1W_4core7convert4FromRNtNtB7_7edwards12EdwardsPointE4fromAtom
@@ -179,10 +193,10 @@ private theorem wpOps_call_mul {pl ab argIdxs rest env P R dst pA pB dqA dqB a b
     have hp : dst = dst ∧ pA = pA ∧ pB = pB ∧ Fe51Wide a ∧ Fe51Wide b ∧
         dst.toNat + 40 ≤ 2 ^ 64 ∧ pA.toNat + 40 ≤ 2 ^ 64 ∧ pB.toNat + 40 ≤ 2 ^ 64 :=
       ⟨rfl, rfl, rfl, ha, hb, hdst, hpA, hpB⟩
-    exact Entails.trans (Carbon.pure_sepConj_intro_left hp hent) (by sep_perm)
+    exact Entails.trans (AtomSep.pure_sepConj_intro_left hp hent) (by sep_perm)
   · rw [hargs]; ir_abi_simp; dsimp only [fe51MulSpec]
     refine VDec.IR.wpOps.conseq (by sep_perm) ?_
-    rw [Carbon.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro t
+    rw [AtomSep.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro t
     rw [sepConj_assoc]; apply VDec.IR.wpOps_pure_left; rintro ⟨ht, hfp⟩
     exact VDec.IR.wpOps.conseq (by sep_perm) (hnext t ht hfp)
 
@@ -201,10 +215,10 @@ private theorem wpOps_call_double {pl ab argIdxs rest env P R dst src dqIn p Q k
   · rw [hargs]; ir_abi_simp; dsimp only [projDoubleSpec]
     have hpre : dst = dst ∧ src = src ∧ Proj51Valid p Q ∧ dst.toNat + 160 ≤ 2 ^ 64 ∧ src.toNat + 120 ≤ 2 ^ 64 :=
       ⟨rfl, rfl, hp, hdst, hsrc⟩
-    exact Entails.trans (Carbon.pure_sepConj_intro_left hpre hent) (by sep_perm)
+    exact Entails.trans (AtomSep.pure_sepConj_intro_left hpre hent) (by sep_perm)
   · rw [hargs]; ir_abi_simp; dsimp only [projDoubleSpec]
     refine VDec.IR.wpOps.conseq (by sep_perm) ?_
-    rw [Carbon.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro c
+    rw [AtomSep.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro c
     rw [sepConj_assoc]; apply VDec.IR.wpOps_pure_left; intro hc
     exact VDec.IR.wpOps.conseq (by sep_perm) (hnext c hc)
 
@@ -224,10 +238,10 @@ private theorem wpOps_call_addProj {pl ab argIdxs rest env P R dst sPtr oPtr dqS
     have hpre : dst = dst ∧ sPtr = sPtr ∧ oPtr = oPtr ∧ Ed51Valid p Q ∧ ProjNiels51Valid n Rpt ∧
         dst.toNat + 160 ≤ 2 ^ 64 ∧ sPtr.toNat + 160 ≤ 2 ^ 64 ∧ oPtr.toNat + 160 ≤ 2 ^ 64 :=
       ⟨rfl, rfl, rfl, hp, hn, hdst, hs, ho⟩
-    exact Entails.trans (Carbon.pure_sepConj_intro_left hpre hent) (by sep_perm)
+    exact Entails.trans (AtomSep.pure_sepConj_intro_left hpre hent) (by sep_perm)
   · rw [hargs]; ir_abi_simp; dsimp only [edAddProjNielsSpec]
     refine VDec.IR.wpOps.conseq (by sep_perm) ?_
-    rw [Carbon.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro c
+    rw [AtomSep.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro c
     rw [sepConj_assoc]; apply VDec.IR.wpOps_pure_left; intro hc
     exact VDec.IR.wpOps.conseq (by sep_perm) (hnext c hc)
 
@@ -260,7 +274,7 @@ theorem naf_lookup5_from_atom_ok_ctx {onExit : ProcessOutcome → Prop} {pl : Li
       ctx
       (nafLookup5FromSpec outPtr selfPtr dqSelf pt P) := by
   have hdup : ctx ⊢ ctx ∗ RODataAtomLoaded lanon_77ec82538d828664b8f09b792e1c0ea0_22Atom pl :=
-    Entails.trans (Entails.of_eq (Carbon.pers_dup ctx)) (sepConj_mono_right ctx hro_d2)
+    Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (sepConj_mono_right ctx hro_d2)
   refine AbiCallOk.mono_ctx hdup (AbiCallOk.absorb_pers_ctx ?_)
   have hcallees : VDec.Lift.CalleeAbiEnv onExit nafAtom pl ctx 576
       edwardsNaf5FromMachCFG.symSigs (nafCallees pl) edwardsNaf5FromMachCFG.sretSyms :=
@@ -350,13 +364,13 @@ theorem naf_lookup5_from_atom_ok_ctx {onExit : ProcessOutcome → Prop} {pl : Li
       ptsToUninit (ab 0 + 1720#64) 40 ∗
       ptsToUninit (ab 0 + 1760#64) 16 ∗ ptsToUninit (ab 0 + 1776#64) 16 ∗ ptsToUninit (ab 0 + 1792#64) 16 ∗
       ptsToUninit (ab 0 + 1808#64) 16 ∗ ptsToUninit (ab 0 + 1824#64) 16 ∗
-      ptsToUninit (ab 0 + 1840#64) 32 ∗ ptsToUninit (ab 0 + 1872#64) 8 ∗
+      ptsToUninit (ab 0 + 1840#64) 16 ∗ ptsToUninit (ab 0 + 1856#64) 16 ∗ ptsToUninit (ab 0 + 1872#64) 8 ∗
       ptsToUninit (ab 0 + 1880#64) 40 ∗ ptsToUninit (ab 0 + 1920#64) 16 ∗
       ptsToUninit a8 1280)
   · rw [ptsTo_ed51Bytes_4 a0 dqSelf pt, ptsTo_fe51_u64x5 a0 dqSelf pt.X,
         ptsTo_fe51_u64x5 (a0 + 40#64) dqSelf pt.Y, ptsTo_fe51_u128x2_u64 (a0 + 80#64) dqSelf pt.Z,
         uninit1936_init_split (ab 0), ptsToUninit_120_3x40 (ab 0 + 1600#64),
-        ptsToUninit_80_5x16 (ab 0 + 1760#64)]
+        ptsToUninit_80_5x16 (ab 0 + 1760#64), ptsToUninit_32_2x16 (ab 0 + 1840#64)]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
     rw [ptsToUninit_40_16_16_8 (ab 0 + 1600#64), ptsToUninit_40_16_16_8 (ab 0 + 1640#64),
         ptsToUninit_40_16_16_8 (ab 0 + 1680#64)]
@@ -522,7 +536,7 @@ theorem naf_lookup5_from_atom_ok_ctx {onExit : ProcessOutcome → Prop} {pl : Li
       ptsToUninit (ab 0 + 1440#64) 496 ∗
       ptsTo d2Addr .discarded (fe51Bytes fe51EdD2) ∗
       ptsToUninit a8 1280 ∗ ptsTo a0 dqSelf (ed51Bytes pt))
-    (Carbon.pure_sepConj_intro_left
+    (AtomSep.pure_sepConj_intro_left
       ⟨by simp, by simp, fun j hj => by
         have hj0 : j = 0 := by simp at hj; omega
         subst hj0; simpa [edSmul_one_eq hP] using hn0⟩ Entails.rfl) ?_
@@ -576,12 +590,13 @@ theorem naf_lookup5_from_atom_ok_ctx {onExit : ProcessOutcome → Prop} {pl : Li
       ptsToUninit (ab 0 + BitVec.ofNat 64 (160 * k) + 160#64) 160 ∗
       ptsToUninit (ab 0 + BitVec.ofNat 64 (160 * (ns.length + 1))) (160 * (8 - (ns.length + 1))) ∗
       ptsTo (ab 0 + 1280#64) .full (ed51Bytes pt2) ∗
-      ptsToUninit (ab 0 + 1440#64) 80 ∗ ptsToUninit (ab 0 + 1520#64) 32 ∗
+      ptsToUninit (ab 0 + 1440#64) 80 ∗ ptsToUninit (ab 0 + 1520#64) 16 ∗ ptsToUninit (ab 0 + 1536#64) 16 ∗
       ptsToUninit (ab 0 + 1552#64) 8 ∗ ptsToUninit (ab 0 + 1560#64) 40 ∗
       ptsToUninit (ab 0 + 1600#64) 160 ∗ ptsToUninit (ab 0 + 1760#64) 160 ∗
       ptsToUninit (ab 0 + 1920#64) 16 ∗
       ptsTo d2Addr .discarded (fe51Bytes fe51EdD2) ∗ ptsToUninit a8 1280 ∗ ptsTo a0 dqSelf (ed51Bytes pt))
-  · rw [htab_split, hrem_split, uninit496_loop_split (ab 0)]; sep_perm
+  · rw [htab_split, hrem_split, uninit496_loop_split (ab 0), ptsToUninit_32_2x16 (ab 0 + 1520#64)]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_perm
   ir_steps_q
   -- Call 1: `c = (2·P) + table[k]` into `ab+1760`
   have hk_slot_bnd : (ab 0 + BitVec.ofNat 64 (160 * k)).toNat + 160 ≤ 2 ^ 64 :=
@@ -716,7 +731,7 @@ theorem naf_lookup5_from_atom_ok_ctx {onExit : ProcessOutcome → Prop} {pl : Li
     rw [harg_eq]
     refine VDec.IR.IRReaches.conseq ?_ (ih (ns ++ [nNext]) (by simp; omega))
     simp only [hns'_len]
-    exact Carbon.pure_sepConj_intro_left ⟨by omega, hlt7, by simpa [hns'_len] using hvalid'⟩ Entails.rfl
+    exact AtomSep.pure_sepConj_intro_left ⟨by omega, hlt7, by simpa [hns'_len] using hvalid'⟩ Entails.rfl
   · -- Not taken: `160 * k + 160 = 1120`, so `ns.length = 7` and `(ns ++ [nNext]).length = 8`
     intro hbr
     have hlen7 : ns.length = 7 := by
@@ -753,7 +768,7 @@ theorem naf_lookup5_from_atom_ok_ctx {onExit : ProcessOutcome → Prop} {pl : Li
         simpa [BitVec.add_zero] using this
       rw [h1280]
       exact Entails.trans (by sep_perm)
-        (sepConj_mono_left _ (Carbon.pure_sepConj_intro_left ⟨hlen_tb, hout_bnd, hab1280⟩ Entails.rfl))
+        (sepConj_mono_left _ (AtomSep.pure_sepConj_intro_left ⟨hlen_tb, hout_bnd, hab1280⟩ Entails.rfl))
     · intro r0; ir_abi_simp; dsimp only [memcpyUninitSpec]
       have hb_ab :
           (ptsTo (ab 0) .full (projNielsTableBytes ns8) ∗
@@ -773,12 +788,12 @@ theorem naf_lookup5_from_atom_ok_ctx {onExit : ProcessOutcome → Prop} {pl : Li
             ptsTo (ab 0 + 1280#64) .full (ed51Bytes pt2) ∗ ptsToUninit (ab 0 + 1440#64) 496) ∗
             (ptsTo a8 .full (projNielsTableBytes ns8) ∗ ptsTo a0 dqSelf (ed51Bytes pt))) ?_ ?_
         · sep_cancel
-        · exact Entails.trans (bupd_cons hb_ab (bupd_intro _)) (Carbon.bupd_mono (by sep_perm))
+        · exact Entails.trans (bupd_cons hb_ab (bupd_intro _)) (AtomSep.bupd_mono (by sep_perm))
       · apply VDec.IR.wpOps_nil_ret_intro; ir_abi_simp
         have hex : ptsTo a8 .full (projNielsTableBytes ns8) ⊢
             sepExists fun ns : List ProjNiels51 => ⌜ProjNielsNafTable8 ns P⌝ ∗ ptsTo a8 .full (projNielsTableBytes ns) :=
-          Entails.trans (Carbon.pure_sepConj_intro_left htab8 Entails.rfl)
-            (Carbon.sepExists_intro (fun ns => ⌜ProjNielsNafTable8 ns P⌝ ∗ ptsTo a8 .full (projNielsTableBytes ns)) ns8)
+          Entails.trans (AtomSep.pure_sepConj_intro_left htab8 Entails.rfl)
+            (AtomSep.sepExists_intro (fun ns => ⌜ProjNielsNafTable8 ns P⌝ ∗ ptsTo a8 .full (projNielsTableBytes ns)) ns8)
         exact Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _ hex) (by sep_perm))
 
 /-- Separated-`ctx` `AbiCallOk` contract for `NafLookupTable5<ProjectiveNielsPoint>::from`. -/

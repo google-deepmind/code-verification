@@ -27,9 +27,9 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk CalleeSavedPreserved SepProp SepPersistent Dfrac Entails MachineRegs emp
+open AtomSep (AbiCallOk CalleeSavedPreserved SepProp SepPersistent Dfrac Entails MachineRegs emp
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches sepConj_mono_right)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1 (PolynomialEncoder PolynomialDecoder ProtoAuthenticator
   V1State pbToProtoPolyEncoder pbToProtoPolyDecoder)
 open CryptoVerification.SpqrV1.ProtoRepr (varintLen u32VarintFieldEncodedLen u64VarintFieldEncodedLen
@@ -215,7 +215,7 @@ local macro "prove_bytevec_slice_loop" exitOff:num ","
     refine reaches_congr_regs (r2 := { rb with
         $rPtr:ident := elemPtr + 40#64, $rRem:ident := 1#64, $rAcc:ident := BitVec.ofNat 64 acc,
         $rCur:ident := BitVec.ofNat 64 (acc + (varintLen (BitVec.ofNat 64 v.length) + v.length)), $rTmp:ident := _,
-        pstate := Carbon.subPState (BitVec.ofNat 64 (acc + (varintLen (BitVec.ofNat 64 v.length) + v.length))) (BitVec.ofNat 64 acc) })
+        pstate := AtomSep.subPState (BitVec.ofNat 64 (acc + (varintLen (BitVec.ofNat 64 v.length) + v.length))) (BitVec.ofNat 64 acc) })
       (by simp only [List.length_singleton, loop_acc_step]; try rfl) ?_
     sym_branch hbr_lo
     · exact False.elim (loop_cmp_lo_false (by omega) hbr_lo)
@@ -228,7 +228,7 @@ local macro "prove_bytevec_slice_loop" exitOff:num ","
     refine reaches_congr_regs (r2 := { rb with
         $rPtr:ident := elemPtr + 40#64, $rRem:ident := BitVec.ofNat 64 (vs'.length + 2), $rAcc:ident := BitVec.ofNat 64 acc,
         $rCur:ident := BitVec.ofNat 64 (acc + (varintLen (BitVec.ofNat 64 v.length) + v.length)), $rTmp:ident := _,
-        pstate := Carbon.subPState (BitVec.ofNat 64 (acc + (varintLen (BitVec.ofNat 64 v.length) + v.length))) (BitVec.ofNat 64 acc) })
+        pstate := AtomSep.subPState (BitVec.ofNat 64 (acc + (varintLen (BitVec.ofNat 64 v.length) + v.length))) (BitVec.ofNat 64 acc) })
       (by simp only [List.length_cons, loop_acc_step]; try rfl) ?_
     sym_branch hbr_lo
     · exact False.elim (loop_cmp_lo_false (by omega) hbr_lo)
@@ -240,7 +240,7 @@ local macro "prove_bytevec_slice_loop" exitOff:num ","
               $rCur:ident := BitVec.ofNat 64 (acc + (varintLen (BitVec.ofNat 64 v.length) + v.length)),
               $rTmp:ident := (BitVec.ofNat 64 (Arm64.countLeadingZeros (BitVec.ofNat 64 v.length ||| 1#64)) ^^^ 63#64) +
                 (BitVec.ofNat 64 (Arm64.countLeadingZeros (BitVec.ofNat 64 v.length ||| 1#64)) ^^^ 63#64) <<< 3 + 73#64,
-              pstate := Carbon.subPState (BitVec.ofNat 64 (vs'.length + 2)) 1#64 }
+              pstate := AtomSep.subPState (BitVec.ofNat 64 (vs'.length + 2)) 1#64 }
             (by simp only [List.length_cons] at hlen_lt ⊢; omega) (by omega)
             fun p' r' t' pstate' => reaches_perm_congr (hk p' r' t' pstate')
               (by rw [Nat.add_assoc]; try rfl) (by rw [slice_cons elemPtr]; sep_perm))
@@ -514,7 +514,7 @@ local macro "step_uc_auth_some_to_b0" atom:ident "," authPtr:term : tactic => `(
           (ctx ∗ regsOwn { rb with
             x8 := BitVec.ofNat 64 (u64VarintFieldEncodedLen m.epoch), x9 := BitVec.ofNat 64 a.macKey.length,
             x10 := BitVec.ofNat 64 (bytesFieldEncodedLen a.rootKey), x11 := y11, x29 := rb.sp - 16#64, sp := rb.sp - 16#64,
-            pstate := Carbon.addPState (BitVec.ofNat 64 cap) 1#64 } ∗ authFrame) retPost by
+            pstate := AtomSep.addPState (BitVec.ofNat 64 cap) 1#64 } ∗ authFrame) retPost by
         sym_branch hbr_rk
         · exact reaches_congr_regs (by (conv_lhs => rw [bytes_field_zero (by omega) hbr_rk]); try rfl) (h60 rb.x11)
         · sym_steps; exact reaches_congr_regs (by rw [bytes_field_nonzero hbr_rk]; try rfl) (h60 _)
@@ -523,7 +523,7 @@ local macro "step_uc_auth_some_to_b0" atom:ident "," authPtr:term : tactic => `(
           (ctx ∗ regsOwn { rb with
             x8 := BitVec.ofNat 64 (u64VarintFieldEncodedLen m.epoch), x9 := BitVec.ofNat 64 (bytesFieldEncodedLen a.macKey),
             x10 := BitVec.ofNat 64 (bytesFieldEncodedLen a.rootKey), x11 := y11, x29 := rb.sp - 16#64, sp := rb.sp - 16#64,
-            pstate := Carbon.addPState (BitVec.ofNat 64 cap) 1#64 } ∗ authFrame) retPost by
+            pstate := AtomSep.addPState (BitVec.ofNat 64 cap) 1#64 } ∗ authFrame) retPost by
         sym_branch hbr_mk
         · exact reaches_congr_regs (by (conv_lhs => rw [bytes_field_zero (by omega) hbr_mk]); try rfl) (h80 y11_0)
         · sym_steps to 0x80; exact reaches_congr_regs (by rw [bytes_field_nonzero hbr_mk]; try rfl) (h80 _)

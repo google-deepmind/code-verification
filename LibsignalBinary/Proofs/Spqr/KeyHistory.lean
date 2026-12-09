@@ -38,15 +38,15 @@ namespace LibsignalBinary.Proofs.Spqr.KeyHistory
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails
   ptsTo ptsToU32 ptsToU64 ptsToUninit Reaches
   sepConj_assoc sepConj_mono_left sepConj_mono_right
   pure_sepConj_elim_left pure_sepConj_intro_left
   pers_dup ptsTo_append
 )
-open Carbon.Pure (leBytes128_word128OfBytesLE)
-open Carbon.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.Pure (leBytes128_word128OfBytesLE)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (rustDeallocSym)
@@ -203,21 +203,7 @@ theorem nextKeyInternal_eq_ok (F : ShaState → List (BitVec 8) → ShaState)
     ptsTo (outPairPtr + 4#64) .full outKey ∗
     heap (physAvail - mallocPhysCost 35) (slotsAvail - mallocSlotsCost 35)
 
-theorem nextKeyInternalSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (outPairPtr nextBufPtr ctrPtr : BitVec 64)
-    (next : List (BitVec 8)) (ctr : BitVec 32)
-    (physAvail slotsAvail concatStackNeed hkdfStackNeed freeStackNeed : Nat) :
-    (nextKeyInternalSpec F heap outPairPtr nextBufPtr ctrPtr next ctr
-      physAvail slotsAvail concatStackNeed hkdfStackNeed freeStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem nextKeyInternalSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (outPairPtr nextBufPtr ctrPtr : BitVec 64)
-    (next : List (BitVec 8)) (ctr : BitVec 32)
-    (physAvail slotsAvail concatStackNeed hkdfStackNeed freeStackNeed : Nat) :
-    (nextKeyInternalSpec F heap outPairPtr nextBufPtr ctrPtr next ctr
-      physAvail slotsAvail concatStackNeed hkdfStackNeed freeStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames nextKeyInternalSpec
 
 /-- Parametric 2-slice `concat` contract charging fixed `(costP, costS)` against `heap`. -/
 @[expose] def sliceConcat2BudgetSpec (heap : Nat → Nat → SepProp)
@@ -247,21 +233,7 @@ theorem nextKeyInternalSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaSt
     ptsTo p0 dq0 bs0 ∗ ptsTo p1 dq1 bs1 ∗
     heap (pa - costP) (sa - costS)
 
-theorem sliceConcat2BudgetSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (costP costS : Nat)
-    (dq0 dq1 : Dfrac) (outVecPtr slicesPtr p0 p1 : BitVec 64)
-    (bs0 bs1 : List (BitVec 8)) (pa sa stackNeed : Nat) :
-    (sliceConcat2BudgetSpec heap block costP costS dq0 dq1 outVecPtr slicesPtr p0 p1
-      bs0 bs1 pa sa stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sliceConcat2BudgetSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (costP costS : Nat)
-    (dq0 dq1 : Dfrac) (outVecPtr slicesPtr p0 p1 : BitVec 64)
-    (bs0 bs1 : List (BitVec 8)) (pa sa stackNeed : Nat) :
-    (sliceConcat2BudgetSpec heap block costP costS dq0 dq1 outVecPtr slicesPtr p0 p1
-      bs0 bs1 pa sa stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sliceConcat2BudgetSpec
 
 /-- Parametric `AbiSpec` for `ChainEpochDirection::next_key_internal` (`rfl`-equal to both
 `nextKeyInternalSpec` and `PoolAlloc2a.nextKeyInternalPoolSpec`). -/
@@ -297,21 +269,7 @@ theorem sliceConcat2BudgetSpec_frameX30 (heap : Nat → Nat → SepProp)
     ptsTo (outPairPtr + 4#64) .full outKey ∗
     heap (physAvail - costP) (slotsAvail - costS)
 
-theorem nextKeyInternalUnifiedSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (costP costS : Nat) (outPairPtr nextBufPtr ctrPtr : BitVec 64)
-    (next : List (BitVec 8)) (ctr : BitVec 32)
-    (physAvail slotsAvail concatStackNeed hkdfStackNeed freeStackNeed : Nat) :
-    (nextKeyInternalUnifiedSpec F heap costP costS outPairPtr nextBufPtr ctrPtr next ctr
-      physAvail slotsAvail concatStackNeed hkdfStackNeed freeStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem nextKeyInternalUnifiedSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (costP costS : Nat) (outPairPtr nextBufPtr ctrPtr : BitVec 64)
-    (next : List (BitVec 8)) (ctr : BitVec 32)
-    (physAvail slotsAvail concatStackNeed hkdfStackNeed freeStackNeed : Nat) :
-    (nextKeyInternalUnifiedSpec F heap costP costS outPairPtr nextBufPtr ctrPtr next ctr
-      physAvail slotsAvail concatStackNeed hkdfStackNeed freeStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames nextKeyInternalUnifiedSpec
 
 section NextKeyInternalProof
 attribute [local irreducible] spqrHkdfWith
@@ -364,22 +322,22 @@ theorem next_key_internal_unified_atom_ok {onExit : ProcessOutcome → Prop} {pl
     ⟨hx0, hx1, hx2, hx3, hnext_len, hctr_ne, hout_bnd, hnext_bnd, hctr_bnd, hphys, hslots⟩
   subst hx0 hx1 hx3
   have hrb0 : rb0 = { rb0 with x2 := 32#64 } := by cases rb0; subst hx2; rfl
-  conv in Carbon.regsOwn _ => rw [hrb0]
+  conv in AtomSep.regsOwn _ => rw [hrb0]
   refine reaches_with_rodata chainNextInfoAtom hro_info fun hinfo_bnd => ?_
   refine reaches_with_rodata cst32Off0Atom
-    (Entails.trans (Carbon.sepConj_elim_left _ _) hro_cst32) fun hcst32_bnd => ?_
+    (Entails.trans (AtomSep.sepConj_elim_left _ _) hro_cst32) fun hcst32_bnd => ?_
   rw [chainNextInfoAtom_bytes, cst32Off0Atom_bytes]
   have hcode' :
       ((ctx ∗ ptsTo (pl.atomAddr chainNextInfoAtom.id) .discarded chainNextInfo) ∗
         ptsTo (pl.atomAddr cst32Off0Atom.id) .discarded (List.replicate 32 0#8)) ⊢
         CodeAtomLoaded nextKeyInternalAtom pl :=
-    Entails.trans (Carbon.sepConj_elim_left _ _)
-      (Entails.trans (Carbon.sepConj_elim_left _ _) hcode)
+    Entails.trans (AtomSep.sepConj_elim_left _ _)
+      (Entails.trans (AtomSep.sepConj_elim_left _ _) hcode)
   have hcode_ra :
       (ctx ∗ ptsTo (pl.atomAddr chainNextInfoAtom.id) .discarded chainNextInfo ∗
         ptsTo (pl.atomAddr cst32Off0Atom.id) .discarded (List.replicate 32 0#8)) ⊢
         CodeAtomLoaded nextKeyInternalAtom pl :=
-    Entails.trans (Carbon.sepConj_elim_left _ _) hcode
+    Entails.trans (AtomSep.sepConj_elim_left _ _) hcode
   have hcmn_false : (ctr + BitVec.truncate 32 1#64 == 0#32) = false :=
     add_one_32_beq_zero_false hctr_ne
   sym_stack_alloc 176
@@ -459,21 +417,21 @@ theorem next_key_internal_unified_atom_ok {onExit : ProcessOutcome → Prop} {pl
       show rb0.sp - 176#64 + 88#64 + 8#64 = rb0.sp - 176#64 + 96#64 by bv_omega,
       show rb0.sp - 176#64 + 88#64 + 16#64 = rb0.sp - 176#64 + 104#64 by bv_omega,
       show rb0.sp - 176#64 + 88#64 + 24#64 = rb0.sp - 176#64 + 112#64 by bv_omega]
-  have hdo_slices : ∀ {C P R : SepProp} {r : Carbon.MachineRegs}
+  have hdo_slices : ∀ {C P R : SepProp} {r : AtomSep.MachineRegs}
         {pc : BitVec 64} {post : BitVec 64 → SepProp},
       (P ⊢ (ptsTo (rb0.sp - 176#64 + 88#64) .full
           (leBytes64 (rb0.sp - 176#64 + 124#64) ++ leBytes64 4#64) ∗
         ptsTo (rb0.sp - 176#64 + 104#64) .full
           (leBytes64 (pl.atomAddr chainNextInfoAtom.id) ++ leBytes64 31#64)) ∗ R) →
       Reaches onExit pc
-        (C ∗ Carbon.regsOwn r ∗
+        (C ∗ AtomSep.regsOwn r ∗
           (ptsToU64 (rb0.sp - 176#64 + 88#64) .full (rb0.sp - 176#64 + 124#64) ∗
             ptsToU64 (rb0.sp - 176#64 + 96#64) .full
               (BitVec.ofNat 64 (toBEBytes 4 (ctr + 1#32)).length) ∗
             ptsToU64 (rb0.sp - 176#64 + 104#64) .full (pl.atomAddr chainNextInfoAtom.id) ∗
             ptsToU64 (rb0.sp - 176#64 + 112#64) .full
               (BitVec.ofNat 64 chainNextInfo.length)) ∗ R) post →
-      Reaches onExit pc (C ∗ Carbon.regsOwn r ∗ P) post := fun hp hk =>
+      Reaches onExit pc (C ∗ AtomSep.regsOwn r ∗ P) post := fun hp hk =>
     LibsignalBinary.Proofs.Spqr.Defs.reaches_perm_from_2nd hk
       (Entails.trans hp (by rw [hslices_perm]; exact Entails.rfl))
   refine hdo_slices (by sep_frame; exact Entails.rfl) ?_
@@ -497,7 +455,7 @@ theorem next_key_internal_unified_atom_ok {onExit : ProcessOutcome → Prop} {pl
   have hrbA0 : rbA0 = { rbA0 with
       x3 := BitVec.ofNat 64 next.length } := by
     rw [hnext_len]; rfl
-  conv in Carbon.regsOwn _ =>
+  conv in AtomSep.regsOwn _ =>
     rw [hrbA0]
     dsimp only [rbA0]
   have hspF_toNat' : (rb0.sp - 176#64).toNat = rb0.sp.toNat - 176 := hspF_toNat

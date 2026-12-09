@@ -24,7 +24,7 @@ public import LibsignalBinary.Proofs.Spqr.ChainNewPure -- proof-setup: allow-pub
 public import LibsignalBinary.Proofs.Spqr.ChainAddEpochPure -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ChainSendPure -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ChainRecvKeyPure -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Common.CarbonHoareBase
+import LibsignalBinary.Proofs.Common.AtomSepHoareBase
 meta import LibsignalBinary.Proofs.Spqr.ChainNewPure
 
 /-!
@@ -42,12 +42,12 @@ namespace LibsignalBinary.Proofs.Spqr.ChainRecvKeyReserve
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Entails ReachesAt
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn ptsTo_nil
 )
-open Carbon.Pure (leBytes64_length leBytes128_length)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.Pure (leBytes64_length leBytes128_length)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund
@@ -74,7 +74,7 @@ open LibsignalBinary.Proofs.Spqr.ChainDefs (
 open LibsignalBinary.Proofs.Spqr.KeyHistoryDrop (
   reachesAt_done reaches_forget_ptsTo reaches_merge_uninit
 )
-open LibsignalBinary.Proofs.Common.CarbonHoareBase (
+open LibsignalBinary.Proofs.Common.AtomSepHoareBase (
   UninitSegments listNatSum ptsToUninit_eq_segments
 )
 open LibsignalBinary.Proofs.Spqr.KeyHistoryGrow (
@@ -91,8 +91,8 @@ open LibsignalBinary.Proofs.Spqr.ChainRecvKeyPure (
 
 /-- Preserves `x26, x27, x28` and `d8..d15` across `Chain::recv_key` (whose stack frame saves
 `x19..x25, x29, x30` and never touches `x26..x28`). -/
-abbrev RecvCsPreserved (rb0 rb : Carbon.MachineRegs) : Prop :=
-  Carbon.CalleeSavedPreserved rb0
+abbrev RecvCsPreserved (rb0 rb : AtomSep.MachineRegs) : Prop :=
+  AtomSep.CalleeSavedPreserved rb0
     { rb0 with x26 := rb.x26, x27 := rb.x27, x28 := rb.x28, simd := rb.simd }
 
 macro "by_recv_cs" : tactic => `(tactic| (
@@ -104,10 +104,10 @@ macro "by_recv_cs" : tactic => `(tactic| (
           if !ldecl.isImplementationDetail then
             let ty := (← Lean.Meta.whnf (← Lean.instantiateMVars ldecl.type)).cleanupAnnotations
             if ldecl.hasValue then
-              if !ty.isConstOf ``Carbon.MachineRegs then
+              if !ty.isConstOf ``AtomSep.MachineRegs then
                 toClear := toClear.push ldecl.fvarId
             else
-              if !ty.isAppOfArity ``Carbon.CalleeSavedPreserved 2 then
+              if !ty.isAppOfArity ``AtomSep.CalleeSavedPreserved 2 then
                 toClear := toClear.push ldecl.fvarId
       mvarId.tryClearMany toClear
   refine {
@@ -116,7 +116,7 @@ macro "by_recv_cs" : tactic => `(tactic| (
     d12_eq := ?_, d13_eq := ?_, d14_eq := ?_, d15_eq := ?_
   }
   all_goals (
-    repeat (cases ‹Carbon.CalleeSavedPreserved _ _›)
+    repeat (cases ‹AtomSep.CalleeSavedPreserved _ _›)
     dsimp +zetaDelta only at *
     simp_all +zetaDelta only [])))
 
@@ -170,7 +170,7 @@ theorem recv_prev_reserve4_unified {onExit : ProcessOutcome → Prop} {pl : Link
     (spF sretPtr linkPtr prevPtr0 : BitVec 64) (cap0 maxBase maxCap paIn saIn sb : Nat)
     (paOut saOut : Nat → Nat)
     (prevBs : List (BitVec 8)) (ctr' idx maxOoo : BitVec 32)
-    (rb0 rb : Carbon.MachineRegs)
+    (rb0 rb : AtomSep.MachineRegs)
     (hsp_al : spF.toNat % 16 = 0)
     (hsp_bnd : spF.toNat + 0x30 ≤ 2 ^ 64)
     (hsb_al : 112 + allocStackNeed ≤ sb)
@@ -198,7 +198,7 @@ theorem recv_prev_reserve4_unified {onExit : ProcessOutcome → Prop} {pl : Link
     ReachesAt onExit
       (pl.atomAddr chainRecvKeyAtom.id + 0x1f0#64)
       (pl.atomAddr chainRecvKeyAtom.id + 0x208#64)
-      (ctx ∗ regsOwn rb ∗ Carbon.StackBelow spF sb ∗
+      (ctx ∗ regsOwn rb ∗ AtomSep.StackBelow spF sb ∗
         ptsToU32 (spF + 8#64) .full ctr' ∗
         ptsToU64 (linkPtr + 0x50#64) .full (BitVec.ofNat 64 cap0) ∗
         ptsToU64 (linkPtr + 0x58#64) .full prevPtr0 ∗
@@ -208,7 +208,7 @@ theorem recv_prev_reserve4_unified {onExit : ProcessOutcome → Prop} {pl : Link
            ptsToUninit (prevPtr0 + BitVec.ofNat 64 prevBs.length) (cap0 - prevBs.length) ∗
            block prevPtr0 cap0) ∗
         heap paIn saIn)
-      (∃ₛ (cap1 : Nat) (prevPtr1 : BitVec 64) (rb1 : Carbon.MachineRegs),
+      (∃ₛ (cap1 : Nat) (prevPtr1 : BitVec 64) (rb1 : AtomSep.MachineRegs),
         ⌜prevBs.length + 4 ≤ cap1 ∧ cap1 < 2 ^ 63 ∧ prevPtr1 ≠ 0#64 ∧
           prevPtr1.toNat + cap1 ≤ 2 ^ 64 ∧
           rb1.sp = spF ∧ rb1.x29 = spF + 0x30#64 ∧
@@ -219,7 +219,7 @@ theorem recv_prev_reserve4_unified {onExit : ProcessOutcome → Prop} {pl : Link
           rb1.x23 = BitVec.zeroExtend 64 maxOoo ∧ rb1.x24 = spF + 8#64 ∧
           rb1.x25 = BitVec.zeroExtend 64 ctr' ∧
           RecvCsPreserved rb0 rb1⌝ ∗
-        ctx ∗ regsOwn rb1 ∗ Carbon.StackBelow spF sb ∗
+        ctx ∗ regsOwn rb1 ∗ AtomSep.StackBelow spF sb ∗
         ptsToU32 (spF + 8#64) .full ctr' ∗
         ptsToU64 (linkPtr + 0x50#64) .full (BitVec.ofNat 64 cap1) ∗
         ptsToU64 (linkPtr + 0x58#64) .full prevPtr1 ∗
@@ -329,7 +329,7 @@ theorem recv_prev_reserve4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         (rdlReallocGrowSpec m.Heap m.Block oldPtr bs oldReq pa sa reallocStackNeed))
     (spF sretPtr linkPtr prevPtr0 : BitVec 64) (cap0 maxBase maxCap pa sa sb : Nat)
     (prevBs : List (BitVec 8)) (ctr' idx maxOoo : BitVec 32)
-    (rb0 rb : Carbon.MachineRegs)
+    (rb0 rb : AtomSep.MachineRegs)
     (hsp_al : spF.toNat % 16 = 0)
     (hsp_bnd : spF.toNat + 0x30 ≤ 2 ^ 64)
     (hsb_al : 112 + allocStackNeed ≤ sb)
@@ -349,7 +349,7 @@ theorem recv_prev_reserve4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     ReachesAt onExit
       (pl.atomAddr chainRecvKeyAtom.id + 0x1f0#64)
       (pl.atomAddr chainRecvKeyAtom.id + 0x208#64)
-      (ctx ∗ regsOwn rb ∗ Carbon.StackBelow spF sb ∗
+      (ctx ∗ regsOwn rb ∗ AtomSep.StackBelow spF sb ∗
         ptsToU32 (spF + 8#64) .full ctr' ∗
         ptsToU64 (linkPtr + 0x50#64) .full (BitVec.ofNat 64 cap0) ∗
         ptsToU64 (linkPtr + 0x58#64) .full prevPtr0 ∗
@@ -359,7 +359,7 @@ theorem recv_prev_reserve4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
            ptsToUninit (prevPtr0 + BitVec.ofNat 64 prevBs.length) (cap0 - prevBs.length) ∗
            m.Block prevPtr0 cap0) ∗
         m.Heap pa sa)
-      (∃ₛ (cap1 : Nat) (prevPtr1 : BitVec 64) (rb1 : Carbon.MachineRegs),
+      (∃ₛ (cap1 : Nat) (prevPtr1 : BitVec 64) (rb1 : AtomSep.MachineRegs),
         ⌜prevBs.length + 4 ≤ cap1 ∧ cap1 < 2 ^ 63 ∧ prevPtr1 ≠ 0#64 ∧
           prevPtr1.toNat + cap1 ≤ 2 ^ 64 ∧
           rb1.sp = spF ∧ rb1.x29 = spF + 0x30#64 ∧
@@ -370,7 +370,7 @@ theorem recv_prev_reserve4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
           rb1.x23 = BitVec.zeroExtend 64 maxOoo ∧ rb1.x24 = spF + 8#64 ∧
           rb1.x25 = BitVec.zeroExtend 64 ctr' ∧
           RecvCsPreserved rb0 rb1⌝ ∗
-        ctx ∗ regsOwn rb1 ∗ Carbon.StackBelow spF sb ∗
+        ctx ∗ regsOwn rb1 ∗ AtomSep.StackBelow spF sb ∗
         ptsToU32 (spF + 8#64) .full ctr' ∗
         ptsToU64 (linkPtr + 0x50#64) .full (BitVec.ofNat 64 cap1) ∗
         ptsToU64 (linkPtr + 0x58#64) .full prevPtr1 ∗
@@ -416,7 +416,7 @@ theorem recv_prev_write4_reserve32_unified {onExit : ProcessOutcome → Prop} {p
     (spF sretPtr linkPtr prevPtr1 : BitVec 64) (cap1 maxBase maxCap paIn saIn sb : Nat)
     (paOut saOut : Nat → Nat)
     (prevBs : List (BitVec 8)) (ctr' idx maxOoo : BitVec 32)
-    (rb0 rb1 : Carbon.MachineRegs)
+    (rb0 rb1 : AtomSep.MachineRegs)
     (hsp_al : spF.toNat % 16 = 0)
     (hsb_re : 112 + reallocStackNeed ≤ sb)
     (hlink_bnd : linkPtr.toNat + 0x70 ≤ 2 ^ 64)
@@ -441,7 +441,7 @@ theorem recv_prev_write4_reserve32_unified {onExit : ProcessOutcome → Prop} {p
     ReachesAt onExit
       (pl.atomAddr chainRecvKeyAtom.id + 0x208#64)
       (pl.atomAddr chainRecvKeyAtom.id + 0x198#64)
-      (ctx ∗ regsOwn rb1 ∗ Carbon.StackBelow spF sb ∗
+      (ctx ∗ regsOwn rb1 ∗ AtomSep.StackBelow spF sb ∗
         ptsToU64 (linkPtr + 0x50#64) .full (BitVec.ofNat 64 cap1) ∗
         ptsToU64 (linkPtr + 0x58#64) .full prevPtr1 ∗
         ptsToU64 (linkPtr + 0x60#64) .full (BitVec.ofNat 64 prevBs.length) ∗
@@ -449,7 +449,7 @@ theorem recv_prev_write4_reserve32_unified {onExit : ProcessOutcome → Prop} {p
         ptsToUninit (prevPtr1 + BitVec.ofNat 64 prevBs.length) (cap1 - prevBs.length) ∗
         block prevPtr1 cap1 ∗
         heap paIn saIn)
-      (∃ₛ (cap2 : Nat) (prevPtr2 : BitVec 64) (rb2 : Carbon.MachineRegs),
+      (∃ₛ (cap2 : Nat) (prevPtr2 : BitVec 64) (rb2 : AtomSep.MachineRegs),
         ⌜prevBs.length + 36 ≤ cap2 ∧ cap2 < 2 ^ 63 ∧ prevPtr2 ≠ 0#64 ∧
           prevPtr2.toNat + cap2 ≤ 2 ^ 64 ∧
           rb2.sp = spF ∧ rb2.x29 = spF + 0x30#64 ∧
@@ -459,7 +459,7 @@ theorem recv_prev_write4_reserve32_unified {onExit : ProcessOutcome → Prop} {p
           rb2.x21 = linkPtr + 0x68#64 ∧ rb2.x22 = linkPtr ∧
           rb2.x23 = BitVec.zeroExtend 64 maxOoo ∧ rb2.x24 = spF + 8#64 ∧
           RecvCsPreserved rb0 rb2⌝ ∗
-        ctx ∗ regsOwn rb2 ∗ Carbon.StackBelow spF sb ∗
+        ctx ∗ regsOwn rb2 ∗ AtomSep.StackBelow spF sb ∗
         ptsToU64 (linkPtr + 0x50#64) .full (BitVec.ofNat 64 cap2) ∗
         ptsToU64 (linkPtr + 0x58#64) .full prevPtr2 ∗
         ptsToU64 (linkPtr + 0x60#64) .full (BitVec.ofNat 64 (prevBs.length + 4)) ∗
@@ -609,7 +609,7 @@ theorem recv_prev_write4_reserve32 {onExit : ProcessOutcome → Prop} {pl : Link
         (rdlReallocGrowSpec m.Heap m.Block oldPtr bs oldReq pa sa reallocStackNeed))
     (spF sretPtr linkPtr prevPtr1 : BitVec 64) (cap1 maxBase maxCap pa sa sb : Nat)
     (prevBs : List (BitVec 8)) (ctr' idx maxOoo : BitVec 32)
-    (rb0 rb1 : Carbon.MachineRegs)
+    (rb0 rb1 : AtomSep.MachineRegs)
     (hsp_al : spF.toNat % 16 = 0)
     (hsb_re : 112 + reallocStackNeed ≤ sb)
     (hlink_bnd : linkPtr.toNat + 0x70 ≤ 2 ^ 64)
@@ -630,7 +630,7 @@ theorem recv_prev_write4_reserve32 {onExit : ProcessOutcome → Prop} {pl : Link
     ReachesAt onExit
       (pl.atomAddr chainRecvKeyAtom.id + 0x208#64)
       (pl.atomAddr chainRecvKeyAtom.id + 0x198#64)
-      (ctx ∗ regsOwn rb1 ∗ Carbon.StackBelow spF sb ∗
+      (ctx ∗ regsOwn rb1 ∗ AtomSep.StackBelow spF sb ∗
         ptsToU64 (linkPtr + 0x50#64) .full (BitVec.ofNat 64 cap1) ∗
         ptsToU64 (linkPtr + 0x58#64) .full prevPtr1 ∗
         ptsToU64 (linkPtr + 0x60#64) .full (BitVec.ofNat 64 prevBs.length) ∗
@@ -638,7 +638,7 @@ theorem recv_prev_write4_reserve32 {onExit : ProcessOutcome → Prop} {pl : Link
         ptsToUninit (prevPtr1 + BitVec.ofNat 64 prevBs.length) (cap1 - prevBs.length) ∗
         m.Block prevPtr1 cap1 ∗
         m.Heap pa sa)
-      (∃ₛ (cap2 : Nat) (prevPtr2 : BitVec 64) (rb2 : Carbon.MachineRegs),
+      (∃ₛ (cap2 : Nat) (prevPtr2 : BitVec 64) (rb2 : AtomSep.MachineRegs),
         ⌜prevBs.length + 36 ≤ cap2 ∧ cap2 < 2 ^ 63 ∧ prevPtr2 ≠ 0#64 ∧
           prevPtr2.toNat + cap2 ≤ 2 ^ 64 ∧
           rb2.sp = spF ∧ rb2.x29 = spF + 0x30#64 ∧
@@ -648,7 +648,7 @@ theorem recv_prev_write4_reserve32 {onExit : ProcessOutcome → Prop} {pl : Link
           rb2.x21 = linkPtr + 0x68#64 ∧ rb2.x22 = linkPtr ∧
           rb2.x23 = BitVec.zeroExtend 64 maxOoo ∧ rb2.x24 = spF + 8#64 ∧
           RecvCsPreserved rb0 rb2⌝ ∗
-        ctx ∗ regsOwn rb2 ∗ Carbon.StackBelow spF sb ∗
+        ctx ∗ regsOwn rb2 ∗ AtomSep.StackBelow spF sb ∗
         ptsToU64 (linkPtr + 0x50#64) .full (BitVec.ofNat 64 cap2) ∗
         ptsToU64 (linkPtr + 0x58#64) .full prevPtr2 ∗
         ptsToU64 (linkPtr + 0x60#64) .full (BitVec.ofNat 64 (prevBs.length + 4)) ∗
@@ -680,7 +680,7 @@ theorem recv_prev_write32_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (hcode : ctx ⊢ CodeAtomLoaded chainRecvKeyAtom pl)
     (spF sretPtr linkPtr prevPtr2 : BitVec 64) (cap2 : Nat)
     (prevBs outKey : List (BitVec 8)) (ctr' idx maxOoo : BitVec 32)
-    (rb0 rb2 : Carbon.MachineRegs)
+    (rb0 rb2 : AtomSep.MachineRegs)
     (_hsp_al : spF.toNat % 16 = 0)
     (_hsp_bnd : spF.toNat + 0x30 ≤ 2 ^ 64)
     (_hlink_bnd : linkPtr.toNat + 0x70 ≤ 2 ^ 64)
@@ -707,7 +707,7 @@ theorem recv_prev_write32_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         ptsToUninit (prevPtr2 + BitVec.ofNat 64 (prevBs.length + 4))
           (cap2 - (prevBs.length + 4)) ∗
         block prevPtr2 cap2)
-      (∃ₛ rb3 : Carbon.MachineRegs,
+      (∃ₛ rb3 : AtomSep.MachineRegs,
         ⌜rb3.sp = spF ∧ rb3.x29 = spF + 0x30#64 ∧
           rb3.x8.truncate 32 = ctr' ∧
           rb3.x19 = sretPtr ∧ rb3.x20.truncate 32 = idx ∧
@@ -794,7 +794,7 @@ theorem recv_prev_write32 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (hcode : ctx ⊢ CodeAtomLoaded chainRecvKeyAtom pl)
     (spF sretPtr linkPtr prevPtr2 : BitVec 64) (cap2 : Nat)
     (prevBs outKey : List (BitVec 8)) (ctr' idx maxOoo : BitVec 32)
-    (rb0 rb2 : Carbon.MachineRegs)
+    (rb0 rb2 : AtomSep.MachineRegs)
     (hsp_al : spF.toNat % 16 = 0)
     (hsp_bnd : spF.toNat + 0x30 ≤ 2 ^ 64)
     (hlink_bnd : linkPtr.toNat + 0x70 ≤ 2 ^ 64)
@@ -821,7 +821,7 @@ theorem recv_prev_write32 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
         ptsToUninit (prevPtr2 + BitVec.ofNat 64 (prevBs.length + 4))
           (cap2 - (prevBs.length + 4)) ∗
         m.Block prevPtr2 cap2)
-      (∃ₛ rb3 : Carbon.MachineRegs,
+      (∃ₛ rb3 : AtomSep.MachineRegs,
         ⌜rb3.sp = spF ∧ rb3.x29 = spF + 0x30#64 ∧
           rb3.x8.truncate 32 = ctr' ∧
           rb3.x19 = sretPtr ∧ rb3.x20.truncate 32 = idx ∧

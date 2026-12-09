@@ -34,7 +34,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.MuslRust
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-- Pure symbol-resolution, veneer-absence, `.init_array` (3 entries), and `.fini_array` (1 entry)
     placement facts for `__libc_start_main`, `libc_start_main_stage2`, `libc_start_init`, and

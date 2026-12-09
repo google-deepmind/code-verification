@@ -28,8 +28,8 @@ namespace VerifiedLibraries.Musl.MemcpyTac
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.Musl
 
 /-! ## 1. Monotonic Initialized-Prefix Invariant (`DstPrefix`) & Subslice Copy Stepper -/
@@ -43,7 +43,7 @@ def DstPrefix (dst : BitVec 64) (srcBs : List (BitVec 8)) (k : Nat) : SepProp :=
 theorem dstPrefix_zero (dst : BitVec 64) (srcBs : List (BitVec 8)) :
     ptsToUninit dst srcBs.length = DstPrefix dst srcBs 0 := by
   unfold DstPrefix
-  simp only [List.take_zero, ptsTo_nil, Carbon.atomAddr_add_zero, Nat.sub_zero, emp_sepConj]
+  simp only [List.take_zero, ptsTo_nil, AtomSep.atomAddr_add_zero, Nat.sub_zero, emp_sepConj]
 
 theorem dstPrefix_full (dst : BitVec 64) (srcBs : List (BitVec 8)) :
     DstPrefix dst srcBs srcBs.length = ptsTo dst .full srcBs := by
@@ -52,25 +52,25 @@ theorem dstPrefix_full (dst : BitVec 64) (srcBs : List (BitVec 8)) :
 
 private theorem readSlice_take_of_le {bs : List (BitVec 8)} {k off w : Nat}
     (hkw : off + w ≤ k) :
-    Carbon.Pure.readSlice (bs.take k) off w = Carbon.Pure.readSlice bs off w := by
-  unfold Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice (bs.take k) off w = AtomSep.Pure.readSlice bs off w := by
+  unfold AtomSep.Pure.readSlice
   rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
 
 private theorem writeSlice_take_readSlice_eq {bs : List (BitVec 8)} {k off w : Nat}
     (hk : k ≤ bs.length) (hkw : off + w ≤ k) :
-    Carbon.Pure.writeSlice (bs.take k) off (Carbon.Pure.readSlice bs off w) = bs.take k := by
+    AtomSep.Pure.writeSlice (bs.take k) off (AtomSep.Pure.readSlice bs off w) = bs.take k := by
   have hbnd : off + w ≤ (bs.take k).length := by simp [hk]; omega
   rw [← readSlice_take_of_le hkw]
-  unfold Carbon.Pure.writeSlice
-  rw [Carbon.Pure.readSlice_length hbnd]
-  exact (Carbon.Pure.split_slice_three hbnd).symm
+  unfold AtomSep.Pure.writeSlice
+  rw [AtomSep.Pure.readSlice_length hbnd]
+  exact (AtomSep.Pure.split_slice_three hbnd).symm
 
 private theorem take_append_readSlice {bs : List (BitVec 8)} {off w : Nat} :
-    bs.take off ++ Carbon.Pure.readSlice bs off w = bs.take (off + w) :=
+    bs.take off ++ AtomSep.Pure.readSlice bs off w = bs.take (off + w) :=
   (List.take_add (l := bs) (i := off) (j := w)).symm
 
 /-- Unified destination store step over `DstPrefix dst srcBs k`: writing
-    `newBs = Carbon.Pure.readSlice srcBs offSlice W` at `addr = dst + BitVec.ofNat 64 offSlice`
+    `newBs = AtomSep.Pure.readSlice srcBs offSlice W` at `addr = dst + BitVec.ofNat 64 offSlice`
     with `offSlice ≤ k` and `offSlice + W ≤ srcBs.length` advances `k` to
     `Nat.max k (offSlice + W)`. -/
 private theorem step_atom_copy_chunk {onExit : ProcessOutcome → Prop}
@@ -89,7 +89,7 @@ private theorem step_atom_copy_chunk {onExit : ProcessOutcome → Prop}
     (heval : evalMemWrite? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
       some (addr, newBs, nextPc, rb'))
     (haddr : addr = dst + BitVec.ofNat 64 offSlice)
-    (hnew : newBs = Carbon.Pure.readSlice srcBs offSlice W)
+    (hnew : newBs = AtomSep.Pure.readSlice srcBs offSlice W)
     (hdst_bound : dst.toNat + srcBs.length ≤ 2 ^ 64)
     (hk_le : k ≤ srcBs.length)
     (hoff_le_k : offSlice ≤ k)
@@ -98,7 +98,7 @@ private theorem step_atom_copy_chunk {onExit : ProcessOutcome → Prop}
       (ctx ∗ regsOwn rb' ∗ DstPrefix dst srcBs (max k (offSlice + W)) ∗ R) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ DstPrefix dst srcBs k ∗ R) post := by
-  have hnew_len : newBs.length = W := hnew ▸ Carbon.Pure.readSlice_length hbnd
+  have hnew_len : newBs.length = W := hnew ▸ AtomSep.Pure.readSlice_length hbnd
   by_cases hinside : offSlice + W ≤ k
   · have hmax : max k (offSlice + W) = k := by omega
     unfold DstPrefix
@@ -126,7 +126,7 @@ private theorem step_atom_copy_chunk {onExit : ProcessOutcome → Prop}
         rw [List.take_take, Nat.min_eq_left hoff_le_k]
       have hk_add : (dst + BitVec.ofNat 64 k) + BitVec.ofNat 64 ((offSlice + W) - k) =
           dst + BitVec.ofNat 64 (offSlice + W) := by
-        rw [Carbon.atomAddr_add_off_add, show k + (offSlice + W - k) = offSlice + W by omega]
+        rw [AtomSep.atomAddr_add_off_add, show k + (offSlice + W - k) = offSlice + W by omega]
       have hrem_sub : (srcBs.length - k) - ((offSlice + W) - k) = srcBs.length - (offSlice + W) := by
         omega
       rw [← htake_take, ← hk_add, ← hrem_sub]
@@ -137,7 +137,7 @@ private theorem step_atom_copy_chunk {onExit : ProcessOutcome → Prop}
         ptsToUninit (dst + BitVec.ofNat 64 offSlice) W := by
       symm
       conv => lhs; rw [show W = (k - offSlice) + ((offSlice + W) - k) by omega]
-      rw [ptsToUninit_add (by omega), Carbon.atomAddr_add_off_add,
+      rw [ptsToUninit_add (by omega), AtomSep.atomAddr_add_off_add,
           show offSlice + (k - offSlice) = k by omega]
     refine Reaches.bupd_left
       (Q := ctx ∗ regsOwn rb ∗ ptsToUninit (dst + BitVec.ofNat 64 offSlice) W ∗
@@ -153,8 +153,8 @@ private theorem step_atom_copy_chunk {onExit : ProcessOutcome → Prop}
         ptsTo dst .full (srcBs.take (offSlice + W)) := by
       rw [hnew]
       have happ := ptsTo_append (addr := dst) (dq := .full)
-        (bs1 := srcBs.take offSlice) (bs2 := Carbon.Pure.readSlice srcBs offSlice W)
-        (by rw [hlen_t1, Carbon.Pure.readSlice_length hbnd]; omega)
+        (bs1 := srcBs.take offSlice) (bs2 := AtomSep.Pure.readSlice srcBs offSlice W)
+        (by rw [hlen_t1, AtomSep.Pure.readSlice_length hbnd]; omega)
       rw [hlen_t1, take_append_readSlice] at happ
       exact happ.symm
     refine Reaches.mono_pre ?_ hcont
@@ -164,38 +164,38 @@ private theorem step_atom_copy_chunk {onExit : ProcessOutcome → Prop}
 
 theorem encode_b8_zext {srcBs : List (BitVec 8)} {offSlice : Nat}
     (hbnd : offSlice + 1 ≤ srcBs.length) :
-    [(((Carbon.Pure.readSlice srcBs offSlice 1).getD 0 0#8).zeroExtend 64).truncate 8] =
-      Carbon.Pure.readSlice srcBs offSlice 1 := by
-  have hlen : (Carbon.Pure.readSlice srcBs offSlice 1).length = 1 :=
-    Carbon.Pure.readSlice_length hbnd
-  match hxs : Carbon.Pure.readSlice srcBs offSlice 1 with
+    [(((AtomSep.Pure.readSlice srcBs offSlice 1).getD 0 0#8).zeroExtend 64).truncate 8] =
+      AtomSep.Pure.readSlice srcBs offSlice 1 := by
+  have hlen : (AtomSep.Pure.readSlice srcBs offSlice 1).length = 1 :=
+    AtomSep.Pure.readSlice_length hbnd
+  match hxs : AtomSep.Pure.readSlice srcBs offSlice 1 with
   | [] => simp [hxs] at hlen
   | [b] => exact congrArg (· :: []) (by apply BitVec.eq_of_toNat_eq; simp)
   | _ :: _ :: _ => simp [hxs] at hlen
 
 theorem encode_w32_readSlice {srcBs : List (BitVec 8)} {offSlice : Nat}
     (hbnd : offSlice + 4 ≤ srcBs.length) :
-    leBytes32 (word32OfBytesLE (Carbon.Pure.readSlice srcBs offSlice 4) 0) =
-      Carbon.Pure.readSlice srcBs offSlice 4 := by
-  have hlen : (Carbon.Pure.readSlice srcBs offSlice 4).length = 4 :=
-    Carbon.Pure.readSlice_length hbnd
-  rw [Carbon.Pure.leBytes32_word32OfBytesLE (by omega),
+    leBytes32 (word32OfBytesLE (AtomSep.Pure.readSlice srcBs offSlice 4) 0) =
+      AtomSep.Pure.readSlice srcBs offSlice 4 := by
+  have hlen : (AtomSep.Pure.readSlice srcBs offSlice 4).length = 4 :=
+    AtomSep.Pure.readSlice_length hbnd
+  rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega),
       List.drop_zero, List.take_of_length_le (by omega)]
 
 theorem encode_w32_zext {srcBs : List (BitVec 8)} {offSlice : Nat}
     (hbnd : offSlice + 4 ≤ srcBs.length) :
-    leBytes32 (((word32OfBytesLE (Carbon.Pure.readSlice srcBs offSlice 4) 0).zeroExtend 64).truncate 32) =
-      Carbon.Pure.readSlice srcBs offSlice 4 := by
-  simp only [Carbon.truncate32_zeroExtend64]
+    leBytes32 (((word32OfBytesLE (AtomSep.Pure.readSlice srcBs offSlice 4) 0).zeroExtend 64).truncate 32) =
+      AtomSep.Pure.readSlice srcBs offSlice 4 := by
+  simp only [AtomSep.truncate32_zeroExtend64]
   exact encode_w32_readSlice hbnd
 
 theorem encode_q128_readSlice {srcBs : List (BitVec 8)} {offSlice : Nat}
     (hbnd : offSlice + 16 ≤ srcBs.length) :
-    leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice srcBs offSlice 16) 0) =
-      Carbon.Pure.readSlice srcBs offSlice 16 := by
-  have hlen : (Carbon.Pure.readSlice srcBs offSlice 16).length = 16 :=
-    Carbon.Pure.readSlice_length hbnd
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
+    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice srcBs offSlice 16) 0) =
+      AtomSep.Pure.readSlice srcBs offSlice 16 := by
+  have hlen : (AtomSep.Pure.readSlice srcBs offSlice 16).length = 16 :=
+    AtomSep.Pure.readSlice_length hbnd
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
       List.drop_zero, List.take_of_length_le (by omega)]
 
 theorem step_memcpy_load {onExit : ProcessOutcome → Prop}
@@ -214,7 +214,7 @@ theorem step_memcpy_load {onExit : ProcessOutcome → Prop}
     (had : evalMemReadAddr? (pl.atomAddr memcpyAtom.id + BitVec.ofNat 64 off) inst rb =
       some (addr, width))
     (hfin : evalMemReadFinish? (pl.atomAddr memcpyAtom.id + BitVec.ofNat 64 off) inst rb
-      (Carbon.Pure.readSlice srcBs offSlice width) = some (nextPc, rb'))
+      (AtomSep.Pure.readSlice srcBs offSlice width) = some (nextPc, rb'))
     (haddr : addr = src + BitVec.ofNat 64 offSlice)
     (hbnd : offSlice + width ≤ srcBs.length)
     (hcont : Reaches onExit nextPc
@@ -245,7 +245,7 @@ theorem step_memcpy_store {onExit : ProcessOutcome → Prop}
     (hk_le : k ≤ srcBs.length)
     (hoff_le_k : offSlice ≤ k)
     (hbnd : offSlice + W ≤ srcBs.length)
-    (hnew : newBs = Carbon.Pure.readSlice srcBs offSlice W)
+    (hnew : newBs = AtomSep.Pure.readSlice srcBs offSlice W)
     (hcont : Reaches onExit nextPc
       (CodeAtomLoaded memcpyAtom pl ∗ regsOwn rb' ∗ ptsTo src dq srcBs ∗
         DstPrefix dst srcBs (max k (offSlice + W)) ∗ R) post) :
@@ -268,7 +268,7 @@ public meta section
 namespace VerifiedLibraries.Musl.MemcpyTac
 
 open Lean Meta Elab Tactic
-open Arm64 Carbon Carbon.ObjLink Carbon.SymExecImpl VerifiedLibraries.Musl
+open Arm64 AtomSep AtomSep.ObjLink AtomSep.SymExecImpl VerifiedLibraries.Musl
 
 def decodeMemcpyAt (off : Nat) : MetaM (Expr × Expr × Expr × Expr × Expr) :=
   withStepperRecDepth do
@@ -369,7 +369,7 @@ def closeMemcpySideGoals (w : Nat) (sideGoals : List (Name × MVarId)) (contGoal
       if bn == `haddr then
         evalTactic (← `(tactic| first
           | rfl
-          | simp only [Carbon.atomAddr_add_zero, BitVec.add_zero]))
+          | simp only [AtomSep.atomAddr_add_zero, BitVec.add_zero]))
       else if bn == `hdst_bound then
         evalTactic (← `(tactic| first | assumption | omega))
       else if bn == `hnew then
@@ -405,7 +405,7 @@ def evalMemcpyLoad : Tactic
           | throwError "memcpy_load: evalMemReadAddr? failed at {off}"
         unless wNat == w do
           throwError "memcpy_load: width {wNat} ≠ expected {w}"
-        let rawSlice := mkApp3 (mkConst ``Carbon.Pure.readSlice) srcBs offSliceExpr (mkNatLit w)
+        let rawSlice := mkApp3 (mkConst ``AtomSep.Pure.readSlice) srcBs offSliceExpr (mkNatLit w)
         let (_pcN, _rbN, hFin) ← evalMemReadFinishMeta baseExpr targetPc instExpr rb rawSlice rawSlice none off
         applyMemcpyThm g ``step_memcpy_load
           #[(`off, mkNatLit off), (`offSlice, offSliceExpr), (`width, mkNatLit w), (`inst, instExpr),
@@ -448,8 +448,8 @@ namespace VerifiedLibraries.Musl
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open MemcpyTac
 
 /-! ## 3. Algebraic `BitVec 64` Offset Helpers & Small/Medium Size Cases (`1 .. 63`) -/
@@ -673,7 +673,7 @@ private theorem memcpy_loop_ge_64 {onExit : ProcessOutcome → Prop}
     memcpy_store 0xdc curOff 16
     sym_steps 1
     exact hcont (max k (curOff + 16)) (subPState 1#64 1#64)
-      (word128OfBytesLE (Carbon.Pure.readSlice srcBs curOff 16) 0)
+      (word128OfBytesLE (AtomSep.Pure.readSlice srcBs curOff 16) 0)
       (by omega) (by omega)
   | succ extra ih =>
     rw [BitVec.ofNat_add (extra + 1) 1]
@@ -683,7 +683,7 @@ private theorem memcpy_loop_ge_64 {onExit : ProcessOutcome → Prop}
     sym_branch hne
     · refine ih (curOff + 16) (max k (curOff + 16))
         (subPState (BitVec.ofNat 64 (extra + 1) + 1#64) 1#64)
-        (word128OfBytesLE (Carbon.Pure.readSlice srcBs curOff 16) 0)
+        (word128OfBytesLE (AtomSep.Pure.readSlice srcBs curOff 16) 0)
         (by omega) (by omega) (by omega)
         fun k' ps' v0' hk'_lo hk'_hi => ?_
       rw [show (curOff + 16) + 16 * (extra + 1) = curOff + 16 * (extra + 1 + 1) by omega]
@@ -736,7 +736,7 @@ private theorem memcpy_case_ge_64 {onExit : ProcessOutcome → Prop}
                         x29 := rb.sp - 16#64, sp := rb.sp - 16#64,
                         pstate := ps,
                         simd := { rb.simd with
-                          v0 := word128OfBytesLE (Carbon.Pure.readSlice srcBs 0 16) 0 } } ∗
+                          v0 := word128OfBytesLE (AtomSep.Pure.readSlice srcBs 0 16) 0 } } ∗
       ptsTo rb.x1 dq srcBs ∗
       DstPrefix rb.x0 srcBs 0 ∗
       (ptsTo (rb.sp - 16#64) .full (leBytes64 rb.x29 ++ leBytes64 rb.x30) ∗
@@ -745,7 +745,7 @@ private theorem memcpy_case_ge_64 {onExit : ProcessOutcome → Prop}
   memcpy_store 0xd0 0 16
   let rbSaved : MachineRegs := { rb with x29 := rb.sp - 16#64, sp := rb.sp - 16#64 }
   refine memcpy_loop_ge_64 extra head (max 0 (0 + 16)) ps
-    (word128OfBytesLE (Carbon.Pure.readSlice srcBs 0 16) 0) rbSaved
+    (word128OfBytesLE (AtomSep.Pure.readSlice srcBs 0 16) 0) rbSaved
     hdst_bound (by omega) (by omega) hloop_bnd
     fun k' ps' v0' hk'_lo hk'_hi => ?_
   dsimp only [rbSaved]

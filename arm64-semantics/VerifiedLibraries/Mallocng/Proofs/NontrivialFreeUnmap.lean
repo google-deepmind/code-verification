@@ -19,7 +19,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 4. All-Free Unlink, Head Activation & Counter Update (`+0x68 .. +0x1dc`, `+0x258 .. +0x2d8`, `+0x4a8 .. +0x4ac`) -/
 
@@ -54,7 +54,7 @@ private theorem step_rodata_sc_94 {onExit : ProcessOutcome → Prop} {ctx F : Se
     exact ⟨by rw [ht]; omega, by rw [ht]; omega⟩
   rw [haddr] at hal_sc
   rw [haddr, show rb = { etaRegs rb with x0 := BitVec.ofNat 64 sc, x5 := flags } by
-    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx5, Carbon.SimdRegs.eta_eq rb.simd]]
+    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx5, AtomSep.SimdRegs.eta_eq rb.simd]]
   have hb31 : BitVec.getLsbD (BitVec.ofNat 64 sc) 31 = false :=
     (show ∀ k : Fin 48, BitVec.getLsbD (BitVec.ofNat 64 k.val) 31 = false by decide) ⟨sc, hsc⟩
   have hx8_simp : BitVec.ofNat 64 sc &&& BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) |||
@@ -116,7 +116,7 @@ private theorem step_c0_x20 {onExit : ProcessOutcome → Prop} {ctx R : SepProp}
     have ht_eq : pl.resolveTarget (.sym "__malloc_context" false) 0 = pl.atomAddr malloc_contextAtom.id := by
       simp [LinkPlacement.resolveTarget, hpl.sym_malloc_context]
     have hcode1 : (codeAt base slice ∗ ctx) ⊢ codeAt (base + 0xc0#64) (leBytes32 (Arm64.word32OfBytesLE slice (188 + 4))) := by
-      rw [Carbon.Pure.leBytes32_word32OfBytesLE (by omega)]
+      rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega)]
       exact Entails.trans (sepConj_elim_left _ ctx) (codeAt_subslice (by omega) (by omega))
     rw [hwElf1] at hcode1
   · rcases decode_addLo12Word_eval (pc := base + 0xc0#64)
@@ -124,7 +124,7 @@ private theorem step_c0_x20 {onExit : ProcessOutcome → Prop} {ctx R : SepProp}
         (by decide : Arm64.word32OfBytesLE nontrivial_freeAtom.bytes (188 + 4) &&& 0xffc00000#32 = 0x91000000#32) with
       ⟨inst1, hdec1, hev1⟩
     have hsum_ctx : Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtom.id) + (pl.atomAddr malloc_contextAtom.id &&& 4095#64) = pl.atomAddr malloc_contextAtom.id :=
-      Carbon.Pure.pageOf_add_lo12Of _
+      AtomSep.Pure.pageOf_add_lo12Of _
     rw [show Reg.fromSPBits ((Arm64.word32OfBytesLE nontrivial_freeAtom.bytes (188 + 4)).extractLsb' 0 5) = .gpr 20#5 by decide,
         show Reg.fromSPBits ((Arm64.word32OfBytesLE nontrivial_freeAtom.bytes (188 + 4)).extractLsb' 5 5) = .gpr 20#5 by decide,
         ht_eq, show rb.readReg64 (.gpr 20#5) = rb.x20 from rfl, hx20, hsum_ctx, hpc8] at hev1
@@ -178,14 +178,14 @@ private theorem step_act_llsc_2ac {onExit : ProcessOutcome → Prop} {ctx F : Se
   induction k generalizing rb with
   | zero =>
     rw [show rb = { etaRegs rb with x1 := fm'.zeroExtend 64, x2 := mAddr + 28#64, x3 := fm.zeroExtend 64 } by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx2, hx3, Carbon.SimdRegs.eta_eq rb.simd]]
+      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx2, hx3, AtomSep.SimdRegs.eta_eq rb.simd]]
     unfold ptsToU32; sym_steps 3; sym_stxr hk
     · sym_step; refine reaches_with_regs_u ?_; intro rb1
       exact Reaches.mono_pre (by unfold ptsToU32; sep_frame) (hcont rb1 (cs_eta hcs) rfl rfl rfl rfl rfl)
     · omega
   | succ k ih =>
     rw [show rb = { etaRegs rb with x1 := fm'.zeroExtend 64, x2 := mAddr + 28#64, x3 := fm.zeroExtend 64 } by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx2, hx3, Carbon.SimdRegs.eta_eq rb.simd]]
+      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx2, hx3, AtomSep.SimdRegs.eta_eq rb.simd]]
     unfold ptsToU32; sym_steps 3; sym_stxr _hk
     · sym_step; refine reaches_with_regs_u ?_; intro rb1
       exact Reaches.mono_pre (by unfold ptsToU32; sep_frame) (hcont rb1 (cs_eta hcs) rfl rfl rfl rfl rfl)
@@ -223,7 +223,7 @@ private theorem step_activate_264 {vg : VaGranularity} {onExit : ProcessOutcome 
       (ptsToU64 (ctxAddr + (BitVec.ofNat 64 sc + 10#64) <<< 3) .full (activeHeadMetaAddr st0 sc) ∗ mallocCtxNonActiveSepAt vg ctxAddr st0 sc physBudget slotsBudget) := by
     rw [allocMetaStateSepAt_eq_active_split pl st0 hsc physBudget slotsBudget, ← active_addr_lsl3 ctxAddr hsc]
   rw [hctx_pre, show rb = { etaRegs rb with x8 := BitVec.ofNat 64 sc, x20 := Arm64.Obj.pageOf ctxAddr } by
-    dsimp only [etaRegs, ctxAddr]; conv => lhs; rw [MachineRegs.eta_eq rb, hx8, hx20, Carbon.SimdRegs.eta_eq rb.simd]]
+    dsimp only [etaRegs, ctxAddr]; conv => lhs; rw [MachineRegs.eta_eq rb, hx8, hx20, AtomSep.SimdRegs.eta_eq rb.simd]]
   sym_steps 2; rw [hpl.sym_malloc_context, hmca, add_pageOf_lo12Of]; sym_step
   rcases hact_cases with hact0 | ⟨hPos, hhPos, hact_eq, hav0, hna, hm_ne, hm_al, hm_lim, hg8_bnd⟩
   · rw [hact0]; sym_step; refine reaches_with_regs_u ?_; intro rb1
@@ -302,7 +302,7 @@ private theorem step_activate_264 {vg : VaGranularity} {onExit : ProcessOutcome 
         have hx6_eq : rb_sc.x6 = (Pure.fullSlotMask32 hg.activeIdx).zeroExtend 64 := by
           rw [hx6_sc]; dsimp only [rb_ll, etaRegs]; rw [hmask_full ⟨hg.activeIdx, hna⟩]
         rw [show rb_sc = { etaRegs rb_sc with x3 := hg.freedMask.zeroExtend 64, x4 := hg.metaAddr, x6 := (Pure.fullSlotMask32 hg.activeIdx).zeroExtend 64, x19 := rb.x19, x20 := Arm64.Obj.pageOf ctxAddr } by
-          dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb_sc, hx3_sc, hx4_eq, hx6_eq, hx19_eq, hx20_eq, Carbon.SimdRegs.eta_eq rb_sc.simd]]
+          dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb_sc, hx3_sc, hx4_eq, hx6_eq, hx19_eq, hx20_eq, AtomSep.SimdRegs.eta_eq rb_sc.simd]]
         unfold ptsToU32; sym_steps 3
         have htr_av : ptsTo (hg.metaAddr + 24#64) .full (leBytes32 (BitVec.truncate 32
             (BitVec.zeroExtend 64 (Pure.fullSlotMask32 hg.activeIdx) &&& BitVec.zeroExtend 64 hg.freedMask))) =

@@ -32,13 +32,13 @@ namespace LibsignalBinary.Proofs.Spqr.KeyHistoryDropChain
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches ReachesAt
   sepConj_mono_left bupd_frame_r
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_zero
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoVerification.LibsignalSpqrV1 (ChainEpoch Chain)
@@ -165,11 +165,11 @@ theorem drop_slice_chain_epoch_empty_atom_ok {onExit : ProcessOutcome → Prop}
     (drop_slice_chain_epoch_atom_ok m basePtr [] physAvail slotsAvail freeStackNeed hpl hctx hdealloc)
   · dsimp only [dropSliceChainEpochEmptySpec, KeyHistoryDrop.dropSliceChainEpochSpec,
       Defs.ChainEpochSliceOwn]
-    sym_open_inv as ⟨hx0, hx1⟩; rw [Carbon.emp_sepConj]
-    exact Entails.trans Entails.rfl (Carbon.assert_pure_left (Carbon.pure_intro
+    sym_open_inv as ⟨hx0, hx1⟩; rw [AtomSep.emp_sepConj]
+    exact Entails.trans Entails.rfl (AtomSep.assert_pure_left (AtomSep.pure_intro
       ⟨hx0, hx1, by decide, by simpa using Nat.le_of_lt basePtr.isLt⟩))
   · dsimp only [dropSliceChainEpochEmptySpec, KeyHistoryDrop.dropSliceChainEpochSpec]
-    simp only [List.length_nil, Nat.zero_mul, ptsToUninit_zero, Carbon.emp_sepConj]
+    simp only [List.length_nil, Nat.zero_mul, ptsToUninit_zero, AtomSep.emp_sepConj]
     exact Entails.rfl
 
 /-! ## 2. `drop_in_place<spqr::chain::Chain>` (`dropChainAtom`) -/
@@ -187,18 +187,6 @@ theorem drop_slice_chain_epoch_empty_atom_ok {onExit : ProcessOutcome → Prop}
   post := fun _ _ =>
     ptsToUninit ptr 88 ∗
     heap physAvail slotsAvail
-
-theorem dropChainSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (ch : Chain)
-    (physAvail slotsAvail freeStackNeed : Nat) :
-    (dropChainSpec heap block ptr ch physAvail slotsAvail freeStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropChainSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (ch : Chain)
-    (physAvail slotsAvail freeStackNeed : Nat) :
-    (dropChainSpec heap block ptr ch physAvail slotsAvail freeStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 private def CsAboveX22 (rb0 rb : MachineRegs) : Prop :=
   CalleeSavedPreserved
@@ -290,7 +278,7 @@ private theorem drop_chain_links_part {onExit : ProcessOutcome → Prop} {pl : L
     · have hc_ne : cap ≠ 0 := fun h0 => by subst h0; simp at hcbz_cap
       have hhd_le : head ≤ cap := Nat.le_of_lt (‹0 < cap → head < cap› (by omega))
       simp only [hc_ne, Nat.add_zero, hhd_le, ite_false, ite_true, Defs.ChainEpochSliceOwn,
-        Carbon.emp_sepConj]
+        AtomSep.emp_sepConj]
       refine reaches_merge_uninit bufPtr (head * 112) ((cap - head) * 112)
         (by omega) (by sep_frame; exact Entails.rfl) ?_
       rw [show head * 112 + (cap - head) * 112 = cap * 112 by rw [← Nat.add_mul, Nat.add_sub_of_le hhd_le]]

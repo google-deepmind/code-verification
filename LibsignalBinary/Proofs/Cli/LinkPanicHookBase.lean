@@ -35,14 +35,14 @@ namespace LibsignalBinary.Proofs.Cli.LinkPanicHookBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches
   SepPersistent SepProp StackBelow exclFuel
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   pure_sepConj_elim_left pure_sepConj_intro_left regsOwn
   sepConj_mono_right sepExists_elim sepExists_mono subPState
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   CodeAtomLoaded LinkPlacement ObjDataAtom RODataAtomLoaded
   RelocSite TargetRef dataAtomRealizesBytes dataAtomRealizesSlice
   dataAtomRealizesSlice_bounds ptsTo_discarded_subslice relocSiteAt
@@ -261,10 +261,7 @@ and returns the zero-extended previous 32-bit value in `x0`. -/
     ptsToU8 lseAddr dqLse lseFlag ∗
     ptsToU32 rb.x1 .full (old0 + rb.x0.truncate 32)
 
-@[local simp] theorem aarch64Ldadd4Spec_frameX16 (l : BitVec 64) (d : Dfrac) (f : BitVec 8) (o : BitVec 32) :
-    (aarch64Ldadd4Spec l d f o).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem aarch64Ldadd4Spec_frameX30 (l : BitVec 64) (d : Dfrac) (f : BitVec 8) (o : BitVec 32) :
-    (aarch64Ldadd4Spec l d f o).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames aarch64Ldadd4Spec
 
 private theorem ldadd4_rel_llsc_loop (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 addend : BitVec 32) :
@@ -371,10 +368,7 @@ theorem aarch64_ldadd4_rel_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     ptsToU8 lseAddr dqLse lseFlag ∗
     ptsToU8 rb.x1 .full (rb.x0.truncate 8)
 
-@[local simp] theorem aarch64Swp1Spec_frameX16 (l : BitVec 64) (d : Dfrac) (f o : BitVec 8) :
-    (aarch64Swp1Spec l d f o).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem aarch64Swp1Spec_frameX30 (l : BitVec 64) (d : Dfrac) (f o : BitVec 8) :
-    (aarch64Swp1Spec l d f o).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames aarch64Swp1Spec
 
 private theorem swp1_relax_llsc_loop (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dqLse : Dfrac) (lseFlag old0 desired : BitVec 8) :
@@ -472,10 +466,7 @@ byte `[x2]` against `w0.truncate 8`, storing `w1.truncate 8` if equal, returning
     ptsToU8 lseAddr dqLse lseFlag ∗
     ptsToU8 rb.x2 .full (if old0 == rb.x0.truncate 8 then rb.x1.truncate 8 else old0)
 
-@[local simp] theorem aarch64Cas1Spec_frameX16 (l : BitVec 64) (d : Dfrac) (f o : BitVec 8) :
-    (aarch64Cas1Spec l d f o).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem aarch64Cas1Spec_frameX30 (l : BitVec 64) (d : Dfrac) (f o : BitVec 8) :
-    (aarch64Cas1Spec l d f o).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames aarch64Cas1Spec
 
 private theorem cas1_relax_llsc_loop (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dqLse : Dfrac) (lseFlag old0 expected : BitVec 8) :

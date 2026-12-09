@@ -23,9 +23,9 @@ set_option autoImplicit false
 
 section StepperSmokeTests
 
-namespace Carbon.StepperSmoke
+namespace AtomSep.StepperSmoke
 
-open Carbon Carbon.ObjLink Arm64.Obj
+open AtomSep AtomSep.ObjLink Arm64.Obj
 
 private def wordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
   ws.flatMap Arm64.leBytes32
@@ -121,12 +121,12 @@ private def smokeHelperSpec : AbiSpec where
   pre := fun _ => emp
   post := fun rb rb' => ⌜rb'.x0 = rb.x0 + 7#64⌝
 
-@[fn_spec "__carbon_stepper_smoke_add7"]
+@[fn_spec "__atomsep_stepper_smoke_add7"]
 private theorem smoke_helper_add7_spec_thm
     {onExit : Arm64.Process.ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp}
-    (hcall_ok : AbiCallOk onExit (pl.symAddr "__carbon_stepper_smoke_add7") ctx smokeHelperSpec) :
-    AbiCallOk onExit (pl.symAddr "__carbon_stepper_smoke_add7") ctx smokeHelperSpec :=
+    (hcall_ok : AbiCallOk onExit (pl.symAddr "__atomsep_stepper_smoke_add7") ctx smokeHelperSpec) :
+    AbiCallOk onExit (pl.symAddr "__atomsep_stepper_smoke_add7") ctx smokeHelperSpec :=
   hcall_ok
 
 private def smokeCode3Id : AtomId := { unit := "smoke.o", idx := 3 }
@@ -137,20 +137,20 @@ private def smokeCode3Atom : CodeAtom :=
     bytes := wordsToBytes [
       0xd10043ff#32, -- 0x00: sub sp, sp, #16
       0xf90003fe#32, -- 0x04: str x30, [sp]
-      0x94000000#32, -- 0x08: bl  __carbon_stepper_smoke_add7 (.call26)
+      0x94000000#32, -- 0x08: bl  __atomsep_stepper_smoke_add7 (.call26)
       0xf94003fe#32, -- 0x0c: ldr x30, [sp]
       0x910043ff#32, -- 0x10: add sp, sp, #16
       0xd65f03c0#32  -- 0x14: ret
     ]
     relocs := [
-      { offset := 0x08, kind := .call26, target := .sym "__carbon_stepper_smoke_add7" false, addend := 0 }
+      { offset := 0x08, kind := .call26, target := .sym "__atomsep_stepper_smoke_add7" false, addend := 0 }
     ] }
 
 private theorem smoke_test_3_call26_fn_spec
     (onExit : Arm64.Process.ProcessOutcome → Prop)
     (pl : LinkPlacement)
     (hven : pl.veneerAt smokeCode3Atom.id 0x08 = none)
-    (hcallee : AbiCallOk onExit (pl.symAddr "__carbon_stepper_smoke_add7")
+    (hcallee : AbiCallOk onExit (pl.symAddr "__atomsep_stepper_smoke_add7")
       (CodeAtomLoaded smokeCode3Atom pl) smokeHelperSpec) :
     AbiCallOk onExit (pl.atomAddr smokeCode3Atom.id)
       (CodeAtomLoaded smokeCode3Atom pl)
@@ -602,20 +602,20 @@ private def smokeCode13Atom : CodeAtom :=
     bytes := wordsToBytes [
       0xd10043ff#32, -- 0x00: sub sp, sp, #16
       0xf90003fe#32, -- 0x04: str x30, [sp]
-      0x94000000#32, -- 0x08: bl  __carbon_stepper_smoke_wrapped (.call26)
+      0x94000000#32, -- 0x08: bl  __atomsep_stepper_smoke_wrapped (.call26)
       0xf94003fe#32, -- 0x0c: ldr x30, [sp]
       0x910043ff#32, -- 0x10: add sp, sp, #16
       0xd65f03c0#32  -- 0x14: ret
     ]
     relocs := [
-      { offset := 0x08, kind := .call26, target := .sym "__carbon_stepper_smoke_wrapped" false, addend := 0 }
+      { offset := 0x08, kind := .call26, target := .sym "__atomsep_stepper_smoke_wrapped" false, addend := 0 }
     ] }
 
 private theorem smoke_test_13_nested_abispec_combinator_call
     (onExit : Arm64.Process.ProcessOutcome → Prop)
     (pl : LinkPlacement)
     (hven : pl.veneerAt smokeCode13Atom.id 0x08 = none)
-    (hcallee : AbiCallOk onExit (pl.symAddr "__carbon_stepper_smoke_wrapped")
+    (hcallee : AbiCallOk onExit (pl.symAddr "__atomsep_stepper_smoke_wrapped")
       (CodeAtomLoaded smokeCode13Atom pl) (smokeWrapSlotSpec smokeInnerSpec 0)) :
     AbiCallOk onExit (pl.atomAddr smokeCode13Atom.id)
       (CodeAtomLoaded smokeCode13Atom pl)
@@ -632,6 +632,6 @@ private theorem smoke_test_13_nested_abispec_combinator_call
   sym_stack_free
   sym_ret
 
-end Carbon.StepperSmoke
+end AtomSep.StepperSmoke
 
 end StepperSmokeTests

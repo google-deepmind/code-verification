@@ -1,12 +1,12 @@
 # `ProofLib/Object`: Relocatable Atoms, `LinkPlacement`, & `.rodata` Tables
 
-`ProofLib/Object/` and [`../Core/ObjUnit.lean`](../Core/ObjUnit.lean) (`namespace Carbon.ObjLink`) model compiler-emitted `.text`, `.rodata`, `.data.rel.ro`, `.data`, and `.bss` sections as relocation-carrying **atoms** verified over an **abstract `pl : LinkPlacement`**. Subsystem proofs never hardcode concrete ELF virtual addresses (`0x20...`) and never import concrete `*BinPlacement.lean` files; concrete addresses are bound once at the very top level (`Link.lean`) via [`../Process/StaticCarve.lean`](../Process/StaticCarve.lean).
+`ProofLib/Object/` and [`../Core/ObjUnit.lean`](../Core/ObjUnit.lean) (`namespace AtomSep.ObjLink`) model compiler-emitted `.text`, `.rodata`, `.data.rel.ro`, `.data`, and `.bss` sections as relocation-carrying **atoms** verified over an **abstract `pl : LinkPlacement`**. Subsystem proofs never hardcode concrete ELF virtual addresses (`0x20...`) and never import concrete `*BinPlacement.lean` files; concrete addresses are bound once at the very top level (`Link.lean`) via [`../Process/StaticCarve.lean`](../Process/StaticCarve.lean).
 
 ---
 
 ## 1. Atom & Placement Model ([`Types.lean`](Types.lean), [`ElfSlice.lean`](ElfSlice.lean), [`StaticTypes.lean`](StaticTypes.lean))
 
-### Relocatable Object AST (`Carbon.ObjLink`)
+### Relocatable Object AST (`AtomSep.ObjLink`)
 
 ```lean
 structure AtomId where
@@ -63,6 +63,7 @@ structure LinkPlacement where
   - `.atom _ _` → `false` (definitionally!)
   - `.sym _ false` → `false` (definitionally! Non-weak symbols need **zero** `undefWeak` hypotheses!)
   - `.sym name true` → `pl.undefWeak name` (only weak symbols require `pl.undefWeak name = false` when resolved).
+- **Pair-relaxation membership ([`Types.lean`](Types.lean))**: `relaxableAdrpAddAt_mem` and `relaxableGotPairAt_mem` extract `r1 ∈ atom.relocs` whenever `relaxableAdrpAddAt` or `relaxableGotPairAt` returns `some (rd, r1)`.
 - **Placement rebinding & dead-symbol masking ([`Types.lean`](Types.lean), [`../Core/ObjUnit.lean`](../Core/ObjUnit.lean))**:
   - `rebindPlSym pl callerId canonId`: Rebinds `canonId`'s `atomAddr` and `veneerAt` to `callerId` while preserving `symAddr`, `undefWeak`, and `gotSlot`; pair with `codeAtomLoaded_rebindSym : CodeAtomLoaded callerAtom pl ⊢ CodeAtomLoaded canonAtom (rebindPlSym pl callerAtom.id canonAtom.id)` to reuse a canonical atom proof across duplicate/identical code atoms whose relocations target symbols only.
   - `rebindPlAtom1 pl callerId canonCallerId calleeId canonCalleeId`: Rebinds both caller and callee `atomAddr` (and caller `veneerAt`) while preserving `symAddr`, `undefWeak`, and `gotSlot`.
@@ -72,7 +73,7 @@ structure LinkPlacement where
 
 ## 2. Per-Atom Spatial Assertions ([`../Core/ObjUnit.lean`](../Core/ObjUnit.lean))
 
-| Assertion (`Carbon.ObjLink`) | Persistence / Ownership | Meaning |
+| Assertion (`AtomSep.ObjLink`) | Persistence / Ownership | Meaning |
 |---|---|---|
 | `CodeAtomLoaded (atom : CodeAtom) (pl : LinkPlacement)` | `[SepPersistent]` | `atom` is 4-byte aligned in user VA space and mapped executable (`codeAt`) with all `atom.relocs` validly encoded at `pl.atomAddr atom.id`. |
 | `CodeAtomRangeLoaded (atom : CodeAtom) (pl : LinkPlacement) (startOff endOff : Nat)` | `[SepPersistent]` | Sub-range `[startOff, endOff)` of `atom` is mapped executable at `pl.atomAddr atom.id + startOff` while preserving `atom.id`, `pl.atomAddr atom.id + off`, and `pl.veneerAt atom.id off` (`CodeAtomLoaded.rangeLoaded`, `CodeAtomRangeLoaded.subrange`, `CodeAtomLoaded.sliceRangeLoaded`). |
@@ -110,7 +111,7 @@ structure WidgetPlacement (pl : LinkPlacement) : Prop where
 
 **Why this pattern scales:**
 1. Every subsystem proof file depends only on `hpl : WidgetPlacement pl` and `(hctx : ctx ⊢ WidgetLoadedCtx pl)`.
-2. Finding required `veneerAt` offsets takes 2 seconds: run `./tools/dev/lean-sig/lean-sig disasm <AtomsTarget> widget_step` and list every `.call26` / `.jump26` offset.
+2. Finding required `veneerAt` offsets takes 2 seconds: run `.agents/skills/lean-ide/arm64-dev disasm <Path/To/Generated/TargetAtoms.lean> widget_step` and list every `.call26` / `.jump26` offset.
 3. In `Link.lean`, instantiating `WidgetPlacement concreteBinPl` is literally **`{}`** because every field default (`by rfl` / `by decide`) discharges automatically on the concrete placement!
 
 ---
@@ -121,15 +122,15 @@ For small `.rodata` atoms without relocations (`≤ 512` bytes), `roDataAtomLoad
 
 However, on **multi-kilobyte `.rodata` lookup tables (`4–64 KiB`, e.g. precomputed math/crypto/compression tables)**, running naive `by decide` or unary `List.getElem` / `List.take` / `List.drop` over `atom.bytes` builds millions of kernel WHNF thunks and spikes memory to **`15+ GiB` RSS** (or hits `maxRecDepth`).
 
-### Low-RSS Pattern (`< 2 GiB` RSS): `Carbon.Process.withNat` + `ByteTree` / `Nat.beq`
+### Low-RSS Pattern (`< 2 GiB` RSS): `AtomSep.Process.withNat` + `ByteTree` / `Nat.beq`
 
-[`../Process/FastElf.lean`](../Process/FastElf.lean) (re-exported by `ProofLib`) provides call-by-value WHNF guards and $O(\log N)$ balanced byte trees in `namespace Carbon.Process`:
+[`../Process/FastElf.lean`](../Process/FastElf.lean) (re-exported by `ProofLib`) provides call-by-value WHNF guards and $O(\log N)$ balanced byte trees in `namespace AtomSep.Process`:
 - `withNat (n : Nat) (k : Nat → α) : α` (`@[simp] theorem withNat_eq : withNat n k = k n := rfl`)
 - `withList (xs : List β) (k : List β → α) : α` (`@[simp] theorem withList_eq : withList xs k = k xs := rfl`)
 - `ByteTree.ofList (bs : List (BitVec 8)) : ByteTree` & `ByteTree.extractSlice` (`ByteTree.extractSlice_ofList : (ByteTree.ofList bs).extractSlice off len = (bs.drop off).take len`)
 
 When writing a computable boolean validator `checkWidgetTable : List (BitVec 8) → Bool` over a large `atom.bytes` list:
-1. Wrap every arithmetic index/accumulator (`off + 32`, `idx + 1`) in **`Carbon.Process.withNat (...) fun nextOff => ...`** and step through byte chunks with strided drop helpers (or `ByteTree.ofList`) using primitive `Nat.beq` / `Nat.blt` (`&&`), **never** `decide (...)` over symbolic-looking `Prop`s inside recursive loops.
+1. Wrap every arithmetic index/accumulator (`off + 32`, `idx + 1`) in **`AtomSep.Process.withNat (...) fun nextOff => ...`** and step through byte chunks with strided drop helpers (or `ByteTree.ofList`) using primitive `Nat.beq` / `Nat.blt` (`&&`), **never** `decide (...)` over symbolic-looking `Prop`s inside recursive loops.
 2. Prove the closed boolean check `private theorem widgetTable_check_ok : checkWidgetTable widgetTableAtom.bytes = true := by exact_refl_true` (or `set_option maxRecDepth 2000000 in decide +kernel` on the `withNat`-guarded `Bool` checker).
 3. Prove a small generic soundness theorem `checkWidgetTable_sound : checkWidgetTable bs = true → ∀ i < N, readSlice bs (32 * i) 32 = encodeEntry (specTable i)` once by induction, unfolding `withNat_eq` with `simp only [withNat_eq]`.
 
@@ -147,3 +148,20 @@ When `--no-function-sections` or LTO bundles multiple functions into a single mu
    ```lean
    def widgetSubBytes : List (BitVec 8) := slice_atom_bytes% megaAtom 0x120 0x120
    ```
+
+---
+
+## 6. Cross-ELF Placement Transport & Atom Reification ([`PlacementTransport.lean`](PlacementTransport.lean), [`ReifyAtom.lean`](ReifyAtom.lean))
+
+When identical machine-code or read-only data atoms are linked into multiple ELFs under different `AtomId`s, crate-disambiguated `.sym` names, or shifted sub-section offsets, reuse canonical proofs without duplicating machine proofs:
+
+- **Compile-time atom reification ([`ReifyAtom.lean`](ReifyAtom.lean))**:
+  - `reify_gen_atom% "MyPkg.Generated.widgetAtom"` looks up a `CodeAtom` or `ObjDataAtom` definition from a `meta import`ed generated `*Atoms` module and unfolds `*AtomId` helper constants, keeping downstream definitions `rfl`-equal at `Link.lean` without `public import`ing large generated atom tables.
+- **Unified placement pullbacks ([`PlacementTransport.lean`](PlacementTransport.lean))**:
+  - `pullPlacement pl idMap symMap addrShift`: pulls `LinkPlacement` across `(idMap : AtomId → AtomId)`, `(symMap : String → String := id)`, and signed per-atom `(addrShift : AtomId → BitVec 64 := fun _ => 0#64)` (with definitional zero-shift specialization `pullPlacement0` and sub-section offset-tuple `pullPlacementOff`).
+  - Lookup helpers: `lookupOrId`, `lookupOr`, `lookupAtomShift`, `remapTarget`, `remapTargetOff`, `remapReloc`, `remapReloc0`.
+  - Computable (`by decide`) compatibility checkers: `nonGotRelocs`, `retaggableRelocs`, `relocPairTargetsAgree`, `relocCallAddendFolds`, `relocsMatchTarget`.
+- **Separation-logic transport theorems**:
+  - **Code atoms**: `CodeAtomLoaded.transport` / `CodeAtomLoaded.eq_of_transport` (arbitrary compatible `pl₁ → pl₂`, supporting dead-symbol masking and `.call26`/`.jump26` `secOff + addend` folding), `CodeAtomLoaded.retag` / `retag0`, `CodeAtomLoaded.pull_unchanged` / `pull0_unchanged`, `CodeAtomLoaded.pullOff`.
+  - **Signed-shift sub-ranges**: `CodeAtomRangeLoaded.retag_shift` (positive, zero, or negative `delta : Int`), `retag_shift_to_full`, `zero_to_full`, `retag_prefix`.
+  - **Data, GOT, & veneers**: `RODataAtomLoaded.{transport,retag,retag0,pull_unchanged,to_ptsTo_slice,extract_subslice_retag,pullOff_noRelocs}`, `RWDataAtomInit.{transport,retag,retag0}`, `BssDataAtomInit.{transport,retag,retag0}`, `GotSlotFrozen.{transport,pull,pull0,pullOff}`, `VeneerLoaded.transport`.

@@ -54,15 +54,13 @@ theorem shape_x25519Variant_raw_tr (i : ExternInterpretation) (S : OpaqueSymbolS
   rfl
 
 /-- Every honest-send ephemeral DH public key `dhPk (randTerm t 32)` satisfies `ShapeId`. -/
-theorem shapeId_dhPk_randTerm32 (t : Nat) : ShapeId (dhPk (randTerm t 32)) :=
-  shapeId_dhPk (shapeId_randTerm32 t)
+theorem shapeId_dhPk_randTerm32 (t : Nat) : ShapeId (dhPk (randTerm t 32)) := shapeId_dhPk (shapeId_randTerm32 t)
 
 theorem mem_recv_of_findRecvChain_eq_some {chains : List RecvChain} {rk : DY.Bytes} {c : RecvChain}
     (h : findRecvChain chains rk = some c) :
     c ∈ chains ∧ c.ratchetKey = rk := by
   unfold findRecvChain at h
-  have hbeq : (c.ratchetKey == rk) = true :=
-    List.find?_some (p := fun x : RecvChain => x.ratchetKey == rk) h
+  have hbeq : (c.ratchetKey == rk) = true := List.find?_some (p := fun x : RecvChain => x.ratchetKey == rk) h
   exact ⟨List.mem_of_find?_eq_some h, beq_iff_eq.mp hbeq⟩
 
 end Symbolic.Swarm.CREF.TR.G1

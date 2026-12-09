@@ -11,7 +11,6 @@ module
 
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfCost -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfMkShallow -- proof-setup: allow-public-import
-import Computational.Proofs.SignalPqxdh.Security.AuthSubHops1to3H2
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfMkDecomp
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfMkLeaves
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfMkRecv
@@ -528,17 +527,5 @@ theorem prfMsgKeysRedProg_totalPrimQueries_le_budget (S : Setup) (b : QueryBudge
   have h := prfMsgKeysRedProg_totalQueries_prim_le S b.q_total b.q_total
   unfold primQueryBudget
   nlinarith
-
-theorem prfMsgKeysDslAdv_prim_queries (S : Setup) (b : QueryBudget)
-    (A : BoundedAdv (AuthAdversary S) b) :
-    (prfMsgKeysDslAdv S b A).q_prim ≤ primQueryBudget S b :=
-  prfMsgKeysReductionAuthFixed_prim_queries S b A
-
-/-- `prfMsgKeysDslAdv` satisfies its declared query bounds. -/
-theorem prfMsgKeysDslAdv_bounded (S : Setup) (b : QueryBudget)
-    (A : BoundedAdv (AuthAdversary S) b) :
-    (prfMsgKeysDslAdv S b A).Bounded := by
-  rw [prfMsgKeysDslAdv_eq]
-  exact prfMsgKeysReductionAuthFixed_bounded S b A
 
 end SignalPqxdh.Security.ReductionDsl.AuthPrf

@@ -16,18 +16,7 @@ public import Computational.Proofs.E2E.Dsl.HaltedDrSessionSimRecvSteps
 import Computational.Proofs.WordRAM.Form1.Composition.CompGameDesSer
 import Computational.Proofs.WordRAM.Session.OuterDFNativeKitPhase
 
-/-!
-# Receive-tail ciphertext bound from the query encoding (`HaltedKindRecvTailCtLe`, #67 H-B)
-
-Untrusted, proofs only. A companion to `HaltedKindQencFits`. If the saturating `BhG` query
-encoding of `t` is a session query whose `smQT` payload is a receive tail
-(`qenc t = .inr (idx, .inr (.inr tail))`), and `|BitCodec.encode t| ≤ nIO`, then the `B 32`
-ciphertext of the deliver / inject payload has `aEnc` length `≤ nIO`. This is the
-`RecvTailCtLe nIO tail` premise of H-B's `RecvTailKCOK`, stated arm-wise so this file does not
-depend on `HaltedKindH7AsmStep`.
-
-* `recvTail_ctLe_of_qenc`: the two arm bounds.
--/
+/-! # Receive-tail ciphertext bound from the query encoding (`HaltedKindRecvTailCtLe`) -/
 
 public section
 
@@ -36,69 +25,45 @@ set_option autoImplicit false
 namespace Computational.Proofs.WordRAM.Form1.Composition.HaltedKindRecvTailCtLe
 
 open _root_.MainSecurity (BitCodec)
-open _root_.ReductionDsl (Ty atomicSig B smQenc)
+open _root_.ReductionDsl (smQenc)
 open _root_.SignalPqxdh (Setup)
 open CryptoVerification.E2E.RAM (BhG bhGame)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedInst (e2eTargetGameCodecSat)
 open Computational.Proofs.E2E.Dsl.HaltedDrSessionSimRecvSteps (smRecvTailTy)
 
-variable {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {w : ℕ}
-
-/-- **Receive-tail ciphertext bound.** From `|BitCodec.encode t| ≤ nIO` and
-`qenc t = .inr (idx, .inr (.inr tail))`, the deliver / inject ciphertexts of `tail` have `aEnc`
-length `≤ nIO`. -/
-theorem recvTail_ctLe_of_qenc {nIO : ℕ} (t : (BhG S ℓ).Domain)
-    (ht : (BitCodec.encode t).length ≤ nIO) {idx : ℕ} {tail : (smRecvTailTy ℓ Pt).denote}
+theorem recvTail_ctLe_of_qenc {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {w nIO : ℕ}
+    (t : (BhG S ℓ).Domain) (ht : (BitCodec.encode t).length ≤ nIO)
+    {idx : ℕ} {tail : (smRecvTailTy ℓ Pt).denote}
     (h : (e2eTargetGameCodecSat S ℓ Pt w).qenc t = Sum.inr (idx, Sum.inr (Sum.inr tail))) :
     (∀ x, tail = Sum.inl x → (aEnc ℓ Pt (.bytes 32) x.2).length ≤ nIO) ∧
       (∀ x, tail = Sum.inr (Sum.inl x) → (aEnc ℓ Pt (.bytes 32) x.2).length ≤ nIO) := by
-  rcases t with (kq | cq) | ⟨i, sq⟩
-  · exact absurd h (by intro h'; cases h')
-  · cases cq with
-    | startDR sid => exact absurd h (by intro h'; cases h')
+  rcases t with (kq | ⟨sid⟩) | ⟨i, sq⟩
+  · cases h
+  · cases h
   · have hsq : (BitCodec.encode i).length + (BitCodec.encode sq).length + 1 ≤ nIO := by
-      have hbs : (bhGame S ℓ).encQ (.inr ⟨i, sq⟩) =
-          true :: (BitCodec.encode i ++ BitCodec.encode sq) := rfl
-      have ht' : ((bhGame S ℓ).encQ (.inr ⟨i, sq⟩)).length ≤ nIO := ht
-      rw [hbs] at ht'
-      simp only [List.length_cons, List.length_append] at ht'
-      omega
-    have h' : (Sum.inr (min i (2 ^ (w - 2)), smQenc (ℓ := ℓ) (Pt := Pt) sq) :
-        (e2eTargetGameCodecSat S ℓ Pt w).Q.denote) = Sum.inr (idx, Sum.inr (Sum.inr tail)) := h
+      have ht' : (true :: (BitCodec.encode i ++ BitCodec.encode sq)).length ≤ nIO := ht
+      simp only [List.length_cons, List.length_append] at ht'; omega
     have h2 : smQenc (ℓ := ℓ) (Pt := Pt) sq = Sum.inr (Sum.inr tail) :=
-      congrArg Prod.snd (Sum.inr.inj h')
-    rcases sq with ((((⟨p, m, r⟩ | ⟨p, m0, m1, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p)
-    · exact absurd h2 (by intro h3; cases h3)
-    · exact absurd h2 (by intro h3; cases h3)
-    · have ht3 : tail = Sum.inl (_, c) := (Sum.inr.inj (Sum.inr.inj h2)).symm
-      subst ht3
-      refine ⟨fun x hx => ?_, fun x hx => by cases hx⟩
+      congrArg Prod.snd (Sum.inr.inj h)
+    rcases sq with ((((⟨_, _, _⟩ | ⟨_, _, _, _⟩) | ⟨p, c⟩) | ⟨p, c⟩) | _)
+    · cases h2
+    · cases h2
+    · obtain rfl : Sum.inl (_, c) = tail := Sum.inr.inj (Sum.inr.inj h2)
+      refine ⟨fun _ hx => ?_, fun _ hx => nomatch hx⟩
       cases hx
-      have hl : (false :: false :: true :: (BitCodec.encode p ++ BitCodec.encode c)).length ≤
-          nIO := by
-        have := hsq
-        change (BitCodec.encode i).length +
-          (false :: false :: true :: (BitCodec.encode p ++ BitCodec.encode c)).length + 1 ≤ nIO
-          at this
-        omega
+      have hl : (BitCodec.encode i).length +
+          (false :: false :: true :: (BitCodec.encode p ++ BitCodec.encode c)).length + 1 ≤ nIO := hsq
       simp only [List.length_cons, List.length_append] at hl
-      change (BitCodec.encode c).length ≤ nIO
-      omega
-    · have ht3 : tail = Sum.inr (Sum.inl (_, c)) := (Sum.inr.inj (Sum.inr.inj h2)).symm
-      subst ht3
-      refine ⟨fun x hx => (by cases hx), fun x hx => ?_⟩
+      change (BitCodec.encode c).length ≤ nIO; omega
+    · obtain rfl : Sum.inr (Sum.inl (_, c)) = tail := Sum.inr.inj (Sum.inr.inj h2)
+      refine ⟨fun _ hx => (nomatch hx), fun _ hx => ?_⟩
       cases hx
-      have hl : (false :: true :: (BitCodec.encode p ++ BitCodec.encode c)).length ≤ nIO := by
-        have := hsq
-        change (BitCodec.encode i).length +
-          (false :: true :: (BitCodec.encode p ++ BitCodec.encode c)).length + 1 ≤ nIO at this
-        omega
+      have hl : (BitCodec.encode i).length +
+          (false :: true :: (BitCodec.encode p ++ BitCodec.encode c)).length + 1 ≤ nIO := hsq
       simp only [List.length_cons, List.length_append] at hl
-      change (BitCodec.encode c).length ≤ nIO
-      omega
-    · have ht3 : tail = Sum.inr (Sum.inr _) := (Sum.inr.inj (Sum.inr.inj h2)).symm
-      subst ht3
-      exact ⟨fun x hx => (by cases hx), fun x hx => by cases hx⟩
+      change (BitCodec.encode c).length ≤ nIO; omega
+    · obtain rfl : Sum.inr (Sum.inr _) = tail := Sum.inr.inj (Sum.inr.inj h2)
+      exact ⟨fun _ hx => (nomatch hx), fun _ hx => nomatch hx⟩
 
 end Computational.Proofs.WordRAM.Form1.Composition.HaltedKindRecvTailCtLe

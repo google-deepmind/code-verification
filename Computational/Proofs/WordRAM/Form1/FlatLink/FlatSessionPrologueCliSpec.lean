@@ -67,7 +67,7 @@ open Computational.Proofs.WordRAM.Link.BankedChainStep (IsSavedMemBelow)
 open Computational.Proofs.WordRAM.Link.BankedChainLinkers (ctxExtendedInitP0
   ctxExtendedInitP0_pres)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCore (RAMPhaseHaltsFlat
-  flatRShift flatSlot flatSlot_end_le_four_bank ramRunHaltsFlat)
+  flatRShift flatSlot flatSlot_end_le_four_bank ramRunHaltsFlat relocQNextCfg)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel (FlatModelPausedAdvOK
   FlatModelWireOK RAMKindBudgetAt advContOfCfg advQueryCont flatModelDispR flatR2QBufOK
   zeroPrefixCtx)
@@ -85,23 +85,12 @@ inductive RemDecN {K : ℕ} (P : Fin K → Prop) :
       P k → 0 < rMid k → RemDecN P n r rMid →
       RemDecN P (n + 1) r (Function.update rMid k (rMid k - 1))
 
-theorem remDecN_le {K : ℕ} {P : Fin K → Prop} {n : ℕ} {r r' : Fin K → ℕ}
-    (h : RemDecN P n r r') : ∀ k : Fin K, r' k ≤ r k := by
-  induction h with
-  | zero _ => intro _; exact le_rfl
-  | succ k₀ _ _ _ ih =>
-      intro k
-      by_cases hk : k = k₀
-      · subst hk; rw [Function.update_self]; exact le_trans (Nat.sub_le _ _) (ih k)
-      · rw [Function.update_of_ne hk]; exact ih k
-
-theorem remDecN_ge_sub {K : ℕ} {P : Fin K → Prop} {n : ℕ} {r r' : Fin K → ℕ}
+private theorem remDecN_ge_sub {K : ℕ} {P : Fin K → Prop} {n : ℕ} {r r' : Fin K → ℕ}
     (h : RemDecN P n r r') : ∀ k : Fin K, r k - n ≤ r' k := by
   induction h with
   | zero _ => intro _; simp
-  | @succ n r rMid k₀ _ _ _ ih =>
-      intro k
-      have hk := ih k
+  | succ k₀ _ _ _ ih =>
+      intro k; have hk := ih k
       by_cases heq : k = k₀
       · subst heq; rw [Function.update_self]; omega
       · rw [Function.update_of_ne heq]; omega
@@ -110,9 +99,7 @@ theorem remDecN_pos {K : ℕ} {P : Fin K → Prop} {m n : ℕ} {r r' : Fin K →
     (hBound : ∀ k : Fin K, P k → m ≤ r k)
     (hDec : RemDecN P n r r') (hn : n < m) {k : Fin K} (hPk : P k) :
     0 < r' k := by
-  have h1 := hBound k hPk
-  have h2 := remDecN_ge_sub hDec k
-  omega
+  have := hBound k hPk; have := remDecN_ge_sub hDec k; omega
 
 theorem remDecN_step {K : ℕ} {P : Fin K → Prop} {m n : ℕ} {r r' : Fin K → ℕ}
     (hBound : ∀ k : Fin K, P k → m ≤ r k)
@@ -176,23 +163,13 @@ arbitrary `RAMCfg r₁`. -/
     OracleComp (unifSpec + (MPrimGA ℓ Pt + G₁)) (List Bool × RAMSnapshot r₁) :=
   let bits := BitCodec.encode (⟨.inr g1q, ans₁⟩ :
     Σ q' : (MPrimGA ℓ Pt + G₁).Domain, (MPrimGA ℓ Pt + G₁).Range q')
-  let ws := packBits w bits
-  let c_R1' : RAMCfg r₁ :=
-    { pc := c_R1.pc + 1
-      data := ⟨Function.update c_R1.data.regs outLen1 bits.length,
-               writeWords c_R1.data.mem (c_R1.data.regs outR1) ws⟩
-      time := c_R1.time + 1 + wordsFor w (c_R1.data.regs len1) + ws.length
-      queries := c_R1.queries + 1
-      touched := c_R1.touched ∪
-        Finset.Ico (c_R1.data.regs ptr1) (c_R1.data.regs ptr1 + wordsFor w (c_R1.data.regs len1)) ∪
-        Finset.Ico (c_R1.data.regs outR1) (c_R1.data.regs outR1 + ws.length) }
-  if Fits w bits.length ∧ Fits w (c_R1.data.regs outR1 + ws.length) then
+  let c_R1' := relocQNextCfg w c_R1 ptr1 len1 outR1 outLen1 bits
+  if Fits w bits.length ∧ Fits w (c_R1.data.regs outR1 + (packBits w bits).length) then
     if c_R1'.time ≤ T₁ then r1PhaseContOfCfg (Pt := Pt) (ℓ := ℓ) w T₁ p₁ fuelR1 c_R1'
     else pure ([], RAMSnapshot.empty r₁)
   else pure ([], RAMSnapshot.empty r₁)
 
-/-- Tail continuation of `R₁.evalKernel` after `R₁.handleP` completes: runs `runRAMHandleLoop` on
-`oa` with fuel `qFuelA` from `snap₁`, then `R₁.finishP` on `[b₁]`. -/
+/-- Tail continuation of `R₁.evalKernel` after `R₁.handleP` completes. -/
 @[expose] def r1TailFromLoop {ιG0 ιG1 ιT1 : Type}
     {G₀ : OracleSpec ιG0} {G₁ : OracleSpec ιG1} {T₁ : OracleSpec ιT1}
     [BitCodec G₁.Domain] [BitCodec (Σ q : G₁.Domain, G₁.Range q)]
@@ -226,42 +203,8 @@ inductive FlatCliMid {ιG0 ιG1 : Type} (G₀ : OracleSpec ιG0) (G₁ : OracleS
       (b₁ : Bool)
   | aborted
 
-/-- Raw `MPrimGA ℓ Pt + G₁` continuation for a paused `FlatCliMid` given a `G₁` answer `ans₁`. -/
-@[expose] def FlatCliMid.rawCont {ιG0 ιG1 ιT1 : Type}
-    {G₀ : OracleSpec ιG0} {G₁ : OracleSpec ιG1} {T₁ : OracleSpec ιT1}
-    [BitCodec G₀.Domain] [BitCodec (Σ q : G₀.Domain, G₀.Range q)]
-    [BitCodec G₁.Domain] [BitCodec (Σ q : G₁.Domain, G₁.Range q)]
-    {Pt : Type} [BitCodec Pt] {ℓ r_A r₂ : ℕ}
-    (w T_A qFuelA : ℕ) (p_A : RAMProgram r_A) (dOut : Bool)
-    (R₁ : OracleRAMTransducer)
-    (ws₁ : TransducerWireSpec G₀ (MPrimGA ℓ Pt + G₁) T₁ Unit Unit Bool Bool) :
-    (m : FlatCliMid G₀ G₁ r_A R₁.r r₂) →
-      Option (Σ g1q : G₁.Domain, G₁.Range g1q → OracleComp (unifSpec + (MPrimGA ℓ Pt + G₁)) Bool)
-  | .done _ _ => none
-  | .pausedInit g1q _ c_R1 fuelR1 ptr1 len1 outR1 outLen1 _ =>
-      some ⟨g1q, fun ans₁ => do
-        let (_, snap₁) ← r1PhaseQueryCont (Pt := Pt) (ℓ := ℓ) w R₁.tInit R₁.initP fuelR1 c_R1
-          ptr1 len1 outR1 outLen1 g1q ans₁
-        let oa := MainSecurity.evalOracleRAM (spec := G₀) w RAMMacros.none p_A dOut T_A ()
-        r1TailFromLoop (Pt := Pt) (ℓ := ℓ) w R₁ ws₁ oa qFuelA snap₁⟩
-  | .pausedHandle g1q _ c_R1 fuelR1 ptr1 len1 outR1 outLen1 _ g0q c_A fuelA qFuelA_rem
-      ptr0 len0 outR0 outLen0 _ =>
-      some ⟨g1q, fun ans₁ => do
-        let tStep₁ := stepFuel w R₁.tStep R₁.tStepK ws₁.game g0q
-        let (outR1, snap₁) ← r1PhaseQueryCont (Pt := Pt) (ℓ := ℓ) w tStep₁ R₁.handleP fuelR1 c_R1
-          ptr1 len1 outR1 outLen1 g1q ans₁
-        let oa := advQueryCont w T_A p_A dOut fuelA c_A ptr0 len0 outR0 outLen0 g0q
-          (ws₁.game.decR g0q outR1)
-        r1TailFromLoop (Pt := Pt) (ℓ := ℓ) w R₁ ws₁ oa qFuelA_rem snap₁⟩
-  | .pausedFin g1q _ c_R1 fuelR1 ptr1 len1 outR1 outLen1 _ _ =>
-      some ⟨g1q, fun ans₁ => do
-        let (outFin, _) ← r1PhaseQueryCont (Pt := Pt) (ℓ := ℓ) w R₁.tFin R₁.finishP fuelR1 c_R1
-          ptr1 len1 outR1 outLen1 g1q ans₁
-        pure (ws₁.cOut.decodeOut outFin)⟩
-  | .aborted => none
-
 /-- Project `FlatCliMid` to `MainSecurity.RAMTransducerMid G₁ Bool R₂.r` using an `MPrimGA`
-implementation `mprimImpl` (specifically `simMPrimAdv ℓ Pt MP G₁` in the honest world). -/
+implementation `mprimImpl`. -/
 @[expose] def FlatCliMid.toRAMMid {ιG0 ιG1 ιT1 : Type}
     {G₀ : OracleSpec ιG0} {G₁ : OracleSpec ιG1} {T₁ : OracleSpec ιT1}
     [BitCodec G₀.Domain] [BitCodec (Σ q : G₀.Domain, G₀.Range q)]
@@ -274,28 +217,25 @@ implementation `mprimImpl` (specifically `simMPrimAdv ℓ Pt MP G₁` in the hon
     FlatCliMid G₀ G₁ r_A R₁.r r₂ → RAMTransducerMid G₁ Bool r₂
   | .done b₂ snap₂ => .done b₂ snap₂
   | .pausedInit g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 _ =>
-      .paused g1q snap₂ fun ans₁ =>
-        simulateQ mprimImpl do
-          let (_, snap₁) ← r1PhaseQueryCont (Pt := Pt) (ℓ := ℓ) w R₁.tInit R₁.initP fuelR1 c_R1
-            ptr1 len1 outR1 outLen1 g1q ans₁
-          let oa := MainSecurity.evalOracleRAM (spec := G₀) w RAMMacros.none p_A dOut T_A ()
-          r1TailFromLoop (Pt := Pt) (ℓ := ℓ) w R₁ ws₁ oa qFuelA snap₁
+      .paused g1q snap₂ fun ans₁ => simulateQ mprimImpl do
+        let (_, snap₁) ← r1PhaseQueryCont (Pt := Pt) (ℓ := ℓ) w R₁.tInit R₁.initP fuelR1 c_R1
+          ptr1 len1 outR1 outLen1 g1q ans₁
+        r1TailFromLoop (Pt := Pt) (ℓ := ℓ) w R₁ ws₁
+          (MainSecurity.evalOracleRAM (spec := G₀) w RAMMacros.none p_A dOut T_A ()) qFuelA snap₁
   | .pausedHandle g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 _ g0q c_A fuelA qFuelA_rem
       ptr0 len0 outR0 outLen0 _ =>
-      .paused g1q snap₂ fun ans₁ =>
-        simulateQ mprimImpl do
-          let tStep₁ := stepFuel w R₁.tStep R₁.tStepK ws₁.game g0q
-          let (outR1, snap₁) ← r1PhaseQueryCont (Pt := Pt) (ℓ := ℓ) w tStep₁ R₁.handleP fuelR1 c_R1
-            ptr1 len1 outR1 outLen1 g1q ans₁
-          let oa := advQueryCont w T_A p_A dOut fuelA c_A ptr0 len0 outR0 outLen0 g0q
-            (ws₁.game.decR g0q outR1)
-          r1TailFromLoop (Pt := Pt) (ℓ := ℓ) w R₁ ws₁ oa qFuelA_rem snap₁
+      .paused g1q snap₂ fun ans₁ => simulateQ mprimImpl do
+        let (outR1, snap₁) ← r1PhaseQueryCont (Pt := Pt) (ℓ := ℓ) w
+          (stepFuel w R₁.tStep R₁.tStepK ws₁.game g0q) R₁.handleP fuelR1 c_R1
+          ptr1 len1 outR1 outLen1 g1q ans₁
+        r1TailFromLoop (Pt := Pt) (ℓ := ℓ) w R₁ ws₁
+          (advQueryCont w T_A p_A dOut fuelA c_A ptr0 len0 outR0 outLen0 g0q
+            (ws₁.game.decR g0q outR1)) qFuelA_rem snap₁
   | .pausedFin g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 _ _ =>
-      .paused g1q snap₂ fun ans₁ =>
-        simulateQ mprimImpl do
-          let (outFin, _) ← r1PhaseQueryCont (Pt := Pt) (ℓ := ℓ) w R₁.tFin R₁.finishP fuelR1 c_R1
-            ptr1 len1 outR1 outLen1 g1q ans₁
-          pure (ws₁.cOut.decodeOut outFin)
+      .paused g1q snap₂ fun ans₁ => simulateQ mprimImpl do
+        let (outFin, _) ← r1PhaseQueryCont (Pt := Pt) (ℓ := ℓ) w R₁.tFin R₁.finishP fuelR1 c_R1
+          ptr1 len1 outR1 outLen1 g1q ans₁
+        pure (ws₁.cOut.decodeOut outFin)
   | .aborted => .done false (RAMSnapshot.empty r₂)
 
 /-- Context passed from Stage 1 (`TopPrologue`) to Stage 2 (`AdvSubWhere ... 0`) for CLI 2-stage. -/
@@ -334,18 +274,8 @@ and phase halting postcondition `post₁`. -/
     let bits := BitCodec.encode (⟨.inr g1q, ans₁⟩ :
       Σ q' : (MPrimGA ℓ Pt + G₁).Domain, (MPrimGA ℓ Pt + G₁).Range q')
     let ws := packBits w bits
-    let c_R1' : RAMCfg r₁ :=
-      { pc := c_R1.pc + 1
-        data := ⟨Function.update c_R1.data.regs outLen1 bits.length,
-                 writeWords c_R1.data.mem (c_R1.data.regs outR1) ws⟩
-        time := c_R1.time + 1 + wordsFor w (c_R1.data.regs len1) + ws.length
-        queries := c_R1.queries + 1
-        touched := c_R1.touched ∪
-          Finset.Ico (c_R1.data.regs ptr1) (c_R1.data.regs ptr1 + wordsFor w (c_R1.data.regs len1)) ∪
-          Finset.Ico (c_R1.data.regs outR1) (c_R1.data.regs outR1 + ws.length) }
-    Fits w bits.length ∧
-    Fits w (c_R1.data.regs outR1 + ws.length) ∧
-    c_R1'.time ≤ T₁ ∧
+    let c_R1' := relocQNextCfg w c_R1 ptr1 len1 outR1 outLen1 bits
+    Fits w bits.length ∧ Fits w (c_R1.data.regs outR1 + ws.length) ∧ c_R1'.time ≤ T₁ ∧
     (∀ x ∈ Finset.Ico (c_R1.data.regs outR1) (c_R1.data.regs outR1 + ws.length), x < bankSz w) ∧
     ramRunHaltsFlat (MPrimGA ℓ Pt + G₁) w p₁ T₁ T₁ (bankSz w)
       (ansBudgetSum (mprimAnsBudget ℓ) ansG1) (fun s => ∀ x ∈ s, x < bankSz w)
@@ -885,228 +815,146 @@ variable {ιG0 ιG1 ιT1 : Type}
   {InvDone : ℕ → ℕ → ℕ → RAMSnapshot R₂.r → Prop}
   {ctx : PrefixCtx}
 
-private theorem natFind_dite_le {P : ℕ → Prop} [DecidablePred P] [Decidable (∃ c, P c)] {m ovh : ℕ} (hP : P m) :
+private theorem natFind_dite_le {P : ℕ → Prop} [DecidablePred P] [Decidable (∃ c, P c)]
+    {m ovh : ℕ} (hP : P m) :
     (if h : ∃ c, P c then Nat.find h + ovh else ovh) ≤ m + ovh := by
   have hEx : ∃ c, P c := ⟨m, hP⟩
   simp only [hEx, ↓reduceDIte]
   exact Nat.add_le_add_right (Nat.find_min' hEx hP) ovh
 
+local notation "minCost" o:max =>
+  flatCliMinCost (Pt := Pt) (ℓ := ℓ) w callerBase T_A Q_A Sp_A n_A nAns_A ans_A p_A kindOf0 counts0
+    R₁ ws₁ qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 nAns_1 ansG1 kindOf1 counts1
+    qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ Q_P2_tot Q_G2_tot n_sess nAns_sess
+    InvR1 InvPaused InvDone o
+
+local notation "remTm" a1:max a2:max a3:max a4:max a5:max a6:max a7:max a8:max a9:max =>
+  flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
+    a1 a2 a3 a4 a5 a6 Q_G2_tot a7 a8 a9
+
+local notation "VInit" g:max s:max c:max f:max p1:max l1:max o1:max ol1:max r1:max t1:max qp1:max qg1:max wp1:max t2:max qp2:max wp2:max =>
+  FlatCliPausedInitValid (Pt := Pt) (ℓ := ℓ) w counts0 R₁ qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot
+    n_1 ansG1 kindOf1 counts1 qG_init g1KindInit R₂ Q_P2_tot InvR1 InvPaused
+    g s c f p1 l1 o1 ol1 r1 t1 qp1 qg1 wp1 t2 qp2 wp2
+
+local notation "VHnd" g:max s:max c:max f:max p1:max l1:max o1:max ol1:max g0:max ca:max fa:max qfa:max p0:max l0:max o0:max ol0:max r0:max r1:max t1:max qp1:max qg1:max wp1:max t2:max qp2:max wp2:max =>
+  FlatCliPausedHandleValid (Pt := Pt) (ℓ := ℓ) w T_A Q_A Sp_A n_A ans_A p_A kindOf0 R₁ ws₁ Q_P1_tot
+    n_1 ansG1 kindOf1 qG_step g1KindStep R₂ Q_P2_tot InvR1 InvPaused
+    g s c f p1 l1 o1 ol1 g0 ca fa qfa p0 l0 o0 ol0 r0 r1 t1 qp1 qg1 wp1 t2 qp2 wp2
+
+local notation "VFin" g:max s:max c:max f:max p1:max l1:max o1:max ol1:max r1:max t1:max qp1:max qg1:max wp1:max t2:max qp2:max wp2:max =>
+  FlatCliPausedFinValid (Pt := Pt) (ℓ := ℓ) w R₁ Q_P1_tot n_1 ansG1 kindOf1 qG_fin g1KindFin R₂ Q_P2_tot
+    InvPaused g s c f p1 l1 o1 ol1 r1 t1 qp1 qg1 wp1 t2 qp2 wp2
+
 theorem flatCliMinCost_done_le {tR2 qP2 wP2 : ℕ} {b₂ : Bool} {snap₂ : RAMSnapshot R₂.r}
     (hV : FlatCliDoneValid Q_P2_tot InvDone snap₂ tR2 qP2 wP2) :
-    flatCliMinCost (Pt := Pt) (ℓ := ℓ) w callerBase T_A Q_A Sp_A n_A nAns_A ans_A p_A kindOf0 counts0
-      R₁ ws₁ qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 nAns_1 ansG1 kindOf1 counts1
-      qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ Q_P2_tot Q_G2_tot n_sess nAns_sess
-      InvR1 InvPaused InvDone (ctx, .done b₂ snap₂) ≤
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        0 0 0 0 tR2 qP2 Q_G2_tot wP2 0 0 + 100 := by
+    minCost (ctx, .done b₂ snap₂) ≤ remTm 0 0 0 0 tR2 qP2 wP2 0 0 + 100 := by
   classical
-  unfold flatCliMinCost; dsimp only
+  unfold flatCliMinCost
   exact natFind_dite_le ⟨tR2, qP2, wP2, hV, le_rfl⟩
 
 theorem flatCliMinCost_pausedInit_le {tR1 qP1 qG1 wP1 tR2 qP2 wP2 fuelR1 k1 : ℕ}
     {g1q : G₁.Domain} {snap₂ : RAMSnapshot R₂.r} {c_R1 : RAMCfg R₁.r}
     {ptr1 len1 outR1 outLen1 : Fin R₁.r} {rem₁ : Fin K₁ → ℕ}
-    (hV : FlatCliPausedInitValid (Pt := Pt) (ℓ := ℓ) w counts0 R₁ qFuelA T_R1_tot Q_P1_tot
-      Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1 qG_init g1KindInit R₂ Q_P2_tot
-      InvR1 InvPaused g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1
-      rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2) :
-    flatCliMinCost (Pt := Pt) (ℓ := ℓ) w callerBase T_A Q_A Sp_A n_A nAns_A ans_A p_A kindOf0 counts0
-      R₁ ws₁ qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 nAns_1 ansG1 kindOf1 counts1
-      qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ Q_P2_tot Q_G2_tot n_sess nAns_sess
-      InvR1 InvPaused InvDone (ctx, .pausedInit g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 k1) ≤
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        tR1 qP1 qG1 wP1 tR2 qP2 Q_G2_tot wP2 T_A Q_A +
-      flatCliResumeOverhead n_1 nAns_1 R₁ + 200 := by
+    (hV : VInit g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2) :
+    minCost (ctx, .pausedInit g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 k1) ≤
+      remTm tR1 qP1 qG1 wP1 tR2 qP2 wP2 T_A Q_A + flatCliResumeOverhead n_1 nAns_1 R₁ + 200 := by
   classical
-  unfold flatCliMinCost; dsimp only
-  have hEx : ∃ cost, ∃ rm1 tr1 qp1 qg1 wp1 tr2 qp2 wp2,
-      FlatCliPausedInitValid (Pt := Pt) (ℓ := ℓ) w counts0 R₁ qFuelA T_R1_tot Q_P1_tot
-        Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1 qG_init g1KindInit R₂ Q_P2_tot
-        InvR1 InvPaused g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1
-        rm1 tr1 qp1 qg1 wp1 tr2 qp2 wp2 ∧
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        tr1 qp1 qg1 wp1 tr2 qp2 Q_G2_tot wp2 T_A Q_A ≤ cost :=
-    ⟨_, rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩
-  simp only [hEx, ↓reduceDIte]
-  have hMin := Nat.find_min' hEx ⟨rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩; omega
+  unfold flatCliMinCost
+  dsimp only
+  simpa only [Nat.add_assoc] using natFind_dite_le (ovh := flatCliResumeOverhead n_1 nAns_1 R₁ + 200)
+    ⟨rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩
 
 theorem flatCliMinCost_pausedHandle_le {tR1 qP1 qG1 wP1 tR2 qP2 wP2 fuelR1 k1 fuelA qFuelA_rem k0 : ℕ}
     {g1q : G₁.Domain} {snap₂ : RAMSnapshot R₂.r} {c_R1 : RAMCfg R₁.r}
     {ptr1 len1 outR1 outLen1 : Fin R₁.r} {g0q : G₀.Domain} {c_A : RAMCfg r_A}
     {ptr0 len0 outR0 outLen0 : Fin r_A} {rem₀ : Fin K₀ → ℕ} {rem₁ : Fin K₁ → ℕ}
-    (hV : FlatCliPausedHandleValid (Pt := Pt) (ℓ := ℓ) w T_A Q_A Sp_A n_A ans_A p_A kindOf0
-      R₁ ws₁ Q_P1_tot n_1 ansG1 kindOf1 qG_step g1KindStep R₂ Q_P2_tot InvR1 InvPaused
-      g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 g0q c_A fuelA qFuelA_rem
+    (hV : VHnd g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 g0q c_A fuelA qFuelA_rem
       ptr0 len0 outR0 outLen0 rem₀ rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2) :
-    flatCliMinCost (Pt := Pt) (ℓ := ℓ) w callerBase T_A Q_A Sp_A n_A nAns_A ans_A p_A kindOf0 counts0
-      R₁ ws₁ qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 nAns_1 ansG1 kindOf1 counts1
-      qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ Q_P2_tot Q_G2_tot n_sess nAns_sess
-      InvR1 InvPaused InvDone
-      (ctx, .pausedHandle g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 k1 g0q c_A fuelA
+    minCost (ctx, .pausedHandle g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 k1 g0q c_A fuelA
         qFuelA_rem ptr0 len0 outR0 outLen0 k0) ≤
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        tR1 qP1 qG1 wP1 tR2 qP2 Q_G2_tot wP2 (T_A - c_A.time) (Q_A - c_A.queries) +
-      flatCliResumeOverhead n_1 nAns_1 R₁ + 200 := by
+      remTm tR1 qP1 qG1 wP1 tR2 qP2 wP2 (T_A - c_A.time) (Q_A - c_A.queries) +
+        flatCliResumeOverhead n_1 nAns_1 R₁ + 200 := by
   classical
-  unfold flatCliMinCost; dsimp only
-  have hEx : ∃ cost, ∃ rm0 rm1 tr1 qp1 qg1 wp1 tr2 qp2 wp2,
-      FlatCliPausedHandleValid (Pt := Pt) (ℓ := ℓ) w T_A Q_A Sp_A n_A ans_A p_A kindOf0
-        R₁ ws₁ Q_P1_tot n_1 ansG1 kindOf1 qG_step g1KindStep R₂ Q_P2_tot InvR1 InvPaused
-        g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 g0q c_A fuelA qFuelA_rem
-        ptr0 len0 outR0 outLen0 rm0 rm1 tr1 qp1 qg1 wp1 tr2 qp2 wp2 ∧
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        tr1 qp1 qg1 wp1 tr2 qp2 Q_G2_tot wp2 (T_A - c_A.time) (Q_A - c_A.queries) ≤ cost :=
-    ⟨_, rem₀, rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩
-  simp only [hEx, ↓reduceDIte]
-  have hMin := Nat.find_min' hEx ⟨rem₀, rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩; omega
+  unfold flatCliMinCost
+  dsimp only
+  simpa only [Nat.add_assoc] using natFind_dite_le (ovh := flatCliResumeOverhead n_1 nAns_1 R₁ + 200)
+    ⟨rem₀, rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩
 
 theorem flatCliMinCost_pausedFin_le {tR1 qP1 qG1 wP1 tR2 qP2 wP2 fuelR1 k1 : ℕ}
     {g1q : G₁.Domain} {snap₂ : RAMSnapshot R₂.r} {c_R1 : RAMCfg R₁.r}
     {ptr1 len1 outR1 outLen1 : Fin R₁.r} {b₁ : Bool} {rem₁ : Fin K₁ → ℕ}
-    (hV : FlatCliPausedFinValid (Pt := Pt) (ℓ := ℓ) w R₁ Q_P1_tot n_1 ansG1 kindOf1
-      qG_fin g1KindFin R₂ Q_P2_tot InvPaused g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1
-      rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2) :
-    flatCliMinCost (Pt := Pt) (ℓ := ℓ) w callerBase T_A Q_A Sp_A n_A nAns_A ans_A p_A kindOf0 counts0
-      R₁ ws₁ qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 nAns_1 ansG1 kindOf1 counts1
-      qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ Q_P2_tot Q_G2_tot n_sess nAns_sess
-      InvR1 InvPaused InvDone
-      (ctx, .pausedFin g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 k1 b₁) ≤
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        tR1 qP1 qG1 wP1 tR2 qP2 Q_G2_tot wP2 0 0 +
-      flatCliResumeOverhead n_1 nAns_1 R₁ + 200 := by
+    (hV : VFin g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2) :
+    minCost (ctx, .pausedFin g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 k1 b₁) ≤
+      remTm tR1 qP1 qG1 wP1 tR2 qP2 wP2 0 0 + flatCliResumeOverhead n_1 nAns_1 R₁ + 200 := by
   classical
-  unfold flatCliMinCost; dsimp only
-  have hEx : ∃ cost, ∃ rm1 tr1 qp1 qg1 wp1 tr2 qp2 wp2,
-      FlatCliPausedFinValid (Pt := Pt) (ℓ := ℓ) w R₁ Q_P1_tot n_1 ansG1 kindOf1
-        qG_fin g1KindFin R₂ Q_P2_tot InvPaused g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1
-        rm1 tr1 qp1 qg1 wp1 tr2 qp2 wp2 ∧
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        tr1 qp1 qg1 wp1 tr2 qp2 Q_G2_tot wp2 0 0 ≤ cost :=
-    ⟨_, rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩
-  simp only [hEx, ↓reduceDIte]
-  have hMin := Nat.find_min' hEx ⟨rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩; omega
+  unfold flatCliMinCost
+  dsimp only
+  simpa only [Nat.add_assoc] using natFind_dite_le (ovh := flatCliResumeOverhead n_1 nAns_1 R₁ + 200)
+    ⟨rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩
 
 theorem flatCliMinCost_done_spec {b₂ : Bool} {snap₂ : RAMSnapshot R₂.r}
     (hEx0 : ∃ tR2 qP2 wP2, FlatCliDoneValid Q_P2_tot InvDone snap₂ tR2 qP2 wP2) :
     ∃ tR2 qP2 wP2, FlatCliDoneValid Q_P2_tot InvDone snap₂ tR2 qP2 wP2 ∧
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        0 0 0 0 tR2 qP2 Q_G2_tot wP2 0 0 + 100 ≤
-      flatCliMinCost (Pt := Pt) (ℓ := ℓ) w callerBase T_A Q_A Sp_A n_A nAns_A ans_A p_A kindOf0 counts0
-        R₁ ws₁ qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 nAns_1 ansG1 kindOf1 counts1
-        qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ Q_P2_tot Q_G2_tot n_sess nAns_sess
-        InvR1 InvPaused InvDone (ctx, .done b₂ snap₂) := by
+      remTm 0 0 0 0 tR2 qP2 wP2 0 0 + 100 ≤ minCost (ctx, .done b₂ snap₂) := by
   classical
   obtain ⟨t0, q0, w0, h0⟩ := hEx0; unfold flatCliMinCost; dsimp only
-  have hEx : ∃ cost, ∃ t q wp, FlatCliDoneValid Q_P2_tot InvDone snap₂ t q wp ∧
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        0 0 0 0 t q Q_G2_tot wp 0 0 ≤ cost := ⟨_, t0, q0, w0, h0, le_rfl⟩
-  simp only [hEx, ↓reduceDIte]
-  obtain ⟨t, q, wp, hI, hLe⟩ := Nat.find_spec hEx
-  exact ⟨t, q, wp, hI, Nat.add_le_add_right hLe 100⟩
+  split_ifs with hEx
+  · obtain ⟨t, q, wp, hI, hLe⟩ := Nat.find_spec hEx; exact ⟨t, q, wp, hI, by omega⟩
+  · exact absurd ⟨_, t0, q0, w0, h0, le_rfl⟩ hEx
 
 theorem flatCliMinCost_pausedInit_spec {fuelR1 k1 : ℕ}
     {g1q : G₁.Domain} {snap₂ : RAMSnapshot R₂.r} {c_R1 : RAMCfg R₁.r}
     {ptr1 len1 outR1 outLen1 : Fin R₁.r}
     (hEx0 : ∃ rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2,
-      FlatCliPausedInitValid (Pt := Pt) (ℓ := ℓ) w counts0 R₁ qFuelA T_R1_tot Q_P1_tot
-        Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1 qG_init g1KindInit R₂ Q_P2_tot
-        InvR1 InvPaused g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1
-        rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2) :
+      VInit g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2) :
     ∃ rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2,
-      FlatCliPausedInitValid (Pt := Pt) (ℓ := ℓ) w counts0 R₁ qFuelA T_R1_tot Q_P1_tot
-        Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1 qG_init g1KindInit R₂ Q_P2_tot
-        InvR1 InvPaused g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1
-        rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2 ∧
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        tR1 qP1 qG1 wP1 tR2 qP2 Q_G2_tot wP2 T_A Q_A +
-      flatCliResumeOverhead n_1 nAns_1 R₁ + 200 ≤
-      flatCliMinCost (Pt := Pt) (ℓ := ℓ) w callerBase T_A Q_A Sp_A n_A nAns_A ans_A p_A kindOf0 counts0
-        R₁ ws₁ qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 nAns_1 ansG1 kindOf1 counts1
-        qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ Q_P2_tot Q_G2_tot n_sess nAns_sess
-        InvR1 InvPaused InvDone
-        (ctx, .pausedInit g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 k1) := by
+      VInit g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2 ∧
+      remTm tR1 qP1 qG1 wP1 tR2 qP2 wP2 T_A Q_A + flatCliResumeOverhead n_1 nAns_1 R₁ + 200 ≤
+        minCost (ctx, .pausedInit g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 k1) := by
   classical
   obtain ⟨rm1, tr1, qp1, qg1, wp1, tr2, qp2, wp2, h0⟩ := hEx0; unfold flatCliMinCost; dsimp only
-  have hEx : ∃ cost, ∃ rm1' tr1' qp1' qg1' wp1' tr2' qp2' wp2',
-      FlatCliPausedInitValid (Pt := Pt) (ℓ := ℓ) w counts0 R₁ qFuelA T_R1_tot Q_P1_tot
-        Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1 qG_init g1KindInit R₂ Q_P2_tot
-        InvR1 InvPaused g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1
-        rm1' tr1' qp1' qg1' wp1' tr2' qp2' wp2' ∧
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        tr1' qp1' qg1' wp1' tr2' qp2' Q_G2_tot wp2' T_A Q_A ≤ cost :=
-    ⟨_, rm1, tr1, qp1, qg1, wp1, tr2, qp2, wp2, h0, le_rfl⟩
-  simp only [hEx, ↓reduceDIte]
-  obtain ⟨rm1', tr1', qp1', qg1', wp1', tr2', qp2', wp2', hI, hLe⟩ := Nat.find_spec hEx
-  exact ⟨rm1', tr1', qp1', qg1', wp1', tr2', qp2', wp2', hI, by omega⟩
+  split_ifs with hEx
+  · obtain ⟨rm1', tr1', qp1', qg1', wp1', tr2', qp2', wp2', hI, hLe⟩ := Nat.find_spec hEx
+    exact ⟨rm1', tr1', qp1', qg1', wp1', tr2', qp2', wp2', hI, by omega⟩
+  · exact absurd ⟨_, rm1, tr1, qp1, qg1, wp1, tr2, qp2, wp2, h0, le_rfl⟩ hEx
 
 theorem flatCliMinCost_pausedHandle_spec {fuelR1 k1 fuelA qFuelA_rem k0 : ℕ}
     {g1q : G₁.Domain} {snap₂ : RAMSnapshot R₂.r} {c_R1 : RAMCfg R₁.r}
     {ptr1 len1 outR1 outLen1 : Fin R₁.r} {g0q : G₀.Domain} {c_A : RAMCfg r_A}
     {ptr0 len0 outR0 outLen0 : Fin r_A}
     (hEx0 : ∃ rem₀ rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2,
-      FlatCliPausedHandleValid (Pt := Pt) (ℓ := ℓ) w T_A Q_A Sp_A n_A ans_A p_A kindOf0
-        R₁ ws₁ Q_P1_tot n_1 ansG1 kindOf1 qG_step g1KindStep R₂ Q_P2_tot InvR1 InvPaused
-        g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 g0q c_A fuelA qFuelA_rem
+      VHnd g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 g0q c_A fuelA qFuelA_rem
         ptr0 len0 outR0 outLen0 rem₀ rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2) :
     ∃ rem₀ rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2,
-      FlatCliPausedHandleValid (Pt := Pt) (ℓ := ℓ) w T_A Q_A Sp_A n_A ans_A p_A kindOf0
-        R₁ ws₁ Q_P1_tot n_1 ansG1 kindOf1 qG_step g1KindStep R₂ Q_P2_tot InvR1 InvPaused
-        g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 g0q c_A fuelA qFuelA_rem
+      VHnd g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 g0q c_A fuelA qFuelA_rem
         ptr0 len0 outR0 outLen0 rem₀ rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2 ∧
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        tR1 qP1 qG1 wP1 tR2 qP2 Q_G2_tot wP2 (T_A - c_A.time) (Q_A - c_A.queries) +
-      flatCliResumeOverhead n_1 nAns_1 R₁ + 200 ≤
-      flatCliMinCost (Pt := Pt) (ℓ := ℓ) w callerBase T_A Q_A Sp_A n_A nAns_A ans_A p_A kindOf0 counts0
-        R₁ ws₁ qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 nAns_1 ansG1 kindOf1 counts1
-        qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ Q_P2_tot Q_G2_tot n_sess nAns_sess
-        InvR1 InvPaused InvDone
-        (ctx, .pausedHandle g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 k1 g0q c_A fuelA
+      remTm tR1 qP1 qG1 wP1 tR2 qP2 wP2 (T_A - c_A.time) (Q_A - c_A.queries) +
+        flatCliResumeOverhead n_1 nAns_1 R₁ + 200 ≤
+        minCost (ctx, .pausedHandle g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 k1 g0q c_A fuelA
           qFuelA_rem ptr0 len0 outR0 outLen0 k0) := by
   classical
   obtain ⟨rm0, rm1, tr1, qp1, qg1, wp1, tr2, qp2, wp2, h0⟩ := hEx0; unfold flatCliMinCost; dsimp only
-  have hEx : ∃ cost, ∃ rm0' rm1' tr1' qp1' qg1' wp1' tr2' qp2' wp2',
-      FlatCliPausedHandleValid (Pt := Pt) (ℓ := ℓ) w T_A Q_A Sp_A n_A ans_A p_A kindOf0
-        R₁ ws₁ Q_P1_tot n_1 ansG1 kindOf1 qG_step g1KindStep R₂ Q_P2_tot InvR1 InvPaused
-        g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 g0q c_A fuelA qFuelA_rem
-        ptr0 len0 outR0 outLen0 rm0' rm1' tr1' qp1' qg1' wp1' tr2' qp2' wp2' ∧
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        tr1' qp1' qg1' wp1' tr2' qp2' Q_G2_tot wp2' (T_A - c_A.time) (Q_A - c_A.queries) ≤ cost :=
-    ⟨_, rm0, rm1, tr1, qp1, qg1, wp1, tr2, qp2, wp2, h0, le_rfl⟩
-  simp only [hEx, ↓reduceDIte]
-  obtain ⟨rm0', rm1', tr1', qp1', qg1', wp1', tr2', qp2', wp2', hI, hLe⟩ := Nat.find_spec hEx
-  exact ⟨rm0', rm1', tr1', qp1', qg1', wp1', tr2', qp2', wp2', hI, by omega⟩
+  split_ifs with hEx
+  · obtain ⟨rm0', rm1', tr1', qp1', qg1', wp1', tr2', qp2', wp2', hI, hLe⟩ := Nat.find_spec hEx
+    exact ⟨rm0', rm1', tr1', qp1', qg1', wp1', tr2', qp2', wp2', hI, by omega⟩
+  · exact absurd ⟨_, rm0, rm1, tr1, qp1, qg1, wp1, tr2, qp2, wp2, h0, le_rfl⟩ hEx
 
 theorem flatCliMinCost_pausedFin_spec {fuelR1 k1 : ℕ}
     {g1q : G₁.Domain} {snap₂ : RAMSnapshot R₂.r} {c_R1 : RAMCfg R₁.r}
     {ptr1 len1 outR1 outLen1 : Fin R₁.r} {b₁ : Bool}
     (hEx0 : ∃ rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2,
-      FlatCliPausedFinValid (Pt := Pt) (ℓ := ℓ) w R₁ Q_P1_tot n_1 ansG1 kindOf1
-        qG_fin g1KindFin R₂ Q_P2_tot InvPaused g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1
-        rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2) :
+      VFin g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2) :
     ∃ rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2,
-      FlatCliPausedFinValid (Pt := Pt) (ℓ := ℓ) w R₁ Q_P1_tot n_1 ansG1 kindOf1
-        qG_fin g1KindFin R₂ Q_P2_tot InvPaused g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1
-        rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2 ∧
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        tR1 qP1 qG1 wP1 tR2 qP2 Q_G2_tot wP2 0 0 +
-      flatCliResumeOverhead n_1 nAns_1 R₁ + 200 ≤
-      flatCliMinCost (Pt := Pt) (ℓ := ℓ) w callerBase T_A Q_A Sp_A n_A nAns_A ans_A p_A kindOf0 counts0
-        R₁ ws₁ qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 nAns_1 ansG1 kindOf1 counts1
-        qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ Q_P2_tot Q_G2_tot n_sess nAns_sess
-        InvR1 InvPaused InvDone
-        (ctx, .pausedFin g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 k1 b₁) := by
+      VFin g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 rem₁ tR1 qP1 qG1 wP1 tR2 qP2 wP2 ∧
+      remTm tR1 qP1 qG1 wP1 tR2 qP2 wP2 0 0 + flatCliResumeOverhead n_1 nAns_1 R₁ + 200 ≤
+        minCost (ctx, .pausedFin g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 k1 b₁) := by
   classical
   obtain ⟨rm1, tr1, qp1, qg1, wp1, tr2, qp2, wp2, h0⟩ := hEx0; unfold flatCliMinCost; dsimp only
-  have hEx : ∃ cost, ∃ rm1' tr1' qp1' qg1' wp1' tr2' qp2' wp2',
-      FlatCliPausedFinValid (Pt := Pt) (ℓ := ℓ) w R₁ Q_P1_tot n_1 ansG1 kindOf1
-        qG_fin g1KindFin R₂ Q_P2_tot InvPaused g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1
-        rm1' tr1' qp1' qg1' wp1' tr2' qp2' wp2' ∧
-      flatCliRemTime w callerBase n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
-        tr1' qp1' qg1' wp1' tr2' qp2' Q_G2_tot wp2' 0 0 ≤ cost :=
-    ⟨_, rm1, tr1, qp1, qg1, wp1, tr2, qp2, wp2, h0, le_rfl⟩
-  simp only [hEx, ↓reduceDIte]
-  obtain ⟨rm1', tr1', qp1', qg1', wp1', tr2', qp2', wp2', hI, hLe⟩ := Nat.find_spec hEx
-  exact ⟨rm1', tr1', qp1', qg1', wp1', tr2', qp2', wp2', hI, by omega⟩
+  split_ifs with hEx
+  · obtain ⟨rm1', tr1', qp1', qg1', wp1', tr2', qp2', wp2', hI, hLe⟩ := Nat.find_spec hEx
+    exact ⟨rm1', tr1', qp1', qg1', wp1', tr2', qp2', wp2', hI, by omega⟩
+  · exact absurd ⟨_, rm1, tr1, qp1, qg1, wp1, tr2, qp2, wp2, h0, le_rfl⟩ hEx
 
 end FlatCliMinCostLemmas
 

@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace VDec.Transfer
 
-open Arm64 Carbon VDec.IR VDec.Extract VDec.High
+open Arm64 AtomSep VDec.IR VDec.Extract VDec.High
 
 /-! ## Pure / State Parametric Loop Transfer (`whileStepFuel`, `whileStepFuelCtx`, `whileFuelCtx`) -/
 

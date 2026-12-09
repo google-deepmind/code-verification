@@ -272,6 +272,108 @@ private theorem lookupPRNGBucketAuthFC_eval [DecidableEq I] [SampleableType K]
       exact Nat.le_add_right _ _
 
 
+private theorem lookupPRNGBucketAuthF_fTable_le [DecidableEq I] [SampleableType K]
+    (t0 : ℕ) (ik : I) (h : PRNGBucketAuthState T RSt K I) :
+    ∀ res ∈ support ((lookupPRNGBucketAuthF (T := T) (Sig := RSt) t0 ik).run h),
+      ∀ t', (res.2.fTable t').length ≤ (h.fTable t').length + 1 := by
+  intro res hmem t'
+  unfold lookupPRNGBucketAuthF at hmem
+  rcases hlk : (h.fTable t0).lookup ik with _ | k
+  · simp only [hlk, StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_modify,
+      StateT.run_pure, pure_bind, bind_assoc, mem_support_bind_iff, support_pure,
+      Set.mem_singleton_iff] at hmem
+    obtain ⟨k', _, rfl⟩ := hmem
+    by_cases ht' : t' = t0
+    · subst ht'; simp
+    · simp [Function.update_of_ne ht']
+  · simp only [hlk, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind,
+      support_pure, Set.mem_singleton_iff] at hmem
+    subst hmem; exact Nat.le_add_right _ _
+
+private theorem rootPRNGBucketAuthHybrid_fTable_le [DecidableEq I] [SampleableType K]
+    (prng : PRFPRNG KR RSt I K) (tL : Option ℕ) (t t0 : ℕ) (pl : Bool)
+    (ik0 : I) (σv0 : Option RSt) (h : PRNGBucketAuthState T RSt K I) :
+    ∀ res ∈ support ((rootPRNGBucketAuthHybrid (T := T) prng tL t t0 pl ik0 σv0).run h),
+      ∀ t', (res.2.fTable t').length ≤ (h.fTable t').length + 1 := by
+  intro res hmem t'
+  unfold rootPRNGBucketAuthHybrid liftPBucketAuth at hmem
+  dsimp only at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+  by_cases hc0 : t < t0
+  · simp only [hc0, ↓reduceIte] at hmem
+    rcases hres : resolveCorrRoot h (t0 - 1) σv0 with _ | σ <;>
+      (simp only [hres, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
+       subst hmem; exact Nat.le_add_right _ _)
+  · simp only [hc0, ↓reduceIte] at hmem
+    by_cases hc1 : (pl || h.corrRoot.isSome) = true
+    · simp only [hc1, ↓reduceIte] at hmem
+      rcases hres : resolveCorrRoot h (t0 - 1) σv0 with _ | σ
+      · simp only [hres, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
+          mem_support_bind_iff] at hmem
+        obtain ⟨σOpt, _, hmem⟩ := hmem
+        rcases σOpt with _ | σOut <;>
+          (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+             support_pure, Set.mem_singleton_iff] at hmem;
+           subst hmem; exact Nat.le_add_right _ _)
+      · simp only [hres, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
+        subst hmem; exact Nat.le_add_right _ _
+    · simp only [hc1, Bool.false_eq_true, ↓reduceIte] at hmem
+      by_cases hc2 : t0 = t
+      · subst hc2; simp only [↓reduceIte] at hmem
+        by_cases hc2a : (tL.isSome && decide (t0 = healEpoch tL)) = true
+        · simp only [hc2a, ↓reduceIte, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
+            mem_support_bind_iff] at hmem
+          obtain ⟨kOpt, _, hmem⟩ := hmem
+          rcases kOpt with _ | kOut
+          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
+            subst hmem; exact Nat.le_add_right _ _
+          · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
+              mem_support_bind_iff] at hmem
+            obtain ⟨σOpt, _, hmem⟩ := hmem
+            rcases σOpt with _ | σOut <;>
+              (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
+               subst hmem; exact Nat.le_add_right _ _)
+        · simp only [hc2a, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift,
+            bind_assoc, pure_bind, mem_support_bind_iff] at hmem
+          obtain ⟨skOpt, _, hmem⟩ := hmem
+          rcases skOpt with _ | ⟨σOut, kOut⟩ <;>
+            (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
+             subst hmem; exact Nat.le_add_right _ _)
+      · simp only [hc2, ↓reduceIte] at hmem
+        by_cases hc3 : (!decide (t0 < healEpoch tL)) = true
+        · simp only [hc3, ↓reduceIte] at hmem
+          by_cases hc3a : (tL.isSome && decide (t0 = healEpoch tL)) = true
+          · simp only [hc3a, ↓reduceIte, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
+              mem_support_bind_iff] at hmem
+            obtain ⟨pOpt, _, hmem⟩ := hmem
+            rcases pOpt with _ | u
+            · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
+              subst hmem; exact Nat.le_add_right _ _
+            · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
+                mem_support_bind_iff, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
+              obtain ⟨kRand, _, rfl⟩ := hmem; exact Nat.le_add_right _ _
+          · simp only [hc3a, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift,
+              bind_assoc, pure_bind, mem_support_bind_iff] at hmem
+            obtain ⟨pOpt, _, hmem⟩ := hmem
+            rcases pOpt with _ | u
+            · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
+              subst hmem; exact Nat.le_add_right _ _
+            · simp only [StateT.run_bind, mem_support_bind_iff] at hmem
+              obtain ⟨⟨kRand, h1⟩, hh1, hmem⟩ := hmem
+              simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
+              subst hmem; exact lookupPRNGBucketAuthF_fTable_le t0 ik0 h (kRand, h1) hh1 t'
+        · simp only [hc3, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift,
+            bind_assoc, pure_bind, mem_support_bind_iff] at hmem
+          obtain ⟨pOpt, _, hmem⟩ := hmem
+          rcases pOpt with _ | kOut
+          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
+            subst hmem; exact Nat.le_add_right _ _
+          · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
+              mem_support_bind_iff] at hmem
+            obtain ⟨σOpt, _, hmem⟩ := hmem
+            rcases σOpt with _ | σOut <;>
+              (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
+               subst hmem; exact Nat.le_add_right _ _)
+
 open _root_.CryptoGames.CKA (CKASort ckaOps ckaSamplers) in
 open _root_.CryptoGames.SM (orE_eval isSomeE_eval) in
 open _root_.CryptoGames.SM.Engine (eval_bind_ret eval_ite eval_caseOpt eval_bind eval_ret) in
@@ -297,16 +399,13 @@ private theorem rootPRNGBucketAuthHybridC_eval [DecidableEq I] [SampleableType K
     ∀ res ∈ support ((rootPRNGBucketAuthHybrid (T := T) prng tL t
         (tE.eval ρ) (plE.eval ρ) (ikE.eval ρ) (σvE.eval ρ)).run h),
       ∀ t', (res.2.fTable t').length ≤ (h.fTable t').length + 1 := by
-  unfold rootPRNGBucketAuthHybridC rootPRNGBucketAuthHybrid liftPBucketAuth
-  dsimp only
+  refine ⟨?_, rootPRNGBucketAuthHybrid_fTable_le prng tL t (tE.eval ρ) (plE.eval ρ) (ikE.eval ρ) (σvE.eval ρ) h⟩
+  unfold rootPRNGBucketAuthHybridC rootPRNGBucketAuthHybrid liftPBucketAuth; dsimp only
   rw [eval_bind_ret]
-  set t0 : ℕ := tE.eval ρ
-  set pl0 : Bool := plE.eval ρ
-  set ik0 : I := ikE.eval ρ
-  set σv0 : Option RSt := σvE.eval ρ
+  set t0 : ℕ := tE.eval ρ; set pl0 : Bool := plE.eval ρ
+  set ik0 : I := ikE.eval ρ; set σv0 : Option RSt := σvE.eval ρ
   have h0 : (Expr.pair hE (.pair tE (.pair plE (.pair ikE σvE)))).eval ρ =
-      (prngBucketAuthHsEnc h, t0, pl0, ik0, σv0) := by
-    simp [Expr.eval, hh, t0, pl0, ik0, σv0]
+      (prngBucketAuthHsEnc h, t0, pl0, ik0, σv0) := by simp [Expr.eval, hh, t0, pl0, ik0, σv0]
   rw [h0]; clear h0
   set ρ₁ := Env.cons (t := .prod pbaHsTy (.prod .nat (.prod .bool
       (.prod (.base CKASort.i) (.opt (.base CKASort.sig))))))
@@ -322,234 +421,119 @@ private theorem rootPRNGBucketAuthHybridC_eval [DecidableEq I] [SampleableType K
   · have hc0If : (t < t0) ↔ True := by simp [hc0]
     simp only [hc0If, decide_true, ↓reduceIte, eval_caseOpt, hRes]
     rcases resolveCorrRoot h (t0 - 1) σv0 with _ | σ
-    · refine ⟨by simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0], ?_⟩
-      intro res hmem t'; simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem; exact Nat.le_add_right _ _
-    · refine ⟨by simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, hPrngUp,
-          Expr.eval, Expr.v0, Expr.v1], ?_⟩
-      intro res hmem t'; simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem; exact Nat.le_add_right _ _
-  · simp only [hc0, decide_false, Bool.false_eq_true, ↓reduceIte]
-    rw [eval_ite]
-    have hCond1 :
-        (orE (.fst (.snd (.snd (Expr.v0 (O := OO)))))
-          (isSomeE (pbaHsCorrRoot (.fst .v0)))).eval ρ₁ =
-        (pl0 || h.corrRoot.isSome) := by
+    · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0]
+    · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, hPrngUp, Expr.eval, Expr.v0, Expr.v1]
+  · simp only [hc0, decide_false, Bool.false_eq_true, ↓reduceIte]; rw [eval_ite]
+    have hCond1 : (orE (.fst (.snd (.snd (Expr.v0 (O := OO)))))
+        (isSomeE (pbaHsCorrRoot (.fst .v0)))).eval ρ₁ = (pl0 || h.corrRoot.isSome) := by
       simp [ρ₁, orE_eval, isSomeE_eval, pbaHsCorrRoot, prngBucketAuthHsEnc, Expr.eval, Expr.v0]
     rw [hCond1]; clear hCond1
     by_cases hc1 : (pl0 || h.corrRoot.isSome) = true
     · simp only [hc1, ↓reduceIte, eval_caseOpt, hRes]
       rcases resolveCorrRoot h (t0 - 1) σv0 with _ | σ
-      · refine ⟨?_, ?_⟩
-        · simp only [eval_bind, query_prngCorr_eval,
-            StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
-          refine bind_congr fun σOpt => ?_
-          rw [eval_caseOpt]
-          rcases σOpt with _ | σOut
-          · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-          · simp [ρ₁, Comp.eval, StateT.run_modify,
-              pbaHsSetCorrRoot, pbaHsCache, pbaHsFTbl, prngBucketAuthHsEnc,
-              prngOps, ckaOps, hPrngUp, Prod.map, Expr.eval, Expr.v0, Expr.v2]
-        · intro res hmem t'
-          simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-            mem_support_bind_iff] at hmem
-          obtain ⟨σOpt, _, hmem⟩ := hmem
-          rcases σOpt with _ | σOut
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-            subst hmem; exact Nat.le_add_right _ _
-          · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-              support_pure, Set.mem_singleton_iff] at hmem
-            subst hmem; exact Nat.le_add_right _ _
-      · refine ⟨by simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, hPrngUp,
-            Expr.eval, Expr.v0, Expr.v1], ?_⟩
-        intro res hmem t'; simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-        subst hmem; exact Nat.le_add_right _ _
-    · clear hRes
-      simp only [hc1, Bool.false_eq_true, ↓reduceIte]
-      rw [eval_ite]
-      have hCond2 : (Expr.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat t)).eval ρ₁ =
-          decide (t0 = t) := rfl
+      · simp only [eval_bind, query_prngCorr_eval,
+          StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
+        refine bind_congr fun σOpt => ?_; rw [eval_caseOpt]
+        rcases σOpt with _ | σOut
+        · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v1]
+        · simp [ρ₁, Comp.eval, StateT.run_modify, pbaHsSetCorrRoot, pbaHsCache, pbaHsFTbl,
+            prngBucketAuthHsEnc, prngOps, ckaOps, hPrngUp, Prod.map, Expr.eval, Expr.v0, Expr.v2]
+      · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, hPrngUp, Expr.eval, Expr.v0, Expr.v1]
+    · clear hRes; simp only [hc1, Bool.false_eq_true, ↓reduceIte]; rw [eval_ite]
+      have hCond2 : (Expr.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat t)).eval ρ₁ = decide (t0 = t) := rfl
       rw [hCond2]; clear hCond2
       by_cases hc2 : t0 = t
       · have hc2If : (t0 = t) ↔ True := by simp [hc2]
-        simp only [hc2If, decide_true, ↓reduceIte]
-        rw [eval_ite]
+        simp only [hc2If, decide_true, ↓reduceIte]; rw [eval_ite]
         have hCond2a : (Expr.and (.bool tL.isSome)
             (.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat (healEpoch tL)))).eval ρ₁ =
             (tL.isSome && decide (t0 = healEpoch tL)) := rfl
         rw [hCond2a]; clear hCond2a
         by_cases hc2a : (tL.isSome && decide (t0 = healEpoch tL)) = true
-        · refine ⟨?_, ?_⟩
-          · simp only [hc2a, ↓reduceIte, eval_bind, query_challPrng_eval,
+        · simp only [hc2a, ↓reduceIte, eval_bind, query_challPrng_eval,
+            StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
+          have hNone : (Expr.none (O := OO) (t := .base CKASort.i)).eval ρ₁ = none := rfl
+          rw [hNone]; refine bind_congr fun kOpt => ?_; rw [eval_caseOpt]
+          rcases kOpt with _ | kOut
+          · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v1]
+          · simp only [Expr.eval, Expr.v0, eval_bind, query_prngCorr_eval,
               StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
-            have hNone : (Expr.none (O := OO) (t := .base CKASort.i)).eval ρ₁ = none := rfl
-            rw [hNone]
-            refine bind_congr fun kOpt => ?_
-            rw [eval_caseOpt]
-            rcases kOpt with _ | kOut
-            · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-            · simp only [Expr.eval, Expr.v0, eval_bind,
-                query_prngCorr_eval, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
-              refine bind_congr fun σOpt => ?_
-              rw [eval_caseOpt]
-              rcases σOpt with _ | σOut
-              · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v3]
-              · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v2, Expr.v4]
-          · intro res hmem t'
-            simp only [hc2a, ↓reduceIte, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-              mem_support_bind_iff] at hmem
-            obtain ⟨kOpt, _, hmem⟩ := hmem
-            rcases kOpt with _ | kOut
-            · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-              subst hmem; exact Nat.le_add_right _ _
-            · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-                mem_support_bind_iff] at hmem
-              obtain ⟨σOpt, _, hmem⟩ := hmem
-              rcases σOpt with _ | σOut <;>
-                (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
-                 subst hmem; exact Nat.le_add_right _ _)
-        · refine ⟨?_, ?_⟩
-          · simp only [hc2a, Bool.false_eq_true, ↓reduceIte, eval_bind, query_challPrf_eval,
-              StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
-            have hIk : (Expr.fst (.snd (.snd (.snd (Expr.v0 (O := OO)))))).eval ρ₁ = ik0 := rfl
-            rw [hIk]
-            refine bind_congr fun skOpt => ?_
-            rw [eval_caseOpt]
-            rcases skOpt with _ | ⟨σOut, kOut⟩
-            · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-            · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v2]
-          · intro res hmem t'
-            simp only [hc2a, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-              bind_assoc, pure_bind, mem_support_bind_iff] at hmem
-            obtain ⟨skOpt, _, hmem⟩ := hmem
-            rcases skOpt with _ | ⟨σOut, kOut⟩ <;>
-              (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
-               subst hmem; exact Nat.le_add_right _ _)
-      · simp only [hc2, decide_false, Bool.false_eq_true, ↓reduceIte]
-        rw [eval_ite]
+            refine bind_congr fun σOpt => ?_; rw [eval_caseOpt]
+            rcases σOpt with _ | σOut
+            · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v3]
+            · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v2, Expr.v4]
+        · simp only [hc2a, Bool.false_eq_true, ↓reduceIte, eval_bind, query_challPrf_eval,
+            StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
+          have hIk : (Expr.fst (.snd (.snd (.snd (Expr.v0 (O := OO)))))).eval ρ₁ = ik0 := rfl
+          rw [hIk]; refine bind_congr fun skOpt => ?_; rw [eval_caseOpt]
+          rcases skOpt with _ | ⟨σOut, kOut⟩
+          · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v1]
+          · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v2]
+      · simp only [hc2, decide_false, Bool.false_eq_true, ↓reduceIte]; rw [eval_ite]
         have hCond3 : (Expr.not (.lt (.fst (.snd (Expr.v0 (O := OO)))) (.nat (healEpoch tL)))).eval ρ₁ =
             (!decide (t0 < healEpoch tL)) := rfl
         rw [hCond3]; clear hCond3
         by_cases hc3 : (!decide (t0 < healEpoch tL)) = true
-        · simp only [hc3, ↓reduceIte]
-          rw [eval_ite]
+        · simp only [hc3, ↓reduceIte]; rw [eval_ite]
           have hCond3a : (Expr.and (.bool tL.isSome)
               (.eqN (.fst (.snd (Expr.v0 (O := OO)))) (.nat (healEpoch tL)))).eval ρ₁ =
               (tL.isSome && decide (t0 = healEpoch tL)) := rfl
           rw [hCond3a]; clear hCond3a
           by_cases hc3a : (tL.isSome && decide (t0 = healEpoch tL)) = true
-          · refine ⟨?_, ?_⟩
-            · simp only [hc3a, ↓reduceIte, eval_bind, query_process_eval,
+          · simp only [hc3a, ↓reduceIte, eval_bind, query_process_eval,
+              StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
+            have hNone : (Expr.none (O := OO) (t := .base CKASort.i)).eval ρ₁ = none := rfl
+            rw [hNone]; refine bind_congr fun pOpt => ?_; rw [eval_caseOpt]
+            rcases pOpt with _ | u
+            · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v1]
+            · simp only [Expr.eval, Env.get, Expr.v0, eval_bind,
                 StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
-              have hNone : (Expr.none (O := OO) (t := .base CKASort.i)).eval ρ₁ = none := rfl
-              rw [hNone]
-              refine bind_congr fun pOpt => ?_
-              rw [eval_caseOpt]
-              rcases pOpt with _ | u
-              · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-              · simp only [Expr.eval, Env.get, Expr.v0, eval_bind,
-                  StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
-                set ρ₂ := Env.cons (t := .base CKASort.k) u
-                  (Env.cons (t := .opt (.base CKASort.k)) (some u) ρ₁)
-                have hSamp : (@Comp.sample _ _ _ OO II _ CKASamp.k .unit).eval ρ₂ =
-                    (sampleT K : _root_.CryptoGames.PRFPRNG.AdversaryComp RSt I K K) := by
-                  simp only [Comp.eval, prngIface, prngSamplers, ckaSamplers, hSampK, sampleT]
-                  exact liftP_eq_liftM II (fun _ => rfl) ($ᵗ K)
-                rw [hSamp]
-                refine bind_congr fun kRand => ?_
-                simp [ρ₂, ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval,
-                  Expr.v3]
-            · intro res hmem t'
-              simp only [hc3a, ↓reduceIte, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-                mem_support_bind_iff] at hmem
-              obtain ⟨pOpt, _, hmem⟩ := hmem
-              rcases pOpt with _ | u
-              · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-                subst hmem; exact Nat.le_add_right _ _
-              · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-                  mem_support_bind_iff, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-                obtain ⟨kRand, _, rfl⟩ := hmem
-                exact Nat.le_add_right _ _
-          · refine ⟨?_, ?_⟩
-            · simp only [hc3a, Bool.false_eq_true, ↓reduceIte, eval_bind, query_process_eval,
-                StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
-              have hSomeIk : (Expr.some (.fst (.snd (.snd (.snd (Expr.v0 (O := OO))))))).eval ρ₁ =
-                  some ik0 := rfl
-              rw [hSomeIk]
-              refine bind_congr fun pOpt => ?_
-              rw [eval_caseOpt]
-              rcases pOpt with _ | u
-              · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-              · simp only [Expr.eval, Env.get, Expr.v0, eval_bind,
-                  StateT.run_bind, map_bind]
-                set ρ₂ := Env.cons (t := .base CKASort.k) u
-                  (Env.cons (t := .opt (.base CKASort.k)) (some u) ρ₁)
-                have hLk := (lookupPRNGBucketAuthFC_eval
-                  (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-                  (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-                  (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-                  (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-                  (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-                  (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-                  (sampI := sampI) (sampK := sampK)
-                  heqI hSampK L (.fst .v2) (.fst (.snd .v2)) (.fst (.snd (.snd (.snd .v2))))
-                  ρ₂ h rfl hL).1
-                change (lookupPRNGBucketAuthFC _ _ _ _).eval ρ₂ =
-                  Prod.map id prngBucketAuthHsEnc <$>
-                    (lookupPRNGBucketAuthF (T := T) (Sig := RSt) t0 ik0).run h at hLk
-                rw [hLk, bind_map_left]
-                refine bind_congr fun ⟨kRand, h1⟩ => ?_
-                simp [ρ₂, Comp.eval, StateT.run_pure, Prod.map, Expr.eval]
-            · intro res hmem t'
-              simp only [hc3a, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-                bind_assoc, pure_bind, mem_support_bind_iff] at hmem
-              obtain ⟨pOpt, _, hmem⟩ := hmem
-              rcases pOpt with _ | u
-              · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-                subst hmem; exact Nat.le_add_right _ _
-              · simp only [StateT.run_bind, mem_support_bind_iff] at hmem
-                obtain ⟨⟨kRand, h1⟩, hh1, hmem⟩ := hmem
-                simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-                subst hmem
-                exact (lookupPRNGBucketAuthFC_eval
-                  (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
-                  (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-                  (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-                  (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-                  (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-                  (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-                  (sampI := sampI) (sampK := sampK)
-                  heqI hSampK L hE tE ikE ρ h hh hL).2 (kRand, h1) hh1 t'
-        · refine ⟨?_, ?_⟩
-          · simp only [hc3, Bool.false_eq_true, ↓reduceIte, eval_bind, query_process_eval,
+              set ρ₂ := Env.cons (t := .base CKASort.k) u
+                (Env.cons (t := .opt (.base CKASort.k)) (some u) ρ₁)
+              have hSamp : (@Comp.sample _ _ _ OO II _ CKASamp.k .unit).eval ρ₂ =
+                  (sampleT K : _root_.CryptoGames.PRFPRNG.AdversaryComp RSt I K K) := by
+                simp only [Comp.eval, prngIface, prngSamplers, ckaSamplers, hSampK, sampleT]
+                exact liftP_eq_liftM II (fun _ => rfl) ($ᵗ K)
+              rw [hSamp]; refine bind_congr fun kRand => ?_
+              simp [ρ₂, ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v3]
+          · simp only [hc3a, Bool.false_eq_true, ↓reduceIte, eval_bind, query_process_eval,
               StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
             have hSomeIk : (Expr.some (.fst (.snd (.snd (.snd (Expr.v0 (O := OO))))))).eval ρ₁ =
                 some ik0 := rfl
-            rw [hSomeIk]
-            refine bind_congr fun pOpt => ?_
-            rw [eval_caseOpt]
-            rcases pOpt with _ | kOut
+            rw [hSomeIk]; refine bind_congr fun pOpt => ?_; rw [eval_caseOpt]
+            rcases pOpt with _ | u
             · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v1]
-            · simp only [Expr.eval, Expr.v0, eval_bind,
-                query_prngCorr_eval, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
-              refine bind_congr fun σOpt => ?_
-              rw [eval_caseOpt]
-              rcases σOpt with _ | σOut
-              · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v3]
-              · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v2, Expr.v4]
-          · intro res hmem t'
-            simp only [hc3, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-              bind_assoc, pure_bind, mem_support_bind_iff] at hmem
-            obtain ⟨pOpt, _, hmem⟩ := hmem
-            rcases pOpt with _ | kOut
-            · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-              subst hmem; exact Nat.le_add_right _ _
-            · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-                mem_support_bind_iff] at hmem
-              obtain ⟨σOpt, _, hmem⟩ := hmem
-              rcases σOpt with _ | σOut <;>
-                (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
-                 subst hmem; exact Nat.le_add_right _ _)
+            · simp only [Expr.eval, Env.get, Expr.v0, eval_bind, StateT.run_bind, map_bind]
+              set ρ₂ := Env.cons (t := .base CKASort.k) u
+                (Env.cons (t := .opt (.base CKASort.k)) (some u) ρ₁)
+              have hLk := (lookupPRNGBucketAuthFC_eval
+                (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
+                (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+                (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
+                (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
+                (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
+                (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
+                (sampI := sampI) (sampK := sampK)
+                heqI hSampK L (.fst .v2) (.fst (.snd .v2)) (.fst (.snd (.snd (.snd .v2))))
+                ρ₂ h rfl hL).1
+              change (lookupPRNGBucketAuthFC _ _ _ _).eval ρ₂ =
+                Prod.map id prngBucketAuthHsEnc <$>
+                  (lookupPRNGBucketAuthF (T := T) (Sig := RSt) t0 ik0).run h at hLk
+              rw [hLk, bind_map_left]; refine bind_congr fun ⟨kRand, h1⟩ => ?_
+              simp [ρ₂, Comp.eval, StateT.run_pure, Prod.map, Expr.eval]
+        · simp only [hc3, Bool.false_eq_true, ↓reduceIte, eval_bind, query_process_eval,
+            StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
+          have hSomeIk : (Expr.some (.fst (.snd (.snd (.snd (Expr.v0 (O := OO))))))).eval ρ₁ =
+              some ik0 := rfl
+          rw [hSomeIk]; refine bind_congr fun pOpt => ?_; rw [eval_caseOpt]
+          rcases pOpt with _ | kOut
+          · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v0, Expr.v1]
+          · simp only [Expr.eval, Expr.v0, eval_bind, query_prngCorr_eval,
+              StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
+            refine bind_congr fun σOpt => ?_; rw [eval_caseOpt]
+            rcases σOpt with _ | σOut
+            · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v3]
+            · simp [ρ₁, Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v2, Expr.v4]
 
 private abbrev pbaVpEnc : VP Γ T (Option RSt) SS RS → Ty.denote pbaVpTy :=
   _root_.CryptoGames.SM.Engine.vpTblEnc (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I)
@@ -689,115 +673,6 @@ private theorem prngBucketAuthStartSendC_eval [DecidableEq T] [DecidableEq I]
       Expr.eval, Expr.v1, Expr.v2, Expr.v3]
     congr 2; congr 1; ext j; by_cases hj : j = t0 <;> simp [hj, Function.update]
 
-private theorem lookupPRNGBucketAuthF_fTable_le [DecidableEq I] [SampleableType K]
-    (t0 : ℕ) (ik : I) (h : PRNGBucketAuthState T RSt K I) :
-    ∀ res ∈ support ((lookupPRNGBucketAuthF (T := T) (Sig := RSt) t0 ik).run h),
-      ∀ t', (res.2.fTable t').length ≤ (h.fTable t').length + 1 := by
-  intro res hmem t'
-  unfold lookupPRNGBucketAuthF at hmem
-  rcases hlk : (h.fTable t0).lookup ik with _ | k
-  · simp only [hlk, StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_modify,
-      StateT.run_pure, pure_bind, bind_assoc, mem_support_bind_iff, support_pure,
-      Set.mem_singleton_iff] at hmem
-    obtain ⟨k', _, rfl⟩ := hmem
-    by_cases ht' : t' = t0
-    · subst ht'; simp
-    · simp [Function.update_of_ne ht']
-  · simp only [hlk, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind,
-      support_pure, Set.mem_singleton_iff] at hmem
-    subst hmem; exact Nat.le_add_right _ _
-
-
-private theorem rootPRNGBucketAuthHybrid_fTable_le [DecidableEq I] [SampleableType K]
-    (prng : PRFPRNG KR RSt I K) (tL : Option ℕ) (t t0 : ℕ) (pl : Bool)
-    (ik0 : I) (σv0 : Option RSt) (h : PRNGBucketAuthState T RSt K I) :
-    ∀ res ∈ support ((rootPRNGBucketAuthHybrid (T := T) prng tL t t0 pl ik0 σv0).run h),
-      ∀ t', (res.2.fTable t').length ≤ (h.fTable t').length + 1 := by
-  intro res hmem t'
-  unfold rootPRNGBucketAuthHybrid liftPBucketAuth at hmem
-  dsimp only at hmem
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-  by_cases hc0 : t < t0
-  · simp only [hc0, ↓reduceIte] at hmem
-    rcases hres : resolveCorrRoot h (t0 - 1) σv0 with _ | σ <;>
-      (simp only [hres, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
-       subst hmem; exact Nat.le_add_right _ _)
-  · simp only [hc0, ↓reduceIte] at hmem
-    by_cases hc1 : (pl || h.corrRoot.isSome) = true
-    · simp only [hc1, ↓reduceIte] at hmem
-      rcases hres : resolveCorrRoot h (t0 - 1) σv0 with _ | σ
-      · simp only [hres, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-          mem_support_bind_iff] at hmem
-        obtain ⟨σOpt, _, hmem⟩ := hmem
-        rcases σOpt with _ | σOut
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-          subst hmem; exact Nat.le_add_right _ _
-        · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-            support_pure, Set.mem_singleton_iff] at hmem
-          subst hmem; exact Nat.le_add_right _ _
-      · simp only [hres, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-        subst hmem; exact Nat.le_add_right _ _
-    · simp only [hc1, Bool.false_eq_true, ↓reduceIte] at hmem
-      by_cases hc2 : t0 = t
-      · subst hc2
-        simp only [↓reduceIte] at hmem
-        by_cases hc2a : (tL.isSome && decide (t0 = healEpoch tL)) = true
-        · simp only [hc2a, ↓reduceIte, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-            mem_support_bind_iff] at hmem
-          obtain ⟨kOpt, _, hmem⟩ := hmem
-          rcases kOpt with _ | kOut
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-            subst hmem; exact Nat.le_add_right _ _
-          · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-              mem_support_bind_iff] at hmem
-            obtain ⟨σOpt, _, hmem⟩ := hmem
-            rcases σOpt with _ | σOut <;>
-              (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
-               subst hmem; exact Nat.le_add_right _ _)
-        · simp only [hc2a, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-            bind_assoc, pure_bind, mem_support_bind_iff] at hmem
-          obtain ⟨skOpt, _, hmem⟩ := hmem
-          rcases skOpt with _ | ⟨σOut, kOut⟩ <;>
-            (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
-             subst hmem; exact Nat.le_add_right _ _)
-      · simp only [hc2, ↓reduceIte] at hmem
-        by_cases hc3 : (!decide (t0 < healEpoch tL)) = true
-        · simp only [hc3, ↓reduceIte] at hmem
-          by_cases hc3a : (tL.isSome && decide (t0 = healEpoch tL)) = true
-          · simp only [hc3a, ↓reduceIte, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-              mem_support_bind_iff] at hmem
-            obtain ⟨pOpt, _, hmem⟩ := hmem
-            rcases pOpt with _ | u
-            · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-              subst hmem; exact Nat.le_add_right _ _
-            · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-                mem_support_bind_iff, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-              obtain ⟨kRand, _, rfl⟩ := hmem
-              exact Nat.le_add_right _ _
-          · simp only [hc3a, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-              bind_assoc, pure_bind, mem_support_bind_iff] at hmem
-            obtain ⟨pOpt, _, hmem⟩ := hmem
-            rcases pOpt with _ | u
-            · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-              subst hmem; exact Nat.le_add_right _ _
-            · simp only [StateT.run_bind, mem_support_bind_iff] at hmem
-              obtain ⟨⟨kRand, h1⟩, hh1, hmem⟩ := hmem
-              simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-              subst hmem
-              exact lookupPRNGBucketAuthF_fTable_le t0 ik0 h (kRand, h1) hh1 t'
-        · simp only [hc3, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-            bind_assoc, pure_bind, mem_support_bind_iff] at hmem
-          obtain ⟨pOpt, _, hmem⟩ := hmem
-          rcases pOpt with _ | kOut
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-            subst hmem; exact Nat.le_add_right _ _
-          · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-              mem_support_bind_iff] at hmem
-            obtain ⟨σOpt, _, hmem⟩ := hmem
-            rcases σOpt with _ | σOut <;>
-              (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem;
-               subst hmem; exact Nat.le_add_right _ _)
-
 private theorem prngBucketAuthStartSend_bounded [DecidableEq T] [DecidableEq I]
     [SampleableType CCoins] [SampleableType K]
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K)
@@ -811,32 +686,31 @@ private theorem prngBucketAuthStartSend_bounded [DecidableEq T] [DecidableEq I]
       PBAInv L k res.2 := by
   intro res hmem
   unfold hooksPRNGBucketAuthHybrid at hmem; dsimp only at hmem
+  have hStep : ∀ (coins : CCoins) (stepOpt : Option (Option RSt × K)) (h1 : PRNGBucketAuthState T RSt K I),
+      (stepOpt, h1) ∈ support ((rootPRNGBucketAuthHybrid (T := T) prng tL t t0 (postLeak tL ctx)
+        (cka.send γ0 coins).2.2 σv0).run h) →
+      res ∈ support (StateT.run (match stepOpt with
+        | none => pure none
+        | some (σ', kVal) => do
+          modify fun s : PRNGBucketAuthState T RSt K I =>
+            { s with cache := Function.update s.cache t0 (some ((cka.send γ0 coins).2.1, σ', kVal)) }
+          pure (some ((cka.send γ0 coins).1, (cka.send γ0 coins).2.1, σ', fs.initSender kVal)) :
+        HM (PRFPRNG.spec RSt I K) (PRNGBucketAuthState T RSt K I)
+          (Option (Γ × T × Option RSt × SS))) h1) →
+      PBAInv L k res.2 := by
+    intro coins stepOpt h1 hh1 hm
+    rcases stepOpt with _ | ⟨σ', kVal⟩ <;>
+      (simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+         support_pure, Set.mem_singleton_iff] at hm; subst hm;
+       exact hInv.step (rootPRNGBucketAuthHybrid_fTable_le prng tL t t0 (postLeak tL ctx)
+         (cka.send γ0 coins).2.2 σv0 h _ hh1))
   rcases r0 with _ | c
-  · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind,
-      mem_support_bind_iff] at hmem
+  · simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, mem_support_bind_iff] at hmem
     obtain ⟨coins, _, ⟨stepOpt, h1⟩, hh1, hmem⟩ := hmem
-    rcases stepOpt with _ | ⟨σ', kVal⟩
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem
-      exact hInv.step (rootPRNGBucketAuthHybrid_fTable_le prng tL t t0 (postLeak tL ctx)
-        (cka.send γ0 coins).2.2 σv0 h (none, h1) hh1)
-    · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-        support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem
-      exact hInv.step (rootPRNGBucketAuthHybrid_fTable_le prng tL t t0 (postLeak tL ctx)
-        (cka.send γ0 coins).2.2 σv0 h (some (σ', kVal), h1) hh1)
+    exact hStep coins stepOpt h1 hh1 hmem
   · simp only [StateT.run_bind, pure_bind, mem_support_bind_iff] at hmem
     obtain ⟨⟨stepOpt, h1⟩, hh1, hmem⟩ := hmem
-    rcases stepOpt with _ | ⟨σ', kVal⟩
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem
-      exact hInv.step (rootPRNGBucketAuthHybrid_fTable_le prng tL t t0 (postLeak tL ctx)
-        (cka.send γ0 c).2.2 σv0 h (none, h1) hh1)
-    · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
-        support_pure, Set.mem_singleton_iff] at hmem
-      subst hmem
-      exact hInv.step (rootPRNGBucketAuthHybrid_fTable_le prng tL t t0 (postLeak tL ctx)
-        (cka.send γ0 c).2.2 σv0 h (some (σ', kVal), h1) hh1)
+    exact hStep c stepOpt h1 hh1 hmem
 
 private theorem hooksPRNGBucketAuthHybrid_startRecv_run_eq [DecidableEq T] [DecidableEq I]
     [SampleableType CCoins] [SampleableType K]
@@ -2302,461 +2176,236 @@ private theorem rdec_pbaHandle_eval
   rw [eval_ite]
   have hFm : (Expr.fst (.snd (.snd (Expr.v0 (O := OO))))).eval ρ_top = fm := rfl
   rw [hFm]; clear hFm
-  cases fm
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    rcases q with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P
-    · rw [implPRNGBucketAuthGen_tr_eq]
-      rw [eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ _ rfl,
-          eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ _ rfl]
-      refine with_comp_env fun ρ₁ hρ₁ => ?_
-      rw [eval_bind_ret]
-      have hArg : (Expr.v0 (O := OO)).eval ρ₁ = (partyEnc P, m, r) := by
-        subst hρ₁; rfl
-      rw [hArg]; clear hArg
-      set ρ₂ := Env.cons (t := .prod .bool (.prod (.base CKASort.msg) (.opt (.base CKASort.ccoins))))
-        (partyEnc P, m, r) ρ₁
-      unfold transmitE abortE
-      simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      change _ <$> (Comp.ite _ _ _).eval ρ₂ = _
-      rw [eval_ite]
-      have hCond1 : (orE (esAbort (.fst (Expr.v5 (O := OO))))
-          (cGsWin (esG (.fst .v5)))).eval ρ₂ = (es.abort || es.g.win) := by
-        subst hρ₁
-        simp [ρ₂, ρ_top, orE_eval, esAbort, cGsWin, esG, esEnc, cGsEnc,
-          Expr.eval, Expr.v5, Env.get_cons_zero, Env.get_cons_succ]
-      rw [hCond1]; clear hCond1
-      by_cases hab : (es.abort || es.g.win)
-      · simp only [hab, ↓reduceIte]
-        subst hρ₁
-        simp [ρ₂, ρ_top, ρ₀, Comp.eval, StateT.run_pure,
-          Prod.map, pbaStage2RedEsEnc, pbaRedEsEnc,
-          Expr.eval, Expr.v5, Env.get_cons_zero, Env.get_cons_succ]
-      · simp only [hab, Bool.false_eq_true, ↓reduceIte]
-        rw [eval_caseOpt]
-        have hEp : (cEpMgmtE (2 + Δcka) qep (esG (.fst (Expr.v5 (O := OO)))) (.fst .v0)
-            (isSomeE (.snd (.snd .v0)))).eval ρ₂ =
-            (es.g.epMgmt (2 + Δcka) qep P r.isSome).map (cGsEnc pbaVpEnc) := by
-          have := cEpMgmtE_eval pbaVpEnc (O' := OO) (2 + Δcka) qep
-            (esG (.fst .v5)) (.fst .v0) (isSomeE (.snd (.snd .v0)))
-            ρ₂ es.g P (by subst hρ₁; rfl) (by subst hρ₁; rfl)
-          simpa [ρ₂, isSomeE_eval, Expr.eval, Env.get, Expr.v0] using this
-        rw [hEp]; clear hEp
-        rcases hep : es.g.epMgmt (2 + Δcka) qep P r.isSome with _ | s₁
+  cases fm <;>
+    (simp only [Bool.false_eq_true, ↓reduceIte];
+     rcases q with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P)
+  case false.inl.inl.inl.inl | true.inl.inl.inl.inl =>
+    rw [implPRNGBucketAuthGen_tr_eq]
+    rw [eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ _ rfl,
+        eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ _ rfl]
+    refine with_comp_env fun ρ₁ hρ₁ => ?_
+    rw [eval_bind_ret]
+    have hArg : (Expr.v0 (O := OO)).eval ρ₁ = (partyEnc P, m, r) := by subst hρ₁; rfl
+    rw [hArg]; clear hArg
+    set ρ₂ := Env.cons (t := .prod .bool (.prod (.base CKASort.msg) (.opt (.base CKASort.ccoins))))
+      (partyEnc P, m, r) ρ₁
+    unfold transmitE abortE; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+    change _ <$> (Comp.ite _ _ _).eval ρ₂ = _; rw [eval_ite]
+    have hCond1 : (orE (esAbort (.fst (Expr.v5 (O := OO))))
+        (cGsWin (esG (.fst .v5)))).eval ρ₂ = (es.abort || es.g.win) := by
+      subst hρ₁
+      simp [ρ₂, ρ_top, orE_eval, esAbort, cGsWin, esG, esEnc, cGsEnc,
+        Expr.eval, Expr.v5, Env.get_cons_zero, Env.get_cons_succ]
+    rw [hCond1]; clear hCond1
+    by_cases hab : (es.abort || es.g.win)
+    · simp only [hab, ↓reduceIte]; subst hρ₁
+      simp [ρ₂, ρ_top, ρ₀, Comp.eval, StateT.run_pure, Prod.map, pbaStage2RedEsEnc, pbaRedEsEnc,
+        Expr.eval, Expr.v5, Env.get_cons_zero, Env.get_cons_succ]
+    · simp only [hab, Bool.false_eq_true, ↓reduceIte]; rw [eval_caseOpt]
+      have hEp : (cEpMgmtE (2 + Δcka) qep (esG (.fst (Expr.v5 (O := OO)))) (.fst .v0)
+          (isSomeE (.snd (.snd .v0)))).eval ρ₂ =
+          (es.g.epMgmt (2 + Δcka) qep P r.isSome).map (cGsEnc pbaVpEnc) := by
+        have := cEpMgmtE_eval pbaVpEnc (O' := OO) (2 + Δcka) qep
+          (esG (.fst .v5)) (.fst .v0) (isSomeE (.snd (.snd .v0)))
+          ρ₂ es.g P (by subst hρ₁; rfl) (by subst hρ₁; rfl)
+        simpa [ρ₂, isSomeE_eval, Expr.eval, Env.get, Expr.v0] using this
+      rw [hEp]; clear hEp
+      rcases hep : es.g.epMgmt (2 + Δcka) qep P r.isSome with _ | s₁
+      · subst hρ₁
+        simp [ρ₂, ρ_top, ρ₀, Comp.eval, StateT.run_pure, Prod.map,
+          pbaStage2RedEsEnc, pbaRedEsEnc, Expr.eval, Expr.v5, Env.get_cons_zero, Env.get_cons_succ]
+      · simp only [Option.map_some, pbaNoDoomPolicy_leakDoom, Bool.false_eq_true, ↓reduceIte]
+        set ρ₃ := Env.cons (t := cGsTy pbaVpTy) (cGsEnc pbaVpEnc s₁) ρ₂
+        change _ <$> (Comp.bind (vSendC _ _ _ _ _ _ _ _) _).eval ρ₃ = _; rw [eval_bind]
+        have hStP : (pGet (cGsSt (Expr.v0 (O := OO))) (.fst .v1)).eval ρ₃ = pbaVpEnc (s₁.st P) :=
+          pGet_eval (cGsSt .v0) (.fst .v1) ρ₃ (fun Q => pbaVpEnc (s₁.st Q)) P rfl rfl
+        have hVSend := vSendC_eval hDefaultE prngBucketAuthHsEnc (PBAInv L (k + 1)) hkC hk hHk
+          (esH (.fst .v6)) .v0 (.fst .v1) (pGet (cGsSt .v0) (.fst .v1))
+          (.fst (.snd .v1)) .none (.snd (.snd .v1))
+          ρ₃ es.h s₁ P (s₁.st P) m none r hInv (by subst hρ₁; rfl) rfl rfl hStP rfl rfl rfl
+        dsimp only [hkC, hkPbaModeC] at hVSend
+        rw [hVSend, bind_map_left, run_liftH_bind, map_bind, map_bind, map_bind]
+        refine bind_congr fun ⟨vsRes, h'⟩ => ?_
+        rcases vsRes with _ | ⟨st', ct⟩
         · subst hρ₁
-          simp [ρ₂, ρ_top, ρ₀, Comp.eval, StateT.run_pure, Prod.map,
-            pbaStage2RedEsEnc, pbaRedEsEnc,
-            Expr.eval, Expr.v5, Env.get_cons_zero, Env.get_cons_succ]
-        · simp only [Option.map_some, pbaNoDoomPolicy_leakDoom, Bool.false_eq_true, ↓reduceIte]
-          set ρ₃ := Env.cons (t := cGsTy pbaVpTy) (cGsEnc pbaVpEnc s₁) ρ₂
-          change _ <$> (Comp.bind (vSendC _ _ _ _ _ _ _ _) _).eval ρ₃ = _
-          rw [eval_bind]
-          have hStP : (pGet (cGsSt (Expr.v0 (O := OO))) (.fst .v1)).eval ρ₃ =
-              pbaVpEnc (s₁.st P) :=
-            pGet_eval (cGsSt .v0) (.fst .v1) ρ₃ (fun Q => pbaVpEnc (s₁.st Q)) P rfl rfl
-          have hVSend := vSendC_eval hDefaultE prngBucketAuthHsEnc (PBAInv L (k + 1)) hkC hk hHk
-            (esH (.fst .v6))
-            .v0 (.fst .v1) (pGet (cGsSt .v0) (.fst .v1))
-            (.fst (.snd .v1)) .none (.snd (.snd .v1))
-            ρ₃ es.h s₁ P (s₁.st P) m none r hInv
-            (by subst hρ₁; rfl) rfl rfl hStP rfl rfl rfl
-          dsimp only [hkC, hkPbaModeC] at hVSend
-          rw [hVSend, bind_map_left, run_liftH_bind, map_bind, map_bind, map_bind]
-          refine bind_congr fun ⟨vsRes, h'⟩ => ?_
-          rcases vsRes with _ | ⟨st', ct⟩
-          · subst hρ₁
-            simp [ρ₃, ρ₂, ρ_top, ρ₀, Comp.eval, StateT.run_modify, Prod.map,
-              pbaStage2RedEsEnc, pbaRedEsEnc, esMk, esG, esEnc,
-              Expr.eval, Expr.v0, Expr.v7, Env.get_cons_zero, Env.get_cons_succ]
-          · simp only [Prod.map, Option.map_some, id_eq, eval_caseOpt,
-              StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, map_pure]
-            set ρ₄ := Env.cons (t := .prod pbaVpTy hdrCtTy) (pbaVpEnc st', ct)
-              (Env.cons (t := .prod (.opt (.prod pbaVpTy hdrCtTy)) pbaHsTy)
-                (some (pbaVpEnc st', ct), prngBucketAuthHsEnc h') ρ₃)
-            change _ <$> (Comp.ret _).eval ρ₄ = _
-            have hEp4 : (pGet (cGsEpoch (Expr.v2 (O := OO))) (.fst .v3)).eval ρ₄ = s₁.epoch P :=
-              pGet_eval (cGsEpoch .v2) (.fst .v3) ρ₄ s₁.epoch P rfl rfl
-            have hIdx4 : (pGet (cGsIdx (Expr.v2 (O := OO))) (.fst .v3)).eval ρ₄ = s₁.idx P :=
-              pGet_eval (cGsIdx .v2) (.fst .v3) ρ₄ s₁.idx P rfl rfl
-            have hRecE : (Expr.pair
-                (.pair (.fst (Expr.v3 (O := OO)))
-                  (.pair (pGet (cGsEpoch .v2) (.fst .v3))
-                    (.add (pGet (cGsIdx .v2) (.fst .v3)) (.nat 1))))
-                (.pair (.fst (.snd .v3)) (.snd .v0))).eval ρ₄ =
-                cRecEnc ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m, ct⟩ := by
-              simp only [Expr.eval, hEp4, hIdx4]; rfl
-            have hRecord := cRecordE_eval pbaVpEnc (O' := OO) L (2 + Δcka)
-              (Expr.v2 (O := OO)) (.fst .v3) (.fst .v0)
-              (.pair (.pair (.fst .v3)
-                (.pair (pGet (cGsEpoch .v2) (.fst .v3))
-                  (.add (pGet (cGsIdx .v2) (.fst .v3)) (.nat 1))))
-                (.pair (.fst (.snd .v3)) (.snd .v0)))
-              (.bool false) ρ₄ s₁ P st' ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m, ct⟩
-              ((epMgmt_lists_eq hep).2.2.1 ▸ hBound.comp_le)
-              rfl rfl rfl hRecE
-            simp only [eval_ret, esMk, pair_eval, hRecord]
-            subst hρ₁
-            simp [ρ₄, ρ₃, ρ₂, ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc,
-              esAbort, esEnc, Expr.eval, Expr.v0, Expr.v1,
-              Env.get_cons_zero, Env.get_cons_succ]
-    · change _ = Prod.map id (pbaStage2RedEsEnc false) <$> (pure none : StateT _ _ _).run (es, winEp)
-      rw [eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ _ rfl,
-          eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inr _ _ _ _ _ rfl]
-      refine with_comp_env fun ρ₁ hρ₁ => ?_
-      subst hρ₁
-      simp [ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc,
-        Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v4,
-        Env.get_cons_zero, Env.get_cons_succ]
-    · change _ = Prod.map id (pbaStage2RedEsEnc false) <$>
-        (do
-          let (es0, winEp0) : PRNGBucketAuthEState Γ T RSt SS RS M E K I ← get
-          let (out, es') ← StateT.lift ((deliverE hk fs.maxSkip cfg (P, c)).run es0)
-          set (es', winEp0)
-          return out).run (es, winEp)
-      rw [eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ _ rfl,
-          eval_caseSum_inr _ _ _ _ _ rfl]
-      refine with_comp_env fun ρ₁ hρ₁ => ?_
-      rw [eval_bind]
-      have hDel := deliverEC_eval prngBucketAuthHsEnc (PBAInv L (k + 1)) hkC hk hHk
-        L fs.maxSkip cfgC cfg hCfg heqT heqM heqE
-        (.fst .v3) .v0 ρ₁ es P c hInv hBound (hVR P) (by subst hρ₁; rfl) (by subst hρ₁; rfl)
-      dsimp only [hkC, hkPbaModeC] at hDel
-      rw [hDel, bind_map_left, map_bind]
-      simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_set, StateT.run_pure,
-        pure_bind, bind_assoc, map_bind]
-      refine bind_congr fun ⟨out, es'⟩ => ?_
-      subst hρ₁
-      rcases out with _ | (_ | m') <;>
-        simp [ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc,
-          _root_.CryptoGames.SM.smRrDec, _root_.CryptoGames.SM.smRrEnc,
-          Comp.eval, Prod.map,
-          Expr.eval, Expr.v0, Expr.v4, Env.get_cons_zero, Env.get_cons_succ]
-    · change _ = Prod.map id (pbaStage2RedEsEnc false) <$>
-        (do
-          let (es0, winEp0) : PRNGBucketAuthEState Γ T RSt SS RS M E K I ← get
-          let wasWin := es0.g.win
-          let (out, es') ← StateT.lift ((injectE hk (2 + Δcka) qep cfg (P, c)).run es0)
-          let isNewForged :=
-            decide (c.1.1 = (es0.g.st P).tcur + 1) && !isHonestHdrPRNGBucket es0.h c.1
-          let winEp' :=
-            if !wasWin && es'.g.win && (!false || isNewForged) then some c.1.1 else winEp0
-          set (es', winEp')
-          return out).run (es, winEp)
-      rw [eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inr _ _ _ _ _ rfl]
-      refine with_comp_env fun ρ₁ hρ₁ => ?_
-      rw [eval_bind]
-      have hInj := injectEC_eval prngBucketAuthHsEnc (PBAInv L (k + 1)) hkC hk hHk
-        L (2 + Δcka) qep cfgC cfg hCfg heqT heqE
-        (.fst .v2) .v0 ρ₁ es P c hInv hBound (hVR P) (by subst hρ₁; rfl) (by subst hρ₁; rfl)
-      dsimp only [hkC, hkPbaModeC] at hInj
-      rw [hInj, bind_map_left, map_bind]
-      simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_set, StateT.run_pure,
-        pure_bind, bind_assoc, map_bind]
-
-      refine bind_congr fun ⟨out, es'⟩ => ?_
-      subst hρ₁
-      rcases out with _ | (_ | m') <;>
-        simp [ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc,
-          _root_.CryptoGames.SM.smRrDec, _root_.CryptoGames.SM.smRrEnc,
-          cGsWin, esG, esEnc, cGsEnc, Comp.eval, Prod.map,
-          Expr.eval, Expr.v0, Expr.v1, Expr.v3, Env.get_cons_zero, Env.get_cons_succ]
-    · rw [implPRNGBucketAuthGen_corr_eq]
-      rw [eval_caseSum_inr _ _ _ _ _ rfl]
-      refine with_comp_env fun ρ₁ hρ₁ => ?_
-      unfold corrE abortE
-      simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      change _ <$> (Comp.ite _ _ _).eval ρ₁ = _
-      rw [eval_ite]
-      have hCorrOk : (cCorrAllowedE L (esG (.fst (Expr.v1 (O := OO)))) .v0).eval ρ₁ =
-          es.g.corrAllowed P :=
-        cCorrAllowedE_eval pbaVpEnc (O' := OO) L (esG (.fst .v1)) .v0 ρ₁ es.g P
-          hBound.trans_le hBound.chall_le hBound.comp_le (by subst hρ₁; rfl) (by subst hρ₁; rfl)
-      have hRefuse : (orE (esAbort (.fst (Expr.v1 (O := OO))))
-          (orE (cGsWin (esG (.fst .v1)))
-            (.not (cCorrAllowedE L (esG (.fst .v1)) .v0)))).eval ρ₁ =
-          (es.abort || es.g.win || !(es.g.corrAllowed P)) := by
-        simp only [orE_eval, not_eval, hCorrOk]
-        subst hρ₁
-        simp [ρ_top, esAbort, cGsWin, esG, esEnc, cGsEnc, Expr.eval, Expr.v1, Bool.or_assoc]
-      rw [hRefuse]; clear hRefuse
-      by_cases href : (es.abort || es.g.win || !(es.g.corrAllowed P))
-      · simp only [href, ↓reduceIte]
-        subst hρ₁
-        simp [ρ_top, ρ₀, Comp.eval, StateT.run_pure,
-          Prod.map, pbaStage2RedEsEnc, pbaRedEsEnc,
-          Expr.eval, Expr.v1, Env.get_cons_zero, Env.get_cons_succ]
-      · simp only [href, pbaNoDoomPolicy_leakDoom, pbaNoDoomPolicy_corrDoom, Bool.or_self,
-          Bool.false_eq_true, ↓reduceIte, eval_bind]
-        have hStP : (pGet (cGsSt (esG (.fst (Expr.v1 (O := OO))))) .v0).eval ρ₁ =
-            pbaVpEnc (es.g.st P) :=
-          pGet_eval (cGsSt (esG (.fst .v1))) .v0 ρ₁
-            (fun Q => pbaVpEnc (es.g.st Q)) P (by subst hρ₁; rfl) (by subst hρ₁; rfl)
-        have hRev := hHk.reveal_eval (esH (.fst .v1)) (esG (.fst .v1)) .v0
-          (pGet (cGsSt (esG (.fst .v1))) .v0) ρ₁ es.h es.g P (es.g.st P) hInv
-          (by subst hρ₁; rfl) (by subst hρ₁; rfl) (by subst hρ₁; rfl) hStP
-        dsimp only [hkC, hkPbaModeC, hooksPRNGBucketAuthMainC, hooksPRNGBucketAuthForgedHdrC,
-          hooksPRNGBucketAuthC] at hRev
-        rw [hRev, bind_map_left, run_liftH_bind, map_bind, map_bind, map_bind]
-        refine bind_congr fun ⟨revRes, h'⟩ => ?_
-        rcases revRes with _ | stOut
-        · subst hρ₁
-          simp [ρ_top, ρ₀, Comp.eval, StateT.run_modify, Prod.map,
+          simp [ρ₃, ρ₂, ρ_top, ρ₀, Comp.eval, StateT.run_modify, Prod.map,
             pbaStage2RedEsEnc, pbaRedEsEnc, esMk, esG, esEnc,
-            Expr.eval, Expr.v0, Expr.v2, Env.get_cons_zero, Env.get_cons_succ]
+            Expr.eval, Expr.v0, Expr.v7, Env.get_cons_zero, Env.get_cons_succ]
         · simp only [Prod.map, Option.map_some, id_eq, eval_caseOpt,
             StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, map_pure]
-          set ρ₂ := Env.cons (t := psTy) (ckaPsEnc stOut)
-            (Env.cons (t := .prod (.opt psTy) pbaHsTy)
-              (some (ckaPsEnc stOut), prngBucketAuthHsEnc h') ρ₁)
-          change _ <$> (Comp.ret _).eval ρ₂ = _
-          have hAfter2 : (cAfterCorrE L (esG (.fst (Expr.v3 (O := OO)))) .v2).eval ρ₂ =
-              cGsEnc pbaVpEnc (es.g.afterCorr P) :=
-            cAfterCorrE_eval pbaVpEnc (O' := OO) L (esG (.fst .v3)) .v2 ρ₂ es.g P
-              hBound.trans_le hBound.comp_u (by subst hρ₁; rfl) (by subst hρ₁; rfl)
-          simp only [eval_ret, esMk, pair_eval, hAfter2]
-          subst hρ₁
-          simp [ρ₂, ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc, ckaPsDec, ckaPsEnc,
-            esAbort, esEnc, Expr.eval, Expr.v0, Expr.v1, Expr.v3,
-            Env.get_cons_zero, Env.get_cons_succ]
-  · simp only [↓reduceIte]
-    rcases q with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P
-    · rw [implPRNGBucketAuthGen_tr_eq]
-      rw [eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ _ rfl,
-          eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ _ rfl]
-      refine with_comp_env fun ρ₁ hρ₁ => ?_
-      rw [eval_bind_ret]
-      have hArg : (Expr.v0 (O := OO)).eval ρ₁ = (partyEnc P, m, r) := by
-        subst hρ₁; rfl
-      rw [hArg]; clear hArg
-      set ρ₂ := Env.cons (t := .prod .bool (.prod (.base CKASort.msg) (.opt (.base CKASort.ccoins))))
-        (partyEnc P, m, r) ρ₁
-      unfold transmitE abortE
-      simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      change _ <$> (Comp.ite _ _ _).eval ρ₂ = _
-      rw [eval_ite]
-      have hCond1 : (orE (esAbort (.fst (Expr.v5 (O := OO))))
-          (cGsWin (esG (.fst .v5)))).eval ρ₂ = (es.abort || es.g.win) := by
-        subst hρ₁
-        simp [ρ₂, ρ_top, orE_eval, esAbort, cGsWin, esG, esEnc, cGsEnc,
-          Expr.eval, Expr.v5, Env.get_cons_zero, Env.get_cons_succ]
-      rw [hCond1]; clear hCond1
-      by_cases hab : (es.abort || es.g.win)
-      · simp only [hab, ↓reduceIte]
-        subst hρ₁
-        simp [ρ₂, ρ_top, ρ₀, Comp.eval, StateT.run_pure,
-          Prod.map, pbaStage2RedEsEnc, pbaRedEsEnc,
-          Expr.eval, Expr.v5, Env.get_cons_zero, Env.get_cons_succ]
-      · simp only [hab, Bool.false_eq_true, ↓reduceIte]
-        rw [eval_caseOpt]
-        have hEp : (cEpMgmtE (2 + Δcka) qep (esG (.fst (Expr.v5 (O := OO)))) (.fst .v0)
-            (isSomeE (.snd (.snd .v0)))).eval ρ₂ =
-            (es.g.epMgmt (2 + Δcka) qep P r.isSome).map (cGsEnc pbaVpEnc) := by
-          have := cEpMgmtE_eval pbaVpEnc (O' := OO) (2 + Δcka) qep
-            (esG (.fst .v5)) (.fst .v0) (isSomeE (.snd (.snd .v0)))
-            ρ₂ es.g P (by subst hρ₁; rfl) (by subst hρ₁; rfl)
-          simpa [ρ₂, isSomeE_eval, Expr.eval, Env.get, Expr.v0] using this
-        rw [hEp]; clear hEp
-        rcases hep : es.g.epMgmt (2 + Δcka) qep P r.isSome with _ | s₁
-        · subst hρ₁
-          simp [ρ₂, ρ_top, ρ₀, Comp.eval, StateT.run_pure, Prod.map,
-            pbaStage2RedEsEnc, pbaRedEsEnc,
-            Expr.eval, Expr.v5, Env.get_cons_zero, Env.get_cons_succ]
-        · simp only [Option.map_some, pbaNoDoomPolicy_leakDoom, Bool.false_eq_true, ↓reduceIte]
-          set ρ₃ := Env.cons (t := cGsTy pbaVpTy) (cGsEnc pbaVpEnc s₁) ρ₂
-          change _ <$> (Comp.bind (vSendC _ _ _ _ _ _ _ _) _).eval ρ₃ = _
-          rw [eval_bind]
-          have hStP : (pGet (cGsSt (Expr.v0 (O := OO))) (.fst .v1)).eval ρ₃ =
-              pbaVpEnc (s₁.st P) :=
-            pGet_eval (cGsSt .v0) (.fst .v1) ρ₃ (fun Q => pbaVpEnc (s₁.st Q)) P rfl rfl
-          have hVSend := vSendC_eval hDefaultE prngBucketAuthHsEnc (PBAInv L (k + 1)) hkC hk hHk
-            (esH (.fst .v6))
-            .v0 (.fst .v1) (pGet (cGsSt .v0) (.fst .v1))
-            (.fst (.snd .v1)) .none (.snd (.snd .v1))
-            ρ₃ es.h s₁ P (s₁.st P) m none r hInv
-            (by subst hρ₁; rfl) rfl rfl hStP rfl rfl rfl
-          dsimp only [hkC, hkPbaModeC] at hVSend
-          rw [hVSend, bind_map_left, run_liftH_bind, map_bind, map_bind, map_bind]
-          refine bind_congr fun ⟨vsRes, h'⟩ => ?_
-          rcases vsRes with _ | ⟨st', ct⟩
-          · subst hρ₁
-            simp [ρ₃, ρ₂, ρ_top, ρ₀, Comp.eval, StateT.run_modify, Prod.map,
-              pbaStage2RedEsEnc, pbaRedEsEnc, esMk, esG, esEnc,
-              Expr.eval, Expr.v0, Expr.v7, Env.get_cons_zero, Env.get_cons_succ]
-          · simp only [Prod.map, Option.map_some, id_eq, eval_caseOpt,
-              StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, map_pure]
-            set ρ₄ := Env.cons (t := .prod pbaVpTy hdrCtTy) (pbaVpEnc st', ct)
-              (Env.cons (t := .prod (.opt (.prod pbaVpTy hdrCtTy)) pbaHsTy)
-                (some (pbaVpEnc st', ct), prngBucketAuthHsEnc h') ρ₃)
-            change _ <$> (Comp.ret _).eval ρ₄ = _
-            have hEp4 : (pGet (cGsEpoch (Expr.v2 (O := OO))) (.fst .v3)).eval ρ₄ = s₁.epoch P :=
-              pGet_eval (cGsEpoch .v2) (.fst .v3) ρ₄ s₁.epoch P rfl rfl
-            have hIdx4 : (pGet (cGsIdx (Expr.v2 (O := OO))) (.fst .v3)).eval ρ₄ = s₁.idx P :=
-              pGet_eval (cGsIdx .v2) (.fst .v3) ρ₄ s₁.idx P rfl rfl
-            have hRecE : (Expr.pair
-                (.pair (.fst (Expr.v3 (O := OO)))
-                  (.pair (pGet (cGsEpoch .v2) (.fst .v3))
-                    (.add (pGet (cGsIdx .v2) (.fst .v3)) (.nat 1))))
-                (.pair (.fst (.snd .v3)) (.snd .v0))).eval ρ₄ =
-                cRecEnc ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m, ct⟩ := by
-              simp only [Expr.eval, hEp4, hIdx4]; rfl
-            have hRecord := cRecordE_eval pbaVpEnc (O' := OO) L (2 + Δcka)
-              (Expr.v2 (O := OO)) (.fst .v3) (.fst .v0)
-              (.pair (.pair (.fst .v3)
-                (.pair (pGet (cGsEpoch .v2) (.fst .v3))
-                  (.add (pGet (cGsIdx .v2) (.fst .v3)) (.nat 1))))
-                (.pair (.fst (.snd .v3)) (.snd .v0)))
-              (.bool false) ρ₄ s₁ P st' ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m, ct⟩
-              ((epMgmt_lists_eq hep).2.2.1 ▸ hBound.comp_le)
-              rfl rfl rfl hRecE
-            simp only [eval_ret, esMk, pair_eval, hRecord]
-            subst hρ₁
-            simp [ρ₄, ρ₃, ρ₂, ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc,
-              esAbort, esEnc, Expr.eval, Expr.v0, Expr.v1,
-              Env.get_cons_zero, Env.get_cons_succ]
-    · change _ = Prod.map id (pbaStage2RedEsEnc true) <$> (pure none : StateT _ _ _).run (es, winEp)
-      rw [eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ _ rfl,
-          eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inr _ _ _ _ _ rfl]
-      refine with_comp_env fun ρ₁ hρ₁ => ?_
-      subst hρ₁
+          set ρ₄ := Env.cons (t := .prod pbaVpTy hdrCtTy) (pbaVpEnc st', ct)
+            (Env.cons (t := .prod (.opt (.prod pbaVpTy hdrCtTy)) pbaHsTy)
+              (some (pbaVpEnc st', ct), prngBucketAuthHsEnc h') ρ₃)
+          change _ <$> (Comp.ret _).eval ρ₄ = _
+          have hEp4 : (pGet (cGsEpoch (Expr.v2 (O := OO))) (.fst .v3)).eval ρ₄ = s₁.epoch P :=
+            pGet_eval (cGsEpoch .v2) (.fst .v3) ρ₄ s₁.epoch P rfl rfl
+          have hIdx4 : (pGet (cGsIdx (Expr.v2 (O := OO))) (.fst .v3)).eval ρ₄ = s₁.idx P :=
+            pGet_eval (cGsIdx .v2) (.fst .v3) ρ₄ s₁.idx P rfl rfl
+          have hRecE : (Expr.pair
+              (.pair (.fst (Expr.v3 (O := OO)))
+                (.pair (pGet (cGsEpoch .v2) (.fst .v3)) (.add (pGet (cGsIdx .v2) (.fst .v3)) (.nat 1))))
+              (.pair (.fst (.snd .v3)) (.snd .v0))).eval ρ₄ =
+              cRecEnc ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m, ct⟩ := by
+            simp only [Expr.eval, hEp4, hIdx4]; rfl
+          have hRecord := cRecordE_eval pbaVpEnc (O' := OO) L (2 + Δcka)
+            (Expr.v2 (O := OO)) (.fst .v3) (.fst .v0)
+            (.pair (.pair (.fst .v3)
+              (.pair (pGet (cGsEpoch .v2) (.fst .v3)) (.add (pGet (cGsIdx .v2) (.fst .v3)) (.nat 1))))
+              (.pair (.fst (.snd .v3)) (.snd .v0)))
+            (.bool false) ρ₄ s₁ P st' ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m, ct⟩
+            ((epMgmt_lists_eq hep).2.2.1 ▸ hBound.comp_le) rfl rfl rfl hRecE
+          simp only [eval_ret, esMk, pair_eval, hRecord]; subst hρ₁
+          simp [ρ₄, ρ₃, ρ₂, ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc,
+            esAbort, esEnc, Expr.eval, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ]
+  case false.inl.inl.inl.inr | true.inl.inl.inl.inr =>
+    change _ = Prod.map id (pbaStage2RedEsEnc _) <$> (pure none : StateT _ _ _).run (es, winEp)
+    rw [eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ _ rfl,
+        eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inr _ _ _ _ _ rfl]
+    refine with_comp_env fun ρ₁ hρ₁ => ?_; subst hρ₁
+    simp [ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc, Comp.eval, StateT.run_pure, Prod.map,
+      Expr.eval, Expr.v4, Env.get_cons_zero, Env.get_cons_succ]
+  case false.inl.inl.inr | true.inl.inl.inr =>
+    change _ = Prod.map id (pbaStage2RedEsEnc _) <$>
+      (do
+        let (es0, winEp0) : PRNGBucketAuthEState Γ T RSt SS RS M E K I ← get
+        let (out, es') ← StateT.lift ((deliverE hk fs.maxSkip cfg (P, c)).run es0)
+        set (es', winEp0)
+        return out).run (es, winEp)
+    rw [eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inr _ _ _ _ _ rfl]
+    refine with_comp_env fun ρ₁ hρ₁ => ?_; rw [eval_bind]
+    have hDel := deliverEC_eval prngBucketAuthHsEnc (PBAInv L (k + 1)) hkC hk hHk
+      L fs.maxSkip cfgC cfg hCfg heqT heqM heqE
+      (.fst .v3) .v0 ρ₁ es P c hInv hBound (hVR P) (by subst hρ₁; rfl) (by subst hρ₁; rfl)
+    dsimp only [hkC, hkPbaModeC] at hDel
+    rw [hDel, bind_map_left, map_bind]
+    simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_set, StateT.run_pure,
+      pure_bind, bind_assoc, map_bind]
+    refine bind_congr fun ⟨out, es'⟩ => ?_; subst hρ₁
+    rcases out with _ | (_ | m') <;>
       simp [ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc,
-        Comp.eval, StateT.run_pure, Prod.map, Expr.eval, Expr.v4,
-        Env.get_cons_zero, Env.get_cons_succ]
-    · change _ = Prod.map id (pbaStage2RedEsEnc true) <$>
-        (do
-          let (es0, winEp0) : PRNGBucketAuthEState Γ T RSt SS RS M E K I ← get
-          let (out, es') ← StateT.lift ((deliverE hk fs.maxSkip cfg (P, c)).run es0)
-          set (es', winEp0)
-          return out).run (es, winEp)
-      rw [eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ _ rfl,
-          eval_caseSum_inr _ _ _ _ _ rfl]
-      refine with_comp_env fun ρ₁ hρ₁ => ?_
-      rw [eval_bind]
-      have hDel := deliverEC_eval prngBucketAuthHsEnc (PBAInv L (k + 1)) hkC hk hHk
-        L fs.maxSkip cfgC cfg hCfg heqT heqM heqE
-        (.fst .v3) .v0 ρ₁ es P c hInv hBound (hVR P) (by subst hρ₁; rfl) (by subst hρ₁; rfl)
-      dsimp only [hkC, hkPbaModeC] at hDel
-      rw [hDel, bind_map_left, map_bind]
-      simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_set, StateT.run_pure,
-        pure_bind, bind_assoc, map_bind]
-      refine bind_congr fun ⟨out, es'⟩ => ?_
-      subst hρ₁
-      rcases out with _ | (_ | m') <;>
-        simp [ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc,
-          _root_.CryptoGames.SM.smRrDec, _root_.CryptoGames.SM.smRrEnc,
-          Comp.eval, Prod.map,
-          Expr.eval, Expr.v0, Expr.v4, Env.get_cons_zero, Env.get_cons_succ]
-    · change _ = Prod.map id (pbaStage2RedEsEnc true) <$>
-        (do
-          let (es0, winEp0) : PRNGBucketAuthEState Γ T RSt SS RS M E K I ← get
-          let wasWin := es0.g.win
-          let (out, es') ← StateT.lift ((injectE hk (2 + Δcka) qep cfg (P, c)).run es0)
-          let isNewForged :=
-            decide (c.1.1 = (es0.g.st P).tcur + 1) && !isHonestHdrPRNGBucket es0.h c.1
-          let winEp' :=
-            if !wasWin && es'.g.win && (!true || isNewForged) then some c.1.1 else winEp0
-          set (es', winEp')
-          return out).run (es, winEp)
-      rw [eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inr _ _ _ _ _ rfl]
-      refine with_comp_env fun ρ₁ hρ₁ => ?_
-      rw [eval_bind]
-      have hInj := injectEC_eval prngBucketAuthHsEnc (PBAInv L (k + 1)) hkC hk hHk
-        L (2 + Δcka) qep cfgC cfg hCfg heqT heqE
-        (.fst .v2) .v0 ρ₁ es P c hInv hBound (hVR P) (by subst hρ₁; rfl) (by subst hρ₁; rfl)
-      dsimp only [hkC, hkPbaModeC] at hInj
-      rw [hInj, bind_map_left, map_bind]
-      simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_set, StateT.run_pure,
-        pure_bind, bind_assoc, map_bind]
-
-      refine bind_congr fun ⟨out, es'⟩ => ?_
-      refine with_comp_env fun ρ₂ hρ₂ => ?_
-      have hStP : (pGet (cGsSt (esG (.fst (Expr.v3 (O := OO))))) (.fst .v1)).eval ρ₂ =
-          pbaVpEnc (es.g.st P) :=
-        pGet_eval (cGsSt (esG (.fst .v3))) (.fst .v1) ρ₂
-          (fun Q => pbaVpEnc (es.g.st Q)) P (by subst hρ₂; subst hρ₁; rfl) (by subst hρ₂; subst hρ₁; rfl)
-      have hHon : (isHonestHdrPRNGBucketE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-          (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-          (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-          (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-          (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-          (esH (.fst .v3)) (.fst (.snd .v1))).eval ρ₂ = isHonestHdrPRNGBucket es.h c.1 :=
-        isHonestHdrPRNGBucketE_eval heqT (esH (.fst .v3)) (.fst (.snd .v1)) ρ₂ es.h c.1
-          (by subst hρ₂; subst hρ₁; rfl) (by subst hρ₂; subst hρ₁; rfl)
-      have hTcur : (vpTcurNat (pGet (cGsSt (esG (.fst (Expr.v3 (O := OO))))) (.fst .v1))).eval ρ₂ =
-          (es.g.st P).tcur := by
-        simp [vpTcurNat, hStP, pbaVpEnc, vpTblEnc, vpEnc, Expr.eval]
-      generalize hHonGen : isHonestHdrPRNGBucketE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-          (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-          (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-          (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-          (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-          (esH (.fst .v3)) (.fst (.snd .v1)) = honExpr at hHon ⊢
-      generalize hTcurGen : vpTcurNat (pGet (cGsSt (esG (.fst (Expr.v3 (O := OO))))) (.fst .v1)) =
-          tcurExpr at hTcur ⊢
-      simp only [eval_ret, Expr.eval, hTcur, hHon]
-      clear hStP hHon hTcur hHonGen hTcurGen honExpr tcurExpr
-      subst hρ₂; subst hρ₁
-      rcases out with _ | (_ | m') <;>
-        simp [ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc,
-          _root_.CryptoGames.SM.smRrDec, _root_.CryptoGames.SM.smRrEnc,
-          cGsWin, esG, esEnc, cGsEnc, Prod.map,
-          Expr.eval, Expr.v0, Expr.v1, Expr.v3, Env.get_cons_zero, Env.get_cons_succ]
-    · rw [implPRNGBucketAuthGen_corr_eq]
-      rw [eval_caseSum_inr _ _ _ _ _ rfl]
-      refine with_comp_env fun ρ₁ hρ₁ => ?_
-      unfold corrE abortE
-      simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      change _ <$> (Comp.ite _ _ _).eval ρ₁ = _
-      rw [eval_ite]
-      have hCorrOk : (cCorrAllowedE L (esG (.fst (Expr.v1 (O := OO)))) .v0).eval ρ₁ =
-          es.g.corrAllowed P :=
-        cCorrAllowedE_eval pbaVpEnc (O' := OO) L (esG (.fst .v1)) .v0 ρ₁ es.g P
-          hBound.trans_le hBound.chall_le hBound.comp_le (by subst hρ₁; rfl) (by subst hρ₁; rfl)
-      have hRefuse : (orE (esAbort (.fst (Expr.v1 (O := OO))))
-          (orE (cGsWin (esG (.fst .v1)))
-            (.not (cCorrAllowedE L (esG (.fst .v1)) .v0)))).eval ρ₁ =
-          (es.abort || es.g.win || !(es.g.corrAllowed P)) := by
-        simp only [orE_eval, not_eval, hCorrOk]
-        subst hρ₁
-        simp [ρ_top, esAbort, cGsWin, esG, esEnc, cGsEnc, Expr.eval, Expr.v1, Bool.or_assoc]
-      rw [hRefuse]; clear hRefuse
-      by_cases href : (es.abort || es.g.win || !(es.g.corrAllowed P))
-      · simp only [href, ↓reduceIte]
-        subst hρ₁
-        simp [ρ_top, ρ₀, Comp.eval, StateT.run_pure,
-          Prod.map, pbaStage2RedEsEnc, pbaRedEsEnc,
-          Expr.eval, Expr.v1, Env.get_cons_zero, Env.get_cons_succ]
-      · simp only [href, pbaNoDoomPolicy_leakDoom, pbaNoDoomPolicy_corrDoom, Bool.or_self,
-          Bool.false_eq_true, ↓reduceIte, eval_bind]
-        have hStP : (pGet (cGsSt (esG (.fst (Expr.v1 (O := OO))))) .v0).eval ρ₁ =
-            pbaVpEnc (es.g.st P) :=
-          pGet_eval (cGsSt (esG (.fst .v1))) .v0 ρ₁
-            (fun Q => pbaVpEnc (es.g.st Q)) P (by subst hρ₁; rfl) (by subst hρ₁; rfl)
-        have hRev := hHk.reveal_eval (esH (.fst .v1)) (esG (.fst .v1)) .v0
-          (pGet (cGsSt (esG (.fst .v1))) .v0) ρ₁ es.h es.g P (es.g.st P) hInv
-          (by subst hρ₁; rfl) (by subst hρ₁; rfl) (by subst hρ₁; rfl) hStP
-        dsimp only [hkC, hkPbaModeC, hooksPRNGBucketAuthMainC, hooksPRNGBucketAuthForgedHdrC,
-          hooksPRNGBucketAuthC] at hRev
-        rw [hRev, bind_map_left, run_liftH_bind, map_bind, map_bind, map_bind]
-        refine bind_congr fun ⟨revRes, h'⟩ => ?_
-        rcases revRes with _ | stOut
-        · subst hρ₁
-          simp [ρ_top, ρ₀, Comp.eval, StateT.run_modify, Prod.map,
-            pbaStage2RedEsEnc, pbaRedEsEnc, esMk, esG, esEnc,
-            Expr.eval, Expr.v0, Expr.v2, Env.get_cons_zero, Env.get_cons_succ]
-        · simp only [Prod.map, Option.map_some, id_eq, eval_caseOpt,
-            StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, map_pure]
-          set ρ₂ := Env.cons (t := psTy) (ckaPsEnc stOut)
-            (Env.cons (t := .prod (.opt psTy) pbaHsTy)
-              (some (ckaPsEnc stOut), prngBucketAuthHsEnc h') ρ₁)
-          change _ <$> (Comp.ret _).eval ρ₂ = _
-          have hAfter2 : (cAfterCorrE L (esG (.fst (Expr.v3 (O := OO)))) .v2).eval ρ₂ =
-              cGsEnc pbaVpEnc (es.g.afterCorr P) :=
-            cAfterCorrE_eval pbaVpEnc (O' := OO) L (esG (.fst .v3)) .v2 ρ₂ es.g P
-              hBound.trans_le hBound.comp_u (by subst hρ₁; rfl) (by subst hρ₁; rfl)
-          simp only [eval_ret, esMk, pair_eval, hAfter2]
-          subst hρ₁
-          simp [ρ₂, ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc, ckaPsDec, ckaPsEnc,
-            esAbort, esEnc, Expr.eval, Expr.v0, Expr.v1, Expr.v3,
-            Env.get_cons_zero, Env.get_cons_succ]
+        _root_.CryptoGames.SM.smRrDec, _root_.CryptoGames.SM.smRrEnc,
+        Comp.eval, Prod.map, Expr.eval, Expr.v0, Expr.v4, Env.get_cons_zero, Env.get_cons_succ]
+  case false.inl.inr =>
+    change _ = Prod.map id (pbaStage2RedEsEnc false) <$>
+      (do
+        let (es0, winEp0) : PRNGBucketAuthEState Γ T RSt SS RS M E K I ← get
+        let wasWin := es0.g.win
+        let (out, es') ← StateT.lift ((injectE hk (2 + Δcka) qep cfg (P, c)).run es0)
+        let isNewForged := decide (c.1.1 = (es0.g.st P).tcur + 1) && !isHonestHdrPRNGBucket es0.h c.1
+        let winEp' := if !wasWin && es'.g.win && (!false || isNewForged) then some c.1.1 else winEp0
+        set (es', winEp')
+        return out).run (es, winEp)
+    rw [eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inr _ _ _ _ _ rfl]
+    refine with_comp_env fun ρ₁ hρ₁ => ?_; rw [eval_bind]
+    have hInj := injectEC_eval prngBucketAuthHsEnc (PBAInv L (k + 1)) hkC hk hHk
+      L (2 + Δcka) qep cfgC cfg hCfg heqT heqE
+      (.fst .v2) .v0 ρ₁ es P c hInv hBound (hVR P) (by subst hρ₁; rfl) (by subst hρ₁; rfl)
+    dsimp only [hkC, hkPbaModeC] at hInj
+    rw [hInj, bind_map_left, map_bind]
+    simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_set, StateT.run_pure,
+      pure_bind, bind_assoc, map_bind]
+    refine bind_congr fun ⟨out, es'⟩ => ?_; subst hρ₁
+    rcases out with _ | (_ | m') <;>
+      simp [ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc,
+        _root_.CryptoGames.SM.smRrDec, _root_.CryptoGames.SM.smRrEnc,
+        cGsWin, esG, esEnc, cGsEnc, Comp.eval, Prod.map,
+        Expr.eval, Expr.v0, Expr.v1, Expr.v3, Env.get_cons_zero, Env.get_cons_succ]
+  case true.inl.inr =>
+    change _ = Prod.map id (pbaStage2RedEsEnc true) <$>
+      (do
+        let (es0, winEp0) : PRNGBucketAuthEState Γ T RSt SS RS M E K I ← get
+        let wasWin := es0.g.win
+        let (out, es') ← StateT.lift ((injectE hk (2 + Δcka) qep cfg (P, c)).run es0)
+        let isNewForged := decide (c.1.1 = (es0.g.st P).tcur + 1) && !isHonestHdrPRNGBucket es0.h c.1
+        let winEp' := if !wasWin && es'.g.win && (!true || isNewForged) then some c.1.1 else winEp0
+        set (es', winEp')
+        return out).run (es, winEp)
+    rw [eval_caseSum_inl _ _ _ _ _ rfl, eval_caseSum_inr _ _ _ _ _ rfl]
+    refine with_comp_env fun ρ₁ hρ₁ => ?_; rw [eval_bind]
+    have hInj := injectEC_eval prngBucketAuthHsEnc (PBAInv L (k + 1)) hkC hk hHk
+      L (2 + Δcka) qep cfgC cfg hCfg heqT heqE
+      (.fst .v2) .v0 ρ₁ es P c hInv hBound (hVR P) (by subst hρ₁; rfl) (by subst hρ₁; rfl)
+    dsimp only [hkC, hkPbaModeC] at hInj
+    rw [hInj, bind_map_left, map_bind]
+    simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_set, StateT.run_pure,
+      pure_bind, bind_assoc, map_bind]
+    refine bind_congr fun ⟨out, es'⟩ => ?_
+    refine with_comp_env fun ρ₂ hρ₂ => ?_
+    have hStP : (pGet (cGsSt (esG (.fst (Expr.v3 (O := OO))))) (.fst .v1)).eval ρ₂ = pbaVpEnc (es.g.st P) :=
+      pGet_eval (cGsSt (esG (.fst .v3))) (.fst .v1) ρ₂ (fun Q => pbaVpEnc (es.g.st Q)) P
+        (by subst hρ₂; subst hρ₁; rfl) (by subst hρ₂; subst hρ₁; rfl)
+    have hHon : (isHonestHdrPRNGBucketE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend)
+        (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
+        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
+        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
+        (esH (.fst .v3)) (.fst (.snd .v1))).eval ρ₂ = isHonestHdrPRNGBucket es.h c.1 :=
+      isHonestHdrPRNGBucketE_eval heqT (esH (.fst .v3)) (.fst (.snd .v1)) ρ₂ es.h c.1
+        (by subst hρ₂; subst hρ₁; rfl) (by subst hρ₂; subst hρ₁; rfl)
+    have hTcur : (vpTcurNat (pGet (cGsSt (esG (.fst (Expr.v3 (O := OO))))) (.fst .v1))).eval ρ₂ =
+        (es.g.st P).tcur := by simp [vpTcurNat, hStP, pbaVpEnc, vpTblEnc, vpEnc, Expr.eval]
+    generalize hHonGen : isHonestHdrPRNGBucketE (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
+        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
+        (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
+        (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
+        (esH (.fst .v3)) (.fst (.snd .v1)) = honExpr at hHon ⊢
+    generalize hTcurGen : vpTcurNat (pGet (cGsSt (esG (.fst (Expr.v3 (O := OO))))) (.fst .v1)) =
+        tcurExpr at hTcur ⊢
+    simp only [eval_ret, Expr.eval, hTcur, hHon]
+    clear hStP hHon hTcur hHonGen hTcurGen honExpr tcurExpr; subst hρ₂; subst hρ₁
+    rcases out with _ | (_ | m') <;>
+      simp [ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc,
+        _root_.CryptoGames.SM.smRrDec, _root_.CryptoGames.SM.smRrEnc,
+        cGsWin, esG, esEnc, cGsEnc, Prod.map,
+        Expr.eval, Expr.v0, Expr.v1, Expr.v3, Env.get_cons_zero, Env.get_cons_succ]
+  case false.inr | true.inr =>
+    rw [implPRNGBucketAuthGen_corr_eq]; rw [eval_caseSum_inr _ _ _ _ _ rfl]
+    refine with_comp_env fun ρ₁ hρ₁ => ?_
+    unfold corrE abortE; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+    change _ <$> (Comp.ite _ _ _).eval ρ₁ = _; rw [eval_ite]
+    have hCorrOk : (cCorrAllowedE L (esG (.fst (Expr.v1 (O := OO)))) .v0).eval ρ₁ = es.g.corrAllowed P :=
+      cCorrAllowedE_eval pbaVpEnc (O' := OO) L (esG (.fst .v1)) .v0 ρ₁ es.g P
+        hBound.trans_le hBound.chall_le hBound.comp_le (by subst hρ₁; rfl) (by subst hρ₁; rfl)
+    have hRefuse : (orE (esAbort (.fst (Expr.v1 (O := OO))))
+        (orE (cGsWin (esG (.fst .v1))) (.not (cCorrAllowedE L (esG (.fst .v1)) .v0)))).eval ρ₁ =
+        (es.abort || es.g.win || !(es.g.corrAllowed P)) := by
+      simp only [orE_eval, not_eval, hCorrOk]; subst hρ₁
+      simp [ρ_top, esAbort, cGsWin, esG, esEnc, cGsEnc, Expr.eval, Expr.v1, Bool.or_assoc]
+    rw [hRefuse]; clear hRefuse
+    by_cases href : (es.abort || es.g.win || !(es.g.corrAllowed P))
+    · simp only [href, ↓reduceIte]; subst hρ₁
+      simp [ρ_top, ρ₀, Comp.eval, StateT.run_pure, Prod.map, pbaStage2RedEsEnc, pbaRedEsEnc,
+        Expr.eval, Expr.v1, Env.get_cons_zero, Env.get_cons_succ]
+    · simp only [href, pbaNoDoomPolicy_leakDoom, pbaNoDoomPolicy_corrDoom, Bool.or_self,
+        Bool.false_eq_true, ↓reduceIte, eval_bind]
+      have hStP : (pGet (cGsSt (esG (.fst (Expr.v1 (O := OO))))) .v0).eval ρ₁ = pbaVpEnc (es.g.st P) :=
+        pGet_eval (cGsSt (esG (.fst .v1))) .v0 ρ₁ (fun Q => pbaVpEnc (es.g.st Q)) P
+          (by subst hρ₁; rfl) (by subst hρ₁; rfl)
+      have hRev := hHk.reveal_eval (esH (.fst .v1)) (esG (.fst .v1)) .v0
+        (pGet (cGsSt (esG (.fst .v1))) .v0) ρ₁ es.h es.g P (es.g.st P) hInv
+        (by subst hρ₁; rfl) (by subst hρ₁; rfl) (by subst hρ₁; rfl) hStP
+      dsimp only [hkC, hkPbaModeC, hooksPRNGBucketAuthMainC, hooksPRNGBucketAuthForgedHdrC,
+        hooksPRNGBucketAuthC] at hRev
+      rw [hRev, bind_map_left, run_liftH_bind, map_bind, map_bind, map_bind]
+      refine bind_congr fun ⟨revRes, h'⟩ => ?_
+      rcases revRes with _ | stOut
+      · subst hρ₁
+        simp [ρ_top, ρ₀, Comp.eval, StateT.run_modify, Prod.map, pbaStage2RedEsEnc, pbaRedEsEnc,
+          esMk, esG, esEnc, Expr.eval, Expr.v0, Expr.v2, Env.get_cons_zero, Env.get_cons_succ]
+      · simp only [Prod.map, Option.map_some, id_eq, eval_caseOpt,
+          StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, map_pure]
+        set ρ₂ := Env.cons (t := psTy) (ckaPsEnc stOut)
+          (Env.cons (t := .prod (.opt psTy) pbaHsTy) (some (ckaPsEnc stOut), prngBucketAuthHsEnc h') ρ₁)
+        change _ <$> (Comp.ret _).eval ρ₂ = _
+        have hAfter2 : (cAfterCorrE L (esG (.fst (Expr.v3 (O := OO)))) .v2).eval ρ₂ =
+            cGsEnc pbaVpEnc (es.g.afterCorr P) :=
+          cAfterCorrE_eval pbaVpEnc (O' := OO) L (esG (.fst .v3)) .v2 ρ₂ es.g P
+            hBound.trans_le hBound.comp_u (by subst hρ₁; rfl) (by subst hρ₁; rfl)
+        simp only [eval_ret, esMk, pair_eval, hAfter2]; subst hρ₁
+        simp [ρ₂, ρ_top, ρ₀, pbaStage2RedEsEnc, pbaRedEsEnc, ckaPsDec, ckaPsEnc,
+          esAbort, esEnc, Expr.eval, Expr.v0, Expr.v1, Expr.v3,
+          Env.get_cons_zero, Env.get_cons_succ]
 
 open _root_.CryptoGames.SM.Engine
   (HooksCAgrees SMEngineInv SMVRInv transmitE corrE deliverE injectE abortE run_liftH_bind

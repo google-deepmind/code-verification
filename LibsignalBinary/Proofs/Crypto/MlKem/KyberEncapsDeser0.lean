@@ -46,9 +46,9 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsDeser0
 
 open Arm64 (leBytes128 word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (CalleeSavedPreserved Entails MachineRegs Reaches SepProp emp ptsTo
+open AtomSep (CalleeSavedPreserved Entails MachineRegs Reaches SepProp emp ptsTo
   ptsToUninit regsOwn sepConj_assoc sepConj_mono_left sepConj_mono_right)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded relocSiteAt)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded relocSiteAt)
 open VerifiedLibraries.MuslRust (memcpyAtom)
 open LibsignalBinary.Generated.Crypto (cst16_off2540Atom)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (dup8x16)
@@ -97,11 +97,11 @@ private def zeroSlots16 (base : BitVec 64) (startOff : Nat) : Nat → SepProp
 private theorem zeroSlots16_bupd_uninitSlots (base : BitVec 64) (startOff n : Nat) :
     zeroSlots16 base startOff n ⊢ |==> uninitSlots base startOff 16 n := by
   induction n generalizing startOff with
-  | zero => exact Carbon.bupd_intro emp
+  | zero => exact AtomSep.bupd_intro emp
   | succ k ih =>
     dsimp only [zeroSlots16, uninitSlots]
-    exact Carbon.goal_bupd_trans _ _ _
-      (bupd_step_left (ptsTo_uninit_of_full_len _ _ 16 (Carbon.length_leBytes128 0#128)))
+    exact AtomSep.goal_bupd_trans _ _ _
+      (bupd_step_left (ptsTo_uninit_of_full_len _ _ 16 (AtomSep.length_leBytes128 0#128)))
       (bupd_step_right (ih (startOff + 16)))
 
 private theorem reaches_zeroSlots32_to_uninit512 {onExit : ProcessOutcome → Prop}
@@ -109,7 +109,7 @@ private theorem reaches_zeroSlots32_to_uninit512 {onExit : ProcessOutcome → Pr
     (hperm : P ⊢ zeroSlots16 spF 0xa30 32 ∗ R)
     (hcont : Reaches onExit pc (ptsToUninit (spF + 0xa30#64) 512 ∗ R) post) :
     Reaches onExit pc P post := by
-  refine Carbon.Reaches.bupd_left (Q := ptsToUninit (spF + 0xa30#64) 512 ∗ R) ?_ hcont
+  refine AtomSep.Reaches.bupd_left (Q := ptsToUninit (spF + 0xa30#64) 512 ∗ R) ?_ hcont
   refine Entails.trans hperm ?_
   rw [show (512 : Nat) = 16 * 32 from rfl,
       ptsToUninit_eq_uninitSlots spF 0xa30 16 32 (by decide)]
@@ -300,8 +300,8 @@ theorem step_deser0_pre {onExit : ProcessOutcome → Prop}
   have hro_sub : RODataAtomLoaded cst16_off2540Atom pl ⊢ RODataAtomLoaded cst16_off2540Atom plSub := by
     dsimp only [plSub]; rw [roDataAtomLoaded_shiftAtomPl_eq (datom := cst16_off2540Atom)]; exact Entails.rfl
   have hpers : Kyber1024LoadedCtx pl ⊢ (subCtx ∗ Kyber1024LoadedCtx pl) := by
-    have hc := Carbon.extract_pers (Entails.trans hcode (codeAtomLoaded_subAtom segDeser0B_ok))
-    have hr := Carbon.extract_pers (Entails.trans hro hro_sub)
+    have hc := AtomSep.extract_pers (Entails.trans hcode (codeAtomLoaded_subAtom segDeser0B_ok))
+    have hr := AtomSep.extract_pers (Entails.trans hro hro_sub)
     refine Entails.trans hc (Entails.trans (sepConj_mono_right _ hr) ?_)
     dsimp only [subCtx]; simp only [sepConj_assoc]; exact Entails.rfl
   refine Reaches.mono_pre
@@ -320,12 +320,12 @@ theorem step_deser0_pre {onExit : ProcessOutcome → Prop}
       plSub.atomAddr segDeser0B.id + 0#64 := by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_zero]
   rw [hpcA, hpcB_in]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   refine Reaches.mono_pre (P' := subCtx ∗ regsOwn rbA ∗
       ptsToUninit (rb.sp + 0xa30#64) 16 ∗
       ptsToUninit (rb.sp + 0xa40#64) 16 ∗
       (zeroSlots16 rb.sp 0xa50 30 ∗ Kyber1024LoadedCtx pl ∗ R))
-    (by simp only [zeroSlots16, Carbon.emp_sepConj, sepConj_assoc, Nat.reduceAdd]; sep_perm) ?_
+    (by simp only [zeroSlots16, AtomSep.emp_sepConj, sepConj_assoc, Nat.reduceAdd]; sep_perm) ?_
   dsimp only [subCtx]
   have hspA : rbA.sp = rb.sp := by subst hrbA; rfl
   have hspA_al : rbA.sp.toNat % 16 = 0 := by rw [hspA]; exact hsp_al
@@ -337,14 +337,14 @@ theorem step_deser0_pre {onExit : ProcessOutcome → Prop}
   have hpcB_out : plSub.atomAddr segDeser0B.id + 0x14#64 =
       pl.atomAddr kyberEncapsNeonAtom.id + 0x0364#64 := by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self]
-    exact Carbon.atomAddr_add_off_add (pl.atomAddr kyberEncapsNeonAtom.id) 0x0350 0x14
+    exact AtomSep.atomAddr_add_off_add (pl.atomAddr kyberEncapsNeonAtom.id) 0x0350 0x14
   rw [hpcB_out, hspA, hv2A]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   refine Reaches.mono_pre
     (P' := RODataAtomLoaded cst16_off2540Atom plSub ∗
       (zeroSlots16 rb.sp 0xa30 32 ∗ (Kyber1024LoadedCtx pl ∗ regsOwn rb1 ∗ R)))
-    (by simp only [zeroSlots16, Carbon.emp_sepConj, sepConj_assoc, Nat.reduceAdd]; sep_perm) ?_
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+    (by simp only [zeroSlots16, AtomSep.emp_sepConj, sepConj_assoc, Nat.reduceAdd]; sep_perm) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   refine reaches_zeroSlots32_to_uninit512 (spF := rb.sp) (Kyber1024LoadedCtx pl ∗ regsOwn rb1 ∗ R)
     Entails.rfl ?_
   refine Reaches.mono_pre ?_
@@ -386,7 +386,7 @@ theorem step_deser0_post {onExit : ProcessOutcome → Prop}
       pl.atomAddr kyberEncapsNeonAtom.id + 0x03d8#64 := by
     dsimp [shiftPl]; rw [BitVec.add_assoc]; rfl
   rw [hpc]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   refine Reaches.mono_pre ?_
     (hcont rb1
       (by rw [hrb1]) (by rw [hrb1])
@@ -423,10 +423,10 @@ theorem step_deser1_pre {onExit : ProcessOutcome → Prop}
       pl.atomAddr kyberEncapsNeonAtom.id + 0x0478#64 := by
     dsimp [shiftPl]; rw [BitVec.add_assoc]; rfl
   rw [hpc]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   refine reaches_zeroSlots32_to_uninit512 (spF := rb.sp)
     (Kyber1024LoadedCtx pl ∗ regsOwn rb1 ∗ ptsTo (rb.sp + 0x9a0#64) .full (leBytes128 tbl2540Val) ∗ R)
-    (by simp only [zeroSlots16, Carbon.emp_sepConj, sepConj_assoc, Nat.reduceAdd]; sep_perm) ?_
+    (by simp only [zeroSlots16, AtomSep.emp_sepConj, sepConj_assoc, Nat.reduceAdd]; sep_perm) ?_
   refine Reaches.mono_pre ?_
     (hcont rb1
       (by rw [hrb1]) (by rw [hrb1]) (by subst hrb1; exact hx19)
@@ -462,7 +462,7 @@ theorem step_deser1_post {onExit : ProcessOutcome → Prop}
       pl.atomAddr kyberEncapsNeonAtom.id + 0x04f4#64 := by
     dsimp [shiftPl]; rw [BitVec.add_assoc]; rfl
   rw [hpc]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   refine Reaches.mono_pre ?_
     (hcont rb1
       (by subst hrb1; rfl)
@@ -501,10 +501,10 @@ theorem step_deser2_pre {onExit : ProcessOutcome → Prop}
       pl.atomAddr kyberEncapsNeonAtom.id + 0x0594#64 := by
     dsimp [shiftPl]; rw [BitVec.add_assoc]; rfl
   rw [hpc]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   refine reaches_zeroSlots32_to_uninit512 (spF := rb.sp)
     (Kyber1024LoadedCtx pl ∗ regsOwn rb1 ∗ ptsTo (rb.sp + 0x9a0#64) .full (leBytes128 tbl2540Val) ∗ R)
-    (by simp only [zeroSlots16, Carbon.emp_sepConj, sepConj_assoc, Nat.reduceAdd]; sep_perm) ?_
+    (by simp only [zeroSlots16, AtomSep.emp_sepConj, sepConj_assoc, Nat.reduceAdd]; sep_perm) ?_
   refine Reaches.mono_pre ?_
     (hcont rb1
       (by rw [hrb1]) (by rw [hrb1])
@@ -539,7 +539,7 @@ theorem step_deser2_post {onExit : ProcessOutcome → Prop}
       pl.atomAddr kyberEncapsNeonAtom.id + 0x0610#64 := by
     dsimp [shiftPl]; rw [BitVec.add_assoc]; rfl
   rw [hpc]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   refine Reaches.mono_pre ?_
     (hcont rb1
       (by subst hrb1; rfl)
@@ -577,10 +577,10 @@ theorem step_deser3_pre {onExit : ProcessOutcome → Prop}
       pl.atomAddr kyberEncapsNeonAtom.id + 0x06ac#64 := by
     dsimp [shiftPl]; rw [BitVec.add_assoc]; rfl
   rw [hpc]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   refine reaches_zeroSlots32_to_uninit512 (spF := rb.sp)
     (Kyber1024LoadedCtx pl ∗ regsOwn rb1 ∗ ptsTo (rb.sp + 0x9a0#64) .full (leBytes128 tbl2540Val) ∗ R)
-    (by simp only [zeroSlots16, Carbon.emp_sepConj, sepConj_assoc, Nat.reduceAdd]; sep_perm) ?_
+    (by simp only [zeroSlots16, AtomSep.emp_sepConj, sepConj_assoc, Nat.reduceAdd]; sep_perm) ?_
   refine Reaches.mono_pre ?_
     (hcont rb1
       (by rw [hrb1]) (by rw [hrb1]) (by subst hrb1; rfl)
@@ -614,7 +614,7 @@ theorem step_deser3_post {onExit : ProcessOutcome → Prop}
       pl.atomAddr kyberEncapsNeonAtom.id + 0x0728#64 := by
     dsimp [shiftPl]; rw [BitVec.add_assoc]; rfl
   rw [hpc]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   refine Reaches.mono_pre ?_
     (hcont rb1
       (by subst hrb1; rfl)

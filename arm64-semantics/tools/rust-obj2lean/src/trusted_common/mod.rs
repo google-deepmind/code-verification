@@ -113,6 +113,10 @@ impl SecKind {
             SHT_PROGBITS if write && !exec => Some(SecKind::Data),
             SHT_NOBITS if write && !exec => Some(SecKind::Bss),
             SHT_PROGBITS if !write && !exec => Some(SecKind::Rodata),
+            // Allocated read-only ELF notes (e.g. `.note.gnu.property`, `.note.ABI-tag`,
+            // `.note.gnu.build-id`) are placed in a read-only `PT_LOAD` segment by the linker
+            // and loaded into memory by the OS.
+            SHT_NOTE if !write && !exec && !tls => Some(SecKind::Rodata),
             _ => None,
         }
     }

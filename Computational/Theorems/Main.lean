@@ -9,45 +9,33 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.HeadlineClean
-public import Computational.Specifications.LibsignalCli.ConcreteProfiles
-public import Computational.Specifications.LibsignalCli.HeadlineKeygenClean
+public import Computational.Specifications.LibsignalCli.ReadableHeadlines
+public import Computational.Specifications.LibsignalCli.ConcreteBenchmark
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import LibsignalBinary.Specifications.SignalSession.CliElf
 import Computational.Proofs.LibsignalCli.ElfHeadlinePq
-import Computational.Proofs.WordRAM.Form1.Cli.CliHeadlineClosed
 import Computational.Proofs.LibsignalCli.Keygen.Hop1FlatBound
 
 /-!
-# Lemma 4, Main Theorem, and Concrete `(t, ε) → (t', ε')` Corollaries on `libsignal-cli`
+# Binary Security and Correctness Theorems for `libsignal-cli`
 
-**Trusted: the statement.** Built by `lake build CliElfLib`. Each theorem below states an
-ELF-direct proposition from `Computational/Specifications/LibsignalCli/HeadlineKeygenClean.lean`,
-`HeadlineClean.lean`, `ConcreteProfiles.lean`, or
-`LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean` on the SHA-256-pinned AArch64 binary
-`cliElfBytes` (`CliElf.lean`) under hook-free, unpatched `Program.pureMem` execution (1 GiB physical
-memory, zero OOM excuse, only `DEV-CLI22` `SampleNTT` divergence excuse), proved unconditionally
-(`0 sorry`, `std3`-only axioms). Kernel-checked `old ↔ new` equivalences with the pre-switchover
-monolithic statements (including `cliBinaryKeygenSecure_iff_abstract`) live in
-`Computational/Proofs/IntermediateSpecs/LegacyHeadlines/HeadlineEquiv.lean`.
+**Trusted: the statement.** Built by `lake build CliElfLib`. Each theorem below applies to the
+SHA-256-pinned AArch64 `libsignal-cli` ELF binary (`cliElfBytes`,
+`LibsignalBinary/Specifications/SignalSession/CliElf.lean`), executing unpatched under
+`Program.pureMem` with 1 GiB physical memory and `SampleNTT` non-termination as the only divergence
+exception (`DEV-CLI22`). See `Computational/docs/TRUSTED_BASE.md` for the trusted base and
+`Computational/Specifications/REVIEW_GUIDE.md` for a reading guide.
 
-| Result | Theorem | Statement |
+| Result | Theorem | Specification |
 |---|---|---|
-| Lemma 4 | `CryptoVerification.SignalSession.libsignal_cli_pq_binary_correct` | `CliPqxdhBinaryCorrect cliElfBytes` (`LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean`) |
-| KEM-generic Main (intermediate) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_elf_binary_any_kem` | `CliBinaryCorrectAndSecureAnyKem cliElfBytes` (`Computational/Specifications/LibsignalCli/HeadlineClean.lean`) |
-| Main Theorem (`keygen`-backed) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_elf_binary` | `CliBinaryKeygenSecure cliElfBytes` (`Computational/Specifications/LibsignalCli/HeadlineKeygenClean.lean`) |
-| Concrete `(t, ε) → (t', ε')` (Clause 1, `keygen`) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_concrete_secure_clause1` | `CliBinaryConcreteSecureClause1 cliElfBytes` (`Computational/Specifications/LibsignalCli/ConcreteProfiles.lean`) |
-| Contrapositive Refutation (Clause 1, `keygen`) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_attack_breaks_clause1` | `CliBinaryAttackBreaksClause1 cliElfBytes` (`Computational/Specifications/LibsignalCli/ConcreteProfiles.lean`) |
-| Concrete `(t, ε) → (t', ε')` (Clause 2, `keygen`) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_concrete_secure_clause2` | `CliBinaryConcreteSecureClause2 cliElfBytes` (`Computational/Specifications/LibsignalCli/ConcreteProfiles.lean`) |
-| Contrapositive Refutation (Clause 2, `keygen`) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_attack_breaks_clause2` | `CliBinaryAttackBreaksClause2 cliElfBytes` (`Computational/Specifications/LibsignalCli/ConcreteProfiles.lean`) |
+| Lemma 4 (binary refinement) | `CryptoVerification.SignalSession.libsignal_cli_pq_binary_correct` | `LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean` |
+| Theorem 2a (standard model) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_standard_model` | `Computational/Specifications/LibsignalCli/ReadableHeadlines.lean` |
+| Theorem 2b (shared RO-HKDF) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_random_oracle_hkdf` | `Computational/Specifications/LibsignalCli/ReadableHeadlines.lean` |
+| Concrete `T_A = 2 ^ 64` benchmark (Clause 1) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_benchmark_clause1` | `Computational/Specifications/LibsignalCli/ConcreteBenchmark.lean` |
+| Concrete `T_A = 2 ^ 64` benchmark (Clause 2) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_benchmark_clause2` | `Computational/Specifications/LibsignalCli/ConcreteBenchmark.lean` |
 
-**Standard-model post-quantum HNDL companions (`OracleComp`-level).** Unconditional end-to-end
-standard-model post-quantum harvest-now-decrypt-later (HNDL) binary theorems on `cliElfBytes`
-(straight-line, black-box, non-rewinding reductions, zero random oracle, `.revealDhSecrets` enabled,
-zero Gap-DH/X25519/XEdDSA/CKA hardness assumptions, `0 sorry`, `std3`-only axioms) are proved in
-`Computational/Proofs/LibsignalCli/ElfHeadlinePq.lean`
-(`libsignal_cli_pq_hndl_*_elf_binary*_proof`); formal promotion here awaits native `(w, T, D)`
-Word-RAM cost-lifting (`HNDL-B1`, `HNDL-B2`).
+Post-quantum harvest-now-decrypt-later (HNDL) companions at the `OracleComp` level (standard model,
+with DH secrets revealed) are proved in `Computational/Proofs/LibsignalCli/ElfHeadlinePq.lean`.
 -/
 
 @[expose] public section
@@ -56,8 +44,8 @@ set_option autoImplicit false
 
 namespace CryptoVerification.SignalSession
 
-/-- **Lemma 4 (binary refinement)** (`CliPqxdhBinaryCorrect cliElfBytes`,
-`LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean`). -/
+/-- **Lemma 4 (binary refinement).** Byte-exact functional refinement of the pinned `libsignal-cli`
+AArch64 binary against the PQXDH, Double Ratchet, and SPQR session specification. -/
 theorem libsignal_cli_pq_binary_correct :
     CliPqxdhBinaryCorrect cliElfBytes :=
   libsignal_cli_pq_binary_correct_proof
@@ -67,67 +55,40 @@ end CryptoVerification.SignalSession
 namespace CryptoVerification.LibsignalCli
 
 open CryptoVerification.SignalSession (cliElfBytes)
-open CryptoVerification.LibsignalCli.Abstract (CliBinaryCorrectAndSecureAnyKem
-  CliBinaryKeygenSecure)
-open CryptoVerification.LibsignalCli.Concrete (CliBinaryConcreteSecureClause1
-  CliBinaryAttackBreaksClause1 CliBinaryConcreteSecureClause2 CliBinaryAttackBreaksClause2)
-open Computational.Proofs.WordRAM.Form1.Cli.CliHeadlineClosed (cliAbstractLinks_closed)
+open CryptoVerification.LibsignalCli.Readable (CliSecureRandomOracleHkdf CliSecureStandardModel)
+open CryptoVerification.LibsignalCli.Benchmark (CliBinaryBenchmarkClause1
+  CliBinaryBenchmarkClause2)
 open Computational.Proofs.LibsignalCli.Keygen.Hop1FlatBound (cliKeygenAbstractLinks_closed)
 
-/-- **KEM-generic binary correctness and security (modular abstract Word-RAM, intermediate lemma)**
-(`CliBinaryCorrectAndSecureAnyKem cliElfBytes`, `LibsignalCli/HeadlineClean.lean`). -/
-theorem libsignal_cli_pq_secure_elf_binary_any_kem :
-    CliBinaryCorrectAndSecureAnyKem cliElfBytes :=
-  Abstract.libsignal_cli_pq_secure_elf_binary_any_kem_proof cliAbstractLinks_closed
+/-- **Theorem 2a (standard-model binary security).** The pinned binary is a well-behaved AArch64 ELF
+and bounds multi-session distinguishing advantage in the standard model (no random oracle) by
+protocol-level real-HKDF PQXDH insecurity, the Double Ratchet and SPQR session bounds, Kyber-1024
+and ML-KEM-768 decapsulation failures, and `SampleNTT` divergence (`DEV-CLI22`). -/
+theorem libsignal_cli_pq_secure_standard_model :
+    CliSecureStandardModel cliElfBytes :=
+  Abstract.libsignal_cli_pq_secure_standard_model_proof cliKeygenAbstractLinks_closed
 
-/-- **Main Theorem (Clean `keygen`-backed, directory-opaque, L4-decoupled ELF-direct abstract
-Word-RAM security, concrete Kyber-1024)** (`CliBinaryKeygenSecure cliElfBytes`,
-`Computational/Specifications/LibsignalCli/HeadlineKeygenClean.lean`). `cliElfBytes` parses as an
-AArch64 ELF image, and for every `keygen`-realizable setup `S` (`SetupMatchesKeygen S`:
-`SetupFits32 S`, `S.N_recv = 1`, `S.N_opk ≤ 100`) and plaintext length `ℓ < 10^6`, satisfies
-direct-style `CliKeygenRunnerSecure` (`TwoClauseSecurity`, zero `ForRuns` CPS) on `cliRun elf`
-(`Program.pureMem` starting from plain `ElfImage.loadState` with a 1 GiB physical-memory budget),
-starting from empty directories and running `libsignal-cli keygen` on `.initPrin` at
-`realPEParamsWithKeygen`, concrete `X25519Pt`, concrete round-3 CRYSTALS-Kyber-1024
-(`CryptoGames.MLKEM.kyber1024KemKeyGen`) with decapsulation failure parameter
-`δ_kem = ε + 1 / 2 ^ 112` under `KyberNoiseGap ε` (DEV-PQ21), and the 2-oracle mathematical
-interface `realMathOracles` (shrinking `UnreachedPqxdhPrimitives` from 7 to 2 while decoupling
-`CliPqxdhElfCorrect` from the trusted statement closure; Clause 1 in the standard model and
-Clause 2 under shared-RO `KeyIndRoSoundMPrimAt ... ε_ro` for `n ≤ ramWireMax`, DEV-CLI16, with no
-`.OutOfMemory` premise and additive excused-abort term on divergent `SampleNTT` seeds
-`CliReachesSampleNttStuckKeygen elf`, DEV-CLI22). -/
-theorem libsignal_cli_pq_secure_elf_binary :
-    CliBinaryKeygenSecure cliElfBytes :=
-  Abstract.libsignal_cli_pq_secure_elf_binary_proof cliKeygenAbstractLinks_closed
+/-- **Theorem 2b (shared random-oracle HKDF binary security, `DEV-CLI16`).** Under the wire-length
+cap and a shared random-oracle soundness witness for HKDF, bounds multi-session advantage directly
+in terms of XEdDSA, Kyber-1024, X25519, and the Double Ratchet and SPQR session primitives, plus
+KEM decapsulation failures and `SampleNTT` divergence. -/
+theorem libsignal_cli_pq_secure_random_oracle_hkdf :
+    CliSecureRandomOracleHkdf cliElfBytes :=
+  Abstract.libsignal_cli_pq_secure_random_oracle_hkdf_proof cliKeygenAbstractLinks_closed
 
-/-- **Concrete `(t, ε) → (t', ε')` Main Corollary (Clause 1, `keygen`-backed, standard model)**
-(`CliBinaryConcreteSecureClause1 cliElfBytes`, `LibsignalCli/ConcreteProfiles.lean`). -/
-theorem libsignal_cli_pq_concrete_secure_clause1 :
-    CliBinaryConcreteSecureClause1 cliElfBytes :=
-  Abstract.libsignal_cli_pq_concrete_secure_clause1_proof cliKeygenAbstractLinks_closed
+/-- **Concrete `T_A = 2 ^ 64` benchmark corollary (Clause 1, standard model).** Under concrete
+standard-model hardness and `SampleNTT` rarity assumptions, the pinned binary is well-behaved and
+bounds distinguishing advantage by `1 / 4` across all message lengths `ℓ ≤ 1024` against Word-RAM
+adversaries with `w = 128`, `n = 2 ^ 16`, `T_A = 2 ^ 64`, and `D_A = 2 ^ 32`. -/
+theorem libsignal_cli_pq_benchmark_clause1 :
+    CliBinaryBenchmarkClause1 cliElfBytes :=
+  Abstract.libsignal_cli_pq_benchmark_clause1_proof cliKeygenAbstractLinks_closed
 
-/-- **Contrapositive Refutation Main Corollary (Clause 1, `keygen`-backed, standard model):** any
-admissible Word-RAM attack beating `epsTarget` on `cliElfBytes` (starting from empty directories via
-`libsignal-cli keygen`) refutes a concrete primitive hardness claim
-(`CliBinaryAttackBreaksClause1 cliElfBytes`, `LibsignalCli/ConcreteProfiles.lean`). -/
-theorem libsignal_cli_pq_attack_breaks_clause1 :
-    CliBinaryAttackBreaksClause1 cliElfBytes :=
-  Abstract.libsignal_cli_pq_attack_breaks_clause1_proof cliKeygenAbstractLinks_closed
-
-/-- **Concrete `(t, ε) → (t', ε')` Main Corollary (Clause 2, `keygen`-backed, shared lazy RO
-`DEV-CLI16`)** (`CliBinaryConcreteSecureClause2 cliElfBytes`,
-`LibsignalCli/ConcreteProfiles.lean`). -/
-theorem libsignal_cli_pq_concrete_secure_clause2 :
-    CliBinaryConcreteSecureClause2 cliElfBytes :=
-  Abstract.libsignal_cli_pq_concrete_secure_clause2_proof cliKeygenAbstractLinks_closed
-
-/-- **Contrapositive Refutation Main Corollary (Clause 2, `keygen`-backed, shared lazy RO
-`DEV-CLI16`):** under `KeyIndRoSoundMPrimAt ... ε_ro`, any admissible Word-RAM attack beating
-`epsTarget` on `cliElfBytes` (starting from empty directories via `libsignal-cli keygen`) witnesses
-an explicit admissible adversary breaking one of the concrete PQXDH or session primitives
-(`CliBinaryAttackBreaksClause2 cliElfBytes`, `LibsignalCli/ConcreteProfiles.lean`). -/
-theorem libsignal_cli_pq_attack_breaks_clause2 :
-    CliBinaryAttackBreaksClause2 cliElfBytes :=
-  Abstract.libsignal_cli_pq_attack_breaks_clause2_proof cliKeygenAbstractLinks_closed
+/-- **Concrete `T_A = 2 ^ 64` benchmark corollary (Clause 2, shared RO-HKDF, `DEV-CLI16`).** Same
+concrete `1 / 4` advantage guarantee under concrete primitive hardness, shared-RO HKDF soundness,
+and `SampleNTT` rarity assumptions. -/
+theorem libsignal_cli_pq_benchmark_clause2 :
+    CliBinaryBenchmarkClause2 cliElfBytes :=
+  Abstract.libsignal_cli_pq_benchmark_clause2_proof cliKeygenAbstractLinks_closed
 
 end CryptoVerification.LibsignalCli

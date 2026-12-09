@@ -37,13 +37,13 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNttStep
 
 open Lean Meta Elab Tactic
-open Carbon (flattenSepConj)
-open Carbon.SymExecImpl (
+open AtomSep (flattenSepConj)
+open AtomSep.SymExecImpl (
   parseAtomPc? resolveCodeAtomAndCtx evalClosedBitVecNat? mkCheckedDecideProof?
   proveCheckMemSPAligned proveSpMod16Zero? preReduceConcreteRegs findRegsOwnInAtoms
   mkBv64OfNat rearrangeReachesGoal applyStepLemma finishStepCont normGoalRegsInPlace
   bv64Type withStepperRecDepth withDeepSliceMode fmtHexOff)
-open Carbon.BlockChunkImpl (LatchMode isGoalAtAtomStopOff latchGoalRegsIfNeeded parseSymChunkKVs)
+open AtomSep.BlockChunkImpl (LatchMode isGoalAtAtomStopOff latchGoalRegsIfNeeded parseSymChunkKVs)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNttBase (
   bv64_add_add evalPure_movz32_shift0 evalPure_movReg64
   step_atom_ldpQ128_two16 step_atom_stpQ128_two16)
@@ -66,28 +66,28 @@ private meta def fastProveSpAligned (instExpr baseReg rbExpr : Expr) : MetaM Exp
   if !baseReg.cleanupAnnotations.isConstOf ``Arm64.Reg.sp then
     return ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true))
       (mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``Bool)
-        (mkApp2 (mkConst ``Carbon.checkMemSPAligned) instExpr rbExpr) (mkConst ``Bool.true))
+        (mkApp2 (mkConst ``AtomSep.checkMemSPAligned) instExpr rbExpr) (mkConst ``Bool.true))
   let rbC := rbExpr.cleanupAnnotations
-  if rbC.isAppOfArity ``Carbon.MachineRegs.mk 35 then
+  if rbC.isAppOfArity ``AtomSep.MachineRegs.mk 35 then
     if let some hMod16 ← proveSpMod16Zero? (rbC.getArg! 31) then
-      return ← mkExpectedTypeHint (mkApp2 (mkConst ``Carbon.spAligned_of_mod16) rbExpr hMod16)
-        (← mkEq (mkApp2 (mkConst ``Carbon.checkMemSPAligned) instExpr rbExpr) (mkConst ``Bool.true))
+      return ← mkExpectedTypeHint (mkApp2 (mkConst ``AtomSep.spAligned_of_mod16) rbExpr hMod16)
+        (← mkEq (mkApp2 (mkConst ``AtomSep.checkMemSPAligned) instExpr rbExpr) (mkConst ``Bool.true))
   proveCheckMemSPAligned instExpr rbExpr
 
 private meta def extractVtVal (rbExpr vt : Expr) : MetaM (Option Expr) := do
   let some vtBv ← evalClosedBitVecNat? 5 vt | return none
   let (vtIdx, rbC) := (vtBv.toNat, rbExpr.cleanupAnnotations)
-  if rbC.isAppOfArity ``Carbon.MachineRegs.mk 35 &&
-     (rbC.getArg! 34).cleanupAnnotations.isAppOfArity ``Carbon.SimdRegs.mk 32 && vtIdx < 32 then
+  if rbC.isAppOfArity ``AtomSep.MachineRegs.mk 35 &&
+     (rbC.getArg! 34).cleanupAnnotations.isAppOfArity ``AtomSep.SimdRegs.mk 32 && vtIdx < 32 then
     return some ((rbC.getArg! 34).cleanupAnnotations.getArg! vtIdx)
-  return some (← withReducible (whnf (mkApp2 (mkConst ``Carbon.MachineRegs.readVReg128) rbExpr vt)))
+  return some (← withReducible (whnf (mkApp2 (mkConst ``AtomSep.MachineRegs.readVReg128) rbExpr vt)))
 
 /-- Fast `O(K)` stepper for two-slot `ldp q`/`stp q`, `movz w`, and `mov x`, delegating to `Ntt768Step`. -/
 meta def tryStepInvNttExtra? (mvarId : MVarId)
     (cached? : Option Ntt768Step.CachedAtomFacts := none) : MetaM (Option MVarId) := do
   mvarId.withContext do
     let goalTy := (← instantiateMVars (← mvarId.getType)).cleanupAnnotations
-    unless goalTy.isAppOfArity ``Carbon.Reaches 4 do return none
+    unless goalTy.isAppOfArity ``AtomSep.Reaches 4 do return none
     let (onExit, pcOrig, P, post) := (goalTy.getArg! 0, goalTy.getArg! 1, goalTy.getArg! 2, goalTy.getArg! 3)
     let some (plExpr, atomIdExpr, curOff, hPcEq?) ← parseAtomPc? pcOrig | return none
     if curOff % 4 != 0 then return none
@@ -95,12 +95,12 @@ meta def tryStepInvNttExtra? (mvarId : MVarId)
     let some (atomExpr, ctx0, hCode0, _, ctxIdxs0) ←
       (try some <$> resolveCodeAtomAndCtx flat.atoms plExpr atomIdExpr none
        catch _ => Pure.pure none) | return none
-    let relocW ← whnf (mkApp2 (mkConst ``Carbon.ObjLink.relocSiteAt)
-      (mkApp (mkConst ``Carbon.ObjLink.CodeAtom.relocs) atomExpr) (mkNatLit curOff))
+    let relocW ← whnf (mkApp2 (mkConst ``AtomSep.ObjLink.relocSiteAt)
+      (mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.relocs) atomExpr) (mkNatLit curOff))
     unless relocW.isAppOfArity ``Option.none 1 do return none
     let kWord := curOff / 4
     let w0 := mkApp2 (mkConst ``Arm64.word32OfBytesLE)
-      (mkApp (mkConst ``Carbon.ObjLink.CodeAtom.bytes) atomExpr) (mkNatLit curOff)
+      (mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.bytes) atomExpr) (mkNatLit curOff)
     let wLit ← match cached?.bind fun c => c.wordTree?.bind fun (_, _, ws) =>
         if c.atomExpr == atomExpr && kWord < ws.size then some ws[kWord]! else none with
       | some w => Pure.pure w
@@ -112,8 +112,8 @@ meta def tryStepInvNttExtra? (mvarId : MVarId)
     let instExpr ← preReduceConcreteRegs (decW.getArg! 1)
     let instC := instExpr.cleanupAnnotations
     let (regsIdx, rbExpr) ← findRegsOwnInAtoms flat.atoms ctxIdxs0
-    let baseExpr := mkApp2 (mkConst ``Carbon.ObjLink.LinkPlacement.atomAddr) plExpr
-      (mkApp (mkConst ``Carbon.ObjLink.CodeAtom.id) atomExpr)
+    let baseExpr := mkApp2 (mkConst ``AtomSep.ObjLink.LinkPlacement.atomAddr) plExpr
+      (mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.id) atomExpr)
     let targetPc ← mkAppM ``HAdd.hAdd #[baseExpr, mkBv64OfNat curOff]
     let mkSideArgs? : MetaM (Option (Array (Name × Expr))) := do
       if let some c := cached? then
@@ -145,8 +145,8 @@ meta def tryStepInvNttExtra? (mvarId : MVarId)
         let some hrd ← mkCheckedDecideProof? (← mkAppM ``Ne #[rd, mkConst ``Arm64.Reg.sp]) | return none
         let hEval := mkAppN (mkConst ``evalPure_movz32_shift0) #[targetPc, rd, imm16, rbExpr, hrd]
         let (arrGoal, _) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
-          #[ctx0, mkApp (mkConst ``Carbon.regsOwn) rbExpr] flat.atoms (ctxIdxs0 ++ #[regsIdx])
-        let contGoal ← applyStepLemma arrGoal ``Carbon.ObjLink.step_atom_pure_noReloc (baseArgs.push (`heval, hEval))
+          #[ctx0, mkApp (mkConst ``AtomSep.regsOwn) rbExpr] flat.atoms (ctxIdxs0 ++ #[regsIdx])
+        let contGoal ← applyStepLemma arrGoal ``AtomSep.ObjLink.step_atom_pure_noReloc (baseArgs.push (`heval, hEval))
         return some (← finishStepCont contGoal baseExpr curOff (normPcAndRegs := true))
     if instC.isAppOfArity ``Arm64.Instr.logicalShift 7 then
       let (w, op, rd, rn, rm, sh, amt) := ((instC.getArg! 0).cleanupAnnotations, (instC.getArg! 1).cleanupAnnotations,
@@ -161,8 +161,8 @@ meta def tryStepInvNttExtra? (mvarId : MVarId)
           ← mkCheckedDecideProof? (← mkAppM ``Ne #[rm, spC])) | return none
         let hEval := mkAppN (mkConst ``evalPure_movReg64) #[targetPc, rd, rm, rbExpr, hrd, hrm]
         let (arrGoal, _) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
-          #[ctx0, mkApp (mkConst ``Carbon.regsOwn) rbExpr] flat.atoms (ctxIdxs0 ++ #[regsIdx])
-        let contGoal ← applyStepLemma arrGoal ``Carbon.ObjLink.step_atom_pure_noReloc (baseArgs.push (`heval, hEval))
+          #[ctx0, mkApp (mkConst ``AtomSep.regsOwn) rbExpr] flat.atoms (ctxIdxs0 ++ #[regsIdx])
+        let contGoal ← applyStepLemma arrGoal ``AtomSep.ObjLink.step_atom_pure_noReloc (baseArgs.push (`heval, hEval))
         return some (← finishStepCont contGoal baseExpr curOff (normPcAndRegs := true))
     let isLdpQ := instC.isAppOfArity ``Arm64.Instr.ldpSimd 4 &&
       (instC.getArg! 0).cleanupAnnotations.isConstOf ``Arm64.SimdMemSize.Q128 &&
@@ -173,7 +173,7 @@ meta def tryStepInvNttExtra? (mvarId : MVarId)
     if isLdpQ || isStpQ then
       let (vt1, vt2, am) := (instC.getArg! 1, instC.getArg! 2, (instC.getArg! 3).cleanupAnnotations)
       let (baseReg, imm) := (am.getArg! 0, am.getArg! 1)
-      let baseVal ← withReducible (whnf (mkApp2 (mkConst ``Carbon.MachineRegs.readReg64) rbExpr baseReg))
+      let baseVal ← withReducible (whnf (mkApp2 (mkConst ``AtomSep.MachineRegs.readReg64) rbExpr baseReg))
       let (ea1, hEa1) ← mkCanonAddrAndProof baseVal imm
       let (ea2, hEa2) ← mkCanonAddrAndProof ea1 (mkBv64OfNat 16)
       let mut hit1? : Option (Nat × Expr × Expr) := none
@@ -181,9 +181,9 @@ meta def tryStepInvNttExtra? (mvarId : MVarId)
       for i in [0 : flat.atoms.size] do
         if i != regsIdx && !ctxIdxs0.contains i then
           let a := flat.atoms[i]!.cleanupAnnotations
-          if a.isAppOfArity ``Carbon.ptsTo 3 then
+          if a.isAppOfArity ``AtomSep.ptsTo 3 then
             let (pAddr, pDq, pBs) := (a.getArg! 0, a.getArg! 1, (a.getArg! 2).cleanupAnnotations)
-            if pBs.isAppOfArity ``Arm64.leBytes128 1 && (!isStpQ || pDq.cleanupAnnotations.isConstOf ``Carbon.Dfrac.full) then
+            if pBs.isAppOfArity ``Arm64.leBytes128 1 && (!isStpQ || pDq.cleanupAnnotations.isConstOf ``AtomSep.Dfrac.full) then
               if hit1?.isNone && (pAddr == ea1 || (← withReducible (isDefEq pAddr ea1))) then
                 hit1? := some (i, pAddr, pDq)
               else if hit2?.isNone && (pAddr == ea2 || (← withReducible (isDefEq pAddr ea2))) then
@@ -193,10 +193,10 @@ meta def tryStepInvNttExtra? (mvarId : MVarId)
       let some extraArgs ← mkSideArgs? | return none
       let hSp ← fastProveSpAligned instExpr baseReg rbExpr
       let hA1 ← mkExpectedTypeHint hEa1
-        (← mkEq (← mkAppM ``HAdd.hAdd #[mkApp2 (mkConst ``Carbon.MachineRegs.readReg64) rbExpr baseReg, imm]) pAddr1)
+        (← mkEq (← mkAppM ``HAdd.hAdd #[mkApp2 (mkConst ``AtomSep.MachineRegs.readReg64) rbExpr baseReg, imm]) pAddr1)
       let hA2 ← mkExpectedTypeHint hEa2 (← mkEq (← mkAppM ``HAdd.hAdd #[pAddr1, mkBv64OfNat 16]) pAddr2)
       let (arrGoal, _) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
-        #[ctx0, mkApp (mkConst ``Carbon.regsOwn) rbExpr, flat.atoms[idx1]!, flat.atoms[idx2]!]
+        #[ctx0, mkApp (mkConst ``AtomSep.regsOwn) rbExpr, flat.atoms[idx1]!, flat.atoms[idx2]!]
         flat.atoms (ctxIdxs0 ++ #[regsIdx, idx1, idx2])
       if isLdpQ then
         let contGoal ← applyStepLemma arrGoal ``step_atom_ldpQ128_two16
@@ -205,9 +205,9 @@ meta def tryStepInvNttExtra? (mvarId : MVarId)
       else
         let (some vtVal1, some vtVal2) := (← extractVtVal rbExpr vt1, ← extractVtVal rbExpr vt2) | return none
         let hV1 ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) bv128Type vtVal1)
-          (← mkEq (mkApp2 (mkConst ``Carbon.MachineRegs.readVReg128) rbExpr vt1) vtVal1)
+          (← mkEq (mkApp2 (mkConst ``AtomSep.MachineRegs.readVReg128) rbExpr vt1) vtVal1)
         let hV2 ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) bv128Type vtVal2)
-          (← mkEq (mkApp2 (mkConst ``Carbon.MachineRegs.readVReg128) rbExpr vt2) vtVal2)
+          (← mkEq (mkApp2 (mkConst ``AtomSep.MachineRegs.readVReg128) rbExpr vt2) vtVal2)
         let contGoal ← applyStepLemma arrGoal ``step_atom_stpQ128_two16
           (extraArgs ++ #[(`hsp, hSp), (`ha1, hA1), (`ha2, hA2), (`hv1, hV1), (`hv2, hV2)])
         return some (← finishStepCont contGoal baseExpr curOff (normPcAndRegs := true))
@@ -230,13 +230,13 @@ meta def runInvNttChunkCut (mvarId0 : MVarId) (initBaseExpr : Expr)
     if (← isGoalAtAtomStopOff curGoal initBaseExpr stopOff) then return (curGoal, 0, true, none)
   curGoal.withContext do
     let goalTy := (← instantiateMVars (← curGoal.getType)).cleanupAnnotations
-    unless goalTy.isAppOfArity ``Carbon.Reaches 4 do throwError "invntt_chunk_steps: expected `Reaches` goal"
+    unless goalTy.isAppOfArity ``AtomSep.Reaches 4 do throwError "invntt_chunk_steps: expected `Reaches` goal"
     let (onExit, pc0, P0, post) := (goalTy.getArg! 0, goalTy.getArg! 1, goalTy.getArg! 2, goalTy.getArg! 3)
     let mPcNext ← mkFreshExprMVar bv64Type
-    let mPNext ← mkFreshExprMVar (mkConst ``Carbon.SepProp)
-    let midPost := Expr.lam `pc' bv64Type (mkApp2 (mkConst ``Carbon.sepConj)
-      (mkApp (mkConst ``Carbon.pure) (mkApp3 (mkConst ``Eq [Level.one]) bv64Type (.bvar 0) mPcNext)) mPNext) .default
-    let rawChunkTy := mkApp4 (mkConst ``Carbon.Reaches) onExit pc0 P0 midPost
+    let mPNext ← mkFreshExprMVar (mkConst ``AtomSep.SepProp)
+    let midPost := Expr.lam `pc' bv64Type (mkApp2 (mkConst ``AtomSep.sepConj)
+      (mkApp (mkConst ``AtomSep.pure) (mkApp3 (mkConst ``Eq [Level.one]) bv64Type (.bvar 0) mPcNext)) mPNext) .default
+    let rawChunkTy := mkApp4 (mkConst ``AtomSep.Reaches) onExit pc0 P0 midPost
     let savedBeforeChunk ← saveState
     let mChunk ← mkFreshExprSyntheticOpaqueMVar rawChunkTy
     let mut subGoal := mChunk.mvarId!
@@ -263,11 +263,11 @@ meta def runInvNttChunkCut (mvarId0 : MVarId) (initBaseExpr : Expr)
       let (pcE, pE) := (endTy.getArg! 1, endTy.getArg! 2)
       unless (← isDefEq mPcNext pcE) && (← isDefEq mPNext pE) do
         throwError "invntt_chunk_steps: internal error unifying chunk boundary state"
-      subGoal.assign (mkApp3 (mkConst ``Carbon.Reaches.refl) onExit pcE pE)
+      subGoal.assign (mkApp3 (mkConst ``AtomSep.Reaches.refl) onExit pcE pE)
       Pure.pure (← instantiateMVars pcE, ← instantiateMVars pE)
     let (chunkPrf, chunkTy) := (← instantiateMVars mChunk, ← instantiateMVars rawChunkTy)
-    let mNext ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pcEnd PEnd post)
-    let cutBody := mkAppN (mkConst ``Carbon.Reaches.cut_at) #[onExit, pc0, pcEnd, P0, PEnd, post, .bvar 0, mNext]
+    let mNext ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pcEnd PEnd post)
+    let cutBody := mkAppN (mkConst ``AtomSep.Reaches.cut_at) #[onExit, pc0, pcEnd, P0, PEnd, post, .bvar 0, mNext]
     curGoal.assign (mkApp (Expr.lam `_hChunk chunkTy cutBody .default) chunkPrf)
     return (← latchGoalRegsIfNeeded mNext.mvarId! latchMode, stepsDone, reachedStop, lastErr?)
 
@@ -280,7 +280,7 @@ meta def invnttChunkStepsCore (mvarId0 : MVarId) (chunkSize : Nat := 64) (maxChu
       let goalTy := (← instantiateMVars (← curGoal.getType)).cleanupAnnotations
       let some (initPl, initAtomId, _, _) ← parseAtomPc? (goalTy.getArg! 1)
         | throwError "invntt_chunk_steps: PC is not at `pl.atomAddr <id> [+ <off>]`"
-      Pure.pure (mkApp2 (mkConst ``Carbon.ObjLink.LinkPlacement.atomAddr) initPl initAtomId)
+      Pure.pure (mkApp2 (mkConst ``AtomSep.ObjLink.LinkPlacement.atomAddr) initPl initAtomId)
     let mut chunksDone := 0
     let mut totalSteps := 0
     let mut lastErr? : Option Exception := none
@@ -289,7 +289,7 @@ meta def invnttChunkStepsCore (mvarId0 : MVarId) (chunkSize : Nat := 64) (maxChu
         if (← isGoalAtAtomStopOff curGoal initBaseExpr stopOff) then break
       let stillOnAtom ← curGoal.withContext do
         let gTy := (← instantiateMVars (← curGoal.getType)).cleanupAnnotations
-        if gTy.isAppOfArity ``Carbon.Reaches 4 then Pure.pure (← parseAtomPc? (gTy.getArg! 1)).isSome
+        if gTy.isAppOfArity ``AtomSep.Reaches 4 then Pure.pure (← parseAtomPc? (gTy.getArg! 1)).isSome
         else Pure.pure false
       if !stillOnAtom && totalSteps > 0 then break
       let (nextGoal, stepsInChunk, reachedStop, err?) ←

@@ -42,6 +42,7 @@ private theorem leComp_lookupBucketF_step
         r1.1.1 = r2.1.1 ∧
         r1.1.2.cache = hL.cache ∧ r2.1.2.cache = hR.cache ∧
         r1.1.2.corrRoot = hL.corrRoot ∧ r2.1.2.corrRoot = hR.corrRoot ∧
+        r1.1.2.lc = hL.lc ∧ r2.1.2.lc = hR.lc ∧
         r1.2 = spL ∧ r2.2 = spR ∧
         (∀ t', t' ≠ t → r1.1.2.fTable t' = r2.1.2.fTable t') ∧
         r2.1.2.fTable t = hR.fTable t)
@@ -55,13 +56,13 @@ private theorem leComp_lookupBucketF_step
   cases hlk : (hR.fTable t0).lookup ik with
   | some k =>
     simp only [StateT.run_pure, simulateQ_pure]
-    exact AuthL11.LeComp.pure ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hft, rfl⟩
+    exact AuthL11.LeComp.pure ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hft, rfl⟩
   | none =>
     simp only [StateT.run_bind, simulateQ_bind, AuthL11.simulateQ_pImpl_run_lift_sampleT,
       bind_assoc]
     refine AuthL11.LeComp.sample_bind ($ᵗ K) fun k _ => ?_
     simp only [pure_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure]
-    refine AuthL11.LeComp.pure ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun t' ht' => ?_, ?_⟩
+    refine AuthL11.LeComp.pure ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun t' ht' => ?_, ?_⟩
     · by_cases heq : t' = t0
       · subst heq; simp
       · simp [heq, hft t' ht']
@@ -80,7 +81,7 @@ private theorem leComp_challPrf_lookupF
            (r2 : (K × PRNGBucketState T Sig K I) × PRFPRNG.GameState Sig I K) =>
         r1.1 = none ∨
         (r1.1 = some ((prng.up spL.σ ik).1, r2.1.1) ∧
-          r2.1.2.cache = hR.cache ∧ r2.1.2.corrRoot = hR.corrRoot ∧ r2.2 = spR ∧
+          r2.1.2.cache = hR.cache ∧ r2.1.2.corrRoot = hR.corrRoot ∧ r2.1.2.lc = hR.lc ∧ r2.2 = spR ∧
           r1.2.σ = spL.σ ∧ r1.2.b = true ∧
           (∀ t', t' ≠ t → r2.1.2.fTable t' = hR.fTable t') ∧
           r1.2.table = r2.1.2.fTable t))
@@ -98,13 +99,13 @@ private theorem leComp_challPrf_lookupF
     cases hlk : (hR.fTable t).lookup ik with
     | some k =>
       simp only [StateT.run_pure, simulateQ_pure]
-      exact AuthL11.LeComp.pure (Or.inr ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, rfl⟩)
+      exact AuthL11.LeComp.pure (Or.inr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, rfl⟩)
     | none =>
       simp only [StateT.run_bind, simulateQ_bind,
         AuthL11.simulateQ_pImpl_run_lift_sampleT, bind_assoc]
       refine AuthL11.LeComp.sample_bind ($ᵗ K) fun k _ => ?_
       simp only [pure_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure]
-      refine AuthL11.LeComp.pure (Or.inr ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun t' ht' => ?_, ?_⟩)
+      refine AuthL11.LeComp.pure (Or.inr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun t' ht' => ?_, ?_⟩)
       · simp [ht']
       · simp
 
@@ -295,7 +296,7 @@ theorem leComp_rootInit_step
           { σ := σ0, b := true } { σ := (prng.up σ0 lam).1, b := false }
           rfl (fun _ _ _ h => h) rfl).bind ?_
         rintro ⟨resL, spL1⟩ ⟨⟨kOut, hR1⟩, spR1⟩ hrel
-        rcases hrel with hnone | ⟨hresL, hcR1, hcrR1, hspR1, hσL1, hbL1, hft1, htab1⟩
+        rcases hrel with hnone | ⟨hresL, hcR1, hcrR1, hlcR1, hspR1, hσL1, hbL1, hft1, htab1⟩
         · dsimp only at hnone; subst hnone
           simp only [StateT.run_pure, simulateQ_pure]
           exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
@@ -327,7 +328,7 @@ theorem leComp_rootInit_step
         refine (leComp_lookupBucketF_step (T := T) (Sig := Sig) prng t 0 lam {} {}
           { σ := (prng.up σ0 lam).1, b := true } { σ := (prng.up σ0 lam).1, b := false }
           h0_eq_t (fun _ _ => rfl)).bind ?_
-        rintro ⟨⟨kL, hL1⟩, spL1⟩ ⟨⟨kR, hR1⟩, spR1⟩ ⟨hk_eq, hcL1, hcR1, hcrL1, hcrR1, hspL1, hspR1, hft1, htab1⟩
+        rintro ⟨⟨kL, hL1⟩, spL1⟩ ⟨⟨kR, hR1⟩, spR1⟩ ⟨hk_eq, hcL1, hcR1, hcrL1, hcrR1, hlcL1, hlcR1, hspL1, hspR1, hft1, htab1⟩
         dsimp only at hk_eq hcL1 hcR1 hcrL1 hcrR1 hspL1 hspR1 hft1 htab1
         subst hk_eq hspL1 hspR1
         simp only [StateT.run_pure, simulateQ_pure]
@@ -383,12 +384,12 @@ theorem leComp_rootSend_step
             spPinStep Δbucket tL par t (eMax + 1) r2.2.σ = none) ∧
           r1.1.2.cache = hL.cache ∧ r2.1.2.cache = hR.cache ∧
           r1.1.2.corrRoot = none ∧ r2.1.2.corrRoot = none ∧
+          r1.1.2.lc = hL.lc ∧ r2.1.2.lc = hR.lc ∧
           (∀ t0, t0 ≠ t → r1.1.2.fTable t0 = r2.1.2.fTable t0) ∧
           r1.2.table = r2.1.2.fTable t ∧
           r1.2.b = true ∧ r2.2.b = false ∧
           (eMax + 1 < t → r1.2.σ = r2.2.σ) ∧
-          (eMax + 1 < t ∨ (eMax + 1 = t ∧ inStage2BucketGen Δbucket tL par (t + 1) = false) →
-            r2.2.prf = false) ∧
+          (eMax + 1 ≤ t → r2.2.prf = false) ∧
           r2.2.prng = false ∧
           (healEpoch tL ≤ eMax + 1 →
             (eMax + 1 ≤ t ∨ inStage2BucketGen Δbucket tL par (t + 1) = true) → r2.2.corr = false))
@@ -437,8 +438,8 @@ theorem leComp_rootSend_step
           (prng.up σR ik0).2, rfl, rfl,
           Or.inr (Or.inr (Or.inr ⟨by omega, (prng.up σR ik0).1, rfl, rfl⟩)),
           (fun _ => Or.inl (by simp [spPinStep, hin])),
-          rfl, rfl, hcrL, hcrR, hft, rfl, rfl, rfl,
-          fun h => by omega, (by rintro (h | ⟨h, _⟩) <;> omega), rfl, fun _ _ => rfl⟩)
+          rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
+          fun h => by omega, fun h => by omega, rfl, fun _ _ => rfl⟩)
       · have hin_f : inStage2BucketGen Δbucket tL par (eMax + 1) = false :=
           Bool.eq_false_iff.mpr hin
         have hprfR0 : prfR = false := hprfR_lt (Or.inr ⟨rfl, hin_f⟩)
@@ -451,7 +452,7 @@ theorem leComp_rootSend_step
           (prng.up σR ik0).2, rfl, rfl,
           Or.inr (Or.inr (Or.inr ⟨by omega, (prng.up σR ik0).1, rfl, rfl⟩)),
           (fun _ => Or.inr (by simp [spPinStep, hin_f])),
-          rfl, rfl, hcrL, hcrR, hft, rfl, rfl, rfl,
+          rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
           fun h => by omega, fun _ => rfl, rfl,
           (fun _ h => by
             rcases h with h1 | h2
@@ -473,8 +474,8 @@ theorem leComp_rootSend_step
         Or.inr (Or.inr (Or.inr ⟨ht_lt, (prng.up σ0 ik0).1, rfl, rfl⟩)),
         (fun _ => Or.inl (by
           simp [spPinStep, show ¬ eMax < t by omega, show ¬ eMax ≤ t by omega])),
-        rfl, rfl, hcrL, hcrR, hft, rfl, rfl, rfl,
-        fun h => by omega, (by rintro (h | ⟨h, _⟩) <;> omega), rfl,
+        rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
+        fun h => by omega, fun h => by omega, rfl,
         (fun _ h => hcorrR (by omega) (Or.inr (h.resolve_left (by omega))))⟩)
   · have heMax_lt_t : eMax < t := by omega
     have hprfR := hprfR_lt (Or.inl heMax_lt_t)
@@ -508,7 +509,7 @@ theorem leComp_rootSend_step
           simp only [StateT.run_pure, simulateQ_pure]
           exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σL Ir).1, none, kRand, rfl, rfl,
             Or.inr (Or.inr (Or.inl ⟨rfl, ⟨(prng.up σL Ir).1, rfl, Or.inl (by simp [spPinStep])⟩, rfl⟩)),
-            fun h => by omega, rfl, rfl, hcrL, hcrR, hft, rfl, rfl, rfl,
+            fun h => by omega, rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
             fun h => by omega, fun _ => rfl, rfl, fun _ _ => rfl⟩)
         · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
           exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
@@ -534,16 +535,16 @@ theorem leComp_rootSend_step
               table := tabR }
             rfl (fun _ _ _ h => h) rfl).bind ?_
           rintro ⟨resL, spL1⟩ ⟨⟨kOut, hR1⟩, spR1⟩ hrel
-          rcases hrel with hnone | ⟨hresL, hcR1, hcrR1, hspR1, hσL1, hbL1, hft1, htab1⟩
+          rcases hrel with hnone | ⟨hresL, hcR1, hcrR1, hlcR1, hspR1, hσL1, hbL1, hft1, htab1⟩
           · dsimp only at hnone; subst hnone
             simp only [StateT.run_pure, simulateQ_pure]
             exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
-          · dsimp only at hresL hcR1 hcrR1 hspR1 hσL1 hbL1 hft1 htab1
+          · dsimp only at hresL hcR1 hcrR1 hlcR1 hspR1 hσL1 hbL1 hft1 htab1
             subst hresL hspR1
             simp only [StateT.run_pure, simulateQ_pure]
             exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σL ik0).1, none, kOut, rfl, rfl,
               Or.inr (Or.inr (Or.inl ⟨rfl, ⟨(prng.up σL ik0).1, rfl, Or.inl (by simp [spPinStep])⟩, rfl⟩)),
-              fun h => by omega, rfl, hcR1, hcrL, hcrR1.trans hcrR,
+              fun h => by omega, rfl, hcR1, hcrL, hcrR1.trans hcrR, rfl, hlcR1,
               fun t0 ht0 => (hft t0 ht0).trans (hft1 t0 ht0).symm, htab1, hbL1, rfl,
               fun h => by omega, fun _ => rfl, rfl, fun _ _ => hcorrR0⟩)
         · simp only [hin, Bool.false_eq_true, ↓reduceIte,
@@ -555,7 +556,7 @@ theorem leComp_rootSend_step
             exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σL ik0).1, none, (prng.up σL ik0).2,
               rfl, rfl,
               Or.inr (Or.inr (Or.inl ⟨rfl, ⟨(prng.up σL ik0).1, rfl, Or.inl (by simp [spPinStep])⟩, rfl⟩)),
-              fun h => by omega, rfl, rfl, hcrL, hcrR, hft, rfl, rfl, rfl,
+              fun h => by omega, rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
               fun h => by omega, fun _ => rfl, rfl, fun _ _ => hcorrR0⟩)
           · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
             exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
@@ -579,7 +580,7 @@ theorem leComp_rootSend_step
             simp only [StateT.run_pure, simulateQ_pure]
             exact AuthL11.LeComp.pure (Or.inr ⟨none, none, kRand, rfl, rfl,
               Or.inr (Or.inl ⟨hge_tH_prop, heMax1_lt_t, rfl, rfl⟩),
-              fun h => by omega, rfl, rfl, hcrL, hcrR, hft, rfl, rfl, rfl,
+              fun h => by omega, rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
               fun _ => rfl, fun _ => rfl, rfl, fun _ _ => rfl⟩)
           · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
             exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
@@ -606,13 +607,13 @@ theorem leComp_rootSend_step
                   prf := false, table := tabR }
                 heq_t hft).bind ?_
               rintro ⟨⟨kL, hL1⟩, spL1⟩ ⟨⟨kR, hR1⟩, spR1⟩
-                ⟨hk_eq, hcL1, hcR1, hcrL1, hcrR1, hspL1, hspR1, hft1, htab1⟩
-              dsimp only at hk_eq hcL1 hcR1 hcrL1 hcrR1 hspL1 hspR1 hft1 htab1
+                ⟨hk_eq, hcL1, hcR1, hcrL1, hcrR1, hlcL1, hlcR1, hspL1, hspR1, hft1, htab1⟩
+              dsimp only at hk_eq hcL1 hcR1 hcrL1 hcrR1 hlcL1 hlcR1 hspL1 hspR1 hft1 htab1
               subst hk_eq hspL1 hspR1
               simp only [StateT.run_pure, simulateQ_pure]
               exact AuthL11.LeComp.pure (Or.inr ⟨none, none, kL, rfl, rfl,
                 Or.inr (Or.inl ⟨hge_tH_prop, heMax1_lt_t, rfl, rfl⟩),
-                fun h => by omega, hcL1, hcR1, hcrL1.trans hcrL, hcrR1.trans hcrR,
+                fun h => by omega, hcL1, hcR1, hcrL1.trans hcrL, hcrR1.trans hcrR, hlcL1, hlcR1,
                 hft1, htab1.symm, rfl, rfl,
                 fun _ => rfl, fun _ => rfl, rfl, fun _ _ => hcorrR0⟩)
             · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
@@ -626,7 +627,7 @@ theorem leComp_rootSend_step
                 StateT.run_pure, simulateQ_pure]
               exact AuthL11.LeComp.pure (Or.inr ⟨none, none, (prng.up σL ik0).2, rfl, rfl,
                 Or.inr (Or.inl ⟨hge_tH_prop, heMax1_lt_t, rfl, rfl⟩),
-                fun h => by omega, rfl, rfl, hcrL, hcrR, hft, rfl, rfl, rfl,
+                fun h => by omega, rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
                 fun _ => rfl, fun _ => rfl, rfl, fun _ _ => hcorrR0⟩)
             · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
               exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
@@ -643,7 +644,7 @@ theorem leComp_rootSend_step
           exact AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σL ik0).1, some (prng.up σL ik0).1,
             (prng.up σL ik0).2, rfl, rfl,
             Or.inl ⟨hlt_tH, (prng.up σL ik0).1, rfl, rfl⟩,
-            fun h => by omega, rfl, rfl, hcrL, hcrR, hft, rfl, rfl, rfl,
+            fun h => by omega, rfl, rfl, hcrL, hcrR, rfl, rfl, hft, rfl, rfl, rfl,
             fun _ => rfl, fun _ => rfl, rfl, fun h _ => by omega⟩)
         · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
           exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
@@ -990,7 +991,7 @@ private theorem leComp_startRecv_inject_step
           refine (leComp_challPrf_lookupF prng t (cka.receive γ0 tn0).2 hR spL spR
             hbL (fun _ _ _ h => h) htab).bind ?_
           rintro ⟨resL, spL1⟩ ⟨⟨kOut, hR1⟩, spR1⟩ hrel
-          rcases hrel with hnone | ⟨hresL, hcR1, hcrR1, hspR1, hσL1, hbL1, hft1, htab1⟩
+          rcases hrel with hnone | ⟨hresL, hcR1, hcrR1, hlcR1, hspR1, hσL1, hbL1, hft1, htab1⟩
           · dsimp only at hnone; subst hnone
             simp only [StateT.run_pure, simulateQ_pure]
             exact AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
@@ -1006,7 +1007,7 @@ private theorem leComp_startRecv_inject_step
             StateT.run_bind, simulateQ_bind]
           refine (leComp_lookupBucketF_step prng t (ep + 1) (cka.receive γ0 tn0).2 hL hR spL spR
             heq_t hft).bind ?_
-          rintro ⟨⟨kL, hL1⟩, spL1⟩ ⟨⟨kR, hR1⟩, spR1⟩ ⟨hk_eq, hcL1, hcR1, hcrL1, hcrR1, hspL1, hspR1, hft1, htab1⟩
+          rintro ⟨⟨kL, hL1⟩, spL1⟩ ⟨⟨kR, hR1⟩, spR1⟩ ⟨hk_eq, hcL1, hcR1, hcrL1, hcrR1, hlcL1, hlcR1, hspL1, hspR1, hft1, htab1⟩
           dsimp only at hk_eq hcL1 hcR1 hcrL1 hcrR1 hspL1 hspR1 hft1 htab1
           subst hk_eq hspL1 hspR1
           simp only [StateT.run_pure, simulateQ_pure]

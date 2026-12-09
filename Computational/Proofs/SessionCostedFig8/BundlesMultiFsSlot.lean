@@ -512,205 +512,6 @@ private theorem runLazyPubSess_noQuery {sTy : Ty SigA}
   | dl => exact ⟨trivial, trivial, hEns.renameM _, trivial, hDl.renameM _, trivial, trivial⟩
   | ij => exact ⟨trivial, trivial, hEns.renameM _, trivial, hIj.renameM _, trivial, trivial⟩
 
-private theorem exprRenameM_eval {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)} {t : Ty S}
-    (ren : ∀ ⦃u⦄, Var Γ u → Var Δ u) (e : Expr O Γ t) (ρ₁ : Env Γ) (ρ₂ : Env Δ)
-    (hρ : ∀ {u} (v : Var Γ u), ρ₂.get (ren v) = ρ₁.get v) :
-    (e.renameM ren).eval ρ₂ = e.eval ρ₁ := by
-  induction e generalizing Δ with
-  | var v => exact hρ v
-  | unit | bool _ | nat _ | none | nil => rfl
-  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
-  | and _ _ iha ihb | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
-  | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
-    simp [Expr.renameM, Expr.eval, iha _ ρ₁ ρ₂ hρ, ihb _ ρ₁ ρ₂ hρ]
-  | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
-  | inl _ iha | inr _ iha | some _ iha | op _ _ iha | len _ iha | tconst _ iha =>
-    simp [Expr.renameM, Expr.eval, iha _ ρ₁ ρ₂ hρ]
-  | tset _ _ _ ihm ihi iha =>
-    dsimp only [Expr.renameM, Expr.eval]
-    rw [ihm _ ρ₁ ρ₂ hρ, ihi _ ρ₁ ρ₂ hρ, iha _ ρ₁ ρ₂ hρ]
-  | ite _ _ _ ihc iha ihb =>
-    dsimp only [Expr.renameM, Expr.eval]
-    rw [ihc _ ρ₁ ρ₂ hρ, iha _ ρ₁ ρ₂ hρ, ihb _ ρ₁ ρ₂ hρ]
-  | caseOpt e _ _ ihe ihn ihs =>
-    dsimp only [Expr.renameM, Expr.eval]; rw [ihe _ ρ₁ ρ₂ hρ]
-    cases e.eval ρ₁ with
-    | none => exact ihn _ ρ₁ ρ₂ hρ
-    | some x =>
-      exact ihs _ (.cons x ρ₁) (.cons x ρ₂) fun | .zero => rfl | .succ w => hρ w
-  | caseSum e _ _ ihe ihl ihr =>
-    dsimp only [Expr.renameM, Expr.eval]; rw [ihe _ ρ₁ ρ₂ hρ]
-    cases e.eval ρ₁ with
-    | inl x =>
-      exact ihl _ (.cons x ρ₁) (.cons x ρ₂) fun | .zero => rfl | .succ w => hρ w
-    | inr y =>
-      exact ihr _ (.cons y ρ₁) (.cons y ρ₂) fun | .zero => rfl | .succ w => hρ w
-  | letE e _ ihe ihb =>
-    dsimp only [Expr.renameM, Expr.eval]; rw [ihe _ ρ₁ ρ₂ hρ]
-    exact ihb _ (.cons (e.eval ρ₁) ρ₁) (.cons (e.eval ρ₁) ρ₂) fun
-      | .zero => rfl | .succ w => hρ w
-  | findB K l _ ihl ihp =>
-    dsimp only [Expr.renameM, Expr.eval]; rw [ihl _ ρ₁ ρ₂ hρ]
-    congr 1; funext x
-    exact ihp _ (.cons x ρ₁) (.cons x ρ₂) fun | .zero => rfl | .succ w => hρ w
-  | anyB K l _ ihl ihp =>
-    dsimp only [Expr.renameM, Expr.eval]; rw [ihl _ ρ₁ ρ₂ hρ]
-    congr 1; funext x
-    exact ihp _ (.cons x ρ₁) (.cons x ρ₂) fun | .zero => rfl | .succ w => hρ w
-  | mapB K l _ ihl ihf =>
-    dsimp only [Expr.renameM, Expr.eval]; rw [ihl _ ρ₁ ρ₂ hρ]
-    congr 1; funext x
-    exact ihf _ (.cons x ρ₁) (.cons x ρ₂) fun | .zero => rfl | .succ w => hρ w
-  | foldrB K l z _ ihl ihz ihf =>
-    dsimp only [Expr.renameM, Expr.eval]; rw [ihl _ ρ₁ ρ₂ hρ, ihz _ ρ₁ ρ₂ hρ]
-    congr 1; funext x; funext acc
-    exact ihf _ (.cons x (.cons acc ρ₁)) (.cons x (.cons acc ρ₂)) fun
-      | .zero => rfl | .succ .zero => rfl | .succ (.succ w) => hρ w
-
-private theorem compRenameM_eval {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} {Γ Δ : List (Ty S)} {t : Ty S}
-    (ren : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t) (ρ₁ : Env Γ) (ρ₂ : Env Δ)
-    (hρ : ∀ {u} (v : Var Γ u), ρ₂.get (ren v) = ρ₁.get v) :
-    (c.renameM ren).eval ρ₂ = c.eval ρ₁ := by
-  induction c generalizing Δ with
-  | ret e => simp [Comp.renameM, Comp.eval, exprRenameM_eval ren e ρ₁ ρ₂ hρ]
-  | bind _ _ ihc ihk =>
-    dsimp only [Comp.renameM, Comp.eval]; rw [ihc _ ρ₁ ρ₂ hρ]
-    exact bind_congr fun x => ihk _ (.cons x ρ₁) (.cons x ρ₂) fun
-      | .zero => rfl | .succ w => hρ w
-  | ite b _ _ ihc ihd =>
-    dsimp only [Comp.renameM, Comp.eval]
-    rw [exprRenameM_eval ren b ρ₁ ρ₂ hρ, ihc _ ρ₁ ρ₂ hρ, ihd _ ρ₁ ρ₂ hρ]
-  | caseOpt e _ _ ihn ihs =>
-    dsimp only [Comp.renameM, Comp.eval]; rw [exprRenameM_eval ren e ρ₁ ρ₂ hρ]
-    cases e.eval ρ₁ with
-    | none => exact ihn _ ρ₁ ρ₂ hρ
-    | some x =>
-      exact ihs _ (.cons x ρ₁) (.cons x ρ₂) fun | .zero => rfl | .succ w => hρ w
-  | caseSum e _ _ ihl ihr =>
-    dsimp only [Comp.renameM, Comp.eval]; rw [exprRenameM_eval ren e ρ₁ ρ₂ hρ]
-    cases e.eval ρ₁ with
-    | inl x =>
-      exact ihl _ (.cons x ρ₁) (.cons x ρ₂) fun | .zero => rfl | .succ w => hρ w
-    | inr y =>
-      exact ihr _ (.cons y ρ₁) (.cons y ρ₂) fun | .zero => rfl | .succ w => hρ w
-  | sample s e =>
-    dsimp only [Comp.renameM, Comp.eval]; rw [exprRenameM_eval ren e ρ₁ ρ₂ hρ]
-  | query g e =>
-    dsimp only [Comp.renameM, Comp.eval]; rw [exprRenameM_eval ren e ρ₁ ρ₂ hρ]
-  | iter n e _ ih =>
-    dsimp only [Comp.renameM, Comp.eval]; rw [exprRenameM_eval ren e ρ₁ ρ₂ hρ]
-    congr 1; funext a
-    exact ih _ (.cons a ρ₁) (.cons a ρ₂) fun | .zero => rfl | .succ w => hρ w
-  | findM K l _ ih =>
-    dsimp only [Comp.renameM, Comp.eval]; rw [exprRenameM_eval ren l ρ₁ ρ₂ hρ]
-    congr 1; funext x
-    exact ih _ (.cons x ρ₁) (.cons x ρ₂) fun | .zero => rfl | .succ w => hρ w
-  | anyM K l _ ih =>
-    dsimp only [Comp.renameM, Comp.eval]; rw [exprRenameM_eval ren l ρ₁ ρ₂ hρ]
-    congr 1; funext x
-    exact ih _ (.cons x ρ₁) (.cons x ρ₂) fun | .zero => rfl | .succ w => hρ w
-  | mapM K l _ ih =>
-    dsimp only [Comp.renameM, Comp.eval]; rw [exprRenameM_eval ren l ρ₁ ρ₂ hρ]
-    congr 1; funext x
-    exact ih _ (.cons x ρ₁) (.cons x ρ₂) fun | .zero => rfl | .succ w => hρ w
-  | consumeFirstM K l _ mk ih =>
-    dsimp only [Comp.renameM, Comp.eval]; rw [exprRenameM_eval ren l ρ₁ ρ₂ hρ]
-    congr 1
-    · funext x; exact ih _ (.cons x ρ₁) (.cons x ρ₂) fun | .zero => rfl | .succ w => hρ w
-    · funext x
-      exact exprRenameM_eval _ mk (.cons x ρ₁) (.cons x ρ₂) fun
-        | .zero => rfl | .succ w => hρ w
-  | foldM K l z _ ih =>
-    dsimp only [Comp.renameM, Comp.eval]
-    rw [exprRenameM_eval ren l ρ₁ ρ₂ hρ, exprRenameM_eval ren z ρ₁ ρ₂ hρ]
-    congr 1; funext x; funext acc
-    exact ih _ (.cons x (.cons acc ρ₁)) (.cons x (.cons acc ρ₂)) fun
-      | .zero => rfl | .succ .zero => rfl | .succ (.succ w) => hρ w
-
-private theorem exprWk1_eval_qsub {S : Sig} {O : Ops S} {a t : Ty S} {Γ : List (Ty S)}
-    (e : Expr O Γ t) (x : a.denote) (ρ : Env Γ) :
-    (exprWk1 e).eval (.cons x ρ) = e.eval ρ :=
-  exprRenameM_eval (fun _ v => .succ v) e ρ (.cons x ρ) fun _ => rfl
-
-private theorem substExpr_eval_qsub {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)} {t : Ty S}
-    (envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u) (e : Expr O Γ t)
-    (ρ₁ : Env Γ) (ρ₂ : Env Δ)
-    (hEnv : ∀ {u} (v : Var Γ u), (envMap v).eval ρ₂ = ρ₁.get v) :
-    (substExpr envMap e).eval ρ₂ = e.eval ρ₁ := by
-  induction e generalizing Δ with
-  | var v => exact hEnv v
-  | unit | bool _ | nat _ | none | nil => rfl
-  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
-  | and _ _ iha ihb | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
-  | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
-    simp [substExpr, Expr.eval, iha envMap ρ₁ ρ₂ hEnv, ihb envMap ρ₁ ρ₂ hEnv]
-  | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
-  | inl _ iha | inr _ iha | some _ iha | op _ _ iha | len _ iha | tconst _ iha =>
-    simp [substExpr, Expr.eval, iha envMap ρ₁ ρ₂ hEnv]
-  | tset _ _ _ ihm ihi iha =>
-    dsimp only [substExpr, Expr.eval]
-    rw [ihm envMap ρ₁ ρ₂ hEnv, ihi envMap ρ₁ ρ₂ hEnv, iha envMap ρ₁ ρ₂ hEnv]
-  | ite _ _ _ ihc iha ihb =>
-    dsimp only [substExpr, Expr.eval]
-    rw [ihc envMap ρ₁ ρ₂ hEnv, iha envMap ρ₁ ρ₂ hEnv, ihb envMap ρ₁ ρ₂ hEnv]
-  | caseOpt e _ _ ihe ihn ihs =>
-    dsimp only [substExpr, Expr.eval]; rw [ihe envMap ρ₁ ρ₂ hEnv]
-    cases e.eval ρ₁ with
-    | none => exact ihn envMap ρ₁ ρ₂ hEnv
-    | some x =>
-      exact ihs (liftEnv1 envMap) (.cons x ρ₁) (.cons x ρ₂) fun
-        | .zero => rfl
-        | .succ w => (exprWk1_eval_qsub (envMap w) x ρ₂).trans (hEnv w)
-  | caseSum e _ _ ihe ihl ihr =>
-    dsimp only [substExpr, Expr.eval]; rw [ihe envMap ρ₁ ρ₂ hEnv]
-    cases e.eval ρ₁ with
-    | inl x =>
-      exact ihl (liftEnv1 envMap) (.cons x ρ₁) (.cons x ρ₂) fun
-        | .zero => rfl
-        | .succ w => (exprWk1_eval_qsub (envMap w) x ρ₂).trans (hEnv w)
-    | inr y =>
-      exact ihr (liftEnv1 envMap) (.cons y ρ₁) (.cons y ρ₂) fun
-        | .zero => rfl
-        | .succ w => (exprWk1_eval_qsub (envMap w) y ρ₂).trans (hEnv w)
-  | letE e _ ihe ihb =>
-    dsimp only [substExpr, Expr.eval]; rw [ihe envMap ρ₁ ρ₂ hEnv]
-    exact ihb (liftEnv1 envMap) (.cons (e.eval ρ₁) ρ₁) (.cons (e.eval ρ₁) ρ₂) fun
-      | .zero => rfl
-      | .succ w => (exprWk1_eval_qsub (envMap w) (e.eval ρ₁) ρ₂).trans (hEnv w)
-  | findB K l _ ihl ihp =>
-    dsimp only [substExpr, Expr.eval]; rw [ihl envMap ρ₁ ρ₂ hEnv]
-    congr 1; funext x
-    exact ihp (liftEnv1 envMap) (.cons x ρ₁) (.cons x ρ₂) fun
-      | .zero => rfl
-      | .succ w => (exprWk1_eval_qsub (envMap w) x ρ₂).trans (hEnv w)
-  | anyB K l _ ihl ihp =>
-    dsimp only [substExpr, Expr.eval]; rw [ihl envMap ρ₁ ρ₂ hEnv]
-    congr 1; funext x
-    exact ihp (liftEnv1 envMap) (.cons x ρ₁) (.cons x ρ₂) fun
-      | .zero => rfl
-      | .succ w => (exprWk1_eval_qsub (envMap w) x ρ₂).trans (hEnv w)
-  | mapB K l _ ihl ihf =>
-    dsimp only [substExpr, Expr.eval]; rw [ihl envMap ρ₁ ρ₂ hEnv]
-    congr 1; funext x
-    exact ihf (liftEnv1 envMap) (.cons x ρ₁) (.cons x ρ₂) fun
-      | .zero => rfl
-      | .succ w => (exprWk1_eval_qsub (envMap w) x ρ₂).trans (hEnv w)
-  | foldrB K l z _ ihl ihz ihf =>
-    dsimp only [substExpr, Expr.eval]; rw [ihl envMap ρ₁ ρ₂ hEnv, ihz envMap ρ₁ ρ₂ hEnv]
-    congr 1; funext x; funext acc
-    exact ihf (liftEnv2 envMap) (.cons x (.cons acc ρ₁)) (.cons x (.cons acc ρ₂)) fun
-      | .zero => rfl
-      | .succ .zero => rfl
-      | .succ (.succ w) =>
-        (exprWk1_eval_qsub _ x _).trans ((exprWk1_eval_qsub (envMap w) acc ρ₂).trans (hEnv w))
-
-private theorem callBinaryComp_eval_qsub {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} {a b c : Ty S} {Δ : List (Ty S)}
-    (m : Comp O I [a, b] c) (va : a.denote) (vb : b.denote) (ρ : Env Δ) :
-    (callBinaryComp m).eval (.cons (va, vb) ρ) = m.eval (.cons va (.cons vb .nil)) := by
-  exact callBinaryComp_eval m (va, vb) ρ
-
 private def fsEncQuery_qsub :
     (g : FSAEADTag) → ((IfaceF).dom g).denote →
       (CryptoGames.FSAEAD.spec (RatchetSenderState (BitVec 256))
@@ -724,16 +525,6 @@ private def fsEncQuery_qsub :
   | .cr, () => .inl (.inl (.inr ()))
   | .dl, (h, cv) => .inl (.inr (h, ReductionDsl.lctOfV cv))
   | .ij, (h, cv) => .inr (h, ReductionDsl.lctOfV cv)
-
-private theorem fsaeadHeaderIface_enc_eq_qsub (g : FSAEADTag) (x : ((IfaceF).dom g).denote) :
-    (IfaceF).enc g x = .inr (fsEncQuery_qsub ℓ Pt g x) := by
-  cases g <;> rfl
-
-private theorem fsaeadMultiAtomicIface_enc_eq_qsub (qep qR B0 : ℕ) (g : FSHdrTag)
-    (sx : ((fsaeadMultiAtomicIface ℓ Pt qep qR B0).dom g).denote) :
-    (fsaeadMultiAtomicIface ℓ Pt qep qR B0).enc g sx =
-      .inr ⟨sx.1, fsEncQuery_qsub ℓ Pt (toFsTag g) sx.2⟩ := by
-  cases g <;> rfl
 
 private def fsInvDec :
     (g : FSAEADTag) → {x : ((IfaceF).dom g).denote} →
@@ -750,39 +541,6 @@ private def fsInvDec :
     r.map (ReductionDsl.fsRrDec (msgT := .prod lpubT PlainT) fun (pv, m) => (ReductionDsl.lpubOfV pv, m))
   | .ij, _, r =>
     r.map (ReductionDsl.fsRrDec (msgT := .prod lpubT PlainT) fun (pv, m) => (ReductionDsl.lpubOfV pv, m))
-
-private theorem fsaeadHeaderIface_dec_fsInvDec (g : FSAEADTag) (x : ((IfaceF).dom g).denote)
-    (v : ((IfaceF).cod g).denote) :
-    (IfaceF).dec g x
-      (show (unifSpec + CryptoGames.FSAEAD.spec
-          (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-          (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LCt)).Range ((IfaceF).enc g x) from
-        (fsaeadHeaderIface_enc_eq_qsub ℓ Pt g x).symm ▸ fsInvDec ℓ Pt g (x := x) v) = v := by
-  cases g with
-  | tr | ch =>
-    cases v with
-    | none => rfl
-    | some cv =>
-      exact congrArg some (Computational.Proofs.ReductionDsl.FsAtomicMacros.lctV_lctOfV cv)
-  | cs =>
-    cases v with
-    | none => rfl
-    | some sv =>
-      exact congrArg some (Computational.Proofs.ReductionDsl.FsAtomicMacros.fsSendStV_fsSendStOfV sv)
-  | cr =>
-    cases v with
-    | none => rfl
-    | some p =>
-      exact congrArg some (Prod.ext
-        (Computational.Proofs.ReductionDsl.FsAtomicMacros.fsSendStV_fsSendStOfV p.1)
-        (Computational.Proofs.ReductionDsl.FsAtomicMacros.fsRecvStV_fsRecvStOfV p.2))
-  | dl | ij =>
-    rcases v with _ | (_ | ⟨idx, _ | ⟨pv, m⟩⟩)
-    · rfl
-    · rfl
-    · rfl
-    · dsimp only [fsaeadHeaderIface, fsInvDec, Option.map, ReductionDsl.fsRrDec, ReductionDsl.fsRrEnc]
-      rw [Computational.Proofs.ReductionDsl.FsAtomicMacros.lpubV_lpubOfV]
 
 private theorem fsMultiPureAuxBundle_query_eval_qsub (qep qR B0 : ℕ) (sampBV : ProbComp (BitVec 256))
     (g : (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
@@ -1009,23 +767,6 @@ private theorem RouterSubsumesR.of_coinOnly_l {κ : Type} {G : OracleSpec.{0, 0}
     exact .coin_l n k oa₂ fun u => ih u fun a ha =>
       h a (by rw [mem_support_bind_iff]; exact ⟨u, by simp, ha⟩)
 
-private theorem RouterSubsumesR.liftP_align {S₁ S₂ : Sig} {κ : Type} {G : OracleSpec.{0, 0} κ}
-    {j : ℕ} {RespSimOk : (q : κ) → G.Range q → Prop}
-    (I₂ : Iface S₂ (unifSpec + G)) (I₁ : Iface S₁ (unifSpec + multiSessSpec G))
-    (hFwd₂ : ∀ n, I₂.fwdU n = liftM (OracleSpec.query (spec := unifSpec + G) (.inl n)))
-    (hFwd₁ : ∀ n, I₁.fwdU n = liftM (OracleSpec.query (spec := unifSpec + multiSessSpec G) (.inl n)))
-    {α γ : Type} (p : ProbComp α) (rVal : γ) :
-    RouterSubsumesR j RespSimOk (fun (vr : α × γ) v => vr.1 = v)
-      (I₂.liftP p >>= fun v => pure (v, rVal)) (I₁.liftP p) := by
-  induction p using OracleComp.inductionOn with
-  | pure a =>
-    simp only [Iface.liftP, simulateQ_pure, pure_bind]
-    exact .ret rfl
-  | query_bind n mx ih =>
-    rw [Iface.liftP, simulateQ_bind, simulateQ_query, hFwd₂, bind_assoc]
-    conv_rhs => rw [Iface.liftP, simulateQ_bind, simulateQ_query, hFwd₁]
-    exact .coin_l n _ _ fun u => .coin_r _ n _ u (ih u)
-
 private theorem RouterSubsumesR.isQueryBoundP {κ : Type} {G : OracleSpec.{0, 0} κ}
     {j : ℕ} {RespSimOk : (q : κ) → G.Range q → Prop}
     {α β : Type} {Rel : α → β → Prop}
@@ -1114,860 +855,132 @@ private theorem RouterSubsumesR.guardedFSInjectShort {CK MK AD Msg α β : Type}
   | sess_ne s _ q r hr _ _ _ ih =>
     exact ih ((guardedSafePost_inv_query_bind_local h₂).2 r hr)
 
-private theorem foldML_pure_cons_qsub {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type} :
-    ∀ (xs acc : List α),
-      ReductionDsl.foldML (m := m) (fun x ys => pure (x :: ys)) acc xs = pure (xs.reverseAux acc)
-  | [], acc => rfl
-  | x :: xs, acc => by
-    dsimp only [ReductionDsl.foldML, List.reverseAux]
-    rw [pure_bind, foldML_pure_cons_qsub xs (x :: acc)]
-
-private theorem reverse_reverseAux_qsub {α : Type} :
-    ∀ (xs acc : List α), (xs.reverseAux acc).reverse = acc.reverse ++ xs
-  | [], acc => by simp [List.reverseAux]
-  | x :: xs, acc => by
-    simp only [List.reverseAux, reverse_reverseAux_qsub xs (x :: acc), List.reverse_cons, List.append_assoc,
-      List.singleton_append]
-
-private theorem foldML_find_some_qsub {m : Type → Type} [Monad m] [LawfulMonad m] {α ρ : Type}
-    (stepNone : α → ρ → m (Option α × ρ)) (v : α) :
-    ∀ (xs : List α) (r : ρ),
-      ReductionDsl.foldML (m := m)
-        (fun x (acc : Option α × ρ) => match acc.1 with
-          | none => stepNone x acc.2
-          | some _ => pure acc)
-        (some v, r) xs = pure (some v, r)
-  | [], r => rfl
-  | _ :: xs, r => by dsimp only [ReductionDsl.foldML]; rw [pure_bind]; exact foldML_find_some_qsub stepNone v xs r
-
-private theorem foldML_any_true_qsub {m : Type → Type} [Monad m] [LawfulMonad m] {α ρ : Type}
-    (stepFalse : α → ρ → m (Bool × ρ)) :
-    ∀ (xs : List α) (r : ρ),
-      ReductionDsl.foldML (m := m)
-        (fun x (acc : Bool × ρ) => if acc.1 then pure acc else stepFalse x acc.2)
-        (true, r) xs = pure (true, r)
-  | [], r => rfl
-  | _ :: xs, r => by
-    dsimp only [ReductionDsl.foldML]; simp only [↓reduceIte, pure_bind]
-    exact foldML_any_true_qsub stepFalse xs r
-
-private theorem foldML_consume_true_qsub {m : Type → Type} [Monad m] [LawfulMonad m] {α ρ : Type}
-    (stepFalse : α → List α → ρ → m ((Bool × List α) × ρ)) :
-    ∀ (xs accRev : List α) (r : ρ),
-      ReductionDsl.foldML (m := m)
-        (fun x (acc : (Bool × List α) × ρ) =>
-          if acc.1.1 then pure ((true, x :: acc.1.2), acc.2)
-          else stepFalse x acc.1.2 acc.2)
-        ((true, accRev), r) xs = pure ((true, xs.reverseAux accRev), r)
-  | [], accRev, r => rfl
-  | x :: xs, accRev, r => by
-    dsimp only [ReductionDsl.foldML, List.reverseAux]
-    simp only [↓reduceIte, pure_bind]
-    exact foldML_consume_true_qsub stepFalse xs (x :: accRev) r
-
-private theorem RouterSubsumesR.liftP_eq {S₁ S₂ : Sig} {κ : Type} {G : OracleSpec.{0, 0} κ}
-    {j : ℕ} {RespSimOk : (q : κ) → G.Range q → Prop}
-    (I₂ : Iface S₂ (unifSpec + G)) (I₁ : Iface S₁ (unifSpec + multiSessSpec G))
-    (hFwd₂ : ∀ n, I₂.fwdU n = liftM (OracleSpec.query (spec := unifSpec + G) (.inl n)))
-    (hFwd₁ : ∀ n, I₁.fwdU n = liftM (OracleSpec.query (spec := unifSpec + multiSessSpec G) (.inl n)))
-    {α : Type} (p : ProbComp α) :
-    RouterSubsumesR j RespSimOk (· = ·) (I₂.liftP p) (I₁.liftP p) := by
-  induction p using OracleComp.inductionOn with
-  | pure a =>
-    simp only [Iface.liftP, simulateQ_pure]
-    exact .ret rfl
-  | query_bind n mx ih =>
-    rw [Iface.liftP, simulateQ_bind, simulateQ_query, hFwd₂]
-    conv_rhs => rw [Iface.liftP, simulateQ_bind, simulateQ_query, hFwd₁]
-    exact .coin_l n _ _ fun u => .coin_r _ n _ u (ih u)
-
-private theorem substNoQueryComp_routerSubsumes (qep qR B0 j : ℕ)
-    (RespSimOk :
-      (q : (CryptoGames.FSAEAD.spec (RatchetSenderState (BitVec 256))
-        (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LCt)).Domain) →
-      (CryptoGames.FSAEAD.spec (RatchetSenderState (BitVec 256))
-        (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LCt)).Range q → Prop)
-    {Γ Δ : List (Ty SigA)} {t : Ty SigA}
-    (envMap : ∀ ⦃u⦄, Var Γ u → Expr OpsF Δ u)
-    (c : Comp OpsF (fsaeadMultiAtomicIface ℓ Pt qep qR B0) Γ t)
-    (hc : c.queries (fun _ => 1) (fun _ => 0) = 0)
-    (ρ₁ : Env Γ) (ρ₂ : Env Δ)
-    (hEnv : ∀ {u} (v : Var Γ u), (envMap v).eval ρ₂ = ρ₁.get v) :
-    RouterSubsumesR j RespSimOk (· = ·)
-      ((substNoQueryComp
-        (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-        (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-        envMap c hc).eval ρ₂)
-      (c.eval ρ₁) := by
-  induction c generalizing Δ with
-  | ret e =>
-    dsimp only [substNoQueryComp, Comp.eval]
-    exact .ret (substExpr_eval_qsub envMap e ρ₁ ρ₂ hEnv)
-  | bind c k ihc ihk =>
-    dsimp only [substNoQueryComp, Comp.eval]
-    refine (ihc envMap (by simp [Comp.queries] at hc; omega) ρ₁ ρ₂ hEnv).bind fun a b hEq => ?_
-    subst hEq
-    exact ihk (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega) (.cons a ρ₁) (.cons a ρ₂) fun
-      | .zero => rfl
-      | .succ w => (exprWk1_eval_qsub (envMap w) a ρ₂).trans (hEnv w)
-  | ite b c d ihc ihd =>
-    dsimp only [substNoQueryComp, Comp.eval]
-    rw [substExpr_eval_qsub envMap b ρ₁ ρ₂ hEnv]
-    split_ifs <;>
-      [exact ihc envMap (by simp [Comp.queries] at hc; omega) ρ₁ ρ₂ hEnv;
-       exact ihd envMap (by simp [Comp.queries] at hc; omega) ρ₁ ρ₂ hEnv]
-  | caseOpt e n s ihn ihs =>
-    dsimp only [substNoQueryComp, Comp.eval]
-    rw [substExpr_eval_qsub envMap e ρ₁ ρ₂ hEnv]
-    cases e.eval ρ₁ with
-    | none => exact ihn envMap (by simp [Comp.queries] at hc; omega) ρ₁ ρ₂ hEnv
-    | some x =>
-      exact ihs (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega) (.cons x ρ₁) (.cons x ρ₂) fun
-        | .zero => rfl
-        | .succ w => (exprWk1_eval_qsub (envMap w) x ρ₂).trans (hEnv w)
-  | caseSum e l r ihl ihr =>
-    dsimp only [substNoQueryComp, Comp.eval]
-    rw [substExpr_eval_qsub envMap e ρ₁ ρ₂ hEnv]
-    cases e.eval ρ₁ with
-    | inl x =>
-      exact ihl (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega) (.cons x ρ₁) (.cons x ρ₂) fun
-        | .zero => rfl
-        | .succ w => (exprWk1_eval_qsub (envMap w) x ρ₂).trans (hEnv w)
-    | inr y =>
-      exact ihr (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega) (.cons y ρ₁) (.cons y ρ₂) fun
-        | .zero => rfl
-        | .succ w => (exprWk1_eval_qsub (envMap w) y ρ₂).trans (hEnv w)
-  | sample s e =>
-    dsimp only [substNoQueryComp, Comp.eval, fsaeadMultiAtomicIface]
-    exact RouterSubsumesR.liftP_eq IfaceF (fsaeadMultiAtomicIface ℓ Pt qep qR B0)
-      (fun _ => rfl) (fun _ => rfl) _
-  | query _ _ => exfalso; simp [Comp.queries] at hc
-  | iter n e body ih =>
-    cases n with
-    | zero =>
-      dsimp only [substNoQueryComp, Comp.eval, ReductionDsl.iterM]
-      exact .ret (substExpr_eval_qsub envMap e ρ₁ ρ₂ hEnv)
-    | succ n =>
-      dsimp only [substNoQueryComp, Comp.eval]
-      rw [substExpr_eval_qsub envMap e ρ₁ ρ₂ hEnv]
-      have hLoop : ∀ (m : ℕ) (a : _),
-          RouterSubsumesR j RespSimOk (· = ·)
-            (ReductionDsl.iterM (fun a' =>
-              (substNoQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF) (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-                (liftEnv1 envMap) body (by simp [Comp.queries] at hc; omega)).eval (.cons a' ρ₂)) m a)
-            (ReductionDsl.iterM (fun a' => body.eval (.cons a' ρ₁)) m a) := by
-        intro m; induction m with
-        | zero => intro a; exact .ret rfl
-        | succ m ihm =>
-          intro a; dsimp only [ReductionDsl.iterM]
-          exact (ih (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega)
-            (.cons a ρ₁) (.cons a ρ₂) fun
-              | .zero => rfl
-              | .succ w => (exprWk1_eval_qsub (envMap w) a ρ₂).trans (hEnv w)).bind
-            fun a' b' hEq => by subst hEq; exact ihm a'
-      exact hLoop (n + 1) (e.eval ρ₁)
-  | foldM K l z f ih =>
-    cases K with
-    | zero =>
-      dsimp only [substNoQueryComp, Comp.eval, List.take, ReductionDsl.foldML]
-      exact .ret (substExpr_eval_qsub envMap z ρ₁ ρ₂ hEnv)
-    | succ K =>
-      dsimp only [substNoQueryComp, Comp.eval]
-      rw [substExpr_eval_qsub envMap l ρ₁ ρ₂ hEnv, substExpr_eval_qsub envMap z ρ₁ ρ₂ hEnv]
-      have hLoop : ∀ (xs : List _) (acc : _),
-          RouterSubsumesR j RespSimOk (· = ·)
-            (ReductionDsl.foldML (fun x a' =>
-              (substNoQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF) (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-                (liftEnv2 envMap) f (by simp [Comp.queries] at hc; omega)).eval (.cons x (.cons a' ρ₂))) acc xs)
-            (ReductionDsl.foldML (fun x a' => f.eval (.cons x (.cons a' ρ₁))) acc xs) := by
-        intro xs; induction xs with
-        | nil => intro acc; exact .ret rfl
-        | cons x xs ihxs =>
-          intro acc; dsimp only [ReductionDsl.foldML]
-          exact (ih (liftEnv2 envMap) (by simp [Comp.queries] at hc; omega)
-            (.cons x (.cons acc ρ₁)) (.cons x (.cons acc ρ₂)) fun
-              | .zero => rfl
-              | .succ .zero => rfl
-              | .succ (.succ w) =>
-                (exprWk1_eval_qsub _ x _).trans
-                  ((exprWk1_eval_qsub (envMap w) acc ρ₂).trans (hEnv w))).bind
-            fun a₁ a₂ hEq => by subst hEq; exact ihxs a₁
-      exact hLoop ((l.eval ρ₁).take (K + 1)) (z.eval ρ₁)
-  | findM K l p ih =>
-    cases K with
-    | zero =>
-      dsimp only [substNoQueryComp, Comp.eval, List.take, ReductionDsl.findML]
-      exact .ret rfl
-    | succ K =>
-      dsimp only [substNoQueryComp, Comp.eval]
-      rw [substExpr_eval_qsub envMap l ρ₁ ρ₂ hEnv]
-      have hLoop : ∀ (xs : List _),
-          RouterSubsumesR j RespSimOk (· = ·)
-            (ReductionDsl.findML (fun x =>
-              (substNoQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF) (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-                (liftEnv1 envMap) p (by simp [Comp.queries] at hc; omega)).eval (.cons x ρ₂)) xs)
-            (ReductionDsl.findML (fun x => p.eval (.cons x ρ₁)) xs) := by
-        intro xs; induction xs with
-        | nil => exact .ret rfl
-        | cons x xs ihxs =>
-          dsimp only [ReductionDsl.findML]
-          refine (ih (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega)
-            (.cons x ρ₁) (.cons x ρ₂) fun
-              | .zero => rfl
-              | .succ w => (exprWk1_eval_qsub (envMap w) x ρ₂).trans (hEnv w)).bind fun b₁ b₂ hEq => ?_
-          subst hEq
-          cases b₁ with
-          | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact ihxs
-          | true => simp only [↓reduceIte]; exact .ret rfl
-      exact hLoop ((l.eval ρ₁).take (K + 1))
-  | anyM K l p ih =>
-    cases K with
-    | zero =>
-      dsimp only [substNoQueryComp, Comp.eval, List.take, ReductionDsl.anyML]
-      exact .ret rfl
-    | succ K =>
-      dsimp only [substNoQueryComp, Comp.eval]
-      rw [substExpr_eval_qsub envMap l ρ₁ ρ₂ hEnv]
-      have hLoop : ∀ (xs : List _),
-          RouterSubsumesR j RespSimOk (· = ·)
-            (ReductionDsl.anyML (fun x =>
-              (substNoQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF) (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-                (liftEnv1 envMap) p (by simp [Comp.queries] at hc; omega)).eval (.cons x ρ₂)) xs)
-            (ReductionDsl.anyML (fun x => p.eval (.cons x ρ₁)) xs) := by
-        intro xs; induction xs with
-        | nil => exact .ret rfl
-        | cons x xs ihxs =>
-          dsimp only [ReductionDsl.anyML]
-          refine (ih (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega)
-            (.cons x ρ₁) (.cons x ρ₂) fun
-              | .zero => rfl
-              | .succ w => (exprWk1_eval_qsub (envMap w) x ρ₂).trans (hEnv w)).bind fun b₁ b₂ hEq => ?_
-          subst hEq
-          cases b₁ with
-          | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact ihxs
-          | true => simp only [↓reduceIte]; exact .ret rfl
-      exact hLoop ((l.eval ρ₁).take (K + 1))
-  | mapM K l f ih =>
-    cases K with
-    | zero =>
-      dsimp only [substNoQueryComp, Comp.eval, List.take, ReductionDsl.mapML, Expr.eval]
-      exact .ret rfl
-    | succ K =>
-      dsimp only [substNoQueryComp, Comp.eval]
-      rw [substExpr_eval_qsub envMap l ρ₁ ρ₂ hEnv]
-      have hLoop : ∀ (xs : List _),
-          RouterSubsumesR j RespSimOk (· = ·)
-            (ReductionDsl.mapML (fun x =>
-              (substNoQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF) (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-                (liftEnv1 envMap) f (by simp [Comp.queries] at hc; omega)).eval (.cons x ρ₂)) xs)
-            (ReductionDsl.mapML (fun x => f.eval (.cons x ρ₁)) xs) := by
-        intro xs; induction xs with
-        | nil => exact .ret rfl
-        | cons x xs ihxs =>
-          dsimp only [ReductionDsl.mapML]
-          refine (ih (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega)
-            (.cons x ρ₁) (.cons x ρ₂) fun
-              | .zero => rfl
-              | .succ w => (exprWk1_eval_qsub (envMap w) x ρ₂).trans (hEnv w)).bind fun y₁ y₂ hEq => ?_
-          subst hEq
-          exact ihxs.bind fun ys₁ ys₂ hYs => by subst hYs; exact .ret rfl
-      exact hLoop ((l.eval ρ₁).take (K + 1))
-  | consumeFirstM K l p mk ih =>
-    cases K with
-    | zero =>
-      dsimp only [substNoQueryComp, Comp.eval, List.take, ReductionDsl.consumeFirstML, Expr.eval]
-      exact .ret rfl
-    | succ K =>
-      dsimp only [substNoQueryComp, Comp.eval]
-      rw [substExpr_eval_qsub envMap l ρ₁ ρ₂ hEnv]
-      have hLoop : ∀ (xs : List _),
-          RouterSubsumesR j RespSimOk (· = ·)
-            (ReductionDsl.consumeFirstML
-              (fun x =>
-                (substNoQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF) (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-                  (liftEnv1 envMap) p (by simp [Comp.queries] at hc; omega)).eval (.cons x ρ₂))
-              (fun x => (substExpr (liftEnv1 envMap) mk).eval (.cons x ρ₂)) xs)
-            (ReductionDsl.consumeFirstML (fun x => p.eval (.cons x ρ₁))
-              (fun x => mk.eval (.cons x ρ₁)) xs) := by
-        intro xs; induction xs with
-        | nil => exact .ret rfl
-        | cons x xs ihxs =>
-          dsimp only [ReductionDsl.consumeFirstML]
-          refine (ih (liftEnv1 envMap) (by simp [Comp.queries] at hc; omega)
-            (.cons x ρ₁) (.cons x ρ₂) fun
-              | .zero => rfl
-              | .succ w => (exprWk1_eval_qsub (envMap w) x ρ₂).trans (hEnv w)).bind fun b₁ b₂ hEq => ?_
-          subst hEq
-          cases b₁ with
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            exact ihxs.bind fun r₁ r₂ hR => by subst hR; exact .ret rfl
-          | true =>
-            simp only [↓reduceIte]
-            rw [substExpr_eval_qsub (liftEnv1 envMap) mk (.cons x ρ₁) (.cons x ρ₂) fun
-              | .zero => rfl
-              | .succ w => (exprWk1_eval_qsub (envMap w) x ρ₂).trans (hEnv w)]
-            exact .ret rfl
-      exact hLoop ((l.eval ρ₁).take (K + 1))
-
-private theorem RouterSubsumesR.bind_pure_l {κ : Type} {G : OracleSpec.{0, 0} κ}
-    {j : ℕ} {RespSimOk : (q : κ) → G.Range q → Prop}
-    {α₁ β α₂ : Type} {Rel₁ : α₁ → β → Prop} {Rel₂ : α₂ → β → Prop}
-    {oa₁ : OracleComp (unifSpec + G) α₁}
-    {oa₂ : OracleComp (unifSpec + multiSessSpec G) β}
-    {f : α₁ → α₂}
-    (h : RouterSubsumesR j RespSimOk Rel₁ oa₁ oa₂)
-    (hf : ∀ a b, Rel₁ a b → Rel₂ (f a) b) :
-    RouterSubsumesR j RespSimOk Rel₂ (oa₁ >>= fun a => pure (f a)) oa₂ := by
-  simpa only [bind_pure] using h.bind fun a b hab => .ret (hf a b hab)
-
-private theorem RouterSubsumesR.mono_rel {κ : Type} {G : OracleSpec.{0, 0} κ}
-    {j : ℕ} {RespSimOk : (q : κ) → G.Range q → Prop}
-    {α β : Type} {Rel₁ Rel₂ : α → β → Prop}
-    {oa₁ : OracleComp (unifSpec + G) α}
-    {oa₂ : OracleComp (unifSpec + multiSessSpec G) β}
-    (h : RouterSubsumesR j RespSimOk Rel₁ oa₁ oa₂)
-    (himp : ∀ a b, Rel₁ a b → Rel₂ a b) :
-    RouterSubsumesR j RespSimOk Rel₂ oa₁ oa₂ := by
-  induction h with
-  | ret hab => exact .ret (himp _ _ hab)
-  | coin_l n _ _ _ ih => exact .coin_l n _ _ ih
-  | coin_r _ n _ u _ ih => exact .coin_r _ n _ u ih
-  | sess_eq q _ _ _ ih => exact .sess_eq q _ _ ih
-  | sess_ne s hs q r hr _ _ _ ih => exact .sess_ne s hs q r hr _ _ ih
-
-private theorem substQueryComp_routerSubsumes (qep qR B0 : ℕ)
-    (j : ℕ)
-    (RespSimOk :
-      (q : (CryptoGames.FSAEAD.spec (RatchetSenderState (BitVec 256))
-        (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LCt)).Domain) →
-      (CryptoGames.FSAEAD.spec (RatchetSenderState (BitVec 256))
-        (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LCt)).Range q → Prop)
-    {rStTy : Ty SigA}
+private def qImplRouterImpl {rStTy : Ty SigA}
     (qImpl : (g : FSHdrTag) →
-      Comp OpsF IfaceF
-        [(fsaeadMultiAtomicIface ℓ Pt qep qR B0).dom g, rStTy]
-        (.prod ((fsaeadMultiAtomicIface ℓ Pt qep qR B0).cod g) rStTy))
-    (hQuery : ∀ (g : FSHdrTag) (s : ℕ) (payload : ((IfaceF).dom (toFsTag g)).denote)
-        (rSt : rStTy.denote),
-      (s = j →
-        (qImpl g).eval (.cons (s, payload) (.cons rSt .nil)) =
-          ((IfaceF).dec (toFsTag g) payload <$>
-            (liftM (OracleSpec.query (spec := unifSpec + _)
-              ((IfaceF).enc (toFsTag g) payload)) : OracleComp _ _)) >>=
-            fun v => pure (v, rSt)) ∧
-      (s ≠ j →
-        CoinOnly ((qImpl g).eval (.cons (s, payload) (.cons rSt .nil))) ∧
-        ∀ p ∈ support ((qImpl g).eval (.cons (s, payload) (.cons rSt .nil))),
-          RespSimOk (fsEncQuery_qsub ℓ Pt (toFsTag g) payload)
-            (fsInvDec ℓ Pt (toFsTag g) (x := payload) p.1)))
-    {Γ Δ : List (Ty SigA)} {t : Ty SigA}
-    (envMap : ∀ ⦃u⦄, Var Γ u → Expr OpsF Δ u) (rExpr : Expr OpsF Δ rStTy)
-    (c : Comp OpsF (fsaeadMultiAtomicIface ℓ Pt qep qR B0) Γ t)
-    (ρ₁ : Env Γ) (ρ₂ : Env Δ)
-    (hEnv : ∀ {u} (v : Var Γ u), (envMap v).eval ρ₂ = ρ₁.get v) :
-    RouterSubsumesR j RespSimOk (fun vr v => vr.1 = v)
-      ((substQueryComp
-        (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-        (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-        qImpl envMap rExpr c).eval ρ₂)
-      (c.eval ρ₁) := by
-  induction c generalizing Δ with
-  | ret e =>
-    dsimp only [substQueryComp, Comp.eval, Expr.eval]
-    exact .ret (substExpr_eval_qsub envMap e ρ₁ ρ₂ hEnv)
-  | bind c k ihc ihk =>
-    dsimp only [substQueryComp, Comp.eval]
-    refine (ihc envMap rExpr ρ₁ ρ₂ hEnv).bind fun vr v hEq => ?_
-    subst hEq
-    exact ihk (liftEnvFst envMap) (.snd (.var .zero)) (.cons vr.1 ρ₁) (.cons vr ρ₂) fun
-      | .zero => rfl
-      | .succ w => (exprWk1_eval_qsub (envMap w) vr ρ₂).trans (hEnv w)
-  | ite b c d ihc ihd =>
-    dsimp only [substQueryComp, Comp.eval]
-    rw [substExpr_eval_qsub envMap b ρ₁ ρ₂ hEnv]
-    split_ifs <;> [exact ihc envMap rExpr ρ₁ ρ₂ hEnv; exact ihd envMap rExpr ρ₁ ρ₂ hEnv]
-  | caseOpt e n s ihn ihs =>
-    dsimp only [substQueryComp, Comp.eval]
-    rw [substExpr_eval_qsub envMap e ρ₁ ρ₂ hEnv]
-    cases e.eval ρ₁ with
-    | none => exact ihn envMap rExpr ρ₁ ρ₂ hEnv
-    | some x =>
-      exact ihs (liftEnv1 envMap) (exprWk1 rExpr) (.cons x ρ₁) (.cons x ρ₂) fun
-        | .zero => rfl
-        | .succ w => (exprWk1_eval_qsub (envMap w) x ρ₂).trans (hEnv w)
-  | caseSum e l r ihl ihr =>
-    dsimp only [substQueryComp, Comp.eval]
-    rw [substExpr_eval_qsub envMap e ρ₁ ρ₂ hEnv]
-    cases e.eval ρ₁ with
-    | inl x =>
-      exact ihl (liftEnv1 envMap) (exprWk1 rExpr) (.cons x ρ₁) (.cons x ρ₂) fun
-        | .zero => rfl
-        | .succ w => (exprWk1_eval_qsub (envMap w) x ρ₂).trans (hEnv w)
-    | inr y =>
-      exact ihr (liftEnv1 envMap) (exprWk1 rExpr) (.cons y ρ₁) (.cons y ρ₂) fun
-        | .zero => rfl
-        | .succ w => (exprWk1_eval_qsub (envMap w) y ρ₂).trans (hEnv w)
-  | sample s e =>
-    dsimp only [substQueryComp, Comp.eval, Expr.eval, fsaeadMultiAtomicIface]
-    simp only [exprWk1_eval_qsub rExpr _ ρ₂]
-    exact RouterSubsumesR.liftP_align (IfaceF) (fsaeadMultiAtomicIface ℓ Pt qep qR B0)
-      (fun _ => rfl) (fun _ => rfl) _ (rExpr.eval ρ₂)
-  | query g e =>
-    dsimp only [substQueryComp, Comp.eval, Expr.eval]
-    rw [pure_bind, substExpr_eval_qsub envMap e ρ₁ ρ₂ hEnv, callBinaryComp_eval_qsub]
-    rcases hev : e.eval ρ₁ with ⟨s, payload⟩
-    let G_fs := CryptoGames.FSAEAD.spec (RatchetSenderState (BitVec 256))
-      (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LCt)
-    have hRHS :
-        (fsaeadMultiAtomicIface ℓ Pt qep qR B0).dec g (s, payload) <$>
-          (liftM (OracleSpec.query
-            ((fsaeadMultiAtomicIface ℓ Pt qep qR B0).enc g (s, payload))) :
-            OracleComp (unifSpec + multiSessSpec G_fs) _) =
-        (liftM (OracleSpec.query (spec := unifSpec + multiSessSpec G_fs)
-          (.inr ⟨s, fsEncQuery_qsub ℓ Pt (toFsTag g) payload⟩)) >>=
-          fun r => pure ((IfaceF).dec (toFsTag g) payload
-            (show OracleSpec.Range (unifSpec + G_fs) ((IfaceF).enc (toFsTag g) payload) from
-              (fsaeadHeaderIface_enc_eq_qsub ℓ Pt (toFsTag g) payload).symm ▸ r))) := by
-      cases g <;> (
-        dsimp only [fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface, fsEncQuery_qsub,
-          multiSessSpec, G_fs, LCt]
-        simp only [map_eq_bind_pure_comp, Function.comp_def]
-        rfl)
-    rw [hRHS]
-    by_cases hs : s = j
-    · subst hs
-      rw [(hQuery g s payload (rExpr.eval ρ₂)).1 rfl]
-      cases g <;> (
-        dsimp only [fsaeadHeaderIface, toFsTag, fsEncQuery_qsub, G_fs, LCt]
-        simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-        exact .sess_eq _ _ _ fun r => .ret rfl)
-    · obtain ⟨hc, hok⟩ := (hQuery g s payload (rExpr.eval ρ₂)).2 hs
-      refine RouterSubsumesR.of_coinOnly_l hc fun p hp => ?_
-      exact .sess_ne s hs (fsEncQuery_qsub ℓ Pt (toFsTag g) payload)
-        (fsInvDec ℓ Pt (toFsTag g) (x := payload) p.1) (hok p hp) _ _
-        (.ret (fsaeadHeaderIface_dec_fsInvDec ℓ Pt (toFsTag g) payload p.1).symm)
-  | iter n e body ih =>
-    dsimp only [substQueryComp, Comp.eval, Expr.eval]
-    rw [substExpr_eval_qsub envMap e ρ₁ ρ₂ hEnv]
-    let tB := compRetTy body
-    have hLoop : ∀ (m : ℕ) (a : tB.denote) (rVal : rStTy.denote),
-        RouterSubsumesR j RespSimOk (fun vr v => vr.1 = v)
-          (ReductionDsl.iterM
-            (fun pr => (substQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-              (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-              qImpl (liftEnvFst envMap) (.snd (.var .zero)) body).eval (.cons pr ρ₂))
-            m (a, rVal))
-          (ReductionDsl.iterM (fun a' => body.eval (.cons a' ρ₁)) m a) := by
-      intro m
-      induction m with
-      | zero => intro a rVal; exact .ret rfl
-      | succ m ihm =>
-        intro a rVal
-        dsimp only [ReductionDsl.iterM]
-        have hStep := ih (liftEnvFst envMap) (.snd (.var .zero))
-          (.cons a ρ₁) (.cons (t := .prod tB rStTy) (a, rVal) ρ₂) fun
-          | .zero => rfl
-          | .succ w => (exprWk1_eval_qsub (a := .prod tB rStTy) (envMap w) (a, rVal) ρ₂).trans (hEnv w)
-        exact hStep.bind fun vr v hEq => by subst hEq; exact ihm vr.1 vr.2
-    exact hLoop n (e.eval ρ₁) (rExpr.eval ρ₂)
-  | foldM K l z f ih =>
-    dsimp only [substQueryComp, Comp.eval, Expr.eval]
-    rw [substExpr_eval_qsub envMap l ρ₁ ρ₂ hEnv, substExpr_eval_qsub envMap z ρ₁ ρ₂ hEnv]
-    let tZ := compRetTy f
-    let tX := listElemTy l
-    have hLoop : ∀ (xs : List tX.denote) (acc : tZ.denote) (rVal : rStTy.denote),
-        RouterSubsumesR j RespSimOk (fun vr v => vr.1 = v)
-          (ReductionDsl.foldML
-            (fun x pr => (substQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-              (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-              qImpl (liftEnvFold envMap) (.snd (.var (.succ .zero))) f).eval
-              (.cons x (.cons pr ρ₂)))
-            (acc, rVal) xs)
-            (ReductionDsl.foldML (fun x a' => f.eval (.cons x (.cons a' ρ₁))) acc xs) := by
-      intro xs
-      induction xs with
-      | nil => intro acc rVal; exact .ret rfl
-      | cons x xs ihxs =>
-        intro acc rVal
-        dsimp only [ReductionDsl.foldML]
-        have hStep := ih (liftEnvFold envMap) (.snd (.var (.succ .zero)))
-          (.cons x (.cons acc ρ₁)) (.cons x (.cons (t := .prod tZ rStTy) (acc, rVal) ρ₂)) fun
-          | .zero => rfl
-          | .succ .zero => rfl
-          | .succ (.succ w) =>
-            (exprWk1_eval_qsub (a := tX) _ x _).trans
-              ((exprWk1_eval_qsub (a := .prod tZ rStTy) (envMap w) (acc, rVal) ρ₂).trans (hEnv w))
-        exact hStep.bind fun vr v hEq => by subst hEq; exact ihxs vr.1 vr.2
-    exact hLoop ((l.eval ρ₁).take K) (z.eval ρ₁) (rExpr.eval ρ₂)
-  | findM K l p ih =>
-    cases K with
-    | zero =>
-      dsimp only [substQueryComp, Comp.eval, List.take, ReductionDsl.findML, Expr.eval]
-      exact .ret rfl
-    | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [Comp.eval, Expr.eval]
-        exact (substNoQueryComp_routerSubsumes ℓ Pt C Dh encPt encT lam qep qR B0 j RespSimOk
-          envMap _ hc0 ρ₁ ρ₂ hEnv).bind_pure_l fun v₁ v₂ hEq => by
-            dsimp only [env_get_zero]; exact hEq
-      · let stepNone := fun (x : (listElemTy l).denote) (rVal : rStTy.denote) =>
-          (substQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-            (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-            qImpl (liftEnvPred2 envMap) (.snd (.var (.succ .zero))) p).eval
-            (.cons x (.cons (t := .prod (.opt (listElemTy l)) rStTy) (none, rVal) ρ₂)) >>= fun br =>
-            pure ((if br.1 then some x else none), br.2)
-        have hStepEq :
-            (fun (x : (listElemTy l).denote) (acc : Option (listElemTy l).denote × rStTy.denote) =>
-              (Comp.caseOpt (.fst (.var (.succ .zero)))
-                (.bind
-                  (substQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-                    (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-                    qImpl (liftEnvPred2 envMap) (.snd (.var (.succ .zero))) p)
-                  (.ret (.pair
-                    (.ite (.fst (.var .zero)) (.some (.var (.succ .zero))) .none)
-                    (.snd (.var .zero)))))
-                (.ret (.var (.succ (.succ .zero))))).eval
-                (.cons x (.cons (t := .prod (.opt (listElemTy l)) rStTy) acc ρ₂))) =
-            (fun (x : (listElemTy l).denote) (acc : Option (listElemTy l).denote × rStTy.denote) => match acc.1 with
-              | none => stepNone x acc.2
-              | some _ => pure acc) := by
-          funext x ⟨opt, rVal⟩
-          cases opt <;> rfl
-        dsimp -zeta only [Comp.eval, Expr.eval] at hStepEq ⊢
-        rw [substExpr_eval_qsub envMap l ρ₁ ρ₂ hEnv, hStepEq]
-        have hLoop : ∀ (xs : List (listElemTy l).denote) (rVal : rStTy.denote),
-            RouterSubsumesR j RespSimOk (fun vr v => vr.1 = v)
-              (ReductionDsl.foldML
-                (fun (x : (listElemTy l).denote) (acc : Option (listElemTy l).denote × rStTy.denote) => match acc.1 with
-                  | none => stepNone x acc.2
-                  | some _ => pure acc)
-                (none, rVal) xs)
-              (ReductionDsl.findML (fun x => p.eval (.cons x ρ₁)) xs) := by
-          intro xs
-          induction xs with
-          | nil => intro rVal; exact .ret rfl
-          | cons x xs ihxs =>
-            intro rVal
-            have hSN : stepNone x rVal =
-                ((substQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-                  (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-                  qImpl (liftEnvPred2 envMap) (.snd (.var (.succ .zero))) p).eval
-                  (.cons x (.cons (t := .prod (.opt (listElemTy l)) rStTy) (none, rVal) ρ₂)) >>= fun br =>
-                  pure ((if br.1 then some x else none), br.2)) := rfl
-            dsimp -zeta only [ReductionDsl.foldML, ReductionDsl.findML]
-            rw [hSN]
-            have hP := ih (liftEnvPred2 envMap) (.snd (.var (.succ .zero)))
-              (.cons x ρ₁) (.cons x (.cons (t := .prod (.opt (listElemTy l)) rStTy) (none, rVal) ρ₂)) fun
-              | .zero => rfl
-              | .succ w =>
-                (exprWk1_eval_qsub (a := listElemTy l) _ x _).trans
-                  ((exprWk1_eval_qsub (a := .prod (.opt (listElemTy l)) rStTy) (envMap w) (none, rVal) ρ₂).trans (hEnv w))
-            rw [bind_assoc]
-            refine hP.bind fun br b hEq => ?_
-            subst hEq
-            cases br.1 with
-            | false =>
-              simp only [Bool.false_eq_true, ↓reduceIte, pure_bind]
-              exact ihxs br.2
-            | true =>
-              simp only [↓reduceIte, pure_bind]
-              have hSome : ∀ (ys : List (listElemTy l).denote) (r : rStTy.denote),
-                  ReductionDsl.foldML
-                    (fun (z : (listElemTy l).denote) (acc : Option (listElemTy l).denote × rStTy.denote) =>
-                      match acc.1 with
-                      | none => stepNone z acc.2
-                      | some _ => pure acc)
-                    (some x, r) ys = pure (some x, r) := by
-                intro ys
-                induction ys with
-                | nil => intro r; rfl
-                | cons _ ys ihy =>
-                  intro r
-                  dsimp only [ReductionDsl.foldML]
-                  rw [pure_bind]
-                  exact ihy r
-              rw [hSome xs br.2]
-              exact .ret rfl
-        exact hLoop ((l.eval ρ₁).take (K + 1)) (rExpr.eval ρ₂)
-  | anyM K l p ih =>
-    cases K with
-    | zero =>
-      dsimp only [substQueryComp, Comp.eval, List.take, ReductionDsl.anyML, Expr.eval]
-      exact .ret rfl
-    | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [Comp.eval, Expr.eval]
-        exact (substNoQueryComp_routerSubsumes ℓ Pt C Dh encPt encT lam qep qR B0 j RespSimOk
-          envMap _ hc0 ρ₁ ρ₂ hEnv).bind_pure_l fun v₁ v₂ hEq => by
-            dsimp only [env_get_zero]; exact hEq
-      · let stepFalse := fun (x : (listElemTy l).denote) (rVal : rStTy.denote) =>
-          (substQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-            (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-            qImpl (liftEnvPred2 envMap) (.snd (.var (.succ .zero))) p).eval
-            (.cons x (.cons (t := .prod .bool rStTy) (false, rVal) ρ₂))
-        have hStepEq :
-            (fun (x : (listElemTy l).denote) (acc : Bool × rStTy.denote) =>
-              (Comp.ite (.fst (.var (.succ .zero)))
-                (.ret (.var (.succ .zero)))
-                (substQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-                  (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-                  qImpl (liftEnvPred2 envMap) (.snd (.var (.succ .zero))) p)).eval
-                (.cons x (.cons (t := .prod .bool rStTy) acc ρ₂))) =
-            (fun (x : (listElemTy l).denote) (acc : Bool × rStTy.denote) =>
-              if acc.1 then pure acc else stepFalse x acc.2) := by
-          funext x ⟨b, rVal⟩
-          cases b <;> rfl
-        dsimp -zeta only [Comp.eval, Expr.eval] at hStepEq ⊢
-        rw [substExpr_eval_qsub envMap l ρ₁ ρ₂ hEnv, hStepEq]
-        have hLoop : ∀ (xs : List (listElemTy l).denote) (rVal : rStTy.denote),
-            RouterSubsumesR j RespSimOk (fun vr v => vr.1 = v)
-              (ReductionDsl.foldML
-                (fun (x : (listElemTy l).denote) (acc : Bool × rStTy.denote) =>
-                  if acc.1 then pure acc else stepFalse x acc.2)
-                (false, rVal) xs)
-              (ReductionDsl.anyML (fun x => p.eval (.cons x ρ₁)) xs) := by
-          intro xs
-          induction xs with
-          | nil => intro rVal; exact .ret rfl
-          | cons x xs ihxs =>
-            intro rVal
-            have hSF : stepFalse x rVal =
-                (substQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-                  (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-                  qImpl (liftEnvPred2 envMap) (.snd (.var (.succ .zero))) p).eval
-                  (.cons x (.cons (t := .prod .bool rStTy) (false, rVal) ρ₂)) := rfl
-            dsimp -zeta only [ReductionDsl.foldML, ReductionDsl.anyML]
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            rw [hSF]
-            have hP := ih (liftEnvPred2 envMap) (.snd (.var (.succ .zero)))
-              (.cons x ρ₁) (.cons x (.cons (t := .prod .bool rStTy) (false, rVal) ρ₂)) fun
-              | .zero => rfl
-              | .succ w =>
-                (exprWk1_eval_qsub (a := listElemTy l) _ x _).trans
-                  ((exprWk1_eval_qsub (a := .prod .bool rStTy) (envMap w) (false, rVal) ρ₂).trans (hEnv w))
-            refine hP.bind fun ⟨b', rVal'⟩ b hEq => ?_
-            subst hEq
-            cases b' with
-            | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact ihxs rVal'
-            | true => simp only [↓reduceIte, foldML_any_true_qsub]; exact .ret rfl
-        exact hLoop ((l.eval ρ₁).take (K + 1)) (rExpr.eval ρ₂)
-  | mapM K l f ih =>
-    cases K with
-    | zero =>
-      dsimp only [substQueryComp, Comp.eval, List.take, ReductionDsl.mapML, Expr.eval]
-      exact .ret rfl
-    | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [Comp.eval, Expr.eval]
-        exact (substNoQueryComp_routerSubsumes ℓ Pt C Dh encPt encT lam qep qR B0 j RespSimOk
-          envMap _ hc0 ρ₁ ρ₂ hEnv).bind_pure_l fun v₁ v₂ hEq => by
-            dsimp only [env_get_zero]; exact hEq
-      · dsimp only [Comp.eval, Expr.eval]
-        rw [substExpr_eval_qsub envMap l ρ₁ ρ₂ hEnv]
-        let tX := listElemTy l
-        let tY := compRetTy f
-        have hLoop : ∀ (xs : List tX.denote) (accRev : List tY.denote) (rVal : rStTy.denote)
-            (hlen : accRev.length + xs.length ≤ (K + 1)),
-            RouterSubsumesR j RespSimOk (fun vr ys => vr.1 = accRev.reverse ++ ys)
-              (ReductionDsl.foldML
-                (fun (x : tX.denote) (acc : List tY.denote × rStTy.denote) =>
-                  (substQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-                    (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-                    qImpl (liftEnvPred2 envMap) (.snd (.var (.succ .zero))) f).eval
-                    (.cons x (.cons (t := .prod (.list tY) rStTy) acc ρ₂)) >>= fun yr =>
-                  pure (yr.1 :: acc.1, yr.2))
-                (accRev, rVal) xs >>= fun acc =>
-                ReductionDsl.foldML (fun x ys => pure (x :: ys)) [] (acc.1.take (K + 1)) >>=
-                  fun rev => pure (rev, acc.2))
-              (ReductionDsl.mapML (fun x => f.eval (.cons x ρ₁)) xs) := by
-          intro xs
-          induction xs with
-          | nil =>
-            intro accRev rVal hlen
-            dsimp only [ReductionDsl.foldML, ReductionDsl.mapML]
-            rw [pure_bind, foldML_pure_cons_qsub, pure_bind, List.take_of_length_le (by omega)]
-            refine .ret ?_
-            dsimp only
-            rw [List.append_nil]
-            rfl
-          | cons x xs ihxs =>
-            intro accRev rVal hlen
-            dsimp only [ReductionDsl.foldML, ReductionDsl.mapML]
-            rw [bind_assoc, bind_assoc]
-            have hF := ih (liftEnvPred2 envMap) (.snd (.var (.succ .zero)))
-              (.cons x ρ₁) (.cons x (.cons (t := .prod (.list tY) rStTy) (accRev, rVal) ρ₂)) fun
-              | .zero => rfl
-              | .succ w =>
-                (exprWk1_eval_qsub (a := tX) _ x _).trans
-                  ((exprWk1_eval_qsub (a := .prod (.list tY) rStTy) (envMap w) (accRev, rVal) ρ₂).trans (hEnv w))
-            refine hF.bind fun yr y hEq => ?_
-            subst hEq
-            rw [pure_bind]
-            have hTail := ihxs (yr.1 :: accRev) yr.2 (by simp only [List.length_cons] at hlen ⊢; omega)
-            have hB := hTail.bind
-              (Rel₂ := fun vr ys => vr.1 = accRev.reverse ++ ys)
-              (k₁ := pure) (k₂ := fun ys => pure (yr.1 :: ys))
-              fun vr ys hVr => .ret (by
-                simp only [List.reverse_cons, List.append_assoc, List.singleton_append] at hVr
-                exact hVr)
-            simpa only [bind_pure] using hB
-        have hTakeLen : ([] : List tY.denote).length + ((l.eval ρ₁).take (K + 1)).length ≤ (K + 1) := by
-          simp only [List.length_nil, zero_add]; exact List.length_take_le (K + 1) _
-        have h0 := hLoop ((l.eval ρ₁).take (K + 1)) [] (rExpr.eval ρ₂) hTakeLen
-        exact h0.mono_rel fun _ _ hVr => hVr
-  | consumeFirstM K l p mk ih =>
-    cases K with
-    | zero =>
-      dsimp only [substQueryComp, Comp.eval, List.take, ReductionDsl.consumeFirstML, Expr.eval]
-      exact .ret rfl
-    | succ K =>
-      dsimp only [substQueryComp]
-      split_ifs with hc0
-      · dsimp only [Comp.eval, Expr.eval]
-        exact (substNoQueryComp_routerSubsumes ℓ Pt C Dh encPt encT lam qep qR B0 j RespSimOk
-          envMap _ hc0 ρ₁ ρ₂ hEnv).bind_pure_l fun v₁ v₂ hEq => by
-            dsimp only [env_get_zero]; exact hEq
-      · let stepFalse := fun (x : (listElemTy l).denote) (accRev : List (listElemTy l).denote) (rVal : rStTy.denote) =>
-          (substQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-            (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-            qImpl (liftEnvPred2 envMap) (.snd (.var (.succ .zero))) p).eval
-            (.cons x (.cons (t := .prod (.prod .bool (.list (listElemTy l))) rStTy) ((false, accRev), rVal) ρ₂)) >>= fun br =>
-          if br.1 then
-            pure ((true, mk.eval (.cons x ρ₁) :: accRev), br.2)
-          else
-            pure ((false, x :: accRev), br.2)
-        have hStepEq :
-            (fun (x : (listElemTy l).denote) (acc : (Bool × List (listElemTy l).denote) × rStTy.denote) =>
-              (Comp.ite (.fst (.fst (.var (.succ .zero))))
-                (.ret (.pair
-                  (.pair (.bool true) (.cons (.var .zero) (.snd (.fst (.var (.succ .zero))))))
-                  (.snd (.var (.succ .zero)))))
-                (.bind
-                  (substQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-                    (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-                    qImpl (liftEnvPred2 envMap) (.snd (.var (.succ .zero))) p)
-                  (.ite (.fst (.var .zero))
-                    (.ret (.pair
-                      (.pair (.bool true)
-                        (.cons (substExpr (liftEnvMk3 envMap) mk)
-                          (.snd (.fst (.var (.succ (.succ .zero)))))))
-                      (.snd (.var .zero))))
-                    (.ret (.pair
-                      (.pair (.bool false)
-                        (.cons (.var (.succ .zero)) (.snd (.fst (.var (.succ (.succ .zero)))))))
-                      (.snd (.var .zero))))))).eval
-                (.cons x (.cons (t := .prod (.prod .bool (.list (listElemTy l))) rStTy) acc ρ₂))) =
-            (fun (x : (listElemTy l).denote) (acc : (Bool × List (listElemTy l).denote) × rStTy.denote) =>
-              if acc.1.1 then pure ((true, x :: acc.1.2), acc.2)
-              else stepFalse x acc.1.2 acc.2) := by
-          funext x ⟨⟨found, accRev⟩, rVal⟩
-          cases found with
-          | true => rfl
-          | false =>
-            dsimp only [Comp.eval, Expr.eval, env_get_zero, env_get_succ, stepFalse]
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            refine bind_congr fun ⟨b, rVal'⟩ => ?_
-            cases b with
-            | false => rfl
-            | true =>
-              simp only [↓reduceIte]
-              exact congrArg (fun v => pure ((true, v :: accRev), rVal'))
-                (substExpr_eval_qsub (liftEnvMk3 envMap) mk (.cons x ρ₁)
-                  (.cons (t := .prod .bool rStTy) (true, rVal')
-                    (.cons x (.cons (t := .prod (.prod .bool (.list (listElemTy l))) rStTy) ((false, accRev), rVal) ρ₂))) fun
-                  | .zero => rfl
-                  | .succ w =>
-                    (exprWk1_eval_qsub (a := .prod .bool rStTy) _ (true, rVal') _).trans
-                      ((exprWk1_eval_qsub (a := listElemTy l) _ x _).trans
-                        ((exprWk1_eval_qsub (a := .prod (.prod .bool (.list (listElemTy l))) rStTy) (envMap w)
-                          ((false, accRev), rVal) ρ₂).trans (hEnv w))))
-        dsimp -zeta only [Comp.eval, Expr.eval] at hStepEq ⊢
-        rw [substExpr_eval_qsub envMap l ρ₁ ρ₂ hEnv, hStepEq]
-        have hLoop : ∀ (xs : List (listElemTy l).denote) (accRev : List (listElemTy l).denote) (rVal : rStTy.denote)
-            (hlen : accRev.length + xs.length ≤ (K + 1)),
-            RouterSubsumesR j RespSimOk
-              (fun vr (res : Bool × List (listElemTy l).denote) => vr.1 = (res.1, accRev.reverse ++ res.2))
-              (ReductionDsl.foldML
-                (fun (x : (listElemTy l).denote) (acc : (Bool × List (listElemTy l).denote) × rStTy.denote) =>
-                  if acc.1.1 then pure ((true, x :: acc.1.2), acc.2)
-                  else stepFalse x acc.1.2 acc.2)
-                ((false, accRev), rVal) xs >>= fun acc =>
-                ReductionDsl.foldML (fun x ys => pure (x :: ys)) [] (acc.1.2.take (K + 1)) >>=
-                  fun rev => pure ((acc.1.1, rev), acc.2))
-              (ReductionDsl.consumeFirstML (fun x => p.eval (.cons x ρ₁))
-                (fun x => mk.eval (.cons x ρ₁)) xs) := by
-          intro xs
-          induction xs with
-          | nil =>
-            intro accRev rVal hlen
-            dsimp -zeta only [ReductionDsl.foldML, ReductionDsl.consumeFirstML]
-            rw [pure_bind, foldML_pure_cons_qsub, pure_bind, List.take_of_length_le (by omega)]
-            refine .ret ?_
-            dsimp only
-            rw [List.append_nil]
-            rfl
-          | cons x xs ihxs =>
-            intro accRev rVal hlen
-            have hSF : stepFalse x accRev rVal =
-                ((substQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-                  (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-                  qImpl (liftEnvPred2 envMap) (.snd (.var (.succ .zero))) p).eval
-                  (.cons x (.cons (t := .prod (.prod .bool (.list (listElemTy l))) rStTy) ((false, accRev), rVal) ρ₂)) >>= fun br =>
-                if br.1 then
-                  pure ((true, mk.eval (.cons x ρ₁) :: accRev), br.2)
-                else
-                  pure ((false, x :: accRev), br.2)) := rfl
-            dsimp -zeta only [ReductionDsl.foldML, ReductionDsl.consumeFirstML]
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            rw [hSF, bind_assoc, bind_assoc]
-            have hP := ih (liftEnvPred2 envMap) (.snd (.var (.succ .zero)))
-              (.cons x ρ₁)
-              (.cons x (.cons (t := .prod (.prod .bool (.list (listElemTy l))) rStTy) ((false, accRev), rVal) ρ₂)) fun
-              | .zero => rfl
-              | .succ w =>
-                (exprWk1_eval_qsub (a := listElemTy l) _ x _).trans
-                  ((exprWk1_eval_qsub (a := .prod (.prod .bool (.list (listElemTy l))) rStTy) (envMap w)
-                    ((false, accRev), rVal) ρ₂).trans (hEnv w))
-            refine hP.bind fun br b hEq => ?_
-            subst hEq
-            cases br.1 with
-            | false =>
-              simp only [Bool.false_eq_true, ↓reduceIte, pure_bind]
-              have hTail := ihxs (x :: accRev) br.2 (by simp only [List.length_cons] at hlen ⊢; omega)
-              have hB := hTail.bind
-                (Rel₂ := fun vr (res : Bool × List (listElemTy l).denote) => vr.1 = (res.1, accRev.reverse ++ res.2))
-                (k₁ := pure) (k₂ := fun r => pure (r.1, x :: r.2))
-                fun vr res hVr => .ret (by
-                  simp only [List.reverse_cons, List.append_assoc, List.singleton_append] at hVr
-                  exact hVr)
-              simpa only [bind_pure] using hB
-            | true =>
-              simp only [↓reduceIte, pure_bind, foldML_consume_true_qsub, foldML_pure_cons_qsub]
-              have hRevLen : (xs.reverseAux (mk.eval (.cons x ρ₁) :: accRev)).length ≤ (K + 1) := by
-                have hEqR := congrArg List.length (reverse_reverseAux_qsub xs (mk.eval (.cons x ρ₁) :: accRev))
-                simp only [List.length_reverse, List.length_append, List.length_cons] at hEqR hlen
-                omega
-              rw [List.take_of_length_le hRevLen]
-              refine .ret ?_
-              have hRevEq : (xs.reverseAux (mk.eval (.cons x ρ₁) :: accRev)).reverseAux [] =
-                  accRev.reverse ++ (mk.eval (.cons x ρ₁) :: xs) := by
-                change (xs.reverseAux (mk.eval (.cons x ρ₁) :: accRev)).reverse = _
-                rw [reverse_reverseAux_qsub]
-                simp [List.reverse_cons, List.append_assoc]
-              rw [hRevEq]
-        have hTakeLen : ([] : List (listElemTy l).denote).length + ((l.eval ρ₁).take (K + 1)).length ≤ (K + 1) := by
-          simp only [List.length_nil, zero_add]; exact List.length_take_le (K + 1) _
-        have h0 := hLoop ((l.eval ρ₁).take (K + 1)) [] (rExpr.eval ρ₂) hTakeLen
-        exact h0.mono_rel fun _ _ hVr => by simpa using hVr
+      Comp OpsF IfaceF [.prod .nat ((IfaceF).dom (toFsTag g)), rStTy]
+        (.prod ((IfaceF).cod (toFsTag g)) rStTy)) :
+    QueryImpl
+      (unifSpec + multiSessSpec (CryptoGames.FSAEAD.spec (RatchetSenderState (BitVec 256))
+        (RatchetReceiverState (BitVec 256) (BitVec 256))
+        (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LCt)))
+      (StateT rStTy.denote
+        (OracleComp (unifSpec + CryptoGames.FSAEAD.spec (RatchetSenderState (BitVec 256))
+          (RatchetReceiverState (BitVec 256) (BitVec 256))
+          (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LCt))))
+  | .inl n => StateT.lift ((IfaceF).fwdU n)
+  | .inr ⟨sIdx, q⟩ =>
+    match q with
+    | .inl (.inl (.inl (.inl (.inl (hdr, (pub, m)))))) =>
+      StateT.mk fun r =>
+        Prod.map (Option.map (ReductionDsl.lctOfV (ℓ := ℓ) (Pt := Pt))) id <$>
+          (qImpl .tr).eval (.cons (sIdx, (hdr, (ReductionDsl.lpubV (ℓ := ℓ) (Pt := Pt) pub, m))) (.cons r .nil))
+    | .inl (.inl (.inl (.inl (.inr (hdr, ((pub0, m0), (pub1, m1))))))) =>
+      StateT.mk fun r =>
+        Prod.map (Option.map (ReductionDsl.lctOfV (ℓ := ℓ) (Pt := Pt))) id <$>
+          (qImpl .ch).eval (.cons (sIdx, (hdr, ((ReductionDsl.lpubV (ℓ := ℓ) (Pt := Pt) pub0, m0),
+            (ReductionDsl.lpubV (ℓ := ℓ) (Pt := Pt) pub1, m1)))) (.cons r .nil))
+    | .inl (.inl (.inl (.inr ()))) =>
+      StateT.mk fun r =>
+        Prod.map (Option.map (ReductionDsl.fsSendStOfV (ℓ := ℓ) (Pt := Pt))) id <$>
+          (qImpl .cs).eval (.cons (sIdx, ()) (.cons r .nil))
+    | .inl (.inl (.inr ())) =>
+      StateT.mk fun r =>
+        Prod.map (Option.map (Prod.map (ReductionDsl.fsSendStOfV (ℓ := ℓ) (Pt := Pt))
+          (ReductionDsl.fsRecvStOfV (ℓ := ℓ) (Pt := Pt)))) id <$>
+          (qImpl .cr).eval (.cons (sIdx, ()) (.cons r .nil))
+    | .inl (.inr (hdr, c)) =>
+      StateT.mk fun r =>
+        Prod.map (Option.map (ReductionDsl.fsRrDec (ℓ := ℓ) (Pt := Pt) (msgT := .prod lpubT PlainT)
+          (fun pm => (ReductionDsl.lpubOfV (ℓ := ℓ) (Pt := Pt) pm.1, pm.2)))) id <$>
+          (qImpl .dl).eval (.cons (sIdx, (hdr, ReductionDsl.lctV (ℓ := ℓ) (Pt := Pt) c)) (.cons r .nil))
+    | .inr (hdr, c) =>
+      StateT.mk fun r =>
+        Prod.map (Option.map (ReductionDsl.fsRrDec (ℓ := ℓ) (Pt := Pt) (msgT := .prod lpubT PlainT)
+          (fun pm => (ReductionDsl.lpubOfV (ℓ := ℓ) (Pt := Pt) pm.1, pm.2)))) id <$>
+          (qImpl .ij).eval (.cons (sIdx, (hdr, ReductionDsl.lctV (ℓ := ℓ) (Pt := Pt) c)) (.cons r .nil))
+
+private theorem simulateQ_qImplRouterImpl_liftP (qep qR B0 : ℕ) {rStTy : Ty SigA}
+    (qImpl : (g : FSHdrTag) →
+      Comp OpsF IfaceF [.prod .nat ((IfaceF).dom (toFsTag g)), rStTy]
+        (.prod ((IfaceF).cod (toFsTag g)) rStTy))
+    {α : Type} (p : ProbComp α) (r : rStTy.denote) :
+    (simulateQ (qImplRouterImpl ℓ Pt C Dh encPt encT lam qImpl)
+      ((fsaeadMultiAtomicIface ℓ Pt qep qR B0).liftP p)).run r =
+      ((IfaceF).liftP p >>= fun x => pure (x, r)) := by
+  induction p using OracleComp.inductionOn with
+  | pure a => simp only [ReductionDsl.Iface.liftP, simulateQ_pure, StateT.run_pure, pure_bind]
+  | query_bind n k ih =>
+    dsimp only [ReductionDsl.Iface.liftP]
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+      id_map, StateT.run_bind]
+    have hstep : (simulateQ (qImplRouterImpl ℓ Pt C Dh encPt encT lam qImpl)
+        ((fsaeadMultiAtomicIface ℓ Pt qep qR B0).fwdU n)).run r =
+        ((IfaceF).fwdU n >>= fun u => pure (u, r)) := by
+      dsimp only [fsaeadMultiAtomicIface]; erw [simulateQ_query]
+      exact stateT_run_lift ((IfaceF).fwdU n) r
+    rw [hstep]; simp only [bind_assoc, pure_bind]; exact bind_congr fun u => ih u
+
+private theorem qImplRouterImpl_hQuery (qep qR B0 : ℕ) {rStTy : Ty SigA}
+    (qImpl : (g : FSHdrTag) →
+      Comp OpsF IfaceF [.prod .nat ((IfaceF).dom (toFsTag g)), rStTy]
+        (.prod ((IfaceF).cod (toFsTag g)) rStTy))
+    (g : FSHdrTag) (sx : ((fsaeadMultiAtomicIface ℓ Pt qep qR B0).dom g).denote) (r : rStTy.denote) :
+    (qImpl g).eval (.cons sx (.cons r .nil)) =
+      ((fsaeadMultiAtomicIface ℓ Pt qep qR B0).dec g sx <$>
+        qImplRouterImpl ℓ Pt C Dh encPt encT lam qImpl
+          ((fsaeadMultiAtomicIface ℓ Pt qep qR B0).enc g sx)).run r := by
+  rcases sx with ⟨sIdx, x⟩
+  have hRr : ∀ (o : Option (ReductionDsl.fsRrT (lpubT.prod PlainT)).denote),
+      Option.map (ReductionDsl.fsRrEnc (msgT := .prod lpubT PlainT)
+        fun pm => (ReductionDsl.lpubV (ℓ := ℓ) (Pt := Pt) pm.1, pm.2))
+        (Option.map (ReductionDsl.fsRrDec (msgT := .prod lpubT PlainT)
+          fun pm => (ReductionDsl.lpubOfV (ℓ := ℓ) (Pt := Pt) pm.1, pm.2)) o) = o := by
+    intro o; rcases o with _ | (_ | ⟨i, _ | ⟨pv, m⟩⟩) <;>
+      simp [ReductionDsl.fsRrEnc, ReductionDsl.fsRrDec,
+        Computational.Proofs.ReductionDsl.FsAtomicMacros.lpubV_lpubOfV]
+  cases g with
+  | tr =>
+    rcases x with ⟨hdr, pv, m⟩
+    conv_lhs => rw [← id_map ((qImpl .tr).eval _)]
+    dsimp only [fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface, qImplRouterImpl]
+    simp only [StateT.run_map, StateT.run_mk, Functor.map_map,
+      Computational.Proofs.ReductionDsl.FsAtomicMacros.lpubV_lpubOfV]
+    congr 1; funext ⟨optC, r'⟩; cases optC <;> simp [Prod.map, lctV_lctOfV]
+  | ch =>
+    rcases x with ⟨hdr, ⟨pv0, m0⟩, ⟨pv1, m1⟩⟩
+    conv_lhs => rw [← id_map ((qImpl .ch).eval _)]
+    dsimp only [fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface, qImplRouterImpl]
+    simp only [StateT.run_map, StateT.run_mk, Functor.map_map,
+      Computational.Proofs.ReductionDsl.FsAtomicMacros.lpubV_lpubOfV]
+    congr 1; funext ⟨optC, r'⟩; cases optC <;> simp [Prod.map, lctV_lctOfV]
+  | cs =>
+    rcases x with ⟨⟩
+    conv_lhs => rw [← id_map ((qImpl .cs).eval _)]
+    dsimp only [fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface, qImplRouterImpl]
+    simp only [StateT.run_map, StateT.run_mk, Functor.map_map]
+    congr 1; funext ⟨optS, r'⟩
+    cases optS <;> simp [Prod.map, Computational.Proofs.ReductionDsl.FsAtomicMacros.fsSendStV_fsSendStOfV]
+  | cr =>
+    rcases x with ⟨⟩
+    conv_lhs => rw [← id_map ((qImpl .cr).eval _)]
+    dsimp only [fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface, qImplRouterImpl]
+    simp only [StateT.run_map, StateT.run_mk, Functor.map_map]
+    congr 1; funext ⟨optSR, r'⟩
+    rcases optSR with _ | ⟨ss, rs⟩ <;>
+      simp [Prod.map, Computational.Proofs.ReductionDsl.FsAtomicMacros.fsSendStV_fsSendStOfV,
+        Computational.Proofs.ReductionDsl.FsAtomicMacros.fsRecvStV_fsRecvStOfV]
+  | dl =>
+    rcases x with ⟨hdr, cv⟩
+    conv_lhs => rw [← id_map ((qImpl .dl).eval _)]
+    dsimp only [fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface, qImplRouterImpl]
+    simp only [StateT.run_map, StateT.run_mk, Functor.map_map, lctV_lctOfV]
+    congr 1; funext ⟨optR, r'⟩; simp [Prod.map, hRr]
+  | ij =>
+    rcases x with ⟨hdr, cv⟩
+    conv_lhs => rw [← id_map ((qImpl .ij).eval _)]
+    dsimp only [fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface, qImplRouterImpl]
+    simp only [StateT.run_map, StateT.run_mk, Functor.map_map, lctV_lctOfV]
+    congr 1; funext ⟨optR, r'⟩; simp [Prod.map, hRr]
 
 private theorem substQueryRed_routerSubsumes (qep qR B0 j : ℕ)
     (RespSimOk :
@@ -2004,67 +1017,162 @@ private theorem substQueryRed_routerSubsumes (qep qR B0 j : ℕ)
         (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
         rInit (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e) qImpl R).eval adv x)
       (R.eval adv x) := by
-  let hdl' : Comp OpsF IfaceF [R.σ.prod rStTy, C_game.Q] (C_game.R.prod (R.σ.prod rStTy)) :=
-    (substQueryComp (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
-      (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e)
-      qImpl envFst2 (.snd (.var .zero)) R.handle).bind
-      (.ret (.pair (.fst (.fst (.var .zero))) (.pair (.snd (.fst (.var .zero))) (.snd (.var .zero)))))
-  have hSim : ∀ {α : Type} (oa : OracleComp (unifSpec + G_sm) α)
-      (s : R.σ.denote) (rSt : rStTy.denote),
-      RouterSubsumesR j RespSimOk (fun (bs' : α × (R.σ.denote × rStTy.denote)) (bs : α × R.σ.denote) =>
-        bs'.1 = bs.1 ∧ bs'.2.1 = bs.2)
-        ((simulateQ (ReductionDsl.handlerImpl (C := C_game) hdl') oa).run (s, rSt))
-        ((simulateQ (ReductionDsl.handlerImpl (C := C_game) R.handle) oa).run s) := by
+  let sim := qImplRouterImpl ℓ Pt C Dh encPt encT lam qImpl
+  have hCoinBind : ∀ {α₁ α₂ α₃ β : Type} {Rel : α₃ → β → Prop}
+      {m : OracleComp _ α₁} {f : α₁ → α₂} {k : α₂ → OracleComp _ α₃} {oa₂ : OracleComp _ β},
+      CoinOnly m → (∀ p ∈ support m, RouterSubsumesR j RespSimOk Rel (k (f p)) oa₂) →
+      RouterSubsumesR j RespSimOk Rel ((f <$> m) >>= k) oa₂ := by
+    intro α₁ α₂ α₃ β Rel m f k oa₂ hc hk
+    rw [map_eq_bind_pure_comp, bind_assoc]
+    induction hc with
+    | ret a => simp only [pure_bind, Function.comp_def]; exact hk a (by simp)
+    | coin n k' _ ih =>
+      rw [bind_assoc]
+      exact .coin_l n _ _ fun u => ih u fun a ha =>
+        hk a (by rw [mem_support_bind_iff]; exact ⟨u, by simp, ha⟩)
+  rw [substQueryRed_eval (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := IfaceF)
+      rInit (fun s {_} e => Comp.sample (O := OpsF) (I := IfaceF) s e) qImpl sim
+      (fun n r => by
+        dsimp only [fsaeadMultiAtomicIface, sim, qImplRouterImpl]
+        rw [simulateQ_HasQuery_query]; exact stateT_run_lift _ _)
+      (fun s _ e ρ r =>
+        (simulateQ_qImplRouterImpl_liftP ℓ Pt C Dh encPt encT lam qep qR B0 qImpl
+          ((atomicSamplers ℓ Pt).samp s (e.eval ρ)) r).symm)
+      (qImplRouterImpl_hQuery ℓ Pt C Dh encPt encT lam qep qR B0 qImpl)]
+  have hSim : ∀ {α : Type}
+      (oa : OracleComp (unifSpec + multiSessSpec (CryptoGames.FSAEAD.spec
+        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+        (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LCt))) α)
+      (rSt : rStTy.denote),
+      RouterSubsumesR j RespSimOk (fun (vr : α × rStTy.denote) v => vr.1 = v)
+        ((simulateQ sim oa).run rSt) oa := by
     intro α oa
     induction oa using OracleComp.inductionOn with
-    | pure b =>
-      intro s rSt
-      simp only [simulateQ_pure, StateT.run_pure]
-      exact .ret ⟨rfl, rfl⟩
+    | pure a => intro rSt; simp only [simulateQ_pure, StateT.run_pure]; exact .ret rfl
     | query_bind q k ih =>
-      intro s rSt
-      rw [simulateQ_bind, simulateQ_bind]
-      erw [simulateQ_query, simulateQ_query]
+      intro rSt
+      rw [simulateQ_bind]; erw [simulateQ_query]
+      simp only [OracleQuery.input_query, OracleQuery.cont_query, id_map, StateT.run_bind]
       cases q with
       | inl n =>
-        let G_fs := CryptoGames.FSAEAD.spec (RatchetSenderState (BitVec 256))
-          (RatchetReceiverState (BitVec 256) (BitVec 256))
-          (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LCt)
-        have hFwdM : (fsaeadMultiAtomicIface ℓ Pt qep qR B0).fwdU n =
-            liftM (OracleSpec.query (spec := unifSpec + multiSessSpec G_fs) (.inl n)) := rfl
-        simp only [OracleQuery.input_query, OracleQuery.cont_query, id_map,
-          ReductionDsl.handlerImpl,
-          StateT.run_bind, stateT_run_lift, hFwdM, bind_assoc, pure_bind]
-        exact .coin_l n _ _ fun u => .coin_r _ n _ u (ih u s rSt)
-      | inr t =>
-        simp only [OracleQuery.input_query, OracleQuery.cont_query, id_map,
-          ReductionDsl.handlerImpl, StateT.run_bind, StateT.run_mk, bind_assoc]
-        dsimp only [hdl', Comp.eval, Expr.eval, env_get_zero]
-        simp only [bind_assoc, pure_bind]
-        have hH := substQueryComp_routerSubsumes ℓ Pt C Dh encPt encT lam qep qR B0 j
-          RespSimOk qImpl hQuery envFst2 (.snd (.var .zero)) R.handle
-          (.cons s (.cons (C_game.qenc t) .nil))
-          (.cons (t := .prod R.σ rStTy) (s, rSt) (.cons (C_game.qenc t) .nil))
-          fun | .zero => rfl | .succ .zero => rfl
-        refine hH.bind fun vr v hEq => ?_
-        subst hEq
-        exact ih (C_game.rdec t vr.1.1) vr.1.2 vr.2
-  dsimp only [CostedReduction.eval, substQueryRed, CostedReduction.impl, Comp.eval, Expr.eval, env_get_zero]
-  rw [bind_assoc]
-  have hI := substQueryComp_routerSubsumes ℓ Pt C Dh encPt encT lam qep qR B0 j
-    RespSimOk qImpl hQuery envId1 rInit R.init (.cons x .nil) (.cons x .nil)
-    fun | .zero => rfl
-  refine hI.bind fun vr v hEq => ?_
-  subst hEq
-  simp only [pure_bind]
-  refine (hSim (adv vr.1.1) vr.1.2 vr.2).bind fun bs' bs hBs => ?_
-  rcases hBs with ⟨hB, hS⟩
-  have hF := substQueryComp_routerSubsumes ℓ Pt C Dh encPt encT lam qep qR B0 j
-    RespSimOk qImpl hQuery envFst2 (.snd (.var .zero)) R.finish
-    (.cons bs.2 (.cons bs.1 .nil))
-    (.cons (t := .prod R.σ rStTy) bs'.2 (.cons bs'.1 .nil))
-    fun | .zero => hS | .succ .zero => hB
-  exact hF.bind_pure_l fun _ _ hOut => hOut
+        dsimp only [sim, qImplRouterImpl]
+        rw [stateT_run_lift, bind_assoc]
+        simp only [pure_bind]
+        exact .coin_l n _ _ fun u => .coin_r _ n _ u (ih u rSt)
+      | inr sq =>
+        rcases sq with ⟨sIdx, fq⟩
+        have hRrInv : ∀ (o : Option (CryptoGames.FSAEAD.ReceiveResult (LibsignalMsgPublicPart × Plain ℓ))),
+            Option.map (ReductionDsl.fsRrDec (msgT := .prod lpubT PlainT)
+              fun pm => (ReductionDsl.lpubOfV (ℓ := ℓ) (Pt := Pt) pm.1, pm.2))
+              (Option.map (ReductionDsl.fsRrEnc (msgT := .prod lpubT PlainT)
+                fun pm => (ReductionDsl.lpubV (ℓ := ℓ) (Pt := Pt) pm.1, pm.2)) o) = o := by
+          intro o; rcases o with _ | (_ | ⟨i, _ | ⟨p, m⟩⟩) <;>
+            simp [ReductionDsl.fsRrEnc, ReductionDsl.fsRrDec,
+              Computational.Proofs.ReductionDsl.FsAtomicMacros.lpubOfV_lpubV]
+        by_cases hs : sIdx = j
+        · subst hs
+          rcases fq with (((((⟨hdr, pub, m⟩ | ⟨hdr, ⟨pub0, m0⟩, ⟨pub1, m1⟩⟩) | ⟨⟩) | ⟨⟩) | ⟨hdr, c⟩) | ⟨hdr, c⟩)
+          · dsimp only [sim, qImplRouterImpl, StateT.run_mk]
+            erw [(hQuery .tr sIdx (hdr, (ReductionDsl.lpubV pub, m)) rSt).1 rfl]
+            dsimp only [fsaeadHeaderIface, toFsTag]
+            simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+            rw [Computational.Proofs.ReductionDsl.FsAtomicMacros.lpubOfV_lpubV]
+            refine .sess_eq _ _ _ fun r => ?_
+            have hr : Option.map (ReductionDsl.lctOfV (ℓ := ℓ) (Pt := Pt))
+                (Option.map (ReductionDsl.lctV (ℓ := ℓ) (Pt := Pt)) r) = r := by
+              cases r <;> simp [lctOfV_lctV]
+            simpa [Prod.map, hr] using ih r rSt
+          · dsimp only [sim, qImplRouterImpl, StateT.run_mk]
+            erw [(hQuery .ch sIdx (hdr, ((ReductionDsl.lpubV pub0, m0), (ReductionDsl.lpubV pub1, m1))) rSt).1 rfl]
+            dsimp only [fsaeadHeaderIface, toFsTag]
+            simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+            rw [Computational.Proofs.ReductionDsl.FsAtomicMacros.lpubOfV_lpubV,
+              Computational.Proofs.ReductionDsl.FsAtomicMacros.lpubOfV_lpubV]
+            refine .sess_eq _ _ _ fun r => ?_
+            have hr : Option.map (ReductionDsl.lctOfV (ℓ := ℓ) (Pt := Pt))
+                (Option.map (ReductionDsl.lctV (ℓ := ℓ) (Pt := Pt)) r) = r := by
+              cases r <;> simp [lctOfV_lctV]
+            simpa [Prod.map, hr] using ih r rSt
+          · dsimp only [sim, qImplRouterImpl, StateT.run_mk]
+            erw [(hQuery .cs sIdx () rSt).1 rfl]
+            dsimp only [fsaeadHeaderIface, toFsTag]
+            simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+            refine .sess_eq _ _ _ fun r => ?_
+            have hr : Option.map (ReductionDsl.fsSendStOfV (ℓ := ℓ) (Pt := Pt))
+                (Option.map (ReductionDsl.fsSendStV (ℓ := ℓ) (Pt := Pt)) r) = r := by
+              cases r <;> simp [fsSendStOfV_fsSendStV]
+            simpa [Prod.map, hr] using ih r rSt
+          · dsimp only [sim, qImplRouterImpl, StateT.run_mk]
+            erw [(hQuery .cr sIdx () rSt).1 rfl]
+            dsimp only [fsaeadHeaderIface, toFsTag]
+            simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+            refine .sess_eq _ _ _ fun r => ?_
+            have hr : Option.map (Prod.map (ReductionDsl.fsSendStOfV (ℓ := ℓ) (Pt := Pt))
+                  (ReductionDsl.fsRecvStOfV (ℓ := ℓ) (Pt := Pt)))
+                (Option.map (fun p => (ReductionDsl.fsSendStV (ℓ := ℓ) (Pt := Pt) p.1,
+                  ReductionDsl.fsRecvStV (ℓ := ℓ) (Pt := Pt) p.2)) r) = r := by
+              rcases r with _ | ⟨ss, rs⟩ <;> simp [fsSendStOfV_fsSendStV, fsRecvStOfV_fsRecvStV]
+            simpa [Prod.map, hr] using ih r rSt
+          · dsimp only [sim, qImplRouterImpl, StateT.run_mk]
+            erw [(hQuery .dl sIdx (hdr, ReductionDsl.lctV c) rSt).1 rfl]
+            dsimp only [fsaeadHeaderIface, toFsTag]
+            simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+            rw [lctOfV_lctV]
+            refine .sess_eq _ _ _ fun r => ?_
+            simpa [Prod.map, hRrInv r] using ih r rSt
+          · dsimp only [sim, qImplRouterImpl, StateT.run_mk]
+            erw [(hQuery .ij sIdx (hdr, ReductionDsl.lctV c) rSt).1 rfl]
+            dsimp only [fsaeadHeaderIface, toFsTag]
+            simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+            rw [lctOfV_lctV]
+            refine .sess_eq _ _ _ fun r => ?_
+            simpa [Prod.map, hRrInv r] using ih r rSt
+        · rcases fq with (((((⟨hdr, pub, m⟩ | ⟨hdr, ⟨pub0, m0⟩, ⟨pub1, m1⟩⟩) | ⟨⟩) | ⟨⟩) | ⟨hdr, c⟩) | ⟨hdr, c⟩)
+          · obtain ⟨hc, hok⟩ := (hQuery .tr sIdx (hdr, (ReductionDsl.lpubV pub, m)) rSt).2 hs
+            dsimp only [sim, qImplRouterImpl, StateT.run_mk]
+            exact hCoinBind hc fun v hv => .sess_ne sIdx hs _ _
+              (by have hr := hok v hv; dsimp only [fsEncQuery_qsub, fsInvDec, toFsTag] at hr
+                  rwa [Computational.Proofs.ReductionDsl.FsAtomicMacros.lpubOfV_lpubV] at hr) _ _ (ih _ v.2)
+          · obtain ⟨hc, hok⟩ := (hQuery .ch sIdx (hdr, ((ReductionDsl.lpubV pub0, m0), (ReductionDsl.lpubV pub1, m1))) rSt).2 hs
+            dsimp only [sim, qImplRouterImpl, StateT.run_mk]
+            exact hCoinBind hc fun v hv => .sess_ne sIdx hs _ _
+              (by have hr := hok v hv; dsimp only [fsEncQuery_qsub, fsInvDec, toFsTag] at hr
+                  rwa [Computational.Proofs.ReductionDsl.FsAtomicMacros.lpubOfV_lpubV,
+                    Computational.Proofs.ReductionDsl.FsAtomicMacros.lpubOfV_lpubV] at hr) _ _ (ih _ v.2)
+          · obtain ⟨hc, hok⟩ := (hQuery .cs sIdx () rSt).2 hs
+            dsimp only [sim, qImplRouterImpl, StateT.run_mk]
+            exact hCoinBind hc fun v hv => .sess_ne sIdx hs _ _
+              (by simpa [fsEncQuery_qsub, fsInvDec, toFsTag] using hok v hv) _ _ (ih _ v.2)
+          · obtain ⟨hc, hok⟩ := (hQuery .cr sIdx () rSt).2 hs
+            dsimp only [sim, qImplRouterImpl, StateT.run_mk]
+            exact hCoinBind hc fun v hv => .sess_ne sIdx hs _ _
+              (by have hr := hok v hv; dsimp only [fsEncQuery_qsub, fsInvDec, toFsTag] at hr
+                  rcases v with ⟨_ | ⟨a, b⟩, r⟩ <;> exact hr) _ _ (ih _ v.2)
+          · obtain ⟨hc, hok⟩ := (hQuery .dl sIdx (hdr, ReductionDsl.lctV c) rSt).2 hs
+            dsimp only [sim, qImplRouterImpl, StateT.run_mk]
+            exact hCoinBind hc fun v hv => .sess_ne sIdx hs _ _
+              (by have hr := hok v hv; dsimp only [fsEncQuery_qsub, fsInvDec, toFsTag] at hr
+                  rwa [lctOfV_lctV] at hr) _ _ (ih _ v.2)
+          · obtain ⟨hc, hok⟩ := (hQuery .ij sIdx (hdr, ReductionDsl.lctV c) rSt).2 hs
+            dsimp only [sim, qImplRouterImpl, StateT.run_mk]
+            exact hCoinBind hc fun v hv => .sess_ne sIdx hs _ _
+              (by have hr := hok v hv; dsimp only [fsEncQuery_qsub, fsInvDec, toFsTag] at hr
+                  rwa [lctOfV_lctV] at hr) _ _ (ih _ v.2)
+  rw [map_eq_bind_pure_comp]
+  have h1 := hSim (R.eval adv x) (rInit.eval (.cons x .nil))
+  have hBindPure : ∀ {α β : Type} {Rel : α → β → Prop} {oa₁ : OracleComp _ α} {oa₂ : OracleComp _ β},
+      RouterSubsumesR j RespSimOk Rel oa₁ oa₂ →
+      ∀ {γ : Type} (f : α → γ) {Rel' : γ → β → Prop},
+      (∀ a b, Rel a b → Rel' (f a) b) →
+      RouterSubsumesR j RespSimOk Rel' (oa₁ >>= fun a => pure (f a)) oa₂ := by
+    intro α β Rel oa₁ oa₂ h
+    induction h with
+    | ret hab => intro γ f Rel' hf; simp only [pure_bind]; exact .ret (hf _ _ hab)
+    | coin_l n _ _ _ ih => intro γ f Rel' hf; rw [bind_assoc]; exact .coin_l n _ _ fun u => ih u f hf
+    | coin_r _ n _ u _ ih => intro γ f Rel' hf; exact .coin_r _ n _ u (ih f hf)
+    | sess_eq q _ _ _ ih => intro γ f Rel' hf; rw [bind_assoc]; exact .sess_eq q _ _ fun r => ih r f hf
+    | sess_ne s hs q r hr _ _ _ ih => intro γ f Rel' hf; exact .sess_ne s hs q r hr _ _ (ih f hf)
+  exact hBindPure h1 Prod.fst fun _ _ h => h
 
 private theorem routerQueryMacro_hQuery_true (stage la : Bool) (j _qep qR _B0 : ℕ)
     (g : FSHdrTag) (s : ℕ) (payload : ((IfaceF).dom (toFsTag g)).denote)
@@ -2477,93 +1585,6 @@ private theorem signalEncodeSerOnlyExpr_len_le
     exact (Nat.min_le_right _ _).trans hraw
   exact hlet _ _ (opSym_signalMsgEncode_len_le ℓ Pt C encT _ ρ)
 
-private def evalEnvMapQ {S : Sig} {O : Ops S} {Δ : List (Ty S)} :
-    {Γ : List (Ty S)} → (∀ ⦃u⦄, Var Γ u → Expr O Δ u) → Env Δ → Env Γ
-  | [], _, _ => .nil
-  | _ :: _, envMap, ρ₂ =>
-    .cons ((envMap .zero).eval ρ₂) (evalEnvMapQ (fun _ v => envMap (.succ v)) ρ₂)
-
-private theorem get_evalEnvMapQ {S : Sig} {O : Ops S} {Δ : List (Ty S)} :
-    ∀ {Γ : List (Ty S)} (envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u) (ρ₂ : Env Δ)
-      {u : Ty S} (v : Var Γ u),
-      (evalEnvMapQ envMap ρ₂).get v = (envMap v).eval ρ₂
-  | _ :: _, _, _, _, .zero => rfl
-  | _ :: _, envMap, ρ₂, _, .succ v => get_evalEnvMapQ (fun _ w => envMap (.succ w)) ρ₂ v
-
-private theorem substExpr_eval_any {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)} {t : Ty S}
-    (envMap : ∀ ⦃u⦄, Var Γ u → Expr O Δ u) (e : Expr O Γ t) (ρ₂ : Env Δ) :
-    (substExpr envMap e).eval ρ₂ = e.eval (evalEnvMapQ envMap ρ₂) :=
-  substExpr_eval_qsub envMap e (evalEnvMapQ envMap ρ₂) ρ₂ fun v => (get_evalEnvMapQ envMap ρ₂ v).symm
-
-private def evalRenEnvQ {S : Sig} {Δ : List (Ty S)} :
-    {Γ : List (Ty S)} → (∀ ⦃u⦄, Var Γ u → Var Δ u) → Env Δ → Env Γ
-  | [], _, _ => .nil
-  | _ :: _, ren, ρ₂ => .cons (ρ₂.get (ren .zero)) (evalRenEnvQ (fun _ v => ren (.succ v)) ρ₂)
-
-private theorem get_evalRenEnvQ {S : Sig} {Δ : List (Ty S)} :
-    ∀ {Γ : List (Ty S)} (ren : ∀ ⦃u⦄, Var Γ u → Var Δ u) (ρ₂ : Env Δ)
-      {u : Ty S} (v : Var Γ u),
-      (evalRenEnvQ ren ρ₂).get v = ρ₂.get (ren v)
-  | _ :: _, _, _, _, .zero => rfl
-  | _ :: _, ren, ρ₂, _, .succ v => get_evalRenEnvQ (fun _ w => ren (.succ w)) ρ₂ v
-
-private theorem exprRenameM_eval_any {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)} {t : Ty S}
-    (ren : ∀ ⦃u⦄, Var Γ u → Var Δ u) (e : Expr O Γ t) (ρ₂ : Env Δ) :
-    (e.renameM ren).eval ρ₂ = e.eval (evalRenEnvQ ren ρ₂) :=
-  exprRenameM_eval ren e (evalRenEnvQ ren ρ₂) ρ₂ fun v => (get_evalRenEnvQ ren ρ₂ v).symm
-
-private theorem compRenameM_eval_any {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} {Γ Δ : List (Ty S)} {t : Ty S}
-    (ren : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t) (ρ₂ : Env Δ) :
-    (c.renameM ren).eval ρ₂ = c.eval (evalRenEnvQ ren ρ₂) :=
-  compRenameM_eval ren c (evalRenEnvQ ren ρ₂) ρ₂ fun v => (get_evalRenEnvQ ren ρ₂ v).symm
-
-omit [SampleableType Pt] in
-private theorem liftFsExpr_eval_qsub {Γ : List (Ty SigA)} {t : Ty SigA}
-    (e : Expr (atomicFsOps ℓ Pt C encT) Γ t) (ρ : Env Γ) :
-    (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam) e).eval ρ = e.eval ρ := by
-  induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => rfl
-  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
-  | and _ _ iha ihb | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
-  | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
-    simp [liftFsExpr, Expr.eval, iha ρ, ihb ρ]
-  | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
-  | inl _ iha | inr _ iha | some _ iha | len _ iha | tconst _ iha =>
-    simp [liftFsExpr, Expr.eval, iha ρ]
-  | op o a iha =>
-    change (atomicFsOps ℓ Pt C encT).eval o ((liftFsExpr a).eval ρ) =
-      (atomicFsOps ℓ Pt C encT).eval o (a.eval ρ)
-    rw [iha ρ]
-  | tset _ _ _ ihm ihi iha =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihm ρ, ihi ρ, iha ρ]
-  | ite _ _ _ ihc iha ihb =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihc ρ, iha ρ, ihb ρ]
-  | caseOpt e _ _ ihe ihn ihs =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihe ρ]
-    cases e.eval ρ with
-    | none => exact ihn ρ
-    | some x => exact ihs (.cons x ρ)
-  | caseSum e _ _ ihe ihl ihr =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihe ρ]
-    cases e.eval ρ with
-    | inl x => exact ihl (.cons x ρ)
-    | inr y => exact ihr (.cons y ρ)
-  | letE e _ ihe ihb =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihe ρ]; exact ihb (.cons (e.eval ρ) ρ)
-  | findB K l _ ihl ihp =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihl ρ]
-    congr 1; funext x; exact ihp (.cons x ρ)
-  | anyB K l _ ihl ihp =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihl ρ]
-    congr 1; funext x; exact ihp (.cons x ρ)
-  | mapB K l _ ihl ihf =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihl ρ]
-    congr 1; funext x; exact ihf (.cons x ρ)
-  | foldrB K l z _ ihl ihz ihf =>
-    dsimp only [liftFsExpr, Expr.eval]; rw [ihl ρ, ihz ρ]
-    congr 1; funext x; funext acc; exact ihf (.cons x (.cons acc ρ))
-
 private theorem liftFsCoinComp_sampleIdeal_wireCtShort
     {Δ : List (Ty SigA)}
     (ren : ∀ ⦃u⦄, Var [slotAdT (ℓ := ℓ) (Pt := Pt)] u → Var Δ u)
@@ -2581,7 +1602,7 @@ private theorem liftFsCoinComp_sampleIdeal_wireCtShort
   obtain ⟨_, _, hw⟩ := hw
   rw [mem_support_pure_iff] at hw
   subst hw
-  rw [liftFsExpr_eval_qsub, exprRenameM_eval_any]
+  rw [liftFsExpr_eval, expr_renameM_eval]
   dsimp only [WireCtShort, Expr.eval]
   rw [Computational.Proofs.ReductionDsl.FsAtomicOps.exprWkTop1_eval]
   exact signalEncodeSerOnlyExpr_len_le ℓ Pt C encT _
@@ -2614,7 +1635,7 @@ private theorem substQueryComp_sampleIdeal_wireCtShort
   rw [mem_support_pure_iff] at hp
   subst hp
   dsimp only [Expr.eval]
-  rw [substExpr_eval_any, liftFsExpr_eval_qsub, exprRenameM_eval_any]
+  rw [substExpr_eval, liftFsExpr_eval, expr_renameM_eval]
   dsimp only [WireCtShort, Expr.eval]
   rw [Computational.Proofs.ReductionDsl.FsAtomicOps.exprWkTop1_eval]
   exact signalEncodeSerOnlyExpr_len_le ℓ Pt C encT _
@@ -2632,7 +1653,7 @@ private theorem compileSlotEncKE_wireCtShort
         (compilePureExpr (slotSwMacroBundle (Pt := Pt) C ℓ encT idOf)
           (CryptoGames.Ratchet.LibsignalInst.Costed.encKE C clampedProtoSignalCodec ℓ encT idOf 1 mk a m))).eval ρ) := by
   refine Eq.mp (congrArg (WireCtShort ℓ Pt)
-    (liftFsExpr_eval_qsub ℓ Pt C Dh encPt encT lam _ ρ).symm) ?_
+    (liftFsExpr_eval _ ρ).symm) ?_
   dsimp only [CryptoGames.Ratchet.LibsignalInst.Costed.encKE, compilePureExpr,
     slotSwMacroBundle, Computational.Proofs.ReductionDsl.FsAtomicBundles.swOpMacro, Expr.eval]
   exact Eq.mp
@@ -2653,7 +1674,7 @@ private theorem compilePrgAeadEncE_wireCtShort
           (CryptoGames.FSAEAD.Thm5.Costed.aeadEncE
             (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 x))).eval ρ) := by
   refine Eq.mp (congrArg (WireCtShort ℓ Pt)
-    (liftFsExpr_eval_qsub ℓ Pt C Dh encPt encT lam _ ρ).symm) ?_
+    (liftFsExpr_eval _ ρ).symm) ?_
   dsimp only [CryptoGames.FSAEAD.Thm5.Costed.aeadEncE, compilePureExpr,
     prgZeroMacroBundle, Computational.Proofs.ReductionDsl.FsAtomicBundles.hybOpMacro, Expr.eval]
   exact Eq.mp
@@ -2679,7 +1700,7 @@ private theorem compileMultiAeadEncE_wireCtShort
           (compilePureExpr (multiMacroBundle (Pt := Pt) C ℓ encT idOf)
             (CryptoGames.FSAEAD.Thm5.Costed.aeadEncE
               (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 x)))).eval ρ) := by
-  rw [substExpr_eval_any, liftFsExpr_eval_qsub]
+  rw [substExpr_eval, liftFsExpr_eval]
   dsimp only [CryptoGames.FSAEAD.Thm5.Costed.aeadEncE, compilePureExpr,
     multiMacroBundle, Computational.Proofs.ReductionDsl.FsAtomicBundles.hybOpMacro, Expr.eval]
   exact Eq.mp
@@ -2698,7 +1719,7 @@ private theorem slotOtccaImpl_enc_wireCtShort (nf : Bool) (qSim : ℕ)
   obtain ⟨res, hres, hp⟩ := hp
   rw [mem_support_pure_iff] at hp
   subst hp
-  rw [compRenameM_eval_any] at hres
+  rw [comp_renameM_eval] at hres
   dsimp only [CryptoGames.Ratchet.LibsignalInst.Costed.slotSaltEncC,
     compilePureComp, liftNoQuerySlotComp, Comp.eval] at hres
   split_ifs at hres
@@ -2766,8 +1787,8 @@ private theorem mem_support_compRenameM_eval {S : Sig} {O : Ops S} {ι : Type} {
     {I : Iface S T} {Γ Δ : List (Ty S)} {t : Ty S}
     {ren : ∀ ⦃u⦄, Var Γ u → Var Δ u} {c : Comp O I Γ t} {ρ₂ : Env Δ} {x : t.denote}
     (hx : x ∈ support ((c.renameM ren).eval ρ₂)) :
-    x ∈ support (c.eval (evalRenEnvQ ren ρ₂)) := by
-  rwa [compRenameM_eval_any] at hx
+    x ∈ support (c.eval (envRen ren ρ₂)) := by
+  rwa [comp_renameM_eval] at hx
 
 section SlotEncIdxWireShortIrred
 
@@ -3041,7 +2062,7 @@ private theorem runLazyPubSess_tr_wireCtShort {sTy : Ty SigA}
   obtain ⟨_, _, hp⟩ := hp
   rw [pure_bind, mem_support_bind_iff] at hp
   obtain ⟨res, hres, hp⟩ := hp
-  rw [compRenameM_eval_any] at hres
+  rw [comp_renameM_eval] at hres
   rw [mem_support_pure_iff] at hp
   subst hp
   exact htr _ res hres
@@ -3065,7 +2086,7 @@ private theorem runLazyPubSess_ch_wireCtShort {sTy : Ty SigA}
   obtain ⟨_, _, hp⟩ := hp
   rw [pure_bind, mem_support_bind_iff] at hp
   obtain ⟨res, hres, hp⟩ := hp
-  rw [compRenameM_eval_any] at hres
+  rw [comp_renameM_eval] at hres
   rw [mem_support_pure_iff] at hp
   subst hp
   exact hch _ res hres
@@ -3121,7 +2142,7 @@ private theorem routerQueryMacro_hQuery_short (hℓ : ℓ < 10 ^ 6)
         split_ifs at hp <;>
           (obtain ⟨res, hres, hp⟩ := (mem_support_bind_iff _ _ _).mp hp
            obtain rfl := ((mem_support_pure_iff _ _).mp hp).symm
-           rw [compRenameM_eval_any] at hres
+           rw [comp_renameM_eval] at hres
            dsimp only [Expr.eval, Env.get])
         · exact runLazyPubSess_tr_wireCtShort ℓ Pt C Dh encPt encT lam _ _ _ _ _ _ _
             (fun ρ' p' hp' => slotTrStep_wireCtShort ℓ Pt C Dh encPt encT idOf lam false _ _ ρ' hp')
@@ -3134,7 +2155,7 @@ private theorem routerQueryMacro_hQuery_short (hℓ : ℓ < 10 ^ 6)
         split_ifs at hp <;>
           (obtain ⟨res, hres, hp⟩ := (mem_support_bind_iff _ _ _).mp hp
            obtain rfl := ((mem_support_pure_iff _ _).mp hp).symm
-           rw [compRenameM_eval_any] at hres
+           rw [comp_renameM_eval] at hres
            dsimp only [Expr.eval, Env.get])
         · exact runLazyPubSess_tr_wireCtShort ℓ Pt C Dh encPt encT lam _ _ _ _ _ _ _
             (fun ρ' p' hp' => realTrStep_wireCtShort ℓ Pt C Dh encPt encT idOf lam _ _ ρ' hp')
@@ -3167,7 +2188,7 @@ private theorem routerQueryMacro_hQuery_short (hℓ : ℓ < 10 ^ 6)
         split_ifs at hp <;>
           (obtain ⟨res, hres, hp⟩ := (mem_support_bind_iff _ _ _).mp hp
            obtain rfl := ((mem_support_pure_iff _ _).mp hp).symm
-           rw [compRenameM_eval_any] at hres
+           rw [comp_renameM_eval] at hres
            dsimp only [Expr.eval, Env.get])
         · exact runLazyPubSess_ch_wireCtShort ℓ Pt C Dh encPt encT lam _ _ _ _ _ _ _
             (fun ρ' p' hp' => slotChStep_wireCtShort ℓ Pt C Dh encPt encT idOf lam false _ _ ρ' hp')
@@ -3180,7 +2201,7 @@ private theorem routerQueryMacro_hQuery_short (hℓ : ℓ < 10 ^ 6)
         split_ifs at hp <;>
           (obtain ⟨res, hres, hp⟩ := (mem_support_bind_iff _ _ _).mp hp
            obtain rfl := ((mem_support_pure_iff _ _).mp hp).symm
-           rw [compRenameM_eval_any] at hres
+           rw [comp_renameM_eval] at hres
            dsimp only [Expr.eval, Env.get])
         · exact runLazyPubSess_ch_wireCtShort ℓ Pt C Dh encPt encT lam _ _ _ _ _ _ _
             (fun ρ' p' hp' => realChStep_wireCtShort ℓ Pt C Dh encPt encT idOf lam _ _ ρ' hp')

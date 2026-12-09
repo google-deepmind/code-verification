@@ -84,8 +84,7 @@ open Symbolic.Swarm.TRREF.SpqrSemOf (saltToBytes)
 private theorem verifyMacWithAddresses_eq_true_iff_cli (F)
     (m : CryptoGames.LibsignalSession.SignalMessage) (expected : Option (List (BitVec 8)))
     (sender receiver : CryptoGames.LibsignalSession.IdentityKey) (macKey : BitVec 256) :
-    m.verifyMacWithAddresses F expected sender receiver macKey = true ↔
-      m.verifyMac F sender receiver macKey = true ∧
+    m.verifyMacWithAddresses F expected sender receiver macKey = true ↔ m.verifyMac F sender receiver macKey = true ∧
       CryptoGames.LibsignalAead.addressCheckPasses m.addresses expected = true := by
   simp [CryptoGames.LibsignalSession.SignalMessage.verifyMacWithAddresses]
 
@@ -95,39 +94,28 @@ private theorem a2b_tryFrom_serialized_eq {body : HwBytes} {m : SignalMessage}
 
 /-- Extracts the consumed chain seed, `findRecvChain` lookup, ratchet-key byte match, and own-key
 MAC byte equality from a successful chain-step evaluation. -/
-theorem a2b_seedEq_core
-    (interpretation : ExternInterpretation) (hceh : ExternCryptoLawsHold interpretation)
+theorem a2b_seedEq_core (interpretation : ExternInterpretation) (hceh : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (hwf : ProtocolSetupWF r₀) (S : OpaqueSymbolSemantics) (hS : S = compSemOf interpretation r₀)
-    (g : Ghost) (ms : List Move)
-    (hcompat : GhostAndSemMatchSetup interpretation r₀ S g) (hrun : ModelRun r₀ ms)
+    (g : Ghost) (ms : List Move) (hcompat : GhostAndSemMatchSetup interpretation r₀ S g) (hrun : ModelRun r₀ ms)
     (hat : RecvDecStepAt.RecvAtFacts interpretation r₀ S g ms)
     (p : Participant) (stateIdx : Nat) (st : TRState) (c : RecvChain) (t : DY.Bytes)
     (msg : TRSignalMsg) (body : HwBytes) (r : StateAndMessage) (g_rw : RecvWireGhost)
-    (m : SignalMessage) (ci : Nat) (rc : ReceiverChain) (ck : ChainKey)
-    (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
-    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run
-      (runTraceMoves r₀ ms)).1 = some st)
+    (m : SignalMessage) (ci : Nat) (rc : ReceiverChain) (ck : ChainKey) (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
+    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 = some st)
     (hrel : StateRel interpretation S g st (sessionToRecordRec g_rw.sess))
-    (hnd : ((sessionToRecordRec g_rw.sess).current.receiverChains.map
-      ChainRec.senderRatchetKey).Nodup)
-    (hpq : g_rw.sess.state.pqRatchetState = gamma interpretation S g st.spqr)
-    (hks : TRKeyShape interpretation S g st)
-    (hc : st.recv[ci]? = some c)
-    (hrep : t ∈ recvRepresentations interpretation r₀ S g ms body)
-    (hparse : parseTrSignalMsg t = some msg)
-    (hwire : g_rw.wireBytes = wireWhisperTag :: body)
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (hrc : g_rw.sess.state.receiverChains[ci]? = some rc)
+    (hnd : ((sessionToRecordRec g_rw.sess).current.receiverChains.map ChainRec.senderRatchetKey).Nodup)
+    (hpq : g_rw.sess.state.pqRatchetState = gamma interpretation S g st.spqr) (hks : TRKeyShape interpretation S g st)
+    (hc : st.recv[ci]? = some c) (hrep : t ∈ recvRepresentations interpretation r₀ S g ms body)
+    (hparse : parseTrSignalMsg t = some msg) (hwire : g_rw.wireBytes = wireWhisperTag :: body)
+    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m) (hrc : g_rw.sess.state.receiverChains[ci]? = some rc)
     (hrc_key : rc.senderRatchetKey = m.senderRatchetKey) (hck : rc.chainKey = some ck)
-    (hstep_idx : ck.index ≤ m.counter)
-    (hrecv_spqr : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
+    (hstep_idx : ck.index ≤ m.counter) (hrecv_spqr : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
         g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
     (heval : TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
         (Proofs.libsignal.SR.interpW interpretation)
         (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation) g_rw 0#256 =
         some (r.state, r.message)) :
-    ∃ seed_c c', consumeMessageKey c msg.counter = some (seed_c, c') ∧
-      findRecvChain st.recv c.ratchetKey = some c ∧
+    ∃ seed_c c', consumeMessageKey c msg.counter = some (seed_c, c') ∧ findRecvChain st.recv c.ratchetKey = some c ∧
       gamma interpretation S g c.ratchetKey = gamma interpretation S g msg.ratchetKey ∧
       st ∈ availableStates r₀ (runTraceMoves r₀ ms) ∧
       ({ st := st.spqr, msg := msg.pqRatchet } : DY.Spqr.RecvKey.SubF DY.Bytes).pack ∈
@@ -137,10 +125,8 @@ theorem a2b_seedEq_core
           st.peerIk st.myIk msg.wire) =
         gamma interpretation S g msg.mac := by
   have hnodup_rc : (g_rw.sess.state.receiverChains.map ReceiverChain.senderRatchetKey).Nodup := by
-    have hmap : (sessionToRecordRec g_rw.sess).current.receiverChains.map
-          ChainRec.senderRatchetKey =
-        (g_rw.sess.state.receiverChains.map ReceiverChain.senderRatchetKey).map
-          PublicKey.serialize := by
+    have hmap : (sessionToRecordRec g_rw.sess).current.receiverChains.map ChainRec.senderRatchetKey =
+        (g_rw.sess.state.receiverChains.map ReceiverChain.senderRatchetKey).map PublicKey.serialize := by
       dsimp only [sessionToRecordRec, sessionToSessionRec]; rw [List.map_map, List.map_map]; rfl
     exact List.Nodup.of_map PublicKey.serialize (hmap ▸ hnd)
   obtain ⟨role, remIk, ck_adv, ck_next, r_adv, r2, mkGen, st', _hrole, _hVer, hRem, hFind, hNotLt,
@@ -150,13 +136,11 @@ theorem a2b_seedEq_core
   have hst_avail : st ∈ availableStates r₀ (runTraceMoves r₀ ms) :=
     Symbolic.Swarm.CREF.TR.RecvHistStep2.mem_availableStates_of_at? r₀ ms
       (Symbolic.Swarm.CREF.TR.FreshSigma.at?_eq_some_of_getLocalState_some hst)
-  have hRkLens : ∀ c ∈ st.recv, (gamma interpretation S g c.ratchetKey).length = 32 :=
-    hat.lens st hst_avail
+  have hRkLens : ∀ c ∈ st.recv, (gamma interpretation S g c.ratchetKey).length = 32 := hat.lens st hst_avail
   have hst_rci : TrStateRkCkIk r₀ st := trStateRkCkIk_of_getLocalState hrun hst
   have hCkLens : ∀ c ∈ st.recv, (gamma interpretation S g c.chainKey).length = 32 :=
     hst_rci.recv_ck_len interpretation S g hwf hcompat
-  have hNodupSym : (st.recv.map RecvChain.ratchetKey).Nodup :=
-    nodup_ratchetKey_of_stateRel_tr hrel hnd
+  have hNodupSym : (st.recv.map RecvChain.ratchetKey).Nodup := nodup_ratchetKey_of_stateRel_tr hrel hnd
   obtain ⟨ci₀, ch, c₀, mks', seed, c', hch0, hc0, hfind₀, hsrk0, htheir, _hck, _hch_ck,
       hcons₀_bv, hSeedEq, hCntEq, _hc'_rk, _hc'_rIdx, _hR2Eq, _hRel_c, _hMks'⟩ :=
     stateRel_and_consumeMessageKey_of_existing_tr interpretation S g hrel hNodupSym hCkLens
@@ -170,8 +154,7 @@ theorem a2b_seedEq_core
   obtain ⟨c₁, hc₁, _hidx₁, hγ_c₁⟩ := a2b_modelChain_of_binChain hrel hrc hck
   have hc₁_eq : c = c₁ := Option.some.inj (hc.symm.trans hc₁)
   subst hc₁_eq
-  have hcc : c₀ = c :=
-    a2b_recvChain_eq_of_gamma hrel hnd hc₀_mem hc_mem (by rw [hγ_c₀, hγ_c₁, hrc_key])
+  have hcc : c₀ = c := a2b_recvChain_eq_of_gamma hrel hnd hc₀_mem hc_mem (by rw [hγ_c₀, hγ_c₁, hrc_key])
   subst hcc
   have hctr_eq : UInt32.ofBitVec m.counter = msg.counter := UInt32.ext hctr_m.symm
   have hcons : consumeMessageKey c₀ msg.counter = some (seed, c') := by
@@ -191,8 +174,7 @@ theorem a2b_seedEq_core
   obtain ⟨_hrk_sess, _hcks_sess, _hdhs_sess, hloc_ser, ⟨rem0, hrem0, hrem_ser⟩, _hrc_sess⟩ :=
     stateRel_sessionToRecordRec_extract_TR interpretation S g st g_rw.sess hrel
   rw [hRem] at hrem0; injection hrem0 with hrem_eq; subst hrem_eq
-  have hpeer_ser : remIk.serialize = gamma interpretation S g st.peerIk :=
-    hrem_ser.trans hks.peerIk_ser
+  have hpeer_ser : remIk.serialize = gamma interpretation S g st.peerIk := hrem_ser.trans hks.peerIk_ser
   have hmy_ser : g_rw.sess.state.localIdentity.serialize = gamma interpretation S g st.myIk :=
     hloc_ser.trans hks.myIk_ser
   have hm_ser : m.serialized = body := a2b_tryFrom_serialized_eq htry
@@ -209,8 +191,7 @@ theorem a2b_seedEq_core
       msg.wire remIk g_rw.sess.state.localIdentity
       ((mkGen.generateKeys (cryptoOf' interpretation).F pqrKey).macKey)
       hkey_mk hpeer_ser hmy_ser (body.take (body.length - 8)) hwire_t.symm
-  exact ⟨seed, c', hcons, hfind₀, hγ_c₀.trans hrk_m.symm, hst_avail, hk_own,
-    hMacBytes.symm.trans hmac_t.symm⟩
+  exact ⟨seed, c', hcons, hfind₀, hγ_c₀.trans hrk_m.symm, hst_avail, hk_own, hMacBytes.symm.trans hmac_t.symm⟩
 
 /-- Discharges `A2bSkStepSeedEq` from `A2bCrossSeedExcl`, `A2bSeedShapeEqRes`, and
 `A2bSeedRkAliasRes`. -/
@@ -219,10 +200,8 @@ theorem a2b_skStepSeedEq_of_shapeRes
     (r₀ : ProtocolSetup) (hwf : ProtocolSetupWF r₀) (S : OpaqueSymbolSemantics) (hS : S = compSemOf interpretation r₀)
     (g : Ghost) (ms : List Move) (acc : List MachineEvent)
     (hcompat : GhostAndSemMatchSetup interpretation r₀ S g) (hrun : ModelRun r₀ ms)
-    (hat : RecvDecStepAt.RecvAtFacts interpretation r₀ S g ms)
-    (hX : A2bCrossSeedExcl interpretation r₀ S g ms acc)
-    (hA : A2bSeedShapeEqRes interpretation r₀ S g ms acc)
-    (hB : A2bSeedRkAliasRes interpretation r₀ S g ms acc) :
+    (hat : RecvDecStepAt.RecvAtFacts interpretation r₀ S g ms) (hX : A2bCrossSeedExcl interpretation r₀ S g ms acc)
+    (hA : A2bSeedShapeEqRes interpretation r₀ S g ms acc) (hB : A2bSeedRkAliasRes interpretation r₀ S g ms acc) :
     A2bSkStepSeedEq interpretation r₀ S g ms acc := by
   intro p stateIdx st c t msg skIdx rIdx_s srcIdx seed_s pqSalt body r g_rw m ci rc ck
     hst hcur hrel hc hrep hparse hnc hsk hmac_eq hfind_s hwire htry hrc hrc_key hck hstep_idx heval
@@ -236,8 +215,7 @@ theorem a2b_skStepSeedEq_of_shapeRes
   · exact a2b_seedEq_of_shapeRes interpretation r₀ S g ms acc hrun hA hB p stateIdx st c c' t msg
       skIdx rIdx_s srcIdx seed_s seed_c pqSalt body _ hst hcur hrel hnd hver
       (List.mem_of_getElem? hc) hrep hparse hnc hsk hmac_eq hγrk hcons hγ
-  · exact (hnc (hX t ⟨msg, hparse, hver, seed_s, a2b_mem_skippedSeedsFor hsk, pqSalt, st,
-      hst_avail, hfind_s, hmac_eq,
+  · exact (hnc (hX t ⟨msg, hparse, hver, seed_s, a2b_mem_skippedSeedsFor hsk, pqSalt, st, hst_avail, hfind_s, hmac_eq,
       st, hst_avail, c, List.mem_of_getElem? hc, seed_c, c', hγrk, hcons, hγ, _, hk_own,
       hmacγ⟩)).elim
 

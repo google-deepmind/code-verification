@@ -26,6 +26,7 @@ import Symbolic.Proofs.Swarm.COMPOSED.CompHsClass
 import Symbolic.Proofs.Swarm.COMPOSED.CompInv
 import Symbolic.Proofs.Swarm.COMPOSED.CompPresPQXDH
 import Symbolic.Proofs.Swarm.COMPOSED.CompPubInv
+import Symbolic.Proofs.DyWP.CompStepWP
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.G1.CanonLocal
 import Symbolic.Proofs.Swarm.CREF.TR.G1.HonestSpineRk
@@ -173,15 +174,13 @@ theorem ikm_eq_of_peel {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g
 /-- Shape-equal sending and receiving seeds of available states are equal, given injectivity of the
 peel-reached `DhHole` pairs and `KemCanonPeel` on the logged IKMs. -/
 theorem seed_eq_of_holes (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (g : Ghost) (ms : List Move) {st_s st₀ : TRState}
-    (hst_s : st_s ∈ availableStates r (runTraceMoves r ms))
+    (g : Ghost) (ms : List Move) {st_s st₀ : TRState} (hst_s : st_s ∈ availableStates r (runTraceMoves r ms))
     (hst₀ : st₀ ∈ availableStates r (runTraceMoves r ms)) {msg₀ : TRSignalMsg} {mkSeed : DY.Bytes}
     (hseed : recvSeed st₀ msg₀ = some mkSeed)
     (hhole : ∀ d₁ d₂ : DY.Bytes, Peel (kdfCk st_s.cks).2 mkSeed d₁ d₂ → DhHole d₁ → DhHole d₂ →
       (gamma' interpretation S g d₁).shape = (gamma' interpretation S g d₂).shape → d₁ = d₂)
     (hkem : KemCanonPeel interpretation S g (LoggedIkmR (runTraceMoves r ms)) (kdfCk st_s.cks).2 mkSeed)
-    (hshape : (gamma' interpretation S g (kdfCk st_s.cks).2).shape =
-      (gamma' interpretation S g mkSeed).shape) :
+    (hshape : (gamma' interpretation S g (kdfCk st_s.cks).2).shape = (gamma' interpretation S g mkSeed).shape) :
     (kdfCk st_s.cks).2 = mkSeed :=
   seed_eq_of_shape_eq_peel interpretation r S g ms hst_s hst₀ hseed hhole
     (ikm_eq_of_peel (fun _ _ h => ikmH_of_loggedIkmR h) hhole hkem) hshape
@@ -221,16 +220,14 @@ theorem kemSS_alice_bob_eq_of_shape_eq (i : ExternInterpretation) (S : OpaqueSym
     {u : Nat} {a₁ b₁ : Participant} {ikA₁ ikB₁ spk₁ pq₁ : DY.Bytes} {opk₁ : Option DY.Bytes}
     {ek₁ ct₁ : DY.Bytes} {keys₁ : HandshakeKeys}
     (hev₁ : T.EventLoggedAt (PQXDHEvent.AliceDone a₁ b₁ ikA₁ ikB₁ spk₁ pq₁ opk₁ ek₁ ct₁ keys₁) (u + 5))
-    {pq₂ e₂ ct₂ : DY.Bytes} (hct₂Ak : ct₂.AttackerKnows T)
-    (hct₂ : ct₂ = (DY.PQKem.kemEncap pq₂ e₂).1)
+    {pq₂ e₂ ct₂ : DY.Bytes} (hct₂Ak : ct₂.AttackerKnows T) (hct₂ : ct₂ = (DY.PQKem.kemEncap pq₂ e₂).1)
     (hsh : (gamma' i S g (DY.PQKem.kemEncap pq₁ (randTerm (u + 1) 32)).2).shape =
       (gamma' i S g (DY.PQKem.kemEncap pq₂ e₂).2).shape) :
     pq₁ = pq₂ ∧ e₂ = randTerm (u + 1) 32 ∧
       (DY.PQKem.kemEncap pq₁ (randTerm (u + 1) 32)).2 = (DY.PQKem.kemEncap pq₂ e₂).2 := by
   have hlen : (gamma i S g (randTerm (u + 1) 32)).length = 32 :=
     hKem32 u a₁ b₁ ikA₁ ikB₁ spk₁ pq₁ opk₁ ek₁ ct₁ keys₁ hev₁
-  obtain ⟨pk', e', hencEq, _, _, heSh⟩ :=
-    Stage1Kyber.eq_kemSS_of_shape_eq_kemSS_len32 i S g hlen hsh.symm
+  obtain ⟨pk', e', hencEq, _, _, heSh⟩ := Stage1Kyber.eq_kemSS_of_shape_eq_kemSS_len32 i S g hlen hsh.symm
   obtain ⟨_, rfl⟩ := Stage1Kyber.kemEncap_snd_inj hencEq
   have heEq : e₂ = randTerm (u + 1) 32 := (eq_randTerm32_of_shape_eq i S g (u + 1) heSh.symm).symm
   subst heEq
@@ -272,8 +269,7 @@ theorem pqxdhIkm_kemLeaf_eq (i : ExternInterpretation) (S : OpaqueSymbolSemantic
     cases d₂ with
     | none => exact h4
     | some v₂ =>
-      exact False.elim (ShapeModKem.shape_kemLeaf_ne_concat i S g hk₁
-        (congrArg (fun z => (gamma' i S g z).shape) h4))
+      exact False.elim (ShapeModKem.shape_kemLeaf_ne_concat i S g hk₁ (congrArg (fun z => (gamma' i S g z).shape) h4))
   | some v₁ =>
     cases d₂ with
     | none =>
@@ -294,8 +290,7 @@ private theorem pqxdhKdf_rk_inj_hsl {m₁ m₂ : DY.Bytes}
     (h : (DY.Libsignal.PQXDH.pqxdhKdf m₁).rk = (DY.Libsignal.PQXDH.pqxdhKdf m₂).rk) : m₁ = m₂ := by
   unfold DY.Libsignal.PQXDH.pqxdhKdf at h
   dsimp only at h
-  exact (Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective
-    (Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective h).1).2
+  exact (Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective (Symbolic.Swarm.CREF.TR.G1.kdfExtract_injective h).1).2
 
 private theorem aliceBob_kemCanon_step (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {T : ExecTrace} (hT : ReachableTrace T) (hKem32 : AliceKemLen32 i S g T)
@@ -307,16 +302,13 @@ private theorem aliceBob_kemCanon_step (i : ExternInterpretation) (S : OpaqueSym
     {a b e : DY.Bytes} {d : Option DY.Bytes} {ssA ssB : DY.Bytes}
     (hevA : T.EventLoggedAt (PQXDHEvent.AliceDone a₁ b₁ ikA₁ ikB₁ spk₁ pq₁ opk₁ ek₁ ct₁ keys₁) j₁)
     (hevB : T.EventLoggedAt (PQXDHEvent.BobDone b₂ a₂ ikB₂ ikA₂ spk₂ pq₂ opk₂ ek₂ ct₂ keys₂) j₂)
-    (hdA : CtKeysIkm ct₁ keys₁ (pqxdhIkm a b e d ssA))
-    (hdB : CtKeysIkm ct₂ keys₂ (pqxdhIkm a b e d ssB))
+    (hdA : CtKeysIkm ct₁ keys₁ (pqxdhIkm a b e d ssA)) (hdB : CtKeysIkm ct₂ keys₂ (pqxdhIkm a b e d ssB))
     (hkA : ShapeModKem.KemLeaf ssA) (hkB : ShapeModKem.KemLeaf ssB)
     (hsh : (gamma' i S g ssA).shape = (gamma' i S g ssB).shape) :
     ssA = ssB := by
   have hinv := spqrInv_of_reachable _ hT
-  obtain ⟨u, sA, rfl, _, _, _, _, hag, _⟩ :=
-    hinv.aliceDone a₁ b₁ ikA₁ ikB₁ spk₁ pq₁ opk₁ ek₁ ct₁ keys₁ j₁ hevA
-  have hkeysA' : ∃ (a₂ b₂ e₂ : DY.Bytes) (d₂ : Option DY.Bytes),
-      keys₁ = DY.Libsignal.PQXDH.pqxdhKdf
+  obtain ⟨u, sA, rfl, _, _, _, _, hag, _⟩ := hinv.aliceDone a₁ b₁ ikA₁ ikB₁ spk₁ pq₁ opk₁ ek₁ ct₁ keys₁ j₁ hevA
+  have hkeysA' : ∃ (a₂ b₂ e₂ : DY.Bytes) (d₂ : Option DY.Bytes), keys₁ = DY.Libsignal.PQXDH.pqxdhKdf
         (pqxdhIkm a₂ b₂ e₂ d₂ (DY.PQKem.kemEncap pq₁ (randTerm (u + 1) 32)).2) := by
     change (ct₁, keys₁) = DY.Libsignal.PQXDH.aliceAgreement sA (randTerm u 32) ikB₁ spk₁ pq₁ opk₁
       (randTerm (u + 1) 32) at hag
@@ -332,14 +324,11 @@ private theorem aliceBob_kemCanon_step (i : ExternInterpretation) (S : OpaqueSym
       (pqxdhKdf_rk_inj_hsl (congrArg HandshakeKeys.rk (hkeysA.symm.trans hkeysA')))
   obtain ⟨ss₀, d1₂, d2₂, d3₂, d4₂, hkemB, hikmB, _, _⟩ := hdB
   rcases hkemB with ⟨pk₂, e₂', hct₂, rfl⟩ | ⟨sk₂, rfl⟩
-  · have hssB : ssB = (DY.PQKem.kemEncap pk₂ e₂').2 :=
-      pqxdhIkm_kemLeaf_eq i S g hkB (.inl ⟨pk₂, e₂', rfl⟩) hikmB
-    have hct₂Ak : ct₂.AttackerKnows T :=
-      (bobDone_ct_pqpk_attackerKnows_of_reachable hT hevB).1
+  · have hssB : ssB = (DY.PQKem.kemEncap pk₂ e₂').2 := pqxdhIkm_kemLeaf_eq i S g hkB (.inl ⟨pk₂, e₂', rfl⟩) hikmB
+    have hct₂Ak : ct₂.AttackerKnows T := (bobDone_ct_pqpk_attackerKnows_of_reachable hT hevB).1
     rw [hssA, hssB] at hsh ⊢
     exact (kemSS_alice_bob_eq_of_shape_eq i S g hT hKem32 hevA hct₂Ak hct₂ hsh).2.2
-  · have hssB : ssB = DY.PQKem.kemRejKey sk₂ ct₂ :=
-      pqxdhIkm_kemLeaf_eq i S g hkB (.inr ⟨sk₂, ct₂, rfl⟩) hikmB
+  · have hssB : ssB = DY.PQKem.kemRejKey sk₂ ct₂ := pqxdhIkm_kemLeaf_eq i S g hkB (.inr ⟨sk₂, ct₂, rfl⟩) hikmB
     rw [hssA, hssB] at hsh
     have hlen : (gamma i S g (randTerm (u + 1) 32)).length = 32 :=
       hKem32 u a₁ b₁ ikA₁ ikB₁ spk₁ pq₁ opk₁ ek₁ ct₁ keys₁ hevA
@@ -351,8 +340,7 @@ private theorem aliceBob_kemCanon_step (i : ExternInterpretation) (S : OpaqueSym
 /-- `KemCanonPeel` holds on `LoggedIkmR T` for any reachable trace `T` satisfying
 `AliceKemLen32 i S g T`. -/
 theorem kemCanonPeel_of_aliceKemLen32 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {T : ExecTrace} (hT : ReachableTrace T) (hKem32 : AliceKemLen32 i S g T)
-    (u₀ v₀ : DY.Bytes) :
+    {T : ExecTrace} (hT : ReachableTrace T) (hKem32 : AliceKemLen32 i S g T) (u₀ v₀ : DY.Bytes) :
     SkelLocal.KemCanonPeel i S g (LoggedIkmR T) u₀ v₀ := by
   intro c c' a b e d ss₁ ss₂ _ hB₁ hB₂ hxor hsh hk₁ hk₂
   obtain ⟨ev₁, hlog₁, hd₁⟩ := hB₁
@@ -385,382 +373,20 @@ open DY.Libsignal.TripleRatchet (SessionInfo KeyComponent KeyDir kdfCk kdfRk cre
   exposeSkipped parseTrSignalMsg guardTrace spqrA2B TREvent TRState TRSignalMsg)
 open DY.Libsignal.PQXDH (serializedIk)
 
-private def NoAliceDone {α : Type} (f : Traceful α) : Prop :=
-  ∀ tr ev idx, isAliceDone ev = true → ((f.run tr).2.val).EventLoggedAt ev idx →
-    tr.EventLoggedAt ev idx
+private def NoNewAliceDone (tr₀ tr : ExecTrace) : Prop :=
+  ∀ ev idx, isAliceDone ev = true → tr.EventLoggedAt ev idx → tr₀.EventLoggedAt ev idx
 
-private theorem NoAliceDone.pure {α : Type} (x : α) : NoAliceDone (Pure.pure x) := by
-  intro _ _ _ _ h
-  rw [DY.Traceful.run_eq_1] at h
-  exact h
+private theorem noNewAD_other {E : Type} [ExecTraceTypes.Has E] {tr₀ tr : ExecTrace} {e : E}
+    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
+      Option (ProtocolEvent.ExecEntryT PQXDHEvent)) = none)
+    (h : NoNewAliceDone tr₀ tr) : NoNewAliceDone tr₀ (tr.append e) :=
+  fun ev idx had hev => h ev idx had (eventLoggedAt_append_other hev hnone)
 
-private theorem NoAliceDone.failure {α : Type} : NoAliceDone (Alternative.failure : Traceful α) := by
-  intro _ _ _ _ h
-  rw [DY.Traceful.run_failure] at h
-  exact h
-
-private theorem NoAliceDone.bind {α β : Type} {f : Traceful α} {g : α → Traceful β}
-    (hf : NoAliceDone f) (hg : ∀ x, NoAliceDone (g x)) : NoAliceDone (f >>= g) := by
-  intro tr ev idx had h
-  rw [run_bind_snd] at h
-  rcases hrun : (f.run tr).1 with _ | x
-  · rw [hrun] at h; exact hf tr ev idx had h
-  · rw [hrun] at h; exact hf tr ev idx had (hg x _ ev idx had h)
-
-private theorem NoAliceDone.guardP (p : Prop) [Decidable p] : NoAliceDone (_root_.guard p) := by
-  intro tr ev idx had h
-  by_cases hp : p <;> simp [_root_.guard, hp] at h
-  · exact NoAliceDone.pure () tr ev idx had h
-  · exact NoAliceDone.failure tr ev idx had h
-
-private theorem noAliceDone_guardTrace (p : ExecTrace → Bool) :
-    NoAliceDone (guardTrace p) := by
-  intro _ _ _ _ h
-  erw [DY.Traceful.run_mk] at h
-  exact h
-
-private theorem noAliceDone_guardOnTrace (p : ExecTrace → Bool) :
-    NoAliceDone (DY.Libsignal.PQXDH.guardTrace p) := by
-  intro _ _ _ _ h
-  erw [DY.Traceful.run_mk] at h
-  exact h
-
-private theorem noAliceDone_traceLength : NoAliceDone DY.Libsignal.TripleRatchet.traceLength := by
-  intro _ _ _ _ h
-  erw [DY.Traceful.run_mk] at h
-  exact h
-
-private theorem noAliceDone_getEntry (E : Type) [ExecTraceTypes.Has E] (j : Nat) :
-    NoAliceDone (DY.getEntry j : Traceful E) := by
-  intro tr ev idx _ h
-  simp only [DY.getEntry_eq_1] at h; rw [Traceful.run_mk] at h; dsimp only at h
-  cases (tr.at? j : Option E) <;> exact h
-
-private theorem noAliceDone_receiveMessage (j : Nat) : NoAliceDone (DY.Network.receiveMessage j) := by
-  rw [DY.Network.receiveMessage_eq_1]
-  exact NoAliceDone.bind (noAliceDone_getEntry _ j) fun _ => NoAliceDone.pure _
-
-private theorem noAliceDone_receiveSignalMsg (j : Nat) :
-    NoAliceDone (DY.Libsignal.TripleRatchet.receiveSignalMsg j) := by
-  unfold DY.Libsignal.TripleRatchet.receiveSignalMsg
-  refine NoAliceDone.bind (noAliceDone_receiveMessage j) fun raw => ?_
-  cases parseTrSignalMsg raw
-  · exact NoAliceDone.failure
-  · exact NoAliceDone.bind (NoAliceDone.guardP _) fun _ => NoAliceDone.pure _
-
-private theorem noAliceDone_getLocalStateTR (p : Participant) (j : Nat) :
-    NoAliceDone (DY.PersistentLocalState.getLocalState p j : Traceful TRState) := by
-  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
-  exact NoAliceDone.bind (NoAliceDone.bind (noAliceDone_getEntry _ j) fun _ => NoAliceDone.pure _)
-    fun _ => NoAliceDone.bind (NoAliceDone.guardP _) fun _ => NoAliceDone.pure _
-
-private theorem noAliceDone_getLocalStatePQ (p : Participant) (j : Nat) :
-    NoAliceDone (DY.PersistentLocalState.getLocalState p j : Traceful DY.Libsignal.PQXDH.PQXDHState) := by
-  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
-  exact NoAliceDone.bind (NoAliceDone.bind (noAliceDone_getEntry _ j) fun _ => NoAliceDone.pure _)
-    fun _ => NoAliceDone.bind (NoAliceDone.guardP _) fun _ => NoAliceDone.pure _
-
-private theorem noAliceDone_getKey (p : Participant) (j : Nat) (k : DY.Libsignal.PQXDH.KeyKind) :
-    NoAliceDone (DY.Libsignal.PQXDH.getKey p j k) :=
-  NoAliceDone.bind (noAliceDone_getLocalStatePQ p j) fun _ =>
-    NoAliceDone.bind (NoAliceDone.guardP _) fun _ => NoAliceDone.pure _
-
-private theorem noAliceDone_lookupIdentity (p : Participant) (j : Nat) :
-    NoAliceDone (DY.Libsignal.PQXDH.lookupIdentity p j) := by
-  unfold DY.Libsignal.PQXDH.lookupIdentity
-  refine NoAliceDone.bind (noAliceDone_getEntry _ j) fun e => ?_
-  cases e.ev
-  · exact NoAliceDone.bind (NoAliceDone.guardP _) fun _ => NoAliceDone.pure _
-  all_goals exact NoAliceDone.failure
-
-private theorem noAliceDone_genRand (n : Nat) : NoAliceDone (DY.Random.genRand n) := by
-  intro _ _ _ _ h
-  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1] at h
-  exact eventLoggedAt_append_other h rfl
-
-private theorem noAliceDone_sendMessage (m : DY.Bytes) : NoAliceDone (DY.Network.sendMessage m) := by
-  intro _ _ _ _ h
-  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_mk] at h
-  exact eventLoggedAt_append_other h rfl
-
-private theorem noAliceDone_logEventTR (e : TREvent) : NoAliceDone (DY.ProtocolEvent.logEvent e) := by
-  intro _ _ _ _ h
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.mk_eq_1,
-    DY.Traceful.run_eq_1] at h
-  exact eventLoggedAt_append_other h rfl
-
-private theorem noAliceDone_logEventC (e : DY.Libsignal.Composed.ComposedEvent) :
-    NoAliceDone (DY.ProtocolEvent.logEvent e) := by
-  intro _ _ _ _ h
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.mk_eq_1,
-    DY.Traceful.run_eq_1] at h
-  exact eventLoggedAt_append_other h rfl
-
-private theorem noAliceDone_logEventPQ {e : PQXDHEvent} (he : isAliceDone e = false) :
-    NoAliceDone (DY.ProtocolEvent.logEvent e) := by
-  intro tr ev idx had h
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.mk_eq_1,
-    DY.Traceful.run_eq_1] at h
-  rcases eventLoggedAt_append_ev_iff.mp h with ⟨_, h⟩ | ⟨_, rfl⟩
-  · exact h
+private theorem noNewAD_pq {tr₀ tr : ExecTrace} {e : PQXDHEvent} (he : isAliceDone e = false)
+    (h : NoNewAliceDone tr₀ tr) : NoNewAliceDone tr₀ (tr.append (EvE e)) := fun ev idx had hev => by
+  rcases eventLoggedAt_append_ev_iff.mp hev with ⟨_, h'⟩ | ⟨_, rfl⟩
+  · exact h ev idx had h'
   · rw [he] at had; cases had
-
-private theorem noAliceDone_storeTR (p : Participant) (st : TRState) :
-    NoAliceDone (DY.PersistentLocalState.storeLocalState p st) := by
-  intro _ _ _ _ h
-  rw [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk] at h
-  exact eventLoggedAt_append_other h rfl
-
-private theorem noAliceDone_storePQ (p : Participant) (st : DY.Libsignal.PQXDH.PQXDHState) :
-    NoAliceDone (DY.PersistentLocalState.storeLocalState p st) := by
-  intro _ _ _ _ h
-  rw [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk] at h
-  exact eventLoggedAt_append_other h rfl
-
-private theorem noAliceDone_dhRatchetStep (st : TRState) (pk : DY.Bytes) :
-    NoAliceDone (dhRatchetStep st pk) := by
-  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
-  exact NoAliceDone.bind (NoAliceDone.guardP _) fun _ =>
-    NoAliceDone.bind (noAliceDone_genRand 32) fun _ => NoAliceDone.pure _
-
-private theorem noAliceDone_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
-    NoAliceDone (ensureReceiverChain st pk) := by
-  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
-  split
-  · exact NoAliceDone.pure _
-  · exact NoAliceDone.bind (noAliceDone_dhRatchetStep st pk) fun _ => NoAliceDone.pure _
-  · exact NoAliceDone.failure
-
-private theorem noAliceDone_logMessageKeyAndStore (me : Participant) (s : SessionInfo)
-    (dir : KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (rIdx par : Nat) (st : TRState) :
-    NoAliceDone (logMessageKeyAndStore me s dir seed pqSalt n rIdx par st) := by
-  unfold logMessageKeyAndStore
-  exact NoAliceDone.bind (noAliceDone_logEventTR _) fun _ => noAliceDone_storeTR me st
-
-private theorem noAliceDone_logSkippedKeys (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Nat) :
-    ∀ (ck : DY.Bytes) (n : UInt32) (k : Nat), NoAliceDone (logSkippedKeys s pk rIdx src ck n k)
-  | _, _, 0 => by unfold logSkippedKeys; exact NoAliceDone.pure _
-  | ck, n, k + 1 => by
-    unfold logSkippedKeys
-    exact NoAliceDone.bind (noAliceDone_logEventTR _) fun _ =>
-      noAliceDone_logSkippedKeys s pk rIdx src (kdfCk ck).1 (n + 1) k
-
-private theorem noAliceDone_verifyMacAndDecrypt (st : TRState) (msg : TRSignalMsg)
-    (pqSalt seed : DY.Bytes) : NoAliceDone (verifyMacAndDecrypt st msg pqSalt seed) := by
-  unfold verifyMacAndDecrypt
-  refine NoAliceDone.bind (NoAliceDone.guardP _) fun _ => ?_
-  intro tr ev idx _ h
-  erw [DY.Traceful.run_mk] at h
-  cases DY.SymEnc.symDec (DY.Libsignal.TripleRatchet.trMsgKeys pqSalt seed).cipherKey
-    (DY.Libsignal.TripleRatchet.trMsgKeys pqSalt seed).iv msg.ciphertext <;> exact h
-
-private theorem noAliceDone_messageEncrypt (me : Participant) (stateIdx coinsLen pqIdx : Nat) :
-    NoAliceDone (messageEncrypt me stateIdx coinsLen pqIdx) := by
-  unfold messageEncrypt
-  exact NoAliceDone.bind (noAliceDone_getLocalStateTR me stateIdx) fun _ =>
-    NoAliceDone.bind (NoAliceDone.guardP _) fun _ =>
-    NoAliceDone.bind (noAliceDone_genRand 32) fun _ =>
-    NoAliceDone.bind (noAliceDone_genRand coinsLen) fun _ =>
-    NoAliceDone.bind (noAliceDone_sendMessage _) fun _ =>
-    NoAliceDone.bind (noAliceDone_receiveMessage pqIdx) fun _ =>
-    NoAliceDone.bind (noAliceDone_logEventTR _) fun _ =>
-    NoAliceDone.bind (noAliceDone_logMessageKeyAndStore me _ .sender _ _ _ _ _ _) fun _ =>
-    noAliceDone_sendMessage _
-
-private theorem noAliceDone_messageEncryptAbort (me : Participant) (stateIdx : Nat) :
-    NoAliceDone (messageEncryptAbort me stateIdx) := by
-  unfold messageEncryptAbort
-  exact NoAliceDone.bind (noAliceDone_getLocalStateTR me stateIdx) fun _ =>
-    NoAliceDone.bind (noAliceDone_genRand 32) fun _ => NoAliceDone.failure
-
-private theorem noAliceDone_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat)
-    (spqrMsgIdx : UInt32) : NoAliceDone (messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
-  refine NoAliceDone.bind (noAliceDone_getLocalStateTR me stateIdx) fun st₀ =>
-    NoAliceDone.bind (noAliceDone_receiveSignalMsg msgIdx) fun msg =>
-    NoAliceDone.bind (noAliceDone_ensureReceiverChain st₀ msg.ratchetKey) fun ⟨st, c, _⟩ => ?_
-  dsimp only
-  split
-  · split
-    · refine NoAliceDone.bind (noAliceDone_sendMessage _) fun _ =>
-        NoAliceDone.bind (noAliceDone_receiveMessage pqIdx) fun pqSalt =>
-        NoAliceDone.bind (noAliceDone_verifyMacAndDecrypt st msg pqSalt _) fun _ => ?_
-      split
-      · exact NoAliceDone.bind (noAliceDone_logEventTR _) fun _ =>
-          NoAliceDone.bind (noAliceDone_logEventTR _) fun _ =>
-          NoAliceDone.bind (noAliceDone_logSkippedKeys _ _ _ _ _ _ _) fun _ =>
-          NoAliceDone.bind (noAliceDone_logEventTR _) fun _ =>
-          noAliceDone_logMessageKeyAndStore me _ .receiver _ _ _ _ _ _
-      · exact NoAliceDone.bind (noAliceDone_logSkippedKeys _ _ _ _ _ _ _) fun _ =>
-          NoAliceDone.bind (noAliceDone_logEventTR _) fun _ =>
-          noAliceDone_logMessageKeyAndStore me _ .receiver _ _ _ _ _ _
-    · exact NoAliceDone.failure
-  · exact NoAliceDone.failure
-
-private theorem noAliceDone_messageDecryptSkipped (me : Participant)
-    (stateIdx msgIdx skippedKeyEventIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    NoAliceDone (messageDecryptSkipped me stateIdx msgIdx skippedKeyEventIdx pqIdx spqrMsgIdx) := by
-  unfold messageDecryptSkipped
-  refine NoAliceDone.bind (noAliceDone_getLocalStateTR me stateIdx) fun st =>
-    NoAliceDone.bind (noAliceDone_receiveSignalMsg msgIdx) fun msg =>
-    NoAliceDone.bind (noAliceDone_getEntry _ skippedKeyEventIdx) fun _ => ?_
-  split
-  · refine NoAliceDone.bind (NoAliceDone.guardP _) fun _ =>
-      NoAliceDone.bind (noAliceDone_guardTrace _) fun _ => ?_
-    split
-    · exact NoAliceDone.bind (noAliceDone_sendMessage _) fun _ =>
-        NoAliceDone.bind (noAliceDone_receiveMessage pqIdx) fun pqSalt =>
-        NoAliceDone.bind (noAliceDone_verifyMacAndDecrypt st msg pqSalt _) fun _ =>
-        NoAliceDone.bind (noAliceDone_logEventTR _) fun _ =>
-        NoAliceDone.bind (noAliceDone_logEventTR _) fun _ =>
-        noAliceDone_logMessageKeyAndStore me _ .receiver _ _ _ _ _ _
-    · exact NoAliceDone.failure
-  · exact NoAliceDone.failure
-
-private theorem noAliceDone_exposeKey (me : Participant) (stateIdx : Nat) (k : KeyComponent) :
-    NoAliceDone (exposeKey me stateIdx k) := by
-  unfold exposeKey
-  refine NoAliceDone.bind (noAliceDone_getLocalStateTR me stateIdx) fun _ => ?_
-  cases k with
-  | rk => exact NoAliceDone.bind (noAliceDone_logEventTR _) fun _ => noAliceDone_sendMessage _
-  | dhs => exact NoAliceDone.bind (noAliceDone_logEventTR _) fun _ => noAliceDone_sendMessage _
-  | cks => exact NoAliceDone.bind (noAliceDone_logEventTR _) fun _ => noAliceDone_sendMessage _
-  | ckr _ =>
-    dsimp only; split
-    · exact NoAliceDone.bind (noAliceDone_logEventTR _) fun _ => noAliceDone_sendMessage _
-    · exact NoAliceDone.failure
-
-private theorem noAliceDone_exposeSpqr (me : Participant) (stateIdx : Nat) :
-    NoAliceDone (exposeSpqr me stateIdx) := by
-  unfold exposeSpqr
-  exact NoAliceDone.bind (noAliceDone_getLocalStateTR me stateIdx) fun _ =>
-    NoAliceDone.bind (noAliceDone_logEventTR _) fun _ => noAliceDone_sendMessage _
-
-private theorem noAliceDone_exposeSkipped (skippedKeyEventIdx : Nat) :
-    NoAliceDone (exposeSkipped skippedKeyEventIdx) := by
-  unfold exposeSkipped
-  refine NoAliceDone.bind (noAliceDone_getEntry _ skippedKeyEventIdx) fun _ => ?_
-  split
-  · exact NoAliceDone.bind (noAliceDone_guardTrace _) fun _ =>
-      NoAliceDone.bind (noAliceDone_logEventTR _) fun _ => noAliceDone_sendMessage _
-  · exact NoAliceDone.failure
-
-private theorem noAliceDone_registerIdentity (p : Participant) :
-    NoAliceDone (DY.Libsignal.PQXDH.registerIdentity p) := by
-  unfold DY.Libsignal.PQXDH.registerIdentity
-  exact NoAliceDone.bind (noAliceDone_guardOnTrace _) fun _ =>
-    NoAliceDone.bind (noAliceDone_genRand 32) fun _ =>
-    NoAliceDone.bind (noAliceDone_logEventPQ rfl) fun _ =>
-    NoAliceDone.bind (noAliceDone_sendMessage _) fun _ =>
-    NoAliceDone.bind (noAliceDone_sendMessage _) fun _ => noAliceDone_storePQ p _
-
-private theorem noAliceDone_genSignedPrekey (b : Participant) (j : Nat) :
-    NoAliceDone (DY.Libsignal.PQXDH.genSignedPrekey b j) := by
-  unfold DY.Libsignal.PQXDH.genSignedPrekey
-  exact NoAliceDone.bind (noAliceDone_getKey b j _) fun _ =>
-    NoAliceDone.bind (noAliceDone_genRand 32) fun _ =>
-    NoAliceDone.bind (noAliceDone_genRand 64) fun _ =>
-    NoAliceDone.bind (noAliceDone_logEventPQ rfl) fun _ =>
-    NoAliceDone.bind (noAliceDone_storePQ b _) fun _ =>
-    NoAliceDone.bind (noAliceDone_sendMessage _) fun _ =>
-    NoAliceDone.bind (noAliceDone_sendMessage _) fun _ => NoAliceDone.pure _
-
-private theorem noAliceDone_genPQPrekey (b : Participant) (j : Nat) :
-    NoAliceDone (DY.Libsignal.PQXDH.genPQPrekey b j) := by
-  unfold DY.Libsignal.PQXDH.genPQPrekey
-  exact NoAliceDone.bind (noAliceDone_getKey b j _) fun _ =>
-    NoAliceDone.bind (noAliceDone_genRand 64) fun _ =>
-    NoAliceDone.bind (noAliceDone_genRand 64) fun _ =>
-    NoAliceDone.bind (noAliceDone_logEventPQ rfl) fun _ =>
-    NoAliceDone.bind (noAliceDone_storePQ b _) fun _ =>
-    NoAliceDone.bind (noAliceDone_sendMessage _) fun _ =>
-    NoAliceDone.bind (noAliceDone_sendMessage _) fun _ => NoAliceDone.pure _
-
-private theorem noAliceDone_genOneTimePrekey (b : Participant) :
-    NoAliceDone (DY.Libsignal.PQXDH.genOneTimePrekey b) := by
-  unfold DY.Libsignal.PQXDH.genOneTimePrekey
-  exact NoAliceDone.bind (noAliceDone_genRand 32) fun _ =>
-    NoAliceDone.bind (noAliceDone_logEventPQ rfl) fun _ =>
-    NoAliceDone.bind (noAliceDone_storePQ b _) fun _ =>
-    NoAliceDone.bind (noAliceDone_sendMessage _) fun _ => NoAliceDone.pure _
-
-private theorem noAliceDone_setupAct (a b : Participant) (withOpk : Bool) :
-    NoAliceDone (setupAct a b withOpk) := by
-  unfold setupAct
-  refine NoAliceDone.bind (noAliceDone_registerIdentity a) fun _ =>
-    NoAliceDone.bind (noAliceDone_registerIdentity b) fun hB =>
-    NoAliceDone.bind (noAliceDone_genSignedPrekey b hB) fun _ =>
-    NoAliceDone.bind (noAliceDone_genPQPrekey b hB) fun _ => ?_
-  cases withOpk
-  · exact NoAliceDone.pure _
-  · exact NoAliceDone.bind (noAliceDone_genOneTimePrekey b) fun _ => NoAliceDone.pure _
-
-private theorem noAliceDone_bobHandshake (b a : Participant)
-    (h : DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA ekIdx ctIdx : Nat) :
-    NoAliceDone (DY.Libsignal.PQXDH.bobHandshake b a h regIdxA ekIdx ctIdx) := by
-  unfold DY.Libsignal.PQXDH.bobHandshake
-  apply NoAliceDone.bind (noAliceDone_getKey b h.ik _); intro _
-  apply NoAliceDone.bind (noAliceDone_getKey b h.spk _); intro _
-  apply NoAliceDone.bind (noAliceDone_getKey b h.pqspk _); intro _
-  split
-  case' h_1 j _ =>
-    apply NoAliceDone.bind (noAliceDone_getKey b j _); intro _
-    apply NoAliceDone.bind (NoAliceDone.pure _)
-  case' h_2 =>
-    apply NoAliceDone.bind (NoAliceDone.pure _)
-  all_goals
-    intro _
-    apply NoAliceDone.bind (noAliceDone_lookupIdentity a regIdxA); intro ⟨_, _⟩
-    dsimp only
-    apply NoAliceDone.bind (noAliceDone_receiveMessage ekIdx); intro _
-    apply NoAliceDone.bind (noAliceDone_receiveMessage ctIdx); intro _
-    apply NoAliceDone.bind (NoAliceDone.guardP _); intro _
-    split
-    · exact NoAliceDone.pure _
-    · exact NoAliceDone.failure
-
-private theorem noAliceDone_bobStart (b a : Participant)
-    (kh : DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA : Nat)
-    (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    NoAliceDone (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
-  sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
-  refine NoAliceDone.bind (noAliceDone_bobHandshake b a kh regIdxA mh.ek mh.ct) fun _ =>
-    NoAliceDone.bind (noAliceDone_receiveSignalMsg mh.msg) fun msg =>
-    NoAliceDone.bind (noAliceDone_ensureReceiverChain _ msg.ratchetKey) fun ⟨st, _, _⟩ => ?_
-  dsimp only
-  split
-  · split
-    · refine NoAliceDone.bind (noAliceDone_sendMessage _) fun _ =>
-        NoAliceDone.bind (noAliceDone_receiveMessage pqIdx) fun pqSalt =>
-        NoAliceDone.bind (noAliceDone_verifyMacAndDecrypt st msg pqSalt _) fun _ => ?_
-      split
-      all_goals first
-        | refine NoAliceDone.bind (noAliceDone_guardOnTrace _) fun _ =>
-            NoAliceDone.bind (noAliceDone_logEventPQ rfl) fun _ => ?_
-        | skip
-      all_goals refine NoAliceDone.bind noAliceDone_traceLength fun _ =>
-        NoAliceDone.bind (noAliceDone_logEventPQ rfl) fun _ => ?_
-      all_goals split
-      all_goals first
-        | refine NoAliceDone.bind (noAliceDone_logEventTR _) fun _ =>
-            NoAliceDone.bind (noAliceDone_logEventTR _) fun _ => ?_
-        | skip
-      all_goals exact NoAliceDone.bind (noAliceDone_logEventC _) fun _ =>
-        NoAliceDone.bind noAliceDone_traceLength fun _ =>
-        NoAliceDone.bind (noAliceDone_logSkippedKeys _ _ _ _ _ _ _) fun _ =>
-        NoAliceDone.bind (noAliceDone_logEventTR _) fun _ =>
-        noAliceDone_logMessageKeyAndStore b _ .receiver _ _ _ _ _ _
-    · exact NoAliceDone.failure
-  · exact NoAliceDone.failure
 
 private def aliceStartTr9 (tr : ExecTrace) (a b : Participant)
     (o : DY.Libsignal.PQXDH.AliceHandshakeOut) : ExecTrace :=
@@ -795,8 +421,7 @@ private theorem at?_append_of_lt_asl {E A : Type} [ExecTraceTypes.Has E] [ExecTr
 
 private theorem at?_append_self_asl {E A : Type} [ExecTraceTypes.Has E] [ExecTraceTypes.Has A]
     (tr : ExecTrace) (x : E) {k : Nat} (hk : k = tr.length) :
-    ((tr.append x).at? k : Option A) =
-      TraceEntryHas.proj (TraceEntryHas.inj x : ExecTrace.Entry) := by
+    ((tr.append x).at? k : Option A) = TraceEntryHas.proj (TraceEntryHas.inj x : ExecTrace.Entry) := by
   subst hk
   have hlt : tr.length < (tr.append x).length := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   simp only [DY.Trace.at?, hlt, ↓reduceDIte]
@@ -809,8 +434,7 @@ local macro "asl_at?_tr9_tac" : tactic =>
 
 private theorem newIndices_aliceStartTr9 (tr : ExecTrace) (a b : Participant)
     (o : DY.Libsignal.PQXDH.AliceHandshakeOut) :
-    newIndices tr (aliceStartTr9 tr a b o) =
-      [tr.length, tr.length + 1, tr.length + 2, tr.length + 3, tr.length + 4,
+    newIndices tr (aliceStartTr9 tr a b o) = [tr.length, tr.length + 1, tr.length + 2, tr.length + 3, tr.length + 4,
        tr.length + 5, tr.length + 6, tr.length + 7, tr.length + 8] := by
   have hlen : (aliceStartTr9 tr a b o).length = tr.length + 9 := by
     dsimp only [aliceStartTr9]; simp only [length_append_entry_asl]
@@ -819,8 +443,7 @@ private theorem newIndices_aliceStartTr9 (tr : ExecTrace) (a b : Participant)
 
 private theorem newRandoms_aliceStartTr9 (tr : ExecTrace) (a b : Participant)
     (o : DY.Libsignal.PQXDH.AliceHandshakeOut) :
-    newRandoms tr (aliceStartTr9 tr a b o) =
-      [(randTerm tr.length 32, 32), (randTerm (tr.length + 1) 32, 32),
+    newRandoms tr (aliceStartTr9 tr a b o) = [(randTerm tr.length 32, 32), (randTerm (tr.length + 1) 32, 32),
        (randTerm (tr.length + 2) 32, 32)] := by
   unfold newRandoms; rw [newIndices_aliceStartTr9]
   have h0 : ((aliceStartTr9 tr a b o).at? tr.length : Option DY.Random.ExecEntryT) = some (RndE 32) := by asl_at?_tr9_tac
@@ -869,8 +492,7 @@ private theorem getEventAt_tr_aliceStartTr9 (tr : ExecTrace) (a b : Participant)
     tr'.getEventAt TREvent (tr.length + 3) = none ∧
     tr'.getEventAt TREvent (tr.length + 4) = none ∧
     tr'.getEventAt TREvent (tr.length + 5) = none ∧
-    tr'.getEventAt TREvent (tr.length + 6) =
-      some (.InitSession a b (dhPk (randTerm (tr.length + 2) 32)) o.spk) ∧
+    tr'.getEventAt TREvent (tr.length + 6) = some (.InitSession a b (dhPk (randTerm (tr.length + 2) 32)) o.spk) ∧
     tr'.getEventAt TREvent (tr.length + 7) = none ∧
     tr'.getEventAt TREvent (tr.length + 8) = none := by
   dsimp only
@@ -907,22 +529,19 @@ private theorem exposures_aliceStartTr9 (tr : ExecTrace) (a b : Participant)
   simp [hp0, hp1, hp2, hp3, hp4, hp5, hp6, hp7, hp8, ht0, ht1, ht2, ht3, ht4, ht5, ht6, ht7, ht8]
 
 private theorem aliceDone_idx_eq_of_aliceStartTr9 {tr : ExecTrace} {a b : Participant}
-    {o : DY.Libsignal.PQXDH.AliceHandshakeOut} {ev : PQXDHEvent} {idx : Nat}
-    (hnot : ¬ tr.EventLoggedAt ev idx)
+    {o : DY.Libsignal.PQXDH.AliceHandshakeOut} {ev : PQXDHEvent} {idx : Nat} (hnot : ¬ tr.EventLoggedAt ev idx)
     (hev : (aliceStartTr9 tr a b o).EventLoggedAt ev idx) :
     idx = tr.length + 5 := by
   dsimp only [aliceStartTr9] at hev
   have h6 := eventLoggedAt_append_other (eventLoggedAt_append_other (eventLoggedAt_append_other hev rfl) rfl) rfl
   rcases eventLoggedAt_append_ev_iff.mp h6 with ⟨_, h5⟩ | ⟨hidx, _⟩
   · have h0 := eventLoggedAt_append_other (eventLoggedAt_append_other
-      (eventLoggedAt_append_other (eventLoggedAt_append_other
-        (eventLoggedAt_append_other h5 rfl) rfl) rfl) rfl) rfl
+      (eventLoggedAt_append_other (eventLoggedAt_append_other (eventLoggedAt_append_other h5 rfl) rfl) rfl) rfl) rfl
     exact absurd h0 hnot
   · simp only [length_append_entry_asl] at hidx
     omega
 
-private theorem mem_take_append_of_anchor_some {L R : List VisEntry} {shown idx : Nat}
-    (hL : ∀ w ∈ L, w.anchor = none)
+private theorem mem_take_append_of_anchor_some {L R : List VisEntry} {shown idx : Nat} (hL : ∀ w ∈ L, w.anchor = none)
     (hv : ∃ v ∈ (L ++ R).take shown, v.anchor = some idx)
     {x : VisEntry} (hx : x ∈ L) : x ∈ (L ++ R).take shown := by
   by_cases hle : shown ≤ L.length
@@ -942,20 +561,16 @@ private theorem run_discard_snd {α : Type} (f : Traceful α) (tr : ExecTrace) :
     rw [DY.Traceful.run_eq_1 (Pure.pure ())]
     rfl
 
-private theorem aliceStart_kyberCoin_mem_vis
-    (a0 b0 : Participant) (id0 reg0 : Nat) (bh : BundleHandles) (shown : Nat)
+private theorem aliceStart_kyberCoin_mem_vis (a0 b0 : Participant) (id0 reg0 : Nat) (bh : BundleHandles) (shown : Nat)
     {tr : ExecTrace} {ev : PQXDHEvent} {t : Nat}
-    (hanc : (Move.aliceStart a0 b0 id0 reg0 bh shown).LogsSessionCompletion tr)
-    (hnot : ¬ tr.EventLoggedAt ev (t + 5))
+    (hanc : (Move.aliceStart a0 b0 id0 reg0 bh shown).LogsSessionCompletion tr) (hnot : ¬ tr.EventLoggedAt ev (t + 5))
     (hev : ((Move.aliceStart a0 b0 id0 reg0 bh shown).next tr).EventLoggedAt ev (t + 5)) :
     (⟨.rng, [randTerm (t + 1) 32], .kyberCoin 0, none⟩ : VisEntry) ∈
       (Move.aliceStart a0 b0 id0 reg0 bh shown).vis tr := by
   let m := Move.aliceStart a0 b0 id0 reg0 bh shown
   have hmnext : m.next tr = ((DY.Libsignal.Composed.aliceStart a0 b0 id0 reg0 bh).run tr).2.val :=
     run_discard_snd _ tr
-  have hStep : ∀ tr' : ExecTrace,
-      (tr' = tr ∨ tr' = tr.append (RndE 32) ∨
-        ∃ o, tr' = aliceStartTr9 tr a0 b0 o) →
+  have hStep : ∀ tr' : ExecTrace, (tr' = tr ∨ tr' = tr.append (RndE 32) ∨ ∃ o, tr' = aliceStartTr9 tr a0 b0 o) →
       m.next tr = tr' → tr'.EventLoggedAt ev (t + 5) →
       (⟨.rng, [randTerm (t + 1) 32], .kyberCoin 0, none⟩ : VisEntry) ∈ m.vis tr := by
     rintro tr' (rfl | rfl | ⟨o, rfl⟩) hmEq hev'
@@ -988,8 +603,7 @@ private theorem aliceStart_kyberCoin_mem_vis
           · rfl
           · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hw
             rfl
-      · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-          (List.mem_map.mpr ⟨0, by simp [List.mem_range], rfl⟩))
+      · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨0, by simp [List.mem_range], rfl⟩))
   let P : ExecTrace → Prop := fun tr' =>
     tr' = tr ∨ tr' = tr.append (RndE 32) ∨ ∃ o, tr' = aliceStartTr9 tr a0 b0 o
   have hInv : P ((DY.Libsignal.Composed.aliceStart a0 b0 id0 reg0 bh).run tr).2.val := by
@@ -997,9 +611,7 @@ private theorem aliceStart_kyberCoin_mem_vis
     refine bind_aliceHandshake_at (Inv := P) a0 b0 id0 reg0 bh tr (Or.inl rfl) (Or.inr (Or.inl rfl))
       fun ikA ikBPk _ spkPk _ pqPk _ opk _ _ _ _ _ _ _ =>
         Or.inr (Or.inr ⟨aliceOut tr ikA ikBPk spkPk pqPk opk, by
-          simp only [DY.Libsignal.TripleRatchet.traceLength,
-            DY.Random.genRand_eq_1,
-            DY.Network.sendMessage_eq_1,
+          simp only [DY.Libsignal.TripleRatchet.traceLength, DY.Random.genRand_eq_1, DY.Network.sendMessage_eq_1,
             DY.ProtocolEvent.logEvent_eq_1,
             DY.PersistentLocalState.storeLocalState_eq_1,
             DY.PersistentGlobalState.storeGlobalState_eq_1,
@@ -1009,66 +621,93 @@ private theorem aliceStart_kyberCoin_mem_vis
           rfl⟩)
   exact hStep _ hInv hmnext (hmnext ▸ hev)
 
-private theorem move_not_aliceDone_of_nonAliceStart (m : Move)
-    (hnotAs : ∀ a b i r h s, m ≠ .aliceStart a b i r h s) :
+private theorem move_not_aliceDone_of_nonAliceStart (m : Move) (hnotAs : ∀ a b i r h s, m ≠ .aliceStart a b i r h s) :
     ∀ tr ev idx, isAliceDone ev = true → (m.next tr).EventLoggedAt ev idx → tr.EventLoggedAt ev idx := by
   intro tr ev idx had hev
-  dsimp only [Move.next, Move.act] at hev
-  cases m with
-  | setup a b w => exact noAliceDone_setupAct a b w tr ev idx had hev
-  | aliceStart a b i r h s => exact absurd rfl (hnotAs a b i r h s)
-  | bobStart b a kh r mh pq sp s =>
-    rw [run_discard_snd] at hev; exact noAliceDone_bobStart b a kh r mh pq sp tr ev idx had hev
-  | encrypt me st c pq w =>
-    rw [run_discard_snd] at hev; exact noAliceDone_messageEncrypt me st c pq tr ev idx had hev
-  | encryptAbort me st =>
-    rw [run_discard_snd] at hev; exact noAliceDone_messageEncryptAbort me st tr ev idx had hev
-  | encryptFail me st c =>
-    have hf : NoAliceDone (do
-        let n ← DY.Libsignal.TripleRatchet.traceLength
-        let _ ← messageEncrypt me st c (n + 3); Pure.pure ()) :=
-      NoAliceDone.bind noAliceDone_traceLength fun n =>
-        NoAliceDone.bind (noAliceDone_messageEncrypt me st c (n + 3)) fun _ => NoAliceDone.pure _
-    exact hf tr ev idx had hev
-  | decrypt me st m pq sp w =>
-    rw [run_discard_snd] at hev; exact noAliceDone_messageDecrypt me st m pq sp tr ev idx had hev
-  | decryptSkipped me st m sk pq sp w =>
-    rw [run_discard_snd] at hev; exact noAliceDone_messageDecryptSkipped me st m sk pq sp tr ev idx had hev
-  | reject _ =>
-    rw [DY.Traceful.run_eq_1] at hev
-    exact hev
-  | compromiseIK p st =>
-    rw [run_discard_snd] at hev
-    exact (NoAliceDone.bind (noAliceDone_getKey p st _) fun _ =>
-      NoAliceDone.bind (noAliceDone_logEventPQ rfl) fun _ => noAliceDone_sendMessage _) tr ev idx had hev
-  | compromiseSPK b st =>
-    rw [run_discard_snd] at hev
-    exact (NoAliceDone.bind (noAliceDone_getKey b st _) fun _ =>
-      NoAliceDone.bind (noAliceDone_logEventPQ rfl) fun _ => noAliceDone_sendMessage _) tr ev idx had hev
-  | compromisePQSPK b st =>
-    rw [run_discard_snd] at hev
-    exact (NoAliceDone.bind (noAliceDone_getKey b st _) fun _ =>
-      NoAliceDone.bind (noAliceDone_logEventPQ rfl) fun _ => noAliceDone_sendMessage _) tr ev idx had hev
-  | compromiseOPK b st =>
-    rw [run_discard_snd] at hev
-    exact (NoAliceDone.bind (noAliceDone_getKey b st _) fun _ =>
-      NoAliceDone.bind (noAliceDone_guardOnTrace _) fun _ =>
-      NoAliceDone.bind (noAliceDone_logEventPQ rfl) fun _ => noAliceDone_sendMessage _) tr ev idx had hev
-  | exposeKey me st k =>
-    rw [run_discard_snd] at hev; exact noAliceDone_exposeKey me st k tr ev idx had hev
-  | exposeSpqr me st =>
-    rw [run_discard_snd] at hev; exact noAliceDone_exposeSpqr me st tr ev idx had hev
-  | exposeSkipped sk =>
-    rw [run_discard_snd] at hev; exact noAliceDone_exposeSkipped sk tr ev idx had hev
-  | attackerSend msg =>
-    rw [run_discard_snd] at hev; exact noAliceDone_sendMessage msg tr ev idx had hev
-  | brkDH =>
-    exact noAliceDone_logEventPQ (e := .BrokenDH) rfl tr ev idx had hev
-  | brkKEM =>
-    exact noAliceDone_logEventPQ (e := .BrokenKEM) rfl tr ev idx had hev
+  have hP : NoNewAliceDone tr (m.next tr) := by
+    have h0 : NoNewAliceDone tr tr := fun _ _ _ h => h
+    have hnet : ∀ t msg, NoNewAliceDone tr t → NoNewAliceDone tr (t.append (NetE msg)) := fun _ _ => noNewAD_other rfl
+    have hrnd : ∀ t n, NoNewAliceDone tr t → NoNewAliceDone tr (t.append (RndE n)) := fun _ _ => noNewAD_other rfl
+    have htrE : ∀ t e, NoNewAliceDone tr t → NoNewAliceDone tr (t.append (TREvE e)) := fun _ _ => noNewAD_other rfl
+    have hcE : ∀ t e, NoNewAliceDone tr t → NoNewAliceDone tr (t.append (CEvE e)) := fun _ _ => noNewAD_other rfl
+    have htrS : ∀ t me st, NoNewAliceDone tr t → NoNewAliceDone tr (t.append (TRStE me st)) :=
+      fun _ _ _ => noNewAD_other rfl
+    have hpqS : ∀ t me st, NoNewAliceDone tr t → NoNewAliceDone tr (t.append (StE me st)) :=
+      fun _ _ _ => noNewAD_other rfl
+    have hreg := fun p => Symbolic.Proofs.DyWP.CompStepWP.preserves_registerIdentity
+      hnet hrnd (fun _ _ _ _ => noNewAD_pq rfl) (fun _ p _ => hpqS _ p _) p
+    have hspk := fun b j => Symbolic.Proofs.DyWP.CompStepWP.preserves_genSignedPrekey
+      hnet hrnd (fun _ _ _ => noNewAD_pq rfl) (fun _ b _ => hpqS _ b _) b j
+    have hpq := fun b j => Symbolic.Proofs.DyWP.CompStepWP.preserves_genPQPrekey
+      hnet hrnd (fun _ _ _ => noNewAD_pq rfl) (fun _ b _ => hpqS _ b _) b j
+    have hopk := fun b => Symbolic.Proofs.DyWP.CompStepWP.preserves_genOneTimePrekey
+      hnet hrnd (fun _ _ _ => noNewAD_pq rfl) (fun _ b _ => hpqS _ b _) b
+    dsimp only [Move.next, Move.act]
+    cases m with
+    | setup a b w =>
+      unfold setupAct
+      refine (Symbolic.Swarm.COMPOSED.CompTrace.Preserves.bind (hreg a) fun _ =>
+        Symbolic.Swarm.COMPOSED.CompTrace.Preserves.bind (hreg b) fun hB =>
+        Symbolic.Swarm.COMPOSED.CompTrace.Preserves.bind (hspk b hB) fun _ =>
+        Symbolic.Swarm.COMPOSED.CompTrace.Preserves.bind (hpq b hB) fun _ => ?_) tr h0
+      cases w
+      · exact Symbolic.Swarm.COMPOSED.CompTrace.Preserves.pure _
+      · exact Symbolic.Swarm.COMPOSED.CompTrace.Preserves.bind (hopk b) fun _ =>
+          Symbolic.Swarm.COMPOSED.CompTrace.Preserves.pure _
+    | aliceStart a b i r h s => exact absurd rfl (hnotAs a b i r h s)
+    | bobStart b a kh r mh pq sp _ =>
+      rw [run_discard_snd]
+      exact Symbolic.Proofs.DyWP.CompStepWP.preserves_bobStart hnet hrnd
+        (fun _ _ _ => noNewAD_pq rfl) (fun _ _ _ _ _ _ _ _ _ _ _ => noNewAD_pq rfl)
+        htrE hcE htrS b a kh r mh pq sp tr h0
+    | encrypt me st c pq _ =>
+      rw [run_discard_snd]
+      exact Symbolic.Proofs.DyWP.CompStepWP.preserves_messageEncrypt hnet hrnd htrE htrS me st c pq tr h0
+    | encryptAbort me st =>
+      rw [run_discard_snd]
+      exact Symbolic.Proofs.DyWP.CompStepWP.preserves_messageEncryptAbort hrnd me st tr h0
+    | encryptFail me st c =>
+      exact (Symbolic.Swarm.COMPOSED.CompTrace.Preserves.bind
+        Symbolic.Swarm.COMPOSED.CompTrace.Preserves.traceLength fun n =>
+        Symbolic.Swarm.COMPOSED.CompTrace.Preserves.bind
+        (Symbolic.Proofs.DyWP.CompStepWP.preserves_messageEncrypt hnet hrnd htrE htrS me st c (n + 3))
+        fun _ => Symbolic.Swarm.COMPOSED.CompTrace.Preserves.pure _) tr h0
+    | decrypt me st m pq sp _ =>
+      rw [run_discard_snd]
+      exact Symbolic.Proofs.DyWP.CompStepWP.preserves_messageDecrypt hnet hrnd htrE htrS me st m pq sp tr h0
+    | decryptSkipped me st m sk pq sp _ =>
+      rw [run_discard_snd]
+      exact Symbolic.Proofs.DyWP.CompStepWP.preserves_messageDecryptSkipped hnet htrE htrS me st m sk pq sp tr h0
+    | reject _ => rw [DY.Traceful.run_eq_1]; exact h0
+    | compromiseIK p st =>
+      rw [run_discard_snd]
+      exact Symbolic.Proofs.DyWP.CompStepWP.preserves_compromiseIK hnet (fun _ _ _ => noNewAD_pq rfl) p st tr h0
+    | compromiseSPK b st =>
+      rw [run_discard_snd]
+      exact Symbolic.Proofs.DyWP.CompStepWP.preserves_compromiseSPK hnet (fun _ _ _ => noNewAD_pq rfl) b st tr h0
+    | compromisePQSPK b st =>
+      rw [run_discard_snd]
+      exact Symbolic.Proofs.DyWP.CompStepWP.preserves_compromisePQSPK hnet (fun _ _ _ => noNewAD_pq rfl) b st tr h0
+    | compromiseOPK b st =>
+      rw [run_discard_snd]
+      exact Symbolic.Proofs.DyWP.CompStepWP.preserves_compromiseOPK hnet (fun _ _ _ => noNewAD_pq rfl) b st tr h0
+    | exposeKey me st k =>
+      rw [run_discard_snd]
+      exact Symbolic.Proofs.DyWP.CompStepWP.preserves_exposeKey hnet htrE me st k tr h0
+    | exposeSpqr me st =>
+      rw [run_discard_snd]
+      exact Symbolic.Proofs.DyWP.CompStepWP.preserves_exposeSpqr hnet htrE me st tr h0
+    | exposeSkipped sk =>
+      rw [run_discard_snd]
+      exact Symbolic.Proofs.DyWP.CompStepWP.preserves_exposeSkipped hnet htrE sk tr h0
+    | attackerSend msg =>
+      rw [run_discard_snd]
+      exact Symbolic.Proofs.DyWP.CompStepWP.preserves_sendMessage hnet msg tr h0
+    | brkDH => exact Symbolic.Proofs.DyWP.CompStepWP.preserves_breakDH (fun _ => noNewAD_pq rfl) tr h0
+    | brkKEM => exact Symbolic.Proofs.DyWP.CompStepWP.preserves_breakKEM (fun _ => noNewAD_pq rfl) tr h0
+  exact hP ev idx had hev
 
-private theorem runMoves_kyberCoin_mem_vis :
-    ∀ (ms : List Move) (tr : ExecTrace), MovesAnchored ms tr →
+private theorem runMoves_kyberCoin_mem_vis : ∀ (ms : List Move) (tr : ExecTrace), MovesAnchored ms tr →
       ∀ {ev : PQXDHEvent} {t : Nat}, isAliceDone ev = true →
       ¬ tr.EventLoggedAt ev (t + 5) →
       (runMoves ms tr).1.EventLoggedAt ev (t + 5) →
@@ -1104,16 +743,13 @@ theorem aliceKemLen32_of_matchedPrefix {i : ExternInterpretation} {r : ProtocolS
   intro t a b ikA ikB spk pqpk opk ek ct keys hev
   have hAnc : MovesAnchored ms (setupTrace r) := hmp.2.1.2.2.1.2.1
   have hFor : List.Forall₂ (EventMatchesEntry i r S g) τ (runVis r ms) := hmp.2.2.2.2.2
-  have hNotNil : ¬ Trace.nil.EventLoggedAt
-      (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) (t + 5) := by
+  have hNotNil : ¬ Trace.nil.EventLoggedAt (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) (t + 5) := by
     simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
       DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq, not_false_eq_true]
   have hNotSetup : ¬ (setupTrace r).EventLoggedAt
       (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) (t + 5) := fun hs =>
-    hNotNil (move_not_aliceDone_of_nonAliceStart r.setupMove (by intros; rintro ⟨⟩)
-      Trace.nil _ (t + 5) rfl hs)
-  have hMemMoves : (⟨.rng, [randTerm (t + 1) 32], .kyberCoin 0, none⟩ : VisEntry) ∈
-      (runMoves ms (setupTrace r)).2 :=
+    hNotNil (move_not_aliceDone_of_nonAliceStart r.setupMove (by intros; rintro ⟨⟩) Trace.nil _ (t + 5) rfl hs)
+  have hMemMoves : (⟨.rng, [randTerm (t + 1) 32], .kyberCoin 0, none⟩ : VisEntry) ∈ (runMoves ms (setupTrace r)).2 :=
     runMoves_kyberCoin_mem_vis ms (setupTrace r) hAnc rfl hNotSetup hev
   have hMemVis : (⟨.rng, [randTerm (t + 1) 32], .kyberCoin 0, none⟩ : VisEntry) ∈ runVis r ms := by
     unfold runVis

@@ -49,13 +49,15 @@ open Computational.Proofs.WordRAM.Compile.InlineTblBnd (TblBnd)
 open Computational.Proofs.WordRAM.Compile.InlineWordOps (encode_ofU8)
 open Computational.Proofs.WordRAM.Compile.InlineBytesOps (det_lift)
 open Computational.Proofs.WordRAM.Compile.InlineScalarOps (blob_word)
+open Computational.Proofs.WordRAM.Compile.Templates.BitCopy (xF)
 open Computational.Proofs.WordRAM.Compile.Templates.BytesOps (enc_len)
 open Computational.Proofs.WordRAM.Compile.Templates.ConvFin (wordsFor_le_self)
 open Computational.Proofs.WordRAM.Compile.Templates.EncodeSessionRecordScan (tblSize tblSize_le_ghostStIo)
 open Computational.Proofs.WordRAM.Compile.Templates.EncodeSessionRecordStageA (RecordLayout
-  Stage0APost rEk rKem rGhost stage0ACode stage0ACode_length sp_stage0A stage0A_det)
-open Computational.Proofs.WordRAM.Compile.Templates.EncodeSessionRecordStageBC (StageBCPre
-  stageBCCode sp_stageBC encode_binState_length_le stageBC_det)
+  rEk rKem rGhost stage0ACode stage0ACode_length sp_stage0A stage0A_detT)
+open Computational.Proofs.WordRAM.Compile.Templates.EncodeSessionRecordStageBC (
+  stageBCCode sp_stageBC encode_binState_length_le stageBC_detT)
+open Computational.Proofs.WordRAM.Compile.Touched.Basic (TouchedBelow)
 open Computational.Proofs.WordRAM.Compile.AutoCompileMiscInline (blk_r singleTbl_OK singleTbl_bnd)
 
 /-! ## 1. Combined finisher, step/heap budget, and `RecordLayout` extraction -/
@@ -122,6 +124,51 @@ theorem extract_recordLayout {w fp hp0 hb0 dst : Nat} {m0 : Nat → Nat}
       obtain ⟨hc0, -, hc1, rId⟩ := rOpk; obtain ⟨pId, vId⟩ := blob_word (L := 32) (bv := id.toBitVec) (by decide) hw32 rfl rId
       exact ⟨hc0, hc1, pId, vId⟩
 
+/-- Unified touched-deterministic specification for `encodeSessionRecordFin w dst oF` (`4171` instructions). -/
+theorem encodeSessionRecordFin_detT {ι : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    {w : Nat} {M : RAMMacros} {p : RAMProgram numRegs}
+    (v : ((atomicPureOps ℓ Pt).dom AtomicPureOp.encodeSessionRecord).denote)
+    (hb0 dst room oF fp hp0 f0 q0 : Nat) (m0 : Nat → Nat)
+    (hroom : 2 ≤ room) (hw : 64 ≤ w) (hblkF : BlockAt p oF (encodeSessionRecordFin w dst oF))
+    (hdr : fp + dst + room ≤ hb0) (hbh : hb0 ≤ hp0) (hfit : Fits w (hp0 + encSRExtra ℓ Pt v))
+    (hR : Repr w (@sEnc (atomicSig ℓ Pt) _) hb0 hp0 m0
+      ((atomicPureOps ℓ Pt).dom AtomicPureOp.encodeSessionRecord) v (m0 (fp + (dst + 1)))) :
+    ∃ gF, DetB (spec := spec) w M p oF 4171
+      (fun c => c.queries = q0 ∧ c.data.regs regFp = fp ∧ c.data.regs regHp = hp0 ∧ c.data.mem = m0 ∧ c.data.regs xF = f0) gF
+      (fun c c' => (c'.queries = c.queries ∧ FinPost w (@sEnc (atomicSig ℓ Pt) _) ((atomicPureOps ℓ Pt).cod .encodeSessionRecord) hb0 dst
+        (encSRExtra ℓ Pt v) (e2eEncodeSessionRecord v) c c') ∧ TouchedBelow (hp0 + encSRExtra ℓ Pt v) c c')
+      (encSRExtra ℓ Pt v) := by
+  have hw0 : 0 < w := by omega
+  set B0 := hp0 + encSRExtra ℓ Pt v
+  have hL := extract_recordLayout ℓ Pt hw (by omega) hbh v hR
+  have hfit' : Fits w (hp0 + (30000000 + 1377 * ghostStIo v.2 + 864 * binStIo (e2eEncodeSessionRecord v))) := hfit
+  have hB0_eq : B0 = hp0 + (30000000 + 1377 * ghostStIo v.2 + 864 * binStIo (e2eEncodeSessionRecord v)) := rfl
+  have htbl_le := tblSize_le_ghostStIo v.2; have hbs0 := encode_binState_length_le (e2eEncodeSessionRecord v)
+  have hv_len : (BitCodec.encode (e2eEncodeSessionRecord ((v.1.1, (v.1.2.1, (v.1.2.2.1, v.1.2.2.2))), v.2))).length =
+      (BitCodec.encode (e2eEncodeSessionRecord v)).length := rfl
+  have hv_io : binStIo (e2eEncodeSessionRecord ((v.1.1, (v.1.2.1, (v.1.2.2.1, v.1.2.2.2))), v.2)) =
+      binStIo (e2eEncodeSessionRecord v) := rfl
+  have hv_wf : wordsFor w (BitCodec.encode (e2eEncodeSessionRecord ((v.1.1, (v.1.2.1, (v.1.2.2.1, v.1.2.2.2))), v.2))).length =
+      wordsFor w (BitCodec.encode (e2eEncodeSessionRecord v)).length := rfl
+  obtain ⟨g0A, hg0A⟩ := stage0A_detT (spec := spec) (w := w) (M := M) (p := p) dst oF B0 hblkF.left
+    fp hp0 hb0 f0 q0 m0 v.1.1.toNat v.1.2.1.toNat v.1.2.2.1.toNat v.1.2.2.2.2.2.1.toNat v.1.2.2.2.2.2.2.2.1.toNat
+    (v.1.2.2.2.2.2.2.1.map UInt32.toNat) (ofU8 v.1.2.2.2.2.1) (ofU8 v.1.2.2.2.2.2.2.2.2) v.2 hw
+    (fits_mono hfit' (by omega)) hL (fits_mono hfit' (by omega)) (by omega)
+  obtain ⟨gBC, hgBC⟩ := stageBC_detT (spec := spec) (w := w) (M := M) (p := p) (ℓ := ℓ) (Pt := Pt)
+    dst (oF + 1135) B0 (blk_r 1135 hblkF (stage0ACode_length w dst oF)) fp hp0 hb0 q0
+    (rGhost m0 fp dst) (rEk m0 fp dst) (rKem m0 fp dst) m0 v.1.1 v.1.2.1 v.1.2.2.1 v.1.2.2.2 v.2
+    hw (by omega) hbh hL.bEk hL.fEk hL.bKem hL.fKem hL.bGhost hL.fGhost
+    (fits_mono hfit' (by omega)) (fits_mono hfit' (by rw [hv_len]; omega)) (by omega) (by rw [hv_len]; omega)
+  have hSeq := DetB.len_eq (len' := 4171) (det_seq hg0A hgBC fun _ _ _ h => h.1) rfl
+  refine ⟨_, hSeq.mono' (fun _ h => h) (fun c c' ⟨hq, hfp, hhp, hm, _⟩ ⟨⟨_, ht1⟩, ⟨hq', hFp', hHp', hmem', hpos', hfbs', hblob', hdst'⟩, ht2⟩ => ?_)
+    (by unfold encSRExtra; omega)⟩
+  have hWl := wordsFor_le_self (w := w) (L := (BitCodec.encode (e2eEncodeSessionRecord v)).length) hw0
+  refine ⟨⟨by rw [hq', hq], by rw [hFp', hfp], by rw [hHp', hhp]; omega,
+    by rw [hHp', hhp, hv_wf]; unfold encSRExtra; omega,
+    fun x hx hne => by rw [hm]; rw [hhp] at hx; rw [hfp] at hne; exact hmem' x hx hne,
+    by rw [hfp, hdst']; exact ⟨hpos', hfbs', hblob'⟩⟩, ht1.trans ht2⟩
+
 private theorem gen_encodeSessionRecord {w B : Nat} {M : RAMMacros} {Γ : List (Ty (atomicSig ℓ Pt))}
     (hw : 64 ≤ w)
     (a : Expr (atomicPureOps ℓ Pt) Γ ((atomicPureOps ℓ Pt).dom AtomicPureOp.encodeSessionRecord))
@@ -141,34 +188,9 @@ private theorem gen_encodeSessionRecord {w B : Nat} {M : RAMMacros} {Γ : List (
     (by omega) (okA p offs (dst + 1) (room - 1) oP (by omega) hblk.left) (fun _ h => h.1) fun ρ hb {ι} {spec} _ _ => ?_
   refine det_lift _ _ fun q0 fp hp0 m0 f0 ⟨_, ⟨_, hfp0, hhp0, hm0, _⟩, ⟨_, _, _, hdr, hbh, hfit, _⟩, _, hR⟩ => ?_
   simp only [hfp0, hhp0, hm0] at hdr hbh hfit hR
-  set v := a.eval ρ; have hw0 : 0 < w := by omega
-  have hL := extract_recordLayout ℓ Pt hw (by omega) hbh v hR
-  have hfit' : Fits w (hp0 + (30000000 + 1377 * ghostStIo v.2 + 864 * binStIo (e2eEncodeSessionRecord v))) := hfit
-  have htbl_le := tblSize_le_ghostStIo v.2; have hbs0 := encode_binState_length_le (e2eEncodeSessionRecord v)
-  have hv_len : (BitCodec.encode (e2eEncodeSessionRecord ((v.1.1, (v.1.2.1, (v.1.2.2.1, v.1.2.2.2))), v.2))).length =
-      (BitCodec.encode (e2eEncodeSessionRecord v)).length := rfl
-  have hv_io : binStIo (e2eEncodeSessionRecord ((v.1.1, (v.1.2.1, (v.1.2.2.1, v.1.2.2.2))), v.2)) =
-      binStIo (e2eEncodeSessionRecord v) := rfl
-  have hv_wf : wordsFor w (BitCodec.encode (e2eEncodeSessionRecord ((v.1.1, (v.1.2.1, (v.1.2.2.1, v.1.2.2.2))), v.2))).length =
-      wordsFor w (BitCodec.encode (e2eEncodeSessionRecord v)).length := rfl
-  obtain ⟨g0A, hg0A⟩ := stage0A_det (spec := spec) (w := w) (M := M) (p := p) dst (oP + la) hblkF.left
-    fp hp0 hb f0 q0 m0 v.1.1.toNat v.1.2.1.toNat v.1.2.2.1.toNat v.1.2.2.2.2.2.1.toNat v.1.2.2.2.2.2.2.2.1.toNat
-    (v.1.2.2.2.2.2.2.1.map UInt32.toNat) (ofU8 v.1.2.2.2.2.1) (ofU8 v.1.2.2.2.2.2.2.2.2) v.2 hw (fits_mono hfit' (by omega)) hL (fits_mono hfit' (by omega))
-  obtain ⟨gBC, hgBC⟩ := stageBC_det (spec := spec) (w := w) (M := M) (p := p) (ℓ := ℓ) (Pt := Pt)
-    dst ((oP + la) + 1135) (blk_r 1135 hblkF (stage0ACode_length w dst (oP + la))) fp hp0 hb q0
-    (rGhost m0 fp dst) (rEk m0 fp dst) (rKem m0 fp dst) m0 v.1.1 v.1.2.1 v.1.2.2.1 v.1.2.2.2 v.2
-    hw (by omega) hbh hL.bEk hL.fEk hL.bKem hL.fKem hL.bGhost hL.fGhost (fits_mono hfit' (by omega)) (fits_mono hfit' (by omega))
-  have hSeq := DetB.len_eq (len' := 4171) (det_seq hg0A hgBC fun _ _ _ ⟨s⟩ =>
-    ⟨⟨s.m1, s.hRec, s.hxA, s.hxS, s.hm0, s.hRcTbl, s.s1, s.s2, s.s3, s.s4, s.s5, s.s6, s.s7, s.s8, s.s9, s.s10, s.s11, s.s12, s.s13, s.s14, s.s15⟩⟩) rfl
-  change ∃ gF, DetB w M p (oP + la) 4171 _ gF
-    (fun c c' => c'.queries = c.queries ∧ FinPost w (@sEnc (atomicSig ℓ Pt) _) ((atomicPureOps ℓ Pt).cod .encodeSessionRecord) hb dst
-      (30000000 + 1377 * ghostStIo v.2 + 864 * binStIo (e2eEncodeSessionRecord v)) (e2eEncodeSessionRecord v) c c')
-    (30000000 + 1377 * ghostStIo v.2 + 864 * binStIo (e2eEncodeSessionRecord v))
-  refine ⟨_, hSeq.mono' (fun _ h => h) (fun c c' ⟨hq, hfp, hhp, hm, _⟩ ⟨_, hq', hFp', hHp', hmem', hpos', hfbs', hblob', hdst'⟩ => ?_) (by omega)⟩
-  have hWl := wordsFor_le_self (w := w) (L := (BitCodec.encode (e2eEncodeSessionRecord v)).length) hw0
-  refine ⟨by rw [hq', hq], by rw [hFp', hfp], by rw [hHp', hhp]; omega, by rw [hHp', hhp, hv_wf]; omega,
-    fun x hx hne => by rw [hm]; rw [hhp] at hx; rw [hfp] at hne; exact hmem' x hx hne,
-    by rw [hfp, hdst']; exact ⟨hpos', hfbs', hblob'⟩⟩
+  obtain ⟨gF, hgF⟩ := encodeSessionRecordFin_detT (spec := spec) (w := w) (M := M) (p := p) ℓ Pt (a.eval ρ)
+    hb dst room (oP + la) fp hp0 f0 q0 m0 (by omega) hw hblkF hdr hbh hfit hR
+  exact ⟨gF, hgF.mono' (fun _ h => h) (fun _ _ _ h => h.1) le_rfl⟩
 
 end Entry
 
@@ -199,8 +221,9 @@ omit [BitCodec Pt] in
 private theorem atomicEncodeSessionRecordTbl_supp (w : Nat) (o : AtomicPureOp)
     (io : InlineOp (atomicPureOps ℓ Pt) o) (h : atomicEncodeSessionRecordTbl ℓ Pt w o = some io) :
     ∃ heq : o = .encodeSessionRecord, heq ▸ io = encodeSessionRecordOp ℓ Pt w := by
-  cases o <;> simp only [atomicEncodeSessionRecordTbl, reduceCtorEq, Option.some.injEq] at h
-  exact ⟨rfl, h.symm⟩
+  cases o with
+  | encodeSessionRecord => cases h; exact ⟨rfl, rfl⟩
+  | _ => cases h
 
 theorem atomicEncodeSessionRecordTbl_OK (w B : Nat) (hw : 64 ≤ w) :
     (atomicEncodeSessionRecordTbl ℓ Pt w).OK w (@sEnc (atomicSig ℓ Pt) _) B :=
@@ -208,8 +231,8 @@ theorem atomicEncodeSessionRecordTbl_OK (w B : Nat) (hw : 64 ≤ w) :
 
 omit [BitCodec Pt] in
 theorem atomicEncodeSessionRecordTbl_covers_encodeSessionRecord (w : Nat) :
-    (atomicEncodeSessionRecordTbl ℓ Pt w).Covers AtomicPureOp.encodeSessionRecord := by
-  simp [InlineTbl.Covers, atomicEncodeSessionRecordTbl]
+    (atomicEncodeSessionRecordTbl ℓ Pt w).Covers AtomicPureOp.encodeSessionRecord :=
+  Option.some_ne_none _
 
 omit [BitCodec Pt] in
 theorem atomicEncodeSessionRecordTbl_bnd0 (w : Nat) {N : Nat} (hN : 15 ≤ N) (hwN : w ≤ N)

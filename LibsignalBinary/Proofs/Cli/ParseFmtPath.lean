@@ -39,12 +39,12 @@ namespace LibsignalBinary.Proofs.Cli.ParseFmtPath
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Dfrac Entails
   Reaches regsOwn emp ptsTo ptsToU64 ptsToUninit ptsTo_nil ptsTo_append ptsToUninit_zero
   ptsToUninit_add bupd_intro sepExists_intro pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund
@@ -61,8 +61,18 @@ open VerifiedLibraries.RustStd (
   doReserveGrowSpec_frameX16 doReserveGrowSpec_frameX30
 )
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement RuntimeLoadedCtx)
+open LibsignalBinary.Proofs.Common.AllocIfaceDefs (
+  unifiedRdlAllocSpec_frameX16 unifiedRdlAllocSpec_frameX30
+)
 open LibsignalBinary.Proofs.Runtime.AllocShims (
   rust_no_alloc_shim_in_runtime_ctx rust_alloc_in_runtime_ctx
+  rust_realloc_in_runtime_ctx rust_dealloc_block_in_runtime_ctx
+)
+open LibsignalBinary.Proofs.Cli.AutoCliEngine (CliAllocIface)
+open LibsignalBinary.Proofs.Cli.ParseAlloc (
+  unifiedDoReserveFreshSpec_frameX16 unifiedDoReserveFreshSpec_frameX30
+  unifiedDoReserveGrowSpec_frameX16 unifiedDoReserveGrowSpec_frameX30
+  cli_do_reserve_fresh_code_gen_ok cli_do_reserve_grow_code_gen_ok
 )
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own)
 open LibsignalBinary.Proofs.Cli.IoDefs (
@@ -92,6 +102,9 @@ open LibsignalBinary.Generated.Cli (
 attribute [local simp]
   rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
   rdlAllocSpec_frameX16 rdlAllocSpec_frameX30
+  unifiedRdlAllocSpec_frameX16 unifiedRdlAllocSpec_frameX30
+  unifiedDoReserveFreshSpec_frameX16 unifiedDoReserveFreshSpec_frameX30
+  unifiedDoReserveGrowSpec_frameX16 unifiedDoReserveGrowSpec_frameX30
   memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
   doReserveFreshSpec_frameX16 doReserveFreshSpec_frameX30
   doReserveGrowSpec_frameX16 doReserveGrowSpec_frameX30
@@ -225,20 +238,76 @@ theorem sp96_sret17_bnd {sp : BitVec 64} (h96 : 96 ≤ sp.toNat) :
     ptsTo dirPtr dqDir dirBytes ∗ ptsTo namePtr dqName nameBytes ∗
     m.Heap (physAvail - PATH_PHYS) (slotsAvail - PATH_SLOTS)
 
-theorem storesPathSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr dirPtr namePtr : BitVec 64) (dqD dqN : Dfrac)
-    (d n : List (BitVec 8)) (pa sa : Nat) :
-    (storesPathSpec m sretPtr dirPtr namePtr dqD dqN d n pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames storesPathSpec
 
-theorem storesPathSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr dirPtr namePtr : BitVec 64) (dqD dqN : Dfrac)
-    (d n : List (BitVec 8)) (pa sa : Nat) :
-    (storesPathSpec m sretPtr dirPtr namePtr dqD dqN d n pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private def mkMallocngCliAlloc {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (m : MallocngIface onExit pl) (hpl_rt : RuntimePlacement pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : CliAllocIface onExit pl ctx :=
+  CliAllocIface.ofMallocng m m.mallocStackNeed (Nat.max 64 m.reallocStackNeed) m.freeStackNeed
+    (fun pa sa => rust_alloc_in_runtime_ctx m pa sa hpl_rt hrt hm)
+    (fun ptr bs oldReq pa sa => rust_realloc_in_runtime_ctx m ptr bs oldReq pa sa hpl_rt hrt hm)
+    (fun ptr req pa sa => rust_dealloc_block_in_runtime_ctx m ptr req pa sa hpl_rt hrt hm)
+
+@[expose] def pathStep12Phys {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
+    (A : CliAllocIface onExit pl ctx) (dirLen : Nat) : Nat :=
+  if dirLen = 0 then A.allocPhys 8 else A.allocPhys dirLen + A.reallocPhys (Nat.max 8 (2 * dirLen))
+
+@[expose] def pathStep12Slots {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
+    (A : CliAllocIface onExit pl ctx) (dirLen : Nat) : Nat :=
+  if dirLen = 0 then A.allocSlots 8 else A.allocSlots dirLen + A.reallocSlots (Nat.max 8 (2 * dirLen))
+
+@[expose] def pathStep3Phys {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
+    (A : CliAllocIface onExit pl ctx) (dirLen nameLen : Nat) : Nat :=
+  let cap1 := Nat.max 8 (2 * dirLen)
+  if dirLen + 1 + nameLen ≤ cap1 then 0 else A.reallocPhys (Nat.max (2 * cap1) (dirLen + 1 + nameLen))
+
+@[expose] def pathStep3Slots {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
+    (A : CliAllocIface onExit pl ctx) (dirLen nameLen : Nat) : Nat :=
+  let cap1 := Nat.max 8 (2 * dirLen)
+  if dirLen + 1 + nameLen ≤ cap1 then 0 else A.reallocSlots (Nat.max (2 * cap1) (dirLen + 1 + nameLen))
+
+@[expose] def pathTotalPhys {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
+    (A : CliAllocIface onExit pl ctx) (dirLen nameLen : Nat) : Nat :=
+  pathStep12Phys A dirLen + pathStep3Phys A dirLen nameLen
+
+@[expose] def pathTotalSlots {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
+    (A : CliAllocIface onExit pl ctx) (dirLen nameLen : Nat) : Nat :=
+  pathStep12Slots A dirLen + pathStep3Slots A dirLen nameLen
+
+@[expose] def unifiedStoresPathSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} (A : CliAllocIface onExit pl ctx)
+    (sretPtr dirPtr namePtr : BitVec 64) (dqDir dqName : Dfrac)
+    (dirBytes nameBytes : List (BitVec 8)) (physAvail slotsAvail : Nat) : AbiSpec where
+  stackNeed := 240 + Nat.max 64 (Nat.max A.allocStackNeed A.reallocStackNeed)
+  pre := fun rb =>
+    ⌜rb.x0 = sretPtr ∧ rb.x1 = dirPtr ∧ rb.x2 = BitVec.ofNat 64 dirBytes.length ∧
+      rb.x3 = namePtr ∧ rb.x4 = BitVec.ofNat 64 nameBytes.length ∧ sretPtr.toNat + 24 ≤ 2 ^ 64 ∧
+      dirPtr.toNat + dirBytes.length ≤ 2 ^ 64 ∧ namePtr.toNat + nameBytes.length ≤ 2 ^ 64 ∧
+      dirBytes.length + 1 + nameBytes.length ≤ 8192 ∧
+      pathTotalPhys A dirBytes.length nameBytes.length ≤ physAvail ∧
+      pathTotalSlots A dirBytes.length nameBytes.length ≤ slotsAvail⌝ ∗
+    ptsToUninit sretPtr 24 ∗ ptsTo dirPtr dqDir dirBytes ∗ ptsTo namePtr dqName nameBytes ∗ A.Heap physAvail slotsAvail
+  post := fun _ _ =>
+    RustVecU8Own A.Block sretPtr .full (pathBytes dirBytes nameBytes) ∗
+    ptsTo dirPtr dqDir dirBytes ∗ ptsTo namePtr dqName nameBytes ∗
+    A.Heap (physAvail - pathTotalPhys A dirBytes.length nameBytes.length)
+      (slotsAvail - pathTotalSlots A dirBytes.length nameBytes.length)
+
+private theorem rawVecGrowCapGen_u8_pos {d : Nat} (hd : 1 ≤ d) :
+    rawVecGrowCapGen 1 d (d + 1) = Nat.max 8 (2 * d) := by
+  unfold rawVecGrowCapGen rawVecMinNonZeroCap; simp only [↓reduceIte, Nat.max_def]
+  split_ifs <;> omega
+
+private theorem rawVecGrowCapGen_u8_ge8 {c req : Nat} (hc : 8 ≤ c) :
+    rawVecGrowCapGen 1 c req = Nat.max (2 * c) req := by
+  unfold rawVecGrowCapGen rawVecMinNonZeroCap; simp only [↓reduceIte, Nat.max_def]
+  split_ifs <;> omega
 
 private abbrev PathStackProp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (rb : MachineRegs) (dqDir dqName : Dfrac)
+    {ctx : SepProp} (A : CliAllocIface onExit pl ctx) (rb : MachineRegs) (dqDir dqName : Dfrac)
     (dirBytes nameBytes : List (BitVec 8)) : SepProp :=
-  let stackNeed := 240 + Nat.max 64 (Nat.max m.mallocStackNeed m.reallocStackNeed)
+  let stackNeed := 240 + Nat.max 64 (Nat.max A.allocStackNeed A.reallocStackNeed)
   StackBelow (rb.sp - 112#64) (stackNeed - 112) ∗ ptsToUninit (rb.sp - 112#64) 8 ∗
   ptsTo ((rb.sp - 112#64) + 32#64) .full (leBytes64 rb.x29 ++ leBytes64 rb.x30) ∗
   ptsTo ((rb.sp - 112#64) + 48#64) .full (leBytes64 rb.x25) ∗ ptsToUninit ((rb.sp - 112#64) + 56#64) 8 ∗
@@ -248,53 +317,55 @@ private abbrev PathStackProp {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   ptsToUninit rb.x0 24 ∗ ptsTo rb.x1 dqDir dirBytes ∗ ptsTo rb.x3 dqName nameBytes
 
 private abbrev PathPostProp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (rb : MachineRegs) (dqDir dqName : Dfrac)
+    {ctx : SepProp} (A : CliAllocIface onExit pl ctx) (rb : MachineRegs) (dqDir dqName : Dfrac)
     (dirBytes nameBytes : List (BitVec 8)) (physAvail slotsAvail : Nat) : BitVec 64 → SepProp :=
-  let stackNeed := 240 + Nat.max 64 (Nat.max m.mallocStackNeed m.reallocStackNeed)
+  let stackNeed := 240 + Nat.max 64 (Nat.max A.allocStackNeed A.reallocStackNeed)
   fun pc' =>
     ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp stackNeed ∗
-      (RustVecU8Own m.Block rb.x0 .full (pathBytes dirBytes nameBytes) ∗
+      (RustVecU8Own A.Block rb.x0 .full (pathBytes dirBytes nameBytes) ∗
         ptsTo rb.x1 dqDir dirBytes ∗ ptsTo rb.x3 dqName nameBytes ∗
-        m.Heap (physAvail - PATH_PHYS) (slotsAvail - PATH_SLOTS))
+        A.Heap (physAvail - pathTotalPhys A dirBytes.length nameBytes.length)
+          (slotsAvail - pathTotalSlots A dirBytes.length nameBytes.length))
 
 set_option maxHeartbeats 400000 in
 private theorem stores_path_join98_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl) (rb : MachineRegs) (dqDir dqName : Dfrac)
+    (A : CliAllocIface onExit pl ctx) (h32768 : 32768 ≤ A.maxReq)
+    (rb : MachineRegs) (dqDir dqName : Dfrac)
     (dirBytes nameBytes : List (BitVec 8)) (physAvail slotsAvail : Nat)
-    (hpl_rt : RuntimePlacement pl) (hno_ven : ∀ id off, pl.veneerAt id off = none)
+    (hno_ven : ∀ id off, pl.veneerAt id off = none)
     (hsym_mc : pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id)
     (hcode : ctx ⊢ CodeAtomLoaded pathAtom pl) (hdr : ctx ⊢ CodeAtomLoaded cliDoReserveAtom pl)
     (hfg : ctx ⊢ CodeAtomLoaded cliFinishGrowAtom pl) (hmc_ctx : ctx ⊢ CodeAtomLoaded memcpyAtom pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hsret24 : rb.x0.toNat + 24 ≤ 2 ^ 64) (hname_bnd : rb.x3.toNat + nameBytes.length ≤ 2 ^ 64)
     (htot8192 : dirBytes.length + 1 + nameBytes.length ≤ 8192)
-    (hphys : PATH_PHYS ≤ physAvail) (hslots : PATH_SLOTS ≤ slotsAvail)
+    (hphys : pathTotalPhys A dirBytes.length nameBytes.length ≤ physAvail)
+    (hslots : pathTotalSlots A dirBytes.length nameBytes.length ≤ slotsAvail)
     (hsp : rb.sp.toNat % 16 = 0) (hsp_bound : 112 ≤ rb.sp.toNat)
     (rb1 : MachineRegs) (cap1 : Nat) (ptr1 : BitVec 64)
     (hsp1 : rb1.sp = rb.sp - 112#64) (hx19_1 : rb1.x19 = rb.x0)
     (hx20_1 : rb1.x20 = BitVec.ofNat 64 nameBytes.length) (hx21_1 : rb1.x21 = rb.x3)
     (hx29_1 : rb1.x29 = (rb.sp - 112#64) + 32#64) (hsav1 : SavedHigh rb rb1)
+    (hcap1_eq : cap1 = Nat.max 8 (2 * dirBytes.length))
     (hcap1_ge : dirBytes.length + 1 ≤ cap1) (hcap1_8 : 8 ≤ cap1) (hcap1_le : cap1 ≤ 16384)
     (hp1_ne : ptr1 ≠ 0#64) (hp1_bnd : ptr1.toNat + cap1 ≤ 2 ^ 64) :
     Reaches onExit (pl.atomAddr pathAtom.id + 0x98#64)
-      (ctx ∗ regsOwn rb1 ∗ PathStackProp m rb dqDir dqName dirBytes nameBytes ∗
+      (ctx ∗ regsOwn rb1 ∗ PathStackProp A rb dqDir dqName dirBytes nameBytes ∗
         ptsToU64 ((rb.sp - 112#64) + 8#64) .full (BitVec.ofNat 64 cap1) ∗
         ptsToU64 ((rb.sp - 112#64) + 16#64) .full ptr1 ∗
         ptsToU64 ((rb.sp - 112#64) + 24#64) .full (BitVec.ofNat 64 dirBytes.length) ∗
         ptsTo ptr1 .full dirBytes ∗ ptsToUninit (ptr1 + BitVec.ofNat 64 dirBytes.length) (cap1 - dirBytes.length) ∗
-        m.Block ptr1 cap1 ∗ m.Heap (physAvail - 2 * IO_STEP_PHYS) (slotsAvail - 2 * IO_STEP_SLOTS))
-      (PathPostProp m rb dqDir dqName dirBytes nameBytes physAvail slotsAvail) := by
+        A.Block ptr1 cap1 ∗ A.Heap (physAvail - pathStep12Phys A dirBytes.length) (slotsAvail - pathStep12Slots A dirBytes.length))
+      (PathPostProp A rb dqDir dqName dirBytes nameBytes physAvail slotsAvail) := by
   have vd0 := hno_ven pathAtom.id 0xd0; have v118 := hno_ven pathAtom.id 0x118
   have h2_64 : (2 ^ 64 : Nat) = 18446744073709551616 := rfl
   have h2_63 : (2 ^ 63 : Nat) = 9223372036854775808 := rfl
-  have hpp : PATH_PHYS = 3 * IO_STEP_PHYS := rfl; have hps : PATH_SLOTS = 3 * IO_STEP_SLOTS := rfl
   have hplen : (pathBytes dirBytes nameBytes).length = dirBytes.length + 1 + nameBytes.length := by
     dsimp [pathBytes]; simp; omega
   obtain ⟨_, _, _, hs8_16, _⟩ := sp112_bounds hsp_bound
-  let stackNeed := 240 + Nat.max 64 (Nat.max m.mallocStackNeed m.reallocStackNeed)
-  let PathStack := PathStackProp m rb dqDir dqName dirBytes nameBytes
-  let PathPost := PathPostProp m rb dqDir dqName dirBytes nameBytes physAvail slotsAvail
+  let stackNeed := 240 + Nat.max 64 (Nat.max A.allocStackNeed A.reallocStackNeed)
+  let PathStack := PathStackProp A rb dqDir dqName dirBytes nameBytes
+  let PathPost := PathPostProp A rb dqDir dqName dirBytes nameBytes physAvail slotsAvail
   change Reaches onExit _ (ctx ∗ regsOwn rb1 ∗ PathStack ∗ _) PathPost
   have _ : True := trivial
   ·
@@ -335,7 +406,7 @@ private theorem stores_path_join98_ok {onExit : ProcessOutcome → Prop} {pl : L
             ptsTo ptr2 .full (pathBytes dirBytes nameBytes) ∗
             ptsToUninit (ptr2 + BitVec.ofNat 64 (pathBytes dirBytes nameBytes).length)
               (cap2 - (pathBytes dirBytes nameBytes).length) ∗
-            m.Block ptr2 cap2 ∗ m.Heap (physAvail - PATH_PHYS) (slotsAvail - PATH_SLOTS)) PathPost := by
+            A.Block ptr2 cap2 ∗ A.Heap (physAvail - pathTotalPhys A dirBytes.length nameBytes.length) (slotsAvail - pathTotalSlots A dirBytes.length nameBytes.length)) PathPost := by
       intro rb3 cap2 ptr2 hsp3 hx19_3 hx20_3 hx22_3 hx29_3 hsav3 hc2_ge hc2_8 hc2_le hp2_ne hp2_bnd
       have hr3 : rb3 = { rb3 with
           sp := rb.sp - 112#64, x19 := rb.x0, x20 := BitVec.ofNat 64 nameBytes.length,
@@ -368,7 +439,7 @@ private theorem stores_path_join98_ok {onExit : ProcessOutcome → Prop} {pl : L
             ptsToU64 ((rb.sp - 112#64) + 24#64) .full (BitVec.ofNat 64 (dirBytes.length + 1)) ∗
             ptsTo ptr2 .full (dirBytes ++ [0x2f#8]) ∗
             ptsToUninit (ptr2 + BitVec.ofNat 64 (dirBytes.length + 1)) (cap2 - (dirBytes.length + 1)) ∗
-            m.Block ptr2 cap2 ∗ m.Heap (physAvail - PATH_PHYS) (slotsAvail - PATH_SLOTS)) PathPost := by
+            A.Block ptr2 cap2 ∗ A.Heap (physAvail - pathTotalPhys A dirBytes.length nameBytes.length) (slotsAvail - pathTotalSlots A dirBytes.length nameBytes.length)) PathPost := by
       intro rb2 cap2 ptr2 _hnm0 hsp2 hx19_2 hx20_2 hx21_2 hx22_2 hx29_2 hsav2 hc2_ge hc2_8 hc2_le hp2_ne hp2_bnd
       have hr2 : rb2 = { rb2 with
           sp := rb.sp - 112#64, x19 := rb.x0, x20 := BitVec.ofNat 64 nameBytes.length,
@@ -408,32 +479,48 @@ private theorem stores_path_join98_ok {onExit : ProcessOutcome → Prop} {pl : L
           Nat.mod_eq_of_lt (by omega : nameBytes.length < 18446744073709551616),
           Nat.mod_eq_of_lt (by omega : cap1 - (dirBytes.length + 1) < 18446744073709551616),
           decide_eq_true_eq] at hbhi; omega
-      have hdr_g := cli_do_reserve_grow_code_ok m ((rb.sp - 112#64) + 8#64) ptr1 1 1 cap1
-        (dirBytes ++ [0x2f#8]) (physAvail - 2 * IO_STEP_PHYS) (slotsAvail - 2 * IO_STEP_SLOTS) hpl_rt hno_ven hdr hfg hrt hm
-      have ⟨hc2_8, hc2_req, hc2_32, hc2_fc, hc2_max⟩ :=
+      have hdr_g := cli_do_reserve_grow_code_gen_ok A ((rb.sp - 112#64) + 8#64) ptr1 1 1 cap1
+        (dirBytes ++ [0x2f#8]) (physAvail - pathStep12Phys A dirBytes.length) (slotsAvail - pathStep12Slots A dirBytes.length) hno_ven hdr hfg
+      have hreq_nat : (BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat = dirBytes.length + 1 + nameBytes.length := by
+        rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+      have ⟨hc2_8, hc2_req, hc2_32, _, _⟩ :=
         grow_u8_bounds hcap1_le (reqCap := (BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat)
-          (by rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega)
-      have hrc_p := reallocPhysCost_le_io_step (by rw [Nat.one_mul]; exact hc2_fc : 1 * rawVecGrowCapGen 1 cap1 _ ≤ FILE_CAP)
-      have hrc_s := reallocSlotsCost_le_io_step (1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat))
+          (by omega)
+      have hcap2_eq : 1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat) =
+          Nat.max (2 * cap1) (dirBytes.length + 1 + nameBytes.length) := by
+        rw [Nat.one_mul, hreq_nat, rawVecGrowCapGen_u8_ge8 hcap1_8]
+      have hst3_p : pathStep3Phys A dirBytes.length nameBytes.length =
+          A.reallocPhys (1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat)) := by
+        rw [hcap2_eq]; dsimp only [pathStep3Phys]; rw [← hcap1_eq, ite_eq_right (by omega)]
+      have hst3_s : pathStep3Slots A dirBytes.length nameBytes.length =
+          A.reallocSlots (1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat)) := by
+        rw [hcap2_eq]; dsimp only [pathStep3Slots]; rw [← hcap1_eq, ite_eq_right (by omega)]
+      have htot_p : pathTotalPhys A dirBytes.length nameBytes.length =
+          pathStep12Phys A dirBytes.length + A.reallocPhys (1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat)) := by
+        rw [pathTotalPhys, hst3_p]
+      have htot_s : pathTotalSlots A dirBytes.length nameBytes.length =
+          pathStep12Slots A dirBytes.length + A.reallocSlots (1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat)) := by
+        rw [pathTotalSlots, hst3_s]
       have hpure_dr :
           (rb.sp - 112#64) + 8#64 = (rb.sp - 112#64) + 8#64 ∧ ((rb.sp - 112#64) + 8#64).toNat + 16 ≤ 2 ^ 64 ∧
           (1#64 : BitVec 64) = 1#64 ∧ (1#64 : BitVec 64) = 1#64 ∧ 1 ≤ 1 ∧ 1 ≤ 16 ∧ 1 ≤ 1 ∧ 1 ≤ cap1 ∧
           ptr1 ≠ 0#64 ∧ (dirBytes ++ [0x2f#8]).length ≤ 1 * cap1 ∧
-          1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat) ≤ MAX_MALLOC_REQ ∧
-          reallocPhysCost (1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat)) ≤ physAvail - 2 * IO_STEP_PHYS ∧
-          reallocSlotsCost (1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat)) ≤ slotsAvail - 2 * IO_STEP_SLOTS :=
-        ⟨rfl, hs8_16, rfl, rfl, by decide, by decide, by decide, by omega, hp1_ne, by simp; omega, hc2_max, by omega, by omega⟩
+          1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat) ≤ A.maxReq ∧
+          A.reallocPhys (1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat)) ≤ physAvail - pathStep12Phys A dirBytes.length ∧
+          A.reallocSlots (1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat)) ≤ slotsAvail - pathStep12Slots A dirBytes.length :=
+        ⟨rfl, hs8_16, rfl, rfl, by decide, by decide, by decide, by omega, hp1_ne, by simp; omega, by omega, by omega, by omega⟩
       rw [← ptsToU64_pair_eq ((rb.sp - 112#64) + 16#64) ptr1 (BitVec.ofNat 64 (dirBytes.length + 1)),
-          show m.Block ptr1 cap1 = m.Block ptr1 (1 * cap1) by rw [Nat.one_mul],
+          show A.Block ptr1 cap1 = A.Block ptr1 (1 * cap1) by rw [Nat.one_mul],
           show ptsToUninit (ptr1 + BitVec.ofNat 64 (dirBytes.length + 1)) (cap1 - (dirBytes.length + 1)) =
             ptsToUninit (ptr1 + BitVec.ofNat 64 (dirBytes.length + 1)) (1 * cap1 - (dirBytes.length + 1)) by rw [Nat.one_mul]]
       simp only [BitVec.add_assoc]
       sym_call hdr_g
       have hsav_g := savedHigh_of_cs hsav1 ‹CalleeSavedPreserved _ _›
       sym_open_inv as ⟨ptr2, hp2_ne, _, _, hp2_bnd⟩
-      have hhm2 := m.Heap_mono (phys' := physAvail - PATH_PHYS) (slots' := slotsAvail - PATH_SLOTS)
-        (phys := physAvail - 2 * IO_STEP_PHYS - reallocPhysCost (1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat)) + freePhysRefund (1 * cap1))
-        (slots := slotsAvail - 2 * IO_STEP_SLOTS - reallocSlotsCost (1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat))) (by omega) (by omega)
+      have hhm2 := A.Heap_mono (pa' := physAvail - pathTotalPhys A dirBytes.length nameBytes.length)
+        (sa' := slotsAvail - pathTotalSlots A dirBytes.length nameBytes.length)
+        (pa := physAvail - pathStep12Phys A dirBytes.length - A.reallocPhys (1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat)) + A.freeRefund (1 * cap1))
+        (sa := slotsAvail - pathStep12Slots A dirBytes.length - A.reallocSlots (1 * rawVecGrowCapGen 1 cap1 ((BitVec.ofNat 64 (dirBytes.length + 1)).toNat + (BitVec.ofNat 64 nameBytes.length).toNat))) (by omega) (by omega)
       sep_rw [hhm2]
       simp only [Nat.one_mul] at hp2_bnd hc2_req ⊢
       rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hp2_bnd hc2_req hc2_8 hc2_32 ⊢
@@ -450,8 +537,10 @@ private theorem stores_path_join98_ok {onExit : ProcessOutcome → Prop} {pl : L
           Nat.mod_eq_of_lt (by omega : nameBytes.length < 18446744073709551616),
           Nat.mod_eq_of_lt (by omega : cap1 - (dirBytes.length + 1) < 18446744073709551616),
           decide_eq_false_iff_not] at hbhi; omega
-      have hhm_nm := m.Heap_mono (phys' := physAvail - PATH_PHYS) (slots' := slotsAvail - PATH_SLOTS)
-        (phys := physAvail - 2 * IO_STEP_PHYS) (slots := slotsAvail - 2 * IO_STEP_SLOTS) (by omega) (by omega)
+      have hhm_nm := A.Heap_mono (pa' := physAvail - pathTotalPhys A dirBytes.length nameBytes.length)
+        (sa' := slotsAvail - pathTotalSlots A dirBytes.length nameBytes.length)
+        (pa := physAvail - pathStep12Phys A dirBytes.length) (sa := slotsAvail - pathStep12Slots A dirBytes.length)
+        (by dsimp only [pathTotalPhys]; omega) (by dsimp only [pathTotalSlots]; omega)
       rw [← ptsToU64_pair_eq ((rb.sp - 112#64) + 16#64) ptr1 (BitVec.ofNat 64 (dirBytes.length + 1))]
       simp only [BitVec.add_assoc]
       by_cases hnm0 : nameBytes.length = 0
@@ -479,34 +568,34 @@ private theorem stores_path_join98_ok {onExit : ProcessOutcome → Prop} {pl : L
           sep_rw [hhm_nm]; sep_perm
 
 set_option maxHeartbeats 400000 in
-theorem stores_path_code_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+theorem stores_path_code_gen_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl) (sretPtr dirPtr namePtr : BitVec 64) (dqDir dqName : Dfrac)
+    (A : CliAllocIface onExit pl ctx) (h32768 : 32768 ≤ A.maxReq)
+    (sretPtr dirPtr namePtr : BitVec 64) (dqDir dqName : Dfrac)
     (dirBytes nameBytes : List (BitVec 8)) (physAvail slotsAvail : Nat)
     (hpl_rt : RuntimePlacement pl) (hno_ven : ∀ id off, pl.veneerAt id off = none)
     (hsym_mc : pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id)
     (hcode : ctx ⊢ CodeAtomLoaded pathAtom pl) (hdr : ctx ⊢ CodeAtomLoaded cliDoReserveAtom pl)
     (hfg : ctx ⊢ CodeAtomLoaded cliFinishGrowAtom pl) (hmc_ctx : ctx ⊢ CodeAtomLoaded memcpyAtom pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) :
     AbiCallOk onExit (pl.atomAddr pathAtom.id) ctx
-      (storesPathSpec m sretPtr dirPtr namePtr dqDir dqName dirBytes nameBytes physAvail slotsAvail) := by
+      (unifiedStoresPathSpec A sretPtr dirPtr namePtr dqDir dqName dirBytes nameBytes physAvail slotsAvail) := by
   have v50 := hno_ven pathAtom.id 0x50; have v60 := hno_ven pathAtom.id 0x60
   have v74 := hno_ven pathAtom.id 0x74; have v94 := hno_ven pathAtom.id 0x94
   have hshim := rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) hpl_rt hrt
-  have halloc := rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl_rt hrt hm
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [storesPathSpec]
+  have halloc := A.alloc_ok physAvail slotsAvail
+  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [unifiedStoresPathSpec]
   refine reaches_pull_pure_4 fun ⟨hx0, hx1, hx2, hx3, hx4, hsret24, hdir_bnd, hname_bnd, htot8192, hphys, hslots⟩ => ?_
   subst hx0 hx1 hx3
   have h2_64 : (2 ^ 64 : Nat) = 18446744073709551616 := rfl
   have h2_63 : (2 ^ 63 : Nat) = 9223372036854775808 := rfl
-  have hpp : PATH_PHYS = 3 * IO_STEP_PHYS := rfl; have hps : PATH_SLOTS = 3 * IO_STEP_SLOTS := rfl
   sym_stack_alloc 112
   obtain ⟨_, _, _, hs8_16, _⟩ := sp112_bounds hsp_bound
   stack_frame split (rb.sp - 112#64) [8, 24, 16, 8, 8, 16, 16, 16]
-  let stackNeed := 240 + Nat.max 64 (Nat.max m.mallocStackNeed m.reallocStackNeed)
-  let PathStack := PathStackProp m rb dqDir dqName dirBytes nameBytes
-  have h_join98 := stores_path_join98_ok (onExit := onExit) m rb dqDir dqName dirBytes nameBytes physAvail slotsAvail
-    hpl_rt hno_ven hsym_mc hcode hdr hfg hmc_ctx hrt hm hsret24 hname_bnd htot8192 hphys hslots hsp hsp_bound
+  let stackNeed := 240 + Nat.max 64 (Nat.max A.allocStackNeed A.reallocStackNeed)
+  let PathStack := PathStackProp A rb dqDir dqName dirBytes nameBytes
+  have h_join98 := stores_path_join98_ok (onExit := onExit) A h32768 rb dqDir dqName dirBytes nameBytes physAvail slotsAvail
+    hno_ven hsym_mc hcode hdr hfg hmc_ctx hsret24 hname_bnd htot8192 hphys hslots hsp hsp_bound
   rw [ptsToUninit_add (addr := (rb.sp - 112#64) + 8#64) (m := 16) (n := 8) (by decide)]
   sym_steps; rw [hx2]; sym_branch htbz
   · sym_steps; rw [hx4]; sym_branch hcbnz
@@ -516,14 +605,18 @@ theorem stores_path_code_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       sym_steps; sym_call hshim
       have hsav_sh := savedHigh_of_cs (a := rb) (b := rb) {} ‹CalleeSavedPreserved _ _›
       sym_steps
-      have hmp0 := mallocPhysCost_le_io_step (by dsimp [FILE_CAP]; omega : dirBytes.length ≤ FILE_CAP)
-      have hms0 := mallocSlotsCost_le_io_step dirBytes.length
+      have hst12_p : pathStep12Phys A dirBytes.length = A.allocPhys dirBytes.length + A.reallocPhys (Nat.max 8 (2 * dirBytes.length)) := by
+        dsimp only [pathStep12Phys]; rw [ite_eq_right (fun h => absurd h hdir_nz)]
+      have hst12_s : pathStep12Slots A dirBytes.length = A.allocSlots dirBytes.length + A.reallocSlots (Nat.max 8 (2 * dirBytes.length)) := by
+        dsimp only [pathStep12Slots]; rw [ite_eq_right (fun h => absurd h hdir_nz)]
+      have hst12_le_p : pathStep12Phys A dirBytes.length ≤ physAvail := by dsimp only [pathTotalPhys] at hphys; omega
+      have hst12_le_s : pathStep12Slots A dirBytes.length ≤ slotsAvail := by dsimp only [pathTotalSlots] at hslots; omega
       have hpure_a :
-          1 ≤ (BitVec.ofNat 64 dirBytes.length).toNat ∧ (BitVec.ofNat 64 dirBytes.length).toNat ≤ MAX_MALLOC_REQ ∧
+          1 ≤ (BitVec.ofNat 64 dirBytes.length).toNat ∧ (BitVec.ofNat 64 dirBytes.length).toNat ≤ A.maxReq ∧
           (1#64 : BitVec 64).toNat ≤ 16 ∧ (1#64 : BitVec 64).toNat ≤ (BitVec.ofNat 64 dirBytes.length).toNat ∧
-          mallocPhysCost (BitVec.ofNat 64 dirBytes.length).toNat ≤ physAvail ∧
-          mallocSlotsCost (BitVec.ofNat 64 dirBytes.length).toNat ≤ slotsAvail := by
-        rw [hdir_nat]; exact ⟨by omega, by dsimp [MAX_MALLOC_REQ]; omega, by decide, by change 1 ≤ _; omega, by omega, by omega⟩
+          A.allocPhys (BitVec.ofNat 64 dirBytes.length).toNat ≤ physAvail ∧
+          A.allocSlots (BitVec.ofNat 64 dirBytes.length).toNat ≤ slotsAvail := by
+        rw [hdir_nat]; exact ⟨by omega, by omega, by decide, by change 1 ≤ _; omega, by omega, by omega⟩
       sym_call halloc
       have hsav0 := savedHigh_of_cs hsav_sh ‹CalleeSavedPreserved _ _›
       sym_open_inv as ⟨hp0_ne, _, _, hp0_bnd⟩
@@ -543,90 +636,90 @@ theorem stores_path_code_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         have hsav0' := savedHigh_of_cs hsav0 ‹CalleeSavedPreserved _ _›
         sym_steps; simp only [show BitVec.zeroExtend 64 (BitVec.truncate 32 1#64) = 1#64 from rfl, BitVec.add_assoc]
         rw [← ptsToU64_pair_eq ((rb.sp - 112#64) + 8#64) (BitVec.ofNat 64 dirBytes.length) ptr0]; simp only [BitVec.add_assoc]
-        have hdr_g := cli_do_reserve_grow_code_ok m ((rb.sp - 112#64) + 8#64) ptr0 1 1 dirBytes.length dirBytes
-          (physAvail - mallocPhysCost dirBytes.length) (slotsAvail - mallocSlotsCost dirBytes.length) hpl_rt hno_ven hdr hfg hrt hm
-        have ⟨hc1_8, hc1_req, _, hc1_fc, hc1_max⟩ :=
+        have hdr_g := cli_do_reserve_grow_code_gen_ok A ((rb.sp - 112#64) + 8#64) ptr0 1 1 dirBytes.length dirBytes
+          (physAvail - A.allocPhys dirBytes.length) (slotsAvail - A.allocSlots dirBytes.length) hno_ven hdr hfg
+        have h1_nat : (1#64 : BitVec 64).toNat = 1 := rfl
+        have hc1_eq : rawVecGrowCapGen 1 dirBytes.length (dirBytes.length + 1) = Nat.max 8 (2 * dirBytes.length) :=
+          rawVecGrowCapGen_u8_pos (by omega)
+        have hc1_eq_bv : 1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat) = Nat.max 8 (2 * dirBytes.length) := by
+          rw [Nat.one_mul, hdir_nat, h1_nat, hc1_eq]
+        have ⟨hc1_8, hc1_req, _, _, _⟩ :=
           grow_u8_bounds (oldCap := dirBytes.length) (by omega)
             (reqCap := (BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat)
             (by rw [hdir_nat]; change dirBytes.length + 1 ≤ 16384; omega)
-        have hrc_p := reallocPhysCost_le_io_step (by rw [Nat.one_mul]; exact hc1_fc : 1 * rawVecGrowCapGen 1 dirBytes.length _ ≤ FILE_CAP)
-        have hrc_s := reallocSlotsCost_le_io_step (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat))
         have hc1_le16 : rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat) ≤ 16384 := by
-          rw [hdir_nat]; change rawVecGrowCapGen 1 dirBytes.length (dirBytes.length + 1) ≤ 16384
-          unfold rawVecGrowCapGen rawVecMinNonZeroCap; simp only [Nat.max_def, ↓reduceIte]
-          split_ifs <;> omega
-        have h1_nat : (1#64 : BitVec 64).toNat = 1 := rfl
-        have hpure_dr1 : 1 * rawVecGrowCapGen 1 dirBytes.length (dirBytes.length + 1) ≤ MAX_MALLOC_REQ := by
-          simpa only [hdir_nat, h1_nat] using hc1_max
-        have hpure_dr1' : 1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + 1) ≤ MAX_MALLOC_REQ := by
-          simpa only [h1_nat] using hc1_max
-        have hpure_dr2 : reallocPhysCost (1 * rawVecGrowCapGen 1 dirBytes.length (dirBytes.length + 1)) ≤ physAvail - mallocPhysCost dirBytes.length := by
-          have : reallocPhysCost (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat)) ≤ physAvail - mallocPhysCost dirBytes.length := by omega
-          simpa only [hdir_nat, h1_nat] using this
-        have hpure_dr2' : reallocPhysCost (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + 1)) ≤ physAvail - mallocPhysCost dirBytes.length := by
-          simpa only [hdir_nat] using hpure_dr2
-        have hpure_dr3 : reallocSlotsCost (1 * rawVecGrowCapGen 1 dirBytes.length (dirBytes.length + 1)) ≤ slotsAvail - mallocSlotsCost dirBytes.length := by
-          have : reallocSlotsCost (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat)) ≤ slotsAvail - mallocSlotsCost dirBytes.length := by omega
-          simpa only [hdir_nat, h1_nat] using this
-        have hpure_dr3' : reallocSlotsCost (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + 1)) ≤ slotsAvail - mallocSlotsCost dirBytes.length := by
-          simpa only [hdir_nat] using hpure_dr3
+          rw [hdir_nat, h1_nat, hc1_eq]; change max _ _ ≤ _; omega
+        have hpure_dr1 : 1 * rawVecGrowCapGen 1 dirBytes.length (dirBytes.length + 1) ≤ A.maxReq := by
+          rw [Nat.one_mul, hc1_eq]; change max _ _ ≤ _; omega
+        have hpure_dr1' : 1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + 1) ≤ A.maxReq := by
+          rw [hdir_nat]; exact hpure_dr1
+        have hpure_dr2 : A.reallocPhys (1 * rawVecGrowCapGen 1 dirBytes.length (dirBytes.length + 1)) ≤ physAvail - A.allocPhys dirBytes.length := by
+          rw [Nat.one_mul, hc1_eq]; omega
+        have hpure_dr2' : A.reallocPhys (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + 1)) ≤ physAvail - A.allocPhys dirBytes.length := by
+          rw [hdir_nat]; exact hpure_dr2
+        have hpure_dr3 : A.reallocSlots (1 * rawVecGrowCapGen 1 dirBytes.length (dirBytes.length + 1)) ≤ slotsAvail - A.allocSlots dirBytes.length := by
+          rw [Nat.one_mul, hc1_eq]; omega
+        have hpure_dr3' : A.reallocSlots (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + 1)) ≤ slotsAvail - A.allocSlots dirBytes.length := by
+          rw [hdir_nat]; exact hpure_dr3
         have hpure_dr :
             (rb.sp - 112#64) + 8#64 = (rb.sp - 112#64) + 8#64 ∧ ((rb.sp - 112#64) + 8#64).toNat + 16 ≤ 2 ^ 64 ∧
             (1#64 : BitVec 64) = 1#64 ∧ (1#64 : BitVec 64) = 1#64 ∧ 1 ≤ 1 ∧ 1 ≤ 16 ∧ 1 ≤ 1 ∧ 1 ≤ dirBytes.length ∧
             ptr0 ≠ 0#64 ∧ dirBytes.length ≤ 1 * dirBytes.length ∧
-            1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat) ≤ MAX_MALLOC_REQ ∧
-            reallocPhysCost (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat)) ≤ physAvail - mallocPhysCost dirBytes.length ∧
-            reallocSlotsCost (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat)) ≤ slotsAvail - mallocSlotsCost dirBytes.length :=
-          ⟨rfl, hs8_16, rfl, rfl, by decide, by decide, by decide, by omega, hp0_ne, by omega, hc1_max, by omega, by omega⟩
-        rw [show m.Block ptr0 dirBytes.length = m.Block ptr0 (1 * dirBytes.length) by rw [Nat.one_mul]]
+            1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat) ≤ A.maxReq ∧
+            A.reallocPhys (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat)) ≤ physAvail - A.allocPhys dirBytes.length ∧
+            A.reallocSlots (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat)) ≤ slotsAvail - A.allocSlots dirBytes.length :=
+          ⟨rfl, hs8_16, rfl, rfl, by decide, by decide, by decide, by omega, hp0_ne, by omega, by rw [hc1_eq_bv]; change max _ _ ≤ _; omega, by rw [hc1_eq_bv]; omega, by rw [hc1_eq_bv]; omega⟩
+        rw [show A.Block ptr0 dirBytes.length = A.Block ptr0 (1 * dirBytes.length) by rw [Nat.one_mul]]
         sep_rw [Entails.of_eq (show ptsTo ptr0 .full dirBytes =
           (ptsTo ptr0 .full dirBytes ∗ ptsToUninit (ptr0 + BitVec.ofNat 64 dirBytes.length) (1 * dirBytes.length - dirBytes.length)) by
-          rw [Nat.one_mul, Nat.sub_self, ptsToUninit_zero, Carbon.sepConj_emp])]
+          rw [Nat.one_mul, Nat.sub_self, ptsToUninit_zero, AtomSep.sepConj_emp])]
         sym_call hdr_g
         have hsav1 := savedHigh_of_cs hsav0' ‹CalleeSavedPreserved _ _›
         sym_open_inv as ⟨ptr1, hp1_ne, _, _, hp1_bnd⟩
-        have hhm_d := m.Heap_mono (phys' := physAvail - 2 * IO_STEP_PHYS) (slots' := slotsAvail - 2 * IO_STEP_SLOTS)
-          (phys := physAvail - mallocPhysCost dirBytes.length - reallocPhysCost (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat)) + freePhysRefund (1 * dirBytes.length))
-          (slots := slotsAvail - mallocSlotsCost dirBytes.length - reallocSlotsCost (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat))) (by omega) (by omega)
+        have hhm_d := A.Heap_mono (pa' := physAvail - pathStep12Phys A dirBytes.length) (sa' := slotsAvail - pathStep12Slots A dirBytes.length)
+          (pa := physAvail - A.allocPhys dirBytes.length - A.reallocPhys (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat)) + A.freeRefund (1 * dirBytes.length))
+          (sa := slotsAvail - A.allocSlots dirBytes.length - A.reallocSlots (1 * rawVecGrowCapGen 1 dirBytes.length ((BitVec.ofNat 64 dirBytes.length).toNat + (1#64 : BitVec 64).toNat))) (by rw [hc1_eq_bv]; omega) (by rw [hc1_eq_bv]; omega)
         simp only [Nat.one_mul] at hhm_d hp1_bnd hc1_req ⊢
         simp only [hdir_nat, h1_nat] at hhm_d hp1_bnd hc1_req hc1_8 hc1_le16 ⊢
         refine reaches_inspect_regs fun rb1 hrb1 => ?_
         refine Reaches.mono_pre ?_
           (h_join98 rb1 _ ptr1 (by rw [hrb1]) (by rw [hrb1]) (by rw [hrb1]) (by rw [hrb1]) (by rw [hrb1])
-            (by rw [hrb1]; exact hsav1.step) hc1_req hc1_8 hc1_le16 hp1_ne hp1_bnd)
+            (by rw [hrb1]; exact hsav1.step) hc1_eq hc1_req hc1_8 hc1_le16 hp1_ne hp1_bnd)
         dsimp only [PathStack, PathStackProp, stackNeed, ptsToU64]
         rw [show (8#64 : BitVec 64) + 16#64 = 24#64 from rfl]
         sep_rw [hhm_d]; sep_perm
     · have hdir0 : dirBytes.length = 0 := by
         by_contra hne; exact absurd (ofNat64_ne_zero hne (by omega)) (by simpa using hcbnz)
       have hdir_nil : dirBytes = [] := List.eq_nil_of_length_eq_zero hdir0; subst hdir_nil
-      simp only [List.length_nil] at h_join98 ⊢
+      simp only [List.length_nil] at hphys hslots h_join98 ⊢
       sym_steps; simp only [show BitVec.zeroExtend 64 (BitVec.truncate 32 1#64) = 1#64 from rfl, BitVec.add_assoc]
       rw [← ptsToU64_pair_eq ((rb.sp - 112#64) + 8#64) 0#64 1#64]; simp only [BitVec.add_assoc]
-      have hdr_f := cli_do_reserve_fresh_code_ok m ((rb.sp - 112#64) + 8#64) 1#64 1 1 physAvail slotsAvail hpl_rt hno_ven hdr hfg hrt hm
+      have hdr_f := cli_do_reserve_fresh_code_gen_ok A ((rb.sp - 112#64) + 8#64) 1#64 1 1 physAvail slotsAvail hpl_rt hno_ven hdr hfg hrt
       have hcap8 : rawVecGrowCapGen 1 0 1 = 8 := by decide
-      have hmp8 := mallocPhysCost_le_io_step (req := 8) (by dsimp [FILE_CAP]; decide)
-      have hms8 := mallocSlotsCost_le_io_step 8
-      have hpure_dr1 : 1 * rawVecGrowCapGen 1 0 1 ≤ MAX_MALLOC_REQ := by rw [hcap8]; decide
-      have hpure_dr2 : mallocPhysCost (1 * rawVecGrowCapGen 1 0 1) ≤ physAvail := by rw [hcap8, Nat.one_mul]; omega
-      have hpure_dr3 : mallocSlotsCost (1 * rawVecGrowCapGen 1 0 1) ≤ slotsAvail := by rw [hcap8, Nat.one_mul]; omega
+      have hst12_0p : pathStep12Phys A 0 = A.allocPhys 8 := rfl
+      have hst12_0s : pathStep12Slots A 0 = A.allocSlots 8 := rfl
+      have hst12_0_le_p : A.allocPhys 8 ≤ physAvail := by dsimp only [pathTotalPhys] at hphys; omega
+      have hst12_0_le_s : A.allocSlots 8 ≤ slotsAvail := by dsimp only [pathTotalSlots] at hslots; omega
+      have hpure_dr1 : 1 * rawVecGrowCapGen 1 0 1 ≤ A.maxReq := by rw [hcap8]; omega
+      have hpure_dr2 : A.allocPhys (1 * rawVecGrowCapGen 1 0 1) ≤ physAvail := by rw [hcap8, Nat.one_mul]; omega
+      have hpure_dr3 : A.allocSlots (1 * rawVecGrowCapGen 1 0 1) ≤ slotsAvail := by rw [hcap8, Nat.one_mul]; omega
       have hpure_dr :
           (rb.sp - 112#64) + 8#64 = (rb.sp - 112#64) + 8#64 ∧ ((rb.sp - 112#64) + 8#64).toNat + 16 ≤ 2 ^ 64 ∧
           (1#64 : BitVec 64) = 1#64 ∧ (1#64 : BitVec 64) = 1#64 ∧ 1 ≤ 1 ∧ 1 ≤ 16 ∧ 1 ≤ 1 ∧
-          1 * rawVecGrowCapGen 1 0 ((0#64 : BitVec 64).toNat + (1#64 : BitVec 64).toNat) ≤ MAX_MALLOC_REQ ∧
-          mallocPhysCost (1 * rawVecGrowCapGen 1 0 ((0#64 : BitVec 64).toNat + (1#64 : BitVec 64).toNat)) ≤ physAvail ∧
-          mallocSlotsCost (1 * rawVecGrowCapGen 1 0 ((0#64 : BitVec 64).toNat + (1#64 : BitVec 64).toNat)) ≤ slotsAvail :=
+          1 * rawVecGrowCapGen 1 0 ((0#64 : BitVec 64).toNat + (1#64 : BitVec 64).toNat) ≤ A.maxReq ∧
+          A.allocPhys (1 * rawVecGrowCapGen 1 0 ((0#64 : BitVec 64).toNat + (1#64 : BitVec 64).toNat)) ≤ physAvail ∧
+          A.allocSlots (1 * rawVecGrowCapGen 1 0 ((0#64 : BitVec 64).toNat + (1#64 : BitVec 64).toNat)) ≤ slotsAvail :=
         ⟨rfl, hs8_16, rfl, rfl, by decide, by decide, by decide, hpure_dr1, hpure_dr2, hpure_dr3⟩
       sym_call hdr_f
       have hsav1 := savedHigh_of_cs (a := rb) (b := rb) {} ‹CalleeSavedPreserved _ _›
       sym_open_inv as ⟨ptr1, hp1_ne, _, _, hp1_bnd⟩
       simp only [hcap8, Nat.one_mul] at hp1_bnd ⊢
-      have hhm0 := m.Heap_mono (phys' := physAvail - 2 * IO_STEP_PHYS) (slots' := slotsAvail - 2 * IO_STEP_SLOTS)
-        (phys := physAvail - mallocPhysCost 8) (slots := slotsAvail - mallocSlotsCost 8) (by omega) (by omega)
+      have hhm0 := A.Heap_mono (pa' := physAvail - pathStep12Phys A 0) (sa' := slotsAvail - pathStep12Slots A 0)
+        (pa := physAvail - A.allocPhys 8) (sa := slotsAvail - A.allocSlots 8) (by omega) (by omega)
       refine reaches_inspect_regs fun rb1 hrb1 => ?_
       refine Reaches.mono_pre ?_
         (h_join98 rb1 8 ptr1 (by rw [hrb1]) (by rw [hrb1]) (by rw [hrb1]) (by rw [hrb1]) (by rw [hrb1])
-          (by rw [hrb1]; exact hsav1.step) (by decide) (by decide) (by decide) hp1_ne hp1_bnd)
+          (by rw [hrb1]; exact hsav1.step) rfl (by decide) (by decide) (by decide) hp1_ne hp1_bnd)
       dsimp only [PathStack, PathStackProp, stackNeed, ptsToU64]
       try rw [show BitVec.ofNat 64 0 = 0#64 from rfl]
       rw [show (8#64 : BitVec 64) + 16#64 = 24#64 from rfl]
@@ -634,6 +727,61 @@ theorem stores_path_code_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       sep_rw [hhm0]; sep_perm
   · exfalso; rw [bit63_false_of_lt_pow63 (by omega)] at htbz; simp at htbz
 
+
+theorem stores_path_code_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (m : MallocngIface onExit pl) (sretPtr dirPtr namePtr : BitVec 64) (dqDir dqName : Dfrac)
+    (dirBytes nameBytes : List (BitVec 8)) (physAvail slotsAvail : Nat)
+    (hpl_rt : RuntimePlacement pl) (hno_ven : ∀ id off, pl.veneerAt id off = none)
+    (hsym_mc : pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id)
+    (hcode : ctx ⊢ CodeAtomLoaded pathAtom pl) (hdr : ctx ⊢ CodeAtomLoaded cliDoReserveAtom pl)
+    (hfg : ctx ⊢ CodeAtomLoaded cliFinishGrowAtom pl) (hmc_ctx : ctx ⊢ CodeAtomLoaded memcpyAtom pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
+    AbiCallOk onExit (pl.atomAddr pathAtom.id) ctx
+      (storesPathSpec m sretPtr dirPtr namePtr dqDir dqName dirBytes nameBytes physAvail slotsAvail) := by
+  let A := mkMallocngCliAlloc m hpl_rt hrt hm
+  by_cases h8192 : dirBytes.length + 1 + nameBytes.length ≤ 8192
+  · have hp_le : pathTotalPhys A dirBytes.length nameBytes.length ≤ PATH_PHYS := by
+      have hpp : PATH_PHYS = 3 * IO_STEP_PHYS := rfl
+      have hfc : 65536 ≤ FILE_CAP := by dsimp [FILE_CAP]; decide
+      have hm1 : Nat.max 8 (2 * dirBytes.length) ≤ 16384 := by change max _ _ ≤ _; omega
+      have hm2 : Nat.max (2 * Nat.max 8 (2 * dirBytes.length)) (dirBytes.length + 1 + nameBytes.length) ≤ 32768 := by
+        change max (2 * max _ _) _ ≤ _; omega
+      dsimp only [pathTotalPhys, pathStep12Phys, pathStep3Phys, A, mkMallocngCliAlloc, CliAllocIface.ofMallocng]
+      have h8 := mallocPhysCost_le_io_step (req := 8) (by omega)
+      have hd := mallocPhysCost_le_io_step (req := dirBytes.length) (by omega)
+      have hc1 := reallocPhysCost_le_io_step (req := Nat.max 8 (2 * dirBytes.length)) (by omega)
+      have hc2 := reallocPhysCost_le_io_step
+        (req := Nat.max (2 * Nat.max 8 (2 * dirBytes.length)) (dirBytes.length + 1 + nameBytes.length)) (by omega)
+      split_ifs <;> omega
+    have hs_le : pathTotalSlots A dirBytes.length nameBytes.length ≤ PATH_SLOTS := by
+      have hps : PATH_SLOTS = 3 * IO_STEP_SLOTS := rfl
+      dsimp only [pathTotalSlots, pathStep12Slots, pathStep3Slots, A, mkMallocngCliAlloc, CliAllocIface.ofMallocng]
+      have h8 := mallocSlotsCost_le_io_step 8
+      have hd := mallocSlotsCost_le_io_step dirBytes.length
+      have hc1 := reallocSlotsCost_le_io_step (Nat.max 8 (2 * dirBytes.length))
+      have hc2 := reallocSlotsCost_le_io_step
+        (Nat.max (2 * Nat.max 8 (2 * dirBytes.length)) (dirBytes.length + 1 + nameBytes.length))
+      split_ifs <;> omega
+    refine AbiCallOk.conseq
+      (spec := unifiedStoresPathSpec A sretPtr dirPtr namePtr dqDir dqName dirBytes nameBytes physAvail slotsAvail)
+      (by dsimp only [unifiedStoresPathSpec, storesPathSpec, A, mkMallocngCliAlloc, CliAllocIface.ofMallocng]
+          change 240 + max 64 (max m.mallocStackNeed (max 64 m.reallocStackNeed)) ≤
+            240 + max 64 (max m.mallocStackNeed m.reallocStackNeed); omega)
+      (fun _ => by
+        dsimp only [storesPathSpec, unifiedStoresPathSpec]
+        exact AtomSep.pure_sepConj_elim_left fun ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, hp, hs⟩ =>
+          pure_sepConj_intro_left ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, by omega, by omega⟩ Entails.rfl)
+      (fun _ _ => by
+        dsimp only [storesPathSpec, unifiedStoresPathSpec]
+        exact AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _
+          (A.Heap_mono (by omega) (by omega)))))
+      (stores_path_code_gen_ok A (by dsimp [A, mkMallocngCliAlloc, CliAllocIface.ofMallocng]; decide)
+        sretPtr dirPtr namePtr dqDir dqName dirBytes nameBytes physAvail slotsAvail
+        hpl_rt hno_ven hsym_mc hcode hdr hfg hmc_ctx hrt)
+  · apply AbiCallOk.of_exact_stack; intro rb _hsp
+    dsimp only [storesPathSpec]
+    exact reaches_pull_pure_4 fun h => (h8192 h.2.2.2.2.2.2.2.2.1).elim
 theorem stores_path_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (m : MallocngIface onExit pl) (sretPtr dirPtr namePtr : BitVec 64) (dqDir dqName : Dfrac)

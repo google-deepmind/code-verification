@@ -57,8 +57,7 @@ open Symbolic.Swarm.CREF.TR Symbolic.Swarm.CREF.CliPure.TR
 
 /-- Pure postcondition of an exit-`0` `send_wire` call on Alice's pending-prekey record. -/
 structure SndPendingRetOut (interpretation : ExternInterpretation) (_r : ProtocolSetup)
-    (recBytes pt coins_cli : HwBytes)
-    (mid : List MachineEvent) (retState retMessage : HwBytes) : Prop where
+    (recBytes pt coins_cli : HwBytes) (mid : List MachineEvent) (retState retMessage : HwBytes) : Prop where
   msg_lt : retMessage.length < 2 ^ 64
   eval : ∀ (sess : CryptoGames.LibsignalSessionApi.Session HwBytes),
     TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes sess →
@@ -69,19 +68,15 @@ structure SndPendingRetOut (interpretation : ExternInterpretation) (_r : Protoco
     recBytes.length < 2 ^ 32 - 2 ^ 20 →
     SpqrOooBounded sess.state.pqRatchetState →
     PendingWireRecCanon retState ∧
-    ∃ (coins : HwBytes),
-      ((coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) ∧
-      coins <+: coins_cli ∧
+    ∃ (coins : HwBytes), ((coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) ∧ coins <+: coins_cli ∧
       TR.SendRetCoinsCliPure.pureEvalSendWire (cryptoOf' interpretation) (interpW interpretation)
         (spqrModelOf interpretation) sess (some pqHarnessAddrBytes) pt coins =
         some (retState, retMessage)
 
 theorem roleSnapshots_xplBlock_send_pend {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {g : Ghost} {ms₀ δ : List Move} {acc blk : List MachineEvent}
-    {p : Participant}
-    (hB : XplBlock interpretation r S who g ms₀ δ acc blk)
-    (hf : DeltaFaithful p (runTraceMoves r ms₀) δ)
-    (hshape : SendBlockShape blk)
+    {p : Participant} (hB : XplBlock interpretation r S who g ms₀ δ acc blk)
+    (hf : DeltaFaithful p (runTraceMoves r ms₀) δ) (hshape : SendBlockShape blk)
     (h0 : RoleSnapshots r (runTraceMoves r ms₀)) :
     RoleSnapshots r (runTraceMoves r (ms₀ ++ δ)) := by
   rw [TR.runTrace_append]
@@ -96,20 +91,17 @@ theorem matchedPrefix_snoc_encrypt_wrap {interpretation : ExternInterpretation}
     {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms₁ : List Move}
     {acc mid : List MachineEvent} {p : Participant} {stateIdx ekIdx ctIdx : Nat}
     {st : TripleRatchet.TRState} {ek ct : DY.Bytes} {pt coins msg : HwBytes}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms₁ acc)
-    (hwho : who[(callStarts acc).length]? = some p)
+    (hmp : MatchedPrefix interpretation r₀ S who g ms₁ acc) (hwho : who[(callStarts acc).length]? = some p)
     (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TripleRatchet.TRState).run
       (runTraceMoves r₀ ms₁)).1 = some st)
     (hcur : TripleRatchet.isCurrentSnapshot (runTraceMoves r₀ ms₁) stateIdx = true)
-    (hns : st.ns ≠ TripleRatchet.u32Max)
-    (hek : (runTraceMoves r₀ ms₁).getMessageSentAt ekIdx = some ek)
+    (hns : st.ns ≠ TripleRatchet.u32Max) (hek : (runTraceMoves r₀ ms₁).getMessageSentAt ekIdx = some ek)
     (hct : (runTraceMoves r₀ ms₁).getMessageSentAt ctIdx = some ct)
     (hmid : (coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins]))
     (hsend : ∃ ids, SendMatches interpretation r₀ S
       (sendPendingGhost g (runTraceMoves r₀ ms₁).length pt coins) (some ids) msg
       [ek, ct, encMsg st coins.length (runTraceMoves r₀ ms₁).length]) :
-    MatchedPrefix interpretation r₀ S who
-      (sendPendingGhost g (runTraceMoves r₀ ms₁).length pt coins)
+    MatchedPrefix interpretation r₀ S who (sendPendingGhost g (runTraceMoves r₀ ms₁).length pt coins)
       (ms₁ ++ [Move.encrypt p stateIdx coins.length ((runTraceMoves r₀ ms₁).length + 2) (some (ekIdx, ctIdx))])
       (acc ++ ((.pt pt :: mid) ++ [.send msg])) := by
   have hmp' := matchedPrefix_sendPendingGhost hmp pt coins
@@ -146,18 +138,14 @@ theorem snd_ret_eval_and_matchedPrefix (interpretation : ExternInterpretation)
     (hext : ExternContractsHoldCli interpretation) (r : ProtocolSetup) (hwf : ProtocolSetupWF r)
     (S : OpaqueSymbolSemantics) (hSeq : S = compSemOf interpretation r) (who : List Participant)
     (records : Participant → Option HwBytes) (sent accepted : List HwBytes)
-    (rec pt coins_cli retState retMessage : HwBytes) (acc mid : List MachineEvent)
-    (g₀ : Ghost) (ms₀ : List Move)
-    (hmp₀ : MatchedPrefix interpretation r S who g₀ ms₀ acc)
-    (hwho₀ : who[(callStarts acc).length]? = some r.alice)
+    (rec pt coins_cli retState retMessage : HwBytes) (acc mid : List MachineEvent) (g₀ : Ghost) (ms₀ : List Move)
+    (hmp₀ : MatchedPrefix interpretation r S who g₀ ms₀ acc) (hwho₀ : who[(callStarts acc).length]? = some r.alice)
     (hpend₀ : PureAliceInitPending interpretation r S g₀ ms₀ rec)
     (hbook₀ : CBook interpretation r S g₀ ms₀ sent accepted acc) (hoooAll : COooAll records)
-    (hrec : records r.alice = some rec) (hreclen : rec.length < 2 ^ 32 - 2 ^ 20)
-    (hsent_lt : sent.length < 2 ^ 32 - 1)
+    (hrec : records r.alice = some rec) (hreclen : rec.length < 2 ^ 32 - 2 ^ 20) (hsent_lt : sent.length < 2 ^ 32 - 1)
     (hout : SndPendingRetOut interpretation r rec pt coins_cli mid retState retMessage) :
     PendingRecordCanon rec ∧ PendingWireRecCanon retState ∧
-    ∃ (sess : Session HwBytes) (coins : HwBytes),
-      TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q rec sess ∧
+    ∃ (sess : Session HwBytes) (coins : HwBytes), TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q rec sess ∧
       ((coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) ∧
       coins <+: coins_cli ∧
       TR.SendRetCoinsCliPure.pureEvalSendWire (cryptoOf' interpretation) (interpW interpretation)
@@ -174,8 +162,7 @@ theorem snd_ret_eval_and_matchedPrefix (interpretation : ExternInterpretation)
     hppk, _hts_z, hbk, hkpk, hct_ser, hpq, recR, hrecR, hrel, hks, hmk, hnd⟩ := hpend₀
   have hooo : SpqrOooBounded sess.state.pqRatchetState := pqStateOf_of_canonical_Q_pend hrc ▸ hoooAll r.alice rec hrec
   have hrid : sess.state.remoteIdentity.isSome = true := by rw [hrem]; rfl
-  obtain ⟨hwc, coins, hmid, hpref, hev⟩ :=
-    hout.eval sess hrc hscope1 hscope2 hrid hlen62 hreclen hooo
+  obtain ⟨hwc, coins, hmid, hpref, hev⟩ := hout.eval sess hrc hscope1 hscope2 hrid hlen62 hreclen hooo
   refine ⟨hcanon, hwc, sess, coins, hrc, hmid, hpref, hev, stateIdx, ekIdx, ctIdx, hcur, ?_⟩
   let ts := (runTraceMoves r ms₀).length
   let g' := sendPendingGhost g₀ ts pt coins
@@ -245,9 +232,7 @@ theorem sndP_ret_pureCRelAt_of_faithful (interpretation : ExternInterpretation)
     {who : List Participant} {records : Participant → Option HwBytes}
     {sent accepted : List HwBytes}
     {acc mid : List MachineEvent} {recBytes pt coins_cli retState retMessage coins : HwBytes}
-    {g : Ghost} {ms₀ δ : List Move}
-    (hrec : records r.alice = some recBytes)
-    (hpend_rec : PureRecPending recBytes)
+    {g : Ghost} {ms₀ δ : List Move} (hrec : records r.alice = some recBytes) (hpend_rec : PureRecPending recBytes)
     (hreclen : recBytes.length < 2 ^ 32 - 2 ^ 20)
     (hout : SndPendingRetOut interpretation r recBytes pt coins_cli mid retState retMessage)
     (hcanon : PendingRecordCanon recBytes) (hwc : PendingWireRecCanon retState)
@@ -255,8 +240,7 @@ theorem sndP_ret_pureCRelAt_of_faithful (interpretation : ExternInterpretation)
     (hdf : DeltaFaithful r.alice (runTraceMoves r ms₀) δ)
     (hB : XplBlock interpretation r S who g ms₀ δ acc ((.pt pt :: mid) ++ [.send retMessage]))
     (hrel₀ : PureCRelAt interpretation r S g ms₀ records sent accepted acc) :
-    PureCRelAt interpretation r S g (ms₀ ++ δ)
-      (fun q => if q = r.alice then some retState else records q)
+    PureCRelAt interpretation r S g (ms₀ ++ δ) (fun q => if q = r.alice then some retState else records q)
       (sent ++ (sentBody retMessage).toList) accepted
       (acc ++ ((.pt pt :: mid) ++ [.send retMessage])) := by
   have hshape := snd_ret_blockShape pt retMessage mid ⟨coins, hmid⟩
@@ -266,8 +250,7 @@ theorem sndP_ret_pureCRelAt_of_faithful (interpretation : ExternInterpretation)
   have hme_eq : r.alice = me := hsb.symm; subst hme_eq
   have hpq : pqIdx = (runTraceMoves r (ms₀ ++ pre)).length + 2 := snd_encrypt_pqIdx hB.run.2.2.2.2.1; subst hpq
   rw [← TR.runTrace_append r ms₀ pre] at hpost
-  have hm_vis : List.Forall₂ (EventMatchesEntry interpretation r S g)
-      ((.pt pt :: mid) ++ [.send retMessage])
+  have hm_vis : List.Forall₂ (EventMatchesEntry interpretation r S g) ((.pt pt :: mid) ++ [.send retMessage])
       ((Move.encrypt r.alice stateIdx cLen ((runTraceMoves r (ms₀ ++ pre)).length + 2) wrap).vis (runTraceMoves r (ms₀ ++ pre))) := by
     have hfor := hB.matched
     rw [TR.runMoves_append, (snd_invisible_runMoves hpre).1, List.nil_append, ← TR.runTrace_append] at hfor
@@ -302,8 +285,7 @@ theorem sndP_ret_pureCRelAt_of_faithful (interpretation : ExternInterpretation)
   obtain ⟨rfl, rfl⟩ := isCurrentSnapshot_unique_of_role hrole₁ hst_m hget hcur_m hcur
   obtain ⟨hooo, _⟩ := ooo_of_pendingRecordCanon hcanon hrc
   have hrid : sess.state.remoteIdentity.isSome = true := by rw [hrem]; rfl
-  obtain ⟨_, coins', hmid', _, hev⟩ :=
-    hout.eval sess hrc hscope1 hscope2 hrid hlen62 hreclen hooo
+  obtain ⟨_, coins', hmid', _, hev⟩ := hout.eval sess hrc hscope1 hscope2 hrid hlen62 hreclen hooo
   have hcoins_eq : coins = coins' := snd_coins_eq_of_mid hmid hmid'; subst hcoins_eq
   have hsend_some := TR.SendRetCoinsCliPure.pureEvalSendWire_some_send_isSome _ _ _ sess (some pqHarnessAddrBytes) pt coins (retState, retMessage) hev
   obtain ⟨⟨newPqState, salt?, pqMsgBytes⟩, hsend_spqr⟩ := Option.isSome_iff_exists.mp hsend_some
@@ -316,8 +298,7 @@ theorem sndP_ret_pureCRelAt_of_faithful (interpretation : ExternInterpretation)
   have hmsg_eq' : retMessage = wirePrekeyTag :: (PreKeySignalMessage.new 4#8 r.regIdA items.preKeyId
       items.signedPreKeyId (some ⟨kpk.preKeyId, kyberKey (gamma interpretation S g ct)⟩)
       items.baseKey sess.state.localIdentity
-      (SignalMessage.new (DY.Libsignal.Refinement.sha256CompressFunction interpretation)
-        protoSignalCodec 4#8
+      (SignalMessage.new (DY.Libsignal.Refinement.sha256CompressFunction interpretation) protoSignalCodec 4#8
         ((sc.chainKey.messageKeys (DY.Libsignal.Refinement.sha256CompressFunction interpretation)).generateKeys
           (DY.Libsignal.Refinement.sha256CompressFunction interpretation) salt?).macKey
         (some pqHarnessAddrBytes) sc.ratchetKey.publicKey sc.chainKey.index sess.state.previousCounter

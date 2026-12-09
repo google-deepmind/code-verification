@@ -10,22 +10,24 @@ limitations under the License.
 module
 
 public import CaseStudies.Hashbrown.Proofs.MapSpecs
+import ProofLib.VDec.V2
+import CaseStudies.Hashbrown.Generated.LenDecomp
 
 /-!
 # Machine Verification of `hashbrown_len` (`CaseStudies.Hashbrown.Proofs.Len`)
 
 Verifies the 2-instruction `hashbrown_len(&map)` entry point (`ldr x0, [x0, #0x18]; ret`) against
-`hbLenSpec`.
+`hbLenSpec` via VDec V2 (`ProofLib.VDec.V2` + `ProofLib.ABI.V2` + `ProofLib.IPM`).
 -/
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
-open CaseStudies.Hashbrown.Pure
+open Arm64 Arm64.Process AtomSep AtomSep.ABI.V2 AtomSep.IPM AtomSep.ObjLink
+open CaseStudies.Hashbrown.Pure CaseStudies.Hashbrown.Generated.LenDecomp
 
 private theorem items_eq_ofNat_map_length {entries : List BucketEntry}
     {growthLeft : Nat} {items : BitVec 64} {m : CliMap}
@@ -46,141 +48,27 @@ theorem hb_len_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (entries : List BucketEntry) (m : CliMap)
     (hcode : ctx ⊢ CodeAtomLoaded hbLenAtom pl) :
     AbiCallOk onExit (pl.atomAddr hbLenAtom.id) ctx (hbLenSpec block mapPtr entries m) := by
-  refine AbiCallOk.mono_ctx hcode ?_
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [hbLenSpec]
-  unfold U64MapOwn
-  have hpure1 :
-      (CodeAtomLoaded hbLenAtom pl ∗
-        regsOwn rb ∗
-        StackBelow rb.sp 0 ∗
-        (⌜rb.x0 = mapPtr⌝ ∗
-          ∃ₛ h : RawMapHdr,
-            ⌜mapPtr ≠ 0#64 ∧
-              mapPtr.toNat % 8 = 0 ∧
-              mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-              SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
-              RefinesAssocMap entries m⌝ ∗
-            rawMapHdrOwn mapPtr .full h ∗
-            TableBackingOwn block h entries)) =
-      (⌜rb.x0 = mapPtr⌝ ∗
-        (∃ₛ h : RawMapHdr,
-          ⌜mapPtr ≠ 0#64 ∧
-            mapPtr.toNat % 8 = 0 ∧
-            mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-            SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
-            RefinesAssocMap entries m⌝ ∗
-          (CodeAtomLoaded hbLenAtom pl ∗
-            regsOwn rb ∗
-            StackBelow rb.sp 0 ∗
-            rawMapHdrOwn mapPtr .full h ∗
-            TableBackingOwn block h entries))) := by
-    have h1 :
-        (CodeAtomLoaded hbLenAtom pl ∗
-          regsOwn rb ∗
-          StackBelow rb.sp 0 ∗
-          (⌜rb.x0 = mapPtr⌝ ∗
-            ∃ₛ h : RawMapHdr,
-              ⌜mapPtr ≠ 0#64 ∧
-                mapPtr.toNat % 8 = 0 ∧
-                mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-                SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
-                RefinesAssocMap entries m⌝ ∗
-              rawMapHdrOwn mapPtr .full h ∗
-              TableBackingOwn block h entries)) =
-        (⌜rb.x0 = mapPtr⌝ ∗
-          ((CodeAtomLoaded hbLenAtom pl ∗ regsOwn rb ∗ StackBelow rb.sp 0) ∗
-            ∃ₛ h : RawMapHdr,
-              ⌜mapPtr ≠ 0#64 ∧
-                mapPtr.toNat % 8 = 0 ∧
-                mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-                SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
-                RefinesAssocMap entries m⌝ ∗
-              rawMapHdrOwn mapPtr .full h ∗
-              TableBackingOwn block h entries)) := by ac_rfl
-    rw [h1, sepExists_sepConj_right]
-    congr 1
-    apply sepExists_congr; intro h
-    ac_rfl
-  rw [hpure1]
-  refine Reaches.pure_left fun hx0 => ?_
-  refine Reaches.exists_left fun h => ?_
-  refine Reaches.pure_left fun ⟨hmap_ne, hmap_al, hmap_bnd, hinv, href⟩ => ?_
-  have hrb : rb = { rb with x0 := mapPtr } := by
-    cases rb; simp at hx0; subst hx0; rfl
-  have hitems_eq := items_eq_ofNat_map_length hinv href
-  refine Reaches.mono_post
-    (post' := fun pc' =>
-      ⌜pc' = rb.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved { rb with x0 := mapPtr } rb'⌝ ∗
-          regsOwn rb' ∗
-          StackBelow rb.sp 0 ∗
-          ⌜rb'.x0 = BitVec.ofNat 64 m.length⌝ ∗
-          ptsToU64 mapPtr .full h.ctrl ∗
-          ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
-          ptsToU64 (mapPtr + 16#64) .full h.growthLeft ∗
-          ptsToU64 (mapPtr + 24#64) .full h.items ∗
-          TableBackingOwn block h entries)
-    ?_ ?_
-  · intro pc'
-    refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
-    have hcs : CalleeSavedPreserved { rb with x0 := mapPtr } rb' = CalleeSavedPreserved rb rb' := by
-      rw [← hrb]
-    rw [hcs]
-    have hfold :
-        (⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗
-          StackBelow rb.sp 0 ∗
-          ⌜rb'.x0 = BitVec.ofNat 64 m.length⌝ ∗
-          ptsToU64 mapPtr .full h.ctrl ∗
-          ptsToU64 (mapPtr + 8#64) .full h.bucketMask ∗
-          ptsToU64 (mapPtr + 16#64) .full h.growthLeft ∗
-          ptsToU64 (mapPtr + 24#64) .full h.items ∗
-          TableBackingOwn block h entries) =
-        (⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗
-          StackBelow rb.sp 0 ∗
-          ⌜rb'.x0 = BitVec.ofNat 64 m.length⌝ ∗
-          (rawMapHdrOwn mapPtr .full h ∗ TableBackingOwn block h entries)) := by
-      unfold rawMapHdrOwn; ac_rfl
-    rw [hfold]
-    refine Entails.trans ?_
-      (sepConj_mono_right _
-        (sepConj_mono_right _
-          (sepConj_mono_right _
-            (sepConj_mono_right _
-              (sepExists_intro (Φ := fun h' =>
-                ⌜mapPtr ≠ 0#64 ∧
-                  mapPtr.toNat % 8 = 0 ∧
-                  mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
-                  SwissTableInv entries h'.growthLeft.toNat h'.items.toNat ∧
-                  RefinesAssocMap entries m⌝ ∗
-                rawMapHdrOwn mapPtr .full h' ∗
-                TableBackingOwn block h' entries) h)))))
-    refine Entails.trans ?_
-      (sepConj_mono_right _
-        (sepConj_mono_right _
-          (sepConj_mono_right _
-            (sepConj_mono_right _
-              (pure_sepConj_intro_left ⟨hmap_ne, hmap_al, hmap_bnd, hinv, href⟩ Entails.rfl)))))
-    exact Entails.of_eq (by ac_rfl)
-  · conv => arg 3; rw [hrb]
-    unfold rawMapHdrOwn
-    have h24_lt : mapPtr.toNat + 24 < 2 ^ 64 := by omega
-    have h24_al : (mapPtr + 24#64).toNat % 8 = 0 := by
-      rw [BitVec.toNat_add]
-      have h24 : (24#64 : BitVec 64).toNat = 24 := by decide
-      rw [h24, Nat.mod_eq_of_lt h24_lt]
-      omega
-    have h24_bnd : (mapPtr + 24#64).toNat + 8 ≤ 2 ^ 64 := by
-      rw [BitVec.toNat_add]
-      have h24 : (24#64 : BitVec 64).toNat = 24 := by decide
-      rw [h24, Nat.mod_eq_of_lt h24_lt]
-      omega
-    sym_steps
-    rw [hitems_eq]
-    sym_ret
+  refine VDec.V2.liftFn_abiCallOk_decompiled_noRelocs
+    hbLenAtom hbLenMachCFG hbLenHints hbLenIR
+    (.fn1
+      (pre := fun x0 => ⌜x0 = mapPtr⌝ ∗ U64MapOwn block mapPtr entries m)
+      (post := fun _ r0 => ⌜r0 = BitVec.ofNat 64 m.length⌝ ∗ U64MapOwn block mapPtr entries m))
+    hcode hbLen_decompiled ?_ hbLen_relocs_eq
+    (hchkSpec := by dsimp only [CallSpec.fn1]; decide)
+  v2_start
+  iDestruct H1 as %hx0
+  subst hx0
+  unfold U64MapOwn rawMapHdrOwn ptsToU64
+  iDestruct H11 as ⟨%h, %hmeta, ⟨hctrl, hmask, hgl, hitems⟩, hback⟩
+  wp_steps
+  wp_ret
+  iSplitL []
+  · iPureIntro
+    exact items_eq_ofNat_map_length hmeta.2.2.2.1 hmeta.2.2.2.2
+  · iExists h
+    iSplitL []
+    · iPureIntro; exact hmeta
+    · iFrame
 
 /-- Symbol-level contract for `hashbrown_len` matching `HashbrownMapOps.len_ok`. -/
 @[fn_spec "hashbrown_len"]

@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 attribute [local simp]
@@ -216,13 +216,7 @@ def smallProbeReadEofSpec (vecPtr oldPtr : BitVec 64) : AbiSpec where
     ptsToU64 (vecPtr + 16#64) .full 0#64 ∗
     stdinStream []
 
-theorem smallProbeReadEofSpec_frameX16 (vecPtr oldPtr : BitVec 64) :
-    (smallProbeReadEofSpec vecPtr oldPtr).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem smallProbeReadEofSpec_frameX30 (vecPtr oldPtr : BitVec 64) :
-    (smallProbeReadEofSpec vecPtr oldPtr).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames smallProbeReadEofSpec
 
 abbrev smallProbeReadSym : String :=
   "_RINvNvNtCsiKaSbYLw9fL_3std2io19default_read_to_end16small_probe_readNtNtNtNtB6_3sys5stdio4unix5StdinEB6_"
@@ -323,19 +317,7 @@ def smallProbeReadNonEmptySpec {onExit : ProcessOutcome → Prop} (pl : LinkPlac
       m.Heap (physAvail - Mallocng.Pure.mallocPhysCost cap0)
         (slotsAvail - Mallocng.Pure.mallocSlotsCost cap0)
 
-theorem smallProbeReadNonEmptySpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (vecPtr oldPtr : BitVec 64) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (smallProbeReadNonEmptySpec pl m vecPtr oldPtr origStdin
-      physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem smallProbeReadNonEmptySpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (vecPtr oldPtr : BitVec 64) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (smallProbeReadNonEmptySpec pl m vecPtr oldPtr origStdin
-      physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames smallProbeReadNonEmptySpec
 
 private theorem take32_bounds {xs : List (BitVec 8)} (hne : xs ≠ []) :
     1 ≤ (xs.take 32).length ∧ (xs.take 32).length ≤ 32 := by

@@ -69,33 +69,29 @@ open Symbolic.Proofs.Tests.Model.ExplanationTightness.CliHndlWitness.Witness (hn
   hndlCall_runInput hndlSkA hndlPkA hndlInitEv hndlEvs hndl_cliTraces hndl_invertsGuarded
   hndl_has_invertDH)
 
+open Symbolic.Swarm.CREF (iniAliceStartTr)
+open Symbolic.Swarm.CREF.TR (setupTr1 setupTr2 setupTr3 setupTr4)
+
 def hndlBh : BundleHandles :=
   { spk := 14, spkSig := 15, pqpk := 20, pqpkSig := 21, opk := none }
 
-def hndlStepInit : Step :=
-  .aliceStart hndlRecords.alice hndlRecords.bob 4 6 hndlBh
+def hndlStepInit : Step := .aliceStart hndlRecords.alice hndlRecords.bob 4 6 hndlBh
 
-def hndlSteps : List Step :=
-  [hndlStepInit, .breakDH, .invertDH 2]
+def hndlSteps : List Step := [hndlStepInit, .breakDH, .invertDH 2]
 
 def hndlAliceOut : AliceHandshakeOut :=
-  Symbolic.Swarm.CREF.iniAliceOut (setupTrace hndlRecords)
-    (randTerm 0 32) (DY.DiffieHellman.dhPk (randTerm 5 32))
+  Symbolic.Swarm.CREF.iniAliceOut (setupTrace hndlRecords) (randTerm 0 32) (DY.DiffieHellman.dhPk (randTerm 5 32))
     (DY.DiffieHellman.dhPk (randTerm 10 32)) (DY.PQKem.kemPk (randTerm 16 64)) none
 
 def hndlTr1 : ExecTrace :=
-  Symbolic.Swarm.CREF.iniAliceStartTr (setupTrace hndlRecords)
-    hndlRecords.alice hndlRecords.bob hndlAliceOut
+  iniAliceStartTr (setupTrace hndlRecords) hndlRecords.alice hndlRecords.bob hndlAliceOut
 
-def hndlTr2 : ExecTrace :=
-  hndlTr1.append (⟨PQXDHEvent.BrokenDH⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent)
+def hndlTr2 : ExecTrace := hndlTr1.append (⟨PQXDHEvent.BrokenDH⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent)
 
-def hndlTr3 : ExecTrace :=
-  hndlTr2.append (⟨randTerm 0 32⟩ : DY.Network.ExecEntryT)
+def hndlTr3 : ExecTrace := hndlTr2.append (⟨randTerm 0 32⟩ : DY.Network.ExecEntryT)
 
 def hndlInpVis : VisEntry :=
-  ⟨.recv,
-   [setupPublic hndlRecords 4, setupPublic hndlRecords 5,
+  ⟨.recv, [setupPublic hndlRecords 4, setupPublic hndlRecords 5,
     setupPublic hndlRecords 6, setupPublic hndlRecords 7],
    .bundle, none⟩
 
@@ -103,20 +99,16 @@ def hndlDrsVis : List VisEntry :=
   rngEntry (randTerm 22 32) :: kyberCoinEntries (randTerm 23 32) ++
     [{ rngEntry (randTerm 24 32) with anchor := some 27 }]
 
-def hndlLeakVis : VisEntry :=
-  ⟨.leak, [randTerm 0 32], .leakRecord, none⟩
+def hndlLeakVis : VisEntry := ⟨.leak, [randTerm 0 32], .leakRecord, none⟩
 
-def hndlVis : List VisEntry :=
-  (hndlInpVis :: hndlDrsVis) ++ [hndlLeakVis]
+def hndlVis : List VisEntry := (hndlInpVis :: hndlDrsVis) ++ [hndlLeakVis]
 
-private theorem stepIn_next (c : DY.ReachabilityConfig)
-    [i : DY.ReachabilityConfig.HasStep c reachability]
+private theorem stepIn_next (c : DY.ReachabilityConfig) [i : DY.ReachabilityConfig.HasStep c reachability]
     (x : c.Input) (tr : ExecTrace) :
     ((reachability.step (stepIn c x)).2.run tr).2.val = ((c.step x).2.run tr).2.val :=
   congrArg (fun s => (s.2.run tr).2.val) (i.pf_step x).symm
 
-private theorem stepIn_isSome (c : DY.ReachabilityConfig)
-    [i : DY.ReachabilityConfig.HasStep c reachability]
+private theorem stepIn_isSome (c : DY.ReachabilityConfig) [i : DY.ReachabilityConfig.HasStep c reachability]
     (x : c.Input) (tr : ExecTrace) :
     ((reachability.step (stepIn c x)).2.run tr).1.isSome = ((c.step x).2.run tr).1.isSome :=
   congrArg (fun s => ((s.2.run tr).1).isSome) (i.pf_step x).symm
@@ -135,22 +127,17 @@ private theorem dhSkOf_x25519Key_dhPk (sk : DY.Bytes) :
     DY.BytesView.view_pack]
 
 private theorem hndl_tr0_eq :
-    setupTrace hndlRecords = Symbolic.Swarm.CREF.TR.setupTr4 "alice" "bob" := by
+    setupTrace hndlRecords = setupTr4 "alice" "bob" := by
   rw [Symbolic.Swarm.CREF.TR.setupTrace_eq hndlRecords hndlRecords_ne]; rfl
 
 private theorem hndl_tr0_len : (setupTrace hndlRecords).length = 22 := by
   rw [hndl_tr0_eq]
-  simp [Symbolic.Swarm.CREF.TR.setupTr4, Symbolic.Swarm.CREF.TR.setupTr3,
-    Symbolic.Swarm.CREF.TR.setupTr2, Symbolic.Swarm.CREF.TR.setupTr1,
-    DY.Trace.append_eq_1,
-    DY.Trace.length_eq_2, DY.Trace.length_eq_1]
+  simp [setupTr4, setupTr3, setupTr2, setupTr1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1]
 
-private theorem hndl_tr0_at2 :
-    ((setupTrace hndlRecords).at? 2 : Option DY.Network.ExecEntryT) =
+private theorem hndl_tr0_at2 : ((setupTrace hndlRecords).at? 2 : Option DY.Network.ExecEntryT) =
       some ⟨DY.DiffieHellman.dhPk (randTerm 0 32)⟩ := by
   rw [hndl_tr0_eq]
-  dsimp only [Symbolic.Swarm.CREF.TR.setupTr4, Symbolic.Swarm.CREF.TR.setupTr3,
-    Symbolic.Swarm.CREF.TR.setupTr2, Symbolic.Swarm.CREF.TR.setupTr1]
+  dsimp only [setupTr4, setupTr3, setupTr2, setupTr1]
   iterate 19 refine at?_le_some (DY.Trace.append_le _ _) ?_
   have hlen := DY.Trace.at?_append
     (((DY.Trace.nil : ExecTrace).append (Symbolic.Swarm.COMPOSED.CompTrace.RndE 32)).append
@@ -158,19 +145,16 @@ private theorem hndl_tr0_at2 :
         (.IdentityRegistered "alice" (DY.DiffieHellman.dhPk (randTerm 0 32))
           (DY.Signature.vk (randTerm 0 32)) true)))
     (⟨DY.DiffieHellman.dhPk (randTerm 0 32)⟩ : DY.Network.ExecEntryT)
-  simpa [DY.Trace.append_eq_1,
-    DY.Trace.length_eq_2, DY.Trace.length_eq_1] using hlen
+  simpa [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1] using hlen
 
 private theorem hndl_le01 : setupTrace hndlRecords ≤ hndlTr1 := by
-  dsimp only [hndlTr1, Symbolic.Swarm.CREF.iniAliceStartTr]
+  dsimp only [hndlTr1, iniAliceStartTr]
   iterate 9 refine DY.Trace.le_trans _ _ _ ?_ (DY.Trace.append_le _ _)
   exact DY.Trace.le_refl _
 
-private theorem hndlStepInit_exec :
-    hndlStepInit.ok (setupTrace hndlRecords) = true ∧
+private theorem hndlStepInit_exec : hndlStepInit.ok (setupTrace hndlRecords) = true ∧
     hndlStepInit.next (setupTrace hndlRecords) = hndlTr1 ∧
-    stepView hndlStepInit (setupTrace hndlRecords) (runWrapped hndlInitEv) =
-      hndlInpVis :: hndlDrsVis := by
+    stepView hndlStepInit (setupTrace hndlRecords) (runWrapped hndlInitEv) = hndlInpVis :: hndlDrsVis := by
   have h14 := Symbolic.Swarm.CREF.setupTrace_at?_14 hndlRecords hndlRecords_ne
   rw [Symbolic.Swarm.CREF.setupPublic_4 hndlRecords hndlRecords_ne] at h14
   have h15 := Symbolic.Swarm.CREF.setupTrace_at?_15 hndlRecords hndlRecords_ne
@@ -186,13 +170,11 @@ private theorem hndlStepInit_exec :
         ({ sk := randTerm 10 32 } : DY.DiffieHellman.DhPk.SubF DY.Bytes)
     simp only [DY.Libsignal.TripleRatchet.x25519LowOrder, DY.X25519.normalizeX25519Key,
       view_variant_dhPk, DY.Literal.bytesToLiteral, DY.Literal.CanMkLiteral.bytesToLiteral, hv_lit]
-  have hruns := Symbolic.Swarm.CREF.Runs.aliceStart
-    (h := hndlBh)
+  have hruns := Symbolic.Swarm.CREF.Runs.aliceStart (h := hndlBh)
     (Symbolic.Swarm.CREF.setupTrace_at?_4 hndlRecords hndlRecords_ne)
     (Symbolic.Swarm.CREF.setupTrace_at?_6 hndlRecords hndlRecords_ne)
     h14 h15 h20 h21
-    (DY.Signature.verify_sign _ _ _) (DY.Signature.verify_sign _ _ _)
-    (hopk := trivial) (opk := none) hlow rfl
+    (DY.Signature.verify_sign _ _ _) (DY.Signature.verify_sign _ _ _) (hopk := trivial) (opk := none) hlow rfl
   have hok : hndlStepInit.ok (setupTrace hndlRecords) = true := by
     unfold Step.ok
     dsimp only [hndlStepInit, Step.toInput]
@@ -209,8 +191,7 @@ private theorem hndlStepInit_exec :
   rw [hnext]
   dsimp only [hndlStepInit, hndlBh, Option.toList, List.append_nil]
   have hrecv : received (setupTrace hndlRecords) [14, 15, 20, 21] =
-      [setupPublic hndlRecords 4, setupPublic hndlRecords 5,
-       setupPublic hndlRecords 6, setupPublic hndlRecords 7] :=
+      [setupPublic hndlRecords 4, setupPublic hndlRecords 5, setupPublic hndlRecords 6, setupPublic hndlRecords 7] :=
     Symbolic.Swarm.CREF.received_setupHandles hndlRecords [] hndlRecords_ne
   dsimp only [hndlTr1]
   rw [Symbolic.Swarm.CREF.exposures_iniAliceStartTr, List.append_nil]
@@ -220,12 +201,10 @@ private theorem hndlStepInit_exec :
     Symbolic.Swarm.CREF.eventIdx_isAliceDone_iniAliceStartTr, hndl_tr0_len]
   rfl
 
-private theorem hndl_runMatches_init :
-    RunMatches hndlInterp hndlRecords hndlSem hndlGhost (setupTrace hndlRecords)
+private theorem hndl_runMatches_init : RunMatches hndlInterp hndlRecords hndlSem hndlGhost (setupTrace hndlRecords)
       hndlStepInit hndlInitEv (hndlInpVis :: hndlDrsVis) := by
   obtain ⟨hok, _, hview⟩ := hndlStepInit_exec
-  refine ⟨rfl, rfl,
-    by simp [hndlStepInit, hndlInitEv, runEventOf, hndlCall, Step.FitsCmd],
+  refine ⟨rfl, rfl, by simp [hndlStepInit, hndlInitEv, runEventOf, hndlCall, Step.FitsCmd],
     by simp [hndlStepInit, Step.MatchesSetupPeer],
     hok, ⟨[], rfl⟩, hview.symm,
     hndlInpVis, hndlDrsVis, [],
@@ -239,8 +218,7 @@ private theorem hndl_runMatches_init :
       rw [show hndlBundleB.opk = none from rfl, show hndlBundleB.regId = 20#32 from rfl]
       dsimp only [Option.map]
       simp only [List.append_assoc]
-      rw [List.getElem?_append_right (by simp [le32]),
-        List.getElem?_append_left (by simp [le32])]
+      rw [List.getElem?_append_right (by simp [le32]), List.getElem?_append_left (by simp [le32])]
       simp [le32]
     refine ⟨rfl, ?_, ?_⟩
     · rw [hinp]
@@ -265,28 +243,23 @@ private theorem hndl_runMatches_init :
     have hnoPks : ∀ v ∈ hndlDrsVis, v.layout ≠ .preKeySend := by
       intro v hv
       dsimp only [hndlDrsVis, rngEntry, kyberCoinEntries] at hv
-      simp only [List.cons_append, List.mem_cons, List.mem_append, List.mem_map,
-        List.not_mem_nil, or_false] at hv
+      simp only [List.cons_append, List.mem_cons, List.mem_append, List.mem_map, List.not_mem_nil, or_false] at hv
       rcases hv with rfl | ⟨_, _, rfl⟩ | rfl <;> nofun
     have hnoPki : ∀ v ∈ hndlDrsVis, ∀ eks, v.layout ≠ .preKeyInner eks := by
       intro v hv eks
       dsimp only [hndlDrsVis, rngEntry, kyberCoinEntries] at hv
-      simp only [List.cons_append, List.mem_cons, List.mem_append, List.mem_map,
-        List.not_mem_nil, or_false] at hv
+      simp only [List.cons_append, List.mem_cons, List.mem_append, List.mem_map, List.not_mem_nil, or_false] at hv
       rcases hv with rfl | ⟨_, _, rfl⟩ | rfl <;> nofun
-    have hconv : ∀ {c : DY.Libsignal.HwBytes} {v : VisEntry},
-        v.layout ≠ .preKeySend →
+    have hconv : ∀ {c : DY.Libsignal.HwBytes} {v : VisEntry}, v.layout ≠ .preKeySend →
         (∀ eks, v.layout ≠ .preKeyInner eks) →
-        DY.Libsignal.Composed.Refinement.EventMatchesEntry
-          hndlInterp hndlRecords hndlSem hndlGhost (.rng c) v →
+        DY.Libsignal.Composed.Refinement.EventMatchesEntry hndlInterp hndlRecords hndlSem hndlGhost (.rng c) v →
         BytesMatchEntry hndlInterp hndlRecords hndlSem hndlGhost .rng c v := by
       intro c v hlay hlay2 ⟨hk, hl⟩
       refine ⟨hk, ?_⟩
       dsimp only [DY.Libsignal.Composed.Refinement.eventBytes] at hl ⊢
       cases hv : v.layout <;> simp only [hv] at hl ⊢
       all_goals first | exact hl | exact absurd hv hlay | exact absurd hv (hlay2 _)
-    have hfor' : List.Forall₂
-        (fun p v => BytesMatchEntry hndlInterp hndlRecords hndlSem hndlGhost .rng p v)
+    have hfor' : List.Forall₂ (fun p v => BytesMatchEntry hndlInterp hndlRecords hndlSem hndlGhost .rng p v)
         ds hndlDrsVis := by
       change List.Forall₂ _ ds hndlDrsVis at hfor
       rw [List.forall₂_iff_get] at hfor ⊢
@@ -301,9 +274,7 @@ private theorem hndlBreakDH_next : Step.breakDH.next hndlTr1 = hndlTr2 := by
   refine (stepIn_next _ _ _).trans ?_
   exact (Symbolic.Swarm.CREF.TR.Runs.logEvent hndlTr1 .BrokenDH).2
 
-private theorem hndlInvertDH_exec :
-    (Step.invertDH 2).ok hndlTr2 = true ∧
-    (Step.invertDH 2).next hndlTr2 = hndlTr3 ∧
+private theorem hndlInvertDH_exec : (Step.invertDH 2).ok hndlTr2 = true ∧ (Step.invertDH 2).next hndlTr2 = hndlTr3 ∧
     invertEntry (.invertDH 2) hndlTr2 .leakRecord = [hndlLeakVis] := by
   have hbrk : brokenDHB hndlTr2 = true := by
     unfold brokenDHB; rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
@@ -311,19 +282,14 @@ private theorem hndlInvertDH_exec :
     refine ⟨hndlTr1.length, List.mem_range.mpr (by simp [hndlTr2, DY.Trace.append_eq_1, DY.Trace.length_eq_2]), ?_⟩
     have hat : (hndlTr2.at? hndlTr1.length : Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) =
         some ⟨PQXDHEvent.BrokenDH⟩ :=
-      Symbolic.Swarm.CREF.TR.at?_append_self hndlTr1
-        (⟨PQXDHEvent.BrokenDH⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent)
+      Symbolic.Swarm.CREF.TR.at?_append_self hndlTr1 (⟨PQXDHEvent.BrokenDH⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent)
     rw [hat]
-  have hat2 : (hndlTr2.at? 2 : Option DY.Network.ExecEntryT) =
-      some ⟨DY.DiffieHellman.dhPk (randTerm 0 32)⟩ :=
+  have hat2 : (hndlTr2.at? 2 : Option DY.Network.ExecEntryT) = some ⟨DY.DiffieHellman.dhPk (randTerm 0 32)⟩ :=
     at?_le_some (DY.Trace.le_trans _ _ _ hndl_le01 (DY.Trace.append_le _ _)) hndl_tr0_at2
-  have hruns : Symbolic.Swarm.CREF.TR.Runs (DY.Libsignal.PQXDH.invertDH 2)
-      hndlTr2 hndlTr2.length hndlTr3 := by
+  have hruns : Symbolic.Swarm.CREF.TR.Runs (DY.Libsignal.PQXDH.invertDH 2) hndlTr2 hndlTr2.length hndlTr3 := by
     (unfold DY.Libsignal.PQXDH.invertDH; simp only [DY.Network.receiveMessage_eq_1])
-    refine Symbolic.Swarm.CREF.TR.Runs.bind
-      (Symbolic.Swarm.CREF.TR.Runs.requireTracePredicate hbrk) ?_
-    refine Symbolic.Swarm.CREF.TR.Runs.bind
-      (Symbolic.Swarm.CREF.TR.Runs.bind
+    refine Symbolic.Swarm.CREF.TR.Runs.bind (Symbolic.Swarm.CREF.TR.Runs.requireTracePredicate hbrk) ?_
+    refine Symbolic.Swarm.CREF.TR.Runs.bind (Symbolic.Swarm.CREF.TR.Runs.bind
         (Symbolic.Swarm.CREF.TR.Runs.getEntry hat2)
         (Symbolic.Swarm.CREF.TR.Runs.pure _ _)) ?_
     rw [dhSkOf_x25519Key_dhPk]
@@ -346,8 +312,7 @@ private theorem hndlInvertDH_exec :
   have hlt : hndlTr2.length < hndlTr3.length := by omega
   have hsub : hndlTr3.length - 1 = hndlTr2.length := by omega
   simp only [hlt, ↓reduceIte, hsub]
-  have hat_last : (hndlTr3.at? hndlTr2.length : Option DY.Network.ExecEntryT) =
-      some ⟨randTerm 0 32⟩ :=
+  have hat_last : (hndlTr3.at? hndlTr2.length : Option DY.Network.ExecEntryT) = some ⟨randTerm 0 32⟩ :=
     Symbolic.Swarm.CREF.TR.at?_append_self hndlTr2 _
   rw [Symbolic.Swarm.CREF.getMessageSentAt_of_at? hat_last]
   rfl
@@ -356,14 +321,12 @@ private theorem hndl_runTrace_eq : runTrace hndlRecords hndlSteps = hndlTr3 := b
   dsimp only [runTrace, hndlSteps, runSteps]
   rw [hndlStepInit_exec.2.1, hndlBreakDH_next, hndlInvertDH_exec.2.1]
 
-theorem hndl_explains :
-    Explains hndlInterp hndlRecords hndlSem hndlGhost hndlSteps hndlVis hndlEvs := by
+theorem hndl_explains : Explains hndlInterp hndlRecords hndlSem hndlGhost hndlSteps hndlVis hndlEvs := by
   have hgwf : GhostWF hndlGhost hndlVis := by
     refine ⟨fun _ _ _ ts n hn _ => hndlFresh_length ts n hn, fun _ => Or.inl rfl, ?_⟩
     intro v hv hsend
     dsimp only [hndlVis, hndlInpVis, hndlDrsVis, hndlLeakVis, rngEntry, kyberCoinEntries] at hv
-    simp only [List.cons_append, List.mem_cons, List.mem_append, List.mem_map,
-      List.not_mem_nil, or_false] at hv
+    simp only [List.cons_append, List.mem_cons, List.mem_append, List.mem_map, List.not_mem_nil, or_false] at hv
     rcases hv with rfl | rfl | (⟨_, _, rfl⟩ | rfl) | rfl <;> nomatch hsend
   have hsf : StepsStateFaithful hndlRecords hndlSteps := by
     intro i _ si _ _ _ _ _ hi _ hload _ _
@@ -381,8 +344,7 @@ theorem hndl_explains :
   have hme_inv : MatchesEventsAt hndlInterp hndlRecords hndlSem hndlGhost ids1 hndlTr2
       [.invertDH 2] [.env (.invertDH hndlPkA hndlSkA)] [hndlLeakVis] := by
     obtain ⟨hok, hnext, hentry⟩ := hndlInvertDH_exec
-    have hat2 : (hndlTr2.at? 2 : Option DY.Network.ExecEntryT) =
-        some ⟨DY.DiffieHellman.dhPk (randTerm 0 32)⟩ :=
+    have hat2 : (hndlTr2.at? 2 : Option DY.Network.ExecEntryT) = some ⟨DY.DiffieHellman.dhPk (randTerm 0 32)⟩ :=
       at?_le_some (DY.Trace.le_trans _ _ _ hndl_le01 (DY.Trace.append_le _ _)) hndl_tr0_at2
     have hmsg2 : hndlTr2.getMessageSentAt 2 = some (DY.DiffieHellman.dhPk (randTerm 0 32)) :=
       Symbolic.Swarm.CREF.getMessageSentAt_of_at? hat2
@@ -401,8 +363,7 @@ theorem hndl_explains :
       (by change MatchesEventsAt _ _ _ _ ids1 ((Step.invertDH 2).next hndlTr2) _ _ _; rw [hnext]; exact hme_nil)
   have hme_brk : MatchesEventsAt hndlInterp hndlRecords hndlSem hndlGhost ids1 hndlTr1
       [.breakDH, .invertDH 2] [.env .breakDH, .env (.invertDH hndlPkA hndlSkA)] [hndlLeakVis] := by
-    have henv : EnvMatches hndlInterp hndlRecords hndlSem hndlGhost hndlTr1 .breakDH .breakDH [] :=
-      ⟨rfl, rfl⟩
+    have henv : EnvMatches hndlInterp hndlRecords hndlSem hndlGhost hndlTr1 .breakDH .breakDH [] := ⟨rfl, rfl⟩
     exact MatchesEventsAt.env (pre := []) (fun _ h => nomatch h) henv
       (by change MatchesEventsAt _ _ _ _ ids1 (Step.breakDH.next hndlTr1) _ _ _; rw [hndlBreakDH_next]; exact hme_inv)
   have hme : MatchesEvents hndlInterp hndlRecords hndlSem hndlGhost (setupTrace hndlRecords)
@@ -422,19 +383,16 @@ private def isSetupOrAliceDone : PQXDHEvent → Bool
 private theorem onlySetupOrAliceDone_nil :
     ∀ ev, (DY.Trace.nil : ExecTrace).EventLogged ev → isSetupOrAliceDone ev = true := by
   intro _ ⟨_, h⟩
-  simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
-    DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
+  simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?, DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h
 
 private theorem onlySetupOrAliceDone_other {E : Type} [DY.ExecTraceTypes.Has E]
-    {tr : ExecTrace} {e : E}
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
+    {tr : ExecTrace} {e : E} (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
       Option (DY.ProtocolEvent.ExecEntryT PQXDHEvent)) = none)
     (ih : ∀ ev, tr.EventLogged ev → isSetupOrAliceDone ev = true) :
     ∀ ev, (tr.append e).EventLogged ev → isSetupOrAliceDone ev = true :=
   fun ev h => ih ev ((eventLogged_append_other_iff hnone).mp h)
 
-private theorem onlySetupOrAliceDone_pq {tr : ExecTrace} {ev₀ : PQXDHEvent}
-    (hok : isSetupOrAliceDone ev₀ = true)
+private theorem onlySetupOrAliceDone_pq {tr : ExecTrace} {ev₀ : PQXDHEvent} (hok : isSetupOrAliceDone ev₀ = true)
     (ih : ∀ ev, tr.EventLogged ev → isSetupOrAliceDone ev = true) :
     ∀ ev, (tr.append (⟨ev₀⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent)).EventLogged ev →
       isSetupOrAliceDone ev = true := by
@@ -443,12 +401,10 @@ private theorem onlySetupOrAliceDone_pq {tr : ExecTrace} {ev₀ : PQXDHEvent}
   · exact ih ev h'
   · exact hok
 
-private theorem hndlTr1_events :
-    ∀ ev, hndlTr1.EventLogged ev → isSetupOrAliceDone ev = true := by
+private theorem hndlTr1_events : ∀ ev, hndlTr1.EventLogged ev → isSetupOrAliceDone ev = true := by
   have h0 : ∀ ev, (setupTrace hndlRecords).EventLogged ev → isSetupOrAliceDone ev = true := by
     rw [hndl_tr0_eq]
-    unfold Symbolic.Swarm.CREF.TR.setupTr4 Symbolic.Swarm.CREF.TR.setupTr3
-      Symbolic.Swarm.CREF.TR.setupTr2 Symbolic.Swarm.CREF.TR.setupTr1
+    unfold setupTr4 setupTr3 setupTr2 setupTr1
     exact onlySetupOrAliceDone_other rfl (onlySetupOrAliceDone_other rfl
       (onlySetupOrAliceDone_other rfl (onlySetupOrAliceDone_pq rfl
       (onlySetupOrAliceDone_other rfl (onlySetupOrAliceDone_other rfl
@@ -459,9 +415,8 @@ private theorem hndlTr1_events :
       (onlySetupOrAliceDone_other rfl (onlySetupOrAliceDone_pq rfl
       (onlySetupOrAliceDone_other rfl (onlySetupOrAliceDone_other rfl
       (onlySetupOrAliceDone_other rfl (onlySetupOrAliceDone_other rfl
-      (onlySetupOrAliceDone_pq rfl (onlySetupOrAliceDone_other rfl
-        onlySetupOrAliceDone_nil)))))))))))))))))))))
-  dsimp only [hndlTr1, Symbolic.Swarm.CREF.iniAliceStartTr]
+      (onlySetupOrAliceDone_pq rfl (onlySetupOrAliceDone_other rfl onlySetupOrAliceDone_nil)))))))))))))))))))))
+  dsimp only [hndlTr1, iniAliceStartTr]
   exact onlySetupOrAliceDone_other rfl (onlySetupOrAliceDone_other rfl
     (onlySetupOrAliceDone_other rfl (onlySetupOrAliceDone_pq rfl
     (onlySetupOrAliceDone_other rfl (onlySetupOrAliceDone_other rfl
@@ -483,25 +438,21 @@ theorem hndl_brokenDH : (runTrace hndlRecords hndlSteps).EventLogged PQXDHEvent.
   rw [hndl_runTrace_eq]
   exact eventLogged_mono (DY.Trace.append_le _ _) (eventLogged_here hndlTr1 PQXDHEvent.BrokenDH)
 
-theorem hndl_aliceDone_and_premise :
-    (runTrace hndlRecords hndlSteps).EventLoggedAt
+theorem hndl_aliceDone_and_premise : (runTrace hndlRecords hndlSteps).EventLoggedAt
       (PQXDHEvent.AliceDone hndlRecords.alice hndlRecords.bob hndlAliceOut.ikA hndlAliceOut.ikB
         hndlAliceOut.spk hndlAliceOut.pqpk hndlAliceOut.opk hndlAliceOut.ek
         hndlAliceOut.ct hndlAliceOut.keys) 27 ∧
     HNDLPremise hndlRecords.alice hndlRecords.bob hndlAliceOut.ikA hndlAliceOut.ikB
       hndlAliceOut.spk hndlAliceOut.pqpk 27 (runTrace hndlRecords hndlSteps) := by
   rw [hndl_runTrace_eq]
-  refine ⟨?_, ?_,
-    hndlTr3_not_logged rfl (fun h => nomatch h),
-    hndlTr3_not_logged rfl (fun h => nomatch h),
+  refine ⟨?_, ?_, hndlTr3_not_logged rfl (fun h => nomatch h), hndlTr3_not_logged rfl (fun h => nomatch h),
     hndlTr3_not_logged rfl (fun h => nomatch h),
     hndlTr3_not_logged rfl (fun h => nomatch h),
     hndlTr3_not_logged rfl (fun h => nomatch h)⟩
   · have hget := (Symbolic.Swarm.CREF.getEventAt_pq_iniAliceStartTr
       (setupTrace hndlRecords) hndlRecords.alice hndlRecords.bob hndlAliceOut).2.2.2.2.2.1
     rw [hndl_tr0_len, ← DY.Trace.EventLoggedAt_eq_getEventAt] at hget
-    exact eventLoggedAt_mono
-      (DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _) (DY.Trace.append_le _ _)) hget
+    exact eventLoggedAt_mono (DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _) (DY.Trace.append_le _ _)) hget
   · intro j hj
     have hj2 : hndlTr2.EventLoggedAt PQXDHEvent.BrokenDH j := eventLoggedAt_append_other rfl hj
     rcases eventLoggedAt_append_same hj2 with ⟨_, hj1⟩ | ⟨rfl, _⟩
@@ -511,8 +462,7 @@ theorem hndl_aliceDone_and_premise :
         rw [Symbolic.Swarm.CREF.length_iniAliceStartTr, hndl_tr0_len]
       omega
 
-theorem cli_hndl_witness_aux :
-    ∃ (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup)
+theorem cli_hndl_witness_aux : ∃ (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup)
       (evs : List CliEvent) (S : OpaqueSymbolSemantics) (g : Ghost) (ss : List Step) (vis : List VisEntry),
       ExternContractsHoldCli interp ∧ ModelAgree interp P ∧ ProtocolSetupWF r ∧
       CliTraces (PqModelRel interp P) interp r (CliTurn.init (initDirs interp r)) evs ∧

@@ -37,20 +37,11 @@ namespace MainSecurity
 
 open CryptoGames CryptoGames.LibsignalSession CryptoVerification.E2E
 
-/-- Transport of a codec on `α` along `f : β → α`, decoding with `g : α → β`. -/
-@[reducible] def BitCodec.via {α β : Type} [BitCodec α] (f : β → α) (g : α → β) : BitCodec β where
-  encode x := BitCodec.encode (f x)
-  decode bs := (BitCodec.decode (α := α) bs).map fun (a, rest) => (g a, rest)
-
 /-- `Empty` (the default group carrier `Pt` of `ReductionDsl.atomicSig`): no values, decoding always
 fails. -/
 instance instBitCodecEmpty : BitCodec Empty where
   encode x := x.elim
   decode _ := none
-
-/-- `UInt32` as its `BitVec 32` (32 bits). -/
-instance instBitCodecUInt32 : BitCodec UInt32 :=
-  BitCodec.via UInt32.toBitVec UInt32.ofBitVec
 
 /-- `Party` as `Bool`: `A ↦ false`, `B ↦ true`. -/
 instance instBitCodecParty : BitCodec Party :=

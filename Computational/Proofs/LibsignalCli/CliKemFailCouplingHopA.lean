@@ -626,7 +626,7 @@ private theorem dirStepLocalSMCoinLogged_step_proj {S : SignalPqxdh.Setup} {ℓ 
   · cases p with
     | A =>
       dsimp only [dirStepLocalSMCoinLogged, cliStepLocalSMCoinLogged]
-      by_cases hd : (bhDecodePreKeyMsgE c).isSome = true
+      by_cases hd : (c.head? == some CryptoVerification.E2E.wirePrekey) = true
       · simp only [hd, ↓reduceIte, StateT.run_pure, writerT_run_pure, map_pure, Prod.map_apply,
           id_eq, support_pure, Set.mem_singleton_iff]
         exact ⟨trivial, fun _ hz => hz ▸ hInv⟩
@@ -638,6 +638,24 @@ private theorem dirStepLocalSMCoinLogged_step_proj {S : SignalPqxdh.Setup} {ℓ 
           bhPartneredInTransitA true bi.meA.regId bi.hdr c (mapSt CliPartyState.bin gs) =
             bhPartneredInTransitA true bi.meA.regId bi.hdr c gs := rfl
       rw [hit_eq]
+      by_cases hmal : CryptoVerification.E2E.bhMalformedPreKeyForBob im.bobAccepted bi.hdr c = true
+      · simp only [hmal, ↓reduceIte]
+        obtain ⟨hstep_eq, hstep_inv⟩ :=
+          dirRunStdSMCoinLogged_step_proj hCli hℓ qep decT encT cds kst hInv i bi im gs hbi higs
+            (.inl (.inr (.B, c)))
+        constructor
+        · rw [StateT.run_bind, StateT.run_bind, WriterT.run_bind,
+            StateT.run_bind, StateT.run_bind, WriterT.run_bind]
+          simp only [StateT.run_pure, WriterT.run_pure, map_pure, bind_pure_comp, Functor.map_map]
+          rw [← hstep_eq, Functor.map_map]
+          rfl
+        · intro z hz
+          rw [StateT.run_bind, StateT.run_bind, WriterT.run_bind] at hz
+          simp only [StateT.run_pure, WriterT.run_pure, map_pure, bind_pure_comp,
+            support_map, Set.mem_image] at hz
+          rcases hz with ⟨w, hw, rfl⟩
+          exact hstep_inv w hw
+      simp only [Bool.not_eq_true] at hmal; rw [hmal]; simp only [Bool.false_eq_true, ↓reduceIte]
       by_cases hb : (!im.bobAccepted) = true
       · simp only [hb, ↓reduceIte, StateT.run_pure, writerT_run_pure, map_pure, Prod.map_apply,
           id_eq, support_pure, Set.mem_singleton_iff]

@@ -1,0 +1,74 @@
+{
+  "bug_id": "cv2fstar26-wrong-sender-uks",
+  "impl_subdir": "WrongSenderUks",
+  "spec_ident": "wsuSpec",
+  "valid_thm": "wsuSpec_valid",
+  "impl_trace_mod": "",
+  "calls": {
+    "100": {
+      "run_thm": "wsuRunK0",
+      "real_inp_expr": "wsuFastKgInpA",
+      "real_out_expr": ".exited 0 [] (filesOf wsuKgFilesA)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wsuFastKgInpA",
+      "default_fast_stdout": "[]",
+      "default_out_files": "wsuKgFilesA",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wsuFastKgInpA",
+        "wsuKgFilesA"
+      ],
+      "exit_code": 0
+    },
+    "101": {
+      "run_thm": "wsuRunK1",
+      "real_inp_expr": "wsuFastKgInpB",
+      "real_out_expr": ".exited 0 [] (filesOf wsuKgFilesB)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wsuFastKgInpB",
+      "default_fast_stdout": "[]",
+      "default_out_files": "wsuKgFilesB",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wsuFastKgInpB",
+        "wsuKgFilesB"
+      ],
+      "exit_code": 0
+    },
+    "0": {
+      "run_thm": "wsuRun0",
+      "real_inp_expr": "wsuFastInp0",
+      "real_out_expr": ".exited 0 [] (filesOf wsuFiles0)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wsuFastInp0",
+      "default_fast_stdout": "[]",
+      "default_out_files": "wsuFiles0",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wsuFastInp0",
+        "wsuFiles0"
+      ],
+      "exit_code": 0
+    },
+    "1": {
+      "run_thm": "wsuRun1",
+      "real_inp_expr": "wsuFastInp1",
+      "real_out_expr": ".exited 0 wsuFastOut1 (filesOf wsuFiles1)",
+      "inp_eq_thm": "rfl",
+      "stdout_eq_expr": "rfl",
+      "default_fast_inp": "wsuFastInp1",
+      "default_fast_stdout": "wsuFastOut1",
+      "default_out_files": "wsuFiles1",
+      "impl_trace_opens": [],
+      "files_opens": [
+        "wsuFastInp1",
+        "wsuFastOut1",
+        "wsuFiles1"
+      ],
+      "exit_code": 0
+    }
+  }
+}

@@ -38,7 +38,7 @@ public meta import ProofLib.SymExec.Stepper
      `regsOwn (MachineRegs.mk ...)` (either replacing listed registers `[x8, x9, ...]` with fresh
      variables or generalizing the entire bank to `rbLoop : MachineRegs` while keeping equality
      hypotheses `hsp`, `hx19`, ... for preserved registers), warning when an unspilled `x30`
-     referenced in a `Reaches` postcondition is generalized away (`carbon.symexec.lintX30`).
+     referenced in a `Reaches` postcondition is generalized away (`atomsep.symexec.lintX30`).
   5. `sym_bupd`: Eliminates `|==> X` atoms in the spatial precondition (bare `sym_bupd`) or applies
      frame-preserving basic update lemmas `A ⊢ |==> B` (`sym_bupd h`, `sym_bupd [h1, h2, ...]`) on
      `Reaches`, `P ⊢ ExecAt`, and `P ⊢ |==> Q` goals, unpacking exposed `∃ₛ` / `⌜φ⌝` atoms with
@@ -47,7 +47,7 @@ public meta import ProofLib.SymExec.Stepper
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64 Arm64.Obj Arm64.Process
 
@@ -161,7 +161,7 @@ theorem invFrame_entails_bupd_in_left {A B Frame Q : SepProp}
   rw [sepConj_assoc]
   exact invFrame_entails_bupd_elim_pre (by rwa [← sepConj_assoc])
 
-end Carbon
+end AtomSep
 
 end
 
@@ -169,12 +169,12 @@ end
 
 @[expose] public meta section
 
-register_option carbon.symexec.lintX30 : Bool := {
+register_option atomsep.symexec.lintX30 : Bool := {
   defValue := true
   descr := "Warn in `sym_generalize_regs` / `sym_latch_regs` when `x30` is generalized away while still referenced in the `Reaches` postcondition and not spilled in `pre`."
 }
 
-namespace Carbon
+namespace AtomSep
 
 open Lean Meta Elab Tactic
 open Arm64 Arm64.Obj Arm64.Process
@@ -337,7 +337,7 @@ def rewriteEntailsRhsEq (mvarId : MVarId) (isBupd : Bool) (newRhs hEq : Expr) : 
     `some (sepExists dom fn', hEq : e = sepExists dom fn')`. Never unfolds sealed `SepProp` atoms. -/
 partial def hoistSepExistsInExpr? (e : Expr) : MetaM (Option (Expr × Expr)) := do
   let c := (← instantiateMVars e).cleanupAnnotations
-  if c.isAppOfArity ``Carbon.sepExists 2 then
+  if c.isAppOfArity ``AtomSep.sepExists 2 then
     let hRefl := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``SepProp) e
     return some (c, hRefl)
   if let .letE _ _ val body _ := c then
@@ -346,7 +346,7 @@ partial def hoistSepExistsInExpr? (e : Expr) : MetaM (Option (Expr × Expr)) := 
       let hCast ← mkExpectedTypeHint hInst (← mkEq e exInst)
       return some (exInst, hCast)
     return none
-  if c.isAppOfArity ``Carbon.sepConj 2 then
+  if c.isAppOfArity ``AtomSep.sepConj 2 then
     let l := c.getArg! 0
     let r := c.getArg! 1
     if let some (exL, hL) ← hoistSepExistsInExpr? l then
@@ -399,6 +399,43 @@ def withInvFrameRecDepth {m : Type → Type} [MonadWithOptions m] {α : Type} (a
   withOptions (fun o => maxRecDepth.set o (Nat.max (maxRecDepth.get o) 65536)) act
 
 /-! ### 2.2 `sym_open_inv` Core Engine -/
+
+/-- Extend `sCtx` with `CallSpec`/`CallSig` reduction rules when `specExpr` uses
+    `AtomSep.ABI.V2.CallSpec.toAbiSpec` so `sym_open_inv` unpacks `CallSpec.toAbiSpec` directly. -/
+def extendCallSpecSimpCtx (specExpr : Expr) (sCtx : Simp.Context) : MetaM Simp.Context := do
+  unless specExpr.getUsedConstants.contains `AtomSep.ABI.V2.CallSpec.toAbiSpec do return sCtx
+  let env ← getEnv
+  let mut thms : SimpTheorems := {}
+  let mut frontier := (← instantiateMVars specExpr).getUsedConstants
+  let mut visited : Array Name := #[]
+  for _ in [0 : 4] do
+    if frontier.isEmpty then break
+    let mut next : Array Name := #[]
+    for nm in frontier do
+      if !visited.contains nm then
+        visited := visited.push nm
+        if let some (.defnInfo info) := env.find? nm then
+          if ← forallTelescopeReducing info.type fun _ b =>
+              return b.isAppOf `AtomSep.ABI.V2.CallSpec || b.isAppOf `AtomSep.ABI.V2.CallSig then
+            thms := thms.addDeclToUnfoldCore nm
+            for d in info.value.getUsedConstants do
+              if !visited.contains d && !next.contains d then next := next.push d
+    frontier := next
+  for nm in #[`AtomSep.ABI.V2.CallSpec.toAbiSpec, `AtomSep.ABI.V2.CallSpec.sig, `AtomSep.ABI.V2.CallSpec.pre,
+      `AtomSep.ABI.V2.CallSpec.post, `AtomSep.ABI.V2.CallSpec.frame, `AtomSep.ABI.V2.CallSpec.ofAbiSpec,
+      `AtomSep.ABI.V2.CallSpec.listGetD, `AtomSep.ABI.V2.CallSpec.a64, `AtomSep.ABI.V2.CallSpec.a128,
+      `AtomSep.ABI.V2.CallSig.argLocs, `AtomSep.ABI.V2.CallSig.retLocs, `AtomSep.ABI.V2.CallSig.stackNeed,
+      `AtomSep.ABI.V2.CallSig.flavor, `AtomSep.ABI.V2.CallSig.readArgs, `AtomSep.ABI.V2.CallSig.readRets,
+      `AtomSep.ABI.V2.CallSig.regsOfVals, `AtomSep.ABI.V2.RegLoc.gprs, `AtomSep.ABI.V2.RegLoc.simds,
+      `AtomSep.ABI.V2.RegLoc.read, `AtomSep.ABI.V2.RegLoc.write, `AtomSep.ABI.V2.readGpr8,
+      `AtomSep.ABI.V2.readSimd8, `AtomSep.ABI.V2.writeGpr8, `AtomSep.ABI.V2.writeSimd8,
+      `AtomSep.ABI.V2.AbiVal.as64, `AtomSep.ABI.V2.AbiVal.as128] do
+    if env.contains nm then thms := thms.addDeclToUnfoldCore nm
+  for nm in #[``List.finRange_succ, ``List.finRange_zero, ``List.take_succ_cons, ``List.take_zero,
+      ``List.map_cons, ``List.map_nil, ``List.nil_append, ``List.cons_append, ``List.append_nil] do
+    for st in ← Meta.mkSimpTheoremFromConst nm (post := true) (inv := false) (prio := eval_prio default) do
+      thms := thms.addSimpTheorem st
+  return sCtx.setSimpTheorems (sCtx.simpTheorems.push thms)
 
 /-- If `mvarId` is an `AbiCallOk onExit entry ctx spec` goal, apply `AbiCallOk.of_exact_stack`,
     introduce `rb0` and `hsp`, and simplify ONLY `AbiSpec` projections/combinators via
@@ -456,6 +493,7 @@ def openAbiCallOkIfNeeded (mvarId : MVarId) : MetaM MVarId :=
         else
           Pure.pure (spec, P0, post0)
       let sCtx ← SymExecImpl.buildAbiSpecSimpCtx specForCtx
+      let sCtx ← extendCallSpecSimpCtx specForCtx sCtx
       let (P1, hP1Raw) ← SymExecImpl.simpAbiSpecExpr P0Let sCtx
       let (post1, hPost1Raw) ← SymExecImpl.simpAbiSpecExpr post0Let sCtx
       if P1 == P0 && post1 == post0 then
@@ -615,7 +653,7 @@ def symOpenInvCore (mvarId0 : MVarId) (invIds : Array Ident) (binderIds : Array 
       for i in [0 : flat.atoms.size] do
         let a := flat.atoms[i]!
         let ac := a.cleanupAnnotations
-        if ac.isAppOfArity ``Carbon.pure 1 || ac.isAppOfArity ``pure 1 then
+        if ac.isAppOfArity ``AtomSep.pure 1 || ac.isAppOfArity ``pure 1 then
           foundIdx? := some (i, a, ac.getArg! 0)
           break
       let some (pIdx, pureAtom, phiExpr) := foundIdx?
@@ -710,13 +748,12 @@ def stepRetInstrIfAtRet (curGoal : MVarId) : MetaM MVarId :=
         if let some (atomE, _, _, _, _) := resolved? then
           let w0 := mkApp2 (mkConst ``Arm64.word32OfBytesLE)
             (mkApp (mkConst ``ObjLink.CodeAtom.bytes) atomE) (mkNatLit curOff)
-          let wDecode ← match (← SymExecImpl.evalClosedBitVecNat? 32 w0) with
-            | some wBv => Pure.pure (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat))
-            | none => Pure.pure w0
-          let decW ← whnf (mkApp (mkConst ``Arm64.decode) wDecode)
-          if decW.isAppOfArity ``Option.some 2 &&
-             (decW.getArg! 1).cleanupAnnotations.isAppOfArity ``Arm64.Instr.ret 1 then
-            return (← SymExecImpl.symStepCore curGoal)
+          let (wVal?, wDecode) ← match (← SymExecImpl.evalClosedBitVecNat? 32 w0) with
+            | some wBv => Pure.pure (some wBv, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat))
+            | none => Pure.pure (none, w0)
+          if let some instE ← SymExecImpl.decodeWordFast? wVal? wDecode then
+            if instE.cleanupAnnotations.isAppOfArity ``Arm64.Instr.ret 1 then
+              return (← SymExecImpl.symStepCore curGoal)
     return curGoal
 
 /-- Transition a `Reaches` goal at function/block exit into an `Entails P (|==> innerRhs)` goal:
@@ -780,10 +817,10 @@ def transitionReachesToPostEntails (mvarId0 : MVarId) : MetaM MVarId := do
     let postLam ← withReducible (whnf post)
     if let .lam _ _ postBody _ := postLam then
       let pb := postBody.cleanupAnnotations
-      if pb.isAppOfArity ``Carbon.sepConj 2 then
+      if pb.isAppOfArity ``AtomSep.sepConj 2 then
         let headAtom := (pb.getArg! 0).cleanupAnnotations
         let restQ := pb.getArg! 1
-        if (headAtom.isAppOfArity ``Carbon.pure 1 || headAtom.isAppOfArity ``pure 1) &&
+        if (headAtom.isAppOfArity ``AtomSep.pure 1 || headAtom.isAppOfArity ``pure 1) &&
            !restQ.hasLooseBVars then
           let eqCand := (headAtom.getArg! 0).cleanupAnnotations
           if eqCand.isAppOfArity ``Eq 3 && eqCand.getArg! 1 == .bvar 0 &&
@@ -819,7 +856,7 @@ def tryAutoUnfoldExistentialAtomOnRhs? (lhsAtoms : Array Expr) (rhs : Expr) :
           let ac := a.cleanupAnnotations
           if ac.isFVar then
             if let some letVal ← ac.fvarId!.getValue? then
-              if (letVal.find? fun sub => sub.isConstOf ``Carbon.sepExists).isSome then
+              if (letVal.find? fun sub => sub.isConstOf ``AtomSep.sepExists).isSome then
                 let (nextRhs, changed) := expandSingleLetFVar rhs ac.fvarId! letVal
                 if changed then
                   let hEq ← mkExpectedTypeHint
@@ -827,10 +864,10 @@ def tryAutoUnfoldExistentialAtomOnRhs? (lhsAtoms : Array Expr) (rhs : Expr) :
                     (← mkEq rhs nextRhs)
                   return some (nextRhs, hEq)
           else if let some headNm := ac.getAppFn.constName? then
-            if headNm != ``Carbon.emp && headNm != ``Carbon.pure &&
-               headNm != ``Carbon.sepConj && headNm != ``Carbon.sepImp &&
-               headNm != ``Carbon.sepForall && headNm != ``Carbon.pers &&
-               headNm != ``Carbon.bupd then
+            if headNm != ``AtomSep.emp && headNm != ``AtomSep.pure &&
+               headNm != ``AtomSep.sepConj && headNm != ``AtomSep.sepImp &&
+               headNm != ``AtomSep.sepForall && headNm != ``AtomSep.pers &&
+               headNm != ``AtomSep.bupd then
               let saved ← saveState
               let unf? ← try
                   let res ← Lean.Meta.unfold a headNm
@@ -839,7 +876,7 @@ def tryAutoUnfoldExistentialAtomOnRhs? (lhsAtoms : Array Expr) (rhs : Expr) :
                   restoreState saved
                   Pure.pure none
               if let some aUnf := unf? then
-                if (aUnf.find? fun sub => sub.isConstOf ``Carbon.sepExists).isSome then
+                if (aUnf.find? fun sub => sub.isConstOf ``AtomSep.sepExists).isSome then
                   let resFull ← Lean.Meta.unfold rhs headNm
                   let hEq ← resFull.getProof
                   return some (resFull.expr, hEq)
@@ -927,7 +964,7 @@ def symPackPostCore (mvarId0 : MVarId) (invIds : Array Ident) (witnessStxs : Arr
     let gTy := (← instantiateMVars (← curGoal.getType)).cleanupAnnotations
     unless gTy.isAppOfArity ``Entails 2 do
       throwError "sym_pack_post: expected `Reaches` or `Entails` goal, got:\n  {gTy}"
-    Pure.pure ((gTy.getArg! 1).cleanupAnnotations.isAppOfArity ``Carbon.bupd 1)
+    Pure.pure ((gTy.getArg! 1).cleanupAnnotations.isAppOfArity ``AtomSep.bupd 1)
 
   -- Unfold requested invariants on RHS ONLY
   if !invIds.isEmpty then
@@ -1104,7 +1141,7 @@ def symFrameKeepCore (mvarId : MVarId) (patStxs : Array Term) (frameId? : Option
       if ac.isAppOfArity ``regsOwn 1 then
         regsAtoms := regsAtoms.push a
       else if (← SymExecImpl.synthSepPersistent? a).isSome &&
-              !(ac.isAppOfArity ``Carbon.pure 1 || ac.isAppOfArity ``pure 1) then
+              !(ac.isAppOfArity ``AtomSep.pure 1 || ac.isAppOfArity ``pure 1) then
         persAtoms := persAtoms.push a
       else if ← atomMatchesAnyKeepPattern a pats then
         activeAtoms := activeAtoms.push a
@@ -1149,7 +1186,7 @@ def symFrameKeepCore (mvarId : MVarId) (patStxs : Array Term) (frameId? : Option
             let (rawActive, _) := unflattenSepBig keptPrefix
             let some hAct ← SepTacImpl.proveSepPermEntails Pcur rawActive
               | throwError "sym_frame_keep: spatial permutation failed on `{Pcur}`"
-            let rawWithEmp := mkApp2 (mkConst ``sepConj) rawActive (mkConst ``Carbon.emp)
+            let rawWithEmp := mkApp2 (mkConst ``sepConj) rawActive (mkConst ``AtomSep.emp)
             let letPre := mkApp2 (mkConst ``sepConj) rawActive frameFVar
             let hAddEmp := mkApp3 (mkConst ``Entails.of_eq) rawActive rawWithEmp
               (← mkEqSymm (mkApp (mkConst ``sepConj_emp) rawActive))
@@ -1229,7 +1266,7 @@ partial def replaceFirstRegsOwnInSep? (e newRb : Expr) : Option (Expr × Expr) :
   let c := e.cleanupAnnotations
   if c.isAppOfArity ``regsOwn 1 then
     some (mkApp (mkConst ``regsOwn) newRb, c.getArg! 0)
-  else if c.isAppOfArity ``Carbon.sepConj 2 then
+  else if c.isAppOfArity ``AtomSep.sepConj 2 then
     let l := c.getArg! 0
     let r := c.getArg! 1
     match replaceFirstRegsOwnInSep? l newRb with
@@ -1246,7 +1283,7 @@ partial def mkRegsSpineEq (cur rbNorm hRegsEq : Expr) : MetaM Expr := do
   let cc := cur.cleanupAnnotations
   if cc.isAppOfArity ``regsOwn 1 then
     return hRegsEq
-  if cc.isAppOfArity ``Carbon.sepConj 2 then
+  if cc.isAppOfArity ``AtomSep.sepConj 2 then
     let l := cc.getArg! 0
     let r := cc.getArg! 1
     if (replaceFirstRegsOwnInSep? l rbNorm).isSome then
@@ -1398,7 +1435,7 @@ def exprMentionsX30OrWholeRb (root oldX30 : Expr) (rbRoot? : Option Expr) (oldRb
 partial def preOutsideRegsOwnMentionsX30Aux (e oldX30 : Expr) (rbRoot? : Option Expr)
     (oldRb : Expr) (skippedRegs : IO.Ref Bool) : MetaM Bool := do
   let c := e.cleanupAnnotations
-  if c.isAppOfArity ``Carbon.sepConj 2 then
+  if c.isAppOfArity ``AtomSep.sepConj 2 then
     if ← preOutsideRegsOwnMentionsX30Aux (c.getArg! 0) oldX30 rbRoot? oldRb skippedRegs then
       return true
     preOutsideRegsOwnMentionsX30Aux (c.getArg! 1) oldX30 rbRoot? oldRb skippedRegs
@@ -1416,10 +1453,11 @@ def preOutsideRegsOwnMentionsX30 (P oldX30 : Expr) (rbRoot? : Option Expr) (oldR
   preOutsideRegsOwnMentionsX30Aux P oldX30 rbRoot? oldRb skippedRegs
 
 /-- Determine whether dropping/generalizing `x30` (`oldX30`) warrants a lint warning:
-    enabled via `carbon.symexec.lintX30`, `oldX30` is referenced in `post`, and `oldX30` (nor whole
+    enabled via `atomsep.symexec.lintX30`, `oldX30` is referenced in `post`, and `oldX30` (nor whole
     `rb0`/`oldRb`) does not appear anywhere in `P` outside the `regsOwn` atom. -/
 def shouldWarnDroppedX30 (P post oldRb oldX30 : Expr) : MetaM Bool := do
-  unless (← getOptions).getBool `carbon.symexec.lintX30 true do
+  let opts ← getOptions
+  unless opts.getBool `atomsep.symexec.lintX30 true do
     return false
   let oldX30C := oldX30.cleanupAnnotations
   let rbRoot? := extractX30Root? oldX30C
@@ -1468,7 +1506,7 @@ def symLatchRegsCore (mvarId0 : MVarId) (regIds : Array Ident) (varIds? : Option
           let oldX30 := f34[30]!
           if ← shouldWarnDroppedX30 P (goalTy.getArg! 3) oldRb oldX30 then
             Lean.logWarningAt regIds[k]!
-              m!"sym_latch_regs: generalizing `x30` ({oldX30}) which is referenced in the `Reaches` postcondition and not spilled in `pre`; omit `x30` from `[...]` or spill it first (silence with `set_option carbon.symexec.lintX30 false`)."
+              m!"sym_latch_regs: generalizing `x30` ({oldX30}) which is referenced in the `Reaches` postcondition and not spilled in `pre`; omit `x30` from `[...]` or spill it first (silence with `set_option atomsep.symexec.lintX30 false`)."
 
     let mut origVals : Array Expr := Array.mkEmpty slots.size
     let mut introNames : Array Name := Array.mkEmpty slots.size
@@ -1547,7 +1585,7 @@ def symGeneralizeRegsCore (mvarId0 : MVarId) (rbIdent : Ident) (keepIds : Array 
       let oldX30 := f34[30]!
       if ← shouldWarnDroppedX30 P (goalTy.getArg! 3) oldRb oldX30 then
         Lean.logWarningAt rbIdent
-          m!"sym_generalize_regs: dropping `x30` ({oldX30}) which is referenced in the `Reaches` postcondition and not spilled in `pre`; include `x30` in `keeping [...]` or carry `AbiLoopPreserved` (silence with `set_option carbon.symexec.lintX30 false`)."
+          m!"sym_generalize_regs: dropping `x30` ({oldX30}) which is referenced in the `Reaches` postcondition and not spilled in `pre`; include `x30` in `keeping [...]` or carry `AbiLoopPreserved` (silence with `set_option atomsep.symexec.lintX30 false`)."
 
     let mut keptVals : Array Expr := Array.mkEmpty slots.size
     let mut reflPrfs : Array Expr := Array.mkEmpty slots.size
@@ -1655,12 +1693,12 @@ def classifyBupdGoal? (goalTy : Expr) : MetaM (Option BupdGoalKind) := do
       let rhs0 := (g.getArg! 1).cleanupAnnotations
       if rhs0.isAppOfArity ``ExecAt 2 then
         return some (.execAt (rhs0.getArg! 0) (rhs0.getArg! 1) pre)
-      if rhs0.isAppOfArity ``Carbon.bupd 1 then
+      if rhs0.isAppOfArity ``AtomSep.bupd 1 then
         return some (.entailsBupd pre (rhs0.getArg! 0))
       let rhsW := (← withReducible (whnf rhs0)).cleanupAnnotations
       if rhsW.isAppOfArity ``ExecAt 2 then
         return some (.execAt (rhsW.getArg! 0) (rhsW.getArg! 1) pre)
-      if rhsW.isAppOfArity ``Carbon.bupd 1 then
+      if rhsW.isAppOfArity ``AtomSep.bupd 1 then
         return some (.entailsBupd pre (rhsW.getArg! 0))
     return none
   if let some k ← matchDirect g0 then
@@ -1673,7 +1711,7 @@ def BupdGoalKind.mkGoalType (kind : BupdGoalKind) (newPre : Expr) : Expr :=
   match kind with
   | .reaches onExit pc _ post => mkApp4 (mkConst ``Reaches) onExit pc newPre post
   | .execAt onExit pc _ => mkApp2 (mkConst ``Entails) newPre (mkApp2 (mkConst ``ExecAt) onExit pc)
-  | .entailsBupd _ rhs => mkApp2 (mkConst ``Entails) newPre (mkApp (mkConst ``Carbon.bupd) rhs)
+  | .entailsBupd _ rhs => mkApp2 (mkConst ``Entails) newPre (mkApp (mkConst ``AtomSep.bupd) rhs)
 
 /-- Eliminate `|==> innerX` (either standalone or on the left of `(|==> innerX) ∗ restExpr`) on
     `curGoal` matching `kind`. -/
@@ -1773,7 +1811,7 @@ def unpackBupdPayload (mvarId0 : MVarId) (hasFrame0 : Bool) (useTempNames : Bool
       let isReaches := match kind with | .reaches .. => true | _ => false
       let P := kind.pre.cleanupAnnotations
       let (X, frame?) :=
-        if hasFrame && P.isAppOfArity ``Carbon.sepConj 2 then
+        if hasFrame && P.isAppOfArity ``AtomSep.sepConj 2 then
           (P.getArg! 0, some (P.getArg! 1))
         else
           (P, none)
@@ -1839,7 +1877,7 @@ def unpackBupdPayload (mvarId0 : MVarId) (hasFrame0 : Bool) (useTempNames : Bool
       for i in [0 : flatX.atoms.size] do
         let a := flatX.atoms[i]!
         let ac := a.cleanupAnnotations
-        if ac.isAppOfArity ``Carbon.bupd 1 then
+        if ac.isAppOfArity ``AtomSep.bupd 1 then
           bupdIdx? := some (i, a, ac.getArg! 0)
           break
       if let some (bIdx, bAtom, innerA) := bupdIdx? then
@@ -1895,7 +1933,7 @@ def unpackBupdPayload (mvarId0 : MVarId) (hasFrame0 : Bool) (useTempNames : Bool
       for i in [0 : flatX.atoms.size] do
         let a := flatX.atoms[i]!
         let ac := a.cleanupAnnotations
-        if ac.isAppOfArity ``Carbon.pure 1 || ac.isAppOfArity ``pure 1 then
+        if ac.isAppOfArity ``AtomSep.pure 1 || ac.isAppOfArity ``pure 1 then
           pureIdx? := some (i, a, ac.getArg! 0)
           break
       let some (pIdx, pureAtom, phiExpr) := pureIdx?
@@ -2069,7 +2107,7 @@ def symBupdBareCore (mvarId0 : MVarId) (useTempNames : Bool) :
       for i in [0 : flat.atoms.size] do
         let a := flat.atoms[i]!
         let ac := a.cleanupAnnotations
-        if ac.isAppOfArity ``Carbon.bupd 1 then
+        if ac.isAppOfArity ``AtomSep.bupd 1 then
           found? := some (i, a, ac.getArg! 0)
           break
       let some (bIdx, bAtom, innerX) := found?
@@ -2145,9 +2183,9 @@ def symBupdLemmaCore (mvarId0 : MVarId) (prf : Expr) (useTempNames : Bool) :
     let aPat := concl.getArg! 0
     let rhs0 := (concl.getArg! 1).cleanupAnnotations
     let rhsC ←
-      if rhs0.isAppOfArity ``Carbon.bupd 1 then Pure.pure rhs0
+      if rhs0.isAppOfArity ``AtomSep.bupd 1 then Pure.pure rhs0
       else Pure.pure (← withReducible (whnf rhs0)).cleanupAnnotations
-    unless rhsC.isAppOfArity ``Carbon.bupd 1 do
+    unless rhsC.isAppOfArity ``AtomSep.bupd 1 do
       throwError "sym_bupd: expected update lemma concluding `A ⊢ |==> B`, got:\n  {concl}"
     let bPat := rhsC.getArg! 0
 
@@ -2785,7 +2823,7 @@ def evalSymBupdTerm : Tactic := fun stx => withRef stx <| withMainContext do
   let mainGoals ← InvFrameImpl.applySymBupdBinders curGoal allItems bracketIds? rcasesPat?
   setGoals (mainGoals ++ allSides.toList ++ tailGoals)
 
-end Carbon
+end AtomSep
 
 end
 
@@ -2793,7 +2831,7 @@ end
 
 section InvFrameSmokeTests
 
-namespace Carbon.InvFrameSmoke
+namespace AtomSep.InvFrameSmoke
 
 open Arm64 Arm64.Obj Arm64.Process ObjLink
 
@@ -3018,13 +3056,13 @@ private theorem test_sym_bupd_bracket_binders
   refine Entails.trans ?_ (bupd_mono (sepExists_intro _ v))
   sep_frame
 
-/-! ### Smoke Test 7: `carbon.symexec.lintX30` Warning & Zero False-Positive Checks -/
+/-! ### Smoke Test 7: `atomsep.symexec.lintX30` Warning & Zero False-Positive Checks -/
 
 private def OpaqueSavedRb (_rb : MachineRegs) : SepProp := emp
 
 set_option warningAsError false in
 /--
-warning: sym_generalize_regs: dropping `x30` (rb0.x30) which is referenced in the `Reaches` postcondition and not spilled in `pre`; include `x30` in `keeping [...]` or carry `AbiLoopPreserved` (silence with `set_option carbon.symexec.lintX30 false`).
+warning: sym_generalize_regs: dropping `x30` (rb0.x30) which is referenced in the `Reaches` postcondition and not spilled in `pre`; include `x30` in `keeping [...]` or carry `AbiLoopPreserved` (silence with `set_option atomsep.symexec.lintX30 false`).
 -/
 #guard_msgs in
 private theorem test_lint_x30_generalize_warns
@@ -3037,7 +3075,7 @@ private theorem test_lint_x30_generalize_warns
 
 set_option warningAsError false in
 /--
-warning: sym_latch_regs: generalizing `x30` (rb0.x30) which is referenced in the `Reaches` postcondition and not spilled in `pre`; omit `x30` from `[...]` or spill it first (silence with `set_option carbon.symexec.lintX30 false`).
+warning: sym_latch_regs: generalizing `x30` (rb0.x30) which is referenced in the `Reaches` postcondition and not spilled in `pre`; omit `x30` from `[...]` or spill it first (silence with `set_option atomsep.symexec.lintX30 false`).
 -/
 #guard_msgs in
 private theorem test_lint_x30_latch_warns
@@ -3097,6 +3135,6 @@ private theorem test_lint_x30_no_warn_whole_rb_in_pre_pred
   sym_generalize_regs rbLoop keeping [sp] as [hsp]
   exact hloop rbLoop hsp
 
-end Carbon.InvFrameSmoke
+end AtomSep.InvFrameSmoke
 
 end InvFrameSmokeTests
